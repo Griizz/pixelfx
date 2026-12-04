@@ -21,6 +21,7 @@ pub static EFFECT: Effect = Effect {
             "coins": 7,
             "seed": 23
         }"##,
+        layers: &[Layer::Base, Layer::Front, Layer::Light],
         ..Meta::DEFAULT
     },
     create: Some(create),
@@ -226,10 +227,11 @@ impl Sim for CoinDrop {
                 p.glow(k.x, -1.0, 7.0, self.c[4], 0.18);
             }
         }
-        self.ps.draw(p, Some(Layer::Back));
+        self.ps.draw(p, Some(Pass::Back));
     }
     fn draw(&mut self, p: &mut Painter, _t: f64, _o: &Opts) {
         let (t, c, sm) = (self.t, &self.c, &self.sm);
+        p.on(Layer::Front);
         for layer in 0..3 {
             for b in &self.balls {
                 let age = b.max - b.life;
@@ -247,6 +249,7 @@ impl Sim for CoinDrop {
                 }
             }
         }
+        p.on(Layer::Base);
         if t < 0.07 {
             let k = t / 0.07;
             p.circle(0.0, CY, 8.0 + 2.0 * k, c[6], 1.0);
@@ -278,7 +281,7 @@ impl Sim for CoinDrop {
                 }
             }
         }
-        self.ps.draw(p, Some(Layer::Front));
+        self.ps.draw(p, Some(Pass::Front));
         self.lights.draw(p);
     }
 }

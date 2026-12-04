@@ -1,7 +1,7 @@
 // The crystal shading (a lit ridge, bright faces turned to the light, a dark rim) and the orbiting motes
 // follow Sprite Fusion's open-source ice crystals and pickup (https://www.spritefusion.com/pixel-art-vfx/ice),
 // MIT License, Copyright (c) 2026 Hugo Duprez.
-use super::lib_::{blob_shadow, draw_gem, glint, pool, Gem, GemOpts, Layer, Plane};
+use super::lib_::{blob_shadow, draw_gem, glint, pool, Gem, GemOpts, Offscreen, Plane};
 use crate::core::js;
 use crate::core::*;
 use std::sync::LazyLock;
@@ -20,6 +20,7 @@ pub static EFFECT: Effect = Effect {
         fps: 30.0,
         bg: "ground",
         options: r##"{ "palette": ["#1a0a04", "#3e1606", "#702a08", "#a8480c", "#e07818", "#ffa838", "#ffd890", "#ffffff"], "seed": 8 }"##,
+        layers: &[Layer::Back, Layer::Base, Layer::Light],
         ..Meta::DEFAULT
     },
     draw: Some(draw),
@@ -95,7 +96,7 @@ fn project(pt: [f64; 3], spin: f64, cy: f64) -> [f64; 2] {
     [xr, cy - (y * js::cos(TILT) - zr * js::sin(TILT))]
 }
 
-fn cracks(p: &mut Painter, l: &Layer, c: &[u32], spin: f64, cy: f64, ph: f64) {
+fn cracks(p: &mut Painter, l: &Offscreen, c: &[u32], spin: f64, cy: f64, ph: f64) {
     let s0 = climb(ph);
     let rim = c[0];
     for crack in CRACKS {
@@ -131,7 +132,7 @@ fn splinter(p: &mut Painter, c: &[u32], x: f64, y: f64, len: f64, a: f64, far: b
     let sa = js::sin(a);
     let xx = js::round(x);
     let yy = js::round(y);
-    let mut sl = Layer::new(16, 16);
+    let mut sl = Offscreen::new(16, 16);
     sl.begin(xx - 7.0, yy - 7.0);
     sl.fill(xx - 7.0, yy - 7.0, xx + 6.0, yy + 6.0, |px, py| {
         let dx = px - xx;
@@ -195,7 +196,7 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
     let ph = t / D;
     let (y, spin) = pose(ph);
     let s0 = climb(ph);
-    let mut l = Layer::new(32, 52);
+    let mut l = Offscreen::new(32, 52);
     draw_gem(&mut l, p, &SOLID, 0.0, y, spin, &c, &GemOpts { tilt: TILT, gain: 0.6, ..GemOpts::default() });
     cracks(p, &l, &c, spin, y, ph);
     // lit from within, brighter while the pulse is inside it

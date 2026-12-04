@@ -20,6 +20,7 @@ pub static EFFECT: Effect = Effect {
             "density": 1,
             "seed": 4
         }"##,
+        layers: &[Layer::Back, Layer::Base, Layer::Front, Layer::Light],
         ..Meta::DEFAULT
     },
     draw: Some(draw),
@@ -81,6 +82,7 @@ pub fn draw_back(p: &mut Painter, t: f64, o: &Opts) {
     let pp = pools(s);
     // an overcast haze, thicker toward the ground, that hides the stars
     let haze = mix(c[0], c[1], 0.6);
+    p.on(Layer::Front);
     pass(p, &EFFECT.meta, -170.0, -0.5, |_x, y, out| {
         out.c = haze;
         out.a = 0.3 + 0.26 * smooth(-170.0, 0.0, y);
@@ -88,11 +90,14 @@ pub fn draw_back(p: &mut Painter, t: f64, o: &Opts) {
     });
     {
         let mut q = clip(p, &EFFECT.meta);
+        q.p.on(Layer::Back);
         floor(&mut q, t, s, &c, &pp);
+        q.p.on(Layer::Base);
         for l in 0..3 {
             layer(&mut q, t, s, &c, &pp, l, o.num("density"));
         }
     }
+    p.on(Layer::Front);
     mist(p, t, s, &c);
 }
 

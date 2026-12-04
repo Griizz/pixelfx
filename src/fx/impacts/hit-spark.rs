@@ -15,6 +15,7 @@ pub static EFFECT: Effect = Effect {
         fps: 30.0,
         bg: "ground",
         options: r##"{ "palette": ["#4a1712", "#c9281f", "#f2561d", "#ff8a2a", "#ffe26b", "#fff3a6", "#ffffff"], "height": 20, "aim": 0.1, "seed": 4 }"##,
+        layers: &[Layer::Base, Layer::Front, Layer::Light],
         ..Meta::DEFAULT
     },
     create: Some(create),

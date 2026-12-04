@@ -17,6 +17,7 @@ pub static EFFECT: Effect = Effect {
         bg: "ground",
         // palette: WATER
         options: r##"{ "palette": ["#0a1630", "#123063", "#1b5596", "#2a7fc4", "#45a9e3", "#86d3f5", "#cdf1ff", "#ffffff"], "seed": 9 }"##,
+        layers: &[Layer::Back, Layer::Base, Layer::Light],
         ..Meta::DEFAULT
     },
     draw: Some(draw),
@@ -181,6 +182,7 @@ pub fn draw_back(p: &mut Painter, t: f64, o: &Opts) {
         let y = -js::max(0.0, 1.0 - js::pow(x / RX, 2.0)).sqrt() * ry;
         p.px(xx, y + 0.5, if (x - LAMP).abs() < 10.0 { c[6] } else { c[3] });
     }
+    p.on(Layer::Base);
     // the back halves of the crowns, behind their own front walls
     for q in drops(s) {
         crown(p, &c, &q, age_of(t, q.t0), true);

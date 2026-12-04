@@ -17,6 +17,7 @@ pub static EFFECT: Effect = Effect {
         bg: "ground",
         // palette: WATER
         options: r##"{ "palette": ["#0a1630", "#123063", "#1b5596", "#2a7fc4", "#45a9e3", "#86d3f5", "#cdf1ff", "#ffffff"], "height": 92, "width": 13, "ledge": true, "seed": 5 }"##,
+        layers: &[Layer::Back, Layer::Base, Layer::Front, Layer::Light],
         ..Meta::DEFAULT
     },
     draw: Some(draw),
@@ -503,6 +504,7 @@ pub fn draw_back(p: &mut Painter, t: f64, o: &Opts) {
         let f = (ph + i as f64 / 3.0) % 1.0;
         ring(p, 0.0, 1.0, w + 6.0 + f * 38.0, SY, 0.95 * js::pow(1.0 - f, 1.5), &c, &RingOpts { n: 1.0, half: -1.0, seed: i as f64 + 1.0, ..RingOpts::DEFAULT });
     }
+    p.on(Layer::Front);
     mist(p, &c, t, s, 7, 20.0);
 }
 
@@ -533,7 +535,9 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
     sheet(p, &c, ph, h, w, s);
     curl(p, &c, ph, h, w, s);
     foam(p, &c, t, ph, w, s);
+    p.on(Layer::Front);
     mist(p, &c, t, s, 5, 21.0);
+    p.on(Layer::Base);
     // glints wink on the falling water and in the spray
     cycle(t, D, 12, s + 50.0, |g: &Rng| g.range(0.2, 0.4), |age, life, r, _| {
         let k = js::sin((PI * age) / life);
@@ -555,6 +559,7 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
         p.glow(x, y, 5.0, c[5], 0.35 * k);
     });
     // fine spray hangs in the air off the foot, drifting up and out
+    p.on(Layer::Front);
     cycle(t, D, 34, s + 51.0, |g: &Rng| g.range(0.9, 1.6), |age, life, r, _| {
         let k = age / life;
         let side = r.sign();

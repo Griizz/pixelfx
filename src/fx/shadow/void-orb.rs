@@ -217,6 +217,7 @@ fn orb(p: &mut Painter, c: &[u32], t: f64, g: f64) {
 pub fn draw_back(p: &mut Painter, t: f64, o: &Opts) {
     let c = fit(&o.ramp("palette"), 8);
     let g = gulp(t);
+    p.on(Layer::Base);
     p.glow(0.0, -1.0, 52.0, c[4], 0.22 + 0.1 * g);
     vortex(p, &c, t, g);
     lensing(p, &c, t, g);

@@ -19,6 +19,7 @@ pub static EFFECT: Effect = Effect {
         bg: "ground",
         // palette: WATER
         options: r##"{ "palette": ["#0a1630", "#123063", "#1b5596", "#2a7fc4", "#45a9e3", "#86d3f5", "#cdf1ff", "#ffffff"], "seed": 6 }"##,
+        layers: &[Layer::Back, Layer::Base, Layer::Front, Layer::Light],
         ..Meta::DEFAULT
     },
     create: Some(create),
@@ -480,7 +481,8 @@ impl Sim for WaveCrash {
         let fade = smooth(0.0, 0.25, t) * (1.0 - smooth(DUR - 0.7, DUR - 0.1, t));
         self.sea(p, fade);
         self.rings.draw(p, &self.c, -1.0);
-        self.drops.draw(p, &self.c, Some(Layer::Back));
+        p.on(Layer::Base);
+        self.drops.draw(p, &self.c, Some(Pass::Back));
     }
 
     fn draw(&mut self, p: &mut Painter, _t: f64, _o: &Opts) {
@@ -525,7 +527,7 @@ impl Sim for WaveCrash {
             }
             p.glow(q.x, q.y, 4.0, c[5], 0.25 * (1.0 - q.age / 0.12));
         }
-        self.drops.draw(p, c, Some(Layer::Front));
+        self.drops.draw(p, c, Some(Pass::Front));
         // the crash: a white burst where the lip lands
         let f = (t - CRASH) / 0.08;
         if f >= 0.0 && f < 1.0 {
@@ -534,6 +536,8 @@ impl Sim for WaveCrash {
             let c6 = c[6];
             p.ellipse(x0, 0.0, 14.0, 2.6, move |d: f64, _: f64| if d < 0.6 { WHITE } else { c6 }, 1.0);
         }
+        // spray and glints
+        p.on(Layer::Front);
         self.ps.draw(p, None);
         self.mist.draw(p, c[5]);
         self.lights.draw(p);

@@ -25,6 +25,7 @@ pub static EFFECT: Effect = Effect {
             "barrel": ["#1c0a0e", "#4a1218", "#7c1a1e", "#b02a26", "#d8483a", "#f08a70"],
             "seed": 8
         }"##,
+        layers: &[Layer::Back, Layer::Base, Layer::Front, Layer::Light],
         ..Meta::DEFAULT
     },
     create: Some(create),
@@ -322,6 +323,7 @@ impl Sim for Barrel {
             let out = 1.0 - smooth(D - BLOW - 1.0, D - BLOW - 0.2, u);
             scorch(p, &self.hr, u, 30.0, 2.2, out, 3.0);
             // the spilled fuel: a dark slick on the floor, lit by its own fire, shrinking as it burns off
+            p.on(Layer::Back);
             let left = 1.0 - smooth(1.6, 3.4, u);
             if left > 0.0 {
                 for q in &self.pools {
@@ -338,10 +340,12 @@ impl Sim for Barrel {
             }
             let k = u / 0.45;
             if k < 1.0 {
+                p.on(Layer::Back);
                 band(p, 0.0, 0.5, 100.0 * ease::out_cubic(k), 0.16, js::max(1.0, 4.5 * (1.0 - k)), 1.15 - k, &[hex("#4a3f69"), hex("#6e6390"), f[3], f[6]], |g| js::sin(g) < 0.0, false);
             }
         }
-        draw_ps(p, &mut self.ps, Layer::Back, &self.fr);
+        draw_ps(p, &mut self.ps, Pass::Back, &self.fr);
+        p.on(Layer::Base);
         self.blazes.draw_back(p);
     }
     fn draw(&mut self, p: &mut Painter, _t: f64, _o: &Opts) {
@@ -360,7 +364,7 @@ impl Sim for Barrel {
                 band(p, 0.0, 0.5, 100.0 * ease::out_cubic(k), 0.16, js::max(1.0, 4.5 * (1.0 - k)), 1.15 - k, &[hex("#4a3f69"), hex("#6e6390"), f[3], f[6]], |g| js::sin(g) >= 0.0, false);
             }
         }
-        draw_ps(p, &mut self.ps, Layer::Front, &self.fr);
+        draw_ps(p, &mut self.ps, Pass::Front, &self.fr);
         for b in &self.staves.list {
             stave(p, &b.b, b.heat, c, &self.fr);
         }

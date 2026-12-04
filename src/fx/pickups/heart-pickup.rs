@@ -1,6 +1,6 @@
 // The hover, floor shadow and glints follow Sprite Fusion's open-source pickup
 // (https://www.spritefusion.com/pixel-art-vfx/pickup), MIT License, Copyright (c) 2026 Hugo Duprez.
-use super::lib_::{blob_shadow, glint, heart_sdf, pillow, Layer, PillowOpts};
+use super::lib_::{blob_shadow, glint, heart_sdf, pillow, Offscreen, PillowOpts};
 use crate::core::js;
 use crate::core::*;
 
@@ -18,6 +18,7 @@ pub static EFFECT: Effect = Effect {
         fps: 30.0,
         bg: "ground",
         options: r##"{ "palette": ["#1a0408", "#4a0a14", "#8a1222", "#d02436", "#ff4a56", "#ff8a8e", "#ffd0cc", "#ffffff"], "seed": 4 }"##,
+        layers: &[Layer::Back, Layer::Base, Layer::Light],
         ..Meta::DEFAULT
     },
     draw: Some(draw),
@@ -49,6 +50,7 @@ pub fn draw_back(p: &mut Painter, t: f64, o: &Opts) {
     let y = -HOVER - 1.2 * js::sin(ph * TAU);
     blob_shadow(p, 0.0, 8.0 + 1.5 * pulse(ph), 0.8, 0.0);
     // tiny hearts float off from behind it, wobbling, and fade
+    p.on(Layer::Base);
     cycle(t, D, 4, o.num("seed"), 0.95, |age, life, r, i| {
         let side = if i % 2 != 0 { 1.0 } else { -1.0 };
         let k = age / life;
@@ -75,7 +77,7 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
     let cy = js::round(y);
     // light swells on each beat
     p.glow(0.0, cy, 22.0 + 6.0 * js::max(0.0, b), c[4], 0.26 + 0.3 * js::max(0.0, b));
-    let mut l = Layer::new(40, 40);
+    let mut l = Offscreen::new(40, 40);
     l.begin(-20.0, cy - 20.0);
     pillow(
         &mut l,

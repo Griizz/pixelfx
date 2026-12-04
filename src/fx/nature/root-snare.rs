@@ -24,6 +24,7 @@ pub static EFFECT: Effect = Effect {
             "glow": ["#123818", "#2f7a2a", "#6cb83a", "#c8f070"],
             "seed": 7
         }"##,
+        layers: &[Layer::Back, Layer::Base, Layer::Front, Layer::Light],
         ..Meta::DEFAULT
     },
     create: Some(create),
@@ -405,7 +406,7 @@ impl Sim for RootSnare {
                 }
             }
         }
-        self.ps.draw(p, Some(Layer::Back));
+        self.ps.draw(p, Some(Pass::Back));
     }
 
     fn draw(&mut self, p: &mut Painter, _t: f64, _o: &Opts) {
@@ -451,7 +452,7 @@ impl Sim for RootSnare {
         for ch in &self.chips {
             draw_rock(p, ch.x, ch.y, ch.s, ch.a, &ch.pts, &bark, js::min(1.0, ch.life / 0.25), false);
         }
-        self.ps.draw(p, Some(Layer::Front));
+        self.ps.draw(p, Some(Pass::Front));
         self.lights.draw(p);
     }
 }

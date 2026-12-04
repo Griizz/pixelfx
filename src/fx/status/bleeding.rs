@@ -20,6 +20,7 @@ pub static EFFECT: Effect = Effect {
         bg: "ground",
         actor: 2,
         options: r##"{ "palette": ["#350711", "#5e0c1b", "#931327", "#c71e33", "#f2384a", "#ff8a7a"], "seed": 5 }"##,
+        layers: &[Layer::Back, Layer::Base, Layer::Light],
         ..Meta::DEFAULT
     },
     draw: Some(draw),
@@ -182,6 +183,7 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
         }
     }
     for w in &ws {
+        p.on(Layer::Base);
         // the wound, a dark gash with a wet lip, and the blood running down from it
         p.px(w.x, w.y0 - 1.0, c[1]);
         p.px(w.x - w.side, w.y0 - 1.0, c[0]);
@@ -203,6 +205,7 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
             let fall = ((2.0 * fall_h) / G).sqrt();
             let ground = 0.0;
             if age < swell {
+                p.on(Layer::Base);
                 // a bead gathers at the end of the run, sags and stretches
                 let u = age / swell;
                 let len = if u < 0.35 {
@@ -222,10 +225,12 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
                 }
                 p.px(w.x, w.yb + len - 2.0, if u > 0.5 { c[5] } else { c[4] });
             } else if age < swell + fall {
+                p.on(Layer::Base);
                 let f = age - swell;
                 let y = w.yb + 2.0 + 0.5 * G * f * f;
                 drop(p, &c, w.x, y, G * f, if big { 2.0 } else { 1.0 });
             } else {
+                p.on(Layer::Back);
                 splat(p, &c, w.x, ground, age - swell - fall, big, w.mx * 31.0 + k);
             }
             k += 1.0;
@@ -233,6 +238,7 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
     }
     // the heartbeat squeezes a little spurt from the first wound: droplets streak out and fall
     let w = &ws[0];
+    p.on(Layer::Base);
     if ph < 0.5 {
         for j in 0..7 {
             let vx = w.side * (18.0 + 42.0 * rand!(j, 7));

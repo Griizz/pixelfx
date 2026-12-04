@@ -2,7 +2,7 @@
 // opens one effect with its options, a sprite sheet and the commands to export it. The effects run in the Rust
 // engine, compiled to WebAssembly by `pixelfx build-gallery` (which points this import at ./pkg/ in dist/).
 
-import init, { catalog, Live, sheet_frames } from "../dist/gallery/pkg/pixelfx.js";
+import init, { catalog, Live, layer_frames, sheet_frames } from "../dist/gallery/pkg/pixelfx.js";
 
 const { memory } = await init();
 const { effects, categories, pal: PAL, backdrops: BACKDROPS } = JSON.parse(catalog());
@@ -21,7 +21,7 @@ function el(tag, props = {}, kids = []) {
 // ---- a live effect on a canvas, at an integer scale that fits the stage
 class Player {
   constructor(canvas, fx, aspect, pad) {
-    Object.assign(this, { canvas, fx, ctx: canvas.getContext("2d"), opts: {}, flip: false, actor: true, speed: 1, playing: true });
+    Object.assign(this, { canvas, fx, ctx: canvas.getContext("2d"), opts: {}, flip: false, actor: true, speed: 1, playing: true, view: "layered" });
     this.bg = fx.meta.bg;
     this.layout(aspect, pad);
   }
@@ -45,6 +45,7 @@ class Player {
     this.canvas.style.imageRendering = shown && shown < this.W ? "auto" : "";
     this.live?.free();
     this.live = new Live(this.fx.id, this.W, this.H);
+    this.live.view(this.view);
     this.img = this.ctx.createImageData(this.W, this.H);
     this.setBg(this.bg);
     this.restart();
@@ -54,9 +55,18 @@ class Player {
     this.live.backdrop(kind, this.y);
     this.dirty = true;
   }
-  // an effect with an act plays it, unless the character is switched off
+  // "sheet" (the one sheet), "layered" or a layer's name
+  setView(v) {
+    this.view = v;
+    if (this.fx.act) this.layout(this.aspect, this.pad);
+    else {
+      this.live.view(v);
+      this.dirty = true;
+    }
+  }
+  // an effect with an act plays it, unless the character is switched off or a single layer shows the plain effect
   get acted() {
-    return !!this.fx.act && this.actor;
+    return !!this.fx.act && this.actor && (this.view === "sheet" || this.view === "layered");
   }
   restart() {
     this.live.start(this.acted, JSON.stringify({ x: this.x, y: this.y, flip: this.flip, ...this.opts }));
@@ -189,11 +199,12 @@ function openDetail(fx) {
   $("#d-desc").textContent = m.desc;
   const frames = Math.round(m.duration * m.fps) + (m.loop ? 0 : 1);
   $("#d-facts").replaceChildren(
-    ...[["kind", m.loop ? "loop" : "one-shot"], ["length", `${+m.duration.toFixed(2)} s, ${frames} frames at ${m.fps} fps`], ...(fx.act ? [["acted", actFacts(fx)]] : []), ["canvas", `${m.size[0]} × ${m.size[1]} px`], ["tags", m.tags.join(", ")]].flatMap(([k, v]) => [el("dt", { textContent: k }), el("dd", { textContent: v })]),
+    ...[["kind", m.loop ? "loop" : "one-shot"], ["length", `${+m.duration.toFixed(2)} s, ${frames} frames at ${m.fps} fps`], ...(fx.act ? [["acted", actFacts(fx)]] : []), ["canvas", `${m.size[0]} × ${m.size[1]} px`], ["layers", m.layers.join(", ")], ["tags", m.tags.join(", ")]].flatMap(([k, v]) => [el("dt", { textContent: k }), el("dd", { textContent: v })]),
   );
   // controls
   $("#d-bg").replaceChildren(...BACKDROPS.concat("none").map((b) => btn(b, () => detail.setBg(b), b === m.bg, "bg")));
   $("#d-speed").replaceChildren(...[0.25, 0.5, 1].map((s) => btn(`${s}×`, () => (detail.speed = s), s === 1, "speed")));
+  $("#d-view").replaceChildren(...["layered", ...m.layers, "sheet"].map((v) => btn(v === "sheet" ? "one sheet" : v, () => detail.setView(v), v === "layered", "view")));
   const pal = $("#d-pal");
   pal.replaceChildren(el("option", { value: "", textContent: "its own" }), ...Object.keys(PAL).map((k) => el("option", { value: k, textContent: k })));
   pal.value = "";
@@ -229,8 +240,11 @@ function code(fx) {
   const opts = { ...(detail.opts.palette ? { palette: "[…]" } : {}), ...(detail.flip ? { flip: true } : {}) };
   const flag = Object.keys(opts).length ? ` --opts '${JSON.stringify(opts).replace(/"\[…\]"/, "[…]")}'` : "";
   $("#d-code").textContent = [
-    `# sprite sheet, .png + .json`,
+    `# a sprite sheet per layer, .png each + .json`,
     `pixelfx render ${fx.id} --sheet${flag}`,
+    ``,
+    `# or everything in one sheet`,
+    `pixelfx render ${fx.id} --sheet --flat${flag}`,
     ...(fx.act ? [``, `# the act, character and all`, `pixelfx act ${fx.id} --sheet`] : []),
     ``,
     `# every effect, into sheets/`,
@@ -241,15 +255,30 @@ function code(fx) {
 function sheet() {
   const fx = detail.fx, m = fx.meta, [w, h] = m.size, n = Math.max(1, Math.round(m.duration * m.fps) + (m.loop ? 0 : 1));
   const cols = Math.min(n, Math.max(1, Math.ceil(Math.sqrt((n * h) / w)))), rows = Math.ceil(n / cols);
-  const cv = el("canvas", { width: cols * w, height: rows * h }), ctx = cv.getContext("2d");
-  const img = ctx.createImageData(w, h), px = sheet_frames(fx.id, JSON.stringify({ x: m.origin[0], y: m.origin[1], ...detail.opts, flip: detail.flip }));
-  for (let i = 0; i < n; i++) {
-    img.data.set(px.subarray(i * w * h * 4, (i + 1) * w * h * 4));
-    ctx.putImageData(img, (i % cols) * w, Math.floor(i / cols) * h);
+  const opts = JSON.stringify({ x: m.origin[0], y: m.origin[1], ...detail.opts, flip: detail.flip });
+  // the one-sheet view exports one sheet; every other view a sheet per layer it drew on
+  const flat = detail.view === "sheet";
+  let sheets = [null], px;
+  if (flat) px = sheet_frames(fx.id, opts);
+  else {
+    const baked = layer_frames(fx.id, opts);
+    sheets = baked.layers;
+    px = baked.take_pixels();
+    baked.free();
   }
   const k = Math.max(1, Math.min(4, Math.floor(1100 / (cols * w))));
-  const pic = el("img", { src: cv.toDataURL("image/png"), alt: `${m.name} sprite sheet`, width: cols * w * k, height: rows * h * k });
-  $("#d-sheet").replaceChildren(pic, el("p", { textContent: `${n} frames of ${w} × ${h} px, ${cols} across, ${m.fps} fps, ${m.loop ? "loops" : "plays once"}. Save the image, or run: pixelfx render ${fx.id} --sheet` }));
+  const pics = sheets.map((layer, j) => {
+    const cv = el("canvas", { width: cols * w, height: rows * h }), ctx = cv.getContext("2d"), img = ctx.createImageData(w, h);
+    for (let i = 0; i < n; i++) {
+      const at = (j * n + i) * w * h * 4;
+      img.data.set(px.subarray(at, at + w * h * 4));
+      ctx.putImageData(img, (i % cols) * w, Math.floor(i / cols) * h);
+    }
+    const pic = el("img", { src: cv.toDataURL("image/png"), alt: `${m.name} sprite sheet${layer ? `, ${layer} layer` : ""}`, width: cols * w * k, height: rows * h * k });
+    return layer ? [el("p", { textContent: `${layer}${layer === "light" ? " (draw additive)" : ""}` }), pic] : [pic];
+  });
+  const how = flat ? `pixelfx render ${fx.id} --sheet --flat` : `pixelfx render ${fx.id} --sheet`;
+  $("#d-sheet").replaceChildren(...pics.flat(), el("p", { textContent: `${n} frames of ${w} × ${h} px, ${cols} across, ${m.fps} fps, ${m.loop ? "loops" : "plays once"}. Save the images, or run: ${how}` }));
 }
 function wireDetail() {
   const d = $("#detail");

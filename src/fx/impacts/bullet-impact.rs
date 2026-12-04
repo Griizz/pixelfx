@@ -16,6 +16,7 @@ pub static EFFECT: Effect = Effect {
         fps: 30.0,
         bg: "ground",
         options: r##"{ "palette": ["#4a1712", "#c9281f", "#f2561d", "#ff8a2a", "#ffe26b", "#fff3a6", "#ffffff"], "stone": "#5b5079", "height": 24, "seed": 6 }"##,
+        layers: &[Layer::Back, Layer::Base, Layer::Front, Layer::Light],
         ..Meta::DEFAULT
     },
     create: Some(create),
@@ -128,10 +129,12 @@ impl Sim for BulletImpact {
         true
     }
     fn draw_back(&mut self, p: &mut Painter, _t: f64, _o: &Opts) {
-        self.ps.draw(p, Some(Layer::Back));
+        p.on(Layer::Base);
+        self.ps.draw(p, Some(Pass::Back));
     }
     fn draw(&mut self, p: &mut Painter, _t: f64, _o: &Opts) {
         let (c, st, x, y, t) = (&self.c, &self.st, self.x, self.y, self.t);
+        p.on(Layer::Back);
         // the pock mark: white-hot, cooling through the ramp to a dark rim, fading at the very end
         let heat = js::pow(clamp01(1.0 - t / 0.9), 1.3);
         let fade = 1.0 - smooth(D - 0.45, D - 0.1, t);
@@ -162,6 +165,7 @@ impl Sim for BulletImpact {
                 p.glow(x + 1.0, y, 6.0 + 6.0 * heat, c[3], 0.5 * heat);
             }
         }
+        p.on(Layer::Base);
         // a half ring opening away from the wall
         let u = (t - 0.03) / 0.18;
         if (0.0..1.0).contains(&u) {
@@ -177,7 +181,7 @@ impl Sim for BulletImpact {
                 j += 1.0;
             }
         }
-        self.ps.draw(p, Some(Layer::Front));
+        self.ps.draw(p, Some(Pass::Front));
         if t < 0.03 {
             star(p, x, y, &self.sp, 1.0, 1.0, [c[2], c[5], c[4], WHITE], 1.0, 2.2);
         } else if t < 0.06 {

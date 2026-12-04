@@ -25,6 +25,7 @@ pub static EFFECT: Effect = Effect {
         actor: 2,
         // palette: PAL.arcane
         options: r##"{ "palette": ["#140a26", "#2b1252", "#481c88", "#6b2cc0", "#9a48ec", "#c684ff", "#ecc8ff", "#ffffff"], "seed": 10 }"##,
+        layers: &[Layer::Base, Layer::Front, Layer::Light],
         ..Meta::DEFAULT
     },
     draw: Some(draw),
@@ -143,6 +144,7 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
     p.circle(ex, HY, ir * 0.55, WHITE, 1.0);
     p.glow(ex, HY, 40.0, c[5], 0.9);
     p.glow(ex, HY, 12.0, WHITE, 0.6);
+    p.on(Layer::Front);
     // a fountain of sparks thrown up and back off the end, arcing down
     cycle(t, D, 220, s * 3.0 + 2.0, |g: &Rng| g.range(0.18, 0.5), |age, life, r, _| {
         let a = PI * 1.5 + r.range(-1.7, 0.45);
@@ -169,12 +171,14 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
         p.line(x - (ux / sp2) * len, y - (uy / sp2) * len, x, y, |u: f64| if u > 0.5 { head } else { c4 }, 1.0);
         p.glow(x, y, 3.0, head, 0.45 * k);
     });
+    p.on(Layer::Base);
     cycle(t, D, 6, s * 3.0 + 3.0, 0.3, |age, life, r, _| {
         let k = js::sin((age / life) * PI);
         let x = ex + r.range(-12.0, 4.0);
         let y = HY + r.range(-12.0, 12.0);
         sparkle(p, x, y, 1.0 + 2.5 * k, c[6], c[5], 0.4 * k);
     });
+    p.on(Layer::Front);
     // violet vapour lifting off the end
     cycle(t, D, 7, s * 3.0 + 5.0, |g: &Rng| g.range(0.8, 1.2), |age, life, r, _| {
         let q = age / life;
@@ -183,6 +187,7 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
         let rad = r.range(3.0, 5.0) * (0.7 + 0.8 * q);
         p.disc(x, y, rad, c[4], |dd: f64, _: f64| 0.28 * js::sin(q * PI) * (1.0 - dd * dd));
     });
+    p.on(Layer::Base);
     // motes shed along the beam
     cycle(t, D, 16, s * 3.0 + 4.0, |g: &Rng| g.range(0.3, 0.6), |age, life, r, _| {
         let q = age / life;

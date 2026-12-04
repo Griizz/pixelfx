@@ -24,6 +24,7 @@ pub static EFFECT: Effect = Effect {
         fps: 30.0,
         bg: "ground",
         options: r##"{ "palette": ["#4a1712", "#c9281f", "#f2561d", "#ff8a2a", "#ffc23d", "#ffe26b", "#fff3a6", "#ffffff"], "stone": "#4a3f69", "seed": 11 }"##,
+        layers: &[Layer::Back, Layer::Base, Layer::Front, Layer::Light],
         ..Meta::DEFAULT
     },
     create: Some(create),
@@ -435,9 +436,11 @@ impl Sim for Big {
         scorch(p, &self.hr, t, 52.0, 3.4, 1.0 - smooth(D - 1.6, D - 0.3, t), 3.0);
         let k = t / 0.6;
         if k < 1.0 {
+            p.on(Layer::Back);
             band(p, 0.0, 0.5, 132.0 * ease::out_cubic(k), 0.16, js::max(1.0, 6.0 * (1.0 - k)), 1.15 - k, &[st.body, st.light, f[3], f[6]], |g| js::sin(g) < 0.0, false);
         }
-        draw_ps(p, &mut self.ps, Layer::Back, &self.fr);
+        draw_ps(p, &mut self.ps, Pass::Back, &self.fr);
+        p.on(Layer::Base);
         let top = self.top();
         self.column.draw(p, top, &self.fr, &self.sm, 1.0 - t / 1.4, self.plume.hot());
         self.plume.draw(p, &self.fr, &self.sm, None);
@@ -463,7 +466,7 @@ impl Sim for Big {
             }
             rock(p, &b.b, b.heat, &st, &self.fr);
         }
-        draw_ps(p, &mut self.ps, Layer::Front, &self.fr);
+        draw_ps(p, &mut self.ps, Pass::Front, &self.fr);
         if t < 0.24 {
             flare(p, 0.0, -14.0, 70.0 * js::pow(1.0 - t / 0.24, 1.4), 1.0 - t / 0.24, f);
         }

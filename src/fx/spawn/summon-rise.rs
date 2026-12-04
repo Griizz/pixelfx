@@ -24,6 +24,7 @@ pub static EFFECT: Effect = Effect {
             "stone": ["#1a1424", "#2b2639", "#4a4263", "#6c6488", "#9a91b4"],
             "seed": 9
         }"##,
+        layers: &[Layer::Back, Layer::Base, Layer::Front, Layer::Light],
         ..Meta::DEFAULT
     },
     create: Some(create),
@@ -621,7 +622,7 @@ impl Sim for Summon {
             });
             p.glow(0.0, 0.0, 24.0, c[5], 0.3 * hole * h);
         }
-        self.ps.draw(p, Some(Layer::Back));
+        self.ps.draw(p, Some(Pass::Back));
     }
     fn draw(&mut self, p: &mut Painter, _t: f64, _o: &Opts) {
         let (t, c, sh, hr) = (self.t, &self.c, &self.sh, &self.hr);
@@ -723,7 +724,7 @@ impl Sim for Summon {
             p.glow(0.0, -6.0, 30.0, c[4], 0.25 * h * r);
         }
         self.rocks.draw(p);
-        self.ps.draw(p, Some(Layer::Front));
+        self.ps.draw(p, Some(Pass::Front));
         self.lights.draw(p);
     }
 }

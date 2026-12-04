@@ -14,6 +14,7 @@ pub static EFFECT: Effect = Effect {
         fps: 30.0,
         bg: "sky",
         options: r##"{ "palette": ["#0c0912", "#1f1629", "#382645", "#5b3f66", "#866089", "#b88fb0", "#e8cfe0"], "eyes": ["#8a1020", "#ff3b30", "#ffb04a", "#fff0c0"], "seed": 1 }"##,
+        layers: &[Layer::Base, Layer::Front, Layer::Light],
         ..Meta::DEFAULT
     },
     draw: Some(draw),
@@ -166,6 +167,7 @@ pub fn draw(p: &mut Painter, time: f64, o: &Opts) {
             p.glow_line(a.x + ex, a.y - 0.5, b2.x + ex, b2.y - 0.5, 2.6, e[1], 0.16 * u);
         }
     }
+    p.on(Layer::Front);
     // moonlit dust drifting in the night air
     cycle(t, D, 9, seed * 11.0 + 1.0, D, |age, l, r, _| {
         let x = r.range(-50.0, 50.0) + js::sin(age * 1.1 + r.next() * 6.0) * 3.0;
@@ -177,6 +179,7 @@ pub fn draw(p: &mut Painter, time: f64, o: &Opts) {
             p.glow(x, y, 3.0, c[5], 0.2 * a);
         }
     });
+    p.on(Layer::Base);
     let mut g = grid();
     // on the downbeat the wings leave a see-through echo of where they just were
     if fi == 2 {

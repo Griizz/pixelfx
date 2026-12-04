@@ -1,6 +1,6 @@
 // The bubbles (lit and shaded rims, a highlight, a dotted pop) follow Sprite Fusion's open-source bubbles
 // (https://www.spritefusion.com/pixel-art-vfx/bubbles), MIT License, Copyright (c) 2026 Hugo Duprez.
-use super::lib_::{blob_shadow, glint, pool, Layer};
+use super::lib_::{blob_shadow, glint, pool, Offscreen};
 use crate::core::js;
 use crate::core::*;
 
@@ -18,6 +18,7 @@ pub static EFFECT: Effect = Effect {
         fps: 30.0,
         bg: "ground",
         options: r##"{ "palette": ["#1a0516", "#3d0a33", "#701560", "#b0228f", "#f53cd1", "#ff86e6", "#ffd2f6", "#ffffff"], "seed": 5 }"##,
+        layers: &[Layer::Back, Layer::Base, Layer::Light],
         ..Meta::DEFAULT
     },
     draw: Some(draw),
@@ -47,7 +48,7 @@ fn flask(p: &mut Painter, c: &[u32], t: f64, ph: f64, cy: f64, tilt: f64, seed: 
     let cork = ramp(CORK);
     let ct = js::cos(tilt);
     let st = js::sin(tilt);
-    let mut l = Layer::new(40, 44);
+    let mut l = Offscreen::new(40, 44);
     l.begin(-20.0, cy.floor() - 22.0);
     l.fill(-20.0, cy.floor() - 22.0, 19.0, cy.floor() + 12.0, |px, py| {
         let wx = px;
@@ -181,6 +182,7 @@ pub fn draw_back(p: &mut Painter, t: f64, o: &Opts) {
     // light thrown on the floor through the brew
     pool(p, 0.0, 0.5, 18.0, 3.0, c[5], 0.3);
     // wisps curling up off the cork: thin trails of light that sway wider as they rise and fade
+    p.on(Layer::Base);
     cycle(t, D, 7, o.num("seed") + 1.0, |g: &Rng| g.range(1.2, 1.8), |age, life, r, _| {
         let side = r.sign();
         let f = r.range(3.0, 4.5);

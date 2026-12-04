@@ -108,9 +108,36 @@ pub struct Out {
 
 /// Which pass a painter is drawing: behind a character or in front of it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Layer {
+pub enum Pass {
     Back,
     Front,
+}
+
+/// Where in a game's draw order what is painted belongs.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Layer {
+    /// Behind the game's own things: scorch, cracks, stains, pools.
+    Back,
+    /// The effect itself, over the game's things.
+    Base,
+    /// Over every effect's base: smoke, dust, haze, sparks.
+    Front,
+    /// Additive glow, drawn last.
+    Light,
+}
+impl Layer {
+    pub const ALL: [Layer; 4] = [Layer::Back, Layer::Base, Layer::Front, Layer::Light];
+    /// The layers painted as colour, in draw order.
+    pub const COLORS: [Layer; 3] = [Layer::Back, Layer::Base, Layer::Front];
+    /// "back" | "base" | "front" | "light"
+    pub fn name(self) -> &'static str {
+        match self {
+            Layer::Back => "back",
+            Layer::Base => "base",
+            Layer::Front => "front",
+            Layer::Light => "light",
+        }
+    }
 }
 
 /// A mask: `{ w, h, data }`, data non-zero where it's set.
@@ -178,7 +205,7 @@ pub struct Painter<'a> {
     pub sn: f64,
     pub fade: f64,
     pub light_k: f64,
-    pub layer: Layer,
+    pub pass: Pass,
     /// Raw writes outside the local box [0, w) x [0, h) (tested at the pixel's center) are dropped.
     pub clip: Option<(f64, f64)>,
 }
@@ -199,7 +226,7 @@ impl<'a> Painter<'a> {
             sn: 0.0,
             fade: 1.0,
             light_k: 1.0,
-            layer: Layer::Front,
+            pass: Pass::Front,
             clip: None,
         };
         p.reset();
@@ -219,7 +246,7 @@ impl<'a> Painter<'a> {
         self.sn = 0.0;
         self.fade = 1.0;
         self.light_k = 1.0;
-        self.layer = Layer::Front;
+        self.pass = Pass::Front;
         self.clip = None;
         self
     }
@@ -232,6 +259,16 @@ impl<'a> Painter<'a> {
         self.cs = js::cos(angle);
         self.sn = js::sin(angle);
         self
+    }
+    /// Paint what follows on `layer`, until the next `on`. Glow and light go to the light whatever the layer.
+    /// Does nothing in a frame that isn't split.
+    pub fn on(&mut self, layer: Layer) -> &mut Self {
+        self.frame.on(layer);
+        self
+    }
+    /// The colour layer being painted (Base in a frame that isn't split).
+    pub fn layer(&self) -> Layer {
+        self.frame.layer()
     }
 
     // ---- transforms: local (effect) space <-> screen (frame) space

@@ -21,6 +21,7 @@ pub static EFFECT: Effect = Effect {
             "grass": ["#070f0b", "#0c1a12", "#13281a", "#1d3a24", "#2b5232", "#3f6e40"],
             "seed": 2
         }"##,
+        layers: &[Layer::Base, Layer::Front, Layer::Light],
         ..Meta::DEFAULT
     },
     draw: Some(draw),
@@ -93,6 +94,7 @@ pub fn draw_back(p: &mut Painter, t: f64, o: &Opts) {
     let c = fit(&o.ramp("palette"), 6);
     let g = fit(&o.ramp("grass"), 6);
     // a cool night haze, so the sky's stars don't read as fireflies
+    p.on(Layer::Front);
     rows(p, &EFFECT.meta, -170.0, 9.0, |y, r| {
         let k = (y + 170.0) / 180.0;
         r.c.fill(mix(g[0], g[1], k));
@@ -100,6 +102,7 @@ pub fn draw_back(p: &mut Painter, t: f64, o: &Opts) {
         r.b.fill(1);
     });
     let mut q = clip(p, &EFFECT.meta);
+    q.p.on(Layer::Base);
     let flies: Vec<Fly> = (0..32).map(|i| fly(s, i, t)).collect();
     grass(&mut q, t, s, &g, &c, &flies, false);
     for f in &flies {

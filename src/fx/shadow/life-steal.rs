@@ -15,6 +15,7 @@ pub static EFFECT: Effect = Effect {
         bg: "ground",
         actor: 2,
         options: r##"{ "palette": ["#14040a", "#3a0a14", "#6a101c", "#a01824", "#d42a30", "#ff5a50", "#ff9a8a", "#ffe6de"], "dark": "#2a1040", "seed": 11 }"##,
+        layers: &[Layer::Back, Layer::Base, Layer::Front, Layer::Light],
         ..Meta::DEFAULT
     },
     create: Some(create),
@@ -215,9 +216,11 @@ impl Sim for LifeSteal {
         // the wound: a dark red bloom where the target was struck, thinning away
         let k = 1.0 - smooth(0.1, 0.9, t);
         if k > 0.0 {
+            p.on(Layer::Base);
             p.disc(TX, TY, 6.0 + t * 10.0, c[2], 0.5 * k);
             p.glow(TX, TY, 30.0, c[4], 0.35 * k);
         }
+        p.on(Layer::Back);
         for s in &self.stains {
             p.dot(s.x, -0.5, c[3], 1.0 - (t - s.t0) / 0.8);
         }

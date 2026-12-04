@@ -22,6 +22,7 @@ pub static EFFECT: Effect = Effect {
             "golds": ["#3e300c", "#7a5c14", "#b8901e", "#e8c23a", "#fff09a", "#fffbe0"],
             "seed": 8
         }"##,
+        layers: &[Layer::Back, Layer::Base, Layer::Front, Layer::Light],
         ..Meta::DEFAULT
     },
     draw: Some(draw),
@@ -79,6 +80,7 @@ pub fn draw_back(p: &mut Painter, t: f64, o: &Opts) {
     // a faint dusk haze, warmer low down, that keeps the sky's stars out of the leaves' way
     let top = hex("#0e0a12");
     let low = mix(hex("#140c14"), c[0], 0.3);
+    p.on(Layer::Front);
     rows(p, &EFFECT.meta, -170.0, 9.0, |y, r| {
         let k = (y + 170.0) / 180.0;
         let cc = mix(top, low, k * k);
@@ -87,7 +89,9 @@ pub fn draw_back(p: &mut Painter, t: f64, o: &Opts) {
         r.b.fill(1);
     });
     let mut q = clip(p, &EFFECT.meta);
+    q.p.on(Layer::Back);
     litter(&mut q, s, &r3);
+    q.p.on(Layer::Base);
     leaves(&mut q, t, s, &r3, false);
 }
 

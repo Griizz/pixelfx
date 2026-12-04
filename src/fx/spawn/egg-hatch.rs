@@ -23,6 +23,7 @@ pub static EFFECT: Effect = Effect {
             "speckle": "#9a6a52",
             "seed": 31
         }"##,
+        layers: &[Layer::Back, Layer::Base, Layer::Front, Layer::Light],
         ..Meta::DEFAULT
     },
     create: Some(create),
@@ -483,7 +484,7 @@ impl Sim for Hatch {
         if gi > 0.05 {
             p.glow(0.0, -3.0, 22.0, g[0], 0.18 * js::min(1.2, gi));
         }
-        self.ps.draw(p, Some(Layer::Back));
+        self.ps.draw(p, Some(Pass::Back));
     }
     fn draw(&mut self, p: &mut Painter, _t: f64, _o: &Opts) {
         let t = self.t;
@@ -652,7 +653,7 @@ impl Sim for Hatch {
         if popped && q < 0.9 {
             sparkle(p, -3.0, -ZY - 6.0, js::round(4.0 * (1.0 - q / 0.9)), WHITE, gg[1], 0.4);
         }
-        self.ps.draw(p, Some(Layer::Front));
+        self.ps.draw(p, Some(Pass::Front));
         self.lights.draw(p);
     }
 }

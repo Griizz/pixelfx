@@ -22,6 +22,7 @@ pub static EFFECT: Effect = Effect {
             "height": 112,
             "seed": 4
         }"##,
+        layers: &[Layer::Back, Layer::Base, Layer::Front, Layer::Light],
         ..Meta::DEFAULT
     },
     draw: Some(draw),
@@ -324,6 +325,7 @@ pub fn draw_back(p: &mut Painter, t: f64, o: &Opts) {
     crown(p, &c, g, t, seed * 7.0 + 2.0, true, f);
     bands(p, &c, g, t, seed * 3.0 + 5.0, true);
     debris(p, &fit(&o.ramp("leaves"), 8), g, t, seed * 11.0 + 3.0, true, &c);
+    p.on(Layer::Base);
     body(p, &c, &d, g, t, seed);
 }
 
@@ -336,7 +338,9 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
     let seed = o.num("seed");
     bands(p, &c, g, t, seed * 3.0 + 5.0, false);
     crown(p, &c, g, t, seed * 7.0 + 2.0, false, f);
+    p.on(Layer::Front);
     skirt(p, &d, g, t, seed * 5.0 + 1.0, false);
+    p.on(Layer::Base);
     debris(p, &fit(&o.ramp("leaves"), 8), g, t, seed * 11.0 + 3.0, false, &c);
     // light: a soft pale column, a cold pool at its foot, the crown's lightning
     p.glow_line(g.ax(0.1), -g.fh * 0.1, cx, -g.fh * 0.9, 26.0, c[5], 0.08);

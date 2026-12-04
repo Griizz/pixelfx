@@ -19,6 +19,7 @@ pub static EFFECT: Effect = Effect {
         actor: 2,
         // palette: GOLD, ash: ASH
         options: r##"{ "palette": ["#3b1d2a", "#7a3a2c", "#c4652e", "#f0a040", "#ffd25e", "#fff0a0", "#fffbe0", "#ffffff"], "ash": ["#16131c", "#26222f", "#3a3546", "#524c5e", "#6e6878", "#8c8796"], "seed": 5 }"##,
+        layers: &[Layer::Back, Layer::Base, Layer::Front, Layer::Light],
         ..Meta::DEFAULT
     },
     create: Some(create),
@@ -402,8 +403,10 @@ impl Resurrection {
 
     fn shaft(&self, p: &mut Painter) {
         let (c, t) = (&self.c, self.t);
+        let was = p.layer();
         let k = shaft_k(t);
         if k <= 0.0 {
+            p.on(was);
             return;
         }
         // JS Float32Array(121)
@@ -461,6 +464,7 @@ impl Resurrection {
             }
         }
         // dust motes lit where they cross a ray
+        p.on(Layer::Front);
         for m in &self.motes {
             let y = TOP + ((((m.y * -TOP + t * m.v) % -TOP) + -TOP) % -TOP);
             if y > front {
@@ -475,6 +479,7 @@ impl Resurrection {
             p.dot(x, y, if iv > 0.75 { WHITE } else if iv > 0.5 { c[6] } else { c[5] }, js::min(1.0, iv * 1.4));
             p.light(x, y, c[5], iv * 0.5);
         }
+        p.on(was);
     }
 
     fn pool(&self, p: &mut Painter, back: bool) {
@@ -894,27 +899,33 @@ impl Sim for Resurrection {
     }
     fn draw_back(&mut self, p: &mut Painter, _t: f64, _o: &Opts) {
         let (c, t) = (&self.c, self.t);
+        p.on(Layer::Base);
         self.shaft(p);
+        p.on(Layer::Back);
         self.pool(p, true);
         if t > POUR && t < POUR + 0.4 {
             let u = seg(t, POUR, POUR + 0.4);
             band(p, 0.0, 0.0, 4.0 + 32.0 * ease::out_cubic(u), 0.18, 2.5 * (1.0 - u) + 0.5, 1.1 - u, &c[3..], FAR, t < POUR + 0.06);
         }
+        p.on(Layer::Base);
         for side in [-1.0, 1.0] {
             self.draw_wing(p, side);
         }
-        self.loose.draw(p, &self.wing_c, Some(Layer::Back));
-        self.ps.draw(p, Some(Layer::Back));
+        self.loose.draw(p, &self.wing_c, Some(Pass::Back));
+        self.ps.draw(p, Some(Pass::Back));
     }
     fn draw(&mut self, p: &mut Painter, _t: f64, o: &Opts) {
         let (c, t) = (&self.c, self.t);
+        p.on(Layer::Back);
         self.pool(p, false);
+        p.on(Layer::Base);
         if t > POUR && t < POUR + 0.4 {
             let u = seg(t, POUR, POUR + 0.4);
             band(p, 0.0, 0.0, 4.0 + 32.0 * ease::out_cubic(u), 0.18, 2.5 * (1.0 - u) + 0.5, 1.1 - u, &c[3..], NEAR, t < POUR + 0.06);
         }
         self.body(p, o.actor().unwrap());
         // the downstroke sends a ripple of light out along the floor
+        p.on(Layer::Back);
         if t > B2 - 0.03 && t < B2 + 0.45 {
             let u = seg(t, B2 - 0.03, B2 + 0.45);
             let fx = 10.0 + 70.0 * ease::out_cubic(u);
@@ -925,6 +936,7 @@ impl Sim for Resurrection {
                 }
             }
         }
+        p.on(Layer::Base);
         // the wings light the character from behind
         let wk = smooth(W0, W0 + 0.2, t) * (1.0 - smooth(SC, SC + 0.3, t));
         if wk > 0.0 {
@@ -939,8 +951,8 @@ impl Sim for Resurrection {
         if t >= CL1 && t < CL1 + 0.22 {
             flare(p, 0.0, self.s.top - 1.0, 22.0 * (1.0 - (t - CL1) / 0.22), 1.0 - (t - CL1) / 0.22, &c[3..]);
         }
-        self.loose.draw(p, &self.wing_c, Some(Layer::Front));
-        self.ps.draw(p, Some(Layer::Front));
+        self.loose.draw(p, &self.wing_c, Some(Pass::Front));
+        self.ps.draw(p, Some(Pass::Front));
         self.lights.draw(p);
     }
 }

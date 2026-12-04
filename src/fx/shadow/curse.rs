@@ -18,6 +18,7 @@ pub static EFFECT: Effect = Effect {
         actor: 2,
         // palette: VOID
         options: r##"{ "palette": ["#06040b", "#150c26", "#2a1150", "#461a84", "#6f2cc0", "#9d5cec", "#cfa6ff", "#f6eaff"], "bone": ["#170f26", "#4a3a6e", "#7f6ea6", "#b3a4d4", "#e2d8f6"], "seed": 9 }"##,
+        layers: &[Layer::Base, Layer::Front, Layer::Light],
         ..Meta::DEFAULT
     },
     create: Some(create),
@@ -434,9 +435,10 @@ impl Sim for Curse {
         true
     }
     fn draw_back(&mut self, p: &mut Painter, _t: f64, _o: &Opts) {
+        p.on(Layer::Front);
         self.puffs.draw(p, PK::SOOT, Some(PuffLight { x: 0.0, y: SY, k: if self.stamped && !self.broke { 0.8 } else { 0.3 }, reach: 50.0 }));
         self.dust.draw(p, PK::SOOT, None);
-        self.ps.draw(p, Some(Layer::Back));
+        self.ps.draw(p, Some(Pass::Back));
     }
 
     fn draw(&mut self, p: &mut Painter, _t: f64, _o: &Opts) {
@@ -531,7 +533,7 @@ impl Sim for Curse {
         }
         self.bits.draw(p);
         self.puffs.draw(p, PK::FLAME, None);
-        self.ps.draw(p, Some(Layer::Front));
+        self.ps.draw(p, Some(Pass::Front));
         for l in &self.lights {
             let q = l.life / l.max;
             p.glow(l.x, l.y, l.r * (0.6 + 0.4 * q), l.color, l.k * q * q);

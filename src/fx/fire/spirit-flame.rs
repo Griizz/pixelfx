@@ -19,6 +19,7 @@ pub static EFFECT: Effect = Effect {
             "palette": ["#040a16", "#08203a", "#0b3a52", "#0f5e6e", "#16908e", "#2cc4b4", "#7ef0dc", "#c8fff2", "#ffffff"],
             "seed": 7
         }"##,
+        layers: &[Layer::Base, Layer::Front, Layer::Light],
         ..Meta::DEFAULT
     },
     draw: Some(draw),
@@ -96,6 +97,7 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
     p.glow(0.0, y0 - 16.0, 60.0, cold, 0.36 * br);
     p.glow(wave(0.5, 20.0, 0.0) * 0.5, y0 - 20.0, 26.0, h[2], 0.2 * br);
     // curls breaking off the tips and drifting up, thinning out
+    p.on(Layer::Front);
     looped(
         t,
         D,
@@ -124,6 +126,7 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
         },
     );
     // side wisps that flicker out and curl, now long, now gone
+    p.on(Layer::Base);
     let wl = js::max(0.0, 0.25 + 0.55 * nf(1.7, s + 6.0, 0.0));
     let wr = js::max(0.0, 0.25 + 0.55 * nf(1.7, s + 7.0, 0.0));
     if wl > 0.12 {
@@ -156,6 +159,7 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
     // the pale heart breathing low in the flame
     p.glow(0.0, y0 - 4.0, 9.0, h[1], 0.22 + 0.06 * nf(3.0, s + 5.0, 0.0));
     // cold sparks rising off it, twinkling
+    p.on(Layer::Front);
     looped(
         t,
         D,

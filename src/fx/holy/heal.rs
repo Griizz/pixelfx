@@ -16,6 +16,7 @@ pub static EFFECT: Effect = Effect {
         bg: "ground",
         actor: 2,
         options: r##"{ "palette": ["#3d2027", "#7d3f35", "#c97a4a", "#f2b46a", "#ffd994", "#fff0cf", "#fffaf2", "#ffffff"], "seed": 2 }"##,
+        layers: &[Layer::Back, Layer::Base, Layer::Light],
         ..Meta::DEFAULT
     },
     create: Some(create),
@@ -305,11 +306,14 @@ impl Sim for Heal {
         if pool > 0.0 {
             p.glow(0.0, -2.0, 30.0, self.c[4], 0.3 * pool);
         }
+        p.on(Layer::Back);
         for k in 0..NP {
             self.petal(p, k, true);
         }
         self.hoop(p, true);
-        self.ps.draw(p, Some(Layer::Back));
+        p.on(Layer::Base);
+        self.ps.draw(p, Some(Pass::Back));
+        p.on(Layer::Back);
         self.riders(p, true);
     }
     fn draw(&mut self, p: &mut Painter, _t: f64, o: &Opts) {
@@ -356,7 +360,7 @@ impl Sim for Heal {
             sparkle(p, 0.0, TOPY, 8.0 * (1.0 - (t - LIFT1) / 0.25), WHITE, c[5], 0.6);
         }
         self.riders(p, false);
-        self.ps.draw(p, Some(Layer::Front));
+        self.ps.draw(p, Some(Pass::Front));
         self.lights.draw(p);
     }
 }

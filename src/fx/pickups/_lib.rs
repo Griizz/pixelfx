@@ -30,15 +30,15 @@ pub fn fit(palette: &[u32], n: usize) -> Vec<u32> {
 /// A scratch layer: draw a sprite into it (same local coordinates as the effect), give it a dark outline,
 /// recolor it, then stamp it onto the frame. (JS keeps one per module; it is fully reset by `begin`, so a
 /// fresh one per drawing is the same.)
-pub struct Layer {
+pub struct Offscreen {
     pub f: Frame,
     tmp: Vec<u32>,
 }
 
-impl Layer {
+impl Offscreen {
     /// `new Layer(w = 64, h = 64)`
-    pub fn new(w: usize, h: usize) -> Layer {
-        Layer { f: create_frame(w, h, 0, 0), tmp: vec![0; w * h] }
+    pub fn new(w: usize, h: usize) -> Offscreen {
+        Offscreen { f: create_frame(w, h, 0, 0), tmp: vec![0; w * h] }
     }
     /// Clear it and put its top-left at local (x0, y0).
     pub fn begin(&mut self, x0: f64, y0: f64) {
@@ -232,7 +232,7 @@ impl Default for PillowOpts<'_> {
 /// sdf(x, y) (negative inside); color(b, e, x, y) gets the light b and the depth e in px from the edge.
 #[allow(clippy::too_many_arguments)]
 pub fn pillow(
-    l: &mut Layer,
+    l: &mut Offscreen,
     x0: f64,
     y0: f64,
     x1: f64,
@@ -339,7 +339,7 @@ pub fn pool(p: &mut Painter, x: f64, y: f64, rx: f64, ry: f64, c: u32, k: f64) {
 
 /// `coin(L, p, x, y, r, ax, spin, C, white = false, a = 1, snap = true)`: a coin of radius r tumbling.
 #[allow(clippy::too_many_arguments)]
-pub fn coin(l: &mut Layer, p: &mut Painter, x: f64, y: f64, r: f64, ax: f64, spin: f64, c: &[u32], white: bool, a: f64, snap: bool) {
+pub fn coin(l: &mut Offscreen, p: &mut Painter, x: f64, y: f64, r: f64, ax: f64, spin: f64, c: &[u32], white: bool, a: f64, snap: bool) {
     let xx = if snap { js::round(x) } else { x };
     let yy = if snap { js::round(y) } else { y };
     let cs = js::cos(spin);
@@ -389,7 +389,7 @@ pub fn coin(l: &mut Layer, p: &mut Painter, x: f64, y: f64, r: f64, ax: f64, spi
 
 /// `gemlet(L, p, x, y, r, ang, G, white = false, a = 1)`: a small cut gem of radius r turned to angle `ang`.
 #[allow(clippy::too_many_arguments)]
-pub fn gemlet(l: &mut Layer, p: &mut Painter, x: f64, y: f64, r: f64, ang: f64, g: &[u32], white: bool, a: f64) {
+pub fn gemlet(l: &mut Offscreen, p: &mut Painter, x: f64, y: f64, r: f64, ang: f64, g: &[u32], white: bool, a: f64) {
     let xx = js::round(x);
     let yy = js::round(y);
     let ca = js::cos(ang);
@@ -569,7 +569,7 @@ pub struct Hi {
 /// `drawGem(L, p, g, x, y, spin, C, opts)`: draw gem g turned by spin about its upright axis, its girdle at
 /// (x, y), seen from a little above, into layer L with a dark outline. Returns the brightest spot.
 #[allow(clippy::too_many_arguments)]
-pub fn draw_gem(l: &mut Layer, p: &mut Painter, g: &Gem, x: f64, y: f64, spin: f64, c: &[u32], o: &GemOpts) -> Hi {
+pub fn draw_gem(l: &mut Offscreen, p: &mut Painter, g: &Gem, x: f64, y: f64, spin: f64, c: &[u32], o: &GemOpts) -> Hi {
     let cs = js::cos(spin);
     let sn = js::sin(spin);
     let ct = js::cos(o.tilt);
@@ -716,7 +716,7 @@ impl Default for Coin3dOpts {
 /// `coin3d(L, p, x, y, r, th, theta, C, opts)`: a thick coin turning on its upright axis. Returns the flash
 /// strength 0..1.
 #[allow(clippy::too_many_arguments)]
-pub fn coin3d(l: &mut Layer, p: &mut Painter, x: f64, y: f64, r: f64, th: f64, theta: f64, c: &[u32], o: &Coin3dOpts) -> f64 {
+pub fn coin3d(l: &mut Offscreen, p: &mut Painter, x: f64, y: f64, r: f64, th: f64, theta: f64, c: &[u32], o: &Coin3dOpts) -> f64 {
     let ct = js::cos(theta);
     let st = js::sin(theta);
     let sg = if ct < 0.0 { -1.0 } else { 1.0 };

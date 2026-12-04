@@ -24,6 +24,7 @@ pub static EFFECT: Effect = Effect {
             "body": ["#141a10", "#2c3a1e", "#4a5c30", "#6e8446", "#9ab06a"],
             "seed": 6
         }"##,
+        layers: &[Layer::Back, Layer::Base, Layer::Front, Layer::Light],
         ..Meta::DEFAULT
     },
     create: Some(create),
@@ -282,10 +283,11 @@ impl Sim for Grenade {
             scorch(p, &self.hr, u, 22.0, 1.6, 1.0 - smooth(D - BLOW - 0.8, D - BLOW - 0.15, u), 2.0);
             let k = u / 0.4;
             if k < 1.0 {
+                p.on(Layer::Back);
                 band(p, bx, 0.5, 70.0 * ease::out_cubic(k), 0.16, js::max(1.0, 3.5 * (1.0 - k)), 1.15 - k, &[hex("#4a3f69"), hex("#6e6390"), f[3], f[6]], |g2| js::sin(g2) < 0.0, false);
             }
         }
-        draw_ps(p, &mut self.ps, Layer::Back, &self.fr);
+        draw_ps(p, &mut self.ps, Pass::Back, &self.fr);
     }
     fn draw(&mut self, p: &mut Painter, _t: f64, _o: &Opts) {
         let (f, t, bx, g) = (&self.f, self.t, self.bx, self.g);
@@ -305,7 +307,7 @@ impl Sim for Grenade {
             }
         }
         self.bits.draw(p);
-        draw_ps(p, &mut self.ps, Layer::Front, &self.fr);
+        draw_ps(p, &mut self.ps, Pass::Front, &self.fr);
         if self.blown {
             let u = t - BLOW;
             // the flash: a hot disc for two frames, a flare, a ring of light

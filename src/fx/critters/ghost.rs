@@ -14,6 +14,7 @@ pub static EFFECT: Effect = Effect {
         fps: 30.0,
         bg: "ground",
         options: r##"{ "palette": ["#10142a", "#232c52", "#3e4f86", "#6b84bb", "#a3b8e2", "#d8e4ff", "#ffffff"], "hover": 14, "seed": 1 }"##,
+        layers: &[Layer::Back, Layer::Base, Layer::Front, Layer::Light],
         ..Meta::DEFAULT
     },
     draw: Some(draw),
@@ -192,6 +193,7 @@ pub fn draw(p: &mut Painter, time: f64, o: &Opts) {
     }
     g.outline(|_: f64, _: f64, _: f64, ny: f64| if ny > 0.0 { c[2] } else { c[1] }, 0.95);
     g.draw(p, 1.0, s.x, s.y);
+    p.on(Layer::Front);
     // motes trickle off the hem and fade as they sink and drift
     cycle(t, D, 12, seed * 3.0 + 1.0, |r: &Rng| r.range(1.0, 1.7), |age, l, r, i| {
         let fi = i as f64;

@@ -17,6 +17,7 @@ pub static EFFECT: Effect = Effect {
         bg: "ground",
         // palette: WATER
         options: r##"{ "palette": ["#0a1630", "#123063", "#1b5596", "#2a7fc4", "#45a9e3", "#86d3f5", "#cdf1ff", "#ffffff"], "height": 62, "source": true, "seed": 1 }"##,
+        layers: &[Layer::Back, Layer::Base, Layer::Light],
         ..Meta::DEFAULT
     },
     draw: Some(draw),
@@ -222,6 +223,7 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
         p.glow(0.0, 0.0, 18.0, c[4], 0.22 * (1.0 - clamp01(u / 0.6)));
     }
     // the tip and the drop shimmer in the puddle
+    p.on(Layer::Back);
     let sh = if js::sin(t * 20.0) > 0.0 { 0.0 } else { 1.0 };
     p.px(-1.0 + sh, 2.0, c[4]);
     if f > 0.0 && t < land {

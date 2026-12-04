@@ -17,6 +17,7 @@ pub static EFFECT: Effect = Effect {
         bg: "ground",
         // palette: WATER
         options: r##"{ "palette": ["#0a1630", "#123063", "#1b5596", "#2a7fc4", "#45a9e3", "#86d3f5", "#cdf1ff", "#ffffff"], "seed": 3 }"##,
+        layers: &[Layer::Back, Layer::Base, Layer::Front, Layer::Light],
         ..Meta::DEFAULT
     },
     draw: Some(draw),
@@ -171,6 +172,7 @@ pub fn draw_back(p: &mut Painter, t: f64, o: &Opts) {
     let q = arcs(s);
     basin(p, &st, -1.0);
     pool(p, &c, ph);
+    p.on(Layer::Base);
     // the arcs on the far side, dimmer, behind the jet
     for a in &q {
         if a.sa < 0.0 {
@@ -334,6 +336,7 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
     }
     basin(p, &st, 1.0);
     // a fine mist hangs round the bloom
+    p.on(Layer::Front);
     cycle(t, D, 16, s + 20.0, |g: &Rng| g.range(0.8, 1.4), |age, life, r, _| {
         let k = age / life;
         let a = r.range(0.0, TAU);

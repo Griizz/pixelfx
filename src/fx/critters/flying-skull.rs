@@ -23,6 +23,7 @@ pub static EFFECT: Effect = Effect {
             "floor": true,
             "seed": 1
         }"##,
+        layers: &[Layer::Back, Layer::Base, Layer::Front, Layer::Light],
         ..Meta::DEFAULT
     },
     draw: Some(draw),

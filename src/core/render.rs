@@ -3,9 +3,9 @@
 
 use super::act::{act_bounds, create_act, ActDraw};
 use super::actor::{actor_alpha_of, draw_actor, stock_actor};
-use super::fx::{clear_frame, composite, create_frame, create_fx, painter_for, Bg, Effect, Frame, Meta, Opts};
+use super::fx::{clear_frame, composite, create_frame, create_fx, painter_for, Bg, Effect, Frame, FxInstance, Meta, Opts};
 use super::js::{self, Json};
-use super::painter::Layer;
+use super::painter::Pass;
 use super::scene::backdrop;
 
 /// `renderFrames` / `renderAct` options.
@@ -90,6 +90,30 @@ fn bg_buf(kind: &str, w: usize, h: usize, ground: f64) -> Option<Vec<u32>> {
     (kind != "none").then(|| backdrop(kind, w, h, ground))
 }
 
+/// How many frames an effect plays at `fps`: a loop's duration, a one-shot's plus its last frame.
+pub fn frame_count(meta: &Meta, fps: f64) -> usize {
+    js::max(1.0, js::round(meta.duration * fps) + (if meta.loop_ { 0.0 } else { 1.0 })) as usize
+}
+
+/// A live instance of the effect at its origin, with the seed, options and actor of `opts`.
+pub(super) fn instance(effect: &'static Effect, opts: &RenderOpts) -> FxInstance {
+    let [ox, oy] = effect.meta.origin;
+    let mut o = Opts::new();
+    o.set("x", ox).set("y", oy);
+    if let Some(s) = opts.seed {
+        o.set("seed", s);
+    }
+    if let Some(extra) = &opts.options {
+        if let Json::Obj(kv) = &extra.json {
+            for (k, v) in kv {
+                o.json.set(k.clone(), v.clone());
+            }
+        }
+        o.actor = extra.actor.clone();
+    }
+    create_fx(effect, &o)
+}
+
 /// Render an effect's frames (`renderFrames(fx, opts)`).
 pub fn render_frames(effect: &'static Effect, opts: &RenderOpts) -> Rendered {
     let meta = &effect.meta;
@@ -99,27 +123,14 @@ pub fn render_frames(effect: &'static Effect, opts: &RenderOpts) -> Rendered {
     let w = ww + m * 2;
     let h = hh + m * 2;
     let fps = opts.fps.unwrap_or(meta.fps);
-    let n = js::max(1.0, js::round(meta.duration * fps) + (if meta.loop_ { 0.0 } else { 1.0 })) as usize;
+    let n = frame_count(meta, fps);
     let mi = m as i32;
     let mut shown = create_frame(w, h, -mi, -mi);
     let mut bare = create_frame(w, h, -mi, -mi);
     let bg_kind = opts.bg.as_deref().unwrap_or(meta.bg);
     let bg = bg_buf(bg_kind, w, h, oy + m as f64);
-    let mut o = Opts::new();
-    o.set("x", ox).set("y", oy);
-    if let Some(s) = opts.seed {
-        o.set("seed", s);
-    }
     let flip = opts.options.as_ref().is_some_and(|x| x.flag("flip"));
-    if let Some(extra) = &opts.options {
-        if let Json::Obj(kv) = &extra.json {
-            for (k, v) in kv {
-                o.json.set(k.clone(), v.clone());
-            }
-        }
-        o.actor = extra.actor.clone();
-    }
-    let mut inst = create_fx(effect, &o);
+    let mut inst = instance(effect, opts);
     let actor = (meta.actor != 0 && !opts.no_actor).then(|| inst.options.actor.clone().unwrap_or_else(|| stock_actor(1)));
     let fade = m == 0 && !is_screen(meta);
     let mut frames = Vec::with_capacity(n);
@@ -131,7 +142,7 @@ pub fn render_frames(effect: &'static Effect, opts: &RenderOpts) -> Rendered {
         clear_frame(&mut shown);
         clear_frame(&mut bare);
         inst.draw(&mut bare, None);
-        inst.draw(&mut shown, Some(Layer::Back));
+        inst.draw(&mut shown, Some(Pass::Back));
         if let Some(actor) = &actor {
             let t = if meta.loop_ { inst.t() % meta.duration } else { js::min(inst.t(), meta.duration) };
             let a = actor_alpha_of(effect, t, &inst.options);
@@ -139,7 +150,7 @@ pub fn render_frames(effect: &'static Effect, opts: &RenderOpts) -> Rendered {
             p.place(ox, oy, flip, 0.0);
             draw_actor(&mut p, actor, a);
         }
-        inst.draw(&mut shown, Some(Layer::Front));
+        inst.draw(&mut shown, Some(Pass::Front));
         if fade {
             edge_fade(&mut bare, 8);
             edge_fade(&mut shown, 8);

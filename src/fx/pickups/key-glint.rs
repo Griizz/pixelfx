@@ -1,6 +1,6 @@
 // The hover, floor shadow and star glints follow Sprite Fusion's open-source pickup and sparkle
 // (https://www.spritefusion.com/pixel-art-vfx/pickup), MIT License, Copyright (c) 2026 Hugo Duprez.
-use super::lib_::{blob_shadow, glint, Layer};
+use super::lib_::{blob_shadow, glint, Offscreen};
 use crate::core::js;
 use crate::core::*;
 
@@ -18,6 +18,7 @@ pub static EFFECT: Effect = Effect {
         fps: 30.0,
         bg: "ground",
         options: r##"{ "palette": ["#0e1018", "#222838", "#3c4660", "#5e6d8e", "#8c9cbc", "#bccae2", "#e6eeff", "#ffffff"], "seed": 7 }"##,
+        layers: &[Layer::Back, Layer::Base, Layer::Front, Layer::Light],
         ..Meta::DEFAULT
     },
     draw: Some(draw),
@@ -60,7 +61,7 @@ fn part(u: f64, v: f64) -> u8 {
 fn key(p: &mut Painter, c: &[u32], cx: f64, cy: f64, a: f64, gu: f64) {
     let ca = js::cos(a);
     let sa = js::sin(a);
-    let mut l = Layer::new(48, 40);
+    let mut l = Offscreen::new(48, 40);
     l.begin(cx.floor() - 24.0, cy.floor() - 20.0);
     l.fill(cx.floor() - 24.0, cy.floor() - 20.0, cx.floor() + 23.0, cy.floor() + 19.0, |px, py| {
         let dx = px - cx;
@@ -159,6 +160,7 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
     if at > 0.0 && at < 0.3 {
         glint(p, tx, ty, 4.5 * (1.0 - at / 0.3), c[6], 0.6 * (1.0 - at / 0.3), scale(c[6], 0.8));
     }
+    p.on(Layer::Front);
     for i in 0..9 {
         let life = 0.32 + rand!(i, seed, 4) * 0.3;
         let age = at - rand!(i, seed, 5) * 0.05;

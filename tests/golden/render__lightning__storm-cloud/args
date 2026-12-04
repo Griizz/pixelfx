@@ -3,3 +3,4 @@ lightning/storm-cloud
 --sheet
 --out
 out
+--flat

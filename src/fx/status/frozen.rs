@@ -17,6 +17,7 @@ pub static EFFECT: Effect = Effect {
         bg: "ground",
         actor: 2,
         options: r##"{ "palette": ["#151a3d", "#212f6b", "#2c58aa", "#3a8bd8", "#62c8f4", "#a6ecff", "#dcfbff", "#ffffff"], "seed": 4 }"##,
+        layers: &[Layer::Back, Layer::Base, Layer::Front, Layer::Light],
         ..Meta::DEFAULT
     },
     draw: Some(draw),
@@ -277,6 +278,7 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
     }
     // breath steaming from the mouth between shivers
     let [mx0, my0] = pl.mouth;
+    p.on(Layer::Front);
     for i in 0..4 {
         let i = i as f64;
         let age = ph - 0.35 - i * 0.05;
@@ -291,6 +293,7 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
         p.disc(x - rad * 0.2, y - rad * 0.3, rad * 0.5, WHITE, 0.4 * (1.0 - u));
     }
     // snow falling and settling; flakes flung off by the shiver
+    p.on(Layer::Base);
     cycle(t, D, 9, seed + 2.0, |r: &Rng| r.range(1.2, 1.8), |age, _life, r, _| {
         let x0 = r.range(-14.0, 14.0);
         let x = x0 + js::sin(age * 3.0 + r.next() * TAU) * 1.5;

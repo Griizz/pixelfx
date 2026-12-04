@@ -19,6 +19,7 @@ pub static EFFECT: Effect = Effect {
         fps: 30.0,
         bg: "ground",
         options: r##"{ "palette": ["#4a1712", "#c9281f", "#f2561d", "#ff8a2a", "#ffc23d", "#ffe26b", "#fff3a6", "#ffffff"], "stone": "#4a3f69", "size": 1, "seed": 7 }"##,
+        layers: &[Layer::Back, Layer::Base, Layer::Front, Layer::Light],
         ..Meta::DEFAULT
     },
     create: Some(create),
@@ -306,8 +307,10 @@ impl Sim for SmallExplosion {
     fn draw_back(&mut self, p: &mut Painter, _t: f64, _o: &Opts) {
         let (f, t, st, rad, s) = (&self.f, self.t, &self.st, self.rad, self.s);
         scorch(p, f, t, 22.0 * s, 1.2 + rad / 14.0, 1.0 - smooth(D - 1.2, D - 0.2, t));
-        self.ps.draw(p, Some(Layer::Back));
+        p.on(Layer::Base);
+        self.ps.draw(p, Some(Pass::Back));
         self.blazes.draw_back(p);
+        p.on(Layer::Back);
         let k = t / 0.5;
         if k < 1.0 {
             band(p, 0.0, 0.5, 80.0 * s * ease::out_cubic(k), 0.16, js::max(1.0, (2.0 + rad / 9.0) * (1.0 - k)), 1.15 - k, &[st.body, st.light, f[3], f[6]], |g| js::sin(g) < 0.0, false);
@@ -322,7 +325,7 @@ impl Sim for SmallExplosion {
         for b in &self.rocks.list {
             rock(p, &b.b, st);
         }
-        self.ps.draw(p, Some(Layer::Front));
+        self.ps.draw(p, Some(Pass::Front));
         for fl in &self.flashes {
             let k2 = fl.life / fl.max;
             let r = fl.r * (0.8 + 0.2 * k2);

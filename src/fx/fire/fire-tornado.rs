@@ -20,6 +20,7 @@ pub static EFFECT: Effect = Effect {
             "height": 80,
             "seed": 4
         }"##,
+        layers: &[Layer::Back, Layer::Base, Layer::Front, Layer::Light],
         ..Meta::DEFAULT
     },
     draw: Some(draw),
@@ -177,9 +178,11 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
         },
     );
     floor_light(p, 0.0, 0.5, 40.0, 8.0, glow, 0.4);
+    p.on(Layer::Back);
     embers(p, false);
     ring(p, false);
 
+    p.on(Layer::Base);
     // the column: each pixel's place round the funnel picks its heat; spiral bands turn up it; licks at its edges
     let fl = 0.85 + 0.15 * nf(7.0, s + 1.0, 0.0);
     let mut y = 0.0;

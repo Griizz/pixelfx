@@ -4,7 +4,7 @@
 use super::act::{Hit, Key};
 use super::fx::{create_fx, Effect, FxInstance, Opts, Sim};
 use super::js::Json;
-use super::painter::{Layer, Painter};
+use super::painter::{Pass, Painter};
 use super::rig::{Pose, PV};
 
 /// A cue's x or y: a number, or a function of the move's time.
@@ -90,7 +90,7 @@ struct Chain {
 }
 
 impl Chain {
-    fn each(&mut self, p: &mut Painter, layer: Layer) {
+    fn each(&mut self, p: &mut Painter, pass: Pass) {
         let (tx, ty, sign) = (p.tx, p.ty, p.fx);
         let t = self.t;
         for c in self.list.iter_mut() {
@@ -102,7 +102,7 @@ impl Chain {
             inst.options.set("y", ty + c.y.at(t));
             inst.options.set("flip", (sign < 0.0) != c.flip);
             // each one places its own painter; ours is left as it was
-            inst.draw(p.frame, Some(layer));
+            inst.draw(p.frame, Some(pass));
         }
     }
 }
@@ -126,10 +126,10 @@ impl Sim for Chain {
         }
     }
     fn draw(&mut self, p: &mut Painter, _t: f64, _o: &Opts) {
-        self.each(p, Layer::Front);
+        self.each(p, Pass::Front);
     }
     fn draw_back(&mut self, p: &mut Painter, _t: f64, _o: &Opts) {
-        self.each(p, Layer::Back);
+        self.each(p, Pass::Back);
     }
     fn has_draw_back(&self) -> bool {
         true

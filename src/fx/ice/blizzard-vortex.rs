@@ -18,6 +18,7 @@ pub static EFFECT: Effect = Effect {
         fps: 30.0,
         bg: "ground",
         options: r##"{ "palette": ["#151a3d", "#212f6b", "#2c58aa", "#3a8bd8", "#62c8f4", "#a6ecff", "#dcfbff", "#ffffff"], "height": 80, "seed": 17 }"##,
+        layers: &[Layer::Back, Layer::Base, Layer::Front, Layer::Light],
         ..Meta::DEFAULT
     },
     draw: Some(draw),
@@ -165,6 +166,7 @@ fn foot(p: &mut Painter, c: &[u32], t: f64, o: &Opts, front: bool) {
 
 pub fn draw_back(p: &mut Painter, t: f64, o: &Opts) {
     let c = fit(&o.ramp("palette"), 8);
+    p.on(Layer::Back);
     for x in -30..=30 {
         let x = x as f64;
         let d = x.abs() / 30.0;
@@ -178,6 +180,7 @@ pub fn draw_back(p: &mut Painter, t: f64, o: &Opts) {
         p.dot(x, 1.0, c[4], 0.8 - d * 0.6);
     }
     p.glow(0.0, -2.0, 40.0, c[4], 0.22);
+    p.on(Layer::Base);
     foot(p, &c, t, o, false);
     streaks(p, &c, t, o, false);
     orbiters(p, &c, t, o, false);
@@ -187,12 +190,14 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
     let c = fit(&o.ramp("palette"), 8);
     let hh = o.num("height");
     let ph = t / D;
+    p.on(Layer::Base);
     body(p, &c, ph, hh);
     p.glow(axis(hh * 0.45, hh, ph), -hh * 0.45, 40.0, c[4], 0.3);
     p.glow(axis(hh * 0.15, hh, ph), -hh * 0.15, 18.0, c[5], 0.4 + 0.1 * js::sin(TAU * ph * 4.0));
     p.glow(axis(hh * 0.05, hh, ph), -3.0, 10.0, WHITE, 0.3);
     streaks(p, &c, t, o, true);
     orbiters(p, &c, t, o, true);
+    p.on(Layer::Front);
     foot(p, &c, t, o, true);
     cycle(t, D, 10, o.num("seed") + 3.0, |g: &Rng| g.range(0.9, 1.3), |age, life, r, _| {
         let th = r.range(0.0, TAU);

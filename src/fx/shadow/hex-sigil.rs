@@ -15,6 +15,7 @@ pub static EFFECT: Effect = Effect {
         bg: "ground",
         // palette: VOID
         options: r##"{ "palette": ["#06040b", "#150c26", "#2a1150", "#461a84", "#6f2cc0", "#9d5cec", "#cfa6ff", "#f6eaff"], "seed": 7 }"##,
+        layers: &[Layer::Base, Layer::Front, Layer::Light],
         ..Meta::DEFAULT
     },
     create: Some(create),
@@ -294,6 +295,7 @@ impl Sim for HexSigil {
     }
     fn draw_back(&mut self, p: &mut Painter, _t: f64, _o: &Opts) {
         let (c, t) = (&self.c, self.t);
+        p.on(Layer::Front);
         self.puffs.draw(p, PK::SOOT, Some(PuffLight { x: 0.0, y: CY, k: if self.broke { 0.3 } else { 0.0 }, reach: 50.0 }));
         let k = if t < BREAK { smooth(0.1, 0.6, t) } else { 1.0 - smooth(BREAK, BREAK + 0.6, t) };
         if k > 0.0 {

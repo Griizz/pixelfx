@@ -21,6 +21,7 @@ pub static EFFECT: Effect = Effect {
             "width": 15,
             "seed": 12
         }"##,
+        layers: &[Layer::Back, Layer::Base, Layer::Front, Layer::Light],
         ..Meta::DEFAULT
     },
     create: Some(create),
@@ -184,11 +185,13 @@ impl Sim for Beam {
         let b = Beam::bottom(t);
         if t < SLAM {
             let k = smooth(0.0, SLAM * 0.7, t) * (1.0 - smooth(SLAM - DROP, SLAM, t) * 0.5);
+            p.on(Layer::Base);
             let mut y = TOPY;
             while y < -1.0 {
                 p.dot(0.0, y + (js::i32(t * 60.0) % 2) as f64, c[5], k * (0.35 + 0.65 * ((y - TOPY) / -TOPY)));
                 y += 2.0;
             }
+            p.on(Layer::Back);
             band(p, 0.0, 0.0, 10.0 - 4.0 * k, 0.2, 1.0, k, c, |g| js::sin(g) < 0.0, false);
             p.glow(0.0, -2.0, 16.0, c[4], 0.4 * k);
         }
@@ -199,6 +202,7 @@ impl Sim for Beam {
         let writing = smooth(WRITE0 - 0.05, WRITE0 + 0.1, t) * (1.0 - smooth(DONE, LIFT, t));
         let fill = 0.2 - 0.1 * writing;
         let fr30 = js::i32(t * 30.0) as f64;
+        p.on(Layer::Base);
         let mut y = TOPY;
         while y <= y_end {
             let mut x = (-w).floor();
@@ -249,12 +253,14 @@ impl Sim for Beam {
         let (t, c) = (self.t, &self.c);
         let w = self.width(t);
         let sk = (t - SLAM) / 0.45;
+        p.on(Layer::Back);
         if sk > 0.0 && sk < 1.0 {
             let rx = 14.0 + 18.0 * ease::out_cubic(sk);
             let ry = 3.0 + 1.5 * sk;
             p.ellipse(0.0, 0.5, rx, ry, |d: f64, _: f64| if d < 0.4 { WHITE } else if d < 0.7 { c[6] } else { c[5] }, |d: f64, _: f64| (1.0 - sk) * 1.4 * (1.0 - d * d));
             p.glow(0.0, -2.0, rx * 1.3, c[5], 0.5 * (1.0 - sk));
         }
+        p.on(Layer::Base);
         for i in 0..2 {
             let k = (t - SLAM - 0.08 * i as f64) / 0.5;
             if k > 0.0 && k < 1.0 {

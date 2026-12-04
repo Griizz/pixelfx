@@ -59,6 +59,7 @@ pub fn draw_back(p: &mut Painter, t: f64, o: &Opts) {
     let c = fit(&o.ramp("palette"), 8);
     let q = fit(&o.ramp("pearl"), 4);
     let s = o.num("seed");
+    p.on(Layer::Base);
     // stars twinkling in the dark sky round it
     cycle(t, D, 26, s, |r: &Rng| r.range(1.2, 2.6), |age, l, r, _| {
         let x = r.range(-78.0, 78.0);

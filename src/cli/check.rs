@@ -7,8 +7,11 @@
 use super::fxlib::*;
 use pixelfx::core::act::{create_act, pose_at, ActDraw, Key};
 use pixelfx::core::actor::stock_actor;
+use pixelfx::core::bake::{holds, Bake};
 use pixelfx::core::fx::{clear_frame, create_frame, create_fx, painter_for, resolve_options, Effect, Frame, Opts};
 use pixelfx::core::js::{self, Json};
+use pixelfx::core::painter::Layer;
+use pixelfx::core::render::RenderOpts;
 use pixelfx::core::rig::{shortfall, Pose, PV};
 use pixelfx::core::scene::BACKDROPS;
 use std::panic::{catch_unwind, resume_unwind, AssertUnwindSafe};
@@ -16,6 +19,9 @@ use std::time::Instant;
 
 /// margin around the canvas, to catch pixels drawn outside it
 const M: usize = 24;
+
+/// seeds tried for a listed layer the usual seeds never drew on
+const MORE_SEEDS: u32 = 24;
 
 /// Calls in an effect's source that make its frames differ from run to run.
 const NONDETERMINISM: &[&str] = &["thread_rng", "rand::random", "getrandom", "RandomState", "SystemTime", "Instant::now"];
@@ -400,6 +406,45 @@ fn check(id: &str, errs: &mut Vec<String>, notes: &mut Vec<String>) -> Result<()
             }
         }
         median_note(&mut s.ms, notes);
+    }
+    // every layer drawn with the seeds the runs above use, as one seed can paint where another doesn't; a listed
+    // layer none of them reached (one rare event) gets more seeds before it's called unused
+    let mut seen = [false; 4];
+    let bake_seed = |seed: Option<f64>, seen: &mut [bool; 4]| {
+        let mut o = opts.clone();
+        if let Some(s) = seed {
+            o.set("seed", s);
+        }
+        let mut bake = Bake::new(fx, &RenderOpts { options: Some(o), ..Default::default() });
+        while bake.step() {
+            for (k, &l) in Layer::ALL.iter().enumerate() {
+                seen[k] = seen[k] || holds(bake.frame(), l);
+            }
+        }
+    };
+    for seed in [None, Some(2.0), Some(3.0), Some(7.0)] {
+        bake_seed(seed, &mut seen);
+    }
+    let all_listed_seen = |seen: &[bool; 4]| Layer::ALL.iter().zip(seen).all(|(l, &s)| s || !meta.layers.contains(l));
+    for seed in 1..=MORE_SEEDS {
+        if all_listed_seen(&seen) {
+            break;
+        }
+        bake_seed(Some(seed as f64), &mut seen);
+    }
+    let names = |ls: &[Layer]| ls.iter().map(|l| l.name()).collect::<Vec<_>>().join(", ");
+    let drawn: Vec<Layer> = Layer::ALL.into_iter().zip(seen).filter(|&(_, s)| s).map(|(l, _)| l).collect();
+    let order: Vec<Layer> = Layer::ALL.into_iter().filter(|l| meta.layers.contains(l)).collect();
+    if order != meta.layers {
+        errs.push(format!("meta.layers [{}] is out of order: [{}]", names(meta.layers), names(&order)));
+    }
+    let unlisted: Vec<Layer> = drawn.iter().copied().filter(|l| !meta.layers.contains(l)).collect();
+    if !unlisted.is_empty() {
+        errs.push(format!("draws on [{}], missing from meta.layers [{}]", names(&unlisted), names(meta.layers)));
+    }
+    let unused: Vec<Layer> = meta.layers.iter().copied().filter(|l| !drawn.contains(l)).collect();
+    if !unused.is_empty() {
+        notes.push(format!("meta.layers lists [{}], not drawn on with seeds 1 to {MORE_SEEDS}", names(&unused)));
     }
     Ok(())
 }

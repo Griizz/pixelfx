@@ -18,6 +18,7 @@ pub static EFFECT: Effect = Effect {
         bg: "dark",
         // palette: WATER
         options: r##"{ "palette": ["#0a1630", "#123063", "#1b5596", "#2a7fc4", "#45a9e3", "#86d3f5", "#cdf1ff", "#ffffff"], "length": 118, "seed": 3 }"##,
+        layers: &[Layer::Base, Layer::Front, Layer::Light],
         ..Meta::DEFAULT
     },
     draw: Some(draw),
@@ -135,6 +136,7 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
         }
     });
     // mist blooming off the end
+    p.on(Layer::Front);
     cycle(t, D, 12, s + 4.0, |g: &Rng| g.range(0.7, 1.0), |age, life, r, _| {
         let k = age / life;
         let x = l * r.range(0.7, 1.0) + age * r.range(20.0, 45.0);

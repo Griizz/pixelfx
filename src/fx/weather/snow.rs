@@ -19,6 +19,7 @@ pub static EFFECT: Effect = Effect {
             "palette": ["#0c1020", "#161d36", "#24304f", "#3a4a72", "#5f74a3", "#93abd6", "#cfe0fa", "#ffffff"],
             "seed": 6
         }"##,
+        layers: &[Layer::Back, Layer::Base, Layer::Front, Layer::Light],
         ..Meta::DEFAULT
     },
     draw: Some(draw),
@@ -54,14 +55,18 @@ pub fn draw_back(p: &mut Painter, t: f64, o: &Opts) {
     let c = fit(&o.ramp("palette"), 8);
     // a cold haze, thicker low down, so the sky's stars don't read as snow
     let haze = mix(c[1], c[2], 0.4);
+    p.on(Layer::Front);
     pass(p, &EFFECT.meta, -170.0, 9.0, |_x, y, out| {
         out.c = haze;
         out.a = 0.26 + 0.22 * smooth(-170.0, 0.0, y);
         out.b = true;
     });
     let mut q = clip(p, &EFFECT.meta);
+    q.p.on(Layer::Base);
     layer(&mut q, t, s, &c, 0);
+    q.p.on(Layer::Back);
     drift(&mut q, t, s, &c);
+    q.p.on(Layer::Base);
     layer(&mut q, t, s, &c, 1);
 }
 

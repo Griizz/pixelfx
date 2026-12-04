@@ -5,10 +5,13 @@ use super::actor::{stock_actor, Actor};
 use super::color::{fit, hex, to_hex};
 use super::js::{self, Json};
 use super::math::clamp01;
-use super::painter::{Layer, Painter};
+use super::painter::{Layer, Pass, Painter};
 
 /// A frame: w x h pixels whose top-left sits at (ox, oy) in world space. `color` holds opaque pixels,
 /// `light` additive glow; `composite()` puts them together.
+///
+/// A split frame (`create_split_frame`) keeps a colour buffer per `Layer::COLORS`: `color` is the one being
+/// painted, the others wait in `split.parked`. `on` swaps them.
 #[derive(Clone, Debug)]
 pub struct Frame {
     pub w: usize,
@@ -17,18 +20,77 @@ pub struct Frame {
     pub oy: i32,
     pub color: Vec<u32>,
     pub light: Vec<u32>,
+    split: Option<Split>,
+}
+
+/// The colour layers not being painted, indexed as `Layer::COLORS`; the slot of the one on is empty.
+#[derive(Clone, Debug)]
+struct Split {
+    parked: [Vec<u32>; 3],
+    on: usize,
 }
 
 /// `createFrame(w, h, ox, oy)`
 pub fn create_frame(w: usize, h: usize, ox: i32, oy: i32) -> Frame {
-    Frame { w, h, ox, oy, color: vec![0; w * h], light: vec![0; w * h] }
+    Frame { w, h, ox, oy, color: vec![0; w * h], light: vec![0; w * h], split: None }
+}
+/// A frame with a colour buffer per layer, painting Base.
+pub fn create_split_frame(w: usize, h: usize, ox: i32, oy: i32) -> Frame {
+    let n = w * h;
+    let split = Split { parked: [vec![0; n], Vec::new(), vec![0; n]], on: 1 };
+    Frame { w, h, ox, oy, color: vec![0; n], light: vec![0; n], split: Some(split) }
 }
 /// `clearFrame(f)`
 pub fn clear_frame(f: &mut Frame) -> &mut Frame {
     f.color.fill(0);
     f.light.fill(0);
+    if let Some(s) = f.split.as_mut() {
+        for b in &mut s.parked {
+            b.fill(0);
+        }
+    }
     f
 }
+
+impl Frame {
+    pub fn is_split(&self) -> bool {
+        self.split.is_some()
+    }
+    /// The colour layer being painted: Base when the frame isn't split.
+    pub fn layer(&self) -> Layer {
+        self.split.as_ref().map_or(Layer::Base, |s| Layer::COLORS[s.on])
+    }
+    /// Paint `layer` from now on. Does nothing when the frame isn't split or for Light (light has its own buffer).
+    pub fn on(&mut self, layer: Layer) {
+        let Some(s) = self.split.as_mut() else { return };
+        let Some(i) = Layer::COLORS.iter().position(|&l| l == layer) else { return };
+        if i == s.on {
+            return;
+        }
+        std::mem::swap(&mut self.color, &mut s.parked[s.on]);
+        std::mem::swap(&mut self.color, &mut s.parked[i]);
+        s.on = i;
+    }
+    /// A layer's pixels; empty for Back and Front when the frame isn't split.
+    pub fn pixels(&self, layer: Layer) -> &[u32] {
+        if layer == Layer::Light {
+            return &self.light;
+        }
+        match &self.split {
+            Some(s) => {
+                let i = Layer::COLORS.iter().position(|&l| l == layer).unwrap();
+                if i == s.on {
+                    &self.color
+                } else {
+                    &s.parked[i]
+                }
+            }
+            None if layer == Layer::Base => &self.color,
+            None => &[],
+        }
+    }
+}
+
 /// `painterFor(frame)`: a reset painter over the frame.
 pub fn painter_for(frame: &mut Frame) -> Painter<'_> {
     Painter::new(frame)
@@ -189,6 +251,9 @@ pub struct Meta {
     pub actor: u8,
     /// `meta.options` as a JSON object literal (key order kept).
     pub options: &'static str,
+    /// The layers it draws on with its default options and any seed (`pixelfx check` tries several), in
+    /// `Layer::ALL` order. A bake also keeps a layer other options make it draw on.
+    pub layers: &'static [Layer],
 }
 
 impl Meta {
@@ -205,6 +270,7 @@ impl Meta {
         bg: "dark",
         actor: 0,
         options: "{}",
+        layers: &[Layer::Base, Layer::Light],
     };
     /// `meta.options`, parsed.
     pub fn options(&self) -> Json {
@@ -286,7 +352,7 @@ pub fn resolve_options(meta: &Meta, o: &Opts) -> Opts {
     opts
 }
 
-/// A live instance of an effect: `{ update(dt), draw(frame, layer), stop(), done() }`.
+/// A live instance of an effect: `{ update(dt), draw(frame, pass), stop(), done() }`.
 pub struct FxInstance {
     pub effect: &'static Effect,
     pub meta: &'static Meta,
@@ -319,9 +385,10 @@ impl FxInstance {
             i += 1.0;
         }
     }
-    /// `draw(frame, layer)`: Some(Back) draws what goes behind a character, Some(Front) what goes in front,
+    /// `draw(frame, pass)`: Some(Back) draws what goes behind a character, Some(Front) what goes in front,
     /// None both.
-    pub fn draw(&mut self, frame: &mut Frame, layer: Option<Layer>) {
+    pub fn draw(&mut self, frame: &mut Frame, pass: Option<Pass>) {
+        let was = frame.layer();
         let o = &self.options;
         let mut p = Painter::new(frame);
         p.place(o.num_or("x", 0.0), o.num_or("y", 0.0), o.flag("flip"), o.num_or("angle", 0.0));
@@ -329,34 +396,39 @@ impl FxInstance {
         p.light_k = o.num_or("light", 1.0);
         let d = self.meta.duration;
         let tt = if self.meta.loop_ { self.t % d } else { js::min(self.t, d) };
-        let back = layer != Some(Layer::Front);
-        let front = layer != Some(Layer::Back);
+        let back = pass != Some(Pass::Front);
+        let front = pass != Some(Pass::Back);
         match self.sim.as_mut() {
             Some(sim) => {
                 if back && sim.has_draw_back() {
-                    p.layer = Layer::Back;
+                    p.pass = Pass::Back;
+                    p.on(Layer::Back);
                     sim.draw_back(&mut p, tt, o);
                 }
                 if front {
-                    p.layer = Layer::Front;
+                    p.pass = Pass::Front;
+                    p.on(Layer::Base);
                     sim.draw(&mut p, tt, o);
                 }
             }
             None => {
                 if back {
                     if let Some(db) = self.effect.draw_back {
-                        p.layer = Layer::Back;
+                        p.pass = Pass::Back;
+                        p.on(Layer::Back);
                         db(&mut p, tt, o);
                     }
                 }
                 if front {
-                    p.layer = Layer::Front;
+                    p.pass = Pass::Front;
+                    p.on(Layer::Base);
                     if let Some(dr) = self.effect.draw {
                         dr(&mut p, tt, o);
                     }
                 }
             }
         }
+        p.on(was);
     }
     /// Let it end: loops fade out, one-shots cut short.
     pub fn stop(&mut self) {
@@ -394,63 +466,113 @@ pub fn clamp_u8(x: f64) -> u8 {
 
 /// Color over a background, plus light, into RGBA bytes (w * h * 4).
 pub fn composite<'o>(f: &Frame, out: &'o mut [u8], bg: Bg, light_k: f64) -> &'o mut [u8] {
-    let n = f.w * f.h;
-    for i in 0..n {
-        let c = f.color[i];
-        let l = f.light[i] & 0xffffff;
-        let (mut r, mut g, mut b, mut a);
-        let ca = c >> 24;
-        let ch = |v: u32, s: u32| ((v >> s) & 255) as f64;
-        if ca == 255 {
-            r = ch(c, 0);
-            g = ch(c, 8);
-            b = ch(c, 16);
-            a = 255.0;
-        } else if let Bg::None = bg {
-            r = ch(c, 0);
-            g = ch(c, 8);
-            b = ch(c, 16);
-            a = ca as f64;
-        } else {
-            let k = match bg {
-                Bg::Flat(k) => k,
-                Bg::Buf(buf) => buf[i],
-                Bg::None => unreachable!(),
-            };
-            let fa = ca as f64 / 255.0;
-            r = ch(c, 0) * fa + ch(k, 0) * (1.0 - fa);
-            g = ch(c, 8) * fa + ch(k, 8) * (1.0 - fa);
-            b = ch(c, 16) * fa + ch(k, 16) * (1.0 - fa);
-            a = 255.0;
-        }
-        if l != 0 {
-            let lr = ch(l, 0) * light_k;
-            let lg = ch(l, 8) * light_k;
-            let lb = ch(l, 16) * light_k;
-            if a < 255.0 {
-                // over transparency: premultiply what's there, add the light, divide by the new alpha
-                let pa = a / 255.0;
-                let pr = r * pa + lr;
-                let pg = g * pa + lg;
-                let pb = b * pa + lb;
-                let na = js::min(1.0, js::max(pa, js::max_n(&[lr, lg, lb]) / 255.0));
-                if na > 0.0 {
-                    r = js::min(255.0, pr / na);
-                    g = js::min(255.0, pg / na);
-                    b = js::min(255.0, pb / na);
-                    a = na * 255.0;
-                }
-            } else {
-                r = js::min(255.0, r + lr);
-                g = js::min(255.0, g + lg);
-                b = js::min(255.0, b + lb);
+    for i in 0..f.w * f.h {
+        let px = mix_px(f.color[i], f.light[i] & 0xffffff, bg_at(bg, i), light_k);
+        out[i * 4..i * 4 + 4].copy_from_slice(&px);
+    }
+    out
+}
+
+#[inline]
+fn bg_at(bg: Bg, i: usize) -> Option<u32> {
+    match bg {
+        Bg::None => None,
+        Bg::Flat(k) => Some(k),
+        Bg::Buf(buf) => Some(buf[i]),
+    }
+}
+
+/// One pixel of `composite`: color c over the background (None: transparent), plus light l (rgb only).
+#[inline]
+fn mix_px(c: u32, l: u32, bg: Option<u32>, light_k: f64) -> [u8; 4] {
+    let (mut r, mut g, mut b, mut a);
+    let ca = c >> 24;
+    let ch = |v: u32, s: u32| ((v >> s) & 255) as f64;
+    if ca == 255 {
+        r = ch(c, 0);
+        g = ch(c, 8);
+        b = ch(c, 16);
+        a = 255.0;
+    } else if let Some(k) = bg {
+        let fa = ca as f64 / 255.0;
+        r = ch(c, 0) * fa + ch(k, 0) * (1.0 - fa);
+        g = ch(c, 8) * fa + ch(k, 8) * (1.0 - fa);
+        b = ch(c, 16) * fa + ch(k, 16) * (1.0 - fa);
+        a = 255.0;
+    } else {
+        r = ch(c, 0);
+        g = ch(c, 8);
+        b = ch(c, 16);
+        a = ca as f64;
+    }
+    if l != 0 {
+        let lr = ch(l, 0) * light_k;
+        let lg = ch(l, 8) * light_k;
+        let lb = ch(l, 16) * light_k;
+        if a < 255.0 {
+            // over transparency: premultiply what's there, add the light, divide by the new alpha
+            let pa = a / 255.0;
+            let pr = r * pa + lr;
+            let pg = g * pa + lg;
+            let pb = b * pa + lb;
+            let na = js::min(1.0, js::max(pa, js::max_n(&[lr, lg, lb]) / 255.0));
+            if na > 0.0 {
+                r = js::min(255.0, pr / na);
+                g = js::min(255.0, pg / na);
+                b = js::min(255.0, pb / na);
+                a = na * 255.0;
             }
+        } else {
+            r = js::min(255.0, r + lr);
+            g = js::min(255.0, g + lg);
+            b = js::min(255.0, b + lb);
         }
-        let j = i * 4;
-        out[j] = clamp_u8(r);
-        out[j + 1] = clamp_u8(g);
-        out[j + 2] = clamp_u8(b);
-        out[j + 3] = clamp_u8(a);
+    }
+    [clamp_u8(r), clamp_u8(g), clamp_u8(b), clamp_u8(a)]
+}
+
+/// Color s over color d (straight alpha).
+#[inline]
+fn over(d: u32, s: u32) -> u32 {
+    let sa = s >> 24;
+    if sa == 0 {
+        return d;
+    }
+    if sa == 255 || d >> 24 == 0 {
+        return s;
+    }
+    let k = sa as f64 / 255.0;
+    let ch = |n: u32| js::round(((s >> n) & 255) as f64 * k + ((d >> n) & 255) as f64 * (1.0 - k)) as u32;
+    (sa.max(d >> 24) << 24) | (ch(16) << 16) | (ch(8) << 8) | ch(0)
+}
+
+/// The `show`n layers of a split frame put together in draw order over the background, into RGBA bytes.
+pub fn composite_layers<'o>(f: &Frame, out: &'o mut [u8], bg: Bg, show: &[Layer]) -> &'o mut [u8] {
+    let colors: Vec<&[u32]> = Layer::COLORS.iter().filter(|l| show.contains(l)).map(|&l| f.pixels(l)).filter(|b| !b.is_empty()).collect();
+    let light = show.contains(&Layer::Light);
+    for i in 0..f.w * f.h {
+        let c = colors.iter().fold(0, |d, b| over(d, b[i]));
+        let l = if light { f.light[i] & 0xffffff } else { 0 };
+        out[i * 4..i * 4 + 4].copy_from_slice(&mix_px(c, l, bg_at(bg, i), 1.0));
+    }
+    out
+}
+
+/// One layer of a frame as straight-alpha RGBA bytes (w * h * 4); light comes out opaque where it's lit.
+pub fn layer_rgba(f: &Frame, layer: Layer) -> Vec<u8> {
+    let px = f.pixels(layer);
+    let mut out = vec![0; f.w * f.h * 4];
+    if px.is_empty() {
+        return out;
+    }
+    for (o, &c) in out.chunks_exact_mut(4).zip(px) {
+        if layer == Layer::Light {
+            if c & 0xffffff != 0 {
+                o.copy_from_slice(&[c as u8, (c >> 8) as u8, (c >> 16) as u8, 255]);
+            }
+        } else if c >> 24 != 0 {
+            o.copy_from_slice(&c.to_le_bytes());
+        }
     }
     out
 }

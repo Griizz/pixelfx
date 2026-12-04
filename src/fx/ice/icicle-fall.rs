@@ -19,6 +19,7 @@ pub static EFFECT: Effect = Effect {
         fps: 30.0,
         bg: "ground",
         options: r##"{ "palette": ["#151a3d", "#212f6b", "#2c58aa", "#3a8bd8", "#62c8f4", "#a6ecff", "#dcfbff", "#ffffff"], "seed": 4 }"##,
+        layers: &[Layer::Back, Layer::Base, Layer::Front, Layer::Light],
         ..Meta::DEFAULT
     },
     create: Some(create),
@@ -368,7 +369,8 @@ impl Sim for Icicle {
                 band(p, 0.0, 0.5, 6.0 + 34.0 * ease::out_cubic(k), 0.18, js::max(1.0, 4.0 * (1.0 - k)), 1.1 - k, &[c[3], c[4], c[5], c[6]], |a| js::sin(a) < 0.0, false);
             }
         }
-        self.ps.draw(p, Some(Layer::Back));
+        p.on(Layer::Base);
+        self.ps.draw(p, Some(Pass::Back));
     }
     fn draw(&mut self, p: &mut Painter, _t: f64, _o: &Opts) {
         let (t, c) = (self.t, &self.c);
@@ -440,7 +442,7 @@ impl Sim for Icicle {
         }
         self.panes.draw(p, c);
         self.bits.draw(p);
-        self.ps.draw(p, Some(Layer::Front));
+        self.ps.draw(p, Some(Pass::Front));
         self.lights.draw(p);
     }
 }

@@ -23,6 +23,7 @@ pub static EFFECT: Effect = Effect {
             "ash": ["#2a2428", "#4a4248", "#6e6670"],
             "seed": 16
         }"##,
+        layers: &[Layer::Base, Layer::Front, Layer::Light],
         ..Meta::DEFAULT
     },
     create: Some(create),
@@ -177,7 +178,7 @@ impl Sim for Burn {
         if k > 0.0 {
             p.glow(0.0, -1.0, 30.0, self.c[4], 0.3 * k);
         }
-        self.ps.draw(p, Some(Layer::Back));
+        self.ps.draw(p, Some(Pass::Back));
     }
     fn draw(&mut self, p: &mut Painter, _t: f64, _o: &Opts) {
         let (t, c, chr) = (self.t, &self.c, &self.chr);
@@ -228,7 +229,7 @@ impl Sim for Burn {
             p.glow(0.0, fy - 6.0, 56.0, c[4], 0.38 * k * fl);
             p.glow(0.0, fy - 2.0, 18.0, c[5], 0.28 * k * fl);
         }
-        self.ps.draw(p, Some(Layer::Front));
+        self.ps.draw(p, Some(Pass::Front));
         self.lights.draw(p);
     }
 }

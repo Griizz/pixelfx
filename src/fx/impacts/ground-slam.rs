@@ -16,6 +16,7 @@ pub static EFFECT: Effect = Effect {
         fps: 30.0,
         bg: "ground",
         options: r##"{ "palette": ["#2a1712", "#5e2c1c", "#a4502a", "#e8893a", "#ffc764", "#fff0b4", "#ffffff"], "stone": "#4a3f69", "reach": 104, "seed": 5 }"##,
+        layers: &[Layer::Back, Layer::Base, Layer::Front, Layer::Light],
         ..Meta::DEFAULT
     },
     create: Some(create),
@@ -334,6 +335,7 @@ impl Sim for GroundSlam {
             crater(p, st, hh, c, fade);
         }
         draw_cracks(p, &self.cracks, |cr| cr.len * ease::out_cubic(clamp01((t - cr.t0) / 0.1)), |d| hh * clamp01(1.2 - d / 40.0), self.hot, SOOT, st.light, fade);
+        p.on(Layer::Base);
         for e in &self.embers {
             let k = 1.0 - (t - 0.1) / e.life;
             if t < 0.1 || k <= 0.0 {
@@ -343,8 +345,10 @@ impl Sim for GroundSlam {
             p.px(e.x, e.y, if k * f > 0.55 { c[5] } else if k * f > 0.25 { c[4] } else { c[3] });
             p.glow(e.x, e.y, 4.0, c[4], 0.35 * k * f);
         }
+        p.on(Layer::Back);
         self.ring(p, true);
-        self.ps.draw(p, Some(Layer::Back));
+        p.on(Layer::Base);
+        self.ps.draw(p, Some(Pass::Back));
     }
     fn draw(&mut self, p: &mut Painter, _t: f64, _o: &Opts) {
         self.ring(p, false);
@@ -353,7 +357,7 @@ impl Sim for GroundSlam {
         for (b, e) in self.bits.list.iter().zip(self.extra.iter()) {
             rock(p, b, &e.pts, st);
         }
-        self.ps.draw(p, Some(Layer::Front));
+        self.ps.draw(p, Some(Pass::Front));
         if t < 0.035 {
             p.ellipse(0.0, 0.0, 30.0, 4.5, |d: f64, _: f64| if d > 0.8 { c[4] } else if d > 0.5 { c[6] } else { WHITE }, 1.0);
             star(p, 0.0, -1.0, &self.burst, 1.0, 1.0, [c[4], c[6], WHITE, WHITE], 1.0, 2.4);

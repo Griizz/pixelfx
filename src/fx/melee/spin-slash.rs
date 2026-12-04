@@ -22,6 +22,7 @@ pub static EFFECT: Effect = Effect {
             "radius": 46,
             "seed": 3
         }"##,
+        layers: &[Layer::Back, Layer::Base, Layer::Front, Layer::Light],
         ..Meta::DEFAULT
     },
     create: Some(create),
@@ -263,7 +264,7 @@ impl Sim for SpinSlash {
     }
     fn draw_back(&mut self, p: &mut Painter, _t: f64, _o: &Opts) {
         self.ring(p, -1.0);
-        self.ps.draw(p, Some(Layer::Back));
+        self.ps.draw(p, Some(Pass::Back));
     }
     fn draw(&mut self, p: &mut Painter, _t: f64, _o: &Opts) {
         self.ring(p, 1.0);
@@ -285,7 +286,7 @@ impl Sim for SpinSlash {
             let far = js::sin(a.a0 + a.dir * uu) < 0.0;
             p.glow(x, y, if far { 26.0 } else { 38.0 }, c[3], (if far { 0.3 } else { 0.5 }) * (1.0 - smooth(SW - 0.04, SW + 0.05, t)));
         }
-        self.ps.draw(p, Some(Layer::Front));
+        self.ps.draw(p, Some(Pass::Front));
         self.lights.draw(p);
     }
 }

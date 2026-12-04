@@ -20,6 +20,7 @@ pub static EFFECT: Effect = Effect {
             "glow": ["#0b3550", "#1f7fa8", "#4fd2e8", "#b8fbff"],
             "seed": 1
         }"##,
+        layers: &[Layer::Base, Layer::Front, Layer::Light],
         ..Meta::DEFAULT
     },
     draw: Some(draw),
@@ -336,6 +337,7 @@ pub fn draw(p: &mut Painter, time: f64, o: &Opts) {
     let c = fit(&o.ramp("palette"), 8);
     let gc = fit(&o.ramp("glow"), 4);
     let b = bell(t);
+    p.on(Layer::Front);
     // specks drifting in the water
     cycle(t, D, 16, seed * 5.0 + 1.0, D, |age, l, r, _| {
         let x = r.range(-42.0, 42.0) + js::sin(age * 0.8 + r.next() * 6.0) * 3.0;
@@ -344,6 +346,7 @@ pub fn draw(p: &mut Painter, time: f64, o: &Opts) {
         let a = js::min_n(&[1.0, age * 2.0, (l - age) * 2.0]) * (0.35 + 0.35 * tw);
         p.dot(x, y, if tw > 0.8 { gc[2] } else { c[3] }, a);
     });
+    p.on(Layer::Base);
     let mut tents = Vec::new();
     let mut arms = Vec::new();
     for i in 0..9 {

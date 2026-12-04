@@ -16,6 +16,7 @@ pub static EFFECT: Effect = Effect {
         actor: 2,
         // palette: GOLD
         options: r##"{ "palette": ["#3b1d2a", "#7a3a2c", "#c4652e", "#f0a040", "#ffd25e", "#fff0a0", "#fffbe0", "#ffffff"], "seed": 7 }"##,
+        layers: &[Layer::Back, Layer::Base, Layer::Front, Layer::Light],
         ..Meta::DEFAULT
     },
     draw: Some(draw),
@@ -90,6 +91,7 @@ fn landings(seed: f64, s: &Shape) -> Vec<Landing> {
 
 pub fn draw_back(p: &mut Painter, t: f64, o: &Opts) {
     let c = fit(&o.ramp("palette"), 8);
+    p.on(Layer::Base);
     // the cone: soft light with a faint gold haze in it
     p.each(-24.0, TOP, 24.0, 0.5, |p, x, y, sx, sy| {
         let i = ray(x / half_w(y), t) * (0.6 + 0.4 * smooth(TOP, 0.0, y));
@@ -120,6 +122,7 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
     let c = fit(&o.ramp("palette"), 8);
     let a = o.actor();
     let s = a.map(shape_of);
+    p.on(Layer::Base);
     // light catching the top of the head and the shoulders
     if let Some(a) = a {
         let m = a.mask;
@@ -137,6 +140,7 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
         p.glow(0.0, -30.0, 20.0, c[5], 0.22);
     }
     // the floor catches it: a lit line and a pool fading out into the stone
+    p.on(Layer::Back);
     for y in 0..=3 {
         let y = y as f64;
         let mut x = -24.0;
@@ -163,6 +167,7 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
     }
     let seed = o.num("seed");
     // sparkles drift down, twinkling, winking out where they land
+    p.on(Layer::Base);
     if let Some(s) = &s {
         let l = landings(seed, s);
         cycle(t, T, l.len(), seed, |_: &Rng| 3.0, |age, _life, _r, i| {
@@ -189,6 +194,7 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
         });
     }
     // fine motes hanging in the light
+    p.on(Layer::Front);
     cycle(t, T, 16, seed + 9.0, |g: &Rng| g.range(1.2, 2.4), |age, life, r, _| {
         let u = age / life;
         let y = TOP + 10.0 + r.range(0.0, 90.0) + u * r.range(6.0, 14.0);

@@ -24,6 +24,7 @@ pub static EFFECT: Effect = Effect {
             "stem": ["#2a2230", "#5a4e5e", "#9a8e98", "#d8ccd0", "#f6eeee"],
             "seed": 9
         }"##,
+        layers: &[Layer::Back, Layer::Base, Layer::Front, Layer::Light],
         ..Meta::DEFAULT
     },
     create: Some(create),
@@ -297,7 +298,7 @@ impl Sim for SporeBurst {
             }
         }
         p.glow(0.0, -2.0, 30.0, k[4], 0.25 * kk);
-        self.ps.draw(p, Some(Layer::Back));
+        self.ps.draw(p, Some(Pass::Back));
     }
 
     fn draw(&mut self, p: &mut Painter, _t: f64, _o: &Opts) {
@@ -306,6 +307,7 @@ impl Sim for SporeBurst {
         let gl = if t < PUFF { self.charge() * (0.75 + 0.25 * js::sin(t * (20.0 + 30.0 * self.charge()))) } else { js::max(0.0, 1.0 - (t - PUFF) * 1.5) };
         toadstool(p, k, &self.sm, &self.cs, self.g(), sx, sy, gl, ease::in_cubic(clamp01((t - SINK) / 0.45)) * 20.0);
         // the cloud: teal lumps lit along their tops, a cool light through them
+        p.on(Layer::Front);
         self.gas.draw(p, t, k[2], k[4], k[6], k[7], 0.62, k[6]);
         // the cloud glows from within: a soft light riding its middle
         if !self.gas.list.is_empty() {
@@ -320,11 +322,12 @@ impl Sim for SporeBurst {
                 p.glow(cx / n, cy / n, 46.0, k[5], js::min(0.32, 0.03 * n));
             }
         }
+        p.on(Layer::Base);
         let e = t - PUFF;
         if e > 0.0 && e < 0.1 {
             sparkle(p, 0.0, -20.0, 10.0 * (1.0 - e / 0.1), k[7], k[6], 0.6);
         }
-        self.ps.draw(p, Some(Layer::Front));
+        self.ps.draw(p, Some(Pass::Front));
         self.lights.draw(p);
     }
 }

@@ -19,6 +19,7 @@ pub static EFFECT: Effect = Effect {
             "spread": 1,
             "seed": 3
         }"##,
+        layers: &[Layer::Back, Layer::Base, Layer::Front, Layer::Light],
         ..Meta::DEFAULT
     },
     draw: Some(draw),
@@ -231,12 +232,14 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
     let c = fit(&o.ramp("palette"), 8);
     let e = 96.0 * o.num("spread");
     let seed = o.num("seed");
+    p.on(Layer::Front);
     plumes(p, &c, e, t, seed * 7.0 + 2.0);
     for (i, sh) in SHEETS.iter().enumerate() {
         if !sh.back {
             sheet(p, &c, sh, i, e, t, seed);
         }
     }
+    p.on(Layer::Base);
     specks(p, &c, e, t, seed * 11.0 + 5.0);
     p.glow(0.0, -6.0, e * 0.9, c[5], 0.1);
 }

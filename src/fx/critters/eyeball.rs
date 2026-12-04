@@ -20,6 +20,7 @@ pub static EFFECT: Effect = Effect {
             "hover": 48,
             "seed": 1
         }"##,
+        layers: &[Layer::Back, Layer::Base, Layer::Light],
         ..Meta::DEFAULT
     },
     draw: Some(draw),

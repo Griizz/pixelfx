@@ -3,3 +3,4 @@ fire/torch
 --gif
 --out
 out
+--flat

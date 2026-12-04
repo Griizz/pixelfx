@@ -1,6 +1,6 @@
 // The hover, floor shadow and twinkle glints follow Sprite Fusion's open-source pickup and sparkle
 // (https://www.spritefusion.com/pixel-art-vfx/pickup), MIT License, Copyright (c) 2026 Hugo Duprez.
-use super::lib_::{blob_shadow, brilliant, draw_gem, glint, BrilliantOpts, Gem, GemOpts, Layer};
+use super::lib_::{blob_shadow, brilliant, draw_gem, glint, BrilliantOpts, Gem, GemOpts, Offscreen};
 use crate::core::js;
 use crate::core::*;
 use std::sync::LazyLock;
@@ -19,6 +19,7 @@ pub static EFFECT: Effect = Effect {
         fps: 30.0,
         bg: "ground",
         options: r##"{ "palette": ["#16040e", "#3e0a1e", "#760e2e", "#b8163c", "#ec3250", "#ff7482", "#ffc4c8", "#ffffff"], "seed": 6 }"##,
+        layers: &[Layer::Back, Layer::Base, Layer::Light],
         ..Meta::DEFAULT
     },
     draw: Some(draw),
@@ -62,7 +63,7 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
     // its light: a wide soft halo and a hot heart
     p.glow_ring(0.0, y - 1.0, 5.0, 15.0, c[4], 0.34);
     p.glow(0.0, y, 26.0, c[3], 0.14);
-    let mut l = Layer::new(32, 32);
+    let mut l = Offscreen::new(32, 32);
     draw_gem(&mut l, p, &GEM, 0.0, y, spin, &c, &GemOpts { tilt: 0.22, ..GemOpts::default() });
     // a star flares where a facet swings square to the light, twice a loop
     let f = ((spin * 4.0) / TAU) % 1.0;

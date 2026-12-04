@@ -25,6 +25,7 @@ pub static EFFECT: Effect = Effect {
             "fire": ["#4a1712", "#c9281f", "#f2561d", "#ff8a2a", "#ffc23d", "#ffe26b", "#fff3a6", "#ffffff"],
             "seed": 3
         }"##,
+        layers: &[Layer::Back, Layer::Base, Layer::Front, Layer::Light],
         ..Meta::DEFAULT
     },
     create: Some(create),
@@ -202,9 +203,10 @@ impl Sim for Dirt {
         crater(p, e, 0.0, 28.0, ease::out_cubic(js::min(1.0, t / 0.12)), 1.0 - smooth(D - 0.7, D - 0.1, t));
         let k = t / 0.45;
         if k < 1.0 {
+            p.on(Layer::Back);
             band(p, 0.0, 0.5, 90.0 * ease::out_cubic(k), 0.16, js::max(1.0, 3.0 * (1.0 - k)), 1.1 - k, &[e[2], e[4], e[5], e[6]], |g| js::sin(g) < 0.0, false);
         }
-        draw_dirt(p, &mut self.ps, Layer::Back);
+        draw_dirt(p, &mut self.ps, Pass::Back);
     }
     fn draw(&mut self, p: &mut Painter, _t: f64, _o: &Opts) {
         let (e, f, t) = (&self.e, &self.f, self.t);
@@ -219,7 +221,7 @@ impl Sim for Dirt {
         for b in &self.clods.list {
             rock(p, &b.b, b.heat, &self.clod, f);
         }
-        draw_dirt(p, &mut self.ps, Layer::Front);
+        draw_dirt(p, &mut self.ps, Pass::Front);
         pool(p, 0.0, 1.0, 60.0, 10.0, f[3], 0.5 * js::max(0.0, 1.0 - t / 0.3));
         self.lights.draw(p);
     }

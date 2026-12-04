@@ -1,7 +1,7 @@
 // The column recipe (ramp bands out from a white core, drifting strands, dithered edges, light every few rows)
 // is adapted from Sprite Fusion's open-source holy light (https://www.spritefusion.com/pixel-art-vfx/holy-light),
 // MIT License, Copyright (c) 2026 Hugo Duprez.
-use super::lib_::{blob_shadow, glint, pool, Layer};
+use super::lib_::{blob_shadow, glint, pool, Offscreen};
 use crate::core::js;
 use crate::core::*;
 
@@ -19,6 +19,7 @@ pub static EFFECT: Effect = Effect {
         fps: 30.0,
         bg: "ground",
         options: r##"{ "palette": ["#140a24", "#2c1250", "#4b1d86", "#7330c0", "#a050f0", "#c890ff", "#ecd4ff", "#ffffff"], "seed": 4 }"##,
+        layers: &[Layer::Back, Layer::Base, Layer::Light],
         ..Meta::DEFAULT
     },
     draw: Some(draw),
@@ -50,7 +51,7 @@ fn sword(p: &mut Painter, c: &[u32], ph: f64) {
     let gold = ramp(GOLD);
     let leather = ramp(LEATHER);
     let edge_lit = |x: f64| if (x + OX - 0.5).abs() < 6.0 { c[6] } else { mix(steel[4], c[6], 0.45) };
-    let mut l = Layer::new(40, 24);
+    let mut l = Offscreen::new(40, 24);
     l.begin(-16.0, -12.0);
     // (JS swaps in a set() that shifts x by OX while the sword is built)
     let mut set = |x: f64, y: f64, col: u32| l.set(x + OX, y, col);
@@ -150,6 +151,7 @@ pub fn draw_back(p: &mut Painter, t: f64, o: &Opts) {
     for k in 0..RINGS.len() {
         ring(p, &c, since(ph, k) * D, true);
     }
+    p.on(Layer::Base);
     column(p, &c, t, D);
 }
 
@@ -157,7 +159,9 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
     let c = fit(&o.ramp("palette"), 8);
     let ph = t / D;
     // a soft shadow where it lies, dark in the middle of the lit floor
+    p.on(Layer::Back);
     blob_shadow(p, OX - 0.5, 12.5, 0.95, 0.0);
+    p.on(Layer::Base);
     sword(p, &c, ph);
     for k in 0..RINGS.len() {
         ring(p, &c, since(ph, k) * D, false);

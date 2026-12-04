@@ -20,6 +20,7 @@ pub static EFFECT: Effect = Effect {
             "palette": ["#07040c", "#140a22", "#24113a", "#3b1d58", "#5a3a82", "#7fd6c0", "#d8fff2", "#ffffff"],
             "seed": 13
         }"##,
+        layers: &[Layer::Back, Layer::Base, Layer::Front, Layer::Light],
         ..Meta::DEFAULT
     },
     create: Some(create),
@@ -253,7 +254,7 @@ impl Sim for ScytheReap {
     }
     fn draw_back(&mut self, p: &mut Painter, _t: f64, _o: &Opts) {
         self.blade(p, -1.0);
-        self.ps.draw(p, Some(Layer::Back));
+        self.ps.draw(p, Some(Pass::Back));
         self.threads(p, true);
     }
     fn draw(&mut self, p: &mut Painter, _t: f64, _o: &Opts) {
@@ -269,7 +270,7 @@ impl Sim for ScytheReap {
             let [x, y] = on_swing(a, a.r - 3.0, a.span);
             sparkle(p, x, y, 9.0 * ease::out_back(js::min(1.0, g / 0.06)) * (1.0 - g / 0.3), c[6], c[5], 0.55);
         }
-        self.ps.draw(p, Some(Layer::Front));
+        self.ps.draw(p, Some(Pass::Front));
         self.threads(p, false);
         self.lights.draw(p);
     }

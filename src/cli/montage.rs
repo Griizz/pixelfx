@@ -14,7 +14,7 @@ use pixelfx::core::actor::{actor_alpha_of, draw_actor, stock_actor};
 use pixelfx::core::fx::{clear_frame, composite, create_frame, create_fx, painter_for, Bg, Effect, Frame, FxInstance, Opts};
 use pixelfx::core::js;
 use pixelfx::core::math::rand;
-use pixelfx::core::painter::Layer;
+use pixelfx::core::painter::Pass;
 use pixelfx::core::scene::backdrop;
 use pixelfx::fx::categories::CATEGORIES;
 
@@ -182,7 +182,7 @@ pub fn run(args: &[String]) -> i32 {
                 while inst.t() < tt - 1e-6 {
                     inst.update(1.0 / fps);
                 }
-                inst.draw(&mut c.frame, Some(Layer::Back));
+                inst.draw(&mut c.frame, Some(Pass::Back));
                 if m.actor != 0 {
                     let at = if m.loop_ { inst.t() % m.duration } else { js::min(inst.t(), m.duration) };
                     let alpha = actor_alpha_of(c.fx, at, &inst.options);
@@ -191,7 +191,7 @@ pub fn run(args: &[String]) -> i32 {
                     p.place(c.x, c.y, false, 0.0);
                     draw_actor(&mut p, &actor, alpha);
                 }
-                inst.draw(&mut c.frame, Some(Layer::Front));
+                inst.draw(&mut c.frame, Some(Pass::Front));
             }
             composite(&c.frame, &mut buf, Bg::Buf(&c.bg), 1.0);
             for yy in 0..ch {

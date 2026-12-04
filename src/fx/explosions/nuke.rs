@@ -19,6 +19,7 @@ pub static EFFECT: Effect = Effect {
         fps: 30.0,
         bg: "ground",
         options: r##"{ "palette": ["#4a1712", "#c9281f", "#f2561d", "#ff8a2a", "#ffc23d", "#ffe26b", "#fff3a6", "#ffffff"], "dust": "#8a7466", "seed": 5 }"##,
+        layers: &[Layer::Back, Layer::Base, Layer::Front, Layer::Light],
         ..Meta::DEFAULT
     },
     create: Some(create),
@@ -261,10 +262,13 @@ impl Sim for Nuke {
         // the ground shock: a ring racing out along the floor ahead of the dust (far half)
         let k = (t - LIFT) / 0.8;
         if k > 0.0 && k < 1.0 {
+            p.on(Layer::Back);
             band(p, 0.0, 0.5, 196.0 * ease::out_cubic(k), 0.16, js::max(1.0, 5.0 * (1.0 - k)), 1.15 - k, &[dusts[2], dusts[0], f[5], f[7]], |g| js::sin(g) < 0.0, false);
         }
-        draw_ps(p, &mut self.ps, Layer::Back, fr);
+        draw_ps(p, &mut self.ps, Pass::Back, fr);
+        p.on(Layer::Back);
         skirt_draw(p, t, &s, &self.veil, &self.skirt, true);
+        p.on(Layer::Base);
         self.plume.draw(p, fr, cap, None);
         // the dark hollow under the cap where the stem goes in, its heart still warm while the inside glows
         let e = self.plume.ember();
@@ -285,6 +289,7 @@ impl Sim for Nuke {
         }
         let top = self.top();
         self.column.draw(p, top, fr, dusts, clamp01(1.0 - t / 1.8), e * 0.8);
+        p.on(Layer::Front);
         skirt_draw(p, t, &s, &self.veil, &self.skirt, false);
         pool(p, 0.0, 1.0, 140.0, 16.0, f[3], 0.3 * self.plume.hot());
     }
@@ -309,7 +314,7 @@ impl Sim for Nuke {
             p.circle(0.0, -26.0, r, if fk < 0.5 { f[6] } else { f[5] }, 1.0);
             p.circle(0.0, -26.0, r * 0.62, if fk < 0.5 { WHITE } else { f[6] }, 1.0);
         }
-        draw_ps(p, &mut self.ps, Layer::Front, &self.fr);
+        draw_ps(p, &mut self.ps, Pass::Front, &self.fr);
         // the shock in the air: a thin bright shell racing out from the fireball, cut off by the floor and the canvas
         let u = (t - FLASH) / 0.7;
         if u < 1.0 {

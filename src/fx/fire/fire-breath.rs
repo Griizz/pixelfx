@@ -21,6 +21,7 @@ pub static EFFECT: Effect = Effect {
             "speed": 320,
             "seed": 6
         }"##,
+        layers: &[Layer::Base, Layer::Front, Layer::Light],
         ..Meta::DEFAULT
     },
     draw: Some(draw),

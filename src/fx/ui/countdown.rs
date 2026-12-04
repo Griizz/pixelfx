@@ -19,6 +19,7 @@ pub static EFFECT: Effect = Effect {
             "word": "GO!",
             "seed": 5
         }"##,
+        layers: &[Layer::Base, Layer::Front, Layer::Light],
         ..Meta::DEFAULT
     },
     create: Some(create),

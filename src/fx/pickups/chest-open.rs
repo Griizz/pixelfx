@@ -1,6 +1,6 @@
 // The collection pop (white squash, a ring snapping out, star sparks) and the glints follow Sprite Fusion's
 // open-source pickup (https://www.spritefusion.com/pixel-art-vfx/pickup), MIT License, Copyright (c) 2026 Hugo Duprez.
-use super::lib_::{blob_shadow, coin, gemlet, glint, pool, Layer};
+use super::lib_::{blob_shadow, coin, gemlet, glint, pool, Offscreen};
 use crate::core::js;
 use crate::core::*;
 use std::sync::LazyLock;
@@ -22,6 +22,7 @@ pub static EFFECT: Effect = Effect {
             "coins": 12,
             "seed": 3
         }"##,
+        layers: &[Layer::Back, Layer::Base, Layer::Front, Layer::Light],
         ..Meta::DEFAULT
     },
     create: Some(create),
@@ -151,7 +152,7 @@ fn heat(c: &[u32], g: f64, k: f64) -> u32 {
 }
 
 // the glowing hoard inside the open top: a mound of gold, lit from within
-fn paint_hoard(l: &mut Layer, c: &[u32], w: &[u32], g: f64) {
+fn paint_hoard(l: &mut Offscreen, c: &[u32], w: &[u32], g: f64) {
     for y in -13..=-10 {
         for x in -HW..HW {
             let (fx, fy) = (x as f64, y as f64);
@@ -178,7 +179,7 @@ fn paint_hoard(l: &mut Layer, c: &[u32], w: &[u32], g: f64) {
 }
 
 // the lid at angle th: wood staves, iron straps, a gold lip and hasp outside; dark wood lit by the hoard inside
-fn paint_lid(l: &mut Layer, c: &[u32], w: &[u32], th: f64, g: f64) {
+fn paint_lid(l: &mut Offscreen, c: &[u32], w: &[u32], th: f64, g: f64) {
     let rows = lid_rows(th);
     let iron = &*IRON;
     let top = if rows.is_empty() { 0.0 } else { rows[0].row };
@@ -239,7 +240,7 @@ fn paint_lid(l: &mut Layer, c: &[u32], w: &[u32], th: f64, g: f64) {
 }
 
 // the front face: a gold rim, two planks, iron straps and corners with rivets, a gold lock plate and keyhole
-fn paint_front(l: &mut Layer, c: &[u32], w: &[u32], g: f64) {
+fn paint_front(l: &mut Offscreen, c: &[u32], w: &[u32], g: f64) {
     let iron = &*IRON;
     for y in -FH..=-1 {
         for x in -HW..HW {
@@ -313,7 +314,7 @@ fn paint_front(l: &mut Layer, c: &[u32], w: &[u32], g: f64) {
 }
 
 // the whole chest: past upright the lid stands behind the hoard, before that it covers it
-fn paint_chest(l: &mut Layer, c: &[u32], w: &[u32], th: f64, g: f64) {
+fn paint_chest(l: &mut Offscreen, c: &[u32], w: &[u32], th: f64, g: f64) {
     if th > 1.2 {
         paint_lid(l, c, w, th, g);
         paint_hoard(l, c, w, g);
@@ -688,7 +689,7 @@ impl Sim for ChestOpen {
             // the empty chest dissolves from the lid down into rising gold dust
             self.poofed = true;
             lights.add(0.0, -12.0, 40.0, c[5], 0.5, 0.6);
-            let mut l = Layer::new(40, 44);
+            let mut l = Offscreen::new(40, 44);
             l.begin(-20.0, -32.0);
             paint_chest(&mut l, c, w, lid0, 0.3);
             l.outline(w[0], false);
@@ -735,7 +736,8 @@ impl Sim for ChestOpen {
         if t < T_POOF + 0.2 {
             blob_shadow(p, 0.0, 15.0, 1.0 - smooth(T_POOF, T_POOF + 0.2, t), 0.0);
         }
-        self.ps.draw(p, Some(crate::core::Layer::Back));
+        p.on(Layer::Base);
+        self.ps.draw(p, Some(crate::core::Pass::Back));
     }
 
     fn draw(&mut self, p: &mut Painter<'_>, _t: f64, _o: &Opts) {
@@ -748,7 +750,7 @@ impl Sim for ChestOpen {
         pool(p, 0.0, 0.0, 30.0 + 10.0 * g, 4.0, c[4], (0.1 + 0.18 * open) * g);
         p.glow(0.0, -16.0, 24.0 + 8.0 * g, c[4], (0.1 + 0.2 * open) * g);
         if t < T_POOF {
-            let mut l = Layer::new(40, 44);
+            let mut l = Offscreen::new(40, 44);
             l.begin(-20.0, -32.0);
             paint_chest(&mut l, c, w, th, js::min(1.2, g));
             l.outline(w[0], false);
@@ -833,7 +835,7 @@ impl Sim for ChestOpen {
             flare(p, 0.0, -14.0, 22.0 * js::pow(1.0 - a, 1.4), 1.0 - a, c);
         }
         // the loot
-        let mut il = Layer::new(16, 16);
+        let mut il = Offscreen::new(16, 16);
         for it in &self.loot {
             if !it.up || it.gone {
                 continue;
@@ -855,7 +857,9 @@ impl Sim for ChestOpen {
                 y = if flat { -1.5 - lift } else { -it.r * js::cos(spin) - lift };
             }
             if it.y > -10.0 {
+                p.on(Layer::Back);
                 blob_shadow(p, it.x, 3.0, 0.7 * (1.0 - clamp01(-it.y / 30.0)), 0.0);
+                p.on(Layer::Base);
             }
             if it.gem {
                 gemlet(&mut il, p, it.x, y, it.r, if it.rest { 0.4 * js::sign(it.vs) } else { it.spin }, gm, wh, 1.0);
@@ -882,7 +886,7 @@ impl Sim for ChestOpen {
                 glint(p, r.x, r.y, 3.4 * (1.0 - k / 0.5), c[6], 0.55, scale(c[6], 0.8));
             }
         }
-        self.ps.draw(p, Some(crate::core::Layer::Front));
+        self.ps.draw(p, Some(crate::core::Pass::Front));
         self.dust.draw(p, None);
         self.lights.draw(p);
     }

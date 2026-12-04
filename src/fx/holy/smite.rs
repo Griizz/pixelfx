@@ -15,6 +15,7 @@ pub static EFFECT: Effect = Effect {
         bg: "ground",
         // palette: GOLD
         options: r##"{ "palette": ["#3b1d2a", "#7a3a2c", "#c4652e", "#f0a040", "#ffd25e", "#fff0a0", "#fffbe0", "#ffffff"], "stone": "#5a5066", "seed": 9 }"##,
+        layers: &[Layer::Back, Layer::Base, Layer::Front, Layer::Light],
         ..Meta::DEFAULT
     },
     create: Some(create),
@@ -304,9 +305,11 @@ impl Sim for Smite {
     }
     fn draw_back(&mut self, p: &mut Painter, _t: f64, _o: &Opts) {
         self.crack(p);
-        self.ps.draw(p, Some(Layer::Back));
+        p.on(Layer::Base);
+        self.ps.draw(p, Some(Pass::Back));
         let (c, t) = (&self.c, self.t);
         let k = seg(t, HIT, HIT + 0.42);
+        p.on(Layer::Back);
         if t >= HIT && k < 1.0 {
             band(p, 0.0, 0.0, 6.0 + 84.0 * ease::out_cubic(k), SY * 0.8, js::max(1.0, 5.0 * (1.0 - k)), 1.15 - k, &c[3..], |g| js::sin(g) < 0.0, k < 0.12);
         }
@@ -319,8 +322,10 @@ impl Sim for Smite {
             let k = smooth(0.0, 0.08, t);
             let spin = t * 3.0;
             let rr = lerp(26.0, 8.0, ease::in_out_cubic(u));
+            p.on(Layer::Back);
             oval(p, 0.0, 0.0, rr, rr * SY, |g: f64| if js::sin(g * 4.0 + spin) > 0.0 { WHITE } else { c[5] }, k * (0.65 + 0.35 * js::sin(t * 40.0)), None);
             oval(p, 0.0, 1.0, rr, rr * SY, c[3], k * 0.6, Some(&|g: f64| js::sin(g) > 0.0));
+            p.on(Layer::Base);
             let l = (3.0 + 8.0 * ease::out_back_s(clamp01(t / 0.2), 2.0)) * if t > MARK { 1.0 + 0.6 * seg(t, MARK, HIT) } else { 1.0 };
             for i in 0..4 {
                 let a = spin * 0.3 + (i as f64 * PI) / 2.0;
@@ -362,7 +367,7 @@ impl Sim for Smite {
         for b in &self.chips.list {
             chip(p, b, &self.st);
         }
-        self.ps.draw(p, Some(Layer::Front));
+        self.ps.draw(p, Some(Pass::Front));
         if t >= HIT && t < HIT + 0.25 {
             sparkle(p, 0.0, -8.0, 16.0 * (1.0 - (t - HIT) / 0.25), WHITE, c[5], 0.7);
         }

@@ -22,6 +22,7 @@ pub static EFFECT: Effect = Effect {
             "metal": ["#0e0d14", "#1e1c27", "#312e3e", "#4b4759", "#6f6a82", "#9d98b0"],
             "seed": 26
         }"##,
+        layers: &[Layer::Back, Layer::Base, Layer::Light],
         ..Meta::DEFAULT
     },
     draw: Some(draw),
@@ -179,6 +180,7 @@ pub fn draw_back(p: &mut Painter, t: f64, o: &Opts) {
     let c = fit(&o.ramp("palette"), 8);
     let h = fit(&o.ramp("metal"), 6);
     pad(p, t, &c, &h);
+    p.on(Layer::Base);
     // the column: a soft tube of light standing on the well, fading as it rises, light drawn up it
     let w = RX * IN;
     let mut y = HIGH;
@@ -202,6 +204,7 @@ pub fn draw_back(p: &mut Painter, t: f64, o: &Opts) {
         let l = 3.0 + 7.0 * k;
         p.line(x, y, x, y + l, |u: f64| if u < 0.3 { c[6] } else { c[4] }, (1.0 - k) * 1.2);
     });
+    p.on(Layer::Back);
     lift(p, t, &c, false);
     let mut y = PY - 6.0;
     while y > HIGH + 20.0 {

@@ -62,10 +62,12 @@ pub fn fire_ball(p: &mut Painter, q: &Particle, fr: &[u32]) {
     }
 }
 
-/// A particle system's layer with its FIRE puffs in the fire ramp FR, so a palette recolors them.
-pub fn draw_ps(p: &mut Painter, ps: &mut Particles, layer: Layer, fr: &[u32]) {
+/// A particle system's pass with its FIRE puffs in the fire ramp FR, so a palette recolors them.
+pub fn draw_ps(p: &mut Painter, ps: &mut Particles, pass: Pass, fr: &[u32]) {
+    let was = p.layer();
+    p.on(Layer::Base);
     let all = std::mem::take(&mut ps.list);
-    let back = layer == Layer::Back;
+    let back = pass == Pass::Back;
     if !back {
         for q in &all {
             if q.k == P::FIRE && q.delay <= 0.0 && q.flag & PF::BACK == 0 {
@@ -74,7 +76,7 @@ pub fn draw_ps(p: &mut Painter, ps: &mut Particles, layer: Layer, fr: &[u32]) {
         }
     }
     ps.list = all.iter().filter(|q| q.k != P::FIRE).copied().collect();
-    ps.draw(p, Some(layer));
+    ps.draw(p, Some(pass));
     ps.list = all;
     if back {
         for q in &ps.list {
@@ -83,6 +85,7 @@ pub fn draw_ps(p: &mut Painter, ps: &mut Particles, layer: Layer, fr: &[u32]) {
             }
         }
     }
+    p.on(was);
 }
 
 fn lifts(k: u8) -> bool {
@@ -221,6 +224,8 @@ pub fn scorch(p: &mut Painter, hr: &[u32], t: f64, rx0: f64, cool: f64, fade: f6
     if fade <= 0.0 {
         return;
     }
+    let was = p.layer();
+    p.on(Layer::Back);
     let (s1, s2) = (soot(), soot2());
     let rx = rx0 * js::min(1.0, t / 0.08);
     let ry = rows + 1.5;
@@ -253,6 +258,7 @@ pub fn scorch(p: &mut Painter, hr: &[u32], t: f64, rx0: f64, cool: f64, fade: f6
         }
         y += 1.0;
     }
+    p.on(was);
 }
 
 /// A point of a burning thing's trail: `{ x, y, t }`.
@@ -399,6 +405,7 @@ pub fn glow_dome(p: &mut Painter, x: f64, y: f64, big_r: f64, w: f64, c: u32, k:
 /// JS defaults: life 0.5, w 1, heat 1.
 #[allow(clippy::too_many_arguments)]
 pub fn trail(p: &mut Painter, pts: &[TrailPt], t: f64, fr: &[u32], sm: &[u32], life: f64, w: f64, heat: f64) {
+    let was = p.layer();
     let mut lx = f64::NAN;
     let mut ly = f64::NAN;
     for q in pts.iter().rev() {
@@ -413,20 +420,26 @@ pub fn trail(p: &mut Painter, pts: &[TrailPt], t: f64, fr: &[u32], sm: &[u32], l
         ly = q.y;
         let r = w * (0.7 + age * 2.6);
         if age < 0.12 * heat {
+            p.on(Layer::Base);
             p.circle(q.x, q.y - age * 6.0, r * 0.8, fr[if age < 0.05 { 3 } else { 5 }], 1.0);
         } else {
+            p.on(Layer::Front);
             p.disc(q.x, q.y - age * 6.0, r, sm[js::min(sm.len() as f64 - 1.0, 1.0 + (age * 3.0).floor()) as usize], 0.55 * (1.0 - age));
         }
     }
+    p.on(was);
 }
 
 /// Draw a particle system's GRIT as dirt in flight: fast bits stretch into short streaks, slow ones are chips.
-pub fn draw_dirt(p: &mut Painter, ps: &mut Particles, layer: Layer) {
+pub fn draw_dirt(p: &mut Painter, ps: &mut Particles, pass: Pass) {
+    let was = p.layer();
+    p.on(Layer::Base);
     let all = std::mem::take(&mut ps.list);
     ps.list = all.iter().filter(|q| q.k != P::GRIT).copied().collect();
-    ps.draw(p, Some(layer));
+    ps.draw(p, Some(pass));
     ps.list = all;
-    if layer == Layer::Back {
+    if pass == Pass::Back {
+        p.on(was);
         return;
     }
     for q in &ps.list {
@@ -453,6 +466,7 @@ pub fn draw_dirt(p: &mut Painter, ps: &mut Particles, layer: Layer) {
             }
         }
     }
+    p.on(was);
 }
 
 /// A crater in the floor at x: a dark pit with its far wall lit, a lip of dirt, loose earth. JS default a = 1.
@@ -460,6 +474,8 @@ pub fn crater(p: &mut Painter, e: &[u32], x: f64, r: f64, k: f64, a: f64) {
     if k <= 0.0 || a <= 0.0 {
         return;
     }
+    let was = p.layer();
+    p.on(Layer::Back);
     let n = e.len();
     let rx = r * k;
     let ry = js::max(1.5, r * 0.17 * k);
@@ -510,6 +526,7 @@ pub fn crater(p: &mut Painter, e: &[u32], x: f64, r: f64, k: f64, a: f64) {
             p.dot(x + s * d, y, if rand!(i, 11) < 0.5 { e[3] } else { e[2] }, a);
         }
     }
+    p.on(was);
 }
 
 /// A hemisphere of white-hot air on the floor at x, radius r; k 1 → 0 as it dies.

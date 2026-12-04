@@ -33,6 +33,7 @@ pub static EFFECT: Effect = Effect {
         bg: "ground",
         // actor: 2,                          // the stand-in character, for actor effects
         options: r##"{ "palette": ["#4a1712", ...], "seed": 1 }"##,
+        // layers: &[Layer::Back, Layer::Base, Layer::Front, Layer::Light], // the layers it draws on (default Base, Light)
         ..Meta::DEFAULT                       // fps 30, bg "dark", not a loop, duration 1
     },
     create: Some(create),                     // or draw: Some(draw), draw_back: Some(draw_back)
@@ -43,6 +44,18 @@ pub static EFFECT: Effect = Effect {
 
 `meta.options` is a JSON object as a string: the defaults callers override. Keep everything `pub` that another effect
 might reuse (moves import other effects' `EFFECT` and `act`).
+
+## Layers
+
+A game can draw an effect in four layers: `Back` (marks on the ground or wall: scorch, cracks, stains, pools,
+shadows, circles on the floor, the far side of a ring round the character), `Base` (the effect itself), `Front`
+(smoke, steam, mist, dust clouds, spray, sparks) and `Light` (glow, added last). `p.on(Layer::Back)` sends what is
+painted next to that layer; glow and light go to `Light` by themselves. The back pass starts on `Back`, the front pass
+on `Base`, and `ps.draw` puts vapour, dust, smoke and sparks on `Front`. A helper that switches restores the caller's
+layer (`let was = p.layer(); ... p.on(was);`). Outside a layered bake `p.on` does nothing, so it never changes the one
+sheet. `meta.layers` lists the layers it draws on with its default options and any seed; `pixelfx check` bakes several
+seeds and fails on a layer drawn but not listed. A bake keeps a layer other options draw on, listed or not.
+`pixelfx render <id>` shows the layers in `layers.png`.
 
 ## Two kinds of effect
 
@@ -186,7 +199,7 @@ order, unknown pose fields, loop seams and hands that teleport.
 
 - `Particles::new(ParticlesOpts { rng: Some(r.clone()), ground: Some(Box::new(|x| floor_y)), sparks: Some(vec![head..tail colors]), haze: Some(color), ..Default::default() })`,
   `ps.spawn(kind, x, y, vx, vy, life, color, size, delay, flags)` (usually `WHITE, 1.0, 0.0, 0`), `ps.update(dt)`,
-  `ps.draw(p, None)` or `Some(Layer::Back)`/`Some(Layer::Front)`. Things that land: `ps.update_with(dt, |x, y| ...)`.
+  `ps.draw(p, None)` or `Some(Pass::Back)`/`Some(Pass::Front)`. Things that land: `ps.update_with(dt, |x, y| ...)`.
   Kinds `P::*`: `SPARK` (speed-stretched two-tone streak, gravity, bounces on the floor, glows), `MOTE` (streak
   with a dark tail, dithers out), `STREAK` (accelerating dotted line: gathering energy), `FLAKE` (drifting
   speck, a cross when big), `VAPOUR` (soft translucent puff that swells and thins, optional haze glow), `DUST`

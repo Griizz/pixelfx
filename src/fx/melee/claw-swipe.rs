@@ -21,6 +21,7 @@ pub static EFFECT: Effect = Effect {
             "sparks": ["#fff3c4", "#ffd166", "#ff8a2a", "#c42a1a"],
             "seed": 8
         }"##,
+        layers: &[Layer::Base, Layer::Front, Layer::Light],
         ..Meta::DEFAULT
     },
     create: Some(create),

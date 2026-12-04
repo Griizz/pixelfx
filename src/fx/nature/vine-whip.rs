@@ -24,6 +24,7 @@ pub static EFFECT: Effect = Effect {
             "soil": ["#120c0c", "#251917", "#3b2a24", "#553d31", "#715440", "#8f6e52", "#b8966e", "#e6d0a8"],
             "seed": 3
         }"##,
+        layers: &[Layer::Back, Layer::Base, Layer::Front, Layer::Light],
         ..Meta::DEFAULT
     },
     create: Some(create),
@@ -446,7 +447,7 @@ impl Sim for VineWhip {
                 x += 1.0;
             }
         }
-        self.ps.draw(p, Some(Layer::Back));
+        self.ps.draw(p, Some(Pass::Back));
     }
 
     fn draw(&mut self, p: &mut Painter, _t: f64, _o: &Opts) {
@@ -515,7 +516,7 @@ impl Sim for VineWhip {
             draw_leaf(p, l.x, l.y, 6.0, 2.0, l.a, l.fl, &[c[1], c[3], c[5], c[6]], js::min(1.0, l.life / 0.3));
         }
         self.drops.draw(p, c);
-        self.ps.draw(p, Some(Layer::Front));
+        self.ps.draw(p, Some(Pass::Front));
         self.lights.draw(p);
     }
 }

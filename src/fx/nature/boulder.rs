@@ -24,6 +24,7 @@ pub static EFFECT: Effect = Effect {
             "size": 11,
             "seed": 11
         }"##,
+        layers: &[Layer::Back, Layer::Base, Layer::Front, Layer::Light],
         ..Meta::DEFAULT
     },
     create: Some(create),
@@ -292,7 +293,7 @@ impl Sim for Boulder {
                 band(p, x_hit, 0.5, 46.0 * ease::out_cubic(k), 0.18, js::max(1.0, 3.0 * (1.0 - k)), 1.15 - k, &[s[4], s[6], hex("#ffd27a"), WHITE], |g| js::sin(g) < 0.0, false);
             }
         }
-        self.ps.draw(p, Some(Layer::Back));
+        self.ps.draw(p, Some(Pass::Back));
     }
 
     fn draw(&mut self, p: &mut Painter, _t: f64, _o: &Opts) {
@@ -338,7 +339,7 @@ impl Sim for Boulder {
         for (i, b) in self.bits.list.iter().enumerate() {
             draw_rock(p, b.x, b.y, b.s, b.a, &self.extra[i].0, s, js::min(1.0, b.life / 0.4), false);
         }
-        self.ps.draw(p, Some(Layer::Front));
+        self.ps.draw(p, Some(Pass::Front));
         self.lights.draw(p);
     }
 }

@@ -15,6 +15,7 @@ pub static EFFECT: Effect = Effect {
         bg: "ground",
         // palette: VOID
         options: r##"{ "palette": ["#06040b", "#150c26", "#2a1150", "#461a84", "#6f2cc0", "#9d5cec", "#cfa6ff", "#f6eaff"], "seed": 5 }"##,
+        layers: &[Layer::Back, Layer::Base, Layer::Front, Layer::Light],
         ..Meta::DEFAULT
     },
     create: Some(create),
@@ -385,8 +386,10 @@ impl Sim for GraspingHands {
             p.glow(0.0, -8.0, r * 1.7 + 12.0, c[4], 0.3 * k);
             p.glow(0.0, 0.0, r * 1.15, c[5], 0.16 * k);
         }
+        p.on(Layer::Front);
         self.puffs.draw(p, PK::SOOT, Some(PuffLight { x: 0.0, y: 6.0, k, reach: 70.0 }));
-        self.ps.draw(p, Some(Layer::Back));
+        self.ps.draw(p, Some(Pass::Back));
+        p.on(Layer::Back);
         for a in &self.arms {
             if a.back {
                 if let Some(pts) = arm(a, t) {
@@ -422,7 +425,7 @@ impl Sim for GraspingHands {
             p.dot(s.x + 1.0, -0.5, c[2], a);
             p.dot(s.x, -1.5, c[5], a);
         }
-        self.ps.draw(p, Some(Layer::Front));
+        self.ps.draw(p, Some(Pass::Front));
         for l in &self.lights {
             let q = l.life / l.max;
             p.glow(l.x, l.y, l.r * (0.6 + 0.4 * q), c[5], l.k * q * q);

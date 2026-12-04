@@ -452,8 +452,8 @@ impl Swarm {
         }
         self.ps.list.push(Particle { k, x, y, vx, vy, life: life - age, max: life, col, size, seed, delay: 0.0, flag });
     }
-    pub fn draw(&self, p: &mut Painter, layer: Option<Layer>) {
-        self.ps.draw(p, layer);
+    pub fn draw(&self, p: &mut Painter, pass: Option<Pass>) {
+        self.ps.draw(p, pass);
     }
 }
 

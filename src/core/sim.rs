@@ -5,7 +5,7 @@
 use super::color::{hex, mix, scale, WHITE};
 use super::js;
 use super::math::{clamp, Rng, TAU};
-use super::painter::{Layer, Painter};
+use super::painter::{Layer, Pass, Painter};
 use std::sync::LazyLock;
 
 pub const GRAVITY: f64 = 950.0; // px/s²
@@ -82,7 +82,7 @@ pub struct ParticlesOpts {
     pub haze: Option<u32>,
 }
 
-/// A particle system: spawn(kind, ...); update(dt); draw(p, layer).
+/// A particle system: spawn(kind, ...); update(dt); draw(p, pass).
 pub struct Particles {
     /// `R`: the system's rng (shared with whoever passed it in).
     pub r: Rng,
@@ -250,19 +250,21 @@ impl Particles {
             self.list[i] = p;
         }
     }
-    /// `draw(p, layer)`: Some(Back) draws the soft kinds (vapour, dust, smoke) and BACK-flagged ones,
-    /// Some(Front) the rest, None all.
-    pub fn draw(&self, p: &mut Painter, layer: Option<Layer>) {
+    /// `draw(p, pass)`: Some(Back) draws the soft kinds (vapour, dust, smoke) and BACK-flagged ones,
+    /// Some(Front) the rest, None all. Soft kinds and sparks go on the Front layer, the rest on the caller's.
+    pub fn draw(&self, p: &mut Painter, pass: Option<Pass>) {
+        let was = p.layer();
         for q in &self.list {
             if q.delay > 0.0 {
                 continue;
             }
-            if let Some(l) = layer {
-                let ql = if soft(q.k) || q.flag & PF::BACK != 0 { Layer::Back } else { Layer::Front };
+            if let Some(l) = pass {
+                let ql = if soft(q.k) || q.flag & PF::BACK != 0 { Pass::Back } else { Pass::Front };
                 if ql != l {
                     continue;
                 }
             }
+            p.on(if soft(q.k) || q.k == P::SPARK { Layer::Front } else { was });
             let k = q.life / q.max;
             let x = q.x;
             let y = q.y;
@@ -394,6 +396,7 @@ impl Particles {
                 }
             }
         }
+        p.on(was);
     }
 }
 
