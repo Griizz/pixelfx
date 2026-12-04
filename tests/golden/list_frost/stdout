@@ -1,0 +1,13 @@
+ice/freeze                     once 4s     176x128  actor  Frost races in and climbs the character, turning it to ice; a faceted block crystallizes round it pane by pane, glints, cracks and bursts, and the character thaws free.
+ice/frost-breath               loop 1.2s   184x104         A cone of icy wind blowing right: frost puffs billow out, swell and sink, wind streaks race through, ice crystals tumble and glint off a white-hot mouth.
+ice/frost-nova                 once 3.4s   288x192  actor  Frost spirals into a spinning snowflake, then a wave blooms three rings of ice crystals round the caster; snow drifts, frost creeps, and the ice melts back into the floor.
+ice/ice-crystal                loop 3s     96x100          A floating ice crystal turning slowly in its own cold light: its facets brighten and darken as they turn, glints flash on them, frost motes circle it.
+ice/ice-lance                  loop 0.8s   176x64          A faceted ice spear flying right: a light pulse runs through its core, rings of cold air shear off the tip, frost peels off into a wake and crystals shed behind it.
+ice/ice-spikes                 once 3s     264x112         A frost line races along the floor and clusters of jagged ice blades burst up behind it in a rising wave, glint, flash white together and shatter into toppling shards.
+ice/icicle-fall                once 2.6s   152x120         An icicle drips and trembles, snaps off its frosted root, drops, stabs the floor and bursts into skidding shards, splinters and rolling frost.
+ice/snowflake-burst            once 3.2s   140x120         A cold pop: frost gathers and flashes white in a ring, then crisp six-armed snowflakes spin out, slow, twinkle and drift down to settle and melt.
+moves/ice-lance-throw          once 4.34s  310x136  actor  Frost gathers into a spear in his hand, he throws it like a javelin, and the target ices over in a burst of snowflakes and shivers.
+spawn/shatter-death            once 3.3s   172x96   actor  Frost races up the body and seals it in faceted ice, a glint sweeps it, cracks spread from the chest, then it bursts into its own facets that tumble, bounce and melt.
+status/frozen                  loop 2s     72x64    actor  Chilled to the bone: frost ferns creep over the body, icicles hang from chin and hands and drip, breath steams, snow settles, a shiver every second, frost spreads underfoot.
+
+11 effects

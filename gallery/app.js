@@ -1,14 +1,13 @@
 // The gallery: every effect playing live from its own code. Tiles start when they scroll into view; a click
-// opens one effect with its options, a sprite sheet and the code to use it.
+// opens one effect with its options, a sprite sheet and the commands to export it. The effects run in the Rust
+// engine, compiled to WebAssembly by `pixelfx build-gallery` (which points this import at ./pkg/ in dist/).
 
-import { effects, categories } from "../src/fx/index.js";
-import { createFrame, clearFrame, createFx, createAct, actBounds, composite, backdrop, drawActor, painterFor, stockActor, actorAlphaOf, PAL, BACKDROPS } from "../src/core/index.js";
+import init, { catalog, Live, sheet_frames } from "../dist/gallery/pkg/pixelfx.js";
 
+const { memory } = await init();
+const { effects, categories, pal: PAL, backdrops: BACKDROPS } = JSON.parse(catalog());
 const REPO = "https://github.com/patch-gg/pixelfx";
-const FX = Object.entries(effects).map(([id, mod]) => {
-  const meta = { fps: 30, bg: "dark", loop: false, duration: 1, tags: [], options: {}, ...mod.meta };
-  return { id, cat: id.split("/")[0], name: meta.name, mod: { ...mod, meta }, meta };
-});
+const FX = effects.map((fx) => ({ ...fx, name: fx.meta.name }));
 const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
 // full-screen effects (transitions, weather, impact frames) fill a 16:9 stage edge to edge instead of floating in it
 const isScreen = (fx) => fx.meta.size[0] >= 320 && Math.abs(fx.meta.size[0] / fx.meta.size[1] - 16 / 9) < 0.05;
@@ -30,7 +29,7 @@ class Player {
   layout(aspect, pad) {
     Object.assign(this, { aspect, pad });
     // an act needs room for the whole performance, not just the effect's canvas
-    const acted = this.acted, b = acted ? { ...actBounds(this.fx.mod) } : null;
+    const acted = this.acted, b = acted ? { ...this.fx.act.bounds } : null;
     // an act happens above the floor: don't spend the tile on bricks
     if (b) b.y1 = Math.min(b.y1, 22);
     const [w, h] = acted ? [b.x1 - b.x0, b.y1 - b.y0] : this.fx.meta.size, [ox, oy] = acted ? [-b.x0, -b.y0] : this.fx.meta.origin;
@@ -44,22 +43,23 @@ class Player {
     // shrinking pixel art nearest-neighbour drops whole 1 px lines; smooth it only when it has to shrink
     const shown = this.canvas.getBoundingClientRect().width * devicePixelRatio;
     this.canvas.style.imageRendering = shown && shown < this.W ? "auto" : "";
-    this.frame = createFrame(this.W, this.H);
+    this.live?.free();
+    this.live = new Live(this.fx.id, this.W, this.H);
     this.img = this.ctx.createImageData(this.W, this.H);
     this.setBg(this.bg);
     this.restart();
   }
   setBg(kind) {
     this.bg = kind;
-    this.bgBuf = kind === "none" ? null : backdrop(kind, this.W, this.H, this.y);
+    this.live.backdrop(kind, this.y);
     this.dirty = true;
   }
   // an effect with an act plays it, unless the character is switched off
   get acted() {
-    return !!this.fx.mod.act && this.actor;
+    return !!this.fx.act && this.actor;
   }
   restart() {
-    this.inst = (this.acted ? createAct : createFx)(this.fx.mod, { x: this.x, y: this.y, flip: this.flip, ...this.opts });
+    this.live.start(this.acted, JSON.stringify({ x: this.x, y: this.y, flip: this.flip, ...this.opts }));
     this.acc = 0;
     this.wait = 0;
     this.dirty = true;
@@ -70,37 +70,30 @@ class Player {
     let moved = false;
     while (this.acc >= step) {
       this.acc -= step;
-      if (!m.loop && (this.acted ? this.inst.done() : this.inst.t >= m.duration)) {
+      if (!m.loop && (this.acted ? this.live.done() : this.live.t() >= m.duration)) {
         this.wait += step;
         if (this.wait > 0.45) this.restart();
-      } else this.inst.update(step);
+      } else this.live.update(step);
       moved = true;
     }
     if (moved || this.dirty) this.render();
   }
   seek(t) {
     this.restart();
-    this.inst.update(t);
+    this.live.update(t);
     this.render();
   }
   render() {
-    const f = clearFrame(this.frame);
-    if (this.acted) {
-      this.inst.draw(f);
-      composite(f, this.img.data, this.bgBuf);
-      const [sx, sy] = this.inst.shake;
-      if (sx || sy) this.ctx.clearRect(0, 0, this.W, this.H);
-      this.ctx.putImageData(this.img, sx, sy);
-      this.dirty = false;
-      return;
-    }
-    this.inst.draw(f, "back");
-    const m = this.fx.meta, tt = m.loop ? this.inst.t % m.duration : Math.min(this.inst.t, m.duration);
-    if (m.actor && this.actor) drawActor(painterFor(f).place(this.x, this.y, this.flip), this.inst.options.actor ?? stockActor(), actorAlphaOf(this.fx.mod, tt, this.inst.options));
-    this.inst.draw(f, "front");
-    composite(f, this.img.data, this.bgBuf);
-    this.ctx.putImageData(this.img, 0, 0);
+    // the stand-in character goes between the effect's back and front layers; an act draws its own
+    this.live.render(this.actor);
+    this.img.data.set(new Uint8ClampedArray(memory.buffer, this.live.pixels_ptr(), this.W * this.H * 4));
+    const sx = this.live.shake_x(), sy = this.live.shake_y();
+    if (sx || sy) this.ctx.clearRect(0, 0, this.W, this.H);
+    this.ctx.putImageData(this.img, sx, sy);
     this.dirty = false;
+  }
+  free() {
+    this.live.free();
   }
 }
 
@@ -118,8 +111,8 @@ function build() {
     sections.push({ c, sec, list });
     for (const fx of list) {
       const cv = el("canvas", { ariaLabel: fx.name });
-      const b = fx.mod.act ? actBounds(fx.mod) : null, [fw, fh] = b ? [b.x1 - b.x0, b.y1 - b.y0] : fx.meta.size;
-      const fig = el("figure", { className: isScreen(fx) ? "tile big screen" : fw > 200 || fh > 170 || (b && (fw > 130 || fx.mod.act.target || fx.mod.act.targets)) ? "tile big" : "tile", tabIndex: 0 }, [
+      const b = fx.act ? fx.act.bounds : null, [fw, fh] = b ? [b.x1 - b.x0, b.y1 - b.y0] : fx.meta.size;
+      const fig = el("figure", { className: isScreen(fx) ? "tile big screen" : fw > 200 || fh > 170 || (b && (fw > 130 || fx.act.target)) ? "tile big" : "tile", tabIndex: 0 }, [
         el("div", { className: "stage" }, cv),
         el("figcaption", {}, [el("b", { textContent: fx.name }), el("small", { textContent: fx.meta.loop ? "loop" : `${+fx.meta.duration.toFixed(2)}s` })]),
       ]);
@@ -196,7 +189,7 @@ function openDetail(fx) {
   $("#d-desc").textContent = m.desc;
   const frames = Math.round(m.duration * m.fps) + (m.loop ? 0 : 1);
   $("#d-facts").replaceChildren(
-    ...[["kind", m.loop ? "loop" : "one-shot"], ["length", `${+m.duration.toFixed(2)} s, ${frames} frames at ${m.fps} fps`], ...(fx.mod.act ? [["acted", actFacts(fx.mod)]] : []), ["canvas", `${m.size[0]} × ${m.size[1]} px`], ["tags", m.tags.join(", ")]].flatMap(([k, v]) => [el("dt", { textContent: k }), el("dd", { textContent: v })]),
+    ...[["kind", m.loop ? "loop" : "one-shot"], ["length", `${+m.duration.toFixed(2)} s, ${frames} frames at ${m.fps} fps`], ...(fx.act ? [["acted", actFacts(fx)]] : []), ["canvas", `${m.size[0]} × ${m.size[1]} px`], ["tags", m.tags.join(", ")]].flatMap(([k, v]) => [el("dt", { textContent: k }), el("dd", { textContent: v })]),
   );
   // controls
   $("#d-bg").replaceChildren(...BACKDROPS.concat("none").map((b) => btn(b, () => detail.setBg(b), b === m.bg, "bg")));
@@ -215,12 +208,12 @@ function openDetail(fx) {
   d.scrollTop = 0;
 }
 // what the body does around the effect, in a line: the wind-up, the freeze, the recovery
-function actFacts(mod) {
-  const k = mod.act.poses, lead = Math.max(0, -k[0][0]), end = k[k.length - 1][0] - mod.meta.duration, hits = (mod.act.hits ?? []).filter((h) => h.stop);
+function actFacts(fx) {
+  const [first, last] = fx.act.poses ?? [0, 0], lead = Math.max(0, -first), end = last - fx.meta.duration, hits = fx.act.freezes;
   const parts = [];
   if (lead > 0) parts.push(`${lead.toFixed(2)} s wind-up`);
   if (hits.length) parts.push(`${hits.length === 1 ? `${Math.round(hits[0].stop * 1000)} ms freeze` : `${hits.length} freezes`} at ${hits[0].t.toFixed(2)} s`);
-  if (!mod.meta.loop && end > 0.02) parts.push(`${end.toFixed(2)} s recovery`);
+  if (!fx.meta.loop && end > 0.02) parts.push(`${end.toFixed(2)} s recovery`);
   return parts.join(", ") || "the body moves with it";
 }
 function btn(label, fn, on, group) {
@@ -233,44 +226,38 @@ function btn(label, fn, on, group) {
   return b;
 }
 function code(fx) {
-  const v = fx.id.split("/")[1].replace(/-(\w)/g, (_, c) => c.toUpperCase());
-  const opts = { x: 160, y: 120, ...(detail.opts.palette ? { palette: "[…]" } : {}), ...(detail.flip ? { flip: true } : {}) };
-  const acted = !!fx.mod.act, make = acted ? "createAct" : "createFx";
+  const opts = { ...(detail.opts.palette ? { palette: "[…]" } : {}), ...(detail.flip ? { flip: true } : {}) };
+  const flag = Object.keys(opts).length ? ` --opts '${JSON.stringify(opts).replace(/"\[…\]"/, "[…]")}'` : "";
   $("#d-code").textContent = [
-    `import { createFrame, ${make}, composite } from "pixelfx";`,
-    `import * as ${v} from "pixelfx/fx/${fx.id}";`,
+    `# sprite sheet, .png + .json`,
+    `pixelfx render ${fx.id} --sheet${flag}`,
+    ...(fx.act ? [``, `# the act, character and all`, `pixelfx act ${fx.id} --sheet`] : []),
     ``,
-    `const frame = createFrame(320, 180);`,
-    `const fx = ${make}(${v}, ${JSON.stringify(opts).replace(/"\[…\]"/, "[…]").replace(/"(\w+)":/g, "$1: ").replace(/,/g, ", ")});`,
-    ``,
-    `// every tick`,
-    `fx.update(dt);`,
-    `fx.draw(frame);          // color + light buffers`,
-    `composite(frame, imageData.data, null);`,
-    ...(acted ? [``, `// your own character? read the timing: ${v}.act (poses, hits, freezes)`] : []),
+    `# every effect, into sheets/`,
+    `pixelfx sheets`,
   ].join("\n");
-  $("#d-src").href = `${REPO}/blob/main/src/fx/${fx.id}.js`;
+  $("#d-src").href = `${REPO}/blob/main/src/fx/${fx.id}.rs`;
 }
 function sheet() {
   const fx = detail.fx, m = fx.meta, [w, h] = m.size, n = Math.max(1, Math.round(m.duration * m.fps) + (m.loop ? 0 : 1));
   const cols = Math.min(n, Math.max(1, Math.ceil(Math.sqrt((n * h) / w)))), rows = Math.ceil(n / cols);
   const cv = el("canvas", { width: cols * w, height: rows * h }), ctx = cv.getContext("2d");
-  const frame = createFrame(w, h), img = ctx.createImageData(w, h);
-  const inst = createFx(fx.mod, { x: m.origin[0], y: m.origin[1], ...detail.opts, flip: detail.flip });
+  const img = ctx.createImageData(w, h), px = sheet_frames(fx.id, JSON.stringify({ x: m.origin[0], y: m.origin[1], ...detail.opts, flip: detail.flip }));
   for (let i = 0; i < n; i++) {
-    if (i) inst.update(1 / m.fps);
-    inst.draw(clearFrame(frame));
-    composite(frame, img.data, null);
+    img.data.set(px.subarray(i * w * h * 4, (i + 1) * w * h * 4));
     ctx.putImageData(img, (i % cols) * w, Math.floor(i / cols) * h);
   }
   const k = Math.max(1, Math.min(4, Math.floor(1100 / (cols * w))));
   const pic = el("img", { src: cv.toDataURL("image/png"), alt: `${m.name} sprite sheet`, width: cols * w * k, height: rows * h * k });
-  $("#d-sheet").replaceChildren(pic, el("p", { textContent: `${n} frames of ${w} × ${h} px, ${cols} across, ${m.fps} fps, ${m.loop ? "loops" : "plays once"}. Save the image, or run: node tools/render.mjs ${fx.id} --sheet` }));
+  $("#d-sheet").replaceChildren(pic, el("p", { textContent: `${n} frames of ${w} × ${h} px, ${cols} across, ${m.fps} fps, ${m.loop ? "loops" : "plays once"}. Save the image, or run: pixelfx render ${fx.id} --sheet` }));
 }
 function wireDetail() {
   const d = $("#detail");
   $("#d-close").addEventListener("click", () => d.close());
-  d.addEventListener("close", () => (detail = null));
+  d.addEventListener("close", () => {
+    detail.free();
+    detail = null;
+  });
   d.addEventListener("click", (e) => e.target === d && d.close());
   $("#d-play").addEventListener("click", (e) => {
     detail.playing = !detail.playing;
@@ -288,7 +275,7 @@ function wireDetail() {
     detail.actor = !detail.actor;
     e.target.setAttribute("aria-pressed", String(detail.actor));
     // with an act, the character is the performance: off shows the effect alone, as a sprite sheet has it
-    if (detail.fx.mod.act) detail.layout(detail.aspect, detail.pad);
+    if (detail.fx.act) detail.layout(detail.aspect, detail.pad);
     detail.dirty = true;
   });
   $("#d-seed").addEventListener("click", () => {

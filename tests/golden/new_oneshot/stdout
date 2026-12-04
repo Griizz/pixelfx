@@ -1,0 +1,3 @@
+wrote <ROOT>/src/fx/arcane/test-spell.js
+next: node tools/render.mjs arcane/test-spell   then look at records/arcane/test-spell/contact.png
+a character in it? give it an act: see "Acts" in docs/AUTHORING.md, then node tools/act.mjs arcane/test-spell

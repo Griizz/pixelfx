@@ -1,0 +1,1 @@
+usage: node tools/render.mjs <id|category|pattern>... [--gif] [--mp4] [--sheet] [--all]

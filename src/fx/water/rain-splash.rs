@@ -1,0 +1,337 @@
+// The streaks falling in (a dim body, a bright head) follow Sprite Fusion's open-source rain
+// (https://www.spritefusion.com/pixel-art-vfx/rain), MIT License, Copyright (c) 2026 Hugo Duprez.
+use super::lib_::{bead, ring, RingOpts};
+use crate::core::js;
+use crate::core::*;
+
+pub static EFFECT: Effect = Effect {
+    meta: Meta {
+        name: "Rain splash",
+        desc: "A low close-up on one puddle in the rain: big drops land in crowns that throw beads and a rebound jet, rings spread and interfere, a lamp's reflection wobbles on the water.",
+        tags: &["water", "rain", "splash", "puddle", "close-up", "ambient", "loop"],
+        size: [176.0, 80.0],
+        origin: [88.0, 50.0],
+        duration: D,
+        loop_: true,
+        fps: 30.0,
+        bg: "ground",
+        // palette: WATER
+        options: r##"{ "palette": ["#0a1630", "#123063", "#1b5596", "#2a7fc4", "#45a9e3", "#86d3f5", "#cdf1ff", "#ffffff"], "seed": 9 }"##,
+        ..Meta::DEFAULT
+    },
+    draw: Some(draw),
+    draw_back: Some(draw_back),
+    ..Effect::EMPTY
+};
+
+const D: f64 = 2.4;
+const SY: f64 = 0.3;
+const RX: f64 = 92.0;
+const G: f64 = 640.0;
+const N: usize = 8;
+const LAMP: f64 = 34.0;
+
+#[derive(Clone, Copy)]
+struct Drop {
+    x: f64,
+    z: f64,
+    t0: f64,
+    h: f64,
+    j: f64,
+    spin: f64,
+    i: usize,
+}
+// the big drops: where each lands on the puddle (x across, z into it), when, how tall its crown stands
+fn drops(s: f64) -> Vec<Drop> {
+    (0..N)
+        .map(|i| Drop {
+            x: (rand!(i, s) - 0.5) * 120.0,
+            z: (rand!(i, s + 1.0) - 0.5) * 50.0,
+            t0: ((i as f64 + 0.25 * rand!(i, s + 2.0)) / N as f64) * D,
+            h: 10.0 + 4.0 * rand!(i, s + 3.0),
+            j: 7.0 + 4.0 * rand!(i, s + 4.0),
+            spin: rand!(i, s + 5.0) * TAU,
+            i,
+        })
+        .collect()
+}
+fn age_of(t: f64, t0: f64) -> f64 {
+    (((t - t0) % D) + D) % D
+}
+// a ring's radius and strength at age a
+fn ring_r(a: f64) -> f64 {
+    3.0 + 34.0 * js::pow(a / 1.8, 0.7)
+}
+fn ring_k(a: f64) -> f64 {
+    if a < 1.8 {
+        1.3 * js::pow(1.0 - a / 1.8, 1.3) * js::min(1.0, a / 0.06)
+    } else {
+        0.0
+    }
+}
+// the crown at age a: how high its walls stand and how wide its foot is
+fn crown_h(a: f64, h: f64) -> f64 {
+    h * js::pow(js::sin(PI * clamp01(a / 0.3)), 0.8) * (if a < 0.3 { 1.0 } else { 0.0 })
+}
+fn crown_r(a: f64) -> f64 {
+    1.5 + 4.5 * clamp01(a / 0.3).sqrt()
+}
+// the rebound jet: up and back down after the crown has fallen
+fn jet_h(a: f64, j: f64) -> f64 {
+    if a > 0.26 && a < 0.56 {
+        j * js::sin((PI * (a - 0.26)) / 0.3)
+    } else {
+        0.0
+    }
+}
+
+struct Live {
+    x: f64,
+    z: f64,
+    a: f64,
+    r: f64,
+    k: f64,
+}
+// the water's height at a point: every ring's swell summed, so where two cross they add and cancel
+fn field(x: f64, z: f64, list: &[&Live]) -> f64 {
+    let mut h = 0.0;
+    for q in list {
+        let dx = x - q.x;
+        if dx > q.r + 10.0 || dx < -q.r - 10.0 {
+            continue;
+        }
+        let d = js::hypot(dx, z - q.z) - q.r;
+        let w = 3.6 + q.a * 3.0;
+        if d > 2.0 * w || d < -3.0 * w {
+            continue;
+        }
+        h += q.k * js::cos(d * 1.1) * js::exp(-js::pow(d / w, 2.0));
+    }
+    h
+}
+
+pub fn draw_back(p: &mut Painter, t: f64, o: &Opts) {
+    let c = fit(&o.ramp("palette"), 8);
+    let s = o.num("seed");
+    let ry = RX * SY;
+    let ph = t / D;
+    let list: Vec<Live> = drops(s)
+        .iter()
+        .map(|q| (q, age_of(t, q.t0)))
+        .filter(|&(_, a)| a < 1.8)
+        .map(|(q, a)| Live { x: q.x, z: q.z, a, r: ring_r(a), k: ring_k(a) })
+        .collect();
+    let mut yy = (-ry).floor();
+    while yy < ry {
+        let y = yy + 0.5;
+        let z = y / SY;
+        let act: Vec<&Live> = list.iter().filter(|q| (z - q.z).abs() <= q.r + 12.0).collect();
+        let far = (y + ry) / (2.0 * ry);
+        // the lamp's reflection on this row: a dash of light, its width shimmering, pushed about by the swell
+        let dash_w = (1.5 + far * 4.0) * (0.35 + 0.65 * (0.5 + 0.5 * js::sin(yy * 1.73 + ph * TAU * 3.0 + js::sin(yy * 0.61) * 3.0)));
+        let mut h_prev = 0.0;
+        for xi in -88..88 {
+            let xx = xi as f64;
+            let x = xx + 0.5;
+            let d = js::pow(x / RX, 2.0) + js::pow(y / ry, 2.0);
+            if d > 1.0 {
+                continue;
+            }
+            let edge = js::min(1.0, (1.0 - d) * 6.0);
+            // the puddle: dark see-through water, the far part holding a little of the sky
+            p.blend(x, y, c[0], (0.62 + 0.2 * far) * edge);
+            if far < 0.45 {
+                p.blend(x, y, c[2], 0.3 * (1.0 - far / 0.45) * edge);
+            }
+            // its swell: every ring summed, so crests catch the light, troughs go dark, and crossings beat
+            let h = if !act.is_empty() { field(x, z, &act) } else { 0.0 };
+            let hx = h - h_prev;
+            h_prev = h;
+            if h > 0.24 {
+                p.blend(x, y, if h > 0.75 { c[5] } else { c[4] }, js::min(0.95, (h - 0.24) * 2.2) * edge);
+            } else if h < -0.4 {
+                p.blend(x, y, c[0], js::min(0.85, (-h - 0.4) * 1.8) * edge);
+            }
+            if x < LAMP - 14.0 || x > LAMP + 14.0 {
+                continue;
+            }
+            let lx = (x - LAMP - hx * 9.0 - js::sin(y * 0.8 + ph * TAU * 2.0) * 1.4).abs();
+            if lx < dash_w {
+                let k = (1.0 - lx / dash_w) * edge;
+                p.px(
+                    xx,
+                    yy,
+                    if k > 0.72 {
+                        WHITE
+                    } else if k > 0.35 {
+                        c[6]
+                    } else {
+                        c[5]
+                    },
+                );
+                p.light(x, y, c[5], 0.2 * k);
+            }
+        }
+        yy += 1.0;
+    }
+    // the far rim of the puddle catches the light
+    for xi in -82..82 {
+        let xx = xi as f64;
+        let x = xx + 0.5;
+        let y = -js::max(0.0, 1.0 - js::pow(x / RX, 2.0)).sqrt() * ry;
+        p.px(xx, y + 0.5, if (x - LAMP).abs() < 10.0 { c[6] } else { c[3] });
+    }
+    // the back halves of the crowns, behind their own front walls
+    for q in drops(s) {
+        crown(p, &c, &q, age_of(t, q.t0), true);
+    }
+}
+
+// a crown: a ring of fingers thrown up round the drop's hole, a bead on each tip until they tear away
+fn crown(p: &mut Painter, c: &[u32], q: &Drop, a: f64, back: bool) {
+    let h = crown_h(a, q.h);
+    if h < 1.0 {
+        return;
+    }
+    let r0 = crown_r(a);
+    let cy = q.z * SY;
+    for f in 0..10 {
+        let ang = q.spin + (f as f64 / 10.0) * TAU;
+        let s = js::sin(ang);
+        if (s < 0.0) != back {
+            continue;
+        }
+        let tip = h * (0.75 + 0.25 * rand!(q.i, f, 7));
+        let lean = 0.35 * tip;
+        let x0 = q.x + js::cos(ang) * r0;
+        let y0 = cy + s * r0 * SY;
+        let x1 = q.x + js::cos(ang) * (r0 + lean);
+        let y1 = cy + s * (r0 + lean) * SY - tip;
+        let (c3, c5, c6) = (c[3], c[5], c[6]);
+        p.line(
+            x0,
+            y0,
+            x1,
+            y1,
+            move |u: f64| {
+                if back {
+                    if u > 0.7 {
+                        c5
+                    } else {
+                        c3
+                    }
+                } else if u > 0.75 {
+                    WHITE
+                } else if u > 0.35 {
+                    c6
+                } else {
+                    c5
+                }
+            },
+            1.0,
+        );
+        if a > 0.08 && a < 0.17 {
+            p.px(x1, y1 - 1.0, if back { c[5] } else { WHITE });
+        }
+    }
+    if !back {
+        p.glow(q.x, cy - h * 0.6, 6.0 + h * 0.6, c[5], 0.3 * (h / q.h));
+    }
+}
+
+pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
+    let c = fit(&o.ramp("palette"), 8);
+    let s = o.num("seed");
+    for q in drops(s) {
+        let a = age_of(t, q.t0);
+        let cy = q.z * SY;
+        // falling in: a streak dropping into the frame just before it lands
+        let pre = D - a;
+        if pre < 0.14 && cy - pre * 520.0 - 10.0 > -48.0 {
+            let y = cy - pre * 520.0;
+            p.line(q.x, y - 10.0, q.x, y - 4.0, c[4], 1.0);
+            p.line(q.x, y - 4.0, q.x, y, c[6], 1.0);
+        }
+        // the hit: a white fleck and a flash of light, then the crown
+        if a < 0.05 {
+            p.px(q.x, cy, WHITE);
+            p.glow(q.x, cy - 2.0, 12.0, c[5], 0.5 * (1.0 - a / 0.05));
+        }
+        crown(p, &c, &q, a, false);
+        // beads torn off the crown's tips arc out and fall back, each with a fleck and a little ring
+        if a > 0.16 && a < 0.8 {
+            let mut f = 0;
+            while f < 10 {
+                let ang = q.spin + (f as f64 / 10.0) * TAU;
+                let tip = crown_h(0.16, q.h) * (0.75 + 0.25 * rand!(q.i, f, 7));
+                let r0 = crown_r(0.16) + tip * 0.35;
+                let v = 22.0 + 18.0 * rand!(q.i, f, 8);
+                let vh = 40.0 + 30.0 * rand!(q.i, f, 9);
+                let tt = a - 0.16;
+                let hh = tip + vh * tt - 0.5 * G * tt * tt;
+                let bx = q.x + js::cos(ang) * (r0 + v * tt);
+                let bz = q.z + js::sin(ang) * (r0 + v * tt);
+                let by = bz * SY;
+                if hh > 0.0 {
+                    bead(p, bx, by - hh, js::cos(ang) * v, -(vh - G * tt) + js::sin(ang) * v * SY, if rand!(q.i, f, 10) < 0.4 { 2.0 } else { 1.0 }, &c, 1.0);
+                } else {
+                    let land = (vh + (vh * vh + 2.0 * G * tip).sqrt()) / G;
+                    let since = tt - land;
+                    if since < 0.05 {
+                        p.px(bx, by, WHITE);
+                    }
+                    if since < 0.35 {
+                        ring(p, bx, by, 1.0 + since * 12.0, SY, 1.0 - since / 0.35, &c, &RingOpts { n: 1.0, half: 1.0, seed: (q.i * 10 + f) as f64, ..RingOpts::DEFAULT });
+                    }
+                }
+                f += 2;
+            }
+        }
+        // the rebound jet, with a bead that pinches off its top and drops back
+        let jh = jet_h(a, q.j);
+        if jh > 0.8 {
+            let c6 = c[6];
+            p.line(q.x, cy - 1.0, q.x, cy - jh, move |u: f64| if u > 0.6 { WHITE } else { c6 }, 1.0);
+            p.px(q.x + 1.0, cy - 1.0, c[5]);
+            if a < 0.41 {
+                p.circle(q.x, cy - jh - 0.5, 1.2, c[6], 1.0);
+            }
+            p.glow(q.x, cy - jh * 0.6, 6.0, c[5], 0.3);
+        }
+        let ba = a - 0.41;
+        let bh = q.j + 1.0 + 24.0 * ba - 0.5 * G * ba * ba;
+        if ba > 0.0 && bh > 0.0 {
+            p.circle(q.x, cy - bh, 1.1, c[6], 1.0);
+            p.px(q.x, cy - bh - 1.0, WHITE);
+        }
+    }
+    // the near halves of the main rings, crisp, so each splash has its own edge in the swell
+    for q in drops(s) {
+        let a = age_of(t, q.t0);
+        if a < 1.8 {
+            ring(p, q.x, q.z * SY, ring_r(a), SY, 0.75 * ring_k(a), &c, &RingOpts { n: 1.0, half: 1.0, hot: a < 0.1, seed: q.i as f64, wob: 0.5 + a, ..RingOpts::DEFAULT });
+        }
+    }
+    // finer rain dimpling the water, and a few streaks falling past
+    cycle(t, D, 16, s + 20.0, 0.5, |age, _, r, _| {
+        let x = r.range(-80.0, 80.0);
+        let z = r.range(-26.0, 26.0);
+        let y = z * SY;
+        let sa = age - 0.1;
+        if sa < 0.0 {
+            let yy = y - (0.1 - age) * 600.0;
+            if yy - 6.0 < -48.0 {
+                return;
+            }
+            let (c3, c5) = (c[3], c[5]);
+            p.line(x, yy - 6.0, x, yy, move |u: f64| if u > 0.6 { c5 } else { c3 }, 1.0);
+        } else if sa < 0.4 && js::pow(x / RX, 2.0) + js::pow(y / (RX * SY), 2.0) < 0.9 {
+            if sa < 0.04 {
+                p.px(x, y, c[6]);
+            }
+            ring(p, x, y, 1.0 + sa * 9.0, SY, 0.8 * (1.0 - sa / 0.4), &c, &RingOpts { n: 1.0, half: 1.0, seed: 40.0, ..RingOpts::DEFAULT });
+        }
+    });
+    // the lamp's glow on the water
+    p.glow(LAMP, -6.0, 30.0, c[4], 0.16);
+}

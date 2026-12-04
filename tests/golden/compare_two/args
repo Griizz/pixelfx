@@ -1,0 +1,7 @@
+compare
+fire/torch
+fire/campfire
+--frames
+6
+--out
+out/compare.png

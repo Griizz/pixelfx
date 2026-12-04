@@ -6,7 +6,7 @@
 
 **<!-- count -->244<!-- /count --> pixel art effects and animations, every one a small piece of code.** Fire,
 explosions, magic, weather, UI, pickups, critters and more. Play them live, recolor and mirror them, drop them into
-a browser game, or export sprite sheets for any engine. Plus a Claude Code skill that makes new ones the way a
+a browser game, a Rust game, or export sprite sheets for any engine. Plus a Claude Code skill that makes new ones the way a
 picky pixel artist would: draft, render, look, refine.
 
 Every effect that involves a character is **acted out**: he winds up, lets go, freezes on contact and recovers, and a
@@ -22,7 +22,7 @@ palette, and start a browser game from it.
 The method is [Hugo Duprez](https://x.com/HugoDuprez)'s, from [How to make (good) pixel art effects with
 Claude](https://www.spritefusion.com/blog/how-to-make-good-pixel-art-effects-with-claude): code is clay, trust your
 eyes, feed your references. His [open-source effects](https://www.spritefusion.com/pixel-art-vfx) at Sprite Fusion
-set the bar, and `src/core/sim.js` and the effects that say so at the top adapt his code. This repo is our take on
+set the bar, and `src/core/sim.rs` and the effects that say so at the top adapt his code. This repo is our take on
 the idea at library scale, with a skill to keep going.
 
 ## what's in it.
@@ -53,48 +53,78 @@ the idea at library scale, with a skill to keep going.
 | **critters** | 12 | bat, bird, butterfly, eyeball, fish school, flying skull… |
 <!-- /catalog -->
 
-Every effect is a file in `src/fx/<category>/<name>.js`. The [catalog](docs/CATALOG.md) lists them all.
+Every effect is a file in `src/fx/<category>/<name>.rs`. The [catalog](docs/CATALOG.md) lists them all.
+
+## the tools.
+
+One Rust binary, `pixelfx`. Build it with `cargo build --release` (Rust 1.80 or newer); it lands in
+`target/release/pixelfx`. `cargo install --path .` puts it on your PATH instead. The effects are compiled into it, so
+rebuild (or reinstall) after changing one. ffmpeg is optional, for GIF and MP4 previews.
 
 ## use one.
 
-**In a browser game** (canvas, Phaser, PixiJS, Kaplay, three.js), use the code. No dependencies.
-
-```js
-import { createFrame, clearFrame, createFx, composite } from "pixelfx";
-import * as frostNova from "pixelfx/fx/ice/frost-nova";
-
-const frame = createFrame(320, 180);                   // your game's pixel resolution
-const img = new ImageData(320, 180);
-const fx = createFx(frostNova, { x: 160, y: 140 });   // also: flip, angle, seed, palette, light...
-
-function tick(dt) {
-  fx.update(dt);
-  clearFrame(frame);
-  fx.draw(frame, "back");                              // behind characters
-  drawCharacters();
-  fx.draw(frame, "front");
-  composite(frame, img.data, backgroundColor);         // color, then light added on top
-  ctx.putImageData(img, 0, 0);                         // scale up with image-rendering: pixelated
-}
-```
-
-Install from GitHub with `npm i github:patch-gg/pixelfx`, or copy `src/core` and the effects you want.
-
-**In any engine** (Godot, Unity, GameMaker, Defold, LÖVE, Bevy), use sprite sheets:
+**In any engine** (Godot, Unity, GameMaker, Defold, LÖVE, Bevy, Phaser), use sprite sheets:
 
 ```bash
-node tools/render.mjs ice/frost-nova --sheet
+pixelfx render ice/frost-nova --sheet
 ```
 
 That writes a transparent PNG of every frame in a grid and an Aseprite-style JSON (frame rects, durations, and
 `meta.pixelfx` with fps, loop, columns and the pivot). Phaser's atlas loader and the Aseprite importers for Godot
-and Unity read it. `node tools/sheets.mjs` exports the whole library to `sheets/`.
+and Unity read it. `pixelfx sheets` exports the whole library to `sheets/`.
 
 Any effect takes a `palette` (a dark-to-bright ramp of hex colors), so a fire can burn blue and a heal can glow
 pink without touching its code:
 
 ```bash
-node tools/render.mjs fire/torch --gif --opts '{"palette": ["#102","#215","#43a","#8cf","#cff","#fff"]}'
+pixelfx render fire/torch --gif --opts '{"palette": ["#102","#215","#43a","#8cf","#cff","#fff"]}'
+```
+
+**In a Rust game**, use the crate and play effects live:
+
+```toml
+[dependencies]
+pixelfx = { git = "https://github.com/patch-gg/pixelfx" }
+```
+
+```rust
+use pixelfx::core::*;
+
+let mut frame = create_frame(320, 180, 0, 0);            // your game's pixel resolution; ox, oy scroll it
+let mut rgba = vec![0u8; 320 * 180 * 4];
+let mut o = Opts::new();
+o.set("x", 160.0).set("y", 140.0);                       // also: flip, angle, seed, palette, light...
+let mut fx = create_fx(pixelfx::fx::get("ice/frost-nova").unwrap(), &o);
+
+// every tick
+fx.update(dt);
+clear_frame(&mut frame);
+fx.draw(&mut frame, Some(Layer::Back));                  // behind characters
+draw_characters(&mut frame);
+fx.draw(&mut frame, Some(Layer::Front));
+composite(&frame, &mut rgba, Bg::Flat(background), 1.0); // color, then light added on top
+// upload rgba as a texture, scaled up with nearest-neighbour filtering
+```
+
+**In a browser game** (canvas, Phaser, PixiJS, Kaplay, three.js), use the same engine compiled to WebAssembly.
+`pixelfx build-gallery` builds it into `dist/gallery/pkg/` (needs `rustup target add wasm32-unknown-unknown` and
+`cargo install wasm-bindgen-cli --version 0.2.128`). A `Live` is one effect on a stage of art pixels, transparent
+behind:
+
+```js
+import init, { Live } from "./pkg/pixelfx.js";
+const { memory } = await init();
+
+const live = new Live("ice/frost-nova", 320, 180);
+live.start(false, JSON.stringify({ x: 160, y: 140 }));   // true plays its act: character, target, freeze
+const img = new ImageData(320, 180);
+
+function tick(dt) {
+  live.update(dt);
+  live.render(false);                                     // true adds the stand-in character, if it has one
+  img.data.set(new Uint8ClampedArray(memory.buffer, live.pixels_ptr(), 320 * 180 * 4));
+  ctx.putImageData(img, 0, 0);                            // scale up with image-rendering: pixelated
+}
 ```
 
 ## acting.
@@ -107,49 +137,50 @@ An effect on its own looks like a sticker. What sells a hit is the body around i
 coming, the freeze on contact, the target rocking back, the recovery. So the 61 effects with a character, and the 12
 moves, say what the body does and when:
 
-```js
-export const act = {
-  target: { x: 58 },
-  poses: [
-    [-0.55, GUARD],            // he starts before the effect does (t = 0 is the effect's first frame)
-    [-0.3, WIND_UP],
-    [0, CUT, "snap"],          // "snap" holds the last pose and jumps on the key
-    [0.06, FOLLOW_THROUGH, "snap"],
-    [0.86, GUARD],
-  ],
-  hits: [{ t: 0.06, stop: 0.14, shake: 0.18, amp: 2, push: 2.8, straw: 18 }],   // freeze for 0.14 s on contact
-};
-```
-
-**Play the whole thing**, character and target included, by swapping `createFx` for `createAct`:
-
-```js
-import { createFrame, clearFrame, createAct, composite } from "pixelfx";
-import * as slash from "pixelfx/fx/melee/sword-slash";
-
-const act = createAct(slash, { x: 80, y: 140 });
-
-function tick(dt) {
-  act.update(dt);                                  // holds still by itself during a freeze
-  clearFrame(frame);
-  act.draw(frame);                                 // { body: false } and { target: false } leave them out
-  composite(frame, img.data, backgroundColor);
-  const [sx, sy] = act.shake;                      // throw the picture this far
-  ctx.putImageData(img, sx, sy);
+```rust
+pub fn act() -> Act {
+    Act {
+        targets: vec![TargetDef { x: Some(58.0) }],
+        poses: Some(vec![
+            key(-0.55, guard.clone()),             // he starts before the effect does (t = 0 is the effect's first frame)
+            key(-0.3, wind_up),
+            key_how(0.0, cut, "snap"),             // "snap" holds the last pose and jumps on the key
+            key_how(0.06, follow_through, "snap"),
+            key(0.86, guard),
+        ]),
+        hits: vec![Hit { t: 0.06, stop: Some(0.14), shake: Some(0.18), amp: Some(2.0), push: Some(2.8),
+                         straw: Some(18.0), ..Hit::DEFAULT }],   // freeze for 0.14 s on contact
+        ..Act::DEFAULT
+    }
 }
 ```
 
+**Play the whole thing**, character and target included, by swapping `create_fx` for `create_act`:
+
+```rust
+let mut act = create_act(pixelfx::fx::get("melee/sword-slash").unwrap(), &o);
+
+// every tick
+act.update(dt);                                          // holds still by itself during a freeze
+clear_frame(&mut frame);
+act.draw(&mut frame, ActDraw::default());                // ActDraw { body: false, .. } or { target: false, .. } leave them out
+composite(&frame, &mut rgba, Bg::Flat(background), 1.0);
+let [sx, sy] = act.shake();                              // throw the picture this far
+```
+
+In the browser, `live.start(true, ...)` does the same and `live.shake_x()`, `live.shake_y()` give the throw.
+
 **Got your own character?** Effect ids haven't changed and a sprite sheet is still the effect alone, so existing games
-keep working. (Effects drawn on the body paint the stock dummy, so regenerate those if you ship them.) The timing is plain data: read `slash.act`, or `meta.pixelfx.act` in a sprite sheet's
+keep working. (Effects drawn on the body paint the stock dummy, so regenerate those if you ship them.) The timing is plain data: `act_timing(effect)`, or `meta.pixelfx.act` in a sprite sheet's
 JSON (`windup`, `recovery`, `hits` with `t` and `freeze`, `poses`). Start your own wind-up animation that long before the effect, and
 stop updating everything for `freeze` seconds at each hit.
 
 Effects drawn on the body (frost, poison, a scan line) are written against the standing character and follow him
-wherever he goes: each pixel of a pose knows which pixel of the standing body it came from. `node tools/act.mjs
-<id> --sheet` bakes a whole act, character included, into a sprite sheet.
+wherever he goes: each pixel of a pose knows which pixel of the standing body it came from. `pixelfx act <id>
+--sheet` bakes a whole act, character included, into a sprite sheet.
 
-The body is yours to use too: `skeleton(pose)` gives you every joint of a pose in 3D, to hang your own things on, and
-`posedParts(pose)` gives you each part drawn on its own.
+The body is yours to use too: `skeleton(&pose)` gives you every joint of a pose in 3D, to hang your own things on, and
+`posed_parts(&pose)` gives you each part drawn on its own.
 
 ## the skill.
 
@@ -171,15 +202,17 @@ or copy `skills/pixelfx` into `~/.claude/skills/`. Then ask for what you want:
 ## make your own.
 
 ```bash
-node tools/new.mjs arcane/my-spell       # a working starting point (add --loop for a loop)
-node tools/render.mjs arcane/my-spell    # records/arcane/my-spell/contact.png: look at it
-node tools/check.mjs arcane/my-spell     # spills, seams, unseeded randomness, slow frames
+pixelfx new arcane/my-spell       # src/fx/arcane/my-spell.rs, registered (add --loop for a loop)
+cargo build --release             # effects are compiled in: rebuild after every change
+pixelfx render arcane/my-spell    # records/arcane/my-spell/contact.png: look at it
+pixelfx check arcane/my-spell     # spills, seams, unseeded randomness, slow frames
 ```
 
-Then go round: look at the contact sheet, fix the worst thing, render again. `--gif` and `--mp4` show the motion,
-`--all` shows every frame. `node tools/act.mjs arcane/my-spell` shows an act as consecutive 12 fps steps, because motion
-bugs don't show in samples. [docs/AUTHORING.md](docs/AUTHORING.md) has the contract, the drawing API and the quality
-bar. `node tools/serve.mjs` runs the gallery locally with your effects in it.
+Then go round: edit, rebuild, look at the contact sheet, fix the worst thing, render again. `--gif` and `--mp4` show
+the motion, `--all` shows every frame. `pixelfx act arcane/my-spell` shows an act as consecutive 12 fps steps,
+because motion bugs don't show in samples. [docs/AUTHORING.md](docs/AUTHORING.md) has the contract, the drawing API
+and the quality bar. `pixelfx build-gallery` then `pixelfx serve` runs the gallery locally, at
+`http://localhost:8080/gallery/`, with your effects in it.
 
 ## publish it on patch.
 
@@ -199,20 +232,21 @@ test it before it goes live. The [quickstart](https://docs.patch.gg/quickstart) 
 
 ## how it works.
 
-- **Two kinds of effect, no images.** Pure effects export `draw(p, t, o)`, the frame at `t` seconds from `t` alone, so
-  loops tile with no seam. Simulated effects export `create(o)` and step real particles, debris and lights at 120 Hz,
-  so sparks bounce and smoke rolls the same at any frame rate.
+- **Two kinds of effect, no images.** Pure effects are a `draw(p, t, o)`, the frame at `t` seconds from `t` alone, so
+  loops tile with no seam. Simulated effects are a `create(o)` that returns a `Sim` stepping real particles, debris
+  and lights at 120 Hz, so sparks bounce and smoke rolls the same at any frame rate.
 - **Two buffers.** `color` takes pixels: opaque, dithered or truly translucent. `light` takes additive glow, added on
   top. Hot things look hot because of the light buffer.
-- **Seeded everything.** Every random number comes from the effect's seed, so frame 40 is the same every time.
+- **Seeded everything.** Every random number comes from the effect's seed and the math is bit-exact on every
+  platform, so frame 40 is the same every time, natively and in the browser.
 - **Local space.** Effects draw around their own origin; the painter places, mirrors and rotates them. Directional
   effects face right. A 24×38 stock character stands in for status effects, auras and hits.
 - **A real skeleton, drawn down to pixels.** The grey dummy is neutral on purpose, so the eye goes to the move and any effect's
   colors read on it. He's a 3D skeleton with fixed-length bones, pelvis to spine to shoulders, rendered in a few flat tones with one clean
   ink line, the way Dead Cells makes its sprites. So he can twist, bend and really turn round, and depth decides what's in front. Poses hold on 12 fps
   steps, the way hand-drawn sprites do, while particles run at full rate.
-- **Same frame shape as Sprite Fusion's VFX** (`{ w, h, ox, oy, color, light }`), so both libraries can draw into
-  one frame.
+- **Same frame layout as Sprite Fusion's VFX** (`w, h, ox, oy`, a `color` and a `light` buffer), so his recipes port
+  over directly.
 
 ## license.
 

@@ -1,0 +1,10 @@
+montage
+out/m.png
+--ids
+fire/torch,ice/frost-nova,arcane/arcane-beam,arcane/arcane-missiles
+--cols
+2
+--rows
+2
+--seconds
+2

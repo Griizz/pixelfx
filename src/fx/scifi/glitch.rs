@@ -1,0 +1,234 @@
+use crate::core::js;
+use crate::core::*;
+
+const D: f64 = 2.4;
+
+pub static EFFECT: Effect = Effect {
+    meta: Meta {
+        name: "Glitch",
+        desc: "The hero's signal breaks up in bursts: an RGB split, slices torn sideways, rows smeared out, junk blocks and dead pixels, then snaps back clean.",
+        tags: &["scifi", "glitch", "digital", "corrupt", "hologram", "status", "loop"],
+        size: [88.0, 64.0],
+        origin: [44.0, 54.0],
+        duration: D,
+        loop_: true,
+        fps: 30.0,
+        bg: "ground",
+        actor: 2,
+        options: r##"{ "palette": ["#14101f", "#3b1f5c", "#ff2e63", "#ff7aa8", "#2ef2ff", "#b4fbff", "#ffffff"], "seed": 7 }"##,
+        ..Meta::DEFAULT
+    },
+    draw: Some(draw),
+    act: Some(act),
+    actor_alpha: Some(actor_alpha),
+    ..Effect::EMPTY
+};
+
+pub fn act() -> Act {
+    let a = pose! { turn: 0.3, lean: 3, crouch: 1, fx: 13, fy: -31, bx: 6, by: -14, hx: 1 };
+    let b = pose! { turn: 1.2, lean: -3, crouch: 0, fx: -9, fy: -14, bx: 14, by: -31, hx: -1 };
+    let fine = pose! {};
+    Act {
+        on_body: true,
+        poses: Some(vec![
+            key(0.0, fine.clone()),
+            key_how(0.3, a.clone(), "snap"),
+            key_how(0.37, b.clone(), "snap"),
+            key_how(0.44, a.clone(), "snap"),
+            key_how(0.53, fine.clone(), "snap"),
+            key_how(1.1, b.clone(), "snap"),
+            key_how(1.23, fine.clone(), "snap"),
+            key_how(1.7, a.clone(), "snap"),
+            key_how(1.8, pose! { ..b.clone(), crouch: 3 }, "snap"),
+            key_how(1.9, a.clone(), "snap"),
+            key_how(2.0, b, "snap"),
+            key_how(2.07, fine.clone(), "snap"),
+            key(2.4, fine),
+        ]),
+        ..Act::DEFAULT
+    }
+}
+
+const FPS: f64 = 30.0;
+// the bursts: [first frame, last frame, how hard]
+const BURSTS: [[f64; 3]; 3] = [[9.0, 16.0, 0.8], [33.0, 37.0, 0.5], [51.0, 62.0, 1.0]];
+
+// the effect draws the hero itself, clean or broken
+pub fn actor_alpha(_t: f64, _o: &Opts) -> f64 {
+    0.0
+}
+
+pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
+    let nf = js::round(D * FPS);
+    let c = fit(&o.ramp("palette"), 7);
+    let a = o.actor().expect("glitch needs an actor");
+    let s = o.num("seed");
+    let (red, cyan) = (c[2], c[4]);
+    let f = (t * FPS + 1e-6).floor() % nf;
+    let burst = BURSTS.iter().find(|b| f >= b[0] && f <= b[1]);
+    let k = burst.map_or(0.0, |b| b[2]);
+    let (aw, ah) = (a.mask.w, a.mask.h);
+    let data = &a.mask.data;
+    let pixels = a.pixels.expect("glitch needs actor pixels");
+    // what this frame's corruption is
+    let split = if burst.is_some() { js::round(1.0 + rand!(s, f, 1) * 3.0 * k) * (if rand!(s, f, 2) < 0.5 { -1.0 } else { 1.0 }) } else { 0.0 };
+    let mut tears: Vec<[f64; 4]> = Vec::new();
+    if burst.is_some() {
+        let mut i = 0.0;
+        while i < 1.0 + (rand!(s, f, 3) * 4.0 * k).floor() {
+            tears.push([a.y + (rand!(s, f, 4, i) * a.h).floor(), 1.0 + (rand!(s, f, 5, i) * 5.0).floor(), js::round((rand!(s, f, 6, i) - 0.5) * 16.0 * k), rand!(s, f, 7, i)]);
+            i += 1.0;
+        }
+    }
+    // a lone row slips now and then even when it's calm
+    if burst.is_none() && rand!(s, f, 8) < 0.07 {
+        tears.push([a.y + (rand!(s, f, 9) * a.h).floor(), 1.0, if rand!(s, f, 10) < 0.5 { -2.0 } else { 2.0 }, 1.0]);
+    }
+    let interlace = burst.is_some() && rand!(s, f, 11) < 0.3;
+    let roll = if burst.is_some() && rand!(s, f, 12) < 0.15 { -2.0 - (rand!(s, f, 13) * 2.0).floor() } else { 0.0 };
+    let poster = burst.is_some() && rand!(s, f, 14) < 0.15 * k;
+    let tear_at = |y: f64| -> Option<(f64, f64)> {
+        for tr in &tears {
+            if y >= tr[0] && y < tr[0] + tr[1] {
+                return Some((tr[2], tr[3]));
+            }
+        }
+        None
+    };
+    // the calm signal: a faint bar rolling down the body
+    let bar = a.y + ((t / D) * 2.0 * (a.h + 12.0)) % (a.h + 12.0) - 6.0;
+
+    // the split: the red and cyan ghosts first, offset either side
+    if split != 0.0 {
+        for my in 0..ah {
+            for mx in 0..aw {
+                if data[my * aw + mx] == 0 {
+                    continue;
+                }
+                let (myf, mxf) = (my as f64, mx as f64);
+                let y = a.y + myf + roll;
+                let dx = tear_at(a.y + myf).map_or(0.0, |t| t.0);
+                p.px(a.x + mxf + dx - split, y, red);
+                p.px(a.x + mxf + dx + split, y, cyan);
+            }
+        }
+    }
+    // the body itself, row by row: torn, interlaced, rolled, posterised, tinted where the bar passes
+    for my in 0..ah {
+        let myf = my as f64;
+        let ry = a.y + myf;
+        let y = ry + roll;
+        if interlace && (my & 1) != 0 {
+            continue;
+        }
+        let tr = tear_at(ry);
+        let dx = tr.map_or(0.0, |t| t.0);
+        let tint = match tr {
+            Some((_, tn)) if tn < 0.35 => {
+                if tn < 0.18 { red } else { cyan }
+            }
+            _ => 0,
+        };
+        let near = (ry - bar).abs();
+        for mx in 0..aw {
+            let cc = pixels[my * aw + mx];
+            if cc == 0 {
+                continue;
+            }
+            let col = if poster {
+                if luma(cc) > 0.32 { c[5] } else { c[1] }
+            } else if tint != 0 {
+                mix(cc, tint, 0.6)
+            } else if near < 1.0 {
+                mix(cc, c[5], 0.35)
+            } else {
+                cc
+            };
+            p.px(a.x + mx as f64 + dx, y, col);
+        }
+        // a torn row smears its edge pixel out sideways, fading
+        if tr.is_some() && dx.abs() > 2.0 && rand!(s, f, ry) < 0.6 {
+            let right = dx > 0.0;
+            let found = if right { (0..aw).position(|i| data[my * aw + aw - 1 - i] != 0) } else { (0..aw).position(|i| data[my * aw + i] != 0) };
+            if let Some(idx) = found {
+                let mx = if right { aw - 1 - idx } else { idx };
+                let cc = pixels[my * aw + mx];
+                let l = 4.0 + (rand!(s, f, ry, 1) * 10.0).floor();
+                let mut i = 1.0;
+                while i <= l {
+                    p.dot(a.x + mx as f64 + dx + if right { i } else { -i }, y, cc, 1.0 - i / (l + 1.0));
+                    i += 1.0;
+                }
+            }
+        }
+    }
+    // a roll leaves the top slice repeated at the bottom
+    if roll != 0.0 {
+        let mut my = 0.0;
+        while my < -roll {
+            for mx in 0..aw {
+                let cc = pixels[my as usize * aw + mx];
+                if cc != 0 && ((mx + my as usize) & 1) != 0 {
+                    p.px(a.x + mx as f64, a.y + a.h + roll + my, mix(cc, c[1], 0.5));
+                }
+            }
+            my += 1.0;
+        }
+    }
+    // junk blocks round the body
+    if burst.is_some() {
+        let mut i = 0.0;
+        while i < 2.0 + (rand!(s, f, 20) * 5.0 * k).floor() {
+            let w = 2.0 + (rand!(s, f, 21, i) * 9.0).floor();
+            let h = 1.0 + (rand!(s, f, 22, i) * 3.0).floor();
+            let x = a.x - 6.0 + (rand!(s, f, 23, i) * (a.w + 12.0)).floor();
+            let y = a.y + (rand!(s, f, 24, i) * a.h).floor();
+            let cc = [WHITE, red, cyan, c[5], c[3]][(rand!(s, f, 25, i) * 5.0).floor() as usize];
+            if rand!(s, f, 26, i) < 0.4 {
+                let mut yy = 0.0;
+                while yy < h {
+                    let mut xx = 0.0;
+                    while xx < w {
+                        p.px(x + xx, y + yy, if (js::i32(xx + yy) & 1) != 0 { cc } else { c[0] });
+                        xx += 1.0;
+                    }
+                    yy += 1.0;
+                }
+            } else {
+                p.rect(x, y, w, h, cc, 1.0);
+            }
+            i += 1.0;
+        }
+    }
+    // dead pixels thrown off by a burst, drifting and blinking out
+    for &[ba, bb, kk] in &BURSTS {
+        let age = (f - ba + nf) % nf;
+        if age > bb - ba + 8.0 {
+            continue;
+        }
+        let mut i = 0.0;
+        while i < 10.0 * kk {
+            let life = 4.0 + (rand!(s, ba, i) * 6.0).floor();
+            let at = (rand!(s, ba, i, 1) * (bb - ba + 1.0)).floor();
+            let q = age - at;
+            if !(q < 0.0 || q > life || (q > life / 2.0 && (js::i32(q) & 1) != 0)) {
+                let x0 = a.x + rand!(s, ba, i, 2) * a.w;
+                let y0 = a.y + rand!(s, ba, i, 3) * a.h;
+                let side = if rand!(s, ba, i, 4) < 0.5 { -1.0 } else { 1.0 };
+                p.px(x0 + side * q * (1.0 + rand!(s, ba, i, 5) * 2.0), y0 - q * 0.5, [WHITE, red, cyan][(i as usize) % 3]);
+            }
+            i += 1.0;
+        }
+    }
+    // light: a cold flicker in the bursts, the split's colors glowing at its edges
+    if let Some(b) = burst {
+        if f == b[0] {
+            p.glow(a.x + a.w / 2.0, a.y + a.h / 2.0, 26.0, c[5], 0.4);
+        }
+        p.glow(a.x + a.w / 2.0 - split * 4.0, a.y + a.h / 2.0, 18.0, red, 0.18 * k);
+        p.glow(a.x + a.w / 2.0 + split * 4.0, a.y + a.h / 2.0, 18.0, cyan, 0.18 * k);
+    }
+    if (bar - (a.y + a.h / 2.0)).abs() < a.h / 2.0 + 3.0 {
+        p.glow_line(a.x - 2.0, bar, a.x + a.w + 2.0, bar, 4.0, c[4], 0.12);
+    }
+}

@@ -1,0 +1,219 @@
+use crate::core::*;
+
+pub static EFFECT: Effect = Effect {
+    meta: Meta {
+        name: "Exclamation",
+        desc: "A bold ! springs up off the hero's head, stretching as it shoots up and squashing as it lands; surprise ticks flick out, it wobbles, then pops away.",
+        tags: &["ui", "alert", "surprise", "emote", "character", "one-shot"],
+        size: [84.0, 104.0],
+        origin: [42.0, 92.0],
+        duration: DUR,
+        loop_: false,
+        fps: 30.0,
+        bg: "ground",
+        actor: 2,
+        options: r##"{ "palette": ["#2a1405", "#6a2e06", "#b85a0a", "#f08c14", "#ffc23a", "#ffe580", "#fff6c8", "#ffffff"], "seed": 3 }"##,
+        ..Meta::DEFAULT
+    },
+    create: Some(create),
+    act: Some(act),
+    ..Effect::EMPTY
+};
+
+pub fn act() -> Act {
+    let startled = pose! { turn: 1, y: -5, crouch: -1, fx: -14, fy: -34, bx: 15, by: -34, ffx: -3, ffy: -6, fbx: 4, fby: -6 };
+    let settled = pose! { turn: 1, fx: -10, fy: -23, bx: 11, by: -23, ffx: -3, fbx: 4 };
+    Act {
+        poses: Some(vec![
+            key(-0.08, READY.clone()),
+            key_how(0.0, startled.clone(), "snap"),
+            key_how(0.14, pose! { ..startled, y: 0, crouch: 4, ffy: -4, fby: -4, fy: -26, by: -26 }, "in"),
+            key(0.3, settled.clone()),
+            key(1.1, settled),
+            key(1.4, READY.clone()),
+        ]),
+        dust: vec![Dust { t: 0.14, x: 0.0, n: Some(4.0), dir: None, c: None }],
+        ..Act::DEFAULT
+    }
+}
+
+const DUR: f64 = 1.4;
+const HEAD: f64 = -40.0;
+const REST: f64 = -45.0;
+const POP: f64 = 1.1;
+
+// the mark: a bar that tapers to its foot and a round dot, with a dark outline, lit down its left side,
+// turned by a about its foot
+#[allow(clippy::too_many_arguments)]
+fn bang(p: &mut Painter, c: &[u32], x: f64, y: f64, sx: f64, sy: f64, a: f64, white: bool) {
+    let ca = js::cos(a);
+    let sa = js::sin(a);
+    let hw = |v: f64| 2.3 + (-v - 10.0) * 0.09;
+    let in_bar = |u: f64, v: f64| v > -24.0 && v < -9.5 && u.abs() < hw(v);
+    let in_dot = |u: f64, v: f64| js::hypot(u, v + 3.6) < 3.3;
+    let inside = |u: f64, v: f64| in_bar(u, v) || in_dot(u, v);
+    p.shade(x - 16.0, y - 34.0, x + 16.0, y + 6.0, |px, py, _o| {
+        let dx = px - x;
+        let dy = py - y;
+        let u = (dx * ca + dy * sa) / sx;
+        let v = (-dx * sa + dy * ca) / sy;
+        let ex = 1.0 / sx;
+        let ey = 1.0 / sy;
+        if !inside(u, v) {
+            return if inside(u - ex, v) || inside(u + ex, v) || inside(u, v - ey) || inside(u, v + ey) { c[0] } else { 0 };
+        }
+        if white {
+            return WHITE;
+        }
+        if in_dot(u, v) {
+            return if js::hypot(u + 1.2, v + 4.8) < 1.2 {
+                WHITE
+            } else if u + v + 3.6 < -0.5 {
+                c[6]
+            } else if u + v + 3.6 < 1.5 {
+                c[5]
+            } else {
+                c[4]
+            };
+        }
+        let w = hw(v);
+        let q = (u + w) / (2.0 * w);
+        if q < 0.28 {
+            return if v < -20.0 { WHITE } else { c[7] };
+        }
+        if q > 0.74 {
+            return c[4];
+        }
+        if v < -18.0 {
+            c[6]
+        } else {
+            c[5]
+        }
+    });
+}
+
+// the mark's foot: shot up off the head with a spring, so it overshoots and settles
+struct Mark {
+    y: f64,
+    vy: f64,
+    sq: f64,
+    landed: bool,
+}
+
+struct Exclamation {
+    c: Vec<u32>,
+    r: Rng,
+    ps: Particles,
+    lights: Lights,
+    m: Mark,
+    t: f64,
+    popped: bool,
+    sprung: bool,
+}
+
+const END: f64 = DUR - 0.05;
+
+pub fn create(o: &Opts) -> Box<dyn Sim> {
+    let c = fit(&o.ramp("palette"), 8);
+    let r = Rng::new(o.num("seed"));
+    let ps = Particles::new(ParticlesOpts { rng: Some(r.clone()), sparks: Some(vec![c[7], c[6], c[5], c[3]]), ..Default::default() });
+    Box::new(Exclamation { c, r, ps, lights: Lights::new(), m: Mark { y: HEAD, vy: -420.0, sq: 0.0, landed: false }, t: 0.0, popped: false, sprung: false })
+}
+
+impl Sim for Exclamation {
+    fn update(&mut self, dt: f64, _o: &Opts) {
+        let (c, r) = (&self.c, &self.r);
+        self.t += dt;
+        let t = self.t;
+        let m = &mut self.m;
+        if t < POP {
+            // a stiff spring pulls it to its rest above the head
+            m.vy += (-(m.y - REST) * 900.0 - m.vy * 14.0) * dt;
+            m.y += m.vy * dt;
+            if !m.landed && m.vy > 0.0 {
+                m.landed = true;
+                m.sq = 1.0;
+            }
+        }
+        m.sq = js::max(0.0, m.sq - dt / 0.12);
+        // it leaves the head with a little burst of light
+        if !self.sprung && t >= 0.04 {
+            self.sprung = true;
+            self.lights.add(0.0, HEAD - 4.0, 26.0, c[5], 0.6, 0.25);
+            for i in 0..8 {
+                let an = -PI / 2.0 + r.range(-1.3, 1.3);
+                let sp = r.range(40.0, 90.0);
+                let x = r.range(-4.0, 4.0);
+                let life = r.range(0.2, 0.4);
+                let col = r.pick(&[c[7], c[6], c[5]]);
+                self.ps.spawn(P::STAR, x, HEAD - 2.0, js::cos(an) * sp, js::sin(an) * sp, life, col, if i % 3 != 0 { 0.6 } else { 1.3 }, 0.0, 0);
+            }
+        }
+        if !self.popped && t >= POP + 0.05 {
+            self.popped = true;
+            self.lights.add(0.0, REST - 13.0, 28.0, c[5], 0.5, 0.2);
+            for i in 0..7 {
+                let an = (i as f64 / 7.0) * TAU + r.range(-0.2, 0.2);
+                let sp = r.range(30.0, 60.0);
+                let life = js::min(r.range(0.2, 0.35), END - t);
+                let col = r.pick(&[c[7], c[6], c[5]]);
+                self.ps.spawn(P::STAR, js::cos(an) * 5.0, REST - 13.0 + js::sin(an) * 9.0, js::cos(an) * sp, js::sin(an) * sp, life, col, if i % 3 != 0 { 0.6 } else { 1.4 }, 0.0, 0);
+            }
+        }
+        self.ps.update(dt);
+        self.lights.update(dt);
+    }
+
+    fn draw(&mut self, p: &mut Painter, _t: f64, _o: &Opts) {
+        let (c, k, m) = (&self.c, self.t, &self.m);
+        // surprise ticks: three flick out each side on the spring, and again on a second beat
+        for (t0, len) in [(0.04, 6.0), (0.48, 4.5)] {
+            let u = (k - t0) / 0.24;
+            if u <= 0.0 || u >= 1.0 {
+                continue;
+            }
+            for s in [-1.0, 1.0] {
+                for i in 0..3 {
+                    let an = -PI / 2.0 + s * (0.55 + i as f64 * 0.42);
+                    let r0 = 14.0 + 7.0 * ease::out_cubic(u);
+                    let l = len * js::sin(u * PI) * (if i == 1 { 1.0 } else { 0.75 });
+                    let cx = 0.0;
+                    let cy = REST - 13.0;
+                    let ca = js::cos(an);
+                    let sa = js::sin(an);
+                    if l < 0.8 {
+                        continue;
+                    }
+                    p.line(cx + ca * r0, cy + sa * r0, cx + ca * (r0 + l), cy + sa * (r0 + l), |q: f64| if q < 0.5 { WHITE } else { c[5] }, 1.0);
+                }
+            }
+        }
+        // the mark: stretched while it shoots up, squashed as it lands, wobbling, white on the pop
+        let pu = (k - POP) / 0.06;
+        if pu < 1.0 {
+            let speed = js::min(1.0, m.vy.abs() / 420.0);
+            let up = if m.vy < 0.0 { speed } else { 0.0 };
+            let mut sx = 1.0 - 0.3 * up + 0.3 * m.sq;
+            let mut sy = 1.0 + 0.45 * up - 0.28 * m.sq;
+            if k < 0.05 {
+                sx *= k / 0.05;
+                sy *= k / 0.05;
+            }
+            if pu > 0.0 {
+                sx = 1.0 + 0.3 * pu;
+                sy = sx;
+            }
+            let wob = 0.28 * js::exp(-k * 4.0) * js::sin(k * 26.0);
+            let white = k < 0.06 || pu > 0.0;
+            if sx > 0.1 {
+                bang(p, c, 0.0, m.y, sx, sy, wob, white);
+            }
+            p.glow(0.0, m.y - 13.0, 20.0, c[5], 0.35 + (if white { 0.3 } else { 0.0 }));
+            if k > 0.6 && k < 0.85 {
+                sparkle(p, -3.0, m.y - 22.0, 3.5 * js::sin(((k - 0.6) / 0.25) * PI), c[7], c[6], 0.4);
+            }
+        }
+        self.ps.draw(p, None);
+        self.lights.draw(p);
+    }
+}

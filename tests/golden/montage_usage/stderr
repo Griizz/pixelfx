@@ -1,0 +1,1 @@
+usage: node tools/montage.mjs <out.mp4|out.gif|out.png> [--ids ...|--category c|--pick N] [--cols 6 --rows 3]
