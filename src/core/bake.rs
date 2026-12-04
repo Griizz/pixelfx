@@ -67,14 +67,27 @@ impl Bake {
     }
 }
 
-/// RGBA (`w * h * 4`) for each of `layers()`, in that order.
+/// Whether a layer of a split frame holds anything: a colour layer any alpha, the light any colour.
+pub fn holds(f: &Frame, layer: Layer) -> bool {
+    let px = f.pixels(layer);
+    if layer == Layer::Light {
+        px.iter().any(|c| c & 0xffffff != 0)
+    } else {
+        px.iter().any(|c| c >> 24 != 0)
+    }
+}
+
+/// Each frame's layers as RGBA (`w * h * 4`), in `Layer::ALL` order: all of `layers()`, plus any other this frame
+/// drew on (an option or a seed can paint where the defaults don't), so no pixel is dropped.
 impl Iterator for Bake {
-    type Item = Vec<Vec<u8>>;
+    type Item = Vec<(Layer, Vec<u8>)>;
     fn next(&mut self) -> Option<Self::Item> {
         if !self.step() {
             return None;
         }
-        Some(self.layers().iter().map(|&l| layer_rgba(&self.frame, l)).collect())
+        let listed = self.layers();
+        let f = &self.frame;
+        Some(Layer::ALL.into_iter().filter(|&l| listed.contains(&l) || holds(f, l)).map(|l| (l, layer_rgba(f, l))).collect())
     }
     fn size_hint(&self) -> (usize, Option<usize>) {
         let left = self.n - self.i;
@@ -86,14 +99,13 @@ impl ExactSizeIterator for Bake {}
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::core::fx::{create_frame, painter_for};
+    use crate::core::fx::{create_frame, painter_for, Meta, Opts};
+    use crate::core::painter::Painter;
 
     /// Every frame of the effect baked, beside the same frame drawn flat.
-    fn each_frame(id: &str, mut check: impl FnMut(&Frame, &Frame)) {
-        let fx = crate::fx::get(id).unwrap();
-        let opts = RenderOpts::default();
-        let mut bake = Bake::new(fx, &opts);
-        let mut inst = instance(fx, &opts);
+    fn each_frame(fx: &'static Effect, opts: &RenderOpts, mut check: impl FnMut(&Frame, &Frame)) {
+        let mut bake = Bake::new(fx, opts);
+        let mut inst = instance(fx, opts);
         let (w, h) = bake.size();
         let mut flat = create_frame(w, h, 0, 0);
         let mut i = 0;
@@ -112,25 +124,72 @@ mod tests {
         assert_eq!(i, bake.frames());
     }
 
-    const IDS: [&str; 2] = ["explosions/grenade", "arcane/rune-circle"];
-
-    #[test]
-    fn light_is_the_flat_light() {
-        for id in IDS {
-            each_frame(id, |b, f| assert!(b.light == f.light, "{id}: light differs"));
+    /// Each effect with its default options and the seeds `pixelfx check` bakes.
+    fn each_seed(mut f: impl FnMut(&str, &'static Effect, &RenderOpts)) {
+        for &(id, fx) in crate::fx::all() {
+            for seed in [None, Some(2.0), Some(3.0), Some(7.0)] {
+                f(id, fx, &RenderOpts { seed, ..RenderOpts::default() });
+            }
         }
     }
 
+    /// The layers split what the one sheet holds without losing or adding a pixel or any light: together they
+    /// cover exactly its pixels, and the light layer is its light. (Colours can differ where layers overlap, as
+    /// the sheet stacks in draw order and the layers in layer order.)
     #[test]
     fn layers_hold_what_the_sheet_holds() {
-        for id in IDS {
-            each_frame(id, |b, f| {
+        each_seed(|id, fx, opts| {
+            let seed = opts.seed;
+            each_frame(fx, opts, |b, f| {
+                assert!(b.light == f.light, "{id} seed {seed:?}: light differs");
                 for (i, &c) in f.color.iter().enumerate() {
                     let layered = Layer::COLORS.iter().any(|&l| b.pixels(l)[i] >> 24 != 0);
-                    assert_eq!(c >> 24 != 0, layered, "{id}: pixel {i}");
+                    assert_eq!(c >> 24 != 0, layered, "{id} seed {seed:?}: pixel {i}");
                 }
             });
+        });
+    }
+
+    /// `meta.layers` lists every layer an effect draws on, whatever the seed, in `Layer::ALL` order.
+    #[test]
+    fn meta_lists_the_layers_drawn() {
+        let at = |l: Layer| Layer::ALL.iter().position(|&a| a == l);
+        each_seed(|id, fx, opts| {
+            let listed = fx.meta.layers;
+            assert!(listed.windows(2).all(|w| at(w[0]) < at(w[1])), "{id}: meta.layers out of order");
+            let mut bake = Bake::new(fx, opts);
+            while bake.step() {
+                for l in Layer::ALL {
+                    assert!(listed.contains(&l) || !holds(bake.frame(), l), "{id} seed {:?}: draws on {}, not in meta.layers", opts.seed, l.name());
+                }
+            }
+        });
+    }
+
+    fn stray(p: &mut Painter<'_>, _t: f64, o: &Opts) {
+        p.px(0.0, 0.0, 0xff00_00ff);
+        if o.num("stray") > 0.0 {
+            p.on(Layer::Front);
+            p.px(1.0, 0.0, 0xff00_ff00);
         }
+    }
+    static STRAY: Effect = Effect {
+        meta: Meta { name: "stray", size: [4.0, 4.0], options: r#"{ "stray": 0 }"#, layers: &[Layer::Base], ..Meta::DEFAULT },
+        draw: Some(stray),
+        ..Effect::EMPTY
+    };
+
+    #[test]
+    fn bakes_a_layer_an_option_paints_on_unlisted() {
+        let layers = |stray: f64| -> Vec<Layer> {
+            let mut o = Opts::from_json(STRAY.meta.options());
+            o.set("stray", stray);
+            let frames: Vec<_> = Bake::new(&STRAY, &RenderOpts { options: Some(o), ..RenderOpts::default() }).collect();
+            assert!(frames.iter().all(|f| f.iter().map(|(l, _)| *l).eq(frames[0].iter().map(|(l, _)| *l))));
+            frames[0].iter().map(|(l, _)| *l).collect()
+        };
+        assert_eq!(layers(0.0), [Layer::Base]);
+        assert_eq!(layers(1.0), [Layer::Base, Layer::Front]);
     }
 
     #[test]

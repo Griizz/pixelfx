@@ -8,7 +8,7 @@
 //!   (`pixels_ptr()`, `w * h * 4` bytes), which the page copies into its ImageData. `view` shows one sheet, the
 //!   layers put together or one layer.
 //! - `sheet_frames(id, opts)`: an effect's frames on transparency as one sheet (the gallery's "one sheet" export);
-//!   `layer_frames(id, opts)` the same per layer (its default export).
+//!   `layer_frames(id, opts)` the same per layer (its default export), with the names of the layers baked.
 //!
 //! Options cross as JSON objects (`{ x, y, flip, seed, palette, … }`) and are read like `createFx` reads them.
 
@@ -224,16 +224,48 @@ pub fn sheet_frames(id: &str, options: &str) -> Result<Vec<u8>, JsError> {
     Ok(out)
 }
 
-/// The frames of a sprite sheet per layer, the way `pixelfx render --sheet` bakes them: for each of
-/// `meta.layers` in order, its `n` frames back to back as straight-alpha RGBA (light opaque where lit).
+/// The sheets of `layer_frames`: `layers`, their names, and the pixels (`take_pixels()`, which moves them out), for
+/// each layer in turn its `n` frames back to back as straight-alpha RGBA (light opaque where lit).
 #[wasm_bindgen]
-pub fn layer_frames(id: &str, options: &str) -> Result<Vec<u8>, JsError> {
+pub struct LayerFrames {
+    layers: Vec<String>,
+    pixels: Vec<u8>,
+}
+
+#[wasm_bindgen]
+impl LayerFrames {
+    #[wasm_bindgen(getter)]
+    pub fn layers(&self) -> Vec<String> {
+        self.layers.clone()
+    }
+    pub fn take_pixels(&mut self) -> Vec<u8> {
+        std::mem::take(&mut self.pixels)
+    }
+}
+
+/// The frames of a sprite sheet per layer, the way `pixelfx render --sheet` bakes them: `meta.layers` plus any
+/// other layer the options made it draw on, in `Layer::ALL` order.
+#[wasm_bindgen]
+pub fn layer_frames(id: &str, options: &str) -> Result<LayerFrames, JsError> {
     let bake = Bake::new(effect(id)?, &RenderOpts { options: Some(opts(options)?), ..RenderOpts::default() });
-    let mut per: Vec<Vec<u8>> = vec![Vec::new(); bake.layers().len()];
-    for frame in bake {
-        for (all, rgba) in per.iter_mut().zip(frame) {
-            all.extend_from_slice(&rgba);
+    let ((w, h), n) = (bake.size(), bake.frames());
+    let sz = w * h * 4;
+    // a layer first drawn on at frame i gets i empty frames before it
+    let mut per: [Vec<u8>; 4] = Default::default();
+    for (i, frame) in bake.enumerate() {
+        for (l, rgba) in frame {
+            let v = &mut per[Layer::ALL.iter().position(|&a| a == l).unwrap()];
+            v.resize(i * sz, 0);
+            v.extend_from_slice(&rgba);
         }
     }
-    Ok(per.concat())
+    let mut out = LayerFrames { layers: Vec::new(), pixels: Vec::with_capacity(per.iter().filter(|v| !v.is_empty()).count() * n * sz) };
+    for (l, mut v) in Layer::ALL.into_iter().zip(per) {
+        if !v.is_empty() {
+            v.resize(n * sz, 0);
+            out.layers.push(l.name().into());
+            out.pixels.extend_from_slice(&v);
+        }
+    }
+    Ok(out)
 }

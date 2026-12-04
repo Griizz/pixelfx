@@ -251,7 +251,8 @@ pub struct Meta {
     pub actor: u8,
     /// `meta.options` as a JSON object literal (key order kept).
     pub options: &'static str,
-    /// The layers it draws on with its default options, in `Layer::ALL` order.
+    /// The layers it draws on with its default options and any seed (`pixelfx check` tries several), in
+    /// `Layer::ALL` order. A bake also keeps a layer other options make it draw on.
     pub layers: &'static [Layer],
 }
 

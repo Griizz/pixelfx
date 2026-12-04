@@ -539,20 +539,23 @@ pub fn layers_json(prefix: &str, layers: &[Layer]) -> Json {
     Json::Arr(layers.iter().map(one).collect())
 }
 
-/// A sprite sheet per layer, all on the same frame grid, plus the JSON of the set (its image: the Base sheet).
+/// A sprite sheet per layer, all on the same frame grid, plus the JSON of the set (its image: the Base sheet). The
+/// layers are the effect's `meta.layers` plus any other its options made it draw on, in `Layer::ALL` order.
 pub fn layer_sheets(id: &str, fx: &Effect, bake: Bake, name: &str) -> (Vec<(Layer, Vec<u8>)>, Json) {
-    let layers = bake.layers();
     let ((w, h), fps, n) = (bake.size(), bake.fps(), bake.frames());
     let (cols, rows) = sheet_grid(n, w, h);
-    let mut imgs: Vec<Canvas> = layers.iter().map(|_| Canvas::new(cols * w, rows * h, [0, 0, 0, 0])).collect();
+    let mut imgs: [Option<Canvas>; 4] = Default::default();
     for (i, frame) in bake.enumerate() {
-        for (img, rgba) in imgs.iter_mut().zip(&frame) {
-            img.put(rgba, w, h, (i % cols) * w, (i / cols) * h);
+        for (l, rgba) in &frame {
+            let k = Layer::ALL.iter().position(|a| a == l).unwrap();
+            imgs[k].get_or_insert_with(|| Canvas::new(cols * w, rows * h, [0, 0, 0, 0])).put(rgba, w, h, (i % cols) * w, (i / cols) * h);
         }
     }
+    let sheets: Vec<(Layer, Canvas)> = Layer::ALL.into_iter().zip(imgs).filter_map(|(l, img)| img.map(|img| (l, img))).collect();
+    let layers: Vec<Layer> = sheets.iter().map(|(l, _)| *l).collect();
     let main = layers.iter().find(|&&l| l == Layer::Base).or(layers.first()).map_or("", |l| l.name());
-    let json = sheet_json(id, fx, w, h, fps, n, name, &format!("{name}.{main}.png"), Some(layers_json(name, layers)));
-    (layers.iter().zip(imgs).map(|(&l, img)| (l, img.png())).collect(), json)
+    let json = sheet_json(id, fx, w, h, fps, n, name, &format!("{name}.{main}.png"), Some(layers_json(name, &layers)));
+    (sheets.into_iter().map(|(l, img)| (l, img.png())).collect(), json)
 }
 
 /// Each layer of an effect apart, then all put together, then the one sheet, over picked frames. Returns a PNG.

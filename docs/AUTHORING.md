@@ -53,8 +53,9 @@ shadows, circles on the floor, the far side of a ring round the character), `Bas
 painted next to that layer; glow and light go to `Light` by themselves. The back pass starts on `Back`, the front pass
 on `Base`, and `ps.draw` puts vapour, dust, smoke and sparks on `Front`. A helper that switches restores the caller's
 layer (`let was = p.layer(); ... p.on(was);`). Outside a layered bake `p.on` does nothing, so it never changes the one
-sheet. `meta.layers` lists the layers it draws on with its default options; `pixelfx check` holds it to that, and
-`pixelfx render <id>` shows them in `layers.png`.
+sheet. `meta.layers` lists the layers it draws on with its default options and any seed; `pixelfx check` bakes several
+seeds and fails on a layer drawn but not listed. A bake keeps a layer other options draw on, listed or not.
+`pixelfx render <id>` shows the layers in `layers.png`.
 
 ## Two kinds of effect
 
