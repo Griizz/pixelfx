@@ -18,6 +18,7 @@ pub static EFFECT: Effect = Effect {
             "spots": ["#3a1a08", "#c8641a", "#ffb43c", "#fff0b0"],
             "seed": 1
         }"##,
+        layers: &[Layer::Base, Layer::Front, Layer::Light],
         ..Meta::DEFAULT
     },
     draw: Some(draw),
@@ -200,6 +201,7 @@ pub fn draw(p: &mut Painter, time: f64, o: &Opts) {
     let sp = fit(&o.ramp("spots"), 4);
     let s = at(t);
     let w = fold(t);
+    p.on(Layer::Front);
     // a trail of glowing dust shaken off the wings, drifting down and twinkling out
     cycle(t, D, 56, seed * 7.0 + 1.0, |r: &Rng| r.range(1.0, 1.8), |age, l, r, i| {
         let born = wrap(t - age, D);
@@ -226,6 +228,7 @@ pub fn draw(p: &mut Painter, time: f64, o: &Opts) {
             sparkle(p, x, y, 2.0, c[6], c[5], 0.3 * a);
         }
     });
+    p.on(Layer::Base);
     let mut g = Grid::new(-22.0, -20.0, 44, 40);
     butterfly(&mut g, &c, &sp, w);
     g.draw(p, 1.0, s.x, s.y);

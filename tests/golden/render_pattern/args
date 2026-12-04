@@ -4,3 +4,4 @@ moves/*
 6
 --out
 out
+--flat

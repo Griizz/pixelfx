@@ -2,6 +2,7 @@
 
 pub mod act;
 pub mod actor;
+pub mod bake;
 pub mod chain;
 pub mod color;
 pub mod font;
@@ -22,9 +23,10 @@ pub use actor::{actor_alpha_of, draw_actor, stock_actor, Actor, DUMMY_PAL, HERO,
 pub use chain::{chain, shift_hits, shift_keys, Cue};
 pub use color::*;
 pub use font::{font, text_width, Font, Glyph};
-pub use fx::{clamp_u8, clear_frame, composite, create_frame, create_fx, painter_for, resolve_options, Bg, Effect, Frame, FxInstance, Meta, Opts, Sim};
+pub use bake::Bake;
+pub use fx::{clamp_u8, clear_frame, composite, composite_layers, create_frame, create_fx, create_split_frame, layer_rgba, painter_for, resolve_options, Bg, Effect, Frame, FxInstance, Meta, Opts, Sim};
 pub use math::*;
-pub use painter::{pal as sprite_pal, Align, ColorArg1, ColorArg2, Layer, Mask, NumArg1, NumArg2, Out, Painter, SpriteOpts, SpritePal, TextOpts};
+pub use painter::{pal as sprite_pal, Align, ColorArg1, ColorArg2, Layer, Mask, NumArg1, NumArg2, Out, Painter, Pass, SpriteOpts, SpritePal, TextOpts};
 pub use particles::*;
 pub use poses::READY;
 pub use rig::{posed, posed_parts, skeleton, Pose, PV, STAND};

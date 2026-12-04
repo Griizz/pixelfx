@@ -23,6 +23,7 @@ pub static EFFECT: Effect = Effect {
             "metal": ["#0e0d14", "#1e1c27", "#312e3e", "#4b4759", "#6f6a82", "#9d98b0"],
             "seed": 31
         }"##,
+        layers: &[Layer::Back, Layer::Base, Layer::Front, Layer::Light],
         ..Meta::DEFAULT
     },
     draw: Some(draw),
@@ -217,6 +218,7 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
     let h = fit(&o.ramp("metal"), 6);
     let bs = beams(t);
     let s0 = o.num("seed");
+    p.on(Layer::Back);
     // the floor where the sweepers have just been: a scorch that cools from white to deep red
     for s in [-1.0, 1.0] {
         for k in 0..14 {
@@ -242,6 +244,7 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
         p.glow(x, -2.0, 20.0, c[3], 0.12);
         x += 20.0;
     }
+    p.on(Layer::Front);
     // haze hanging in the air, thickest low down, seen only where a beam passes through it and lights it red
     let ph = t / D;
     let mut y = -60.0;
@@ -265,6 +268,7 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
         }
         y += 1.0;
     }
+    p.on(Layer::Base);
     for s in [-1.0, 1.0] {
         post(p, s, &h, &c, t);
     }
@@ -293,6 +297,7 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
             sparkle(p, cc[0], cc[1], 2.0, c[6], c[5], 0.3);
         }
     }
+    p.on(Layer::Back);
     // the sweepers' hot spots on the floor
     for s in [-1.0, 1.0] {
         let x = sweep_x(t, s);
@@ -302,5 +307,6 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
         p.glow(x, -1.0, 10.0, c[4], 0.55);
         p.glow(x, -1.0, 4.0, WHITE, 0.35);
     }
+    p.on(Layer::Base);
     ghosts(o, &c).at(t).draw(p, None);
 }

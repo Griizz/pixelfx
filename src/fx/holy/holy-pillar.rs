@@ -15,6 +15,7 @@ pub static EFFECT: Effect = Effect {
         bg: "ground",
         // palette: GOLD
         options: r##"{ "palette": ["#3b1d2a", "#7a3a2c", "#c4652e", "#f0a040", "#ffd25e", "#fff0a0", "#fffbe0", "#ffffff"], "shafts": 7, "seed": 3 }"##,
+        layers: &[Layer::Back, Layer::Base, Layer::Front, Layer::Light],
         ..Meta::DEFAULT
     },
     create: Some(create),
@@ -409,15 +410,20 @@ impl Sim for Pillar {
         true
     }
     fn draw_back(&mut self, p: &mut Painter, _t: f64, _o: &Opts) {
+        p.on(Layer::Base);
         self.fan(p);
+        p.on(Layer::Back);
         self.sigil(p, true);
-        self.feathers.draw(p, &self.wing, Some(Layer::Back));
-        self.ps.draw(p, Some(Layer::Back));
+        p.on(Layer::Base);
+        self.feathers.draw(p, &self.wing, Some(Pass::Back));
+        self.ps.draw(p, Some(Pass::Back));
     }
     fn draw(&mut self, p: &mut Painter, _t: f64, _o: &Opts) {
+        p.on(Layer::Back);
         self.sigil(p, false);
         let (c, t) = (&self.c, self.t);
         // dust motes drifting down, lit only where a shaft catches them
+        p.on(Layer::Front);
         for m in &self.motes {
             let y = TOP + ((((m.y * DMAX + t * m.v) % DMAX) + DMAX) % DMAX);
             let x = m.x + js::sin(t * m.f + m.ph) * m.amp;
@@ -428,6 +434,7 @@ impl Sim for Pillar {
             p.dot(x, y, if i > 0.7 { WHITE } else { c[6] }, js::min(1.0, i * 1.3));
             p.light(x, y, c[5], 0.4 * js::min(1.0, i));
         }
+        p.on(Layer::Base);
         self.sun(p);
         if t > HIT - 0.02 && t < HIT + 0.25 {
             sparkle(p, 0.0, PY - 2.0, 12.0 * (1.0 - (t - HIT) / 0.25), WHITE, c[5], 0.7);
@@ -435,8 +442,8 @@ impl Sim for Pillar {
         if t > SHUT && t < SHUT + 0.2 {
             sparkle(p, 0.0, PY - 2.0, 8.0 * (1.0 - (t - SHUT) / 0.2), WHITE, c[5], 0.5);
         }
-        self.feathers.draw(p, &self.wing, Some(Layer::Front));
-        self.ps.draw(p, Some(Layer::Front));
+        self.feathers.draw(p, &self.wing, Some(Pass::Front));
+        self.ps.draw(p, Some(Pass::Front));
         self.lights.draw(p);
     }
 }

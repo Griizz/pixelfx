@@ -19,6 +19,7 @@ pub static EFFECT: Effect = Effect {
         actor: 2,
         // palette: VOLT, sparks: PLASMA
         options: r##"{ "palette": ["#120a33", "#2a1b78", "#4630c0", "#5a62f0", "#58a6ff", "#9ed8ff", "#e4f6ff", "#ffffff"], "sparks": ["#ffffff", "#c8f8ff", "#7ff3ff", "#1ab8e6"], "seed": 3 }"##,
+        layers: &[Layer::Back, Layer::Base, Layer::Front, Layer::Light],
         ..Meta::DEFAULT
     },
     create: Some(create),
@@ -245,8 +246,9 @@ impl Sim for Chain {
             let t0 = js::min(1.0, a / 0.2) * js::pow(clamp01(1.0 - (t - off(fi)) / 0.7), 1.3) * 0.9;
             scorch(p, self.ground[i], 0.0, 7.0, t0, 1.0 - smooth(1.35, 1.75, t), None);
         }
-        self.ps.draw(p, Some(Layer::Back));
-        self.hot.draw(p, Some(Layer::Back));
+        p.on(Layer::Base);
+        self.ps.draw(p, Some(Pass::Back));
+        self.hot.draw(p, Some(Pass::Back));
     }
     fn draw(&mut self, p: &mut Painter, _t: f64, _o: &Opts) {
         let (c, t, seed) = (&self.c, self.t, self.seed);
@@ -328,8 +330,8 @@ impl Sim for Chain {
                 }
             }
         }
-        self.ps.draw(p, Some(Layer::Front));
-        self.hot.draw(p, Some(Layer::Front));
+        self.ps.draw(p, Some(Pass::Front));
+        self.hot.draw(p, Some(Pass::Front));
         self.lights.draw(p);
     }
 }

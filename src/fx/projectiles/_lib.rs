@@ -40,6 +40,8 @@ pub fn puff(p: &mut Painter, x: f64, y: f64, r: f64, a: f64, c: u32, cap: f64, w
     if a <= 0.01 || r < 0.5 {
         return;
     }
+    let was = p.layer();
+    p.on(Layer::Front);
     p.disc(x, y, r, c, a * 0.45);
     p.disc(x + r * 0.05, y + r * 0.06, r * 0.74, c, a * 0.62);
     if cap > 0.02 {
@@ -48,6 +50,7 @@ pub fn puff(p: &mut Painter, x: f64, y: f64, r: f64, a: f64, c: u32, cap: f64, w
     if warm > 0.02 {
         p.disc(x + js::cos(wa) * r * 0.32, y + js::sin(wa) * r * 0.32, r * 0.55, wc, a * 0.7 * warm);
     }
+    p.on(was);
 }
 
 /// One puff of a cloud: `{ x, y, r, a, b (brightness 0..1), w (fire light 0..1) }`.
@@ -117,6 +120,8 @@ pub fn cloud(p: &mut Painter, list: &[CloudPuff], r: &[u32], wr: &[u32], o: Clou
         }
     }
     // light the merged surface: where density climbs downward the cloud faces up and catches the light
+    let was = p.layer();
+    p.on(Layer::Front);
     let b = blur(&blur(&dd, w, h, 1, 2), w, h, w, 2);
     let n = r.len();
     let (wi, hi) = (w as f64, h as f64);
@@ -143,6 +148,7 @@ pub fn cloud(p: &mut Painter, list: &[CloudPuff], r: &[u32], wr: &[u32], o: Clou
         let j = clamp(js::round((ll[i] as f64 / d) * (0.3 + 0.7 * up) * (n as f64 - 1.0) + 0.25 + wv * 1.5), 0.0, n as f64 - 1.0) as usize;
         p.blend_px(sx, sy, if wv > 0.03 { mix(r[j], wr[j], js::min(0.9, (wv * 10.0).ceil() / 10.0)) } else { r[j] }, a);
     });
+    p.on(was);
 }
 
 /// One smoke puff of a `Smoke`. Build with `SmokeAdd { x, y, r0, r1, life, .., ..SmokeAdd::DEFAULT }`.
@@ -293,6 +299,8 @@ fn blur(src: &[f32], w: usize, h: usize, step: usize, r: i64) -> Vec<f32> {
 /// tail colors) as k falls, with a point of light. JS defaults: glow 0.45, stretch 0.022, max 9.
 #[allow(clippy::too_many_arguments)]
 pub fn spark(p: &mut Painter, x: f64, y: f64, vx: f64, vy: f64, k: f64, s: &[u32], glow: f64, stretch: f64, max: f64) {
+    let was = p.layer();
+    p.on(Layer::Front);
     let h = js::hypot(vx, vy);
     let sp = if h == 0.0 || h.is_nan() { 1.0 } else { h };
     let ux = vx / sp;
@@ -302,6 +310,7 @@ pub fn spark(p: &mut Painter, x: f64, y: f64, vx: f64, vy: f64, k: f64, s: &[u32
     p.line(x - ux * len, y - uy * len, x - ux * len * 0.4, y - uy * len * 0.4, if k > 0.5 { head } else { s[3] }, 1.0);
     p.line(x - ux * len * 0.45, y - uy * len * 0.45, x, y, head, 1.0);
     p.glow(x, y, 3.0, head, glow * k);
+    p.on(was);
 }
 
 /// One lobe of a muzzle flash.

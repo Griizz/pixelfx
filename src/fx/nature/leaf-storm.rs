@@ -24,6 +24,7 @@ pub static EFFECT: Effect = Effect {
             "leaves": ["#123818", "#2f7a2a", "#6cb83a", "#c8f070", "#4a2a08", "#a8701c", "#e8b42e", "#fff09a", "#3a1010", "#9a2e1c", "#e0642a", "#ffb070"],
             "seed": 5
         }"##,
+        layers: &[Layer::Back, Layer::Base, Layer::Light],
         ..Meta::DEFAULT
     },
     draw: Some(draw),

@@ -21,6 +21,7 @@ pub static EFFECT: Effect = Effect {
             "stone": "#4a3f69",
             "seed": 9
         }"##,
+        layers: &[Layer::Back, Layer::Base, Layer::Front, Layer::Light],
         ..Meta::DEFAULT
     },
     create: Some(create),
@@ -344,13 +345,14 @@ impl Sim for HammerSmash {
                 band(p, x0, 0.5, 6.0 + 50.0 * ease::out_cubic(k), 0.16, js::max(1.0, 2.0 * (1.0 - k)), 1.15 - k, &[st.body, c[3], c[5], c[7]], |g| js::sin(g) < 0.0, false);
             }
         }
-        self.ps.draw(p, Some(Layer::Back));
+        self.ps.draw(p, Some(Pass::Back));
     }
     fn draw(&mut self, p: &mut Painter, _t: f64, _o: &Opts) {
         let (c, t, st, x0, soot, hot) = (&self.c, self.t, &self.st, self.x, self.soot, self.hot);
         let q = t - DROP;
         self.wedge(p);
         if q >= 0.0 {
+            p.on(Layer::Back);
             // cracks split out of the dent: a white flash, then dark lines that fade with the dent
             let fade = 1.0 - smooth(1.3, 1.7, q);
             for cr in &self.lines {
@@ -364,6 +366,7 @@ impl Sim for HammerSmash {
                     });
                 }
             }
+            p.on(Layer::Base);
             // the near half of the floor ring
             let k = q / 0.5;
             if k < 1.0 {
@@ -422,6 +425,7 @@ impl Sim for HammerSmash {
                     p.glow_line(x0 + ca * d0, -1.0 + sa * d0, x0 + ca * d1, -1.0 + sa * d1, 4.0, c[5], 0.18 * (1.0 - q / 0.2));
                 }
             }
+            p.on(Layer::Back);
             // the white slam: a flat flash on the floor for two frames
             if q < 0.07 {
                 let hh = q < 0.035;
@@ -430,6 +434,7 @@ impl Sim for HammerSmash {
                 p.ellipse(x0, 0.0, rx + 2.0, ry + 1.0, if hh { c[6] } else { c[5] }, 1.0);
                 p.ellipse(x0, 0.0, rx, ry, if hh { WHITE } else { c[7] }, 1.0);
             }
+            p.on(Layer::Base);
             if q < 0.2 {
                 let pop = js::exp(-q / 0.05);
                 p.glow(x0, -5.0, 26.0, c[5], 0.3 * pop);
@@ -457,7 +462,7 @@ impl Sim for HammerSmash {
             }
             p.glow(b.x, b.y, 4.0, col, 0.35 * k);
         }
-        self.ps.draw(p, Some(Layer::Front));
+        self.ps.draw(p, Some(Pass::Front));
         self.lights.draw(p);
     }
 }

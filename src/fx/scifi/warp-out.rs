@@ -19,6 +19,7 @@ pub static EFFECT: Effect = Effect {
         bg: "ground",
         actor: 2,
         options: r##"{ "palette": ["#0b1030", "#152a63", "#1d4f9e", "#2582d2", "#36b9ee", "#8ae8ff", "#d4fbff", "#ffffff"], "seed": 4 }"##,
+        layers: &[Layer::Back, Layer::Base, Layer::Front, Layer::Light],
         ..Meta::DEFAULT
     },
     create: Some(create),
@@ -216,6 +217,7 @@ impl Sim for WarpOut {
         if fade > 0.0 {
             band(p, 0.0, 0.0, lerp(30.0, 14.0, ease::out_cubic(k)), 0.16, 1.5, (0.4 + 0.6 * k) * fade, &[c[3], c[4], c[5], c[6]], |g| js::sin(g) < 0.0, false);
         }
+        p.on(Layer::Base);
         // the beam: thin bright walls, a glassy inside, from its foot to the sky
         let w = self.width();
         let f = self.foot();
@@ -247,7 +249,7 @@ impl Sim for WarpOut {
                 y += 1.0;
             }
         }
-        self.ps.draw(p, Some(Layer::Back));
+        self.ps.draw(p, Some(Pass::Back));
     }
     fn draw(&mut self, p: &mut Painter, _t: f64, _o: &Opts) {
         let (t, c) = (self.t, &self.c);
@@ -310,7 +312,7 @@ impl Sim for WarpOut {
         if t >= FLASH && t < FLASH + 0.12 {
             sparkle(p, 0.0, -20.0, 10.0 * (1.0 - (t - FLASH) / 0.12), c[6], c[5], 0.6);
         }
-        self.ps.draw(p, Some(Layer::Front));
+        self.ps.draw(p, Some(Pass::Front));
         self.lights.draw(p);
     }
 }

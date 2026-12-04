@@ -24,6 +24,7 @@ pub static EFFECT: Effect = Effect {
             "reach": 118,
             "seed": 12
         }"##,
+        layers: &[Layer::Back, Layer::Base, Layer::Front, Layer::Light],
         ..Meta::DEFAULT
     },
     create: Some(create),
@@ -320,7 +321,7 @@ impl Sim for Quake {
                 }
             }
         }
-        self.ps.draw(p, Some(Layer::Back));
+        self.ps.draw(p, Some(Pass::Back));
     }
 
     fn draw(&mut self, p: &mut Painter, _t: f64, _o: &Opts) {
@@ -336,7 +337,7 @@ impl Sim for Quake {
         for (i, b) in self.bits.list.iter().enumerate() {
             draw_rock(p, b.x, b.y, b.s, b.a, &self.extra[i].0, s, js::min(1.0, b.life / 0.4), false);
         }
-        self.ps.draw(p, Some(Layer::Front));
+        self.ps.draw(p, Some(Pass::Front));
         self.lights.draw(p);
     }
 }

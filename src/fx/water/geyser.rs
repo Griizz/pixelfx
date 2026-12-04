@@ -18,6 +18,7 @@ pub static EFFECT: Effect = Effect {
         bg: "ground",
         // palette: WATER
         options: r##"{ "palette": ["#0a1630", "#123063", "#1b5596", "#2a7fc4", "#45a9e3", "#86d3f5", "#cdf1ff", "#ffffff"], "height": 100, "seed": 4 }"##,
+        layers: &[Layer::Back, Layer::Base, Layer::Front, Layer::Light],
         ..Meta::DEFAULT
     },
     create: Some(create),
@@ -492,8 +493,9 @@ impl Sim for Geyser {
         if u > 0.0 && u < 1.0 {
             ring(p, 0.0, 0.5, 6.0 + 42.0 * ease::out_cubic(u), SY, 1.5 * (1.0 - u), c, &RingOpts { n: 3.0, gap: 1.6 + 2.0 * u, half: -1.0, hot: u < 0.3, seed: 9.0, ..RingOpts::DEFAULT });
         }
+        p.on(Layer::Base);
         self.foam_head(p, self.top(t), head(t), true);
-        self.drops.draw(p, c, Some(Layer::Back));
+        self.drops.draw(p, c, Some(Pass::Back));
     }
 
     fn draw(&mut self, p: &mut Painter, _t: f64, _o: &Opts) {
@@ -601,7 +603,7 @@ impl Sim for Geyser {
             }
             p.glow(q.x, q.y, 4.0, c[5], 0.25 * (1.0 - g));
         }
-        self.drops.draw(p, c, Some(Layer::Front));
+        self.drops.draw(p, c, Some(Pass::Front));
         // the blast's first two frames: a white burst at the vent
         let f = (t - ERUPT) / 0.07;
         if f >= 0.0 && f < 1.0 {
@@ -609,6 +611,8 @@ impl Sim for Geyser {
             let c6 = c[6];
             p.ellipse(0.0, 0.0, 12.0, 2.6, move |d: f64, _: f64| if d < 0.6 { WHITE } else { c6 }, 1.0);
         }
+        // spray and glints
+        p.on(Layer::Front);
         self.ps.draw(p, None);
         self.mist.draw(p, c[5]);
         self.lights.draw(p);

@@ -14,6 +14,7 @@ pub static EFFECT: Effect = Effect {
         tags: ["slash", "blade", "cut", "sparks", "wipe"],
         duration: D,
         options: r##"{ "color": "#0b0a10", "seed": 2, "palette": ["#151a3d", "#212f6b", "#2c58aa", "#3a8bd8", "#62c8f4", "#b8c9e8", "#e8f1ff", "#ffffff"], "sparks": ["#fff3a6", "#ffe26b", "#ff8a2a", "#f2561d"] }"##,
+        layers: &[Layer::Base, Layer::Front, Layer::Light],
     },
     create: Some(create),
     ..Effect::EMPTY

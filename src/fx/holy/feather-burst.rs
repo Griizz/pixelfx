@@ -14,6 +14,7 @@ pub static EFFECT: Effect = Effect {
         fps: 30.0,
         bg: "dark",
         options: r##"{ "palette": ["#4a4560", "#7a7494", "#aaa5c2", "#d6d3e6", "#f4f3fa", "#ffffff"], "glow": "#fff0c0", "seed": 4 }"##,
+        layers: &[Layer::Base, Layer::Front, Layer::Light],
         ..Meta::DEFAULT
     },
     create: Some(create),
@@ -173,8 +174,10 @@ impl Sim for FeatherBurst {
         true
     }
     fn draw_back(&mut self, p: &mut Painter, _t: f64, _o: &Opts) {
-        self.loose.draw(p, &self.f, Some(Layer::Back));
-        self.ps.draw(p, Some(Layer::Back));
+        p.on(Layer::Base);
+        self.loose.draw(p, &self.f, Some(Pass::Back));
+        self.ps.draw(p, Some(Pass::Back));
+        p.on(Layer::Front);
         self.puff(p);
     }
     fn draw(&mut self, p: &mut Painter, _t: f64, _o: &Opts) {
@@ -193,8 +196,8 @@ impl Sim for FeatherBurst {
         }
         // the burst's warmth lingers a moment
         p.glow(0.0, 4.0, 46.0, g, 0.28 * (1.0 - smooth(0.0, 1.3, t)));
-        self.loose.draw(p, f, Some(Layer::Front));
-        self.ps.draw(p, Some(Layer::Front));
+        self.loose.draw(p, f, Some(Pass::Front));
+        self.ps.draw(p, Some(Pass::Front));
         self.lights.draw(p);
     }
 }

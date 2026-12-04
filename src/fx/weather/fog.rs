@@ -19,6 +19,7 @@ pub static EFFECT: Effect = Effect {
             "palette": ["#14121e", "#24213a", "#363250", "#4f4a6c", "#6d688b", "#918cab", "#bdb8d4", "#ece8f6"],
             "seed": 5
         }"##,
+        layers: &[Layer::Front, Layer::Light],
         ..Meta::DEFAULT
     },
     draw: Some(draw),
@@ -54,6 +55,7 @@ const BANKS: [Bank; 3] = [
 pub fn draw_back(p: &mut Painter, t: f64, o: &Opts) {
     let s = o.num("seed");
     let c = fit(&o.ramp("palette"), 8);
+    p.on(Layer::Front);
     bank(p, t, s, &c, 0);
     bank(p, t, s, &c, 1);
 }
@@ -61,6 +63,7 @@ pub fn draw_back(p: &mut Painter, t: f64, o: &Opts) {
 pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
     let s = o.num("seed");
     let c = fit(&o.ramp("palette"), 8);
+    p.on(Layer::Front);
     bank(p, t, s, &c, 2);
     streaks(p, t, s, &c, true);
 }

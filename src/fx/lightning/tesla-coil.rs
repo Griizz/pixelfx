@@ -25,6 +25,7 @@ pub static EFFECT: Effect = Effect {
             "steel": ["#0f121c", "#1f2433", "#353d52", "#556078", "#7f8ba3", "#b8c3d6", "#f2f6ff"],
             "seed": 4
         }"##,
+        layers: &[Layer::Back, Layer::Base, Layer::Front, Layer::Light],
         ..Meta::DEFAULT
     },
     draw: Some(draw),
@@ -307,6 +308,7 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
 
     // the floor
     p.glow(0.0, -10.0, 58.0, c[3], 0.14 + 0.25 * act);
+    p.on(Layer::Back);
     p.ellipse(0.0, 0.5, 15.0, 1.6, IRON[0], 1.0);
     for s in &strikes {
         let age = (((t - s.f0 / FPS) % P) + P) % P;
@@ -320,6 +322,7 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
         }
     }
 
+    p.on(Layer::Base);
     let draw_arc = |p: &mut Painter, a: &Arc| {
         let age = age_of(f, a.f0);
         let u = age / js::max(1.0, a.len - 1.0);

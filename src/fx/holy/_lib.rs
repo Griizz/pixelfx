@@ -210,7 +210,7 @@ pub struct FeatherAdd {
 }
 
 /// Loose feathers that are thrown, brake hard, then rock like a pendulum as they sink; on the floor they lie
-/// flat and fade. add(f); update(dt); draw(p, R, layer).
+/// flat and fade. add(f); update(dt); draw(p, R, pass).
 pub struct Feathers {
     pub r: Rng,
     pub floor: f64,
@@ -294,13 +294,13 @@ impl Feathers {
             }
         }
     }
-    pub fn draw(&self, p: &mut Painter, r: &[u32], layer: Option<Layer>) {
+    pub fn draw(&self, p: &mut Painter, r: &[u32], pass: Option<Pass>) {
         for f in &self.list {
             if f.delay > 0.0 {
                 continue;
             }
-            if let Some(l) = layer {
-                if (if f.back { Layer::Back } else { Layer::Front }) != l {
+            if let Some(l) = pass {
+                if (if f.back { Pass::Back } else { Pass::Front }) != l {
                     continue;
                 }
             }

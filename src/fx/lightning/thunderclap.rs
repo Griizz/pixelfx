@@ -19,6 +19,7 @@ pub static EFFECT: Effect = Effect {
         actor: 2,
         // palette: VOLT, sparks: PLASMA
         options: r##"{ "palette": ["#120a33", "#2a1b78", "#4630c0", "#5a62f0", "#58a6ff", "#9ed8ff", "#e4f6ff", "#ffffff"], "sparks": ["#ffffff", "#c8f8ff", "#7ff3ff", "#1ab8e6"], "reach": 104, "seed": 6 }"##,
+        layers: &[Layer::Back, Layer::Base, Layer::Front, Layer::Light],
         ..Meta::DEFAULT
     },
     create: Some(create),
@@ -218,8 +219,9 @@ impl Sim for Thunderclap {
         if u > 0.0 && u < 1.0 {
             band(p, 0.0, 0.5, self.front(t), 0.18, js::max(2.0, 16.0 * (1.0 - u)), 1.25 - u, &[c[1], c[2], c[4], c[6]], |g| js::sin(g) < 0.0, u < 0.15);
         }
-        self.ps.draw(p, Some(Layer::Back));
-        self.hot.draw(p, Some(Layer::Back));
+        p.on(Layer::Base);
+        self.ps.draw(p, Some(Pass::Back));
+        self.hot.draw(p, Some(Pass::Back));
     }
     fn draw(&mut self, p: &mut Painter, _t: f64, o: &Opts) {
         let (c, t, seed) = (&self.c, self.t, self.seed);
@@ -296,8 +298,8 @@ impl Sim for Thunderclap {
                 crackle(p, &bolt, 0.85 * k + 0.1, c, 0.35, 1.0);
             }
         }
-        self.ps.draw(p, Some(Layer::Front));
-        self.hot.draw(p, Some(Layer::Front));
+        self.ps.draw(p, Some(Pass::Front));
+        self.hot.draw(p, Some(Pass::Front));
         self.lights.draw(p);
     }
 }

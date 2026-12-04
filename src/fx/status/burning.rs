@@ -25,6 +25,7 @@ pub static EFFECT: Effect = Effect {
             "smoke": "#5b5566",
             "seed": 3
         }"##,
+        layers: &[Layer::Base, Layer::Front, Layer::Light],
         ..Meta::DEFAULT
     },
     draw: Some(draw),
@@ -172,6 +173,7 @@ pub fn draw_back(p: &mut Painter, t: f64, o: &Opts) {
     let smoke_c = mix(o.color("smoke"), f[6], 0.2);
     let seed = o.num("seed");
     let (list, _) = spots(a, seed);
+    p.on(Layer::Front);
     cycle(t, D, 16, seed + 4.0, |r: &Rng| r.range(0.8, 1.2), |age, life, r, i| {
         let sp = &list[i % list.len()];
         let x = sp.x + travel(WIND * 0.6, WIND * 0.5, 0.8, age) + js::sin(age * 4.0 + i as f64) * 1.2;
@@ -234,6 +236,7 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
         p.glow(sp.x, sp.y - 2.0, 9.0 + 6.0 * fl, f[4], 0.22 + 0.35 * fl);
     }
     // sparks streaming up and away
+    p.on(Layer::Front);
     cycle(t, D, 20, seed + 6.0, |r: &Rng| r.range(0.5, 0.9), |age, life, r, i| {
         let sp = &list[i % list.len()];
         let x0 = sp.x + r.range(-1.5, 1.5);

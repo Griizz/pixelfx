@@ -15,6 +15,7 @@ pub static EFFECT: Effect = Effect {
         actor: 2,
         // palette: GOLD
         options: r##"{ "palette": ["#3b1d2a", "#7a3a2c", "#c4652e", "#f0a040", "#ffd25e", "#fff0a0", "#fffbe0", "#ffffff"], "seed": 5 }"##,
+        layers: &[Layer::Back, Layer::Base, Layer::Front, Layer::Light],
         ..Meta::DEFAULT
     },
     draw: Some(draw),
@@ -88,15 +89,18 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
         let shimmer = js::sin(g * 3.0 - ph * 2.0) > 0.7;
         let hot = apart(g, gl) < 0.3;
         if near {
+            p.on(Layer::Base);
             p.px(x, y, if hot || shimmer { WHITE } else { c[6] });
             p.px(x, y + 1.0, if hot { c[6] } else { c[4] });
         } else {
+            p.on(Layer::Back);
             p.dot(x, y, if hot { WHITE } else if shimmer { c[6] } else { c[5] }, 0.9);
         }
         j += 1.0;
     }
     p.glow(0.0, y0, 20.0, c[4], 0.4);
     p.glow(0.0, y0 + 1.0, 9.0, WHITE, 0.16);
+    p.on(Layer::Base);
     let gx = js::cos(gl) * RX;
     let gy = y0 + js::sin(gl) * RY;
     if js::sin(gl) > -0.2 {
@@ -115,6 +119,7 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
         sparkle(p, js::cos(g) * RX * d, y, 1.0 + 2.0 * k, WHITE, c[6], 0.4 * k);
     });
     // dust sifting down off the ring
+    p.on(Layer::Front);
     cycle(t, D, 16, seed, |g: &Rng| g.range(0.8, 1.5), |age, life, r, _| {
         let g = r.range(0.0, TAU);
         let u = age / life;

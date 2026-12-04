@@ -23,6 +23,7 @@ pub static EFFECT: Effect = Effect {
             "sparks": ["#fff3a6", "#ffe26b", "#ff8a2a", "#f2561d"],
             "seed": 3
         }"##,
+        layers: &[Layer::Base, Layer::Front, Layer::Light],
         ..Meta::DEFAULT
     },
     create: Some(create),
@@ -312,7 +313,8 @@ impl Sim for SmokeBomb {
         true
     }
     fn draw_back(&mut self, p: &mut Painter, _t: f64, _o: &Opts) {
-        self.ps.draw(p, Some(Layer::Back));
+        self.ps.draw(p, Some(Pass::Back));
+        p.on(Layer::Front);
         self.clouds(p, true);
     }
     fn draw(&mut self, p: &mut Painter, _t: f64, _o: &Opts) {
@@ -327,8 +329,10 @@ impl Sim for SmokeBomb {
             p.px(fx, fy, if js::sin(t * 50.0) > 0.0 { WHITE } else { self.sparks[1] });
             p.glow(fx, fy, 6.0, self.sparks[2], 0.45 + 0.2 * js::sin(t * 37.0));
         }
+        p.on(Layer::Front);
         self.clouds(p, false);
-        self.ps.draw(p, Some(Layer::Front));
+        p.on(Layer::Base);
+        self.ps.draw(p, Some(Pass::Front));
         // the flash of the pop
         let u = t - POP;
         let cx = self.can.x;

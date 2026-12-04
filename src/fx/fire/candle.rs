@@ -22,6 +22,7 @@ pub static EFFECT: Effect = Effect {
             "brass": ["#2a1a10", "#6a4a1e", "#b4862e", "#e8c060", "#fff0b0"],
             "seed": 2
         }"##,
+        layers: &[Layer::Base, Layer::Front, Layer::Light],
         ..Meta::DEFAULT
     },
     draw: Some(draw),
@@ -191,6 +192,7 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
         },
     );
     // motes drifting in the candlelight, catching it as they pass close
+    p.on(Layer::Front);
     looped(
         t,
         D,

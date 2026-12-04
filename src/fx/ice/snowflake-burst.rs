@@ -188,6 +188,7 @@ impl Sim for Burst {
             let r = sz(f);
             let tw = js::pow(js::max(0.0, js::sin(((f.age - f.tw0) / f.tw) * TAU)), 8.0) * (if f.age > f.tw0 { 1.0 } else { 0.0 });
             if f.rest {
+                p.on(Layer::Back);
                 let l = js::max(1.0, js::round(r * 1.2 * ((f.life - f.age) / 0.6)));
                 let mut i = -l;
                 while i <= l {
@@ -197,12 +198,14 @@ impl Sim for Burst {
                 p.glow(f.x, -1.0, 3.0 + l, c[4], 0.3);
                 continue;
             }
+            p.on(Layer::Base);
             snowflake(p, f.x, f.y, r, f.rot, &f.d, c, &FlakeOpts { hot: js::max(tw, 1.0 - clamp01(f.age / 0.12)), ..FlakeOpts::default() });
             p.glow(f.x, f.y, 6.0 + r * 1.4, c[4], 0.12);
             if tw > 0.5 {
                 flare(p, f.x, f.y, (3.0 + r * 0.7) * tw, tw, c);
             }
         }
+        p.on(Layer::Base);
         self.ps.draw(p, None);
         self.lights.draw(p);
     }

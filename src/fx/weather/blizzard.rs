@@ -18,6 +18,7 @@ pub static EFFECT: Effect = Effect {
             "palette": ["#0d111f", "#182035", "#27324d", "#3e4d6e", "#64779c", "#9cb0d0", "#d8e4f6", "#ffffff"],
             "seed": 9
         }"##,
+        layers: &[Layer::Back, Layer::Base, Layer::Front, Layer::Light],
         ..Meta::DEFAULT
     },
     draw: Some(draw),
@@ -51,7 +52,9 @@ const LAYERS: [Layer_; 3] = [
 pub fn draw_back(p: &mut Painter, t: f64, o: &Opts) {
     let s = o.num("seed");
     let c = fit(&o.ramp("palette"), 8);
+    p.on(Layer::Front);
     sheets(p, t, s, &c, false);
+    p.on(Layer::Base);
     {
         let mut q = clip(p, &EFFECT.meta);
         streaks(&mut q, t, s, &c, 0);
@@ -63,7 +66,9 @@ pub fn draw_back(p: &mut Painter, t: f64, o: &Opts) {
 pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
     let s = o.num("seed");
     let c = fit(&o.ramp("palette"), 8);
+    p.on(Layer::Front);
     sheets(p, t, s, &c, true);
+    p.on(Layer::Base);
     let mut q = clip(p, &EFFECT.meta);
     streaks(&mut q, t, s, &c, 2);
 }
@@ -156,6 +161,7 @@ fn ground(p: &mut Painter, t: f64, s: f64, c: &[u32]) {
         gx[i] = gust_at(i as f64 - 160.0 + 0.5, t) as f32;
         wv[i] = bank(i as f64 - 160.0 + 0.5) as f32;
     }
+    p.on(Layer::Back);
     rows(p, &EFFECT.meta, -16.0, 9.0, |y, r| {
         for i in 0..320 {
             let x = i as f64 - 160.0 + 0.5;
@@ -183,6 +189,7 @@ fn ground(p: &mut Painter, t: f64, s: f64, c: &[u32]) {
         }
     });
     // grains skipping along the crest
+    p.on(Layer::Base);
     let mut q = clip(p, &EFFECT.meta);
     trips(t, D, 40, s * 23.0, 8.0, 10.0, |u, k, m, i| {
         let j = wrap(k, m);

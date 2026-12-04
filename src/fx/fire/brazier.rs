@@ -20,6 +20,7 @@ pub static EFFECT: Effect = Effect {
             "iron": ["#0b0910", "#1c1924", "#302c3a", "#4c4658", "#78708a"],
             "seed": 8
         }"##,
+        layers: &[Layer::Base, Layer::Front, Layer::Light],
         ..Meta::DEFAULT
     },
     draw: Some(draw),

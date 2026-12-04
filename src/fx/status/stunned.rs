@@ -25,6 +25,7 @@ pub static EFFECT: Effect = Effect {
             "beak": "#ffae35",
             "seed": 2
         }"##,
+        layers: &[Layer::Back, Layer::Base, Layer::Light],
         ..Meta::DEFAULT
     },
     draw: Some(draw),

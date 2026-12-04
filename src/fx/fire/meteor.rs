@@ -24,6 +24,7 @@ pub static EFFECT: Effect = Effect {
             "rock": ["#120e16", "#2a2230", "#463a4a", "#6a5a66"],
             "seed": 9
         }"##,
+        layers: &[Layer::Back, Layer::Base, Layer::Front, Layer::Light],
         ..Meta::DEFAULT
     },
     create: Some(create),
@@ -385,8 +386,10 @@ impl Sim for Meteor {
     }
     fn draw_back(&mut self, p: &mut Painter, _t: f64, _o: &Opts) {
         self.crater(p);
-        sim_draw(p, &mut self.ps, &self.h, Some(Layer::Back));
+        sim_draw(p, &mut self.ps, &self.h, Some(Pass::Back));
+        p.on(Layer::Base);
         self.blazes.draw_back(p);
+        p.on(Layer::Back);
         let (t, h, st) = (self.t, &self.h, &self.st);
         let k = (t - HIT) / 0.5;
         if k > 0.0 && k < 1.0 {
@@ -424,7 +427,7 @@ impl Sim for Meteor {
                 p.glow(0.0, -2.0, 22.0, glow, 0.4 * (1.0 - cool) * end);
             }
         }
-        sim_draw(p, &mut self.ps, &self.h, Some(Layer::Front));
+        sim_draw(p, &mut self.ps, &self.h, Some(Pass::Front));
         let h = &self.h;
         // the hero frame: a white-hot flash and a flare of rays
         let f = (t - HIT) / 0.08;

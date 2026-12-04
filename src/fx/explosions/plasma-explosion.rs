@@ -23,6 +23,7 @@ pub static EFFECT: Effect = Effect {
             "accent": ["#1c0a30", "#4a1a8c", "#8a3ce0", "#c48cff", "#f0d8ff"],
             "seed": 7
         }"##,
+        layers: &[Layer::Back, Layer::Base, Layer::Light],
         ..Meta::DEFAULT
     },
     create: Some(create),

@@ -15,6 +15,7 @@ pub static EFFECT: Effect = Effect {
         fps: 30.0,
         bg: "ground",
         options: r##"{ "palette": ["#ff4a5a", "#ff9a2a", "#ffe03c", "#5ad84a", "#3cc8ff", "#7a6cff", "#f53cd1"], "seed": 11 }"##,
+        layers: &[Layer::Back, Layer::Base, Layer::Front, Layer::Light],
         ..Meta::DEFAULT
     },
     create: Some(create),
@@ -292,7 +293,7 @@ impl Sim for Confetti {
     }
 
     fn draw_back(&mut self, p: &mut Painter, _t: f64, _o: &Opts) {
-        self.ps.draw(p, Some(Layer::Back));
+        self.ps.draw(p, Some(Pass::Back));
     }
 
     fn draw(&mut self, p: &mut Painter, _t: f64, _o: &Opts) {
@@ -334,10 +335,12 @@ impl Sim for Confetti {
             let cc = if fw >= 0.0 { b.c } else { scale(b.c, 0.62) };
             let a = fade;
             if b.mode == 2 {
+                p.on(Layer::Back);
                 p.dot(b.x, b.y, scale(b.c, 0.8), a);
                 p.dot(b.x + 1.0, b.y, scale(b.c, 0.6), a);
                 continue;
             }
+            p.on(Layer::Base);
             let (bx, by, bh) = (b.x, b.y, b.h);
             p.shade(bx - 4.0, by - 4.0, bx + 4.0, by + 4.0, |x, y, out| {
                 let dx = x - bx;
@@ -359,7 +362,8 @@ impl Sim for Confetti {
                 p.glow(b.x, b.y, 5.0, mix(b.c, WHITE, 0.5), 0.35 * fade);
             }
         }
-        self.ps.draw(p, Some(Layer::Front));
+        p.on(Layer::Base);
+        self.ps.draw(p, Some(Pass::Front));
         self.lights.draw(p);
     }
 }

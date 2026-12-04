@@ -19,6 +19,7 @@ pub static EFFECT: Effect = Effect {
         bg: "ground",
         // palette: WATER
         options: r##"{ "palette": ["#0a1630", "#123063", "#1b5596", "#2a7fc4", "#45a9e3", "#86d3f5", "#cdf1ff", "#ffffff"], "stone": true, "seed": 3 }"##,
+        layers: &[Layer::Back, Layer::Base, Layer::Front, Layer::Light],
         ..Meta::DEFAULT
     },
     create: Some(create),
@@ -545,8 +546,9 @@ impl Sim for Splash {
             p.ellipse(0.0, 0.0, r, r * SY + 0.6, move |_: f64, a: f64| if js::sin(a) < 0.0 { c1 } else { c2 }, 1.0);
         }
         self.rings.draw(p, c, -1.0);
+        p.on(Layer::Base);
         self.crown(p, true);
-        self.drops.draw(p, c, Some(Layer::Back));
+        self.drops.draw(p, c, Some(Pass::Back));
     }
 
     fn draw(&mut self, p: &mut Painter, _t: f64, _o: &Opts) {
@@ -587,7 +589,7 @@ impl Sim for Splash {
             }
             p.glow(q.x, q.y, 4.0, c[5], 0.3 * (1.0 - k));
         }
-        self.drops.draw(p, c, Some(Layer::Front));
+        self.drops.draw(p, c, Some(Pass::Front));
         // the hit: a flat white flash on the surface for two frames
         if u >= 0.0 && u < 0.07 {
             let c6 = c[6];
@@ -602,6 +604,8 @@ impl Sim for Splash {
             pebble(p, 0.0, y, 2.6, &self.st);
         }
         self.mist.draw(p, c[5]);
+        // spray and glints
+        p.on(Layer::Front);
         self.ps.draw(p, None);
         self.lights.draw(p);
         // the disturbed water keeps a cool light on it while it settles

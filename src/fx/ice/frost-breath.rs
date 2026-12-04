@@ -18,6 +18,7 @@ pub static EFFECT: Effect = Effect {
         fps: 30.0,
         bg: "dark",
         options: r##"{ "palette": ["#151a3d", "#212f6b", "#2c58aa", "#3a8bd8", "#62c8f4", "#a6ecff", "#dcfbff", "#ffffff"], "spread": 0.21, "power": 1, "seed": 11 }"##,
+        layers: &[Layer::Base, Layer::Front, Layer::Light],
         ..Meta::DEFAULT
     },
     draw: Some(draw),
@@ -72,6 +73,7 @@ pub fn draw_back(p: &mut Painter, t: f64, o: &Opts) {
     let s = o.num("seed");
     let sp = o.num("spread");
     let power = o.num("power");
+    p.on(Layer::Front);
     gust(p, &c, t, o);
     cycle(t, D, 12, s, |g: &Rng| g.range(1.0, 1.25), |age, life, r, _| {
         let th = r.range(-sp, sp);
@@ -93,6 +95,7 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
     p.glow_line(4.0, 0.0, 120.0, 6.0, 24.0, c[4], 0.26);
     p.glow_line(2.0, 0.0, 50.0, 1.0, 9.0, c[6], 0.3);
     p.glow(60.0, 4.0, 44.0, c[3], 0.16);
+    p.on(Layer::Front);
     cycle(t, D, 10, s + 1.0, |g: &Rng| g.range(0.7, 0.95), |age, life, r, _| {
         let th = r.range(-sp * 0.8, sp * 0.8);
         let v = r.range(190.0, 260.0) * power;
@@ -102,6 +105,7 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
         let rad = 1.5 + 8.0 * js::pow(k, 0.7);
         puff(p, &c, x, js::min(y, 40.0 - rad), rad, 0.85 * js::pow(1.0 - k, 1.3) * js::min(1.0, age / 0.06), k, true);
     });
+    p.on(Layer::Base);
     cycle(t, D, 18, s + 2.0, |g: &Rng| g.range(0.8, 1.1), |age, life, r, _| {
         let th = r.range(-sp * 1.1, sp * 1.1);
         let v = r.range(120.0, 190.0);

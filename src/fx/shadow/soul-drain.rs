@@ -121,6 +121,7 @@ fn vessel(p: &mut Painter, c: &[u32], t: f64, f: f64) -> f64 {
 pub fn draw_back(p: &mut Painter, t: f64, o: &Opts) {
     let c = fit(&o.ramp("palette"), 8);
     let ln = lines();
+    p.on(Layer::Base);
     // the funnel: streamlines bunching into the vessel, dashes running down them, brighter as they close in
     for i in 0..LINES {
         let l = &ln[i];

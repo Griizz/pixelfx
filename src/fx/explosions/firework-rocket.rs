@@ -23,6 +23,7 @@ pub static EFFECT: Effect = Effect {
             "tips": ["#0c2a3a", "#1a5a78", "#36a2c8", "#7cd8f0", "#c8f4ff", "#ffffff"],
             "seed": 12
         }"##,
+        layers: &[Layer::Base, Layer::Front, Layer::Light],
         ..Meta::DEFAULT
     },
     create: Some(create),
@@ -222,7 +223,7 @@ impl Sim for Rocket {
         true
     }
     fn draw_back(&mut self, p: &mut Painter, _t: f64, _o: &Opts) {
-        self.ps.draw(p, Some(Layer::Back));
+        self.ps.draw(p, Some(Pass::Back));
     }
     fn draw(&mut self, p: &mut Painter, _t: f64, _o: &Opts) {
         let (c, tt, t, bx, by) = (&self.c, &self.tt, self.t, self.bx, self.by);
@@ -312,7 +313,7 @@ impl Sim for Rocket {
             }
             p.glow(bx, by, 4.0 + l * 1.2, c[4], 0.35);
         }
-        self.ps.draw(p, Some(Layer::Front));
+        self.ps.draw(p, Some(Pass::Front));
         self.lights.draw(p);
     }
 }

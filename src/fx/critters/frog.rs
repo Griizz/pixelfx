@@ -18,6 +18,7 @@ pub static EFFECT: Effect = Effect {
             "belly": ["#5e5a24", "#bdb45a", "#efe9a8"],
             "seed": 1
         }"##,
+        layers: &[Layer::Back, Layer::Base, Layer::Front, Layer::Light],
         ..Meta::DEFAULT
     },
     draw: Some(draw),

@@ -20,6 +20,7 @@ pub static EFFECT: Effect = Effect {
         bg: "ground",
         actor: 2,
         options: r##"{ "palette": ["#0b1030", "#152a63", "#1d4f9e", "#2582d2", "#36b9ee", "#8ae8ff", "#d4fbff", "#ffffff"], "width": 15, "seed": 3 }"##,
+        layers: &[Layer::Back, Layer::Base, Layer::Front, Layer::Light],
         ..Meta::DEFAULT
     },
     create: Some(create),
@@ -562,6 +563,7 @@ impl Sim for WarpIn {
         let (t, c) = (self.t, &self.c);
         self.floor(p, false);
         self.ring(p, false);
+        p.on(Layer::Base);
         self.column(p);
         // the guide thread: a dotted line pricking down to the spot, brightening
         if t < SLAM {
@@ -573,6 +575,7 @@ impl Sim for WarpIn {
                 y += 1.0;
             }
             p.glow(0.0, head, 10.0, c[5], 0.5 * a);
+            p.on(Layer::Back);
             // a target on the floor, closing in
             let rx = lerp(34.0, 12.0, ease::out_cubic(t / SLAM));
             let k = smooth(0.0, 0.15, t);
@@ -584,7 +587,8 @@ impl Sim for WarpIn {
                 p.dot(js::cos(g) * rx, js::sin(g) * rx * 0.16, if i % 4 == 0 { WHITE } else { c[5] }, k);
             }
         }
-        self.ps.draw(p, Some(Layer::Back));
+        p.on(Layer::Base);
+        self.ps.draw(p, Some(Pass::Back));
     }
     fn draw(&mut self, p: &mut Painter, _t: f64, o: &Opts) {
         let (t, c) = (self.t, &self.c);
@@ -600,7 +604,7 @@ impl Sim for WarpIn {
         if t > SLAM && t < SLAM + 0.16 {
             sparkle(p, 0.0, -2.0, 12.0 * (1.0 - (t - SLAM) / 0.16), c[6], c[5], 0.6);
         }
-        self.ps.draw(p, Some(Layer::Front));
+        self.ps.draw(p, Some(Pass::Front));
         self.lights.draw(p);
     }
 }

@@ -20,6 +20,7 @@ pub static EFFECT: Effect = Effect {
         bg: "ground",
         actor: 2,
         options: r##"{ "palette": ["#151a3d", "#212f6b", "#2c58aa", "#3a8bd8", "#62c8f4", "#a6ecff", "#dcfbff", "#ffffff"], "seed": 5 }"##,
+        layers: &[Layer::Back, Layer::Base, Layer::Front, Layer::Light],
         ..Meta::DEFAULT
     },
     create: Some(create),
@@ -870,7 +871,8 @@ impl Sim for Freeze {
         if out > 0.0 {
             floor_frost(p, &self.c, t, out);
         }
-        self.ps.draw(p, Some(Layer::Back));
+        p.on(Layer::Base);
+        self.ps.draw(p, Some(Pass::Back));
     }
     fn draw(&mut self, p: &mut Painter, _t: f64, _o: &Opts) {
         let (t, c) = (self.t, &self.c);
@@ -897,7 +899,7 @@ impl Sim for Freeze {
         }
         self.panes.draw(p, c);
         self.bits.draw(p);
-        self.ps.draw(p, Some(Layer::Front));
+        self.ps.draw(p, Some(Pass::Front));
         self.lights.draw(p);
     }
 }

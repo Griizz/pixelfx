@@ -14,6 +14,7 @@ pub static EFFECT: Effect = Effect {
         tags: ["shatter", "glass", "break", "shards", "wipe"],
         duration: D,
         options: r##"{ "color": "#0b0a10", "seed": 2, "palette": ["#0c1430", "#162c5c", "#1f4f94", "#2f7fcc", "#58b4ec", "#9bdcff", "#d8f4ff", "#ffffff"] }"##,
+        layers: &[Layer::Base, Layer::Front, Layer::Light],
     },
     create: Some(create),
     ..Effect::EMPTY

@@ -8,7 +8,7 @@ use super::color::{hex, mix};
 use super::fx::{clear_frame, create_frame, create_fx, json_color, painter_for, Effect, Frame, FxInstance, Opts};
 use super::js::{self, Json};
 use super::math::{clamp, Rng};
-use super::painter::Layer;
+use super::painter::Pass;
 use super::rig::{posed, Pose, PV, STAND};
 use std::sync::LazyLock;
 
@@ -876,11 +876,11 @@ impl ActInstance {
         };
         if !opts.body {
             if active {
-                self.fx.draw(frame, Some(Layer::Back));
+                self.fx.draw(frame, Some(Pass::Back));
             }
             draw_targets(self, frame);
             if active {
-                self.fx.draw(frame, Some(Layer::Front));
+                self.fx.draw(frame, Some(Pass::Front));
             }
             draw_straw(self, frame);
             return;
@@ -955,7 +955,7 @@ impl ActInstance {
         if !self.act.on_body {
             // the effect doesn't care about the body: back, body, front
             if active {
-                self.fx.draw(frame, Some(Layer::Back));
+                self.fx.draw(frame, Some(Pass::Back));
             }
             draw_targets(self, frame);
             shadow(frame);
@@ -964,7 +964,7 @@ impl ActInstance {
                 paint(frame, i, r.color[i]);
             }
             if active {
-                self.fx.draw(frame, Some(Layer::Front));
+                self.fx.draw(frame, Some(Pass::Front));
             }
             draw_straw(self, frame);
             draw_dust(self, frame);
@@ -978,7 +978,7 @@ impl ActInstance {
         clear_frame(&mut fa);
         clear_frame(&mut fb);
         if active {
-            self.fx.draw(&mut fa, Some(Layer::Back));
+            self.fx.draw(&mut fa, Some(Pass::Back));
         }
         fb.color.copy_from_slice(&fa.color);
         fb.light.copy_from_slice(&fa.light);
@@ -991,7 +991,7 @@ impl ActInstance {
             draw_actor(&mut p, &actor, alpha);
         }
         if active {
-            self.fx.draw(&mut fb, Some(Layer::Front));
+            self.fx.draw(&mut fb, Some(Pass::Front));
         }
         let follow = self.act.follow.unwrap_or(1.0);
         let lean = q.num_or("lean", 0.0) * follow;

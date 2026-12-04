@@ -16,6 +16,7 @@ pub static EFFECT: Effect = Effect {
         bg: "dark",
         // palette: WATER
         options: r##"{ "palette": ["#0a1630", "#123063", "#1b5596", "#2a7fc4", "#45a9e3", "#86d3f5", "#cdf1ff", "#ffffff"], "seed": 5 }"##,
+        layers: &[Layer::Back, Layer::Light],
         ..Meta::DEFAULT
     },
     draw: Some(draw),
@@ -45,6 +46,7 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
     let c = fit(&o.ramp("palette"), 8);
     let ph = t / D;
     let ry = R * SY;
+    p.on(Layer::Back);
     // p.shade whose callback also blends: shade's per-pixel logic with each
     p.each(-R, -ry, R, ry, |p, x, y, sx, sy| {
         let dx = x / R;

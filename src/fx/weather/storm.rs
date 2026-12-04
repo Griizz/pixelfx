@@ -20,6 +20,7 @@ pub static EFFECT: Effect = Effect {
             "bolt": ["#2a1a6e", "#4835c2", "#6a6cff", "#78b8ff", "#c6ebff", "#ffffff"],
             "seed": 5
         }"##,
+        layers: &[Layer::Back, Layer::Base, Layer::Front, Layer::Light],
         ..Meta::DEFAULT
     },
     draw: Some(draw),
@@ -128,9 +129,11 @@ pub fn draw_back(p: &mut Painter, t: f64, o: &Opts) {
             }
         });
     }
+    p.on(Layer::Front);
     veil(p, t, s, &c, &v, f);
     let mut q = clip(p, &EFFECT.meta);
     // far rain behind the bolt; the bolt's root disappears up into the cloud
+    q.p.on(Layer::Base);
     rain(&mut q, t, s, &c, &v, f, false);
     if t > T_LEAD && t < T2 + 0.7 {
         bolt(&mut q, t, s, &v);
@@ -138,6 +141,7 @@ pub fn draw_back(p: &mut Painter, t: f64, o: &Opts) {
     deck(&mut q, b, t, s, &c, &v, &lit_at, !srcs.is_empty());
     crawler(&mut q, t, s, &v);
     floor(&mut q, t, s, &c, &v, f);
+    q.p.on(Layer::Base);
     strike(&mut q, t, s, &c, &v);
 }
 
@@ -622,6 +626,7 @@ fn strike(q: &mut Clip, t: f64, s: f64, c: &[u32], v: &[u32]) {
         ps.update(dt);
         tt += dt;
     }
+    q.p.on(Layer::Front);
     draw_ps(q, &ps);
     if a < 1.6 {
         q.glow(BX1, BY1, 16.0, v[2], 0.4 * js::pow(1.0 - a / 1.6, 2.0));
@@ -634,6 +639,7 @@ fn floor(q: &mut Clip, t: f64, s: f64, c: &[u32], v: &[u32], f: f64) {
     let ff = field(s + 3.0, 256, 128, &[4, 8, 16, 32]);
     let mm = field(s + 4.0, 256, 128, &[4, 8, 16]);
     let wind = (256.0 * 3.0 * t) / D;
+    q.p.on(Layer::Front);
     pass(q.p, &EFFECT.meta, -14.0, -0.5, |x, y, out| {
         let m = sample(&mm, x * 1.1 - wind, y * 4.0 + 9.0) - 0.4;
         if m <= 0.0 {
@@ -643,6 +649,7 @@ fn floor(q: &mut Clip, t: f64, s: f64, c: &[u32], v: &[u32], f: f64) {
         out.a = js::min(0.3, m * 0.9) * (1.0 + y / 14.0);
         out.b = true;
     });
+    q.p.on(Layer::Back);
     pass(q.p, &EFFECT.meta, 0.0, 9.0, |x, y, out| {
         let pool = |yy: f64| sample(&ff, x * 1.3 + 31.0, yy * 9.0) > 0.6 - yy * 0.006;
         let wet = pool(y);

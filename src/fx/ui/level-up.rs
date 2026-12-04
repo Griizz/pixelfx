@@ -19,6 +19,7 @@ pub static EFFECT: Effect = Effect {
         bg: "ground",
         actor: 2,
         options: r##"{ "palette": ["#2a1405", "#5c3008", "#9a5a0e", "#d48e18", "#f5b92c", "#ffde5e", "#fff4bc", "#ffffff"], "text": "LEVEL UP!", "seed": 5 }"##,
+        layers: &[Layer::Back, Layer::Base, Layer::Front, Layer::Light],
         ..Meta::DEFAULT
     },
     create: Some(create),
@@ -590,7 +591,9 @@ impl Sim for LevelUp {
 
     fn draw_back(&mut self, p: &mut Painter, _t: f64, _o: &Opts) {
         let (c, t) = (&self.c, self.t);
+        p.on(Layer::Base);
         rays(p, c, t, ease::out_expo(seg(t, LANDED, LANDED + 0.2)) * (1.0 - ease::in_quad(seg(t, EXIT - 0.15, EXIT + 0.1))), 0.0, TY + 7.0);
+        p.on(Layer::Back);
         if t < REL {
             let k = seg(t, 0.02, REL);
             band(p, 0.0, 0.0, 4.0 + 52.0 * (1.0 - ease::in_quad(k)), 0.2, 1.5, k * 1.1, c, |g| js::sin(g) < 0.0, false);
@@ -607,9 +610,11 @@ impl Sim for LevelUp {
                 band(p, 0.0, -2.0 - 72.0 * ease::out_quad(k), (width_at(t) * 1.45 + 4.0) * (1.0 - 0.4 * k), 0.3, 1.5, (1.0 - k) * 1.4, c, |g| js::sin(g) < 0.0, k < 0.12);
             }
         }
+        p.on(Layer::Base);
         column(p, c, t);
+        p.on(Layer::Back);
         plate(p, c, t, if t < REL { 0.55 * seg(t, 0.05, REL) } else { 1.0 - smooth(RET - 0.1, GONE + 0.2, t) });
-        self.ps.draw(p, Some(Layer::Back));
+        self.ps.draw(p, Some(Pass::Back));
         self.draw_rush(p, true);
     }
 
@@ -648,7 +653,7 @@ impl Sim for LevelUp {
             flare(p, 0.0, -4.0, 28.0 * js::pow(1.0 - a, 1.5), 1.0 - a, c);
             p.glow(0.0, -16.0, 48.0, WHITE, 0.3 * (1.0 - a));
         }
-        self.ps.draw(p, Some(Layer::Front));
+        self.ps.draw(p, Some(Pass::Front));
         self.draw_rush(p, false);
         // the title
         let (x0, right) = (self.x0, self.right);

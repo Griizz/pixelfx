@@ -19,6 +19,7 @@ pub static EFFECT: Effect = Effect {
             "stars": ["#ffd84a", "#fff3a6", "#ffffff"],
             "seed": 21
         }"##,
+        layers: &[Layer::Base, Layer::Front, Layer::Light],
         ..Meta::DEFAULT
     },
     create: Some(create),
@@ -182,15 +183,17 @@ impl Sim for Poof {
         if s > 0.0 {
             p.glow(0.0, -1.0, 26.0, self.c[4], 0.25 * s);
         }
-        self.ps.draw(p, Some(Layer::Back));
+        self.ps.draw(p, Some(Pass::Back));
     }
     fn draw(&mut self, p: &mut Painter, _t: f64, _o: &Opts) {
         let (t, c) = (self.t, &self.c);
+        p.on(Layer::Front);
         for layer in 0..3 {
             for b in self.balls.iter().filter(|b| b.delay <= 0.0) {
                 draw_ball(p, c, b, layer);
             }
         }
+        p.on(Layer::Base);
         if t < 0.07 {
             let k = t / 0.07;
             p.circle(0.0, CY, 9.0 + 3.0 * k, c[4], 1.0);
@@ -213,7 +216,7 @@ impl Sim for Poof {
             p.line(ca * tail, CY + sa * tail, ca * head, CY + sa * head, |v: f64| if v > 0.6 { WHITE } else { c[4] }, 1.0);
             p.glow_line(ca * tail, CY + sa * tail, ca * head, CY + sa * head, 3.0, c[4], 0.25);
         }
-        self.ps.draw(p, Some(Layer::Front));
+        self.ps.draw(p, Some(Pass::Front));
         self.lights.draw(p);
     }
 }

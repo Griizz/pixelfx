@@ -29,6 +29,7 @@ pub static EFFECT: Effect = Effect {
             "radius": 44,
             "seed": 5
         }"##,
+        layers: &[Layer::Back, Layer::Base, Layer::Front, Layer::Light],
         ..Meta::DEFAULT
     },
     draw: Some(draw),

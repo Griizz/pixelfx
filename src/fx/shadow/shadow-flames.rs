@@ -17,6 +17,7 @@ pub static EFFECT: Effect = Effect {
         bg: "ground",
         // palette: VOID
         options: r##"{ "palette": ["#06040b", "#150c26", "#2a1150", "#461a84", "#6f2cc0", "#9d5cec", "#cfa6ff", "#f6eaff"], "seed": 12 }"##,
+        layers: &[Layer::Back, Layer::Base, Layer::Front, Layer::Light],
         ..Meta::DEFAULT
     },
     draw: Some(draw),
@@ -45,6 +46,7 @@ pub fn draw_back(p: &mut Painter, t: f64, o: &Opts) {
     p.ellipse(0.0, 0.5, 22.0, 3.2, |d: f64, _: f64| if d < 0.6 { c0 } else { c1 }, |d: f64, _: f64| if d < 0.85 { 1.0 } else { (1.0 - d) * 6.0 });
     p.glow(0.0, -2.0, 46.0, c[4], 0.3);
     // dark smoke climbing off the tips, a lit rim on its underside
+    p.on(Layer::Front);
     cycle(t, D, 14, s + 1.0, |r: &Rng| r.range(1.2, 1.9), |age, l, r, _| {
         let u = age / l;
         let x = r.range(-6.0, 6.0) + js::sin(u * 4.0 + r.range(0.0, 6.0)) * 5.0 * u;

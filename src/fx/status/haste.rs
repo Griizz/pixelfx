@@ -20,6 +20,7 @@ pub static EFFECT: Effect = Effect {
         bg: "ground",
         actor: 2,
         options: r##"{ "palette": ["#4c25ab", "#773ae4", "#5b6cff", "#5eb0ff", "#a3dcff", "#ccf6ff", "#ffffff"], "dust": "#8a8090", "seed": 4 }"##,
+        layers: &[Layer::Base, Layer::Front, Layer::Light],
         ..Meta::DEFAULT
     },
     draw: Some(draw),
@@ -62,6 +63,7 @@ pub fn draw_back(p: &mut Painter, t: f64, o: &Opts) {
     let f = (t * 30.0).floor();
     let f2 = (js::i32(f) >> 1) as f64;
     let seed = o.num("seed");
+    p.on(Layer::Base);
     // three after-images trailing back, each a step colder and cut into thinner stripes that scroll, jittering
     for g in (1..=3).rev() {
         let gf = g as f64;
@@ -96,6 +98,7 @@ pub fn draw_back(p: &mut Painter, t: f64, o: &Opts) {
     lines(p, &c, a, t, seed, false);
     // dust kicked off the heels, rolling away behind
     let dust = o.color("dust");
+    p.on(Layer::Front);
     cycle(t, D, 12, seed + 5.0, |r: &Rng| r.range(0.45, 0.7), |age, life, r, i| {
         let u = age / life;
         let foot = if i % 2 != 0 { -7.0 } else { 3.0 };

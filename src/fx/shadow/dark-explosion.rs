@@ -18,6 +18,7 @@ pub static EFFECT: Effect = Effect {
         bg: "ground",
         // palette: VOID
         options: r##"{ "palette": ["#06040b", "#150c26", "#2a1150", "#461a84", "#6f2cc0", "#9d5cec", "#cfa6ff", "#f6eaff"], "seed": 6 }"##,
+        layers: &[Layer::Back, Layer::Base, Layer::Front, Layer::Light],
         ..Meta::DEFAULT
     },
     create: Some(create),
@@ -557,8 +558,9 @@ impl Sim for DarkExplosion {
         for ring in &self.rings {
             floor_ring(p, c, ring, true);
         }
+        p.on(Layer::Front);
         self.puffs.draw(p, PK::SOOT, Some(PuffLight { x: 0.0, y: Y, k: k * flick, reach: 84.0 }));
-        self.ps.draw(p, Some(Layer::Back));
+        self.ps.draw(p, Some(Pass::Back));
         if k > 0.0 {
             p.glow(0.0, -3.0, 74.0, c[4], 0.24 * js::min(1.0, k) * flick);
         }
@@ -648,8 +650,8 @@ impl Sim for DarkExplosion {
         for b in &self.bits.list {
             shard(p, b, c, 0.0, Y, js::min(1.0, k) * 0.9);
         }
-        self.ps.draw(p, Some(Layer::Front));
-        self.embers.draw(p, Some(Layer::Front));
+        self.ps.draw(p, Some(Pass::Front));
+        self.embers.draw(p, Some(Pass::Front));
         // the pop as it goes: a glint and a last hard light
         let pu = (t - POP) / 0.2;
         if pu >= 0.0 && pu < 1.0 {

@@ -22,6 +22,7 @@ pub static EFFECT: Effect = Effect {
         bg: "ground",
         // palette: PAL.arcane
         options: r##"{ "palette": ["#140a26", "#2b1252", "#481c88", "#6b2cc0", "#9a48ec", "#c684ff", "#ecc8ff", "#ffffff"], "seed": 13 }"##,
+        layers: &[Layer::Back, Layer::Base, Layer::Front, Layer::Light],
         ..Meta::DEFAULT
     },
     create: Some(create),
@@ -223,7 +224,7 @@ impl Sim for StarFall {
             }
             p.glow(h.x, h.y - 1.0, 10.0, c[5], 0.35 * k2);
         }
-        self.ps.draw(p, Some(Layer::Back));
+        self.ps.draw(p, Some(Pass::Back));
     }
 
     fn draw(&mut self, p: &mut Painter, _t: f64, _o: &Opts) {
@@ -244,7 +245,7 @@ impl Sim for StarFall {
             }
             flare(p, h.x, h.y - 2.0, (if h.big { 16.0 } else { 12.0 }) * js::pow(1.0 - k, 1.5) + 2.0, 1.0 - k, c);
         }
-        self.ps.draw(p, Some(Layer::Front));
+        self.ps.draw(p, Some(Pass::Front));
         self.lights.draw(p);
     }
 }

@@ -17,6 +17,7 @@ pub static EFFECT: Effect = Effect {
         bg: "dark",
         // palette: VOLT
         options: r##"{ "palette": ["#120a33", "#2a1b78", "#4630c0", "#5a62f0", "#58a6ff", "#9ed8ff", "#e4f6ff", "#ffffff"], "seed": 3 }"##,
+        layers: &[Layer::Back, Layer::Base, Layer::Front, Layer::Light],
         ..Meta::DEFAULT
     },
     create: Some(create),
@@ -193,7 +194,7 @@ impl Sim for ZapHit {
                 }
             }
         }
-        self.ps.draw(p, Some(Layer::Back));
+        self.ps.draw(p, Some(Pass::Back));
     }
     fn draw(&mut self, p: &mut Painter, _t: f64, _o: &Opts) {
         let (c, t, seed) = (&self.c, self.t, self.seed);
@@ -251,6 +252,7 @@ impl Sim for ZapHit {
             }
         }
         // the sparks: a bright head, the zigzag behind it cooling
+        p.on(Layer::Front);
         for s in &self.kinked {
             if s.age < 0.0 || s.age >= s.life {
                 continue;
@@ -276,11 +278,12 @@ impl Sim for ZapHit {
             p.px(s.x, s.y, if k > 0.4 { WHITE } else { c[5] });
             p.glow(s.x, s.y, 4.0, c[5], 0.4 * k);
         }
+        p.on(Layer::Base);
         // the light strobes as it dies
         if t >= SNAP {
             p.glow(0.0, 0.0, 40.0 * js::max(0.0, 1.0 - t / 0.85), c[3], 0.45 * js::exp(-(t - SNAP) * 5.0) * if odd { 0.7 } else { 1.0 });
         }
-        self.ps.draw(p, Some(Layer::Front));
+        self.ps.draw(p, Some(Pass::Front));
         self.lights.draw(p);
     }
 }

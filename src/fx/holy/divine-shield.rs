@@ -17,6 +17,7 @@ pub static EFFECT: Effect = Effect {
         actor: 2,
         // palette: GOLD
         options: r##"{ "palette": ["#3b1d2a", "#7a3a2c", "#c4652e", "#f0a040", "#ffd25e", "#fff0a0", "#fffbe0", "#ffffff"], "radius": 29, "seed": 8 }"##,
+        layers: &[Layer::Back, Layer::Base, Layer::Light],
         ..Meta::DEFAULT
     },
     draw: Some(draw),
@@ -207,11 +208,13 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
         g += 0.05;
     }
     // the near half of the floor seal and a pool of light
+    p.on(Layer::Back);
     oval(p, 0.0, 0.0, rf, rf * FLOOR_SY, |g: f64| if js::sin(g) > 0.6 { WHITE } else { c[6] }, 1.0, Some(&|g: f64| js::sin(g) >= 0.0));
     for i in -2..=2 {
         p.glow(i as f64 * rf * 0.5, 0.0, 12.0, c[4], 0.18);
     }
     // sparkles winking on its skin as it turns, motes rising inside
+    p.on(Layer::Base);
     cycle(t, D, 9, seed, |g: &Rng| g.range(0.35, 0.6), |age, life, rr, _| {
         let lat = rr.range(-1.2, 1.3);
         let lon = rr.range(0.0, TAU) + phi;

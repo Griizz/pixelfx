@@ -1,21 +1,24 @@
 //! Render effects so you can look at them (port of tools/render.mjs).
 //!
-//!   pixelfx render fire/torch            contact sheet: records/fire/torch/contact.png
+//!   pixelfx render fire/torch            contact sheet and layers: records/fire/torch/contact.png, layers.png
 //!   pixelfx render fire --gif            every fire effect, plus an animated GIF each
 //!   pixelfx render "magic/portal*" --mp4 --scale 6
 //!   pixelfx render ui/level-up --all     every frame in the contact sheet
 //!   pixelfx render fire/torch --opts '{"palette":["#102","#215","#43a","#8cf","#fff"]}'
 //!
-//! Options: --gif --mp4 --sheet (transparent PNG + JSON) --all --max N (frames in the contact sheet)
-//! --zoom N (contact sheet scale) --scale N (GIF/MP4) --bg dark|ground|sky|light|black|none --seed N --fps N --opts JSON --out DIR
-//! --no-actor --loops N (repeat a loop in the GIF/MP4)
+//! Options: --gif --mp4 --sheet (a transparent PNG per layer, <name>.<layer>.png, + <name>.json) --all --max N (frames
+//! in the contact sheet) --zoom N (contact sheet scale) --scale N (GIF/MP4) --bg dark|ground|sky|light|black|none
+//! --seed N --fps N --opts JSON --out DIR --no-actor --loops N (repeat a loop in the GIF/MP4)
+//! --flat (one sheet instead of layers: no layers.png, --sheet writes <name>.png + <name>.json)
 //!
 //! This shows the effect by itself, with the character standing by. `pixelfx act` shows it acted out.
 
 use super::fxlib::*;
+use pixelfx::core::bake::Bake;
 use pixelfx::core::fx::Opts;
 use pixelfx::core::js::{self, Json};
 use pixelfx::core::render::{render_frames, RenderOpts};
+use pixelfx::core::scene::backdrop;
 use std::panic::{catch_unwind, AssertUnwindSafe};
 
 /// `JSON.parse(flags.opts)` as the options object renderFrames spreads (null: none).
@@ -37,7 +40,7 @@ pub fn run(args: &[String]) -> i32 {
         let a = &args[i];
         if !a.starts_with("--") {
             ids.push(a.clone());
-        } else if ["gif", "mp4", "sheet", "all", "no-actor"].contains(&&a[2..]) {
+        } else if ["gif", "mp4", "sheet", "all", "no-actor", "flat"].contains(&&a[2..]) {
             flags.set(&a[2..], Flag::True);
         } else {
             flags.take(&a[2..], args, &mut i);
@@ -53,21 +56,28 @@ pub fn run(args: &[String]) -> i32 {
     for id in resolve_ids(&ids) {
         let res = catch_unwind(AssertUnwindSafe(|| -> Result<String, String> {
             let fx = load_effect(&id)?;
-            let r = render_frames(
-                fx,
-                &RenderOpts {
-                    fps: flags.num_if("fps"),
-                    seed: flags.num_if("seed"),
-                    bg: flags.str("bg").map(String::from),
-                    no_actor: flags.on("no-actor"),
-                    options: if flags.on("opts") { parse_opts(flags.str("opts").unwrap())? } else { None },
-                    ..RenderOpts::default()
-                },
-            );
+            let opts = RenderOpts {
+                fps: flags.num_if("fps"),
+                seed: flags.num_if("seed"),
+                bg: flags.str("bg").map(String::from),
+                no_actor: flags.on("no-actor"),
+                options: if flags.on("opts") { parse_opts(flags.str("opts").unwrap())? } else { None },
+                ..RenderOpts::default()
+            };
+            let r = render_frames(fx, &opts);
+            let flat_only = flags.on("flat");
             let dir = pjoin(&[&out, &id]);
             let mut made = Vec::new();
             let max = if flags.on("all") { 400.0 } else { flags.num_or("max", 16.0) };
             made.push(save(&pjoin(&[&dir, "contact.png"]), &contact_sheet(&id, fx, &r, max, flags.num_if("zoom"))));
+            if !flat_only {
+                let flat = render_frames(fx, &RenderOpts { no_actor: true, ..opts.clone() });
+                let kind = flags.str("bg").unwrap_or(fx.meta.bg);
+                let bg = (kind != "none").then(|| backdrop(kind, flat.w, flat.h, fx.meta.origin[1]));
+                let max = if flags.on("all") { 400.0 } else { flags.num_or("max", 10.0) };
+                let png = layers_preview(&id, Bake::new(fx, &opts), &flat, bg.as_deref(), max, flags.num_if("zoom"));
+                made.push(save(&pjoin(&[&dir, "layers.png"]), &png));
+            }
             let k = flags.num_or("scale", js::max(2.0, js::min(8.0, (480.0 / js::max(r.w as f64, r.h as f64)).floor())));
             let loops = flags.num_or("loops", if fx.meta.loop_ { 2.0 } else { 1.0 });
             let colors: Vec<&[u8]> = r.frames.iter().map(|f| f.color.as_slice()).collect();
@@ -85,8 +95,17 @@ pub fn run(args: &[String]) -> i32 {
             }
             if flags.on("sheet") {
                 let name = id.split('/').nth(1).unwrap_or("");
-                let (png, json) = sprite_sheet(&id, fx, &r, name);
-                made.push(save(&pjoin(&[&dir, &format!("{name}.png")]), &png));
+                let json = if flat_only {
+                    let (png, json) = sprite_sheet(&id, fx, &r, name);
+                    made.push(save(&pjoin(&[&dir, &format!("{name}.png")]), &png));
+                    json
+                } else {
+                    let (pngs, json) = layer_sheets(&id, fx, Bake::new(fx, &opts), name);
+                    for (l, png) in pngs {
+                        made.push(save(&pjoin(&[&dir, &format!("{name}.{}.png", l.name())]), &png));
+                    }
+                    json
+                };
                 made.push(save(&pjoin(&[&dir, &format!("{name}.json")]), js::json_stringify(&json, 1).as_bytes()));
             }
             Ok(format!("{id}  {} frames  ->  {}", r.n, made.join("  ")))

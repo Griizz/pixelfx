@@ -19,6 +19,7 @@ pub static EFFECT: Effect = Effect {
             "core": ["#4a2c08", "#86520c", "#c48412", "#f0b424", "#ffe066", "#fff6c4", "#ffffff"],
             "seed": 9
         }"##,
+        layers: &[Layer::Base, Layer::Front, Layer::Light],
         ..Meta::DEFAULT
     },
     create: Some(create),
@@ -197,7 +198,7 @@ impl Sim for Burst {
         true
     }
     fn draw_back(&mut self, p: &mut Painter, _t: f64, _o: &Opts) {
-        self.ps.draw(p, Some(Layer::Back));
+        self.ps.draw(p, Some(Pass::Back));
     }
     fn draw(&mut self, p: &mut Painter, _t: f64, _o: &Opts) {
         let (c, kk, t) = (&self.c, &self.k, self.t);
@@ -265,7 +266,7 @@ impl Sim for Burst {
                 p.circle(0.0, 0.0, 2.6 - b * 20.0, WHITE, 1.0);
             }
         }
-        self.ps.draw(p, Some(Layer::Front));
+        self.ps.draw(p, Some(Pass::Front));
         self.lights.draw(p);
     }
 }

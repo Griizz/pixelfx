@@ -25,6 +25,7 @@ pub static EFFECT: Effect = Effect {
             "stone": ["#1a1622", "#2e2838", "#4a4258", "#6d6480", "#9a90aa"],
             "seed": 9
         }"##,
+        layers: &[Layer::Back, Layer::Base, Layer::Front, Layer::Light],
         ..Meta::DEFAULT
     },
     draw: Some(draw),
@@ -305,7 +306,8 @@ pub fn draw_back(p: &mut Painter, t: f64, o: &Opts) {
         }
     }
     hoop(p, 0.0, BOTW + 1.0, c[5], true);
-    g.at(t).draw(p, Some(Layer::Back));
+    p.on(Layer::Base);
+    g.at(t).draw(p, Some(Pass::Back));
     // rocks on the far side of the beam, seen through it
     for r in &rocks {
         let age = since(t, r.born, D);
@@ -387,11 +389,13 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
         p.line(x, y, x, y + l, |u: f64| if u < 0.3 { WHITE } else { c[5] }, js::min(1.0, (1.0 - k) * 3.0));
     });
     // dust drawn up in soft puffs, thinning as it goes
+    p.on(Layer::Front);
     cycle(t, D, 9, seed + 3.0, |r: &Rng| r.range(1.4, 2.0), |age, life, r, _| {
         let k = age / life;
         let [x, y, _] = haul(r.range(8.0, 26.0), r.range(0.0, TAU), r.sign(), 0.8, k);
         p.disc(x, y, lerp(4.0, 1.5, k), mix(s[3], c[5], 0.25 + 0.5 * k), 0.4 * js::min(1.0, k * 6.0) * (1.0 - k));
     });
+    p.on(Layer::Base);
     // grit and motes of light hauled up in a quick spiral, streaking as they go
     cycle(t, D, 46, seed + 2.0, |r: &Rng| r.range(0.8, 1.3), |age, life, r, _| {
         let k = age / life;
@@ -440,7 +444,7 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
     for r in &rocks {
         flash(p, t, r.born + LIFE - 0.08, 0.0, LENS + 3.0, 30.0, c[5], 0.7, 0.28);
     }
-    g.at(t).draw(p, Some(Layer::Front));
+    g.at(t).draw(p, Some(Pass::Front));
     hoop(p, 0.0, BOTW + 1.0, WHITE, false);
     hoop(p, 1.0, BOTW, c[5], false);
     // light: the lens, the beam's body, the pool on the floor

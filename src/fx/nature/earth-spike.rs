@@ -24,6 +24,7 @@ pub static EFFECT: Effect = Effect {
             "height": 62,
             "seed": 5
         }"##,
+        layers: &[Layer::Back, Layer::Base, Layer::Front, Layer::Light],
         ..Meta::DEFAULT
     },
     create: Some(create),
@@ -546,7 +547,8 @@ impl Sim for EarthSpike {
         if hk > 0.0 {
             p.glow(0.0, -3.0, 26.0, g[2], 0.35 * hk);
         }
-        self.ps.draw(p, Some(Layer::Back));
+        self.ps.draw(p, Some(Pass::Back));
+        p.on(Layer::Base);
         for sp in &self.spikes {
             if sp.back {
                 self.draw_shard(p, sp);
@@ -608,7 +610,7 @@ impl Sim for EarthSpike {
         for (i, b) in self.bits.list.iter().enumerate() {
             draw_rock(p, b.x, b.y, b.s, b.a, &self.extra[i].0, s, js::min(1.0, b.life / 0.4), false);
         }
-        self.ps.draw(p, Some(Layer::Front));
+        self.ps.draw(p, Some(Pass::Front));
         // the hero frame: a flare where the tip breaks through, light running up the spike
         let m = &self.spikes[2];
         let e = t - m.at;

@@ -41,15 +41,26 @@ requests are an existing effect with different options:
 ## 2. Put it in the game
 
 **Any engine** (Godot, Unity, GameMaker, Defold, LÖVE, Bevy, Construct, Phaser): export sprite sheets.
-`pixelfx render ice/frost-nova --sheet` writes `records/ice/frost-nova/frost-nova.png` (transparent
-frames in a grid) and `frost-nova.json` (Aseprite-style frames, so Phaser's atlas loader, Godot and Unity Aseprite
-importers and most tools read it; `meta.pixelfx` has fps, loop, frame size, columns and the pivot). Set the
-pivot to `meta.pixelfx.pivot` (the effect's origin, e.g. the feet), import with nearest-neighbour filtering and no
-compression, and play at `meta.pixelfx.fps`. Glow is baked into the sheet as color with alpha, which reads as
-additive over dark scenes; for bright scenes, render a recolored version or keep the effect on a dark layer.
+`pixelfx render ice/frost-nova --sheet` writes a transparent sheet per layer the effect uses, all on one frame grid,
+into `records/ice/frost-nova/`:
+
+- `frost-nova.back.png`: scorch, stains, shadows, floor marks, far sides. Draw before characters.
+- `frost-nova.base.png`: the effect itself. Draw after characters.
+- `frost-nova.front.png`: smoke, dust, mist, sparks. Draw after every effect's base.
+- `frost-nova.light.png`: glow. Draw last, additive blending.
+- `frost-nova.json`: Aseprite-style frames (Phaser's atlas loader, Godot and Unity Aseprite importers and most tools
+  read it); `meta.pixelfx` has fps, loop, frame size, columns, the pivot and `layers` (name, image, blend).
+
+Set the pivot to `meta.pixelfx.pivot` (the effect's origin, e.g. the feet), import with nearest-neighbour filtering
+and no compression, and play at `meta.pixelfx.fps`. `layers.png` (written by every `render`) shows the layers apart
+and put together.
+
+If the game can't draw in layers, or the effect doesn't need it, add `--flat`: one sheet, `frost-nova.png` +
+`frost-nova.json`, with glow baked in as color with alpha (reads as additive over dark scenes; for bright scenes
+render a recolored version or keep the effect on a dark layer).
 
 For more at once: `pixelfx render <category> --sheet` does a whole category, `pixelfx sheets` the whole library
-into `sheets/`.
+into `sheets/` (both take `--flat`).
 
 **Rust games**: depend on the crate (`pixelfx = { git = "https://github.com/patch-gg/pixelfx" }`) and play effects live.
 
@@ -65,9 +76,9 @@ let mut fx = create_fx(pixelfx::fx::get("ice/frost-nova").unwrap(), &o);
 // every tick
 fx.update(dt);
 clear_frame(&mut frame);
-fx.draw(&mut frame, Some(Layer::Back));    // what goes behind characters
+fx.draw(&mut frame, Some(Pass::Back));    // what goes behind characters
 draw_characters(&mut frame);               // your own sprites, or draw them into frame.color yourself
-fx.draw(&mut frame, Some(Layer::Front));
+fx.draw(&mut frame, Some(Pass::Front));
 composite(&frame, &mut rgba, Bg::Flat(background), 1.0);   // color over the background plus light; Bg::None for transparent
 upload(&rgba);                             // as a texture, scaled up with nearest-neighbour filtering
 if fx.done() { remove_it(); }              // one-shots end on their own; fx.stop() fades a loop out

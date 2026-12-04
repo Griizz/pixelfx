@@ -17,6 +17,7 @@ pub static EFFECT: Effect = Effect {
         bg: "ground",
         actor: 2,
         options: r##"{ "palette": ["#1c1a24", "#2f2a3a", "#4a4258", "#6b6280", "#9088a4", "#bdb6cc", "#e6e1ee"], "stone": "#4a3f69", "seed": 14 }"##,
+        layers: &[Layer::Back, Layer::Base, Layer::Front, Layer::Light],
         ..Meta::DEFAULT
     },
     create: Some(create),
@@ -160,6 +161,7 @@ impl HeavyLanding {
                 continue;
             }
             let r = 6.0 + r1 * ease::out_cubic(g);
+            p.on(if far { Layer::Back } else { Layer::Front });
             dust_ring(
                 p,
                 0.0,
@@ -172,6 +174,7 @@ impl HeavyLanding {
             );
             // the fast ring's leading edge: a crisp lit band on the floor
             if edge != 0.0 && g < 0.75 {
+                p.on(if far { Layer::Back } else { Layer::Base });
                 band(p, 0.0, 0.5, r + 2.0, 0.2, js::max(1.0, 2.5 * (1.0 - g)), 1.1 - g / 0.75, &[st.body, st.light, self.lit, WHITE], |a| (js::sin(a) < 0.0) == far, false);
             }
         }
@@ -209,6 +212,7 @@ impl Sim for HeavyLanding {
     }
     fn draw(&mut self, p: &mut Painter, _t: f64, _o: &Opts) {
         self.rings(p, false);
+        p.on(Layer::Base);
         self.front.draw(p, None);
         let (c, t) = (&self.c, self.t);
         for (b, e) in self.bits.list.iter().zip(self.extra.iter()) {

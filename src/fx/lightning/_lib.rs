@@ -289,6 +289,8 @@ pub fn scorch(p: &mut Painter, cx: f64, cy: f64, rx: f64, t0: f64, fade: f64, ry
     if fade <= 0.0 {
         return;
     }
+    let was = p.layer();
+    p.on(Layer::Back);
     let fr = &*FIRE_RAMP;
     let mut y = cy.floor();
     while y <= cy + ry {
@@ -314,6 +316,7 @@ pub fn scorch(p: &mut Painter, cx: f64, cy: f64, rx: f64, t0: f64, fade: f64, ry
         }
         y += 1.0;
     }
+    p.on(was);
 }
 
 /// A heat-ramp color for T (1 white-hot .. 0 cold), or 0 when it's cold.
@@ -367,6 +370,8 @@ pub fn flight(mut x: f64, mut y: f64, mut vx: f64, mut vy: f64, age: f64, o: &Fl
 
 /// A spark drawn the way the simulation draws one, for pure loops.
 pub fn spark(p: &mut Painter, x: f64, y: f64, vx: f64, vy: f64, k: f64, s: &[u32]) {
+    let was = p.layer();
+    p.on(Layer::Front);
     let mut sp = js::hypot(vx, vy);
     if sp == 0.0 || sp.is_nan() {
         sp = 1.0;
@@ -378,6 +383,7 @@ pub fn spark(p: &mut Painter, x: f64, y: f64, vx: f64, vy: f64, k: f64, s: &[u32
     p.line(x - ux * len, y - uy * len, x - ux * len * 0.4, y - uy * len * 0.4, if k > 0.5 { head } else { s[s.len() - 1] }, 1.0);
     p.line(x - ux * len * 0.45, y - uy * len * 0.45, x, y, head, 1.0);
     p.glow(x, y, 3.0, head, 0.45 * k);
+    p.on(was);
 }
 
 /// A soft smoke puff at age u (0..1) of its life, for pure loops.
@@ -388,6 +394,8 @@ pub fn puff(p: &mut Painter, x: f64, y: f64, size: f64, u: f64, c: u32) {
     if a <= 0.01 {
         return;
     }
+    let was = p.layer();
+    p.on(Layer::Front);
     let sr = &*SMOKE_RAMP;
     let col = mix(c, sr[js::min(sr.len() as f64 - 1.0, (u * sr.len() as f64).floor()) as usize], u);
     p.disc(x, y, r, col, a * 0.45);
@@ -395,6 +403,7 @@ pub fn puff(p: &mut Painter, x: f64, y: f64, size: f64, u: f64, c: u32) {
     if u < 0.5 {
         p.disc(x - r * 0.22, y - r * 0.3, r * 0.5, mix(col, hex("#ffffff"), 0.12), a * 0.4 * (1.0 - u * 2.0));
     }
+    p.on(was);
 }
 
 /// A seeded generator for frame f of a loop. JS default salt 0.

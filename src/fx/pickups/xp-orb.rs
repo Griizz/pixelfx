@@ -18,6 +18,7 @@ pub static EFFECT: Effect = Effect {
         fps: 30.0,
         bg: "ground",
         options: r##"{ "palette": ["#0c1806", "#1e3a0a", "#36620e", "#5c9614", "#8cd024", "#c4f060", "#effcc0", "#ffffff"], "seed": 2 }"##,
+        layers: &[Layer::Back, Layer::Base, Layer::Light],
         ..Meta::DEFAULT
     },
     draw: Some(draw),
@@ -43,6 +44,7 @@ pub fn draw_back(p: &mut Painter, t: f64, o: &Opts) {
     blob_shadow(p, x, 3.5, 0.55, 0.0);
     pool(p, x, 0.5, 14.0, 3.0, c[5], 0.3);
     // flecks shed from the tail drift down and wink out
+    p.on(Layer::Base);
     cycle(t, D, 16, o.num("seed"), |g: &Rng| g.range(0.35, 0.7), |age, life, r, _| {
         let [fx, fy] = at(t - age);
         let k = 1.0 - age / life;

@@ -26,6 +26,7 @@ pub static EFFECT: Effect = Effect {
         bg: "ground",
         // palette: PAL.arcane
         options: r##"{ "palette": ["#140a26", "#2b1252", "#481c88", "#6b2cc0", "#9a48ec", "#c684ff", "#ecc8ff", "#ffffff"], "seed": 8 }"##,
+        layers: &[Layer::Back, Layer::Base, Layer::Light],
         ..Meta::DEFAULT
     },
     draw: Some(draw),
@@ -51,6 +52,7 @@ fn circle(p: &mut Painter, c: &[u32], t: f64, far: bool) {
     let ph = t / D;
     let spin = (ph * TAU) / 4.0;
     let keep = move |g: f64| if far { js::sin(g) < 0.0 } else { js::sin(g) >= 0.0 };
+    p.on(Layer::Back);
     // two sparks of light chase round the outer ring, twice a loop
     let chase = ph * TAU * 2.0;
     let lit = |g: f64, w: f64| gap(g, chase) < w || gap(g, chase + PI) < w;
@@ -109,6 +111,7 @@ fn circle(p: &mut Painter, c: &[u32], t: f64, far: bool) {
         }
         p.line(ax, ay, bx, by, if far { c[4] } else { c[5] }, 1.0);
     }
+    p.on(if far { Layer::Back } else { Layer::Base });
     // the runes stand in the band, riding round; bright at the front, dim behind, flaring as the light passes
     let mut gs: Vec<(usize, f64)> = (0..NR).map(|k| (k, spin + ((k as f64 + 0.5) * TAU) / NR as f64)).filter(|&(_, g)| (js::sin(g) < 0.0) == far).collect();
     gs.sort_by(|a, b| (js::sin(a.1) - js::sin(b.1)).partial_cmp(&0.0).unwrap());
@@ -196,6 +199,7 @@ pub fn draw_back(p: &mut Painter, t: f64, o: &Opts) {
         h += 6.0;
     }
     circle(p, &c, t, true);
+    p.on(Layer::Back);
     motes(p, &c, t, o.num("seed"), true);
 }
 
@@ -203,6 +207,7 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
     let c = fit(&o.ramp("palette"), 8);
     let chase = (t / D) * TAU * 2.0;
     circle(p, &c, t, false);
+    p.on(Layer::Base);
     motes(p, &c, t, o.num("seed"), false);
     // the two sparks of light running round the ring
     for g in [chase, chase + PI] {

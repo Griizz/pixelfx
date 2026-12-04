@@ -21,6 +21,7 @@ pub static EFFECT: Effect = Effect {
             "speed": 120,
             "seed": 5
         }"##,
+        layers: &[Layer::Base, Layer::Front, Layer::Light],
         ..Meta::DEFAULT
     },
     draw: Some(draw),
@@ -180,6 +181,7 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
     head(p, &h, t, r0, s, hx, hy);
 
     // motes flicked off the head's skin: short hot streaks that die at once
+    p.on(Layer::Front);
     looped(
         t,
         D,
@@ -205,6 +207,7 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
         },
     );
     // embers left behind: streaks that the head outruns, falling as they cool
+    p.on(Layer::Base);
     looped(
         t,
         D,

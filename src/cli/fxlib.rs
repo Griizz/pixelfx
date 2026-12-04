@@ -3,8 +3,10 @@
 
 use super::png::encode_png;
 use pixelfx::core::act::act_timing;
-use pixelfx::core::fx::{clamp_u8, Effect};
+use pixelfx::core::bake::Bake;
+use pixelfx::core::fx::{clamp_u8, composite_layers, Bg, Effect};
 use pixelfx::core::js::{self, Json};
+use pixelfx::core::painter::Layer;
 use pixelfx::core::render::Rendered;
 use std::collections::HashMap;
 use std::io::Write;
@@ -384,6 +386,13 @@ impl Canvas {
             }
         }
     }
+    /// Copy RGBA rows in as they are (no blending), top-left at (x, y); it must fit.
+    pub fn put(&mut self, src: &[u8], sw: usize, sh: usize, x: usize, y: usize) {
+        for yy in 0..sh {
+            let d = ((y + yy) * self.w + x) * 4;
+            self.data[d..d + sw * 4].copy_from_slice(&src[yy * sw * 4..(yy + 1) * sw * 4]);
+        }
+    }
     /// Text in the `mini` font, k times scaled, top-left at (x, y).
     pub fn text(&mut self, s: &str, x: i64, y: i64, k: i64, rgb: [u8; 3]) {
         let (w, h) = (self.w as i64, self.h as i64);
@@ -456,27 +465,41 @@ fn num(x: f64) -> Json {
     Json::Num(x)
 }
 
+/// A sprite sheet's grid for n frames of w x h: (columns, rows).
+pub fn sheet_grid(n: usize, w: usize, h: usize) -> (usize, usize) {
+    let cols = js::min(n as f64, js::max(1.0, ((n as f64 * h as f64) / w as f64).sqrt().ceil())) as usize;
+    (cols, n.div_ceil(cols.max(1)))
+}
+
 /// A sprite sheet (transparent frames in a grid) plus Aseprite-style JSON that most engines import.
 pub fn sprite_sheet(id: &str, fx: &Effect, r: &Rendered, name: &str) -> (Vec<u8>, Json) {
     let (w, h, fps, n) = (r.w, r.h, r.fps, r.frames.len());
-    let cols = js::min(n as f64, js::max(1.0, ((n as f64 * h as f64) / w as f64).sqrt().ceil())) as usize;
-    let rows = n.div_ceil(cols.max(1));
+    let (cols, rows) = sheet_grid(n, w, h);
     let mut img = Canvas::new(cols * w, rows * h, [0, 0, 0, 0]);
-    let mut frames = Vec::with_capacity(n);
-    let wh = |x: usize, y: usize| obj(vec![("x", num(x as f64)), ("y", num(y as f64)), ("w", num(w as f64)), ("h", num(h as f64))]);
     for (i, f) in r.frames.iter().enumerate() {
-        let (x, y) = ((i % cols) * w, (i / cols) * h);
-        img.paste(&f.clear, w, h, x as i64, y as i64);
-        frames.push(obj(vec![
-            ("filename", Json::Str(format!("{name} {i}"))),
-            ("frame", wh(x, y)),
-            ("rotated", Json::Bool(false)),
-            ("trimmed", Json::Bool(false)),
-            ("spriteSourceSize", wh(0, 0)),
-            ("sourceSize", obj(vec![("w", num(w as f64)), ("h", num(h as f64))])),
-            ("duration", num(js::round(1000.0 / fps))),
-        ]));
+        img.paste(&f.clear, w, h, ((i % cols) * w) as i64, ((i / cols) * h) as i64);
     }
+    (img.png(), sheet_json(id, fx, w, h, fps, n, name, &format!("{name}.png"), None))
+}
+
+/// The JSON of a sprite sheet whose image is `image`; `layers` goes in as `meta.pixelfx.layers`.
+#[allow(clippy::too_many_arguments)]
+fn sheet_json(id: &str, fx: &Effect, w: usize, h: usize, fps: f64, n: usize, name: &str, image: &str, layers: Option<Json>) -> Json {
+    let (cols, rows) = sheet_grid(n, w, h);
+    let wh = |x: usize, y: usize| obj(vec![("x", num(x as f64)), ("y", num(y as f64)), ("w", num(w as f64)), ("h", num(h as f64))]);
+    let frames = (0..n)
+        .map(|i| {
+            obj(vec![
+                ("filename", Json::Str(format!("{name} {i}"))),
+                ("frame", wh((i % cols) * w, (i / cols) * h)),
+                ("rotated", Json::Bool(false)),
+                ("trimmed", Json::Bool(false)),
+                ("spriteSourceSize", wh(0, 0)),
+                ("sourceSize", obj(vec![("w", num(w as f64)), ("h", num(h as f64))])),
+                ("duration", num(js::round(1000.0 / fps))),
+            ])
+        })
+        .collect();
     let m = &fx.meta;
     let mut px = vec![
         ("id", Json::Str(id.into())),
@@ -491,17 +514,85 @@ pub fn sprite_sheet(id: &str, fx: &Effect, r: &Rendered, name: &str) -> (Vec<u8>
     if let Some(a) = act_timing(fx) {
         px.push(("act", a));
     }
+    if let Some(l) = layers {
+        px.push(("layers", l));
+    }
     let meta = obj(vec![
         ("app", Json::Str("https://github.com/patch-gg/pixelfx".into())),
         ("version", Json::Str("1".into())),
-        ("image", Json::Str(format!("{name}.png"))),
+        ("image", Json::Str(image.into())),
         ("format", Json::Str("RGBA8888".into())),
         ("size", obj(vec![("w", num((cols * w) as f64)), ("h", num((rows * h) as f64))])),
         ("scale", Json::Str("1".into())),
         ("frameTags", Json::Arr(vec![obj(vec![("name", Json::Str(name.into())), ("from", num(0.0)), ("to", num(n as f64 - 1.0)), ("direction", Json::Str("forward".into()))])])),
         ("pixelfx", obj(px)),
     ]);
-    (img.png(), obj(vec![("frames", Json::Arr(frames)), ("meta", meta)]))
+    obj(vec![("frames", Json::Arr(frames)), ("meta", meta)])
+}
+
+/// `[{ name, image: "<prefix>.<layer>.png", blend }, …]`: the layer sheets of an effect in draw order.
+pub fn layers_json(prefix: &str, layers: &[Layer]) -> Json {
+    let one = |l: &Layer| {
+        let blend = if *l == Layer::Light { "add" } else { "normal" };
+        obj(vec![("name", Json::Str(l.name().into())), ("image", Json::Str(format!("{prefix}.{}.png", l.name()))), ("blend", Json::Str(blend.into()))])
+    };
+    Json::Arr(layers.iter().map(one).collect())
+}
+
+/// A sprite sheet per layer, all on the same frame grid, plus the JSON of the set (its image: the Base sheet).
+pub fn layer_sheets(id: &str, fx: &Effect, bake: Bake, name: &str) -> (Vec<(Layer, Vec<u8>)>, Json) {
+    let layers = bake.layers();
+    let ((w, h), fps, n) = (bake.size(), bake.fps(), bake.frames());
+    let (cols, rows) = sheet_grid(n, w, h);
+    let mut imgs: Vec<Canvas> = layers.iter().map(|_| Canvas::new(cols * w, rows * h, [0, 0, 0, 0])).collect();
+    for (i, frame) in bake.enumerate() {
+        for (img, rgba) in imgs.iter_mut().zip(&frame) {
+            img.put(rgba, w, h, (i % cols) * w, (i / cols) * h);
+        }
+    }
+    let main = layers.iter().find(|&&l| l == Layer::Base).or(layers.first()).map_or("", |l| l.name());
+    let json = sheet_json(id, fx, w, h, fps, n, name, &format!("{name}.{main}.png"), Some(layers_json(name, layers)));
+    (layers.iter().zip(imgs).map(|(&l, img)| (l, img.png())).collect(), json)
+}
+
+/// Each layer of an effect apart, then all put together, then the one sheet, over picked frames. Returns a PNG.
+pub fn layers_preview(id: &str, mut bake: Bake, flat: &Rendered, bg: Option<&[u32]>, max: f64, zoom: Option<f64>) -> Vec<u8> {
+    let layers = bake.layers();
+    let (w, h) = bake.size();
+    let idx = pick_frames(bake.frames(), max);
+    let cols = idx.len();
+    let k = size(zoom.unwrap_or_else(|| js::max(1.0, js::min(6.0, ((1600.0 - 88.0) / cols as f64 / (w as f64 + 8.0)).floor()))));
+    let (cw, ch) = (w * k, h * k);
+    let rows: Vec<(String, Option<&[Layer]>)> = layers
+        .iter()
+        .map(|l| (l.name().to_uppercase(), Some(std::slice::from_ref(l))))
+        .chain([("LAYERED".into(), Some(&Layer::ALL[..])), ("ONE SHEET".into(), None)])
+        .collect();
+    let mut img = Canvas::new(80 + cols * (cw + 8), 46 + rows.len() * (ch + 8), [12, 11, 16, 255]);
+    let names: Vec<String> = layers.iter().map(|l| l.name().to_uppercase()).collect();
+    img.text(&format!("{id}  LAYERS  {}", names.join(" ")), 8, 8, 3, LABEL);
+    for (r, (label, _)) in rows.iter().enumerate() {
+        img.text(label, 8, (46 + r * (ch + 8)) as i64, 2, LABEL);
+    }
+    let bg = bg.map_or(Bg::None, Bg::Buf);
+    let mut rgba = vec![0u8; w * h * 4];
+    let mut fi = 0;
+    for (j, &want) in idx.iter().enumerate() {
+        while fi <= want {
+            bake.step();
+            fi += 1;
+        }
+        let x = 80 + j * (cw + 8);
+        img.text(&format!("{want}  {}", js::to_fixed(flat.frames[want].t, 2)), x as i64, 30, 2, [140, 134, 160]);
+        for (r, (_, show)) in rows.iter().enumerate() {
+            let cell: &[u8] = match show {
+                Some(show) => composite_layers(bake.frame(), &mut rgba, bg, show),
+                None => &flat.frames[want].color,
+            };
+            img.paste(&upscale(cell, w, h, k), cw, ch, x as i64, (46 + r * (ch + 8)) as i64);
+        }
+    }
+    img.png()
 }
 
 /// Animated preview through ffmpeg (GIF or MP4), scaled k times. Ok(false) if ffmpeg is missing.

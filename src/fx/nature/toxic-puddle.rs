@@ -20,6 +20,7 @@ pub static EFFECT: Effect = Effect {
             "width": 42,
             "seed": 2
         }"##,
+        layers: &[Layer::Back, Layer::Base, Layer::Front, Layer::Light],
         ..Meta::DEFAULT
     },
     draw: Some(draw),
@@ -226,6 +227,8 @@ fn ribbon(p: &mut Painter, c: &[u32], x0: f64, y0: f64, age: f64, life: f64, r: 
     if fade < 0.02 {
         return;
     }
+    let was = p.layer();
+    p.on(Layer::Front);
     let grey = hex("#b4b8ae");
     let n = if fray > 0.05 { 3 } else { 1 };
     let mut h = tail;
@@ -244,6 +247,7 @@ fn ribbon(p: &mut Painter, c: &[u32], x0: f64, y0: f64, age: f64, life: f64, r: 
         }
         h += 0.5;
     }
+    p.on(was);
 }
 
 pub fn draw_back(p: &mut Painter, t: f64, o: &Opts) {

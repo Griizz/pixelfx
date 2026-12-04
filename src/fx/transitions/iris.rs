@@ -13,6 +13,7 @@ pub static EFFECT: Effect = Effect {
         tags: ["iris", "circle", "spotlight", "wipe"],
         duration: D,
         options: r##"{ "color": "#0b0a10", "seed": 1, "palette": ["#1c140c", "#3b2a18", "#6e5233", "#a8875a", "#d9bd8a", "#f3e2bd", "#fff7e8", "#ffffff"], "focus": [160, 100] }"##,
+        layers: &[Layer::Base, Layer::Front, Layer::Light],
     },
     create: Some(create),
     ..Effect::EMPTY

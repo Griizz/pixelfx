@@ -18,6 +18,7 @@ pub static EFFECT: Effect = Effect {
         fps: 30.0,
         bg: "ground",
         options: r##"{ "palette": ["#0e140a", "#1c3010", "#2c5214", "#457e18", "#6aae1c", "#a0dc2a", "#dcff6a", "#f8ffd0"], "seed": 6 }"##,
+        layers: &[Layer::Back, Layer::Base, Layer::Front, Layer::Light],
         ..Meta::DEFAULT
     },
     create: Some(create),
@@ -435,7 +436,7 @@ impl Sim for AcidSplash {
             p.glow(0.0, -6.0, w * 1.4 + 10.0, c[4], 0.3 * hk * (0.85 + 0.15 * js::sin(t * 9.0)));
             p.glow(0.0, 1.0, w * 0.9, c[6], 0.2 * hk);
         }
-        self.ps.draw(p, Some(Layer::Back));
+        self.ps.draw(p, Some(Pass::Back));
     }
 
     fn draw(&mut self, p: &mut Painter, _t: f64, _o: &Opts) {
@@ -490,11 +491,13 @@ impl Sim for AcidSplash {
             }
             p.glow(q.x, q.y, 4.0, c[6], 0.4 * (1.0 - k));
         }
+        p.on(Layer::Front);
         for q in &self.wisps {
             wisp(p, q, t, self.steam_c);
         }
+        p.on(Layer::Base);
         self.drops.draw(p, c);
-        self.ps.draw(p, Some(Layer::Front));
+        self.ps.draw(p, Some(Pass::Front));
         self.lights.draw(p);
     }
 }

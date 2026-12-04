@@ -24,6 +24,7 @@ pub static EFFECT: Effect = Effect {
             "height": 140,
             "seed": 5
         }"##,
+        layers: &[Layer::Back, Layer::Base, Layer::Front, Layer::Light],
         ..Meta::DEFAULT
     },
     create: Some(create),
@@ -496,7 +497,7 @@ impl Sim for FlamePillar {
     }
     fn draw_back(&mut self, p: &mut Painter, _t: f64, _o: &Opts) {
         self.cracks_draw(p);
-        sim_draw(p, &mut self.ps, &self.h, Some(Layer::Back));
+        sim_draw(p, &mut self.ps, &self.h, Some(Pass::Back));
         let (t, h, st) = (self.t, &self.h, &self.st);
         let k = (t - ERUPT) / 0.45;
         if k > 0.0 && k < 1.0 {
@@ -508,7 +509,7 @@ impl Sim for FlamePillar {
         for b in &self.bits.list {
             rock(p, b, &self.st, self.outline);
         }
-        sim_draw(p, &mut self.ps, &self.h, Some(Layer::Front));
+        sim_draw(p, &mut self.ps, &self.h, Some(Pass::Front));
         let (t, h, st) = (self.t, &self.h, &self.st);
         let k = (t - ERUPT) / 0.45;
         if k > 0.0 && k < 1.0 {

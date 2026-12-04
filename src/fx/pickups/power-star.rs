@@ -1,6 +1,6 @@
 // The rays and the white-hearted glints follow Sprite Fusion's open-source sparkle
 // (https://www.spritefusion.com/pixel-art-vfx/sparkle), MIT License, Copyright (c) 2026 Hugo Duprez.
-use super::lib_::{blob_shadow, glint, Layer};
+use super::lib_::{blob_shadow, glint, Offscreen};
 use crate::core::js;
 use crate::core::*;
 
@@ -18,6 +18,7 @@ pub static EFFECT: Effect = Effect {
         fps: 30.0,
         bg: "ground",
         options: r##"{ "palette": ["#2a1604", "#5e3208", "#a05c0c", "#e09414", "#ffc626", "#ffe866", "#fff8c4", "#ffffff"], "seed": 9 }"##,
+        layers: &[Layer::Back, Layer::Base, Layer::Front, Layer::Light],
         ..Meta::DEFAULT
     },
     draw: Some(draw),
@@ -48,7 +49,7 @@ fn swell(ph: f64) -> f64 {
 // the star: five arms, each with a ridge down its middle, the two halves catching the light differently
 fn star(p: &mut Painter, c: &[u32], cx: f64, cy: f64, rot: f64, sc: f64) {
     let la = la();
-    let mut l = Layer::new(44, 44);
+    let mut l = Offscreen::new(44, 44);
     l.begin(cx.floor() - 21.0, cy.floor() - 21.0);
     l.fill(cx.floor() - 21.0, cy.floor() - 21.0, cx.floor() + 20.0, cy.floor() + 20.0, |px, py| {
         let dx = (px - cx) / sc;
@@ -115,6 +116,7 @@ pub fn draw_back(p: &mut Painter, t: f64, o: &Opts) {
     let y = -HOVER - 1.5 * js::sin(ph * TAU * 2.0);
     let sw = swell(ph);
     blob_shadow(p, 0.0, 9.0 + 2.0 * sw, 0.7, 0.0);
+    p.on(Layer::Base);
     // rays turning behind it: long and short by turns, one ray's width a loop, swelling with the beat
     let spin = ph * ((TAU / RAYS as f64) * 2.0);
     for i in 0..RAYS {
@@ -169,6 +171,7 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
     p.glow(0.0, y, 6.0, c[6], 0.12 + 0.2 * sw);
     star(p, &c, 0.0, y, rot, sc);
     // on each beat a spark spins off every point
+    p.on(Layer::Front);
     for b in BEATS {
         let age = ((((ph - b) % 1.0) + 1.0) % 1.0) * D;
         if age > 0.45 {
@@ -187,6 +190,7 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
         }
     }
     // specks of light winking round it, and small stars popping one after another
+    p.on(Layer::Base);
     let f = (ph * 24.0).floor();
     for i in 0..18 {
         let fi = i as f64;

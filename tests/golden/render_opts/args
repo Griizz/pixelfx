@@ -7,3 +7,4 @@ fire/torch
 --all
 --out
 out
+--flat

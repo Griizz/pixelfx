@@ -22,6 +22,7 @@ pub static EFFECT: Effect = Effect {
             "height": 12,
             "seed": 4
         }"##,
+        layers: &[Layer::Base, Layer::Front, Layer::Light],
         ..Meta::DEFAULT
     },
     create: Some(create),

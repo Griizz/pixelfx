@@ -24,6 +24,7 @@ pub static EFFECT: Effect = Effect {
             "heart": ["#a8641a", "#f0b42e", "#ffe680", "#fffbe0"],
             "seed": 4
         }"##,
+        layers: &[Layer::Back, Layer::Base, Layer::Front, Layer::Light],
         ..Meta::DEFAULT
     },
     create: Some(create),
@@ -300,6 +301,7 @@ impl Sim for HealingBloom {
             x += 1.0;
         }
         // the far petals sit behind the heart
+        p.on(Layer::Base);
         if t > BUD - 0.05 {
             for q in &self.petals {
                 if js::sin(q.az) < 0.0 && !q.gone {
@@ -307,7 +309,7 @@ impl Sim for HealingBloom {
                 }
             }
         }
-        self.ps.draw(p, Some(Layer::Back));
+        self.ps.draw(p, Some(Pass::Back));
     }
 
     fn draw(&mut self, p: &mut Painter, _t: f64, _o: &Opts) {
@@ -372,7 +374,7 @@ impl Sim for HealingBloom {
             let k = (t - q.t0) / q.life;
             cross(p, q.x + js::sin(k * 5.0 + q.seed) * 2.0, q.y - k * 24.0, q.l, c, js::sin(PI * k), js::sin(k * 14.0 + q.seed) > 0.8);
         }
-        self.ps.draw(p, Some(Layer::Front));
+        self.ps.draw(p, Some(Pass::Front));
         self.lights.draw(p);
     }
 }

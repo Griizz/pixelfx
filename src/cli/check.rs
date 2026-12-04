@@ -7,8 +7,11 @@
 use super::fxlib::*;
 use pixelfx::core::act::{create_act, pose_at, ActDraw, Key};
 use pixelfx::core::actor::stock_actor;
+use pixelfx::core::bake::Bake;
 use pixelfx::core::fx::{clear_frame, create_frame, create_fx, painter_for, resolve_options, Effect, Frame, Opts};
 use pixelfx::core::js::{self, Json};
+use pixelfx::core::painter::Layer;
+use pixelfx::core::render::RenderOpts;
 use pixelfx::core::rig::{shortfall, Pose, PV};
 use pixelfx::core::scene::BACKDROPS;
 use std::panic::{catch_unwind, resume_unwind, AssertUnwindSafe};
@@ -400,6 +403,19 @@ fn check(id: &str, errs: &mut Vec<String>, notes: &mut Vec<String>) -> Result<()
             }
         }
         median_note(&mut s.ms, notes);
+    }
+    let mut bake = Bake::new(fx, &RenderOpts { options: Some(opts.clone()), ..Default::default() });
+    let mut seen = [false; 4];
+    while bake.step() {
+        for (k, &l) in Layer::ALL.iter().enumerate() {
+            let lit = |c: &u32| if l == Layer::Light { c & 0xffffff != 0 } else { c >> 24 != 0 };
+            seen[k] = seen[k] || bake.frame().pixels(l).iter().any(lit);
+        }
+    }
+    let drawn: Vec<Layer> = Layer::ALL.into_iter().zip(seen).filter(|&(_, s)| s).map(|(l, _)| l).collect();
+    if drawn != meta.layers {
+        let names = |ls: &[Layer]| ls.iter().map(|l| l.name()).collect::<Vec<_>>().join(", ");
+        errs.push(format!("meta.layers is [{}] but it draws on [{}]", names(meta.layers), names(&drawn)));
     }
     Ok(())
 }

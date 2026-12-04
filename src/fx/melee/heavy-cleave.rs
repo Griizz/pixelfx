@@ -22,6 +22,7 @@ pub static EFFECT: Effect = Effect {
             "stone": "#4a3f69",
             "seed": 5
         }"##,
+        layers: &[Layer::Back, Layer::Base, Layer::Front, Layer::Light],
         ..Meta::DEFAULT
     },
     create: Some(create),
@@ -348,7 +349,7 @@ impl Sim for HeavyCleave {
                 band(p, x0, 0.5, 6.0 + 46.0 * ease::out_cubic(k), 0.16, js::max(1.0, 3.0 * (1.0 - k)), 1.15 - k, &[st.body, st.light, c[4], c[6]], |g| js::sin(g) < 0.0, false);
             }
         }
-        self.ps.draw(p, Some(Layer::Back));
+        self.ps.draw(p, Some(Pass::Back));
     }
     fn draw(&mut self, p: &mut Painter, _t: f64, _o: &Opts) {
         let (c, t, st, x0, glint, u1) = (&self.c, self.t, &self.st, self.x, self.glint, self.u1);
@@ -360,6 +361,7 @@ impl Sim for HeavyCleave {
             p.glow(glint[0], glint[1], 22.0, c[4], 0.3 * g);
         }
         if q >= 0.0 {
+            p.on(Layer::Back);
             // cracks race out from the cut and split down into the floor: white hot, cooling down the ramp to dark
             let heat = js::pow(clamp01(1.0 - q / 1.2), 1.2);
             let fade = 1.0 - smooth(1.15, 1.5, q);
@@ -389,6 +391,7 @@ impl Sim for HeavyCleave {
             if heat > 0.0 {
                 p.glow(x0, -2.0, 34.0, c[4], 0.32 * heat * fade);
             }
+            p.on(Layer::Base);
             // the near half of the shock ring
             let k = q / 0.45;
             if k < 1.0 {
@@ -428,7 +431,7 @@ impl Sim for HeavyCleave {
         for b in &self.bits.list {
             rock(p, b, st);
         }
-        self.ps.draw(p, Some(Layer::Front));
+        self.ps.draw(p, Some(Pass::Front));
         self.lights.draw(p);
     }
 }

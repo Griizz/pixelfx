@@ -23,6 +23,7 @@ pub static EFFECT: Effect = Effect {
             "stone": "#4a3f69",
             "seed": 8
         }"##,
+        layers: &[Layer::Back, Layer::Base, Layer::Front, Layer::Light],
         ..Meta::DEFAULT
     },
     create: Some(create),

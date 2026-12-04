@@ -16,6 +16,7 @@ pub static EFFECT: Effect = Effect {
         fps: 30.0,
         bg: "ground",
         options: r##"{ "palette": ["#1d1620", "#4a3a3c", "#7d6a66", "#b09c90", "#dccab4", "#f6ead2", "#ffffff"], "warm": "#ffc98a", "dust": "#b7a8a6", "clod": "#6e5a5a", "height": 22, "seed": 9 }"##,
+        layers: &[Layer::Base, Layer::Front, Layer::Light],
         ..Meta::DEFAULT
     },
     create: Some(create),
@@ -188,6 +189,7 @@ impl Sim for BluntHit {
     }
     fn draw(&mut self, p: &mut Painter, _t: f64, _o: &Opts) {
         let (c, x, y, t) = (&self.c, self.x, self.y, self.t);
+        p.on(Layer::Front);
         // dust: each puff swells and thins, warm-lit at first, its top catching the light
         for q in self.puffs.iter().chain(self.kicks.iter()) {
             let k = q.life / q.max;
@@ -200,6 +202,7 @@ impl Sim for BluntHit {
             p.disc(q.x, q.y, r, col, |d: f64, _: f64| 0.58 * a * (1.0 - d * d * 0.75));
             p.disc(q.x - r * 0.22, q.y - r * 0.32, r * 0.58, mix(col, WHITE, 0.55), |d: f64, _: f64| 0.48 * a * (1.0 - d * d));
         }
+        p.on(Layer::Base);
         for (b, e) in self.bits.list.iter().zip(self.extra.iter()) {
             rock(p, b, &e.pts, &self.st);
         }

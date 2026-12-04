@@ -17,6 +17,7 @@ pub static EFFECT: Effect = Effect {
         bg: "ground",
         actor: 2,
         options: r##"{ "palette": ["#081a24", "#0e3446", "#165a6e", "#2a8a9a", "#52bcc4", "#9ee6e0", "#e2fff8", "#ffffff"], "seed": 7 }"##,
+        layers: &[Layer::Back, Layer::Base, Layer::Light],
         ..Meta::DEFAULT
     },
     draw: Some(draw),
@@ -133,6 +134,7 @@ fn dial(p: &mut Painter, c: &[u32], cx: f64, cy: f64, t: f64) {
 pub fn draw_back(p: &mut Painter, t: f64, o: &Opts) {
     let c = fit(&o.ramp("palette"), 8);
     let a = o.actor().unwrap();
+    p.on(Layer::Base);
     dial(p, &c, 0.0, a.y + 3.0, t);
     // the body lags behind itself: an after-image of its outline, dragged a step back after every tick
     let lag = afterglow(t);
@@ -161,6 +163,7 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
         let y = y_at(age);
         let u = age / life;
         if y < -1.0 {
+            p.on(Layer::Base);
             for [lag, al] in [[0.22, 0.35], [0.11, 0.6]] {
                 if age > lag {
                     p.dot(x, y_at(age - lag), c[4], al);
@@ -173,6 +176,7 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
             p.px(x - 1.0, y, c[7]);
             p.glow(x, y, 4.0, c[5], 0.3 * (1.0 - u));
         } else {
+            p.on(Layer::Back);
             // it reached the floor: a slow ring spreads and fades
             let mut g = age;
             while g > 0.0 && y_at(g) >= -1.0 {

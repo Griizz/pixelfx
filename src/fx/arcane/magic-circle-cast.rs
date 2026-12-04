@@ -37,6 +37,7 @@ pub static EFFECT: Effect = Effect {
         bg: "ground",
         // palette: PAL.arcane
         options: r##"{ "palette": ["#140a26", "#2b1252", "#481c88", "#6b2cc0", "#9a48ec", "#c684ff", "#ecc8ff", "#ffffff"], "seed": 6 }"##,
+        layers: &[Layer::Back, Layer::Base, Layer::Front, Layer::Light],
         ..Meta::DEFAULT
     },
     create: Some(create),
@@ -558,14 +559,18 @@ impl Sim for Circle {
         self.shock(p, true);
         self.circle(p, true);
         self.runes(p, true);
+        p.on(Layer::Base);
         self.column(p);
-        self.ps.draw(p, Some(Layer::Back));
+        p.on(Layer::Back);
+        self.ps.draw(p, Some(Pass::Back));
     }
 
     fn draw(&mut self, p: &mut Painter, _t: f64, _o: &Opts) {
         let (c, t) = (&self.c, self.t);
         self.shock(p, false);
+        p.on(Layer::Back);
         self.circle(p, false);
+        p.on(Layer::Base);
         self.runes(p, false);
         // the pens: white points running round, writing light
         let pen = |p: &mut Painter, x: f64, y: f64| {
@@ -594,7 +599,7 @@ impl Sim for Circle {
             flare(p, 0.0, -8.0, 34.0 * js::pow(1.0 - a, 1.5), 1.0 - a, c);
             p.glow(0.0, -26.0, 56.0, WHITE, 0.5 * (1.0 - a));
         }
-        self.ps.draw(p, Some(Layer::Front));
+        self.ps.draw(p, Some(Pass::Front));
         self.lights.draw(p);
     }
 }

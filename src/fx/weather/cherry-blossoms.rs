@@ -19,6 +19,7 @@ pub static EFFECT: Effect = Effect {
             "palette": ["#4a1832", "#8e3460", "#d26a94", "#f2a2c0", "#ffd2e2", "#fff4f8"],
             "seed": 12
         }"##,
+        layers: &[Layer::Back, Layer::Base, Layer::Front, Layer::Light],
         ..Meta::DEFAULT
     },
     draw: Some(draw),
@@ -38,6 +39,7 @@ pub fn draw_back(p: &mut Painter, t: f64, o: &Opts) {
     // a soft plum dusk, so the sky's stars don't read as petals
     let top = hex("#0e0a14");
     let low = mix(hex("#1a0e1a"), c[0], 0.4);
+    p.on(Layer::Front);
     rows(p, &EFFECT.meta, -170.0, 9.0, |y, r| {
         let k = (y + 170.0) / 180.0;
         r.c.fill(mix(top, low, k * k));
@@ -45,7 +47,9 @@ pub fn draw_back(p: &mut Painter, t: f64, o: &Opts) {
         r.b.fill(1);
     });
     let mut q = clip(p, &EFFECT.meta);
+    q.p.on(Layer::Back);
     scatter(&mut q, s, &c);
+    q.p.on(Layer::Base);
     petals(&mut q, t, s, &c, false);
 }
 

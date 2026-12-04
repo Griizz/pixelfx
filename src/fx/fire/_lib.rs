@@ -248,6 +248,8 @@ fn ramp_at(r: &[u32], t: f64) -> u32 {
 /// JS defaults: col 0, big false, a_mul 1.
 #[allow(clippy::too_many_arguments)]
 pub fn smoke_puff(p: &mut Painter, x: f64, y: f64, k: f64, size: f64, col: u32, big: bool, a_mul: f64) {
+    let was = p.layer();
+    p.on(Layer::Front);
     let age = 1.0 - k;
     let r = size * (0.65 + js::min(1.0, age * 2.5) * 0.45 + age * (if big { 0.5 } else { 0.4 }));
     let a = js::min(1.0, age * 12.0) * js::min(1.0, k * 2.4) * (if big { 0.7 } else { 0.58 }) * a_mul;
@@ -257,6 +259,7 @@ pub fn smoke_puff(p: &mut Painter, x: f64, y: f64, k: f64, size: f64, col: u32, 
     if age < 0.5 {
         soft(p, x - r * 0.22, y - r * 0.3, r * 0.5, mix(c, WHITE, 0.12), a * 0.4 * (1.0 - age * 2.0));
     }
+    p.on(was);
 }
 
 /// An ember with life left k: a hot pixel cooling through cols [hot, warm, cool, rim], flickering out near
@@ -287,6 +290,8 @@ pub fn ember(p: &mut Painter, x: f64, y: f64, k: f64, size: f64, cols: &[u32], p
 /// A spark: a streak stretched along its velocity, a hot head and a cooler tail, and a point of light.
 #[allow(clippy::too_many_arguments)]
 pub fn spark(p: &mut Painter, x: f64, y: f64, vx: f64, vy: f64, k: f64, cols: &[u32]) {
+    let was = p.layer();
+    p.on(Layer::Front);
     let h = js::hypot(vx, vy);
     let sp = if h == 0.0 || h.is_nan() { 1.0 } else { h };
     let ux = vx / sp;
@@ -296,6 +301,7 @@ pub fn spark(p: &mut Painter, x: f64, y: f64, vx: f64, vy: f64, k: f64, cols: &[
     p.line(x - ux * len, y - uy * len, x - ux * len * 0.4, y - uy * len * 0.4, if k > 0.5 { head } else { cols[cols.len() - 1] }, 1.0);
     p.line(x - ux * len * 0.45, y - uy * len * 0.45, x, y, head, 1.0);
     p.glow(x, y, 3.0, head, 0.45 * k);
+    p.on(was);
 }
 
 fn along(x: f64, v: f64, a: f64, k: f64, t: f64) -> [f64; 2] {
@@ -369,7 +375,7 @@ pub fn floor_light(p: &mut Painter, x: f64, y: f64, rx: f64, ry: f64, c: u32, k:
 }
 
 /// A core Particles system drawn with its flame puffs recoloured down the hot-first ramp H.
-pub fn sim_draw(p: &mut Painter, ps: &mut Particles, hh: &[u32], layer: Option<Layer>) {
+pub fn sim_draw(p: &mut Painter, ps: &mut Particles, hh: &[u32], pass: Option<Pass>) {
     let all = std::mem::take(&mut ps.list);
     let (fire, rest): (Vec<Particle>, Vec<Particle>) = all.iter().partition(|q| q.k == P::FIRE);
     let puffs = |p: &mut Painter, back: bool| {
@@ -380,13 +386,13 @@ pub fn sim_draw(p: &mut Painter, ps: &mut Particles, hh: &[u32], layer: Option<L
         }
     };
     ps.list = rest;
-    if layer != Some(Layer::Front) {
-        ps.draw(p, Some(Layer::Back));
+    if pass != Some(Pass::Front) {
+        ps.draw(p, Some(Pass::Back));
         puffs(p, true);
     }
-    if layer != Some(Layer::Back) {
+    if pass != Some(Pass::Back) {
         puffs(p, false);
-        ps.draw(p, Some(Layer::Front));
+        ps.draw(p, Some(Pass::Front));
     }
     ps.list = all;
 }

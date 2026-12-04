@@ -14,6 +14,7 @@ pub static EFFECT: Effect = Effect {
         bg: "ground",
         actor: 2,
         options: r##"{ "palette": ["#151a3d", "#212f6b", "#2c58aa", "#3a8bd8", "#62c8f4", "#a6ecff", "#dcfbff", "#ffffff"], "reach": 104, "seed": 4 }"##,
+        layers: &[Layer::Back, Layer::Base, Layer::Front, Layer::Light],
         ..Meta::DEFAULT
     },
     create: Some(create),
@@ -376,12 +377,14 @@ impl Sim for FrostNova {
         let t = self.t;
         let out = 1.0 - smooth(HOLD + 0.2, HOLD + MELT + 0.6, t);
         let fr = self.front(t);
+        p.on(Layer::Back);
         if out > 0.0 && t > CHARGE {
             frost(p, &self.c, -js::max(12.0, fr + 1.0), js::max(12.0, fr + 1.0), self.reach, out, fr);
         }
         self.ring(p, true);
         self.draw_crystals(p, true);
-        self.ps.draw(p, Some(Layer::Back));
+        p.on(Layer::Base);
+        self.ps.draw(p, Some(Pass::Back));
     }
     fn draw(&mut self, p: &mut Painter, _t: f64, _o: &Opts) {
         let t = self.t;
@@ -405,7 +408,7 @@ impl Sim for FrostNova {
             }
         }
         self.bits.draw(p);
-        self.ps.draw(p, Some(Layer::Front));
+        self.ps.draw(p, Some(Pass::Front));
         self.lights.draw(p);
     }
 }

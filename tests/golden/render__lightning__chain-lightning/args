@@ -3,3 +3,4 @@ lightning/chain-lightning
 --sheet
 --out
 out
+--flat

@@ -16,6 +16,7 @@ pub static EFFECT: Effect = Effect {
         fps: 30.0,
         bg: "ground",
         options: r##"{ "palette": ["#1a0516", "#3d0a33", "#701560", "#b0228f", "#f53cd1", "#ff86e6", "#ffd2f6", "#ffffff"], "seed": 3 }"##,
+        layers: &[Layer::Base, Layer::Front, Layer::Light],
         ..Meta::DEFAULT
     },
     create: Some(create),
@@ -154,6 +155,7 @@ impl Sim for CollectBurst {
             p.ring(0.0, CY, r, js::max(1.0, 2.6 * (1.0 - u2)), c[5], 1.0 - u2);
         }
         // the twinkles, with short trails, flickering as they hang and wink out
+        p.on(Layer::Front);
         for s in &self.stars {
             if s.age > s.life {
                 continue;
@@ -171,6 +173,7 @@ impl Sim for CollectBurst {
             glint(p, s.x, s.y, js::round(s.size * tw * js::min(1.0, k * 2.5)), s.c, 0.45 * k, scale(s.c, 0.8));
         }
         // motes drifting up after
+        p.on(Layer::Base);
         for m in &self.motes {
             let a = t - m.d;
             if a < 0.0 || a > m.life {

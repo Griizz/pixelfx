@@ -13,6 +13,7 @@ pub static EFFECT: Effect = Effect {
         tags: ["burn", "fire", "embers", "smoke", "wipe"],
         duration: D,
         options: r##"{ "color": "#0b0a10", "seed": 3, "palette": ["#4a1712", "#8a1f17", "#c9281f", "#f2561d", "#ff8a2a", "#ffc23d", "#ffe26b", "#fff3a6", "#ffffff"] }"##,
+        layers: &[Layer::Base, Layer::Front, Layer::Light],
     },
     create: Some(create),
     ..Effect::EMPTY
@@ -626,11 +627,13 @@ impl Sim for BurnAway {
                 }
             });
         }
+        p0.on(Layer::Front);
         self.draw_smoke(p0, clip);
+        p0.on(Layer::Base);
         let (ash, ps, lights) = (&self.ash, &self.ps, &self.lights);
         clip.run(p0, |p| {
-            ash.draw(p, Some(Layer::Front));
-            ps.draw(p, Some(Layer::Front));
+            ash.draw(p, Some(Pass::Front));
+            ps.draw(p, Some(Pass::Front));
             lights.draw(p);
         });
     }

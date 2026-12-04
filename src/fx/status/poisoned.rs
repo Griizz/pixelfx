@@ -17,6 +17,7 @@ pub static EFFECT: Effect = Effect {
         bg: "ground",
         actor: 2,
         options: r##"{ "palette": ["#0e1d14", "#173320", "#23552e", "#318232", "#55b92f", "#8eea3f", "#cfff63", "#f6ffc2"], "veins": "#2c1a3a", "seed": 5 }"##,
+        layers: &[Layer::Back, Layer::Base, Layer::Front, Layer::Light],
         ..Meta::DEFAULT
     },
     draw: Some(draw),
@@ -213,6 +214,7 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
     }
     // toxic sweat: beads gather, run, fall and hiss on the floor
     for (i, &[sx, sy]) in b.sweat.iter().enumerate() {
+        p.on(Layer::Base);
         let per = D / 2.0;
         let age = (((t - i as f64 * 0.37) % per) + per) % per;
         let gather = 0.35;
@@ -242,7 +244,9 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
         }
         // the hiss: a green fleck spreads, a wisp of vapour curls up, sizzle sparks
         let k = hh / 0.4;
+        p.on(Layer::Back);
         p.line(x - 1.0 - k * 2.0, -1.0, x + 1.0 + k * 2.0, -1.0, pc[if k < 0.4 { 6 } else { 4 }], 1.2 - k);
+        p.on(Layer::Front);
         for j in 0..3 {
             let jf = j as f64;
             p.dot(x + (jf - 1.0) * (2.0 + 3.0 * k), -2.0 - jf % 2.0 - 5.0 * k * (1.0 - k), pc[6], 1.0 - k);
@@ -251,6 +255,7 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
         p.glow(x, -1.5, 5.0, pc[5], 0.35 * (1.0 - k));
     }
     // the near half of the floor ring
+    p.on(Layer::Back);
     let k = ph / 0.55;
     if k < 1.0 {
         band(p, 0.0, 0.0, 5.0 + 22.0 * k.sqrt(), 0.18, js::max(1.0, 2.5 * (1.0 - k)), 1.0 - k, &[pc[3], pc[4], pc[5], pc[6]], |g| js::sin(g) >= 0.0, false);

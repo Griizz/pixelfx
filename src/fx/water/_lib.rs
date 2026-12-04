@@ -115,9 +115,9 @@ impl Drops {
         }
     }
     /// Draw the drops behind z = 0 (Back), in front of it (Front), or all (None).
-    pub fn draw(&self, p: &mut Painter, c: &[u32], layer: Option<Layer>) {
+    pub fn draw(&self, p: &mut Painter, c: &[u32], pass: Option<Pass>) {
         for d in &self.list {
-            if d.delay > 0.0 || (layer == Some(Layer::Back) && d.z >= 0.0) || (layer == Some(Layer::Front) && d.z < 0.0) {
+            if d.delay > 0.0 || (pass == Some(Pass::Back) && d.z >= 0.0) || (pass == Some(Pass::Front) && d.z < 0.0) {
                 continue;
             }
             let x = d.x;
@@ -366,6 +366,8 @@ impl Mist {
     }
     /// haze: a color, 0 for none.
     pub fn draw(&self, p: &mut Painter, haze: u32) {
+        let was = p.layer();
+        p.on(Layer::Front);
         for m in &self.list {
             if m.delay > 0.0 {
                 continue;
@@ -382,6 +384,7 @@ impl Mist {
                 p.glow(m.x, m.y, r * 1.5, haze, (0.16 * a) / m.a * js::min(1.0, m.a * 3.0));
             }
         }
+        p.on(was);
     }
 }
 

@@ -15,6 +15,7 @@ pub static EFFECT: Effect = Effect {
         fps: 30.0,
         bg: "ground",
         options: r##"{ "palette": ["#2a1405", "#5c3008", "#9a5a0e", "#d48e18", "#f5b92c", "#ffde5e", "#fff4bc", "#ffffff"], "count": 10, "from": 12, "seed": 4 }"##,
+        layers: &[Layer::Back, Layer::Base, Layer::Front, Layer::Light],
         ..Meta::DEFAULT
     },
     create: Some(create),
@@ -253,7 +254,7 @@ impl Sim for CoinCollect {
         if k > 0.0 && k < 1.0 {
             band(p, 0.0, 0.0, 4.0 + 34.0 * ease::out_cubic(k), 0.22, js::max(1.0, 3.0 * (1.0 - k)), 1.15 - k, c, |g| js::sin(g) < 0.0, false);
         }
-        self.ps.draw(p, Some(Layer::Back));
+        self.ps.draw(p, Some(Pass::Back));
     }
 
     fn draw(&mut self, p: &mut Painter, _t: f64, _o: &Opts) {
@@ -266,7 +267,9 @@ impl Sim for CoinCollect {
         if t < POP + 0.02 {
             let y = CY + js::sin(t * 9.0) * 1.5;
             let w = js::cos(t * 7.0).abs();
+            p.on(Layer::Back);
             p.ellipse(0.0, 0.5, 6.0 - 0.5 * js::sin(t * 9.0), 1.3, hex("#0d0a14"), 0.6);
+            p.on(Layer::Base);
             // two motes circle it, passing behind and in front
             for i in 0..2 {
                 let an = t * 7.0 + i as f64 * PI;
@@ -352,7 +355,7 @@ impl Sim for CoinCollect {
                 }
             }
         }
-        self.ps.draw(p, Some(Layer::Front));
+        self.ps.draw(p, Some(Pass::Front));
         self.lights.draw(p);
     }
 }

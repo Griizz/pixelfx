@@ -22,6 +22,7 @@ pub static EFFECT: Effect = Effect {
             "stone": "#4a3f69",
             "seed": 10
         }"##,
+        layers: &[Layer::Back, Layer::Base, Layer::Front, Layer::Light],
         ..Meta::DEFAULT
     },
     create: Some(create),
@@ -160,7 +161,7 @@ impl Sim for SpearSweep {
     }
     fn draw_back(&mut self, p: &mut Painter, _t: f64, _o: &Opts) {
         slash(p, &self.a, self.t, -1.0);
-        self.ps.draw(p, Some(Layer::Back));
+        self.ps.draw(p, Some(Pass::Back));
     }
     fn draw(&mut self, p: &mut Painter, _t: f64, _o: &Opts) {
         let (c, t, a, end) = (&self.c, self.t, &self.a, &self.end);
@@ -174,7 +175,7 @@ impl Sim for SpearSweep {
             let [x, y] = on_swing(a, a.r - 5.0, a.span * ease::out_expo(clamp01(t / a.sweep)));
             p.glow(x, y, 36.0, c[3], 0.45 * (1.0 - t / (a.sweep + 0.12)));
         }
-        self.ps.draw(p, Some(Layer::Front));
+        self.ps.draw(p, Some(Pass::Front));
         self.lights.draw(p);
     }
 }

@@ -24,6 +24,7 @@ pub static EFFECT: Effect = Effect {
             "radius": 56,
             "seed": 33
         }"##,
+        layers: &[Layer::Back, Layer::Base, Layer::Front, Layer::Light],
         ..Meta::DEFAULT
     },
     create: Some(create),
@@ -386,7 +387,8 @@ impl Sim for Emp {
     }
     fn draw_back(&mut self, p: &mut Painter, _t: f64, _o: &Opts) {
         self.bubble(p, false);
-        self.ps.draw(p, Some(Layer::Back));
+        p.on(Layer::Base);
+        self.ps.draw(p, Some(Pass::Back));
     }
     fn draw(&mut self, p: &mut Painter, _t: f64, _o: &Opts) {
         let (t, c) = (self.t, &self.c);
@@ -419,7 +421,7 @@ impl Sim for Emp {
             }
             p.rect(d.x, d.y, d.s, d.s, if d.life > 0.5 { d.c } else { c[3] }, 1.0);
         }
-        self.ps.draw(p, Some(Layer::Front));
+        self.ps.draw(p, Some(Pass::Front));
         self.lights.draw(p);
     }
 }

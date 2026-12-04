@@ -19,6 +19,7 @@ pub static EFFECT: Effect = Effect {
         fps: 30.0,
         bg: "dark",
         options: r##"{ "palette": ["#151a3d", "#212f6b", "#2c58aa", "#3a8bd8", "#62c8f4", "#a6ecff", "#dcfbff", "#ffffff"], "length": 40, "seed": 13 }"##,
+        layers: &[Layer::Base, Layer::Front, Layer::Light],
         ..Meta::DEFAULT
     },
     draw: Some(draw),
@@ -72,6 +73,7 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
     let s = o.num("seed");
     let l = o.num("length");
     let ph = t / D;
+    p.on(Layer::Front);
     p.each(-l - 100.0, -12.0, -l + 4.0, 12.0, |p, x, y, sx, sy| {
         let u = (-l + 4.0 - x) / 104.0;
         let w = 4.5 * js::pow(1.0 - u, 0.7) + 0.5 + 1.5 * js::sin(u * 9.0 - ph * TAU * 2.0) * u;
@@ -101,6 +103,7 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
         p.disc(x, y, rad, if k < 0.3 { c[6] } else { c[5] }, |d: f64, _: f64| a * (1.0 - d * d));
         p.glow(x, y, rad * 1.6, c[4], 0.1 * (1.0 - k));
     });
+    p.on(Layer::Base);
     cycle(t, D, 9, s + 1.0, |g: &Rng| g.range(0.4, 0.6), |age, life, r, _| {
         let x0 = r.range(-l, -6.0);
         let y0 = r.range(-3.0, 3.0);

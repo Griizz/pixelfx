@@ -17,6 +17,7 @@ pub static EFFECT: Effect = Effect {
         fps: 30.0,
         bg: "ground",
         options: r##"{ "palette": ["#061412", "#0b2f2b", "#12594a", "#1f8f4f", "#47c752", "#a6f06a", "#f0ffd2"], "hop": 24, "seed": 1 }"##,
+        layers: &[Layer::Back, Layer::Base, Layer::Front, Layer::Light],
         ..Meta::DEFAULT
     },
     draw: Some(draw),
@@ -341,6 +342,7 @@ pub fn draw(p: &mut Painter, time: f64, o: &Opts) {
         p.px(f.x, f.y, if f.size >= 2.0 { c[6] } else { c[5] });
         p.glow(f.x, f.y, 5.0 + f.size, c[4], 0.32);
     }
+    p.on(Layer::Front);
     // spores drifting up out of the puddle, glowing
     cycle(t, D, 7, seed * 13.0 + 1.0, |r: &Rng| r.range(1.2, 1.8), |ag, l, r, i| {
         let fi = i as f64;
@@ -358,6 +360,7 @@ pub fn draw(p: &mut Painter, time: f64, o: &Opts) {
         }
         p.glow(x, y, if big { 9.0 } else { 6.0 }, c[5], (if big { 0.45 } else { 0.32 }) * a * tw);
     });
+    p.on(Layer::Base);
     // drips let go of its underside while it's in the air and plop into the puddle
     for [t0, dx] in DRIPS {
         let a2 = wrap(t - t0, D);
@@ -505,6 +508,7 @@ pub fn draw_back(p: &mut Painter, time: f64, o: &Opts) {
         }
         p.glow(x, -1.0, 5.0, c[4], 0.25 * f.k + 0.1);
     }
+    p.on(Layer::Base);
     // the goo string it pulls off the floor as it leaves; when it snaps, a drip falls back and the rest pulls up
     if t >= T_LIFT && t < SNAP {
         let bot = pz.by - 1.0;

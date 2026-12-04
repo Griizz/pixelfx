@@ -24,6 +24,7 @@ pub static EFFECT: Effect = Effect {
             "length": 26,
             "seed": 30
         }"##,
+        layers: &[Layer::Base, Layer::Front, Layer::Light],
         ..Meta::DEFAULT
     },
     draw: Some(draw),
@@ -159,7 +160,7 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
     let mut gh = ghosts(o, &f);
     let g = gh.at(t);
     // smoke and spent flame behind, then the plumes
-    g.draw(p, Some(Layer::Back));
+    g.draw(p, Some(Pass::Back));
     for s in [-1.0, 1.0] {
         let cx = s * GAP + if rand!(s0, fr, s) < 0.15 { s * 0.5 } else { 0.0 };
         let l = length * (0.92 + 0.08 * js::sin(TAU * 7.0 * ph + s) + 0.06 * (rand!(s0, fr, s, 1) - 0.5));
@@ -223,7 +224,7 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
         p.glow(cx, dy + l * 0.45, l * 0.8, f[4], 0.35);
     }
     pack(p, &h, &f, dy);
-    g.draw(p, Some(Layer::Front));
+    g.draw(p, Some(Pass::Front));
     // the fire lights the smoke below it, and its own surroundings
     p.glow(0.0, length + 14.0, 34.0, f[4], 0.16);
     p.glow(0.0, length * 0.4, 30.0, f[5], 0.18);

@@ -25,6 +25,7 @@ pub static EFFECT: Effect = Effect {
             "steam": "#f2e8ee",
             "seed": 6
         }"##,
+        layers: &[Layer::Back, Layer::Base, Layer::Front, Layer::Light],
         ..Meta::DEFAULT
     },
     draw: Some(draw),
@@ -122,6 +123,7 @@ pub fn draw_back(p: &mut Painter, t: f64, o: &Opts) {
     let stamp = js::exp(-since(t, LUB) / 0.18);
     let seed = o.num("seed");
     // dark-red heat shimmering up round the body
+    p.on(Layer::Front);
     cycle(t, D, 9, seed + 2.0, |r: &Rng| r.range(0.7, 1.1), |age, life, r, _| {
         let u = age / life;
         let x0 = r.range(-16.0, 16.0);
@@ -142,6 +144,7 @@ pub fn draw_back(p: &mut Painter, t: f64, o: &Opts) {
         }
     });
     // the floor: red light pooling, cracks under the feet glowing hot on each stamp and cooling between
+    p.on(Layer::Back);
     p.shade(-30.0, -4.0, 30.0, 8.0, |x, y, out| {
         let d = js::hypot(x / 28.0, (y - 0.5) / 4.5);
         if d < 1.0 {
@@ -229,6 +232,7 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
     p.px(mx - if big { 3.0 } else { 2.0 }, my - if big { 3.0 } else { 2.0 }, c[6]);
     p.glow(mx, my, 8.0, c[4], 0.25 + 0.4 * b);
     // steam jetting off the head in short bursts after each beat
+    p.on(Layer::Front);
     for (at, n, power) in [(LUB + 0.04, 7, 1.0), (DUB + 0.04, 4, 0.75)] {
         for side in [-1.0, 1.0] {
             for i in 0..n {
@@ -254,6 +258,7 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
         }
     }
     // jagged stress lines flashing out round the head on the beat
+    p.on(Layer::Base);
     for (at, n, len) in [(LUB, 8, 7.0), (DUB, 6, 5.0)] {
         let age = since(t, at);
         if age > 0.2 {

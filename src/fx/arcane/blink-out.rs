@@ -24,6 +24,7 @@ pub static EFFECT: Effect = Effect {
         actor: 2,
         // palette: PAL.arcane
         options: r##"{ "palette": ["#140a26", "#2b1252", "#481c88", "#6b2cc0", "#9a48ec", "#c684ff", "#ecc8ff", "#ffffff"], "seed": 11 }"##,
+        layers: &[Layer::Back, Layer::Base, Layer::Front, Layer::Light],
         ..Meta::DEFAULT
     },
     create: Some(create),
@@ -158,6 +159,7 @@ impl Sim for BlinkOut {
     }
     fn draw_back(&mut self, p: &mut Painter, _t: f64, _o: &Opts) {
         let (c, t, a) = (&self.c, self.t, &self.a);
+        p.on(Layer::Base);
         // the afterimage it leaves: a translucent violet ghost that thins away
         if t > POP && t < POP + 0.6 {
             let k = 0.5 * (1.0 - (t - POP) / 0.6);
@@ -174,6 +176,7 @@ impl Sim for BlinkOut {
                 y += 1.0;
             }
         }
+        p.on(Layer::Back);
         let k = (t - POP) / 0.5;
         if k >= 0.0 && k < 1.0 {
             band(p, 0.0, 0.0, 4.0 + 30.0 * ease::out_cubic(k), 0.2, js::max(1.0, 3.0 * (1.0 - k)), 1.15 - k, &[c[3], c[5], c[6], WHITE], |g| js::sin(g) < 0.0, k < 0.25);

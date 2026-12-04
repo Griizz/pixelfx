@@ -20,6 +20,7 @@ pub static EFFECT: Effect = Effect {
             "width": 28,
             "seed": 6
         }"##,
+        layers: &[Layer::Back, Layer::Base, Layer::Front, Layer::Light],
         ..Meta::DEFAULT
     },
     create: Some(create),
@@ -499,7 +500,7 @@ impl Sim for Portal {
             ring(p, c, rg, t, false);
         }
         self.draw_swirl(p, false);
-        self.ps.draw(p, Some(Layer::Back));
+        self.ps.draw(p, Some(Pass::Back));
     }
     fn draw(&mut self, p: &mut Painter, _t: f64, _o: &Opts) {
         let (t, c, rxw) = (self.t, &self.c, self.rxw);
@@ -562,7 +563,7 @@ impl Sim for Portal {
             p.px(w.x, w.y, WHITE);
             p.glow(w.x, w.y, 12.0, c[5], 0.5 * k + 0.2);
         }
-        self.ps.draw(p, Some(Layer::Front));
+        self.ps.draw(p, Some(Pass::Front));
         self.lights.draw(p);
     }
 }

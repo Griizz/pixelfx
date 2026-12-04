@@ -1,6 +1,6 @@
 // The hover, floor shadow and glints follow Sprite Fusion's open-source pickup
 // (https://www.spritefusion.com/pixel-art-vfx/pickup), MIT License, Copyright (c) 2026 Hugo Duprez.
-use super::lib_::{blob_shadow, coin3d, glint, Coin3dOpts, Layer};
+use super::lib_::{blob_shadow, coin3d, glint, Coin3dOpts, Offscreen};
 use crate::core::js;
 use crate::core::*;
 
@@ -18,6 +18,7 @@ pub static EFFECT: Effect = Effect {
         fps: 30.0,
         bg: "ground",
         options: r##"{ "palette": ["#1e1206", "#4a2c08", "#86520c", "#c48412", "#f0b424", "#ffe066", "#fff6c4", "#ffffff"], "seed": 3 }"##,
+        layers: &[Layer::Back, Layer::Base, Layer::Light],
         ..Meta::DEFAULT
     },
     draw: Some(draw),
@@ -46,7 +47,7 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
     // warm light round it, swelling when the face catches the light
     let facing = js::cos(th).abs();
     p.glow(0.0, y, 20.0, c[4], 0.3 + 0.12 * facing);
-    let mut l = Layer::new(32, 32);
+    let mut l = Offscreen::new(32, 32);
     let flash = coin3d(&mut l, p, 0.0, y, R, TH, th, &c, &Coin3dOpts::default());
     p.glow(-1.0, y - 1.0, 12.0, c[6], 0.35 * flash);
     // a star glint where the flash leaves the rim

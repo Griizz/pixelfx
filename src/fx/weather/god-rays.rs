@@ -19,6 +19,7 @@ pub static EFFECT: Effect = Effect {
             "palette": ["#1a1208", "#3a2810", "#7a5a24", "#c89a44", "#f2d27a", "#fff2c4", "#ffffff"],
             "seed": 3
         }"##,
+        layers: &[Layer::Front, Layer::Light],
         ..Meta::DEFAULT
     },
     draw: Some(draw),
@@ -93,6 +94,7 @@ pub fn draw_back(p: &mut Painter, t: f64, o: &Opts) {
     let sc: Vec<f32> = sh.iter().map(|s| s.c as f32).collect();
     let si: Vec<f32> = sh.iter().map(|s| (1.0 / s.h) as f32).collect();
     let sk: Vec<f32> = sh.iter().map(|s| s.k as f32).collect();
+    p.on(Layer::Front);
     rows(p, &EFFECT.meta, -170.0, 9.0, |y, rb| {
         let floor = y > 0.0;
         let dy = y - SY;
@@ -151,6 +153,7 @@ pub fn draw_back(p: &mut Painter, t: f64, o: &Opts) {
 
 pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
     let mut q = clip(p, &EFFECT.meta);
+    q.p.on(Layer::Front);
     let s = o.num("seed");
     let c = fit(&o.ramp("palette"), 7);
     let (sh, strs) = shafts(t, s);

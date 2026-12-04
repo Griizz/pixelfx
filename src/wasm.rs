@@ -5,17 +5,21 @@
 //!   `backdrops` (`BACKDROPS`).
 //! - `Live`: one stage of `w` × `h` art pixels playing one effect, plain (`createFx`) or acted out (`createAct`),
 //!   over a backdrop. `render` paints the current moment into an RGBA buffer that stays in wasm memory
-//!   (`pixels_ptr()`, `w * h * 4` bytes), which the page copies into its ImageData.
-//! - `sheet_frames(id, opts)`: an effect's frames on transparency, the way the gallery's sprite sheet button makes them.
+//!   (`pixels_ptr()`, `w * h * 4` bytes), which the page copies into its ImageData. `view` shows one sheet, the
+//!   layers put together or one layer.
+//! - `sheet_frames(id, opts)`: an effect's frames on transparency as one sheet (the gallery's "one sheet" export);
+//!   `layer_frames(id, opts)` the same per layer (its default export).
 //!
 //! Options cross as JSON objects (`{ x, y, flip, seed, palette, … }`) and are read like `createFx` reads them.
 
 use crate::core::act::{act_bounds, create_act, ActDraw, ActInstance};
 use crate::core::actor::{actor_alpha_of, draw_actor, stock_actor};
+use crate::core::bake::Bake;
 use crate::core::color::pal;
-use crate::core::fx::{clear_frame, composite, create_frame, create_fx, painter_for, Bg, Effect, Frame, FxInstance, Opts};
+use crate::core::fx::{clear_frame, composite, composite_layers, create_frame, create_fx, create_split_frame, painter_for, Bg, Effect, Frame, FxInstance, Opts};
 use crate::core::js::{self, Json};
-use crate::core::painter::Layer;
+use crate::core::painter::{Layer, Pass};
+use crate::core::render::RenderOpts;
 use crate::core::scene::{backdrop, BACKDROPS};
 use crate::fx::categories::CATEGORIES;
 use wasm_bindgen::prelude::*;
@@ -54,6 +58,7 @@ fn describe(id: &str, e: &Effect) -> Json {
         ("fps", Json::Num(m.fps)),
         ("bg", Json::Str(m.bg.into())),
         ("actor", Json::Num(m.actor as f64)),
+        ("layers", Json::Arr(m.layers.iter().map(|l| Json::Str(l.name().into())).collect())),
     ]);
     // an act, in the few numbers the page reads: pose span, freezes, whether it hits a target, its box
     let act = match e.act.map(|f| f()) {
@@ -95,6 +100,8 @@ pub struct Live {
     frame: Frame,
     bg: Option<Vec<u32>>,
     rgba: Vec<u8>,
+    /// The layers shown put together; None: the one sheet.
+    show: Option<&'static [Layer]>,
 }
 
 #[wasm_bindgen]
@@ -103,7 +110,7 @@ impl Live {
     #[wasm_bindgen(constructor)]
     pub fn new(id: &str, w: usize, h: usize) -> Result<Live, JsError> {
         let effect = effect(id)?;
-        Ok(Live { effect, inst: Inst::Fx(create_fx(effect, &Opts::new())), frame: create_frame(w, h, 0, 0), bg: None, rgba: vec![0; w * h * 4] })
+        Ok(Live { effect, inst: Inst::Fx(create_fx(effect, &Opts::new())), frame: create_frame(w, h, 0, 0), bg: None, rgba: vec![0; w * h * 4], show: None })
     }
     /// Start over with these options (`createAct` when `acted`, else `createFx`).
     pub fn start(&mut self, acted: bool, options: &str) -> Result<(), JsError> {
@@ -114,6 +121,23 @@ impl Live {
     /// The backdrop behind it: a `BACKDROPS` kind with its floor at `ground`, or "none".
     pub fn backdrop(&mut self, kind: &str, ground: f64) {
         self.bg = (kind != "none").then(|| backdrop(kind, self.frame.w, self.frame.h, ground));
+    }
+    /// What to show: "sheet" (the one sheet), "layered" (every layer put together) or a layer's name.
+    pub fn view(&mut self, view: &str) -> Result<(), JsError> {
+        let all: &'static [Layer] = &Layer::ALL;
+        self.show = match view {
+            "sheet" => None,
+            "layered" => Some(all),
+            _ => match all.iter().position(|l| l.name() == view) {
+                Some(i) => Some(&all[i..=i]),
+                None => return Err(JsError::new(&format!("no view {view}"))),
+            },
+        };
+        let (w, h) = (self.frame.w, self.frame.h);
+        if self.show.is_some() != self.frame.is_split() {
+            self.frame = if self.show.is_some() { create_split_frame(w, h, 0, 0) } else { create_frame(w, h, 0, 0) };
+        }
+        Ok(())
     }
     pub fn update(&mut self, dt: f64) {
         match &mut self.inst {
@@ -154,7 +178,7 @@ impl Live {
         match &mut self.inst {
             Inst::Act(a) => a.draw(f, ActDraw::default()),
             Inst::Fx(i) => {
-                i.draw(f, Some(Layer::Back));
+                i.draw(f, Some(Pass::Back));
                 let m = &self.effect.meta;
                 if m.actor != 0 && actor {
                     let t = if m.loop_ { i.t() % m.duration } else { js::min(i.t(), m.duration) };
@@ -164,10 +188,14 @@ impl Live {
                     p.place(i.options.num_or("x", 0.0), i.options.num_or("y", 0.0), i.options.flag("flip"), 0.0);
                     draw_actor(&mut p, &who, a);
                 }
-                i.draw(f, Some(Layer::Front));
+                i.draw(f, Some(Pass::Front));
             }
         }
-        composite(&self.frame, &mut self.rgba, self.bg.as_deref().map_or(Bg::None, Bg::Buf), 1.0);
+        let bg = self.bg.as_deref().map_or(Bg::None, Bg::Buf);
+        match self.show {
+            Some(show) => composite_layers(&self.frame, &mut self.rgba, bg, show),
+            None => composite(&self.frame, &mut self.rgba, bg, 1.0),
+        };
     }
     /// Where the RGBA buffer is in wasm memory.
     pub fn pixels_ptr(&self) -> *const u8 {
@@ -194,4 +222,18 @@ pub fn sheet_frames(id: &str, options: &str) -> Result<Vec<u8>, JsError> {
         composite(&frame, px, Bg::None, 1.0);
     }
     Ok(out)
+}
+
+/// The frames of a sprite sheet per layer, the way `pixelfx render --sheet` bakes them: for each of
+/// `meta.layers` in order, its `n` frames back to back as straight-alpha RGBA (light opaque where lit).
+#[wasm_bindgen]
+pub fn layer_frames(id: &str, options: &str) -> Result<Vec<u8>, JsError> {
+    let bake = Bake::new(effect(id)?, &RenderOpts { options: Some(opts(options)?), ..RenderOpts::default() });
+    let mut per: Vec<Vec<u8>> = vec![Vec::new(); bake.layers().len()];
+    for frame in bake {
+        for (all, rgba) in per.iter_mut().zip(frame) {
+            all.extend_from_slice(&rgba);
+        }
+    }
+    Ok(per.concat())
 }

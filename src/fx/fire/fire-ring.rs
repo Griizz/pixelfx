@@ -24,6 +24,7 @@ pub static EFFECT: Effect = Effect {
             "reach": 92,
             "seed": 6
         }"##,
+        layers: &[Layer::Back, Layer::Base, Layer::Front, Layer::Light],
         ..Meta::DEFAULT
     },
     create: Some(create),
@@ -291,7 +292,7 @@ impl Sim for FireRing {
         self.scorch(p);
         self.ring(p, true);
         self.flames(p, true);
-        sim_draw(p, &mut self.ps, &self.h, Some(Layer::Back));
+        sim_draw(p, &mut self.ps, &self.h, Some(Pass::Back));
         // light on the floor running with the front
         let t = self.t;
         let fr = self.front(t);
@@ -306,7 +307,7 @@ impl Sim for FireRing {
     fn draw(&mut self, p: &mut Painter, _t: f64, _o: &Opts) {
         self.ring(p, false);
         self.flames(p, false);
-        sim_draw(p, &mut self.ps, &self.h, Some(Layer::Front));
+        sim_draw(p, &mut self.ps, &self.h, Some(Pass::Front));
         let (t, h, glow) = (self.t, &self.h, self.glow);
         // the charge glowing at the feet, then the white flash as it goes
         if t < CHARGE {

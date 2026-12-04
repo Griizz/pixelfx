@@ -69,9 +69,15 @@ rebuild (or reinstall) after changing one. ffmpeg is optional, for GIF and MP4 p
 pixelfx render ice/frost-nova --sheet
 ```
 
-That writes a transparent PNG of every frame in a grid and an Aseprite-style JSON (frame rects, durations, and
-`meta.pixelfx` with fps, loop, columns and the pivot). Phaser's atlas loader and the Aseprite importers for Godot
-and Unity read it. `pixelfx sheets` exports the whole library to `sheets/`.
+That writes a transparent sprite sheet per layer, all on one frame grid: `frost-nova.back.png` (scorch, stains,
+shadows), `.base.png` (the effect), `.front.png` (smoke, dust, sparks) and `.light.png` (glow), only the ones the
+effect uses, plus an Aseprite-style `frost-nova.json` (frame rects, durations, and `meta.pixelfx` with fps, loop,
+columns, the pivot and `layers`). Draw every effect's `back` before your characters, every `base` after them, then
+every `front`, then every `light` with additive blending. Phaser's atlas loader and the Aseprite importers for Godot
+and Unity read the JSON; point them at each layer's image. `layers.png` shows the layers apart and put together.
+
+For simpler games one sheet is enough: `--flat` bakes everything into `frost-nova.png` (glow as color with alpha).
+`pixelfx sheets` exports the whole library to `sheets/` (`--flat` there too).
 
 Any effect takes a `palette` (a dark-to-bright ramp of hex colors), so a fire can burn blue and a heal can glow
 pink without touching its code:
@@ -99,9 +105,9 @@ let mut fx = create_fx(pixelfx::fx::get("ice/frost-nova").unwrap(), &o);
 // every tick
 fx.update(dt);
 clear_frame(&mut frame);
-fx.draw(&mut frame, Some(Layer::Back));                  // behind characters
+fx.draw(&mut frame, Some(Pass::Back));                  // behind characters
 draw_characters(&mut frame);
-fx.draw(&mut frame, Some(Layer::Front));
+fx.draw(&mut frame, Some(Pass::Front));
 composite(&frame, &mut rgba, Bg::Flat(background), 1.0); // color, then light added on top
 // upload rgba as a texture, scaled up with nearest-neighbour filtering
 ```

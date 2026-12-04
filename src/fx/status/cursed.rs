@@ -20,6 +20,7 @@ pub static EFFECT: Effect = Effect {
         bg: "ground",
         actor: 2,
         options: r##"{ "palette": ["#0c0612", "#1f0f2e", "#3a1a55", "#5e2a85", "#8a3fc0", "#b86ef0", "#e0b0ff", "#ffffff"], "seed": 9 }"##,
+        layers: &[Layer::Back, Layer::Base, Layer::Front, Layer::Light],
         ..Meta::DEFAULT
     },
     draw: Some(draw),
@@ -139,6 +140,7 @@ pub fn draw_back(p: &mut Painter, t: f64, o: &Opts) {
         }
         0
     });
+    p.on(Layer::Front);
     trails(p, &c, a, &s, t, o.num("seed"), false);
 }
 
@@ -182,8 +184,10 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
         }
         p.glow(a.x + (e.x0 + e.x1 + 1.0) / 2.0, a.y + (e.y0 + e.y1 + 1.0) / 2.0, 5.0, c[5], 0.4);
     }
+    p.on(Layer::Front);
     trails(p, &c, a, &s, t, seed, true);
     // the skull glitches in, hangs there bobbing, and glitches out
+    p.on(Layer::Base);
     if t >= IN && t < GONE {
         let glitch = if t < HOLD {
             1.0 - (t - IN) / (HOLD - IN)
