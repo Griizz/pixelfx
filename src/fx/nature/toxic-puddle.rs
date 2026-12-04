@@ -1,0 +1,274 @@
+use crate::core::js;
+use crate::core::*;
+
+const D: f64 = 4.0;
+
+pub static EFFECT: Effect = Effect {
+    meta: Meta {
+        name: "Toxic puddle",
+        desc: "Black tar lit from inside by chartreuse veins and a glowing rim, an oily sheen drifting on it; glossy bubbles dome, stretch and pop, vapour curls up in fraying ribbons.",
+        tags: &["nature", "poison", "toxic", "sludge", "tar", "puddle", "hazard", "ground", "loop"],
+        size: [176.0, 100.0],
+        origin: [88.0, 86.0],
+        duration: D,
+        loop_: true,
+        fps: 30.0,
+        bg: "ground",
+        options: r##"{
+            "palette": ["#06070a", "#0c100c", "#141a10", "#1e2814", "#2e3c18", "#5a7a1c", "#a6d42a", "#ecff86"],
+            "sheen": ["#2a1648", "#5a2e8e", "#1e7a86", "#6adccc"],
+            "width": 42,
+            "seed": 2
+        }"##,
+        ..Meta::DEFAULT
+    },
+    draw: Some(draw),
+    draw_back: Some(draw_back),
+    ..Effect::EMPTY
+};
+
+// the surface height above the floor at x: a heavy lens of tar, slow swells rolling through it
+fn surf(x: f64, w: f64, t: f64) -> f64 {
+    let d = js::min(1.0, x.abs() / w);
+    let ph = (TAU * t) / D;
+    let lens = (1.0 - d * d).sqrt() * 6.6 + if d > 0.8 { 1.6 * smooth(0.8, 0.9, d) } else { 0.0 };
+    let swell = js::pow(js::max(0.0, js::sin(x * 0.09 - ph)), 6.0) * 1.2 + js::pow(js::max(0.0, js::sin(x * 0.06 + ph * 2.0 + 1.0)), 8.0) * 0.9;
+    -js::round(lens + swell * (1.0 - d))
+}
+
+// the pool
+fn pool(p: &mut Painter, c: &[u32], sh: &[u32], w: f64, t: f64, seed: f64) {
+    let ph = t / D;
+    let mut x = (-w - 1.0).floor();
+    while x <= (w + 1.0).ceil() {
+        let d = (x + 0.5).abs() / w;
+        if d > 1.03 {
+            x += 1.0;
+            continue;
+        }
+        let top = surf(x + 0.5, w, t);
+        let oil = 0.6 * tile_noise(x * 0.08, ph * 4.0, 0.0, 4.0, seed) + 0.6 * tile_noise(x * 0.11 - ph * 4.0, 1.0, 4.0, 0.0, seed + 1.0);
+        let hue = tile_noise(x * 0.05, ph * 2.0 + 7.0, 0.0, 2.0, seed + 3.0);
+        let mut y = top;
+        while y <= 2.0 {
+            if (y == 2.0 && d > 0.75) || (y == 1.0 && d > 0.9) {
+                y += 1.0;
+                continue;
+            }
+            let col;
+            if d > 0.93 && y <= 0.0 {
+                col = if y == top { c[7] } else { c[6] };
+            } else if y == top {
+                // the skin catches light along its top
+                let glint = ((((x * 0.07 - ph * 3.0) % 1.0 + 1.0) % 1.0) - 0.5).abs() < 0.012 || rand!(x, (t * 10.0).floor()) < 0.015;
+                col = if glint {
+                    WHITE
+                } else if oil > 0.55 {
+                    if hue > 0.0 {
+                        sh[3]
+                    } else {
+                        sh[2]
+                    }
+                } else if oil > 0.15 {
+                    if hue > 0.0 {
+                        sh[1]
+                    } else {
+                        c[5]
+                    }
+                } else {
+                    c[5]
+                };
+                if glint {
+                    p.light(x, y, c[7], 0.5);
+                }
+            } else if y == top + 1.0 {
+                col = if oil > 0.4 { sh[0] } else { c[3] };
+            } else if y >= 1.0 {
+                col = c[0];
+            } else {
+                // cracks of light under the crust
+                let pulse = 0.5 + 0.5 * js::sin((TAU * t) / D + x * 0.03);
+                let v = (tile_noise(x * 0.09, y * 0.75 + ph * 4.0, 0.0, 4.0, seed + 7.0) + 0.2 * js::sin((TAU * t * 2.0) / D + x * 0.15)).abs();
+                let ww = 0.6 + 0.6 * pulse;
+                col = if v < 0.035 * ww {
+                    c[7]
+                } else if v < 0.08 * ww {
+                    c[6]
+                } else if v < 0.14 * ww {
+                    c[4]
+                } else {
+                    c[1]
+                };
+                if v < 0.08 * ww {
+                    p.light(x, y, c[6], 0.25 + 0.3 * pulse);
+                }
+            }
+            p.px(x, y, col);
+            y += 1.0;
+        }
+        if d > 0.9 && d <= 1.03 {
+            p.px(x, top - 1.0, c[1]);
+        }
+        x += 1.0;
+    }
+    // the glow bleeding out onto the floor at both lips
+    for s in [-1.0, 1.0] {
+        for k in 1..=6 {
+            let k = k as f64;
+            p.dot(s * (w + k), 0.0, if k < 3.0 { c[6] } else { c[5] }, 1.0 - k / 7.0);
+        }
+    }
+}
+
+// fat bubbles
+fn bubbles(p: &mut Painter, c: &[u32], sh: &[u32], w: f64, t: f64, seed: f64) {
+    cycle(t, D, 8, seed, |g: &Rng| g.range(2.4, 3.2), |age, l, r, _| {
+        let swell = r.range(1.0, 1.6);
+        let x = r.range(-0.7, 0.7) * w;
+        let rmax = r.range(4.5, 8.0);
+        let sy = surf(x, w, t) + 0.5;
+        if age < swell {
+            let k = age / swell;
+            let st = smooth(0.65, 1.0, k);
+            let gr = ease::out_cubic(js::min(1.0, k * 1.3));
+            let rx = rmax * gr * (1.0 - 0.18 * st);
+            let ry = rmax * gr * (1.0 + 0.5 * st);
+            let xx = js::round(x);
+            let yy = js::round(sy);
+            let inner = 0.35 + 0.65 * k;
+            let mut j = -ry.ceil() - 1.0;
+            while j <= 0.0 {
+                let mut i = -rx.ceil() - 1.0;
+                while i <= rx.ceil() + 1.0 {
+                    let dd = js::hypot(i / js::max(0.6, rx), j / js::max(0.6, ry));
+                    if dd <= 1.1 {
+                        let col = if dd > 0.9 {
+                            c[0]
+                        } else if dd < 0.55 * inner && j > -ry * 0.75 {
+                            if dd < 0.3 * inner {
+                                c[6]
+                            } else {
+                                c[5]
+                            }
+                        } else if dd < 0.8 * inner {
+                            c[4]
+                        } else if j < -ry * 0.5 {
+                            c[2]
+                        } else {
+                            c[3]
+                        };
+                        p.px(xx + i, yy + j, col);
+                    }
+                    i += 1.0;
+                }
+                j += 1.0;
+            }
+            // the gloss: a curved band of sheen on its upper left, a bright highlight
+            if rx > 1.8 {
+                let mut a = 3.5;
+                while a < 4.7 {
+                    p.px(xx + js::cos(a) * rx * 0.68, yy + js::sin(a) * ry * 0.68, if a < 3.9 { sh[3] } else if a < 4.3 { c[7] } else { sh[1] });
+                    a += 0.16;
+                }
+            }
+            if rx > 1.2 {
+                p.px(xx - js::round(rx * 0.35), yy - js::round(ry * 0.62), WHITE);
+                p.px(xx - js::round(rx * 0.35) + 1.0, yy - js::round(ry * 0.62), c[7]);
+            }
+            p.glow(x, sy - ry * 0.5, 7.0 + rx * 1.4, c[6], (0.2 + 0.35 * st) * gr);
+            return;
+        }
+        let e = age - swell;
+        // the pop: a ring rippling out flat across the tar, a flash of the light inside, spatter
+        if e < 0.3 {
+            let k = e / 0.3;
+            let rr = 2.0 + 14.0 * ease::out_cubic(k);
+            let mut a = 0.0;
+            while a < TAU {
+                let rx2 = x + js::cos(a) * rr;
+                let ry2 = sy + js::sin(a) * rr * 0.22;
+                if rx2.abs() < w * 0.95 {
+                    p.dot(rx2, ry2, if k < 0.4 { WHITE } else if k < 0.7 { c[7] } else { c[6] }, (1.0 - k) * 1.4);
+                }
+                a += 0.5 / rr;
+            }
+            p.glow_ring(x, sy, rr, 3.0, c[6], 0.35 * (1.0 - k));
+            if e < 0.1 {
+                p.glow(x, sy - 2.0, 18.0, c[6], 0.7 * (1.0 - e / 0.1));
+            }
+        }
+        for j in 0..7 {
+            let vx = (rand!(j, seed, js::round(x * 10.0)) - 0.5) * 80.0;
+            let vy = -45.0 - rand!(j, seed + 3.0, js::round(x * 10.0)) * 70.0;
+            let [dx, dy] = fly(x, sy - 2.0, vx, vy, e, 420.0, 0.0);
+            if dy < sy && e < 0.6 {
+                p.px(dx, dy, c[1]);
+                p.px(dx, dy - 1.0, if j & 1 != 0 { sh[3] } else { c[6] });
+            }
+        }
+        ribbon(p, c, x, sy - 2.0, e, l - swell, r, 0.9);
+    });
+}
+
+// vapour: a thin ribbon that curls up off the tar, then frays into wisps that wander apart and fade
+#[allow(clippy::too_many_arguments)]
+fn ribbon(p: &mut Painter, c: &[u32], x0: f64, y0: f64, age: f64, life: f64, r: &Rng, k: f64) {
+    let u = age / life;
+    let len = r.range(16.0, 26.0);
+    let rise = r.range(9.0, 14.0);
+    let amp = r.range(2.0, 4.5);
+    let w = r.range(0.18, 0.3);
+    let ph = r.range(0.0, TAU);
+    let head = rise * age;
+    let tail = js::max(0.0, head - len);
+    let fray = smooth(0.35, 0.85, u);
+    let fade = smooth(0.0, 0.12, u) * (1.0 - smooth(0.5, 1.0, u)) * k;
+    if fade < 0.02 {
+        return;
+    }
+    let grey = hex("#b4b8ae");
+    let n = if fray > 0.05 { 3 } else { 1 };
+    let mut h = tail;
+    while h <= head {
+        let s = (h - tail) / js::max(1.0, head - tail);
+        let cx = x0 + amp * js::sin(h * w + ph + age * 1.6) * (0.3 + s);
+        let y = y0 - h;
+        let a = fade * js::sin(PI * s) * 0.45;
+        // lit from below by the pool: green and bright low down, greying as it climbs and frays
+        let lit = js::max(0.0, 1.0 - h / 22.0) * (1.0 - 0.6 * fray);
+        let vap = mix(grey, c[6], 0.75 * lit);
+        for q in 0..n {
+            let qf = q as f64;
+            let off = if n == 1 { 0.0 } else { fray * s * (qf - 1.0) * 3.0 + fray * 2.5 * js::sin(h * (0.35 + qf * 0.17) + ph * (qf + 1.0) + age * 2.0) };
+            p.blend(cx + off, y, vap, a * (if n == 1 { 1.0 } else { 0.65 - 0.25 * fray }) * (0.8 + 0.4 * lit));
+        }
+        h += 0.5;
+    }
+}
+
+pub fn draw_back(p: &mut Painter, t: f64, o: &Opts) {
+    let c = fit(&o.ramp("palette"), 8);
+    let sh = fit(&o.ramp("sheen"), 4);
+    let w = o.num("width");
+    let pulse = 0.85 + 0.15 * js::sin((TAU * t * 2.0) / D);
+    // the light comes from inside the pool and its rim
+    p.glow(0.0, -3.0, w * 1.25, c[5], 0.22 * pulse);
+    p.glow(0.0, -10.0, w * 1.1, c[6], 0.1 * pulse);
+    for s in [-1.0, 1.0] {
+        p.glow(s * w, -1.0, 12.0, c[6], 0.35 * pulse);
+    }
+    pool(p, &c, &sh, w, t, o.num("seed"));
+}
+
+pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
+    let c = fit(&o.ramp("palette"), 8);
+    let sh = fit(&o.ramp("sheen"), 4);
+    let w = o.num("width");
+    let seed = o.num("seed");
+    bubbles(p, &c, &sh, w, t, seed * 7.0 + 1.0);
+    // a steady breath of vapour ribbons off the whole pool
+    cycle(t, D, 9, seed * 13.0 + 4.0, |g: &Rng| g.range(2.4, 3.4), |age, l, r, _| {
+        let x = r.range(-0.85, 0.85) * w;
+        ribbon(p, &c, x, surf(x, w, t) - 1.0, age, l, r, 0.75);
+    });
+}

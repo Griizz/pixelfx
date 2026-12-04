@@ -1,0 +1,144 @@
+use crate::core::js;
+use crate::core::*;
+
+pub static EFFECT: Effect = Effect {
+    meta: Meta {
+        name: "Sunburst",
+        desc: "A white-hot core in a gold corona; long and short rays turn slowly round it, breathing, with glints running out along them that wink at the tips.",
+        tags: &["holy", "sun", "radiant", "rays", "light", "glow", "loop"],
+        size: [128.0, 128.0],
+        origin: [64.0, 64.0],
+        duration: D,
+        loop_: true,
+        fps: 30.0,
+        bg: "dark",
+        // palette: GOLD
+        options: r##"{ "palette": ["#3b1d2a", "#7a3a2c", "#c4652e", "#f0a040", "#ffd25e", "#fff0a0", "#fffbe0", "#ffffff"], "rays": 8, "seed": 3 }"##,
+        ..Meta::DEFAULT
+    },
+    draw: Some(draw),
+    ..Effect::EMPTY
+};
+
+const D: f64 = 4.0;
+const CORE: f64 = 4.5;
+const RING: f64 = 7.5;
+const R0: f64 = 9.0;
+fn frac(x: f64) -> f64 {
+    x - x.floor()
+}
+
+// one tapered ray from radius R0 out to R0 + L at angle a
+fn ray(p: &mut Painter, c: &[u32], a: f64, l: f64, w0: f64, k: f64) {
+    let ca = js::cos(a);
+    let sa = js::sin(a);
+    let x1 = ca * (R0 + l);
+    let y1 = sa * (R0 + l);
+    let pad = w0 + 1.0;
+    p.shade(js::min(0.0, x1) - pad, js::min(0.0, y1) - pad, js::max(0.0, x1) + pad, js::max(0.0, y1) + pad, |x, y, out| {
+        let along = x * ca + y * sa - R0;
+        let u = along / l;
+        if u < 0.0 || u > 1.0 {
+            return 0;
+        }
+        let across = (-x * sa + y * ca).abs();
+        let w = (w0 / 2.0) * (1.0 - u * 0.85) + 0.25;
+        if across > w {
+            return 0;
+        }
+        let spine = across < 0.5;
+        let rim = across > w - 0.6 && w > 0.9;
+        out.c = if spine {
+            if u < 0.4 {
+                WHITE
+            } else if u < 0.75 {
+                c[6]
+            } else {
+                c[5]
+            }
+        } else if rim && u > 0.15 {
+            c[3]
+        } else if u < 0.3 {
+            c[6]
+        } else if u < 0.62 {
+            c[5]
+        } else {
+            c[4]
+        };
+        out.a = if u < 0.72 { k } else { k * (1.0 - (u - 0.72) / 0.28) * 1.2 };
+        0
+    });
+    p.glow_line(ca * R0, sa * R0, ca * (R0 + l * 0.8), sa * (R0 + l * 0.8), 5.0, c[5], 0.16 * k);
+}
+
+pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
+    let c = fit(&o.ramp("palette"), 8);
+    let n = o.num("rays") * 2.0;
+    let rot = (t / D) * ((2.0 * TAU) / n);
+    p.glow(0.0, 0.0, 62.0, c[4], 0.3 + 0.06 * js::sin((t / D) * TAU * 2.0));
+    // fine threads of light between the rays
+    let mut i = 0.0;
+    while i < n {
+        let a = rot + ((i + 0.5) * TAU) / n;
+        let l = 14.0 + 6.0 * js::sin(a * 3.0 + (t / D) * TAU);
+        p.line(
+            js::cos(a) * (R0 + 1.0),
+            js::sin(a) * (R0 + 1.0),
+            js::cos(a) * (R0 + l),
+            js::sin(a) * (R0 + l),
+            |u: f64| if u < 0.3 { c[6] } else { c[5] },
+            |u: f64| 0.7 - u * 0.8,
+        );
+        i += 1.0;
+    }
+    // the rays, long and short by turns
+    let mut i = 0.0;
+    while i < n {
+        let a = rot + (i * TAU) / n;
+        let long = i % 2.0 == 0.0;
+        let breathe = 0.86 + 0.14 * js::sin(a * 3.0 - (t / D) * TAU * 2.0);
+        let l = (if long { 36.0 } else { 21.0 }) * breathe;
+        ray(p, &c, a, l, if long { 4.0 } else { 2.6 }, 1.0);
+        if long {
+            let g = frac((t / D) * 2.0 + (a * 3.0) / TAU);
+            let r = R0 + g * l;
+            if g < 0.9 {
+                p.px(js::cos(a) * r, js::sin(a) * r, WHITE);
+                p.glow(js::cos(a) * r, js::sin(a) * r, 5.0, c[6], 0.45 * (1.0 - g));
+            } else {
+                sparkle(p, js::cos(a) * (R0 + l), js::sin(a) * (R0 + l), 1.0 + 3.0 * js::sin(((g - 0.9) / 0.1) * PI), WHITE, c[6], 0.5);
+            }
+        }
+        i += 1.0;
+    }
+    // the corona and the core
+    p.shade(-RING - 2.0, -RING - 2.0, RING + 2.0, RING + 2.0, |x, y, _out| {
+        let d = js::hypot(x, y);
+        if d > RING {
+            return 0;
+        }
+        let flick = 0.5 + 0.5 * js::sin(js::atan2(y, x) * 5.0 + (t / D) * TAU * 3.0);
+        if d < CORE {
+            WHITE
+        } else if d < CORE + 1.5 {
+            if flick > 0.6 {
+                WHITE
+            } else {
+                c[6]
+            }
+        } else if flick > 0.5 {
+            c[5]
+        } else {
+            c[4]
+        }
+    });
+    p.glow(0.0, 0.0, 16.0, WHITE, 0.28);
+    // twinkles round it
+    cycle(t, D, 10, o.num("seed"), |g: &Rng| g.range(0.35, 0.7), |age, life, r, _| {
+        let a = r.range(0.0, TAU);
+        let d = r.range(16.0, 44.0);
+        let k = js::sin((age / life) * PI);
+        let arm = 1.0 + 2.4 * k * r.range(0.5, 1.0);
+        sparkle(p, js::cos(a) * d, js::sin(a) * d, arm, WHITE, c[5], 0.4 * k);
+    });
+}

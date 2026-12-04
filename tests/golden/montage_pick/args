@@ -1,0 +1,12 @@
+montage
+out/p.png
+--pick
+8
+--cols
+4
+--rows
+2
+--seconds
+1.5
+--bg
+dark

@@ -1,0 +1,9 @@
+render
+fire/torch
+--opts
+{"palette":["#102","#215","#43a","#8cf","#fff"]}
+--seed
+3
+--all
+--out
+out

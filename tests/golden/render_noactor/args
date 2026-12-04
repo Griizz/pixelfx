@@ -1,0 +1,9 @@
+render
+arcane/arcane-beam
+--no-actor
+--fps
+12
+--bg
+sky
+--out
+out

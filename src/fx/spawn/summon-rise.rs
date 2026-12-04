@@ -1,0 +1,729 @@
+// The rubble, dust, grit, embers and smoke recipe is adapted from Sprite Fusion's open-source explosion
+// (https://www.spritefusion.com/pixel-art-vfx/explosion), MIT License, Copyright (c) 2026 Hugo Duprez.
+use crate::core::js;
+use crate::core::*;
+use std::sync::LazyLock;
+
+const DUR: f64 = 4.6;
+
+pub static EFFECT: Effect = Effect {
+    meta: Meta {
+        name: "Summon rise",
+        desc: "A rune circle burns into the floor, the ground bursts, and a horned brute heaves up out of it through dust and rubble, lit from below, until its eyes flare.",
+        tags: &["spawn", "summon", "demon", "rise", "runes", "dust", "rubble", "ground", "one-shot"],
+        size: [176.0, 116.0],
+        origin: [88.0, 94.0],
+        duration: DUR,
+        loop_: false,
+        fps: 30.0,
+        bg: "ground",
+        options: r##"{
+            "palette": ["#1a0608", "#3d0c0c", "#7a1a10", "#c0381a", "#f06a1e", "#ffae3a", "#ffe08a", "#ffffff"],
+            "body": ["#060409", "#0e0913", "#170f1e", "#211628", "#2d2036"],
+            "horn": ["#0c080c", "#201820", "#352a32", "#4e3f48", "#6e5c64"],
+            "stone": ["#1a1424", "#2b2639", "#4a4263", "#6c6488", "#9a91b4"],
+            "seed": 9
+        }"##,
+        ..Meta::DEFAULT
+    },
+    create: Some(create),
+    ..Effect::EMPTY
+};
+
+const IGN: f64 = 0.5;
+const RUNES: f64 = 0.78;
+const BREAK: f64 = 1.05;
+const EYES: f64 = 2.3;
+const FADE: f64 = 3.4;
+const SY: f64 = 0.3;
+const R0: f64 = 36.0;
+const R1: f64 = 27.0;
+
+struct Beast {
+    w: usize,
+    h: usize,
+    part: Vec<u8>,
+    amb: Vec<f32>,
+    down: Vec<f32>,
+    rim: Vec<f32>,
+    crease: Vec<bool>,
+    outline: Vec<[f64; 2]>,
+    eyes: Vec<[f64; 2]>,
+    tusks: Vec<[f64; 2]>,
+    glints: [[f64; 2]; 2],
+}
+
+struct Raster {
+    w: usize,
+    h: usize,
+}
+impl Raster {
+    fn put(&self, cur: &mut [u8], x: f64, y: f64) {
+        let x = js::round(x);
+        let y = js::round(y);
+        if x >= 0.0 && y >= 0.0 && x < self.w as f64 && y < self.h as f64 {
+            cur[y as usize * self.w + x as usize] = 1;
+        }
+    }
+    fn ell(&self, cur: &mut [u8], cx: f64, cy: f64, rx: f64, ry: f64) {
+        let mut y = (cy - ry).floor();
+        while y <= (cy + ry).ceil() {
+            let mut x = (cx - rx).floor();
+            while x <= (cx + rx).ceil() {
+                let dx = (x + 0.5 - cx) / rx;
+                let dy = (y + 0.5 - cy) / ry;
+                if dx * dx + dy * dy <= 1.0 {
+                    self.put(cur, x, y);
+                }
+                x += 1.0;
+            }
+            y += 1.0;
+        }
+    }
+    fn stroke(&self, cur: &mut [u8], pts: &[[f64; 2]], r0: f64, r1: f64) {
+        let mut l = Vec::new();
+        let mut total = 0.0;
+        for i in 1..pts.len() {
+            let v = js::hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]);
+            l.push(v);
+            total += v;
+        }
+        let mut acc = 0.0;
+        for i in 1..pts.len() {
+            let n = (l[i - 1] * 3.0).ceil() + 1.0;
+            let mut j = 0.0;
+            while j <= n {
+                let u = j / n;
+                let r = r0 + (r1 - r0) * ((acc + l[i - 1] * u) / total);
+                self.ell(cur, pts[i - 1][0] + (pts[i][0] - pts[i - 1][0]) * u, pts[i - 1][1] + (pts[i][1] - pts[i - 1][1]) * u, r, r);
+                j += 1.0;
+            }
+            acc += l[i - 1];
+        }
+    }
+}
+
+fn beast() -> Beast {
+    const W: usize = 46;
+    const H: usize = 46;
+    const N: usize = W * H;
+    const C: f64 = 22.5;
+    let rs = Raster { w: W, h: H };
+    let mut parts: Vec<Vec<u8>> = (0..8).map(|_| vec![0u8; N]).collect();
+    // parts: 0 head, 1 horns, 2 arms, 3 shoulders, 4 chest, 5 waist, 6 legs, 7 tail
+    for s in [-1.0, 1.0] {
+        let x = |d: f64| C + s * d;
+        rs.stroke(&mut parts[1], &[[x(4.0), 11.0], [x(8.0), 8.0], [x(12.0), 6.5], [x(15.0), 4.0], [x(16.0), 1.5], [x(15.2), 0.0]], 2.3, 0.45);
+        rs.ell(&mut parts[3], x(10.0), 16.0, 7.0, 5.0);
+        rs.ell(&mut parts[3], x(8.5), 19.5, 5.5, 4.2);
+        rs.stroke(&mut parts[2], &[[x(14.5), 16.5], [x(17.5), 22.0], [x(18.5), 28.0]], 4.0, 3.2);
+        rs.stroke(&mut parts[2], &[[x(18.5), 28.0], [x(19.0), 33.0], [x(19.2), 36.5]], 3.4, 2.8);
+        rs.ell(&mut parts[2], x(19.2), 37.8, 3.0, 2.3);
+        rs.stroke(&mut parts[2], &[[x(17.2), 39.0], [x(16.6), 41.8]], 0.9, 0.4);
+        rs.stroke(&mut parts[2], &[[x(19.2), 39.5], [x(19.3), 42.6]], 0.9, 0.4);
+        rs.stroke(&mut parts[2], &[[x(21.2), 38.8], [x(22.0), 41.4]], 0.9, 0.4);
+        rs.stroke(&mut parts[6], &[[x(5.5), 31.0], [x(8.0), 37.0], [x(7.5), 42.0]], 4.0, 3.0);
+        rs.ell(&mut parts[6], x(8.5), 44.3, 4.2, 1.7);
+    }
+    rs.stroke(&mut parts[7], &[[C, 30.0], [C + 0.5, 36.0], [C + 2.5, 41.5], [C + 7.0, 44.6], [C + 12.5, 44.2], [C + 14.5, 42.5]], 2.3, 0.6);
+    rs.ell(&mut parts[4], C, 22.5, 8.2, 7.5);
+    rs.ell(&mut parts[5], C, 29.5, 6.2, 4.5);
+    rs.ell(&mut parts[0], C, 12.5, 5.2, 4.6);
+    rs.ell(&mut parts[0], C, 16.0, 4.2, 2.8);
+    let mut part = vec![0u8; N];
+    for i in 0..N {
+        for (k, pm) in parts.iter().enumerate() {
+            if pm[i] != 0 {
+                part[i] = k as u8 + 1;
+                break;
+            }
+        }
+    }
+    let on = |x: i64, y: i64| x >= 0 && y >= 0 && x < W as i64 && y < H as i64 && part[y as usize * W + x as usize] > 0;
+    let blur = |src: &[u8]| -> Vec<f32> {
+        let mut a: Vec<f32> = src.iter().map(|&v| v as f32).collect();
+        let mut b = vec![0f32; N];
+        for _ in 0..2 {
+            for y in 0..H as i64 {
+                for x in 0..W as i64 {
+                    let mut s = 0.0f64;
+                    for d in -2..=2i64 {
+                        s += if x + d >= 0 && x + d < W as i64 { a[(y * W as i64 + x + d) as usize] as f64 } else { 0.0 };
+                    }
+                    b[(y * W as i64 + x) as usize] = (s / 5.0) as f32;
+                }
+            }
+            for y in 0..H as i64 {
+                for x in 0..W as i64 {
+                    let mut s = 0.0f64;
+                    for d in -2..=2i64 {
+                        s += if y + d >= 0 && y + d < H as i64 { b[((y + d) * W as i64 + x) as usize] as f64 } else { 0.0 };
+                    }
+                    a[(y * W as i64 + x) as usize] = (s / 5.0) as f32;
+                }
+            }
+        }
+        a
+    };
+    let mut amb = vec![0f32; N];
+    let mut down = vec![0f32; N];
+    let mut rim = vec![0f32; N];
+    let mut crease = vec![false; N];
+    for (k, pm) in parts.iter().enumerate() {
+        let bl = blur(pm);
+        let at = |x: i64, y: i64| if x >= 0 && y >= 0 && x < W as i64 && y < H as i64 { bl[y as usize * W + x as usize] as f64 } else { 0.0 };
+        for y in 0..H as i64 {
+            for x in 0..W as i64 {
+                let i = y as usize * W + x as usize;
+                if part[i] as usize != k + 1 {
+                    continue;
+                }
+                let gx = at(x + 1, y) - at(x - 1, y);
+                let gy = at(x, y + 1) - at(x, y - 1);
+                let hg = js::hypot(gx, gy);
+                let g = if hg != 0.0 && !hg.is_nan() { hg } else { 1e-6 };
+                let ox = -gx / g;
+                let oy = -gy / g;
+                let e = clamp01(g / 0.28);
+                amb[i] = (0.42 + e * (0.4 * js::max(0.0, -oy) + 0.14 * js::max(0.0, -ox) - 0.3 * js::max(0.0, oy) - 0.08 * js::max(0.0, ox))) as f32;
+                down[i] = (e * js::max(0.0, oy) * (if (x as f64 + 0.5 - C).abs() < 7.0 && y > 27 { 0.3 } else { 1.0 })) as f32;
+                for [dx, dy] in [[1i64, 0i64], [-1, 0], [0, 1], [0, -1]] {
+                    if on(x + dx, y + dy) {
+                        let j = ((y + dy) * W as i64 + x + dx) as usize;
+                        if part[j] as usize > k + 1 {
+                            crease[i] = true;
+                        }
+                    }
+                }
+            }
+        }
+    }
+    for y in 0..H as i64 {
+        for x in 0..W as i64 {
+            if !on(x, y) {
+                continue;
+            }
+            let k = if !on(x, y + 1) {
+                1.0
+            } else if !on(x, y + 2) {
+                0.5
+            } else {
+                0.0
+            };
+            rim[y as usize * W + x as usize] = (if (x as f64 + 0.5 - C).abs() < 7.0 && y > 27 { k * 0.3 } else { k }) as f32;
+        }
+    }
+    let mut outline = Vec::new();
+    for y in -1..=H as i64 {
+        for x in -1..=W as i64 {
+            if !on(x, y) && (on(x - 1, y) || on(x + 1, y) || on(x, y - 1) || on(x, y + 1)) {
+                outline.push([x as f64, y as f64]);
+            }
+        }
+    }
+    let mut eyes = Vec::new();
+    let mut tusks = Vec::new();
+    for s in [-1.0, 1.0] {
+        eyes.push([js::round(C + s * 2.2 - 0.5), 12.0]);
+        eyes.push([js::round(C + s * 3.2 - 0.5), 12.0]);
+        tusks.push([js::round(C + s * 3.4 - 0.5), 16.0]);
+        tusks.push([js::round(C + s * 3.6 - 0.5), 15.0]);
+    }
+    let (wf, hf) = (W as f64, H as f64);
+    Beast {
+        w: W,
+        h: H,
+        part,
+        amb,
+        down,
+        rim,
+        crease,
+        outline,
+        eyes,
+        tusks,
+        glints: [[js::round(C - 2.7 - 0.5) - wf / 2.0, 12.0 - hf], [js::round(C + 2.7 - 0.5) - wf / 2.0, 12.0 - hf]],
+    }
+}
+static BEAST: LazyLock<Beast> = LazyLock::new(beast);
+
+type Glyph = &'static [&'static [[f64; 2]]];
+const GLYPHS: [Glyph; 6] = [
+    &[&[[0.0, -2.0], [0.0, 2.0]], &[[-1.5, -1.0], [1.5, 1.0]]],
+    &[&[[-1.5, 2.0], [0.0, -2.0], [1.5, 2.0]], &[[-0.8, 0.4], [0.8, 0.4]]],
+    &[&[[-1.5, -2.0], [-1.5, 2.0], [1.5, 2.0]], &[[0.0, -2.0], [1.5, -0.5]]],
+    &[&[[0.0, -2.0], [0.0, 2.0]], &[[0.0, -2.0], [1.6, -0.6], [0.0, 0.6]]],
+    &[&[[-1.5, -2.0], [1.5, 2.0]], &[[1.5, -2.0], [-1.5, 2.0]], &[[-1.5, 0.0], [1.5, 0.0]]],
+    &[&[[-1.4, -2.0], [1.4, -2.0], [-1.4, 2.0], [1.4, 2.0]]],
+];
+
+struct Rune {
+    a: f64,
+    g: Glyph,
+}
+
+struct Summon {
+    c: Vec<u32>,
+    sh: Vec<u32>,
+    hr: Vec<u32>,
+    st: Vec<u32>,
+    dust: u32,
+    soot: u32,
+    rub: Vec<u32>,
+    r: Rng,
+    ps: Particles,
+    rocks: Bits,
+    dusted: Vec<bool>,
+    lights: Lights,
+    runes: Vec<Rune>,
+    cracks: Vec<Vec<[f64; 2]>>,
+    t: f64,
+    done: [bool; 5],
+}
+
+pub fn create(o: &Opts) -> Box<dyn Sim> {
+    let c = fit(&o.ramp("palette"), 8);
+    let sh = fit(&o.ramp("body"), 5);
+    let hr = fit(&o.ramp("horn"), 5);
+    let st = fit(&o.ramp("stone"), 5);
+    let dust = mix(st[2], hex("#7a6c78"), 0.45);
+    let r = Rng::new(o.num("seed"));
+    let ps = Particles::new(ParticlesOpts { rng: Some(r.clone()), ground: Some(Box::new(|_| 0.0)), sparks: Some(vec![c[6], c[5], c[4], c[3]]), ..Default::default() });
+    let rub = vec![st[0], st[1], mix(st[2], c[2], 0.3), mix(st[3], c[4], 0.3), mix(st[4], c[5], 0.35)];
+    let rocks = Bits::new(BitsOpts { ground: Some(Box::new(|_| 0.0)) });
+    let runes = (0..12).map(|i| Rune { a: (i as f64 / 12.0) * TAU + 0.13, g: GLYPHS[(i * 5 + 2) % GLYPHS.len()] }).collect();
+    let mut cracks = Vec::new();
+    for i in 0..7 {
+        let mut a = (i as f64 / 7.0) * TAU + r.range(-0.25, 0.25);
+        let mut rr = 3.0;
+        let mut pts = vec![[0.0, 0.0]];
+        let len = r.range(R1 * 0.6, R1 * 1.05);
+        while rr < len {
+            rr += r.range(2.0, 4.0);
+            a += r.range(-0.3, 0.3);
+            pts.push([js::cos(a) * rr, js::sin(a) * rr * SY]);
+        }
+        cracks.push(pts);
+    }
+    Box::new(Summon { c, sh, hr, st, dust, soot: hex("#2a1e2a"), rub, r, ps, rocks, dusted: Vec::new(), lights: Lights::new(), runes, cracks, t: 0.0, done: [false; 5] })
+}
+
+fn rise(t: f64) -> f64 {
+    if t < BREAK {
+        return 0.0;
+    }
+    let a = ease::out_cubic(clamp01((t - BREAK) / 0.4)) * 0.56;
+    let sag = 0.04 * js::sin(PI * clamp01((t - BREAK - 0.42) / 0.3));
+    let b = ease::out_back_s(clamp01((t - BREAK - 0.62) / 0.45), 1.4) * 0.44;
+    a - sag + b
+}
+fn heat(t: f64) -> f64 {
+    smooth(0.0, IGN, t)
+        * (1.0 - smooth(FADE, FADE + 0.8, t))
+        * (1.0 - 0.25 * smooth(EYES + 0.2, EYES + 0.9, t))
+        * (0.85 + 0.15 * noise(t * 9.0, 3.0) + 0.5 * js::exp(-js::pow(t - BREAK, 2.0) / 0.02) + 0.3 * js::exp(-js::pow(t - EYES, 2.0) / 0.01))
+}
+
+impl Summon {
+    fn once(&mut self, k: usize, at: f64) -> bool {
+        if !self.done[k] && self.t >= at {
+            self.done[k] = true;
+            true
+        } else {
+            false
+        }
+    }
+    fn top_edge(&self) -> Vec<[f64; 2]> {
+        let bs = &*BEAST;
+        let off = bs.h as f64 * (1.0 - rise(self.t));
+        let mut pts = Vec::new();
+        for x in 0..bs.w {
+            for y in 0..bs.h {
+                if bs.part[y * bs.w + x] != 0 {
+                    let ly = y as f64 - bs.h as f64 + off;
+                    if ly < 0.0 {
+                        pts.push([x as f64 - bs.w as f64 / 2.0, ly]);
+                    }
+                    break;
+                }
+            }
+        }
+        pts
+    }
+}
+
+impl Sim for Summon {
+    fn update(&mut self, dt: f64, _o: &Opts) {
+        self.t += dt;
+        let t = self.t;
+        let bs = &*BEAST;
+        let h = heat(t);
+        {
+            let (c, st, r) = (&self.c, &self.st, &self.r);
+            let dust = self.dust;
+            let left = |a: f64, b: f64| js::max(0.05, js::min(r.range(a, b), DUR - 0.1 - t));
+            let ps = &mut self.ps;
+            if t < IGN {
+                let ph = (t / IGN) * PI;
+                for s in [-1.0, 1.0] {
+                    let a = PI / 2.0 + s * ph;
+                    let y = js::sin(a) * R0 * SY;
+                    if r.chance(0.5) {
+                        if y < -0.5 {
+                            ps.spawn(P::SPARK, js::cos(a) * R0, y, r.range(-40.0, 40.0), -r.range(40.0, 130.0), r.range(0.2, 0.45), WHITE, 1.0, 0.0, 0);
+                        } else {
+                            ps.spawn(P::EMBER, js::cos(a) * R0, y, r.range(-20.0, 20.0), -r.range(30.0, 70.0), r.range(0.3, 0.6), c[6], 1.4, 0.0, 0);
+                        }
+                    }
+                }
+            }
+            if t > 0.2 && t < FADE + 0.6 && r.chance(0.2 * h) {
+                let a = r.range(0.0, TAU);
+                let rr = r.pick(&[R0, R1, R0]);
+                ps.spawn(P::EMBER, js::cos(a) * rr, js::sin(a) * rr * SY, r.range(-10.0, 10.0), -r.range(20.0, 50.0), left(0.8, 1.6), c[5], r.range(1.0, 1.8), 0.0, 0);
+            }
+            if t > 0.15 && r.chance(0.4 * js::min(1.0, h)) {
+                let a = r.range(0.0, TAU);
+                let rr = if r.chance(0.7) { R0 } else { R1 };
+                if if t < IGN { (((a - PI / 2.0 + PI * 3.0) % TAU) - PI).abs() < (t / IGN) * PI } else { true } {
+                    ps.spawn(P::FIRE, js::cos(a) * rr, js::sin(a) * rr * SY - 0.5, r.range(-4.0, 4.0), -r.range(6.0, 16.0), r.range(0.18, 0.4), 0, r.range(0.8, 1.6) * js::min(1.0, h), 0.0, if r.chance(0.25) { PF::SMOKES } else { 0 });
+                }
+            }
+            if t > 0.3 && t < FADE + 0.4 && r.chance(0.05 * h) {
+                let a = r.range(0.0, TAU);
+                ps.spawn(P::SMOKE, js::cos(a) * R0 * 0.9, js::sin(a) * R0 * SY - 1.0, r.range(-4.0, 4.0), -r.range(12.0, 24.0), left(1.4, 2.2), 0, r.range(2.2, 3.4), 0.0, 0);
+            }
+            if !self.done[0] && t >= IGN {
+                self.done[0] = true;
+                self.lights.add(0.0, -4.0, 60.0, c[4], 0.55, 0.5);
+            }
+            if !self.done[1] && t >= RUNES {
+                self.done[1] = true;
+                self.lights.add(0.0, -4.0, 50.0, c[5], 0.5, 0.35);
+            }
+            if t > RUNES && t < BREAK && r.chance(0.35) {
+                ps.spawn(P::GRIT, r.range(-R1, R1), -0.5, r.range(-20.0, 20.0), -r.range(40.0, 120.0), r.range(0.5, 0.9), r.pick(&[st[2], st[3], st[4]]), 1.0, 0.0, 0);
+            }
+            if t > RUNES && t < BREAK && r.chance(0.1) {
+                ps.spawn(P::DUST, r.range(-R1, R1), -1.0, r.range(-12.0, 12.0), -r.range(4.0, 12.0), r.range(0.4, 0.7), dust, r.range(1.5, 2.5), 0.0, 0);
+            }
+        }
+        if self.once(2, BREAK) {
+            let (c, st, r, dust) = (&self.c, &self.st, &self.r, self.dust);
+            self.lights.add(0.0, -18.0, 64.0, c[4], 0.9, 0.6);
+            self.lights.add(0.0, -8.0, 26.0, c[6], 0.8, 0.14);
+            for _ in 0..18 {
+                self.rocks.add(Bit {
+                    kind: B::CHUNK,
+                    x: r.range(-14.0, 14.0),
+                    y: -2.0,
+                    vx: r.range(-75.0, 75.0),
+                    vy: -r.range(170.0, 320.0),
+                    g: 1.0,
+                    drag: 0.7,
+                    bounce: 0.32,
+                    life: r.range(1.6, 2.4),
+                    a: r.range(0.0, TAU),
+                    va: r.range(-14.0, 14.0),
+                    s: r.range(1.3, 3.0),
+                    ramp: Some(self.rub.clone()),
+                    ..Bit::default()
+                });
+                self.dusted.push(false);
+            }
+            for _ in 0..60 {
+                let u = r.range(-1.0, 1.0);
+                let a = -PI / 2.0 + u * 0.7;
+                let sp = r.range(80.0, 230.0) * (1.0 - 0.4 * u.abs());
+                self.ps.spawn(P::GRIT, u * 10.0, -1.0, js::cos(a) * sp, js::sin(a) * sp, r.range(1.0, 1.8), r.pick(&[st[2], st[3], st[3], st[4]]), if r.chance(0.4) { 2.0 } else { 1.0 }, 0.0, 0);
+            }
+            for _ in 0..12 {
+                let s = r.sign();
+                self.ps.spawn(P::SMOKE, s * r.range(2.0, 14.0), -r.range(1.0, 5.0), s * r.range(35.0, 100.0), -r.range(4.0, 24.0), r.range(1.2, 2.0), dust, r.range(3.5, 6.0), r.range(0.0, 0.1), PF::BIG);
+            }
+            for _ in 0..4 {
+                let s = r.sign();
+                self.ps.spawn(P::SMOKE, s * r.range(10.0, 18.0), -r.range(2.0, 8.0), s * r.range(10.0, 30.0), -r.range(40.0, 90.0), r.range(1.4, 2.2), dust, r.range(4.0, 6.5), r.range(0.0, 0.12), PF::BIG);
+            }
+            for _ in 0..24 {
+                let a = -PI / 2.0 + r.range(-1.1, 1.1);
+                let sp = r.range(150.0, 360.0);
+                self.ps.spawn(P::SPARK, r.range(-6.0, 6.0), -2.0, js::cos(a) * sp, js::sin(a) * sp, r.range(0.25, 0.65), WHITE, 1.0, 0.0, 0);
+            }
+        }
+        let rv = rise(t) - rise(t - dt);
+        if t > BREAK && t < BREAK + 1.2 && rv > 0.0 {
+            if self.r.chance(js::min(0.9, rv * 140.0)) {
+                let e = self.top_edge();
+                if !e.is_empty() {
+                    let (st, r) = (&self.st, &self.r);
+                    let [x, y] = r.pick(&e);
+                    self.ps.spawn(P::GRIT, x, y, r.range(-25.0, 25.0), -r.range(10.0, 60.0), r.range(0.8, 1.4), r.pick(&[st[2], st[3], st[4]]), if r.chance(0.3) { 2.0 } else { 1.0 }, 0.0, 0);
+                }
+            }
+            let r = &self.r;
+            if r.chance(js::min(0.8, rv * 70.0)) {
+                let s = r.sign();
+                self.ps.spawn(P::SMOKE, s * r.range(10.0, 22.0), -r.range(1.0, 4.0), s * r.range(30.0, 80.0), -r.range(2.0, 12.0), r.range(1.0, 1.8), self.dust, r.range(3.0, 5.5), 0.0, PF::BIG);
+            }
+        }
+        if self.once(3, BREAK + 0.64) {
+            let (c, r) = (&self.c, &self.r);
+            self.lights.add(0.0, -10.0, 56.0, c[4], 0.6, 0.4);
+            for _ in 0..8 {
+                self.rocks.add(Bit {
+                    kind: B::CHUNK,
+                    x: r.sign() * r.range(10.0, 22.0),
+                    y: -2.0,
+                    vx: r.sign() * r.range(25.0, 70.0),
+                    vy: -r.range(90.0, 180.0),
+                    g: 1.0,
+                    drag: 0.7,
+                    bounce: 0.3,
+                    life: r.range(1.2, 1.8),
+                    a: r.range(0.0, TAU),
+                    va: r.range(-12.0, 12.0),
+                    s: r.range(1.2, 2.4),
+                    ramp: Some(self.rub.clone()),
+                    ..Bit::default()
+                });
+                self.dusted.push(false);
+            }
+        }
+        if self.once(4, EYES) {
+            let (c, r) = (&self.c, &self.r);
+            for [ex, ey] in bs.glints {
+                self.lights.add(ex, ey, 14.0, c[6], 0.7, 0.3);
+                for _ in 0..5 {
+                    self.ps.spawn(P::SPARK, ex, ey, r.range(-90.0, 90.0), r.range(-90.0, 20.0), r.range(0.15, 0.35), WHITE, 1.0, 0.0, 0);
+                }
+            }
+            for _ in 0..10 {
+                let s = r.sign();
+                self.ps.spawn(P::DUST, s * r.range(8.0, 20.0), -1.0, s * r.range(30.0, 80.0), -r.range(3.0, 10.0), r.range(0.4, 0.8), self.dust, r.range(1.5, 3.0), 0.0, 0);
+            }
+        }
+        let (c, r) = (&self.c, &self.r);
+        let ps = &mut self.ps;
+        if t > FADE + 0.05 && t < FADE + 0.75 && r.chance(0.45) {
+            let x = r.int(4.0, bs.w as f64 - 5.0);
+            let y = r.int(2.0, bs.h as f64 - 4.0);
+            if bs.part[y as usize * bs.w + x as usize] != 0 {
+                let left = |a: f64, b: f64| js::max(0.05, js::min(r.range(a, b), DUR - 0.1 - t));
+                let lx = x - bs.w as f64 / 2.0;
+                let ly = y - bs.h as f64;
+                ps.spawn(P::SMOKE, lx, ly, r.range(-6.0, 6.0), -r.range(10.0, 26.0), left(0.9, 1.5), self.soot, r.range(2.0, 3.4), 0.0, 0);
+                if r.chance(0.3) {
+                    ps.spawn(P::EMBER, lx, ly, r.range(-10.0, 10.0), -r.range(15.0, 40.0), left(0.6, 1.2), c[4], 1.0, 0.0, 0);
+                }
+            }
+        }
+        // Bits.update drops exactly the bits whose life runs out this step: keep the per-rock `dusted` flags in step
+        let lives: Vec<bool> = self.rocks.list.iter().map(|b| b.life - dt > 0.0).collect();
+        let mut k = 0;
+        self.dusted.retain(|_| {
+            k += 1;
+            lives[k - 1]
+        });
+        self.rocks.update(dt);
+        for (b, d) in self.rocks.list.iter().zip(self.dusted.iter_mut()) {
+            if b.rest && !*d {
+                *d = true;
+                for _ in 0..2 {
+                    ps.spawn(P::DUST, b.x + r.range(-1.5, 1.5), -0.5, r.sign() * r.range(6.0, 30.0), -r.range(2.0, 12.0), r.range(0.3, 0.6), self.dust, r.range(1.2, 2.4), 0.0, 0);
+                }
+            }
+        }
+        ps.update(dt);
+        self.lights.update(dt);
+    }
+    fn has_draw_back(&self) -> bool {
+        true
+    }
+    fn draw_back(&mut self, p: &mut Painter, _t: f64, _o: &Opts) {
+        let (t, c) = (self.t, &self.c);
+        let h = heat(t);
+        if h <= 0.01 {
+            return;
+        }
+        p.glow(0.0, -2.0, 52.0, c[4], 0.28 * h);
+        p.glow(0.0, -22.0, 72.0, c[4], 0.1 * h);
+        p.glow(0.0, -1.0, 22.0, c[5], 0.2 * h);
+        let ck = smooth(RUNES, BREAK, t) * (1.0 - smooth(FADE, FADE + 0.7, t));
+        if ck > 0.0 {
+            for pts in &self.cracks {
+                let n = pts.len() as f64;
+                for i in 1..pts.len() {
+                    let u = i as f64 / n;
+                    if u > ck * 1.1 {
+                        break;
+                    }
+                    let cool = smooth(BREAK + 0.1, BREAK + 1.1, t);
+                    let ci = js::round(6.0 - u * 2.0 - cool * 2.6);
+                    p.line(pts[i - 1][0], pts[i - 1][1], pts[i][0], pts[i][1], c[clamp(ci, 2.0, 6.0) as usize], 1.0);
+                }
+            }
+        }
+        let n = 220;
+        let prog = clamp01(t / IGN) * PI;
+        for j in 0..n {
+            let a = (j as f64 / n as f64) * TAU;
+            let d = (((a - PI / 2.0 + PI * 3.0) % TAU) - PI).abs();
+            if d > prog {
+                continue;
+            }
+            let fresh = prog - d < 0.25 && t < IGN + 0.1;
+            let f = noise(a * 6.0 + t * 5.0, 4.0) * 0.5 + 0.5;
+            let k = h * (0.7 + 0.5 * f);
+            let ca = js::cos(a);
+            let sa = js::sin(a);
+            p.dot(ca * R0, sa * R0 * SY, if fresh { WHITE } else if k > 0.95 { c[6] } else if k > 0.6 { c[5] } else if k > 0.35 { c[4] } else { c[3] }, 1.0);
+            p.dot(ca * (R0 + 2.2), sa * (R0 + 2.2) * SY, if k > 0.8 { c[4] } else { c[3] }, 0.9);
+            if t > RUNES - 0.15 {
+                p.dot(ca * R1, sa * R1 * SY, if k > 0.9 { c[5] } else if k > 0.5 { c[4] } else { c[3] }, smooth(RUNES - 0.15, RUNES + 0.05, t));
+            }
+            if j % 11 == 0 {
+                p.glow(ca * R0, sa * R0 * SY, 9.0, c[4], 0.22 * k);
+            }
+        }
+        let rk = smooth(RUNES - 0.1, RUNES + 0.15, t);
+        if rk > 0.0 {
+            for rn in &self.runes {
+                let k = h * rk * (0.75 + 0.35 * noise(t * 4.0 + rn.a * 5.0, 8.0));
+                let mid = (R0 + R1) / 2.0 + 0.5;
+                let ta = [-js::sin(rn.a), js::cos(rn.a)];
+                let na = [js::cos(rn.a), js::sin(rn.a)];
+                let proj = |[u, v]: [f64; 2]| [na[0] * mid + ta[0] * u * 1.1 + na[0] * v, (na[1] * mid + ta[1] * u * 1.1 + na[1] * v) * SY];
+                for stroke in rn.g {
+                    for i in 1..stroke.len() {
+                        let [x0, y0] = proj(stroke[i - 1]);
+                        let [x1, y1] = proj(stroke[i]);
+                        p.line(x0, y0, x1, y1, if k > 0.9 { c[6] } else if k > 0.55 { c[5] } else { c[4] }, js::min(1.0, k * 1.5));
+                    }
+                }
+            }
+        }
+        let hole = smooth(BREAK - 0.05, BREAK + 0.15, t) * (1.0 - smooth(BREAK + 0.95, BREAK + 1.5, t));
+        if hole > 0.0 {
+            let hw = 15.0 * hole;
+            p.shade(-hw - 1.0, -1.0, hw + 1.0, 4.0, |x, y, out| {
+                let d = js::hypot(x / hw, (y - 0.5) / 3.2);
+                if d > 1.0 {
+                    return 0;
+                }
+                out.c = if d > 0.86 {
+                    c[4]
+                } else if d > 0.62 {
+                    c[1]
+                } else {
+                    c[0]
+                };
+                0
+            });
+            p.glow(0.0, 0.0, 24.0, c[5], 0.3 * hole * h);
+        }
+        self.ps.draw(p, Some(Layer::Back));
+    }
+    fn draw(&mut self, p: &mut Painter, _t: f64, _o: &Opts) {
+        let (t, c, sh, hr) = (self.t, &self.c, &self.sh, &self.hr);
+        let bs = &*BEAST;
+        let r = rise(t);
+        let off = bs.h as f64 * (1.0 - r);
+        let h = heat(t);
+        let fade = smooth(FADE + 0.1, FADE + 0.8, t);
+        if r > 0.0 {
+            let (w, hh) = (bs.w, bs.h);
+            let (wf, hf) = (w as f64, hh as f64);
+            let x0 = -wf / 2.0;
+            let oy = off - hf;
+            let k = js::min(1.0, h);
+            let gone = |x: f64, y: f64| fade > 0.0 && fade > 0.06 + 0.86 * (0.55 * (1.0 - y / hf) + 0.45 * rand!(x, y, 3));
+            for &[x, y] in &bs.outline {
+                if y + oy < 0.0 && !gone(x, js::min(hf - 1.0, js::max(0.0, y))) {
+                    p.px(x0 + x, y + oy, sh[0]);
+                }
+            }
+            for y in 0..hh {
+                let fy = y as f64;
+                let ly = fy + oy;
+                if ly >= 0.0 {
+                    break;
+                }
+                let up_rim = js::exp(ly / 17.0) * k;
+                let up_plane = js::exp(ly / 19.0) * k;
+                for x in 0..w {
+                    let fx = x as f64;
+                    let i = y * w + x;
+                    let pt = bs.part[i];
+                    if pt == 0 || gone(fx, fy) {
+                        continue;
+                    }
+                    let ramp = if pt == 2 { hr } else { sh };
+                    let a = bs.amb[i] as f64;
+                    let mut si = if bs.crease[i] {
+                        0
+                    } else if a > 0.74 {
+                        4
+                    } else if a > 0.56 {
+                        3
+                    } else if a > 0.36 {
+                        2
+                    } else {
+                        1
+                    };
+                    if pt == 2 && si > 0 {
+                        si = 4.min(si + if y < 3 { 2 } else { 1 });
+                    }
+                    let lr = bs.rim[i] as f64 * up_rim;
+                    let lp = bs.down[i] as f64 * up_plane * 0.6;
+                    let mut col = ramp[si];
+                    if lr > 0.7 {
+                        col = c[5];
+                    } else if lr > 0.48 {
+                        col = c[4];
+                    } else if lr > 0.3 || lp > 0.42 {
+                        col = c[3];
+                    } else if lr > 0.17 || lp > 0.26 {
+                        col = mix(c[2], ramp[si], 0.3);
+                    } else if lr > 0.08 || lp > 0.12 {
+                        col = mix(ramp[si], c[1], 0.6);
+                    }
+                    p.px(x0 + fx, ly, col);
+                }
+            }
+            for &[x, y] in &bs.tusks {
+                if y + oy < 0.0 && !gone(x, y) {
+                    p.px(x0 + x, y + oy, mix(hr[4], c[4], 0.35 * k));
+                }
+            }
+            for &[x, y] in &bs.eyes {
+                if y + oy < 0.0 && !gone(x, y) {
+                    p.px(x0 + x, y + oy, if t > EYES - 0.05 { if t < EYES + 0.1 { WHITE } else { c[6] } } else if t > BREAK + 0.5 { c[2] } else { sh[0] });
+                }
+            }
+            if t > EYES - 0.05 {
+                let k = (1.0 - smooth(FADE + 0.6, FADE + 1.0, t)) * (0.85 + 0.15 * js::sin(t * 13.0));
+                for [ex, ey0] in bs.glints {
+                    let ey = ey0 + off;
+                    if ey >= 0.0 {
+                        continue;
+                    }
+                    p.glow(ex + 0.5, ey, 6.0, c[5], 0.5 * k);
+                    let g = (t - EYES) / 0.3;
+                    if g > 0.0 && g < 1.0 {
+                        let l = 9.0 * js::pow(1.0 - g, 1.5);
+                        p.line(ex - l, ey, ex + l, ey, |u: f64| if (u - 0.5).abs() < 0.18 { WHITE } else if (u - 0.5).abs() < 0.35 { c[6] } else { c[5] }, 1.0);
+                        if g < 0.4 {
+                            p.line(ex, ey - 2.0 * (1.0 - g), ex, ey + 2.0 * (1.0 - g), c[6], 1.0);
+                        }
+                    } else if fade > 0.6 && k > 0.05 {
+                        p.px(ex, ey, c[6]);
+                    }
+                }
+            }
+            p.glow(0.0, -6.0, 30.0, c[4], 0.25 * h * r);
+        }
+        self.rocks.draw(p);
+        self.ps.draw(p, Some(Layer::Front));
+        self.lights.draw(p);
+    }
+}

@@ -1,0 +1,12 @@
+moves/arrow-shot  58 frames  ->  out/moves/arrow-shot/contact.png
+moves/dash-strike  70 frames  ->  out/moves/dash-strike/contact.png
+moves/earth-stomp  105 frames  ->  out/moves/earth-stomp/contact.png
+moves/fireball-throw  205 frames  ->  out/moves/fireball-throw/contact.png
+moves/ground-pound  116 frames  ->  out/moves/ground-pound/contact.png
+moves/holy-smite  85 frames  ->  out/moves/holy-smite/contact.png
+moves/ice-lance-throw  131 frames  ->  out/moves/ice-lance-throw/contact.png
+moves/lightning-call  91 frames  ->  out/moves/lightning-call/contact.png
+moves/meteor-call  194 frames  ->  out/moves/meteor-call/contact.png
+moves/pistol-shots  79 frames  ->  out/moves/pistol-shots/contact.png
+moves/rocket-launcher  198 frames  ->  out/moves/rocket-launcher/contact.png
+moves/sword-combo  90 frames  ->  out/moves/sword-combo/contact.png

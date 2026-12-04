@@ -1,7 +1,7 @@
 # Catalog
 
 244 effects in 21 categories. Every one is a file in
-`src/fx/<category>/<name>.js`; render any of them with `node tools/render.mjs <id> --gif`.
+`src/fx/<category>/<name>.rs`; render any of them with `pixelfx render <id> --gif`.
 
 ## moves
 

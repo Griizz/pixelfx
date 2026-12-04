@@ -1,0 +1,17 @@
+act
+arcane/arcane-beam
+--from
+0
+--to
+0.5
+--step
+0.1
+--cols
+4
+--zoom
+2
+--bg
+sky
+--no-target
+--out
+out/a.png

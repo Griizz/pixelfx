@@ -1,0 +1,12 @@
+montage
+out/c.png
+--category
+ice
+--cols
+3
+--rows
+2
+--cell
+80x64
+--seconds
+1

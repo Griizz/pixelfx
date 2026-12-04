@@ -1,0 +1,256 @@
+// The beads, drops, drying splats and crowns are
+// adapted from Sprite Fusion's open-source blood (https://www.spritefusion.com/pixel-art-vfx/blood),
+// MIT License, Copyright (c) 2026 Hugo Duprez.
+use super::lib_::{shape, travel};
+use crate::core::js;
+use crate::core::*;
+
+const D: f64 = 2.4;
+
+pub static EFFECT: Effect = Effect {
+    meta: Meta {
+        name: "Bleeding",
+        desc: "Bleeding out: beads swell at three wounds, run, let go and fall to spatter into a glossy pool that ripples; each heartbeat spurts a little and flashes the body red.",
+        tags: &["status", "bleed", "blood", "dot", "debuff", "wound", "loop"],
+        size: [60.0, 56.0],
+        origin: [30.0, 46.0],
+        duration: D,
+        loop_: true,
+        fps: 30.0,
+        bg: "ground",
+        actor: 2,
+        options: r##"{ "palette": ["#350711", "#5e0c1b", "#931327", "#c71e33", "#f2384a", "#ff8a7a"], "seed": 5 }"##,
+        ..Meta::DEFAULT
+    },
+    draw: Some(draw),
+    draw_back: Some(draw_back),
+    act: Some(act),
+    ..Effect::EMPTY
+};
+
+pub fn act() -> Act {
+    let clutch = pose! { turn: 0.7, crouch: 3, lean: 2, fx: 2, fy: -21, bx: 8, by: -14, ffx: 3, fbx: -3 };
+    let beat = pose! { ..clutch, crouch: 5, lean: 4, hy: 1 };
+    Act {
+        on_body: true,
+        poses: Some(vec![
+            key(0.0, beat.clone()),
+            key(0.18, clutch.clone()),
+            key(1.2, clutch.clone()),
+            key_how(1.2, beat.clone(), "snap"),
+            key(1.38, clutch.clone()),
+            key(2.4, clutch),
+            key_how(2.4, beat, "snap"),
+        ]),
+        ..Act::DEFAULT
+    }
+}
+
+const BEAT: f64 = D / 2.0;
+const G: f64 = 900.0;
+
+struct Wound {
+    x: f64,
+    mx: f64,
+    y0: f64,
+    yb: f64,
+    drops: f64,
+    phase: f64,
+    side: f64,
+}
+
+// the wounds: two on the edges of the arms and one on the front of the body (JS caches them per mask)
+fn wounds(a: &Actor) -> Vec<Wound> {
+    let s = shape(a);
+    let (h, w) = (s.h, s.w);
+    let make = |[mx, my]: [f64; 2], drops: f64, phase: f64| {
+        let mut run = 1.0;
+        while run < 3.0 && s.on(mx, my + run + 1.0) {
+            run += 1.0;
+        }
+        Wound { x: a.x + mx + 0.5, mx, y0: a.y + my, yb: a.y + my + run + 1.0, drops, phase, side: if mx < w / 2.0 { -1.0 } else { 1.0 } }
+    };
+    let edge = |q: f64, side: f64| {
+        let my = js::round(h * q);
+        let [l, r] = s.rows[my as usize];
+        [if side < 0.0 { l + 1.0 } else { r - 1.0 }, my]
+    };
+    let front = s
+        .body
+        .iter()
+        .find(|&&[x, y]| y > h * 0.5 && y < h * 0.62 && x > w * 0.55 && x < w * 0.75 && s.on(x, y + 3.0))
+        .copied()
+        .unwrap_or_else(|| edge(0.55, 1.0));
+    vec![make(edge(0.57, -1.0), 3.0, 0.0), make(front, 2.0, 0.35), make(edge(0.6, 1.0), 2.0, 0.7)]
+}
+
+// a drop in flight: a bead with a tail when it is fast (Hugo's drop)
+fn drop(p: &mut Painter, c: &[u32], x: f64, y: f64, v: f64, s: f64) {
+    let tail = js::min(5.0, v * 0.012);
+    if tail >= 1.0 {
+        p.line(x, y - tail, x, y - 1.0, if s >= 2.0 { c[3] } else { c[2] }, 1.0);
+    }
+    if s >= 2.0 {
+        p.px(x, y, c[5]);
+        p.px(x + 1.0, y, c[4]);
+        p.px(x, y + 1.0, c[3]);
+        p.px(x + 1.0, y + 1.0, c[2]);
+    } else {
+        p.px(x, y, c[4]);
+    }
+}
+
+// a splat where a drop lands: it spreads, throws a crown of droplets, then dries darker and fades
+#[allow(clippy::too_many_arguments)]
+fn splat(p: &mut Painter, c: &[u32], x: f64, ground: f64, age: f64, big: bool, seed: f64) {
+    let life = D * 0.85;
+    if age < 0.0 || age > life {
+        return;
+    }
+    let spread = smooth(0.0, 0.1, age);
+    let hw = (if big { 2.2 } else { 1.4 }) * (0.5 + 0.5 * spread);
+    let fade = 1.0 - smooth(life - 0.5, life, age);
+    let dry: usize = if age < 0.35 {
+        4
+    } else if age < 1.0 {
+        3
+    } else {
+        2
+    };
+    let mut xx = (x - hw).floor();
+    while xx <= (x + hw).ceil() {
+        p.dot(xx, ground - 1.0, if (xx + 0.5 - x).abs() > hw * 0.75 { c[dry - 1] } else { c[dry] }, fade);
+        xx += 1.0;
+    }
+    if age < 0.3 {
+        p.px(x - 0.5, ground - 1.0, c[5]);
+    }
+    // the crown
+    if age < 0.4 {
+        for j in 0..(if big { 3 } else { 2 }) {
+            let vx = (if j % 2 != 0 { 1.0 } else { -1.0 }) * (18.0 + 24.0 * rand!(seed, j, 1));
+            let vy = -(40.0 + 40.0 * rand!(seed, j, 2));
+            let tt = age;
+            let dx = vx * tt;
+            let dy = vy * tt + 0.5 * G * tt * tt;
+            if dy <= 0.0 {
+                p.px(x + dx, ground - 1.0 + dy, if j != 0 { c[3] } else { c[4] });
+            }
+        }
+    }
+}
+
+pub fn draw_back(p: &mut Painter, t: f64, o: &Opts) {
+    let c = fit(&o.ramp("palette"), 6);
+    let a = o.actor().unwrap();
+    let w = wounds(a);
+    // the pool under the lowest wounds: dark and glossy
+    let px = (w[0].x + w[2].x) / 2.0 - 1.0;
+    let rx = 6.5;
+    let beat = js::exp(-((((t % BEAT) + BEAT) % BEAT) / 0.25));
+    let mut x = (px - rx - 1.0).floor();
+    while x <= px + rx + 1.0 {
+        let q = (x + 0.5 - px).abs() / rx;
+        if q <= 1.1 {
+            p.px(x, -1.0, if q > 0.85 { c[2] } else { c[1] });
+            if q < 0.8 {
+                p.px(x, 0.0, if q < 0.5 { c[1] } else { c[0] });
+            }
+            if q < 0.45 {
+                p.px(x, 1.0, c[0]);
+            }
+        }
+        x += 1.0;
+    }
+    p.px(px - 2.0, -1.0, c[4]);
+    p.px(px - 1.0, -1.0, c[3]);
+    p.px(px + 3.0, -1.0, c[3]);
+    p.glow(px, -1.0, 8.0, c[3], 0.06 + 0.04 * beat);
+}
+
+pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
+    let c = fit(&o.ramp("palette"), 6);
+    let a = o.actor().unwrap();
+    let ws = wounds(a);
+    let s = shape(a);
+    // each heartbeat flashes the body red for a moment
+    let ph = ((t % BEAT) + BEAT) % BEAT;
+    let hurt = js::max(0.0, 1.0 - ph / 0.12);
+    if hurt > 0.0 {
+        for &[mx, my] in &s.body {
+            p.blend(a.x + mx, a.y + my, c[4], 0.26 * hurt);
+        }
+    }
+    for w in &ws {
+        // the wound, a dark gash with a wet lip, and the blood running down from it
+        p.px(w.x, w.y0 - 1.0, c[1]);
+        p.px(w.x - w.side, w.y0 - 1.0, c[0]);
+        p.px(w.x - w.side, w.y0, c[2]);
+        let mut y = w.y0;
+        while y < w.yb {
+            p.px(w.x, y, if y == w.y0 { c[4] } else if y >= w.yb - 1.0 { c[3] } else { c[2] });
+            y += 1.0;
+        }
+        // drops: a bead swells, sags, lets go, falls, splats
+        let period = D / w.drops;
+        let mut k = 0.0;
+        while k < w.drops {
+            let born = w.phase * period + k * period;
+            let age = (((t - born) % D) + D) % D;
+            let swell = period * 0.62;
+            let big = (k + w.mx) % 2.0 == 0.0;
+            let fall_h = js::max(1.0, -1.0 - w.yb);
+            let fall = ((2.0 * fall_h) / G).sqrt();
+            let ground = 0.0;
+            if age < swell {
+                // a bead gathers at the end of the run, sags and stretches
+                let u = age / swell;
+                let len = if u < 0.35 {
+                    1.0
+                } else if u < 0.75 {
+                    2.0
+                } else {
+                    3.0
+                };
+                let mut j = 0.0;
+                while j < len {
+                    p.px(w.x, w.yb + j, if j == len - 1.0 { c[2] } else { c[3] });
+                    j += 1.0;
+                }
+                if len == 3.0 {
+                    p.px(w.x - 1.0, w.yb + 2.0, c[1]);
+                }
+                p.px(w.x, w.yb + len - 2.0, if u > 0.5 { c[5] } else { c[4] });
+            } else if age < swell + fall {
+                let f = age - swell;
+                let y = w.yb + 2.0 + 0.5 * G * f * f;
+                drop(p, &c, w.x, y, G * f, if big { 2.0 } else { 1.0 });
+            } else {
+                splat(p, &c, w.x, ground, age - swell - fall, big, w.mx * 31.0 + k);
+            }
+            k += 1.0;
+        }
+    }
+    // the heartbeat squeezes a little spurt from the first wound: droplets streak out and fall
+    let w = &ws[0];
+    if ph < 0.5 {
+        for j in 0..7 {
+            let vx = w.side * (18.0 + 42.0 * rand!(j, 7));
+            let vy = -(15.0 + 50.0 * rand!(j, 8));
+            let tt = ph - j as f64 * 0.012;
+            if tt <= 0.0 {
+                continue;
+            }
+            let x = w.x + travel(vx, 0.0, 1.2, tt);
+            let y = w.y0 + travel(vy, G * 0.8, 0.6, tt);
+            let x2 = w.x + travel(vx, 0.0, 1.2, tt - 0.02);
+            let y2 = w.y0 + travel(vy, G * 0.8, 0.6, tt - 0.02);
+            if y >= -1.0 {
+                continue;
+            }
+            p.line(x2, y2, x, y, if j % 3 != 0 { c[3] } else { c[2] }, 1.0);
+            p.px(x, y, if j % 2 != 0 { c[5] } else { c[4] });
+        }
+    }
+    p.glow(w.x, w.y0, 6.0, c[4], 0.25 * hurt);
+}

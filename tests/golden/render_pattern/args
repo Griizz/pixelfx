@@ -1,0 +1,6 @@
+render
+moves/*
+--max
+6
+--out
+out

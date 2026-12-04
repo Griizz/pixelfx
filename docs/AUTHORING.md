@@ -1,69 +1,119 @@
 # Writing an effect
 
-An effect is one file, `src/fx/<category>/<name>.js` (kebab-case), drawing pixel art over time into two buffers.
-It has no images and no dependencies beyond `src/core`. It can be played live, recolored, mirrored and rendered
-to a sprite sheet for any engine.
+An effect is one Rust file, `src/fx/<category>/<name>.rs` (kebab-case), drawing pixel art over time into two
+buffers. It has no images and no dependencies beyond `src/core` (`use crate::core::*;`). It can be played live,
+recolored, mirrored and rendered to a sprite sheet for any engine.
+
+`pixelfx new <category>/<name>` (add `--loop` for a loop) writes a working file and registers it in
+`src/fx/index.rs`. Effects are compiled into the `pixelfx` binary: `cargo build --release` after every change, then
+render. If you add, rename or delete effect files by hand, `pixelfx index` rewrites the registry from the files on
+disk (run it again after the rebuild to refresh `docs/CATALOG.md` and the README's table).
 
 The quality bar is Sprite Fusion's open-source pixel art VFX by Hugo Duprez
 ([spritefusion.com/pixel-art-vfx](https://www.spritefusion.com/pixel-art-vfx), MIT). Every effect here should hold up
-next to his at the same size on screen: as much detail, as much light, as much life. `src/core/sim.js` is adapted
-from his code; read the three references written to that bar first: `src/fx/melee/sword-slash.js`,
-`src/fx/ice/frost-nova.js`, `src/fx/explosions/small-explosion.js`.
+next to his at the same size on screen: as much detail, as much light, as much life. `src/core/sim.rs` is adapted
+from his code; read the three references written to that bar first: `src/fx/melee/sword-slash.rs`,
+`src/fx/ice/frost-nova.rs`, `src/fx/explosions/small-explosion.rs`.
+
+## The module
+
+Every effect exports one `pub static EFFECT` with its meta and whichever functions it has:
+
+```rust
+use crate::core::*;
+
+pub static EFFECT: Effect = Effect {
+    meta: Meta {
+        name: "Spark pop",
+        desc: "...",
+        tags: &["impact"],
+        size: [96.0, 72.0],
+        origin: [48.0, 56.0],
+        duration: 1.2,
+        bg: "ground",
+        // actor: 2,                          // the stand-in character, for actor effects
+        options: r##"{ "palette": ["#4a1712", ...], "seed": 1 }"##,
+        ..Meta::DEFAULT                       // fps 30, bg "dark", not a loop, duration 1
+    },
+    create: Some(create),                     // or draw: Some(draw), draw_back: Some(draw_back)
+    // act: Some(act), actor_alpha: Some(actor_alpha),
+    ..Effect::EMPTY
+};
+```
+
+`meta.options` is a JSON object as a string: the defaults callers override. Keep everything `pub` that another effect
+might reuse (moves import other effects' `EFFECT` and `act`).
 
 ## Two kinds of effect
 
-**Simulated** (most one-shots: impacts, explosions, spells, anything with debris, sparks, smoke or fire). Export
-`create(o)` returning `{ update(dt), draw(p), drawBack?(p) }`. Spawn particles, debris and lights in `create` and
-`update`, keep your own `t`, draw from state. The runtime steps it at 120 Hz or finer, so physics looks the same at
-any frame rate. Use the seeded `Rng` from `o.seed` for every random number.
+**Simulated** (most one-shots: impacts, explosions, spells, anything with debris, sparks, smoke or fire).
+`pub fn create(o: &Opts) -> Box<dyn Sim>` returns a struct implementing `Sim` (`update`, `draw`, and `draw_back`
+with `has_draw_back() -> true`). Spawn particles, debris and lights in `create` and `update`, keep your own `t`,
+draw from state. The runtime steps it at 120 Hz or finer, so physics looks the same at any frame rate. Use the
+seeded `Rng` from `o.num("seed")` for every random number.
 
-```js
-import { Particles, Lights, P, PF, Rng, fit, sparkle, smooth } from "../../core/index.js";
+```rust
+struct SparkPop { c: Vec<u32>, ps: Particles, lights: Lights, t: f64 }
 
-export const meta = { name: "Spark pop", desc: "...", tags: ["impact"], size: [96, 72], origin: [48, 56],
-  duration: 1.2, loop: false, fps: 30, bg: "ground", options: { palette: [...], seed: 1 } };
+pub fn create(o: &Opts) -> Box<dyn Sim> {
+    let c = fit(&o.ramp("palette"), 7);
+    let r = Rng::new(o.num("seed"));
+    let mut ps = Particles::new(ParticlesOpts { rng: Some(r.clone()), ground: Some(Box::new(|_| 0.0)), ..Default::default() });
+    let mut lights = Lights::new();
+    lights.add(0.0, -12.0, 40.0, c[4], 0.7, 0.4);
+    for _ in 0..40 {
+        let a = r.range(0.0, TAU);
+        let sp = r.range(80.0, 260.0);
+        let life = r.range(0.2, 0.6);
+        ps.spawn(P::SPARK, 0.0, -12.0, js::cos(a) * sp, js::sin(a) * sp - 60.0, life, WHITE, 1.0, 0.0, 0);
+    }
+    Box::new(SparkPop { c, ps, lights, t: 0.0 })
+}
 
-export function create(o) {
-  const C = fit(o.palette, 7), R = new Rng(o.seed), floor = () => 0;
-  const ps = new Particles({ rng: R, ground: floor }), lights = new Lights();
-  lights.add(0, -12, 40, C[4], 0.7, 0.4);
-  for (let i = 0; i < 40; i++) {
-    const a = R.range(0, Math.PI * 2), sp = R.range(80, 260);
-    ps.spawn(P.SPARK, 0, -12, Math.cos(a) * sp, Math.sin(a) * sp - 60, R.range(0.2, 0.6));
-  }
-  let t = 0;
-  return {
-    update(dt) { t += dt; ps.update(dt); lights.update(dt); },
-    draw(p) { if (t < 0.12) sparkle(p, 0, -12, 9 * (1 - t / 0.12), C[5], C[3]); ps.draw(p); lights.draw(p); },
-  };
+impl Sim for SparkPop {
+    fn update(&mut self, dt: f64, _o: &Opts) { self.t += dt; self.ps.update(dt); self.lights.update(dt); }
+    fn draw(&mut self, p: &mut Painter, _t: f64, _o: &Opts) {
+        let (c, t) = (&self.c, self.t);
+        if t < 0.12 { sparkle(p, 0.0, -12.0, 9.0 * (1.0 - t / 0.12), c[5], c[3], 0.6); }
+        self.ps.draw(p, None);
+        self.lights.draw(p);
+    }
 }
 ```
 
-**Pure** (loops, and shapes that are a function of time: auras, portals, waterfalls, beams, critters). Export
-`draw(p, t, o)` (and `drawBack(p, t, o)`): the frame at `t` from `t` alone, so it loops with no seam. Particles
-that loop come from `cycle`, motion from `fly`, noise from `loopNoise`/`tileFbm`.
+**Pure** (loops, and shapes that are a function of time: auras, portals, waterfalls, beams, critters).
+`pub fn draw(p: &mut Painter, t: f64, o: &Opts)` (and `draw_back` with the same signature): the frame at `t` from `t`
+alone, so it loops with no seam. Particles that loop come from `cycle`, motion from `fly`, noise from
+`loop_noise`/`tile_fbm`. `src/fx/fire/torch.rs` and `src/fx/holy/blessing.rs` are good pure examples.
 
 ## The contract
 
 - **Scale.** The stock character is 24 x 38 px (`actor: 2`): every effect is drawn at that scale, detail at the
   1 px level. Canvases are as big as the effect needs, often 96 to 320 px wide; transitions are 320 x 180.
 - **Local coordinates.** (0, 0) is the anchor: the feet of the character, the point of impact, the base of a
-  torch, the muzzle. x right, y down, 1 unit = 1 px. The painter places, mirrors (`flip`) and rotates (`angle`).
-  Directional effects face right. Ground effects stand on y = 0, the floor; floor rings, cracks, scorch and
+  torch, the muzzle. x right, y down, 1 unit = 1 px, all `f64`. The painter places, mirrors (`flip`) and rotates
+  (`angle`). Directional effects face right. Ground effects stand on y = 0, the floor; floor rings, cracks, scorch and
   puddles may draw a little below it as perspective.
 - **Time.** One-shots run 0..duration and draw **nothing at t = duration** (set duration long enough for the last
   smoke to clear). Loops are seamless.
-- **Options** `o`: `meta.options` merged with the caller's. Honour `o.palette` (main ramp, dark to bright; use
-  `fit(o.palette, n)` so any length works) and `o.seed`. Other color ramps as options are resampled too.
+- **Options** `o: &Opts`: `meta.options` merged with the caller's. Honour the palette (main ramp, dark to bright;
+  use `fit(&o.ramp("palette"), n)` so any length works) and `o.num("seed")`. Other color ramps as options are
+  resampled too. Read the rest with `o.num`, `o.num_or`, `o.flag`, `o.str`, `o.color`, `o.ramp`, `o.nums`.
   `x`, `y`, `flip`, `angle`, `light` are reserved.
-- **Deterministic.** Never `Math.random()` or `Date`.
-- **Layers.** `drawBack` for what's behind a character or the far half of a ring; `draw` for the rest.
-- **Actor effects** (`actor: 2`) get `o.actor = { mask, pixels, x, y, w, h, head, chest }`: the character's
-  silhouette and its own colors (`pixels`, a Uint32Array, 0 where empty) in local space, feet at (0, 0). Recolor
-  `pixels` for frozen, poisoned, stone; outline `mask` for auras. Export `actorAlpha(t, o)` (0..1) when the
-  character should vanish or appear; previews follow it.
-- **Acts** (`export const act`): what the body does around the effect. Any effect with a character should have one; see
-  below.
+- **Deterministic.** Every random number from the seeded `Rng` (or `rand!`, `rng!`); never `thread_rng`,
+  `rand::random`, `getrandom`, `RandomState`, `SystemTime` or `Instant::now` (`pixelfx check` scans for them). Trig,
+  `exp`, `log`, `pow` and `hypot` through `js::` (`js::sin(a)`, not `a.sin()`) and `min`/`max` through `js::min`/`js::max`:
+  they are bit-exact on every platform, so the frames match natively, in the browser and in the existing sheets.
+- **No default arguments.** Rust has none: pass every argument (`p.dot(x, y, c, 1.0)`, `p.glow(x, y, r, c, 0.5)`).
+  Each function's doc comment gives the usual value.
+- **Layers.** `draw_back` for what's behind a character or the far half of a ring; `draw` for the rest.
+- **Actor effects** (`actor: 2`) get `o.actor()`, an `Option<&Actor>` with `mask`, `pixels` (`Option<&[u32]>`, 0 where
+  empty), `x`, `y`, `w`, `h`, `head`, `chest`: the character's silhouette and its own colors in local space, feet at
+  (0, 0). Recolor `pixels` for frozen, poisoned, stone; outline `mask` for auras. Add
+  `pub fn actor_alpha(t: f64, o: &Opts) -> f64` (0..1, `actor_alpha: Some(actor_alpha)`) when the character should
+  vanish or appear; previews follow it.
+- **Acts** (`pub fn act() -> Act`, `act: Some(act)`): what the body does around the effect. Any effect with a
+  character should have one; see below.
 - **Credit.** If you adapt a specific recipe from one of Hugo's files, put a two-line credit at the top of yours:
   `// ... adapted from Sprite Fusion's open-source <name> (https://www.spritefusion.com/pixel-art-vfx/<name>),`
   `// MIT License, Copyright (c) 2026 Hugo Duprez.`
@@ -73,28 +123,32 @@ that loop come from `cycle`, motion from `fly`, noise from `loopNoise`/`tileFbm`
 An effect shows what the magic does. Its act shows what the character does. Without one, the best effect looks like a
 sticker on a mannequin. Replies to the first release said it best: "lack of anticipation and cooldown phases".
 
-```js
-const GUARD = { ...READY, weapon: "sword", fx: 12, fy: -19, sa: -0.75 };
-const COCK = { ...GUARD, crouch: 4, lean: -4, fx: -9, fy: -33, sa: -2.7, bx: 9, by: -22, armsFront: true };
-const CUT = { ...GUARD, crouch: 4, lean: 5, fx: 24, fy: -19, sa: 0.6, ffx: 13, fbx: -10, ghost: 1 };
-
-export const act = {
-  target: { x: 58 },                                // or targets: [{ x: 58 }, { x: 104 }]
-  poses: [[-0.5, GUARD], [-0.2, COCK], [0.06, CUT, "snap"], [0.7, GUARD]],
-  hits: [{ t: 0.06, stop: 0.14, shake: 0.18, amp: 2, push: 2.8, straw: 18, skin: "char" }],
-  dust: [{ t: 0.06, x: 12, n: 6, dir: 1 }],
-};
+```rust
+pub fn act() -> Act {
+    let guard = pose! { ..READY, weapon: "sword", fx: 12, fy: -19, sa: -0.75 };
+    let cock = pose! { ..guard, crouch: 4, lean: -4, fx: -9, fy: -33, sa: -2.7, bx: 9, by: -22, armsFront: true };
+    let cut = pose! { ..guard, crouch: 4, lean: 5, fx: 24, fy: -19, sa: 0.6, ffx: 13, fbx: -10, ghost: 1 };
+    Act {
+        targets: vec![TargetDef { x: Some(58.0) }],      // several: one TargetDef each
+        poses: Some(vec![key(-0.5, guard.clone()), key(-0.2, cock), key_how(0.06, cut, "snap"), key(0.7, guard)]),
+        hits: vec![Hit { t: 0.06, stop: Some(0.14), shake: Some(0.18), amp: Some(2.0), push: Some(2.8), straw: Some(18.0),
+                         skin: Skin::Is("char"), ..Hit::DEFAULT }],
+        dust: vec![Dust { t: 0.06, x: 12.0, n: Some(6.0), dir: Some(1.0), c: None }],
+        ..Act::DEFAULT
+    }
+}
 ```
 
 - **Time** is the effect's own: t = 0 is its first frame, so a negative key is a wind-up. A one-shot's act runs to its last
   key, which may be after the effect has ended. A loop's keys run 0 to `duration` and match at both ends.
-- **Poses** only say what differs from standing easy. `src/core/poses.js` lists every field and how the body works: where the feet and
+- **Poses** only say what differs from standing easy. `pose! { k: v, ... }` builds one, `pose! { ..base, k: v }` starts
+  from another. `src/core/poses.rs` and `src/core/rig.rs` list every field and how the body works: where the feet and
   hands are, crouch, lean, turn, what's held and at what angle. The character is a real skeleton in 3D, drawn down to pixels: hands and
   feet are placed where they should end up, in px from the feet, and elbows, knees, spine and shoulders work themselves out. Between keys, limbs step at 12 fps and the feet's position stays smooth.
-  `"snap"` holds the last pose and jumps on the key, `"out"` arrives fast and settles, `"in"` starts slow, `"line"` keeps a
-  steady speed.
+  `key(t, pose)` takes the default ease; `key_how(t, pose, how)` with `"snap"` holds the last pose and jumps on the key, `"out"` arrives
+  fast and settles, `"in"` starts slow, `"line"` keeps a steady speed.
 - **Hits** freeze everything for `stop` seconds and shake it by `amp` px for `shake` seconds; the target takes `push` (negative
-  rocks it towards the caster), `straw`, `flash`, a `skin` (char, ice, shock, holy, shadow, red, poison; `null` clears it) and `shiver`.
+  rocks it towards the caster), `straw`, `flash`, a `skin` (`Skin::Is` char, ice, shock, holy, shadow, red, poison; `Skin::Null` clears it) and `shiver`.
   `at` picks one of several targets; `target: false` leaves them out of it. Line these up with the effect's own constants.
 - **Weapons** are `sword greatsword dagger spear hammer scythe claw bow pistol launcher handle`. `two: true` puts both hands on it.
 - **Hold it like you mean it.** An arm reaches about 15 px from its shoulder and bones don't stretch, so step the body (`x`) rather than ask too much,
@@ -103,71 +157,81 @@ export const act = {
 - **Use the third dimension.** He faces right, three-quarters towards us, so for arms raised or open the near hand goes left of the chest (`fx < 0`) and the
   far hand right (`bx > 0`), usually with `turn: 1` so the chest faces us. `yaw` turns the whole body about its feet, weapon included: a spin is really a spin.
 - **Line the hand up** with where the effect fires from: if a beam leaves `(15, -24)`, the pose's `fx, fy` are `15, -24` at t = 0.
-- **`onBody: true`** when the effect reads `o.actor` (recolors `pixels`, outlines `mask`, exports `actorAlpha`). Draw it against the
+- **`on_body: true`** when the effect reads `o.actor()` (recolors `pixels`, outlines `mask`, has `actor_alpha`). Draw it against the
   standing body as usual: each pixel of a pose knows which standing pixel it came from, so frost, poison and scan lines follow. What's
-  off the body moves with the chest above the belt and stays put on the floor; `follow: 0` keeps it fixed, for a core at the hand.
+  off the body moves with the chest above the belt and stays put on the floor; `follow: Some(0.0)` keeps it fixed, for a core at the hand.
 - **What sells it:** a wind-up in the opposite direction to the blow. A big silhouette change on the release frame. A freeze
   on contact, longer for heavier blows (0.03 to 0.2 s). A follow-through that overshoots. Sword tips and hammer heads that meet the effect's arc.
   Raised hands go behind the head by themselves, so the face stays visible; put wind-ups beside or above the head, not across it.
 
 **Moves** (`src/fx/moves/`) are effects made of effects. `chain` plays other effects as cues; a projectile is an effect whose `x`
-is a function of time; `shiftKeys` reuses other effects' acts.
+is a function of time; `shift_keys` reuses other effects' acts.
 
-```js
-export const create = chain([
-  { fx: charge, t: 0.08, until: THROW, palette: PAL.fire },
-  { fx: fireball, t: THROW, until: HIT, x: (t) => 28 + (t - THROW) * SPEED, y: -22 },
-  { fx: blast, t: HIT, x: TX },
-]);
+```rust
+use crate::fx::explosions::small_explosion as blast;
+
+pub fn create(o: &Opts) -> Box<dyn Sim> {
+    chain(vec![
+        Cue::new(&charge::EFFECT).t(0.08).until(THROW).opt("palette", palette),
+        Cue::new(&fireball::EFFECT).t(THROW).until(HIT).x_fn(|t| 28.0 + (t - THROW) * SPEED).y(-22.0),
+        Cue::new(&blast::EFFECT).t(HIT).x(TX),
+    ], o)
+}
 ```
 
-Judge acts by their motion: `node tools/act.mjs <id>` shows consecutive 12 fps steps, `--mp4` plays it, and `tools/check.mjs` catches keys out of
+Judge acts by their motion: `pixelfx act <id>` shows consecutive 12 fps steps, `--mp4` plays it, and `pixelfx check` catches keys out of
 order, unknown pose fields, loop seams and hands that teleport.
 
-## The toolkit (`src/core/sim.js`, from Sprite Fusion's code)
+## The toolkit (`src/core/sim.rs`, from Sprite Fusion's code)
 
-- `new Particles({ rng, ground: (x) => floorY, sparks: [head..tail colors], haze: color, onLand })`,
-  `ps.spawn(kind, x, y, vx, vy, life, color, size, delay, flags)`, `ps.update(dt)`, `ps.draw(p, "back"|"front")`.
-  Kinds `P.*`: `SPARK` (speed-stretched two-tone streak, gravity, bounces on the floor, glows), `MOTE` (streak
+- `Particles::new(ParticlesOpts { rng: Some(r.clone()), ground: Some(Box::new(|x| floor_y)), sparks: Some(vec![head..tail colors]), haze: Some(color), ..Default::default() })`,
+  `ps.spawn(kind, x, y, vx, vy, life, color, size, delay, flags)` (usually `WHITE, 1.0, 0.0, 0`), `ps.update(dt)`,
+  `ps.draw(p, None)` or `Some(Layer::Back)`/`Some(Layer::Front)`. Things that land: `ps.update_with(dt, |x, y| ...)`.
+  Kinds `P::*`: `SPARK` (speed-stretched two-tone streak, gravity, bounces on the floor, glows), `MOTE` (streak
   with a dark tail, dithers out), `STREAK` (accelerating dotted line: gathering energy), `FLAKE` (drifting
   speck, a cross when big), `VAPOUR` (soft translucent puff that swells and thins, optional haze glow), `DUST`
   (denser puff), `SMOKE` (three soft discs, lit cap, rises and sways; color 0 uses `SMOKE_RAMP`), `FIRE`
-  (a ball of flame cooling down `FIRE_RAMP` as it rises; flag `PF.SMOKES` turns it to smoke when it dies,
-  `PF.BIG` for bigger slower smoke), `BRAND` (burning chunk that trails flame and calls `onLand`), `GRIT`
+  (a ball of flame cooling down `FIRE_RAMP` as it rises; flag `PF::SMOKES` turns it to smoke when it dies,
+  `PF::BIG` for bigger slower smoke), `BRAND` (burning chunk that trails flame and lands through `update_with`), `GRIT`
   (falling bits that bounce once and settle), `EMBER` (rising, wandering, cooling), `STAR` (twinkling cross).
-  `PF.BACK` draws a particle behind. `delay` holds it back.
-- `new Bits({ ground })`, `bits.add({ kind: B.SHARD|B.CHUNK|B.DRIP, x, y, vx, vy, a, va, s, c, ramp, g, drag,
-  bounce, life })`: rigid debris that tumbles, bounces and settles (`rest`).
-- `new Lights()`, `lights.add(x, y, r, color, k, life)`: lights that flare and die (k falls with life²).
-- `new Blazes(ps)`, `blazes.add(x, y, life, power)`: small fires that keep feeding flame where something landed.
-- `sparkle(p, x, y, arm, c, tip, k)` star glint; `flare(p, x, y, L, k, ramp)` 8-ray flare;
-  `band(p, cx, cy, r, sy, thick, alpha, ramp, keep, hot)` a ring on a tilted plane (sy 0.16 lies on the floor;
-  keep `(g) => Math.sin(g) < 0` is the far half); `crystal(p, x, base, h, w, lean, ramp, { a, white, glint })` a
-  faceted ice/crystal spike with a lit ridge.
+  `PF::BACK` draws a particle behind. `delay` holds it back.
+- `Bits::new(BitsOpts { ground: Some(Box::new(|x| floor_y)) })`, `bits.add(Bit { kind: B::SHARD|B::CHUNK|B::DRIP, x, y, vx, vy, a, va, s, c, ramp, g, drag,
+  bounce, life, ..Bit::default() })`: rigid debris that tumbles, bounces and settles (`rest`).
+- `Lights::new()`, `lights.add(x, y, r, color, k, life)`: lights that flare and die (k falls with life²).
+- `Blazes::new(&ps)`, `blazes.add(x, y, life, power)`, `blazes.update(dt, &mut ps)`: small fires that keep feeding flame
+  where something landed.
+- `sparkle(p, x, y, arm, c, tip, k)` star glint; `flare(p, x, y, l, k, &ramp)` 8-ray flare;
+  `band(p, cx, cy, r, sy, thick, alpha, &ramp, keep, hot)` a ring on a tilted plane (sy 0.16 lies on the floor;
+  keep `|g| js::sin(g) < 0.0` is the far half, `|_| true` all of it); `crystal(p, x, base, h, w, lean, &ramp, &CrystalOpts { a, white, glint })`
+  a faceted ice/crystal spike with a lit ridge.
 - `GRAVITY` = 950 px/s². Hugo's code uses world units (2 per px): halve his speeds, distances and gravity.
 
 ## Painter API
 
-Coordinates local, floats fine. `c` a color number; `a` alpha 0..1 (dithered unless said).
+`p: &mut Painter`. Coordinates local `f64`, floats fine. `c` a `u32` color (0 is nothing); `a` alpha 0..1 (dithered
+unless said). Where a color or alpha may vary, pass a closure instead of a value; it takes every parameter, typed
+(`|d: f64, a: f64| ...`, `|u: f64| ...`).
 
 | call | draws |
 |---|---|
 | `p.px(x, y, c)` / `p.dot(x, y, c, a)` | one pixel, solid / dithered |
 | `p.blend(x, y, c, a)` | one pixel, truly translucent |
-| `p.disc(x, y, r, c, a)` | translucent disc (smoke, vapour, mist); c, a may be `(d, angle) =>` |
-| `p.line(x0, y0, x1, y1, c, a)` | 1 px line; c, a may be `(u) =>` |
-| `p.polyline(pts, c, a)`, `p.beam(x0, y0, x1, y1, w, c, a)` | lines through points; thick capsule |
-| `p.circle`, `p.ellipse`, `p.ring`, `p.rect`, `p.poly`, `p.tri` | filled shapes; c, a may be functions of the shape's coordinates |
-| `p.arc(x, y, r, w, a0, a1, c, a)` | band of a ring, `w` may taper `(u) =>` |
-| `p.shade(x0, y0, x1, y1, fn)` | per-pixel shader: `fn(x, y, out)` returns a color or sets `out.c out.a out.l out.k`; x, y are pixel centers |
-| `p.glow(x, y, r, c, k)`, `p.glowLine`, `p.glowRing`, `p.light(x, y, c, k)` | additive light |
-| `p.sprite(rows, pal, x, y, {scale, a, flip, flipY, tint})` | sprite from strings |
-| `p.text(str, x, y, c, {font, scale, align, outline, shadow, a})`, `p.measure` | pixel text (`mini` 3x5, `big` 5x7; use `scale: 2` at this size) |
+| `p.disc(x, y, r, c, a)` | translucent disc (smoke, vapour, mist); c, a may be `\|d: f64, angle: f64\|` |
+| `p.line(x0, y0, x1, y1, c, a)` | 1 px line; c, a may be `\|u: f64\|` |
+| `p.polyline(&pts, c, a)`, `p.beam(x0, y0, x1, y1, w, c, a)` | lines through `[f64; 2]` points; thick capsule |
+| `p.circle`, `p.ellipse`, `p.ring`, `p.rect`, `p.poly`, `p.tri` | filled shapes; c, a may be closures of the shape's two coordinates |
+| `p.arc(x, y, r, w, a0, a1, c, a)` | band of a ring, `w` may taper `\|u: f64\|` |
+| `p.shade(x0, y0, x1, y1, \|x, y, out\| ...)` | per-pixel shader: return a color, or 0 and set `out.c out.a out.l out.k`; x, y are pixel centers |
+| `p.each(x0, y0, x1, y1, \|p, lx, ly, sx, sy\| ...)` | per-pixel callback that gets the painter |
+| `p.glow(x, y, r, c, k)`, `p.glow_line`, `p.glow_ring`, `p.light(x, y, c, k)` | additive light |
+| `p.sprite(ROWS, &[('w', WHITE), ...], x, y, &SpriteOpts { scale, a, flip, flip_y, tint, .. })` | sprite from strings |
+| `p.text(&s, x, y, c, &TextOpts { font, scale, align, outline, shadow, a, .. })`, `p.measure` | pixel text (`"mini"` 3x5, `"big"` 5x7; use `scale: 2.0` at this size) |
 | `p.mask(m, x, y, c, a)`, `p.outline(m, x, y, c, a)`, `p.get(x, y)` | silhouettes; read back a pixel |
 
-Helpers from `src/core/index.js`: `createAct actTiming READY chain shiftKeys shiftHits skeleton posedParts`, `clamp lerp seg smooth bump ease.* TAU`, `Rng rng rand`, `noise noise2 fbm
-loopNoise tileNoise tileFbm`, `fly flyV burst cycle stream`, `bolt forks star ngon trail`, `PAL RAMP ramp fit at
-blend mix scale hex rgb luma WHITE`, `stockActor(2) drawActor HERO2 HERO_PAL`.
+Everything else comes with `use crate::core::*;`: `create_act act_timing READY chain Cue shift_keys shift_hits skeleton posed_parts`,
+`clamp lerp seg smooth bump ease::* TAU`, `Rng rng! rand!`, `noise noise2 fbm loop_noise tile_noise tile_fbm`,
+`fly fly_v burst cycle stream`, `bolt forks star ngon trail`, `pal::* ramp_named ramp fit at blend mix scale hex rgb luma
+WHITE`, `stock_actor(2) draw_actor HERO2 HERO_PAL`, and the `js::` math.
 
 ## The bar
 
@@ -193,7 +257,7 @@ What makes Sprite Fusion's effects good, and what every effect here must do:
 8. **Reads at 1x** with a clear focal point, no speckle noise inside shapes.
 9. **Original.** Generic motifs fine; never a specific game's sprite, character or logo. Don't copy one of
    Hugo's effects wholesale: use his techniques, make the design your own.
-10. **Clean.** Fits its canvas, ends empty or loops clean, deterministic, under 2 ms a frame (`tools/check.mjs`).
+10. **Clean.** Fits its canvas, ends empty or loops clean, deterministic, under 2 ms a frame (`pixelfx check`).
 
 ## The method
 
@@ -204,10 +268,10 @@ your eyes, feed your references.
 1. **Reference first.** Find the closest of [his effects](https://www.spritefusion.com/pixel-art-vfx), look at it, and
    read its source for the choreography and numbers. His code uses world units, 2 per pixel.
 2. **Say it in one line** with the art direction, then draft.
-3. **Render and look**: `node tools/render.mjs <id> --zoom 3` (contact sheet in `records/<id>/contact.png`;
-   `--all` every frame, `--mp4` motion).
+3. **Render and look**: `cargo build --release`, then `pixelfx render <id> --zoom 3` (contact sheet in
+   `records/<id>/contact.png`; `--all` every frame, `--mp4` motion).
 4. **Benchmark**: put his and yours next to each other at the same height on screen. If his has more detail, light
    or life, yours isn't done.
-5. **Fix the worst thing, render again.** Three rounds minimum; showpieces take more.
-6. **Act it out** if there's a character: `node tools/act.mjs <id>`. Consecutive frames, not samples.
-7. **Check**: `node tools/check.mjs <id>` until it passes clean.
+5. **Fix the worst thing, rebuild, render again.** Three rounds minimum; showpieces take more.
+6. **Act it out** if there's a character: `pixelfx act <id>`. Consecutive frames, not samples.
+7. **Check**: `pixelfx check <id>` until it passes clean.
