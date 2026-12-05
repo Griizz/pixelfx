@@ -291,6 +291,7 @@ fn blend_buf(col: &mut [u32], i: usize, c: u32, a: f64) {
 /// A per-pixel shader over the canvas rows y0..y1 (`pass(p, meta, y0, y1, fn)`): fn(x, y, out) with x, y the
 /// pixel centers. Falls back to the clipped painter when rotated.
 pub fn pass(p: &mut Painter, meta: &Meta, y0: f64, y1: f64, mut f: impl FnMut(f64, f64, &mut PassOut)) {
+    p.frame.mark_all();
     let b = box_(meta);
     let y0 = js::max(b.y0, y0.floor());
     let y1 = js::min(b.y1 - 1.0, y1.ceil());
@@ -386,6 +387,7 @@ thread_local! {
 /// The fastest whole-sky shader (`rows(p, meta, y0, y1, fn)`): fn(y, R) fills one canvas row at a time (y the
 /// row's pixel center).
 pub fn rows(p: &mut Painter, meta: &Meta, y0: f64, y1: f64, mut f: impl FnMut(f64, &mut RowBuf)) {
+    p.frame.mark_all();
     let b = box_(meta);
     let w = b.w as usize;
     ROW.with(|cell| {

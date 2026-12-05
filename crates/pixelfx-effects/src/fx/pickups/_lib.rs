@@ -47,6 +47,7 @@ impl Offscreen {
         f.oy = y0.floor() as i32;
         f.color.fill(0);
         f.light.fill(0);
+        f.mark_all();
     }
     /// The layer's own painter (what JS `begin` returns): reset, placed at (0, 0).
     pub fn painter(&mut self) -> Painter<'_> {

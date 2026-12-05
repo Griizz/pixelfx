@@ -27,11 +27,17 @@ const BAYER: [f64; 16] = {
 /// A color that may be a function of one coordinate (`line`'s u).
 pub trait ColorArg1 {
     fn at(&self, u: f64) -> u32;
+    /// The color when it is the same everywhere (not a function).
+    fn constant(&self) -> Option<u32>;
 }
 impl ColorArg1 for u32 {
     #[inline]
     fn at(&self, _: f64) -> u32 {
         *self
+    }
+    #[inline]
+    fn constant(&self) -> Option<u32> {
+        Some(*self)
     }
 }
 impl<F: Fn(f64) -> u32> ColorArg1 for F {
@@ -39,11 +45,17 @@ impl<F: Fn(f64) -> u32> ColorArg1 for F {
     fn at(&self, u: f64) -> u32 {
         self(u)
     }
+    #[inline]
+    fn constant(&self) -> Option<u32> {
+        None
+    }
 }
 /// A number (alpha, width) that may be a function of one coordinate.
 pub trait NumArg1 {
     fn at(&self, u: f64) -> f64;
     fn is_fn(&self) -> bool;
+    /// The number when it is the same everywhere (not a function).
+    fn constant(&self) -> Option<f64>;
 }
 impl NumArg1 for f64 {
     #[inline]
@@ -52,6 +64,10 @@ impl NumArg1 for f64 {
     }
     fn is_fn(&self) -> bool {
         false
+    }
+    #[inline]
+    fn constant(&self) -> Option<f64> {
+        Some(*self)
     }
 }
 impl<F: Fn(f64) -> f64> NumArg1 for F {
@@ -62,15 +78,25 @@ impl<F: Fn(f64) -> f64> NumArg1 for F {
     fn is_fn(&self) -> bool {
         true
     }
+    #[inline]
+    fn constant(&self) -> Option<f64> {
+        None
+    }
 }
 /// A color that may be a function of two coordinates (d and angle, u and v, x and y...).
 pub trait ColorArg2 {
     fn at(&self, a: f64, b: f64) -> u32;
+    /// The color when it is the same everywhere (not a function).
+    fn constant(&self) -> Option<u32>;
 }
 impl ColorArg2 for u32 {
     #[inline]
     fn at(&self, _: f64, _: f64) -> u32 {
         *self
+    }
+    #[inline]
+    fn constant(&self) -> Option<u32> {
+        Some(*self)
     }
 }
 impl<F: Fn(f64, f64) -> u32> ColorArg2 for F {
@@ -78,15 +104,25 @@ impl<F: Fn(f64, f64) -> u32> ColorArg2 for F {
     fn at(&self, a: f64, b: f64) -> u32 {
         self(a, b)
     }
+    #[inline]
+    fn constant(&self) -> Option<u32> {
+        None
+    }
 }
 /// A number (alpha) that may be a function of two coordinates.
 pub trait NumArg2 {
     fn at(&self, a: f64, b: f64) -> f64;
+    /// The number when it is the same everywhere (not a function).
+    fn constant(&self) -> Option<f64>;
 }
 impl NumArg2 for f64 {
     #[inline]
     fn at(&self, _: f64, _: f64) -> f64 {
         *self
+    }
+    #[inline]
+    fn constant(&self) -> Option<f64> {
+        Some(*self)
     }
 }
 impl<F: Fn(f64, f64) -> f64> NumArg2 for F {
@@ -94,6 +130,76 @@ impl<F: Fn(f64, f64) -> f64> NumArg2 for F {
     fn at(&self, a: f64, b: f64) -> f64 {
         self(a, b)
     }
+    #[inline]
+    fn constant(&self) -> Option<f64> {
+        None
+    }
+}
+
+/// `c` blended over `d` at alpha `a` (0..1), keeping the result's own alpha.
+#[inline]
+fn over(d: u32, c: u32, a: f64) -> u32 {
+    let da = (d >> 24) as f64 / 255.0;
+    let oa = a + da * (1.0 - a);
+    let k = a / oa;
+    let ch = |s: u32| -> u32 { (js::i32(((c >> s) & 255) as f64 * k + ((d >> s) & 255) as f64 * (1.0 - k)) & 255) as u32 };
+    (((js::i32(oa * 255.0) & 255) as u32) << 24) | (ch(16) << 16) | (ch(8) << 8) | ch(0)
+}
+
+/// Light `d` with `k` of light `c` added (JS: `Math.min(255, d + c * k) | 0` per channel).
+#[inline]
+fn lit(d: u32, c: u32, k: f64) -> u32 {
+    let ch = |s: u32| -> u32 { js::i32(js::min(255.0, ((d >> s) & 255) as f64 + ((c >> s) & 255) as f64 * k)) as u32 };
+    0xff00_0000 | (ch(16) << 16) | (ch(8) << 8) | ch(0)
+}
+
+/// `lit` for a finite `k` > 0, where every sum is finite and not negative: the same pixel without the JS NaN and
+/// wrap-around cases.
+#[inline]
+fn lit_finite(d: u32, c: u32, k: f64) -> u32 {
+    let ch = |s: u32| -> u32 { (((d >> s) & 255) as f64 + ((c >> s) & 255) as f64 * k).min(255.0) as u32 };
+    0xff00_0000 | (ch(16) << 16) | (ch(8) << 8) | ch(0)
+}
+
+/// The dither threshold of screen pixel (sx, sy) (JS: `BAYER[((sy & 3) << 2) | (sx & 3)]`).
+#[inline]
+fn bayer(sx: i64, sy: i64) -> f64 {
+    BAYER[(((sy & 3) << 2) | (sx & 3)) as usize]
+}
+
+/// Cut `lo..=hi` down to its first and last columns where `inside` holds; None when it holds nowhere. When every
+/// column `inside` holds for lies in `lo..=hi`, the result spans exactly those.
+#[inline]
+fn run(mut lo: i64, mut hi: i64, inside: impl Fn(i64) -> bool) -> Option<(i64, i64)> {
+    while lo <= hi && !inside(lo) {
+        lo += 1;
+    }
+    while lo <= hi && !inside(hi) {
+        hi -= 1;
+    }
+    (lo <= hi).then_some((lo, hi))
+}
+
+/// The columns whose centers lie in the screen x range `a..=b` (either order), widened by a pixel each side for
+/// rounding and cut to `c0..=c1`.
+#[inline]
+fn cols(a: f64, b: f64, c0: i64, c1: i64) -> (i64, i64) {
+    let (a, b) = if a <= b { (a, b) } else { (b, a) };
+    (((a - 0.5).ceil() as i64).saturating_sub(1).max(c0), ((b - 0.5).floor() as i64).saturating_add(1).min(c1))
+}
+
+/// `run` over the columns `cols(a, b, c0, c1)`, where `inside` holds on one run of them, which usually is exactly
+/// the columns whose centers lie in `a..=b`: those four edge columns are tested together, and the search runs
+/// only when one of them is not as expected.
+#[inline]
+fn run_near(a: f64, b: f64, c0: i64, c1: i64, inside: impl Fn(i64) -> bool) -> Option<(i64, i64)> {
+    let (lo, hi) = cols(a, b, c0, c1);
+    let (x0, x1) = (lo + 1, hi - 1);
+    // Not short-circuited: the four tests are independent.
+    if x0 <= x1 && !inside(lo) & inside(x0) & inside(x1) & !inside(hi) {
+        return Some((x0, x1));
+    }
+    run(lo, hi, inside)
 }
 
 /// What a `shade` callback may set besides returning a color: c (color), a (alpha), l (light color,
@@ -302,25 +408,35 @@ impl<'a> Painter<'a> {
         self.to_y(x.floor() + 0.5, y.floor() + 0.5).floor()
     }
 
-    /// The buffer index of screen pixel (sx, sy), or None where a JS typed-array write would be dropped
-    /// (outside the frame, NaN, or a non-integer index).
+    /// The buffer index of screen pixel (sx, sy) with the pixel's column and row in the frame, or None where a JS
+    /// typed-array write would be dropped (outside the frame, NaN, or a non-integer index).
     #[inline]
-    fn index(&self, sx: f64, sy: f64) -> Option<usize> {
+    fn index(&self, sx: f64, sy: f64) -> Option<(usize, i32, i32)> {
         let x = sx - self.ox;
         let y = sy - self.oy;
         if !(x >= 0.0 && y >= 0.0 && x < self.w && y < self.h) {
             return None;
         }
+        // In range, so finite and not negative: a round trip through an integer tests wholeness without `trunc`,
+        // a libm call on the base x86-64 target.
         let i = y * self.w + x;
-        if i != i.trunc() {
+        let iu = i as usize;
+        if iu as f64 != i {
             return None;
         }
-        Some(i as usize)
+        let (xi, yi) = (x as usize, y as usize);
+        if xi as f64 == x && yi as f64 == y {
+            Some((iu, xi as i32, yi as i32))
+        } else {
+            // A fractional pair that still makes a whole index: JS writes the pixel that index names.
+            let w = self.w as usize;
+            Some((iu, (iu % w) as i32, (iu / w) as i32))
+        }
     }
 
-    /// `index`, after the clip box: the buffer index a raw write lands on.
+    /// `index`, after the clip box: where a raw write lands.
     #[inline]
-    fn write_index(&self, sx: f64, sy: f64) -> Option<usize> {
+    fn write_index(&self, sx: f64, sy: f64) -> Option<(usize, i32, i32)> {
         if let Some((cw, ch)) = self.clip {
             let lx = self.from_x(sx + 0.5, sy + 0.5);
             let ly = self.from_y(sx + 0.5, sy + 0.5);
@@ -340,8 +456,9 @@ impl<'a> Painter<'a> {
         if a < 1.0 && a <= BAYER[(((js::i32(sy) & 3) << 2) | (js::i32(sx) & 3)) as usize] {
             return;
         }
-        if let Some(i) = self.write_index(sx, sy) {
+        if let Some((i, x, y)) = self.write_index(sx, sy) {
             self.frame.color[i] = c;
+            self.frame.mark_color(x, y, x, y);
         }
     }
     /// `add(sx, sy, c, k = 1)`: add light.
@@ -350,13 +467,9 @@ impl<'a> Painter<'a> {
         if k <= 0.004 {
             return;
         }
-        let Some(i) = self.write_index(sx, sy) else { return };
-        let d = self.frame.light[i];
-        let ch = |s: u32| -> u32 { js::i32(js::min(255.0, ((d >> s) & 255) as f64 + ((c >> s) & 255) as f64 * k)) as u32 };
-        let r = ch(0);
-        let g = ch(8);
-        let b = ch(16);
-        self.frame.light[i] = 0xff00_0000 | (b << 16) | (g << 8) | r;
+        let Some((i, x, y)) = self.write_index(sx, sy) else { return };
+        self.frame.light[i] = lit(self.frame.light[i], c, k);
+        self.frame.mark_light(x, y, x, y);
     }
     /// Blend a color over what's there at alpha a (0..1), keeping the result's own alpha.
     pub fn blend_px(&mut self, sx: f64, sy: f64, c: u32, a: f64) {
@@ -364,15 +477,9 @@ impl<'a> Painter<'a> {
         if c == 0 || a <= 0.004 {
             return;
         }
-        let Some(i) = self.write_index(sx, sy) else { return };
-        let d = self.frame.color[i];
-        let da = (d >> 24) as f64 / 255.0;
-        let oa = a + da * (1.0 - a);
-        let k = a / oa;
-        let ch = |s: u32| -> u32 {
-            (js::i32(((c >> s) & 255) as f64 * k + ((d >> s) & 255) as f64 * (1.0 - k)) & 255) as u32
-        };
-        self.frame.color[i] = (((js::i32(oa * 255.0) & 255) as u32) << 24) | (ch(16) << 16) | (ch(8) << 8) | ch(0);
+        let Some((i, x, y)) = self.write_index(sx, sy) else { return };
+        self.frame.color[i] = over(self.frame.color[i], c, a);
+        self.frame.mark_color(x, y, x, y);
     }
     /// Translucent pixel at a local point.
     pub fn blend(&mut self, x: f64, y: f64, c: u32, a: f64) {
@@ -380,10 +487,159 @@ impl<'a> Painter<'a> {
         let sy = self.cell_y(x, y);
         self.blend_px(sx, sy, c, a);
     }
+
+    // ---- fast paths. Shapes with constant colors and alphas under a placement that only moves and mirrors fill
+    // whole runs of a row; glow skips the rows and columns too faint to add light. They visit the same pixels with
+    // the same tests as the per-pixel code, in whole numbers.
+    /// Whether the placement only moves and mirrors: local rows are then screen rows.
+    #[inline]
+    fn axis_aligned(&self) -> bool {
+        self.sn == 0.0 && (self.cs == 1.0 || self.cs == -1.0)
+    }
+    /// The painter's numbers the fast paths use.
+    #[inline]
+    fn fast(&self) -> Fast {
+        Fast { ox: self.ox as i64, oy: self.oy as i64, w: self.w as usize, tx: self.tx, ty: self.ty, e: self.cs * self.fx, cs: self.cs, clip: self.clip }
+    }
+    /// Whether whole screen pixel (sx, sy) passes the clip box, under any placement (`write_index`'s test).
+    #[inline]
+    fn clip_ok(&self, sx: i64, sy: i64) -> bool {
+        let Some((cw, ch)) = self.clip else { return true };
+        let (px, py) = (sx as f64 + 0.5, sy as f64 + 0.5);
+        let lx = self.from_x(px, py);
+        let ly = self.from_y(px, py);
+        lx >= 0.0 && ly >= 0.0 && lx < cw && ly < ch
+    }
+    /// The columns of row sy in `lo..=hi` that pass the clip box (a run, the clip box being convex).
+    #[inline]
+    fn clip_run(&self, sy: i64, lo: i64, hi: i64) -> Option<(i64, i64)> {
+        if self.clip.is_none() {
+            return (lo <= hi).then_some((lo, hi));
+        }
+        run(lo, hi, |sx| self.clip_ok(sx, sy))
+    }
+    /// The screen columns sx0..=sx1 and rows sy0..=sy1 `each` visits for a local box, inside the frame.
+    fn grid(&self, x0: f64, y0: f64, x1: f64, y1: f64) -> (f64, f64, f64, f64) {
+        let mut ax = f64::INFINITY;
+        let mut bx = f64::NEG_INFINITY;
+        let mut ay = f64::INFINITY;
+        let mut by = f64::NEG_INFINITY;
+        for k in 0..4 {
+            let x = if k & 1 != 0 { x1 } else { x0 };
+            let y = if k & 2 != 0 { y1 } else { y0 };
+            let sx = self.to_x(x, y);
+            let sy = self.to_y(x, y);
+            if sx < ax {
+                ax = sx;
+            }
+            if sx > bx {
+                bx = sx;
+            }
+            if sy < ay {
+                ay = sy;
+            }
+            if sy > by {
+                by = sy;
+            }
+        }
+        let sx0 = js::max(ax.floor(), self.ox);
+        let sx1 = js::min(bx.ceil(), self.ox + self.w - 1.0);
+        let sy0 = js::max(ay.floor(), self.oy);
+        let sy1 = js::min(by.ceil(), self.oy + self.h - 1.0);
+        (sx0, sx1, sy0, sy1)
+    }
+    /// `grid` in whole numbers; None when it is empty.
+    fn grid_i(&self, x0: f64, y0: f64, x1: f64, y1: f64) -> Option<(i64, i64, i64, i64)> {
+        let (sx0, sx1, sy0, sy1) = self.grid(x0, y0, x1, y1);
+        (sx0 <= sx1 && sy0 <= sy1).then(|| (sx0 as i64, sx1 as i64, sy0 as i64, sy1 as i64))
+    }
+    /// Screen columns x0..=x1 and rows y0..=y1 (whole numbers, as f64) cut to the frame; None when nothing is left.
+    fn in_frame(&self, x0: f64, x1: f64, y0: f64, y1: f64) -> Option<(i64, i64, i64, i64)> {
+        let (sx0, sx1) = (js::max(x0, self.ox), js::min(x1, self.ox + self.w - 1.0));
+        let (sy0, sy1) = (js::max(y0, self.oy), js::min(y1, self.oy + self.h - 1.0));
+        (sx0 <= sx1 && sy0 <= sy1).then(|| (sx0 as i64, sx1 as i64, sy0 as i64, sy1 as i64))
+    }
+    /// `put` of c at faded alpha a on a run, inside the frame and the clip box.
+    #[inline]
+    fn put_run(&mut self, r: Run, c: u32, a: f64) {
+        let buf = &mut self.frame.color[r.i0..=r.i0 + r.n];
+        if !(a < 1.0) {
+            buf.fill(c);
+            self.frame.mark_color(r.fx0, r.y, r.fx0 + r.n as i32, r.y);
+            return;
+        }
+        let (mut lo, mut hi) = (i64::MAX, i64::MIN);
+        for (sx, d) in (r.x0..=r.x1).zip(buf) {
+            if a > bayer(sx, r.sy) {
+                *d = c;
+                lo = lo.min(sx);
+                hi = sx;
+            }
+        }
+        if lo <= hi {
+            self.frame.mark_color(r.fx0 + (lo - r.x0) as i32, r.y, r.fx0 + (hi - r.x0) as i32, r.y);
+        }
+    }
+    /// Under `axis_aligned`: for every row of the disc of radius r round local (cx, cy), the run of columns whose
+    /// centers are in it (`d2 <= r * r`, as the per-pixel shapes test) and pass the clip box.
+    fn disc_rows(&mut self, cx: f64, cy: f64, r: f64, mut f: impl FnMut(&mut Self, Run)) {
+        let Some((c0, c1, r0, r1)) = self.grid_i(cx - r, cy - r, cx + r, cy + r) else { return };
+        let g = self.fast();
+        let r2 = r * r;
+        let mid = g.sx(cx);
+        for sy in r0..=r1 {
+            let ly = g.ly(sy);
+            let dy = ly - cy;
+            if dy * dy > r2 || !g.clip_y(ly) {
+                continue;
+            }
+            let half = (r2 - dy * dy).sqrt();
+            let inside = |sx: i64| {
+                let lx = g.lx(sx);
+                let dx = lx - cx;
+                !(dx * dx + dy * dy > r2) && g.clip_x(lx)
+            };
+            if let Some((x0, x1)) = run_near(mid - half, mid + half, c0, c1, inside) {
+                f(self, g.run(sy, x0, x1));
+            }
+        }
+    }
+    /// `disc` with a constant color and alpha under `axis_aligned`: each color under is blended once (smoke lies
+    /// on few colors).
+    fn disc_runs(&mut self, cx: f64, cy: f64, r: f64, c: u32, a: f64) {
+        let a = a * self.fade;
+        if c == 0 || a <= 0.004 {
+            return;
+        }
+        // A slot holds a color under and what it blends to; all start as "over nothing". At alpha 1 every color
+        // blends to the same.
+        let mut seen = [(0u32, over(0, c, a)); 64];
+        let solid = a == 1.0;
+        self.disc_rows(cx, cy, r, |p, run| {
+            let buf = &mut p.frame.color[run.i0..=run.i0 + run.n];
+            if solid {
+                buf.fill(seen[0].1);
+            } else {
+                for d in buf {
+                    let slot = &mut seen[(d.wrapping_mul(0x9e37_79b1) >> 26) as usize];
+                    if slot.0 != *d {
+                        *slot = (*d, over(*d, c, a));
+                    }
+                    *d = slot.1;
+                }
+            }
+            p.frame.mark_color(run.fx0, run.y, run.fx0 + run.n as i32, run.y);
+        });
+    }
     /// A translucent disc. c and a may be functions of (d: 0 center..1 rim, angle).
     pub fn disc(&mut self, cx: f64, cy: f64, r: f64, c: impl ColorArg2, a: impl NumArg2) {
         if r < 0.5 {
             return self.blend(cx, cy, c.at(0.0, 0.0), a.at(0.0, 0.0));
+        }
+        if let (Some(c), Some(a)) = (c.constant(), a.constant()) {
+            if self.axis_aligned() {
+                return self.disc_runs(cx, cy, r, c, a);
+            }
         }
         self.each(cx - r, cy - r, cx + r, cy + r, |p, x, y, sx, sy| {
             let dx = x - cx;
@@ -436,32 +692,7 @@ impl<'a> Painter<'a> {
     /// Visit every screen pixel whose center falls in the local box [x0, x1] x [y0, y1], with that center in
     /// local space: `f(p, lx, ly, sx, sy)` (the painter is handed to the callback so it can draw).
     pub fn each(&mut self, x0: f64, y0: f64, x1: f64, y1: f64, mut f: impl FnMut(&mut Self, f64, f64, f64, f64)) {
-        let mut ax = f64::INFINITY;
-        let mut bx = f64::NEG_INFINITY;
-        let mut ay = f64::INFINITY;
-        let mut by = f64::NEG_INFINITY;
-        for k in 0..4 {
-            let x = if k & 1 != 0 { x1 } else { x0 };
-            let y = if k & 2 != 0 { y1 } else { y0 };
-            let sx = self.to_x(x, y);
-            let sy = self.to_y(x, y);
-            if sx < ax {
-                ax = sx;
-            }
-            if sx > bx {
-                bx = sx;
-            }
-            if sy < ay {
-                ay = sy;
-            }
-            if sy > by {
-                by = sy;
-            }
-        }
-        let sx0 = js::max(ax.floor(), self.ox);
-        let sx1 = js::min(bx.ceil(), self.ox + self.w - 1.0);
-        let sy0 = js::max(ay.floor(), self.oy);
-        let sy1 = js::min(by.ceil(), self.oy + self.h - 1.0);
+        let (sx0, sx1, sy0, sy1) = self.grid(x0, y0, x1, y1);
         let mut sy = sy0;
         while sy <= sy1 {
             let mut sx = sx0;
@@ -501,6 +732,12 @@ impl<'a> Painter<'a> {
         let mut sy = self.cell_y(x0, y0);
         let ex = self.cell_x(x1, y1);
         let ey = self.cell_y(x1, y1);
+        if let (Some(c), Some(a)) = (c.constant(), a.constant()) {
+            const BIG: f64 = (1u64 << 40) as f64;
+            if self.axis_aligned() && [sx, sy, ex, ey].iter().all(|v| v.abs() < BIG) {
+                return self.line_ints(sx as i64, sy as i64, ex as i64, ey as i64, c, a);
+            }
+        }
         let dx = (ex - sx).abs();
         let dy = -(ey - sy).abs();
         let stepx = if sx < ex { 1.0 } else { -1.0 };
@@ -517,6 +754,38 @@ impl<'a> Painter<'a> {
                 break;
             }
             let e2 = 2.0 * err;
+            if e2 >= dy {
+                err += dy;
+                sx += stepx;
+            }
+            if e2 <= dx {
+                err += dx;
+                sy += stepy;
+            }
+        }
+    }
+    /// `line` with a constant color and alpha between whole screen pixels: the same steps in whole numbers.
+    fn line_ints(&mut self, mut sx: i64, mut sy: i64, ex: i64, ey: i64, c: u32, a: f64) {
+        if c == 0 {
+            return;
+        }
+        let a = a * self.fade;
+        let (w, h, ox, oy) = (self.w as i64, self.h as i64, self.ox as i64, self.oy as i64);
+        let dx = (ex - sx).abs();
+        let dy = -(ey - sy).abs();
+        let stepx = if sx < ex { 1 } else { -1 };
+        let stepy = if sy < ey { 1 } else { -1 };
+        let mut err = dx + dy;
+        loop {
+            let (x, y) = (sx - ox, sy - oy);
+            if (!(a < 1.0) || a > bayer(sx, sy)) && x >= 0 && y >= 0 && x < w && y < h && self.clip_ok(sx, sy) {
+                self.frame.color[(y * w + x) as usize] = c;
+                self.frame.mark_color(x as i32, y as i32, x as i32, y as i32);
+            }
+            if sx == ex && sy == ey {
+                break;
+            }
+            let e2 = 2 * err;
             if e2 >= dy {
                 err += dy;
                 sx += stepx;
@@ -565,6 +834,15 @@ impl<'a> Painter<'a> {
         if r < 0.6 {
             return self.dot(cx, cy, c.at(0.0, 0.0), a.at(0.0, 0.0));
         }
+        if let (Some(c), Some(a)) = (c.constant(), a.constant()) {
+            if self.axis_aligned() {
+                if c != 0 {
+                    let a = a * self.fade;
+                    self.disc_rows(cx, cy, r, |p, run| p.put_run(run, c, a));
+                }
+                return;
+            }
+        }
         self.shade(cx - r, cy - r, cx + r, cy + r, |x, y, o| {
             let dx = x - cx;
             let dy = y - cy;
@@ -601,6 +879,11 @@ impl<'a> Painter<'a> {
     /// Ring from radius r - w to r. c and a may be functions of (v: 0 inner to 1 outer, angle).
     pub fn ring(&mut self, cx: f64, cy: f64, r: f64, w: f64, c: impl ColorArg2, a: impl NumArg2) {
         let r0 = js::max(0.0, r - w);
+        if let (Some(c), Some(a)) = (c.constant(), a.constant()) {
+            if self.axis_aligned() {
+                return self.ring_runs(cx, cy, r, r0, c, a);
+            }
+        }
         self.shade(cx - r, cy - r, cx + r, cy + r, |x, y, o| {
             let dx = x - cx;
             let dy = y - cy;
@@ -619,6 +902,38 @@ impl<'a> Painter<'a> {
             o.a = a.at(v, ang);
             0
         });
+    }
+    /// `ring` with a constant color and alpha under `axis_aligned`: per row, the run left of the center and the
+    /// run right of it (`r0 * r0 <= d2 <= r * r`, as the per-pixel ring tests).
+    fn ring_runs(&mut self, cx: f64, cy: f64, r: f64, r0: f64, c: u32, a: f64) {
+        if c == 0 {
+            return;
+        }
+        let a = a * self.fade;
+        let Some((c0, c1, y0, y1)) = self.grid_i(cx - r, cy - r, cx + r, cy + r) else { return };
+        let g = self.fast();
+        let (r2, r02) = (r * r, r0 * r0);
+        for sy in y0..=y1 {
+            let ly = g.ly(sy);
+            let dy = ly - cy;
+            if dy * dy > r2 || !g.clip_y(ly) {
+                continue;
+            }
+            let outer = (r2 - dy * dy).sqrt();
+            let inner = (r02 - dy * dy).max(0.0).sqrt();
+            for left in [true, false] {
+                let (p, q) = if left { (cx - outer, cx - inner) } else { (cx + inner, cx + outer) };
+                let inside = |sx: i64| {
+                    let lx = g.lx(sx);
+                    let dx = lx - cx;
+                    let d2 = dx * dx + dy * dy;
+                    !(d2 > r2 || d2 < r02) && (dx <= 0.0) == left && g.clip_x(lx)
+                };
+                if let Some((x0, x1)) = run_near(g.sx(p), g.sx(q), c0, c1, inside) {
+                    self.put_run(g.run(sy, x0, x1), c, a);
+                }
+            }
+        }
     }
     /// Band of a ring from angle a0 to a1, radius r - w to r. c and a may be functions of (u: 0 at a0 to
     /// 1 at a1, v: 0 inner to 1 outer); w may be a function of u.
@@ -699,6 +1014,11 @@ impl<'a> Painter<'a> {
             }
         }
         let n = pts.len();
+        if let (Some(c), Some(a)) = (c.constant(), a.constant()) {
+            if self.axis_aligned() && n <= 32 && pts.iter().all(|p| p[0].abs() < 1e15 && p[1].abs() < 1e15) {
+                return self.poly_runs(pts, x0, y0, x1, y1, c, a);
+            }
+        }
         self.shade(x0, y0, x1, y1, |x, y, o| {
             let mut inside = false;
             let mut j = n.wrapping_sub(1);
@@ -718,6 +1038,57 @@ impl<'a> Painter<'a> {
             0
         });
     }
+    /// `poly` with a constant color and alpha under `axis_aligned`, at most 32 points: per row, the runs between
+    /// pairs of edge crossings.
+    #[allow(clippy::too_many_arguments)]
+    fn poly_runs(&mut self, pts: &[[f64; 2]], x0: f64, y0: f64, x1: f64, y1: f64, c: u32, a: f64) {
+        if c == 0 {
+            return;
+        }
+        let a = a * self.fade;
+        let Some((c0, c1, r0, r1)) = self.grid_i(x0, y0, x1, y1) else { return };
+        let n = pts.len();
+        let g = self.fast();
+        let mut xs = [0.0f64; 32];
+        for sy in r0..=r1 {
+            let y = g.ly(sy);
+            if !g.clip_y(y) {
+                continue;
+            }
+            // The row's edge crossings, as the even-odd test computes them.
+            let mut k = 0;
+            let mut j = n.wrapping_sub(1);
+            for i in 0..n {
+                let [xi, yi] = pts[i];
+                let [xj, yj] = pts[j];
+                if (yi > y) != (yj > y) {
+                    xs[k] = ((xj - xi) * (y - yi)) / (yj - yi) + xi;
+                    k += 1;
+                }
+                j = i;
+            }
+            let xs = &mut xs[..k];
+            xs.sort_unstable_by(f64::total_cmp);
+            // x is inside when an odd number of crossings lie right of it: from crossing q - 1 up to crossing q,
+            // for k - q odd.
+            let mut q = (k + 1) % 2;
+            while q < k {
+                let lo = if q == 0 { f64::NEG_INFINITY } else { xs[q - 1] };
+                let hi = xs[q];
+                q += 2;
+                if !(lo < hi) {
+                    continue;
+                }
+                let inside = |sx: i64| {
+                    let lx = g.lx(sx);
+                    lo <= lx && lx < hi && g.clip_x(lx)
+                };
+                if let Some((s0, s1)) = run_near(g.sx(lo), g.sx(hi), c0, c1, inside) {
+                    self.put_run(g.run(sy, s0, s1), c, a);
+                }
+            }
+        }
+    }
     #[allow(clippy::too_many_arguments)]
     pub fn tri(&mut self, x0: f64, y0: f64, x1: f64, y1: f64, x2: f64, y2: f64, c: impl ColorArg2, a: impl NumArg2) {
         self.poly(&[[x0, y0], [x1, y1], [x2, y2]], c, a);
@@ -735,6 +1106,10 @@ impl<'a> Painter<'a> {
         let x1 = (cx + r).ceil();
         let y0 = (cy - r).floor();
         let y1 = (cy + r).ceil();
+        let fl = self.fade * self.light_k;
+        if cx.is_finite() && cy.is_finite() && r.is_finite() && k.is_finite() && fl.is_finite() {
+            return self.glow_runs(cx, cy, r, c, k, fl, (x0, x1, y0, y1));
+        }
         let mut sy = y0;
         while sy <= y1 {
             let dy = (sy + 0.5 - cy) / r;
@@ -769,6 +1144,10 @@ impl<'a> Painter<'a> {
         let xb = (js::max(ax, bx) + r).ceil();
         let ya = (js::min(ay, by) - r).floor();
         let yb = (js::max(ay, by) + r).ceil();
+        let fl = self.fade * self.light_k;
+        if [ax, ay, bx, by, r, k, fl].iter().all(|v| v.is_finite()) {
+            return self.glow_line_runs([ax, ay, dx, dy, l2], r, c, k, fl, (xa, xb, ya, yb));
+        }
         let mut sy = ya;
         while sy <= yb {
             let mut sx = xa;
@@ -797,6 +1176,11 @@ impl<'a> Painter<'a> {
         let cx = self.to_x(x, y);
         let cy = self.to_y(x, y);
         let e = big_r + r;
+        let fl = self.fade * self.light_k;
+        if [cx, cy, big_r, r, k, fl].iter().all(|v| v.is_finite()) && big_r >= 0.0 {
+            let bounds = ((cx - e).floor(), (cx + e).ceil(), (cy - e).floor(), (cy + e).ceil());
+            return self.glow_ring_runs(cx, cy, big_r, r, c, k, fl, bounds);
+        }
         let mut sy = (cy - e).floor();
         while sy <= (cy + e).ceil() {
             let mut sx = (cx - e).floor();
@@ -809,6 +1193,126 @@ impl<'a> Painter<'a> {
                 sx += 1.0;
             }
             sy += 1.0;
+        }
+    }
+    /// How far out a glow of strength k at light strength fl (`fade * light_k`) still adds light, as a share of its
+    /// falloff width: `add` drops a pixel's `f * f * k * fl` at 0.004 or less. None when no pixel adds any.
+    fn glow_reach(k: f64, fl: f64) -> Option<f64> {
+        let kf = k * fl;
+        // f <= 1, so no pixel's share is over k * fl.
+        (kf > 0.004).then(|| 1.0 - (0.004 / kf).sqrt())
+    }
+    /// Adds the light `s_at(sx)` > 0.004 of the columns of row sy found in `lo..=hi`: the run where it is, inside
+    /// the clip box.
+    fn light_run(&mut self, sy: i64, lo: i64, hi: i64, c: u32, s_at: impl Fn(i64) -> f64, side: impl Fn(i64) -> bool) {
+        let Some((lo, hi)) = self.clip_run(sy, lo, hi) else { return };
+        let Some((a, b)) = run(lo, hi, |sx| side(sx) && s_at(sx) > 0.004) else { return };
+        let r = self.fast().run(sy, a, b);
+        for (sx, d) in (a..=b).zip(&mut self.frame.light[r.i0..=r.i0 + r.n]) {
+            let s = s_at(sx);
+            if s > 0.004 {
+                *d = lit_finite(*d, c, s);
+            }
+        }
+        self.frame.mark_light(r.fx0, r.y, r.fx0 + r.n as i32, r.y);
+    }
+    /// `glow` with finite numbers: only the rows and columns bright enough to add light.
+    #[allow(clippy::too_many_arguments)]
+    fn glow_runs(&mut self, cx: f64, cy: f64, r: f64, c: u32, k: f64, fl: f64, (x0, x1, y0, y1): (f64, f64, f64, f64)) {
+        let Some(reach) = Self::glow_reach(k, fl) else { return };
+        let Some((c0, c1, r0, r1)) = self.in_frame(x0, x1, y0, y1) else { return };
+        for sy in r0..=r1 {
+            let dy = (sy as f64 + 0.5 - cy) / r;
+            if dy.abs() > reach + 1e-6 {
+                continue;
+            }
+            let half = (reach * reach - dy * dy).max(0.0).sqrt() * r;
+            let (lo, hi) = cols(cx - half, cx + half, c0, c1);
+            let s_at = |sx: i64| {
+                let dx = (sx as f64 + 0.5 - cx) / r;
+                let d = dx * dx + dy * dy;
+                if d < 1.0 {
+                    let f = 1.0 - d.sqrt();
+                    f * f * k * fl
+                } else {
+                    0.0
+                }
+            };
+            self.light_run(sy, lo, hi, c, s_at, |_| true);
+        }
+    }
+    /// `glow_line` with finite numbers (`seg` = ax, ay, dx, dy, l2 in screen space): per row, only the columns near
+    /// enough to the segment to add light.
+    #[allow(clippy::too_many_arguments)]
+    fn glow_line_runs(&mut self, seg: [f64; 5], r: f64, c: u32, k: f64, fl: f64, (x0, x1, y0, y1): (f64, f64, f64, f64)) {
+        let [ax, ay, dx, dy, l2] = seg;
+        let Some(reach) = Self::glow_reach(k, fl) else { return };
+        let Some((c0, c1, r0, r1)) = self.in_frame(x0, x1, y0, y1) else { return };
+        // Light reaches less than reach * r from the segment; a pixel's nearest point of it is then within that
+        // across and along. A pixel's slack for rounding.
+        let rho = reach * r + 1.0;
+        for sy in r0..=r1 {
+            let py = sy as f64 + 0.5;
+            // The part of the segment (by its parameter) within rho of the row.
+            let (t0, t1) = if dy == 0.0 {
+                if (ay - py).abs() > rho {
+                    continue;
+                }
+                (0.0, 1.0)
+            } else {
+                let p = (py - rho - ay) / dy;
+                let q = (py + rho - ay) / dy;
+                (p.min(q).max(0.0), p.max(q).min(1.0))
+            };
+            if t0 > t1 {
+                continue;
+            }
+            let (xa, xb) = (ax + dx * t0, ax + dx * t1);
+            let (lo, hi) = cols(xa.min(xb) - rho, xa.max(xb) + rho, c0, c1);
+            let s_at = |sx: i64| {
+                let px = sx as f64 + 0.5;
+                let u = clamp01(((px - ax) * dx + (py - ay) * dy) / l2);
+                let ex = ax + dx * u - px;
+                let ey = ay + dy * u - py;
+                let d = (ex * ex + ey * ey).sqrt() / r;
+                if d < 1.0 {
+                    let f = 1.0 - d;
+                    f * f * k * fl
+                } else {
+                    0.0
+                }
+            };
+            self.light_run(sy, lo, hi, c, s_at, |_| true);
+        }
+    }
+    /// `glow_ring` with finite numbers and big_r >= 0: per row, only the columns of the band bright enough to add
+    /// light, left of the center and right of it.
+    #[allow(clippy::too_many_arguments)]
+    fn glow_ring_runs(&mut self, cx: f64, cy: f64, big_r: f64, r: f64, c: u32, k: f64, fl: f64, (x0, x1, y0, y1): (f64, f64, f64, f64)) {
+        let Some(reach) = Self::glow_reach(k, fl) else { return };
+        let Some((c0, c1, r0, r1)) = self.in_frame(x0, x1, y0, y1) else { return };
+        let band = reach * r;
+        let (outer, inner) = (big_r + band, big_r - band);
+        for sy in r0..=r1 {
+            let dy = sy as f64 + 0.5 - cy;
+            if dy.abs() > outer + 1.0 {
+                continue;
+            }
+            let ho = (outer * outer - dy * dy).max(0.0).sqrt();
+            let hi = if inner > 0.0 { (inner * inner - dy * dy).max(0.0).sqrt() } else { 0.0 };
+            let s_at = |sx: i64| {
+                let d = (js::hypot(sx as f64 + 0.5 - cx, dy) - big_r).abs() / r;
+                if d < 1.0 {
+                    let f = 1.0 - d;
+                    f * f * k * fl
+                } else {
+                    0.0
+                }
+            };
+            let (lo, hi_l) = cols(cx - ho, cx - hi, c0, c1);
+            self.light_run(sy, lo, hi_l, c, s_at, |sx| sx as f64 + 0.5 - cx <= 0.0);
+            let (lo, hi_r) = cols(cx + hi, cx + ho, c0, c1);
+            self.light_run(sy, lo, hi_r, c, s_at, |sx| sx as f64 + 0.5 - cx > 0.0);
         }
     }
 
@@ -890,6 +1394,65 @@ impl<'a> Painter<'a> {
             }
         }
     }
+}
+
+/// A painter's numbers as the fast paths use them: its frame's origin and width in whole numbers, its placement
+/// (under `axis_aligned` only: `e` = cs * fx, ±1) and its clip box.
+#[derive(Clone, Copy)]
+struct Fast {
+    ox: i64,
+    oy: i64,
+    w: usize,
+    tx: f64,
+    ty: f64,
+    e: f64,
+    cs: f64,
+    clip: Option<(f64, f64)>,
+}
+
+impl Fast {
+    /// The local x of column sx's pixel center: `from_x`'s value (a product with ±1 is exact in any order).
+    #[inline]
+    fn lx(&self, sx: i64) -> f64 {
+        (sx as f64 + 0.5 - self.tx) * self.e
+    }
+    /// The local y of row sy's pixel center: `from_y`'s value.
+    #[inline]
+    fn ly(&self, sy: i64) -> f64 {
+        (sy as f64 + 0.5 - self.ty) * self.cs
+    }
+    /// The screen x of local x.
+    #[inline]
+    fn sx(&self, lx: f64) -> f64 {
+        self.tx + lx * self.e
+    }
+    /// Whether a local x / y passes the clip box.
+    #[inline]
+    fn clip_x(&self, lx: f64) -> bool {
+        self.clip.is_none_or(|(cw, _)| lx >= 0.0 && lx < cw)
+    }
+    #[inline]
+    fn clip_y(&self, ly: f64) -> bool {
+        self.clip.is_none_or(|(_, ch)| ly >= 0.0 && ly < ch)
+    }
+    /// Columns x0..=x1 of row sy, all inside the frame.
+    #[inline]
+    fn run(&self, sy: i64, x0: i64, x1: i64) -> Run {
+        let (fx0, y) = (x0 - self.ox, sy - self.oy);
+        Run { sy, x0, x1, i0: y as usize * self.w + fx0 as usize, n: (x1 - x0) as usize, fx0: fx0 as i32, y: y as i32 }
+    }
+}
+
+/// Screen columns x0..=x1 of row sy: buffer indices i0..=i0 + n, frame columns fx0..=fx0 + n of frame row y.
+#[derive(Clone, Copy)]
+struct Run {
+    sy: i64,
+    x0: i64,
+    x1: i64,
+    i0: usize,
+    n: usize,
+    fx0: i32,
+    y: i32,
 }
 
 /// `hex()` for sprite palettes written with strings: `pal(&[('#', "#222034"), ...])`.
