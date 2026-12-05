@@ -75,7 +75,7 @@ pub struct ParticlesOpts {
     pub rng: Option<Rng>,
     pub seed: Option<f64>,
     /// `ground: (x) => floor y`
-    pub ground: Option<Box<dyn Fn(f64) -> f64>>,
+    pub ground: Option<Box<dyn Fn(f64) -> f64 + Send>>,
     /// `sparks: [head..tail]` colors for SPARK and EMBER.
     pub sparks: Option<Vec<u32>>,
     /// `haze`: the color vapour glows with.
@@ -88,7 +88,7 @@ pub struct Particles {
     pub r: Rng,
     pub list: Vec<Particle>,
     pub t: f64,
-    pub ground: Box<dyn Fn(f64) -> f64>,
+    pub ground: Box<dyn Fn(f64) -> f64 + Send>,
     pub sparks: Vec<u32>,
     pub haze: Option<u32>,
 }
@@ -511,13 +511,13 @@ impl Default for Bit {
 /// `Bits` options: `{ ground }`.
 #[derive(Default)]
 pub struct BitsOpts {
-    pub ground: Option<Box<dyn Fn(f64) -> f64>>,
+    pub ground: Option<Box<dyn Fn(f64) -> f64 + Send>>,
 }
 
 /// Rigid debris that tumbles, bounces and settles.
 pub struct Bits {
     pub list: Vec<Bit>,
-    pub ground: Box<dyn Fn(f64) -> f64>,
+    pub ground: Box<dyn Fn(f64) -> f64 + Send>,
 }
 
 static CHUNK_RAMP: LazyLock<Vec<u32>> =

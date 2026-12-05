@@ -306,7 +306,7 @@ pub struct PuffsOpts {
     pub soot: Vec<u32>,
     pub cap: u32,
     pub rim: Vec<u32>,
-    pub floor: Option<Box<dyn Fn(f64) -> f64>>,
+    pub floor: Option<Box<dyn Fn(f64) -> f64 + Send>>,
 }
 
 /// What the soot's rims face: `{ x, y, k, reach }`.
@@ -327,7 +327,7 @@ pub struct Puffs {
     pub soot: Vec<u32>,
     pub cap: u32,
     pub rim: Vec<u32>,
-    pub floor: Option<Box<dyn Fn(f64) -> f64>>,
+    pub floor: Option<Box<dyn Fn(f64) -> f64 + Send>>,
 }
 
 impl Puffs {
@@ -520,12 +520,12 @@ pub struct Drop {
 /// JS `new Drops({ floor = () => 0, onLand, g = 0.8 })`: on_land is passed to `update` instead.
 pub struct Drops {
     pub list: Vec<Drop>,
-    pub floor: Box<dyn Fn(f64) -> f64>,
+    pub floor: Box<dyn Fn(f64) -> f64 + Send>,
     pub g: f64,
 }
 
 impl Drops {
-    pub fn new(floor: Option<Box<dyn Fn(f64) -> f64>>, g: f64) -> Drops {
+    pub fn new(floor: Option<Box<dyn Fn(f64) -> f64 + Send>>, g: f64) -> Drops {
         Drops { list: Vec::new(), floor: floor.unwrap_or_else(|| Box::new(|_| 0.0)), g }
     }
     /// `add(x, y, vx, vy, size = 1)`

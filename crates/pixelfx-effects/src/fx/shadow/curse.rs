@@ -19,6 +19,7 @@ pub static EFFECT: Effect = Effect {
         // palette: VOID
         options: r##"{ "palette": ["#06040b", "#150c26", "#2a1150", "#461a84", "#6f2cc0", "#9d5cec", "#cfa6ff", "#f6eaff"], "bone": ["#170f26", "#4a3a6e", "#7f6ea6", "#b3a4d4", "#e2d8f6"], "seed": 9 }"##,
         layers: &[Layer::Base, Layer::Front, Layer::Light],
+        ..Meta::DEFAULT
     },
     create: Some(create),
     act: Some(act),

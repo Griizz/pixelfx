@@ -10,7 +10,7 @@
 use pixelfx::core::*;
 use std::cell::RefCell;
 use std::collections::HashMap;
-use std::rc::Rc;
+use std::sync::Arc;
 
 const BAYER: [f64; 16] = {
     let v = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5];
@@ -483,11 +483,11 @@ pub struct Field {
 
 thread_local! {
     #[allow(clippy::type_complexity)]
-    static FIELDS: RefCell<HashMap<(u64, usize, usize, Vec<u32>), Rc<Field>>> = RefCell::new(HashMap::new());
+    static FIELDS: RefCell<HashMap<(u64, usize, usize, Vec<u32>), Arc<Field>>> = RefCell::new(HashMap::new());
 }
 
 /// `field(seed, w = 256, h = 128, cells = [4, 8, 16, 32])` (cached like JS: a pure function of its key).
-pub fn field(seed: f64, w: usize, h: usize, cells: &[u32]) -> Rc<Field> {
+pub fn field(seed: f64, w: usize, h: usize, cells: &[u32]) -> Arc<Field> {
     let key = (seed.to_bits(), w, h, cells.to_vec());
     if let Some(f) = FIELDS.with(|m| m.borrow().get(&key).cloned()) {
         return f;
@@ -523,8 +523,14 @@ pub fn field(seed: f64, w: usize, h: usize, cells: &[u32]) -> Rc<Field> {
     for v in d.iter_mut() {
         *v = (*v as f64 / total) as f32;
     }
-    let f = Rc::new(Field { w, h, d });
-    FIELDS.with(|m| m.borrow_mut().insert(key, f.clone()));
+    let f = Arc::new(Field { w, h, d });
+    FIELDS.with(|m| {
+        let mut m = m.borrow_mut();
+        if m.len() > 32 {
+            m.clear();
+        }
+        m.insert(key, f.clone());
+    });
     f
 }
 

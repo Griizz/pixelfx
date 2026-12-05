@@ -539,27 +539,44 @@ pub fn layers_json(prefix: &str, layers: &[Layer]) -> Json {
     Json::Arr(layers.iter().map(one).collect())
 }
 
+/// An error when the bake drew on a layer its look doesn't list (`Bake::unlisted`): an effect bug.
+pub fn check_listed(bake: &Bake) -> Result<(), String> {
+    match bake.unlisted() {
+        Some(l) => {
+            let names: Vec<&str> = bake.layers().iter().map(|l| l.name()).collect();
+            Err(format!("draws on {}, not in its layers [{}]", l.name(), names.join(", ")))
+        }
+        None => Ok(()),
+    }
+}
+
+/// One encoded image per layer: `(layer, PNG bytes)`.
+pub type LayerImages = Vec<(Layer, Vec<u8>)>;
+
 /// A sprite sheet per layer, all on the same frame grid, plus the JSON of the set (its image: the Base sheet). The
-/// layers are the effect's `meta.layers` plus any other its options made it draw on, in `Layer::ALL` order.
-pub fn layer_sheets(id: &str, fx: &Effect, bake: Bake, name: &str) -> (Vec<(Layer, Vec<u8>)>, Json) {
+/// layers are the bake's `layers()` (`meta.layers_for` its options), in `Layer::ALL` order; drawing on any other
+/// is an error.
+pub fn layer_sheets(id: &str, fx: &Effect, mut bake: Bake, name: &str) -> Result<(LayerImages, Json), String> {
     let ((w, h), fps, n) = (bake.size(), bake.fps(), bake.frames());
     let (cols, rows) = sheet_grid(n, w, h);
     let mut imgs: [Option<Canvas>; 4] = Default::default();
-    for (i, frame) in bake.enumerate() {
+    for (i, frame) in bake.by_ref().enumerate() {
         for (l, rgba) in &frame {
             let k = Layer::ALL.iter().position(|a| a == l).unwrap();
             imgs[k].get_or_insert_with(|| Canvas::new(cols * w, rows * h, [0, 0, 0, 0])).put(rgba, w, h, (i % cols) * w, (i / cols) * h);
         }
     }
+    check_listed(&bake)?;
     let sheets: Vec<(Layer, Canvas)> = Layer::ALL.into_iter().zip(imgs).filter_map(|(l, img)| img.map(|img| (l, img))).collect();
     let layers: Vec<Layer> = sheets.iter().map(|(l, _)| *l).collect();
     let main = layers.iter().find(|&&l| l == Layer::Base).or(layers.first()).map_or("", |l| l.name());
     let json = sheet_json(id, fx, w, h, fps, n, name, &format!("{name}.{main}.png"), Some(layers_json(name, &layers)));
-    (sheets.into_iter().map(|(l, img)| (l, img.png())).collect(), json)
+    Ok((sheets.into_iter().map(|(l, img)| (l, img.png())).collect(), json))
 }
 
-/// Each layer of an effect apart, then all put together, then the one sheet, over picked frames. Returns a PNG.
-pub fn layers_preview(id: &str, mut bake: Bake, flat: &Rendered, bg: Option<&[u32]>, max: f64, zoom: Option<f64>) -> Vec<u8> {
+/// Each layer of an effect apart, then all put together, then the one sheet, over picked frames. Returns a PNG, or
+/// an error when a frame drew on a layer the bake doesn't list.
+pub fn layers_preview(id: &str, mut bake: Bake, flat: &Rendered, bg: Option<&[u32]>, max: f64, zoom: Option<f64>) -> Result<Vec<u8>, String> {
     let layers = bake.layers();
     let (w, h) = bake.size();
     let idx = pick_frames(bake.frames(), max);
@@ -595,7 +612,8 @@ pub fn layers_preview(id: &str, mut bake: Bake, flat: &Rendered, bg: Option<&[u3
             img.paste(&upscale(cell, w, h, k), cw, ch, x as i64, (46 + r * (ch + 8)) as i64);
         }
     }
-    img.png()
+    check_listed(&bake)?;
+    Ok(img.png())
 }
 
 /// Animated preview through ffmpeg (GIF or MP4), scaled k times. Ok(false) if ffmpeg is missing.

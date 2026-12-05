@@ -75,7 +75,7 @@ pub fn run(args: &[String]) -> i32 {
                 let kind = flags.str("bg").unwrap_or(fx.meta.bg);
                 let bg = (kind != "none").then(|| backdrop(kind, flat.w, flat.h, fx.meta.origin[1]));
                 let max = if flags.on("all") { 400.0 } else { flags.num_or("max", 10.0) };
-                let png = layers_preview(&id, Bake::new(fx, &opts), &flat, bg.as_deref(), max, flags.num_if("zoom"));
+                let png = layers_preview(&id, Bake::new(fx, &opts), &flat, bg.as_deref(), max, flags.num_if("zoom"))?;
                 made.push(save(&pjoin(&[&dir, "layers.png"]), &png));
             }
             let k = flags.num_or("scale", js::max(2.0, js::min(8.0, (480.0 / js::max(r.w as f64, r.h as f64)).floor())));
@@ -100,7 +100,7 @@ pub fn run(args: &[String]) -> i32 {
                     made.push(save(&pjoin(&[&dir, &format!("{name}.png")]), &png));
                     json
                 } else {
-                    let (pngs, json) = layer_sheets(&id, fx, Bake::new(fx, &opts), name);
+                    let (pngs, json) = layer_sheets(&id, fx, Bake::new(fx, &opts), name)?;
                     for (l, png) in pngs {
                         made.push(save(&pjoin(&[&dir, &format!("{name}.{}.png", l.name())]), &png));
                     }

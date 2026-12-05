@@ -9,8 +9,7 @@ use super::color::hex;
 use super::js;
 use std::cell::RefCell;
 use std::collections::HashMap;
-use std::rc::Rc;
-use std::sync::LazyLock;
+use std::sync::{Arc, LazyLock};
 
 // ---------------------------------------------------------------------------------------------------------
 // Poses: JS objects with optional fields of mixed types. Presence matters (`undefined` vs a value), so a pose
@@ -546,6 +545,16 @@ impl Grid {
             only_part: 0,
         }
     }
+    /// Clear what an interrupted render left behind, the way `finish` does after a clean one.
+    fn reset(&mut self) {
+        for &i in &self.touched {
+            self.part[i] = 0;
+        }
+        self.touched.clear();
+        self.clip_body = false;
+        self.clip_weapon = false;
+        self.only_part = 0;
+    }
     /// Part at an index that may be outside the grid (None = undefined).
     #[inline]
     fn part_at(&self, j: i64) -> Option<i8> {
@@ -653,7 +662,7 @@ impl Grid {
 
 thread_local! {
     static GRID_STATE: RefCell<Grid> = RefCell::new(Grid::new());
-    static CACHE: RefCell<HashMap<String, Rc<Posed>>> = RefCell::new(HashMap::new());
+    static CACHE: RefCell<HashMap<String, Arc<Posed>>> = RefCell::new(HashMap::new());
 }
 
 // parts: each has its own number, so edges between them can be seen
@@ -1287,12 +1296,16 @@ pub fn shortfall(pose: &Pose) -> f64 {
 
 /// The pixels of a pose, cached by a rounded key exactly as JS caches them (so a near-identical pose reuses
 /// the first render, and the cache empties past 6000 entries).
-pub fn posed(pose: &Pose) -> Rc<Posed> {
+pub fn posed(pose: &Pose) -> Arc<Posed> {
     let key = key_of(pose);
     if let Some(r) = CACHE.with(|c| c.borrow().get(&key).cloned()) {
         return r;
     }
-    let r = Rc::new(GRID_STATE.with(|g| render(&mut g.borrow_mut(), pose)));
+    let r = Arc::new(GRID_STATE.with(|g| {
+        let mut g = g.borrow_mut();
+        g.reset();
+        render(&mut g, pose)
+    }));
     CACHE.with(|c| {
         let mut c = c.borrow_mut();
         if c.len() > 6000 {
@@ -1371,6 +1384,7 @@ pub fn posed_parts(pose: &Pose) -> Vec<PosedPart> {
     let mut out = Vec::new();
     GRID_STATE.with(|g| {
         let mut g = g.borrow_mut();
+        g.reset();
         for (idx, name) in PART_NAMES.iter().enumerate() {
             let part = idx as i8 + 1;
             g.only_part = part;
@@ -1390,4 +1404,25 @@ pub fn posed_parts(pose: &Pose) -> Vec<PosedPart> {
         }
     });
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_pose_after_an_interrupted_render_matches_a_fresh_thread() {
+        let pose = Pose::new();
+        let fresh = std::thread::spawn(move || format!("{:?}", posed(&pose))).join().unwrap();
+        GRID_STATE.with(|g| {
+            let mut g = g.borrow_mut();
+            for i in [GRID / 2, GRID / 2 + 1, GRID / 3, 17] {
+                g.plot(i as i64, 5.0, 0.5, PART::head, 0, 0);
+            }
+            g.clip_body = true;
+            g.clip_weapon = true;
+            g.only_part = PART::weapon;
+        });
+        assert_eq!(format!("{:?}", posed(&Pose::new())), fresh);
+    }
 }

@@ -4,7 +4,7 @@
 use super::lib_::{flash, since, Ghosts, GhostsOpts};
 use pixelfx::core::js;
 use pixelfx::core::*;
-use std::rc::Rc;
+use std::sync::Arc;
 
 const D: f64 = 3.0;
 
@@ -252,7 +252,7 @@ fn setup(o: &Opts, c: &[u32], s: &[u32]) -> (Vec<RockDef>, Ghosts) {
             RockDef { id: fi + seed * 31.0, born, r0, th0, dir, s: sz, a0, va }
         })
         .collect();
-    let mut g = Ghosts::new(D, GhostsOpts { ground: Some(Rc::new(|_| 0.0)), box_: Some([-58.0, -112.0, 58.0, 14.0]), ..Default::default() });
+    let mut g = Ghosts::new(D, GhostsOpts { ground: Some(Arc::new(|_| 0.0)), box_: Some([-58.0, -112.0, 58.0, 14.0]), ..Default::default() });
     // each rock leaves the floor in a puff of dust and a spray of grit
     for r in &rocks {
         let x = js::cos(r.th0) * r.r0;

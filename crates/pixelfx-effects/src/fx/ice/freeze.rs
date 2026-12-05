@@ -21,6 +21,7 @@ pub static EFFECT: Effect = Effect {
         actor: 2,
         options: r##"{ "palette": ["#151a3d", "#212f6b", "#2c58aa", "#3a8bd8", "#62c8f4", "#a6ecff", "#dcfbff", "#ffffff"], "seed": 5 }"##,
         layers: &[Layer::Back, Layer::Base, Layer::Front, Layer::Light],
+        ..Meta::DEFAULT
     },
     create: Some(create),
     act: Some(act),

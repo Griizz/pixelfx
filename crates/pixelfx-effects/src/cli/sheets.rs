@@ -19,11 +19,19 @@ pub fn run(args: &[String]) -> i32 {
     let ids = if !all { resolve_ids(&ids) } else { all_ids() };
     let out = pjoin(&[&root(), "sheets"]);
     let mut index = Vec::new();
+    let mut failed = 0;
     for id in &ids {
         let fx = load_effect(id).unwrap_or_else(|e| panic!("Error: {e}"));
         let name = id.split('/').nth(1).unwrap_or("");
         let (json, fps, frames, last) = if layered {
-            let (pngs, json) = layer_sheets(id, fx, Bake::new(fx, &RenderOpts::default()), name);
+            let (pngs, json) = match layer_sheets(id, fx, Bake::new(fx, &RenderOpts::default()), name) {
+                Ok(sheets) => sheets,
+                Err(e) => {
+                    failed += 1;
+                    eprintln!("\n{id}  FAILED: {e}");
+                    continue;
+                }
+            };
             let layers: Vec<_> = pngs.iter().map(|(l, _)| *l).collect();
             for (l, png) in pngs {
                 save(&pjoin(&[&out, &format!("{id}.{}.png", l.name())]), &png);
@@ -66,9 +74,13 @@ pub fn run(args: &[String]) -> i32 {
         std::fs::write(&file, js::json_stringify(&Json::Arr(index), 1)).unwrap_or_else(|e| panic!("Error: {e}: {file}"));
     }
     if layered {
-        println!("\n{} layered sheets -> sheets/", ids.len());
+        println!("\n{} layered sheets -> sheets/", ids.len() - failed);
     } else {
         println!("\n{} sheets -> sheets/", ids.len());
     }
-    0
+    if failed > 0 {
+        1
+    } else {
+        0
+    }
 }

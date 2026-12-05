@@ -20,6 +20,7 @@ pub static EFFECT: Effect = Effect {
         // palette: GOLD, ash: ASH
         options: r##"{ "palette": ["#3b1d2a", "#7a3a2c", "#c4652e", "#f0a040", "#ffd25e", "#fff0a0", "#fffbe0", "#ffffff"], "ash": ["#16131c", "#26222f", "#3a3546", "#524c5e", "#6e6878", "#8c8796"], "seed": 5 }"##,
         layers: &[Layer::Back, Layer::Base, Layer::Front, Layer::Light],
+        ..Meta::DEFAULT
     },
     create: Some(create),
     act: Some(act),

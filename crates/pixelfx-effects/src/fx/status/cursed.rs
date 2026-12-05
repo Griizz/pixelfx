@@ -21,6 +21,7 @@ pub static EFFECT: Effect = Effect {
         actor: 2,
         options: r##"{ "palette": ["#0c0612", "#1f0f2e", "#3a1a55", "#5e2a85", "#8a3fc0", "#b86ef0", "#e0b0ff", "#ffffff"], "seed": 9 }"##,
         layers: &[Layer::Back, Layer::Base, Layer::Front, Layer::Light],
+        ..Meta::DEFAULT
     },
     draw: Some(draw),
     draw_back: Some(draw_back),

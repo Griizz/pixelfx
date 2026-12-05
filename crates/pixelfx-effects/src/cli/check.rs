@@ -410,6 +410,8 @@ fn check(id: &str, errs: &mut Vec<String>, notes: &mut Vec<String>) -> Result<()
     // every layer drawn with the seeds the runs above use, as one seed can paint where another doesn't; a listed
     // layer none of them reached (one rare event) gets more seeds before it's called unused
     let mut seen = [false; 4];
+    // what the default options list; the messages say meta.layers, the usual source
+    let listed = Bake::new(fx, &RenderOpts { options: Some(opts.clone()), ..Default::default() }).layers();
     let bake_seed = |seed: Option<f64>, seen: &mut [bool; 4]| {
         let mut o = opts.clone();
         if let Some(s) = seed {
@@ -425,7 +427,7 @@ fn check(id: &str, errs: &mut Vec<String>, notes: &mut Vec<String>) -> Result<()
     for seed in [None, Some(2.0), Some(3.0), Some(7.0)] {
         bake_seed(seed, &mut seen);
     }
-    let all_listed_seen = |seen: &[bool; 4]| Layer::ALL.iter().zip(seen).all(|(l, &s)| s || !meta.layers.contains(l));
+    let all_listed_seen = |seen: &[bool; 4]| Layer::ALL.iter().zip(seen).all(|(l, &s)| s || !listed.contains(l));
     for seed in 1..=MORE_SEEDS {
         if all_listed_seen(&seen) {
             break;
@@ -434,15 +436,15 @@ fn check(id: &str, errs: &mut Vec<String>, notes: &mut Vec<String>) -> Result<()
     }
     let names = |ls: &[Layer]| ls.iter().map(|l| l.name()).collect::<Vec<_>>().join(", ");
     let drawn: Vec<Layer> = Layer::ALL.into_iter().zip(seen).filter(|&(_, s)| s).map(|(l, _)| l).collect();
-    let order: Vec<Layer> = Layer::ALL.into_iter().filter(|l| meta.layers.contains(l)).collect();
-    if order != meta.layers {
-        errs.push(format!("meta.layers [{}] is out of order: [{}]", names(meta.layers), names(&order)));
+    let order: Vec<Layer> = Layer::ALL.into_iter().filter(|l| listed.contains(l)).collect();
+    if order != listed {
+        errs.push(format!("meta.layers [{}] is out of order: [{}]", names(listed), names(&order)));
     }
-    let unlisted: Vec<Layer> = drawn.iter().copied().filter(|l| !meta.layers.contains(l)).collect();
+    let unlisted: Vec<Layer> = drawn.iter().copied().filter(|l| !listed.contains(l)).collect();
     if !unlisted.is_empty() {
-        errs.push(format!("draws on [{}], missing from meta.layers [{}]", names(&unlisted), names(meta.layers)));
+        errs.push(format!("draws on [{}], missing from meta.layers [{}]", names(&unlisted), names(listed)));
     }
-    let unused: Vec<Layer> = meta.layers.iter().copied().filter(|l| !drawn.contains(l)).collect();
+    let unused: Vec<Layer> = listed.iter().copied().filter(|l| !drawn.contains(l)).collect();
     if !unused.is_empty() {
         notes.push(format!("meta.layers lists [{}], not drawn on with seeds 1 to {MORE_SEEDS}", names(&unused)));
     }

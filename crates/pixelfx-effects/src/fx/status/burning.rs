@@ -26,6 +26,7 @@ pub static EFFECT: Effect = Effect {
             "seed": 3
         }"##,
         layers: &[Layer::Base, Layer::Front, Layer::Light],
+        ..Meta::DEFAULT
     },
     draw: Some(draw),
     draw_back: Some(draw_back),

@@ -289,10 +289,10 @@ impl Rock {
 /// The toolkit's Bits (same update) over `Rock`s, so the extra fields travel with each entry.
 pub struct Rocks {
     pub list: Vec<Rock>,
-    pub ground: Box<dyn Fn(f64) -> f64>,
+    pub ground: Box<dyn Fn(f64) -> f64 + Send>,
 }
 impl Rocks {
-    pub fn new(ground: Box<dyn Fn(f64) -> f64>) -> Rocks {
+    pub fn new(ground: Box<dyn Fn(f64) -> f64 + Send>) -> Rocks {
         Rocks { list: Vec::new(), ground }
     }
     pub fn add(&mut self, mut r: Rock) {

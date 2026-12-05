@@ -3,7 +3,7 @@
 use super::lib_::{Ghosts, GhostsOpts};
 use pixelfx::core::js;
 use pixelfx::core::*;
-use std::rc::Rc;
+use std::sync::Arc;
 
 const D: f64 = 3.0;
 
@@ -190,7 +190,7 @@ fn post(p: &mut Painter, s: f64, h: &[u32], c: &[u32], t: f64) {
 // the sweepers kick up sparks and wisps of smoke where they burn the floor (JS caches them per seed and palette)
 fn ghosts(o: &Opts, c: &[u32]) -> Ghosts {
     let rn = Rng::new(o.num("seed"));
-    let mut g = Ghosts::new(D, GhostsOpts { ground: Some(Rc::new(|_| 0.0)), sparks: Some(vec![WHITE, c[6], c[4], c[3]]), box_: Some([-62.0, -80.0, 62.0, 7.0]), ..Default::default() });
+    let mut g = Ghosts::new(D, GhostsOpts { ground: Some(Arc::new(|_| 0.0)), sparks: Some(vec![WHITE, c[6], c[4], c[3]]), box_: Some([-62.0, -80.0, 62.0, 7.0]), ..Default::default() });
     for i in 0..36 {
         let tb = (i as f64 / 36.0) * D + rn.range(0.0, 0.05);
         let s = if i % 2 != 0 { 1.0 } else { -1.0 };

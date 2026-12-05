@@ -492,12 +492,12 @@ pub struct Drop {
 /// Droplets of liquid: arc under gravity with a little drag, land on the floor (on_land(d, y) in update).
 pub struct Drops {
     pub list: Vec<Drop>,
-    pub ground: Box<dyn Fn(f64) -> f64>,
+    pub ground: Box<dyn Fn(f64) -> f64 + Send>,
 }
 
 impl Drops {
     /// `new Drops(ground = () => 0)`
-    pub fn new(ground: Option<Box<dyn Fn(f64) -> f64>>) -> Drops {
+    pub fn new(ground: Option<Box<dyn Fn(f64) -> f64 + Send>>) -> Drops {
         Drops { list: Vec::new(), ground: ground.unwrap_or_else(|| Box::new(|_| 0.0)) }
     }
     /// `add(x, y, vx, vy, s = 1, delay = 0)`

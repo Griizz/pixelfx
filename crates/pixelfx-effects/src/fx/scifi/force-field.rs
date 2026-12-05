@@ -5,7 +5,7 @@ use super::lib_::{flash, since, Ghosts, GhostsOpts};
 use pixelfx::core::js;
 use pixelfx::core::*;
 use std::collections::HashMap;
-use std::rc::Rc;
+use std::sync::Arc;
 
 const D: f64 = 2.4;
 const SIZE: [f64; 2] = [184.0, 104.0];
@@ -30,6 +30,7 @@ pub static EFFECT: Effect = Effect {
             "seed": 5
         }"##,
         layers: &[Layer::Back, Layer::Base, Layer::Front, Layer::Light],
+        ..Meta::DEFAULT
     },
     draw: Some(draw),
     draw_back: Some(draw_back),
@@ -249,7 +250,7 @@ fn ghosts(o: &Opts, c: &[u32], big_r: f64) -> Ghosts {
     let w = SIZE[0] - ORIGIN[0];
     let seed = o.num("seed");
     let rn = Rng::new(seed);
-    let mut g = Ghosts::new(D, GhostsOpts { ground: Some(Rc::new(|_| 0.0)), sparks: Some(o.ramp("sparks")), box_: Some([-70.0, -80.0, w - 6.0, 14.0]), ..Default::default() });
+    let mut g = Ghosts::new(D, GhostsOpts { ground: Some(Arc::new(|_| 0.0)), sparks: Some(o.ramp("sparks")), box_: Some([-70.0, -80.0, w - 6.0, 14.0]), ..Default::default() });
     for s in shots() {
         let [hx, hy, _] = project(big_r, s.lon, s.lat);
         let n = if s.big { 1.0 } else { 0.55 };
@@ -316,11 +317,17 @@ fn ghosts(o: &Opts, c: &[u32], big_r: f64) -> Ghosts {
 
 thread_local! {
     #[allow(clippy::type_complexity)]
-    static SHELLS: std::cell::RefCell<HashMap<u64, Rc<(Vec<ShellPx>, Vec<ShellPx>)>>> = std::cell::RefCell::new(HashMap::new());
+    static SHELLS: std::cell::RefCell<HashMap<u64, Arc<(Vec<ShellPx>, Vec<ShellPx>)>>> = std::cell::RefCell::new(HashMap::new());
 }
 /// `shell(R)` worked out once per radius, as the JS caches it.
-fn cached_shell(big_r: f64) -> Rc<(Vec<ShellPx>, Vec<ShellPx>)> {
-    SHELLS.with(|m| m.borrow_mut().entry(big_r.to_bits()).or_insert_with(|| Rc::new(shell(big_r))).clone())
+fn cached_shell(big_r: f64) -> Arc<(Vec<ShellPx>, Vec<ShellPx>)> {
+    SHELLS.with(|m| {
+        let mut m = m.borrow_mut();
+        if m.len() > 64 && !m.contains_key(&big_r.to_bits()) {
+            m.clear();
+        }
+        m.entry(big_r.to_bits()).or_insert_with(|| Arc::new(shell(big_r))).clone()
+    })
 }
 
 fn draw_shell(p: &mut Painter, t: f64, o: &Opts, c: &[u32], near: bool) {

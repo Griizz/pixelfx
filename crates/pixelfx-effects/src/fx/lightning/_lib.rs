@@ -109,6 +109,13 @@ thread_local! {
     static GRID: RefCell<Grid> = RefCell::new(Grid { grid: vec![0; N * N], hit: Vec::new() });
 }
 impl Grid {
+    /// Clear what an interrupted draw left behind (a panic between marking and `flush`).
+    fn reset(&mut self) {
+        for &i in &self.hit {
+            self.grid[i] = 0;
+        }
+        self.hit.clear();
+    }
     fn mark(&mut self, x: f64, y: f64, lvl: u8) {
         let gx = x.floor() + HALF;
         let gy = y.floor() + HALF;
@@ -201,6 +208,7 @@ pub fn stroke(p: &mut Painter, b: &Bolt, k: f64, c: &[u32], s: f64, o: &StrokeOp
     }
     let lk = o.light;
     GRID.with_borrow_mut(|g| {
+        g.reset();
         for q in &b.paths {
             let trunk = q.w >= 1.0;
             if !trunk && k < 0.5 {
@@ -248,6 +256,7 @@ pub fn crackle(p: &mut Painter, b: &Bolt, k: f64, c: &[u32], glow_k: f64, a: f64
         return;
     }
     GRID.with_borrow_mut(|g| {
+        g.reset();
         for q in &b.paths {
             let thick = q.w >= 1.0;
             walk(&q.pts, |x, y, _| {
@@ -409,4 +418,30 @@ pub fn puff(p: &mut Painter, x: f64, y: f64, size: f64, u: f64, c: u32) {
 /// A seeded generator for frame f of a loop. JS default salt 0.
 pub fn frame_rng(seed: f64, f: f64, salt: f64) -> Rng {
     rng!(seed, salt, f)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn draw() -> Vec<u32> {
+        let mut f = create_frame(96, 96, -48, -48);
+        let mut p = Painter::new(&mut f);
+        let b = zigzag(&Rng::new(7.0), -30.0, -30.0, 30.0, 30.0, 6.0, 2.0, 1.0, 2.0);
+        let c = [0x101010, 0x202020, 0x303030, 0x404040, 0x505050, 0x606060, 0x707070, 0xffffff];
+        stroke(&mut p, &b, 1.0, &c, 1.0, &StrokeOpts::default());
+        crackle(&mut p, &b, 1.0, &c, 0.5, 1.0);
+        f.color
+    }
+
+    #[test]
+    fn a_draw_after_an_interrupted_one_matches_a_fresh_thread() {
+        let fresh = std::thread::spawn(draw).join().unwrap();
+        GRID.with_borrow_mut(|g| {
+            for (x, y) in [(0.0, 0.0), (5.0, -3.0), (-20.0, 12.0), (100.0, 100.0)] {
+                g.mark(x, y, 4);
+            }
+        });
+        assert_eq!(draw(), fresh);
+    }
 }

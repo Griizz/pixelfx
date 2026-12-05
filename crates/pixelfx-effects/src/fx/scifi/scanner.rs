@@ -2,7 +2,7 @@ use super::lib_::{since, Ghosts, GhostsOpts};
 use pixelfx::core::js;
 use pixelfx::core::*;
 use std::collections::HashMap;
-use std::rc::Rc;
+use std::sync::Arc;
 
 pub static EFFECT: Effect = Effect {
     meta: Meta {
@@ -91,7 +91,7 @@ fn bracket(p: &mut Painter, x: f64, y: f64, sx: f64, sy: f64, l: f64, c: u32, ho
 
 // data bits flicked off the body's edges as the line crosses them (JS caches them per actor, seed and palette)
 fn ghosts(seed: f64, a: &Actor, rows: &HashMap<i64, [f64; 2]>, c: &[u32]) -> Ghosts {
-    let mut g = Ghosts::new(D, GhostsOpts { ground: Some(Rc::new(|_| 0.0)), box_: Some([-40.0, -58.0, 68.0, 9.0]), ..Default::default() });
+    let mut g = Ghosts::new(D, GhostsOpts { ground: Some(Arc::new(|_| 0.0)), box_: Some([-40.0, -58.0, 68.0, 9.0]), ..Default::default() });
     let mut y = a.y;
     while y < 0.0 {
         if let Some(r) = rows.get(&(y as i64)) {

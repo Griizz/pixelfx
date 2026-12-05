@@ -4,7 +4,7 @@
 use super::lib_::{since, stroke_arc, Ghosts, GhostsOpts};
 use pixelfx::core::js;
 use pixelfx::core::*;
-use std::rc::Rc;
+use std::sync::Arc;
 
 const D: f64 = 2.4;
 
@@ -94,7 +94,7 @@ struct ArcDef {
 // the arcs and the ghosts, worked out from the seed (JS caches them per seed and palette)
 fn setup(o: &Opts, c: &[u32]) -> (Vec<ArcDef>, Ghosts) {
     let rn = Rng::new(o.num("seed"));
-    let mut g = Ghosts::new(D, GhostsOpts { ground: Some(Rc::new(|_| 0.0)), sparks: Some(vec![WHITE, c[6], c[5], c[4]]), haze: Some(c[5]), box_: Some([-54.0, -98.0, 54.0, 11.0]) });
+    let mut g = Ghosts::new(D, GhostsOpts { ground: Some(Arc::new(|_| 0.0)), sparks: Some(vec![WHITE, c[6], c[5], c[4]]), haze: Some(c[5]), box_: Some([-54.0, -98.0, 54.0, 11.0]) });
     let front: Vec<Bar> = bars().into_iter().filter(|b| b.z > -0.2).collect();
     // arcs: each slot of the loop may fire one or two, more just after a thump
     let mut arcs = Vec::new();

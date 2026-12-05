@@ -354,8 +354,64 @@ pub struct Meta {
     /// `meta.options` as a JSON object literal (key order kept).
     pub options: &'static str,
     /// The layers it draws on with its default options and any seed (`pixelfx check` tries several), in
-    /// `Layer::ALL` order. A bake also keeps a layer other options make it draw on.
+    /// `Layer::ALL` order. `layers_fn` overrides it for looks whose options change the layers.
     pub layers: &'static [Layer],
+    /// The canvas size, origin and frame count of a look, for effects whose canvas follows their options;
+    /// None keeps the fixed `size`, `origin` and the frame count of `duration` and `fps`.
+    pub geometry: Option<fn(&Opts) -> Geometry>,
+    /// The layers a look draws on, in `Layer::ALL` order, when its options change them; None uses `layers`.
+    pub layers_fn: Option<fn(&Opts) -> &'static [Layer]>,
+    /// How finely each option is rounded into a look. Unlisted numbers round to whole units, ramps to 8 levels.
+    pub steps: &'static [(&'static str, Step)],
+    /// The placement modes it supports.
+    pub placements: Placements,
+    /// Whether it may be drawn at any angle, not only quarter turns.
+    pub free_angle: bool,
+    /// How many random versions (seeds) one look has.
+    pub variants: u8,
+}
+
+/// A look's canvas: size and origin as in `Meta`, and how many frames it bakes.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Geometry {
+    pub size: [f64; 2],
+    pub origin: [f64; 2],
+    pub frames: usize,
+}
+
+/// How one option is rounded into a look.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Step {
+    /// A number, rounded to whole multiples of this.
+    Num(f64),
+    /// A colour ramp, each colour rounded to this many levels per channel.
+    Ramp(u8),
+}
+
+/// A set of placement modes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct Placements(u8);
+
+impl Placements {
+    /// One frame at a pivot.
+    pub const FRAME: Placements = Placements(1);
+    /// A horizontally seamless frame tiled along a line.
+    pub const STRIP: Placements = Placements(2);
+    /// Both sets together.
+    pub const fn union(self, other: Placements) -> Placements {
+        Placements(self.0 | other.0)
+    }
+    /// Whether every mode of `other` is in the set.
+    pub const fn contains(self, other: Placements) -> bool {
+        self.0 & other.0 == other.0
+    }
+}
+
+impl std::ops::BitOr for Placements {
+    type Output = Placements;
+    fn bitor(self, other: Placements) -> Placements {
+        self.union(other)
+    }
 }
 
 impl Meta {
@@ -373,15 +429,26 @@ impl Meta {
         actor: 0,
         options: "{}",
         layers: &[Layer::Base, Layer::Light],
+        geometry: None,
+        layers_fn: None,
+        steps: &[],
+        placements: Placements::FRAME,
+        free_angle: false,
+        variants: 1,
     };
     /// `meta.options`, parsed.
     pub fn options(&self) -> Json {
         js::json_parse(self.options).unwrap_or_else(|e| panic!("{}: bad meta.options JSON: {e}", self.name))
     }
+    /// The layers a look with these options draws on: `layers_fn`'s, else `layers` (both in `Layer::ALL` order,
+    /// which `pixelfx check` verifies for the default options).
+    pub fn layers_for(&self, o: &Opts) -> &'static [Layer] {
+        self.layers_fn.map_or(self.layers, |f| f(o))
+    }
 }
 
-/// A simulation: what `export function create(o)` returns.
-pub trait Sim {
+/// A simulation: what `export function create(o)` returns. `Send`, so a bake can run on a worker thread.
+pub trait Sim: Send {
     /// `update(dt, o)`; createFx calls it in steps of at most 1/120 s.
     fn update(&mut self, _dt: f64, _o: &Opts) {}
     /// `draw(p, t, o)`
@@ -472,9 +539,20 @@ pub fn create_fx(effect: &'static Effect, o: &Opts) -> FxInstance {
     FxInstance { effect, meta, options, sim, t: 0.0, stop_at: f64::INFINITY }
 }
 
+// A bake moves its instance to a worker thread.
+const _: fn() = || {
+    fn send<T: Send>() {}
+    send::<FxInstance>();
+};
+
 impl FxInstance {
     pub fn t(&self) -> f64 {
         self.t
+    }
+    /// Jump to time `t`: only for an instance without a sim, whose frames are a pure function of `t`.
+    pub fn seek(&mut self, t: f64) {
+        debug_assert!(self.sim.is_none(), "{}: seek on a sim effect", self.meta.name);
+        self.t = t;
     }
     pub fn update(&mut self, dt: f64) {
         self.t += dt;

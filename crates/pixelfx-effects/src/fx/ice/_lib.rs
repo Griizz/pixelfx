@@ -168,12 +168,12 @@ impl Pane {
 /// fade. JS `onLand`, `onCrumble`, `onSkid` options are the closures passed to `update`.
 pub struct Panes {
     pub list: Vec<Pane>,
-    pub ground: Box<dyn Fn(f64) -> f64>,
+    pub ground: Box<dyn Fn(f64) -> f64 + Send>,
 }
 
 impl Panes {
     /// `new Panes({ ground })` (default ground: Infinity).
-    pub fn new(ground: Option<Box<dyn Fn(f64) -> f64>>) -> Panes {
+    pub fn new(ground: Option<Box<dyn Fn(f64) -> f64 + Send>>) -> Panes {
         Panes { list: Vec::new(), ground: ground.unwrap_or_else(|| Box::new(|_| f64::INFINITY)) }
     }
     pub fn add(&mut self, mut q: Pane) {

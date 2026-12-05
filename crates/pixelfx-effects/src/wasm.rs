@@ -243,29 +243,23 @@ impl LayerFrames {
     }
 }
 
-/// The frames of a sprite sheet per layer, the way `pixelfx render --sheet` bakes them: `meta.layers` plus any
-/// other layer the options made it draw on, in `Layer::ALL` order.
+/// The frames of a sprite sheet per layer, the way `pixelfx render --sheet` bakes them: the layers its options draw
+/// on (`meta.layers_for`), in `Layer::ALL` order. Drawing on any other layer is an error.
 #[wasm_bindgen]
 pub fn layer_frames(id: &str, options: &str) -> Result<LayerFrames, JsError> {
-    let bake = Bake::new(effect(id)?, &RenderOpts { options: Some(opts(options)?), ..RenderOpts::default() });
-    let ((w, h), n) = (bake.size(), bake.frames());
+    let mut bake = Bake::new(effect(id)?, &RenderOpts { options: Some(opts(options)?), ..RenderOpts::default() });
+    let ((w, h), n, layers) = (bake.size(), bake.frames(), bake.layers());
     let sz = w * h * 4;
-    // a layer first drawn on at frame i gets i empty frames before it
-    let mut per: [Vec<u8>; 4] = Default::default();
-    for (i, frame) in bake.enumerate() {
-        for (l, rgba) in frame {
-            let v = &mut per[Layer::ALL.iter().position(|&a| a == l).unwrap()];
-            v.resize(i * sz, 0);
-            v.extend_from_slice(&rgba);
+    // layer by layer, each n frames
+    let mut pixels = vec![0u8; layers.len() * n * sz];
+    for (i, frame) in bake.by_ref().enumerate() {
+        for (k, (_, rgba)) in frame.into_iter().enumerate() {
+            let at = (k * n + i) * sz;
+            pixels[at..at + sz].copy_from_slice(&rgba);
         }
     }
-    let mut out = LayerFrames { layers: Vec::new(), pixels: Vec::with_capacity(per.iter().filter(|v| !v.is_empty()).count() * n * sz) };
-    for (l, mut v) in Layer::ALL.into_iter().zip(per) {
-        if !v.is_empty() {
-            v.resize(n * sz, 0);
-            out.layers.push(l.name().into());
-            out.pixels.extend_from_slice(&v);
-        }
+    if let Some(l) = bake.unlisted() {
+        return Err(JsError::new(&format!("{id} draws on {}, not in its layers", l.name())));
     }
-    Ok(out)
+    Ok(LayerFrames { layers: layers.iter().map(|l| l.name().into()).collect(), pixels })
 }

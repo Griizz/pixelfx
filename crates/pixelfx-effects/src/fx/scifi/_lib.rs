@@ -8,7 +8,7 @@
 
 use pixelfx::core::js;
 use pixelfx::core::*;
-use std::rc::Rc;
+use std::sync::Arc;
 
 const STEP: f64 = 1.0 / 240.0;
 
@@ -105,7 +105,7 @@ fn mv(q: &mut Particle, hops: &mut f64, dt: f64, age: f64, ground: &dyn Fn(f64) 
 /// `new Ghosts(period, opts)` options: the Particles options (ground, sparks, haze) and box [x0, y0, x1, y1].
 #[derive(Default)]
 pub struct GhostsOpts {
-    pub ground: Option<Rc<dyn Fn(f64) -> f64>>,
+    pub ground: Option<Arc<dyn Fn(f64) -> f64 + Send + Sync>>,
     pub box_: Option<[f64; 4]>,
     pub sparks: Option<Vec<u32>>,
     pub haze: Option<u32>,
@@ -130,14 +130,14 @@ pub struct GhostSpec {
 /// particle alive at t, moved there from its birth by the toolkit's physics, ready for draw(p, layer).
 pub struct Ghosts {
     pub d: f64,
-    pub ground: Rc<dyn Fn(f64) -> f64>,
+    pub ground: Arc<dyn Fn(f64) -> f64 + Send + Sync>,
     pub box_: Option<[f64; 4]>,
     pub ps: Particles,
     pub specs: Vec<GhostSpec>,
 }
 impl Ghosts {
     pub fn new(period: f64, o: GhostsOpts) -> Ghosts {
-        let ground: Rc<dyn Fn(f64) -> f64> = o.ground.unwrap_or_else(|| Rc::new(|_| f64::INFINITY));
+        let ground: Arc<dyn Fn(f64) -> f64 + Send + Sync> = o.ground.unwrap_or_else(|| Arc::new(|_| f64::INFINITY));
         let g2 = ground.clone();
         let ps = Particles::new(ParticlesOpts { ground: Some(Box::new(move |x| g2(x))), sparks: o.sparks, haze: o.haze, ..Default::default() });
         Ghosts { d: period, ground, box_: o.box_, ps, specs: Vec::new() }
