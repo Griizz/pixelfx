@@ -1,0 +1,17 @@
+[package]
+name = "pixelfx-godot"
+version = "0.1.0"
+description = "Godot 4.7 integration of pixelfx: bakes effects into sprite sheets on worker threads and draws them."
+license = "MIT"
+edition = "2024"
+
+[lib]
+crate-type = ["rlib"]
+
+[dependencies]
+godot = { workspace = true }
+pixelfx = { path = "../.." }
+pixelfx-baker = { path = "../pixelfx-baker" }
+
+[lints]
+workspace = true
