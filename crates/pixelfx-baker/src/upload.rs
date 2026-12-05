@@ -104,6 +104,8 @@ pub trait Uploader {
     /// entry's bytes times the layer count under the byte budget. Frames switch to a page once it is bound.
     fn page(&mut self, set: SetId, index: usize) -> Result<(), UploadError>;
     /// The texture and the rect inside it holding frame `index` of `set` on `layer`; `None` while not resident.
+    /// Before `complete` the rect is the whole `plan.size` frame; from `complete` on it is the crop-sized part
+    /// (`crop.w × crop.h`), so drawing offsets the rect by `(crop.x, crop.y)` from then on (`Baker::crop`).
     fn region(&self, set: SetId, index: usize, layer: Layer) -> Option<(TextureRef, Rect)>;
     /// Frees every texture of `set`.
     fn free(&mut self, set: SetId);

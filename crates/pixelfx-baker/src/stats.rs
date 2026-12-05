@@ -16,7 +16,7 @@ pub struct Stats {
     pub cpu_atlas_bytes: u64,
     /// The VRAM budget for finished sheets.
     pub budget_bytes: u64,
-    /// Jobs waiting in the bake queue.
+    /// Bakes waiting for an open-bake slot plus jobs waiting for a worker.
     pub queue_depth: usize,
     /// Requests served by an existing entry.
     pub hits: u64,
@@ -34,8 +34,8 @@ pub struct Stats {
     pub worst_batch_ms: f64,
     /// Bakes cancelled before they completed.
     pub wasted_bakes: u64,
-    /// Looks set on attachments after `attach`.
+    /// Looks set on attachments after `attach` (`Baker::look_changed`).
     pub look_changes: u64,
-    /// The upload route in use; `None` until the engine reports it.
+    /// The upload route in use, as given to `Baker::new`.
     pub route: Option<Route>,
 }
