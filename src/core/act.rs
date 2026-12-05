@@ -833,6 +833,7 @@ impl ActInstance {
 
     /// Paint it. `body: false` leaves the character out, `target: false` the target.
     pub fn draw(&mut self, frame: &mut Frame, opts: ActDraw) {
+        frame.mark_all();
         let meta = self.effect.meta;
         let d = meta.duration;
         let w = frame.w as f64;
@@ -982,6 +983,7 @@ impl ActInstance {
         }
         fb.color.copy_from_slice(&fa.color);
         fb.light.copy_from_slice(&fa.light);
+        fb.mark_all();
         let tt = if meta.loop_ { if self.t < 0.0 { 0.0 } else { self.t % d } } else { clamp(self.t, 0.0, d) };
         let alpha = if active { actor_alpha_of(self.effect, tt, &self.fx.options) } else { 1.0 };
         let actor = self.fx.options.actor.clone().unwrap_or_else(|| stock_actor(2));

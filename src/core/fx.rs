@@ -4,7 +4,7 @@ use super::act::Act;
 use super::actor::{stock_actor, Actor};
 use super::color::{fit, hex, to_hex};
 use super::js::{self, Json};
-use super::math::clamp01;
+use super::math::{clamp01, Rect};
 use super::painter::{Layer, Pass, Painter};
 
 /// An optional hook run on each finished colour layer of a baked frame: the layer, its RGBA8 bytes, width,
@@ -20,6 +20,9 @@ pub struct ShapeId(pub u32);
 ///
 /// A split frame (`create_split_frame`) keeps a colour buffer per `Layer::COLORS`: `color` is the one being
 /// painted, the others wait in `split.parked`. `on` swaps them.
+///
+/// Every buffer keeps the box it was written in since the last `clear_frame` (`drawn_box`): the painter
+/// grows it, and code writing `color` or `light` directly calls `mark` or `mark_all`.
 #[derive(Clone, Debug)]
 pub struct Frame {
     pub w: usize,
@@ -29,38 +32,125 @@ pub struct Frame {
     pub color: Vec<u32>,
     pub light: Vec<u32>,
     split: Option<Split>,
+    color_box: Dirty,
+    light_box: Dirty,
 }
 
 /// The colour layers not being painted, indexed as `Layer::COLORS`; the slot of the one on is empty.
 #[derive(Clone, Debug)]
 struct Split {
     parked: [Vec<u32>; 3],
+    boxes: [Dirty; 3],
     on: usize,
+}
+
+/// The box a buffer was written in, in frame pixels, both corners inside; empty when a far corner is before its
+/// near one.
+#[derive(Clone, Copy, Debug)]
+struct Dirty {
+    x0: i32,
+    y0: i32,
+    x1: i32,
+    y1: i32,
+}
+
+impl Dirty {
+    const EMPTY: Dirty = Dirty { x0: i32::MAX, y0: i32::MAX, x1: i32::MIN, y1: i32::MIN };
+
+    #[inline]
+    fn grow(&mut self, x0: i32, y0: i32, x1: i32, y1: i32) {
+        self.x0 = self.x0.min(x0);
+        self.y0 = self.y0.min(y0);
+        self.x1 = self.x1.max(x1);
+        self.y1 = self.y1.max(y1);
+    }
+
+    fn rect(self) -> Option<Rect> {
+        (self.x0 <= self.x1 && self.y0 <= self.y1).then(|| Rect { x: self.x0, y: self.y0, w: self.x1 - self.x0 + 1, h: self.y1 - self.y0 + 1 })
+    }
+
+    /// Zero the box in `buf` (rows `w` wide) and forget it.
+    fn clear(&mut self, buf: &mut [u32], w: usize) {
+        if let Some(r) = self.rect() {
+            let (x0, x1) = (r.x as usize, (r.x + r.w) as usize);
+            for y in r.y as usize..(r.y + r.h) as usize {
+                buf[y * w + x0..y * w + x1].fill(0);
+            }
+        }
+        *self = Dirty::EMPTY;
+    }
 }
 
 /// `createFrame(w, h, ox, oy)`
 pub fn create_frame(w: usize, h: usize, ox: i32, oy: i32) -> Frame {
-    Frame { w, h, ox, oy, color: vec![0; w * h], light: vec![0; w * h], split: None }
+    Frame { w, h, ox, oy, color: vec![0; w * h], light: vec![0; w * h], split: None, color_box: Dirty::EMPTY, light_box: Dirty::EMPTY }
 }
 /// A frame with a colour buffer per layer, painting Base.
 pub fn create_split_frame(w: usize, h: usize, ox: i32, oy: i32) -> Frame {
     let n = w * h;
-    let split = Split { parked: [vec![0; n], Vec::new(), vec![0; n]], on: 1 };
-    Frame { w, h, ox, oy, color: vec![0; n], light: vec![0; n], split: Some(split) }
+    let split = Split { parked: [vec![0; n], Vec::new(), vec![0; n]], boxes: [Dirty::EMPTY; 3], on: 1 };
+    Frame { w, h, ox, oy, color: vec![0; n], light: vec![0; n], split: Some(split), color_box: Dirty::EMPTY, light_box: Dirty::EMPTY }
 }
-/// `clearFrame(f)`
+/// `clearFrame(f)`: zeroes only the box each buffer was written in.
 pub fn clear_frame(f: &mut Frame) -> &mut Frame {
-    f.color.fill(0);
-    f.light.fill(0);
+    let w = f.w;
+    f.color_box.clear(&mut f.color, w);
+    f.light_box.clear(&mut f.light, w);
     if let Some(s) = f.split.as_mut() {
-        for b in &mut s.parked {
-            b.fill(0);
+        for (b, d) in s.parked.iter_mut().zip(&mut s.boxes) {
+            d.clear(b, w);
         }
     }
     f
 }
 
 impl Frame {
+    /// The box of the pixels written on `layer` since the last `clear_frame`, in frame pixels (0..w, 0..h);
+    /// None when nothing was. Back and Front of a frame that isn't split are always None.
+    pub fn drawn_box(&self, layer: Layer) -> Option<Rect> {
+        if layer == Layer::Light {
+            return self.light_box.rect();
+        }
+        match &self.split {
+            Some(s) => {
+                let i = Layer::COLORS.iter().position(|&l| l == layer).unwrap();
+                if i == s.on {
+                    self.color_box.rect()
+                } else {
+                    s.boxes[i].rect()
+                }
+            }
+            None if layer == Layer::Base => self.color_box.rect(),
+            None => None,
+        }
+    }
+    /// Note that the colour being painted and the light may hold pixels in `r` (frame pixels, cut to the frame):
+    /// for code that writes `color` or `light` directly.
+    pub fn mark(&mut self, r: Rect) {
+        let x0 = r.x.max(0);
+        let y0 = r.y.max(0);
+        let x1 = (r.x.saturating_add(r.w) - 1).min(self.w as i32 - 1);
+        let y1 = (r.y.saturating_add(r.h) - 1).min(self.h as i32 - 1);
+        if x0 <= x1 && y0 <= y1 {
+            self.color_box.grow(x0, y0, x1, y1);
+            self.light_box.grow(x0, y0, x1, y1);
+        }
+    }
+    /// Note that the colour being painted and the light may hold pixels anywhere: for code that writes `color` or
+    /// `light` directly where the box isn't known. (Only those two buffers can be written from outside.)
+    pub fn mark_all(&mut self) {
+        self.mark(Rect { x: 0, y: 0, w: self.w as i32, h: self.h as i32 });
+    }
+    /// The painter wrote the colour being painted in the box (`x0`, `y0`)..=(`x1`, `y1`), already inside the frame.
+    #[inline]
+    pub(crate) fn mark_color(&mut self, x0: i32, y0: i32, x1: i32, y1: i32) {
+        self.color_box.grow(x0, y0, x1, y1);
+    }
+    /// The painter wrote the light in the box (`x0`, `y0`)..=(`x1`, `y1`), already inside the frame.
+    #[inline]
+    pub(crate) fn mark_light(&mut self, x0: i32, y0: i32, x1: i32, y1: i32) {
+        self.light_box.grow(x0, y0, x1, y1);
+    }
     pub fn is_split(&self) -> bool {
         self.split.is_some()
     }
@@ -76,7 +166,9 @@ impl Frame {
             return;
         }
         std::mem::swap(&mut self.color, &mut s.parked[s.on]);
+        std::mem::swap(&mut self.color_box, &mut s.boxes[s.on]);
         std::mem::swap(&mut self.color, &mut s.parked[i]);
+        std::mem::swap(&mut self.color_box, &mut s.boxes[i]);
         s.on = i;
     }
     /// A layer's pixels; empty for Back and Front when the frame isn't split.
