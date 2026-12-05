@@ -40,6 +40,13 @@ name = "pixelfx"
 version = "0.3.1"
 
 [[package]]
+name = "pixelfx-baker"
+version = "0.1.0"
+dependencies = [
+ "pixelfx",
+]
+
+[[package]]
 name = "pixelfx-effects"
 version = "0.3.1"
 dependencies = [
