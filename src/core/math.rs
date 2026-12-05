@@ -2,8 +2,8 @@
 //! so an effect drawn at time t always looks the same.
 
 use super::js;
-use std::cell::Cell;
-use std::rc::Rc;
+use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::Arc;
 
 pub const TAU: f64 = std::f64::consts::PI * 2.0;
 pub const PI: f64 = std::f64::consts::PI;
@@ -262,7 +262,7 @@ macro_rules! rng {
 /// Like a JS object it is a *reference*: `clone()` shares the same state (pass `R.clone()` where JS passes
 /// `R` to a Particles, Feathers...), and every method takes `&self`, so closures can capture `&R`.
 #[derive(Clone, Debug)]
-pub struct Rng(Rc<Cell<u32>>);
+pub struct Rng(Arc<AtomicU32>);
 
 impl Default for Rng {
     fn default() -> Self {
@@ -274,15 +274,14 @@ impl Rng {
     /// `new Rng(seed)`: `seed >>> 0 || 1`.
     pub fn new(seed: f64) -> Rng {
         let s = js::u32(seed);
-        Rng(Rc::new(Cell::new(if s == 0 { 1 } else { s })))
+        Rng(Arc::new(AtomicU32::new(if s == 0 { 1 } else { s })))
     }
     /// The state (`this.s`).
     pub fn state(&self) -> u32 {
-        self.0.get()
+        self.0.load(Ordering::Relaxed)
     }
     pub fn next(&self) -> f64 {
-        let s = self.0.get().wrapping_add(0x6d2b79f5);
-        self.0.set(s);
+        let s = self.0.fetch_add(0x6d2b79f5, Ordering::Relaxed).wrapping_add(0x6d2b79f5);
         let mut t = s;
         t = (t ^ (t >> 15)).wrapping_mul(t | 1);
         t ^= t.wrapping_add((t ^ (t >> 7)).wrapping_mul(t | 61));
@@ -402,4 +401,37 @@ pub fn tile_fbm(x: f64, y: f64, px: f64, py: f64, seed: f64, octaves: f64) -> f6
 pub fn loop_noise(phase: f64, radius: f64, seed: f64) -> f64 {
     let a = phase * TAU;
     noise2(js::cos(a) * radius + 50.0, js::sin(a) * radius + 50.0, seed)
+}
+
+/// An integer pixel rectangle: top-left (x, y), size w x h.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub struct Rect {
+    pub x: i32,
+    pub y: i32,
+    pub w: i32,
+    pub h: i32,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Rng;
+
+    #[test]
+    fn clones_draw_one_interleaved_sequence() {
+        let fresh = Rng::new(42.0);
+        let want = [fresh.next(), fresh.next()];
+        let a = Rng::new(42.0);
+        let b = a.clone();
+        assert_eq!([a.next(), b.next()], want);
+    }
+
+    #[test]
+    fn moved_to_another_thread_continues_the_sequence() {
+        let fresh = Rng::new(7.0);
+        let want: Vec<f64> = (0..4).map(|_| fresh.next()).collect();
+        let r = Rng::new(7.0);
+        let first = [r.next(), r.next()];
+        let rest = std::thread::spawn(move || [r.next(), r.next()]).join().unwrap();
+        assert_eq!([first[0], first[1], rest[0], rest[1]].to_vec(), want);
+    }
 }

@@ -7,6 +7,14 @@ use super::js::{self, Json};
 use super::math::clamp01;
 use super::painter::{Layer, Pass, Painter};
 
+/// An optional hook run on each finished colour layer of a baked frame: the layer, its RGBA8 bytes, width,
+/// height. A game uses it to snap colours to its palette; the baker never runs it on Light.
+pub type PostPaint = std::sync::Arc<dyn Fn(Layer, &mut [u8], u32, u32) + Send + Sync>;
+
+/// The id of an actor shape the game registered; looks that wrap a body hash the shape by this id.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct ShapeId(pub u32);
+
 /// A frame: w x h pixels whose top-left sits at (ox, oy) in world space. `color` holds opaque pixels,
 /// `light` additive glow; `composite()` puts them together.
 ///
