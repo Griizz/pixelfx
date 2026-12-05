@@ -95,9 +95,14 @@ pub trait Uploader {
     fn create(&mut self, set: SetId, plan: &Plan) -> Result<(), UploadError>;
     /// Sheet frame `index` of `set`, one entry per layer the look draws on.
     fn frame(&mut self, set: SetId, index: usize, layers: Vec<LayerPixels>);
-    /// Every frame of `set` was sent. `crop` is the union of the drawn boxes (canvas coordinates), the cell size of
-    /// the finished sheet; `pages` is `Some` iff `needs_cpu_atlas()`.
+    /// Every frame of `set` was sent. `crop` is the union of the drawn boxes (canvas coordinates) and the cell size
+    /// of the finished sheet; its page layout is `atlas_pages(frames, [crop.w, crop.h], max_texture_size(),
+    /// max_page_bytes())`, the same for every layer. `pages` is `Some` iff `needs_cpu_atlas()`: one `Page` per layer
+    /// and layout entry. Queues no GPU work: the baker admits each page through `page`.
     fn complete(&mut self, set: SetId, crop: Rect, pages: Option<Vec<Page>>);
+    /// Creates the textures of layout entry `index` of `set`, one per layer of its plan; the baker charges it the
+    /// entry's bytes times the layer count under the byte budget. Frames switch to a page once it is bound.
+    fn page(&mut self, set: SetId, index: usize) -> Result<(), UploadError>;
     /// The texture and the rect inside it holding frame `index` of `set` on `layer`; `None` while not resident.
     fn region(&self, set: SetId, index: usize, layer: Layer) -> Option<(TextureRef, Rect)>;
     /// Frees every texture of `set`.
