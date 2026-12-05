@@ -143,9 +143,7 @@ fn tentacle(p: &mut Painter, tn: &Tent, pts: &[Pt], c: &[u32], t: f64) {
                 y0,
                 if f.abs() > 0.8 && q.u > 0.15 {
                     c[7]
-                } else if q.u > 0.85 {
-                    c[6]
-                } else if f.abs() > 0.3 {
+                } else if q.u > 0.85 || f.abs() > 0.3 {
                     c[6]
                 } else {
                     c[5]

@@ -480,6 +480,7 @@ pub struct Field {
 }
 
 thread_local! {
+    #[allow(clippy::type_complexity)]
     static FIELDS: RefCell<HashMap<(u64, usize, usize, Vec<u32>), Rc<Field>>> = RefCell::new(HashMap::new());
 }
 

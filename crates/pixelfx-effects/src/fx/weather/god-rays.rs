@@ -123,7 +123,7 @@ pub fn draw_back(p: &mut Painter, t: f64, o: &Opts) {
             }
             let fall = 1.35 - (rc - 200.0) / 330.0;
             let sii = js::i32((ang + 0.36) * 700.0);
-            e *= (if fall > 1.0 { 1.0 } else if fall < 0.0 { 0.0 } else { fall }) * (0.7 + 0.45 * strs[sii.clamp(0, 511) as usize] as f64) * boost;
+            e *= fall.clamp(0.0, 1.0) * (0.7 + 0.45 * strs[sii.clamp(0, 511) as usize] as f64) * boost;
             if e < 0.06 {
                 continue;
             }

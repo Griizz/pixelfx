@@ -359,7 +359,7 @@ pub const LABEL: [u8; 3] = [200, 196, 214];
 impl Canvas {
     pub fn new(w: usize, h: usize, fill: [u8; 4]) -> Canvas {
         let mut data = vec![0u8; w * h * 4];
-        for px in data.chunks_exact_mut(4) {
+        for px in data.as_chunks_mut::<4>().0 {
             px.copy_from_slice(&fill);
         }
         Canvas { w, h, data }

@@ -148,7 +148,7 @@ impl Sim for Iris {
             0.7
         };
         let rw = RW + (if t >= POP { 3.0 * hot } else { 0.0 });
-        if t < OPEN + 0.05 && !(t >= SHUT && t < POP && r <= 0.0) {
+        if t < OPEN + 0.05 && !((SHUT..POP).contains(&t) && r <= 0.0) {
             let mut y = 0.0;
             while y < H {
                 let dy = y + 0.5 - fy;
@@ -219,7 +219,7 @@ impl Sim for Iris {
                 }
                 y += 1.0;
             }
-        } else if t >= SHUT && t < POP {
+        } else if (SHUT..POP).contains(&t) {
             rect(p0, 0.0, 0.0, W, H, ink);
         }
         let (ps, lights) = (&self.ps, &self.lights);

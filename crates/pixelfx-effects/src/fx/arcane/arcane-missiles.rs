@@ -25,7 +25,6 @@ pub static EFFECT: Effect = Effect {
         // palette: PAL.arcane
         options: r##"{ "palette": ["#140a26", "#2b1252", "#481c88", "#6b2cc0", "#9a48ec", "#c684ff", "#ecc8ff", "#ffffff"], "seed": 3 }"##,
         layers: &[Layer::Base, Layer::Front, Layer::Light],
-        ..Meta::DEFAULT
     },
     create: Some(create),
     act: Some(act),

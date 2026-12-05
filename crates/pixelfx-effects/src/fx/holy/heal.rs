@@ -17,7 +17,6 @@ pub static EFFECT: Effect = Effect {
         actor: 2,
         options: r##"{ "palette": ["#3d2027", "#7d3f35", "#c97a4a", "#f2b46a", "#ffd994", "#fff0cf", "#fffaf2", "#ffffff"], "seed": 2 }"##,
         layers: &[Layer::Back, Layer::Base, Layer::Light],
-        ..Meta::DEFAULT
     },
     create: Some(create),
     act: Some(act),
@@ -160,7 +159,7 @@ impl Heal {
         let sa = js::sin(g);
         let rb = 6.0;
         let rt = rb + 9.0 * js::min(1.2, b);
-        let h = (if k % 2 != 0 { 7.0 } else { 9.0 }) * b;
+        let h = (if !k.is_multiple_of(2) { 7.0 } else { 9.0 }) * b;
         let bx = ca * rb;
         let by = sa * rb * SY;
         let tx = ca * rt;
@@ -356,7 +355,7 @@ impl Sim for Heal {
             self.petal(p, k, false);
         }
         self.hoop(p, false);
-        if t >= LIFT1 && t < LIFT1 + 0.25 {
+        if (LIFT1..LIFT1 + 0.25).contains(&t) {
             sparkle(p, 0.0, TOPY, 8.0 * (1.0 - (t - LIFT1) / 0.25), WHITE, c[5], 0.6);
         }
         self.riders(p, false);

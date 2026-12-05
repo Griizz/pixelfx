@@ -5,6 +5,12 @@ resolver = "2"
 [workspace.dependencies]
 godot = { version = "0.5.6", features = ["api-4-7", "experimental-threads"] }
 
+# pixelfx is a faithful port of a JS library: `!(a < b)` comparisons preserve
+# JS NaN semantics and literal JS constants (e.g. 3.14159) must stay as written.
+[workspace.lints.clippy]
+neg_cmp_op_on_partial_ord = "allow"
+approx_constant = "allow"
+
 [package]
 name = "pixelfx"
 version = "0.3.1"
@@ -14,6 +20,9 @@ edition = "2021"
 
 [lib]
 path = "src/lib.rs"
+
+[lints]
+workspace = true
 
 [profile.release]
 debug = false

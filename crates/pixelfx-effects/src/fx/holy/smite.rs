@@ -360,7 +360,7 @@ impl Sim for Smite {
             }
         }
         // the white hero frame
-        if t >= HIT && t < HIT + 0.07 {
+        if (HIT..HIT + 0.07).contains(&t) {
             p.circle(0.0, -6.0, 16.0, WHITE, 1.0);
             p.circle(0.0, -6.0, 19.0, c[6], 0.6);
         }
@@ -368,7 +368,7 @@ impl Sim for Smite {
             chip(p, b, &self.st);
         }
         self.ps.draw(p, Some(Pass::Front));
-        if t >= HIT && t < HIT + 0.25 {
+        if (HIT..HIT + 0.25).contains(&t) {
             sparkle(p, 0.0, -8.0, 16.0 * (1.0 - (t - HIT) / 0.25), WHITE, c[5], 0.7);
         }
         self.lights.draw(p);

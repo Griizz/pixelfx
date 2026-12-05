@@ -21,7 +21,6 @@ pub static EFFECT: Effect = Effect {
         actor: 2,
         options: r##"{ "palette": ["#0c0612", "#1f0f2e", "#3a1a55", "#5e2a85", "#8a3fc0", "#b86ef0", "#e0b0ff", "#ffffff"], "seed": 9 }"##,
         layers: &[Layer::Back, Layer::Base, Layer::Front, Layer::Light],
-        ..Meta::DEFAULT
     },
     draw: Some(draw),
     draw_back: Some(draw_back),
@@ -188,7 +187,7 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
     trails(p, &c, a, &s, t, seed, true);
     // the skull glitches in, hangs there bobbing, and glitches out
     p.on(Layer::Base);
-    if t >= IN && t < GONE {
+    if (IN..GONE).contains(&t) {
         let glitch = if t < HOLD {
             1.0 - (t - IN) / (HOLD - IN)
         } else if t > OUT {
@@ -212,10 +211,10 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
                 skull(dx - shift, dy)
             };
             if glitch > 0.0 {
-                icon(p, x - 2.0, y, 7.0, &tear, &[0, c[2], c[2], c[3]], 0.7 * glitch, None);
-                icon(p, x + 2.0, y, 7.0, &tear, &[0, c[6], c[6], c[6]], 0.5 * glitch, None);
+                icon(p, x - 2.0, y, 7.0, tear, &[0, c[2], c[2], c[3]], 0.7 * glitch, None);
+                icon(p, x + 2.0, y, 7.0, tear, &[0, c[6], c[6], c[6]], 0.5 * glitch, None);
             }
-            icon(p, x, y, 8.0, &tear, &[c[0], c[4], c[6], c[7]], 1.0, Some(&[('e', c[0]), ('E', c[7])]));
+            icon(p, x, y, 8.0, tear, &[c[0], c[4], c[6], c[7]], 1.0, Some(&[('e', c[0]), ('E', c[7])]));
             p.glow(x - 3.0, y - 1.0, 5.0, c[5], 0.6);
             p.glow(x + 3.0, y - 1.0, 5.0, c[5], 0.6);
             p.glow(x, y, 16.0, c[4], 0.24 + 0.3 * glitch);

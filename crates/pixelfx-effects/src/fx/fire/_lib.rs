@@ -420,6 +420,7 @@ pub struct BurnOpts<'a> {
     pub glow: f64,
     pub wind: f64,
     /// `mid()`: called after the tongues, with the painter and this frame's flicker.
+    #[allow(clippy::type_complexity)]
     pub mid: Option<&'a mut dyn FnMut(&mut Painter, f64)>,
 }
 impl<'a> BurnOpts<'a> {

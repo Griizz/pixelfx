@@ -53,7 +53,7 @@ fn bob(t: f64) -> f64 {
 fn tongue(t: f64) -> f64 {
     for t0 in [0.3, 1.5] {
         let k = (t - t0) / 0.5;
-        if k >= 0.0 && k < 1.0 {
+        if (0.0..1.0).contains(&k) {
             return js::pow(js::max(0.0, js::sin(k * PI * 3.0)), 0.6);
         }
     }

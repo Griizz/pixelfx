@@ -125,7 +125,7 @@ impl Sim for StarIris {
         let (c, ink, t, fx, fy) = (&self.c, self.ink, self.t, self.fx, self.fy);
         let clip = Clip::to(p0);
         let (sr, sa) = star_at(t);
-        if t >= CLOSE && t < OPEN0 {
+        if (CLOSE..OPEN0).contains(&t) {
             rect(p0, 0.0, 0.0, W, H, ink);
         } else if sr < RMAX - 2.0 {
             let pts = points(fx, fy, sr, sa);

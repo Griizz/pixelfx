@@ -209,7 +209,7 @@ impl Sim for ComboCounter {
         let moving = t < HIT || t > OUT + 0.06;
         let stretch = if moving { if t < HIT { 1.22 } else { 1.12 } } else { 1.0 };
         let pulse = js::exp(-js::pow((t - BEAT) / 0.05, 2.0));
-        let flash = if (t >= HIT && t < HIT + 0.07) || pulse > 0.6 { 1.0 } else { 0.0 };
+        let flash = if (HIT..HIT + 0.07).contains(&t) || pulse > 0.6 { 1.0 } else { 0.0 };
         let a = if t > OUT { 1.0 - seg(t, OUT + 0.08, OUT + 0.2) } else if t < 0.035 { 0.5 } else { 1.0 };
         if moving && a > 0.0 {
             // two dimmer afterimages trailing the words
@@ -256,7 +256,7 @@ impl Sim for ComboCounter {
                 }
             }
         }
-        p.glow(sx - 20.0, 0.0, 60.0, c[4], 0.2 * a + (if t >= HIT && t < HIT + 0.15 { 0.5 * (1.0 - (t - HIT) / 0.15) } else { 0.0 }) + 0.25 * pulse);
+        p.glow(sx - 20.0, 0.0, 60.0, c[4], 0.2 * a + (if (HIT..HIT + 0.15).contains(&t) { 0.5 * (1.0 - (t - HIT) / 0.15) } else { 0.0 }) + 0.25 * pulse);
         let g = (t - 0.86) / 0.22;
         if g > 0.0 && g < 1.0 {
             sparkle(p, x0 + w - 2.0, BASE - 14.0, 6.0 * js::sin(g * PI), c[7], c[5], 0.5);

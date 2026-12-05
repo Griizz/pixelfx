@@ -123,8 +123,7 @@ pub fn draw_back(p: &mut Painter, t: f64, o: &Opts) {
     let ln = lines();
     p.on(Layer::Base);
     // the funnel: streamlines bunching into the vessel, dashes running down them, brighter as they close in
-    for i in 0..LINES {
-        let l = &ln[i];
+    for (i, l) in ln.iter().enumerate() {
         let ph = wrap_d(t + i as f64 * 0.37) / D;
         let mut prev: Option<(f64, f64)> = None;
         let mut u = 0.0;

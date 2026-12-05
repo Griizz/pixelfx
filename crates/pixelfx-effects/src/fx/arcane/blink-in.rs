@@ -25,7 +25,6 @@ pub static EFFECT: Effect = Effect {
         // palette: PAL.arcane
         options: r##"{ "palette": ["#140a26", "#2b1252", "#481c88", "#6b2cc0", "#9a48ec", "#c684ff", "#ecc8ff", "#ffffff"], "seed": 12 }"##,
         layers: &[Layer::Back, Layer::Base, Layer::Front, Layer::Light],
-        ..Meta::DEFAULT
     },
     create: Some(create),
     act: Some(act),
@@ -186,7 +185,7 @@ impl Sim for BlinkIn {
     fn draw_back(&mut self, p: &mut Painter, _t: f64, _o: &Opts) {
         let (c, t) = (&self.c, self.t);
         let k = (t - ARRIVE + 0.03) / 0.5;
-        if k >= 0.0 && k < 1.0 {
+        if (0.0..1.0).contains(&k) {
             band(p, 0.0, 0.0, 4.0 + 30.0 * ease::out_cubic(k), 0.2, js::max(1.0, 3.0 * (1.0 - k)), 1.15 - k, &[c[3], c[5], c[6], WHITE], |g| js::sin(g) < 0.0, k < 0.25);
         }
         p.glow(0.0, -1.0, 26.0, c[5], 0.3 * (if t < ARRIVE { t / ARRIVE } else { 1.0 - clamp((t - ARRIVE) / 0.5, 0.0, 1.0) }));
@@ -210,11 +209,11 @@ impl Sim for BlinkIn {
                 p.glow(x, y, 3.0, c[6], 0.3);
             }
         }
-        if t >= LINE - 0.04 && t < LINE {
+        if (LINE - 0.04..LINE).contains(&t) {
             // a point of light where it gathers
             let q = (t - LINE + 0.04) / 0.04;
             sparkle(p, mx, my, 2.0 + 3.0 * q, c[6], c[5], 0.6);
-        } else if t >= LINE && t < LINE + GROW {
+        } else if (LINE..LINE + GROW).contains(&t) {
             // it opens into a line, top to bottom
             let q = ease::out_cubic((t - LINE) / GROW);
             let hh = (a.h / 2.0 + 3.0) * q;
@@ -231,12 +230,12 @@ impl Sim for BlinkIn {
             }
             p.glow(mx, my, 30.0, c[5], 0.9);
             p.glow(mx, my, 8.0, WHITE, 0.5);
-        } else if t >= LINE + GROW && t < ARRIVE {
+        } else if (LINE + GROW..ARRIVE).contains(&t) {
             // the line opens sideways into the silhouette, white hot
             let q = ease::out_cubic((t - LINE - GROW) / OPEN);
             squeezed(p, a, &self.sh, q, WHITE, c[6], 1.0, 0.0);
             p.glow(mx, my, 36.0, c[5], 0.8);
-        } else if t >= ARRIVE && t < ARRIVE + 0.42 {
+        } else if (ARRIVE..ARRIVE + 0.42).contains(&t) {
             // the caster cools out of the white: its body full of light, an outline crackling round it, both fading
             let k = 1.0 - (t - ARRIVE) / 0.42;
             let f = (t * 30.0).floor();
@@ -258,12 +257,12 @@ impl Sim for BlinkIn {
             }
             p.glow(mx, my, 34.0, c[5], 0.6 * k);
         }
-        if t >= ARRIVE && t < ARRIVE + 0.2 {
+        if (ARRIVE..ARRIVE + 0.2).contains(&t) {
             let q = (t - ARRIVE) / 0.2;
             flare(p, mx, my - 4.0, 18.0 * js::pow(1.0 - q, 1.5) + 2.0, 1.0 - q, c);
         }
         let k = (t - ARRIVE + 0.03) / 0.5;
-        if k >= 0.0 && k < 1.0 {
+        if (0.0..1.0).contains(&k) {
             band(p, 0.0, 0.0, 4.0 + 30.0 * ease::out_cubic(k), 0.2, js::max(1.0, 3.0 * (1.0 - k)), 1.15 - k, &[c[3], c[5], c[6], WHITE], |g| js::sin(g) >= 0.0, k < 0.25);
         }
         self.ps.draw(p, None);

@@ -321,9 +321,7 @@ impl Sim for HexSigil {
                         WHITE
                     } else if age < 0.15 {
                         c[7]
-                    } else if age < 0.35 {
-                        c[6]
-                    } else if hold > 0.75 {
+                    } else if age < 0.35 || hold > 0.75 {
                         c[6]
                     } else {
                         c[5]
@@ -345,9 +343,7 @@ impl Sim for HexSigil {
                 let age = t - g.t;
                 let col = if white || age < 0.06 {
                     WHITE
-                } else if age < 0.2 {
-                    c[7]
-                } else if hold > 0.75 {
+                } else if age < 0.2 || hold > 0.75 {
                     c[7]
                 } else {
                     c[6]

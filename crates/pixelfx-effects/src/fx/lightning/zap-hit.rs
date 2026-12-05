@@ -216,7 +216,7 @@ impl Sim for ZapHit {
             } else {
                 0.55 * (1.0 - (t - 0.2) / 0.12)
             };
-            let opts = StrokeOpts { up_to: Some(u), hero: t >= SNAP && t < SNAP + 0.034, ..StrokeOpts::default() };
+            let opts = StrokeOpts { up_to: Some(u), hero: (SNAP..SNAP + 0.034).contains(&t), ..StrokeOpts::default() };
             let s = if t < SNAP + 0.034 { 0.95 } else { 0.7 };
             if u < 1.0 {
                 stroke(p, &Bolt { paths: vec![b.paths[0].clone()] }, k, c, s, &opts);
@@ -229,7 +229,7 @@ impl Sim for ZapHit {
             }
         }
         // the hit point overloads
-        if t >= SNAP && t < 0.45 {
+        if (SNAP..0.45).contains(&t) {
             let a = (t - SNAP) / 0.4;
             let r = rng!(seed, 5, f);
             let r0 = 8.0 * (1.0 - a * 0.6);

@@ -127,7 +127,7 @@ fn handle(mut s: TcpStream, root: &str) {
 pub fn run(args: &[String]) -> i32 {
     let port = args.first().map_or(8080.0, |s| js_number(s));
     let root = root();
-    let p = if port.is_finite() && port >= 0.0 && port < 65536.0 { port as u16 } else { panic!("RangeError: options.port should be >= 0 and < 65536. Received {}.", pixelfx::core::js::num_to_string(port)) };
+    let p = if port.is_finite() && (0.0..65536.0).contains(&port) { port as u16 } else { panic!("RangeError: options.port should be >= 0 and < 65536. Received {}.", pixelfx::core::js::num_to_string(port)) };
     let listener = TcpListener::bind(("::", p)).or_else(|_| TcpListener::bind(("0.0.0.0", p))).unwrap_or_else(|e| panic!("Error: listen: {e}"));
     println!("gallery: http://localhost:{}/gallery/", pixelfx::core::js::num_to_string(port));
     let _ = std::io::stdout().flush();

@@ -606,7 +606,7 @@ impl Sim for Geyser {
         self.drops.draw(p, c, Some(Pass::Front));
         // the blast's first two frames: a white burst at the vent
         let f = (t - ERUPT) / 0.07;
-        if f >= 0.0 && f < 1.0 {
+        if (0.0..1.0).contains(&f) {
             p.circle(0.0, -4.0, 7.0 * (1.0 - f * 0.4), WHITE, 1.0);
             let c6 = c[6];
             p.ellipse(0.0, 0.0, 12.0, 2.6, move |d: f64, _: f64| if d < 0.6 { WHITE } else { c6 }, 1.0);

@@ -55,7 +55,7 @@ pub fn draw(p0: &mut Painter, t: f64, o: &Opts) {
     let (h, w) = shape(t);
     let seed = o.num("seed");
     let fl = 0.85 + 0.15 * rand!((t * 30.0).floor(), 7, seed);
-    if t >= OPEN1 + 0.02 && t < OPEN1 + 0.6 {
+    if (OPEN1 + 0.02..OPEN1 + 0.6).contains(&t) {
         // switched on: a warm-up glow over the picture, a bright refresh band rolling down it once, scanlines
         let u = (t - OPEN1) / 0.6;
         let band = -20.0 + u * (H + 40.0);
@@ -102,14 +102,14 @@ pub fn draw(p0: &mut Painter, t: f64, o: &Opts) {
             y += 1.0;
         }
         for y in [top - 1.0, bot] {
-            if y >= 0.0 && y < H {
+            if (0.0..H).contains(&y) {
                 rect(p0, 0.0, y, W, 1.0, if sq > 0.6 { c[6] } else { c[5] });
             }
         }
         return;
     }
     // the line (and the dot it shrinks to): white-hot core, a pale fringe, an outer fringe while it's fresh, light
-    let dot_phase = t >= LN1 && t < ON0;
+    let dot_phase = (LN1..ON0).contains(&t);
     let x0 = (XC - w).floor();
     let x1 = (XC + w).ceil();
     let fresh = t < SQ1 + 0.08 || (t > ON0 && t < ON1 + 0.04);

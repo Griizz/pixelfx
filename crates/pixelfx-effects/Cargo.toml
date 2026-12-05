@@ -20,3 +20,6 @@ miniz_oxide = "0.8"
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 wasm-bindgen = "=0.2.128"
+
+[lints]
+workspace = true

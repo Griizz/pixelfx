@@ -130,6 +130,8 @@ fn orbiters(p: &mut Painter, c: &[u32], t: f64, o: &Opts, front: bool) {
         let y2 = -h + 2.0 + js::sin(th2) * rr * TILT;
         if front {
             p.line(x2, y2, x, y, |u: f64| if u > 0.6 { c[6] } else { c[4] }, |u: f64| u * fade);
+            // Kept as written: `r.chance` advances the shared RNG only when `!big`.
+            #[allow(clippy::if_same_then_else)]
             let col = if big { WHITE } else if r.chance(0.5) { WHITE } else { c[6] };
             p.dot(x, y, col, fade);
             if big {

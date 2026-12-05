@@ -102,9 +102,7 @@ fn toadstool(p: &mut Painter, k: &[u32], sm: &[u32], cs: &[u32], g: f64, sx: f64
             5
         } else if dx < 0.05 && dy > 0.3 {
             4
-        } else if dy < 0.18 {
-            2
-        } else if dx > 0.55 {
+        } else if dy < 0.18 || dx > 0.55 {
             2
         } else {
             3

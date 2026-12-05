@@ -316,12 +316,12 @@ impl Sim for Boulder {
             p.glow(x, y, rad * 2.0, s[6], 0.12);
         }
         let e = t - t_hit;
-        if e >= 0.0 && e < 0.07 {
+        if (0.0..0.07).contains(&e) {
             // the hero frame: the boulder flashes white as it breaks, lines of force burst out
             draw_rock(p, x_hit, -rad * 0.8, rad, t_hit * 13.0, &self.shape, s, 1.0, true);
             sparkle(p, x_hit, -rad * 0.6, 12.0 * (1.0 - e / 0.07), WHITE, hex("#ffd27a"), 0.6);
         }
-        if e >= 0.0 && e < 0.14 {
+        if (0.0..0.14).contains(&e) {
             let k = e / 0.14;
             for i in 0..9 {
                 let a = -PI + (i as f64 / 8.0) * PI;

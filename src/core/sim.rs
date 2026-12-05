@@ -778,7 +778,7 @@ pub fn crystal(p: &mut Painter, x: f64, base: f64, h: f64, w: f64, lean: f64, ra
     let glint = opts.glint;
     let inside = |px: f64, py: f64| {
         let u = (base - (py + 0.5)) / h;
-        u >= 0.0 && u <= 1.0 && (px + 0.5 - (x + lean * u)).abs() <= (w / 2.0) * (1.0 - u) + 0.35
+        (0.0..=1.0).contains(&u) && (px + 0.5 - (x + lean * u)).abs() <= (w / 2.0) * (1.0 - u) + 0.35
     };
     let mut py = top.floor() - 1.0;
     while py < base.ceil() {

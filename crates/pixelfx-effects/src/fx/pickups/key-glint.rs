@@ -43,7 +43,7 @@ fn to_world(u: f64, v: f64, cx: f64, cy: f64, a: f64) -> [f64; 2] {
 // the key in its own frame: u along the shaft (bow at 0, tip at 17.5), v across it
 fn part(u: f64, v: f64) -> u8 {
     let rb = js::hypot(u, v);
-    if rb <= 4.6 && rb >= 2.1 {
+    if (2.1..=4.6).contains(&rb) {
         return 1; // the bow's ring
     }
     if (4.3..=6.0).contains(&u) && v.abs() <= 1.9 {
@@ -52,7 +52,7 @@ fn part(u: f64, v: f64) -> u8 {
     if (6.0..=TIP).contains(&u) && v.abs() <= 1.0 {
         return 3; // the shaft
     }
-    if u >= 12.6 && u <= TIP - 0.3 && v > 1.0 && v <= 4.6 && !(u > 14.3 && u < 15.4 && v > 2.7) {
+    if (12.6..=TIP - 0.3).contains(&u) && v > 1.0 && v <= 4.6 && !(u > 14.3 && u < 15.4 && v > 2.7) {
         return 4; // the bit
     }
     0

@@ -19,8 +19,8 @@ pub fn run(args: &[String]) -> i32 {
         let a = &args[i];
         if ["--mp4", "--no-target", "--sheet"].contains(&a.as_str()) {
             flags.set(&a[2..], Flag::True);
-        } else if a.starts_with("--") {
-            flags.take(&a[2..], args, &mut i);
+        } else if let Some(name) = a.strip_prefix("--") {
+            flags.take(name, args, &mut i);
         } else {
             pos.push(a.clone());
         }

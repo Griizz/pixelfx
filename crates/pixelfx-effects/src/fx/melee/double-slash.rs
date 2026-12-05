@@ -22,7 +22,6 @@ pub static EFFECT: Effect = Effect {
             "seed": 6
         }"##,
         layers: &[Layer::Base, Layer::Front, Layer::Light],
-        ..Meta::DEFAULT
     },
     create: Some(create),
     act: Some(act),
@@ -149,7 +148,7 @@ impl Sim for DoubleSlash {
     fn draw(&mut self, p: &mut Painter, _t: f64, _o: &Opts) {
         let t = self.t;
         // both strokes flash white for two frames when the X closes
-        let flash = if t >= CLOSE && t < CLOSE + 0.07 { 1.0 } else { 0.0 };
+        let flash = if (CLOSE..CLOSE + 0.07).contains(&t) { 1.0 } else { 0.0 };
         self.down.hot = flash;
         self.up.hot = flash;
         let (c, down, up) = (&self.c, &self.down, &self.up);

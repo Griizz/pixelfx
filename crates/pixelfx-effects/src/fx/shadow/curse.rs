@@ -19,7 +19,6 @@ pub static EFFECT: Effect = Effect {
         // palette: VOID
         options: r##"{ "palette": ["#06040b", "#150c26", "#2a1150", "#461a84", "#6f2cc0", "#9d5cec", "#cfa6ff", "#f6eaff"], "bone": ["#170f26", "#4a3a6e", "#7f6ea6", "#b3a4d4", "#e2d8f6"], "seed": 9 }"##,
         layers: &[Layer::Base, Layer::Front, Layer::Light],
-        ..Meta::DEFAULT
     },
     create: Some(create),
     act: Some(act),
@@ -505,7 +504,7 @@ impl Sim for Curse {
             }
         }
         // the skull: it slams down from big and pale, squashes, bobs while it burns, shakes as it cracks
-        if t >= STAMP && t < BREAK {
+        if (STAMP..BREAK).contains(&t) {
             let u = (t - STAMP) / 0.1;
             let s = if u < 1.0 { 1.7 - 0.7 * ease::in_quad(u) } else { 1.0 };
             let land = t - STAMP - 0.1;
@@ -539,7 +538,7 @@ impl Sim for Curse {
             p.glow(l.x, l.y, l.r * (0.6 + 0.4 * q), l.color, l.k * q * q);
         }
         // bone keeps its own colours under the glow (all but the stamp's white frame)
-        if t >= STAMP + 0.067 && t < BREAK {
+        if (STAMP + 0.067..BREAK).contains(&t) {
             unlight(
                 p,
                 -10.0,

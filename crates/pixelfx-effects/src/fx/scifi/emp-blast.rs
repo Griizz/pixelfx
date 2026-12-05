@@ -193,7 +193,7 @@ impl Emp {
                 let line = (((y - roll) % 4.0) + 4.0) % 4.0 < 1.0;
                 let band = (((y - roll * 0.5) % 22.0) + 22.0) % 22.0 < 4.0;
                 if d > 0.965 {
-                    p.px(x, y, if shift != 0.0 { WHITE } else if -y > r * 0.55 && sx < 0.0 { WHITE } else { c[6] });
+                    p.px(x, y, if shift != 0.0 || (-y > r * 0.55 && sx < 0.0) { WHITE } else { c[6] });
                 } else if d > 0.93 {
                     p.px(x, y, c[4]);
                 } else if shift != 0.0 {
@@ -261,7 +261,7 @@ impl Sim for Emp {
         // the discharge: a star of thick arcs out of the pop, jittering each frame as it shrinks
         let sa = t - POP;
         let sf = (t * 30.0).floor();
-        if sa >= 0.0 && sa < 0.26 && sf != self.star_at {
+        if (0.0..0.26).contains(&sa) && sf != self.star_at {
             self.star_at = sf;
             let len = if sa < 0.05 { ease::out_back_s(sa / 0.05, 2.0) } else { 1.0 - (sa - 0.05) / 0.26 };
             self.star.clear();

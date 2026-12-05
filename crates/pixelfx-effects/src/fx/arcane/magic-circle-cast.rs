@@ -270,7 +270,7 @@ impl Circle {
             let y = y0 - 1.0 - rise + bob;
             let hot = lit < 0.07 || (t > FLASH && t < FLASH + 0.07);
             let lvl = level(t);
-            glyph(p, kf, x, y, if hot { WHITE } else if lvl > 0.8 { WHITE } else { c[6] }, 1.0 - gone, if hot { c[6] } else { c[4] });
+            glyph(p, kf, x, y, if hot || lvl > 0.8 { WHITE } else { c[6] }, 1.0 - gone, if hot { c[6] } else { c[4] });
             if lit < 0.1 {
                 sparkle(p, x, y - 2.0, 4.0 * (1.0 - lit / 0.1) + 1.0, c[6], c[5], 0.5);
             }
@@ -594,7 +594,7 @@ impl Sim for Circle {
             }
         }
         // the flash
-        if t >= FLASH && t < FLASH + 0.24 {
+        if (FLASH..FLASH + 0.24).contains(&t) {
             let a = (t - FLASH) / 0.24;
             flare(p, 0.0, -8.0, 34.0 * js::pow(1.0 - a, 1.5), 1.0 - a, c);
             p.glow(0.0, -26.0, 56.0, WHITE, 0.5 * (1.0 - a));

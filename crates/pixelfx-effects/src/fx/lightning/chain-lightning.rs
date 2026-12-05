@@ -20,7 +20,6 @@ pub static EFFECT: Effect = Effect {
         // palette: VOLT, sparks: PLASMA
         options: r##"{ "palette": ["#120a33", "#2a1b78", "#4630c0", "#5a62f0", "#58a6ff", "#9ed8ff", "#e4f6ff", "#ffffff"], "sparks": ["#ffffff", "#c8f8ff", "#7ff3ff", "#1ab8e6"], "seed": 3 }"##,
         layers: &[Layer::Back, Layer::Base, Layer::Front, Layer::Light],
-        ..Meta::DEFAULT
     },
     create: Some(create),
     act: Some(act),
@@ -237,14 +236,14 @@ impl Sim for Chain {
     fn draw_back(&mut self, p: &mut Painter, _t: f64, _o: &Opts) {
         let t = self.t;
         // the floor scorches where the targets ground themselves
-        for i in 0..HOPS.len() {
+        for (i, &gx) in self.ground.iter().enumerate() {
             let fi = i as f64;
             let a = t - on(fi);
             if a < 0.0 {
                 continue;
             }
             let t0 = js::min(1.0, a / 0.2) * js::pow(clamp01(1.0 - (t - off(fi)) / 0.7), 1.3) * 0.9;
-            scorch(p, self.ground[i], 0.0, 7.0, t0, 1.0 - smooth(1.35, 1.75, t), None);
+            scorch(p, gx, 0.0, 7.0, t0, 1.0 - smooth(1.35, 1.75, t), None);
         }
         p.on(Layer::Base);
         self.ps.draw(p, Some(Pass::Back));

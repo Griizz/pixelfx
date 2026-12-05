@@ -238,6 +238,7 @@ static DUMMY: LazyLock<Vec<u32>> = LazyLock::new(|| {
             d[y as usize * TW + x as usize] = c;
         }
     };
+    #[allow(clippy::type_complexity)]
     let r = |d: &mut Vec<u32>, px: &mut dyn FnMut(&mut Vec<u32>, i32, i32, u32), x: i32, y: i32, w: i32, h: i32, c: u32| {
         for j in 0..h {
             for i in 0..w {
@@ -267,6 +268,7 @@ static DUMMY: LazyLock<Vec<u32>> = LazyLock::new(|| {
         px(&mut d, if s < 0 { bx - 1 } else { bx + 5 }, 19, tp.straw);
         px(&mut d, if s < 0 { bx - 1 } else { bx + 5 }, 22, tp.straw_l);
     }
+    #[allow(clippy::type_complexity)]
     let sack = |d: &mut Vec<u32>, px: &mut dyn FnMut(&mut Vec<u32>, i32, i32, u32), x: i32, y: i32, w: i32, h: i32| {
         r(d, px, x + 1, y, w - 2, 1, tp.ink);
         r(d, px, x + 1, y + h - 1, w - 2, 1, tp.ink);
@@ -960,6 +962,7 @@ impl ActInstance {
             draw_targets(self, frame);
             shadow(frame);
             draw_ghosts(self, frame);
+            #[allow(clippy::needless_range_loop)] // `r.n` bounds the loop, not `r.color.len()`
             for i in 0..r.n {
                 paint(frame, i, r.color[i]);
             }

@@ -592,7 +592,7 @@ impl Sim for DarkExplosion {
         }
         // the release: a violet-white flash with a black star cut across it
         let fu = (t - REL) / 0.12;
-        if fu >= 0.0 && fu < 1.0 {
+        if (0.0..1.0).contains(&fu) {
             let r = 36.0 * (1.0 - 0.3 * fu);
             p.circle(0.0, Y, r + 1.5, c[5], 1.2 - fu);
             p.circle(0.0, Y, r, if fu < 0.35 { WHITE } else { c[6] }, 1.1 - fu);
@@ -654,7 +654,7 @@ impl Sim for DarkExplosion {
         self.embers.draw(p, Some(Pass::Front));
         // the pop as it goes: a glint and a last hard light
         let pu = (t - POP) / 0.2;
-        if pu >= 0.0 && pu < 1.0 {
+        if (0.0..1.0).contains(&pu) {
             sparkle(p, 0.0, Y, 12.0 * (1.0 - pu), c[6], c[5], 0.7 * (1.0 - pu));
         }
         // light: the blast's flare and the sphere's corona; then black takes its light back

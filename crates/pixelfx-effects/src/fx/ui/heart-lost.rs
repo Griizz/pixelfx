@@ -288,7 +288,7 @@ impl Sim for HeartLost {
         if t < SPLIT {
             // whole: it beats before the hit, flashes white and jolts on it, then trembles as the crack runs down
             let beat = if t < HIT { 1.0 + 0.08 * js::max(0.0, js::sin(t * 22.0)) } else { 1.0 };
-            let white = t >= HIT && t < HIT + 0.07;
+            let white = (HIT..HIT + 0.07).contains(&t);
             draw_part(p, c, 0.0, jx + tremble, jy, 0.0, white, seg(t, CRACK, SPLIT - 0.06), 1.0);
             p.glow(0.0, 0.0, 18.0 * beat, c[4], 0.3 + (if white { 0.5 } else { 0.0 }));
             if t < HIT {

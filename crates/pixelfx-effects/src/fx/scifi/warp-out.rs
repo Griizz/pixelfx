@@ -20,7 +20,6 @@ pub static EFFECT: Effect = Effect {
         actor: 2,
         options: r##"{ "palette": ["#0b1030", "#152a63", "#1d4f9e", "#2582d2", "#36b9ee", "#8ae8ff", "#d4fbff", "#ffffff"], "seed": 4 }"##,
         layers: &[Layer::Back, Layer::Base, Layer::Front, Layer::Light],
-        ..Meta::DEFAULT
     },
     create: Some(create),
     act: Some(act),
@@ -278,9 +277,7 @@ impl Sim for WarpOut {
             let scan = ((b.y + (t * 40.0).floor()) % 4.0 + 4.0) % 4.0 == 0.0;
             let col = if a < 0.07 {
                 WHITE
-            } else if a < 0.16 {
-                c[6]
-            } else if b.rim {
+            } else if a < 0.16 || b.rim {
                 c[6]
             } else {
                 mix(b.c, if scan { c[6] } else { c[5] }, if scan { 0.6 } else { 0.45 })
@@ -309,7 +306,7 @@ impl Sim for WarpOut {
                 p.px(b.x, b.y, if b.j > 0.9 { WHITE } else { head });
             }
         }
-        if t >= FLASH && t < FLASH + 0.12 {
+        if (FLASH..FLASH + 0.12).contains(&t) {
             sparkle(p, 0.0, -20.0, 10.0 * (1.0 - (t - FLASH) / 0.12), c[6], c[5], 0.6);
         }
         self.ps.draw(p, Some(Pass::Front));

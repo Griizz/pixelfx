@@ -136,11 +136,11 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
 impl Shatter {
     fn jolt(&self) -> f64 {
         let t = self.t;
-        if t >= HIT && t < HIT + 0.05 {
+        if (HIT..HIT + 0.05).contains(&t) {
             2.0
-        } else if t >= HIT + 0.05 && t < HIT + 0.12 {
+        } else if (HIT + 0.05..HIT + 0.12).contains(&t) {
             1.0
-        } else if t >= SHIVER && t < FLASH {
+        } else if (SHIVER..FLASH).contains(&t) {
             if (t * 40.0).floor() % 2.0 != 0.0 { 1.0 } else { 0.0 }
         } else {
             0.0
@@ -197,9 +197,7 @@ impl Shatter {
             &sh(&SIDE),
             |x: f64, y: f64| {
                 let lx = x - jx;
-                if lx < 13.5 {
-                    c[3]
-                } else if (lx - 16.5).abs() < 0.6 && y < -8.0 {
+                if lx < 13.5 || ((lx - 16.5).abs() < 0.6 && y < -8.0) {
                     c[3]
                 } else if y > (lx - 12.0) * -0.75 - 3.0 {
                     c[1]
@@ -484,7 +482,7 @@ impl Sim for Shatter {
             p.glow(2.0, -17.0, 34.0, c[4], (0.16 + 0.22 * crk) * k);
             p.glow(2.0, -2.0, 30.0, c[4], 0.14 * k);
         }
-        if t >= FLASH && t < BURST + 0.12 {
+        if (FLASH..BURST + 0.12).contains(&t) {
             flare(p, 2.0, -17.0, 26.0 * (1.0 - clamp01((t - FLASH) / 0.18)), 1.0 - clamp01((t - FLASH) / 0.18), c);
         }
         self.panes.draw(p, c);

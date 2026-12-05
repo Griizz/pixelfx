@@ -19,7 +19,6 @@ pub static EFFECT: Effect = Effect {
         actor: 2,
         options: r##"{ "seed": 1 }"##,
         layers: &[Layer::Back, Layer::Base, Layer::Front, Layer::Light],
-        ..Meta::DEFAULT
     },
     create: Some(create),
     act: Some(act),

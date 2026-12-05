@@ -127,7 +127,7 @@ fn basin(p: &mut Painter, st: &[u32], half: f64) {
         } else {
             st[2]
         };
-        if row >= 1.0 && row < 2.0 && !joint {
+        if (1.0..2.0).contains(&row) && !joint {
             out.c = if dx < 0.0 { st[2] } else { st[1] };
         }
         0
@@ -215,7 +215,7 @@ fn arc(p: &mut Painter, c: &[u32], q: &Arc, ph: f64, back: bool) {
         let u = ((ph * 2.0 + k as f64 / 6.0) % 1.0) * 0.42 + 0.58;
         let tau = u * q.tl;
         let [x, y, _] = along(q, tau);
-        let vy = (q.vh - G * tau) * -1.0 + q.sa * q.vr * SY;
+        let vy = -(q.vh - G * tau) + q.sa * q.vr * SY;
         bead(
             p,
             x,

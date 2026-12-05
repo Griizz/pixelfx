@@ -25,7 +25,6 @@ pub static EFFECT: Effect = Effect {
             "seed": 6
         }"##,
         layers: &[Layer::Back, Layer::Base, Layer::Front, Layer::Light],
-        ..Meta::DEFAULT
     },
     create: Some(create),
     act: Some(act),
@@ -313,7 +312,7 @@ impl Sim for FireRing {
         if t < CHARGE {
             p.glow(0.0, -3.0, 8.0 + 22.0 * (t / CHARGE), glow, 0.6 * (t / CHARGE));
         }
-        if t >= CHARGE && t < CHARGE + 0.1 {
+        if (CHARGE..CHARGE + 0.1).contains(&t) {
             let k = 1.0 - (t - CHARGE) / 0.1;
             p.ellipse(0.0, -1.0, 14.0 * (0.6 + 0.4 * k), 4.0, h[2], 1.0);
             p.ellipse(0.0, -1.0, 9.0 * (0.6 + 0.4 * k), 2.6, if k > 0.5 { WHITE } else { h[1] }, 1.0);

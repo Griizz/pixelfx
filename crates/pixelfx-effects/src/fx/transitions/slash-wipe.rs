@@ -114,7 +114,7 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
             let m = (lo + hi) / 2.0;
             let x = cx + s * ux * m;
             let y = cy + s * uy * m;
-            if x >= 0.0 && x <= W && y >= 0.0 && y <= H {
+            if (0.0..=W).contains(&x) && (0.0..=H).contains(&y) {
                 lo = m;
             } else {
                 hi = m;
@@ -373,7 +373,7 @@ impl Sim for SlashWipe {
         // the second cut: a smear that rips along the line, thickest just behind its head, white at its core,
         // cooling down the ramp, its tail dissolving; a dotted trace where it's gone; light riding its head
         let u = t - CUT;
-        if u >= 0.0 && u < CSW + CHOLD + CTRAIL + 0.25 {
+        if (0.0..CSW + CHOLD + CTRAIL + 0.25).contains(&u) {
             let (a, b) = (a_, b_);
             let head = lc * ease::out_expo(clamp01(u / CSW));
             let tail = lc * smooth(CSW + CHOLD, CSW + CHOLD + CTRAIL, u);

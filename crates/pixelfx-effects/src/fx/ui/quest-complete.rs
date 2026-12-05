@@ -310,7 +310,7 @@ impl Sim for QuestComplete {
                 sx = 1.0 + 0.3 * (pk / 0.08);
                 sy = sx;
             }
-            let white = (t >= STAMP && t < STAMP + 0.05) || pk > 0.0;
+            let white = (STAMP..STAMP + 0.05).contains(&t) || pk > 0.0;
             if dk < 1.0 {
                 p.ellipse(SX, SY + 12.0, 10.0 * (1.0 - 0.3 * fall), 2.0, rb[0], 0.5 * dk);
             }

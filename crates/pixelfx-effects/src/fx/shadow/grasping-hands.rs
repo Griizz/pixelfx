@@ -166,8 +166,8 @@ fn draw_hand(p: &mut Painter, a: &Arm, pts: &[Pt], c: &[u32], t: f64) {
     let bone = |p: &mut Painter, x0: f64, y0: f64, ang: f64, len: f64, last: bool| -> [f64; 2] {
         let x1 = x0 + js::cos(ang) * len;
         let y1 = y0 + js::sin(ang) * len;
-        let ox = js::round(-js::sin(ang) * side * -1.0);
-        let oy = js::round(js::cos(ang) * side * -1.0);
+        let ox = js::round(-(-js::sin(ang) * side));
+        let oy = js::round(-(js::cos(ang) * side));
         p.line(x0, y0, x1, y1, c[1], 1.0);
         p.line(x0 + ox, y0 + oy, x1 + ox, y1 + oy, c[5], 1.0);
         if last {

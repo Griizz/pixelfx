@@ -395,7 +395,7 @@ pub fn star_shape(r0: f64) -> impl Fn(f64, f64) -> bool + Copy {
 pub fn heart_shape(u: f64, v: f64) -> bool {
     js::pow(u + 0.5, 2.0) + js::pow(v + 0.32, 2.0) <= js::pow(0.55, 2.0)
         || js::pow(u - 0.5, 2.0) + js::pow(v + 0.32, 2.0) <= js::pow(0.55, 2.0)
-        || (v >= -0.32 && v <= 1.0 && u.abs() <= 1.04 * js::pow(1.0 - (v + 0.32) / 1.32, 0.75))
+        || ((-0.32..=1.0).contains(&v) && u.abs() <= 1.04 * js::pow(1.0 - (v + 0.32) / 1.32, 0.75))
 }
 
 /// One eye: `{ x0, x1, y0, y1, px, skin }` in mask space.
@@ -465,7 +465,7 @@ pub fn eyes(a: &Actor) -> Vec<Eye> {
                 }
             }
         }
-        counts.sort_by(|p, q| q.1.cmp(&p.1));
+        counts.sort_by_key(|p| std::cmp::Reverse(p.1));
         let e = Eye { x0: js::min_n(&xs), x1: js::max_n(&xs), y0: js::min_n(&ys), y1: js::max_n(&ys), skin: counts.first().map_or(0, |c| c.0), px };
         if e.skin != 0 && e.x1 - e.x0 <= 4.0 && e.y1 - e.y0 <= 5.0 {
             list.push(e);

@@ -157,7 +157,7 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
 fn pose(t: f64, c: &Cluster, b: &BladeDef) -> BladePose {
     let g = ease::out_back_s(clamp01((t - c.t0 - b.delay) / 0.09), 2.2);
     let x = c.x + b.dx;
-    BladePose { g, x, tx: x + b.lean * g, ty: -b.h * g, white: t - c.t0 - b.delay < 0.03 || (t >= FLASH && t < SHATTER) }
+    BladePose { g, x, tx: x + b.lean * g, ty: -b.h * g, white: t - c.t0 - b.delay < 0.03 || (FLASH..SHATTER).contains(&t) }
 }
 
 impl Spikes {
@@ -177,7 +177,7 @@ impl Spikes {
                 if t < cl.t0 {
                     continue;
                 }
-                let jx = if t >= TREMBLE && t < FLASH { if ((t * 40.0).floor() + js::round(cl.x)) % 2.0 != 0.0 { 1.0 } else { 0.0 } } else { 0.0 };
+                let jx = if (TREMBLE..FLASH).contains(&t) { if ((t * 40.0).floor() + js::round(cl.x)) % 2.0 != 0.0 { 1.0 } else { 0.0 } } else { 0.0 };
                 for b in &cl.blades {
                     if (pass == 0) != b.back || (pass == 1) != b.main {
                         continue;
@@ -495,7 +495,7 @@ impl Sim for Spikes {
         for i in 0..6 {
             p.glow((fr * (i as f64 + 0.5)) / 6.0, -3.0, 26.0, c[4], 0.15 * k);
         }
-        if t >= FLASH && t < SHATTER + 0.1 {
+        if (FLASH..SHATTER + 0.1).contains(&t) {
             for cl in &self.clusters {
                 sparkle(p, cl.x + cl.main().lean, -cl.h, 6.0 * (1.0 - clamp01((t - FLASH) / 0.16)), c[6], c[4], 0.4);
             }

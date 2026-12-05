@@ -402,7 +402,7 @@ impl BurnAway {
     fn draw_smoke(&self, p0: &mut Painter, clip: Clip) {
         let t = self.t;
         let in_phase = t < COVER;
-        let open = t >= SMOULDER && t < OPEN + 0.25;
+        let open = (SMOULDER..OPEN + 0.25).contains(&t);
         let k = if in_phase { self.k_in(t) } else { self.k_out(t) };
         let f = if in_phase { &self.a.f } else { &self.b.f };
         for q in &self.ps.list {
@@ -497,7 +497,7 @@ impl Sim for BurnAway {
         }
         // the black smoulders in the middle, then burns open
         let rg = &self.r;
-        if t >= SMOULDER && t < POP && rg.chance(0.1) {
+        if (SMOULDER..POP).contains(&t) && rg.chance(0.1) {
             let i = self.b.order[rg.int(0.0, 400.0) as usize] as usize;
             let x = (i % WU) as f64 + 0.5;
             let y = (i / WU) as f64 + 0.5;
@@ -533,7 +533,7 @@ impl Sim for BurnAway {
                 self.ps.spawn(P::SPARK, ox, oy, js::cos(a) * sp, js::sin(a) * sp - 50.0, life, WHITE, 1.0, 0.0, 0);
             }
         }
-        if t >= POP && t < OPEN + 0.2 {
+        if (POP..OPEN + 0.2).contains(&t) {
             let k = self.k_out(t);
             while self.pout < self.b.order.len() && self.b.f[self.b.order[self.pout] as usize] as f64 <= k {
                 let i = self.b.order[self.pout] as usize;
@@ -549,7 +549,7 @@ impl Sim for BurnAway {
     fn draw(&mut self, p0: &mut Painter<'_>, _t: f64, _o: &Opts) {
         let clip = Clip::to(p0);
         let t = self.t;
-        if t >= COVER && t < SMOULDER {
+        if (COVER..SMOULDER).contains(&t) {
             rect(p0, 0.0, 0.0, W, H, self.ink);
         } else if t < OPEN + 0.25 {
             let in_phase = t < COVER;
@@ -596,8 +596,8 @@ impl Sim for BurnAway {
                     px.put(p0, self.ink, 1.0);
                 }
             }
-            for j in a0..a1 {
-                self.shade_at(p0, &mut px, &mut line, &cx, ord[j] as usize);
+            for &oi in &ord[a0..a1] {
+                self.shade_at(p0, &mut px, &mut line, &cx, oi as usize);
             }
             // flames stand on the white-hot line: tall and many where the char lies below it and they rise clear,
             // short and few where they'd only lick up over the char

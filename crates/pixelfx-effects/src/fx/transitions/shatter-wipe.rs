@@ -165,8 +165,8 @@ fn pattern(r: &Rng) -> Pattern {
             }
         }
     };
-    for i in 0..NR {
-        for e in &rad[i] {
+    for (i, rad_i) in rad.iter().enumerate() {
+        for e in rad_i {
             trace(&mut cracks, e, &|x: f64, y: f64| reach(i, x, y));
         }
     }

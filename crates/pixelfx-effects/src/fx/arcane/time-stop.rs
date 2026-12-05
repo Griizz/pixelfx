@@ -357,7 +357,7 @@ impl Sim for TimeStop {
         let s = if t < OPEN { ease::out_back_s(t / OPEN, 2.6) } else { 1.0 };
         if t < SHATTER {
             // white for a beat as it freezes, then cold grey; white again in the moment it bursts
-            let white = (t >= FREEZE && t < FREEZE + 0.06) || t >= SHATTER - 0.05;
+            let white = (FREEZE..FREEZE + 0.06).contains(&t) || t >= SHATTER - 0.05;
             let whites = vec![WHITE; g.len()];
             let k: &[u32] = if white { &whites } else if cold { g } else { c };
             self.face(p, k, s, clamp((t - CRACK) / 0.18, 0.0, 1.0));
@@ -388,7 +388,7 @@ impl Sim for TimeStop {
                 p.ring(0.0, CY, RC + 3.0 + 24.0 * ease::out_cubic(q), 1.0, if cold { g[5] } else { c[5] }, (if cold { 0.6 } else { 0.8 }) * js::pow(1.0 - q, 1.6));
             }
         }
-        if t >= SHATTER && t < SHATTER + 0.2 {
+        if (SHATTER..SHATTER + 0.2).contains(&t) {
             let q = (t - SHATTER) / 0.2;
             flare(p, 0.0, CY, 34.0 * (1.0 - q) + 2.0, 1.0 - q, c);
             p.ring(0.0, CY, RC + 30.0 * ease::out_cubic(q), js::max(1.0, 3.0 * (1.0 - q)), WHITE, 1.2 - q);

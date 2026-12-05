@@ -239,7 +239,7 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
         let mx = x0 * 0.2;
         let my = -18.0 - r.range(0.0, 12.0);
         let x = (1.0 - u) * (1.0 - u) * x0 + 2.0 * (1.0 - u) * u * mx + u * u * ex;
-        let y = (1.0 - u) * (1.0 - u) * -1.0 + 2.0 * (1.0 - u) * u * my + u * u * ey;
+        let y = -((1.0 - u) * (1.0 - u)) + 2.0 * (1.0 - u) * u * my + u * u * ey;
         if age < 0.5 {
             p.disc(x0, -1.5, 2.0 + age * 6.0, c[3], 0.4 * (1.0 - age / 0.5));
         }

@@ -57,7 +57,7 @@ fn flask(p: &mut Painter, c: &[u32], t: f64, ph: f64, cy: f64, tilt: f64, seed: 
         let fy = -wx * st + wy * ct;
         let d = js::hypot(fx, fy);
         // the cork, the lip, the neck and the bulb, in the flask's own frame
-        if fy < LIP - 0.5 && fy >= CORK_TOP && fx.abs() <= NECK + 0.2 {
+        if (CORK_TOP..LIP - 0.5).contains(&fy) && fx.abs() <= NECK + 0.2 {
             return cork[if fy < CORK_TOP + 1.0 {
                 4
             } else if fx < -0.6 {
@@ -68,10 +68,10 @@ fn flask(p: &mut Painter, c: &[u32], t: f64, ph: f64, cy: f64, tilt: f64, seed: 
                 2
             }];
         }
-        if fy >= LIP - 0.5 && fy < LIP + 1.0 && fx.abs() <= NECK + 1.4 {
+        if (LIP - 0.5..LIP + 1.0).contains(&fy) && fx.abs() <= NECK + 1.4 {
             return if fx < 0.0 { mix(WHITE, c[6], 0.4) } else { mix(glass, c[5], 0.45) };
         }
-        let in_neck = fy >= LIP + 1.0 && fy < -RB + 2.0 && fx.abs() <= NECK + 0.6;
+        let in_neck = (LIP + 1.0..-RB + 2.0).contains(&fy) && fx.abs() <= NECK + 0.6;
         if d > RB && !in_neck {
             return 0;
         }

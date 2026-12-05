@@ -92,7 +92,7 @@ fn run_case(case: &Path) -> (Vec<String>, Vec<String>) {
     let root = if uses_root {
         let r = tmp.join("root");
         let fx = "crates/pixelfx-effects/src/fx";
-        copy_tree(&Path::new(ROOT).join(fx), &r.join(fx), &|p| p.extension().map_or(false, |e| e == "rs"));
+        copy_tree(&Path::new(ROOT).join(fx), &r.join(fx), &|p| p.extension().is_some_and(|e| e == "rs"));
         // inputs (index's README) were captured from the JS repo: give them the same rename as the expected text
         let input = case.join("input");
         if input.is_dir() {
@@ -116,7 +116,7 @@ fn run_case(case: &Path) -> (Vec<String>, Vec<String>) {
         let s = if uses_root { s.replace(&root.to_string_lossy().to_string(), "<ROOT>") } else { s };
         s.replace(&work.to_string_lossy().to_string(), "<CWD>")
     };
-    let is_check = args.first().map_or(false, |a| a == "check");
+    let is_check = args.first().is_some_and(|a| a == "check");
     let tidy = |s: String| if is_check { drop_slow_notes(&s) } else { s };
     let got_out = tidy(norm(&res.stdout));
     let got_err = norm(&res.stderr);
@@ -152,7 +152,7 @@ fn run_case(case: &Path) -> (Vec<String>, Vec<String>) {
         for f in want.symmetric_difference(&got) {
             fails.push(format!("{name}: {sub}/{f} {}", if want.contains(f) { "missing" } else { "unexpected" }));
         }
-        let bless = std::env::var("GOLDEN_BLESS").map_or(false, |v| v == "1");
+        let bless = std::env::var("GOLDEN_BLESS").is_ok_and(|v| v == "1");
         for f in want.intersection(&got) {
             let (a, b) = (want_dir.join(f), base.join(f));
             let label = format!("{name}: {sub}/{f}");
@@ -240,7 +240,7 @@ fn drop_slow_notes(s: &str) -> String {
     let mut dropped_warns = 0usize;
     let mut i = 0;
     let summary_ids = lines.iter().rev().find_map(|l| l.split(" effects: ").next().and_then(|n| n.parse::<usize>().ok()));
-    let printed_ok = summary_ids.map_or(true, |n| n < 40);
+    let printed_ok = summary_ids.is_none_or(|n| n < 40);
     while i < lines.len() {
         let l = lines[i];
         let is_head = l.starts_with("FAIL  ") || l.starts_with("warn  ") || l.starts_with("ok    ");

@@ -73,7 +73,7 @@ fn in_cranium(x: f64, y: f64) -> bool {
     js::pow(x / 11.0, 2.0) + js::pow((y + 6.0) / 10.5, 2.0) <= 1.0
 }
 fn in_face(x: f64, y: f64) -> bool {
-    y >= -3.0 && y <= 6.5 && x.abs() <= lerp(10.2, 7.2, (y + 3.0) / 9.5)
+    (-3.0..=6.5).contains(&y) && x.abs() <= lerp(10.2, 7.2, (y + 3.0) / 9.5)
 }
 fn in_skull(x: f64, y: f64) -> bool {
     in_cranium(x, y) || in_face(x, y)
@@ -233,7 +233,7 @@ fn skull(g: &mut Grid, b: &[u32], f: &[u32], open: f64) {
 fn in_jaw(x: f64, y: f64, jy: f64) -> bool {
     let v = y - jy;
     let hw = 7.4 - v * 0.45 - (if v > 4.0 { (v - 4.0) * 1.2 } else { 0.0 });
-    v >= 0.0 && v <= 5.5 && x.abs() <= hw
+    (0.0..=5.5).contains(&v) && x.abs() <= hw
 }
 
 struct Tongue {

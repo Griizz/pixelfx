@@ -24,7 +24,6 @@ pub static EFFECT: Effect = Effect {
             "seed": 5
         }"##,
         layers: &[Layer::Back, Layer::Base, Layer::Light],
-        ..Meta::DEFAULT
     },
     create: Some(create),
     act: Some(act),
@@ -280,7 +279,7 @@ impl Sim for Disintegrate {
         }
         if t >= FLASH - 0.1 {
             let shake = if t < FLASH { (if (t * 60.0).floor() % 2.0 != 0.0 { 1.0 } else { -1.0 }) * 0.6 } else { 0.0 };
-            let white = t >= FLASH && t < P0;
+            let white = (FLASH..P0).contains(&t);
             for b in &body.list {
                 if b.gone {
                     continue;

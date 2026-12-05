@@ -497,7 +497,7 @@ impl Sim for VineWhip {
         }
         // the crack: a white burst of air lines and a glint at the tip
         let e = t - crack;
-        if e >= 0.0 && e < 0.12 {
+        if (0.0..0.12).contains(&e) {
             let [x, y] = pts[N];
             let k = 1.0 - e / 0.12;
             for j in 0..7 {

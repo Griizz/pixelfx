@@ -52,14 +52,14 @@ fn pose(t: f64, hop: f64) -> Pose {
     let age = wrap(t - T_LAND, D);
     let mut s;
     let (mut by, mut lean, mut round, mut q) = (0.0, 0.0, 0.1, -1.0);
-    if t >= T_LIFT && t < T_LAND {
+    if (T_LIFT..T_LAND).contains(&t) {
         q = (t - T_LIFT) / (T_LAND - T_LIFT);
         by = -hop * 4.0 * q * (1.0 - q);
         s = curve(q, &[[0.0, 0.36], [0.4, 0.02], [0.55, -0.05], [0.85, 0.08], [1.0, 0.16]]);
         round = 0.1 + 0.8 * smooth(0.0, 0.16, q) * (1.0 - smooth(0.86, 1.0, q));
-    } else if t >= T_UP && t < T_LIFT {
+    } else if (T_UP..T_LIFT).contains(&t) {
         s = lerp(-0.3, 0.36, ease::out_cubic(seg(t, T_UP, T_LIFT)));
-    } else if t >= T_SQ && t < T_UP {
+    } else if (T_SQ..T_UP).contains(&t) {
         let u = seg(t, T_SQ, T_UP);
         s = -0.3 * ease::in_out_sine(u) + 0.018 * js::sin(t * TAU * 16.0) * smooth(0.55, 1.0, u);
     } else {
@@ -165,7 +165,7 @@ fn face(g: &mut Grid, c: &[u32], pz: &Pose, t: f64) {
     let air = pz.q >= 0.0;
     let shut = pz.age < 0.16 && !air;
     let blink = t > 0.22 && t < 0.29;
-    let wind = if t >= T_SQ && t < T_LIFT { seg(t, T_SQ, T_UP) } else { 0.0 };
+    let wind = if (T_SQ..T_LIFT).contains(&t) { seg(t, T_SQ, T_UP) } else { 0.0 };
     let look = if air {
         if pz.q < 0.45 {
             -1.0
@@ -303,7 +303,7 @@ pub fn draw(p: &mut Painter, time: f64, o: &Opts) {
     g.draw(p, 1.0, 0.0, 0.0);
 
     // the bubble pops out of the top: a ring and two flecks
-    if t >= POP && t < POP + 0.16 {
+    if (POP..POP + 0.16).contains(&t) {
         let k = (t - POP) / 0.16;
         let x = pz.lean * pz.h - half_w(0.86, &pz) * 0.05;
         let y = yb - pz.h - 0.5;
@@ -510,7 +510,7 @@ pub fn draw_back(p: &mut Painter, time: f64, o: &Opts) {
     }
     p.on(Layer::Base);
     // the goo string it pulls off the floor as it leaves; when it snaps, a drip falls back and the rest pulls up
-    if t >= T_LIFT && t < SNAP {
+    if (T_LIFT..SNAP).contains(&t) {
         let bot = pz.by - 1.0;
         let u = (t - T_LIFT) / (SNAP - T_LIFT);
         let mut y = bot.floor();
@@ -522,7 +522,7 @@ pub fn draw_back(p: &mut Painter, time: f64, o: &Opts) {
             }
             y += 1.0;
         }
-    } else if t >= SNAP && t < SNAP + 0.3 {
+    } else if (SNAP..SNAP + 0.3).contains(&t) {
         let a2 = t - SNAP;
         let ys = pose(SNAP, hop).by - 1.0;
         let f = toss(-1.0, ys * 0.45, 0.0, 0.0, a2, G * 1.3, -2.0);

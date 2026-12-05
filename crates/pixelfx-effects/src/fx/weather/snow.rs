@@ -164,7 +164,7 @@ fn crystal(q: &mut Clip, x: f64, y: f64, r: f64, turn: bool, c: &[u32]) {
         for &n in nubs {
             let ox = if turn { dx } else { dy };
             let oy = if turn { -dy } else { -dx };
-            q.px(xx + dx * n + (if turn { 0.0 } else { ox }), yy + dy * n + (if turn { oy } else { oy }), c[4]);
+            q.px(xx + dx * n + (if turn { 0.0 } else { ox }), yy + dy * n + oy, c[4]);
             q.px(xx + dx * n + (if turn { -dx } else { -ox }) + (if turn { dx } else { 0.0 }), yy + dy * n + (if turn { dy * 0.0 } else { -oy }), c[4]);
         }
     }

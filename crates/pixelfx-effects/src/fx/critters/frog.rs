@@ -59,11 +59,11 @@ fn pose(t: f64) -> Pose {
     if t > 0.88 && t < 0.95 {
         shut = true;
     }
-    if t >= T_CROUCH && t < T_UP {
+    if (T_CROUCH..T_UP).contains(&t) {
         let u = ease::in_out_sine(seg(t, T_CROUCH, T_UP));
         sq = -0.18 * u;
         rot = -0.12 * u;
-    } else if t >= T_UP && t < T_LAND {
+    } else if (T_UP..T_LAND).contains(&t) {
         let q = (t - T_UP) / (T_LAND - T_UP);
         by = -hop() * 4.0 * q * (1.0 - q);
         rot = lerp(0.42, -0.25, q);
@@ -73,7 +73,7 @@ fn pose(t: f64) -> Pose {
         sq = -0.24 * spring(age, 2.4, 6.5);
         rot = -0.08 * js::exp(-age * 6.0);
     }
-    Pose { by, rot, sq, leg, throat, shut, air: t >= T_UP && t < T_LAND }
+    Pose { by, rot, sq, leg, throat, shut, air: (T_UP..T_LAND).contains(&t) }
 }
 // the fly: buzzing a little loop over the frog, snapped up at T_SNAP, buzzing back in from the side at T_BACK
 fn fly(t: f64) -> Option<[f64; 2]> {
@@ -118,7 +118,7 @@ fn frog(g: &mut Grid, c: &[u32], bl: &[u32], pz: &Pose) {
             return 0;
         }
         if in_eye(u, v) {
-            let d = js::hypot(u - 5.5, v - 13.2 * -1.0);
+            let d = js::hypot(u - 5.5, v - -13.2);
             if pz.shut {
                 return if v < -13.2 { c[4] } else { c[3] };
             }

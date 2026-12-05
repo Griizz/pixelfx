@@ -591,7 +591,7 @@ impl Sim for Splash {
         }
         self.drops.draw(p, c, Some(Pass::Front));
         // the hit: a flat white flash on the surface for two frames
-        if u >= 0.0 && u < 0.07 {
+        if (0.0..0.07).contains(&u) {
             let c6 = c[6];
             p.ellipse(0.0, 0.0, 10.0, 2.4, move |d: f64, _: f64| if d < 0.6 { WHITE } else { c6 }, 1.0);
             sparkle(p, 0.0, -3.0, 5.0 * (1.0 - u / 0.07), c[6], c[5], 0.5);

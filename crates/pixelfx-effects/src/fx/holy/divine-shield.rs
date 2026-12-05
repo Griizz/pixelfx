@@ -18,7 +18,6 @@ pub static EFFECT: Effect = Effect {
         // palette: GOLD
         options: r##"{ "palette": ["#3b1d2a", "#7a3a2c", "#c4652e", "#f0a040", "#ffd25e", "#fff0a0", "#fffbe0", "#ffffff"], "radius": 29, "seed": 8 }"##,
         layers: &[Layer::Back, Layer::Base, Layer::Light],
-        ..Meta::DEFAULT
     },
     draw: Some(draw),
     draw_back: Some(draw_back),

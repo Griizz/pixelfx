@@ -359,7 +359,7 @@ pub fn draw_spike(p: &mut Painter, x: f64, base: f64, h: f64, w: f64, lean: f64,
                             // a seam of light inside the crack, a dark lip below it
                             p.line(ax + 1.0, ay, bx + 1.0, by, st[0], a);
                             p.line(ax, ay, bx, by, if hot > 0.7 { gl[4] } else if hot > 0.4 { gl[3] } else if hot > 0.2 { gl[2] } else { gl[1] }, a);
-                            if k % 2 == 0 {
+                            if k.is_multiple_of(2) {
                                 p.glow(bx, by, 7.0, gl[2], 0.35 * hot);
                             }
                         }

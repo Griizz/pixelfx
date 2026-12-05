@@ -405,30 +405,29 @@ pub fn gemlet(l: &mut Offscreen, p: &mut Painter, x: f64, y: f64, r: f64, ang: f
         let dy = py - yy;
         let u = dx * ca + dy * sa;
         let w = -dx * sa + dy * ca;
-        let facet;
-        if w < 0.0 {
+        let facet = if w < 0.0 {
             if w < -ct || u.abs() > r - ((-w) / ct) * (r - tw) {
                 return 0;
             }
-            facet = if w < -ct * 0.45 && u.abs() < tw * 0.95 {
+            if w < -ct * 0.45 && u.abs() < tw * 0.95 {
                 0
             } else if u < 0.0 {
                 1
             } else {
                 2
-            };
+            }
         } else {
             if w > pv || u.abs() > r * (1.0 - w / pv) {
                 return 0;
             }
-            facet = if u.abs() < 0.5 {
+            if u.abs() < 0.5 {
                 4
             } else if u < 0.0 {
                 3
             } else {
                 5
-            };
-        }
+            }
+        };
         if white {
             return WHITE;
         }

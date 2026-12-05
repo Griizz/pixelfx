@@ -129,7 +129,7 @@ fn sheet(g: &mut Grid, c: &[u32], t: f64, lag_x: f64) {
             }
         }
         // folds: short creases running down into the notches between the lobes, lit on their left
-        if h < 7.0 && h >= -0.5 {
+        if (-0.5..7.0).contains(&h) {
             for j in 1..4 {
                 let fj = j as f64;
                 let cx = -HW + fj * LW + 0.6 * js::sin(ph - fj);

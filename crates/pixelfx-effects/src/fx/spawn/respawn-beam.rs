@@ -22,7 +22,6 @@ pub static EFFECT: Effect = Effect {
             "seed": 12
         }"##,
         layers: &[Layer::Back, Layer::Base, Layer::Front, Layer::Light],
-        ..Meta::DEFAULT
     },
     create: Some(create),
     act: Some(act),
@@ -267,7 +266,7 @@ impl Sim for Beam {
                 band(p, 0.0, 0.0, 8.0 + (if i != 0 { 22.0 } else { 34.0 }) * ease::out_cubic(k), 0.2, js::max(1.0, 3.0 * (1.0 - k)), 1.15 - k, c, |_| true, k < 0.15);
             }
         }
-        if t >= WRITE0 && t < DONE + 0.05 {
+        if (WRITE0..DONE + 0.05).contains(&t) {
             let sy = self.scan_y(t);
             let fr = (t * 30.0).floor();
             for b in &self.body.list {

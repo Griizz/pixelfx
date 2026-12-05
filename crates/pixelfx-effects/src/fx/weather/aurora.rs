@@ -70,7 +70,7 @@ fn blur(src: &[f32], dst: &mut [f32], r: i64) {
             if x + r < w {
                 acc += src[(o + (w - 1).min(x + r)) as usize] as f64;
             }
-            if x - r - 1 >= 0 {
+            if x - r > 0 {
                 acc -= src[(o + x - r - 1) as usize] as f64;
             }
             if x >= 0 && x < w {
@@ -84,7 +84,7 @@ fn blur(src: &[f32], dst: &mut [f32], r: i64) {
             if y + r < h {
                 acc += tmp[((h - 1).min(y + r) * w + x) as usize] as f64;
             }
-            if y - r - 1 >= 0 {
+            if y - r > 0 {
                 acc -= tmp[((y - r - 1) * w + x) as usize] as f64;
             }
             if y >= 0 && y < h {
@@ -270,13 +270,7 @@ fn curtain(c: &Curtain, n: f64, t: f64, f: &Field, breath: f64, rays: &mut Vec<R
             // above the hem: the ray; below it: a skirt of glow gone within three pixels
             let pr = if v >= 0.0 { PROF[js::min(200.0, js::i32(v * 200.0) as f64) as usize] as f64 } else { js::max(0.0, 0.45 + v * h * 0.16) };
             let o = yi * wf + xi;
-            let hh = if v + c.hue < 0.0 {
-                0.0
-            } else if v + c.hue > 1.0 {
-                1.0
-            } else {
-                v + c.hue
-            };
+            let hh = (v + c.hue).clamp(0.0, 1.0);
             if pr > 0.0 {
                 if xi >= 0.0 {
                     let o = o as usize;

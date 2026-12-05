@@ -20,7 +20,6 @@ pub static EFFECT: Effect = Effect {
         // palette: GOLD, ash: ASH
         options: r##"{ "palette": ["#3b1d2a", "#7a3a2c", "#c4652e", "#f0a040", "#ffd25e", "#fff0a0", "#fffbe0", "#ffffff"], "ash": ["#16131c", "#26222f", "#3a3546", "#524c5e", "#6e6878", "#8c8796"], "seed": 5 }"##,
         layers: &[Layer::Back, Layer::Base, Layer::Front, Layer::Light],
-        ..Meta::DEFAULT
     },
     create: Some(create),
     act: Some(act),
@@ -527,7 +526,7 @@ impl Resurrection {
         if form <= 0.0 || k <= 0.0 {
             return;
         }
-        let white = t >= H1 && t < H1 + 0.06;
+        let white = (H1..H1 + 0.06).contains(&t);
         let gl = (t - H1) * 4.2 + PI / 2.0;
         let n = 96.0;
         let mut j = 0.0;
@@ -556,7 +555,7 @@ impl Resurrection {
         if t > H1 && js::sin(gl) > 0.2 {
             sparkle(p, gx, gy + 0.5, 2.0 + 2.0 * js::sin(gl), c[6], c[4], 0.35 * k);
         }
-        if t >= H1 && t < H1 + 0.3 {
+        if (H1..H1 + 0.3).contains(&t) {
             sparkle(p, HX, HY + HRY + 0.5, 7.0 * (1.0 - (t - H1) / 0.3), WHITE, c[5], 0.6);
         }
     }
@@ -948,7 +947,7 @@ impl Sim for Resurrection {
             p.glow(0.0, -34.0, 76.0, c[4], 0.14 * wk);
         }
         self.halo(p);
-        if t >= CL1 && t < CL1 + 0.22 {
+        if (CL1..CL1 + 0.22).contains(&t) {
             flare(p, 0.0, self.s.top - 1.0, 22.0 * (1.0 - (t - CL1) / 0.22), 1.0 - (t - CL1) / 0.22, &c[3..]);
         }
         self.loose.draw(p, &self.wing_c, Some(Pass::Front));

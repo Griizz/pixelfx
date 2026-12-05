@@ -88,7 +88,7 @@ impl Sim for Blinds {
                 y += 1.0;
             }
         }
-        let open_at = |y: f64| y >= 0.0 && y < H && open[y as usize] != 0;
+        let open_at = |y: f64| (0.0..H).contains(&y) && open[y as usize] != 0;
         // the dust is behind the slats: it only shows (and only shines) in the gaps
         for q in &self.ps.list {
             let y = q.y.floor();

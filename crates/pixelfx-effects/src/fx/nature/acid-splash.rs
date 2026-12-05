@@ -477,7 +477,7 @@ impl Sim for AcidSplash {
         self.crown(p, false);
         // the hero frame: a white burst where it lands
         let e = t - HIT;
-        if e >= 0.0 && e < 0.07 {
+        if (0.0..0.07).contains(&e) {
             let k = 1.0 - e / 0.07;
             p.ellipse(0.0, -2.0, 6.0 + 6.0 * (1.0 - k), 2.5, if k > 0.5 { WHITE } else { c[7] }, 1.0);
             sparkle(p, 0.0, -4.0, 8.0 * k, c[7], c[6], 0.6);

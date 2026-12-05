@@ -137,14 +137,14 @@ impl Sim for HealthBarHit {
             let h = 18.0 * open;
             let y0 = -9.0 + (18.0 - h) / 2.0;
             // the frame flashes red on the hit
-            let red = t >= HIT && t < HIT + 0.07;
+            let red = (HIT..HIT + 0.07).contains(&t);
             let ink = ink();
             panel(p, BX - 22.0 + ox, y0 + oy, BW + 26.0, h, if red { PanelCol { outline: c[4], rim: c[6], ..ink } } else { ink }, PanelOpts { r: js::min(5.0, h / 2.0), ..PanelOpts::default() });
             if open > 0.75 {
                 // the track, then the fill (red, lit on top, dark below), the white chunk, and the cell dividers
                 let val = if t < HIT { self.from } else { self.to };
                 let ghost = if t < HIT { self.from } else { self.ghost_at(t) };
-                let white = t >= HIT && t < HIT + 0.07;
+                let white = (HIT..HIT + 0.07).contains(&t);
                 p.rect(BX + ox, BY + oy, BW, BH, hex("#0d0a14"), 1.0);
                 let pale = self.pale;
                 p.shade(BX + ox, BY + oy, BX + BW + ox, BY + BH + oy, |x, y, _out| {
@@ -154,7 +154,7 @@ impl Sim for HealthBarHit {
                         return if v < 1.0 { c[6] } else if v < 2.0 { c[5] } else if v < 5.0 { c[4] } else if v < 7.0 { c[3] } else { c[2] };
                     }
                     if u < ghost {
-                        return if white { WHITE } else if v < 1.0 { WHITE } else if v < 6.0 { pale } else { c[5] };
+                        return if white || v < 1.0 { WHITE } else if v < 6.0 { pale } else { c[5] };
                     }
                     if v < 1.0 {
                         hex("#2a2338")

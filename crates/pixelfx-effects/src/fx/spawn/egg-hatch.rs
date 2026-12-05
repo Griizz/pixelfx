@@ -115,8 +115,7 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
         at.insert(key(e.x, e.y), i);
     }
     let has = |x: f64, y: f64| at.contains_key(&key(x, y));
-    for i in 0..egg.len() {
-        let e = &egg[i];
+    for e in &mut egg {
         let nx = clamp(e.u / js::max(0.05, e.half), -1.0, 1.0);
         let ny = (2.0 * e.v - 1.0) * 0.9;
         let nz = js::max(0.0, 1.0 - nx * nx - ny * ny).sqrt();
@@ -140,8 +139,8 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
         } else if rand!(e.x, e.y, 3) < 0.08 && e.v > 0.12 && !edge {
             col = if d > 0.2 { spk } else { mix(spk, c[1], 0.5) };
         }
-        egg[i].c = col;
-        egg[i].lit = d;
+        e.c = col;
+        e.lit = d;
     }
     let mut crack: HashMap<Key, u8> = HashMap::new();
     let mut walk = |mut x: f64, mut y: f64, mut a: f64, len: usize, s: u8| {

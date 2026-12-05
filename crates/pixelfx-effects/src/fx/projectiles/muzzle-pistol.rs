@@ -113,7 +113,6 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
             grow: 1.6,
             warm: 0.7,
             delay: 0.02 + i as f64 * 0.022,
-            ..SmokeAdd::DEFAULT
         });
     }
     smoke.add(SmokeAdd { x: -7.0, y: my - 2.0, vx: -6.0, vy: -18.0, r0: 1.2, r1: 4.0, life: 1.05, a: 0.4, rise: 8.0, delay: 0.03, ..SmokeAdd::DEFAULT });

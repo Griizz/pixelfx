@@ -91,7 +91,7 @@ fn sigil(p: &mut Painter, t: f64, c: &[u32], k: f64, near: bool) {
         return;
     }
     let a0 = if burnt < 0.0 || burnt < 0.07 { 1.0 } else { 1.0 - (burnt - 0.07) / 0.38 };
-    let hot = burnt >= 0.0 && burnt < 0.07;
+    let hot = (0.0..0.07).contains(&burnt);
     let on = |a: f64| (js::sin(a) >= 0.0) == near;
     let from = |a: f64| (((((a - PI / 2.0) % TAU) + TAU + PI) % TAU) - PI).abs() / PI;
     for i in 0..22 {
@@ -452,7 +452,7 @@ impl Sim for Strike {
             p.glow(0.0, -2.0, 36.0, c[4], 0.12 + 0.3 * k);
         }
         // the stepped leader feels down from above; a streamer climbs out of the sigil to meet it
-        if t >= LEAD0 && t < S1 {
+        if (LEAD0..S1).contains(&t) {
             let u = clamp01((t - LEAD0) / (S1 - LEAD0));
             let st = js::min(STEPS, (u * STEPS).floor() + 1.0);
             let fresh = 1.0 - ((u * STEPS) % 1.0);

@@ -19,7 +19,6 @@ pub static EFFECT: Effect = Effect {
         actor: 2,
         options: r##"{ "palette": ["#16141c", "#2a2733", "#433f4d", "#5f5a6a", "#7d7889", "#a29dab", "#cdc8d2", "#f0edf3"], "seed": 3 }"##,
         layers: &[Layer::Base, Layer::Front, Layer::Light],
-        ..Meta::DEFAULT
     },
     create: Some(create),
     act: Some(act),
@@ -228,7 +227,7 @@ impl Sim for Petrified {
             }
         }
         // the cracks pop chips off as they run
-        if t >= CRACK && t < SHATTER && r.chance(12.0 * dt) {
+        if (CRACK..SHATTER).contains(&t) && r.chance(12.0 * dt) {
             let pts = &self.cracks[r.pick_index(self.cracks.len())];
             let [x, y] = pts[(r.next() * pts.len() as f64).floor() as usize];
             let vx = r.range(-40.0, 40.0);

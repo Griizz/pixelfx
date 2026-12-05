@@ -21,7 +21,6 @@ pub static EFFECT: Effect = Effect {
         actor: 2,
         options: r##"{ "palette": ["#151a3d", "#212f6b", "#2c58aa", "#3a8bd8", "#62c8f4", "#a6ecff", "#dcfbff", "#ffffff"], "seed": 5 }"##,
         layers: &[Layer::Back, Layer::Base, Layer::Front, Layer::Light],
-        ..Meta::DEFAULT
     },
     create: Some(create),
     act: Some(act),
@@ -331,9 +330,7 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
         } else {
             1.0
         };
-        let dy = if !on(x, y - 1) {
-            -1.0
-        } else if rand!(fi, 4) < 0.5 {
+        let dy = if !on(x, y - 1) || rand!(fi, 4) < 0.5 {
             -1.0
         } else {
             0.0
@@ -450,9 +447,9 @@ fn fid_at(fid: &[i8], x: f64, y: f64) -> i64 {
 impl Freeze {
     fn jolt(&self) -> f64 {
         let t = self.t;
-        if t >= CRACK && t < CRACK + 0.06 {
+        if (CRACK..CRACK + 0.06).contains(&t) {
             1.0
-        } else if t >= CRACK2 && t < FLASH {
+        } else if (CRACK2..FLASH).contains(&t) {
             if (t * 40.0).floor() % 2.0 != 0.0 { 1.0 } else { -1.0 }
         } else {
             0.0
@@ -893,7 +890,7 @@ impl Sim for Freeze {
             let p2 = V[vi("p2")];
             sparkle(p, p2[0], p2[1], 8.0 * ease::out_back(js::min(1.0, g / 0.06)) * (1.0 - g / 0.3), c[6], c[4], 0.6);
         }
-        if t >= FLASH && t < BURST + 0.16 {
+        if (FLASH..BURST + 0.16).contains(&t) {
             let a = clamp01((t - FLASH) / 0.22);
             flare(p, CORE[0], CORE[1], 34.0 * js::pow(1.0 - a, 1.4), 1.0 - a, c);
         }

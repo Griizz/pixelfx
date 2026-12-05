@@ -193,9 +193,7 @@ impl WaveCrash {
                     } else {
                         1.0
                     };
-                    let bi = if u < 0.14 {
-                        4.0
-                    } else if wind > 0.55 {
+                    let bi = if u < 0.14 || wind > 0.55 {
                         4.0
                     } else if wind > 0.25 || u < 0.32 {
                         3.0
@@ -530,7 +528,7 @@ impl Sim for WaveCrash {
         self.drops.draw(p, c, Some(Pass::Front));
         // the crash: a white burst where the lip lands
         let f = (t - CRASH) / 0.08;
-        if f >= 0.0 && f < 1.0 {
+        if (0.0..1.0).contains(&f) {
             let [x0, _, _] = lip(1.0, CRASH - 1e-3);
             p.circle(x0, -3.0, 8.0 * (1.0 - f * 0.4), WHITE, 1.0);
             let c6 = c[6];

@@ -290,8 +290,7 @@ impl Panes {
             let lv = q.lit * (0.35 + 0.65 * face);
             let flash = face > 0.97 && !q.rest;
             if face > 0.25 {
-                if q.solid && q.tone.is_some() {
-                    let tone = q.tone.unwrap();
+                if let Some(tone) = q.tone.filter(|_| q.solid) {
                     let c = if flash { cc[n - 1] } else { cc[clamp(js::round(1.0 + tone * 5.0 * (0.6 + 0.4 * face)), 1.0, n as f64 - 2.0) as usize] };
                     p.poly(&pts, c, a);
                 } else if q.solid {

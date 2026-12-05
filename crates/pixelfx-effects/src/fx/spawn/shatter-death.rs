@@ -24,7 +24,6 @@ pub static EFFECT: Effect = Effect {
             "seed": 14
         }"##,
         layers: &[Layer::Back, Layer::Base, Layer::Front, Layer::Light],
-        ..Meta::DEFAULT
     },
     create: Some(create),
     act: Some(act),
@@ -547,7 +546,7 @@ impl Sim for ShatterDeath {
                     // matches col[i], and it never matches C[3]
                     let (mut col, mut from_col) = if fy == lv.floor() && t < LOCK {
                         (if rand!(fx, 5) < 0.6 { WHITE } else { c[6] }, false)
-                    } else if t >= LOCK && t < LOCK + 0.05 {
+                    } else if (LOCK..LOCK + 0.05).contains(&t) {
                         (WHITE, false)
                     } else {
                         (self.col[i], true)

@@ -54,7 +54,7 @@ struct Z {
 
 // a Z at age u (0..1): where it is, how big, how solid
 fn z_at(a: &Actor, i: usize, u: f64) -> Z {
-    let side = if i % 2 != 0 { 1.0 } else { 0.6 };
+    let side = if !i.is_multiple_of(2) { 1.0 } else { 0.6 };
     let x0 = a.x + a.w * 0.78;
     let y0 = a.y + 7.0;
     let x = x0 + 13.0 * side * u + 2.5 * js::sin(TAU * 1.1 * u + i as f64 * 2.1);

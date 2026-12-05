@@ -30,7 +30,6 @@ pub static EFFECT: Effect = Effect {
             "seed": 5
         }"##,
         layers: &[Layer::Back, Layer::Base, Layer::Front, Layer::Light],
-        ..Meta::DEFAULT
     },
     draw: Some(draw),
     draw_back: Some(draw_back),
@@ -316,6 +315,7 @@ fn ghosts(o: &Opts, c: &[u32], big_r: f64) -> Ghosts {
 }
 
 thread_local! {
+    #[allow(clippy::type_complexity)]
     static SHELLS: std::cell::RefCell<HashMap<u64, Rc<(Vec<ShellPx>, Vec<ShellPx>)>>> = std::cell::RefCell::new(HashMap::new());
 }
 /// `shell(R)` worked out once per radius, as the JS caches it.

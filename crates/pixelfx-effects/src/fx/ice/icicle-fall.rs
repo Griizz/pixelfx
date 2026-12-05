@@ -427,7 +427,7 @@ impl Sim for Icicle {
                 }
             }
             let gl = (t - 0.04) / 0.3;
-            icicle(p, c, jx + 0.5, tp, LEN, W, &IcicleOpts { tilt: 0.0, cut: 0.0, white: t >= imp - 0.025 || (t >= SNAP && t < SNAP + 0.03), glint: if (0.0..=1.0).contains(&gl) { gl } else { -1.0 } });
+            icicle(p, c, jx + 0.5, tp, LEN, W, &IcicleOpts { tilt: 0.0, cut: 0.0, white: t >= imp - 0.025 || (SNAP..SNAP + 0.03).contains(&t), glint: if (0.0..=1.0).contains(&gl) { gl } else { -1.0 } });
             if self.snapped && t < SNAP + 0.12 {
                 p.line(-W / 2.0 - 1.0, ROOT + 1.0, W / 2.0 + 1.0, ROOT + 1.0, WHITE, 1.0);
             }
