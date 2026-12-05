@@ -58,10 +58,13 @@ fn looks(id: &'static str, fx: &'static Effect) -> Vec<Look> {
     for (k, v) in defaults.as_object().unwrap_or(&[]) {
         match *v {
             Json::Num(_) if k == "seed" => {}
-            Json::Num(x) if x == 0.0 => changes.push((k.clone(), Json::Num(1.0))),
             Json::Num(x) => {
-                changes.push((k.clone(), Json::Num(x * 0.5)));
-                changes.push((k.clone(), Json::Num(x * 2.0)));
+                if x == 0.0 {
+                    changes.push((k.clone(), Json::Num(1.0)));
+                } else {
+                    changes.push((k.clone(), Json::Num(x * 0.5)));
+                    changes.push((k.clone(), Json::Num(x * 2.0)));
+                }
             }
             Json::Bool(b) => changes.push((k.clone(), Json::Bool(!b))),
             _ => {}
