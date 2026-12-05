@@ -1,0 +1,146 @@
+//! The engine side of a bake: the `Uploader` trait the engine implements, and the
+//! page geometry of finished sheets shared by both routes and the CPU page assembly.
+
+use std::sync::Arc;
+
+use pixelfx::core::Layer;
+
+/// The upload route: RenderingDevice (Forward+, Mobile) or RenderingServer (Compatibility).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Route {
+    Rd,
+    Rs,
+}
+
+/// One sheet set (the up-to-four layer sheets of one look and variant) as the uploader knows it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct SetId(pub u64);
+
+/// An engine texture handle (a Godot RID), kept opaque so the baker stays engine-free.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct TextureRef(pub u64);
+
+/// One layer of one sheet frame: RGBA8, straight alpha, `w * h * 4` bytes.
+#[derive(Clone, Debug)]
+pub struct LayerPixels {
+    pub layer: Layer,
+    pub bytes: Arc<[u8]>,
+    pub w: u32,
+    pub h: u32,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum UploadError {
+    /// A single frame is larger than the device's `max_texture_size`.
+    TooLarge,
+    /// The device refused the operation.
+    Device(String),
+}
+
+/// What one `flush` sent: the render-thread batch time (when the route times one) and its bytes.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct FlushReport {
+    pub batch_ms: Option<f64>,
+    pub bytes: usize,
+}
+
+/// One finished-sheet page of one layer: a row-major grid of `cols × rows` cells holding
+/// frames from `first_frame` on. `bytes` holds the assembled RGBA8 pixels when the
+/// uploader needs a CPU atlas, else `None`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Page {
+    pub layer: Layer,
+    pub first_frame: usize,
+    pub cols: u32,
+    pub rows: u32,
+    pub bytes: Option<Vec<u8>>,
+}
+
+/// Where a run of frames sits on one page: frames `first_frame .. first_frame + frames`,
+/// row-major in a `cols × rows` grid of cells.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PageLayout {
+    pub first_frame: usize,
+    pub frames: usize,
+    pub cols: u32,
+    pub rows: u32,
+}
+
+impl PageLayout {
+    /// The page's size in pixels for cells of `cell` = `[w, h]`.
+    pub fn size(&self, cell: [u32; 2]) -> [u32; 2] {
+        [self.cols * cell[0], self.rows * cell[1]]
+    }
+
+    /// The page's RGBA8 size in bytes for cells of `cell`.
+    pub fn bytes(&self, cell: [u32; 2]) -> usize {
+        let [w, h] = self.size(cell);
+        w as usize * h as usize * 4
+    }
+}
+
+/// Engine texture operations of the baker, one sheet frame per call so the scheduler
+/// charges bytes per frame. Called on the main thread only.
+pub trait Uploader {
+    /// True: the baker keeps each set's frames until complete and passes CPU pages to `complete`.
+    fn needs_cpu_atlas(&self) -> bool;
+    /// The device's largest texture side; read once.
+    fn max_texture_size(&self) -> u32;
+    /// The largest finished-sheet texture one call may create.
+    fn max_page_bytes(&self) -> usize;
+    /// A bake of `set` begins.
+    fn create(&mut self, set: SetId) -> Result<(), UploadError>;
+    /// Sheet frame `index` of `set`, one entry per layer the look draws on.
+    fn frame(&mut self, set: SetId, index: usize, layers: Vec<LayerPixels>);
+    /// Every frame of `set` was sent; `pages` is `Some` iff `needs_cpu_atlas()`.
+    fn complete(&mut self, set: SetId, pages: Option<Vec<Page>>);
+    /// The texture holding frame `index` of `set` on `layer`; `None` while not resident.
+    fn region(&self, set: SetId, index: usize, layer: Layer) -> Option<TextureRef>;
+    /// Frees every texture of `set`.
+    fn free(&mut self, set: SetId);
+    /// Sends this game frame's queued operations; once per game frame.
+    fn flush(&mut self) -> FlushReport;
+}
+
+/// Packs `frames` cells of size `cell` = `[w, h]` into pages, in frame order.
+///
+/// Each page is a row-major grid of whole cells with
+/// `cols = min(frames, max_texture_size / w)`, narrowed further when one row would
+/// exceed `max_page_bytes`, and as many rows as keep the page within both
+/// `max_page_bytes` and `max_texture_size`. A page holds at least one frame, so a frame
+/// larger than `max_page_bytes` gets a page of its own. The last page is shrunk to its
+/// frames. A frame larger than `max_texture_size` on either side is `TooLarge`.
+pub fn atlas_pages(
+    frames: usize,
+    cell: [u32; 2],
+    max_texture_size: u32,
+    max_page_bytes: usize,
+) -> Result<Vec<PageLayout>, UploadError> {
+    let [w, h] = cell;
+    if w > max_texture_size || h > max_texture_size {
+        return Err(UploadError::TooLarge);
+    }
+    if frames == 0 || w == 0 || h == 0 {
+        return Ok(Vec::new());
+    }
+    let cell_bytes = w as usize * h as usize * 4;
+    let per_page_by_bytes = (max_page_bytes / cell_bytes).max(1);
+    let cols = frames.min((max_texture_size / w) as usize).min(per_page_by_bytes);
+    let rows = ((max_texture_size / h) as usize).min(per_page_by_bytes / cols);
+    let per_page = cols * rows;
+
+    let mut pages = Vec::with_capacity(frames.div_ceil(per_page));
+    let mut first_frame = 0;
+    while first_frame < frames {
+        let n = per_page.min(frames - first_frame);
+        let page_cols = cols.min(n);
+        pages.push(PageLayout {
+            first_frame,
+            frames: n,
+            cols: page_cols as u32,
+            rows: n.div_ceil(page_cols) as u32,
+        });
+        first_frame += n;
+    }
+    Ok(pages)
+}
