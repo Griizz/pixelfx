@@ -4,6 +4,9 @@
 use std::sync::Arc;
 
 use pixelfx::core::Layer;
+use pixelfx::core::math::Rect;
+
+use crate::effect::Plan;
 
 /// The upload route: RenderingDevice (Forward+, Mobile) or RenderingServer (Compatibility).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -88,14 +91,15 @@ pub trait Uploader {
     fn max_texture_size(&self) -> u32;
     /// The largest finished-sheet texture one call may create.
     fn max_page_bytes(&self) -> usize;
-    /// A bake of `set` begins.
-    fn create(&mut self, set: SetId) -> Result<(), UploadError>;
+    /// A bake of `set` begins; `plan` gives its canvas size, frame count and layers.
+    fn create(&mut self, set: SetId, plan: &Plan) -> Result<(), UploadError>;
     /// Sheet frame `index` of `set`, one entry per layer the look draws on.
     fn frame(&mut self, set: SetId, index: usize, layers: Vec<LayerPixels>);
-    /// Every frame of `set` was sent; `pages` is `Some` iff `needs_cpu_atlas()`.
-    fn complete(&mut self, set: SetId, pages: Option<Vec<Page>>);
-    /// The texture holding frame `index` of `set` on `layer`; `None` while not resident.
-    fn region(&self, set: SetId, index: usize, layer: Layer) -> Option<TextureRef>;
+    /// Every frame of `set` was sent. `crop` is the union of the drawn boxes (canvas coordinates), the cell size of
+    /// the finished sheet; `pages` is `Some` iff `needs_cpu_atlas()`.
+    fn complete(&mut self, set: SetId, crop: Rect, pages: Option<Vec<Page>>);
+    /// The texture and the rect inside it holding frame `index` of `set` on `layer`; `None` while not resident.
+    fn region(&self, set: SetId, index: usize, layer: Layer) -> Option<(TextureRef, Rect)>;
     /// Frees every texture of `set`.
     fn free(&mut self, set: SetId);
     /// Sends this game frame's queued operations; once per game frame.
