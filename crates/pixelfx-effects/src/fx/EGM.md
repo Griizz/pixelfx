@@ -2,7 +2,7 @@
 
 ## Overview
 
-The effect library: 244 effects in 21 category directories, plus the registry that mounts them. `src/lib.rs` mounts `index.rs` as the crate's `fx` module (`#[path = "fx/index.rs"] pub mod fx`). Each effect file exposes one `pub static EFFECT: Effect` (`src/core/fx.rs:Effect`). Most categories also have a `_lib.rs` of shared helpers.
+The effect library of the `pixelfx-effects` crate: 244 effects in 21 category directories under `crates/pixelfx-effects/src/fx/`, plus the registry that mounts them. Paths in this contract are relative to `crates/pixelfx-effects/`, except `src/core/…`, which is the root `pixelfx` crate. The crate's `src/lib.rs` mounts `index.rs` as its `fx` module (`#[path = "fx/index.rs"] pub mod fx`). Each effect file does `use pixelfx::core::*;` and exposes one `pub static EFFECT: Effect` (`src/core/fx.rs:Effect`). Most categories also have a `_lib.rs` of shared helpers.
 
 ## Interface
 
@@ -46,6 +46,8 @@ The effect library: 244 effects in 21 category directories, plus the registry th
 - `[src/fx/categories.rs:CATEGORIES]`: this order is the gallery order. It is not the alphabetical `REGISTRY`/`all()` order. Each `Category.id` must equal an effect id prefix. Nothing in this file checks that.
 - `[src/fx/index.rs:pub mod]`: file names keep their hyphens in `#[path]`, and module identifiers use underscores. `_lib.rs` is mounted as `lib_`. `[src/cli/fxlib.rs:all_ids_in]` treats `_`-prefixed files as helpers, not effects.
 - `[src/core/fx.rs:Meta::layers]`: an effect's `meta.layers` lists, in `Layer::ALL` order, the layers it draws on with its default options. `pixelfx check` rejects drawing on an unlisted layer and rejects an unordered list. Effects that leave `layers` unset inherit `Meta::DEFAULT`, which is `[Base, Light]`.
+- `[src/core/fx.rs:Meta::layers_fn]`: an effect whose layers depend on its options sets `layers_fn`; `meta.layers_for(&opts)` is then the list for that look. Drawing on a layer outside `layers_for(&opts)` is an error for any options (`Bake::unlisted`; `render` and `sheets` exit 1).
+- `[src/cli/check.rs:option_looks]`: `pixelfx check` also checks looks with one option changed at a time and the others at their defaults. `meta.options` holds only defaults, so a number other than `seed` is tried at half and twice its default (only 1 when the default is 0), and a flag flipped; colours, palettes, text and lists are not varied. An option that moves drawing onto another layer needs `layers_fn`, and so does one that leaves a listed layer unused (else a note).
 
 ## Side Effects
 
@@ -54,5 +56,5 @@ The effect library: 244 effects in 21 category directories, plus the registry th
 
 ## Verification
 
-- Run: `cargo test`
-- Effect layer check: `cargo run --release -- check`
+- Run: `cargo test -p pixelfx-effects`
+- Effect layer check: `cargo run --release -p pixelfx-effects -- check`

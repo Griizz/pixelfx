@@ -250,7 +250,7 @@ function code(fx) {
     `# every effect, into sheets/`,
     `pixelfx sheets`,
   ].join("\n");
-  $("#d-src").href = `${REPO}/blob/main/src/fx/${fx.id}.rs`;
+  $("#d-src").href = `${REPO}/blob/main/crates/pixelfx-effects/src/fx/${fx.id}.rs`;
 }
 function sheet() {
   const fx = detail.fx, m = fx.meta, [w, h] = m.size, n = Math.max(1, Math.round(m.duration * m.fps) + (m.loop ? 0 : 1));

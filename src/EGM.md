@@ -2,14 +2,14 @@
 
 ## Overview
 
-Crate wiring for `pixelfx`. `lib.rs` exposes the engine (`core`), the effect registry (`fx`), and a wasm32-only browser API (`wasm`). `main.rs` is a thin binary entry point that hands the process arguments to the CLI.
+Crate wiring. The root `pixelfx` crate is `src/lib.rs`: the engine (`core`) and a few re-exports (`Actor`, `Anchors`, `Bake`, `Placements`, `ShapeId`, `Rect`). The effects, the binary and the browser API live in the `pixelfx-effects` crate: its `lib.rs` exposes the effect registry (`fx`) and a wasm32-only browser API (`wasm`), and its `main.rs` is a thin binary entry point that hands the process arguments to the CLI. References below to `lib.rs`, `main.rs` and `wasm.rs` other than `[src/lib.rs:core]` are files in `crates/pixelfx-effects/src/`.
 
 ## Interface
 
-- `[src/lib.rs:core]`: `pub mod core`, the engine. See [`./core/EGM.md`](./core/EGM.md).
-- `[src/lib.rs:fx]`: `#[path = "fx/index.rs"] pub mod fx`, the effect registry and every effect module. See [`./fx/EGM.md`](./fx/EGM.md).
-- `[src/lib.rs:wasm]`: `pub mod wasm`, compiled only for `target_arch = "wasm32"`. `lib.rs` has no `pub use` re-exports.
-- `[src/main.rs:main]`: collects `std::env::args().skip(1)` and calls `std::process::exit(cli::main(&args))`. `cli` is a private binary module. See [`./cli/EGM.md`](./cli/EGM.md).
+- `[src/lib.rs:core]`: `pub mod core`, the engine, in the root crate. See [`./core/EGM.md`](./core/EGM.md).
+- `[src/lib.rs:fx]` (pixelfx-effects): `#[path = "fx/index.rs"] pub mod fx`, the effect registry and every effect module. See [`../crates/pixelfx-effects/src/fx/EGM.md`](../crates/pixelfx-effects/src/fx/EGM.md).
+- `[src/lib.rs:wasm]` (pixelfx-effects): `pub mod wasm`, compiled only for `target_arch = "wasm32"`.
+- `[src/main.rs:main]` (pixelfx-effects): collects `std::env::args().skip(1)` and calls `std::process::exit(cli::main(&args))`. `cli` is a private binary module. See [`../crates/pixelfx-effects/src/cli/EGM.md`](../crates/pixelfx-effects/src/cli/EGM.md).
 - `[src/wasm.rs:catalog]`: `#[wasm_bindgen] pub fn catalog() -> String`. Returns JSON with the keys `effects`, `categories`, `pal`, `backdrops`.
 - `[src/wasm.rs:Live]`: `#[wasm_bindgen] pub struct Live`, the live player behind a gallery canvas:
   - `new(id, w, h) -> Result<Live, JsError>` (constructor)
@@ -40,9 +40,9 @@ Crate wiring for `pixelfx`. `lib.rs` exposes the engine (`core`), the effect reg
 - `[src/main.rs:main]`: reads the process arguments and ends the process through `std::process::exit` with the CLI's return code.
 - `[src/wasm.rs:Live::render]`: clears and redraws the frame, then composites it into the RGBA buffer that JavaScript reads through `pixels_ptr`.
 - `[src/wasm.rs:Live::start]` / `[src/wasm.rs:Live::update]`: replace or advance the effect or act instance.
-- `[src/lib.rs]`: None. It only declares modules.
+- `[src/lib.rs]`: None. Both crates' `lib.rs` only declare modules and re-exports.
 
 ## Verification
 
-- Run: `cargo test`
-- WASM build: `cargo build --release --target wasm32-unknown-unknown`
+- Run: `cargo test --workspace`
+- WASM build: `cargo build --release -p pixelfx-effects --lib --target wasm32-unknown-unknown`
