@@ -1,0 +1,1236 @@
+//! The game-facing server: attachments pin the sheet set of their current look, plays draw it with their own clock
+//! and placement, and `tick` bakes, uploads and re-records the layer canvas items once per game frame.
+//!
+//! The rules (variants, the look switch, frame selection, stale ids, pins) live in [`Core`], which is generic over
+//! the uploader and draws through a callback, so its tests need no Godot runtime. [`FxServer`] adds the Godot side:
+//! the upload route, the layer target sets, logging and shutdown.
+
+use std::collections::HashMap;
+use std::marker::PhantomData;
+use std::time::Instant;
+
+use godot::builtin::{Rid, Vector2};
+use godot::global::godot_warn;
+use pixelfx::Anchors;
+use pixelfx::core::Layer;
+use pixelfx::core::fx::{Effect, Opts};
+use pixelfx::core::math::Rect;
+use pixelfx_baker::{
+    Baker, BakerConfig, CacheKey, EffectId, EffectLook, FlushReport, LayerPixels, Page, Plan, Route, SetId, Shape,
+    State, Stats, TextureRef, TickReport, UploadError, Uploader, take_warnings,
+};
+
+use crate::draw::{Placement, PlacementError, TargetSet, TargetSetId, validate};
+use crate::rd::RdUploader;
+use crate::rs::RsUploader;
+use crate::shapes::{AttachError, Shapes};
+
+const MIB: u64 = 1024 * 1024;
+
+/// Plays of at most this many sheet frames count as short effects in [`FxStats::skipped_short_frames`].
+pub const SHORT_FRAMES: usize = 20;
+
+/// Server settings.
+#[derive(Clone, Debug)]
+pub struct FxConfig {
+    /// Canvas units per art px (default 1.0); positions round to whole art px. Must be positive.
+    pub art_px: f32,
+    /// The VRAM budget of finished sheets (default 256 MiB); replaces `baker.vram_budget_bytes`.
+    pub vram_budget_bytes: u64,
+    /// Workers, `max_open_bakes`, the upload cap and the post-paint hook.
+    pub baker: BakerConfig,
+    /// `None` picks the route by renderer: RenderingDevice when there is one, else RenderingServer.
+    /// `Some(Route::Rs)` forces RenderingServer; `Some(Route::Rd)` asks for RenderingDevice and falls back to
+    /// RenderingServer (with a warning) when the renderer has none.
+    pub route: Option<Route>,
+}
+
+impl Default for FxConfig {
+    fn default() -> Self {
+        FxConfig { art_px: 1.0, vram_budget_bytes: 256 * MIB, baker: BakerConfig::default(), route: None }
+    }
+}
+
+/// An attachment; stale after `detach`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct Handle {
+    index: u32,
+    generation: u32,
+}
+
+/// A play; stale once it ends.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct PlayId {
+    index: u32,
+    generation: u32,
+}
+
+/// The baker's counters plus the server's own.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct FxStats {
+    pub baker: Stats,
+    /// Live attachments.
+    pub attachments: usize,
+    /// Live plays.
+    pub plays: usize,
+    /// Library time: how long the last `FxServer::tick` took on the main thread, in ms.
+    pub last_tick_ms: f64,
+    /// The upload batch of the last tick, in ms (render-thread time on RD, main-thread time on RS); `None` when the
+    /// tick uploaded nothing or the RD batch had not reported back yet.
+    pub last_batch_ms: Option<f64>,
+    /// Sheet frames that were due at some tick while their play ran but never resident while due. Plays on failed
+    /// looks do not count.
+    pub skipped_frames: u64,
+    /// The part of `skipped_frames` from plays of at most [`SHORT_FRAMES`] sheet frames.
+    pub skipped_short_frames: u64,
+}
+
+/// Bakes pixelfx effects for a Godot game and draws them into its layer target sets. Main thread only (`!Send`).
+pub struct FxServer {
+    core: Core<AnyUploader>,
+    sets: Vec<TargetSet>,
+    shapes: Shapes,
+    art_px: f32,
+    last_tick_ms: f64,
+    last_batch_ms: Option<f64>,
+    _main_thread: PhantomData<*const ()>,
+}
+
+impl FxServer {
+    /// Starts the bake workers and picks the upload route (see [`FxConfig::route`]).
+    pub fn new(config: FxConfig) -> FxServer {
+        let FxConfig { art_px, vram_budget_bytes, mut baker, route } = config;
+        assert!(art_px.is_finite() && art_px > 0.0, "FxConfig::art_px must be positive, got {art_px}");
+        baker.vram_budget_bytes = vram_budget_bytes;
+        let rd = if route == Some(Route::Rs) { None } else { RdUploader::new() };
+        let (uploader, route) = match rd {
+            Some(rd) => (AnyUploader::Rd(rd), Route::Rd),
+            None => {
+                if route == Some(Route::Rd) {
+                    godot_warn!(
+                        "pixelfx-godot: FxConfig::route asks for the RenderingDevice route, but this renderer has no \
+                         RenderingDevice; using the RenderingServer route"
+                    );
+                }
+                (AnyUploader::Rs(RsUploader::new()), Route::Rs)
+            }
+        };
+        FxServer {
+            core: Core::new(Baker::new(baker, uploader, route)),
+            sets: Vec::new(),
+            shapes: Shapes::default(),
+            art_px,
+            last_tick_ms: 0.0,
+            last_batch_ms: None,
+            _main_thread: PhantomData,
+        }
+    }
+
+    /// Registers the game's four parent canvas items (Back, Base, Front, Light), already placed and z-ordered. The
+    /// library adds one child under each and leaves the parents untouched.
+    pub fn target_set(&mut self, parents: [Rid; 4]) -> TargetSetId {
+        self.sets.push(TargetSet::new(parents));
+        TargetSetId(self.sets.len() as u32 - 1)
+    }
+
+    /// An actor shape from a mask: one byte per pixel, row-major, any non-zero byte is body (a 0/1 mask or an alpha
+    /// channel). `pivot` is the feet point in mask pixels; `None` anchors follow the stock 1× proportions. Panics if
+    /// `mask` does not hold `size[0] * size[1]` bytes.
+    pub fn register_shape(&mut self, mask: &[u8], size: [u32; 2], pivot: [f32; 2], anchors: Option<Anchors>) -> Shape {
+        self.shapes.register(mask, size, pivot, anchors)
+    }
+
+    /// Attaches `effect` with the look of `opts` (rounded to its steps) and `shape`, drawing into `set`. Takes the
+    /// next variant of that look, pins it and requests its bake; draws nothing by itself. Panics if `set` is not
+    /// from this server.
+    pub fn attach(&mut self, effect: &'static Effect, opts: &Opts, shape: Option<Shape>, set: TargetSetId) -> Result<Handle, AttachError> {
+        assert!((set.0 as usize) < self.sets.len(), "attach: {set:?} is not a target set of this FxServer");
+        self.core.attach(effect, opts, shape, set)
+    }
+
+    /// Changes the look of `h` (rounded against its own effect, keeping its shape). The old look keeps drawing for
+    /// new spawns until the new look's first frame is ready. A stale handle is ignored.
+    pub fn set_look(&mut self, h: Handle, opts: &Opts) -> Result<(), AttachError> {
+        self.core.set_look(h, opts)
+    }
+
+    /// Starts a play of `h`'s current look with its own clock and placement.
+    pub fn spawn(&mut self, h: Handle, p: Placement) -> Result<PlayId, PlacementError> {
+        self.core.spawn(h, p)
+    }
+
+    /// Moves a play; never bakes. A stale id is ignored.
+    pub fn place(&mut self, id: PlayId, p: Placement) -> Result<(), PlacementError> {
+        self.core.place(id, p)
+    }
+
+    /// Ends a play (looping plays end only this way). A stale id is ignored.
+    pub fn stop(&mut self, id: PlayId) {
+        self.core.stop(id);
+    }
+
+    /// Drops `h`'s pins; its live plays still finish. A stale handle is ignored.
+    pub fn detach(&mut self, h: Handle) {
+        self.core.detach(h);
+    }
+
+    /// Once per game frame, on the main thread: collects painted frames, uploads within the byte cap, evicts,
+    /// switches looks whose new first frame is ready, advances every play by `dt` seconds and re-records the layer
+    /// canvas items. Logs the baker's warnings at warning level, each once as it arrives.
+    pub fn tick(&mut self, dt: f64) {
+        let started = Instant::now();
+        for set in &mut self.sets {
+            set.begin();
+        }
+        let (sets, art_px) = (&mut self.sets, self.art_px);
+        let report = self.core.tick(dt, |set, layer, tex, src, pivot, p| {
+            sets[set.0 as usize].draw(layer, tex, src, pivot, p, art_px);
+        });
+        let looks = take_warnings();
+        for warning in report.warnings.iter().chain(&looks) {
+            godot_warn!("{warning}");
+        }
+        self.last_batch_ms = report.flush.batch_ms;
+        self.last_tick_ms = started.elapsed().as_secs_f64() * 1e3;
+    }
+
+    pub fn stats(&self) -> FxStats {
+        FxStats { last_tick_ms: self.last_tick_ms, last_batch_ms: self.last_batch_ms, ..self.core.stats() }
+    }
+}
+
+impl Drop for FxServer {
+    /// Frees the canvas items and the Light material first, so nothing draws a texture any more, then cancels every
+    /// bake, joins the workers and frees every texture (`Baker::shutdown`, then the uploader's own drop).
+    fn drop(&mut self) {
+        for set in self.sets.drain(..) {
+            set.free();
+        }
+        self.core.baker.shutdown();
+    }
+}
+
+/// The uploader of the route in use.
+enum AnyUploader {
+    Rd(RdUploader),
+    Rs(RsUploader),
+}
+
+macro_rules! route {
+    ($self:ident, $u:ident => $e:expr) => {
+        match $self {
+            AnyUploader::Rd($u) => $e,
+            AnyUploader::Rs($u) => $e,
+        }
+    };
+}
+
+impl Uploader for AnyUploader {
+    fn needs_cpu_atlas(&self) -> bool {
+        route!(self, u => u.needs_cpu_atlas())
+    }
+    fn max_texture_size(&self) -> u32 {
+        route!(self, u => u.max_texture_size())
+    }
+    fn max_page_bytes(&self) -> usize {
+        route!(self, u => u.max_page_bytes())
+    }
+    fn create(&mut self, set: SetId, plan: &Plan) -> Result<(), UploadError> {
+        route!(self, u => u.create(set, plan))
+    }
+    fn frame(&mut self, set: SetId, index: usize, layers: Vec<LayerPixels>) {
+        route!(self, u => u.frame(set, index, layers))
+    }
+    fn complete(&mut self, set: SetId, crop: Rect, pages: Option<Vec<Page>>) {
+        route!(self, u => u.complete(set, crop, pages))
+    }
+    fn page(&mut self, set: SetId, index: usize) -> Result<(), UploadError> {
+        route!(self, u => u.page(set, index))
+    }
+    fn region(&self, set: SetId, index: usize, layer: Layer) -> Option<(TextureRef, Rect)> {
+        route!(self, u => u.region(set, index, layer))
+    }
+    fn free(&mut self, set: SetId) {
+        route!(self, u => u.free(set))
+    }
+    fn flush(&mut self) -> FlushReport {
+        route!(self, u => u.flush())
+    }
+}
+
+/// Whether `p` is drawable for `effect`: its mode declared in `meta.placements`, a quarter turn in `0..=3`, a free
+/// angle only with `meta.free_angle`.
+fn check(effect: &Effect, p: &Placement) -> Result<(), PlacementError> {
+    validate(p, effect.meta.placements, effect.meta.free_angle)
+}
+
+/// `AttachError::NeedsShape` for an effect that paints around an actor attached without a shape.
+fn check_shape(effect: &Effect, shape: Option<&Shape>) -> Result<(), AttachError> {
+    if effect.meta.actor != 0 && shape.is_none() { Err(AttachError::NeedsShape) } else { Ok(()) }
+}
+
+/// The look switch: an attachment moves its new spawns to its pending look once that look's first sheet frame is
+/// ready, or once it failed (an attachment whose look failed draws nothing; it does not keep its previous look).
+/// Until then the old look stays pinned and new spawns keep using it.
+fn switch_now(state: Option<&State>, frame0_ready: bool) -> bool {
+    frame0_ready || !matches!(state, Some(State::Baking { .. }))
+}
+
+/// Values by `(index, generation)`: removing a value bumps its slot's generation, so ids of removed values stay
+/// stale when the slot is reused.
+struct Slots<T> {
+    slots: Vec<Slot<T>>,
+    free: Vec<u32>,
+    len: usize,
+}
+
+struct Slot<T> {
+    generation: u32,
+    value: Option<T>,
+}
+
+impl<T> Default for Slots<T> {
+    fn default() -> Self {
+        Slots { slots: Vec::new(), free: Vec::new(), len: 0 }
+    }
+}
+
+impl<T> Slots<T> {
+    fn insert(&mut self, value: T) -> (u32, u32) {
+        self.len += 1;
+        match self.free.pop() {
+            Some(index) => {
+                let slot = &mut self.slots[index as usize];
+                slot.value = Some(value);
+                (index, slot.generation)
+            }
+            None => {
+                self.slots.push(Slot { generation: 0, value: Some(value) });
+                (self.slots.len() as u32 - 1, 0)
+            }
+        }
+    }
+
+    fn get(&self, index: u32, generation: u32) -> Option<&T> {
+        self.slots.get(index as usize).filter(|s| s.generation == generation)?.value.as_ref()
+    }
+
+    fn get_mut(&mut self, index: u32, generation: u32) -> Option<&mut T> {
+        self.slots.get_mut(index as usize).filter(|s| s.generation == generation)?.value.as_mut()
+    }
+
+    fn remove(&mut self, index: u32, generation: u32) -> Option<T> {
+        let slot = self.slots.get_mut(index as usize).filter(|s| s.generation == generation)?;
+        let value = slot.value.take()?;
+        slot.generation = slot.generation.wrapping_add(1);
+        self.free.push(index);
+        self.len -= 1;
+        Some(value)
+    }
+
+    fn iter_mut(&mut self) -> impl Iterator<Item = (u32, u32, &mut T)> {
+        self.slots.iter_mut().enumerate().filter_map(|(i, s)| {
+            let generation = s.generation;
+            s.value.as_mut().map(|v| (i as u32, generation, v))
+        })
+    }
+}
+
+/// One variant counter per (effect, rounded look), shared by every attachment with that look; `meta.variants`
+/// wraps it.
+#[derive(Default)]
+struct Variants(HashMap<EffectId, HashMap<EffectLook, u8>>);
+
+impl Variants {
+    /// The next variant of `look`. Effects with one variant always get 0 and keep no counter.
+    fn next(&mut self, effect: &'static Effect, look: &EffectLook) -> u8 {
+        let count = effect.meta.variants;
+        if count <= 1 {
+            return 0;
+        }
+        let looks = self.0.entry(EffectId::of(effect)).or_default();
+        if !looks.contains_key(look) {
+            looks.insert(look.clone(), 0);
+        }
+        let counter = looks.get_mut(look).expect("a counter was just inserted");
+        let variant = *counter % count;
+        *counter = (variant + 1) % count;
+        variant
+    }
+}
+
+/// A sheet set's frame count, rate and looping, from its plan.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Timing {
+    frames: usize,
+    fps: f64,
+    looping: bool,
+}
+
+impl Timing {
+    /// For a play whose look failed before it had a plan: one frame at the effect's rate, so a non-looping play ends
+    /// by itself.
+    fn fallback(effect: &Effect) -> Timing {
+        let fps = effect.meta.fps;
+        Timing { frames: 1, fps: if fps.is_finite() && fps > 0.0 { fps } else { 1.0 }, looping: effect.meta.loop_ }
+    }
+}
+
+/// What a play shows this tick.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Show {
+    Frame(usize),
+    Nothing,
+    Ended,
+}
+
+/// A play's clock. Frame numbers here are absolute (they keep counting across loops).
+#[derive(Clone, Debug, Default)]
+struct Clock {
+    /// Seconds since spawn: the summed `dt` of every tick after the first.
+    elapsed: f64,
+    started: bool,
+    /// The frame due at the last tick, and whether it was ready at a tick while due.
+    due: Option<u64>,
+    due_shown: bool,
+    /// The newest frame drawn.
+    shown: Option<u64>,
+}
+
+impl Clock {
+    /// Advances by `dt`, except on the play's first tick: a play shows its first frame in the game frame of its spawn.
+    fn advance(&mut self, dt: f64) {
+        if self.started {
+            self.elapsed += dt;
+        } else {
+            self.started = true;
+        }
+    }
+
+    /// The sheet frame to draw: the newest ready frame at or before the one due (frames not ready are skipped,
+    /// never waited for), `Nothing` when none of them is ready, `Ended` once a non-looping play is past its last
+    /// frame. A looping play wraps and looks back only within its current loop. Each frame that stops being due
+    /// without having been ready at any tick while due adds 1 to `skipped`, when given.
+    fn show(&mut self, t: &Timing, mut ready: impl FnMut(usize) -> bool, skipped: Option<&mut u32>) -> Show {
+        let due = (self.elapsed * t.fps + 1e-9).floor().max(0.0) as u64;
+        let frames = t.frames.max(1) as u64;
+        if self.due.is_some_and(|d| d != due)
+            && !self.due_shown
+            && let Some(skipped) = skipped
+        {
+            *skipped += 1;
+        }
+        if !t.looping && due >= frames {
+            return Show::Ended;
+        }
+        if self.due != Some(due) {
+            self.due = Some(due);
+            self.due_shown = false;
+        }
+        let start = due - due % frames;
+        let shown = self.shown.filter(|&s| s >= start);
+        // Frames up to `shown` were searched already; ready frames stay ready.
+        let from = shown.map_or(start, |s| s + 1);
+        for f in (from..=due).rev() {
+            if ready((f - start) as usize) {
+                self.due_shown |= f == due;
+                self.shown = Some(f);
+                return Show::Frame((f - start) as usize);
+            }
+        }
+        match shown {
+            Some(s) => Show::Frame((s - start) as usize),
+            None => Show::Nothing,
+        }
+    }
+}
+
+/// A key that live plays use, with its plan's parts that drawing needs.
+struct KeyRec {
+    key: CacheKey,
+    plays: u32,
+    /// `None` when the key failed before it had a plan.
+    timing: Option<Timing>,
+    origin: [i32; 2],
+    layers: &'static [Layer],
+}
+
+/// The keys of live plays, interned so a tick looks each up in the baker once, not once per play.
+#[derive(Default)]
+struct Keys {
+    ids: HashMap<CacheKey, u32>,
+    recs: Vec<Option<KeyRec>>,
+    free: Vec<u32>,
+}
+
+impl Keys {
+    /// One more play on `key`.
+    fn intern<U: Uploader>(&mut self, key: CacheKey, baker: &Baker<U>) -> u32 {
+        if let Some(&k) = self.ids.get(&key) {
+            self.recs[k as usize].as_mut().expect("an interned key").plays += 1;
+            return k;
+        }
+        let plan = baker.plan(&key);
+        let rec = KeyRec {
+            key: key.clone(),
+            plays: 1,
+            timing: plan.map(|p| Timing { frames: p.frames, fps: p.fps, looping: p.looping }),
+            origin: plan.map_or([0, 0], |p| p.origin),
+            layers: plan.map_or(&[], |p| p.layers),
+        };
+        let k = match self.free.pop() {
+            Some(k) => {
+                self.recs[k as usize] = Some(rec);
+                k
+            }
+            None => {
+                self.recs.push(Some(rec));
+                self.recs.len() as u32 - 1
+            }
+        };
+        self.ids.insert(key, k);
+        k
+    }
+
+    fn get(&self, k: u32) -> &KeyRec {
+        self.recs[k as usize].as_ref().expect("an interned key")
+    }
+
+    /// One play fewer on `k`: `unpin` drops its pin, and the key leaves once no play uses it.
+    fn release(&mut self, k: u32, unpin: impl FnOnce(&CacheKey)) {
+        let rec = self.recs[k as usize].as_mut().expect("an interned key");
+        unpin(&rec.key);
+        rec.plays -= 1;
+        if rec.plays == 0 {
+            let rec = self.recs[k as usize].take().expect("an interned key");
+            self.ids.remove(&rec.key);
+            self.free.push(k);
+        }
+    }
+}
+
+struct Attachment {
+    effect: &'static Effect,
+    set: TargetSetId,
+    /// The key new spawns use; pinned. Its look holds the attachment's shape.
+    current: CacheKey,
+    /// A newer look waiting for its first frame; pinned.
+    pending: Option<CacheKey>,
+    /// Whether `current`'s variant still waits for its first spawn.
+    fresh: bool,
+}
+
+struct Play {
+    effect: &'static Effect,
+    /// Interned in `Keys`; pinned.
+    key: u32,
+    set: TargetSetId,
+    placement: Placement,
+    clock: Clock,
+}
+
+/// Where a key's frames are this tick: its set, and its crop once the sheet is complete.
+struct View {
+    set: SetId,
+    crop: Option<Rect>,
+}
+
+/// The server's rules, engine-free: attachments, plays, pins, variants, the look switch and frame selection over a
+/// baker with uploader `U`.
+struct Core<U: Uploader> {
+    baker: Baker<U>,
+    attachments: Slots<Attachment>,
+    plays: Slots<Play>,
+    keys: Keys,
+    variants: Variants,
+    /// Attachments that may have a pending look.
+    switching: Vec<Handle>,
+    /// Per interned key, rebuilt each tick.
+    views: Vec<Option<View>>,
+    ended: Vec<(u32, u32)>,
+    skipped_frames: u64,
+    skipped_short_frames: u64,
+}
+
+impl<U: Uploader> Core<U> {
+    fn new(baker: Baker<U>) -> Core<U> {
+        Core {
+            baker,
+            attachments: Slots::default(),
+            plays: Slots::default(),
+            keys: Keys::default(),
+            variants: Variants::default(),
+            switching: Vec::new(),
+            views: Vec::new(),
+            ended: Vec::new(),
+            skipped_frames: 0,
+            skipped_short_frames: 0,
+        }
+    }
+
+    /// Requests the next variant of `look` and pins it.
+    fn take_variant(&mut self, effect: &'static Effect, look: EffectLook) -> CacheKey {
+        let variant = self.variants.next(effect, &look);
+        let key = self.baker.request(effect, look, variant);
+        self.baker.pin(&key);
+        key
+    }
+
+    fn attach(&mut self, effect: &'static Effect, opts: &Opts, shape: Option<Shape>, set: TargetSetId) -> Result<Handle, AttachError> {
+        check_shape(effect, shape.as_ref())?;
+        let key = self.take_variant(effect, EffectLook::new(effect, opts, shape));
+        let (index, generation) = self.attachments.insert(Attachment { effect, set, current: key, pending: None, fresh: true });
+        Ok(Handle { index, generation })
+    }
+
+    fn set_look(&mut self, h: Handle, opts: &Opts) -> Result<(), AttachError> {
+        let Some(a) = self.attachments.get(h.index, h.generation) else { return Ok(()) };
+        let effect = a.effect;
+        let shape = a.current.look.shape().cloned();
+        check_shape(effect, shape.as_ref())?;
+        let look = EffectLook::new(effect, opts, shape);
+        if a.pending.as_ref().is_some_and(|k| k.look == look) {
+            return Ok(());
+        }
+        // Back to the look it shows: the pending one goes; otherwise the new look takes a variant and waits.
+        let new = if a.current.look == look {
+            None
+        } else {
+            self.baker.look_changed();
+            Some(self.take_variant(effect, look))
+        };
+        let a = self.attachments.get_mut(h.index, h.generation).expect("a live attachment");
+        let waits = new.is_some();
+        if let Some(old) = std::mem::replace(&mut a.pending, new) {
+            self.baker.unpin(&old);
+        } else if waits {
+            self.switching.push(h);
+        }
+        Ok(())
+    }
+
+    fn spawn(&mut self, h: Handle, p: Placement) -> Result<PlayId, PlacementError> {
+        let a = self.attachments.get_mut(h.index, h.generation).ok_or(PlacementError::StaleHandle)?;
+        let effect = a.effect;
+        check(effect, &p)?;
+        let key = if std::mem::take(&mut a.fresh) {
+            a.current.clone()
+        } else {
+            // Re-requests a variant that was evicted; a failed one stays a tombstone and draws nothing.
+            let look = a.current.look.clone();
+            let variant = self.variants.next(effect, &look);
+            self.baker.request(effect, look, variant)
+        };
+        let set = a.set;
+        self.baker.pin(&key);
+        self.baker.mark_playing(&key);
+        let key = self.keys.intern(key, &self.baker);
+        let (index, generation) = self.plays.insert(Play { effect, key, set, placement: p, clock: Clock::default() });
+        Ok(PlayId { index, generation })
+    }
+
+    fn place(&mut self, id: PlayId, p: Placement) -> Result<(), PlacementError> {
+        let Some(play) = self.plays.get_mut(id.index, id.generation) else { return Ok(()) };
+        check(play.effect, &p)?;
+        play.placement = p;
+        Ok(())
+    }
+
+    fn stop(&mut self, id: PlayId) {
+        if let Some(play) = self.plays.remove(id.index, id.generation) {
+            self.end(&play);
+        }
+    }
+
+    fn end(&mut self, play: &Play) {
+        let baker = &mut self.baker;
+        self.keys.release(play.key, |key| baker.unpin(key));
+    }
+
+    fn detach(&mut self, h: Handle) {
+        if let Some(a) = self.attachments.remove(h.index, h.generation) {
+            self.baker.unpin(&a.current);
+            if let Some(pending) = &a.pending {
+                self.baker.unpin(pending);
+            }
+        }
+    }
+
+    /// Ticks the baker, switches looks, then advances every play and calls `draw(set, layer, texture, src, pivot,
+    /// placement)` for each layer of its frame that is resident; `pivot` is the effect origin inside `src` in art px.
+    fn tick(&mut self, dt: f64, mut draw: impl FnMut(TargetSetId, Layer, TextureRef, Rect, Vector2, &Placement)) -> TickReport {
+        let report = self.baker.tick();
+        self.switch_looks();
+
+        let baker = &self.baker;
+        self.views.clear();
+        self.views.extend(self.keys.recs.iter().map(|rec| {
+            let rec = rec.as_ref()?;
+            let entry = baker.entry(&rec.key)?;
+            if matches!(entry.state, State::Failed(_)) {
+                return None;
+            }
+            Some(View { set: entry.set, crop: baker.crop(&rec.key) })
+        }));
+
+        let uploader = baker.uploader();
+        for (index, generation, play) in self.plays.iter_mut() {
+            play.clock.advance(dt);
+            let rec = self.keys.get(play.key);
+            let view = self.views[play.key as usize].as_ref().filter(|_| rec.timing.is_some());
+            let timing = rec.timing.unwrap_or_else(|| Timing::fallback(play.effect));
+            let mut skipped = 0;
+            let show = match view {
+                Some(v) => {
+                    let ready = |i| rec.layers.first().is_none_or(|&l| uploader.region(v.set, i, l).is_some());
+                    play.clock.show(&timing, ready, Some(&mut skipped))
+                }
+                None => play.clock.show(&timing, |_| false, None),
+            };
+            if skipped > 0 {
+                self.skipped_frames += u64::from(skipped);
+                if timing.frames <= SHORT_FRAMES {
+                    self.skipped_short_frames += u64::from(skipped);
+                }
+            }
+            match (show, view) {
+                (Show::Ended, _) => self.ended.push((index, generation)),
+                (Show::Frame(i), Some(v)) => {
+                    let [ox, oy] = rec.origin;
+                    let (cx, cy) = v.crop.map_or((0, 0), |c| (c.x, c.y));
+                    let pivot = Vector2::new((ox - cx) as f32, (oy - cy) as f32);
+                    for &layer in rec.layers {
+                        if let Some((tex, src)) = uploader.region(v.set, i, layer) {
+                            draw(play.set, layer, tex, src, pivot, &play.placement);
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+        let mut ended = std::mem::take(&mut self.ended);
+        for (index, generation) in ended.drain(..) {
+            if let Some(play) = self.plays.remove(index, generation) {
+                self.end(&play);
+            }
+        }
+        self.ended = ended;
+        report
+    }
+
+    fn switch_looks(&mut self) {
+        let (attachments, baker) = (&mut self.attachments, &mut self.baker);
+        self.switching.retain(|h| {
+            let Some(a) = attachments.get_mut(h.index, h.generation) else { return false };
+            let Some(new) = &a.pending else { return false };
+            if !switch_now(baker.entry(new).map(|e| &e.state), baker.frame_ready(new, 0)) {
+                return true;
+            }
+            let new = a.pending.take().expect("a pending look");
+            let old = std::mem::replace(&mut a.current, new);
+            a.fresh = true;
+            baker.unpin(&old);
+            false
+        });
+    }
+
+    fn stats(&self) -> FxStats {
+        FxStats {
+            baker: self.baker.stats(),
+            attachments: self.attachments.len,
+            plays: self.plays.len,
+            skipped_frames: self.skipped_frames,
+            skipped_short_frames: self.skipped_short_frames,
+            ..FxStats::default()
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::HashSet;
+    use std::sync::Arc;
+
+    use godot::builtin::Color;
+    use pixelfx::core::Painter;
+    use pixelfx::core::fx::Meta;
+    use pixelfx::core::js::json_parse;
+    use pixelfx::core::painter::Mask;
+    use pixelfx::{Actor, Placements, ShapeId};
+    use pixelfx_baker::{BakeError, Entry};
+
+    use super::*;
+    use crate::draw::Rotation;
+
+    const RED: u32 = 0xff00_00ff;
+
+    /// Records what the baker sends; `region` follows the uploader contract: the whole frame before `complete`,
+    /// the crop-sized part after.
+    #[derive(Default)]
+    struct Fake {
+        plans: HashMap<SetId, Plan>,
+        sent: HashSet<(SetId, usize)>,
+        crops: HashMap<SetId, Rect>,
+        freed: Vec<SetId>,
+    }
+
+    impl Uploader for Fake {
+        fn needs_cpu_atlas(&self) -> bool {
+            false
+        }
+        fn max_texture_size(&self) -> u32 {
+            4096
+        }
+        fn max_page_bytes(&self) -> usize {
+            8 << 20
+        }
+        fn create(&mut self, set: SetId, plan: &Plan) -> Result<(), UploadError> {
+            self.plans.insert(set, plan.clone());
+            Ok(())
+        }
+        fn frame(&mut self, set: SetId, index: usize, _layers: Vec<LayerPixels>) {
+            self.sent.insert((set, index));
+        }
+        fn complete(&mut self, set: SetId, crop: Rect, _pages: Option<Vec<Page>>) {
+            self.crops.insert(set, crop);
+        }
+        fn page(&mut self, _set: SetId, _index: usize) -> Result<(), UploadError> {
+            Ok(())
+        }
+        fn region(&self, set: SetId, index: usize, _layer: Layer) -> Option<(TextureRef, Rect)> {
+            if !self.sent.contains(&(set, index)) {
+                return None;
+            }
+            let [w, h] = self.plans[&set].size;
+            let rect = match self.crops.get(&set) {
+                Some(c) => Rect { x: 0, y: 0, w: c.w, h: c.h },
+                None => Rect { x: 0, y: 0, w: w as i32, h: h as i32 },
+            };
+            Some((TextureRef(set.0), rect))
+        }
+        fn free(&mut self, set: SetId) {
+            self.sent.retain(|&(s, _)| s != set);
+            self.freed.push(set);
+        }
+        fn flush(&mut self) -> FlushReport {
+            FlushReport::default()
+        }
+    }
+
+    fn dot(p: &mut Painter<'_>, _t: f64, o: &Opts) {
+        p.px(o.num("n"), 0.0, RED);
+        p.light(0.0, 0.0, 0xffff_ffff, 1.0);
+    }
+
+    fn breaks(_: &mut Painter<'_>, _t: f64, _o: &Opts) {
+        panic!("every frame breaks");
+    }
+
+    fn fragile(p: &mut Painter<'_>, t: f64, o: &Opts) {
+        assert!(o.num("n") != 1.0, "n = 1 breaks");
+        dot(p, t, o);
+    }
+
+    /// Base and Light, 4 frames at 30 fps, the pivot in the middle.
+    const DOT_META: Meta = Meta {
+        name: "test-dot",
+        size: [8.0, 8.0],
+        origin: [4.0, 4.0],
+        duration: 0.1,
+        options: r#"{ "n": 0 }"#,
+        ..Meta::DEFAULT
+    };
+    static DOT: Effect = Effect { meta: DOT_META, draw: Some(dot), ..Effect::EMPTY };
+    static VARIED: Effect = Effect { meta: Meta { name: "test-varied", variants: 3, ..DOT_META }, draw: Some(dot), ..Effect::EMPTY };
+    static LOOPING: Effect = Effect { meta: Meta { name: "test-looping", loop_: true, ..DOT_META }, draw: Some(dot), ..Effect::EMPTY };
+    static ACTED: Effect = Effect { meta: Meta { name: "test-acted", actor: 1, ..DOT_META }, draw: Some(dot), ..Effect::EMPTY };
+    static FREE: Effect = Effect {
+        meta: Meta { name: "test-free", free_angle: true, placements: Placements::STRIP, ..DOT_META },
+        draw: Some(dot),
+        ..Effect::EMPTY
+    };
+    static BREAKS: Effect = Effect { meta: Meta { name: "test-breaks", ..DOT_META }, draw: Some(breaks), ..Effect::EMPTY };
+    static FRAGILE: Effect = Effect { meta: Meta { name: "test-fragile", ..DOT_META }, draw: Some(fragile), ..Effect::EMPTY };
+
+    const SET: TargetSetId = TargetSetId(0);
+    const DT: f64 = 1.0 / 30.0;
+
+    fn core() -> Core<Fake> {
+        Core::new(Baker::new(BakerConfig { workers: Some(0), ..BakerConfig::default() }, Fake::default(), Route::Rd))
+    }
+
+    fn opts(json: &str) -> Opts {
+        Opts::from_json(json_parse(json).unwrap())
+    }
+
+    fn at(x: f32, y: f32) -> Placement {
+        Placement::frame(Vector2::new(x, y))
+    }
+
+    /// Paints and uploads until the baker has nothing left to do (step mode), without ticking plays.
+    fn bake_all(c: &mut Core<Fake>) {
+        for _ in 0..1000 {
+            let mut stepped = false;
+            while c.baker.step() {
+                stepped = true;
+            }
+            let r = c.baker.tick();
+            let s = c.baker.stats();
+            if !stepped && r.admitted_ops == 0 && s.open_bakes == 0 && s.queue_depth == 0 {
+                return;
+            }
+        }
+        panic!("the baker did not settle");
+    }
+
+    type Drawn = (TargetSetId, Layer, Rect, Vector2);
+
+    /// One server tick; what it drew.
+    fn tick(c: &mut Core<Fake>, dt: f64) -> Vec<Drawn> {
+        let mut drawn = Vec::new();
+        c.tick(dt, |set, layer, _tex, src, pivot, _p| drawn.push((set, layer, src, pivot)));
+        drawn
+    }
+
+    fn entry<'a>(c: &'a Core<Fake>, key: &CacheKey) -> Option<&'a Entry> {
+        c.baker.entry(key)
+    }
+
+    fn attachment(c: &Core<Fake>, h: Handle) -> &Attachment {
+        c.attachments.get(h.index, h.generation).unwrap()
+    }
+
+    fn play_key(c: &Core<Fake>, id: PlayId) -> CacheKey {
+        c.keys.get(c.plays.get(id.index, id.generation).unwrap().key).key.clone()
+    }
+
+    fn look(fx: &'static Effect, json: &str) -> EffectLook {
+        EffectLook::new(fx, &opts(json), None)
+    }
+
+    // --- engine-free parts ---
+
+    #[test]
+    fn slots_make_removed_ids_stale_even_when_reused() {
+        let mut s = Slots::default();
+        let a = s.insert("a");
+        assert_eq!(s.get(a.0, a.1), Some(&"a"));
+        assert_eq!(s.remove(a.0, a.1), Some("a"));
+        assert_eq!(s.get(a.0, a.1), None);
+        assert_eq!(s.remove(a.0, a.1), None);
+        let b = s.insert("b");
+        assert_eq!(b.0, a.0, "the slot is reused");
+        assert_ne!(b.1, a.1);
+        assert_eq!(s.get(a.0, a.1), None);
+        assert_eq!(s.get_mut(b.0, b.1), Some(&mut "b"));
+        assert_eq!(s.len, 1);
+        assert_eq!(s.get(7, 0), None);
+    }
+
+    #[test]
+    fn variant_counter_wraps_per_look() {
+        let mut v = Variants::default();
+        let (a, b) = (look(&VARIED, r#"{"n":0}"#), look(&VARIED, r#"{"n":1}"#));
+        assert_eq!([0, 1, 2, 0].map(|_| v.next(&VARIED, &a)), [0, 1, 2, 0]);
+        assert_eq!(v.next(&VARIED, &b), 0, "each look counts on its own");
+        assert_eq!(v.next(&VARIED, &a), 1);
+        assert_eq!(v.next(&DOT, &look(&DOT, "{}")), 0);
+        assert_eq!(v.next(&DOT, &look(&DOT, "{}")), 0, "one variant keeps no counter");
+        assert!(!v.0.contains_key(&EffectId::of(&DOT)));
+    }
+
+    const FOUR: Timing = Timing { frames: 4, fps: 10.0, looping: false };
+
+    fn clock_at(elapsed: f64) -> Clock {
+        Clock { elapsed, started: true, ..Clock::default() }
+    }
+
+    #[test]
+    fn first_tick_shows_frame_zero_then_the_clock_runs() {
+        let mut c = Clock::default();
+        c.advance(0.25);
+        assert_eq!(c.show(&FOUR, |_| true, None), Show::Frame(0));
+        c.advance(0.25);
+        assert_eq!(c.show(&FOUR, |_| true, None), Show::Frame(2));
+    }
+
+    #[test]
+    fn shows_the_newest_ready_frame_at_or_before_the_due_one() {
+        assert_eq!(clock_at(0.25).show(&FOUR, |i| i <= 1, None), Show::Frame(1));
+        assert_eq!(clock_at(0.25).show(&FOUR, |i| i == 0 || i == 2, None), Show::Frame(2));
+        assert_eq!(clock_at(0.25).show(&FOUR, |i| i == 3, None), Show::Nothing, "never a frame after the due one");
+        assert_eq!(clock_at(0.25).show(&FOUR, |_| false, None), Show::Nothing);
+    }
+
+    #[test]
+    fn a_frame_shown_before_holds_until_a_newer_one_is_ready() {
+        let mut c = clock_at(0.0);
+        assert_eq!(c.show(&FOUR, |_| true, None), Show::Frame(0));
+        c.advance(0.2);
+        assert_eq!(c.show(&FOUR, |_| false, None), Show::Frame(0));
+        c.advance(0.1);
+        assert_eq!(c.show(&FOUR, |i| i == 2, None), Show::Frame(2));
+    }
+
+    #[test]
+    fn non_looping_plays_end_after_their_last_frame() {
+        assert_eq!(clock_at(0.39).show(&FOUR, |_| true, None), Show::Frame(3));
+        assert_eq!(clock_at(0.4).show(&FOUR, |_| true, None), Show::Ended);
+    }
+
+    #[test]
+    fn looping_plays_wrap_and_look_back_within_their_loop() {
+        let looping = Timing { looping: true, ..FOUR };
+        let mut c = clock_at(0.3);
+        assert_eq!(c.show(&looping, |_| true, None), Show::Frame(3));
+        c.advance(0.2);
+        assert_eq!(c.show(&looping, |_| true, None), Show::Frame(1));
+        c.advance(0.4);
+        assert_eq!(c.show(&looping, |i| i == 3, None), Show::Nothing, "frame 3 is after the due frame 1");
+    }
+
+    #[test]
+    fn skips_count_due_frames_never_ready_while_due() {
+        let mut c = Clock::default();
+        let mut skipped = 0;
+        c.advance(0.1);
+        c.show(&FOUR, |_| false, Some(&mut skipped)); // frame 0 due, not ready
+        c.advance(0.05);
+        c.show(&FOUR, |i| i == 0, Some(&mut skipped)); // still 0, ready now: shown while due
+        c.advance(0.05);
+        c.show(&FOUR, |i| i == 0, Some(&mut skipped)); // frame 1 due, not ready
+        assert_eq!(skipped, 0, "a frame counts once it stops being due");
+        c.advance(0.2);
+        c.show(&FOUR, |i| i <= 2, Some(&mut skipped)); // frame 3 due: 1 was never ready while due
+        assert_eq!(skipped, 1, "frame 2 was never due at a tick, so it does not count");
+        assert_eq!(c.show(&FOUR, |i| i <= 2, Some(&mut skipped)), Show::Frame(2), "holds the newest ready frame");
+        c.advance(0.1);
+        assert_eq!(c.show(&FOUR, |_| true, Some(&mut skipped)), Show::Ended);
+        assert_eq!(skipped, 2, "frame 3 ended without being ready");
+    }
+
+    #[test]
+    fn look_switch_waits_for_frame_zero_or_a_failure() {
+        let baking = State::Baking { painted: 3, uploaded: 0 };
+        assert!(!switch_now(Some(&baking), false));
+        assert!(switch_now(Some(&baking), true));
+        assert!(switch_now(Some(&State::Resident), true));
+        assert!(switch_now(Some(&State::Failed(BakeError::Panicked("x".into()))), false));
+        assert!(switch_now(None, false));
+    }
+
+    #[test]
+    fn placement_checks_follow_the_effect_metadata() {
+        let strip = Placement::strip(Vector2::ZERO, Vector2::new(10.0, 0.0));
+        assert_eq!(check(&DOT, &at(0.0, 0.0)), Ok(()));
+        assert_eq!(check(&DOT, &strip), Err(PlacementError::Unsupported));
+        assert_eq!(check(&DOT, &at(0.0, 0.0).rotated(Rotation::Free(0.5))), Err(PlacementError::FreeAngle));
+        assert_eq!(check(&FREE, &at(0.0, 0.0)), Err(PlacementError::Unsupported));
+        assert_eq!(check(&FREE, &Placement::strip(Vector2::ZERO, Vector2::new(5.0, 7.0))), Ok(()));
+    }
+
+    // --- the rules over a step-mode baker ---
+
+    #[test]
+    fn attach_pins_one_variant_and_each_later_spawn_takes_the_next() {
+        let mut c = core();
+        let h = c.attach(&VARIED, &opts("{}"), None, SET).unwrap();
+        let attached = attachment(&c, h).current.clone();
+        assert_eq!(attached.variant, 0);
+        assert_eq!(entry(&c, &attached).unwrap().pins, 1);
+        let plays: Vec<PlayId> = (0..4).map(|_| c.spawn(h, at(0.0, 0.0)).unwrap()).collect();
+        let variants: Vec<u8> = plays.iter().map(|&p| play_key(&c, p).variant).collect();
+        assert_eq!(variants, [0, 1, 2, 0], "the first spawn uses the attachment's variant");
+        assert_eq!(entry(&c, &attached).unwrap().pins, 3, "the attachment and two plays");
+        let second = c.attach(&VARIED, &opts("{}"), None, SET).unwrap();
+        assert_eq!(attachment(&c, second).current.variant, 1, "the counter is shared by the look");
+    }
+
+    #[test]
+    fn set_look_keeps_the_old_look_until_the_new_first_frame_is_ready() {
+        let mut c = core();
+        let h = c.attach(&DOT, &opts(r#"{"n":0}"#), None, SET).unwrap();
+        bake_all(&mut c);
+        let old = attachment(&c, h).current.clone();
+        c.set_look(h, &opts(r#"{"n":1}"#)).unwrap();
+        let new = attachment(&c, h).pending.clone().unwrap();
+        assert_eq!(c.baker.stats().look_changes, 1);
+
+        let early = c.spawn(h, at(0.0, 0.0)).unwrap();
+        assert_eq!(play_key(&c, early), old, "a spawn before the new frame 0 keeps the old look");
+        tick(&mut c, 0.0);
+        assert_eq!(attachment(&c, h).current, old, "nothing painted yet");
+        assert_eq!(entry(&c, &old).unwrap().pins, 2);
+
+        assert!(c.baker.step()); // frame 0 of the new look
+        tick(&mut c, 0.0);
+        assert_eq!(attachment(&c, h).current, new);
+        assert!(attachment(&c, h).pending.is_none());
+        assert_eq!(entry(&c, &old).unwrap().pins, 1, "only the early play holds the old look");
+        let late = c.spawn(h, at(0.0, 0.0)).unwrap();
+        assert_eq!(play_key(&c, late), new);
+    }
+
+    #[test]
+    fn setting_the_shown_look_again_drops_the_pending_one() {
+        let mut c = core();
+        let h = c.attach(&DOT, &opts(r#"{"n":0}"#), None, SET).unwrap();
+        bake_all(&mut c);
+        c.set_look(h, &opts(r#"{"n":1}"#)).unwrap();
+        let pending = attachment(&c, h).pending.clone().unwrap();
+        c.set_look(h, &opts(r#"{"n":1}"#)).unwrap();
+        assert_eq!(attachment(&c, h).pending.as_ref(), Some(&pending), "the same look again changes nothing");
+        c.set_look(h, &opts(r#"{"n":0}"#)).unwrap();
+        assert!(attachment(&c, h).pending.is_none());
+        assert!(entry(&c, &pending).is_none(), "its bake was cancelled");
+        assert_eq!(c.baker.stats().wasted_bakes, 1);
+        tick(&mut c, 0.0);
+        assert!(c.switching.is_empty());
+    }
+
+    #[test]
+    fn plays_draw_each_layer_at_the_pivot_and_unpin_when_they_end() {
+        let mut c = core();
+        let h = c.attach(&DOT, &opts("{}"), None, SET).unwrap();
+        bake_all(&mut c);
+        let key = attachment(&c, h).current.clone();
+        let crop = c.baker.crop(&key).unwrap();
+        let p = c.spawn(h, at(10.0, 20.0)).unwrap();
+        assert_eq!(entry(&c, &key).unwrap().pins, 2);
+        let mut frames = 0;
+        for _ in 0..4 {
+            let drawn = tick(&mut c, DT);
+            assert_eq!(drawn.iter().map(|d| d.1).collect::<Vec<_>>(), [Layer::Base, Layer::Light]);
+            for (set, _, src, pivot) in drawn {
+                assert_eq!(set, SET);
+                assert_eq!((src.w, src.h), (crop.w, crop.h));
+                assert_eq!(pivot, Vector2::new((4 - crop.x) as f32, (4 - crop.y) as f32));
+            }
+            frames += 1;
+        }
+        assert_eq!(frames, 4);
+        assert!(tick(&mut c, DT).is_empty(), "ended after its last frame");
+        assert_eq!(c.stats().plays, 0);
+        assert_eq!(entry(&c, &key).unwrap().pins, 1, "the play's pin went");
+        assert!(c.keys.ids.is_empty());
+        assert_eq!(c.place(p, at(0.0, 0.0)), Ok(()), "a stale play is ignored");
+        c.stop(p);
+        assert_eq!(c.stats().skipped_frames, 0);
+    }
+
+    #[test]
+    fn looping_plays_run_until_stopped() {
+        let mut c = core();
+        let h = c.attach(&LOOPING, &opts("{}"), None, SET).unwrap();
+        bake_all(&mut c);
+        let p = c.spawn(h, at(0.0, 0.0)).unwrap();
+        for _ in 0..20 {
+            assert!(!tick(&mut c, DT).is_empty());
+        }
+        c.stop(p);
+        assert!(tick(&mut c, DT).is_empty());
+        assert_eq!(entry(&c, &attachment(&c, h).current).unwrap().pins, 1);
+    }
+
+    #[test]
+    fn frames_not_baked_yet_are_skipped_and_counted() {
+        let mut c = core();
+        let h = c.attach(&DOT, &opts("{}"), None, SET).unwrap();
+        c.spawn(h, at(0.0, 0.0)).unwrap();
+        assert!(tick(&mut c, DT).is_empty(), "nothing painted yet");
+        assert!(tick(&mut c, DT).is_empty());
+        let s = c.stats();
+        assert_eq!((s.skipped_frames, s.skipped_short_frames), (1, 1), "frame 0 passed unpainted");
+        bake_all(&mut c);
+        assert_eq!(tick(&mut c, DT).len(), 2, "frame 2 is drawn once painted");
+    }
+
+    #[test]
+    fn a_failed_look_draws_nothing_and_its_plays_still_end() {
+        let mut c = core();
+        let h = c.attach(&BREAKS, &opts("{}"), None, SET).unwrap();
+        bake_all(&mut c);
+        let key = attachment(&c, h).current.clone();
+        assert!(matches!(entry(&c, &key).unwrap().state, State::Failed(_)));
+        c.spawn(h, at(0.0, 0.0)).unwrap();
+        for _ in 0..10 {
+            assert!(tick(&mut c, DT).is_empty());
+        }
+        let s = c.stats();
+        assert_eq!((s.plays, s.skipped_frames), (0, 0));
+    }
+
+    #[test]
+    fn a_look_that_fails_while_switching_replaces_the_old_one() {
+        let mut c = core();
+        let h = c.attach(&FRAGILE, &opts(r#"{"n":0}"#), None, SET).unwrap();
+        bake_all(&mut c);
+        let old = attachment(&c, h).current.clone();
+        c.set_look(h, &opts(r#"{"n":1}"#)).unwrap();
+        let failed = attachment(&c, h).pending.clone().unwrap();
+        bake_all(&mut c);
+        assert!(matches!(entry(&c, &failed).unwrap().state, State::Failed(_)));
+        tick(&mut c, 0.0);
+        assert_eq!(attachment(&c, h).current, failed, "no fallback to the old look");
+        assert_eq!(entry(&c, &old).unwrap().pins, 0);
+        c.spawn(h, at(0.0, 0.0)).unwrap();
+        assert!(tick(&mut c, DT).is_empty(), "spawns on the failed look draw nothing");
+    }
+
+    #[test]
+    fn stale_handles_are_ignored_except_by_spawn() {
+        let mut c = core();
+        let h = c.attach(&DOT, &opts("{}"), None, SET).unwrap();
+        let key = attachment(&c, h).current.clone();
+        c.detach(h);
+        assert!(entry(&c, &key).is_none(), "its only pin went, so its bake was cancelled");
+        assert_eq!(c.spawn(h, at(0.0, 0.0)), Err(PlacementError::StaleHandle));
+        assert_eq!(c.set_look(h, &opts(r#"{"n":2}"#)), Ok(()));
+        c.detach(h);
+        let again = c.attach(&DOT, &opts("{}"), None, SET).unwrap();
+        assert_eq!(again.index, h.index);
+        assert_eq!(c.spawn(h, at(0.0, 0.0)), Err(PlacementError::StaleHandle), "a reused slot keeps old handles stale");
+        assert!(c.spawn(again, at(0.0, 0.0)).is_ok());
+        assert_eq!(c.stats().attachments, 1);
+    }
+
+    #[test]
+    fn detach_keeps_live_plays_running() {
+        let mut c = core();
+        let h = c.attach(&DOT, &opts("{}"), None, SET).unwrap();
+        bake_all(&mut c);
+        let key = attachment(&c, h).current.clone();
+        c.spawn(h, at(0.0, 0.0)).unwrap();
+        c.detach(h);
+        assert_eq!(entry(&c, &key).unwrap().pins, 1);
+        assert_eq!(tick(&mut c, DT).len(), 2);
+    }
+
+    #[test]
+    fn spawn_and_place_validate_the_placement() {
+        let mut c = core();
+        let h = c.attach(&DOT, &opts("{}"), None, SET).unwrap();
+        let strip = Placement::strip(Vector2::ZERO, Vector2::new(10.0, 0.0));
+        assert_eq!(c.spawn(h, strip), Err(PlacementError::Unsupported));
+        assert_eq!(c.spawn(h, at(0.0, 0.0).rotated(Rotation::Free(1.0))), Err(PlacementError::FreeAngle));
+        assert!(attachment(&c, h).fresh, "a refused spawn takes no variant");
+        let p = c.spawn(h, at(1.0, 2.0)).unwrap();
+        assert_eq!(c.place(p, at(0.0, 0.0).rotated(Rotation::Quarter(4))), Err(PlacementError::Unsupported));
+        let moved = at(5.0, 6.0).mirrored().modulated(Color::RED);
+        assert_eq!(c.place(p, moved), Ok(()));
+        assert_eq!(c.plays.get(p.index, p.generation).unwrap().placement, moved);
+    }
+
+    #[test]
+    fn effects_with_an_actor_need_a_shape() {
+        let mut c = core();
+        assert_eq!(c.attach(&ACTED, &opts("{}"), None, SET).err(), Some(AttachError::NeedsShape));
+        assert_eq!(c.baker.stats().misses, 0, "no bake started");
+        let mask = Mask { w: 2, h: 2, data: vec![1; 4] };
+        let shape = Shape { id: ShapeId(7), actor: Arc::new(Actor::from_mask(mask, [1.0, 2.0], None)) };
+        let h = c.attach(&ACTED, &opts("{}"), Some(shape), SET).unwrap();
+        assert_eq!(attachment(&c, h).current.look.shape().map(|s| s.id), Some(ShapeId(7)));
+        assert_eq!(c.set_look(h, &opts(r#"{"n":1}"#)), Ok(()), "set_look keeps the shape");
+        assert_eq!(attachment(&c, h).pending.as_ref().and_then(|k| k.look.shape()).map(|s| s.id), Some(ShapeId(7)));
+    }
+}
