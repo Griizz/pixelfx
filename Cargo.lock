@@ -160,6 +160,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "pixelfx-demo"
+version = "0.1.0"
+dependencies = [
+ "godot",
+ "pixelfx",
+ "pixelfx-effects",
+ "pixelfx-godot",
+]
+
+[[package]]
 name = "pixelfx-effects"
 version = "0.3.1"
 dependencies = [
