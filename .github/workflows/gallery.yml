@@ -17,7 +17,7 @@ jobs:
       - uses: actions/checkout@v4
       - run: rustup target add wasm32-unknown-unknown
       - run: cargo install wasm-bindgen-cli --version 0.2.128 --locked
-      - run: cargo build --release
+      - run: cargo build --release -p pixelfx-effects
       - run: ./target/release/pixelfx check
       - run: ./target/release/pixelfx build-gallery
       - uses: actions/upload-pages-artifact@v3

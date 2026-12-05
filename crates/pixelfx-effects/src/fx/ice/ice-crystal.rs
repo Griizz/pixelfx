@@ -1,0 +1,211 @@
+// A floating pickup that bobs, glints, glows and has motes circling in front and behind follows the recipe
+// in Sprite Fusion's open-source pickup gem (https://www.spritefusion.com/pixel-art-vfx/pickup),
+// MIT License, Copyright (c) 2026 Hugo Duprez.
+use pixelfx::core::js;
+use pixelfx::core::*;
+
+const D: f64 = 3.0;
+
+pub static EFFECT: Effect = Effect {
+    meta: Meta {
+        name: "Ice crystal",
+        desc: "A floating ice crystal turning slowly in its own cold light: its facets brighten and darken as they turn, glints flash on them, frost motes circle it.",
+        tags: &["ice", "crystal", "gem", "pickup", "float", "magic", "loop"],
+        size: [96.0, 100.0],
+        origin: [48.0, 92.0],
+        duration: D,
+        loop_: true,
+        fps: 30.0,
+        bg: "ground",
+        options: r##"{ "palette": ["#151a3d", "#212f6b", "#2c58aa", "#3a8bd8", "#62c8f4", "#a6ecff", "#dcfbff", "#ffffff"], "height": 34, "seed": 21 }"##,
+        layers: &[Layer::Back, Layer::Base, Layer::Light],
+        ..Meta::DEFAULT
+    },
+    draw: Some(draw),
+    draw_back: Some(draw_back),
+    ..Effect::EMPTY
+};
+
+const TIP: f64 = 0.28;
+
+fn norm([x, y, z]: [f64; 3]) -> [f64; 3] {
+    let h = js::hypot_n(&[x, y, z]);
+    let l = if h != 0.0 && !h.is_nan() { h } else { 1.0 };
+    [x / l, y / l, z / l]
+}
+
+struct Face {
+    pts: Vec<[f64; 2]>,
+    lit: f64,
+    spec: f64,
+    cx: f64,
+    cy: f64,
+}
+
+fn crystal_faces(th: f64, r: f64) -> Vec<Face> {
+    let light = norm([-0.55, -0.75, -0.45]);
+    let ct = js::cos(TIP);
+    let st = js::sin(TIP);
+    let pp = |x: f64, y: f64, z: f64| [x, y * ct - z * st, y * st + z * ct];
+    let ring = |y: f64| -> Vec<[f64; 3]> { (0..6).map(|k| pp(js::cos(th + (k as f64 * TAU) / 6.0) * r, y, js::sin(th + (k as f64 * TAU) / 6.0) * r)).collect() };
+    let top = ring(-r * 0.45);
+    let bot = ring(r * 0.45);
+    let a = pp(0.0, -r * 2.2, 0.0);
+    let z = pp(0.0, r * 1.7, 0.0);
+    let mut faces: Vec<Vec<[f64; 3]>> = Vec::new();
+    for k in 0..6 {
+        let j = (k + 1) % 6;
+        faces.push(vec![a, top[j], top[k]]);
+        faces.push(vec![top[k], top[j], bot[j], bot[k]]);
+        faces.push(vec![bot[k], bot[j], z]);
+    }
+    let mut out = Vec::new();
+    for f in &faces {
+        let (a, b, c) = (f[0], f[1], f[2]);
+        let u = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
+        let v = [c[0] - a[0], c[1] - a[1], c[2] - a[2]];
+        let mut n = norm([u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]]);
+        let fl = f.len() as f64;
+        let cx = f.iter().fold(0.0, |s, q| s + q[0]) / fl;
+        let cy = f.iter().fold(0.0, |s, q| s + q[1]) / fl;
+        let cz = f.iter().fold(0.0, |s, q| s + q[2]) / fl;
+        if n[0] * cx + n[1] * cy + n[2] * cz < 0.0 {
+            n = [-n[0], -n[1], -n[2]];
+        }
+        if n[2] >= -0.02 {
+            continue;
+        }
+        let lit = js::max(0.0, n[0] * light[0] + n[1] * light[1] + n[2] * light[2]);
+        let h = norm([light[0], light[1], light[2] - 1.0]);
+        let spec = js::max(0.0, n[0] * h[0] + n[1] * h[1] + n[2] * h[2]);
+        out.push(Face { pts: f.iter().map(|q| [q[0], q[1]]).collect(), lit, spec, cx, cy });
+    }
+    out
+}
+
+fn hull_of(pts: &[[f64; 2]]) -> Vec<[f64; 2]> {
+    let mut pp = pts.to_vec();
+    pp.sort_by(|a, b| {
+        let d = a[0] - b[0];
+        let d = if d != 0.0 { d } else { a[1] - b[1] };
+        d.partial_cmp(&0.0).unwrap()
+    });
+    let cross = |o: [f64; 2], a: [f64; 2], b: [f64; 2]| (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]);
+    let mut lo: Vec<[f64; 2]> = Vec::new();
+    let mut hi: Vec<[f64; 2]> = Vec::new();
+    for &q in &pp {
+        while lo.len() >= 2 && cross(lo[lo.len() - 2], lo[lo.len() - 1], q) <= 0.0 {
+            lo.pop();
+        }
+        lo.push(q);
+    }
+    pp.reverse();
+    for &q in &pp {
+        while hi.len() >= 2 && cross(hi[hi.len() - 2], hi[hi.len() - 1], q) <= 0.0 {
+            hi.pop();
+        }
+        hi.push(q);
+    }
+    lo.pop();
+    hi.pop();
+    lo.extend(hi);
+    lo
+}
+
+pub fn draw_back(p: &mut Painter, t: f64, o: &Opts) {
+    let c = fit(&o.ramp("palette"), 8);
+    let ph = t / D;
+    let bob = js::sin(TAU * ph) * 2.5;
+    let y = -o.num("height") + bob;
+    let s = 1.0 - bob / 12.0;
+    let rx = 11.0 * s;
+    let mut x = (-rx).floor();
+    while x <= rx {
+        let f = 1.0 - js::pow(x / rx, 2.0);
+        p.blend(x + 0.5, 0.0, c[0], 0.65 * f);
+        if x.abs() < rx * 0.6 {
+            p.blend(x + 0.5, 1.0, c[0], 0.4 * f);
+        }
+        x += 1.0;
+    }
+    p.glow(0.0, -1.0, 24.0, c[4], 0.2 + 0.05 * js::sin(TAU * ph * 2.0));
+    motes(p, &c, t, o, y, false);
+}
+
+fn motes(p: &mut Painter, c: &[u32], t: f64, o: &Opts, y0: f64, front: bool) {
+    cycle(t, D, 16, o.num("seed"), |g: &Rng| g.range(1.6, 2.6), |age, life, r, i| {
+        let th = r.range(0.0, TAU) + age * r.range(1.6, 2.6);
+        let rr = r.range(14.0, 22.0);
+        let y = y0 + r.range(-14.0, 12.0) - age * r.range(3.0, 7.0);
+        let s = js::sin(th);
+        let k = age / life;
+        if (s >= 0.0) != front {
+            return;
+        }
+        let x = js::cos(th) * rr;
+        let yy = y + s * rr * 0.3;
+        let a = js::min(1.0, age / 0.2) * (if k > 0.75 { (1.0 - k) / 0.25 } else { 1.0 });
+        if front {
+            p.dot(x, yy, if i % 4 == 0 { WHITE } else { c[6] }, a);
+            if i % 4 == 0 {
+                for [dx, dy] in [[1.0, 0.0], [-1.0, 0.0], [0.0, 1.0], [0.0, -1.0]] {
+                    p.dot(x + dx, yy + dy, c[5], a);
+                }
+            }
+            p.glow(x, yy, 4.0, c[5], 0.3 * a);
+        } else {
+            p.dot(x, yy, c[4], a * 0.9);
+        }
+    });
+}
+
+pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
+    let c = fit(&o.ramp("palette"), 8);
+    let ph = t / D;
+    let bob = js::sin(TAU * ph) * 2.5;
+    let y0 = -o.num("height") + bob;
+    let r = 8.0;
+    p.glow(0.0, y0, 34.0, c[3], 0.26);
+    p.glow(0.0, y0, 14.0, c[5], 0.18 + 0.08 * js::sin(TAU * ph * 3.0));
+    let faces = crystal_faces((TAU / 6.0) * ph, r);
+    let all: Vec<[f64; 2]> = faces.iter().flat_map(|f| f.pts.iter().copied()).collect();
+    let hull = hull_of(&all);
+    let (mut mx, mut my) = (0.0, 0.0);
+    for &[x, y] in &hull {
+        mx += x;
+        my += y;
+    }
+    mx /= hull.len() as f64;
+    my /= hull.len() as f64;
+    let rimp: Vec<[f64; 2]> = hull
+        .iter()
+        .map(|&[x, y]| {
+            let h = js::hypot(x - mx, y - my);
+            let d = if h != 0.0 && !h.is_nan() { h } else { 1.0 };
+            [x + ((x - mx) / d) * 1.2, y + y0 + ((y - my) / d) * 1.2]
+        })
+        .collect();
+    p.poly(&rimp, c[1], 1.0);
+    for f in &faces {
+        let col = if f.spec > 0.985 { WHITE } else { c[clamp(js::round(1.0 + js::pow(f.lit, 1.4) * 6.6), 1.0, 7.0) as usize] };
+        let pts: Vec<[f64; 2]> = f.pts.iter().map(|&[x, y]| [x, y + y0]).collect();
+        p.poly(&pts, col, 1.0);
+    }
+    for f in &faces {
+        for i in 0..f.pts.len() {
+            let [x0, yy0] = f.pts[i];
+            let [x1, yy1] = f.pts[(i + 1) % f.pts.len()];
+            p.line(x0, yy0 + y0, x1, yy1 + y0, if f.lit > 0.6 { c[7] } else if f.lit > 0.3 { c[6] } else { c[4] }, 1.0);
+        }
+    }
+    for f in &faces {
+        if f.spec > 0.96 {
+            sparkle(p, f.cx, f.cy + y0, js::round(2.0 + (f.spec - 0.96) * 150.0), c[6], c[4], 0.5);
+        }
+    }
+    let g = (ph * 2.0) % 1.0;
+    if g < 0.12 {
+        sparkle(p, 0.0, y0 - r * 2.2 * js::cos(TIP), js::round(5.0 * js::sin((g / 0.12) * PI)), c[6], c[4], 0.6);
+    }
+    motes(p, &c, t, o, y0, true);
+}

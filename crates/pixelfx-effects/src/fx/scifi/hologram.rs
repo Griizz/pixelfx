@@ -1,0 +1,271 @@
+use pixelfx::core::js;
+use pixelfx::core::*;
+
+const D: f64 = 4.0;
+
+pub static EFFECT: Effect = Effect {
+    meta: Meta {
+        name: "Hologram",
+        desc: "A floor projector throws a cone of light holding a turning wireframe model: scanlines roll through it, a data ring circles it, and it flickers, tears and jitters.",
+        tags: &["scifi", "hologram", "projector", "wireframe", "display", "glitch", "ground", "loop"],
+        size: [112.0, 104.0],
+        origin: [56.0, 92.0],
+        duration: D,
+        loop_: true,
+        fps: 30.0,
+        bg: "ground",
+        options: r##"{
+            "palette": ["#050c1e", "#0a1f48", "#123b80", "#1d64b8", "#2e98e8", "#6cd0ff", "#c8f0ff", "#ffffff"],
+            "metal": ["#0e0d14", "#1e1c27", "#312e3e", "#4b4759", "#6f6a82", "#9d98b0"],
+            "split": "#ff4fd8",
+            "seed": 21
+        }"##,
+        ..Meta::DEFAULT
+    },
+    draw: Some(draw),
+    ..Effect::EMPTY
+};
+
+const OY: f64 = -50.0;
+const RAD: f64 = 16.0;
+const LENS: f64 = -6.0;
+// when it glitches: [start, length, how hard]
+const GLITCHES: [[f64; 3]; 3] = [[0.92, 0.12, 1.0], [2.55, 0.2, 1.4], [3.42, 0.06, 0.7]];
+
+// the model: a tall six-sided crystal, a point at each end and a ring of six round its waist
+fn verts() -> Vec<[f64; 3]> {
+    let mut v = vec![[0.0, 1.45, 0.0], [0.0, -1.45, 0.0]];
+    for i in 0..6 {
+        let a = (i as f64 / 6.0) * TAU;
+        v.push([js::cos(a) * 0.9, 0.12, js::sin(a) * 0.9]);
+    }
+    v
+}
+fn faces() -> Vec<[usize; 3]> {
+    let mut f = Vec::new();
+    for i in 0..6 {
+        f.push([0, 2 + i, 2 + ((i + 1) % 6)]);
+        f.push([1, 2 + ((i + 1) % 6), 2 + i]);
+    }
+    f
+}
+fn edges() -> Vec<[usize; 2]> {
+    let mut e = Vec::new();
+    for i in 0..6 {
+        e.push([0, 2 + i]);
+        e.push([1, 2 + i]);
+        e.push([2 + i, 2 + ((i + 1) % 6)]);
+    }
+    e
+}
+
+// every pixel of the hologram goes through here: interlaced, torn, split
+struct Put {
+    flick: bool,
+    tears: Vec<[f64; 3]>,
+    split: u32,
+}
+impl Put {
+    fn tear_at(&self, y: f64) -> f64 {
+        for t in &self.tears {
+            if y >= t[0] && y < t[0] + t[1] {
+                return t[2];
+            }
+        }
+        0.0
+    }
+    /// `put(x, y, c, a = 1)`
+    fn put(&self, p: &mut Painter, x: f64, y: f64, c: u32, a: f64) {
+        let yy = y.floor();
+        if self.flick && (js::i32(yy) & 1) != 0 {
+            return;
+        }
+        let dx = self.tear_at(yy);
+        if dx != 0.0 && !dx.is_nan() {
+            p.dot(x + dx, y, self.split, a * 0.8);
+            p.dot(x + dx + js::sign(dx), y, c, a);
+            return;
+        }
+        p.dot(x, y, c, a);
+    }
+}
+
+pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
+    let c = fit(&o.ramp("palette"), 8);
+    let h = fit(&o.ramp("metal"), 6);
+    let s = o.num("seed");
+    let ph = t / D;
+    let frame = (t * 30.0).floor();
+    let gl = GLITCHES.iter().fold(0.0, |m, &[g0, len, k]| if t >= g0 && t < g0 + len { js::max(m, k) } else { m });
+    let flick = gl > 0.0 && rand!(s, frame) < 0.5;
+    // where it sits: a slow bob, a jolt when it glitches
+    let cx = if gl != 0.0 { (if rand!(s, frame, 2) < 0.5 { -2.0 } else { 2.0 }) * gl } else { 0.0 };
+    let cy = OY + 1.5 * js::sin(TAU * ph * 2.0);
+    // the tears this frame: bands of rows knocked sideways
+    let mut tears = Vec::new();
+    if gl != 0.0 {
+        for i in 0..2 {
+            let i = i as f64;
+            tears.push([(cy - RAD + rand!(s, frame, i) * RAD * 2.0).floor(), 2.0 + (rand!(s, frame, i, 1) * 4.0).floor(), js::round((rand!(s, frame, i, 2) - 0.5) * 10.0 * gl)]);
+        }
+    }
+    let pu = Put { flick, tears, split: o.color("split") };
+
+    // the projector: a steel drum on the floor with a lens on top and lights round it
+    p.shade(-16.0, -8.0, 16.0, 2.0, |x, y, out| {
+        let top = js::pow(x / 15.0, 2.0) + js::pow((y + 5.0) / 3.0, 2.0) <= 1.0;
+        let side = x.abs() <= 15.0 && y > -5.0 && y <= 0.0;
+        if !top && !side {
+            return 0;
+        }
+        if top {
+            out.c = if js::pow(x / 15.0, 2.0) + js::pow((y + 5.0) / 3.0, 2.0) > 0.8 {
+                h[0]
+            } else if y < -6.0 {
+                h[5]
+            } else {
+                h[3]
+            };
+        } else {
+            out.c = if x.abs() > 14.0 || y == 0.0 {
+                h[0]
+            } else if y == -4.0 {
+                h[4]
+            } else if x < -6.0 {
+                h[3]
+            } else if x > 6.0 {
+                h[1]
+            } else {
+                h[2]
+            };
+        }
+        0
+    });
+    p.ellipse(0.0, LENS + 0.5, 5.5, 1.6, |d: f64, _: f64| if d < 0.4 { WHITE } else if d < 0.8 { c[6] } else { c[4] }, 1.0);
+    for i in 0..4 {
+        let fi = i as f64;
+        let k = 0.5 + 0.5 * js::cos(TAU * (2.0 * ph - fi / 4.0));
+        p.px(-9.0 + fi * 6.0, -2.0, if k > 0.7 { c[6] } else { c[3] });
+    }
+    // the cone of light up to the model: thin, fading as it rises, scanlines climbing it
+    let top = cy + RAD * 1.3;
+    let mut y = top.ceil();
+    while y < LENS {
+        let v = (y - LENS) / (top - LENS);
+        let w = lerp(4.0, RAD + 4.0, v);
+        let line_on = (((y + t * 24.0) % 5.0) + 5.0) % 5.0 < 1.0;
+        let mut x = (-w).floor();
+        while x <= w.ceil() {
+            let q = (x + 0.5).abs() / w;
+            if q <= 1.0 {
+                if q > 1.0 - 1.0 / w {
+                    pu.put(p, x, y, if v < 0.5 { c[5] } else { c[4] }, 1.0);
+                } else {
+                    p.blend(x + 0.5, y + 0.5, if line_on { c[5] } else { c[4] }, (0.05 + 0.12 * (1.0 - v)) * (1.0 - 0.6 * q * q) + if line_on { 0.06 } else { 0.0 });
+                }
+            }
+            x += 1.0;
+        }
+        y += 1.0;
+    }
+    p.glow(0.0, LENS, 12.0, c[5], 0.6);
+    // the stage the model stands on: a thin ring where the cone ends
+    for i in 0..56 {
+        let a = (i as f64 / 56.0) * TAU - ph * TAU;
+        let x = js::cos(a) * (RAD + 4.0);
+        let y = top + js::sin(a) * 3.0;
+        if i % 7 < 5 {
+            pu.put(p, x, y, if js::sin(a) > 0.0 { c[6] } else { c[4] }, if js::sin(a) > 0.0 { 1.0 } else { 0.7 });
+        }
+    }
+    p.glow_line(-RAD - 4.0, top, RAD + 4.0, top, 4.0, c[4], 0.2);
+    // data bits rising through the cone
+    cycle(t, D, 18, s + 1.0, |r: &Rng| r.range(0.8, 1.4), |age, life, r, _| {
+        let k = age / life;
+        let y = lerp(LENS - 2.0, top, k);
+        let w = lerp(4.0, RAD + 2.0, k);
+        let x = r.range(-0.8, 0.8) * w;
+        let col = if r.chance(0.3) { WHITE } else { c[5] };
+        pu.put(p, x, y, col, js::min(1.0, (1.0 - k) * 2.0));
+    });
+
+    // the model: turning once a loop, tilted toward us
+    let spin = TAU * ph;
+    let tilt = 0.32;
+    let p3: Vec<[f64; 3]> = verts()
+        .iter()
+        .map(|&[x, y, z]| {
+            let x1 = x * js::cos(spin) + z * js::sin(spin);
+            let z1 = -x * js::sin(spin) + z * js::cos(spin);
+            let y2 = y * js::cos(tilt) - z1 * js::sin(tilt);
+            let z2 = y * js::sin(tilt) + z1 * js::cos(tilt);
+            [cx + x1 * RAD, cy - y2 * RAD, z2]
+        })
+        .collect();
+    // a scan bar climbing through it, twice a loop
+    let scan_y = lerp(cy + RAD * 1.5, cy - RAD * 1.5, ((ph * 2.0) % 1.0) / 0.8);
+    // the faces that face us, filled with scanlines
+    for fc in faces() {
+        let (a, b, cc) = (p3[fc[0]], p3[fc[1]], p3[fc[2]]);
+        let nz = (b[0] - a[0]) * (cc[1] - a[1]) - (b[1] - a[1]) * (cc[0] - a[0]);
+        if nz >= 0.0 {
+            continue;
+        }
+        let shade = clamp01(0.3 + 0.7 * ((a[2] + b[2] + cc[2]) / 3.0 + 0.5));
+        p.poly(
+            &[[a[0], a[1]], [b[0], b[1]], [cc[0], cc[1]]],
+            |_x: f64, y: f64| if (y - scan_y).abs() < 2.0 { c[6] } else if shade > 0.6 { c[4] } else { c[3] },
+            |_x: f64, y: f64| {
+                let yy = y.floor();
+                if (yy % 3.0 == 0.0 && !(flick && (js::i32(yy) & 1) != 0)) || (y - scan_y).abs() < 1.5 {
+                    1.0
+                } else {
+                    0.0
+                }
+            },
+        );
+    }
+    // the edges: the far ones dim, the near ones bright, hot where the scan bar crosses them
+    let mut es: Vec<([f64; 3], [f64; 3], f64)> = edges().iter().map(|&[i, j]| (p3[i], p3[j], (p3[i][2] + p3[j][2]) / 2.0)).collect();
+    es.sort_by(|a, b| (a.2 - b.2).partial_cmp(&0.0).unwrap_or(std::cmp::Ordering::Equal));
+    for (a, b, z) in es {
+        let l = js::hypot(b[0] - a[0], b[1] - a[1]);
+        let mut d = 0.0;
+        while d <= l {
+            let x = lerp(a[0], b[0], d / l);
+            let y = lerp(a[1], b[1], d / l);
+            let hot = (y - scan_y).abs() < 1.5;
+            if z < -0.15 {
+                pu.put(p, x, y, if hot { c[5] } else { c[3] }, 0.7);
+            } else {
+                pu.put(p, x, y, if hot { WHITE } else if z > 0.4 { c[6] } else { c[5] }, 1.0);
+            }
+            d += 0.5;
+        }
+    }
+    for &[x, y, z] in &p3 {
+        if z < -0.15 {
+            continue;
+        }
+        pu.put(p, x, y, WHITE, 1.0);
+        p.glow(x, y, 4.0, c[5], 0.3);
+    }
+    // a dashed data ring round its waist, its far half behind
+    for i in 0..64 {
+        let a = (i as f64 / 64.0) * TAU + ph * TAU * 2.0;
+        let x = cx + js::cos(a) * (RAD + 9.0);
+        let y = cy + 3.0 + js::sin(a) * 4.0;
+        if (i / 3) % 3 == 2 {
+            continue;
+        }
+        pu.put(p, x, y, if js::sin(a) > 0.0 { if i % 9 == 0 { WHITE } else { c[5] } } else { c[3] }, if js::sin(a) > 0.0 { 1.0 } else { 0.6 });
+    }
+    // light: the model glows, the scan bar glows, a flicker drops the light too
+    let lk = if flick { 0.5 } else { 1.0 };
+    p.glow(cx, cy, RAD * 2.2, c[4], 0.36 * lk);
+    p.glow(cx, cy - RAD * 0.6, RAD, c[5], 0.15 * lk);
+    if (scan_y - cy).abs() < RAD * 1.4 {
+        p.glow_line(cx - RAD, scan_y, cx + RAD, scan_y, 5.0, c[5], 0.3 * lk);
+    }
+    p.glow(0.0, -2.0, 22.0, c[4], 0.2);
+}

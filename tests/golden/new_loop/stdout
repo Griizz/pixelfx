@@ -1,3 +1,0 @@
-wrote <ROOT>/src/fx/arcane/test-loop.js
-next: node tools/render.mjs arcane/test-loop   then look at records/arcane/test-loop/contact.png
-a character in it? give it an act: see "Acts" in docs/AUTHORING.md, then node tools/act.mjs arcane/test-loop

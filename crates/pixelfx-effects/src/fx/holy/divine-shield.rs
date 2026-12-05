@@ -1,0 +1,240 @@
+use super::lib_::{oval, shape_of};
+use pixelfx::core::js;
+use pixelfx::core::*;
+use std::collections::HashMap;
+
+pub static EFFECT: Effect = Effect {
+    meta: Meta {
+        name: "Divine shield",
+        desc: "A bubble of gold light round the character: a bright rim and a thin gold film, meridians turning like a slow globe, a sheen sweeping across and sparkles winking on it.",
+        tags: &["holy", "shield", "bubble", "barrier", "buff", "character", "loop"],
+        size: [88.0, 84.0],
+        origin: [44.0, 68.0],
+        duration: D,
+        loop_: true,
+        fps: 30.0,
+        bg: "ground",
+        actor: 2,
+        // palette: GOLD
+        options: r##"{ "palette": ["#3b1d2a", "#7a3a2c", "#c4652e", "#f0a040", "#ffd25e", "#fff0a0", "#fffbe0", "#ffffff"], "radius": 29, "seed": 8 }"##,
+        layers: &[Layer::Back, Layer::Base, Layer::Light],
+        ..Meta::DEFAULT
+    },
+    draw: Some(draw),
+    draw_back: Some(draw_back),
+    act: Some(act),
+    ..Effect::EMPTY
+};
+
+pub fn act() -> Act {
+    let brace = pose! { turn: 0.7, crouch: 3, lean: 1, fx: 5, fy: -33, bx: 10, by: -20, ffx: 4, fbx: -2 };
+    Act {
+        on_body: true,
+        poses: Some(vec![
+            key(0.0, brace.clone()),
+            key(0.6, pose! { ..brace, crouch: 4 }),
+            key(1.2, pose! { ..brace, fy: -35, crouch: 3 }),
+            key(1.8, pose! { ..brace, crouch: 4 }),
+            key(2.4, brace),
+        ]),
+        ..Act::DEFAULT
+    }
+}
+
+const D: f64 = 2.4;
+const CY: f64 = -22.0;
+const TILT: f64 = 0.34;
+const N: f64 = 4.0;
+const FLOOR_SY: f64 = 0.26;
+
+// a point of the sphere (lat, lon) seen from a little above: screen x, y and depth z (> 0 faces us)
+fn on_sphere(r: f64, lat: f64, lon: f64) -> [f64; 3] {
+    let x = r * js::cos(lat) * js::sin(lon);
+    let y = r * js::sin(lat);
+    let z = r * js::cos(lat) * js::cos(lon);
+    [x, CY - (y * js::cos(TILT) - z * js::sin(TILT)), y * js::sin(TILT) + z * js::cos(TILT)]
+}
+
+// the sheen: a diagonal band crossing the bubble once a loop, then a rest
+fn sheen(t: f64, tt: f64) -> f64 {
+    -1.7 + 3.4 * clamp01(((t / tt) % 1.0) / 0.55)
+}
+
+fn lattice(p: &mut Painter, t: f64, o: &Opts, back: bool) {
+    let c = fit(&o.ramp("palette"), 8);
+    let r = o.num("radius");
+    let phi = (t / D) * (PI / N);
+    let sw = sheen(t, D);
+    // a JS Map: insertion order, set on an existing key keeps its place
+    let mut index: HashMap<i64, usize> = HashMap::new();
+    let mut seen: Vec<[f64; 4]> = Vec::new();
+    let mut dot = |[x, y, z]: [f64; 3]| {
+        if (z < 0.0) != back {
+            return;
+        }
+        let key = (x.floor() * 1000.0 + y.floor()) as i64;
+        let f = z.abs() / r;
+        let q = (x - (y - CY)) / (r * 1.414);
+        let hot = if (q - sw).abs() < 0.12 { 1.0 } else { 0.0 };
+        match index.get(&key) {
+            Some(&i) => {
+                let v = seen[i];
+                if f < v[2] {
+                    seen[i] = [x, y, f, if hot != 0.0 { hot } else { v[3] }];
+                }
+            }
+            None => {
+                index.insert(key, seen.len());
+                seen.push([x, y, f, hot]);
+            }
+        }
+    };
+    // meridians, turning
+    for k in 0..(2.0 * N) as usize {
+        let lon = phi + (k as f64 * PI) / N;
+        let mut lat = -PI / 2.0;
+        while lat <= PI / 2.0 {
+            dot(on_sphere(r, lat, lon));
+            lat += 0.7 / r;
+        }
+    }
+    // the equator
+    let mut lon = 0.0;
+    while lon < TAU {
+        dot(on_sphere(r, 0.0, lon));
+        lon += 0.7 / r;
+    }
+    for [x, y, f, hot] in seen {
+        if back {
+            p.blend(x, y, c[4], 0.32);
+        } else if hot != 0.0 {
+            p.px(x, y, WHITE);
+        } else if f < 0.4 {
+            p.px(x, y, c[6]);
+        } else {
+            p.blend(x, y, if f < 0.7 { c[6] } else { c[5] }, if f < 0.7 { 0.8 } else { 0.55 });
+        }
+    }
+}
+
+fn film(p: &mut Painter, t: f64, o: &Opts, back: bool) {
+    let c = fit(&o.ramp("palette"), 8);
+    let r = o.num("radius");
+    let sw = sheen(t, D);
+    p.each(-r - 1.0, CY - r - 1.0, r + 1.0, CY + r + 1.0, |p, x, y, sx, sy| {
+        let d = js::hypot(x, y - CY) / r;
+        if d >= 1.0 {
+            return;
+        }
+        let q = (x - (y - CY)) / (r * 1.414);
+        let hot = js::max(0.0, 1.0 - (q - sw).abs() / 0.22);
+        let a = (if back { 0.07 } else { 0.03 }) + 0.26 * js::pow(d, 6.0) + 0.2 * hot * (if back { 0.3 } else { 1.0 });
+        p.blend_px(sx, sy, if hot > 0.5 && !back { c[6] } else { c[5] }, a);
+    });
+}
+
+pub fn draw_back(p: &mut Painter, t: f64, o: &Opts) {
+    let c = fit(&o.ramp("palette"), 8);
+    let r = o.num("radius");
+    let rf = (r * r - CY * CY).sqrt();
+    film(p, t, o, true);
+    lattice(p, t, o, true);
+    // where it meets the floor: the far half of a bright seal
+    oval(p, 0.0, 0.0, rf, rf * FLOOR_SY, c[5], 0.8, Some(&|g: f64| js::sin(g) < 0.0));
+    p.glow(0.0, CY, r * 1.1, c[4], 0.14);
+}
+
+pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
+    let c = fit(&o.ramp("palette"), 8);
+    let r = o.num("radius");
+    let seed = o.num("seed");
+    let rf = (r * r - CY * CY).sqrt();
+    // the bubble lights the character from all round
+    if let Some(a) = o.actor() {
+        for [x, y] in shape_of(a).out {
+            p.light(x, y, c[5], 0.3);
+        }
+    }
+    film(p, t, o, false);
+    lattice(p, t, o, false);
+    // the rim
+    let sw = sheen(t, D);
+    let n = (r * TAU * 1.4).ceil();
+    let mut j = 0.0;
+    while j < n {
+        let g = (j / n) * TAU;
+        let x = js::cos(g) * r;
+        let y = CY + js::sin(g) * r;
+        let q = (x - (y - CY)) / (r * 1.414);
+        let lit = js::cos(g + 2.36);
+        let hot = (q - sw).abs() < 0.15;
+        p.dot(x, y, if hot || lit > 0.75 { WHITE } else if lit > -0.2 { c[6] } else { c[5] }, 1.0);
+        p.dot(js::cos(g) * (r - 1.0), CY + js::sin(g) * (r - 1.0), c[4], 0.35 + 0.3 * lit);
+        j += 1.0;
+    }
+    p.glow_ring(0.0, CY, r, 6.0, c[4], 0.32);
+    // where the meridians cross the equator the lattice catches the light
+    let phi = (t / D) * (PI / N);
+    for k in 0..(2.0 * N) as usize {
+        let [x, y, z] = on_sphere(r, 0.0, phi + (k as f64 * PI) / N);
+        if z < r * 0.15 {
+            continue;
+        }
+        p.px(x, y, WHITE);
+        if z > r * 0.45 {
+            for [dx, dy] in [[1.0, 0.0], [-1.0, 0.0], [0.0, 1.0], [0.0, -1.0]] {
+                p.blend(x + dx, y + dy, c[6], 0.7);
+            }
+        }
+        p.glow(x, y, 4.0, c[5], 0.3);
+    }
+    let [px0, py0, _] = on_sphere(r, PI / 2.0, 0.0);
+    sparkle(p, px0, py0, 2.0 + js::round(1.5 + 1.5 * js::sin((t / D) * TAU * 2.0)), WHITE, c[6], 0.45);
+    // two glints chase each other round the rim
+    for off in [0.0, PI] {
+        let g = (t / D) * TAU + off + 0.8;
+        sparkle(p, js::cos(g) * r, CY + js::sin(g) * r, 2.0, WHITE, c[6], 0.4);
+    }
+    // a bubble's shine
+    let mut g = 3.55;
+    while g < 4.2 {
+        p.px(js::cos(g) * r * 0.74, CY + js::sin(g) * r * 0.74, if g > 3.7 && g < 4.05 { WHITE } else { c[6] });
+        g += 0.04;
+    }
+    p.px(js::cos(3.4) * r * 0.62, CY + js::sin(3.4) * r * 0.62, WHITE);
+    let mut g = 0.45;
+    while g < 0.8 {
+        p.dot(js::cos(g) * r * 0.8, CY + js::sin(g) * r * 0.8, c[5], 0.6);
+        g += 0.05;
+    }
+    // the near half of the floor seal and a pool of light
+    p.on(Layer::Back);
+    oval(p, 0.0, 0.0, rf, rf * FLOOR_SY, |g: f64| if js::sin(g) > 0.6 { WHITE } else { c[6] }, 1.0, Some(&|g: f64| js::sin(g) >= 0.0));
+    for i in -2..=2 {
+        p.glow(i as f64 * rf * 0.5, 0.0, 12.0, c[4], 0.18);
+    }
+    // sparkles winking on its skin as it turns, motes rising inside
+    p.on(Layer::Base);
+    cycle(t, D, 9, seed, |g: &Rng| g.range(0.35, 0.6), |age, life, rr, _| {
+        let lat = rr.range(-1.2, 1.3);
+        let lon = rr.range(0.0, TAU) + phi;
+        let [x, y, z] = on_sphere(r, lat, lon);
+        let k = js::sin((age / life) * PI);
+        if z < 0.0 {
+            return;
+        }
+        let arm = 1.0 + 2.5 * k * rr.range(0.6, 1.0);
+        sparkle(p, x, y, arm, WHITE, c[6], 0.45 * k);
+    });
+    cycle(t, D, 12, seed + 1.0, |g: &Rng| g.range(1.2, 2.2), |age, life, rr, _| {
+        let x0 = rr.range(-0.7, 0.7) * r;
+        let u = age / life;
+        let x = x0 + js::sin(u * 6.0 + rr.range(0.0, 6.0)) * 2.0;
+        let y = CY + r * 0.75 - u * r * 1.4;
+        if js::hypot(x, y - CY) > r - 2.0 {
+            return;
+        }
+        p.dot(x, y, if u < 0.5 { c[6] } else { c[5] }, js::sin(u * PI));
+        p.light(x, y, c[5], 0.4 * js::sin(u * PI));
+    });
+}

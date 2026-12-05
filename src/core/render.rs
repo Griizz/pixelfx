@@ -96,7 +96,7 @@ pub fn frame_count(meta: &Meta, fps: f64) -> usize {
 }
 
 /// A live instance of the effect at its origin, with the seed, options and actor of `opts`.
-pub(super) fn instance(effect: &'static Effect, opts: &RenderOpts) -> FxInstance {
+pub fn instance(effect: &'static Effect, opts: &RenderOpts) -> FxInstance {
     let [ox, oy] = effect.meta.origin;
     let mut o = Opts::new();
     o.set("x", ox).set("y", oy);

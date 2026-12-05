@@ -1,0 +1,322 @@
+use super::lib_::{color_at, eyes, shape, travel, v8_sort};
+use pixelfx::core::js;
+use pixelfx::core::*;
+
+const D: f64 = 2.0;
+
+pub static EFFECT: Effect = Effect {
+    meta: Meta {
+        name: "Frozen",
+        desc: "Chilled to the bone: frost ferns creep over the body, icicles hang from chin and hands and drip, breath steams, snow settles, a shiver every second, frost spreads underfoot.",
+        tags: &["status", "ice", "freeze", "frozen", "cold", "chill", "debuff", "loop"],
+        size: [72.0, 64.0],
+        origin: [36.0, 54.0],
+        duration: D,
+        loop_: true,
+        fps: 30.0,
+        bg: "ground",
+        actor: 2,
+        options: r##"{ "palette": ["#151a3d", "#212f6b", "#2c58aa", "#3a8bd8", "#62c8f4", "#a6ecff", "#dcfbff", "#ffffff"], "seed": 4 }"##,
+        layers: &[Layer::Back, Layer::Base, Layer::Front, Layer::Light],
+        ..Meta::DEFAULT
+    },
+    draw: Some(draw),
+    draw_back: Some(draw_back),
+    act: Some(act),
+    actor_alpha: Some(actor_alpha),
+    ..Effect::EMPTY
+};
+
+pub fn act() -> Act {
+    let stiff = pose! { turn: 0.9, crouch: 1, fx: -6, fy: -15, bx: 7, by: -15, ffx: -2, fbx: 3 };
+    Act {
+        on_body: true,
+        poses: Some(vec![
+            key(0.0, pose! { ..stiff, crouch: 2 }),
+            key(0.22, stiff.clone()),
+            key(1.0, stiff.clone()),
+            key_how(1.0, pose! { ..stiff, crouch: 2 }, "snap"),
+            key(1.22, stiff.clone()),
+            key(2.0, pose! { ..stiff, crouch: 2 }),
+        ]),
+        ..Act::DEFAULT
+    }
+}
+
+const SHIVER: f64 = 1.0;
+fn since(t: f64) -> f64 {
+    ((t % SHIVER) + SHIVER) % SHIVER
+}
+/// The effect draws the whole (chilled, shivering) body, so the stand-in is hidden throughout.
+pub fn actor_alpha(_t: f64, _o: &Opts) -> f64 {
+    0.0
+}
+fn shake(t: f64) -> f64 {
+    if since(t) < 0.22 {
+        if (t * 50.0).floor() % 2.0 != 0.0 {
+            1.0
+        } else {
+            -1.0
+        }
+    } else {
+        0.0
+    }
+}
+
+struct Icicle {
+    x: f64,
+    y: f64,
+    len: f64,
+    phase: f64,
+    period: f64,
+}
+struct Plan {
+    ferns: Vec<[f64; 3]>,
+    icicles: Vec<Icicle>,
+    snow: Vec<[f64; 3]>,
+    mouth: [f64; 2],
+}
+
+// worked out once per character (JS caches it per mask and seed)
+fn plan(a: &Actor, seed: f64) -> Plan {
+    let s = shape(a);
+    let (h, w) = (s.h, s.w);
+    let r = Rng::new(seed * 11.0 + 1.0);
+    // ferns: a stem walking in from an edge with fronds branching off it at alternate sides
+    let mut ferns = Vec::new();
+    let mut roots: Vec<[f64; 3]> = s.side.iter().filter(|p| p[1] > h * 0.2 && p[1] < h * 0.85).copied().collect();
+    v8_sort(&mut roots, |_, _| r.next() - 0.5);
+    roots.truncate(6);
+    for (i, &[x0, y0, dir]) in roots.iter().enumerate() {
+        let i = i as f64;
+        let mut x = x0;
+        let mut y = y0;
+        let mut ang = if dir < 0.0 { -0.5 } else { PI + 0.5 };
+        ang += r.range(-0.4, 0.4);
+        for st in 0..9 {
+            let sf = st as f64;
+            x += js::cos(ang) * 1.1;
+            y += js::sin(ang) * 1.1;
+            let px = js::round(x);
+            let py = js::round(y);
+            if !s.on(px, py) {
+                break;
+            }
+            ferns.push([px, py, sf / 9.0, i]);
+            if st % 2 == 1 {
+                for side in [-1.0, 1.0] {
+                    let ba = ang + side * 1.05;
+                    let l = 1.0 + js::round(r.range(0.0, 2.0) * (1.0 - sf / 9.0));
+                    let mut k = 1.0;
+                    while k <= l {
+                        let bx = js::round(x + js::cos(ba) * k);
+                        let by = js::round(y + js::sin(ba) * k);
+                        if s.on(bx, by) {
+                            ferns.push([bx, by, (sf + k * 0.6) / 9.0, i]);
+                        }
+                        k += 1.0;
+                    }
+                }
+            }
+            ang += r.range(-0.25, 0.25);
+        }
+    }
+    // icicles under the hair tips, the jaw and the hands: bottom edges with clear space under them
+    let clear = |x: f64, y: f64| {
+        let mut n = 0.0;
+        while n < 7.0 && y + 1.0 + n < h && !s.on(x, y + 1.0 + n) {
+            n += 1.0;
+        }
+        n
+    };
+    let hangs: Vec<[f64; 3]> = s
+        .body
+        .iter()
+        .filter(|&&[x, y]| !s.on(x, y + 1.0) && s.on(x, y - 1.0) && y < h * 0.72 && y > 4.0)
+        .map(|&[x, y]| [x, y, clear(x, y)])
+        .filter(|p| p[2] >= 4.0)
+        .collect();
+    let best = |f: &dyn Fn(f64, f64) -> bool, asc: bool| -> Option<[f64; 3]> {
+        let mut l: Vec<[f64; 3]> = hangs.iter().filter(|p| f(p[0], p[1])).copied().collect();
+        l.sort_by(|p, q| (if asc { p[0] - q[0] } else { q[0] - p[0] }).partial_cmp(&0.0).unwrap());
+        l.first().copied()
+    };
+    let picks = [
+        best(&|_, y| y < h * 0.36, true),
+        best(&|_, y| y < h * 0.36, false),
+        best(&|x, y| y >= h * 0.36 && y < h * 0.5 && x < w / 2.0, false),
+        best(&|x, y| y >= h * 0.36 && y < h * 0.5 && x >= w / 2.0, true),
+        best(&|x, y| y >= h * 0.5 && x < w / 2.0, true),
+        best(&|x, y| y >= h * 0.5 && x >= w / 2.0, false),
+    ];
+    let icicles = picks
+        .iter()
+        .flatten()
+        .enumerate()
+        .map(|(i, &[x, y, c])| {
+            let len = js::min(c - 1.0, r.range(3.0, 5.5));
+            let phase = r.next();
+            Icicle { x, y: y + 1.0, len, phase, period: if i % 2 != 0 { 1.0 } else { 2.0 } }
+        })
+        .collect();
+    // snow ledges: the upward edges of the head and the shoulders
+    let snow = s.up.iter().filter(|p| p[1] < h * 0.6).map(|&[x, y]| [x, y, 1.0 + if rand!(x, seed, 3) < 0.45 { 1.0 } else { 0.0 }]).collect();
+    let e = eyes(a);
+    let mouth = if e.len() == 2 { [(e[0].x1 + e[1].x0 + 1.0) / 2.0, js::max(e[0].y1, e[1].y1) + 2.0] } else { [w / 2.0, h * 0.38] };
+    Plan { ferns: ferns.into_iter().map(|[x, y, u, _]| [x, y, u]).collect(), icicles, snow, mouth }
+}
+
+// frost on the floor round the feet: a white crust, a pale bloom under it, its edge creeping out and back
+fn frost(p: &mut Painter, c: &[u32], t: f64, reach: f64) {
+    let mut x = -reach.ceil() - 1.0;
+    while x <= reach + 1.0 {
+        let q = (x + 0.5).abs() / reach;
+        let h = rand!(x, 17);
+        let k = 1.0 - q * q;
+        if q <= 1.0 + h * 0.15 {
+            let tw = js::sin((t / D) * TAU * 2.0 + rand!(x, 3) * TAU) > 0.94;
+            p.px(x, 0.0, if tw || h < 0.3 { c[7] } else if q > 0.85 { c[5] } else { c[6] });
+            if h < 0.3 * k {
+                p.px(x, -1.0, c[6]);
+            }
+            let mut j = 1.0;
+            while j <= 1.0 + js::round(2.0 * k) {
+                p.dot(x, j, if j == 1.0 { c[5] } else { c[4] }, (1.05 - j / 4.0) * 0.85);
+                j += 1.0;
+            }
+        }
+        x += 1.0;
+    }
+}
+
+pub fn draw_back(p: &mut Painter, t: f64, o: &Opts) {
+    let c = fit(&o.ramp("palette"), 8);
+    let reach = 13.0 + 3.5 * js::sin((t / D) * TAU);
+    p.shade(-28.0, -3.0, 28.0, 6.0, |x, y, out| {
+        let d = js::hypot(x / 24.0, (y - 0.5) / 4.0);
+        if d < 1.0 {
+            out.l = c[4];
+            out.k = 0.24 * (1.0 - d) * (1.0 - d);
+        }
+        0
+    });
+    frost(p, &c, t, reach);
+}
+
+pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
+    let c = fit(&o.ramp("palette"), 8);
+    let a = o.actor().unwrap();
+    let s = shape(a);
+    let h = s.h;
+    let seed = o.num("seed");
+    let pl = plan(a, seed);
+    let dx = shake(t);
+    let ph = since(t);
+    let xx = |mx: f64| a.x + mx + dx;
+    let yy = |my: f64| a.y + my;
+    // the body, chilled: its colours pulled toward ice; the rim frosted and lit
+    for &[mx, my] in &s.body {
+        let col = color_at(a, mx, my);
+        let ice = c[clamp(1.0 + js::round(luma(col) * 5.6), 1.0, 7.0) as usize];
+        let rim = !s.on(mx - 1.0, my) || !s.on(mx, my - 1.0) || !s.on(mx + 1.0, my);
+        p.px(
+            xx(mx),
+            yy(my),
+            if rim && luma(col) < 0.3 {
+                if my < h * 0.5 || !s.on(mx - 1.0, my) {
+                    c[5]
+                } else {
+                    c[3]
+                }
+            } else {
+                mix(col, ice, 0.38)
+            },
+        );
+    }
+    // frost ferns creeping in from the outline; each shiver cracks most of it off and it creeps back
+    let grow = 0.2 + 0.65 * smooth(0.05, 0.95, ph);
+    for &[x, y, u] in &pl.ferns {
+        if u < grow {
+            p.px(xx(x), yy(y), if u > grow - 0.1 { WHITE } else if rand!(x, y, 5) < 0.5 { c[6] } else { c[5] });
+        }
+    }
+    // snow settled on the head and shoulders
+    for &[x, y, d] in &pl.snow {
+        p.px(xx(x), yy(y) - 1.0, c[7]);
+        if d > 1.0 {
+            p.px(xx(x), yy(y) - 2.0, if rand!(x, y, 9) < 0.5 { c[7] } else { c[6] });
+        }
+    }
+    // icicles hanging under the chin, hands and hair: they grow, a drop gathers and falls, they shrink back
+    for ic in &pl.icicles {
+        let per = ic.period;
+        let u = ((t / per + ic.phase) % 1.0 + 1.0) % 1.0;
+        let l = ic.len * (0.55 + 0.45 * smooth(0.0, 0.7, u));
+        let x = xx(ic.x);
+        let y0 = yy(ic.y);
+        let mut j = 0.0;
+        while j < l {
+            let v = j / l;
+            p.px(x, y0 + j, if v > 0.75 { WHITE } else if v < 0.3 { c[7] } else { c[6] });
+            if v < 0.5 {
+                p.px(x + 1.0, y0 + j, c[4]);
+            }
+            j += 1.0;
+        }
+        // the drop: it swells at the tip, lets go and falls to the floor
+        if u > 0.7 && u < 0.86 {
+            p.px(x, y0 + l, c[6]);
+        } else if u >= 0.86 {
+            let f = (u - 0.86) * per;
+            let y = y0 + l + 0.5 * 760.0 * f * f;
+            if y < -1.0 {
+                p.px(x, y, c[6]);
+                p.px(x, y - 1.0, c[5]);
+            }
+        }
+        p.glow(x, y0 + l * 0.6, 4.0, c[5], 0.18);
+    }
+    // breath steaming from the mouth between shivers
+    let [mx0, my0] = pl.mouth;
+    p.on(Layer::Front);
+    for i in 0..4 {
+        let i = i as f64;
+        let age = ph - 0.35 - i * 0.05;
+        if age < 0.0 || age > 0.65 {
+            continue;
+        }
+        let u = age / 0.65;
+        let x = xx(mx0) + 1.0 + travel(16.0, 0.0, 2.2, age) + i;
+        let y = yy(my0) - travel(6.0, 3.0, 1.0, age) - i * 0.5;
+        let rad = 0.8 + 2.4 * u.sqrt();
+        p.disc(x, y, rad, c[7], 0.5 * (1.0 - u) * js::min(1.0, u * 8.0));
+        p.disc(x - rad * 0.2, y - rad * 0.3, rad * 0.5, WHITE, 0.4 * (1.0 - u));
+    }
+    // snow falling and settling; flakes flung off by the shiver
+    p.on(Layer::Base);
+    cycle(t, D, 9, seed + 2.0, |r: &Rng| r.range(1.2, 1.8), |age, _life, r, _| {
+        let x0 = r.range(-14.0, 14.0);
+        let x = x0 + js::sin(age * 3.0 + r.next() * TAU) * 1.5;
+        let y = a.y - 16.0 + age * 14.0;
+        if y > a.y + 2.0 {
+            return;
+        }
+        p.dot(x, y, if r.next() < 0.5 { WHITE } else { c[6] }, js::min(1.0, age * 4.0));
+    });
+    if ph < 0.5 {
+        for i in 0..8 {
+            let side = if i % 2 != 0 { 1.0 } else { -1.0 };
+            let vx = side * (20.0 + 30.0 * rand!(i, 4));
+            let vy = -(20.0 + 30.0 * rand!(i, 5));
+            let x = side * (6.0 + 6.0 * rand!(i, 6)) + vx * ph;
+            let y = a.y + 3.0 * rand!(i, 7) + vy * ph + 0.5 * 300.0 * ph * ph;
+            p.dot(x, y, if i % 3 != 0 { c[6] } else { WHITE }, 1.2 - ph * 2.0);
+        }
+    }
+    if ph < 0.25 {
+        sparkle(p, xx(js::round(s.w * 0.3)), yy(4.0), js::round(3.0 * (1.0 - ph / 0.25)), c[6], c[5], 0.4);
+    }
+    // cold light: off the body, lifting with each shiver
+    p.glow(0.0, a.y + h * 0.45, 30.0, c[4], 0.2 + 0.12 * js::exp(-ph / 0.2));
+    p.glow(0.0, a.y + 2.0, 16.0, c[5], 0.1);
+}
