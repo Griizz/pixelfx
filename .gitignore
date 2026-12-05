@@ -1,5 +1,5 @@
-dist/
-records/
-sheets/
+/dist/
+/records/
+/sheets/
 .DS_Store
 target/

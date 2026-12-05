@@ -1,0 +1,3090 @@
+{
+ "frames": [
+  {
+   "filename": "fire-ring 0",
+   "frame": {
+    "x": 0,
+    "y": 0,
+    "w": 236,
+    "h": 140
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 236,
+    "h": 140
+   },
+   "sourceSize": {
+    "w": 236,
+    "h": 140
+   },
+   "duration": 33
+  },
+  {
+   "filename": "fire-ring 1",
+   "frame": {
+    "x": 236,
+    "y": 0,
+    "w": 236,
+    "h": 140
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 236,
+    "h": 140
+   },
+   "sourceSize": {
+    "w": 236,
+    "h": 140
+   },
+   "duration": 33
+  },
+  {
+   "filename": "fire-ring 2",
+   "frame": {
+    "x": 472,
+    "y": 0,
+    "w": 236,
+    "h": 140
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 236,
+    "h": 140
+   },
+   "sourceSize": {
+    "w": 236,
+    "h": 140
+   },
+   "duration": 33
+  },
+  {
+   "filename": "fire-ring 3",
+   "frame": {
+    "x": 708,
+    "y": 0,
+    "w": 236,
+    "h": 140
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 236,
+    "h": 140
+   },
+   "sourceSize": {
+    "w": 236,
+    "h": 140
+   },
+   "duration": 33
+  },
+  {
+   "filename": "fire-ring 4",
+   "frame": {
+    "x": 944,
+    "y": 0,
+    "w": 236,
+    "h": 140
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 236,
+    "h": 140
+   },
+   "sourceSize": {
+    "w": 236,
+    "h": 140
+   },
+   "duration": 33
+  },
+  {
+   "filename": "fire-ring 5",
+   "frame": {
+    "x": 1180,
+    "y": 0,
+    "w": 236,
+    "h": 140
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 236,
+    "h": 140
+   },
+   "sourceSize": {
+    "w": 236,
+    "h": 140
+   },
+   "duration": 33
+  },
+  {
+   "filename": "fire-ring 6",
+   "frame": {
+    "x": 1416,
+    "y": 0,
+    "w": 236,
+    "h": 140
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 236,
+    "h": 140
+   },
+   "sourceSize": {
+    "w": 236,
+    "h": 140
+   },
+   "duration": 33
+  },
+  {
+   "filename": "fire-ring 7",
+   "frame": {
+    "x": 1652,
+    "y": 0,
+    "w": 236,
+    "h": 140
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 236,
+    "h": 140
+   },
+   "sourceSize": {
+    "w": 236,
+    "h": 140
+   },
+   "duration": 33
+  },
+  {
+   "filename": "fire-ring 8",
+   "frame": {
+    "x": 1888,
+    "y": 0,
+    "w": 236,
+    "h": 140
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 236,
+    "h": 140
+   },
+   "sourceSize": {
+    "w": 236,
+    "h": 140
+   },
+   "duration": 33
+  },
+  {
+   "filename": "fire-ring 9",
+   "frame": {
+    "x": 0,
+    "y": 140,
+    "w": 236,
+    "h": 140
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 236,
+    "h": 140
+   },
+   "sourceSize": {
+    "w": 236,
+    "h": 140
+   },
+   "duration": 33
+  },
+  {
+   "filename": "fire-ring 10",
+   "frame": {
+    "x": 236,
+    "y": 140,
+    "w": 236,
+    "h": 140
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 236,
+    "h": 140
+   },
+   "sourceSize": {
+    "w": 236,
+    "h": 140
+   },
+   "duration": 33
+  },
+  {
+   "filename": "fire-ring 11",
+   "frame": {
+    "x": 472,
+    "y": 140,
+    "w": 236,
+    "h": 140
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 236,
+    "h": 140
+   },
+   "sourceSize": {
+    "w": 236,
+    "h": 140
+   },
+   "duration": 33
+  },
+  {
+   "filename": "fire-ring 12",
+   "frame": {
+    "x": 708,
+    "y": 140,
+    "w": 236,
+    "h": 140
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 236,
+    "h": 140
+   },
+   "sourceSize": {
+    "w": 236,
+    "h": 140
+   },
+   "duration": 33
+  },
+  {
+   "filename": "fire-ring 13",
+   "frame": {
+    "x": 944,
+    "y": 140,
+    "w": 236,
+    "h": 140
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 236,
+    "h": 140
+   },
+   "sourceSize": {
+    "w": 236,
+    "h": 140
+   },
+   "duration": 33
+  },
+  {
+   "filename": "fire-ring 14",
+   "frame": {
+    "x": 1180,
+    "y": 140,
+    "w": 236,
+    "h": 140
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 236,
+    "h": 140
+   },
+   "sourceSize": {
+    "w": 236,
+    "h": 140
+   },
+   "duration": 33
+  },
+  {
+   "filename": "fire-ring 15",
+   "frame": {
+    "x": 1416,
+    "y": 140,
+    "w": 236,
+    "h": 140
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 236,
+    "h": 140
+   },
+   "sourceSize": {
+    "w": 236,
+    "h": 140
+   },
+   "duration": 33
+  },
+  {
+   "filename": "fire-ring 16",
+   "frame": {
+    "x": 1652,
+    "y": 140,
+    "w": 236,
+    "h": 140
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 236,
+    "h": 140
+   },
+   "sourceSize": {
+    "w": 236,
+    "h": 140
+   },
+   "duration": 33
+  },
+  {
+   "filename": "fire-ring 17",
+   "frame": {
+    "x": 1888,
+    "y": 140,
+    "w": 236,
+    "h": 140
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 236,
+    "h": 140
+   },
+   "sourceSize": {
+    "w": 236,
+    "h": 140
+   },
+   "duration": 33
+  },
+  {
+   "filename": "fire-ring 18",
+   "frame": {
+    "x": 0,
+    "y": 280,
+    "w": 236,
+    "h": 140
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 236,
+    "h": 140
+   },
+   "sourceSize": {
+    "w": 236,
+    "h": 140
+   },
+   "duration": 33
+  },
+  {
+   "filename": "fire-ring 19",
+   "frame": {
+    "x": 236,
+    "y": 280,
+    "w": 236,
+    "h": 140
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 236,
+    "h": 140
+   },
+   "sourceSize": {
+    "w": 236,
+    "h": 140
+   },
+   "duration": 33
+  },
+  {
+   "filename": "fire-ring 20",
+   "frame": {
+    "x": 472,
+    "y": 280,
+    "w": 236,
+    "h": 140
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 236,
+    "h": 140
+   },
+   "sourceSize": {
+    "w": 236,
+    "h": 140
+   },
+   "duration": 33
+  },
+  {
+   "filename": "fire-ring 21",
+   "frame": {
+    "x": 708,
+    "y": 280,
+    "w": 236,
+    "h": 140
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 236,
+    "h": 140
+   },
+   "sourceSize": {
+    "w": 236,
+    "h": 140
+   },
+   "duration": 33
+  },
+  {
+   "filename": "fire-ring 22",
+   "frame": {
+    "x": 944,
+    "y": 280,
+    "w": 236,
+    "h": 140
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 236,
+    "h": 140
+   },
+   "sourceSize": {
+    "w": 236,
+    "h": 140
+   },
+   "duration": 33
+  },
+  {
+   "filename": "fire-ring 23",
+   "frame": {
+    "x": 1180,
+    "y": 280,
+    "w": 236,
+    "h": 140
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 236,
+    "h": 140
+   },
+   "sourceSize": {
+    "w": 236,
+    "h": 140
+   },
+   "duration": 33
+  },
+  {
+   "filename": "fire-ring 24",
+   "frame": {
+    "x": 1416,
+    "y": 280,
+    "w": 236,
+    "h": 140
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 236,
+    "h": 140
+   },
+   "sourceSize": {
+    "w": 236,
+    "h": 140
+   },
+   "duration": 33
+  },
+  {
+   "filename": "fire-ring 25",
+   "frame": {
+    "x": 1652,
+    "y": 280,
+    "w": 236,
+    "h": 140
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 236,
+    "h": 140
+   },
+   "sourceSize": {
+    "w": 236,
+    "h": 140
+   },
+   "duration": 33
+  },
+  {
+   "filename": "fire-ring 26",
+   "frame": {
+    "x": 1888,
+    "y": 280,
+    "w": 236,
+    "h": 140
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 236,
+    "h": 140
+   },
+   "sourceSize": {
+    "w": 236,
+    "h": 140
+   },
+   "duration": 33
+  },
+  {
+   "filename": "fire-ring 27",
+   "frame": {
+    "x": 0,
+    "y": 420,
+    "w": 236,
+    "h": 140
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 236,
+    "h": 140
+   },
+   "sourceSize": {
+    "w": 236,
+    "h": 140
+   },
+   "duration": 33
+  },
+  {
+   "filename": "fire-ring 28",
+   "frame": {
+    "x": 236,
+    "y": 420,
+    "w": 236,
+    "h": 140
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 236,
+    "h": 140
+   },
+   "sourceSize": {
+    "w": 236,
+    "h": 140
+   },
+   "duration": 33
+  },
+  {
+   "filename": "fire-ring 29",
+   "frame": {
+    "x": 472,
+    "y": 420,
+    "w": 236,
+    "h": 140
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 236,
+    "h": 140
+   },
+   "sourceSize": {
+    "w": 236,
+    "h": 140
+   },
+   "duration": 33
+  },
+  {
+   "filename": "fire-ring 30",
+   "frame": {
+    "x": 708,
+    "y": 420,
+    "w": 236,
+    "h": 140
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 236,
+    "h": 140
+   },
+   "sourceSize": {
+    "w": 236,
+    "h": 140
+   },
+   "duration": 33
+  },
+  {
+   "filename": "fire-ring 31",
+   "frame": {
+    "x": 944,
+    "y": 420,
+    "w": 236,
+    "h": 140
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 236,
+    "h": 140
+   },
+   "sourceSize": {
+    "w": 236,
+    "h": 140
+   },
+   "duration": 33
+  },
+  {
+   "filename": "fire-ring 32",
+   "frame": {
+    "x": 1180,
+    "y": 420,
+    "w": 236,
+    "h": 140
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 236,
+    "h": 140
+   },
+   "sourceSize": {
+    "w": 236,
+    "h": 140
+   },
+   "duration": 33
+  },
+  {
+   "filename": "fire-ring 33",
+   "frame": {
+    "x": 1416,
+    "y": 420,
+    "w": 236,
+    "h": 140
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 236,
+    "h": 140
+   },
+   "sourceSize": {
+    "w": 236,
+    "h": 140
+   },
+   "duration": 33
+  },
+  {
+   "filename": "fire-ring 34",
+   "frame": {
+    "x": 1652,
+    "y": 420,
+    "w": 236,
+    "h": 140
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 236,
+    "h": 140
+   },
+   "sourceSize": {
+    "w": 236,
+    "h": 140
+   },
+   "duration": 33
+  },
+  {
+   "filename": "fire-ring 35",
+   "frame": {
+    "x": 1888,
+    "y": 420,
+    "w": 236,
+    "h": 140
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 236,
+    "h": 140
+   },
+   "sourceSize": {
+    "w": 236,
+    "h": 140
+   },
+   "duration": 33
+  },
+  {
+   "filename": "fire-ring 36",
+   "frame": {
+    "x": 0,
+    "y": 560,
+    "w": 236,
+    "h": 140
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 236,
+    "h": 140
+   },
+   "sourceSize": {
+    "w": 236,
+    "h": 140
+   },
+   "duration": 33
+  },
+  {
+   "filename": "fire-ring 37",
+   "frame": {
+    "x": 236,
+    "y": 560,
+    "w": 236,
+    "h": 140
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 236,
+    "h": 140
+   },
+   "sourceSize": {
+    "w": 236,
+    "h": 140
+   },
+   "duration": 33
+  },
+  {
+   "filename": "fire-ring 38",
+   "frame": {
+    "x": 472,
+    "y": 560,
+    "w": 236,
+    "h": 140
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 236,
+    "h": 140
+   },
+   "sourceSize": {
+    "w": 236,
+    "h": 140
+   },
+   "duration": 33
+  },
+  {
+   "filename": "fire-ring 39",
+   "frame": {
+    "x": 708,
+    "y": 560,
+    "w": 236,
+    "h": 140
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 236,
+    "h": 140
+   },
+   "sourceSize": {
+    "w": 236,
+    "h": 140
+   },
+   "duration": 33
+  },
+  {
+   "filename": "fire-ring 40",
+   "frame": {
+    "x": 944,
+    "y": 560,
+    "w": 236,
+    "h": 140
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 236,
+    "h": 140
+   },
+   "sourceSize": {
+    "w": 236,
+    "h": 140
+   },
+   "duration": 33
+  },
+  {
+   "filename": "fire-ring 41",
+   "frame": {
+    "x": 1180,
+    "y": 560,
+    "w": 236,
+    "h": 140
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 236,
+    "h": 140
+   },
+   "sourceSize": {
+    "w": 236,
+    "h": 140
+   },
+   "duration": 33
+  },
+  {
+   "filename": "fire-ring 42",
+   "frame": {
+    "x": 1416,
+    "y": 560,
+    "w": 236,
+    "h": 140
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 236,
+    "h": 140
+   },
+   "sourceSize": {
+    "w": 236,
+    "h": 140
+   },
+   "duration": 33
+  },
+  {
+   "filename": "fire-ring 43",
+   "frame": {
+    "x": 1652,
+    "y": 560,
+    "w": 236,
+    "h": 140
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 236,
+    "h": 140
+   },
+   "sourceSize": {
+    "w": 236,
+    "h": 140
+   },
+   "duration": 33
+  },
+  {
+   "filename": "fire-ring 44",
+   "frame": {
+    "x": 1888,
+    "y": 560,
+    "w": 236,
+    "h": 140
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 236,
+    "h": 140
+   },
+   "sourceSize": {
+    "w": 236,
+    "h": 140
+   },
+   "duration": 33
+  },
+  {
+   "filename": "fire-ring 45",
+   "frame": {
+    "x": 0,
+    "y": 700,
+    "w": 236,
+    "h": 140
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 236,
+    "h": 140
+   },
+   "sourceSize": {
+    "w": 236,
+    "h": 140
+   },
+   "duration": 33
+  },
+  {
+   "filename": "fire-ring 46",
+   "frame": {
+    "x": 236,
+    "y": 700,
+    "w": 236,
+    "h": 140
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 236,
+    "h": 140
+   },
+   "sourceSize": {
+    "w": 236,
+    "h": 140
+   },
+   "duration": 33
+  },
+  {
+   "filename": "fire-ring 47",
+   "frame": {
+    "x": 472,
+    "y": 700,
+    "w": 236,
+    "h": 140
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 236,
+    "h": 140
+   },
+   "sourceSize": {
+    "w": 236,
+    "h": 140
+   },
+   "duration": 33
+  },
+  {
+   "filename": "fire-ring 48",
+   "frame": {
+    "x": 708,
+    "y": 700,
+    "w": 236,
+    "h": 140
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 236,
+    "h": 140
+   },
+   "sourceSize": {
+    "w": 236,
+    "h": 140
+   },
+   "duration": 33
+  },
+  {
+   "filename": "fire-ring 49",
+   "frame": {
+    "x": 944,
+    "y": 700,
+    "w": 236,
+    "h": 140
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 236,
+    "h": 140
+   },
+   "sourceSize": {
+    "w": 236,
+    "h": 140
+   },
+   "duration": 33
+  },
+  {
+   "filename": "fire-ring 50",
+   "frame": {
+    "x": 1180,
+    "y": 700,
+    "w": 236,
+    "h": 140
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 236,
+    "h": 140
+   },
+   "sourceSize": {
+    "w": 236,
+    "h": 140
+   },
+   "duration": 33
+  },
+  {
+   "filename": "fire-ring 51",
+   "frame": {
+    "x": 1416,
+    "y": 700,
+    "w": 236,
+    "h": 140
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 236,
+    "h": 140
+   },
+   "sourceSize": {
+    "w": 236,
+    "h": 140
+   },
+   "duration": 33
+  },
+  {
+   "filename": "fire-ring 52",
+   "frame": {
+    "x": 1652,
+    "y": 700,
+    "w": 236,
+    "h": 140
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 236,
+    "h": 140
+   },
+   "sourceSize": {
+    "w": 236,
+    "h": 140
+   },
+   "duration": 33
+  },
+  {
+   "filename": "fire-ring 53",
+   "frame": {
+    "x": 1888,
+    "y": 700,
+    "w": 236,
+    "h": 140
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 236,
+    "h": 140
+   },
+   "sourceSize": {
+    "w": 236,
+    "h": 140
+   },
+   "duration": 33
+  },
+  {
+   "filename": "fire-ring 54",
+   "frame": {
+    "x": 0,
+    "y": 840,
+    "w": 236,
+    "h": 140
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 236,
+    "h": 140
+   },
+   "sourceSize": {
+    "w": 236,
+    "h": 140
+   },
+   "duration": 33
+  },
+  {
+   "filename": "fire-ring 55",
+   "frame": {
+    "x": 236,
+    "y": 840,
+    "w": 236,
+    "h": 140
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 236,
+    "h": 140
+   },
+   "sourceSize": {
+    "w": 236,
+    "h": 140
+   },
+   "duration": 33
+  },
+  {
+   "filename": "fire-ring 56",
+   "frame": {
+    "x": 472,
+    "y": 840,
+    "w": 236,
+    "h": 140
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 236,
+    "h": 140
+   },
+   "sourceSize": {
+    "w": 236,
+    "h": 140
+   },
+   "duration": 33
+  },
+  {
+   "filename": "fire-ring 57",
+   "frame": {
+    "x": 708,
+    "y": 840,
+    "w": 236,
+    "h": 140
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 236,
+    "h": 140
+   },
+   "sourceSize": {
+    "w": 236,
+    "h": 140
+   },
+   "duration": 33
+  },
+  {
+   "filename": "fire-ring 58",
+   "frame": {
+    "x": 944,
+    "y": 840,
+    "w": 236,
+    "h": 140
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 236,
+    "h": 140
+   },
+   "sourceSize": {
+    "w": 236,
+    "h": 140
+   },
+   "duration": 33
+  },
+  {
+   "filename": "fire-ring 59",
+   "frame": {
+    "x": 1180,
+    "y": 840,
+    "w": 236,
+    "h": 140
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 236,
+    "h": 140
+   },
+   "sourceSize": {
+    "w": 236,
+    "h": 140
+   },
+   "duration": 33
+  },
+  {
+   "filename": "fire-ring 60",
+   "frame": {
+    "x": 1416,
+    "y": 840,
+    "w": 236,
+    "h": 140
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 236,
+    "h": 140
+   },
+   "sourceSize": {
+    "w": 236,
+    "h": 140
+   },
+   "duration": 33
+  },
+  {
+   "filename": "fire-ring 61",
+   "frame": {
+    "x": 1652,
+    "y": 840,
+    "w": 236,
+    "h": 140
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 236,
+    "h": 140
+   },
+   "sourceSize": {
+    "w": 236,
+    "h": 140
+   },
+   "duration": 33
+  },
+  {
+   "filename": "fire-ring 62",
+   "frame": {
+    "x": 1888,
+    "y": 840,
+    "w": 236,
+    "h": 140
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 236,
+    "h": 140
+   },
+   "sourceSize": {
+    "w": 236,
+    "h": 140
+   },
+   "duration": 33
+  },
+  {
+   "filename": "fire-ring 63",
+   "frame": {
+    "x": 0,
+    "y": 980,
+    "w": 236,
+    "h": 140
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 236,
+    "h": 140
+   },
+   "sourceSize": {
+    "w": 236,
+    "h": 140
+   },
+   "duration": 33
+  },
+  {
+   "filename": "fire-ring 64",
+   "frame": {
+    "x": 236,
+    "y": 980,
+    "w": 236,
+    "h": 140
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 236,
+    "h": 140
+   },
+   "sourceSize": {
+    "w": 236,
+    "h": 140
+   },
+   "duration": 33
+  },
+  {
+   "filename": "fire-ring 65",
+   "frame": {
+    "x": 472,
+    "y": 980,
+    "w": 236,
+    "h": 140
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 236,
+    "h": 140
+   },
+   "sourceSize": {
+    "w": 236,
+    "h": 140
+   },
+   "duration": 33
+  },
+  {
+   "filename": "fire-ring 66",
+   "frame": {
+    "x": 708,
+    "y": 980,
+    "w": 236,
+    "h": 140
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 236,
+    "h": 140
+   },
+   "sourceSize": {
+    "w": 236,
+    "h": 140
+   },
+   "duration": 33
+  },
+  {
+   "filename": "fire-ring 67",
+   "frame": {
+    "x": 944,
+    "y": 980,
+    "w": 236,
+    "h": 140
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 236,
+    "h": 140
+   },
+   "sourceSize": {
+    "w": 236,
+    "h": 140
+   },
+   "duration": 33
+  },
+  {
+   "filename": "fire-ring 68",
+   "frame": {
+    "x": 1180,
+    "y": 980,
+    "w": 236,
+    "h": 140
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 236,
+    "h": 140
+   },
+   "sourceSize": {
+    "w": 236,
+    "h": 140
+   },
+   "duration": 33
+  },
+  {
+   "filename": "fire-ring 69",
+   "frame": {
+    "x": 1416,
+    "y": 980,
+    "w": 236,
+    "h": 140
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 236,
+    "h": 140
+   },
+   "sourceSize": {
+    "w": 236,
+    "h": 140
+   },
+   "duration": 33
+  },
+  {
+   "filename": "fire-ring 70",
+   "frame": {
+    "x": 1652,
+    "y": 980,
+    "w": 236,
+    "h": 140
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 236,
+    "h": 140
+   },
+   "sourceSize": {
+    "w": 236,
+    "h": 140
+   },
+   "duration": 33
+  },
+  {
+   "filename": "fire-ring 71",
+   "frame": {
+    "x": 1888,
+    "y": 980,
+    "w": 236,
+    "h": 140
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 236,
+    "h": 140
+   },
+   "sourceSize": {
+    "w": 236,
+    "h": 140
+   },
+   "duration": 33
+  },
+  {
+   "filename": "fire-ring 72",
+   "frame": {
+    "x": 0,
+    "y": 1120,
+    "w": 236,
+    "h": 140
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 236,
+    "h": 140
+   },
+   "sourceSize": {
+    "w": 236,
+    "h": 140
+   },
+   "duration": 33
+  },
+  {
+   "filename": "fire-ring 73",
+   "frame": {
+    "x": 236,
+    "y": 1120,
+    "w": 236,
+    "h": 140
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 236,
+    "h": 140
+   },
+   "sourceSize": {
+    "w": 236,
+    "h": 140
+   },
+   "duration": 33
+  },
+  {
+   "filename": "fire-ring 74",
+   "frame": {
+    "x": 472,
+    "y": 1120,
+    "w": 236,
+    "h": 140
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 236,
+    "h": 140
+   },
+   "sourceSize": {
+    "w": 236,
+    "h": 140
+   },
+   "duration": 33
+  },
+  {
+   "filename": "fire-ring 75",
+   "frame": {
+    "x": 708,
+    "y": 1120,
+    "w": 236,
+    "h": 140
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 236,
+    "h": 140
+   },
+   "sourceSize": {
+    "w": 236,
+    "h": 140
+   },
+   "duration": 33
+  },
+  {
+   "filename": "fire-ring 76",
+   "frame": {
+    "x": 944,
+    "y": 1120,
+    "w": 236,
+    "h": 140
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 236,
+    "h": 140
+   },
+   "sourceSize": {
+    "w": 236,
+    "h": 140
+   },
+   "duration": 33
+  },
+  {
+   "filename": "fire-ring 77",
+   "frame": {
+    "x": 1180,
+    "y": 1120,
+    "w": 236,
+    "h": 140
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 236,
+    "h": 140
+   },
+   "sourceSize": {
+    "w": 236,
+    "h": 140
+   },
+   "duration": 33
+  },
+  {
+   "filename": "fire-ring 78",
+   "frame": {
+    "x": 1416,
+    "y": 1120,
+    "w": 236,
+    "h": 140
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 236,
+    "h": 140
+   },
+   "sourceSize": {
+    "w": 236,
+    "h": 140
+   },
+   "duration": 33
+  },
+  {
+   "filename": "fire-ring 79",
+   "frame": {
+    "x": 1652,
+    "y": 1120,
+    "w": 236,
+    "h": 140
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 236,
+    "h": 140
+   },
+   "sourceSize": {
+    "w": 236,
+    "h": 140
+   },
+   "duration": 33
+  },
+  {
+   "filename": "fire-ring 80",
+   "frame": {
+    "x": 1888,
+    "y": 1120,
+    "w": 236,
+    "h": 140
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 236,
+    "h": 140
+   },
+   "sourceSize": {
+    "w": 236,
+    "h": 140
+   },
+   "duration": 33
+  },
+  {
+   "filename": "fire-ring 81",
+   "frame": {
+    "x": 0,
+    "y": 1260,
+    "w": 236,
+    "h": 140
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 236,
+    "h": 140
+   },
+   "sourceSize": {
+    "w": 236,
+    "h": 140
+   },
+   "duration": 33
+  },
+  {
+   "filename": "fire-ring 82",
+   "frame": {
+    "x": 236,
+    "y": 1260,
+    "w": 236,
+    "h": 140
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 236,
+    "h": 140
+   },
+   "sourceSize": {
+    "w": 236,
+    "h": 140
+   },
+   "duration": 33
+  },
+  {
+   "filename": "fire-ring 83",
+   "frame": {
+    "x": 472,
+    "y": 1260,
+    "w": 236,
+    "h": 140
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 236,
+    "h": 140
+   },
+   "sourceSize": {
+    "w": 236,
+    "h": 140
+   },
+   "duration": 33
+  },
+  {
+   "filename": "fire-ring 84",
+   "frame": {
+    "x": 708,
+    "y": 1260,
+    "w": 236,
+    "h": 140
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 236,
+    "h": 140
+   },
+   "sourceSize": {
+    "w": 236,
+    "h": 140
+   },
+   "duration": 33
+  },
+  {
+   "filename": "fire-ring 85",
+   "frame": {
+    "x": 944,
+    "y": 1260,
+    "w": 236,
+    "h": 140
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 236,
+    "h": 140
+   },
+   "sourceSize": {
+    "w": 236,
+    "h": 140
+   },
+   "duration": 33
+  },
+  {
+   "filename": "fire-ring 86",
+   "frame": {
+    "x": 1180,
+    "y": 1260,
+    "w": 236,
+    "h": 140
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 236,
+    "h": 140
+   },
+   "sourceSize": {
+    "w": 236,
+    "h": 140
+   },
+   "duration": 33
+  },
+  {
+   "filename": "fire-ring 87",
+   "frame": {
+    "x": 1416,
+    "y": 1260,
+    "w": 236,
+    "h": 140
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 236,
+    "h": 140
+   },
+   "sourceSize": {
+    "w": 236,
+    "h": 140
+   },
+   "duration": 33
+  },
+  {
+   "filename": "fire-ring 88",
+   "frame": {
+    "x": 1652,
+    "y": 1260,
+    "w": 236,
+    "h": 140
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 236,
+    "h": 140
+   },
+   "sourceSize": {
+    "w": 236,
+    "h": 140
+   },
+   "duration": 33
+  },
+  {
+   "filename": "fire-ring 89",
+   "frame": {
+    "x": 1888,
+    "y": 1260,
+    "w": 236,
+    "h": 140
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 236,
+    "h": 140
+   },
+   "sourceSize": {
+    "w": 236,
+    "h": 140
+   },
+   "duration": 33
+  },
+  {
+   "filename": "fire-ring 90",
+   "frame": {
+    "x": 0,
+    "y": 1400,
+    "w": 236,
+    "h": 140
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 236,
+    "h": 140
+   },
+   "sourceSize": {
+    "w": 236,
+    "h": 140
+   },
+   "duration": 33
+  },
+  {
+   "filename": "fire-ring 91",
+   "frame": {
+    "x": 236,
+    "y": 1400,
+    "w": 236,
+    "h": 140
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 236,
+    "h": 140
+   },
+   "sourceSize": {
+    "w": 236,
+    "h": 140
+   },
+   "duration": 33
+  },
+  {
+   "filename": "fire-ring 92",
+   "frame": {
+    "x": 472,
+    "y": 1400,
+    "w": 236,
+    "h": 140
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 236,
+    "h": 140
+   },
+   "sourceSize": {
+    "w": 236,
+    "h": 140
+   },
+   "duration": 33
+  },
+  {
+   "filename": "fire-ring 93",
+   "frame": {
+    "x": 708,
+    "y": 1400,
+    "w": 236,
+    "h": 140
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 236,
+    "h": 140
+   },
+   "sourceSize": {
+    "w": 236,
+    "h": 140
+   },
+   "duration": 33
+  },
+  {
+   "filename": "fire-ring 94",
+   "frame": {
+    "x": 944,
+    "y": 1400,
+    "w": 236,
+    "h": 140
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 236,
+    "h": 140
+   },
+   "sourceSize": {
+    "w": 236,
+    "h": 140
+   },
+   "duration": 33
+  },
+  {
+   "filename": "fire-ring 95",
+   "frame": {
+    "x": 1180,
+    "y": 1400,
+    "w": 236,
+    "h": 140
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 236,
+    "h": 140
+   },
+   "sourceSize": {
+    "w": 236,
+    "h": 140
+   },
+   "duration": 33
+  },
+  {
+   "filename": "fire-ring 96",
+   "frame": {
+    "x": 1416,
+    "y": 1400,
+    "w": 236,
+    "h": 140
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 236,
+    "h": 140
+   },
+   "sourceSize": {
+    "w": 236,
+    "h": 140
+   },
+   "duration": 33
+  },
+  {
+   "filename": "fire-ring 97",
+   "frame": {
+    "x": 1652,
+    "y": 1400,
+    "w": 236,
+    "h": 140
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 236,
+    "h": 140
+   },
+   "sourceSize": {
+    "w": 236,
+    "h": 140
+   },
+   "duration": 33
+  },
+  {
+   "filename": "fire-ring 98",
+   "frame": {
+    "x": 1888,
+    "y": 1400,
+    "w": 236,
+    "h": 140
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 236,
+    "h": 140
+   },
+   "sourceSize": {
+    "w": 236,
+    "h": 140
+   },
+   "duration": 33
+  },
+  {
+   "filename": "fire-ring 99",
+   "frame": {
+    "x": 0,
+    "y": 1540,
+    "w": 236,
+    "h": 140
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 236,
+    "h": 140
+   },
+   "sourceSize": {
+    "w": 236,
+    "h": 140
+   },
+   "duration": 33
+  },
+  {
+   "filename": "fire-ring 100",
+   "frame": {
+    "x": 236,
+    "y": 1540,
+    "w": 236,
+    "h": 140
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 236,
+    "h": 140
+   },
+   "sourceSize": {
+    "w": 236,
+    "h": 140
+   },
+   "duration": 33
+  },
+  {
+   "filename": "fire-ring 101",
+   "frame": {
+    "x": 472,
+    "y": 1540,
+    "w": 236,
+    "h": 140
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 236,
+    "h": 140
+   },
+   "sourceSize": {
+    "w": 236,
+    "h": 140
+   },
+   "duration": 33
+  },
+  {
+   "filename": "fire-ring 102",
+   "frame": {
+    "x": 708,
+    "y": 1540,
+    "w": 236,
+    "h": 140
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 236,
+    "h": 140
+   },
+   "sourceSize": {
+    "w": 236,
+    "h": 140
+   },
+   "duration": 33
+  },
+  {
+   "filename": "fire-ring 103",
+   "frame": {
+    "x": 944,
+    "y": 1540,
+    "w": 236,
+    "h": 140
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 236,
+    "h": 140
+   },
+   "sourceSize": {
+    "w": 236,
+    "h": 140
+   },
+   "duration": 33
+  },
+  {
+   "filename": "fire-ring 104",
+   "frame": {
+    "x": 1180,
+    "y": 1540,
+    "w": 236,
+    "h": 140
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 236,
+    "h": 140
+   },
+   "sourceSize": {
+    "w": 236,
+    "h": 140
+   },
+   "duration": 33
+  },
+  {
+   "filename": "fire-ring 105",
+   "frame": {
+    "x": 1416,
+    "y": 1540,
+    "w": 236,
+    "h": 140
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 236,
+    "h": 140
+   },
+   "sourceSize": {
+    "w": 236,
+    "h": 140
+   },
+   "duration": 33
+  },
+  {
+   "filename": "fire-ring 106",
+   "frame": {
+    "x": 1652,
+    "y": 1540,
+    "w": 236,
+    "h": 140
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 236,
+    "h": 140
+   },
+   "sourceSize": {
+    "w": 236,
+    "h": 140
+   },
+   "duration": 33
+  },
+  {
+   "filename": "fire-ring 107",
+   "frame": {
+    "x": 1888,
+    "y": 1540,
+    "w": 236,
+    "h": 140
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 236,
+    "h": 140
+   },
+   "sourceSize": {
+    "w": 236,
+    "h": 140
+   },
+   "duration": 33
+  },
+  {
+   "filename": "fire-ring 108",
+   "frame": {
+    "x": 0,
+    "y": 1680,
+    "w": 236,
+    "h": 140
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 236,
+    "h": 140
+   },
+   "sourceSize": {
+    "w": 236,
+    "h": 140
+   },
+   "duration": 33
+  },
+  {
+   "filename": "fire-ring 109",
+   "frame": {
+    "x": 236,
+    "y": 1680,
+    "w": 236,
+    "h": 140
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 236,
+    "h": 140
+   },
+   "sourceSize": {
+    "w": 236,
+    "h": 140
+   },
+   "duration": 33
+  },
+  {
+   "filename": "fire-ring 110",
+   "frame": {
+    "x": 472,
+    "y": 1680,
+    "w": 236,
+    "h": 140
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 236,
+    "h": 140
+   },
+   "sourceSize": {
+    "w": 236,
+    "h": 140
+   },
+   "duration": 33
+  },
+  {
+   "filename": "fire-ring 111",
+   "frame": {
+    "x": 708,
+    "y": 1680,
+    "w": 236,
+    "h": 140
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 236,
+    "h": 140
+   },
+   "sourceSize": {
+    "w": 236,
+    "h": 140
+   },
+   "duration": 33
+  },
+  {
+   "filename": "fire-ring 112",
+   "frame": {
+    "x": 944,
+    "y": 1680,
+    "w": 236,
+    "h": 140
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 236,
+    "h": 140
+   },
+   "sourceSize": {
+    "w": 236,
+    "h": 140
+   },
+   "duration": 33
+  },
+  {
+   "filename": "fire-ring 113",
+   "frame": {
+    "x": 1180,
+    "y": 1680,
+    "w": 236,
+    "h": 140
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 236,
+    "h": 140
+   },
+   "sourceSize": {
+    "w": 236,
+    "h": 140
+   },
+   "duration": 33
+  },
+  {
+   "filename": "fire-ring 114",
+   "frame": {
+    "x": 1416,
+    "y": 1680,
+    "w": 236,
+    "h": 140
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 236,
+    "h": 140
+   },
+   "sourceSize": {
+    "w": 236,
+    "h": 140
+   },
+   "duration": 33
+  },
+  {
+   "filename": "fire-ring 115",
+   "frame": {
+    "x": 1652,
+    "y": 1680,
+    "w": 236,
+    "h": 140
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 236,
+    "h": 140
+   },
+   "sourceSize": {
+    "w": 236,
+    "h": 140
+   },
+   "duration": 33
+  },
+  {
+   "filename": "fire-ring 116",
+   "frame": {
+    "x": 1888,
+    "y": 1680,
+    "w": 236,
+    "h": 140
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 236,
+    "h": 140
+   },
+   "sourceSize": {
+    "w": 236,
+    "h": 140
+   },
+   "duration": 33
+  },
+  {
+   "filename": "fire-ring 117",
+   "frame": {
+    "x": 0,
+    "y": 1820,
+    "w": 236,
+    "h": 140
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 236,
+    "h": 140
+   },
+   "sourceSize": {
+    "w": 236,
+    "h": 140
+   },
+   "duration": 33
+  },
+  {
+   "filename": "fire-ring 118",
+   "frame": {
+    "x": 236,
+    "y": 1820,
+    "w": 236,
+    "h": 140
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 236,
+    "h": 140
+   },
+   "sourceSize": {
+    "w": 236,
+    "h": 140
+   },
+   "duration": 33
+  },
+  {
+   "filename": "fire-ring 119",
+   "frame": {
+    "x": 472,
+    "y": 1820,
+    "w": 236,
+    "h": 140
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 236,
+    "h": 140
+   },
+   "sourceSize": {
+    "w": 236,
+    "h": 140
+   },
+   "duration": 33
+  },
+  {
+   "filename": "fire-ring 120",
+   "frame": {
+    "x": 708,
+    "y": 1820,
+    "w": 236,
+    "h": 140
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 236,
+    "h": 140
+   },
+   "sourceSize": {
+    "w": 236,
+    "h": 140
+   },
+   "duration": 33
+  },
+  {
+   "filename": "fire-ring 121",
+   "frame": {
+    "x": 944,
+    "y": 1820,
+    "w": 236,
+    "h": 140
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 236,
+    "h": 140
+   },
+   "sourceSize": {
+    "w": 236,
+    "h": 140
+   },
+   "duration": 33
+  },
+  {
+   "filename": "fire-ring 122",
+   "frame": {
+    "x": 1180,
+    "y": 1820,
+    "w": 236,
+    "h": 140
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 236,
+    "h": 140
+   },
+   "sourceSize": {
+    "w": 236,
+    "h": 140
+   },
+   "duration": 33
+  },
+  {
+   "filename": "fire-ring 123",
+   "frame": {
+    "x": 1416,
+    "y": 1820,
+    "w": 236,
+    "h": 140
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 236,
+    "h": 140
+   },
+   "sourceSize": {
+    "w": 236,
+    "h": 140
+   },
+   "duration": 33
+  },
+  {
+   "filename": "fire-ring 124",
+   "frame": {
+    "x": 1652,
+    "y": 1820,
+    "w": 236,
+    "h": 140
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 236,
+    "h": 140
+   },
+   "sourceSize": {
+    "w": 236,
+    "h": 140
+   },
+   "duration": 33
+  },
+  {
+   "filename": "fire-ring 125",
+   "frame": {
+    "x": 1888,
+    "y": 1820,
+    "w": 236,
+    "h": 140
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 236,
+    "h": 140
+   },
+   "sourceSize": {
+    "w": 236,
+    "h": 140
+   },
+   "duration": 33
+  },
+  {
+   "filename": "fire-ring 126",
+   "frame": {
+    "x": 0,
+    "y": 1960,
+    "w": 236,
+    "h": 140
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 236,
+    "h": 140
+   },
+   "sourceSize": {
+    "w": 236,
+    "h": 140
+   },
+   "duration": 33
+  },
+  {
+   "filename": "fire-ring 127",
+   "frame": {
+    "x": 236,
+    "y": 1960,
+    "w": 236,
+    "h": 140
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 236,
+    "h": 140
+   },
+   "sourceSize": {
+    "w": 236,
+    "h": 140
+   },
+   "duration": 33
+  },
+  {
+   "filename": "fire-ring 128",
+   "frame": {
+    "x": 472,
+    "y": 1960,
+    "w": 236,
+    "h": 140
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 236,
+    "h": 140
+   },
+   "sourceSize": {
+    "w": 236,
+    "h": 140
+   },
+   "duration": 33
+  },
+  {
+   "filename": "fire-ring 129",
+   "frame": {
+    "x": 708,
+    "y": 1960,
+    "w": 236,
+    "h": 140
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 236,
+    "h": 140
+   },
+   "sourceSize": {
+    "w": 236,
+    "h": 140
+   },
+   "duration": 33
+  },
+  {
+   "filename": "fire-ring 130",
+   "frame": {
+    "x": 944,
+    "y": 1960,
+    "w": 236,
+    "h": 140
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 236,
+    "h": 140
+   },
+   "sourceSize": {
+    "w": 236,
+    "h": 140
+   },
+   "duration": 33
+  },
+  {
+   "filename": "fire-ring 131",
+   "frame": {
+    "x": 1180,
+    "y": 1960,
+    "w": 236,
+    "h": 140
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 236,
+    "h": 140
+   },
+   "sourceSize": {
+    "w": 236,
+    "h": 140
+   },
+   "duration": 33
+  }
+ ],
+ "meta": {
+  "app": "https://github.com/patch-gg/pixelfx",
+  "version": "1",
+  "image": "fire-ring.png",
+  "format": "RGBA8888",
+  "size": {
+   "w": 2124,
+   "h": 2100
+  },
+  "scale": "1",
+  "frameTags": [
+   {
+    "name": "fire-ring",
+    "from": 0,
+    "to": 131,
+    "direction": "forward"
+   }
+  ],
+  "pixelfx": {
+   "id": "fire/fire-ring",
+   "name": "Fire ring",
+   "fps": 30,
+   "loop": false,
+   "frames": 132,
+   "frameSize": [
+    236,
+    140
+   ],
+   "pivot": [
+    118,
+    98
+   ],
+   "columns": 9,
+   "act": {
+    "windup": 0.32,
+    "recovery": 0,
+    "onBody": false,
+    "targets": [
+     70
+    ],
+    "hits": [
+     {
+      "t": 0.32,
+      "freeze": 0.1,
+      "shake": 0.28,
+      "amp": 3,
+      "push": 0
+     },
+     {
+      "t": 0.6,
+      "freeze": 0,
+      "shake": 0,
+      "amp": 0,
+      "push": 1.2,
+      "skin": "char"
+     },
+     {
+      "t": 3.5,
+      "freeze": 0,
+      "shake": 0,
+      "amp": 0,
+      "push": 0,
+      "skin": null
+     }
+    ],
+    "poses": [
+     {
+      "t": -0.32,
+      "how": "smooth",
+      "pose": {
+       "crouch": 3,
+       "fx": 11,
+       "fy": -21,
+       "bx": 9,
+       "by": -21,
+       "ffx": 7,
+       "fbx": -7
+      }
+     },
+     {
+      "t": 0.02,
+      "how": "smooth",
+      "pose": {
+       "turn": 1.15,
+       "crouch": 0,
+       "fx": -7,
+       "fy": -44,
+       "bx": 8,
+       "by": -44,
+       "ffx": -5,
+       "fbx": 6
+      }
+     },
+     {
+      "t": 0.27,
+      "how": "smooth",
+      "pose": {
+       "turn": 1.15,
+       "crouch": 0,
+       "fx": -7,
+       "fy": -44,
+       "bx": 8,
+       "by": -44,
+       "ffx": -5,
+       "fbx": 6,
+       "y": -1
+      }
+     },
+     {
+      "t": 0.32,
+      "how": "snap",
+      "pose": {
+       "turn": 1.15,
+       "crouch": 8,
+       "lean": 3,
+       "fx": -9,
+       "fy": -8,
+       "bx": 11,
+       "by": -8,
+       "ffx": -8,
+       "fbx": 9
+      }
+     },
+     {
+      "t": 0.85,
+      "how": "smooth",
+      "pose": {
+       "turn": 1.15,
+       "crouch": 7,
+       "lean": 3,
+       "fx": -9,
+       "fy": -8,
+       "bx": 11,
+       "by": -8,
+       "ffx": -8,
+       "fbx": 9
+      }
+     },
+     {
+      "t": 1.5,
+      "how": "smooth",
+      "pose": {
+       "turn": 1,
+       "crouch": 2,
+       "fx": -8,
+       "fy": -17,
+       "bx": 9,
+       "by": -17,
+       "ffx": -4,
+       "fbx": 5
+      }
+     },
+     {
+      "t": 2.4,
+      "how": "smooth",
+      "pose": {
+       "crouch": 3,
+       "fx": 11,
+       "fy": -21,
+       "bx": 9,
+       "by": -21,
+       "ffx": 7,
+       "fbx": -7
+      }
+     },
+     {
+      "t": 3.9,
+      "how": "smooth",
+      "pose": {
+       "crouch": 3,
+       "fx": 11,
+       "fy": -21,
+       "bx": 9,
+       "by": -21,
+       "ffx": 7,
+       "fbx": -7
+      }
+     }
+    ]
+   }
+  }
+ }
+}

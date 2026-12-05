@@ -1,0 +1,3000 @@
+{
+ "frames": [
+  {
+   "filename": "earth-stomp 0",
+   "frame": {
+    "x": 0,
+    "y": 0,
+    "w": 302,
+    "h": 154
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 302,
+    "h": 154
+   },
+   "sourceSize": {
+    "w": 302,
+    "h": 154
+   },
+   "duration": 33
+  },
+  {
+   "filename": "earth-stomp 1",
+   "frame": {
+    "x": 302,
+    "y": 0,
+    "w": 302,
+    "h": 154
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 302,
+    "h": 154
+   },
+   "sourceSize": {
+    "w": 302,
+    "h": 154
+   },
+   "duration": 33
+  },
+  {
+   "filename": "earth-stomp 2",
+   "frame": {
+    "x": 604,
+    "y": 0,
+    "w": 302,
+    "h": 154
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 302,
+    "h": 154
+   },
+   "sourceSize": {
+    "w": 302,
+    "h": 154
+   },
+   "duration": 33
+  },
+  {
+   "filename": "earth-stomp 3",
+   "frame": {
+    "x": 906,
+    "y": 0,
+    "w": 302,
+    "h": 154
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 302,
+    "h": 154
+   },
+   "sourceSize": {
+    "w": 302,
+    "h": 154
+   },
+   "duration": 33
+  },
+  {
+   "filename": "earth-stomp 4",
+   "frame": {
+    "x": 1208,
+    "y": 0,
+    "w": 302,
+    "h": 154
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 302,
+    "h": 154
+   },
+   "sourceSize": {
+    "w": 302,
+    "h": 154
+   },
+   "duration": 33
+  },
+  {
+   "filename": "earth-stomp 5",
+   "frame": {
+    "x": 1510,
+    "y": 0,
+    "w": 302,
+    "h": 154
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 302,
+    "h": 154
+   },
+   "sourceSize": {
+    "w": 302,
+    "h": 154
+   },
+   "duration": 33
+  },
+  {
+   "filename": "earth-stomp 6",
+   "frame": {
+    "x": 1812,
+    "y": 0,
+    "w": 302,
+    "h": 154
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 302,
+    "h": 154
+   },
+   "sourceSize": {
+    "w": 302,
+    "h": 154
+   },
+   "duration": 33
+  },
+  {
+   "filename": "earth-stomp 7",
+   "frame": {
+    "x": 2114,
+    "y": 0,
+    "w": 302,
+    "h": 154
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 302,
+    "h": 154
+   },
+   "sourceSize": {
+    "w": 302,
+    "h": 154
+   },
+   "duration": 33
+  },
+  {
+   "filename": "earth-stomp 8",
+   "frame": {
+    "x": 2416,
+    "y": 0,
+    "w": 302,
+    "h": 154
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 302,
+    "h": 154
+   },
+   "sourceSize": {
+    "w": 302,
+    "h": 154
+   },
+   "duration": 33
+  },
+  {
+   "filename": "earth-stomp 9",
+   "frame": {
+    "x": 0,
+    "y": 154,
+    "w": 302,
+    "h": 154
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 302,
+    "h": 154
+   },
+   "sourceSize": {
+    "w": 302,
+    "h": 154
+   },
+   "duration": 33
+  },
+  {
+   "filename": "earth-stomp 10",
+   "frame": {
+    "x": 302,
+    "y": 154,
+    "w": 302,
+    "h": 154
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 302,
+    "h": 154
+   },
+   "sourceSize": {
+    "w": 302,
+    "h": 154
+   },
+   "duration": 33
+  },
+  {
+   "filename": "earth-stomp 11",
+   "frame": {
+    "x": 604,
+    "y": 154,
+    "w": 302,
+    "h": 154
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 302,
+    "h": 154
+   },
+   "sourceSize": {
+    "w": 302,
+    "h": 154
+   },
+   "duration": 33
+  },
+  {
+   "filename": "earth-stomp 12",
+   "frame": {
+    "x": 906,
+    "y": 154,
+    "w": 302,
+    "h": 154
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 302,
+    "h": 154
+   },
+   "sourceSize": {
+    "w": 302,
+    "h": 154
+   },
+   "duration": 33
+  },
+  {
+   "filename": "earth-stomp 13",
+   "frame": {
+    "x": 1208,
+    "y": 154,
+    "w": 302,
+    "h": 154
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 302,
+    "h": 154
+   },
+   "sourceSize": {
+    "w": 302,
+    "h": 154
+   },
+   "duration": 33
+  },
+  {
+   "filename": "earth-stomp 14",
+   "frame": {
+    "x": 1510,
+    "y": 154,
+    "w": 302,
+    "h": 154
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 302,
+    "h": 154
+   },
+   "sourceSize": {
+    "w": 302,
+    "h": 154
+   },
+   "duration": 33
+  },
+  {
+   "filename": "earth-stomp 15",
+   "frame": {
+    "x": 1812,
+    "y": 154,
+    "w": 302,
+    "h": 154
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 302,
+    "h": 154
+   },
+   "sourceSize": {
+    "w": 302,
+    "h": 154
+   },
+   "duration": 33
+  },
+  {
+   "filename": "earth-stomp 16",
+   "frame": {
+    "x": 2114,
+    "y": 154,
+    "w": 302,
+    "h": 154
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 302,
+    "h": 154
+   },
+   "sourceSize": {
+    "w": 302,
+    "h": 154
+   },
+   "duration": 33
+  },
+  {
+   "filename": "earth-stomp 17",
+   "frame": {
+    "x": 2416,
+    "y": 154,
+    "w": 302,
+    "h": 154
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 302,
+    "h": 154
+   },
+   "sourceSize": {
+    "w": 302,
+    "h": 154
+   },
+   "duration": 33
+  },
+  {
+   "filename": "earth-stomp 18",
+   "frame": {
+    "x": 0,
+    "y": 308,
+    "w": 302,
+    "h": 154
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 302,
+    "h": 154
+   },
+   "sourceSize": {
+    "w": 302,
+    "h": 154
+   },
+   "duration": 33
+  },
+  {
+   "filename": "earth-stomp 19",
+   "frame": {
+    "x": 302,
+    "y": 308,
+    "w": 302,
+    "h": 154
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 302,
+    "h": 154
+   },
+   "sourceSize": {
+    "w": 302,
+    "h": 154
+   },
+   "duration": 33
+  },
+  {
+   "filename": "earth-stomp 20",
+   "frame": {
+    "x": 604,
+    "y": 308,
+    "w": 302,
+    "h": 154
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 302,
+    "h": 154
+   },
+   "sourceSize": {
+    "w": 302,
+    "h": 154
+   },
+   "duration": 33
+  },
+  {
+   "filename": "earth-stomp 21",
+   "frame": {
+    "x": 906,
+    "y": 308,
+    "w": 302,
+    "h": 154
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 302,
+    "h": 154
+   },
+   "sourceSize": {
+    "w": 302,
+    "h": 154
+   },
+   "duration": 33
+  },
+  {
+   "filename": "earth-stomp 22",
+   "frame": {
+    "x": 1208,
+    "y": 308,
+    "w": 302,
+    "h": 154
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 302,
+    "h": 154
+   },
+   "sourceSize": {
+    "w": 302,
+    "h": 154
+   },
+   "duration": 33
+  },
+  {
+   "filename": "earth-stomp 23",
+   "frame": {
+    "x": 1510,
+    "y": 308,
+    "w": 302,
+    "h": 154
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 302,
+    "h": 154
+   },
+   "sourceSize": {
+    "w": 302,
+    "h": 154
+   },
+   "duration": 33
+  },
+  {
+   "filename": "earth-stomp 24",
+   "frame": {
+    "x": 1812,
+    "y": 308,
+    "w": 302,
+    "h": 154
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 302,
+    "h": 154
+   },
+   "sourceSize": {
+    "w": 302,
+    "h": 154
+   },
+   "duration": 33
+  },
+  {
+   "filename": "earth-stomp 25",
+   "frame": {
+    "x": 2114,
+    "y": 308,
+    "w": 302,
+    "h": 154
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 302,
+    "h": 154
+   },
+   "sourceSize": {
+    "w": 302,
+    "h": 154
+   },
+   "duration": 33
+  },
+  {
+   "filename": "earth-stomp 26",
+   "frame": {
+    "x": 2416,
+    "y": 308,
+    "w": 302,
+    "h": 154
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 302,
+    "h": 154
+   },
+   "sourceSize": {
+    "w": 302,
+    "h": 154
+   },
+   "duration": 33
+  },
+  {
+   "filename": "earth-stomp 27",
+   "frame": {
+    "x": 0,
+    "y": 462,
+    "w": 302,
+    "h": 154
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 302,
+    "h": 154
+   },
+   "sourceSize": {
+    "w": 302,
+    "h": 154
+   },
+   "duration": 33
+  },
+  {
+   "filename": "earth-stomp 28",
+   "frame": {
+    "x": 302,
+    "y": 462,
+    "w": 302,
+    "h": 154
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 302,
+    "h": 154
+   },
+   "sourceSize": {
+    "w": 302,
+    "h": 154
+   },
+   "duration": 33
+  },
+  {
+   "filename": "earth-stomp 29",
+   "frame": {
+    "x": 604,
+    "y": 462,
+    "w": 302,
+    "h": 154
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 302,
+    "h": 154
+   },
+   "sourceSize": {
+    "w": 302,
+    "h": 154
+   },
+   "duration": 33
+  },
+  {
+   "filename": "earth-stomp 30",
+   "frame": {
+    "x": 906,
+    "y": 462,
+    "w": 302,
+    "h": 154
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 302,
+    "h": 154
+   },
+   "sourceSize": {
+    "w": 302,
+    "h": 154
+   },
+   "duration": 33
+  },
+  {
+   "filename": "earth-stomp 31",
+   "frame": {
+    "x": 1208,
+    "y": 462,
+    "w": 302,
+    "h": 154
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 302,
+    "h": 154
+   },
+   "sourceSize": {
+    "w": 302,
+    "h": 154
+   },
+   "duration": 33
+  },
+  {
+   "filename": "earth-stomp 32",
+   "frame": {
+    "x": 1510,
+    "y": 462,
+    "w": 302,
+    "h": 154
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 302,
+    "h": 154
+   },
+   "sourceSize": {
+    "w": 302,
+    "h": 154
+   },
+   "duration": 33
+  },
+  {
+   "filename": "earth-stomp 33",
+   "frame": {
+    "x": 1812,
+    "y": 462,
+    "w": 302,
+    "h": 154
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 302,
+    "h": 154
+   },
+   "sourceSize": {
+    "w": 302,
+    "h": 154
+   },
+   "duration": 33
+  },
+  {
+   "filename": "earth-stomp 34",
+   "frame": {
+    "x": 2114,
+    "y": 462,
+    "w": 302,
+    "h": 154
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 302,
+    "h": 154
+   },
+   "sourceSize": {
+    "w": 302,
+    "h": 154
+   },
+   "duration": 33
+  },
+  {
+   "filename": "earth-stomp 35",
+   "frame": {
+    "x": 2416,
+    "y": 462,
+    "w": 302,
+    "h": 154
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 302,
+    "h": 154
+   },
+   "sourceSize": {
+    "w": 302,
+    "h": 154
+   },
+   "duration": 33
+  },
+  {
+   "filename": "earth-stomp 36",
+   "frame": {
+    "x": 0,
+    "y": 616,
+    "w": 302,
+    "h": 154
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 302,
+    "h": 154
+   },
+   "sourceSize": {
+    "w": 302,
+    "h": 154
+   },
+   "duration": 33
+  },
+  {
+   "filename": "earth-stomp 37",
+   "frame": {
+    "x": 302,
+    "y": 616,
+    "w": 302,
+    "h": 154
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 302,
+    "h": 154
+   },
+   "sourceSize": {
+    "w": 302,
+    "h": 154
+   },
+   "duration": 33
+  },
+  {
+   "filename": "earth-stomp 38",
+   "frame": {
+    "x": 604,
+    "y": 616,
+    "w": 302,
+    "h": 154
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 302,
+    "h": 154
+   },
+   "sourceSize": {
+    "w": 302,
+    "h": 154
+   },
+   "duration": 33
+  },
+  {
+   "filename": "earth-stomp 39",
+   "frame": {
+    "x": 906,
+    "y": 616,
+    "w": 302,
+    "h": 154
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 302,
+    "h": 154
+   },
+   "sourceSize": {
+    "w": 302,
+    "h": 154
+   },
+   "duration": 33
+  },
+  {
+   "filename": "earth-stomp 40",
+   "frame": {
+    "x": 1208,
+    "y": 616,
+    "w": 302,
+    "h": 154
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 302,
+    "h": 154
+   },
+   "sourceSize": {
+    "w": 302,
+    "h": 154
+   },
+   "duration": 33
+  },
+  {
+   "filename": "earth-stomp 41",
+   "frame": {
+    "x": 1510,
+    "y": 616,
+    "w": 302,
+    "h": 154
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 302,
+    "h": 154
+   },
+   "sourceSize": {
+    "w": 302,
+    "h": 154
+   },
+   "duration": 33
+  },
+  {
+   "filename": "earth-stomp 42",
+   "frame": {
+    "x": 1812,
+    "y": 616,
+    "w": 302,
+    "h": 154
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 302,
+    "h": 154
+   },
+   "sourceSize": {
+    "w": 302,
+    "h": 154
+   },
+   "duration": 33
+  },
+  {
+   "filename": "earth-stomp 43",
+   "frame": {
+    "x": 2114,
+    "y": 616,
+    "w": 302,
+    "h": 154
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 302,
+    "h": 154
+   },
+   "sourceSize": {
+    "w": 302,
+    "h": 154
+   },
+   "duration": 33
+  },
+  {
+   "filename": "earth-stomp 44",
+   "frame": {
+    "x": 2416,
+    "y": 616,
+    "w": 302,
+    "h": 154
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 302,
+    "h": 154
+   },
+   "sourceSize": {
+    "w": 302,
+    "h": 154
+   },
+   "duration": 33
+  },
+  {
+   "filename": "earth-stomp 45",
+   "frame": {
+    "x": 0,
+    "y": 770,
+    "w": 302,
+    "h": 154
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 302,
+    "h": 154
+   },
+   "sourceSize": {
+    "w": 302,
+    "h": 154
+   },
+   "duration": 33
+  },
+  {
+   "filename": "earth-stomp 46",
+   "frame": {
+    "x": 302,
+    "y": 770,
+    "w": 302,
+    "h": 154
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 302,
+    "h": 154
+   },
+   "sourceSize": {
+    "w": 302,
+    "h": 154
+   },
+   "duration": 33
+  },
+  {
+   "filename": "earth-stomp 47",
+   "frame": {
+    "x": 604,
+    "y": 770,
+    "w": 302,
+    "h": 154
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 302,
+    "h": 154
+   },
+   "sourceSize": {
+    "w": 302,
+    "h": 154
+   },
+   "duration": 33
+  },
+  {
+   "filename": "earth-stomp 48",
+   "frame": {
+    "x": 906,
+    "y": 770,
+    "w": 302,
+    "h": 154
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 302,
+    "h": 154
+   },
+   "sourceSize": {
+    "w": 302,
+    "h": 154
+   },
+   "duration": 33
+  },
+  {
+   "filename": "earth-stomp 49",
+   "frame": {
+    "x": 1208,
+    "y": 770,
+    "w": 302,
+    "h": 154
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 302,
+    "h": 154
+   },
+   "sourceSize": {
+    "w": 302,
+    "h": 154
+   },
+   "duration": 33
+  },
+  {
+   "filename": "earth-stomp 50",
+   "frame": {
+    "x": 1510,
+    "y": 770,
+    "w": 302,
+    "h": 154
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 302,
+    "h": 154
+   },
+   "sourceSize": {
+    "w": 302,
+    "h": 154
+   },
+   "duration": 33
+  },
+  {
+   "filename": "earth-stomp 51",
+   "frame": {
+    "x": 1812,
+    "y": 770,
+    "w": 302,
+    "h": 154
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 302,
+    "h": 154
+   },
+   "sourceSize": {
+    "w": 302,
+    "h": 154
+   },
+   "duration": 33
+  },
+  {
+   "filename": "earth-stomp 52",
+   "frame": {
+    "x": 2114,
+    "y": 770,
+    "w": 302,
+    "h": 154
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 302,
+    "h": 154
+   },
+   "sourceSize": {
+    "w": 302,
+    "h": 154
+   },
+   "duration": 33
+  },
+  {
+   "filename": "earth-stomp 53",
+   "frame": {
+    "x": 2416,
+    "y": 770,
+    "w": 302,
+    "h": 154
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 302,
+    "h": 154
+   },
+   "sourceSize": {
+    "w": 302,
+    "h": 154
+   },
+   "duration": 33
+  },
+  {
+   "filename": "earth-stomp 54",
+   "frame": {
+    "x": 0,
+    "y": 924,
+    "w": 302,
+    "h": 154
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 302,
+    "h": 154
+   },
+   "sourceSize": {
+    "w": 302,
+    "h": 154
+   },
+   "duration": 33
+  },
+  {
+   "filename": "earth-stomp 55",
+   "frame": {
+    "x": 302,
+    "y": 924,
+    "w": 302,
+    "h": 154
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 302,
+    "h": 154
+   },
+   "sourceSize": {
+    "w": 302,
+    "h": 154
+   },
+   "duration": 33
+  },
+  {
+   "filename": "earth-stomp 56",
+   "frame": {
+    "x": 604,
+    "y": 924,
+    "w": 302,
+    "h": 154
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 302,
+    "h": 154
+   },
+   "sourceSize": {
+    "w": 302,
+    "h": 154
+   },
+   "duration": 33
+  },
+  {
+   "filename": "earth-stomp 57",
+   "frame": {
+    "x": 906,
+    "y": 924,
+    "w": 302,
+    "h": 154
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 302,
+    "h": 154
+   },
+   "sourceSize": {
+    "w": 302,
+    "h": 154
+   },
+   "duration": 33
+  },
+  {
+   "filename": "earth-stomp 58",
+   "frame": {
+    "x": 1208,
+    "y": 924,
+    "w": 302,
+    "h": 154
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 302,
+    "h": 154
+   },
+   "sourceSize": {
+    "w": 302,
+    "h": 154
+   },
+   "duration": 33
+  },
+  {
+   "filename": "earth-stomp 59",
+   "frame": {
+    "x": 1510,
+    "y": 924,
+    "w": 302,
+    "h": 154
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 302,
+    "h": 154
+   },
+   "sourceSize": {
+    "w": 302,
+    "h": 154
+   },
+   "duration": 33
+  },
+  {
+   "filename": "earth-stomp 60",
+   "frame": {
+    "x": 1812,
+    "y": 924,
+    "w": 302,
+    "h": 154
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 302,
+    "h": 154
+   },
+   "sourceSize": {
+    "w": 302,
+    "h": 154
+   },
+   "duration": 33
+  },
+  {
+   "filename": "earth-stomp 61",
+   "frame": {
+    "x": 2114,
+    "y": 924,
+    "w": 302,
+    "h": 154
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 302,
+    "h": 154
+   },
+   "sourceSize": {
+    "w": 302,
+    "h": 154
+   },
+   "duration": 33
+  },
+  {
+   "filename": "earth-stomp 62",
+   "frame": {
+    "x": 2416,
+    "y": 924,
+    "w": 302,
+    "h": 154
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 302,
+    "h": 154
+   },
+   "sourceSize": {
+    "w": 302,
+    "h": 154
+   },
+   "duration": 33
+  },
+  {
+   "filename": "earth-stomp 63",
+   "frame": {
+    "x": 0,
+    "y": 1078,
+    "w": 302,
+    "h": 154
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 302,
+    "h": 154
+   },
+   "sourceSize": {
+    "w": 302,
+    "h": 154
+   },
+   "duration": 33
+  },
+  {
+   "filename": "earth-stomp 64",
+   "frame": {
+    "x": 302,
+    "y": 1078,
+    "w": 302,
+    "h": 154
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 302,
+    "h": 154
+   },
+   "sourceSize": {
+    "w": 302,
+    "h": 154
+   },
+   "duration": 33
+  },
+  {
+   "filename": "earth-stomp 65",
+   "frame": {
+    "x": 604,
+    "y": 1078,
+    "w": 302,
+    "h": 154
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 302,
+    "h": 154
+   },
+   "sourceSize": {
+    "w": 302,
+    "h": 154
+   },
+   "duration": 33
+  },
+  {
+   "filename": "earth-stomp 66",
+   "frame": {
+    "x": 906,
+    "y": 1078,
+    "w": 302,
+    "h": 154
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 302,
+    "h": 154
+   },
+   "sourceSize": {
+    "w": 302,
+    "h": 154
+   },
+   "duration": 33
+  },
+  {
+   "filename": "earth-stomp 67",
+   "frame": {
+    "x": 1208,
+    "y": 1078,
+    "w": 302,
+    "h": 154
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 302,
+    "h": 154
+   },
+   "sourceSize": {
+    "w": 302,
+    "h": 154
+   },
+   "duration": 33
+  },
+  {
+   "filename": "earth-stomp 68",
+   "frame": {
+    "x": 1510,
+    "y": 1078,
+    "w": 302,
+    "h": 154
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 302,
+    "h": 154
+   },
+   "sourceSize": {
+    "w": 302,
+    "h": 154
+   },
+   "duration": 33
+  },
+  {
+   "filename": "earth-stomp 69",
+   "frame": {
+    "x": 1812,
+    "y": 1078,
+    "w": 302,
+    "h": 154
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 302,
+    "h": 154
+   },
+   "sourceSize": {
+    "w": 302,
+    "h": 154
+   },
+   "duration": 33
+  },
+  {
+   "filename": "earth-stomp 70",
+   "frame": {
+    "x": 2114,
+    "y": 1078,
+    "w": 302,
+    "h": 154
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 302,
+    "h": 154
+   },
+   "sourceSize": {
+    "w": 302,
+    "h": 154
+   },
+   "duration": 33
+  },
+  {
+   "filename": "earth-stomp 71",
+   "frame": {
+    "x": 2416,
+    "y": 1078,
+    "w": 302,
+    "h": 154
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 302,
+    "h": 154
+   },
+   "sourceSize": {
+    "w": 302,
+    "h": 154
+   },
+   "duration": 33
+  },
+  {
+   "filename": "earth-stomp 72",
+   "frame": {
+    "x": 0,
+    "y": 1232,
+    "w": 302,
+    "h": 154
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 302,
+    "h": 154
+   },
+   "sourceSize": {
+    "w": 302,
+    "h": 154
+   },
+   "duration": 33
+  },
+  {
+   "filename": "earth-stomp 73",
+   "frame": {
+    "x": 302,
+    "y": 1232,
+    "w": 302,
+    "h": 154
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 302,
+    "h": 154
+   },
+   "sourceSize": {
+    "w": 302,
+    "h": 154
+   },
+   "duration": 33
+  },
+  {
+   "filename": "earth-stomp 74",
+   "frame": {
+    "x": 604,
+    "y": 1232,
+    "w": 302,
+    "h": 154
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 302,
+    "h": 154
+   },
+   "sourceSize": {
+    "w": 302,
+    "h": 154
+   },
+   "duration": 33
+  },
+  {
+   "filename": "earth-stomp 75",
+   "frame": {
+    "x": 906,
+    "y": 1232,
+    "w": 302,
+    "h": 154
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 302,
+    "h": 154
+   },
+   "sourceSize": {
+    "w": 302,
+    "h": 154
+   },
+   "duration": 33
+  },
+  {
+   "filename": "earth-stomp 76",
+   "frame": {
+    "x": 1208,
+    "y": 1232,
+    "w": 302,
+    "h": 154
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 302,
+    "h": 154
+   },
+   "sourceSize": {
+    "w": 302,
+    "h": 154
+   },
+   "duration": 33
+  },
+  {
+   "filename": "earth-stomp 77",
+   "frame": {
+    "x": 1510,
+    "y": 1232,
+    "w": 302,
+    "h": 154
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 302,
+    "h": 154
+   },
+   "sourceSize": {
+    "w": 302,
+    "h": 154
+   },
+   "duration": 33
+  },
+  {
+   "filename": "earth-stomp 78",
+   "frame": {
+    "x": 1812,
+    "y": 1232,
+    "w": 302,
+    "h": 154
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 302,
+    "h": 154
+   },
+   "sourceSize": {
+    "w": 302,
+    "h": 154
+   },
+   "duration": 33
+  },
+  {
+   "filename": "earth-stomp 79",
+   "frame": {
+    "x": 2114,
+    "y": 1232,
+    "w": 302,
+    "h": 154
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 302,
+    "h": 154
+   },
+   "sourceSize": {
+    "w": 302,
+    "h": 154
+   },
+   "duration": 33
+  },
+  {
+   "filename": "earth-stomp 80",
+   "frame": {
+    "x": 2416,
+    "y": 1232,
+    "w": 302,
+    "h": 154
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 302,
+    "h": 154
+   },
+   "sourceSize": {
+    "w": 302,
+    "h": 154
+   },
+   "duration": 33
+  },
+  {
+   "filename": "earth-stomp 81",
+   "frame": {
+    "x": 0,
+    "y": 1386,
+    "w": 302,
+    "h": 154
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 302,
+    "h": 154
+   },
+   "sourceSize": {
+    "w": 302,
+    "h": 154
+   },
+   "duration": 33
+  },
+  {
+   "filename": "earth-stomp 82",
+   "frame": {
+    "x": 302,
+    "y": 1386,
+    "w": 302,
+    "h": 154
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 302,
+    "h": 154
+   },
+   "sourceSize": {
+    "w": 302,
+    "h": 154
+   },
+   "duration": 33
+  },
+  {
+   "filename": "earth-stomp 83",
+   "frame": {
+    "x": 604,
+    "y": 1386,
+    "w": 302,
+    "h": 154
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 302,
+    "h": 154
+   },
+   "sourceSize": {
+    "w": 302,
+    "h": 154
+   },
+   "duration": 33
+  },
+  {
+   "filename": "earth-stomp 84",
+   "frame": {
+    "x": 906,
+    "y": 1386,
+    "w": 302,
+    "h": 154
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 302,
+    "h": 154
+   },
+   "sourceSize": {
+    "w": 302,
+    "h": 154
+   },
+   "duration": 33
+  },
+  {
+   "filename": "earth-stomp 85",
+   "frame": {
+    "x": 1208,
+    "y": 1386,
+    "w": 302,
+    "h": 154
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 302,
+    "h": 154
+   },
+   "sourceSize": {
+    "w": 302,
+    "h": 154
+   },
+   "duration": 33
+  },
+  {
+   "filename": "earth-stomp 86",
+   "frame": {
+    "x": 1510,
+    "y": 1386,
+    "w": 302,
+    "h": 154
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 302,
+    "h": 154
+   },
+   "sourceSize": {
+    "w": 302,
+    "h": 154
+   },
+   "duration": 33
+  },
+  {
+   "filename": "earth-stomp 87",
+   "frame": {
+    "x": 1812,
+    "y": 1386,
+    "w": 302,
+    "h": 154
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 302,
+    "h": 154
+   },
+   "sourceSize": {
+    "w": 302,
+    "h": 154
+   },
+   "duration": 33
+  },
+  {
+   "filename": "earth-stomp 88",
+   "frame": {
+    "x": 2114,
+    "y": 1386,
+    "w": 302,
+    "h": 154
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 302,
+    "h": 154
+   },
+   "sourceSize": {
+    "w": 302,
+    "h": 154
+   },
+   "duration": 33
+  },
+  {
+   "filename": "earth-stomp 89",
+   "frame": {
+    "x": 2416,
+    "y": 1386,
+    "w": 302,
+    "h": 154
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 302,
+    "h": 154
+   },
+   "sourceSize": {
+    "w": 302,
+    "h": 154
+   },
+   "duration": 33
+  },
+  {
+   "filename": "earth-stomp 90",
+   "frame": {
+    "x": 0,
+    "y": 1540,
+    "w": 302,
+    "h": 154
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 302,
+    "h": 154
+   },
+   "sourceSize": {
+    "w": 302,
+    "h": 154
+   },
+   "duration": 33
+  },
+  {
+   "filename": "earth-stomp 91",
+   "frame": {
+    "x": 302,
+    "y": 1540,
+    "w": 302,
+    "h": 154
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 302,
+    "h": 154
+   },
+   "sourceSize": {
+    "w": 302,
+    "h": 154
+   },
+   "duration": 33
+  },
+  {
+   "filename": "earth-stomp 92",
+   "frame": {
+    "x": 604,
+    "y": 1540,
+    "w": 302,
+    "h": 154
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 302,
+    "h": 154
+   },
+   "sourceSize": {
+    "w": 302,
+    "h": 154
+   },
+   "duration": 33
+  },
+  {
+   "filename": "earth-stomp 93",
+   "frame": {
+    "x": 906,
+    "y": 1540,
+    "w": 302,
+    "h": 154
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 302,
+    "h": 154
+   },
+   "sourceSize": {
+    "w": 302,
+    "h": 154
+   },
+   "duration": 33
+  },
+  {
+   "filename": "earth-stomp 94",
+   "frame": {
+    "x": 1208,
+    "y": 1540,
+    "w": 302,
+    "h": 154
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 302,
+    "h": 154
+   },
+   "sourceSize": {
+    "w": 302,
+    "h": 154
+   },
+   "duration": 33
+  },
+  {
+   "filename": "earth-stomp 95",
+   "frame": {
+    "x": 1510,
+    "y": 1540,
+    "w": 302,
+    "h": 154
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 302,
+    "h": 154
+   },
+   "sourceSize": {
+    "w": 302,
+    "h": 154
+   },
+   "duration": 33
+  },
+  {
+   "filename": "earth-stomp 96",
+   "frame": {
+    "x": 1812,
+    "y": 1540,
+    "w": 302,
+    "h": 154
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 302,
+    "h": 154
+   },
+   "sourceSize": {
+    "w": 302,
+    "h": 154
+   },
+   "duration": 33
+  },
+  {
+   "filename": "earth-stomp 97",
+   "frame": {
+    "x": 2114,
+    "y": 1540,
+    "w": 302,
+    "h": 154
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 302,
+    "h": 154
+   },
+   "sourceSize": {
+    "w": 302,
+    "h": 154
+   },
+   "duration": 33
+  },
+  {
+   "filename": "earth-stomp 98",
+   "frame": {
+    "x": 2416,
+    "y": 1540,
+    "w": 302,
+    "h": 154
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 302,
+    "h": 154
+   },
+   "sourceSize": {
+    "w": 302,
+    "h": 154
+   },
+   "duration": 33
+  },
+  {
+   "filename": "earth-stomp 99",
+   "frame": {
+    "x": 0,
+    "y": 1694,
+    "w": 302,
+    "h": 154
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 302,
+    "h": 154
+   },
+   "sourceSize": {
+    "w": 302,
+    "h": 154
+   },
+   "duration": 33
+  },
+  {
+   "filename": "earth-stomp 100",
+   "frame": {
+    "x": 302,
+    "y": 1694,
+    "w": 302,
+    "h": 154
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 302,
+    "h": 154
+   },
+   "sourceSize": {
+    "w": 302,
+    "h": 154
+   },
+   "duration": 33
+  },
+  {
+   "filename": "earth-stomp 101",
+   "frame": {
+    "x": 604,
+    "y": 1694,
+    "w": 302,
+    "h": 154
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 302,
+    "h": 154
+   },
+   "sourceSize": {
+    "w": 302,
+    "h": 154
+   },
+   "duration": 33
+  },
+  {
+   "filename": "earth-stomp 102",
+   "frame": {
+    "x": 906,
+    "y": 1694,
+    "w": 302,
+    "h": 154
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 302,
+    "h": 154
+   },
+   "sourceSize": {
+    "w": 302,
+    "h": 154
+   },
+   "duration": 33
+  },
+  {
+   "filename": "earth-stomp 103",
+   "frame": {
+    "x": 1208,
+    "y": 1694,
+    "w": 302,
+    "h": 154
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 302,
+    "h": 154
+   },
+   "sourceSize": {
+    "w": 302,
+    "h": 154
+   },
+   "duration": 33
+  },
+  {
+   "filename": "earth-stomp 104",
+   "frame": {
+    "x": 1510,
+    "y": 1694,
+    "w": 302,
+    "h": 154
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 302,
+    "h": 154
+   },
+   "sourceSize": {
+    "w": 302,
+    "h": 154
+   },
+   "duration": 33
+  },
+  {
+   "filename": "earth-stomp 105",
+   "frame": {
+    "x": 1812,
+    "y": 1694,
+    "w": 302,
+    "h": 154
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 302,
+    "h": 154
+   },
+   "sourceSize": {
+    "w": 302,
+    "h": 154
+   },
+   "duration": 33
+  },
+  {
+   "filename": "earth-stomp 106",
+   "frame": {
+    "x": 2114,
+    "y": 1694,
+    "w": 302,
+    "h": 154
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 302,
+    "h": 154
+   },
+   "sourceSize": {
+    "w": 302,
+    "h": 154
+   },
+   "duration": 33
+  },
+  {
+   "filename": "earth-stomp 107",
+   "frame": {
+    "x": 2416,
+    "y": 1694,
+    "w": 302,
+    "h": 154
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 302,
+    "h": 154
+   },
+   "sourceSize": {
+    "w": 302,
+    "h": 154
+   },
+   "duration": 33
+  },
+  {
+   "filename": "earth-stomp 108",
+   "frame": {
+    "x": 0,
+    "y": 1848,
+    "w": 302,
+    "h": 154
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 302,
+    "h": 154
+   },
+   "sourceSize": {
+    "w": 302,
+    "h": 154
+   },
+   "duration": 33
+  },
+  {
+   "filename": "earth-stomp 109",
+   "frame": {
+    "x": 302,
+    "y": 1848,
+    "w": 302,
+    "h": 154
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 302,
+    "h": 154
+   },
+   "sourceSize": {
+    "w": 302,
+    "h": 154
+   },
+   "duration": 33
+  },
+  {
+   "filename": "earth-stomp 110",
+   "frame": {
+    "x": 604,
+    "y": 1848,
+    "w": 302,
+    "h": 154
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 302,
+    "h": 154
+   },
+   "sourceSize": {
+    "w": 302,
+    "h": 154
+   },
+   "duration": 33
+  },
+  {
+   "filename": "earth-stomp 111",
+   "frame": {
+    "x": 906,
+    "y": 1848,
+    "w": 302,
+    "h": 154
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 302,
+    "h": 154
+   },
+   "sourceSize": {
+    "w": 302,
+    "h": 154
+   },
+   "duration": 33
+  },
+  {
+   "filename": "earth-stomp 112",
+   "frame": {
+    "x": 1208,
+    "y": 1848,
+    "w": 302,
+    "h": 154
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 302,
+    "h": 154
+   },
+   "sourceSize": {
+    "w": 302,
+    "h": 154
+   },
+   "duration": 33
+  },
+  {
+   "filename": "earth-stomp 113",
+   "frame": {
+    "x": 1510,
+    "y": 1848,
+    "w": 302,
+    "h": 154
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 302,
+    "h": 154
+   },
+   "sourceSize": {
+    "w": 302,
+    "h": 154
+   },
+   "duration": 33
+  },
+  {
+   "filename": "earth-stomp 114",
+   "frame": {
+    "x": 1812,
+    "y": 1848,
+    "w": 302,
+    "h": 154
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 302,
+    "h": 154
+   },
+   "sourceSize": {
+    "w": 302,
+    "h": 154
+   },
+   "duration": 33
+  },
+  {
+   "filename": "earth-stomp 115",
+   "frame": {
+    "x": 2114,
+    "y": 1848,
+    "w": 302,
+    "h": 154
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 302,
+    "h": 154
+   },
+   "sourceSize": {
+    "w": 302,
+    "h": 154
+   },
+   "duration": 33
+  },
+  {
+   "filename": "earth-stomp 116",
+   "frame": {
+    "x": 2416,
+    "y": 1848,
+    "w": 302,
+    "h": 154
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 302,
+    "h": 154
+   },
+   "sourceSize": {
+    "w": 302,
+    "h": 154
+   },
+   "duration": 33
+  },
+  {
+   "filename": "earth-stomp 117",
+   "frame": {
+    "x": 0,
+    "y": 2002,
+    "w": 302,
+    "h": 154
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 302,
+    "h": 154
+   },
+   "sourceSize": {
+    "w": 302,
+    "h": 154
+   },
+   "duration": 33
+  },
+  {
+   "filename": "earth-stomp 118",
+   "frame": {
+    "x": 302,
+    "y": 2002,
+    "w": 302,
+    "h": 154
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 302,
+    "h": 154
+   },
+   "sourceSize": {
+    "w": 302,
+    "h": 154
+   },
+   "duration": 33
+  },
+  {
+   "filename": "earth-stomp 119",
+   "frame": {
+    "x": 604,
+    "y": 2002,
+    "w": 302,
+    "h": 154
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 302,
+    "h": 154
+   },
+   "sourceSize": {
+    "w": 302,
+    "h": 154
+   },
+   "duration": 33
+  },
+  {
+   "filename": "earth-stomp 120",
+   "frame": {
+    "x": 906,
+    "y": 2002,
+    "w": 302,
+    "h": 154
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 302,
+    "h": 154
+   },
+   "sourceSize": {
+    "w": 302,
+    "h": 154
+   },
+   "duration": 33
+  },
+  {
+   "filename": "earth-stomp 121",
+   "frame": {
+    "x": 1208,
+    "y": 2002,
+    "w": 302,
+    "h": 154
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 302,
+    "h": 154
+   },
+   "sourceSize": {
+    "w": 302,
+    "h": 154
+   },
+   "duration": 33
+  },
+  {
+   "filename": "earth-stomp 122",
+   "frame": {
+    "x": 1510,
+    "y": 2002,
+    "w": 302,
+    "h": 154
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 302,
+    "h": 154
+   },
+   "sourceSize": {
+    "w": 302,
+    "h": 154
+   },
+   "duration": 33
+  },
+  {
+   "filename": "earth-stomp 123",
+   "frame": {
+    "x": 1812,
+    "y": 2002,
+    "w": 302,
+    "h": 154
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 302,
+    "h": 154
+   },
+   "sourceSize": {
+    "w": 302,
+    "h": 154
+   },
+   "duration": 33
+  },
+  {
+   "filename": "earth-stomp 124",
+   "frame": {
+    "x": 2114,
+    "y": 2002,
+    "w": 302,
+    "h": 154
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 302,
+    "h": 154
+   },
+   "sourceSize": {
+    "w": 302,
+    "h": 154
+   },
+   "duration": 33
+  },
+  {
+   "filename": "earth-stomp 125",
+   "frame": {
+    "x": 2416,
+    "y": 2002,
+    "w": 302,
+    "h": 154
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 302,
+    "h": 154
+   },
+   "sourceSize": {
+    "w": 302,
+    "h": 154
+   },
+   "duration": 33
+  },
+  {
+   "filename": "earth-stomp 126",
+   "frame": {
+    "x": 0,
+    "y": 2156,
+    "w": 302,
+    "h": 154
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 302,
+    "h": 154
+   },
+   "sourceSize": {
+    "w": 302,
+    "h": 154
+   },
+   "duration": 33
+  },
+  {
+   "filename": "earth-stomp 127",
+   "frame": {
+    "x": 302,
+    "y": 2156,
+    "w": 302,
+    "h": 154
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 302,
+    "h": 154
+   },
+   "sourceSize": {
+    "w": 302,
+    "h": 154
+   },
+   "duration": 33
+  },
+  {
+   "filename": "earth-stomp 128",
+   "frame": {
+    "x": 604,
+    "y": 2156,
+    "w": 302,
+    "h": 154
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 302,
+    "h": 154
+   },
+   "sourceSize": {
+    "w": 302,
+    "h": 154
+   },
+   "duration": 33
+  }
+ ],
+ "meta": {
+  "app": "https://github.com/patch-gg/pixelfx",
+  "version": "1",
+  "image": "earth-stomp.png",
+  "format": "RGBA8888",
+  "size": {
+   "w": 2718,
+   "h": 2310
+  },
+  "scale": "1",
+  "frameTags": [
+   {
+    "name": "earth-stomp",
+    "from": 0,
+    "to": 128,
+    "direction": "forward"
+   }
+  ],
+  "pixelfx": {
+   "id": "moves/earth-stomp",
+   "name": "Earth stomp",
+   "fps": 30,
+   "loop": false,
+   "frames": 129,
+   "frameSize": [
+    302,
+    154
+   ],
+   "pivot": [
+    56,
+    134
+   ],
+   "columns": 9,
+   "act": {
+    "windup": 0.5,
+    "recovery": 0,
+    "onBody": false,
+    "targets": [
+     112
+    ],
+    "hits": [
+     {
+      "t": 0.06,
+      "freeze": 0.1,
+      "shake": 0.2,
+      "amp": 3,
+      "push": 0
+     },
+     {
+      "t": 0.49,
+      "freeze": 0.14,
+      "shake": 0.28,
+      "amp": 3,
+      "push": -3.2
+     }
+    ],
+    "poses": [
+     {
+      "t": -0.5,
+      "how": "smooth",
+      "pose": {
+       "crouch": 3,
+       "fx": 11,
+       "fy": -21,
+       "bx": 9,
+       "by": -21,
+       "ffx": 7,
+       "fbx": -7
+      }
+     },
+     {
+      "t": -0.14,
+      "how": "smooth",
+      "pose": {
+       "crouch": 1,
+       "fx": 3,
+       "fy": -34,
+       "bx": 11,
+       "by": -30,
+       "ffx": 9,
+       "fbx": -5,
+       "lean": -3,
+       "ffy": -15
+      }
+     },
+     {
+      "t": 0.055,
+      "how": "smooth",
+      "pose": {
+       "crouch": 1,
+       "fx": 3,
+       "fy": -34,
+       "bx": 11,
+       "by": -30,
+       "ffx": 9,
+       "fbx": -5,
+       "lean": -3,
+       "ffy": -17
+      }
+     },
+     {
+      "t": 0.06,
+      "how": "snap",
+      "pose": {
+       "crouch": 7,
+       "fx": 14,
+       "fy": -14,
+       "bx": -5,
+       "by": -18,
+       "ffx": 11,
+       "fbx": -9,
+       "lean": 3
+      }
+     },
+     {
+      "t": 0.99,
+      "how": "smooth",
+      "pose": {
+       "crouch": 5,
+       "fx": 14,
+       "fy": -14,
+       "bx": -5,
+       "by": -18,
+       "ffx": 11,
+       "fbx": -9,
+       "lean": 3
+      }
+     },
+     {
+      "t": 1.59,
+      "how": "smooth",
+      "pose": {
+       "crouch": 3,
+       "fx": 11,
+       "fy": -21,
+       "bx": 9,
+       "by": -21,
+       "ffx": 7,
+       "fbx": -7
+      }
+     },
+     {
+      "t": 3.46,
+      "how": "smooth",
+      "pose": {
+       "crouch": 3,
+       "fx": 11,
+       "fy": -21,
+       "bx": 9,
+       "by": -21,
+       "ffx": 7,
+       "fbx": -7
+      }
+     }
+    ]
+   }
+  }
+ }
+}

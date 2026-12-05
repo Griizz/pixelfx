@@ -1,0 +1,4101 @@
+{
+ "frames": [
+  {
+   "filename": "blessing 0",
+   "frame": {
+    "x": 0,
+    "y": 0,
+    "w": 92,
+    "h": 140
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 92,
+    "h": 140
+   },
+   "sourceSize": {
+    "w": 92,
+    "h": 140
+   },
+   "duration": 33
+  },
+  {
+   "filename": "blessing 1",
+   "frame": {
+    "x": 92,
+    "y": 0,
+    "w": 92,
+    "h": 140
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 92,
+    "h": 140
+   },
+   "sourceSize": {
+    "w": 92,
+    "h": 140
+   },
+   "duration": 33
+  },
+  {
+   "filename": "blessing 2",
+   "frame": {
+    "x": 184,
+    "y": 0,
+    "w": 92,
+    "h": 140
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 92,
+    "h": 140
+   },
+   "sourceSize": {
+    "w": 92,
+    "h": 140
+   },
+   "duration": 33
+  },
+  {
+   "filename": "blessing 3",
+   "frame": {
+    "x": 276,
+    "y": 0,
+    "w": 92,
+    "h": 140
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 92,
+    "h": 140
+   },
+   "sourceSize": {
+    "w": 92,
+    "h": 140
+   },
+   "duration": 33
+  },
+  {
+   "filename": "blessing 4",
+   "frame": {
+    "x": 368,
+    "y": 0,
+    "w": 92,
+    "h": 140
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 92,
+    "h": 140
+   },
+   "sourceSize": {
+    "w": 92,
+    "h": 140
+   },
+   "duration": 33
+  },
+  {
+   "filename": "blessing 5",
+   "frame": {
+    "x": 460,
+    "y": 0,
+    "w": 92,
+    "h": 140
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 92,
+    "h": 140
+   },
+   "sourceSize": {
+    "w": 92,
+    "h": 140
+   },
+   "duration": 33
+  },
+  {
+   "filename": "blessing 6",
+   "frame": {
+    "x": 552,
+    "y": 0,
+    "w": 92,
+    "h": 140
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 92,
+    "h": 140
+   },
+   "sourceSize": {
+    "w": 92,
+    "h": 140
+   },
+   "duration": 33
+  },
+  {
+   "filename": "blessing 7",
+   "frame": {
+    "x": 644,
+    "y": 0,
+    "w": 92,
+    "h": 140
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 92,
+    "h": 140
+   },
+   "sourceSize": {
+    "w": 92,
+    "h": 140
+   },
+   "duration": 33
+  },
+  {
+   "filename": "blessing 8",
+   "frame": {
+    "x": 736,
+    "y": 0,
+    "w": 92,
+    "h": 140
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 92,
+    "h": 140
+   },
+   "sourceSize": {
+    "w": 92,
+    "h": 140
+   },
+   "duration": 33
+  },
+  {
+   "filename": "blessing 9",
+   "frame": {
+    "x": 828,
+    "y": 0,
+    "w": 92,
+    "h": 140
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 92,
+    "h": 140
+   },
+   "sourceSize": {
+    "w": 92,
+    "h": 140
+   },
+   "duration": 33
+  },
+  {
+   "filename": "blessing 10",
+   "frame": {
+    "x": 920,
+    "y": 0,
+    "w": 92,
+    "h": 140
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 92,
+    "h": 140
+   },
+   "sourceSize": {
+    "w": 92,
+    "h": 140
+   },
+   "duration": 33
+  },
+  {
+   "filename": "blessing 11",
+   "frame": {
+    "x": 1012,
+    "y": 0,
+    "w": 92,
+    "h": 140
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 92,
+    "h": 140
+   },
+   "sourceSize": {
+    "w": 92,
+    "h": 140
+   },
+   "duration": 33
+  },
+  {
+   "filename": "blessing 12",
+   "frame": {
+    "x": 1104,
+    "y": 0,
+    "w": 92,
+    "h": 140
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 92,
+    "h": 140
+   },
+   "sourceSize": {
+    "w": 92,
+    "h": 140
+   },
+   "duration": 33
+  },
+  {
+   "filename": "blessing 13",
+   "frame": {
+    "x": 1196,
+    "y": 0,
+    "w": 92,
+    "h": 140
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 92,
+    "h": 140
+   },
+   "sourceSize": {
+    "w": 92,
+    "h": 140
+   },
+   "duration": 33
+  },
+  {
+   "filename": "blessing 14",
+   "frame": {
+    "x": 1288,
+    "y": 0,
+    "w": 92,
+    "h": 140
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 92,
+    "h": 140
+   },
+   "sourceSize": {
+    "w": 92,
+    "h": 140
+   },
+   "duration": 33
+  },
+  {
+   "filename": "blessing 15",
+   "frame": {
+    "x": 1380,
+    "y": 0,
+    "w": 92,
+    "h": 140
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 92,
+    "h": 140
+   },
+   "sourceSize": {
+    "w": 92,
+    "h": 140
+   },
+   "duration": 33
+  },
+  {
+   "filename": "blessing 16",
+   "frame": {
+    "x": 1472,
+    "y": 0,
+    "w": 92,
+    "h": 140
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 92,
+    "h": 140
+   },
+   "sourceSize": {
+    "w": 92,
+    "h": 140
+   },
+   "duration": 33
+  },
+  {
+   "filename": "blessing 17",
+   "frame": {
+    "x": 0,
+    "y": 140,
+    "w": 92,
+    "h": 140
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 92,
+    "h": 140
+   },
+   "sourceSize": {
+    "w": 92,
+    "h": 140
+   },
+   "duration": 33
+  },
+  {
+   "filename": "blessing 18",
+   "frame": {
+    "x": 92,
+    "y": 140,
+    "w": 92,
+    "h": 140
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 92,
+    "h": 140
+   },
+   "sourceSize": {
+    "w": 92,
+    "h": 140
+   },
+   "duration": 33
+  },
+  {
+   "filename": "blessing 19",
+   "frame": {
+    "x": 184,
+    "y": 140,
+    "w": 92,
+    "h": 140
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 92,
+    "h": 140
+   },
+   "sourceSize": {
+    "w": 92,
+    "h": 140
+   },
+   "duration": 33
+  },
+  {
+   "filename": "blessing 20",
+   "frame": {
+    "x": 276,
+    "y": 140,
+    "w": 92,
+    "h": 140
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 92,
+    "h": 140
+   },
+   "sourceSize": {
+    "w": 92,
+    "h": 140
+   },
+   "duration": 33
+  },
+  {
+   "filename": "blessing 21",
+   "frame": {
+    "x": 368,
+    "y": 140,
+    "w": 92,
+    "h": 140
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 92,
+    "h": 140
+   },
+   "sourceSize": {
+    "w": 92,
+    "h": 140
+   },
+   "duration": 33
+  },
+  {
+   "filename": "blessing 22",
+   "frame": {
+    "x": 460,
+    "y": 140,
+    "w": 92,
+    "h": 140
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 92,
+    "h": 140
+   },
+   "sourceSize": {
+    "w": 92,
+    "h": 140
+   },
+   "duration": 33
+  },
+  {
+   "filename": "blessing 23",
+   "frame": {
+    "x": 552,
+    "y": 140,
+    "w": 92,
+    "h": 140
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 92,
+    "h": 140
+   },
+   "sourceSize": {
+    "w": 92,
+    "h": 140
+   },
+   "duration": 33
+  },
+  {
+   "filename": "blessing 24",
+   "frame": {
+    "x": 644,
+    "y": 140,
+    "w": 92,
+    "h": 140
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 92,
+    "h": 140
+   },
+   "sourceSize": {
+    "w": 92,
+    "h": 140
+   },
+   "duration": 33
+  },
+  {
+   "filename": "blessing 25",
+   "frame": {
+    "x": 736,
+    "y": 140,
+    "w": 92,
+    "h": 140
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 92,
+    "h": 140
+   },
+   "sourceSize": {
+    "w": 92,
+    "h": 140
+   },
+   "duration": 33
+  },
+  {
+   "filename": "blessing 26",
+   "frame": {
+    "x": 828,
+    "y": 140,
+    "w": 92,
+    "h": 140
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 92,
+    "h": 140
+   },
+   "sourceSize": {
+    "w": 92,
+    "h": 140
+   },
+   "duration": 33
+  },
+  {
+   "filename": "blessing 27",
+   "frame": {
+    "x": 920,
+    "y": 140,
+    "w": 92,
+    "h": 140
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 92,
+    "h": 140
+   },
+   "sourceSize": {
+    "w": 92,
+    "h": 140
+   },
+   "duration": 33
+  },
+  {
+   "filename": "blessing 28",
+   "frame": {
+    "x": 1012,
+    "y": 140,
+    "w": 92,
+    "h": 140
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 92,
+    "h": 140
+   },
+   "sourceSize": {
+    "w": 92,
+    "h": 140
+   },
+   "duration": 33
+  },
+  {
+   "filename": "blessing 29",
+   "frame": {
+    "x": 1104,
+    "y": 140,
+    "w": 92,
+    "h": 140
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 92,
+    "h": 140
+   },
+   "sourceSize": {
+    "w": 92,
+    "h": 140
+   },
+   "duration": 33
+  },
+  {
+   "filename": "blessing 30",
+   "frame": {
+    "x": 1196,
+    "y": 140,
+    "w": 92,
+    "h": 140
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 92,
+    "h": 140
+   },
+   "sourceSize": {
+    "w": 92,
+    "h": 140
+   },
+   "duration": 33
+  },
+  {
+   "filename": "blessing 31",
+   "frame": {
+    "x": 1288,
+    "y": 140,
+    "w": 92,
+    "h": 140
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 92,
+    "h": 140
+   },
+   "sourceSize": {
+    "w": 92,
+    "h": 140
+   },
+   "duration": 33
+  },
+  {
+   "filename": "blessing 32",
+   "frame": {
+    "x": 1380,
+    "y": 140,
+    "w": 92,
+    "h": 140
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 92,
+    "h": 140
+   },
+   "sourceSize": {
+    "w": 92,
+    "h": 140
+   },
+   "duration": 33
+  },
+  {
+   "filename": "blessing 33",
+   "frame": {
+    "x": 1472,
+    "y": 140,
+    "w": 92,
+    "h": 140
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 92,
+    "h": 140
+   },
+   "sourceSize": {
+    "w": 92,
+    "h": 140
+   },
+   "duration": 33
+  },
+  {
+   "filename": "blessing 34",
+   "frame": {
+    "x": 0,
+    "y": 280,
+    "w": 92,
+    "h": 140
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 92,
+    "h": 140
+   },
+   "sourceSize": {
+    "w": 92,
+    "h": 140
+   },
+   "duration": 33
+  },
+  {
+   "filename": "blessing 35",
+   "frame": {
+    "x": 92,
+    "y": 280,
+    "w": 92,
+    "h": 140
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 92,
+    "h": 140
+   },
+   "sourceSize": {
+    "w": 92,
+    "h": 140
+   },
+   "duration": 33
+  },
+  {
+   "filename": "blessing 36",
+   "frame": {
+    "x": 184,
+    "y": 280,
+    "w": 92,
+    "h": 140
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 92,
+    "h": 140
+   },
+   "sourceSize": {
+    "w": 92,
+    "h": 140
+   },
+   "duration": 33
+  },
+  {
+   "filename": "blessing 37",
+   "frame": {
+    "x": 276,
+    "y": 280,
+    "w": 92,
+    "h": 140
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 92,
+    "h": 140
+   },
+   "sourceSize": {
+    "w": 92,
+    "h": 140
+   },
+   "duration": 33
+  },
+  {
+   "filename": "blessing 38",
+   "frame": {
+    "x": 368,
+    "y": 280,
+    "w": 92,
+    "h": 140
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 92,
+    "h": 140
+   },
+   "sourceSize": {
+    "w": 92,
+    "h": 140
+   },
+   "duration": 33
+  },
+  {
+   "filename": "blessing 39",
+   "frame": {
+    "x": 460,
+    "y": 280,
+    "w": 92,
+    "h": 140
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 92,
+    "h": 140
+   },
+   "sourceSize": {
+    "w": 92,
+    "h": 140
+   },
+   "duration": 33
+  },
+  {
+   "filename": "blessing 40",
+   "frame": {
+    "x": 552,
+    "y": 280,
+    "w": 92,
+    "h": 140
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 92,
+    "h": 140
+   },
+   "sourceSize": {
+    "w": 92,
+    "h": 140
+   },
+   "duration": 33
+  },
+  {
+   "filename": "blessing 41",
+   "frame": {
+    "x": 644,
+    "y": 280,
+    "w": 92,
+    "h": 140
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 92,
+    "h": 140
+   },
+   "sourceSize": {
+    "w": 92,
+    "h": 140
+   },
+   "duration": 33
+  },
+  {
+   "filename": "blessing 42",
+   "frame": {
+    "x": 736,
+    "y": 280,
+    "w": 92,
+    "h": 140
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 92,
+    "h": 140
+   },
+   "sourceSize": {
+    "w": 92,
+    "h": 140
+   },
+   "duration": 33
+  },
+  {
+   "filename": "blessing 43",
+   "frame": {
+    "x": 828,
+    "y": 280,
+    "w": 92,
+    "h": 140
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 92,
+    "h": 140
+   },
+   "sourceSize": {
+    "w": 92,
+    "h": 140
+   },
+   "duration": 33
+  },
+  {
+   "filename": "blessing 44",
+   "frame": {
+    "x": 920,
+    "y": 280,
+    "w": 92,
+    "h": 140
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 92,
+    "h": 140
+   },
+   "sourceSize": {
+    "w": 92,
+    "h": 140
+   },
+   "duration": 33
+  },
+  {
+   "filename": "blessing 45",
+   "frame": {
+    "x": 1012,
+    "y": 280,
+    "w": 92,
+    "h": 140
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 92,
+    "h": 140
+   },
+   "sourceSize": {
+    "w": 92,
+    "h": 140
+   },
+   "duration": 33
+  },
+  {
+   "filename": "blessing 46",
+   "frame": {
+    "x": 1104,
+    "y": 280,
+    "w": 92,
+    "h": 140
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 92,
+    "h": 140
+   },
+   "sourceSize": {
+    "w": 92,
+    "h": 140
+   },
+   "duration": 33
+  },
+  {
+   "filename": "blessing 47",
+   "frame": {
+    "x": 1196,
+    "y": 280,
+    "w": 92,
+    "h": 140
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 92,
+    "h": 140
+   },
+   "sourceSize": {
+    "w": 92,
+    "h": 140
+   },
+   "duration": 33
+  },
+  {
+   "filename": "blessing 48",
+   "frame": {
+    "x": 1288,
+    "y": 280,
+    "w": 92,
+    "h": 140
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 92,
+    "h": 140
+   },
+   "sourceSize": {
+    "w": 92,
+    "h": 140
+   },
+   "duration": 33
+  },
+  {
+   "filename": "blessing 49",
+   "frame": {
+    "x": 1380,
+    "y": 280,
+    "w": 92,
+    "h": 140
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 92,
+    "h": 140
+   },
+   "sourceSize": {
+    "w": 92,
+    "h": 140
+   },
+   "duration": 33
+  },
+  {
+   "filename": "blessing 50",
+   "frame": {
+    "x": 1472,
+    "y": 280,
+    "w": 92,
+    "h": 140
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 92,
+    "h": 140
+   },
+   "sourceSize": {
+    "w": 92,
+    "h": 140
+   },
+   "duration": 33
+  },
+  {
+   "filename": "blessing 51",
+   "frame": {
+    "x": 0,
+    "y": 420,
+    "w": 92,
+    "h": 140
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 92,
+    "h": 140
+   },
+   "sourceSize": {
+    "w": 92,
+    "h": 140
+   },
+   "duration": 33
+  },
+  {
+   "filename": "blessing 52",
+   "frame": {
+    "x": 92,
+    "y": 420,
+    "w": 92,
+    "h": 140
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 92,
+    "h": 140
+   },
+   "sourceSize": {
+    "w": 92,
+    "h": 140
+   },
+   "duration": 33
+  },
+  {
+   "filename": "blessing 53",
+   "frame": {
+    "x": 184,
+    "y": 420,
+    "w": 92,
+    "h": 140
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 92,
+    "h": 140
+   },
+   "sourceSize": {
+    "w": 92,
+    "h": 140
+   },
+   "duration": 33
+  },
+  {
+   "filename": "blessing 54",
+   "frame": {
+    "x": 276,
+    "y": 420,
+    "w": 92,
+    "h": 140
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 92,
+    "h": 140
+   },
+   "sourceSize": {
+    "w": 92,
+    "h": 140
+   },
+   "duration": 33
+  },
+  {
+   "filename": "blessing 55",
+   "frame": {
+    "x": 368,
+    "y": 420,
+    "w": 92,
+    "h": 140
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 92,
+    "h": 140
+   },
+   "sourceSize": {
+    "w": 92,
+    "h": 140
+   },
+   "duration": 33
+  },
+  {
+   "filename": "blessing 56",
+   "frame": {
+    "x": 460,
+    "y": 420,
+    "w": 92,
+    "h": 140
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 92,
+    "h": 140
+   },
+   "sourceSize": {
+    "w": 92,
+    "h": 140
+   },
+   "duration": 33
+  },
+  {
+   "filename": "blessing 57",
+   "frame": {
+    "x": 552,
+    "y": 420,
+    "w": 92,
+    "h": 140
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 92,
+    "h": 140
+   },
+   "sourceSize": {
+    "w": 92,
+    "h": 140
+   },
+   "duration": 33
+  },
+  {
+   "filename": "blessing 58",
+   "frame": {
+    "x": 644,
+    "y": 420,
+    "w": 92,
+    "h": 140
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 92,
+    "h": 140
+   },
+   "sourceSize": {
+    "w": 92,
+    "h": 140
+   },
+   "duration": 33
+  },
+  {
+   "filename": "blessing 59",
+   "frame": {
+    "x": 736,
+    "y": 420,
+    "w": 92,
+    "h": 140
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 92,
+    "h": 140
+   },
+   "sourceSize": {
+    "w": 92,
+    "h": 140
+   },
+   "duration": 33
+  },
+  {
+   "filename": "blessing 60",
+   "frame": {
+    "x": 828,
+    "y": 420,
+    "w": 92,
+    "h": 140
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 92,
+    "h": 140
+   },
+   "sourceSize": {
+    "w": 92,
+    "h": 140
+   },
+   "duration": 33
+  },
+  {
+   "filename": "blessing 61",
+   "frame": {
+    "x": 920,
+    "y": 420,
+    "w": 92,
+    "h": 140
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 92,
+    "h": 140
+   },
+   "sourceSize": {
+    "w": 92,
+    "h": 140
+   },
+   "duration": 33
+  },
+  {
+   "filename": "blessing 62",
+   "frame": {
+    "x": 1012,
+    "y": 420,
+    "w": 92,
+    "h": 140
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 92,
+    "h": 140
+   },
+   "sourceSize": {
+    "w": 92,
+    "h": 140
+   },
+   "duration": 33
+  },
+  {
+   "filename": "blessing 63",
+   "frame": {
+    "x": 1104,
+    "y": 420,
+    "w": 92,
+    "h": 140
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 92,
+    "h": 140
+   },
+   "sourceSize": {
+    "w": 92,
+    "h": 140
+   },
+   "duration": 33
+  },
+  {
+   "filename": "blessing 64",
+   "frame": {
+    "x": 1196,
+    "y": 420,
+    "w": 92,
+    "h": 140
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 92,
+    "h": 140
+   },
+   "sourceSize": {
+    "w": 92,
+    "h": 140
+   },
+   "duration": 33
+  },
+  {
+   "filename": "blessing 65",
+   "frame": {
+    "x": 1288,
+    "y": 420,
+    "w": 92,
+    "h": 140
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 92,
+    "h": 140
+   },
+   "sourceSize": {
+    "w": 92,
+    "h": 140
+   },
+   "duration": 33
+  },
+  {
+   "filename": "blessing 66",
+   "frame": {
+    "x": 1380,
+    "y": 420,
+    "w": 92,
+    "h": 140
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 92,
+    "h": 140
+   },
+   "sourceSize": {
+    "w": 92,
+    "h": 140
+   },
+   "duration": 33
+  },
+  {
+   "filename": "blessing 67",
+   "frame": {
+    "x": 1472,
+    "y": 420,
+    "w": 92,
+    "h": 140
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 92,
+    "h": 140
+   },
+   "sourceSize": {
+    "w": 92,
+    "h": 140
+   },
+   "duration": 33
+  },
+  {
+   "filename": "blessing 68",
+   "frame": {
+    "x": 0,
+    "y": 560,
+    "w": 92,
+    "h": 140
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 92,
+    "h": 140
+   },
+   "sourceSize": {
+    "w": 92,
+    "h": 140
+   },
+   "duration": 33
+  },
+  {
+   "filename": "blessing 69",
+   "frame": {
+    "x": 92,
+    "y": 560,
+    "w": 92,
+    "h": 140
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 92,
+    "h": 140
+   },
+   "sourceSize": {
+    "w": 92,
+    "h": 140
+   },
+   "duration": 33
+  },
+  {
+   "filename": "blessing 70",
+   "frame": {
+    "x": 184,
+    "y": 560,
+    "w": 92,
+    "h": 140
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 92,
+    "h": 140
+   },
+   "sourceSize": {
+    "w": 92,
+    "h": 140
+   },
+   "duration": 33
+  },
+  {
+   "filename": "blessing 71",
+   "frame": {
+    "x": 276,
+    "y": 560,
+    "w": 92,
+    "h": 140
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 92,
+    "h": 140
+   },
+   "sourceSize": {
+    "w": 92,
+    "h": 140
+   },
+   "duration": 33
+  },
+  {
+   "filename": "blessing 72",
+   "frame": {
+    "x": 368,
+    "y": 560,
+    "w": 92,
+    "h": 140
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 92,
+    "h": 140
+   },
+   "sourceSize": {
+    "w": 92,
+    "h": 140
+   },
+   "duration": 33
+  },
+  {
+   "filename": "blessing 73",
+   "frame": {
+    "x": 460,
+    "y": 560,
+    "w": 92,
+    "h": 140
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 92,
+    "h": 140
+   },
+   "sourceSize": {
+    "w": 92,
+    "h": 140
+   },
+   "duration": 33
+  },
+  {
+   "filename": "blessing 74",
+   "frame": {
+    "x": 552,
+    "y": 560,
+    "w": 92,
+    "h": 140
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 92,
+    "h": 140
+   },
+   "sourceSize": {
+    "w": 92,
+    "h": 140
+   },
+   "duration": 33
+  },
+  {
+   "filename": "blessing 75",
+   "frame": {
+    "x": 644,
+    "y": 560,
+    "w": 92,
+    "h": 140
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 92,
+    "h": 140
+   },
+   "sourceSize": {
+    "w": 92,
+    "h": 140
+   },
+   "duration": 33
+  },
+  {
+   "filename": "blessing 76",
+   "frame": {
+    "x": 736,
+    "y": 560,
+    "w": 92,
+    "h": 140
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 92,
+    "h": 140
+   },
+   "sourceSize": {
+    "w": 92,
+    "h": 140
+   },
+   "duration": 33
+  },
+  {
+   "filename": "blessing 77",
+   "frame": {
+    "x": 828,
+    "y": 560,
+    "w": 92,
+    "h": 140
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 92,
+    "h": 140
+   },
+   "sourceSize": {
+    "w": 92,
+    "h": 140
+   },
+   "duration": 33
+  },
+  {
+   "filename": "blessing 78",
+   "frame": {
+    "x": 920,
+    "y": 560,
+    "w": 92,
+    "h": 140
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 92,
+    "h": 140
+   },
+   "sourceSize": {
+    "w": 92,
+    "h": 140
+   },
+   "duration": 33
+  },
+  {
+   "filename": "blessing 79",
+   "frame": {
+    "x": 1012,
+    "y": 560,
+    "w": 92,
+    "h": 140
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 92,
+    "h": 140
+   },
+   "sourceSize": {
+    "w": 92,
+    "h": 140
+   },
+   "duration": 33
+  },
+  {
+   "filename": "blessing 80",
+   "frame": {
+    "x": 1104,
+    "y": 560,
+    "w": 92,
+    "h": 140
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 92,
+    "h": 140
+   },
+   "sourceSize": {
+    "w": 92,
+    "h": 140
+   },
+   "duration": 33
+  },
+  {
+   "filename": "blessing 81",
+   "frame": {
+    "x": 1196,
+    "y": 560,
+    "w": 92,
+    "h": 140
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 92,
+    "h": 140
+   },
+   "sourceSize": {
+    "w": 92,
+    "h": 140
+   },
+   "duration": 33
+  },
+  {
+   "filename": "blessing 82",
+   "frame": {
+    "x": 1288,
+    "y": 560,
+    "w": 92,
+    "h": 140
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 92,
+    "h": 140
+   },
+   "sourceSize": {
+    "w": 92,
+    "h": 140
+   },
+   "duration": 33
+  },
+  {
+   "filename": "blessing 83",
+   "frame": {
+    "x": 1380,
+    "y": 560,
+    "w": 92,
+    "h": 140
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 92,
+    "h": 140
+   },
+   "sourceSize": {
+    "w": 92,
+    "h": 140
+   },
+   "duration": 33
+  },
+  {
+   "filename": "blessing 84",
+   "frame": {
+    "x": 1472,
+    "y": 560,
+    "w": 92,
+    "h": 140
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 92,
+    "h": 140
+   },
+   "sourceSize": {
+    "w": 92,
+    "h": 140
+   },
+   "duration": 33
+  },
+  {
+   "filename": "blessing 85",
+   "frame": {
+    "x": 0,
+    "y": 700,
+    "w": 92,
+    "h": 140
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 92,
+    "h": 140
+   },
+   "sourceSize": {
+    "w": 92,
+    "h": 140
+   },
+   "duration": 33
+  },
+  {
+   "filename": "blessing 86",
+   "frame": {
+    "x": 92,
+    "y": 700,
+    "w": 92,
+    "h": 140
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 92,
+    "h": 140
+   },
+   "sourceSize": {
+    "w": 92,
+    "h": 140
+   },
+   "duration": 33
+  },
+  {
+   "filename": "blessing 87",
+   "frame": {
+    "x": 184,
+    "y": 700,
+    "w": 92,
+    "h": 140
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 92,
+    "h": 140
+   },
+   "sourceSize": {
+    "w": 92,
+    "h": 140
+   },
+   "duration": 33
+  },
+  {
+   "filename": "blessing 88",
+   "frame": {
+    "x": 276,
+    "y": 700,
+    "w": 92,
+    "h": 140
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 92,
+    "h": 140
+   },
+   "sourceSize": {
+    "w": 92,
+    "h": 140
+   },
+   "duration": 33
+  },
+  {
+   "filename": "blessing 89",
+   "frame": {
+    "x": 368,
+    "y": 700,
+    "w": 92,
+    "h": 140
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 92,
+    "h": 140
+   },
+   "sourceSize": {
+    "w": 92,
+    "h": 140
+   },
+   "duration": 33
+  },
+  {
+   "filename": "blessing 90",
+   "frame": {
+    "x": 460,
+    "y": 700,
+    "w": 92,
+    "h": 140
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 92,
+    "h": 140
+   },
+   "sourceSize": {
+    "w": 92,
+    "h": 140
+   },
+   "duration": 33
+  },
+  {
+   "filename": "blessing 91",
+   "frame": {
+    "x": 552,
+    "y": 700,
+    "w": 92,
+    "h": 140
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 92,
+    "h": 140
+   },
+   "sourceSize": {
+    "w": 92,
+    "h": 140
+   },
+   "duration": 33
+  },
+  {
+   "filename": "blessing 92",
+   "frame": {
+    "x": 644,
+    "y": 700,
+    "w": 92,
+    "h": 140
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 92,
+    "h": 140
+   },
+   "sourceSize": {
+    "w": 92,
+    "h": 140
+   },
+   "duration": 33
+  },
+  {
+   "filename": "blessing 93",
+   "frame": {
+    "x": 736,
+    "y": 700,
+    "w": 92,
+    "h": 140
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 92,
+    "h": 140
+   },
+   "sourceSize": {
+    "w": 92,
+    "h": 140
+   },
+   "duration": 33
+  },
+  {
+   "filename": "blessing 94",
+   "frame": {
+    "x": 828,
+    "y": 700,
+    "w": 92,
+    "h": 140
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 92,
+    "h": 140
+   },
+   "sourceSize": {
+    "w": 92,
+    "h": 140
+   },
+   "duration": 33
+  },
+  {
+   "filename": "blessing 95",
+   "frame": {
+    "x": 920,
+    "y": 700,
+    "w": 92,
+    "h": 140
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 92,
+    "h": 140
+   },
+   "sourceSize": {
+    "w": 92,
+    "h": 140
+   },
+   "duration": 33
+  },
+  {
+   "filename": "blessing 96",
+   "frame": {
+    "x": 1012,
+    "y": 700,
+    "w": 92,
+    "h": 140
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 92,
+    "h": 140
+   },
+   "sourceSize": {
+    "w": 92,
+    "h": 140
+   },
+   "duration": 33
+  },
+  {
+   "filename": "blessing 97",
+   "frame": {
+    "x": 1104,
+    "y": 700,
+    "w": 92,
+    "h": 140
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 92,
+    "h": 140
+   },
+   "sourceSize": {
+    "w": 92,
+    "h": 140
+   },
+   "duration": 33
+  },
+  {
+   "filename": "blessing 98",
+   "frame": {
+    "x": 1196,
+    "y": 700,
+    "w": 92,
+    "h": 140
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 92,
+    "h": 140
+   },
+   "sourceSize": {
+    "w": 92,
+    "h": 140
+   },
+   "duration": 33
+  },
+  {
+   "filename": "blessing 99",
+   "frame": {
+    "x": 1288,
+    "y": 700,
+    "w": 92,
+    "h": 140
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 92,
+    "h": 140
+   },
+   "sourceSize": {
+    "w": 92,
+    "h": 140
+   },
+   "duration": 33
+  },
+  {
+   "filename": "blessing 100",
+   "frame": {
+    "x": 1380,
+    "y": 700,
+    "w": 92,
+    "h": 140
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 92,
+    "h": 140
+   },
+   "sourceSize": {
+    "w": 92,
+    "h": 140
+   },
+   "duration": 33
+  },
+  {
+   "filename": "blessing 101",
+   "frame": {
+    "x": 1472,
+    "y": 700,
+    "w": 92,
+    "h": 140
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 92,
+    "h": 140
+   },
+   "sourceSize": {
+    "w": 92,
+    "h": 140
+   },
+   "duration": 33
+  },
+  {
+   "filename": "blessing 102",
+   "frame": {
+    "x": 0,
+    "y": 840,
+    "w": 92,
+    "h": 140
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 92,
+    "h": 140
+   },
+   "sourceSize": {
+    "w": 92,
+    "h": 140
+   },
+   "duration": 33
+  },
+  {
+   "filename": "blessing 103",
+   "frame": {
+    "x": 92,
+    "y": 840,
+    "w": 92,
+    "h": 140
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 92,
+    "h": 140
+   },
+   "sourceSize": {
+    "w": 92,
+    "h": 140
+   },
+   "duration": 33
+  },
+  {
+   "filename": "blessing 104",
+   "frame": {
+    "x": 184,
+    "y": 840,
+    "w": 92,
+    "h": 140
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 92,
+    "h": 140
+   },
+   "sourceSize": {
+    "w": 92,
+    "h": 140
+   },
+   "duration": 33
+  },
+  {
+   "filename": "blessing 105",
+   "frame": {
+    "x": 276,
+    "y": 840,
+    "w": 92,
+    "h": 140
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 92,
+    "h": 140
+   },
+   "sourceSize": {
+    "w": 92,
+    "h": 140
+   },
+   "duration": 33
+  },
+  {
+   "filename": "blessing 106",
+   "frame": {
+    "x": 368,
+    "y": 840,
+    "w": 92,
+    "h": 140
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 92,
+    "h": 140
+   },
+   "sourceSize": {
+    "w": 92,
+    "h": 140
+   },
+   "duration": 33
+  },
+  {
+   "filename": "blessing 107",
+   "frame": {
+    "x": 460,
+    "y": 840,
+    "w": 92,
+    "h": 140
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 92,
+    "h": 140
+   },
+   "sourceSize": {
+    "w": 92,
+    "h": 140
+   },
+   "duration": 33
+  },
+  {
+   "filename": "blessing 108",
+   "frame": {
+    "x": 552,
+    "y": 840,
+    "w": 92,
+    "h": 140
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 92,
+    "h": 140
+   },
+   "sourceSize": {
+    "w": 92,
+    "h": 140
+   },
+   "duration": 33
+  },
+  {
+   "filename": "blessing 109",
+   "frame": {
+    "x": 644,
+    "y": 840,
+    "w": 92,
+    "h": 140
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 92,
+    "h": 140
+   },
+   "sourceSize": {
+    "w": 92,
+    "h": 140
+   },
+   "duration": 33
+  },
+  {
+   "filename": "blessing 110",
+   "frame": {
+    "x": 736,
+    "y": 840,
+    "w": 92,
+    "h": 140
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 92,
+    "h": 140
+   },
+   "sourceSize": {
+    "w": 92,
+    "h": 140
+   },
+   "duration": 33
+  },
+  {
+   "filename": "blessing 111",
+   "frame": {
+    "x": 828,
+    "y": 840,
+    "w": 92,
+    "h": 140
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 92,
+    "h": 140
+   },
+   "sourceSize": {
+    "w": 92,
+    "h": 140
+   },
+   "duration": 33
+  },
+  {
+   "filename": "blessing 112",
+   "frame": {
+    "x": 920,
+    "y": 840,
+    "w": 92,
+    "h": 140
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 92,
+    "h": 140
+   },
+   "sourceSize": {
+    "w": 92,
+    "h": 140
+   },
+   "duration": 33
+  },
+  {
+   "filename": "blessing 113",
+   "frame": {
+    "x": 1012,
+    "y": 840,
+    "w": 92,
+    "h": 140
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 92,
+    "h": 140
+   },
+   "sourceSize": {
+    "w": 92,
+    "h": 140
+   },
+   "duration": 33
+  },
+  {
+   "filename": "blessing 114",
+   "frame": {
+    "x": 1104,
+    "y": 840,
+    "w": 92,
+    "h": 140
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 92,
+    "h": 140
+   },
+   "sourceSize": {
+    "w": 92,
+    "h": 140
+   },
+   "duration": 33
+  },
+  {
+   "filename": "blessing 115",
+   "frame": {
+    "x": 1196,
+    "y": 840,
+    "w": 92,
+    "h": 140
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 92,
+    "h": 140
+   },
+   "sourceSize": {
+    "w": 92,
+    "h": 140
+   },
+   "duration": 33
+  },
+  {
+   "filename": "blessing 116",
+   "frame": {
+    "x": 1288,
+    "y": 840,
+    "w": 92,
+    "h": 140
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 92,
+    "h": 140
+   },
+   "sourceSize": {
+    "w": 92,
+    "h": 140
+   },
+   "duration": 33
+  },
+  {
+   "filename": "blessing 117",
+   "frame": {
+    "x": 1380,
+    "y": 840,
+    "w": 92,
+    "h": 140
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 92,
+    "h": 140
+   },
+   "sourceSize": {
+    "w": 92,
+    "h": 140
+   },
+   "duration": 33
+  },
+  {
+   "filename": "blessing 118",
+   "frame": {
+    "x": 1472,
+    "y": 840,
+    "w": 92,
+    "h": 140
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 92,
+    "h": 140
+   },
+   "sourceSize": {
+    "w": 92,
+    "h": 140
+   },
+   "duration": 33
+  },
+  {
+   "filename": "blessing 119",
+   "frame": {
+    "x": 0,
+    "y": 980,
+    "w": 92,
+    "h": 140
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 92,
+    "h": 140
+   },
+   "sourceSize": {
+    "w": 92,
+    "h": 140
+   },
+   "duration": 33
+  },
+  {
+   "filename": "blessing 120",
+   "frame": {
+    "x": 92,
+    "y": 980,
+    "w": 92,
+    "h": 140
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 92,
+    "h": 140
+   },
+   "sourceSize": {
+    "w": 92,
+    "h": 140
+   },
+   "duration": 33
+  },
+  {
+   "filename": "blessing 121",
+   "frame": {
+    "x": 184,
+    "y": 980,
+    "w": 92,
+    "h": 140
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 92,
+    "h": 140
+   },
+   "sourceSize": {
+    "w": 92,
+    "h": 140
+   },
+   "duration": 33
+  },
+  {
+   "filename": "blessing 122",
+   "frame": {
+    "x": 276,
+    "y": 980,
+    "w": 92,
+    "h": 140
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 92,
+    "h": 140
+   },
+   "sourceSize": {
+    "w": 92,
+    "h": 140
+   },
+   "duration": 33
+  },
+  {
+   "filename": "blessing 123",
+   "frame": {
+    "x": 368,
+    "y": 980,
+    "w": 92,
+    "h": 140
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 92,
+    "h": 140
+   },
+   "sourceSize": {
+    "w": 92,
+    "h": 140
+   },
+   "duration": 33
+  },
+  {
+   "filename": "blessing 124",
+   "frame": {
+    "x": 460,
+    "y": 980,
+    "w": 92,
+    "h": 140
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 92,
+    "h": 140
+   },
+   "sourceSize": {
+    "w": 92,
+    "h": 140
+   },
+   "duration": 33
+  },
+  {
+   "filename": "blessing 125",
+   "frame": {
+    "x": 552,
+    "y": 980,
+    "w": 92,
+    "h": 140
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 92,
+    "h": 140
+   },
+   "sourceSize": {
+    "w": 92,
+    "h": 140
+   },
+   "duration": 33
+  },
+  {
+   "filename": "blessing 126",
+   "frame": {
+    "x": 644,
+    "y": 980,
+    "w": 92,
+    "h": 140
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 92,
+    "h": 140
+   },
+   "sourceSize": {
+    "w": 92,
+    "h": 140
+   },
+   "duration": 33
+  },
+  {
+   "filename": "blessing 127",
+   "frame": {
+    "x": 736,
+    "y": 980,
+    "w": 92,
+    "h": 140
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 92,
+    "h": 140
+   },
+   "sourceSize": {
+    "w": 92,
+    "h": 140
+   },
+   "duration": 33
+  },
+  {
+   "filename": "blessing 128",
+   "frame": {
+    "x": 828,
+    "y": 980,
+    "w": 92,
+    "h": 140
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 92,
+    "h": 140
+   },
+   "sourceSize": {
+    "w": 92,
+    "h": 140
+   },
+   "duration": 33
+  },
+  {
+   "filename": "blessing 129",
+   "frame": {
+    "x": 920,
+    "y": 980,
+    "w": 92,
+    "h": 140
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 92,
+    "h": 140
+   },
+   "sourceSize": {
+    "w": 92,
+    "h": 140
+   },
+   "duration": 33
+  },
+  {
+   "filename": "blessing 130",
+   "frame": {
+    "x": 1012,
+    "y": 980,
+    "w": 92,
+    "h": 140
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 92,
+    "h": 140
+   },
+   "sourceSize": {
+    "w": 92,
+    "h": 140
+   },
+   "duration": 33
+  },
+  {
+   "filename": "blessing 131",
+   "frame": {
+    "x": 1104,
+    "y": 980,
+    "w": 92,
+    "h": 140
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 92,
+    "h": 140
+   },
+   "sourceSize": {
+    "w": 92,
+    "h": 140
+   },
+   "duration": 33
+  },
+  {
+   "filename": "blessing 132",
+   "frame": {
+    "x": 1196,
+    "y": 980,
+    "w": 92,
+    "h": 140
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 92,
+    "h": 140
+   },
+   "sourceSize": {
+    "w": 92,
+    "h": 140
+   },
+   "duration": 33
+  },
+  {
+   "filename": "blessing 133",
+   "frame": {
+    "x": 1288,
+    "y": 980,
+    "w": 92,
+    "h": 140
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 92,
+    "h": 140
+   },
+   "sourceSize": {
+    "w": 92,
+    "h": 140
+   },
+   "duration": 33
+  },
+  {
+   "filename": "blessing 134",
+   "frame": {
+    "x": 1380,
+    "y": 980,
+    "w": 92,
+    "h": 140
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 92,
+    "h": 140
+   },
+   "sourceSize": {
+    "w": 92,
+    "h": 140
+   },
+   "duration": 33
+  },
+  {
+   "filename": "blessing 135",
+   "frame": {
+    "x": 1472,
+    "y": 980,
+    "w": 92,
+    "h": 140
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 92,
+    "h": 140
+   },
+   "sourceSize": {
+    "w": 92,
+    "h": 140
+   },
+   "duration": 33
+  },
+  {
+   "filename": "blessing 136",
+   "frame": {
+    "x": 0,
+    "y": 1120,
+    "w": 92,
+    "h": 140
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 92,
+    "h": 140
+   },
+   "sourceSize": {
+    "w": 92,
+    "h": 140
+   },
+   "duration": 33
+  },
+  {
+   "filename": "blessing 137",
+   "frame": {
+    "x": 92,
+    "y": 1120,
+    "w": 92,
+    "h": 140
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 92,
+    "h": 140
+   },
+   "sourceSize": {
+    "w": 92,
+    "h": 140
+   },
+   "duration": 33
+  },
+  {
+   "filename": "blessing 138",
+   "frame": {
+    "x": 184,
+    "y": 1120,
+    "w": 92,
+    "h": 140
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 92,
+    "h": 140
+   },
+   "sourceSize": {
+    "w": 92,
+    "h": 140
+   },
+   "duration": 33
+  },
+  {
+   "filename": "blessing 139",
+   "frame": {
+    "x": 276,
+    "y": 1120,
+    "w": 92,
+    "h": 140
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 92,
+    "h": 140
+   },
+   "sourceSize": {
+    "w": 92,
+    "h": 140
+   },
+   "duration": 33
+  },
+  {
+   "filename": "blessing 140",
+   "frame": {
+    "x": 368,
+    "y": 1120,
+    "w": 92,
+    "h": 140
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 92,
+    "h": 140
+   },
+   "sourceSize": {
+    "w": 92,
+    "h": 140
+   },
+   "duration": 33
+  },
+  {
+   "filename": "blessing 141",
+   "frame": {
+    "x": 460,
+    "y": 1120,
+    "w": 92,
+    "h": 140
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 92,
+    "h": 140
+   },
+   "sourceSize": {
+    "w": 92,
+    "h": 140
+   },
+   "duration": 33
+  },
+  {
+   "filename": "blessing 142",
+   "frame": {
+    "x": 552,
+    "y": 1120,
+    "w": 92,
+    "h": 140
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 92,
+    "h": 140
+   },
+   "sourceSize": {
+    "w": 92,
+    "h": 140
+   },
+   "duration": 33
+  },
+  {
+   "filename": "blessing 143",
+   "frame": {
+    "x": 644,
+    "y": 1120,
+    "w": 92,
+    "h": 140
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 92,
+    "h": 140
+   },
+   "sourceSize": {
+    "w": 92,
+    "h": 140
+   },
+   "duration": 33
+  },
+  {
+   "filename": "blessing 144",
+   "frame": {
+    "x": 736,
+    "y": 1120,
+    "w": 92,
+    "h": 140
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 92,
+    "h": 140
+   },
+   "sourceSize": {
+    "w": 92,
+    "h": 140
+   },
+   "duration": 33
+  },
+  {
+   "filename": "blessing 145",
+   "frame": {
+    "x": 828,
+    "y": 1120,
+    "w": 92,
+    "h": 140
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 92,
+    "h": 140
+   },
+   "sourceSize": {
+    "w": 92,
+    "h": 140
+   },
+   "duration": 33
+  },
+  {
+   "filename": "blessing 146",
+   "frame": {
+    "x": 920,
+    "y": 1120,
+    "w": 92,
+    "h": 140
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 92,
+    "h": 140
+   },
+   "sourceSize": {
+    "w": 92,
+    "h": 140
+   },
+   "duration": 33
+  },
+  {
+   "filename": "blessing 147",
+   "frame": {
+    "x": 1012,
+    "y": 1120,
+    "w": 92,
+    "h": 140
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 92,
+    "h": 140
+   },
+   "sourceSize": {
+    "w": 92,
+    "h": 140
+   },
+   "duration": 33
+  },
+  {
+   "filename": "blessing 148",
+   "frame": {
+    "x": 1104,
+    "y": 1120,
+    "w": 92,
+    "h": 140
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 92,
+    "h": 140
+   },
+   "sourceSize": {
+    "w": 92,
+    "h": 140
+   },
+   "duration": 33
+  },
+  {
+   "filename": "blessing 149",
+   "frame": {
+    "x": 1196,
+    "y": 1120,
+    "w": 92,
+    "h": 140
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 92,
+    "h": 140
+   },
+   "sourceSize": {
+    "w": 92,
+    "h": 140
+   },
+   "duration": 33
+  },
+  {
+   "filename": "blessing 150",
+   "frame": {
+    "x": 1288,
+    "y": 1120,
+    "w": 92,
+    "h": 140
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 92,
+    "h": 140
+   },
+   "sourceSize": {
+    "w": 92,
+    "h": 140
+   },
+   "duration": 33
+  },
+  {
+   "filename": "blessing 151",
+   "frame": {
+    "x": 1380,
+    "y": 1120,
+    "w": 92,
+    "h": 140
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 92,
+    "h": 140
+   },
+   "sourceSize": {
+    "w": 92,
+    "h": 140
+   },
+   "duration": 33
+  },
+  {
+   "filename": "blessing 152",
+   "frame": {
+    "x": 1472,
+    "y": 1120,
+    "w": 92,
+    "h": 140
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 92,
+    "h": 140
+   },
+   "sourceSize": {
+    "w": 92,
+    "h": 140
+   },
+   "duration": 33
+  },
+  {
+   "filename": "blessing 153",
+   "frame": {
+    "x": 0,
+    "y": 1260,
+    "w": 92,
+    "h": 140
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 92,
+    "h": 140
+   },
+   "sourceSize": {
+    "w": 92,
+    "h": 140
+   },
+   "duration": 33
+  },
+  {
+   "filename": "blessing 154",
+   "frame": {
+    "x": 92,
+    "y": 1260,
+    "w": 92,
+    "h": 140
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 92,
+    "h": 140
+   },
+   "sourceSize": {
+    "w": 92,
+    "h": 140
+   },
+   "duration": 33
+  },
+  {
+   "filename": "blessing 155",
+   "frame": {
+    "x": 184,
+    "y": 1260,
+    "w": 92,
+    "h": 140
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 92,
+    "h": 140
+   },
+   "sourceSize": {
+    "w": 92,
+    "h": 140
+   },
+   "duration": 33
+  },
+  {
+   "filename": "blessing 156",
+   "frame": {
+    "x": 276,
+    "y": 1260,
+    "w": 92,
+    "h": 140
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 92,
+    "h": 140
+   },
+   "sourceSize": {
+    "w": 92,
+    "h": 140
+   },
+   "duration": 33
+  },
+  {
+   "filename": "blessing 157",
+   "frame": {
+    "x": 368,
+    "y": 1260,
+    "w": 92,
+    "h": 140
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 92,
+    "h": 140
+   },
+   "sourceSize": {
+    "w": 92,
+    "h": 140
+   },
+   "duration": 33
+  },
+  {
+   "filename": "blessing 158",
+   "frame": {
+    "x": 460,
+    "y": 1260,
+    "w": 92,
+    "h": 140
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 92,
+    "h": 140
+   },
+   "sourceSize": {
+    "w": 92,
+    "h": 140
+   },
+   "duration": 33
+  },
+  {
+   "filename": "blessing 159",
+   "frame": {
+    "x": 552,
+    "y": 1260,
+    "w": 92,
+    "h": 140
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 92,
+    "h": 140
+   },
+   "sourceSize": {
+    "w": 92,
+    "h": 140
+   },
+   "duration": 33
+  },
+  {
+   "filename": "blessing 160",
+   "frame": {
+    "x": 644,
+    "y": 1260,
+    "w": 92,
+    "h": 140
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 92,
+    "h": 140
+   },
+   "sourceSize": {
+    "w": 92,
+    "h": 140
+   },
+   "duration": 33
+  },
+  {
+   "filename": "blessing 161",
+   "frame": {
+    "x": 736,
+    "y": 1260,
+    "w": 92,
+    "h": 140
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 92,
+    "h": 140
+   },
+   "sourceSize": {
+    "w": 92,
+    "h": 140
+   },
+   "duration": 33
+  },
+  {
+   "filename": "blessing 162",
+   "frame": {
+    "x": 828,
+    "y": 1260,
+    "w": 92,
+    "h": 140
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 92,
+    "h": 140
+   },
+   "sourceSize": {
+    "w": 92,
+    "h": 140
+   },
+   "duration": 33
+  },
+  {
+   "filename": "blessing 163",
+   "frame": {
+    "x": 920,
+    "y": 1260,
+    "w": 92,
+    "h": 140
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 92,
+    "h": 140
+   },
+   "sourceSize": {
+    "w": 92,
+    "h": 140
+   },
+   "duration": 33
+  },
+  {
+   "filename": "blessing 164",
+   "frame": {
+    "x": 1012,
+    "y": 1260,
+    "w": 92,
+    "h": 140
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 92,
+    "h": 140
+   },
+   "sourceSize": {
+    "w": 92,
+    "h": 140
+   },
+   "duration": 33
+  },
+  {
+   "filename": "blessing 165",
+   "frame": {
+    "x": 1104,
+    "y": 1260,
+    "w": 92,
+    "h": 140
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 92,
+    "h": 140
+   },
+   "sourceSize": {
+    "w": 92,
+    "h": 140
+   },
+   "duration": 33
+  },
+  {
+   "filename": "blessing 166",
+   "frame": {
+    "x": 1196,
+    "y": 1260,
+    "w": 92,
+    "h": 140
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 92,
+    "h": 140
+   },
+   "sourceSize": {
+    "w": 92,
+    "h": 140
+   },
+   "duration": 33
+  },
+  {
+   "filename": "blessing 167",
+   "frame": {
+    "x": 1288,
+    "y": 1260,
+    "w": 92,
+    "h": 140
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 92,
+    "h": 140
+   },
+   "sourceSize": {
+    "w": 92,
+    "h": 140
+   },
+   "duration": 33
+  },
+  {
+   "filename": "blessing 168",
+   "frame": {
+    "x": 1380,
+    "y": 1260,
+    "w": 92,
+    "h": 140
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 92,
+    "h": 140
+   },
+   "sourceSize": {
+    "w": 92,
+    "h": 140
+   },
+   "duration": 33
+  },
+  {
+   "filename": "blessing 169",
+   "frame": {
+    "x": 1472,
+    "y": 1260,
+    "w": 92,
+    "h": 140
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 92,
+    "h": 140
+   },
+   "sourceSize": {
+    "w": 92,
+    "h": 140
+   },
+   "duration": 33
+  },
+  {
+   "filename": "blessing 170",
+   "frame": {
+    "x": 0,
+    "y": 1400,
+    "w": 92,
+    "h": 140
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 92,
+    "h": 140
+   },
+   "sourceSize": {
+    "w": 92,
+    "h": 140
+   },
+   "duration": 33
+  },
+  {
+   "filename": "blessing 171",
+   "frame": {
+    "x": 92,
+    "y": 1400,
+    "w": 92,
+    "h": 140
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 92,
+    "h": 140
+   },
+   "sourceSize": {
+    "w": 92,
+    "h": 140
+   },
+   "duration": 33
+  },
+  {
+   "filename": "blessing 172",
+   "frame": {
+    "x": 184,
+    "y": 1400,
+    "w": 92,
+    "h": 140
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 92,
+    "h": 140
+   },
+   "sourceSize": {
+    "w": 92,
+    "h": 140
+   },
+   "duration": 33
+  },
+  {
+   "filename": "blessing 173",
+   "frame": {
+    "x": 276,
+    "y": 1400,
+    "w": 92,
+    "h": 140
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 92,
+    "h": 140
+   },
+   "sourceSize": {
+    "w": 92,
+    "h": 140
+   },
+   "duration": 33
+  },
+  {
+   "filename": "blessing 174",
+   "frame": {
+    "x": 368,
+    "y": 1400,
+    "w": 92,
+    "h": 140
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 92,
+    "h": 140
+   },
+   "sourceSize": {
+    "w": 92,
+    "h": 140
+   },
+   "duration": 33
+  },
+  {
+   "filename": "blessing 175",
+   "frame": {
+    "x": 460,
+    "y": 1400,
+    "w": 92,
+    "h": 140
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 92,
+    "h": 140
+   },
+   "sourceSize": {
+    "w": 92,
+    "h": 140
+   },
+   "duration": 33
+  },
+  {
+   "filename": "blessing 176",
+   "frame": {
+    "x": 552,
+    "y": 1400,
+    "w": 92,
+    "h": 140
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 92,
+    "h": 140
+   },
+   "sourceSize": {
+    "w": 92,
+    "h": 140
+   },
+   "duration": 33
+  },
+  {
+   "filename": "blessing 177",
+   "frame": {
+    "x": 644,
+    "y": 1400,
+    "w": 92,
+    "h": 140
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 92,
+    "h": 140
+   },
+   "sourceSize": {
+    "w": 92,
+    "h": 140
+   },
+   "duration": 33
+  },
+  {
+   "filename": "blessing 178",
+   "frame": {
+    "x": 736,
+    "y": 1400,
+    "w": 92,
+    "h": 140
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 92,
+    "h": 140
+   },
+   "sourceSize": {
+    "w": 92,
+    "h": 140
+   },
+   "duration": 33
+  },
+  {
+   "filename": "blessing 179",
+   "frame": {
+    "x": 828,
+    "y": 1400,
+    "w": 92,
+    "h": 140
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 92,
+    "h": 140
+   },
+   "sourceSize": {
+    "w": 92,
+    "h": 140
+   },
+   "duration": 33
+  },
+  {
+   "filename": "blessing 180",
+   "frame": {
+    "x": 920,
+    "y": 1400,
+    "w": 92,
+    "h": 140
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 92,
+    "h": 140
+   },
+   "sourceSize": {
+    "w": 92,
+    "h": 140
+   },
+   "duration": 33
+  }
+ ],
+ "meta": {
+  "app": "https://github.com/patch-gg/pixelfx",
+  "version": "1",
+  "image": "blessing.png",
+  "format": "RGBA8888",
+  "size": {
+   "w": 1564,
+   "h": 1540
+  },
+  "scale": "1",
+  "frameTags": [
+   {
+    "name": "blessing",
+    "from": 0,
+    "to": 180,
+    "direction": "forward"
+   }
+  ],
+  "pixelfx": {
+   "id": "holy/blessing",
+   "name": "Blessing",
+   "fps": 30,
+   "loop": true,
+   "frames": 181,
+   "frameSize": [
+    92,
+    140
+   ],
+   "pivot": [
+    46,
+    114
+   ],
+   "columns": 17,
+   "act": {
+    "windup": 0,
+    "recovery": 0,
+    "onBody": true,
+    "targets": [],
+    "hits": [],
+    "poses": [
+     {
+      "t": 0,
+      "how": "smooth",
+      "pose": {
+       "turn": 1.15,
+       "fx": -13,
+       "fy": -31,
+       "bx": 14,
+       "by": -31,
+       "hy": -1,
+       "ffx": -3,
+       "fbx": 4
+      }
+     },
+     {
+      "t": 0.75,
+      "how": "smooth",
+      "pose": {
+       "turn": 1.15,
+       "fx": -13,
+       "fy": -33,
+       "bx": 14,
+       "by": -33,
+       "hy": -1,
+       "ffx": -3,
+       "fbx": 4
+      }
+     },
+     {
+      "t": 1.5,
+      "how": "smooth",
+      "pose": {
+       "turn": 1.15,
+       "fx": -13,
+       "fy": -35,
+       "bx": 14,
+       "by": -35,
+       "hy": -1,
+       "ffx": -3,
+       "fbx": 4,
+       "crouch": -1
+      }
+     },
+     {
+      "t": 2.25,
+      "how": "smooth",
+      "pose": {
+       "turn": 1.15,
+       "fx": -13,
+       "fy": -33,
+       "bx": 14,
+       "by": -33,
+       "hy": -1,
+       "ffx": -3,
+       "fbx": 4
+      }
+     },
+     {
+      "t": 3,
+      "how": "smooth",
+      "pose": {
+       "turn": 1.15,
+       "fx": -13,
+       "fy": -31,
+       "bx": 14,
+       "by": -31,
+       "hy": -1,
+       "ffx": -3,
+       "fbx": 4
+      }
+     }
+    ]
+   }
+  }
+ }
+}
