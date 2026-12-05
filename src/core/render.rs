@@ -3,7 +3,7 @@
 
 use super::act::{act_bounds, create_act, ActDraw};
 use super::actor::{actor_alpha_of, draw_actor, stock_actor};
-use super::fx::{clear_frame, composite, create_frame, create_fx, painter_for, Bg, Effect, Frame, FxInstance, Meta, Opts};
+use super::fx::{clear_frame, composite, create_frame, create_fx, painter_for, resolve_options, Bg, Effect, Frame, FxInstance, Geometry, Meta, Opts};
 use super::js::{self, Json};
 use super::painter::Pass;
 use super::scene::backdrop;
@@ -95,11 +95,9 @@ pub fn frame_count(meta: &Meta, fps: f64) -> usize {
     js::max(1.0, js::round(meta.duration * fps) + (if meta.loop_ { 0.0 } else { 1.0 })) as usize
 }
 
-/// A live instance of the effect at its origin, with the seed, options and actor of `opts`.
-pub fn instance(effect: &'static Effect, opts: &RenderOpts) -> FxInstance {
-    let [ox, oy] = effect.meta.origin;
+/// The seed, options and actor of `opts`, as the effect's options (not resolved, no position).
+fn user_opts(opts: &RenderOpts) -> Opts {
     let mut o = Opts::new();
-    o.set("x", ox).set("y", oy);
     if let Some(s) = opts.seed {
         o.set("seed", s);
     }
@@ -111,19 +109,36 @@ pub fn instance(effect: &'static Effect, opts: &RenderOpts) -> FxInstance {
         }
         o.actor = extra.actor.clone();
     }
+    o
+}
+
+/// The canvas of a look at `fps`: `meta.geometry` of its resolved options when the effect has one (its frame count
+/// is for `meta.fps`), else the fixed `meta.size`, `meta.origin` and `frame_count`.
+pub fn canvas(effect: &'static Effect, opts: &RenderOpts, fps: f64) -> Geometry {
+    let meta = &effect.meta;
+    match meta.geometry {
+        Some(g) => g(&resolve_options(meta, &user_opts(opts))),
+        None => Geometry { size: meta.size, origin: meta.origin, frames: frame_count(meta, fps) },
+    }
+}
+
+/// A live instance of the effect at the origin of its canvas, with the seed, options and actor of `opts`.
+pub fn instance(effect: &'static Effect, opts: &RenderOpts) -> FxInstance {
+    let [ox, oy] = canvas(effect, opts, effect.meta.fps).origin;
+    let mut o = user_opts(opts);
+    o.set("x", ox).set("y", oy);
     create_fx(effect, &o)
 }
 
 /// Render an effect's frames (`renderFrames(fx, opts)`).
 pub fn render_frames(effect: &'static Effect, opts: &RenderOpts) -> Rendered {
     let meta = &effect.meta;
-    let (ww, hh) = (meta.size[0] as usize, meta.size[1] as usize);
-    let [ox, oy] = meta.origin;
+    let fps = opts.fps.unwrap_or(meta.fps);
+    let Geometry { size: [ww, hh], origin: [ox, oy], frames: n } = canvas(effect, opts, fps);
+    let (ww, hh) = (ww as usize, hh as usize);
     let m = opts.margin.unwrap_or(0);
     let w = ww + m * 2;
     let h = hh + m * 2;
-    let fps = opts.fps.unwrap_or(meta.fps);
-    let n = frame_count(meta, fps);
     let mi = m as i32;
     let mut shown = create_frame(w, h, -mi, -mi);
     let mut bare = create_frame(w, h, -mi, -mi);

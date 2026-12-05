@@ -2,7 +2,7 @@
 
 use super::fx::{clear_frame, create_split_frame, layer_rgba, Effect, Frame, FxInstance};
 use super::painter::Layer;
-use super::render::{edge_fade, frame_count, instance, is_screen, RenderOpts};
+use super::render::{canvas, edge_fade, instance, is_screen, RenderOpts};
 
 /// An effect being baked into a sprite sheet per layer: its frames come in the order they play (`step`), or in any
 /// order for a draw-only effect (`frame_at`).
@@ -18,12 +18,14 @@ pub struct Bake {
 }
 
 impl Bake {
-    /// Uses `opts.fps`, `seed`, `margin`, `options`; the rest of `RenderOpts` is ignored (no backdrop, no actor).
+    /// Uses `opts.fps`, `seed`, `margin`, `options`; the rest of `RenderOpts` is ignored (no backdrop, no actor). The
+    /// canvas is the look's (`render::canvas`: `meta.geometry` of its options, else the fixed meta).
     pub fn new(effect: &'static Effect, opts: &RenderOpts) -> Bake {
         let meta = &effect.meta;
         let m = opts.margin.unwrap_or(0);
-        let (w, h) = (meta.size[0] as usize + m * 2, meta.size[1] as usize + m * 2);
         let fps = opts.fps.unwrap_or(meta.fps);
+        let g = canvas(effect, opts, fps);
+        let (w, h) = (g.size[0] as usize + m * 2, g.size[1] as usize + m * 2);
         let mi = m as i32;
         let inst = instance(effect, opts);
         Bake {
@@ -32,7 +34,7 @@ impl Bake {
             frame: create_split_frame(w, h, -mi, -mi),
             unlisted: None,
             fps,
-            n: frame_count(meta, fps),
+            n: g.frames,
             i: 0,
             fade: m == 0 && !is_screen(meta),
         }
