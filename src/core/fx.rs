@@ -334,6 +334,8 @@ impl Opts {
 
 /// An effect's `draw` / `drawBack`: `(p, t, o)`.
 pub type DrawFn = fn(&mut Painter<'_>, f64, &Opts);
+/// Builds a simulation from the options (`create` of an effect module).
+pub type CreateFn = fn(&Opts) -> Box<dyn Sim>;
 
 /// `export const meta`. Unset fields take the defaults `loadEffect` gives (`..Meta::DEFAULT`).
 #[derive(Clone, Copy, Debug)]
@@ -396,7 +398,7 @@ pub struct Effect {
     pub meta: Meta,
     pub draw: Option<DrawFn>,
     pub draw_back: Option<DrawFn>,
-    pub create: Option<fn(&Opts) -> Box<dyn Sim>>,
+    pub create: Option<CreateFn>,
     /// `export const act`, built on demand.
     pub act: Option<fn() -> Act>,
     /// `export function actorAlpha(t, o)`
@@ -665,7 +667,7 @@ pub fn layer_rgba(f: &Frame, layer: Layer) -> Vec<u8> {
     if px.is_empty() {
         return out;
     }
-    for (o, &c) in out.chunks_exact_mut(4).zip(px) {
+    for (o, &c) in out.as_chunks_mut::<4>().0.iter_mut().zip(px) {
         if layer == Layer::Light {
             if c & 0xffffff != 0 {
                 o.copy_from_slice(&[c as u8, (c >> 8) as u8, (c >> 16) as u8, 255]);

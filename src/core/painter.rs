@@ -551,13 +551,13 @@ impl<'a> Painter<'a> {
     /// `grid` in whole numbers; None when it is empty.
     fn grid_i(&self, x0: f64, y0: f64, x1: f64, y1: f64) -> Option<(i64, i64, i64, i64)> {
         let (sx0, sx1, sy0, sy1) = self.grid(x0, y0, x1, y1);
-        (sx0 <= sx1 && sy0 <= sy1).then(|| (sx0 as i64, sx1 as i64, sy0 as i64, sy1 as i64))
+        (sx0 <= sx1 && sy0 <= sy1).then_some((sx0 as i64, sx1 as i64, sy0 as i64, sy1 as i64))
     }
     /// Screen columns x0..=x1 and rows y0..=y1 (whole numbers, as f64) cut to the frame; None when nothing is left.
     fn in_frame(&self, x0: f64, x1: f64, y0: f64, y1: f64) -> Option<(i64, i64, i64, i64)> {
         let (sx0, sx1) = (js::max(x0, self.ox), js::min(x1, self.ox + self.w - 1.0));
         let (sy0, sy1) = (js::max(y0, self.oy), js::min(y1, self.oy + self.h - 1.0));
-        (sx0 <= sx1 && sy0 <= sy1).then(|| (sx0 as i64, sx1 as i64, sy0 as i64, sy1 as i64))
+        (sx0 <= sx1 && sy0 <= sy1).then_some((sx0 as i64, sx1 as i64, sy0 as i64, sy1 as i64))
     }
     /// `put` of c at faded alpha a on a run, inside the frame and the clip box.
     #[inline]
@@ -803,6 +803,7 @@ impl<'a> Painter<'a> {
         }
     }
     /// Thick segment with round ends. c and a may be functions of (u along, v across: 0 center, 1 edge).
+    #[allow(clippy::too_many_arguments)] // public API used by the effects: two points, width, colour, alpha
     pub fn beam(&mut self, x0: f64, y0: f64, x1: f64, y1: f64, width: f64, c: impl ColorArg2, a: impl NumArg2) {
         let r = width / 2.0;
         let dx = x1 - x0;
