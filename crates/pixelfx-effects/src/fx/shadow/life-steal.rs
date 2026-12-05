@@ -232,7 +232,7 @@ impl Sim for LifeSteal {
         let fk = js::min(1.0, self.flush) * (1.0 - smooth(1.5, 2.05, t));
         if let Some(a) = &self.a {
             if fk > 0.03 {
-                let pixels = a.pixels.unwrap_or(&[]);
+                let pixels = a.pixels.as_deref().unwrap_or(&[]);
                 let (aw, ah) = (a.w as usize, a.h as usize);
                 for my in 0..ah {
                     for mx in 0..aw {
@@ -245,7 +245,7 @@ impl Sim for LifeSteal {
                     }
                 }
                 if fk > 0.12 {
-                    p.outline(a.mask, a.x, a.y, if fk > 0.6 { c[6] } else if fk > 0.3 { c[5] } else { c[3] }, 1.0);
+                    p.outline(&a.mask, a.x, a.y, if fk > 0.6 { c[6] } else if fk > 0.3 { c[5] } else { c[3] }, 1.0);
                 }
                 p.glow(HX, HY, 28.0, c[5], 0.45 * fk);
             }

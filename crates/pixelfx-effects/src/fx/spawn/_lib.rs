@@ -27,13 +27,13 @@ pub struct Body {
     pub h: f64,
     pub x: f64,
     pub y: f64,
-    mask: &'static Mask,
+    mask: std::sync::Arc<Mask>,
     cells: Vec<Option<usize>>,
 }
 
 impl Body {
     pub fn on(&self, mx: f64, my: f64) -> bool {
-        let m = self.mask;
+        let m = &*self.mask;
         mx >= 0.0 && my >= 0.0 && mx < m.w as f64 && my < m.h as f64 && m.data[my as usize * m.w + mx as usize] != 0
     }
     /// The index in `list` of the pixel at (mx, my), None when off the body.
@@ -48,9 +48,9 @@ impl Body {
 
 /// The actor's body, local space with the feet at (0, 0). An actor without pixels is shaded from the ramp C.
 pub fn body_of(actor: &Actor, cc: &[u32]) -> Body {
-    let m = actor.mask;
-    let px = actor.pixels;
-    let mut b = Body { list: Vec::new(), w: m.w as f64, h: m.h as f64, x: actor.x, y: actor.y, mask: m, cells: vec![None; m.w * m.h] };
+    let m = &*actor.mask;
+    let px = actor.pixels.as_deref();
+    let mut b = Body { list: Vec::new(), w: m.w as f64, h: m.h as f64, x: actor.x, y: actor.y, mask: actor.mask.clone(), cells: vec![None; m.w * m.h] };
     for my in 0..m.h {
         for mx in 0..m.w {
             let (fx, fy) = (mx as f64, my as f64);

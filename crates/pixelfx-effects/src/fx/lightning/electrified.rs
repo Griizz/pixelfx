@@ -60,7 +60,7 @@ const JOLTS: [[f64; 2]; 3] = [[3.0, 1.0], [22.0, 0.7], [41.0, 0.9]];
 
 // the silhouette's edge pixels, in local space (JS caches it per mask)
 fn edge_of(a: &Actor) -> Vec<[f64; 2]> {
-    let m = a.mask;
+    let m = &*a.mask;
     let on = |x: i64, y: i64| x >= 0 && y >= 0 && (x as usize) < m.w && (y as usize) < m.h && m.data[y as usize * m.w + x as usize] != 0;
     let mut e = Vec::new();
     for y in 0..m.h as i64 {
@@ -96,7 +96,7 @@ pub fn draw_back(p: &mut Painter, t: f64, o: &Opts) {
     } else {
         c[1]
     };
-    p.outline(a.mask, a.x, a.y, col, 1.0);
+    p.outline(&a.mask, a.x, a.y, col, 1.0);
     let k = match j {
         Some((_, jk)) => 0.55 * jk,
         None => 0.16 + 0.1 * r.next(),
@@ -117,7 +117,7 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
     if let Some((ja, jk)) = j {
         let lift = [1.1, 0.6, -0.2][ja as usize] * jk;
         let rmp = [c[1], c[2], c[3], c[4], c[5], c[6], c[7]];
-        let px = a_.pixels.unwrap();
+        let px = a_.pixels.as_deref().unwrap();
         let w = a_.w as usize;
         for y in 0..a_.h as usize {
             for x in 0..w {

@@ -501,7 +501,7 @@ impl Sim for LevelUp {
         // gold motes lift off the hero while the light lasts
         if let Some(a) = &self.a {
             if t > REL + 0.1 && t < 2.2 && r.chance(0.09) {
-                let m = a.mask;
+                let m = &*a.mask;
                 for _ in 0..12 {
                     let i = r.int(0.0, m.w as f64 - 1.0);
                     let j = r.int(0.0, m.h as f64 - 1.0);

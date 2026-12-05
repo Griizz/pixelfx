@@ -241,8 +241,8 @@ pub fn tint_actor(p: &mut Painter, a: Option<&Actor>, k: f64, ramp: &[u32]) {
     if k <= 0.12 {
         return;
     }
-    let m = a.mask;
-    let pix = a.pixels;
+    let m = &*a.mask;
+    let pix = a.pixels.as_deref();
     let cut = if k > 0.6 { 0.0 } else if k > 0.3 { 0.22 } else { 0.5 };
     for j in 0..m.h {
         for i in 0..m.w {
@@ -269,8 +269,8 @@ pub fn light_actor(p: &mut Painter, a: Option<&Actor>, c: u32, k: f64, rim: f64,
     if k <= 0.01 && rim <= 0.01 {
         return;
     }
-    let m = a.mask;
-    let pix = a.pixels;
+    let m = &*a.mask;
+    let pix = a.pixels.as_deref();
     let has = |i: i64, j: i64| i >= 0 && j >= 0 && i < m.w as i64 && j < m.h as i64 && m.data[j as usize * m.w + i as usize] != 0;
     for j in 0..m.h {
         for i in 0..m.w {
@@ -306,7 +306,7 @@ pub fn halo_actor(p: &mut Painter, a: Option<&Actor>, c: u32, k: f64, t: f64) {
     if k <= 0.02 {
         return;
     }
-    p.outline(a.mask, a.x, a.y, c, |mx: f64, my: f64| k * (0.75 + 0.45 * noise(my * 0.45 - t * 7.0, mx * 3.0)));
+    p.outline(&a.mask, a.x, a.y, c, |mx: f64, my: f64| k * (0.75 + 0.45 * noise(my * 0.45 - t * 7.0, mx * 3.0)));
 }
 
 /// A UI plate's colors: `{ outline, rim, top, body, low }`.

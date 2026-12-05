@@ -1,6 +1,11 @@
 //! Check effects for the mistakes eyes miss (port of tools/check.mjs): missing meta, drawing outside the canvas,
 //! one-shots that don't end clean, loops with a seam, randomness that isn't seeded, slow frames.
 //!
+//! The layer check runs per look: the default options, then one option changed at a time (`meta.options` holds no
+//! ranges or choices, so a number other than `seed` at half and twice its default, or only 1 when the default is 0,
+//! and a flag flipped; colours, palettes, text and lists are not varied). Each look must draw only on the layers
+//! `meta.layers_for` lists for its options.
+//!
 //!   pixelfx check              every effect
 //!   pixelfx check fire ui/level-up
 
@@ -8,7 +13,7 @@ use super::fxlib::*;
 use pixelfx::core::act::{create_act, pose_at, ActDraw, Key};
 use pixelfx::core::actor::stock_actor;
 use pixelfx::core::bake::{holds, Bake};
-use pixelfx::core::fx::{clear_frame, create_frame, create_fx, painter_for, resolve_options, Effect, Frame, Opts};
+use pixelfx::core::fx::{clear_frame, create_frame, create_fx, js_string, painter_for, resolve_options, Effect, Frame, Opts};
 use pixelfx::core::js::{self, Json};
 use pixelfx::core::painter::Layer;
 use pixelfx::core::render::RenderOpts;
@@ -407,10 +412,46 @@ fn check(id: &str, errs: &mut Vec<String>, notes: &mut Vec<String>) -> Result<()
         }
         median_note(&mut s.ms, notes);
     }
-    // every layer drawn with the seeds the runs above use, as one seed can paint where another doesn't; a listed
-    // layer none of them reached (one rare event) gets more seeds before it's called unused
+    check_layers(fx, &opts, None, errs, notes);
+    for (k, v) in option_looks(&defaults) {
+        let mut o = opts.clone();
+        o.set(&k, v.clone());
+        check_layers(fx, &o, Some((&k, &v)), errs, notes);
+    }
+    Ok(())
+}
+
+/// The looks the layer check tries besides the default options, one option changed at a time. `meta.options` holds
+/// only defaults, no ranges or choices, so: a number (not `seed`, which the seeds cover) at half and twice its
+/// default, or only 1 when the default is 0 (a negative value may mean nothing); a flag flipped. Colours, palettes,
+/// text and lists are not varied.
+fn option_looks(defaults: &Json) -> Vec<(String, Json)> {
+    let mut looks = Vec::new();
+    for (k, v) in defaults.as_object().unwrap_or(&[]) {
+        match *v {
+            Json::Num(_) if k == "seed" => {}
+            Json::Num(x) => {
+                if x == 0.0 {
+                    looks.push((k.clone(), Json::Num(1.0)));
+                } else {
+                    looks.push((k.clone(), Json::Num(x * 0.5)));
+                    looks.push((k.clone(), Json::Num(x * 2.0)));
+                }
+            }
+            Json::Bool(b) => looks.push((k.clone(), Json::Bool(!b))),
+            _ => {}
+        }
+    }
+    looks
+}
+
+/// One look's layers: every layer drawn with the seeds the runs of `check` use, as one seed can paint where another
+/// doesn't, against the ones it lists (`meta.layers_for`). Drawing on an unlisted layer is an error; a listed layer
+/// none of them reached (one rare event) gets more seeds before it's noted as unused. `with` is the option a look
+/// changed from the defaults (None: the default look, whose messages say meta.layers, the usual source).
+fn check_layers(fx: &'static Effect, opts: &Opts, with: Option<(&str, &Json)>, errs: &mut Vec<String>, notes: &mut Vec<String>) {
+    let meta = &fx.meta;
     let mut seen = [false; 4];
-    // what the default options list; the messages say meta.layers, the usual source
     let listed = Bake::new(fx, &RenderOpts { options: Some(opts.clone()), ..Default::default() }).layers();
     let bake_seed = |seed: Option<f64>, seen: &mut [bool; 4]| {
         let mut o = opts.clone();
@@ -435,20 +476,26 @@ fn check(id: &str, errs: &mut Vec<String>, notes: &mut Vec<String>) -> Result<()
         bake_seed(Some(seed as f64), &mut seen);
     }
     let names = |ls: &[Layer]| ls.iter().map(|l| l.name()).collect::<Vec<_>>().join(", ");
+    let (pre, src) = match with {
+        None => (String::new(), "meta.layers"),
+        Some((k, v)) => (format!("with {k} {}: ", js_string(v)), if meta.layers_fn.is_some() { "meta.layers_fn" } else { "meta.layers" }),
+    };
+    if with.is_none() && listed != meta.layers {
+        errs.push(format!("meta.layers_fn gives [{}] for the default options, not meta.layers [{}]", names(listed), names(meta.layers)));
+    }
     let drawn: Vec<Layer> = Layer::ALL.into_iter().zip(seen).filter(|&(_, s)| s).map(|(l, _)| l).collect();
     let order: Vec<Layer> = Layer::ALL.into_iter().filter(|l| listed.contains(l)).collect();
     if order != listed {
-        errs.push(format!("meta.layers [{}] is out of order: [{}]", names(listed), names(&order)));
+        errs.push(format!("{pre}{src} [{}] is out of order: [{}]", names(listed), names(&order)));
     }
     let unlisted: Vec<Layer> = drawn.iter().copied().filter(|l| !listed.contains(l)).collect();
     if !unlisted.is_empty() {
-        errs.push(format!("draws on [{}], missing from meta.layers [{}]", names(&unlisted), names(listed)));
+        errs.push(format!("{pre}draws on [{}], missing from {src} [{}]", names(&unlisted), names(listed)));
     }
     let unused: Vec<Layer> = listed.iter().copied().filter(|l| !drawn.contains(l)).collect();
     if !unused.is_empty() {
-        notes.push(format!("meta.layers lists [{}], not drawn on with seeds 1 to {MORE_SEEDS}", names(&unused)));
+        notes.push(format!("{pre}{src} lists [{}], not drawn on with seeds 1 to {MORE_SEEDS}", names(&unused)));
     }
-    Ok(())
 }
 
 pub fn run(args: &[String]) -> i32 {

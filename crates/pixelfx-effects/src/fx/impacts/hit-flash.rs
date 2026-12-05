@@ -57,8 +57,8 @@ struct Line {
 
 struct HitFlash {
     c: Vec<u32>,
-    m: &'static Mask,
-    px: &'static [u32],
+    m: std::sync::Arc<Mask>,
+    px: std::sync::Arc<[u32]>,
     ax: f64,
     ay: f64,
     cx: f64,
@@ -76,8 +76,7 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
     let c = fit(&o.ramp("palette"), 7);
     let r = Rng::new(o.num("seed"));
     let a = o.actor().unwrap();
-    let m = a.mask;
-    let px = a.pixels.unwrap();
+    let px = a.pixels.as_deref().unwrap();
     let s = o.num("side");
     let [cx, cy] = a.chest;
     let hx = cx + s * 12.0;
@@ -104,7 +103,7 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
             Line { a, d: r.range(15.0, 19.0), len: r.range(6.0, 9.0), t0: r.range(0.0, 0.04) }
         })
         .collect();
-    Box::new(HitFlash { c, m, px, ax: a.x, ay: a.y, cx, cy, hx, hy, lights, reds, tints, lines, t: 0.0 })
+    Box::new(HitFlash { c, m: a.mask.clone(), px: a.pixels.clone().unwrap(), ax: a.x, ay: a.y, cx, cy, hx, hy, lights, reds, tints, lines, t: 0.0 })
 }
 
 impl HitFlash {
@@ -124,7 +123,7 @@ impl Sim for HitFlash {
         self.lights.update(dt);
     }
     fn draw(&mut self, p: &mut Painter, _t: f64, _o: &Opts) {
-        let (c, m, ax, ay, t) = (&self.c, self.m, self.ax, self.ay, self.t);
+        let (c, m, ax, ay, t) = (&self.c, &*self.m, self.ax, self.ay, self.t);
         let (cx, cy, hx, hy) = (self.cx, self.cy, self.hx, self.hy);
         let b = self.beat();
         match b {

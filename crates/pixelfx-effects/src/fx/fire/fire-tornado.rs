@@ -21,11 +21,21 @@ pub static EFFECT: Effect = Effect {
             "seed": 4
         }"##,
         layers: &[Layer::Back, Layer::Base, Layer::Front, Layer::Light],
+        layers_fn: Some(layers),
         ..Meta::DEFAULT
     },
     draw: Some(draw),
     ..Effect::EMPTY
 };
+
+// the smoke is all of Front, and past this height it rises off the top of the canvas
+fn layers(o: &Opts) -> &'static [Layer] {
+    if o.num("height") > 150.0 {
+        &[Layer::Back, Layer::Base, Layer::Light]
+    } else {
+        &[Layer::Back, Layer::Base, Layer::Front, Layer::Light]
+    }
+}
 
 const D: f64 = 2.0;
 const NL: NoiseFor = NoiseFor(D);

@@ -24,12 +24,22 @@ pub static EFFECT: Effect = Effect {
             "seed": 1
         }"##,
         layers: &[Layer::Back, Layer::Base, Layer::Front, Layer::Light],
+        layers_fn: Some(layers),
         ..Meta::DEFAULT
     },
     draw: Some(draw),
     draw_back: Some(draw_back),
     ..Effect::EMPTY
 };
+
+// Back is the floor: its shadow and warm light
+fn layers(o: &Opts) -> &'static [Layer] {
+    if o.flag("floor") {
+        &[Layer::Back, Layer::Base, Layer::Front, Layer::Light]
+    } else {
+        &[Layer::Base, Layer::Front, Layer::Light]
+    }
+}
 
 const D: f64 = 2.4;
 

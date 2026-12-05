@@ -120,8 +120,8 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
         ..Default::default()
     });
     // the body: each filled pixel, its own color, whether it's on the outline, and each row's extent
-    let m = a.mask;
-    let pixels = a.pixels.expect("warp-in needs actor pixels");
+    let m = &*a.mask;
+    let pixels = a.pixels.as_deref().expect("warp-in needs actor pixels");
     let on = |x: i64, y: i64| x >= 0 && y >= 0 && x < m.w as i64 && y < m.h as i64 && m.data[y as usize * m.w + x as usize] != 0;
     let mut body = Vec::new();
     let mut rows: HashMap<i64, [f64; 2]> = HashMap::new();
@@ -599,7 +599,7 @@ impl Sim for WarpIn {
         // the set body's outline flares as it lands, then fades
         if (DONE..DONE + 0.3).contains(&t) {
             let a = o.actor().expect("warp-in needs an actor");
-            p.outline(a.mask, a.x, a.y, c[6], 1.0 - (t - DONE) / 0.3);
+            p.outline(&a.mask, a.x, a.y, c[6], 1.0 - (t - DONE) / 0.3);
         }
         if t > SLAM && t < SLAM + 0.16 {
             sparkle(p, 0.0, -2.0, 12.0 * (1.0 - (t - SLAM) / 0.16), c[6], c[5], 0.6);

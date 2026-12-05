@@ -20,12 +20,22 @@ pub static EFFECT: Effect = Effect {
         // palette: VOLT, sparks: PLASMA
         options: r##"{ "palette": ["#120a33", "#2a1b78", "#4630c0", "#5a62f0", "#58a6ff", "#9ed8ff", "#e4f6ff", "#ffffff"], "sparks": ["#ffffff", "#c8f8ff", "#7ff3ff", "#1ab8e6"], "charge": 1.6, "seed": 4 }"##,
         layers: &[Layer::Base, Layer::Front, Layer::Light],
+        layers_fn: Some(layers),
         ..Meta::DEFAULT
     },
     create: Some(create),
     act: Some(act),
     ..Effect::EMPTY
 };
+
+// Front is the release's spray; a charge as long as the effect never releases
+fn layers(o: &Opts) -> &'static [Layer] {
+    if o.num("charge") < EFFECT.meta.duration {
+        &[Layer::Base, Layer::Front, Layer::Light]
+    } else {
+        &[Layer::Base, Layer::Light]
+    }
+}
 
 pub fn act() -> Act {
     let hold = pose! { ..READY, crouch: 3, lean: -2, fx: 15, fy: -21, bx: 9, by: -17, ffx: 9, fbx: -7 };
@@ -55,7 +65,7 @@ const BK: [f64; 6] = [1.0, 0.7, 0.95, 0.5, 0.8, 0.35];
 
 // the silhouette's edge pixels (JS caches it per mask)
 fn edge_of(a: &Actor) -> Vec<[f64; 2]> {
-    let m = a.mask;
+    let m = &*a.mask;
     let on = |x: i64, y: i64| x >= 0 && y >= 0 && (x as usize) < m.w && (y as usize) < m.h && m.data[y as usize * m.w + x as usize] != 0;
     let mut e = Vec::new();
     for y in 0..m.h as i64 {
@@ -286,7 +296,7 @@ impl Sim for ChargeUp {
             let a = t - self.rel;
             // the release
             if a < 0.07 {
-                p.mask(a_.mask, a_.x, a_.y, if a < 0.035 { WHITE } else { c[6] }, 1.0);
+                p.mask(&a_.mask, a_.x, a_.y, if a < 0.035 { WHITE } else { c[6] }, 1.0);
             }
             if a < 0.22 {
                 let q = a / 0.22;

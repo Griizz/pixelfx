@@ -2,6 +2,8 @@
 // (https://www.spritefusion.com/pixel-art-vfx/energy), MIT License, Copyright (c) 2026 Hugo Duprez.
 use super::lib_::beat;
 use pixelfx::core::js;
+use pixelfx::core::fx::{Geometry, Step};
+use pixelfx::core::render::frame_count;
 use pixelfx::core::*;
 
 pub static EFFECT: Effect = Effect {
@@ -16,6 +18,9 @@ pub static EFFECT: Effect = Effect {
         fps: 30.0,
         bg: "sky",
         options: r##"{ "palette": ["#2a0610", "#5c0d1c", "#9a1428", "#d8243a", "#ff4d5e", "#ff8a94", "#ffd0d4", "#ffffff"], "length": 40, "seed": 2 }"##,
+        geometry: Some(geometry),
+        steps: &[("length", Step::Num(1.0))],
+        free_angle: true,
         ..Meta::DEFAULT
     },
     draw: Some(draw),
@@ -25,13 +30,23 @@ pub static EFFECT: Effect = Effect {
 const D: f64 = 0.5;
 const ORIGIN_X: f64 = 108.0;
 
+// how far the canvas reaches behind the head: the tail's dashes start at 0.8 of the length and trail on behind it
+fn origin_x(o: &Opts) -> f64 {
+    ORIGIN_X + (0.8 * (o.num("length").round() - 40.0)).round()
+}
+
+fn geometry(o: &Opts) -> Geometry {
+    let ox = origin_x(o);
+    Geometry { size: [ox + EFFECT.meta.size[0] - ORIGIN_X, EFFECT.meta.size[1]], origin: [ox, EFFECT.meta.origin[1]], frames: frame_count(&EFFECT.meta, EFFECT.meta.fps) }
+}
+
 pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
     let c = fit(&o.ramp("palette"), 8);
     let l = o.num("length");
     let s = o.num("seed");
     let ph = t / D;
     let fr = (t * 30.0 + 1e-6).floor();
-    let left = -ORIGIN_X + 2.0;
+    let left = -origin_x(o) + 2.0;
 
     // the shimmering tail: dashes shed off the bolt's end, wavering, flickering and cooling as they fall behind
     beat(t, D, 14, s, |r: &Rng| r.range(0.18, 0.3), |age, life, r, _| {

@@ -125,8 +125,8 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
     p.on(Layer::Base);
     // light catching the top of the head and the shoulders
     if let Some(a) = a {
-        let m = a.mask;
-        let px = a.pixels.unwrap_or(&[]);
+        let m = &*a.mask;
+        let px = a.pixels.as_deref().unwrap_or(&[]);
         for i in 0..m.w {
             for j in 0..m.h {
                 let col = px[j * m.w + i];

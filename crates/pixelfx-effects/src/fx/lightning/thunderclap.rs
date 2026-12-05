@@ -231,7 +231,7 @@ impl Sim for Thunderclap {
         // the flash
         let a = t - CLAP;
         if (0.0..0.07).contains(&a) {
-            p.mask(a_.mask, a_.x, a_.y, if a < 0.035 { WHITE } else { c[6] }, 1.0);
+            p.mask(&a_.mask, a_.x, a_.y, if a < 0.035 { WHITE } else { c[6] }, 1.0);
         }
         if (0.0..0.2).contains(&a) {
             let q = a / 0.2;

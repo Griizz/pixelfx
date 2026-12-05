@@ -450,7 +450,7 @@ impl Sim for Curse {
             if flood > 0.0 && ebb > 0.0 {
                 let kk = ebb;
                 let pulse = 0.85 + 0.15 * js::sin(t * 9.0);
-                let pixels = a.pixels.unwrap_or(&[]);
+                let pixels = a.pixels.as_deref().unwrap_or(&[]);
                 let (aw, ah) = (a.w as usize, a.h as usize);
                 for my in 0..ah {
                     let u = my as f64 / a.h;
@@ -487,7 +487,7 @@ impl Sim for Curse {
                 // a crawling violet edge round the cursed body
                 let (c6, c4, h) = (c[6], c[4], a.h);
                 p.outline(
-                    a.mask,
+                    &a.mask,
                     a.x,
                     a.y,
                     |mx: f64, my: f64| if js::sin(my * 0.7 - t * 14.0 + mx * 0.3) > 0.2 { c6 } else { c4 },

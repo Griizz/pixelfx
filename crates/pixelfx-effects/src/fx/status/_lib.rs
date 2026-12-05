@@ -18,7 +18,7 @@ use pixelfx::core::*;
 pub struct Shape {
     pub w: f64,
     pub h: f64,
-    pub mask: &'static Mask,
+    pub mask: std::sync::Arc<Mask>,
     pub body: Vec<[f64; 2]>,
     pub up: Vec<[f64; 2]>,
     pub side: Vec<[f64; 3]>,
@@ -51,11 +51,11 @@ impl Shape {
 
 /// `shape(a)` (JS caches it per mask; it is a pure function of the mask).
 pub fn shape(a: &Actor) -> Shape {
-    let m = a.mask;
+    let m = &*a.mask;
     let mut s = Shape {
         w: m.w as f64,
         h: m.h as f64,
-        mask: m,
+        mask: a.mask.clone(),
         body: Vec::new(),
         up: Vec::new(),
         side: Vec::new(),
@@ -136,7 +136,7 @@ pub fn color_at(a: &Actor, x: f64, y: f64) -> u32 {
         return 0;
     }
     let i = i as usize;
-    match a.pixels {
+    match a.pixels.as_deref() {
         Some(px) => px[i],
         None => {
             if a.mask.data[i] != 0 {

@@ -55,8 +55,8 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
     let gl = PI / 2.0 + ph;
     // the hair under it catches the light
     if let Some(a) = o.actor() {
-        let m = a.mask;
-        let px = a.pixels.unwrap_or(&[]);
+        let m = &*a.mask;
+        let px = a.pixels.as_deref().unwrap_or(&[]);
         for i in 0..m.w {
             for j in 0..m.h.min(9) {
                 let col = px[j * m.w + i];

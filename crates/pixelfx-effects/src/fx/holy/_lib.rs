@@ -26,11 +26,11 @@ pub struct Shape {
     pub out: Vec<[f64; 2]>,
     pub top: f64,
     pub bottom: f64,
-    mask: &'static Mask,
+    mask: std::sync::Arc<Mask>,
 }
 impl Shape {
     fn inside(&self, i: f64, j: f64) -> bool {
-        let m = self.mask;
+        let m = &*self.mask;
         i >= 0.0 && j >= 0.0 && i < m.w as f64 && j < m.h as f64 && m.data[j as usize * m.w + i as usize] > 0
     }
     /// Is the local point (x, y) inside the silhouette?
@@ -41,7 +41,7 @@ impl Shape {
 
 /// `shapeOf(A)` (JS caches it per mask; it is a pure function of the actor).
 pub fn shape_of(a: &Actor) -> Shape {
-    let mut s = Shape { x: a.x, y: a.y, edge: Vec::new(), out: Vec::new(), top: a.y, bottom: a.y + a.mask.h as f64, mask: a.mask };
+    let mut s = Shape { x: a.x, y: a.y, edge: Vec::new(), out: Vec::new(), top: a.y, bottom: a.y + a.mask.h as f64, mask: a.mask.clone() };
     let (w, h) = (a.mask.w as i64, a.mask.h as i64);
     for j in -1..=h {
         for i in -1..=w {
@@ -62,8 +62,8 @@ pub fn shape_of(a: &Actor) -> Shape {
 /// Draw the actor's own pixels recolored: `f(c, x, y)` gives the new color for its pixel c at (x, y), or 0 to
 /// leave that pixel alone. a: alpha, or a function of (x, y). (JS default a = 1.)
 pub fn recolor(p: &mut Painter, a_: &Actor, f: impl Fn(u32, f64, f64) -> u32, a: impl NumArg2) {
-    let m = a_.mask;
-    let Some(px) = a_.pixels else { return };
+    let m = &*a_.mask;
+    let Some(px) = a_.pixels.as_deref() else { return };
     for j in 0..m.h {
         for i in 0..m.w {
             let c = px[j * m.w + i];

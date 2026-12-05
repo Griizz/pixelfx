@@ -139,7 +139,7 @@ pub fn draw_back(p: &mut Painter, t: f64, o: &Opts) {
     // the body lags behind itself: an after-image of its outline, dragged a step back after every tick
     let lag = afterglow(t);
     if lag > 0.05 {
-        p.outline(a.mask, a.x - 1.0 - js::round(2.0 * lag), a.y, c[5], 0.55 * lag);
+        p.outline(&a.mask, a.x - 1.0 - js::round(2.0 * lag), a.y, c[5], 0.55 * lag);
     }
 }
 

@@ -242,9 +242,9 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
 
     let (w, h) = (a.mask.w, a.mask.h);
     let n = w * h;
-    let mask = a.mask;
+    let mask = &*a.mask;
     let on = |x: i64, y: i64| x >= 0 && y >= 0 && (x as usize) < w && (y as usize) < h && mask.data[y as usize * w + x as usize] > 0;
-    let pixels = a.pixels.unwrap();
+    let pixels = a.pixels.as_deref().unwrap();
     let mut dist = vec![f32::INFINITY; n];
     let mut ice = vec![0u32; n];
     let mut rim = vec![0u8; n];

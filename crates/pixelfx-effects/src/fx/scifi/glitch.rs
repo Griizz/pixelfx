@@ -69,7 +69,7 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
     let k = burst.map_or(0.0, |b| b[2]);
     let (aw, ah) = (a.mask.w, a.mask.h);
     let data = &a.mask.data;
-    let pixels = a.pixels.expect("glitch needs actor pixels");
+    let pixels = a.pixels.as_deref().expect("glitch needs actor pixels");
     // what this frame's corruption is
     let split = if burst.is_some() { js::round(1.0 + rand!(s, f, 1) * 3.0 * k) * (if rand!(s, f, 2) < 0.5 { -1.0 } else { 1.0 }) } else { 0.0 };
     let mut tears: Vec<[f64; 4]> = Vec::new();

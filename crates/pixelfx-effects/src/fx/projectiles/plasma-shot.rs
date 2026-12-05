@@ -2,6 +2,8 @@
 // (https://www.spritefusion.com/pixel-art-vfx/energy), MIT License, Copyright (c) 2026 Hugo Duprez.
 use super::lib_::{beat, spark, wake};
 use pixelfx::core::js;
+use pixelfx::core::fx::{Geometry, Step};
+use pixelfx::core::render::frame_count;
 use pixelfx::core::*;
 
 pub static EFFECT: Effect = Effect {
@@ -22,6 +24,9 @@ pub static EFFECT: Effect = Effect {
             "seed": 3
         }"##,
         layers: &[Layer::Base, Layer::Front, Layer::Light],
+        geometry: Some(geometry),
+        steps: &[("size", Step::Num(1.0))],
+        free_angle: true,
         ..Meta::DEFAULT
     },
     draw: Some(draw),
@@ -30,6 +35,18 @@ pub static EFFECT: Effect = Effect {
 
 const D: f64 = 0.8;
 const ORIGIN_X: f64 = 108.0;
+
+// the canvas round a blob of this size: the tail and droplets behind it, the corona ahead and either side
+fn reach(o: &Opts) -> [f64; 3] {
+    let r = o.num("size").round();
+    // behind, ahead, either side; at size 6, the fixed 144 x 60 canvas
+    [ORIGIN_X + 3.0 * (r - 6.0), 36.0 + 2.0 * (r - 6.0), 30.0 + (r - 6.0)]
+}
+
+fn geometry(o: &Opts) -> Geometry {
+    let [behind, ahead, side] = reach(o);
+    Geometry { size: [behind + ahead, side * 2.0], origin: [behind, side], frames: frame_count(&EFFECT.meta, EFFECT.meta.fps) }
+}
 
 #[derive(Clone, Copy)]
 struct Ball {
@@ -48,7 +65,7 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
     let s = o.num("seed");
     let w = (TAU * t) / D;
     let fr = (t * 30.0 + 1e-6).floor();
-    let left = -ORIGIN_X + 2.0;
+    let left = -reach(o)[0] + 2.0;
 
     // an ion streak left in the air behind it, rippling and cooling in steps
     let t0 = -rr_ * 3.2;

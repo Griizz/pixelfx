@@ -71,7 +71,7 @@ pub fn draw_back(p: &mut Painter, t: f64, o: &Opts) {
         let every = [0.0, 3.0, 4.0, 0.0][g];
         // its outline, solid near, broken further back, and a few scrolling stripes across it
         let oc = c[5 - g];
-        p.outline(a.mask, a.x + dx, a.y, |mx: f64, my: f64| if g == 3 && (mx + my) % 2.0 != 0.0 { 0 } else { oc }, 1.0);
+        p.outline(&a.mask, a.x + dx, a.y, |mx: f64, my: f64| if g == 3 && (mx + my) % 2.0 != 0.0 { 0 } else { oc }, 1.0);
         if every != 0.0 {
             for &[x, y, v] in &l {
                 if (((y + f) % every) + every) % every != 0.0 {

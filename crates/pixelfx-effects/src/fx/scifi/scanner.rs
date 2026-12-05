@@ -55,7 +55,7 @@ struct Body {
     rows: HashMap<i64, [f64; 2]>,
 }
 fn body(a: &Actor) -> Body {
-    let m = a.mask;
+    let m = &*a.mask;
     let on = |x: i64, y: i64| x >= 0 && y >= 0 && x < m.w as i64 && y < m.h as i64 && m.data[y as usize * m.w + x as usize] != 0;
     let mut edge = Vec::new();
     let mut rows: HashMap<i64, [f64; 2]> = HashMap::new();

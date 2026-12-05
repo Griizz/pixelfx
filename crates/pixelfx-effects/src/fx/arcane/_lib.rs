@@ -281,7 +281,7 @@ pub fn shades(a: &Actor) -> Vec<u8> {
         .map(|i| {
             if a.mask.data[i] == 0 {
                 0
-            } else if let Some(px) = a.pixels {
+            } else if let Some(px) = a.pixels.as_deref() {
                 let l = luma(px[i]);
                 if l < 0.24 {
                     1

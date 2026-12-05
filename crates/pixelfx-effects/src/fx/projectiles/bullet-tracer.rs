@@ -2,6 +2,8 @@
 // (https://www.spritefusion.com/pixel-art-vfx/impact), MIT License, Copyright (c) 2026 Hugo Duprez.
 use super::lib_::{beat, cloud, spark, wake, CloudOpts, CloudPuff};
 use pixelfx::core::js;
+use pixelfx::core::fx::{Geometry, Step};
+use pixelfx::core::render::frame_count;
 use pixelfx::core::*;
 
 pub static EFFECT: Effect = Effect {
@@ -23,6 +25,9 @@ pub static EFFECT: Effect = Effect {
             "seed": 4
         }"##,
         layers: &[Layer::Base, Layer::Front, Layer::Light],
+        geometry: Some(geometry),
+        steps: &[("length", Step::Num(1.0))],
+        free_angle: true,
         ..Meta::DEFAULT
     },
     draw: Some(draw),
@@ -31,6 +36,17 @@ pub static EFFECT: Effect = Effect {
 
 const D: f64 = 0.6;
 const ORIGIN_X: f64 = 184.0;
+
+// how far the canvas reaches behind the slug: the trace's length plus room for the smoke and sparks it sheds
+fn origin_x(o: &Opts) -> f64 {
+    ORIGIN_X - 120.0 + o.num("length").round()
+}
+
+fn geometry(o: &Opts) -> Geometry {
+    let ox = origin_x(o);
+    Geometry { size: [ox + EFFECT.meta.size[0] - ORIGIN_X, EFFECT.meta.size[1]], origin: [ox, EFFECT.meta.origin[1]], frames: frame_count(&EFFECT.meta, EFFECT.meta.fps) }
+}
+
 const SLUG: &[&str] = &["..oyyp..", ".ypwwwwp", "ywwwwwww", ".ypwwwwp", "..oyyp.."];
 
 pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
@@ -41,7 +57,7 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
     let v = o.num("speed");
     let fr = (t * 30.0 + 1e-6).floor();
     let ph = (TAU * t) / D;
-    let left = -ORIGIN_X + 2.0;
+    let left = -origin_x(o) + 2.0;
 
     // a thread of smoke off the cool end of the trace, wavering as it thins
     let mut puffs = Vec::new();

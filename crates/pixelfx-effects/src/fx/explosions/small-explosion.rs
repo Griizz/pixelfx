@@ -3,6 +3,8 @@
 // MIT License, Copyright (c) 2026 Hugo Duprez.
 use super::lib_::{stone, Rock, Rocks, Stone};
 use pixelfx::core::js;
+use pixelfx::core::fx::{Geometry, Step};
+use pixelfx::core::render::frame_count;
 use pixelfx::core::*;
 
 const D: f64 = 5.4;
@@ -20,11 +22,20 @@ pub static EFFECT: Effect = Effect {
         bg: "ground",
         options: r##"{ "palette": ["#4a1712", "#c9281f", "#f2561d", "#ff8a2a", "#ffc23d", "#ffe26b", "#fff3a6", "#ffffff"], "stone": "#4a3f69", "size": 1, "seed": 7 }"##,
         layers: &[Layer::Back, Layer::Base, Layer::Front, Layer::Light],
+        geometry: Some(geometry),
+        steps: &[("size", Step::Num(0.1))],
         ..Meta::DEFAULT
     },
     create: Some(create),
     ..Effect::EMPTY
 };
+
+// the canvas at size 1, scaled up with a bigger blast; a smaller one still throws sparks and smoke about as far
+fn geometry(o: &Opts) -> Geometry {
+    let g = js::max(1.0, o.num("size"));
+    let (ox, oy, below) = ((150.0 * g).round(), (196.0 * g).round(), (44.0 * g).round());
+    Geometry { size: [ox * 2.0, oy + below], origin: [ox, oy], frames: frame_count(&EFFECT.meta, EFFECT.meta.fps) }
+}
 
 // the floor under the blast: white-hot, cooling through the fire ramp to soot
 #[allow(clippy::too_many_arguments)]
