@@ -128,7 +128,7 @@ impl FxServer {
     /// Registers the game's four parent canvas items (Back, Base, Front, Light), already placed and z-ordered. The
     /// library adds one child under each and leaves the parents untouched.
     pub fn target_set(&mut self, parents: [Rid; 4]) -> TargetSetId {
-        self.sets.push(TargetSet::new(parents));
+        self.sets.push(TargetSet::new(parents, self.core.art_px));
         TargetSetId(self.sets.len() as u32 - 1)
     }
 
@@ -189,10 +189,13 @@ impl FxServer {
         for set in &mut self.sets {
             set.begin();
         }
-        let (sets, art_px) = (&mut self.sets, self.core.art_px);
-        let report = self.core.tick(dt, |set, layer, tex, src, source, p| {
-            sets[set.0 as usize].draw(layer, tex, src, source, p, art_px);
+        let sets = &mut self.sets;
+        let report = self.core.tick(dt, |set, layer, tex, src, source, p, group| {
+            sets[set.0 as usize].draw(layer, tex, src, source, p, group.0);
         });
+        for set in &mut self.sets {
+            set.end();
+        }
         let looks = take_warnings();
         for warning in report.warnings.iter().chain(&looks) {
             godot_warn!("{warning}");
@@ -602,7 +605,8 @@ struct Core<U: Uploader> {
     art_px: f32,
     attachments: Slots<Attachment>,
     plays: Slots<Play>,
-    /// Plays in spawn order, so each layer draws later spawns on top; ended plays leave at the next tick.
+    /// Plays in spawn order, so later spawns of a sheet set draw on top of earlier ones in each layer; ended plays
+    /// leave at the next tick.
     order: Vec<PlayId>,
     keys: Keys,
     variants: Variants,
@@ -762,9 +766,9 @@ impl<U: Uploader> Core<U> {
     }
 
     /// Ticks the baker, switches looks, then advances every play in spawn order and calls `draw(set, layer, texture,
-    /// src, source, placement)` for each layer of its frame that is resident and not empty; `source` places `src` in
-    /// the frame.
-    fn tick(&mut self, dt: f64, mut draw: impl FnMut(TargetSetId, Layer, TextureRef, Rect, Source, &Placement)) -> TickReport {
+    /// src, source, placement, sheet set)` for each layer of its frame that is resident and not empty; `source` places
+    /// `src` in the frame.
+    fn tick(&mut self, dt: f64, mut draw: impl FnMut(TargetSetId, Layer, TextureRef, Rect, Source, &Placement, SetId)) -> TickReport {
         let report = self.baker.tick();
         self.switch_looks();
 
@@ -808,7 +812,7 @@ impl<U: Uploader> Core<U> {
                     for &layer in rec.layers {
                         if let Some(r) = uploader.region(v.set, i, layer).filter(|r| !r.is_empty()) {
                             let source = Source { frame_w: rec.frame_w, offset: r.at, origin: rec.origin };
-                            draw(play.set, layer, r.texture, r.rect, source, &play.placement);
+                            draw(play.set, layer, r.texture, r.rect, source, &play.placement, v.set);
                         }
                     }
                 }
@@ -998,7 +1002,7 @@ mod tests {
     /// One server tick; what it drew.
     fn tick(c: &mut Core<Fake>, dt: f64) -> Vec<Drawn> {
         let mut drawn = Vec::new();
-        c.tick(dt, |set, layer, _tex, src, source, _p| drawn.push((set, layer, src, source.pivot())));
+        c.tick(dt, |set, layer, _tex, src, source, _p, _group| drawn.push((set, layer, src, source.pivot())));
         drawn
     }
 
@@ -1422,7 +1426,7 @@ mod tests {
         let third = c.spawn(h, at(3.0, 0.0)).unwrap();
         assert_eq!(third.index, first.index, "the third play reuses the first one's slot");
         let mut order = Vec::new();
-        c.tick(DT, |_, layer, _, _, _, p| {
+        c.tick(DT, |_, layer, _, _, _, p, _| {
             if layer == Layer::Base {
                 order.push(p.pos.x);
             }

@@ -1,11 +1,14 @@
 //! Placements and per-layer drawing into a game's target set.
 //!
 //! A target set is the game's four parent canvas items (Back, Base, Front, Light) with one library child under each.
-//! Every tick the children that held something are cleared and each live play records its texture regions on the
-//! child of each layer it has a resident frame on: one call per region for quarter turns and mirroring (folded into
-//! the destination rect), plus a transform for a free angle. Nothing is created or freed per play.
+//! Every tick the children that held something are cleared, each live play queues its texture regions for the child
+//! of each layer it has a resident frame on, and at the end of the tick each child records them grouped by sheet set
+//! (spawn order within a set): one call per region for quarter turns and mirroring (folded into the destination
+//! rect), plus a transform for a free angle. Nothing is created or freed per play.
 //!
 //! The geometry (art-px rounding, rotation, mirror, strip tiling) is plain functions, testable without Godot.
+
+use std::collections::HashMap;
 
 use godot::builtin::{Color, Rect2, Rid, Transform2D, Vector2};
 use godot::classes::canvas_item_material::BlendMode;
@@ -259,12 +262,18 @@ pub struct TargetSet {
     drawn: [bool; 4],
     /// Each child's transform as of its last command (identity after a clear).
     transforms: [Transform2D; 4],
+    /// This tick's regions per child, with the rank of their group, recorded at `end`.
+    pending: [Vec<(u32, Cmd)>; 4],
+    /// Each group's rank this tick: the order of its first region.
+    ranks: HashMap<u64, u32>,
+    /// Canvas units per art px.
+    art_px: f32,
 }
 
 impl TargetSet {
     /// One child canvas item under each parent; the game's parents are not modified. The children have no z of their
     /// own and filter nearest-neighbour; the Light child blends additively.
-    pub fn new(parents: [Rid; 4]) -> TargetSet {
+    pub fn new(parents: [Rid; 4], art_px: f32) -> TargetSet {
         let mut rs = RenderingServer::singleton();
         let items = parents.map(|parent| {
             let item = rs.canvas_item_create();
@@ -275,7 +284,16 @@ impl TargetSet {
         let mut light = CanvasItemMaterial::new_gd();
         light.set_blend_mode(BlendMode::ADD);
         rs.canvas_item_set_material(items[Layer::Light as usize], light.get_rid());
-        TargetSet { parents, items, light, drawn: [false; 4], transforms: [Transform2D::IDENTITY; 4] }
+        TargetSet {
+            parents,
+            items,
+            light,
+            drawn: [false; 4],
+            transforms: [Transform2D::IDENTITY; 4],
+            pending: Default::default(),
+            ranks: HashMap::new(),
+            art_px,
+        }
     }
 
     /// Starts a tick: clears each child that holds last tick's commands. A child that was empty stays untouched.
@@ -287,15 +305,33 @@ impl TargetSet {
             }
         }
         self.transforms = [Transform2D::IDENTITY; 4];
+        self.ranks.clear();
     }
 
-    /// Records one play's frame on `layer`: `src` is its rect inside `tex` (from the uploader's `region`), placed in
-    /// the effect's frame by `source`. Positions round to whole art px of `art_px` canvas units.
-    pub fn draw(&mut self, layer: Layer, tex: TextureRef, src: Rect, source: Source, p: &Placement, art_px: f32) {
-        let Some((t, regions)) = commands(src, source, p, art_px) else { return };
+    /// Queues one play's frame on `layer`: `src` is its rect inside `tex` (from the uploader's `region`), placed in
+    /// the effect's frame by `source`. Positions round to whole art px. `group` names the sheet set it comes from (one
+    /// look and variant).
+    pub fn draw(&mut self, layer: Layer, tex: TextureRef, src: Rect, source: Source, p: &Placement, group: u64) {
+        let Some((t, regions)) = commands(src, source, p, self.art_px) else { return };
         let texture = Rid::new(tex.0);
+        let next = self.ranks.len() as u32;
+        let rank = *self.ranks.entry(group).or_insert(next);
         for (dst, src) in regions {
-            self.emit(layer as usize, Cmd { texture, t, dst, src, modulate: p.modulate });
+            self.pending[layer as usize].push((rank, Cmd { texture, t, dst, src, modulate: p.modulate }));
+        }
+    }
+
+    /// Ends a tick: records each child's queued regions grouped by set, so the renderer batches a set's regions that
+    /// share a page. Groups go in the order of their first region; within a group, regions keep the order they came
+    /// in (spawn order). Plays of different sets are restacked, but never two plays of one set.
+    pub fn end(&mut self) {
+        for l in 0..4 {
+            let mut pending = std::mem::take(&mut self.pending[l]);
+            pending.sort_by_key(|&(rank, _)| rank);
+            for (_, c) in pending.drain(..) {
+                self.emit(l, c);
+            }
+            self.pending[l] = pending;
         }
     }
 
