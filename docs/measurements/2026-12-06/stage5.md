@@ -156,3 +156,19 @@ The library's own shutdown path:
   - Smoke still has 0 errors. Neither the smoke counts nor catch-up time is an NFR.
   - The uncropped full-canvas streaming (design decision) sets the upload volume.
 - **`separate`, rare render-thread effects.** Over several runs, single batches reached 2–3 ms (target 4 ms) and single frame intervals 7–8.7 ms. The final run had none over 6.4 ms.
+
+## Rerun after the review fixes (2026-12-06, commit 67aea15 + docs)
+
+Same machine, release library, same commands, `--vram-budget=1024` unless named. Raw CSVs and logs: `~/.local/share/pixelfx-godot/stage5-runs/post-fix/` (author-local). Every log was grepped for `^ERROR`; the only hit is the engine's own `finalize` line under `--render-thread separate`, which an empty project prints too.
+
+| Run | NFR target | Measured | Met |
+|---|---|---|---|
+| burst20 Forward+ safe | burst frame library ≤2.5 ms; later frames <6.25 ms; batch ≤4 ms | burst frame 0.13 ms; library max 1.39 ms; 2 frames over 6.25 (max 6.57, vsync jitter); batch max 1.37 ms | yes (2 frames 0.3 ms over the 160 Hz interval) |
+| burst20 separate | same | burst frame 0.05 ms; library max 1.48 ms; 3 frames over 6.25 (max 6.89); batch max 1.53 ms | yes (same caveat) |
+| burst20 `--workers=2` | no skipped frame of a short effect | 0 skipped short frames; frame max 6.37 ms | yes |
+| burst20 Compatibility | library ≤3.5 ms every frame | library max 2.66 ms (burst frame 1.95); batch max 2.55 ms | yes |
+| storm1900 | library ≤1.55 ms/frame | storm phase median 0.96, max 1.62 ms (a few frames over) | no, marginal |
+| storm1900 | render CPU ≤0.52 / GPU ≤0.67 ms | median 0.94 / 1.98 ms (Godot's whole-viewport times) | no |
+| storm1900 | batch ≤4 ms | max 1.67 ms | yes |
+| storm1900 default budget | rebakes after eviction <1/s | 0 evictions, 0 rebakes (pinned 989 MiB > 256 MiB budget, one warning) | yes, but the run is fully pinned, so it does not exercise eviction |
+| smoke ×3 (safe, separate, Compatibility) | zero engine errors | 0 errors on all three | yes |
