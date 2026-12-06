@@ -32,7 +32,8 @@ pub struct Stats {
     pub upload_cap_bytes: u64,
     /// The slowest render-thread batch so far.
     pub worst_batch_ms: f64,
-    /// Bakes cancelled before they completed.
+    /// Bakes cancelled before any frame went to the uploader because a newer look replaced theirs
+    /// (`Baker::unpin_replaced`).
     pub wasted_bakes: u64,
     /// Looks set on attachments after `attach` (`Baker::look_changed`).
     pub look_changes: u64,

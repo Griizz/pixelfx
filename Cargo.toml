@@ -1,5 +1,5 @@
 [workspace]
-members = ["crates/pixelfx-baker", "crates/pixelfx-effects"]
+members = ["crates/pixelfx-baker", "crates/pixelfx-effects", "crates/pixelfx-godot", "crates/pixelfx-godot/demo/rust"]
 resolver = "2"
 
 [workspace.dependencies]

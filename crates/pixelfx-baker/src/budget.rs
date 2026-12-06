@@ -32,6 +32,16 @@ impl BudgetConfig {
             Route::Rs => Self::RS,
         }
     }
+
+    /// The config `AdaptiveBudget::new` uses: a floor above the ceiling swaps with it, both are at least 1 byte, the
+    /// start is clamped into `floor ..= ceiling`, and a `target_ms` that is not a positive finite number becomes 1 ms
+    /// (the target of both routes).
+    pub fn normalized(self) -> BudgetConfig {
+        let (floor, ceiling) = if self.floor <= self.ceiling { (self.floor, self.ceiling) } else { (self.ceiling, self.floor) };
+        let (floor, ceiling) = (floor.max(1), ceiling.max(1));
+        let target_ms = if self.target_ms.is_finite() && self.target_ms > 0.0 { self.target_ms } else { 1.0 };
+        BudgetConfig { start: self.start.clamp(floor, ceiling), floor, ceiling, target_ms }
+    }
 }
 
 /// Bytes admitted to the uploader per game frame. Call [`begin_frame`](Self::begin_frame)
@@ -51,8 +61,9 @@ pub struct AdaptiveBudget {
 
 impl AdaptiveBudget {
     /// The EMA starts at the rate the start cap implies (`target_ms / start`), so the
-    /// 2× clamp damps the first batches too.
+    /// 2× clamp damps the first batches too. `c` is [`normalized`](BudgetConfig::normalized) first.
     pub fn new(c: BudgetConfig) -> AdaptiveBudget {
+        let c = c.normalized();
         AdaptiveBudget {
             cap: c.start,
             floor: c.floor,

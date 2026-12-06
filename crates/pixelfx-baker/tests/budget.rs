@@ -93,3 +93,16 @@ fn an_op_larger_than_the_cap_goes_only_when_nothing_else_went() {
     assert!(b.admit(cap - MIB, true));
     assert!(!b.admit(1, true));
 }
+
+#[test]
+fn a_config_out_of_order_is_normalised() {
+    let c = BudgetConfig { start: 64 * MIB, floor: 8 * MIB, ceiling: MIB, target_ms: 0.0 }.normalized();
+    assert_eq!(c, BudgetConfig { start: 8 * MIB, floor: MIB, ceiling: 8 * MIB, target_ms: 1.0 });
+    let zero = BudgetConfig { start: 0, floor: 0, ceiling: 0, target_ms: f64::NAN }.normalized();
+    assert_eq!(zero, BudgetConfig { start: 1, floor: 1, ceiling: 1, target_ms: 1.0 });
+    // the cap starts inside the bounds and stays finite as batches come in
+    let mut b = AdaptiveBudget::new(BudgetConfig { start: 0, floor: 2 * MIB, ceiling: MIB, target_ms: -1.0 });
+    assert_eq!(b.cap(), MIB);
+    feed(&mut b, 40, 0.2, 4 * MIB);
+    assert!((MIB..=2 * MIB).contains(&b.cap()), "cap {}", b.cap());
+}

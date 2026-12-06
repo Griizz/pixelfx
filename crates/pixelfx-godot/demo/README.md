@@ -1,0 +1,62 @@
+# pixelfx-godot demo
+
+A throwaway smoke and measurement project for `pixelfx-godot` (design item 30), not maintained API. `main.tscn` holds one `Demo` node (Rust, `demo/rust`), which owns the `FxServer`, its four layer parents and the workload.
+
+## Build
+
+From the repository root:
+
+```sh
+cargo build -p pixelfx-demo
+```
+
+The Godot editor binary always loads the debug library (`target/debug/libpixelfx_demo.so`). For measurements, build release and link it there:
+
+```sh
+cargo build --release -p pixelfx-demo
+ln -sf ../release/libpixelfx_demo.so target/debug/libpixelfx_demo.so
+```
+
+## Runs (Verification Plan)
+
+Smoke, with zero engine errors, under both render-thread models on Forward+ and on Compatibility:
+
+```sh
+godot --path crates/pixelfx-godot/demo --render-thread safe -- --smoke
+godot --path crates/pixelfx-godot/demo --render-thread separate -- --smoke
+godot --path crates/pixelfx-godot/demo --rendering-driver opengl3 -- --smoke
+```
+
+Performance, on the reference machine, default workers and `max_open_bakes`, against the Non-Functional Requirements:
+
+```sh
+godot --path crates/pixelfx-godot/demo -- --burst=20 --vram-budget=1024
+godot --path crates/pixelfx-godot/demo -- --storm=1900 --vram-budget=1024
+godot --path crates/pixelfx-godot/demo --rendering-driver opengl3 -- --burst=20 --vram-budget=1024
+godot --path crates/pixelfx-godot/demo --rendering-driver opengl3 -- --storm=1900 --vram-budget=1024
+```
+
+Two-worker gate (no skipped frame of any short effect, ≤20 sheet frames):
+
+```sh
+godot --path crates/pixelfx-godot/demo -- --burst=20 --workers=2 --vram-budget=1024
+```
+
+## Arguments (after `--`)
+
+| Argument | Meaning |
+| --- | --- |
+| `--smoke` | 30 attachments over the four effects with varied looks; every look changes twice (frames 200 and 400), 10 attachments are detached and replaced at frame 300, plays are spawned, moved and stopped; quits after 600 frames. The default. |
+| `--burst=N` | 3 s steady load (40 live plays), then N attachments change to N distinct looks in one game frame, then 9 s more. |
+| `--storm=N` | `small-explosion` plays over 8 looks: ramped up to about N live over one effect duration (5.4 s), then held at about N for 10 s. |
+| `--vram-budget=MiB` | `FxConfig` VRAM budget. |
+| `--workers=N` | `BakerConfig::workers`. |
+| `--out=PATH` | CSV path, default `user://demo.csv`. |
+| `--frames=N` | Quit after N game frames at most. |
+| `--shot=FRAME:PATH` | Repeatable. At game frame FRAME, save the viewport (the last rendered frame) as PNG to PATH (`user://` or absolute). Only that frame stalls; the next frame's `frame_ms` starts after the capture. |
+
+## Output
+
+One CSV row per game frame: `frame`, `phase` (`smoke`; `steady`, `burst`, `after`; `ramp`, `storm`), `frame_ms` (wall time between `_process` calls), `library_ms` (wall time of `FxServer::tick`, measured by the demo), `render_cpu_ms` and `render_gpu_ms` (Godot's measured render time of the root viewport, `RenderingServer::viewport_get_measured_render_time_cpu/gpu`; empty under `--render-thread separate`, where reading them would synchronise the render thread every frame), `last_batch_ms`, `upload_cap_bytes`, then every other `FxStats` field.
+
+At exit the demo prints `pixelfx-demo: errors=E warnings=W skipped_short=S` and exits with 1 if Godot logged any error, or if `--workers=2` was given and a short effect skipped a frame.
