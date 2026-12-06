@@ -3,11 +3,11 @@
 ## 1. Question and answer
 Do the demo's `--burst=20` and `--storm=1900` runs meet the design's Non-Functional Requirements (main-thread library time, render-thread batch time, frame time), and is shutdown under `--render-thread separate` error-free?
 
-**Answer:** after the changes in section 4, the RenderingDevice runs meet their targets: library time ≤2.2 ms in every frame of both burst runs, no frame interval after the burst over 6.44 ms (no missed vsync), and no upload batch over 1.45 ms. The two-worker gate holds (0 skipped short frames). Three targets are still missed:
+**Answer:** after the changes in section 4, the RenderingDevice runs meet their targets: library time ≤2.2 ms in every frame of both burst runs, no frame interval after the burst over 6.44 ms (no missed vsync), and no upload batch over 1.45 ms. The two-worker gate holds (0 skipped short frames). Three targets were missed in this run; the two storm targets are met since the storm render fixes (section "Storm render fixes (2026-12-07)"):
 
 - **Compatibility:** library time is over 3.5 ms in 1 frame of 3,840 (5.0 ms). Before the changes it was 12.0 ms.
-- **Storm library time:** the maximum is 1.58 ms against the 1.55 ms target, in 2 of 3,201 storm frames. The median is 0.96 ms.
-- **Storm render CPU and GPU:** a median of 0.93 ms CPU and 2.03 ms GPU, against targets of 0.52 ms and 0.67 ms. These are Godot's whole-viewport render times and were not recorded before.
+- **Storm library time:** the maximum is 1.58 ms against the 1.55 ms target, in 2 of 3,201 storm frames. The median is 0.96 ms. Met since the storm render fixes (section "Storm render fixes (2026-12-07)").
+- **Storm render CPU and GPU:** a median of 0.93 ms CPU and 2.03 ms GPU, against targets of 0.52 ms and 0.67 ms. These are Godot's whole-viewport render times and were not recorded before. Met since the storm render fixes (section "Storm render fixes (2026-12-07)").
 
 The `separate` shutdown error and the 2 leaked objects are engine output: an empty Godot 4.7.2 project prints the same lines (section 6).
 
@@ -112,9 +112,9 @@ Before: baseline runs of commit `203316c`. After: the final runs. Library = `FxS
 | | library (max) | 5.5 ms | 2.17 ms | — |
 | burst20 Compatibility | library ≤3.5 ms every frame | max 12.0 ms (steady 8.8) | max 5.0 ms (1 frame of 3,840 over 3.5; next 1.95; p99 1.08) | **no** |
 | | batch (main-thread uploads) | max 4.3 ms | max 1.9 ms | — |
-| storm1900 Forward+ | library ≤1.55 ms/frame | storm max 1.54, median 0.94; ramp max 10.8 | storm max 1.58 (2 of 3,201 frames over 1.55), median 0.96, p99 1.27; ramp max 1.49 | **no** (marginal) |
-| | render CPU ≤0.52 ms | not recorded | storm median 0.93, p99 1.21 | **no** |
-| | render GPU ≤0.67 ms | not recorded | storm median 2.03, p99 2.16 | **no** |
+| storm1900 Forward+ | library ≤1.55 ms/frame | storm max 1.54, median 0.94; ramp max 10.8 | storm max 1.58 (2 of 3,201 frames over 1.55), median 0.96, p99 1.27; ramp max 1.49 | no (marginal); met since storm render fixes |
+| | render CPU ≤0.52 ms | not recorded | storm median 0.93, p99 1.21 | no; met since storm render fixes (0.125) |
+| | render GPU ≤0.67 ms | not recorded | storm median 2.03, p99 2.16 | no; met since storm render fixes (0.377) |
 | | no batch > 4 ms | max 10.7 ms | max 1.46 ms | yes |
 | burst20 `--workers=2` | skipped short frames = 0 | 0 | 0 | yes |
 | | batch / library max | 4.7 / 4.7 ms | 1.42 / 1.44 ms | — |
@@ -146,8 +146,8 @@ The library's own shutdown path:
 
 ## 7. What remains
 - **Compatibility, 1 frame of 3,840 over 3.5 ms.** The outlier is outside the uploader's own timed work (0.64 ms) inside an `admit` of one page. Earlier runs had 1–2 such frames each, from 4 to 7 ms. They fit the allocator and kernel stalls in 4.4; with `glibc.malloc.trim_threshold` raised they mostly disappear, but the library cannot set allocator tunables for the game. GL texture creation also varies on its own: 1 MiB textures took 0.13–0.26 ms.
-- **Storm library maximum 1.58 ms.** The storm phase is draw recording: 1,900 plays × 4 layers, two RenderingServer calls per draw. The median is 0.96 ms. The maximum equals the baseline's 1.54 ms within run-to-run variation; across the session's storm runs it was 1.56–1.67 ms. Halving the calls (sharing one transform per basis and moving the origin into the destination rect) was not tried: it changes `draw.rs` placement maths and needs a visual check.
-- **Storm render CPU (0.93 ms) and GPU (2.03 ms).** These are Godot's measured times for the whole root viewport, ground rect included. They are not the effect-only costs of the PoC's frame profiler, so they are not directly comparable with the 0.52 / 0.67 ms targets. Lowering them needs fewer canvas commands (see the previous item) or a cheaper layer composition. Not attempted here.
+- **Storm library maximum 1.58 ms (resolved: see Storm render fixes).** At this commit the storm phase was draw recording: 1,900 plays × 4 layers, two RenderingServer calls per draw (now one). The median is 0.96 ms. The maximum equals the baseline's 1.54 ms within run-to-run variation; across the session's storm runs it was 1.56–1.67 ms. Halving the calls was done later (Storm render fixes).
+- **Storm render CPU (0.93 ms) and GPU (2.03 ms) (resolved: see Storm render fixes).** These are Godot's measured times for the whole root viewport, ground rect included. They are not the effect-only costs of the PoC's frame profiler, so they are not directly comparable with the 0.52 / 0.67 ms targets. The storm render fixes lowered them to 0.125 / 0.377 ms.
 - **Throughput.** At a 1 ms batch target, uploads run at about 1.5 GB/s (9–10 MiB × 160 Hz) instead of about 5 GB/s at the old ceiling.
   - The RD burst takes 148 frames to settle instead of 69.
   - In `--smoke` (default 256 MiB budget, every look changed twice in single frames), bakes never catch up within the 600 frames.
@@ -167,8 +167,8 @@ Same machine, release library, same commands, `--vram-budget=1024` unless named.
 | burst20 separate | same | burst frame 0.05 ms; library max 1.48 ms; 3 frames over 6.25 (max 6.89); batch max 1.53 ms | yes (same caveat) |
 | burst20 `--workers=2` | no skipped frame of a short effect | 0 skipped short frames; frame max 6.37 ms | yes |
 | burst20 Compatibility | library ≤3.5 ms every frame | library max 2.66 ms (burst frame 1.95); batch max 2.55 ms | yes |
-| storm1900 | library ≤1.55 ms/frame | storm phase median 0.96, max 1.62 ms (a few frames over) | no, marginal |
-| storm1900 | render CPU ≤0.52 / GPU ≤0.67 ms | median 0.94 / 1.98 ms (Godot's whole-viewport times) | no |
+| storm1900 | library ≤1.55 ms/frame | storm phase median 0.96, max 1.62 ms (a few frames over) | no, marginal; met since storm render fixes |
+| storm1900 | render CPU ≤0.52 / GPU ≤0.67 ms | median 0.94 / 1.98 ms (Godot's whole-viewport times) | no; met since storm render fixes |
 | storm1900 | batch ≤4 ms | max 1.67 ms | yes |
 | storm1900 default budget | rebakes after eviction <1/s | 0 evictions, 0 rebakes (pinned 989 MiB > 256 MiB budget, one warning) | yes, but the run is fully pinned, so it does not exercise eviction |
 | smoke ×3 (safe, separate, Compatibility) | zero engine errors | 0 errors on all three | yes |
@@ -183,3 +183,58 @@ Same machine, release library, same commands, `--vram-budget=1024` unless named.
 | default workers (6 runs) | 16, 0, 0, 0, 0, 0 | 34, 0, 0, 0, 0, 0 |
 
 Every skip in these runs happened at game frames 10 and 21-22, in the first 0.15 s of the steady phase, while the demo spawns its first 40 plays on looks that are still baking (cold start). None happened at or after the burst. The demo's counter covers the whole run, so a cold-start skip of a short effect under `--workers=2` would fail the gate even though the burst itself was clean; that happened in 0 of 6 two-worker runs and 1 of 6 default-worker runs.
+
+## Storm render fixes (2026-12-07)
+
+Same machine, Forward+ (RD route), release library, on top of `b0e4f17`. Storm runs: `--storm=1900 --vram-budget=1024`, two runs each, storm-phase medians. Raw data (author-local): `~/.local/share/pixelfx-godot/storm-profile/`.
+
+### Viewport baseline
+`--storm=0` (ground only, no plays): render CPU 0.013 ms, GPU 0.020 ms. About 950 plays: 0.51 ms CPU, 1.15 ms GPU. The render times are whole-viewport, but the ground costs almost nothing, so they are close to the effect cost.
+
+### Profiling findings (`b0e4f17`)
+- **CPU:** 8 RenderingServer calls per play (a transform and a rect per layer); 38 % of the 7,596 regions per frame were empty layer-frames, still drawn. 6,657 canvas draw calls, one per texture switch. Render CPU is mostly per-batch overhead (about 0.11 µs per batch); sorting by texture cut it from 0.95 to 0.25 ms. Transform calls cost about 41 ns each on the main thread (0.31 ms of library time).
+- **GPU:** time follows the area drawn, not draw calls. Every frame of every layer was drawn as the whole crop-sized cell: 378 M px per frame (203× the screen), against 57.2 M px for the per-frame, per-layer drawn boxes.
+- **Wide pages:** finished pages were one row of cells, 8,400–9,800 px wide, and lost a few texels at region edges. Cause: `clip_uv = true` (the default) makes Godot 4.7 clamp the UV to the source rect, which reaches the fragment shader as half floats, cutting up to about W·2⁻¹¹ texels off the far edge.
+
+  | texture width | wrong px | worst error (texels) |
+  |---|---|---|
+  | ≤2048 | 0 | 0 |
+  | 4096 | 90 | 1 |
+  | 9774 | 374 | 5 |
+  | 16384 | 870 | 7 |
+
+  Same on RADV's ACO and LLVM back ends and on the iGPU; absent on Compatibility. With `clip_uv(false)`: 0 errors at every width.
+
+### Changes
+- **A:** one RenderingServer call per region; quarter turns and mirrors folded into the destination rect, a transform only for a free angle.
+- **B:** per-frame, per-layer drawn boxes packed into shelves on pages ≤1024 px wide; empty layer-frames neither uploaded nor drawn. `clip_uv` off.
+- **C:** regions recorded grouped by sheet set, sets in order of first region per tick, spawn order kept within a set.
+
+### Storm (`--storm=1900 --vram-budget=1024`)
+
+| build | render CPU ms | GPU ms | canvas draw calls | library median / p99 / max ms | resident / pinned |
+|---|---|---|---|---|---|
+| b0e4f17 | 0.961 / 0.950 | 1.988 / 1.990 | 6657 | 0.98–1.00 / 1.22–1.27 / 1.50–1.68 | 989 / 989 MiB |
+| stage 1 (A+B+cap) | 0.564 / 0.542 | 0.419 / 0.419 | 4131 | 0.45 / 0.61–0.63 / 0.75–0.92 | 168 / 168 MiB |
+| stage 2 (+C) | **0.125 / 0.126** | **0.377 / 0.378** | 55 | 0.61–0.62 / 0.77 / 0.97–1.03 | 168 / 168 MiB |
+
+Targets: render CPU ≤0.52, GPU ≤0.67, library ≤1.55 ms. Stage 2 meets all three; stage 1 alone misses render CPU by a few hundredths of a ms. C costs about 0.17 ms of library median (queueing and sort).
+
+### Burst (`--burst=20 --vram-budget=1024`)
+
+| | b0e4f17 | stage 2 |
+|---|---|---|
+| frames until all bakes resident | 148 | **98** |
+| skipped frames | 34 | 9 |
+| skipped short frames | 16 | 0 |
+| worst batch | 1.69 ms | 1.63 ms |
+| frame_ms after the burst, max | 6.63 ms | 6.39 ms |
+| final resident | 740 MiB | 133 MiB |
+
+Errors: 0 `^ERROR` lines in every run (storm ×2, burst, smoke on Forward+ and Compatibility). Smoke: Forward+ 2 warnings (pinned over the 256 MiB budget), 18 skipped short frames (45 before); Compatibility 5 warnings, 69 skipped short frames (392 before).
+
+### Screenshot diffs
+Method: `--fixed-fps 160 -- --storm=1900 --hold=400`, shots at frames 1000, 1500 and 1900. Two b0e4f17 runs are bit-identical.
+
+1. **Stage 1 vs b0e4f17:** 510 / 290 / 474 px differ (max channel Δ73; 12 px over 15). These are exactly the pixels b0e4f17's `clip_uv` clamp gets wrong: against b0e4f17 with only `clip_uv(false)`, stage 1 is bit-identical (0 px) at all three frames. The RS route (Compatibility, `--storm=400`) is bit-identical to b0e4f17. No crop or packing error.
+2. **Stage 2 vs stage 1:** 561,386 / 564,952 / 561,179 px differ (max Δ229–235), about 60 % of the 1280×720 ground in this dense storm. Every changed pixel lies where regions of two or more sheet sets overlap on one colour layer (Back, Base, Front); Light is additive and order-independent. Sparse check (`--storm=100`): overlap 8.5–8.9 % of the shot, 15,832 / 8,786 / 25,966 px changed, all inside the overlap. The restacking is intended and visible in a dense storm.
