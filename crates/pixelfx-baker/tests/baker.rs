@@ -349,6 +349,23 @@ fn a_playing_bake_paints_first_and_a_sim_bake_yields_to_it() {
 }
 
 #[test]
+fn a_playing_bake_opens_within_one_step_while_other_bakes_fill_the_slots() {
+    let mut b = Baker::new(BakerConfig { max_open_bakes: Some(2), ..config(0) }, Fake::rd(), Route::Rd);
+    let shown: Vec<CacheKey> = (0..3).map(|v| attach(&mut b, &SIM, "{}", v)).collect();
+    let dot = attach(&mut b, &DOT, "{}", 0);
+    b.mark_playing(&dot);
+    assert!(b.step());
+    b.tick();
+    let d = set(&b, &dot);
+    assert!(b.uploader().ops.contains(&Op::Create(d)));
+    assert_eq!(painted_frames(&b).last(), Some(&(d, 0)));
+    assert!(b.stats().open_bakes <= 2);
+    run_steps(&mut b);
+    assert!(resident(&b, &dot) && shown.iter().all(|k| resident(&b, k)));
+    assert!(b.uploader().most_canvases <= 2, "{} canvases", b.uploader().most_canvases);
+}
+
+#[test]
 fn a_panicking_effect_is_tombstoned_and_never_retried() {
     let mut b = Baker::new(config(2), Fake::rd(), Route::Rd);
     let k = attach(&mut b, &PANICS, "{}", 0);
@@ -525,6 +542,66 @@ fn idle_workers_share_a_draw_only_bake() {
     tick_until(&mut b, |b| resident(b, &k));
     let threads: HashSet<String> = SPLIT_THREADS.lock().unwrap().iter().cloned().collect();
     assert_eq!(threads.len(), 2, "{threads:?}");
+}
+
+static AHEAD_DRAWS: AtomicUsize = AtomicUsize::new(0);
+
+fn ahead(p: &mut Painter<'_>, t: f64, o: &Opts) {
+    AHEAD_DRAWS.fetch_add(1, Ordering::SeqCst);
+    dot(p, t, o);
+}
+
+static FILL_DRAWS: AtomicUsize = AtomicUsize::new(0);
+
+fn fill(p: &mut Painter<'_>, t: f64, o: &Opts) {
+    FILL_DRAWS.fetch_add(1, Ordering::SeqCst);
+    dot(p, t, o);
+}
+
+/// Draw-only, 512 KiB sheet frames (two 256 × 256 layers), 16 of them.
+const AHEAD_META: Meta = Meta { name: "test-ahead", size: [256.0, 256.0], origin: [128.0, 128.0], duration: 0.5, ..DOT_META };
+static AHEAD: Effect = Effect { meta: AHEAD_META, draw: Some(ahead), ..Effect::EMPTY };
+static FILL: Effect = Effect { meta: Meta { name: "test-fill", ..AHEAD_META }, draw: Some(fill), ..Effect::EMPTY };
+
+/// A cap whose ceiling is one `AHEAD` frame, so workers paint at most two of them ahead of the uploader.
+fn one_frame_cap(workers: usize) -> BakerConfig {
+    let budget = BudgetConfig { start: 512 << 10, floor: 256 << 10, ceiling: 512 << 10, target_ms: 1.0 };
+    BakerConfig { budget: Some(budget), ..config(workers) }
+}
+
+fn wait_for(what: &str, done: impl Fn() -> bool) {
+    let start = Instant::now();
+    while !done() {
+        assert!(start.elapsed() < Duration::from_secs(10), "timed out waiting for {what}");
+        thread::sleep(Duration::from_millis(1));
+    }
+}
+
+#[test]
+fn workers_paint_at_most_twice_the_cap_ceiling_ahead_of_the_uploader() {
+    let mut b = Baker::new(one_frame_cap(2), Fake::rd(), Route::Rd);
+    let k = attach(&mut b, &AHEAD, "{}", 0);
+    let frames = b.plan(&k).unwrap().frames;
+    assert!(frames >= 8, "{frames} frames");
+    // No tick yet, so the uploader takes nothing: two frames fill the room, and each worker may have started one
+    // more while the first of them was still being painted.
+    wait_for("the first two frames", || AHEAD_DRAWS.load(Ordering::SeqCst) >= 2);
+    thread::sleep(Duration::from_millis(100));
+    let drawn = AHEAD_DRAWS.load(Ordering::SeqCst);
+    assert!(drawn <= 3, "{drawn} of {frames} frames painted before the uploader took any");
+    // the uploader takes frames every tick, and the workers paint on
+    tick_until(&mut b, |b| resident(b, &k));
+}
+
+#[test]
+fn frames_of_a_cancelled_bake_give_their_room_back() {
+    let mut b = Baker::new(one_frame_cap(2), Fake::rd(), Route::Rd);
+    let full = attach(&mut b, &FILL, "{}", 0);
+    wait_for("the room to fill", || FILL_DRAWS.load(Ordering::SeqCst) >= 2);
+    // cancelled before any tick: its painted frames are still in the channel and leave at the next drain
+    b.unpin(&full);
+    let k = attach(&mut b, &DOT, "{}", 0);
+    tick_until(&mut b, |b| resident(b, &k));
 }
 
 #[test]

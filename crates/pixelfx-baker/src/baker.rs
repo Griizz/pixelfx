@@ -1,18 +1,19 @@
 //! The scheduler: worker threads paint bakes, the main thread admits their sheet frames and pages to the
 //! uploader within the upload byte cap, and released sheet sets are evicted under the VRAM budget.
 //!
-//! A request becomes a cache entry and waits for an open-bake slot (`max_open_bakes`). Taking a slot creates its
-//! canvas (`Uploader::create`) and queues its job. Workers paint frames inside `catch_unwind` and send them over
-//! a channel; [`Baker::tick`] uploads them in urgency order (playing bakes in the order they started playing,
-//! then the rest in request order), calls `complete` once every frame went out, admits the finished sheet's pages
-//! one op at a time, and frees the slot when the set is resident.
+//! A request becomes a cache entry and waits for an open-bake slot (`max_open_bakes`, one of them kept for playing
+//! bakes). Taking a slot creates its canvas (`Uploader::create`) and queues its job. Workers paint frames inside
+//! `catch_unwind` and send them over a channel; [`Baker::tick`] uploads them in urgency order (playing bakes in the
+//! order they started playing, then the rest in request order), calls `complete` once every frame went out, admits
+//! the finished sheet's pages one op at a time, and frees the slot when the set is resident. Workers stop painting
+//! while the painted frames the uploader has not taken hold twice the upload cap's ceiling.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fmt;
 use std::hash::{Hash, Hasher};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{Receiver, SyncSender, sync_channel};
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
@@ -45,9 +46,11 @@ pub struct BakerConfig {
     /// [`Baker::step`] paints on the calling thread.
     pub workers: Option<usize>,
     /// Bakes that may hold a canvas (RD) or frame `Arc`s (RS) at once: `None` = 2 × workers (2 in step mode).
-    /// At least 1.
+    /// At least 1. Bakes no play uses hold at most all but one of them, so a playing bake never waits for a slot they
+    /// hold (with 1 the playing and the other bakes share the slot).
     pub max_open_bakes: Option<usize>,
-    /// The upload byte cap: `None` = `BudgetConfig::for_route(route)`.
+    /// The upload byte cap: `None` = `BudgetConfig::for_route(route)`. Workers paint at most twice its ceiling ahead
+    /// of the uploader.
     pub budget: Option<BudgetConfig>,
     /// The VRAM budget of finished sheets; in-flight canvases are outside it.
     pub vram_budget_bytes: u64,
@@ -107,6 +110,8 @@ pub struct Baker<U: Uploader> {
     /// Sets waiting for an open-bake slot, in the queue's two lanes.
     pending: TwoLaneQueue<SetId>,
     open: usize,
+    /// Open bakes some play uses (`SetWork::playing`); the others may hold at most `max_open - 1` slots.
+    open_playing: usize,
     max_open: usize,
     budget: AdaptiveBudget,
     cpu_atlas: bool,
@@ -227,6 +232,47 @@ struct Shared {
     tx: SyncSender<Msg>,
     post_paint: Option<PostPaint>,
     shutdown: AtomicBool,
+    /// Bytes of the frames workers painted that the uploader has not taken (or the baker dropped) yet.
+    painted: AtomicU64,
+    /// Workers wait while `painted` is at least this (twice the upload cap's ceiling): the uploader never takes more
+    /// than the cap per game frame, and painting further ahead only piles up worker-allocated buffers. Unbounded, the
+    /// storm ramp held about 900 MiB of them, and glibc trimming the arenas they were freed into blocked the main
+    /// thread's own allocations for up to 10 ms.
+    paint_ahead: u64,
+    /// Wakes workers waiting for `painted` to fall below `paint_ahead`, and on shutdown.
+    room: Condvar,
+    room_lock: Mutex<()>,
+}
+
+impl Shared {
+    /// The uploader took painted frames of `bytes`, or the baker dropped them: wakes the waiting workers once the
+    /// frames left hold less than `paint_ahead`.
+    fn took(&self, bytes: u64) {
+        let before = self.painted.fetch_sub(bytes, Ordering::AcqRel);
+        if before >= self.paint_ahead && before - bytes < self.paint_ahead {
+            self.wake();
+        }
+    }
+
+    fn has_room(&self) -> bool {
+        self.painted.load(Ordering::Acquire) < self.paint_ahead
+    }
+
+    fn wake(&self) {
+        let _room = lock(&self.room_lock);
+        self.room.notify_all();
+    }
+}
+
+/// The bytes of one painted frame, as `send` adds them to `Shared::painted`.
+fn frame_bytes(layers: &[LayerPixels]) -> u64 {
+    layers.iter().map(|l| l.bytes.len() as u64).sum()
+}
+
+/// A painted frame of a set that closed meanwhile: its room goes back, and its buffers are freed off the main thread.
+fn drop_frame(shared: &Shared, layers: Vec<LayerPixels>) {
+    shared.took(frame_bytes(&layers));
+    free_later(layers);
 }
 
 /// One open bake as the workers see it.
@@ -285,7 +331,17 @@ impl<U: Uploader> Baker<U> {
         });
         let max_open = config.max_open_bakes.unwrap_or(2 * workers.max(1)).max(1);
         let (tx, rx) = sync_channel(MESSAGES);
-        let shared = Arc::new(Shared { queue: TwoLaneQueue::new(), tx, post_paint: config.post_paint, shutdown: AtomicBool::new(false) });
+        let budget = config.budget.unwrap_or(BudgetConfig::for_route(route));
+        let shared = Arc::new(Shared {
+            queue: TwoLaneQueue::new(),
+            tx,
+            post_paint: config.post_paint,
+            shutdown: AtomicBool::new(false),
+            painted: AtomicU64::new(0),
+            paint_ahead: 2 * budget.normalized().ceiling as u64,
+            room: Condvar::new(),
+            room_lock: Mutex::new(()),
+        });
         let mut handles = Vec::with_capacity(workers);
         for n in 0..workers {
             let worker = Arc::clone(&shared);
@@ -316,8 +372,9 @@ impl<U: Uploader> Baker<U> {
             sets: HashMap::new(),
             pending: TwoLaneQueue::new(),
             open: 0,
+            open_playing: 0,
             max_open,
-            budget: AdaptiveBudget::new(config.budget.unwrap_or(BudgetConfig::for_route(route))),
+            budget: AdaptiveBudget::new(budget),
             next_set: 0,
             order: 0,
             in_flight_bytes: 0,
@@ -380,7 +437,8 @@ impl<U: Uploader> Baker<U> {
         }
     }
 
-    /// The first play on `key` started: its bake moves to the end of the playing lane (once).
+    /// The first play on `key` started: its bake moves to the end of the playing lane (once), and takes the slot
+    /// kept for playing bakes if it waits for one.
     pub fn mark_playing(&mut self, key: &CacheKey) {
         let Some(id) = self.cache.get(key).map(|e| e.set) else { return };
         let Some(s) = self.sets.get_mut(&id) else { return };
@@ -394,9 +452,11 @@ impl<U: Uploader> Baker<U> {
             Phase::Open(o) => {
                 o.work.0.playing.store(true, Ordering::Release);
                 self.shared.queue.mark_playing(&o.work);
+                self.open_playing += 1;
             }
             Phase::Resident => {}
         }
+        self.open_slots();
     }
 
     /// Counts a look set on an attachment after `attach` (`Stats::look_changes`).
@@ -514,6 +574,7 @@ impl<U: Uploader> Baker<U> {
             }
         }
         self.shared.shutdown.store(true, Ordering::Release);
+        self.shared.wake();
         self.shared.queue.shutdown();
         // A worker blocked on a full channel returns once the receiver is gone.
         self.rx = sync_channel(0).1;
@@ -561,6 +622,8 @@ impl<U: Uploader> Baker<U> {
                         o.pages = Some(pages);
                         self.cpu_atlas_bytes -= o.atlas_bytes;
                         o.atlas_bytes = 0;
+                    } else {
+                        free_later(pages);
                     }
                 }
                 Msg::Failed { set, error } => {
@@ -573,8 +636,8 @@ impl<U: Uploader> Baker<U> {
     }
 
     fn on_frame(&mut self, id: SetId, index: usize, layers: Vec<LayerPixels>) {
-        let Some(s) = self.sets.get_mut(&id) else { return };
-        let Phase::Open(o) = &mut s.phase else { return };
+        let Some(s) = self.sets.get_mut(&id) else { return drop_frame(&self.shared, layers) };
+        let Phase::Open(o) = &mut s.phase else { return drop_frame(&self.shared, layers) };
         for l in &layers {
             o.boxes[index][l.layer as usize] = l.drawn;
         }
@@ -606,10 +669,15 @@ impl<U: Uploader> Baker<U> {
     }
 
     /// Opens waiting bakes, most urgent first, while slots are free: queues the job, and the canvas creation as the
-    /// bake's first upload op (`admit`). A frame larger than `max_texture_size` fails with `TooLarge` before anything
-    /// is created.
+    /// bake's first upload op (`admit`). Bakes no play uses take at most `max_open - 1` slots (all of them when it is
+    /// 1), so a playing bake finds a slot unless other playing bakes hold it. A frame larger than `max_texture_size`
+    /// fails with `TooLarge` before anything is created.
     fn open_slots(&mut self) {
+        let later_slots = (self.max_open - 1).max(1);
         while self.open < self.max_open && !self.down {
+            if self.open - self.open_playing >= later_slots && !self.pending.playing_waiting() {
+                break;
+            }
             let Some(job) = self.pending.try_pop() else { break };
             let id = job.key;
             self.pending.cancel(&id);
@@ -633,6 +701,7 @@ impl<U: Uploader> Baker<U> {
             }));
             if s.playing.is_some() {
                 self.shared.queue.mark_playing(&work);
+                self.open_playing += 1;
             }
             let canvas = s.plan.frame_bytes() * s.plan.frames as u64;
             let create = self.uploader.create_bytes(&s.plan);
@@ -689,6 +758,7 @@ impl<U: Uploader> Baker<U> {
                                 break 'queue;
                             }
                             let layers = o.received.remove(&i).expect("a painted frame");
+                            self.shared.took(frame_bytes(&layers));
                             self.uploader.frame(id, i, layers);
                             o.ready[i] = true;
                             o.uploaded += 1;
@@ -738,18 +808,26 @@ impl<U: Uploader> Baker<U> {
         let sheet = o.sheet.as_ref().expect("a completed sheet");
         self.cache.resident(&s.key, sheet.bytes() as u64);
         self.shared.queue.cancel(&o.work);
-        self.open -= 1;
-        self.in_flight_bytes -= o.canvas_bytes;
+        self.release_slot(&o);
         self.cpu_atlas_bytes -= o.atlas_bytes;
+    }
+
+    /// Frees an open bake's slot and its canvas bytes.
+    fn release_slot(&mut self, o: &Open) {
+        self.open -= 1;
+        if o.work.0.playing.load(Ordering::Acquire) {
+            self.open_playing -= 1;
+        }
+        self.in_flight_bytes -= o.canvas_bytes;
     }
 
     /// Ends an open bake that will not finish: stops its jobs, frees its textures and its slot.
     fn close(&mut self, id: SetId, o: &Open) {
         o.work.0.cancelled.store(true, Ordering::Release);
+        self.shared.took(o.received.values().map(|f| frame_bytes(f)).sum());
         self.shared.queue.cancel(&o.work);
         self.uploader.free(id);
-        self.open -= 1;
-        self.in_flight_bytes -= o.canvas_bytes;
+        self.release_slot(o);
         self.cpu_atlas_bytes -= o.atlas_bytes;
     }
 
@@ -866,6 +944,9 @@ fn opaque_box(px: &[u8], w: usize, within: Rect) -> Option<Rect> {
 fn work_loop(shared: &Shared) {
     let mut scratch = None;
     loop {
+        if !wait_for_room(shared) {
+            return;
+        }
         let job = match shared.queue.try_pop() {
             Some(job) => job,
             None => {
@@ -880,6 +961,26 @@ fn work_loop(shared: &Shared) {
             }
         };
         run(shared, job, &mut scratch, false);
+    }
+}
+
+/// Blocks while the painted frames the uploader has not taken hold `paint_ahead` bytes or more, dropping what
+/// `free_later` collected each time it wakes (the uploader's frames come back that way); false on shutdown.
+fn wait_for_room(shared: &Shared) -> bool {
+    if shared.has_room() {
+        return true;
+    }
+    let mut room = lock(&shared.room_lock);
+    loop {
+        if shared.shutdown.load(Ordering::Acquire) {
+            return false;
+        }
+        if shared.has_room() {
+            return true;
+        }
+        drop(shared.room.wait_timeout(room, IDLE_RECLAIM).unwrap_or_else(PoisonError::into_inner));
+        reclaim();
+        room = lock(&shared.room_lock);
     }
 }
 
@@ -930,8 +1031,9 @@ fn paint_draw(shared: &Shared, job: Job<Work>, scratch: &mut Option<(SetId, Bake
 }
 
 /// Paints frames of a sim bake in order with `step` until it ends or is cancelled. It yields between frames when
-/// the playing lane has a job and it is not playing itself (and after each frame in step mode): the `Bake` waits
-/// in its `SetWork` and the job goes back to the front of its lane.
+/// the playing lane has a job and it is not playing itself, when the workers are `paint_ahead` ahead of the uploader
+/// (and after each frame in step mode): the `Bake` waits in its `SetWork` and the job goes back to the front of its
+/// lane.
 fn paint_sim(shared: &Shared, job: Job<Work>, one: bool) {
     let w = &job.key.0;
     let held = lock(&w.bake).take();
@@ -959,7 +1061,7 @@ fn paint_sim(shared: &Shared, job: Job<Work>, one: bool) {
         if !ok || i == w.plan.frames {
             return;
         }
-        if one || (!w.playing.load(Ordering::Acquire) && shared.queue.playing_waiting()) {
+        if one || !shared.has_room() || (!w.playing.load(Ordering::Acquire) && shared.queue.playing_waiting()) {
             *lock(&w.bake) = Some(bake);
             shared.queue.requeue_front(Job { key: job.key.clone(), next_frame: i }, Lane::Later);
             return;
@@ -999,6 +1101,7 @@ fn paint(shared: &Shared, w: &SetWork, bake: &mut Bake, draw: impl FnOnce(&mut B
 fn send(shared: &Shared, w: &SetWork, index: usize, painted: Result<Vec<LayerPixels>, BakeError>) {
     match painted {
         Ok(layers) => {
+            shared.painted.fetch_add(frame_bytes(&layers), Ordering::AcqRel);
             // the receiver is gone only once the baker is, and then nobody waits for frames
             let _ = shared.tx.send(Msg::Frame { set: w.set, index, layers });
             reclaim();

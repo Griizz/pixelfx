@@ -406,26 +406,25 @@ impl Uploader for RdUploader {
         Ok(())
     }
 
-    /// Per layer with a drawn box: the frame into the scratch, then the scratch into the frame's canvas cell.
+    /// Per layer with a drawn box: the frame into the scratch, then the scratch into the frame's canvas cell. `layers`
+    /// goes to `free_later` whole, the `Vec` too: a worker allocated it, and a chunk of a worker's malloc arena freed
+    /// here would come back from this thread's cache for its own small allocations, which then wait on that arena's
+    /// lock while the worker trims the arena.
     fn frame(&mut self, set: SetId, index: usize, layers: Vec<LayerPixels>) {
         let Some(s) = self.sets.get_mut(&set).filter(|s| !s.refused) else { return free_later(layers) };
-        let Some(canvas) = &s.canvas else { return };
-        let Some(scratch) = &canvas.scratch else { return };
+        let Some((canvas, scratch)) = s.canvas.as_ref().and_then(|c| Some((c, c.scratch.as_ref()?))) else {
+            return free_later(layers);
+        };
         let cell = cell_rect(index, canvas.grid.cols, s.size);
         let mut boxes = [None; 4];
-        let mut empty = Vec::new();
-        for pixels in layers {
-            let Some(texture) = &canvas.textures[pixels.layer as usize] else { continue };
-            if pixels.drawn.is_none() {
-                empty.push(pixels);
-                continue;
-            }
-            boxes[pixels.layer as usize] = pixels.drawn;
+        for pixels in &layers {
+            let (Some(texture), Some(drawn)) = (&canvas.textures[pixels.layer as usize], pixels.drawn) else { continue };
+            boxes[pixels.layer as usize] = Some(drawn);
             let rect = Rect { x: 0, y: 0, w: pixels.w as i32, h: pixels.h as i32 };
-            self.ops.push(Op::Update { slot: scratch.clone(), bytes: pixels.bytes });
+            self.ops.push(Op::Update { slot: scratch.clone(), bytes: Arc::clone(&pixels.bytes) });
             self.ops.push(Op::Copy { src: scratch.clone(), dst: texture.slot.clone(), rect, to: [cell.x, cell.y] });
         }
-        free_later(empty);
+        free_later(layers);
         s.sent[index] = Some(boxes);
     }
 

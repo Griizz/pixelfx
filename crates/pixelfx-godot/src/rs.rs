@@ -154,11 +154,16 @@ impl Uploader for RsUploader {
         self.charge(started, bytes);
     }
 
-    /// Keeps the layout and the CPU pages for `page`; creates nothing.
+    /// Keeps the layout and the CPU pages for `page`; creates nothing. The worker-allocated list of pages goes to
+    /// `free_later` (see `RdUploader::frame`).
     fn complete(&mut self, set: SetId, sheet: Arc<SheetLayout>, pages: Option<Vec<Vec<u8>>>) {
-        let Some(s) = self.sets.get_mut(&set) else { return };
+        let Some(s) = self.sets.get_mut(&set) else { return free_later(pages) };
         s.cpu = match pages {
-            Some(pages) => pages.into_iter().map(Some).collect(),
+            Some(mut pages) => {
+                let cpu = pages.drain(..).map(Some).collect();
+                free_later(pages);
+                cpu
+            }
             None => vec![None; sheet.pages.len()],
         };
         s.pages = vec![None; sheet.pages.len()];
