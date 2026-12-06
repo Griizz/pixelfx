@@ -1,0 +1,192 @@
+// The crescent, trace, glint and spark recipe is adapted from Sprite Fusion's open-source slash
+// (https://www.spritefusion.com/pixel-art-vfx/slash), MIT License, Copyright (c) 2026 Hugo Duprez.
+use super::lib_::{shavings, slash, slash_end, sliver, through, Swing, Travel};
+use pixelfx::core::js;
+use pixelfx::core::*;
+
+pub static EFFECT: Effect = Effect {
+    meta: Meta {
+        name: "Double slash",
+        desc: "A down cut, then an up cut that crosses it: the moment the X closes both strokes flash white, the crossing bursts with light and sparks, and a dotted X lingers.",
+        tags: &["melee", "slash", "combo", "sword", "cross", "combat", "directional", "one-shot"],
+        size: [164.0, 108.0],
+        origin: [44.0, 92.0],
+        duration: 0.8,
+        loop_: false,
+        fps: 30.0,
+        bg: "ground",
+        actor: 2,
+        options: r##"{
+            "palette": ["#2a0a22", "#5e1238", "#a01f4e", "#e0386a", "#ff86a6", "#ffd2dd", "#ffffff"],
+            "sparks": ["#fff3a6", "#ffe26b", "#ff8a2a", "#f2561d"],
+            "seed": 6
+        }"##,
+        layers: &[Layer::Base, Layer::Front, Layer::Light],
+        ..Meta::DEFAULT
+    },
+    create: Some(create),
+    act: Some(act),
+    ..Effect::EMPTY
+};
+
+pub fn act() -> Act {
+    let stance = pose! { ..READY, weapon: "sword", fx: 12, fy: -21, sa: -0.85 };
+    let high = pose! { ..stance, x: -7, crouch: 4, lean: -4, fx: -7, fy: -35, sa: -2.65, bx: 9, by: -25, armsFront: true, ffx: 9, fbx: -8 };
+    let low = pose! { ..stance, x: 3, crouch: 6, lean: 6, fx: 22, fy: -20, sa: 0.62, bx: -8, by: -24, ffx: 13, fbx: -10, toeB: true };
+    Act {
+        targets: vec![TargetDef { x: Some(62.0) }],
+        poses: Some(vec![
+            key(-0.42, pose! { ..stance, x: -7 }),
+            key(-0.18, high.clone()),
+            key(-0.04, pose! { ..high, crouch: 5 }),
+            key_how(0.0, pose! { ..stance, x: 0, crouch: 2, lean: 3, fx: 16, fy: -37, sa: -1.45, bx: -7, by: -24, ffx: 11, fbx: -9, ghost: 1 }, "snap"),
+            key_how(0.06, low.clone(), "snap"),
+            key(0.14, pose! { ..low, x: 4, crouch: 6, lean: 5, fx: 20, fy: -17, sa: 0.85, ghost: 1 }),
+            key_how(0.17, pose! { ..low, x: 5, crouch: 3, lean: 5, fx: 22, fy: -28, sa: 0.1, by: -18, toeB: true, ghost: 1 }, "snap"),
+            key_how(0.21, pose! { ..low, x: 6, crouch: 1, lean: 6, fx: 19, fy: -37, sa: -0.95, by: -18, ffx: 13, fby: -6 }, "snap"),
+            key(0.5, pose! { ..low, x: 6, crouch: 3, lean: 3, fx: 18, fy: -36, sa: -1.05, by: -19, ffx: 12 }),
+            key(0.92, pose! { ..stance, x: -7 }),
+        ]),
+        hits: vec![
+            Hit { t: 0.06, stop: Some(0.05), shake: Some(0.08), amp: Some(1.0), push: Some(1.4), straw: Some(8.0), ..Hit::DEFAULT },
+            Hit { t: 0.16, stop: Some(0.14), shake: Some(0.2), amp: Some(2.0), push: Some(2.8), straw: Some(18.0), y: Some(-28.0), ..Hit::DEFAULT },
+        ],
+        dust: vec![Dust { t: 0.06, x: 16.0, n: Some(5.0), dir: Some(1.0), c: None }, Dust { t: 0.17, x: -8.0, n: Some(4.0), dir: Some(-1.0), c: None }],
+        ..Act::DEFAULT
+    }
+}
+
+const UP: f64 = 0.14; // the second cut starts
+const R0: f64 = 62.0;
+const X: f64 = 34.0;
+const Y: f64 = -23.0;
+const CLOSE: f64 = UP + 0.012;
+
+struct SliverDef {
+    a: f64,
+    r: f64,
+    v: f64,
+    arc: f64,
+}
+
+struct DoubleSlash {
+    c: Vec<u32>,
+    rg: Rng,
+    ps: Particles,
+    lights: Lights,
+    down: Swing,
+    up: Swing,
+    ends: [Travel; 2],
+    slivers: Vec<SliverDef>,
+    t: f64,
+    cut1: bool,
+    cut2: bool,
+    closed: bool,
+}
+
+pub fn create(o: &Opts) -> Box<dyn Sim> {
+    let c = fit(&o.ramp("palette"), 7);
+    let rg = Rng::new(o.num("seed"));
+    let ps = Particles::new(ParticlesOpts { rng: Some(rg.clone()), ground: Some(Box::new(|_| 0.0)), sparks: Some(o.ramp("sparks")), ..Default::default() });
+    let down = Swing { w: 10.0, t0: 0.0, sweep: 0.06, hold: 0.07, trail: 0.24, ramp: c.clone(), lens: true, ..through(X, Y, 0.72, 1.0, R0, 0.84, 0.55) };
+    let up = Swing { w: 11.0, t0: UP, sweep: 0.06, hold: 0.06, trail: 0.26, ramp: c.clone(), lens: true, ..through(X, Y, -0.66, -1.0, R0, 0.84, 0.55) };
+    let ends = [slash_end(&down), slash_end(&up)];
+    let slivers = [-2.4, -1.1, 0.2, 1.6]
+        .iter()
+        .map(|&a| {
+            let a = a + rg.range(-0.2, 0.2);
+            let r = rg.range(5.0, 8.0);
+            let v = rg.range(70.0, 120.0);
+            let arc = rg.range(0.4, 0.7);
+            SliverDef { a, r, v, arc }
+        })
+        .collect();
+    Box::new(DoubleSlash { c, rg, ps, lights: Lights::new(), down, up, ends, slivers, t: 0.0, cut1: false, cut2: false, closed: false })
+}
+
+impl Sim for DoubleSlash {
+    fn update(&mut self, dt: f64, _o: &Opts) {
+        self.t += dt;
+        let (rg, c, t) = (&self.rg, &self.c, self.t);
+        if !self.cut1 && t >= self.down.sweep {
+            self.cut1 = true;
+            shavings(&mut self.ps, rg, &self.down, 10, &[c[4], c[5]], 0.3);
+            let e = self.ends[0];
+            for _ in 0..6 {
+                let a = js::atan2(e.dy, e.dx) + rg.range(-0.5, 0.5);
+                let sp = rg.range(120.0, 300.0);
+                let life = rg.range(0.12, 0.3);
+                self.ps.spawn(P::SPARK, e.x, e.y, js::cos(a) * sp, js::sin(a) * sp, life, WHITE, 1.0, 0.0, 0);
+            }
+        }
+        if !self.closed && t >= CLOSE {
+            self.closed = true;
+            self.lights.add(X, Y, 56.0, c[3], 0.45, 0.4);
+            self.lights.add(X, Y, 18.0, WHITE, 0.6, 0.08);
+            for _ in 0..18 {
+                let a = rg.range(-PI, PI) * 0.8;
+                let sp = rg.range(140.0, 360.0);
+                let life = rg.range(0.14, 0.4);
+                self.ps.spawn(P::SPARK, X, Y, js::cos(a) * sp, js::sin(a) * sp - 40.0, life, WHITE, 1.0, 0.0, 0);
+            }
+            for _ in 0..5 {
+                let x = X + rg.range(-14.0, 14.0);
+                let y = Y + rg.range(-12.0, 12.0);
+                let life = rg.range(0.2, 0.4);
+                let col = if rg.chance(0.5) { c[5] } else { WHITE };
+                let size = rg.range(1.0, 2.2);
+                let delay = rg.range(0.05, 0.2);
+                self.ps.spawn(P::STAR, x, y, 0.0, -4.0, life, col, size, delay, 0);
+            }
+        }
+        if !self.cut2 && t >= UP + self.up.sweep {
+            self.cut2 = true;
+            shavings(&mut self.ps, rg, &self.up, 12, &[c[4], c[5]], 0.3);
+        }
+        self.ps.update(dt);
+        self.lights.update(dt);
+    }
+    fn draw(&mut self, p: &mut Painter, _t: f64, _o: &Opts) {
+        let t = self.t;
+        // both strokes flash white for two frames when the X closes
+        let flash = if (CLOSE..CLOSE + 0.07).contains(&t) { 1.0 } else { 0.0 };
+        self.down.hot = flash;
+        self.up.hot = flash;
+        let (c, down, up) = (&self.c, &self.down, &self.up);
+        slash(p, down, t, 0.0);
+        slash(p, up, t, 0.0);
+        // glints at the ends of the strokes
+        for (s, e) in [(down, &self.ends[0]), (up, &self.ends[1])] {
+            let g = t - s.t0 - s.sweep * 0.6;
+            if g > 0.0 && g < 0.2 {
+                sparkle(p, e.x, e.y, 7.0 * ease::out_back(js::min(1.0, g / 0.05)) * (1.0 - g / 0.2), c[5], c[3], 0.5);
+            }
+        }
+        // the crossing: a flare, slivers flying off it, light
+        let q = t - CLOSE;
+        if (0.0..0.26).contains(&q) {
+            let k = q / 0.26;
+            flare(p, X, Y, 22.0 * js::pow(1.0 - k, 1.4), 1.0 - k, c);
+            p.glow(X, Y, 34.0, c[4], 0.35 * (1.0 - k));
+        }
+        if (0.03..0.15).contains(&q) {
+            let k = (q - 0.03) / 0.12;
+            for s in &self.slivers {
+                sliver(p, X, Y, s.a, s.r + s.v * (q - 0.03), s.arc * (1.0 - 0.4 * k), if k < 0.4 { c[6] } else if k < 0.7 { c[5] } else { c[4] }, 1.0 - k);
+            }
+        }
+        // light rides each edge as it goes
+        for s in [down, up] {
+            let u = t - s.t0;
+            if u <= 0.0 || u >= 0.25 {
+                continue;
+            }
+            let mut sc = s.clone();
+            sc.span = s.span * ease::out_expo(clamp01(u / s.sweep));
+            let e = slash_end(&sc);
+            p.glow(e.x, e.y, 40.0, c[3], 0.5 * (1.0 - u / 0.25));
+        }
+        self.ps.draw(p, None);
+        self.lights.draw(p);
+    }
+}

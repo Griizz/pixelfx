@@ -1,0 +1,3310 @@
+{
+ "frames": [
+  {
+   "filename": "leaf-storm 0",
+   "frame": {
+    "x": 0,
+    "y": 0,
+    "w": 124,
+    "h": 116
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 124,
+    "h": 116
+   },
+   "sourceSize": {
+    "w": 124,
+    "h": 116
+   },
+   "duration": 33
+  },
+  {
+   "filename": "leaf-storm 1",
+   "frame": {
+    "x": 124,
+    "y": 0,
+    "w": 124,
+    "h": 116
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 124,
+    "h": 116
+   },
+   "sourceSize": {
+    "w": 124,
+    "h": 116
+   },
+   "duration": 33
+  },
+  {
+   "filename": "leaf-storm 2",
+   "frame": {
+    "x": 248,
+    "y": 0,
+    "w": 124,
+    "h": 116
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 124,
+    "h": 116
+   },
+   "sourceSize": {
+    "w": 124,
+    "h": 116
+   },
+   "duration": 33
+  },
+  {
+   "filename": "leaf-storm 3",
+   "frame": {
+    "x": 372,
+    "y": 0,
+    "w": 124,
+    "h": 116
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 124,
+    "h": 116
+   },
+   "sourceSize": {
+    "w": 124,
+    "h": 116
+   },
+   "duration": 33
+  },
+  {
+   "filename": "leaf-storm 4",
+   "frame": {
+    "x": 496,
+    "y": 0,
+    "w": 124,
+    "h": 116
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 124,
+    "h": 116
+   },
+   "sourceSize": {
+    "w": 124,
+    "h": 116
+   },
+   "duration": 33
+  },
+  {
+   "filename": "leaf-storm 5",
+   "frame": {
+    "x": 620,
+    "y": 0,
+    "w": 124,
+    "h": 116
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 124,
+    "h": 116
+   },
+   "sourceSize": {
+    "w": 124,
+    "h": 116
+   },
+   "duration": 33
+  },
+  {
+   "filename": "leaf-storm 6",
+   "frame": {
+    "x": 744,
+    "y": 0,
+    "w": 124,
+    "h": 116
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 124,
+    "h": 116
+   },
+   "sourceSize": {
+    "w": 124,
+    "h": 116
+   },
+   "duration": 33
+  },
+  {
+   "filename": "leaf-storm 7",
+   "frame": {
+    "x": 868,
+    "y": 0,
+    "w": 124,
+    "h": 116
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 124,
+    "h": 116
+   },
+   "sourceSize": {
+    "w": 124,
+    "h": 116
+   },
+   "duration": 33
+  },
+  {
+   "filename": "leaf-storm 8",
+   "frame": {
+    "x": 992,
+    "y": 0,
+    "w": 124,
+    "h": 116
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 124,
+    "h": 116
+   },
+   "sourceSize": {
+    "w": 124,
+    "h": 116
+   },
+   "duration": 33
+  },
+  {
+   "filename": "leaf-storm 9",
+   "frame": {
+    "x": 1116,
+    "y": 0,
+    "w": 124,
+    "h": 116
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 124,
+    "h": 116
+   },
+   "sourceSize": {
+    "w": 124,
+    "h": 116
+   },
+   "duration": 33
+  },
+  {
+   "filename": "leaf-storm 10",
+   "frame": {
+    "x": 1240,
+    "y": 0,
+    "w": 124,
+    "h": 116
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 124,
+    "h": 116
+   },
+   "sourceSize": {
+    "w": 124,
+    "h": 116
+   },
+   "duration": 33
+  },
+  {
+   "filename": "leaf-storm 11",
+   "frame": {
+    "x": 1364,
+    "y": 0,
+    "w": 124,
+    "h": 116
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 124,
+    "h": 116
+   },
+   "sourceSize": {
+    "w": 124,
+    "h": 116
+   },
+   "duration": 33
+  },
+  {
+   "filename": "leaf-storm 12",
+   "frame": {
+    "x": 0,
+    "y": 116,
+    "w": 124,
+    "h": 116
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 124,
+    "h": 116
+   },
+   "sourceSize": {
+    "w": 124,
+    "h": 116
+   },
+   "duration": 33
+  },
+  {
+   "filename": "leaf-storm 13",
+   "frame": {
+    "x": 124,
+    "y": 116,
+    "w": 124,
+    "h": 116
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 124,
+    "h": 116
+   },
+   "sourceSize": {
+    "w": 124,
+    "h": 116
+   },
+   "duration": 33
+  },
+  {
+   "filename": "leaf-storm 14",
+   "frame": {
+    "x": 248,
+    "y": 116,
+    "w": 124,
+    "h": 116
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 124,
+    "h": 116
+   },
+   "sourceSize": {
+    "w": 124,
+    "h": 116
+   },
+   "duration": 33
+  },
+  {
+   "filename": "leaf-storm 15",
+   "frame": {
+    "x": 372,
+    "y": 116,
+    "w": 124,
+    "h": 116
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 124,
+    "h": 116
+   },
+   "sourceSize": {
+    "w": 124,
+    "h": 116
+   },
+   "duration": 33
+  },
+  {
+   "filename": "leaf-storm 16",
+   "frame": {
+    "x": 496,
+    "y": 116,
+    "w": 124,
+    "h": 116
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 124,
+    "h": 116
+   },
+   "sourceSize": {
+    "w": 124,
+    "h": 116
+   },
+   "duration": 33
+  },
+  {
+   "filename": "leaf-storm 17",
+   "frame": {
+    "x": 620,
+    "y": 116,
+    "w": 124,
+    "h": 116
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 124,
+    "h": 116
+   },
+   "sourceSize": {
+    "w": 124,
+    "h": 116
+   },
+   "duration": 33
+  },
+  {
+   "filename": "leaf-storm 18",
+   "frame": {
+    "x": 744,
+    "y": 116,
+    "w": 124,
+    "h": 116
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 124,
+    "h": 116
+   },
+   "sourceSize": {
+    "w": 124,
+    "h": 116
+   },
+   "duration": 33
+  },
+  {
+   "filename": "leaf-storm 19",
+   "frame": {
+    "x": 868,
+    "y": 116,
+    "w": 124,
+    "h": 116
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 124,
+    "h": 116
+   },
+   "sourceSize": {
+    "w": 124,
+    "h": 116
+   },
+   "duration": 33
+  },
+  {
+   "filename": "leaf-storm 20",
+   "frame": {
+    "x": 992,
+    "y": 116,
+    "w": 124,
+    "h": 116
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 124,
+    "h": 116
+   },
+   "sourceSize": {
+    "w": 124,
+    "h": 116
+   },
+   "duration": 33
+  },
+  {
+   "filename": "leaf-storm 21",
+   "frame": {
+    "x": 1116,
+    "y": 116,
+    "w": 124,
+    "h": 116
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 124,
+    "h": 116
+   },
+   "sourceSize": {
+    "w": 124,
+    "h": 116
+   },
+   "duration": 33
+  },
+  {
+   "filename": "leaf-storm 22",
+   "frame": {
+    "x": 1240,
+    "y": 116,
+    "w": 124,
+    "h": 116
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 124,
+    "h": 116
+   },
+   "sourceSize": {
+    "w": 124,
+    "h": 116
+   },
+   "duration": 33
+  },
+  {
+   "filename": "leaf-storm 23",
+   "frame": {
+    "x": 1364,
+    "y": 116,
+    "w": 124,
+    "h": 116
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 124,
+    "h": 116
+   },
+   "sourceSize": {
+    "w": 124,
+    "h": 116
+   },
+   "duration": 33
+  },
+  {
+   "filename": "leaf-storm 24",
+   "frame": {
+    "x": 0,
+    "y": 232,
+    "w": 124,
+    "h": 116
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 124,
+    "h": 116
+   },
+   "sourceSize": {
+    "w": 124,
+    "h": 116
+   },
+   "duration": 33
+  },
+  {
+   "filename": "leaf-storm 25",
+   "frame": {
+    "x": 124,
+    "y": 232,
+    "w": 124,
+    "h": 116
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 124,
+    "h": 116
+   },
+   "sourceSize": {
+    "w": 124,
+    "h": 116
+   },
+   "duration": 33
+  },
+  {
+   "filename": "leaf-storm 26",
+   "frame": {
+    "x": 248,
+    "y": 232,
+    "w": 124,
+    "h": 116
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 124,
+    "h": 116
+   },
+   "sourceSize": {
+    "w": 124,
+    "h": 116
+   },
+   "duration": 33
+  },
+  {
+   "filename": "leaf-storm 27",
+   "frame": {
+    "x": 372,
+    "y": 232,
+    "w": 124,
+    "h": 116
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 124,
+    "h": 116
+   },
+   "sourceSize": {
+    "w": 124,
+    "h": 116
+   },
+   "duration": 33
+  },
+  {
+   "filename": "leaf-storm 28",
+   "frame": {
+    "x": 496,
+    "y": 232,
+    "w": 124,
+    "h": 116
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 124,
+    "h": 116
+   },
+   "sourceSize": {
+    "w": 124,
+    "h": 116
+   },
+   "duration": 33
+  },
+  {
+   "filename": "leaf-storm 29",
+   "frame": {
+    "x": 620,
+    "y": 232,
+    "w": 124,
+    "h": 116
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 124,
+    "h": 116
+   },
+   "sourceSize": {
+    "w": 124,
+    "h": 116
+   },
+   "duration": 33
+  },
+  {
+   "filename": "leaf-storm 30",
+   "frame": {
+    "x": 744,
+    "y": 232,
+    "w": 124,
+    "h": 116
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 124,
+    "h": 116
+   },
+   "sourceSize": {
+    "w": 124,
+    "h": 116
+   },
+   "duration": 33
+  },
+  {
+   "filename": "leaf-storm 31",
+   "frame": {
+    "x": 868,
+    "y": 232,
+    "w": 124,
+    "h": 116
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 124,
+    "h": 116
+   },
+   "sourceSize": {
+    "w": 124,
+    "h": 116
+   },
+   "duration": 33
+  },
+  {
+   "filename": "leaf-storm 32",
+   "frame": {
+    "x": 992,
+    "y": 232,
+    "w": 124,
+    "h": 116
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 124,
+    "h": 116
+   },
+   "sourceSize": {
+    "w": 124,
+    "h": 116
+   },
+   "duration": 33
+  },
+  {
+   "filename": "leaf-storm 33",
+   "frame": {
+    "x": 1116,
+    "y": 232,
+    "w": 124,
+    "h": 116
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 124,
+    "h": 116
+   },
+   "sourceSize": {
+    "w": 124,
+    "h": 116
+   },
+   "duration": 33
+  },
+  {
+   "filename": "leaf-storm 34",
+   "frame": {
+    "x": 1240,
+    "y": 232,
+    "w": 124,
+    "h": 116
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 124,
+    "h": 116
+   },
+   "sourceSize": {
+    "w": 124,
+    "h": 116
+   },
+   "duration": 33
+  },
+  {
+   "filename": "leaf-storm 35",
+   "frame": {
+    "x": 1364,
+    "y": 232,
+    "w": 124,
+    "h": 116
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 124,
+    "h": 116
+   },
+   "sourceSize": {
+    "w": 124,
+    "h": 116
+   },
+   "duration": 33
+  },
+  {
+   "filename": "leaf-storm 36",
+   "frame": {
+    "x": 0,
+    "y": 348,
+    "w": 124,
+    "h": 116
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 124,
+    "h": 116
+   },
+   "sourceSize": {
+    "w": 124,
+    "h": 116
+   },
+   "duration": 33
+  },
+  {
+   "filename": "leaf-storm 37",
+   "frame": {
+    "x": 124,
+    "y": 348,
+    "w": 124,
+    "h": 116
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 124,
+    "h": 116
+   },
+   "sourceSize": {
+    "w": 124,
+    "h": 116
+   },
+   "duration": 33
+  },
+  {
+   "filename": "leaf-storm 38",
+   "frame": {
+    "x": 248,
+    "y": 348,
+    "w": 124,
+    "h": 116
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 124,
+    "h": 116
+   },
+   "sourceSize": {
+    "w": 124,
+    "h": 116
+   },
+   "duration": 33
+  },
+  {
+   "filename": "leaf-storm 39",
+   "frame": {
+    "x": 372,
+    "y": 348,
+    "w": 124,
+    "h": 116
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 124,
+    "h": 116
+   },
+   "sourceSize": {
+    "w": 124,
+    "h": 116
+   },
+   "duration": 33
+  },
+  {
+   "filename": "leaf-storm 40",
+   "frame": {
+    "x": 496,
+    "y": 348,
+    "w": 124,
+    "h": 116
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 124,
+    "h": 116
+   },
+   "sourceSize": {
+    "w": 124,
+    "h": 116
+   },
+   "duration": 33
+  },
+  {
+   "filename": "leaf-storm 41",
+   "frame": {
+    "x": 620,
+    "y": 348,
+    "w": 124,
+    "h": 116
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 124,
+    "h": 116
+   },
+   "sourceSize": {
+    "w": 124,
+    "h": 116
+   },
+   "duration": 33
+  },
+  {
+   "filename": "leaf-storm 42",
+   "frame": {
+    "x": 744,
+    "y": 348,
+    "w": 124,
+    "h": 116
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 124,
+    "h": 116
+   },
+   "sourceSize": {
+    "w": 124,
+    "h": 116
+   },
+   "duration": 33
+  },
+  {
+   "filename": "leaf-storm 43",
+   "frame": {
+    "x": 868,
+    "y": 348,
+    "w": 124,
+    "h": 116
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 124,
+    "h": 116
+   },
+   "sourceSize": {
+    "w": 124,
+    "h": 116
+   },
+   "duration": 33
+  },
+  {
+   "filename": "leaf-storm 44",
+   "frame": {
+    "x": 992,
+    "y": 348,
+    "w": 124,
+    "h": 116
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 124,
+    "h": 116
+   },
+   "sourceSize": {
+    "w": 124,
+    "h": 116
+   },
+   "duration": 33
+  },
+  {
+   "filename": "leaf-storm 45",
+   "frame": {
+    "x": 1116,
+    "y": 348,
+    "w": 124,
+    "h": 116
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 124,
+    "h": 116
+   },
+   "sourceSize": {
+    "w": 124,
+    "h": 116
+   },
+   "duration": 33
+  },
+  {
+   "filename": "leaf-storm 46",
+   "frame": {
+    "x": 1240,
+    "y": 348,
+    "w": 124,
+    "h": 116
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 124,
+    "h": 116
+   },
+   "sourceSize": {
+    "w": 124,
+    "h": 116
+   },
+   "duration": 33
+  },
+  {
+   "filename": "leaf-storm 47",
+   "frame": {
+    "x": 1364,
+    "y": 348,
+    "w": 124,
+    "h": 116
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 124,
+    "h": 116
+   },
+   "sourceSize": {
+    "w": 124,
+    "h": 116
+   },
+   "duration": 33
+  },
+  {
+   "filename": "leaf-storm 48",
+   "frame": {
+    "x": 0,
+    "y": 464,
+    "w": 124,
+    "h": 116
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 124,
+    "h": 116
+   },
+   "sourceSize": {
+    "w": 124,
+    "h": 116
+   },
+   "duration": 33
+  },
+  {
+   "filename": "leaf-storm 49",
+   "frame": {
+    "x": 124,
+    "y": 464,
+    "w": 124,
+    "h": 116
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 124,
+    "h": 116
+   },
+   "sourceSize": {
+    "w": 124,
+    "h": 116
+   },
+   "duration": 33
+  },
+  {
+   "filename": "leaf-storm 50",
+   "frame": {
+    "x": 248,
+    "y": 464,
+    "w": 124,
+    "h": 116
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 124,
+    "h": 116
+   },
+   "sourceSize": {
+    "w": 124,
+    "h": 116
+   },
+   "duration": 33
+  },
+  {
+   "filename": "leaf-storm 51",
+   "frame": {
+    "x": 372,
+    "y": 464,
+    "w": 124,
+    "h": 116
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 124,
+    "h": 116
+   },
+   "sourceSize": {
+    "w": 124,
+    "h": 116
+   },
+   "duration": 33
+  },
+  {
+   "filename": "leaf-storm 52",
+   "frame": {
+    "x": 496,
+    "y": 464,
+    "w": 124,
+    "h": 116
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 124,
+    "h": 116
+   },
+   "sourceSize": {
+    "w": 124,
+    "h": 116
+   },
+   "duration": 33
+  },
+  {
+   "filename": "leaf-storm 53",
+   "frame": {
+    "x": 620,
+    "y": 464,
+    "w": 124,
+    "h": 116
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 124,
+    "h": 116
+   },
+   "sourceSize": {
+    "w": 124,
+    "h": 116
+   },
+   "duration": 33
+  },
+  {
+   "filename": "leaf-storm 54",
+   "frame": {
+    "x": 744,
+    "y": 464,
+    "w": 124,
+    "h": 116
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 124,
+    "h": 116
+   },
+   "sourceSize": {
+    "w": 124,
+    "h": 116
+   },
+   "duration": 33
+  },
+  {
+   "filename": "leaf-storm 55",
+   "frame": {
+    "x": 868,
+    "y": 464,
+    "w": 124,
+    "h": 116
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 124,
+    "h": 116
+   },
+   "sourceSize": {
+    "w": 124,
+    "h": 116
+   },
+   "duration": 33
+  },
+  {
+   "filename": "leaf-storm 56",
+   "frame": {
+    "x": 992,
+    "y": 464,
+    "w": 124,
+    "h": 116
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 124,
+    "h": 116
+   },
+   "sourceSize": {
+    "w": 124,
+    "h": 116
+   },
+   "duration": 33
+  },
+  {
+   "filename": "leaf-storm 57",
+   "frame": {
+    "x": 1116,
+    "y": 464,
+    "w": 124,
+    "h": 116
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 124,
+    "h": 116
+   },
+   "sourceSize": {
+    "w": 124,
+    "h": 116
+   },
+   "duration": 33
+  },
+  {
+   "filename": "leaf-storm 58",
+   "frame": {
+    "x": 1240,
+    "y": 464,
+    "w": 124,
+    "h": 116
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 124,
+    "h": 116
+   },
+   "sourceSize": {
+    "w": 124,
+    "h": 116
+   },
+   "duration": 33
+  },
+  {
+   "filename": "leaf-storm 59",
+   "frame": {
+    "x": 1364,
+    "y": 464,
+    "w": 124,
+    "h": 116
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 124,
+    "h": 116
+   },
+   "sourceSize": {
+    "w": 124,
+    "h": 116
+   },
+   "duration": 33
+  },
+  {
+   "filename": "leaf-storm 60",
+   "frame": {
+    "x": 0,
+    "y": 580,
+    "w": 124,
+    "h": 116
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 124,
+    "h": 116
+   },
+   "sourceSize": {
+    "w": 124,
+    "h": 116
+   },
+   "duration": 33
+  },
+  {
+   "filename": "leaf-storm 61",
+   "frame": {
+    "x": 124,
+    "y": 580,
+    "w": 124,
+    "h": 116
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 124,
+    "h": 116
+   },
+   "sourceSize": {
+    "w": 124,
+    "h": 116
+   },
+   "duration": 33
+  },
+  {
+   "filename": "leaf-storm 62",
+   "frame": {
+    "x": 248,
+    "y": 580,
+    "w": 124,
+    "h": 116
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 124,
+    "h": 116
+   },
+   "sourceSize": {
+    "w": 124,
+    "h": 116
+   },
+   "duration": 33
+  },
+  {
+   "filename": "leaf-storm 63",
+   "frame": {
+    "x": 372,
+    "y": 580,
+    "w": 124,
+    "h": 116
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 124,
+    "h": 116
+   },
+   "sourceSize": {
+    "w": 124,
+    "h": 116
+   },
+   "duration": 33
+  },
+  {
+   "filename": "leaf-storm 64",
+   "frame": {
+    "x": 496,
+    "y": 580,
+    "w": 124,
+    "h": 116
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 124,
+    "h": 116
+   },
+   "sourceSize": {
+    "w": 124,
+    "h": 116
+   },
+   "duration": 33
+  },
+  {
+   "filename": "leaf-storm 65",
+   "frame": {
+    "x": 620,
+    "y": 580,
+    "w": 124,
+    "h": 116
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 124,
+    "h": 116
+   },
+   "sourceSize": {
+    "w": 124,
+    "h": 116
+   },
+   "duration": 33
+  },
+  {
+   "filename": "leaf-storm 66",
+   "frame": {
+    "x": 744,
+    "y": 580,
+    "w": 124,
+    "h": 116
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 124,
+    "h": 116
+   },
+   "sourceSize": {
+    "w": 124,
+    "h": 116
+   },
+   "duration": 33
+  },
+  {
+   "filename": "leaf-storm 67",
+   "frame": {
+    "x": 868,
+    "y": 580,
+    "w": 124,
+    "h": 116
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 124,
+    "h": 116
+   },
+   "sourceSize": {
+    "w": 124,
+    "h": 116
+   },
+   "duration": 33
+  },
+  {
+   "filename": "leaf-storm 68",
+   "frame": {
+    "x": 992,
+    "y": 580,
+    "w": 124,
+    "h": 116
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 124,
+    "h": 116
+   },
+   "sourceSize": {
+    "w": 124,
+    "h": 116
+   },
+   "duration": 33
+  },
+  {
+   "filename": "leaf-storm 69",
+   "frame": {
+    "x": 1116,
+    "y": 580,
+    "w": 124,
+    "h": 116
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 124,
+    "h": 116
+   },
+   "sourceSize": {
+    "w": 124,
+    "h": 116
+   },
+   "duration": 33
+  },
+  {
+   "filename": "leaf-storm 70",
+   "frame": {
+    "x": 1240,
+    "y": 580,
+    "w": 124,
+    "h": 116
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 124,
+    "h": 116
+   },
+   "sourceSize": {
+    "w": 124,
+    "h": 116
+   },
+   "duration": 33
+  },
+  {
+   "filename": "leaf-storm 71",
+   "frame": {
+    "x": 1364,
+    "y": 580,
+    "w": 124,
+    "h": 116
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 124,
+    "h": 116
+   },
+   "sourceSize": {
+    "w": 124,
+    "h": 116
+   },
+   "duration": 33
+  },
+  {
+   "filename": "leaf-storm 72",
+   "frame": {
+    "x": 0,
+    "y": 696,
+    "w": 124,
+    "h": 116
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 124,
+    "h": 116
+   },
+   "sourceSize": {
+    "w": 124,
+    "h": 116
+   },
+   "duration": 33
+  },
+  {
+   "filename": "leaf-storm 73",
+   "frame": {
+    "x": 124,
+    "y": 696,
+    "w": 124,
+    "h": 116
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 124,
+    "h": 116
+   },
+   "sourceSize": {
+    "w": 124,
+    "h": 116
+   },
+   "duration": 33
+  },
+  {
+   "filename": "leaf-storm 74",
+   "frame": {
+    "x": 248,
+    "y": 696,
+    "w": 124,
+    "h": 116
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 124,
+    "h": 116
+   },
+   "sourceSize": {
+    "w": 124,
+    "h": 116
+   },
+   "duration": 33
+  },
+  {
+   "filename": "leaf-storm 75",
+   "frame": {
+    "x": 372,
+    "y": 696,
+    "w": 124,
+    "h": 116
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 124,
+    "h": 116
+   },
+   "sourceSize": {
+    "w": 124,
+    "h": 116
+   },
+   "duration": 33
+  },
+  {
+   "filename": "leaf-storm 76",
+   "frame": {
+    "x": 496,
+    "y": 696,
+    "w": 124,
+    "h": 116
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 124,
+    "h": 116
+   },
+   "sourceSize": {
+    "w": 124,
+    "h": 116
+   },
+   "duration": 33
+  },
+  {
+   "filename": "leaf-storm 77",
+   "frame": {
+    "x": 620,
+    "y": 696,
+    "w": 124,
+    "h": 116
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 124,
+    "h": 116
+   },
+   "sourceSize": {
+    "w": 124,
+    "h": 116
+   },
+   "duration": 33
+  },
+  {
+   "filename": "leaf-storm 78",
+   "frame": {
+    "x": 744,
+    "y": 696,
+    "w": 124,
+    "h": 116
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 124,
+    "h": 116
+   },
+   "sourceSize": {
+    "w": 124,
+    "h": 116
+   },
+   "duration": 33
+  },
+  {
+   "filename": "leaf-storm 79",
+   "frame": {
+    "x": 868,
+    "y": 696,
+    "w": 124,
+    "h": 116
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 124,
+    "h": 116
+   },
+   "sourceSize": {
+    "w": 124,
+    "h": 116
+   },
+   "duration": 33
+  },
+  {
+   "filename": "leaf-storm 80",
+   "frame": {
+    "x": 992,
+    "y": 696,
+    "w": 124,
+    "h": 116
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 124,
+    "h": 116
+   },
+   "sourceSize": {
+    "w": 124,
+    "h": 116
+   },
+   "duration": 33
+  },
+  {
+   "filename": "leaf-storm 81",
+   "frame": {
+    "x": 1116,
+    "y": 696,
+    "w": 124,
+    "h": 116
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 124,
+    "h": 116
+   },
+   "sourceSize": {
+    "w": 124,
+    "h": 116
+   },
+   "duration": 33
+  },
+  {
+   "filename": "leaf-storm 82",
+   "frame": {
+    "x": 1240,
+    "y": 696,
+    "w": 124,
+    "h": 116
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 124,
+    "h": 116
+   },
+   "sourceSize": {
+    "w": 124,
+    "h": 116
+   },
+   "duration": 33
+  },
+  {
+   "filename": "leaf-storm 83",
+   "frame": {
+    "x": 1364,
+    "y": 696,
+    "w": 124,
+    "h": 116
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 124,
+    "h": 116
+   },
+   "sourceSize": {
+    "w": 124,
+    "h": 116
+   },
+   "duration": 33
+  },
+  {
+   "filename": "leaf-storm 84",
+   "frame": {
+    "x": 0,
+    "y": 812,
+    "w": 124,
+    "h": 116
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 124,
+    "h": 116
+   },
+   "sourceSize": {
+    "w": 124,
+    "h": 116
+   },
+   "duration": 33
+  },
+  {
+   "filename": "leaf-storm 85",
+   "frame": {
+    "x": 124,
+    "y": 812,
+    "w": 124,
+    "h": 116
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 124,
+    "h": 116
+   },
+   "sourceSize": {
+    "w": 124,
+    "h": 116
+   },
+   "duration": 33
+  },
+  {
+   "filename": "leaf-storm 86",
+   "frame": {
+    "x": 248,
+    "y": 812,
+    "w": 124,
+    "h": 116
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 124,
+    "h": 116
+   },
+   "sourceSize": {
+    "w": 124,
+    "h": 116
+   },
+   "duration": 33
+  },
+  {
+   "filename": "leaf-storm 87",
+   "frame": {
+    "x": 372,
+    "y": 812,
+    "w": 124,
+    "h": 116
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 124,
+    "h": 116
+   },
+   "sourceSize": {
+    "w": 124,
+    "h": 116
+   },
+   "duration": 33
+  },
+  {
+   "filename": "leaf-storm 88",
+   "frame": {
+    "x": 496,
+    "y": 812,
+    "w": 124,
+    "h": 116
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 124,
+    "h": 116
+   },
+   "sourceSize": {
+    "w": 124,
+    "h": 116
+   },
+   "duration": 33
+  },
+  {
+   "filename": "leaf-storm 89",
+   "frame": {
+    "x": 620,
+    "y": 812,
+    "w": 124,
+    "h": 116
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 124,
+    "h": 116
+   },
+   "sourceSize": {
+    "w": 124,
+    "h": 116
+   },
+   "duration": 33
+  },
+  {
+   "filename": "leaf-storm 90",
+   "frame": {
+    "x": 744,
+    "y": 812,
+    "w": 124,
+    "h": 116
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 124,
+    "h": 116
+   },
+   "sourceSize": {
+    "w": 124,
+    "h": 116
+   },
+   "duration": 33
+  },
+  {
+   "filename": "leaf-storm 91",
+   "frame": {
+    "x": 868,
+    "y": 812,
+    "w": 124,
+    "h": 116
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 124,
+    "h": 116
+   },
+   "sourceSize": {
+    "w": 124,
+    "h": 116
+   },
+   "duration": 33
+  },
+  {
+   "filename": "leaf-storm 92",
+   "frame": {
+    "x": 992,
+    "y": 812,
+    "w": 124,
+    "h": 116
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 124,
+    "h": 116
+   },
+   "sourceSize": {
+    "w": 124,
+    "h": 116
+   },
+   "duration": 33
+  },
+  {
+   "filename": "leaf-storm 93",
+   "frame": {
+    "x": 1116,
+    "y": 812,
+    "w": 124,
+    "h": 116
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 124,
+    "h": 116
+   },
+   "sourceSize": {
+    "w": 124,
+    "h": 116
+   },
+   "duration": 33
+  },
+  {
+   "filename": "leaf-storm 94",
+   "frame": {
+    "x": 1240,
+    "y": 812,
+    "w": 124,
+    "h": 116
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 124,
+    "h": 116
+   },
+   "sourceSize": {
+    "w": 124,
+    "h": 116
+   },
+   "duration": 33
+  },
+  {
+   "filename": "leaf-storm 95",
+   "frame": {
+    "x": 1364,
+    "y": 812,
+    "w": 124,
+    "h": 116
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 124,
+    "h": 116
+   },
+   "sourceSize": {
+    "w": 124,
+    "h": 116
+   },
+   "duration": 33
+  },
+  {
+   "filename": "leaf-storm 96",
+   "frame": {
+    "x": 0,
+    "y": 928,
+    "w": 124,
+    "h": 116
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 124,
+    "h": 116
+   },
+   "sourceSize": {
+    "w": 124,
+    "h": 116
+   },
+   "duration": 33
+  },
+  {
+   "filename": "leaf-storm 97",
+   "frame": {
+    "x": 124,
+    "y": 928,
+    "w": 124,
+    "h": 116
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 124,
+    "h": 116
+   },
+   "sourceSize": {
+    "w": 124,
+    "h": 116
+   },
+   "duration": 33
+  },
+  {
+   "filename": "leaf-storm 98",
+   "frame": {
+    "x": 248,
+    "y": 928,
+    "w": 124,
+    "h": 116
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 124,
+    "h": 116
+   },
+   "sourceSize": {
+    "w": 124,
+    "h": 116
+   },
+   "duration": 33
+  },
+  {
+   "filename": "leaf-storm 99",
+   "frame": {
+    "x": 372,
+    "y": 928,
+    "w": 124,
+    "h": 116
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 124,
+    "h": 116
+   },
+   "sourceSize": {
+    "w": 124,
+    "h": 116
+   },
+   "duration": 33
+  },
+  {
+   "filename": "leaf-storm 100",
+   "frame": {
+    "x": 496,
+    "y": 928,
+    "w": 124,
+    "h": 116
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 124,
+    "h": 116
+   },
+   "sourceSize": {
+    "w": 124,
+    "h": 116
+   },
+   "duration": 33
+  },
+  {
+   "filename": "leaf-storm 101",
+   "frame": {
+    "x": 620,
+    "y": 928,
+    "w": 124,
+    "h": 116
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 124,
+    "h": 116
+   },
+   "sourceSize": {
+    "w": 124,
+    "h": 116
+   },
+   "duration": 33
+  },
+  {
+   "filename": "leaf-storm 102",
+   "frame": {
+    "x": 744,
+    "y": 928,
+    "w": 124,
+    "h": 116
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 124,
+    "h": 116
+   },
+   "sourceSize": {
+    "w": 124,
+    "h": 116
+   },
+   "duration": 33
+  },
+  {
+   "filename": "leaf-storm 103",
+   "frame": {
+    "x": 868,
+    "y": 928,
+    "w": 124,
+    "h": 116
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 124,
+    "h": 116
+   },
+   "sourceSize": {
+    "w": 124,
+    "h": 116
+   },
+   "duration": 33
+  },
+  {
+   "filename": "leaf-storm 104",
+   "frame": {
+    "x": 992,
+    "y": 928,
+    "w": 124,
+    "h": 116
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 124,
+    "h": 116
+   },
+   "sourceSize": {
+    "w": 124,
+    "h": 116
+   },
+   "duration": 33
+  },
+  {
+   "filename": "leaf-storm 105",
+   "frame": {
+    "x": 1116,
+    "y": 928,
+    "w": 124,
+    "h": 116
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 124,
+    "h": 116
+   },
+   "sourceSize": {
+    "w": 124,
+    "h": 116
+   },
+   "duration": 33
+  },
+  {
+   "filename": "leaf-storm 106",
+   "frame": {
+    "x": 1240,
+    "y": 928,
+    "w": 124,
+    "h": 116
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 124,
+    "h": 116
+   },
+   "sourceSize": {
+    "w": 124,
+    "h": 116
+   },
+   "duration": 33
+  },
+  {
+   "filename": "leaf-storm 107",
+   "frame": {
+    "x": 1364,
+    "y": 928,
+    "w": 124,
+    "h": 116
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 124,
+    "h": 116
+   },
+   "sourceSize": {
+    "w": 124,
+    "h": 116
+   },
+   "duration": 33
+  },
+  {
+   "filename": "leaf-storm 108",
+   "frame": {
+    "x": 0,
+    "y": 1044,
+    "w": 124,
+    "h": 116
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 124,
+    "h": 116
+   },
+   "sourceSize": {
+    "w": 124,
+    "h": 116
+   },
+   "duration": 33
+  },
+  {
+   "filename": "leaf-storm 109",
+   "frame": {
+    "x": 124,
+    "y": 1044,
+    "w": 124,
+    "h": 116
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 124,
+    "h": 116
+   },
+   "sourceSize": {
+    "w": 124,
+    "h": 116
+   },
+   "duration": 33
+  },
+  {
+   "filename": "leaf-storm 110",
+   "frame": {
+    "x": 248,
+    "y": 1044,
+    "w": 124,
+    "h": 116
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 124,
+    "h": 116
+   },
+   "sourceSize": {
+    "w": 124,
+    "h": 116
+   },
+   "duration": 33
+  },
+  {
+   "filename": "leaf-storm 111",
+   "frame": {
+    "x": 372,
+    "y": 1044,
+    "w": 124,
+    "h": 116
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 124,
+    "h": 116
+   },
+   "sourceSize": {
+    "w": 124,
+    "h": 116
+   },
+   "duration": 33
+  },
+  {
+   "filename": "leaf-storm 112",
+   "frame": {
+    "x": 496,
+    "y": 1044,
+    "w": 124,
+    "h": 116
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 124,
+    "h": 116
+   },
+   "sourceSize": {
+    "w": 124,
+    "h": 116
+   },
+   "duration": 33
+  },
+  {
+   "filename": "leaf-storm 113",
+   "frame": {
+    "x": 620,
+    "y": 1044,
+    "w": 124,
+    "h": 116
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 124,
+    "h": 116
+   },
+   "sourceSize": {
+    "w": 124,
+    "h": 116
+   },
+   "duration": 33
+  },
+  {
+   "filename": "leaf-storm 114",
+   "frame": {
+    "x": 744,
+    "y": 1044,
+    "w": 124,
+    "h": 116
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 124,
+    "h": 116
+   },
+   "sourceSize": {
+    "w": 124,
+    "h": 116
+   },
+   "duration": 33
+  },
+  {
+   "filename": "leaf-storm 115",
+   "frame": {
+    "x": 868,
+    "y": 1044,
+    "w": 124,
+    "h": 116
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 124,
+    "h": 116
+   },
+   "sourceSize": {
+    "w": 124,
+    "h": 116
+   },
+   "duration": 33
+  },
+  {
+   "filename": "leaf-storm 116",
+   "frame": {
+    "x": 992,
+    "y": 1044,
+    "w": 124,
+    "h": 116
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 124,
+    "h": 116
+   },
+   "sourceSize": {
+    "w": 124,
+    "h": 116
+   },
+   "duration": 33
+  },
+  {
+   "filename": "leaf-storm 117",
+   "frame": {
+    "x": 1116,
+    "y": 1044,
+    "w": 124,
+    "h": 116
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 124,
+    "h": 116
+   },
+   "sourceSize": {
+    "w": 124,
+    "h": 116
+   },
+   "duration": 33
+  },
+  {
+   "filename": "leaf-storm 118",
+   "frame": {
+    "x": 1240,
+    "y": 1044,
+    "w": 124,
+    "h": 116
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 124,
+    "h": 116
+   },
+   "sourceSize": {
+    "w": 124,
+    "h": 116
+   },
+   "duration": 33
+  },
+  {
+   "filename": "leaf-storm 119",
+   "frame": {
+    "x": 1364,
+    "y": 1044,
+    "w": 124,
+    "h": 116
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 124,
+    "h": 116
+   },
+   "sourceSize": {
+    "w": 124,
+    "h": 116
+   },
+   "duration": 33
+  },
+  {
+   "filename": "leaf-storm 120",
+   "frame": {
+    "x": 0,
+    "y": 1160,
+    "w": 124,
+    "h": 116
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 124,
+    "h": 116
+   },
+   "sourceSize": {
+    "w": 124,
+    "h": 116
+   },
+   "duration": 33
+  },
+  {
+   "filename": "leaf-storm 121",
+   "frame": {
+    "x": 124,
+    "y": 1160,
+    "w": 124,
+    "h": 116
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 124,
+    "h": 116
+   },
+   "sourceSize": {
+    "w": 124,
+    "h": 116
+   },
+   "duration": 33
+  },
+  {
+   "filename": "leaf-storm 122",
+   "frame": {
+    "x": 248,
+    "y": 1160,
+    "w": 124,
+    "h": 116
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 124,
+    "h": 116
+   },
+   "sourceSize": {
+    "w": 124,
+    "h": 116
+   },
+   "duration": 33
+  },
+  {
+   "filename": "leaf-storm 123",
+   "frame": {
+    "x": 372,
+    "y": 1160,
+    "w": 124,
+    "h": 116
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 124,
+    "h": 116
+   },
+   "sourceSize": {
+    "w": 124,
+    "h": 116
+   },
+   "duration": 33
+  },
+  {
+   "filename": "leaf-storm 124",
+   "frame": {
+    "x": 496,
+    "y": 1160,
+    "w": 124,
+    "h": 116
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 124,
+    "h": 116
+   },
+   "sourceSize": {
+    "w": 124,
+    "h": 116
+   },
+   "duration": 33
+  },
+  {
+   "filename": "leaf-storm 125",
+   "frame": {
+    "x": 620,
+    "y": 1160,
+    "w": 124,
+    "h": 116
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 124,
+    "h": 116
+   },
+   "sourceSize": {
+    "w": 124,
+    "h": 116
+   },
+   "duration": 33
+  },
+  {
+   "filename": "leaf-storm 126",
+   "frame": {
+    "x": 744,
+    "y": 1160,
+    "w": 124,
+    "h": 116
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 124,
+    "h": 116
+   },
+   "sourceSize": {
+    "w": 124,
+    "h": 116
+   },
+   "duration": 33
+  },
+  {
+   "filename": "leaf-storm 127",
+   "frame": {
+    "x": 868,
+    "y": 1160,
+    "w": 124,
+    "h": 116
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 124,
+    "h": 116
+   },
+   "sourceSize": {
+    "w": 124,
+    "h": 116
+   },
+   "duration": 33
+  },
+  {
+   "filename": "leaf-storm 128",
+   "frame": {
+    "x": 992,
+    "y": 1160,
+    "w": 124,
+    "h": 116
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 124,
+    "h": 116
+   },
+   "sourceSize": {
+    "w": 124,
+    "h": 116
+   },
+   "duration": 33
+  },
+  {
+   "filename": "leaf-storm 129",
+   "frame": {
+    "x": 1116,
+    "y": 1160,
+    "w": 124,
+    "h": 116
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 124,
+    "h": 116
+   },
+   "sourceSize": {
+    "w": 124,
+    "h": 116
+   },
+   "duration": 33
+  },
+  {
+   "filename": "leaf-storm 130",
+   "frame": {
+    "x": 1240,
+    "y": 1160,
+    "w": 124,
+    "h": 116
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 124,
+    "h": 116
+   },
+   "sourceSize": {
+    "w": 124,
+    "h": 116
+   },
+   "duration": 33
+  },
+  {
+   "filename": "leaf-storm 131",
+   "frame": {
+    "x": 1364,
+    "y": 1160,
+    "w": 124,
+    "h": 116
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 124,
+    "h": 116
+   },
+   "sourceSize": {
+    "w": 124,
+    "h": 116
+   },
+   "duration": 33
+  },
+  {
+   "filename": "leaf-storm 132",
+   "frame": {
+    "x": 0,
+    "y": 1276,
+    "w": 124,
+    "h": 116
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 124,
+    "h": 116
+   },
+   "sourceSize": {
+    "w": 124,
+    "h": 116
+   },
+   "duration": 33
+  },
+  {
+   "filename": "leaf-storm 133",
+   "frame": {
+    "x": 124,
+    "y": 1276,
+    "w": 124,
+    "h": 116
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 124,
+    "h": 116
+   },
+   "sourceSize": {
+    "w": 124,
+    "h": 116
+   },
+   "duration": 33
+  },
+  {
+   "filename": "leaf-storm 134",
+   "frame": {
+    "x": 248,
+    "y": 1276,
+    "w": 124,
+    "h": 116
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 124,
+    "h": 116
+   },
+   "sourceSize": {
+    "w": 124,
+    "h": 116
+   },
+   "duration": 33
+  },
+  {
+   "filename": "leaf-storm 135",
+   "frame": {
+    "x": 372,
+    "y": 1276,
+    "w": 124,
+    "h": 116
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 124,
+    "h": 116
+   },
+   "sourceSize": {
+    "w": 124,
+    "h": 116
+   },
+   "duration": 33
+  },
+  {
+   "filename": "leaf-storm 136",
+   "frame": {
+    "x": 496,
+    "y": 1276,
+    "w": 124,
+    "h": 116
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 124,
+    "h": 116
+   },
+   "sourceSize": {
+    "w": 124,
+    "h": 116
+   },
+   "duration": 33
+  },
+  {
+   "filename": "leaf-storm 137",
+   "frame": {
+    "x": 620,
+    "y": 1276,
+    "w": 124,
+    "h": 116
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 124,
+    "h": 116
+   },
+   "sourceSize": {
+    "w": 124,
+    "h": 116
+   },
+   "duration": 33
+  },
+  {
+   "filename": "leaf-storm 138",
+   "frame": {
+    "x": 744,
+    "y": 1276,
+    "w": 124,
+    "h": 116
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 124,
+    "h": 116
+   },
+   "sourceSize": {
+    "w": 124,
+    "h": 116
+   },
+   "duration": 33
+  },
+  {
+   "filename": "leaf-storm 139",
+   "frame": {
+    "x": 868,
+    "y": 1276,
+    "w": 124,
+    "h": 116
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 124,
+    "h": 116
+   },
+   "sourceSize": {
+    "w": 124,
+    "h": 116
+   },
+   "duration": 33
+  },
+  {
+   "filename": "leaf-storm 140",
+   "frame": {
+    "x": 992,
+    "y": 1276,
+    "w": 124,
+    "h": 116
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 124,
+    "h": 116
+   },
+   "sourceSize": {
+    "w": 124,
+    "h": 116
+   },
+   "duration": 33
+  },
+  {
+   "filename": "leaf-storm 141",
+   "frame": {
+    "x": 1116,
+    "y": 1276,
+    "w": 124,
+    "h": 116
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 124,
+    "h": 116
+   },
+   "sourceSize": {
+    "w": 124,
+    "h": 116
+   },
+   "duration": 33
+  },
+  {
+   "filename": "leaf-storm 142",
+   "frame": {
+    "x": 1240,
+    "y": 1276,
+    "w": 124,
+    "h": 116
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 124,
+    "h": 116
+   },
+   "sourceSize": {
+    "w": 124,
+    "h": 116
+   },
+   "duration": 33
+  },
+  {
+   "filename": "leaf-storm 143",
+   "frame": {
+    "x": 1364,
+    "y": 1276,
+    "w": 124,
+    "h": 116
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 124,
+    "h": 116
+   },
+   "sourceSize": {
+    "w": 124,
+    "h": 116
+   },
+   "duration": 33
+  },
+  {
+   "filename": "leaf-storm 144",
+   "frame": {
+    "x": 0,
+    "y": 1392,
+    "w": 124,
+    "h": 116
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 124,
+    "h": 116
+   },
+   "sourceSize": {
+    "w": 124,
+    "h": 116
+   },
+   "duration": 33
+  }
+ ],
+ "meta": {
+  "app": "https://github.com/patch-gg/pixelfx",
+  "version": "1",
+  "image": "leaf-storm.png",
+  "format": "RGBA8888",
+  "size": {
+   "w": 1488,
+   "h": 1508
+  },
+  "scale": "1",
+  "frameTags": [
+   {
+    "name": "leaf-storm",
+    "from": 0,
+    "to": 144,
+    "direction": "forward"
+   }
+  ],
+  "pixelfx": {
+   "id": "nature/leaf-storm",
+   "name": "Leaf storm",
+   "fps": 30,
+   "loop": true,
+   "frames": 145,
+   "frameSize": [
+    124,
+    116
+   ],
+   "pivot": [
+    62,
+    98
+   ],
+   "columns": 12,
+   "act": {
+    "windup": 0,
+    "recovery": 0,
+    "onBody": false,
+    "targets": [],
+    "hits": [],
+    "poses": [
+     {
+      "t": 0,
+      "how": "smooth",
+      "pose": {
+       "turn": 1.1,
+       "crouch": 0,
+       "fx": -13,
+       "fy": -37,
+       "bx": 13,
+       "by": -37,
+       "ffx": -3,
+       "fbx": 4
+      }
+     },
+     {
+      "t": 0.6,
+      "how": "smooth",
+      "pose": {
+       "turn": 1.1,
+       "crouch": 0,
+       "fx": -13,
+       "fy": -40,
+       "bx": 13,
+       "by": -33,
+       "ffx": -3,
+       "fbx": 4,
+       "lean": 2
+      }
+     },
+     {
+      "t": 1.2,
+      "how": "smooth",
+      "pose": {
+       "turn": 1.1,
+       "crouch": -1,
+       "fx": -13,
+       "fy": -37,
+       "bx": 13,
+       "by": -37,
+       "ffx": -3,
+       "fbx": 4
+      }
+     },
+     {
+      "t": 1.8,
+      "how": "smooth",
+      "pose": {
+       "turn": 1.1,
+       "crouch": 0,
+       "fx": -13,
+       "fy": -33,
+       "bx": 13,
+       "by": -40,
+       "ffx": -3,
+       "fbx": 4,
+       "lean": -2
+      }
+     },
+     {
+      "t": 2.4,
+      "how": "smooth",
+      "pose": {
+       "turn": 1.1,
+       "crouch": 0,
+       "fx": -13,
+       "fy": -37,
+       "bx": 13,
+       "by": -37,
+       "ffx": -3,
+       "fbx": 4
+      }
+     }
+    ]
+   }
+  }
+ }
+}

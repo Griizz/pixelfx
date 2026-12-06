@@ -1,0 +1,2226 @@
+{
+ "frames": [
+  {
+   "filename": "hammer-smash 0",
+   "frame": {
+    "x": 0,
+    "y": 0,
+    "w": 220,
+    "h": 124
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 220,
+    "h": 124
+   },
+   "sourceSize": {
+    "w": 220,
+    "h": 124
+   },
+   "duration": 33
+  },
+  {
+   "filename": "hammer-smash 1",
+   "frame": {
+    "x": 220,
+    "y": 0,
+    "w": 220,
+    "h": 124
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 220,
+    "h": 124
+   },
+   "sourceSize": {
+    "w": 220,
+    "h": 124
+   },
+   "duration": 33
+  },
+  {
+   "filename": "hammer-smash 2",
+   "frame": {
+    "x": 440,
+    "y": 0,
+    "w": 220,
+    "h": 124
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 220,
+    "h": 124
+   },
+   "sourceSize": {
+    "w": 220,
+    "h": 124
+   },
+   "duration": 33
+  },
+  {
+   "filename": "hammer-smash 3",
+   "frame": {
+    "x": 660,
+    "y": 0,
+    "w": 220,
+    "h": 124
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 220,
+    "h": 124
+   },
+   "sourceSize": {
+    "w": 220,
+    "h": 124
+   },
+   "duration": 33
+  },
+  {
+   "filename": "hammer-smash 4",
+   "frame": {
+    "x": 880,
+    "y": 0,
+    "w": 220,
+    "h": 124
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 220,
+    "h": 124
+   },
+   "sourceSize": {
+    "w": 220,
+    "h": 124
+   },
+   "duration": 33
+  },
+  {
+   "filename": "hammer-smash 5",
+   "frame": {
+    "x": 1100,
+    "y": 0,
+    "w": 220,
+    "h": 124
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 220,
+    "h": 124
+   },
+   "sourceSize": {
+    "w": 220,
+    "h": 124
+   },
+   "duration": 33
+  },
+  {
+   "filename": "hammer-smash 6",
+   "frame": {
+    "x": 1320,
+    "y": 0,
+    "w": 220,
+    "h": 124
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 220,
+    "h": 124
+   },
+   "sourceSize": {
+    "w": 220,
+    "h": 124
+   },
+   "duration": 33
+  },
+  {
+   "filename": "hammer-smash 7",
+   "frame": {
+    "x": 1540,
+    "y": 0,
+    "w": 220,
+    "h": 124
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 220,
+    "h": 124
+   },
+   "sourceSize": {
+    "w": 220,
+    "h": 124
+   },
+   "duration": 33
+  },
+  {
+   "filename": "hammer-smash 8",
+   "frame": {
+    "x": 0,
+    "y": 124,
+    "w": 220,
+    "h": 124
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 220,
+    "h": 124
+   },
+   "sourceSize": {
+    "w": 220,
+    "h": 124
+   },
+   "duration": 33
+  },
+  {
+   "filename": "hammer-smash 9",
+   "frame": {
+    "x": 220,
+    "y": 124,
+    "w": 220,
+    "h": 124
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 220,
+    "h": 124
+   },
+   "sourceSize": {
+    "w": 220,
+    "h": 124
+   },
+   "duration": 33
+  },
+  {
+   "filename": "hammer-smash 10",
+   "frame": {
+    "x": 440,
+    "y": 124,
+    "w": 220,
+    "h": 124
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 220,
+    "h": 124
+   },
+   "sourceSize": {
+    "w": 220,
+    "h": 124
+   },
+   "duration": 33
+  },
+  {
+   "filename": "hammer-smash 11",
+   "frame": {
+    "x": 660,
+    "y": 124,
+    "w": 220,
+    "h": 124
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 220,
+    "h": 124
+   },
+   "sourceSize": {
+    "w": 220,
+    "h": 124
+   },
+   "duration": 33
+  },
+  {
+   "filename": "hammer-smash 12",
+   "frame": {
+    "x": 880,
+    "y": 124,
+    "w": 220,
+    "h": 124
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 220,
+    "h": 124
+   },
+   "sourceSize": {
+    "w": 220,
+    "h": 124
+   },
+   "duration": 33
+  },
+  {
+   "filename": "hammer-smash 13",
+   "frame": {
+    "x": 1100,
+    "y": 124,
+    "w": 220,
+    "h": 124
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 220,
+    "h": 124
+   },
+   "sourceSize": {
+    "w": 220,
+    "h": 124
+   },
+   "duration": 33
+  },
+  {
+   "filename": "hammer-smash 14",
+   "frame": {
+    "x": 1320,
+    "y": 124,
+    "w": 220,
+    "h": 124
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 220,
+    "h": 124
+   },
+   "sourceSize": {
+    "w": 220,
+    "h": 124
+   },
+   "duration": 33
+  },
+  {
+   "filename": "hammer-smash 15",
+   "frame": {
+    "x": 1540,
+    "y": 124,
+    "w": 220,
+    "h": 124
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 220,
+    "h": 124
+   },
+   "sourceSize": {
+    "w": 220,
+    "h": 124
+   },
+   "duration": 33
+  },
+  {
+   "filename": "hammer-smash 16",
+   "frame": {
+    "x": 0,
+    "y": 248,
+    "w": 220,
+    "h": 124
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 220,
+    "h": 124
+   },
+   "sourceSize": {
+    "w": 220,
+    "h": 124
+   },
+   "duration": 33
+  },
+  {
+   "filename": "hammer-smash 17",
+   "frame": {
+    "x": 220,
+    "y": 248,
+    "w": 220,
+    "h": 124
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 220,
+    "h": 124
+   },
+   "sourceSize": {
+    "w": 220,
+    "h": 124
+   },
+   "duration": 33
+  },
+  {
+   "filename": "hammer-smash 18",
+   "frame": {
+    "x": 440,
+    "y": 248,
+    "w": 220,
+    "h": 124
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 220,
+    "h": 124
+   },
+   "sourceSize": {
+    "w": 220,
+    "h": 124
+   },
+   "duration": 33
+  },
+  {
+   "filename": "hammer-smash 19",
+   "frame": {
+    "x": 660,
+    "y": 248,
+    "w": 220,
+    "h": 124
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 220,
+    "h": 124
+   },
+   "sourceSize": {
+    "w": 220,
+    "h": 124
+   },
+   "duration": 33
+  },
+  {
+   "filename": "hammer-smash 20",
+   "frame": {
+    "x": 880,
+    "y": 248,
+    "w": 220,
+    "h": 124
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 220,
+    "h": 124
+   },
+   "sourceSize": {
+    "w": 220,
+    "h": 124
+   },
+   "duration": 33
+  },
+  {
+   "filename": "hammer-smash 21",
+   "frame": {
+    "x": 1100,
+    "y": 248,
+    "w": 220,
+    "h": 124
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 220,
+    "h": 124
+   },
+   "sourceSize": {
+    "w": 220,
+    "h": 124
+   },
+   "duration": 33
+  },
+  {
+   "filename": "hammer-smash 22",
+   "frame": {
+    "x": 1320,
+    "y": 248,
+    "w": 220,
+    "h": 124
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 220,
+    "h": 124
+   },
+   "sourceSize": {
+    "w": 220,
+    "h": 124
+   },
+   "duration": 33
+  },
+  {
+   "filename": "hammer-smash 23",
+   "frame": {
+    "x": 1540,
+    "y": 248,
+    "w": 220,
+    "h": 124
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 220,
+    "h": 124
+   },
+   "sourceSize": {
+    "w": 220,
+    "h": 124
+   },
+   "duration": 33
+  },
+  {
+   "filename": "hammer-smash 24",
+   "frame": {
+    "x": 0,
+    "y": 372,
+    "w": 220,
+    "h": 124
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 220,
+    "h": 124
+   },
+   "sourceSize": {
+    "w": 220,
+    "h": 124
+   },
+   "duration": 33
+  },
+  {
+   "filename": "hammer-smash 25",
+   "frame": {
+    "x": 220,
+    "y": 372,
+    "w": 220,
+    "h": 124
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 220,
+    "h": 124
+   },
+   "sourceSize": {
+    "w": 220,
+    "h": 124
+   },
+   "duration": 33
+  },
+  {
+   "filename": "hammer-smash 26",
+   "frame": {
+    "x": 440,
+    "y": 372,
+    "w": 220,
+    "h": 124
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 220,
+    "h": 124
+   },
+   "sourceSize": {
+    "w": 220,
+    "h": 124
+   },
+   "duration": 33
+  },
+  {
+   "filename": "hammer-smash 27",
+   "frame": {
+    "x": 660,
+    "y": 372,
+    "w": 220,
+    "h": 124
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 220,
+    "h": 124
+   },
+   "sourceSize": {
+    "w": 220,
+    "h": 124
+   },
+   "duration": 33
+  },
+  {
+   "filename": "hammer-smash 28",
+   "frame": {
+    "x": 880,
+    "y": 372,
+    "w": 220,
+    "h": 124
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 220,
+    "h": 124
+   },
+   "sourceSize": {
+    "w": 220,
+    "h": 124
+   },
+   "duration": 33
+  },
+  {
+   "filename": "hammer-smash 29",
+   "frame": {
+    "x": 1100,
+    "y": 372,
+    "w": 220,
+    "h": 124
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 220,
+    "h": 124
+   },
+   "sourceSize": {
+    "w": 220,
+    "h": 124
+   },
+   "duration": 33
+  },
+  {
+   "filename": "hammer-smash 30",
+   "frame": {
+    "x": 1320,
+    "y": 372,
+    "w": 220,
+    "h": 124
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 220,
+    "h": 124
+   },
+   "sourceSize": {
+    "w": 220,
+    "h": 124
+   },
+   "duration": 33
+  },
+  {
+   "filename": "hammer-smash 31",
+   "frame": {
+    "x": 1540,
+    "y": 372,
+    "w": 220,
+    "h": 124
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 220,
+    "h": 124
+   },
+   "sourceSize": {
+    "w": 220,
+    "h": 124
+   },
+   "duration": 33
+  },
+  {
+   "filename": "hammer-smash 32",
+   "frame": {
+    "x": 0,
+    "y": 496,
+    "w": 220,
+    "h": 124
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 220,
+    "h": 124
+   },
+   "sourceSize": {
+    "w": 220,
+    "h": 124
+   },
+   "duration": 33
+  },
+  {
+   "filename": "hammer-smash 33",
+   "frame": {
+    "x": 220,
+    "y": 496,
+    "w": 220,
+    "h": 124
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 220,
+    "h": 124
+   },
+   "sourceSize": {
+    "w": 220,
+    "h": 124
+   },
+   "duration": 33
+  },
+  {
+   "filename": "hammer-smash 34",
+   "frame": {
+    "x": 440,
+    "y": 496,
+    "w": 220,
+    "h": 124
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 220,
+    "h": 124
+   },
+   "sourceSize": {
+    "w": 220,
+    "h": 124
+   },
+   "duration": 33
+  },
+  {
+   "filename": "hammer-smash 35",
+   "frame": {
+    "x": 660,
+    "y": 496,
+    "w": 220,
+    "h": 124
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 220,
+    "h": 124
+   },
+   "sourceSize": {
+    "w": 220,
+    "h": 124
+   },
+   "duration": 33
+  },
+  {
+   "filename": "hammer-smash 36",
+   "frame": {
+    "x": 880,
+    "y": 496,
+    "w": 220,
+    "h": 124
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 220,
+    "h": 124
+   },
+   "sourceSize": {
+    "w": 220,
+    "h": 124
+   },
+   "duration": 33
+  },
+  {
+   "filename": "hammer-smash 37",
+   "frame": {
+    "x": 1100,
+    "y": 496,
+    "w": 220,
+    "h": 124
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 220,
+    "h": 124
+   },
+   "sourceSize": {
+    "w": 220,
+    "h": 124
+   },
+   "duration": 33
+  },
+  {
+   "filename": "hammer-smash 38",
+   "frame": {
+    "x": 1320,
+    "y": 496,
+    "w": 220,
+    "h": 124
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 220,
+    "h": 124
+   },
+   "sourceSize": {
+    "w": 220,
+    "h": 124
+   },
+   "duration": 33
+  },
+  {
+   "filename": "hammer-smash 39",
+   "frame": {
+    "x": 1540,
+    "y": 496,
+    "w": 220,
+    "h": 124
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 220,
+    "h": 124
+   },
+   "sourceSize": {
+    "w": 220,
+    "h": 124
+   },
+   "duration": 33
+  },
+  {
+   "filename": "hammer-smash 40",
+   "frame": {
+    "x": 0,
+    "y": 620,
+    "w": 220,
+    "h": 124
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 220,
+    "h": 124
+   },
+   "sourceSize": {
+    "w": 220,
+    "h": 124
+   },
+   "duration": 33
+  },
+  {
+   "filename": "hammer-smash 41",
+   "frame": {
+    "x": 220,
+    "y": 620,
+    "w": 220,
+    "h": 124
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 220,
+    "h": 124
+   },
+   "sourceSize": {
+    "w": 220,
+    "h": 124
+   },
+   "duration": 33
+  },
+  {
+   "filename": "hammer-smash 42",
+   "frame": {
+    "x": 440,
+    "y": 620,
+    "w": 220,
+    "h": 124
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 220,
+    "h": 124
+   },
+   "sourceSize": {
+    "w": 220,
+    "h": 124
+   },
+   "duration": 33
+  },
+  {
+   "filename": "hammer-smash 43",
+   "frame": {
+    "x": 660,
+    "y": 620,
+    "w": 220,
+    "h": 124
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 220,
+    "h": 124
+   },
+   "sourceSize": {
+    "w": 220,
+    "h": 124
+   },
+   "duration": 33
+  },
+  {
+   "filename": "hammer-smash 44",
+   "frame": {
+    "x": 880,
+    "y": 620,
+    "w": 220,
+    "h": 124
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 220,
+    "h": 124
+   },
+   "sourceSize": {
+    "w": 220,
+    "h": 124
+   },
+   "duration": 33
+  },
+  {
+   "filename": "hammer-smash 45",
+   "frame": {
+    "x": 1100,
+    "y": 620,
+    "w": 220,
+    "h": 124
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 220,
+    "h": 124
+   },
+   "sourceSize": {
+    "w": 220,
+    "h": 124
+   },
+   "duration": 33
+  },
+  {
+   "filename": "hammer-smash 46",
+   "frame": {
+    "x": 1320,
+    "y": 620,
+    "w": 220,
+    "h": 124
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 220,
+    "h": 124
+   },
+   "sourceSize": {
+    "w": 220,
+    "h": 124
+   },
+   "duration": 33
+  },
+  {
+   "filename": "hammer-smash 47",
+   "frame": {
+    "x": 1540,
+    "y": 620,
+    "w": 220,
+    "h": 124
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 220,
+    "h": 124
+   },
+   "sourceSize": {
+    "w": 220,
+    "h": 124
+   },
+   "duration": 33
+  },
+  {
+   "filename": "hammer-smash 48",
+   "frame": {
+    "x": 0,
+    "y": 744,
+    "w": 220,
+    "h": 124
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 220,
+    "h": 124
+   },
+   "sourceSize": {
+    "w": 220,
+    "h": 124
+   },
+   "duration": 33
+  },
+  {
+   "filename": "hammer-smash 49",
+   "frame": {
+    "x": 220,
+    "y": 744,
+    "w": 220,
+    "h": 124
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 220,
+    "h": 124
+   },
+   "sourceSize": {
+    "w": 220,
+    "h": 124
+   },
+   "duration": 33
+  },
+  {
+   "filename": "hammer-smash 50",
+   "frame": {
+    "x": 440,
+    "y": 744,
+    "w": 220,
+    "h": 124
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 220,
+    "h": 124
+   },
+   "sourceSize": {
+    "w": 220,
+    "h": 124
+   },
+   "duration": 33
+  },
+  {
+   "filename": "hammer-smash 51",
+   "frame": {
+    "x": 660,
+    "y": 744,
+    "w": 220,
+    "h": 124
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 220,
+    "h": 124
+   },
+   "sourceSize": {
+    "w": 220,
+    "h": 124
+   },
+   "duration": 33
+  },
+  {
+   "filename": "hammer-smash 52",
+   "frame": {
+    "x": 880,
+    "y": 744,
+    "w": 220,
+    "h": 124
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 220,
+    "h": 124
+   },
+   "sourceSize": {
+    "w": 220,
+    "h": 124
+   },
+   "duration": 33
+  },
+  {
+   "filename": "hammer-smash 53",
+   "frame": {
+    "x": 1100,
+    "y": 744,
+    "w": 220,
+    "h": 124
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 220,
+    "h": 124
+   },
+   "sourceSize": {
+    "w": 220,
+    "h": 124
+   },
+   "duration": 33
+  },
+  {
+   "filename": "hammer-smash 54",
+   "frame": {
+    "x": 1320,
+    "y": 744,
+    "w": 220,
+    "h": 124
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 220,
+    "h": 124
+   },
+   "sourceSize": {
+    "w": 220,
+    "h": 124
+   },
+   "duration": 33
+  },
+  {
+   "filename": "hammer-smash 55",
+   "frame": {
+    "x": 1540,
+    "y": 744,
+    "w": 220,
+    "h": 124
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 220,
+    "h": 124
+   },
+   "sourceSize": {
+    "w": 220,
+    "h": 124
+   },
+   "duration": 33
+  },
+  {
+   "filename": "hammer-smash 56",
+   "frame": {
+    "x": 0,
+    "y": 868,
+    "w": 220,
+    "h": 124
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 220,
+    "h": 124
+   },
+   "sourceSize": {
+    "w": 220,
+    "h": 124
+   },
+   "duration": 33
+  },
+  {
+   "filename": "hammer-smash 57",
+   "frame": {
+    "x": 220,
+    "y": 868,
+    "w": 220,
+    "h": 124
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 220,
+    "h": 124
+   },
+   "sourceSize": {
+    "w": 220,
+    "h": 124
+   },
+   "duration": 33
+  },
+  {
+   "filename": "hammer-smash 58",
+   "frame": {
+    "x": 440,
+    "y": 868,
+    "w": 220,
+    "h": 124
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 220,
+    "h": 124
+   },
+   "sourceSize": {
+    "w": 220,
+    "h": 124
+   },
+   "duration": 33
+  },
+  {
+   "filename": "hammer-smash 59",
+   "frame": {
+    "x": 660,
+    "y": 868,
+    "w": 220,
+    "h": 124
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 220,
+    "h": 124
+   },
+   "sourceSize": {
+    "w": 220,
+    "h": 124
+   },
+   "duration": 33
+  },
+  {
+   "filename": "hammer-smash 60",
+   "frame": {
+    "x": 880,
+    "y": 868,
+    "w": 220,
+    "h": 124
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 220,
+    "h": 124
+   },
+   "sourceSize": {
+    "w": 220,
+    "h": 124
+   },
+   "duration": 33
+  },
+  {
+   "filename": "hammer-smash 61",
+   "frame": {
+    "x": 1100,
+    "y": 868,
+    "w": 220,
+    "h": 124
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 220,
+    "h": 124
+   },
+   "sourceSize": {
+    "w": 220,
+    "h": 124
+   },
+   "duration": 33
+  },
+  {
+   "filename": "hammer-smash 62",
+   "frame": {
+    "x": 1320,
+    "y": 868,
+    "w": 220,
+    "h": 124
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 220,
+    "h": 124
+   },
+   "sourceSize": {
+    "w": 220,
+    "h": 124
+   },
+   "duration": 33
+  },
+  {
+   "filename": "hammer-smash 63",
+   "frame": {
+    "x": 1540,
+    "y": 868,
+    "w": 220,
+    "h": 124
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 220,
+    "h": 124
+   },
+   "sourceSize": {
+    "w": 220,
+    "h": 124
+   },
+   "duration": 33
+  },
+  {
+   "filename": "hammer-smash 64",
+   "frame": {
+    "x": 0,
+    "y": 992,
+    "w": 220,
+    "h": 124
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 220,
+    "h": 124
+   },
+   "sourceSize": {
+    "w": 220,
+    "h": 124
+   },
+   "duration": 33
+  },
+  {
+   "filename": "hammer-smash 65",
+   "frame": {
+    "x": 220,
+    "y": 992,
+    "w": 220,
+    "h": 124
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 220,
+    "h": 124
+   },
+   "sourceSize": {
+    "w": 220,
+    "h": 124
+   },
+   "duration": 33
+  },
+  {
+   "filename": "hammer-smash 66",
+   "frame": {
+    "x": 440,
+    "y": 992,
+    "w": 220,
+    "h": 124
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 220,
+    "h": 124
+   },
+   "sourceSize": {
+    "w": 220,
+    "h": 124
+   },
+   "duration": 33
+  },
+  {
+   "filename": "hammer-smash 67",
+   "frame": {
+    "x": 660,
+    "y": 992,
+    "w": 220,
+    "h": 124
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 220,
+    "h": 124
+   },
+   "sourceSize": {
+    "w": 220,
+    "h": 124
+   },
+   "duration": 33
+  },
+  {
+   "filename": "hammer-smash 68",
+   "frame": {
+    "x": 880,
+    "y": 992,
+    "w": 220,
+    "h": 124
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 220,
+    "h": 124
+   },
+   "sourceSize": {
+    "w": 220,
+    "h": 124
+   },
+   "duration": 33
+  },
+  {
+   "filename": "hammer-smash 69",
+   "frame": {
+    "x": 1100,
+    "y": 992,
+    "w": 220,
+    "h": 124
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 220,
+    "h": 124
+   },
+   "sourceSize": {
+    "w": 220,
+    "h": 124
+   },
+   "duration": 33
+  },
+  {
+   "filename": "hammer-smash 70",
+   "frame": {
+    "x": 1320,
+    "y": 992,
+    "w": 220,
+    "h": 124
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 220,
+    "h": 124
+   },
+   "sourceSize": {
+    "w": 220,
+    "h": 124
+   },
+   "duration": 33
+  },
+  {
+   "filename": "hammer-smash 71",
+   "frame": {
+    "x": 1540,
+    "y": 992,
+    "w": 220,
+    "h": 124
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 220,
+    "h": 124
+   },
+   "sourceSize": {
+    "w": 220,
+    "h": 124
+   },
+   "duration": 33
+  },
+  {
+   "filename": "hammer-smash 72",
+   "frame": {
+    "x": 0,
+    "y": 1116,
+    "w": 220,
+    "h": 124
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 220,
+    "h": 124
+   },
+   "sourceSize": {
+    "w": 220,
+    "h": 124
+   },
+   "duration": 33
+  },
+  {
+   "filename": "hammer-smash 73",
+   "frame": {
+    "x": 220,
+    "y": 1116,
+    "w": 220,
+    "h": 124
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 220,
+    "h": 124
+   },
+   "sourceSize": {
+    "w": 220,
+    "h": 124
+   },
+   "duration": 33
+  },
+  {
+   "filename": "hammer-smash 74",
+   "frame": {
+    "x": 440,
+    "y": 1116,
+    "w": 220,
+    "h": 124
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 220,
+    "h": 124
+   },
+   "sourceSize": {
+    "w": 220,
+    "h": 124
+   },
+   "duration": 33
+  },
+  {
+   "filename": "hammer-smash 75",
+   "frame": {
+    "x": 660,
+    "y": 1116,
+    "w": 220,
+    "h": 124
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 220,
+    "h": 124
+   },
+   "sourceSize": {
+    "w": 220,
+    "h": 124
+   },
+   "duration": 33
+  },
+  {
+   "filename": "hammer-smash 76",
+   "frame": {
+    "x": 880,
+    "y": 1116,
+    "w": 220,
+    "h": 124
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 220,
+    "h": 124
+   },
+   "sourceSize": {
+    "w": 220,
+    "h": 124
+   },
+   "duration": 33
+  },
+  {
+   "filename": "hammer-smash 77",
+   "frame": {
+    "x": 1100,
+    "y": 1116,
+    "w": 220,
+    "h": 124
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 220,
+    "h": 124
+   },
+   "sourceSize": {
+    "w": 220,
+    "h": 124
+   },
+   "duration": 33
+  },
+  {
+   "filename": "hammer-smash 78",
+   "frame": {
+    "x": 1320,
+    "y": 1116,
+    "w": 220,
+    "h": 124
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 220,
+    "h": 124
+   },
+   "sourceSize": {
+    "w": 220,
+    "h": 124
+   },
+   "duration": 33
+  },
+  {
+   "filename": "hammer-smash 79",
+   "frame": {
+    "x": 1540,
+    "y": 1116,
+    "w": 220,
+    "h": 124
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 220,
+    "h": 124
+   },
+   "sourceSize": {
+    "w": 220,
+    "h": 124
+   },
+   "duration": 33
+  },
+  {
+   "filename": "hammer-smash 80",
+   "frame": {
+    "x": 0,
+    "y": 1240,
+    "w": 220,
+    "h": 124
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 220,
+    "h": 124
+   },
+   "sourceSize": {
+    "w": 220,
+    "h": 124
+   },
+   "duration": 33
+  },
+  {
+   "filename": "hammer-smash 81",
+   "frame": {
+    "x": 220,
+    "y": 1240,
+    "w": 220,
+    "h": 124
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 220,
+    "h": 124
+   },
+   "sourceSize": {
+    "w": 220,
+    "h": 124
+   },
+   "duration": 33
+  },
+  {
+   "filename": "hammer-smash 82",
+   "frame": {
+    "x": 440,
+    "y": 1240,
+    "w": 220,
+    "h": 124
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 220,
+    "h": 124
+   },
+   "sourceSize": {
+    "w": 220,
+    "h": 124
+   },
+   "duration": 33
+  },
+  {
+   "filename": "hammer-smash 83",
+   "frame": {
+    "x": 660,
+    "y": 1240,
+    "w": 220,
+    "h": 124
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 220,
+    "h": 124
+   },
+   "sourceSize": {
+    "w": 220,
+    "h": 124
+   },
+   "duration": 33
+  },
+  {
+   "filename": "hammer-smash 84",
+   "frame": {
+    "x": 880,
+    "y": 1240,
+    "w": 220,
+    "h": 124
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 220,
+    "h": 124
+   },
+   "sourceSize": {
+    "w": 220,
+    "h": 124
+   },
+   "duration": 33
+  },
+  {
+   "filename": "hammer-smash 85",
+   "frame": {
+    "x": 1100,
+    "y": 1240,
+    "w": 220,
+    "h": 124
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 220,
+    "h": 124
+   },
+   "sourceSize": {
+    "w": 220,
+    "h": 124
+   },
+   "duration": 33
+  },
+  {
+   "filename": "hammer-smash 86",
+   "frame": {
+    "x": 1320,
+    "y": 1240,
+    "w": 220,
+    "h": 124
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 220,
+    "h": 124
+   },
+   "sourceSize": {
+    "w": 220,
+    "h": 124
+   },
+   "duration": 33
+  },
+  {
+   "filename": "hammer-smash 87",
+   "frame": {
+    "x": 1540,
+    "y": 1240,
+    "w": 220,
+    "h": 124
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 220,
+    "h": 124
+   },
+   "sourceSize": {
+    "w": 220,
+    "h": 124
+   },
+   "duration": 33
+  },
+  {
+   "filename": "hammer-smash 88",
+   "frame": {
+    "x": 0,
+    "y": 1364,
+    "w": 220,
+    "h": 124
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 220,
+    "h": 124
+   },
+   "sourceSize": {
+    "w": 220,
+    "h": 124
+   },
+   "duration": 33
+  },
+  {
+   "filename": "hammer-smash 89",
+   "frame": {
+    "x": 220,
+    "y": 1364,
+    "w": 220,
+    "h": 124
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 220,
+    "h": 124
+   },
+   "sourceSize": {
+    "w": 220,
+    "h": 124
+   },
+   "duration": 33
+  }
+ ],
+ "meta": {
+  "app": "https://github.com/patch-gg/pixelfx",
+  "version": "1",
+  "image": "hammer-smash.png",
+  "format": "RGBA8888",
+  "size": {
+   "w": 1760,
+   "h": 1488
+  },
+  "scale": "1",
+  "frameTags": [
+   {
+    "name": "hammer-smash",
+    "from": 0,
+    "to": 89,
+    "direction": "forward"
+   }
+  ],
+  "pixelfx": {
+   "id": "melee/hammer-smash",
+   "name": "Hammer smash",
+   "fps": 30,
+   "loop": false,
+   "frames": 90,
+   "frameSize": [
+    220,
+    124
+   ],
+   "pivot": [
+    86,
+    98
+   ],
+   "columns": 8,
+   "act": {
+    "windup": 0.72,
+    "recovery": 0,
+    "onBody": false,
+    "targets": [
+     66
+    ],
+    "hits": [
+     {
+      "t": 0.15,
+      "freeze": 0.2,
+      "shake": 0.34,
+      "amp": 3,
+      "push": 3
+     }
+    ],
+    "poses": [
+     {
+      "t": -0.72,
+      "how": "smooth",
+      "pose": {
+       "crouch": 3,
+       "fx": 11,
+       "fy": -21,
+       "bx": 9,
+       "by": -21,
+       "ffx": 7,
+       "fbx": -7,
+       "weapon": "hammer",
+       "two": true,
+       "sa": 0.62,
+       "x": -3
+      }
+     },
+     {
+      "t": -0.44,
+      "how": "smooth",
+      "pose": {
+       "crouch": 5,
+       "fx": 16,
+       "fy": -28,
+       "bx": 9,
+       "by": -21,
+       "ffx": 7,
+       "fbx": -7,
+       "weapon": "hammer",
+       "two": true,
+       "sa": -0.9,
+       "x": -3,
+       "lean": -1
+      }
+     },
+     {
+      "t": -0.2,
+      "how": "smooth",
+      "pose": {
+       "crouch": 0,
+       "fx": 3,
+       "fy": -41,
+       "bx": 9,
+       "by": -21,
+       "ffx": 8,
+       "fbx": -5,
+       "weapon": "hammer",
+       "two": true,
+       "sa": -2.1,
+       "x": -3,
+       "lean": -3,
+       "ffy": -8,
+       "toeB": true
+      }
+     },
+     {
+      "t": -0.03,
+      "how": "smooth",
+      "pose": {
+       "crouch": 0,
+       "fx": 3,
+       "fy": -41,
+       "bx": 9,
+       "by": -21,
+       "ffx": 8,
+       "fbx": -5,
+       "weapon": "hammer",
+       "two": true,
+       "sa": -2.1,
+       "x": -3,
+       "lean": -3,
+       "ffy": -8,
+       "toeB": true,
+       "y": -2
+      }
+     },
+     {
+      "t": 0.06,
+      "how": "snap",
+      "pose": {
+       "crouch": -1,
+       "fx": 13,
+       "fy": -41,
+       "bx": 9,
+       "by": -21,
+       "ffx": 11,
+       "fbx": -7,
+       "weapon": "hammer",
+       "two": true,
+       "sa": -1.2,
+       "x": 0,
+       "y": -3,
+       "lean": 2,
+       "ffy": -8,
+       "ghost": 1
+      }
+     },
+     {
+      "t": 0.11,
+      "how": "snap",
+      "pose": {
+       "crouch": 3,
+       "fx": 19,
+       "fy": -30,
+       "bx": 9,
+       "by": -21,
+       "ffx": 13,
+       "fbx": -7,
+       "weapon": "hammer",
+       "two": true,
+       "sa": -0.15,
+       "x": 0,
+       "y": -1,
+       "lean": 5,
+       "ghost": 1
+      }
+     },
+     {
+      "t": 0.15,
+      "how": "snap",
+      "pose": {
+       "crouch": 7,
+       "fx": 14,
+       "fy": -19,
+       "bx": 9,
+       "by": -21,
+       "ffx": 11,
+       "fbx": -10,
+       "weapon": "hammer",
+       "two": true,
+       "sa": 0.62,
+       "x": -1,
+       "lean": 6
+      }
+     },
+     {
+      "t": 0.62,
+      "how": "smooth",
+      "pose": {
+       "crouch": 6,
+       "fx": 14,
+       "fy": -19,
+       "bx": 9,
+       "by": -21,
+       "ffx": 11,
+       "fbx": -10,
+       "weapon": "hammer",
+       "two": true,
+       "sa": 0.62,
+       "x": -1,
+       "lean": 5
+      }
+     },
+     {
+      "t": 1.02,
+      "how": "smooth",
+      "pose": {
+       "crouch": 5,
+       "fx": 14,
+       "fy": -24,
+       "bx": 9,
+       "by": -21,
+       "ffx": 7,
+       "fbx": -7,
+       "weapon": "hammer",
+       "two": true,
+       "sa": 0.3,
+       "x": -2,
+       "lean": 2
+      }
+     },
+     {
+      "t": 1.4,
+      "how": "smooth",
+      "pose": {
+       "crouch": 3,
+       "fx": 11,
+       "fy": -21,
+       "bx": 9,
+       "by": -21,
+       "ffx": 7,
+       "fbx": -7,
+       "weapon": "hammer",
+       "two": true,
+       "sa": 0.62,
+       "x": -3
+      }
+     }
+    ]
+   }
+  }
+ }
+}

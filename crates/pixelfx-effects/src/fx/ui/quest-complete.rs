@@ -1,0 +1,336 @@
+use super::lib_::{draw_word, shake, spell, Letter, WordItem, WordStyle};
+use pixelfx::core::*;
+
+pub static EFFECT: Effect = Effect {
+    meta: Meta {
+        name: "Quest complete",
+        desc: "A stitched ribbon unrolls from the middle, QUEST COMPLETE types on letter by letter, a gold seal stamps down and ticks, stars pop; then it all rolls away.",
+        tags: &["ui", "quest", "banner", "reward", "text", "one-shot"],
+        size: [204.0, 92.0],
+        origin: [102.0, 46.0],
+        duration: DUR,
+        loop_: false,
+        fps: 30.0,
+        bg: "dark",
+        options: r##"{
+            "palette": ["#2a1405", "#5c3008", "#9a5a0e", "#d48e18", "#f5b92c", "#ffde5e", "#fff4bc", "#ffffff"],
+            "ribbon": ["#1e0608", "#45101a", "#7a1a26", "#ad2632", "#d8433f", "#f27a5e", "#ffb79a"],
+            "text": "QUEST COMPLETE",
+            "seed": 8
+        }"##,
+        ..Meta::DEFAULT
+    },
+    create: Some(create),
+    ..Effect::EMPTY
+};
+
+const DUR: f64 = 2.6;
+const L: f64 = 66.0;
+const BH: f64 = 8.0;
+const OPEN: f64 = 0.32;
+const TYPE: f64 = 0.2;
+const STEP: f64 = 0.036;
+const STAMP: f64 = 0.95;
+const SX: f64 = 64.0;
+const SY: f64 = 4.0;
+const POPSEAL: f64 = 2.0;
+const ROLL: f64 = 2.08;
+
+// the ribbon: two notched tails behind, dark folds, then the band with a lit top, stitching and rolled ends
+fn ribbon(p: &mut Painter, rb: &[u32], g: &[u32], l: f64, tails: f64, _t: f64) {
+    if l < 1.0 {
+        return;
+    }
+    if tails > 0.02 {
+        for s in [-1.0, 1.0] {
+            let drop = 6.0 * tails;
+            let x0 = s * (l - 8.0);
+            let x1 = s * (l + 16.0 * tails);
+            p.shade(js::min(x0, x1) - 1.0, -BH + drop - 1.0, js::max(x0, x1) + 1.0, BH + drop + 1.0, |x, y, _o| {
+                let u = (x - x0) / (x1 - x0);
+                let v = y - drop;
+                if u < 0.0 || u > 1.0 || v.abs() > BH {
+                    return 0;
+                }
+                // a V notch cut into the far end
+                if u > 1.0 - (0.3 * (BH - v.abs())) / BH {
+                    return 0;
+                }
+                let e = js::min(BH - v.abs(), (1.0 - u) * (x1 - x0) * s);
+                if e < 1.0 || u < 0.02 {
+                    return rb[0];
+                }
+                if v < -BH + 2.0 {
+                    rb[3]
+                } else if v < 0.0 {
+                    rb[2]
+                } else {
+                    rb[1]
+                }
+            });
+            // the fold where the tail tucks under the band
+            p.tri(s * (l - 8.0), BH, s * (l - 1.0), BH, s * (l - 8.0), BH + drop, rb[0], 1.0);
+        }
+    }
+    p.shade(-l - 1.0, -BH - 1.0, l + 1.0, BH + 1.0, |x, y, _o| {
+        let ax = x.abs();
+        let v = y;
+        if ax > l || v.abs() > BH {
+            return 0;
+        }
+        let e = js::min(l - ax, BH - v.abs());
+        if e < 1.0 {
+            return rb[0];
+        }
+        if v < -BH + 2.0 {
+            return rb[5];
+        }
+        if v > BH - 2.0 {
+            return rb[1];
+        }
+        // gold stitching just inside the top and bottom edges
+        if ((v + BH - 2.5).abs() < 0.5 || (v - BH + 3.5).abs() < 0.5) && (x + 0.5).floor() % 3.0 != 0.0 && ax < l - 3.0 {
+            return g[3];
+        }
+        if v < -1.0 {
+            rb[4]
+        } else {
+            rb[3]
+        }
+    });
+    // while it unrolls, the rolled-up ends ride its edges
+    if tails < 0.02 {
+        for s in [-1.0, 1.0] {
+            let x = js::round(s * l);
+            p.rect(x - 2.0, -BH - 2.0, 4.0, BH * 2.0 + 4.0, rb[0], 1.0);
+            p.rect(x - 1.0, -BH - 1.0, 1.0, BH * 2.0 + 2.0, rb[4], 1.0);
+            p.rect(x, -BH - 1.0, 1.0, BH * 2.0 + 2.0, rb[2], 1.0);
+            p.px(x - 1.0, -BH - 1.0, rb[6]);
+        }
+    }
+}
+
+// a gold seal: a scalloped rim, a lit face with an inner ring, and a check mark drawn on in progress k
+#[allow(clippy::too_many_arguments)]
+fn seal(p: &mut Painter, g: &[u32], x: f64, y: f64, r: f64, sx: f64, sy: f64, white: bool, k: f64) {
+    let m = r * 1.25 + 2.0;
+    p.shade(x - m * sx, y - m * sy, x + m * sx, y + m * sy, |px, py, _o| {
+        let dx = (px - x) / sx;
+        let dy = (py - y) / sy;
+        let d = js::hypot(dx, dy);
+        let an = js::atan2(dy, dx);
+        let edge = r * (1.0 + 0.09 * js::cos(an * 14.0));
+        if d > edge {
+            return 0;
+        }
+        if white {
+            return if edge - d < 1.0 { g[5] } else { WHITE };
+        }
+        if edge - d < 1.0 {
+            return g[0];
+        }
+        let l = -(dx * 0.6 + dy * 0.8) / r;
+        if edge - d < 3.0 {
+            return if l > 0.3 { g[6] } else if l > -0.3 { g[5] } else { g[3] };
+        }
+        if (d - r * 0.66).abs() < 0.5 {
+            return if l > 0.0 { g[3] } else { g[2] };
+        }
+        if l > 0.45 {
+            g[7]
+        } else if l > 0.1 {
+            g[6]
+        } else if l > -0.35 {
+            g[5]
+        } else {
+            g[4]
+        }
+    });
+    if white || k <= 0.0 {
+        return;
+    }
+    // the check: a short stroke down, a long one up, white with a dark edge
+    let pts: Vec<[f64; 2]> = [[-5.0, 0.0], [-1.5, 3.5], [5.5, -4.5]].iter().map(|&[a, b]| [x + a * sx, y + b * sy]).collect();
+    let len1 = js::hypot(pts[1][0] - pts[0][0], pts[1][1] - pts[0][1]);
+    let len2 = js::hypot(pts[2][0] - pts[1][0], pts[2][1] - pts[1][1]);
+    let done = k * (len1 + len2);
+    let segs = [(pts[0], pts[1], js::min(1.0, done / len1)), (pts[1], pts[2], clamp01((done - len1) / len2))];
+    for (w, c) in [(4.2, g[0]), (2.4, WHITE)] {
+        for &(a, b, u) in &segs {
+            if u > 0.0 {
+                p.beam(a[0], a[1], a[0] + (b[0] - a[0]) * u, a[1] + (b[1] - a[1]) * u, w, c, 1.0);
+            }
+        }
+    }
+}
+
+struct Sat {
+    x: f64,
+    y: f64,
+    t0: f64,
+    dur: f64,
+    l: f64,
+}
+
+struct QuestComplete {
+    g: Vec<u32>,
+    rb: Vec<u32>,
+    r: Rng,
+    seed: f64,
+    ps: Particles,
+    lights: Lights,
+    glyphs: Vec<Letter>,
+    tx: f64,
+    sats: Vec<Sat>,
+    t: f64,
+    stamped: bool,
+    popped: bool,
+}
+
+const TS: f64 = 2.0;
+const TY: f64 = -5.0;
+const END: f64 = DUR - 0.05;
+
+pub fn create(o: &Opts) -> Box<dyn Sim> {
+    let g = fit(&o.ramp("palette"), 8);
+    let rb = fit(&o.ramp("ribbon"), 7);
+    let r = Rng::new(o.num("seed"));
+    let ps = Particles::new(ParticlesOpts { rng: Some(r.clone()), sparks: Some(vec![g[7], g[6], g[5], g[3]]), ..Default::default() });
+    let word = spell(&o.text("text"), "mini");
+    let tw = word.w * TS;
+    let tx = -tw / 2.0 - 4.0;
+    let glyphs = word.letters.iter().filter(|l| l.g.is_some()).copied().collect();
+    let sats = (0..7)
+        .map(|i| {
+            let fi = i as f64;
+            let x = (fi / 6.0 - 0.5) * 140.0 + r.range(-6.0, 6.0);
+            let y = (if i % 2 != 0 { 1.0 } else { -1.0 }) * r.range(15.0, 22.0);
+            let t0 = STAMP + 0.12 + fi * 0.12 + r.range(0.0, 0.04);
+            let dur = r.range(0.3, 0.45);
+            Sat { x, y, t0, dur, l: r.range(3.0, 6.0) }
+        })
+        .collect();
+    Box::new(QuestComplete { g, rb, r, seed: o.num("seed"), ps, lights: Lights::new(), glyphs, tx, sats, t: 0.0, stamped: false, popped: false })
+}
+
+impl Sim for QuestComplete {
+    fn update(&mut self, dt: f64, _o: &Opts) {
+        let (g, r) = (&self.g, &self.r);
+        self.t += dt;
+        let t = self.t;
+        if !self.stamped && t >= STAMP {
+            self.stamped = true;
+            self.lights.add(SX, SY, 40.0, g[5], 0.7, 0.35);
+            self.lights.add(SX, SY, 18.0, WHITE, 0.7, 0.1);
+            for i in 0..12 {
+                let an = (i as f64 / 12.0) * TAU + r.range(-0.2, 0.2);
+                let sp = r.range(40.0, 80.0) * (if js::cos(an) > 0.0 { 0.6 } else { 1.0 });
+                let life = r.range(0.25, 0.45);
+                let col = r.pick(&[g[7], g[6], g[5]]);
+                let size = if i % 3 != 0 { 0.6 } else { r.range(1.2, 1.8) };
+                self.ps.spawn(P::STAR, SX + js::cos(an) * 11.0, SY + js::sin(an) * 11.0, js::cos(an) * sp, js::sin(an) * sp * 0.7, life, col, size, 0.0, 0);
+            }
+        }
+        // gold motes drift up off the banner while it holds
+        if t > STAMP && t < POPSEAL && r.chance(0.08) {
+            let x = r.range(-L, L);
+            let y = r.range(-BH, BH);
+            let vx = r.range(-5.0, 5.0);
+            let vy = -r.range(8.0, 20.0);
+            let life = js::min(r.range(0.4, 0.8), END - t);
+            let col = r.pick(&[g[6], g[5]]);
+            self.ps.spawn(P::STAR, x, y, vx, vy, life, col, 0.6, 0.0, 0);
+        }
+        if !self.popped && t >= POPSEAL + 0.05 {
+            self.popped = true;
+            self.lights.add(SX, SY, 30.0, g[6], 0.6, 0.2);
+            for i in 0..8 {
+                let an = r.range(0.0, TAU);
+                let sp = r.range(40.0, 90.0);
+                let life = js::min(r.range(0.25, 0.4), END - t);
+                let col = r.pick(&[g[7], g[6]]);
+                self.ps.spawn(P::STAR, SX + js::cos(an) * 6.0, SY + js::sin(an) * 6.0, js::cos(an) * sp, js::sin(an) * sp, life, col, if i % 2 != 0 { 0.6 } else { 1.5 }, 0.0, 0);
+            }
+        }
+        self.ps.update(dt);
+        self.lights.update(dt);
+    }
+
+    fn draw(&mut self, p: &mut Painter, _t: f64, _o: &Opts) {
+        let (g, rb, t) = (&self.g, &self.rb, self.t);
+        let [jx, jy] = shake(t, 2.0, STAMP, 0.18, self.seed, 32.0);
+        // the ribbon unrolls from the middle, and rolls back up at the end
+        let l = L * (if t < ROLL { ease::out_cubic(seg(t, 0.0, OPEN)) } else { 1.0 - ease::in_cubic(seg(t, ROLL, ROLL + 0.26)) });
+        let tails = seg(t, OPEN - 0.02, OPEN + 0.12) * (if t < ROLL { 1.0 } else { 0.0 });
+        let sh = seg(t, 1.2, 1.5);
+        let shine = if sh > 0.0 && sh < 1.0 { Some(-L - 10.0 + (2.0 * L + 20.0) * sh) } else { None };
+        ribbon(p, rb, g, l, ease::out_back_s(tails, 2.0), t);
+        if let Some(shine) = shine {
+            let mut y = -BH + 1.0;
+            while y < BH {
+                let x = shine + (y + BH) * 0.6;
+                if x.abs() < l - 2.0 {
+                    p.px(x, y, rb[6]);
+                    p.px(x + 1.0, y, rb[5]);
+                }
+                y += 1.0;
+            }
+        }
+        // the words type on, each letter popping in white, clipped by the ribbon as it rolls away
+        let mut items = Vec::new();
+        for (i, lt) in self.glyphs.iter().enumerate() {
+            let u = t - (TYPE + i as f64 * STEP);
+            let x = self.tx + lt.x * TS + jx;
+            if u < 0.0 || (x + lt.w).abs() > l - 3.0 {
+                continue;
+            }
+            let s = if u < 0.035 { 2.6 } else { TS };
+            items.push(WordItem {
+                g: lt.g.unwrap(),
+                x: x - ((s - TS) * lt.w) / 2.0,
+                y: TY + jy - ((s - TS) * 5.0) / 2.0,
+                sx: s,
+                sy: s,
+                a: 1.0,
+                flash: if u < 0.07 { 1.0 } else { 0.0 },
+                slant: 0.0,
+            });
+        }
+        draw_word(p, &items, &WordStyle { fill: vec![g[4], g[5], g[6], g[7]], edge: Some(WHITE), under: Some(g[3]), outline: rb[0], shadow: rb[1], ..WordStyle::default() });
+        // the seal: drops in big and faint, stamps with a squash and a flash, ticks, pops at the end
+        let dk = seg(t, STAMP - 0.12, STAMP);
+        let pk = t - POPSEAL;
+        if dk > 0.0 && pk < 0.08 {
+            let fall = 1.0 - ease::in_quad(dk);
+            let sq = js::exp(-(t - STAMP) * 30.0) * (if t >= STAMP { 1.0 } else { 0.0 });
+            let s = 1.0 + 0.8 * fall;
+            let mut sx = s * (1.0 + 0.2 * sq);
+            let mut sy = s * (1.0 - 0.2 * sq);
+            if pk > 0.0 {
+                sx = 1.0 + 0.3 * (pk / 0.08);
+                sy = sx;
+            }
+            let white = (STAMP..STAMP + 0.05).contains(&t) || pk > 0.0;
+            if dk < 1.0 {
+                p.ellipse(SX, SY + 12.0, 10.0 * (1.0 - 0.3 * fall), 2.0, rb[0], 0.5 * dk);
+            }
+            seal(p, g, SX + jx, SY - 14.0 * fall + jy, 11.0, sx, sy, white, seg(t, STAMP + 0.08, STAMP + 0.24));
+            p.glow(SX, SY, 22.0, g[5], 0.3 + (if white { 0.4 } else { 0.0 }));
+        }
+        let rk = (t - STAMP) / 0.3;
+        let rr = 12.0 + 13.0 * ease::out_cubic(rk);
+        if rk > 0.0 && rk < 1.0 {
+            p.ellipse(SX, SY, rr * 1.15, rr, if rk < 0.3 { WHITE } else { g[5] }, |d: f64, _: f64| if d > 1.0 - 1.4 / rr { 1.2 - rk } else { 0.0 });
+        }
+        // stars pop round the banner one after another
+        for s in &self.sats {
+            let u = (t - s.t0) / s.dur;
+            if u > 0.0 && u < 1.0 {
+                sparkle(p, s.x, s.y, s.l * js::pow(js::sin(u * PI), 0.7), g[6], g[5], 0.5);
+            }
+        }
+        self.ps.draw(p, None);
+        p.glow(0.0, 0.0, 76.0, g[4], 0.2 * seg(t, 0.2, 0.5) * (1.0 - seg(t, ROLL, ROLL + 0.2)));
+        self.lights.draw(p);
+    }
+}

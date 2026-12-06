@@ -10,7 +10,7 @@ use super::rig::{Pose, PV};
 /// A cue's x or y: a number, or a function of the move's time.
 pub enum CueNum {
     N(f64),
-    F(Box<dyn Fn(f64) -> f64>),
+    F(Box<dyn Fn(f64) -> f64 + Send>),
 }
 impl CueNum {
     fn at(&self, t: f64) -> f64 {
@@ -53,11 +53,11 @@ impl Cue {
         self
     }
     /// x as a function of the move's time.
-    pub fn x_fn(mut self, f: impl Fn(f64) -> f64 + 'static) -> Cue {
+    pub fn x_fn(mut self, f: impl Fn(f64) -> f64 + Send + 'static) -> Cue {
         self.x = Some(CueNum::F(Box::new(f)));
         self
     }
-    pub fn y_fn(mut self, f: impl Fn(f64) -> f64 + 'static) -> Cue {
+    pub fn y_fn(mut self, f: impl Fn(f64) -> f64 + Send + 'static) -> Cue {
         self.y = Some(CueNum::F(Box::new(f)));
         self
     }

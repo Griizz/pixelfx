@@ -1,0 +1,234 @@
+use super::lib_::{halo, ring_fast};
+use pixelfx::core::js;
+use pixelfx::core::*;
+
+pub static EFFECT: Effect = Effect {
+    meta: Meta {
+        name: "Soul drain",
+        desc: "Pale souls are torn loose on the right and dragged down a funnel of streaks into a black crystal vessel, which flares violet as each one lands.",
+        tags: &["shadow", "soul", "drain", "necromancy", "funnel", "directional", "magic", "loop"],
+        size: [208.0, 120.0],
+        origin: [40.0, 110.0],
+        duration: 3.2,
+        loop_: true,
+        fps: 30.0,
+        bg: "ground",
+        // palette: VOID
+        options: r##"{ "palette": ["#06040b", "#150c26", "#2a1150", "#461a84", "#6f2cc0", "#9d5cec", "#cfa6ff", "#f6eaff"], "soul": ["#2c3f66", "#7d9fd0", "#cfe6ff", "#ffffff"], "seed": 8 }"##,
+        ..Meta::DEFAULT
+    },
+    draw: Some(draw),
+    draw_back: Some(draw_back),
+    ..Effect::EMPTY
+};
+
+const VY: f64 = -50.0;
+const D: f64 = 3.2;
+const LINES: usize = 11;
+const SOULS: usize = 4;
+const TRAVEL: f64 = 1.45;
+fn wrap_d(x: f64) -> f64 {
+    ((x % D) + D) % D
+}
+#[derive(Clone, Copy)]
+struct Line {
+    sx: f64,
+    sy: f64,
+    c1x: f64,
+    c1y: f64,
+    c2x: f64,
+    c2y: f64,
+}
+fn line(i: usize) -> Line {
+    let sx = 96.0 + rand!(i, 1) * 64.0;
+    let sy = -88.0 + rand!(i, 2) * 72.0;
+    let bend = (rand!(i, 3) - 0.5) * 50.0;
+    Line { sx, sy, c1x: sx * 0.55, c1y: sy + bend, c2x: 22.0 + rand!(i, 4) * 14.0, c2y: VY + (sy - VY) * 0.25 }
+}
+fn lines() -> Vec<Line> {
+    (0..LINES).map(line).collect()
+}
+// a point along streamline i at u (0 at its start, 1 at the vessel), cubic bezier
+fn along(l: &Line, u: f64) -> [f64; 2] {
+    let v = 1.0 - u;
+    let a = v * v * v;
+    let b = 3.0 * v * v * u;
+    let c = 3.0 * v * u * u;
+    let d = u * u * u;
+    [a * l.sx + b * l.c1x + c * l.c2x, a * l.sy + b * l.c1y + c * l.c2y + d * (VY - l.sy) + d * l.sy]
+}
+struct Soul {
+    born: f64,
+    line: usize,
+}
+fn soul(j: usize) -> Soul {
+    Soul { born: (j as f64 + 0.15 + rand!(j, 7) * 0.5) * (D / SOULS as f64), line: (rand!(j, 8) * LINES as f64).floor() as usize }
+}
+fn landings(t: f64) -> f64 {
+    let mut f = 0.0;
+    for j in 0..SOULS {
+        let since = wrap_d(t - soul(j).born - TRAVEL);
+        f += js::exp(-since / 0.14) * (if since < 1.0 { 1.0 } else { 0.0 });
+    }
+    js::min(1.4, f)
+}
+
+// the vessel: a black crystal, two facets lit violet from inside, a hard ridge, a heart of stolen light
+fn vessel(p: &mut Painter, c: &[u32], t: f64, f: f64) -> f64 {
+    let y0 = VY + js::sin((TAU * t) / D) * 1.5;
+    let w = 9.0;
+    let up = 14.0;
+    let dn = 12.0;
+    p.shade(-w - 1.0, y0 - up - 1.0, w + 1.0, y0 + dn + 1.0, |x, y, _| {
+        let dy = y - y0;
+        let half = if dy < 0.0 { w * (1.0 + dy / up) } else { w * (1.0 - dy / dn) };
+        if half <= 0.0 || x.abs() > half + 0.6 {
+            return 0;
+        }
+        if x.abs() > half - 0.4 {
+            return if f > 0.5 { c[6] } else { c[1] };
+        }
+        let ridge = (x + dy * 0.12).abs() < 0.6;
+        let heart = x.abs() + (dy - 1.0).abs() < 2.6 + f * 1.5;
+        if heart {
+            return if f > 0.4 { WHITE } else { c[6] };
+        }
+        if ridge {
+            return if f > 0.3 { c[7] } else { c[5] };
+        }
+        if x < 0.0 {
+            return if dy < 0.0 {
+                if f > 0.2 {
+                    c[5]
+                } else {
+                    c[4]
+                }
+            } else {
+                c[3]
+            };
+        }
+        if dy < 0.0 {
+            c[2]
+        } else {
+            c[1]
+        }
+    });
+    p.glow(0.0, y0, 30.0 + 14.0 * f, c[5], 0.5 + 0.5 * f);
+    p.glow(0.0, y0 + 1.0, 8.0, WHITE, 0.25 + 0.6 * f);
+    y0
+}
+
+pub fn draw_back(p: &mut Painter, t: f64, o: &Opts) {
+    let c = fit(&o.ramp("palette"), 8);
+    let ln = lines();
+    p.on(Layer::Base);
+    // the funnel: streamlines bunching into the vessel, dashes running down them, brighter as they close in
+    for (i, l) in ln.iter().enumerate() {
+        let ph = wrap_d(t + i as f64 * 0.37) / D;
+        let mut prev: Option<(f64, f64)> = None;
+        let mut u = 0.0;
+        while u <= 1.0001 {
+            let [x, y] = along(l, u);
+            let dash = (((u * 5.0 - ph * 10.0 + i as f64 * 0.3) % 1.0) + 1.0) % 1.0;
+            if let Some((px, py)) = prev {
+                p.line(px, py, x, y, if u > 0.6 { c[3] } else { c[2] }, 0.4 + 0.6 * u);
+            }
+            if dash < 0.18 {
+                p.px(x, y, if u > 0.7 { c[7] } else if u > 0.35 { c[6] } else { c[5] });
+            }
+            prev = Some((x, y));
+            u += 0.01;
+        }
+    }
+    p.glow(10.0, VY, 40.0, c[4], 0.22);
+}
+
+pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
+    let c = fit(&o.ramp("palette"), 8);
+    let s = fit(&o.ramp("soul"), 4);
+    let f = landings(t);
+    let seed = o.num("seed");
+    let ln = lines();
+    // where the souls are torn from: a faint pale haze out on the right
+    cycle(t, D, 10, seed, |r: &Rng| r.range(0.8, 1.3), |age, lf, r, _| {
+        let x = r.range(100.0, 150.0);
+        let y = r.range(-80.0, -20.0) - age * 18.0;
+        let u = age / lf;
+        p.dot(x, y, s[2], (1.0 - u) * 0.8);
+        p.glow(x, y, 4.0, s[1], 0.2 * (1.0 - u));
+    });
+    // streaks racing down the funnel, faster as they close on the vessel, white at the head
+    cycle(t, D, 22, seed + 1.0, |r: &Rng| r.range(0.4, 0.7), |age, lf, r, _| {
+        let l = &ln[(r.next() * LINES as f64).floor() as usize];
+        let u0 = r.range(0.15, 0.5);
+        let q = u0 + (1.0 - u0) * js::pow(age / lf, 2.2);
+        let q2 = u0 + (1.0 - u0) * js::pow(js::max(0.0, age - 0.06) / lf, 2.2);
+        let [x, y] = along(l, q);
+        let [tx, ty] = along(l, q2);
+        let (c6, c4) = (c[6], c[4]);
+        p.line(tx, ty, x, y, |v: f64| if v > 0.7 { WHITE } else if v > 0.35 { c6 } else { c4 }, 1.0);
+        p.glow(x, y, 4.0, c[6], 0.35);
+    });
+    let y0 = vessel(p, &c, t, f);
+    // motes circling the vessel, in front and behind it
+    for k in 0..6 {
+        let a = (TAU * (2.0 * t)) / D + (k as f64 * TAU) / 6.0;
+        let ex = js::cos(a) * 15.0;
+        let ey = js::sin(a) * 5.0 - 2.0;
+        let z = js::sin(a);
+        p.px(ex, y0 + ey, if z > 0.0 { c[7] } else { c[4] });
+        if z > 0.0 {
+            p.glow(ex, y0 + ey, 4.0, c[6], 0.35);
+        }
+    }
+    // the souls
+    for j in 0..SOULS {
+        let so = soul(j);
+        let age = wrap_d(t - so.born);
+        if age > TRAVEL {
+            continue;
+        }
+        let l = &ln[so.line];
+        let u = js::pow(age / TRAVEL, 1.8);
+        let [x, y] = along(l, u);
+        if age < 0.18 {
+            let k = 1.0 - age / 0.18;
+            ring_fast(p, l.sx, l.sy, 3.0 + 9.0 * (1.0 - k), 1.0, if k > 0.5 { s[2] } else { s[1] }, 1.0);
+            p.glow(l.sx, l.sy, 12.0, s[1], 0.5 * k);
+        }
+        // the tail: a wavering wisp, pale near the head, thinning to violet
+        let mut k = 14;
+        while k >= 1 {
+            let kf = k as f64;
+            let uu = js::pow(js::max(0.0, age - kf * 0.03) / TRAVEL, 1.8);
+            let [tx, ty] = along(l, uu);
+            let w = js::sin(t * 12.0 + kf * 0.8 + j as f64) * kf * 0.16;
+            let r = js::max(0.5, 2.6 - kf * 0.17);
+            p.disc(tx, ty + w, r, if k < 4 { s[2] } else if k < 9 { s[1] } else { c[5] }, 0.75 * (1.0 - kf / 15.0));
+            k -= 1;
+        }
+        // the head
+        let near = smooth(0.82, 1.0, u);
+        let hr = 3.4 - near * 1.6;
+        p.circle(x, y, hr + 0.8, s[1], 1.0);
+        p.circle(x, y, hr, s[2], 1.0);
+        p.px(x - 1.0, y - 2.0, s[3]);
+        p.px(x - 2.0, y - 1.0, s[3]);
+        if near < 0.5 {
+            p.px(x - 1.5, y, s[0]);
+            p.px(x + 1.5, y, s[0]);
+            p.px(x, y + 1.6, s[0]);
+            p.px(x, y + 2.4, s[0]);
+        }
+        p.glow(x, y, 10.0, s[1], 0.5);
+    }
+    // each landing: a flash in the heart, a ring off the crystal, a glint
+    for j in 0..SOULS {
+        let since = wrap_d(t - soul(j).born - TRAVEL);
+        if since < 0.3 {
+            let k = since / 0.3;
+            ring_fast(p, 0.0, y0, 6.0 + 18.0 * ease::out_cubic(k), js::max(1.0, 2.0 * (1.0 - k)), if k < 0.4 { c[7] } else if k < 0.7 { c[5] } else { c[3] }, 1.0);
+        }
+    }
+    halo(p, 0.0, y0, 4.0, 22.0, c[6], 0.25 * f);
+}

@@ -4,14 +4,25 @@ use super::act::Act;
 use super::actor::{stock_actor, Actor};
 use super::color::{fit, hex, to_hex};
 use super::js::{self, Json};
-use super::math::clamp01;
+use super::math::{clamp01, Rect};
 use super::painter::{Layer, Pass, Painter};
+
+/// An optional hook run on each finished colour layer of a baked frame: the layer, its RGBA8 bytes, width,
+/// height. A game uses it to snap colours to its palette; the baker never runs it on Light.
+pub type PostPaint = std::sync::Arc<dyn Fn(Layer, &mut [u8], u32, u32) + Send + Sync>;
+
+/// The id of an actor shape the game registered; looks that wrap a body hash the shape by this id.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct ShapeId(pub u32);
 
 /// A frame: w x h pixels whose top-left sits at (ox, oy) in world space. `color` holds opaque pixels,
 /// `light` additive glow; `composite()` puts them together.
 ///
 /// A split frame (`create_split_frame`) keeps a colour buffer per `Layer::COLORS`: `color` is the one being
 /// painted, the others wait in `split.parked`. `on` swaps them.
+///
+/// Every buffer keeps the box it was written in since the last `clear_frame` (`drawn_box`): the painter
+/// grows it, and code writing `color` or `light` directly calls `mark` or `mark_all`.
 #[derive(Clone, Debug)]
 pub struct Frame {
     pub w: usize,
@@ -21,38 +32,125 @@ pub struct Frame {
     pub color: Vec<u32>,
     pub light: Vec<u32>,
     split: Option<Split>,
+    color_box: Dirty,
+    light_box: Dirty,
 }
 
 /// The colour layers not being painted, indexed as `Layer::COLORS`; the slot of the one on is empty.
 #[derive(Clone, Debug)]
 struct Split {
     parked: [Vec<u32>; 3],
+    boxes: [Dirty; 3],
     on: usize,
+}
+
+/// The box a buffer was written in, in frame pixels, both corners inside; empty when a far corner is before its
+/// near one.
+#[derive(Clone, Copy, Debug)]
+struct Dirty {
+    x0: i32,
+    y0: i32,
+    x1: i32,
+    y1: i32,
+}
+
+impl Dirty {
+    const EMPTY: Dirty = Dirty { x0: i32::MAX, y0: i32::MAX, x1: i32::MIN, y1: i32::MIN };
+
+    #[inline]
+    fn grow(&mut self, x0: i32, y0: i32, x1: i32, y1: i32) {
+        self.x0 = self.x0.min(x0);
+        self.y0 = self.y0.min(y0);
+        self.x1 = self.x1.max(x1);
+        self.y1 = self.y1.max(y1);
+    }
+
+    fn rect(self) -> Option<Rect> {
+        (self.x0 <= self.x1 && self.y0 <= self.y1).then(|| Rect { x: self.x0, y: self.y0, w: self.x1 - self.x0 + 1, h: self.y1 - self.y0 + 1 })
+    }
+
+    /// Zero the box in `buf` (rows `w` wide) and forget it.
+    fn clear(&mut self, buf: &mut [u32], w: usize) {
+        if let Some(r) = self.rect() {
+            let (x0, x1) = (r.x as usize, (r.x + r.w) as usize);
+            for y in r.y as usize..(r.y + r.h) as usize {
+                buf[y * w + x0..y * w + x1].fill(0);
+            }
+        }
+        *self = Dirty::EMPTY;
+    }
 }
 
 /// `createFrame(w, h, ox, oy)`
 pub fn create_frame(w: usize, h: usize, ox: i32, oy: i32) -> Frame {
-    Frame { w, h, ox, oy, color: vec![0; w * h], light: vec![0; w * h], split: None }
+    Frame { w, h, ox, oy, color: vec![0; w * h], light: vec![0; w * h], split: None, color_box: Dirty::EMPTY, light_box: Dirty::EMPTY }
 }
 /// A frame with a colour buffer per layer, painting Base.
 pub fn create_split_frame(w: usize, h: usize, ox: i32, oy: i32) -> Frame {
     let n = w * h;
-    let split = Split { parked: [vec![0; n], Vec::new(), vec![0; n]], on: 1 };
-    Frame { w, h, ox, oy, color: vec![0; n], light: vec![0; n], split: Some(split) }
+    let split = Split { parked: [vec![0; n], Vec::new(), vec![0; n]], boxes: [Dirty::EMPTY; 3], on: 1 };
+    Frame { w, h, ox, oy, color: vec![0; n], light: vec![0; n], split: Some(split), color_box: Dirty::EMPTY, light_box: Dirty::EMPTY }
 }
-/// `clearFrame(f)`
+/// `clearFrame(f)`: zeroes only the box each buffer was written in.
 pub fn clear_frame(f: &mut Frame) -> &mut Frame {
-    f.color.fill(0);
-    f.light.fill(0);
+    let w = f.w;
+    f.color_box.clear(&mut f.color, w);
+    f.light_box.clear(&mut f.light, w);
     if let Some(s) = f.split.as_mut() {
-        for b in &mut s.parked {
-            b.fill(0);
+        for (b, d) in s.parked.iter_mut().zip(&mut s.boxes) {
+            d.clear(b, w);
         }
     }
     f
 }
 
 impl Frame {
+    /// The box of the pixels written on `layer` since the last `clear_frame`, in frame pixels (0..w, 0..h);
+    /// None when nothing was. Back and Front of a frame that isn't split are always None.
+    pub fn drawn_box(&self, layer: Layer) -> Option<Rect> {
+        if layer == Layer::Light {
+            return self.light_box.rect();
+        }
+        match &self.split {
+            Some(s) => {
+                let i = Layer::COLORS.iter().position(|&l| l == layer).unwrap();
+                if i == s.on {
+                    self.color_box.rect()
+                } else {
+                    s.boxes[i].rect()
+                }
+            }
+            None if layer == Layer::Base => self.color_box.rect(),
+            None => None,
+        }
+    }
+    /// Note that the colour being painted and the light may hold pixels in `r` (frame pixels, cut to the frame):
+    /// for code that writes `color` or `light` directly.
+    pub fn mark(&mut self, r: Rect) {
+        let x0 = r.x.max(0);
+        let y0 = r.y.max(0);
+        let x1 = (r.x.saturating_add(r.w) - 1).min(self.w as i32 - 1);
+        let y1 = (r.y.saturating_add(r.h) - 1).min(self.h as i32 - 1);
+        if x0 <= x1 && y0 <= y1 {
+            self.color_box.grow(x0, y0, x1, y1);
+            self.light_box.grow(x0, y0, x1, y1);
+        }
+    }
+    /// Note that the colour being painted and the light may hold pixels anywhere: for code that writes `color` or
+    /// `light` directly where the box isn't known. (Only those two buffers can be written from outside.)
+    pub fn mark_all(&mut self) {
+        self.mark(Rect { x: 0, y: 0, w: self.w as i32, h: self.h as i32 });
+    }
+    /// The painter wrote the colour being painted in the box (`x0`, `y0`)..=(`x1`, `y1`), already inside the frame.
+    #[inline]
+    pub(crate) fn mark_color(&mut self, x0: i32, y0: i32, x1: i32, y1: i32) {
+        self.color_box.grow(x0, y0, x1, y1);
+    }
+    /// The painter wrote the light in the box (`x0`, `y0`)..=(`x1`, `y1`), already inside the frame.
+    #[inline]
+    pub(crate) fn mark_light(&mut self, x0: i32, y0: i32, x1: i32, y1: i32) {
+        self.light_box.grow(x0, y0, x1, y1);
+    }
     pub fn is_split(&self) -> bool {
         self.split.is_some()
     }
@@ -68,7 +166,9 @@ impl Frame {
             return;
         }
         std::mem::swap(&mut self.color, &mut s.parked[s.on]);
+        std::mem::swap(&mut self.color_box, &mut s.boxes[s.on]);
         std::mem::swap(&mut self.color, &mut s.parked[i]);
+        std::mem::swap(&mut self.color_box, &mut s.boxes[i]);
         s.on = i;
     }
     /// A layer's pixels; empty for Back and Front when the frame isn't split.
@@ -234,6 +334,8 @@ impl Opts {
 
 /// An effect's `draw` / `drawBack`: `(p, t, o)`.
 pub type DrawFn = fn(&mut Painter<'_>, f64, &Opts);
+/// Builds a simulation from the options (`create` of an effect module).
+pub type CreateFn = fn(&Opts) -> Box<dyn Sim>;
 
 /// `export const meta`. Unset fields take the defaults `loadEffect` gives (`..Meta::DEFAULT`).
 #[derive(Clone, Copy, Debug)]
@@ -252,8 +354,64 @@ pub struct Meta {
     /// `meta.options` as a JSON object literal (key order kept).
     pub options: &'static str,
     /// The layers it draws on with its default options and any seed (`pixelfx check` tries several), in
-    /// `Layer::ALL` order. A bake also keeps a layer other options make it draw on.
+    /// `Layer::ALL` order. `layers_fn` overrides it for looks whose options change the layers.
     pub layers: &'static [Layer],
+    /// The canvas size, origin and frame count of a look, for effects whose canvas follows their options;
+    /// None keeps the fixed `size`, `origin` and the frame count of `duration` and `fps`.
+    pub geometry: Option<fn(&Opts) -> Geometry>,
+    /// The layers a look draws on, in `Layer::ALL` order, when its options change them; None uses `layers`.
+    pub layers_fn: Option<fn(&Opts) -> &'static [Layer]>,
+    /// How finely each option is rounded into a look. Unlisted numbers round to whole units, ramps to 8 levels.
+    pub steps: &'static [(&'static str, Step)],
+    /// The placement modes it supports.
+    pub placements: Placements,
+    /// Whether it may be drawn at any angle, not only quarter turns.
+    pub free_angle: bool,
+    /// How many random versions (seeds) one look has.
+    pub variants: u8,
+}
+
+/// A look's canvas: size and origin as in `Meta`, and how many frames it bakes.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Geometry {
+    pub size: [f64; 2],
+    pub origin: [f64; 2],
+    pub frames: usize,
+}
+
+/// How one option is rounded into a look.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Step {
+    /// A number, rounded to whole multiples of this.
+    Num(f64),
+    /// A colour ramp, each colour rounded to this many levels per channel.
+    Ramp(u8),
+}
+
+/// A set of placement modes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct Placements(u8);
+
+impl Placements {
+    /// One frame at a pivot.
+    pub const FRAME: Placements = Placements(1);
+    /// A horizontally seamless frame tiled along a line.
+    pub const STRIP: Placements = Placements(2);
+    /// Both sets together.
+    pub const fn union(self, other: Placements) -> Placements {
+        Placements(self.0 | other.0)
+    }
+    /// Whether every mode of `other` is in the set.
+    pub const fn contains(self, other: Placements) -> bool {
+        self.0 & other.0 == other.0
+    }
+}
+
+impl std::ops::BitOr for Placements {
+    type Output = Placements;
+    fn bitor(self, other: Placements) -> Placements {
+        self.union(other)
+    }
 }
 
 impl Meta {
@@ -271,15 +429,26 @@ impl Meta {
         actor: 0,
         options: "{}",
         layers: &[Layer::Base, Layer::Light],
+        geometry: None,
+        layers_fn: None,
+        steps: &[],
+        placements: Placements::FRAME,
+        free_angle: false,
+        variants: 1,
     };
     /// `meta.options`, parsed.
     pub fn options(&self) -> Json {
         js::json_parse(self.options).unwrap_or_else(|e| panic!("{}: bad meta.options JSON: {e}", self.name))
     }
+    /// The layers a look with these options draws on: `layers_fn`'s, else `layers` (both in `Layer::ALL` order,
+    /// which `pixelfx check` verifies for the default options).
+    pub fn layers_for(&self, o: &Opts) -> &'static [Layer] {
+        self.layers_fn.map_or(self.layers, |f| f(o))
+    }
 }
 
-/// A simulation: what `export function create(o)` returns.
-pub trait Sim {
+/// A simulation: what `export function create(o)` returns. `Send`, so a bake can run on a worker thread.
+pub trait Sim: Send {
     /// `update(dt, o)`; createFx calls it in steps of at most 1/120 s.
     fn update(&mut self, _dt: f64, _o: &Opts) {}
     /// `draw(p, t, o)`
@@ -296,7 +465,7 @@ pub struct Effect {
     pub meta: Meta,
     pub draw: Option<DrawFn>,
     pub draw_back: Option<DrawFn>,
-    pub create: Option<fn(&Opts) -> Box<dyn Sim>>,
+    pub create: Option<CreateFn>,
     /// `export const act`, built on demand.
     pub act: Option<fn() -> Act>,
     /// `export function actorAlpha(t, o)`
@@ -370,9 +539,20 @@ pub fn create_fx(effect: &'static Effect, o: &Opts) -> FxInstance {
     FxInstance { effect, meta, options, sim, t: 0.0, stop_at: f64::INFINITY }
 }
 
+// A bake moves its instance to a worker thread.
+const _: fn() = || {
+    fn send<T: Send>() {}
+    send::<FxInstance>();
+};
+
 impl FxInstance {
     pub fn t(&self) -> f64 {
         self.t
+    }
+    /// Jump to time `t`: only for an instance without a sim, whose frames are a pure function of `t`.
+    pub fn seek(&mut self, t: f64) {
+        debug_assert!(self.sim.is_none(), "{}: seek on a sim effect", self.meta.name);
+        self.t = t;
     }
     pub fn update(&mut self, dt: f64) {
         self.t += dt;
@@ -565,7 +745,7 @@ pub fn layer_rgba(f: &Frame, layer: Layer) -> Vec<u8> {
     if px.is_empty() {
         return out;
     }
-    for (o, &c) in out.chunks_exact_mut(4).zip(px) {
+    for (o, &c) in out.as_chunks_mut::<4>().0.iter_mut().zip(px) {
         if layer == Layer::Light {
             if c & 0xffffff != 0 {
                 o.copy_from_slice(&[c as u8, (c >> 8) as u8, (c >> 16) as u8, 255]);

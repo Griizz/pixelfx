@@ -7,7 +7,7 @@ compatibility: Rust 1.80 or newer (cargo). ffmpeg is optional (GIF and MP4 previ
 
 # pixelfx
 
-Pixel art effects as code. Each effect is one Rust file, `src/fx/<category>/<name>.rs`, that draws into two buffers:
+Pixel art effects as code. Each effect is one Rust file, `crates/pixelfx-effects/src/fx/<category>/<name>.rs`, that draws into two buffers:
 **color** (pixels: opaque, dithered or truly translucent) and **light** (additive glow). No images, so an effect
 can be played live, recolored, mirrored, reseeded and rendered to a sprite sheet for any engine.
 
@@ -18,10 +18,10 @@ make good ones.
 
 ## Before anything
 
-1. Work in a pixelfx checkout. If the working directory has no `src/cli/render.rs`, clone one next to the
+1. Work in a pixelfx checkout. If the working directory has no `crates/pixelfx-effects/src/cli/render.rs`, clone one next to the
    project: `git clone https://github.com/patch-gg/pixelfx`.
-2. Build the tools: `cargo build --release` makes one binary, `target/release/pixelfx` (written `pixelfx` below;
-   `cargo install --path .` puts it on the PATH). Effects are compiled into it: rebuild after every change to one.
+2. Build the tools: `cargo build --release -p pixelfx-effects` makes one binary, `target/release/pixelfx` (written `pixelfx` below;
+   `cargo install --path crates/pixelfx-effects` puts it on the PATH). Effects are compiled into it: rebuild after every change to one.
 3. Check it runs: `pixelfx render fire/torch` writes `records/fire/torch/contact.png`. Open that PNG with your
    image-reading tool. That contact sheet is how you see every effect from now on.
 
@@ -62,7 +62,7 @@ render a recolored version or keep the effect on a dark layer).
 For more at once: `pixelfx render <category> --sheet` does a whole category, `pixelfx sheets` the whole library
 into `sheets/` (both take `--flat`).
 
-**Rust games**: depend on the crate (`pixelfx = { git = "https://github.com/patch-gg/pixelfx" }`) and play effects live.
+**Rust games**: depend on the engine and the effects (`pixelfx = { git = "https://github.com/patch-gg/pixelfx" }` and `pixelfx-effects = { git = "https://github.com/patch-gg/pixelfx" }`) and play effects live.
 
 ```rust
 use pixelfx::core::*;
@@ -71,7 +71,7 @@ let mut frame = create_frame(320, 180, 0, 0);   // the game's pixel resolution; 
 let mut rgba = vec![0u8; 320 * 180 * 4];
 let mut o = Opts::new();
 o.set("x", hero.x).set("y", hero.y).set("flip", hero.facing < 0.0);
-let mut fx = create_fx(pixelfx::fx::get("ice/frost-nova").unwrap(), &o);
+let mut fx = create_fx(pixelfx_effects::fx::get("ice/frost-nova").unwrap(), &o);
 
 // every tick
 fx.update(dt);
@@ -117,7 +117,7 @@ up, when to freeze, how the target reacts. Use it whichever way the game is buil
   with `t` and `freeze`). Play the character's attack animation `windup` seconds before the effect, and at each hit stop updating
   everything, effect and characters both, for `freeze` seconds. Host-side hit-stop works on any effect, with or without an act.
 
-`src/fx/moves/` has whole attacks chained from the effects, wind-up to recovery: start there when someone asks for a move, not an effect.
+`crates/pixelfx-effects/src/fx/moves/` has whole attacks chained from the effects, wind-up to recovery: start there when someone asks for a move, not an effect.
 
 ## 3. Make a new one
 
@@ -134,7 +134,7 @@ the toolkit, the painter API and the quality bar. Then:
    the closest of [Hugo Duprez's effects](https://www.spritefusion.com/pixel-art-vfx) too: they are the quality bar.
    If his has more detail, light or life at the same size on screen, yours isn't done.
 3. **Draft.** `pixelfx new <category>/<name>` (add `--loop` for a loop) writes a working file and registers it in
-   `src/fx/index.rs`; `cargo build --release` after each edit. When the direction is open, make 3 to 5 genuinely
+   `crates/pixelfx-effects/src/fx/index.rs`; `cargo build --release -p pixelfx-effects` after each edit. When the direction is open, make 3 to 5 genuinely
    different drafts (`pixelfx new <category>/<name>-a` .. `-e`), render them all (`pixelfx render "<category>/<name>-*"`,
    or side by side with `pixelfx compare "<category>/<name>-*"`) and look at every contact sheet before choosing. Show
    the user the strongest two or three if they're around (`--gif` makes animations to share).

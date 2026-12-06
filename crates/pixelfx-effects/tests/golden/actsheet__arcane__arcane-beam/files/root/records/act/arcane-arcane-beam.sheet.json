@@ -1,0 +1,2213 @@
+{
+ "frames": [
+  {
+   "filename": "arcane-beam 0",
+   "frame": {
+    "x": 0,
+    "y": 0,
+    "w": 276,
+    "h": 112
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 276,
+    "h": 112
+   },
+   "sourceSize": {
+    "w": 276,
+    "h": 112
+   },
+   "duration": 33
+  },
+  {
+   "filename": "arcane-beam 1",
+   "frame": {
+    "x": 276,
+    "y": 0,
+    "w": 276,
+    "h": 112
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 276,
+    "h": 112
+   },
+   "sourceSize": {
+    "w": 276,
+    "h": 112
+   },
+   "duration": 33
+  },
+  {
+   "filename": "arcane-beam 2",
+   "frame": {
+    "x": 552,
+    "y": 0,
+    "w": 276,
+    "h": 112
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 276,
+    "h": 112
+   },
+   "sourceSize": {
+    "w": 276,
+    "h": 112
+   },
+   "duration": 33
+  },
+  {
+   "filename": "arcane-beam 3",
+   "frame": {
+    "x": 828,
+    "y": 0,
+    "w": 276,
+    "h": 112
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 276,
+    "h": 112
+   },
+   "sourceSize": {
+    "w": 276,
+    "h": 112
+   },
+   "duration": 33
+  },
+  {
+   "filename": "arcane-beam 4",
+   "frame": {
+    "x": 1104,
+    "y": 0,
+    "w": 276,
+    "h": 112
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 276,
+    "h": 112
+   },
+   "sourceSize": {
+    "w": 276,
+    "h": 112
+   },
+   "duration": 33
+  },
+  {
+   "filename": "arcane-beam 5",
+   "frame": {
+    "x": 1380,
+    "y": 0,
+    "w": 276,
+    "h": 112
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 276,
+    "h": 112
+   },
+   "sourceSize": {
+    "w": 276,
+    "h": 112
+   },
+   "duration": 33
+  },
+  {
+   "filename": "arcane-beam 6",
+   "frame": {
+    "x": 1656,
+    "y": 0,
+    "w": 276,
+    "h": 112
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 276,
+    "h": 112
+   },
+   "sourceSize": {
+    "w": 276,
+    "h": 112
+   },
+   "duration": 33
+  },
+  {
+   "filename": "arcane-beam 7",
+   "frame": {
+    "x": 0,
+    "y": 112,
+    "w": 276,
+    "h": 112
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 276,
+    "h": 112
+   },
+   "sourceSize": {
+    "w": 276,
+    "h": 112
+   },
+   "duration": 33
+  },
+  {
+   "filename": "arcane-beam 8",
+   "frame": {
+    "x": 276,
+    "y": 112,
+    "w": 276,
+    "h": 112
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 276,
+    "h": 112
+   },
+   "sourceSize": {
+    "w": 276,
+    "h": 112
+   },
+   "duration": 33
+  },
+  {
+   "filename": "arcane-beam 9",
+   "frame": {
+    "x": 552,
+    "y": 112,
+    "w": 276,
+    "h": 112
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 276,
+    "h": 112
+   },
+   "sourceSize": {
+    "w": 276,
+    "h": 112
+   },
+   "duration": 33
+  },
+  {
+   "filename": "arcane-beam 10",
+   "frame": {
+    "x": 828,
+    "y": 112,
+    "w": 276,
+    "h": 112
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 276,
+    "h": 112
+   },
+   "sourceSize": {
+    "w": 276,
+    "h": 112
+   },
+   "duration": 33
+  },
+  {
+   "filename": "arcane-beam 11",
+   "frame": {
+    "x": 1104,
+    "y": 112,
+    "w": 276,
+    "h": 112
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 276,
+    "h": 112
+   },
+   "sourceSize": {
+    "w": 276,
+    "h": 112
+   },
+   "duration": 33
+  },
+  {
+   "filename": "arcane-beam 12",
+   "frame": {
+    "x": 1380,
+    "y": 112,
+    "w": 276,
+    "h": 112
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 276,
+    "h": 112
+   },
+   "sourceSize": {
+    "w": 276,
+    "h": 112
+   },
+   "duration": 33
+  },
+  {
+   "filename": "arcane-beam 13",
+   "frame": {
+    "x": 1656,
+    "y": 112,
+    "w": 276,
+    "h": 112
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 276,
+    "h": 112
+   },
+   "sourceSize": {
+    "w": 276,
+    "h": 112
+   },
+   "duration": 33
+  },
+  {
+   "filename": "arcane-beam 14",
+   "frame": {
+    "x": 0,
+    "y": 224,
+    "w": 276,
+    "h": 112
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 276,
+    "h": 112
+   },
+   "sourceSize": {
+    "w": 276,
+    "h": 112
+   },
+   "duration": 33
+  },
+  {
+   "filename": "arcane-beam 15",
+   "frame": {
+    "x": 276,
+    "y": 224,
+    "w": 276,
+    "h": 112
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 276,
+    "h": 112
+   },
+   "sourceSize": {
+    "w": 276,
+    "h": 112
+   },
+   "duration": 33
+  },
+  {
+   "filename": "arcane-beam 16",
+   "frame": {
+    "x": 552,
+    "y": 224,
+    "w": 276,
+    "h": 112
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 276,
+    "h": 112
+   },
+   "sourceSize": {
+    "w": 276,
+    "h": 112
+   },
+   "duration": 33
+  },
+  {
+   "filename": "arcane-beam 17",
+   "frame": {
+    "x": 828,
+    "y": 224,
+    "w": 276,
+    "h": 112
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 276,
+    "h": 112
+   },
+   "sourceSize": {
+    "w": 276,
+    "h": 112
+   },
+   "duration": 33
+  },
+  {
+   "filename": "arcane-beam 18",
+   "frame": {
+    "x": 1104,
+    "y": 224,
+    "w": 276,
+    "h": 112
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 276,
+    "h": 112
+   },
+   "sourceSize": {
+    "w": 276,
+    "h": 112
+   },
+   "duration": 33
+  },
+  {
+   "filename": "arcane-beam 19",
+   "frame": {
+    "x": 1380,
+    "y": 224,
+    "w": 276,
+    "h": 112
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 276,
+    "h": 112
+   },
+   "sourceSize": {
+    "w": 276,
+    "h": 112
+   },
+   "duration": 33
+  },
+  {
+   "filename": "arcane-beam 20",
+   "frame": {
+    "x": 1656,
+    "y": 224,
+    "w": 276,
+    "h": 112
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 276,
+    "h": 112
+   },
+   "sourceSize": {
+    "w": 276,
+    "h": 112
+   },
+   "duration": 33
+  },
+  {
+   "filename": "arcane-beam 21",
+   "frame": {
+    "x": 0,
+    "y": 336,
+    "w": 276,
+    "h": 112
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 276,
+    "h": 112
+   },
+   "sourceSize": {
+    "w": 276,
+    "h": 112
+   },
+   "duration": 33
+  },
+  {
+   "filename": "arcane-beam 22",
+   "frame": {
+    "x": 276,
+    "y": 336,
+    "w": 276,
+    "h": 112
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 276,
+    "h": 112
+   },
+   "sourceSize": {
+    "w": 276,
+    "h": 112
+   },
+   "duration": 33
+  },
+  {
+   "filename": "arcane-beam 23",
+   "frame": {
+    "x": 552,
+    "y": 336,
+    "w": 276,
+    "h": 112
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 276,
+    "h": 112
+   },
+   "sourceSize": {
+    "w": 276,
+    "h": 112
+   },
+   "duration": 33
+  },
+  {
+   "filename": "arcane-beam 24",
+   "frame": {
+    "x": 828,
+    "y": 336,
+    "w": 276,
+    "h": 112
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 276,
+    "h": 112
+   },
+   "sourceSize": {
+    "w": 276,
+    "h": 112
+   },
+   "duration": 33
+  },
+  {
+   "filename": "arcane-beam 25",
+   "frame": {
+    "x": 1104,
+    "y": 336,
+    "w": 276,
+    "h": 112
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 276,
+    "h": 112
+   },
+   "sourceSize": {
+    "w": 276,
+    "h": 112
+   },
+   "duration": 33
+  },
+  {
+   "filename": "arcane-beam 26",
+   "frame": {
+    "x": 1380,
+    "y": 336,
+    "w": 276,
+    "h": 112
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 276,
+    "h": 112
+   },
+   "sourceSize": {
+    "w": 276,
+    "h": 112
+   },
+   "duration": 33
+  },
+  {
+   "filename": "arcane-beam 27",
+   "frame": {
+    "x": 1656,
+    "y": 336,
+    "w": 276,
+    "h": 112
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 276,
+    "h": 112
+   },
+   "sourceSize": {
+    "w": 276,
+    "h": 112
+   },
+   "duration": 33
+  },
+  {
+   "filename": "arcane-beam 28",
+   "frame": {
+    "x": 0,
+    "y": 448,
+    "w": 276,
+    "h": 112
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 276,
+    "h": 112
+   },
+   "sourceSize": {
+    "w": 276,
+    "h": 112
+   },
+   "duration": 33
+  },
+  {
+   "filename": "arcane-beam 29",
+   "frame": {
+    "x": 276,
+    "y": 448,
+    "w": 276,
+    "h": 112
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 276,
+    "h": 112
+   },
+   "sourceSize": {
+    "w": 276,
+    "h": 112
+   },
+   "duration": 33
+  },
+  {
+   "filename": "arcane-beam 30",
+   "frame": {
+    "x": 552,
+    "y": 448,
+    "w": 276,
+    "h": 112
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 276,
+    "h": 112
+   },
+   "sourceSize": {
+    "w": 276,
+    "h": 112
+   },
+   "duration": 33
+  },
+  {
+   "filename": "arcane-beam 31",
+   "frame": {
+    "x": 828,
+    "y": 448,
+    "w": 276,
+    "h": 112
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 276,
+    "h": 112
+   },
+   "sourceSize": {
+    "w": 276,
+    "h": 112
+   },
+   "duration": 33
+  },
+  {
+   "filename": "arcane-beam 32",
+   "frame": {
+    "x": 1104,
+    "y": 448,
+    "w": 276,
+    "h": 112
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 276,
+    "h": 112
+   },
+   "sourceSize": {
+    "w": 276,
+    "h": 112
+   },
+   "duration": 33
+  },
+  {
+   "filename": "arcane-beam 33",
+   "frame": {
+    "x": 1380,
+    "y": 448,
+    "w": 276,
+    "h": 112
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 276,
+    "h": 112
+   },
+   "sourceSize": {
+    "w": 276,
+    "h": 112
+   },
+   "duration": 33
+  },
+  {
+   "filename": "arcane-beam 34",
+   "frame": {
+    "x": 1656,
+    "y": 448,
+    "w": 276,
+    "h": 112
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 276,
+    "h": 112
+   },
+   "sourceSize": {
+    "w": 276,
+    "h": 112
+   },
+   "duration": 33
+  },
+  {
+   "filename": "arcane-beam 35",
+   "frame": {
+    "x": 0,
+    "y": 560,
+    "w": 276,
+    "h": 112
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 276,
+    "h": 112
+   },
+   "sourceSize": {
+    "w": 276,
+    "h": 112
+   },
+   "duration": 33
+  },
+  {
+   "filename": "arcane-beam 36",
+   "frame": {
+    "x": 276,
+    "y": 560,
+    "w": 276,
+    "h": 112
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 276,
+    "h": 112
+   },
+   "sourceSize": {
+    "w": 276,
+    "h": 112
+   },
+   "duration": 33
+  },
+  {
+   "filename": "arcane-beam 37",
+   "frame": {
+    "x": 552,
+    "y": 560,
+    "w": 276,
+    "h": 112
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 276,
+    "h": 112
+   },
+   "sourceSize": {
+    "w": 276,
+    "h": 112
+   },
+   "duration": 33
+  },
+  {
+   "filename": "arcane-beam 38",
+   "frame": {
+    "x": 828,
+    "y": 560,
+    "w": 276,
+    "h": 112
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 276,
+    "h": 112
+   },
+   "sourceSize": {
+    "w": 276,
+    "h": 112
+   },
+   "duration": 33
+  },
+  {
+   "filename": "arcane-beam 39",
+   "frame": {
+    "x": 1104,
+    "y": 560,
+    "w": 276,
+    "h": 112
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 276,
+    "h": 112
+   },
+   "sourceSize": {
+    "w": 276,
+    "h": 112
+   },
+   "duration": 33
+  },
+  {
+   "filename": "arcane-beam 40",
+   "frame": {
+    "x": 1380,
+    "y": 560,
+    "w": 276,
+    "h": 112
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 276,
+    "h": 112
+   },
+   "sourceSize": {
+    "w": 276,
+    "h": 112
+   },
+   "duration": 33
+  },
+  {
+   "filename": "arcane-beam 41",
+   "frame": {
+    "x": 1656,
+    "y": 560,
+    "w": 276,
+    "h": 112
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 276,
+    "h": 112
+   },
+   "sourceSize": {
+    "w": 276,
+    "h": 112
+   },
+   "duration": 33
+  },
+  {
+   "filename": "arcane-beam 42",
+   "frame": {
+    "x": 0,
+    "y": 672,
+    "w": 276,
+    "h": 112
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 276,
+    "h": 112
+   },
+   "sourceSize": {
+    "w": 276,
+    "h": 112
+   },
+   "duration": 33
+  },
+  {
+   "filename": "arcane-beam 43",
+   "frame": {
+    "x": 276,
+    "y": 672,
+    "w": 276,
+    "h": 112
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 276,
+    "h": 112
+   },
+   "sourceSize": {
+    "w": 276,
+    "h": 112
+   },
+   "duration": 33
+  },
+  {
+   "filename": "arcane-beam 44",
+   "frame": {
+    "x": 552,
+    "y": 672,
+    "w": 276,
+    "h": 112
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 276,
+    "h": 112
+   },
+   "sourceSize": {
+    "w": 276,
+    "h": 112
+   },
+   "duration": 33
+  },
+  {
+   "filename": "arcane-beam 45",
+   "frame": {
+    "x": 828,
+    "y": 672,
+    "w": 276,
+    "h": 112
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 276,
+    "h": 112
+   },
+   "sourceSize": {
+    "w": 276,
+    "h": 112
+   },
+   "duration": 33
+  },
+  {
+   "filename": "arcane-beam 46",
+   "frame": {
+    "x": 1104,
+    "y": 672,
+    "w": 276,
+    "h": 112
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 276,
+    "h": 112
+   },
+   "sourceSize": {
+    "w": 276,
+    "h": 112
+   },
+   "duration": 33
+  },
+  {
+   "filename": "arcane-beam 47",
+   "frame": {
+    "x": 1380,
+    "y": 672,
+    "w": 276,
+    "h": 112
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 276,
+    "h": 112
+   },
+   "sourceSize": {
+    "w": 276,
+    "h": 112
+   },
+   "duration": 33
+  },
+  {
+   "filename": "arcane-beam 48",
+   "frame": {
+    "x": 1656,
+    "y": 672,
+    "w": 276,
+    "h": 112
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 276,
+    "h": 112
+   },
+   "sourceSize": {
+    "w": 276,
+    "h": 112
+   },
+   "duration": 33
+  },
+  {
+   "filename": "arcane-beam 49",
+   "frame": {
+    "x": 0,
+    "y": 784,
+    "w": 276,
+    "h": 112
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 276,
+    "h": 112
+   },
+   "sourceSize": {
+    "w": 276,
+    "h": 112
+   },
+   "duration": 33
+  },
+  {
+   "filename": "arcane-beam 50",
+   "frame": {
+    "x": 276,
+    "y": 784,
+    "w": 276,
+    "h": 112
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 276,
+    "h": 112
+   },
+   "sourceSize": {
+    "w": 276,
+    "h": 112
+   },
+   "duration": 33
+  },
+  {
+   "filename": "arcane-beam 51",
+   "frame": {
+    "x": 552,
+    "y": 784,
+    "w": 276,
+    "h": 112
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 276,
+    "h": 112
+   },
+   "sourceSize": {
+    "w": 276,
+    "h": 112
+   },
+   "duration": 33
+  },
+  {
+   "filename": "arcane-beam 52",
+   "frame": {
+    "x": 828,
+    "y": 784,
+    "w": 276,
+    "h": 112
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 276,
+    "h": 112
+   },
+   "sourceSize": {
+    "w": 276,
+    "h": 112
+   },
+   "duration": 33
+  },
+  {
+   "filename": "arcane-beam 53",
+   "frame": {
+    "x": 1104,
+    "y": 784,
+    "w": 276,
+    "h": 112
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 276,
+    "h": 112
+   },
+   "sourceSize": {
+    "w": 276,
+    "h": 112
+   },
+   "duration": 33
+  },
+  {
+   "filename": "arcane-beam 54",
+   "frame": {
+    "x": 1380,
+    "y": 784,
+    "w": 276,
+    "h": 112
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 276,
+    "h": 112
+   },
+   "sourceSize": {
+    "w": 276,
+    "h": 112
+   },
+   "duration": 33
+  },
+  {
+   "filename": "arcane-beam 55",
+   "frame": {
+    "x": 1656,
+    "y": 784,
+    "w": 276,
+    "h": 112
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 276,
+    "h": 112
+   },
+   "sourceSize": {
+    "w": 276,
+    "h": 112
+   },
+   "duration": 33
+  },
+  {
+   "filename": "arcane-beam 56",
+   "frame": {
+    "x": 0,
+    "y": 896,
+    "w": 276,
+    "h": 112
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 276,
+    "h": 112
+   },
+   "sourceSize": {
+    "w": 276,
+    "h": 112
+   },
+   "duration": 33
+  },
+  {
+   "filename": "arcane-beam 57",
+   "frame": {
+    "x": 276,
+    "y": 896,
+    "w": 276,
+    "h": 112
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 276,
+    "h": 112
+   },
+   "sourceSize": {
+    "w": 276,
+    "h": 112
+   },
+   "duration": 33
+  },
+  {
+   "filename": "arcane-beam 58",
+   "frame": {
+    "x": 552,
+    "y": 896,
+    "w": 276,
+    "h": 112
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 276,
+    "h": 112
+   },
+   "sourceSize": {
+    "w": 276,
+    "h": 112
+   },
+   "duration": 33
+  },
+  {
+   "filename": "arcane-beam 59",
+   "frame": {
+    "x": 828,
+    "y": 896,
+    "w": 276,
+    "h": 112
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 276,
+    "h": 112
+   },
+   "sourceSize": {
+    "w": 276,
+    "h": 112
+   },
+   "duration": 33
+  },
+  {
+   "filename": "arcane-beam 60",
+   "frame": {
+    "x": 1104,
+    "y": 896,
+    "w": 276,
+    "h": 112
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 276,
+    "h": 112
+   },
+   "sourceSize": {
+    "w": 276,
+    "h": 112
+   },
+   "duration": 33
+  },
+  {
+   "filename": "arcane-beam 61",
+   "frame": {
+    "x": 1380,
+    "y": 896,
+    "w": 276,
+    "h": 112
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 276,
+    "h": 112
+   },
+   "sourceSize": {
+    "w": 276,
+    "h": 112
+   },
+   "duration": 33
+  },
+  {
+   "filename": "arcane-beam 62",
+   "frame": {
+    "x": 1656,
+    "y": 896,
+    "w": 276,
+    "h": 112
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 276,
+    "h": 112
+   },
+   "sourceSize": {
+    "w": 276,
+    "h": 112
+   },
+   "duration": 33
+  },
+  {
+   "filename": "arcane-beam 63",
+   "frame": {
+    "x": 0,
+    "y": 1008,
+    "w": 276,
+    "h": 112
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 276,
+    "h": 112
+   },
+   "sourceSize": {
+    "w": 276,
+    "h": 112
+   },
+   "duration": 33
+  },
+  {
+   "filename": "arcane-beam 64",
+   "frame": {
+    "x": 276,
+    "y": 1008,
+    "w": 276,
+    "h": 112
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 276,
+    "h": 112
+   },
+   "sourceSize": {
+    "w": 276,
+    "h": 112
+   },
+   "duration": 33
+  },
+  {
+   "filename": "arcane-beam 65",
+   "frame": {
+    "x": 552,
+    "y": 1008,
+    "w": 276,
+    "h": 112
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 276,
+    "h": 112
+   },
+   "sourceSize": {
+    "w": 276,
+    "h": 112
+   },
+   "duration": 33
+  },
+  {
+   "filename": "arcane-beam 66",
+   "frame": {
+    "x": 828,
+    "y": 1008,
+    "w": 276,
+    "h": 112
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 276,
+    "h": 112
+   },
+   "sourceSize": {
+    "w": 276,
+    "h": 112
+   },
+   "duration": 33
+  },
+  {
+   "filename": "arcane-beam 67",
+   "frame": {
+    "x": 1104,
+    "y": 1008,
+    "w": 276,
+    "h": 112
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 276,
+    "h": 112
+   },
+   "sourceSize": {
+    "w": 276,
+    "h": 112
+   },
+   "duration": 33
+  },
+  {
+   "filename": "arcane-beam 68",
+   "frame": {
+    "x": 1380,
+    "y": 1008,
+    "w": 276,
+    "h": 112
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 276,
+    "h": 112
+   },
+   "sourceSize": {
+    "w": 276,
+    "h": 112
+   },
+   "duration": 33
+  },
+  {
+   "filename": "arcane-beam 69",
+   "frame": {
+    "x": 1656,
+    "y": 1008,
+    "w": 276,
+    "h": 112
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 276,
+    "h": 112
+   },
+   "sourceSize": {
+    "w": 276,
+    "h": 112
+   },
+   "duration": 33
+  },
+  {
+   "filename": "arcane-beam 70",
+   "frame": {
+    "x": 0,
+    "y": 1120,
+    "w": 276,
+    "h": 112
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 276,
+    "h": 112
+   },
+   "sourceSize": {
+    "w": 276,
+    "h": 112
+   },
+   "duration": 33
+  },
+  {
+   "filename": "arcane-beam 71",
+   "frame": {
+    "x": 276,
+    "y": 1120,
+    "w": 276,
+    "h": 112
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 276,
+    "h": 112
+   },
+   "sourceSize": {
+    "w": 276,
+    "h": 112
+   },
+   "duration": 33
+  },
+  {
+   "filename": "arcane-beam 72",
+   "frame": {
+    "x": 552,
+    "y": 1120,
+    "w": 276,
+    "h": 112
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 276,
+    "h": 112
+   },
+   "sourceSize": {
+    "w": 276,
+    "h": 112
+   },
+   "duration": 33
+  },
+  {
+   "filename": "arcane-beam 73",
+   "frame": {
+    "x": 828,
+    "y": 1120,
+    "w": 276,
+    "h": 112
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 276,
+    "h": 112
+   },
+   "sourceSize": {
+    "w": 276,
+    "h": 112
+   },
+   "duration": 33
+  },
+  {
+   "filename": "arcane-beam 74",
+   "frame": {
+    "x": 1104,
+    "y": 1120,
+    "w": 276,
+    "h": 112
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 276,
+    "h": 112
+   },
+   "sourceSize": {
+    "w": 276,
+    "h": 112
+   },
+   "duration": 33
+  },
+  {
+   "filename": "arcane-beam 75",
+   "frame": {
+    "x": 1380,
+    "y": 1120,
+    "w": 276,
+    "h": 112
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 276,
+    "h": 112
+   },
+   "sourceSize": {
+    "w": 276,
+    "h": 112
+   },
+   "duration": 33
+  },
+  {
+   "filename": "arcane-beam 76",
+   "frame": {
+    "x": 1656,
+    "y": 1120,
+    "w": 276,
+    "h": 112
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 276,
+    "h": 112
+   },
+   "sourceSize": {
+    "w": 276,
+    "h": 112
+   },
+   "duration": 33
+  },
+  {
+   "filename": "arcane-beam 77",
+   "frame": {
+    "x": 0,
+    "y": 1232,
+    "w": 276,
+    "h": 112
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 276,
+    "h": 112
+   },
+   "sourceSize": {
+    "w": 276,
+    "h": 112
+   },
+   "duration": 33
+  },
+  {
+   "filename": "arcane-beam 78",
+   "frame": {
+    "x": 276,
+    "y": 1232,
+    "w": 276,
+    "h": 112
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 276,
+    "h": 112
+   },
+   "sourceSize": {
+    "w": 276,
+    "h": 112
+   },
+   "duration": 33
+  },
+  {
+   "filename": "arcane-beam 79",
+   "frame": {
+    "x": 552,
+    "y": 1232,
+    "w": 276,
+    "h": 112
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 276,
+    "h": 112
+   },
+   "sourceSize": {
+    "w": 276,
+    "h": 112
+   },
+   "duration": 33
+  },
+  {
+   "filename": "arcane-beam 80",
+   "frame": {
+    "x": 828,
+    "y": 1232,
+    "w": 276,
+    "h": 112
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 276,
+    "h": 112
+   },
+   "sourceSize": {
+    "w": 276,
+    "h": 112
+   },
+   "duration": 33
+  },
+  {
+   "filename": "arcane-beam 81",
+   "frame": {
+    "x": 1104,
+    "y": 1232,
+    "w": 276,
+    "h": 112
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 276,
+    "h": 112
+   },
+   "sourceSize": {
+    "w": 276,
+    "h": 112
+   },
+   "duration": 33
+  },
+  {
+   "filename": "arcane-beam 82",
+   "frame": {
+    "x": 1380,
+    "y": 1232,
+    "w": 276,
+    "h": 112
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 276,
+    "h": 112
+   },
+   "sourceSize": {
+    "w": 276,
+    "h": 112
+   },
+   "duration": 33
+  },
+  {
+   "filename": "arcane-beam 83",
+   "frame": {
+    "x": 1656,
+    "y": 1232,
+    "w": 276,
+    "h": 112
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 276,
+    "h": 112
+   },
+   "sourceSize": {
+    "w": 276,
+    "h": 112
+   },
+   "duration": 33
+  },
+  {
+   "filename": "arcane-beam 84",
+   "frame": {
+    "x": 0,
+    "y": 1344,
+    "w": 276,
+    "h": 112
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 276,
+    "h": 112
+   },
+   "sourceSize": {
+    "w": 276,
+    "h": 112
+   },
+   "duration": 33
+  },
+  {
+   "filename": "arcane-beam 85",
+   "frame": {
+    "x": 276,
+    "y": 1344,
+    "w": 276,
+    "h": 112
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 276,
+    "h": 112
+   },
+   "sourceSize": {
+    "w": 276,
+    "h": 112
+   },
+   "duration": 33
+  },
+  {
+   "filename": "arcane-beam 86",
+   "frame": {
+    "x": 552,
+    "y": 1344,
+    "w": 276,
+    "h": 112
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 276,
+    "h": 112
+   },
+   "sourceSize": {
+    "w": 276,
+    "h": 112
+   },
+   "duration": 33
+  },
+  {
+   "filename": "arcane-beam 87",
+   "frame": {
+    "x": 828,
+    "y": 1344,
+    "w": 276,
+    "h": 112
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 276,
+    "h": 112
+   },
+   "sourceSize": {
+    "w": 276,
+    "h": 112
+   },
+   "duration": 33
+  },
+  {
+   "filename": "arcane-beam 88",
+   "frame": {
+    "x": 1104,
+    "y": 1344,
+    "w": 276,
+    "h": 112
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 276,
+    "h": 112
+   },
+   "sourceSize": {
+    "w": 276,
+    "h": 112
+   },
+   "duration": 33
+  },
+  {
+   "filename": "arcane-beam 89",
+   "frame": {
+    "x": 1380,
+    "y": 1344,
+    "w": 276,
+    "h": 112
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 276,
+    "h": 112
+   },
+   "sourceSize": {
+    "w": 276,
+    "h": 112
+   },
+   "duration": 33
+  },
+  {
+   "filename": "arcane-beam 90",
+   "frame": {
+    "x": 1656,
+    "y": 1344,
+    "w": 276,
+    "h": 112
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 276,
+    "h": 112
+   },
+   "sourceSize": {
+    "w": 276,
+    "h": 112
+   },
+   "duration": 33
+  },
+  {
+   "filename": "arcane-beam 91",
+   "frame": {
+    "x": 0,
+    "y": 1456,
+    "w": 276,
+    "h": 112
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 276,
+    "h": 112
+   },
+   "sourceSize": {
+    "w": 276,
+    "h": 112
+   },
+   "duration": 33
+  }
+ ],
+ "meta": {
+  "app": "https://github.com/patch-gg/pixelfx",
+  "version": "1",
+  "image": "arcane-beam.png",
+  "format": "RGBA8888",
+  "size": {
+   "w": 1932,
+   "h": 1568
+  },
+  "scale": "1",
+  "frameTags": [
+   {
+    "name": "arcane-beam",
+    "from": 0,
+    "to": 91,
+    "direction": "forward"
+   }
+  ],
+  "pixelfx": {
+   "id": "arcane/arcane-beam",
+   "name": "Arcane beam",
+   "fps": 30,
+   "loop": true,
+   "frames": 92,
+   "frameSize": [
+    276,
+    112
+   ],
+   "pivot": [
+    32,
+    90
+   ],
+   "columns": 7,
+   "act": {
+    "windup": 0.62,
+    "recovery": 0,
+    "onBody": false,
+    "targets": [
+     186
+    ],
+    "hits": [
+     {
+      "t": 0.1,
+      "freeze": 0,
+      "shake": 0,
+      "amp": 0,
+      "push": 0.5
+     },
+     {
+      "t": 0.7,
+      "freeze": 0,
+      "shake": 0,
+      "amp": 0,
+      "push": 0.5
+     }
+    ],
+    "poses": [
+     {
+      "t": -0.62,
+      "how": "smooth",
+      "pose": {
+       "crouch": 3,
+       "fx": 11,
+       "fy": -21,
+       "bx": 9,
+       "by": -21,
+       "ffx": 7,
+       "fbx": -7,
+       "x": -3
+      }
+     },
+     {
+      "t": -0.3,
+      "how": "smooth",
+      "pose": {
+       "crouch": 4,
+       "fx": 1,
+       "fy": -20,
+       "bx": 4,
+       "by": -22,
+       "ffx": 9,
+       "fbx": -7,
+       "x": -3,
+       "lean": -3
+      }
+     },
+     {
+      "t": -0.04,
+      "how": "smooth",
+      "pose": {
+       "crouch": 5,
+       "fx": 1,
+       "fy": -20,
+       "bx": 4,
+       "by": -22,
+       "ffx": 9,
+       "fbx": -7,
+       "x": -3,
+       "lean": -4
+      }
+     },
+     {
+      "t": 0,
+      "how": "snap",
+      "pose": {
+       "crouch": 3,
+       "fx": 18,
+       "fy": -24,
+       "bx": 13,
+       "by": -20,
+       "ffx": 11,
+       "fbx": -9,
+       "x": -3,
+       "lean": 4,
+       "toeB": true
+      }
+     },
+     {
+      "t": 0.3,
+      "how": "smooth",
+      "pose": {
+       "crouch": 4,
+       "fx": 18,
+       "fy": -24,
+       "bx": 13,
+       "by": -20,
+       "ffx": 11,
+       "fbx": -9,
+       "x": -3,
+       "lean": 4,
+       "toeB": true
+      }
+     },
+     {
+      "t": 0.6,
+      "how": "smooth",
+      "pose": {
+       "crouch": 5,
+       "fx": 18,
+       "fy": -24,
+       "bx": 13,
+       "by": -20,
+       "ffx": 11,
+       "fbx": -9,
+       "x": -3,
+       "lean": 3,
+       "toeB": true
+      }
+     },
+     {
+      "t": 0.9,
+      "how": "smooth",
+      "pose": {
+       "crouch": 4,
+       "fx": 18,
+       "fy": -24,
+       "bx": 13,
+       "by": -20,
+       "ffx": 11,
+       "fbx": -9,
+       "x": -3,
+       "lean": 4,
+       "toeB": true
+      }
+     },
+     {
+      "t": 1.2,
+      "how": "smooth",
+      "pose": {
+       "crouch": 3,
+       "fx": 18,
+       "fy": -24,
+       "bx": 13,
+       "by": -20,
+       "ffx": 11,
+       "fbx": -9,
+       "x": -3,
+       "lean": 4,
+       "toeB": true
+      }
+     }
+    ]
+   }
+  }
+ }
+}

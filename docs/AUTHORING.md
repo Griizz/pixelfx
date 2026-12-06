@@ -1,26 +1,29 @@
 # Writing an effect
 
-An effect is one Rust file, `src/fx/<category>/<name>.rs` (kebab-case), drawing pixel art over time into two
-buffers. It has no images and no dependencies beyond `src/core` (`use crate::core::*;`). It can be played live,
+An effect is one Rust file, `crates/pixelfx-effects/src/fx/<category>/<name>.rs` (kebab-case), drawing pixel art over
+time into two buffers. It has no images and no dependencies beyond the `pixelfx` engine in `src/core`
+(`use pixelfx::core::*;`). It can be played live,
 recolored, mirrored and rendered to a sprite sheet for any engine.
 
 `pixelfx new <category>/<name>` (add `--loop` for a loop) writes a working file and registers it in
-`src/fx/index.rs`. Effects are compiled into the `pixelfx` binary: `cargo build --release` after every change, then
+`crates/pixelfx-effects/src/fx/index.rs`. Effects are compiled into the `pixelfx` binary:
+`cargo build --release -p pixelfx-effects` after every change, then
 render. If you add, rename or delete effect files by hand, `pixelfx index` rewrites the registry from the files on
 disk (run it again after the rebuild to refresh `docs/CATALOG.md` and the README's table).
 
 The quality bar is Sprite Fusion's open-source pixel art VFX by Hugo Duprez
 ([spritefusion.com/pixel-art-vfx](https://www.spritefusion.com/pixel-art-vfx), MIT). Every effect here should hold up
 next to his at the same size on screen: as much detail, as much light, as much life. `src/core/sim.rs` is adapted
-from his code; read the three references written to that bar first: `src/fx/melee/sword-slash.rs`,
-`src/fx/ice/frost-nova.rs`, `src/fx/explosions/small-explosion.rs`.
+from his code; read the three references written to that bar first: `crates/pixelfx-effects/src/fx/melee/sword-slash.rs`,
+`crates/pixelfx-effects/src/fx/ice/frost-nova.rs`, `crates/pixelfx-effects/src/fx/explosions/small-explosion.rs`.
+Effect paths below are relative to `crates/pixelfx-effects/src/fx/`.
 
 ## The module
 
 Every effect exports one `pub static EFFECT` with its meta and whichever functions it has:
 
 ```rust
-use crate::core::*;
+use pixelfx::core::*;
 
 pub static EFFECT: Effect = Effect {
     meta: Meta {
@@ -45,6 +48,19 @@ pub static EFFECT: Effect = Effect {
 `meta.options` is a JSON object as a string: the defaults callers override. Keep everything `pub` that another effect
 might reuse (moves import other effects' `EFFECT` and `act`).
 
+A few more `Meta` fields describe the looks a game can bake. All default through `..Meta::DEFAULT`:
+
+- `geometry: Some(fn(&Opts) -> Geometry)`: the canvas size, origin and frame count of a look, for an effect whose
+  canvas follows its options (a radius, a length). `None` keeps `size`, `origin` and `duration * fps`.
+- `layers_fn: Some(fn(&Opts) -> &'static [Layer])`: the layers a look draws on, when options change them.
+  `meta.layers_for(&opts)` returns its answer, else `layers`.
+- `steps: &[("radius", Step::Num(4.0)), ("palette", Step::Ramp(16))]`: how finely an option is rounded into a look.
+  Unlisted numbers round to whole units, ramps to 8 levels per channel.
+- `placements`: `Placements::FRAME` (one frame at a pivot, the default), `Placements::STRIP` (a horizontally seamless
+  frame tiled along a line), or both with `|`.
+- `free_angle`: true if it may be drawn at any angle, not only quarter turns.
+- `variants`: how many random versions (seeds) one look has (default 1).
+
 ## Layers
 
 A game can draw an effect in four layers: `Back` (marks on the ground or wall: scorch, cracks, stains, pools,
@@ -54,7 +70,9 @@ painted next to that layer; glow and light go to `Light` by themselves. The back
 on `Base`, and `ps.draw` puts vapour, dust, smoke and sparks on `Front`. A helper that switches restores the caller's
 layer (`let was = p.layer(); ... p.on(was);`). Outside a layered bake `p.on` does nothing, so it never changes the one
 sheet. `meta.layers` lists the layers it draws on with its default options and any seed; `pixelfx check` bakes several
-seeds and fails on a layer drawn but not listed. A bake keeps a layer other options draw on, listed or not.
+seeds and fails on a layer drawn but not listed. Drawing on a layer not in `meta.layers_for(&opts)` is an error for
+any options: a bake leaves those pixels out, and `pixelfx render` and `pixelfx sheets` exit 1. Use `layers_fn` when
+options change the layers.
 `pixelfx render <id>` shows the layers in `layers.png`.
 
 ## Two kinds of effect
@@ -97,7 +115,7 @@ impl Sim for SparkPop {
 **Pure** (loops, and shapes that are a function of time: auras, portals, waterfalls, beams, critters).
 `pub fn draw(p: &mut Painter, t: f64, o: &Opts)` (and `draw_back` with the same signature): the frame at `t` from `t`
 alone, so it loops with no seam. Particles that loop come from `cycle`, motion from `fly`, noise from
-`loop_noise`/`tile_fbm`. `src/fx/fire/torch.rs` and `src/fx/holy/blessing.rs` are good pure examples.
+`loop_noise`/`tile_fbm`. `fire/torch.rs` and `holy/blessing.rs` are good pure examples.
 
 ## The contract
 
@@ -177,7 +195,7 @@ pub fn act() -> Act {
   on contact, longer for heavier blows (0.03 to 0.2 s). A follow-through that overshoots. Sword tips and hammer heads that meet the effect's arc.
   Raised hands go behind the head by themselves, so the face stays visible; put wind-ups beside or above the head, not across it.
 
-**Moves** (`src/fx/moves/`) are effects made of effects. `chain` plays other effects as cues; a projectile is an effect whose `x`
+**Moves** (`crates/pixelfx-effects/src/fx/moves/`) are effects made of effects. `chain` plays other effects as cues; a projectile is an effect whose `x`
 is a function of time; `shift_keys` reuses other effects' acts.
 
 ```rust
@@ -281,7 +299,7 @@ your eyes, feed your references.
 1. **Reference first.** Find the closest of [his effects](https://www.spritefusion.com/pixel-art-vfx), look at it, and
    read its source for the choreography and numbers. His code uses world units, 2 per pixel.
 2. **Say it in one line** with the art direction, then draft.
-3. **Render and look**: `cargo build --release`, then `pixelfx render <id> --zoom 3` (contact sheet in
+3. **Render and look**: `cargo build --release -p pixelfx-effects`, then `pixelfx render <id> --zoom 3` (contact sheet in
    `records/<id>/contact.png`; `--all` every frame, `--mp4` motion).
 4. **Benchmark**: put his and yours next to each other at the same height on screen. If his has more detail, light
    or life, yours isn't done.

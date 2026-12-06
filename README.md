@@ -53,12 +53,12 @@ the idea at library scale, with a skill to keep going.
 | **critters** | 12 | bat, bird, butterfly, eyeball, fish school, flying skull… |
 <!-- /catalog -->
 
-Every effect is a file in `src/fx/<category>/<name>.rs`. The [catalog](docs/CATALOG.md) lists them all.
+Every effect is a file in `crates/pixelfx-effects/src/fx/<category>/<name>.rs`. The [catalog](docs/CATALOG.md) lists them all.
 
 ## the tools.
 
-One Rust binary, `pixelfx`. Build it with `cargo build --release` (Rust 1.80 or newer); it lands in
-`target/release/pixelfx`. `cargo install --path .` puts it on your PATH instead. The effects are compiled into it, so
+One Rust binary, `pixelfx`. Build it with `cargo build --release -p pixelfx-effects` (Rust 1.80 or newer); it lands in
+`target/release/pixelfx`. `cargo install --path crates/pixelfx-effects` puts it on your PATH instead. The effects are compiled into it, so
 rebuild (or reinstall) after changing one. ffmpeg is optional, for GIF and MP4 previews.
 
 ## use one.
@@ -86,11 +86,12 @@ pink without touching its code:
 pixelfx render fire/torch --gif --opts '{"palette": ["#102","#215","#43a","#8cf","#cff","#fff"]}'
 ```
 
-**In a Rust game**, use the crate and play effects live:
+**In a Rust game**, use the engine and the effects crates and play effects live:
 
 ```toml
 [dependencies]
 pixelfx = { git = "https://github.com/patch-gg/pixelfx" }
+pixelfx-effects = { git = "https://github.com/patch-gg/pixelfx" }
 ```
 
 ```rust
@@ -100,7 +101,7 @@ let mut frame = create_frame(320, 180, 0, 0);            // your game's pixel re
 let mut rgba = vec![0u8; 320 * 180 * 4];
 let mut o = Opts::new();
 o.set("x", 160.0).set("y", 140.0);                       // also: flip, angle, seed, palette, light...
-let mut fx = create_fx(pixelfx::fx::get("ice/frost-nova").unwrap(), &o);
+let mut fx = create_fx(pixelfx_effects::fx::get("ice/frost-nova").unwrap(), &o);
 
 // every tick
 fx.update(dt);
@@ -208,8 +209,8 @@ or copy `skills/pixelfx` into `~/.claude/skills/`. Then ask for what you want:
 ## make your own.
 
 ```bash
-pixelfx new arcane/my-spell       # src/fx/arcane/my-spell.rs, registered (add --loop for a loop)
-cargo build --release             # effects are compiled in: rebuild after every change
+pixelfx new arcane/my-spell       # crates/pixelfx-effects/src/fx/arcane/my-spell.rs, registered (add --loop for a loop)
+cargo build --release -p pixelfx-effects  # effects are compiled in: rebuild after every change
 pixelfx render arcane/my-spell    # records/arcane/my-spell/contact.png: look at it
 pixelfx check arcane/my-spell     # spills, seams, unseeded randomness, slow frames
 ```

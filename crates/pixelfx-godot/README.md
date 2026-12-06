@@ -1,0 +1,114 @@
+# pixelfx-godot
+
+Plays pixelfx effects in a Godot 4.7 game. Each effect look is baked into sprite sheets on worker threads, uploaded within a per-frame byte budget, and drawn into four layer canvas items your game owns. Painting costs nothing on the main thread.
+
+## Setup
+
+In your gdext crate's `Cargo.toml`:
+
+```toml
+[dependencies]
+godot = { version = "0.5.6", features = ["api-4-7", "experimental-threads"] }
+pixelfx-godot = { git = "https://github.com/Griizz/pixelfx" }
+# Optional: the 244 example effects. Leave it out if you bring your own `&'static Effect`s.
+pixelfx-effects = { git = "https://github.com/Griizz/pixelfx" }
+```
+
+`pixelfx-godot` re-exports the engine crate as `pixelfx_godot::pixelfx`, so `Effect` and `Opts` (`pixelfx_godot::pixelfx::core::{Effect, Opts}`) and `pixelfx_godot::Anchors` for actor shapes need no dependency line of their own. Your own effects are plain `Effect` statics; `pixelfx-godot` does not depend on `pixelfx-effects`.
+
+**`experimental-threads` is required.** Bakes run on worker threads, so the godot crate must be built with this feature. It relaxes gdext's binding thread checks for your whole game build, not only for this library. Cargo unifies features, so `pixelfx-godot` turns it on for you; list it yourself anyway so the requirement is visible.
+
+**`panic = "unwind"` is required.** A panicking effect is contained with `catch_unwind`: that look (and variant) draws nothing and is logged once, and the game keeps running. With `panic = "abort"` in your profile the build fails with `pixelfx-baker contains effect panics with catch_unwind and needs panic = "unwind"`. Hangs, stack overflow and allocation failure are not contained.
+
+## Usage
+
+`FxServer` lives on the main thread (it is not `Send`). Create the four layer parents yourself, place them in your scene and give them their z-index: draw order is yours.
+
+```rust
+use godot::prelude::*;
+use godot::classes::RenderingServer;
+use pixelfx_godot::pixelfx::core::Opts;
+use pixelfx_godot::{FxConfig, FxServer, Placement};
+
+let mut fx = FxServer::new(FxConfig::default());
+
+// Back, Base, Front, Light parents under some canvas item `own`, already z-ordered.
+let mut rs = RenderingServer::singleton();
+let mut parents = [Rid::Invalid; 4];
+for (z, parent) in parents.iter_mut().enumerate() {
+    *parent = rs.canvas_item_create();
+    rs.canvas_item_set_parent(*parent, own);
+    rs.canvas_item_set_z_index(*parent, z as i32 + 1);
+}
+let ground = fx.target_set(parents);
+
+// Only for effects that paint around a body (`meta.actor != 0`): one byte per pixel, non-zero = body.
+let shape = fx.register_shape(&mask, [w, h], [(w / 2) as f32, h as f32], None);
+// let aura = fx.attach(aura_effect, &opts, Some(shape.clone()), ground)?;
+// fx.set_shape(aura, Some(next_frame_shape))?;      // the body changed: same options, new look
+
+let explosion = pixelfx_effects::fx::get("explosions/small-explosion").unwrap();
+let mut opts = Opts::new();
+opts.set("size", 1.2);
+let h = fx.attach(explosion, &opts, None, ground)?;     // pins the look; a miss starts a bake; draws nothing
+opts.set("size", 1.5);
+fx.set_look(h, &opts)?;                                 // set_look and set_shape are the only calls after attach that can bake
+
+let p = fx.spawn(h, Placement::frame(Vector2::new(100.0, 80.0)))?;
+fx.place(p, Placement::frame(Vector2::new(104.0, 80.0)).mirrored())?; // never bakes
+fx.stop(p);                                             // ends a looping play; one-shots end by themselves
+fx.detach(h);                                           // drops the pin; live plays still finish
+
+// Every game frame, in _process:
+fx.tick(delta);
+let s = fx.stats();
+```
+
+`attach(effect, &opts, shape, set)` returns `AttachError::NeedsShape` for an actor effect without a shape, and so does `set_shape(h, None)` on one. `spawn` and `place` return `PlacementError::Unsupported` (a mode the effect does not declare, or `Rotation::Quarter(n)` with `n > 3`), `PlacementError::FreeAngle` (`Rotation::Free`, or a strip whose ends, rounded to whole art px, are neither level nor plumb, on an effect without `meta.free_angle`), and `spawn` on a detached handle returns `PlacementError::StaleHandle`. Otherwise stale handles and play ids are ignored, so you need not track when plays end. `Placement::strip(from, to)` tiles a seamless effect along a horizontal or vertical line (its rotation is the line's; `mirrored()` flips it across the line); `rotated(Rotation)`, `mirrored()` and `modulated(Color)` adjust any placement. Positions round to whole art px (`FxConfig::art_px` canvas units each).
+
+Options are rounded to the effect's steps, so nearby values share one sheet. A look change whose new look is already on screen elsewhere switches at once; otherwise the old look keeps drawing for new spawns while the new one bakes. Plays finish on the look they started with. Frames that are not baked yet are skipped, never waited for.
+
+`set_shape(h, shape)` swaps the body an actor effect paints around and keeps its options, for an enemy whose body frame changes. Each distinct shape is its own look and bake.
+
+### Attachment ownership
+
+Whoever decides an effect's look owns its attachment. A tower whose explosions follow its current element keeps one attachment and spawns a play at each impact; a shot that lands after the tower switched element explodes in the new element. If an explosion must keep the look its bullet was fired with, attach one attachment per bullet when it fires (a handle and a pin, no canvas items), spawn on it at impact, then detach it: the bullet's pin keeps that look resident while it flies.
+
+### Variants
+
+The server keeps one variant counter per effect and rounded look, shared by every attachment with that look. `attach`, `set_look` and `set_shape` take the next variant and bake it; the attachment's first `spawn` uses it and each later `spawn` takes the next one. Variant `v` is the effect painted with seed offset `v`, so repeated plays do not all look identical, and one-spawn attachments still spread across variants.
+
+## Renderer routes
+
+- **Forward+ and Mobile**: the RenderingDevice route. All texture work for a game frame goes to the render thread as one batch, and the main thread never waits for the render thread; uploads stream into a canvas and the finished sheet is copied into pages on the GPU.
+- **Compatibility**: the RenderingServer route, on the main thread. Each frame is its own small texture while baking; the finished sheet's pages (at most 1 MiB each) replace them. Textures are limited to 2048 px per side (the OpenGL ES 3.0 / WebGL 2 minimum), so an effect frame larger than that fails there (logged once, draws nothing).
+
+The route is picked by renderer. `FxConfig::route = Some(Route::Rs)` forces the Compatibility route (for testing); `Some(Route::Rd)` asks for RenderingDevice and falls back with a warning when there is none.
+
+## VRAM budget
+
+Finished sheets are kept under `FxConfig::vram_budget_bytes`, default 512 MiB. Released looks (no attachment shows them, no play uses them) are evicted least-recently-used first; pinned looks are never evicted, so pinned bytes alone may exceed the budget (logged, and visible in stats). Sheets still baking are outside the budget. Change it with:
+
+```rust
+let fx = FxServer::new(FxConfig { vram_budget_bytes: 512 * 1024 * 1024, ..FxConfig::default() });
+```
+
+`FxConfig::baker` (`BakerConfig`) sets the worker count (`workers`, default `max(2, cores / 4)`), `max_open_bakes`, the upload byte cap (`budget`) and an optional `post_paint` hook. Its own `vram_budget_bytes` is replaced by `FxConfig::vram_budget_bytes`.
+
+## Stats
+
+`FxServer::stats()` returns `FxStats`:
+
+- `attachments`, `plays`: live counts.
+- `last_tick_ms`: main-thread time of the last `tick`.
+- `last_batch_ms`: the last upload batch (render thread on RD, main thread on Compatibility); `None` when nothing was uploaded or reported yet.
+- `skipped_frames`, `skipped_short_frames`: sheet frames that were due but never baked in time (all plays, and plays of at most 20 frames).
+- `baker` (`pixelfx_baker::Stats`): `resident_bytes`, `pinned_bytes`, `in_flight_bytes`, `budget_bytes`, `cpu_atlas_bytes`, `open_bakes`, `queue_depth`, `hits`, `misses`, `evictions`, `rebakes_after_eviction`, `failed`, `upload_cap_bytes`, `worst_batch_ms`, `wasted_bakes`, `look_changes`, `route`.
+
+## Shutdown
+
+Dropping `FxServer` frees its canvas items, cancels every bake, waits up to 2 s for the workers to finish the frame they are painting, and frees every texture. A worker stuck in a hung effect is left behind with a warning instead of blocking the game's exit.
+
+## Demo
+
+`demo/` is a Godot project that runs smoke and performance workloads against this crate; see [demo/README.md](./demo/README.md).

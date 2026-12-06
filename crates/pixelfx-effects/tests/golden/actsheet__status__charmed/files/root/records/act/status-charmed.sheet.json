@@ -1,0 +1,3315 @@
+{
+ "frames": [
+  {
+   "filename": "charmed 0",
+   "frame": {
+    "x": 0,
+    "y": 0,
+    "w": 72,
+    "h": 88
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 72,
+    "h": 88
+   },
+   "sourceSize": {
+    "w": 72,
+    "h": 88
+   },
+   "duration": 33
+  },
+  {
+   "filename": "charmed 1",
+   "frame": {
+    "x": 72,
+    "y": 0,
+    "w": 72,
+    "h": 88
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 72,
+    "h": 88
+   },
+   "sourceSize": {
+    "w": 72,
+    "h": 88
+   },
+   "duration": 33
+  },
+  {
+   "filename": "charmed 2",
+   "frame": {
+    "x": 144,
+    "y": 0,
+    "w": 72,
+    "h": 88
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 72,
+    "h": 88
+   },
+   "sourceSize": {
+    "w": 72,
+    "h": 88
+   },
+   "duration": 33
+  },
+  {
+   "filename": "charmed 3",
+   "frame": {
+    "x": 216,
+    "y": 0,
+    "w": 72,
+    "h": 88
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 72,
+    "h": 88
+   },
+   "sourceSize": {
+    "w": 72,
+    "h": 88
+   },
+   "duration": 33
+  },
+  {
+   "filename": "charmed 4",
+   "frame": {
+    "x": 288,
+    "y": 0,
+    "w": 72,
+    "h": 88
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 72,
+    "h": 88
+   },
+   "sourceSize": {
+    "w": 72,
+    "h": 88
+   },
+   "duration": 33
+  },
+  {
+   "filename": "charmed 5",
+   "frame": {
+    "x": 360,
+    "y": 0,
+    "w": 72,
+    "h": 88
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 72,
+    "h": 88
+   },
+   "sourceSize": {
+    "w": 72,
+    "h": 88
+   },
+   "duration": 33
+  },
+  {
+   "filename": "charmed 6",
+   "frame": {
+    "x": 432,
+    "y": 0,
+    "w": 72,
+    "h": 88
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 72,
+    "h": 88
+   },
+   "sourceSize": {
+    "w": 72,
+    "h": 88
+   },
+   "duration": 33
+  },
+  {
+   "filename": "charmed 7",
+   "frame": {
+    "x": 504,
+    "y": 0,
+    "w": 72,
+    "h": 88
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 72,
+    "h": 88
+   },
+   "sourceSize": {
+    "w": 72,
+    "h": 88
+   },
+   "duration": 33
+  },
+  {
+   "filename": "charmed 8",
+   "frame": {
+    "x": 576,
+    "y": 0,
+    "w": 72,
+    "h": 88
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 72,
+    "h": 88
+   },
+   "sourceSize": {
+    "w": 72,
+    "h": 88
+   },
+   "duration": 33
+  },
+  {
+   "filename": "charmed 9",
+   "frame": {
+    "x": 648,
+    "y": 0,
+    "w": 72,
+    "h": 88
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 72,
+    "h": 88
+   },
+   "sourceSize": {
+    "w": 72,
+    "h": 88
+   },
+   "duration": 33
+  },
+  {
+   "filename": "charmed 10",
+   "frame": {
+    "x": 720,
+    "y": 0,
+    "w": 72,
+    "h": 88
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 72,
+    "h": 88
+   },
+   "sourceSize": {
+    "w": 72,
+    "h": 88
+   },
+   "duration": 33
+  },
+  {
+   "filename": "charmed 11",
+   "frame": {
+    "x": 792,
+    "y": 0,
+    "w": 72,
+    "h": 88
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 72,
+    "h": 88
+   },
+   "sourceSize": {
+    "w": 72,
+    "h": 88
+   },
+   "duration": 33
+  },
+  {
+   "filename": "charmed 12",
+   "frame": {
+    "x": 864,
+    "y": 0,
+    "w": 72,
+    "h": 88
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 72,
+    "h": 88
+   },
+   "sourceSize": {
+    "w": 72,
+    "h": 88
+   },
+   "duration": 33
+  },
+  {
+   "filename": "charmed 13",
+   "frame": {
+    "x": 936,
+    "y": 0,
+    "w": 72,
+    "h": 88
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 72,
+    "h": 88
+   },
+   "sourceSize": {
+    "w": 72,
+    "h": 88
+   },
+   "duration": 33
+  },
+  {
+   "filename": "charmed 14",
+   "frame": {
+    "x": 0,
+    "y": 88,
+    "w": 72,
+    "h": 88
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 72,
+    "h": 88
+   },
+   "sourceSize": {
+    "w": 72,
+    "h": 88
+   },
+   "duration": 33
+  },
+  {
+   "filename": "charmed 15",
+   "frame": {
+    "x": 72,
+    "y": 88,
+    "w": 72,
+    "h": 88
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 72,
+    "h": 88
+   },
+   "sourceSize": {
+    "w": 72,
+    "h": 88
+   },
+   "duration": 33
+  },
+  {
+   "filename": "charmed 16",
+   "frame": {
+    "x": 144,
+    "y": 88,
+    "w": 72,
+    "h": 88
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 72,
+    "h": 88
+   },
+   "sourceSize": {
+    "w": 72,
+    "h": 88
+   },
+   "duration": 33
+  },
+  {
+   "filename": "charmed 17",
+   "frame": {
+    "x": 216,
+    "y": 88,
+    "w": 72,
+    "h": 88
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 72,
+    "h": 88
+   },
+   "sourceSize": {
+    "w": 72,
+    "h": 88
+   },
+   "duration": 33
+  },
+  {
+   "filename": "charmed 18",
+   "frame": {
+    "x": 288,
+    "y": 88,
+    "w": 72,
+    "h": 88
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 72,
+    "h": 88
+   },
+   "sourceSize": {
+    "w": 72,
+    "h": 88
+   },
+   "duration": 33
+  },
+  {
+   "filename": "charmed 19",
+   "frame": {
+    "x": 360,
+    "y": 88,
+    "w": 72,
+    "h": 88
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 72,
+    "h": 88
+   },
+   "sourceSize": {
+    "w": 72,
+    "h": 88
+   },
+   "duration": 33
+  },
+  {
+   "filename": "charmed 20",
+   "frame": {
+    "x": 432,
+    "y": 88,
+    "w": 72,
+    "h": 88
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 72,
+    "h": 88
+   },
+   "sourceSize": {
+    "w": 72,
+    "h": 88
+   },
+   "duration": 33
+  },
+  {
+   "filename": "charmed 21",
+   "frame": {
+    "x": 504,
+    "y": 88,
+    "w": 72,
+    "h": 88
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 72,
+    "h": 88
+   },
+   "sourceSize": {
+    "w": 72,
+    "h": 88
+   },
+   "duration": 33
+  },
+  {
+   "filename": "charmed 22",
+   "frame": {
+    "x": 576,
+    "y": 88,
+    "w": 72,
+    "h": 88
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 72,
+    "h": 88
+   },
+   "sourceSize": {
+    "w": 72,
+    "h": 88
+   },
+   "duration": 33
+  },
+  {
+   "filename": "charmed 23",
+   "frame": {
+    "x": 648,
+    "y": 88,
+    "w": 72,
+    "h": 88
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 72,
+    "h": 88
+   },
+   "sourceSize": {
+    "w": 72,
+    "h": 88
+   },
+   "duration": 33
+  },
+  {
+   "filename": "charmed 24",
+   "frame": {
+    "x": 720,
+    "y": 88,
+    "w": 72,
+    "h": 88
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 72,
+    "h": 88
+   },
+   "sourceSize": {
+    "w": 72,
+    "h": 88
+   },
+   "duration": 33
+  },
+  {
+   "filename": "charmed 25",
+   "frame": {
+    "x": 792,
+    "y": 88,
+    "w": 72,
+    "h": 88
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 72,
+    "h": 88
+   },
+   "sourceSize": {
+    "w": 72,
+    "h": 88
+   },
+   "duration": 33
+  },
+  {
+   "filename": "charmed 26",
+   "frame": {
+    "x": 864,
+    "y": 88,
+    "w": 72,
+    "h": 88
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 72,
+    "h": 88
+   },
+   "sourceSize": {
+    "w": 72,
+    "h": 88
+   },
+   "duration": 33
+  },
+  {
+   "filename": "charmed 27",
+   "frame": {
+    "x": 936,
+    "y": 88,
+    "w": 72,
+    "h": 88
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 72,
+    "h": 88
+   },
+   "sourceSize": {
+    "w": 72,
+    "h": 88
+   },
+   "duration": 33
+  },
+  {
+   "filename": "charmed 28",
+   "frame": {
+    "x": 0,
+    "y": 176,
+    "w": 72,
+    "h": 88
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 72,
+    "h": 88
+   },
+   "sourceSize": {
+    "w": 72,
+    "h": 88
+   },
+   "duration": 33
+  },
+  {
+   "filename": "charmed 29",
+   "frame": {
+    "x": 72,
+    "y": 176,
+    "w": 72,
+    "h": 88
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 72,
+    "h": 88
+   },
+   "sourceSize": {
+    "w": 72,
+    "h": 88
+   },
+   "duration": 33
+  },
+  {
+   "filename": "charmed 30",
+   "frame": {
+    "x": 144,
+    "y": 176,
+    "w": 72,
+    "h": 88
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 72,
+    "h": 88
+   },
+   "sourceSize": {
+    "w": 72,
+    "h": 88
+   },
+   "duration": 33
+  },
+  {
+   "filename": "charmed 31",
+   "frame": {
+    "x": 216,
+    "y": 176,
+    "w": 72,
+    "h": 88
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 72,
+    "h": 88
+   },
+   "sourceSize": {
+    "w": 72,
+    "h": 88
+   },
+   "duration": 33
+  },
+  {
+   "filename": "charmed 32",
+   "frame": {
+    "x": 288,
+    "y": 176,
+    "w": 72,
+    "h": 88
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 72,
+    "h": 88
+   },
+   "sourceSize": {
+    "w": 72,
+    "h": 88
+   },
+   "duration": 33
+  },
+  {
+   "filename": "charmed 33",
+   "frame": {
+    "x": 360,
+    "y": 176,
+    "w": 72,
+    "h": 88
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 72,
+    "h": 88
+   },
+   "sourceSize": {
+    "w": 72,
+    "h": 88
+   },
+   "duration": 33
+  },
+  {
+   "filename": "charmed 34",
+   "frame": {
+    "x": 432,
+    "y": 176,
+    "w": 72,
+    "h": 88
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 72,
+    "h": 88
+   },
+   "sourceSize": {
+    "w": 72,
+    "h": 88
+   },
+   "duration": 33
+  },
+  {
+   "filename": "charmed 35",
+   "frame": {
+    "x": 504,
+    "y": 176,
+    "w": 72,
+    "h": 88
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 72,
+    "h": 88
+   },
+   "sourceSize": {
+    "w": 72,
+    "h": 88
+   },
+   "duration": 33
+  },
+  {
+   "filename": "charmed 36",
+   "frame": {
+    "x": 576,
+    "y": 176,
+    "w": 72,
+    "h": 88
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 72,
+    "h": 88
+   },
+   "sourceSize": {
+    "w": 72,
+    "h": 88
+   },
+   "duration": 33
+  },
+  {
+   "filename": "charmed 37",
+   "frame": {
+    "x": 648,
+    "y": 176,
+    "w": 72,
+    "h": 88
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 72,
+    "h": 88
+   },
+   "sourceSize": {
+    "w": 72,
+    "h": 88
+   },
+   "duration": 33
+  },
+  {
+   "filename": "charmed 38",
+   "frame": {
+    "x": 720,
+    "y": 176,
+    "w": 72,
+    "h": 88
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 72,
+    "h": 88
+   },
+   "sourceSize": {
+    "w": 72,
+    "h": 88
+   },
+   "duration": 33
+  },
+  {
+   "filename": "charmed 39",
+   "frame": {
+    "x": 792,
+    "y": 176,
+    "w": 72,
+    "h": 88
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 72,
+    "h": 88
+   },
+   "sourceSize": {
+    "w": 72,
+    "h": 88
+   },
+   "duration": 33
+  },
+  {
+   "filename": "charmed 40",
+   "frame": {
+    "x": 864,
+    "y": 176,
+    "w": 72,
+    "h": 88
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 72,
+    "h": 88
+   },
+   "sourceSize": {
+    "w": 72,
+    "h": 88
+   },
+   "duration": 33
+  },
+  {
+   "filename": "charmed 41",
+   "frame": {
+    "x": 936,
+    "y": 176,
+    "w": 72,
+    "h": 88
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 72,
+    "h": 88
+   },
+   "sourceSize": {
+    "w": 72,
+    "h": 88
+   },
+   "duration": 33
+  },
+  {
+   "filename": "charmed 42",
+   "frame": {
+    "x": 0,
+    "y": 264,
+    "w": 72,
+    "h": 88
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 72,
+    "h": 88
+   },
+   "sourceSize": {
+    "w": 72,
+    "h": 88
+   },
+   "duration": 33
+  },
+  {
+   "filename": "charmed 43",
+   "frame": {
+    "x": 72,
+    "y": 264,
+    "w": 72,
+    "h": 88
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 72,
+    "h": 88
+   },
+   "sourceSize": {
+    "w": 72,
+    "h": 88
+   },
+   "duration": 33
+  },
+  {
+   "filename": "charmed 44",
+   "frame": {
+    "x": 144,
+    "y": 264,
+    "w": 72,
+    "h": 88
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 72,
+    "h": 88
+   },
+   "sourceSize": {
+    "w": 72,
+    "h": 88
+   },
+   "duration": 33
+  },
+  {
+   "filename": "charmed 45",
+   "frame": {
+    "x": 216,
+    "y": 264,
+    "w": 72,
+    "h": 88
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 72,
+    "h": 88
+   },
+   "sourceSize": {
+    "w": 72,
+    "h": 88
+   },
+   "duration": 33
+  },
+  {
+   "filename": "charmed 46",
+   "frame": {
+    "x": 288,
+    "y": 264,
+    "w": 72,
+    "h": 88
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 72,
+    "h": 88
+   },
+   "sourceSize": {
+    "w": 72,
+    "h": 88
+   },
+   "duration": 33
+  },
+  {
+   "filename": "charmed 47",
+   "frame": {
+    "x": 360,
+    "y": 264,
+    "w": 72,
+    "h": 88
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 72,
+    "h": 88
+   },
+   "sourceSize": {
+    "w": 72,
+    "h": 88
+   },
+   "duration": 33
+  },
+  {
+   "filename": "charmed 48",
+   "frame": {
+    "x": 432,
+    "y": 264,
+    "w": 72,
+    "h": 88
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 72,
+    "h": 88
+   },
+   "sourceSize": {
+    "w": 72,
+    "h": 88
+   },
+   "duration": 33
+  },
+  {
+   "filename": "charmed 49",
+   "frame": {
+    "x": 504,
+    "y": 264,
+    "w": 72,
+    "h": 88
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 72,
+    "h": 88
+   },
+   "sourceSize": {
+    "w": 72,
+    "h": 88
+   },
+   "duration": 33
+  },
+  {
+   "filename": "charmed 50",
+   "frame": {
+    "x": 576,
+    "y": 264,
+    "w": 72,
+    "h": 88
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 72,
+    "h": 88
+   },
+   "sourceSize": {
+    "w": 72,
+    "h": 88
+   },
+   "duration": 33
+  },
+  {
+   "filename": "charmed 51",
+   "frame": {
+    "x": 648,
+    "y": 264,
+    "w": 72,
+    "h": 88
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 72,
+    "h": 88
+   },
+   "sourceSize": {
+    "w": 72,
+    "h": 88
+   },
+   "duration": 33
+  },
+  {
+   "filename": "charmed 52",
+   "frame": {
+    "x": 720,
+    "y": 264,
+    "w": 72,
+    "h": 88
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 72,
+    "h": 88
+   },
+   "sourceSize": {
+    "w": 72,
+    "h": 88
+   },
+   "duration": 33
+  },
+  {
+   "filename": "charmed 53",
+   "frame": {
+    "x": 792,
+    "y": 264,
+    "w": 72,
+    "h": 88
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 72,
+    "h": 88
+   },
+   "sourceSize": {
+    "w": 72,
+    "h": 88
+   },
+   "duration": 33
+  },
+  {
+   "filename": "charmed 54",
+   "frame": {
+    "x": 864,
+    "y": 264,
+    "w": 72,
+    "h": 88
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 72,
+    "h": 88
+   },
+   "sourceSize": {
+    "w": 72,
+    "h": 88
+   },
+   "duration": 33
+  },
+  {
+   "filename": "charmed 55",
+   "frame": {
+    "x": 936,
+    "y": 264,
+    "w": 72,
+    "h": 88
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 72,
+    "h": 88
+   },
+   "sourceSize": {
+    "w": 72,
+    "h": 88
+   },
+   "duration": 33
+  },
+  {
+   "filename": "charmed 56",
+   "frame": {
+    "x": 0,
+    "y": 352,
+    "w": 72,
+    "h": 88
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 72,
+    "h": 88
+   },
+   "sourceSize": {
+    "w": 72,
+    "h": 88
+   },
+   "duration": 33
+  },
+  {
+   "filename": "charmed 57",
+   "frame": {
+    "x": 72,
+    "y": 352,
+    "w": 72,
+    "h": 88
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 72,
+    "h": 88
+   },
+   "sourceSize": {
+    "w": 72,
+    "h": 88
+   },
+   "duration": 33
+  },
+  {
+   "filename": "charmed 58",
+   "frame": {
+    "x": 144,
+    "y": 352,
+    "w": 72,
+    "h": 88
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 72,
+    "h": 88
+   },
+   "sourceSize": {
+    "w": 72,
+    "h": 88
+   },
+   "duration": 33
+  },
+  {
+   "filename": "charmed 59",
+   "frame": {
+    "x": 216,
+    "y": 352,
+    "w": 72,
+    "h": 88
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 72,
+    "h": 88
+   },
+   "sourceSize": {
+    "w": 72,
+    "h": 88
+   },
+   "duration": 33
+  },
+  {
+   "filename": "charmed 60",
+   "frame": {
+    "x": 288,
+    "y": 352,
+    "w": 72,
+    "h": 88
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 72,
+    "h": 88
+   },
+   "sourceSize": {
+    "w": 72,
+    "h": 88
+   },
+   "duration": 33
+  },
+  {
+   "filename": "charmed 61",
+   "frame": {
+    "x": 360,
+    "y": 352,
+    "w": 72,
+    "h": 88
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 72,
+    "h": 88
+   },
+   "sourceSize": {
+    "w": 72,
+    "h": 88
+   },
+   "duration": 33
+  },
+  {
+   "filename": "charmed 62",
+   "frame": {
+    "x": 432,
+    "y": 352,
+    "w": 72,
+    "h": 88
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 72,
+    "h": 88
+   },
+   "sourceSize": {
+    "w": 72,
+    "h": 88
+   },
+   "duration": 33
+  },
+  {
+   "filename": "charmed 63",
+   "frame": {
+    "x": 504,
+    "y": 352,
+    "w": 72,
+    "h": 88
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 72,
+    "h": 88
+   },
+   "sourceSize": {
+    "w": 72,
+    "h": 88
+   },
+   "duration": 33
+  },
+  {
+   "filename": "charmed 64",
+   "frame": {
+    "x": 576,
+    "y": 352,
+    "w": 72,
+    "h": 88
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 72,
+    "h": 88
+   },
+   "sourceSize": {
+    "w": 72,
+    "h": 88
+   },
+   "duration": 33
+  },
+  {
+   "filename": "charmed 65",
+   "frame": {
+    "x": 648,
+    "y": 352,
+    "w": 72,
+    "h": 88
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 72,
+    "h": 88
+   },
+   "sourceSize": {
+    "w": 72,
+    "h": 88
+   },
+   "duration": 33
+  },
+  {
+   "filename": "charmed 66",
+   "frame": {
+    "x": 720,
+    "y": 352,
+    "w": 72,
+    "h": 88
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 72,
+    "h": 88
+   },
+   "sourceSize": {
+    "w": 72,
+    "h": 88
+   },
+   "duration": 33
+  },
+  {
+   "filename": "charmed 67",
+   "frame": {
+    "x": 792,
+    "y": 352,
+    "w": 72,
+    "h": 88
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 72,
+    "h": 88
+   },
+   "sourceSize": {
+    "w": 72,
+    "h": 88
+   },
+   "duration": 33
+  },
+  {
+   "filename": "charmed 68",
+   "frame": {
+    "x": 864,
+    "y": 352,
+    "w": 72,
+    "h": 88
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 72,
+    "h": 88
+   },
+   "sourceSize": {
+    "w": 72,
+    "h": 88
+   },
+   "duration": 33
+  },
+  {
+   "filename": "charmed 69",
+   "frame": {
+    "x": 936,
+    "y": 352,
+    "w": 72,
+    "h": 88
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 72,
+    "h": 88
+   },
+   "sourceSize": {
+    "w": 72,
+    "h": 88
+   },
+   "duration": 33
+  },
+  {
+   "filename": "charmed 70",
+   "frame": {
+    "x": 0,
+    "y": 440,
+    "w": 72,
+    "h": 88
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 72,
+    "h": 88
+   },
+   "sourceSize": {
+    "w": 72,
+    "h": 88
+   },
+   "duration": 33
+  },
+  {
+   "filename": "charmed 71",
+   "frame": {
+    "x": 72,
+    "y": 440,
+    "w": 72,
+    "h": 88
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 72,
+    "h": 88
+   },
+   "sourceSize": {
+    "w": 72,
+    "h": 88
+   },
+   "duration": 33
+  },
+  {
+   "filename": "charmed 72",
+   "frame": {
+    "x": 144,
+    "y": 440,
+    "w": 72,
+    "h": 88
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 72,
+    "h": 88
+   },
+   "sourceSize": {
+    "w": 72,
+    "h": 88
+   },
+   "duration": 33
+  },
+  {
+   "filename": "charmed 73",
+   "frame": {
+    "x": 216,
+    "y": 440,
+    "w": 72,
+    "h": 88
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 72,
+    "h": 88
+   },
+   "sourceSize": {
+    "w": 72,
+    "h": 88
+   },
+   "duration": 33
+  },
+  {
+   "filename": "charmed 74",
+   "frame": {
+    "x": 288,
+    "y": 440,
+    "w": 72,
+    "h": 88
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 72,
+    "h": 88
+   },
+   "sourceSize": {
+    "w": 72,
+    "h": 88
+   },
+   "duration": 33
+  },
+  {
+   "filename": "charmed 75",
+   "frame": {
+    "x": 360,
+    "y": 440,
+    "w": 72,
+    "h": 88
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 72,
+    "h": 88
+   },
+   "sourceSize": {
+    "w": 72,
+    "h": 88
+   },
+   "duration": 33
+  },
+  {
+   "filename": "charmed 76",
+   "frame": {
+    "x": 432,
+    "y": 440,
+    "w": 72,
+    "h": 88
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 72,
+    "h": 88
+   },
+   "sourceSize": {
+    "w": 72,
+    "h": 88
+   },
+   "duration": 33
+  },
+  {
+   "filename": "charmed 77",
+   "frame": {
+    "x": 504,
+    "y": 440,
+    "w": 72,
+    "h": 88
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 72,
+    "h": 88
+   },
+   "sourceSize": {
+    "w": 72,
+    "h": 88
+   },
+   "duration": 33
+  },
+  {
+   "filename": "charmed 78",
+   "frame": {
+    "x": 576,
+    "y": 440,
+    "w": 72,
+    "h": 88
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 72,
+    "h": 88
+   },
+   "sourceSize": {
+    "w": 72,
+    "h": 88
+   },
+   "duration": 33
+  },
+  {
+   "filename": "charmed 79",
+   "frame": {
+    "x": 648,
+    "y": 440,
+    "w": 72,
+    "h": 88
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 72,
+    "h": 88
+   },
+   "sourceSize": {
+    "w": 72,
+    "h": 88
+   },
+   "duration": 33
+  },
+  {
+   "filename": "charmed 80",
+   "frame": {
+    "x": 720,
+    "y": 440,
+    "w": 72,
+    "h": 88
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 72,
+    "h": 88
+   },
+   "sourceSize": {
+    "w": 72,
+    "h": 88
+   },
+   "duration": 33
+  },
+  {
+   "filename": "charmed 81",
+   "frame": {
+    "x": 792,
+    "y": 440,
+    "w": 72,
+    "h": 88
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 72,
+    "h": 88
+   },
+   "sourceSize": {
+    "w": 72,
+    "h": 88
+   },
+   "duration": 33
+  },
+  {
+   "filename": "charmed 82",
+   "frame": {
+    "x": 864,
+    "y": 440,
+    "w": 72,
+    "h": 88
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 72,
+    "h": 88
+   },
+   "sourceSize": {
+    "w": 72,
+    "h": 88
+   },
+   "duration": 33
+  },
+  {
+   "filename": "charmed 83",
+   "frame": {
+    "x": 936,
+    "y": 440,
+    "w": 72,
+    "h": 88
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 72,
+    "h": 88
+   },
+   "sourceSize": {
+    "w": 72,
+    "h": 88
+   },
+   "duration": 33
+  },
+  {
+   "filename": "charmed 84",
+   "frame": {
+    "x": 0,
+    "y": 528,
+    "w": 72,
+    "h": 88
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 72,
+    "h": 88
+   },
+   "sourceSize": {
+    "w": 72,
+    "h": 88
+   },
+   "duration": 33
+  },
+  {
+   "filename": "charmed 85",
+   "frame": {
+    "x": 72,
+    "y": 528,
+    "w": 72,
+    "h": 88
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 72,
+    "h": 88
+   },
+   "sourceSize": {
+    "w": 72,
+    "h": 88
+   },
+   "duration": 33
+  },
+  {
+   "filename": "charmed 86",
+   "frame": {
+    "x": 144,
+    "y": 528,
+    "w": 72,
+    "h": 88
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 72,
+    "h": 88
+   },
+   "sourceSize": {
+    "w": 72,
+    "h": 88
+   },
+   "duration": 33
+  },
+  {
+   "filename": "charmed 87",
+   "frame": {
+    "x": 216,
+    "y": 528,
+    "w": 72,
+    "h": 88
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 72,
+    "h": 88
+   },
+   "sourceSize": {
+    "w": 72,
+    "h": 88
+   },
+   "duration": 33
+  },
+  {
+   "filename": "charmed 88",
+   "frame": {
+    "x": 288,
+    "y": 528,
+    "w": 72,
+    "h": 88
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 72,
+    "h": 88
+   },
+   "sourceSize": {
+    "w": 72,
+    "h": 88
+   },
+   "duration": 33
+  },
+  {
+   "filename": "charmed 89",
+   "frame": {
+    "x": 360,
+    "y": 528,
+    "w": 72,
+    "h": 88
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 72,
+    "h": 88
+   },
+   "sourceSize": {
+    "w": 72,
+    "h": 88
+   },
+   "duration": 33
+  },
+  {
+   "filename": "charmed 90",
+   "frame": {
+    "x": 432,
+    "y": 528,
+    "w": 72,
+    "h": 88
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 72,
+    "h": 88
+   },
+   "sourceSize": {
+    "w": 72,
+    "h": 88
+   },
+   "duration": 33
+  },
+  {
+   "filename": "charmed 91",
+   "frame": {
+    "x": 504,
+    "y": 528,
+    "w": 72,
+    "h": 88
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 72,
+    "h": 88
+   },
+   "sourceSize": {
+    "w": 72,
+    "h": 88
+   },
+   "duration": 33
+  },
+  {
+   "filename": "charmed 92",
+   "frame": {
+    "x": 576,
+    "y": 528,
+    "w": 72,
+    "h": 88
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 72,
+    "h": 88
+   },
+   "sourceSize": {
+    "w": 72,
+    "h": 88
+   },
+   "duration": 33
+  },
+  {
+   "filename": "charmed 93",
+   "frame": {
+    "x": 648,
+    "y": 528,
+    "w": 72,
+    "h": 88
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 72,
+    "h": 88
+   },
+   "sourceSize": {
+    "w": 72,
+    "h": 88
+   },
+   "duration": 33
+  },
+  {
+   "filename": "charmed 94",
+   "frame": {
+    "x": 720,
+    "y": 528,
+    "w": 72,
+    "h": 88
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 72,
+    "h": 88
+   },
+   "sourceSize": {
+    "w": 72,
+    "h": 88
+   },
+   "duration": 33
+  },
+  {
+   "filename": "charmed 95",
+   "frame": {
+    "x": 792,
+    "y": 528,
+    "w": 72,
+    "h": 88
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 72,
+    "h": 88
+   },
+   "sourceSize": {
+    "w": 72,
+    "h": 88
+   },
+   "duration": 33
+  },
+  {
+   "filename": "charmed 96",
+   "frame": {
+    "x": 864,
+    "y": 528,
+    "w": 72,
+    "h": 88
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 72,
+    "h": 88
+   },
+   "sourceSize": {
+    "w": 72,
+    "h": 88
+   },
+   "duration": 33
+  },
+  {
+   "filename": "charmed 97",
+   "frame": {
+    "x": 936,
+    "y": 528,
+    "w": 72,
+    "h": 88
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 72,
+    "h": 88
+   },
+   "sourceSize": {
+    "w": 72,
+    "h": 88
+   },
+   "duration": 33
+  },
+  {
+   "filename": "charmed 98",
+   "frame": {
+    "x": 0,
+    "y": 616,
+    "w": 72,
+    "h": 88
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 72,
+    "h": 88
+   },
+   "sourceSize": {
+    "w": 72,
+    "h": 88
+   },
+   "duration": 33
+  },
+  {
+   "filename": "charmed 99",
+   "frame": {
+    "x": 72,
+    "y": 616,
+    "w": 72,
+    "h": 88
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 72,
+    "h": 88
+   },
+   "sourceSize": {
+    "w": 72,
+    "h": 88
+   },
+   "duration": 33
+  },
+  {
+   "filename": "charmed 100",
+   "frame": {
+    "x": 144,
+    "y": 616,
+    "w": 72,
+    "h": 88
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 72,
+    "h": 88
+   },
+   "sourceSize": {
+    "w": 72,
+    "h": 88
+   },
+   "duration": 33
+  },
+  {
+   "filename": "charmed 101",
+   "frame": {
+    "x": 216,
+    "y": 616,
+    "w": 72,
+    "h": 88
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 72,
+    "h": 88
+   },
+   "sourceSize": {
+    "w": 72,
+    "h": 88
+   },
+   "duration": 33
+  },
+  {
+   "filename": "charmed 102",
+   "frame": {
+    "x": 288,
+    "y": 616,
+    "w": 72,
+    "h": 88
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 72,
+    "h": 88
+   },
+   "sourceSize": {
+    "w": 72,
+    "h": 88
+   },
+   "duration": 33
+  },
+  {
+   "filename": "charmed 103",
+   "frame": {
+    "x": 360,
+    "y": 616,
+    "w": 72,
+    "h": 88
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 72,
+    "h": 88
+   },
+   "sourceSize": {
+    "w": 72,
+    "h": 88
+   },
+   "duration": 33
+  },
+  {
+   "filename": "charmed 104",
+   "frame": {
+    "x": 432,
+    "y": 616,
+    "w": 72,
+    "h": 88
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 72,
+    "h": 88
+   },
+   "sourceSize": {
+    "w": 72,
+    "h": 88
+   },
+   "duration": 33
+  },
+  {
+   "filename": "charmed 105",
+   "frame": {
+    "x": 504,
+    "y": 616,
+    "w": 72,
+    "h": 88
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 72,
+    "h": 88
+   },
+   "sourceSize": {
+    "w": 72,
+    "h": 88
+   },
+   "duration": 33
+  },
+  {
+   "filename": "charmed 106",
+   "frame": {
+    "x": 576,
+    "y": 616,
+    "w": 72,
+    "h": 88
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 72,
+    "h": 88
+   },
+   "sourceSize": {
+    "w": 72,
+    "h": 88
+   },
+   "duration": 33
+  },
+  {
+   "filename": "charmed 107",
+   "frame": {
+    "x": 648,
+    "y": 616,
+    "w": 72,
+    "h": 88
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 72,
+    "h": 88
+   },
+   "sourceSize": {
+    "w": 72,
+    "h": 88
+   },
+   "duration": 33
+  },
+  {
+   "filename": "charmed 108",
+   "frame": {
+    "x": 720,
+    "y": 616,
+    "w": 72,
+    "h": 88
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 72,
+    "h": 88
+   },
+   "sourceSize": {
+    "w": 72,
+    "h": 88
+   },
+   "duration": 33
+  },
+  {
+   "filename": "charmed 109",
+   "frame": {
+    "x": 792,
+    "y": 616,
+    "w": 72,
+    "h": 88
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 72,
+    "h": 88
+   },
+   "sourceSize": {
+    "w": 72,
+    "h": 88
+   },
+   "duration": 33
+  },
+  {
+   "filename": "charmed 110",
+   "frame": {
+    "x": 864,
+    "y": 616,
+    "w": 72,
+    "h": 88
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 72,
+    "h": 88
+   },
+   "sourceSize": {
+    "w": 72,
+    "h": 88
+   },
+   "duration": 33
+  },
+  {
+   "filename": "charmed 111",
+   "frame": {
+    "x": 936,
+    "y": 616,
+    "w": 72,
+    "h": 88
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 72,
+    "h": 88
+   },
+   "sourceSize": {
+    "w": 72,
+    "h": 88
+   },
+   "duration": 33
+  },
+  {
+   "filename": "charmed 112",
+   "frame": {
+    "x": 0,
+    "y": 704,
+    "w": 72,
+    "h": 88
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 72,
+    "h": 88
+   },
+   "sourceSize": {
+    "w": 72,
+    "h": 88
+   },
+   "duration": 33
+  },
+  {
+   "filename": "charmed 113",
+   "frame": {
+    "x": 72,
+    "y": 704,
+    "w": 72,
+    "h": 88
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 72,
+    "h": 88
+   },
+   "sourceSize": {
+    "w": 72,
+    "h": 88
+   },
+   "duration": 33
+  },
+  {
+   "filename": "charmed 114",
+   "frame": {
+    "x": 144,
+    "y": 704,
+    "w": 72,
+    "h": 88
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 72,
+    "h": 88
+   },
+   "sourceSize": {
+    "w": 72,
+    "h": 88
+   },
+   "duration": 33
+  },
+  {
+   "filename": "charmed 115",
+   "frame": {
+    "x": 216,
+    "y": 704,
+    "w": 72,
+    "h": 88
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 72,
+    "h": 88
+   },
+   "sourceSize": {
+    "w": 72,
+    "h": 88
+   },
+   "duration": 33
+  },
+  {
+   "filename": "charmed 116",
+   "frame": {
+    "x": 288,
+    "y": 704,
+    "w": 72,
+    "h": 88
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 72,
+    "h": 88
+   },
+   "sourceSize": {
+    "w": 72,
+    "h": 88
+   },
+   "duration": 33
+  },
+  {
+   "filename": "charmed 117",
+   "frame": {
+    "x": 360,
+    "y": 704,
+    "w": 72,
+    "h": 88
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 72,
+    "h": 88
+   },
+   "sourceSize": {
+    "w": 72,
+    "h": 88
+   },
+   "duration": 33
+  },
+  {
+   "filename": "charmed 118",
+   "frame": {
+    "x": 432,
+    "y": 704,
+    "w": 72,
+    "h": 88
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 72,
+    "h": 88
+   },
+   "sourceSize": {
+    "w": 72,
+    "h": 88
+   },
+   "duration": 33
+  },
+  {
+   "filename": "charmed 119",
+   "frame": {
+    "x": 504,
+    "y": 704,
+    "w": 72,
+    "h": 88
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 72,
+    "h": 88
+   },
+   "sourceSize": {
+    "w": 72,
+    "h": 88
+   },
+   "duration": 33
+  },
+  {
+   "filename": "charmed 120",
+   "frame": {
+    "x": 576,
+    "y": 704,
+    "w": 72,
+    "h": 88
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 72,
+    "h": 88
+   },
+   "sourceSize": {
+    "w": 72,
+    "h": 88
+   },
+   "duration": 33
+  },
+  {
+   "filename": "charmed 121",
+   "frame": {
+    "x": 648,
+    "y": 704,
+    "w": 72,
+    "h": 88
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 72,
+    "h": 88
+   },
+   "sourceSize": {
+    "w": 72,
+    "h": 88
+   },
+   "duration": 33
+  },
+  {
+   "filename": "charmed 122",
+   "frame": {
+    "x": 720,
+    "y": 704,
+    "w": 72,
+    "h": 88
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 72,
+    "h": 88
+   },
+   "sourceSize": {
+    "w": 72,
+    "h": 88
+   },
+   "duration": 33
+  },
+  {
+   "filename": "charmed 123",
+   "frame": {
+    "x": 792,
+    "y": 704,
+    "w": 72,
+    "h": 88
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 72,
+    "h": 88
+   },
+   "sourceSize": {
+    "w": 72,
+    "h": 88
+   },
+   "duration": 33
+  },
+  {
+   "filename": "charmed 124",
+   "frame": {
+    "x": 864,
+    "y": 704,
+    "w": 72,
+    "h": 88
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 72,
+    "h": 88
+   },
+   "sourceSize": {
+    "w": 72,
+    "h": 88
+   },
+   "duration": 33
+  },
+  {
+   "filename": "charmed 125",
+   "frame": {
+    "x": 936,
+    "y": 704,
+    "w": 72,
+    "h": 88
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 72,
+    "h": 88
+   },
+   "sourceSize": {
+    "w": 72,
+    "h": 88
+   },
+   "duration": 33
+  },
+  {
+   "filename": "charmed 126",
+   "frame": {
+    "x": 0,
+    "y": 792,
+    "w": 72,
+    "h": 88
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 72,
+    "h": 88
+   },
+   "sourceSize": {
+    "w": 72,
+    "h": 88
+   },
+   "duration": 33
+  },
+  {
+   "filename": "charmed 127",
+   "frame": {
+    "x": 72,
+    "y": 792,
+    "w": 72,
+    "h": 88
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 72,
+    "h": 88
+   },
+   "sourceSize": {
+    "w": 72,
+    "h": 88
+   },
+   "duration": 33
+  },
+  {
+   "filename": "charmed 128",
+   "frame": {
+    "x": 144,
+    "y": 792,
+    "w": 72,
+    "h": 88
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 72,
+    "h": 88
+   },
+   "sourceSize": {
+    "w": 72,
+    "h": 88
+   },
+   "duration": 33
+  },
+  {
+   "filename": "charmed 129",
+   "frame": {
+    "x": 216,
+    "y": 792,
+    "w": 72,
+    "h": 88
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 72,
+    "h": 88
+   },
+   "sourceSize": {
+    "w": 72,
+    "h": 88
+   },
+   "duration": 33
+  },
+  {
+   "filename": "charmed 130",
+   "frame": {
+    "x": 288,
+    "y": 792,
+    "w": 72,
+    "h": 88
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 72,
+    "h": 88
+   },
+   "sourceSize": {
+    "w": 72,
+    "h": 88
+   },
+   "duration": 33
+  },
+  {
+   "filename": "charmed 131",
+   "frame": {
+    "x": 360,
+    "y": 792,
+    "w": 72,
+    "h": 88
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 72,
+    "h": 88
+   },
+   "sourceSize": {
+    "w": 72,
+    "h": 88
+   },
+   "duration": 33
+  },
+  {
+   "filename": "charmed 132",
+   "frame": {
+    "x": 432,
+    "y": 792,
+    "w": 72,
+    "h": 88
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 72,
+    "h": 88
+   },
+   "sourceSize": {
+    "w": 72,
+    "h": 88
+   },
+   "duration": 33
+  },
+  {
+   "filename": "charmed 133",
+   "frame": {
+    "x": 504,
+    "y": 792,
+    "w": 72,
+    "h": 88
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 72,
+    "h": 88
+   },
+   "sourceSize": {
+    "w": 72,
+    "h": 88
+   },
+   "duration": 33
+  },
+  {
+   "filename": "charmed 134",
+   "frame": {
+    "x": 576,
+    "y": 792,
+    "w": 72,
+    "h": 88
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 72,
+    "h": 88
+   },
+   "sourceSize": {
+    "w": 72,
+    "h": 88
+   },
+   "duration": 33
+  },
+  {
+   "filename": "charmed 135",
+   "frame": {
+    "x": 648,
+    "y": 792,
+    "w": 72,
+    "h": 88
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 72,
+    "h": 88
+   },
+   "sourceSize": {
+    "w": 72,
+    "h": 88
+   },
+   "duration": 33
+  },
+  {
+   "filename": "charmed 136",
+   "frame": {
+    "x": 720,
+    "y": 792,
+    "w": 72,
+    "h": 88
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 72,
+    "h": 88
+   },
+   "sourceSize": {
+    "w": 72,
+    "h": 88
+   },
+   "duration": 33
+  },
+  {
+   "filename": "charmed 137",
+   "frame": {
+    "x": 792,
+    "y": 792,
+    "w": 72,
+    "h": 88
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 72,
+    "h": 88
+   },
+   "sourceSize": {
+    "w": 72,
+    "h": 88
+   },
+   "duration": 33
+  },
+  {
+   "filename": "charmed 138",
+   "frame": {
+    "x": 864,
+    "y": 792,
+    "w": 72,
+    "h": 88
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 72,
+    "h": 88
+   },
+   "sourceSize": {
+    "w": 72,
+    "h": 88
+   },
+   "duration": 33
+  },
+  {
+   "filename": "charmed 139",
+   "frame": {
+    "x": 936,
+    "y": 792,
+    "w": 72,
+    "h": 88
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 72,
+    "h": 88
+   },
+   "sourceSize": {
+    "w": 72,
+    "h": 88
+   },
+   "duration": 33
+  },
+  {
+   "filename": "charmed 140",
+   "frame": {
+    "x": 0,
+    "y": 880,
+    "w": 72,
+    "h": 88
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 72,
+    "h": 88
+   },
+   "sourceSize": {
+    "w": 72,
+    "h": 88
+   },
+   "duration": 33
+  },
+  {
+   "filename": "charmed 141",
+   "frame": {
+    "x": 72,
+    "y": 880,
+    "w": 72,
+    "h": 88
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 72,
+    "h": 88
+   },
+   "sourceSize": {
+    "w": 72,
+    "h": 88
+   },
+   "duration": 33
+  },
+  {
+   "filename": "charmed 142",
+   "frame": {
+    "x": 144,
+    "y": 880,
+    "w": 72,
+    "h": 88
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 72,
+    "h": 88
+   },
+   "sourceSize": {
+    "w": 72,
+    "h": 88
+   },
+   "duration": 33
+  },
+  {
+   "filename": "charmed 143",
+   "frame": {
+    "x": 216,
+    "y": 880,
+    "w": 72,
+    "h": 88
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 72,
+    "h": 88
+   },
+   "sourceSize": {
+    "w": 72,
+    "h": 88
+   },
+   "duration": 33
+  },
+  {
+   "filename": "charmed 144",
+   "frame": {
+    "x": 288,
+    "y": 880,
+    "w": 72,
+    "h": 88
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 72,
+    "h": 88
+   },
+   "sourceSize": {
+    "w": 72,
+    "h": 88
+   },
+   "duration": 33
+  }
+ ],
+ "meta": {
+  "app": "https://github.com/patch-gg/pixelfx",
+  "version": "1",
+  "image": "charmed.png",
+  "format": "RGBA8888",
+  "size": {
+   "w": 1008,
+   "h": 968
+  },
+  "scale": "1",
+  "frameTags": [
+   {
+    "name": "charmed",
+    "from": 0,
+    "to": 144,
+    "direction": "forward"
+   }
+  ],
+  "pixelfx": {
+   "id": "status/charmed",
+   "name": "Charmed",
+   "fps": 30,
+   "loop": true,
+   "frames": 145,
+   "frameSize": [
+    72,
+    88
+   ],
+   "pivot": [
+    36,
+    74
+   ],
+   "columns": 14,
+   "act": {
+    "windup": 0,
+    "recovery": 0,
+    "onBody": true,
+    "targets": [],
+    "hits": [],
+    "poses": [
+     {
+      "t": 0,
+      "how": "smooth",
+      "pose": {
+       "turn": 1.1,
+       "fx": -2,
+       "fy": -28,
+       "bx": 2,
+       "by": -28,
+       "armsFront": true,
+       "ffx": -3,
+       "fbx": 4,
+       "lean": -2
+      }
+     },
+     {
+      "t": 0.6,
+      "how": "smooth",
+      "pose": {
+       "turn": 1.1,
+       "fx": -2,
+       "fy": -28,
+       "bx": 2,
+       "by": -28,
+       "armsFront": true,
+       "ffx": -3,
+       "fbx": 4,
+       "lean": 0,
+       "crouch": 1
+      }
+     },
+     {
+      "t": 1.2,
+      "how": "smooth",
+      "pose": {
+       "turn": 1.1,
+       "fx": -2,
+       "fy": -28,
+       "bx": 2,
+       "by": -28,
+       "armsFront": true,
+       "ffx": -3,
+       "fbx": 4,
+       "lean": 2
+      }
+     },
+     {
+      "t": 1.8,
+      "how": "smooth",
+      "pose": {
+       "turn": 1.1,
+       "fx": -2,
+       "fy": -28,
+       "bx": 2,
+       "by": -28,
+       "armsFront": true,
+       "ffx": -3,
+       "fbx": 4,
+       "lean": 0,
+       "crouch": 1
+      }
+     },
+     {
+      "t": 2.4,
+      "how": "smooth",
+      "pose": {
+       "turn": 1.1,
+       "fx": -2,
+       "fy": -28,
+       "bx": 2,
+       "by": -28,
+       "armsFront": true,
+       "ffx": -3,
+       "fbx": 4,
+       "lean": -2
+      }
+     }
+    ]
+   }
+  }
+ }
+}

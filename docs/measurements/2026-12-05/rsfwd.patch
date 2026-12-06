@@ -1,0 +1,3677 @@
+diff --git a/rust/Cargo.lock b/rust/Cargo.lock
+index 507b81f..674a9b4 100644
+--- a/rust/Cargo.lock
++++ b/rust/Cargo.lock
+@@ -2,6 +2,33 @@
+ # It is not intended for manual editing.
+ version = 4
+ 
++[[package]]
++name = "adler2"
++version = "2.0.1"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "320119579fcad9c21884f5c4861d16174d0e06250625266f50fe6898340abefa"
++
++[[package]]
++name = "bitflags"
++version = "2.13.2"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "3ded4057c258ba199e2d26386d3af3780957ecaee6c4ef4041c6b4b8b97c0b06"
++
++[[package]]
++name = "cfg-if"
++version = "1.0.5"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "4e7648175b45a9a48536d676f68d918270699102aa8dab5496df06904c914600"
++
++[[package]]
++name = "crc32fast"
++version = "1.5.6"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "fd9ae8fcb3ea71b0b26338b4ffb13006bb175de8fd07921089a906ce7e5e6945"
++dependencies = [
++ "cfg-if",
++]
++
+ [[package]]
+ name = "crossbeam-deque"
+ version = "0.8.8"
+@@ -33,12 +60,34 @@ version = "1.19.0"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "0e9c71c2167ca323c882b99918929403426e2373ea17242ff5653e0d5e1058be"
+ 
++[[package]]
++name = "fdeflate"
++version = "0.3.7"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "1e6853b52649d4ac5c0bd02320cddc5ba956bdb407c4b75a2c6b75bf51500f8c"
++dependencies = [
++ "simd-adler32",
++]
++
++[[package]]
++name = "flate2"
++version = "1.1.11"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "626d4928326b646e70f65ed36fc7cf9f206bdb68a0019ee7c6b4709da4e084c4"
++dependencies = [
++ "crc32fast",
++ "miniz_oxide 0.9.1",
++ "zlib-rs",
++]
++
+ [[package]]
+ name = "game"
+ version = "0.1.0"
+ dependencies = [
+  "godot",
++ "png",
+  "rayon",
++ "serde_json",
+ ]
+ 
+ [[package]]
+@@ -133,12 +182,44 @@ version = "0.5.0"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "2304e00983f87ffb38b55b444b5e3b60a884b5d30c0fca7d82fe33449bbe55ea"
+ 
++[[package]]
++name = "itoa"
++version = "1.0.18"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "8f42a60cbdf9a97f5d2305f08a87dc4e09308d1276d28c869c684d7777685682"
++
+ [[package]]
+ name = "libc"
+ version = "0.2.191"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "65cd87c9a6d60536580b316ad985726104730a5151c99845f2490428ef91240a"
+ 
++[[package]]
++name = "memchr"
++version = "2.8.3"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "cf8baf1c55e62ffcace7a9f06f4bd9cd3f0c4beb022d3b367256b91b87513d98"
++
++[[package]]
++name = "miniz_oxide"
++version = "0.8.9"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "1fa76a2c86f704bdb222d66965fb3d63269ce38518b83cb0575fca855ebb6316"
++dependencies = [
++ "adler2",
++ "simd-adler32",
++]
++
++[[package]]
++name = "miniz_oxide"
++version = "0.9.1"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "b63fbc4a50860e98e7b2aa7804ded1db5cbc3aff9193adaff57a6931bf7c4b4c"
++dependencies = [
++ "adler2",
++ "simd-adler32",
++]
++
+ [[package]]
+ name = "nanoserde"
+ version = "0.2.1"
+@@ -154,6 +235,19 @@ version = "0.2.1"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "a846cbc04412cf509efcd8f3694b114fc700a035fb5a37f21517f9fb019f1ebc"
+ 
++[[package]]
++name = "png"
++version = "0.18.1"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "60769b8b31b2a9f263dae2776c37b1b28ae246943cf719eb6946a1db05128a61"
++dependencies = [
++ "bitflags",
++ "crc32fast",
++ "fdeflate",
++ "flate2",
++ "miniz_oxide 0.8.9",
++]
++
+ [[package]]
+ name = "proc-macro2"
+ version = "1.0.107"
+@@ -192,6 +286,65 @@ dependencies = [
+  "crossbeam-utils",
+ ]
+ 
++[[package]]
++name = "serde"
++version = "1.0.229"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "4148590afebada386688f18773da617792bf2ef03ffc1e4cbd2b1d45b023e0ba"
++dependencies = [
++ "serde_core",
++]
++
++[[package]]
++name = "serde_core"
++version = "1.0.229"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "67dca2c9c51e58a4791a4b1ed58308b39c64224d349a935ab5039aa360942a48"
++dependencies = [
++ "serde_derive",
++]
++
++[[package]]
++name = "serde_derive"
++version = "1.0.229"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "e7a5d71263a5a7d47b41f6b3f06ba276f10cc18b0931f1799f710578e2309348"
++dependencies = [
++ "proc-macro2",
++ "quote",
++ "syn",
++]
++
++[[package]]
++name = "serde_json"
++version = "1.0.151"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "c841b55ecdae098c80dcae9cf767f6f8a0c2cdb3416bbef72181df4d0fe73f14"
++dependencies = [
++ "itoa",
++ "memchr",
++ "serde",
++ "serde_core",
++ "zmij",
++]
++
++[[package]]
++name = "simd-adler32"
++version = "0.3.10"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "3a219298ac11a56ea9a6d2120044824d6f01aeb034955e7af7bc16858527deea"
++
++[[package]]
++name = "syn"
++version = "3.0.4"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "e6275cddf4610d1775e6d1fe9469b2e77d0f39fd98fb7450901b821e0c53649f"
++dependencies = [
++ "proc-macro2",
++ "quote",
++ "unicode-ident",
++]
++
+ [[package]]
+ name = "unicode-ident"
+ version = "1.0.27"
+@@ -207,3 +360,15 @@ dependencies = [
+  "proc-macro2",
+  "quote",
+ ]
++
++[[package]]
++name = "zlib-rs"
++version = "0.6.9"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "aa76918995d776d9dd34d371030be228d021137449771493d56e29f77e4148ac"
++
++[[package]]
++name = "zmij"
++version = "1.0.23"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "29666d0abbfad1e3dc4dcf6144730dd3a3ab225bbbdac83319345b1b44ccfc1b"
+diff --git a/rust/Cargo.toml b/rust/Cargo.toml
+index 7503eb0..0486064 100644
+--- a/rust/Cargo.toml
++++ b/rust/Cargo.toml
+@@ -4,8 +4,9 @@ version = "0.1.0"
+ edition = "2024"
+ 
+ [dependencies]
+-godot = { version = "0.5.6", features = ["api-4-7"] }
++godot = { version = "0.5.6", features = ["api-4-7", "experimental-threads"] }
+ rayon = "1.12.0"
++serde_json = "1.0.151"
+ 
+ [lib]
+ crate-type = ["cdylib"]
+@@ -13,3 +14,7 @@ crate-type = ["cdylib"]
+ # The game loads the debug build (`godot --path godot`): optimised, so that crowded frames keep up.
+ [profile.dev]
+ opt-level = 3
++
++[dev-dependencies]
++# Reads the baked sheets the painter is checked against.
++png = "0.18"
+diff --git a/rust/src/art.rs b/rust/src/art.rs
+index d15245f..6bd7234 100644
+--- a/rust/src/art.rs
++++ b/rust/src/art.rs
+@@ -11,7 +11,7 @@ use godot::obj::Gd;
+ use crate::arsenal::WeaponKind;
+ use crate::enemies::{EnemyKind, Tier, Variant};
+ use crate::projectile::{Look, Projectile};
+-use crate::sheets::{nearest_radius, sheet, Sheet, ART_PX};
++use crate::sheets::{sheet, Sheet, ART_PX};
+ use crate::{CENTER, CORE_MAX_HP, ZOOM};
+ 
+ type S = Option<Rc<Sheet>>;
+@@ -20,8 +20,6 @@ type S = Option<Rc<Sheet>>;
+ pub(crate) const WORLD_PER_ART_PX: f32 = ART_PX / ZOOM;
+ /// World units across a weapon and its selection ring.
+ const WEAPON_SIZE: f32 = 48.0;
+-/// Radii burning ground is baked at, art px (`fx/fire_ground_r<R>`).
+-const FIRE_RADII: [u32; 5] = [16, 24, 40, 60, 96];
+ /// Health stages of the core's sheets, see `core_stage`.
+ const CORE_STAGES: usize = 5;
+ 
+@@ -130,21 +128,6 @@ pub(crate) struct Art {
+     enemies: Vec<S>,
+     /// See `projectile_index`.
+     projectiles: Vec<S>,
+-    /// Every beam's body, its end on its first enemy and its source at the barrel tip.
+-    beam: S,
+-    beam_hit: S,
+-    beam_source: S,
+-    seeker: S,
+-    homing: S,
+-    overcharge: S,
+-    prism: S,
+-    lance: S,
+-    arc: S,
+-    pulse: S,
+-    /// In `FIRE_RADII` order.
+-    fire_ground: Vec<S>,
+-    orb: S,
+-    orb_big: S,
+ }
+ 
+ impl Art {
+@@ -186,19 +169,6 @@ impl Art {
+             weapons: WEAPON_NAMES.iter().map(|n| (load(&format!("weapon/{n}")), load(&format!("weapon/{n}_fire")))).collect(),
+             enemies,
+             projectiles,
+-            beam: load("fx/beam/laser"),
+-            beam_hit: load("fx/beam/laser_hit"),
+-            beam_source: load("fx/beam/laser_source"),
+-            seeker: load("fx/seeker"),
+-            homing: load("fx/homing"),
+-            overcharge: load("fx/overcharge"),
+-            prism: load("fx/prism"),
+-            lance: load("fx/lance"),
+-            arc: load("fx/arc"),
+-            pulse: load("fx/pulse"),
+-            fire_ground: FIRE_RADII.iter().map(|r| load(&format!("fx/fire_ground_r{r}"))).collect(),
+-            orb: load("fx/orb"),
+-            orb_big: load("fx/orb_big"),
+         }
+     }
+ 
+@@ -274,81 +244,13 @@ impl Art {
+         }
+     }
+ 
+-    /// A shell, turned to its flight; homing ones of weapons that do not home by themselves trail
+-    /// guidance, and a minion's seekers are seekers.
++    /// A shell, turned to its flight; a minion's seekers are drawn as seekers instead (`vfx`).
+     pub(crate) fn projectile(&self, base: &mut Gd<Node2D>, p: &Projectile) {
+-        let angle = p.vel.angle();
+-        let homing = p.homing.is_some();
+-        match p.look {
+-            Look::Fragment if homing => return draw(base, &self.seeker, self.time, p.pos, angle, None),
+-            Look::Shell(kind) if homing && !matches!(kind, WeaponKind::MissileLauncher | WeaponKind::SwarmPod) => {
+-                draw(base, &self.homing, self.time, p.pos, angle, None)
+-            }
+-            _ => {}
++        if p.look == Look::Fragment && p.homing.is_some() {
++            return;
+         }
+         let Some(i) = projectile_index(p.look) else { return };
+-        draw(base, &self.projectiles[i], self.time, p.pos, angle, Some(p.drawn_radius() * 2.0));
+-    }
+-
+-    /// A beam from `from` to `to`, with crackle along it if `overcharged`.
+-    pub(crate) fn beam(&self, base: &mut Gd<Node2D>, from: Vector2, to: Vector2, overcharged: bool) {
+-        self.strip(base, &self.beam, 0, from, to, Color::WHITE);
+-        if overcharged {
+-            self.strip(base, &self.overcharge, 0, from, to, Color::WHITE);
+-        }
+-    }
+-
+-    /// Where a beam running towards `angle` leaves the barrel tip `pos`.
+-    pub(crate) fn beam_source(&self, base: &mut Gd<Node2D>, pos: Vector2, angle: f32) {
+-        draw(base, &self.beam_source, self.time, pos, angle, None);
+-    }
+-
+-    /// Where a beam running towards `angle` burns into its first enemy at `pos`.
+-    pub(crate) fn beam_hit(&self, base: &mut Gd<Node2D>, pos: Vector2, angle: f32) {
+-        draw(base, &self.beam_hit, self.time, pos, angle, None);
+-    }
+-
+-    /// A beam's prism at its first enemy `pos`, the beam running towards `angle`.
+-    pub(crate) fn prism(&self, base: &mut Gd<Node2D>, pos: Vector2, angle: f32) {
+-        draw(base, &self.prism, self.time, pos, angle, None);
+-    }
+-
+-    /// A piercing beam running towards `angle` through the enemy `v` at `pos`.
+-    pub(crate) fn lance(&self, base: &mut Gd<Node2D>, v: &Variant, pos: Vector2, angle: f32) {
+-        draw(base, &self.lance, self.time, pos, angle, Some(v.half_size() * 2.0));
+-    }
+-
+-    /// A lightning bolt from `from` to `to` (world), at `alpha`.
+-    pub(crate) fn arc(&self, base: &mut Gd<Node2D>, from: Vector2, to: Vector2, alpha: f32) {
+-        // Neighbouring tiles three frames apart, so the bolt does not repeat along its length.
+-        self.strip(base, &self.arc, 3, from, to, Color::from_rgba(1.0, 1.0, 1.0, alpha));
+-    }
+-
+-    /// The loop strip `sheet` along the world line `from`–`to`, tile i `step × i` frames on.
+-    fn strip(&self, base: &mut Gd<Node2D>, sheet: &S, step: usize, from: Vector2, to: Vector2, modulate: Color) {
+-        let Some(sheet) = sheet else { return };
+-        let Some(frame) = sheet.frame_at(self.time) else { return };
+-        sheet.draw_strip(base, frame, step, to_logical(from), to_logical(to), modulate);
+-    }
+-
+-    /// A shockwave's ring of `radius` round `center` (world), at `alpha`.
+-    pub(crate) fn pulse(&self, base: &mut Gd<Node2D>, center: Vector2, radius: f32, alpha: f32) {
+-        let Some(sheet) = &self.pulse else { return };
+-        let Some(frame) = sheet.frame_at(self.time) else { return };
+-        sheet.draw_ring(base, frame, to_logical(center), radius * ZOOM, Color::from_rgba(1.0, 1.0, 1.0, alpha));
+-    }
+-
+-    /// Burning ground of `radius` at `pos`, `age` s after it caught fire.
+-    pub(crate) fn fire(&self, base: &mut Gd<Node2D>, pos: Vector2, radius: f32, age: f32) {
+-        let sheet = &self.fire_ground[nearest_radius(&FIRE_RADII, radius / WORLD_PER_ART_PX)];
+-        // The same variant every frame: by where it burns.
+-        let sheet = sheet.as_ref().map(|s| s.variant((pos.x.abs() + pos.y.abs()) as usize));
+-        draw(base, &sheet, age, pos, 0.0, Some(radius * 2.0));
+-    }
+-
+-    /// An experience gem at `pos`, a big one if `big`.
+-    pub(crate) fn orb(&self, base: &mut Gd<Node2D>, pos: Vector2, big: bool) {
+-        draw(base, if big { &self.orb_big } else { &self.orb }, self.time, pos, 0.0, None);
++        draw(base, &self.projectiles[i], self.time, p.pos, p.vel.angle(), Some(p.drawn_radius() * 2.0));
+     }
+ }
+ 
+diff --git a/rust/src/lib.rs b/rust/src/lib.rs
+index 11fdd76..abbc59a 100644
+--- a/rust/src/lib.rs
++++ b/rust/src/lib.rs
+@@ -3,7 +3,7 @@ use godot::classes::canvas_item::TextureRepeat;
+ use godot::classes::texture_rect::{ExpandMode, StretchMode};
+ use godot::classes::{
+     BaseButton, Button, CanvasLayer, ColorRect, Control, Engine, HBoxContainer, HSeparator, HSlider,
+-    INode2D, InputEvent, InputEventKey, Label, MenuButton, Node2D, OptionButton, Os, PanelContainer, RichTextLabel, TextureRect,
++    INode2D, InputEvent, InputEventKey, Label, MenuButton, Node2D, OptionButton, Os, PanelContainer, ProjectSettings, RichTextLabel, TextureRect,
+     VBoxContainer,
+ };
+ use godot::builtin::Side;
+@@ -21,9 +21,12 @@ mod endless;
+ mod levels;
+ mod enemies;
+ mod field;
++mod fxbake;
++mod fxneeds;
+ mod mods;
+ mod music;
+ mod numbers;
++mod pixelfx;
+ mod sfx;
+ mod sheets;
+ mod projectile;
+@@ -33,6 +36,7 @@ mod theme;
+ mod trigger;
+ mod uifx;
+ mod vfx;
++mod um;
+ use arsenal::{Delivery, Launch, WeaponKind};
+ use artifacts::{Artifact, Artifacts, MAX_ARTIFACTS};
+ use battle::Battle;
+@@ -41,6 +45,7 @@ use endless::{Endless, Upgrade};
+ use levels::{Phase, Reward, Run, LEVELS};
+ use field::Field;
+ use mods::Mod;
++
+ use targeting::{angle_diff, TargetController, TARGET_CONTROLLER_TYPES};
+ use trigger::{Shot, TriggerStrategy};
+ use theme::{Tex, Ui};
+@@ -110,6 +115,34 @@ const AUTOPICK_ARG: &str = "--autopick";
+ /// Seconds an offer stays on screen before `AUTOPICK_ARG` picks.
+ const AUTOPICK_DELAY: f32 = 1.5;
+ 
++/// Launch flags choosing how the battle's effects are made (see `vfx`). By default they are baked
++/// while the game runs (`fxbake`), each at the size it is shown, a sheet for each layer it draws on
++/// (`pixelfx::Layer`: back, base, front and light); `--fx-bake=layers` says so explicitly.
++/// `--fx-bake=whole` bakes them as the sheets on disk are, one sheet each, their light in it;
++/// `--fx-sheets` plays the sheets on disk, scaled to each effect's size.
++const FX_BAKE_ARG: &str = "--fx-bake=";
++const FX_SHEETS_ARG: &str = "--fx-sheets";
++/// Launch flag limiting the ms a frame spends uploading baked frames; frames over it wait for the
++/// next: `--fx-upload-ms=1`. Without it every frame baked is uploaded at once.
++const FX_UPLOAD_ARG: &str = "--fx-upload-ms=";
++/// Launch flag setting off blasts of every kind and size all over the field, so many a second, to
++/// measure the explosions under load: `--fx-storm=300`.
++const FX_STORM_ARG: &str = "--fx-storm=";
++/// Launch flag limiting `FX_STORM_ARG` to so many different blasts (a kind at a radius), which
++/// join one every tenth of a second: `--fx-storm-looks=6`.
++const FX_STORM_LOOKS_ARG: &str = "--fx-storm-looks=";
++/// Launch flag crowding `FX_STORM_ARG`'s blasts into a share of the field's width and height, so
++/// that they overlap: `--fx-storm-area=0.25`.
++const FX_STORM_AREA_ARG: &str = "--fx-storm-area=";
++/// Launch flag printing what the effects cost every few seconds, see `vfx::Vfx::measure`: frame
++/// times, and the baked effects held, their MiB, the bakes begun and those let go of.
++const FX_STATS_ARG: &str = "--fx-stats";
++/// Measurement (guard): screenshots at process frames 300, 600, 900 go here.
++static SHOT_DIR: std::sync::OnceLock<String> = std::sync::OnceLock::new();
++/// Launch flag seeding the game's random numbers, so that two runs spawn the same enemies:
++/// `--seed=7`. The runs agree frame for frame only at a fixed frame rate (`--fixed-fps`).
++const SEED_ARG: &str = "--seed=";
++
+ const CORE_MAX_HP: i32 = 20;
+ const CORE_RADIUS: f32 = 60.0;
+ /// Weapons ride on this circle around the core.
+@@ -475,9 +508,46 @@ impl INode2D for Game {
+         // Repeat for tiled floors, walls and strips.
+         self.base_mut().set_texture_repeat(TextureRepeat::ENABLED);
+         let args = Os::singleton().get_cmdline_user_args();
++        if let Some(seed) = args.as_slice().iter().find_map(|a| a.to_string().strip_prefix(SEED_ARG)?.parse().ok()) {
++            godot::global::seed(seed);
++        }
+         self.test_mode = args.contains(TEST_MODE_ARG);
+         self.autopick = args.contains(AUTOPICK_ARG);
+         self.endless_mode = !self.test_mode && args.contains(ENDLESS_ARG);
++        let args_text: Vec<String> = args.as_slice().iter().map(|a| a.to_string()).collect();
++        let layered = match args_text.iter().find_map(|a| a.strip_prefix(FX_BAKE_ARG)) {
++            Some("whole") => false,
++            _ => true,
++        };
++        if args_text.iter().any(|a| a == "--fx-route=render") {
++            fxbake::RENDER_ROUTE.store(true, std::sync::atomic::Ordering::Relaxed);
++        }
++        if let Some(dir) = args_text.iter().find_map(|a| a.strip_prefix("--fx-shot-dir=")) {
++            let _ = SHOT_DIR.set(dir.to_string());
++        }
++        godot_print!(
++            "guard: thread_model setting={} route={} main_thread={:?}",
++            ProjectSettings::singleton().get_setting("rendering/driver/threads/thread_model"),
++            if fxbake::RENDER_ROUTE.load(std::sync::atomic::Ordering::Relaxed) { "render" } else { "direct" },
++            std::thread::current().id()
++        );
++        fxbake::probe();
++        if !args.contains(FX_SHEETS_ARG) {
++            let budget = args_text.iter().find_map(|a| a.strip_prefix(FX_UPLOAD_ARG)?.parse().ok());
++            let mut base = self.base().clone();
++            self.vfx.bake(layered, budget, &mut base);
++        }
++        self.vfx.set_endless(self.endless_mode);
++        if args.contains(FX_STATS_ARG)
++            && let Some(viewport) = self.base().get_viewport()
++        {
++            self.vfx.measure(viewport.get_viewport_rid());
++        }
++        if let Some(rate) = args_text.iter().find_map(|a| a.strip_prefix(FX_STORM_ARG)?.parse().ok()) {
++            let looks = args_text.iter().find_map(|a| a.strip_prefix(FX_STORM_LOOKS_ARG)?.parse().ok()).unwrap_or(0);
++            let area = args_text.iter().find_map(|a| a.strip_prefix(FX_STORM_AREA_ARG)?.parse().ok()).unwrap_or(1.0);
++            self.vfx.set_storm(rate, looks, area);
++        }
+         if args.contains(TOP_DOWN_ARG) {
+             self.battle = Battle::new(Field::TopDown { wide: !self.test_mode });
+         }
+@@ -537,6 +607,14 @@ impl INode2D for Game {
+         // Effects and numbers stand still while an offer waits.
+         self.vfx.play(&self.battle);
+         self.numbers.play(&self.battle.fx.dealt);
++        if let Some(dir) = SHOT_DIR.get() {
++            let n = Engine::singleton().get_process_frames();
++            if matches!(n, 300 | 600 | 900)
++                && let Some(image) = self.base().get_viewport().and_then(|v| v.get_texture()).and_then(|t| t.get_image())
++            {
++                image.save_png(&format!("{dir}/f{n}.png"));
++            }
++        }
+         let picking = matches!(self.run.as_ref().map(|r| &r.phase), Some(Phase::Picking(_)))
+             || matches!(self.endless.as_ref().map(|r| &r.phase), Some(endless::Phase::Picking(_)));
+         if !picking {
+@@ -609,68 +687,19 @@ impl INode2D for Game {
+             art.weapon(&mut base, w.status.kind, pos, w.status.angle, w.since_shot);
+         }
+ 
+-        // Burning ground, under the enemies standing in it.
+-        for fire in &self.battle.fx.fires {
+-            art.fire(&mut base, fire.pos, fire.radius, strike::FIRE_TIME - fire.left);
+-        }
+-        self.vfx.draw_ground(&mut base, &self.battle);
++        let orbs = self.endless.as_ref().map_or(&[][..], |e| &e.orbs[..]);
++        self.vfx.draw_ground(&mut base, &self.battle, orbs);
+ 
+-        let enemies = &self.battle.enemies;
+-        for e in enemies {
++        for e in &self.battle.enemies {
+             enemies::draw(&mut base, art, e, self.battle.field);
+         }
+ 
+-        for w in self.battle.weapons.iter().flatten() {
+-            let Some((origin, dir, range, beam)) = w.beam_ray(self.battle.field) else { continue };
+-            let hits = strike::beam_hits(enemies, origin, dir, range, &beam);
+-            let first = hits.as_ref().map(|h| enemies[h.first].pos);
+-            let end = match first {
+-                Some(pos) if !beam.pierce => pos,
+-                _ => origin + dir * range,
+-            };
+-            let mut rays = vec![(origin, end)];
+-            if let (Some(h), Some(first)) = (&hits, first) {
+-                rays.extend(h.prism.iter().map(|&i| (first, enemies[i].pos)));
+-            }
+-            // Every ray but a piercing beam's main one ends burning into an enemy.
+-            let ends_on_enemy = first.is_some() && !beam.pierce;
+-            for (i, &(from, to)) in rays.iter().enumerate() {
+-                art.beam(&mut base, from, to, beam.damage > 1.0);
+-                if i > 0 || ends_on_enemy {
+-                    art.beam_hit(&mut base, to, (to - from).angle());
+-                }
+-            }
+-            let angle = dir.angle();
+-            art.beam_source(&mut base, origin, angle);
+-            if let Some(h) = &hits {
+-                if !h.prism.is_empty() {
+-                    art.prism(&mut base, enemies[h.first].pos, angle);
+-                }
+-                if beam.pierce {
+-                    for &i in std::iter::once(&h.first).chain(&h.pierced) {
+-                        art.lance(&mut base, &enemies[i].variant, enemies[i].pos, angle);
+-                    }
+-                }
+-                for j in &h.jumps {
+-                    art.arc(&mut base, enemies[j.from].pos, enemies[j.to].pos, 1.0);
+-                }
+-            }
+-        }
+-
+         for p in &self.battle.projectiles {
+             art.projectile(&mut base, p);
+         }
+ 
+-        // Pulse waves rolling across the field, fading as they weaken.
+-        for w in &self.battle.fx.waves {
+-            art.pulse(&mut base, w.center, w.radius, 0.15 + 0.75 * w.strength(w.radius));
+-        }
+-
+-        self.vfx.draw_over(&mut base, art, &self.battle);
+-
+-        for orb in self.endless.iter().flat_map(|e| &e.orbs) {
+-            art.orb(&mut base, orb.pos, orb.big());
+-        }
++        // Beams, pulse waves, orbs and every other effect, see `vfx`.
++        self.vfx.draw_over(&mut base);
+ 
+         self.numbers.draw(&mut base);
+ 
+diff --git a/rust/src/sheets.rs b/rust/src/sheets.rs
+index 3dd7d86..ec95862 100644
+--- a/rust/src/sheets.rs
++++ b/rust/src/sheets.rs
+@@ -3,13 +3,13 @@
+ //! of one still frame drawn at native size. Loaded once per key; a missing one is reported once and
+ //! whatever uses it is not drawn.
+ 
+-use std::cell::RefCell;
++use std::cell::{Cell, RefCell};
+ use std::collections::HashMap;
+ use std::rc::Rc;
+ 
+-use godot::builtin::{Color, Rect2, Transform2D, VarDictionary, Variant, Vector2, Vector2i};
++use godot::builtin::{Color, Rect2, Rid, Transform2D, VarDictionary, Variant, Vector2, Vector2i};
+ use godot::classes::window::ContentScaleMode;
+-use godot::classes::{Json, Node2D, ResourceLoader, Texture2D, Window};
++use godot::classes::{Json, Node2D, RenderingServer, ResourceLoader, Texture2D, Window};
+ use godot::global::godot_warn;
+ use godot::meta::ToGodot;
+ use godot::obj::{Gd, Singleton};
+@@ -39,6 +39,40 @@ pub(crate) fn fit_window(window: &mut Gd<Window>) {
+     window.set_canvas_transform(Transform2D::from_angle_origin(0.0, margin.to_vector2() / scale));
+ }
+ 
++/// What sheets are drawn on: a node in its draw call, or a canvas item through the rendering server.
++pub(crate) trait Canvas {
++    /// Places what is drawn next: at `pos`, turned by `angle`, `scale` logical px per art px.
++    fn set_transform(&mut self, pos: Vector2, angle: f32, scale: Vector2);
++    /// The part `src` of `texture` over `rect`.
++    fn texture_rect(&mut self, texture: &Gd<Texture2D>, rect: Rect2, src: Rect2, modulate: Color);
++}
++
++impl Canvas for Gd<Node2D> {
++    fn set_transform(&mut self, pos: Vector2, angle: f32, scale: Vector2) {
++        self.draw_set_transform_ex(pos).rotation(angle).scale(scale).done();
++    }
++
++    fn texture_rect(&mut self, texture: &Gd<Texture2D>, rect: Rect2, src: Rect2, modulate: Color) {
++        self.draw_texture_rect_region_ex(texture, rect, src).modulate(modulate).done();
++    }
++}
++
++/// A canvas item drawn on through the rendering server, outside a node's draw call.
++pub(crate) struct ServerCanvas {
++    pub(crate) server: Gd<RenderingServer>,
++    pub(crate) item: Rid,
++}
++
++impl Canvas for ServerCanvas {
++    fn set_transform(&mut self, pos: Vector2, angle: f32, scale: Vector2) {
++        self.server.canvas_item_add_set_transform(self.item, Transform2D::from_angle_scale_skew_origin(angle, scale, 0.0, pos));
++    }
++
++    fn texture_rect(&mut self, texture: &Gd<Texture2D>, rect: Rect2, src: Rect2, modulate: Color) {
++        self.server.canvas_item_add_texture_rect_region_ex(self.item, rect, texture.get_rid(), src).modulate(modulate).done();
++    }
++}
++
+ pub(crate) struct Sheet {
+     pub(crate) texture: Gd<Texture2D>,
+     /// Frame size, art px.
+@@ -59,6 +93,11 @@ pub(crate) struct Sheet {
+     pub(crate) footprint: Option<f32>,
+     /// The other seeds of an effect (`<key>~1`, `<key>~2`, ...); empty for single sheets.
+     others: Vec<Rc<Sheet>>,
++    /// Frames in the texture so far: all of them, but for a sheet still being baked (`streamed`).
++    ready: Cell<usize>,
++    /// What else lives as long as the sheet: a baked sheet's texture on the rendering device,
++    /// freed with the last holder of the sheet. Dropped after `texture`.
++    _owner: Option<Box<dyn std::any::Any>>,
+ }
+ 
+ thread_local! {
+@@ -127,6 +166,8 @@ fn load(key: &str) -> Result<(Sheet, usize), String> {
+             pivot: size / 2.0,
+             footprint: None,
+             others: Vec::new(),
++            ready: Cell::new(1),
++            _owner: None,
+         };
+         return Ok((sheet, 1));
+     }
+@@ -152,7 +193,10 @@ fn load(key: &str) -> Result<(Sheet, usize), String> {
+         footprint: field("footprint").and_then(|v| v.try_to::<f64>().ok()).map(|f| f as f32),
+         texture,
+         others: Vec::new(),
++        ready: Cell::new(0),
++        _owner: None,
+     };
++    sheet.ready.set(sheet.frames);
+     if sheet.cols == 0 || sheet.frames == 0 || sheet.w <= 0.0 || sheet.h <= 0.0 {
+         return Err(format!("{json}: empty sheet"));
+     }
+@@ -190,6 +234,42 @@ pub(crate) fn nearest_radius(radii: &[u32], radius: f32) -> usize {
+ }
+ 
+ impl Sheet {
++    /// A sheet of `frames` frames `w`×`h` art px, `pivot` the effect's origin in a frame, whose
++    /// texture is filled frame by frame while it plays (`set_ready` says how far); drawn at native
++    /// size. `owner` lives as long as the sheet.
++    #[allow(clippy::too_many_arguments)]
++    pub(crate) fn streamed(
++        texture: Gd<Texture2D>,
++        (w, h): (usize, usize),
++        cols: usize,
++        frames: usize,
++        fps: f32,
++        looping: bool,
++        pivot: Vector2,
++        owner: Box<dyn std::any::Any>,
++    ) -> Sheet {
++        Sheet {
++            texture,
++            w: w as f32,
++            h: h as f32,
++            cols,
++            frames,
++            runs: 1,
++            fps,
++            looping,
++            pivot,
++            footprint: None,
++            others: Vec::new(),
++            ready: Cell::new(0),
++            _owner: Some(owner),
++        }
++    }
++
++    /// The first `frames` frames are in the texture.
++    pub(crate) fn set_ready(&self, frames: usize) {
++        self.ready.set(frames);
++    }
++
+     /// Variant `i` (wrapping), 0 being this sheet.
+     pub(crate) fn variant(self: &Rc<Self>, i: usize) -> Rc<Sheet> {
+         match i % (self.others.len() + 1) {
+@@ -226,7 +306,8 @@ impl Sheet {
+     /// The frame of run `run` shown `t` s after its start, as `frame_at`.
+     pub(crate) fn frame_in(&self, run: usize, t: f32) -> Option<usize> {
+         let per = self.per_run();
+-        frame_at(per, self.fps, self.looping, t).map(|f| (run % self.runs) * per + f)
++        // A frame not baked yet shows the last one that is.
++        frame_at(per, self.fps, self.looping, t).map(|f| (run % self.runs) * per + f.min(self.ready.get().saturating_sub(1)))
+     }
+ 
+     /// Logical px per art px so that the footprint covers `size_logical`; `ART_PX` without footprint.
+@@ -237,38 +318,34 @@ impl Sheet {
+     /// Draws `frame` with its pivot at `pos` in `base`'s local coordinates (logical px for the game),
+     /// turned by `angle`, `px` logical px per art px. Sets `base`'s draw transform: callers drawing
+     /// anything else afterwards set their own.
+-    pub(crate) fn draw(&self, base: &mut Gd<Node2D>, frame: usize, pos: Vector2, angle: f32, px: f32, modulate: Color) {
++    pub(crate) fn draw(&self, base: &mut impl Canvas, frame: usize, pos: Vector2, angle: f32, px: f32, modulate: Color) {
+         self.draw_scaled(base, frame, pos, angle, Vector2::splat(px), modulate);
+     }
+ 
+     /// `draw` with logical px per art px along the frame's x and y: a negative one mirrors it.
+-    pub(crate) fn draw_scaled(&self, base: &mut Gd<Node2D>, frame: usize, pos: Vector2, angle: f32, px: Vector2, modulate: Color) {
++    pub(crate) fn draw_scaled(&self, base: &mut impl Canvas, frame: usize, pos: Vector2, angle: f32, px: Vector2, modulate: Color) {
+         let frame = frame % self.frames;
+         let size = Vector2::new(self.w, self.h);
+         let corner = Vector2::new((frame % self.cols) as f32 * self.w, (frame / self.cols) as f32 * self.h);
+-        base.draw_set_transform_ex(pos).rotation(angle).scale(px).done();
+-        base.draw_texture_rect_region_ex(&self.texture, Rect2::new(-self.pivot, size), Rect2::new(corner, size))
+-            .modulate(modulate)
+-            .done();
++        base.set_transform(pos, angle, px);
++        base.texture_rect(&self.texture, Rect2::new(-self.pivot, size), Rect2::new(corner, size), modulate);
+     }
+ 
+     /// The part `x..x + width` (art px) of `frame`, its left end at `at` along the draw transform's
+     /// x and its pivot's row on its x axis.
+-    fn draw_part(&self, base: &mut Gd<Node2D>, frame: usize, x: f32, width: f32, at: f32, modulate: Color) {
++    fn draw_part(&self, base: &mut impl Canvas, frame: usize, x: f32, width: f32, at: f32, modulate: Color) {
+         let frame = frame % self.frames;
+         let corner = Vector2::new((frame % self.cols) as f32 * self.w + x, (frame / self.cols) as f32 * self.h);
+         let size = Vector2::new(width, self.h);
+-        base.draw_texture_rect_region_ex(&self.texture, Rect2::new(Vector2::new(at, -self.pivot.y), size), Rect2::new(corner, size))
+-            .modulate(modulate)
+-            .done();
++        base.texture_rect(&self.texture, Rect2::new(Vector2::new(at, -self.pivot.y), size), Rect2::new(corner, size), modulate);
+     }
+ 
+     /// A horizontally seamless strip at native size from `from` to `to` (logical px in `base`), its
+     /// pivot's row on the line: frame-wide tiles from `from`, the last cut short; tile i shows frame
+     /// `frame + step * i`, so that neighbours can differ.
+-    pub(crate) fn draw_strip(&self, base: &mut Gd<Node2D>, frame: usize, step: usize, from: Vector2, to: Vector2, modulate: Color) {
++    pub(crate) fn draw_strip(&self, base: &mut impl Canvas, frame: usize, step: usize, from: Vector2, to: Vector2, modulate: Color) {
+         let length = from.distance_to(to) / ART_PX;
+-        base.draw_set_transform_ex(from).rotation((to - from).angle()).scale(Vector2::splat(ART_PX)).done();
++        base.set_transform(from, (to - from).angle(), Vector2::splat(ART_PX));
+         let mut i = 0;
+         while (i as f32) * self.w < length {
+             let at = i as f32 * self.w;
+@@ -280,7 +357,7 @@ impl Sheet {
+     /// A strip at native size bent round a ring of `radius` (logical px) about `center`: its -y side
+     /// outwards, in chords short enough that they sag less than half an art px. Rings under 6 art px
+     /// are not drawn.
+-    pub(crate) fn draw_ring(&self, base: &mut Gd<Node2D>, frame: usize, center: Vector2, radius: f32, modulate: Color) {
++    pub(crate) fn draw_ring(&self, base: &mut impl Canvas, frame: usize, center: Vector2, radius: f32, modulate: Color) {
+         let r = radius / ART_PX;
+         if r < 6.0 {
+             return;
+@@ -290,10 +367,7 @@ impl Sheet {
+         for i in 0..n {
+             let angle = (i as f32 + 0.5) * std::f32::consts::TAU / n as f32;
+             let x = (i as f32 * chord) % self.w;
+-            base.draw_set_transform_ex(center + Vector2::from_angle(angle) * radius)
+-                .rotation(angle + std::f32::consts::FRAC_PI_2)
+-                .scale(Vector2::splat(ART_PX))
+-                .done();
++            base.set_transform(center + Vector2::from_angle(angle) * radius, angle + std::f32::consts::FRAC_PI_2, Vector2::splat(ART_PX));
+             self.draw_part(base, frame, x.min(self.w - chord), chord, -chord / 2.0, modulate);
+         }
+     }
+diff --git a/rust/src/vfx.rs b/rust/src/vfx.rs
+index 2ca6583..19f94c3 100644
+--- a/rust/src/vfx.rs
++++ b/rust/src/vfx.rs
+@@ -1,32 +1,45 @@
+-//! The effects the battle shows, played from the pixel art's sheets (keys in `art/PIXEL.md`): every
+-//! `Flash` of a step starts a one-shot, as `sfx` plays its `Sound`s; lightning flashes along `fx/arc`.
+-//! Beside them, loops over the battle's state: frost on chilled enemies, aftershocks to come, the
+-//! core's alarm at low health, glints on pulse waves' crests; and the floor's own loops. The one-shots
+-//! are one shared list drawn in two layers: the ground under the enemies and the rest over everything.
++//! The effects the battle shows (keys in `art/PIXEL.md`): every `Flash` of a step starts a
++//! one-shot, as `sfx` plays its `Sound`s; lightning flashes along `fx/arc`. Beside them, loops over
++//! the battle's state: burning ground, frost on chilled enemies, aftershocks to come, the core's
++//! alarm at low health, glints on pulse waves' crests; and the floor's own loops.
++//!
++//! Effects are baked while the game runs (`fxbake`), at the size they are shown, and drawn at
++//! native size on whole px, a sheet for each `Layer`: the back under the enemies, the base over
++//! everything, the front over that, light added last. What the battle can show (`fxneeds`) is baked
++//! ahead whenever the weapons, their mods and artifacts or the field change. Effects not ported to
++//! `pixelfx` yet, and every effect without baking (`--fx-sheets`), play the sheets on disk scaled
++//! to their size, on the base (on the back if they lie on the ground).
+ //! Nothing plays on while `update` is not called: the game holds it while an offer waits.
+ 
+ use std::collections::HashMap;
+ use std::rc::Rc;
++use std::time::Instant;
+ 
+-use godot::builtin::{Color, Vector2};
+-use godot::classes::Node2D;
+-use godot::obj::Gd;
++use godot::builtin::{Color, Rid, Vector2};
++use godot::classes::canvas_item_material::BlendMode;
++use godot::classes::{CanvasItemMaterial, Node2D, RenderingServer};
++use godot::global::godot_print;
++use godot::obj::{Gd, NewAlloc, NewGd, Singleton};
+ 
+-use crate::arsenal::WeaponKind;
+-use crate::art::{self, Art};
++use crate::arsenal::{Delivery, WeaponKind};
++use crate::art;
+ use crate::battle::Battle;
+-use crate::enemies::{EnemyKind, Tier};
++use crate::endless::Orb;
+ use crate::field::Field;
+-use crate::sheets::{self, Sheet};
+-use crate::strike::{Flash, Spark, AFTERSHOCK_DELAY};
++use crate::fxbake::{self, FxBake, Layers};
++use crate::fxneeds::{self, Key, Need, spark_index};
++use crate::pixelfx::Layer;
++use crate::pixelfx::catalog::{self, Entry as Listed};
++use crate::projectile::Look;
++use crate::sheets::{self, Canvas, ServerCanvas, Sheet};
++use crate::strike::{self, AFTERSHOCK_DELAY, Blast, FIRE_TIME, Flash};
+ use crate::{CORE_MAX_HP, ZOOM};
+ 
++/// Seconds between two lines of `Stats`.
++const STATS_EVERY: f32 = 5.0;
++
+ /// Seconds a lightning flash stays on screen, fading.
+ const ARC_TIME: f32 = 0.2;
+-/// Radii the explosions are baked at, art px (`fx/explosion/<variant>_r<R>`).
+-const EXPLOSION_RADII: [u32; 10] = [10, 16, 20, 24, 30, 40, 48, 60, 76, 96];
+-/// Radii the effects sized to a blast are baked at, art px (`fx/<name>_r<R>`).
+-const OVERLAY_RADII: [u32; 5] = [16, 24, 40, 60, 96];
+ /// The core's alarm sounds at health stage 1 and below (`art/PIXEL.md`: stage `ceil(5 hp / max) - 1`).
+ const LOW_HP: i32 = 2 * CORE_MAX_HP / 5;
+ /// Glints a pulse wave's crest shows a second, and the world radius under which it shows none (the
+@@ -34,8 +47,9 @@ const LOW_HP: i32 = 2 * CORE_MAX_HP / 5;
+ const SPARKS_PER_WAVE: f32 = 4.0;
+ const SPARK_MIN_RADIUS: f32 = 12.0;
+ 
+-/// A one-shot playing.
++/// A one-shot playing: a sheet of it, on its layer.
+ struct Effect {
++    key: Key,
+     sheet: Rc<Sheet>,
+     /// Logical px.
+     pos: Vector2,
+@@ -44,76 +58,73 @@ struct Effect {
+     px: Vector2,
+     /// Seconds since it started.
+     age: f32,
+-    /// Drawn under the enemies.
+-    ground: bool,
++    layer: Layer,
+ }
+ 
+-/// Lightning between two points, world px.
+-struct Bolt {
+-    from: Vector2,
+-    to: Vector2,
+-    age: f32,
++/// How a frame is drawn, logical px.
++#[derive(Clone, Copy)]
++enum How {
++    /// Its pivot at `pos`, turned by `angle`, `px` logical px per art px (negative: mirrored).
++    Frame { pos: Vector2, angle: f32, px: Vector2 },
++    /// Tiled along a line, tile i `step × i` frames on (`Sheet::draw_strip`).
++    Strip { from: Vector2, to: Vector2, step: usize },
++    /// Bent round a ring (`Sheet::draw_ring`).
++    Ring { center: Vector2, radius: f32 },
+ }
+ 
+-/// A sheet looked up by what it shows, so that a flash needs no key built.
+-#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+-enum Key {
+-    Muzzle(usize),
+-    Impact(usize),
+-    /// Weapon or none, baked radius.
+-    Explosion(Option<usize>, u32),
+-    /// Kind, tier, elite.
+-    Death(usize, usize, bool),
+-    Spawn(usize),
+-    Named(&'static str),
+-    /// Name, baked radius.
+-    Sized(&'static str, u32),
++/// The pivot of a frame at `pos` world px, turned by `angle`.
++fn at(pos: Vector2, angle: f32) -> How {
++    How::Frame { pos: art::to_logical(pos), angle, px: Vector2::ONE }
+ }
+ 
+-impl Key {
+-    fn path(self) -> String {
+-        match self {
+-            Key::Muzzle(k) => format!("fx/muzzle/{}", weapon_name(k)),
+-            Key::Impact(s) => format!("fx/impact/{}", spark_name(s)),
+-            Key::Explosion(k, r) => format!("fx/explosion/{}_r{r}", k.map_or("blast", weapon_name)),
+-            Key::Death(k, t, elite) => {
+-                let (kind, tier) = (art::enemy_kind_name(EnemyKind::ALL[k]), art::tier_name(Tier::ALL[t]));
+-                format!("fx/death/{kind}_{tier}{}", if elite { "_elite" } else { "" })
+-            }
+-            Key::Spawn(k) => format!("fx/spawn/{}", art::enemy_kind_name(EnemyKind::ALL[k])),
+-            Key::Named(name) => name.to_string(),
+-            Key::Sized(name, r) => format!("{name}_r{r}"),
+-        }
+-    }
++/// A frame of a sheet to draw this frame, on its layer.
++struct Drawn {
++    sheet: Rc<Sheet>,
++    frame: usize,
++    layer: Layer,
++    modulate: Color,
++    how: How,
+ }
+ 
+-fn weapon_name(kind: usize) -> &'static str {
+-    art::weapon_name(WeaponKind::ALL[kind])
++impl Drawn {
++    fn draw(&self, canvas: &mut impl Canvas) {
++        let (s, frame, modulate) = (&self.sheet, self.frame, self.modulate);
++        match self.how {
++            How::Frame { pos, angle, px } => s.draw_scaled(canvas, frame, pos, angle, px, modulate),
++            How::Strip { from, to, step } => s.draw_strip(canvas, frame, step, from, to, modulate),
++            How::Ring { center, radius } => s.draw_ring(canvas, frame, center, radius, modulate),
++        }
++    }
+ }
+ 
+-/// `Spark` as an index: the weapons', then fragment, shrapnel and arc.
+-fn spark_index(s: Spark) -> usize {
+-    let weapons = WeaponKind::ALL.len();
+-    match s {
+-        Spark::Weapon(k) => k as usize,
+-        Spark::Fragment => weapons,
+-        Spark::Shrapnel => weapons + 1,
+-        Spark::Arc => weapons + 2,
+-    }
++/// What the effects cost, for the launch flag `--fx-stats`: printed every `STATS_EVERY` seconds.
++struct Stats {
++    since: Instant,
++    /// The game's viewport, whose render times are measured.
++    viewport: Rid,
++    frames: u32,
++    blasts: u32,
++    /// The most one-shots playing at once.
++    playing: usize,
++    /// Seconds in `play` and the draw calls, in all and in the worst frame; the current frame's.
++    cpu: f64,
++    cpu_worst: f64,
++    cpu_frame: f64,
++    /// Ms the viewport took to render, summed over the frames: on the CPU and on the GPU.
++    render_cpu: f64,
++    render_gpu: f64,
+ }
+ 
+-fn spark_name(s: usize) -> &'static str {
+-    match s.checked_sub(WeaponKind::ALL.len()) {
+-        None => weapon_name(s),
+-        Some(0) => "fragment",
+-        Some(1) => "shrapnel",
+-        Some(_) => "arc",
+-    }
++/// Lightning between two points, world px.
++struct Bolt {
++    from: Vector2,
++    to: Vector2,
++    age: f32,
+ }
+ 
+-/// Of the `radii` baked (art px), the closest to `radius` world px.
+-fn baked(radii: &[u32], radius: f32) -> u32 {
+-    radii[sheets::nearest_radius(radii, radius / art::WORLD_PER_ART_PX)]
++/// Of `count` variants, the one `roll` (0..1) picks.
++fn pick(count: u8, roll: f32) -> u8 {
++    ((roll * count as f32) as u8).min(count.max(1) - 1)
+ }
+ 
+ /// A loop lying on the floor for good: `key` with its pivot `at` art px from the arena's top-left
+@@ -163,28 +174,144 @@ fn ambient(field: Field, rand: &mut dyn FnMut() -> f32) -> Vec<Ambient> {
+     out
+ }
+ 
++
+ #[derive(Default)]
+ pub(crate) struct Vfx {
+     effects: Vec<Effect>,
+     bolts: Vec<Bolt>,
++    /// The sheets on disk, and the sheet-list entries baked from, by key.
+     sheets: HashMap<Key, Option<Rc<Sheet>>>,
+-    /// The floor's loops, for the field they were placed on.
++    listed: HashMap<Key, Option<&'static Listed>>,
++    /// This frame's frames to draw, layer by layer: filled by `draw_ground`, drawn by it and `draw_over`.
++    drawn: Vec<Drawn>,
++    /// The floor's loops, for the field they were placed on; their frames this frame.
+     ambient: Option<(Field, Vec<Ambient>)>,
++    floor: Vec<Drawn>,
+     /// Seconds played, for the loops.
+     clock: f32,
+     /// State of the random flips and placings.
+     seed: u32,
++    /// Bakes the effects instead of loading their sheets, see `bake`.
++    bake: Option<FxBake>,
++    compat: Option<fxbake::Compat>,
++    /// What the baked effects were last required for: the field and every weapon's kind and
++    /// delivery; and whether the run is endless, which brings elites and orbs.
++    equipped: Option<(Field, Vec<(WeaponKind, Delivery)>)>,
++    endless: bool,
++    /// The node the `Layer::Light` sheets are drawn on.
++    light: Option<Gd<Node2D>>,
++    stats: Option<Stats>,
++    /// Blasts a second set off all over the field for the launch flag `--fx-storm=`, 0 for none;
++    /// the blasts due, in fractions, and the blasts set off so far.
++    storm: f32,
++    storm_due: f32,
++    storm_count: u32,
++    /// Different blasts (a kind at a radius) the storm draws from, 0 for every one there is; and
++    /// the seconds it has run: a new one joins every `STORM_JOIN`.
++    storm_looks: u32,
++    storm_time: f32,
++    /// Share of the field's width and height, from its top-left corner, the storm falls on.
++    storm_area: f32,
+ }
+ 
+ impl Vfx {
++    /// Effects are baked from now on, on layers if `layered` (else whole, as the sheets on disk),
++    /// taking baked frames in for at most `budget` ms a game frame: see `fxbake`. Layered light is
++    /// drawn on a child of `base`, added over all it draws.
++    pub(crate) fn bake(&mut self, layered: bool, budget: Option<f64>, base: &mut Gd<Node2D>) {
++        self.bake = FxBake::new(layered, budget);
++        if self.bake.is_none() && crate::um::on() {
++            self.compat = Some(fxbake::Compat::new());
++        }
++        if self.bake.is_some() && layered {
++            let mut material = CanvasItemMaterial::new_gd();
++            material.set_blend_mode(BlendMode::ADD);
++            let mut light = Node2D::new_alloc();
++            light.set_material(&material);
++            base.add_child(&light);
++            self.light = Some(light);
++        }
++    }
++
++    /// Whether the run is an endless one, whose elites and orbs are baked ahead too.
++    pub(crate) fn set_endless(&mut self, endless: bool) {
++        if self.endless != endless {
++            self.endless = endless;
++            self.equipped = None;
++        }
++    }
++
++    /// Prints what the effects cost every `STATS_EVERY` seconds; `viewport` is the game's.
++    pub(crate) fn measure(&mut self, viewport: Rid) {
++        RenderingServer::singleton().viewport_set_measure_render_time(viewport, true);
++        crate::um::set_viewport(viewport);
++        crate::um::vram_report();
++        self.stats = Some(Stats {
++            since: Instant::now(),
++            viewport,
++            frames: 0,
++            blasts: 0,
++            playing: 0,
++            cpu: 0.0,
++            cpu_worst: 0.0,
++            cpu_frame: 0.0,
++            render_cpu: 0.0,
++            render_gpu: 0.0,
++        });
++    }
++
++    /// Counts the time since `from` as spent on the effects this frame.
++    fn spent(&mut self, from: Instant) {
++        let s = from.elapsed().as_secs_f64();
++        crate::um::op(13, s * 1e3);
++        if let Some(st) = &mut self.stats {
++            st.cpu_frame += s;
++        }
++    }
++
++    /// Closes the frame's count; prints the line when it is due.
++    fn tally(&mut self) {
++        let Some(s) = &mut self.stats else { return };
++        let server = RenderingServer::singleton();
++        s.frames += 1;
++        s.playing = s.playing.max(self.effects.len());
++        s.cpu += s.cpu_frame;
++        s.cpu_worst = s.cpu_worst.max(s.cpu_frame);
++        s.cpu_frame = 0.0;
++        if !std::env::var("UM_NO_RTIME").is_ok_and(|v| v == "1") {
++            s.render_cpu += server.viewport_get_measured_render_time_cpu(s.viewport) + server.get_frame_setup_time_cpu();
++            s.render_gpu += server.viewport_get_measured_render_time_gpu(s.viewport);
++        }
++        if s.since.elapsed().as_secs_f32() < STATS_EVERY {
++            return;
++        }
++        let n = s.frames as f64;
++        godot_print!(
++            "fx: {} frames, {} blasts, {} one-shots at most; effects CPU {:.3} ms avg, {:.3} ms worst; render CPU {:.2} ms, GPU {:.2} ms avg{}",
++            s.frames,
++            s.blasts,
++            s.playing,
++            s.cpu * 1e3 / n,
++            s.cpu_worst * 1e3,
++            s.render_cpu / n,
++            s.render_gpu / n,
++            self.bake.as_mut().map_or(String::new(), |b| format!("; {}", b.report())),
++        );
++        let viewport = s.viewport;
++        self.measure(viewport);
++    }
++
+     /// Removes every effect playing.
+     pub(crate) fn clear(&mut self) {
+         self.effects.clear();
+         self.bolts.clear();
+     }
+ 
+-    /// Draws the floor's loops: vents, glints along the seams, drifting motes.
++    /// Draws the floor's loops: vents, glints along the seams, drifting motes; their light is
++    /// added with the effects'.
+     pub(crate) fn draw_ambient(&mut self, base: &mut Gd<Node2D>, battle: &Battle) {
++        // The game may draw before it first plays.
++        self.require(battle);
+         let field = battle.field;
+         if self.ambient.as_ref().is_none_or(|(f, _)| *f != field) {
+             let placed = ambient(field, &mut || self.random());
+@@ -192,11 +319,19 @@ impl Vfx {
+         }
+         let origin = art::to_logical(field.floor_rect().position);
+         let Some((_, placed)) = self.ambient.take() else { return };
++        let mut drawn = std::mem::take(&mut self.floor);
++        drawn.clear();
++        let clock = self.clock;
+         for (i, a) in placed.iter().enumerate() {
+-            let Some(sheet) = self.sheet(Key::Named(a.key)).map(|s| s.variant(i)) else { continue };
+-            let Some(frame) = sheet.frame_at(self.clock + a.ahead) else { continue };
+-            sheet.draw(base, frame, origin + a.at * sheets::ART_PX, 0.0, sheets::ART_PX, Color::WHITE);
++            let how = How::Frame { pos: origin + a.at * sheets::ART_PX, angle: 0.0, px: Vector2::ONE };
++            self.place(&mut drawn, Need::native(Key::Named(a.key)), i, |_| clock + a.ahead, false, how, None, Layer::Base, Color::WHITE);
+         }
++        for layer in [Layer::Back, Layer::Base, Layer::Front] {
++            for d in drawn.iter().filter(|d| d.layer == layer) {
++                d.draw(base);
++            }
++        }
++        self.floor = drawn;
+         self.ambient = Some((field, placed));
+     }
+ 
+@@ -206,11 +341,44 @@ impl Vfx {
+         (self.seed >> 8) as f32 / (1u32 << 24) as f32
+     }
+ 
+-    /// Starts the effects of what `battle`'s last step showed.
++    /// Starts the effects of what `battle`'s last step showed; bakes what it can show next, and
++    /// takes in what was baked meanwhile.
+     pub(crate) fn play(&mut self, battle: &Battle) {
++        let from = Instant::now();
++        self.require(battle);
++        if let Some(bake) = &mut self.bake {
++            bake.pump();
++        }
++        if let Some(c) = &mut self.compat {
++            c.pump();
++        }
+         for flash in &battle.fx.flashes {
+             self.start(flash, battle.field);
+         }
++        crate::um::played();
++        self.spent(from);
++    }
++
++    /// Names to the baker what `battle` can show, if that may have changed since the last call.
++    fn require(&mut self, battle: &Battle) {
++        if self.bake.is_none() {
++            return;
++        }
++        let weapons = || battle.weapons.iter().flatten().map(|w| (w.status.kind, w.status.delivery));
++        if self.equipped.as_ref().is_some_and(|(field, before)| *field == battle.field && before.iter().copied().eq(weapons())) {
++            return;
++        }
++        let equipped: Vec<(WeaponKind, Delivery)> = weapons().collect();
++        let needs = fxneeds::needs(battle.field, &equipped, self.endless);
++        self.equipped = Some((battle.field, equipped));
++        let mut keys: Vec<fxbake::Key> = Vec::new();
++        for n in needs {
++            let Some(entry) = self.listed(n.key) else { continue };
++            keys.extend((0..entry.variants.max(1)).map(|v| (entry, n.radius, v)));
++        }
++        if let Some(bake) = &mut self.bake {
++            bake.require(keys);
++        }
+     }
+ 
+     /// Plays on `dt` seconds of `battle`: glints start on its waves' crests.
+@@ -228,167 +396,434 @@ impl Vfx {
+             // `SPARKS_PER_WAVE * dt` on average, whole glints only.
+             for _ in 0..(SPARKS_PER_WAVE * dt + self.random()) as usize {
+                 let at = w.center + Vector2::from_angle(std::f32::consts::TAU * self.random()) * w.radius;
+-                self.add(Key::Named("fx/pulse_spark"), at, 0.0, None, false);
++                self.add(Need::native(Key::Named("fx/pulse_spark")), at, 0.0, None, false);
++            }
++        }
++        let from = Instant::now();
++        let area = battle.field.floor_rect();
++        // The radii the game's blasts have, world px, with and without Wide and Focused Blast.
++        const RADII: [f32; 8] = [30.0, 40.0, 45.0, 60.0, 80.0, 96.0, 120.0, 144.0];
++        /// Seconds between two of a limited storm's blasts appearing for the first time.
++        const STORM_JOIN: f32 = 0.1;
++        // Measurement workloads (`UM_WORK`): one big set, or ten looks in one frame, at 1 s.
++        const UM_START: f32 = 3.0;
++        if self.clock - dt < UM_START && self.clock >= UM_START {
++            let work = crate::um::work();
++            println!("UMTRIGGER t={:.3}", crate::um::t());
++            crate::um::trigger();
++            let blasts: Vec<(Option<WeaponKind>, f32)> = match work.as_str() {
++                "big" => vec![(Some(WeaponKind::Cannon), 144.0)],
++                "ten" => (0..10).map(|i| (WeaponKind::ALL.get(i % WeaponKind::ALL.len()).copied(), RADII[i % RADII.len()])).collect(),
++                _ => Vec::new(),
++            };
++            for (i, (kind, radius)) in blasts.into_iter().enumerate() {
++                let pos = area.position + area.size * Vector2::new(0.2 + 0.06 * i as f32, 0.5);
++                self.start(&Flash::Blast { pos, blast: Blast { kind, ..Blast::new(radius) }, pulse: false }, battle.field);
++            }
++            if work == "burst" {
++                self.burst(battle.field);
++            }
++        }
++        // The burst lands on a storm already running (as in `burst.md`).
++        if !crate::um::on() || self.clock >= UM_START || crate::um::work() == "burst" {
++            self.storm_due += self.storm * dt;
++            self.storm_time += dt;
++        }
++        while self.storm_due >= 1.0 {
++            self.storm_due -= 1.0;
++            // The same blasts every run, whatever else played: each from its own number.
++            self.storm_count += 1;
++            self.seed = self.storm_count.wrapping_mul(2_654_435_761);
++            let pos = area.position + Vector2::new(self.random(), self.random()) * area.size * self.storm_area;
++            let own = self.seed;
++            if self.storm_looks > 0 {
++                // One of the looks that have joined so far gives the kind and the radius.
++                let joined = self.storm_looks.min(1 + (self.storm_time / STORM_JOIN) as u32);
++                self.seed = ((self.random() * joined as f32) as u32 + 1).wrapping_mul(0x9e37_79b9);
+             }
++            let kind = WeaponKind::ALL.get((self.random() * (WeaponKind::ALL.len() + 1) as f32) as usize).copied();
++            let radius = RADII[((self.random() * RADII.len() as f32) as usize).min(RADII.len() - 1)];
++            if self.storm_looks > 0 {
++                self.seed = own.wrapping_add(1);
++            }
++            self.start(&Flash::Blast { pos, blast: Blast { kind, ..Blast::new(radius) }, pulse: false }, battle.field);
+         }
++        self.spent(from);
++    }
++
++    /// Sets off `rate` blasts a second all over the field, a load to measure the explosions
++    /// under: of every kind and size at once for `looks` 0, else of `looks` different ones (a kind
++    /// at a radius) that join one after another, as a fight brings them. `area` (0..1) crowds
++    /// them into that share of the field's width and height.
++    pub(crate) fn set_storm(&mut self, rate: f32, looks: u32, area: f32) {
++        (self.storm, self.storm_looks, self.storm_area) = (rate, looks, area);
+     }
+ 
+-    /// Draws what lies on the ground, under the enemies: aftershocks to come, the core's alarm and
+-    /// the one-shots on the ground.
+-    pub(crate) fn draw_ground(&mut self, base: &mut Gd<Node2D>, battle: &Battle) {
++    /// Gathers this frame's frames, loops and one-shots, and draws what lies on the ground, under
++    /// the enemies: the back layer. Loops follow the battle: burning ground, aftershocks to come,
++    /// the core's alarm, frost on chilled enemies, beams, homing shells' guidance, pulse waves,
++    /// lightning, and the endless run's `orbs`.
++    pub(crate) fn draw_ground(&mut self, base: &mut Gd<Node2D>, battle: &Battle, orbs: &[Orb]) {
++        let from = Instant::now();
++        let mut drawn = std::mem::take(&mut self.drawn);
++        drawn.clear();
++        let clock = self.clock;
++        let looped = |_: &Sheet| clock;
++        let white = Color::WHITE;
++        for fire in &battle.fx.fires {
++            // The same variant every frame: by where it burns.
++            let variant = (fire.pos.x.abs() + fire.pos.y.abs()) as usize;
++            let need = Need::sized("fx/fire_ground", fire.radius);
++            let size = Some(2.0 * fire.radius);
++            self.place(&mut drawn, need, variant, |_| FIRE_TIME - fire.left, false, at(fire.pos, 0.0), size, Layer::Back, white);
++        }
+         for a in &battle.fx.aftershocks {
+-            let key = Key::Sized("fx/aftershock", baked(&OVERLAY_RADII, a.blast.radius));
+-            // The same variant every frame: by where it lies.
+-            let Some(sheet) = self.sheet(key).map(|s| s.variant((a.pos.x.abs() + a.pos.y.abs()) as usize)) else { continue };
+-            let frame = sheet.frame_at(AFTERSHOCK_DELAY - a.left).unwrap_or(sheet.frames - 1);
+-            let px = sheet.px_for(2.0 * a.blast.radius * ZOOM);
+-            sheet.draw(base, frame, art::to_logical(a.pos), 0.0, px, Color::WHITE);
++            let variant = (a.pos.x.abs() + a.pos.y.abs()) as usize;
++            let need = Need::sized("fx/aftershock", a.blast.radius);
++            let size = Some(2.0 * a.blast.radius);
++            // By the time left, its last frame held until it goes off.
++            self.place(&mut drawn, need, variant, |_| AFTERSHOCK_DELAY - a.left, true, at(a.pos, 0.0), size, Layer::Back, white);
+         }
+         let (core, radius) = battle.field.core();
+-        let low = if battle.field.top_down() { "core/topdown_low_hp" } else { "core/low_hp" };
+-        if (1..=LOW_HP).contains(&battle.core_hp)
+-            && let Some(sheet) = self.sheet(Key::Named(low))
+-            && let Some(frame) = sheet.frame_at(self.clock)
+-        {
+-            sheet.draw(base, frame, art::to_logical(core), 0.0, sheet.px_for(2.0 * radius * ZOOM), Color::WHITE);
+-        }
+-        self.draw_effects(base, true);
++        if (1..=LOW_HP).contains(&battle.core_hp) {
++            let need = Need::covering(Key::Named(fxneeds::core_keys(battle.field)[2]), radius);
++            self.place(&mut drawn, need, 0, looped, false, at(core, 0.0), Some(2.0 * radius), Layer::Back, white);
++        }
++        for e in battle.enemies.iter().filter(|e| e.chill > 0.0) {
++            let half = e.variant.half_size();
++            // Each enemy's frost out of step with the others'.
++            let phase = (e.id % 7) as f32 / 7.0;
++            let need = Need::covering(Key::Named("fx/frost"), half);
++            self.place(&mut drawn, need, e.id as usize, |s| clock + phase * s.duration(), false, at(e.pos, 0.0), Some(2.0 * half), Layer::Base, white);
++        }
++        self.beams(&mut drawn, battle);
++        for p in battle.projectiles.iter().filter(|p| p.homing.is_some()) {
++            // A minion's seekers are seekers; shells of weapons that do not home by themselves trail guidance.
++            let name = match p.look {
++                Look::Fragment => "fx/seeker",
++                Look::Shell(kind) if !matches!(kind, WeaponKind::MissileLauncher | WeaponKind::SwarmPod) => "fx/homing",
++                _ => continue,
++            };
++            self.place(&mut drawn, Need::native(Key::Named(name)), 0, looped, false, at(p.pos, p.vel.angle()), None, Layer::Base, white);
++        }
++        for w in &battle.fx.waves {
++            // Fading as they weaken.
++            let how = How::Ring { center: art::to_logical(w.center), radius: w.radius * ZOOM };
++            let fade = Color::from_rgba(1.0, 1.0, 1.0, 0.15 + 0.75 * w.strength(w.radius));
++            self.place(&mut drawn, Need::native(Key::Named("fx/pulse")), 0, looped, false, how, None, Layer::Base, fade);
++        }
++        let bolts = std::mem::take(&mut self.bolts);
++        for b in &bolts {
++            self.bolt(&mut drawn, b.from, b.to, 1.0 - b.age / ARC_TIME);
++        }
++        self.bolts = bolts;
++        for orb in orbs {
++            let need = Need::native(Key::Named(if orb.big() { "fx/orb_big" } else { "fx/orb" }));
++            self.place(&mut drawn, need, 0, looped, false, at(orb.pos, 0.0), None, Layer::Base, white);
++        }
++        for e in &self.effects {
++            if let Some(frame) = e.sheet.frame_at(e.age) {
++                let how = How::Frame { pos: e.pos, angle: e.angle, px: e.px };
++                drawn.push(Drawn { sheet: e.sheet.clone(), frame, layer: e.layer, modulate: white, how });
++            }
++        }
++        self.drawn = drawn;
++        self.draw_layer(base, Layer::Back);
++        self.spent(from);
+     }
+ 
+-    /// Draws what shows over everything: frost on chilled enemies, the one-shots, lightning.
+-    pub(crate) fn draw_over(&mut self, base: &mut Gd<Node2D>, art: &Art, battle: &Battle) {
+-        if let Some(sheet) = self.sheet(Key::Named("fx/frost")) {
+-            for e in battle.enemies.iter().filter(|e| e.chill > 0.0) {
+-                let sheet = sheet.variant(e.id as usize);
+-                // Each enemy's frost out of step with the others'.
+-                let phase = (e.id % 7) as f32 / 7.0 * sheet.duration();
+-                let Some(frame) = sheet.frame_at(self.clock + phase) else { continue };
+-                let px = sheet.px_for(2.0 * e.variant.half_size() * ZOOM);
+-                sheet.draw(base, frame, art::to_logical(e.pos), 0.0, px, Color::WHITE);
++    /// Every beam weapon's beam this frame: its body to its first enemy (or through all of them),
++    /// crackling if overcharged, burning into what it ends on; its source at the barrel; the prism
++    /// and the lance on the enemies it splits at or pierces; its lightning.
++    fn beams(&mut self, drawn: &mut Vec<Drawn>, battle: &Battle) {
++        let clock = self.clock;
++        let looped = |_: &Sheet| clock;
++        let white = Color::WHITE;
++        let enemies = &battle.enemies;
++        for w in battle.weapons.iter().flatten() {
++            let Some((origin, dir, range, beam)) = w.beam_ray(battle.field) else { continue };
++            let hits = strike::beam_hits(enemies, origin, dir, range, &beam);
++            let first = hits.as_ref().map(|h| enemies[h.first].pos);
++            let end = match first {
++                Some(pos) if !beam.pierce => pos,
++                _ => origin + dir * range,
++            };
++            let mut rays = vec![(origin, end)];
++            if let (Some(h), Some(first)) = (&hits, first) {
++                rays.extend(h.prism.iter().map(|&i| (first, enemies[i].pos)));
++            }
++            // Every ray but a piercing beam's main one ends burning into an enemy.
++            let ends_on_enemy = first.is_some() && !beam.pierce;
++            for (i, &(from, to)) in rays.iter().enumerate() {
++                let strip = How::Strip { from: art::to_logical(from), to: art::to_logical(to), step: 0 };
++                self.place(drawn, Need::native(Key::Named("fx/beam/laser")), 0, looped, false, strip, None, Layer::Base, white);
++                if beam.damage > 1.0 {
++                    self.place(drawn, Need::native(Key::Named("fx/overcharge")), 0, looped, false, strip, None, Layer::Base, white);
++                }
++                if i > 0 || ends_on_enemy {
++                    let hit = at(to, (to - from).angle());
++                    self.place(drawn, Need::native(Key::Named("fx/beam/laser_hit")), 0, looped, false, hit, None, Layer::Base, white);
++                }
++            }
++            let angle = dir.angle();
++            self.place(drawn, Need::native(Key::Named("fx/beam/laser_source")), 0, looped, false, at(origin, angle), None, Layer::Base, white);
++            let Some(h) = &hits else { continue };
++            if !h.prism.is_empty() {
++                self.place(drawn, Need::native(Key::Named("fx/prism")), 0, looped, false, at(enemies[h.first].pos, angle), None, Layer::Base, white);
++            }
++            if beam.pierce {
++                for &i in std::iter::once(&h.first).chain(&h.pierced) {
++                    let (pos, half) = (enemies[i].pos, enemies[i].variant.half_size());
++                    let need = Need::covering(Key::Named("fx/lance"), half);
++                    self.place(drawn, need, 0, looped, false, at(pos, angle), Some(2.0 * half), Layer::Base, white);
++                }
++            }
++            for j in &h.jumps {
++                self.bolt(drawn, enemies[j.from].pos, enemies[j.to].pos, 1.0);
+             }
+         }
+-        self.draw_effects(base, false);
+-        for b in &self.bolts {
+-            art.arc(base, b.from, b.to, 1.0 - b.age / ARC_TIME);
++    }
++
++    /// A lightning bolt from `from` to `to` (world), at `alpha`: neighbouring tiles three frames
++    /// apart, so that it does not repeat along its length.
++    fn bolt(&mut self, drawn: &mut Vec<Drawn>, from: Vector2, to: Vector2, alpha: f32) {
++        let clock = self.clock;
++        let strip = How::Strip { from: art::to_logical(from), to: art::to_logical(to), step: 3 };
++        let fade = Color::from_rgba(1.0, 1.0, 1.0, alpha);
++        self.place(drawn, Need::native(Key::Named("fx/arc")), 0, |_| clock, false, strip, None, Layer::Base, fade);
++    }
++
++    /// Draws what shows over the enemies: the base layer, the front layer and the light.
++    pub(crate) fn draw_over(&mut self, base: &mut Gd<Node2D>) {
++        let from = Instant::now();
++        self.draw_layer(base, Layer::Base);
++        self.draw_layer(base, Layer::Front);
++        self.draw_light();
++        self.spent(from);
++        self.tally();
++    }
++
++    fn draw_layer(&self, base: &mut Gd<Node2D>, layer: Layer) {
++        for d in self.drawn.iter().filter(|d| d.layer == layer) {
++            d.draw(base);
+         }
+     }
+ 
+-    fn draw_effects(&self, base: &mut Gd<Node2D>, ground: bool) {
+-        for e in self.effects.iter().filter(|e| e.ground == ground) {
+-            if let Some(frame) = e.sheet.frame_at(e.age) {
+-                e.sheet.draw_scaled(base, frame, e.pos, e.angle, e.px, Color::WHITE);
++    /// Measurement (`UM_WORK=burst`): the 22 effects of `burst.md` in one frame, 20 looks new
++    /// with an empty loadout, in a ring round the field's middle.
++    fn burst(&mut self, field: Field) {
++        let area = field.floor_rect();
++        let blasts = [
++            (Some(WeaponKind::Cannon), 144.0),
++            (Some(WeaponKind::Mortar), 120.0),
++            (Some(WeaponKind::ClusterBomb), 96.0),
++            (Some(WeaponKind::MissileLauncher), 144.0),
++            (None, 144.0),
++            (Some(WeaponKind::Railgun), 80.0),
++            (Some(WeaponKind::Flamethrower), 60.0),
++            (Some(WeaponKind::TeslaCoil), 96.0),
++            (Some(WeaponKind::Laser), 120.0),
++            (Some(WeaponKind::Boomerang), 45.0),
++            (Some(WeaponKind::Shockwave), 144.0),
++        ];
++        let mut flashes: Vec<Flash> = blasts.into_iter().map(|(kind, radius)| Flash::Blast { pos: Vector2::ZERO, blast: Blast { kind, ..Blast::new(radius) }, pulse: false }).collect();
++        flashes.extend([
++            Flash::Detonate { pos: Vector2::ZERO, radius: 96.0 },
++            Flash::Detonate { pos: Vector2::ZERO, radius: 50.0 },
++            Flash::Freeze { pos: Vector2::ZERO, radius: 36.0 },
++            Flash::Execute { pos: Vector2::ZERO, radius: 36.0, angle: 0.0 },
++            Flash::Overload { pos: Vector2::ZERO, radius: 36.0 },
++            Flash::Launch { pos: Vector2::ZERO, angle: 0.0, radius: 30.0 },
++            Flash::CoreDestroyed,
++            Flash::Fork { pos: Vector2::ZERO },
++            Flash::Pierce { pos: Vector2::ZERO, angle: 0.0 },
++            Flash::Ricochet { pos: Vector2::ZERO, angle: 0.0 },
++            Flash::Turn { pos: Vector2::ZERO, angle: 0.0 },
++            Flash::Splinter { pos: Vector2::ZERO, angle: 0.0, seek: true },
++        ]);
++        let count = flashes.len() as f32;
++        for (i, mut flash) in flashes.into_iter().enumerate() {
++            let at = area.center() + Vector2::from_angle(std::f32::consts::TAU * i as f32 / count) * area.size.x.min(area.size.y) * 0.3;
++            match &mut flash {
++                Flash::Blast { pos, .. }
++                | Flash::Detonate { pos, .. }
++                | Flash::Freeze { pos, .. }
++                | Flash::Execute { pos, .. }
++                | Flash::Overload { pos, .. }
++                | Flash::Launch { pos, .. }
++                | Flash::Fork { pos }
++                | Flash::Pierce { pos, .. }
++                | Flash::Ricochet { pos, .. }
++                | Flash::Turn { pos, .. }
++                | Flash::Splinter { pos, .. } => *pos = at,
++                _ => {}
+             }
++            self.start(&flash, field);
++        }
++    }
++
++    /// Draws the `Layer::Light` frames on their node, added over everything.
++    fn draw_light(&self) {
++        let Some(light) = &self.light else { return };
++        let mut canvas = ServerCanvas { server: RenderingServer::singleton(), item: light.get_canvas_item() };
++        canvas.server.canvas_item_clear(canvas.item);
++        for d in self.floor.iter().chain(&self.drawn).filter(|d| d.layer == Layer::Light) {
++            d.draw(&mut canvas);
+         }
+     }
+ 
++    /// The sheet on disk of `key`.
+     fn sheet(&mut self, key: Key) -> Option<Rc<Sheet>> {
+         self.sheets.entry(key).or_insert_with(|| sheets::sheet(&key.path())).clone()
+     }
+ 
++    /// The sheet-list entry `key` is baked from.
++    fn listed(&mut self, key: Key) -> Option<&'static Listed> {
++        *self.listed.entry(key).or_insert_with(|| catalog::entry(&key.entry()))
++    }
++
++    /// The baked sheets of `need` in the variant `variant` picks of the entry's count, baking them
++    /// now if they are not yet; `None` without baking or for effects not ported.
++    fn baked(&mut self, need: Need, variant: impl FnOnce(u8) -> u8) -> Option<Layers> {
++        if self.bake.is_none() && self.compat.is_none() {
++            return None;
++        }
++        let entry = self.listed(need.key)?;
++        let v = variant(entry.variants.max(1));
++        if let Some(c) = &mut self.compat {
++            c.get((entry, need.radius, v));
++            return None;
++        }
++        self.bake.as_mut()?.get((entry, need.radius, v))
++    }
++
++    /// The layer a baked sheet drawn on `layer` goes on: its own, or for a whole one, `disk`'s.
++    fn layer_of(&self, layer: Layer, disk: Layer) -> Layer {
++        if self.bake.as_ref().is_some_and(FxBake::layered) { layer } else { disk }
++    }
++
++    /// Adds to `drawn` the frame of the loop `need` in variant `variant` (wrapping) at `t(sheet)`
++    /// seconds into it, drawn as `how` says; with `hold`, a one-shot past its end shows its last
++    /// frame. Baked, at native size on whole px, each sheet on its layer; from the sheets on disk,
++    /// a frame covering `size` world px (`None`: native) on the `disk` layer.
++    #[allow(clippy::too_many_arguments)]
++    fn place(&mut self, drawn: &mut Vec<Drawn>, need: Need, variant: usize, t: impl Fn(&Sheet) -> f32, hold: bool, how: How, size: Option<f32>, disk: Layer, modulate: Color) {
++        let frame = |s: &Sheet, t: f32| s.frame_at(t).or(hold.then(|| s.frames - 1));
++        if let Some(layers) = self.baked(need, |count| (variant % count as usize) as u8) {
++            let t = t(&layers[0].1);
++            for (layer, sheet) in layers.iter() {
++                let Some(frame) = frame(sheet, t) else { continue };
++                let layer = self.layer_of(*layer, disk);
++                // Native, but for a port that paints at its own size (see `fxbake`).
++                let how = match how {
++                    How::Frame { pos, angle, .. } => How::Frame { pos: pos.round(), angle, px: Vector2::splat(size.map_or(sheets::ART_PX, |s| sheet.px_for(s * ZOOM))) },
++                    other => other,
++                };
++                drawn.push(Drawn { sheet: sheet.clone(), frame, layer, modulate, how });
++            }
++            return;
++        }
++        let Some(sheet) = self.sheet(need.key).map(|s| s.variant(variant)) else { return };
++        let Some(frame) = frame(&sheet, t(&sheet)) else { return };
++        let how = match how {
++            How::Frame { pos, angle, .. } => How::Frame { pos, angle, px: Vector2::splat(size.map_or(sheets::ART_PX, |s| sheet.px_for(s * ZOOM))) },
++            other => other,
++        };
++        drawn.push(Drawn { sheet, frame, layer: disk, modulate, how });
++    }
++
+     /// The effects of `flash` on `field`.
+     fn start(&mut self, flash: &Flash, field: Field) {
+         // Sizes in world px: an element's diameter, or `None` for effects drawn at native size.
+         let enemy = |radius: f32| Some(2.0 * radius);
+         let (core, core_radius) = field.core();
+         let core_size = Some(2.0 * core_radius);
+-        let top_down = field.top_down();
++        let [hit, destroyed, _] = fxneeds::core_keys(field);
++        let named = |name| Need::native(Key::Named(name));
++        let on = |name, radius| Need::covering(Key::Named(name), radius);
+         match *flash {
+-            Flash::Muzzle { pos, angle, kind } => self.add(Key::Muzzle(kind as usize), pos, angle, None, false),
+-            Flash::Impact { pos, angle, spark } => self.add(Key::Impact(spark_index(spark)), pos, angle, None, false),
++            Flash::Muzzle { pos, angle, kind } => self.add(Need::native(Key::Muzzle(kind as usize)), pos, angle, None, false),
++            Flash::Impact { pos, angle, spark } => self.add(Need::native(Key::Impact(spark_index(spark))), pos, angle, None, false),
+             // A pulse's burst is its weapon's muzzle flash, all round it; its wave shows its hits,
+             // chills and shoves enemy by enemy.
+             Flash::Blast { pos, blast: b, pulse: true } => {
+                 if let Some(kind) = b.kind {
+-                    self.add(Key::Muzzle(kind as usize), pos, 0.0, None, false);
++                    self.add(Need::native(Key::Muzzle(kind as usize)), pos, 0.0, None, false);
+                 }
+             }
+             Flash::Blast { pos, blast: b, pulse: false } => {
+                 let size = Some(2.0 * b.radius);
+-                self.explode(Key::Explosion(b.kind.map(|k| k as usize), baked(&EXPLOSION_RADII, b.radius)), pos, size);
+-                let r = baked(&OVERLAY_RADII, b.radius);
+-                let overlays = [
+-                    (b.chill > 0.0, "fx/frost_blast"),
+-                    (b.push > 0.0, "fx/concussion"),
+-                    (b.push < 0.0, "fx/implosion"),
+-                    (b.shrapnel.is_some(), "fx/shrapnel"),
+-                ];
+-                for (_, name) in overlays.into_iter().filter(|(on, _)| *on) {
+-                    self.add(Key::Sized(name, r), pos, 0.0, size, false);
++                self.explode(&b, pos);
++                if let Some(s) = &mut self.stats {
++                    s.blasts += 1;
++                }
++                for (_, name) in fxneeds::overlays(&b).into_iter().filter(|(on, _)| *on) {
++                    self.add(Need::sized(name, b.radius), pos, 0.0, size, false);
+                 }
+             }
+             Flash::Arc { from, to } => self.bolts.push(Bolt { from, to, age: 0.0 }),
+-            Flash::Fork { pos } => self.add(Key::Named("fx/fork"), pos, 0.0, None, false),
+-            Flash::Detonate { pos, radius } => {
+-                self.add(Key::Sized("fx/detonator", baked(&OVERLAY_RADII, radius)), pos, 0.0, Some(2.0 * radius), false)
+-            }
+-            Flash::Freeze { pos, radius } => self.add(Key::Named("fx/freeze"), pos, 0.0, enemy(radius), false),
+-            Flash::Execute { pos, radius, angle } => self.add(Key::Named("fx/execute"), pos, angle, enemy(radius), false),
+-            Flash::Overload { pos, radius } => self.add(Key::Named("fx/overload"), pos, 0.0, enemy(radius), false),
+-            Flash::Pierce { pos, angle } => self.add(Key::Named("fx/pierce"), pos, angle, None, false),
+-            Flash::Ricochet { pos, angle } => self.add(Key::Named("fx/ricochet"), pos, angle, None, false),
++            Flash::Fork { pos } => self.add(named("fx/fork"), pos, 0.0, None, false),
++            Flash::Detonate { pos, radius } => self.add(Need::sized("fx/detonator", radius), pos, 0.0, Some(2.0 * radius), false),
++            Flash::Freeze { pos, radius } => self.add(on("fx/freeze", radius), pos, 0.0, enemy(radius), false),
++            Flash::Execute { pos, radius, angle } => self.add(on("fx/execute", radius), pos, angle, enemy(radius), false),
++            Flash::Overload { pos, radius } => self.add(on("fx/overload", radius), pos, 0.0, enemy(radius), false),
++            Flash::Pierce { pos, angle } => self.add(named("fx/pierce"), pos, angle, None, false),
++            Flash::Ricochet { pos, angle } => self.add(named("fx/ricochet"), pos, angle, None, false),
+             Flash::Splinter { pos, angle, seek } => {
+                 let name = if seek { "fx/hive" } else { "fx/splinter" };
+-                self.add(Key::Named(name), pos, angle, None, false);
++                self.add(named(name), pos, angle, None, false);
+             }
+-            Flash::Turn { pos, angle } => self.add(Key::Named("fx/boomerang_turn"), pos, angle, None, false),
+-            Flash::Death { pos, angle, variant: v } => {
+-                let key = Key::Death(v.kind as usize, v.tier as usize, v.elite);
+-                self.add(key, pos, angle, enemy(v.half_size()), false);
++            Flash::Turn { pos, angle } => self.add(named("fx/boomerang_turn"), pos, angle, None, false),
++            Flash::Death { pos, angle, variant: v } => self.add(Need::death(&v), pos, angle, enemy(v.half_size()), false),
++            Flash::Split { pos, angle, variant: v } => self.add(on("fx/split", v.half_size()), pos, angle, enemy(v.half_size()), false),
++            Flash::Launch { pos, angle, radius } => self.add(on("fx/launch", radius), pos, angle, enemy(radius), false),
++            Flash::Spawn { pos, angle, variant: v } => {
++                self.add(Need::covering(Key::Spawn(v.kind as usize), v.half_size()), pos, angle, enemy(v.half_size()), false)
+             }
+-            Flash::Split { pos, angle, variant: v } => self.add(Key::Named("fx/split"), pos, angle, enemy(v.half_size()), false),
+-            Flash::Launch { pos, angle, radius } => self.add(Key::Named("fx/launch"), pos, angle, enemy(radius), false),
+-            Flash::Spawn { pos, angle, variant: v } => self.add(Key::Spawn(v.kind as usize), pos, angle, enemy(v.half_size()), false),
+             Flash::CoreHit => {
+                 // A new hit starts the flash over.
+-                let key = Key::Named(if top_down { "core/topdown_hit" } else { "core/hit" });
+-                if let Some(hit) = self.sheet(key) {
+-                    self.effects.retain(|e| !hit.has_variant(&e.sheet));
+-                }
+-                self.add(key, core, 0.0, core_size, true);
+-            }
+-            Flash::CoreDestroyed => {
+-                let key = Key::Named(if top_down { "core/topdown_destroyed" } else { "core/destroyed" });
+-                self.add(key, core, 0.0, core_size, false);
+-            }
+-            Flash::Pickup { pos, big } => {
+-                self.add(Key::Named(if big { "fx/orb_big_pickup" } else { "fx/orb_pickup" }), pos, 0.0, None, false)
++                self.effects.retain(|e| e.key != Key::Named(hit));
++                self.add(on(hit, core_radius), core, 0.0, core_size, true);
+             }
++            Flash::CoreDestroyed => self.add(on(destroyed, core_radius), core, 0.0, core_size, false),
++            Flash::Pickup { pos, big } => self.add(named(if big { "fx/orb_big_pickup" } else { "fx/orb_pickup" }), pos, 0.0, None, false),
+         }
+     }
+ 
+-    /// Starts `key` at `pos` world px, turned to `angle`, its footprint covering `size` world px.
+-    fn add(&mut self, key: Key, pos: Vector2, angle: f32, size: Option<f32>, ground: bool) {
+-        let Some(sheet) = self.sheet(key) else { return };
+-        let sheet = sheet.pick(self.random());
+-        let px = size.map_or(sheets::ART_PX, |s| sheet.px_for(s * ZOOM));
+-        self.effects.push(Effect { sheet, pos: art::to_logical(pos), angle, px: Vector2::splat(px), age: 0.0, ground });
++    /// Starts `need` at `pos` world px, turned to `angle`; from the sheets on disk, its footprint
++    /// covering `size` world px, on the back if it lies on the `ground`.
++    fn add(&mut self, need: Need, pos: Vector2, angle: f32, size: Option<f32>, ground: bool) {
++        let roll = self.random();
++        self.launch(need, pos, angle, Vector2::ONE, size, ground, roll);
+     }
+ 
+-    /// Starts the explosion `key`, mirrored across its diagonal half the time: another look, with
+-    /// the light still from the top left.
+-    fn explode(&mut self, key: Key, pos: Vector2, size: Option<f32>) {
+-        let Some(sheet) = self.sheet(key) else { return };
+-        let sheet = sheet.pick(self.random());
+-        let px = size.map_or(sheets::ART_PX, |s| sheet.px_for(s * ZOOM));
+-        // Mirrored in y, then turned a quarter: x and y swap.
+-        let (angle, px) = if self.random() < 0.5 { (std::f32::consts::FRAC_PI_2, Vector2::new(px, -px)) } else { (0.0, Vector2::splat(px)) };
+-        self.effects.push(Effect { sheet, pos: art::to_logical(pos), angle, px, age: 0.0, ground: false });
++    /// `add`, mirrored by `mirror` (±1 along x and y), in the variant `roll` (0..1) picks.
++    #[allow(clippy::too_many_arguments)]
++    fn launch(&mut self, need: Need, pos: Vector2, angle: f32, mirror: Vector2, size: Option<f32>, ground: bool, roll: f32) {
++        let disk = if ground { Layer::Back } else { Layer::Base };
++        if let Some(layers) = self.baked(need, |count| pick(count, roll)) {
++            // At native size on whole px (but for a port that paints at its own size, see `fxbake`),
++            // each sheet on its layer.
++            let pos = art::to_logical(pos).round();
++            for (layer, sheet) in layers.iter() {
++                let layer = self.layer_of(*layer, disk);
++                let px = mirror * size.map_or(sheets::ART_PX, |s| sheet.px_for(s * ZOOM));
++                self.effects.push(Effect { key: need.key, sheet: sheet.clone(), pos, angle, px, age: 0.0, layer });
++            }
++            return;
++        }
++        let Some(sheet) = self.sheet(need.key) else { return };
++        let sheet = sheet.pick(roll);
++        let px = mirror * size.map_or(sheets::ART_PX, |s| sheet.px_for(s * ZOOM));
++        self.effects.push(Effect { key: need.key, sheet, pos: art::to_logical(pos), angle, px, age: 0.0, layer: disk });
+     }
+-}
+ 
+-#[cfg(test)]
+-mod tests {
+-    use super::*;
+-
+-    #[test]
+-    fn sheet_keys_name_what_they_show() {
+-        assert_eq!(Key::Muzzle(WeaponKind::MachineGun as usize).path(), "fx/muzzle/machine_gun");
+-        assert_eq!(Key::Impact(spark_index(Spark::Weapon(WeaponKind::TeslaCoil))).path(), "fx/impact/tesla_coil");
+-        assert_eq!(Key::Impact(spark_index(Spark::Arc)).path(), "fx/impact/arc");
+-        assert_eq!(Key::Explosion(None, 10).path(), "fx/explosion/blast_r10");
+-        assert_eq!(Key::Explosion(Some(WeaponKind::ClusterBomb as usize), 48).path(), "fx/explosion/cluster_bomb_r48");
+-        assert_eq!(Key::Sized("fx/frost_blast", 12).path(), "fx/frost_blast_r12");
+-        assert_eq!(Key::Death(EnemyKind::Spawner as usize, Tier::Large as usize, false).path(), "fx/death/spawner_large");
+-        assert_eq!(Key::Death(EnemyKind::Basic as usize, Tier::Small as usize, true).path(), "fx/death/basic_small_elite");
++    /// Starts the explosion of the blast `b` at `pos` world px, mirrored across its diagonal half
++    /// the time: another look, with the light still from the top left.
++    fn explode(&mut self, b: &Blast, pos: Vector2) {
++        let roll = self.random();
++        // Mirrored in y, then turned a quarter: x and y swap.
++        let (angle, mirror) = if self.random() < 0.5 { (std::f32::consts::FRAC_PI_2, Vector2::new(1.0, -1.0)) } else { (0.0, Vector2::ONE) };
++        self.launch(Need::explosion(b.kind, b.radius), pos, angle, mirror, Some(2.0 * b.radius), false, roll);
+     }
+ }
+=== untracked (whole): rust/src/fxbake.rs
+//! Effects baked while the game runs (`pixelfx`): an effect of the sheet lists at a radius and in a
+//! variant is painted into sprite sheets, a sheet for each `Layer` it draws on (or one holding the
+//! whole of it, as the sheets on disk are), whole art px, no scaling. Played at native size.
+//!
+//! What the game can show is baked before it is shown: `require` names it whenever that changes
+//! (a weapon, a mod, an artifact, the field, a new run). Those bakes start a few a game frame
+//! (`BEGINS_PER_FRAME`) and are painted whole on worker threads; each layer's sheet is then cut to
+//! what it draws over all its frames, and a layer that draws nothing is dropped. Their frames are
+//! taken in for at most `AHEAD_MS` a game frame until first shown, so that a new loadout does not
+//! stall a frame; until they are all painted, the game plays the sheets on disk instead. What
+//! `require` no longer names is let go of.
+//!
+//! An effect asked for that was not named bakes at once on first use: its first frame is painted on
+//! the main thread, the rest on a worker thread, streamed into a sheet of the whole canvas as they
+//! arrive, far faster than they are shown. It is let go of at the next change, unless named then.
+//!
+//! A sheet's texture is made on the rendering device without data; a frame is uploaded into a small
+//! texture of its own and copied into its cell on the GPU, so that no upload is larger than a
+//! frame. The texture belongs to its sheet: it is freed when the last holder of the sheet, the
+//! cache or an effect still playing, lets go.
+
+use std::cell::RefCell;
+use std::collections::{HashMap, HashSet, VecDeque};
+use std::rc::Rc;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::mpsc::{Receiver, channel};
+use std::sync::{Arc, LazyLock, Mutex};
+use std::time::Instant;
+
+use godot::builtin::{Callable, Color, PackedByteArray, Rid, RustCallable, Variant, Vector2, Vector3};
+use godot::classes::rendering_device::{DataFormat, TextureType, TextureUsageBits};
+use godot::classes::image::Format;
+use godot::classes::{Engine, Image, RdTextureFormat, RdTextureView, RenderingDevice, RenderingServer, Texture2Drd};
+use godot::obj::{Gd, NewGd, Singleton};
+use serde_json::Value;
+
+use crate::pixelfx::bake::Bake;
+use crate::pixelfx::catalog::Entry as Listed;
+use crate::pixelfx::{Layer, Spec, make};
+use crate::sheets::Sheet;
+
+/// Bakes `pump` starts a game frame from what `require` named.
+const BEGINS_PER_FRAME: usize = 2;
+/// Ms a game frame may spend taking in frames of bakes not shown yet, unless `--fx-upload-ms=`
+/// sets a budget for all.
+const AHEAD_MS: f64 = 2.0;
+
+/// Art px across the element an entry covers (`footprint` in the sheet lists), by key: for the
+/// ports baked whole that paint at their own size whatever the game asks.
+static FOOTPRINTS: LazyLock<HashMap<String, f32>> = LazyLock::new(|| {
+    let lists = [
+        include_str!("../../art/pixel/sheets/combat.json"),
+        include_str!("../../art/pixel/sheets/status.json"),
+        include_str!("../../art/pixel/sheets/enemies.json"),
+        include_str!("../../art/pixel/sheets/core.json"),
+    ];
+    let mut out = HashMap::new();
+    for list in lists {
+        for e in serde_json::from_str::<Value>(list).expect("sheet list").as_array().into_iter().flatten() {
+            if let (Some(key), Some(f)) = (e["key"].as_str(), e["footprint"].as_f64()) {
+                out.insert(key.to_owned(), f as f32);
+            }
+        }
+    }
+    out
+});
+
+/// The sheets of one baked effect, a layer each, in the order they are drawn.
+pub(crate) type Layers = Rc<[(Layer, Rc<Sheet>)]>;
+
+/// What is baked: an entry of the sheet lists, the radius it is painted at (art px; `None`: its own
+/// size), its variant.
+pub(crate) type Key = (&'static Listed, Option<u16>, u8);
+
+/// `Key` by the entry's address: entries live as long as the game.
+type Id = (usize, Option<u16>, u8);
+
+fn id(key: &Key) -> Id {
+    (key.0 as *const Listed as usize, key.1, key.2)
+}
+
+/// Measurement (guard): whether RenderingDevice work runs on the render thread via
+/// `RenderingServer::call_on_render_thread` (`--fx-route=render`) instead of directly on the main thread.
+pub(crate) static RENDER_ROUTE: AtomicBool = AtomicBool::new(false);
+
+/// A texture RID made by an op that may run later on the render thread; 0 until then.
+type Slot = Arc<AtomicU64>;
+
+fn slot_rid(slot: &Slot) -> Rid {
+    Rid::new(slot.load(Ordering::Acquire))
+}
+
+/// One RenderingDevice call; run at once on the main thread, or batched onto the render thread.
+enum Op {
+    Create { slot: Slot, w: usize, h: usize, usage: TextureUsageBits, clear: bool },
+    Update { slot: Slot, bytes: Vec<u8> },
+    Copy { from: Slot, to: Slot, cell: Vector3, size: Vector3 },
+    Free(Slot),
+}
+
+fn run(device: &mut Gd<RenderingDevice>, view: &Gd<RdTextureView>, op: Op) {
+    match op {
+        Op::Create { slot, w, h, usage, clear } => {
+            let mut format = RdTextureFormat::new_gd();
+            format.set_format(DataFormat::R8G8B8A8_UNORM);
+            format.set_texture_type(TextureType::TYPE_2D);
+            format.set_width(w as u32);
+            format.set_height(h as u32);
+            format.set_usage_bits(usage);
+            let rid = device.texture_create(&format, view);
+            if clear {
+                device.texture_clear(rid, Color::from_rgba(0.0, 0.0, 0.0, 0.0), 0, 1, 0, 1);
+            }
+            slot.store(rid.to_u64(), Ordering::Release);
+        }
+        Op::Update { slot, bytes } => {
+            device.texture_update(slot_rid(&slot), 0, &PackedByteArray::from(bytes.as_slice()));
+        }
+        Op::Copy { from, to, cell, size } => {
+            device.texture_copy(slot_rid(&from), slot_rid(&to), Vector3::ZERO, cell, size, 0, 0, 0, 0);
+        }
+        Op::Free(slot) => {
+            let rid = slot_rid(&slot);
+            if rid.is_valid() {
+                device.free_rid(rid);
+            }
+        }
+    }
+}
+
+thread_local! {
+    static PENDING: RefCell<Vec<Op>> = const { RefCell::new(Vec::new()) };
+    static DIRECT: RefCell<Option<(Gd<RenderingDevice>, Gd<RdTextureView>)>> = const { RefCell::new(None) };
+}
+
+/// Runs `op` now (direct route) or queues it for the next `flush` (render route).
+fn exec(op: Op) {
+    if RENDER_ROUTE.load(Ordering::Relaxed) {
+        PENDING.with_borrow_mut(|p| p.push(op));
+    } else {
+        DIRECT.with_borrow_mut(|d| {
+            let (device, view) = d.get_or_insert_with(|| (RenderingServer::singleton().get_rendering_device().expect("rd"), RdTextureView::new_gd()));
+            run(device, view, op);
+        });
+    }
+}
+
+/// What the measurement collects over the whole run; printed when the bake is dropped.
+#[derive(Default)]
+pub(crate) struct Measure {
+    /// Main-thread ms of each `pump`, frames that uploaded anything.
+    pub(crate) pump_ms: Vec<f64>,
+    /// Main-thread ms submitting each batch (render route).
+    pub(crate) submit_ms: Vec<f64>,
+    /// Render-thread ms running each batch.
+    pub(crate) render_ms: Vec<f64>,
+    /// Game frames from a frame taken in on the main thread to the game frame that may draw it.
+    pub(crate) latency: Vec<u64>,
+    /// Ms from begin to the last frame in its texture, each bake.
+    pub(crate) whole_ms: Vec<f64>,
+    pub(crate) frames: usize,
+    pub(crate) render_thread: Option<String>,
+}
+
+pub(crate) static MEASURE: LazyLock<Mutex<Measure>> = LazyLock::new(Default::default);
+
+fn stat(v: &mut [f64]) -> String {
+    if v.is_empty() {
+        return "n=0".into();
+    }
+    v.sort_by(f64::total_cmp);
+    let q = |p: f64| v[((v.len() - 1) as f64 * p).round() as usize];
+    format!("n={} med={:.3} p99={:.3} max={:.3} sum={:.1}", v.len(), q(0.5), q(0.99), v[v.len() - 1], v.iter().sum::<f64>())
+}
+
+pub(crate) fn summary() -> String {
+    let m = MEASURE.lock().unwrap();
+    let mut lat: Vec<f64> = m.latency.iter().map(|&f| f as f64).collect();
+    let (mut p, mut s, mut r, mut w) = (m.pump_ms.clone(), m.submit_ms.clone(), m.render_ms.clone(), m.whole_ms.clone());
+    let (frames, rt) = (m.frames, m.render_thread.clone());
+    format!(
+        "guard-summary route={} frames_uploaded={} render_thread={:?} main_thread={:?}\n  pump_ms {}\n  submit_ms {}\n  render_batch_ms {}\n  latency_frames {}\n  whole_ms {}",
+        if RENDER_ROUTE.load(Ordering::Relaxed) { "render" } else { "direct" },
+        frames,
+        rt,
+        std::thread::current().id(),
+        stat(&mut p),
+        stat(&mut s),
+        stat(&mut r),
+        stat(&mut lat),
+        stat(&mut w),
+    )
+}
+
+/// Ops queued for the render thread, run there in one call.
+struct Batch {
+    ops: Mutex<Vec<Op>>,
+    probe: bool,
+}
+
+impl PartialEq for Batch {
+    fn eq(&self, other: &Self) -> bool {
+        std::ptr::eq(self, other)
+    }
+}
+impl std::hash::Hash for Batch {
+    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        (self as *const Self as usize).hash(state)
+    }
+}
+impl std::fmt::Display for Batch {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("fx-upload-batch")
+    }
+}
+
+impl RustCallable for Batch {
+    fn invoke(&mut self, _args: &[&Variant]) -> Variant {
+        let started = Instant::now();
+        let ops = std::mem::take(&mut *self.ops.lock().unwrap());
+        // The startup probe also runs on Compatibility, which has no device (and no ops).
+        if let Some(mut device) = RenderingServer::singleton().get_rendering_device() {
+            let view = RdTextureView::new_gd();
+            for op in ops {
+                run(&mut device, &view, op);
+            }
+        }
+        let mut m = MEASURE.lock().unwrap();
+        if !self.probe {
+            let ms = started.elapsed().as_secs_f64() * 1e3;
+            m.render_ms.push(ms);
+            crate::um::rt_add(ms);
+        }
+        if m.render_thread.is_none() {
+            m.render_thread = Some(format!("{:?}", std::thread::current().id()));
+        }
+        Variant::nil()
+    }
+}
+
+/// Sends the queued ops to the render thread (render route; nothing otherwise).
+pub(crate) fn flush() {
+    let ops = PENDING.with_borrow_mut(std::mem::take);
+    if ops.is_empty() {
+        return;
+    }
+    let started = Instant::now();
+    let callable = Callable::from_custom(Batch { ops: Mutex::new(ops), probe: false });
+    RenderingServer::singleton().call_on_render_thread(&callable);
+    MEASURE.lock().unwrap().submit_ms.push(started.elapsed().as_secs_f64() * 1e3);
+}
+
+/// Records which thread `call_on_render_thread` callables run on (the active thread model).
+pub(crate) fn probe() {
+    // `UM_NO_PROBE=1`: nothing runs on the render thread (the build without `experimental-threads`).
+    if std::env::var("UM_NO_PROBE").is_ok_and(|v| v == "1") {
+        return;
+    }
+    let callable = Callable::from_custom(Batch { ops: Mutex::new(Vec::new()), probe: true });
+    RenderingServer::singleton().call_on_render_thread(&callable);
+}
+
+/// A texture on the rendering device and its handle for drawing; freed when dropped.
+struct Texture {
+    slot: Slot,
+    handle: Gd<Texture2Drd>,
+}
+
+impl Drop for Texture {
+    fn drop(&mut self) {
+        self.handle.set_texture_rd_rid(Rid::Invalid);
+        exec(Op::Free(self.slot.clone()));
+    }
+}
+
+/// The texture a frame is uploaded into before it is copied into its cell; freed when dropped.
+struct Scratch {
+    slot: Slot,
+}
+
+impl Drop for Scratch {
+    fn drop(&mut self) {
+        exec(Op::Free(self.slot.clone()));
+    }
+}
+
+/// A layer's sheet texture: frames `w`×`h` px, `cols` to a row; and its scratch while frames come.
+struct Plane {
+    slot: Slot,
+    handle: Gd<Texture2Drd>,
+    bound: bool,
+    w: usize,
+    h: usize,
+    cols: usize,
+    scratch: Option<Scratch>,
+}
+
+/// What a layer draws in one frame: its box `[x0, y0, x1, y1)` in the frame and those pixels.
+struct Piece {
+    bounds: [usize; 4],
+    rgba: Vec<u8>,
+}
+
+/// The part of `rgba` (`w` px a row) that draws anything; `None` if nothing.
+fn piece(rgba: &[u8], w: usize) -> Option<Piece> {
+    let (mut x0, mut y0, mut x1, mut y1) = (usize::MAX, usize::MAX, 0, 0);
+    for (i, px) in rgba.chunks_exact(4).enumerate() {
+        if px[3] != 0 {
+            let (x, y) = (i % w, i / w);
+            (x0, y0, x1, y1) = (x0.min(x), y0.min(y), x1.max(x + 1), y1.max(y + 1));
+        }
+    }
+    if x1 == 0 {
+        return None;
+    }
+    let mut out = Vec::with_capacity((x1 - x0) * (y1 - y0) * 4);
+    for y in y0..y1 {
+        out.extend_from_slice(&rgba[(y * w + x0) * 4..(y * w + x1) * 4]);
+    }
+    Some(Piece { bounds: [x0, y0, x1, y1], rgba: out })
+}
+
+/// A bake painted whole and cut down: for each layer that draws anything, its index in the bake's
+/// layers and the box `[x, y, w, h]` all its frames fit in; the frames, each its layers' boxes.
+#[derive(Debug, PartialEq)]
+struct Cropped {
+    planes: Vec<(usize, [usize; 4])>,
+    frames: Vec<Vec<Vec<u8>>>,
+}
+
+/// `frames` (RGBA of `w` px a row, a buffer for each of `layers` layers) cut to what each layer
+/// draws over all of them, and a clear px round it within the canvas: a sheet turned as it is drawn
+/// covers the same px as uncut.
+fn crop(layers: usize, w: usize, frames: impl Iterator<Item = Vec<Vec<u8>>>) -> Cropped {
+    let mut pieces: Vec<Vec<Option<Piece>>> = (0..layers).map(|_| Vec::new()).collect();
+    let mut h = 0;
+    for frame in frames {
+        h = frame.first().map_or(0, |rgba| rgba.len() / 4 / w.max(1));
+        for (layer, rgba) in pieces.iter_mut().zip(&frame) {
+            layer.push(piece(rgba, w));
+        }
+    }
+    let count = pieces.first().map_or(0, Vec::len);
+    let mut planes = Vec::new();
+    for (i, layer) in pieces.iter().enumerate() {
+        let union = layer.iter().flatten().fold(None, |u: Option<[usize; 4]>, p| {
+            let b = p.bounds;
+            Some(u.map_or(b, |u| [u[0].min(b[0]), u[1].min(b[1]), u[2].max(b[2]), u[3].max(b[3])]))
+        });
+        if let Some([x0, y0, x1, y1]) = union {
+            let (x0, y0, x1, y1) = (x0.saturating_sub(1), y0.saturating_sub(1), (x1 + 1).min(w), (y1 + 1).min(h));
+            planes.push((i, [x0, y0, x1 - x0, y1 - y0]));
+        }
+    }
+    let frames = (0..count)
+        .map(|f| {
+            planes
+                .iter()
+                .map(|&(i, [x, y, pw, ph])| {
+                    let mut rgba = vec![0; pw * ph * 4];
+                    if let Some(p) = &pieces[i][f] {
+                        let [x0, y0, x1, _] = p.bounds;
+                        let row = (x1 - x0) * 4;
+                        for (r, src) in p.rgba.chunks_exact(row).enumerate() {
+                            let at = ((y0 - y + r) * pw + (x0 - x)) * 4;
+                            rgba[at..at + row].copy_from_slice(src);
+                        }
+                    }
+                    rgba
+                })
+                .collect()
+        })
+        .collect();
+    Cropped { planes, frames }
+}
+
+/// Where an entry's frames come from.
+enum Source {
+    /// Painted one by one, the whole canvas each.
+    Streamed(Receiver<Vec<Vec<u8>>>),
+    /// Being painted whole, to be cut down: how it looks, and the layers it paints.
+    Painting(Receiver<Cropped>, Meta, &'static [Layer]),
+    /// Cut down, waiting to be taken in, in order.
+    Waiting(std::vec::IntoIter<Vec<Vec<u8>>>),
+    /// All in its textures.
+    Done,
+}
+
+/// One baked effect.
+struct Entry {
+    /// Its sheets; `None` while it is being painted whole.
+    layers: Option<Layers>,
+    /// The sheets' textures, in `layers` order: their sheets own them.
+    planes: Vec<Plane>,
+    source: Source,
+    frames: usize,
+    ready: usize,
+    bytes: usize,
+    /// Its bytes on the whole canvas, for one baked ahead and cut down; 0 for one streamed.
+    uncut: usize,
+    started: Instant,
+    /// Whether it has been shown: its frames are taken in before those of bakes ahead.
+    used: bool,
+    /// Process frames at which frames were queued that are not yet shown.
+    waiting: Vec<u64>,
+}
+
+/// How a bake looks: its frame size, origin, frames, rate and whether it loops.
+struct Meta {
+    origin: (i32, i32),
+    frames: usize,
+    fps: f32,
+    looping: bool,
+    /// Art px across the element it covers, for a sheet the game scales.
+    footprint: Option<f32>,
+}
+
+/// What was baked since the last `report`.
+#[derive(Default)]
+struct Tally {
+    /// Bakes begun, the longest time one took on the main thread to begin (ms), and the longest
+    /// time until a bake's last frame was in its texture (ms).
+    begun: usize,
+    first_ms: f64,
+    whole_ms: f64,
+    /// Bakes let go of.
+    released: usize,
+    /// Frames copied in and the ms that took in all and in the worst game frame.
+    frames: usize,
+    upload_ms: f64,
+    upload_worst_ms: f64,
+}
+
+pub(crate) struct FxBake {
+    /// Whether an effect is a sheet for each layer it draws on, or one sheet for the whole of it.
+    layered: bool,
+    entries: HashMap<Id, Entry>,
+    /// What `require` named last, and what of it is still to begin, in order.
+    wanted: HashSet<Id>,
+    queue: VecDeque<Key>,
+    /// Whether an effect (`Listed::fx`) is ported, so that it can be baked; and, baked whole,
+    /// whether it paints at the radius it is given.
+    ported: HashMap<&'static str, bool>,
+    sized: HashMap<&'static str, bool>,
+    /// Texture bytes of all entries.
+    bytes: usize,
+    /// Ms a game frame may spend taking frames in; the rest wait for the next. `None`: no limit.
+    budget: Option<f64>,
+    tally: Tally,
+}
+
+impl Drop for FxBake {
+    fn drop(&mut self) {
+        crate::um::cleanup();
+        self.entries.clear();
+        flush();
+        godot::global::godot_print!("{}", summary());
+    }
+}
+
+impl FxBake {
+    /// `None` without a rendering device (the compatibility renderer), or with `UM_FORCE_RS=1`
+    /// (measurement: the RenderingServer route of `Compat` on Forward+).
+    pub(crate) fn new(layered: bool, budget: Option<f64>) -> Option<Self> {
+        RenderingServer::singleton().get_rendering_device()?;
+        if std::env::var("UM_FORCE_RS").is_ok_and(|v| v == "1") {
+            return None;
+        }
+        Some(Self {
+            layered,
+            entries: HashMap::new(),
+            wanted: HashSet::new(),
+            queue: VecDeque::new(),
+            ported: HashMap::new(),
+            sized: HashMap::new(),
+            bytes: 0,
+            budget,
+            tally: Tally::default(),
+        })
+    }
+
+    pub(crate) fn layered(&self) -> bool {
+        self.layered
+    }
+
+    /// Whether `entry`'s effect can be baked.
+    fn ported(&mut self, entry: &'static Listed) -> bool {
+        let layered = self.layered;
+        *self.ported.entry(entry.fx.as_str()).or_insert_with(|| make(&Spec { entry, radius: None, variant: 0 }, layered).is_some())
+    }
+
+    /// `key` as it is baked: a port baked whole that paints at its own size whatever the radius is
+    /// baked at its own size, and its sheet scaled to the game's (see `Sheet::footprint`).
+    fn baked_key(&mut self, key: Key) -> Key {
+        let (entry, radius, variant) = key;
+        if self.layered || radius.is_none() {
+            return key;
+        }
+        let sized = *self.sized.entry(entry.fx.as_str()).or_insert_with(|| {
+            let size = |r: f64| make(&Spec { entry, radius: Some(r), variant: 0 }, false).map(|fx| fx.size());
+            size(8.0) != size(64.0)
+        });
+        if sized || !FOOTPRINTS.contains_key(&entry.key) { key } else { (entry, None, variant) }
+    }
+
+    /// From now on what the game can show is `keys`: what is baked of other keys is let go of, and
+    /// the bakes of the new ones begin over the next frames (`pump`).
+    pub(crate) fn require(&mut self, keys: impl IntoIterator<Item = Key>) {
+        let mut seen = HashSet::new();
+        let keys: Vec<Key> = keys
+            .into_iter()
+            .filter_map(|k| if self.ported(k.0) { Some(self.baked_key(k)) } else { None })
+            .filter(|k| seen.insert(id(k)))
+            .collect();
+        self.wanted = seen;
+        let before = self.entries.len();
+        let wanted = &self.wanted;
+        let mut freed = 0;
+        self.entries.retain(|k, e| {
+            let keep = wanted.contains(k);
+            if !keep {
+                freed += e.bytes;
+            }
+            keep
+        });
+        self.bytes -= freed;
+        self.tally.released += before - self.entries.len();
+        self.queue = keys.into_iter().filter(|k| !self.entries.contains_key(&id(k))).collect();
+    }
+
+    /// The sheets of `key`, baking it now if it is not yet and `require` did not name it; `None`
+    /// for effects not ported, and while a bake named by `require` is still to be painted.
+    pub(crate) fn get(&mut self, key: Key) -> Option<Layers> {
+        if !self.ported(key.0) {
+            return None;
+        }
+        let key = self.baked_key(key);
+        if let Some(e) = self.entries.get_mut(&id(&key)) {
+            e.used = true;
+            return e.layers.clone();
+        }
+        // Named but not begun yet: it begins next, and is not shown until it is baked.
+        if self.wanted.contains(&id(&key)) {
+            if let Some(i) = self.queue.iter().position(|k| id(k) == id(&key)) {
+                let key = self.queue.remove(i)?;
+                self.queue.push_front(key);
+            }
+            return None;
+        }
+        let at = Instant::now();
+        let entry = self.stream(key);
+        crate::um::op(10, at.elapsed().as_secs_f64() * 1e3);
+        let entry = entry?;
+        let layers = entry.layers.clone();
+        self.bytes += entry.bytes;
+        self.entries.insert(id(&key), entry);
+        layers
+    }
+
+    /// A texture made by an op: at once on the direct route, on the render thread otherwise.
+    fn texture(width: usize, height: usize, usage: TextureUsageBits, clear: bool) -> Slot {
+        let slot = Slot::default();
+        exec(Op::Create { slot: slot.clone(), w: width, h: height, usage, clear });
+        slot
+    }
+
+    /// The bake of `key`, ready to paint, and how it looks.
+    fn bake(key: Key, layered: bool) -> Option<(Bake, Meta)> {
+        let (listed, radius, variant) = key;
+        let fx = make(&Spec { entry: listed, radius: radius.map(f64::from), variant }, layered)?;
+        let bake = Bake::new(fx, listed.quantize);
+        let footprint = (!layered && radius.is_none()).then(|| FOOTPRINTS.get(&listed.key).copied()).flatten();
+        let meta = Meta { origin: bake.origin(), frames: bake.left(), fps: bake.fps() as f32, looping: bake.looping(), footprint };
+        let (w, h) = bake.size();
+        (w > 0 && h > 0 && meta.frames > 0).then_some((bake, meta))
+    }
+
+    /// Sheets for `layers`, each with frames `w`×`h` px whose top-left corner lies at `corner` in
+    /// the canvas, as `meta` says; and their textures.
+    fn sheets(&mut self, layers: impl Iterator<Item = (Layer, [usize; 4])>, meta: &Meta) -> (Layers, Vec<Plane>, usize) {
+        let (mut sheets, mut planes, mut bytes) = (Vec::new(), Vec::new(), 0);
+        for (layer, [x, y, w, h]) in layers {
+            let frames = meta.frames;
+            let cols = (frames as f64 * h as f64 / w as f64).sqrt().ceil().clamp(1.0, frames as f64) as usize;
+            let (width, height) = (cols * w, frames.div_ceil(cols) * h);
+            let slot = Self::texture(width, height, TextureUsageBits::SAMPLING_BIT | TextureUsageBits::CAN_COPY_TO_BIT, true);
+            let handle = Texture2Drd::new_gd();
+            let owner = Texture { slot: slot.clone(), handle: handle.clone() };
+            let pivot = Vector2::new((meta.origin.0 - x as i32) as f32, (meta.origin.1 - y as i32) as f32);
+            let mut sheet = Sheet::streamed(handle.clone().upcast(), (w, h), cols, frames, meta.fps, meta.looping, pivot, Box::new(owner));
+            sheet.footprint = meta.footprint;
+            sheets.push((layer, Rc::new(sheet)));
+            let scratch = Scratch { slot: Self::texture(w, h, TextureUsageBits::CAN_UPDATE_BIT | TextureUsageBits::CAN_COPY_FROM_BIT, false) };
+            planes.push(Plane { slot, handle, bound: false, w, h, cols, scratch: Some(scratch) });
+            bytes += width * height * 4;
+        }
+        (sheets.into(), planes, bytes)
+    }
+
+    /// The next frame of `entry` into its textures: `layers` are its RGBA bytes, a plane each.
+    fn upload(entry: &mut Entry, layers: Vec<Vec<u8>>) {
+        for (bytes, plane) in layers.into_iter().zip(&entry.planes) {
+            let Some(scratch) = &plane.scratch else { continue };
+            let (w, h) = (plane.w as f32, plane.h as f32);
+            let cell = Vector3::new((entry.ready % plane.cols) as f32 * w, (entry.ready / plane.cols) as f32 * h, 0.0);
+            crate::um::call(bytes.len());
+            exec(Op::Update { slot: scratch.slot.clone(), bytes });
+            exec(Op::Copy { from: scratch.slot.clone(), to: plane.slot.clone(), cell, size: Vector3::new(w, h, 1.0) });
+        }
+        entry.ready += 1;
+        entry.waiting.push(Engine::singleton().get_process_frames());
+        Self::settle(entry);
+    }
+
+    /// Binds the sheets whose textures exist by now; once all are, shows every frame queued. On the
+    /// render route ops run in order before this game frame is drawn, so queued frames are drawable.
+    fn settle(entry: &mut Entry) {
+        for plane in entry.planes.iter_mut().filter(|p| !p.bound) {
+            let rid = slot_rid(&plane.slot);
+            if rid.is_valid() {
+                plane.handle.set_texture_rd_rid(rid);
+                plane.bound = true;
+            }
+        }
+        if entry.waiting.is_empty() || !entry.planes.iter().all(|p| p.bound) {
+            return;
+        }
+        for (_, sheet) in entry.layers.iter().flat_map(|l| l.iter()) {
+            sheet.set_ready(entry.ready);
+        }
+        let now = Engine::singleton().get_process_frames();
+        MEASURE.lock().unwrap().latency.extend(entry.waiting.drain(..).map(|f| now - f));
+    }
+
+    /// Starts baking `key` for use now: its sheets of the whole canvas, its first frame in them,
+    /// the rest streamed in from a worker thread.
+    fn stream(&mut self, key: Key) -> Option<Entry> {
+        let started = Instant::now();
+        let (mut bake, meta) = Self::bake(key, self.layered)?;
+        let (w, h) = bake.size();
+        let (layers, planes, bytes) = self.sheets(bake.layers().iter().map(|&l| (l, [0, 0, w, h])), &meta);
+        let mut entry = Entry {
+            layers: Some(layers),
+            planes,
+            source: Source::Done,
+            frames: meta.frames,
+            ready: 0,
+            bytes,
+            uncut: 0,
+            started,
+            used: true,
+            waiting: Vec::new(),
+        };
+        // `UM_FIRST_ON_WORKER=1`: the first frame comes from the worker too (as the design does).
+        if !first_on_worker() {
+            if let Some(first) = bake.next() {
+                Self::upload(&mut entry, first);
+            }
+        }
+        let (send, coming) = channel();
+        rayon::spawn(move || {
+            // Until the last frame, or until the game has let go of the sheets.
+            while let Some(frame) = bake.next() {
+                if send.send(frame).is_err() {
+                    break;
+                }
+            }
+        });
+        entry.source = Source::Streamed(coming);
+        self.tally.begun += 1;
+        self.tally.first_ms = self.tally.first_ms.max(started.elapsed().as_secs_f64() * 1e3);
+        Some(entry)
+    }
+
+    /// Starts baking `key` ahead of its use: painted whole on a worker thread, then cut down.
+    fn paint(&mut self, key: Key) -> Option<Entry> {
+        let (mut bake, meta) = Self::bake(key, self.layered)?;
+        let (layers, frames) = (bake.layers(), meta.frames);
+        let (w, h) = bake.size();
+        let cols = (frames as f64 * h as f64 / w as f64).sqrt().ceil().clamp(1.0, frames as f64) as usize;
+        let uncut = layers.len() * cols * w * frames.div_ceil(cols) * h * 4;
+        let (send, painted) = channel();
+        rayon::spawn(move || {
+            let (layers, w) = (bake.layers().len(), bake.size().0);
+            // Nobody waits for it once the game has let go of the key.
+            let _ = send.send(crop(layers, w, std::iter::from_fn(|| bake.next())));
+        });
+        self.tally.begun += 1;
+        Some(Entry {
+            layers: None,
+            planes: Vec::new(),
+            source: Source::Painting(painted, meta, layers),
+            frames,
+            ready: 0,
+            bytes: 0,
+            uncut,
+            started: Instant::now(),
+            used: false,
+            waiting: Vec::new(),
+        })
+    }
+
+    /// Once a game frame: begins a few of the bakes `require` named, gives sheets to those painted
+    /// since, then takes in the frames that have come, a frame of each bake in turn until none are
+    /// left or the budget is spent: first of the bakes shown, then of those ahead.
+    pub(crate) fn pump(&mut self) {
+        let pump_started = Instant::now();
+        for _ in 0..BEGINS_PER_FRAME {
+            let Some(key) = self.queue.pop_front() else { break };
+            if let Some(entry) = self.paint(key) {
+                self.entries.insert(id(&key), entry);
+            }
+        }
+        let painted: Vec<(Id, Cropped)> = self
+            .entries
+            .iter()
+            .filter_map(|(k, e)| match &e.source {
+                Source::Painting(r, ..) => r.try_recv().ok().map(|c| (*k, c)),
+                _ => None,
+            })
+            .collect();
+        for (k, cropped) in painted {
+            self.cut(k, cropped);
+        }
+        let started = Instant::now();
+        let before = self.tally.frames;
+        // Streamed bakes are shown as they come; baked ones are whole, their frames waiting.
+        let ahead = Some(self.budget.unwrap_or(AHEAD_MS));
+        self.take_in(|e| matches!(e.source, Source::Streamed(_)), self.budget, started);
+        self.take_in(|e| e.used, ahead, started);
+        self.take_in(|_| true, ahead, started);
+        for entry in self.entries.values_mut() {
+            Self::settle(entry);
+            let bound = entry.planes.iter().all(|p| p.bound);
+            let streamed = matches!(entry.source, Source::Streamed(_));
+            let done = matches!(entry.source, Source::Streamed(_) | Source::Waiting(_)) && entry.ready >= entry.frames && bound;
+            if done {
+                entry.source = Source::Done;
+                for plane in &mut entry.planes {
+                    plane.scratch = None;
+                }
+                let ms = entry.started.elapsed().as_secs_f64() * 1e3;
+                crate::um::done(ms, entry.frames, entry.planes.len());
+                self.tally.whole_ms = self.tally.whole_ms.max(ms);
+                MEASURE.lock().unwrap().whole_ms.push(ms);
+                if streamed {
+                    // Measurement: drawn in a row as `Compat` draws its sheets, for the pixel diff.
+                    let p = &entry.planes[0];
+                    let (sw, sh) = (p.cols * p.w, entry.frames.div_ceil(p.cols) * p.h);
+                    crate::um::draw_row(&entry.planes.iter().map(|p| p.handle.get_rid()).collect::<Vec<_>>(), sw, sh);
+                }
+            }
+        }
+        let at = Instant::now();
+        flush();
+        crate::um::op(12, at.elapsed().as_secs_f64() * 1e3);
+        crate::um::op(11, pump_started.elapsed().as_secs_f64() * 1e3);
+        // Measurement: texture bytes the module holds (sheets, and scratch while streaming).
+        crate::um::mod_bytes(self.entries.values().map(|e| e.bytes + e.planes.iter().filter(|p| p.scratch.is_some()).map(|p| p.w * p.h * 4).sum::<usize>()).sum());
+        crate::um::frame(if self.tally.frames > before { started.elapsed().as_secs_f64() * 1e3 } else { 0.0 }, self.tally.frames - before);
+        if self.tally.frames > before {
+            let ms = started.elapsed().as_secs_f64() * 1e3;
+            self.tally.upload_ms += ms;
+            self.tally.upload_worst_ms = self.tally.upload_worst_ms.max(ms);
+            let mut m = MEASURE.lock().unwrap();
+            m.pump_ms.push(pump_started.elapsed().as_secs_f64() * 1e3);
+            m.frames += self.tally.frames - before;
+        }
+    }
+
+    /// Gives the entry `k`, painted whole, its sheets cut to `cropped`.
+    fn cut(&mut self, k: Id, cropped: Cropped) {
+        let Some(entry) = self.entries.get_mut(&k) else { return };
+        let Source::Painting(_, meta, all) = std::mem::replace(&mut entry.source, Source::Done) else { return };
+        let started = Instant::now();
+        let (layers, planes, bytes) = self.sheets(cropped.planes.iter().map(|&(i, b)| (all[i], b)), &meta);
+        self.bytes += bytes;
+        if let Some(entry) = self.entries.get_mut(&k) {
+            (entry.layers, entry.planes, entry.bytes) = (Some(layers), planes, bytes);
+            entry.source = Source::Waiting(cropped.frames.into_iter());
+        }
+        self.tally.first_ms = self.tally.first_ms.max(started.elapsed().as_secs_f64() * 1e3);
+    }
+
+    /// Takes in the frames that have come of the bakes `which` picks, a frame of each in turn,
+    /// until `budget` ms have passed since `started`.
+    fn take_in(&mut self, which: impl Fn(&Entry) -> bool, budget: Option<f64>, started: Instant) {
+        let spent = || budget.is_some_and(|ms| started.elapsed().as_secs_f64() * 1e3 >= ms);
+        let mut more = true;
+        while more && !spent() {
+            more = false;
+            for entry in self.entries.values_mut().filter(|e| which(e)) {
+                if spent() {
+                    break;
+                }
+                let frame = match &mut entry.source {
+                    Source::Streamed(coming) => coming.try_recv().ok(),
+                    Source::Waiting(frames) => frames.next(),
+                    _ => None,
+                };
+                if let Some(frame) = frame {
+                    Self::upload(entry, frame);
+                    self.tally.frames += 1;
+                    more = true;
+                }
+            }
+        }
+    }
+
+    /// What was baked and let go of since the last call, in a line.
+    pub(crate) fn report(&mut self) -> String {
+        let t = std::mem::take(&mut self.tally);
+        let painting = self.entries.values().filter(|e| matches!(e.source, Source::Painting(..))).count();
+        format!(
+            "bake {}: {} entries ({} to begin, {} painting), {:.1} MiB ({:.1} MiB uncut); begun {} (worst {:.2} ms on the main thread, whole {:.0} ms worst), released {}; {} frames uploaded in {:.2} ms ({:.2} ms worst frame)",
+            if self.layered { "layers" } else { "whole" },
+            self.entries.len(),
+            self.queue.len(),
+            painting,
+            self.bytes as f64 / (1 << 20) as f64,
+            self.entries.values().map(|e| if e.uncut > 0 { e.uncut } else { e.bytes }).sum::<usize>() as f64 / (1 << 20) as f64,
+            t.begun,
+            t.first_ms,
+            t.whole_ms,
+            t.released,
+            t.frames,
+            t.upload_ms,
+            t.upload_worst_ms,
+        )
+    }
+}
+
+/// Compatibility-renderer route (measurement): each frame of each layer into a small texture of
+/// its own (`texture_2d_create`) while it streams, at most `UM_BUDGET_MB` MiB (default 2) of
+/// streamed frames a game frame. `UM_CMODE` picks how the finished sheet is made:
+/// - `a`: at completion the atlas is assembled on a rayon worker; the next pump makes the sheet
+///   with one `texture_2d_create` from it and frees the small textures.
+/// - `b`: an empty sheet a layer at request (`Image::create_empty` + `texture_2d_create`); at
+///   completion assembled on the main thread and filled with `texture_2d_update`.
+/// - `breuse`: as `b`, the empty `Image` kept, one a size.
+/// The finished sheets are drawn (all layers in a row) on a canvas of the viewport's, and the
+/// viewport is saved to `UM_OUT/shot.png` `SHOT_AFTER` frames later.
+pub(crate) struct Compat {
+    sets: HashMap<Id, CSet>,
+    mode: String,
+    budget: usize,
+    empty: HashMap<(i32, i32), Gd<Image>>,
+}
+
+/// Measurement (`UM_FIRST_ON_WORKER=1`): no frame painted on the main thread at request.
+fn first_on_worker() -> bool {
+    std::env::var("UM_FIRST_ON_WORKER").is_ok_and(|v| v == "1")
+}
+
+struct CSet {
+    coming: Receiver<Vec<Vec<u8>>>,
+    w: usize,
+    h: usize,
+    cols: usize,
+    frames: usize,
+    layers: usize,
+    got: Vec<Vec<Vec<u8>>>,
+    small: Vec<Rid>,
+    sheets: Vec<Rid>,
+    assembled: Option<Receiver<Vec<Vec<u8>>>>,
+    /// Layer atlases back from the worker not made into sheets yet, the last layer first.
+    pending: Vec<Vec<u8>>,
+    started: Instant,
+    done: bool,
+}
+
+impl CSet {
+    fn sheet_size(&self) -> (usize, usize) {
+        (self.cols * self.w, self.frames.div_ceil(self.cols) * self.h)
+    }
+}
+
+/// The frames' layer `l` packed into one atlas of `cols` columns.
+fn assemble(frames: &[Vec<Vec<u8>>], l: usize, w: usize, h: usize, cols: usize, sw: usize, sh: usize) -> Vec<u8> {
+    let mut dst = vec![0u8; sw * sh * 4];
+    for (f, frame) in frames.iter().enumerate() {
+        let (cx, cy) = (f % cols * w, f / cols * h);
+        for y in 0..h {
+            let to = ((cy + y) * sw + cx) * 4;
+            dst[to..to + w * 4].copy_from_slice(&frame[l][y * w * 4..(y + 1) * w * 4]);
+        }
+    }
+    dst
+}
+
+impl Drop for Compat {
+    fn drop(&mut self) {
+        crate::um::cleanup();
+        let mut server = RenderingServer::singleton();
+        for set in self.sets.values_mut() {
+            for rid in set.small.drain(..).chain(set.sheets.drain(..)) {
+                server.free_rid(rid);
+            }
+        }
+    }
+}
+
+impl Compat {
+    pub(crate) fn new() -> Self {
+        let mode = std::env::var("UM_CMODE").unwrap_or_else(|_| "b".into());
+        let budget = (std::env::var("UM_BUDGET_MB").ok().and_then(|b| b.parse::<f64>().ok()).unwrap_or(2.0) * (1 << 20) as f64) as usize;
+        println!("UMCOMPAT mode={mode} budget={budget}");
+        println!("UMCOMPAT rd={}", RenderingServer::singleton().get_rendering_device().is_some());
+        Self { sets: HashMap::new(), mode, budget, empty: HashMap::new() }
+    }
+
+    fn small(server: &mut Gd<RenderingServer>, set: &mut CSet, frame: Vec<Vec<u8>>) {
+        for layer in &frame {
+            let image = crate::um::timed(2, || Image::create_from_data(set.w as i32, set.h as i32, false, Format::RGBA8, &PackedByteArray::from(layer.as_slice())).expect("image"));
+            crate::um::call(layer.len());
+            set.small.push(crate::um::timed(3, || server.texture_2d_create(&image)));
+        }
+        set.got.push(frame);
+    }
+
+    /// Requests `key` (layered); the first frame on the main thread, the rest from a worker.
+    pub(crate) fn get(&mut self, key: Key) {
+        if self.mode == "none" || self.sets.contains_key(&id(&key)) {
+            return;
+        }
+        let started = Instant::now();
+        let at = Instant::now();
+        let Some((mut bake, meta)) = FxBake::bake(key, true) else { return };
+        crate::um::op(9, at.elapsed().as_secs_f64() * 1e3);
+        let (w, h) = bake.size();
+        let frames = meta.frames;
+        let layers = bake.layers().len();
+        let cols = (frames as f64 * h as f64 / w as f64).sqrt().ceil().clamp(1.0, frames as f64) as usize;
+        let (sw, sh) = ((cols * w) as i32, (frames.div_ceil(cols) * h) as i32);
+        let mut server = RenderingServer::singleton();
+        let sheets = if self.mode == "a" {
+            Vec::new()
+        } else {
+            (0..layers)
+                .map(|_| {
+                    let image = if self.mode == "breuse" {
+                        self.empty.entry((sw, sh)).or_insert_with(|| crate::um::timed(0, || Image::create_empty(sw, sh, false, Format::RGBA8).expect("sheet"))).clone()
+                    } else {
+                        crate::um::timed(0, || Image::create_empty(sw, sh, false, Format::RGBA8).expect("sheet"))
+                    };
+                    crate::um::timed(1, || server.texture_2d_create(&image))
+                })
+                .collect()
+        };
+        let (send, coming) = channel();
+        let mut set = CSet { coming, w, h, cols, frames, layers, got: Vec::new(), small: Vec::new(), sheets, assembled: None, pending: Vec::new(), started, done: false };
+        if !first_on_worker() {
+            let at = Instant::now();
+            let first = bake.next();
+            crate::um::op(9, at.elapsed().as_secs_f64() * 1e3);
+            if let Some(first) = first {
+                Self::small(&mut server, &mut set, first);
+            }
+        }
+        rayon::spawn(move || {
+            while let Some(frame) = bake.next() {
+                if send.send(frame).is_err() {
+                    break;
+                }
+            }
+        });
+        let ms = started.elapsed().as_secs_f64() * 1e3;
+        crate::um::op(10, ms);
+        println!("UMREQ ms={ms:.3} frames={frames} layers={layers} sheet={sw}x{sh}");
+        self.sets.insert(id(&key), set);
+    }
+
+    /// Once a game frame: frames that have come into small textures within the byte budget;
+    /// whole sets made into sheets.
+    pub(crate) fn pump(&mut self) {
+        crate::um::pumping();
+        let started = Instant::now();
+        // Measurement: brackets this pump's RenderingServer commands on the render thread.
+        crate::um::rt_mark(true);
+        let mut server = RenderingServer::singleton();
+        let mut n = 0;
+        let mut bytes = 0;
+        // `UM_SHEET_BUDGET=1`: sheets count against the byte budget too, a layer at a time, and
+        // at most one layer a frame beyond it.
+        let sheet_budget = std::env::var("UM_SHEET_BUDGET").is_ok_and(|v| v == "1");
+        let mut sheet_this_frame = false;
+        // Oldest first, so the budget serves sets in request order.
+        let mut ids: Vec<Id> = self.sets.iter().filter(|(_, s)| !s.done).map(|(k, _)| k.clone()).collect();
+        ids.sort_by_key(|k| self.sets[k].started);
+        for k in ids {
+            let set = self.sets.get_mut(&k).unwrap();
+            while bytes < self.budget {
+                let Ok(frame) = set.coming.try_recv() else { break };
+                bytes += frame.iter().map(Vec::len).sum::<usize>();
+                Self::small(&mut server, set, frame);
+                n += 1;
+            }
+            if set.got.len() < set.frames {
+                continue;
+            }
+            let (sw, sh) = set.sheet_size();
+            if self.mode == "a" {
+                // Assembly on a worker; the sheet made once it is back.
+                let Some(back) = &set.assembled else {
+                    let got = std::mem::take(&mut set.got);
+                    let (w, h, cols, layers) = (set.w, set.h, set.cols, set.layers);
+                    let (send, back) = channel();
+                    rayon::spawn(move || {
+                        let atlases = (0..layers).map(|l| assemble(&got, l, w, h, cols, sw, sh)).collect();
+                        let _ = send.send(atlases);
+                    });
+                    set.assembled = Some(back);
+                    set.got = vec![Vec::new(); set.frames]; // keeps `got.len()` whole
+                    continue;
+                };
+                if set.pending.is_empty() {
+                    let Ok(mut atlases) = back.try_recv() else { continue };
+                    atlases.reverse();
+                    set.pending = atlases;
+                }
+                while let Some(atlas) = set.pending.pop() {
+                    if sheet_budget && bytes >= self.budget && sheet_this_frame {
+                        set.pending.push(atlas);
+                        break;
+                    }
+                    if sheet_budget {
+                        bytes += atlas.len();
+                    }
+                    sheet_this_frame = true;
+                    crate::um::call(atlas.len());
+                    let image = crate::um::timed(4, || Image::create_from_data(sw as i32, sh as i32, false, Format::RGBA8, &PackedByteArray::from(atlas)).expect("sheet"));
+                    set.sheets.push(crate::um::timed(5, || server.texture_2d_create(&image)));
+                }
+                if !set.pending.is_empty() {
+                    continue;
+                }
+            } else {
+                for l in 0..set.layers {
+                    let atlas = crate::um::timed(8, || PackedByteArray::from(assemble(&set.got, l, set.w, set.h, set.cols, sw, sh)));
+                    crate::um::call(atlas.len());
+                    let image = crate::um::timed(4, || Image::create_from_data(sw as i32, sh as i32, false, Format::RGBA8, &atlas).expect("sheet"));
+                    crate::um::timed(6, || server.texture_2d_update(set.sheets[l], &image, 0));
+                }
+            }
+            crate::um::timed(7, || {
+                for rid in set.small.drain(..) {
+                    server.free_rid(rid);
+                }
+            });
+            set.got = Vec::new();
+            set.done = true;
+            println!("UMDONE t={:.3} frames={} layers={} sheet={sw}x{sh}", crate::um::t(), set.frames, set.layers);
+            crate::um::done(set.started.elapsed().as_secs_f64() * 1e3, set.frames, set.layers);
+            crate::um::draw_row(&set.sheets, sw, sh);
+        }
+        crate::um::rt_mark(false);
+        crate::um::op(11, started.elapsed().as_secs_f64() * 1e3);
+        crate::um::mod_bytes(
+            self.sets
+                .values()
+                .map(|s| {
+                    let (sw, sh) = s.sheet_size();
+                    s.small.len() * s.w * s.h * 4 + s.sheets.len() * sw * sh * 4
+                })
+                .sum(),
+        );
+        crate::um::frame(started.elapsed().as_secs_f64() * 1e3, n);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A frame of `w`×`h` px drawing `dots` (x, y, alpha).
+    fn frame(w: usize, h: usize, dots: &[(usize, usize, u8)]) -> Vec<u8> {
+        let mut rgba = vec![0; w * h * 4];
+        for &(x, y, a) in dots {
+            rgba[(y * w + x) * 4..][..4].copy_from_slice(&[x as u8, y as u8, 7, a]);
+        }
+        rgba
+    }
+
+    #[test]
+    fn crops_keep_every_pixel_drawn_and_drop_empty_layers() {
+        let (w, h) = (9, 7);
+        let frames = vec![
+            vec![frame(w, h, &[(2, 3, 255)]), frame(w, h, &[]), frame(w, h, &[(0, 6, 9)])],
+            vec![frame(w, h, &[(5, 1, 128), (4, 4, 1)]), frame(w, h, &[]), frame(w, h, &[])],
+        ];
+        let cropped = crop(3, w, frames.clone().into_iter());
+        // Layer 0 draws x 2..6, y 1..5, and a clear px round that; layer 1 draws nothing; layer 2
+        // draws one px in the corner, the clear px round it cut by the canvas's edge.
+        assert_eq!(cropped.planes, [(0, [1, 0, 6, 6]), (2, [0, 5, 2, 2])]);
+        for (f, frame) in frames.iter().enumerate() {
+            for (p, &(layer, [x, y, pw, ph])) in cropped.planes.iter().enumerate() {
+                let mut whole = vec![0; w * h * 4];
+                for r in 0..ph {
+                    let at = ((y + r) * w + x) * 4;
+                    whole[at..at + pw * 4].copy_from_slice(&cropped.frames[f][p][r * pw * 4..(r + 1) * pw * 4]);
+                }
+                assert_eq!(whole, frame[layer], "frame {f}, layer {layer}");
+            }
+        }
+    }
+}
+=== untracked (whole): rust/src/fxneeds.rs
+//! Which battle effects the game can show, and at which sizes, worked out from its state: the
+//! field, the weapons' deliveries (their mods and the artifacts already in them, see
+//! `Battle::equip`) and the enemies of the mode. `vfx` bakes what this names before it is shown,
+//! and lets go of what it no longer names. No engine calls.
+
+use std::collections::BTreeSet;
+
+use crate::arsenal::{Delivery, WeaponKind};
+use crate::art::{self, WORLD_PER_ART_PX};
+use crate::enemies::{EnemyKind, Tier, Variant};
+use crate::field::Field;
+use crate::sheets;
+use crate::strike::{Arc, Blast, Spark};
+
+/// Radii the explosions are baked at on disk, art px (`fx/explosion/<variant>_r<R>`).
+const EXPLOSION_RADII: [u32; 10] = [10, 16, 20, 24, 30, 40, 48, 60, 76, 96];
+/// Radii the effects sized to a blast are baked at on disk, art px (`fx/<name>_r<R>`).
+const OVERLAY_RADII: [u32; 5] = [16, 24, 40, 60, 96];
+
+/// A sheet looked up by what it shows, so that a flash needs no key built.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Debug)]
+pub(crate) enum Key {
+    Muzzle(usize),
+    Impact(usize),
+    /// Weapon or none, radius on disk.
+    Explosion(Option<usize>, u32),
+    /// Kind, tier, elite.
+    Death(usize, usize, bool),
+    Spawn(usize),
+    Named(&'static str),
+    /// Name, radius on disk.
+    Sized(&'static str, u32),
+}
+
+impl Key {
+    /// The sheet on disk.
+    pub(crate) fn path(self) -> String {
+        match self {
+            Key::Muzzle(k) => format!("fx/muzzle/{}", weapon_name(k)),
+            Key::Impact(s) => format!("fx/impact/{}", spark_name(s)),
+            Key::Explosion(k, r) => format!("fx/explosion/{}_r{r}", k.map_or("blast", weapon_name)),
+            Key::Death(k, t, elite) => {
+                let (kind, tier) = (art::enemy_kind_name(EnemyKind::ALL[k]), art::tier_name(Tier::ALL[t]));
+                format!("fx/death/{kind}_{tier}{}", if elite { "_elite" } else { "" })
+            }
+            Key::Spawn(k) => format!("fx/spawn/{}", art::enemy_kind_name(EnemyKind::ALL[k])),
+            Key::Named(name) => name.to_string(),
+            Key::Sized(name, r) => format!("{name}_r{r}"),
+        }
+    }
+
+    /// The sheet-list entry its effect is baked from: the sheet on disk, but every explosion of a
+    /// kind from its smallest entry, painted at the blast's own radius.
+    pub(crate) fn entry(self) -> String {
+        match self {
+            Key::Explosion(k, _) => Key::Explosion(k, EXPLOSION_RADII[0]).path(),
+            _ => self.path(),
+        }
+    }
+}
+
+fn weapon_name(kind: usize) -> &'static str {
+    art::weapon_name(WeaponKind::ALL[kind])
+}
+
+/// `Spark` as an index: the weapons', then fragment, shrapnel and arc.
+pub(crate) fn spark_index(s: Spark) -> usize {
+    let weapons = WeaponKind::ALL.len();
+    match s {
+        Spark::Weapon(k) => k as usize,
+        Spark::Fragment => weapons,
+        Spark::Shrapnel => weapons + 1,
+        Spark::Arc => weapons + 2,
+    }
+}
+
+fn spark_name(s: usize) -> &'static str {
+    match s.checked_sub(WeaponKind::ALL.len()) {
+        None => weapon_name(s),
+        Some(0) => "fragment",
+        Some(1) => "shrapnel",
+        Some(_) => "arc",
+    }
+}
+
+/// Of the `radii` on disk (art px), the closest to `radius` world px.
+fn on_disk(radii: &[u32], radius: f32) -> u32 {
+    radii[sheets::nearest_radius(radii, radius / WORLD_PER_ART_PX)]
+}
+
+/// `world` px in whole art px, as an effect's size is baked.
+fn art_radius(world: f32) -> u16 {
+    (world / WORLD_PER_ART_PX).round().clamp(1.0, 400.0) as u16
+}
+
+/// An effect as the game shows it: its sheet, and the radius it is baked at (art px: a blast's, or
+/// half the size it covers on an enemy or the core), `None` for effects shown at their own size.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Debug)]
+pub(crate) struct Need {
+    pub(crate) key: Key,
+    pub(crate) radius: Option<u16>,
+}
+
+impl Need {
+    /// At its own size.
+    pub(crate) fn native(key: Key) -> Self {
+        Self { key, radius: None }
+    }
+
+    /// Covering an enemy or the core `half` world px round.
+    pub(crate) fn covering(key: Key, half: f32) -> Self {
+        Self { key, radius: Some(art_radius(half)) }
+    }
+
+    /// The explosion of a `kind` weapon's blast (none: no weapon's) `radius` world px round.
+    pub(crate) fn explosion(kind: Option<WeaponKind>, radius: f32) -> Self {
+        Self { key: Key::Explosion(kind.map(|k| k as usize), on_disk(&EXPLOSION_RADII, radius)), radius: Some(art_radius(radius)) }
+    }
+
+    /// The effect `name` (`fx/<name>_r<R>` on disk) sized to a blast `radius` world px round.
+    pub(crate) fn sized(name: &'static str, radius: f32) -> Self {
+        Self { key: Key::Sized(name, on_disk(&OVERLAY_RADII, radius)), radius: Some(art_radius(radius)) }
+    }
+
+    pub(crate) fn death(v: &Variant) -> Self {
+        Self::covering(Key::Death(v.kind as usize, v.tier as usize, v.elite), v.half_size())
+    }
+}
+
+/// The sheets of the core's hit, destruction and alarm on `field`, in that order.
+pub(crate) fn core_keys(field: Field) -> [&'static str; 3] {
+    if field.top_down() {
+        ["core/topdown_hit", "core/topdown_destroyed", "core/topdown_low_hp"]
+    } else {
+        ["core/hit", "core/destroyed", "core/low_hp"]
+    }
+}
+
+/// The overlays a blast shows over its explosion, by whether it shows them: chill, push, pull,
+/// shrapnel.
+pub(crate) fn overlays(b: &Blast) -> [(bool, &'static str); 4] {
+    [
+        (b.chill > 0.0, "fx/frost_blast"),
+        (b.push > 0.0, "fx/concussion"),
+        (b.push < 0.0, "fx/implosion"),
+        (b.shrapnel.is_some(), "fx/shrapnel"),
+    ]
+}
+
+/// Every enemy that can appear: elites only in endless mode.
+fn variants(endless: bool) -> Vec<Variant> {
+    let elites: &[bool] = if endless { &[false, true] } else { &[false] };
+    let mut out = Vec::new();
+    for kind in EnemyKind::ALL {
+        for tier in Tier::ALL {
+            for &elite in elites {
+                let v = Variant::new(kind, tier);
+                out.push(if elite { v.elite() } else { v });
+            }
+        }
+    }
+    out
+}
+
+/// What the battle on `field` can show with `weapons` (each weapon's kind and its delivery as
+/// equipped), in endless mode if `endless`.
+pub(crate) fn needs(field: Field, weapons: &[(WeaponKind, Delivery)], endless: bool) -> BTreeSet<Need> {
+    let mut out = BTreeSet::new();
+    let (_, core) = field.core();
+    for name in core_keys(field) {
+        out.insert(Need::covering(Key::Named(name), core));
+    }
+    for name in ["fx/ambient/vent", "fx/ambient/seam_glint", "fx/ambient/motes"] {
+        out.insert(Need::native(Key::Named(name)));
+    }
+    let variants = variants(endless);
+    for v in &variants {
+        out.insert(Need::death(v));
+        // Splitters bigger than the smallest split in two; spawners launch small basic ones.
+        if v.kind == EnemyKind::Splitter && v.tier != Tier::Small {
+            out.insert(Need::covering(Key::Named("fx/split"), v.half_size()));
+        }
+        if v.kind == EnemyKind::Spawner {
+            out.insert(Need::covering(Key::Named("fx/launch"), v.half_size()));
+            let minion = Variant::new(EnemyKind::Basic, Tier::Small);
+            out.insert(Need::covering(Key::Spawn(minion.kind as usize), minion.half_size()));
+        }
+    }
+    if endless {
+        for name in ["fx/orb", "fx/orb_big", "fx/orb_pickup", "fx/orb_big_pickup"] {
+            out.insert(Need::native(Key::Named(name)));
+        }
+    }
+    for (kind, d) in weapons {
+        weapon(*kind, d, &variants, &mut out);
+    }
+    out
+}
+
+/// What a `kind` weapon delivering `d` shows.
+fn weapon(kind: WeaponKind, d: &Delivery, variants: &[Variant], out: &mut BTreeSet<Need>) {
+    let impact = |s: Spark| Need::native(Key::Impact(spark_index(s)));
+    let k = kind as usize;
+    match d {
+        Delivery::Shells(s) => {
+            out.insert(Need::native(Key::Muzzle(k)));
+            // A blast hits with its explosion, a plain shell with its spark.
+            if let Some(b) = &s.blast {
+                blast(b, false, variants, out);
+            } else {
+                out.insert(impact(Spark::Weapon(kind)));
+            }
+            // Shells of weapons that do not home by themselves trail guidance.
+            if s.homing.is_some() && !matches!(kind, WeaponKind::MissileLauncher | WeaponKind::SwarmPod) {
+                out.insert(Need::native(Key::Named("fx/homing")));
+            }
+            if let Some(split) = s.split {
+                out.insert(Need::native(Key::Named(if split.seek.is_some() { "fx/hive" } else { "fx/splinter" })));
+                if split.seek.is_some() {
+                    out.insert(Need::native(Key::Named("fx/seeker")));
+                }
+                if s.blast.is_none() {
+                    out.insert(impact(Spark::Fragment));
+                }
+            }
+            if let Some(b) = s.bounce {
+                out.insert(Need::native(Key::Named("fx/ricochet")));
+                if b.fork {
+                    out.insert(Need::native(Key::Named("fx/fork")));
+                }
+            }
+            if s.pierce > 0 {
+                out.insert(Need::native(Key::Named("fx/pierce")));
+            }
+            if s.boomerang {
+                out.insert(Need::native(Key::Named("fx/boomerang_turn")));
+            }
+            if s.execute {
+                out.extend(variants.iter().map(|v| Need::covering(Key::Named("fx/execute"), v.half_size())));
+            }
+            if let Some(a) = &s.arc {
+                arc(a, Spark::Arc, variants, out);
+            }
+        }
+        Delivery::Beam(b) => {
+            for name in ["fx/beam/laser", "fx/beam/laser_hit", "fx/beam/laser_source"] {
+                out.insert(Need::native(Key::Named(name)));
+            }
+            if b.damage > 1.0 {
+                out.insert(Need::native(Key::Named("fx/overcharge")));
+            }
+            if b.prism > 0 {
+                out.insert(Need::native(Key::Named("fx/prism")));
+            }
+            if b.pierce {
+                out.extend(variants.iter().map(|v| Need::covering(Key::Named("fx/lance"), v.half_size())));
+            }
+            // A beam's lightning is continuous: no impacts, only its bolts, its blasts and what
+            // overload adds.
+            if let Some(a) = &b.arc {
+                out.insert(Need::native(Key::Named("fx/arc")));
+                if let Some(bl) = &a.blast {
+                    blast(bl, false, variants, out);
+                }
+                if a.overload {
+                    overload(variants, out);
+                }
+            }
+        }
+        Delivery::Chain(a) => {
+            out.insert(Need::native(Key::Muzzle(k)));
+            arc(a, Spark::Weapon(kind), variants, out);
+        }
+        Delivery::Pulse(p) => {
+            // Its burst is its muzzle flash; its wave rolls on, glinting, and hits enemy by enemy.
+            out.insert(Need::native(Key::Muzzle(k)));
+            out.insert(Need::native(Key::Named("fx/pulse")));
+            out.insert(Need::native(Key::Named("fx/pulse_spark")));
+            out.insert(impact(Spark::Weapon(kind)));
+            blast(&p.blast, true, variants, out);
+        }
+    }
+}
+
+/// What lightning `a` shows, its jumps hitting with `spark`.
+fn arc(a: &Arc, spark: Spark, variants: &[Variant], out: &mut BTreeSet<Need>) {
+    out.insert(Need::native(Key::Named("fx/arc")));
+    match &a.blast {
+        Some(b) => {
+            out.insert(Need::sized("fx/detonator", b.radius));
+            blast(b, false, variants, out);
+        }
+        None => {
+            out.insert(Need::native(Key::Impact(spark_index(spark))));
+        }
+    }
+    if a.fork {
+        out.insert(Need::native(Key::Named("fx/fork")));
+    }
+    if a.overload {
+        overload(variants, out);
+    }
+}
+
+/// What overload shows: a discharge on every enemy it kills, its lightning's impacts.
+fn overload(variants: &[Variant], out: &mut BTreeSet<Need>) {
+    out.insert(Need::native(Key::Named("fx/arc")));
+    out.extend(variants.iter().map(|v| Need::covering(Key::Named("fx/overload"), v.half_size())));
+    out.insert(Need::native(Key::Impact(spark_index(Spark::Arc))));
+}
+
+/// What blast `b` shows; a pulse's own blast shows no explosion, but its aftershock does.
+fn blast(b: &Blast, pulse: bool, variants: &[Variant], out: &mut BTreeSet<Need>) {
+    if !pulse || b.aftershock {
+        out.insert(Need::explosion(b.kind, b.radius));
+        for (_, name) in overlays(b).into_iter().filter(|(on, _)| *on) {
+            out.insert(Need::sized(name, b.radius));
+        }
+    }
+    if b.aftershock {
+        out.insert(Need::sized("fx/aftershock", b.radius));
+    }
+    if b.burn {
+        out.insert(Need::sized("fx/fire_ground", b.radius));
+    }
+    if b.shrapnel.is_some() {
+        out.insert(Need::native(Key::Impact(spark_index(Spark::Shrapnel))));
+    }
+    if b.chill > 0.0 {
+        for v in variants {
+            out.insert(Need::covering(Key::Named("fx/freeze"), v.half_size()));
+            out.insert(Need::covering(Key::Named("fx/frost"), v.half_size()));
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::artifacts::{Artifact, Artifacts};
+    use crate::mods;
+
+    /// The weapons as `Battle::equip` equips them on `field`.
+    fn equipped(field: Field, kinds: &[WeaponKind], artifacts: &[Artifact]) -> Vec<(WeaponKind, Delivery)> {
+        let mut equipped = Artifacts::default();
+        for (slot, a) in artifacts.iter().enumerate() {
+            assert!(equipped.set(slot, Some(*a)));
+        }
+        kinds.iter().map(|&k| (k, equipped.equip(mods::build(k, field, None).1).scaled(field.shot_scale()).owned_by(k))).collect()
+    }
+
+    fn explosions(needs: &BTreeSet<Need>, kind: WeaponKind) -> Vec<Option<u16>> {
+        needs.iter().filter(|n| matches!(n.key, Key::Explosion(Some(k), _) if k == kind as usize)).map(|n| n.radius).collect()
+    }
+
+    #[test]
+    fn sheet_keys_name_what_they_show() {
+        assert_eq!(Key::Muzzle(WeaponKind::MachineGun as usize).path(), "fx/muzzle/machine_gun");
+        assert_eq!(Key::Impact(spark_index(Spark::Weapon(WeaponKind::TeslaCoil))).path(), "fx/impact/tesla_coil");
+        assert_eq!(Key::Impact(spark_index(Spark::Arc)).path(), "fx/impact/arc");
+        assert_eq!(Key::Explosion(None, 10).path(), "fx/explosion/blast_r10");
+        assert_eq!(Key::Explosion(Some(WeaponKind::ClusterBomb as usize), 48).path(), "fx/explosion/cluster_bomb_r48");
+        assert_eq!(Key::Explosion(Some(WeaponKind::ClusterBomb as usize), 48).entry(), "fx/explosion/cluster_bomb_r10");
+        assert_eq!(Key::Sized("fx/frost_blast", 12).path(), "fx/frost_blast_r12");
+        assert_eq!(Key::Death(EnemyKind::Spawner as usize, Tier::Large as usize, false).path(), "fx/death/spawner_large");
+        assert_eq!(Key::Death(EnemyKind::Basic as usize, Tier::Small as usize, true).path(), "fx/death/basic_small_elite");
+    }
+
+    #[test]
+    fn every_need_has_an_entry_in_the_sheet_lists() {
+        let weapons = equipped(Field::Round, &WeaponKind::ALL, &Artifact::ALL[..6]);
+        for field in [Field::Round, Field::TOP_DOWN] {
+            for n in needs(field, &weapons, true) {
+                assert!(crate::pixelfx::catalog::entry(&n.key.entry()).is_some(), "{:?}: no entry {}", n, n.key.entry());
+            }
+        }
+    }
+
+    #[test]
+    fn wide_blast_bakes_the_mortars_explosion_half_as_big_again() {
+        let plain = needs(Field::Round, &equipped(Field::Round, &[WeaponKind::Mortar], &[]), false);
+        let wide = needs(Field::Round, &equipped(Field::Round, &[WeaponKind::Mortar], &[Artifact::WideBlast]), false);
+        // 80 world px, 2 world px an art px.
+        assert_eq!(explosions(&plain, WeaponKind::Mortar), [Some(40)]);
+        assert_eq!(explosions(&wide, WeaponKind::Mortar), [Some(60)]);
+    }
+
+    #[test]
+    fn a_weapon_taken_away_takes_its_effects_along() {
+        let both = needs(Field::Round, &equipped(Field::Round, &[WeaponKind::Mortar, WeaponKind::Shotgun], &[]), false);
+        let shotgun = needs(Field::Round, &equipped(Field::Round, &[WeaponKind::Shotgun], &[]), false);
+        let mortar = WeaponKind::Mortar as usize;
+        let gone: Vec<Key> = both.difference(&shotgun).map(|n| n.key).collect();
+        assert!(gone.contains(&Key::Muzzle(mortar)));
+        assert!(gone.iter().any(|k| matches!(k, Key::Explosion(Some(k), _) if *k == mortar)));
+        assert!(shotgun.contains(&Need::native(Key::Muzzle(WeaponKind::Shotgun as usize))));
+        assert!(shotgun.contains(&Need::native(Key::Impact(WeaponKind::Shotgun as usize))));
+        assert!(shotgun.iter().all(|n| !matches!(n.key, Key::Muzzle(k) | Key::Impact(k) if k == mortar)));
+        assert!(shotgun.iter().all(|n| !matches!(n.key, Key::Explosion(..))));
+    }
+
+    #[test]
+    fn frostbite_and_aftershock_add_their_effects_at_the_blasts_radius() {
+        let needs = needs(Field::Round, &equipped(Field::Round, &[WeaponKind::Mortar], &[Artifact::Frostbite, Artifact::Aftershock]), false);
+        assert!(needs.contains(&Need::sized("fx/aftershock", 80.0)));
+        assert!(needs.contains(&Need::sized("fx/frost_blast", 80.0)));
+        let small = Variant::new(EnemyKind::Basic, Tier::Small);
+        assert!(needs.contains(&Need::covering(Key::Named("fx/freeze"), small.half_size())));
+        assert!(needs.contains(&Need::covering(Key::Named("fx/frost"), small.half_size())));
+    }
+
+    #[test]
+    fn a_laser_needs_its_beam_and_no_muzzle() {
+        let needs = needs(Field::Round, &equipped(Field::Round, &[WeaponKind::Laser], &[]), false);
+        assert!(needs.contains(&Need::native(Key::Named("fx/beam/laser"))));
+        assert!(needs.contains(&Need::native(Key::Named("fx/beam/laser_source"))));
+        assert!(!needs.contains(&Need::native(Key::Muzzle(WeaponKind::Laser as usize))));
+        let tesla = super::needs(Field::Round, &equipped(Field::Round, &[WeaponKind::TeslaCoil], &[]), false);
+        assert!(tesla.contains(&Need::native(Key::Named("fx/arc"))) && !tesla.contains(&Need::native(Key::Named("fx/beam/laser"))));
+    }
+
+    #[test]
+    fn the_field_names_its_core_and_the_mode_its_enemies() {
+        let round = needs(Field::Round, &[], false);
+        let top = needs(Field::TOP_DOWN, &[], true);
+        assert!(round.iter().any(|n| n.key == Key::Named("core/hit")) && !round.iter().any(|n| n.key == Key::Named("core/topdown_hit")));
+        assert!(top.iter().any(|n| n.key == Key::Named("core/topdown_hit")));
+        let elite = |n: &Need| matches!(n.key, Key::Death(_, _, true));
+        assert!(!round.iter().any(elite) && top.iter().any(elite));
+        assert!(top.contains(&Need::native(Key::Named("fx/orb_pickup"))) && !round.contains(&Need::native(Key::Named("fx/orb_pickup"))));
+    }
+}
+
+=== untracked (whole): rust/src/um.rs
+//! Upload measurement (throwaway): env `UM_OUT=dir` turns it on; `UM_ROUTE=a|b` picks the
+//! upload route, `UM_WORK=big|ten|storm` the workload. Writes `frames.csv` and `sets.csv`.
+
+use std::cell::RefCell;
+use std::fs::File;
+use std::io::{BufWriter, Write};
+use std::time::Instant;
+
+use godot::builtin::Rid;
+use godot::classes::RenderingServer;
+use godot::obj::Singleton;
+
+struct Rec {
+    frames: BufWriter<File>,
+    sets: BufWriter<File>,
+    start: Instant,
+    last: Option<Instant>,
+    n: u64,
+    viewport: Option<Rid>,
+    calls: u32,
+    bytes: usize,
+    ops: [f64; OPS.len()],
+    /// End of the last `Vfx::play`, and the pump's start this frame.
+    played: Option<Instant>,
+    gap: f64,
+}
+
+/// Main-thread ops timed for the Compatibility measurement, a column each in `frames.csv`.
+/// `get_ms`: a whole request (RS `Compat::get`, RD `stream`); `pump_ms`: a whole pump; `submit_ms`:
+/// RD `flush`; `fx_cpu`: all `Vfx` time (`spent`).
+pub(crate) const OPS: [&str; 14] = [
+    "img_empty", "tex_empty", "img_small", "tex_small", "img_sheet", "tex_create_sheet", "tex_update_sheet", "free_small", "assemble_main", "first_paint",
+    "get_ms", "pump_ms", "submit_ms", "fx_cpu",
+];
+
+/// Adds `ms` to op `i` of `OPS` this game frame.
+pub(crate) fn op(i: usize, ms: f64) {
+    REC.with(|r| {
+        if let Some(r) = &mut *r.borrow_mut() {
+            r.ops[i] += ms;
+        }
+    });
+}
+
+/// Times `f` as op `i`.
+pub(crate) fn timed<T>(i: usize, f: impl FnOnce() -> T) -> T {
+    let at = Instant::now();
+    let t = f();
+    op(i, at.elapsed().as_secs_f64() * 1e3);
+    t
+}
+
+thread_local! {
+    static REC: RefCell<Option<Rec>> = RefCell::new(init());
+}
+
+fn init() -> Option<Rec> {
+    let dir = std::env::var("UM_OUT").ok()?;
+    std::fs::create_dir_all(&dir).ok()?;
+    let mut frames = BufWriter::new(File::create(format!("{dir}/frames.csv")).ok()?);
+    let mut sets = BufWriter::new(File::create(format!("{dir}/sets.csv")).ok()?);
+    writeln!(frames, "n,t_ms,dt_ms,upload_ms,frames,calls,bytes,render_cpu_ms,render_gpu_ms,gap_ms,{},rt_ms,vram_rs_mib,vram_rd_mib,shot,mod_mib", OPS.join(",")).ok()?;
+    writeln!(sets, "t_ms,request_to_resident_ms,frames,layers").ok()?;
+    Some(Rec { frames, sets, start: Instant::now(), last: None, n: 0, viewport: None, calls: 0, bytes: 0, ops: [0.0; OPS.len()], played: None, gap: 0.0 })
+}
+
+pub(crate) fn on() -> bool {
+    REC.with(|r| r.borrow().is_some())
+}
+
+pub(crate) fn route() -> String {
+    std::env::var("UM_ROUTE").unwrap_or_else(|_| "a".into())
+}
+
+pub(crate) fn work() -> String {
+    std::env::var("UM_WORK").unwrap_or_default()
+}
+
+pub(crate) fn set_viewport(v: Rid) {
+    REC.with(|r| {
+        if let Some(r) = &mut *r.borrow_mut() {
+            r.viewport = Some(v);
+        }
+    });
+}
+
+/// One upload call of `bytes`.
+pub(crate) fn call(bytes: usize) {
+    REC.with(|r| {
+        if let Some(r) = &mut *r.borrow_mut() {
+            r.calls += 1;
+            r.bytes += bytes;
+        }
+    });
+}
+
+/// End of a game frame's take-in: `ms` spent, `frames` frames taken in.
+pub(crate) fn frame(ms: f64, frames: usize) {
+    REC.with(|r| {
+        let Some(r) = &mut *r.borrow_mut() else { return };
+        let now = Instant::now();
+        let dt = r.last.map_or(0.0, |l| (now - l).as_secs_f64() * 1e3);
+        r.last = Some(now);
+        r.n += 1;
+        let s = RenderingServer::singleton();
+        // `viewport_get_measured_render_time_*` syncs with a separate render thread every frame
+        // (Godot warns so): off with `UM_NO_RTIME=1`, for the `separate` runs.
+        let (cpu, gpu) = match r.viewport.filter(|_| !std::env::var("UM_NO_RTIME").is_ok_and(|v| v == "1")) {
+            Some(v) => (s.viewport_get_measured_render_time_cpu(v) + s.get_frame_setup_time_cpu(), s.viewport_get_measured_render_time_gpu(v)),
+            None => (0.0, 0.0),
+        };
+        let mib = |b: u64| b as f64 / (1 << 20) as f64;
+        let vram_rs = mib(s.get_rendering_info(godot::classes::rendering_server::RenderingInfo::TEXTURE_MEM_USED));
+        let vram_rd = if std::env::var("UM_RD_MEM").is_ok_and(|v| v == "1") {
+            s.get_rendering_device().map_or(0.0, |rd| mib(rd.get_memory_usage(godot::classes::rendering_device::MemoryType::TEXTURES)))
+        } else {
+            0.0
+        };
+        let rt = RT_NS.swap(0, std::sync::atomic::Ordering::Relaxed) as f64 / 1e6;
+        let mod_mib = MOD_BYTES.load(std::sync::atomic::Ordering::Relaxed) as f64 / (1 << 20) as f64;
+        let shot = SHOT.with_borrow_mut(|s| s.tick(r.viewport));
+        let t = (now - r.start).as_secs_f64() * 1e3;
+        let _ = writeln!(r.frames, "{},{t:.3},{dt:.3},{ms:.4},{frames},{},{},{cpu:.3},{gpu:.3},{:.3},{},{rt:.4},{vram_rs:.2},{vram_rd:.2},{},{mod_mib:.2}", r.n, r.calls, r.bytes, r.gap, r.ops.iter().map(|o| format!("{o:.4}")).collect::<Vec<_>>().join(","), shot as u8);
+        r.ops = [0.0; OPS.len()];
+        if std::env::var("UM_QUIT_MS").ok().and_then(|q| q.parse::<f64>().ok()).is_some_and(|q| t > q) && !QUITTING.swap(true, std::sync::atomic::Ordering::Relaxed) {
+            let _ = r.frames.flush();
+            let _ = r.sets.flush();
+            // A clean quit, so that exit-time engine errors are the engine's, not an abort's.
+            if let Some(mut tree) = godot::classes::Engine::singleton().get_main_loop().and_then(|l| l.try_cast::<godot::classes::SceneTree>().ok()) {
+                tree.quit();
+            }
+        }
+        r.calls = 0;
+        r.bytes = 0;
+        if r.n % 60 == 0 {
+            let _ = r.frames.flush();
+            let _ = r.sets.flush();
+        }
+    });
+}
+/// Render-thread ms since the last `frame`, ns: RD batches, or `rt_mark` brackets of RS commands.
+static RT_NS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+pub(crate) fn rt_add(ms: f64) {
+    RT_NS.fetch_add((ms * 1e6) as u64, std::sync::atomic::Ordering::Relaxed);
+}
+
+static MARK: std::sync::Mutex<Option<Instant>> = std::sync::Mutex::new(None);
+
+/// A callable run on the render thread: `start` notes the time, the end adds the time since.
+struct Mark {
+    start: bool,
+}
+impl PartialEq for Mark {
+    fn eq(&self, other: &Self) -> bool {
+        std::ptr::eq(self, other)
+    }
+}
+impl std::hash::Hash for Mark {
+    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        (self as *const Self as usize).hash(state)
+    }
+}
+impl std::fmt::Display for Mark {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("um-mark")
+    }
+}
+impl godot::builtin::RustCallable for Mark {
+    fn invoke(&mut self, _args: &[&godot::builtin::Variant]) -> godot::builtin::Variant {
+        let mut m = MARK.lock().unwrap();
+        if self.start {
+            *m = Some(Instant::now());
+        } else if let Some(at) = m.take() {
+            rt_add(at.elapsed().as_secs_f64() * 1e3);
+        }
+        godot::builtin::Variant::nil()
+    }
+}
+
+/// Brackets RenderingServer commands queued between `rt_mark(true)` and `rt_mark(false)`: the
+/// render thread runs them in order, so the time between the marks is their render-thread cost.
+/// Off unless `UM_RT_MARK=1` (needs gdext `experimental-threads`, measurement only).
+pub(crate) fn rt_mark(start: bool) {
+    if !std::env::var("UM_RT_MARK").is_ok_and(|v| v == "1") {
+        return;
+    }
+    let c = godot::builtin::Callable::from_custom(Mark { start });
+    RenderingServer::singleton().call_on_render_thread(&c);
+}
+
+/// Rows of finished sheets drawn on a canvas over the game viewport; the viewport saved to
+/// `UM_OUT/shot.png` `SHOT_AFTER` frames after the last row.
+#[derive(Default)]
+struct Shot {
+    canvas: Option<(Rid, Rid)>,
+    drawn: usize,
+    shot_in: Option<u32>,
+}
+
+const SHOT_AFTER: u32 = 10;
+
+thread_local! {
+    static SHOT: RefCell<Shot> = RefCell::new(Shot::default());
+}
+
+static QUITTING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+static MOD_BYTES: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// Texture bytes the module holds now (written to the next `frame` row).
+pub(crate) fn mod_bytes(b: usize) {
+    MOD_BYTES.store(b as u64, std::sync::atomic::Ordering::Relaxed);
+}
+
+impl Shot {
+    /// Counts a frame down; saves the shot when due. Whether it did.
+    fn tick(&mut self, viewport: Option<Rid>) -> bool {
+        let Some(left) = &mut self.shot_in else { return false };
+        *left -= 1;
+        if *left > 0 {
+            return false;
+        }
+        self.shot_in = None;
+        let (Some(viewport), Ok(dir)) = (viewport, std::env::var("UM_OUT")) else { return false };
+        let s = RenderingServer::singleton();
+        if let Some(image) = s.texture_2d_get(s.viewport_get_texture(viewport)) {
+            image.save_png(&format!("{dir}/shot.png"));
+            println!("UMSHOT");
+        }
+        true
+    }
+}
+
+/// Frees the canvas `draw_row` made.
+pub(crate) fn cleanup() {
+    SHOT.with_borrow_mut(|shot| {
+        if let Some((canvas, item)) = shot.canvas.take() {
+            let mut s = RenderingServer::singleton();
+            s.free_rid(item);
+            s.free_rid(canvas);
+        }
+    });
+}
+
+static TRIGGERED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// The workload has been triggered: sets finished from now on are drawn.
+pub(crate) fn trigger() {
+    TRIGGERED.store(true, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// Draws the sheets of a finished set (`sw`×`sh` each), side by side, in a row of their own; only
+/// sets that finish after the trigger, so that both routes draw the same sets.
+pub(crate) fn draw_row(sheets: &[Rid], sw: usize, sh: usize) {
+    use godot::builtin::{Color, Rect2, Vector2};
+    let Some(viewport) = viewport() else { return };
+    if !TRIGGERED.load(std::sync::atomic::Ordering::Relaxed) {
+        return;
+    }
+    SHOT.with_borrow_mut(|shot| {
+        let mut server = RenderingServer::singleton();
+        let (_, item) = *shot.canvas.get_or_insert_with(|| {
+            let canvas = server.canvas_create();
+            server.viewport_attach_canvas(viewport, canvas);
+            server.viewport_set_canvas_stacking(viewport, canvas, 100, 0);
+            let item = server.canvas_item_create();
+            server.canvas_item_set_parent(item, canvas);
+            (canvas, item)
+        });
+        // Rows of 150 px, each sheet scaled to fit 300×150.
+        let scale = (300.0 / sw as f32).min(150.0 / sh as f32);
+        let (dw, dh) = (sw as f32 * scale, sh as f32 * scale);
+        let y = shot.drawn as f32 * 155.0;
+        server.canvas_item_add_rect(item, Rect2::new(Vector2::new(0.0, y), Vector2::new(1240.0, 155.0)), Color::from_rgb(0.0, 0.0, 0.0));
+        for (l, &sheet) in sheets.iter().enumerate() {
+            server.canvas_item_add_texture_rect(item, Rect2::new(Vector2::new(l as f32 * 310.0, y), Vector2::new(dw, dh)), sheet);
+        }
+        shot.drawn += 1;
+        shot.shot_in = Some(SHOT_AFTER);
+    });
+}
+
+/// A set's last frame is resident `ms` after it was requested.
+pub(crate) fn done(ms: f64, frames: usize, layers: usize) {
+    REC.with(|r| {
+        let Some(r) = &mut *r.borrow_mut() else { return };
+        let t = r.start.elapsed().as_secs_f64() * 1e3;
+        let _ = writeln!(r.sets, "{t:.3},{ms:.3},{frames},{layers}");
+    });
+}
+
+/// Ms since the recorder began.
+pub(crate) fn t() -> f64 {
+    REC.with(|r| r.borrow().as_ref().map_or(0.0, |r| r.start.elapsed().as_secs_f64() * 1e3))
+}
+
+/// The game's viewport, once `set_viewport` was called.
+pub(crate) fn viewport() -> Option<Rid> {
+    REC.with(|r| r.borrow().as_ref().and_then(|r| r.viewport))
+}
+
+/// Prints what every Godot API that might tell the adapter's VRAM returns (`UMVRAM` lines).
+pub(crate) fn vram_report() {
+    use godot::classes::rendering_device::{Limit, MemoryType};
+    use godot::classes::rendering_server::RenderingInfo;
+    use godot::classes::Os;
+    let s = RenderingServer::singleton();
+    println!("UMVRAM adapter name={} vendor={} type={:?} api={}", s.get_video_adapter_name(), s.get_video_adapter_vendor(), s.get_video_adapter_type(), s.get_video_adapter_api_version());
+    for (n, i) in [("VIDEO_MEM_USED", RenderingInfo::VIDEO_MEM_USED), ("TEXTURE_MEM_USED", RenderingInfo::TEXTURE_MEM_USED), ("BUFFER_MEM_USED", RenderingInfo::BUFFER_MEM_USED)] {
+        println!("UMVRAM RenderingServer.get_rendering_info({n})={}", s.get_rendering_info(i));
+    }
+    let os = Os::singleton();
+    println!("UMVRAM OS.get_video_adapter_driver_info={}", os.get_video_adapter_driver_info());
+    println!("UMVRAM OS.get_memory_info={}", os.get_memory_info());
+    match s.get_rendering_device() {
+        None => println!("UMVRAM RenderingDevice=null"),
+        Some(rd) => {
+            for (n, t) in [("TEXTURES", MemoryType::TEXTURES), ("BUFFERS", MemoryType::BUFFERS), ("TOTAL", MemoryType::TOTAL)] {
+                println!("UMVRAM RD.get_memory_usage({n})={}", rd.get_memory_usage(t));
+            }
+            println!("UMVRAM RD.get_device_total_memory={} get_driver_total_memory={} get_device_allocation_count={}", rd.get_device_total_memory(), rd.get_driver_total_memory(), rd.get_device_allocation_count());
+            println!("UMVRAM RD.get_driver_and_device_memory_report={:?}", rd.get_driver_and_device_memory_report().to_string());
+            println!("UMVRAM RD.limit_get(MAX_TEXTURE_SIZE_2D)={}", rd.limit_get(Limit::MAX_TEXTURE_SIZE_2D));
+            println!("UMVRAM RD.get_device_name={} vendor={}", rd.get_device_name(), rd.get_device_vendor_name());
+        }
+    }
+}
+
+/// End of `Vfx::play`: what follows until the next pump is the rest of the game step, the
+/// render and the swap.
+pub(crate) fn played() {
+    REC.with(|r| {
+        if let Some(r) = &mut *r.borrow_mut() {
+            r.played = Some(Instant::now());
+        }
+    });
+}
+
+/// Start of the pump: the time since `played` becomes this frame's `gap_ms`.
+pub(crate) fn pumping() {
+    REC.with(|r| {
+        if let Some(r) = &mut *r.borrow_mut() {
+            r.gap = r.played.map_or(0.0, |p| p.elapsed().as_secs_f64() * 1e3);
+        }
+    });
+}

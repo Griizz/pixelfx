@@ -76,6 +76,8 @@ pub fn sin(x: f64) -> f64 {
         return k_sin0(x);
     }
     if ix >= 0x7ff0_0000 {
+        // `x - x`: NaN for Inf/NaN input, as in fdlibm.
+        #[allow(clippy::eq_op)]
         return x - x;
     }
     let (n, y0, y1) = rem_pio2(x);
@@ -94,6 +96,8 @@ pub fn cos(x: f64) -> f64 {
         return k_cos(x, 0.0);
     }
     if ix >= 0x7ff0_0000 {
+        // `x - x`: NaN for Inf/NaN input, as in fdlibm.
+        #[allow(clippy::eq_op)]
         return x - x;
     }
     let (n, y0, y1) = rem_pio2(x);
@@ -112,6 +116,8 @@ pub fn tan(x: f64) -> f64 {
         return k_tan(x, 0.0, 1);
     }
     if ix >= 0x7ff0_0000 {
+        // `x - x`: NaN for Inf/NaN input, as in fdlibm.
+        #[allow(clippy::eq_op)]
         return x - x;
     }
     let (n, y0, y1) = rem_pio2(x);
@@ -312,6 +318,8 @@ fn rem_pio2(x: f64) -> (i32, f64, f64) {
         return if hx < 0 { (-n, -y0, -y1) } else { (n, y0, y1) };
     }
     if ix >= 0x7ff0_0000 {
+        // `x - x`: NaN for Inf/NaN input, as in fdlibm.
+        #[allow(clippy::eq_op)]
         let v = x - x;
         return (0, v, v);
     }

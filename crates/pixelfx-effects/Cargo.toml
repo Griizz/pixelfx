@@ -1,0 +1,25 @@
+[package]
+name = "pixelfx-effects"
+version = "0.3.1"
+description = "The pixelfx example effects, CLI and wasm gallery entry."
+license = "MIT"
+edition = "2021"
+
+[lib]
+name = "pixelfx_effects"
+path = "src/lib.rs"
+crate-type = ["rlib", "cdylib"]
+
+[[bin]]
+name = "pixelfx"
+path = "src/main.rs"
+
+[dependencies]
+pixelfx = { path = "../.." }
+miniz_oxide = "0.8"
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+wasm-bindgen = "=0.2.128"
+
+[lints]
+workspace = true

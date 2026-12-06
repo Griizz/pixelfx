@@ -4,7 +4,7 @@
 use super::color::hex;
 use super::fx::{Effect, Opts};
 use super::painter::{Mask, Painter, SpriteOpts};
-use std::sync::LazyLock;
+use std::sync::{Arc, LazyLock};
 
 pub const HERO: &[&str] = &[
     "....kkkkk...",
@@ -111,8 +111,8 @@ fn pixels_of(rows: &[&str], pal: &[(char, &str)]) -> Vec<u32> {
     data
 }
 
-static MASKS: LazyLock<[Mask; 2]> = LazyLock::new(|| [mask_of(HERO), mask_of(HERO2)]);
-static PIXELS: LazyLock<[Vec<u32>; 2]> = LazyLock::new(|| [pixels_of(HERO, HERO_PAL), pixels_of(HERO2, DUMMY_PAL)]);
+static MASKS: LazyLock<[Arc<Mask>; 2]> = LazyLock::new(|| [Arc::new(mask_of(HERO)), Arc::new(mask_of(HERO2))]);
+static PIXELS: LazyLock<[Arc<[u32]>; 2]> = LazyLock::new(|| [pixels_of(HERO, HERO_PAL).into(), pixels_of(HERO2, DUMMY_PAL).into()]);
 static SPRITE_PALS: LazyLock<[Vec<(char, u32)>; 2]> = LazyLock::new(|| {
     let conv = |p: &[(char, &str)]| p.iter().map(|&(c, h)| (c, hex(h))).collect::<Vec<_>>();
     [conv(HERO_PAL), conv(DUMMY_PAL)]
@@ -122,9 +122,9 @@ static SPRITE_PALS: LazyLock<[Vec<(char, u32)>; 2]> = LazyLock::new(|| {
 /// in local space with its feet at (0, 0).
 #[derive(Clone, Debug)]
 pub struct Actor {
-    pub mask: &'static Mask,
+    pub mask: Arc<Mask>,
     /// The character's own colors, row by row (0 where empty); None for an actor without them.
-    pub pixels: Option<&'static [u32]>,
+    pub pixels: Option<Arc<[u32]>>,
     pub x: f64,
     pub y: f64,
     pub w: f64,
@@ -144,8 +144,8 @@ pub fn stock_actor(k: u8) -> Actor {
     let y = -(m.h as f64);
     let k = if k == 2 { 2.0 } else { 1.0 };
     Actor {
-        mask: m,
-        pixels: Some(&PIXELS[i]),
+        mask: m.clone(),
+        pixels: Some(PIXELS[i].clone()),
         x,
         y,
         w: m.w as f64,
@@ -154,6 +154,34 @@ pub fn stock_actor(k: u8) -> Actor {
         head: [0.0, y],
         chest: [0.0, if k == 2.0 { -26.0 } else { y + 11.0 }],
         eyes: if k == 2.0 { Some([[13.0, 3.0], [15.0, 3.0]]) } else { None },
+    }
+}
+
+/// The stock 1x actor's height (`HERO` rows): the scale unit of `Actor::from_mask`.
+const H1: f64 = 19.0;
+
+/// Where effects aim on an actor: scale `k` (1 = stock 1x size), head and chest points and optional eyes,
+/// in the actor's local space (feet at (0, 0)).
+#[derive(Clone, Debug)]
+pub struct Anchors {
+    pub k: f64,
+    pub head: [f64; 2],
+    pub chest: [f64; 2],
+    pub eyes: Option<[[f64; 2]; 2]>,
+}
+
+impl Actor {
+    /// A game-supplied actor shape. `pivot` is the feet point in mask pixels (the stock actors use
+    /// `[floor(w / 2), h]`). Without anchors they follow the stock 1x proportions: `k = h / H1`,
+    /// head at the top of the mask, chest `11·k` below it, no eyes.
+    pub fn from_mask(mask: Mask, pivot: [f64; 2], anchors: Option<Anchors>) -> Actor {
+        let (w, h) = (mask.w as f64, mask.h as f64);
+        let (x, y) = (-pivot[0], -pivot[1]);
+        let Anchors { k, head, chest, eyes } = anchors.unwrap_or_else(|| {
+            let k = h / H1;
+            Anchors { k, head: [0.0, y], chest: [0.0, y + 11.0 * k], eyes: None }
+        });
+        Actor { mask: Arc::new(mask), pixels: None, x, y, w, h, k, head, chest, eyes }
     }
 }
 
@@ -170,5 +198,41 @@ pub fn actor_alpha_of(effect: &Effect, t: f64, o: &Opts) -> f64 {
     match effect.actor_alpha {
         Some(f) => f(t, o),
         None => 1.0,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn pivot(m: &Mask) -> [f64; 2] {
+        [(m.w as f64 / 2.0).floor(), m.h as f64]
+    }
+
+    #[test]
+    fn from_mask_without_anchors_matches_stock_1x() {
+        let stock = stock_actor(1);
+        assert_eq!(stock.h, H1);
+        let m = mask_of(HERO);
+        let a = Actor::from_mask(m.clone(), pivot(&m), None);
+        assert_eq!((a.x, a.y, a.w, a.h), (stock.x, stock.y, stock.w, stock.h));
+        assert_eq!(a.k, stock.k);
+        assert_eq!(a.head, stock.head);
+        assert_eq!(a.chest, stock.chest);
+        assert!(a.eyes.is_none());
+    }
+
+    #[test]
+    fn from_mask_twice_stock_height_has_k_2() {
+        let m = Mask { w: 12, h: 38, data: vec![1; 12 * 38] };
+        let a = Actor::from_mask(m.clone(), pivot(&m), None);
+        assert_eq!(a.k, 2.0);
+        assert_eq!(a.chest, [0.0, -38.0 + 22.0]);
+    }
+
+    #[test]
+    fn actor_is_send_sync() {
+        fn check<T: Send + Sync>() {}
+        check::<Actor>();
     }
 }

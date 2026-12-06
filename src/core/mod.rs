@@ -19,7 +19,7 @@ pub mod shapes;
 pub mod sim;
 
 pub use act::{act_bounds, act_span, act_timing, create_act, key, key_how, lerp_pose, pose_at, Act, ActDraw, ActInstance, Dust, Hit, Key, Skin, Target, TargetDef, SKINS};
-pub use actor::{actor_alpha_of, draw_actor, stock_actor, Actor, DUMMY_PAL, HERO, HERO2, HERO_PAL};
+pub use actor::{actor_alpha_of, draw_actor, stock_actor, Actor, Anchors, DUMMY_PAL, HERO, HERO2, HERO_PAL};
 pub use chain::{chain, shift_hits, shift_keys, Cue};
 pub use color::*;
 pub use font::{font, text_width, Font, Glyph};

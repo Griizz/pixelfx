@@ -75,7 +75,7 @@ pub struct ParticlesOpts {
     pub rng: Option<Rng>,
     pub seed: Option<f64>,
     /// `ground: (x) => floor y`
-    pub ground: Option<Box<dyn Fn(f64) -> f64>>,
+    pub ground: Option<Box<dyn Fn(f64) -> f64 + Send>>,
     /// `sparks: [head..tail]` colors for SPARK and EMBER.
     pub sparks: Option<Vec<u32>>,
     /// `haze`: the color vapour glows with.
@@ -88,7 +88,7 @@ pub struct Particles {
     pub r: Rng,
     pub list: Vec<Particle>,
     pub t: f64,
-    pub ground: Box<dyn Fn(f64) -> f64>,
+    pub ground: Box<dyn Fn(f64) -> f64 + Send>,
     pub sparks: Vec<u32>,
     pub haze: Option<u32>,
 }
@@ -511,13 +511,13 @@ impl Default for Bit {
 /// `Bits` options: `{ ground }`.
 #[derive(Default)]
 pub struct BitsOpts {
-    pub ground: Option<Box<dyn Fn(f64) -> f64>>,
+    pub ground: Option<Box<dyn Fn(f64) -> f64 + Send>>,
 }
 
 /// Rigid debris that tumbles, bounces and settles.
 pub struct Bits {
     pub list: Vec<Bit>,
-    pub ground: Box<dyn Fn(f64) -> f64>,
+    pub ground: Box<dyn Fn(f64) -> f64 + Send>,
 }
 
 static CHUNK_RAMP: LazyLock<Vec<u32>> =
@@ -778,7 +778,7 @@ pub fn crystal(p: &mut Painter, x: f64, base: f64, h: f64, w: f64, lean: f64, ra
     let glint = opts.glint;
     let inside = |px: f64, py: f64| {
         let u = (base - (py + 0.5)) / h;
-        u >= 0.0 && u <= 1.0 && (px + 0.5 - (x + lean * u)).abs() <= (w / 2.0) * (1.0 - u) + 0.35
+        (0.0..=1.0).contains(&u) && (px + 0.5 - (x + lean * u)).abs() <= (w / 2.0) * (1.0 - u) + 0.35
     };
     let mut py = top.floor() - 1.0;
     while py < base.ceil() {

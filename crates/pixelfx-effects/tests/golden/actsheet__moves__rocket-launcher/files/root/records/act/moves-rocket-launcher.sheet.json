@@ -1,0 +1,5134 @@
+{
+ "frames": [
+  {
+   "filename": "rocket-launcher 0",
+   "frame": {
+    "x": 0,
+    "y": 0,
+    "w": 492,
+    "h": 256
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 492,
+    "h": 256
+   },
+   "sourceSize": {
+    "w": 492,
+    "h": 256
+   },
+   "duration": 33
+  },
+  {
+   "filename": "rocket-launcher 1",
+   "frame": {
+    "x": 492,
+    "y": 0,
+    "w": 492,
+    "h": 256
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 492,
+    "h": 256
+   },
+   "sourceSize": {
+    "w": 492,
+    "h": 256
+   },
+   "duration": 33
+  },
+  {
+   "filename": "rocket-launcher 2",
+   "frame": {
+    "x": 984,
+    "y": 0,
+    "w": 492,
+    "h": 256
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 492,
+    "h": 256
+   },
+   "sourceSize": {
+    "w": 492,
+    "h": 256
+   },
+   "duration": 33
+  },
+  {
+   "filename": "rocket-launcher 3",
+   "frame": {
+    "x": 1476,
+    "y": 0,
+    "w": 492,
+    "h": 256
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 492,
+    "h": 256
+   },
+   "sourceSize": {
+    "w": 492,
+    "h": 256
+   },
+   "duration": 33
+  },
+  {
+   "filename": "rocket-launcher 4",
+   "frame": {
+    "x": 1968,
+    "y": 0,
+    "w": 492,
+    "h": 256
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 492,
+    "h": 256
+   },
+   "sourceSize": {
+    "w": 492,
+    "h": 256
+   },
+   "duration": 33
+  },
+  {
+   "filename": "rocket-launcher 5",
+   "frame": {
+    "x": 2460,
+    "y": 0,
+    "w": 492,
+    "h": 256
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 492,
+    "h": 256
+   },
+   "sourceSize": {
+    "w": 492,
+    "h": 256
+   },
+   "duration": 33
+  },
+  {
+   "filename": "rocket-launcher 6",
+   "frame": {
+    "x": 2952,
+    "y": 0,
+    "w": 492,
+    "h": 256
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 492,
+    "h": 256
+   },
+   "sourceSize": {
+    "w": 492,
+    "h": 256
+   },
+   "duration": 33
+  },
+  {
+   "filename": "rocket-launcher 7",
+   "frame": {
+    "x": 3444,
+    "y": 0,
+    "w": 492,
+    "h": 256
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 492,
+    "h": 256
+   },
+   "sourceSize": {
+    "w": 492,
+    "h": 256
+   },
+   "duration": 33
+  },
+  {
+   "filename": "rocket-launcher 8",
+   "frame": {
+    "x": 3936,
+    "y": 0,
+    "w": 492,
+    "h": 256
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 492,
+    "h": 256
+   },
+   "sourceSize": {
+    "w": 492,
+    "h": 256
+   },
+   "duration": 33
+  },
+  {
+   "filename": "rocket-launcher 9",
+   "frame": {
+    "x": 4428,
+    "y": 0,
+    "w": 492,
+    "h": 256
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 492,
+    "h": 256
+   },
+   "sourceSize": {
+    "w": 492,
+    "h": 256
+   },
+   "duration": 33
+  },
+  {
+   "filename": "rocket-launcher 10",
+   "frame": {
+    "x": 4920,
+    "y": 0,
+    "w": 492,
+    "h": 256
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 492,
+    "h": 256
+   },
+   "sourceSize": {
+    "w": 492,
+    "h": 256
+   },
+   "duration": 33
+  },
+  {
+   "filename": "rocket-launcher 11",
+   "frame": {
+    "x": 0,
+    "y": 256,
+    "w": 492,
+    "h": 256
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 492,
+    "h": 256
+   },
+   "sourceSize": {
+    "w": 492,
+    "h": 256
+   },
+   "duration": 33
+  },
+  {
+   "filename": "rocket-launcher 12",
+   "frame": {
+    "x": 492,
+    "y": 256,
+    "w": 492,
+    "h": 256
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 492,
+    "h": 256
+   },
+   "sourceSize": {
+    "w": 492,
+    "h": 256
+   },
+   "duration": 33
+  },
+  {
+   "filename": "rocket-launcher 13",
+   "frame": {
+    "x": 984,
+    "y": 256,
+    "w": 492,
+    "h": 256
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 492,
+    "h": 256
+   },
+   "sourceSize": {
+    "w": 492,
+    "h": 256
+   },
+   "duration": 33
+  },
+  {
+   "filename": "rocket-launcher 14",
+   "frame": {
+    "x": 1476,
+    "y": 256,
+    "w": 492,
+    "h": 256
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 492,
+    "h": 256
+   },
+   "sourceSize": {
+    "w": 492,
+    "h": 256
+   },
+   "duration": 33
+  },
+  {
+   "filename": "rocket-launcher 15",
+   "frame": {
+    "x": 1968,
+    "y": 256,
+    "w": 492,
+    "h": 256
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 492,
+    "h": 256
+   },
+   "sourceSize": {
+    "w": 492,
+    "h": 256
+   },
+   "duration": 33
+  },
+  {
+   "filename": "rocket-launcher 16",
+   "frame": {
+    "x": 2460,
+    "y": 256,
+    "w": 492,
+    "h": 256
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 492,
+    "h": 256
+   },
+   "sourceSize": {
+    "w": 492,
+    "h": 256
+   },
+   "duration": 33
+  },
+  {
+   "filename": "rocket-launcher 17",
+   "frame": {
+    "x": 2952,
+    "y": 256,
+    "w": 492,
+    "h": 256
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 492,
+    "h": 256
+   },
+   "sourceSize": {
+    "w": 492,
+    "h": 256
+   },
+   "duration": 33
+  },
+  {
+   "filename": "rocket-launcher 18",
+   "frame": {
+    "x": 3444,
+    "y": 256,
+    "w": 492,
+    "h": 256
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 492,
+    "h": 256
+   },
+   "sourceSize": {
+    "w": 492,
+    "h": 256
+   },
+   "duration": 33
+  },
+  {
+   "filename": "rocket-launcher 19",
+   "frame": {
+    "x": 3936,
+    "y": 256,
+    "w": 492,
+    "h": 256
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 492,
+    "h": 256
+   },
+   "sourceSize": {
+    "w": 492,
+    "h": 256
+   },
+   "duration": 33
+  },
+  {
+   "filename": "rocket-launcher 20",
+   "frame": {
+    "x": 4428,
+    "y": 256,
+    "w": 492,
+    "h": 256
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 492,
+    "h": 256
+   },
+   "sourceSize": {
+    "w": 492,
+    "h": 256
+   },
+   "duration": 33
+  },
+  {
+   "filename": "rocket-launcher 21",
+   "frame": {
+    "x": 4920,
+    "y": 256,
+    "w": 492,
+    "h": 256
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 492,
+    "h": 256
+   },
+   "sourceSize": {
+    "w": 492,
+    "h": 256
+   },
+   "duration": 33
+  },
+  {
+   "filename": "rocket-launcher 22",
+   "frame": {
+    "x": 0,
+    "y": 512,
+    "w": 492,
+    "h": 256
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 492,
+    "h": 256
+   },
+   "sourceSize": {
+    "w": 492,
+    "h": 256
+   },
+   "duration": 33
+  },
+  {
+   "filename": "rocket-launcher 23",
+   "frame": {
+    "x": 492,
+    "y": 512,
+    "w": 492,
+    "h": 256
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 492,
+    "h": 256
+   },
+   "sourceSize": {
+    "w": 492,
+    "h": 256
+   },
+   "duration": 33
+  },
+  {
+   "filename": "rocket-launcher 24",
+   "frame": {
+    "x": 984,
+    "y": 512,
+    "w": 492,
+    "h": 256
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 492,
+    "h": 256
+   },
+   "sourceSize": {
+    "w": 492,
+    "h": 256
+   },
+   "duration": 33
+  },
+  {
+   "filename": "rocket-launcher 25",
+   "frame": {
+    "x": 1476,
+    "y": 512,
+    "w": 492,
+    "h": 256
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 492,
+    "h": 256
+   },
+   "sourceSize": {
+    "w": 492,
+    "h": 256
+   },
+   "duration": 33
+  },
+  {
+   "filename": "rocket-launcher 26",
+   "frame": {
+    "x": 1968,
+    "y": 512,
+    "w": 492,
+    "h": 256
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 492,
+    "h": 256
+   },
+   "sourceSize": {
+    "w": 492,
+    "h": 256
+   },
+   "duration": 33
+  },
+  {
+   "filename": "rocket-launcher 27",
+   "frame": {
+    "x": 2460,
+    "y": 512,
+    "w": 492,
+    "h": 256
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 492,
+    "h": 256
+   },
+   "sourceSize": {
+    "w": 492,
+    "h": 256
+   },
+   "duration": 33
+  },
+  {
+   "filename": "rocket-launcher 28",
+   "frame": {
+    "x": 2952,
+    "y": 512,
+    "w": 492,
+    "h": 256
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 492,
+    "h": 256
+   },
+   "sourceSize": {
+    "w": 492,
+    "h": 256
+   },
+   "duration": 33
+  },
+  {
+   "filename": "rocket-launcher 29",
+   "frame": {
+    "x": 3444,
+    "y": 512,
+    "w": 492,
+    "h": 256
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 492,
+    "h": 256
+   },
+   "sourceSize": {
+    "w": 492,
+    "h": 256
+   },
+   "duration": 33
+  },
+  {
+   "filename": "rocket-launcher 30",
+   "frame": {
+    "x": 3936,
+    "y": 512,
+    "w": 492,
+    "h": 256
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 492,
+    "h": 256
+   },
+   "sourceSize": {
+    "w": 492,
+    "h": 256
+   },
+   "duration": 33
+  },
+  {
+   "filename": "rocket-launcher 31",
+   "frame": {
+    "x": 4428,
+    "y": 512,
+    "w": 492,
+    "h": 256
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 492,
+    "h": 256
+   },
+   "sourceSize": {
+    "w": 492,
+    "h": 256
+   },
+   "duration": 33
+  },
+  {
+   "filename": "rocket-launcher 32",
+   "frame": {
+    "x": 4920,
+    "y": 512,
+    "w": 492,
+    "h": 256
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 492,
+    "h": 256
+   },
+   "sourceSize": {
+    "w": 492,
+    "h": 256
+   },
+   "duration": 33
+  },
+  {
+   "filename": "rocket-launcher 33",
+   "frame": {
+    "x": 0,
+    "y": 768,
+    "w": 492,
+    "h": 256
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 492,
+    "h": 256
+   },
+   "sourceSize": {
+    "w": 492,
+    "h": 256
+   },
+   "duration": 33
+  },
+  {
+   "filename": "rocket-launcher 34",
+   "frame": {
+    "x": 492,
+    "y": 768,
+    "w": 492,
+    "h": 256
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 492,
+    "h": 256
+   },
+   "sourceSize": {
+    "w": 492,
+    "h": 256
+   },
+   "duration": 33
+  },
+  {
+   "filename": "rocket-launcher 35",
+   "frame": {
+    "x": 984,
+    "y": 768,
+    "w": 492,
+    "h": 256
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 492,
+    "h": 256
+   },
+   "sourceSize": {
+    "w": 492,
+    "h": 256
+   },
+   "duration": 33
+  },
+  {
+   "filename": "rocket-launcher 36",
+   "frame": {
+    "x": 1476,
+    "y": 768,
+    "w": 492,
+    "h": 256
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 492,
+    "h": 256
+   },
+   "sourceSize": {
+    "w": 492,
+    "h": 256
+   },
+   "duration": 33
+  },
+  {
+   "filename": "rocket-launcher 37",
+   "frame": {
+    "x": 1968,
+    "y": 768,
+    "w": 492,
+    "h": 256
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 492,
+    "h": 256
+   },
+   "sourceSize": {
+    "w": 492,
+    "h": 256
+   },
+   "duration": 33
+  },
+  {
+   "filename": "rocket-launcher 38",
+   "frame": {
+    "x": 2460,
+    "y": 768,
+    "w": 492,
+    "h": 256
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 492,
+    "h": 256
+   },
+   "sourceSize": {
+    "w": 492,
+    "h": 256
+   },
+   "duration": 33
+  },
+  {
+   "filename": "rocket-launcher 39",
+   "frame": {
+    "x": 2952,
+    "y": 768,
+    "w": 492,
+    "h": 256
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 492,
+    "h": 256
+   },
+   "sourceSize": {
+    "w": 492,
+    "h": 256
+   },
+   "duration": 33
+  },
+  {
+   "filename": "rocket-launcher 40",
+   "frame": {
+    "x": 3444,
+    "y": 768,
+    "w": 492,
+    "h": 256
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 492,
+    "h": 256
+   },
+   "sourceSize": {
+    "w": 492,
+    "h": 256
+   },
+   "duration": 33
+  },
+  {
+   "filename": "rocket-launcher 41",
+   "frame": {
+    "x": 3936,
+    "y": 768,
+    "w": 492,
+    "h": 256
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 492,
+    "h": 256
+   },
+   "sourceSize": {
+    "w": 492,
+    "h": 256
+   },
+   "duration": 33
+  },
+  {
+   "filename": "rocket-launcher 42",
+   "frame": {
+    "x": 4428,
+    "y": 768,
+    "w": 492,
+    "h": 256
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 492,
+    "h": 256
+   },
+   "sourceSize": {
+    "w": 492,
+    "h": 256
+   },
+   "duration": 33
+  },
+  {
+   "filename": "rocket-launcher 43",
+   "frame": {
+    "x": 4920,
+    "y": 768,
+    "w": 492,
+    "h": 256
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 492,
+    "h": 256
+   },
+   "sourceSize": {
+    "w": 492,
+    "h": 256
+   },
+   "duration": 33
+  },
+  {
+   "filename": "rocket-launcher 44",
+   "frame": {
+    "x": 0,
+    "y": 1024,
+    "w": 492,
+    "h": 256
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 492,
+    "h": 256
+   },
+   "sourceSize": {
+    "w": 492,
+    "h": 256
+   },
+   "duration": 33
+  },
+  {
+   "filename": "rocket-launcher 45",
+   "frame": {
+    "x": 492,
+    "y": 1024,
+    "w": 492,
+    "h": 256
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 492,
+    "h": 256
+   },
+   "sourceSize": {
+    "w": 492,
+    "h": 256
+   },
+   "duration": 33
+  },
+  {
+   "filename": "rocket-launcher 46",
+   "frame": {
+    "x": 984,
+    "y": 1024,
+    "w": 492,
+    "h": 256
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 492,
+    "h": 256
+   },
+   "sourceSize": {
+    "w": 492,
+    "h": 256
+   },
+   "duration": 33
+  },
+  {
+   "filename": "rocket-launcher 47",
+   "frame": {
+    "x": 1476,
+    "y": 1024,
+    "w": 492,
+    "h": 256
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 492,
+    "h": 256
+   },
+   "sourceSize": {
+    "w": 492,
+    "h": 256
+   },
+   "duration": 33
+  },
+  {
+   "filename": "rocket-launcher 48",
+   "frame": {
+    "x": 1968,
+    "y": 1024,
+    "w": 492,
+    "h": 256
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 492,
+    "h": 256
+   },
+   "sourceSize": {
+    "w": 492,
+    "h": 256
+   },
+   "duration": 33
+  },
+  {
+   "filename": "rocket-launcher 49",
+   "frame": {
+    "x": 2460,
+    "y": 1024,
+    "w": 492,
+    "h": 256
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 492,
+    "h": 256
+   },
+   "sourceSize": {
+    "w": 492,
+    "h": 256
+   },
+   "duration": 33
+  },
+  {
+   "filename": "rocket-launcher 50",
+   "frame": {
+    "x": 2952,
+    "y": 1024,
+    "w": 492,
+    "h": 256
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 492,
+    "h": 256
+   },
+   "sourceSize": {
+    "w": 492,
+    "h": 256
+   },
+   "duration": 33
+  },
+  {
+   "filename": "rocket-launcher 51",
+   "frame": {
+    "x": 3444,
+    "y": 1024,
+    "w": 492,
+    "h": 256
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 492,
+    "h": 256
+   },
+   "sourceSize": {
+    "w": 492,
+    "h": 256
+   },
+   "duration": 33
+  },
+  {
+   "filename": "rocket-launcher 52",
+   "frame": {
+    "x": 3936,
+    "y": 1024,
+    "w": 492,
+    "h": 256
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 492,
+    "h": 256
+   },
+   "sourceSize": {
+    "w": 492,
+    "h": 256
+   },
+   "duration": 33
+  },
+  {
+   "filename": "rocket-launcher 53",
+   "frame": {
+    "x": 4428,
+    "y": 1024,
+    "w": 492,
+    "h": 256
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 492,
+    "h": 256
+   },
+   "sourceSize": {
+    "w": 492,
+    "h": 256
+   },
+   "duration": 33
+  },
+  {
+   "filename": "rocket-launcher 54",
+   "frame": {
+    "x": 4920,
+    "y": 1024,
+    "w": 492,
+    "h": 256
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 492,
+    "h": 256
+   },
+   "sourceSize": {
+    "w": 492,
+    "h": 256
+   },
+   "duration": 33
+  },
+  {
+   "filename": "rocket-launcher 55",
+   "frame": {
+    "x": 0,
+    "y": 1280,
+    "w": 492,
+    "h": 256
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 492,
+    "h": 256
+   },
+   "sourceSize": {
+    "w": 492,
+    "h": 256
+   },
+   "duration": 33
+  },
+  {
+   "filename": "rocket-launcher 56",
+   "frame": {
+    "x": 492,
+    "y": 1280,
+    "w": 492,
+    "h": 256
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 492,
+    "h": 256
+   },
+   "sourceSize": {
+    "w": 492,
+    "h": 256
+   },
+   "duration": 33
+  },
+  {
+   "filename": "rocket-launcher 57",
+   "frame": {
+    "x": 984,
+    "y": 1280,
+    "w": 492,
+    "h": 256
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 492,
+    "h": 256
+   },
+   "sourceSize": {
+    "w": 492,
+    "h": 256
+   },
+   "duration": 33
+  },
+  {
+   "filename": "rocket-launcher 58",
+   "frame": {
+    "x": 1476,
+    "y": 1280,
+    "w": 492,
+    "h": 256
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 492,
+    "h": 256
+   },
+   "sourceSize": {
+    "w": 492,
+    "h": 256
+   },
+   "duration": 33
+  },
+  {
+   "filename": "rocket-launcher 59",
+   "frame": {
+    "x": 1968,
+    "y": 1280,
+    "w": 492,
+    "h": 256
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 492,
+    "h": 256
+   },
+   "sourceSize": {
+    "w": 492,
+    "h": 256
+   },
+   "duration": 33
+  },
+  {
+   "filename": "rocket-launcher 60",
+   "frame": {
+    "x": 2460,
+    "y": 1280,
+    "w": 492,
+    "h": 256
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 492,
+    "h": 256
+   },
+   "sourceSize": {
+    "w": 492,
+    "h": 256
+   },
+   "duration": 33
+  },
+  {
+   "filename": "rocket-launcher 61",
+   "frame": {
+    "x": 2952,
+    "y": 1280,
+    "w": 492,
+    "h": 256
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 492,
+    "h": 256
+   },
+   "sourceSize": {
+    "w": 492,
+    "h": 256
+   },
+   "duration": 33
+  },
+  {
+   "filename": "rocket-launcher 62",
+   "frame": {
+    "x": 3444,
+    "y": 1280,
+    "w": 492,
+    "h": 256
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 492,
+    "h": 256
+   },
+   "sourceSize": {
+    "w": 492,
+    "h": 256
+   },
+   "duration": 33
+  },
+  {
+   "filename": "rocket-launcher 63",
+   "frame": {
+    "x": 3936,
+    "y": 1280,
+    "w": 492,
+    "h": 256
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 492,
+    "h": 256
+   },
+   "sourceSize": {
+    "w": 492,
+    "h": 256
+   },
+   "duration": 33
+  },
+  {
+   "filename": "rocket-launcher 64",
+   "frame": {
+    "x": 4428,
+    "y": 1280,
+    "w": 492,
+    "h": 256
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 492,
+    "h": 256
+   },
+   "sourceSize": {
+    "w": 492,
+    "h": 256
+   },
+   "duration": 33
+  },
+  {
+   "filename": "rocket-launcher 65",
+   "frame": {
+    "x": 4920,
+    "y": 1280,
+    "w": 492,
+    "h": 256
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 492,
+    "h": 256
+   },
+   "sourceSize": {
+    "w": 492,
+    "h": 256
+   },
+   "duration": 33
+  },
+  {
+   "filename": "rocket-launcher 66",
+   "frame": {
+    "x": 0,
+    "y": 1536,
+    "w": 492,
+    "h": 256
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 492,
+    "h": 256
+   },
+   "sourceSize": {
+    "w": 492,
+    "h": 256
+   },
+   "duration": 33
+  },
+  {
+   "filename": "rocket-launcher 67",
+   "frame": {
+    "x": 492,
+    "y": 1536,
+    "w": 492,
+    "h": 256
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 492,
+    "h": 256
+   },
+   "sourceSize": {
+    "w": 492,
+    "h": 256
+   },
+   "duration": 33
+  },
+  {
+   "filename": "rocket-launcher 68",
+   "frame": {
+    "x": 984,
+    "y": 1536,
+    "w": 492,
+    "h": 256
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 492,
+    "h": 256
+   },
+   "sourceSize": {
+    "w": 492,
+    "h": 256
+   },
+   "duration": 33
+  },
+  {
+   "filename": "rocket-launcher 69",
+   "frame": {
+    "x": 1476,
+    "y": 1536,
+    "w": 492,
+    "h": 256
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 492,
+    "h": 256
+   },
+   "sourceSize": {
+    "w": 492,
+    "h": 256
+   },
+   "duration": 33
+  },
+  {
+   "filename": "rocket-launcher 70",
+   "frame": {
+    "x": 1968,
+    "y": 1536,
+    "w": 492,
+    "h": 256
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 492,
+    "h": 256
+   },
+   "sourceSize": {
+    "w": 492,
+    "h": 256
+   },
+   "duration": 33
+  },
+  {
+   "filename": "rocket-launcher 71",
+   "frame": {
+    "x": 2460,
+    "y": 1536,
+    "w": 492,
+    "h": 256
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 492,
+    "h": 256
+   },
+   "sourceSize": {
+    "w": 492,
+    "h": 256
+   },
+   "duration": 33
+  },
+  {
+   "filename": "rocket-launcher 72",
+   "frame": {
+    "x": 2952,
+    "y": 1536,
+    "w": 492,
+    "h": 256
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 492,
+    "h": 256
+   },
+   "sourceSize": {
+    "w": 492,
+    "h": 256
+   },
+   "duration": 33
+  },
+  {
+   "filename": "rocket-launcher 73",
+   "frame": {
+    "x": 3444,
+    "y": 1536,
+    "w": 492,
+    "h": 256
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 492,
+    "h": 256
+   },
+   "sourceSize": {
+    "w": 492,
+    "h": 256
+   },
+   "duration": 33
+  },
+  {
+   "filename": "rocket-launcher 74",
+   "frame": {
+    "x": 3936,
+    "y": 1536,
+    "w": 492,
+    "h": 256
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 492,
+    "h": 256
+   },
+   "sourceSize": {
+    "w": 492,
+    "h": 256
+   },
+   "duration": 33
+  },
+  {
+   "filename": "rocket-launcher 75",
+   "frame": {
+    "x": 4428,
+    "y": 1536,
+    "w": 492,
+    "h": 256
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 492,
+    "h": 256
+   },
+   "sourceSize": {
+    "w": 492,
+    "h": 256
+   },
+   "duration": 33
+  },
+  {
+   "filename": "rocket-launcher 76",
+   "frame": {
+    "x": 4920,
+    "y": 1536,
+    "w": 492,
+    "h": 256
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 492,
+    "h": 256
+   },
+   "sourceSize": {
+    "w": 492,
+    "h": 256
+   },
+   "duration": 33
+  },
+  {
+   "filename": "rocket-launcher 77",
+   "frame": {
+    "x": 0,
+    "y": 1792,
+    "w": 492,
+    "h": 256
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 492,
+    "h": 256
+   },
+   "sourceSize": {
+    "w": 492,
+    "h": 256
+   },
+   "duration": 33
+  },
+  {
+   "filename": "rocket-launcher 78",
+   "frame": {
+    "x": 492,
+    "y": 1792,
+    "w": 492,
+    "h": 256
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 492,
+    "h": 256
+   },
+   "sourceSize": {
+    "w": 492,
+    "h": 256
+   },
+   "duration": 33
+  },
+  {
+   "filename": "rocket-launcher 79",
+   "frame": {
+    "x": 984,
+    "y": 1792,
+    "w": 492,
+    "h": 256
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 492,
+    "h": 256
+   },
+   "sourceSize": {
+    "w": 492,
+    "h": 256
+   },
+   "duration": 33
+  },
+  {
+   "filename": "rocket-launcher 80",
+   "frame": {
+    "x": 1476,
+    "y": 1792,
+    "w": 492,
+    "h": 256
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 492,
+    "h": 256
+   },
+   "sourceSize": {
+    "w": 492,
+    "h": 256
+   },
+   "duration": 33
+  },
+  {
+   "filename": "rocket-launcher 81",
+   "frame": {
+    "x": 1968,
+    "y": 1792,
+    "w": 492,
+    "h": 256
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 492,
+    "h": 256
+   },
+   "sourceSize": {
+    "w": 492,
+    "h": 256
+   },
+   "duration": 33
+  },
+  {
+   "filename": "rocket-launcher 82",
+   "frame": {
+    "x": 2460,
+    "y": 1792,
+    "w": 492,
+    "h": 256
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 492,
+    "h": 256
+   },
+   "sourceSize": {
+    "w": 492,
+    "h": 256
+   },
+   "duration": 33
+  },
+  {
+   "filename": "rocket-launcher 83",
+   "frame": {
+    "x": 2952,
+    "y": 1792,
+    "w": 492,
+    "h": 256
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 492,
+    "h": 256
+   },
+   "sourceSize": {
+    "w": 492,
+    "h": 256
+   },
+   "duration": 33
+  },
+  {
+   "filename": "rocket-launcher 84",
+   "frame": {
+    "x": 3444,
+    "y": 1792,
+    "w": 492,
+    "h": 256
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 492,
+    "h": 256
+   },
+   "sourceSize": {
+    "w": 492,
+    "h": 256
+   },
+   "duration": 33
+  },
+  {
+   "filename": "rocket-launcher 85",
+   "frame": {
+    "x": 3936,
+    "y": 1792,
+    "w": 492,
+    "h": 256
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 492,
+    "h": 256
+   },
+   "sourceSize": {
+    "w": 492,
+    "h": 256
+   },
+   "duration": 33
+  },
+  {
+   "filename": "rocket-launcher 86",
+   "frame": {
+    "x": 4428,
+    "y": 1792,
+    "w": 492,
+    "h": 256
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 492,
+    "h": 256
+   },
+   "sourceSize": {
+    "w": 492,
+    "h": 256
+   },
+   "duration": 33
+  },
+  {
+   "filename": "rocket-launcher 87",
+   "frame": {
+    "x": 4920,
+    "y": 1792,
+    "w": 492,
+    "h": 256
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 492,
+    "h": 256
+   },
+   "sourceSize": {
+    "w": 492,
+    "h": 256
+   },
+   "duration": 33
+  },
+  {
+   "filename": "rocket-launcher 88",
+   "frame": {
+    "x": 0,
+    "y": 2048,
+    "w": 492,
+    "h": 256
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 492,
+    "h": 256
+   },
+   "sourceSize": {
+    "w": 492,
+    "h": 256
+   },
+   "duration": 33
+  },
+  {
+   "filename": "rocket-launcher 89",
+   "frame": {
+    "x": 492,
+    "y": 2048,
+    "w": 492,
+    "h": 256
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 492,
+    "h": 256
+   },
+   "sourceSize": {
+    "w": 492,
+    "h": 256
+   },
+   "duration": 33
+  },
+  {
+   "filename": "rocket-launcher 90",
+   "frame": {
+    "x": 984,
+    "y": 2048,
+    "w": 492,
+    "h": 256
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 492,
+    "h": 256
+   },
+   "sourceSize": {
+    "w": 492,
+    "h": 256
+   },
+   "duration": 33
+  },
+  {
+   "filename": "rocket-launcher 91",
+   "frame": {
+    "x": 1476,
+    "y": 2048,
+    "w": 492,
+    "h": 256
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 492,
+    "h": 256
+   },
+   "sourceSize": {
+    "w": 492,
+    "h": 256
+   },
+   "duration": 33
+  },
+  {
+   "filename": "rocket-launcher 92",
+   "frame": {
+    "x": 1968,
+    "y": 2048,
+    "w": 492,
+    "h": 256
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 492,
+    "h": 256
+   },
+   "sourceSize": {
+    "w": 492,
+    "h": 256
+   },
+   "duration": 33
+  },
+  {
+   "filename": "rocket-launcher 93",
+   "frame": {
+    "x": 2460,
+    "y": 2048,
+    "w": 492,
+    "h": 256
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 492,
+    "h": 256
+   },
+   "sourceSize": {
+    "w": 492,
+    "h": 256
+   },
+   "duration": 33
+  },
+  {
+   "filename": "rocket-launcher 94",
+   "frame": {
+    "x": 2952,
+    "y": 2048,
+    "w": 492,
+    "h": 256
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 492,
+    "h": 256
+   },
+   "sourceSize": {
+    "w": 492,
+    "h": 256
+   },
+   "duration": 33
+  },
+  {
+   "filename": "rocket-launcher 95",
+   "frame": {
+    "x": 3444,
+    "y": 2048,
+    "w": 492,
+    "h": 256
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 492,
+    "h": 256
+   },
+   "sourceSize": {
+    "w": 492,
+    "h": 256
+   },
+   "duration": 33
+  },
+  {
+   "filename": "rocket-launcher 96",
+   "frame": {
+    "x": 3936,
+    "y": 2048,
+    "w": 492,
+    "h": 256
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 492,
+    "h": 256
+   },
+   "sourceSize": {
+    "w": 492,
+    "h": 256
+   },
+   "duration": 33
+  },
+  {
+   "filename": "rocket-launcher 97",
+   "frame": {
+    "x": 4428,
+    "y": 2048,
+    "w": 492,
+    "h": 256
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 492,
+    "h": 256
+   },
+   "sourceSize": {
+    "w": 492,
+    "h": 256
+   },
+   "duration": 33
+  },
+  {
+   "filename": "rocket-launcher 98",
+   "frame": {
+    "x": 4920,
+    "y": 2048,
+    "w": 492,
+    "h": 256
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 492,
+    "h": 256
+   },
+   "sourceSize": {
+    "w": 492,
+    "h": 256
+   },
+   "duration": 33
+  },
+  {
+   "filename": "rocket-launcher 99",
+   "frame": {
+    "x": 0,
+    "y": 2304,
+    "w": 492,
+    "h": 256
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 492,
+    "h": 256
+   },
+   "sourceSize": {
+    "w": 492,
+    "h": 256
+   },
+   "duration": 33
+  },
+  {
+   "filename": "rocket-launcher 100",
+   "frame": {
+    "x": 492,
+    "y": 2304,
+    "w": 492,
+    "h": 256
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 492,
+    "h": 256
+   },
+   "sourceSize": {
+    "w": 492,
+    "h": 256
+   },
+   "duration": 33
+  },
+  {
+   "filename": "rocket-launcher 101",
+   "frame": {
+    "x": 984,
+    "y": 2304,
+    "w": 492,
+    "h": 256
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 492,
+    "h": 256
+   },
+   "sourceSize": {
+    "w": 492,
+    "h": 256
+   },
+   "duration": 33
+  },
+  {
+   "filename": "rocket-launcher 102",
+   "frame": {
+    "x": 1476,
+    "y": 2304,
+    "w": 492,
+    "h": 256
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 492,
+    "h": 256
+   },
+   "sourceSize": {
+    "w": 492,
+    "h": 256
+   },
+   "duration": 33
+  },
+  {
+   "filename": "rocket-launcher 103",
+   "frame": {
+    "x": 1968,
+    "y": 2304,
+    "w": 492,
+    "h": 256
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 492,
+    "h": 256
+   },
+   "sourceSize": {
+    "w": 492,
+    "h": 256
+   },
+   "duration": 33
+  },
+  {
+   "filename": "rocket-launcher 104",
+   "frame": {
+    "x": 2460,
+    "y": 2304,
+    "w": 492,
+    "h": 256
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 492,
+    "h": 256
+   },
+   "sourceSize": {
+    "w": 492,
+    "h": 256
+   },
+   "duration": 33
+  },
+  {
+   "filename": "rocket-launcher 105",
+   "frame": {
+    "x": 2952,
+    "y": 2304,
+    "w": 492,
+    "h": 256
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 492,
+    "h": 256
+   },
+   "sourceSize": {
+    "w": 492,
+    "h": 256
+   },
+   "duration": 33
+  },
+  {
+   "filename": "rocket-launcher 106",
+   "frame": {
+    "x": 3444,
+    "y": 2304,
+    "w": 492,
+    "h": 256
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 492,
+    "h": 256
+   },
+   "sourceSize": {
+    "w": 492,
+    "h": 256
+   },
+   "duration": 33
+  },
+  {
+   "filename": "rocket-launcher 107",
+   "frame": {
+    "x": 3936,
+    "y": 2304,
+    "w": 492,
+    "h": 256
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 492,
+    "h": 256
+   },
+   "sourceSize": {
+    "w": 492,
+    "h": 256
+   },
+   "duration": 33
+  },
+  {
+   "filename": "rocket-launcher 108",
+   "frame": {
+    "x": 4428,
+    "y": 2304,
+    "w": 492,
+    "h": 256
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 492,
+    "h": 256
+   },
+   "sourceSize": {
+    "w": 492,
+    "h": 256
+   },
+   "duration": 33
+  },
+  {
+   "filename": "rocket-launcher 109",
+   "frame": {
+    "x": 4920,
+    "y": 2304,
+    "w": 492,
+    "h": 256
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 492,
+    "h": 256
+   },
+   "sourceSize": {
+    "w": 492,
+    "h": 256
+   },
+   "duration": 33
+  },
+  {
+   "filename": "rocket-launcher 110",
+   "frame": {
+    "x": 0,
+    "y": 2560,
+    "w": 492,
+    "h": 256
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 492,
+    "h": 256
+   },
+   "sourceSize": {
+    "w": 492,
+    "h": 256
+   },
+   "duration": 33
+  },
+  {
+   "filename": "rocket-launcher 111",
+   "frame": {
+    "x": 492,
+    "y": 2560,
+    "w": 492,
+    "h": 256
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 492,
+    "h": 256
+   },
+   "sourceSize": {
+    "w": 492,
+    "h": 256
+   },
+   "duration": 33
+  },
+  {
+   "filename": "rocket-launcher 112",
+   "frame": {
+    "x": 984,
+    "y": 2560,
+    "w": 492,
+    "h": 256
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 492,
+    "h": 256
+   },
+   "sourceSize": {
+    "w": 492,
+    "h": 256
+   },
+   "duration": 33
+  },
+  {
+   "filename": "rocket-launcher 113",
+   "frame": {
+    "x": 1476,
+    "y": 2560,
+    "w": 492,
+    "h": 256
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 492,
+    "h": 256
+   },
+   "sourceSize": {
+    "w": 492,
+    "h": 256
+   },
+   "duration": 33
+  },
+  {
+   "filename": "rocket-launcher 114",
+   "frame": {
+    "x": 1968,
+    "y": 2560,
+    "w": 492,
+    "h": 256
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 492,
+    "h": 256
+   },
+   "sourceSize": {
+    "w": 492,
+    "h": 256
+   },
+   "duration": 33
+  },
+  {
+   "filename": "rocket-launcher 115",
+   "frame": {
+    "x": 2460,
+    "y": 2560,
+    "w": 492,
+    "h": 256
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 492,
+    "h": 256
+   },
+   "sourceSize": {
+    "w": 492,
+    "h": 256
+   },
+   "duration": 33
+  },
+  {
+   "filename": "rocket-launcher 116",
+   "frame": {
+    "x": 2952,
+    "y": 2560,
+    "w": 492,
+    "h": 256
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 492,
+    "h": 256
+   },
+   "sourceSize": {
+    "w": 492,
+    "h": 256
+   },
+   "duration": 33
+  },
+  {
+   "filename": "rocket-launcher 117",
+   "frame": {
+    "x": 3444,
+    "y": 2560,
+    "w": 492,
+    "h": 256
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 492,
+    "h": 256
+   },
+   "sourceSize": {
+    "w": 492,
+    "h": 256
+   },
+   "duration": 33
+  },
+  {
+   "filename": "rocket-launcher 118",
+   "frame": {
+    "x": 3936,
+    "y": 2560,
+    "w": 492,
+    "h": 256
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 492,
+    "h": 256
+   },
+   "sourceSize": {
+    "w": 492,
+    "h": 256
+   },
+   "duration": 33
+  },
+  {
+   "filename": "rocket-launcher 119",
+   "frame": {
+    "x": 4428,
+    "y": 2560,
+    "w": 492,
+    "h": 256
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 492,
+    "h": 256
+   },
+   "sourceSize": {
+    "w": 492,
+    "h": 256
+   },
+   "duration": 33
+  },
+  {
+   "filename": "rocket-launcher 120",
+   "frame": {
+    "x": 4920,
+    "y": 2560,
+    "w": 492,
+    "h": 256
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 492,
+    "h": 256
+   },
+   "sourceSize": {
+    "w": 492,
+    "h": 256
+   },
+   "duration": 33
+  },
+  {
+   "filename": "rocket-launcher 121",
+   "frame": {
+    "x": 0,
+    "y": 2816,
+    "w": 492,
+    "h": 256
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 492,
+    "h": 256
+   },
+   "sourceSize": {
+    "w": 492,
+    "h": 256
+   },
+   "duration": 33
+  },
+  {
+   "filename": "rocket-launcher 122",
+   "frame": {
+    "x": 492,
+    "y": 2816,
+    "w": 492,
+    "h": 256
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 492,
+    "h": 256
+   },
+   "sourceSize": {
+    "w": 492,
+    "h": 256
+   },
+   "duration": 33
+  },
+  {
+   "filename": "rocket-launcher 123",
+   "frame": {
+    "x": 984,
+    "y": 2816,
+    "w": 492,
+    "h": 256
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 492,
+    "h": 256
+   },
+   "sourceSize": {
+    "w": 492,
+    "h": 256
+   },
+   "duration": 33
+  },
+  {
+   "filename": "rocket-launcher 124",
+   "frame": {
+    "x": 1476,
+    "y": 2816,
+    "w": 492,
+    "h": 256
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 492,
+    "h": 256
+   },
+   "sourceSize": {
+    "w": 492,
+    "h": 256
+   },
+   "duration": 33
+  },
+  {
+   "filename": "rocket-launcher 125",
+   "frame": {
+    "x": 1968,
+    "y": 2816,
+    "w": 492,
+    "h": 256
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 492,
+    "h": 256
+   },
+   "sourceSize": {
+    "w": 492,
+    "h": 256
+   },
+   "duration": 33
+  },
+  {
+   "filename": "rocket-launcher 126",
+   "frame": {
+    "x": 2460,
+    "y": 2816,
+    "w": 492,
+    "h": 256
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 492,
+    "h": 256
+   },
+   "sourceSize": {
+    "w": 492,
+    "h": 256
+   },
+   "duration": 33
+  },
+  {
+   "filename": "rocket-launcher 127",
+   "frame": {
+    "x": 2952,
+    "y": 2816,
+    "w": 492,
+    "h": 256
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 492,
+    "h": 256
+   },
+   "sourceSize": {
+    "w": 492,
+    "h": 256
+   },
+   "duration": 33
+  },
+  {
+   "filename": "rocket-launcher 128",
+   "frame": {
+    "x": 3444,
+    "y": 2816,
+    "w": 492,
+    "h": 256
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 492,
+    "h": 256
+   },
+   "sourceSize": {
+    "w": 492,
+    "h": 256
+   },
+   "duration": 33
+  },
+  {
+   "filename": "rocket-launcher 129",
+   "frame": {
+    "x": 3936,
+    "y": 2816,
+    "w": 492,
+    "h": 256
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 492,
+    "h": 256
+   },
+   "sourceSize": {
+    "w": 492,
+    "h": 256
+   },
+   "duration": 33
+  },
+  {
+   "filename": "rocket-launcher 130",
+   "frame": {
+    "x": 4428,
+    "y": 2816,
+    "w": 492,
+    "h": 256
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 492,
+    "h": 256
+   },
+   "sourceSize": {
+    "w": 492,
+    "h": 256
+   },
+   "duration": 33
+  },
+  {
+   "filename": "rocket-launcher 131",
+   "frame": {
+    "x": 4920,
+    "y": 2816,
+    "w": 492,
+    "h": 256
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 492,
+    "h": 256
+   },
+   "sourceSize": {
+    "w": 492,
+    "h": 256
+   },
+   "duration": 33
+  },
+  {
+   "filename": "rocket-launcher 132",
+   "frame": {
+    "x": 0,
+    "y": 3072,
+    "w": 492,
+    "h": 256
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 492,
+    "h": 256
+   },
+   "sourceSize": {
+    "w": 492,
+    "h": 256
+   },
+   "duration": 33
+  },
+  {
+   "filename": "rocket-launcher 133",
+   "frame": {
+    "x": 492,
+    "y": 3072,
+    "w": 492,
+    "h": 256
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 492,
+    "h": 256
+   },
+   "sourceSize": {
+    "w": 492,
+    "h": 256
+   },
+   "duration": 33
+  },
+  {
+   "filename": "rocket-launcher 134",
+   "frame": {
+    "x": 984,
+    "y": 3072,
+    "w": 492,
+    "h": 256
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 492,
+    "h": 256
+   },
+   "sourceSize": {
+    "w": 492,
+    "h": 256
+   },
+   "duration": 33
+  },
+  {
+   "filename": "rocket-launcher 135",
+   "frame": {
+    "x": 1476,
+    "y": 3072,
+    "w": 492,
+    "h": 256
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 492,
+    "h": 256
+   },
+   "sourceSize": {
+    "w": 492,
+    "h": 256
+   },
+   "duration": 33
+  },
+  {
+   "filename": "rocket-launcher 136",
+   "frame": {
+    "x": 1968,
+    "y": 3072,
+    "w": 492,
+    "h": 256
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 492,
+    "h": 256
+   },
+   "sourceSize": {
+    "w": 492,
+    "h": 256
+   },
+   "duration": 33
+  },
+  {
+   "filename": "rocket-launcher 137",
+   "frame": {
+    "x": 2460,
+    "y": 3072,
+    "w": 492,
+    "h": 256
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 492,
+    "h": 256
+   },
+   "sourceSize": {
+    "w": 492,
+    "h": 256
+   },
+   "duration": 33
+  },
+  {
+   "filename": "rocket-launcher 138",
+   "frame": {
+    "x": 2952,
+    "y": 3072,
+    "w": 492,
+    "h": 256
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 492,
+    "h": 256
+   },
+   "sourceSize": {
+    "w": 492,
+    "h": 256
+   },
+   "duration": 33
+  },
+  {
+   "filename": "rocket-launcher 139",
+   "frame": {
+    "x": 3444,
+    "y": 3072,
+    "w": 492,
+    "h": 256
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 492,
+    "h": 256
+   },
+   "sourceSize": {
+    "w": 492,
+    "h": 256
+   },
+   "duration": 33
+  },
+  {
+   "filename": "rocket-launcher 140",
+   "frame": {
+    "x": 3936,
+    "y": 3072,
+    "w": 492,
+    "h": 256
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 492,
+    "h": 256
+   },
+   "sourceSize": {
+    "w": 492,
+    "h": 256
+   },
+   "duration": 33
+  },
+  {
+   "filename": "rocket-launcher 141",
+   "frame": {
+    "x": 4428,
+    "y": 3072,
+    "w": 492,
+    "h": 256
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 492,
+    "h": 256
+   },
+   "sourceSize": {
+    "w": 492,
+    "h": 256
+   },
+   "duration": 33
+  },
+  {
+   "filename": "rocket-launcher 142",
+   "frame": {
+    "x": 4920,
+    "y": 3072,
+    "w": 492,
+    "h": 256
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 492,
+    "h": 256
+   },
+   "sourceSize": {
+    "w": 492,
+    "h": 256
+   },
+   "duration": 33
+  },
+  {
+   "filename": "rocket-launcher 143",
+   "frame": {
+    "x": 0,
+    "y": 3328,
+    "w": 492,
+    "h": 256
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 492,
+    "h": 256
+   },
+   "sourceSize": {
+    "w": 492,
+    "h": 256
+   },
+   "duration": 33
+  },
+  {
+   "filename": "rocket-launcher 144",
+   "frame": {
+    "x": 492,
+    "y": 3328,
+    "w": 492,
+    "h": 256
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 492,
+    "h": 256
+   },
+   "sourceSize": {
+    "w": 492,
+    "h": 256
+   },
+   "duration": 33
+  },
+  {
+   "filename": "rocket-launcher 145",
+   "frame": {
+    "x": 984,
+    "y": 3328,
+    "w": 492,
+    "h": 256
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 492,
+    "h": 256
+   },
+   "sourceSize": {
+    "w": 492,
+    "h": 256
+   },
+   "duration": 33
+  },
+  {
+   "filename": "rocket-launcher 146",
+   "frame": {
+    "x": 1476,
+    "y": 3328,
+    "w": 492,
+    "h": 256
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 492,
+    "h": 256
+   },
+   "sourceSize": {
+    "w": 492,
+    "h": 256
+   },
+   "duration": 33
+  },
+  {
+   "filename": "rocket-launcher 147",
+   "frame": {
+    "x": 1968,
+    "y": 3328,
+    "w": 492,
+    "h": 256
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 492,
+    "h": 256
+   },
+   "sourceSize": {
+    "w": 492,
+    "h": 256
+   },
+   "duration": 33
+  },
+  {
+   "filename": "rocket-launcher 148",
+   "frame": {
+    "x": 2460,
+    "y": 3328,
+    "w": 492,
+    "h": 256
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 492,
+    "h": 256
+   },
+   "sourceSize": {
+    "w": 492,
+    "h": 256
+   },
+   "duration": 33
+  },
+  {
+   "filename": "rocket-launcher 149",
+   "frame": {
+    "x": 2952,
+    "y": 3328,
+    "w": 492,
+    "h": 256
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 492,
+    "h": 256
+   },
+   "sourceSize": {
+    "w": 492,
+    "h": 256
+   },
+   "duration": 33
+  },
+  {
+   "filename": "rocket-launcher 150",
+   "frame": {
+    "x": 3444,
+    "y": 3328,
+    "w": 492,
+    "h": 256
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 492,
+    "h": 256
+   },
+   "sourceSize": {
+    "w": 492,
+    "h": 256
+   },
+   "duration": 33
+  },
+  {
+   "filename": "rocket-launcher 151",
+   "frame": {
+    "x": 3936,
+    "y": 3328,
+    "w": 492,
+    "h": 256
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 492,
+    "h": 256
+   },
+   "sourceSize": {
+    "w": 492,
+    "h": 256
+   },
+   "duration": 33
+  },
+  {
+   "filename": "rocket-launcher 152",
+   "frame": {
+    "x": 4428,
+    "y": 3328,
+    "w": 492,
+    "h": 256
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 492,
+    "h": 256
+   },
+   "sourceSize": {
+    "w": 492,
+    "h": 256
+   },
+   "duration": 33
+  },
+  {
+   "filename": "rocket-launcher 153",
+   "frame": {
+    "x": 4920,
+    "y": 3328,
+    "w": 492,
+    "h": 256
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 492,
+    "h": 256
+   },
+   "sourceSize": {
+    "w": 492,
+    "h": 256
+   },
+   "duration": 33
+  },
+  {
+   "filename": "rocket-launcher 154",
+   "frame": {
+    "x": 0,
+    "y": 3584,
+    "w": 492,
+    "h": 256
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 492,
+    "h": 256
+   },
+   "sourceSize": {
+    "w": 492,
+    "h": 256
+   },
+   "duration": 33
+  },
+  {
+   "filename": "rocket-launcher 155",
+   "frame": {
+    "x": 492,
+    "y": 3584,
+    "w": 492,
+    "h": 256
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 492,
+    "h": 256
+   },
+   "sourceSize": {
+    "w": 492,
+    "h": 256
+   },
+   "duration": 33
+  },
+  {
+   "filename": "rocket-launcher 156",
+   "frame": {
+    "x": 984,
+    "y": 3584,
+    "w": 492,
+    "h": 256
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 492,
+    "h": 256
+   },
+   "sourceSize": {
+    "w": 492,
+    "h": 256
+   },
+   "duration": 33
+  },
+  {
+   "filename": "rocket-launcher 157",
+   "frame": {
+    "x": 1476,
+    "y": 3584,
+    "w": 492,
+    "h": 256
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 492,
+    "h": 256
+   },
+   "sourceSize": {
+    "w": 492,
+    "h": 256
+   },
+   "duration": 33
+  },
+  {
+   "filename": "rocket-launcher 158",
+   "frame": {
+    "x": 1968,
+    "y": 3584,
+    "w": 492,
+    "h": 256
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 492,
+    "h": 256
+   },
+   "sourceSize": {
+    "w": 492,
+    "h": 256
+   },
+   "duration": 33
+  },
+  {
+   "filename": "rocket-launcher 159",
+   "frame": {
+    "x": 2460,
+    "y": 3584,
+    "w": 492,
+    "h": 256
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 492,
+    "h": 256
+   },
+   "sourceSize": {
+    "w": 492,
+    "h": 256
+   },
+   "duration": 33
+  },
+  {
+   "filename": "rocket-launcher 160",
+   "frame": {
+    "x": 2952,
+    "y": 3584,
+    "w": 492,
+    "h": 256
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 492,
+    "h": 256
+   },
+   "sourceSize": {
+    "w": 492,
+    "h": 256
+   },
+   "duration": 33
+  },
+  {
+   "filename": "rocket-launcher 161",
+   "frame": {
+    "x": 3444,
+    "y": 3584,
+    "w": 492,
+    "h": 256
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 492,
+    "h": 256
+   },
+   "sourceSize": {
+    "w": 492,
+    "h": 256
+   },
+   "duration": 33
+  },
+  {
+   "filename": "rocket-launcher 162",
+   "frame": {
+    "x": 3936,
+    "y": 3584,
+    "w": 492,
+    "h": 256
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 492,
+    "h": 256
+   },
+   "sourceSize": {
+    "w": 492,
+    "h": 256
+   },
+   "duration": 33
+  },
+  {
+   "filename": "rocket-launcher 163",
+   "frame": {
+    "x": 4428,
+    "y": 3584,
+    "w": 492,
+    "h": 256
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 492,
+    "h": 256
+   },
+   "sourceSize": {
+    "w": 492,
+    "h": 256
+   },
+   "duration": 33
+  },
+  {
+   "filename": "rocket-launcher 164",
+   "frame": {
+    "x": 4920,
+    "y": 3584,
+    "w": 492,
+    "h": 256
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 492,
+    "h": 256
+   },
+   "sourceSize": {
+    "w": 492,
+    "h": 256
+   },
+   "duration": 33
+  },
+  {
+   "filename": "rocket-launcher 165",
+   "frame": {
+    "x": 0,
+    "y": 3840,
+    "w": 492,
+    "h": 256
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 492,
+    "h": 256
+   },
+   "sourceSize": {
+    "w": 492,
+    "h": 256
+   },
+   "duration": 33
+  },
+  {
+   "filename": "rocket-launcher 166",
+   "frame": {
+    "x": 492,
+    "y": 3840,
+    "w": 492,
+    "h": 256
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 492,
+    "h": 256
+   },
+   "sourceSize": {
+    "w": 492,
+    "h": 256
+   },
+   "duration": 33
+  },
+  {
+   "filename": "rocket-launcher 167",
+   "frame": {
+    "x": 984,
+    "y": 3840,
+    "w": 492,
+    "h": 256
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 492,
+    "h": 256
+   },
+   "sourceSize": {
+    "w": 492,
+    "h": 256
+   },
+   "duration": 33
+  },
+  {
+   "filename": "rocket-launcher 168",
+   "frame": {
+    "x": 1476,
+    "y": 3840,
+    "w": 492,
+    "h": 256
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 492,
+    "h": 256
+   },
+   "sourceSize": {
+    "w": 492,
+    "h": 256
+   },
+   "duration": 33
+  },
+  {
+   "filename": "rocket-launcher 169",
+   "frame": {
+    "x": 1968,
+    "y": 3840,
+    "w": 492,
+    "h": 256
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 492,
+    "h": 256
+   },
+   "sourceSize": {
+    "w": 492,
+    "h": 256
+   },
+   "duration": 33
+  },
+  {
+   "filename": "rocket-launcher 170",
+   "frame": {
+    "x": 2460,
+    "y": 3840,
+    "w": 492,
+    "h": 256
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 492,
+    "h": 256
+   },
+   "sourceSize": {
+    "w": 492,
+    "h": 256
+   },
+   "duration": 33
+  },
+  {
+   "filename": "rocket-launcher 171",
+   "frame": {
+    "x": 2952,
+    "y": 3840,
+    "w": 492,
+    "h": 256
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 492,
+    "h": 256
+   },
+   "sourceSize": {
+    "w": 492,
+    "h": 256
+   },
+   "duration": 33
+  },
+  {
+   "filename": "rocket-launcher 172",
+   "frame": {
+    "x": 3444,
+    "y": 3840,
+    "w": 492,
+    "h": 256
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 492,
+    "h": 256
+   },
+   "sourceSize": {
+    "w": 492,
+    "h": 256
+   },
+   "duration": 33
+  },
+  {
+   "filename": "rocket-launcher 173",
+   "frame": {
+    "x": 3936,
+    "y": 3840,
+    "w": 492,
+    "h": 256
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 492,
+    "h": 256
+   },
+   "sourceSize": {
+    "w": 492,
+    "h": 256
+   },
+   "duration": 33
+  },
+  {
+   "filename": "rocket-launcher 174",
+   "frame": {
+    "x": 4428,
+    "y": 3840,
+    "w": 492,
+    "h": 256
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 492,
+    "h": 256
+   },
+   "sourceSize": {
+    "w": 492,
+    "h": 256
+   },
+   "duration": 33
+  },
+  {
+   "filename": "rocket-launcher 175",
+   "frame": {
+    "x": 4920,
+    "y": 3840,
+    "w": 492,
+    "h": 256
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 492,
+    "h": 256
+   },
+   "sourceSize": {
+    "w": 492,
+    "h": 256
+   },
+   "duration": 33
+  },
+  {
+   "filename": "rocket-launcher 176",
+   "frame": {
+    "x": 0,
+    "y": 4096,
+    "w": 492,
+    "h": 256
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 492,
+    "h": 256
+   },
+   "sourceSize": {
+    "w": 492,
+    "h": 256
+   },
+   "duration": 33
+  },
+  {
+   "filename": "rocket-launcher 177",
+   "frame": {
+    "x": 492,
+    "y": 4096,
+    "w": 492,
+    "h": 256
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 492,
+    "h": 256
+   },
+   "sourceSize": {
+    "w": 492,
+    "h": 256
+   },
+   "duration": 33
+  },
+  {
+   "filename": "rocket-launcher 178",
+   "frame": {
+    "x": 984,
+    "y": 4096,
+    "w": 492,
+    "h": 256
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 492,
+    "h": 256
+   },
+   "sourceSize": {
+    "w": 492,
+    "h": 256
+   },
+   "duration": 33
+  },
+  {
+   "filename": "rocket-launcher 179",
+   "frame": {
+    "x": 1476,
+    "y": 4096,
+    "w": 492,
+    "h": 256
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 492,
+    "h": 256
+   },
+   "sourceSize": {
+    "w": 492,
+    "h": 256
+   },
+   "duration": 33
+  },
+  {
+   "filename": "rocket-launcher 180",
+   "frame": {
+    "x": 1968,
+    "y": 4096,
+    "w": 492,
+    "h": 256
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 492,
+    "h": 256
+   },
+   "sourceSize": {
+    "w": 492,
+    "h": 256
+   },
+   "duration": 33
+  },
+  {
+   "filename": "rocket-launcher 181",
+   "frame": {
+    "x": 2460,
+    "y": 4096,
+    "w": 492,
+    "h": 256
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 492,
+    "h": 256
+   },
+   "sourceSize": {
+    "w": 492,
+    "h": 256
+   },
+   "duration": 33
+  },
+  {
+   "filename": "rocket-launcher 182",
+   "frame": {
+    "x": 2952,
+    "y": 4096,
+    "w": 492,
+    "h": 256
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 492,
+    "h": 256
+   },
+   "sourceSize": {
+    "w": 492,
+    "h": 256
+   },
+   "duration": 33
+  },
+  {
+   "filename": "rocket-launcher 183",
+   "frame": {
+    "x": 3444,
+    "y": 4096,
+    "w": 492,
+    "h": 256
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 492,
+    "h": 256
+   },
+   "sourceSize": {
+    "w": 492,
+    "h": 256
+   },
+   "duration": 33
+  },
+  {
+   "filename": "rocket-launcher 184",
+   "frame": {
+    "x": 3936,
+    "y": 4096,
+    "w": 492,
+    "h": 256
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 492,
+    "h": 256
+   },
+   "sourceSize": {
+    "w": 492,
+    "h": 256
+   },
+   "duration": 33
+  },
+  {
+   "filename": "rocket-launcher 185",
+   "frame": {
+    "x": 4428,
+    "y": 4096,
+    "w": 492,
+    "h": 256
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 492,
+    "h": 256
+   },
+   "sourceSize": {
+    "w": 492,
+    "h": 256
+   },
+   "duration": 33
+  },
+  {
+   "filename": "rocket-launcher 186",
+   "frame": {
+    "x": 4920,
+    "y": 4096,
+    "w": 492,
+    "h": 256
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 492,
+    "h": 256
+   },
+   "sourceSize": {
+    "w": 492,
+    "h": 256
+   },
+   "duration": 33
+  },
+  {
+   "filename": "rocket-launcher 187",
+   "frame": {
+    "x": 0,
+    "y": 4352,
+    "w": 492,
+    "h": 256
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 492,
+    "h": 256
+   },
+   "sourceSize": {
+    "w": 492,
+    "h": 256
+   },
+   "duration": 33
+  },
+  {
+   "filename": "rocket-launcher 188",
+   "frame": {
+    "x": 492,
+    "y": 4352,
+    "w": 492,
+    "h": 256
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 492,
+    "h": 256
+   },
+   "sourceSize": {
+    "w": 492,
+    "h": 256
+   },
+   "duration": 33
+  },
+  {
+   "filename": "rocket-launcher 189",
+   "frame": {
+    "x": 984,
+    "y": 4352,
+    "w": 492,
+    "h": 256
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 492,
+    "h": 256
+   },
+   "sourceSize": {
+    "w": 492,
+    "h": 256
+   },
+   "duration": 33
+  },
+  {
+   "filename": "rocket-launcher 190",
+   "frame": {
+    "x": 1476,
+    "y": 4352,
+    "w": 492,
+    "h": 256
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 492,
+    "h": 256
+   },
+   "sourceSize": {
+    "w": 492,
+    "h": 256
+   },
+   "duration": 33
+  },
+  {
+   "filename": "rocket-launcher 191",
+   "frame": {
+    "x": 1968,
+    "y": 4352,
+    "w": 492,
+    "h": 256
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 492,
+    "h": 256
+   },
+   "sourceSize": {
+    "w": 492,
+    "h": 256
+   },
+   "duration": 33
+  },
+  {
+   "filename": "rocket-launcher 192",
+   "frame": {
+    "x": 2460,
+    "y": 4352,
+    "w": 492,
+    "h": 256
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 492,
+    "h": 256
+   },
+   "sourceSize": {
+    "w": 492,
+    "h": 256
+   },
+   "duration": 33
+  },
+  {
+   "filename": "rocket-launcher 193",
+   "frame": {
+    "x": 2952,
+    "y": 4352,
+    "w": 492,
+    "h": 256
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 492,
+    "h": 256
+   },
+   "sourceSize": {
+    "w": 492,
+    "h": 256
+   },
+   "duration": 33
+  },
+  {
+   "filename": "rocket-launcher 194",
+   "frame": {
+    "x": 3444,
+    "y": 4352,
+    "w": 492,
+    "h": 256
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 492,
+    "h": 256
+   },
+   "sourceSize": {
+    "w": 492,
+    "h": 256
+   },
+   "duration": 33
+  },
+  {
+   "filename": "rocket-launcher 195",
+   "frame": {
+    "x": 3936,
+    "y": 4352,
+    "w": 492,
+    "h": 256
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 492,
+    "h": 256
+   },
+   "sourceSize": {
+    "w": 492,
+    "h": 256
+   },
+   "duration": 33
+  },
+  {
+   "filename": "rocket-launcher 196",
+   "frame": {
+    "x": 4428,
+    "y": 4352,
+    "w": 492,
+    "h": 256
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 492,
+    "h": 256
+   },
+   "sourceSize": {
+    "w": 492,
+    "h": 256
+   },
+   "duration": 33
+  },
+  {
+   "filename": "rocket-launcher 197",
+   "frame": {
+    "x": 4920,
+    "y": 4352,
+    "w": 492,
+    "h": 256
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 492,
+    "h": 256
+   },
+   "sourceSize": {
+    "w": 492,
+    "h": 256
+   },
+   "duration": 33
+  },
+  {
+   "filename": "rocket-launcher 198",
+   "frame": {
+    "x": 0,
+    "y": 4608,
+    "w": 492,
+    "h": 256
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 492,
+    "h": 256
+   },
+   "sourceSize": {
+    "w": 492,
+    "h": 256
+   },
+   "duration": 33
+  },
+  {
+   "filename": "rocket-launcher 199",
+   "frame": {
+    "x": 492,
+    "y": 4608,
+    "w": 492,
+    "h": 256
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 492,
+    "h": 256
+   },
+   "sourceSize": {
+    "w": 492,
+    "h": 256
+   },
+   "duration": 33
+  },
+  {
+   "filename": "rocket-launcher 200",
+   "frame": {
+    "x": 984,
+    "y": 4608,
+    "w": 492,
+    "h": 256
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 492,
+    "h": 256
+   },
+   "sourceSize": {
+    "w": 492,
+    "h": 256
+   },
+   "duration": 33
+  },
+  {
+   "filename": "rocket-launcher 201",
+   "frame": {
+    "x": 1476,
+    "y": 4608,
+    "w": 492,
+    "h": 256
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 492,
+    "h": 256
+   },
+   "sourceSize": {
+    "w": 492,
+    "h": 256
+   },
+   "duration": 33
+  },
+  {
+   "filename": "rocket-launcher 202",
+   "frame": {
+    "x": 1968,
+    "y": 4608,
+    "w": 492,
+    "h": 256
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 492,
+    "h": 256
+   },
+   "sourceSize": {
+    "w": 492,
+    "h": 256
+   },
+   "duration": 33
+  },
+  {
+   "filename": "rocket-launcher 203",
+   "frame": {
+    "x": 2460,
+    "y": 4608,
+    "w": 492,
+    "h": 256
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 492,
+    "h": 256
+   },
+   "sourceSize": {
+    "w": 492,
+    "h": 256
+   },
+   "duration": 33
+  },
+  {
+   "filename": "rocket-launcher 204",
+   "frame": {
+    "x": 2952,
+    "y": 4608,
+    "w": 492,
+    "h": 256
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 492,
+    "h": 256
+   },
+   "sourceSize": {
+    "w": 492,
+    "h": 256
+   },
+   "duration": 33
+  },
+  {
+   "filename": "rocket-launcher 205",
+   "frame": {
+    "x": 3444,
+    "y": 4608,
+    "w": 492,
+    "h": 256
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 492,
+    "h": 256
+   },
+   "sourceSize": {
+    "w": 492,
+    "h": 256
+   },
+   "duration": 33
+  },
+  {
+   "filename": "rocket-launcher 206",
+   "frame": {
+    "x": 3936,
+    "y": 4608,
+    "w": 492,
+    "h": 256
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 492,
+    "h": 256
+   },
+   "sourceSize": {
+    "w": 492,
+    "h": 256
+   },
+   "duration": 33
+  },
+  {
+   "filename": "rocket-launcher 207",
+   "frame": {
+    "x": 4428,
+    "y": 4608,
+    "w": 492,
+    "h": 256
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 492,
+    "h": 256
+   },
+   "sourceSize": {
+    "w": 492,
+    "h": 256
+   },
+   "duration": 33
+  },
+  {
+   "filename": "rocket-launcher 208",
+   "frame": {
+    "x": 4920,
+    "y": 4608,
+    "w": 492,
+    "h": 256
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 492,
+    "h": 256
+   },
+   "sourceSize": {
+    "w": 492,
+    "h": 256
+   },
+   "duration": 33
+  },
+  {
+   "filename": "rocket-launcher 209",
+   "frame": {
+    "x": 0,
+    "y": 4864,
+    "w": 492,
+    "h": 256
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 492,
+    "h": 256
+   },
+   "sourceSize": {
+    "w": 492,
+    "h": 256
+   },
+   "duration": 33
+  },
+  {
+   "filename": "rocket-launcher 210",
+   "frame": {
+    "x": 492,
+    "y": 4864,
+    "w": 492,
+    "h": 256
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 492,
+    "h": 256
+   },
+   "sourceSize": {
+    "w": 492,
+    "h": 256
+   },
+   "duration": 33
+  },
+  {
+   "filename": "rocket-launcher 211",
+   "frame": {
+    "x": 984,
+    "y": 4864,
+    "w": 492,
+    "h": 256
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 492,
+    "h": 256
+   },
+   "sourceSize": {
+    "w": 492,
+    "h": 256
+   },
+   "duration": 33
+  },
+  {
+   "filename": "rocket-launcher 212",
+   "frame": {
+    "x": 1476,
+    "y": 4864,
+    "w": 492,
+    "h": 256
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 492,
+    "h": 256
+   },
+   "sourceSize": {
+    "w": 492,
+    "h": 256
+   },
+   "duration": 33
+  },
+  {
+   "filename": "rocket-launcher 213",
+   "frame": {
+    "x": 1968,
+    "y": 4864,
+    "w": 492,
+    "h": 256
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 492,
+    "h": 256
+   },
+   "sourceSize": {
+    "w": 492,
+    "h": 256
+   },
+   "duration": 33
+  },
+  {
+   "filename": "rocket-launcher 214",
+   "frame": {
+    "x": 2460,
+    "y": 4864,
+    "w": 492,
+    "h": 256
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 492,
+    "h": 256
+   },
+   "sourceSize": {
+    "w": 492,
+    "h": 256
+   },
+   "duration": 33
+  },
+  {
+   "filename": "rocket-launcher 215",
+   "frame": {
+    "x": 2952,
+    "y": 4864,
+    "w": 492,
+    "h": 256
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 492,
+    "h": 256
+   },
+   "sourceSize": {
+    "w": 492,
+    "h": 256
+   },
+   "duration": 33
+  },
+  {
+   "filename": "rocket-launcher 216",
+   "frame": {
+    "x": 3444,
+    "y": 4864,
+    "w": 492,
+    "h": 256
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 492,
+    "h": 256
+   },
+   "sourceSize": {
+    "w": 492,
+    "h": 256
+   },
+   "duration": 33
+  },
+  {
+   "filename": "rocket-launcher 217",
+   "frame": {
+    "x": 3936,
+    "y": 4864,
+    "w": 492,
+    "h": 256
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 492,
+    "h": 256
+   },
+   "sourceSize": {
+    "w": 492,
+    "h": 256
+   },
+   "duration": 33
+  },
+  {
+   "filename": "rocket-launcher 218",
+   "frame": {
+    "x": 4428,
+    "y": 4864,
+    "w": 492,
+    "h": 256
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 492,
+    "h": 256
+   },
+   "sourceSize": {
+    "w": 492,
+    "h": 256
+   },
+   "duration": 33
+  },
+  {
+   "filename": "rocket-launcher 219",
+   "frame": {
+    "x": 4920,
+    "y": 4864,
+    "w": 492,
+    "h": 256
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 492,
+    "h": 256
+   },
+   "sourceSize": {
+    "w": 492,
+    "h": 256
+   },
+   "duration": 33
+  },
+  {
+   "filename": "rocket-launcher 220",
+   "frame": {
+    "x": 0,
+    "y": 5120,
+    "w": 492,
+    "h": 256
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 492,
+    "h": 256
+   },
+   "sourceSize": {
+    "w": 492,
+    "h": 256
+   },
+   "duration": 33
+  },
+  {
+   "filename": "rocket-launcher 221",
+   "frame": {
+    "x": 492,
+    "y": 5120,
+    "w": 492,
+    "h": 256
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 492,
+    "h": 256
+   },
+   "sourceSize": {
+    "w": 492,
+    "h": 256
+   },
+   "duration": 33
+  },
+  {
+   "filename": "rocket-launcher 222",
+   "frame": {
+    "x": 984,
+    "y": 5120,
+    "w": 492,
+    "h": 256
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 492,
+    "h": 256
+   },
+   "sourceSize": {
+    "w": 492,
+    "h": 256
+   },
+   "duration": 33
+  }
+ ],
+ "meta": {
+  "app": "https://github.com/patch-gg/pixelfx",
+  "version": "1",
+  "image": "rocket-launcher.png",
+  "format": "RGBA8888",
+  "size": {
+   "w": 5412,
+   "h": 5376
+  },
+  "scale": "1",
+  "frameTags": [
+   {
+    "name": "rocket-launcher",
+    "from": 0,
+    "to": 222,
+    "direction": "forward"
+   }
+  ],
+  "pixelfx": {
+   "id": "moves/rocket-launcher",
+   "name": "Rocket launcher",
+   "fps": 30,
+   "loop": false,
+   "frames": 223,
+   "frameSize": [
+    492,
+    256
+   ],
+   "pivot": [
+    184,
+    204
+   ],
+   "columns": 11,
+   "act": {
+    "windup": 0.52,
+    "recovery": 0,
+    "onBody": false,
+    "targets": [
+     200
+    ],
+    "hits": [
+     {
+      "t": 0.6,
+      "freeze": 0.06,
+      "shake": 0.22,
+      "amp": 2,
+      "push": 0
+     },
+     {
+      "t": 1.1600000000000001,
+      "freeze": 0.2,
+      "shake": 0.45,
+      "amp": 4,
+      "push": 3.8,
+      "skin": "char"
+     },
+     {
+      "t": 5.96,
+      "freeze": 0,
+      "shake": 0,
+      "amp": 0,
+      "push": 0,
+      "skin": null
+     }
+    ],
+    "poses": [
+     {
+      "t": -0.52,
+      "how": "smooth",
+      "pose": {
+       "crouch": 3,
+       "fx": 9,
+       "fy": -19,
+       "bx": 9,
+       "by": -21,
+       "ffx": 7,
+       "fbx": -7,
+       "weapon": "launcher",
+       "two": true,
+       "sa": -1
+      }
+     },
+     {
+      "t": -0.18,
+      "how": "smooth",
+      "pose": {
+       "crouch": 6,
+       "fx": 9,
+       "fy": -17,
+       "bx": 9,
+       "by": -21,
+       "ffx": 12,
+       "fbx": -9,
+       "weapon": "launcher",
+       "two": true,
+       "sa": 0,
+       "lean": 2
+      }
+     },
+     {
+      "t": 0.599,
+      "how": "smooth",
+      "pose": {
+       "crouch": 7,
+       "fx": 9,
+       "fy": -17,
+       "bx": 9,
+       "by": -21,
+       "ffx": 12,
+       "fbx": -9,
+       "weapon": "launcher",
+       "two": true,
+       "sa": 0,
+       "lean": 2
+      }
+     },
+     {
+      "t": 0.6,
+      "how": "snap",
+      "pose": {
+       "crouch": 5,
+       "fx": 4,
+       "fy": -19,
+       "bx": 9,
+       "by": -21,
+       "ffx": 12,
+       "fbx": -9,
+       "weapon": "launcher",
+       "two": true,
+       "sa": -0.12,
+       "lean": -4,
+       "x": -6
+      }
+     },
+     {
+      "t": 0.96,
+      "how": "smooth",
+      "pose": {
+       "crouch": 6,
+       "fx": 9,
+       "fy": -17,
+       "bx": 9,
+       "by": -21,
+       "ffx": 12,
+       "fbx": -9,
+       "weapon": "launcher",
+       "two": true,
+       "sa": 0,
+       "lean": 2,
+       "x": -6
+      }
+     },
+     {
+      "t": 2.06,
+      "how": "smooth",
+      "pose": {
+       "crouch": 5,
+       "fx": 9,
+       "fy": -17,
+       "bx": 9,
+       "by": -21,
+       "ffx": 12,
+       "fbx": -9,
+       "weapon": "launcher",
+       "two": true,
+       "sa": 0,
+       "lean": 1,
+       "x": -6
+      }
+     },
+     {
+      "t": 2.66,
+      "how": "smooth",
+      "pose": {
+       "crouch": 3,
+       "fx": 9,
+       "fy": -19,
+       "bx": 9,
+       "by": -21,
+       "ffx": 7,
+       "fbx": -7,
+       "weapon": "launcher",
+       "two": true,
+       "sa": -1,
+       "x": -3
+      }
+     },
+     {
+      "t": 3.3600000000000003,
+      "how": "smooth",
+      "pose": {
+       "crouch": 3,
+       "fx": 9,
+       "fy": -19,
+       "bx": 9,
+       "by": -21,
+       "ffx": 7,
+       "fbx": -7,
+       "weapon": "launcher",
+       "two": true,
+       "sa": -1,
+       "x": 0
+      }
+     },
+     {
+      "t": 6.5600000000000005,
+      "how": "smooth",
+      "pose": {
+       "crouch": 3,
+       "fx": 9,
+       "fy": -19,
+       "bx": 9,
+       "by": -21,
+       "ffx": 7,
+       "fbx": -7,
+       "weapon": "launcher",
+       "two": true,
+       "sa": -1
+      }
+     }
+    ]
+   }
+  }
+ }
+}

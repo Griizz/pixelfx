@@ -116,6 +116,7 @@ pub fn raster_text(s: &str, font_name: &str, mut plot: impl FnMut(f64, f64)) {
             continue;
         };
         for r in 0..f.h {
+            #[allow(clippy::needless_range_loop)] // `g.w` bounds the loop, not the row's length
             for c in 0..g.w {
                 if g.rows[r][c] {
                     plot((x + c) as f64, r as f64);

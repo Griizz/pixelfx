@@ -1,0 +1,1850 @@
+{
+ "frames": [
+  {
+   "filename": "thunderclap 0",
+   "frame": {
+    "x": 0,
+    "y": 0,
+    "w": 300,
+    "h": 168
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 300,
+    "h": 168
+   },
+   "sourceSize": {
+    "w": 300,
+    "h": 168
+   },
+   "duration": 33
+  },
+  {
+   "filename": "thunderclap 1",
+   "frame": {
+    "x": 300,
+    "y": 0,
+    "w": 300,
+    "h": 168
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 300,
+    "h": 168
+   },
+   "sourceSize": {
+    "w": 300,
+    "h": 168
+   },
+   "duration": 33
+  },
+  {
+   "filename": "thunderclap 2",
+   "frame": {
+    "x": 600,
+    "y": 0,
+    "w": 300,
+    "h": 168
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 300,
+    "h": 168
+   },
+   "sourceSize": {
+    "w": 300,
+    "h": 168
+   },
+   "duration": 33
+  },
+  {
+   "filename": "thunderclap 3",
+   "frame": {
+    "x": 900,
+    "y": 0,
+    "w": 300,
+    "h": 168
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 300,
+    "h": 168
+   },
+   "sourceSize": {
+    "w": 300,
+    "h": 168
+   },
+   "duration": 33
+  },
+  {
+   "filename": "thunderclap 4",
+   "frame": {
+    "x": 1200,
+    "y": 0,
+    "w": 300,
+    "h": 168
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 300,
+    "h": 168
+   },
+   "sourceSize": {
+    "w": 300,
+    "h": 168
+   },
+   "duration": 33
+  },
+  {
+   "filename": "thunderclap 5",
+   "frame": {
+    "x": 1500,
+    "y": 0,
+    "w": 300,
+    "h": 168
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 300,
+    "h": 168
+   },
+   "sourceSize": {
+    "w": 300,
+    "h": 168
+   },
+   "duration": 33
+  },
+  {
+   "filename": "thunderclap 6",
+   "frame": {
+    "x": 1800,
+    "y": 0,
+    "w": 300,
+    "h": 168
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 300,
+    "h": 168
+   },
+   "sourceSize": {
+    "w": 300,
+    "h": 168
+   },
+   "duration": 33
+  },
+  {
+   "filename": "thunderclap 7",
+   "frame": {
+    "x": 0,
+    "y": 168,
+    "w": 300,
+    "h": 168
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 300,
+    "h": 168
+   },
+   "sourceSize": {
+    "w": 300,
+    "h": 168
+   },
+   "duration": 33
+  },
+  {
+   "filename": "thunderclap 8",
+   "frame": {
+    "x": 300,
+    "y": 168,
+    "w": 300,
+    "h": 168
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 300,
+    "h": 168
+   },
+   "sourceSize": {
+    "w": 300,
+    "h": 168
+   },
+   "duration": 33
+  },
+  {
+   "filename": "thunderclap 9",
+   "frame": {
+    "x": 600,
+    "y": 168,
+    "w": 300,
+    "h": 168
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 300,
+    "h": 168
+   },
+   "sourceSize": {
+    "w": 300,
+    "h": 168
+   },
+   "duration": 33
+  },
+  {
+   "filename": "thunderclap 10",
+   "frame": {
+    "x": 900,
+    "y": 168,
+    "w": 300,
+    "h": 168
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 300,
+    "h": 168
+   },
+   "sourceSize": {
+    "w": 300,
+    "h": 168
+   },
+   "duration": 33
+  },
+  {
+   "filename": "thunderclap 11",
+   "frame": {
+    "x": 1200,
+    "y": 168,
+    "w": 300,
+    "h": 168
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 300,
+    "h": 168
+   },
+   "sourceSize": {
+    "w": 300,
+    "h": 168
+   },
+   "duration": 33
+  },
+  {
+   "filename": "thunderclap 12",
+   "frame": {
+    "x": 1500,
+    "y": 168,
+    "w": 300,
+    "h": 168
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 300,
+    "h": 168
+   },
+   "sourceSize": {
+    "w": 300,
+    "h": 168
+   },
+   "duration": 33
+  },
+  {
+   "filename": "thunderclap 13",
+   "frame": {
+    "x": 1800,
+    "y": 168,
+    "w": 300,
+    "h": 168
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 300,
+    "h": 168
+   },
+   "sourceSize": {
+    "w": 300,
+    "h": 168
+   },
+   "duration": 33
+  },
+  {
+   "filename": "thunderclap 14",
+   "frame": {
+    "x": 0,
+    "y": 336,
+    "w": 300,
+    "h": 168
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 300,
+    "h": 168
+   },
+   "sourceSize": {
+    "w": 300,
+    "h": 168
+   },
+   "duration": 33
+  },
+  {
+   "filename": "thunderclap 15",
+   "frame": {
+    "x": 300,
+    "y": 336,
+    "w": 300,
+    "h": 168
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 300,
+    "h": 168
+   },
+   "sourceSize": {
+    "w": 300,
+    "h": 168
+   },
+   "duration": 33
+  },
+  {
+   "filename": "thunderclap 16",
+   "frame": {
+    "x": 600,
+    "y": 336,
+    "w": 300,
+    "h": 168
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 300,
+    "h": 168
+   },
+   "sourceSize": {
+    "w": 300,
+    "h": 168
+   },
+   "duration": 33
+  },
+  {
+   "filename": "thunderclap 17",
+   "frame": {
+    "x": 900,
+    "y": 336,
+    "w": 300,
+    "h": 168
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 300,
+    "h": 168
+   },
+   "sourceSize": {
+    "w": 300,
+    "h": 168
+   },
+   "duration": 33
+  },
+  {
+   "filename": "thunderclap 18",
+   "frame": {
+    "x": 1200,
+    "y": 336,
+    "w": 300,
+    "h": 168
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 300,
+    "h": 168
+   },
+   "sourceSize": {
+    "w": 300,
+    "h": 168
+   },
+   "duration": 33
+  },
+  {
+   "filename": "thunderclap 19",
+   "frame": {
+    "x": 1500,
+    "y": 336,
+    "w": 300,
+    "h": 168
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 300,
+    "h": 168
+   },
+   "sourceSize": {
+    "w": 300,
+    "h": 168
+   },
+   "duration": 33
+  },
+  {
+   "filename": "thunderclap 20",
+   "frame": {
+    "x": 1800,
+    "y": 336,
+    "w": 300,
+    "h": 168
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 300,
+    "h": 168
+   },
+   "sourceSize": {
+    "w": 300,
+    "h": 168
+   },
+   "duration": 33
+  },
+  {
+   "filename": "thunderclap 21",
+   "frame": {
+    "x": 0,
+    "y": 504,
+    "w": 300,
+    "h": 168
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 300,
+    "h": 168
+   },
+   "sourceSize": {
+    "w": 300,
+    "h": 168
+   },
+   "duration": 33
+  },
+  {
+   "filename": "thunderclap 22",
+   "frame": {
+    "x": 300,
+    "y": 504,
+    "w": 300,
+    "h": 168
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 300,
+    "h": 168
+   },
+   "sourceSize": {
+    "w": 300,
+    "h": 168
+   },
+   "duration": 33
+  },
+  {
+   "filename": "thunderclap 23",
+   "frame": {
+    "x": 600,
+    "y": 504,
+    "w": 300,
+    "h": 168
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 300,
+    "h": 168
+   },
+   "sourceSize": {
+    "w": 300,
+    "h": 168
+   },
+   "duration": 33
+  },
+  {
+   "filename": "thunderclap 24",
+   "frame": {
+    "x": 900,
+    "y": 504,
+    "w": 300,
+    "h": 168
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 300,
+    "h": 168
+   },
+   "sourceSize": {
+    "w": 300,
+    "h": 168
+   },
+   "duration": 33
+  },
+  {
+   "filename": "thunderclap 25",
+   "frame": {
+    "x": 1200,
+    "y": 504,
+    "w": 300,
+    "h": 168
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 300,
+    "h": 168
+   },
+   "sourceSize": {
+    "w": 300,
+    "h": 168
+   },
+   "duration": 33
+  },
+  {
+   "filename": "thunderclap 26",
+   "frame": {
+    "x": 1500,
+    "y": 504,
+    "w": 300,
+    "h": 168
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 300,
+    "h": 168
+   },
+   "sourceSize": {
+    "w": 300,
+    "h": 168
+   },
+   "duration": 33
+  },
+  {
+   "filename": "thunderclap 27",
+   "frame": {
+    "x": 1800,
+    "y": 504,
+    "w": 300,
+    "h": 168
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 300,
+    "h": 168
+   },
+   "sourceSize": {
+    "w": 300,
+    "h": 168
+   },
+   "duration": 33
+  },
+  {
+   "filename": "thunderclap 28",
+   "frame": {
+    "x": 0,
+    "y": 672,
+    "w": 300,
+    "h": 168
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 300,
+    "h": 168
+   },
+   "sourceSize": {
+    "w": 300,
+    "h": 168
+   },
+   "duration": 33
+  },
+  {
+   "filename": "thunderclap 29",
+   "frame": {
+    "x": 300,
+    "y": 672,
+    "w": 300,
+    "h": 168
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 300,
+    "h": 168
+   },
+   "sourceSize": {
+    "w": 300,
+    "h": 168
+   },
+   "duration": 33
+  },
+  {
+   "filename": "thunderclap 30",
+   "frame": {
+    "x": 600,
+    "y": 672,
+    "w": 300,
+    "h": 168
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 300,
+    "h": 168
+   },
+   "sourceSize": {
+    "w": 300,
+    "h": 168
+   },
+   "duration": 33
+  },
+  {
+   "filename": "thunderclap 31",
+   "frame": {
+    "x": 900,
+    "y": 672,
+    "w": 300,
+    "h": 168
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 300,
+    "h": 168
+   },
+   "sourceSize": {
+    "w": 300,
+    "h": 168
+   },
+   "duration": 33
+  },
+  {
+   "filename": "thunderclap 32",
+   "frame": {
+    "x": 1200,
+    "y": 672,
+    "w": 300,
+    "h": 168
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 300,
+    "h": 168
+   },
+   "sourceSize": {
+    "w": 300,
+    "h": 168
+   },
+   "duration": 33
+  },
+  {
+   "filename": "thunderclap 33",
+   "frame": {
+    "x": 1500,
+    "y": 672,
+    "w": 300,
+    "h": 168
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 300,
+    "h": 168
+   },
+   "sourceSize": {
+    "w": 300,
+    "h": 168
+   },
+   "duration": 33
+  },
+  {
+   "filename": "thunderclap 34",
+   "frame": {
+    "x": 1800,
+    "y": 672,
+    "w": 300,
+    "h": 168
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 300,
+    "h": 168
+   },
+   "sourceSize": {
+    "w": 300,
+    "h": 168
+   },
+   "duration": 33
+  },
+  {
+   "filename": "thunderclap 35",
+   "frame": {
+    "x": 0,
+    "y": 840,
+    "w": 300,
+    "h": 168
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 300,
+    "h": 168
+   },
+   "sourceSize": {
+    "w": 300,
+    "h": 168
+   },
+   "duration": 33
+  },
+  {
+   "filename": "thunderclap 36",
+   "frame": {
+    "x": 300,
+    "y": 840,
+    "w": 300,
+    "h": 168
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 300,
+    "h": 168
+   },
+   "sourceSize": {
+    "w": 300,
+    "h": 168
+   },
+   "duration": 33
+  },
+  {
+   "filename": "thunderclap 37",
+   "frame": {
+    "x": 600,
+    "y": 840,
+    "w": 300,
+    "h": 168
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 300,
+    "h": 168
+   },
+   "sourceSize": {
+    "w": 300,
+    "h": 168
+   },
+   "duration": 33
+  },
+  {
+   "filename": "thunderclap 38",
+   "frame": {
+    "x": 900,
+    "y": 840,
+    "w": 300,
+    "h": 168
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 300,
+    "h": 168
+   },
+   "sourceSize": {
+    "w": 300,
+    "h": 168
+   },
+   "duration": 33
+  },
+  {
+   "filename": "thunderclap 39",
+   "frame": {
+    "x": 1200,
+    "y": 840,
+    "w": 300,
+    "h": 168
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 300,
+    "h": 168
+   },
+   "sourceSize": {
+    "w": 300,
+    "h": 168
+   },
+   "duration": 33
+  },
+  {
+   "filename": "thunderclap 40",
+   "frame": {
+    "x": 1500,
+    "y": 840,
+    "w": 300,
+    "h": 168
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 300,
+    "h": 168
+   },
+   "sourceSize": {
+    "w": 300,
+    "h": 168
+   },
+   "duration": 33
+  },
+  {
+   "filename": "thunderclap 41",
+   "frame": {
+    "x": 1800,
+    "y": 840,
+    "w": 300,
+    "h": 168
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 300,
+    "h": 168
+   },
+   "sourceSize": {
+    "w": 300,
+    "h": 168
+   },
+   "duration": 33
+  },
+  {
+   "filename": "thunderclap 42",
+   "frame": {
+    "x": 0,
+    "y": 1008,
+    "w": 300,
+    "h": 168
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 300,
+    "h": 168
+   },
+   "sourceSize": {
+    "w": 300,
+    "h": 168
+   },
+   "duration": 33
+  },
+  {
+   "filename": "thunderclap 43",
+   "frame": {
+    "x": 300,
+    "y": 1008,
+    "w": 300,
+    "h": 168
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 300,
+    "h": 168
+   },
+   "sourceSize": {
+    "w": 300,
+    "h": 168
+   },
+   "duration": 33
+  },
+  {
+   "filename": "thunderclap 44",
+   "frame": {
+    "x": 600,
+    "y": 1008,
+    "w": 300,
+    "h": 168
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 300,
+    "h": 168
+   },
+   "sourceSize": {
+    "w": 300,
+    "h": 168
+   },
+   "duration": 33
+  },
+  {
+   "filename": "thunderclap 45",
+   "frame": {
+    "x": 900,
+    "y": 1008,
+    "w": 300,
+    "h": 168
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 300,
+    "h": 168
+   },
+   "sourceSize": {
+    "w": 300,
+    "h": 168
+   },
+   "duration": 33
+  },
+  {
+   "filename": "thunderclap 46",
+   "frame": {
+    "x": 1200,
+    "y": 1008,
+    "w": 300,
+    "h": 168
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 300,
+    "h": 168
+   },
+   "sourceSize": {
+    "w": 300,
+    "h": 168
+   },
+   "duration": 33
+  },
+  {
+   "filename": "thunderclap 47",
+   "frame": {
+    "x": 1500,
+    "y": 1008,
+    "w": 300,
+    "h": 168
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 300,
+    "h": 168
+   },
+   "sourceSize": {
+    "w": 300,
+    "h": 168
+   },
+   "duration": 33
+  },
+  {
+   "filename": "thunderclap 48",
+   "frame": {
+    "x": 1800,
+    "y": 1008,
+    "w": 300,
+    "h": 168
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 300,
+    "h": 168
+   },
+   "sourceSize": {
+    "w": 300,
+    "h": 168
+   },
+   "duration": 33
+  },
+  {
+   "filename": "thunderclap 49",
+   "frame": {
+    "x": 0,
+    "y": 1176,
+    "w": 300,
+    "h": 168
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 300,
+    "h": 168
+   },
+   "sourceSize": {
+    "w": 300,
+    "h": 168
+   },
+   "duration": 33
+  },
+  {
+   "filename": "thunderclap 50",
+   "frame": {
+    "x": 300,
+    "y": 1176,
+    "w": 300,
+    "h": 168
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 300,
+    "h": 168
+   },
+   "sourceSize": {
+    "w": 300,
+    "h": 168
+   },
+   "duration": 33
+  },
+  {
+   "filename": "thunderclap 51",
+   "frame": {
+    "x": 600,
+    "y": 1176,
+    "w": 300,
+    "h": 168
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 300,
+    "h": 168
+   },
+   "sourceSize": {
+    "w": 300,
+    "h": 168
+   },
+   "duration": 33
+  },
+  {
+   "filename": "thunderclap 52",
+   "frame": {
+    "x": 900,
+    "y": 1176,
+    "w": 300,
+    "h": 168
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 300,
+    "h": 168
+   },
+   "sourceSize": {
+    "w": 300,
+    "h": 168
+   },
+   "duration": 33
+  },
+  {
+   "filename": "thunderclap 53",
+   "frame": {
+    "x": 1200,
+    "y": 1176,
+    "w": 300,
+    "h": 168
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 300,
+    "h": 168
+   },
+   "sourceSize": {
+    "w": 300,
+    "h": 168
+   },
+   "duration": 33
+  },
+  {
+   "filename": "thunderclap 54",
+   "frame": {
+    "x": 1500,
+    "y": 1176,
+    "w": 300,
+    "h": 168
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 300,
+    "h": 168
+   },
+   "sourceSize": {
+    "w": 300,
+    "h": 168
+   },
+   "duration": 33
+  },
+  {
+   "filename": "thunderclap 55",
+   "frame": {
+    "x": 1800,
+    "y": 1176,
+    "w": 300,
+    "h": 168
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 300,
+    "h": 168
+   },
+   "sourceSize": {
+    "w": 300,
+    "h": 168
+   },
+   "duration": 33
+  },
+  {
+   "filename": "thunderclap 56",
+   "frame": {
+    "x": 0,
+    "y": 1344,
+    "w": 300,
+    "h": 168
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 300,
+    "h": 168
+   },
+   "sourceSize": {
+    "w": 300,
+    "h": 168
+   },
+   "duration": 33
+  },
+  {
+   "filename": "thunderclap 57",
+   "frame": {
+    "x": 300,
+    "y": 1344,
+    "w": 300,
+    "h": 168
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 300,
+    "h": 168
+   },
+   "sourceSize": {
+    "w": 300,
+    "h": 168
+   },
+   "duration": 33
+  },
+  {
+   "filename": "thunderclap 58",
+   "frame": {
+    "x": 600,
+    "y": 1344,
+    "w": 300,
+    "h": 168
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 300,
+    "h": 168
+   },
+   "sourceSize": {
+    "w": 300,
+    "h": 168
+   },
+   "duration": 33
+  },
+  {
+   "filename": "thunderclap 59",
+   "frame": {
+    "x": 900,
+    "y": 1344,
+    "w": 300,
+    "h": 168
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 300,
+    "h": 168
+   },
+   "sourceSize": {
+    "w": 300,
+    "h": 168
+   },
+   "duration": 33
+  },
+  {
+   "filename": "thunderclap 60",
+   "frame": {
+    "x": 1200,
+    "y": 1344,
+    "w": 300,
+    "h": 168
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 300,
+    "h": 168
+   },
+   "sourceSize": {
+    "w": 300,
+    "h": 168
+   },
+   "duration": 33
+  },
+  {
+   "filename": "thunderclap 61",
+   "frame": {
+    "x": 1500,
+    "y": 1344,
+    "w": 300,
+    "h": 168
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 300,
+    "h": 168
+   },
+   "sourceSize": {
+    "w": 300,
+    "h": 168
+   },
+   "duration": 33
+  },
+  {
+   "filename": "thunderclap 62",
+   "frame": {
+    "x": 1800,
+    "y": 1344,
+    "w": 300,
+    "h": 168
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 300,
+    "h": 168
+   },
+   "sourceSize": {
+    "w": 300,
+    "h": 168
+   },
+   "duration": 33
+  },
+  {
+   "filename": "thunderclap 63",
+   "frame": {
+    "x": 0,
+    "y": 1512,
+    "w": 300,
+    "h": 168
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 300,
+    "h": 168
+   },
+   "sourceSize": {
+    "w": 300,
+    "h": 168
+   },
+   "duration": 33
+  },
+  {
+   "filename": "thunderclap 64",
+   "frame": {
+    "x": 300,
+    "y": 1512,
+    "w": 300,
+    "h": 168
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 300,
+    "h": 168
+   },
+   "sourceSize": {
+    "w": 300,
+    "h": 168
+   },
+   "duration": 33
+  },
+  {
+   "filename": "thunderclap 65",
+   "frame": {
+    "x": 600,
+    "y": 1512,
+    "w": 300,
+    "h": 168
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 300,
+    "h": 168
+   },
+   "sourceSize": {
+    "w": 300,
+    "h": 168
+   },
+   "duration": 33
+  },
+  {
+   "filename": "thunderclap 66",
+   "frame": {
+    "x": 900,
+    "y": 1512,
+    "w": 300,
+    "h": 168
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 300,
+    "h": 168
+   },
+   "sourceSize": {
+    "w": 300,
+    "h": 168
+   },
+   "duration": 33
+  },
+  {
+   "filename": "thunderclap 67",
+   "frame": {
+    "x": 1200,
+    "y": 1512,
+    "w": 300,
+    "h": 168
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 300,
+    "h": 168
+   },
+   "sourceSize": {
+    "w": 300,
+    "h": 168
+   },
+   "duration": 33
+  },
+  {
+   "filename": "thunderclap 68",
+   "frame": {
+    "x": 1500,
+    "y": 1512,
+    "w": 300,
+    "h": 168
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 300,
+    "h": 168
+   },
+   "sourceSize": {
+    "w": 300,
+    "h": 168
+   },
+   "duration": 33
+  },
+  {
+   "filename": "thunderclap 69",
+   "frame": {
+    "x": 1800,
+    "y": 1512,
+    "w": 300,
+    "h": 168
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 300,
+    "h": 168
+   },
+   "sourceSize": {
+    "w": 300,
+    "h": 168
+   },
+   "duration": 33
+  },
+  {
+   "filename": "thunderclap 70",
+   "frame": {
+    "x": 0,
+    "y": 1680,
+    "w": 300,
+    "h": 168
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 300,
+    "h": 168
+   },
+   "sourceSize": {
+    "w": 300,
+    "h": 168
+   },
+   "duration": 33
+  },
+  {
+   "filename": "thunderclap 71",
+   "frame": {
+    "x": 300,
+    "y": 1680,
+    "w": 300,
+    "h": 168
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 300,
+    "h": 168
+   },
+   "sourceSize": {
+    "w": 300,
+    "h": 168
+   },
+   "duration": 33
+  },
+  {
+   "filename": "thunderclap 72",
+   "frame": {
+    "x": 600,
+    "y": 1680,
+    "w": 300,
+    "h": 168
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 300,
+    "h": 168
+   },
+   "sourceSize": {
+    "w": 300,
+    "h": 168
+   },
+   "duration": 33
+  },
+  {
+   "filename": "thunderclap 73",
+   "frame": {
+    "x": 900,
+    "y": 1680,
+    "w": 300,
+    "h": 168
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 300,
+    "h": 168
+   },
+   "sourceSize": {
+    "w": 300,
+    "h": 168
+   },
+   "duration": 33
+  },
+  {
+   "filename": "thunderclap 74",
+   "frame": {
+    "x": 1200,
+    "y": 1680,
+    "w": 300,
+    "h": 168
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 300,
+    "h": 168
+   },
+   "sourceSize": {
+    "w": 300,
+    "h": 168
+   },
+   "duration": 33
+  },
+  {
+   "filename": "thunderclap 75",
+   "frame": {
+    "x": 1500,
+    "y": 1680,
+    "w": 300,
+    "h": 168
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 300,
+    "h": 168
+   },
+   "sourceSize": {
+    "w": 300,
+    "h": 168
+   },
+   "duration": 33
+  }
+ ],
+ "meta": {
+  "app": "https://github.com/patch-gg/pixelfx",
+  "version": "1",
+  "image": "thunderclap.png",
+  "format": "RGBA8888",
+  "size": {
+   "w": 2100,
+   "h": 1848
+  },
+  "scale": "1",
+  "frameTags": [
+   {
+    "name": "thunderclap",
+    "from": 0,
+    "to": 75,
+    "direction": "forward"
+   }
+  ],
+  "pixelfx": {
+   "id": "lightning/thunderclap",
+   "name": "Thunderclap",
+   "fps": 30,
+   "loop": false,
+   "frames": 76,
+   "frameSize": [
+    300,
+    168
+   ],
+   "pivot": [
+    150,
+    130
+   ],
+   "columns": 7,
+   "act": {
+    "windup": 0.46,
+    "recovery": 0,
+    "onBody": true,
+    "targets": [
+     104
+    ],
+    "hits": [
+     {
+      "t": 0.12,
+      "freeze": 0.13,
+      "shake": 0.3,
+      "amp": 3,
+      "push": 0
+     },
+     {
+      "t": 0.42,
+      "freeze": 0,
+      "shake": 0,
+      "amp": 0,
+      "push": 2,
+      "skin": "shock"
+     },
+     {
+      "t": 1.2,
+      "freeze": 0,
+      "shake": 0,
+      "amp": 0,
+      "push": 0,
+      "skin": null
+     }
+    ],
+    "poses": [
+     {
+      "t": -0.46,
+      "how": "smooth",
+      "pose": {
+       "crouch": 3,
+       "fx": 11,
+       "fy": -21,
+       "bx": 9,
+       "by": -21,
+       "ffx": 7,
+       "fbx": -7
+      }
+     },
+     {
+      "t": -0.18,
+      "how": "smooth",
+      "pose": {
+       "turn": 1.15,
+       "crouch": 5,
+       "lean": -1,
+       "fx": -15,
+       "fy": -33,
+       "bx": 15,
+       "by": -33,
+       "ffx": -7,
+       "fbx": 8
+      }
+     },
+     {
+      "t": 0.08,
+      "how": "smooth",
+      "pose": {
+       "turn": 1.15,
+       "crouch": 6,
+       "lean": -1,
+       "fx": -15,
+       "fy": -33,
+       "bx": 15,
+       "by": -33,
+       "ffx": -7,
+       "fbx": 8
+      }
+     },
+     {
+      "t": 0.12,
+      "how": "snap",
+      "pose": {
+       "turn": 1.15,
+       "y": -2,
+       "crouch": 0,
+       "fx": -1,
+       "fy": -45,
+       "bx": 1,
+       "by": -45,
+       "ffx": -3,
+       "ffy": -5,
+       "fbx": 4,
+       "fby": -5
+      }
+     },
+     {
+      "t": 0.55,
+      "how": "smooth",
+      "pose": {
+       "turn": 1.15,
+       "y": 0,
+       "crouch": 1,
+       "fx": -1,
+       "fy": -45,
+       "bx": 1,
+       "by": -45,
+       "ffx": -3,
+       "ffy": -4,
+       "fbx": 4,
+       "fby": -4
+      }
+     },
+     {
+      "t": 1.05,
+      "how": "smooth",
+      "pose": {
+       "turn": 1,
+       "crouch": 3,
+       "fx": -10,
+       "fy": -28,
+       "bx": 11,
+       "by": -28,
+       "ffx": -4,
+       "fbx": 5
+      }
+     },
+     {
+      "t": 1.7,
+      "how": "smooth",
+      "pose": {
+       "crouch": 3,
+       "fx": 11,
+       "fy": -21,
+       "bx": 9,
+       "by": -21,
+       "ffx": 7,
+       "fbx": -7
+      }
+     }
+    ]
+   }
+  }
+ }
+}

@@ -1,0 +1,3346 @@
+{
+ "frames": [
+  {
+   "filename": "bleeding 0",
+   "frame": {
+    "x": 0,
+    "y": 0,
+    "w": 72,
+    "h": 68
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 72,
+    "h": 68
+   },
+   "sourceSize": {
+    "w": 72,
+    "h": 68
+   },
+   "duration": 33
+  },
+  {
+   "filename": "bleeding 1",
+   "frame": {
+    "x": 72,
+    "y": 0,
+    "w": 72,
+    "h": 68
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 72,
+    "h": 68
+   },
+   "sourceSize": {
+    "w": 72,
+    "h": 68
+   },
+   "duration": 33
+  },
+  {
+   "filename": "bleeding 2",
+   "frame": {
+    "x": 144,
+    "y": 0,
+    "w": 72,
+    "h": 68
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 72,
+    "h": 68
+   },
+   "sourceSize": {
+    "w": 72,
+    "h": 68
+   },
+   "duration": 33
+  },
+  {
+   "filename": "bleeding 3",
+   "frame": {
+    "x": 216,
+    "y": 0,
+    "w": 72,
+    "h": 68
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 72,
+    "h": 68
+   },
+   "sourceSize": {
+    "w": 72,
+    "h": 68
+   },
+   "duration": 33
+  },
+  {
+   "filename": "bleeding 4",
+   "frame": {
+    "x": 288,
+    "y": 0,
+    "w": 72,
+    "h": 68
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 72,
+    "h": 68
+   },
+   "sourceSize": {
+    "w": 72,
+    "h": 68
+   },
+   "duration": 33
+  },
+  {
+   "filename": "bleeding 5",
+   "frame": {
+    "x": 360,
+    "y": 0,
+    "w": 72,
+    "h": 68
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 72,
+    "h": 68
+   },
+   "sourceSize": {
+    "w": 72,
+    "h": 68
+   },
+   "duration": 33
+  },
+  {
+   "filename": "bleeding 6",
+   "frame": {
+    "x": 432,
+    "y": 0,
+    "w": 72,
+    "h": 68
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 72,
+    "h": 68
+   },
+   "sourceSize": {
+    "w": 72,
+    "h": 68
+   },
+   "duration": 33
+  },
+  {
+   "filename": "bleeding 7",
+   "frame": {
+    "x": 504,
+    "y": 0,
+    "w": 72,
+    "h": 68
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 72,
+    "h": 68
+   },
+   "sourceSize": {
+    "w": 72,
+    "h": 68
+   },
+   "duration": 33
+  },
+  {
+   "filename": "bleeding 8",
+   "frame": {
+    "x": 576,
+    "y": 0,
+    "w": 72,
+    "h": 68
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 72,
+    "h": 68
+   },
+   "sourceSize": {
+    "w": 72,
+    "h": 68
+   },
+   "duration": 33
+  },
+  {
+   "filename": "bleeding 9",
+   "frame": {
+    "x": 648,
+    "y": 0,
+    "w": 72,
+    "h": 68
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 72,
+    "h": 68
+   },
+   "sourceSize": {
+    "w": 72,
+    "h": 68
+   },
+   "duration": 33
+  },
+  {
+   "filename": "bleeding 10",
+   "frame": {
+    "x": 720,
+    "y": 0,
+    "w": 72,
+    "h": 68
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 72,
+    "h": 68
+   },
+   "sourceSize": {
+    "w": 72,
+    "h": 68
+   },
+   "duration": 33
+  },
+  {
+   "filename": "bleeding 11",
+   "frame": {
+    "x": 792,
+    "y": 0,
+    "w": 72,
+    "h": 68
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 72,
+    "h": 68
+   },
+   "sourceSize": {
+    "w": 72,
+    "h": 68
+   },
+   "duration": 33
+  },
+  {
+   "filename": "bleeding 12",
+   "frame": {
+    "x": 0,
+    "y": 68,
+    "w": 72,
+    "h": 68
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 72,
+    "h": 68
+   },
+   "sourceSize": {
+    "w": 72,
+    "h": 68
+   },
+   "duration": 33
+  },
+  {
+   "filename": "bleeding 13",
+   "frame": {
+    "x": 72,
+    "y": 68,
+    "w": 72,
+    "h": 68
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 72,
+    "h": 68
+   },
+   "sourceSize": {
+    "w": 72,
+    "h": 68
+   },
+   "duration": 33
+  },
+  {
+   "filename": "bleeding 14",
+   "frame": {
+    "x": 144,
+    "y": 68,
+    "w": 72,
+    "h": 68
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 72,
+    "h": 68
+   },
+   "sourceSize": {
+    "w": 72,
+    "h": 68
+   },
+   "duration": 33
+  },
+  {
+   "filename": "bleeding 15",
+   "frame": {
+    "x": 216,
+    "y": 68,
+    "w": 72,
+    "h": 68
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 72,
+    "h": 68
+   },
+   "sourceSize": {
+    "w": 72,
+    "h": 68
+   },
+   "duration": 33
+  },
+  {
+   "filename": "bleeding 16",
+   "frame": {
+    "x": 288,
+    "y": 68,
+    "w": 72,
+    "h": 68
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 72,
+    "h": 68
+   },
+   "sourceSize": {
+    "w": 72,
+    "h": 68
+   },
+   "duration": 33
+  },
+  {
+   "filename": "bleeding 17",
+   "frame": {
+    "x": 360,
+    "y": 68,
+    "w": 72,
+    "h": 68
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 72,
+    "h": 68
+   },
+   "sourceSize": {
+    "w": 72,
+    "h": 68
+   },
+   "duration": 33
+  },
+  {
+   "filename": "bleeding 18",
+   "frame": {
+    "x": 432,
+    "y": 68,
+    "w": 72,
+    "h": 68
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 72,
+    "h": 68
+   },
+   "sourceSize": {
+    "w": 72,
+    "h": 68
+   },
+   "duration": 33
+  },
+  {
+   "filename": "bleeding 19",
+   "frame": {
+    "x": 504,
+    "y": 68,
+    "w": 72,
+    "h": 68
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 72,
+    "h": 68
+   },
+   "sourceSize": {
+    "w": 72,
+    "h": 68
+   },
+   "duration": 33
+  },
+  {
+   "filename": "bleeding 20",
+   "frame": {
+    "x": 576,
+    "y": 68,
+    "w": 72,
+    "h": 68
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 72,
+    "h": 68
+   },
+   "sourceSize": {
+    "w": 72,
+    "h": 68
+   },
+   "duration": 33
+  },
+  {
+   "filename": "bleeding 21",
+   "frame": {
+    "x": 648,
+    "y": 68,
+    "w": 72,
+    "h": 68
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 72,
+    "h": 68
+   },
+   "sourceSize": {
+    "w": 72,
+    "h": 68
+   },
+   "duration": 33
+  },
+  {
+   "filename": "bleeding 22",
+   "frame": {
+    "x": 720,
+    "y": 68,
+    "w": 72,
+    "h": 68
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 72,
+    "h": 68
+   },
+   "sourceSize": {
+    "w": 72,
+    "h": 68
+   },
+   "duration": 33
+  },
+  {
+   "filename": "bleeding 23",
+   "frame": {
+    "x": 792,
+    "y": 68,
+    "w": 72,
+    "h": 68
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 72,
+    "h": 68
+   },
+   "sourceSize": {
+    "w": 72,
+    "h": 68
+   },
+   "duration": 33
+  },
+  {
+   "filename": "bleeding 24",
+   "frame": {
+    "x": 0,
+    "y": 136,
+    "w": 72,
+    "h": 68
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 72,
+    "h": 68
+   },
+   "sourceSize": {
+    "w": 72,
+    "h": 68
+   },
+   "duration": 33
+  },
+  {
+   "filename": "bleeding 25",
+   "frame": {
+    "x": 72,
+    "y": 136,
+    "w": 72,
+    "h": 68
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 72,
+    "h": 68
+   },
+   "sourceSize": {
+    "w": 72,
+    "h": 68
+   },
+   "duration": 33
+  },
+  {
+   "filename": "bleeding 26",
+   "frame": {
+    "x": 144,
+    "y": 136,
+    "w": 72,
+    "h": 68
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 72,
+    "h": 68
+   },
+   "sourceSize": {
+    "w": 72,
+    "h": 68
+   },
+   "duration": 33
+  },
+  {
+   "filename": "bleeding 27",
+   "frame": {
+    "x": 216,
+    "y": 136,
+    "w": 72,
+    "h": 68
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 72,
+    "h": 68
+   },
+   "sourceSize": {
+    "w": 72,
+    "h": 68
+   },
+   "duration": 33
+  },
+  {
+   "filename": "bleeding 28",
+   "frame": {
+    "x": 288,
+    "y": 136,
+    "w": 72,
+    "h": 68
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 72,
+    "h": 68
+   },
+   "sourceSize": {
+    "w": 72,
+    "h": 68
+   },
+   "duration": 33
+  },
+  {
+   "filename": "bleeding 29",
+   "frame": {
+    "x": 360,
+    "y": 136,
+    "w": 72,
+    "h": 68
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 72,
+    "h": 68
+   },
+   "sourceSize": {
+    "w": 72,
+    "h": 68
+   },
+   "duration": 33
+  },
+  {
+   "filename": "bleeding 30",
+   "frame": {
+    "x": 432,
+    "y": 136,
+    "w": 72,
+    "h": 68
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 72,
+    "h": 68
+   },
+   "sourceSize": {
+    "w": 72,
+    "h": 68
+   },
+   "duration": 33
+  },
+  {
+   "filename": "bleeding 31",
+   "frame": {
+    "x": 504,
+    "y": 136,
+    "w": 72,
+    "h": 68
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 72,
+    "h": 68
+   },
+   "sourceSize": {
+    "w": 72,
+    "h": 68
+   },
+   "duration": 33
+  },
+  {
+   "filename": "bleeding 32",
+   "frame": {
+    "x": 576,
+    "y": 136,
+    "w": 72,
+    "h": 68
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 72,
+    "h": 68
+   },
+   "sourceSize": {
+    "w": 72,
+    "h": 68
+   },
+   "duration": 33
+  },
+  {
+   "filename": "bleeding 33",
+   "frame": {
+    "x": 648,
+    "y": 136,
+    "w": 72,
+    "h": 68
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 72,
+    "h": 68
+   },
+   "sourceSize": {
+    "w": 72,
+    "h": 68
+   },
+   "duration": 33
+  },
+  {
+   "filename": "bleeding 34",
+   "frame": {
+    "x": 720,
+    "y": 136,
+    "w": 72,
+    "h": 68
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 72,
+    "h": 68
+   },
+   "sourceSize": {
+    "w": 72,
+    "h": 68
+   },
+   "duration": 33
+  },
+  {
+   "filename": "bleeding 35",
+   "frame": {
+    "x": 792,
+    "y": 136,
+    "w": 72,
+    "h": 68
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 72,
+    "h": 68
+   },
+   "sourceSize": {
+    "w": 72,
+    "h": 68
+   },
+   "duration": 33
+  },
+  {
+   "filename": "bleeding 36",
+   "frame": {
+    "x": 0,
+    "y": 204,
+    "w": 72,
+    "h": 68
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 72,
+    "h": 68
+   },
+   "sourceSize": {
+    "w": 72,
+    "h": 68
+   },
+   "duration": 33
+  },
+  {
+   "filename": "bleeding 37",
+   "frame": {
+    "x": 72,
+    "y": 204,
+    "w": 72,
+    "h": 68
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 72,
+    "h": 68
+   },
+   "sourceSize": {
+    "w": 72,
+    "h": 68
+   },
+   "duration": 33
+  },
+  {
+   "filename": "bleeding 38",
+   "frame": {
+    "x": 144,
+    "y": 204,
+    "w": 72,
+    "h": 68
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 72,
+    "h": 68
+   },
+   "sourceSize": {
+    "w": 72,
+    "h": 68
+   },
+   "duration": 33
+  },
+  {
+   "filename": "bleeding 39",
+   "frame": {
+    "x": 216,
+    "y": 204,
+    "w": 72,
+    "h": 68
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 72,
+    "h": 68
+   },
+   "sourceSize": {
+    "w": 72,
+    "h": 68
+   },
+   "duration": 33
+  },
+  {
+   "filename": "bleeding 40",
+   "frame": {
+    "x": 288,
+    "y": 204,
+    "w": 72,
+    "h": 68
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 72,
+    "h": 68
+   },
+   "sourceSize": {
+    "w": 72,
+    "h": 68
+   },
+   "duration": 33
+  },
+  {
+   "filename": "bleeding 41",
+   "frame": {
+    "x": 360,
+    "y": 204,
+    "w": 72,
+    "h": 68
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 72,
+    "h": 68
+   },
+   "sourceSize": {
+    "w": 72,
+    "h": 68
+   },
+   "duration": 33
+  },
+  {
+   "filename": "bleeding 42",
+   "frame": {
+    "x": 432,
+    "y": 204,
+    "w": 72,
+    "h": 68
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 72,
+    "h": 68
+   },
+   "sourceSize": {
+    "w": 72,
+    "h": 68
+   },
+   "duration": 33
+  },
+  {
+   "filename": "bleeding 43",
+   "frame": {
+    "x": 504,
+    "y": 204,
+    "w": 72,
+    "h": 68
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 72,
+    "h": 68
+   },
+   "sourceSize": {
+    "w": 72,
+    "h": 68
+   },
+   "duration": 33
+  },
+  {
+   "filename": "bleeding 44",
+   "frame": {
+    "x": 576,
+    "y": 204,
+    "w": 72,
+    "h": 68
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 72,
+    "h": 68
+   },
+   "sourceSize": {
+    "w": 72,
+    "h": 68
+   },
+   "duration": 33
+  },
+  {
+   "filename": "bleeding 45",
+   "frame": {
+    "x": 648,
+    "y": 204,
+    "w": 72,
+    "h": 68
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 72,
+    "h": 68
+   },
+   "sourceSize": {
+    "w": 72,
+    "h": 68
+   },
+   "duration": 33
+  },
+  {
+   "filename": "bleeding 46",
+   "frame": {
+    "x": 720,
+    "y": 204,
+    "w": 72,
+    "h": 68
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 72,
+    "h": 68
+   },
+   "sourceSize": {
+    "w": 72,
+    "h": 68
+   },
+   "duration": 33
+  },
+  {
+   "filename": "bleeding 47",
+   "frame": {
+    "x": 792,
+    "y": 204,
+    "w": 72,
+    "h": 68
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 72,
+    "h": 68
+   },
+   "sourceSize": {
+    "w": 72,
+    "h": 68
+   },
+   "duration": 33
+  },
+  {
+   "filename": "bleeding 48",
+   "frame": {
+    "x": 0,
+    "y": 272,
+    "w": 72,
+    "h": 68
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 72,
+    "h": 68
+   },
+   "sourceSize": {
+    "w": 72,
+    "h": 68
+   },
+   "duration": 33
+  },
+  {
+   "filename": "bleeding 49",
+   "frame": {
+    "x": 72,
+    "y": 272,
+    "w": 72,
+    "h": 68
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 72,
+    "h": 68
+   },
+   "sourceSize": {
+    "w": 72,
+    "h": 68
+   },
+   "duration": 33
+  },
+  {
+   "filename": "bleeding 50",
+   "frame": {
+    "x": 144,
+    "y": 272,
+    "w": 72,
+    "h": 68
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 72,
+    "h": 68
+   },
+   "sourceSize": {
+    "w": 72,
+    "h": 68
+   },
+   "duration": 33
+  },
+  {
+   "filename": "bleeding 51",
+   "frame": {
+    "x": 216,
+    "y": 272,
+    "w": 72,
+    "h": 68
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 72,
+    "h": 68
+   },
+   "sourceSize": {
+    "w": 72,
+    "h": 68
+   },
+   "duration": 33
+  },
+  {
+   "filename": "bleeding 52",
+   "frame": {
+    "x": 288,
+    "y": 272,
+    "w": 72,
+    "h": 68
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 72,
+    "h": 68
+   },
+   "sourceSize": {
+    "w": 72,
+    "h": 68
+   },
+   "duration": 33
+  },
+  {
+   "filename": "bleeding 53",
+   "frame": {
+    "x": 360,
+    "y": 272,
+    "w": 72,
+    "h": 68
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 72,
+    "h": 68
+   },
+   "sourceSize": {
+    "w": 72,
+    "h": 68
+   },
+   "duration": 33
+  },
+  {
+   "filename": "bleeding 54",
+   "frame": {
+    "x": 432,
+    "y": 272,
+    "w": 72,
+    "h": 68
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 72,
+    "h": 68
+   },
+   "sourceSize": {
+    "w": 72,
+    "h": 68
+   },
+   "duration": 33
+  },
+  {
+   "filename": "bleeding 55",
+   "frame": {
+    "x": 504,
+    "y": 272,
+    "w": 72,
+    "h": 68
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 72,
+    "h": 68
+   },
+   "sourceSize": {
+    "w": 72,
+    "h": 68
+   },
+   "duration": 33
+  },
+  {
+   "filename": "bleeding 56",
+   "frame": {
+    "x": 576,
+    "y": 272,
+    "w": 72,
+    "h": 68
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 72,
+    "h": 68
+   },
+   "sourceSize": {
+    "w": 72,
+    "h": 68
+   },
+   "duration": 33
+  },
+  {
+   "filename": "bleeding 57",
+   "frame": {
+    "x": 648,
+    "y": 272,
+    "w": 72,
+    "h": 68
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 72,
+    "h": 68
+   },
+   "sourceSize": {
+    "w": 72,
+    "h": 68
+   },
+   "duration": 33
+  },
+  {
+   "filename": "bleeding 58",
+   "frame": {
+    "x": 720,
+    "y": 272,
+    "w": 72,
+    "h": 68
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 72,
+    "h": 68
+   },
+   "sourceSize": {
+    "w": 72,
+    "h": 68
+   },
+   "duration": 33
+  },
+  {
+   "filename": "bleeding 59",
+   "frame": {
+    "x": 792,
+    "y": 272,
+    "w": 72,
+    "h": 68
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 72,
+    "h": 68
+   },
+   "sourceSize": {
+    "w": 72,
+    "h": 68
+   },
+   "duration": 33
+  },
+  {
+   "filename": "bleeding 60",
+   "frame": {
+    "x": 0,
+    "y": 340,
+    "w": 72,
+    "h": 68
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 72,
+    "h": 68
+   },
+   "sourceSize": {
+    "w": 72,
+    "h": 68
+   },
+   "duration": 33
+  },
+  {
+   "filename": "bleeding 61",
+   "frame": {
+    "x": 72,
+    "y": 340,
+    "w": 72,
+    "h": 68
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 72,
+    "h": 68
+   },
+   "sourceSize": {
+    "w": 72,
+    "h": 68
+   },
+   "duration": 33
+  },
+  {
+   "filename": "bleeding 62",
+   "frame": {
+    "x": 144,
+    "y": 340,
+    "w": 72,
+    "h": 68
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 72,
+    "h": 68
+   },
+   "sourceSize": {
+    "w": 72,
+    "h": 68
+   },
+   "duration": 33
+  },
+  {
+   "filename": "bleeding 63",
+   "frame": {
+    "x": 216,
+    "y": 340,
+    "w": 72,
+    "h": 68
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 72,
+    "h": 68
+   },
+   "sourceSize": {
+    "w": 72,
+    "h": 68
+   },
+   "duration": 33
+  },
+  {
+   "filename": "bleeding 64",
+   "frame": {
+    "x": 288,
+    "y": 340,
+    "w": 72,
+    "h": 68
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 72,
+    "h": 68
+   },
+   "sourceSize": {
+    "w": 72,
+    "h": 68
+   },
+   "duration": 33
+  },
+  {
+   "filename": "bleeding 65",
+   "frame": {
+    "x": 360,
+    "y": 340,
+    "w": 72,
+    "h": 68
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 72,
+    "h": 68
+   },
+   "sourceSize": {
+    "w": 72,
+    "h": 68
+   },
+   "duration": 33
+  },
+  {
+   "filename": "bleeding 66",
+   "frame": {
+    "x": 432,
+    "y": 340,
+    "w": 72,
+    "h": 68
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 72,
+    "h": 68
+   },
+   "sourceSize": {
+    "w": 72,
+    "h": 68
+   },
+   "duration": 33
+  },
+  {
+   "filename": "bleeding 67",
+   "frame": {
+    "x": 504,
+    "y": 340,
+    "w": 72,
+    "h": 68
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 72,
+    "h": 68
+   },
+   "sourceSize": {
+    "w": 72,
+    "h": 68
+   },
+   "duration": 33
+  },
+  {
+   "filename": "bleeding 68",
+   "frame": {
+    "x": 576,
+    "y": 340,
+    "w": 72,
+    "h": 68
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 72,
+    "h": 68
+   },
+   "sourceSize": {
+    "w": 72,
+    "h": 68
+   },
+   "duration": 33
+  },
+  {
+   "filename": "bleeding 69",
+   "frame": {
+    "x": 648,
+    "y": 340,
+    "w": 72,
+    "h": 68
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 72,
+    "h": 68
+   },
+   "sourceSize": {
+    "w": 72,
+    "h": 68
+   },
+   "duration": 33
+  },
+  {
+   "filename": "bleeding 70",
+   "frame": {
+    "x": 720,
+    "y": 340,
+    "w": 72,
+    "h": 68
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 72,
+    "h": 68
+   },
+   "sourceSize": {
+    "w": 72,
+    "h": 68
+   },
+   "duration": 33
+  },
+  {
+   "filename": "bleeding 71",
+   "frame": {
+    "x": 792,
+    "y": 340,
+    "w": 72,
+    "h": 68
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 72,
+    "h": 68
+   },
+   "sourceSize": {
+    "w": 72,
+    "h": 68
+   },
+   "duration": 33
+  },
+  {
+   "filename": "bleeding 72",
+   "frame": {
+    "x": 0,
+    "y": 408,
+    "w": 72,
+    "h": 68
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 72,
+    "h": 68
+   },
+   "sourceSize": {
+    "w": 72,
+    "h": 68
+   },
+   "duration": 33
+  },
+  {
+   "filename": "bleeding 73",
+   "frame": {
+    "x": 72,
+    "y": 408,
+    "w": 72,
+    "h": 68
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 72,
+    "h": 68
+   },
+   "sourceSize": {
+    "w": 72,
+    "h": 68
+   },
+   "duration": 33
+  },
+  {
+   "filename": "bleeding 74",
+   "frame": {
+    "x": 144,
+    "y": 408,
+    "w": 72,
+    "h": 68
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 72,
+    "h": 68
+   },
+   "sourceSize": {
+    "w": 72,
+    "h": 68
+   },
+   "duration": 33
+  },
+  {
+   "filename": "bleeding 75",
+   "frame": {
+    "x": 216,
+    "y": 408,
+    "w": 72,
+    "h": 68
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 72,
+    "h": 68
+   },
+   "sourceSize": {
+    "w": 72,
+    "h": 68
+   },
+   "duration": 33
+  },
+  {
+   "filename": "bleeding 76",
+   "frame": {
+    "x": 288,
+    "y": 408,
+    "w": 72,
+    "h": 68
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 72,
+    "h": 68
+   },
+   "sourceSize": {
+    "w": 72,
+    "h": 68
+   },
+   "duration": 33
+  },
+  {
+   "filename": "bleeding 77",
+   "frame": {
+    "x": 360,
+    "y": 408,
+    "w": 72,
+    "h": 68
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 72,
+    "h": 68
+   },
+   "sourceSize": {
+    "w": 72,
+    "h": 68
+   },
+   "duration": 33
+  },
+  {
+   "filename": "bleeding 78",
+   "frame": {
+    "x": 432,
+    "y": 408,
+    "w": 72,
+    "h": 68
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 72,
+    "h": 68
+   },
+   "sourceSize": {
+    "w": 72,
+    "h": 68
+   },
+   "duration": 33
+  },
+  {
+   "filename": "bleeding 79",
+   "frame": {
+    "x": 504,
+    "y": 408,
+    "w": 72,
+    "h": 68
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 72,
+    "h": 68
+   },
+   "sourceSize": {
+    "w": 72,
+    "h": 68
+   },
+   "duration": 33
+  },
+  {
+   "filename": "bleeding 80",
+   "frame": {
+    "x": 576,
+    "y": 408,
+    "w": 72,
+    "h": 68
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 72,
+    "h": 68
+   },
+   "sourceSize": {
+    "w": 72,
+    "h": 68
+   },
+   "duration": 33
+  },
+  {
+   "filename": "bleeding 81",
+   "frame": {
+    "x": 648,
+    "y": 408,
+    "w": 72,
+    "h": 68
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 72,
+    "h": 68
+   },
+   "sourceSize": {
+    "w": 72,
+    "h": 68
+   },
+   "duration": 33
+  },
+  {
+   "filename": "bleeding 82",
+   "frame": {
+    "x": 720,
+    "y": 408,
+    "w": 72,
+    "h": 68
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 72,
+    "h": 68
+   },
+   "sourceSize": {
+    "w": 72,
+    "h": 68
+   },
+   "duration": 33
+  },
+  {
+   "filename": "bleeding 83",
+   "frame": {
+    "x": 792,
+    "y": 408,
+    "w": 72,
+    "h": 68
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 72,
+    "h": 68
+   },
+   "sourceSize": {
+    "w": 72,
+    "h": 68
+   },
+   "duration": 33
+  },
+  {
+   "filename": "bleeding 84",
+   "frame": {
+    "x": 0,
+    "y": 476,
+    "w": 72,
+    "h": 68
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 72,
+    "h": 68
+   },
+   "sourceSize": {
+    "w": 72,
+    "h": 68
+   },
+   "duration": 33
+  },
+  {
+   "filename": "bleeding 85",
+   "frame": {
+    "x": 72,
+    "y": 476,
+    "w": 72,
+    "h": 68
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 72,
+    "h": 68
+   },
+   "sourceSize": {
+    "w": 72,
+    "h": 68
+   },
+   "duration": 33
+  },
+  {
+   "filename": "bleeding 86",
+   "frame": {
+    "x": 144,
+    "y": 476,
+    "w": 72,
+    "h": 68
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 72,
+    "h": 68
+   },
+   "sourceSize": {
+    "w": 72,
+    "h": 68
+   },
+   "duration": 33
+  },
+  {
+   "filename": "bleeding 87",
+   "frame": {
+    "x": 216,
+    "y": 476,
+    "w": 72,
+    "h": 68
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 72,
+    "h": 68
+   },
+   "sourceSize": {
+    "w": 72,
+    "h": 68
+   },
+   "duration": 33
+  },
+  {
+   "filename": "bleeding 88",
+   "frame": {
+    "x": 288,
+    "y": 476,
+    "w": 72,
+    "h": 68
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 72,
+    "h": 68
+   },
+   "sourceSize": {
+    "w": 72,
+    "h": 68
+   },
+   "duration": 33
+  },
+  {
+   "filename": "bleeding 89",
+   "frame": {
+    "x": 360,
+    "y": 476,
+    "w": 72,
+    "h": 68
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 72,
+    "h": 68
+   },
+   "sourceSize": {
+    "w": 72,
+    "h": 68
+   },
+   "duration": 33
+  },
+  {
+   "filename": "bleeding 90",
+   "frame": {
+    "x": 432,
+    "y": 476,
+    "w": 72,
+    "h": 68
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 72,
+    "h": 68
+   },
+   "sourceSize": {
+    "w": 72,
+    "h": 68
+   },
+   "duration": 33
+  },
+  {
+   "filename": "bleeding 91",
+   "frame": {
+    "x": 504,
+    "y": 476,
+    "w": 72,
+    "h": 68
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 72,
+    "h": 68
+   },
+   "sourceSize": {
+    "w": 72,
+    "h": 68
+   },
+   "duration": 33
+  },
+  {
+   "filename": "bleeding 92",
+   "frame": {
+    "x": 576,
+    "y": 476,
+    "w": 72,
+    "h": 68
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 72,
+    "h": 68
+   },
+   "sourceSize": {
+    "w": 72,
+    "h": 68
+   },
+   "duration": 33
+  },
+  {
+   "filename": "bleeding 93",
+   "frame": {
+    "x": 648,
+    "y": 476,
+    "w": 72,
+    "h": 68
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 72,
+    "h": 68
+   },
+   "sourceSize": {
+    "w": 72,
+    "h": 68
+   },
+   "duration": 33
+  },
+  {
+   "filename": "bleeding 94",
+   "frame": {
+    "x": 720,
+    "y": 476,
+    "w": 72,
+    "h": 68
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 72,
+    "h": 68
+   },
+   "sourceSize": {
+    "w": 72,
+    "h": 68
+   },
+   "duration": 33
+  },
+  {
+   "filename": "bleeding 95",
+   "frame": {
+    "x": 792,
+    "y": 476,
+    "w": 72,
+    "h": 68
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 72,
+    "h": 68
+   },
+   "sourceSize": {
+    "w": 72,
+    "h": 68
+   },
+   "duration": 33
+  },
+  {
+   "filename": "bleeding 96",
+   "frame": {
+    "x": 0,
+    "y": 544,
+    "w": 72,
+    "h": 68
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 72,
+    "h": 68
+   },
+   "sourceSize": {
+    "w": 72,
+    "h": 68
+   },
+   "duration": 33
+  },
+  {
+   "filename": "bleeding 97",
+   "frame": {
+    "x": 72,
+    "y": 544,
+    "w": 72,
+    "h": 68
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 72,
+    "h": 68
+   },
+   "sourceSize": {
+    "w": 72,
+    "h": 68
+   },
+   "duration": 33
+  },
+  {
+   "filename": "bleeding 98",
+   "frame": {
+    "x": 144,
+    "y": 544,
+    "w": 72,
+    "h": 68
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 72,
+    "h": 68
+   },
+   "sourceSize": {
+    "w": 72,
+    "h": 68
+   },
+   "duration": 33
+  },
+  {
+   "filename": "bleeding 99",
+   "frame": {
+    "x": 216,
+    "y": 544,
+    "w": 72,
+    "h": 68
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 72,
+    "h": 68
+   },
+   "sourceSize": {
+    "w": 72,
+    "h": 68
+   },
+   "duration": 33
+  },
+  {
+   "filename": "bleeding 100",
+   "frame": {
+    "x": 288,
+    "y": 544,
+    "w": 72,
+    "h": 68
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 72,
+    "h": 68
+   },
+   "sourceSize": {
+    "w": 72,
+    "h": 68
+   },
+   "duration": 33
+  },
+  {
+   "filename": "bleeding 101",
+   "frame": {
+    "x": 360,
+    "y": 544,
+    "w": 72,
+    "h": 68
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 72,
+    "h": 68
+   },
+   "sourceSize": {
+    "w": 72,
+    "h": 68
+   },
+   "duration": 33
+  },
+  {
+   "filename": "bleeding 102",
+   "frame": {
+    "x": 432,
+    "y": 544,
+    "w": 72,
+    "h": 68
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 72,
+    "h": 68
+   },
+   "sourceSize": {
+    "w": 72,
+    "h": 68
+   },
+   "duration": 33
+  },
+  {
+   "filename": "bleeding 103",
+   "frame": {
+    "x": 504,
+    "y": 544,
+    "w": 72,
+    "h": 68
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 72,
+    "h": 68
+   },
+   "sourceSize": {
+    "w": 72,
+    "h": 68
+   },
+   "duration": 33
+  },
+  {
+   "filename": "bleeding 104",
+   "frame": {
+    "x": 576,
+    "y": 544,
+    "w": 72,
+    "h": 68
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 72,
+    "h": 68
+   },
+   "sourceSize": {
+    "w": 72,
+    "h": 68
+   },
+   "duration": 33
+  },
+  {
+   "filename": "bleeding 105",
+   "frame": {
+    "x": 648,
+    "y": 544,
+    "w": 72,
+    "h": 68
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 72,
+    "h": 68
+   },
+   "sourceSize": {
+    "w": 72,
+    "h": 68
+   },
+   "duration": 33
+  },
+  {
+   "filename": "bleeding 106",
+   "frame": {
+    "x": 720,
+    "y": 544,
+    "w": 72,
+    "h": 68
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 72,
+    "h": 68
+   },
+   "sourceSize": {
+    "w": 72,
+    "h": 68
+   },
+   "duration": 33
+  },
+  {
+   "filename": "bleeding 107",
+   "frame": {
+    "x": 792,
+    "y": 544,
+    "w": 72,
+    "h": 68
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 72,
+    "h": 68
+   },
+   "sourceSize": {
+    "w": 72,
+    "h": 68
+   },
+   "duration": 33
+  },
+  {
+   "filename": "bleeding 108",
+   "frame": {
+    "x": 0,
+    "y": 612,
+    "w": 72,
+    "h": 68
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 72,
+    "h": 68
+   },
+   "sourceSize": {
+    "w": 72,
+    "h": 68
+   },
+   "duration": 33
+  },
+  {
+   "filename": "bleeding 109",
+   "frame": {
+    "x": 72,
+    "y": 612,
+    "w": 72,
+    "h": 68
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 72,
+    "h": 68
+   },
+   "sourceSize": {
+    "w": 72,
+    "h": 68
+   },
+   "duration": 33
+  },
+  {
+   "filename": "bleeding 110",
+   "frame": {
+    "x": 144,
+    "y": 612,
+    "w": 72,
+    "h": 68
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 72,
+    "h": 68
+   },
+   "sourceSize": {
+    "w": 72,
+    "h": 68
+   },
+   "duration": 33
+  },
+  {
+   "filename": "bleeding 111",
+   "frame": {
+    "x": 216,
+    "y": 612,
+    "w": 72,
+    "h": 68
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 72,
+    "h": 68
+   },
+   "sourceSize": {
+    "w": 72,
+    "h": 68
+   },
+   "duration": 33
+  },
+  {
+   "filename": "bleeding 112",
+   "frame": {
+    "x": 288,
+    "y": 612,
+    "w": 72,
+    "h": 68
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 72,
+    "h": 68
+   },
+   "sourceSize": {
+    "w": 72,
+    "h": 68
+   },
+   "duration": 33
+  },
+  {
+   "filename": "bleeding 113",
+   "frame": {
+    "x": 360,
+    "y": 612,
+    "w": 72,
+    "h": 68
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 72,
+    "h": 68
+   },
+   "sourceSize": {
+    "w": 72,
+    "h": 68
+   },
+   "duration": 33
+  },
+  {
+   "filename": "bleeding 114",
+   "frame": {
+    "x": 432,
+    "y": 612,
+    "w": 72,
+    "h": 68
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 72,
+    "h": 68
+   },
+   "sourceSize": {
+    "w": 72,
+    "h": 68
+   },
+   "duration": 33
+  },
+  {
+   "filename": "bleeding 115",
+   "frame": {
+    "x": 504,
+    "y": 612,
+    "w": 72,
+    "h": 68
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 72,
+    "h": 68
+   },
+   "sourceSize": {
+    "w": 72,
+    "h": 68
+   },
+   "duration": 33
+  },
+  {
+   "filename": "bleeding 116",
+   "frame": {
+    "x": 576,
+    "y": 612,
+    "w": 72,
+    "h": 68
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 72,
+    "h": 68
+   },
+   "sourceSize": {
+    "w": 72,
+    "h": 68
+   },
+   "duration": 33
+  },
+  {
+   "filename": "bleeding 117",
+   "frame": {
+    "x": 648,
+    "y": 612,
+    "w": 72,
+    "h": 68
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 72,
+    "h": 68
+   },
+   "sourceSize": {
+    "w": 72,
+    "h": 68
+   },
+   "duration": 33
+  },
+  {
+   "filename": "bleeding 118",
+   "frame": {
+    "x": 720,
+    "y": 612,
+    "w": 72,
+    "h": 68
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 72,
+    "h": 68
+   },
+   "sourceSize": {
+    "w": 72,
+    "h": 68
+   },
+   "duration": 33
+  },
+  {
+   "filename": "bleeding 119",
+   "frame": {
+    "x": 792,
+    "y": 612,
+    "w": 72,
+    "h": 68
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 72,
+    "h": 68
+   },
+   "sourceSize": {
+    "w": 72,
+    "h": 68
+   },
+   "duration": 33
+  },
+  {
+   "filename": "bleeding 120",
+   "frame": {
+    "x": 0,
+    "y": 680,
+    "w": 72,
+    "h": 68
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 72,
+    "h": 68
+   },
+   "sourceSize": {
+    "w": 72,
+    "h": 68
+   },
+   "duration": 33
+  },
+  {
+   "filename": "bleeding 121",
+   "frame": {
+    "x": 72,
+    "y": 680,
+    "w": 72,
+    "h": 68
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 72,
+    "h": 68
+   },
+   "sourceSize": {
+    "w": 72,
+    "h": 68
+   },
+   "duration": 33
+  },
+  {
+   "filename": "bleeding 122",
+   "frame": {
+    "x": 144,
+    "y": 680,
+    "w": 72,
+    "h": 68
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 72,
+    "h": 68
+   },
+   "sourceSize": {
+    "w": 72,
+    "h": 68
+   },
+   "duration": 33
+  },
+  {
+   "filename": "bleeding 123",
+   "frame": {
+    "x": 216,
+    "y": 680,
+    "w": 72,
+    "h": 68
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 72,
+    "h": 68
+   },
+   "sourceSize": {
+    "w": 72,
+    "h": 68
+   },
+   "duration": 33
+  },
+  {
+   "filename": "bleeding 124",
+   "frame": {
+    "x": 288,
+    "y": 680,
+    "w": 72,
+    "h": 68
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 72,
+    "h": 68
+   },
+   "sourceSize": {
+    "w": 72,
+    "h": 68
+   },
+   "duration": 33
+  },
+  {
+   "filename": "bleeding 125",
+   "frame": {
+    "x": 360,
+    "y": 680,
+    "w": 72,
+    "h": 68
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 72,
+    "h": 68
+   },
+   "sourceSize": {
+    "w": 72,
+    "h": 68
+   },
+   "duration": 33
+  },
+  {
+   "filename": "bleeding 126",
+   "frame": {
+    "x": 432,
+    "y": 680,
+    "w": 72,
+    "h": 68
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 72,
+    "h": 68
+   },
+   "sourceSize": {
+    "w": 72,
+    "h": 68
+   },
+   "duration": 33
+  },
+  {
+   "filename": "bleeding 127",
+   "frame": {
+    "x": 504,
+    "y": 680,
+    "w": 72,
+    "h": 68
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 72,
+    "h": 68
+   },
+   "sourceSize": {
+    "w": 72,
+    "h": 68
+   },
+   "duration": 33
+  },
+  {
+   "filename": "bleeding 128",
+   "frame": {
+    "x": 576,
+    "y": 680,
+    "w": 72,
+    "h": 68
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 72,
+    "h": 68
+   },
+   "sourceSize": {
+    "w": 72,
+    "h": 68
+   },
+   "duration": 33
+  },
+  {
+   "filename": "bleeding 129",
+   "frame": {
+    "x": 648,
+    "y": 680,
+    "w": 72,
+    "h": 68
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 72,
+    "h": 68
+   },
+   "sourceSize": {
+    "w": 72,
+    "h": 68
+   },
+   "duration": 33
+  },
+  {
+   "filename": "bleeding 130",
+   "frame": {
+    "x": 720,
+    "y": 680,
+    "w": 72,
+    "h": 68
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 72,
+    "h": 68
+   },
+   "sourceSize": {
+    "w": 72,
+    "h": 68
+   },
+   "duration": 33
+  },
+  {
+   "filename": "bleeding 131",
+   "frame": {
+    "x": 792,
+    "y": 680,
+    "w": 72,
+    "h": 68
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 72,
+    "h": 68
+   },
+   "sourceSize": {
+    "w": 72,
+    "h": 68
+   },
+   "duration": 33
+  },
+  {
+   "filename": "bleeding 132",
+   "frame": {
+    "x": 0,
+    "y": 748,
+    "w": 72,
+    "h": 68
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 72,
+    "h": 68
+   },
+   "sourceSize": {
+    "w": 72,
+    "h": 68
+   },
+   "duration": 33
+  },
+  {
+   "filename": "bleeding 133",
+   "frame": {
+    "x": 72,
+    "y": 748,
+    "w": 72,
+    "h": 68
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 72,
+    "h": 68
+   },
+   "sourceSize": {
+    "w": 72,
+    "h": 68
+   },
+   "duration": 33
+  },
+  {
+   "filename": "bleeding 134",
+   "frame": {
+    "x": 144,
+    "y": 748,
+    "w": 72,
+    "h": 68
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 72,
+    "h": 68
+   },
+   "sourceSize": {
+    "w": 72,
+    "h": 68
+   },
+   "duration": 33
+  },
+  {
+   "filename": "bleeding 135",
+   "frame": {
+    "x": 216,
+    "y": 748,
+    "w": 72,
+    "h": 68
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 72,
+    "h": 68
+   },
+   "sourceSize": {
+    "w": 72,
+    "h": 68
+   },
+   "duration": 33
+  },
+  {
+   "filename": "bleeding 136",
+   "frame": {
+    "x": 288,
+    "y": 748,
+    "w": 72,
+    "h": 68
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 72,
+    "h": 68
+   },
+   "sourceSize": {
+    "w": 72,
+    "h": 68
+   },
+   "duration": 33
+  },
+  {
+   "filename": "bleeding 137",
+   "frame": {
+    "x": 360,
+    "y": 748,
+    "w": 72,
+    "h": 68
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 72,
+    "h": 68
+   },
+   "sourceSize": {
+    "w": 72,
+    "h": 68
+   },
+   "duration": 33
+  },
+  {
+   "filename": "bleeding 138",
+   "frame": {
+    "x": 432,
+    "y": 748,
+    "w": 72,
+    "h": 68
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 72,
+    "h": 68
+   },
+   "sourceSize": {
+    "w": 72,
+    "h": 68
+   },
+   "duration": 33
+  },
+  {
+   "filename": "bleeding 139",
+   "frame": {
+    "x": 504,
+    "y": 748,
+    "w": 72,
+    "h": 68
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 72,
+    "h": 68
+   },
+   "sourceSize": {
+    "w": 72,
+    "h": 68
+   },
+   "duration": 33
+  },
+  {
+   "filename": "bleeding 140",
+   "frame": {
+    "x": 576,
+    "y": 748,
+    "w": 72,
+    "h": 68
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 72,
+    "h": 68
+   },
+   "sourceSize": {
+    "w": 72,
+    "h": 68
+   },
+   "duration": 33
+  },
+  {
+   "filename": "bleeding 141",
+   "frame": {
+    "x": 648,
+    "y": 748,
+    "w": 72,
+    "h": 68
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 72,
+    "h": 68
+   },
+   "sourceSize": {
+    "w": 72,
+    "h": 68
+   },
+   "duration": 33
+  },
+  {
+   "filename": "bleeding 142",
+   "frame": {
+    "x": 720,
+    "y": 748,
+    "w": 72,
+    "h": 68
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 72,
+    "h": 68
+   },
+   "sourceSize": {
+    "w": 72,
+    "h": 68
+   },
+   "duration": 33
+  },
+  {
+   "filename": "bleeding 143",
+   "frame": {
+    "x": 792,
+    "y": 748,
+    "w": 72,
+    "h": 68
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 72,
+    "h": 68
+   },
+   "sourceSize": {
+    "w": 72,
+    "h": 68
+   },
+   "duration": 33
+  },
+  {
+   "filename": "bleeding 144",
+   "frame": {
+    "x": 0,
+    "y": 816,
+    "w": 72,
+    "h": 68
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 72,
+    "h": 68
+   },
+   "sourceSize": {
+    "w": 72,
+    "h": 68
+   },
+   "duration": 33
+  }
+ ],
+ "meta": {
+  "app": "https://github.com/patch-gg/pixelfx",
+  "version": "1",
+  "image": "bleeding.png",
+  "format": "RGBA8888",
+  "size": {
+   "w": 864,
+   "h": 884
+  },
+  "scale": "1",
+  "frameTags": [
+   {
+    "name": "bleeding",
+    "from": 0,
+    "to": 144,
+    "direction": "forward"
+   }
+  ],
+  "pixelfx": {
+   "id": "status/bleeding",
+   "name": "Bleeding",
+   "fps": 30,
+   "loop": true,
+   "frames": 145,
+   "frameSize": [
+    72,
+    68
+   ],
+   "pivot": [
+    36,
+    52
+   ],
+   "columns": 12,
+   "act": {
+    "windup": 0,
+    "recovery": 0,
+    "onBody": true,
+    "targets": [],
+    "hits": [],
+    "poses": [
+     {
+      "t": 0,
+      "how": "smooth",
+      "pose": {
+       "turn": 0.7,
+       "crouch": 5,
+       "lean": 4,
+       "fx": 2,
+       "fy": -21,
+       "bx": 8,
+       "by": -14,
+       "ffx": 3,
+       "fbx": -3,
+       "hy": 1
+      }
+     },
+     {
+      "t": 0.18,
+      "how": "smooth",
+      "pose": {
+       "turn": 0.7,
+       "crouch": 3,
+       "lean": 2,
+       "fx": 2,
+       "fy": -21,
+       "bx": 8,
+       "by": -14,
+       "ffx": 3,
+       "fbx": -3
+      }
+     },
+     {
+      "t": 1.2,
+      "how": "smooth",
+      "pose": {
+       "turn": 0.7,
+       "crouch": 3,
+       "lean": 2,
+       "fx": 2,
+       "fy": -21,
+       "bx": 8,
+       "by": -14,
+       "ffx": 3,
+       "fbx": -3
+      }
+     },
+     {
+      "t": 1.2,
+      "how": "snap",
+      "pose": {
+       "turn": 0.7,
+       "crouch": 5,
+       "lean": 4,
+       "fx": 2,
+       "fy": -21,
+       "bx": 8,
+       "by": -14,
+       "ffx": 3,
+       "fbx": -3,
+       "hy": 1
+      }
+     },
+     {
+      "t": 1.38,
+      "how": "smooth",
+      "pose": {
+       "turn": 0.7,
+       "crouch": 3,
+       "lean": 2,
+       "fx": 2,
+       "fy": -21,
+       "bx": 8,
+       "by": -14,
+       "ffx": 3,
+       "fbx": -3
+      }
+     },
+     {
+      "t": 2.4,
+      "how": "smooth",
+      "pose": {
+       "turn": 0.7,
+       "crouch": 3,
+       "lean": 2,
+       "fx": 2,
+       "fy": -21,
+       "bx": 8,
+       "by": -14,
+       "ffx": 3,
+       "fbx": -3
+      }
+     },
+     {
+      "t": 2.4,
+      "how": "snap",
+      "pose": {
+       "turn": 0.7,
+       "crouch": 5,
+       "lean": 4,
+       "fx": 2,
+       "fy": -21,
+       "bx": 8,
+       "by": -14,
+       "ffx": 3,
+       "fbx": -3,
+       "hy": 1
+      }
+     }
+    ]
+   }
+  }
+ }
+}

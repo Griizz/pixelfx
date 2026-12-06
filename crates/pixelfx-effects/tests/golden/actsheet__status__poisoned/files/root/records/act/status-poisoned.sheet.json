@@ -1,0 +1,2301 @@
+{
+ "frames": [
+  {
+   "filename": "poisoned 0",
+   "frame": {
+    "x": 0,
+    "y": 0,
+    "w": 84,
+    "h": 76
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 84,
+    "h": 76
+   },
+   "sourceSize": {
+    "w": 84,
+    "h": 76
+   },
+   "duration": 33
+  },
+  {
+   "filename": "poisoned 1",
+   "frame": {
+    "x": 84,
+    "y": 0,
+    "w": 84,
+    "h": 76
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 84,
+    "h": 76
+   },
+   "sourceSize": {
+    "w": 84,
+    "h": 76
+   },
+   "duration": 33
+  },
+  {
+   "filename": "poisoned 2",
+   "frame": {
+    "x": 168,
+    "y": 0,
+    "w": 84,
+    "h": 76
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 84,
+    "h": 76
+   },
+   "sourceSize": {
+    "w": 84,
+    "h": 76
+   },
+   "duration": 33
+  },
+  {
+   "filename": "poisoned 3",
+   "frame": {
+    "x": 252,
+    "y": 0,
+    "w": 84,
+    "h": 76
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 84,
+    "h": 76
+   },
+   "sourceSize": {
+    "w": 84,
+    "h": 76
+   },
+   "duration": 33
+  },
+  {
+   "filename": "poisoned 4",
+   "frame": {
+    "x": 336,
+    "y": 0,
+    "w": 84,
+    "h": 76
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 84,
+    "h": 76
+   },
+   "sourceSize": {
+    "w": 84,
+    "h": 76
+   },
+   "duration": 33
+  },
+  {
+   "filename": "poisoned 5",
+   "frame": {
+    "x": 420,
+    "y": 0,
+    "w": 84,
+    "h": 76
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 84,
+    "h": 76
+   },
+   "sourceSize": {
+    "w": 84,
+    "h": 76
+   },
+   "duration": 33
+  },
+  {
+   "filename": "poisoned 6",
+   "frame": {
+    "x": 504,
+    "y": 0,
+    "w": 84,
+    "h": 76
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 84,
+    "h": 76
+   },
+   "sourceSize": {
+    "w": 84,
+    "h": 76
+   },
+   "duration": 33
+  },
+  {
+   "filename": "poisoned 7",
+   "frame": {
+    "x": 588,
+    "y": 0,
+    "w": 84,
+    "h": 76
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 84,
+    "h": 76
+   },
+   "sourceSize": {
+    "w": 84,
+    "h": 76
+   },
+   "duration": 33
+  },
+  {
+   "filename": "poisoned 8",
+   "frame": {
+    "x": 672,
+    "y": 0,
+    "w": 84,
+    "h": 76
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 84,
+    "h": 76
+   },
+   "sourceSize": {
+    "w": 84,
+    "h": 76
+   },
+   "duration": 33
+  },
+  {
+   "filename": "poisoned 9",
+   "frame": {
+    "x": 756,
+    "y": 0,
+    "w": 84,
+    "h": 76
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 84,
+    "h": 76
+   },
+   "sourceSize": {
+    "w": 84,
+    "h": 76
+   },
+   "duration": 33
+  },
+  {
+   "filename": "poisoned 10",
+   "frame": {
+    "x": 0,
+    "y": 76,
+    "w": 84,
+    "h": 76
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 84,
+    "h": 76
+   },
+   "sourceSize": {
+    "w": 84,
+    "h": 76
+   },
+   "duration": 33
+  },
+  {
+   "filename": "poisoned 11",
+   "frame": {
+    "x": 84,
+    "y": 76,
+    "w": 84,
+    "h": 76
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 84,
+    "h": 76
+   },
+   "sourceSize": {
+    "w": 84,
+    "h": 76
+   },
+   "duration": 33
+  },
+  {
+   "filename": "poisoned 12",
+   "frame": {
+    "x": 168,
+    "y": 76,
+    "w": 84,
+    "h": 76
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 84,
+    "h": 76
+   },
+   "sourceSize": {
+    "w": 84,
+    "h": 76
+   },
+   "duration": 33
+  },
+  {
+   "filename": "poisoned 13",
+   "frame": {
+    "x": 252,
+    "y": 76,
+    "w": 84,
+    "h": 76
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 84,
+    "h": 76
+   },
+   "sourceSize": {
+    "w": 84,
+    "h": 76
+   },
+   "duration": 33
+  },
+  {
+   "filename": "poisoned 14",
+   "frame": {
+    "x": 336,
+    "y": 76,
+    "w": 84,
+    "h": 76
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 84,
+    "h": 76
+   },
+   "sourceSize": {
+    "w": 84,
+    "h": 76
+   },
+   "duration": 33
+  },
+  {
+   "filename": "poisoned 15",
+   "frame": {
+    "x": 420,
+    "y": 76,
+    "w": 84,
+    "h": 76
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 84,
+    "h": 76
+   },
+   "sourceSize": {
+    "w": 84,
+    "h": 76
+   },
+   "duration": 33
+  },
+  {
+   "filename": "poisoned 16",
+   "frame": {
+    "x": 504,
+    "y": 76,
+    "w": 84,
+    "h": 76
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 84,
+    "h": 76
+   },
+   "sourceSize": {
+    "w": 84,
+    "h": 76
+   },
+   "duration": 33
+  },
+  {
+   "filename": "poisoned 17",
+   "frame": {
+    "x": 588,
+    "y": 76,
+    "w": 84,
+    "h": 76
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 84,
+    "h": 76
+   },
+   "sourceSize": {
+    "w": 84,
+    "h": 76
+   },
+   "duration": 33
+  },
+  {
+   "filename": "poisoned 18",
+   "frame": {
+    "x": 672,
+    "y": 76,
+    "w": 84,
+    "h": 76
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 84,
+    "h": 76
+   },
+   "sourceSize": {
+    "w": 84,
+    "h": 76
+   },
+   "duration": 33
+  },
+  {
+   "filename": "poisoned 19",
+   "frame": {
+    "x": 756,
+    "y": 76,
+    "w": 84,
+    "h": 76
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 84,
+    "h": 76
+   },
+   "sourceSize": {
+    "w": 84,
+    "h": 76
+   },
+   "duration": 33
+  },
+  {
+   "filename": "poisoned 20",
+   "frame": {
+    "x": 0,
+    "y": 152,
+    "w": 84,
+    "h": 76
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 84,
+    "h": 76
+   },
+   "sourceSize": {
+    "w": 84,
+    "h": 76
+   },
+   "duration": 33
+  },
+  {
+   "filename": "poisoned 21",
+   "frame": {
+    "x": 84,
+    "y": 152,
+    "w": 84,
+    "h": 76
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 84,
+    "h": 76
+   },
+   "sourceSize": {
+    "w": 84,
+    "h": 76
+   },
+   "duration": 33
+  },
+  {
+   "filename": "poisoned 22",
+   "frame": {
+    "x": 168,
+    "y": 152,
+    "w": 84,
+    "h": 76
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 84,
+    "h": 76
+   },
+   "sourceSize": {
+    "w": 84,
+    "h": 76
+   },
+   "duration": 33
+  },
+  {
+   "filename": "poisoned 23",
+   "frame": {
+    "x": 252,
+    "y": 152,
+    "w": 84,
+    "h": 76
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 84,
+    "h": 76
+   },
+   "sourceSize": {
+    "w": 84,
+    "h": 76
+   },
+   "duration": 33
+  },
+  {
+   "filename": "poisoned 24",
+   "frame": {
+    "x": 336,
+    "y": 152,
+    "w": 84,
+    "h": 76
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 84,
+    "h": 76
+   },
+   "sourceSize": {
+    "w": 84,
+    "h": 76
+   },
+   "duration": 33
+  },
+  {
+   "filename": "poisoned 25",
+   "frame": {
+    "x": 420,
+    "y": 152,
+    "w": 84,
+    "h": 76
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 84,
+    "h": 76
+   },
+   "sourceSize": {
+    "w": 84,
+    "h": 76
+   },
+   "duration": 33
+  },
+  {
+   "filename": "poisoned 26",
+   "frame": {
+    "x": 504,
+    "y": 152,
+    "w": 84,
+    "h": 76
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 84,
+    "h": 76
+   },
+   "sourceSize": {
+    "w": 84,
+    "h": 76
+   },
+   "duration": 33
+  },
+  {
+   "filename": "poisoned 27",
+   "frame": {
+    "x": 588,
+    "y": 152,
+    "w": 84,
+    "h": 76
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 84,
+    "h": 76
+   },
+   "sourceSize": {
+    "w": 84,
+    "h": 76
+   },
+   "duration": 33
+  },
+  {
+   "filename": "poisoned 28",
+   "frame": {
+    "x": 672,
+    "y": 152,
+    "w": 84,
+    "h": 76
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 84,
+    "h": 76
+   },
+   "sourceSize": {
+    "w": 84,
+    "h": 76
+   },
+   "duration": 33
+  },
+  {
+   "filename": "poisoned 29",
+   "frame": {
+    "x": 756,
+    "y": 152,
+    "w": 84,
+    "h": 76
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 84,
+    "h": 76
+   },
+   "sourceSize": {
+    "w": 84,
+    "h": 76
+   },
+   "duration": 33
+  },
+  {
+   "filename": "poisoned 30",
+   "frame": {
+    "x": 0,
+    "y": 228,
+    "w": 84,
+    "h": 76
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 84,
+    "h": 76
+   },
+   "sourceSize": {
+    "w": 84,
+    "h": 76
+   },
+   "duration": 33
+  },
+  {
+   "filename": "poisoned 31",
+   "frame": {
+    "x": 84,
+    "y": 228,
+    "w": 84,
+    "h": 76
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 84,
+    "h": 76
+   },
+   "sourceSize": {
+    "w": 84,
+    "h": 76
+   },
+   "duration": 33
+  },
+  {
+   "filename": "poisoned 32",
+   "frame": {
+    "x": 168,
+    "y": 228,
+    "w": 84,
+    "h": 76
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 84,
+    "h": 76
+   },
+   "sourceSize": {
+    "w": 84,
+    "h": 76
+   },
+   "duration": 33
+  },
+  {
+   "filename": "poisoned 33",
+   "frame": {
+    "x": 252,
+    "y": 228,
+    "w": 84,
+    "h": 76
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 84,
+    "h": 76
+   },
+   "sourceSize": {
+    "w": 84,
+    "h": 76
+   },
+   "duration": 33
+  },
+  {
+   "filename": "poisoned 34",
+   "frame": {
+    "x": 336,
+    "y": 228,
+    "w": 84,
+    "h": 76
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 84,
+    "h": 76
+   },
+   "sourceSize": {
+    "w": 84,
+    "h": 76
+   },
+   "duration": 33
+  },
+  {
+   "filename": "poisoned 35",
+   "frame": {
+    "x": 420,
+    "y": 228,
+    "w": 84,
+    "h": 76
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 84,
+    "h": 76
+   },
+   "sourceSize": {
+    "w": 84,
+    "h": 76
+   },
+   "duration": 33
+  },
+  {
+   "filename": "poisoned 36",
+   "frame": {
+    "x": 504,
+    "y": 228,
+    "w": 84,
+    "h": 76
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 84,
+    "h": 76
+   },
+   "sourceSize": {
+    "w": 84,
+    "h": 76
+   },
+   "duration": 33
+  },
+  {
+   "filename": "poisoned 37",
+   "frame": {
+    "x": 588,
+    "y": 228,
+    "w": 84,
+    "h": 76
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 84,
+    "h": 76
+   },
+   "sourceSize": {
+    "w": 84,
+    "h": 76
+   },
+   "duration": 33
+  },
+  {
+   "filename": "poisoned 38",
+   "frame": {
+    "x": 672,
+    "y": 228,
+    "w": 84,
+    "h": 76
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 84,
+    "h": 76
+   },
+   "sourceSize": {
+    "w": 84,
+    "h": 76
+   },
+   "duration": 33
+  },
+  {
+   "filename": "poisoned 39",
+   "frame": {
+    "x": 756,
+    "y": 228,
+    "w": 84,
+    "h": 76
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 84,
+    "h": 76
+   },
+   "sourceSize": {
+    "w": 84,
+    "h": 76
+   },
+   "duration": 33
+  },
+  {
+   "filename": "poisoned 40",
+   "frame": {
+    "x": 0,
+    "y": 304,
+    "w": 84,
+    "h": 76
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 84,
+    "h": 76
+   },
+   "sourceSize": {
+    "w": 84,
+    "h": 76
+   },
+   "duration": 33
+  },
+  {
+   "filename": "poisoned 41",
+   "frame": {
+    "x": 84,
+    "y": 304,
+    "w": 84,
+    "h": 76
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 84,
+    "h": 76
+   },
+   "sourceSize": {
+    "w": 84,
+    "h": 76
+   },
+   "duration": 33
+  },
+  {
+   "filename": "poisoned 42",
+   "frame": {
+    "x": 168,
+    "y": 304,
+    "w": 84,
+    "h": 76
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 84,
+    "h": 76
+   },
+   "sourceSize": {
+    "w": 84,
+    "h": 76
+   },
+   "duration": 33
+  },
+  {
+   "filename": "poisoned 43",
+   "frame": {
+    "x": 252,
+    "y": 304,
+    "w": 84,
+    "h": 76
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 84,
+    "h": 76
+   },
+   "sourceSize": {
+    "w": 84,
+    "h": 76
+   },
+   "duration": 33
+  },
+  {
+   "filename": "poisoned 44",
+   "frame": {
+    "x": 336,
+    "y": 304,
+    "w": 84,
+    "h": 76
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 84,
+    "h": 76
+   },
+   "sourceSize": {
+    "w": 84,
+    "h": 76
+   },
+   "duration": 33
+  },
+  {
+   "filename": "poisoned 45",
+   "frame": {
+    "x": 420,
+    "y": 304,
+    "w": 84,
+    "h": 76
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 84,
+    "h": 76
+   },
+   "sourceSize": {
+    "w": 84,
+    "h": 76
+   },
+   "duration": 33
+  },
+  {
+   "filename": "poisoned 46",
+   "frame": {
+    "x": 504,
+    "y": 304,
+    "w": 84,
+    "h": 76
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 84,
+    "h": 76
+   },
+   "sourceSize": {
+    "w": 84,
+    "h": 76
+   },
+   "duration": 33
+  },
+  {
+   "filename": "poisoned 47",
+   "frame": {
+    "x": 588,
+    "y": 304,
+    "w": 84,
+    "h": 76
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 84,
+    "h": 76
+   },
+   "sourceSize": {
+    "w": 84,
+    "h": 76
+   },
+   "duration": 33
+  },
+  {
+   "filename": "poisoned 48",
+   "frame": {
+    "x": 672,
+    "y": 304,
+    "w": 84,
+    "h": 76
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 84,
+    "h": 76
+   },
+   "sourceSize": {
+    "w": 84,
+    "h": 76
+   },
+   "duration": 33
+  },
+  {
+   "filename": "poisoned 49",
+   "frame": {
+    "x": 756,
+    "y": 304,
+    "w": 84,
+    "h": 76
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 84,
+    "h": 76
+   },
+   "sourceSize": {
+    "w": 84,
+    "h": 76
+   },
+   "duration": 33
+  },
+  {
+   "filename": "poisoned 50",
+   "frame": {
+    "x": 0,
+    "y": 380,
+    "w": 84,
+    "h": 76
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 84,
+    "h": 76
+   },
+   "sourceSize": {
+    "w": 84,
+    "h": 76
+   },
+   "duration": 33
+  },
+  {
+   "filename": "poisoned 51",
+   "frame": {
+    "x": 84,
+    "y": 380,
+    "w": 84,
+    "h": 76
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 84,
+    "h": 76
+   },
+   "sourceSize": {
+    "w": 84,
+    "h": 76
+   },
+   "duration": 33
+  },
+  {
+   "filename": "poisoned 52",
+   "frame": {
+    "x": 168,
+    "y": 380,
+    "w": 84,
+    "h": 76
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 84,
+    "h": 76
+   },
+   "sourceSize": {
+    "w": 84,
+    "h": 76
+   },
+   "duration": 33
+  },
+  {
+   "filename": "poisoned 53",
+   "frame": {
+    "x": 252,
+    "y": 380,
+    "w": 84,
+    "h": 76
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 84,
+    "h": 76
+   },
+   "sourceSize": {
+    "w": 84,
+    "h": 76
+   },
+   "duration": 33
+  },
+  {
+   "filename": "poisoned 54",
+   "frame": {
+    "x": 336,
+    "y": 380,
+    "w": 84,
+    "h": 76
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 84,
+    "h": 76
+   },
+   "sourceSize": {
+    "w": 84,
+    "h": 76
+   },
+   "duration": 33
+  },
+  {
+   "filename": "poisoned 55",
+   "frame": {
+    "x": 420,
+    "y": 380,
+    "w": 84,
+    "h": 76
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 84,
+    "h": 76
+   },
+   "sourceSize": {
+    "w": 84,
+    "h": 76
+   },
+   "duration": 33
+  },
+  {
+   "filename": "poisoned 56",
+   "frame": {
+    "x": 504,
+    "y": 380,
+    "w": 84,
+    "h": 76
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 84,
+    "h": 76
+   },
+   "sourceSize": {
+    "w": 84,
+    "h": 76
+   },
+   "duration": 33
+  },
+  {
+   "filename": "poisoned 57",
+   "frame": {
+    "x": 588,
+    "y": 380,
+    "w": 84,
+    "h": 76
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 84,
+    "h": 76
+   },
+   "sourceSize": {
+    "w": 84,
+    "h": 76
+   },
+   "duration": 33
+  },
+  {
+   "filename": "poisoned 58",
+   "frame": {
+    "x": 672,
+    "y": 380,
+    "w": 84,
+    "h": 76
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 84,
+    "h": 76
+   },
+   "sourceSize": {
+    "w": 84,
+    "h": 76
+   },
+   "duration": 33
+  },
+  {
+   "filename": "poisoned 59",
+   "frame": {
+    "x": 756,
+    "y": 380,
+    "w": 84,
+    "h": 76
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 84,
+    "h": 76
+   },
+   "sourceSize": {
+    "w": 84,
+    "h": 76
+   },
+   "duration": 33
+  },
+  {
+   "filename": "poisoned 60",
+   "frame": {
+    "x": 0,
+    "y": 456,
+    "w": 84,
+    "h": 76
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 84,
+    "h": 76
+   },
+   "sourceSize": {
+    "w": 84,
+    "h": 76
+   },
+   "duration": 33
+  },
+  {
+   "filename": "poisoned 61",
+   "frame": {
+    "x": 84,
+    "y": 456,
+    "w": 84,
+    "h": 76
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 84,
+    "h": 76
+   },
+   "sourceSize": {
+    "w": 84,
+    "h": 76
+   },
+   "duration": 33
+  },
+  {
+   "filename": "poisoned 62",
+   "frame": {
+    "x": 168,
+    "y": 456,
+    "w": 84,
+    "h": 76
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 84,
+    "h": 76
+   },
+   "sourceSize": {
+    "w": 84,
+    "h": 76
+   },
+   "duration": 33
+  },
+  {
+   "filename": "poisoned 63",
+   "frame": {
+    "x": 252,
+    "y": 456,
+    "w": 84,
+    "h": 76
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 84,
+    "h": 76
+   },
+   "sourceSize": {
+    "w": 84,
+    "h": 76
+   },
+   "duration": 33
+  },
+  {
+   "filename": "poisoned 64",
+   "frame": {
+    "x": 336,
+    "y": 456,
+    "w": 84,
+    "h": 76
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 84,
+    "h": 76
+   },
+   "sourceSize": {
+    "w": 84,
+    "h": 76
+   },
+   "duration": 33
+  },
+  {
+   "filename": "poisoned 65",
+   "frame": {
+    "x": 420,
+    "y": 456,
+    "w": 84,
+    "h": 76
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 84,
+    "h": 76
+   },
+   "sourceSize": {
+    "w": 84,
+    "h": 76
+   },
+   "duration": 33
+  },
+  {
+   "filename": "poisoned 66",
+   "frame": {
+    "x": 504,
+    "y": 456,
+    "w": 84,
+    "h": 76
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 84,
+    "h": 76
+   },
+   "sourceSize": {
+    "w": 84,
+    "h": 76
+   },
+   "duration": 33
+  },
+  {
+   "filename": "poisoned 67",
+   "frame": {
+    "x": 588,
+    "y": 456,
+    "w": 84,
+    "h": 76
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 84,
+    "h": 76
+   },
+   "sourceSize": {
+    "w": 84,
+    "h": 76
+   },
+   "duration": 33
+  },
+  {
+   "filename": "poisoned 68",
+   "frame": {
+    "x": 672,
+    "y": 456,
+    "w": 84,
+    "h": 76
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 84,
+    "h": 76
+   },
+   "sourceSize": {
+    "w": 84,
+    "h": 76
+   },
+   "duration": 33
+  },
+  {
+   "filename": "poisoned 69",
+   "frame": {
+    "x": 756,
+    "y": 456,
+    "w": 84,
+    "h": 76
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 84,
+    "h": 76
+   },
+   "sourceSize": {
+    "w": 84,
+    "h": 76
+   },
+   "duration": 33
+  },
+  {
+   "filename": "poisoned 70",
+   "frame": {
+    "x": 0,
+    "y": 532,
+    "w": 84,
+    "h": 76
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 84,
+    "h": 76
+   },
+   "sourceSize": {
+    "w": 84,
+    "h": 76
+   },
+   "duration": 33
+  },
+  {
+   "filename": "poisoned 71",
+   "frame": {
+    "x": 84,
+    "y": 532,
+    "w": 84,
+    "h": 76
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 84,
+    "h": 76
+   },
+   "sourceSize": {
+    "w": 84,
+    "h": 76
+   },
+   "duration": 33
+  },
+  {
+   "filename": "poisoned 72",
+   "frame": {
+    "x": 168,
+    "y": 532,
+    "w": 84,
+    "h": 76
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 84,
+    "h": 76
+   },
+   "sourceSize": {
+    "w": 84,
+    "h": 76
+   },
+   "duration": 33
+  },
+  {
+   "filename": "poisoned 73",
+   "frame": {
+    "x": 252,
+    "y": 532,
+    "w": 84,
+    "h": 76
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 84,
+    "h": 76
+   },
+   "sourceSize": {
+    "w": 84,
+    "h": 76
+   },
+   "duration": 33
+  },
+  {
+   "filename": "poisoned 74",
+   "frame": {
+    "x": 336,
+    "y": 532,
+    "w": 84,
+    "h": 76
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 84,
+    "h": 76
+   },
+   "sourceSize": {
+    "w": 84,
+    "h": 76
+   },
+   "duration": 33
+  },
+  {
+   "filename": "poisoned 75",
+   "frame": {
+    "x": 420,
+    "y": 532,
+    "w": 84,
+    "h": 76
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 84,
+    "h": 76
+   },
+   "sourceSize": {
+    "w": 84,
+    "h": 76
+   },
+   "duration": 33
+  },
+  {
+   "filename": "poisoned 76",
+   "frame": {
+    "x": 504,
+    "y": 532,
+    "w": 84,
+    "h": 76
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 84,
+    "h": 76
+   },
+   "sourceSize": {
+    "w": 84,
+    "h": 76
+   },
+   "duration": 33
+  },
+  {
+   "filename": "poisoned 77",
+   "frame": {
+    "x": 588,
+    "y": 532,
+    "w": 84,
+    "h": 76
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 84,
+    "h": 76
+   },
+   "sourceSize": {
+    "w": 84,
+    "h": 76
+   },
+   "duration": 33
+  },
+  {
+   "filename": "poisoned 78",
+   "frame": {
+    "x": 672,
+    "y": 532,
+    "w": 84,
+    "h": 76
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 84,
+    "h": 76
+   },
+   "sourceSize": {
+    "w": 84,
+    "h": 76
+   },
+   "duration": 33
+  },
+  {
+   "filename": "poisoned 79",
+   "frame": {
+    "x": 756,
+    "y": 532,
+    "w": 84,
+    "h": 76
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 84,
+    "h": 76
+   },
+   "sourceSize": {
+    "w": 84,
+    "h": 76
+   },
+   "duration": 33
+  },
+  {
+   "filename": "poisoned 80",
+   "frame": {
+    "x": 0,
+    "y": 608,
+    "w": 84,
+    "h": 76
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 84,
+    "h": 76
+   },
+   "sourceSize": {
+    "w": 84,
+    "h": 76
+   },
+   "duration": 33
+  },
+  {
+   "filename": "poisoned 81",
+   "frame": {
+    "x": 84,
+    "y": 608,
+    "w": 84,
+    "h": 76
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 84,
+    "h": 76
+   },
+   "sourceSize": {
+    "w": 84,
+    "h": 76
+   },
+   "duration": 33
+  },
+  {
+   "filename": "poisoned 82",
+   "frame": {
+    "x": 168,
+    "y": 608,
+    "w": 84,
+    "h": 76
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 84,
+    "h": 76
+   },
+   "sourceSize": {
+    "w": 84,
+    "h": 76
+   },
+   "duration": 33
+  },
+  {
+   "filename": "poisoned 83",
+   "frame": {
+    "x": 252,
+    "y": 608,
+    "w": 84,
+    "h": 76
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 84,
+    "h": 76
+   },
+   "sourceSize": {
+    "w": 84,
+    "h": 76
+   },
+   "duration": 33
+  },
+  {
+   "filename": "poisoned 84",
+   "frame": {
+    "x": 336,
+    "y": 608,
+    "w": 84,
+    "h": 76
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 84,
+    "h": 76
+   },
+   "sourceSize": {
+    "w": 84,
+    "h": 76
+   },
+   "duration": 33
+  },
+  {
+   "filename": "poisoned 85",
+   "frame": {
+    "x": 420,
+    "y": 608,
+    "w": 84,
+    "h": 76
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 84,
+    "h": 76
+   },
+   "sourceSize": {
+    "w": 84,
+    "h": 76
+   },
+   "duration": 33
+  },
+  {
+   "filename": "poisoned 86",
+   "frame": {
+    "x": 504,
+    "y": 608,
+    "w": 84,
+    "h": 76
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 84,
+    "h": 76
+   },
+   "sourceSize": {
+    "w": 84,
+    "h": 76
+   },
+   "duration": 33
+  },
+  {
+   "filename": "poisoned 87",
+   "frame": {
+    "x": 588,
+    "y": 608,
+    "w": 84,
+    "h": 76
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 84,
+    "h": 76
+   },
+   "sourceSize": {
+    "w": 84,
+    "h": 76
+   },
+   "duration": 33
+  },
+  {
+   "filename": "poisoned 88",
+   "frame": {
+    "x": 672,
+    "y": 608,
+    "w": 84,
+    "h": 76
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 84,
+    "h": 76
+   },
+   "sourceSize": {
+    "w": 84,
+    "h": 76
+   },
+   "duration": 33
+  },
+  {
+   "filename": "poisoned 89",
+   "frame": {
+    "x": 756,
+    "y": 608,
+    "w": 84,
+    "h": 76
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 84,
+    "h": 76
+   },
+   "sourceSize": {
+    "w": 84,
+    "h": 76
+   },
+   "duration": 33
+  },
+  {
+   "filename": "poisoned 90",
+   "frame": {
+    "x": 0,
+    "y": 684,
+    "w": 84,
+    "h": 76
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 84,
+    "h": 76
+   },
+   "sourceSize": {
+    "w": 84,
+    "h": 76
+   },
+   "duration": 33
+  },
+  {
+   "filename": "poisoned 91",
+   "frame": {
+    "x": 84,
+    "y": 684,
+    "w": 84,
+    "h": 76
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 84,
+    "h": 76
+   },
+   "sourceSize": {
+    "w": 84,
+    "h": 76
+   },
+   "duration": 33
+  },
+  {
+   "filename": "poisoned 92",
+   "frame": {
+    "x": 168,
+    "y": 684,
+    "w": 84,
+    "h": 76
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 84,
+    "h": 76
+   },
+   "sourceSize": {
+    "w": 84,
+    "h": 76
+   },
+   "duration": 33
+  },
+  {
+   "filename": "poisoned 93",
+   "frame": {
+    "x": 252,
+    "y": 684,
+    "w": 84,
+    "h": 76
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 84,
+    "h": 76
+   },
+   "sourceSize": {
+    "w": 84,
+    "h": 76
+   },
+   "duration": 33
+  },
+  {
+   "filename": "poisoned 94",
+   "frame": {
+    "x": 336,
+    "y": 684,
+    "w": 84,
+    "h": 76
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 84,
+    "h": 76
+   },
+   "sourceSize": {
+    "w": 84,
+    "h": 76
+   },
+   "duration": 33
+  },
+  {
+   "filename": "poisoned 95",
+   "frame": {
+    "x": 420,
+    "y": 684,
+    "w": 84,
+    "h": 76
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 84,
+    "h": 76
+   },
+   "sourceSize": {
+    "w": 84,
+    "h": 76
+   },
+   "duration": 33
+  },
+  {
+   "filename": "poisoned 96",
+   "frame": {
+    "x": 504,
+    "y": 684,
+    "w": 84,
+    "h": 76
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 84,
+    "h": 76
+   },
+   "sourceSize": {
+    "w": 84,
+    "h": 76
+   },
+   "duration": 33
+  }
+ ],
+ "meta": {
+  "app": "https://github.com/patch-gg/pixelfx",
+  "version": "1",
+  "image": "poisoned.png",
+  "format": "RGBA8888",
+  "size": {
+   "w": 840,
+   "h": 760
+  },
+  "scale": "1",
+  "frameTags": [
+   {
+    "name": "poisoned",
+    "from": 0,
+    "to": 96,
+    "direction": "forward"
+   }
+  ],
+  "pixelfx": {
+   "id": "status/poisoned",
+   "name": "Poisoned",
+   "fps": 30,
+   "loop": true,
+   "frames": 97,
+   "frameSize": [
+    84,
+    76
+   ],
+   "pivot": [
+    42,
+    60
+   ],
+   "columns": 10,
+   "act": {
+    "windup": 0,
+    "recovery": 0,
+    "onBody": true,
+    "targets": [],
+    "hits": [],
+    "poses": [
+     {
+      "t": 0,
+      "how": "smooth",
+      "pose": {
+       "turn": 0.8,
+       "crouch": 5,
+       "lean": 5,
+       "hy": 1,
+       "fx": 2,
+       "fy": -20,
+       "bx": 8,
+       "by": -14,
+       "ffx": 3,
+       "fbx": -3,
+       "x": -1
+      }
+     },
+     {
+      "t": 0.2,
+      "how": "smooth",
+      "pose": {
+       "turn": 0.8,
+       "crouch": 4,
+       "lean": 4,
+       "hy": 1,
+       "fx": 2,
+       "fy": -20,
+       "bx": 8,
+       "by": -14,
+       "ffx": 3,
+       "fbx": -3,
+       "x": 0
+      }
+     },
+     {
+      "t": 0.5,
+      "how": "smooth",
+      "pose": {
+       "turn": 0.8,
+       "crouch": 4,
+       "lean": 4,
+       "hy": 1,
+       "fx": 2,
+       "fy": -20,
+       "bx": 8,
+       "by": -14,
+       "ffx": 3,
+       "fbx": -3,
+       "x": 1
+      }
+     },
+     {
+      "t": 0.8,
+      "how": "smooth",
+      "pose": {
+       "turn": 0.8,
+       "crouch": 5,
+       "lean": 5,
+       "hy": 1,
+       "fx": 2,
+       "fy": -20,
+       "bx": 8,
+       "by": -14,
+       "ffx": 3,
+       "fbx": -3,
+       "x": 1
+      }
+     },
+     {
+      "t": 1,
+      "how": "smooth",
+      "pose": {
+       "turn": 0.8,
+       "crouch": 4,
+       "lean": 4,
+       "hy": 1,
+       "fx": 2,
+       "fy": -20,
+       "bx": 8,
+       "by": -14,
+       "ffx": 3,
+       "fbx": -3,
+       "x": 0
+      }
+     },
+     {
+      "t": 1.3,
+      "how": "smooth",
+      "pose": {
+       "turn": 0.8,
+       "crouch": 4,
+       "lean": 4,
+       "hy": 1,
+       "fx": 2,
+       "fy": -20,
+       "bx": 8,
+       "by": -14,
+       "ffx": 3,
+       "fbx": -3,
+       "x": -1
+      }
+     },
+     {
+      "t": 1.6,
+      "how": "smooth",
+      "pose": {
+       "turn": 0.8,
+       "crouch": 5,
+       "lean": 5,
+       "hy": 1,
+       "fx": 2,
+       "fy": -20,
+       "bx": 8,
+       "by": -14,
+       "ffx": 3,
+       "fbx": -3,
+       "x": -1
+      }
+     }
+    ]
+   }
+  }
+ }
+}

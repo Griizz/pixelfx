@@ -1,0 +1,62 @@
+use pixelfx::core::*;
+use crate::fx::impacts::hit_spark as spark;
+use crate::fx::projectiles::arrow;
+
+const LOOSE: f64 = 0.56;
+const FLY: f64 = 0.24;
+const HIT: f64 = LOOSE + FLY;
+const TX: f64 = 180.0;
+const SPEED: f64 = (TX - 30.0) / FLY;
+
+pub static EFFECT: Effect = Effect {
+    meta: Meta {
+        name: "Arrow shot",
+        desc: "He raises the bow, draws to his cheek, holds his breath and looses: the string snaps forward, the arrow crosses the floor and thuds home.",
+        tags: &["move", "bow", "arrow", "projectile", "ranged", "one-shot"],
+        size: [300.0, 74.0],
+        origin: [38.0, 66.0],
+        duration: 1.9,
+        loop_: false,
+        fps: 30.0,
+        bg: "ground",
+        actor: 2,
+        options: r##"{ "seed": 1 }"##,
+        layers: &[Layer::Base, Layer::Front, Layer::Light],
+        ..Meta::DEFAULT
+    },
+    create: Some(create),
+    act: Some(act),
+    ..Effect::EMPTY
+};
+
+pub fn act() -> Act {
+    let rest = pose! { ..READY, weapon: "bow", sa: -0.4, fx: 12, fy: -20, bx: 6, by: -17 };
+    let aim = pose! { ..rest, crouch: 3, lean: 1, fx: 18, fy: -28, sa: 0, bx: 10, by: -27, nocked: true, ffx: 11, fbx: -9 };
+    let drawn = pose! { ..aim, crouch: 4, lean: -2, fx: 18, bx: -3, by: -29, pull: true };
+    let loosed = pose! { ..aim, crouch: 3, lean: 2, fx: 19, fy: -28, bx: -9, by: -32, nocked: false, pull: false };
+    Act {
+        targets: vec![TargetDef { x: Some(TX) }],
+        poses: Some(vec![
+            key(-0.44, rest.clone()),
+            key(-0.14, aim),
+            key(0.16, drawn.clone()),
+            key(LOOSE, pose! { ..drawn, crouch: 4 }),
+            key_how(LOOSE + 0.002, loosed.clone(), "snap"),
+            key(1.1, pose! { ..loosed, bx: -6, by: -25 }),
+            key(1.6, rest.clone()),
+            key(1.9, rest),
+        ]),
+        hits: vec![Hit { t: HIT, stop: Some(0.07), shake: Some(0.12), amp: Some(2.0), push: Some(2.2), straw: Some(14.0), y: Some(-28.0), ..Hit::DEFAULT }],
+        ..Act::DEFAULT
+    }
+}
+
+pub fn create(o: &Opts) -> Box<dyn Sim> {
+    chain(
+        vec![
+            Cue::new(&arrow::EFFECT).t(LOOSE).until(HIT).x_fn(|t| 30.0 + (t - LOOSE) * SPEED).y(-28.0),
+            Cue::new(&spark::EFFECT).t(HIT).x(TX - 10.0).opt("height", 30.0),
+        ],
+        o,
+    )
+}

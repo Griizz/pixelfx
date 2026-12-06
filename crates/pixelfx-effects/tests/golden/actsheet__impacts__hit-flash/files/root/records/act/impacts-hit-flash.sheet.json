@@ -1,0 +1,971 @@
+{
+ "frames": [
+  {
+   "filename": "hit-flash 0",
+   "frame": {
+    "x": 0,
+    "y": 0,
+    "w": 92,
+    "h": 76
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 92,
+    "h": 76
+   },
+   "sourceSize": {
+    "w": 92,
+    "h": 76
+   },
+   "duration": 33
+  },
+  {
+   "filename": "hit-flash 1",
+   "frame": {
+    "x": 92,
+    "y": 0,
+    "w": 92,
+    "h": 76
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 92,
+    "h": 76
+   },
+   "sourceSize": {
+    "w": 92,
+    "h": 76
+   },
+   "duration": 33
+  },
+  {
+   "filename": "hit-flash 2",
+   "frame": {
+    "x": 184,
+    "y": 0,
+    "w": 92,
+    "h": 76
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 92,
+    "h": 76
+   },
+   "sourceSize": {
+    "w": 92,
+    "h": 76
+   },
+   "duration": 33
+  },
+  {
+   "filename": "hit-flash 3",
+   "frame": {
+    "x": 276,
+    "y": 0,
+    "w": 92,
+    "h": 76
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 92,
+    "h": 76
+   },
+   "sourceSize": {
+    "w": 92,
+    "h": 76
+   },
+   "duration": 33
+  },
+  {
+   "filename": "hit-flash 4",
+   "frame": {
+    "x": 368,
+    "y": 0,
+    "w": 92,
+    "h": 76
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 92,
+    "h": 76
+   },
+   "sourceSize": {
+    "w": 92,
+    "h": 76
+   },
+   "duration": 33
+  },
+  {
+   "filename": "hit-flash 5",
+   "frame": {
+    "x": 460,
+    "y": 0,
+    "w": 92,
+    "h": 76
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 92,
+    "h": 76
+   },
+   "sourceSize": {
+    "w": 92,
+    "h": 76
+   },
+   "duration": 33
+  },
+  {
+   "filename": "hit-flash 6",
+   "frame": {
+    "x": 0,
+    "y": 76,
+    "w": 92,
+    "h": 76
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 92,
+    "h": 76
+   },
+   "sourceSize": {
+    "w": 92,
+    "h": 76
+   },
+   "duration": 33
+  },
+  {
+   "filename": "hit-flash 7",
+   "frame": {
+    "x": 92,
+    "y": 76,
+    "w": 92,
+    "h": 76
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 92,
+    "h": 76
+   },
+   "sourceSize": {
+    "w": 92,
+    "h": 76
+   },
+   "duration": 33
+  },
+  {
+   "filename": "hit-flash 8",
+   "frame": {
+    "x": 184,
+    "y": 76,
+    "w": 92,
+    "h": 76
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 92,
+    "h": 76
+   },
+   "sourceSize": {
+    "w": 92,
+    "h": 76
+   },
+   "duration": 33
+  },
+  {
+   "filename": "hit-flash 9",
+   "frame": {
+    "x": 276,
+    "y": 76,
+    "w": 92,
+    "h": 76
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 92,
+    "h": 76
+   },
+   "sourceSize": {
+    "w": 92,
+    "h": 76
+   },
+   "duration": 33
+  },
+  {
+   "filename": "hit-flash 10",
+   "frame": {
+    "x": 368,
+    "y": 76,
+    "w": 92,
+    "h": 76
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 92,
+    "h": 76
+   },
+   "sourceSize": {
+    "w": 92,
+    "h": 76
+   },
+   "duration": 33
+  },
+  {
+   "filename": "hit-flash 11",
+   "frame": {
+    "x": 460,
+    "y": 76,
+    "w": 92,
+    "h": 76
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 92,
+    "h": 76
+   },
+   "sourceSize": {
+    "w": 92,
+    "h": 76
+   },
+   "duration": 33
+  },
+  {
+   "filename": "hit-flash 12",
+   "frame": {
+    "x": 0,
+    "y": 152,
+    "w": 92,
+    "h": 76
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 92,
+    "h": 76
+   },
+   "sourceSize": {
+    "w": 92,
+    "h": 76
+   },
+   "duration": 33
+  },
+  {
+   "filename": "hit-flash 13",
+   "frame": {
+    "x": 92,
+    "y": 152,
+    "w": 92,
+    "h": 76
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 92,
+    "h": 76
+   },
+   "sourceSize": {
+    "w": 92,
+    "h": 76
+   },
+   "duration": 33
+  },
+  {
+   "filename": "hit-flash 14",
+   "frame": {
+    "x": 184,
+    "y": 152,
+    "w": 92,
+    "h": 76
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 92,
+    "h": 76
+   },
+   "sourceSize": {
+    "w": 92,
+    "h": 76
+   },
+   "duration": 33
+  },
+  {
+   "filename": "hit-flash 15",
+   "frame": {
+    "x": 276,
+    "y": 152,
+    "w": 92,
+    "h": 76
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 92,
+    "h": 76
+   },
+   "sourceSize": {
+    "w": 92,
+    "h": 76
+   },
+   "duration": 33
+  },
+  {
+   "filename": "hit-flash 16",
+   "frame": {
+    "x": 368,
+    "y": 152,
+    "w": 92,
+    "h": 76
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 92,
+    "h": 76
+   },
+   "sourceSize": {
+    "w": 92,
+    "h": 76
+   },
+   "duration": 33
+  },
+  {
+   "filename": "hit-flash 17",
+   "frame": {
+    "x": 460,
+    "y": 152,
+    "w": 92,
+    "h": 76
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 92,
+    "h": 76
+   },
+   "sourceSize": {
+    "w": 92,
+    "h": 76
+   },
+   "duration": 33
+  },
+  {
+   "filename": "hit-flash 18",
+   "frame": {
+    "x": 0,
+    "y": 228,
+    "w": 92,
+    "h": 76
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 92,
+    "h": 76
+   },
+   "sourceSize": {
+    "w": 92,
+    "h": 76
+   },
+   "duration": 33
+  },
+  {
+   "filename": "hit-flash 19",
+   "frame": {
+    "x": 92,
+    "y": 228,
+    "w": 92,
+    "h": 76
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 92,
+    "h": 76
+   },
+   "sourceSize": {
+    "w": 92,
+    "h": 76
+   },
+   "duration": 33
+  },
+  {
+   "filename": "hit-flash 20",
+   "frame": {
+    "x": 184,
+    "y": 228,
+    "w": 92,
+    "h": 76
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 92,
+    "h": 76
+   },
+   "sourceSize": {
+    "w": 92,
+    "h": 76
+   },
+   "duration": 33
+  },
+  {
+   "filename": "hit-flash 21",
+   "frame": {
+    "x": 276,
+    "y": 228,
+    "w": 92,
+    "h": 76
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 92,
+    "h": 76
+   },
+   "sourceSize": {
+    "w": 92,
+    "h": 76
+   },
+   "duration": 33
+  },
+  {
+   "filename": "hit-flash 22",
+   "frame": {
+    "x": 368,
+    "y": 228,
+    "w": 92,
+    "h": 76
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 92,
+    "h": 76
+   },
+   "sourceSize": {
+    "w": 92,
+    "h": 76
+   },
+   "duration": 33
+  },
+  {
+   "filename": "hit-flash 23",
+   "frame": {
+    "x": 460,
+    "y": 228,
+    "w": 92,
+    "h": 76
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 92,
+    "h": 76
+   },
+   "sourceSize": {
+    "w": 92,
+    "h": 76
+   },
+   "duration": 33
+  },
+  {
+   "filename": "hit-flash 24",
+   "frame": {
+    "x": 0,
+    "y": 304,
+    "w": 92,
+    "h": 76
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 92,
+    "h": 76
+   },
+   "sourceSize": {
+    "w": 92,
+    "h": 76
+   },
+   "duration": 33
+  },
+  {
+   "filename": "hit-flash 25",
+   "frame": {
+    "x": 92,
+    "y": 304,
+    "w": 92,
+    "h": 76
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 92,
+    "h": 76
+   },
+   "sourceSize": {
+    "w": 92,
+    "h": 76
+   },
+   "duration": 33
+  },
+  {
+   "filename": "hit-flash 26",
+   "frame": {
+    "x": 184,
+    "y": 304,
+    "w": 92,
+    "h": 76
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 92,
+    "h": 76
+   },
+   "sourceSize": {
+    "w": 92,
+    "h": 76
+   },
+   "duration": 33
+  },
+  {
+   "filename": "hit-flash 27",
+   "frame": {
+    "x": 276,
+    "y": 304,
+    "w": 92,
+    "h": 76
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 92,
+    "h": 76
+   },
+   "sourceSize": {
+    "w": 92,
+    "h": 76
+   },
+   "duration": 33
+  },
+  {
+   "filename": "hit-flash 28",
+   "frame": {
+    "x": 368,
+    "y": 304,
+    "w": 92,
+    "h": 76
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 92,
+    "h": 76
+   },
+   "sourceSize": {
+    "w": 92,
+    "h": 76
+   },
+   "duration": 33
+  },
+  {
+   "filename": "hit-flash 29",
+   "frame": {
+    "x": 460,
+    "y": 304,
+    "w": 92,
+    "h": 76
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 92,
+    "h": 76
+   },
+   "sourceSize": {
+    "w": 92,
+    "h": 76
+   },
+   "duration": 33
+  },
+  {
+   "filename": "hit-flash 30",
+   "frame": {
+    "x": 0,
+    "y": 380,
+    "w": 92,
+    "h": 76
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 92,
+    "h": 76
+   },
+   "sourceSize": {
+    "w": 92,
+    "h": 76
+   },
+   "duration": 33
+  },
+  {
+   "filename": "hit-flash 31",
+   "frame": {
+    "x": 92,
+    "y": 380,
+    "w": 92,
+    "h": 76
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 92,
+    "h": 76
+   },
+   "sourceSize": {
+    "w": 92,
+    "h": 76
+   },
+   "duration": 33
+  },
+  {
+   "filename": "hit-flash 32",
+   "frame": {
+    "x": 184,
+    "y": 380,
+    "w": 92,
+    "h": 76
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 92,
+    "h": 76
+   },
+   "sourceSize": {
+    "w": 92,
+    "h": 76
+   },
+   "duration": 33
+  },
+  {
+   "filename": "hit-flash 33",
+   "frame": {
+    "x": 276,
+    "y": 380,
+    "w": 92,
+    "h": 76
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 92,
+    "h": 76
+   },
+   "sourceSize": {
+    "w": 92,
+    "h": 76
+   },
+   "duration": 33
+  },
+  {
+   "filename": "hit-flash 34",
+   "frame": {
+    "x": 368,
+    "y": 380,
+    "w": 92,
+    "h": 76
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 92,
+    "h": 76
+   },
+   "sourceSize": {
+    "w": 92,
+    "h": 76
+   },
+   "duration": 33
+  },
+  {
+   "filename": "hit-flash 35",
+   "frame": {
+    "x": 460,
+    "y": 380,
+    "w": 92,
+    "h": 76
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 92,
+    "h": 76
+   },
+   "sourceSize": {
+    "w": 92,
+    "h": 76
+   },
+   "duration": 33
+  },
+  {
+   "filename": "hit-flash 36",
+   "frame": {
+    "x": 0,
+    "y": 456,
+    "w": 92,
+    "h": 76
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 92,
+    "h": 76
+   },
+   "sourceSize": {
+    "w": 92,
+    "h": 76
+   },
+   "duration": 33
+  },
+  {
+   "filename": "hit-flash 37",
+   "frame": {
+    "x": 92,
+    "y": 456,
+    "w": 92,
+    "h": 76
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 92,
+    "h": 76
+   },
+   "sourceSize": {
+    "w": 92,
+    "h": 76
+   },
+   "duration": 33
+  }
+ ],
+ "meta": {
+  "app": "https://github.com/patch-gg/pixelfx",
+  "version": "1",
+  "image": "hit-flash.png",
+  "format": "RGBA8888",
+  "size": {
+   "w": 552,
+   "h": 532
+  },
+  "scale": "1",
+  "frameTags": [
+   {
+    "name": "hit-flash",
+    "from": 0,
+    "to": 37,
+    "direction": "forward"
+   }
+  ],
+  "pixelfx": {
+   "id": "impacts/hit-flash",
+   "name": "Hit flash",
+   "fps": 30,
+   "loop": false,
+   "frames": 38,
+   "frameSize": [
+    92,
+    76
+   ],
+   "pivot": [
+    46,
+    60
+   ],
+   "columns": 6,
+   "act": {
+    "windup": 0.26,
+    "recovery": 0.36,
+    "onBody": true,
+    "targets": [],
+    "hits": [
+     {
+      "t": 0,
+      "freeze": 0.07,
+      "shake": 0.14,
+      "amp": 2,
+      "push": 1.2
+     }
+    ],
+    "poses": [
+     {
+      "t": -0.26,
+      "how": "smooth",
+      "pose": {
+       "crouch": 3,
+       "fx": 11,
+       "fy": -21,
+       "bx": 9,
+       "by": -21,
+       "ffx": 7,
+       "fbx": -7,
+       "x": 0
+      }
+     },
+     {
+      "t": 0,
+      "how": "snap",
+      "pose": {
+       "x": -5,
+       "crouch": 4,
+       "lean": -5,
+       "hx": -1,
+       "fx": 8,
+       "fy": -33,
+       "bx": -11,
+       "by": -27,
+       "ffx": 9,
+       "ffy": -7,
+       "fbx": -6
+      }
+     },
+     {
+      "t": 0.16,
+      "how": "smooth",
+      "pose": {
+       "x": -8,
+       "crouch": 5,
+       "lean": -5,
+       "hx": -1,
+       "fx": 8,
+       "fy": -33,
+       "bx": -11,
+       "by": -27,
+       "ffx": 9,
+       "ffy": -7,
+       "fbx": -6
+      }
+     },
+     {
+      "t": 0.42,
+      "how": "smooth",
+      "pose": {
+       "x": -8,
+       "crouch": 5,
+       "lean": -2,
+       "hx": -1,
+       "fx": 9,
+       "fy": -22,
+       "bx": 6,
+       "by": -20,
+       "ffx": 9,
+       "ffy": -4,
+       "fbx": -6
+      }
+     },
+     {
+      "t": 0.86,
+      "how": "smooth",
+      "pose": {
+       "crouch": 3,
+       "fx": 11,
+       "fy": -21,
+       "bx": 9,
+       "by": -21,
+       "ffx": 7,
+       "fbx": -7,
+       "x": 0
+      }
+     }
+    ]
+   }
+  }
+ }
+}

@@ -238,6 +238,7 @@ static DUMMY: LazyLock<Vec<u32>> = LazyLock::new(|| {
             d[y as usize * TW + x as usize] = c;
         }
     };
+    #[allow(clippy::type_complexity)]
     let r = |d: &mut Vec<u32>, px: &mut dyn FnMut(&mut Vec<u32>, i32, i32, u32), x: i32, y: i32, w: i32, h: i32, c: u32| {
         for j in 0..h {
             for i in 0..w {
@@ -267,6 +268,7 @@ static DUMMY: LazyLock<Vec<u32>> = LazyLock::new(|| {
         px(&mut d, if s < 0 { bx - 1 } else { bx + 5 }, 19, tp.straw);
         px(&mut d, if s < 0 { bx - 1 } else { bx + 5 }, 22, tp.straw_l);
     }
+    #[allow(clippy::type_complexity)]
     let sack = |d: &mut Vec<u32>, px: &mut dyn FnMut(&mut Vec<u32>, i32, i32, u32), x: i32, y: i32, w: i32, h: i32| {
         r(d, px, x + 1, y, w - 2, 1, tp.ink);
         r(d, px, x + 1, y + h - 1, w - 2, 1, tp.ink);
@@ -833,6 +835,7 @@ impl ActInstance {
 
     /// Paint it. `body: false` leaves the character out, `target: false` the target.
     pub fn draw(&mut self, frame: &mut Frame, opts: ActDraw) {
+        frame.mark_all();
         let meta = self.effect.meta;
         let d = meta.duration;
         let w = frame.w as f64;
@@ -960,6 +963,7 @@ impl ActInstance {
             draw_targets(self, frame);
             shadow(frame);
             draw_ghosts(self, frame);
+            #[allow(clippy::needless_range_loop)] // `r.n` bounds the loop, not `r.color.len()`
             for i in 0..r.n {
                 paint(frame, i, r.color[i]);
             }
@@ -982,6 +986,7 @@ impl ActInstance {
         }
         fb.color.copy_from_slice(&fa.color);
         fb.light.copy_from_slice(&fa.light);
+        fb.mark_all();
         let tt = if meta.loop_ { if self.t < 0.0 { 0.0 } else { self.t % d } } else { clamp(self.t, 0.0, d) };
         let alpha = if active { actor_alpha_of(self.effect, tt, &self.fx.options) } else { 1.0 };
         let actor = self.fx.options.actor.clone().unwrap_or_else(|| stock_actor(2));

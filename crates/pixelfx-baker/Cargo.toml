@@ -1,0 +1,12 @@
+[package]
+name = "pixelfx-baker"
+version = "0.1.0"
+description = "Bakes pixelfx effects into sprite sheets on worker threads and schedules their upload. Engine-independent."
+license = "MIT"
+edition = "2024"
+
+[dependencies]
+pixelfx = { path = "../.." }
+
+[lints]
+workspace = true

@@ -1,0 +1,511 @@
+--- a/rust/Cargo.toml
++++ b/rust/Cargo.toml
+@@ -4,7 +4,7 @@
+ edition = "2024"
+ 
+ [dependencies]
+-godot = { version = "0.5.6", features = ["api-4-7"] }
++godot = { version = "0.5.6", features = ["api-4-7", "experimental-threads"] }
+ rayon = "1.12.0"
+ serde_json = "1.0.151"
+ 
+--- a/rust/src/fxbake.rs
++++ b/rust/src/fxbake.rs
+@@ -19,15 +19,17 @@
+ //! frame. The texture belongs to its sheet: it is freed when the last holder of the sheet, the
+ //! cache or an effect still playing, lets go.
+ 
++use std::cell::RefCell;
+ use std::collections::{HashMap, HashSet, VecDeque};
+ use std::rc::Rc;
+-use std::sync::LazyLock;
++use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+ use std::sync::mpsc::{Receiver, channel};
++use std::sync::{Arc, LazyLock, Mutex};
+ use std::time::Instant;
+ 
+-use godot::builtin::{Color, PackedByteArray, Rid, Vector2, Vector3};
++use godot::builtin::{Callable, Color, PackedByteArray, Rid, RustCallable, Variant, Vector2, Vector3};
+ use godot::classes::rendering_device::{DataFormat, TextureType, TextureUsageBits};
+-use godot::classes::{RdTextureFormat, RdTextureView, RenderingDevice, RenderingServer, Texture2Drd};
++use godot::classes::{Engine, RdTextureFormat, RdTextureView, RenderingDevice, RenderingServer, Texture2Drd};
+ use godot::obj::{Gd, NewGd, Singleton};
+ use serde_json::Value;
+ 
+@@ -76,35 +78,208 @@
+     (key.0 as *const Listed as usize, key.1, key.2)
+ }
+ 
++/// Measurement (guard): whether RenderingDevice work runs on the render thread via
++/// `RenderingServer::call_on_render_thread` (`--fx-route=render`) instead of directly on the main thread.
++pub(crate) static RENDER_ROUTE: AtomicBool = AtomicBool::new(false);
++
++/// A texture RID made by an op that may run later on the render thread; 0 until then.
++type Slot = Arc<AtomicU64>;
++
++fn slot_rid(slot: &Slot) -> Rid {
++    Rid::new(slot.load(Ordering::Acquire))
++}
++
++/// One RenderingDevice call; run at once on the main thread, or batched onto the render thread.
++enum Op {
++    Create { slot: Slot, w: usize, h: usize, usage: TextureUsageBits, clear: bool },
++    Update { slot: Slot, bytes: Vec<u8> },
++    Copy { from: Slot, to: Slot, cell: Vector3, size: Vector3 },
++    Free(Slot),
++}
++
++fn run(device: &mut Gd<RenderingDevice>, view: &Gd<RdTextureView>, op: Op) {
++    match op {
++        Op::Create { slot, w, h, usage, clear } => {
++            let mut format = RdTextureFormat::new_gd();
++            format.set_format(DataFormat::R8G8B8A8_UNORM);
++            format.set_texture_type(TextureType::TYPE_2D);
++            format.set_width(w as u32);
++            format.set_height(h as u32);
++            format.set_usage_bits(usage);
++            let rid = device.texture_create(&format, view);
++            if clear {
++                device.texture_clear(rid, Color::from_rgba(0.0, 0.0, 0.0, 0.0), 0, 1, 0, 1);
++            }
++            slot.store(rid.to_u64(), Ordering::Release);
++        }
++        Op::Update { slot, bytes } => {
++            device.texture_update(slot_rid(&slot), 0, &PackedByteArray::from(bytes.as_slice()));
++        }
++        Op::Copy { from, to, cell, size } => {
++            device.texture_copy(slot_rid(&from), slot_rid(&to), Vector3::ZERO, cell, size, 0, 0, 0, 0);
++        }
++        Op::Free(slot) => {
++            let rid = slot_rid(&slot);
++            if rid.is_valid() {
++                device.free_rid(rid);
++            }
++        }
++    }
++}
++
++thread_local! {
++    static PENDING: RefCell<Vec<Op>> = const { RefCell::new(Vec::new()) };
++    static DIRECT: RefCell<Option<(Gd<RenderingDevice>, Gd<RdTextureView>)>> = const { RefCell::new(None) };
++}
++
++/// Runs `op` now (direct route) or queues it for the next `flush` (render route).
++fn exec(op: Op) {
++    if RENDER_ROUTE.load(Ordering::Relaxed) {
++        PENDING.with_borrow_mut(|p| p.push(op));
++    } else {
++        DIRECT.with_borrow_mut(|d| {
++            let (device, view) = d.get_or_insert_with(|| (RenderingServer::singleton().get_rendering_device().expect("rd"), RdTextureView::new_gd()));
++            run(device, view, op);
++        });
++    }
++}
++
++/// What the measurement collects over the whole run; printed when the bake is dropped.
++#[derive(Default)]
++pub(crate) struct Measure {
++    /// Main-thread ms of each `pump`, frames that uploaded anything.
++    pub(crate) pump_ms: Vec<f64>,
++    /// Main-thread ms submitting each batch (render route).
++    pub(crate) submit_ms: Vec<f64>,
++    /// Render-thread ms running each batch.
++    pub(crate) render_ms: Vec<f64>,
++    /// Game frames from a frame taken in on the main thread to the game frame that may draw it.
++    pub(crate) latency: Vec<u64>,
++    /// Ms from begin to the last frame in its texture, each bake.
++    pub(crate) whole_ms: Vec<f64>,
++    pub(crate) frames: usize,
++    pub(crate) render_thread: Option<String>,
++}
++
++pub(crate) static MEASURE: LazyLock<Mutex<Measure>> = LazyLock::new(Default::default);
++
++fn stat(v: &mut [f64]) -> String {
++    if v.is_empty() {
++        return "n=0".into();
++    }
++    v.sort_by(f64::total_cmp);
++    let q = |p: f64| v[((v.len() - 1) as f64 * p).round() as usize];
++    format!("n={} med={:.3} p99={:.3} max={:.3} sum={:.1}", v.len(), q(0.5), q(0.99), v[v.len() - 1], v.iter().sum::<f64>())
++}
++
++pub(crate) fn summary() -> String {
++    let m = MEASURE.lock().unwrap();
++    let mut lat: Vec<f64> = m.latency.iter().map(|&f| f as f64).collect();
++    let (mut p, mut s, mut r, mut w) = (m.pump_ms.clone(), m.submit_ms.clone(), m.render_ms.clone(), m.whole_ms.clone());
++    let (frames, rt) = (m.frames, m.render_thread.clone());
++    format!(
++        "guard-summary route={} frames_uploaded={} render_thread={:?} main_thread={:?}\n  pump_ms {}\n  submit_ms {}\n  render_batch_ms {}\n  latency_frames {}\n  whole_ms {}",
++        if RENDER_ROUTE.load(Ordering::Relaxed) { "render" } else { "direct" },
++        frames,
++        rt,
++        std::thread::current().id(),
++        stat(&mut p),
++        stat(&mut s),
++        stat(&mut r),
++        stat(&mut lat),
++        stat(&mut w),
++    )
++}
++
++/// Ops queued for the render thread, run there in one call.
++struct Batch {
++    ops: Mutex<Vec<Op>>,
++    probe: bool,
++}
++
++impl PartialEq for Batch {
++    fn eq(&self, other: &Self) -> bool {
++        std::ptr::eq(self, other)
++    }
++}
++impl std::hash::Hash for Batch {
++    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
++        (self as *const Self as usize).hash(state)
++    }
++}
++impl std::fmt::Display for Batch {
++    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
++        f.write_str("fx-upload-batch")
++    }
++}
++
++impl RustCallable for Batch {
++    fn invoke(&mut self, _args: &[&Variant]) -> Variant {
++        let started = Instant::now();
++        let ops = std::mem::take(&mut *self.ops.lock().unwrap());
++        let mut device = RenderingServer::singleton().get_rendering_device().expect("rd");
++        let view = RdTextureView::new_gd();
++        for op in ops {
++            run(&mut device, &view, op);
++        }
++        let mut m = MEASURE.lock().unwrap();
++        if !self.probe {
++            m.render_ms.push(started.elapsed().as_secs_f64() * 1e3);
++        }
++        if m.render_thread.is_none() {
++            m.render_thread = Some(format!("{:?}", std::thread::current().id()));
++        }
++        Variant::nil()
++    }
++}
++
++/// Sends the queued ops to the render thread (render route; nothing otherwise).
++pub(crate) fn flush() {
++    let ops = PENDING.with_borrow_mut(std::mem::take);
++    if ops.is_empty() {
++        return;
++    }
++    let started = Instant::now();
++    let callable = Callable::from_custom(Batch { ops: Mutex::new(ops), probe: false });
++    RenderingServer::singleton().call_on_render_thread(&callable);
++    MEASURE.lock().unwrap().submit_ms.push(started.elapsed().as_secs_f64() * 1e3);
++}
++
++/// Records which thread `call_on_render_thread` callables run on (the active thread model).
++pub(crate) fn probe() {
++    let callable = Callable::from_custom(Batch { ops: Mutex::new(Vec::new()), probe: true });
++    RenderingServer::singleton().call_on_render_thread(&callable);
++}
++
+ /// A texture on the rendering device and its handle for drawing; freed when dropped.
+ struct Texture {
+-    rid: Rid,
++    slot: Slot,
+     handle: Gd<Texture2Drd>,
+-    device: Gd<RenderingDevice>,
+ }
+ 
+ impl Drop for Texture {
+     fn drop(&mut self) {
+         self.handle.set_texture_rd_rid(Rid::Invalid);
+-        self.device.free_rid(self.rid);
++        exec(Op::Free(self.slot.clone()));
+     }
+ }
+ 
+ /// The texture a frame is uploaded into before it is copied into its cell; freed when dropped.
+ struct Scratch {
+-    rid: Rid,
+-    device: Gd<RenderingDevice>,
++    slot: Slot,
+ }
+ 
+ impl Drop for Scratch {
+     fn drop(&mut self) {
+-        self.device.free_rid(self.rid);
++        exec(Op::Free(self.slot.clone()));
+     }
+ }
+ 
+ /// A layer's sheet texture: frames `w`×`h` px, `cols` to a row; and its scratch while frames come.
+ struct Plane {
+-    rid: Rid,
++    slot: Slot,
++    handle: Gd<Texture2Drd>,
++    bound: bool,
+     w: usize,
+     h: usize,
+     cols: usize,
+@@ -217,6 +392,8 @@
+     started: Instant,
+     /// Whether it has been shown: its frames are taken in before those of bakes ahead.
+     used: bool,
++    /// Process frames at which frames were queued that are not yet shown.
++    waiting: Vec<u64>,
+ }
+ 
+ /// How a bake looks: its frame size, origin, frames, rate and whether it loops.
+@@ -248,8 +425,6 @@
+ pub(crate) struct FxBake {
+     /// Whether an effect is a sheet for each layer it draws on, or one sheet for the whole of it.
+     layered: bool,
+-    device: Gd<RenderingDevice>,
+-    view: Gd<RdTextureView>,
+     entries: HashMap<Id, Entry>,
+     /// What `require` named last, and what of it is still to begin, in order.
+     wanted: HashSet<Id>,
+@@ -265,14 +440,20 @@
+     tally: Tally,
+ }
+ 
++impl Drop for FxBake {
++    fn drop(&mut self) {
++        self.entries.clear();
++        flush();
++        godot::global::godot_print!("{}", summary());
++    }
++}
++
+ impl FxBake {
+     /// `None` without a rendering device (the compatibility renderer).
+     pub(crate) fn new(layered: bool, budget: Option<f64>) -> Option<Self> {
+-        let device = RenderingServer::singleton().get_rendering_device()?;
++        RenderingServer::singleton().get_rendering_device()?;
+         Some(Self {
+             layered,
+-            device,
+-            view: RdTextureView::new_gd(),
+             entries: HashMap::new(),
+             wanted: HashSet::new(),
+             queue: VecDeque::new(),
+@@ -359,14 +540,11 @@
+         layers
+     }
+ 
+-    fn texture(&mut self, width: usize, height: usize, usage: TextureUsageBits) -> Rid {
+-        let mut format = RdTextureFormat::new_gd();
+-        format.set_format(DataFormat::R8G8B8A8_UNORM);
+-        format.set_texture_type(TextureType::TYPE_2D);
+-        format.set_width(width as u32);
+-        format.set_height(height as u32);
+-        format.set_usage_bits(usage);
+-        self.device.texture_create(&format, &self.view)
++    /// A texture made by an op: at once on the direct route, on the render thread otherwise.
++    fn texture(width: usize, height: usize, usage: TextureUsageBits, clear: bool) -> Slot {
++        let slot = Slot::default();
++        exec(Op::Create { slot: slot.clone(), w: width, h: height, usage, clear });
++        slot
+     }
+ 
+     /// The bake of `key`, ready to paint, and how it looks.
+@@ -388,35 +566,52 @@
+             let frames = meta.frames;
+             let cols = (frames as f64 * h as f64 / w as f64).sqrt().ceil().clamp(1.0, frames as f64) as usize;
+             let (width, height) = (cols * w, frames.div_ceil(cols) * h);
+-            let rid = self.texture(width, height, TextureUsageBits::SAMPLING_BIT | TextureUsageBits::CAN_COPY_TO_BIT);
+-            self.device.texture_clear(rid, Color::from_rgba(0.0, 0.0, 0.0, 0.0), 0, 1, 0, 1);
+-            let mut handle = Texture2Drd::new_gd();
+-            handle.set_texture_rd_rid(rid);
+-            let owner = Texture { rid, handle: handle.clone(), device: self.device.clone() };
++            let slot = Self::texture(width, height, TextureUsageBits::SAMPLING_BIT | TextureUsageBits::CAN_COPY_TO_BIT, true);
++            let handle = Texture2Drd::new_gd();
++            let owner = Texture { slot: slot.clone(), handle: handle.clone() };
+             let pivot = Vector2::new((meta.origin.0 - x as i32) as f32, (meta.origin.1 - y as i32) as f32);
+-            let mut sheet = Sheet::streamed(handle.upcast(), (w, h), cols, frames, meta.fps, meta.looping, pivot, Box::new(owner));
++            let mut sheet = Sheet::streamed(handle.clone().upcast(), (w, h), cols, frames, meta.fps, meta.looping, pivot, Box::new(owner));
+             sheet.footprint = meta.footprint;
+             sheets.push((layer, Rc::new(sheet)));
+-            let scratch = Scratch { rid: self.texture(w, h, TextureUsageBits::CAN_UPDATE_BIT | TextureUsageBits::CAN_COPY_FROM_BIT), device: self.device.clone() };
+-            planes.push(Plane { rid, w, h, cols, scratch: Some(scratch) });
++            let scratch = Scratch { slot: Self::texture(w, h, TextureUsageBits::CAN_UPDATE_BIT | TextureUsageBits::CAN_COPY_FROM_BIT, false) };
++            planes.push(Plane { slot, handle, bound: false, w, h, cols, scratch: Some(scratch) });
+             bytes += width * height * 4;
+         }
+         (sheets.into(), planes, bytes)
+     }
+ 
+     /// The next frame of `entry` into its textures: `layers` are its RGBA bytes, a plane each.
+-    fn upload(device: &mut Gd<RenderingDevice>, entry: &mut Entry, layers: &[Vec<u8>]) {
+-        for (bytes, plane) in layers.iter().zip(&entry.planes) {
++    fn upload(entry: &mut Entry, layers: Vec<Vec<u8>>) {
++        for (bytes, plane) in layers.into_iter().zip(&entry.planes) {
+             let Some(scratch) = &plane.scratch else { continue };
+             let (w, h) = (plane.w as f32, plane.h as f32);
+             let cell = Vector3::new((entry.ready % plane.cols) as f32 * w, (entry.ready / plane.cols) as f32 * h, 0.0);
+-            device.texture_update(scratch.rid, 0, &PackedByteArray::from(bytes.as_slice()));
+-            device.texture_copy(scratch.rid, plane.rid, Vector3::ZERO, cell, Vector3::new(w, h, 1.0), 0, 0, 0, 0);
++            exec(Op::Update { slot: scratch.slot.clone(), bytes });
++            exec(Op::Copy { from: scratch.slot.clone(), to: plane.slot.clone(), cell, size: Vector3::new(w, h, 1.0) });
+         }
+         entry.ready += 1;
++        entry.waiting.push(Engine::singleton().get_process_frames());
++        Self::settle(entry);
++    }
++
++    /// Binds the sheets whose textures exist by now; once all are, shows every frame queued. On the
++    /// render route ops run in order before this game frame is drawn, so queued frames are drawable.
++    fn settle(entry: &mut Entry) {
++        for plane in entry.planes.iter_mut().filter(|p| !p.bound) {
++            let rid = slot_rid(&plane.slot);
++            if rid.is_valid() {
++                plane.handle.set_texture_rd_rid(rid);
++                plane.bound = true;
++            }
++        }
++        if entry.waiting.is_empty() || !entry.planes.iter().all(|p| p.bound) {
++            return;
++        }
+         for (_, sheet) in entry.layers.iter().flat_map(|l| l.iter()) {
+             sheet.set_ready(entry.ready);
+         }
++        let now = Engine::singleton().get_process_frames();
++        MEASURE.lock().unwrap().latency.extend(entry.waiting.drain(..).map(|f| now - f));
+     }
+ 
+     /// Starts baking `key` for use now: its sheets of the whole canvas, its first frame in them,
+@@ -426,10 +621,20 @@
+         let (mut bake, meta) = Self::bake(key, self.layered)?;
+         let (w, h) = bake.size();
+         let (layers, planes, bytes) = self.sheets(bake.layers().iter().map(|&l| (l, [0, 0, w, h])), &meta);
+-        let mut entry =
+-            Entry { layers: Some(layers), planes, source: Source::Done, frames: meta.frames, ready: 0, bytes, uncut: 0, started, used: true };
++        let mut entry = Entry {
++            layers: Some(layers),
++            planes,
++            source: Source::Done,
++            frames: meta.frames,
++            ready: 0,
++            bytes,
++            uncut: 0,
++            started,
++            used: true,
++            waiting: Vec::new(),
++        };
+         if let Some(first) = bake.next() {
+-            Self::upload(&mut self.device, &mut entry, &first);
++            Self::upload(&mut entry, first);
+         }
+         let (send, coming) = channel();
+         rayon::spawn(move || {
+@@ -470,6 +675,7 @@
+             uncut,
+             started: Instant::now(),
+             used: false,
++            waiting: Vec::new(),
+         })
+     }
+ 
+@@ -477,6 +683,7 @@
+     /// since, then takes in the frames that have come, a frame of each bake in turn until none are
+     /// left or the budget is spent: first of the bakes shown, then of those ahead.
+     pub(crate) fn pump(&mut self) {
++        let pump_started = Instant::now();
+         for _ in 0..BEGINS_PER_FRAME {
+             let Some(key) = self.queue.pop_front() else { break };
+             if let Some(entry) = self.paint(key) {
+@@ -502,19 +709,27 @@
+         self.take_in(|e| e.used, ahead, started);
+         self.take_in(|_| true, ahead, started);
+         for entry in self.entries.values_mut() {
+-            let done = matches!(entry.source, Source::Streamed(_) | Source::Waiting(_)) && entry.ready >= entry.frames;
++            Self::settle(entry);
++            let bound = entry.planes.iter().all(|p| p.bound);
++            let done = matches!(entry.source, Source::Streamed(_) | Source::Waiting(_)) && entry.ready >= entry.frames && bound;
+             if done {
+                 entry.source = Source::Done;
+                 for plane in &mut entry.planes {
+                     plane.scratch = None;
+                 }
+-                self.tally.whole_ms = self.tally.whole_ms.max(entry.started.elapsed().as_secs_f64() * 1e3);
++                let ms = entry.started.elapsed().as_secs_f64() * 1e3;
++                self.tally.whole_ms = self.tally.whole_ms.max(ms);
++                MEASURE.lock().unwrap().whole_ms.push(ms);
+             }
+         }
++        flush();
+         if self.tally.frames > before {
+             let ms = started.elapsed().as_secs_f64() * 1e3;
+             self.tally.upload_ms += ms;
+             self.tally.upload_worst_ms = self.tally.upload_worst_ms.max(ms);
++            let mut m = MEASURE.lock().unwrap();
++            m.pump_ms.push(pump_started.elapsed().as_secs_f64() * 1e3);
++            m.frames += self.tally.frames - before;
+         }
+     }
+ 
+@@ -549,7 +764,7 @@
+                     _ => None,
+                 };
+                 if let Some(frame) = frame {
+-                    Self::upload(&mut self.device, entry, &frame);
++                    Self::upload(entry, frame);
+                     self.tally.frames += 1;
+                     more = true;
+                 }
+--- a/rust/src/lib.rs
++++ b/rust/src/lib.rs
+@@ -3,7 +3,7 @@
+ use godot::classes::texture_rect::{ExpandMode, StretchMode};
+ use godot::classes::{
+     BaseButton, Button, CanvasLayer, ColorRect, Control, Engine, HBoxContainer, HSeparator, HSlider,
+-    INode2D, InputEvent, InputEventKey, Label, MenuButton, Node2D, OptionButton, Os, PanelContainer, RichTextLabel, TextureRect,
++    INode2D, InputEvent, InputEventKey, Label, MenuButton, Node2D, OptionButton, Os, PanelContainer, ProjectSettings, RichTextLabel, TextureRect,
+     VBoxContainer,
+ };
+ use godot::builtin::Side;
+@@ -136,6 +136,8 @@
+ /// Launch flag printing what the effects cost every few seconds, see `vfx::Vfx::measure`: frame
+ /// times, and the baked effects held, their MiB, the bakes begun and those let go of.
+ const FX_STATS_ARG: &str = "--fx-stats";
++/// Measurement (guard): screenshots at process frames 300, 600, 900 go here.
++static SHOT_DIR: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+ /// Launch flag seeding the game's random numbers, so that two runs spawn the same enemies:
+ /// `--seed=7`. The runs agree frame for frame only at a fixed frame rate (`--fixed-fps`).
+ const SEED_ARG: &str = "--seed=";
+@@ -516,6 +518,19 @@
+             Some("whole") => false,
+             _ => true,
+         };
++        if args_text.iter().any(|a| a == "--fx-route=render") {
++            fxbake::RENDER_ROUTE.store(true, std::sync::atomic::Ordering::Relaxed);
++        }
++        if let Some(dir) = args_text.iter().find_map(|a| a.strip_prefix("--fx-shot-dir=")) {
++            let _ = SHOT_DIR.set(dir.to_string());
++        }
++        godot_print!(
++            "guard: thread_model setting={} route={} main_thread={:?}",
++            ProjectSettings::singleton().get_setting("rendering/driver/threads/thread_model"),
++            if fxbake::RENDER_ROUTE.load(std::sync::atomic::Ordering::Relaxed) { "render" } else { "direct" },
++            std::thread::current().id()
++        );
++        fxbake::probe();
+         if !args.contains(FX_SHEETS_ARG) {
+             let budget = args_text.iter().find_map(|a| a.strip_prefix(FX_UPLOAD_ARG)?.parse().ok());
+             let mut base = self.base().clone();
+@@ -591,6 +606,14 @@
+         // Effects and numbers stand still while an offer waits.
+         self.vfx.play(&self.battle);
+         self.numbers.play(&self.battle.fx.dealt);
++        if let Some(dir) = SHOT_DIR.get() {
++            let n = Engine::singleton().get_process_frames();
++            if matches!(n, 300 | 600 | 900)
++                && let Some(image) = self.base().get_viewport().and_then(|v| v.get_texture()).and_then(|t| t.get_image())
++            {
++                image.save_png(&format!("{dir}/f{n}.png"));
++            }
++        }
+         let picking = matches!(self.run.as_ref().map(|r| &r.phase), Some(Phase::Picking(_)))
+             || matches!(self.endless.as_ref().map(|r| &r.phase), Some(endless::Phase::Picking(_)));
+         if !picking {

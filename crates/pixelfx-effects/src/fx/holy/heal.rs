@@ -1,0 +1,366 @@
+use super::lib_::{oval, recolor, shape_of};
+use pixelfx::core::js;
+use pixelfx::core::*;
+use std::collections::HashMap;
+
+pub static EFFECT: Effect = Effect {
+    meta: Meta {
+        name: "Heal",
+        desc: "Petals of light bloom under the feet, a hoop of light rises up the body restoring its colour and leaving sparkles, and motes spiral up and pop into tiny hearts.",
+        tags: &["holy", "heal", "restore", "buff", "petals", "hearts", "character", "one-shot"],
+        size: [80.0, 104.0],
+        origin: [40.0, 92.0],
+        duration: 1.9,
+        loop_: false,
+        fps: 30.0,
+        bg: "ground",
+        actor: 2,
+        options: r##"{ "palette": ["#3d2027", "#7d3f35", "#c97a4a", "#f2b46a", "#ffd994", "#fff0cf", "#fffaf2", "#ffffff"], "seed": 2 }"##,
+        layers: &[Layer::Back, Layer::Base, Layer::Light],
+        ..Meta::DEFAULT
+    },
+    create: Some(create),
+    act: Some(act),
+    ..Effect::EMPTY
+};
+
+pub fn act() -> Act {
+    let hurt = pose! { turn: 0.8, crouch: 5, lean: 3, hy: 1, fx: 1, fy: -21, bx: 7, by: -15, ffx: 4, fbx: -3 };
+    let up = pose! { turn: 1.15, crouch: -1, fx: -13, fy: -36, bx: 14, by: -36, hy: -1, ffx: -3, fbx: 4 };
+    Act {
+        on_body: true,
+        poses: Some(vec![
+            key(-0.3, hurt.clone()),
+            key(0.16, pose! { ..hurt, crouch: 6 }),
+            key(0.5, pose! { ..hurt, crouch: 3, lean: 1, hy: 0 }),
+            key(0.78, up.clone()),
+            key(1.2, pose! { ..up, crouch: 0, fy: -30, by: -30, hy: 0 }),
+            key(1.9, READY.clone()),
+        ]),
+        ..Act::DEFAULT
+    }
+}
+
+const SY: f64 = 0.3;
+const NP: usize = 8;
+const PR: f64 = 16.0;
+const LIFT0: f64 = 0.16;
+const LIFT1: f64 = 0.74;
+const TOPY: f64 = -43.0;
+const HEART: [&[u8]; 4] = [b".#.#.", b"#####", b".###.", b"..#.."];
+
+// a tiny heart of light: cream body, a white glint, a warm rim
+fn heart(p: &mut Painter, x: f64, y: f64, c: &[u32], a: f64) {
+    let bx = js::round(x) - 2.0;
+    let by = js::round(y) - 2.0;
+    let at = |i: i32, j: i32| (0..4).contains(&j) && (0..5).contains(&i) && HEART[j as usize][i as usize] == b'#';
+    for j in -1..=4 {
+        for i in -1..=5 {
+            if at(i, j) {
+                p.dot(bx + i as f64, by + j as f64, if i == 1 && j == 1 { WHITE } else if j >= 2 { c[5] } else { c[6] }, a);
+            } else if at(i - 1, j) || at(i + 1, j) || at(i, j - 1) || at(i, j + 1) {
+                p.dot(bx + i as f64, by + j as f64, c[3], a * 0.9);
+            }
+        }
+    }
+    p.glow(x, y, 6.0, c[5], 0.4 * a);
+}
+
+struct Petal {
+    a: f64,
+    t0: f64,
+    w: f64,
+}
+struct Mote {
+    t0: f64,
+    th0: f64,
+    r0: f64,
+    y0: f64,
+    w: f64,
+    v: f64,
+    life: f64,
+    kind: bool,
+}
+impl Mote {
+    fn at(&self, aa: f64) -> [f64; 3] {
+        let th = self.th0 + self.w * aa;
+        let r = self.r0 * (1.0 - 0.45 * (aa / self.life));
+        [js::cos(th) * r, self.y0 - self.v * aa, js::sin(th)]
+    }
+}
+
+struct Heal {
+    c: Vec<u32>,
+    r: Rng,
+    ps: Particles,
+    lights: Lights,
+    rows: HashMap<i64, Vec<f64>>,
+    petals: Vec<Petal>,
+    motes: Vec<Mote>,
+    t: f64,
+    burst: bool,
+    last_row: f64,
+}
+
+fn hoop_y(tt: f64) -> f64 {
+    lerp(0.0, TOPY, ease::in_out_sine(seg(tt, LIFT0, LIFT1)))
+}
+fn hoop_r(tt: f64) -> f64 {
+    lerp(PR, 12.0, seg(tt, LIFT0, LIFT1))
+}
+
+pub fn create(o: &Opts) -> Box<dyn Sim> {
+    let c = fit(&o.ramp("palette"), 8);
+    let s = shape_of(o.actor().unwrap());
+    let r = Rng::new(o.num("seed"));
+    let ps = Particles::new(ParticlesOpts { rng: Some(r.clone()), ground: Some(Box::new(|_| 0.0)), sparks: Some(vec![WHITE, c[6], c[5], c[4]]), ..Default::default() });
+    let lights = Lights::new();
+    let mut rows: HashMap<i64, Vec<f64>> = HashMap::new();
+    for &[x, y] in &s.edge {
+        rows.entry(y as i64).or_default().push(x);
+    }
+    // petals, each blooming on its own beat round the ring
+    let petals: Vec<Petal> = (0..NP).map(|k| Petal { a: (k as f64 / NP as f64) * TAU + 0.2, t0: 0.02 + ((k * 3) % NP) as f64 * 0.035, w: r.range(4.2, 5.2) }).collect();
+    // motes riding a spiral up round the body
+    let mut motes = Vec::new();
+    for (k, pe) in petals.iter().enumerate() {
+        let v = r.range(46.0, 58.0);
+        let life = r.range(0.75, 0.95);
+        motes.push(Mote { t0: 0.2 + k as f64 * 0.05, th0: pe.a, r0: PR * 0.9, y0: -1.0, w: 4.2 * if k % 2 != 0 { 1.0 } else { -1.0 }, v, life, kind: k % 2 != 0 });
+    }
+    for k in 0..8 {
+        let t0 = LIFT1 + r.range(0.0, 0.06);
+        let r0 = r.range(12.0, 18.0);
+        let y0 = TOPY + r.range(-2.0, 4.0);
+        let v = r.range(14.0, 34.0);
+        let life = r.range(0.35, 0.6);
+        motes.push(Mote { t0, th0: (k as f64 / 8.0) * TAU, r0, y0, w: 3.6 * if k % 2 != 0 { 1.0 } else { -1.0 }, v, life, kind: (k + 1) % 2 != 0 });
+    }
+    Box::new(Heal { c, r, ps, lights, rows, petals, motes, t: 0.0, burst: false, last_row: 1.0 })
+}
+
+impl Heal {
+    fn bloom(&self, k: usize, tt: f64) -> f64 {
+        let pe = &self.petals[k];
+        let fk = k as f64;
+        ease::out_back_s(seg(tt, pe.t0, pe.t0 + 0.3), 1.8) * (1.0 - ease::in_back_s(seg(tt, 1.25 + fk * 0.02, 1.6 + fk * 0.02), 1.4))
+    }
+
+    // a petal of a lotus of light round the feet
+    fn petal(&self, p: &mut Painter, k: usize, back: bool) {
+        let (c, t) = (&self.c, self.t);
+        let pe = &self.petals[k];
+        let g = pe.a + t * 0.4;
+        let near = js::sin(g) >= 0.0;
+        let b = self.bloom(k, t);
+        if near == back || b <= 0.02 {
+            return;
+        }
+        let ca = js::cos(g);
+        let sa = js::sin(g);
+        let rb = 6.0;
+        let rt = rb + 9.0 * js::min(1.2, b);
+        let h = (if !k.is_multiple_of(2) { 7.0 } else { 9.0 }) * b;
+        let bx = ca * rb;
+        let by = sa * rb * SY;
+        let tx = ca * rt;
+        let ty = sa * rt * SY - h;
+        let l = js::hypot(tx - bx, ty - by);
+        if l < 1.5 {
+            return;
+        }
+        let ux = (tx - bx) / l;
+        let uy = (ty - by) / l;
+        let w = pe.w * js::min(1.0, b) * (0.35 + 0.65 * sa.abs());
+        let pad = w + 1.0;
+        p.each(js::min(bx, tx) - pad, js::min(by, ty) - pad, js::max(bx, tx) + pad, js::max(by, ty) + pad, |p, x, y, sx, sy| {
+            let dx = x - bx;
+            let dy = y - by;
+            let u = (dx * ux + dy * uy) / l;
+            if u < 0.0 || u > 1.0 {
+                return;
+            }
+            let hw = w * js::pow(js::sin(PI * js::pow(u, 0.6)), 0.7) + 0.2;
+            let v = (-dx * uy + dy * ux).abs() / hw;
+            if v > 1.0 {
+                return;
+            }
+            if u > 0.9 {
+                return p.put(sx, sy, WHITE, 1.0);
+            }
+            if v > 0.7 {
+                return p.put(sx, sy, if u < 0.3 { c[3] } else if u < 0.7 { c[5] } else { c[6] }, 1.0);
+            }
+            if v < 0.2 && u > 0.15 && u < 0.85 {
+                return p.put(sx, sy, if u < 0.55 { c[5] } else { c[6] }, if back { 0.75 } else { 0.85 });
+            }
+            p.blend_px(sx, sy, if u < 0.45 { c[3] } else { c[4] }, if back { 0.6 } else { 0.45 });
+        });
+        p.glow(tx, ty, 5.0, c[5], 0.35 * js::min(1.0, b));
+    }
+
+    // the hoop of light rising up the body
+    fn hoop(&self, p: &mut Painter, back: bool) {
+        let (c, t) = (&self.c, self.t);
+        if t < LIFT0 || t > LIFT1 + 0.12 {
+            return;
+        }
+        let y = hoop_y(t);
+        let r = hoop_r(t) * if t > LIFT1 { 1.0 - (t - LIFT1) / 0.12 } else { 1.0 };
+        let keep_back = |g: f64| js::sin(g) < 0.0;
+        let keep_front = |g: f64| js::sin(g) >= 0.0;
+        let keep: &dyn Fn(f64) -> bool = if back { &keep_back } else { &keep_front };
+        oval(p, 0.0, y, r, r * SY, |g: f64| if js::sin(g) > 0.5 { WHITE } else { c[6] }, if back { 0.8 } else { 1.0 }, Some(keep));
+        if !back {
+            oval(p, 0.0, y + 1.0, r - 0.5, r * SY, c[4], 1.0, Some(keep));
+            for i in -2..=2 {
+                p.glow(i as f64 * r * 0.45, y, 8.0, c[5], 0.32);
+            }
+        }
+    }
+
+    // the spiralling motes, each popping into a heart or a sparkle at the end of its ride
+    fn riders(&self, p: &mut Painter, back: bool) {
+        let (c, t) = (&self.c, self.t);
+        for m in &self.motes {
+            let a = t - m.t0;
+            if a < 0.0 {
+                continue;
+            }
+            if a < m.life {
+                let [x, y, z] = m.at(a);
+                if (z < 0.0) != back {
+                    continue;
+                }
+                for j in 0..7 {
+                    let aj = a - j as f64 * 0.03;
+                    if aj < 0.0 {
+                        break;
+                    }
+                    let [tx, ty, tz] = m.at(aj);
+                    if (tz < 0.0) != back {
+                        continue;
+                    }
+                    p.dot(tx, ty, if j == 0 { WHITE } else if j < 3 { c[6] } else { c[5] }, (1.0 - j as f64 / 7.0) * if back { 0.6 } else { 1.0 });
+                }
+                p.glow(x, y, 4.0, c[5], if back { 0.2 } else { 0.4 });
+                continue;
+            }
+            // the pop
+            let u = (a - m.life) / 0.36;
+            if u >= 1.0 || back {
+                continue;
+            }
+            let [x, y, _] = m.at(m.life);
+            let k = 1.0 - smooth(0.5, 1.0, u);
+            if u < 0.12 {
+                sparkle(p, x, y, 3.0, WHITE, c[6], 0.5);
+            } else if m.kind {
+                heart(p, x, y - u * 6.0, c, k);
+            } else {
+                sparkle(p, x, y - u * 5.0, 1.0 + 2.0 * k * (0.7 + 0.3 * js::sin(a * 30.0)), WHITE, c[5], 0.45 * k);
+            }
+        }
+    }
+}
+
+impl Sim for Heal {
+    fn update(&mut self, dt: f64, _o: &Opts) {
+        self.t += dt;
+        let (c, r, t) = (&self.c, &self.r, self.t);
+        // the hoop leaves sparkles on the body as it passes each row
+        if t > LIFT0 && t < LIFT1 {
+            let yy = js::round(hoop_y(t));
+            let mut y = self.last_row;
+            while y > yy {
+                if let Some(xs) = self.rows.get(&(y as i64)) {
+                    if r.chance(0.45) {
+                        let x = r.pick(xs) + r.range(-1.0, 1.0) * 2.0;
+                        let vx = r.range(-4.0, 4.0);
+                        let vy = -r.range(4.0, 12.0);
+                        let life = r.range(0.3, 0.55);
+                        let col = if r.chance(0.5) { WHITE } else { c[6] };
+                        let size = r.range(0.6, 1.6);
+                        self.ps.spawn(P::STAR, x, y, vx, vy, life, col, size, 0.0, 0);
+                    }
+                }
+                y -= 1.0;
+            }
+            self.last_row = js::min(self.last_row, yy);
+        }
+        if !self.burst && t >= LIFT1 {
+            self.burst = true;
+            self.lights.add(0.0, TOPY, 26.0, c[5], 0.55, 0.3);
+            self.lights.add(0.0, TOPY, 10.0, WHITE, 0.45, 0.08);
+        }
+        self.ps.update(dt);
+        self.lights.update(dt);
+    }
+    fn has_draw_back(&self) -> bool {
+        true
+    }
+    fn draw_back(&mut self, p: &mut Painter, _t: f64, _o: &Opts) {
+        let t = self.t;
+        // a warm pool under the flower
+        let pool = smooth(0.0, 0.2, t) * (1.0 - smooth(1.3, 1.75, t));
+        if pool > 0.0 {
+            p.glow(0.0, -2.0, 30.0, self.c[4], 0.3 * pool);
+        }
+        p.on(Layer::Back);
+        for k in 0..NP {
+            self.petal(p, k, true);
+        }
+        self.hoop(p, true);
+        p.on(Layer::Base);
+        self.ps.draw(p, Some(Pass::Back));
+        p.on(Layer::Back);
+        self.riders(p, true);
+    }
+    fn draw(&mut self, p: &mut Painter, _t: f64, o: &Opts) {
+        let (c, t) = (&self.c, self.t);
+        let a_ = o.actor().unwrap();
+        // drained of colour above the hoop, restored below it with a warm glow at the line
+        let drain = smooth(0.0, 0.08, t);
+        if t < LIFT1 + 0.35 {
+            let yy = if t < LIFT0 { 1.0 } else { hoop_y(t) };
+            let done = t >= LIFT1;
+            recolor(
+                p,
+                a_,
+                |col, _x, y| {
+                    let d = y - yy;
+                    if !done && d < -0.5 {
+                        let l = luma(col) * 0.88;
+                        return mix(col, rgb(l * 236.0, l * 226.0, l * 222.0), 0.68 * drain);
+                    }
+                    if !done && d < 1.0 {
+                        return WHITE;
+                    }
+                    if !done && d < 2.5 {
+                        return c[6];
+                    }
+                    let k = if done { 0.45 * (1.0 - seg(t, LIFT1, LIFT1 + 0.35)) } else { 0.5 * js::exp(-(d - 2.5) / 5.0) };
+                    if k > 0.05 {
+                        mix(col, c[5], k)
+                    } else {
+                        0
+                    }
+                },
+                1.0,
+            );
+            if t > LIFT0 && !done {
+                p.glow(0.0, yy, 18.0, c[5], 0.35);
+            }
+        }
+        for k in 0..NP {
+            self.petal(p, k, false);
+        }
+        self.hoop(p, false);
+        if (LIFT1..LIFT1 + 0.25).contains(&t) {
+            sparkle(p, 0.0, TOPY, 8.0 * (1.0 - (t - LIFT1) / 0.25), WHITE, c[5], 0.6);
+        }
+        self.riders(p, false);
+        self.ps.draw(p, Some(Pass::Front));
+        self.lights.draw(p);
+    }
+}
