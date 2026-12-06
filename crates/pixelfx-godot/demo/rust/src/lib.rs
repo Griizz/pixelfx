@@ -9,7 +9,8 @@
 //! - `--burst=N`: 3 s of steady load (40 live plays), then N attachments change look in one game frame (N distinct
 //!   looks over the four effects, colours and sizes), then 9 s more.
 //! - `--storm=N`: `small-explosion` plays over 8 looks, ramped up over one effect duration to about N live, then held
-//!   at about N for 10 s.
+//!   at about N for 10 s. With `--churn=L` the 8 looks are a window that moves along a pool of L looks, one look every
+//!   [`CHURN_STEP`] s and wrapping, so released looks age out and come back; the hold then lasts two pool cycles.
 //!
 //! Options: `--vram-budget=MiB`, `--workers=N`, `--out=PATH` (CSV, default `user://demo.csv`), `--frames=N` (cap),
 //! `--shot=FRAME:PATH` (PNG of the viewport), `--hold=N` (no workload for the first N game frames, so the looks bake
@@ -96,6 +97,8 @@ struct Args {
     out: String,
     frames: Option<u64>,
     hold: u64,
+    /// `--churn=L`: the storm's pool of looks.
+    churn: Option<usize>,
     /// `(frame, path)`: save the viewport as PNG at that game frame.
     shots: Vec<(u64, String)>,
 }
@@ -108,6 +111,7 @@ fn parse_args(args: &[String]) -> Result<Args, String> {
         out: "user://demo.csv".into(),
         frames: None,
         hold: 0,
+        churn: None,
         shots: Vec::new(),
     };
     fn num<T: std::str::FromStr>(key: &str, v: &str) -> Result<T, String> {
@@ -127,6 +131,7 @@ fn parse_args(args: &[String]) -> Result<Args, String> {
             ("--out", Some(v)) => parsed.out = v.to_string(),
             ("--frames", Some(v)) => parsed.frames = Some(num(key, v)?),
             ("--hold", Some(v)) => parsed.hold = num(key, v)?,
+            ("--churn", Some(v)) => parsed.churn = Some(num(key, v)?),
             ("--shot", Some(v)) => {
                 let (frame, path) = v.split_once(':').ok_or_else(|| format!("--shot needs FRAME:PATH: {v}"))?;
                 parsed.shots.push((num(key, frame)?, path.to_string()));
@@ -139,6 +144,14 @@ fn parse_args(args: &[String]) -> Result<Args, String> {
     {
         return Err("--burst needs N > 0".into());
     }
+    if let Some(pool) = parsed.churn {
+        if !matches!(parsed.mode, Mode::Storm(_)) {
+            return Err("--churn needs --storm".into());
+        }
+        if !(STORM_LOOKS..=56).contains(&pool) {
+            return Err(format!("--churn needs {STORM_LOOKS} <= L <= 56 (distinct looks): {pool}"));
+        }
+    }
     Ok(parsed)
 }
 
@@ -149,6 +162,12 @@ fn parse_args(args: &[String]) -> Result<Args, String> {
 const EFFECTS: [&str; 4] =
     ["explosions/small-explosion", "projectiles/bullet-tracer", "projectiles/laser-bolt", "projectiles/plasma-shot"];
 const EXPLOSION: usize = 0;
+/// The storm's live looks: attachments `0..8`, starting on looks `0..8`.
+const STORM_LOOKS: usize = 8;
+/// `--churn`: game seconds between two moves of the storm's look window. A look stays in the window for 8 steps (16 s),
+/// its plays then finish within one effect duration (5.4 s), so about 8 + 5.4 / 2 ≈ 11 looks are pinned, and a
+/// released look returns after L steps (2L s).
+const CHURN_STEP: f64 = 2.0;
 
 /// Colour ramps for looks, dark to light; each is resampled to the effect's own ramp length.
 const PALETTES: [[&str; 6]; 8] = [
@@ -241,6 +260,10 @@ struct Demo {
     time: f64,
     /// When the current phase started (game time).
     phase_start: f64,
+    /// When the workload started (game time, after `--hold`).
+    workload_start: f64,
+    /// `--churn`: window moves done so far.
+    churn_steps: usize,
     phase: &'static str,
     last_process: Option<Instant>,
     /// The root viewport, whose render time Godot measures for the CSV; invalid under a separate render thread, where
@@ -416,7 +439,7 @@ impl Demo {
             }
             Mode::Storm(_) => {
                 self.phase = "ramp";
-                for k in 0..8 {
+                for k in 0..STORM_LOOKS {
                     self.attach(EXPLOSION, k);
                 }
             }
@@ -427,6 +450,7 @@ impl Demo {
     fn drive(&mut self) -> bool {
         if self.frame < self.args.as_ref().expect("args").hold {
             self.phase_start = self.time;
+            self.workload_start = self.time;
             return false;
         }
         self.move_shots();
@@ -477,6 +501,7 @@ impl Demo {
                 self.phase != "steady" && self.time - self.phase_start >= 9.0
             }
             Mode::Storm(n) => {
+                self.churn();
                 let duration = effect(EXPLOSION).meta.duration;
                 let target = if self.phase == "ramp" {
                     if elapsed >= duration {
@@ -488,7 +513,24 @@ impl Demo {
                     n
                 };
                 self.keep_live(target);
-                self.phase == "storm" && self.time - self.phase_start >= 10.0
+                let churn = self.args.as_ref().expect("args").churn;
+                let hold = churn.map_or(10.0, |pool| (2.0 * pool as f64 * CHURN_STEP).max(10.0));
+                self.phase == "storm" && self.time - self.phase_start >= hold
+            }
+        }
+    }
+
+    /// `--churn=L`: moves the storm's window of 8 looks along the pool of L once per [`CHURN_STEP`] of workload time.
+    /// Step `c` gives attachment `(c - 1) % 8` look `(c + 7) % L`, so the window is looks `c..c + 8` (mod L) and the
+    /// look that left it returns L steps later. With L = 8 every look stays put.
+    fn churn(&mut self) {
+        let Some(pool) = self.args.as_ref().expect("args").churn else { return };
+        let due = ((self.time - self.workload_start) / CHURN_STEP) as usize;
+        while self.churn_steps < due {
+            self.churn_steps += 1;
+            let c = self.churn_steps;
+            if pool > STORM_LOOKS {
+                self.set_look((c - 1) % STORM_LOOKS, (c + STORM_LOOKS - 1) % pool);
             }
         }
     }
