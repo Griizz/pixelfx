@@ -40,7 +40,10 @@ pub enum UploadError {
     Device(String),
 }
 
-/// What one `flush` sent: the render-thread batch time (when the route times one) and its bytes.
+/// What one `flush` reports: the time of the batches that finished since the last report (render-thread time on a
+/// route that times one), and the bytes those batches copied from CPU memory into textures. The upload cap learns its
+/// ms per MiB from these, so `bytes` counts only the work the time scales with: texture creation without data, GPU
+/// copies and frees cost the timer next to nothing (measured in Stage 5) and are left out.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct FlushReport {
     pub batch_ms: Option<f64>,
@@ -91,7 +94,11 @@ pub trait Uploader {
     fn max_texture_size(&self) -> u32;
     /// The largest finished-sheet texture one call may create.
     fn max_page_bytes(&self) -> usize;
-    /// A bake of `set` begins; `plan` gives its canvas size, frame count and layers.
+    /// The bytes `create` would charge the byte budget for `plan`: the pixel bytes of the textures it creates (a
+    /// canvas per layer and its scratch on the RenderingDevice route); 0 when it creates none.
+    fn create_bytes(&self, plan: &Plan) -> usize;
+    /// A bake of `set` begins; `plan` gives its canvas size, frame count and layers. The baker admits it as the
+    /// bake's first op under the byte budget, charged `create_bytes(plan)`.
     fn create(&mut self, set: SetId, plan: &Plan) -> Result<(), UploadError>;
     /// Sheet frame `index` of `set`, one entry per layer the look draws on.
     fn frame(&mut self, set: SetId, index: usize, layers: Vec<LayerPixels>);

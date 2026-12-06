@@ -1,6 +1,7 @@
 use std::sync::Arc;
+use std::time::Duration;
 
-use pixelfx_baker::{Job, Lane, TwoLaneQueue};
+use pixelfx_baker::{Job, Lane, Popped, TwoLaneQueue};
 
 fn job(key: &'static str, next_frame: usize) -> Job<&'static str> {
     Job { key, next_frame }
@@ -99,11 +100,11 @@ fn shutdown_wakes_a_blocked_worker() {
     let q = Arc::new(TwoLaneQueue::<&'static str>::new());
     let worker = {
         let q = Arc::clone(&q);
-        std::thread::spawn(move || q.pop())
+        std::thread::spawn(move || q.pop(Duration::from_secs(30)))
     };
-    std::thread::sleep(std::time::Duration::from_millis(20));
+    std::thread::sleep(Duration::from_millis(20));
     q.shutdown();
-    assert_eq!(worker.join().unwrap(), None);
+    assert_eq!(worker.join().unwrap(), Popped::Shutdown);
     q.push_later(job("a", 0));
     assert_eq!(q.try_pop(), None);
 }
@@ -113,8 +114,14 @@ fn a_blocked_worker_takes_a_pushed_job() {
     let q = Arc::new(TwoLaneQueue::new());
     let worker = {
         let q = Arc::clone(&q);
-        std::thread::spawn(move || q.pop())
+        std::thread::spawn(move || q.pop(Duration::from_secs(30)))
     };
     q.push_later(job("a", 2));
-    assert_eq!(worker.join().unwrap(), Some(job("a", 2)));
+    assert_eq!(worker.join().unwrap(), Popped::Job(job("a", 2)));
+}
+
+#[test]
+fn an_idle_worker_gets_control_back_after_the_timeout() {
+    let q = TwoLaneQueue::<&'static str>::new();
+    assert_eq!(q.pop(Duration::from_millis(5)), Popped::Idle);
 }

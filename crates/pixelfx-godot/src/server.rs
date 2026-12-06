@@ -235,6 +235,9 @@ impl Uploader for AnyUploader {
     fn max_page_bytes(&self) -> usize {
         route!(self, u => u.max_page_bytes())
     }
+    fn create_bytes(&self, plan: &Plan) -> usize {
+        route!(self, u => u.create_bytes(plan))
+    }
     fn create(&mut self, set: SetId, plan: &Plan) -> Result<(), UploadError> {
         route!(self, u => u.create(set, plan))
     }
@@ -783,6 +786,9 @@ mod tests {
         }
         fn max_page_bytes(&self) -> usize {
             8 << 20
+        }
+        fn create_bytes(&self, _plan: &Plan) -> usize {
+            0
         }
         fn create(&mut self, set: SetId, plan: &Plan) -> Result<(), UploadError> {
             self.plans.insert(set, plan.clone());

@@ -4,12 +4,23 @@ use std::collections::{HashSet, VecDeque};
 use std::hash::Hash;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Condvar, Mutex, MutexGuard};
+use std::time::Duration;
 
 /// One bake waiting for a worker: its key and the next sheet frame to paint.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Job<K> {
     pub key: K,
     pub next_frame: usize,
+}
+
+/// What [`TwoLaneQueue::pop`] got.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Popped<K> {
+    Job(Job<K>),
+    /// No job came within the timeout.
+    Idle,
+    /// [`shutdown`](TwoLaneQueue::shutdown) was called.
+    Shutdown,
 }
 
 /// The two lanes of the queue.
@@ -107,19 +118,24 @@ impl<K: Clone + Eq + Hash + Send> TwoLaneQueue<K> {
         self.sync(&s);
     }
 
-    /// Takes the most urgent job, blocking while both lanes are empty.
-    /// Returns `None` once [`shutdown`](Self::shutdown) was called.
-    pub fn pop(&self) -> Option<Job<K>> {
+    /// Takes the most urgent job, blocking while both lanes are empty, for at most about `timeout`.
+    pub fn pop(&self, timeout: Duration) -> Popped<K> {
         let mut s = self.lock();
+        let mut timed_out = false;
         loop {
             if s.shutdown {
-                return None;
+                return Popped::Shutdown;
             }
             if let Some(job) = s.take() {
                 self.sync(&s);
-                return Some(job);
+                return Popped::Job(job);
             }
-            s = self.ready.wait(s).unwrap();
+            if timed_out {
+                return Popped::Idle;
+            }
+            let (next, waited) = self.ready.wait_timeout(s, timeout).unwrap();
+            s = next;
+            timed_out = waited.timed_out();
         }
     }
 

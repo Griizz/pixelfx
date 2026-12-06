@@ -236,6 +236,10 @@ struct Demo {
     phase_start: f64,
     phase: &'static str,
     last_process: Option<Instant>,
+    /// The root viewport, whose render time Godot measures for the CSV; invalid under a separate render thread, where
+    /// reading it would synchronise the render thread every frame (Godot warns each time).
+    #[init(val = Rid::Invalid)]
+    viewport: Rid,
     done: bool,
 }
 
@@ -297,6 +301,12 @@ impl INode2D for Demo {
         self.set = Some(set);
         self.fx = Some(fx);
         self.rand = Rand(0x9e37_79b9);
+        if let Some(viewport) = self.base().get_viewport()
+            && rs.is_on_render_thread()
+        {
+            self.viewport = viewport.get_viewport_rid();
+            rs.viewport_set_measure_render_time(self.viewport, true);
+        }
 
         godot_print!("pixelfx-demo: {:?} -> {path}", args);
         self.args = Some(args);
@@ -319,7 +329,15 @@ impl INode2D for Demo {
         fx.tick(delta);
         let library_ms = t0.elapsed().as_secs_f64() * 1000.0;
         let stats = fx.stats();
-        let row = row(self.frame, self.phase, frame_ms, library_ms, &stats);
+        let rs = RenderingServer::singleton();
+        let measured = self.viewport.is_valid();
+        let times = Times {
+            frame_ms,
+            library_ms,
+            render_cpu_ms: measured.then(|| rs.viewport_get_measured_render_time_cpu(self.viewport)),
+            render_gpu_ms: measured.then(|| rs.viewport_get_measured_render_time_gpu(self.viewport)),
+        };
+        let row = row(self.frame, self.phase, &times, &stats);
         if let Some(w) = self.csv.as_mut() {
             let _ = writeln!(w, "{row}");
         }
@@ -580,15 +598,28 @@ impl Demo {
 // ---------------------------------------------------------------------------------------------------------------
 // CSV
 
+/// The demo's own measurements of one game frame. `render_cpu_ms` and `render_gpu_ms` are Godot's measured render time
+/// of the root viewport (`viewport_get_measured_render_time_cpu/gpu`), as of the last frame it finished measuring;
+/// `None` (an empty column) under a separate render thread.
+#[derive(Default)]
+struct Times {
+    frame_ms: f64,
+    library_ms: f64,
+    render_cpu_ms: Option<f64>,
+    render_gpu_ms: Option<f64>,
+}
+
 /// `(column, value)` for one game frame, in a stable order: the demo's own measurements, then every `FxStats` field.
-fn columns(frame: u64, phase: &str, frame_ms: f64, library_ms: f64, s: &FxStats) -> Vec<(&'static str, String)> {
+fn columns(frame: u64, phase: &str, t: &Times, s: &FxStats) -> Vec<(&'static str, String)> {
     let b = &s.baker;
     let opt = |v: Option<f64>| v.map_or(String::new(), |v| format!("{v:.4}"));
     vec![
         ("frame", frame.to_string()),
         ("phase", phase.to_string()),
-        ("frame_ms", format!("{frame_ms:.4}")),
-        ("library_ms", format!("{library_ms:.4}")),
+        ("frame_ms", format!("{:.4}", t.frame_ms)),
+        ("library_ms", format!("{:.4}", t.library_ms)),
+        ("render_cpu_ms", opt(t.render_cpu_ms)),
+        ("render_gpu_ms", opt(t.render_gpu_ms)),
         ("last_batch_ms", opt(s.last_batch_ms)),
         ("upload_cap_bytes", b.upload_cap_bytes.to_string()),
         ("attachments", s.attachments.to_string()),
@@ -616,11 +647,11 @@ fn columns(frame: u64, phase: &str, frame_ms: f64, library_ms: f64, s: &FxStats)
 }
 
 fn header() -> String {
-    let names: Vec<&str> = columns(0, "", 0.0, 0.0, &FxStats::default()).into_iter().map(|(k, _)| k).collect();
+    let names: Vec<&str> = columns(0, "", &Times::default(), &FxStats::default()).into_iter().map(|(k, _)| k).collect();
     names.join(",")
 }
 
-fn row(frame: u64, phase: &str, frame_ms: f64, library_ms: f64, s: &FxStats) -> String {
-    let values: Vec<String> = columns(frame, phase, frame_ms, library_ms, s).into_iter().map(|(_, v)| v).collect();
+fn row(frame: u64, phase: &str, t: &Times, s: &FxStats) -> String {
+    let values: Vec<String> = columns(frame, phase, t, s).into_iter().map(|(_, v)| v).collect();
     values.join(",")
 }

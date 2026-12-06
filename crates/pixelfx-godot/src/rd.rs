@@ -2,8 +2,11 @@
 //!
 //! Every RenderingDevice call is an owned [`Op`] queued on the main thread; `flush` hands the game frame's ops to the
 //! render thread as one batch through `RenderingServer::call_on_render_thread`, because Godot rejects RenderingDevice
-//! calls from the main thread when rendering runs on its own thread. Texture RIDs come back through [`Slot`]s; each
-//! drawable texture is a `Texture2Drd` bound on the main thread once its slot holds a RID.
+//! calls from the main thread when rendering runs on its own thread. Texture RIDs come back through [`Slot`]s. A
+//! drawable texture's RenderingServer texture is made next to its device texture on the render thread
+//! (`texture_rd_create`), so the main thread never waits for the render thread: a `Texture2Drd` made on the main thread
+//! took up to 5.5 ms each under `--render-thread separate`, because fetching its RID synchronises with the render
+//! thread.
 //!
 //! A set streams into a canvas: one texture per layer holding every frame uncropped, filled through a scratch texture
 //! of one frame (`texture_update` into the scratch, `texture_copy` into the frame's cell), so no upload is larger than
@@ -17,13 +20,15 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
-use godot::builtin::{Callable, Color, PackedByteArray, Rid, RustCallable, Variant, Vector3};
+use godot::builtin::{Callable, PackedByteArray, Rid, RustCallable, Variant, Vector3};
 use godot::classes::rendering_device::{DataFormat, Limit, TextureType, TextureUsageBits};
-use godot::classes::{RdTextureFormat, RdTextureView, RenderingDevice, RenderingServer, Texture2Drd};
+use godot::classes::{RdTextureFormat, RdTextureView, RenderingDevice, RenderingServer};
 use godot::obj::{Gd, NewGd, Singleton};
 use pixelfx::core::Layer;
 use pixelfx::core::math::Rect;
-use pixelfx_baker::{FlushReport, LayerPixels, Page, PageLayout, Plan, SetId, TextureRef, UploadError, Uploader};
+use pixelfx_baker::{
+    FlushReport, LayerPixels, Page, PageLayout, Plan, SetId, TextureRef, UploadError, Uploader, free_later,
+};
 
 use crate::sheet::{Finished, Retired, canvas_grid, cell_rect, cropped};
 
@@ -59,33 +64,33 @@ impl Usage {
 /// One RenderingDevice call, run on the render thread in queue order.
 #[derive(Debug)]
 pub enum Op {
-    /// An RGBA8 texture of `w`×`h`; its RID goes into `slot`.
-    Create { slot: Slot, w: u32, h: u32, usage: Usage },
+    /// An RGBA8 texture of `w`×`h`; its RID goes into `slot`. With `drawable`, a RenderingServer texture over it too
+    /// (`texture_rd_create`), its RID into `drawable`.
+    Create { slot: Slot, drawable: Option<Slot>, w: u32, h: u32, usage: Usage },
     /// The whole texture's pixels (RGBA8, `w * h * 4` bytes).
     Update { slot: Slot, bytes: Arc<[u8]> },
     /// `rect` of `src` to `to` (top-left) in `dst`.
     Copy { src: Slot, dst: Slot, rect: Rect, to: [i32; 2] },
-    /// The whole `w`×`h` texture to transparent.
-    Clear { slot: Slot, w: u32, h: u32 },
-    Free { slot: Slot },
+    /// The RenderingServer texture in `drawable` (if any), then the device texture in `slot`.
+    Free { slot: Slot, drawable: Option<Slot> },
 }
 
 impl Op {
-    /// The bytes the upload budget charges: pixel bytes created, written, copied or cleared; 0 for `Free`.
-    pub fn bytes(&self) -> usize {
-        let px = |w: u32, h: u32| w as usize * h as usize * 4;
+    /// The bytes it copies from CPU memory, the only work the batch timer sees grow with size: an `Update`'s pixel
+    /// bytes; 0 for the rest (texture creation without data and GPU copies cost the render thread next to nothing).
+    pub fn uploaded(&self) -> usize {
         match self {
-            Op::Create { w, h, .. } | Op::Clear { w, h, .. } => px(*w, *h),
             Op::Update { bytes, .. } => bytes.len(),
-            Op::Copy { rect, .. } => px(rect.w.max(0) as u32, rect.h.max(0) as u32),
-            Op::Free { .. } => 0,
+            Op::Create { .. } | Op::Copy { .. } | Op::Free { .. } => 0,
         }
     }
 
-    fn run(self, device: &mut Gd<RenderingDevice>, view: &Gd<RdTextureView>) {
+    /// Runs the call; an `Update` copies its pixels through `upload`, one buffer the whole batch reuses, and hands
+    /// them back for the caller to free off this thread.
+    fn run(self, device: &mut Gd<RenderingDevice>, view: &Gd<RdTextureView>, upload: &mut PackedByteArray) -> Option<Arc<[u8]>> {
         let rid = |slot: &Slot| Rid::new(slot.load(Ordering::Acquire));
         match self {
-            Op::Create { slot, w, h, usage } => {
+            Op::Create { slot, drawable, w, h, usage } => {
                 let mut format = RdTextureFormat::new_gd();
                 format.set_format(DataFormat::R8G8B8A8_UNORM);
                 format.set_texture_type(TextureType::TYPE_2D);
@@ -94,9 +99,18 @@ impl Op {
                 format.set_usage_bits(usage.bits());
                 let created = device.texture_create(&format, view);
                 slot.store(created.to_u64(), Ordering::Release);
+                if let Some(drawable) = drawable
+                    && created.is_valid()
+                {
+                    let texture = RenderingServer::singleton().texture_rd_create(created);
+                    drawable.store(texture.to_u64(), Ordering::Release);
+                }
             }
             Op::Update { slot, bytes } => {
-                device.texture_update(rid(&slot), 0, &PackedByteArray::from(&bytes[..]));
+                upload.resize(bytes.len());
+                upload.as_mut_slice().copy_from_slice(&bytes);
+                device.texture_update(rid(&slot), 0, upload);
+                return Some(bytes);
             }
             Op::Copy { src, dst, rect, to } => {
                 let from = Vector3::new(rect.x as f32, rect.y as f32, 0.0);
@@ -104,17 +118,21 @@ impl Op {
                 let size = Vector3::new(rect.w as f32, rect.h as f32, 1.0);
                 device.texture_copy(rid(&src), rid(&dst), from, to, size, 0, 0, 0, 0);
             }
-            Op::Clear { slot, .. } => {
-                device.texture_clear(rid(&slot), Color::from_rgba(0.0, 0.0, 0.0, 0.0), 0, 1, 0, 1);
-            }
-            Op::Free { slot } => {
-                // The `Texture2Drd` wrapping it is freed first; skip the RID if that already took it with it.
+            Op::Free { slot, drawable } => {
+                if let Some(drawable) = drawable
+                    && let texture = rid(&drawable)
+                    && texture.is_valid()
+                {
+                    RenderingServer::singleton().free_rid(texture);
+                }
+                // Freeing the RenderingServer texture may have taken the device texture with it.
                 let rid = rid(&slot);
                 if rid.is_valid() && device.texture_is_valid(rid) {
                     device.free_rid(rid);
                 }
             }
         }
+        None
     }
 }
 
@@ -149,7 +167,8 @@ fn unpack(packed: u64) -> (f64, usize) {
     (f64::from(f32::from_bits((packed >> 32) as u32)), (packed & u64::from(u32::MAX)) as usize)
 }
 
-/// One game frame's ops, run on the render thread in one call; times itself.
+/// One game frame's ops, run on the render thread in one call; times itself. `bytes` is what its ops upload
+/// ([`Op::uploaded`]).
 struct Batch {
     ops: Mutex<Vec<Op>>,
     bytes: usize,
@@ -177,61 +196,53 @@ impl fmt::Display for Batch {
 }
 
 impl RustCallable for Batch {
+    /// Runs the ops, then hands the frame pixels to `free_later`: freeing a worker-allocated buffer here costs up to
+    /// milliseconds (see `pixelfx_baker::reclaim`).
     fn invoke(&mut self, _args: &[&Variant]) -> Variant {
         let started = Instant::now();
         let ops = std::mem::take(&mut *self.ops.lock().unwrap_or_else(|e| e.into_inner()));
+        let mut sent = Vec::with_capacity(ops.len());
         if let Some(mut device) = RenderingServer::singleton().get_rendering_device() {
             let view = RdTextureView::new_gd();
-            for op in ops {
-                op.run(&mut device, &view);
-            }
+            let mut upload = PackedByteArray::new();
+            sent.extend(ops.into_iter().filter_map(|op| op.run(&mut device, &view, &mut upload)));
         }
-        self.timing.add(started.elapsed().as_secs_f64() * 1e3, self.bytes);
+        free_later(sent);
+        let ms = started.elapsed().as_secs_f64() * 1e3;
+        self.timing.add(ms, self.bytes);
         Variant::nil()
     }
 }
 
-/// A drawable texture: the device texture in `slot` and the `Texture2Drd` canvas items draw it through.
+/// A drawable texture: the device texture in `slot` and the RenderingServer texture over it in `drawable`, which
+/// canvas items draw; both made by one `Create` on the render thread.
 struct Texture {
     slot: Slot,
-    handle: Gd<Texture2Drd>,
-    /// The `Texture2Drd`'s RenderingServer RID, fetched at creation so it stays the same when the device texture is
-    /// bound (binding replaces the placeholder behind it on the render thread).
-    rid: Rid,
+    drawable: Slot,
     bound: bool,
 }
 
 impl Texture {
-    /// Queues the device texture's creation and makes its `Texture2Drd`.
+    /// Queues the creation of both textures.
     fn new(ops: &mut Vec<Op>, size: [u32; 2], usage: Usage) -> Texture {
-        let slot = Slot::default();
-        ops.push(Op::Create { slot: slot.clone(), w: size[0], h: size[1], usage });
-        let handle = Texture2Drd::new_gd();
-        let rid = handle.get_rid();
-        Texture { slot, handle, rid, bound: false }
+        let (slot, drawable) = (Slot::default(), Slot::default());
+        ops.push(Op::Create { slot: slot.clone(), drawable: Some(drawable.clone()), w: size[0], h: size[1], usage });
+        Texture { slot, drawable, bound: false }
     }
 
-    /// Binds the device texture once its creation ran; whether it is bound.
+    /// Whether the render thread made the textures; canvas items may draw it from then on.
     fn bind(&mut self) -> bool {
-        if !self.bound {
-            let rid = self.slot.load(Ordering::Acquire);
-            if rid != 0 {
-                self.handle.set_texture_rd_rid(Rid::new(rid));
-                self.bound = true;
-            }
-        }
+        self.bound = self.bound || self.drawable.load(Ordering::Acquire) != 0;
         self.bound
     }
 
     fn reference(&self) -> TextureRef {
-        TextureRef(self.rid.to_u64())
+        TextureRef(self.drawable.load(Ordering::Acquire))
     }
 
-    /// Frees both: dropping the `Texture2Drd` frees its RenderingServer texture now, then the queued op the device
-    /// texture, in that order on the render thread.
+    /// Queues freeing both, the RenderingServer texture first.
     fn free(self, ops: &mut Vec<Op>) {
-        drop(self.handle);
-        ops.push(Op::Free { slot: self.slot });
+        ops.push(Op::Free { slot: self.slot, drawable: Some(self.drawable) });
     }
 }
 
@@ -334,7 +345,18 @@ impl Uploader for RdUploader {
         MAX_PAGE_BYTES
     }
 
-    /// Queues the canvas (one cleared texture per layer of the plan, every frame uncropped) and the scratch.
+    /// The canvas, one texture per layer of the plan, and the scratch: `create`'s textures.
+    fn create_bytes(&self, plan: &Plan) -> usize {
+        let px = |[w, h]: [u32; 2]| w as usize * h as usize * 4;
+        match canvas_grid(plan.frames, plan.size, self.max_texture_size) {
+            Ok(Some(grid)) => px(grid.size(plan.size)) * plan.layers.len() + px(plan.size),
+            Ok(None) | Err(_) => 0,
+        }
+    }
+
+    /// Queues the canvas (one texture per layer of the plan, every frame uncropped) and the scratch. The canvas is not
+    /// cleared: `frame` writes a cell whole before `region` returns it or `page` copies from it, and no other cell is
+    /// ever read.
     fn create(&mut self, set: SetId, plan: &Plan) -> Result<(), UploadError> {
         let canvas = match canvas_grid(plan.frames, plan.size, self.max_texture_size)? {
             None => None,
@@ -342,12 +364,10 @@ impl Uploader for RdUploader {
                 let [w, h] = grid.size(plan.size);
                 let mut textures: Layers = Default::default();
                 for &layer in plan.layers {
-                    let texture = Texture::new(&mut self.ops, [w, h], Usage::Canvas);
-                    self.ops.push(Op::Clear { slot: texture.slot.clone(), w, h });
-                    textures[layer as usize] = Some(texture);
+                    textures[layer as usize] = Some(Texture::new(&mut self.ops, [w, h], Usage::Canvas));
                 }
                 let scratch = Slot::default();
-                self.ops.push(Op::Create { slot: scratch.clone(), w: plan.size[0], h: plan.size[1], usage: Usage::Scratch });
+                self.ops.push(Op::Create { slot: scratch.clone(), drawable: None, w: plan.size[0], h: plan.size[1], usage: Usage::Scratch });
                 Some(Canvas { grid, textures, scratch: Some(scratch) })
             }
         };
@@ -387,7 +407,7 @@ impl Uploader for RdUploader {
         let finished = Finished::new(s.sent.len(), crop, self.max_texture_size, MAX_PAGE_BYTES);
         s.pages = finished.pages.iter().map(|_| None).collect();
         if let Some(slot) = s.canvas.as_mut().and_then(|c| c.scratch.take()) {
-            self.ops.push(Op::Free { slot });
+            self.ops.push(Op::Free { slot, drawable: None });
         }
         // Nothing drawn: no page will replace the canvas.
         if finished.pages.is_empty()
@@ -458,7 +478,7 @@ impl Uploader for RdUploader {
         }
         if !self.ops.is_empty() {
             let ops = std::mem::take(&mut self.ops);
-            let bytes = ops.iter().map(Op::bytes).sum();
+            let bytes = ops.iter().map(Op::uploaded).sum();
             let batch = Batch { ops: Mutex::new(ops), bytes, timing: self.timing.clone() };
             RenderingServer::singleton().call_on_render_thread(&Callable::from_custom(batch));
         }
@@ -476,7 +496,7 @@ impl RdUploader {
     fn release(&mut self, s: Set) {
         if let Some(mut canvas) = s.canvas {
             if let Some(slot) = canvas.scratch.take() {
-                self.ops.push(Op::Free { slot });
+                self.ops.push(Op::Free { slot, drawable: None });
             }
             canvas.textures.into_iter().flatten().for_each(|t| self.retired.retire(t));
         }
@@ -509,14 +529,12 @@ mod tests {
     use super::*;
 
     #[test]
-    fn ops_are_charged_their_pixel_bytes() {
+    fn only_updates_count_as_uploaded_bytes() {
         let slot = Slot::default;
-        assert_eq!(Op::Create { slot: slot(), w: 10, h: 20, usage: Usage::Canvas }.bytes(), 800);
-        assert_eq!(Op::Clear { slot: slot(), w: 10, h: 20 }.bytes(), 800);
-        assert_eq!(Op::Update { slot: slot(), bytes: vec![0; 64].into() }.bytes(), 64);
+        assert_eq!(Op::Update { slot: slot(), bytes: vec![0; 64].into() }.uploaded(), 64);
+        assert_eq!(Op::Create { slot: slot(), drawable: None, w: 10, h: 20, usage: Usage::Canvas }.uploaded(), 0);
         let rect = Rect { x: 5, y: 5, w: 3, h: 2 };
-        assert_eq!(Op::Copy { src: slot(), dst: slot(), rect, to: [0, 0] }.bytes(), 24);
-        assert_eq!(Op::Free { slot: slot() }.bytes(), 0);
+        assert_eq!(Op::Copy { src: slot(), dst: slot(), rect, to: [0, 0] }.uploaded(), 0);
     }
 
     #[test]

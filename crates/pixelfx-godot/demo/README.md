@@ -57,6 +57,6 @@ godot --path crates/pixelfx-godot/demo -- --burst=20 --workers=2 --vram-budget=1
 
 ## Output
 
-One CSV row per game frame: `frame`, `phase` (`smoke`; `steady`, `burst`, `after`; `ramp`, `storm`), `frame_ms` (wall time between `_process` calls), `library_ms` (wall time of `FxServer::tick`, measured by the demo), `last_batch_ms`, `upload_cap_bytes`, then every other `FxStats` field.
+One CSV row per game frame: `frame`, `phase` (`smoke`; `steady`, `burst`, `after`; `ramp`, `storm`), `frame_ms` (wall time between `_process` calls), `library_ms` (wall time of `FxServer::tick`, measured by the demo), `render_cpu_ms` and `render_gpu_ms` (Godot's measured render time of the root viewport, `RenderingServer::viewport_get_measured_render_time_cpu/gpu`; empty under `--render-thread separate`, where reading them would synchronise the render thread every frame), `last_batch_ms`, `upload_cap_bytes`, then every other `FxStats` field.
 
 At exit the demo prints `pixelfx-demo: errors=E warnings=W skipped_short=S` and exits with 1 if Godot logged any error, or if `--workers=2` was given and a short effect skipped a frame.

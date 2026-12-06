@@ -15,12 +15,12 @@ use godot::classes::{Image, RenderingServer};
 use godot::obj::Singleton;
 use pixelfx::core::Layer;
 use pixelfx::core::math::Rect;
-use pixelfx_baker::{FlushReport, LayerPixels, Page, Plan, SetId, TextureRef, UploadError, Uploader};
+use pixelfx_baker::{FlushReport, LayerPixels, Page, Plan, SetId, TextureRef, UploadError, Uploader, free_later};
 
 use crate::sheet::{Finished, Retired, cropped};
 
 /// The largest finished-sheet page one `page` call creates, per layer.
-pub const MAX_PAGE_BYTES: usize = 4 * 1024 * 1024;
+pub const MAX_PAGE_BYTES: usize = 1024 * 1024;
 
 /// The largest texture side every Compatibility device takes: the `GL_MAX_TEXTURE_SIZE` minimum of OpenGL ES 3.0 and
 /// WebGL 2. Godot reports no device limit without a RenderingDevice.
@@ -74,6 +74,7 @@ impl RsUploader {
     }
 
     fn release(&mut self, s: Set) {
+        free_later(s.cpu);
         let textures = s.frames.into_iter().chain(s.pages).flatten().flat_map(rids);
         textures.for_each(|rid| self.retired.retire(rid));
     }
@@ -92,6 +93,11 @@ impl Uploader for RsUploader {
         MAX_PAGE_BYTES
     }
 
+    /// `create` makes no texture.
+    fn create_bytes(&self, _plan: &Plan) -> usize {
+        0
+    }
+
     /// Creates nothing: frames become textures as they arrive.
     fn create(&mut self, set: SetId, plan: &Plan) -> Result<(), UploadError> {
         if plan.size[0] > MAX_TEXTURE_SIZE || plan.size[1] > MAX_TEXTURE_SIZE {
@@ -104,7 +110,8 @@ impl Uploader for RsUploader {
         Ok(())
     }
 
-    /// One `Image::create_from_data` + `texture_2d_create` per layer.
+    /// One `Image::create_from_data` + `texture_2d_create` per layer. The pixels go to `free_later`: once the page
+    /// assembly let go of them this is their last reference, and freeing it here costs up to milliseconds.
     fn frame(&mut self, set: SetId, index: usize, layers: Vec<LayerPixels>) {
         let Some(s) = self.sets.get_mut(&set) else { return };
         let started = Instant::now();
@@ -115,6 +122,7 @@ impl Uploader for RsUploader {
             bytes += pixels.bytes.len();
         }
         s.frames[index] = Some(textures);
+        free_later(layers);
         self.charge(started, bytes);
     }
 
@@ -138,7 +146,7 @@ impl Uploader for RsUploader {
     }
 
     /// One `Image::create_from_data` + `texture_2d_create` per layer of layout entry `index`; the page's frames switch
-    /// to it at once and their streaming textures are retired.
+    /// to it at once and their streaming textures are retired. The CPU pages go to `free_later`.
     fn page(&mut self, set: SetId, index: usize) -> Result<(), UploadError> {
         let Some(s) = self.sets.get_mut(&set) else { return Ok(()) };
         let Some(finished) = &s.finished else { return Ok(()) };
@@ -148,7 +156,8 @@ impl Uploader for RsUploader {
         let mut textures: Layers = [None; 4];
         let mut bytes = 0;
         let mut refused = false;
-        for page in std::mem::take(&mut s.cpu[index]) {
+        let pages = std::mem::take(&mut s.cpu[index]);
+        for page in &pages {
             let pixels = page.bytes.as_deref().unwrap_or_default();
             match texture(page.cols * cell[0], page.rows * cell[1], pixels) {
                 Some(rid) => textures[page.layer as usize] = Some(rid),
@@ -156,6 +165,7 @@ impl Uploader for RsUploader {
             }
             bytes += pixels.len();
         }
+        free_later(pages);
         if refused {
             rids(textures).for_each(|rid| self.retired.retire(rid));
             self.charge(started, bytes);

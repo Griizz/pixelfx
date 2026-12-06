@@ -33,10 +33,12 @@ struct Sheet {
     pages: Option<Vec<Page>>,
 }
 
-/// Records every call. A flush reports `ms_per_mib` for the bytes sent since the last one.
+/// Records every call. A flush reports `ms_per_mib` for the bytes sent since the last one: every byte charged, or with
+/// `uploaded_only` the frame bytes alone (canvas creation and pages are GPU work, as on the RenderingDevice route).
 struct Fake {
     cpu_atlas: bool,
     ms_per_mib: f64,
+    uploaded_only: bool,
     ops: Vec<Op>,
     frames: HashMap<(SetId, usize), Vec<LayerPixels>>,
     plans: HashMap<SetId, Plan>,
@@ -53,6 +55,7 @@ impl Fake {
         Fake {
             cpu_atlas: false,
             ms_per_mib: 0.2,
+            uploaded_only: false,
             ops: Vec::new(),
             frames: HashMap::new(),
             plans: HashMap::new(),
@@ -83,7 +86,13 @@ impl Uploader for Fake {
     fn max_page_bytes(&self) -> usize {
         8 << 20
     }
+    fn create_bytes(&self, plan: &Plan) -> usize {
+        (plan.frame_bytes() * plan.frames as u64) as usize
+    }
     fn create(&mut self, set: SetId, plan: &Plan) -> Result<(), UploadError> {
+        if !self.uploaded_only {
+            self.batch += self.create_bytes(plan);
+        }
         self.plans.insert(set, plan.clone());
         self.canvases.insert(set);
         self.most_canvases = self.most_canvases.max(self.canvases.len());
@@ -103,7 +112,9 @@ impl Uploader for Fake {
     }
     fn page(&mut self, set: SetId, index: usize) -> Result<(), UploadError> {
         let Sheet { crop, layouts, .. } = &self.sheets[&set];
-        self.batch += layouts[index].bytes([crop.w as u32, crop.h as u32]) * self.plans[&set].layers.len();
+        if !self.uploaded_only {
+            self.batch += layouts[index].bytes([crop.w as u32, crop.h as u32]) * self.plans[&set].layers.len();
+        }
         let done = self.pages.entry(set).or_default();
         *done += 1;
         if *done == layouts.len() {
@@ -377,7 +388,9 @@ fn a_cancelled_bake_frees_its_set_and_its_slot() {
     b.unpin(&a);
     assert!(b.entry(&a).is_none());
     assert!(b.uploader().ops.contains(&Op::Free(sa)));
-    // the freed slot went to the waiting bake
+    // the freed slot went to the waiting bake, which creates its canvas in the next tick
+    assert_eq!(b.stats().open_bakes, 1);
+    b.tick();
     assert!(b.uploader().ops.contains(&Op::Create(sc)));
     assert_eq!((b.stats().wasted_bakes, b.stats().open_bakes), (1, 1));
     run_steps(&mut b);
@@ -393,7 +406,7 @@ fn open_bakes_never_hold_more_canvases_than_their_slots() {
         assert!(b.stats().open_bakes <= 2);
         keys.iter().all(|k| resident(b, k))
     });
-    assert_eq!(b.uploader().most_canvases, 2);
+    assert!(b.uploader().most_canvases <= 2, "{} canvases", b.uploader().most_canvases);
 }
 
 #[test]
@@ -424,6 +437,34 @@ fn admitted_bytes_stay_within_the_cap_but_for_the_progress_exception() {
         assert_eq!(r.flush.bytes, r.admitted_bytes);
     }
     assert!(reports.iter().any(|r| r.admitted_bytes > r.cap_bytes), "no op larger than the cap went alone");
+}
+
+#[test]
+fn a_canvas_is_charged_its_bytes_and_created_alone_when_larger_than_the_cap() {
+    let budget = BudgetConfig { start: 64 << 10, floor: 64 << 10, ceiling: 64 << 10, target_ms: 1.0 };
+    let mut b = Baker::new(BakerConfig { budget: Some(budget), ..config(0) }, Fake::rd(), Route::Rd);
+    let keys: Vec<CacheKey> = (0..2).map(|v| attach(&mut b, &HUGE, "{}", v)).collect();
+    let canvas = b.uploader().create_bytes(b.plan(&keys[0]).unwrap());
+    assert!(canvas > 64 << 10);
+    let first = b.tick();
+    assert_eq!((first.admitted_ops, first.admitted_bytes), (1, canvas));
+    assert_eq!(b.uploader().count(|o| matches!(o, Op::Create(_))), 1);
+    run_steps(&mut b);
+    assert!(keys.iter().all(|k| resident(&b, k)));
+}
+
+#[test]
+fn the_cap_learns_from_uploaded_bytes_while_canvases_are_charged() {
+    // Frames upload at 0.2 ms/MiB, so a 1 ms target settles near 5 MiB; canvases and pages are charged but cost the
+    // batch nothing and are not reported, so they must not pull the cap off that.
+    let budget = BudgetConfig { start: 1 << 20, floor: 64 << 10, ceiling: 64 << 20, target_ms: 1.0 };
+    let fake = Fake { uploaded_only: true, ..Fake::rd() };
+    let mut b = Baker::new(BakerConfig { budget: Some(budget), max_open_bakes: Some(8), ..config(0) }, fake, Route::Rd);
+    let keys: Vec<CacheKey> = (0..120).map(|v| attach(&mut b, &HUGE, "{}", v)).collect();
+    run_steps(&mut b);
+    assert!(keys.iter().all(|k| resident(&b, k)));
+    let (cap, want) = (b.stats().upload_cap_bytes as f64, 5.0 * MIB);
+    assert!((cap - want).abs() < 0.15 * want, "cap {cap} vs {want}");
 }
 
 #[test]
