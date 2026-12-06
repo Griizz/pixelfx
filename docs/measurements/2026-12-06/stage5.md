@@ -225,11 +225,13 @@ Targets: render CPU ≤0.52, GPU ≤0.67, library ≤1.55 ms. Stage 2 meets all 
 | | b0e4f17 | stage 2 |
 |---|---|---|
 | frames until all bakes resident | 148 | **98** |
-| skipped frames | 34 | 9 |
-| skipped short frames | 16 | 0 |
+| skipped frames, per run | 34, 0, 0, 0, 0, 0 (6 runs) | 9, 17, 17, 0, 0, 9 (6 runs) |
+| skipped short frames, per run | 16, 0, 0, 0, 0, 0 (6 runs) | 0, 8, 8, 0, 0, 0 (6 runs) |
 | worst batch | 1.69 ms | 1.63 ms |
 | frame_ms after the burst, max | 6.63 ms | 6.39 ms |
 | final resident | 740 MiB | 133 MiB |
+
+Skips in both builds fall in the cold-start window before the burst (see "Repeated burst runs"); the fixes don't change their frequency. Runs 2–6 of stage 2: `~/.local/share/pixelfx-godot/stage5-runs/post-storm-fix/`.
 
 Errors: 0 `^ERROR` lines in every run (storm ×2, burst, smoke on Forward+ and Compatibility). Smoke: Forward+ 2 warnings (pinned over the 256 MiB budget), 18 skipped short frames (45 before); Compatibility 5 warnings, 69 skipped short frames (392 before).
 
