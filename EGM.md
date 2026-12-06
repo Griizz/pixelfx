@@ -2,7 +2,7 @@
 
 ## System Overview
 
-pixelfx is a Cargo workspace (root `Cargo.toml`, edition 2021, version 0.3.1) of code-driven pixel-art effects. It began as a Rust port of a JavaScript library; its output no longer matches that library, while the maths stays the deterministic fdlibm ports. Four crates:
+pixelfx is a Cargo workspace (root `Cargo.toml`, edition 2021, version 0.3.1) of code-driven pixel-art effects. It began as a Rust port of a JavaScript library; its output no longer matches that library, while the maths stays the deterministic fdlibm ports. Four library crates, plus the Godot demo crate (`pixelfx-demo`, `crates/pixelfx-godot/demo/rust`) as a fifth workspace member:
 
 - **`pixelfx`** (root, `src/lib.rs`): the engine (`core`): frames and layers, the `Painter`, the effect runtime (`Effect`/`Meta`/`FxInstance`), sims, the rig and acts, rendering and per-layer baking (`Bake`). No effects, no I/O.
 - **`pixelfx-effects`** (`crates/pixelfx-effects`, crate types `rlib` and `cdylib`): the 244 example effects and their registry (`fx`), the `pixelfx` CLI binary (`src/main.rs` → `src/cli`), the wasm32 gallery API (`src/wasm.rs`), and the tests. Games that bring their own effects can leave it out.
