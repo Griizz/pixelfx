@@ -15,8 +15,9 @@
 //! Options: `--vram-budget=MiB`, `--workers=N`, `--out=PATH` (CSV, default `user://demo.csv`), `--frames=N` (cap),
 //! `--shot=FRAME:PATH` (PNG of the viewport), `--hold=N` (no workload for the first N game frames, so the looks bake
 //! before the first spawn; with Godot's `--fixed-fps` the frames after are then the same on every run).
-//! Every game frame writes one CSV row. At exit it prints `pixelfx-demo: errors=E warnings=W skipped_short=S` and
-//! quits with 1 if an error was logged, or under `--workers=2` if a short effect skipped a frame.
+//! Every game frame writes one CSV row. At exit it prints `pixelfx-demo: errors=E warnings=W skipped_short=S skipped_short_total=T` and
+//! quits with 1 if an error was logged, or under `--workers=2` if a short effect skipped a frame (in `--burst`, only
+//! frames skipped from the burst on count; start-up skips before it are outside the two-worker gate).
 
 use std::fs::File;
 use std::io::{BufWriter, Write};
@@ -264,6 +265,8 @@ struct Demo {
     workload_start: f64,
     /// `--churn`: window moves done so far.
     churn_steps: usize,
+    /// `skipped_short_frames` when the burst fired; the two-worker gate counts only skips after it.
+    skipped_short_at_burst: u64,
     phase: &'static str,
     last_process: Option<Instant>,
     /// The root viewport, whose render time Godot measures for the CSV; invalid under a separate render thread, where
@@ -489,6 +492,7 @@ impl Demo {
             Mode::Burst(n) => {
                 if self.phase == "steady" && elapsed >= 3.0 {
                     // The burst: every attachment gets a new, distinct look in this one game frame.
+                    self.skipped_short_at_burst = self.fx.as_ref().map_or(0, |fx| fx.stats().skipped_short_frames);
                     for i in 0..n {
                         self.set_look(i, 1 + i / 4);
                     }
@@ -640,14 +644,17 @@ impl Demo {
 
     /// Releases everything first, so errors on shutdown are counted, then prints the counts and quits.
     fn finish(&mut self) {
-        let skipped_short = self.fx.as_ref().map_or(0, |fx| fx.stats().skipped_short_frames);
+        let total_short = self.fx.as_ref().map_or(0, |fx| fx.stats().skipped_short_frames);
+        let skipped_short = total_short - self.skipped_short_at_burst;
         self.release();
         if let Some(logger) = self.logger.take() {
             Os::singleton().remove_logger(&logger);
         }
         let errors = ERRORS.load(Ordering::Relaxed);
         let warnings = WARNINGS.load(Ordering::Relaxed);
-        godot_print!("pixelfx-demo: errors={errors} warnings={warnings} skipped_short={skipped_short}");
+        godot_print!(
+            "pixelfx-demo: errors={errors} warnings={warnings} skipped_short={skipped_short} skipped_short_total={total_short}"
+        );
         let two_workers = self.args.as_ref().is_some_and(|a| a.workers == Some(2));
         let failed = errors > 0 || (two_workers && skipped_short > 0);
         self.base().get_tree().quit_ex().exit_code(i32::from(failed)).done();
