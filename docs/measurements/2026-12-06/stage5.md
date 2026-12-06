@@ -172,3 +172,14 @@ Same machine, release library, same commands, `--vram-budget=1024` unless named.
 | storm1900 | batch ≤4 ms | max 1.67 ms | yes |
 | storm1900 default budget | rebakes after eviction <1/s | 0 evictions, 0 rebakes (pinned 989 MiB > 256 MiB budget, one warning) | yes, but the run is fully pinned, so it does not exercise eviction |
 | smoke ×3 (safe, separate, Compatibility) | zero engine errors | 0 errors on all three | yes |
+
+### Repeated burst runs (two-worker gate variance)
+
+`--burst=20 --vram-budget=1024`, release library, merged tree `2b50f74`, 5 runs at the default worker count (4) and 5 at `--workers=2`, plus the two post-fix runs above. Raw data: `~/.local/share/pixelfx-godot/stage5-runs/repeat/`.
+
+| Runs | Skipped short-effect frames (≤20 sheet frames), per run | Skipped frames of any effect, per run |
+|---|---|---|
+| `--workers=2` (6 runs) | 0, 0, 0, 0, 0, 0 | 18, 0, 0, 0, 0, 0 |
+| default workers (6 runs) | 16, 0, 0, 0, 0, 0 | 34, 0, 0, 0, 0, 0 |
+
+Every skip in these runs happened at game frames 10 and 21-22, in the first 0.15 s of the steady phase, while the demo spawns its first 40 plays on looks that are still baking (cold start). None happened at or after the burst. The demo's counter covers the whole run, so a cold-start skip of a short effect under `--workers=2` would fail the gate even though the burst itself was clean; that happened in 0 of 6 two-worker runs and 1 of 6 default-worker runs.
