@@ -11,7 +11,9 @@
 //! - `--storm=N`: `small-explosion` plays over 8 looks, ramped up over one effect duration to about N live, then held
 //!   at about N for 10 s.
 //!
-//! Options: `--vram-budget=MiB`, `--workers=N`, `--out=PATH` (CSV, default `user://demo.csv`), `--frames=N` (cap).
+//! Options: `--vram-budget=MiB`, `--workers=N`, `--out=PATH` (CSV, default `user://demo.csv`), `--frames=N` (cap),
+//! `--shot=FRAME:PATH` (PNG of the viewport), `--hold=N` (no workload for the first N game frames, so the looks bake
+//! before the first spawn; with Godot's `--fixed-fps` the frames after are then the same on every run).
 //! Every game frame writes one CSV row. At exit it prints `pixelfx-demo: errors=E warnings=W skipped_short=S` and
 //! quits with 1 if an error was logged, or under `--workers=2` if a short effect skipped a frame.
 
@@ -20,6 +22,7 @@ use std::io::{BufWriter, Write};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Instant;
 
+use godot::classes::rendering_server::{ViewportRenderInfo as Info, ViewportRenderInfoType as InfoType};
 use godot::classes::{ILogger, INode2D, Logger, Node2D, Os, ProjectSettings, RenderingServer, ScriptBacktrace};
 use godot::obj::GodotClass;
 use godot::obj::EngineEnum;
@@ -92,6 +95,7 @@ struct Args {
     workers: Option<usize>,
     out: String,
     frames: Option<u64>,
+    hold: u64,
     /// `(frame, path)`: save the viewport as PNG at that game frame.
     shots: Vec<(u64, String)>,
 }
@@ -103,6 +107,7 @@ fn parse_args(args: &[String]) -> Result<Args, String> {
         workers: None,
         out: "user://demo.csv".into(),
         frames: None,
+        hold: 0,
         shots: Vec::new(),
     };
     fn num<T: std::str::FromStr>(key: &str, v: &str) -> Result<T, String> {
@@ -121,6 +126,7 @@ fn parse_args(args: &[String]) -> Result<Args, String> {
             ("--workers", Some(v)) => parsed.workers = Some(num(key, v)?),
             ("--out", Some(v)) => parsed.out = v.to_string(),
             ("--frames", Some(v)) => parsed.frames = Some(num(key, v)?),
+            ("--hold", Some(v)) => parsed.hold = num(key, v)?,
             ("--shot", Some(v)) => {
                 let (frame, path) = v.split_once(':').ok_or_else(|| format!("--shot needs FRAME:PATH: {v}"))?;
                 parsed.shots.push((num(key, frame)?, path.to_string()));
@@ -222,6 +228,7 @@ struct Demo {
     args: Option<Args>,
     fx: Option<FxServer>,
     set: Option<TargetSetId>,
+    /// The canvas items the demo made (the four layer parents, then the ground), freed at release.
     parents: Vec<Rid>,
     logger: Option<Gd<ErrorCounter>>,
     csv: Option<BufWriter<File>>,
@@ -287,9 +294,13 @@ impl INode2D for Demo {
         let mut fx = FxServer::new(config);
 
         // The game's side: a ground to draw on and the four layer parents, z-ordered Back, Base, Front, Light.
+        // The ground gets an item of its own: Godot clears the node's own item whenever it redraws the node (seen once
+        // in a run as the ground vanishing mid-storm).
         let own = self.base().get_canvas_item();
         let mut rs = RenderingServer::singleton();
-        rs.canvas_item_add_rect(own, Rect2::new(Vector2::ZERO, Vector2::new(W, H)), Color::from_rgb(0.16, 0.15, 0.13));
+        let ground = rs.canvas_item_create();
+        rs.canvas_item_set_parent(ground, own);
+        rs.canvas_item_add_rect(ground, Rect2::new(Vector2::ZERO, Vector2::new(W, H)), Color::from_rgb(0.16, 0.15, 0.13));
         let mut parents = [Rid::Invalid; 4];
         for (z, parent) in parents.iter_mut().enumerate() {
             *parent = rs.canvas_item_create();
@@ -297,6 +308,7 @@ impl INode2D for Demo {
             rs.canvas_item_set_z_index(*parent, z as i32 + 1);
         }
         self.parents = parents.to_vec();
+        self.parents.push(ground);
         let set = fx.target_set(parents);
         self.set = Some(set);
         self.fx = Some(fx);
@@ -329,13 +341,14 @@ impl INode2D for Demo {
         fx.tick(delta);
         let library_ms = t0.elapsed().as_secs_f64() * 1000.0;
         let stats = fx.stats();
-        let rs = RenderingServer::singleton();
+        let mut rs = RenderingServer::singleton();
         let measured = self.viewport.is_valid();
         let times = Times {
             frame_ms,
             library_ms,
             render_cpu_ms: measured.then(|| rs.viewport_get_measured_render_time_cpu(self.viewport)),
             render_gpu_ms: measured.then(|| rs.viewport_get_measured_render_time_gpu(self.viewport)),
+            draw_calls: measured.then(|| rs.viewport_get_render_info(self.viewport, InfoType::CANVAS, Info::DRAW_CALLS_IN_FRAME)),
         };
         let row = row(self.frame, self.phase, &times, &stats);
         if let Some(w) = self.csv.as_mut() {
@@ -412,6 +425,10 @@ impl Demo {
 
     /// Advances the workload by one game frame; true when the run is over.
     fn drive(&mut self) -> bool {
+        if self.frame < self.args.as_ref().expect("args").hold {
+            self.phase_start = self.time;
+            return false;
+        }
         self.move_shots();
         let elapsed = self.time - self.phase_start;
         match self.mode() {
@@ -607,6 +624,8 @@ struct Times {
     library_ms: f64,
     render_cpu_ms: Option<f64>,
     render_gpu_ms: Option<f64>,
+    /// Canvas draw calls of the root viewport's last measured frame.
+    draw_calls: Option<i32>,
 }
 
 /// `(column, value)` for one game frame, in a stable order: the demo's own measurements, then every `FxStats` field.
@@ -620,6 +639,7 @@ fn columns(frame: u64, phase: &str, t: &Times, s: &FxStats) -> Vec<(&'static str
         ("library_ms", format!("{:.4}", t.library_ms)),
         ("render_cpu_ms", opt(t.render_cpu_ms)),
         ("render_gpu_ms", opt(t.render_gpu_ms)),
+        ("draw_calls", t.draw_calls.map_or(String::new(), |v| v.to_string())),
         ("last_batch_ms", opt(s.last_batch_ms)),
         ("upload_cap_bytes", b.upload_cap_bytes.to_string()),
         ("attachments", s.attachments.to_string()),

@@ -54,9 +54,10 @@ godot --path crates/pixelfx-godot/demo -- --burst=20 --workers=2 --vram-budget=1
 | `--out=PATH` | CSV path, default `user://demo.csv`. |
 | `--frames=N` | Quit after N game frames at most. |
 | `--shot=FRAME:PATH` | Repeatable. At game frame FRAME, save the viewport (the last rendered frame) as PNG to PATH (`user://` or absolute). Only that frame stalls; the next frame's `frame_ms` starts after the capture. |
+| `--hold=N` | Run no workload for the first N game frames (bakes still run), so the looks are resident before the first spawn. With Godot's `--fixed-fps 160` the frames after it, and their `--shot`s, are then the same on every run: `godot --fixed-fps 160 --path . -- --storm=1900 --hold=400 --frames=1902 --shot=1900:/tmp/a.png`. |
 
 ## Output
 
-One CSV row per game frame: `frame`, `phase` (`smoke`; `steady`, `burst`, `after`; `ramp`, `storm`), `frame_ms` (wall time between `_process` calls), `library_ms` (wall time of `FxServer::tick`, measured by the demo), `render_cpu_ms` and `render_gpu_ms` (Godot's measured render time of the root viewport, `RenderingServer::viewport_get_measured_render_time_cpu/gpu`; empty under `--render-thread separate`, where reading them would synchronise the render thread every frame), `last_batch_ms`, `upload_cap_bytes`, then every other `FxStats` field.
+One CSV row per game frame: `frame`, `phase` (`smoke`; `steady`, `burst`, `after`; `ramp`, `storm`), `frame_ms` (wall time between `_process` calls), `library_ms` (wall time of `FxServer::tick`, measured by the demo), `render_cpu_ms` and `render_gpu_ms` (Godot's measured render time of the root viewport, `RenderingServer::viewport_get_measured_render_time_cpu/gpu`; empty under `--render-thread separate`, where reading them would synchronise the render thread every frame), `draw_calls` (the root viewport's canvas draw calls, `viewport_get_render_info`; empty likewise), `last_batch_ms`, `upload_cap_bytes`, then every other `FxStats` field.
 
 At exit the demo prints `pixelfx-demo: errors=E warnings=W skipped_short=S` and exits with 1 if Godot logged any error, or if `--workers=2` was given and a short effect skipped a frame.

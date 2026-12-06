@@ -1,8 +1,9 @@
 //! Placements and per-layer drawing into a game's target set.
 //!
 //! A target set is the game's four parent canvas items (Back, Base, Front, Light) with one library child under each.
-//! Every tick the children that held something are cleared and each live play records one transform plus its texture
-//! regions on the child of each layer it has a resident frame on. Nothing is created or freed per play.
+//! Every tick the children that held something are cleared and each live play records its texture regions on the
+//! child of each layer it has a resident frame on: one call per region for quarter turns and mirroring (folded into
+//! the destination rect), plus a transform for a free angle. Nothing is created or freed per play.
 //!
 //! The geometry (art-px rounding, rotation, mirror, strip tiling) is plain functions, testable without Godot.
 
@@ -216,6 +217,38 @@ pub(crate) fn commands(
     Some((t, regions(src, x0, -pivot.y, tiles)))
 }
 
+/// The single canvas command drawing `dst` (local art px) under `t`, when `t` is a quarter turn, mirroring and scale:
+/// the destination rect in canvas units, a negative size asking Godot to flip that axis, and whether to transpose
+/// (Godot then swaps the size it is given). `None` for a free angle, which needs `t` itself.
+pub(crate) fn rect_command(t: Transform2D, dst: Rect2) -> Option<(Rect2, bool)> {
+    let (a, b, o) = (t.a, t.b, t.origin);
+    let (p0, p1) = (dst.position, dst.position + dst.size);
+    if a.y == 0.0 && b.x == 0.0 {
+        let (xa, xb) = (o.x + a.x * p0.x, o.x + a.x * p1.x);
+        let (ya, yb) = (o.y + b.y * p0.y, o.y + b.y * p1.y);
+        let size = Vector2::new((xb - xa).abs().copysign(a.x), (yb - ya).abs().copysign(b.y));
+        Some((Rect2::new(Vector2::new(xa.min(xb), ya.min(yb)), size), false))
+    } else if a.x == 0.0 && b.y == 0.0 {
+        // Canvas x follows local y and canvas y local x. The flips apply to canvas axes and are read before Godot's
+        // swap, so the size is given in local axes with the signs of the canvas axes.
+        let (xa, xb) = (o.x + b.x * p0.y, o.x + b.x * p1.y);
+        let (ya, yb) = (o.y + a.y * p0.x, o.y + a.y * p1.x);
+        let size = Vector2::new((yb - ya).abs().copysign(b.x), (xb - xa).abs().copysign(a.y));
+        Some((Rect2::new(Vector2::new(xa.min(xb), ya.min(yb)), size), true))
+    } else {
+        None
+    }
+}
+
+/// One texture region to record: `dst` (local art px) under `t`, sampling `src` of `texture`.
+struct Cmd {
+    texture: Rid,
+    t: Transform2D,
+    dst: Rect2,
+    src: Rect2,
+    modulate: Color,
+}
+
 /// The game's four parent canvas items and the library's child under each, in `Layer::ALL` order.
 pub struct TargetSet {
     pub parents: [Rid; 4],
@@ -224,6 +257,8 @@ pub struct TargetSet {
     light: Gd<CanvasItemMaterial>,
     /// Which children hold commands from the last tick.
     drawn: [bool; 4],
+    /// Each child's transform as of its last command (identity after a clear).
+    transforms: [Transform2D; 4],
 }
 
 impl TargetSet {
@@ -240,7 +275,7 @@ impl TargetSet {
         let mut light = CanvasItemMaterial::new_gd();
         light.set_blend_mode(BlendMode::ADD);
         rs.canvas_item_set_material(items[Layer::Light as usize], light.get_rid());
-        TargetSet { parents, items, light, drawn: [false; 4] }
+        TargetSet { parents, items, light, drawn: [false; 4], transforms: [Transform2D::IDENTITY; 4] }
     }
 
     /// Starts a tick: clears each child that holds last tick's commands. A child that was empty stays untouched.
@@ -251,20 +286,40 @@ impl TargetSet {
                 rs.canvas_item_clear(*item);
             }
         }
+        self.transforms = [Transform2D::IDENTITY; 4];
     }
 
     /// Records one play's frame on `layer`: `src` is its rect inside `tex` (from the uploader's `region`), placed in
     /// the effect's frame by `source`. Positions round to whole art px of `art_px` canvas units.
     pub fn draw(&mut self, layer: Layer, tex: TextureRef, src: Rect, source: Source, p: &Placement, art_px: f32) {
         let Some((t, regions)) = commands(src, source, p, art_px) else { return };
-        let item = self.items[layer as usize];
-        let tex = Rid::new(tex.0);
-        let mut rs = RenderingServer::singleton();
-        rs.canvas_item_add_set_transform(item, t);
-        for (dst, from) in regions {
-            rs.canvas_item_add_texture_rect_region_ex(item, dst, tex, from).modulate(p.modulate).done();
+        let texture = Rid::new(tex.0);
+        for (dst, src) in regions {
+            self.emit(layer as usize, Cmd { texture, t, dst, src, modulate: p.modulate });
         }
-        self.drawn[layer as usize] = true;
+    }
+
+    /// One region on child `l`: a single call, after a transform when the child's last one differs.
+    fn emit(&mut self, l: usize, c: Cmd) {
+        let item = self.items[l];
+        let mut rs = RenderingServer::singleton();
+        let (rect, transpose, wanted) = match rect_command(c.t, c.dst) {
+            Some((rect, transpose)) => (rect, transpose, Transform2D::IDENTITY),
+            None => (c.dst, false, c.t),
+        };
+        if self.transforms[l] != wanted {
+            rs.canvas_item_add_set_transform(item, wanted);
+            self.transforms[l] = wanted;
+        }
+        // `clip_uv` (on by default) clamps the sampled UV to the source rect as Godot 4.7 passes it to the fragment
+        // shader: in half floats, which cut up to ~7 texels off a region's far edge on a 16k-wide texture. Nearest
+        // filtering of whole-texel rects never samples outside the rect, so it is not needed.
+        rs.canvas_item_add_texture_rect_region_ex(item, rect, c.texture, c.src)
+            .modulate(c.modulate)
+            .transpose(transpose)
+            .clip_uv(false)
+            .done();
+        self.drawn[l] = true;
     }
 
     /// Frees the children, then the material.
@@ -452,6 +507,36 @@ mod tests {
         let (t, _) = commands(SRC, whole(0, 5), &p, 1.0).unwrap();
         assert_eq!(apply(t, v(32.0, 0.0)), v(32.0, 0.0));
         assert_eq!(apply(t, v(0.0, 3.0)), v(0.0, -3.0));
+    }
+
+    /// Where Godot draws a point of a texture-region rect (`canvas_item_add_texture_rect_region` then the canvas
+    /// shader): the canvas point at fraction `(p, q)` of the drawn rect, and the fraction of the source rect it samples.
+    fn godot_rect(rect: Rect2, transpose: bool, p: f32, q: f32) -> (Vector2, Vector2) {
+        let (flip_h, flip_v) = (rect.size.x < 0.0, rect.size.y < 0.0);
+        let mut size = v(rect.size.x.abs(), rect.size.y.abs());
+        if transpose {
+            size = v(size.y, size.x);
+        }
+        let vb = v(if flip_h { 1.0 - p } else { p }, if flip_v { 1.0 - q } else { q });
+        let uv = if transpose { v(vb.y, vb.x) } else { vb };
+        (rect.position + v(size.x * p, size.y * q), uv)
+    }
+
+    #[test]
+    fn one_rect_draws_every_quarter_turn_and_mirror_as_its_transform_does() {
+        let dst = Rect2::from_components(-8.0, -5.0, 16.0, 10.0);
+        for n in 0..4u8 {
+            for (fx, fy) in [(false, false), (true, false), (false, true), (true, true)] {
+                let t = transform(v(100.0, 50.0), Rotation::Quarter(n), fx, fy, 2.0);
+                let (rect, transpose) = rect_command(t, dst).unwrap();
+                for (p, q) in [(0.0, 0.0), (1.0, 0.0), (0.0, 1.0), (1.0, 1.0), (0.25, 0.75)] {
+                    let (at, uv) = godot_rect(rect, transpose, p, q);
+                    let local = dst.position + v(dst.size.x * uv.x, dst.size.y * uv.y);
+                    assert!(close(at, apply(t, local)), "quarter {n} flips {fx} {fy} at ({p}, {q})");
+                }
+            }
+        }
+        assert!(rect_command(transform(v(0.0, 0.0), Rotation::Free(0.3), false, false, 1.0), dst).is_none());
     }
 
     #[test]

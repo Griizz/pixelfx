@@ -9,8 +9,8 @@ use pixelfx::core::js::json_parse;
 use pixelfx::core::math::Rect;
 use pixelfx::core::{Layer, Painter};
 use pixelfx_baker::{
-    BakeError, Baker, BakerConfig, BudgetConfig, CacheKey, EffectLook, FlushReport, LayerPixels, Page, PageLayout,
-    Plan, Route, SetId, State, TextureRef, TickReport, UploadError, Uploader, atlas_pages,
+    BakeError, Baker, BakerConfig, BudgetConfig, CacheKey, EffectLook, FlushReport, LayerPixels, Plan, Region, Route,
+    SetId, SheetLayout, State, TextureRef, TickReport, UploadError, Uploader,
 };
 
 const MIB: f64 = 1024.0 * 1024.0;
@@ -21,16 +21,15 @@ const MAX_TEXTURE: u32 = 4096;
 enum Op {
     Create(SetId),
     Frame(SetId, usize),
-    Complete(SetId, Rect),
+    Complete(SetId),
     Page(SetId, usize),
     Free(SetId),
 }
 
-/// What `complete` handed over, with the layout of its pages.
+/// What `complete` handed over.
 struct Sheet {
-    crop: Rect,
-    layouts: Vec<PageLayout>,
-    pages: Option<Vec<Page>>,
+    layout: Arc<SheetLayout>,
+    pages: Option<Vec<Vec<u8>>>,
 }
 
 /// Records every call. A flush reports `ms_per_mib` for the bytes sent since the last one: every byte charged, or with
@@ -103,31 +102,30 @@ impl Uploader for Fake {
         Ok(())
     }
     fn frame(&mut self, set: SetId, index: usize, layers: Vec<LayerPixels>) {
-        self.batch += layers.iter().map(|l| l.bytes.len()).sum::<usize>();
+        // like both routes, a layer without a drawn box is not uploaded
+        self.batch += layers.iter().filter(|l| l.drawn.is_some()).map(|l| l.bytes.len()).sum::<usize>();
         self.frames.insert((set, index), layers);
         self.ops.push(Op::Frame(set, index));
     }
-    fn complete(&mut self, set: SetId, crop: Rect, pages: Option<Vec<Page>>) {
-        let cell = [crop.w as u32, crop.h as u32];
-        let layouts = atlas_pages(self.plans[&set].frames, cell, MAX_TEXTURE, self.max_page_bytes()).unwrap();
-        self.sheets.insert(set, Sheet { crop, layouts, pages });
-        self.ops.push(Op::Complete(set, crop));
+    fn complete(&mut self, set: SetId, sheet: Arc<SheetLayout>, pages: Option<Vec<Vec<u8>>>) {
+        self.sheets.insert(set, Sheet { layout: sheet, pages });
+        self.ops.push(Op::Complete(set));
     }
     fn page(&mut self, set: SetId, index: usize) -> Result<(), UploadError> {
-        let Sheet { crop, layouts, .. } = &self.sheets[&set];
+        let layout = &self.sheets[&set].layout;
         if !self.uploaded_only {
-            self.batch += layouts[index].bytes([crop.w as u32, crop.h as u32]) * self.plans[&set].layers.len();
+            self.batch += layout.pages[index].bytes();
         }
         let done = self.pages.entry(set).or_default();
         *done += 1;
-        if *done == layouts.len() {
+        if *done == layout.pages.len() {
             self.canvases.remove(&set);
         }
         self.ops.push(Op::Page(set, index));
         Ok(())
     }
-    fn region(&self, set: SetId, index: usize, _layer: Layer) -> Option<(TextureRef, Rect)> {
-        self.frames.contains_key(&(set, index)).then_some((TextureRef(set.0), Rect::default()))
+    fn region(&self, set: SetId, index: usize, _layer: Layer) -> Option<Region> {
+        self.frames.contains_key(&(set, index)).then_some(Region { texture: TextureRef(set.0), ..Region::EMPTY })
     }
     fn free(&mut self, set: SetId) {
         self.canvases.remove(&set);
@@ -475,26 +473,31 @@ fn the_cap_learns_from_uploaded_bytes_while_canvases_are_charged() {
 }
 
 #[test]
-fn the_compatibility_route_gets_cropped_cpu_pages() {
+fn the_compatibility_route_gets_packed_cpu_pages_of_the_drawn_boxes() {
     let mut b = Baker::new(config(0), Fake::rs(), Route::Rs);
     let k = attach(&mut b, &DOT, r#"{ "n": 2 }"#, 0);
-    assert_eq!(b.crop(&k), None);
+    assert!(b.sheet(&k).is_none());
     run_steps(&mut b);
     assert!(resident(&b, &k));
-    // Base at the pivot (4, 4) plus 2, Light at the pivot
-    let crop = Rect { x: 4, y: 4, w: 3, h: 1 };
-    assert_eq!(b.crop(&k), Some(crop));
     let s = set(&b, &k);
-    assert!(b.uploader().ops.contains(&Op::Complete(s, crop)));
-    let pages = b.uploader().sheets[&s].pages.as_ref().unwrap();
-    assert_eq!(pages.iter().map(|p| (p.layer, p.cols, p.rows)).collect::<Vec<_>>(), [(Layer::Base, 4, 1), (Layer::Light, 4, 1)]);
-    let px = |p: &Page, x: usize| p.bytes.as_ref().unwrap()[x * 4..x * 4 + 4].to_vec();
+    assert!(b.uploader().ops.contains(&Op::Complete(s)));
+    let sheet = &b.uploader().sheets[&s];
+    let layout = &sheet.layout;
+    assert_eq!(b.sheet(&k), Some(&**layout));
+    // Base: the red pixel at the pivot (4, 4) plus 2; Light: the pivot. One 4×1 page each.
+    assert_eq!(layout.pages.iter().map(|p| (p.layer, p.size)).collect::<Vec<_>>(), [(Layer::Base, [4, 1]), (Layer::Light, [4, 1])]);
+    let pages = sheet.pages.as_ref().unwrap();
     for f in 0..4 {
-        assert_eq!(px(&pages[0], f * 3 + 2), [255, 0, 0, 255]);
-        assert_eq!(px(&pages[0], f * 3), [0, 0, 0, 0]);
-        assert_eq!(px(&pages[1], f * 3)[3], 255);
+        let base = layout.cell(f, Layer::Base).unwrap();
+        assert_eq!(base.rect, Rect { x: 6, y: 4, w: 1, h: 1 });
+        let x = base.at[0] as usize * 4;
+        assert_eq!(pages[base.page][x..x + 4], [255, 0, 0, 255]);
+        let light = layout.cell(f, Layer::Light).unwrap();
+        assert_eq!((light.rect.x, light.rect.y), (4, 4));
+        assert_eq!(pages[light.page][light.at[0] as usize * 4 + 3], 255);
     }
     assert_eq!(b.stats().cpu_atlas_bytes, 0);
+    assert_eq!(b.stats().resident_bytes, 2 * 4 * 4, "the packed pages");
 }
 
 #[test]

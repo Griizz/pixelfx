@@ -10,8 +10,9 @@
 //!
 //! A set streams into a canvas: one texture per layer holding every frame uncropped, filled through a scratch texture
 //! of one frame (`texture_update` into the scratch, `texture_copy` into the frame's cell), so no upload is larger than
-//! a frame. Once complete, each page of the finished sheet is a new texture filled by GPU copies of the cropped cells
-//! from the canvas; when every page is bound the canvas is freed.
+//! a frame; a layer a frame draws nothing on is not uploaded. Once complete, each page of the packed sheet is a new
+//! texture filled by GPU copies of the frames' drawn boxes from the canvas; when every page is bound the canvas is
+//! freed.
 
 use std::collections::HashMap;
 use std::fmt;
@@ -27,10 +28,10 @@ use godot::obj::{Gd, NewGd, Singleton};
 use pixelfx::core::Layer;
 use pixelfx::core::math::Rect;
 use pixelfx_baker::{
-    FlushReport, LayerPixels, Page, PageLayout, Plan, SetId, TextureRef, UploadError, Uploader, free_later,
+    FlushReport, LayerPixels, PageLayout, Plan, Region, SetId, SheetLayout, TextureRef, UploadError, Uploader, free_later,
 };
 
-use crate::sheet::{Finished, Retired, canvas_grid, cell_rect, cropped};
+use crate::sheet::{Retired, canvas_grid, cell_rect, cropped};
 
 /// A texture RID made by an op that runs later on the render thread; 0 until then, [`REFUSED`] if the device refused
 /// to make it.
@@ -47,7 +48,7 @@ fn rid(slot: &Slot) -> Rid {
     }
 }
 
-/// The largest finished-sheet page one `page` call creates, per layer.
+/// The largest finished-sheet page one `page` call creates.
 pub const MAX_PAGE_BYTES: usize = 8 * 1024 * 1024;
 
 /// What a texture is for; picks its usage bits.
@@ -280,20 +281,14 @@ struct Canvas {
     scratch: Option<Slot>,
 }
 
-struct PageTextures {
-    textures: Layers,
-    bound: bool,
-}
-
 struct Set {
     size: [u32; 2],
-    layers: &'static [Layer],
     canvas: Option<Canvas>,
-    /// Which frames reached the canvas.
-    sent: Vec<bool>,
-    finished: Option<Finished>,
-    /// Per layout entry, once `page` created it.
-    pages: Vec<Option<PageTextures>>,
+    /// Per frame that reached the canvas: its drawn box per layer (indexed by `Layer as usize`).
+    sent: Vec<Option<[Option<Rect>; 4]>>,
+    sheet: Option<Arc<SheetLayout>>,
+    /// Per sheet page, once `page` created it.
+    pages: Vec<Option<Texture>>,
     /// The device refused one of its textures: it draws nothing and queues no more work.
     refused: bool,
 }
@@ -350,15 +345,11 @@ impl RdUploader {
                 _ => {}
             }
         }
-        for page in set.pages.iter_mut().flatten().filter(|p| !p.bound) {
+        for page in set.pages.iter_mut().flatten() {
             // Binds every texture that is ready, not just up to the first that is not.
-            page.bound = true;
-            for texture in page.textures.iter_mut().flatten() {
-                page.bound &= texture.bind()?;
-            }
-            waiting |= !page.bound;
+            waiting |= !page.bind()?;
         }
-        if set.finished.is_some() && set.pages.iter().all(|p| p.as_ref().is_some_and(|p| p.bound)) {
+        if set.sheet.is_some() && set.pages.iter().all(|p| p.as_ref().is_some_and(|p| p.bound)) {
             if let Some(canvas) = set.canvas.take() {
                 canvas.textures.into_iter().flatten().for_each(|t| retired.rebound(t));
             }
@@ -407,15 +398,7 @@ impl Uploader for RdUploader {
                 Some(Canvas { grid, textures, scratch: Some(scratch) })
             }
         };
-        let s = Set {
-            size: plan.size,
-            layers: plan.layers,
-            canvas,
-            sent: vec![false; plan.frames],
-            finished: None,
-            pages: Vec::new(),
-            refused: false,
-        };
+        let s = Set { size: plan.size, canvas, sent: vec![None; plan.frames], sheet: None, pages: Vec::new(), refused: false };
         if let Some(old) = self.sets.insert(set, s) {
             self.release(old);
         }
@@ -423,80 +406,80 @@ impl Uploader for RdUploader {
         Ok(())
     }
 
-    /// Per layer: the frame into the scratch, then the scratch into the frame's canvas cell.
+    /// Per layer with a drawn box: the frame into the scratch, then the scratch into the frame's canvas cell.
     fn frame(&mut self, set: SetId, index: usize, layers: Vec<LayerPixels>) {
         let Some(s) = self.sets.get_mut(&set).filter(|s| !s.refused) else { return free_later(layers) };
         let Some(canvas) = &s.canvas else { return };
         let Some(scratch) = &canvas.scratch else { return };
         let cell = cell_rect(index, canvas.grid.cols, s.size);
+        let mut boxes = [None; 4];
+        let mut empty = Vec::new();
         for pixels in layers {
             let Some(texture) = &canvas.textures[pixels.layer as usize] else { continue };
+            if pixels.drawn.is_none() {
+                empty.push(pixels);
+                continue;
+            }
+            boxes[pixels.layer as usize] = pixels.drawn;
             let rect = Rect { x: 0, y: 0, w: pixels.w as i32, h: pixels.h as i32 };
             self.ops.push(Op::Update { slot: scratch.clone(), bytes: pixels.bytes });
             self.ops.push(Op::Copy { src: scratch.clone(), dst: texture.slot.clone(), rect, to: [cell.x, cell.y] });
         }
-        s.sent[index] = true;
+        free_later(empty);
+        s.sent[index] = Some(boxes);
     }
 
-    /// Records the crop and page layout and frees the scratch (a `Free`, charged 0); queues no texture work.
-    fn complete(&mut self, set: SetId, crop: Rect, _pages: Option<Vec<Page>>) {
+    /// Keeps the packed layout and frees the scratch (a `Free`, charged 0); queues no texture work.
+    fn complete(&mut self, set: SetId, sheet: Arc<SheetLayout>, _pages: Option<Vec<Vec<u8>>>) {
         let Some(s) = self.sets.get_mut(&set) else { return };
-        let finished = Finished::new(s.sent.len(), crop, self.max_texture_size, MAX_PAGE_BYTES);
-        s.pages = finished.pages.iter().map(|_| None).collect();
+        s.pages = sheet.pages.iter().map(|_| None).collect();
         if let Some(slot) = s.canvas.as_mut().and_then(|c| c.scratch.take()) {
             self.ops.push(Op::Free { slot, drawable: None });
         }
         // Nothing drawn: no page will replace the canvas.
-        if finished.pages.is_empty()
+        if sheet.pages.is_empty()
             && let Some(canvas) = s.canvas.take()
         {
             canvas.textures.into_iter().flatten().for_each(|t| self.retired.retire(t));
         }
-        s.finished = Some(finished);
+        s.sheet = Some(sheet);
     }
 
-    /// Per layer of the plan: the page texture, then a GPU copy of each of its frames' cropped cells from the canvas.
+    /// The page texture, then a GPU copy of each of its cells' drawn boxes from the canvas.
     fn page(&mut self, set: SetId, index: usize) -> Result<(), UploadError> {
         let Some(s) = self.sets.get_mut(&set).filter(|s| !s.refused) else { return Ok(()) };
-        let (Some(finished), Some(canvas)) = (&s.finished, &s.canvas) else { return Ok(()) };
-        let layout = finished.pages[index];
-        let cell = finished.cell();
-        let mut textures: Layers = Default::default();
-        for &layer in s.layers {
-            let Some(source) = &canvas.textures[layer as usize] else { continue };
-            let page = Texture::new(&mut self.ops, layout.size(cell), Usage::Page);
-            for k in 0..layout.frames {
-                let rect = cropped(cell_rect(layout.first_frame + k, canvas.grid.cols, s.size), finished.crop);
-                let to = cell_rect(k, layout.cols, cell);
-                self.ops.push(Op::Copy { src: source.slot.clone(), dst: page.slot.clone(), rect, to: [to.x, to.y] });
-            }
-            textures[layer as usize] = Some(page);
+        let (Some(sheet), Some(canvas)) = (&s.sheet, &s.canvas) else { return Ok(()) };
+        let page = sheet.pages[index];
+        let Some(source) = &canvas.textures[page.layer as usize] else { return Ok(()) };
+        let texture = Texture::new(&mut self.ops, page.size, Usage::Page);
+        for (frame, c) in sheet.cells_on(index) {
+            let rect = cropped(cell_rect(frame, canvas.grid.cols, s.size), c.rect);
+            self.ops.push(Op::Copy { src: source.slot.clone(), dst: texture.slot.clone(), rect, to: [c.at[0] as i32, c.at[1] as i32] });
         }
-        s.pages[index] = Some(PageTextures { textures, bound: false });
+        s.pages[index] = Some(texture);
         self.mark_binding(set);
         Ok(())
     }
 
-    /// The page cell once the frame's page is bound; before that the canvas cell (the whole frame before `complete`,
-    /// its `crop` after), once the canvas is bound and the frame was sent. Nothing for a set with a refused texture.
-    fn region(&self, set: SetId, index: usize, layer: Layer) -> Option<(TextureRef, Rect)> {
+    /// The sheet cell once its page is bound; before that the drawn box in the frame's canvas cell, once the canvas is
+    /// bound and the frame was sent. Empty for a layer the frame draws nothing on; nothing for a set with a refused
+    /// texture.
+    fn region(&self, set: SetId, index: usize, layer: Layer) -> Option<Region> {
         let s = self.sets.get(&set).filter(|s| !s.refused)?;
-        let crop = match &s.finished {
-            Some(finished) => {
-                let (page, rect) = finished.locate(index)?;
-                if let Some(page) = &s.pages[page]
-                    && page.bound
-                {
-                    return page.textures[layer as usize].as_ref().map(|t| (t.reference(), rect));
-                }
-                Some(finished.crop)
+        if let Some(sheet) = &s.sheet {
+            let Some(c) = sheet.cell(index, layer) else { return (index < sheet.frames()).then_some(Region::EMPTY) };
+            if let Some(page) = s.pages[c.page].as_ref().filter(|p| p.bound) {
+                let rect = Rect { x: c.at[0] as i32, y: c.at[1] as i32, w: c.rect.w, h: c.rect.h };
+                return Some(Region { texture: page.reference(), rect, at: [c.rect.x, c.rect.y] });
             }
-            None => None,
-        };
+        }
+        let boxes = s.sent.get(index)?.as_ref()?;
         let canvas = s.canvas.as_ref()?;
-        let texture = canvas.textures[layer as usize].as_ref().filter(|t| t.bound && s.sent[index])?;
-        let cell = cell_rect(index, canvas.grid.cols, s.size);
-        Some((texture.reference(), crop.map_or(cell, |crop| cropped(cell, crop))))
+        let texture = canvas.textures[layer as usize].as_ref().filter(|t| t.bound)?;
+        Some(match boxes[layer as usize] {
+            Some(b) => Region { texture: texture.reference(), rect: cropped(cell_rect(index, canvas.grid.cols, s.size), b), at: [b.x, b.y] },
+            None => Region::EMPTY,
+        })
     }
 
     fn free(&mut self, set: SetId) {
@@ -550,9 +533,7 @@ impl RdUploader {
             }
             canvas.textures.into_iter().flatten().for_each(|t| self.retired.retire(t));
         }
-        for page in s.pages.into_iter().flatten() {
-            page.textures.into_iter().flatten().for_each(|t| self.retired.retire(t));
-        }
+        s.pages.into_iter().flatten().for_each(|t| self.retired.retire(t));
     }
 }
 

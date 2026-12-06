@@ -1,5 +1,5 @@
-//! Engine-free geometry and bookkeeping shared by both uploaders: where a frame sits in a grid of cells, which page of
-//! a finished sheet holds it, and the free-after-rebind queue.
+//! Engine-free geometry and bookkeeping shared by both uploaders: where a frame sits in a grid of cells, and the
+//! free-after-rebind queue.
 
 use pixelfx::core::math::Rect;
 use pixelfx_baker::{PageLayout, UploadError, atlas_pages};
@@ -15,7 +15,7 @@ pub(crate) fn cell_rect(index: usize, cols: u32, cell: [u32; 2]) -> Rect {
     }
 }
 
-/// The part `crop` (in frame coordinates) of a frame whose whole frame is `cell`.
+/// The part `crop` (in frame coordinates) of a frame stored at `cell`.
 pub(crate) fn cropped(cell: Rect, crop: Rect) -> Rect {
     Rect { x: cell.x + crop.x, y: cell.y + crop.y, w: crop.w, h: crop.h }
 }
@@ -27,35 +27,6 @@ pub(crate) fn canvas_grid(frames: usize, size: [u32; 2], max_texture_size: u32) 
         [] => Ok(None),
         [grid] => Ok(Some(*grid)),
         _ => Err(UploadError::TooLarge),
-    }
-}
-
-/// A completed set's finished sheet: the cell (`crop`, in canvas coordinates) and the page layout every layer shares.
-#[derive(Clone, Debug, PartialEq)]
-pub(crate) struct Finished {
-    pub crop: Rect,
-    pub pages: Vec<PageLayout>,
-}
-
-impl Finished {
-    /// The layout `Uploader::complete` names: `atlas_pages(frames, [crop.w, crop.h], max_texture_size, max_page_bytes)`.
-    /// The crop lies inside a canvas cell that `create` checked against `max_texture_size`, so it always fits.
-    pub fn new(frames: usize, crop: Rect, max_texture_size: u32, max_page_bytes: usize) -> Finished {
-        let cell = [crop.w.max(0) as u32, crop.h.max(0) as u32];
-        let pages = atlas_pages(frames, cell, max_texture_size, max_page_bytes).expect("the crop lies inside a canvas cell");
-        Finished { crop, pages }
-    }
-
-    pub fn cell(&self) -> [u32; 2] {
-        [self.crop.w as u32, self.crop.h as u32]
-    }
-
-    /// The layout entry holding frame `index` and the frame's rect on that page; `None` past the last frame or when
-    /// the crop is empty.
-    pub fn locate(&self, index: usize) -> Option<(usize, Rect)> {
-        let page = self.pages.partition_point(|p| p.first_frame + p.frames <= index);
-        let layout = self.pages.get(page)?;
-        (index >= layout.first_frame).then(|| (page, cell_rect(index - layout.first_frame, layout.cols, self.cell())))
     }
 }
 
@@ -139,26 +110,6 @@ mod tests {
     fn an_empty_plan_has_no_canvas() {
         assert_eq!(canvas_grid(0, [10, 10], 1000), Ok(None));
         assert_eq!(canvas_grid(5, [0, 10], 1000), Ok(None));
-    }
-
-    #[test]
-    fn frames_are_located_on_their_page() {
-        // 10×10 cells, 3×3 per page by texture size: pages of 9, 9 and 2 frames.
-        let f = Finished::new(20, rect(5, 5, 10, 10), 30, usize::MAX);
-        assert_eq!(f.pages.len(), 3);
-        assert_eq!(f.locate(0), Some((0, rect(0, 0, 10, 10))));
-        assert_eq!(f.locate(8), Some((0, rect(20, 20, 10, 10))));
-        assert_eq!(f.locate(9), Some((1, rect(0, 0, 10, 10))));
-        assert_eq!(f.locate(13), Some((1, rect(10, 10, 10, 10))));
-        assert_eq!(f.locate(19), Some((2, rect(10, 0, 10, 10))));
-        assert_eq!(f.locate(20), None);
-    }
-
-    #[test]
-    fn an_empty_crop_locates_nothing() {
-        let f = Finished::new(4, rect(0, 0, 0, 0), 1000, usize::MAX);
-        assert!(f.pages.is_empty());
-        assert_eq!(f.locate(0), None);
     }
 
     #[test]

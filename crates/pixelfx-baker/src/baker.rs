@@ -28,7 +28,7 @@ use crate::look::{CacheKey, EffectLook};
 use crate::queue::{Job, Lane, Popped, TwoLaneQueue};
 use crate::reclaim::{IDLE_RECLAIM, free_later, reclaim};
 use crate::stats::Stats;
-use crate::upload::{FlushReport, LayerPixels, Page, PageLayout, Route, SetId, TextureRef, UploadError, Uploader, atlas_pages};
+use crate::upload::{FlushReport, LayerPixels, Region, Route, SetId, SheetLayout, UploadError, Uploader};
 
 const MIB: u64 = 1024 * 1024;
 /// Finished-frame messages the channel holds before a worker waits for the main thread to take some. A bounded channel
@@ -132,7 +132,7 @@ struct Set {
     requested: u64,
     playing: Option<u64>,
     /// Some from `complete` on.
-    crop: Option<Rect>,
+    sheet: Option<Arc<SheetLayout>>,
     phase: Phase,
 }
 
@@ -153,14 +153,15 @@ struct Open {
     /// Painted frames not yet uploaded.
     received: BTreeMap<usize, Vec<LayerPixels>>,
     ready: Vec<bool>,
-    drawn: Option<Rect>,
+    /// Per painted frame, the drawn box of each layer (indexed by `Layer as usize`).
+    boxes: Vec<[Option<Rect>; 4]>,
     /// RS: every frame, kept for the CPU pages.
     atlas: Vec<Option<Vec<LayerPixels>>>,
     atlas_bytes: u64,
     /// RS: the assembled pages, until `complete`.
-    pages: Option<Vec<Page>>,
-    /// The crop and page layout, once every frame is painted.
-    sheet: Option<(Rect, Vec<PageLayout>)>,
+    pages: Option<Vec<Vec<u8>>>,
+    /// The packed sheet, once every frame is painted.
+    sheet: Option<Arc<SheetLayout>>,
     completed: bool,
     next_page: usize,
 }
@@ -188,7 +189,7 @@ impl Open {
             uploaded: 0,
             received: BTreeMap::new(),
             ready: vec![false; plan.frames],
-            drawn: None,
+            boxes: vec![[None; 4]; plan.frames],
             atlas: if cpu_atlas { vec![None; plan.frames] } else { Vec::new() },
             atlas_bytes: 0,
             pages: None,
@@ -203,17 +204,18 @@ impl Open {
             return Op::Create(bytes);
         }
         if let Some((&i, layers)) = self.received.first_key_value() {
-            return Op::Frame(i, layers.iter().map(|l| l.bytes.len()).sum());
+            // a layer the frame draws nothing on is not uploaded
+            return Op::Frame(i, layers.iter().filter(|l| l.drawn.is_some()).map(|l| l.bytes.len()).sum());
         }
-        let Some((crop, layouts)) = &self.sheet else { return Op::Wait };
+        let Some(sheet) = &self.sheet else { return Op::Wait };
         if self.uploaded < plan.frames || (!self.completed && cpu_atlas && self.pages.is_none()) {
             return Op::Wait;
         }
         if !self.completed {
             return Op::Complete;
         }
-        match layouts.get(self.next_page) {
-            Some(p) => Op::Page(self.next_page, p.bytes(cell(crop)) * plan.layers.len()),
+        match sheet.pages.get(self.next_page) {
+            Some(p) => Op::Page(self.next_page, p.bytes()),
             None => Op::Done,
         }
     }
@@ -245,8 +247,7 @@ struct SetWork {
 
 struct Assembly {
     frames: Vec<Vec<LayerPixels>>,
-    crop: Rect,
-    layouts: Vec<PageLayout>,
+    sheet: Arc<SheetLayout>,
 }
 
 /// A queue key: the open bake, compared by its set.
@@ -268,14 +269,9 @@ impl Hash for Work {
 }
 
 enum Msg {
-    Frame { set: SetId, index: usize, layers: Vec<LayerPixels>, drawn: Option<Rect> },
-    Pages { set: SetId, pages: Vec<Page> },
+    Frame { set: SetId, index: usize, layers: Vec<LayerPixels> },
+    Pages { set: SetId, pages: Vec<Vec<u8>> },
     Failed { set: SetId, error: BakeError },
-}
-
-struct Painted {
-    layers: Vec<LayerPixels>,
-    drawn: Option<Rect>,
 }
 
 impl<U: Uploader> Baker<U> {
@@ -353,7 +349,7 @@ impl<U: Uploader> Baker<U> {
         match plan(effect, &key.look, variant) {
             Ok(plan) => {
                 self.order += 1;
-                let set = Set { key: key.clone(), effect, plan, requested: self.order, playing: None, crop: None, phase: Phase::Pending };
+                let set = Set { key: key.clone(), effect, plan, requested: self.order, playing: None, sheet: None, phase: Phase::Pending };
                 self.sets.insert(id, set);
                 self.pending.push_later(Job { key: id, next_frame: 0 });
                 self.open_slots();
@@ -452,15 +448,13 @@ impl<U: Uploader> Baker<U> {
         self.cache.get(key).and_then(|e| self.sets.get(&e.set)).map(|s| &s.plan)
     }
 
-    /// The crop of `key`'s finished sheet (canvas coordinates), from `complete` on; `None` before. `region` rects
-    /// are the whole `plan.size` frame before it and crop-sized after, so drawing offsets by `(crop.x, crop.y)`
-    /// from then on.
-    pub fn crop(&self, key: &CacheKey) -> Option<Rect> {
-        self.cache.get(key).and_then(|e| self.sets.get(&e.set)).and_then(|s| s.crop)
+    /// The packed sheet of `key`'s set, from `complete` on; `None` before.
+    pub fn sheet(&self, key: &CacheKey) -> Option<&SheetLayout> {
+        self.cache.get(key).and_then(|e| self.sets.get(&e.set)).and_then(|s| s.sheet.as_deref())
     }
 
-    /// `Uploader::region` of `key`'s set: the texture and rect of sheet frame `index` on `layer`, if resident.
-    pub fn region(&self, key: &CacheKey, index: usize, layer: Layer) -> Option<(TextureRef, Rect)> {
+    /// `Uploader::region` of `key`'s set: where sheet frame `index` is on `layer`, if resident.
+    pub fn region(&self, key: &CacheKey, index: usize, layer: Layer) -> Option<Region> {
         let set = self.cache.get(key)?.set;
         if !self.sets.contains_key(&set) {
             return None;
@@ -561,7 +555,7 @@ impl<U: Uploader> Baker<U> {
     fn drain(&mut self) {
         while let Ok(msg) = self.rx.try_recv() {
             match msg {
-                Msg::Frame { set, index, layers, drawn } => self.on_frame(set, index, layers, drawn),
+                Msg::Frame { set, index, layers } => self.on_frame(set, index, layers),
                 Msg::Pages { set, pages } => {
                     if let Some(Phase::Open(o)) = self.sets.get_mut(&set).map(|s| &mut s.phase) {
                         o.pages = Some(pages);
@@ -578,13 +572,12 @@ impl<U: Uploader> Baker<U> {
         }
     }
 
-    fn on_frame(&mut self, id: SetId, index: usize, layers: Vec<LayerPixels>, drawn: Option<Rect>) {
+    fn on_frame(&mut self, id: SetId, index: usize, layers: Vec<LayerPixels>) {
         let Some(s) = self.sets.get_mut(&id) else { return };
         let Phase::Open(o) = &mut s.phase else { return };
-        o.drawn = match (o.drawn, drawn) {
-            (Some(a), Some(b)) => Some(union(a, b)),
-            (a, b) => a.or(b),
-        };
+        for l in &layers {
+            o.boxes[index][l.layer as usize] = l.drawn;
+        }
         if self.cpu_atlas {
             let bytes: u64 = layers.iter().map(|l| l.bytes.len() as u64).sum();
             o.atlas[index] = Some(layers.clone());
@@ -597,16 +590,16 @@ impl<U: Uploader> Baker<U> {
         if o.painted < s.plan.frames {
             return;
         }
-        // every frame is painted: the crop and page layout are known
-        let crop = o.drawn.unwrap_or(Rect { x: 0, y: 0, w: 1, h: 1 });
-        match atlas_pages(s.plan.frames, cell(&crop), self.max_texture_size, self.max_page_bytes) {
-            Ok(layouts) => {
+        // every frame is painted: the sheet's layout is known
+        match SheetLayout::pack(&o.boxes, s.plan.layers, self.max_texture_size, self.max_page_bytes) {
+            Ok(sheet) => {
+                let sheet = Arc::new(sheet);
                 if self.cpu_atlas {
                     let frames = o.atlas.drain(..).map(|f| f.expect("every frame is painted")).collect();
-                    *lock(&o.work.0.assembly) = Some(Assembly { frames, crop, layouts: layouts.clone() });
+                    *lock(&o.work.0.assembly) = Some(Assembly { frames, sheet: Arc::clone(&sheet) });
                     self.shared.queue.requeue_front(Job { key: o.work.clone(), next_frame: s.plan.frames }, Lane::Later);
                 }
-                o.sheet = Some((crop, layouts));
+                o.sheet = Some(sheet);
             }
             Err(e) => self.fail(id, e.into()),
         }
@@ -704,10 +697,10 @@ impl<U: Uploader> Baker<U> {
                             bytes += n;
                         }
                         Op::Complete => {
-                            let crop = o.sheet.as_ref().expect("a painted sheet").0;
-                            self.uploader.complete(id, crop, o.pages.take());
+                            let sheet = Arc::clone(o.sheet.as_ref().expect("a painted sheet"));
+                            self.uploader.complete(id, Arc::clone(&sheet), o.pages.take());
                             o.completed = true;
-                            s.crop = Some(crop);
+                            s.sheet = Some(sheet);
                         }
                         Op::Page(i, n) => {
                             if !self.budget.admit(n, ops > 0) {
@@ -742,9 +735,8 @@ impl<U: Uploader> Baker<U> {
     fn make_resident(&mut self, id: SetId) {
         let Some(s) = self.sets.get_mut(&id) else { return };
         let Phase::Open(o) = std::mem::replace(&mut s.phase, Phase::Resident) else { return };
-        let (crop, layouts) = o.sheet.as_ref().expect("a completed sheet");
-        let sheet: u64 = layouts.iter().map(|p| p.bytes(cell(crop)) as u64).sum();
-        self.cache.resident(&s.key, sheet * s.plan.layers.len() as u64);
+        let sheet = o.sheet.as_ref().expect("a completed sheet");
+        self.cache.resident(&s.key, sheet.bytes() as u64);
         self.shared.queue.cancel(&o.work);
         self.open -= 1;
         self.in_flight_bytes -= o.canvas_bytes;
@@ -848,13 +840,27 @@ fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
     m.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-fn cell(crop: &Rect) -> [u32; 2] {
-    [crop.w as u32, crop.h as u32]
+fn intersect(a: Rect, b: Rect) -> Option<Rect> {
+    let (x0, y0) = (a.x.max(b.x), a.y.max(b.y));
+    let (x1, y1) = ((a.x + a.w).min(b.x + b.w), (a.y + a.h).min(b.y + b.h));
+    (x1 > x0 && y1 > y0).then_some(Rect { x: x0, y: y0, w: x1 - x0, h: y1 - y0 })
 }
 
-fn union(a: Rect, b: Rect) -> Rect {
-    let (x, y) = (a.x.min(b.x), a.y.min(b.y));
-    Rect { x, y, w: (a.x + a.w).max(b.x + b.w) - x, h: (a.y + a.h).max(b.y + b.h) - y }
+/// The box of the pixels with alpha > 0 inside `within` of an RGBA8 image `w` pixels wide; `None` when there is none.
+fn opaque_box(px: &[u8], w: usize, within: Rect) -> Option<Rect> {
+    let (x0, x1) = (within.x as usize, (within.x + within.w) as usize);
+    let (mut left, mut right, mut top, mut bottom) = (usize::MAX, 0, usize::MAX, 0);
+    for y in within.y as usize..(within.y + within.h) as usize {
+        let row = &px[(y * w + x0) * 4..(y * w + x1) * 4];
+        let pixels = row.as_chunks::<4>().0;
+        let Some(first) = pixels.iter().position(|p| p[3] != 0) else { continue };
+        let last = pixels.iter().rposition(|p| p[3] != 0).expect("a row with a pixel");
+        left = left.min(x0 + first);
+        right = right.max(x0 + last);
+        top = top.min(y);
+        bottom = y;
+    }
+    (left != usize::MAX).then(|| Rect { x: left as i32, y: top as i32, w: (right - left + 1) as i32, h: (bottom - top + 1) as i32 })
 }
 
 fn work_loop(shared: &Shared) {
@@ -961,17 +967,18 @@ fn paint_sim(shared: &Shared, job: Job<Work>, one: bool) {
     }
 }
 
-/// Paints a frame with `draw`, checks its layers, runs the post-paint hook on its colour layers and collects
-/// them, all inside `catch_unwind`.
-fn paint(shared: &Shared, w: &SetWork, bake: &mut Bake, draw: impl FnOnce(&mut Bake)) -> Result<Painted, BakeError> {
+/// Paints a frame with `draw`, checks its layers, runs the post-paint hook on its colour layers and collects them
+/// with their drawn boxes, all inside `catch_unwind`. A layer's box is the box of its pixels with alpha > 0 inside the
+/// painter's drawn box (the painter's box can be loose, and the hook can clear pixels).
+fn paint(shared: &Shared, w: &SetWork, bake: &mut Bake, draw: impl FnOnce(&mut Bake)) -> Result<Vec<LayerPixels>, BakeError> {
     contain(|| {
         draw(bake);
         if let Some(layer) = bake.unlisted() {
             return Err(BakeError::UnlistedLayer(layer));
         }
-        let f = bake.frame();
-        let drawn = w.plan.layers.iter().filter_map(|&l| f.drawn_box(l)).reduce(union);
         let [fw, fh] = w.plan.size;
+        let whole = Rect { x: 0, y: 0, w: fw as i32, h: fh as i32 };
+        let boxes: Vec<Option<Rect>> = Layer::ALL.iter().map(|&l| bake.frame().drawn_box(l).and_then(|b| intersect(b, whole))).collect();
         let layers = bake
             .rgba()
             .into_iter()
@@ -981,18 +988,19 @@ fn paint(shared: &Shared, w: &SetWork, bake: &mut Bake, draw: impl FnOnce(&mut B
                 {
                     post(layer, &mut px, fw, fh);
                 }
-                LayerPixels { layer, bytes: px.into(), w: fw, h: fh }
+                let drawn = boxes[layer as usize].and_then(|b| opaque_box(&px, fw as usize, b));
+                LayerPixels { layer, bytes: px.into(), w: fw, h: fh, drawn }
             })
             .collect();
-        Ok(Painted { layers, drawn })
+        Ok(layers)
     })?
 }
 
-fn send(shared: &Shared, w: &SetWork, index: usize, painted: Result<Painted, BakeError>) {
+fn send(shared: &Shared, w: &SetWork, index: usize, painted: Result<Vec<LayerPixels>, BakeError>) {
     match painted {
-        Ok(p) => {
+        Ok(layers) => {
             // the receiver is gone only once the baker is, and then nobody waits for frames
-            let _ = shared.tx.send(Msg::Frame { set: w.set, index, layers: p.layers, drawn: p.drawn });
+            let _ = shared.tx.send(Msg::Frame { set: w.set, index, layers });
             reclaim();
         }
         Err(e) => failed(shared, w, e),
@@ -1005,28 +1013,23 @@ fn failed(shared: &Shared, w: &SetWork, error: BakeError) {
     let _ = shared.tx.send(Msg::Failed { set: w.set, error });
 }
 
-/// Copies the crop of every frame into its page cell, one `Page` per layout entry and layer (entry-major, layers in
-/// plan order), then lets the frames go.
+/// Copies every frame's drawn box of each layer to its sheet cell, one RGBA8 buffer per sheet page, then lets the
+/// frames go.
 fn assemble(shared: &Shared, w: &SetWork) {
     let Some(a) = lock(&w.assembly).take() else { return };
-    let [cw, ch] = cell(&a.crop).map(|v| v as usize);
-    let (cx, cy) = (a.crop.x as usize, a.crop.y as usize);
     let fw = w.plan.size[0] as usize;
-    let mut pages = Vec::with_capacity(a.layouts.len() * w.plan.layers.len());
-    for p in &a.layouts {
-        let pw = p.cols as usize * cw;
-        for (li, &layer) in w.plan.layers.iter().enumerate() {
-            let mut bytes = vec![0; p.bytes(cell(&a.crop))];
-            for k in 0..p.frames {
-                let src = &a.frames[p.first_frame + k][li].bytes;
-                let (x0, y0) = ((k % p.cols as usize) * cw, (k / p.cols as usize) * ch);
-                for row in 0..ch {
-                    let s = ((cy + row) * fw + cx) * 4;
-                    let d = ((y0 + row) * pw + x0) * 4;
-                    bytes[d..d + cw * 4].copy_from_slice(&src[s..s + cw * 4]);
-                }
+    let mut pages: Vec<Vec<u8>> = a.sheet.pages.iter().map(|p| vec![0; p.bytes()]).collect();
+    for (index, frame) in a.frames.iter().enumerate() {
+        for pixels in frame {
+            let Some(c) = a.sheet.cell(index, pixels.layer) else { continue };
+            let pw = a.sheet.pages[c.page].size[0] as usize;
+            let page = &mut pages[c.page];
+            let (rx, rw) = (c.rect.x as usize, c.rect.w as usize);
+            for row in 0..c.rect.h as usize {
+                let s = ((c.rect.y as usize + row) * fw + rx) * 4;
+                let d = ((c.at[1] as usize + row) * pw + c.at[0] as usize) * 4;
+                page[d..d + rw * 4].copy_from_slice(&pixels.bytes[s..s + rw * 4]);
             }
-            pages.push(Page { layer, first_frame: p.first_frame, cols: p.cols, rows: p.rows, bytes: Some(bytes) });
         }
     }
     drop(a);

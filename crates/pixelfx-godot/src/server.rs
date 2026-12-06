@@ -7,6 +7,7 @@
 
 use std::collections::HashMap;
 use std::marker::PhantomData;
+use std::sync::Arc;
 use std::time::Instant;
 
 use godot::builtin::Rid;
@@ -16,8 +17,8 @@ use pixelfx::core::Layer;
 use pixelfx::core::fx::{Effect, Opts};
 use pixelfx::core::math::Rect;
 use pixelfx_baker::{
-    Baker, BakerConfig, CacheKey, EffectId, EffectLook, FlushReport, LayerPixels, Page, Plan, Route, SetId, Shape,
-    State, Stats, TextureRef, TickReport, UploadError, Uploader, take_warnings,
+    Baker, BakerConfig, CacheKey, EffectId, EffectLook, FlushReport, LayerPixels, Plan, Region, Route, SetId, Shape,
+    SheetLayout, State, Stats, TextureRef, TickReport, UploadError, Uploader, take_warnings,
 };
 
 use crate::draw::{Placement, PlacementError, Source, TargetSet, TargetSetId, validate};
@@ -253,13 +254,13 @@ impl Uploader for AnyUploader {
     fn frame(&mut self, set: SetId, index: usize, layers: Vec<LayerPixels>) {
         route!(self, u => u.frame(set, index, layers))
     }
-    fn complete(&mut self, set: SetId, crop: Rect, pages: Option<Vec<Page>>) {
-        route!(self, u => u.complete(set, crop, pages))
+    fn complete(&mut self, set: SetId, sheet: Arc<SheetLayout>, pages: Option<Vec<Vec<u8>>>) {
+        route!(self, u => u.complete(set, sheet, pages))
     }
     fn page(&mut self, set: SetId, index: usize) -> Result<(), UploadError> {
         route!(self, u => u.page(set, index))
     }
-    fn region(&self, set: SetId, index: usize, layer: Layer) -> Option<(TextureRef, Rect)> {
+    fn region(&self, set: SetId, index: usize, layer: Layer) -> Option<Region> {
         route!(self, u => u.region(set, index, layer))
     }
     fn free(&mut self, set: SetId) {
@@ -292,11 +293,8 @@ fn switch_now(state: Option<&State>, frame0_drawable: bool) -> bool {
 }
 
 /// Whether a spawn on `key` would draw its frame 0 now: the frame is resident on the first layer of the plan (a set
-/// with a layer the device refused is reported failed instead), or the finished sheet holds nothing to draw.
+/// with a layer the device refused is reported failed instead; a frame that draws nothing there counts as resident).
 fn frame0_drawable<U: Uploader>(baker: &Baker<U>, key: &CacheKey) -> bool {
-    if baker.crop(key).is_some_and(|c| c.w <= 0 || c.h <= 0) {
-        return true;
-    }
     match baker.plan(key).and_then(|p| p.layers.first()) {
         Some(&layer) => baker.region(key, 0, layer).is_some(),
         None => baker.frame_ready(key, 0),
@@ -591,10 +589,9 @@ struct Play {
     clock: Clock,
 }
 
-/// Where a key's frames are this tick: its set, and its crop once the sheet is complete.
+/// Where a key's frames are this tick: its set.
 struct View {
     set: SetId,
-    crop: Option<Rect>,
 }
 
 /// The server's rules, engine-free: attachments, plays, pins, variants, the look switch and frame selection over a
@@ -765,7 +762,8 @@ impl<U: Uploader> Core<U> {
     }
 
     /// Ticks the baker, switches looks, then advances every play in spawn order and calls `draw(set, layer, texture,
-    /// src, source, placement)` for each layer of its frame that is resident; `source` places `src` in the frame.
+    /// src, source, placement)` for each layer of its frame that is resident and not empty; `source` places `src` in
+    /// the frame.
     fn tick(&mut self, dt: f64, mut draw: impl FnMut(TargetSetId, Layer, TextureRef, Rect, Source, &Placement)) -> TickReport {
         let report = self.baker.tick();
         self.switch_looks();
@@ -778,7 +776,7 @@ impl<U: Uploader> Core<U> {
             if matches!(entry.state, State::Failed(_)) {
                 return None;
             }
-            Some(View { set: entry.set, crop: baker.crop(&rec.key) })
+            Some(View { set: entry.set })
         }));
 
         let uploader = baker.uploader();
@@ -807,11 +805,10 @@ impl<U: Uploader> Core<U> {
             match (show, view) {
                 (Show::Ended, _) => self.ended.push(id),
                 (Show::Frame(i), Some(v)) => {
-                    let offset = v.crop.map_or([0, 0], |c| [c.x, c.y]);
-                    let source = Source { frame_w: rec.frame_w, offset, origin: rec.origin };
                     for &layer in rec.layers {
-                        if let Some((tex, src)) = uploader.region(v.set, i, layer) {
-                            draw(play.set, layer, tex, src, source, &play.placement);
+                        if let Some(r) = uploader.region(v.set, i, layer).filter(|r| !r.is_empty()) {
+                            let source = Source { frame_w: rec.frame_w, offset: r.at, origin: rec.origin };
+                            draw(play.set, layer, r.texture, r.rect, source, &play.placement);
                         }
                     }
                 }
@@ -865,14 +862,14 @@ mod tests {
 
     const RED: u32 = 0xff00_00ff;
 
-    /// Records what the baker sends; `region` follows the uploader contract: the whole frame before `complete`,
-    /// the crop-sized part after. Sets in `withheld` are sent but not drawable; sets in `refuse` are reported failed
-    /// once created.
+    /// Records what the baker sends; `region` follows the uploader contract: each frame's drawn box per layer, at its
+    /// sheet cell once complete. Sets in `withheld` are sent but not drawable; sets in `refuse` are reported failed once
+    /// created.
     #[derive(Default)]
     struct Fake {
         plans: HashMap<SetId, Plan>,
-        sent: HashSet<(SetId, usize)>,
-        crops: HashMap<SetId, Rect>,
+        sent: HashMap<(SetId, usize), [Option<Rect>; 4]>,
+        sheets: HashMap<SetId, Arc<SheetLayout>>,
         freed: Vec<SetId>,
         withheld: RefCell<HashSet<SetId>>,
         refuse: RefCell<Vec<SetId>>,
@@ -895,28 +892,30 @@ mod tests {
             self.plans.insert(set, plan.clone());
             Ok(())
         }
-        fn frame(&mut self, set: SetId, index: usize, _layers: Vec<LayerPixels>) {
-            self.sent.insert((set, index));
+        fn frame(&mut self, set: SetId, index: usize, layers: Vec<LayerPixels>) {
+            let mut boxes = [None; 4];
+            for l in layers {
+                boxes[l.layer as usize] = l.drawn;
+            }
+            self.sent.insert((set, index), boxes);
         }
-        fn complete(&mut self, set: SetId, crop: Rect, _pages: Option<Vec<Page>>) {
-            self.crops.insert(set, crop);
+        fn complete(&mut self, set: SetId, sheet: Arc<SheetLayout>, _pages: Option<Vec<Vec<u8>>>) {
+            self.sheets.insert(set, sheet);
         }
         fn page(&mut self, _set: SetId, _index: usize) -> Result<(), UploadError> {
             Ok(())
         }
-        fn region(&self, set: SetId, index: usize, _layer: Layer) -> Option<(TextureRef, Rect)> {
-            if !self.sent.contains(&(set, index)) || self.withheld.borrow().contains(&set) {
-                return None;
-            }
-            let [w, h] = self.plans[&set].size;
-            let rect = match self.crops.get(&set) {
-                Some(c) => Rect { x: 0, y: 0, w: c.w, h: c.h },
-                None => Rect { x: 0, y: 0, w: w as i32, h: h as i32 },
+        fn region(&self, set: SetId, index: usize, layer: Layer) -> Option<Region> {
+            let boxes = self.sent.get(&(set, index)).filter(|_| !self.withheld.borrow().contains(&set))?;
+            let Some(b) = boxes[layer as usize] else { return Some(Region::EMPTY) };
+            let rect = match self.sheets.get(&set).and_then(|s| s.cell(index, layer)) {
+                Some(c) => Rect { x: c.at[0] as i32, y: c.at[1] as i32, w: c.rect.w, h: c.rect.h },
+                None => b,
             };
-            Some((TextureRef(set.0), rect))
+            Some(Region { texture: TextureRef(set.0), rect, at: [b.x, b.y] })
         }
         fn free(&mut self, set: SetId) {
-            self.sent.retain(|&(s, _)| s != set);
+            self.sent.retain(|&(s, _), _| s != set);
             self.freed.push(set);
         }
         fn flush(&mut self) -> FlushReport {
@@ -1212,18 +1211,20 @@ mod tests {
         let h = c.attach(&DOT, &opts("{}"), None, SET).unwrap();
         bake_all(&mut c);
         let key = attachment(&c, h).current.clone();
-        let crop = c.baker.crop(&key).unwrap();
+        let sheet = c.baker.sheet(&key).unwrap().clone();
         let p = c.spawn(h, at(10.0, 20.0)).unwrap();
         assert_eq!(entry(&c, &key).unwrap().pins, 2);
         let mut frames = 0;
-        for _ in 0..4 {
+        for frame in 0..4 {
             let drawn = tick(&mut c, DT);
             assert_eq!(drawn.iter().map(|d| d.1).collect::<Vec<_>>(), [Layer::Base, Layer::Light]);
-            for (set, _, src, pivot) in drawn {
+            for (set, layer, src, pivot) in drawn {
                 assert_eq!(set, SET);
-                assert_eq!((src.w, src.h), (crop.w, crop.h));
-                assert_eq!(pivot, Vector2::new((4 - crop.x) as f32, (4 - crop.y) as f32));
+                let cell = sheet.cell(frame, layer).unwrap().rect;
+                assert_eq!((src.w, src.h), (cell.w, cell.h), "only the frame's drawn box");
+                assert_eq!(pivot, Vector2::new((4 - cell.x) as f32, (4 - cell.y) as f32));
             }
+            assert_eq!(sheet.cell(frame, Layer::Base).unwrap().rect, Rect { x: 4, y: 4, w: 1, h: 1 }, "the red pixel");
             frames += 1;
         }
         assert_eq!(frames, 4);

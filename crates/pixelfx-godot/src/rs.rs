@@ -1,12 +1,13 @@
 //! The RenderingServer upload route (Compatibility), on the main thread.
 //!
-//! While a set streams, each frame of each layer is a texture of its own (`Image::create_from_data` +
-//! `texture_2d_create`). The baker assembles the finished sheet's pages on a worker and hands them to `complete`;
-//! `page` makes one texture per layer of a page and retires that page's frame textures, which free-after-rebind frees
-//! once no canvas item can still point at them. No empty sheet is created ahead: on Compatibility that costs a GL
-//! texture per set at request time.
+//! While a set streams, each frame of each layer it draws on is a texture of its own (`Image::create_from_data` +
+//! `texture_2d_create`). The baker assembles the packed sheet's pages on a worker and hands them to `complete`;
+//! `page` makes a page's texture and retires the frame textures of its cells, which free-after-rebind frees once no
+//! canvas item can still point at them. No empty sheet is created ahead: on Compatibility that costs a GL texture per
+//! set at request time.
 
 use std::collections::HashMap;
+use std::sync::Arc;
 use std::time::Instant;
 
 use godot::builtin::{PackedByteArray, Rid};
@@ -15,29 +16,30 @@ use godot::classes::{Image, RenderingServer};
 use godot::obj::Singleton;
 use pixelfx::core::Layer;
 use pixelfx::core::math::Rect;
-use pixelfx_baker::{FlushReport, LayerPixels, Page, Plan, SetId, TextureRef, UploadError, Uploader, free_later};
+use pixelfx_baker::{FlushReport, LayerPixels, Plan, Region, SetId, SheetLayout, TextureRef, UploadError, Uploader, free_later};
 
-use crate::sheet::{Finished, Retired, cropped};
+use crate::sheet::Retired;
 
-/// The largest finished-sheet page one `page` call creates, per layer.
+/// The largest finished-sheet page one `page` call creates.
 pub const MAX_PAGE_BYTES: usize = 1024 * 1024;
 
 /// The largest texture side every Compatibility device takes: the `GL_MAX_TEXTURE_SIZE` minimum of OpenGL ES 3.0 and
 /// WebGL 2. Godot reports no device limit without a RenderingDevice.
 pub const MAX_TEXTURE_SIZE: u32 = 2048;
 
-/// Texture RIDs of one frame or page, indexed by `Layer as usize`.
+/// Texture RIDs of one frame, indexed by `Layer as usize`.
 type Layers = [Option<Rid>; 4];
 
 struct Set {
-    size: [u32; 2],
-    /// Per frame: its streaming textures, until its page is bound.
-    frames: Vec<Option<Layers>>,
-    finished: Option<Finished>,
-    /// Per layout entry: the CPU pages `complete` passed, until `page` makes them textures.
-    cpu: Vec<Vec<Page>>,
-    /// Per layout entry, once `page` made it.
-    pages: Vec<Option<Layers>>,
+    /// Per frame once sent: its drawn box per layer (indexed by `Layer as usize`).
+    boxes: Vec<Option<[Option<Rect>; 4]>>,
+    /// Per frame: its streaming textures, each until the page of its cell exists.
+    frames: Vec<Layers>,
+    sheet: Option<Arc<SheetLayout>>,
+    /// Per sheet page: the CPU pixels `complete` passed, until `page` makes them a texture.
+    cpu: Vec<Option<Vec<u8>>>,
+    /// Per sheet page, once `page` made it.
+    pages: Vec<Option<Rid>>,
     /// Godot refused one of its frame textures: it draws nothing and makes no more textures.
     refused: bool,
 }
@@ -79,7 +81,7 @@ impl RsUploader {
 
     fn release(&mut self, s: Set) {
         free_later(s.cpu);
-        let textures = s.frames.into_iter().chain(s.pages).flatten().flat_map(rids);
+        let textures = s.frames.into_iter().flat_map(rids).chain(s.pages.into_iter().flatten());
         textures.for_each(|rid| self.retired.retire(rid));
     }
 }
@@ -108,9 +110,9 @@ impl Uploader for RsUploader {
             return Err(UploadError::TooLarge);
         }
         let s = Set {
-            size: plan.size,
-            frames: vec![None; plan.frames],
-            finished: None,
+            boxes: vec![None; plan.frames],
+            frames: vec![[None; 4]; plan.frames],
+            sheet: None,
             cpu: Vec::new(),
             pages: Vec::new(),
             refused: false,
@@ -121,15 +123,18 @@ impl Uploader for RsUploader {
         Ok(())
     }
 
-    /// One `Image::create_from_data` + `texture_2d_create` per layer. The pixels go to `free_later`: once the page
-    /// assembly let go of them this is their last reference, and freeing it here costs up to milliseconds.
+    /// One `Image::create_from_data` + `texture_2d_create` per layer with a drawn box. The pixels go to `free_later`:
+    /// once the page assembly let go of them this is their last reference, and freeing it here costs up to
+    /// milliseconds.
     fn frame(&mut self, set: SetId, index: usize, layers: Vec<LayerPixels>) {
         let Some(s) = self.sets.get_mut(&set).filter(|s| !s.refused) else { return free_later(layers) };
         let started = Instant::now();
         let mut textures: Layers = [None; 4];
+        let mut boxes = [None; 4];
         let mut bytes = 0;
         let mut refused = false;
-        for pixels in &layers {
+        for pixels in layers.iter().filter(|p| p.drawn.is_some()) {
+            boxes[pixels.layer as usize] = pixels.drawn;
             match texture(pixels.w, pixels.h, &pixels.bytes) {
                 Some(rid) => textures[pixels.layer as usize] = Some(rid),
                 None => refused = true,
@@ -143,80 +148,62 @@ impl Uploader for RsUploader {
             rids(textures).for_each(|rid| self.retired.retire(rid));
             self.failed.push((set, UploadError::Device(format!("texture_2d_create refused frame {index} of {set:?}"))));
         } else {
-            s.frames[index] = Some(textures);
+            s.frames[index] = textures;
+            s.boxes[index] = Some(boxes);
         }
         self.charge(started, bytes);
     }
 
-    /// Keeps the CPU pages, grouped by layout entry, for `page`; creates nothing.
-    fn complete(&mut self, set: SetId, crop: Rect, pages: Option<Vec<Page>>) {
+    /// Keeps the layout and the CPU pages for `page`; creates nothing.
+    fn complete(&mut self, set: SetId, sheet: Arc<SheetLayout>, pages: Option<Vec<Vec<u8>>>) {
         let Some(s) = self.sets.get_mut(&set) else { return };
-        let finished = Finished::new(s.frames.len(), crop, MAX_TEXTURE_SIZE, MAX_PAGE_BYTES);
-        s.cpu = finished.pages.iter().map(|_| Vec::new()).collect();
-        for page in pages.into_iter().flatten() {
-            if let Some((entry, _)) = finished.locate(page.first_frame) {
-                s.cpu[entry].push(page);
-            }
-        }
-        s.pages = vec![None; finished.pages.len()];
-        if finished.pages.is_empty() {
-            // Nothing drawn: no page will replace the frames.
-            let frames = std::mem::take(&mut s.frames);
-            frames.into_iter().flatten().flat_map(rids).for_each(|rid| self.retired.retire(rid));
-        }
-        s.finished = Some(finished);
+        s.cpu = match pages {
+            Some(pages) => pages.into_iter().map(Some).collect(),
+            None => vec![None; sheet.pages.len()],
+        };
+        s.pages = vec![None; sheet.pages.len()];
+        s.sheet = Some(sheet);
     }
 
-    /// One `Image::create_from_data` + `texture_2d_create` per layer of layout entry `index`; the page's frames switch
-    /// to it at once and their streaming textures are retired. The CPU pages go to `free_later`.
+    /// One `Image::create_from_data` + `texture_2d_create` for sheet page `index`; its cells switch to it at once and
+    /// their streaming textures are retired. The CPU page goes to `free_later`.
     fn page(&mut self, set: SetId, index: usize) -> Result<(), UploadError> {
         let Some(s) = self.sets.get_mut(&set) else { return Ok(()) };
-        let Some(finished) = &s.finished else { return Ok(()) };
+        let Some(sheet) = &s.sheet else { return Ok(()) };
         let started = Instant::now();
-        let layout = finished.pages[index];
-        let cell = finished.cell();
-        let mut textures: Layers = [None; 4];
-        let mut bytes = 0;
-        let mut refused = false;
-        let pages = std::mem::take(&mut s.cpu[index]);
-        for page in &pages {
-            let pixels = page.bytes.as_deref().unwrap_or_default();
-            match texture(page.cols * cell[0], page.rows * cell[1], pixels) {
-                Some(rid) => textures[page.layer as usize] = Some(rid),
-                None => refused = true,
-            }
-            bytes += pixels.len();
-        }
-        free_later(pages);
-        if refused {
-            rids(textures).for_each(|rid| self.retired.retire(rid));
+        let page = sheet.pages[index];
+        let pixels = s.cpu[index].take().unwrap_or_default();
+        let bytes = pixels.len();
+        let made = texture(page.size[0], page.size[1], &pixels);
+        free_later(pixels);
+        let Some(rid) = made else {
             self.charge(started, bytes);
             return Err(UploadError::Device(format!("texture_2d_create refused page {index} of {set:?}")));
+        };
+        for (frame, _) in sheet.cells_on(index) {
+            if let Some(old) = s.frames[frame][page.layer as usize].take() {
+                self.retired.retire(old);
+            }
         }
-        let frames = &mut s.frames[layout.first_frame..layout.first_frame + layout.frames];
-        frames.iter_mut().filter_map(Option::take).flat_map(rids).for_each(|rid| self.retired.retire(rid));
-        s.pages[index] = Some(textures);
+        s.pages[index] = Some(rid);
         self.charge(started, bytes);
         Ok(())
     }
 
-    /// The page cell once the frame's page exists; before that the frame's own texture (all of it before `complete`,
-    /// its `crop` after).
-    fn region(&self, set: SetId, index: usize, layer: Layer) -> Option<(TextureRef, Rect)> {
+    /// The sheet cell once its page exists; before that the drawn box of the frame's own texture. Empty for a layer
+    /// the frame draws nothing on.
+    fn region(&self, set: SetId, index: usize, layer: Layer) -> Option<Region> {
         let s = self.sets.get(&set).filter(|s| !s.refused)?;
-        let whole = Rect { x: 0, y: 0, w: s.size[0] as i32, h: s.size[1] as i32 };
-        let rect = match &s.finished {
-            Some(finished) => {
-                let (page, rect) = finished.locate(index)?;
-                if let Some(page) = &s.pages[page] {
-                    return page[layer as usize].map(|rid| (TextureRef(rid.to_u64()), rect));
-                }
-                cropped(whole, finished.crop)
+        if let Some(sheet) = &s.sheet {
+            let Some(c) = sheet.cell(index, layer) else { return (index < sheet.frames()).then_some(Region::EMPTY) };
+            if let Some(rid) = s.pages[c.page] {
+                let rect = Rect { x: c.at[0] as i32, y: c.at[1] as i32, w: c.rect.w, h: c.rect.h };
+                return Some(Region { texture: TextureRef(rid.to_u64()), rect, at: [c.rect.x, c.rect.y] });
             }
-            None => whole,
-        };
-        let rid = s.frames[index].as_ref()?[layer as usize]?;
-        Some((TextureRef(rid.to_u64()), rect))
+        }
+        let Some(b) = s.boxes.get(index)?.as_ref()?[layer as usize] else { return Some(Region::EMPTY) };
+        let rid = s.frames[index][layer as usize]?;
+        Some(Region { texture: TextureRef(rid.to_u64()), rect: b, at: [b.x, b.y] })
     }
 
     fn free(&mut self, set: SetId) {
@@ -254,7 +241,7 @@ impl Drop for RsUploader {
     fn drop(&mut self) {
         let mut server = RenderingServer::singleton();
         let sets = self.sets.drain().map(|(_, s)| s);
-        let textures = sets.flat_map(|s| s.frames.into_iter().chain(s.pages).flatten().flat_map(rids));
+        let textures = sets.flat_map(|s| s.frames.into_iter().flat_map(rids).chain(s.pages.into_iter().flatten()));
         textures.chain(self.retired.drain()).for_each(|rid| server.free_rid(rid));
     }
 }
