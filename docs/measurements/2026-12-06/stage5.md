@@ -240,3 +240,25 @@ Method: `--fixed-fps 160 -- --storm=1900 --hold=400`, shots at frames 1000, 1500
 
 1. **Stage 1 vs b0e4f17:** 510 / 290 / 474 px differ (max channel Δ73; 12 px over 15). These are exactly the pixels b0e4f17's `clip_uv` clamp gets wrong: against b0e4f17 with only `clip_uv(false)`, stage 1 is bit-identical (0 px) at all three frames. The RS route (Compatibility, `--storm=400`) is bit-identical to b0e4f17. No crop or packing error.
 2. **Stage 2 vs stage 1:** 561,386 / 564,952 / 561,179 px differ (max Δ229–235), about 60 % of the 1280×720 ground in this dense storm. Every changed pixel lies where regions of two or more sheet sets overlap on one colour layer (Back, Base, Front); Light is additive and order-independent. Sparse check (`--storm=100`): overlap 8.5–8.9 % of the shot, 15,832 / 8,786 / 25,966 px changed, all inside the overlap. The restacking is intended and visible in a dense storm.
+
+## Budget churn (2026-12-07)
+
+`--storm=1900 --churn=L`: the storm's 8 looks are a window over a pool of L `small-explosion` looks (one sheet each, about 21 MiB) that advances one look every 2 s and wraps. Hold phase, default workers. Raw data: `~/.local/share/pixelfx-godot/budget-churn/`.
+
+| L | budget | evictions | rebakes per return | rebakes/s (from first return) | resident / pinned peak MiB | library median / max ms | skipped short |
+|---|---|---|---|---|---|---|---|
+| 8 | 256 | 0 | – | 0 | 168 / 168 | 0.61 / 5.65 | 0 |
+| 12 | 256 | 0 | 0 | 0 | 250 / 233 | 0.61 / 4.11 | 0 |
+| 13 | 256 | 24 | 1.0 | 0.485 | 254 / 241 | 0.62 / 11.31 | 0 |
+| 16 | 256 | 30 | 1.0 | 0.486 | 254 / 246 | 0.61 / 4.62 | 0 |
+| 24 (×2) | 256 | 46 | 1.0 | 0.490 | 254 / 247 | 0.62 / 12.37, 4.06 | 0 |
+| 48 (×2) | 256 | 94 | 1.0 | 0.494 | 255 / 248 | 0.62 / 2.28, 4.02 | 0 |
+| 48 | 512 | 82 | 1.0 | 0.494 | 512 / 248 | 0.62 / 13.84 | 0 |
+| 48 | 128 | 95 | 1.0 | 0.494 | 248 / 248 | 0.62 / 2.69 | 0 |
+
+- Every run meets the <1 rebake/s rule, but the rate is bounded by the 2 s step (one rebake per step at most), not by the budget.
+- Least-recently-used eviction under cyclic reuse always evicts the look that returns next: no rebakes while the pool fits, a rebake on every return once it doesn't. The cut-off is 12 → 13 looks at 256 MiB and about 24 at 512 MiB.
+- No pinned look is evicted, no bake is wasted or fails; rebakes take 56 ms median, 81 ms max, and the old look stays on screen meanwhile.
+- Pinned bytes peak at 248 MiB with this workload, 97 % of 256 MiB.
+- Decision: the default budget is now 512 MiB.
+- The library maxima of 11–14 ms are single-frame spikes after a look change during an upload; they also occur without churn and are investigated separately.

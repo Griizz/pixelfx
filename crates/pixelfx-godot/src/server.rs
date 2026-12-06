@@ -36,7 +36,7 @@ pub const SHORT_FRAMES: usize = 20;
 pub struct FxConfig {
     /// Canvas units per art px (default 1.0); positions round to whole art px. Must be positive.
     pub art_px: f32,
-    /// The VRAM budget of finished sheets (default 256 MiB); replaces `baker.vram_budget_bytes`.
+    /// The VRAM budget of finished sheets (default 512 MiB); replaces `baker.vram_budget_bytes`.
     pub vram_budget_bytes: u64,
     /// Workers, `max_open_bakes`, the upload cap and the post-paint hook.
     pub baker: BakerConfig,
@@ -48,7 +48,7 @@ pub struct FxConfig {
 
 impl Default for FxConfig {
     fn default() -> Self {
-        FxConfig { art_px: 1.0, vram_budget_bytes: 256 * MIB, baker: BakerConfig::default(), route: None }
+        FxConfig { art_px: 1.0, vram_budget_bytes: 512 * MIB, baker: BakerConfig::default(), route: None }
     }
 }
 

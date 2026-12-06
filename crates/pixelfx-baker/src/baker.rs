@@ -58,7 +58,7 @@ pub struct BakerConfig {
 
 impl Default for BakerConfig {
     fn default() -> Self {
-        BakerConfig { workers: None, max_open_bakes: None, budget: None, vram_budget_bytes: 256 * MIB, post_paint: None }
+        BakerConfig { workers: None, max_open_bakes: None, budget: None, vram_budget_bytes: 512 * MIB, post_paint: None }
     }
 }
 
