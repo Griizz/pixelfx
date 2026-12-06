@@ -3,17 +3,18 @@
 //! A target set is the game's four parent canvas items (Back, Base, Front, Light) with one library child under each.
 //! Every tick the children that held something are cleared, each live play queues its texture regions for the child
 //! of each layer it has a resident frame on, and at the end of the tick each child records them grouped by sheet set
-//! (spawn order within a set): one call per region for quarter turns and mirroring (folded into the destination
-//! rect), plus a transform for a free angle. Nothing is created or freed per play.
+//! (spawn order within a set). Consecutive regions with one texture and one transform form a run, recorded after a
+//! transform for a free angle: under a separate render thread a run of 16 or more is one triangle array (two
+//! triangles per region, quarter turns and mirroring folded into the corners), otherwise one rect per region (folded
+//! into the destination rect). Nothing is created or freed per play.
 //!
 //! The geometry (art-px rounding, rotation, mirror, strip tiling) is plain functions, testable without Godot.
 
 use std::collections::HashMap;
 
-use godot::builtin::{Color, Rect2, Rid, Transform2D, Vector2};
-use godot::classes::canvas_item_material::BlendMode;
+use godot::builtin::{Color, PackedColorArray, PackedInt32Array, PackedVector2Array, Rect2, Rid, Transform2D, Vector2};
 use godot::classes::rendering_server::CanvasItemTextureFilter;
-use godot::classes::{CanvasItemMaterial, RenderingServer};
+use godot::classes::{RenderingServer, Shader, ShaderMaterial};
 use godot::obj::{Gd, NewGd, Singleton};
 use pixelfx::core::Layer;
 use pixelfx::core::fx::Placements;
@@ -243,6 +244,91 @@ pub(crate) fn rect_command(t: Transform2D, dst: Rect2) -> Option<(Rect2, bool)> 
     }
 }
 
+/// Godot's corner order for a rect command, as fractions of the rect.
+const CORNERS: [Vector2; 4] = [Vector2::new(0.0, 0.0), Vector2::new(0.0, 1.0), Vector2::new(1.0, 1.0), Vector2::new(1.0, 0.0)];
+
+/// The corners of a rect `(rect, transpose)` from `rect_command` sampling `src`, computed as Godot 4.7 computes those
+/// of a texture-region rect: a negative size flips that axis, `transpose` swaps the size and the source axes. In
+/// Godot's corner order: each corner's position and its UV in texels.
+pub(crate) fn quad(rect: Rect2, transpose: bool, src: Rect2) -> [(Vector2, Vector2); 4] {
+    let (flip_h, flip_v) = (rect.size.x < 0.0, rect.size.y < 0.0);
+    let size = rect.size.abs();
+    let size = if transpose { Vector2::new(size.y, size.x) } else { size };
+    CORNERS.map(|c| {
+        let at = Vector2::new(if flip_h { 1.0 - c.x } else { c.x }, if flip_v { 1.0 - c.y } else { c.y });
+        let uv = if transpose { Vector2::new(c.y, c.x) } else { c };
+        (rect.position + size * at, src.position + src.size * uv)
+    })
+}
+
+/// Under a separate render thread, runs of fewer regions than this are recorded as rects, one call each: a triangle
+/// array costs Godot a vertex buffer per call, which outweighs a few rects (most runs are short on the Compatibility
+/// renderer's small sheet pages).
+const MIN_ARRAY: usize = 16;
+
+/// One region to record: its rect as Godot takes it (`rect_command`, or the local rect under a free angle's
+/// transform), its source in texels and its colour.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Quad {
+    rect: Rect2,
+    transpose: bool,
+    src: Rect2,
+    modulate: Color,
+}
+
+/// The regions being gathered for one child: one texture under one transform, in order.
+struct Batch {
+    texture: Rid,
+    transform: Transform2D,
+    quads: Vec<Quad>,
+    /// Whether every quad has the first one's colour.
+    uniform: bool,
+}
+
+impl Batch {
+    fn new() -> Batch {
+        Batch { texture: Rid::Invalid, transform: Transform2D::IDENTITY, quads: Vec::new(), uniform: true }
+    }
+
+    fn push(&mut self, q: Quad) {
+        self.uniform &= self.quads.first().is_none_or(|f| f.modulate == q.modulate);
+        self.quads.push(q);
+    }
+
+    /// The triangle array's points and UVs, six per region: two triangles in the corner order Godot's rects use
+    /// (0-1-2, 0-2-3). UVs are texels `u` encoded as `-1 - u`, which the children's shader turns into Godot's UVs.
+    fn vertices(&self, points: &mut [Vector2], uvs: &mut [Vector2]) {
+        let (points, uvs) = (points.as_chunks_mut::<6>().0, uvs.as_chunks_mut::<6>().0);
+        for ((q, points), uvs) in self.quads.iter().zip(points).zip(uvs) {
+            let corners = quad(q.rect, q.transpose, q.src);
+            for (j, i) in [0, 1, 2, 0, 2, 3].into_iter().enumerate() {
+                points[j] = corners[i].0;
+                uvs[j] = Vector2::new(-1.0, -1.0) - corners[i].1;
+            }
+        }
+    }
+
+    fn clear(&mut self) {
+        self.quads.clear();
+        self.uniform = true;
+    }
+}
+
+/// The children's canvas shader: Godot's default, but a UV below 0 is a triangle array's texel UV `u` encoded as
+/// `-1 - u` (rect UVs are never negative), scaled by the texture's pixel size as Godot scales a rect's source.
+const SHADER: &str = "shader_type canvas_item;\n\nvoid vertex() {\n\tif (UV.x < 0.0) {\n\t\tUV = (-1.0 - UV) * TEXTURE_PIXEL_SIZE;\n\t}\n}\n";
+/// The Light child's: the same, blending additively.
+const LIGHT_SHADER: &str =
+    "shader_type canvas_item;\nrender_mode blend_add;\n\nvoid vertex() {\n\tif (UV.x < 0.0) {\n\t\tUV = (-1.0 - UV) * TEXTURE_PIXEL_SIZE;\n\t}\n}\n";
+
+fn material(code: &str) -> Gd<ShaderMaterial> {
+    let mut shader = Shader::new_gd();
+    shader.set_code(code);
+    let mut material = ShaderMaterial::new_gd();
+    material.set_shader(&shader);
+    material
+}
+
 /// One texture region to record: `dst` (local art px) under `t`, sampling `src` of `texture`.
 struct Cmd {
     texture: Rid,
@@ -256,8 +342,9 @@ struct Cmd {
 pub struct TargetSet {
     pub parents: [Rid; 4],
     pub items: [Rid; 4],
-    /// The Light child's additive material, alive as long as the set.
-    light: Gd<CanvasItemMaterial>,
+    /// The children's materials (Back, Base and Front share the first; Light has the additive one), alive as long as
+    /// the set.
+    materials: [Gd<ShaderMaterial>; 2],
     /// Which children hold commands from the last tick.
     drawn: [bool; 4],
     /// Each child's transform as of its last command (identity after a clear).
@@ -268,11 +355,19 @@ pub struct TargetSet {
     ranks: HashMap<u64, u32>,
     /// Canvas units per art px.
     art_px: f32,
+    /// The run `end` is gathering.
+    batch: Batch,
+    /// The shortest run recorded as one triangle array: [`MIN_ARRAY`] under a separate render thread, else never.
+    min_array: usize,
 }
 
 impl TargetSet {
     /// One child canvas item under each parent; the game's parents are not modified. The children have no z of their
     /// own and filter nearest-neighbour; the Light child blends additively.
+    ///
+    /// Under a separate render thread each RenderingServer call is copied into that thread's command queue, so a run
+    /// of regions is one triangle array. When the main thread renders (Godot's `safe` model) calls run at once, and a
+    /// rect per region costs it less than building the array, so every region stays a rect.
     pub fn new(parents: [Rid; 4], art_px: f32) -> TargetSet {
         let mut rs = RenderingServer::singleton();
         let items = parents.map(|parent| {
@@ -281,18 +376,22 @@ impl TargetSet {
             rs.canvas_item_set_default_texture_filter(item, CanvasItemTextureFilter::NEAREST);
             item
         });
-        let mut light = CanvasItemMaterial::new_gd();
-        light.set_blend_mode(BlendMode::ADD);
-        rs.canvas_item_set_material(items[Layer::Light as usize], light.get_rid());
+        let materials = [material(SHADER), material(LIGHT_SHADER)];
+        for (l, item) in items.iter().enumerate() {
+            let m = &materials[usize::from(l == Layer::Light as usize)];
+            rs.canvas_item_set_material(*item, m.get_rid());
+        }
         TargetSet {
             parents,
             items,
-            light,
+            materials,
             drawn: [false; 4],
             transforms: [Transform2D::IDENTITY; 4],
             pending: Default::default(),
             ranks: HashMap::new(),
             art_px,
+            batch: Batch::new(),
+            min_array: if rs.is_on_render_thread() { usize::MAX } else { MIN_ARRAY },
         }
     }
 
@@ -321,50 +420,90 @@ impl TargetSet {
         }
     }
 
-    /// Ends a tick: records each child's queued regions grouped by set, so the renderer batches a set's regions that
-    /// share a page. Groups go in the order of their first region; within a group, regions keep the order they came
-    /// in (spawn order). Plays of different sets are restacked, but never two plays of one set.
+    /// Ends a tick: records each child's queued regions grouped by set, so a set's regions that share a page form one
+    /// run. Groups go in the order of their first region; within a group, regions keep the order they came in (spawn
+    /// order). Plays of different sets are restacked, but never two plays of one set.
     pub fn end(&mut self) {
         for l in 0..4 {
             let mut pending = std::mem::take(&mut self.pending[l]);
             pending.sort_by_key(|&(rank, _)| rank);
             for (_, c) in pending.drain(..) {
-                self.emit(l, c);
+                self.queue(l, c);
             }
+            self.flush(l);
             self.pending[l] = pending;
         }
     }
 
-    /// One region on child `l`: a single call, after a transform when the child's last one differs.
-    fn emit(&mut self, l: usize, c: Cmd) {
-        let item = self.items[l];
-        let mut rs = RenderingServer::singleton();
-        let (rect, transpose, wanted) = match rect_command(c.t, c.dst) {
+    /// Adds one region of child `l` to the run, first recording the run when the texture or transform changes.
+    fn queue(&mut self, l: usize, c: Cmd) {
+        let (rect, transpose, transform) = match rect_command(c.t, c.dst) {
             Some((rect, transpose)) => (rect, transpose, Transform2D::IDENTITY),
             None => (c.dst, false, c.t),
         };
-        if self.transforms[l] != wanted {
-            rs.canvas_item_add_set_transform(item, wanted);
-            self.transforms[l] = wanted;
+        if self.batch.texture != c.texture || self.batch.transform != transform {
+            self.flush(l);
+            self.batch.texture = c.texture;
+            self.batch.transform = transform;
         }
-        // `clip_uv` (on by default) clamps the sampled UV to the source rect as Godot 4.7 passes it to the fragment
-        // shader: in half floats, which cut up to ~7 texels off a region's far edge on a 16k-wide texture. Nearest
-        // filtering of whole-texel rects never samples outside the rect, so it is not needed.
-        rs.canvas_item_add_texture_rect_region_ex(item, rect, c.texture, c.src)
-            .modulate(c.modulate)
-            .transpose(transpose)
-            .clip_uv(false)
-            .done();
+        self.batch.push(Quad { rect, transpose, src: c.src, modulate: c.modulate });
+    }
+
+    /// Records the run on child `l`, after a transform when the child's last one differs: one triangle array, or one
+    /// rect per region for a run shorter than `min_array`. Both draw the same pixels.
+    ///
+    /// Neither samples outside its regions, without clamping: nearest filtering of whole-texel rects stays inside them.
+    /// (A rect's `clip_uv`, on by default, would clamp to the source rect as Godot 4.7 passes it to the fragment
+    /// shader: in half floats, which cut up to ~7 texels off a region's far edge on a 16k-wide texture.)
+    fn flush(&mut self, l: usize) {
+        let b = &mut self.batch;
+        if b.quads.is_empty() {
+            return;
+        }
+        let item = self.items[l];
+        let mut rs = RenderingServer::singleton();
+        if self.transforms[l] != b.transform {
+            rs.canvas_item_add_set_transform(item, b.transform);
+            self.transforms[l] = b.transform;
+        }
+        if b.quads.len() < self.min_array {
+            for q in &b.quads {
+                rs.canvas_item_add_texture_rect_region_ex(item, q.rect, b.texture, q.src)
+                    .modulate(q.modulate)
+                    .transpose(q.transpose)
+                    .clip_uv(false)
+                    .done();
+            }
+        } else {
+            let n = 6 * b.quads.len();
+            let (mut points, mut uvs) = (PackedVector2Array::new(), PackedVector2Array::new());
+            points.resize(n);
+            uvs.resize(n);
+            b.vertices(points.as_mut_slice(), uvs.as_mut_slice());
+            let first = b.quads[0].modulate;
+            let colors = if b.uniform && first == Color::WHITE {
+                PackedColorArray::new()
+            } else if b.uniform {
+                PackedColorArray::from(&[first])
+            } else {
+                b.quads.iter().flat_map(|q| [q.modulate; 6]).collect()
+            };
+            rs.canvas_item_add_triangle_array_ex(item, &PackedInt32Array::new(), &points, &colors)
+                .uvs(&uvs)
+                .texture(b.texture)
+                .done();
+        }
+        b.clear();
         self.drawn[l] = true;
     }
 
-    /// Frees the children, then the material.
+    /// Frees the children, then the materials.
     pub fn free(self) {
         let mut rs = RenderingServer::singleton();
         for item in self.items {
             rs.free_rid(item);
         }
-        drop(self.light);
+        drop(self.materials);
     }
 }
 
@@ -545,34 +684,72 @@ mod tests {
         assert_eq!(apply(t, v(0.0, 3.0)), v(0.0, -3.0));
     }
 
-    /// Where Godot draws a point of a texture-region rect (`canvas_item_add_texture_rect_region` then the canvas
-    /// shader): the canvas point at fraction `(p, q)` of the drawn rect, and the fraction of the source rect it samples.
-    fn godot_rect(rect: Rect2, transpose: bool, p: f32, q: f32) -> (Vector2, Vector2) {
-        let (flip_h, flip_v) = (rect.size.x < 0.0, rect.size.y < 0.0);
-        let mut size = v(rect.size.x.abs(), rect.size.y.abs());
-        if transpose {
-            size = v(size.y, size.x);
-        }
-        let vb = v(if flip_h { 1.0 - p } else { p }, if flip_v { 1.0 - q } else { q });
-        let uv = if transpose { v(vb.y, vb.x) } else { vb };
-        (rect.position + v(size.x * p, size.y * q), uv)
+    /// Twice the signed area of a triangle.
+    fn area(a: Vector2, b: Vector2, c: Vector2) -> f32 {
+        (b - a).cross(c - a)
     }
 
     #[test]
-    fn one_rect_draws_every_quarter_turn_and_mirror_as_its_transform_does() {
+    fn quad_corners_draw_every_quarter_turn_and_mirror_as_the_transform_does() {
         let dst = Rect2::from_components(-8.0, -5.0, 16.0, 10.0);
+        let src = Rect2::from_components(40.0, 8.0, 16.0, 10.0);
+        // The local point of `dst` that samples texel point `uv` of `src`.
+        let local = |uv: Vector2| dst.position + (uv - src.position) / src.size * dst.size;
+        let src_corners = |q: [(Vector2, Vector2); 4]| {
+            let mut uvs = q.map(|(_, uv)| (uv.x as i32, uv.y as i32));
+            uvs.sort();
+            uvs
+        };
+        let all = [(40, 8), (40, 18), (56, 8), (56, 18)];
         for n in 0..4u8 {
             for (fx, fy) in [(false, false), (true, false), (false, true), (true, true)] {
                 let t = transform(v(100.0, 50.0), Rotation::Quarter(n), fx, fy, 2.0);
                 let (rect, transpose) = rect_command(t, dst).unwrap();
-                for (p, q) in [(0.0, 0.0), (1.0, 0.0), (0.0, 1.0), (1.0, 1.0), (0.25, 0.75)] {
-                    let (at, uv) = godot_rect(rect, transpose, p, q);
-                    let local = dst.position + v(dst.size.x * uv.x, dst.size.y * uv.y);
-                    assert!(close(at, apply(t, local)), "quarter {n} flips {fx} {fy} at ({p}, {q})");
+                let q = quad(rect, transpose, src);
+                assert_eq!(src_corners(q), all, "quarter {n} flips {fx} {fy}: each source corner once");
+                for (at, uv) in q {
+                    assert_eq!(at, apply(t, local(uv)), "quarter {n} flips {fx} {fy} at texel {uv}");
                 }
+                // Triangles 0-1-2 and 0-2-3 tile the region without overlap.
+                let ((p0, _), (p1, _), (p2, _), (p3, _)) = (q[0], q[1], q[2], q[3]);
+                let (a, b) = (area(p0, p1, p2), area(p0, p2, p3));
+                assert!(a != 0.0 && a.signum() == b.signum(), "quarter {n} flips {fx} {fy}: triangles fold");
+                assert_eq!(a.abs() + b.abs(), 2.0 * rect.size.x.abs() * rect.size.y.abs());
             }
         }
+        // A free angle draws in local art px under its transform.
         assert!(rect_command(transform(v(0.0, 0.0), Rotation::Free(0.3), false, false, 1.0), dst).is_none());
+        let q = quad(dst, false, src);
+        assert_eq!(src_corners(q), all);
+        for (at, uv) in q {
+            assert_eq!(at, local(uv));
+        }
+    }
+
+    #[test]
+    fn a_batch_tiles_each_region_with_two_triangles_and_shares_a_colour_only_when_all_have_it() {
+        let src = Rect2::from_components(5.0, 6.0, 2.0, 1.0);
+        let q = Quad { rect: Rect2::from_components(10.0, 20.0, -4.0, 2.0), transpose: true, src, modulate: Color::WHITE };
+        let mut b = Batch::new();
+        b.push(q);
+        b.push(Quad { rect: Rect2::from_components(0.0, 0.0, 2.0, 1.0), transpose: false, ..q });
+        assert!(b.uniform);
+        let (mut points, mut uvs) = (vec![Vector2::ZERO; 12], vec![Vector2::ZERO; 12]);
+        b.vertices(&mut points, &mut uvs);
+        for (k, q) in b.quads.iter().enumerate() {
+            let corners = quad(q.rect, q.transpose, q.src);
+            let (p, uv) = (&points[6 * k..6 * k + 6], &uvs[6 * k..6 * k + 6]);
+            // Two triangles sharing the 0-2 diagonal, each corner with its texel (encoded `-1 - u`).
+            for (j, i) in [0, 1, 2, 0, 2, 3].into_iter().enumerate() {
+                assert_eq!((p[j], v(-1.0, -1.0) - uv[j]), corners[i]);
+            }
+            assert_eq!(area(p[0], p[1], p[2]).signum(), area(p[3], p[4], p[5]).signum());
+        }
+        b.push(Quad { modulate: Color::RED, ..q });
+        assert!(!b.uniform);
+        b.clear();
+        b.push(Quad { modulate: Color::RED, ..q });
+        assert!(b.uniform, "a cleared batch starts over");
     }
 
     #[test]

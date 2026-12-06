@@ -11,8 +11,11 @@
 //! - `--storm=N`: `small-explosion` plays over 8 looks, ramped up over one effect duration to about N live, then held
 //!   at about N for 10 s. With `--churn=L` the 8 looks are a window that moves along a pool of L looks, one look every
 //!   [`CHURN_STEP`] s and wrapping, so released looks age out and come back; the hold then lasts two pool cycles.
+//! - `--placements`: a static grid of the demo's own probe effect (asymmetric, every frame numbered): each quarter
+//!   turn with and without mirroring, as frames and as strips in all four directions, free angles, modulated and
+//!   overlapping plays. Runs until `--frames`; for comparing the drawing path's pixels between builds.
 //!
-//! Options: `--vram-budget=MiB`, `--workers=N`, `--out=PATH` (CSV, default `user://demo.csv`), `--frames=N` (cap),
+//! Options: `--vram-budget=MiB`, `--workers=N`, `--art-px=X`, `--out=PATH` (CSV, default `user://demo.csv`), `--frames=N` (cap),
 //! `--shot=FRAME:PATH` (PNG of the viewport), `--hold=N` (no workload for the first N game frames, so the looks bake
 //! before the first spawn; with Godot's `--fixed-fps` the frames after are then the same on every run).
 //! Every game frame writes one CSV row. At exit it prints `pixelfx-demo: errors=E warnings=W skipped_short=S skipped_short_total=T` and
@@ -29,8 +32,9 @@ use godot::classes::{ILogger, INode2D, Logger, Node2D, Os, ProjectSettings, Rend
 use godot::obj::GodotClass;
 use godot::obj::EngineEnum;
 use godot::prelude::*;
-use pixelfx::core::js::Json;
-use pixelfx::core::{Effect, Opts};
+use pixelfx::core::fx::Placements;
+use pixelfx::core::js::{self, Json};
+use pixelfx::core::{Effect, Layer, Meta, Opts, Painter};
 use pixelfx_godot::{FxConfig, FxServer, FxStats, Handle, PlayId, Placement, Rotation, TargetSetId};
 
 struct DemoExtension;
@@ -88,6 +92,7 @@ enum Mode {
     Smoke,
     Burst(usize),
     Storm(usize),
+    Placements,
 }
 
 #[derive(Debug)]
@@ -95,6 +100,7 @@ struct Args {
     mode: Mode,
     vram_budget_mib: Option<u64>,
     workers: Option<usize>,
+    art_px: Option<f32>,
     out: String,
     frames: Option<u64>,
     hold: u64,
@@ -109,6 +115,7 @@ fn parse_args(args: &[String]) -> Result<Args, String> {
         mode: Mode::Smoke,
         vram_budget_mib: None,
         workers: None,
+        art_px: None,
         out: "user://demo.csv".into(),
         frames: None,
         hold: 0,
@@ -127,6 +134,8 @@ fn parse_args(args: &[String]) -> Result<Args, String> {
             ("--smoke", None) => parsed.mode = Mode::Smoke,
             ("--burst", Some(v)) => parsed.mode = Mode::Burst(num(key, v)?),
             ("--storm", Some(v)) => parsed.mode = Mode::Storm(num(key, v)?),
+            ("--placements", None) => parsed.mode = Mode::Placements,
+            ("--art-px", Some(v)) => parsed.art_px = Some(num(key, v)?),
             ("--vram-budget", Some(v)) => parsed.vram_budget_mib = Some(num(key, v)?),
             ("--workers", Some(v)) => parsed.workers = Some(num(key, v)?),
             ("--out", Some(v)) => parsed.out = v.to_string(),
@@ -202,6 +211,102 @@ fn effect(e: usize) -> &'static Effect {
     pixelfx_effects::fx::get(EFFECTS[e]).unwrap_or_else(|| panic!("no effect {}", EFFECTS[e]))
 }
 
+/// `--placements`: the probe's look `hue` (0 or 1, two sheet sets).
+fn probe_look(hue: usize) -> Opts {
+    let mut o = Opts::new();
+    o.set("hue", hue as f64);
+    o
+}
+
+/// The `--placements` probe: a 24×16 frame with no symmetry (an "F", a corner mark, a translucent patch, an empty
+/// last column with one pixel in it, a light off-centre) and the frame number in binary, so a wrong flip, turn, crop
+/// or frame shows. Loops 60 frames; frames and strips, at any angle.
+fn probe(p: &mut Painter<'_>, t: f64, o: &Opts) {
+    // Colours are 0xAABBGGRR.
+    let f = js::round(t * 30.0) as u32;
+    let bg = if o.num("hue") == 0.0 { 0xff50_352a } else { 0xff2a_3050 };
+    p.rect(-6.0, -10.0, 23.0, 16.0, bg, 1.0);
+    p.px(17.0, 5.0, 0xffff_40ff);
+    p.rect(-4.0, -8.0, 2.0, 12.0, 0xfff0_f0f0, 1.0);
+    p.rect(-2.0, -8.0, 8.0, 2.0, 0xfff0_f0f0, 1.0);
+    p.rect(-2.0, -3.0, 5.0, 2.0, 0xfff0_f0f0, 1.0);
+    p.rect(14.0, -10.0, 3.0, 3.0, 0xff30_30ff, 1.0);
+    p.rect(8.0, -6.0, 4.0, 5.0, 0x80a0_d030, 1.0);
+    for b in 0..6 {
+        let c = if f >> b & 1 == 1 { 0xff40_e0ff } else { 0xff40_4040 };
+        p.rect(6.0 + 2.0 * f64::from(b), 2.0, 2.0, 2.0, c, 1.0);
+    }
+    p.on(Layer::Light);
+    for (x, k) in [(11.0, 0.3), (12.0, 0.8), (13.0, 0.5)] {
+        p.light(x, -4.0, 0xff40_a0ff, k);
+        p.light(x, -3.0, 0xff40_a0ff, k * 0.5);
+    }
+}
+
+static PROBE: Effect = Effect {
+    meta: Meta {
+        name: "demo/placement-probe",
+        size: [24.0, 16.0],
+        origin: [6.0, 10.0],
+        duration: 2.0,
+        loop_: true,
+        options: r#"{ "hue": 0 }"#,
+        placements: Placements::FRAME.union(Placements::STRIP),
+        free_angle: true,
+        ..Meta::DEFAULT
+    },
+    draw: Some(probe),
+    ..Effect::EMPTY
+};
+
+/// `--placements`: `(look, placement)` in spawn order, in canvas units (laid out for art px up to 3).
+fn probe_grid() -> Vec<(usize, Placement)> {
+    let v = Vector2::new;
+    let mut grid = Vec::new();
+    // Frames: every quarter turn, plain and mirrored.
+    for i in 0..8 {
+        let mut p = Placement::frame(v(80.0 + 150.0 * i as f32, 90.0)).rotated(Rotation::Quarter(i as u8 / 2));
+        if i % 2 == 1 {
+            p = p.mirrored();
+        }
+        grid.push((i % 2, p));
+    }
+    // Strips 120 units long: right, down, left, up, each plain and mirrored (across the line).
+    for k in 0..8 {
+        let x = 60.0 + 150.0 * k as f32;
+        let (from, to) = match k / 2 {
+            0 => (v(x, 330.0), v(x + 120.0, 330.0)),
+            1 => (v(x, 270.0), v(x, 390.0)),
+            2 => (v(x + 120.0, 330.0), v(x, 330.0)),
+            _ => (v(x, 390.0), v(x, 270.0)),
+        };
+        let mut p = Placement::strip(from, to);
+        if k % 2 == 1 {
+            p = p.mirrored();
+        }
+        grid.push(((k + 1) % 2, p));
+    }
+    let tint = Color::from_rgba(1.0, 0.6, 0.4, 0.75);
+    grid.extend([
+        // Free angles: a frame, a mirrored frame, a diagonal strip and a tinted one.
+        (0, Placement::frame(v(80.0, 560.0)).rotated(Rotation::Free(0.5))),
+        (1, Placement::frame(v(230.0, 560.0)).rotated(Rotation::Free(-2.0)).mirrored()),
+        (0, Placement::strip(v(330.0, 500.0), v(450.0, 620.0))),
+        (1, Placement::frame(v(560.0, 560.0)).rotated(Rotation::Quarter(1)).modulated(tint)),
+        // Overlaps: two plays of one look (the later on top), then two of different looks.
+        (0, Placement::frame(v(700.0, 560.0))),
+        (0, Placement::frame(v(720.0, 570.0)).mirrored()),
+        (1, Placement::frame(v(860.0, 560.0))),
+        (0, Placement::frame(v(880.0, 570.0))),
+        (1, Placement::strip(v(1000.0, 520.0), v(1180.0, 600.0)).mirrored().modulated(tint)),
+    ]);
+    grid
+}
+
+/// `--placements`: game frames between two spawns. More than one effect frame at 160 fps (5.3 game frames), so
+/// every play shows a different frame.
+const PROBE_STEP: u64 = 6;
+
 /// xorshift32: deterministic placements without a dependency.
 #[derive(Default)]
 struct Rand(u32);
@@ -253,6 +358,8 @@ struct Demo {
     logger: Option<Gd<ErrorCounter>>,
     csv: Option<BufWriter<File>>,
     attachments: Vec<Attachment>,
+    /// `--placements`: the probe's two looks.
+    probes: Vec<Handle>,
     shots: Vec<Shot>,
     rand: Rand,
     /// Game frames processed.
@@ -317,6 +424,7 @@ impl INode2D for Demo {
             config.baker.vram_budget_bytes = config.vram_budget_bytes;
         }
         config.baker.workers = args.workers.or(config.baker.workers);
+        config.art_px = args.art_px.unwrap_or(config.art_px);
         let mut fx = FxServer::new(config);
 
         // The game's side: a ground to draw on and the four layer parents, z-ordered Back, Base, Front, Light.
@@ -446,6 +554,16 @@ impl Demo {
                     self.attach(EXPLOSION, k);
                 }
             }
+            Mode::Placements => {
+                self.phase = "placements";
+                let set = self.set.expect("target set");
+                for hue in 0..2 {
+                    match self.fx().attach(&PROBE, &probe_look(hue), None, set) {
+                        Ok(handle) => self.probes.push(handle),
+                        Err(err) => godot_error!("pixelfx-demo: attach the probe look {hue}: {err:?}"),
+                    }
+                }
+            }
         }
     }
 
@@ -520,6 +638,18 @@ impl Demo {
                 let churn = self.args.as_ref().expect("args").churn;
                 let hold = churn.map_or(10.0, |pool| (2.0 * pool as f64 * CHURN_STEP).max(10.0));
                 self.phase == "storm" && self.time - self.phase_start >= hold
+            }
+            Mode::Placements => {
+                let step = self.frame - self.args.as_ref().expect("args").hold;
+                let i = (step / PROBE_STEP) as usize;
+                if step.is_multiple_of(PROBE_STEP)
+                    && let Some(&(look, p)) = probe_grid().get(i)
+                    && let Some(&handle) = self.probes.get(look)
+                    && let Err(err) = self.fx().spawn(handle, p)
+                {
+                    godot_error!("pixelfx-demo: spawn probe {i}: {err:?}");
+                }
+                false
             }
         }
     }
