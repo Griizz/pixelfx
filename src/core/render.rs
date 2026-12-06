@@ -112,12 +112,21 @@ fn user_opts(opts: &RenderOpts) -> Opts {
     o
 }
 
-/// The canvas of a look at `fps`: `meta.geometry` of its resolved options when the effect has one (its frame count
-/// is for `meta.fps`), else the fixed `meta.size`, `meta.origin` and `frame_count`.
+/// The canvas of a look at `fps`: `meta.geometry` of its resolved options when the effect has one, else the fixed
+/// `meta.size`, `meta.origin` and `frame_count`. A geometry's frame count is for `meta.fps`; at another `fps` it is
+/// converted through the length it stands for, the way `frame_count` turns `meta.duration` into frames.
 pub fn canvas(effect: &'static Effect, opts: &RenderOpts, fps: f64) -> Geometry {
     let meta = &effect.meta;
     match meta.geometry {
-        Some(g) => g(&resolve_options(meta, &user_opts(opts))),
+        Some(g) => {
+            let mut g = g(&resolve_options(meta, &user_opts(opts)));
+            if fps != meta.fps {
+                let last = if meta.loop_ { 0.0 } else { 1.0 };
+                let seconds = (g.frames as f64 - last) / meta.fps;
+                g.frames = js::max(1.0, js::round(seconds * fps) + last) as usize;
+            }
+            g
+        }
         None => Geometry { size: meta.size, origin: meta.origin, frames: frame_count(meta, fps) },
     }
 }

@@ -65,3 +65,16 @@ fn meta_lists_the_layers_drawn() {
         assert_eq!(bake.unlisted(), None, "{id} seed {:?}: draws on a layer not in its layers", opts.seed);
     });
 }
+
+/// A geometry effect baked at another frame rate plays its whole length: its frame count follows the rate, as the
+/// fixed-canvas effects' `frame_count` does.
+#[test]
+fn geometry_frames_follow_the_frame_rate() {
+    use pixelfx::core::render::frame_count;
+    let fx = pixelfx_effects::fx::get("explosions/small-explosion").unwrap();
+    assert!(fx.meta.geometry.is_some());
+    for fps in [fx.meta.fps, 60.0, 12.0] {
+        let bake = Bake::new(fx, &RenderOpts { fps: Some(fps), ..Default::default() });
+        assert_eq!(bake.frames(), frame_count(&fx.meta, fps), "at {fps} fps");
+    }
+}
