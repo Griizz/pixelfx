@@ -14,6 +14,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, SyncSender, sync_channel};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread::JoinHandle;
+use std::time::{Duration, Instant};
 
 use pixelfx::core::Layer;
 use pixelfx::core::bake::Bake;
@@ -34,6 +35,8 @@ const MIB: u64 = 1024 * 1024;
 /// never allocates on `send`: the unbounded one allocates a block every 31 messages, and a worker waiting on its
 /// malloc arena there stalled the main thread's `try_recv` for up to 8.7 ms (`docs/measurements/2026-12-06/stage5.md`).
 const MESSAGES: usize = 1024;
+/// How long `shutdown` waits for the workers to finish their frames before it detaches the rest.
+pub const JOIN_DEADLINE: Duration = Duration::from_secs(2);
 
 /// Scheduler settings.
 #[derive(Clone)]
@@ -277,6 +280,8 @@ struct Painted {
 
 impl<U: Uploader> Baker<U> {
     /// Starts the workers (none in step mode). `route` picks the default upload budget and is reported in stats.
+    ///
+    /// Panics when the OS refuses a worker thread, after stopping the workers already started.
     pub fn new(config: BakerConfig, uploader: U, route: Route) -> Baker<U> {
         let workers = config.workers.unwrap_or_else(|| {
             let cores = std::thread::available_parallelism().map_or(1, |n| n.get());
@@ -285,15 +290,22 @@ impl<U: Uploader> Baker<U> {
         let max_open = config.max_open_bakes.unwrap_or(2 * workers.max(1)).max(1);
         let (tx, rx) = sync_channel(MESSAGES);
         let shared = Arc::new(Shared { queue: TwoLaneQueue::new(), tx, post_paint: config.post_paint, shutdown: AtomicBool::new(false) });
-        let handles = (0..workers)
-            .map(|n| {
-                let shared = Arc::clone(&shared);
-                std::thread::Builder::new()
-                    .name(format!("pixelfx-bake-{n}"))
-                    .spawn(move || work_loop(&shared))
-                    .expect("spawning a pixelfx-bake worker")
-            })
-            .collect();
+        let mut handles = Vec::with_capacity(workers);
+        for n in 0..workers {
+            let worker = Arc::clone(&shared);
+            match std::thread::Builder::new().name(format!("pixelfx-bake-{n}")).spawn(move || work_loop(&worker)) {
+                Ok(h) => handles.push(h),
+                Err(e) => {
+                    // no job was queued yet, so the started workers wait in `pop` and return at once
+                    shared.shutdown.store(true, Ordering::Release);
+                    shared.queue.shutdown();
+                    for h in handles {
+                        let _ = h.join();
+                    }
+                    panic!("spawning pixelfx-bake-{n}: {e}");
+                }
+            }
+        }
         Baker {
             cpu_atlas: uploader.needs_cpu_atlas(),
             max_texture_size: uploader.max_texture_size(),
@@ -356,11 +368,19 @@ impl<U: Uploader> Baker<U> {
         self.cache.pin(key)
     }
 
-    /// Drops a pin. A bake left without pins is cancelled: its jobs leave the queue, its textures are freed, its
-    /// slot frees, and it counts as a wasted bake.
+    /// Drops a pin (a play ended, an attachment went). A bake left without pins is cancelled: its jobs leave the
+    /// queue, its textures are freed and its slot frees.
     pub fn unpin(&mut self, key: &CacheKey) {
         if self.cache.unpin(key) {
-            self.cancel(key);
+            self.cancel(key, false);
+        }
+    }
+
+    /// [`unpin`](Self::unpin) for a look that a newer look on the same attachment replaced. A bake it cancels before
+    /// any of its frames went to the uploader counts as a wasted bake (`Stats::wasted_bakes`).
+    pub fn unpin_replaced(&mut self, key: &CacheKey) {
+        if self.cache.unpin(key) {
+            self.cancel(key, true);
         }
     }
 
@@ -390,7 +410,8 @@ impl<U: Uploader> Baker<U> {
 
     /// Once per game frame: collects painted frames, opens waiting bakes in free slots, admits frames and pages to
     /// the uploader in urgency order while they fit the upload cap (the first op of the game frame goes whatever
-    /// its size), flushes, feeds the batch time to the cap, and evicts released sets over the VRAM budget.
+    /// its size), flushes, feeds the batch time to the cap, tombstones the sets the device refused
+    /// (`Uploader::take_failed`), and evicts released sets over the VRAM budget.
     pub fn tick(&mut self) -> TickReport {
         self.drain();
         self.open_slots();
@@ -401,6 +422,9 @@ impl<U: Uploader> Baker<U> {
         if let Some(ms) = flush.batch_ms {
             self.budget.observe(ms, flush.bytes);
             self.stats.worst_batch_ms = self.stats.worst_batch_ms.max(ms);
+        }
+        for (id, e) in self.uploader.take_failed() {
+            self.fail(id, e.into());
         }
         let evicted = self.evict();
         self.open_slots();
@@ -479,11 +503,15 @@ impl<U: Uploader> Baker<U> {
     }
 
     /// Cancels every bake, wakes and joins every worker (a worker in the middle of a frame finishes that frame
-    /// first), frees every set through the uploader and flushes. The baker bakes nothing afterwards. Also run by
-    /// `Drop`; a second call does nothing.
-    pub fn shutdown(&mut self) {
+    /// first), frees every set through the uploader in `SetId` order and flushes. The baker bakes nothing afterwards.
+    /// Workers still inside a frame after [`JOIN_DEADLINE`] (a hung effect) are detached: they end on their own once
+    /// that frame returns.
+    ///
+    /// Returns the warnings no `tick` reported yet, plus one naming the detached workers if any. Also run by `Drop`,
+    /// which writes them to stderr; a second call does nothing and returns none.
+    pub fn shutdown(&mut self) -> Vec<String> {
         if self.down {
-            return;
+            return Vec::new();
         }
         self.down = true;
         for s in self.sets.values() {
@@ -495,22 +523,39 @@ impl<U: Uploader> Baker<U> {
         self.shared.queue.shutdown();
         // A worker blocked on a full channel returns once the receiver is gone.
         self.rx = sync_channel(0).1;
-        for worker in self.workers.drain(..) {
+        let deadline = Instant::now() + JOIN_DEADLINE;
+        while self.workers.iter().any(|w| !w.is_finished()) && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        let (finished, hung): (Vec<_>, Vec<_>) = self.workers.drain(..).partition(JoinHandle::is_finished);
+        for worker in finished {
             // a worker that died has nothing left to join
             let _ = worker.join();
         }
+        if !hung.is_empty() {
+            let names: Vec<&str> = hung.iter().map(|w| w.thread().name().unwrap_or("?")).collect();
+            self.warnings.push(format!(
+                "pixelfx-baker: {} still inside a frame {} s after shutdown; detached (an effect hangs)",
+                names.join(", "),
+                JOIN_DEADLINE.as_secs()
+            ));
+        }
         self.scratch = None;
-        for (id, s) in std::mem::take(&mut self.sets) {
+        let mut sets: Vec<(SetId, Set)> = std::mem::take(&mut self.sets).into_iter().collect();
+        sets.sort_unstable_by_key(|&(id, _)| id);
+        for (id, s) in &sets {
             if !matches!(s.phase, Phase::Pending) {
-                self.uploader.free(id);
+                self.uploader.free(*id);
             }
         }
+        drop(sets);
         self.uploader.flush();
         reclaim();
         self.cache = Cache::new();
         self.open = 0;
         self.in_flight_bytes = 0;
         self.cpu_atlas_bytes = 0;
+        std::mem::take(&mut self.warnings)
     }
 
     fn drain(&mut self) {
@@ -716,13 +761,14 @@ impl<U: Uploader> Baker<U> {
         self.cpu_atlas_bytes -= o.atlas_bytes;
     }
 
-    /// A waiting or open bake failed: it becomes a tombstone. Its frames are freed off the main thread.
+    /// A waiting, open or resident set failed: it becomes a tombstone and its textures are freed. Its frames are
+    /// freed off the main thread.
     fn fail(&mut self, id: SetId, error: BakeError) {
         let Some(s) = self.sets.remove(&id) else { return };
         match &s.phase {
             Phase::Pending => self.pending.cancel(&id),
             Phase::Open(o) => self.close(id, o),
-            Phase::Resident => {}
+            Phase::Resident => self.uploader.free(id),
         }
         self.tombstone(s.effect, &s.key, error);
         free_later(s);
@@ -737,23 +783,31 @@ impl<U: Uploader> Baker<U> {
         self.stats.failed += 1;
     }
 
-    /// A bake left without pins: its entry goes, so a later request bakes it anew. Its frames are freed off the main
-    /// thread.
-    fn cancel(&mut self, key: &CacheKey) {
+    /// A bake left without pins: its entry goes, so a later request bakes it anew. A `replaced` one that had no frame
+    /// uploaded yet counts as wasted. Its frames are freed off the main thread.
+    fn cancel(&mut self, key: &CacheKey, replaced: bool) {
         let Some(e) = self.cache.remove(key) else { return };
         if let Some(s) = self.sets.remove(&e.set) {
-            match &s.phase {
-                Phase::Pending => self.pending.cancel(&e.set),
-                Phase::Open(o) => self.close(e.set, o),
-                Phase::Resident => {}
-            }
-            self.stats.wasted_bakes += 1;
-            if self.wasted_warned.insert(key.effect) {
-                self.warnings.push(format!(
-                    "pixelfx-baker: effect `{}`: a look was replaced before its bake finished; looks that change every \
-                     frame waste their bakes (Stats::wasted_bakes; logged once per effect)",
-                    s.effect.meta.name
-                ));
+            let shown = match &s.phase {
+                Phase::Pending => {
+                    self.pending.cancel(&e.set);
+                    false
+                }
+                Phase::Open(o) => {
+                    self.close(e.set, o);
+                    o.uploaded > 0
+                }
+                Phase::Resident => true,
+            };
+            if replaced && !shown {
+                self.stats.wasted_bakes += 1;
+                if self.wasted_warned.insert(key.effect) {
+                    self.warnings.push(format!(
+                        "pixelfx-baker: effect `{}`: a look was replaced before its first frame was ready; looks that \
+                         change every frame waste their bakes (Stats::wasted_bakes; logged once per effect)",
+                        s.effect.meta.name
+                    ));
+                }
             }
             free_later(s);
         }
@@ -784,7 +838,9 @@ impl<U: Uploader> Baker<U> {
 
 impl<U: Uploader> Drop for Baker<U> {
     fn drop(&mut self) {
-        self.shutdown();
+        for w in self.shutdown() {
+            eprintln!("{w}");
+        }
     }
 }
 

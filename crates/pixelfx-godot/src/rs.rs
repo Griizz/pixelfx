@@ -38,6 +38,8 @@ struct Set {
     cpu: Vec<Vec<Page>>,
     /// Per layout entry, once `page` made it.
     pages: Vec<Option<Layers>>,
+    /// Godot refused one of its frame textures: it draws nothing and makes no more textures.
+    refused: bool,
 }
 
 /// The RenderingServer uploader. Main thread only.
@@ -49,6 +51,8 @@ pub struct RsUploader {
     work_ms: f64,
     bytes: usize,
     worked: bool,
+    /// Sets with a refused frame texture, for `take_failed`.
+    failed: Vec<(SetId, UploadError)>,
 }
 
 /// One RGBA8 texture of `w`×`h` from `bytes`; `None` if Godot refused it (it logs why).
@@ -103,7 +107,14 @@ impl Uploader for RsUploader {
         if plan.size[0] > MAX_TEXTURE_SIZE || plan.size[1] > MAX_TEXTURE_SIZE {
             return Err(UploadError::TooLarge);
         }
-        let s = Set { size: plan.size, frames: vec![None; plan.frames], finished: None, cpu: Vec::new(), pages: Vec::new() };
+        let s = Set {
+            size: plan.size,
+            frames: vec![None; plan.frames],
+            finished: None,
+            cpu: Vec::new(),
+            pages: Vec::new(),
+            refused: false,
+        };
         if let Some(old) = self.sets.insert(set, s) {
             self.release(old);
         }
@@ -113,16 +124,27 @@ impl Uploader for RsUploader {
     /// One `Image::create_from_data` + `texture_2d_create` per layer. The pixels go to `free_later`: once the page
     /// assembly let go of them this is their last reference, and freeing it here costs up to milliseconds.
     fn frame(&mut self, set: SetId, index: usize, layers: Vec<LayerPixels>) {
-        let Some(s) = self.sets.get_mut(&set) else { return };
+        let Some(s) = self.sets.get_mut(&set).filter(|s| !s.refused) else { return free_later(layers) };
         let started = Instant::now();
         let mut textures: Layers = [None; 4];
         let mut bytes = 0;
+        let mut refused = false;
         for pixels in &layers {
-            textures[pixels.layer as usize] = texture(pixels.w, pixels.h, &pixels.bytes);
+            match texture(pixels.w, pixels.h, &pixels.bytes) {
+                Some(rid) => textures[pixels.layer as usize] = Some(rid),
+                None => refused = true,
+            }
             bytes += pixels.bytes.len();
         }
-        s.frames[index] = Some(textures);
         free_later(layers);
+        if refused {
+            // A frame missing a layer would draw partly; the whole set is reported failed instead.
+            s.refused = true;
+            rids(textures).for_each(|rid| self.retired.retire(rid));
+            self.failed.push((set, UploadError::Device(format!("texture_2d_create refused frame {index} of {set:?}"))));
+        } else {
+            s.frames[index] = Some(textures);
+        }
         self.charge(started, bytes);
     }
 
@@ -181,7 +203,7 @@ impl Uploader for RsUploader {
     /// The page cell once the frame's page exists; before that the frame's own texture (all of it before `complete`,
     /// its `crop` after).
     fn region(&self, set: SetId, index: usize, layer: Layer) -> Option<(TextureRef, Rect)> {
-        let s = self.sets.get(&set)?;
+        let s = self.sets.get(&set).filter(|s| !s.refused)?;
         let whole = Rect { x: 0, y: 0, w: s.size[0] as i32, h: s.size[1] as i32 };
         let rect = match &s.finished {
             Some(finished) => {
@@ -198,6 +220,7 @@ impl Uploader for RsUploader {
     }
 
     fn free(&mut self, set: SetId) {
+        self.failed.retain(|&(s, _)| s != set);
         if let Some(s) = self.sets.remove(&set) {
             self.release(s);
         }
@@ -219,6 +242,10 @@ impl Uploader for RsUploader {
         let report = FlushReport { batch_ms: Some(self.work_ms), bytes: self.bytes };
         (self.work_ms, self.bytes) = (0.0, 0);
         report
+    }
+
+    fn take_failed(&mut self) -> Vec<(SetId, UploadError)> {
+        std::mem::take(&mut self.failed)
     }
 }
 

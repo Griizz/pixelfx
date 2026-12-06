@@ -116,6 +116,8 @@ fn a_blocked_worker_takes_a_pushed_job() {
         let q = Arc::clone(&q);
         std::thread::spawn(move || q.pop(Duration::from_secs(30)))
     };
+    // let the worker block in `pop` first
+    std::thread::sleep(Duration::from_millis(50));
     q.push_later(job("a", 2));
     assert_eq!(worker.join().unwrap(), Popped::Job(job("a", 2)));
 }

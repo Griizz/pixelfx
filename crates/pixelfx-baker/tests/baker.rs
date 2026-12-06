@@ -48,6 +48,8 @@ struct Fake {
     canvases: HashSet<SetId>,
     most_canvases: usize,
     batch: usize,
+    /// Sets `take_failed` reports next, as a render thread would.
+    refuse: Arc<Mutex<Vec<(SetId, UploadError)>>>,
 }
 
 impl Fake {
@@ -64,6 +66,7 @@ impl Fake {
             canvases: HashSet::new(),
             most_canvases: 0,
             batch: 0,
+            refuse: Arc::default(),
         }
     }
 
@@ -133,6 +136,9 @@ impl Uploader for Fake {
     fn flush(&mut self) -> FlushReport {
         let bytes = std::mem::take(&mut self.batch);
         FlushReport { batch_ms: Some(self.ms_per_mib * bytes as f64 / MIB), bytes }
+    }
+    fn take_failed(&mut self) -> Vec<(SetId, UploadError)> {
+        std::mem::take(&mut *self.refuse.lock().unwrap())
     }
 }
 
@@ -392,7 +398,8 @@ fn a_cancelled_bake_frees_its_set_and_its_slot() {
     assert_eq!(b.stats().open_bakes, 1);
     b.tick();
     assert!(b.uploader().ops.contains(&Op::Create(sc)));
-    assert_eq!((b.stats().wasted_bakes, b.stats().open_bakes), (1, 1));
+    // dropping its last pin is no replaced look: not a wasted bake
+    assert_eq!((b.stats().wasted_bakes, b.stats().open_bakes), (0, 1));
     run_steps(&mut b);
     assert!(resident(&b, &c));
     assert!(!painted_frames(&b).iter().any(|&(s, _)| s == sa));
@@ -540,7 +547,7 @@ fn stats_counters_move_on_their_events() {
     run_steps(&mut b);
     assert_eq!(b.stats().failed, 1);
     let w = attach(&mut b, &DOT, "{}", 5);
-    b.unpin(&w);
+    b.unpin_replaced(&w);
     assert_eq!(b.stats().wasted_bakes, 1);
     b.look_changed();
     assert_eq!(b.stats().look_changes, 1);
@@ -580,4 +587,146 @@ fn shutdown_joins_every_worker_while_a_sim_bake_is_mid_frame() {
     assert!(SLOW_THREAD.lock().unwrap().as_deref().is_some_and(|n| n.starts_with("pixelfx-bake-")));
     assert!(b.uploader().ops.contains(&Op::Free(s)));
     assert_eq!(b.stats().open_bakes, 0);
+}
+
+#[test]
+fn a_set_the_device_refused_is_tombstoned_freed_and_releases_its_slot() {
+    let fake = Fake::rd();
+    let refuse = Arc::clone(&fake.refuse);
+    let mut b = Baker::new(config(0), fake, Route::Rd);
+    let done = attach(&mut b, &DOT, "{}", 0);
+    run_steps(&mut b);
+    assert!(resident(&b, &done));
+    let open = attach(&mut b, &DOT, "{}", 1);
+    b.tick();
+    let (sd, so) = (set(&b, &done), set(&b, &open));
+    assert!(b.uploader().ops.contains(&Op::Create(so)));
+    let refused = UploadError::Device("invalid RID".into());
+    refuse.lock().unwrap().extend([(sd, refused.clone()), (so, refused.clone())]);
+    let r = b.tick();
+    for k in [&done, &open] {
+        assert_eq!(b.entry(k).unwrap().state, State::Failed(BakeError::Upload(refused.clone())));
+    }
+    assert!(b.uploader().ops.contains(&Op::Free(sd)) && b.uploader().ops.contains(&Op::Free(so)));
+    assert_eq!(warnings(std::slice::from_ref(&r), "invalid RID").count(), 2);
+    let s = b.stats();
+    assert_eq!((s.failed, s.open_bakes, s.resident_bytes, s.pinned_bytes, s.in_flight_bytes), (2, 0, 0, 0, 0));
+    // a tombstone reported again changes nothing
+    refuse.lock().unwrap().push((sd, refused));
+    let r = b.tick();
+    assert!(r.warnings.is_empty());
+    assert_eq!(b.stats().failed, 2);
+}
+
+#[test]
+fn only_a_look_replaced_before_its_first_frame_is_a_wasted_bake() {
+    let mut b = Baker::new(config(0), Fake::rd(), Route::Rd);
+    let early = attach(&mut b, &DOT, "{}", 0);
+    b.unpin_replaced(&early);
+    assert_eq!(b.stats().wasted_bakes, 1);
+    let r = b.tick();
+    assert_eq!(warnings(std::slice::from_ref(&r), "replaced before its first frame").count(), 1);
+    // replaced once its first frame showed: not wasted
+    let shown = attach(&mut b, &DOT, "{}", 1);
+    assert!(b.step());
+    b.tick();
+    assert!(b.frame_ready(&shown, 0));
+    b.unpin_replaced(&shown);
+    // a play ending or a detach before the first frame: not wasted
+    let dropped = attach(&mut b, &DOT, "{}", 2);
+    b.unpin(&dropped);
+    assert_eq!(b.stats().wasted_bakes, 1);
+}
+
+#[test]
+fn shutdown_frees_sets_in_set_order() {
+    let mut b = Baker::new(BakerConfig { max_open_bakes: Some(16), ..config(0) }, Fake::rd(), Route::Rd);
+    let keys: Vec<CacheKey> = (0..12).map(|v| attach(&mut b, &DOT, "{}", v)).collect();
+    run_steps(&mut b);
+    let mut want: Vec<SetId> = keys.iter().map(|k| set(&b, k)).collect();
+    want.sort_unstable();
+    b.shutdown();
+    let freed: Vec<SetId> = b
+        .uploader()
+        .ops
+        .iter()
+        .filter_map(|o| match o {
+            Op::Free(s) => Some(*s),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(freed, want);
+}
+
+static PLODDING_DRAWS: AtomicUsize = AtomicUsize::new(0);
+
+struct Plodding;
+
+impl Sim for Plodding {
+    fn draw(&mut self, p: &mut Painter<'_>, _t: f64, _o: &Opts) {
+        thread::sleep(Duration::from_millis(20));
+        PLODDING_DRAWS.fetch_add(1, Ordering::SeqCst);
+        p.px(0.0, 0.0, RED);
+    }
+}
+
+fn plodding(_: &Opts) -> Box<dyn Sim> {
+    Box::new(Plodding)
+}
+
+/// One second of 20 ms sim frames.
+static PLODDING: Effect =
+    Effect { meta: Meta { name: "test-plodding", duration: 1.0, ..DOT_META }, create: Some(plodding), ..Effect::EMPTY };
+
+#[test]
+fn a_playing_bake_takes_a_worker_from_running_sim_bakes() {
+    let mut b = Baker::new(config(2), Fake::rd(), Route::Rd);
+    let sims = [attach(&mut b, &PLODDING, "{}", 0), attach(&mut b, &PLODDING, "{}", 1)];
+    let frames = b.plan(&sims[0]).unwrap().frames;
+    assert!(frames >= 20, "{frames} sim frames");
+    // both workers are inside the sims
+    tick_until(&mut b, |_| PLODDING_DRAWS.load(Ordering::SeqCst) >= 4);
+    let dot = attach(&mut b, &DOT, "{}", 0);
+    b.mark_playing(&dot);
+    tick_until(&mut b, |b| b.frame_ready(&dot, 0));
+    let drawn = PLODDING_DRAWS.load(Ordering::SeqCst);
+    assert!(drawn < frames, "the playing bake waited for the sims: {drawn} of {} sim frames drawn first", 2 * frames);
+    // the sims resume where they yielded
+    tick_until(&mut b, |b| sims.iter().all(|k| resident(b, k)));
+}
+
+static HANG_STARTED: AtomicBool = AtomicBool::new(false);
+static HANG_RELEASE: AtomicBool = AtomicBool::new(false);
+
+fn hang(p: &mut Painter<'_>, t: f64, o: &Opts) {
+    HANG_STARTED.store(true, Ordering::SeqCst);
+    let start = Instant::now();
+    while !HANG_RELEASE.load(Ordering::SeqCst) && start.elapsed() < Duration::from_secs(30) {
+        thread::sleep(Duration::from_millis(5));
+    }
+    dot(p, t, o);
+}
+
+/// A draw-only effect whose frames do not return until the test lets them.
+static HANG: Effect = Effect { meta: Meta { name: "test-hang", ..DOT_META }, draw: Some(hang), ..Effect::EMPTY };
+
+#[test]
+fn shutdown_detaches_workers_stuck_in_a_hung_effect() {
+    let mut b = Baker::new(config(2), Fake::rd(), Route::Rd);
+    let k = attach(&mut b, &HANG, "{}", 0);
+    let s = set(&b, &k);
+    let start = Instant::now();
+    while !HANG_STARTED.load(Ordering::SeqCst) {
+        assert!(start.elapsed() < Duration::from_secs(10), "the hung bake never started");
+        thread::sleep(Duration::from_millis(1));
+    }
+    let start = Instant::now();
+    let warned = b.shutdown();
+    let took = start.elapsed();
+    HANG_RELEASE.store(true, Ordering::SeqCst);
+    let deadline = pixelfx_baker::baker::JOIN_DEADLINE;
+    assert!(took >= deadline && took < deadline + Duration::from_secs(1), "shutdown took {took:?}");
+    assert_eq!(warned.iter().filter(|w| w.contains("detached")).count(), 1, "{warned:?}");
+    assert!(b.uploader().ops.contains(&Op::Free(s)));
+    assert!(b.shutdown().is_empty());
 }

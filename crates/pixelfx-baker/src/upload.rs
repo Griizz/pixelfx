@@ -118,6 +118,12 @@ pub trait Uploader {
     fn free(&mut self, set: SetId);
     /// Sends this game frame's queued operations; once per game frame.
     fn flush(&mut self) -> FlushReport;
+    /// Sets whose textures the device refused since the last call (e.g. an invalid RID from texture creation on the
+    /// render thread). The baker tombstones each with `BakeError::Upload(err)` and frees it. Polled once per tick after
+    /// `flush`.
+    fn take_failed(&mut self) -> Vec<(SetId, UploadError)> {
+        Vec::new()
+    }
 }
 
 /// Packs `frames` cells of size `cell` = `[w, h]` into pages, in frame order.

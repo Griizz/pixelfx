@@ -140,13 +140,21 @@ impl Cache {
         }
     }
 
-    /// Turns a `Baking` entry into a tombstone; its pins stay.
+    /// Turns a `Baking` or `Resident` entry (whose textures the device refused) into a tombstone; its pins stay.
     pub fn fail(&mut self, key: &CacheKey, error: BakeError) {
-        if let Some(e) = self.map.get_mut(key)
-            && let State::Baking { .. } = e.state
-        {
-            e.state = State::Failed(error);
+        let Some(e) = self.map.get_mut(key) else { return };
+        match e.state {
+            State::Baking { .. } => {}
+            State::Resident => {
+                self.resident_bytes -= e.bytes;
+                if e.pins > 0 {
+                    self.pinned_bytes -= e.bytes;
+                }
+                e.bytes = 0;
+            }
+            State::Failed(_) => return,
         }
+        e.state = State::Failed(error);
     }
 
     /// Removes a `Baking` entry (a cancelled bake). Resident and failed entries stay: they leave only by eviction,

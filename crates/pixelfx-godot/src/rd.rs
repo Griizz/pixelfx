@@ -32,8 +32,20 @@ use pixelfx_baker::{
 
 use crate::sheet::{Finished, Retired, canvas_grid, cell_rect, cropped};
 
-/// A texture RID made by an op that runs later on the render thread; 0 until then.
+/// A texture RID made by an op that runs later on the render thread; 0 until then, [`REFUSED`] if the device refused
+/// to make it.
 pub type Slot = Arc<AtomicU64>;
+
+/// What a [`Slot`] holds when the render thread could not make its texture. No RID has this value.
+pub const REFUSED: u64 = u64::MAX;
+
+/// The RID in `slot`; invalid until it is made or when it was refused.
+fn rid(slot: &Slot) -> Rid {
+    match slot.load(Ordering::Acquire) {
+        REFUSED => Rid::Invalid,
+        raw => Rid::new(raw),
+    }
+}
 
 /// The largest finished-sheet page one `page` call creates, per layer.
 pub const MAX_PAGE_BYTES: usize = 8 * 1024 * 1024;
@@ -86,9 +98,9 @@ impl Op {
     }
 
     /// Runs the call; an `Update` copies its pixels through `upload`, one buffer the whole batch reuses, and hands
-    /// them back for the caller to free off this thread.
+    /// them back for the caller to free off this thread. A texture the device refused stores [`REFUSED`] in its slots
+    /// (the main thread reports its set failed), and ops on it are skipped.
     fn run(self, device: &mut Gd<RenderingDevice>, view: &Gd<RdTextureView>, upload: &mut PackedByteArray) -> Option<Arc<[u8]>> {
-        let rid = |slot: &Slot| Rid::new(slot.load(Ordering::Acquire));
         match self {
             Op::Create { slot, drawable, w, h, usage } => {
                 let mut format = RdTextureFormat::new_gd();
@@ -98,25 +110,30 @@ impl Op {
                 format.set_height(h);
                 format.set_usage_bits(usage.bits());
                 let created = device.texture_create(&format, view);
-                slot.store(created.to_u64(), Ordering::Release);
-                if let Some(drawable) = drawable
-                    && created.is_valid()
-                {
-                    let texture = RenderingServer::singleton().texture_rd_create(created);
-                    drawable.store(texture.to_u64(), Ordering::Release);
+                let raw = |rid: Rid| if rid.is_valid() { rid.to_u64() } else { REFUSED };
+                if let Some(drawable) = drawable {
+                    let texture = if created.is_valid() { RenderingServer::singleton().texture_rd_create(created) } else { Rid::Invalid };
+                    drawable.store(raw(texture), Ordering::Release);
                 }
+                slot.store(raw(created), Ordering::Release);
             }
             Op::Update { slot, bytes } => {
-                upload.resize(bytes.len());
-                upload.as_mut_slice().copy_from_slice(&bytes);
-                device.texture_update(rid(&slot), 0, upload);
+                let texture = rid(&slot);
+                if texture.is_valid() {
+                    upload.resize(bytes.len());
+                    upload.as_mut_slice().copy_from_slice(&bytes);
+                    device.texture_update(texture, 0, upload);
+                }
                 return Some(bytes);
             }
             Op::Copy { src, dst, rect, to } => {
-                let from = Vector3::new(rect.x as f32, rect.y as f32, 0.0);
-                let to = Vector3::new(to[0] as f32, to[1] as f32, 0.0);
-                let size = Vector3::new(rect.w as f32, rect.h as f32, 1.0);
-                device.texture_copy(rid(&src), rid(&dst), from, to, size, 0, 0, 0, 0);
+                let (src, dst) = (rid(&src), rid(&dst));
+                if src.is_valid() && dst.is_valid() {
+                    let from = Vector3::new(rect.x as f32, rect.y as f32, 0.0);
+                    let to = Vector3::new(to[0] as f32, to[1] as f32, 0.0);
+                    let size = Vector3::new(rect.w as f32, rect.h as f32, 1.0);
+                    device.texture_copy(src, dst, from, to, size, 0, 0, 0, 0);
+                }
             }
             Op::Free { slot, drawable } => {
                 if let Some(drawable) = drawable
@@ -126,9 +143,9 @@ impl Op {
                     RenderingServer::singleton().free_rid(texture);
                 }
                 // Freeing the RenderingServer texture may have taken the device texture with it.
-                let rid = rid(&slot);
-                if rid.is_valid() && device.texture_is_valid(rid) {
-                    device.free_rid(rid);
+                let texture = rid(&slot);
+                if texture.is_valid() && device.texture_is_valid(texture) {
+                    device.free_rid(texture);
                 }
             }
         }
@@ -230,10 +247,17 @@ impl Texture {
         Texture { slot, drawable, bound: false }
     }
 
-    /// Whether the render thread made the textures; canvas items may draw it from then on.
-    fn bind(&mut self) -> bool {
-        self.bound = self.bound || self.drawable.load(Ordering::Acquire) != 0;
-        self.bound
+    /// Whether the render thread made the textures, canvas items may draw it from then on; `None` if the device
+    /// refused either.
+    fn bind(&mut self) -> Option<bool> {
+        if !self.bound {
+            match self.drawable.load(Ordering::Acquire) {
+                REFUSED => return None,
+                0 => {}
+                _ => self.bound = true,
+            }
+        }
+        Some(self.bound)
     }
 
     fn reference(&self) -> TextureRef {
@@ -270,6 +294,8 @@ struct Set {
     finished: Option<Finished>,
     /// Per layout entry, once `page` created it.
     pages: Vec<Option<PageTextures>>,
+    /// The device refused one of its textures: it draws nothing and queues no more work.
+    refused: bool,
 }
 
 /// The RenderingDevice uploader. Main thread only.
@@ -281,6 +307,8 @@ pub struct RdUploader {
     binding: Vec<SetId>,
     retired: Retired<Texture>,
     timing: BatchTiming,
+    /// Sets with a refused texture, for `take_failed`.
+    failed: Vec<(SetId, UploadError)>,
 }
 
 impl RdUploader {
@@ -296,6 +324,7 @@ impl RdUploader {
             binding: Vec::new(),
             retired: Retired::default(),
             timing: BatchTiming::default(),
+            failed: Vec::new(),
         })
     }
 
@@ -306,19 +335,26 @@ impl RdUploader {
     }
 
     /// Binds what the render thread created; once every page of a completed set is bound, its canvas is rebound away
-    /// and freed by the next flush. Returns whether `set` still waits for a binding.
-    fn bind(set: &mut Set, retired: &mut Retired<Texture>) -> bool {
+    /// and freed by the next flush. Returns whether `set` still waits for a binding; `None` once the device refused
+    /// one of its textures (the canvas, its scratch or a page).
+    fn bind(set: &mut Set, retired: &mut Retired<Texture>) -> Option<bool> {
         let mut waiting = false;
         if let Some(canvas) = &mut set.canvas {
             for texture in canvas.textures.iter_mut().flatten() {
-                waiting |= !texture.bind();
+                waiting |= !texture.bind()?;
+            }
+            // The scratch is made after the canvas in the same batch; frames reach the canvas only through it.
+            match canvas.scratch.as_ref().map(|s| s.load(Ordering::Acquire)) {
+                Some(REFUSED) => return None,
+                Some(0) => waiting = true,
+                _ => {}
             }
         }
         for page in set.pages.iter_mut().flatten().filter(|p| !p.bound) {
             // Binds every texture that is ready, not just up to the first that is not.
             page.bound = true;
             for texture in page.textures.iter_mut().flatten() {
-                page.bound &= texture.bind();
+                page.bound &= texture.bind()?;
             }
             waiting |= !page.bound;
         }
@@ -328,7 +364,7 @@ impl RdUploader {
             }
             waiting = false;
         }
-        waiting
+        Some(waiting)
     }
 }
 
@@ -378,6 +414,7 @@ impl Uploader for RdUploader {
             sent: vec![false; plan.frames],
             finished: None,
             pages: Vec::new(),
+            refused: false,
         };
         if let Some(old) = self.sets.insert(set, s) {
             self.release(old);
@@ -388,7 +425,7 @@ impl Uploader for RdUploader {
 
     /// Per layer: the frame into the scratch, then the scratch into the frame's canvas cell.
     fn frame(&mut self, set: SetId, index: usize, layers: Vec<LayerPixels>) {
-        let Some(s) = self.sets.get_mut(&set) else { return };
+        let Some(s) = self.sets.get_mut(&set).filter(|s| !s.refused) else { return free_later(layers) };
         let Some(canvas) = &s.canvas else { return };
         let Some(scratch) = &canvas.scratch else { return };
         let cell = cell_rect(index, canvas.grid.cols, s.size);
@@ -420,7 +457,7 @@ impl Uploader for RdUploader {
 
     /// Per layer of the plan: the page texture, then a GPU copy of each of its frames' cropped cells from the canvas.
     fn page(&mut self, set: SetId, index: usize) -> Result<(), UploadError> {
-        let Some(s) = self.sets.get_mut(&set) else { return Ok(()) };
+        let Some(s) = self.sets.get_mut(&set).filter(|s| !s.refused) else { return Ok(()) };
         let (Some(finished), Some(canvas)) = (&s.finished, &s.canvas) else { return Ok(()) };
         let layout = finished.pages[index];
         let cell = finished.cell();
@@ -441,9 +478,9 @@ impl Uploader for RdUploader {
     }
 
     /// The page cell once the frame's page is bound; before that the canvas cell (the whole frame before `complete`,
-    /// its `crop` after), once the canvas is bound and the frame was sent.
+    /// its `crop` after), once the canvas is bound and the frame was sent. Nothing for a set with a refused texture.
     fn region(&self, set: SetId, index: usize, layer: Layer) -> Option<(TextureRef, Rect)> {
-        let s = self.sets.get(&set)?;
+        let s = self.sets.get(&set).filter(|s| !s.refused)?;
         let crop = match &s.finished {
             Some(finished) => {
                 let (page, rect) = finished.locate(index)?;
@@ -464,14 +501,16 @@ impl Uploader for RdUploader {
 
     fn free(&mut self, set: SetId) {
         self.binding.retain(|&s| s != set);
+        self.failed.retain(|&(s, _)| s != set);
         if let Some(s) = self.sets.remove(&set) {
             self.release(s);
         }
     }
 
     /// Frees what free-after-rebind allows, sends the game frame's ops as one render-thread batch, then binds what the
-    /// render thread created (in `safe`, this batch's textures already). Reports the batches that finished since the
-    /// last flush: their summed render-thread time and bytes (in `safe`, this flush's own batch).
+    /// render thread created (in `safe`, this batch's textures already) and notes sets with a refused texture for
+    /// `take_failed`. Reports the batches that finished since the last flush: their summed render-thread time and
+    /// bytes (in `safe`, this flush's own batch).
     fn flush(&mut self) -> FlushReport {
         for texture in self.retired.due() {
             texture.free(&mut self.ops);
@@ -482,12 +521,23 @@ impl Uploader for RdUploader {
             let batch = Batch { ops: Mutex::new(ops), bytes, timing: self.timing.clone() };
             RenderingServer::singleton().call_on_render_thread(&Callable::from_custom(batch));
         }
-        let (sets, retired) = (&mut self.sets, &mut self.retired);
-        self.binding.retain(|id| sets.get_mut(id).is_some_and(|s| Self::bind(s, retired)));
+        let (sets, retired, failed) = (&mut self.sets, &mut self.retired, &mut self.failed);
+        self.binding.retain(|&id| {
+            let Some(s) = sets.get_mut(&id) else { return false };
+            Self::bind(s, retired).unwrap_or_else(|| {
+                s.refused = true;
+                failed.push((id, UploadError::Device(format!("the RenderingDevice refused a texture of {id:?}"))));
+                false
+            })
+        });
         match self.timing.take() {
             Some((ms, bytes)) => FlushReport { batch_ms: Some(ms), bytes },
             None => FlushReport::default(),
         }
+    }
+
+    fn take_failed(&mut self) -> Vec<(SetId, UploadError)> {
+        std::mem::take(&mut self.failed)
     }
 }
 

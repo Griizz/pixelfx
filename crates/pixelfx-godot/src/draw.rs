@@ -87,11 +87,15 @@ pub enum PlacementError {
     StaleHandle,
 }
 
-/// Whether `p` is drawable for an effect declaring `placements` and `free_angle`.
-pub fn validate(p: &Placement, placements: Placements, free_angle: bool) -> Result<(), PlacementError> {
+/// Whether `p` is drawable for an effect declaring `placements` and `free_angle`. A strip is a quarter turn when its
+/// end points, snapped to whole art px of `art_px` canvas units, share an x or a y.
+pub fn validate(p: &Placement, placements: Placements, free_angle: bool, art_px: f32) -> Result<(), PlacementError> {
     let (needs, axis) = match p.mode {
         Mode::Frame => (Placements::FRAME, true),
-        Mode::Strip { to } => (Placements::STRIP, to.x == p.pos.x || to.y == p.pos.y),
+        Mode::Strip { to } => {
+            let (from, to) = (snap(p.pos, art_px), snap(to, art_px));
+            (Placements::STRIP, to.x == from.x || to.y == from.y)
+        }
     };
     if !placements.contains(needs) {
         return Err(PlacementError::Unsupported);
@@ -147,44 +151,69 @@ pub(crate) fn line(from: Vector2, to: Vector2, art_px: f32) -> Option<(Rotation,
     Some((rotation, len))
 }
 
-/// `(x offset, width)` of the regions tiling `len` art px with frames `w` wide: `⌈len / w⌉` of them, end to end, the
-/// last cropped to the remainder.
-pub(crate) fn strip_tiles(len: u32, w: u32) -> impl Iterator<Item = (u32, u32)> {
-    let n = if w == 0 { 0 } else { len.div_ceil(w) };
-    (0..n).map(move |i| (i * w, w.min(len - i * w)))
+/// `(x offset, width)` of the regions tiling a strip `len` art px long with frames `period` wide whose source is the
+/// part `x .. x + w` of the frame: region `i` at `i * period + x`, `w` wide, clipped to the strip's end. So a strip
+/// tiles the same before its sheet is cropped (`x = 0`, `w = period`) and after.
+pub(crate) fn strip_tiles(len: u32, period: u32, x: u32, w: u32) -> impl Iterator<Item = (u32, u32)> {
+    let n = if period == 0 || w == 0 || x >= len { 0 } else { (len - x).div_ceil(period) };
+    (0..n).map(move |i| {
+        let at = i * period + x;
+        (at, w.min(len - at))
+    })
 }
 
-/// The local destination and the source rect of each region of one play, in art px.
-pub(crate) fn regions(src: Rect, x0: f32, y0: f32, len: u32) -> impl Iterator<Item = (Rect2, Rect2)> {
-    let w = u32::try_from(src.w).unwrap_or(0);
+/// Where a play's source rect sits in its effect's frame, in art px.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Source {
+    /// The frame width (`plan.size[0]`): a strip's tiling period.
+    pub frame_w: u32,
+    /// The source rect's top-left inside the frame: the crop's `(x, y)` once the sheet is complete, `(0, 0)` before.
+    pub offset: [i32; 2],
+    /// The effect origin inside the frame.
+    pub origin: [i32; 2],
+}
+
+impl Source {
+    /// The effect origin inside the source rect.
+    pub fn pivot(&self) -> Vector2 {
+        Vector2::new((self.origin[0] - self.offset[0]) as f32, (self.origin[1] - self.offset[1]) as f32)
+    }
+}
+
+/// The local destination and the source rect of each region of one play, in art px: `tiles` from `strip_tiles`,
+/// offset by `(x0, y0)`.
+pub(crate) fn regions(src: Rect, x0: f32, y0: f32, tiles: impl Iterator<Item = (u32, u32)>) -> impl Iterator<Item = (Rect2, Rect2)> {
     let h = src.h.max(0) as f32;
-    strip_tiles(len, w).map(move |(x, tw)| {
+    tiles.map(move |(x, tw)| {
         let dst = Rect2::from_components(x0 + x as f32, y0, tw as f32, h);
         let from = Rect2::from_components(src.x as f32, src.y as f32, tw as f32, h);
         (dst, from)
     })
 }
 
-/// The transform and regions one play records: `pivot_offset` is the effect origin inside `src`, in art px.
-/// `None` when nothing is drawn (an empty source or a zero-length strip).
+/// The transform and regions one play records: `source` places `src` in the effect's frame. `None` when nothing is
+/// drawn (an empty source or a zero-length strip).
 pub(crate) fn commands(
     src: Rect,
-    pivot_offset: Vector2,
+    source: Source,
     p: &Placement,
     art_px: f32,
 ) -> Option<(Transform2D, impl Iterator<Item = (Rect2, Rect2)>)> {
     if src.w <= 0 || src.h <= 0 {
         return None;
     }
+    let w = src.w as u32;
+    let pivot = source.pivot();
     let pos = snap(p.pos, art_px);
-    let (t, x0, len) = match p.mode {
-        Mode::Frame => (transform(pos, p.rotation, p.mirror, false, art_px), -pivot_offset.x, src.w as u32),
+    let (t, x0, tiles) = match p.mode {
+        Mode::Frame => (transform(pos, p.rotation, p.mirror, false, art_px), -pivot.x, strip_tiles(w, w, 0, w)),
         Mode::Strip { to } => {
             let (rotation, len) = line(pos, snap(to, art_px), art_px)?;
-            (transform(pos, rotation, false, p.mirror, art_px), 0.0, len)
+            let x = source.offset[0].max(0) as u32;
+            (transform(pos, rotation, false, p.mirror, art_px), 0.0, strip_tiles(len, source.frame_w, x, w))
         }
     };
-    Some((t, regions(src, x0, -pivot_offset.y, len)))
+    Some((t, regions(src, x0, -pivot.y, tiles)))
 }
 
 /// The game's four parent canvas items and the library's child under each, in `Layer::ALL` order.
@@ -224,19 +253,10 @@ impl TargetSet {
         }
     }
 
-    /// Records one play's frame on `layer`: `src` is its rect inside `tex` (from the uploader's `region`), and
-    /// `pivot_offset` the effect origin inside `src` in art px. Positions round to whole art px of `art_px` canvas
-    /// units.
-    pub fn draw(
-        &mut self,
-        layer: Layer,
-        tex: TextureRef,
-        src: Rect,
-        pivot_offset: Vector2,
-        p: &Placement,
-        art_px: f32,
-    ) {
-        let Some((t, regions)) = commands(src, pivot_offset, p, art_px) else { return };
+    /// Records one play's frame on `layer`: `src` is its rect inside `tex` (from the uploader's `region`), placed in
+    /// the effect's frame by `source`. Positions round to whole art px of `art_px` canvas units.
+    pub fn draw(&mut self, layer: Layer, tex: TextureRef, src: Rect, source: Source, p: &Placement, art_px: f32) {
+        let Some((t, regions)) = commands(src, source, p, art_px) else { return };
         let item = self.items[layer as usize];
         let tex = Rid::new(tex.0);
         let mut rs = RenderingServer::singleton();
@@ -274,6 +294,11 @@ mod tests {
     }
 
     const SRC: Rect = Rect { x: 40, y: 8, w: 16, h: 10 };
+
+    /// `SRC` as a whole 16 art px frame (no crop) with the effect origin at `(ox, oy)`.
+    fn whole(ox: i32, oy: i32) -> Source {
+        Source { frame_w: 16, offset: [0, 0], origin: [ox, oy] }
+    }
 
     #[test]
     fn positions_round_to_whole_art_px() {
@@ -319,11 +344,18 @@ mod tests {
 
     #[test]
     fn strip_tiles_end_to_end_with_the_last_cropped() {
-        assert_eq!(strip_tiles(40, 16).collect::<Vec<_>>(), [(0, 16), (16, 16), (32, 8)]);
-        assert_eq!(strip_tiles(32, 16).collect::<Vec<_>>(), [(0, 16), (16, 16)]);
-        assert_eq!(strip_tiles(5, 16).collect::<Vec<_>>(), [(0, 5)]);
-        assert_eq!(strip_tiles(0, 16).count(), 0);
-        assert_eq!(strip_tiles(10, 0).count(), 0);
+        assert_eq!(strip_tiles(40, 16, 0, 16).collect::<Vec<_>>(), [(0, 16), (16, 16), (32, 8)]);
+        assert_eq!(strip_tiles(32, 16, 0, 16).collect::<Vec<_>>(), [(0, 16), (16, 16)]);
+        assert_eq!(strip_tiles(5, 16, 0, 16).collect::<Vec<_>>(), [(0, 5)]);
+        assert_eq!(strip_tiles(0, 16, 0, 16).count(), 0);
+        assert_eq!(strip_tiles(10, 0, 0, 0).count(), 0);
+    }
+
+    #[test]
+    fn cropped_strip_tiles_keep_the_frame_period() {
+        assert_eq!(strip_tiles(60, 24, 4, 16).collect::<Vec<_>>(), [(4, 16), (28, 16), (52, 8)]);
+        assert_eq!(strip_tiles(30, 24, 4, 16).collect::<Vec<_>>(), [(4, 16), (28, 2)]);
+        assert_eq!(strip_tiles(4, 24, 4, 16).count(), 0, "the strip ends before the drawn part");
     }
 
     #[test]
@@ -345,7 +377,7 @@ mod tests {
     #[test]
     fn frame_draws_one_region_around_the_pivot() {
         let p = Placement::frame(v(10.3, 20.6));
-        let (t, regions) = commands(SRC, v(8.0, 5.0), &p, 1.0).unwrap();
+        let (t, regions) = commands(SRC, whole(8, 5), &p, 1.0).unwrap();
         assert_eq!(t.origin, v(10.0, 21.0));
         let regions: Vec<_> = regions.collect();
         assert_eq!(regions, [(Rect2::from_components(-8.0, -5.0, 16.0, 10.0), Rect2::from_components(40.0, 8.0, 16.0, 10.0))]);
@@ -356,7 +388,7 @@ mod tests {
     #[test]
     fn horizontal_strip_crops_the_last_region_and_never_stretches() {
         let p = Placement::strip(v(0.0, 0.0), v(40.0, 0.0));
-        let (t, regions) = commands(SRC, v(8.0, 5.0), &p, 1.0).unwrap();
+        let (t, regions) = commands(SRC, whole(8, 5), &p, 1.0).unwrap();
         assert_eq!((t.a, t.b), (v(1.0, 0.0), v(0.0, 1.0)));
         let regions: Vec<_> = regions.collect();
         assert_eq!(regions.len(), 3);
@@ -370,9 +402,32 @@ mod tests {
     }
 
     #[test]
+    fn a_strip_looks_the_same_before_and_after_its_sheet_is_cropped() {
+        // A 24×14 frame, origin (12, 7), whose drawn part is the 16×10 crop at (4, 2).
+        let p = Placement::strip(v(0.0, 0.0), v(60.0, 0.0));
+        let full = Rect { x: 0, y: 0, w: 24, h: 14 };
+        let before = Source { frame_w: 24, offset: [0, 0], origin: [12, 7] };
+        let after = Source { offset: [4, 2], ..before };
+        let (t0, uncropped) = commands(full, before, &p, 1.0).unwrap();
+        let (t1, cropped) = commands(SRC, after, &p, 1.0).unwrap();
+        assert_eq!(t0, t1);
+        let uncropped: Vec<_> = uncropped.collect();
+        let cropped: Vec<_> = cropped.collect();
+        let xs = |r: &[(Rect2, Rect2)]| r.iter().map(|(d, _)| (d.position.x, d.size.x)).collect::<Vec<_>>();
+        assert_eq!(xs(&uncropped), [(0.0, 24.0), (24.0, 24.0), (48.0, 12.0)]);
+        assert_eq!(xs(&cropped), [(4.0, 16.0), (28.0, 16.0), (52.0, 8.0)], "each crop sits in its frame's tile");
+        assert_eq!(uncropped[0].0.position.y, -7.0);
+        assert_eq!(cropped[0].0.position.y, -5.0, "the crop's rows stay where they were in the frame");
+        for (dst, src) in &cropped {
+            assert_eq!(src.position, v(40.0, 8.0));
+            assert_eq!(dst.size, src.size, "never stretched");
+        }
+    }
+
+    #[test]
     fn vertical_strip_runs_down_its_line() {
         let p = Placement::strip(v(5.0, 5.0), v(5.0, 37.0));
-        let (t, regions) = commands(SRC, v(8.0, 5.0), &p, 2.0).unwrap();
+        let (t, regions) = commands(SRC, whole(8, 5), &p, 2.0).unwrap();
         let regions: Vec<_> = regions.collect();
         assert_eq!(regions.len(), 1); // 16 art px long
         let (dst, _) = regions[0];
@@ -384,7 +439,7 @@ mod tests {
     #[test]
     fn diagonal_strip_ends_at_its_target() {
         let p = Placement::strip(v(0.0, 0.0), v(30.0, 40.0));
-        let (t, regions) = commands(SRC, v(0.0, 5.0), &p, 1.0).unwrap();
+        let (t, regions) = commands(SRC, whole(0, 5), &p, 1.0).unwrap();
         let regions: Vec<_> = regions.collect();
         assert_eq!(regions.iter().map(|(d, _)| d.size.x).collect::<Vec<_>>(), [16.0, 16.0, 16.0, 2.0]);
         let (dst, _) = regions[3];
@@ -394,7 +449,7 @@ mod tests {
     #[test]
     fn mirrored_strip_flips_across_its_line() {
         let p = Placement::strip(v(0.0, 0.0), v(32.0, 0.0)).mirrored();
-        let (t, _) = commands(SRC, v(0.0, 5.0), &p, 1.0).unwrap();
+        let (t, _) = commands(SRC, whole(0, 5), &p, 1.0).unwrap();
         assert_eq!(apply(t, v(32.0, 0.0)), v(32.0, 0.0));
         assert_eq!(apply(t, v(0.0, 3.0)), v(0.0, -3.0));
     }
@@ -402,9 +457,9 @@ mod tests {
     #[test]
     fn empty_source_or_zero_length_draws_nothing() {
         let empty = Rect { w: 0, ..SRC };
-        assert!(commands(empty, v(0.0, 0.0), &Placement::frame(v(0.0, 0.0)), 1.0).is_none());
+        assert!(commands(empty, whole(0, 0), &Placement::frame(v(0.0, 0.0)), 1.0).is_none());
         let p = Placement::strip(v(1.2, 1.0), v(1.4, 1.0));
-        assert!(commands(SRC, v(0.0, 0.0), &p, 1.0).is_none());
+        assert!(commands(SRC, whole(0, 0), &p, 1.0).is_none());
     }
 
     #[test]
@@ -413,17 +468,26 @@ mod tests {
         let strip = Placement::strip(v(0.0, 0.0), v(10.0, 0.0));
         let diagonal = Placement::strip(v(0.0, 0.0), v(10.0, 3.0));
         let both = Placements::FRAME | Placements::STRIP;
-        assert_eq!(validate(&frame, Placements::FRAME, false), Ok(()));
-        assert_eq!(validate(&strip, Placements::FRAME, true), Err(PlacementError::Unsupported));
-        assert_eq!(validate(&frame, Placements::STRIP, true), Err(PlacementError::Unsupported));
-        assert_eq!(validate(&strip, Placements::STRIP, false), Ok(()));
-        assert_eq!(validate(&Placement::strip(v(2.0, 0.0), v(2.0, -9.0)), both, false), Ok(()));
-        assert_eq!(validate(&diagonal, Placements::STRIP, false), Err(PlacementError::FreeAngle));
-        assert_eq!(validate(&diagonal, Placements::STRIP, true), Ok(()));
-        assert_eq!(validate(&frame.rotated(Rotation::Quarter(3)), both, false), Ok(()));
-        assert_eq!(validate(&frame.rotated(Rotation::Quarter(4)), both, true), Err(PlacementError::Unsupported));
-        assert_eq!(validate(&frame.rotated(Rotation::Free(0.3)), both, false), Err(PlacementError::FreeAngle));
-        assert_eq!(validate(&frame.rotated(Rotation::Free(0.3)), both, true), Ok(()));
-        assert_eq!(validate(&frame.mirrored().modulated(Color::RED), Placements::FRAME, false), Ok(()));
+        assert_eq!(validate(&frame, Placements::FRAME, false, 1.0), Ok(()));
+        assert_eq!(validate(&strip, Placements::FRAME, true, 1.0), Err(PlacementError::Unsupported));
+        assert_eq!(validate(&frame, Placements::STRIP, true, 1.0), Err(PlacementError::Unsupported));
+        assert_eq!(validate(&strip, Placements::STRIP, false, 1.0), Ok(()));
+        assert_eq!(validate(&Placement::strip(v(2.0, 0.0), v(2.0, -9.0)), both, false, 1.0), Ok(()));
+        assert_eq!(validate(&diagonal, Placements::STRIP, false, 1.0), Err(PlacementError::FreeAngle));
+        assert_eq!(validate(&diagonal, Placements::STRIP, true, 1.0), Ok(()));
+        assert_eq!(validate(&frame.rotated(Rotation::Quarter(3)), both, false, 1.0), Ok(()));
+        assert_eq!(validate(&frame.rotated(Rotation::Quarter(4)), both, true, 1.0), Err(PlacementError::Unsupported));
+        assert_eq!(validate(&frame.rotated(Rotation::Free(0.3)), both, false, 1.0), Err(PlacementError::FreeAngle));
+        assert_eq!(validate(&frame.rotated(Rotation::Free(0.3)), both, true, 1.0), Ok(()));
+        assert_eq!(validate(&frame.mirrored().modulated(Color::RED), Placements::FRAME, false, 1.0), Ok(()));
+    }
+
+    #[test]
+    fn a_strip_axis_aligned_after_snapping_is_a_quarter_turn() {
+        let nearly = Placement::strip(v(0.2, 0.0), v(10.0, 0.4));
+        assert_eq!(validate(&nearly, Placements::STRIP, false, 1.0), Ok(()));
+        let coarse = Placement::strip(v(0.0, 0.0), v(10.0, 1.5));
+        assert_eq!(validate(&coarse, Placements::STRIP, false, 1.0), Err(PlacementError::FreeAngle));
+        assert_eq!(validate(&coarse, Placements::STRIP, false, 4.0), Ok(()), "1.5 snaps to 0 with 4-unit art px");
     }
 }
