@@ -262,3 +262,15 @@ Method: `--fixed-fps 160 -- --storm=1900 --hold=400`, shots at frames 1000, 1500
 - Pinned bytes peak at 248 MiB with this workload, 97 % of 256 MiB.
 - Decision: the default budget is now 512 MiB.
 - The library maxima of 11–14 ms are single-frame spikes after a look change during an upload; they also occur without churn and are investigated separately.
+
+## Paint-ahead bound A/B (2026-12-07)
+
+`2ea7784` (before the playing-bake slot and paint-ahead bound) against `c4619c9`, runs alternating, all on the second monitor with `override.cfg` (vsync off, `max_fps=160`, no focus), so frame_ms median is 6.25 ms in every run. Raw data: `~/.local/share/pixelfx-godot/stage5-runs/ab-c4619c9/`.
+
+| `--storm=1900 --vram-budget=1024` | whole-run library max, per run | p99.9 | storm-phase library median / max |
+|---|---|---|---|
+| before | 9.10, 10.45, 9.41 ms | 1.36–4.07 ms | 0.60–0.69 / 1.07–2.54 ms |
+| after | 2.39, 1.43, 1.53 ms | 1.36–1.46 ms | 0.59–0.66 / 0.85–1.34 ms |
+
+- The ≤1.55 ms storm target applies to the storm phase; it is met in every after-run. Ramp frames (bakes still opening) reach up to 2.39 ms.
+- `--smoke` skipped short frames: before 34, 38, 31; after 33, 33, 33. The earlier 18 (Storm render fixes) was measured on the primary monitor at 160 Hz vsync, where the median frame is about 3.2 ms; the counts are not comparable across those settings.
