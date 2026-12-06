@@ -2,7 +2,7 @@
 //!
 //! `main.tscn` holds one `Demo` node. It creates the four layer parents a game would (Back, Base, Front, Light under
 //! its own canvas item, z-indexed in that order), registers them as a target set, owns the `FxServer` and drives one
-//! of three workloads chosen by the user arguments after `--`:
+//! of five workloads chosen by the user arguments after `--`:
 //!
 //! - `--smoke`: 30 attachments over the four demo effects with varied looks, every look changed twice, plays spawned,
 //!   moved and stopped; quits after 600 frames.
@@ -11,6 +11,8 @@
 //! - `--storm=N`: `small-explosion` plays over 8 looks, ramped up over one effect duration to about N live, then held
 //!   at about N for 10 s. With `--churn=L` the 8 looks are a window that moves along a pool of L looks, one look every
 //!   [`CHURN_STEP`] s and wrapping, so released looks age out and come back; the hold then lasts two pool cycles.
+//! - `--volley=N`: free-angle projectile plays over 6 looks (three projectile effects, two looks each), ramped up
+//!   over [`VOLLEY_RAMP`] s to about N live, then held at about N for 10 s.
 //! - `--placements`: a static grid of the demo's own probe effect (asymmetric, every frame numbered): each quarter
 //!   turn with and without mirroring, as frames and as strips in all four directions, free angles, modulated and
 //!   overlapping plays. Runs until `--frames`; for comparing the drawing path's pixels between builds.
@@ -92,6 +94,7 @@ enum Mode {
     Smoke,
     Burst(usize),
     Storm(usize),
+    Volley(usize),
     Placements,
 }
 
@@ -134,6 +137,7 @@ fn parse_args(args: &[String]) -> Result<Args, String> {
             ("--smoke", None) => parsed.mode = Mode::Smoke,
             ("--burst", Some(v)) => parsed.mode = Mode::Burst(num(key, v)?),
             ("--storm", Some(v)) => parsed.mode = Mode::Storm(num(key, v)?),
+            ("--volley", Some(v)) => parsed.mode = Mode::Volley(num(key, v)?),
             ("--placements", None) => parsed.mode = Mode::Placements,
             ("--art-px", Some(v)) => parsed.art_px = Some(num(key, v)?),
             ("--vram-budget", Some(v)) => parsed.vram_budget_mib = Some(num(key, v)?),
@@ -178,6 +182,9 @@ const STORM_LOOKS: usize = 8;
 /// its plays then finish within one effect duration (5.4 s), so about 8 + 5.4 / 2 ≈ 11 looks are pinned, and a
 /// released look returns after L steps (2L s).
 const CHURN_STEP: f64 = 2.0;
+/// `--volley`: the looks of each projectile effect, and the seconds the live count ramps up over.
+const VOLLEY_LOOKS: usize = 2;
+const VOLLEY_RAMP: f64 = 1.0;
 
 /// Colour ramps for looks, dark to light; each is resampled to the effect's own ramp length.
 const PALETTES: [[&str; 6]; 8] = [
@@ -300,6 +307,18 @@ fn probe_grid() -> Vec<(usize, Placement)> {
         (0, Placement::frame(v(880.0, 570.0))),
         (1, Placement::strip(v(1000.0, 520.0), v(1180.0, 600.0)).mirrored().modulated(tint)),
     ]);
+    // A fan of free-angle frames of one look, every third mirrored and every fourth tinted: one run of more than
+    // `MIN_ARRAY` regions, so a separate render thread records it as a triangle array.
+    for i in 0..20 {
+        let mut p = Placement::frame(v(60.0 + 60.0 * i as f32, 670.0)).rotated(Rotation::Free(0.1 + 0.33 * i as f32));
+        if i % 3 == 2 {
+            p = p.mirrored();
+        }
+        if i % 4 == 3 {
+            p = p.modulated(tint);
+        }
+        grid.push((0, p));
+    }
     grid
 }
 
@@ -554,6 +573,14 @@ impl Demo {
                     self.attach(EXPLOSION, k);
                 }
             }
+            Mode::Volley(_) => {
+                self.phase = "ramp";
+                for e in 1..EFFECTS.len() {
+                    for k in 0..VOLLEY_LOOKS {
+                        self.attach(e, k);
+                    }
+                }
+            }
             Mode::Placements => {
                 self.phase = "placements";
                 let set = self.set.expect("target set");
@@ -638,6 +665,19 @@ impl Demo {
                 let churn = self.args.as_ref().expect("args").churn;
                 let hold = churn.map_or(10.0, |pool| (2.0 * pool as f64 * CHURN_STEP).max(10.0));
                 self.phase == "storm" && self.time - self.phase_start >= hold
+            }
+            Mode::Volley(n) => {
+                let target = if self.phase == "ramp" {
+                    if elapsed >= VOLLEY_RAMP {
+                        self.phase = "volley";
+                        self.phase_start = self.time;
+                    }
+                    ((n as f64) * (elapsed / VOLLEY_RAMP).min(1.0)).round() as usize
+                } else {
+                    n
+                };
+                self.keep_live(target);
+                self.phase == "volley" && self.time - self.phase_start >= 10.0
             }
             Mode::Placements => {
                 let step = self.frame - self.args.as_ref().expect("args").hold;

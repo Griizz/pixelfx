@@ -3,10 +3,11 @@
 //! A target set is the game's four parent canvas items (Back, Base, Front, Light) with one library child under each.
 //! Every tick the children that held something are cleared, each live play queues its texture regions for the child
 //! of each layer it has a resident frame on, and at the end of the tick each child records them grouped by sheet set
-//! (spawn order within a set). Consecutive regions with one texture and one transform form a run, recorded after a
-//! transform for a free angle: under a separate render thread a run of 16 or more is one triangle array (two
-//! triangles per region, quarter turns and mirroring folded into the corners), otherwise one rect per region (folded
-//! into the destination rect). Nothing is created or freed per play.
+//! (spawn order within a set). Consecutive regions with one texture form a run, whatever their transforms. A run is
+//! one triangle array (two triangles per region, quarter turns, mirroring and free angles folded into the corners)
+//! under a separate render thread when it needs 16 or more rect calls, and under either thread model when 16 or more
+//! of its regions change the free-angle transform; otherwise one rect per region (quarter turns and mirroring folded
+//! into the destination rect, a free angle after a transform). Nothing is created or freed per play.
 //!
 //! The geometry (art-px rounding, rotation, mirror, strip tiling) is plain functions, testable without Godot.
 
@@ -261,46 +262,87 @@ pub(crate) fn quad(rect: Rect2, transpose: bool, src: Rect2) -> [(Vector2, Vecto
     })
 }
 
-/// Under a separate render thread, runs of fewer regions than this are recorded as rects, one call each: a triangle
-/// array costs Godot a vertex buffer per call, which outweighs a few rects (most runs are short on the Compatibility
-/// renderer's small sheet pages).
+/// Under a separate render thread, runs needing fewer rect calls than this (one per region, one more per transform
+/// change) are recorded as rects: a triangle array costs Godot a vertex buffer per call, which outweighs a few rects
+/// (most runs are short on the Compatibility renderer's small sheet pages). Under either thread model a run with at
+/// least this many free-angle transform changes is one triangle array: a rotated region costs two rect calls, more
+/// than its share of an array.
 const MIN_ARRAY: usize = 16;
 
 /// One region to record: its rect as Godot takes it (`rect_command`, or the local rect under a free angle's
-/// transform), its source in texels and its colour.
+/// transform), its source in texels, its colour, and the transform its rect is drawn under (identity unless a free
+/// angle).
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct Quad {
     rect: Rect2,
     transpose: bool,
     src: Rect2,
     modulate: Color,
+    transform: Transform2D,
 }
 
-/// The regions being gathered for one child: one texture under one transform, in order.
+/// The regions being gathered for one child: one texture, in order.
 struct Batch {
     texture: Rid,
-    transform: Transform2D,
     quads: Vec<Quad>,
     /// Whether every quad has the first one's colour.
     uniform: bool,
+    /// How many quads have another transform than the one before (the first: than identity), each a
+    /// `canvas_item_add_set_transform` when recorded as rects.
+    turns: usize,
+}
+
+impl Quad {
+    /// The quad drawing `dst` (local art px) under `t`, sampling `src`: a rect under identity when `rect_command`
+    /// folds `t` into one, else `dst` under `t`.
+    fn new(t: Transform2D, dst: Rect2, src: Rect2, modulate: Color) -> Quad {
+        match rect_command(t, dst) {
+            Some((rect, transpose)) => Quad { rect, transpose, src, modulate, transform: Transform2D::IDENTITY },
+            None => Quad { rect: dst, transpose: false, src, modulate, transform: t },
+        }
+    }
 }
 
 impl Batch {
     fn new() -> Batch {
-        Batch { texture: Rid::Invalid, transform: Transform2D::IDENTITY, quads: Vec::new(), uniform: true }
+        Batch { texture: Rid::Invalid, quads: Vec::new(), uniform: true, turns: 0 }
+    }
+
+    /// Whether the run is recorded as one triangle array: at least [`MIN_ARRAY`] turns, or at least `min_calls` rect
+    /// calls (regions and turns).
+    fn arrays(&self, min_calls: usize) -> bool {
+        self.turns >= MIN_ARRAY || self.quads.len() + self.turns >= min_calls
     }
 
     fn push(&mut self, q: Quad) {
         self.uniform &= self.quads.first().is_none_or(|f| f.modulate == q.modulate);
+        self.turns += usize::from(self.quads.last().map_or(Transform2D::IDENTITY, |p| p.transform) != q.transform);
         self.quads.push(q);
     }
+}
 
+/// `a × b + c` rounded once to f32, as a fused multiply-add: the product is exact in f64, so only the sum rounds twice
+/// (to f64, then f32), which differs from one rounding only when the f64 sum lies exactly halfway between two f32s.
+/// Cheaper than `f32::mul_add`, which is a libm call on the x86-64 baseline.
+fn fma(a: f32, b: f32, c: f32) -> f32 {
+    (f64::from(a) * f64::from(b) + f64::from(c)) as f32
+}
+
+/// `p` under `t` in the order Godot 4.7's RD canvas shader computes a rect corner under its item's transform, as the
+/// Vulkan driver here compiles it: `a·x + (b·y + origin)`, both fused. Exact for identity. With this order a free
+/// angle's corners in a triangle array match the rect path's on the GPU in all but rare bits (see `flush`).
+fn xform(t: Transform2D, p: Vector2) -> Vector2 {
+    Vector2::new(fma(t.a.x, p.x, fma(t.b.x, p.y, t.origin.x)), fma(t.a.y, p.x, fma(t.b.y, p.y, t.origin.y)))
+}
+
+impl Batch {
     /// The triangle array's points and UVs, six per region: two triangles in the corner order Godot's rects use
-    /// (0-1-2, 0-2-3). UVs are texels `u` encoded as `-1 - u`, which the children's shader turns into Godot's UVs.
+    /// (0-1-2, 0-2-3), each corner under the quad's transform (`xform`). UVs are texels `u` encoded as `-1 - u`, which
+    /// the children's shader turns into Godot's UVs.
     fn vertices(&self, points: &mut [Vector2], uvs: &mut [Vector2]) {
         let (points, uvs) = (points.as_chunks_mut::<6>().0, uvs.as_chunks_mut::<6>().0);
         for ((q, points), uvs) in self.quads.iter().zip(points).zip(uvs) {
-            let corners = quad(q.rect, q.transpose, q.src);
+            let corners = quad(q.rect, q.transpose, q.src).map(|(at, uv)| (xform(q.transform, at), uv));
             for (j, i) in [0, 1, 2, 0, 2, 3].into_iter().enumerate() {
                 points[j] = corners[i].0;
                 uvs[j] = Vector2::new(-1.0, -1.0) - corners[i].1;
@@ -311,6 +353,7 @@ impl Batch {
     fn clear(&mut self) {
         self.quads.clear();
         self.uniform = true;
+        self.turns = 0;
     }
 }
 
@@ -357,8 +400,9 @@ pub struct TargetSet {
     art_px: f32,
     /// The run `end` is gathering.
     batch: Batch,
-    /// The shortest run recorded as one triangle array: [`MIN_ARRAY`] under a separate render thread, else never.
-    min_array: usize,
+    /// The fewest rect calls a run takes to be recorded as one triangle array: [`MIN_ARRAY`] under a separate render
+    /// thread, else never (a run with [`MIN_ARRAY`] free-angle turns is one under both).
+    min_calls: usize,
 }
 
 impl TargetSet {
@@ -367,7 +411,8 @@ impl TargetSet {
     ///
     /// Under a separate render thread each RenderingServer call is copied into that thread's command queue, so a run
     /// of regions is one triangle array. When the main thread renders (Godot's `safe` model) calls run at once, and a
-    /// rect per region costs it less than building the array, so every region stays a rect.
+    /// rect per region costs it less than building the array, so a run stays rects unless its free angles would add
+    /// a transform call per region.
     pub fn new(parents: [Rid; 4], art_px: f32) -> TargetSet {
         let mut rs = RenderingServer::singleton();
         let items = parents.map(|parent| {
@@ -391,7 +436,7 @@ impl TargetSet {
             ranks: HashMap::new(),
             art_px,
             batch: Batch::new(),
-            min_array: if rs.is_on_render_thread() { usize::MAX } else { MIN_ARRAY },
+            min_calls: if rs.is_on_render_thread() { usize::MAX } else { MIN_ARRAY },
         }
     }
 
@@ -435,22 +480,25 @@ impl TargetSet {
         }
     }
 
-    /// Adds one region of child `l` to the run, first recording the run when the texture or transform changes.
+    /// Adds one region of child `l` to the run, first recording the run when the texture changes. A free angle's
+    /// region joins the run in local art px under its transform.
     fn queue(&mut self, l: usize, c: Cmd) {
-        let (rect, transpose, transform) = match rect_command(c.t, c.dst) {
-            Some((rect, transpose)) => (rect, transpose, Transform2D::IDENTITY),
-            None => (c.dst, false, c.t),
-        };
-        if self.batch.texture != c.texture || self.batch.transform != transform {
+        if self.batch.texture != c.texture {
             self.flush(l);
             self.batch.texture = c.texture;
-            self.batch.transform = transform;
         }
-        self.batch.push(Quad { rect, transpose, src: c.src, modulate: c.modulate });
+        self.batch.push(Quad::new(c.t, c.dst, c.src, c.modulate));
     }
 
-    /// Records the run on child `l`, after a transform when the child's last one differs: one triangle array, or one
-    /// rect per region for a run shorter than `min_array`. Both draw the same pixels.
+    /// Records the run on child `l`: one triangle array with free angles folded into the corners, or one rect per
+    /// region, each after a transform when the child's last one differs, for a run of fewer rect calls than
+    /// `min_calls` and fewer turns than [`MIN_ARRAY`].
+    ///
+    /// Both draw the same pixels for quarter turns and mirrors (bit-equal corners). For a free angle the GPU computes
+    /// a rect's corners and UVs itself, so an array's CPU corners (`xform`) and texel UVs can differ from them in the
+    /// last bit: a pixel whose centre lies within that rounding of a region's edge, or whose sample lies within it of
+    /// a texel boundary, can take the neighbouring texel or coverage (a few pixels per frame with 2,000 plays in the
+    /// demo's `--volley`, none in `--placements`).
     ///
     /// Neither samples outside its regions, without clamping: nearest filtering of whole-texel rects stays inside them.
     /// (A rect's `clip_uv`, on by default, would clamp to the source rect as Godot 4.7 passes it to the fragment
@@ -461,13 +509,14 @@ impl TargetSet {
             return;
         }
         let item = self.items[l];
+        let current = &mut self.transforms[l];
         let mut rs = RenderingServer::singleton();
-        if self.transforms[l] != b.transform {
-            rs.canvas_item_add_set_transform(item, b.transform);
-            self.transforms[l] = b.transform;
-        }
-        if b.quads.len() < self.min_array {
+        if !b.arrays(self.min_calls) {
             for q in &b.quads {
+                if *current != q.transform {
+                    rs.canvas_item_add_set_transform(item, q.transform);
+                    *current = q.transform;
+                }
                 rs.canvas_item_add_texture_rect_region_ex(item, q.rect, b.texture, q.src)
                     .modulate(q.modulate)
                     .transpose(q.transpose)
@@ -475,6 +524,10 @@ impl TargetSet {
                     .done();
             }
         } else {
+            if *current != Transform2D::IDENTITY {
+                rs.canvas_item_add_set_transform(item, Transform2D::IDENTITY);
+                *current = Transform2D::IDENTITY;
+            }
             let n = 6 * b.quads.len();
             let (mut points, mut uvs) = (PackedVector2Array::new(), PackedVector2Array::new());
             points.resize(n);
@@ -729,7 +782,13 @@ mod tests {
     #[test]
     fn a_batch_tiles_each_region_with_two_triangles_and_shares_a_colour_only_when_all_have_it() {
         let src = Rect2::from_components(5.0, 6.0, 2.0, 1.0);
-        let q = Quad { rect: Rect2::from_components(10.0, 20.0, -4.0, 2.0), transpose: true, src, modulate: Color::WHITE };
+        let q = Quad {
+            rect: Rect2::from_components(10.0, 20.0, -4.0, 2.0),
+            transpose: true,
+            src,
+            modulate: Color::WHITE,
+            transform: Transform2D::IDENTITY,
+        };
         let mut b = Batch::new();
         b.push(q);
         b.push(Quad { rect: Rect2::from_components(0.0, 0.0, 2.0, 1.0), transpose: false, ..q });
@@ -750,6 +809,81 @@ mod tests {
         b.clear();
         b.push(Quad { modulate: Color::RED, ..q });
         assert!(b.uniform, "a cleared batch starts over");
+    }
+
+    /// `n` frames of `SRC` at free angles (every third mirrored), art px 2: each region with its play's transform.
+    fn free_frames(n: usize) -> Vec<(Transform2D, Rect2, Rect2)> {
+        (0..n)
+            .flat_map(|i| {
+                let at = v(300.0 + 7.3 * i as f32, 200.0 - 3.1 * i as f32);
+                let mut p = Placement::frame(at).rotated(Rotation::Free(0.1 + 0.37 * i as f32));
+                if i % 3 == 0 {
+                    p = p.mirrored();
+                }
+                let (t, regions) = commands(SRC, whole(8, 5), &p, 2.0).unwrap();
+                regions.map(move |(dst, src)| (t, dst, src)).collect::<Vec<_>>()
+            })
+            .collect()
+    }
+
+    fn batch_of(regions: &[(Transform2D, Rect2, Rect2)]) -> Batch {
+        let mut b = Batch::new();
+        for &(t, dst, src) in regions {
+            b.push(Quad::new(t, dst, src, Color::WHITE));
+        }
+        b
+    }
+
+    #[test]
+    fn free_angle_regions_of_one_texture_form_one_triangle_array_at_their_rotated_corners() {
+        let regions = free_frames(40);
+        let b = batch_of(&regions);
+        assert_eq!(b.turns, 40);
+        assert!(b.arrays(usize::MAX), "one array when the main thread renders");
+        assert!(b.arrays(MIN_ARRAY), "one array under a separate render thread");
+        let n = 6 * regions.len();
+        let (mut points, mut uvs) = (vec![Vector2::ZERO; n], vec![Vector2::ZERO; n]);
+        b.vertices(&mut points, &mut uvs);
+        for (k, &(t, dst, src)) in regions.iter().enumerate() {
+            let p = &points[6 * k..6 * k + 6];
+            let texels: Vec<Vector2> = uvs[6 * k..6 * k + 6].iter().map(|&uv| v(-1.0, -1.0) - uv).collect();
+            // Each corner is where the play's transform puts the local point that samples the corner's texel.
+            for (at, texel) in p.iter().zip(&texels) {
+                let local = dst.position + (*texel - src.position) / src.size * dst.size;
+                assert!((*at - apply(t, local)).length() < 1e-3, "region {k}: {at} for texel {texel}");
+            }
+            let mut corners = [0, 1, 2, 5].map(|j| (texels[j].x as i32, texels[j].y as i32));
+            corners.sort();
+            assert_eq!(corners, [(40, 8), (40, 18), (56, 8), (56, 18)], "region {k}: each source corner once");
+            // Triangles 0-1-2 and 0-2-3 share the diagonal and tile the rotated region (2 × 2 art px squared).
+            assert_eq!((p[0], p[2]), (p[3], p[4]));
+            let (a, c) = (area(p[0], p[1], p[2]), area(p[3], p[4], p[5]));
+            assert_eq!(a.signum(), c.signum(), "region {k}: triangles fold");
+            assert!((a.abs() + c.abs() - 2.0 * 4.0 * 16.0 * 10.0).abs() < 0.05, "region {k}: area {}", a.abs() + c.abs());
+        }
+    }
+
+    #[test]
+    fn a_run_is_an_array_once_rects_would_cost_a_transform_per_region() {
+        // Under a separate render thread: at least 16 rect calls, a free angle's transform counting as one.
+        assert!(!batch_of(&free_frames(7)).arrays(MIN_ARRAY));
+        assert!(batch_of(&free_frames(8)).arrays(MIN_ARRAY));
+        // When the main thread renders: 16 turns, as rects stay cheaper below that.
+        assert!(!batch_of(&free_frames(15)).arrays(usize::MAX));
+        assert!(batch_of(&free_frames(16)).arrays(usize::MAX));
+        // A free-angle strip's regions share one transform; going back to a rect's identity is a turn.
+        let strip = Placement::strip(v(0.0, 0.0), v(300.0, 40.0));
+        let (t, regions) = commands(SRC, whole(0, 5), &strip, 1.0).unwrap();
+        let mut b = Batch::new();
+        for (dst, src) in regions {
+            b.push(Quad::new(t, dst, src, Color::WHITE));
+        }
+        assert_eq!((b.quads.len(), b.turns), (19, 1));
+        let (dst, src) = (Rect2::from_components(0.0, 0.0, 16.0, 10.0), Rect2::from_components(40.0, 8.0, 16.0, 10.0));
+        b.push(Quad::new(transform(v(5.0, 5.0), Rotation::Quarter(1), false, false, 1.0), dst, src, Color::WHITE));
+        b.push(Quad::new(transform(v(9.0, 5.0), Rotation::Quarter(0), true, false, 1.0), dst, src, Color::WHITE));
+        assert_eq!(b.turns, 2);
+        assert!(!b.arrays(usize::MAX));
     }
 
     #[test]
