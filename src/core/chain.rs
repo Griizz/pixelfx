@@ -249,6 +249,39 @@ mod tests {
     fn at(fx: &'static Effect, opts: &[(&str, Json)], secs: f64) -> FxInstance {
         at_y(fx, opts, secs, 0.0)
     }
+    fn dithered(p: &mut Painter<'_>, _t: f64, _o: &Opts) {
+        p.circle(0.0, 0.0, 6.0, A, 0.4);
+    }
+    static DITHERED: Effect = leaf(Some(dithered), 2.0);
+    static CUED_DITHER: Effect = mover(|o| chain(vec![Cue::new(&DITHERED).x(3.0).y(1.0)], o));
+
+    #[test]
+    fn a_cues_dither_counts_from_the_cues_own_origin() {
+        // the cue sits 3 px right and 1 down of the move: its dither is the lone effect's, moved, not the move's
+        let lit = |fx: &'static Effect, x: f64| {
+            let mut o = Opts::new();
+            o.set("x", x).set("y", 16.0);
+            let mut f = create_split_frame(W, 32, 0, 0);
+            let mut inst = create_fx(fx, &o);
+            inst.update(DT);
+            inst.draw(&mut f, None);
+            f.pixels(Layer::Base).iter().enumerate().filter(|(_, &c)| c != 0).map(|(i, &c)| (i % W, i / W, c)).collect::<Vec<_>>()
+        };
+        let lone = |x: f64, y: f64| {
+            let mut o = Opts::new();
+            o.set("x", x).set("y", y);
+            let mut f = create_split_frame(W, 32, 0, 0);
+            create_fx(&DITHERED, &o).draw(&mut f, None);
+            f.pixels(Layer::Base).iter().enumerate().filter(|(_, &c)| c != 0).map(|(i, &c)| (i % W, i / W, c)).collect::<Vec<_>>()
+        };
+        let base = lone(ORIGIN + 3.0, 17.0);
+        assert!(!base.is_empty());
+        for dx in 0..3 {
+            let want: Vec<_> = base.iter().map(|&(x, y, c)| (x + dx, y, c)).collect();
+            assert_eq!(lit(&CUED_DITHER, ORIGIN + dx as f64), want, "move shifted by {dx}");
+        }
+    }
+
     /// Every lit pixel of a move whose origin is on row 4 of a frame 9 rows high, as (x, y, colour), row by row.
     fn cells(fx: &'static Effect, opts: &[(&str, Json)], secs: f64) -> Vec<(usize, usize, u32)> {
         let mut f = create_split_frame(W, 9, 0, 0);

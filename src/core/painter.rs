@@ -161,10 +161,10 @@ fn lit_finite(d: u32, c: u32, k: f64) -> u32 {
     0xff00_0000 | (ch(16) << 16) | (ch(8) << 8) | ch(0)
 }
 
-/// The dither threshold of screen pixel (sx, sy) (JS: `BAYER[((sy & 3) << 2) | (sx & 3)]`).
+/// The dither threshold of the cell (cx, cy) counted from the dither phase (the effect's origin cell).
 #[inline]
-fn bayer(sx: i64, sy: i64) -> f64 {
-    BAYER[(((sy & 3) << 2) | (sx & 3)) as usize]
+fn bayer(cx: i64, cy: i64) -> f64 {
+    BAYER[(((cy & 3) << 2) | (cx & 3)) as usize]
 }
 
 /// Cut `lo..=hi` down to its first and last columns where `inside` holds; None when it holds nowhere. When every
@@ -366,6 +366,19 @@ impl<'a> Painter<'a> {
         self.sn = js::sin(angle);
         self
     }
+    /// The cell of the effect's origin (the placement, floored): the ordered dither counts its pixels from it, so a
+    /// dithered drawing keeps its pattern wherever the origin sits in the frame. A painter nobody placed has it at
+    /// the frame's (0, 0). Each instance draws with a painter of its own, so every one dithers from its own origin.
+    #[inline]
+    fn phase(&self) -> (i64, i64) {
+        (self.tx.floor() as i64, self.ty.floor() as i64)
+    }
+    /// The dither threshold of screen pixel (sx, sy), counted from the effect's origin cell.
+    #[inline]
+    fn threshold(&self, sx: i64, sy: i64) -> f64 {
+        let (px, py) = self.phase();
+        bayer(sx.wrapping_sub(px), sy.wrapping_sub(py))
+    }
     /// Paint what follows on `layer`, until the next `on`. Glow and light go to the light whatever the layer.
     /// Does nothing in a frame that isn't split.
     pub fn on(&mut self, layer: Layer) -> &mut Self {
@@ -453,7 +466,7 @@ impl<'a> Painter<'a> {
             return;
         }
         let a = a * self.fade;
-        if a < 1.0 && a <= BAYER[(((js::i32(sy) & 3) << 2) | (js::i32(sx) & 3)) as usize] {
+        if a < 1.0 && a <= self.threshold(js::i32(sx) as i64, js::i32(sy) as i64) {
             return;
         }
         if let Some((i, x, y)) = self.write_index(sx, sy) {
@@ -569,8 +582,9 @@ impl<'a> Painter<'a> {
             return;
         }
         let (mut lo, mut hi) = (i64::MAX, i64::MIN);
+        let (px, py) = (self.tx.floor() as i64, self.ty.floor() as i64);
         for (sx, d) in (r.x0..=r.x1).zip(buf) {
-            if a > bayer(sx, r.sy) {
+            if a > bayer(sx.wrapping_sub(px), r.sy.wrapping_sub(py)) {
                 *d = c;
                 lo = lo.min(sx);
                 hi = sx;
@@ -778,7 +792,7 @@ impl<'a> Painter<'a> {
         let mut err = dx + dy;
         loop {
             let (x, y) = (sx - ox, sy - oy);
-            if (!(a < 1.0) || a > bayer(sx, sy)) && x >= 0 && y >= 0 && x < w && y < h && self.clip_ok(sx, sy) {
+            if (!(a < 1.0) || a > self.threshold(sx, sy)) && x >= 0 && y >= 0 && x < w && y < h && self.clip_ok(sx, sy) {
                 self.frame.color[(y * w + x) as usize] = c;
                 self.frame.mark_color(x as i32, y as i32, x as i32, y as i32);
             }
@@ -1785,6 +1799,81 @@ mod tests {
             }
         }
         assert_eq!(art(&f, Layer::Base), pic(&[".#.#", "#.#.", ".#.#", "#.#."]));
+    }
+
+    /// A dithered drawing from each primitive that dithers, around local (0, 0): per pixel, row spans (constant
+    /// colour and alpha) and the shape loops.
+    fn dithered_prims() -> Vec<(&'static str, Draw)> {
+        draws! {
+            "dot" => |p| for i in 0..12 { p.dot(f64::from(i), f64::from(i % 5), RED, 0.4) },
+            "beam" => |p| p.beam(-8.0, -3.0, 8.0, 4.0, 4.0, RED, 0.4),
+            "ellipse" => |p| p.ellipse(0.0, 0.0, 8.0, 5.0, RED, 0.4),
+            "arc" => |p| p.arc(0.0, 0.0, 8.0, 3.0, 0.5, 4.0, RED, 0.4),
+            "circle (fast)" => |p| p.circle(0.0, 0.0, 8.0, RED, 0.4),
+            "circle (per pixel)" => |p| p.circle(0.0, 0.0, 8.0, |_: f64, _: f64| RED, |_: f64, _: f64| 0.4),
+            "ring (per pixel)" => |p| p.ring(0.0, 0.0, 8.0, 3.0, |_: f64, _: f64| RED, |_: f64, _: f64| 0.4),
+            "ring (fast)" => |p| p.ring(0.0, 0.0, 8.0, 3.0, RED, 0.4),
+            "line (fast)" => |p| p.line(-9.0, -7.0, 8.0, 6.0, RED, 0.4),
+            "line (per pixel)" => |p| p.line(-9.0, -7.0, 8.0, 6.0, |_: f64| RED, |_: f64| 0.4),
+            "polyline" => |p| p.polyline(&[[-8.0, -8.0], [8.0, -6.0], [7.0, 8.0]], RED, 0.4),
+            "rect" => |p| p.rect(-6.0, -5.0, 12.0, 9.0, RED, 0.4),
+            "poly (fast)" => |p| p.poly(&[[-8.0, -7.0], [8.0, -5.0], [1.0, 8.0]], RED, 0.4),
+            "tri" => |p| p.tri(-8.0, -7.0, 8.0, -5.0, 1.0, 8.0, RED, 0.4),
+            "shade" => |p| p.shade(-6.0, -6.0, 6.0, 6.0, |_, _, o| {
+                o.c = RED;
+                o.a = 0.4;
+                0
+            }),
+            "text" => |p| p.text("HI", -5.0, -3.0, RED, &TextOpts { a: 0.4, shadow: Some(BLUE), ..TextOpts::default() }),
+            "mask" => |p| p.mask(&Mask { w: 8, h: 8, data: vec![1; 64] }, -4.0, -4.0, RED, 0.4),
+        }
+    }
+
+    /// What `draw` paints into a 48 x 48 frame with the effect's origin at (x, y).
+    fn dithered_at(draw: Draw, x: f64, y: f64) -> Frame {
+        paint(48, 48, |p| {
+            p.place(x, y, false, 0.0);
+            draw(p);
+        })
+    }
+
+    /// The lit pixels of a frame as (x, y, colour).
+    fn lit(f: &Frame) -> Vec<(i64, i64, u32)> {
+        (0..f.w * f.h).filter(|&i| f.color[i] != 0).map(|i| ((i % f.w) as i64, (i / f.w) as i64, f.color[i])).collect()
+    }
+
+    #[test]
+    fn a_dithered_drawing_translates_exactly_when_its_origin_moves_whatever_the_offset_mod_4() {
+        for (name, draw) in dithered_prims() {
+            let (x, y) = (20.25, 21.75);
+            let base = lit(&dithered_at(draw, x, y));
+            // the same drawing at full alpha: the dither must have thinned it
+            let solid = lit(&paint(48, 48, |p| {
+                p.place(x, y, false, 0.0);
+                p.fade = 10.0;
+                draw(p);
+            }));
+            assert!(!base.is_empty() && base.len() < solid.len(), "{name}: the test drawing is not dithered ({} of {})", base.len(), solid.len());
+            for (dx, dy) in [(1, 0), (0, 1), (2, 3), (3, 1), (5, 2), (6, 7), (4, 8), (7, 5)] {
+                let moved = lit(&dithered_at(draw, x + f64::from(dx), y + f64::from(dy)));
+                // `lit` lists row by row, which a shift by whole cells keeps
+                let want: Vec<_> = base.iter().map(|&(px, py, c)| (px + i64::from(dx), py + i64::from(dy), c)).collect();
+                assert_eq!(moved, want, "{name}: origin moved by ({dx}, {dy})");
+            }
+        }
+    }
+
+    #[test]
+    fn the_dither_counts_from_the_floored_origin_cell_where_the_threshold_is_lowest() {
+        // `put` stays in screen space; the origin cell passes any alpha above 0, its right neighbour does not
+        for (x, y) in [(0.0, 0.0), (5.0, 3.0), (6.0, 9.0), (7.75, 7.5), (13.0, 2.25)] {
+            let f = paint(16, 16, |p| {
+                p.place(x, y, false, 0.0);
+                p.put(x.floor(), y.floor(), RED, 0.05);
+                p.put(x.floor() + 1.0, y.floor(), RED, 0.05);
+            });
+            assert_eq!(lit(&f), vec![(x.floor() as i64, y.floor() as i64, RED)], "origin ({x}, {y})");
+        }
     }
 
     #[test]

@@ -1135,6 +1135,55 @@ mod tests {
         assert_eq!(draw(&q), "........\n........\n..#.....\n........");
     }
 
+    fn dithered(p: &mut Painter<'_>, _t: f64, _o: &Opts) {
+        p.circle(0.0, 0.0, 7.0, RED, 0.4);
+        p.line(-9.0, 8.0, 9.0, 3.0, GREEN, 0.6);
+    }
+    static DITHERED: Effect = Effect { meta: Meta { name: "dithered", ..Meta::DEFAULT }, draw: Some(dithered), ..Effect::EMPTY };
+
+    /// The effect drawn at (x, y) onto `f`.
+    fn draw_dithered_at(f: &mut Frame, x: f64, y: f64) {
+        let mut o = Opts::new();
+        o.set("x", x).set("y", y);
+        create_fx(&DITHERED, &o).draw(f, None);
+    }
+    fn lit_cells(f: &Frame) -> Vec<(i64, i64, u32)> {
+        (0..f.w * f.h).filter(|&i| f.color[i] != 0).map(|i| ((i % f.w) as i64, (i / f.w) as i64, f.color[i])).collect()
+    }
+
+    #[test]
+    fn moving_an_effects_origin_translates_its_dithered_pixels_exactly() {
+        let at = |x: f64, y: f64| {
+            let mut f = create_frame(64, 48, 0, 0);
+            draw_dithered_at(&mut f, x, y);
+            lit_cells(&f)
+        };
+        let base = at(24.0, 20.0);
+        assert!(base.iter().any(|c| c.2 == RED) && base.iter().any(|c| c.2 == GREEN));
+        for (dx, dy) in [(1, 0), (0, 3), (2, 1), (3, 7), (5, 6), (4, 4)] {
+            let want: Vec<_> = base.iter().map(|&(x, y, c)| (x + dx, y + dy, c)).collect();
+            assert_eq!(at(24.0 + dx as f64, 20.0 + dy as f64), want, "moved by ({dx}, {dy})");
+        }
+    }
+
+    #[test]
+    fn each_instance_in_one_frame_dithers_from_its_own_origin() {
+        // b is not a multiple of 4 away from a, so its pattern is a's moved, which the frame's phase would break
+        let (a, b) = ((20.0, 20.0), (61.0, 23.0));
+        let mut alone = create_frame(96, 48, 0, 0);
+        draw_dithered_at(&mut alone, a.0, a.1);
+        let mut want = lit_cells(&alone);
+        want.extend(lit_cells(&alone).iter().map(|&(x, y, c)| (x + 41, y + 3, c)));
+        want.sort_by_key(|&(x, y, _)| (y, x));
+        for order in [[a, b], [b, a]] {
+            let mut f = create_frame(96, 48, 0, 0);
+            for at in order {
+                draw_dithered_at(&mut f, at.0, at.1);
+            }
+            assert_eq!(lit_cells(&f), want, "drawn in the order {order:?}");
+        }
+    }
+
     #[test]
     fn the_light_option_scales_the_light_an_effect_adds() {
         let lit = |o: &Opts| {
