@@ -508,4 +508,93 @@ mod tests {
         f.light[1] = 0x0000_0001;
         assert!(holds(&f, Layer::Light));
     }
+
+    /// Colour drawn Front first, then Back and Base over the same pixels, half transparent; light on the left edge,
+    /// in the fade, and mid-canvas; all of it moving with t.
+    fn stack(p: &mut Painter<'_>, t: f64, _o: &Opts) {
+        let x = (t * 4.0).round();
+        p.on(Layer::Front);
+        p.px(x, 2.0, 0x80ff_0000);
+        p.px(x, 3.0, 0x80ff_0000);
+        p.on(Layer::Back);
+        p.px(x, 2.0, 0x8000_ff00);
+        p.on(Layer::Base);
+        p.px(x + 1.0, 3.0, 0x8000_00ff);
+        p.light(0.0, x, LIGHT, 1.0);
+        p.light(4.0, x, LIGHT, 0.5);
+        p.light(10.0, 10.0, LIGHT, 1.0);
+    }
+    static STACK: Effect = Effect {
+        meta: Meta { name: "stack", size: [20.0, 20.0], origin: [0.0, 0.0], duration: 1.0, ..Meta::DEFAULT },
+        draw: Some(stack),
+        ..Effect::EMPTY
+    };
+
+    /// What the engine promises of a split bake against the same instance drawn flat: the same pixels covered, the
+    /// same light, and the same edge fade on the light (colours may differ where layers overlap: layer order against
+    /// draw order).
+    #[test]
+    fn the_layers_of_a_frame_cover_what_the_flat_frame_covers_and_hold_its_light() {
+        for fade_margin in [None, Some(2)] {
+            let o = opts(Some(4.0), fade_margin);
+            let mut bake = Bake::new(&STACK, &o);
+            let mut inst = instance(&STACK, &o);
+            let m = fade_margin.unwrap_or(0) as i32;
+            let (w, h) = bake.size();
+            let mut flat = create_frame(w, h, -m, -m);
+            let mut i = 0;
+            while bake.step() {
+                if i > 0 {
+                    inst.update(1.0 / bake.fps());
+                }
+                clear_frame(&mut flat);
+                inst.draw(&mut flat, None);
+                if bake.fade() {
+                    edge_fade(&mut flat, 8);
+                }
+                let b = bake.frame();
+                assert!(b.light == flat.light, "margin {fade_margin:?} frame {i}: light differs");
+                let mut covered = 0;
+                for (k, &c) in flat.color.iter().enumerate() {
+                    let layered = Layer::COLORS.iter().any(|&l| b.pixels(l)[k] >> 24 != 0);
+                    assert_eq!(c >> 24 != 0, layered, "margin {fade_margin:?} frame {i}: pixel {k}");
+                    covered += layered as usize;
+                }
+                assert!(covered >= 2 && drawn(b).len() == 4, "the test effect draws on every layer");
+                i += 1;
+            }
+            assert_eq!(i, 5);
+        }
+    }
+
+    /// Bakes run on their own threads (the baker's workers), each owning its instance: interleaved bakes of one
+    /// effect, one thread each, come out as bakes run alone.
+    #[test]
+    fn bakes_of_one_effect_are_independent_and_move_between_threads() {
+        fn is_send<T: Send>() {}
+        is_send::<Bake>();
+        let opts = RenderOpts { fps: Some(7.0), ..RenderOpts::default() };
+        let alone: Vec<Frame> = {
+            let mut b = Bake::new(&DRIFT, &opts);
+            (0..b.frames()).map(|i| b.frame_at(i).clone()).collect()
+        };
+        let halves: Vec<Vec<(usize, Frame)>> = std::thread::scope(|s| {
+            let (opts, n) = (&opts, alone.len());
+            let jobs: Vec<_> = (0..2)
+                .map(|k| {
+                    s.spawn(move || {
+                        let mut b = Bake::new(&DRIFT, opts);
+                        (k..n).step_by(2).map(|i| (i, b.frame_at(i).clone())).collect()
+                    })
+                })
+                .collect();
+            jobs.into_iter().map(|j| j.join().unwrap()).collect()
+        });
+        for (i, f) in halves.iter().flatten() {
+            for l in Layer::ALL {
+                assert!(f.pixels(l) == alone[*i].pixels(l), "frame {i} {}", l.name());
+            }
+        }
+        assert_eq!(halves.iter().map(Vec::len).sum::<usize>(), alone.len());
+    }
 }

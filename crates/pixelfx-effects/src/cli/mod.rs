@@ -11,12 +11,13 @@ pub mod montage;
 pub mod new;
 pub mod png;
 pub mod render;
+pub mod review;
 pub mod serve;
 pub mod sheets;
 
 use std::io::Write;
 
-const USAGE: &str = "usage: pixelfx <render|check|act|list|compare|sheets|index|new|montage|serve|build-gallery> [args...]";
+const USAGE: &str = "usage: pixelfx <render|check|act|list|compare|sheets|index|new|montage|review|serve|build-gallery> [args...]";
 
 /// Run `pixelfx <tool> <args...>`; returns the exit code. A panic is the JS tools' uncaught exception: its
 /// message goes to stderr and the exit code is 1.
@@ -38,6 +39,7 @@ pub fn main(args: &[String]) -> i32 {
         "index" => index::run,
         "new" => new::run,
         "montage" => montage::run,
+        "review" => review::run,
         "serve" => serve::run,
         "build-gallery" => build_gallery::run,
         _ => {
