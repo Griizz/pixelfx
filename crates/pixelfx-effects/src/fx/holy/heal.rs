@@ -15,8 +15,18 @@ pub static EFFECT: Effect = Effect {
         fps: 30.0,
         bg: "ground",
         actor: 2,
-        options: r##"{ "palette": ["#3d2027", "#7d3f35", "#c97a4a", "#f2b46a", "#ffd994", "#fff0cf", "#fffaf2", "#ffffff"], "seed": 2 }"##,
+        options: r##"{ "palette": ["#3d2027", "#7d3f35", "#c97a4a", "#f2b46a", "#ffd994", "#fff0cf", "#fffaf2", "#ffffff"], "petals": 8, "petal_length": 9, "petal_height": 1, "hoop": 16, "sparkles": 0.45, "hearts": 8, "drain": 0.68, "seed": 2 }"##,
         layers: &[Layer::Back, Layer::Base, Layer::Light],
+        controls: &[
+            Control { key: "petals", label: "Petals", group: "Petals", help: "Petals of light that bloom under the feet (each also sends up a mote).", kind: ControlKind::Count { min: 3, max: 8 } },
+            Control { key: "petal_length", label: "Petal length", group: "Petals", help: "How far each petal reaches out.", kind: ControlKind::Num { min: 5.0, max: 13.0, step: 0.5 } },
+            Control { key: "petal_height", label: "Petal height", group: "Petals", help: "How high the petals stand.", kind: ControlKind::Num { min: 0.5, max: 1.5, step: 0.05 } },
+            Control { key: "hoop", label: "Hoop radius", group: "Hoop", help: "Radius of the hoop of light as it starts to rise.", kind: ControlKind::Num { min: 9.0, max: 24.0, step: 0.5 } },
+            Control { key: "sparkles", label: "Body sparkles", group: "Hoop", help: "How often the hoop leaves a sparkle on a row of the body.", kind: ControlKind::Num { min: 0.0, max: 1.0, step: 0.05 } },
+            Control { key: "drain", label: "Colour drain", group: "Hoop", help: "How far the body is drained of colour before the hoop restores it.", kind: ControlKind::Num { min: 0.0, max: 1.0, step: 0.02 } },
+            Control { key: "hearts", label: "Hearts", group: "Motes", help: "Motes that pop into tiny hearts and sparkles at the top.", kind: ControlKind::Count { min: 0, max: 16 } },
+            Control { key: "palette", label: "Palette", group: "Colour", help: "Colours from dark to bright.", kind: ControlKind::Palette },
+        ],
         ..Meta::DEFAULT
     },
     create: Some(create),
@@ -42,8 +52,6 @@ pub fn act() -> Act {
 }
 
 const SY: f64 = 0.3;
-const NP: usize = 8;
-const PR: f64 = 16.0;
 const LIFT0: f64 = 0.16;
 const LIFT1: f64 = 0.74;
 const TOPY: f64 = -43.0;
@@ -100,13 +108,18 @@ struct Heal {
     t: f64,
     burst: bool,
     last_row: f64,
+    pr: f64,
+    len: f64,
+    height: f64,
+    sparkle: f64,
+    drain: f64,
 }
 
 fn hoop_y(tt: f64) -> f64 {
     lerp(0.0, TOPY, ease::in_out_sine(seg(tt, LIFT0, LIFT1)))
 }
-fn hoop_r(tt: f64) -> f64 {
-    lerp(PR, 12.0, seg(tt, LIFT0, LIFT1))
+fn hoop_r(tt: f64, pr: f64) -> f64 {
+    lerp(pr, 12.0, seg(tt, LIFT0, LIFT1))
 }
 
 pub fn create(o: &Opts) -> Box<dyn Sim> {
@@ -120,23 +133,26 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
         rows.entry(y as i64).or_default().push(x);
     }
     // petals, each blooming on its own beat round the ring
-    let petals: Vec<Petal> = (0..NP).map(|k| Petal { a: (k as f64 / NP as f64) * TAU + 0.2, t0: 0.02 + ((k * 3) % NP) as f64 * 0.035, w: r.range(4.2, 5.2) }).collect();
+    let (np, pr) = (o.num("petals") as usize, o.num("hoop"));
+    let stride = if np % 3 == 0 { 1 } else { 3 };
+    let petals: Vec<Petal> = (0..np).map(|k| Petal { a: (k as f64 / np as f64) * TAU + 0.2, t0: 0.02 + ((k * stride) % np) as f64 * 0.035, w: r.range(4.2, 5.2) }).collect();
     // motes riding a spiral up round the body
     let mut motes = Vec::new();
     for (k, pe) in petals.iter().enumerate() {
         let v = r.range(46.0, 58.0);
         let life = r.range(0.75, 0.95);
-        motes.push(Mote { t0: 0.2 + k as f64 * 0.05, th0: pe.a, r0: PR * 0.9, y0: -1.0, w: 4.2 * if k % 2 != 0 { 1.0 } else { -1.0 }, v, life, kind: k % 2 != 0 });
+        motes.push(Mote { t0: 0.2 + k as f64 * 0.05, th0: pe.a, r0: pr * 0.9, y0: -1.0, w: 4.2 * if k % 2 != 0 { 1.0 } else { -1.0 }, v, life, kind: k % 2 != 0 });
     }
-    for k in 0..8 {
+    let hearts = o.num("hearts") as usize;
+    for k in 0..hearts {
         let t0 = LIFT1 + r.range(0.0, 0.06);
         let r0 = r.range(12.0, 18.0);
         let y0 = TOPY + r.range(-2.0, 4.0);
         let v = r.range(14.0, 34.0);
         let life = r.range(0.35, 0.6);
-        motes.push(Mote { t0, th0: (k as f64 / 8.0) * TAU, r0, y0, w: 3.6 * if k % 2 != 0 { 1.0 } else { -1.0 }, v, life, kind: (k + 1) % 2 != 0 });
+        motes.push(Mote { t0, th0: (k as f64 / hearts as f64) * TAU, r0, y0, w: 3.6 * if k % 2 != 0 { 1.0 } else { -1.0 }, v, life, kind: (k + 1) % 2 != 0 });
     }
-    Box::new(Heal { c, r, ps, lights, rows, petals, motes, t: 0.0, burst: false, last_row: 1.0 })
+    Box::new(Heal { c, r, ps, lights, rows, petals, motes, t: 0.0, burst: false, last_row: 1.0, pr, len: o.num("petal_length"), height: o.num("petal_height"), sparkle: o.num("sparkles"), drain: o.num("drain") })
 }
 
 impl Heal {
@@ -159,8 +175,8 @@ impl Heal {
         let ca = js::cos(g);
         let sa = js::sin(g);
         let rb = 6.0;
-        let rt = rb + 9.0 * js::min(1.2, b);
-        let h = (if !k.is_multiple_of(2) { 7.0 } else { 9.0 }) * b;
+        let rt = rb + self.len * js::min(1.2, b);
+        let h = (if !k.is_multiple_of(2) { 7.0 } else { 9.0 }) * b * self.height;
         let bx = ca * rb;
         let by = sa * rb * SY;
         let tx = ca * rt;
@@ -206,7 +222,7 @@ impl Heal {
             return;
         }
         let y = hoop_y(t);
-        let r = hoop_r(t) * if t > LIFT1 { 1.0 - (t - LIFT1) / 0.12 } else { 1.0 };
+        let r = hoop_r(t, self.pr) * if t > LIFT1 { 1.0 - (t - LIFT1) / 0.12 } else { 1.0 };
         let keep_back = |g: f64| js::sin(g) < 0.0;
         let keep_front = |g: f64| js::sin(g) >= 0.0;
         let keep: &dyn Fn(f64) -> bool = if back { &keep_back } else { &keep_front };
@@ -274,7 +290,7 @@ impl Sim for Heal {
             let mut y = self.last_row;
             while y > yy {
                 if let Some(xs) = self.rows.get(&(y as i64)) {
-                    if r.chance(0.45) {
+                    if r.chance(self.sparkle) {
                         let x = r.pick(xs) + r.range(-1.0, 1.0) * 2.0;
                         let vx = r.range(-4.0, 4.0);
                         let vy = -r.range(4.0, 12.0);
@@ -307,7 +323,7 @@ impl Sim for Heal {
             p.glow(0.0, -2.0, 30.0, self.c[4], 0.3 * pool);
         }
         p.on(Layer::Back);
-        for k in 0..NP {
+        for k in 0..self.petals.len() {
             self.petal(p, k, true);
         }
         self.hoop(p, true);
@@ -321,6 +337,7 @@ impl Sim for Heal {
         let a_ = o.actor().unwrap();
         // drained of colour above the hoop, restored below it with a warm glow at the line
         let drain = smooth(0.0, 0.08, t);
+        let dr = self.drain;
         if t < LIFT1 + 0.35 {
             let yy = if t < LIFT0 { 1.0 } else { hoop_y(t) };
             let done = t >= LIFT1;
@@ -331,7 +348,7 @@ impl Sim for Heal {
                     let d = y - yy;
                     if !done && d < -0.5 {
                         let l = luma(col) * 0.88;
-                        return mix(col, rgb(l * 236.0, l * 226.0, l * 222.0), 0.68 * drain);
+                        return mix(col, rgb(l * 236.0, l * 226.0, l * 222.0), dr * drain);
                     }
                     if !done && d < 1.0 {
                         return WHITE;
@@ -352,7 +369,7 @@ impl Sim for Heal {
                 p.glow(0.0, yy, 18.0, c[5], 0.35);
             }
         }
-        for k in 0..NP {
+        for k in 0..self.petals.len() {
             self.petal(p, k, false);
         }
         self.hoop(p, false);

@@ -1,6 +1,7 @@
 // The streaks falling in (a dim body, a bright head) follow Sprite Fusion's open-source rain
 // (https://www.spritefusion.com/pixel-art-vfx/rain), MIT License, Copyright (c) 2026 Hugo Duprez.
 use super::lib_::{bead, ring, RingOpts};
+use pixelfx::core::fx::Step;
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -16,8 +17,31 @@ pub static EFFECT: Effect = Effect {
         fps: 30.0,
         bg: "ground",
         // palette: WATER
-        options: r##"{ "palette": ["#0a1630", "#123063", "#1b5596", "#2a7fc4", "#45a9e3", "#86d3f5", "#cdf1ff", "#ffffff"], "seed": 9 }"##,
+        options: r##"{
+            "palette": ["#0a1630", "#123063", "#1b5596", "#2a7fc4", "#45a9e3", "#86d3f5", "#cdf1ff", "#ffffff"],
+            "drops": 8,
+            "crown": 1,
+            "fingers": 10,
+            "jet": 1,
+            "rings": 1,
+            "drizzle": 16,
+            "lamp": 34,
+            "lamp_glow": 1,
+            "seed": 9
+        }"##,
         layers: &[Layer::Back, Layer::Base, Layer::Light],
+        steps: &[("crown", Step::Num(0.05)), ("jet", Step::Num(0.05)), ("rings", Step::Num(0.05)), ("lamp_glow", Step::Num(0.1))],
+        controls: &[
+            Control { key: "drops", label: "Big drops", group: "Drops", help: "Big drops landing on the puddle each loop.", kind: ControlKind::Count { min: 1, max: 16 } },
+            Control { key: "crown", label: "Crown height", group: "Drops", help: "How high each drop's crown stands.", kind: ControlKind::Num { min: 0.5, max: 1.6, step: 0.05 } },
+            Control { key: "fingers", label: "Crown fingers", group: "Drops", help: "Fingers of water thrown up round each crown.", kind: ControlKind::Count { min: 4, max: 16 } },
+            Control { key: "jet", label: "Rebound jet", group: "Drops", help: "How high the jet springs up after the crown falls.", kind: ControlKind::Num { min: 0.0, max: 1.8, step: 0.05 } },
+            Control { key: "rings", label: "Ring reach", group: "Puddle", help: "How far the rings spread across the puddle.", kind: ControlKind::Num { min: 0.4, max: 1.4, step: 0.05 } },
+            Control { key: "drizzle", label: "Drizzle", group: "Puddle", help: "Fine rain dimpling the water.", kind: ControlKind::Count { min: 0, max: 40 } },
+            Control { key: "lamp", label: "Lamp position", group: "Lamp", help: "Where the lamp's reflection sits across the puddle.", kind: ControlKind::Num { min: -60.0, max: 60.0, step: 1.0 } },
+            Control { key: "lamp_glow", label: "Lamp glow", group: "Lamp", help: "Strength of the lamp's light on the water.", kind: ControlKind::Num { min: 0.0, max: 2.0, step: 0.1 } },
+            Control { key: "palette", label: "Water colours", group: "Puddle", help: "Ramp of the water, dark to bright.", kind: ControlKind::Palette },
+        ],
         ..Meta::DEFAULT
     },
     draw: Some(draw),
@@ -29,8 +53,6 @@ const D: f64 = 2.4;
 const SY: f64 = 0.3;
 const RX: f64 = 92.0;
 const G: f64 = 640.0;
-const N: usize = 8;
-const LAMP: f64 = 34.0;
 
 #[derive(Clone, Copy)]
 struct Drop {
@@ -43,14 +65,15 @@ struct Drop {
     i: usize,
 }
 // the big drops: where each lands on the puddle (x across, z into it), when, how tall its crown stands
-fn drops(s: f64) -> Vec<Drop> {
-    (0..N)
+fn drops(o: &Opts) -> Vec<Drop> {
+    let (s, n, ch, jj) = (o.num("seed"), o.num("drops") as usize, o.num("crown"), o.num("jet"));
+    (0..n)
         .map(|i| Drop {
             x: (rand!(i, s) - 0.5) * 120.0,
             z: (rand!(i, s + 1.0) - 0.5) * 50.0,
-            t0: ((i as f64 + 0.25 * rand!(i, s + 2.0)) / N as f64) * D,
-            h: 10.0 + 4.0 * rand!(i, s + 3.0),
-            j: 7.0 + 4.0 * rand!(i, s + 4.0),
+            t0: ((i as f64 + 0.25 * rand!(i, s + 2.0)) / n as f64) * D,
+            h: (10.0 + 4.0 * rand!(i, s + 3.0)) * ch,
+            j: (7.0 + 4.0 * rand!(i, s + 4.0)) * jj,
             spin: rand!(i, s + 5.0) * TAU,
             i,
         })
@@ -60,8 +83,8 @@ fn age_of(t: f64, t0: f64) -> f64 {
     (((t - t0) % D) + D) % D
 }
 // a ring's radius and strength at age a
-fn ring_r(a: f64) -> f64 {
-    3.0 + 34.0 * js::pow(a / 1.8, 0.7)
+fn ring_r(a: f64, rs: f64) -> f64 {
+    3.0 + 34.0 * rs * js::pow(a / 1.8, 0.7)
 }
 fn ring_k(a: f64) -> f64 {
     if a < 1.8 {
@@ -113,14 +136,14 @@ fn field(x: f64, z: f64, list: &[&Live]) -> f64 {
 
 pub fn draw_back(p: &mut Painter, t: f64, o: &Opts) {
     let c = fit(&o.ramp("palette"), 8);
-    let s = o.num("seed");
+    let (lamp, lg, rs) = (o.num("lamp"), o.num("lamp_glow"), o.num("rings"));
     let ry = RX * SY;
     let ph = t / D;
-    let list: Vec<Live> = drops(s)
+    let list: Vec<Live> = drops(o)
         .iter()
         .map(|q| (q, age_of(t, q.t0)))
         .filter(|&(_, a)| a < 1.8)
-        .map(|(q, a)| Live { x: q.x, z: q.z, a, r: ring_r(a), k: ring_k(a) })
+        .map(|(q, a)| Live { x: q.x, z: q.z, a, r: ring_r(a, rs), k: ring_k(a) })
         .collect();
     let mut yy = (-ry).floor();
     while yy < ry {
@@ -153,10 +176,10 @@ pub fn draw_back(p: &mut Painter, t: f64, o: &Opts) {
             } else if h < -0.4 {
                 p.blend(x, y, c[0], js::min(0.85, (-h - 0.4) * 1.8) * edge);
             }
-            if x < LAMP - 14.0 || x > LAMP + 14.0 {
+            if x < lamp - 14.0 || x > lamp + 14.0 {
                 continue;
             }
-            let lx = (x - LAMP - hx * 9.0 - js::sin(y * 0.8 + ph * TAU * 2.0) * 1.4).abs();
+            let lx = (x - lamp - hx * 9.0 - js::sin(y * 0.8 + ph * TAU * 2.0) * 1.4).abs();
             if lx < dash_w {
                 let k = (1.0 - lx / dash_w) * edge;
                 p.px(
@@ -170,7 +193,7 @@ pub fn draw_back(p: &mut Painter, t: f64, o: &Opts) {
                         c[5]
                     },
                 );
-                p.light(x, y, c[5], 0.2 * k);
+                p.light(x, y, c[5], 0.2 * k * lg);
             }
         }
         yy += 1.0;
@@ -180,25 +203,26 @@ pub fn draw_back(p: &mut Painter, t: f64, o: &Opts) {
         let xx = xi as f64;
         let x = xx + 0.5;
         let y = -js::max(0.0, 1.0 - js::pow(x / RX, 2.0)).sqrt() * ry;
-        p.px(xx, y + 0.5, if (x - LAMP).abs() < 10.0 { c[6] } else { c[3] });
+        p.px(xx, y + 0.5, if (x - lamp).abs() < 10.0 { c[6] } else { c[3] });
     }
     p.on(Layer::Base);
     // the back halves of the crowns, behind their own front walls
-    for q in drops(s) {
-        crown(p, &c, &q, age_of(t, q.t0), true);
+    let nf = o.num("fingers") as usize;
+    for q in drops(o) {
+        crown(p, &c, &q, age_of(t, q.t0), true, nf);
     }
 }
 
 // a crown: a ring of fingers thrown up round the drop's hole, a bead on each tip until they tear away
-fn crown(p: &mut Painter, c: &[u32], q: &Drop, a: f64, back: bool) {
+fn crown(p: &mut Painter, c: &[u32], q: &Drop, a: f64, back: bool, nf: usize) {
     let h = crown_h(a, q.h);
     if h < 1.0 {
         return;
     }
     let r0 = crown_r(a);
     let cy = q.z * SY;
-    for f in 0..10 {
-        let ang = q.spin + (f as f64 / 10.0) * TAU;
+    for f in 0..nf {
+        let ang = q.spin + (f as f64 / nf as f64) * TAU;
         let s = js::sin(ang);
         if (s < 0.0) != back {
             continue;
@@ -243,8 +267,8 @@ fn crown(p: &mut Painter, c: &[u32], q: &Drop, a: f64, back: bool) {
 
 pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
     let c = fit(&o.ramp("palette"), 8);
-    let s = o.num("seed");
-    for q in drops(s) {
+    let (s, nf, rs, lamp, lg) = (o.num("seed"), o.num("fingers") as usize, o.num("rings"), o.num("lamp"), o.num("lamp_glow"));
+    for q in drops(o) {
         let a = age_of(t, q.t0);
         let cy = q.z * SY;
         // falling in: a streak dropping into the frame just before it lands
@@ -259,12 +283,12 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
             p.px(q.x, cy, WHITE);
             p.glow(q.x, cy - 2.0, 12.0, c[5], 0.5 * (1.0 - a / 0.05));
         }
-        crown(p, &c, &q, a, false);
+        crown(p, &c, &q, a, false, nf);
         // beads torn off the crown's tips arc out and fall back, each with a fleck and a little ring
         if a > 0.16 && a < 0.8 {
             let mut f = 0;
-            while f < 10 {
-                let ang = q.spin + (f as f64 / 10.0) * TAU;
+            while f < nf {
+                let ang = q.spin + (f as f64 / nf as f64) * TAU;
                 let tip = crown_h(0.16, q.h) * (0.75 + 0.25 * rand!(q.i, f, 7));
                 let r0 = crown_r(0.16) + tip * 0.35;
                 let v = 22.0 + 18.0 * rand!(q.i, f, 8);
@@ -308,14 +332,14 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
         }
     }
     // the near halves of the main rings, crisp, so each splash has its own edge in the swell
-    for q in drops(s) {
+    for q in drops(o) {
         let a = age_of(t, q.t0);
         if a < 1.8 {
-            ring(p, q.x, q.z * SY, ring_r(a), SY, 0.75 * ring_k(a), &c, &RingOpts { n: 1.0, half: 1.0, hot: a < 0.1, seed: q.i as f64, wob: 0.5 + a, ..RingOpts::DEFAULT });
+            ring(p, q.x, q.z * SY, ring_r(a, rs), SY, 0.75 * ring_k(a), &c, &RingOpts { n: 1.0, half: 1.0, hot: a < 0.1, seed: q.i as f64, wob: 0.5 + a, ..RingOpts::DEFAULT });
         }
     }
     // finer rain dimpling the water, and a few streaks falling past
-    cycle(t, D, 16, s + 20.0, 0.5, |age, _, r, _| {
+    cycle(t, D, o.num("drizzle") as usize, s + 20.0, 0.5, |age, _, r, _| {
         let x = r.range(-80.0, 80.0);
         let z = r.range(-26.0, 26.0);
         let y = z * SY;
@@ -335,5 +359,5 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
         }
     });
     // the lamp's glow on the water
-    p.glow(LAMP, -6.0, 30.0, c[4], 0.16);
+    p.glow(lamp, -6.0, 30.0, c[4], 0.16 * lg);
 }

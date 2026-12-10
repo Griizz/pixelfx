@@ -19,8 +19,29 @@ pub static EFFECT: Effect = Effect {
             "palette": ["#4a1712", "#8a1f17", "#c9281f", "#f2561d", "#ff8a2a", "#ffc23d", "#ffe26b", "#fff3a6", "#ffffff"],
             "wood": ["#0e080a", "#24130f", "#3b2216", "#5a3520", "#8a5a34", "#b9884f"],
             "iron": ["#0d0b12", "#1e1b26", "#363242", "#5b5566", "#8a8396"],
+            "height": 20,
+            "spread": 4,
+            "puffs": 10,
+            "licks": 5,
+            "smoke": 7,
+            "wind": 2,
+            "embers": 7,
+            "glow": 1.25,
             "seed": 4
         }"##,
+        controls: &[
+            Control { key: "height", label: "Flame height", group: "Flames", help: "How tall the flame leaps off the wrap.", kind: ControlKind::Num { min: 8.0, max: 36.0, step: 1.0 } },
+            Control { key: "spread", label: "Flame width", group: "Flames", help: "How wide the flame spreads.", kind: ControlKind::Num { min: 2.0, max: 7.0, step: 0.5 } },
+            Control { key: "puffs", label: "Flame puffs", group: "Flames", help: "Burning puffs shed from the flame tips.", kind: ControlKind::Count { min: 0, max: 20 } },
+            Control { key: "licks", label: "Flame licks", group: "Flames", help: "Little tongues torn off the tips.", kind: ControlKind::Count { min: 0, max: 12 } },
+            Control { key: "smoke", label: "Smoke density", group: "Smoke", help: "How much smoke rises off the torch.", kind: ControlKind::Count { min: 0, max: 24 } },
+            Control { key: "wind", label: "Wind", group: "Smoke", help: "Sideways drift of the smoke.", kind: ControlKind::Num { min: -10.0, max: 10.0, step: 0.5 } },
+            Control { key: "embers", label: "Ember density", group: "Sparks", help: "Glowing embers drifting up.", kind: ControlKind::Count { min: 0, max: 24 } },
+            Control { key: "glow", label: "Glow strength", group: "Light", help: "Strength of the firelight on the wall.", kind: ControlKind::Num { min: 0.0, max: 2.5, step: 0.05 } },
+            Control { key: "palette", label: "Fire palette", group: "Colour", help: "Fire colours, dark to bright.", kind: ControlKind::Palette },
+            Control { key: "wood", label: "Wood palette", group: "Colour", help: "Colours of the handle and wrap, dark to bright.", kind: ControlKind::Palette },
+            Control { key: "iron", label: "Iron palette", group: "Colour", help: "Colours of the bracket, dark to bright.", kind: ControlKind::Palette },
+        ],
         layers: &[Layer::Base, Layer::Front, Layer::Light],
         ..Meta::DEFAULT
     },
@@ -143,20 +164,20 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
     handle(p, &w);
     ring(p, &i, &h, fl0);
     let mut mid = |p: &mut Painter, _fl: f64| wrap(p, &w, &i, &h, t);
-    let mut bo = BurnOpts::new(&h, D, NL, s, 20.0);
+    let mut bo = BurnOpts::new(&h, D, NL, s, o.num("height"));
     bo.x = 0.0;
     bo.y = BASE;
     bo.lean = 0.12;
-    bo.spread = 4.0;
-    bo.puffs = 10.0;
-    bo.licks = 5.0;
-    bo.smoke = 7.0;
+    bo.spread = o.num("spread");
+    bo.puffs = o.num("puffs");
+    bo.licks = o.num("licks");
+    bo.smoke = o.num("smoke");
     bo.smoke_size = 2.3;
     bo.smoke_life = [1.3, 2.1];
-    bo.embers = 7.0;
+    bo.embers = o.num("embers");
     bo.glow_r = 48.0;
-    bo.glow = 1.25;
-    bo.wind = 2.0;
+    bo.glow = o.num("glow");
+    bo.wind = o.num("wind");
     bo.mid = Some(&mut mid);
     burn(p, t, &TONGUES, bo);
 }

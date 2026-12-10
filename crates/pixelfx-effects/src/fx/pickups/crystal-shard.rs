@@ -19,7 +19,27 @@ pub static EFFECT: Effect = Effect {
         loop_: true,
         fps: 30.0,
         bg: "ground",
-        options: r##"{ "palette": ["#1a0a04", "#3e1606", "#702a08", "#a8480c", "#e07818", "#ffa838", "#ffd890", "#ffffff"], "seed": 8 }"##,
+        options: r##"{
+            "palette": ["#1a0a04", "#3e1606", "#702a08", "#a8480c", "#e07818", "#ffa838", "#ffd890", "#ffffff"],
+            "hover": 27,
+            "sway": 0.62,
+            "splinters": 3,
+            "orbit_w": 15,
+            "orbit_tilt": 3.8,
+            "embers": 7,
+            "glow": 0.22,
+            "seed": 8
+        }"##,
+        controls: &[
+            Control { key: "hover", label: "Hover height", group: "Shard", help: "How high the shard floats, in pixels.", kind: ControlKind::Num { min: 18.0, max: 32.0, step: 1.0 } },
+            Control { key: "sway", label: "Sway", group: "Shard", help: "How far the shard turns back and forth.", kind: ControlKind::Num { min: 0.0, max: 1.2, step: 0.01 } },
+            Control { key: "glow", label: "Halo", group: "Shard", help: "Strength of the ring of light round the shard.", kind: ControlKind::Num { min: 0.0, max: 0.5, step: 0.02 } },
+            Control { key: "splinters", label: "Splinters", group: "Splinters", help: "Splinters orbiting the shard.", kind: ControlKind::Count { min: 0, max: 6 } },
+            Control { key: "orbit_w", label: "Orbit width", group: "Splinters", help: "How wide the splinters' ring is, in pixels.", kind: ControlKind::Num { min: 8.0, max: 24.0, step: 1.0 } },
+            Control { key: "orbit_tilt", label: "Orbit tilt", group: "Splinters", help: "How steeply the splinters' ring tilts toward the viewer.", kind: ControlKind::Num { min: 1.0, max: 8.0, step: 0.1 } },
+            Control { key: "embers", label: "Break embers", group: "Break", help: "Embers thrown up where the pulse reaches the break.", kind: ControlKind::Count { min: 0, max: 14 } },
+            Control { key: "palette", label: "Amber colours", group: "Colour", help: "Amber ramp, dark to light.", kind: ControlKind::Palette },
+        ],
         layers: &[Layer::Back, Layer::Base, Layer::Light],
         ..Meta::DEFAULT
     },
@@ -31,9 +51,6 @@ pub static EFFECT: Effect = Effect {
 const HALF: f64 = 6.0;
 const TILT: f64 = 0.18;
 const LEAN: f64 = 0.2;
-const HOVER: f64 = 27.0;
-const RX: f64 = 15.0;
-const RY: f64 = 3.8;
 
 fn roll([x, y, z]: [f64; 3]) -> [f64; 3] {
     [x * js::cos(LEAN) - y * js::sin(LEAN), x * js::sin(LEAN) + y * js::cos(LEAN), z]
@@ -80,8 +97,8 @@ const CRACKS: [&[[f64; 3]]; 4] = [
     &[[-0.8, -5.0, 0.5], [-2.8, -3.0, 0.8]],
 ];
 
-fn pose(ph: f64) -> (f64, f64) {
-    (-HOVER - 1.8 * js::sin(ph * TAU), 0.3 + 0.62 * js::sin(ph * TAU))
+fn pose(ph: f64, o: &Opts) -> (f64, f64) {
+    (-o.num("hover") - 1.8 * js::sin(ph * TAU), 0.3 + o.num("sway") * js::sin(ph * TAU))
 }
 // a pulse of light climbing the cracks, twice a loop: where it is, from below the shard (-0.3) to past its top
 fn climb(ph: f64) -> f64 {
@@ -161,16 +178,18 @@ fn splinter(p: &mut Painter, c: &[u32], x: f64, y: f64, len: f64, a: f64, far: b
 }
 
 // the splinters on their tilted ring; back draws the far half, front the near half
-fn splinters(p: &mut Painter, c: &[u32], ph: f64, cy: f64, back: bool) {
-    for i in 0..3 {
+fn splinters(p: &mut Painter, c: &[u32], ph: f64, cy: f64, back: bool, o: &Opts) {
+    let n = o.num("splinters") as usize;
+    let (rx, ry) = (o.num("orbit_w"), o.num("orbit_tilt"));
+    for i in 0..n {
         let fi = i as f64;
-        let a = ph * TAU + (fi * TAU) / 3.0;
+        let a = ph * TAU + (fi * TAU) / n as f64;
         let s = js::sin(a);
         if (s < 0.0) != back {
             continue;
         }
-        let x = js::cos(a) * RX;
-        let y = cy + 1.0 + s * RY - js::cos(a) * 1.5;
+        let x = js::cos(a) * rx;
+        let y = cy + 1.0 + s * ry - js::cos(a) * 1.5;
         let near = (s + 1.0) / 2.0;
         splinter(p, c, x, y, 3.0 + 1.6 * near, a * 2.0 + fi * 1.7, back);
         p.glow(x, y, 6.0 + 3.0 * near, c[5], (if back { 0.18 } else { 0.32 }) * (0.6 + 0.4 * near));
@@ -183,18 +202,18 @@ fn splinters(p: &mut Painter, c: &[u32], ph: f64, cy: f64, back: bool) {
 pub fn draw_back(p: &mut Painter, t: f64, o: &Opts) {
     let c = fit(&o.ramp("palette"), 8);
     let ph = t / D;
-    let (y, _) = pose(ph);
+    let (y, _) = pose(ph, o);
     blob_shadow(p, 0.0, 6.0, 0.75, 0.0);
     pool(p, 0.0, 0.5, 20.0, 3.5, c[4], 0.3);
-    p.glow_ring(0.0, y, 7.0, 20.0, c[4], 0.22);
-    splinters(p, &c, ph, y, true);
+    p.glow_ring(0.0, y, 7.0, 20.0, c[4], o.num("glow"));
+    splinters(p, &c, ph, y, true, o);
 }
 
 pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
     let c = fit(&o.ramp("palette"), 8);
     let seed = o.num("seed");
     let ph = t / D;
-    let (y, spin) = pose(ph);
+    let (y, spin) = pose(ph, o);
     let s0 = climb(ph);
     let mut l = Offscreen::new(32, 52);
     draw_gem(&mut l, p, &SOLID, 0.0, y, spin, &c, &GemOpts { tilt: TILT, gain: 0.6, ..GemOpts::default() });
@@ -202,7 +221,7 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
     // lit from within, brighter while the pulse is inside it
     let inside = js::exp(-js::pow((s0 - 0.45) / 0.45, 2.0));
     p.glow(0.0, y, 10.0, c[5], 0.2 * inside);
-    splinters(p, &c, ph, y, false);
+    splinters(p, &c, ph, y, false, o);
     // when the pulse reaches the break it flares out of the sheared face and throws up embers
     let [fx, fy] = project([1.8, 8.4, 0.9], spin, y);
     let out = clamp01(1.0 - (s0 - 1.05).abs() / 0.18);
@@ -212,7 +231,7 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
     }
     let p2 = D / 2.0;
     let burst = ((1.05 + 0.3) / 1.7) * p2;
-    for i in 0..7 {
+    for i in 0..o.num("embers") as usize {
         let fi = i as f64;
         let born = burst + rand!(i, seed, 1) * 0.12;
         let at = (((t - born) % p2) + p2) % p2;

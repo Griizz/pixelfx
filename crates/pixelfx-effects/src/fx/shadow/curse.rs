@@ -17,8 +17,22 @@ pub static EFFECT: Effect = Effect {
         bg: "ground",
         actor: 2,
         // palette: VOID
-        options: r##"{ "palette": ["#06040b", "#150c26", "#2a1150", "#461a84", "#6f2cc0", "#9d5cec", "#cfa6ff", "#f6eaff"], "bone": ["#170f26", "#4a3a6e", "#7f6ea6", "#b3a4d4", "#e2d8f6"], "seed": 9 }"##,
+        options: r##"{ "palette": ["#06040b", "#150c26", "#2a1150", "#461a84", "#6f2cc0", "#9d5cec", "#cfa6ff", "#f6eaff"], "bone": ["#170f26", "#4a3a6e", "#7f6ea6", "#b3a4d4", "#e2d8f6"], "gather": 1, "stamp_sparks": 22, "embers": 1, "haze": 1, "drip": 1, "tint": 0.6, "skull_glow": 0.25, "chunks": 24, "grit": 26, "dust": 7, "seed": 9 }"##,
         layers: &[Layer::Base, Layer::Front, Layer::Light],
+        controls: &[
+            Control { key: "gather", label: "Gathering motes", group: "Gathering", help: "How many wisps and motes gather over the head before the skull lands.", kind: ControlKind::Num { min: 0.0, max: 2.0, step: 0.1 } },
+            Control { key: "stamp_sparks", label: "Stamp sparks", group: "Skull", help: "Sparks thrown off when the skull stamps down.", kind: ControlKind::Count { min: 0, max: 50 } },
+            Control { key: "skull_glow", label: "Skull glow", group: "Skull", help: "Strength of the glow round the burning skull.", kind: ControlKind::Num { min: 0.0, max: 0.8, step: 0.05 } },
+            Control { key: "embers", label: "Eye embers", group: "Skull", help: "How many embers and wisps rise off the burning eyes.", kind: ControlKind::Num { min: 0.0, max: 3.0, step: 0.1 } },
+            Control { key: "haze", label: "Violet haze", group: "Curse", help: "How much violet haze swirls round the skull.", kind: ControlKind::Num { min: 0.0, max: 3.0, step: 0.1 } },
+            Control { key: "drip", label: "Curse drip", group: "Curse", help: "How much of the curse runs down into the head.", kind: ControlKind::Num { min: 0.0, max: 3.0, step: 0.1 } },
+            Control { key: "tint", label: "Body tint", group: "Curse", help: "How strongly the curse floods the body violet.", kind: ControlKind::Num { min: 0.0, max: 1.0, step: 0.05 } },
+            Control { key: "chunks", label: "Bone chunks", group: "Break", help: "Chunks of bone that tumble when the skull breaks.", kind: ControlKind::Count { min: 0, max: 50 } },
+            Control { key: "grit", label: "Grit", group: "Break", help: "Grit that rains down when the skull breaks.", kind: ControlKind::Count { min: 0, max: 60 } },
+            Control { key: "dust", label: "Dust puffs", group: "Break", help: "Dust that rises when the skull breaks.", kind: ControlKind::Count { min: 0, max: 16 } },
+            Control { key: "palette", label: "Palette", group: "Colour", help: "Colours from dark to bright.", kind: ControlKind::Palette },
+            Control { key: "bone", label: "Bone colours", group: "Colour", help: "Colours of the skull, dark to light.", kind: ControlKind::Palette },
+        ],
         ..Meta::DEFAULT
     },
     create: Some(create),
@@ -227,16 +241,17 @@ impl Curse {
 }
 
 impl Sim for Curse {
-    fn update(&mut self, dt: f64, _o: &Opts) {
+    fn update(&mut self, dt: f64, o: &Opts) {
         self.t += dt;
         let t = self.t;
         let c = self.c.clone();
         let k = self.k.clone();
         let r = self.r.clone();
+        let (gather, embers, haze, drip) = (o.num("gather"), o.num("embers"), o.num("haze"), o.num("drip"));
         // wisps and motes gather over the head, spiralling in
         if t < STAMP - 0.05 {
             let kk = t / STAMP;
-            self.acc += dt * (40.0 + 60.0 * kk);
+            self.acc += dt * (40.0 + 60.0 * kk) * gather;
             while self.acc > 1.0 {
                 let a = r.range(0.0, TAU);
                 let d = r.range(22.0, 44.0);
@@ -262,7 +277,7 @@ impl Sim for Curse {
             self.light(0.0, SY, 64.0, c[5], 1.0, 0.35);
             self.light(0.0, SY, 30.0, WHITE, 1.0, 0.1);
             self.light(0.0, self.head + 12.0, 40.0, c[4], 0.6, 0.5);
-            for _ in 0..22 {
+            for _ in 0..o.num("stamp_sparks") as usize {
                 let a = r.range(0.0, TAU);
                 let sp = r.range(80.0, 160.0);
                 let life = r.range(0.2, 0.5);
@@ -279,7 +294,7 @@ impl Sim for Curse {
         // it burns: embers and thin smoke off the eyes, a violet haze round it, the curse dripping onto the head
         if self.stamped && !self.broke {
             for [ex, ey] in EYES {
-                if r.chance(dt * 9.0) {
+                if r.chance(dt * 9.0 * embers) {
                     let vx = r.range(-10.0, 10.0);
                     let vy = -r.range(20.0, 45.0);
                     let life = r.range(0.5, 0.9);
@@ -294,7 +309,7 @@ impl Sim for Curse {
                     self.puffs.spawn(PK::SOOT, x, SY + ey - 3.0, vx, vy, life, size, 0.0, false);
                 }
             }
-            if r.chance(dt * 8.0) {
+            if r.chance(dt * 8.0 * haze) {
                 let x = r.range(-7.0, 7.0);
                 let y = SY + r.range(-6.0, 6.0);
                 let vx = r.range(-12.0, 12.0);
@@ -305,7 +320,7 @@ impl Sim for Curse {
                 self.ps.spawn(P::VAPOUR, x, y, vx, vy, life, col, size, 0.0, 0);
             }
             // the curse runs down from the skull into the head
-            if r.chance(dt * 12.0) {
+            if r.chance(dt * 12.0 * drip) {
                 let x = r.range(-4.0, 4.0);
                 let vx = r.range(-6.0, 6.0);
                 let vy = r.range(40.0, 70.0);
@@ -346,7 +361,7 @@ impl Sim for Curse {
         if t >= BREAK && !self.broke {
             self.broke = true;
             // the skull breaks: chunks of bone tumble and bounce, grit rains, dust and the last of the fire rise
-            for _ in 0..24 {
+            for _ in 0..o.num("chunks") as usize {
                 let mut x;
                 let mut y;
                 loop {
@@ -374,7 +389,7 @@ impl Sim for Curse {
                 });
                 self.dusted.push(false);
             }
-            for _ in 0..26 {
+            for _ in 0..o.num("grit") as usize {
                 let x = r.range(-7.0, 7.0);
                 let y = SY + r.range(-8.0, 8.0);
                 let vx = r.range(-32.0, 32.0);
@@ -384,7 +399,7 @@ impl Sim for Curse {
                 let size = if r.chance(0.3) { 2.0 } else { 1.0 };
                 self.ps.spawn(P::GRIT, x, y, vx, vy, life, col, size, 0.0, 0);
             }
-            for _ in 0..7 {
+            for _ in 0..o.num("dust") as usize {
                 let x = r.range(-7.0, 7.0);
                 let y = SY + r.range(-8.0, 6.0);
                 let vx = r.range(-25.0, 25.0);
@@ -441,8 +456,9 @@ impl Sim for Curse {
         self.ps.draw(p, Some(Pass::Back));
     }
 
-    fn draw(&mut self, p: &mut Painter, _t: f64, _o: &Opts) {
+    fn draw(&mut self, p: &mut Painter, _t: f64, o: &Opts) {
         let (c, k, t) = (&self.c, &self.k, self.t);
+        let tint = o.num("tint");
         // the curse floods down the body from the head, a bright front ahead of it, then ebbs
         let flood = smooth(STAMP + 0.04, STAMP + 0.42, t);
         let ebb = 1.0 - smooth(BREAK + 0.15, BREAK + 0.75, t);
@@ -480,7 +496,7 @@ impl Sim for Curse {
                             a.x + mx as f64,
                             a.y + my as f64,
                             if edge { c[7] } else if band { c[6] } else { cc },
-                            if edge { 0.85 } else if band { 0.7 * kk } else { 0.6 * kk * pulse },
+                            if edge { 0.85 } else if band { 0.7 * kk } else { tint * kk * pulse },
                         );
                     }
                 }
@@ -523,7 +539,7 @@ impl Sim for Curse {
             if u < 1.2 {
                 sparkle(p, 0.0, SY, 14.0 * (1.0 - u / 1.2), c[7], c[5], 0.6);
             }
-            p.glow(0.0, SY, 26.0, c[4], 0.25);
+            p.glow(0.0, SY, 26.0, c[4], o.num("skull_glow"));
         }
         // the stamp's shock ring
         let ru = (t - STAMP - 0.08) / 0.3;

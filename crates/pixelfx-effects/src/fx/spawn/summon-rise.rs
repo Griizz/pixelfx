@@ -22,8 +22,30 @@ pub static EFFECT: Effect = Effect {
             "body": ["#060409", "#0e0913", "#170f1e", "#211628", "#2d2036"],
             "horn": ["#0c080c", "#201820", "#352a32", "#4e3f48", "#6e5c64"],
             "stone": ["#1a1424", "#2b2639", "#4a4263", "#6c6488", "#9a91b4"],
+            "runes": 12,
+            "cracks": 7,
+            "rubble": 18,
+            "grit": 60,
+            "clouds": 12,
+            "sparks": 24,
+            "embers": 0.2,
+            "flames": 0.4,
             "seed": 9
         }"##,
+        controls: &[
+            Control { key: "runes", label: "Runes", group: "Rune circle", help: "Glyphs burned around the circle.", kind: ControlKind::Count { min: 4, max: 16 } },
+            Control { key: "cracks", label: "Floor cracks", group: "Rune circle", help: "Cracks spreading across the floor before it bursts.", kind: ControlKind::Count { min: 0, max: 12 } },
+            Control { key: "flames", label: "Circle flames", group: "Rune circle", help: "How densely flames lick up from the circle.", kind: ControlKind::Num { min: 0.0, max: 1.0, step: 0.05 } },
+            Control { key: "embers", label: "Embers", group: "Rune circle", help: "How many embers drift off the circle.", kind: ControlKind::Num { min: 0.0, max: 0.6, step: 0.02 } },
+            Control { key: "rubble", label: "Rubble", group: "Burst", help: "Chunks of floor thrown up as the ground bursts.", kind: ControlKind::Count { min: 0, max: 36 } },
+            Control { key: "grit", label: "Grit", group: "Burst", help: "Small stones sprayed up by the burst.", kind: ControlKind::Count { min: 0, max: 120 } },
+            Control { key: "clouds", label: "Dust clouds", group: "Burst", help: "Big clouds of dust rolling out.", kind: ControlKind::Count { min: 0, max: 24 } },
+            Control { key: "sparks", label: "Sparks", group: "Burst", help: "Sparks flung up out of the hole.", kind: ControlKind::Count { min: 0, max: 50 } },
+            Control { key: "palette", label: "Fire colours", group: "Colour", help: "Fire and glow ramp, dark to light.", kind: ControlKind::Palette },
+            Control { key: "body", label: "Body colours", group: "Colour", help: "The brute's body ramp, dark to light.", kind: ControlKind::Palette },
+            Control { key: "horn", label: "Horn colours", group: "Colour", help: "Horns and claws ramp, dark to light.", kind: ControlKind::Palette },
+            Control { key: "stone", label: "Stone colours", group: "Colour", help: "Rubble and dust ramp, dark to light.", kind: ControlKind::Palette },
+        ],
         layers: &[Layer::Back, Layer::Base, Layer::Front, Layer::Light],
         ..Meta::DEFAULT
     },
@@ -262,6 +284,15 @@ struct Rune {
     g: Glyph,
 }
 
+struct Knobs {
+    rubble: usize,
+    grit: usize,
+    clouds: usize,
+    sparks: usize,
+    embers: f64,
+    flames: f64,
+}
+
 struct Summon {
     c: Vec<u32>,
     sh: Vec<u32>,
@@ -279,6 +310,7 @@ struct Summon {
     cracks: Vec<Vec<[f64; 2]>>,
     t: f64,
     done: [bool; 5],
+    k: Knobs,
 }
 
 pub fn create(o: &Opts) -> Box<dyn Sim> {
@@ -291,10 +323,12 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
     let ps = Particles::new(ParticlesOpts { rng: Some(r.clone()), ground: Some(Box::new(|_| 0.0)), sparks: Some(vec![c[6], c[5], c[4], c[3]]), ..Default::default() });
     let rub = vec![st[0], st[1], mix(st[2], c[2], 0.3), mix(st[3], c[4], 0.3), mix(st[4], c[5], 0.35)];
     let rocks = Bits::new(BitsOpts { ground: Some(Box::new(|_| 0.0)) });
-    let runes = (0..12).map(|i| Rune { a: (i as f64 / 12.0) * TAU + 0.13, g: GLYPHS[(i * 5 + 2) % GLYPHS.len()] }).collect();
+    let nr = o.num("runes") as usize;
+    let runes = (0..nr).map(|i| Rune { a: (i as f64 / nr as f64) * TAU + 0.13, g: GLYPHS[(i * 5 + 2) % GLYPHS.len()] }).collect();
     let mut cracks = Vec::new();
-    for i in 0..7 {
-        let mut a = (i as f64 / 7.0) * TAU + r.range(-0.25, 0.25);
+    let nk = o.num("cracks") as usize;
+    for i in 0..nk {
+        let mut a = (i as f64 / nk as f64) * TAU + r.range(-0.25, 0.25);
         let mut rr = 3.0;
         let mut pts = vec![[0.0, 0.0]];
         let len = r.range(R1 * 0.6, R1 * 1.05);
@@ -305,7 +339,8 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
         }
         cracks.push(pts);
     }
-    Box::new(Summon { c, sh, hr, st, dust, soot: hex("#2a1e2a"), rub, r, ps, rocks, dusted: Vec::new(), lights: Lights::new(), runes, cracks, t: 0.0, done: [false; 5] })
+    let k = Knobs { rubble: o.num("rubble") as usize, grit: o.num("grit") as usize, clouds: o.num("clouds") as usize, sparks: o.num("sparks") as usize, embers: o.num("embers"), flames: o.num("flames") };
+    Box::new(Summon { c, sh, hr, st, dust, soot: hex("#2a1e2a"), rub, r, ps, rocks, dusted: Vec::new(), lights: Lights::new(), runes, cracks, t: 0.0, done: [false; 5], k })
 }
 
 fn rise(t: f64) -> f64 {
@@ -377,12 +412,12 @@ impl Sim for Summon {
                     }
                 }
             }
-            if t > 0.2 && t < FADE + 0.6 && r.chance(0.2 * h) {
+            if t > 0.2 && t < FADE + 0.6 && r.chance(self.k.embers * h) {
                 let a = r.range(0.0, TAU);
                 let rr = r.pick(&[R0, R1, R0]);
                 ps.spawn(P::EMBER, js::cos(a) * rr, js::sin(a) * rr * SY, r.range(-10.0, 10.0), -r.range(20.0, 50.0), left(0.8, 1.6), c[5], r.range(1.0, 1.8), 0.0, 0);
             }
-            if t > 0.15 && r.chance(0.4 * js::min(1.0, h)) {
+            if t > 0.15 && r.chance(self.k.flames * js::min(1.0, h)) {
                 let a = r.range(0.0, TAU);
                 let rr = if r.chance(0.7) { R0 } else { R1 };
                 if if t < IGN { (((a - PI / 2.0 + PI * 3.0) % TAU) - PI).abs() < (t / IGN) * PI } else { true } {
@@ -412,7 +447,7 @@ impl Sim for Summon {
             let (c, st, r, dust) = (&self.c, &self.st, &self.r, self.dust);
             self.lights.add(0.0, -18.0, 64.0, c[4], 0.9, 0.6);
             self.lights.add(0.0, -8.0, 26.0, c[6], 0.8, 0.14);
-            for _ in 0..18 {
+            for _ in 0..self.k.rubble {
                 self.rocks.add(Bit {
                     kind: B::CHUNK,
                     x: r.range(-14.0, 14.0),
@@ -431,13 +466,13 @@ impl Sim for Summon {
                 });
                 self.dusted.push(false);
             }
-            for _ in 0..60 {
+            for _ in 0..self.k.grit {
                 let u = r.range(-1.0, 1.0);
                 let a = -PI / 2.0 + u * 0.7;
                 let sp = r.range(80.0, 230.0) * (1.0 - 0.4 * u.abs());
                 self.ps.spawn(P::GRIT, u * 10.0, -1.0, js::cos(a) * sp, js::sin(a) * sp, r.range(1.0, 1.8), r.pick(&[st[2], st[3], st[3], st[4]]), if r.chance(0.4) { 2.0 } else { 1.0 }, 0.0, 0);
             }
-            for _ in 0..12 {
+            for _ in 0..self.k.clouds {
                 let s = r.sign();
                 self.ps.spawn(P::SMOKE, s * r.range(2.0, 14.0), -r.range(1.0, 5.0), s * r.range(35.0, 100.0), -r.range(4.0, 24.0), r.range(1.2, 2.0), dust, r.range(3.5, 6.0), r.range(0.0, 0.1), PF::BIG);
             }
@@ -445,7 +480,7 @@ impl Sim for Summon {
                 let s = r.sign();
                 self.ps.spawn(P::SMOKE, s * r.range(10.0, 18.0), -r.range(2.0, 8.0), s * r.range(10.0, 30.0), -r.range(40.0, 90.0), r.range(1.4, 2.2), dust, r.range(4.0, 6.5), r.range(0.0, 0.12), PF::BIG);
             }
-            for _ in 0..24 {
+            for _ in 0..self.k.sparks {
                 let a = -PI / 2.0 + r.range(-1.1, 1.1);
                 let sp = r.range(150.0, 360.0);
                 self.ps.spawn(P::SPARK, r.range(-6.0, 6.0), -2.0, js::cos(a) * sp, js::sin(a) * sp, r.range(0.25, 0.65), WHITE, 1.0, 0.0, 0);

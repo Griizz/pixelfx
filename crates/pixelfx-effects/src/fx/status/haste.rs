@@ -19,7 +19,29 @@ pub static EFFECT: Effect = Effect {
         fps: 30.0,
         bg: "ground",
         actor: 2,
-        options: r##"{ "palette": ["#4c25ab", "#773ae4", "#5b6cff", "#5eb0ff", "#a3dcff", "#ccf6ff", "#ffffff"], "dust": "#8a8090", "seed": 4 }"##,
+        options: r##"{
+            "palette": ["#4c25ab", "#773ae4", "#5b6cff", "#5eb0ff", "#a3dcff", "#ccf6ff", "#ffffff"],
+            "dust": "#8a8090",
+            "after": 3,
+            "gap": 14,
+            "lines": 11,
+            "lines_front": 5,
+            "line_len": 1,
+            "speed": 1,
+            "puffs": 12,
+            "seed": 4
+        }"##,
+        controls: &[
+            Control { key: "after", label: "After-images", group: "After-images", help: "Striped after-images trailing behind.", kind: ControlKind::Count { min: 1, max: 3 } },
+            Control { key: "gap", label: "Image spacing", group: "After-images", help: "Gap between after-images, in pixels.", kind: ControlKind::Num { min: 8.0, max: 20.0, step: 1.0 } },
+            Control { key: "lines", label: "Back speed lines", group: "Speed lines", help: "Speed lines whipping past behind.", kind: ControlKind::Count { min: 0, max: 20 } },
+            Control { key: "lines_front", label: "Front speed lines", group: "Speed lines", help: "Speed lines whipping past in front.", kind: ControlKind::Count { min: 0, max: 10 } },
+            Control { key: "line_len", label: "Line length", group: "Speed lines", help: "How long the speed lines are.", kind: ControlKind::Num { min: 0.5, max: 1.5, step: 0.1 } },
+            Control { key: "speed", label: "Line speed", group: "Speed lines", help: "How fast the speed lines streak.", kind: ControlKind::Num { min: 0.5, max: 1.5, step: 0.1 } },
+            Control { key: "puffs", label: "Dust puffs", group: "Dust", help: "Puffs kicked up off the heels.", kind: ControlKind::Count { min: 1, max: 24 } },
+            Control { key: "palette", label: "Speed colours", group: "Colour", help: "Streak and after-image ramp, dark to light.", kind: ControlKind::Palette },
+            Control { key: "dust", label: "Dust colour", group: "Colour", help: "Colour of the dust.", kind: ControlKind::Color },
+        ],
         layers: &[Layer::Base, Layer::Front, Layer::Light],
         ..Meta::DEFAULT
     },
@@ -65,9 +87,10 @@ pub fn draw_back(p: &mut Painter, t: f64, o: &Opts) {
     let seed = o.num("seed");
     p.on(Layer::Base);
     // three after-images trailing back, each a step colder and cut into thinner stripes that scroll, jittering
-    for g in (1..=3).rev() {
+    let gap = o.num("gap");
+    for g in (1..=o.num("after") as usize).rev() {
         let gf = g as f64;
-        let dx = -gf * 14.0 - js::round(rand!(f2, g, 3) * 1.6);
+        let dx = -gf * gap - js::round(rand!(f2, g, 3) * 1.6);
         let every = [0.0, 3.0, 4.0, 0.0][g];
         // its outline, solid near, broken further back, and a few scrolling stripes across it
         let oc = c[5 - g];
@@ -95,11 +118,11 @@ pub fn draw_back(p: &mut Painter, t: f64, o: &Opts) {
         }
     }
     // speed lines whipping past behind
-    lines(p, &c, a, t, seed, false);
+    lines(p, &c, a, t, seed, false, o);
     // dust kicked off the heels, rolling away behind
     let dust = o.color("dust");
     p.on(Layer::Front);
-    cycle(t, D, 12, seed + 5.0, |r: &Rng| r.range(0.45, 0.7), |age, life, r, i| {
+    cycle(t, D, o.num("puffs") as usize, seed + 5.0, |r: &Rng| r.range(0.45, 0.7), |age, life, r, i| {
         let u = age / life;
         let foot = if i % 2 != 0 { -7.0 } else { 3.0 };
         let x = foot + travel(-r.range(50.0, 100.0), 0.0, 3.5, age);
@@ -113,12 +136,14 @@ pub fn draw_back(p: &mut Painter, t: f64, o: &Opts) {
 }
 
 // streaks: a bright head, a coloured body, a dotted tail thinning out behind
-fn lines(p: &mut Painter, c: &[u32], a: &Actor, t: f64, seed: f64, front: bool) {
-    cycle(t, D, if front { 5 } else { 11 }, seed + if front { 9.0 } else { 7.0 }, |r: &Rng| r.range(0.12, 0.26), |age, life, r, _| {
+fn lines(p: &mut Painter, c: &[u32], a: &Actor, t: f64, seed: f64, front: bool, o: &Opts) {
+    let (len_k, speed) = (o.num("line_len"), o.num("speed"));
+    let n = o.num(if front { "lines_front" } else { "lines" }) as usize;
+    cycle(t, D, n, seed + if front { 9.0 } else { 7.0 }, |r: &Rng| r.range(0.12, 0.26), |age, life, r, _| {
         let u = age / life;
         let y = a.y + r.range(2.0, a.h - 3.0);
-        let len = r.range(10.0, 26.0) * (if front { 0.7 } else { 1.0 });
-        let x = r.range(-14.0, 4.0) - age * r.range(160.0, 240.0);
+        let len = r.range(10.0, 26.0) * len_k * (if front { 0.7 } else { 1.0 });
+        let x = r.range(-14.0, 4.0) - age * r.range(160.0, 240.0) * speed;
         let mut d = 0.0;
         while d < len {
             if !(d > len * 0.45 && d % 2.0 != 0.0) {
@@ -141,7 +166,7 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
             p.px(a.x + x, a.y + y, if rand!(y, f15, 2) < 0.3 { c[6] } else { c[5] });
         }
     }
-    lines(p, &c, a, t, o.num("seed"), true);
+    lines(p, &c, a, t, o.num("seed"), true, o);
     // a cool glow streaming off the back
     p.glow(-6.0, a.y + a.h * 0.5, 22.0, c[3], 0.16);
     p.glow(0.0, a.y + a.h * 0.45, 30.0, c[3], 0.16);

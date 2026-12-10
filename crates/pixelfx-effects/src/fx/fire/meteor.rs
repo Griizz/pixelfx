@@ -22,8 +22,29 @@ pub static EFFECT: Effect = Effect {
             "palette": ["#4a1712", "#8a1f17", "#c9281f", "#f2561d", "#ff8a2a", "#ffc23d", "#ffe26b", "#fff3a6", "#ffffff"],
             "stone": "#4a3f69",
             "rock": ["#120e16", "#2a2230", "#463a4a", "#6a5a66"],
+            "size": 1,
+            "fire": 34,
+            "smoke": 20,
+            "sparks": 90,
+            "embers": 36,
+            "brands": 10,
+            "rocks": 28,
+            "grit": 80,
             "seed": 9
         }"##,
+        controls: &[
+            Control { key: "size", label: "Meteor size", group: "Meteor", help: "Size of the burning rock.", kind: ControlKind::Num { min: 0.6, max: 1.6, step: 0.05 } },
+            Control { key: "fire", label: "Fireball puffs", group: "Impact", help: "Flame puffs thrown up and forward at impact.", kind: ControlKind::Count { min: 0, max: 80 } },
+            Control { key: "smoke", label: "Smoke cloud", group: "Impact", help: "Smoke billowing up from the crater.", kind: ControlKind::Count { min: 0, max: 50 } },
+            Control { key: "sparks", label: "Sparks", group: "Sparks", help: "White-hot sparks thrown up.", kind: ControlKind::Count { min: 0, max: 200 } },
+            Control { key: "embers", label: "Embers", group: "Sparks", help: "Embers drifting out of the fireball.", kind: ControlKind::Count { min: 0, max: 80 } },
+            Control { key: "brands", label: "Burning brands", group: "Debris", help: "Brands that land and keep burning.", kind: ControlKind::Count { min: 0, max: 30 } },
+            Control { key: "rocks", label: "Rock chunks", group: "Debris", help: "Chunks of rock thrown out.", kind: ControlKind::Count { min: 0, max: 60 } },
+            Control { key: "grit", label: "Grit", group: "Debris", help: "Specks of grit thrown up.", kind: ControlKind::Count { min: 0, max: 180 } },
+            Control { key: "palette", label: "Fire palette", group: "Colour", help: "Fire colours, dark to bright.", kind: ControlKind::Palette },
+            Control { key: "rock", label: "Meteor rock", group: "Colour", help: "Colours of the meteor's rock.", kind: ControlKind::Palette },
+            Control { key: "stone", label: "Floor stone", group: "Colour", help: "Colour of the floor debris and dust.", kind: ControlKind::Color },
+        ],
         layers: &[Layer::Back, Layer::Base, Layer::Front, Layer::Light],
         ..Meta::DEFAULT
     },
@@ -232,7 +253,8 @@ impl Meteor {
 }
 
 impl Sim for Meteor {
-    fn update(&mut self, dt: f64, _o: &Opts) {
+    fn update(&mut self, dt: f64, o: &Opts) {
+        let n = |k: &str| o.num(k) as i64;
         self.t += dt;
         let t = self.t;
         let (r, h, st, ux, uy) = (&self.r, &self.h, &self.st, self.ux, self.uy);
@@ -273,7 +295,7 @@ impl Sim for Meteor {
             // the impact: flash, fireball thrown up and forward with the rock's momentum, a column, smoke, sparks
             self.lights.add(0.0, -40.0, 100.0, self.warm, 0.95, 0.9);
             self.lights.add(0.0, -20.0, 46.0, WHITE, 0.9, 0.12);
-            for _ in 0..34 {
+            for _ in 0..n("fire") {
                 let a = -PI / 2.0 + r.range(-1.3, 1.3) + 0.25;
                 let sp = r.range(50.0, 210.0);
                 let x = r.range(-6.0, 6.0);
@@ -292,7 +314,7 @@ impl Sim for Meteor {
                 let delay = r.range(0.0, 0.12);
                 self.ps.spawn(P::FIRE, x, -6.0, vx, vy, life, 0, size, delay, PF::SMOKES | PF::BIG);
             }
-            for _ in 0..20 {
+            for _ in 0..n("smoke") {
                 let a = r.range(-PI, 0.0);
                 let d = r.range(4.0, 18.0);
                 let y = -r.range(6.0, 24.0);
@@ -314,25 +336,25 @@ impl Sim for Meteor {
                 let delay = r.range(0.0, 0.06);
                 self.ps.spawn(P::SMOKE, x, y, vx, vy, life, st.dust, size, delay, PF::BIG);
             }
-            for _ in 0..90 {
+            for _ in 0..n("sparks") {
                 let a = -PI / 2.0 + r.range(-1.3, 1.3) + 0.15;
                 let sp = r.range(100.0, 300.0);
                 let life = r.range(0.2, 0.7);
                 self.ps.spawn(P::SPARK, 0.0, -4.0, js::cos(a) * sp, js::sin(a) * sp, life, WHITE, 1.0, 0.0, 0);
             }
-            for _ in 0..36 {
+            for _ in 0..n("embers") {
                 let a = r.range(0.0, TAU);
                 let sp = r.range(40.0, 150.0);
                 let life = r.range(1.2, 2.6);
                 self.ps.spawn(P::EMBER, js::cos(a) * 8.0, -8.0 + js::sin(a) * 6.0, js::cos(a) * sp, js::sin(a) * sp - 70.0, life, h[3], 1.0, 0.0, 0);
             }
-            for _ in 0..10 {
+            for _ in 0..n("brands") {
                 let a = -PI / 2.0 + r.range(-1.0, 1.05);
                 let sp = r.range(130.0, 240.0);
                 let life = r.range(0.7, 1.3);
                 self.ps.spawn(P::BRAND, 0.0, -6.0, js::cos(a) * sp, js::sin(a) * sp, life, WHITE, 1.0, 0.0, 0);
             }
-            for _ in 0..28 {
+            for _ in 0..n("rocks") {
                 let x = r.range(-8.0, 8.0);
                 let vx = r.range(-80.0, 110.0);
                 let vy = -r.range(140.0, 340.0);
@@ -344,7 +366,7 @@ impl Sim for Meteor {
                 self.bits.add(Bit { kind: B::CHUNK, x, y: -3.0, vx, vy, g: 1.0, drag: 0.4, bounce: 0.3, life, a, va, s: sz, ramp: Some(ramp), ..Bit::default() });
                 self.dusted.push(false);
             }
-            for _ in 0..80 {
+            for _ in 0..n("grit") {
                 let u = r.range(-1.0, 1.0);
                 let a = -PI / 2.0 + u * 0.7 + 0.15;
                 let sp = r.range(90.0, 270.0) * (1.0 - 0.4 * u.abs());
@@ -396,7 +418,7 @@ impl Sim for Meteor {
             band(p, 0.0, 0.5, 110.0 * ease::out_cubic(k), 0.16, js::max(1.0, 5.0 * (1.0 - k)), 1.15 - k, &[st.body, st.light, h[4], h[1]], |g| js::sin(g) < 0.0, false);
         }
     }
-    fn draw(&mut self, p: &mut Painter, _t: f64, _o: &Opts) {
+    fn draw(&mut self, p: &mut Painter, _t: f64, o: &Opts) {
         let (t, h, st, glow, ux, uy, s) = (self.t, &self.h, &self.st, self.glow, self.ux, self.uy, self.s);
         let k = (t - HIT) / 0.5;
         if k > 0.0 && k < 1.0 {
@@ -414,7 +436,7 @@ impl Sim for Meteor {
                 let n = (s + i as f64) * 13.0;
                 flame_blade(p, x - uy * off, y + ux * off, -ux, -uy, l * (0.85 + 0.25 * nz(5.0, n, 0.0)), w, nz(3.0, n + 3.0, 0.0) * 3.0, &nz, n, h, LAYERS, 0.5, 1.6);
             }
-            self.meteor(p, x, y, 6.5, 0.0, 1.0);
+            self.meteor(p, x, y, 6.5 * o.num("size"), 0.0, 1.0);
             p.glow(x, y, 46.0, glow, 0.55);
             p.glow(x, y, 12.0, h[1], 0.4);
         } else {
@@ -423,7 +445,7 @@ impl Sim for Meteor {
             let cool = clamp01(a / 2.8);
             let end = 1.0 - smooth(DUR - 1.1, DUR - 0.2, t);
             if end > 0.0 {
-                self.meteor(p, 0.0, 0.0, 5.5, cool, end);
+                self.meteor(p, 0.0, 0.0, 5.5 * o.num("size"), cool, end);
                 p.glow(0.0, -2.0, 22.0, glow, 0.4 * (1.0 - cool) * end);
             }
         }

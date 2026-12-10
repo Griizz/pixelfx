@@ -23,8 +23,26 @@ pub static EFFECT: Effect = Effect {
         options: r##"{
             "palette": ["#4a1712", "#c9281f", "#f2561d", "#ff8a2a", "#ffc23d", "#ffe26b", "#fff3a6", "#ffffff"],
             "barrel": ["#1c0a0e", "#4a1218", "#7c1a1e", "#b02a26", "#d8483a", "#f08a70"],
+            "fire": 30,
+            "smoke": 12,
+            "sparks": 90,
+            "embers": 40,
+            "brands": 14,
+            "staves": 9,
+            "pools": 7,
             "seed": 8
         }"##,
+        controls: &[
+            Control { key: "fire", label: "Fire puffs", group: "Blast", help: "Fire puffs in the fireball.", kind: ControlKind::Count { min: 0, max: 80 } },
+            Control { key: "smoke", label: "Smoke puffs", group: "Smoke", help: "Puffs of oily black smoke.", kind: ControlKind::Count { min: 0, max: 40 } },
+            Control { key: "sparks", label: "Spark count", group: "Sparks", help: "Sparks thrown out by the blast.", kind: ControlKind::Count { min: 0, max: 200 } },
+            Control { key: "embers", label: "Ember count", group: "Sparks", help: "Glowing embers that drift away.", kind: ControlKind::Count { min: 0, max: 100 } },
+            Control { key: "brands", label: "Burning fuel", group: "Debris", help: "Burning fuel flung out that lands and keeps burning.", kind: ControlKind::Count { min: 0, max: 30 } },
+            Control { key: "staves", label: "Barrel staves", group: "Debris", help: "Plates torn off the drum and thrown out.", kind: ControlKind::Count { min: 0, max: 20 } },
+            Control { key: "pools", label: "Fuel pools", group: "Debris", help: "Puddles of fuel left burning on the floor.", kind: ControlKind::Count { min: 0, max: 14 } },
+            Control { key: "palette", label: "Fire palette", group: "Colour", help: "Fire colours, dark to bright.", kind: ControlKind::Palette },
+            Control { key: "barrel", label: "Barrel palette", group: "Colour", help: "Colours of the barrel, dark to bright.", kind: ControlKind::Palette },
+        ],
         layers: &[Layer::Back, Layer::Base, Layer::Front, Layer::Light],
         ..Meta::DEFAULT
     },
@@ -101,7 +119,8 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
 }
 
 impl Barrel {
-    fn blow(&mut self) {
+    fn blow(&mut self, o: &Opts) {
+        let n = |k: &str| o.num(k) as i64;
         self.blown = true;
         let (r, f) = (&self.r, &self.f);
         let ps = &mut self.ps;
@@ -118,7 +137,7 @@ impl Barrel {
             let sz = r.range(9.0, 12.0);
             ps.spawn(P::FIRE, x, yy, vx, vy, life, 0, sz, 0.0, 0);
         }
-        for _ in 0..30 {
+        for _ in 0..n("fire") {
             let a = r.range(-PI - 0.15, 0.15);
             let d = r.range(0.0, 8.0);
             let sp = r.range(50.0, 190.0);
@@ -139,7 +158,7 @@ impl Barrel {
             ps.spawn(P::FIRE, x, yy, vx, vy, life, 0, sz, dl, fl);
         }
         // oily black smoke
-        for _ in 0..12 {
+        for _ in 0..n("smoke") {
             let a = r.range(-PI, 0.0);
             let d = r.range(4.0, 16.0);
             let vy = -r.range(30.0, 90.0);
@@ -148,20 +167,20 @@ impl Barrel {
             let dl = r.range(0.1, 0.4);
             ps.spawn(P::SMOKE, js::cos(a) * d, y + js::sin(a) * d, js::cos(a) * 30.0, vy, life, self.soot, sz, dl, PF::BIG);
         }
-        for _ in 0..90 {
+        for _ in 0..n("sparks") {
             let a = r.range(0.0, TAU);
             let sp = r.range(160.0, 400.0);
             let life = r.range(0.2, 0.6);
             ps.spawn(P::SPARK, 0.0, y, js::cos(a) * sp, js::sin(a) * sp - 70.0, life, WHITE, 1.0, 0.0, 0);
         }
-        for _ in 0..40 {
+        for _ in 0..n("embers") {
             let a = r.range(0.0, TAU);
             let sp = r.range(30.0, 140.0);
             let life = r.range(1.2, 2.6);
             ps.spawn(P::EMBER, js::cos(a) * 8.0, y + js::sin(a) * 8.0, js::cos(a) * sp, js::sin(a) * sp - 70.0, life, f[3], 1.0, 0.0, 0);
         }
         // burning fuel flung out in arcs: it lands and keeps burning
-        for _ in 0..14 {
+        for _ in 0..n("brands") {
             let a = -PI / 2.0 + r.range(-1.2, 1.2);
             let sp = r.range(120.0, 300.0);
             let x = r.range(-4.0, 4.0);
@@ -169,7 +188,7 @@ impl Barrel {
             ps.spawn(P::BRAND, x, y, js::cos(a) * sp, js::sin(a) * sp, life, WHITE, 1.0, 0.0, 0);
         }
         // the staves: the drum's plates torn off and thrown out, tumbling
-        for i in 0..9 {
+        for i in 0..n("staves") {
             let side = if i % 2 != 0 { 1.0 } else { -1.0 };
             let a = -PI / 2.0 + side * r.range(0.25, 1.15);
             let sp = r.range(170.0, 330.0);
@@ -192,7 +211,7 @@ impl Barrel {
         lid.a = 0.0;
         lid.va = r.sign() * r.range(10.0, 14.0);
         // the fuel on the floor, and the floor's own dust and grit
-        for _ in 0..7 {
+        for _ in 0..n("pools") {
             let x = r.range(-34.0, 34.0);
             let w = r.range(5.0, 10.0);
             self.pools.push(Pool { x, w });
@@ -224,7 +243,7 @@ impl Barrel {
 }
 
 impl Sim for Barrel {
-    fn update(&mut self, dt: f64, _o: &Opts) {
+    fn update(&mut self, dt: f64, o: &Opts) {
         self.t += dt;
         let t = self.t;
         if !self.blown {
@@ -253,7 +272,7 @@ impl Sim for Barrel {
                 self.ps.spawn(P::SMOKE, x, -BH, vx, vy, life, 0, sz, 0.0, 0);
             }
             if t >= BLOW {
-                self.blow();
+                self.blow(o);
             }
         }
         let r = &self.r;

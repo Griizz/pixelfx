@@ -21,12 +21,28 @@ pub static EFFECT: Effect = Effect {
             "palette": ["#4a1712", "#8a1f17", "#c9281f", "#f2561d", "#ff8a2a", "#ffc23d", "#ffe26b", "#fff3a6", "#ffffff"],
             "smoke": ["#2e2a36", "#46404f", "#625b6b", "#817a8a", "#a39caa"],
             "length": 120,
+            "hot_core": 0.32,
+            "thickness": 1,
             "speed": 520,
+            "sparks": 16,
+            "smoke_puffs": 18,
+            "glow": 1,
             "seed": 4
         }"##,
         layers: &[Layer::Base, Layer::Front, Layer::Light],
         geometry: Some(geometry),
-        steps: &[("length", Step::Num(1.0))],
+        steps: &[("length", Step::Num(1.0)), ("hot_core", Step::Num(0.02)), ("thickness", Step::Num(0.1)), ("glow", Step::Num(0.1))],
+        controls: &[
+            Control { key: "length", label: "Trace length", group: "Trace", help: "How far the burning tracer reaches back from the slug.", kind: ControlKind::Num { min: 40.0, max: 160.0, step: 1.0 } },
+            Control { key: "hot_core", label: "Hot section", group: "Trace", help: "Share of the trace that burns as a thick white-hot body.", kind: ControlKind::Num { min: 0.1, max: 0.6, step: 0.02 } },
+            Control { key: "thickness", label: "Thickness", group: "Trace", help: "Width of the burning body near the slug.", kind: ControlKind::Num { min: 0.4, max: 1.5, step: 0.1 } },
+            Control { key: "sparks", label: "Sparks", group: "Sparks", help: "Sparks of burning compound shed off the trace.", kind: ControlKind::Count { min: 0, max: 40 } },
+            Control { key: "speed", label: "Speed", group: "Sparks", help: "Flight speed; sparks are left further behind when it is fast.", kind: ControlKind::Num { min: 200.0, max: 900.0, step: 10.0 } },
+            Control { key: "smoke_puffs", label: "Smoke puffs", group: "Smoke", help: "Puffs in the thread of smoke.", kind: ControlKind::Count { min: 0, max: 40 } },
+            Control { key: "smoke", label: "Smoke colours", group: "Smoke", help: "Ramp of the smoke.", kind: ControlKind::Palette },
+            Control { key: "glow", label: "Glow", group: "Light", help: "Strength of the light along the trace and at the slug.", kind: ControlKind::Num { min: 0.0, max: 1.5, step: 0.1 } },
+            Control { key: "palette", label: "Fire colours", group: "Colour", help: "Ramp of the tracer, dark to bright.", kind: ControlKind::Palette },
+        ],
         free_angle: true,
         ..Meta::DEFAULT
     },
@@ -55,13 +71,15 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
     let s = o.num("seed");
     let l = o.num("length");
     let v = o.num("speed");
+    let th = o.num("thickness");
+    let gl = o.num("glow");
     let fr = (t * 30.0 + 1e-6).floor();
     let ph = (TAU * t) / D;
     let left = -origin_x(o) + 2.0;
 
     // a thread of smoke off the cool end of the trace, wavering as it thins
     let mut puffs = Vec::new();
-    beat(t, D, 18, s + 7.0, |r: &Rng| r.range(0.5, 0.7), |age, life, r, _| {
+    beat(t, D, o.num("smoke_puffs") as usize, s + 7.0, |r: &Rng| r.range(0.5, 0.7), |age, life, r, _| {
         let k = age / life;
         let x = -l * r.range(0.45, 0.8) - age * 90.0;
         let y = 0.5 + js::sin(age * 6.0 + r.range(0.0, TAU)) * age * 3.0 - age * age * 8.0;
@@ -75,14 +93,14 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
     // the trace: a tapering body of burning gas near the slug; past it a one-pixel line cooling to red
     let heat = |d: f64| 1.0 - js::pow(d / l, 0.8) + noise(d * 0.12 - t * 40.0, s) * 0.12 + 0.08 * js::sin(d * 0.35 - ph * 9.0);
     let y_at = |d: f64| 0.5 + js::sin(d * 0.09 + ph * 2.0) * (d / l) * 0.8;
-    let hot = l * 0.32;
-    p.shade(-hot - 1.0, -4.0, 1.0, 5.0, |x, y, _| {
+    let hot = l * o.num("hot_core");
+    p.shade(-hot - 1.0, -4.0 * th.max(1.0), 1.0, 5.0 * th.max(1.0), |x, y, _| {
         let d = -x;
         let u = d / hot;
         if u < 0.0 || u > 1.0 {
             return 0;
         }
-        let w = 0.7 + 2.3 * js::pow(1.0 - u, 1.4) * (0.9 + 0.1 * js::sin(d * 0.8 - ph * 12.0));
+        let w = 0.7 + 2.3 * th * js::pow(1.0 - u, 1.4) * (0.9 + 0.1 * js::sin(d * 0.8 - ph * 12.0));
         let vv = (y - y_at(d)).abs() / w;
         if vv > 1.0 {
             return 0;
@@ -130,12 +148,12 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
         }
         d += 0.5;
     }
-    p.glow_line(-2.0, 1.0, -l * 0.45, 1.0, 6.0, f[4], 0.35);
-    p.glow_line(-2.0, 1.0, -l * 0.2, 1.0, 3.0, f[7], 0.3);
+    p.glow_line(-2.0, 1.0, -l * 0.45, 1.0, 6.0, f[4], 0.35 * gl);
+    p.glow_line(-2.0, 1.0, -l * 0.2, 1.0, 3.0, f[7], 0.3 * gl);
 
     // sparks of burning compound shed off the trace, dropping and cooling as they fall behind
     let sp = [f[7], f[6], f[4], f[3]];
-    beat(t, D, 16, s + 2.0, |r: &Rng| r.range(0.1, 0.28), |age, life, r, _| {
+    beat(t, D, o.num("sparks") as usize, s + 2.0, |r: &Rng| r.range(0.1, 0.28), |age, life, r, _| {
         let [x, y, vx, vy] = wake(-r.range(4.0, l * 0.5), 0.5 + r.range(-0.5, 1.0), -r.range(10.0, 80.0), r.range(-60.0, 50.0), age, v * 0.35, 3.0, 260.0);
         if x > left + 8.0 {
             spark(p, x, y, vx, vy, 1.0 - age / life, &sp, 0.45, 0.012, 6.0);
@@ -144,6 +162,6 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
 
     // the slug: a white-hot pointed round, pale-rimmed, its nose a point of light
     p.sprite(SLUG, &[('w', WHITE), ('p', f[7]), ('y', f[6]), ('o', f[5])], -1.0, -1.0, &SpriteOpts::default());
-    p.glow(2.0, 1.0, 24.0, f[4], 0.5);
-    p.glow(3.0, 1.0, 8.0, WHITE, 0.55);
+    p.glow(2.0, 1.0, 24.0, f[4], 0.5 * gl);
+    p.glow(3.0, 1.0, 8.0, WHITE, 0.55 * gl);
 }

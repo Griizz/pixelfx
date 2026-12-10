@@ -15,7 +15,16 @@ pub static EFFECT: Effect = Effect {
         loop_: false,
         fps: 30.0,
         bg: "ground",
-        options: r##"{ "palette": ["#2a1a08", "#6a4410", "#b07a1a", "#e8b030", "#ffe066", "#fff6c4", "#ffffff"], "height": 30, "seed": 11 }"##,
+        options: r##"{ "palette": ["#2a1a08", "#6a4410", "#b07a1a", "#e8b030", "#ffe066", "#fff6c4", "#ffffff"], "height": 30, "star": 1, "arcs": 6, "sparks": 24, "motes": 8, "glints": 3, "seed": 11 }"##,
+        controls: &[
+            Control { key: "height", label: "Clash height", group: "Clash", help: "How high above the floor the blades meet.", kind: ControlKind::Num { min: 12.0, max: 60.0, step: 1.0 } },
+            Control { key: "star", label: "Star size", group: "Clash", help: "Length of the four-point star's arms.", kind: ControlKind::Num { min: 0.5, max: 1.8, step: 0.05 } },
+            Control { key: "arcs", label: "Ring arcs", group: "Ring", help: "Arcs the ring breaks into.", kind: ControlKind::Count { min: 3, max: 12 } },
+            Control { key: "sparks", label: "Sparks", group: "Sparks", help: "Gold sparks fanned up that rain down.", kind: ControlKind::Count { min: 1, max: 60 } },
+            Control { key: "motes", label: "Light motes", group: "Sparks", help: "Motes of light drifting off the clash.", kind: ControlKind::Count { min: 0, max: 20 } },
+            Control { key: "glints", label: "Glints", group: "Sparks", help: "Glints that pop round the star after the clash.", kind: ControlKind::Count { min: 0, max: 10 } },
+            Control { key: "palette", label: "Spark palette", group: "Colour", help: "Spark and flash colours, dark to bright.", kind: ControlKind::Palette },
+        ],
         layers: &[Layer::Base, Layer::Front, Layer::Light],
         ..Meta::DEFAULT
     },
@@ -43,6 +52,7 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
     let mut lights = Lights::new();
     // a hard four-point star: long arms on the axes, short ones between
     let mut sp = Vec::new();
+    let sz = o.num("star");
     for i in 0..8 {
         let a = (i as f64 * PI) / 4.0 + r.range(-0.04, 0.04);
         let len = if i % 2 == 1 {
@@ -52,11 +62,12 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
         } else {
             r.range(14.0, 17.0)
         };
-        sp.push(Spike { a, len, w: if i % 2 == 1 { 1.2 } else { 2.2 } });
+        sp.push(Spike { a, len: len * sz, w: if i % 2 == 1 { 1.2 } else { 2.2 } });
     }
-    let segs: Vec<RingSeg> = (0..6)
+    let n_arcs = o.num("arcs") as usize;
+    let segs: Vec<RingSeg> = (0..n_arcs)
         .map(|i| {
-            let a = (i as f64 / 6.0) * TAU + r.range(-0.1, 0.1);
+            let a = (i as f64 / n_arcs as f64) * TAU + r.range(-0.1, 0.1);
             let gap = r.range(0.55, 0.8);
             let dr = r.range(0.1, 0.35);
             RingSeg { a, gap, dr, w: 1.0 }
@@ -69,7 +80,7 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
     lights.add(x, y, 60.0, c[4], 0.65, 0.4);
     lights.add(x, y, 22.0, WHITE, 0.8, 0.08);
     // the fan: sparks thrown up and out to both sides, arcing over and raining down to bounce on the floor
-    for i in 0..24 {
+    for i in 0..o.num("sparks") as usize {
         let s = if i % 2 == 1 { 1.0 } else { -1.0 };
         let a = -PI / 2.0 + s * r.range(0.3, 1.3);
         let v = r.range(130.0, 290.0);
@@ -78,7 +89,7 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
         let delay = if i > 17 { r.range(0.02, 0.07) } else { 0.0 };
         ps.spawn(P::SPARK, px, y, js::cos(a) * v, js::sin(a) * v, life, WHITE, 1.0, delay, 0);
     }
-    for _ in 0..8 {
+    for _ in 0..o.num("motes") as usize {
         let a = r.range(0.0, TAU);
         let v = r.range(40.0, 110.0);
         let life = r.range(0.3, 0.55);
@@ -86,7 +97,7 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
         let delay = r.range(0.0, 0.04);
         ps.spawn(P::MOTE, x, y, js::cos(a) * v, js::sin(a) * v - 20.0, life, col, 0.6, delay, 0);
     }
-    for _ in 0..3 {
+    for _ in 0..o.num("glints") as usize {
         let a = r.range(0.0, TAU);
         let d = r.range(12.0, 26.0);
         let life = r.range(0.22, 0.34);

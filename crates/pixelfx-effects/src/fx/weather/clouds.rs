@@ -2,6 +2,7 @@
 // after Sprite Fusion's open-source fog (https://www.spritefusion.com/pixel-art-vfx/fog), MIT License,
 // Copyright (c) 2026 Hugo Duprez.
 use super::lib_::{bayer, clip, Clip};
+use pixelfx::core::fx::Step;
 use pixelfx::core::*;
 
 pub static EFFECT: Effect = Effect {
@@ -17,8 +18,28 @@ pub static EFFECT: Effect = Effect {
         bg: "sky",
         options: r##"{
             "palette": ["#0c0c18", "#16172a", "#232540", "#363a5a", "#545a80", "#8088ae", "#bcc4e2", "#f2f4ff"],
+            "far": 7,
+            "mid": 6,
+            "near": 5,
+            "size": 1,
+            "thickness": 1,
+            "drift": 1,
+            "moon": true,
+            "moonlight": 1,
             "seed": 7
         }"##,
+        steps: &[("size", Step::Num(0.05)), ("thickness", Step::Num(0.05)), ("drift", Step::Num(0.1)), ("moonlight", Step::Num(0.05))],
+        controls: &[
+            Control { key: "far", label: "Far clouds", group: "Clouds", help: "Small high clouds in the distance.", kind: ControlKind::Count { min: 0, max: 16 } },
+            Control { key: "mid", label: "Mid clouds", group: "Clouds", help: "Clouds at middle height.", kind: ControlKind::Count { min: 0, max: 14 } },
+            Control { key: "near", label: "Near clouds", group: "Clouds", help: "Big low clouds sliding past.", kind: ControlKind::Count { min: 0, max: 12 } },
+            Control { key: "size", label: "Cloud width", group: "Clouds", help: "How wide each cloud is.", kind: ControlKind::Num { min: 0.5, max: 1.5, step: 0.05 } },
+            Control { key: "thickness", label: "Cloud thickness", group: "Clouds", help: "How tall the heaped puffs stand.", kind: ControlKind::Num { min: 0.5, max: 1.5, step: 0.05 } },
+            Control { key: "drift", label: "Drift speed", group: "Wind", help: "How fast the clouds slide across the sky.", kind: ControlKind::Num { min: 0.0, max: 3.0, step: 0.1 } },
+            Control { key: "moon", label: "Moon", group: "Moon", help: "Show the moon behind the clouds.", kind: ControlKind::Flag },
+            Control { key: "moonlight", label: "Moonlight", group: "Moon", help: "Strength of the halo round the moon.", kind: ControlKind::Num { min: 0.0, max: 2.0, step: 0.05 } },
+            Control { key: "palette", label: "Colours", group: "Colour", help: "Ramp of the night sky and clouds.", kind: ControlKind::Palette },
+        ],
         ..Meta::DEFAULT
     },
     draw: Some(draw),
@@ -31,6 +52,7 @@ const MY: f64 = -128.0;
 const MR: f64 = 12.0;
 // far to near: how many clouds, how wide, how tall their puffs, how high, drift speed, how long they live,
 // tones [belly, body, upper, top], how see-through
+#[derive(Clone, Copy)]
 struct Layer_ {
     n: usize,
     w: [f64; 2],
@@ -51,16 +73,21 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
     let mut q = clip(p, &EFFECT.meta);
     let s = o.num("seed");
     let c = fit(&o.ramp("palette"), 8);
-    moon(&mut q, &c);
+    if o.flag("moon") {
+        moon(&mut q, &c);
+    }
+    let (sz, th, dr, ml) = (o.num("size"), o.num("thickness"), o.num("drift"), o.num("moonlight"));
     for (j, l) in LAYERS.iter().enumerate() {
+        let n = o.num(["far", "mid", "near"][j]) as usize;
+        let l = Layer_ { n, w: l.w.map(|w| w * sz), h: l.h.map(|h| h * th), v: l.v * dr, ..*l };
         for i in 0..l.n {
-            cloud(&mut q, t, s, &c, l, j, i);
+            cloud(&mut q, t, s, &c, &l, j, i);
         }
     }
     // the moon's light over everything: a halo, brightest close in, catching any cloud that passes
-    q.glow(MX, MY, 110.0, c[4], 0.14);
-    q.glow(MX, MY, 40.0, c[5], 0.25);
-    q.glow(MX, MY, 18.0, c[6], 0.3);
+    q.glow(MX, MY, 110.0, c[4], 0.14 * ml);
+    q.glow(MX, MY, 40.0, c[5], 0.25 * ml);
+    q.glow(MX, MY, 18.0, c[6], 0.3 * ml);
 }
 
 fn moon(q: &mut Clip, c: &[u32]) {

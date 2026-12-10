@@ -20,8 +20,29 @@ pub static EFFECT: Effect = Effect {
             "palette": ["#1e1206", "#4a2c08", "#86520c", "#c48412", "#f0b424", "#ffe066", "#fff6c4", "#ffffff"],
             "wood": ["#110a10", "#24131a", "#3a1f1f", "#552d24", "#73402c", "#925737", "#b07246"],
             "coins": 12,
+            "gems": 4,
+            "spread": 1,
+            "toss": 1,
+            "rays": 9,
+            "ray_len": 1,
+            "hold": 2.55,
+            "glow": 1,
+            "pickup_sparks": 4,
             "seed": 3
         }"##,
+        controls: &[
+            Control { key: "coins", label: "Coins", group: "Loot", help: "Coins thrown out of the chest.", kind: ControlKind::Count { min: 0, max: 30 } },
+            Control { key: "gems", label: "Gems", group: "Loot", help: "Gems thrown out with the coins.", kind: ControlKind::Count { min: 0, max: 8 } },
+            Control { key: "spread", label: "Fan spread", group: "Loot", help: "How wide the loot fans out.", kind: ControlKind::Num { min: 0.5, max: 1.6, step: 0.05 } },
+            Control { key: "toss", label: "Toss force", group: "Loot", help: "How hard the loot is thrown.", kind: ControlKind::Num { min: 0.5, max: 1.2, step: 0.05 } },
+            Control { key: "hold", label: "Hold time", group: "Timing", help: "When the loot starts getting collected, in seconds.", kind: ControlKind::Num { min: 1.5, max: 2.8, step: 0.05 } },
+            Control { key: "pickup_sparks", label: "Pickup sparks", group: "Timing", help: "Sparks thrown off as each piece is collected.", kind: ControlKind::Count { min: 0, max: 8 } },
+            Control { key: "rays", label: "Light rays", group: "Light", help: "Rays of light fanning out of the open chest.", kind: ControlKind::Count { min: 2, max: 16 } },
+            Control { key: "ray_len", label: "Ray length", group: "Light", help: "How far the rays reach.", kind: ControlKind::Num { min: 0.5, max: 1.05, step: 0.05 } },
+            Control { key: "glow", label: "Hoard glow", group: "Light", help: "How brightly the hoard glows.", kind: ControlKind::Num { min: 0.4, max: 1.4, step: 0.05 } },
+            Control { key: "palette", label: "Gold colours", group: "Colour", help: "Gold ramp, dark to light.", kind: ControlKind::Palette },
+            Control { key: "wood", label: "Wood colours", group: "Colour", help: "Wood ramp for the chest, dark to light.", kind: ControlKind::Palette },
+        ],
         layers: &[Layer::Back, Layer::Base, Layer::Front, Layer::Light],
         ..Meta::DEFAULT
     },
@@ -43,7 +64,6 @@ static GEMS: LazyLock<Vec<Vec<u32>>> = LazyLock::new(|| {
 });
 
 const T_OPEN: f64 = 0.8;
-const T_COLLECT: f64 = 2.55;
 const T_POOF: f64 = 3.3;
 const RATTLES: [[f64; 2]; 4] = [[0.1, 0.4], [0.32, 0.62], [0.5, 0.8], [0.64, 1.0]];
 // the chest: 24 px wide, a 9 px front face, seen from a little above (tilt sin 0.34) so the open top shows
@@ -390,6 +410,9 @@ struct ChestOpen {
     t: f64,
     opened: bool,
     poofed: bool,
+    t_collect: f64,
+    light: f64,
+    sparks: usize,
 }
 
 pub fn create(o: &Opts) -> Box<dyn Sim> {
@@ -405,11 +428,13 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
     });
     let dust = Particles::new(ParticlesOpts { rng: Some(r.clone()), sparks: Some(vec![c[5], c[5], c[4], c[3]]), ..Default::default() });
     // the rays that fan out of the open chest
-    let rays = (0..9)
+    let nr = o.num("rays") as usize;
+    let rl = o.num("ray_len");
+    let rays = (0..nr)
         .map(|i| {
-            let u = (i as f64 / 8.0) * 2.0 - 1.0;
+            let u = (i as f64 / (nr - 1) as f64) * 2.0 - 1.0;
             let a = u * 1.05 + r.range(-0.06, 0.06);
-            let len = r.range(46.0, 64.0) * (1.2 - 0.4 * u.abs());
+            let len = r.range(46.0, 64.0) * rl * (1.2 - 0.4 * u.abs());
             let w = r.range(0.035, 0.08);
             let d = r.range(0.0, 0.06);
             let f = r.range(5.0, 10.0);
@@ -419,12 +444,14 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
         .collect();
     // the loot: coins and gems, launched in a fan out of the mouth
     let n = o.num("coins") as usize;
+    let ng = o.num("gems") as usize;
+    let (spread, toss, tc) = (o.num("spread"), o.num("toss"), o.num("hold"));
     let mut loot = Vec::new();
-    for i in 0..n + 4 {
+    for i in 0..n + ng {
         let gem = i >= n;
         let s = if i % 2 != 0 { 1.0 } else { -1.0 };
-        let a = s * r.range(0.1, 0.5);
-        let sp = r.range(190.0, 270.0);
+        let a = s * r.range(0.1, 0.5) * spread;
+        let sp = r.range(190.0, 270.0) * toss;
         let x = r.range(-7.0, 7.0);
         let t0 = T_OPEN + 0.03 + r.range(0.0, 0.2);
         let ax = r.range(-0.6, 0.6);
@@ -455,7 +482,7 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
     let mut order: Vec<usize> = (0..loot.len()).collect();
     order.sort_by(|&a, &b| (loot[b].vx.abs() - loot[a].vx.abs()).partial_cmp(&0.0).unwrap());
     for (k, &i) in order.iter().enumerate() {
-        loot[i].pop = T_COLLECT + k as f64 * 0.04 + r.range(0.0, 0.02);
+        loot[i].pop = tc + k as f64 * 0.04 + r.range(0.0, 0.02);
     }
     Box::new(ChestOpen {
         c,
@@ -472,6 +499,9 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
         t: 0.0,
         opened: false,
         poofed: false,
+        t_collect: tc,
+        light: o.num("glow"),
+        sparks: o.num("pickup_sparks") as usize,
     })
 }
 
@@ -527,7 +557,7 @@ impl ChestOpen {
             }
             return k;
         }
-        (0.62 + 0.3 * js::exp(-(t - T_OPEN) * 5.0)) * (1.0 - smooth(T_COLLECT - 0.3, T_POOF, t)) + 0.05 * js::sin(t * 9.0)
+        (0.62 + 0.3 * js::exp(-(t - T_OPEN) * 5.0)) * (1.0 - smooth(self.t_collect - 0.3, T_POOF, t)) + 0.05 * js::sin(t * 9.0)
     }
     fn ray_k(&self, r: &Ray) -> f64 {
         let t = self.t;
@@ -543,7 +573,7 @@ impl Sim for ChestOpen {
     fn update(&mut self, dt: f64, _o: &Opts) {
         self.t += dt;
         let t = self.t;
-        let g = self.inner();
+        let g = self.inner() * self.light;
         let lid0 = self.lid_angle(0.0);
         let Self { c, w, r, ps, lights, loot, rings, bits, dust, dust_c, .. } = self;
         let dc = *dust_c;
@@ -591,7 +621,7 @@ impl Sim for ChestOpen {
             }
         }
         // the hold: gold dust rising out of the hoard, twinkles in the light
-        if t > T_OPEN && t < T_COLLECT {
+        if t > T_OPEN && t < self.t_collect {
             if r.chance(0.22) {
                 let x = r.range(-9.0, 9.0);
                 let vx = r.range(-12.0, 12.0);
@@ -624,7 +654,7 @@ impl Sim for ChestOpen {
                     rings.push(Ring { x: it.x, y, t0: t });
                 }
                 lights.add(it.x, y, 18.0, if it.gem { gm[4] } else { c[5] }, 0.65, 0.25);
-                for i in 0..4 {
+                for i in 0..self.sparks {
                     let a = r.range(0.0, TAU);
                     let sp = r.range(25.0, 55.0);
                     let life = r.range(0.3, 0.55);
@@ -742,7 +772,7 @@ impl Sim for ChestOpen {
 
     fn draw(&mut self, p: &mut Painter<'_>, _t: f64, _o: &Opts) {
         let (c, w, t) = (&self.c, &self.w, self.t);
-        let g = self.inner();
+        let g = self.inner() * self.light;
         let sh = self.shake();
         let th = self.lid_angle(sh.lid);
         // light on the floor and round the chest

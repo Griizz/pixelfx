@@ -21,7 +21,25 @@ pub static EFFECT: Effect = Effect {
         fps: 30.0,
         bg: "ground",
         actor: 2,
-        options: r##"{ "seed": 1 }"##,
+        options: r##"{
+            "muzzle_palette": ["#4a1712", "#8a1f17", "#c9281f", "#f2561d", "#ff8a2a", "#ffc23d", "#ffe26b", "#fff3a6", "#ffffff"],
+            "rocket_palette": ["#4a1712", "#8a1f17", "#c9281f", "#f2561d", "#ff8a2a", "#ffc23d", "#ffe26b", "#fff3a6", "#ffffff"],
+            "metal": ["#0f0d16", "#25243a", "#3e4058", "#61667f", "#8e97b0", "#c4cce0", "#f2f6ff"],
+            "paint": ["#3a0d14", "#7c1a22", "#bd2f2c", "#ec5a45", "#ff9b7e"],
+            "blast_size": 1,
+            "blast_palette": ["#4a1712", "#c9281f", "#f2561d", "#ff8a2a", "#ffc23d", "#ffe26b", "#fff3a6", "#ffffff"],
+            "blast_stone": "#4a3f69",
+            "seed": 1
+        }"##,
+        controls: &[
+            Control { key: "muzzle_palette", label: "Muzzle flash colours", group: "Muzzle", help: "Ramp for the flash at the launcher.", kind: ControlKind::Palette },
+            Control { key: "rocket_palette", label: "Exhaust colours", group: "Rocket", help: "Ramp for the rocket's exhaust flame.", kind: ControlKind::Palette },
+            Control { key: "metal", label: "Body colours", group: "Rocket", help: "Ramp for the rocket's metal body.", kind: ControlKind::Palette },
+            Control { key: "paint", label: "Paint colours", group: "Rocket", help: "Ramp for the paint on the rocket's nose and fins.", kind: ControlKind::Palette },
+            Control { key: "blast_size", label: "Blast size", group: "Blast", help: "How large the explosion on impact is.", kind: ControlKind::Num { min: 0.5, max: 1.2, step: 0.05 } },
+            Control { key: "blast_palette", label: "Blast colours", group: "Blast", help: "Ramp for the explosion, dark to white-hot.", kind: ControlKind::Palette },
+            Control { key: "blast_stone", label: "Debris colour", group: "Blast", help: "Base colour of the debris the blast throws.", kind: ControlKind::Color },
+        ],
         layers: &[Layer::Back, Layer::Base, Layer::Front, Layer::Light],
         ..Meta::DEFAULT
     },
@@ -58,15 +76,19 @@ pub fn act() -> Act {
 }
 
 pub fn create(o: &Opts) -> Box<dyn Sim> {
+    let get = |k: &str| o.get(k).expect("option").clone();
     chain(
         vec![
-            Cue::new(&muzzle::EFFECT).t(FIRE).x(MX).opt("height", -MY),
+            Cue::new(&muzzle::EFFECT).t(FIRE).x(MX).opt("height", -MY).opt("palette", get("muzzle_palette")),
             Cue::new(&rocket::EFFECT)
                 .t(FIRE)
                 .until(HIT)
                 .x_fn(|t| MX + 10.0 + js::pow(t - FIRE, 1.5) * ((TX - MX - 16.0) / js::pow(FLY, 1.5)))
-                .y(MY),
-            Cue::new(&blast::EFFECT).t(HIT).x(TX),
+                .y(MY)
+                .opt("palette", get("rocket_palette"))
+                .opt("metal", get("metal"))
+                .opt("paint", get("paint")),
+            Cue::new(&blast::EFFECT).t(HIT).x(TX).opt("size", o.num("blast_size")).opt("palette", get("blast_palette")).opt("stone", get("blast_stone")),
         ],
         o,
     )

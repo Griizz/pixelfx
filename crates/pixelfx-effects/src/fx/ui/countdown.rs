@@ -17,8 +17,29 @@ pub static EFFECT: Effect = Effect {
             "go": ["#0b2410", "#16501c", "#22882a", "#3cc23a", "#7ee84c", "#c4ff8a", "#f0ffd6", "#ffffff"],
             "from": 3,
             "word": "GO!",
+            "step": 0.62,
+            "shake": 1,
+            "sparks": 14,
+            "fuse": 0.7,
+            "go_sparks": 36,
+            "stars": 18,
+            "rays": 18,
+            "ray_len": 1,
             "seed": 5
         }"##,
+        controls: &[
+            Control { key: "from", label: "Count from", group: "Countdown", help: "The number the countdown starts at.", kind: ControlKind::Count { min: 1, max: 3 } },
+            Control { key: "step", label: "Beat length", group: "Countdown", help: "Seconds each number stays up.", kind: ControlKind::Num { min: 0.35, max: 0.62, step: 0.01 } },
+            Control { key: "shake", label: "Slam shake", group: "Countdown", help: "How hard each number shakes the ring.", kind: ControlKind::Num { min: 0.0, max: 2.0, step: 0.1 } },
+            Control { key: "sparks", label: "Slam sparks", group: "Sparks", help: "Sparks thrown out by each number.", kind: ControlKind::Count { min: 0, max: 30 } },
+            Control { key: "fuse", label: "Fuse sparks", group: "Sparks", help: "Chance per frame of a spark off the burning head of the timer.", kind: ControlKind::Num { min: 0.0, max: 1.0, step: 0.05 } },
+            Control { key: "go_sparks", label: "GO sparks", group: "GO!", help: "Sparks thrown out when the ring blows.", kind: ControlKind::Count { min: 0, max: 70 } },
+            Control { key: "stars", label: "GO stars", group: "GO!", help: "Stars thrown out with the GO word.", kind: ControlKind::Count { min: 0, max: 36 } },
+            Control { key: "rays", label: "Rays", group: "GO!", help: "Rays shooting out around the word.", kind: ControlKind::Count { min: 0, max: 24 } },
+            Control { key: "ray_len", label: "Ray length", group: "GO!", help: "How long the rays are.", kind: ControlKind::Num { min: 0.5, max: 1.5, step: 0.05 } },
+            Control { key: "palette", label: "Timer colours", group: "Colour", help: "Numbers and timer ring ramp, dark to light.", kind: ControlKind::Palette },
+            Control { key: "go", label: "GO colours", group: "Colour", help: "The GO word and shockwave ramp, dark to light.", kind: ControlKind::Palette },
+        ],
         layers: &[Layer::Base, Layer::Front, Layer::Light],
         ..Meta::DEFAULT
     },
@@ -27,7 +48,6 @@ pub static EFFECT: Effect = Effect {
 };
 
 const DUR: f64 = 3.1;
-const STEP: f64 = 0.62;
 const R: f64 = 30.0;
 const TOP: f64 = -PI / 2.0;
 
@@ -116,6 +136,13 @@ struct Countdown {
     beat: f64,
     went: bool,
     popped: bool,
+    step: f64,
+    shake: f64,
+    ray_len: f64,
+    sparks: usize,
+    go_sparks: usize,
+    stars: usize,
+    fuse: f64,
 }
 
 const END: f64 = DUR - 0.05;
@@ -137,12 +164,14 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
     let n = clamp(js::round(o.num("from")), 1.0, 3.0);
     let ps = Particles::new(ParticlesOpts { rng: Some(rg.clone()), sparks: Some(vec![c[7], c[6], c[5], c[3]]), ..Default::default() });
     let gs = Particles::new(ParticlesOpts { rng: Some(rg.clone()), sparks: Some(vec![g[7], g[6], g[5], g[3]]), ..Default::default() });
-    let go = n * STEP;
+    let step = o.num("step");
+    let go = n * step;
     let digits = (0..n as usize).map(|i| spell(&js::num_to_string(n - i as f64), "big")).collect();
     let word = spell(&o.text("word"), "big");
-    let rays = (0..18)
+    let nr = o.num("rays") as usize;
+    let rays = (0..nr)
         .map(|i| {
-            let a = (i as f64 / 18.0) * TAU + rg.range(-0.06, 0.06);
+            let a = (i as f64 / nr as f64) * TAU + rg.range(-0.06, 0.06);
             let l = if i % 2 != 0 { rg.range(10.0, 16.0) } else { rg.range(22.0, 30.0) };
             Ray { a, l }
         })
@@ -164,6 +193,13 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
         beat: -1.0,
         went: false,
         popped: false,
+        step,
+        shake: o.num("shake"),
+        ray_len: o.num("ray_len"),
+        sparks: o.num("sparks") as usize,
+        go_sparks: o.num("go_sparks") as usize,
+        stars: o.num("stars") as usize,
+        fuse: o.num("fuse"),
     })
 }
 
@@ -173,13 +209,13 @@ impl Sim for Countdown {
         let (go, out) = (self.go, self.out);
         self.t += dt;
         let t = self.t;
-        let i = (t / STEP).floor();
+        let i = (t / self.step).floor();
         // each number slams in: the ring refills white and throws a ring of sparks
         if t < go && i != self.beat {
             self.beat = i;
             self.lights.add(0.0, 0.0, 54.0, c[5], 0.6, 0.35);
-            for j in 0..14 {
-                let an = (j as f64 / 14.0) * TAU + r.range(-0.1, 0.1);
+            for j in 0..self.sparks {
+                let an = (j as f64 / self.sparks as f64) * TAU + r.range(-0.1, 0.1);
                 let sp = r.range(90.0, 200.0);
                 let life = js::min(r.range(0.12, 0.3), reach(sp, 26.0));
                 self.ps.spawn(P::SPARK, js::cos(an) * (R + 2.0), js::sin(an) * (R + 2.0), js::cos(an) * sp, js::sin(an) * sp, life, WHITE, 1.0, 0.0, 0);
@@ -187,10 +223,10 @@ impl Sim for Countdown {
         }
         // the burning head of the arc spits sparks as it runs
         if t < go {
-            let k = (t % STEP) / STEP;
+            let k = (t % self.step) / self.step;
             let f = 1.0 - seg(k, 0.06, 0.97);
             let head = TOP + TAU * (1.0 - f);
-            if f > 0.01 && f < 0.99 && r.chance(0.7) {
+            if f > 0.01 && f < 0.99 && r.chance(self.fuse) {
                 let hx = js::cos(head) * R;
                 let hy = js::sin(head) * R;
                 let tx = -js::sin(head);
@@ -213,13 +249,13 @@ impl Sim for Countdown {
             self.went = true;
             self.lights.add(0.0, 0.0, 70.0, WHITE, 0.9, 0.18);
             self.lights.add(0.0, 0.0, 64.0, g[5], 0.7, 0.8);
-            for _ in 0..36 {
+            for _ in 0..self.go_sparks {
                 let an = r.range(0.0, TAU);
                 let sp = r.range(120.0, 300.0);
                 let life = js::min(r.range(0.18, 0.36), reach(sp, 24.0));
                 self.gs.spawn(P::SPARK, js::cos(an) * R, js::sin(an) * R, js::cos(an) * sp, js::sin(an) * sp - 40.0, life, WHITE, 1.0, 0.0, 0);
             }
-            for _ in 0..18 {
+            for _ in 0..self.stars {
                 let an = r.range(0.0, TAU);
                 let sp = r.range(30.0, 80.0);
                 let rr = r.range(10.0, 28.0);
@@ -260,10 +296,11 @@ impl Sim for Countdown {
         let (c, g, t) = (&self.c, &self.g, self.t);
         let (go, out) = (self.go, self.out);
         if t < go {
-            let i = (t / STEP).floor();
-            let u = t - i * STEP;
-            let k = u / STEP;
-            let [sx, sy] = shake(t, 3.0, i * STEP, 0.22, self.seed + i, 32.0);
+            let step = self.step;
+            let i = (t / step).floor();
+            let u = t - i * step;
+            let k = u / step;
+            let [sx, sy] = shake(t, 3.0 * self.shake, i * step, 0.22, self.seed + i, 32.0);
             let f = 1.0 - seg(k, 0.06, 0.97);
             let flash = u < 0.07;
             // a shock ring off each slam
@@ -296,7 +333,7 @@ impl Sim for Countdown {
             p.glow(sx, sy, R + 8.0, c[3], 0.2 * (1.0 - k) + 0.08);
         } else {
             let u = t - go;
-            let [sx, sy] = shake(t, 4.0, go, 0.3, self.seed + 9.0, 32.0);
+            let [sx, sy] = shake(t, 4.0 * self.shake, go, 0.3, self.seed + 9.0, 32.0);
             // the ring blows out into a shockwave
             let bk = u / 0.4;
             if bk < 1.0 {
@@ -319,7 +356,7 @@ impl Sim for Countdown {
                 let ca = js::cos(an);
                 let sa = js::sin(an);
                 let r0 = 1.0 / (js::pow(ca / 40.0, 2.0) + js::pow(sa / 23.0, 2.0)).sqrt() + 3.0 * rk;
-                let r1 = r0 + ry.l * 0.7 * rk;
+                let r1 = r0 + ry.l * 0.7 * rk * self.ray_len;
                 p.line(
                     ca * r0,
                     sa * r0,

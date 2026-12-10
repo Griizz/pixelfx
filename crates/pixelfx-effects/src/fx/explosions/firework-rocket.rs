@@ -21,8 +21,26 @@ pub static EFFECT: Effect = Effect {
         options: r##"{
             "palette": ["#2a1406", "#6a3a0c", "#b8701a", "#f0a830", "#ffd860", "#fff2b0", "#ffffff"],
             "tips": ["#0c2a3a", "#1a5a78", "#36a2c8", "#7cd8f0", "#c8f4ff", "#ffffff"],
+            "fronds": 9,
+            "speed": 1,
+            "droop": 105,
+            "trail": 1.15,
+            "glitter": 1,
+            "tail": 1,
+            "pops": 4,
             "seed": 12
         }"##,
+        controls: &[
+            Control { key: "fronds", label: "Frond count", group: "Palm", help: "Heavy gold fronds thrown out of the burst.", kind: ControlKind::Count { min: 3, max: 21 } },
+            Control { key: "speed", label: "Burst speed", group: "Palm", help: "How fast, and so how wide, the fronds fly.", kind: ControlKind::Num { min: 0.5, max: 1.1, step: 0.05 } },
+            Control { key: "droop", label: "Droop", group: "Palm", help: "How hard gravity pulls the fronds down.", kind: ControlKind::Num { min: 20.0, max: 160.0, step: 5.0 } },
+            Control { key: "trail", label: "Trail length", group: "Trails", help: "How long each frond's streak lingers.", kind: ControlKind::Num { min: 0.3, max: 1.6, step: 0.05 } },
+            Control { key: "glitter", label: "Glitter", group: "Trails", help: "How much glitter the fronds shed.", kind: ControlKind::Num { min: 0.0, max: 3.0, step: 0.1 } },
+            Control { key: "tail", label: "Rocket sparks", group: "Rocket", help: "Sparks spat off the climbing rocket.", kind: ControlKind::Num { min: 0.0, max: 2.5, step: 0.1 } },
+            Control { key: "pops", label: "Crackle pops", group: "Palm", help: "White pops at the tip of each frond.", kind: ControlKind::Count { min: 0, max: 10 } },
+            Control { key: "palette", label: "Frond palette", group: "Colour", help: "Gold colours, dark to bright.", kind: ControlKind::Palette },
+            Control { key: "tips", label: "Tip palette", group: "Colour", help: "Colours of the crackling tips, dark to bright.", kind: ControlKind::Palette },
+        ],
         layers: &[Layer::Base, Layer::Front, Layer::Light],
         ..Meta::DEFAULT
     },
@@ -33,8 +51,6 @@ pub static EFFECT: Effect = Effect {
 const FLY: f64 = 1.05;
 const HIGH: f64 = 192.0;
 const DRAG: f64 = 1.35;
-const G: f64 = 105.0;
-const TRAIL: f64 = 1.15;
 
 fn at(t: f64) -> [f64; 2] {
     [js::sin(t * 8.0) * 1.6 * (t / FLY), -8.0 - HIGH * ease::out_quad(clamp01(t / FLY))]
@@ -100,7 +116,8 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
 }
 
 impl Sim for Rocket {
-    fn update(&mut self, dt: f64, _o: &Opts) {
+    fn update(&mut self, dt: f64, o: &Opts) {
+        let (g, trail, glitter, tail, pops) = (o.num("droop"), o.num("trail"), o.num("glitter"), o.num("tail"), o.num("pops") as i64);
         self.t += dt;
         let t = self.t;
         let (r, c, tt) = (&self.r, &self.c, &self.tt);
@@ -110,7 +127,7 @@ impl Sim for Rocket {
             let [x2, y2] = at(js::max(0.0, t - 0.02));
             let vy = (y - y2) / 0.02;
             let vx = (x - x2) / 0.02;
-            self.acc += dt * 90.0;
+            self.acc += dt * 90.0 * tail;
             while self.acc > 1.0 {
                 let a = PI / 2.0 + r.range(-0.45, 0.45);
                 let sp = r.range(30.0, 110.0);
@@ -143,10 +160,12 @@ impl Sim for Rocket {
             self.lights.add(bx, by, 82.0, c[4], 0.8, 1.6);
             self.lights.add(bx, by, 40.0, WHITE, 0.6, 0.08);
             // the palm: heavy comets thrown up and out, a few low ones to the sides
-            for i in 0..9 {
+            let n = o.num("fronds");
+            let half = (n - 1.0) / 2.0;
+            for i in 0..n as i64 {
                 let fi = i as f64;
-                let a = -PI / 2.0 + ((fi - 4.0) / 4.0) * 1.4 + r.range(-0.1, 0.1);
-                let sp = r.range(180.0, 210.0) * (1.0 - 0.12 * (fi - 4.0).abs() / 4.0);
+                let a = -PI / 2.0 + ((fi - half) / half) * 1.4 + r.range(-0.1, 0.1);
+                let sp = r.range(180.0, 210.0) * o.num("speed") * (1.0 - 0.12 * (fi - half).abs() / half);
                 let life = r.range(1.8, 2.15);
                 let acc = r.next();
                 let seed = r.range(0.0, 100.0);
@@ -175,7 +194,7 @@ impl Sim for Rocket {
             f.age += dt;
             let k = f.age / f.life;
             if k >= 1.0 {
-                for _ in 0..4 {
+                for _ in 0..pops {
                     let x = f.x + r.range(-5.0, 5.0);
                     let y = f.y + r.range(-5.0, 5.0);
                     let t0 = t + r.range(0.0, 0.2);
@@ -187,15 +206,15 @@ impl Sim for Rocket {
                 continue;
             }
             f.vx -= f.vx * DRAG * dt;
-            f.vy -= f.vy * DRAG * dt - G * dt;
+            f.vy -= f.vy * DRAG * dt - g * dt;
             f.x += f.vx * dt;
             f.y += f.vy * dt;
             f.pts.push([f.x, f.y, t]);
-            while f.pts.len() > 1 && t - f.pts[0][2] > TRAIL {
+            while f.pts.len() > 1 && t - f.pts[0][2] > trail {
                 f.pts.remove(0);
             }
             // glitter shed all along: specks that hang, twinkle and drift down
-            f.acc += dt * 34.0;
+            f.acc += dt * 34.0 * glitter;
             while f.acc > 1.0 {
                 let x = f.x + r.range(-1.0, 1.0);
                 let y = f.y + r.range(-1.0, 1.0);
@@ -225,7 +244,8 @@ impl Sim for Rocket {
     fn draw_back(&mut self, p: &mut Painter, _t: f64, _o: &Opts) {
         self.ps.draw(p, Some(Pass::Back));
     }
-    fn draw(&mut self, p: &mut Painter, _t: f64, _o: &Opts) {
+    fn draw(&mut self, p: &mut Painter, _t: f64, o: &Opts) {
+        let trail = o.num("trail");
         let (c, tt, t, bx, by) = (&self.c, &self.tt, self.t, self.bx, self.by);
         if t < FLY {
             // the rocket: a little tube on a stick, a white-hot tail flickering under it
@@ -247,7 +267,7 @@ impl Sim for Rocket {
                 let ju = j as usize;
                 let [x1, y1, t1] = f.pts[ju];
                 let [x0, y0, _] = f.pts[ju - 1];
-                let u = (t - t1) / TRAIL;
+                let u = (t - t1) / trail;
                 if u >= 1.0 {
                     break;
                 }

@@ -1,6 +1,7 @@
 // The breakup (the outline flickering on, a white hero frame, the body bursting into bits of light) follows
 // Sprite Fusion's open-source blink (https://www.spritefusion.com/pixel-art-vfx/movement), MIT License,
 // Copyright (c) 2026 Hugo Duprez.
+use pixelfx::core::fx::Step;
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -18,8 +19,32 @@ pub static EFFECT: Effect = Effect {
         fps: 30.0,
         bg: "ground",
         actor: 2,
-        options: r##"{ "palette": ["#0b1030", "#152a63", "#1d4f9e", "#2582d2", "#36b9ee", "#8ae8ff", "#d4fbff", "#ffffff"], "seed": 4 }"##,
+        options: r##"{
+            "palette": ["#0b1030", "#152a63", "#1d4f9e", "#2582d2", "#36b9ee", "#8ae8ff", "#d4fbff", "#ffffff"],
+            "gather": 0.7,
+            "width": 9,
+            "pull": 560,
+            "burst": 1,
+            "flash_stars": 14,
+            "sparks": 22,
+            "stars": 16,
+            "glow": 1,
+            "seed": 4
+        }"##,
         layers: &[Layer::Back, Layer::Base, Layer::Front, Layer::Light],
+        layers_fn: Some(layers),
+        steps: &[("gather", Step::Num(0.05)), ("pull", Step::Num(20.0)), ("burst", Step::Num(0.05)), ("glow", Step::Num(0.05))],
+        controls: &[
+            Control { key: "gather", label: "Charge motes", group: "Charge", help: "How often motes gather onto the hero while the outline flickers on.", kind: ControlKind::Num { min: 0.0, max: 1.0, step: 0.05 } },
+            Control { key: "flash_stars", label: "Flash stars", group: "Charge", help: "Stars thrown off by the white flash.", kind: ControlKind::Count { min: 0, max: 40 } },
+            Control { key: "burst", label: "Break-up burst", group: "Beam", help: "How hard the body's bits burst outward before the beam takes them.", kind: ControlKind::Num { min: 0.0, max: 2.5, step: 0.05 } },
+            Control { key: "pull", label: "Beam pull", group: "Beam", help: "How fast the beam hauls the bits upward.", kind: ControlKind::Num { min: 200.0, max: 1200.0, step: 20.0 } },
+            Control { key: "width", label: "Beam width", group: "Beam", help: "Half width of the beam at its widest.", kind: ControlKind::Num { min: 4.0, max: 16.0, step: 1.0 } },
+            Control { key: "glow", label: "Beam glow", group: "Beam", help: "Strength of the glow along the beam.", kind: ControlKind::Num { min: 0.0, max: 2.0, step: 0.05 } },
+            Control { key: "sparks", label: "Lift-off sparks", group: "Lift-off", help: "Sparks thrown off the floor as the beam lifts away.", kind: ControlKind::Count { min: 0, max: 60 } },
+            Control { key: "stars", label: "Lift-off stars", group: "Lift-off", help: "Stars drifting up the beam as it lifts away.", kind: ControlKind::Count { min: 0, max: 40 } },
+            Control { key: "palette", label: "Beam colours", group: "Colour", help: "Ramp of the beam's light.", kind: ControlKind::Palette },
+        ],
         ..Meta::DEFAULT
     },
     create: Some(create),
@@ -74,6 +99,14 @@ struct WarpOut {
     t: f64,
     flashed: bool,
     lifted: bool,
+    gather: f64,
+    wmax: f64,
+    pull: f64,
+    burst: f64,
+    n_flash: usize,
+    n_spark: usize,
+    n_star: usize,
+    glow: f64,
 }
 
 pub fn create(o: &Opts) -> Box<dyn Sim> {
@@ -103,7 +136,25 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
             }
         }
     }
-    Box::new(WarpOut { c, r, ps, lights: Lights::new(), bits, edge, t: 0.0, flashed: false, lifted: false })
+    Box::new(WarpOut {
+        c,
+        r,
+        ps,
+        lights: Lights::new(),
+        bits,
+        edge,
+        t: 0.0,
+        flashed: false,
+        lifted: false,
+        gather: o.num("gather"),
+        wmax: o.num("width"),
+        pull: o.num("pull"),
+        burst: o.num("burst"),
+        n_flash: o.num("flash_stars") as usize,
+        n_spark: o.num("sparks") as usize,
+        n_star: o.num("stars") as usize,
+        glow: o.num("glow"),
+    })
 }
 
 impl WarpOut {
@@ -113,9 +164,9 @@ impl WarpOut {
         if t < BREAK0 {
             0.0
         } else if t < LIFT {
-            2.0 + 7.0 * ease::out_cubic(clamp01((t - BREAK0) / 0.35))
+            2.0 + (self.wmax - 2.0) * ease::out_cubic(clamp01((t - BREAK0) / 0.35))
         } else {
-            lerp(9.0, 0.6, ease::in_cubic(clamp01((t - LIFT) / (GONE - LIFT))))
+            lerp(self.wmax, 0.6, ease::in_cubic(clamp01((t - LIFT) / (GONE - LIFT))))
         }
     }
     fn foot(&self) -> f64 {
@@ -134,7 +185,7 @@ impl Sim for WarpOut {
         let t = self.t;
         let (r, c) = (&self.r, &self.c);
         // charging: motes gather to the body, the floor target closes in
-        if t < FLASH - 0.05 && r.chance(0.7) {
+        if t < FLASH - 0.05 && r.chance(self.gather) {
             let a = r.range(0.0, TAU);
             let d = r.range(26.0, 48.0);
             let tt = r.range(0.16, 0.26);
@@ -147,7 +198,7 @@ impl Sim for WarpOut {
             self.flashed = true;
             self.lights.add(0.0, -20.0, 80.0, c[4], 0.9, 0.5);
             self.lights.add(0.0, -20.0, 30.0, WHITE, 0.8, 0.12);
-            for _ in 0..14 {
+            for _ in 0..self.n_flash {
                 let x = r.range(-14.0, 14.0);
                 let y = -r.range(2.0, 40.0);
                 let vx = r.range(-20.0, 20.0);
@@ -170,10 +221,10 @@ impl Sim for WarpOut {
                 b.free = true;
                 let ox = b.x + 0.5;
                 let oy = b.y + 19.0;
-                b.vx = ox * r.range(1.5, 4.0) + r.range(-10.0, 10.0);
-                b.vy = oy * r.range(0.5, 1.5) - r.range(10.0, 40.0);
+                b.vx = ox * r.range(1.5, 4.0) * self.burst + r.range(-10.0, 10.0);
+                b.vy = oy * r.range(0.5, 1.5) * self.burst - r.range(10.0, 40.0);
             }
-            b.vy -= 560.0 * dt;
+            b.vy -= self.pull * dt;
             b.vx += (-(b.x + 0.5) * 14.0 - b.vx * 3.0) * dt;
             b.x += b.vx * dt;
             b.y += b.vy * dt;
@@ -184,14 +235,14 @@ impl Sim for WarpOut {
         if t >= LIFT && !self.lifted {
             self.lifted = true;
             self.lights.add(0.0, -2.0, 40.0, c[4], 0.7, 0.3);
-            for _ in 0..22 {
+            for _ in 0..self.n_spark {
                 let a = -PI / 2.0 + r.range(-1.4, 1.4);
                 let sp = r.range(80.0, 220.0);
                 let x = r.range(-3.0, 3.0);
                 let life = r.range(0.2, 0.55);
                 self.ps.spawn(P::SPARK, x, -1.0, js::cos(a) * sp, js::sin(a) * sp, life, WHITE, 1.0, 0.0, 0);
             }
-            for _ in 0..16 {
+            for _ in 0..self.n_star {
                 let x = r.range(-10.0, 10.0);
                 let y = -r.range(4.0, 70.0);
                 let vx = r.range(-6.0, 6.0);
@@ -244,7 +295,7 @@ impl Sim for WarpOut {
                     x += 1.0;
                 }
                 if (js::i32(y) & 7) == 0 {
-                    p.glow(0.0, y, js::min(w * 2.5 + 6.0, y - TOP + 2.0), c[4], 0.28);
+                    p.glow(0.0, y, js::min(w * 2.5 + 6.0, y - TOP + 2.0), c[4], 0.28 * self.glow);
                 }
                 y += 1.0;
             }
@@ -312,5 +363,14 @@ impl Sim for WarpOut {
         }
         self.ps.draw(p, Some(Pass::Front));
         self.lights.draw(p);
+    }
+}
+
+// the lift-off sparks are the only thing drawn on Front
+fn layers(o: &Opts) -> &'static [Layer] {
+    if o.num("sparks") > 0.0 {
+        &[Layer::Back, Layer::Base, Layer::Front, Layer::Light]
+    } else {
+        &[Layer::Back, Layer::Base, Layer::Light]
     }
 }

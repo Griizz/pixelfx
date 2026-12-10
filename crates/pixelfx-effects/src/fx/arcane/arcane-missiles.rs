@@ -1,6 +1,7 @@
 // The bolt and its pop (a layered head with spinning rays, a flash disc, a cross, a ring, plasma sparks and stars)
 // are adapted from Sprite Fusion's open-source energy bolt (https://www.spritefusion.com/pixel-art-vfx/energy),
 // MIT License, Copyright (c) 2026 Hugo Duprez.
+
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -8,7 +9,6 @@ const HX: f64 = 15.0;
 const HY: f64 = -24.0;
 const TX: f64 = 152.0;
 const TY: f64 = -22.0;
-const TRAIL: usize = 18;
 
 pub static EFFECT: Effect = Effect {
     meta: Meta {
@@ -23,14 +23,36 @@ pub static EFFECT: Effect = Effect {
         bg: "ground",
         actor: 2,
         // palette: PAL.arcane
-        options: r##"{ "palette": ["#140a26", "#2b1252", "#481c88", "#6b2cc0", "#9a48ec", "#c684ff", "#ecc8ff", "#ffffff"], "seed": 3 }"##,
+        options: r##"{ "palette": ["#140a26", "#2b1252", "#481c88", "#6b2cc0", "#9a48ec", "#c684ff", "#ecc8ff", "#ffffff"], "missiles": 5, "spread": 1, "stagger": 0.1, "width": 2.6, "trail": 18, "trail_sparks": 0.6, "impact_sparks": 16, "impact_stars": 7, "lock": true, "seed": 3 }"##,
         layers: &[Layer::Base, Layer::Front, Layer::Light],
+        layers_fn: Some(layers),
+        controls: &[
+            Control { key: "missiles", label: "Missiles", group: "Volley", help: "How many bolts leave the hand (the dummy's hit reactions are timed for five).", kind: ControlKind::Count { min: 1, max: 8 } },
+            Control { key: "spread", label: "Fan spread", group: "Volley", help: "How widely the bolts fan out before curling in.", kind: ControlKind::Num { min: 0.3, max: 1.3, step: 0.05 } },
+            Control { key: "stagger", label: "Launch gap", group: "Volley", help: "Seconds between one bolt and the next.", kind: ControlKind::Num { min: 0.04, max: 0.12, step: 0.01 } },
+            Control { key: "width", label: "Bolt width", group: "Bolts", help: "How thick the ribbon behind each bolt is.", kind: ControlKind::Num { min: 1.2, max: 4.0, step: 0.1 } },
+            Control { key: "trail", label: "Trail length", group: "Bolts", help: "How many steps of ribbon trail each bolt drags.", kind: ControlKind::Count { min: 6, max: 30 } },
+            Control { key: "trail_sparks", label: "Trail sparks", group: "Bolts", help: "How often a bolt sheds a mote.", kind: ControlKind::Num { min: 0.0, max: 1.0, step: 0.05 } },
+            Control { key: "impact_sparks", label: "Impact sparks", group: "Impact", help: "Sparks thrown out when a bolt lands.", kind: ControlKind::Count { min: 0, max: 40 } },
+            Control { key: "impact_stars", label: "Impact stars", group: "Impact", help: "Stars and motes thrown up when a bolt lands.", kind: ControlKind::Count { min: 0, max: 16 } },
+            Control { key: "lock", label: "Target lock", group: "Impact", help: "Brackets that close on the target.", kind: ControlKind::Flag },
+            Control { key: "palette", label: "Palette", group: "Colour", help: "Colours from dark to bright.", kind: ControlKind::Palette },
+        ],
         ..Meta::DEFAULT
     },
     create: Some(create),
     act: Some(act),
     ..Effect::EMPTY
 };
+
+// Front holds only the impact sparks; with none it goes unused
+fn layers(o: &Opts) -> &'static [Layer] {
+    if o.num("impact_sparks") > 0.0 {
+        &[Layer::Base, Layer::Front, Layer::Light]
+    } else {
+        &[Layer::Base, Layer::Light]
+    }
+}
 
 pub fn act() -> Act {
     let open = pose! { ..READY, x: -3, crouch: 4, lean: 4, fx: 18, fy: -24, bx: -6, by: -22, ffx: 11, fbx: -9 };
@@ -95,6 +117,12 @@ struct Missiles {
     bolts: Vec<Bolt>,
     pops: Vec<Pop>,
     t: f64,
+    wid: f64,
+    trail: usize,
+    shed: f64,
+    sparks: usize,
+    stars: usize,
+    locked: bool,
 }
 
 pub fn create(o: &Opts) -> Box<dyn Sim> {
@@ -107,20 +135,36 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
         ..Default::default()
     });
     // each bolt leaves the hand on its own heading, then homes in harder and faster until it lands
-    let fan = [-1.05, 0.7, -0.5, 1.1, -1.4];
+    let fan = [-1.05, 0.7, -0.5, 1.1, -1.4, 0.2, -0.8, 1.4];
+    let (spread, stagger) = (o.num("spread"), o.num("stagger"));
     let bolts = fan
         .iter()
+        .take(o.num("missiles") as usize)
         .enumerate()
         .map(|(i, &a)| {
-            let a = a + r.range(-0.12, 0.12);
+            let a = a * spread + r.range(-0.12, 0.12);
             let sp = r.range(130.0, 165.0);
             let tx = TX + r.range(-3.0, 3.0);
             let ty = TY + r.range(-6.0, 6.0);
             let tw = r.range(0.0, TAU);
-            Bolt { t0: 0.05 + i as f64 * 0.1, x: HX, y: HY, vx: js::cos(a) * sp, vy: js::sin(a) * sp, trail: Vec::new(), hit: -1.0, on: false, tx, ty, tw, acc: 0.0 }
+            Bolt { t0: 0.05 + i as f64 * stagger, x: HX, y: HY, vx: js::cos(a) * sp, vy: js::sin(a) * sp, trail: Vec::new(), hit: -1.0, on: false, tx, ty, tw, acc: 0.0 }
         })
         .collect();
-    Box::new(Missiles { c, r, ps, lights: Lights::new(), bolts, pops: Vec::new(), t: 0.0 })
+    Box::new(Missiles {
+        c,
+        r,
+        ps,
+        lights: Lights::new(),
+        bolts,
+        pops: Vec::new(),
+        t: 0.0,
+        wid: o.num("width"),
+        trail: o.num("trail") as usize,
+        shed: o.num("trail_sparks"),
+        sparks: o.num("impact_sparks") as usize,
+        stars: o.num("impact_stars") as usize,
+        locked: o.flag("lock"),
+    })
 }
 
 impl Missiles {
@@ -148,7 +192,7 @@ impl Missiles {
                 let y = y0 + ((y1 - y0) * d) / l;
                 let a = (1.0 - u) * 1.7 * fade;
                 // the body: a capsule that tapers down the tail, white along its middle near the head, cooling outward
-                let w = 2.6 * js::pow(1.0 - u, 0.8) + 0.3;
+                let w = self.wid * js::pow(1.0 - u, 0.8) + 0.3;
                 let mut q = -w;
                 while q <= w {
                     let v = q.abs() / w;
@@ -272,6 +316,7 @@ impl Sim for Missiles {
         let t = self.t;
         let c = &self.c;
         let r = &self.r;
+        let (trail, shed, sparks, stars) = (self.trail, self.shed, self.sparks, self.stars);
         for b in self.bolts.iter_mut() {
             if t < b.t0 || b.hit >= 0.0 {
                 continue;
@@ -298,13 +343,13 @@ impl Sim for Missiles {
             b.x += b.vx * dt;
             b.y += b.vy * dt;
             b.trail.insert(0, [b.x, b.y]);
-            if b.trail.len() > TRAIL {
+            if b.trail.len() > trail {
                 b.trail.pop();
             }
             b.acc += dt;
             if b.acc > 0.012 {
                 b.acc = 0.0;
-                if r.chance(0.6) {
+                if r.chance(shed) {
                     let vx = -b.vx * 0.08 + r.range(-25.0, 25.0);
                     let vy = -b.vy * 0.08 + r.range(-25.0, 25.0);
                     let life = r.range(0.2, 0.4);
@@ -317,13 +362,13 @@ impl Sim for Missiles {
                 self.pops.push(Pop { t, x: b.x, y: b.y });
                 self.lights.add(b.x, b.y, 70.0, c[5], 0.9, 0.3);
                 self.lights.add(b.x, b.y, 24.0, WHITE, 0.85, 0.09);
-                for _ in 0..16 {
+                for _ in 0..sparks {
                     let a = r.range(0.0, TAU);
                     let v = r.range(80.0, 230.0);
                     let life = r.range(0.15, 0.45);
                     self.ps.spawn(P::SPARK, b.x, b.y, js::cos(a) * v, js::sin(a) * v - 40.0, life, WHITE, 1.0, 0.0, 0);
                 }
-                for i in 0..7 {
+                for i in 0..stars {
                     let a = r.range(-PI, 0.3);
                     let v = r.range(40.0, 140.0);
                     let life = r.range(0.25, 0.48);
@@ -352,7 +397,9 @@ impl Sim for Missiles {
 
     fn draw(&mut self, p: &mut Painter, _t: f64, _o: &Opts) {
         let t = self.t;
-        self.lock(p);
+        if self.locked {
+            self.lock(p);
+        }
         for b in &self.bolts {
             if b.on {
                 self.ribbon(p, b);

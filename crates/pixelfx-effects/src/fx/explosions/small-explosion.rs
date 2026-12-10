@@ -20,10 +20,21 @@ pub static EFFECT: Effect = Effect {
         loop_: false,
         fps: 30.0,
         bg: "ground",
-        options: r##"{ "palette": ["#4a1712", "#c9281f", "#f2561d", "#ff8a2a", "#ffc23d", "#ffe26b", "#fff3a6", "#ffffff"], "stone": "#4a3f69", "size": 1, "seed": 7 }"##,
+        options: r##"{ "palette": ["#4a1712", "#c9281f", "#f2561d", "#ff8a2a", "#ffc23d", "#ffe26b", "#fff3a6", "#ffffff"], "stone": "#4a3f69", "size": 1, "fire": 1, "smoke": 1, "sparks": 1, "embers": 1, "brands": 1, "rocks": 1, "seed": 7 }"##,
         layers: &[Layer::Back, Layer::Base, Layer::Front, Layer::Light],
         geometry: Some(geometry),
         steps: &[("size", Step::Num(0.1))],
+        controls: &[
+            Control { key: "size", label: "Blast size", group: "Blast", help: "Radius of the explosion; the canvas grows with it.", kind: ControlKind::Num { min: 0.5, max: 2.5, step: 0.1 } },
+            Control { key: "fire", label: "Fire density", group: "Blast", help: "How many fire puffs the fireball throws.", kind: ControlKind::Num { min: 0.2, max: 2.0, step: 0.1 } },
+            Control { key: "smoke", label: "Smoke density", group: "Smoke", help: "How much smoke the blast leaves.", kind: ControlKind::Num { min: 0.0, max: 2.5, step: 0.1 } },
+            Control { key: "sparks", label: "Spark density", group: "Sparks", help: "How many sparks fly out.", kind: ControlKind::Num { min: 0.0, max: 2.0, step: 0.1 } },
+            Control { key: "embers", label: "Ember density", group: "Sparks", help: "How many glowing embers drift.", kind: ControlKind::Num { min: 0.0, max: 3.0, step: 0.1 } },
+            Control { key: "brands", label: "Burning brands", group: "Debris", help: "Flaming scraps that land and keep burning.", kind: ControlKind::Num { min: 0.0, max: 3.0, step: 0.1 } },
+            Control { key: "rocks", label: "Rock density", group: "Debris", help: "Rocks thrown up by the blast.", kind: ControlKind::Num { min: 0.0, max: 3.0, step: 0.1 } },
+            Control { key: "palette", label: "Fire palette", group: "Colour", help: "Fire colours, dark to bright.", kind: ControlKind::Palette },
+            Control { key: "stone", label: "Rock colour", group: "Colour", help: "Colour of the rocks and dust.", kind: ControlKind::Color },
+        ],
         ..Meta::DEFAULT
     },
     create: Some(create),
@@ -137,6 +148,7 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
     let f = fit(&o.ramp("palette"), 8);
     let s = o.num("seed");
     let size = o.num("size");
+    let (k_fire, k_smoke, k_sparks, k_embers, k_brands, k_rocks) = (o.num("fire"), o.num("smoke"), o.num("sparks"), o.num("embers"), o.num("brands"), o.num("rocks"));
     let rad = 18.0 * size;
     let power = 0.9 * js::pow(size, 0.8);
     let earth = 1.6;
@@ -165,7 +177,7 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
         let sz = r.range(rad * 0.4, rad * 0.55);
         ps.spawn(P::FIRE, x, yy, vx, vy, life, 0, sz, 0.0, 0);
     }
-    for _ in 0..js::round(28.0 * power) as i64 {
+    for _ in 0..js::round(28.0 * power * k_fire) as i64 {
         let a = r.range(0.0, TAU);
         let d = r.range(0.0, rad * 0.55);
         let sp = r.range(40.0, 210.0) * power;
@@ -192,7 +204,7 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
         let fl = if r.chance(0.6) { PF::SMOKES | PF::BIG } else { 0 };
         ps.spawn(P::FIRE, x, y, vx, vy, life, 0, sz, dl, fl);
     }
-    for _ in 0..js::round(10.0 * power) as i64 {
+    for _ in 0..js::round(10.0 * power * k_smoke) as i64 {
         let a = r.range(0.0, TAU);
         let d = r.range(0.0, rad * 0.7);
         let sp = r.range(15.0, 100.0);
@@ -201,13 +213,13 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
         let dl = r.range(0.12, 0.45);
         ps.spawn(P::SMOKE, js::cos(a) * d, y + js::sin(a) * d, js::cos(a) * sp, js::sin(a) * sp * 0.6 - 35.0, life, 0, sz, dl, PF::BIG);
     }
-    for _ in 0..js::round(80.0 * power) as i64 {
+    for _ in 0..js::round(80.0 * power * k_sparks) as i64 {
         let a = r.range(0.0, TAU);
         let sp = r.range(140.0, 380.0) * power;
         let life = r.range(0.18, 0.6);
         ps.spawn(P::SPARK, 0.0, y, js::cos(a) * sp, js::sin(a) * sp - 70.0, life, WHITE, 1.0, 0.0, 0);
     }
-    for _ in 0..js::round(40.0 * power) as i64 {
+    for _ in 0..js::round(40.0 * power * k_embers) as i64 {
         let a = r.range(0.0, TAU);
         let sp = r.range(30.0, 150.0);
         let life = r.range(1.2, 2.6);
@@ -215,7 +227,7 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
     }
     // the bound is re-rolled on every pass, as in JS
     let mut i = 0.0;
-    while i < js::round(r.range(9.0, 14.0) * js::max(0.0, power - 0.55)) {
+    while i < js::round(r.range(9.0, 14.0) * js::max(0.0, power - 0.55) * k_brands) {
         let a = -PI / 2.0 + r.range(-1.35, 1.35);
         let sp = r.range(170.0, 330.0);
         let life = r.range(0.7, 1.3);
@@ -235,7 +247,7 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
         ps.spawn(P::SMOKE, x, yy, vx, vy, life, st.dust, sz, dl, PF::BIG);
     }
     let mut i = 0.0;
-    while i < 26.0 * js::min(1.5, size) {
+    while i < 26.0 * js::min(1.5, size) * k_rocks {
         let x = r.range(-0.4, 0.4) * rad;
         let vx = r.range(-9.0, 9.0) * rad * 0.25;
         let vy = -r.range(7.0, 16.0) * rad * 0.9;

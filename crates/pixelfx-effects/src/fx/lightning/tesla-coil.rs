@@ -23,9 +23,29 @@ pub static EFFECT: Effect = Effect {
             "sparks": ["#ffffff", "#c8f8ff", "#7ff3ff", "#1ab8e6"],
             "copper": ["#2a120c", "#5a2814", "#8e4a1e", "#c4772f", "#eaa65a", "#ffd9a0"],
             "steel": ["#0f121c", "#1f2433", "#353d52", "#556078", "#7f8ba3", "#b8c3d6", "#f2f6ff"],
+            "arc_len": 1,
+            "volley": 3,
+            "strike_reach": 1,
+            "strike_sparks": 18,
+            "tip_sparks": 3,
+            "corona": 6,
+            "brush": 2,
             "seed": 4
         }"##,
         layers: &[Layer::Back, Layer::Base, Layer::Front, Layer::Light],
+        controls: &[
+            Control { key: "arc_len", label: "Arc length", group: "Arcs", help: "How far the arcs lash out from the torus.", kind: ControlKind::Num { min: 0.5, max: 1.3, step: 0.05 } },
+            Control { key: "volley", label: "Arcs per volley", group: "Arcs", help: "Arcs thrown in each big volley.", kind: ControlKind::Count { min: 1, max: 6 } },
+            Control { key: "tip_sparks", label: "Tip sparks", group: "Arcs", help: "Sparks spat off each arc's tip as it strikes.", kind: ControlKind::Count { min: 0, max: 8 } },
+            Control { key: "corona", label: "Corona points", group: "Torus", help: "Glowing points of corona on the torus.", kind: ControlKind::Count { min: 0, max: 14 } },
+            Control { key: "brush", label: "Brush discharges", group: "Torus", help: "Small crackles leaking from the torus.", kind: ControlKind::Count { min: 0, max: 6 } },
+            Control { key: "strike_reach", label: "Strike reach", group: "Floor strikes", help: "How far from the coil the floor strikes land.", kind: ControlKind::Num { min: 0.5, max: 1.5, step: 0.05 } },
+            Control { key: "strike_sparks", label: "Strike sparks", group: "Floor strikes", help: "Sparks thrown up where a strike hits the floor.", kind: ControlKind::Count { min: 0, max: 40 } },
+            Control { key: "palette", label: "Arc colours", group: "Colour", help: "Colours of the lightning, dark to bright.", kind: ControlKind::Palette },
+            Control { key: "sparks", label: "Spark colours", group: "Colour", help: "Colours of the sparks, bright to dark.", kind: ControlKind::Palette },
+            Control { key: "copper", label: "Copper colours", group: "Colour", help: "Colours of the coil winding, dark to light.", kind: ControlKind::Palette },
+            Control { key: "steel", label: "Steel colours", group: "Colour", help: "Colours of the torus, dark to light.", kind: ControlKind::Palette },
+        ],
         ..Meta::DEFAULT
     },
     draw: Some(draw),
@@ -63,11 +83,12 @@ struct Strike {
 }
 
 // the loop's events, frame by frame
-fn plan(seed: f64) -> (Vec<Arc>, Vec<Strike>) {
+fn plan(seed: f64, per: f64, reach: f64) -> (Vec<Arc>, Vec<Strike>) {
     let r = rng!(seed, 1);
     let mut arcs = Vec::new();
     let mut strikes = Vec::new();
-    for [v, n] in [[2.0, 3.0], [20.0, 3.0], [30.0, 1.0], [38.0, 3.0], [56.0, 3.0], [66.0, 1.0]] {
+    for [v, n0] in [[2.0, 3.0], [20.0, 3.0], [30.0, 1.0], [38.0, 3.0], [56.0, 3.0], [66.0, 1.0]] {
+        let n = if n0 == 3.0 { per } else { n0 };
         // the bound draws from r on every check, like the JS loop condition
         let mut j = 0.0;
         while j < n + r.int(0.0, 1.0) {
@@ -95,7 +116,7 @@ fn plan(seed: f64) -> (Vec<Arc>, Vec<Strike>) {
         }
     }
     for [f0, side] in [[14.0, 1.0], [47.0, -1.0]] {
-        let x = side * r.range(38.0, 56.0);
+        let x = side * r.range(38.0, 56.0) * reach;
         strikes.push(Strike { f0, side, x, phi: if side > 0.0 { 0.4 } else { PI - 0.4 } });
     }
     (arcs, strikes)
@@ -291,7 +312,8 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
     let s_ = o.ramp("sparks");
     let seed = o.num("seed");
     let f = (t * FPS + 1e-6).floor() % N;
-    let (arcs, strikes) = plan(seed);
+    let (arcs, strikes) = plan(seed, o.num("volley"), o.num("strike_reach"));
+    let len_k = o.num("arc_len");
     let mut lit = [0.0, 0.0];
     let live: Vec<&Arc> = arcs.iter().filter(|a| age_of(f, a.f0) < a.len).collect();
     for a in &live {
@@ -329,7 +351,7 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
         let th = a.th0 + (a.th1 - a.th0) * ease::out_quad(u);
         let ang = if a.side > 0.0 { th } else { PI - th };
         let [x0, y0] = root(a.phi, 0.0);
-        let l = a.l * if age == 0.0 { 0.75 } else { 1.0 };
+        let l = a.l * len_k * if age == 0.0 { 0.75 } else { 1.0 };
         let r = rng!(seed, 21, a.f0, f);
         let bolt = zigzag(&r, x0, y0, x0 + js::cos(ang) * l, y0 + js::sin(ang) * l, 0.32, 0.75, 1.0, 0.0);
         stroke(p, &bolt, FL[age as usize], &c, 0.6, &StrokeOpts { light: 0.4, ..StrokeOpts::default() });
@@ -345,7 +367,7 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
     draw_torus(p, &st, &c, lit);
     // corona
     let rc = rng!(seed, 9, f);
-    for _ in 0..6 {
+    for _ in 0..o.num("corona") as usize {
         let phi = rc.range(0.0, TAU);
         let d = rc.range(1.0, 3.0);
         let x = js::cos(phi) * (RR + TR + d);
@@ -357,7 +379,7 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
         p.glow(x, y, 4.0, c[3], 0.3);
     }
     // brush discharge
-    for _ in 0..2 {
+    for _ in 0..o.num("brush") as usize {
         let phi = rc.range(0.0, TAU);
         let x0 = js::cos(phi) * (RR + TR * 0.8);
         let y0 = TY + js::sin(phi) * (RR * SY + TR * 0.6);
@@ -393,7 +415,7 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
             }
         }
         let stt = (((t - s.f0 / FPS) % P) + P) % P;
-        for j in 0..18 {
+        for j in 0..o.num("strike_sparks") as usize {
             let r = rng!(seed, 51, s.f0, j);
             let life = r.range(0.3, 0.65);
             if stt >= life {
@@ -410,14 +432,14 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
         let age = (((t - a.f0 / FPS) % P) + P) % P;
         let ang = if a.side > 0.0 { a.th0 } else { PI - a.th0 };
         let [x0, y0] = root(a.phi, 0.0);
-        for j in 0..3 {
+        for j in 0..o.num("tip_sparks") as usize {
             let r = rng!(seed, 61, a.f0, j);
             let life = r.range(0.15, 0.35);
             if age >= life {
                 continue;
             }
-            let tx = x0 + js::cos(ang) * a.l * 0.75;
-            let ty = y0 + js::sin(ang) * a.l * 0.75;
+            let tx = x0 + js::cos(ang) * a.l * len_k * 0.75;
+            let ty = y0 + js::sin(ang) * a.l * len_k * 0.75;
             let b = ang + r.range(-0.9, 0.9);
             let sp = r.range(50.0, 150.0);
             let [x, y, vx, vy] = flight(tx, ty, js::cos(b) * sp, js::sin(b) * sp, age, &FLOOR0);

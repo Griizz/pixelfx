@@ -18,7 +18,32 @@ pub static EFFECT: Effect = Effect {
         fps: 30.0,
         bg: "ground",
         actor: 2,
-        options: r##"{ "palette": ["#2a1405", "#5c3008", "#9a5a0e", "#d48e18", "#f5b92c", "#ffde5e", "#fff4bc", "#ffffff"], "text": "LEVEL UP!", "seed": 5 }"##,
+        options: r##"{
+            "palette": ["#2a1405", "#5c3008", "#9a5a0e", "#d48e18", "#f5b92c", "#ffde5e", "#fff4bc", "#ffffff"],
+            "text": "LEVEL UP!",
+            "width": 12,
+            "height": 100,
+            "ring_gap": 0.16,
+            "gather": 420,
+            "lines": 22,
+            "sparks": 26,
+            "stars": 16,
+            "sats": 8,
+            "twinkle": 0.13,
+            "seed": 5
+        }"##,
+        controls: &[
+            Control { key: "width", label: "Pillar width", group: "Pillar", help: "Half-width of the pillar of light, in pixels.", kind: ControlKind::Num { min: 6.0, max: 16.0, step: 1.0 } },
+            Control { key: "height", label: "Pillar height", group: "Pillar", help: "How high the pillar shoots, in pixels.", kind: ControlKind::Num { min: 60.0, max: 110.0, step: 5.0 } },
+            Control { key: "ring_gap", label: "Ring spacing", group: "Pillar", help: "Seconds between rings climbing the pillar.", kind: ControlKind::Num { min: 0.08, max: 0.4, step: 0.02 } },
+            Control { key: "gather", label: "Gathering streaks", group: "Release", help: "Streaks per second rushing in before the burst.", kind: ControlKind::Num { min: 0.0, max: 800.0, step: 20.0 } },
+            Control { key: "lines", label: "Speed lines", group: "Release", help: "Lines flung out from the hero on release.", kind: ControlKind::Count { min: 0, max: 40 } },
+            Control { key: "sparks", label: "Burst sparks", group: "Release", help: "Sparks shot up with the pillar.", kind: ControlKind::Count { min: 1, max: 50 } },
+            Control { key: "stars", label: "Burst stars", group: "Release", help: "Stars lifting off in the burst.", kind: ControlKind::Count { min: 0, max: 32 } },
+            Control { key: "sats", label: "Title sparkles", group: "Sparkles", help: "Sparkles popping round the title.", kind: ControlKind::Count { min: 0, max: 10 } },
+            Control { key: "twinkle", label: "Twinkles", group: "Sparkles", help: "Chance per frame of a twinkle while the title holds.", kind: ControlKind::Num { min: 0.0, max: 0.4, step: 0.01 } },
+            Control { key: "palette", label: "Gold colours", group: "Colour", help: "Light, title and sparkle ramp, dark to light.", kind: ControlKind::Palette },
+        ],
         layers: &[Layer::Back, Layer::Base, Layer::Front, Layer::Light],
         ..Meta::DEFAULT
     },
@@ -59,7 +84,6 @@ const DUR: f64 = 3.2;
 const REL: f64 = 0.28;
 const RET: f64 = 1.02;
 const GONE: f64 = 1.34;
-const TOP: f64 = 100.0;
 const TY: f64 = -68.0;
 const DROP: f64 = 0.5;
 const STAG: f64 = 0.05;
@@ -93,33 +117,33 @@ static STRANDS: LazyLock<Vec<Strand>> = LazyLock::new(|| {
 });
 
 // half-width of the pillar at time t
-fn width_at(t: f64) -> f64 {
+fn width_at(t: f64, w0: f64) -> f64 {
     if t < REL {
         0.0
     } else {
-        12.0 * (1.0 + 0.4 * js::exp(-(t - REL) * 10.0)) * (1.0 - 0.82 * smooth(RET - 0.12, RET + 0.16, t))
+        w0 * (1.0 + 0.4 * js::exp(-(t - REL) * 10.0)) * (1.0 - 0.82 * smooth(RET - 0.12, RET + 0.16, t))
     }
 }
 
 // the pillar: shoots up from the feet (one white-hot frame), then stands as light, not paint
-fn column(p: &mut Painter, c: &[u32], t: f64) {
+fn column(p: &mut Painter, c: &[u32], t: f64, height: f64, w0: f64) {
     let a = t - REL;
     if a < 0.0 || t > GONE {
         return;
     }
-    let top = -TOP * ease::out_expo(clamp01(a / 0.12));
-    let bot = -TOP * ease::in_cubic(seg(t, RET, GONE));
-    let w = width_at(t);
+    let top = -height * ease::out_expo(clamp01(a / 0.12));
+    let bot = -height * ease::in_cubic(seg(t, RET, GONE));
+    let w = width_at(t, w0);
     let k = 1.0 - smooth(RET, GONE, t);
     p.glow_line(0.0, top, 0.0, js::min(bot, -34.0), w * 1.6 + 6.0, c[5], 0.2 * k + 0.06);
     p.glow_line(0.0, top, 0.0, js::min(bot, -40.0), 5.0, WHITE, 0.18 * k);
     if a < 0.04 {
         let mut y = top.floor();
         while y < bot {
-            let wr = w * 0.55 * (1.0 - 0.3 * (-y / TOP));
+            let wr = w * 0.55 * (1.0 - 0.3 * (-y / height));
             let mut x = (-wr).floor();
             while x <= wr.ceil() {
-                p.dot(x, y, if (x + 0.5).abs() < wr - 1.5 { WHITE } else { c[6] }, clamp01((y + TOP) / 20.0) * 1.5);
+                p.dot(x, y, if (x + 0.5).abs() < wr - 1.5 { WHITE } else { c[6] }, clamp01((y + height) / 20.0) * 1.5);
                 x += 1.0;
             }
             y += 1.0;
@@ -128,8 +152,8 @@ fn column(p: &mut Painter, c: &[u32], t: f64) {
     }
     let mut y = top.ceil();
     while y < bot.ceil() {
-        let h = -y / TOP;
-        let fade = clamp01((y + TOP) / 16.0) * (if t < RET { 1.0 } else { clamp01((bot - y) / 10.0) });
+        let h = -y / height;
+        let fade = clamp01((y + height) / 16.0) * (if t < RET { 1.0 } else { clamp01((bot - y) / 10.0) });
         let head = y - top < 3.0 && a < 0.16;
         let wr = w * (1.0 - 0.3 * h) + 0.9 * noise2(y * 0.2, t * 12.0, 3.0);
         for s in [-1.0, 1.0] {
@@ -267,6 +291,14 @@ struct LevelUp {
     next_halo: f64,
     gather: f64,
     rush: Vec<Rush>,
+    width: f64,
+    height: f64,
+    ring_gap: f64,
+    gather_rate: f64,
+    lines: usize,
+    sparks: usize,
+    stars: usize,
+    twinkle: f64,
 }
 
 // every particle is gone by the end
@@ -310,7 +342,7 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
         .collect();
     let right = x0 + word.w * 2.0;
     // sparkles that pop round the title one after another
-    let sats = (0..8)
+    let sats = (0..o.num("sats") as usize)
         .map(|i| {
             let s = if i % 2 != 0 { 1.0 } else { -1.0 };
             let x = s * r.range(20.0, 60.0);
@@ -337,6 +369,14 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
         next_halo: REL + 0.03,
         gather: 0.0,
         rush: Vec::new(),
+        width: o.num("width"),
+        height: o.num("height"),
+        ring_gap: o.num("ring_gap"),
+        gather_rate: o.num("gather"),
+        lines: o.num("lines") as usize,
+        sparks: o.num("sparks") as usize,
+        stars: o.num("stars") as usize,
+        twinkle: o.num("twinkle"),
     })
 }
 
@@ -368,7 +408,7 @@ impl Sim for LevelUp {
         let t = self.t;
         // the gathering: streaks pour in along the floor to the feet and in from all round to the body, and in the
         // last beat run up the hero from the feet; the late ones are swallowed by the burst
-        self.gather += if t < REL { dt * 420.0 } else { 0.0 };
+        self.gather += if t < REL { dt * self.gather_rate } else { 0.0 };
         while self.gather >= 1.0 {
             self.gather -= 1.0;
             let kind = r.next();
@@ -432,8 +472,8 @@ impl Sim for LevelUp {
             self.lights.add(0.0, -24.0, 90.0, c[5], 0.6, 0.7);
             self.lights.add(0.0, -8.0, 40.0, WHITE, 0.6, 0.12);
             // speed lines flung out from the hero
-            for i in 0..22 {
-                let an = (i as f64 / 22.0) * TAU + r.range(-0.12, 0.12);
+            for i in 0..self.lines {
+                let an = (i as f64 / self.lines as f64) * TAU + r.range(-0.12, 0.12);
                 let sp = r.range(260.0, 460.0);
                 let y0 = -18.0 + js::sin(an) * 8.0;
                 let vy = js::sin(an) * sp * 0.8;
@@ -451,14 +491,14 @@ impl Sim for LevelUp {
                 let col = if r.chance(0.4) { c[7] } else { c[6] };
                 spawn(ps, t, P::MOTE, js::cos(an) * 6.0, y0, js::cos(an) * sp, vy, life, col, 1.0, 0.0, if an > 0.3 && an < PI - 0.3 { PF::BACK } else { 0 });
             }
-            for _ in 0..26 {
+            for _ in 0..self.sparks {
                 let an = -PI / 2.0 + r.range(-1.3, 1.3);
                 let sp = r.range(120.0, 290.0);
                 let x = r.range(-5.0, 5.0);
                 let life = r.range(0.35, 0.8);
                 spawn(ps, t, P::SPARK, x, -2.0, js::cos(an) * sp, js::sin(an) * sp, life, WHITE, 1.0, 0.0, 0);
             }
-            for _ in 0..16 {
+            for _ in 0..self.stars {
                 let x = r.range(-10.0, 10.0);
                 let y = r.range(-36.0, -4.0);
                 let vx = r.range(-30.0, 30.0);
@@ -470,10 +510,10 @@ impl Sim for LevelUp {
                 spawn(ps, t, P::STAR, x, y, vx, vy, life, col, size, 0.0, flag);
             }
         }
-        let w = width_at(t);
+        let w = width_at(t, self.width);
         if t >= self.next_halo && t < RET - 0.1 {
             self.halos.push(t);
-            self.next_halo += 0.16;
+            self.next_halo += self.ring_gap;
         }
         // streaks race up beside the pillar
         if t > REL && t < RET + 0.1 && r.chance(0.5) {
@@ -520,7 +560,7 @@ impl Sim for LevelUp {
             }
         }
         // twinkles round the title and the hero while it holds
-        if t > 1.0 && t < 2.5 && r.chance(0.13) {
+        if t > 1.0 && t < 2.5 && r.chance(self.twinkle) {
             let up = r.chance(0.6);
             let x = if up { r.range(-58.0, 58.0) } else { r.range(-20.0, 20.0) };
             let y = if up { TY + 7.0 + r.range(-16.0, 16.0) } else { r.range(-44.0, -6.0) };
@@ -607,11 +647,11 @@ impl Sim for LevelUp {
         for &h0 in &self.halos {
             let k = (t - h0) / 0.6;
             if k > 0.0 && k < 1.0 {
-                band(p, 0.0, -2.0 - 72.0 * ease::out_quad(k), (width_at(t) * 1.45 + 4.0) * (1.0 - 0.4 * k), 0.3, 1.5, (1.0 - k) * 1.4, c, |g| js::sin(g) < 0.0, k < 0.12);
+                band(p, 0.0, -2.0 - 72.0 * ease::out_quad(k), (width_at(t, self.width) * 1.45 + 4.0) * (1.0 - 0.4 * k), 0.3, 1.5, (1.0 - k) * 1.4, c, |g| js::sin(g) < 0.0, k < 0.12);
             }
         }
         p.on(Layer::Base);
-        column(p, c, t);
+        column(p, c, t, self.height, self.width);
         p.on(Layer::Back);
         plate(p, c, t, if t < REL { 0.55 * seg(t, 0.05, REL) } else { 1.0 - smooth(RET - 0.1, GONE + 0.2, t) });
         self.ps.draw(p, Some(Pass::Back));
@@ -634,7 +674,7 @@ impl Sim for LevelUp {
         for &h0 in &self.halos {
             let k = (t - h0) / 0.6;
             if k > 0.0 && k < 1.0 {
-                band(p, 0.0, -2.0 - 72.0 * ease::out_quad(k), (width_at(t) * 1.45 + 4.0) * (1.0 - 0.4 * k), 0.3, 1.5, (1.0 - k) * 1.4, c, |g| js::sin(g) >= 0.0, k < 0.12);
+                band(p, 0.0, -2.0 - 72.0 * ease::out_quad(k), (width_at(t, self.width) * 1.45 + 4.0) * (1.0 - 0.4 * k), 0.3, 1.5, (1.0 - k) * 1.4, c, |g| js::sin(g) >= 0.0, k < 0.12);
             }
         }
         // the hero: warming as it gathers, flashed white on the release, then lit gold with a glowing edge

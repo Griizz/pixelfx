@@ -19,8 +19,22 @@ pub static EFFECT: Effect = Effect {
         fps: 30.0,
         bg: "ground",
         actor: 2,
-        options: r##"{ "palette": ["#151a3d", "#212f6b", "#2c58aa", "#3a8bd8", "#62c8f4", "#a6ecff", "#dcfbff", "#ffffff"], "seed": 5 }"##,
+        options: r##"{ "palette": ["#151a3d", "#212f6b", "#2c58aa", "#3a8bd8", "#62c8f4", "#a6ecff", "#dcfbff", "#ffffff"], "frost": 38, "tufts": 0.42, "glow": 0.22, "cracks": 3, "long_cracks": 6, "chunk_size": 1, "force": 1, "shards": 50, "dust": 12, "flurry": 18, "glints": 7, "seed": 5 }"##,
         layers: &[Layer::Back, Layer::Base, Layer::Front, Layer::Light],
+        controls: &[
+            Control { key: "frost", label: "Frost reach", group: "Frost", help: "How far the frost races out along the floor.", kind: ControlKind::Num { min: 20.0, max: 75.0, step: 1.0 } },
+            Control { key: "tufts", label: "Frost tufts", group: "Frost", help: "How many of the character's edge pixels grow frost tufts.", kind: ControlKind::Num { min: 0.0, max: 1.0, step: 0.02 } },
+            Control { key: "glow", label: "Cold glow", group: "Frost", help: "Strength of the cold light round the frozen block.", kind: ControlKind::Num { min: 0.0, max: 0.5, step: 0.02 } },
+            Control { key: "cracks", label: "Impact cracks", group: "Cracks", help: "Short cracks that first appear in the block.", kind: ControlKind::Count { min: 1, max: 8 } },
+            Control { key: "long_cracks", label: "Long cracks", group: "Cracks", help: "Long cracks racing across the block before it bursts.", kind: ControlKind::Count { min: 1, max: 10 } },
+            Control { key: "chunk_size", label: "Chunk size", group: "Burst", help: "How big the pieces are when the block bursts (bigger means fewer).", kind: ControlKind::Num { min: 0.5, max: 2.0, step: 0.05 } },
+            Control { key: "force", label: "Burst force", group: "Burst", help: "How hard the pieces are flung.", kind: ControlKind::Num { min: 0.5, max: 1.3, step: 0.05 } },
+            Control { key: "shards", label: "Ice shards", group: "Burst", help: "Small shards flung out of the block.", kind: ControlKind::Count { min: 0, max: 120 } },
+            Control { key: "dust", label: "Ice dust", group: "Burst", help: "Puffs of ice dust rolling out.", kind: ControlKind::Count { min: 0, max: 24 } },
+            Control { key: "flurry", label: "Snow flurry", group: "Burst", help: "Flakes of snow thrown up by the burst.", kind: ControlKind::Count { min: 0, max: 40 } },
+            Control { key: "glints", label: "Glints", group: "Burst", help: "Glints that wink in the burst.", kind: ControlKind::Count { min: 0, max: 20 } },
+            Control { key: "palette", label: "Palette", group: "Colour", help: "Colours from dark to bright.", kind: ControlKind::Palette },
+        ],
         ..Meta::DEFAULT
     },
     create: Some(create),
@@ -65,7 +79,6 @@ const FLASH: f64 = 2.46;
 const BURST: f64 = 2.52;
 const THAW: f64 = 0.36;
 const MELT: [f64; 2] = [2.95, 3.7];
-const REACH: f64 = 38.0;
 const CORE: [f64; 2] = [0.0, -21.0];
 
 // the block's corners, in JS key order (Object.values(V))
@@ -152,10 +165,10 @@ fn outline() -> Vec<[f64; 2]> {
     OUTLINE.iter().map(|n| V[vi(n)]).collect()
 }
 
-fn floor_frost(p: &mut Painter, c: &[u32], t: f64, out: f64) {
-    let mut x = -REACH;
-    while x <= REACH {
-        let d = (x + 0.5).abs() / REACH;
+fn floor_frost(p: &mut Painter, c: &[u32], t: f64, out: f64, reach: f64) {
+    let mut x = -reach;
+    while x <= reach {
+        let d = (x + 0.5).abs() / reach;
         let arrive = SNAP * (1.0 - d);
         let age = t - arrive;
         if age < 0.0 {
@@ -195,13 +208,13 @@ fn floor_frost(p: &mut Painter, c: &[u32], t: f64, out: f64) {
     }
 }
 
-fn chop(r: &Rng, pts: Vec<[f64; 2]>, depth: u32) -> Vec<Vec<[f64; 2]>> {
+fn chop(r: &Rng, pts: Vec<[f64; 2]>, depth: u32, min_area: f64) -> Vec<Vec<[f64; 2]>> {
     let c = centroid(&pts);
-    if c.area < 20.0 || depth > 2 {
+    if c.area < min_area || depth > 2 {
         return vec![pts];
     }
     let a = r.range(0.0, PI);
-    split_poly(&pts, c.x, c.y, a).into_iter().flat_map(|q| chop(r, q, depth + 1)).collect()
+    split_poly(&pts, c.x, c.y, a).into_iter().flat_map(|q| chop(r, q, depth + 1, min_area)).collect()
 }
 
 struct Freeze {
@@ -230,6 +243,14 @@ struct Freeze {
     struck: u8,
     burst: bool,
     white: bool,
+    frost: f64,
+    glow: f64,
+    chunk: f64,
+    force: f64,
+    shards: usize,
+    dust: usize,
+    flurry: usize,
+    glints: usize,
 }
 
 pub fn create(o: &Opts) -> Box<dyn Sim> {
@@ -314,12 +335,13 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
     }
     order.sort_by(|&a, &b| (reach[a] as f64 - reach[b] as f64).partial_cmp(&0.0).unwrap());
     let seed = o.num("seed");
+    let tufts = o.num("tufts");
     let mut feathers = Vec::new();
     for &i in &order {
         let x = (i % w) as i64;
         let y = (i / w) as i64;
         let fi = i as f64;
-        if rim[i] == 0 || rand!(fi, seed, 3) > 0.42 || y > h as i64 - 3 {
+        if rim[i] == 0 || rand!(fi, seed, 3) > tufts || y > h as i64 - 3 {
             continue;
         }
         let dx = if !on(x - 1, y) {
@@ -405,8 +427,8 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
         e.at = js::min_n(&e.fs.iter().map(|&f| facets[f].at).collect::<Vec<_>>());
     }
     let in_block = |x: f64, y: f64| in_poly(&ol, x, y);
-    let cracks = fractures(&r, &in_block, CORE[0], CORE[1], 3, FracOpts { len: 9.0, a0: Some(-2.2), spread: 3.6, ..FracOpts::default() });
-    let cracks2 = fractures(&r, &in_block, CORE[0] + 1.0, CORE[1] - 2.0, 6, FracOpts { len: 16.0, fork: 0.22, ..FracOpts::default() });
+    let cracks = fractures(&r, &in_block, CORE[0], CORE[1], o.num("cracks") as usize, FracOpts { len: 9.0, a0: Some(-2.2), spread: 3.6, ..FracOpts::default() });
+    let cracks2 = fractures(&r, &in_block, CORE[0] + 1.0, CORE[1] - 2.0, o.num("long_cracks") as usize, FracOpts { len: 16.0, fork: 0.22, ..FracOpts::default() });
 
     Box::new(Freeze {
         c,
@@ -434,6 +456,14 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
         struck: 0,
         burst: false,
         white: false,
+        frost: o.num("frost"),
+        glow: o.num("glow"),
+        chunk: o.num("chunk_size"),
+        force: o.num("force"),
+        shards: o.num("shards") as usize,
+        dust: o.num("dust") as usize,
+        flurry: o.num("flurry") as usize,
+        glints: o.num("glints") as usize,
     })
 }
 
@@ -600,12 +630,13 @@ impl Sim for Freeze {
         let (c, r) = (&self.c, &self.r);
         let (ax, ay, w) = (self.ax, self.ay, self.w);
         let hh = self.h as f64;
+        let (frost, chunk, force, shards, dust, flurry, glints) = (self.frost, self.chunk, self.force, self.shards, self.dust, self.flurry, self.glints);
         let ps = &mut self.ps;
         let bits = &mut self.bits;
         let lights = &mut self.lights;
         if t < SNAP {
             for s in [-1.0, 1.0] {
-                let x = s * REACH * (1.0 - t / SNAP);
+                let x = s * frost * (1.0 - t / SNAP);
                 if r.chance(0.12) {
                     ps.spawn(P::VAPOUR, x, -r.range(0.0, 2.0), -s * r.range(40.0, 90.0), -r.range(0.0, 5.0), r.range(0.3, 0.5), c[6], r.range(1.4, 2.4), 0.0, 0);
                 }
@@ -723,13 +754,13 @@ impl Sim for Freeze {
             lights.add(CORE[0], CORE[1], 64.0, WHITE, 0.85, 0.14);
             lights.add(CORE[0], CORE[1] - 4.0, 72.0, c[4], 0.55, 0.6);
             for ff in &self.facets {
-                for part in chop(r, ff.pts.clone(), 0) {
+                for part in chop(r, ff.pts.clone(), 0, 20.0 * chunk) {
                     let m = centroid(&part);
                     let dx = m.x - CORE[0];
                     let dy = m.y - CORE[1];
                     let hy = js::hypot(dx, dy);
                     let d = if hy != 0.0 && !hy.is_nan() { hy } else { 1.0 };
-                    let sp = r.range(40.0, 85.0) * (1.2 - js::min(0.5, m.area / 120.0));
+                    let sp = r.range(40.0, 85.0) * (1.2 - js::min(0.5, m.area / 120.0)) * force;
                     self.panes.add(Pane {
                         pts: part.iter().map(|&[x, y]| [x - m.x, y - m.y]).collect(),
                         x: m.x,
@@ -749,7 +780,7 @@ impl Sim for Freeze {
                     });
                 }
             }
-            for _ in 0..50 {
+            for _ in 0..shards {
                 let (mut x, mut y) = (0.0, 0.0);
                 let mut k = 0;
                 while k < 12 && fid_at(&self.fid, x, y) < 0 {
@@ -761,7 +792,7 @@ impl Sim for Freeze {
                 let dy = y - CORE[1];
                 let hy = js::hypot(dx, dy);
                 let d = if hy != 0.0 && !hy.is_nan() { hy } else { 1.0 };
-                let sp = r.range(50.0, 130.0);
+                let sp = r.range(50.0, 130.0) * force;
                 bits.add(Bit {
                     kind: B::SHARD,
                     x,
@@ -799,19 +830,19 @@ impl Sim for Freeze {
                     });
                 }
             }
-            for _ in 0..12 {
+            for _ in 0..dust {
                 let s = r.sign();
                 ps.spawn(P::VAPOUR, s * r.range(2.0, 16.0), -r.range(1.0, 6.0), s * r.range(30.0, 90.0), -r.range(4.0, 16.0), r.range(0.6, 1.1), c[6], r.range(2.2, 4.0), 0.0, 0);
             }
             for _ in 0..8 {
                 ps.spawn(P::VAPOUR, r.range(-14.0, 14.0), -r.range(8.0, 40.0), r.range(-30.0, 30.0), -r.range(10.0, 30.0), r.range(0.6, 1.0), c[6], r.range(3.0, 5.0), 0.0, 0);
             }
-            for _ in 0..18 {
+            for _ in 0..flurry {
                 let a = r.range(-PI, 0.0);
                 let sp = r.range(40.0, 130.0);
                 ps.spawn(P::FLAKE, r.range(-10.0, 10.0), CORE[1] + r.range(-12.0, 12.0), js::cos(a) * sp, js::sin(a) * sp, r.range(1.0, 1.5), if r.chance(0.6) { WHITE } else { c[6] }, r.range(0.5, 1.6), 0.0, 0);
             }
-            for _ in 0..7 {
+            for _ in 0..glints {
                 ps.spawn(P::STAR, r.range(-26.0, 26.0), -r.range(6.0, 52.0), r.range(-12.0, 12.0), -r.range(4.0, 16.0), r.range(0.4, 0.8), if r.chance(0.5) { WHITE } else { c[6] }, r.range(1.0, 2.4), 0.0, 0);
             }
         }
@@ -867,7 +898,7 @@ impl Sim for Freeze {
         let t = self.t;
         let out = 1.0 - smooth(MELT[0], MELT[1], t);
         if out > 0.0 {
-            floor_frost(p, &self.c, t, out);
+            floor_frost(p, &self.c, t, out, self.frost);
         }
         p.on(Layer::Base);
         self.ps.draw(p, Some(Pass::Back));
@@ -879,8 +910,8 @@ impl Sim for Freeze {
         let hold = smooth(CLIMB[0], SEAL, t) * (1.0 - smooth(BURST, BURST + 0.6, t));
         let crk = smooth(CRACK, FLASH, t);
         if hold > 0.0 {
-            p.glow(0.0, -2.0, 34.0, c[4], 0.22 * hold * (0.85 + 0.15 * js::sin(t * 3.0)));
-            p.glow(CORE[0], CORE[1] - 4.0, 40.0, c[3], (0.22 + 0.1 * crk) * hold);
+            p.glow(0.0, -2.0, 34.0, c[4], self.glow * hold * (0.85 + 0.15 * js::sin(t * 3.0)));
+            p.glow(CORE[0], CORE[1] - 4.0, 40.0, c[3], (self.glow + 0.1 * crk) * hold);
         }
         if t > CLIMB[0] && t < CLIMB[1] {
             p.glow(0.0, -38.0 * ease::out_quad(seg(t, CLIMB[0], CLIMB[1])), 18.0, c[5], 0.28);

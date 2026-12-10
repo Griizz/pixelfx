@@ -1,6 +1,7 @@
 // The spark, star and light recipes are adapted from Sprite Fusion's open-source explosion and sparkle
 // (https://www.spritefusion.com/pixel-art-vfx/explosion), MIT License, Copyright (c) 2026 Hugo Duprez.
 use super::lib_::{cloud, CloudOpts, Smoke, SmokeAdd};
+use pixelfx::core::fx::Step;
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -19,9 +20,31 @@ pub static EFFECT: Effect = Effect {
             "palette": ["#2a0610", "#5c0d1c", "#9a1428", "#d8243a", "#ff4d5e", "#ff8a94", "#ffd0d4", "#ffffff"],
             "smoke": ["#1e1a26", "#2e2938", "#433d4d", "#5b5466", "#77707f", "#958e9c", "#b3acb9"],
             "height": 150,
+            "burn": 3.1,
+            "burst_sparks": 30,
+            "burst_smoke": 10,
+            "drip": 26,
+            "plume": 18,
+            "star_size": 1,
+            "trail_gap": 1.5,
+            "glow": 1,
             "seed": 2
         }"##,
         layers: &[Layer::Base, Layer::Front, Layer::Light],
+        steps: &[("burn", Step::Num(0.1)), ("star_size", Step::Num(0.1)), ("trail_gap", Step::Num(0.1)), ("glow", Step::Num(0.1))],
+        controls: &[
+            Control { key: "height", label: "Burst height", group: "Flight", help: "How high the flare climbs before it bursts.", kind: ControlKind::Num { min: 40.0, max: 200.0, step: 5.0 } },
+            Control { key: "trail_gap", label: "Trail puff spacing", group: "Flight", help: "Pixels of climb between puffs of trail smoke; smaller is denser.", kind: ControlKind::Num { min: 0.8, max: 4.0, step: 0.1 } },
+            Control { key: "burst_sparks", label: "Burst sparks", group: "Burst", help: "Sparks thrown out when the flare bursts.", kind: ControlKind::Count { min: 0, max: 80 } },
+            Control { key: "burst_smoke", label: "Burst smoke", group: "Burst", help: "Puffs of smoke thrown out by the burst.", kind: ControlKind::Count { min: 0, max: 30 } },
+            Control { key: "burn", label: "Burn time", group: "Star", help: "Seconds the star hangs burning before it gutters out.", kind: ControlKind::Num { min: 1.0, max: 4.0, step: 0.1 } },
+            Control { key: "star_size", label: "Star size", group: "Star", help: "Size of the burning star and its cross of light.", kind: ControlKind::Num { min: 0.5, max: 2.0, step: 0.1 } },
+            Control { key: "drip", label: "Dripping sparks", group: "Star", help: "Sparks per second dripping off the star.", kind: ControlKind::Num { min: 0.0, max: 60.0, step: 1.0 } },
+            Control { key: "glow", label: "Glow", group: "Star", help: "Strength of the red light.", kind: ControlKind::Num { min: 0.0, max: 1.5, step: 0.1 } },
+            Control { key: "plume", label: "Smoke plume", group: "Smoke", help: "Puffs per second boiling up off the burning star.", kind: ControlKind::Num { min: 0.0, max: 40.0, step: 1.0 } },
+            Control { key: "smoke", label: "Smoke colours", group: "Smoke", help: "Ramp of the smoke.", kind: ControlKind::Palette },
+            Control { key: "palette", label: "Flare colours", group: "Colour", help: "Ramp of the flare, dark to bright.", kind: ControlKind::Palette },
+        ],
         ..Meta::DEFAULT
     },
     create: Some(create),
@@ -29,13 +52,20 @@ pub static EFFECT: Effect = Effect {
 };
 
 const RISE: f64 = 0.85;
-const BURN: f64 = 3.1;
 
 struct Flare {
     c: Vec<u32>,
     sm: Vec<u32>,
     wr: Vec<u32>,
     h: f64,
+    burn: f64,
+    burst_sparks: usize,
+    burst_smoke: usize,
+    drip_rate: f64,
+    plume: f64,
+    star_size: f64,
+    trail_gap: f64,
+    glow: f64,
     r: Rng,
     ps: Particles,
     smoke: Smoke,
@@ -61,6 +91,8 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
     let c = fit(&o.ramp("palette"), 8);
     let sm = fit(&o.ramp("smoke"), 7);
     let h = o.num("height");
+    let (burn, burst_sparks, burst_smoke) = (o.num("burn"), o.num("burst_sparks") as usize, o.num("burst_smoke") as usize);
+    let (drip_rate, plume, star_size, trail_gap, glow) = (o.num("drip"), o.num("plume"), o.num("star_size"), o.num("trail_gap"), o.num("glow"));
     let r = Rng::new(o.num("seed"));
     let ps = Particles::new(ParticlesOpts { rng: Some(r.clone()), ground: Some(Box::new(|_| 0.0)), sparks: Some(vec![WHITE, c[6], c[4], c[2]]), ..Default::default() });
     let mut smoke = Smoke::new(r.clone());
@@ -82,7 +114,7 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
             ..SmokeAdd::DEFAULT
         });
     }
-    Box::new(Flare { c, sm, wr, h, r, ps, smoke, lights, t: 0.0, burst: false, emit: 0.0, drip: 0.0 })
+    Box::new(Flare { c, sm, wr, h, burn, burst_sparks, burst_smoke, drip_rate, plume, star_size, trail_gap, glow, r, ps, smoke, lights, t: 0.0, burst: false, emit: 0.0, drip: 0.0 })
 }
 
 impl Sim for Flare {
@@ -94,7 +126,7 @@ impl Sim for Flare {
         if t < RISE {
             let [x, y] = self.rise(t);
             let [px, py] = self.rise(js::max(0.0, t - dt));
-            self.emit += js::hypot(x - px, y - py) / 1.5;
+            self.emit += js::hypot(x - px, y - py) / self.trail_gap;
             while self.emit > 1.0 {
                 self.smoke.add(SmokeAdd {
                     x: x + r.range(-0.6, 0.6),
@@ -125,13 +157,13 @@ impl Sim for Flare {
             let [x, y] = self.star(t);
             self.lights.add(x, y, 64.0, c[4], 0.9, 0.5);
             self.lights.add(x, y, 24.0, WHITE, 0.8, 0.12);
-            for _ in 0..30 {
+            for _ in 0..self.burst_sparks {
                 let a = r.range(0.0, TAU);
                 let sp = r.range(70.0, 190.0);
                 let life = r.range(0.25, 0.7);
                 self.ps.spawn(P::SPARK, x, y, js::cos(a) * sp, js::sin(a) * sp - 30.0, life, WHITE, 1.0, 0.0, 0);
             }
-            for _ in 0..10 {
+            for _ in 0..self.burst_smoke {
                 self.smoke.add(SmokeAdd {
                     x: x + r.range(-3.0, 3.0),
                     y: y + r.range(-3.0, 3.0),
@@ -147,12 +179,12 @@ impl Sim for Flare {
                     ..SmokeAdd::DEFAULT
                 });
             }
-        } else if t < RISE + BURN {
+        } else if t < RISE + self.burn {
             // the star burns: sparks drip off it, smoke boils up off it into a plume it lights from below
             let [x, y] = self.star(t);
-            let k = (t - RISE) / BURN;
+            let k = (t - RISE) / self.burn;
             let power = 1.0 - smooth(0.75, 1.0, k);
-            self.drip += dt * 26.0 * power;
+            self.drip += dt * self.drip_rate * power;
             while self.drip > 1.0 {
                 let px = x + r.range(-1.5, 1.5);
                 let vx = r.range(-30.0, 30.0);
@@ -161,7 +193,7 @@ impl Sim for Flare {
                 self.ps.spawn(P::SPARK, px, y + 2.0, vx, vy, life, WHITE, 1.0, 0.0, 0);
                 self.drip -= 1.0;
             }
-            if r.chance(dt * 18.0 * power) {
+            if r.chance(dt * self.plume * power) {
                 self.smoke.add(SmokeAdd {
                     x: x + r.range(-1.5, 1.5),
                     y: y - 2.0,
@@ -185,10 +217,10 @@ impl Sim for Flare {
         self.lights.update(dt);
     }
     fn draw(&mut self, p: &mut Painter, _t: f64, _o: &Opts) {
-        let (c, t) = (&self.c, self.t);
+        let (c, t, burn, gl) = (&self.c, self.t, self.burn, self.glow);
         // the smoke lit red by the star, more the closer and the brighter it burns
         let mut list = self.smoke.puffs();
-        let lit = if t > RISE && t < RISE + BURN { 1.0 - smooth(0.75, 1.0, (t - RISE) / BURN) } else { 0.0 };
+        let lit = if t > RISE && t < RISE + burn { 1.0 - smooth(0.75, 1.0, (t - RISE) / burn) } else { 0.0 };
         if lit > 0.0 {
             let [sx, sy] = self.star(t);
             for q in list.iter_mut() {
@@ -203,12 +235,12 @@ impl Sim for Flare {
             p.line(x, y + 1.0, x, y + 5.0, |u: f64| if u < 0.3 { c[6] } else if u < 0.7 { c[4] } else { c[3] }, 1.0);
             p.px(x, y, WHITE);
             p.px(x, y - 1.0, c[6]);
-            p.glow(x, y, 14.0, c[4], 0.6);
-            p.glow(x, y, 4.0, WHITE, 0.4);
-        } else if t < RISE + BURN {
+            p.glow(x, y, 14.0, c[4], 0.6 * gl);
+            p.glow(x, y, 4.0, WHITE, 0.4 * gl);
+        } else if t < RISE + burn {
             let [x, y] = self.star(t);
             let u = t - RISE;
-            let k = u / BURN;
+            let k = u / burn;
             let fr = (t * 30.0).floor();
             let fl = 0.8 + 0.2 * rand!(fr, 3) + 0.08 * js::sin(u * 19.0);
             let die = 1.0 - smooth(0.78, 1.0, k);
@@ -221,7 +253,7 @@ impl Sim for Flare {
                 }
             }
             // the star: a hot ball with a long cross of light that pulses, guttering at the end
-            let r = (2.0 + 0.6 * fl) * (0.4 + 0.6 * die);
+            let r = (2.0 + 0.6 * fl) * (0.4 + 0.6 * die) * self.star_size;
             p.circle(x, y, r + 1.2, c[3], 1.0);
             p.circle(x, y, r, if die > 0.4 { c[5] } else { c[4] }, 1.0);
             if die > 0.25 {
@@ -230,9 +262,9 @@ impl Sim for Flare {
             if die > 0.15 && rand!(fr, 9) > 0.15 {
                 sparkle(p, x, y, js::round((5.0 + 3.0 * fl) * die), c[6], c[4], 0.5 * die);
             }
-            p.glow(x, y, 70.0 * (0.6 + 0.4 * die), c[3], 0.55 * fl * die);
-            p.glow(x, y, 22.0, c[4], 0.5 * fl * die);
-            p.glow(x, y, 6.0, WHITE, 0.35 * die);
+            p.glow(x, y, 70.0 * (0.6 + 0.4 * die), c[3], 0.55 * fl * die * gl);
+            p.glow(x, y, 22.0, c[4], 0.5 * fl * die * gl);
+            p.glow(x, y, 6.0, WHITE, 0.35 * die * gl);
         }
         self.lights.draw(p);
     }

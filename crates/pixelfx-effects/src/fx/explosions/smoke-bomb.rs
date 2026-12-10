@@ -21,8 +21,25 @@ pub static EFFECT: Effect = Effect {
             "palette": ["#0e0b14", "#1e1828", "#30283e", "#463c58", "#62567a", "#867a9e", "#aea4c4"],
             "canister": ["#16121e", "#2a2434", "#443c52", "#686078", "#9c94ac"],
             "sparks": ["#fff3a6", "#ffe26b", "#ff8a2a", "#f2561d"],
+            "puffs": 52,
+            "billow": 1,
+            "breeze": 6,
+            "wisps": 1,
+            "popSparks": 30,
+            "grit": 26,
             "seed": 3
         }"##,
+        controls: &[
+            Control { key: "puffs", label: "Smoke puffs", group: "Smoke", help: "Lobes of smoke gushing out of the canister.", kind: ControlKind::Count { min: 12, max: 100 } },
+            Control { key: "billow", label: "Billow size", group: "Smoke", help: "How big each smoke lobe swells.", kind: ControlKind::Num { min: 0.5, max: 1.25, step: 0.05 } },
+            Control { key: "breeze", label: "Breeze", group: "Smoke", help: "Sideways wind that takes the cloud late on.", kind: ControlKind::Num { min: -20.0, max: 20.0, step: 1.0 } },
+            Control { key: "wisps", label: "Wisp density", group: "Smoke", help: "Wisps shed as the cloud thins.", kind: ControlKind::Num { min: 0.0, max: 4.0, step: 0.1 } },
+            Control { key: "popSparks", label: "Pop sparks", group: "Pop", help: "Sparks thrown out when the canister pops.", kind: ControlKind::Count { min: 0, max: 80 } },
+            Control { key: "grit", label: "Pop grit", group: "Pop", help: "Specks of grit thrown up by the pop.", kind: ControlKind::Count { min: 0, max: 80 } },
+            Control { key: "palette", label: "Smoke palette", group: "Colour", help: "Smoke colours, dark to bright.", kind: ControlKind::Palette },
+            Control { key: "canister", label: "Canister palette", group: "Colour", help: "Colours of the canister, dark to bright.", kind: ControlKind::Palette },
+            Control { key: "sparks", label: "Spark colours", group: "Colour", help: "Colours of the fuse and pop sparks.", kind: ControlKind::Palette },
+        ],
         layers: &[Layer::Base, Layer::Front, Layer::Light],
         ..Meta::DEFAULT
     },
@@ -128,7 +145,8 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
     let can = Can { x: start.x - sim.x, ..start };
     // the smoke, gushing out front-loaded: rollers that slide out low along the floor, a fat core that stays over the
     // canister, a plume driven up, and a low trickle that keeps the base filled; they rise as they billow
-    let n = 52;
+    let n = o.num("puffs") as usize;
+    let billow = o.num("billow");
     let lobes = (0..n)
         .map(|i| {
             let kind = [0, 0, 1, 1, 2, 3][i % 6];
@@ -139,7 +157,7 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
                 -PI / 2.0 + r.range(-0.6, 0.6)
             };
             let sp = [r.range(70.0, 170.0), r.range(0.0, 25.0), r.range(45.0, 95.0), r.range(20.0, 60.0)][kind];
-            let r1 = [r.range(12.0, 17.0), r.range(16.0, 22.0), r.range(13.0, 18.0), r.range(14.0, 19.0)][kind];
+            let r1 = [r.range(12.0, 17.0), r.range(16.0, 22.0), r.range(13.0, 18.0), r.range(14.0, 19.0)][kind] * billow;
             let t0 = if kind == 3 { POP + r.range(0.45, 1.5) } else { POP + 0.6 * js::pow(i as f64 / (n as f64 - 1.0), 1.6) + r.range(0.0, 0.03) };
             let d = r.range(-1.0, 1.0);
             let r0 = r.range(5.0, 8.0);
@@ -193,7 +211,7 @@ impl SmokeBomb {
 }
 
 impl Sim for SmokeBomb {
-    fn update(&mut self, dt: f64, _o: &Opts) {
+    fn update(&mut self, dt: f64, o: &Opts) {
         self.t += dt;
         let t = self.t;
         {
@@ -242,13 +260,13 @@ impl Sim for SmokeBomb {
             // the pop: a flash, a soft light that dies fast, sparks and grit, the canister jolted
             self.lights.add(cx, -9.0, 64.0, c[6], 0.75, 0.22);
             self.lights.add(cx, -5.0, 22.0, WHITE, 0.7, 0.06);
-            for _ in 0..30 {
+            for _ in 0..o.num("popSparks") as i64 {
                 let a = r.range(-PI - 0.35, 0.35);
                 let sp = r.range(120.0, 300.0);
                 let life = r.range(0.15, 0.4);
                 self.ps.spawn(P::SPARK, cx, -5.0, js::cos(a) * sp, js::sin(a) * sp - 40.0, life, WHITE, 1.0, 0.0, 0);
             }
-            for _ in 0..26 {
+            for _ in 0..o.num("grit") as i64 {
                 let u = r.range(-1.0, 1.0);
                 let a = -PI / 2.0 + u * 0.9;
                 let sp = r.range(80.0, 220.0) * (1.0 - 0.35 * u.abs());
@@ -263,7 +281,7 @@ impl Sim for SmokeBomb {
             self.can.rest = false;
         }
         // the cloud: lobes slide out low, slow, then rise as they billow; a breeze takes them late on
-        let wind = 6.0 * smooth(1.8, 3.2, t);
+        let wind = o.num("breeze") * smooth(1.8, 3.2, t);
         let cx = self.can.x;
         for b in self.lobes.iter_mut() {
             if !b.on {
@@ -284,7 +302,7 @@ impl Sim for SmokeBomb {
             b.h = js::max(0.0, b.h + b.vh * dt);
             // thinning, it sheds wisps that drift off
             let k = thin(b, t);
-            if k > 0.12 && k < 0.85 && r.chance(1.8 * dt) {
+            if k > 0.12 && k < 0.85 && r.chance(1.8 * o.num("wisps") * dt) {
                 let rr = radius(b, t);
                 let life = js::min(r.range(1.0, 1.6), D - 0.15 - t);
                 if life > 0.3 {

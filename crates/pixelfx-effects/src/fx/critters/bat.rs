@@ -13,7 +13,17 @@ pub static EFFECT: Effect = Effect {
         loop_: true,
         fps: 30.0,
         bg: "sky",
-        options: r##"{ "palette": ["#0c0912", "#1f1629", "#382645", "#5b3f66", "#866089", "#b88fb0", "#e8cfe0"], "eyes": ["#8a1020", "#ff3b30", "#ffb04a", "#fff0c0"], "seed": 1 }"##,
+        options: r##"{ "palette": ["#0c0912", "#1f1629", "#382645", "#5b3f66", "#866089", "#b88fb0", "#e8cfe0"], "eyes": ["#8a1020", "#ff3b30", "#ffb04a", "#fff0c0"], "flaps": 6, "sweep": 22, "bob": 7, "trail": 16, "dust": 9, "glow": 1, "seed": 1 }"##,
+        controls: &[
+            Control { key: "flaps", label: "Wingbeats", group: "Flight", help: "Wingbeats in one loop; more is a faster flutter.", kind: ControlKind::Count { min: 2, max: 12 } },
+            Control { key: "sweep", label: "Flight width", group: "Flight", help: "How wide the figure-eight swings.", kind: ControlKind::Num { min: 0.0, max: 34.0, step: 1.0 } },
+            Control { key: "bob", label: "Flight height", group: "Flight", help: "How far it rises and dips along the eight.", kind: ControlKind::Num { min: 0.0, max: 16.0, step: 0.5 } },
+            Control { key: "trail", label: "Eye trail", group: "Eyes", help: "Length of the red light streak behind its eyes.", kind: ControlKind::Count { min: 0, max: 24 } },
+            Control { key: "glow", label: "Eye glow", group: "Eyes", help: "Strength of the red glow.", kind: ControlKind::Num { min: 0.0, max: 2.5, step: 0.1 } },
+            Control { key: "dust", label: "Moon dust", group: "Air", help: "Specks of moonlit dust in the air.", kind: ControlKind::Count { min: 1, max: 30 } },
+            Control { key: "palette", label: "Fur palette", group: "Colour", help: "Fur and wing colours, dark to bright.", kind: ControlKind::Palette },
+            Control { key: "eyes", label: "Eye colours", group: "Colour", help: "Eye colours, dim to bright.", kind: ControlKind::Palette },
+        ],
         layers: &[Layer::Base, Layer::Front, Layer::Light],
         ..Meta::DEFAULT
     },
@@ -22,7 +32,6 @@ pub static EFFECT: Effect = Effect {
 };
 
 const D: f64 = 2.4;
-const FLAPS: f64 = 6.0;
 fn grid() -> Grid {
     Grid::new(-24.0, -22.0, 48, 40)
 }
@@ -49,12 +58,12 @@ struct At {
     y: f64,
 }
 // figure-eight flight, and which wing frame it's on
-fn at(t: f64) -> At {
+fn at(t: f64, sw: f64, bob: f64) -> At {
     let a = (t / D) * TAU;
-    At { x: 22.0 * js::sin(a), y: 7.0 * js::sin(2.0 * a) }
+    At { x: sw * js::sin(a), y: bob * js::sin(2.0 * a) }
 }
-fn frame_at(t: f64) -> usize {
-    ((wrap((t / D) * FLAPS, 1.0) * 4.0).floor() % 4.0) as usize
+fn frame_at(t: f64, flaps: f64) -> usize {
+    ((wrap((t / D) * flaps, 1.0) * 4.0).floor() % 4.0) as usize
 }
 
 struct Wing {
@@ -152,24 +161,25 @@ pub fn draw(p: &mut Painter, time: f64, o: &Opts) {
     let t = shift(time, D, seed);
     let c = fit(&o.ramp("palette"), 7);
     let e = fit(&o.ramp("eyes"), 4);
-    let s = at(t);
-    let fi = frame_at(t);
+    let (sw, bob, flaps, trail, gl) = (o.num("sweep"), o.num("bob"), o.num("flaps"), o.num("trail"), o.num("glow"));
+    let s = at(t, sw, bob);
+    let fi = frame_at(t, flaps);
     let f = &FRAMES[fi];
     let x = js::round(s.x);
     let y = js::round(s.y + f.lift);
     // its glowing eyes leave a fading streak of red light along its flight
-    for k in 2..=16 {
+    for k in 2..=trail as i64 {
         let k = k as f64;
-        let a = at(t - (k - 1.0) * 0.022);
-        let b2 = at(t - k * 0.022);
-        let u = 1.0 - k / 17.0;
+        let a = at(t - (k - 1.0) * 0.022, sw, bob);
+        let b2 = at(t - k * 0.022, sw, bob);
+        let u = 1.0 - k / (trail + 1.0);
         for ex in [-1.5, 1.5] {
-            p.glow_line(a.x + ex, a.y - 0.5, b2.x + ex, b2.y - 0.5, 2.6, e[1], 0.16 * u);
+            p.glow_line(a.x + ex, a.y - 0.5, b2.x + ex, b2.y - 0.5, 2.6, e[1], 0.16 * u * gl);
         }
     }
     p.on(Layer::Front);
     // moonlit dust drifting in the night air
-    cycle(t, D, 9, seed * 11.0 + 1.0, D, |age, l, r, _| {
+    cycle(t, D, o.num("dust") as usize, seed * 11.0 + 1.0, D, |age, l, r, _| {
         let x = r.range(-50.0, 50.0) + js::sin(age * 1.1 + r.next() * 6.0) * 3.0;
         let y = r.range(-34.0, 34.0) + age * r.range(-2.0, 3.0);
         let tw = js::sin(age * 2.6 + r.next() * 6.0);
@@ -194,10 +204,10 @@ pub fn draw(p: &mut Painter, time: f64, o: &Opts) {
     p.glow(x - 3.0, y - 6.0, 10.0, c[5], 0.12);
     // the eyes glow, and glint now and then
     for ex in [-1.5, 1.5] {
-        p.glow(x + ex, y - 0.5, 7.0, e[1], 0.6);
-        p.glow(x + ex, y - 0.5, 2.5, e[2], 0.5);
+        p.glow(x + ex, y - 0.5, 7.0, e[1], 0.6 * gl);
+        p.glow(x + ex, y - 0.5, 2.5, e[2], 0.5 * gl);
     }
-    p.glow(x, y, 22.0, e[0], 0.25);
+    p.glow(x, y, 22.0, e[0], 0.25 * gl);
     for g0 in [0.3, 1.5] {
         let k = (wrap(t - g0, D)) / 0.24;
         if k < 1.0 {

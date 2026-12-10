@@ -1,3 +1,4 @@
+
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -13,8 +14,18 @@ pub static EFFECT: Effect = Effect {
         fps: 30.0,
         bg: "ground",
         actor: 2,
-        options: r##"{ "palette": ["#151a3d", "#212f6b", "#2c58aa", "#3a8bd8", "#62c8f4", "#a6ecff", "#dcfbff", "#ffffff"], "reach": 104, "seed": 4 }"##,
+        options: r##"{ "palette": ["#151a3d", "#212f6b", "#2c58aa", "#3a8bd8", "#62c8f4", "#a6ecff", "#dcfbff", "#ffffff"], "reach": 104, "density": 1, "crystal_height": 1, "wave": 10, "flake_size": 5.5, "shards": 22, "flurry": 14, "seed": 4 }"##,
         layers: &[Layer::Back, Layer::Base, Layer::Front, Layer::Light],
+        controls: &[
+            Control { key: "reach", label: "Nova reach", group: "Nova", help: "How far the frost wave spreads.", kind: ControlKind::Num { min: 50.0, max: 130.0, step: 1.0 } },
+            Control { key: "wave", label: "Wave thickness", group: "Nova", help: "Thickness of the freezing wave as it passes.", kind: ControlKind::Num { min: 4.0, max: 16.0, step: 0.5 } },
+            Control { key: "flake_size", label: "Snowflake size", group: "Nova", help: "Size of the spinning snowflake the nova charges up as.", kind: ControlKind::Num { min: 3.0, max: 9.0, step: 0.25 } },
+            Control { key: "density", label: "Crystal density", group: "Crystals", help: "How many ice crystals each ring grows.", kind: ControlKind::Num { min: 0.5, max: 2.0, step: 0.1 } },
+            Control { key: "crystal_height", label: "Crystal height", group: "Crystals", help: "How tall the crystals grow.", kind: ControlKind::Num { min: 0.5, max: 1.5, step: 0.05 } },
+            Control { key: "shards", label: "Ice shards", group: "Debris", help: "Shards of ice thrown out when the nova bursts.", kind: ControlKind::Count { min: 0, max: 50 } },
+            Control { key: "flurry", label: "Snow flurry", group: "Debris", help: "Snowflakes thrown up when the nova bursts.", kind: ControlKind::Count { min: 0, max: 40 } },
+            Control { key: "palette", label: "Palette", group: "Colour", help: "Colours from dark to bright.", kind: ControlKind::Palette },
+        ],
         ..Meta::DEFAULT
     },
     create: Some(create),
@@ -162,6 +173,10 @@ struct FrostNova {
     sites: Vec<Site>,
     t: f64,
     released: bool,
+    wave: f64,
+    flake_size: f64,
+    shards: usize,
+    flurry: usize,
 }
 
 fn sink(tt: f64) -> f64 {
@@ -172,6 +187,7 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
     let c = fit(&o.ramp("palette"), 8);
     let dim = vec![c[0], c[0], c[1], c[2], c[3], c[4], c[5], c[6]];
     let reach = o.num("reach");
+    let (dens, hk) = (o.num("density"), o.num("crystal_height"));
     let r = Rng::new(o.num("seed"));
     let ps = Particles::new(ParticlesOpts { rng: Some(r.clone()), ground: Some(Box::new(|_| 0.0)), sparks: Some(vec![c[7], c[6], c[5], c[4]]), haze: Some(c[5]), ..Default::default() });
     let bits = Bits::new(BitsOpts { ground: Some(Box::new(|_| 0.0)) });
@@ -179,9 +195,10 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
     let mut sites = Vec::new();
     for side in [-1.0, 1.0] {
         for (ri, ring) in RINGS.iter().enumerate() {
-            for i in 0..ring.n {
-                let q = ring.q[0] + ((ring.q[1] - ring.q[0]) * (i as f64 + r.range(0.2, 0.8))) / ring.n as f64;
-                let h = r.range(ring.h[0], ring.h[1]);
+            let n = js::round(ring.n as f64 * dens) as usize;
+            for i in 0..n {
+                let q = ring.q[0] + ((ring.q[1] - ring.q[0]) * (i as f64 + r.range(0.2, 0.8))) / n as f64;
+                let h = r.range(ring.h[0], ring.h[1]) * hk;
                 let w = r.range(ring.w[0], ring.w[1]);
                 let mut parts = vec![Part { dx: 0.0, h, w, lean: side * h * r.range(0.1, 0.28) }];
                 for k in 0..ring.kids {
@@ -197,7 +214,7 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
             }
         }
     }
-    Box::new(FrostNova { c, dim, reach, r, ps, bits, lights: Lights::new(), sites, t: 0.0, released: false })
+    Box::new(FrostNova { c, dim, reach, r, ps, bits, lights: Lights::new(), sites, t: 0.0, released: false, wave: o.num("wave"), flake_size: o.num("flake_size"), shards: o.num("shards") as usize, flurry: o.num("flurry") as usize })
 }
 
 impl FrostNova {
@@ -242,7 +259,7 @@ impl FrostNova {
             return;
         }
         let c = &self.c;
-        band(p, 0.0, 0.0, self.front(t) + 2.0, 0.16, js::max(2.0, 10.0 * js::pow(1.0 - u, 0.7)), if u < 0.75 { 1.0 } else { (1.0 - u) / 0.25 }, c, |g| (js::sin(g) < 0.0) == back, t - CHARGE < 0.1);
+        band(p, 0.0, 0.0, self.front(t) + 2.0, 0.16, js::max(2.0, self.wave * js::pow(1.0 - u, 0.7)), if u < 0.75 { 1.0 } else { (1.0 - u) / 0.25 }, c, |g| (js::sin(g) < 0.0) == back, t - CHARGE < 0.1);
         if !back {
             for s in [-1.0, 1.0] {
                 p.glow(s * (self.front(t) + 2.0), -2.0, 22.0, c[5], 0.55 * (1.0 - u));
@@ -279,7 +296,7 @@ impl Sim for FrostNova {
             self.released = true;
             self.lights.add(0.0, CORE_Y, 84.0, c[4], 0.8, 0.55);
             self.lights.add(0.0, CORE_Y, 45.0, WHITE, 0.7, 0.12);
-            for _ in 0..22 {
+            for _ in 0..self.shards {
                 let a = r.range(-PI, 0.25);
                 let sp = r.range(110.0, 280.0);
                 bits.add(Bit {
@@ -299,7 +316,7 @@ impl Sim for FrostNova {
                     ..Bit::default()
                 });
             }
-            for _ in 0..14 {
+            for _ in 0..self.flurry {
                 let a = r.range(-PI, 0.0);
                 let sp = r.range(40.0, 160.0);
                 ps.spawn(P::FLAKE, 0.0, CORE_Y, js::cos(a) * sp, js::sin(a) * sp, r.range(1.2, 1.8), if r.chance(0.6) { WHITE } else { c[6] }, r.range(0.5, 1.6), 0.0, 0);
@@ -394,7 +411,7 @@ impl Sim for FrostNova {
         if t < CHARGE {
             let k = t / CHARGE;
             let beat = 1.0 + 0.25 * js::exp(-js::pow(t - CHARGE * 0.55, 2.0) / 0.002) + 0.3 * js::exp(-js::pow(t - CHARGE * 0.85, 2.0) / 0.002);
-            snowflake(p, c, 0.0, CORE_Y, (2.0 + 5.5 * k * k) * beat, t * 4.0, k);
+            snowflake(p, c, 0.0, CORE_Y, (2.0 + self.flake_size * k * k) * beat, t * 4.0, k);
         } else if t < CHARGE + 0.22 {
             let a = (t - CHARGE) / 0.22;
             flare(p, 0.0, CORE_Y, 36.0 * js::pow(1.0 - a, 1.5), 1.0 - a, c);

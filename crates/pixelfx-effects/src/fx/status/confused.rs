@@ -22,8 +22,24 @@ pub static EFFECT: Effect = Effect {
         options: r##"{
             "palette": ["#1e0f2e", "#4b2070", "#8a3ab0", "#c66ae0", "#f0a8ff", "#ffffff"],
             "marks": ["#2a1608", "#b0701a", "#ffd84a", "#fff4b8"],
+            "turns": 1.8,
+            "spins": 2,
+            "size": 6.6,
+            "glow": 0.28,
+            "glitter": 10,
+            "rays": 8,
             "seed": 6
         }"##,
+        controls: &[
+            Control { key: "turns", label: "Spiral turns", group: "Spiral", help: "How many turns the spiral winds.", kind: ControlKind::Num { min: 1.0, max: 3.0, step: 0.1 } },
+            Control { key: "spins", label: "Spins per loop", group: "Spiral", help: "How many times the spiral whirls round each cycle.", kind: ControlKind::Count { min: 1, max: 4 } },
+            Control { key: "size", label: "Spiral size", group: "Spiral", help: "How far the spiral winds out, in pixels.", kind: ControlKind::Num { min: 4.0, max: 9.0, step: 0.2 } },
+            Control { key: "glow", label: "Spiral glow", group: "Spiral", help: "Glow behind the spiral.", kind: ControlKind::Num { min: 0.0, max: 0.6, step: 0.02 } },
+            Control { key: "glitter", label: "Glitter", group: "Sparkles", help: "Glitter flicking off the spiral.", kind: ControlKind::Count { min: 0, max: 20 } },
+            Control { key: "rays", label: "Pop rays", group: "Question marks", help: "Short rays as each question mark pops up.", kind: ControlKind::Count { min: 0, max: 12 } },
+            Control { key: "palette", label: "Spiral colours", group: "Colour", help: "Spiral ramp, dark to light.", kind: ControlKind::Palette },
+            Control { key: "marks", label: "Mark colours", group: "Colour", help: "Question mark ramp, dark to light.", kind: ControlKind::Palette },
+        ],
         ..Meta::DEFAULT
     },
     draw: Some(draw),
@@ -56,14 +72,15 @@ const QS: [&[&str]; 3] = [
 const MARKS: [[f64; 4]; 3] = [[-12.0, -5.0, 0.0, 2.0], [12.0, -8.0, 0.8, 1.0], [1.0, -17.0, 1.6, 2.0]];
 
 // the spiral, seen from the front: an arm winding out from its heart, spinning
-fn spiral(p: &mut Painter, c: &[u32], cx: f64, cy: f64, t: f64) {
-    let rot = (t / D) * TAU * 2.0;
-    let turns = 1.8;
+fn spiral(p: &mut Painter, c: &[u32], cx: f64, cy: f64, t: f64, o: &Opts) {
+    let rot = (t / D) * TAU * o.num("spins");
+    let turns = o.num("turns");
+    let size = o.num("size");
     let n = 72;
     let breathe = 1.0 + 0.08 * js::sin((t / D) * TAU * 4.0);
     let at = |u: f64| {
         let th = u * turns * TAU - rot;
-        let r = (0.8 + 6.6 * u) * breathe;
+        let r = (0.8 + size * u) * breathe;
         [cx + js::cos(th) * r, cy + js::sin(th) * r * 0.9]
     };
     for i in 1..=n {
@@ -85,7 +102,7 @@ fn spiral(p: &mut Painter, c: &[u32], cx: f64, cy: f64, t: f64) {
     }
     let [hx, hy] = at(1.0);
     sparkle(p, hx, hy, 2.0, c[4], c[3], 0.5);
-    p.glow(cx, cy, 13.0, c[3], 0.28);
+    p.glow(cx, cy, 13.0, c[3], o.num("glow"));
 }
 
 pub fn draw_back(p: &mut Painter, _t: f64, o: &Opts) {
@@ -106,7 +123,7 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
         }
         p.px(a.x + if look < 0.0 { e.x0 } else { e.x1 }, a.y + e.y0, 0xffffffff);
     }
-    spiral(p, &c, 0.0, a.y - 7.0, t);
+    spiral(p, &c, 0.0, a.y - 7.0, t, o);
     // the question marks pop up, bob, and shrink away
     for [mx, my, t0, mbig] in MARKS {
         let age = (((t - t0) % D) + D) % D;
@@ -128,8 +145,9 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
         // it pops in with a burst of short rays and a flash
         if age < 0.2 {
             let k = age / 0.2;
-            for j in 0..8 {
-                let an = (j as f64 / 8.0) * TAU + 0.2;
+            let rays = o.num("rays") as usize;
+            for j in 0..rays {
+                let an = (j as f64 / rays as f64) * TAU + 0.2;
                 let d0 = 4.0 + 7.0 * k;
                 let d1 = d0 + 3.0 * (1.0 - k);
                 p.line(x + js::cos(an) * d0, y + js::sin(an) * d0, x + js::cos(an) * d1, y + js::sin(an) * d1, if j % 2 != 0 { m[2] } else { m[3] }, 1.0 - k);
@@ -140,7 +158,7 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
         p.glow(x, y, 10.0 + size * 2.0, m[2], 0.28 * (1.0 - out));
     }
     // glitter flicking off the spiral
-    cycle(t, D, 10, o.num("seed") + 2.0, |r: &Rng| r.range(0.35, 0.6), |age, life, r, _| {
+    cycle(t, D, o.num("glitter") as usize, o.num("seed") + 2.0, |r: &Rng| r.range(0.35, 0.6), |age, life, r, _| {
         let th = r.range(0.0, TAU);
         let u = age / life;
         let d = 6.0 + age * r.range(12.0, 22.0);

@@ -16,13 +16,35 @@ pub static EFFECT: Effect = Effect {
         fps: 30.0,
         bg: "ground",
         // palette: VOLT, sparks: PLASMA
-        options: r##"{ "palette": ["#120a33", "#2a1b78", "#4630c0", "#5a62f0", "#58a6ff", "#9ed8ff", "#e4f6ff", "#ffffff"], "sparks": ["#ffffff", "#c8f8ff", "#7ff3ff", "#1ab8e6"], "cloud": ["#09070f", "#120f1e", "#1b182e", "#252640", "#323758", "#464d78", "#646b9c"], "rain": ["#2b3250", "#46527a", "#6d7cab", "#a5b5e0"], "seed": 8 }"##,
+        options: r##"{ "palette": ["#120a33", "#2a1b78", "#4630c0", "#5a62f0", "#58a6ff", "#9ed8ff", "#e4f6ff", "#ffffff"], "sparks": ["#ffffff", "#c8f8ff", "#7ff3ff", "#1ab8e6"], "cloud": ["#09070f", "#120f1e", "#1b182e", "#252640", "#323758", "#464d78", "#646b9c"], "rain": ["#2b3250", "#46527a", "#6d7cab", "#a5b5e0"], "drops": 150, "slant": 0.18, "boil": 0.3, "flash_glow": 0.4, "scud": 6, "floor_sparks": 16, "seed": 8 }"##,
         layers: &[Layer::Base, Layer::Front, Layer::Light],
+        layers_fn: Some(layers),
+        controls: &[
+            Control { key: "boil", label: "Boil", group: "Cloud", help: "How much the top of the cloud billows and churns.", kind: ControlKind::Num { min: 0.0, max: 0.6, step: 0.02 } },
+            Control { key: "scud", label: "Scud wisps", group: "Cloud", help: "Ragged wisps under the flat base of the cloud.", kind: ControlKind::Count { min: 0, max: 12 } },
+            Control { key: "flash_glow", label: "Flash glow", group: "Cloud", help: "How brightly discharges light the cloud from inside.", kind: ControlKind::Num { min: 0.0, max: 1.0, step: 0.02 } },
+            Control { key: "drops", label: "Raindrops", group: "Rain", help: "Raindrops falling at any moment.", kind: ControlKind::Count { min: 0, max: 400 } },
+            Control { key: "slant", label: "Rain slant", group: "Rain", help: "How far the wind slants the rain (negative leans the other way).", kind: ControlKind::Num { min: -0.4, max: 0.4, step: 0.02 } },
+            Control { key: "floor_sparks", label: "Floor sparks", group: "Bolt", help: "Sparks thrown up where the bolt hits the floor.", kind: ControlKind::Count { min: 0, max: 30 } },
+            Control { key: "palette", label: "Bolt colours", group: "Colour", help: "Colours of the lightning, dark to bright.", kind: ControlKind::Palette },
+            Control { key: "sparks", label: "Spark colours", group: "Colour", help: "Colours of the sparks, bright to dark.", kind: ControlKind::Palette },
+            Control { key: "cloud", label: "Cloud colours", group: "Colour", help: "Colours of the cloud, dark to light.", kind: ControlKind::Palette },
+            Control { key: "rain", label: "Rain colours", group: "Colour", help: "Colours of the rain, dark to light.", kind: ControlKind::Palette },
+        ],
         ..Meta::DEFAULT
     },
     draw: Some(draw),
     ..Effect::EMPTY
 };
+
+// Front holds only the floor sparks; with none it goes unused
+fn layers(o: &Opts) -> &'static [Layer] {
+    if o.num("floor_sparks") > 0.0 {
+        &[Layer::Base, Layer::Front, Layer::Light]
+    } else {
+        &[Layer::Base, Layer::Light]
+    }
+}
 
 const FPS: f64 = 30.0;
 const N: f64 = 90.0;
@@ -72,7 +94,7 @@ struct Billow {
 }
 
 // where each billow is this frame
-fn billows(seed: f64, ph: f64) -> Vec<Billow> {
+fn billows(seed: f64, ph: f64, boil_amp: f64) -> Vec<Billow> {
     let vis = vis();
     BILLOWS
         .iter()
@@ -80,7 +102,7 @@ fn billows(seed: f64, ph: f64) -> Vec<Billow> {
         .map(|(i, &[x, y, v, sq])| {
             let fi = i as f64;
             let top = y < -112.0 && sq == 1.0;
-            let boil = 0.82 + 0.3 * js::pow(js::sin(PI * ((ph + fi * 0.37) % 1.0)), 2.0);
+            let boil = 0.82 + boil_amp * js::pow(js::sin(PI * ((ph + fi * 0.37) % 1.0)), 2.0);
             Billow {
                 sq,
                 x: x + 3.5 * loop_noise(ph, 0.7, seed + fi) + if sq < 1.0 { 4.0 * loop_noise(ph, 0.5, seed + fi + 90.0) } else { 0.0 },
@@ -174,9 +196,9 @@ fn cloud(p: &mut Painter, bs: &[Billow], ph: f64, seed: f64, kr: &[u32], c: &[u3
 }
 
 // scud: ragged wisps that form under the base, drift off on the wind and fray away
-fn scud(p: &mut Painter, ph: f64, seed: f64, kr: &[u32]) {
+fn scud(p: &mut Painter, ph: f64, seed: f64, kr: &[u32], n: usize) {
     let r = rng!(seed, 13);
-    for w in 0..6 {
+    for w in 0..n {
         let fw = w as f64;
         let x0 = r.range(-60.0, 60.0);
         let y0 = BASE + r.range(3.0, 9.0);
@@ -212,7 +234,7 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
     let seed = o.num("seed");
     let f = (t * FPS + 1e-6).floor() % N;
     let ph = f / N;
-    let bs = billows(seed, ph);
+    let bs = billows(seed, ph, o.num("boil"));
     let br = rng!(seed, 5, BOLT);
     let ba = f - BOLT;
     let bx0 = BILLOWS[BOLT_B][0] + br.range(-4.0, 4.0);
@@ -240,10 +262,11 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
     let flash = lights.iter().fold(0.0, |m, l| js::max(m, l[2]));
 
     // rain
-    cycle(t, P, 150, seed + 11.0, |g: &Rng| g.range(0.5, 0.62), |age, _life, r, _| {
+    let slant = o.num("slant");
+    cycle(t, P, o.num("drops") as usize, seed + 11.0, |g: &Rng| g.range(0.5, 0.62), |age, _life, r, _| {
         let x0 = r.range(-62.0, 62.0);
         let vy = r.range(190.0, 240.0);
-        let vx = -vy * 0.18;
+        let vx = -vy * slant;
         let tf = (0.0 - (BASE + 4.0)) / vy;
         if age < tf {
             let x = x0 + vx * age;
@@ -280,10 +303,10 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
             }
         }
     });
-    scud(p, ph, seed, &kr);
+    scud(p, ph, seed, &kr, o.num("scud") as usize);
     cloud(p, &bs, ph, seed, &kr, &c, &flashes);
     for l in &lights {
-        p.glow(l[0], l[1], l[3], c[4], 0.4 * l[2]);
+        p.glow(l[0], l[1], l[3], c[4], o.num("flash_glow") * l[2]);
     }
     p.glow(0.0, -122.0, 80.0, c[2], 0.05 + 0.22 * flash);
     // a discharge crawls along the belly now and then
@@ -312,7 +335,7 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
         p.glow(bx0, BASE, 84.0, c[4], 0.3 * k);
     }
     let sa = (((t - BOLT / FPS) % P) + P) % P;
-    for j in 0..16 {
+    for j in 0..o.num("floor_sparks") as usize {
         let q = rng!(seed, 31, j);
         let life = q.range(0.25, 0.6);
         if sa >= life {

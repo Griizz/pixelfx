@@ -2,6 +2,7 @@
 // adapted from Sprite Fusion's open-source blood (https://www.spritefusion.com/pixel-art-vfx/blood),
 // MIT License, Copyright (c) 2026 Hugo Duprez.
 use super::lib_::{bead, lace, pebble, rock, Drop, Drops, Mist, RippleOpts, Ripples};
+use pixelfx::core::fx::Step;
 use pixelfx::core::js;
 use pixelfx::core::*;
 use std::collections::HashMap;
@@ -18,8 +19,31 @@ pub static EFFECT: Effect = Effect {
         fps: 30.0,
         bg: "ground",
         // palette: WATER
-        options: r##"{ "palette": ["#0a1630", "#123063", "#1b5596", "#2a7fc4", "#45a9e3", "#86d3f5", "#cdf1ff", "#ffffff"], "stone": true, "seed": 3 }"##,
+        options: r##"{
+            "palette": ["#0a1630", "#123063", "#1b5596", "#2a7fc4", "#45a9e3", "#86d3f5", "#cdf1ff", "#ffffff"],
+            "stone": true,
+            "crown": 1,
+            "fingers": 12,
+            "jet": 1,
+            "rings": 1,
+            "spray": 20,
+            "flakes": 20,
+            "mist": 9,
+            "seed": 3
+        }"##,
         layers: &[Layer::Back, Layer::Base, Layer::Front, Layer::Light],
+        steps: &[("crown", Step::Num(0.05)), ("jet", Step::Num(0.05)), ("rings", Step::Num(0.05))],
+        controls: &[
+            Control { key: "stone", label: "Falling stone", group: "Impact", help: "Show the stone dropping in.", kind: ControlKind::Flag },
+            Control { key: "crown", label: "Crown height", group: "Crown", help: "How high the crown of water leaps.", kind: ControlKind::Num { min: 0.5, max: 1.6, step: 0.05 } },
+            Control { key: "fingers", label: "Crown fingers", group: "Crown", help: "Fingers of water tearing into droplets.", kind: ControlKind::Count { min: 4, max: 24 } },
+            Control { key: "jet", label: "Rebound jet", group: "Crown", help: "How high the jet bounces back up the middle.", kind: ControlKind::Num { min: 0.0, max: 1.8, step: 0.05 } },
+            Control { key: "rings", label: "Ring reach", group: "Rings", help: "How far the rings spread across the water.", kind: ControlKind::Num { min: 0.4, max: 1.3, step: 0.05 } },
+            Control { key: "spray", label: "Spray drops", group: "Spray", help: "The first sheet of drops thrown up by the hit.", kind: ControlKind::Count { min: 0, max: 60 } },
+            Control { key: "flakes", label: "Spray flecks", group: "Spray", help: "Fine flecks of spray hanging in the air.", kind: ControlKind::Count { min: 0, max: 60 } },
+            Control { key: "mist", label: "Mist", group: "Spray", help: "Mist rolling out low along the water.", kind: ControlKind::Count { min: 0, max: 24 } },
+            Control { key: "palette", label: "Water colours", group: "Impact", help: "Ramp of the water, dark to bright.", kind: ControlKind::Palette },
+        ],
         ..Meta::DEFAULT
     },
     create: Some(create),
@@ -29,23 +53,22 @@ pub static EFFECT: Effect = Effect {
 const SY: f64 = 0.22;
 const HIT: f64 = 0.16;
 const G: f64 = 820.0;
-const FINGERS: usize = 12;
 const JET: f64 = 0.3;
 const TEAR: f64 = 0.11;
 
 // the crown over time u after the hit: it leaps up in a few frames, flares out, then falls back
-fn height(u: f64) -> f64 {
-    19.0 * ease::out_cubic(clamp01(u / 0.09)) * (1.0 - ease::in_quad(clamp01((u - 0.12) / 0.3)))
+fn height(u: f64, ch: f64) -> f64 {
+    19.0 * ch * ease::out_cubic(clamp01(u / 0.09)) * (1.0 - ease::in_quad(clamp01((u - 0.12) / 0.3)))
 }
 fn foot(u: f64) -> f64 {
     3.0 + 7.5 * ease::out_cubic(clamp01(u / 0.45))
 }
-fn lip(u: f64) -> f64 {
-    foot(u) + height(u) * 0.42 + 3.0 * ease::out_cubic(clamp01(u / 0.25))
+fn lip(u: f64, ch: f64) -> f64 {
+    foot(u) + height(u, ch) * 0.42 + 3.0 * ease::out_cubic(clamp01(u / 0.25))
 }
 // the jet that bounces back up the middle once the crown has fallen
-fn jet_h(u: f64) -> f64 {
-    26.0 * (ease::out_cubic(clamp01(u / 0.12)) - ease::in_quad(clamp01((u - 0.15) / 0.28)))
+fn jet_h(u: f64, k: f64) -> f64 {
+    26.0 * k * (ease::out_cubic(clamp01(u / 0.12)) - ease::in_quad(clamp01((u - 0.15) / 0.28)))
 }
 
 struct Spike {
@@ -91,6 +114,12 @@ struct Splash {
     drops: Drops,
     t: f64,
     done: [bool; 9],
+    ch: f64,
+    jk: f64,
+    rk: f64,
+    n_spray: usize,
+    n_flake: usize,
+    n_mist: usize,
 }
 const K_HIT: usize = 0;
 const K_SPRAY: usize = 1;
@@ -106,7 +135,8 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
     let st = rock();
     let phi = r.range(0.0, TAU);
     let ps = Particles::new(ParticlesOpts { rng: Some(r.clone()), ..Default::default() });
-    let spikes = (0..FINGERS).map(|k| Spike { a: ((k as f64 * TAU) / FINGERS as f64 + phi) % TAU, l: r.range(0.2, 0.36) }).collect();
+    let fingers = o.num("fingers") as usize;
+    let spikes = (0..fingers).map(|k| Spike { a: ((k as f64 * TAU) / fingers as f64 + phi) % TAU, l: r.range(0.2, 0.36) }).collect();
     Box::new(Splash {
         c,
         r,
@@ -124,6 +154,12 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
         drops: Drops::new(SY, G, 0.35),
         t: 0.0,
         done: [false; 9],
+        ch: o.num("crown"),
+        jk: o.num("jet"),
+        rk: o.num("rings"),
+        n_spray: o.num("spray") as usize,
+        n_flake: o.num("flakes") as usize,
+        n_mist: o.num("mist") as usize,
     })
 }
 
@@ -146,12 +182,12 @@ impl Splash {
         let t = self.t;
         let c = &self.c;
         let u = t - HIT;
-        let h = height(u);
+        let h = height(u, self.ch);
         if u < 0.0 || h < 0.7 {
             return;
         }
         let r0 = foot(u);
-        let rt = lip(u);
+        let rt = lip(u, self.ch);
         let white = u < 0.045;
         let mut cells: Vec<Cell> = Vec::new();
         let mut index: HashMap<i64, usize> = HashMap::new();
@@ -307,7 +343,7 @@ impl Splash {
     fn jet(&self, p: &mut Painter) {
         let c = &self.c;
         let u = self.t - HIT - JET;
-        let h = jet_h(u);
+        let h = jet_h(u, self.jk);
         if u < 0.0 || h < 0.8 {
             return;
         }
@@ -369,10 +405,10 @@ impl Sim for Splash {
         if self.once(K_HIT, HIT) {
             self.lights.add(0.0, -6.0, 52.0, c[5], 0.6, 0.45);
             self.lights.add(0.0, -4.0, 16.0, WHITE, 0.5, 0.08);
-            self.rings.add(0.0, 0.0, 8.0, 56.0, 2.0, &RippleOpts { n: 2.0, gap: 3.4, k: 1.35, hot: 0.16, glint: 1.0, ..RippleOpts::DEFAULT });
-            self.rings.add(0.0, 0.0, 5.0, 38.0, 1.7, &RippleOpts { n: 1.0, k: 0.9, delay: 0.14, ..RippleOpts::DEFAULT });
+            self.rings.add(0.0, 0.0, 8.0, 56.0 * self.rk, 2.0, &RippleOpts { n: 2.0, gap: 3.4, k: 1.35, hot: 0.16, glint: 1.0, ..RippleOpts::DEFAULT });
+            self.rings.add(0.0, 0.0, 5.0, 38.0 * self.rk, 1.7, &RippleOpts { n: 1.0, k: 0.9, delay: 0.14, ..RippleOpts::DEFAULT });
             // the first sheet of spray, thrown up fast and fine
-            for _ in 0..20 {
+            for _ in 0..self.n_spray {
                 let a = r.range(0.0, TAU);
                 let v = r.range(50.0, 125.0);
                 let h = r.range(1.0, 6.0);
@@ -382,7 +418,7 @@ impl Sim for Splash {
                 self.drops.add(Drop { x: js::cos(a) * 3.0, z: js::sin(a) * 3.0, h, vx: js::cos(a) * v, vz: js::sin(a) * v, vh, s: sz, delay, ..Drop::DEFAULT });
             }
             // mist rolls out low along the water
-            for i in 0..9 {
+            for i in 0..self.n_mist {
                 let s = if i % 2 != 0 { 1.0 } else { -1.0 };
                 let x = s * r.range(4.0, 12.0);
                 let y = -r.range(1.0, 7.0);
@@ -398,7 +434,7 @@ impl Sim for Splash {
             }
         }
         if self.once(K_SPRAY, HIT + 0.04) {
-            for _ in 0..20 {
+            for _ in 0..self.n_flake {
                 let a = r.range(0.0, TAU);
                 let y = js::sin(a) * 9.0 * SY - r.range(6.0, 15.0);
                 let vx = js::cos(a) * r.range(25.0, 90.0);
@@ -419,8 +455,8 @@ impl Sim for Splash {
         }
         if self.once(K_TEAR, HIT + TEAR) {
             // the beads on the finger tips tear off and arc away
-            let h = height(TEAR);
-            let rt = lip(TEAR);
+            let h = height(TEAR, self.ch);
+            let rt = lip(TEAR, self.ch);
             for f in &self.spikes {
                 let a = f.a + r.range(-0.08, 0.08);
                 let v = r.range(32.0, 88.0);
@@ -434,9 +470,9 @@ impl Sim for Splash {
         let u = t - HIT;
         if u > 0.13 && u < 0.3 && r.chance(0.3) {
             let a = r.range(0.0, TAU);
-            let rt = lip(u);
+            let rt = lip(u, self.ch);
             let v = r.range(15.0, 45.0);
-            let h = self.scallop(a, height(u)) * r.range(0.6, 1.0);
+            let h = self.scallop(a, height(u, self.ch)) * r.range(0.6, 1.0);
             let vh = r.range(-10.0, 45.0);
             let sz = if r.chance(0.3) { 2.0 } else { 1.0 };
             self.drops.add(Drop { x: js::cos(a) * rt, z: js::sin(a) * rt, h, vx: js::cos(a) * v, vz: js::sin(a) * v, vh, s: sz, ..Drop::DEFAULT });
@@ -445,7 +481,7 @@ impl Sim for Splash {
             // the crown falls back, shedding a few heavy drops close in
             for _ in 0..8 {
                 let a = r.range(0.0, TAU);
-                let rl = lip(0.3);
+                let rl = lip(0.3, self.ch);
                 let v = r.range(15.0, 40.0);
                 let h = r.range(3.0, 7.0);
                 let vh = r.range(30.0, 80.0);
@@ -456,10 +492,10 @@ impl Sim for Splash {
         if self.once(K_BEAD, HIT + JET + 0.12) {
             // the jet's tip pinches off into a bead that hangs, then drops back
             let vx = r.range(-6.0, 6.0);
-            self.drops.add(Drop { x: 0.0, z: 0.2, h: jet_h(0.12) + 1.0, vx, vz: 0.0, vh: 55.0, s: 3.0, ..Drop::DEFAULT });
+            self.drops.add(Drop { x: 0.0, z: 0.2, h: jet_h(0.12, self.jk) + 1.0, vx, vz: 0.0, vh: 55.0, s: 3.0, ..Drop::DEFAULT });
             for _ in 0..3 {
                 let x = r.range(-3.0, 3.0);
-                let y = -jet_h(0.12) + r.range(2.0, 8.0);
+                let y = -jet_h(0.12, self.jk) + r.range(2.0, 8.0);
                 let vx = r.range(-14.0, 14.0);
                 let vy = -r.range(4.0, 12.0);
                 let r1 = r.range(4.0, 6.0);

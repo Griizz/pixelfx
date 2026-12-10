@@ -16,8 +16,22 @@ pub static EFFECT: Effect = Effect {
         fps: 30.0,
         bg: "ground",
         // palette: VOLT, sparks: PLASMA
-        options: r##"{ "palette": ["#120a33", "#2a1b78", "#4630c0", "#5a62f0", "#58a6ff", "#9ed8ff", "#e4f6ff", "#ffffff"], "sparks": ["#ffffff", "#c8f8ff", "#7ff3ff", "#1ab8e6"], "seed": 5 }"##,
+        options: r##"{ "palette": ["#120a33", "#2a1b78", "#4630c0", "#5a62f0", "#58a6ff", "#9ed8ff", "#e4f6ff", "#ffffff"], "sparks": ["#ffffff", "#c8f8ff", "#7ff3ff", "#1ab8e6"], "reach": 52, "cracks": 6, "sigil": 28, "dark": 0.5, "flash": 0.42, "strike_sparks": 44, "embers": 5, "grit": 18, "dust": 8, "smoke": 4, "seed": 5 }"##,
         layers: &[Layer::Back, Layer::Base, Layer::Front, Layer::Light],
+        controls: &[
+            Control { key: "sigil", label: "Sigil size", group: "Sigil", help: "Radius of the sigil that charges on the floor.", kind: ControlKind::Num { min: 14.0, max: 50.0, step: 1.0 } },
+            Control { key: "dark", label: "Scene darkening", group: "Sigil", help: "How far the scene dims just before the strike.", kind: ControlKind::Num { min: 0.0, max: 0.9, step: 0.05 } },
+            Control { key: "flash", label: "Flash glow", group: "Bolt", help: "Strength of the glow round the bolt.", kind: ControlKind::Num { min: 0.0, max: 0.9, step: 0.02 } },
+            Control { key: "reach", label: "Crack reach", group: "Cracks", help: "How far the cracks run along the floor.", kind: ControlKind::Num { min: 20.0, max: 90.0, step: 1.0 } },
+            Control { key: "cracks", label: "Crack count", group: "Cracks", help: "Cracks the strike splits in the floor.", kind: ControlKind::Count { min: 2, max: 12 } },
+            Control { key: "strike_sparks", label: "Sparks", group: "Impact", help: "Sparks thrown up by each stroke.", kind: ControlKind::Count { min: 0, max: 100 } },
+            Control { key: "embers", label: "Embers", group: "Impact", help: "Glowing embers thrown up by each stroke.", kind: ControlKind::Count { min: 0, max: 14 } },
+            Control { key: "grit", label: "Grit", group: "Impact", help: "Chips of stone thrown up by each stroke.", kind: ControlKind::Count { min: 0, max: 40 } },
+            Control { key: "dust", label: "Dust", group: "Impact", help: "Dust blown out sideways by each stroke.", kind: ControlKind::Count { min: 0, max: 20 } },
+            Control { key: "smoke", label: "Smoke puffs", group: "Impact", help: "Smoke rising from the scorch.", kind: ControlKind::Count { min: 0, max: 10 } },
+            Control { key: "palette", label: "Palette", group: "Colour", help: "Colours from dark to bright.", kind: ControlKind::Palette },
+            Control { key: "sparks", label: "Spark colours", group: "Colour", help: "Colours of the sparks, bright to dark.", kind: ControlKind::Palette },
+        ],
         ..Meta::DEFAULT
     },
     create: Some(create),
@@ -26,9 +40,7 @@ pub static EFFECT: Effect = Effect {
 
 const W: f64 = 120.0;
 const TOP: f64 = -224.0;
-const RX: f64 = 28.0;
 const SY: f64 = 0.22;
-const REACH: f64 = 52.0;
 const LEAD0: f64 = 0.48;
 const STEPS: f64 = 9.0;
 const MEET: f64 = -30.0;
@@ -70,20 +82,20 @@ fn grow(r: &Rng, out: &mut Vec<Branch>, mut x: f64, mut y: f64, mut a: f64, len:
 }
 
 // the cracks the strike splits in the floor: Lichtenberg branches lying on the floor's face
-fn cracks(r: &Rng) -> Vec<Branch> {
+fn cracks(r: &Rng, n: usize, reach: f64) -> Vec<Branch> {
     let mut out = Vec::new();
-    for i in 0..6 {
+    for i in 0..n {
         let x = r.range(-1.0, 1.0);
         let y = r.range(0.0, 1.0);
         let a = if i % 2 != 0 { r.range(-0.5, 0.7) } else { PI + r.range(-0.7, 0.5) };
-        let len = REACH * r.range(0.55, 1.0);
+        let len = reach * r.range(0.55, 1.0);
         grow(r, &mut out, x, y, a, len, 1.0, 0.0, 0);
     }
     out
 }
 
 // the sigil on the floor; near picks the near part, else the far one
-fn sigil(p: &mut Painter, t: f64, c: &[u32], k: f64, near: bool) {
+fn sigil(p: &mut Painter, t: f64, c: &[u32], k: f64, near: bool, rx: f64) {
     let reveal = clamp01(t / 0.22);
     let spin = t * 0.8;
     let burnt = if t > S1 { t - S1 } else { -1.0 };
@@ -100,8 +112,8 @@ fn sigil(p: &mut Painter, t: f64, c: &[u32], k: f64, near: bool) {
             continue;
         }
         for da in [0.0, 0.06, 0.12] {
-            let x = js::cos(a + da) * RX;
-            let y = js::sin(a + da) * RX * SY;
+            let x = js::cos(a + da) * rx;
+            let y = js::sin(a + da) * rx * SY;
             let col = if hot {
                 WHITE
             } else if near {
@@ -121,7 +133,7 @@ fn sigil(p: &mut Painter, t: f64, c: &[u32], k: f64, near: bool) {
             }
         }
         if i % 3 == 0 {
-            p.glow(js::cos(a) * RX, js::sin(a) * RX * SY, 5.0, c[4], 0.3 * k * a0);
+            p.glow(js::cos(a) * rx, js::sin(a) * rx * SY, 5.0, c[4], 0.3 * k * a0);
         }
     }
     for j in 0..4 {
@@ -130,10 +142,10 @@ fn sigil(p: &mut Painter, t: f64, c: &[u32], k: f64, near: bool) {
             continue;
         }
         p.line(
-            js::cos(a) * (RX - 5.0),
-            js::sin(a) * (RX - 5.0) * SY,
-            js::cos(a) * (RX + 5.0),
-            js::sin(a) * (RX + 5.0) * SY,
+            js::cos(a) * (rx - 5.0),
+            js::sin(a) * (rx - 5.0) * SY,
+            js::cos(a) * (rx + 5.0),
+            js::sin(a) * (rx + 5.0) * SY,
             if hot {
                 WHITE
             } else if near {
@@ -202,6 +214,15 @@ struct Strike {
     t: f64,
     struck: i32,
     seed: f64,
+    reach: f64,
+    rx: f64,
+    dark: f64,
+    flash: f64,
+    n_sparks: f64,
+    n_embers: f64,
+    n_grit: f64,
+    n_dust: usize,
+    n_smoke: f64,
 }
 
 pub fn create(o: &Opts) -> Box<dyn Sim> {
@@ -219,7 +240,8 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
     let b1 = bend(&tb, drift(1.5));
     let b2 = bend(&tb, drift(3.0));
     let bolts = vec![main, b1, b2];
-    let tree = cracks(&r);
+    let reach = o.num("reach");
+    let tree = cracks(&r, o.num("cracks") as usize, reach);
     let last_t = STROKES[STROKES.len() - 1].0;
     // the spent channel breaks up from the top down, each piece at its own moment
     let gone = bolts[STROKES.len() - 1].paths[0]
@@ -228,7 +250,29 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
         .enumerate()
         .map(|(i, &[_, y])| last_t + 0.25 + 0.75 * (0.55 * rand!(seed, i, 5) + 0.45 * (1.0 - y / TOP)))
         .collect();
-    Box::new(Strike { c, r, ps, hot, lights, x0, bolts, tree, gone, t: 0.0, struck: -1, seed })
+    Box::new(Strike {
+        c,
+        r,
+        ps,
+        hot,
+        lights,
+        x0,
+        bolts,
+        tree,
+        gone,
+        t: 0.0,
+        struck: -1,
+        seed,
+        reach,
+        rx: o.num("sigil"),
+        dark: o.num("dark"),
+        flash: o.num("flash"),
+        n_sparks: o.num("strike_sparks"),
+        n_embers: o.num("embers"),
+        n_grit: o.num("grit"),
+        n_dust: o.num("dust") as usize,
+        n_smoke: o.num("smoke"),
+    })
 }
 
 impl Strike {
@@ -264,6 +308,7 @@ impl Sim for Strike {
         let (c, r, t, seed) = (&self.c, &self.r, self.t, self.seed);
         let dust = hex("#6e6382");
         let ash = hex("#5b5566");
+        let (n_sparks, n_embers, n_grit, n_dust, n_smoke) = (self.n_sparks, self.n_embers, self.n_grit, self.n_dust, self.n_smoke);
         let stone = ramp(&["#655b7a", "#4a4263", "#342d45"]);
         for (i, &(st, k)) in STROKES.iter().enumerate() {
             if self.struck >= i as i32 || t < st {
@@ -273,7 +318,7 @@ impl Sim for Strike {
             self.lights.add(0.0, -50.0, 120.0, c[4], 0.55 * k, 0.4);
             self.lights.add(0.0, -3.0, 24.0, WHITE, 0.5 * k, 0.1);
             let mut j = 0.0;
-            while j < js::round(44.0 * k) {
+            while j < js::round(n_sparks * k) {
                 let a = -PI / 2.0 + r.range(-1.3, 1.3);
                 let sp = r.range(110.0, 320.0) * (0.65 + 0.35 * k);
                 let x = r.range(-1.5, 1.5);
@@ -291,7 +336,7 @@ impl Sim for Strike {
                 j += 1.0;
             }
             let mut j = 0.0;
-            while j < js::round(5.0 * k) {
+            while j < js::round(n_embers * k) {
                 let x = r.range(-4.0, 4.0);
                 let vx = r.range(-25.0, 25.0);
                 let vy = -r.range(30.0, 80.0);
@@ -300,7 +345,7 @@ impl Sim for Strike {
                 j += 1.0;
             }
             let mut j = 0.0;
-            while j < js::round(18.0 * k) {
+            while j < js::round(n_grit * k) {
                 let a = -PI / 2.0 + r.range(-1.1, 1.1);
                 let sp = r.range(50.0, 190.0);
                 let x = r.range(-3.0, 3.0);
@@ -310,7 +355,7 @@ impl Sim for Strike {
                 self.ps.spawn(P::GRIT, x, -1.0, js::cos(a) * sp, js::sin(a) * sp, life, col, size, 0.0, 0);
                 j += 1.0;
             }
-            for _ in 0..8 {
+            for _ in 0..n_dust {
                 let x = r.range(-3.0, 3.0);
                 let vx = r.sign() * r.range(30.0, 110.0);
                 let vy = -r.range(4.0, 24.0);
@@ -319,7 +364,7 @@ impl Sim for Strike {
                 self.ps.spawn(P::DUST, x, -1.0, vx, vy, life, dust, size, 0.0, 0);
             }
             let mut j = 0.0;
-            while j < js::round(4.0 * k) {
+            while j < js::round(n_smoke * k) {
                 let x = r.range(-8.0, 8.0);
                 let vx = r.range(-10.0, 10.0);
                 let vy = -r.range(10.0, 25.0);
@@ -361,7 +406,7 @@ impl Sim for Strike {
     fn draw_back(&mut self, p: &mut Painter, _t: f64, _o: &Opts) {
         let (c, t) = (&self.c, self.t);
         // the scene darkens a beat before the strike
-        let dark = 0.5 * smooth(0.46, 0.66, t) * (1.0 - smooth(S1 - 0.01, S1 + 0.02, t));
+        let dark = self.dark * smooth(0.46, 0.66, t) * (1.0 - smooth(S1 - 0.01, S1 + 0.02, t));
         if dark > 0.01 {
             let night = hex("#04030a");
             for yi in -228..36 {
@@ -376,11 +421,11 @@ impl Sim for Strike {
                 }
             }
         }
-        sigil(p, t, c, self.charge(), false);
+        sigil(p, t, c, self.charge(), false, self.rx);
         // the cracks
         if self.struck >= 0 {
             let s = self.now().unwrap();
-            let front = REACH * ease::out_cubic(clamp01((t - S1) / 0.35));
+            let front = self.reach * ease::out_cubic(clamp01((t - S1) / 0.35));
             let t0 = self.heat_at();
             let fade = 1.0 - smooth(2.3, 2.95, t);
             let elec = if s.a < 0.14 { s.k_s * (1.0 - s.a / 0.14) } else { 0.0 };
@@ -389,9 +434,9 @@ impl Sim for Strike {
                     if d > front {
                         break;
                     }
-                    let q = d / REACH;
+                    let q = d / self.reach;
                     let n = rand!(js::round(x * 2.0), js::round(y * 2.0), 9);
-                    let fresh = d > front - 6.0 && front < REACH;
+                    let fresh = d > front - 6.0 && front < self.reach;
                     let tt = t0 * (1.15 - q) * (if br.w < 1.0 { 0.8 } else { 1.0 }) - n * 0.25;
                     let col = if fresh || (elec > 0.3 && n < 0.85) {
                         if q < 0.5 {
@@ -434,15 +479,15 @@ impl Sim for Strike {
         let (c, t, seed) = (&self.c, self.t, self.seed);
         let f = (t * 30.0 + 1e-4).floor();
         let k = self.charge();
-        sigil(p, t, c, k, true);
+        sigil(p, t, c, k, true, self.rx);
         // static rising off the charging sigil
         if t > 0.15 && t < S1 {
             let r = rng!(seed, 61, f);
             let mut i = 0.0;
             while i < js::round(1.0 + 4.0 * k) {
                 let a = r.range(0.0, TAU);
-                let x = js::cos(a) * RX;
-                let y = js::sin(a) * RX * SY;
+                let x = js::cos(a) * self.rx;
+                let y = js::sin(a) * self.rx * SY;
                 let x1 = x + r.range(-2.5, 2.5);
                 let y1 = y - r.range(4.0, 9.0) * (0.6 + k);
                 let b = zigzag(&r, x, y, x1, y1, 0.45, 0.3, 1.0, 0.0);
@@ -539,7 +584,7 @@ impl Sim for Strike {
             if s.a < 0.07 {
                 sparkle(p, 0.0, -2.0, js::round(12.0 * s.k * (1.0 - s.a / 0.07)), c[6], c[4], 0.25);
             }
-            p.glow(0.0, -16.0, 96.0, c[3], 0.42 * s.k);
+            p.glow(0.0, -16.0, 96.0, c[3], self.flash * s.k);
             p.glow(0.0, -3.0, 22.0, c[5], 0.3 * s.k);
             if hero {
                 p.glow(self.x0 * 0.5, -110.0, 170.0, c[3], 0.3);
@@ -577,7 +622,7 @@ impl Sim for Strike {
         // arcs crawl out along the cracks as they split, and again with every flicker
         if let Some(s) = s.as_ref().filter(|s| s.a < 0.4) {
             let r = rng!(seed, 91, f);
-            let run = if s.i == 0 { REACH * ease::out_cubic(clamp01(s.a / 0.35)) } else { REACH * clamp01(s.a / 0.22) };
+            let run = if s.i == 0 { self.reach * ease::out_cubic(clamp01(s.a / 0.35)) } else { self.reach * clamp01(s.a / 0.22) };
             for br in &self.tree {
                 if br.w < 1.0 || r.next() < 0.3 {
                     continue;

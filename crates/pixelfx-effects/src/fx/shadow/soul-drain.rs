@@ -14,7 +14,20 @@ pub static EFFECT: Effect = Effect {
         fps: 30.0,
         bg: "ground",
         // palette: VOID
-        options: r##"{ "palette": ["#06040b", "#150c26", "#2a1150", "#461a84", "#6f2cc0", "#9d5cec", "#cfa6ff", "#f6eaff"], "soul": ["#2c3f66", "#7d9fd0", "#cfe6ff", "#ffffff"], "seed": 8 }"##,
+        options: r##"{ "palette": ["#06040b", "#150c26", "#2a1150", "#461a84", "#6f2cc0", "#9d5cec", "#cfa6ff", "#f6eaff"], "soul": ["#2c3f66", "#7d9fd0", "#cfe6ff", "#ffffff"], "souls": 4, "lines": 11, "travel": 1.45, "tail": 14, "streaks": 22, "haze": 10, "motes": 6, "vessel": 1, "glow": 1, "seed": 8 }"##,
+        controls: &[
+            Control { key: "souls", label: "Souls", group: "Souls", help: "Souls dragged into the vessel each loop.", kind: ControlKind::Count { min: 1, max: 8 } },
+            Control { key: "travel", label: "Travel time", group: "Souls", help: "Seconds a soul takes to reach the vessel.", kind: ControlKind::Num { min: 0.8, max: 2.2, step: 0.05 } },
+            Control { key: "tail", label: "Tail length", group: "Souls", help: "Length of each soul's wavering tail.", kind: ControlKind::Count { min: 4, max: 24 } },
+            Control { key: "haze", label: "Haze motes", group: "Souls", help: "Pale motes where the souls are torn loose.", kind: ControlKind::Count { min: 0, max: 24 } },
+            Control { key: "lines", label: "Funnel lines", group: "Funnel", help: "Streamlines bunching into the vessel.", kind: ControlKind::Count { min: 4, max: 16 } },
+            Control { key: "streaks", label: "Racing streaks", group: "Funnel", help: "Streaks racing down the funnel.", kind: ControlKind::Count { min: 0, max: 44 } },
+            Control { key: "vessel", label: "Vessel size", group: "Vessel", help: "Size of the black crystal.", kind: ControlKind::Num { min: 0.6, max: 1.4, step: 0.05 } },
+            Control { key: "glow", label: "Vessel glow", group: "Vessel", help: "Strength of the violet glow round the vessel.", kind: ControlKind::Num { min: 0.0, max: 2.0, step: 0.1 } },
+            Control { key: "motes", label: "Orbiting motes", group: "Vessel", help: "Motes circling the vessel.", kind: ControlKind::Count { min: 0, max: 12 } },
+            Control { key: "palette", label: "Palette", group: "Colour", help: "Colours of the vessel and funnel, dark to bright.", kind: ControlKind::Palette },
+            Control { key: "soul", label: "Soul colours", group: "Colour", help: "Colours of the souls, dark to light.", kind: ControlKind::Palette },
+        ],
         ..Meta::DEFAULT
     },
     draw: Some(draw),
@@ -24,9 +37,19 @@ pub static EFFECT: Effect = Effect {
 
 const VY: f64 = -50.0;
 const D: f64 = 3.2;
-const LINES: usize = 11;
-const SOULS: usize = 4;
-const TRAVEL: f64 = 1.45;
+
+/// how the souls flow: soul count, funnel lines, seconds to land
+#[derive(Clone, Copy)]
+struct Flow {
+    souls: usize,
+    lines: usize,
+    travel: f64,
+}
+impl Flow {
+    fn from(o: &Opts) -> Flow {
+        Flow { souls: o.num("souls") as usize, lines: o.num("lines") as usize, travel: o.num("travel") }
+    }
+}
 fn wrap_d(x: f64) -> f64 {
     ((x % D) + D) % D
 }
@@ -45,8 +68,8 @@ fn line(i: usize) -> Line {
     let bend = (rand!(i, 3) - 0.5) * 50.0;
     Line { sx, sy, c1x: sx * 0.55, c1y: sy + bend, c2x: 22.0 + rand!(i, 4) * 14.0, c2y: VY + (sy - VY) * 0.25 }
 }
-fn lines() -> Vec<Line> {
-    (0..LINES).map(line).collect()
+fn lines(n: usize) -> Vec<Line> {
+    (0..n).map(line).collect()
 }
 // a point along streamline i at u (0 at its start, 1 at the vessel), cubic bezier
 fn along(l: &Line, u: f64) -> [f64; 2] {
@@ -61,24 +84,24 @@ struct Soul {
     born: f64,
     line: usize,
 }
-fn soul(j: usize) -> Soul {
-    Soul { born: (j as f64 + 0.15 + rand!(j, 7) * 0.5) * (D / SOULS as f64), line: (rand!(j, 8) * LINES as f64).floor() as usize }
+fn soul(j: usize, fl: Flow) -> Soul {
+    Soul { born: (j as f64 + 0.15 + rand!(j, 7) * 0.5) * (D / fl.souls as f64), line: (rand!(j, 8) * fl.lines as f64).floor() as usize }
 }
-fn landings(t: f64) -> f64 {
+fn landings(t: f64, fl: Flow) -> f64 {
     let mut f = 0.0;
-    for j in 0..SOULS {
-        let since = wrap_d(t - soul(j).born - TRAVEL);
+    for j in 0..fl.souls {
+        let since = wrap_d(t - soul(j, fl).born - fl.travel);
         f += js::exp(-since / 0.14) * (if since < 1.0 { 1.0 } else { 0.0 });
     }
     js::min(1.4, f)
 }
 
 // the vessel: a black crystal, two facets lit violet from inside, a hard ridge, a heart of stolen light
-fn vessel(p: &mut Painter, c: &[u32], t: f64, f: f64) -> f64 {
+fn vessel(p: &mut Painter, c: &[u32], t: f64, f: f64, vs: f64, glow: f64) -> f64 {
     let y0 = VY + js::sin((TAU * t) / D) * 1.5;
-    let w = 9.0;
-    let up = 14.0;
-    let dn = 12.0;
+    let w = 9.0 * vs;
+    let up = 14.0 * vs;
+    let dn = 12.0 * vs;
     p.shade(-w - 1.0, y0 - up - 1.0, w + 1.0, y0 + dn + 1.0, |x, y, _| {
         let dy = y - y0;
         let half = if dy < 0.0 { w * (1.0 + dy / up) } else { w * (1.0 - dy / dn) };
@@ -113,14 +136,14 @@ fn vessel(p: &mut Painter, c: &[u32], t: f64, f: f64) -> f64 {
             c[1]
         }
     });
-    p.glow(0.0, y0, 30.0 + 14.0 * f, c[5], 0.5 + 0.5 * f);
-    p.glow(0.0, y0 + 1.0, 8.0, WHITE, 0.25 + 0.6 * f);
+    p.glow(0.0, y0, 30.0 + 14.0 * f, c[5], (0.5 + 0.5 * f) * glow);
+    p.glow(0.0, y0 + 1.0, 8.0, WHITE, (0.25 + 0.6 * f) * glow);
     y0
 }
 
 pub fn draw_back(p: &mut Painter, t: f64, o: &Opts) {
     let c = fit(&o.ramp("palette"), 8);
-    let ln = lines();
+    let ln = lines(o.num("lines") as usize);
     p.on(Layer::Base);
     // the funnel: streamlines bunching into the vessel, dashes running down them, brighter as they close in
     for (i, l) in ln.iter().enumerate() {
@@ -140,17 +163,19 @@ pub fn draw_back(p: &mut Painter, t: f64, o: &Opts) {
             u += 0.01;
         }
     }
-    p.glow(10.0, VY, 40.0, c[4], 0.22);
+    p.glow(10.0, VY, 40.0, c[4], 0.22 * o.num("glow"));
 }
 
 pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
     let c = fit(&o.ramp("palette"), 8);
     let s = fit(&o.ramp("soul"), 4);
-    let f = landings(t);
     let seed = o.num("seed");
-    let ln = lines();
+    let fl = Flow::from(o);
+    let f = landings(t, fl);
+    let ln = lines(fl.lines);
+    let (glow, tail, motes) = (o.num("glow"), o.num("tail") as usize, o.num("motes") as usize);
     // where the souls are torn from: a faint pale haze out on the right
-    cycle(t, D, 10, seed, |r: &Rng| r.range(0.8, 1.3), |age, lf, r, _| {
+    cycle(t, D, o.num("haze") as usize, seed, |r: &Rng| r.range(0.8, 1.3), |age, lf, r, _| {
         let x = r.range(100.0, 150.0);
         let y = r.range(-80.0, -20.0) - age * 18.0;
         let u = age / lf;
@@ -158,8 +183,8 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
         p.glow(x, y, 4.0, s[1], 0.2 * (1.0 - u));
     });
     // streaks racing down the funnel, faster as they close on the vessel, white at the head
-    cycle(t, D, 22, seed + 1.0, |r: &Rng| r.range(0.4, 0.7), |age, lf, r, _| {
-        let l = &ln[(r.next() * LINES as f64).floor() as usize];
+    cycle(t, D, o.num("streaks") as usize, seed + 1.0, |r: &Rng| r.range(0.4, 0.7), |age, lf, r, _| {
+        let l = &ln[(r.next() * fl.lines as f64).floor() as usize];
         let u0 = r.range(0.15, 0.5);
         let q = u0 + (1.0 - u0) * js::pow(age / lf, 2.2);
         let q2 = u0 + (1.0 - u0) * js::pow(js::max(0.0, age - 0.06) / lf, 2.2);
@@ -169,10 +194,10 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
         p.line(tx, ty, x, y, |v: f64| if v > 0.7 { WHITE } else if v > 0.35 { c6 } else { c4 }, 1.0);
         p.glow(x, y, 4.0, c[6], 0.35);
     });
-    let y0 = vessel(p, &c, t, f);
+    let y0 = vessel(p, &c, t, f, o.num("vessel"), glow);
     // motes circling the vessel, in front and behind it
-    for k in 0..6 {
-        let a = (TAU * (2.0 * t)) / D + (k as f64 * TAU) / 6.0;
+    for k in 0..motes {
+        let a = (TAU * (2.0 * t)) / D + (k as f64 * TAU) / motes as f64;
         let ex = js::cos(a) * 15.0;
         let ey = js::sin(a) * 5.0 - 2.0;
         let z = js::sin(a);
@@ -182,14 +207,14 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
         }
     }
     // the souls
-    for j in 0..SOULS {
-        let so = soul(j);
+    for j in 0..fl.souls {
+        let so = soul(j, fl);
         let age = wrap_d(t - so.born);
-        if age > TRAVEL {
+        if age > fl.travel {
             continue;
         }
         let l = &ln[so.line];
-        let u = js::pow(age / TRAVEL, 1.8);
+        let u = js::pow(age / fl.travel, 1.8);
         let [x, y] = along(l, u);
         if age < 0.18 {
             let k = 1.0 - age / 0.18;
@@ -197,14 +222,14 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
             p.glow(l.sx, l.sy, 12.0, s[1], 0.5 * k);
         }
         // the tail: a wavering wisp, pale near the head, thinning to violet
-        let mut k = 14;
+        let mut k = tail;
         while k >= 1 {
             let kf = k as f64;
-            let uu = js::pow(js::max(0.0, age - kf * 0.03) / TRAVEL, 1.8);
+            let uu = js::pow(js::max(0.0, age - kf * 0.03) / fl.travel, 1.8);
             let [tx, ty] = along(l, uu);
             let w = js::sin(t * 12.0 + kf * 0.8 + j as f64) * kf * 0.16;
             let r = js::max(0.5, 2.6 - kf * 0.17);
-            p.disc(tx, ty + w, r, if k < 4 { s[2] } else if k < 9 { s[1] } else { c[5] }, 0.75 * (1.0 - kf / 15.0));
+            p.disc(tx, ty + w, r, if k < 4 { s[2] } else if k < 9 { s[1] } else { c[5] }, 0.75 * (1.0 - kf / (tail as f64 + 1.0)));
             k -= 1;
         }
         // the head
@@ -223,12 +248,12 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
         p.glow(x, y, 10.0, s[1], 0.5);
     }
     // each landing: a flash in the heart, a ring off the crystal, a glint
-    for j in 0..SOULS {
-        let since = wrap_d(t - soul(j).born - TRAVEL);
+    for j in 0..fl.souls {
+        let since = wrap_d(t - soul(j, fl).born - fl.travel);
         if since < 0.3 {
             let k = since / 0.3;
             ring_fast(p, 0.0, y0, 6.0 + 18.0 * ease::out_cubic(k), js::max(1.0, 2.0 * (1.0 - k)), if k < 0.4 { c[7] } else if k < 0.7 { c[5] } else { c[3] }, 1.0);
         }
     }
-    halo(p, 0.0, y0, 4.0, 22.0, c[6], 0.25 * f);
+    halo(p, 0.0, y0, 4.0, 22.0, c[6], 0.25 * f * glow);
 }

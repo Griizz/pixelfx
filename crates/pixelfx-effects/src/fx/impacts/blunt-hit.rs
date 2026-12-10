@@ -15,7 +15,18 @@ pub static EFFECT: Effect = Effect {
         loop_: false,
         fps: 30.0,
         bg: "ground",
-        options: r##"{ "palette": ["#1d1620", "#4a3a3c", "#7d6a66", "#b09c90", "#dccab4", "#f6ead2", "#ffffff"], "warm": "#ffc98a", "dust": "#b7a8a6", "clod": "#6e5a5a", "height": 22, "seed": 9 }"##,
+        options: r##"{ "palette": ["#1d1620", "#4a3a3c", "#7d6a66", "#b09c90", "#dccab4", "#f6ead2", "#ffffff"], "warm": "#ffc98a", "dust": "#b7a8a6", "clod": "#6e5a5a", "height": 22, "wedges": 9, "puffs": 30, "billow": 5, "clods": 5, "seed": 9 }"##,
+        controls: &[
+            Control { key: "height", label: "Impact height", group: "Blow", help: "How high above the floor the blow lands.", kind: ControlKind::Num { min: 8.0, max: 40.0, step: 1.0 } },
+            Control { key: "wedges", label: "Wedges", group: "Blow", help: "Inked wedges that jab out and snap back.", kind: ControlKind::Count { min: 0, max: 16 } },
+            Control { key: "puffs", label: "Dust ring puffs", group: "Dust", help: "Soft puffs flung out in a squashed ring.", kind: ControlKind::Count { min: 0, max: 60 } },
+            Control { key: "billow", label: "Billowing puffs", group: "Dust", help: "Puffs that rise off the top and hang longer.", kind: ControlKind::Count { min: 0, max: 12 } },
+            Control { key: "clods", label: "Clods", group: "Debris", help: "Heavy clods knocked loose.", kind: ControlKind::Count { min: 0, max: 12 } },
+            Control { key: "palette", label: "Blob palette", group: "Colour", help: "Colours of the blob and wedges, dark to bright.", kind: ControlKind::Palette },
+            Control { key: "warm", label: "Warm light", group: "Colour", help: "Colour of the pool of light.", kind: ControlKind::Color },
+            Control { key: "dust", label: "Dust colour", group: "Colour", help: "Colour of the dust puffs.", kind: ControlKind::Color },
+            Control { key: "clod", label: "Clod colour", group: "Colour", help: "Colour of the clods.", kind: ControlKind::Color },
+        ],
         layers: &[Layer::Base, Layer::Front, Layer::Light],
         ..Meta::DEFAULT
     },
@@ -84,9 +95,10 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
     lights.add(x, y, 16.0, WHITE, 0.6, 0.07);
     lights.add(x, -2.0, 36.0, warm, 0.25, 0.4);
     // inked wedges: each jabs out at its own length and pace, then snaps back
-    let wedges: Vec<Wedge> = (0..9)
+    let (nw, np) = (o.num("wedges") as usize, o.num("puffs") as usize);
+    let wedges: Vec<Wedge> = (0..nw)
         .map(|i| Wedge {
-            a: (i as f64 / 9.0) * TAU + r.range(-0.2, 0.2),
+            a: (i as f64 / nw as f64) * TAU + r.range(-0.2, 0.2),
             len: r.range(6.0, 15.0),
             w: r.range(3.2, 5.0),
             r0: r.range(13.0, 16.0),
@@ -96,9 +108,9 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
         })
         .collect();
     // the squash ring: soft puffs flung out from the blob's rim, wider than tall
-    let mut puffs: Vec<Puff> = (0..30)
+    let mut puffs: Vec<Puff> = (0..np)
         .map(|i| {
-            let a = (i as f64 / 30.0) * TAU + r.range(-0.12, 0.12);
+            let a = (i as f64 / np as f64) * TAU + r.range(-0.12, 0.12);
             let side = js::cos(a).abs();
             let v = r.range(40.0, 140.0) * (0.6 + 0.5 * side);
             Puff {
@@ -115,7 +127,7 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
         })
         .collect();
     // and a few that billow up off the top and hang longer
-    for _ in 0..5 {
+    for _ in 0..o.num("billow") as usize {
         puffs.push(Puff {
             x: x + r.range(-6.0, 6.0),
             y: y - r.range(3.0, 6.0),
@@ -133,7 +145,7 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
     }
     // heavier clods knocked loose: they arc out, drop to the floor, bounce once and settle
     let mut extra = Vec::new();
-    for _ in 0..5 {
+    for _ in 0..o.num("clods") as usize {
         let s = r.sign();
         let a = -PI / 2.0 + s * r.range(0.5, 1.3);
         let v = r.range(70.0, 140.0);

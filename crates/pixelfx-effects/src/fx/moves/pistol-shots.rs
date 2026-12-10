@@ -20,7 +20,23 @@ pub static EFFECT: Effect = Effect {
         fps: 30.0,
         bg: "ground",
         actor: 2,
-        options: r##"{ "seed": 1 }"##,
+        options: r##"{
+            "muzzle_palette": ["#4a1712", "#8a1f17", "#c9281f", "#f2561d", "#ff8a2a", "#ffc23d", "#ffe26b", "#fff3a6", "#ffffff"],
+            "brass": ["#4a2e10", "#8c5c1c", "#d9a441", "#ffe39a"],
+            "tracer_palette": ["#4a1712", "#8a1f17", "#c9281f", "#f2561d", "#ff8a2a", "#ffc23d", "#ffe26b", "#fff3a6", "#ffffff"],
+            "tracer_length": 120,
+            "spark_palette": ["#4a1712", "#c9281f", "#f2561d", "#ff8a2a", "#ffe26b", "#fff3a6", "#ffffff"],
+            "impact_height": 28,
+            "seed": 1
+        }"##,
+        controls: &[
+            Control { key: "muzzle_palette", label: "Muzzle flash colours", group: "Muzzle", help: "Ramp for the flash at the barrel.", kind: ControlKind::Palette },
+            Control { key: "brass", label: "Casing colours", group: "Muzzle", help: "Ramp for the ejected brass.", kind: ControlKind::Palette },
+            Control { key: "tracer_palette", label: "Tracer colours", group: "Tracer", help: "Ramp for the bullet's streak.", kind: ControlKind::Palette },
+            Control { key: "tracer_length", label: "Tracer length", group: "Tracer", help: "How long each bullet streak is, in pixels.", kind: ControlKind::Num { min: 60.0, max: 160.0, step: 2.0 } },
+            Control { key: "spark_palette", label: "Impact colours", group: "Impact", help: "Ramp for the spark where each bullet lands.", kind: ControlKind::Palette },
+            Control { key: "impact_height", label: "Impact height", group: "Impact", help: "How high above the floor the bullets land, in pixels.", kind: ControlKind::Num { min: 14.0, max: 44.0, step: 1.0 } },
+        ],
         layers: &[Layer::Base, Layer::Front, Layer::Light],
         ..Meta::DEFAULT
     },
@@ -64,11 +80,20 @@ pub fn act() -> Act {
 }
 
 pub fn create(o: &Opts) -> Box<dyn Sim> {
+    let get = |k: &str| o.get(k).expect("option").clone();
     let mut cues = Vec::new();
     for t in SHOTS {
-        cues.push(Cue::new(&muzzle::EFFECT).t(t).x(MX).opt("height", -BY));
-        cues.push(Cue::new(&tracer::EFFECT).t(t).until(t + FLY).x_fn(move |u| MX + 4.0 + (u - t) * ((TX - MX - 14.0) / FLY)).y(BY));
-        cues.push(Cue::new(&hit_spark::EFFECT).t(t + FLY).x(TX - 10.0).opt("height", 28.0));
+        cues.push(Cue::new(&muzzle::EFFECT).t(t).x(MX).opt("height", -BY).opt("palette", get("muzzle_palette")).opt("brass", get("brass")));
+        cues.push(
+            Cue::new(&tracer::EFFECT)
+                .t(t)
+                .until(t + FLY)
+                .x_fn(move |u| MX + 4.0 + (u - t) * ((TX - MX - 14.0) / FLY))
+                .y(BY)
+                .opt("palette", get("tracer_palette"))
+                .opt("length", o.num("tracer_length")),
+        );
+        cues.push(Cue::new(&hit_spark::EFFECT).t(t + FLY).x(TX - 10.0).opt("height", o.num("impact_height")).opt("palette", get("spark_palette")));
     }
     chain(cues, o)
 }

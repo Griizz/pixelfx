@@ -17,7 +17,33 @@ pub static EFFECT: Effect = Effect {
         fps: 30.0,
         bg: "ground",
         actor: 2,
-        options: r##"{ "palette": ["#16141c", "#2a2733", "#433f4d", "#5f5a6a", "#7d7889", "#a29dab", "#cdc8d2", "#f0edf3"], "seed": 3 }"##,
+        options: r##"{
+            "palette": ["#16141c", "#2a2733", "#433f4d", "#5f5a6a", "#7d7889", "#a29dab", "#cdc8d2", "#f0edf3"],
+            "grit": 60,
+            "pebbles": 1.6,
+            "cracks": 7,
+            "crack_len": 14,
+            "chips": 12,
+            "chunks": 18,
+            "flakes": 16,
+            "stars": 6,
+            "smoke": 12,
+            "dust": 6,
+            "seed": 3
+        }"##,
+        controls: &[
+            Control { key: "grit", label: "Creep grit", group: "Creeping stone", help: "Grit and dust spat per second by the creeping edge.", kind: ControlKind::Num { min: 0.0, max: 150.0, step: 5.0 } },
+            Control { key: "pebbles", label: "Pebbles", group: "Creeping stone", help: "Pebbles dropping off the statue per second while it holds.", kind: ControlKind::Num { min: 0.0, max: 5.0, step: 0.2 } },
+            Control { key: "cracks", label: "Cracks", group: "Cracks", help: "Cracks running out from the chest.", kind: ControlKind::Count { min: 1, max: 12 } },
+            Control { key: "crack_len", label: "Crack length", group: "Cracks", help: "How far the cracks run.", kind: ControlKind::Num { min: 6.0, max: 24.0, step: 1.0 } },
+            Control { key: "chips", label: "Crack chips", group: "Cracks", help: "Chips popped off the cracks per second.", kind: ControlKind::Num { min: 0.0, max: 30.0, step: 1.0 } },
+            Control { key: "chunks", label: "Chunks", group: "Burst", help: "Stone chunks tumbling out of the burst.", kind: ControlKind::Count { min: 1, max: 36 } },
+            Control { key: "flakes", label: "Flakes", group: "Burst", help: "Pale flakes of stone skin.", kind: ControlKind::Count { min: 0, max: 30 } },
+            Control { key: "stars", label: "Glints", group: "Burst", help: "Glints twinkling in the dust.", kind: ControlKind::Count { min: 0, max: 12 } },
+            Control { key: "smoke", label: "Dust cloud", group: "Burst", help: "Puffs of dust rolling along the floor.", kind: ControlKind::Count { min: 0, max: 24 } },
+            Control { key: "dust", label: "Rising dust", group: "Burst", help: "Larger puffs rising from the statue.", kind: ControlKind::Count { min: 0, max: 12 } },
+            Control { key: "palette", label: "Stone colours", group: "Colour", help: "Stone ramp, dark to light.", kind: ControlKind::Palette },
+        ],
         layers: &[Layer::Base, Layer::Front, Layer::Light],
         ..Meta::DEFAULT
     },
@@ -72,6 +98,18 @@ struct Stone {
     c: u32,
 }
 
+#[derive(Clone, Copy)]
+struct Knobs {
+    grit: f64,
+    pebbles: f64,
+    chips: f64,
+    chunks: usize,
+    flakes: usize,
+    stars: usize,
+    smoke: usize,
+    dust: usize,
+}
+
 struct Petrified {
     c: Vec<u32>,
     a: Actor,
@@ -89,6 +127,7 @@ struct Petrified {
     t: f64,
     broke: bool,
     settled: bool,
+    k: Knobs,
 }
 
 // cracks: random walks through the statue from a point on its chest
@@ -147,11 +186,23 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
     let mut cracks = Vec::new();
     let ox = js::round(s.w * 0.55);
     let oy = js::round(h * 0.42);
-    for i in 0..7 {
-        let ang = (i as f64 / 7.0) * TAU + r.range(-0.3, 0.3);
-        walk(&r, &s, &mut cracks, ox, oy, ang, 14.0);
+    let nc = o.num("cracks") as usize;
+    let crack_len = o.num("crack_len");
+    for i in 0..nc {
+        let ang = (i as f64 / nc as f64) * TAU + r.range(-0.3, 0.3);
+        walk(&r, &s, &mut cracks, ox, oy, ang, crack_len);
     }
-    Box::new(Petrified { c, a, s, h, r, seed, ps, bits, lights, stone, cracks, ox, oy, t: 0.0, broke: false, settled: false })
+    let k = Knobs {
+        grit: o.num("grit"),
+        pebbles: o.num("pebbles"),
+        chips: o.num("chips"),
+        chunks: o.num("chunks") as usize,
+        flakes: o.num("flakes") as usize,
+        stars: o.num("stars") as usize,
+        smoke: o.num("smoke") as usize,
+        dust: o.num("dust") as usize,
+    };
+    Box::new(Petrified { c, a, s, h, r, seed, ps, bits, lights, stone, cracks, ox, oy, t: 0.0, broke: false, settled: false, k })
 }
 
 impl Petrified {
@@ -169,7 +220,7 @@ impl Sim for Petrified {
         let nb = self.s.body.len() as f64;
         // the creeping edge spits grit and dust and the odd spark
         if t < CREEP {
-            let rate = 60.0 * dt;
+            let rate = self.k.grit * dt;
             let mut n = 0.0;
             while n < rate {
                 n += 1.0;
@@ -219,7 +270,7 @@ impl Sim for Petrified {
             }
         }
         // while it holds a pebble or two drops off
-        if t > CREEP + 0.2 && t < SHATTER && r.chance(1.6 * dt) {
+        if t > CREEP + 0.2 && t < SHATTER && r.chance(self.k.pebbles * dt) {
             let [mx, my] = self.s.body[r.int(0.0, nb - 1.0) as usize];
             if !self.s.on(mx, my + 1.0) {
                 let vx = r.range(-8.0, 8.0);
@@ -228,7 +279,7 @@ impl Sim for Petrified {
             }
         }
         // the cracks pop chips off as they run
-        if (CRACK..SHATTER).contains(&t) && r.chance(12.0 * dt) {
+        if (CRACK..SHATTER).contains(&t) && r.chance(self.k.chips * dt) {
             let pts = &self.cracks[r.pick_index(self.cracks.len())];
             let [x, y] = pts[(r.next() * pts.len() as f64).floor() as usize];
             let vx = r.range(-40.0, 40.0);
@@ -245,7 +296,7 @@ impl Sim for Petrified {
             let cx = a.x + self.ox;
             let cy = a.y + self.oy;
             let ns = self.stone.len() as f64;
-            for _ in 0..18 {
+            for _ in 0..self.k.chunks {
                 let q = &self.stone[r.int(0.0, ns - 1.0) as usize];
                 let x = a.x + q.x + 0.5;
                 let y = a.y + q.y + 0.5;
@@ -294,7 +345,7 @@ impl Sim for Petrified {
                 self.ps.spawn(P::GRIT, x, y, (dx / d) * sp, vy, life, q.c, size, 0.0, 0);
             }
             // pale flakes of the skin of it, tumbling, and glints in the dust
-            for _ in 0..16 {
+            for _ in 0..self.k.flakes {
                 let an = -PI / 2.0 + r.range(-1.4, 1.4);
                 let sp = r.range(50.0, 120.0);
                 let x = cx + r.range(-5.0, 5.0);
@@ -321,7 +372,7 @@ impl Sim for Petrified {
                     ..Bit::default()
                 });
             }
-            for _ in 0..6 {
+            for _ in 0..self.k.stars {
                 let x = cx + r.range(-12.0, 12.0);
                 let y = cy + r.range(-10.0, 14.0);
                 let vx = r.range(-10.0, 10.0);
@@ -331,7 +382,7 @@ impl Sim for Petrified {
                 let delay = r.range(0.05, 0.4);
                 self.ps.spawn(P::STAR, x, y, vx, vy, life, c[6], size, delay, 0);
             }
-            for _ in 0..12 {
+            for _ in 0..self.k.smoke {
                 let side = r.sign();
                 let x = side * r.range(0.0, 8.0);
                 let y = -r.range(1.0, 6.0);
@@ -342,7 +393,7 @@ impl Sim for Petrified {
                 let delay = r.range(0.0, 0.08);
                 self.ps.spawn(P::SMOKE, x, y, vx, vy, life, c[4], size, delay, 0);
             }
-            for _ in 0..6 {
+            for _ in 0..self.k.dust {
                 let x = r.range(-6.0, 6.0);
                 let y = a.y + h * r.range(0.3, 0.8);
                 let vx = r.range(-20.0, 20.0);

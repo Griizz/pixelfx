@@ -19,8 +19,27 @@ pub static EFFECT: Effect = Effect {
             "palette": ["#2a1606", "#5c3208", "#9a5a0c", "#d48c14", "#f5b82a", "#ffe066", "#fff6c4", "#ffffff"],
             "smoke": ["#3a3450", "#6c6688", "#a8a2c0", "#dcd8ea"],
             "coins": 7,
+            "toss": 1,
+            "spread": 1.6,
+            "bounce": 0.45,
+            "hold": 2.15,
+            "puffs": 10,
+            "puff_size": 1,
+            "sparks": 8,
             "seed": 23
         }"##,
+        controls: &[
+            Control { key: "coins", label: "Coins", group: "Coins", help: "How many coins spin out.", kind: ControlKind::Count { min: 1, max: 10 } },
+            Control { key: "toss", label: "Toss strength", group: "Coins", help: "How hard the coins are thrown up.", kind: ControlKind::Num { min: 0.5, max: 1.05, step: 0.05 } },
+            Control { key: "spread", label: "Fan width", group: "Coins", help: "How wide the coins fan out sideways.", kind: ControlKind::Num { min: 0.2, max: 1.8, step: 0.1 } },
+            Control { key: "bounce", label: "Bounciness", group: "Coins", help: "How much speed a coin keeps on each bounce.", kind: ControlKind::Num { min: 0.2, max: 0.7, step: 0.05 } },
+            Control { key: "hold", label: "Rest time", group: "Timing", help: "Seconds before the first coin winks out.", kind: ControlKind::Num { min: 0.8, max: 2.15, step: 0.05 } },
+            Control { key: "puffs", label: "Smoke puffs", group: "Smoke", help: "Puffs of the opening poof.", kind: ControlKind::Count { min: 3, max: 16 } },
+            Control { key: "puff_size", label: "Puff size", group: "Smoke", help: "Scales every puff.", kind: ControlKind::Num { min: 0.5, max: 1.5, step: 0.05 } },
+            Control { key: "sparks", label: "Glint stars", group: "Sparks", help: "Stars thrown out by the opening pop.", kind: ControlKind::Count { min: 0, max: 20 } },
+            Control { key: "palette", label: "Gold colours", group: "Colour", help: "Coin and glow ramp, dark to light.", kind: ControlKind::Palette },
+            Control { key: "smoke", label: "Smoke colours", group: "Colour", help: "Smoke ramp, dark to light.", kind: ControlKind::Palette },
+        ],
         layers: &[Layer::Base, Layer::Front, Layer::Light],
         ..Meta::DEFAULT
     },
@@ -66,6 +85,7 @@ struct CoinDrop {
     lights: Lights,
     coins: Vec<Coin>,
     balls: Vec<Ball>,
+    bounce: f64,
     t: f64,
 }
 
@@ -78,19 +98,20 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
     let mut lights = Lights::new();
     let mut coins = Vec::new();
     let mut balls = Vec::new();
-    for i in 0..10 {
-        let a = (i as f64 / 10.0) * TAU + r.range(-0.25, 0.25);
+    let (puffs, size) = (o.num("puffs") as usize, o.num("puff_size"));
+    for i in 0..puffs {
+        let a = (i as f64 / puffs as f64) * TAU + r.range(-0.25, 0.25);
         let sp = r.range(60.0, 100.0);
         let life = r.range(0.55, 0.85);
-        let rr = r.range(4.0, 6.0);
+        let rr = r.range(4.0, 6.0) * size;
         balls.push(Ball { x: js::cos(a) * 2.0, y: CY + js::sin(a) * 2.0, vx: js::cos(a) * sp, vy: js::sin(a) * sp * 0.7 - 10.0, r: rr, life, max: life });
     }
-    let n = o.num("coins");
+    let (n, toss, spread, hold) = (o.num("coins"), o.num("toss"), o.num("spread"), o.num("hold"));
     let mut i = 0.0;
     while i < n {
         let u = if n > 1.0 { i / (n - 1.0) - 0.5 } else { 0.0 };
-        let a = -PI / 2.0 + u * 1.6 + r.range(-0.1, 0.1);
-        let sp = r.range(230.0, 300.0);
+        let a = -PI / 2.0 + u * spread + r.range(-0.1, 0.1);
+        let sp = r.range(230.0, 300.0) * toss;
         coins.push(Coin {
             x: r.range(-3.0, 3.0),
             y: CY,
@@ -100,7 +121,7 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
             w: r.range(9.0, 15.0) * r.sign(),
             rest: false,
             hits: 0.0,
-            out: 2.15 + i * 0.07 + r.range(0.0, 0.1),
+            out: hold + i * 0.07 + r.range(0.0, 0.1),
             glint: r.range(1.2, 1.9),
             born: r.range(0.04, 0.12),
             gone: false,
@@ -108,14 +129,14 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
         });
         i += 1.0;
     }
-    for _ in 0..8 {
+    for _ in 0..o.num("sparks") as usize {
         let a = r.range(0.0, TAU);
         let sp = r.range(50.0, 120.0);
         ps.spawn(P::STAR, 0.0, CY, js::cos(a) * sp, js::sin(a) * sp - 20.0, r.range(0.3, 0.6), r.pick(&[WHITE, c[6], c[5]]), r.range(0.8, 1.8), 0.0, 0);
     }
     lights.add(0.0, CY, 44.0, c[4], 0.7, 0.4);
     lights.add(0.0, CY, 20.0, WHITE, 0.7, 0.1);
-    Box::new(CoinDrop { c, sm, pal, r, ps, lights, coins, balls, t: 0.0 })
+    Box::new(CoinDrop { c, sm, pal, r, ps, lights, coins, balls, bounce: o.num("bounce"), t: 0.0 })
 }
 
 fn draw_coin(p: &mut Painter, cc: &[u32], pal: &[(char, u32)], x: f64, y: f64, ph: f64) {
@@ -204,7 +225,7 @@ impl Sim for CoinDrop {
                 }
                 self.lights.add(k.x, -3.0, 12.0, c[5], 0.5, 0.15);
                 if k.vy > 110.0 {
-                    k.vy *= -0.45;
+                    k.vy *= -self.bounce;
                     k.vx *= 0.7;
                     k.w = k.w * 0.8 + r.range(-2.0, 2.0);
                 } else {

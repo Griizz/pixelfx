@@ -16,7 +16,15 @@ pub static EFFECT: Effect = Effect {
         loop_: false,
         fps: 30.0,
         bg: "ground",
-        options: r##"{ "palette": ["#4a1712", "#c9281f", "#f2561d", "#ff8a2a", "#ffe26b", "#fff3a6", "#ffffff"], "stone": "#5b5079", "seed": 8 }"##,
+        options: r##"{ "palette": ["#4a1712", "#c9281f", "#f2561d", "#ff8a2a", "#ffe26b", "#fff3a6", "#ffffff"], "stone": "#5b5079", "spikes": 9, "sparks": 18, "grit": 7, "dust": 4, "seed": 8 }"##,
+        controls: &[
+            Control { key: "spikes", label: "Star points", group: "Flash", help: "Points of the glancing star.", kind: ControlKind::Count { min: 3, max: 16 } },
+            Control { key: "sparks", label: "Sparks", group: "Sparks", help: "Sparks skittering along the floor.", kind: ControlKind::Count { min: 0, max: 50 } },
+            Control { key: "grit", label: "Grit", group: "Debris", help: "Grit kicked up off the floor.", kind: ControlKind::Count { min: 0, max: 20 } },
+            Control { key: "dust", label: "Dust scuff", group: "Debris", help: "Puffs of dust scuffed up.", kind: ControlKind::Count { min: 0, max: 14 } },
+            Control { key: "palette", label: "Spark palette", group: "Colour", help: "Tracer and spark colours, dark to bright.", kind: ControlKind::Palette },
+            Control { key: "stone", label: "Floor colour", group: "Colour", help: "Colour of the grit and dust.", kind: ControlKind::Color },
+        ],
         layers: &[Layer::Back, Layer::Base, Layer::Front, Layer::Light],
         ..Meta::DEFAULT
     },
@@ -64,7 +72,7 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
     let ps = Particles::new(ParticlesOpts { rng: Some(r.clone()), ground: Some(Box::new(|_| 0.0)), sparks: Some(vec![c[6], c[5], c[4], c[2]]), ..Default::default() });
     let lights = Lights::new();
     // the star leans hard along the way out, and barely digs into the floor
-    let mut sp = spikes(&r, 9, OUT, SpikeOpts { len: [6.0, 9.0], w: [1.4, 1.9], fwd: 2.6, back: 0.6, ..SpikeOpts::default() });
+    let mut sp = spikes(&r, o.num("spikes") as usize, OUT, SpikeOpts { len: [6.0, 9.0], w: [1.4, 1.9], fwd: 2.6, back: 0.6, ..SpikeOpts::default() });
     for s in sp.iter_mut() {
         if js::sin(s.a) > 0.2 {
             s.len *= 0.3;
@@ -77,7 +85,7 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
 }
 
 impl Sim for Ricochet {
-    fn update(&mut self, dt: f64, _o: &Opts) {
+    fn update(&mut self, dt: f64, o: &Opts) {
         self.t += dt;
         if !self.hit && self.t >= HIT {
             self.hit = true;
@@ -85,7 +93,7 @@ impl Sim for Ricochet {
             self.lights.add(0.0, -2.0, 44.0, c[4], 0.65, 0.25);
             self.lights.add(0.0, -1.0, 14.0, WHITE, 0.6, 0.06);
             // sparks skitter on along the floor, skipping, and a few spray higher
-            for i in 0..18 {
+            for i in 0..o.num("sparks") as usize {
                 let low = i < 12;
                 let a = OUT + (if low { r.range(-0.22, 0.12) } else { r.range(-0.7, 0.25) });
                 let v = r.range(260.0, 520.0) * (if low { 1.0 } else { 0.7 });
@@ -95,7 +103,7 @@ impl Sim for Ricochet {
                 self.ps.spawn(P::SPARK, x, -1.0, js::cos(a) * v, js::sin(a) * v, life, WHITE, 1.0, delay, 0);
             }
             // grit kicked up and a scuff of dust
-            for i in 0..7 {
+            for i in 0..o.num("grit") as usize {
                 let a = -PI / 2.0 + r.range(-0.2, 0.9);
                 let v = r.range(60.0, 170.0);
                 let x = r.range(0.0, 4.0);
@@ -103,7 +111,7 @@ impl Sim for Ricochet {
                 let col = r.pick(&[st.light, st.body, st.lip]);
                 self.ps.spawn(P::GRIT, x, -1.0, js::cos(a) * v, js::sin(a) * v, life, col, if i < 2 { 2.0 } else { 1.0 }, 0.0, 0);
             }
-            for _ in 0..4 {
+            for _ in 0..o.num("dust") as usize {
                 let x = r.range(0.0, 8.0);
                 let vx = r.range(20.0, 70.0);
                 let vy = -r.range(4.0, 16.0);

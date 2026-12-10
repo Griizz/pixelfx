@@ -19,8 +19,29 @@ pub static EFFECT: Effect = Effect {
             "palette": ["#4a1712", "#8a1f17", "#c9281f", "#f2561d", "#ff8a2a", "#ffc23d", "#ffe26b", "#fff3a6", "#ffffff"],
             "wood": ["#0e080a", "#24130f", "#3b2216", "#5a3520", "#8a5a34", "#b9884f"],
             "height": 22,
+            "puffs": 24,
+            "licks": 12,
+            "wood_flames": 90,
+            "smoke": 48,
+            "wind": 4,
+            "embers": 36,
+            "pops": 4,
+            "glow": 1,
             "seed": 3
         }"##,
+        controls: &[
+            Control { key: "height", label: "Flame height", group: "Flames", help: "How tall the fire stands.", kind: ControlKind::Num { min: 8.0, max: 40.0, step: 1.0 } },
+            Control { key: "puffs", label: "Flame puffs", group: "Flames", help: "Burning puffs shed from each flame tip.", kind: ControlKind::Count { min: 0, max: 50 } },
+            Control { key: "licks", label: "Flame licks", group: "Flames", help: "Little tongues torn off each tip.", kind: ControlKind::Count { min: 0, max: 30 } },
+            Control { key: "wood_flames", label: "Log flames", group: "Flames", help: "Flames licking up off the burning wood.", kind: ControlKind::Count { min: 0, max: 200 } },
+            Control { key: "smoke", label: "Smoke puffs", group: "Smoke", help: "Smoke curling off the top.", kind: ControlKind::Count { min: 0, max: 100 } },
+            Control { key: "wind", label: "Wind", group: "Smoke", help: "Sideways drift of the smoke.", kind: ControlKind::Num { min: -12.0, max: 12.0, step: 0.5 } },
+            Control { key: "embers", label: "Embers", group: "Sparks", help: "Embers carried up by the heat.", kind: ControlKind::Count { min: 0, max: 100 } },
+            Control { key: "pops", label: "Spark pops", group: "Sparks", help: "Cracks that throw a fistful of sparks.", kind: ControlKind::Count { min: 0, max: 12 } },
+            Control { key: "glow", label: "Glow strength", group: "Light", help: "Strength of the warm light round the fire.", kind: ControlKind::Num { min: 0.0, max: 2.5, step: 0.1 } },
+            Control { key: "palette", label: "Fire palette", group: "Colour", help: "Fire colours, dark to bright.", kind: ControlKind::Palette },
+            Control { key: "wood", label: "Wood palette", group: "Colour", help: "Colours of the logs, dark to bright.", kind: ControlKind::Palette },
+        ],
         layers: &[Layer::Base, Layer::Front, Layer::Light],
         ..Meta::DEFAULT
     },
@@ -302,7 +323,7 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
     looped(
         t,
         D,
-        48,
+        o.num("smoke") as usize,
         s + 300.0,
         |r, _| {
             let x = r.range(-5.0, 5.0);
@@ -315,7 +336,7 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
         },
         |q| q.life,
         |q, age, _| {
-            let [x, y, _, _] = drift(q.x, q.y, q.vx, q.vy, age, 4.0, -20.0, 1.6, 1.0);
+            let [x, y, _, _] = drift(q.x, q.y, q.vx, q.vy, age, o.num("wind"), -20.0, 1.6, 1.0);
             smoke_puff(p, x + NL.at(t - age, 0.8, s + 60.0, 0.0) * (2.0 + 3.0 * age), y, 1.0 - age / q.life, q.s, smoke, false, 1.0);
         },
     );
@@ -324,7 +345,7 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
     looped(
         t,
         D,
-        n_t * 24,
+        n_t * o.num("puffs") as usize,
         s + 200.0,
         |r, j| {
             let i = j % n_t;
@@ -368,7 +389,7 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
     looped(
         t,
         D,
-        90,
+        o.num("wood_flames") as usize,
         s + 210.0,
         |r, _| {
             let x = r.range(-10.0, 10.0);
@@ -395,7 +416,7 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
     looped(
         t,
         D,
-        n_t * 12,
+        n_t * o.num("licks") as usize,
         s + 220.0,
         |r, j| {
             let vx = r.range(-3.0, 3.0);
@@ -420,7 +441,7 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
     looped(
         t,
         D,
-        4,
+        o.num("pops") as usize,
         s + 400.0,
         |r, _| {
             let x = r.range(-9.0, 9.0);
@@ -454,7 +475,7 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
     looped(
         t,
         D,
-        36,
+        o.num("embers") as usize,
         s + 500.0,
         |r, _| {
             let x = r.range(-7.0, 7.0);
@@ -475,13 +496,14 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
     );
 
     // light: a big warm room light, a hot heart, a pool on the floor, all breathing with the flames
+    let gl = o.num("glow");
     let br = 0.92 + 0.08 * NL.at(t, 0.67, s + 3.0, 0.0);
     let lx = fire.lean(t) * 12.0;
-    p.glow(lx, -8.0, 74.0 * br * (0.9 + 0.1 * fl), glow, 0.3 * fl);
+    p.glow(lx, -8.0, 74.0 * br * (0.9 + 0.1 * fl), glow, 0.3 * gl * fl);
     for [x, y, k] in [[-6.0, -17.0, 0.85], [0.0, -21.0, 1.0], [6.0, -17.0, 0.85]] {
-        p.glow(x + lx, y, 46.0 * br, glow, 0.3 * k * fl);
-        p.glow(x * 0.6, y + 13.0, 15.0, hh[2], 0.16 * k * fl);
+        p.glow(x + lx, y, 46.0 * br, glow, 0.3 * gl * k * fl);
+        p.glow(x * 0.6, y + 13.0, 15.0, hh[2], 0.16 * gl * k * fl);
     }
-    p.glow(0.0, -3.0, 9.0, hh[0], 0.16 * fl);
-    floor_light(p, 0.0, 0.5, 48.0, 8.0, glow, 0.3 * fl);
+    p.glow(0.0, -3.0, 9.0, hh[0], 0.16 * gl * fl);
+    floor_light(p, 0.0, 0.5, 48.0, 8.0, glow, 0.3 * gl * fl);
 }

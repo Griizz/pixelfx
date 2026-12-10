@@ -18,8 +18,19 @@ pub static EFFECT: Effect = Effect {
         fps: 30.0,
         bg: "ground",
         // palette: PAL.arcane
-        options: r##"{ "palette": ["#140a26", "#2b1252", "#481c88", "#6b2cc0", "#9a48ec", "#c684ff", "#ecc8ff", "#ffffff"], "width": 17, "height": 29, "seed": 4 }"##,
+        options: r##"{ "palette": ["#140a26", "#2b1252", "#481c88", "#6b2cc0", "#9a48ec", "#c684ff", "#ecc8ff", "#ffffff"], "width": 17, "height": 29, "wobble": 0.05, "specks": 18, "orbiters": 7, "infall": 60, "streaks": 12, "skaters": 14, "seed": 4 }"##,
         layers: &[Layer::Back, Layer::Base, Layer::Light],
+        controls: &[
+            Control { key: "width", label: "Portal width", group: "Rift", help: "Half-width of the rift.", kind: ControlKind::Num { min: 8.0, max: 32.0, step: 1.0 } },
+            Control { key: "height", label: "Portal height", group: "Rift", help: "Half-height of the rift.", kind: ControlKind::Num { min: 12.0, max: 36.0, step: 1.0 } },
+            Control { key: "wobble", label: "Rim wobble", group: "Rift", help: "How much the lit rim ripples.", kind: ControlKind::Num { min: 0.0, max: 0.12, step: 0.005 } },
+            Control { key: "specks", label: "Deep specks", group: "Rift", help: "Specks of light swept round deep in the well.", kind: ControlKind::Count { min: 0, max: 40 } },
+            Control { key: "orbiters", label: "Orbiting motes", group: "Pull", help: "Motes riding round just outside the rim.", kind: ControlKind::Count { min: 0, max: 16 } },
+            Control { key: "infall", label: "Falling motes", group: "Pull", help: "Motes pulled in from round about.", kind: ControlKind::Count { min: 0, max: 120 } },
+            Control { key: "streaks", label: "Streaks", group: "Pull", help: "Streaks of light pulled into the rim.", kind: ControlKind::Count { min: 0, max: 30 } },
+            Control { key: "skaters", label: "Floor grit", group: "Pull", help: "Grit and sparks skating in along the floor.", kind: ControlKind::Count { min: 0, max: 40 } },
+            Control { key: "palette", label: "Palette", group: "Colour", help: "Colours from dark to bright.", kind: ControlKind::Palette },
+        ],
         ..Meta::DEFAULT
     },
     draw: Some(draw),
@@ -39,6 +50,12 @@ struct Setup {
     s: f64,
     cy: f64,
     spots: [f64; 2],
+    wobble: f64,
+    specks: usize,
+    orbiters: usize,
+    infall: usize,
+    streaks: usize,
+    skaters: usize,
 }
 
 fn setup(t: f64, o: &Opts) -> Setup {
@@ -53,6 +70,12 @@ fn setup(t: f64, o: &Opts) -> Setup {
         cy: -(ry + 5.0),
         // two hot spots chase round the rim with the spin
         spots: [ph * TAU * 2.0 - 0.6, ph * TAU * 2.0 + PI - 0.6],
+        wobble: o.num("wobble"),
+        specks: o.num("specks") as usize,
+        orbiters: o.num("orbiters") as usize,
+        infall: o.num("infall") as usize,
+        streaks: o.num("streaks") as usize,
+        skaters: o.num("skaters") as usize,
     }
 }
 
@@ -60,7 +83,7 @@ impl Setup {
     // the rim's radius (1 = the oval) at angle th: slow noise rolling round it, plus a three-lobed breath
     fn rim(&self, th: f64) -> f64 {
         let ph = self.ph;
-        1.0 + 0.05 * tile_noise((th / TAU) * 10.0 + ph * 10.0, ph * 4.0, 10.0, 4.0, self.s) + 0.018 * js::sin(th * 3.0 - ph * TAU * 2.0)
+        1.0 + self.wobble * tile_noise((th / TAU) * 10.0 + ph * 10.0, ph * 4.0, 10.0, 4.0, self.s) + 0.018 * js::sin(th * 3.0 - ph * TAU * 2.0)
     }
     // where a point at angle th and radius rho (1 = the rim) sits; outside, the field widens
     fn at(&self, th: f64, rho: f64) -> [f64; 2] {
@@ -137,7 +160,7 @@ fn rift(p: &mut Painter, s: &Setup) {
 fn well(p: &mut Painter, s: &Setup) {
     let (c, rx, ry, ph, cy) = (&s.c, s.rx, s.ry, s.ph, s.cy);
     let t = ph * D;
-    cycle(t, D, 18, s.s * 7.0 + 5.0, |g: &Rng| g.range(1.1, 1.8), |age, life, r, _| {
+    cycle(t, D, s.specks, s.s * 7.0 + 5.0, |g: &Rng| g.range(1.1, 1.8), |age, life, r, _| {
         let q = age / life;
         let th = r.range(0.0, TAU) + q * 2.6;
         let rho = 0.92 * (1.0 - ease::in_quad(q) * 0.9);
@@ -155,9 +178,10 @@ fn well(p: &mut Painter, s: &Setup) {
 // motes riding round just outside the rim, sinking in as they go
 fn orbit(p: &mut Painter, s: &Setup) {
     let (c, rx, ry, ph, cy) = (&s.c, s.rx, s.ry, s.ph, s.cy);
-    for i in 0..7 {
+    let n = s.orbiters;
+    for i in 0..n {
         let fi = i as f64;
-        let k = (ph * 2.0 + fi / 7.0) % 1.0;
+        let k = (ph * 2.0 + fi / n as f64) % 1.0;
         let th = ((fi * 2.39 + s.s) % TAU) + ph * TAU * 2.0 + k * 2.5;
         let rho = 1.2 + 0.35 * ((fi * 0.618) % 1.0) - 0.3 * ease::in_quad(k);
         let x = js::cos(th) * rho * rx;
@@ -171,7 +195,7 @@ fn orbit(p: &mut Painter, s: &Setup) {
 fn infall(p: &mut Painter, s: &Setup) {
     let (c, ph) = (&s.c, s.ph);
     let t = ph * D;
-    cycle(t, D, 60, s.s * 7.0 + 1.0, |g: &Rng| g.range(0.3, 0.5), |age, life, r, _| {
+    cycle(t, D, s.infall, s.s * 7.0 + 1.0, |g: &Rng| g.range(0.3, 0.5), |age, life, r, _| {
         let a0 = r.range(0.0, TAU);
         let d0 = r.range(1.8, 3.0);
         let spin = r.range(0.8, 1.8) * (if r.chance(0.8) { 1.0 } else { 0.35 });
@@ -201,7 +225,7 @@ fn infall(p: &mut Painter, s: &Setup) {
             p.dot(x, y, if rho > 0.65 { c[6] } else { c[5] }, rho);
         }
     });
-    cycle(t, D, 12, s.s * 7.0 + 2.0, |g: &Rng| g.range(0.36, 0.5), |age, life, r, _| {
+    cycle(t, D, s.streaks, s.s * 7.0 + 2.0, |g: &Rng| g.range(0.36, 0.5), |age, life, r, _| {
         let a0 = r.range(0.0, TAU);
         let d0 = r.range(2.3, 3.0);
         let spin = r.range(0.2, 0.5);
@@ -229,7 +253,7 @@ fn skaters(p: &mut Painter, s: &Setup) {
     let (c, ph, cy, ry) = (&s.c, s.ph, s.cy, s.ry);
     let t = ph * D;
     let foot = cy + ry;
-    cycle(t, D, 14, s.s * 7.0 + 3.0, |g: &Rng| g.range(0.7, 1.1), |age, life, r, _| {
+    cycle(t, D, s.skaters, s.s * 7.0 + 3.0, |g: &Rng| g.range(0.7, 1.1), |age, life, r, _| {
         let side = r.sign();
         let x0 = side * r.range(22.0, 50.0);
         let y0 = -1.0 - r.range(0.0, 1.5);

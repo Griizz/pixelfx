@@ -21,8 +21,31 @@ pub static EFFECT: Effect = Effect {
             "palette": ["#1e1826", "#4a3e52", "#857684", "#c4b4ac", "#ece0d2", "#fffaf0"],
             "glow": ["#ff8a2a", "#ffd25a", "#fff3c0"],
             "speckle": "#9a6a52",
+            "rock": 1,
+            "pieces": 6,
+            "crumble": 4,
+            "launch": 1,
+            "shards": 14,
+            "rays": 7,
+            "ray_len": 36,
+            "stars": 12,
+            "sparks": 10,
             "seed": 31
         }"##,
+        controls: &[
+            Control { key: "rock", label: "Rocking", group: "Egg", help: "How hard the egg rocks before it cracks.", kind: ControlKind::Num { min: 0.3, max: 2.0, step: 0.05 } },
+            Control { key: "pieces", label: "Shell pieces", group: "Shell", help: "Lit shell pieces that fly off at the pop.", kind: ControlKind::Count { min: 3, max: 10 } },
+            Control { key: "launch", label: "Pop force", group: "Shell", help: "How hard the pieces are thrown up.", kind: ControlKind::Num { min: 0.5, max: 1.4, step: 0.05 } },
+            Control { key: "shards", label: "Shell shards", group: "Shell", help: "Tiny shards thrown out of the opening.", kind: ControlKind::Count { min: 0, max: 30 } },
+            Control { key: "crumble", label: "Crumbled bits", group: "Shell", help: "Pieces the lower half falls apart into.", kind: ControlKind::Count { min: 2, max: 8 } },
+            Control { key: "rays", label: "Light rays", group: "Light", help: "Rays of light pouring out of the opening.", kind: ControlKind::Count { min: 0, max: 11 } },
+            Control { key: "ray_len", label: "Ray length", group: "Light", help: "How far the rays reach, in pixels.", kind: ControlKind::Num { min: 10.0, max: 50.0, step: 1.0 } },
+            Control { key: "stars", label: "Light stars", group: "Light", help: "Stars drifting out with the light.", kind: ControlKind::Count { min: 0, max: 30 } },
+            Control { key: "sparks", label: "Sparks", group: "Light", help: "Fast sparks shooting out of the opening.", kind: ControlKind::Count { min: 0, max: 30 } },
+            Control { key: "palette", label: "Shell colours", group: "Colour", help: "Shell ramp, dark to light.", kind: ControlKind::Palette },
+            Control { key: "glow", label: "Glow colours", group: "Colour", help: "Light leaking out of the cracks.", kind: ControlKind::Palette },
+            Control { key: "speckle", label: "Speckle colour", group: "Colour", help: "Colour of the shell speckles.", kind: ControlKind::Color },
+        ],
         layers: &[Layer::Back, Layer::Base, Layer::Front, Layer::Light],
         ..Meta::DEFAULT
     },
@@ -68,6 +91,18 @@ struct Piece {
     born: f64,
 }
 
+struct Knobs {
+    rock: f64,
+    launch: f64,
+    ray_len: f64,
+    pieces: usize,
+    crumble: usize,
+    shards: usize,
+    rays: usize,
+    stars: usize,
+    sparks: usize,
+}
+
 struct Hatch {
     c: Vec<u32>,
     g: Vec<u32>,
@@ -88,6 +123,7 @@ struct Hatch {
     cup_a: f64,
     cup_v: f64,
     done: [bool; 3],
+    k: Knobs,
 }
 
 pub fn create(o: &Opts) -> Box<dyn Sim> {
@@ -200,6 +236,17 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
         .collect();
     let ps = Particles::new(ParticlesOpts { rng: Some(r.clone()), ground: Some(Box::new(|_| 0.0)), sparks: Some(vec![WHITE, g[2], g[1], g[0]]), ..Default::default() });
     let bits = Bits::new(BitsOpts { ground: Some(Box::new(|_| 0.0)) });
+    let k = Knobs {
+        rock: o.num("rock"),
+        launch: o.num("launch"),
+        ray_len: o.num("ray_len"),
+        pieces: o.num("pieces") as usize,
+        crumble: o.num("crumble") as usize,
+        shards: o.num("shards") as usize,
+        rays: o.num("rays") as usize,
+        stars: o.num("stars") as usize,
+        sparks: o.num("sparks") as usize,
+    };
     Box::new(Hatch {
         c,
         g,
@@ -220,6 +267,7 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
         cup_a: 0.0,
         cup_v: 0.0,
         done: [false; 3],
+        k,
     })
 }
 
@@ -234,12 +282,12 @@ fn stage(t: f64) -> f64 {
         0.0
     }
 }
-fn angle(t: f64) -> f64 {
+fn angle(t: f64, rock: f64) -> f64 {
     let mut a = 0.0;
     for [t0, amp] in WOBBLES {
         let u = t - t0;
         if u > 0.0 && u < 0.55 {
-            a += amp * js::sin(u * 22.0) * js::exp(-u * 5.0);
+            a += amp * rock * js::sin(u * 22.0) * js::exp(-u * 5.0);
         }
     }
     if t > POP - 0.14 && t < POP {
@@ -317,7 +365,7 @@ impl Hatch {
             let rr = js::max_n(&px.iter().map(|&ei| js::hypot(self.egg[ei].x + 0.5 - cx, self.egg[ei].y + 0.5 - cy)).collect::<Vec<_>>()) + 1.0;
             let (vx, vy) = if pop {
                 let vx = cx * r.range(8.0, 13.0) + r.range(-14.0, 14.0);
-                (vx, -r.range(140.0, 210.0))
+                (vx, -r.range(140.0, 210.0) * self.k.launch)
             } else {
                 let vx = cx * r.range(4.0, 8.0);
                 (vx, -r.range(40.0, 80.0))
@@ -330,9 +378,9 @@ impl Hatch {
     }
     fn pop(&mut self) {
         self.popped = true;
-        self.break_up(6, true);
+        self.break_up(self.k.pieces, true);
         let (c, g, r) = (&self.c, &self.g, &self.r);
-        for _ in 0..14 {
+        for _ in 0..self.k.shards {
             let a = -PI / 2.0 + r.range(-1.2, 1.2);
             let sp = r.range(70.0, 170.0);
             self.bits.add(Bit {
@@ -352,12 +400,12 @@ impl Hatch {
                 ..Bit::default()
             });
         }
-        for _ in 0..12 {
+        for _ in 0..self.k.stars {
             let a = -PI / 2.0 + r.range(-1.1, 1.1);
             let sp = r.range(50.0, 110.0);
             self.ps.spawn(P::STAR, r.range(-3.0, 3.0), -ZY - 2.0, js::cos(a) * sp, js::sin(a) * sp, r.range(0.4, 0.9), r.pick(&[WHITE, g[2], g[1]]), r.range(1.0, 2.2), 0.0, 0);
         }
-        for _ in 0..10 {
+        for _ in 0..self.k.sparks {
             let a = -PI / 2.0 + r.range(-1.0, 1.0);
             let sp = r.range(100.0, 200.0);
             self.ps.spawn(P::SPARK, r.range(-3.0, 3.0), -ZY - 1.0, js::cos(a) * sp, js::sin(a) * sp, r.range(0.2, 0.45), WHITE, 1.0, 0.0, 0);
@@ -415,7 +463,7 @@ impl Sim for Hatch {
         }
         if self.popped && !self.crumbled && t >= CRUMBLE {
             self.crumbled = true;
-            self.break_up(4, false);
+            self.break_up(self.k.crumble, false);
             let (c, r) = (&self.c, &self.r);
             for _ in 0..3 {
                 self.ps.spawn(P::DUST, r.range(-6.0, 6.0), -1.0, r.sign() * r.range(10.0, 25.0), -r.range(2.0, 6.0), r.range(0.15, 0.25), c[5], r.range(1.0, 1.6), 0.0, 0);
@@ -467,7 +515,7 @@ impl Sim for Hatch {
         let t = self.t;
         let (c, g) = (&self.c, &self.g);
         if !self.crumbled {
-            let sx = if self.popped { 0.0 } else { -angle(t) * 8.0 };
+            let sx = if self.popped { 0.0 } else { -angle(t, self.k.rock) * 8.0 };
             let k = if self.popped { 1.0 - smooth(POP, CRUMBLE, t) * 0.4 } else { 1.0 };
             for y in -1..=1 {
                 for x in -10..=10 {
@@ -490,7 +538,7 @@ impl Sim for Hatch {
         let (c, gg, spk) = (&self.c, &self.g, self.spk);
         let st = stage(t);
         let popped = self.popped;
-        let a = if popped { self.cup_a * 0.03 } else { angle(t) };
+        let a = if popped { self.cup_a * 0.03 } else { angle(t, self.k.rock) };
         let ca = js::cos(a);
         let sa = js::sin(a);
         let g = inner(t);
@@ -600,10 +648,10 @@ impl Sim for Hatch {
             p.glow(0.0, oy, 16.0, gg[1], 0.6 * g);
             if q < 0.65 {
                 let rk = q / 0.65;
-                let l = 36.0 * ease::out_cubic(clamp01(q / 0.1)) * (1.0 - rk * 0.6);
-                for i in 0..7 {
+                let l = self.k.ray_len * ease::out_cubic(clamp01(q / 0.1)) * (1.0 - rk * 0.6);
+                for i in 0..self.k.rays {
                     let fi = i as f64;
-                    let an = -PI / 2.0 + (fi - 3.0) * 0.24 + 0.05 * js::sin(t * 6.0 + fi);
+                    let an = -PI / 2.0 + (fi - (self.k.rays as f64 - 1.0) / 2.0) * 0.24 + 0.05 * js::sin(t * 6.0 + fi);
                     let len = l * (if i % 2 != 0 { 0.65 } else { 1.0 });
                     let w = if i % 2 != 0 { 1 } else { 2 };
                     let x1 = js::cos(an) * len;

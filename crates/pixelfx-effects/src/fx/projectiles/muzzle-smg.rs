@@ -1,6 +1,7 @@
 // The flash lobes, spark, smoke wisp and casing recipes are adapted from Sprite Fusion's open-source
 // muzzle-flash (https://www.spritefusion.com/pixel-art-vfx/muzzle-flash), MIT License, Copyright (c) 2026 Hugo Duprez.
 use super::lib_::{casing, cloud, draw_casing, flash, flash_shape, spark, CloudOpts, CloudPuff, FlashShapeOpts};
+use pixelfx::core::fx::Step;
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -20,9 +21,30 @@ pub static EFFECT: Effect = Effect {
             "brass": ["#4a2e10", "#8c5c1c", "#d9a441", "#ffe39a"],
             "smoke": ["#26222e", "#3b3644", "#544e5e", "#6f6979", "#8c8596", "#aca5b5", "#cbc4d2"],
             "height": 26,
+            "shots": 12,
+            "flash_size": 1,
+            "sparks": 3,
+            "grains": 2,
+            "smoke_density": 1,
+            "casing": true,
+            "glow": 1,
             "seed": 6
         }"##,
         layers: &[Layer::Base, Layer::Front, Layer::Light],
+        steps: &[("flash_size", Step::Num(0.05)), ("smoke_density", Step::Num(0.1)), ("glow", Step::Num(0.1))],
+        controls: &[
+            Control { key: "height", label: "Muzzle height", group: "Gun", help: "How high the muzzle sits above the floor.", kind: ControlKind::Num { min: 10.0, max: 55.0, step: 1.0 } },
+            Control { key: "shots", label: "Rounds per second", group: "Gun", help: "How fast the gun fires.", kind: ControlKind::Count { min: 3, max: 24 } },
+            Control { key: "flash_size", label: "Flash size", group: "Flash", help: "Scale of every muzzle flash.", kind: ControlKind::Num { min: 0.6, max: 1.6, step: 0.05 } },
+            Control { key: "glow", label: "Glow", group: "Flash", help: "Strength of the light each shot casts.", kind: ControlKind::Num { min: 0.0, max: 1.5, step: 0.1 } },
+            Control { key: "sparks", label: "Sparks per shot", group: "Sparks", help: "Sparks spat forward with each shot.", kind: ControlKind::Count { min: 0, max: 3 } },
+            Control { key: "grains", label: "Grains per shot", group: "Sparks", help: "Grains of unburnt powder that drop.", kind: ControlKind::Count { min: 0, max: 2 } },
+            Control { key: "smoke_density", label: "Smoke density", group: "Smoke", help: "How thick the haze of wisps piles up.", kind: ControlKind::Num { min: 0.0, max: 2.0, step: 0.1 } },
+            Control { key: "smoke", label: "Smoke colours", group: "Smoke", help: "Ramp of the smoke.", kind: ControlKind::Palette },
+            Control { key: "casing", label: "Eject casings", group: "Casings", help: "Whether brass casings fly out and bounce.", kind: ControlKind::Flag },
+            Control { key: "brass", label: "Brass colours", group: "Casings", help: "Ramp of the casings.", kind: ControlKind::Palette },
+            Control { key: "palette", label: "Fire colours", group: "Colour", help: "Ramp of the flash and sparks, dark to bright.", kind: ControlKind::Palette },
+        ],
         ..Meta::DEFAULT
     },
     draw: Some(draw),
@@ -31,13 +53,12 @@ pub static EFFECT: Effect = Effect {
 
 const D: f64 = 1.0;
 const ORIGIN_Y: f64 = 66.0;
-const SHOTS: usize = 12;
 const F1: f64 = 1.0 / 30.0;
 
-// every live copy of every shot: f(s, age) for shot s fired at s * D / SHOTS, while age < life
-fn shots(t: f64, d: f64, life: f64, mut f: impl FnMut(usize, f64)) {
-    for s in 0..SHOTS {
-        let mut age = wrap(t - (s as f64 * d) / SHOTS as f64 + 1e-7, d);
+// every live copy of every shot: f(s, age) for shot s of n fired at s * D / n, while age < life
+fn shots(t: f64, d: f64, n: usize, life: f64, mut f: impl FnMut(usize, f64)) {
+    for s in 0..n {
+        let mut age = wrap(t - (s as f64 * d) / n as f64 + 1e-7, d);
         while age < life {
             f(s, age);
             age += d;
@@ -51,16 +72,19 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
     let sm = fit(&o.ramp("smoke"), 7);
     let s_ = o.num("seed");
     let h = o.num("height");
+    let n = o.num("shots") as usize;
+    let (flash_size, sparks, grains, haze, glow) = (o.num("flash_size"), o.num("sparks") as usize, o.num("grains") as usize, o.num("smoke_density"), o.num("glow"));
+    let casings = o.flag("casing");
     let (mx, my) = (0.0, -h);
     let sp_cols = [f[7], f[6], f[4], f[3]];
     let top = -ORIGIN_Y + 1.0;
     // the latest shot's pop of light, for the smoke it lights up
     let mut pop: f64 = 0.0;
-    shots(t, D, 0.2, |_, age| pop = js::max(pop, js::exp(-(age + 0.008) / 0.035)));
+    shots(t, D, n, 0.2, |_, age| pop = js::max(pop, js::exp(-(age + 0.008) / 0.035)));
 
     // smoke: every shot leaves a few wisps that push forward, slow, swell and rise, piling up into a drifting haze
     let mut puffs = Vec::new();
-    shots(t, D, 2.2, |s, age| {
+    shots(t, D, n, 2.2, |s, age| {
         for j in 0..3 {
             let r = rng!(s_, s, j, 3);
             let life = r.range(1.5, 2.2);
@@ -85,7 +109,7 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
                 x,
                 y,
                 r: rad,
-                a: js::min(1.0, a * 10.0) * js::pow(1.0 - k, 1.6) * (if port { 0.24 } else { 0.34 }) * edge,
+                a: js::min(1.0, a * 10.0) * js::pow(1.0 - k, 1.6) * (if port { 0.24 } else { 0.34 }) * edge * haze,
                 b: clamp01(0.92 - k * 0.6),
                 w: pop * js::exp(-js::hypot(x - mx, y - my) / 9.0),
             });
@@ -95,7 +119,10 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
     cloud(p, &puffs, &sm, &wr, CloudOpts { dens: 1.4, max: 0.7, lit: 1.3, ..Default::default() });
 
     // casings: thrown up and back out of the ejection port, tumbling, bouncing on the floor, then lying a moment
-    shots(t, D, D, |s, age| {
+    shots(t, D, n, D, |s, age| {
+        if !casings {
+            return;
+        }
         let r = rng!(s_, s, 7);
         let vx = -r.range(18.0, 48.0);
         let vy = -r.range(85.0, 135.0);
@@ -106,19 +133,22 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
     });
 
     // the flash: a hero frame with a white core, then a cooler, smaller one; every shot its own shape
-    shots(t, D, 2.0 * F1, |s, age| {
+    shots(t, D, n, 2.0 * F1, |s, age| {
         let r = rng!(s_, s);
         let fr = if age < F1 { 1.0 } else { 2.0 };
         let tilt = r.range(-0.06, 0.06);
-        let opts = FlashShapeOpts { size: r.range(0.95, 1.2), spike: [12.0, 21.0], diag: [6.0, 11.0], cross: [4.0, 7.5], back: [2.5, 5.0], ..Default::default() };
+        let opts = FlashShapeOpts { size: r.range(0.95, 1.2) * flash_size, spike: [12.0, 21.0], diag: [6.0, 11.0], cross: [4.0, 7.5], back: [2.5, 5.0], ..Default::default() };
         let l = flash_shape(&r, fr, opts);
         let c = if fr == 1.0 { [WHITE, f[7], f[6], f[3]] } else { [f[7], f[6], f[4], f[2]] };
         flash(p, mx, my, tilt, &l, &c, s as f64 * 7.0 + fr);
     });
 
     // sparks and unburnt grains spat forward with each shot, dropping as they slow
-    shots(t, D, 0.3, |s, age| {
+    shots(t, D, n, 0.3, |s, age| {
         for j in 0..5 {
+            if (j < 3 && j >= sparks) || (j >= 3 && j - 3 >= grains) {
+                continue;
+            }
             let r = rng!(s_, s, j, 11);
             let life = r.range(0.05, 0.16) * (if j > 2 { 1.8 } else { 1.0 });
             if age >= life {
@@ -137,10 +167,10 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
     });
 
     // light: a hot pop at the muzzle on every shot, the floor and smoke catching it
-    shots(t, D, 0.15, |_, age| {
+    shots(t, D, n, 0.15, |_, age| {
         let k = js::exp(-(age + 0.008) / 0.03);
-        p.glow(mx + 4.0, my, 26.0, f[4], 0.8 * k);
-        p.glow(mx + 2.0, my, 7.0, WHITE, 0.45 * k);
-        p.glow(mx + 2.0, 0.0, 12.0, f[4], 0.16 * k);
+        p.glow(mx + 4.0, my, 26.0, f[4], 0.8 * k * glow);
+        p.glow(mx + 2.0, my, 7.0, WHITE, 0.45 * k * glow);
+        p.glow(mx + 2.0, 0.0, 12.0, f[4], 0.16 * k * glow);
     });
 }

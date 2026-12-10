@@ -19,8 +19,32 @@ pub static EFFECT: Effect = Effect {
         options: r##"{
             "palette": ["#141834", "#242c5c", "#38479a", "#5a72d0", "#8fa8f0", "#c4d4ff", "#eef3ff", "#ffffff"],
             "stone": "#4a3f69",
+            "width": 13,
+            "ring": 50,
+            "dome": 30,
+            "cracks": 5,
+            "rocks": 15,
+            "chips": 11,
+            "grit": 40,
+            "sparks": 24,
+            "dust": 20,
+            "puffs": 7,
             "seed": 9
         }"##,
+        controls: &[
+            Control { key: "width", label: "Hammer width", group: "Hammer", help: "How broad the hammer head's smear is, in pixels.", kind: ControlKind::Num { min: 8.0, max: 18.0, step: 0.5 } },
+            Control { key: "ring", label: "Floor ring reach", group: "Shockwave", help: "How far the ring races out along the floor, in pixels.", kind: ControlKind::Num { min: 20.0, max: 56.0, step: 1.0 } },
+            Control { key: "dome", label: "Dome size", group: "Shockwave", help: "How far the dome of force swells, in pixels.", kind: ControlKind::Num { min: 14.0, max: 40.0, step: 1.0 } },
+            Control { key: "cracks", label: "Cracks", group: "Dent", help: "Cracks splitting the floor from the dent.", kind: ControlKind::Count { min: 1, max: 8 } },
+            Control { key: "rocks", label: "Rocks", group: "Debris", help: "Rocks thrown up that bounce and settle.", kind: ControlKind::Count { min: 1, max: 30 } },
+            Control { key: "chips", label: "Hot chips", group: "Debris", help: "Glowing chips struck off the stone.", kind: ControlKind::Count { min: 1, max: 22 } },
+            Control { key: "grit", label: "Grit", group: "Debris", help: "Specks of grit thrown out.", kind: ControlKind::Count { min: 0, max: 80 } },
+            Control { key: "sparks", label: "Sparks", group: "Debris", help: "Sparks struck off the stone.", kind: ControlKind::Count { min: 1, max: 48 } },
+            Control { key: "dust", label: "Dust rolls", group: "Dust", help: "Dust clouds rolling out along the floor.", kind: ControlKind::Count { min: 0, max: 40 } },
+            Control { key: "puffs", label: "Dust puffs", group: "Dust", help: "Big puffs lifting off the dent.", kind: ControlKind::Count { min: 0, max: 14 } },
+            Control { key: "palette", label: "Force colours", group: "Colour", help: "Ramp for the slam, dome and rays, dark to light.", kind: ControlKind::Palette },
+            Control { key: "stone", label: "Stone colour", group: "Colour", help: "Base colour of the rocks and dust.", kind: ControlKind::Color },
+        ],
         layers: &[Layer::Back, Layer::Base, Layer::Front, Layer::Light],
         ..Meta::DEFAULT
     },
@@ -59,7 +83,19 @@ fn head(t: f64) -> f64 {
     let x = clamp01((t + 0.03) / (DROP + 0.03));
     0.28 * x + 0.72 * x * x
 }
-const HW: f64 = 13.0;
+
+#[derive(Clone, Copy)]
+struct Knobs {
+    hw: f64,
+    ring: f64,
+    dome: f64,
+    rocks: usize,
+    chips: usize,
+    grit: usize,
+    sparks: usize,
+    dust: usize,
+    puffs: usize,
+}
 
 struct Ray {
     a: f64,
@@ -85,6 +121,7 @@ struct HammerSmash {
     rm: f64,
     t: f64,
     hit: bool,
+    k: Knobs,
 }
 
 pub fn create(o: &Opts) -> Box<dyn Sim> {
@@ -100,8 +137,9 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
     while on_swing(&a, a.r, u1)[1] < -0.5 && u1 < 4.0 {
         u1 += 0.005;
     }
-    let x = on_swing(&a, a.r - HW / 2.0, u1)[0];
-    let lines = cracks(&r, x, 5, 24.0, 6.0, 0.0);
+    let hw = o.num("width");
+    let x = on_swing(&a, a.r - hw / 2.0, u1)[0];
+    let lines = cracks(&r, x, o.num("cracks") as usize, 24.0, 6.0, 0.0);
     let rays = [-0.95, -0.6, -0.3, -0.05, 0.22, 0.5, 0.85]
         .iter()
         .enumerate()
@@ -119,17 +157,28 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
             Ray { a: an, l: base * r.range(0.9, 1.1) }
         })
         .collect();
-    let rm = a.r - HW / 2.0;
+    let rm = a.r - hw / 2.0;
     let soot = hex("#0d0a12");
     let hot = [hex("#fff3a6"), hex("#ffc23d"), hex("#ff8a2a"), hex("#c9281f")];
-    Box::new(HammerSmash { c, soot, hot, r, st, ps, bits, dusted: Vec::new(), chips, lights: Lights::new(), a, u1, x, lines, rays, rm, t: 0.0, hit: false })
+    let k = Knobs {
+        hw,
+        ring: o.num("ring"),
+        dome: o.num("dome"),
+        rocks: o.num("rocks") as usize,
+        chips: o.num("chips") as usize,
+        grit: o.num("grit") as usize,
+        sparks: o.num("sparks") as usize,
+        dust: o.num("dust") as usize,
+        puffs: o.num("puffs") as usize,
+    };
+    Box::new(HammerSmash { c, soot, hot, r, st, ps, bits, dusted: Vec::new(), chips, lights: Lights::new(), a, u1, x, lines, rays, rm, t: 0.0, hit: false, k })
 }
 
 impl HammerSmash {
     // the smear: the hammer head's path as a comet, a hard white leading face, tapering to a hair behind it,
     // cooling along the taper (edges first), with speed lines trailing along the arc
     fn wedge(&self, p: &mut Painter) {
-        let (c, t, a, u1, rm) = (&self.c, self.t, &self.a, self.u1, self.rm);
+        let (c, t, a, u1, rm, hw) = (&self.c, self.t, &self.a, self.u1, self.rm, self.k.hw);
         let n = c.len();
         let nf = n as f64;
         let h = head(t);
@@ -146,11 +195,11 @@ impl HammerSmash {
             a,
             tt,
             uu,
-            HW + 1.0,
+            hw + 1.0,
             |u, r, out, _| {
                 let lead = (uu - u) * rm;
                 let f = lead / len;
-                let w = HW * (if lead < 3.0 { 1.0 } else { js::pow(1.0 - (lead - 3.0) / js::max(1.0, len - 3.0), 0.85) }) * (1.0 - after * 0.5);
+                let w = hw * (if lead < 3.0 { 1.0 } else { js::pow(1.0 - (lead - 3.0) / js::max(1.0, len - 3.0), 0.85) }) * (1.0 - after * 0.5);
                 let off = (r - rm) / (w / 2.0 + 0.01);
                 if w < 0.6 || off.abs() > 1.0 {
                     return 0;
@@ -167,7 +216,7 @@ impl HammerSmash {
         );
         // speed lines trail the head along the arc, dotted out at their ends
         if after < 0.6 {
-            for [dr, l0, l] in [[-HW / 2.0 - 2.0, 3.0, 26.0], [-HW / 2.0 - 5.0, 9.0, 16.0], [HW / 2.0 + 2.0, 2.0, 30.0], [HW / 2.0 + 5.0, 8.0, 18.0], [-1.0, len + 2.0, 14.0], [3.0, len + 4.0, 9.0]] {
+            for [dr, l0, l] in [[-hw / 2.0 - 2.0, 3.0, 26.0], [-hw / 2.0 - 5.0, 9.0, 16.0], [hw / 2.0 + 2.0, 2.0, 30.0], [hw / 2.0 + 5.0, 8.0, 18.0], [-1.0, len + 2.0, 14.0], [3.0, len + 4.0, 9.0]] {
                 let r = rm + dr;
                 let mut d = l0;
                 while d < l0 + l * (1.0 - after) {
@@ -190,13 +239,13 @@ impl HammerSmash {
 impl Sim for HammerSmash {
     fn update(&mut self, dt: f64, _o: &Opts) {
         self.t += dt;
-        let (r, c, t, st, x, hot) = (&self.r, &self.c, self.t, &self.st, self.x, self.hot);
+        let (r, c, t, st, x, hot, k) = (&self.r, &self.c, self.t, &self.st, self.x, self.hot, self.k);
         if !self.hit && t >= DROP {
             self.hit = true;
             self.lights.add(x, -5.0, 16.0, WHITE, 0.35, 0.08);
             self.lights.add(x, -10.0, 64.0, c[4], 0.42, 0.6);
             // rocks thrown up out of the dent: they tumble, land, bounce and settle
-            for _ in 0..15 {
+            for _ in 0..k.rocks {
                 let s = r.sign();
                 let bx = x + s * r.range(0.0, 5.0);
                 let vx = s * r.range(20.0, 105.0);
@@ -209,14 +258,14 @@ impl Sim for HammerSmash {
                 self.dusted.push(false);
             }
             // hot chips struck off the stone: they bounce, settle and cool through the ramp
-            for _ in 0..11 {
+            for _ in 0..k.chips {
                 let an = -PI / 2.0 + r.range(-1.2, 1.2);
                 let sp = r.range(90.0, 230.0);
                 let bx = x + r.range(-4.0, 4.0);
                 let life = r.range(0.9, 1.5);
                 self.chips.add(Bit { kind: B::SHARD, x: bx, y: -2.0, vx: js::cos(an) * sp, vy: js::sin(an) * sp, g: 0.9, drag: 0.5, bounce: 0.35, life, s: 1.0, ..Bit::default() });
             }
-            for _ in 0..40 {
+            for _ in 0..k.grit {
                 let an = -PI / 2.0 + r.range(-1.1, 1.1);
                 let sp = r.range(50.0, 210.0);
                 let px = x + r.range(-4.0, 4.0);
@@ -236,7 +285,7 @@ impl Sim for HammerSmash {
                 let delay = r.range(0.02, 0.05);
                 self.ps.spawn(P::MOTE, x + s * 6.0, py, s * sp, vy, life, col, 0.8, delay, 0);
             }
-            for _ in 0..24 {
+            for _ in 0..k.sparks {
                 let an = -PI / 2.0 + r.range(-1.4, 1.4);
                 let sp = r.range(150.0, 380.0);
                 let life = r.range(0.12, 0.42);
@@ -244,7 +293,7 @@ impl Sim for HammerSmash {
                 self.ps.spawn(P::SPARK, x + js::cos(an) * 6.0, -2.0 + js::sin(an) * 4.0, js::cos(an) * sp, js::sin(an) * sp - 30.0, life, 0, 1.0, delay, 0);
             }
             // dust rolls out both ways along the floor, and a puff lifts off the dent
-            for i in 0..20 {
+            for i in 0..k.dust {
                 let s = if i % 2 != 0 { -1.0 } else { 1.0 };
                 let px = x + s * r.range(2.0, 10.0);
                 let py = -r.range(2.0, 7.0);
@@ -255,7 +304,7 @@ impl Sim for HammerSmash {
                 let delay = r.range(0.02, 0.08);
                 self.ps.spawn(P::SMOKE, px, py, vx, vy, life, st.dust, size, delay, PF::BIG);
             }
-            for _ in 0..7 {
+            for _ in 0..k.puffs {
                 let px = x + r.range(-6.0, 6.0);
                 let py = -r.range(3.0, 9.0);
                 let vx = r.range(-20.0, 20.0);
@@ -342,7 +391,7 @@ impl Sim for HammerSmash {
             // the floor ring's far half
             let k = q / 0.5;
             if k < 1.0 {
-                band(p, x0, 0.5, 6.0 + 50.0 * ease::out_cubic(k), 0.16, js::max(1.0, 2.0 * (1.0 - k)), 1.15 - k, &[st.body, c[3], c[5], c[7]], |g| js::sin(g) < 0.0, false);
+                band(p, x0, 0.5, 6.0 + self.k.ring * ease::out_cubic(k), 0.16, js::max(1.0, 2.0 * (1.0 - k)), 1.15 - k, &[st.body, c[3], c[5], c[7]], |g| js::sin(g) < 0.0, false);
             }
         }
         self.ps.draw(p, Some(Pass::Back));
@@ -370,13 +419,13 @@ impl Sim for HammerSmash {
             // the near half of the floor ring
             let k = q / 0.5;
             if k < 1.0 {
-                band(p, x0, 0.5, 6.0 + 50.0 * ease::out_cubic(k), 0.16, js::max(1.0, 2.0 * (1.0 - k)), 1.15 - k, &[st.body, c[3], c[5], c[7]], |g| js::sin(g) >= 0.0, false);
+                band(p, x0, 0.5, 6.0 + self.k.ring * ease::out_cubic(k), 0.16, js::max(1.0, 2.0 * (1.0 - k)), 1.15 - k, &[st.body, c[3], c[5], c[7]], |g| js::sin(g) >= 0.0, false);
             }
             // the dome of force swells off the floor, thins to dots and fades
             let d = (q - 0.045) / 0.4;
             if (0.0..1.0).contains(&d) {
                 // solid steps through the shell (white rim, two blues inside); it dissolves as a whole at the end
-                let r = 12.0 + 30.0 * ease::out_cubic(d);
+                let r = 12.0 + self.k.dome * ease::out_cubic(d);
                 let th = js::max(1.0, 3.6 * js::pow(1.0 - d, 0.8));
                 let a = if d < 0.6 { 1.0 } else { (1.0 - d) / 0.4 };
                 p.shade(x0 - r - 1.0, -r - 1.0, x0 + r + 1.0, 0.0, |x, y, out| {

@@ -16,7 +16,15 @@ pub static EFFECT: Effect = Effect {
         fps: 30.0,
         bg: "ground",
         actor: 2,
-        options: r##"{ "seed": 1 }"##,
+        options: r##"{
+            "smite_palette": ["#3b1d2a", "#7a3a2c", "#c4652e", "#f0a040", "#ffd25e", "#fff0a0", "#fffbe0", "#ffffff"],
+            "smite_stone": "#5a5066",
+            "seed": 1
+        }"##,
+        controls: &[
+            Control { key: "smite_palette", label: "Light colours", group: "Colour", help: "Ramp for the bolt and glint, dark to white.", kind: ControlKind::Palette },
+            Control { key: "smite_stone", label: "Debris colour", group: "Colour", help: "Base colour of the dust the bolt throws up.", kind: ControlKind::Color },
+        ],
         layers: &[Layer::Back, Layer::Base, Layer::Front, Layer::Light],
         ..Meta::DEFAULT
     },
@@ -49,5 +57,6 @@ pub fn act() -> Act {
 }
 
 pub fn create(o: &Opts) -> Box<dyn Sim> {
-    chain(vec![Cue::new(&smite::EFFECT).t(0.0).x(TX)], o)
+    let get = |k: &str| o.get(k).expect("option").clone();
+    chain(vec![Cue::new(&smite::EFFECT).t(0.0).x(TX).opt("palette", get("smite_palette")).opt("stone", get("smite_stone"))], o)
 }

@@ -20,8 +20,20 @@ pub static EFFECT: Effect = Effect {
         options: r##"{
             "palette": ["#151a3d", "#212f6b", "#2c58aa", "#3a8bd8", "#62c8f4", "#a6ecff", "#dcfbff", "#ffffff"],
             "sparks": ["#fff3a6", "#ffe26b", "#ff8a2a", "#f2561d"],
+            "grid": 3.4,
+            "spikes": 8,
+            "spray": 14,
+            "motes": 1,
             "seed": 12
         }"##,
+        controls: &[
+            Control { key: "grid", label: "Lattice density", group: "Dome", help: "How fine the diamond lattice is.", kind: ControlKind::Num { min: 2.0, max: 6.0, step: 0.1 } },
+            Control { key: "motes", label: "Motes", group: "Dome", help: "Motes of light lifting off as the cells blink out.", kind: ControlKind::Num { min: 0.0, max: 2.0, step: 0.1 } },
+            Control { key: "spikes", label: "Impact star points", group: "Impact", help: "Points of the hot star where the blow lands.", kind: ControlKind::Count { min: 3, max: 16 } },
+            Control { key: "spray", label: "Glancing sparks", group: "Impact", help: "Sparks glancing off the dome.", kind: ControlKind::Count { min: 1, max: 40 } },
+            Control { key: "palette", label: "Dome palette", group: "Colour", help: "Dome colours, dark to bright.", kind: ControlKind::Palette },
+            Control { key: "sparks", label: "Spark palette", group: "Colour", help: "Colours of the spark and star, hot to cool.", kind: ControlKind::Palette },
+        ],
         layers: &[Layer::Back, Layer::Base, Layer::Front, Layer::Light],
         ..Meta::DEFAULT
     },
@@ -47,11 +59,10 @@ pub fn act() -> Act {
     }
 }
 
-// the dome's flat face, its depth and height, lattice density
+// the dome's flat face, its depth and height
 const CX: f64 = 3.0;
 const RX: f64 = 28.0;
 const RY: f64 = 44.0;
-const GRID: f64 = 3.4;
 // where the blow lands; when the dome starts to blink out
 const HIT_LON: f64 = 1.18;
 const HIT_LAT: f64 = 0.5;
@@ -71,6 +82,7 @@ struct ShieldBlock {
     hx: f64,
     hy: f64,
     sp: Vec<Spike>,
+    grid: f64,
     t: f64,
 }
 
@@ -81,20 +93,20 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
     let mut ps = Particles::new(ParticlesOpts { rng: Some(r.clone()), ground: Some(Box::new(|_| 0.0)), sparks: Some(s.clone()), ..Default::default() });
     let mut lights = Lights::new();
     let [hx, hy] = on_dome(HIT_LON, HIT_LAT);
-    let sp = spikes(&r, 8, 0.2, SpikeOpts { len: [5.0, 8.0], w: [1.4, 1.9], fwd: 1.2, back: 0.3, ..SpikeOpts::default() });
+    let sp = spikes(&r, o.num("spikes") as usize, 0.2, SpikeOpts { len: [5.0, 8.0], w: [1.4, 1.9], fwd: 1.2, back: 0.3, ..SpikeOpts::default() });
 
     lights.add(hx, hy, 40.0, s[1], 0.7, 0.2);
     lights.add(hx, hy, 12.0, WHITE, 0.7, 0.06);
     // sparks glance off the dome: out and along its surface, mostly upward
     let na = js::atan2(-js::sin(HIT_LAT) / RY, (js::cos(HIT_LAT) * js::sin(HIT_LON)) / RX); // the outward normal, roughly
-    for i in 0..14 {
+    for i in 0..o.num("spray") as usize {
         let a = na + r.range(-1.2, 0.9);
         let v = r.range(130.0, 300.0);
         let life = r.range(0.15, 0.42);
         let delay = if i > 10 { r.range(0.01, 0.04) } else { 0.0 };
         ps.spawn(P::SPARK, hx + 1.0, hy, js::cos(a) * v, js::sin(a) * v - 30.0, life, WHITE, 1.0, delay, 0);
     }
-    Box::new(ShieldBlock { c, s, r, ps, lights, hx, hy, sp, t: 0.0 })
+    Box::new(ShieldBlock { c, s, r, ps, lights, hx, hy, sp, grid: o.num("grid"), t: 0.0 })
 }
 
 impl ShieldBlock {
@@ -127,8 +139,8 @@ impl ShieldBlock {
         let lon = js::atan2(u, z);
         let lat = js::asin(clamp01(v));
         // the lattice, and which cell this is: each cell keeps its own clock for blinking out
-        let a = (lon + lat) * GRID;
-        let b = (lon - lat) * GRID;
+        let a = (lon + lat) * self.grid;
+        let b = (lon - lat) * self.grid;
         let fa = a - a.floor();
         let fb = b - b.floor();
         let cell = rand!(a.floor(), b.floor(), 31);
@@ -187,12 +199,12 @@ impl ShieldBlock {
 }
 
 impl Sim for ShieldBlock {
-    fn update(&mut self, dt: f64, _o: &Opts) {
+    fn update(&mut self, dt: f64, o: &Opts) {
         self.t += dt;
         let t = self.t;
         let r = &self.r;
         // as cells blink out, little motes of light lift off
-        if t > GONE && t < GONE + 0.38 && r.chance(0.5) {
+        if t > GONE && t < GONE + 0.38 && r.chance(0.5 * o.num("motes")) {
             let lon = r.range(0.0, PI / 2.0);
             let lat = r.range(0.05, 1.4);
             let [x, y] = on_dome(lon, lat);

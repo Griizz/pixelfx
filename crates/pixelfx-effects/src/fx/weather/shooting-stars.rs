@@ -2,6 +2,7 @@
 // Sprite Fusion's open-source sparkle (https://www.spritefusion.com/pixel-art-vfx/sparkle), MIT License,
 // Copyright (c) 2026 Hugo Duprez.
 use super::lib_::{clip, rows, sparkle_q, Clip};
+use pixelfx::core::fx::Step;
 use pixelfx::core::*;
 
 pub static EFFECT: Effect = Effect {
@@ -18,8 +19,27 @@ pub static EFFECT: Effect = Effect {
         options: r##"{
             "palette": ["#3a1e5a", "#7a3a8a", "#e0607a", "#ffa86a", "#ffe6a8", "#ffffff"],
             "sky": ["#141428", "#2a2a4a", "#4c4c7c", "#8e8ec4", "#dcdcff"],
+            "meteors": 7,
+            "speed": 1,
+            "size": 1,
+            "train": 1.6,
+            "tilt": 0,
+            "stars": 130,
+            "milky_way": 1,
             "seed": 4
         }"##,
+        steps: &[("speed", Step::Num(0.05)), ("size", Step::Num(0.05)), ("train", Step::Num(0.1)), ("tilt", Step::Num(0.02)), ("milky_way", Step::Num(0.05))],
+        controls: &[
+            Control { key: "meteors", label: "Meteors", group: "Meteors", help: "How many meteors streak across the loop.", kind: ControlKind::Count { min: 0, max: 7 } },
+            Control { key: "speed", label: "Speed", group: "Meteors", help: "How fast the meteors fly.", kind: ControlKind::Num { min: 0.5, max: 1.6, step: 0.05 } },
+            Control { key: "size", label: "Size", group: "Meteors", help: "How long and bright the meteors burn.", kind: ControlKind::Num { min: 0.4, max: 1.8, step: 0.05 } },
+            Control { key: "tilt", label: "Angle", group: "Meteors", help: "Turns the direction the meteors fall in.", kind: ControlKind::Num { min: -0.4, max: 0.4, step: 0.02 } },
+            Control { key: "train", label: "Glowing train", group: "Meteors", help: "Seconds each meteor's trail glows and fades.", kind: ControlKind::Num { min: 0.3, max: 3.0, step: 0.1 } },
+            Control { key: "stars", label: "Stars", group: "Sky", help: "Stars in the night sky.", kind: ControlKind::Count { min: 0, max: 400 } },
+            Control { key: "milky_way", label: "Milky Way", group: "Sky", help: "How bright the faint band of stars is.", kind: ControlKind::Num { min: 0.0, max: 3.0, step: 0.05 } },
+            Control { key: "palette", label: "Meteor colours", group: "Colour", help: "Ramp of the meteor head and trail.", kind: ControlKind::Palette },
+            Control { key: "sky", label: "Sky colours", group: "Colour", help: "Ramp of the starry sky.", kind: ControlKind::Palette },
+        ],
         ..Meta::DEFAULT
     },
     draw: Some(draw),
@@ -28,6 +48,7 @@ pub static EFFECT: Effect = Effect {
 
 const D: f64 = 10.0;
 // the meteors: when, where they start, which way, how fast, how long they burn, how big; the last flares
+#[derive(Clone, Copy)]
 struct Meteor {
     t0: f64,
     x: f64,
@@ -47,21 +68,22 @@ const METEORS: [Meteor; 7] = [
     Meteor { t0: 7.9, x: 20.0, y: -160.0, a: 2.5, v: 280.0, life: 0.5, s: 0.6, flare: false },
     Meteor { t0: 9.2, x: -10.0, y: -176.0, a: 2.28, v: 230.0, life: 0.8, s: 1.0, flare: true },
 ];
-const TRAIN: f64 = 1.6;
 
 pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
     let s = o.num("seed");
     let c = fit(&o.ramp("palette"), 6);
     let k = fit(&o.ramp("sky"), 5);
-    sky(p, t, s, &k);
+    sky(p, t, s, &k, o.num("stars") as usize, o.num("milky_way"));
     let mut q = clip(p, &EFFECT.meta);
-    for (i, m) in METEORS.iter().enumerate() {
-        meteor(&mut q, wrap(t - m.t0, D), m, i, s, &c);
+    let (spd, sz, tilt, train) = (o.num("speed"), o.num("size"), o.num("tilt"), o.num("train"));
+    for (i, m) in METEORS.iter().enumerate().take(o.num("meteors") as usize) {
+        let m = Meteor { v: m.v * spd, s: m.s * sz, a: m.a + tilt, ..*m };
+        meteor(&mut q, wrap(t - m.t0, D), &m, i, s, &c, train);
     }
 }
 
 // the starfield: a faint milky band across the sky, dim specks, steady stars, a few that twinkle with a glint
-fn sky(p: &mut Painter, t: f64, s: f64, k: &[u32]) {
+fn sky(p: &mut Painter, t: f64, s: f64, k: &[u32], n: usize, mw: f64) {
     rows(p, &EFFECT.meta, -180.0, -1.0, |y, r| {
         for i in 0..320 {
             let x = i as f64 - 160.0 + 0.5;
@@ -71,15 +93,15 @@ fn sky(p: &mut Painter, t: f64, s: f64, k: &[u32]) {
             }
             let kk = (1.0 - d) * (1.0 - d);
             r.l[i] = k[2];
-            r.k[i] = (0.1 * kk) as f32;
-            if rand!(i, y.floor(), s, 5) < 0.05 * kk {
+            r.k[i] = (0.1 * kk * mw) as f32;
+            if rand!(i, y.floor(), s, 5) < 0.05 * kk * mw {
                 r.c[i] = k[2];
                 r.a[i] = 0.7;
             }
         }
     });
     let mut q = clip(p, &EFFECT.meta);
-    for i in 0..130 {
+    for i in 0..n {
         let x = -160.0 + rand!(s, i, 1) * 320.0;
         let y = -180.0 + rand!(s, i, 2) * 178.0;
         let r = rand!(s, i, 3);
@@ -98,11 +120,11 @@ fn sky(p: &mut Painter, t: f64, s: f64, k: &[u32]) {
 
 // one meteor, age seconds after it lights: a head that brightens and burns out, a trail cooling down the ramp
 // behind it, a flare and fragments for the big ones, and the train it leaves glowing and twisting as it fades
-fn meteor(q: &mut Clip, age: f64, m: &Meteor, i: usize, s: f64, c: &[u32]) {
+fn meteor(q: &mut Clip, age: f64, m: &Meteor, i: usize, s: f64, c: &[u32], train: f64) {
     let ca = js::cos(m.a);
     let sa = js::sin(m.a);
     let fl = if m.flare { 0.5 } else { 0.0 };
-    let end = m.life + fl + TRAIN;
+    let end = m.life + fl + train;
     if age > end {
         return;
     }
@@ -110,7 +132,7 @@ fn meteor(q: &mut Clip, age: f64, m: &Meteor, i: usize, s: f64, c: &[u32]) {
     let burn = js::min(age, m.life);
     let [hx, hy] = pos(burn);
     // the train: the whole path it has burned, lingering, widening, drifting and twisting
-    let train_k = if age < m.life { 1.0 } else { 1.0 - (age - m.life) / (TRAIN + fl) };
+    let train_k = if age < m.life { 1.0 } else { 1.0 - (age - m.life) / (train + fl) };
     if train_k > 0.0 {
         let len = m.v * burn;
         let nx = -sa;

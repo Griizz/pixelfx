@@ -16,8 +16,22 @@ pub static EFFECT: Effect = Effect {
         options: r##"{
             "palette": ["#0a160c", "#173a18", "#256024", "#3a8a2e", "#62b440", "#a8e070", "#e8ffc0"],
             "belly": ["#5e5a24", "#bdb45a", "#efe9a8"],
+            "hop": 1,
+            "puff": 1,
+            "buzz": 1,
+            "dust": 18,
+            "grit": 8,
             "seed": 1
         }"##,
+        controls: &[
+            Control { key: "hop", label: "Leap height", group: "Body", help: "How high it leaps for the fly.", kind: ControlKind::Num { min: 0.4, max: 1.8, step: 0.05 } },
+            Control { key: "puff", label: "Throat puff", group: "Body", help: "How far the throat swells.", kind: ControlKind::Num { min: 0.0, max: 1.5, step: 0.05 } },
+            Control { key: "buzz", label: "Fly wander", group: "Fly", help: "How widely the fly buzzes about.", kind: ControlKind::Num { min: 0.0, max: 2.0, step: 0.1 } },
+            Control { key: "dust", label: "Landing dust", group: "Dust", help: "Puffs of dust thrown out on landing.", kind: ControlKind::Count { min: 0, max: 40 } },
+            Control { key: "grit", label: "Grit", group: "Dust", help: "Specks of grit bouncing off the floor.", kind: ControlKind::Count { min: 0, max: 24 } },
+            Control { key: "palette", label: "Skin palette", group: "Colour", help: "Skin colours, dark to bright.", kind: ControlKind::Palette },
+            Control { key: "belly", label: "Belly palette", group: "Colour", help: "Belly and throat colours, dark to bright.", kind: ControlKind::Palette },
+        ],
         layers: &[Layer::Back, Layer::Base, Layer::Front, Layer::Light],
         ..Meta::DEFAULT
     },
@@ -33,8 +47,8 @@ const T_LAND: f64 = 1.62;
 const T_SNAP: f64 = 1.4;
 const T_BACK: f64 = 1.95;
 const G: f64 = 1000.0;
-fn hop() -> f64 {
-    (G * js::pow(T_LAND - T_UP, 2.0)) / 8.0
+fn hop(k: f64) -> f64 {
+    (G * js::pow(T_LAND - T_UP, 2.0)) / 8.0 * k
 }
 
 struct Pose {
@@ -47,13 +61,13 @@ struct Pose {
     air: bool,
 }
 // the pose at loop time t: lift off the floor, nose tilt, squash, hind legs out, throat puffed, eye shut
-fn pose(t: f64) -> Pose {
+fn pose(t: f64, hk: f64, puff: f64) -> Pose {
     let (mut by, mut leg, mut throat, mut shut) = (0.0, 0.0, 0.0, false);
     let (rot, sq);
     let age = wrap(t - T_LAND, D);
     for [a, b] in [[0.05, 0.45], [0.5, 0.85], [1.75, 1.95]] {
         if t > a && t < b {
-            throat = js::pow(js::sin(PI * ((t - a) / (b - a))), 0.7) * (if a > 1.0 { 0.6 } else { 1.0 });
+            throat = js::pow(js::sin(PI * ((t - a) / (b - a))), 0.7) * (if a > 1.0 { 0.6 } else { 1.0 }) * puff;
         }
     }
     if t > 0.88 && t < 0.95 {
@@ -65,7 +79,7 @@ fn pose(t: f64) -> Pose {
         rot = -0.12 * u;
     } else if (T_UP..T_LAND).contains(&t) {
         let q = (t - T_UP) / (T_LAND - T_UP);
-        by = -hop() * 4.0 * q * (1.0 - q);
+        by = -hop(hk) * 4.0 * q * (1.0 - q);
         rot = lerp(0.42, -0.25, q);
         sq = lerp(0.18, 0.02, js::min(1.0, q * 2.0));
         leg = if q < 0.75 { 1.0 } else { 1.0 - (q - 0.75) / 0.25 };
@@ -76,12 +90,12 @@ fn pose(t: f64) -> Pose {
     Pose { by, rot, sq, leg, throat, shut, air: (T_UP..T_LAND).contains(&t) }
 }
 // the fly: buzzing a little loop over the frog, snapped up at T_SNAP, buzzing back in from the side at T_BACK
-fn fly(t: f64) -> Option<[f64; 2]> {
+fn fly(t: f64, buzz: f64) -> Option<[f64; 2]> {
     if t > T_SNAP && t < T_BACK {
         return None;
     }
     let a = (t / D) * TAU * 3.0;
-    let home = [16.0 + 6.0 * js::sin(a), -40.0 + 3.0 * js::sin(2.0 * a)];
+    let home = [16.0 + 6.0 * buzz * js::sin(a), -40.0 + 3.0 * buzz * js::sin(2.0 * a)];
     let inn = wrap(t - T_BACK, D);
     if inn < 0.45 {
         let u = ease::out_cubic(inn / 0.45);
@@ -256,14 +270,15 @@ pub fn draw(p: &mut Painter, time: f64, o: &Opts) {
     let t = shift(time, D, seed);
     let c = fit(&o.ramp("palette"), 7);
     let bl = fit(&o.ramp("belly"), 3);
-    let pz = pose(t);
+    let (hk, buzz) = (o.num("hop"), o.num("buzz"));
+    let pz = pose(t, hk, o.num("puff"));
     let mut g = Grid::new(-22.0, -40.0, 44, 44);
     frog(&mut g, &c, &bl, &pz);
     g.draw(p, 1.0, 0.0, js::round(pz.by));
     // the tongue whips out to the fly and back
     let ts = (t - T_SNAP + 0.06) / 0.14;
     if ts > 0.0 && ts < 1.0 {
-        let f = fly(T_SNAP - 0.001).unwrap();
+        let f = fly(T_SNAP - 0.001, buzz).unwrap();
         let e = js::sin(PI * ts);
         let mx = 11.0;
         let my = pz.by - 8.0;
@@ -274,7 +289,7 @@ pub fn draw(p: &mut Painter, time: f64, o: &Opts) {
         p.circle(x1, y1, 1.4, tongue_c, 1.0);
     }
     // the fly, buzzing
-    if let Some(f) = fly(t) {
+    if let Some(f) = fly(t, buzz) {
         let flap = js::sin(t * 90.0) > 0.0;
         p.px(f[0], f[1], fly_c);
         p.px(f[0] + 1.0, f[1], fly_c);
@@ -285,7 +300,7 @@ pub fn draw(p: &mut Painter, time: f64, o: &Opts) {
     // dust thrown out along the floor as it takes off and lands, and grit bouncing
     let mut sw = Swarm::new();
     sw.begin(t);
-    for (t0, n, pow) in [(T_UP, 7, 0.6), (T_LAND, 18, 1.0)] {
+    for (t0, n, pow) in [(T_UP, 7, 0.6), (T_LAND, o.num("dust") as usize, 1.0)] {
         let age = wrap(t - t0, D);
         for i in 0..n {
             let r = rng!(seed, i, t0 * 100.0);
@@ -301,7 +316,7 @@ pub fn draw(p: &mut Painter, time: f64, o: &Opts) {
             sw.add(P::SMOKE, x, y, 0.0, 0.0, age, l, dust, size, 2, 0.0);
         }
         if pow == 1.0 {
-            for i in 0..8 {
+            for i in 0..o.num("grit") as usize {
                 let r = rng!(seed, i, 909);
                 let bx = r.range(-8.0, 8.0);
                 let bvx = r.range(-40.0, 40.0);
@@ -319,7 +334,8 @@ pub fn draw(p: &mut Painter, time: f64, o: &Opts) {
 pub fn draw_back(p: &mut Painter, time: f64, o: &Opts) {
     let t = shift(time, D, o.num("seed"));
     let c = fit(&o.ramp("palette"), 7);
-    let pz = pose(t);
-    let hgt = clamp01(-pz.by / hop());
+    let hk = o.num("hop");
+    let pz = pose(t, hk, o.num("puff"));
+    let hgt = clamp01(-pz.by / hop(hk));
     shadow(p, 0.0, -0.2, 13.0 * (1.0 - 0.35 * hgt), 1.6, c[0], 0.6 - 0.3 * hgt);
 }

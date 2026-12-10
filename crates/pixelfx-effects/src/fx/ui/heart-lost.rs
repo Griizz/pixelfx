@@ -12,7 +12,29 @@ pub static EFFECT: Effect = Effect {
         loop_: false,
         fps: 30.0,
         bg: "dark",
-        options: r##"{ "palette": ["#1a0508", "#4a0b12", "#8c1420", "#d42a2e", "#ff5a4a", "#ff9a86", "#ffd8cc", "#ffffff"], "seed": 5 }"##,
+        options: r##"{
+            "palette": ["#1a0508", "#4a0b12", "#8c1420", "#d42a2e", "#ff5a4a", "#ff9a86", "#ffd8cc", "#ffffff"],
+            "shake": 3,
+            "sparks": 8,
+            "shards": 12,
+            "dust": 5,
+            "stars": 6,
+            "flecks": 5,
+            "toss": 1,
+            "gravity": 520,
+            "seed": 5
+        }"##,
+        controls: &[
+            Control { key: "shake", label: "Hit shake", group: "Hit", help: "How hard the heart jolts when hit.", kind: ControlKind::Num { min: 0.0, max: 6.0, step: 0.5 } },
+            Control { key: "sparks", label: "Hit sparks", group: "Hit", help: "Sparks thrown out by the hit.", kind: ControlKind::Count { min: 0, max: 20 } },
+            Control { key: "shards", label: "Crack shards", group: "Break", help: "Shards thrown from the crack as it splits.", kind: ControlKind::Count { min: 0, max: 30 } },
+            Control { key: "dust", label: "Red dust", group: "Break", help: "Puffs of dust from the break.", kind: ControlKind::Count { min: 0, max: 12 } },
+            Control { key: "stars", label: "Break stars", group: "Break", help: "Stars thrown out by the break.", kind: ControlKind::Count { min: 0, max: 14 } },
+            Control { key: "toss", label: "Toss force", group: "Halves", help: "How hard the halves are thrown apart.", kind: ControlKind::Num { min: 0.5, max: 1.25, step: 0.05 } },
+            Control { key: "gravity", label: "Gravity", group: "Halves", help: "How fast the halves fall.", kind: ControlKind::Num { min: 200.0, max: 900.0, step: 20.0 } },
+            Control { key: "flecks", label: "Fade flecks", group: "Halves", help: "Stars shed by each half as it fades.", kind: ControlKind::Count { min: 0, max: 10 } },
+            Control { key: "palette", label: "Colours", group: "Colour", help: "Heart and spark ramp, dark to light.", kind: ControlKind::Palette },
+        ],
         layers: &[Layer::Base, Layer::Front, Layer::Light],
         ..Meta::DEFAULT
     },
@@ -138,6 +160,13 @@ struct HeartLost {
     hit: bool,
     split: bool,
     gone: bool,
+    shake: f64,
+    gravity: f64,
+    sparks: usize,
+    shards: usize,
+    dust: usize,
+    stars: usize,
+    flecks: usize,
 }
 
 const END: f64 = DUR - 0.05;
@@ -147,11 +176,12 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
     let r = Rng::new(o.num("seed"));
     let ps = Particles::new(ParticlesOpts { rng: Some(r.clone()), sparks: Some(vec![c[7], c[6], c[5], c[3]]), ..Default::default() });
     let socket = [hex("#0d0a14"), hex("#2a2338"), hex("#3c3350")];
+    let toss = o.num("toss");
     let halves = [-1.0, 1.0]
         .into_iter()
         .map(|s| {
-            let vx = s * r.range(55.0, 70.0);
-            let vy = -r.range(60.0, 80.0);
+            let vx = s * r.range(55.0, 70.0) * toss;
+            let vy = -r.range(60.0, 80.0) * toss;
             Half { s, x: s * 4.5, y: 0.0, vx, vy, a: 0.0, va: s * r.range(2.2, 3.2) }
         })
         .collect();
@@ -168,6 +198,13 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
         hit: false,
         split: false,
         gone: false,
+        shake: o.num("shake"),
+        gravity: o.num("gravity"),
+        sparks: o.num("sparks") as usize,
+        shards: o.num("shards") as usize,
+        dust: o.num("dust") as usize,
+        stars: o.num("stars") as usize,
+        flecks: o.num("flecks") as usize,
     })
 }
 
@@ -179,7 +216,7 @@ impl Sim for HeartLost {
         if !self.hit && t >= HIT {
             self.hit = true;
             self.lights.add(0.0, 0.0, 40.0, c[5], 0.6, 0.3);
-            for _ in 0..8 {
+            for _ in 0..self.sparks {
                 let an = r.range(0.0, TAU);
                 let sp = r.range(80.0, 170.0);
                 let life = r.range(0.1, 0.22);
@@ -191,7 +228,7 @@ impl Sim for HeartLost {
             self.lights.add(0.0, 0.0, 44.0, WHITE, 0.6, 0.12);
             self.lights.add(0.0, 0.0, 50.0, c[5], 0.5, 0.4);
             // the break throws shards from the crack and a puff of red dust
-            for _ in 0..12 {
+            for _ in 0..self.shards {
                 let j = r.int(1.0, 14.0);
                 let an = -PI / 2.0 + r.range(-1.4, 1.4);
                 let sp = r.range(40.0, 100.0);
@@ -211,7 +248,7 @@ impl Sim for HeartLost {
                     ..Bit::default()
                 });
             }
-            for _ in 0..5 {
+            for _ in 0..self.dust {
                 let x = r.range(-2.0, 2.0);
                 let y = r.range(-6.0, 6.0);
                 let vx = r.range(-25.0, 25.0);
@@ -220,7 +257,7 @@ impl Sim for HeartLost {
                 let size = r.range(2.0, 3.5);
                 self.ps.spawn(P::DUST, x, y, vx, vy, life, c[2], size, 0.0, 0);
             }
-            for i in 0..6 {
+            for i in 0..self.stars {
                 let an = r.range(0.0, TAU);
                 let sp = r.range(30.0, 70.0);
                 let life = r.range(0.25, 0.45);
@@ -231,7 +268,7 @@ impl Sim for HeartLost {
         if self.split && !self.gone && t >= 0.95 {
             self.gone = true;
             for h in &self.halves {
-                for i in 0..5 {
+                for i in 0..self.flecks {
                     let an = r.range(0.0, TAU);
                     let sp = r.range(20.0, 50.0);
                     let life = js::min(r.range(0.2, 0.35), END - t);
@@ -242,7 +279,7 @@ impl Sim for HeartLost {
         }
         if self.split {
             for h in self.halves.iter_mut() {
-                h.vy += 520.0 * dt;
+                h.vy += self.gravity * dt;
                 h.vx -= h.vx * 0.6 * dt;
                 h.x += h.vx * dt;
                 h.y += h.vy * dt;
@@ -263,7 +300,7 @@ impl Sim for HeartLost {
 
     fn draw(&mut self, p: &mut Painter, _t: f64, _o: &Opts) {
         let (c, t, socket) = (&self.c, self.t, self.socket);
-        let [jx, jy] = shake(t, 3.0, HIT, 0.25, self.seed, 32.0);
+        let [jx, jy] = shake(t, self.shake, HIT, 0.25, self.seed, 32.0);
         let tremble = if t > CRACK && t < SPLIT { js::round(js::sin(t * 90.0)) } else { 0.0 };
         // the empty socket it leaves behind, which fades away at the end
         let sk = seg(t, SPLIT - 0.05, SPLIT + 0.1) * (1.0 - seg(t, 1.15, 1.4));

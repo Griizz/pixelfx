@@ -17,8 +17,23 @@ pub static EFFECT: Effect = Effect {
         bg: "dark",
         options: r##"{
             "palette": ["#040a16", "#08203a", "#0b3a52", "#0f5e6e", "#16908e", "#2cc4b4", "#7ef0dc", "#c8fff2", "#ffffff"],
+            "height": 44,
+            "ripple": 1,
+            "sway": 1,
+            "curls": 40,
+            "sparks": 34,
+            "glow": 1,
             "seed": 7
         }"##,
+        controls: &[
+            Control { key: "height", label: "Flame height", group: "Flame", help: "How tall the ghost flame stands.", kind: ControlKind::Num { min: 24.0, max: 64.0, step: 2.0 } },
+            Control { key: "ripple", label: "Wave strength", group: "Flame", help: "How hard the wave climbing the tail bends it.", kind: ControlKind::Num { min: 0.0, max: 2.0, step: 0.1 } },
+            Control { key: "sway", label: "Sway", group: "Flame", help: "How far the whole flame leans and drifts.", kind: ControlKind::Num { min: 0.0, max: 3.0, step: 0.1 } },
+            Control { key: "curls", label: "Curls", group: "Wisps", help: "Curls breaking off the tips.", kind: ControlKind::Count { min: 0, max: 100 } },
+            Control { key: "sparks", label: "Cold sparks", group: "Sparks", help: "Twinkling sparks rising off the flame.", kind: ControlKind::Count { min: 0, max: 80 } },
+            Control { key: "glow", label: "Glow strength", group: "Light", help: "Strength of the cold light it casts.", kind: ControlKind::Num { min: 0.0, max: 2.5, step: 0.1 } },
+            Control { key: "palette", label: "Flame palette", group: "Colour", help: "Ghost-fire colours, dark to bright.", kind: ControlKind::Palette },
+        ],
         layers: &[Layer::Base, Layer::Front, Layer::Light],
         ..Meta::DEFAULT
     },
@@ -87,13 +102,15 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
     let cold = mix(h[3], WHITE, 0.15);
     let bob = js::sin(ph * TAU) * 1.5;
     // the wave: it climbs the flame twice a loop, growing toward the tip, and the whole flame leans with a slow drift
-    let lean = nf(0.67, s + 2.0, 0.0) * 3.0;
-    let wave = |v: f64, r: f64, k: f64| (js::sin(r * 0.24 - ph * TAU * 2.0 + k) * 2.2 + js::sin(r * 0.11 - ph * TAU + k * 0.5) * 3.2) * v * v + lean * v * v;
-    let h0 = 44.0 * (0.92 + 0.08 * nf(1.3, s + 3.0, 0.0));
+    let lean = nf(0.67, s + 2.0, 0.0) * 3.0 * o.num("sway");
+    let rip = o.num("ripple");
+    let wave = |v: f64, r: f64, k: f64| (js::sin(r * 0.24 - ph * TAU * 2.0 + k) * 2.2 + js::sin(r * 0.11 - ph * TAU + k * 0.5) * 3.2) * rip * v * v + lean * v * v;
+    let h0 = o.num("height") * (0.92 + 0.08 * nf(1.3, s + 3.0, 0.0));
     let y0 = bob;
 
     // the glow it casts, cold and slow
-    let br = 0.9 + 0.1 * nf(2.0, s + 4.0, 0.0);
+    let gl = o.num("glow");
+    let br = (0.9 + 0.1 * nf(2.0, s + 4.0, 0.0)) * gl;
     p.glow(0.0, y0 - 16.0, 60.0, cold, 0.36 * br);
     p.glow(wave(0.5, 20.0, 0.0) * 0.5, y0 - 20.0, 26.0, h[2], 0.2 * br);
     // curls breaking off the tips and drifting up, thinning out
@@ -101,7 +118,7 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
     looped(
         t,
         D,
-        40,
+        o.num("curls") as usize,
         s + 300.0,
         |r, _| {
             let x = r.range(-4.0, 4.0);
@@ -157,13 +174,13 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
         p.glow(wave(v, h0 * v, 0.0), y0 - h0 * v, 12.0, h[2], 0.16 * br);
     }
     // the pale heart breathing low in the flame
-    p.glow(0.0, y0 - 4.0, 9.0, h[1], 0.22 + 0.06 * nf(3.0, s + 5.0, 0.0));
+    p.glow(0.0, y0 - 4.0, 9.0, h[1], (0.22 + 0.06 * nf(3.0, s + 5.0, 0.0)) * gl);
     // cold sparks rising off it, twinkling
     p.on(Layer::Front);
     looped(
         t,
         D,
-        34,
+        o.num("sparks") as usize,
         s + 400.0,
         |r, _| {
             let x = r.range(-7.0, 7.0);

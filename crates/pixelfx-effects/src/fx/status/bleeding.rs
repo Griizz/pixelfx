@@ -19,7 +19,25 @@ pub static EFFECT: Effect = Effect {
         fps: 30.0,
         bg: "ground",
         actor: 2,
-        options: r##"{ "palette": ["#350711", "#5e0c1b", "#931327", "#c71e33", "#f2384a", "#ff8a7a"], "seed": 5 }"##,
+        options: r##"{
+            "palette": ["#350711", "#5e0c1b", "#931327", "#c71e33", "#f2384a", "#ff8a7a"],
+            "drips_left": 3,
+            "drips_chest": 2,
+            "drips_right": 2,
+            "spurt": 7,
+            "flash": 0.26,
+            "pool": 6.5,
+            "seed": 5
+        }"##,
+        controls: &[
+            Control { key: "drips_left", label: "Left wound drips", group: "Wounds", help: "Drops falling from the wound on the left arm per cycle.", kind: ControlKind::Count { min: 1, max: 6 } },
+            Control { key: "drips_chest", label: "Chest wound drips", group: "Wounds", help: "Drops falling from the chest wound per cycle.", kind: ControlKind::Count { min: 1, max: 6 } },
+            Control { key: "drips_right", label: "Right wound drips", group: "Wounds", help: "Drops falling from the wound on the right arm per cycle.", kind: ControlKind::Count { min: 1, max: 6 } },
+            Control { key: "spurt", label: "Heartbeat spurt", group: "Heartbeat", help: "Droplets squeezed out of the first wound on each beat.", kind: ControlKind::Count { min: 0, max: 14 } },
+            Control { key: "flash", label: "Heartbeat flash", group: "Heartbeat", help: "How red the body flashes on each beat.", kind: ControlKind::Num { min: 0.0, max: 0.6, step: 0.02 } },
+            Control { key: "pool", label: "Pool width", group: "Pool", help: "Half-width of the blood pool, in pixels.", kind: ControlKind::Num { min: 3.0, max: 9.0, step: 0.5 } },
+            Control { key: "palette", label: "Blood colours", group: "Colour", help: "Blood ramp, dark to light.", kind: ControlKind::Palette },
+        ],
         layers: &[Layer::Back, Layer::Base, Layer::Light],
         ..Meta::DEFAULT
     },
@@ -61,7 +79,7 @@ struct Wound {
 }
 
 // the wounds: two on the edges of the arms and one on the front of the body (JS caches them per mask)
-fn wounds(a: &Actor) -> Vec<Wound> {
+fn wounds(a: &Actor, d: [f64; 3]) -> Vec<Wound> {
     let s = shape(a);
     let (h, w) = (s.h, s.w);
     let make = |[mx, my]: [f64; 2], drops: f64, phase: f64| {
@@ -82,7 +100,11 @@ fn wounds(a: &Actor) -> Vec<Wound> {
         .find(|&&[x, y]| y > h * 0.5 && y < h * 0.62 && x > w * 0.55 && x < w * 0.75 && s.on(x, y + 3.0))
         .copied()
         .unwrap_or_else(|| edge(0.55, 1.0));
-    vec![make(edge(0.57, -1.0), 3.0, 0.0), make(front, 2.0, 0.35), make(edge(0.6, 1.0), 2.0, 0.7)]
+    vec![make(edge(0.57, -1.0), d[0], 0.0), make(front, d[1], 0.35), make(edge(0.6, 1.0), d[2], 0.7)]
+}
+
+fn drips(o: &Opts) -> [f64; 3] {
+    [o.num("drips_left"), o.num("drips_chest"), o.num("drips_right")]
 }
 
 // a drop in flight: a bead with a tail when it is fast (Hugo's drop)
@@ -144,10 +166,10 @@ fn splat(p: &mut Painter, c: &[u32], x: f64, ground: f64, age: f64, big: bool, s
 pub fn draw_back(p: &mut Painter, t: f64, o: &Opts) {
     let c = fit(&o.ramp("palette"), 6);
     let a = o.actor().unwrap();
-    let w = wounds(a);
+    let w = wounds(a, drips(o));
     // the pool under the lowest wounds: dark and glossy
     let px = (w[0].x + w[2].x) / 2.0 - 1.0;
-    let rx = 6.5;
+    let rx = o.num("pool");
     let beat = js::exp(-((((t % BEAT) + BEAT) % BEAT) / 0.25));
     let mut x = (px - rx - 1.0).floor();
     while x <= px + rx + 1.0 {
@@ -172,14 +194,14 @@ pub fn draw_back(p: &mut Painter, t: f64, o: &Opts) {
 pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
     let c = fit(&o.ramp("palette"), 6);
     let a = o.actor().unwrap();
-    let ws = wounds(a);
+    let ws = wounds(a, drips(o));
     let s = shape(a);
     // each heartbeat flashes the body red for a moment
     let ph = ((t % BEAT) + BEAT) % BEAT;
     let hurt = js::max(0.0, 1.0 - ph / 0.12);
     if hurt > 0.0 {
         for &[mx, my] in &s.body {
-            p.blend(a.x + mx, a.y + my, c[4], 0.26 * hurt);
+            p.blend(a.x + mx, a.y + my, c[4], o.num("flash") * hurt);
         }
     }
     for w in &ws {
@@ -240,7 +262,7 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
     let w = &ws[0];
     p.on(Layer::Base);
     if ph < 0.5 {
-        for j in 0..7 {
+        for j in 0..o.num("spurt") as usize {
             let vx = w.side * (18.0 + 42.0 * rand!(j, 7));
             let vy = -(15.0 + 50.0 * rand!(j, 8));
             let tt = ph - j as f64 * 0.012;

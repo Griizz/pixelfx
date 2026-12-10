@@ -1,5 +1,6 @@
 // The swirl's texture (streaks laid along a differentially wound flow, light on the brightest pixels) is adapted
 // from Sprite Fusion's open-source black hole (https://www.spritefusion.com/pixel-art-vfx/black-hole), MIT License, Copyright (c) 2026 Hugo Duprez.
+use pixelfx::core::fx::Step;
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -15,8 +16,29 @@ pub static EFFECT: Effect = Effect {
         fps: 30.0,
         bg: "dark",
         // palette: WATER
-        options: r##"{ "palette": ["#0a1630", "#123063", "#1b5596", "#2a7fc4", "#45a9e3", "#86d3f5", "#cdf1ff", "#ffffff"], "seed": 5 }"##,
+        options: r##"{
+            "palette": ["#0a1630", "#123063", "#1b5596", "#2a7fc4", "#45a9e3", "#86d3f5", "#cdf1ff", "#ffffff"],
+            "size": 60,
+            "eye": 0.16,
+            "arms": 7,
+            "winding": 2.4,
+            "flecks": 30,
+            "glints": 8,
+            "glow": 1,
+            "seed": 5
+        }"##,
         layers: &[Layer::Back, Layer::Light],
+        steps: &[("eye", Step::Num(0.01)), ("winding", Step::Num(0.1)), ("glow", Step::Num(0.1))],
+        controls: &[
+            Control { key: "size", label: "Radius", group: "Vortex", help: "How wide the whirlpool is.", kind: ControlKind::Num { min: 30.0, max: 62.0, step: 1.0 } },
+            Control { key: "eye", label: "Eye size", group: "Vortex", help: "How big the dark eye at the centre is.", kind: ControlKind::Num { min: 0.08, max: 0.3, step: 0.01 } },
+            Control { key: "arms", label: "Foam arms", group: "Foam", help: "Arms of foam spiralling in.", kind: ControlKind::Count { min: 3, max: 12 } },
+            Control { key: "winding", label: "Winding", group: "Foam", help: "How tightly the arms wind round the eye.", kind: ControlKind::Num { min: 0.8, max: 4.0, step: 0.1 } },
+            Control { key: "flecks", label: "Foam flecks", group: "Foam", help: "Flecks of foam circling in after the arms.", kind: ControlKind::Count { min: 0, max: 80 } },
+            Control { key: "glints", label: "Glints", group: "Light", help: "Glints winking on the foam.", kind: ControlKind::Count { min: 0, max: 24 } },
+            Control { key: "glow", label: "Glow", group: "Light", help: "Strength of the sheen and the glow off the eye's rim.", kind: ControlKind::Num { min: 0.0, max: 2.0, step: 0.1 } },
+            Control { key: "palette", label: "Water colours", group: "Light", help: "Ramp of the water, dark to bright.", kind: ControlKind::Palette },
+        ],
         ..Meta::DEFAULT
     },
     draw: Some(draw),
@@ -24,20 +46,25 @@ pub static EFFECT: Effect = Effect {
 };
 
 const D: f64 = 3.0;
-const R: f64 = 60.0;
 const SY: f64 = 0.6;
-const K: f64 = 2.4;
-const EYE: f64 = 0.16;
+
+// the whirlpool's shape: eye size (0 to 1 of the radius), arm count, winding
+#[derive(Clone, Copy)]
+struct W {
+    eye: f64,
+    arms: f64,
+    k: f64,
+}
 
 // the flow at radius rho (0 eye, 1 rim), angle th: thin streaks of foam laid along a log spiral
-fn foam(rho: f64, th: f64, ph: f64) -> f64 {
+fn foam(rho: f64, th: f64, ph: f64, w: W) -> f64 {
     let s = js::log(js::max(rho, 0.02));
-    let a = th + K * s + ph * TAU;
-    let b = th + K * 1.35 * s + ph * TAU * 2.0;
-    let one = js::pow(0.5 + 0.5 * js::cos(7.0 * a + 0.9 * js::sin(3.0 * a + s * 4.0)), 26.0);
+    let a = th + w.k * s + ph * TAU;
+    let b = th + w.k * 1.35 * s + ph * TAU * 2.0;
+    let one = js::pow(0.5 + 0.5 * js::cos(w.arms * a + 0.9 * js::sin(3.0 * a + s * 4.0)), 26.0);
     let two = js::pow(0.5 + 0.5 * js::cos(11.0 * b + 1.3), 34.0) * 0.7;
     // finer streaks crowd in near the eye, where the water runs fastest
-    let three = js::pow(0.5 + 0.5 * js::cos(17.0 * (th + K * 0.8 * s + ph * TAU * 3.0)), 30.0) * 0.8 * js::max(0.0, 1.0 - (rho - EYE) * 2.2);
+    let three = js::pow(0.5 + 0.5 * js::cos(17.0 * (th + w.k * 0.8 * s + ph * TAU * 3.0)), 30.0) * 0.8 * js::max(0.0, 1.0 - (rho - w.eye) * 2.2);
     let dash = 0.55 + 0.45 * js::sin(s * 22.0 - ph * TAU * 4.0 + a * 2.0);
     (one + two + three) * dash
 }
@@ -45,11 +72,14 @@ fn foam(rho: f64, th: f64, ph: f64) -> f64 {
 pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
     let c = fit(&o.ramp("palette"), 8);
     let ph = t / D;
-    let ry = R * SY;
+    let rad = o.num("size");
+    let w = W { eye: o.num("eye"), arms: o.num("arms"), k: o.num("winding") };
+    let gl = o.num("glow");
+    let ry = rad * SY;
     p.on(Layer::Back);
     // p.shade whose callback also blends: shade's per-pixel logic with each
-    p.each(-R, -ry, R, ry, |p, x, y, sx, sy| {
-        let dx = x / R;
+    p.each(-rad, -ry, rad, ry, |p, x, y, sx, sy| {
+        let dx = x / rad;
         let dy = y / ry;
         let rho = js::hypot(dx, dy);
         if rho > 1.0 {
@@ -60,10 +90,10 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
         let mut ol: u32 = 0;
         let mut ok = 0.0;
         // the eye: a hole down into the dark, its far wall lit, a ring of foam racing round its lip
-        if rho < EYE {
+        if rho < w.eye {
             let far = -dy / rho;
             // the far wall of the funnel, lit, falling off into the dark below the lip on the near side
-            let wall = (rho / EYE - 0.35) / 0.65;
+            let wall = (rho / w.eye - 0.35) / 0.65;
             oc = if far > 0.0 {
                 if wall > 0.8 {
                     if far > 0.6 {
@@ -84,7 +114,7 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
                 c[0]
             };
         } else {
-            let k = (rho - EYE) / (1.0 - EYE);
+            let k = (rho - w.eye) / (1.0 - w.eye);
             let fade = 1.0 - smooth(0.62, 1.0, k);
             // dark see-through water, darker toward the eye, a faint sheen mid-way
             p.blend(x, y, if k < 0.25 { c[0] } else { c[1] }, (0.75 - 0.25 * k) * (1.0 - smooth(0.8, 1.0, k)));
@@ -102,7 +132,7 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
                     c[4]
                 };
             } else {
-                let i = foam(rho, th, ph) * fade * js::min(1.0, (k - 0.08) * 4.0) * (0.45 + 0.55 * js::sin(PI * js::min(1.0, k * 1.25)));
+                let i = foam(rho, th, ph, w) * fade * js::min(1.0, (k - 0.08) * 4.0) * (0.45 + 0.55 * js::sin(PI * js::min(1.0, k * 1.25)));
                 if i > 0.12 {
                     oc = if i > 0.75 {
                         WHITE
@@ -129,16 +159,16 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
     });
     let seed = o.num("seed");
     // flecks of foam drawn round and in along the arms, each a short streak along its path
-    cycle(t, D, 30, seed, |g: &Rng| g.range(1.2, 2.2), |age, life, r, _| {
+    cycle(t, D, o.num("flecks") as usize, seed, |g: &Rng| g.range(1.2, 2.2), |age, life, r, _| {
         let u = age / life;
         let rho = 0.8 - 0.62 * u * u;
         let a0 = r.range(0.0, TAU);
-        let th = a0 - K * js::log(rho);
+        let th = a0 - w.k * js::log(rho);
         let ang = th - age * (1.5 + 2.2 / rho);
-        let x = js::cos(ang) * rho * R;
+        let x = js::cos(ang) * rho * rad;
         let y = js::sin(ang) * rho * ry;
         let ang2 = ang + 0.12 / rho;
-        let x2 = js::cos(ang2) * rho * R;
+        let x2 = js::cos(ang2) * rho * rad;
         let y2 = js::sin(ang2) * rho * ry;
         if u > 0.85 && r.next() < (u - 0.85) * 6.0 {
             return;
@@ -159,13 +189,13 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
         );
     });
     // glints winking on the foam
-    cycle(t, D, 8, seed + 3.0, |g: &Rng| g.range(0.25, 0.45), |age, life, r, _| {
+    cycle(t, D, o.num("glints") as usize, seed + 3.0, |g: &Rng| g.range(0.25, 0.45), |age, life, r, _| {
         let rho = r.range(0.35, 0.8);
         let th = r.range(0.0, TAU) - age * 2.5;
         let k = js::sin((PI * age) / life);
-        let x = js::cos(th) * rho * R;
+        let x = js::cos(th) * rho * rad;
         let y = js::sin(th) * rho * ry;
-        if foam(rho, th, ph) < 0.35 {
+        if foam(rho, th, ph, w) < 0.35 {
             return;
         }
         p.px(x, y, WHITE);
@@ -177,7 +207,7 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
         p.glow(x, y, 5.0, c[5], 0.4 * k);
     });
     // light: a cool sheen on the swirl, a glow off the eye's lit rim
-    p.glow(0.0, 0.0, R * 0.9, c[4], 0.2);
-    p.glow(0.0, 0.0, R * EYE * 1.6 + 6.0, c[5], 0.28);
-    p.glow(0.0, -ry * EYE * 0.8, 14.0, c[5], 0.32);
+    p.glow(0.0, 0.0, rad * 0.9, c[4], 0.2 * gl);
+    p.glow(0.0, 0.0, rad * w.eye * 1.6 + 6.0, c[5], 0.28 * gl);
+    p.glow(0.0, -ry * w.eye * 0.8, 14.0, c[5], 0.32 * gl);
 }

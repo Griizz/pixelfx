@@ -11,7 +11,21 @@ pub static EFFECT: Effect = Effect {
         tags: ["glitch", "digital", "rgb", "bands", "wipe"],
         duration: 1.8,
         // palette: PAL.cyber
-        options: r##"{ "color": "#0b0a10", "seed": 1, "palette": ["#041418", "#08303a", "#0c5260", "#108088", "#18b4b0", "#4ce8d8", "#b4fff0", "#ffffff"], "split": "#ff2d6f" }"##,
+        options: r##"{ "color": "#0b0a10", "seed": 1, "palette": ["#041418", "#08303a", "#0c5260", "#108088", "#18b4b0", "#4ce8d8", "#b4fff0", "#ffffff"], "split": "#ff2d6f", "thickness": 1, "freeze": 0.22, "jerk": 0.12, "slip": 0.12, "ragged": 6, "specks": 0.55, "slivers": 4, "blocks": 0.35, "glow": 1 }"##,
+        controls: &[
+            Control { key: "thickness", label: "Band thickness", group: "Bands", help: "Scales how thick the torn bands are.", kind: ControlKind::Num { min: 0.5, max: 2.5, step: 0.1 } },
+            Control { key: "freeze", label: "Freeze chance", group: "Stutter", help: "Chance that a tick holds the last position.", kind: ControlKind::Num { min: 0.0, max: 0.6, step: 0.02 } },
+            Control { key: "jerk", label: "Jerk back", group: "Stutter", help: "How far a band jerks back and forth.", kind: ControlKind::Num { min: 0.0, max: 0.4, step: 0.01 } },
+            Control { key: "slip", label: "Slip chance", group: "Stutter", help: "Chance a moving band slips sideways on a tick.", kind: ControlKind::Num { min: 0.0, max: 0.6, step: 0.02 } },
+            Control { key: "ragged", label: "Ragged edge", group: "Edge", help: "How torn each row of the edge is, in pixels.", kind: ControlKind::Num { min: 0.0, max: 16.0, step: 1.0 } },
+            Control { key: "specks", label: "Specks", group: "Edge", help: "Density of the specks crackling round the edge.", kind: ControlKind::Num { min: 0.0, max: 1.0, step: 0.05 } },
+            Control { key: "slivers", label: "Data slivers", group: "Edge", help: "Slivers of light spat off each edge.", kind: ControlKind::Count { min: 0, max: 10 } },
+            Control { key: "blocks", label: "Broken tiles", group: "Edge", help: "Chance of a corrupted tile outline near an edge.", kind: ControlKind::Num { min: 0.0, max: 1.0, step: 0.05 } },
+            Control { key: "glow", label: "Glow strength", group: "Light", help: "Strength of the glow along the torn edges.", kind: ControlKind::Num { min: 0.0, max: 2.5, step: 0.1 } },
+            Control { key: "color", label: "Band colour", group: "Colour", help: "Colour of the torn bands.", kind: ControlKind::Color },
+            Control { key: "split", label: "Ghost colour", group: "Colour", help: "Colour of the split ghost beside each edge.", kind: ControlKind::Color },
+            Control { key: "palette", label: "Glitch palette", group: "Colour", help: "Cyan ghost and speck colours, dark to bright.", kind: ControlKind::Palette },
+        ],
     },
     draw: Some(draw),
     ..Effect::EMPTY
@@ -38,7 +52,7 @@ struct Band {
 // the bands: torn strips of different thickness. Neighbours move together in chunks (their timing follows a
 // smooth noise down the screen), mostly left to right, now and then one from the other side
 // (JS caches them per seed; they are a pure function of the seed)
-fn bands(seed: f64) -> Vec<Band> {
+fn bands(seed: f64, th: f64) -> Vec<Band> {
     let mut out = Vec::new();
     let mut y = 0.0;
     let mut i = 0.0;
@@ -47,11 +61,11 @@ fn bands(seed: f64) -> Vec<Band> {
         let h = js::min(
             H - y,
             if r < 0.4 {
-                5.0 + (rand!(i, seed + 1.0) * 6.0).floor()
+                (5.0 + (rand!(i, seed + 1.0) * 6.0).floor()) * th
             } else if r < 0.85 {
-                10.0 + (rand!(i, seed + 1.0) * 10.0).floor()
+                (10.0 + (rand!(i, seed + 1.0) * 10.0).floor()) * th
             } else {
-                20.0 + (rand!(i, seed + 1.0) * 12.0).floor()
+                (20.0 + (rand!(i, seed + 1.0) * 12.0).floor()) * th
             },
         );
         let a = clamp01(0.5 + 0.55 * noise(y / 40.0, seed + 9.0) + (rand!(i, seed + 2.0) - 0.5) * 0.25);
@@ -76,7 +90,7 @@ fn bands(seed: f64) -> Vec<Band> {
 
 // how far a band has torn at t: it moves only on ticks, by uneven jumps, sometimes freezing, sometimes
 // jerking back a little, but it always starts at 0 and ends at 1
-fn tear(b: &Band, t: f64, t0: f64, t1: f64, salt: f64) -> f64 {
+fn tear(b: &Band, t: f64, t0: f64, t1: f64, salt: f64, freeze: f64, jerk: f64) -> f64 {
     if t <= t0 {
         return 0.0;
     }
@@ -84,12 +98,12 @@ fn tear(b: &Band, t: f64, t0: f64, t1: f64, salt: f64) -> f64 {
         return 1.0;
     }
     let mut n = ((t + b.off * TICK) / TICK).floor();
-    while n > 0.0 && rand!(n, b.i, salt) < 0.22 {
+    while n > 0.0 && rand!(n, b.i, salt) < freeze {
         n -= 1.0; // frozen ticks hold the last position
     }
     let tq = n * TICK - b.off * TICK;
     let u = clamp01((tq - t0) / (t1 - t0));
-    clamp01(ease::in_out_quad(u) + (rand!(n, b.i, salt + 1.0) - 0.6) * 0.12 * js::sin(PI * u))
+    clamp01(ease::in_out_quad(u) + (rand!(n, b.i, salt + 1.0) - 0.6) * jerk * js::sin(PI * u))
 }
 
 pub fn draw(p0: &mut Painter, t: f64, o: &Opts) {
@@ -97,23 +111,25 @@ pub fn draw(p0: &mut Painter, t: f64, o: &Opts) {
     let ink = o.color("color");
     let red = o.color("split");
     let clip = Clip::to(p0);
-    let bs = bands(o.num("seed"));
+    let bs = bands(o.num("seed"), o.num("thickness"));
+    let (freeze, jerk, slip_p, rag) = (o.num("freeze"), o.num("jerk"), o.num("slip"), o.num("ragged"));
+    let (specks, slivers, blocks, gl) = (o.num("specks"), o.num("slivers") as usize, o.num("blocks"), o.num("glow"));
     let fr = (t / TICK).floor();
     let out = t >= OUT0;
     for b in &bs {
-        let k = if out { tear(b, t, b.o0, b.o1, 7.0) } else { tear(b, t, b.t0, b.t1, 3.0) };
+        let k = if out { tear(b, t, b.o0, b.o1, 7.0, freeze, jerk) } else { tear(b, t, b.t0, b.t1, 3.0, freeze, jerk) };
         if (!out && k <= 0.0) || (out && k >= 1.0) {
             continue;
         }
         let moving = k > 0.0 && k < 1.0;
-        let slip = if moving && rand!(fr, b.i, 11) < 0.12 { js::round((rand!(fr, b.i, 12) - 0.5) * 18.0) } else { 0.0 };
+        let slip = if moving && rand!(fr, b.i, 11) < slip_p { js::round((rand!(fr, b.i, 12) - 0.5) * 18.0) } else { 0.0 };
         // the edge advances along +fwd; in, the black is behind it; out, the black is ahead of it
         let fwd = b.dir;
         let e = (if b.dir > 0.0 { k * W } else { W - k * W }) + slip;
         let mut y = b.y;
         while y < b.y + b.h {
             // a ragged edge: each row torn a little ahead or behind, re-torn every tick
-            let jag = if moving { js::round((rand!(fr, y, 14) - 0.5) * 6.0 + (rand!(js::i32(fr) >> 1, b.i, 15) - 0.5) * 6.0) } else { 0.0 };
+            let jag = if moving { js::round((rand!(fr, y, 14) - 0.5) * rag + (rand!(js::i32(fr) >> 1, b.i, 15) - 0.5) * rag) } else { 0.0 };
             let ex = clamp(js::round(e + jag), 0.0, W);
             let behind = (fwd > 0.0) != out; // is the black on the low-x side of the edge?
             if behind {
@@ -137,11 +153,11 @@ pub fn draw(p0: &mut Painter, t: f64, o: &Opts) {
                 p.px(e1 + side * (sp + 1.0), y, red);
                 p.px(e1 - side * (sp + 1.0), y, c[5]);
                 p.px(e1 - side * (sp + 2.0), y, c[4]);
-                p.light(e1, y, WHITE, 0.45);
-                p.light(e1 + side * (sp + 1.0), y, red, 0.5);
-                p.light(e1 + side * (sp + 3.0), y, red, 0.22);
-                p.light(e1 - side * (sp + 1.0), y, c[5], 0.45);
-                p.light(e1 - side * (sp + 3.0), y, c[5], 0.22);
+                p.light(e1, y, WHITE, 0.45 * gl);
+                p.light(e1 + side * (sp + 1.0), y, red, 0.5 * gl);
+                p.light(e1 + side * (sp + 3.0), y, red, 0.22 * gl);
+                p.light(e1 - side * (sp + 1.0), y, c[5], 0.45 * gl);
+                p.light(e1 - side * (sp + 3.0), y, c[5], 0.22 * gl);
             });
             y += 1.0;
         }
@@ -152,10 +168,10 @@ pub fn draw(p0: &mut Painter, t: f64, o: &Opts) {
         let open = if (fwd > 0.0) != out { 1.0 } else { -1.0 };
         clip.run(p0, |p| {
             // the edge glows, and a cloud of specks crackles round it, thickest close in
-            p.glow(ex, b.y + b.h / 2.0, b.h * 0.7 + 7.0, if js::i32(b.i) & 1 != 0 { red } else { c[5] }, 0.28);
+            p.glow(ex, b.y + b.h / 2.0, b.h * 0.7 + 7.0, if js::i32(b.i) & 1 != 0 { red } else { c[5] }, 0.28 * gl);
             let mut s = 0.0;
             while s < b.h {
-                if rand!(fr, b.i, 100.0 + s) <= 0.55 {
+                if rand!(fr, b.i, 100.0 + s) <= specks {
                     let x = ex + open * js::round(js::pow(rand!(fr, b.i, 200.0 + s), 2.0) * 22.0 - 4.0);
                     let y = b.y + (rand!(fr, b.i, 300.0 + s) * b.h).floor();
                     p.px(x, y, [WHITE, c[6], c[5], red][(rand!(fr, b.i, 400.0 + s) * 4.0).floor() as usize]);
@@ -163,7 +179,7 @@ pub fn draw(p0: &mut Painter, t: f64, o: &Opts) {
                 s += 1.0;
             }
             // data slivers spit off the edge: dashes of light out over the picture and glitches back in the black
-            for s in 0..4 {
+            for s in 0..slivers {
                 let s = s as f64;
                 if rand!(fr, b.i, 20.0 + s) > 0.5 {
                     continue;
@@ -192,7 +208,7 @@ pub fn draw(p0: &mut Painter, t: f64, o: &Opts) {
                 }
             }
             // a corrupted block or two: the outline of a broken tile near the edge
-            if b.h >= 8.0 && rand!(fr, b.i, 80) < 0.35 {
+            if b.h >= 8.0 && rand!(fr, b.i, 80) < blocks {
                 let bw = 6.0 + (rand!(fr, b.i, 81) * 10.0).floor();
                 let bh = 3.0 + (rand!(fr, b.i, 82) * js::min(6.0, b.h - 3.0)).floor();
                 let x = ex + open * (rand!(fr, b.i, 83) * 24.0 - 4.0).floor() - (if open < 0.0 { bw } else { 0.0 });

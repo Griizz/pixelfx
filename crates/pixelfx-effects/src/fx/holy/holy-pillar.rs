@@ -14,8 +14,19 @@ pub static EFFECT: Effect = Effect {
         fps: 30.0,
         bg: "ground",
         // palette: GOLD
-        options: r##"{ "palette": ["#3b1d2a", "#7a3a2c", "#c4652e", "#f0a040", "#ffd25e", "#fff0a0", "#fffbe0", "#ffffff"], "shafts": 7, "seed": 3 }"##,
+        options: r##"{ "palette": ["#3b1d2a", "#7a3a2c", "#c4652e", "#f0a040", "#ffd25e", "#fff0a0", "#fffbe0", "#ffffff"], "shafts": 7, "fan": 0.4, "shaft_width": 1, "sun": 15, "sigil": 26, "sparks": 26, "feathers": 6, "motes": 72, "seed": 3 }"##,
         layers: &[Layer::Back, Layer::Base, Layer::Front, Layer::Light],
+        controls: &[
+            Control { key: "shafts", label: "Shafts", group: "Light", help: "Shafts of light in the fan.", kind: ControlKind::Count { min: 3, max: 12 } },
+            Control { key: "fan", label: "Fan spread", group: "Light", help: "How wide the fan of shafts opens, in radians.", kind: ControlKind::Num { min: 0.15, max: 0.42, step: 0.01 } },
+            Control { key: "shaft_width", label: "Shaft width", group: "Light", help: "How thick each shaft is.", kind: ControlKind::Num { min: 0.5, max: 1.4, step: 0.05 } },
+            Control { key: "sun", label: "Sun size", group: "Light", help: "Size of the sun that opens at the top.", kind: ControlKind::Num { min: 8.0, max: 22.0, step: 0.5 } },
+            Control { key: "motes", label: "Dust motes", group: "Light", help: "Dust motes lit where a shaft catches them.", kind: ControlKind::Count { min: 0, max: 150 } },
+            Control { key: "sigil", label: "Sigil radius", group: "Floor", help: "Radius of the sigil burning on the floor.", kind: ControlKind::Num { min: 14.0, max: 40.0, step: 1.0 } },
+            Control { key: "sparks", label: "Impact sparks", group: "Floor", help: "Sparks thrown up where the light lands.", kind: ControlKind::Count { min: 0, max: 60 } },
+            Control { key: "feathers", label: "Feathers", group: "Floor", help: "Feathers drifting down from above.", kind: ControlKind::Count { min: 0, max: 8 } },
+            Control { key: "palette", label: "Palette", group: "Colour", help: "Colours from dark to bright.", kind: ControlKind::Palette },
+        ],
         ..Meta::DEFAULT
     },
     create: Some(create),
@@ -26,7 +37,6 @@ const TOP: f64 = -204.0;
 const PY: f64 = -1.0;
 const SUN: f64 = TOP + 38.0;
 const SY: f64 = 0.24;
-const RX: f64 = 26.0;
 const OPEN: f64 = 0.3;
 const HIT: f64 = 0.66;
 const FOLD: f64 = 2.05;
@@ -66,12 +76,16 @@ struct Pillar {
     hit: bool,
     shut: bool,
     glinted: bool,
+    rx: f64,
+    sun: f64,
+    sparks: usize,
 }
 
 pub fn create(o: &Opts) -> Box<dyn Sim> {
     let c = fit(&o.ramp("palette"), 8);
     let n = js::max(3.0, js::i32(o.num("shafts")) as f64);
     let r = Rng::new(o.num("seed"));
+    let (fan, width) = (o.num("fan"), o.num("shaft_width"));
     let mid = (n - 1.0) / 2.0;
     let wing = vec![c[2], c[3], c[4], c[5], c[6], WHITE];
     let ps = Particles::new(ParticlesOpts { rng: Some(r.clone()), ground: Some(Box::new(|_| 0.0)), sparks: Some(vec![WHITE, c[6], c[5], c[3]]), ..Default::default() });
@@ -81,14 +95,14 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
         .map(|i| {
             let off = i as f64 - mid;
             let far = off.abs() / mid;
-            let th = off * (0.4 / mid) + r.range(-0.02, 0.02);
-            let spread = r.range(0.05, 0.085) * (1.0 - far * 0.25);
+            let th = off * (fan / mid) + r.range(-0.02, 0.02);
+            let spread = r.range(0.05, 0.085) * (1.0 - far * 0.25) * width;
             let b = (1.0 - far * 0.35) * r.range(0.8, 1.0);
             let ph = r.range(0.0, 1.0);
             Shaft { th, spread, b, ph, far }
         })
         .collect();
-    let motes = (0..72)
+    let motes = (0..o.num("motes") as usize)
         .map(|_| {
             let x = r.range(-80.0, 80.0);
             let y = r.range(0.0, 1.0);
@@ -99,7 +113,7 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
             Mote { x, y, v, amp, f, ph }
         })
         .collect();
-    for i in 0..6 {
+    for i in 0..o.num("feathers") as usize {
         let x = r.range(-46.0, 46.0);
         let y = r.range(-150.0, -100.0);
         let vx = r.range(-8.0, 8.0);
@@ -125,7 +139,7 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
             ..Default::default()
         });
     }
-    Box::new(Pillar { c, wing, r, ps, lights, feathers, shafts, motes, t: 0.0, hit: false, shut: false, glinted: false })
+    Box::new(Pillar { c, wing, r, ps, lights, feathers, shafts, motes, t: 0.0, hit: false, shut: false, glinted: false, rx: o.num("sigil"), sun: o.num("sun"), sparks: o.num("sparks") as usize })
 }
 
 // each shaft's angle now
@@ -251,7 +265,7 @@ impl Pillar {
     // the sun
     fn sun(&self, p: &mut Painter) {
         let (c, t) = (&self.c, self.t);
-        let r = 15.0 * ease::out_back_s(seg(t, 0.02, 0.45), 1.8) * (1.0 - ease::in_back_s(seg(t, SHUT, LIFT + 0.1), 1.5));
+        let r = self.sun * ease::out_back_s(seg(t, 0.02, 0.45), 1.8) * (1.0 - ease::in_back_s(seg(t, SHUT, LIFT + 0.1), 1.5));
         if r > 0.5 {
             let spin = t * 0.6;
             p.glow(0.0, SUN, js::min(32.0, r * 3.0), c[4], 0.5);
@@ -279,7 +293,7 @@ impl Pillar {
 
     // the sigil burning on the floor
     fn sigil(&self, p: &mut Painter, back: bool) {
-        let (c, t) = (&self.c, self.t);
+        let (c, t, rx) = (&self.c, self.t, self.rx);
         if t < HIT {
             return;
         }
@@ -313,8 +327,8 @@ impl Pillar {
             }
         };
         let kb = |g: f64| keep(g) && burnt(g);
-        oval(p, 0.0, 0.0, RX, RX * SY, |g: f64| col(g, true), out, Some(&kb));
-        oval(p, 0.0, 0.0, RX * 0.72, RX * 0.72 * SY, |g: f64| col(g, false), out, Some(&kb));
+        oval(p, 0.0, 0.0, rx, rx * SY, |g: f64| col(g, true), out, Some(&kb));
+        oval(p, 0.0, 0.0, rx * 0.72, rx * 0.72 * SY, |g: f64| col(g, false), out, Some(&kb));
         // marks between the rings, turning slowly
         for j in 0..12 {
             let g = t * 0.35 + (j as f64 * TAU) / 12.0;
@@ -322,8 +336,8 @@ impl Pillar {
                 continue;
             }
             let cc = col(g, j % 2 == 0);
-            let r0 = RX * 0.78;
-            let r1 = RX * if j % 3 == 0 { 0.95 } else { 0.88 };
+            let r0 = rx * 0.78;
+            let r1 = rx * if j % 3 == 0 { 0.95 } else { 0.88 };
             if cc != 0 {
                 p.line(js::cos(g) * r0, js::sin(g) * r0 * SY, js::cos(g) * r1, js::sin(g) * r1 * SY, cc, out);
             }
@@ -331,7 +345,7 @@ impl Pillar {
         if !back {
             for i in -2..=2 {
                 let fi = i as f64;
-                p.glow(fi * RX * 0.45, -2.0, 16.0, c[4], (0.34 - fi.abs() * 0.05) * out * (0.5 + 0.5 * heat));
+                p.glow(fi * rx * 0.45, -2.0, 16.0, c[4], (0.34 - fi.abs() * 0.05) * out * (0.5 + 0.5 * heat));
             }
             p.glow(0.0, -1.0, 10.0, WHITE, 0.3 * heat * out);
         }
@@ -357,7 +371,7 @@ impl Sim for Pillar {
             self.hit = true;
             self.lights.add(0.0, -30.0, 64.0, c[5], 0.85, 0.5);
             self.lights.add(0.0, -6.0, 30.0, WHITE, 0.8, 0.12);
-            for _ in 0..26 {
+            for _ in 0..self.sparks {
                 let a = -PI / 2.0 + r.range(-1.2, 1.2);
                 let sp = r.range(70.0, 190.0);
                 let x = r.range(-3.0, 3.0);
@@ -368,7 +382,7 @@ impl Sim for Pillar {
         // while it holds
         if t > HIT && t < SHUT + 0.1 && r.chance(0.35) {
             let g = r.range(0.0, TAU);
-            let rr = RX * if r.chance(0.5) { 1.0 } else { 0.72 };
+            let rr = self.rx * if r.chance(0.5) { 1.0 } else { 0.72 };
             let vx = r.range(-6.0, 6.0);
             let vy = -r.range(12.0, 30.0);
             let life = r.range(0.5, 0.8);

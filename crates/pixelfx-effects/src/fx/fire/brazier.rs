@@ -18,8 +18,30 @@ pub static EFFECT: Effect = Effect {
         options: r##"{
             "palette": ["#4a1712", "#8a1f17", "#c9281f", "#f2561d", "#ff8a2a", "#ffc23d", "#ffe26b", "#fff3a6", "#ffffff"],
             "iron": ["#0b0910", "#1c1924", "#302c3a", "#4c4658", "#78708a"],
+            "height": 32,
+            "spread": 7,
+            "puffs": 8,
+            "licks": 4,
+            "smoke": 14,
+            "embers": 10,
+            "sparks": 60,
+            "glow": 1.4,
+            "wind": 3,
             "seed": 8
         }"##,
+        controls: &[
+            Control { key: "height", label: "Flame height", group: "Flames", help: "How tall the fire stands above the bowl.", kind: ControlKind::Num { min: 12.0, max: 60.0, step: 1.0 } },
+            Control { key: "spread", label: "Flame width", group: "Flames", help: "How wide the fire spreads across the bowl.", kind: ControlKind::Num { min: 3.0, max: 12.0, step: 0.5 } },
+            Control { key: "puffs", label: "Flame puffs", group: "Flames", help: "Burning puffs shed from the flame tips.", kind: ControlKind::Count { min: 0, max: 20 } },
+            Control { key: "licks", label: "Flame licks", group: "Flames", help: "Little tongues torn off the tips.", kind: ControlKind::Count { min: 0, max: 12 } },
+            Control { key: "smoke", label: "Smoke density", group: "Smoke", help: "How much smoke rises off the fire.", kind: ControlKind::Count { min: 0, max: 40 } },
+            Control { key: "wind", label: "Wind", group: "Smoke", help: "Sideways drift of the smoke.", kind: ControlKind::Num { min: -10.0, max: 10.0, step: 0.5 } },
+            Control { key: "embers", label: "Ember density", group: "Sparks", help: "Glowing embers drifting up.", kind: ControlKind::Count { min: 0, max: 30 } },
+            Control { key: "sparks", label: "Spark streams", group: "Sparks", help: "Sparks streaming up in the draught.", kind: ControlKind::Count { min: 0, max: 150 } },
+            Control { key: "glow", label: "Glow strength", group: "Light", help: "Strength of the firelight on the iron and the floor.", kind: ControlKind::Num { min: 0.0, max: 2.5, step: 0.1 } },
+            Control { key: "palette", label: "Fire palette", group: "Colour", help: "Fire colours, dark to bright.", kind: ControlKind::Palette },
+            Control { key: "iron", label: "Iron palette", group: "Colour", help: "Colours of the bowl and tripod, dark to bright.", kind: ControlKind::Palette },
+        ],
         layers: &[Layer::Base, Layer::Front, Layer::Light],
         ..Meta::DEFAULT
     },
@@ -194,27 +216,27 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
         coals(p, &i, &h, t, s);
         bowl(p, &i, &h, fl);
     };
-    let mut bo = BurnOpts::new(&h, D, NL, s, 32.0);
+    let mut bo = BurnOpts::new(&h, D, NL, s, o.num("height"));
     bo.x = 0.0;
     bo.y = RIM;
     bo.lean = 0.1;
-    bo.spread = 7.0;
-    bo.puffs = 8.0;
-    bo.licks = 4.0;
-    bo.smoke = 14.0;
+    bo.spread = o.num("spread");
+    bo.puffs = o.num("puffs");
+    bo.licks = o.num("licks");
+    bo.smoke = o.num("smoke");
     bo.smoke_size = 3.0;
     bo.smoke_life = [1.6, 2.4];
-    bo.embers = 10.0;
+    bo.embers = o.num("embers");
     bo.glow_r = 58.0;
-    bo.glow = 1.4;
-    bo.wind = 3.0;
+    bo.glow = o.num("glow");
+    bo.wind = o.num("wind");
     bo.mid = Some(&mut mid);
     burn(p, t, &TONGUES, bo);
     // sparks streaming up in the draught: fast streaks that slow, wander and cool to embers high above
     looped(
         t,
         D,
-        60,
+        o.num("sparks") as usize,
         s + 600.0,
         |r, _| {
             let side = r.range(-1.0, 1.0);

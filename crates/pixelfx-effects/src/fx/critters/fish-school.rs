@@ -18,8 +18,24 @@ pub static EFFECT: Effect = Effect {
         options: r##"{
             "palette": ["#0a1a2a", "#123552", "#1d5a7e", "#2f8aa8", "#62bccc", "#bfe8e6", "#f4fff8"],
             "stripe": ["#5a1e14", "#d8582a", "#ffa04a"],
+            "beats": 12,
+            "sway": 3,
+            "dart": 8,
+            "bubbles": 9,
+            "caustics": 1,
+            "rays": 1,
             "seed": 1
         }"##,
+        controls: &[
+            Control { key: "beats", label: "Tail beats", group: "Fish", help: "Tail beats per loop; more is a faster wag.", kind: ControlKind::Count { min: 4, max: 24 } },
+            Control { key: "sway", label: "Drift", group: "Fish", help: "How far each fish sways in the current.", kind: ControlKind::Num { min: 0.0, max: 8.0, step: 0.5 } },
+            Control { key: "dart", label: "Dart distance", group: "Fish", help: "How far the one fish darts ahead.", kind: ControlKind::Num { min: 0.0, max: 24.0, step: 1.0 } },
+            Control { key: "bubbles", label: "Bubbles", group: "Water", help: "Bubbles let go from their mouths.", kind: ControlKind::Count { min: 0, max: 30 } },
+            Control { key: "caustics", label: "Caustic light", group: "Water", help: "Strength of the rippling light lines.", kind: ControlKind::Num { min: 0.0, max: 2.5, step: 0.1 } },
+            Control { key: "rays", label: "Light shafts", group: "Water", help: "Strength of the shafts slanting through the water.", kind: ControlKind::Num { min: 0.0, max: 4.0, step: 0.1 } },
+            Control { key: "palette", label: "Fish palette", group: "Colour", help: "Body and water colours, dark to bright.", kind: ControlKind::Palette },
+            Control { key: "stripe", label: "Stripe colours", group: "Colour", help: "Colours of the stripe down each side.", kind: ControlKind::Palette },
+        ],
         ..Meta::DEFAULT
     },
     draw: Some(draw),
@@ -47,11 +63,11 @@ const SCHOOL: [Fish; 7] = [
 
 // one fish, its nose at (0, 0), facing right, its body trailing back to the left
 #[allow(clippy::too_many_arguments)]
-fn fish(g: &mut Grid, c: &[u32], sp: &[u32], s: f64, t: f64, ph: f64, dart: f64) {
+fn fish(g: &mut Grid, c: &[u32], sp: &[u32], s: f64, t: f64, ph: f64, dart: f64, base: f64) {
     g.clear();
     let l = 15.0 * s;
     let h = 8.0 * s;
-    let beats = 12.0 + (if dart > 0.0 { 6.0 } else { 0.0 });
+    let beats = base + (if dart > 0.0 { 6.0 } else { 0.0 });
     let w = (t / D) * TAU * beats + ph * TAU;
     let amp = (1.3 + 1.2 * dart) * s;
     let bend = |u: f64| amp * js::pow(u, 1.8) * js::sin(w - 4.0 * u);
@@ -125,7 +141,7 @@ struct Place {
     dart: f64,
 }
 // where a fish is: holding station in the current, swaying; one darts ahead and drifts back once a loop
-fn place(f: &Fish, i: usize, t: f64) -> Place {
+fn place(f: &Fish, i: usize, t: f64, sway: f64, lunge: f64) -> Place {
     let a = (t / D) * TAU;
     let dt = wrap(t - (i as f64 * 0.71 * D) % D, D);
     let dart = if i == 4 {
@@ -140,14 +156,14 @@ fn place(f: &Fish, i: usize, t: f64) -> Place {
         0.0
     };
     Place {
-        x: f.x + 3.0 * js::sin(a + f.ph * TAU) + 8.0 * dart,
+        x: f.x + sway * js::sin(a + f.ph * TAU) + lunge * dart,
         y: f.y + 1.8 * js::sin(2.0 * a + f.ph * 5.0),
         dart: if i == 4 && dt < 0.6 { 1.0 - dt / 0.6 } else { 0.0 },
     }
 }
 
 // caustics: the light that comes down through rippling water, as bright crossing lines
-fn caustics(p: &mut Painter, c: &[u32], t: f64) {
+fn caustics(p: &mut Painter, c: &[u32], t: f64, k: f64) {
     let a = (t / D) * TAU;
     for yi in -38..38 {
         let y = yi as f64;
@@ -163,9 +179,9 @@ fn caustics(p: &mut Painter, c: &[u32], t: f64) {
             let sh = 0.75 + 0.25 * js::sin(x * 0.05 - y * 0.04 + 2.0 * a);
             let f = js::max(0.0, 1.0 - n1.abs() * 5.0) * fall * sh;
             if f > 0.55 {
-                p.light(x, y, c[4], 0.3);
+                p.light(x, y, c[4], 0.3 * k);
             } else if f > 0.25 {
-                p.light(x, y, c[3], 0.14);
+                p.light(x, y, c[3], 0.14 * k);
             }
         }
     }
@@ -177,10 +193,11 @@ pub fn draw(p: &mut Painter, time: f64, o: &Opts) {
     let c = fit(&o.ramp("palette"), 7);
     let sp = fit(&o.ramp("stripe"), 3);
     let mut g = Grid::new(-28.0, -12.0, 34, 24);
+    let (base, sway, lunge) = (o.num("beats"), o.num("sway"), o.num("dart"));
     // shafts of light slanting down through the water
     for [x0, w, ph] in [[-30.0, 10.0, 0.0], [14.0, 7.0, 2.1], [44.0, 12.0, 4.0]] {
         let sw = js::sin((t / D) * TAU + ph) * 4.0;
-        p.glow_line(x0 + sw - 12.0, -40.0, x0 + sw + 8.0, 40.0, w, c[4], 0.05);
+        p.glow_line(x0 + sw - 12.0, -40.0, x0 + sw + 8.0, 40.0, w, c[4], 0.05 * o.num("rays"));
     }
     // the back row first, dimmed into the water; then the front row
     for back in [true, false] {
@@ -188,8 +205,8 @@ pub fn draw(p: &mut Painter, time: f64, o: &Opts) {
             if f.back != back {
                 continue;
             }
-            let pl = place(f, i, t);
-            fish(&mut g, &c, &sp, f.s, t, f.ph, pl.dart);
+            let pl = place(f, i, t, sway, lunge);
+            fish(&mut g, &c, &sp, f.s, t, f.ph, pl.dart, base);
             if back {
                 g.recolor(|_, _, col, _, _| mix(col, c[1], 0.42));
             }
@@ -197,9 +214,9 @@ pub fn draw(p: &mut Painter, time: f64, o: &Opts) {
         }
     }
     // bubbles let go from their mouths now and then
-    cycle(t, D, 9, seed * 13.0 + 1.0, |r: &Rng| r.range(1.6, 2.6), |age, l, r, i| {
+    cycle(t, D, o.num("bubbles") as usize, seed * 13.0 + 1.0, |r: &Rng| r.range(1.6, 2.6), |age, l, r, i| {
         let f = &SCHOOL[i % SCHOOL.len()];
-        let pl = place(f, i % SCHOOL.len(), wrap(t - age, D));
+        let pl = place(f, i % SCHOOL.len(), wrap(t - age, D), sway, lunge);
         let rad = r.range(0.6, 1.6) * f.s;
         let ph = r.next() * TAU;
         let x = pl.x + 1.0 + js::sin(age * (4.0 + 2.0 / rad) + ph) * (0.5 + rad * 0.7);
@@ -209,7 +226,7 @@ pub fn draw(p: &mut Painter, time: f64, o: &Opts) {
         }
         bubble(p, x, y, rad, [c[6], c[5], c[4], c[3]], js::min_n(&[1.0, age * 4.0, (l - age) * 3.0, (y + 38.0) / 4.0]), 0.0);
     });
-    caustics(p, &c, t);
+    caustics(p, &c, t, o.num("caustics"));
     p.glow(0.0, -8.0, 74.0, c[2], 0.2);
     p.glow(-6.0, -18.0, 40.0, c[3], 0.1);
 }

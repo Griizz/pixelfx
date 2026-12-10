@@ -3,6 +3,7 @@
 // open-source falling leaves (https://www.spritefusion.com/pixel-art-vfx/falling-leaves), MIT License,
 // Copyright (c) 2026 Hugo Duprez.
 use super::lib_::{clip, rows, trips, Clip};
+use pixelfx::core::fx::Step;
 use pixelfx::core::*;
 
 pub static EFFECT: Effect = Effect {
@@ -20,9 +21,28 @@ pub static EFFECT: Effect = Effect {
             "palette": ["#4a1d0c", "#8a3a14", "#c8621e", "#f0982e", "#ffcf72", "#fff0c4"],
             "reds": ["#40101a", "#7c1c22", "#b8302a", "#e85a3c", "#ff9a72", "#ffd8c4"],
             "golds": ["#3e300c", "#7a5c14", "#b8901e", "#e8c23a", "#fff09a", "#fffbe0"],
+            "leaves": 62,
+            "litter": 64,
+            "size": 1,
+            "swing": 1,
+            "breeze": 1,
+            "dusk": 1,
             "seed": 8
         }"##,
         layers: &[Layer::Back, Layer::Base, Layer::Front, Layer::Light],
+        layers_fn: Some(layers),
+        steps: &[("size", Step::Num(0.05)), ("swing", Step::Num(0.05)), ("breeze", Step::Num(0.05)), ("dusk", Step::Num(0.05))],
+        controls: &[
+            Control { key: "leaves", label: "Falling leaves", group: "Leaves", help: "How many leaves are in the air.", kind: ControlKind::Count { min: 0, max: 160 } },
+            Control { key: "size", label: "Leaf size", group: "Leaves", help: "How big each leaf is.", kind: ControlKind::Num { min: 0.5, max: 2.0, step: 0.05 } },
+            Control { key: "swing", label: "Swing", group: "Leaves", help: "How wide the leaves swing from side to side.", kind: ControlKind::Num { min: 0.0, max: 2.0, step: 0.05 } },
+            Control { key: "litter", label: "Leaf litter", group: "Ground", help: "Fallen leaves lying on the ground.", kind: ControlKind::Count { min: 0, max: 160 } },
+            Control { key: "breeze", label: "Gust", group: "Wind", help: "How hard the gust pushes the leaves sideways.", kind: ControlKind::Num { min: 0.0, max: 2.0, step: 0.05 } },
+            Control { key: "dusk", label: "Dusk haze", group: "Sky", help: "How strongly the warm dusk haze tints the sky.", kind: ControlKind::Num { min: 0.0, max: 2.0, step: 0.05 } },
+            Control { key: "palette", label: "Orange leaves", group: "Colour", help: "Ramp of the orange leaves.", kind: ControlKind::Palette },
+            Control { key: "reds", label: "Red leaves", group: "Colour", help: "Ramp of the red leaves.", kind: ControlKind::Palette },
+            Control { key: "golds", label: "Gold leaves", group: "Colour", help: "Ramp of the golden leaves.", kind: ControlKind::Palette },
+        ],
         ..Meta::DEFAULT
     },
     draw: Some(draw),
@@ -32,8 +52,8 @@ pub static EFFECT: Effect = Effect {
 
 const D: f64 = 10.0;
 const FLOOR: f64 = 1.0;
-fn gust(t: f64) -> f64 {
-    16.0 * js::sin((TAU * t) / D - 1.2) + 5.0 * js::sin((TAU * 3.0 * t) / D)
+fn gust(t: f64, br: f64) -> f64 {
+    16.0 * br * js::sin((TAU * t) / D - 1.2) + 5.0 * br * js::sin((TAU * 3.0 * t) / D)
 }
 // ∫|cos| from the start of a swing: speeds up through the bottom of each arc, so the drop does too
 fn hc(th: f64) -> f64 {
@@ -77,6 +97,7 @@ pub fn draw_back(p: &mut Painter, t: f64, o: &Opts) {
     let s = o.num("seed");
     let r3 = ramps(o);
     let c = &r3[0];
+    let dusk = o.num("dusk");
     // a faint dusk haze, warmer low down, that keeps the sky's stars out of the leaves' way
     let top = hex("#0e0a12");
     let low = mix(hex("#140c14"), c[0], 0.3);
@@ -85,23 +106,24 @@ pub fn draw_back(p: &mut Painter, t: f64, o: &Opts) {
         let k = (y + 170.0) / 180.0;
         let cc = mix(top, low, k * k);
         r.c.fill(cc);
-        r.a.fill((0.32 + 0.1 * k) as f32);
+        r.a.fill(((0.32 + 0.1 * k) * dusk) as f32);
         r.b.fill(1);
     });
     let mut q = clip(p, &EFFECT.meta);
     q.p.on(Layer::Back);
-    litter(&mut q, s, &r3);
+    litter(&mut q, s, &r3, o.num("litter") as usize);
     q.p.on(Layer::Base);
-    leaves(&mut q, t, s, &r3, false);
+    leaves(&mut q, t, s, &r3, false, o);
 }
 
 pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
     let mut q = clip(p, &EFFECT.meta);
-    leaves(&mut q, t, o.num("seed"), &ramps(o), true);
+    leaves(&mut q, t, o.num("seed"), &ramps(o), true, o);
 }
 
-fn leaves(q: &mut Clip, t: f64, s: f64, r3: &[Vec<u32>; 3], front: bool) {
-    trips(t, D, 62, s * 19.0, 2.0, 3.0, |u, k, m, i| {
+fn leaves(q: &mut Clip, t: f64, s: f64, r3: &[Vec<u32>; 3], front: bool, o: &Opts) {
+    let (br, sz, sw) = (o.num("breeze"), o.num("size"), o.num("swing"));
+    trips(t, D, o.num("leaves") as usize, s * 19.0, 2.0, 3.0, |u, k, m, i| {
         let j = wrap(k, m);
         let r = |n: f64| rand!(s * 19.0, i, j, n);
         let near = r(1.0) < 0.35;
@@ -115,15 +137,15 @@ fn leaves(q: &mut Clip, t: f64, s: f64, r3: &[Vec<u32>; 3], front: bool) {
         let rest = u * dur - tf;
         let w = 1.7 + r(2.0) * 1.2;
         let ph0 = r(3.0) * TAU;
-        let amp = (if near { 14.0 } else { 8.0 }) + r(4.0) * 10.0;
+        let amp = ((if near { 14.0 } else { 8.0 }) + r(4.0) * 10.0) * sw;
         let x0 = -180.0 + r(5.0) * 340.0;
         let y0 = -186.0;
         // the drop speed that lands it on the floor just as its time in the air runs out
         let path = |aa: f64| 0.45 * aa + (0.9 * (hc(w * aa + ph0) - hc(ph0))) / w;
         let vy = (FLOOR - y0) / path(tf);
         let born = t - u * dur;
-        let x_at = |aa: f64| x0 + 7.0 * aa + js::sin(w * aa + ph0) * amp + (gust(born + aa) - gust(born)) * (if near { 1.0 } else { 0.7 });
-        let size = (if near { 5.8 } else { 4.2 }) + r(6.0) * 1.6;
+        let x_at = |aa: f64| x0 + 7.0 * aa + js::sin(w * aa + ph0) * amp + (gust(born + aa, br) - gust(born, br)) * (if near { 1.0 } else { 0.7 });
+        let size = ((if near { 5.8 } else { 4.2 }) + r(6.0) * 1.6) * sz;
         let shape = (r(7.0) * 3.0).floor() as usize;
         let col = &r3[(r(8.0) * 3.0).floor() as usize];
         if rest > 0.0 {
@@ -229,9 +251,9 @@ fn leaf(q: &mut Clip, x: f64, y: f64, size: f64, ang: f64, flip: f64, shape: usi
 
 // fallen leaves lying in a band along the floor, overlapping. They never move (JS shades them once per seed and
 // palette into a recording and replays it: recomputed here with the recorder's own loop)
-fn litter(q: &mut Clip, s: f64, r3: &[Vec<u32>; 3]) {
+fn litter(q: &mut Clip, s: f64, r3: &[Vec<u32>; 3], n: usize) {
     let mut px: Vec<(f64, f64, u32, f64)> = Vec::new();
-    for i in 0..64 {
+    for i in 0..n {
         let x = -164.0 + rand!(s, i, 91) * 328.0;
         let y = FLOOR - 2.0 + (rand!(s, i, 92) * 4.0).floor() * 2.0;
         let col = &r3[(rand!(s, i, 93) * 3.0).floor() as usize];
@@ -265,5 +287,19 @@ fn litter(q: &mut Clip, s: f64, r3: &[Vec<u32>; 3]) {
     }
     for (x, y, cc, a) in px {
         q.dot(x, y, cc, a);
+    }
+}
+
+// the air leaves draw on Base and Light, the litter on Back, the dusk haze on Front
+fn layers(o: &Opts) -> &'static [Layer] {
+    match (o.num("leaves") > 0.0, o.num("litter") > 0.0, o.num("dusk") > 0.0) {
+        (true, true, true) => &[Layer::Back, Layer::Base, Layer::Front, Layer::Light],
+        (true, true, false) => &[Layer::Back, Layer::Base, Layer::Light],
+        (true, false, true) => &[Layer::Base, Layer::Front, Layer::Light],
+        (true, false, false) => &[Layer::Base, Layer::Light],
+        (false, true, true) => &[Layer::Back, Layer::Front],
+        (false, true, false) => &[Layer::Back],
+        (false, false, true) => &[Layer::Front],
+        (false, false, false) => &[],
     }
 }

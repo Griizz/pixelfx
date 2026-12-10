@@ -2,6 +2,7 @@
 // throw droplets, mist low on the ground) is adapted from Sprite Fusion's open-source rain
 // (https://www.spritefusion.com/pixel-art-vfx/rain), MIT License, Copyright (c) 2026 Hugo Duprez.
 use super::lib_::{bayer, clip, crown, field, pass, sample, trips, Clip, SplashCol};
+use pixelfx::core::fx::Step;
 use pixelfx::core::*;
 
 pub static EFFECT: Effect = Effect {
@@ -18,9 +19,26 @@ pub static EFFECT: Effect = Effect {
         options: r##"{
             "palette": ["#0e1322", "#1a2440", "#283a5e", "#3a5482", "#5674a8", "#84a6d6", "#c0dcf8", "#f2f8ff"],
             "density": 1,
+            "near": 42,
+            "length": 1,
+            "slant": -0.2,
+            "puddles": 5,
+            "mist": 1,
+            "haze": 1,
             "seed": 4
         }"##,
         layers: &[Layer::Back, Layer::Base, Layer::Front, Layer::Light],
+        steps: &[("density", Step::Num(0.05)), ("length", Step::Num(0.05)), ("slant", Step::Num(0.02)), ("mist", Step::Num(0.05)), ("haze", Step::Num(0.05))],
+        controls: &[
+            Control { key: "density", label: "Rain density", group: "Rain", help: "How many drops fall at every depth.", kind: ControlKind::Num { min: 0.1, max: 2.5, step: 0.05 } },
+            Control { key: "near", label: "Near drops", group: "Rain", help: "Long bright drops that splash close up.", kind: ControlKind::Count { min: 0, max: 120 } },
+            Control { key: "length", label: "Streak length", group: "Rain", help: "How long the streaks of the nearer drops are.", kind: ControlKind::Num { min: 0.4, max: 2.0, step: 0.05 } },
+            Control { key: "slant", label: "Wind slant", group: "Wind", help: "How far the wind blows the rain: negative to the left, positive to the right.", kind: ControlKind::Num { min: -0.5, max: 0.5, step: 0.02 } },
+            Control { key: "puddles", label: "Puddles", group: "Ground", help: "Puddles on the wet floor that drops ring.", kind: ControlKind::Count { min: 0, max: 10 } },
+            Control { key: "mist", label: "Ground mist", group: "Ground", help: "Low mist drifting over the wet floor.", kind: ControlKind::Num { min: 0.0, max: 2.0, step: 0.05 } },
+            Control { key: "haze", label: "Overcast haze", group: "Sky", help: "How thick the grey haze hanging in the sky is.", kind: ControlKind::Num { min: 0.0, max: 1.6, step: 0.05 } },
+            Control { key: "palette", label: "Colours", group: "Colour", help: "Ramp of the rain and the night, dark to bright.", kind: ControlKind::Palette },
+        ],
         ..Meta::DEFAULT
     },
     draw: Some(draw),
@@ -30,11 +48,11 @@ pub static EFFECT: Effect = Effect {
 
 const D: f64 = 8.0;
 const SLANT: f64 = -0.2;
-fn ux() -> f64 {
-    SLANT / js::hypot(SLANT, 1.0)
+fn ux(slant: f64) -> f64 {
+    slant / js::hypot(slant, 1.0)
 }
-fn uy() -> f64 {
-    1.0 / js::hypot(SLANT, 1.0)
+fn uy(slant: f64) -> f64 {
+    1.0 / js::hypot(slant, 1.0)
 }
 // the depths, far to near: how many, falls a loop (speed), streak length, colors (tail, body, head), where
 // they end (in the air, or on the floor at depth z), how big their splash
@@ -62,10 +80,10 @@ struct Pool {
     x1: f64,
     y: f64,
 }
-fn pools(s: f64) -> Vec<Pool> {
-    (0..5)
+fn pools(s: f64, n: usize) -> Vec<Pool> {
+    (0..n)
         .map(|i| {
-            let x = -150.0 + i as f64 * 66.0 + rand!(s, i, 61) * 30.0;
+            let x = -150.0 + i as f64 * (330.0 / n as f64) + rand!(s, i, 61) * 30.0;
             let w = 16.0 + rand!(s, i, 63) * 26.0;
             Pool { x0: x, x1: x + w, y: 3.0 + (rand!(s, i, 62) * 3.0).floor() }
         })
@@ -79,13 +97,14 @@ pub fn draw_back(p: &mut Painter, t: f64, o: &Opts) {
     let t = js::round(t * 3e4) / 3e4;
     let s = o.num("seed");
     let c = fit(&o.ramp("palette"), 8);
-    let pp = pools(s);
+    let pp = pools(s, o.num("puddles") as usize);
     // an overcast haze, thicker toward the ground, that hides the stars
     let haze = mix(c[0], c[1], 0.6);
+    let hz = o.num("haze");
     p.on(Layer::Front);
     pass(p, &EFFECT.meta, -170.0, -0.5, |_x, y, out| {
         out.c = haze;
-        out.a = 0.3 + 0.26 * smooth(-170.0, 0.0, y);
+        out.a = (0.3 + 0.26 * smooth(-170.0, 0.0, y)) * hz;
         out.b = true;
     });
     {
@@ -94,11 +113,11 @@ pub fn draw_back(p: &mut Painter, t: f64, o: &Opts) {
         floor(&mut q, t, s, &c, &pp);
         q.p.on(Layer::Base);
         for l in 0..3 {
-            layer(&mut q, t, s, &c, &pp, l, o.num("density"));
+            layer(&mut q, t, s, &c, &pp, l, o);
         }
     }
     p.on(Layer::Front);
-    mist(p, t, s, &c);
+    mist(p, t, s, &c, o.num("mist"));
 }
 
 pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
@@ -106,21 +125,22 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
     let mut q = clip(p, &EFFECT.meta);
     let s = o.num("seed");
     let c = fit(&o.ramp("palette"), 8);
-    let pp = pools(s);
-    layer(&mut q, t, s, &c, &pp, 3, o.num("density"));
+    let pp = pools(s, o.num("puddles") as usize);
+    layer(&mut q, t, s, &c, &pp, 3, o);
 }
 
 // one depth of rain: each slot falls a whole number of times a loop, somewhere new each time
 #[allow(clippy::too_many_arguments)]
-fn layer(q: &mut Clip, t: f64, s: f64, c: &[u32], pp: &[Pool], l: usize, density: f64) {
+fn layer(q: &mut Clip, t: f64, s: f64, c: &[u32], pp: &[Pool], l: usize, o: &Opts) {
+    let (density, slant, lg) = (o.num("density"), o.num("slant"), o.num("length"));
     let ly = &LAYERS[l];
     let sd = s * 11.0 + l as f64;
     let [c0, c1, c2] = ly.col.map(|i| c[i]);
-    let len = ly.len;
-    let n = js::round(ly.n * density);
+    let len = ly.len * (if l >= 2 { lg } else { 1.0 });
+    let n = js::round((if l == 3 { o.num("near") } else { ly.n }) * density);
     let g = field(s + 21.0, 256, 128, &[4, 8, 16]);
     let sweep = (256.0 * t) / D;
-    let (ux, uy) = (ux(), uy());
+    let (ux, uy) = (ux(slant), uy(slant));
     trips(t, D, n as usize, sd, ly.m[0], ly.m[1], |u, k, m, i| {
         let j = wrap(k, m);
         // gusts: sheets of heavier and lighter rain sweep across with the wind
@@ -133,10 +153,10 @@ fn layer(q: &mut Clip, t: f64, s: f64, c: &[u32], pp: &[Pool], l: usize, density
         };
         let y0 = -172.0 - len;
         let y = y0 + (end - y0) * u;
-        let x = -166.0 + rand!(sd, i, j, 2) * 332.0 - (end - y) * SLANT;
+        let x = -166.0 + rand!(sd, i, j, 2) * 332.0 - (end - y) * slant + (slant - SLANT) * 86.0;
         // far drops thin out before they end; near ones are whole
         let a = if ly.z.is_some() { 1.0 } else { js::min(1.0, (1.0 - u) * 5.0) };
-        if len <= 2.0 {
+        if ly.len <= 2.0 {
             q.dot(x, y, c2, a);
             q.dot(x - ux, y - uy, c1, a * 0.8);
         } else {
@@ -236,7 +256,7 @@ fn floor(q: &mut Clip, t: f64, _s: f64, c: &[u32], pp: &[Pool]) {
 }
 
 // mist kicked up by the rain, drifting low along the ground: soft bands with lit crests
-fn mist(p: &mut Painter, t: f64, s: f64, c: &[u32]) {
+fn mist(p: &mut Painter, t: f64, s: f64, c: &[u32], amt: f64) {
     let mm = field(s + 9.0, 256, 128, &[4, 8, 16, 32]);
     let drift = (256.0 * t) / D;
     let crest = mix(c[4], c[5], 0.5);
@@ -253,10 +273,10 @@ fn mist(p: &mut Painter, t: f64, s: f64, c: &[u32]) {
         out.b = true;
         if d > 0.46 + th && dens(x, y - 1.0) < 0.43 {
             out.c = crest;
-            out.a = 0.5;
+            out.a = 0.5 * amt;
         } else {
             out.c = if d > 0.58 + th { c[4] } else { c[3] };
-            out.a = clamp((d - 0.28) * 1.6, 0.0, 1.0) * 0.5;
+            out.a = clamp((d - 0.28) * 1.6, 0.0, 1.0) * 0.5 * amt;
         }
         out.l = c[4];
         out.k = (d - 0.3) * 0.1;

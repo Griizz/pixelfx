@@ -22,9 +22,30 @@ pub static EFFECT: Effect = Effect {
             "palette": ["#100e12", "#1e1a22", "#302a36", "#463e4c", "#5e5464", "#7c7080", "#a0949e", "#cec4c8"],
             "sparks": ["#fff3a6", "#ffe26b", "#ff8a2a", "#f2561d"],
             "size": 11,
+            "throw_speed": 220,
+            "throw_lift": 170,
+            "chunks": 9,
+            "pebbles": 14,
+            "gravel": 60,
+            "spark_count": 12,
+            "dust": 14,
+            "cloud": 6,
             "seed": 11
         }"##,
         layers: &[Layer::Back, Layer::Base, Layer::Front, Layer::Light],
+        controls: &[
+            Control { key: "size", label: "Boulder radius", group: "Boulder", help: "Radius of the boulder in pixels.", kind: ControlKind::Num { min: 6.0, max: 18.0, step: 1.0 } },
+            Control { key: "throw_speed", label: "Throw speed", group: "Boulder", help: "Sideways speed; faster lands it further away.", kind: ControlKind::Num { min: 120.0, max: 300.0, step: 5.0 } },
+            Control { key: "throw_lift", label: "Throw lift", group: "Boulder", help: "How steeply the boulder arcs up before it falls.", kind: ControlKind::Num { min: 100.0, max: 240.0, step: 5.0 } },
+            Control { key: "chunks", label: "Big chunks", group: "Debris", help: "Big chunks the boulder bursts into.", kind: ControlKind::Count { min: 0, max: 24 } },
+            Control { key: "pebbles", label: "Small chunks", group: "Debris", help: "Smaller tumbling pieces.", kind: ControlKind::Count { min: 0, max: 40 } },
+            Control { key: "gravel", label: "Gravel", group: "Debris", help: "Grit thrown up by the hit.", kind: ControlKind::Count { min: 0, max: 120 } },
+            Control { key: "spark_count", label: "Sparks", group: "Debris", help: "Sparks struck off the stone.", kind: ControlKind::Count { min: 0, max: 30 } },
+            Control { key: "dust", label: "Floor dust", group: "Dust", help: "Puffs of dust rolling out along the floor.", kind: ControlKind::Count { min: 0, max: 30 } },
+            Control { key: "cloud", label: "Dust cloud", group: "Dust", help: "Puffs of dust climbing off the hit.", kind: ControlKind::Count { min: 0, max: 16 } },
+            Control { key: "palette", label: "Stone colours", group: "Colour", help: "Ramp of the stone and dust, dark to bright.", kind: ControlKind::Palette },
+            Control { key: "sparks", label: "Spark colours", group: "Colour", help: "Ramp of the sparks.", kind: ControlKind::Palette },
+        ],
         ..Meta::DEFAULT
     },
     create: Some(create),
@@ -33,8 +54,6 @@ pub static EFFECT: Effect = Effect {
 
 const X0: f64 = 6.0;
 const Y0: f64 = -26.0;
-const VX: f64 = 220.0;
-const VY: f64 = -170.0;
 const G: f64 = 860.0;
 
 // the boulder's own surface, turning with it: a few shallow pits, a mossy rim along one side
@@ -73,6 +92,14 @@ struct Boulder {
     t: f64,
     hit: bool,
     thrown: bool,
+    vx: f64,
+    vy: f64,
+    n_chunks: usize,
+    n_pebbles: usize,
+    n_gravel: usize,
+    n_sparks: usize,
+    n_dust: usize,
+    n_cloud: usize,
 }
 
 pub fn create(o: &Opts) -> Box<dyn Sim> {
@@ -86,13 +113,15 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
     let bits = Bits::new(BitsOpts { ground: Some(Box::new(|_| 0.0)) });
     let lights = Lights::new();
     let shape = stone_shape(&r, Some(8.0));
-    let t_hit = (-VY + (VY * VY - 2.0 * G * (Y0 + rad * 0.8)).sqrt()) / G;
-    let x_hit = X0 + VX * t_hit;
-    Box::new(Boulder { s, r, rad, dust, dust2, mossc, ps, bits, extra: Vec::new(), lights, shape, t_hit, x_hit, t: 0.0, hit: false, thrown: false })
+    let (vx, vy) = (o.num("throw_speed"), -o.num("throw_lift"));
+    let t_hit = (-vy + (vy * vy - 2.0 * G * (Y0 + rad * 0.8)).sqrt()) / G;
+    let x_hit = X0 + vx * t_hit;
+    let n = |k: &str| o.num(k) as usize;
+    Box::new(Boulder { s, r, rad, dust, dust2, mossc, ps, bits, extra: Vec::new(), lights, shape, t_hit, x_hit, t: 0.0, hit: false, thrown: false, vx, vy, n_chunks: n("chunks"), n_pebbles: n("pebbles"), n_gravel: n("gravel"), n_sparks: n("spark_count"), n_dust: n("dust"), n_cloud: n("cloud") })
 }
 
-fn at(tt: f64) -> [f64; 2] {
-    [X0 + VX * tt, Y0 + VY * tt + 0.5 * G * tt * tt]
+fn at(vx: f64, vy: f64, tt: f64) -> [f64; 2] {
+    [X0 + vx * tt, Y0 + vy * tt + 0.5 * G * tt * tt]
 }
 
 impl Boulder {
@@ -126,7 +155,7 @@ impl Sim for Boulder {
         }
         if t < self.t_hit {
             // it sheds dust and the odd pebble as it flies
-            let [x, y] = at(t);
+            let [x, y] = at(self.vx, self.vy, t);
             if r.chance(0.5 * f) {
                 let px = x - r.range(2.0, 6.0);
                 let py = y + r.range(-4.0, 4.0);
@@ -143,7 +172,7 @@ impl Sim for Boulder {
                 let life = r.range(0.6, 0.9);
                 let col = r.pick(&[s[5], s[4]]);
                 let size = if r.chance(0.3) { 2.0 } else { 1.0 };
-                self.ps.spawn(P::GRIT, px, py, VX * 0.3, vy, life, col, size, 0.0, 0);
+                self.ps.spawn(P::GRIT, px, py, self.vx * 0.3, vy, life, col, size, 0.0, 0);
             }
         }
         if !self.hit && t >= self.t_hit {
@@ -153,7 +182,7 @@ impl Sim for Boulder {
             self.lights.add(x, y, 36.0, WHITE, 0.75, 0.1);
             self.lights.add(x, y, 60.0, hex("#ffb060"), 0.45, 0.5);
             // big chunks of the boulder, thrown up and on, spinning
-            for _ in 0..9 {
+            for _ in 0..self.n_chunks {
                 let a = -PI / 2.0 + r.range(-1.2, 1.1);
                 let sp = r.range(100.0, 240.0);
                 let b = Bit {
@@ -173,7 +202,7 @@ impl Sim for Boulder {
                 };
                 self.rock(b);
             }
-            for _ in 0..14 {
+            for _ in 0..self.n_pebbles {
                 let a = -PI / 2.0 + r.range(-1.4, 1.4);
                 let sp = r.range(120.0, 280.0);
                 let b = Bit {
@@ -193,7 +222,7 @@ impl Sim for Boulder {
                 };
                 self.rock(b);
             }
-            for _ in 0..60 {
+            for _ in 0..self.n_gravel {
                 let u = r.range(-1.0, 1.0);
                 let a = -PI / 2.0 + u * 1.1;
                 let sp = r.range(80.0, 300.0) * (1.0 - 0.3 * u.abs());
@@ -202,14 +231,14 @@ impl Sim for Boulder {
                 let size = if r.chance(0.4) { 2.0 } else { 1.0 };
                 self.ps.spawn(P::GRIT, x + u * 6.0, -1.0, js::cos(a) * sp + 30.0, js::sin(a) * sp, life, col, size, 0.0, 0);
             }
-            for _ in 0..12 {
+            for _ in 0..self.n_sparks {
                 let a = -PI / 2.0 + r.range(-1.3, 1.3);
                 let sp = r.range(150.0, 380.0);
                 let life = r.range(0.15, 0.4);
                 self.ps.spawn(P::SPARK, x, y, js::cos(a) * sp + 40.0, js::sin(a) * sp, life, WHITE, 1.0, 0.0, 0);
             }
             // dust rolling out both ways along the floor, and a cloud climbing off the hit
-            for _ in 0..14 {
+            for _ in 0..self.n_dust {
                 let sd = r.sign();
                 let px = x + sd * r.range(2.0, 10.0);
                 let py = -r.range(1.0, 5.0);
@@ -221,7 +250,7 @@ impl Sim for Boulder {
                 let delay = r.range(0.0, 0.05);
                 self.ps.spawn(P::SMOKE, px, py, vx, vy, life, col, size, delay, PF::BIG);
             }
-            for _ in 0..6 {
+            for _ in 0..self.n_cloud {
                 let px = x + r.range(-6.0, 6.0);
                 let py = -r.range(4.0, 14.0);
                 let vx = r.range(-15.0, 25.0);
@@ -299,10 +328,10 @@ impl Sim for Boulder {
     fn draw(&mut self, p: &mut Painter, _t: f64, _o: &Opts) {
         let (s, t, x_hit, t_hit, rad) = (&self.s, self.t, self.x_hit, self.t_hit, self.rad);
         if t < t_hit {
-            let [x, y] = at(t);
-            let sp = js::hypot(VX, VY + G * t);
-            let ux = VX / sp;
-            let uy = (VY + G * t) / sp;
+            let [x, y] = at(self.vx, self.vy, t);
+            let sp = js::hypot(self.vx, self.vy + G * t);
+            let ux = self.vx / sp;
+            let uy = (self.vy + G * t) / sp;
             // speed lines trailing it
             for i in 0..4 {
                 let off = (i as f64 - 1.5) * rad * 0.55;

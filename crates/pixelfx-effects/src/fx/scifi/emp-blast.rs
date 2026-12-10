@@ -2,6 +2,7 @@
 // Sprite Fusion's open-source lightning impact (https://www.spritefusion.com/pixel-art-vfx/lightning),
 // MIT License, Copyright (c) 2026 Hugo Duprez.
 use super::lib_::stroke_arc;
+use pixelfx::core::fx::Step;
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -22,9 +23,25 @@ pub static EFFECT: Effect = Effect {
             "palette": ["#0d0820", "#1c1658", "#2d2aa0", "#3f55e8", "#5a8eff", "#9cc4ff", "#dceaff", "#ffffff"],
             "fringe": "#ff5ad8",
             "radius": 56,
+            "tears": 2,
+            "bolts": 7,
+            "sparks": 60,
+            "arcs": 1,
+            "dead": 70,
             "seed": 33
         }"##,
         layers: &[Layer::Back, Layer::Base, Layer::Front, Layer::Light],
+        steps: &[("arcs", Step::Num(0.1))],
+        controls: &[
+            Control { key: "radius", label: "Radius", group: "Bubble", help: "How far the bubble swells.", kind: ControlKind::Num { min: 24.0, max: 60.0, step: 1.0 } },
+            Control { key: "tears", label: "Scanline tears", group: "Bubble", help: "Rows torn sideways across the bubble each frame.", kind: ControlKind::Count { min: 0, max: 8 } },
+            Control { key: "arcs", label: "Skin arcs", group: "Arcs", help: "How often arcs crawl over the bubble's skin.", kind: ControlKind::Num { min: 0.2, max: 3.0, step: 0.1 } },
+            Control { key: "bolts", label: "Discharge bolts", group: "Pop", help: "Thick arcs in the star that bursts from the pop.", kind: ControlKind::Count { min: 2, max: 14 } },
+            Control { key: "sparks", label: "Pop sparks", group: "Pop", help: "Sparks thrown out by the pop.", kind: ControlKind::Count { min: 0, max: 160 } },
+            Control { key: "dead", label: "Dead pixels", group: "Short-out", help: "Pixels that fall away when the bubble shorts out.", kind: ControlKind::Count { min: 0, max: 200 } },
+            Control { key: "palette", label: "Colours", group: "Colour", help: "Ramp of the charge, dark to white.", kind: ControlKind::Palette },
+            Control { key: "fringe", label: "Fringe colour", group: "Colour", help: "Colour of the split edge round the bubble.", kind: ControlKind::Color },
+        ],
         ..Meta::DEFAULT
     },
     create: Some(create),
@@ -69,6 +86,11 @@ struct Emp {
     next_arc: f64,
     star: Vec<Vec<[f64; 2]>>,
     star_at: f64,
+    tears: f64,
+    bolts: usize,
+    sparks: usize,
+    arc_rate: f64,
+    n_dead: usize,
 }
 
 pub fn create(o: &Opts) -> Box<dyn Sim> {
@@ -97,6 +119,11 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
         next_arc: 0.0,
         star: Vec::new(),
         star_at: -1.0,
+        tears: o.num("tears"),
+        bolts: o.num("bolts") as usize,
+        sparks: o.num("sparks") as usize,
+        arc_rate: o.num("arcs"),
+        n_dead: o.num("dead") as usize,
     })
 }
 
@@ -151,7 +178,7 @@ impl Emp {
         // the tears: a few rows this frame shifted sideways and burning bright (a Map: a later row replaces an earlier)
         let mut tears: Vec<(f64, f64)> = Vec::new();
         let mut i = 0.0;
-        while i < 2.0 + if t > STROBE { 4.0 } else { 0.0 } {
+        while i < self.tears + if t > STROBE { 4.0 } else { 0.0 } {
             let key = (-rand!(seed, slot, i) * r).floor();
             let val = (if rand!(seed, slot, i, 1) < 0.5 { -1.0 } else { 1.0 }) * (2.0 + (rand!(seed, slot, i, 2) * 4.0).floor());
             if let Some(e) = tears.iter_mut().find(|e| e.0 == key) {
@@ -265,9 +292,9 @@ impl Sim for Emp {
             self.star_at = sf;
             let len = if sa < 0.05 { ease::out_back_s(sa / 0.05, 2.0) } else { 1.0 - (sa - 0.05) / 0.26 };
             self.star.clear();
-            for i in 0..7 {
+            for i in 0..self.bolts {
                 let fi = i as f64;
-                let a = -PI + (fi / 6.0) * PI + rand!(seed, fi, 3) * 0.3 - 0.15 + r.range(-0.1, 0.1);
+                let a = -PI + (fi / (self.bolts as f64 - 1.0)) * PI + rand!(seed, fi, 3) * 0.3 - 0.15 + r.range(-0.1, 0.1);
                 let l = (20.0 + 16.0 * rand!(seed, fi, 5)) * js::max(0.15, len);
                 self.star.push(bolt(r, 0.0, -7.0, js::cos(a) * l, js::min(-1.0, -7.0 + js::sin(a) * l), 0.28, 4.0));
             }
@@ -286,7 +313,7 @@ impl Sim for Emp {
             }
             self.lights.add(0.0, -20.0, 72.0, c[4], 0.9, 0.5);
             self.lights.add(0.0, -7.0, 30.0, WHITE, 0.9, 0.12);
-            for _ in 0..60 {
+            for _ in 0..self.sparks {
                 let a = r.range(-PI, 0.0);
                 let sp = r.range(90.0, 220.0);
                 let life = r.range(0.2, 0.6);
@@ -304,7 +331,7 @@ impl Sim for Emp {
         }
         // arcs crawl over the bubble's skin, faster as it fails
         if self.popped && !self.broke && t >= self.next_arc {
-            self.next_arc = t + if t > STROBE { r.range(0.02, 0.05) } else { r.range(0.05, 0.11) };
+            self.next_arc = t + (if t > STROBE { r.range(0.02, 0.05) } else { r.range(0.05, 0.11) }) / self.arc_rate;
             let rad = self.radius();
             let a0 = r.range(0.1, PI - 0.1);
             let a1 = a0 + r.sign() * r.range(0.25, 0.6);
@@ -324,7 +351,7 @@ impl Sim for Emp {
             // it shorts out: the skin bursts into dead pixels, a last crackle, the charge smokes
             let rad = self.radius();
             self.lights.add(0.0, -rad * 0.4, rad * 1.3, c[5], 0.8, 0.3);
-            for _ in 0..70 {
+            for _ in 0..self.n_dead {
                 let a = r.range(0.05, PI - 0.05);
                 let d = rad * r.range(0.6, 1.0);
                 let vx = js::cos(a) * r.range(5.0, 25.0);

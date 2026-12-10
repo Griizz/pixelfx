@@ -2,6 +2,7 @@
 // crack burst at the tip, are adapted from Sprite Fusion's open-source slash (https://www.spritefusion.com/pixel-art-vfx/slash),
 // MIT License, Copyright (c) 2026 Hugo Duprez.
 use super::lib_::{draw_leaf, draw_rock, stone_shape, Drops};
+use pixelfx::core::fx::Step;
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -22,9 +23,28 @@ pub static EFFECT: Effect = Effect {
             "palette": ["#0c1a10", "#173a1a", "#24582a", "#357a34", "#52a03e", "#86c84e", "#c4ec7a", "#f4ffd0"],
             "thorn": ["#2a1410", "#5e2a1a", "#a04c2e", "#e89a6a"],
             "soil": ["#120c0c", "#251917", "#3b2a24", "#553d31", "#715440", "#8f6e52", "#b8966e", "#e6d0a8"],
+            "length": 1,
+            "thickness": 1,
+            "dirt": 6,
+            "sap": 18,
+            "leaves": 4,
+            "sparks": 8,
             "seed": 3
         }"##,
         layers: &[Layer::Back, Layer::Base, Layer::Front, Layer::Light],
+        steps: &[("length", Step::Num(0.05)), ("thickness", Step::Num(0.05))],
+        controls: &[
+            Control { key: "length", label: "Length", group: "Vine", help: "How far the vine reaches.", kind: ControlKind::Num { min: 0.6, max: 1.2, step: 0.05 } },
+            Control { key: "thickness", label: "Thickness", group: "Vine", help: "How thick the vine is.", kind: ControlKind::Num { min: 0.6, max: 1.5, step: 0.05 } },
+            Control { key: "palette", label: "Vine colours", group: "Vine", help: "Ramp of the vine and sap, dark to bright.", kind: ControlKind::Palette },
+            Control { key: "thorn", label: "Thorn colours", group: "Vine", help: "Ramp of the thorns.", kind: ControlKind::Palette },
+            Control { key: "sap", label: "Sap drops", group: "Crack", help: "Drops of sap sprayed from the tip at the crack.", kind: ControlKind::Count { min: 0, max: 40 } },
+            Control { key: "leaves", label: "Torn leaves", group: "Crack", help: "Leaves torn off by the lash.", kind: ControlKind::Count { min: 0, max: 12 } },
+            Control { key: "sparks", label: "Crack sparks", group: "Crack", help: "Bright flecks at the tip when the whip cracks.", kind: ControlKind::Count { min: 0, max: 20 } },
+            Control { key: "dirt", label: "Dirt", group: "Soil", help: "Chips and dust thrown up where the vine bursts from the floor.", kind: ControlKind::Count { min: 0, max: 16 } },
+            Control { key: "soil", label: "Soil colours", group: "Soil", help: "Ramp of the thrown-up dirt.", kind: ControlKind::Palette },
+        ],
+        layers_fn: Some(layers),
         ..Meta::DEFAULT
     },
     create: Some(create),
@@ -36,6 +56,11 @@ const LS: f64 = 3.3;
 const LASH: f64 = 0.36;
 const LAG: f64 = 0.0052;
 const TAU_S: f64 = 0.055;
+#[derive(Clone, Copy)]
+struct Shape {
+    ls: f64,
+    thick: f64,
+}
 const OMEGA: f64 = TAU / 0.21;
 fn crack_t() -> f64 {
     LASH + LAG * N as f64 + (PI - js::atan(OMEGA * TAU_S)) / OMEGA
@@ -51,12 +76,12 @@ fn spring(u: f64) -> f64 {
 }
 
 // the vine's points at time t
-fn pose(t: f64) -> Vec<[f64; 2]> {
+fn pose(t: f64, ls: f64) -> Vec<[f64; 2]> {
     let grow = ease::out_cubic(clamp01(t / 0.14)) * (1.0 - ease::in_cubic(clamp01((t - 1.0) / 0.3)));
     let rear = smooth(0.1, LASH, t);
     let relax = smooth(0.82, 1.0, t);
     let mut pts = Vec::with_capacity(N + 1);
-    pts.push([0.0, (1.0 - grow) * (N as f64 * LS + 6.0)]);
+    pts.push([0.0, (1.0 - grow) * (N as f64 * ls + 6.0)]);
     for i in 0..N {
         let s = i as f64 / N as f64;
         let stand = -PI / 2.0 + 0.25 * js::sin(s * 3.0 + t * 7.0) * s;
@@ -66,7 +91,7 @@ fn pose(t: f64) -> Vec<[f64; 2]> {
         a = lerp(a, out, spring(t - LASH - LAG * i as f64));
         a = lerp(a, stand, relax);
         let [x, y] = pts[i];
-        pts.push([x + js::cos(a) * LS, y + js::sin(a) * LS]);
+        pts.push([x + js::cos(a) * ls, y + js::sin(a) * ls]);
     }
     pts
 }
@@ -103,12 +128,12 @@ fn haze(p: &mut Painter, pts: &[[f64; 2]], c: u32, a: f64) {
     }
 }
 
-fn width(s: f64) -> f64 {
-    1.2 + 4.8 * js::pow(1.0 - s, 0.7)
+fn width(s: f64, th: f64) -> f64 {
+    (1.2 + 4.8 * js::pow(1.0 - s, 0.7)) * th
 }
 
 // the vine itself: a thick stroke lit on its upper side with a bright edge, dark beneath, bark notches
-fn vine(p: &mut Painter, pts: &[[f64; 2]], c: &[u32]) {
+fn vine(p: &mut Painter, pts: &[[f64; 2]], c: &[u32], sh: Shape) {
     for i in 0..N {
         let [ax, ay] = pts[i];
         let [bx, by] = pts[i + 1];
@@ -118,8 +143,8 @@ fn vine(p: &mut Painter, pts: &[[f64; 2]], c: &[u32]) {
         let l = if l != 0.0 && !l.is_nan() { l } else { 1.0 };
         let nx = -dy / l;
         let ny = dx / l;
-        let w0 = width(i as f64 / N as f64) / 2.0;
-        let w1 = width((i + 1) as f64 / N as f64) / 2.0;
+        let w0 = width(i as f64 / N as f64, sh.thick) / 2.0;
+        let w1 = width((i + 1) as f64 / N as f64, sh.thick) / 2.0;
         let up = if nx * -0.6 + ny * -0.8 > 0.0 { 1.0 } else { -1.0 };
         let xx0 = (js::min(ax, bx) - 4.0).floor();
         let xx1 = (js::max(ax, bx) + 4.0).ceil();
@@ -148,7 +173,7 @@ fn vine(p: &mut Painter, pts: &[[f64; 2]], c: &[u32]) {
                 }
                 let side = js::sign(d) * up;
                 let q = d.abs() / w;
-                let arc = (i as f64 + u) * LS;
+                let arc = (i as f64 + u) * sh.ls;
                 let mut col = if q > 0.8 {
                     if side > 0.0 {
                         c[5]
@@ -178,7 +203,7 @@ fn vine(p: &mut Painter, pts: &[[f64; 2]], c: &[u32]) {
 }
 
 // thorns along it, alternating sides, hooked back toward the root; leaves on short stalks
-fn thorns(p: &mut Painter, pts: &[[f64; 2]], tc: &[u32], c: &[u32], t: f64) {
+fn thorns(p: &mut Painter, pts: &[[f64; 2]], tc: &[u32], c: &[u32], t: f64, sh: Shape) {
     let mut i = 2;
     while i < N - 1 {
         let [ax, ay] = pts[i];
@@ -190,7 +215,7 @@ fn thorns(p: &mut Painter, pts: &[[f64; 2]], tc: &[u32], c: &[u32], t: f64) {
         let side = if (i / 2) % 2 != 0 { 1.0 } else { -1.0 };
         let nx = (-dy / l) * side;
         let ny = (dx / l) * side;
-        let w = width(i as f64 / N as f64) / 2.0;
+        let w = width(i as f64 / N as f64, sh.thick) / 2.0;
         let len = 1.8 + 2.4 * (1.0 - i as f64 / N as f64);
         let tx0 = dx / l;
         let ty0 = dy / l;
@@ -267,6 +292,11 @@ struct VineWhip {
     burst: bool,
     cracked: bool,
     sunk: bool,
+    sh: Shape,
+    dirt_n: usize,
+    sap: usize,
+    leaves: usize,
+    sparks: usize,
 }
 
 pub fn create(o: &Opts) -> Box<dyn Sim> {
@@ -292,6 +322,11 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
         burst: false,
         cracked: false,
         sunk: false,
+        sh: Shape { ls: LS * o.num("length"), thick: o.num("thickness") },
+        dirt_n: o.num("dirt") as usize,
+        sap: o.num("sap") as usize,
+        leaves: o.num("leaves") as usize,
+        sparks: o.num("sparks") as usize,
     })
 }
 
@@ -339,12 +374,12 @@ impl Sim for VineWhip {
         let (c, r) = (self.c.clone(), self.r.clone());
         if !self.burst {
             self.burst = true;
-            self.dirt(6, 1.0);
+            self.dirt(self.dirt_n, 1.0);
         }
         if !self.cracked && t >= self.crack {
             self.cracked = true;
-            let a = pose(t);
-            let b = pose(t - 0.01);
+            let a = pose(t, self.sh.ls);
+            let b = pose(t - 0.01, self.sh.ls);
             let [x, y] = a[N];
             let vx = (x - b[N][0]) / 0.01;
             let vy = (y - b[N][1]) / 0.01;
@@ -352,14 +387,14 @@ impl Sim for VineWhip {
             let sp = if sp != 0.0 && !sp.is_nan() { sp } else { 1.0 };
             self.lights.add(x, y, 22.0, WHITE, 0.5, 0.08);
             self.lights.add(x, y, 50.0, c[5], 0.35, 0.4);
-            for _ in 0..18 {
+            for _ in 0..self.sap {
                 let ang = js::atan2(vy, vx) + r.range(-0.7, 0.7);
                 let v = r.range(80.0, 260.0);
                 let dvy = js::sin(ang) * v - r.range(0.0, 60.0);
                 let s = if r.chance(0.3) { 2.0 } else { 1.0 };
                 self.drops.add(x, y, js::cos(ang) * v, dvy, s, 0.0);
             }
-            for _ in 0..4 {
+            for _ in 0..self.leaves {
                 let lvx = (vx / sp) * r.range(40.0, 120.0) + r.range(-30.0, 30.0);
                 let lvy = r.range(-90.0, -20.0);
                 let la = r.range(0.0, TAU);
@@ -369,7 +404,7 @@ impl Sim for VineWhip {
                 let life = r.range(0.65, 0.8);
                 self.torn.push(Torn { x, y, vx: lvx, vy: lvy, a: la, va, fl, vf, life });
             }
-            for _ in 0..8 {
+            for _ in 0..self.sparks {
                 let px = x + r.range(-6.0, 6.0);
                 let py = y + r.range(-6.0, 6.0);
                 let svx = r.range(-20.0, 20.0);
@@ -381,7 +416,7 @@ impl Sim for VineWhip {
         }
         if !self.sunk && t >= 1.08 {
             self.sunk = true;
-            self.dirt(3, 0.5);
+            self.dirt(self.dirt_n / 2, 0.5);
         }
         let spots = &mut self.spots;
         self.drops.update(dt, |d, _g| {
@@ -451,12 +486,12 @@ impl Sim for VineWhip {
     }
 
     fn draw(&mut self, p: &mut Painter, _t: f64, _o: &Opts) {
-        let (c, s, t, crack) = (&self.c, &self.s, self.t, self.crack);
-        let pts = pose(t);
+        let (c, s, t, crack, sh) = (&self.c, &self.s, self.t, self.crack, self.sh);
+        let pts = pose(t, sh.ls);
         // the smear: a fan of streaks
         if t > LASH + 0.04 && t < crack + 0.1 {
             let age = clamp01((t - crack + 0.02) / 0.12);
-            let hist: Vec<Vec<[f64; 2]>> = (0..12).map(|k| pose(t - k as f64 * 0.0045)).collect();
+            let hist: Vec<Vec<[f64; 2]>> = (0..12).map(|k| pose(t - k as f64 * 0.0045, sh.ls)).collect();
             for k in 0..6 {
                 haze(p, &[hist[k][N], hist[k + 1][N], hist[k + 1][N - 12], hist[k][N - 12]], if k < 2 { c[6] } else { c[5] }, 0.4 * (1.0 - k as f64 / 6.0) * (1.0 - age));
             }
@@ -485,8 +520,8 @@ impl Sim for VineWhip {
             }
             p.glow_line(hist[0][N][0], hist[0][N][1], hist[6][N][0], hist[6][N][1], 14.0, c[5], 0.35 * (1.0 - age));
         }
-        vine(p, &pts, c);
-        thorns(p, &pts, &self.tc, c, t);
+        vine(p, &pts, c, sh);
+        thorns(p, &pts, &self.tc, c, t, sh);
         let lk = smooth(LASH, crack, t) * (1.0 - smooth(crack, crack + 0.35, t));
         if lk > 0.0 {
             let mut i = 6;
@@ -518,5 +553,14 @@ impl Sim for VineWhip {
         self.drops.draw(p, c);
         self.ps.draw(p, Some(Pass::Front));
         self.lights.draw(p);
+    }
+}
+
+// front is drawn on only by the dirt
+fn layers(o: &Opts) -> &'static [Layer] {
+    if o.num("dirt") > 0.0 {
+        &[Layer::Back, Layer::Base, Layer::Front, Layer::Light]
+    } else {
+        &[Layer::Back, Layer::Base, Layer::Light]
     }
 }

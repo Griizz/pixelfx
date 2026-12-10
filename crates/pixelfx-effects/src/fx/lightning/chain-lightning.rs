@@ -18,8 +18,20 @@ pub static EFFECT: Effect = Effect {
         bg: "ground",
         actor: 2,
         // palette: VOLT, sparks: PLASMA
-        options: r##"{ "palette": ["#120a33", "#2a1b78", "#4630c0", "#5a62f0", "#58a6ff", "#9ed8ff", "#e4f6ff", "#ffffff"], "sparks": ["#ffffff", "#c8f8ff", "#7ff3ff", "#1ab8e6"], "seed": 3 }"##,
+        options: r##"{ "palette": ["#120a33", "#2a1b78", "#4630c0", "#5a62f0", "#58a6ff", "#9ed8ff", "#e4f6ff", "#ffffff"], "sparks": ["#ffffff", "#c8f8ff", "#7ff3ff", "#1ab8e6"], "bend": 1, "node": 2.6, "charge": 1, "hit_sparks": 18, "embers": 5, "smoke": 2, "crackle": 1, "pop_sparks": 7, "seed": 3 }"##,
         layers: &[Layer::Back, Layer::Base, Layer::Front, Layer::Light],
+        controls: &[
+            Control { key: "bend", label: "Arc bend", group: "Arcs", help: "How much the arcs between targets bow.", kind: ControlKind::Num { min: 0.0, max: 2.0, step: 0.05 } },
+            Control { key: "node", label: "Node size", group: "Arcs", help: "Size of the glowing ball on each target.", kind: ControlKind::Num { min: 1.5, max: 4.5, step: 0.1 } },
+            Control { key: "charge", label: "Charge streaks", group: "Arcs", help: "How many streaks gather at the caster's hand.", kind: ControlKind::Num { min: 0.0, max: 2.5, step: 0.1 } },
+            Control { key: "hit_sparks", label: "Hit sparks", group: "Sparks", help: "Sparks thrown off when the chain lands on a target.", kind: ControlKind::Count { min: 0, max: 40 } },
+            Control { key: "embers", label: "Hot embers", group: "Sparks", help: "Hot embers that drop from each target.", kind: ControlKind::Count { min: 0, max: 12 } },
+            Control { key: "pop_sparks", label: "Final pop sparks", group: "Sparks", help: "Sparks when the chain gives out on a target.", kind: ControlKind::Count { min: 0, max: 20 } },
+            Control { key: "crackle", label: "Crackle rate", group: "Sparks", help: "How often loose sparks fly off the held chain.", kind: ControlKind::Num { min: 0.0, max: 3.0, step: 0.1 } },
+            Control { key: "smoke", label: "Smoke puffs", group: "Smoke", help: "Puffs of smoke rising from each target.", kind: ControlKind::Count { min: 0, max: 6 } },
+            Control { key: "palette", label: "Palette", group: "Colour", help: "Colours from dark to bright.", kind: ControlKind::Palette },
+            Control { key: "sparks", label: "Spark colours", group: "Colour", help: "Colours of the sparks, bright to dark.", kind: ControlKind::Palette },
+        ],
         ..Meta::DEFAULT
     },
     create: Some(create),
@@ -105,6 +117,14 @@ struct Chain {
     ground: Vec<f64>,
     t: f64,
     seed: f64,
+    bend: f64,
+    node: f64,
+    charge: f64,
+    n_hit: usize,
+    n_hot: usize,
+    n_smoke: usize,
+    n_pop: usize,
+    rate: f64,
 }
 
 pub fn create(o: &Opts) -> Box<dyn Sim> {
@@ -115,7 +135,26 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
     let lights = Lights::new();
     // where each target grounds itself
     let ground = HOPS.iter().map(|&[x, _]| x + r.range(-5.0, 5.0)).collect();
-    Box::new(Chain { c, r, ps, hot, lights, hit: [false; 3], popped: [false; 3], ground, t: 0.0, seed: o.num("seed") })
+    Box::new(Chain {
+        c,
+        r,
+        ps,
+        hot,
+        lights,
+        hit: [false; 3],
+        popped: [false; 3],
+        ground,
+        t: 0.0,
+        seed: o.num("seed"),
+        bend: o.num("bend"),
+        node: o.num("node"),
+        charge: o.num("charge"),
+        n_hit: o.num("hit_sparks") as usize,
+        n_hot: o.num("embers") as usize,
+        n_smoke: o.num("smoke") as usize,
+        n_pop: o.num("pop_sparks") as usize,
+        rate: o.num("crackle"),
+    })
 }
 
 impl Chain {
@@ -125,7 +164,7 @@ impl Chain {
         let [x0, y0] = PTS[i];
         let [x1, y1] = PTS[i + 1];
         let l = js::hypot(x1 - x0, y1 - y0);
-        let bow = -l * r.range(0.05, 0.15);
+        let bow = -l * r.range(0.05, 0.15) * self.bend;
         bowed(&r, x0, y0, x1, y1, bow, 0.2, 0.08)
     }
 }
@@ -135,8 +174,9 @@ impl Sim for Chain {
         self.t += dt;
         let (c, r, t) = (&self.c, &self.r, self.t);
         let ash = hex("#5b5566");
+        let (n_hit, n_hot, n_smoke, n_pop, rate, charge) = (self.n_hit, self.n_hot, self.n_smoke, self.n_pop, self.rate, self.charge);
         // the charge gathers at the hand
-        if t < WIND && r.chance(70.0 * dt) {
+        if t < WIND && r.chance(70.0 * dt * charge) {
             let a = r.range(0.0, TAU);
             let d = r.range(10.0, 24.0);
             let tt = r.range(0.06, 0.1);
@@ -155,13 +195,13 @@ impl Sim for Chain {
                 if i == 0 {
                     self.lights.add(HAND[0], HAND[1], 40.0, c[4], 0.6, 0.15);
                 }
-                for _ in 0..18 {
+                for _ in 0..n_hit {
                     let a = if r.chance(0.6) { dir + r.range(-1.1, 1.1) } else { r.range(0.0, TAU) };
                     let sp = r.range(70.0, 230.0);
                     let life = r.range(0.15, 0.4);
                     self.ps.spawn(P::SPARK, x, y, js::cos(a) * sp, js::sin(a) * sp - 40.0, life, WHITE, 1.0, 0.0, 0);
                 }
-                for _ in 0..5 {
+                for _ in 0..n_hot {
                     let hx = x + r.range(-2.0, 2.0);
                     let vx = r.range(-50.0, 50.0);
                     let vy = r.range(-60.0, 20.0);
@@ -173,7 +213,7 @@ impl Sim for Chain {
                 let life = r.range(0.25, 0.4);
                 let size = r.range(1.5, 2.5);
                 self.ps.spawn(P::STAR, sx, sy, 0.0, -6.0, life, c[6], size, 0.0, 0);
-                for _ in 0..2 {
+                for _ in 0..n_smoke {
                     let sx = x + r.range(-4.0, 4.0);
                     let sy = y + r.range(-2.0, 3.0);
                     let vx = r.range(-6.0, 6.0);
@@ -187,7 +227,7 @@ impl Sim for Chain {
             }
             // while the chain holds
             if self.hit[i] && t < off(fi) {
-                if r.chance(9.0 * dt) {
+                if r.chance(9.0 * dt * rate) {
                     let u = r.next();
                     let [x0, y0] = PTS[i];
                     let vx = r.range(-60.0, 60.0);
@@ -195,13 +235,13 @@ impl Sim for Chain {
                     let life = r.range(0.1, 0.25);
                     self.ps.spawn(P::SPARK, lerp(x0, x, u), lerp(y0, y, u) - 2.0, vx, vy, life, WHITE, 1.0, 0.0, 0);
                 }
-                if r.chance(7.0 * dt) {
+                if r.chance(7.0 * dt * rate) {
                     let vx = r.range(-70.0, 70.0);
                     let vy = -r.range(40.0, 140.0);
                     let life = r.range(0.12, 0.3);
                     self.ps.spawn(P::SPARK, self.ground[i], -1.0, vx, vy, life, WHITE, 1.0, 0.0, 0);
                 }
-                if r.chance(2.0 * dt) {
+                if r.chance(2.0 * dt * rate) {
                     let hx = x + r.range(-3.0, 3.0);
                     let vx = r.range(-30.0, 30.0);
                     let vy = r.range(-30.0, 10.0);
@@ -212,7 +252,7 @@ impl Sim for Chain {
             // when it gives out, the target pops once more and smokes
             if !self.popped[i] && t >= off(fi) + BREAK {
                 self.popped[i] = true;
-                for _ in 0..7 {
+                for _ in 0..n_pop {
                     let a = r.range(0.0, TAU);
                     let sp = r.range(40.0, 140.0);
                     let life = r.range(0.12, 0.3);
@@ -303,7 +343,7 @@ impl Sim for Chain {
                 sparkle(p, x, y, js::round(10.0 * (1.0 - q)), c[6], c[4], 0.6);
             }
             if k > 0.05 {
-                let r = (2.6 + js::sin(t * 47.0 + fi) * 0.7) * k;
+                let r = (self.node + js::sin(t * 47.0 + fi) * 0.7) * k;
                 p.circle(x, y, r + 1.5, c[2], 1.0);
                 p.circle(x, y, r + 0.7, c[5], 1.0);
                 p.circle(x, y, r * 0.6, WHITE, 1.0);

@@ -13,7 +13,15 @@ pub static EFFECT: Effect = Effect {
         loop_: true,
         fps: 30.0,
         bg: "ground",
-        options: r##"{ "palette": ["#10142a", "#232c52", "#3e4f86", "#6b84bb", "#a3b8e2", "#d8e4ff", "#ffffff"], "hover": 14, "seed": 1 }"##,
+        options: r##"{ "palette": ["#10142a", "#232c52", "#3e4f86", "#6b84bb", "#a3b8e2", "#d8e4ff", "#ffffff"], "hover": 14, "drift": 4, "bob": 3, "motes": 12, "glow": 1, "seed": 1 }"##,
+        controls: &[
+            Control { key: "hover", label: "Hover height", group: "Body", help: "How high the ghost floats above the floor.", kind: ControlKind::Num { min: 4.0, max: 36.0, step: 1.0 } },
+            Control { key: "drift", label: "Drift", group: "Body", help: "How far it drifts side to side.", kind: ControlKind::Num { min: 0.0, max: 12.0, step: 0.5 } },
+            Control { key: "bob", label: "Bobbing", group: "Body", help: "How far it bobs up and down.", kind: ControlKind::Num { min: 0.0, max: 8.0, step: 0.5 } },
+            Control { key: "motes", label: "Hem motes", group: "Motes", help: "Motes trickling off the hem.", kind: ControlKind::Count { min: 1, max: 30 } },
+            Control { key: "glow", label: "Glow strength", group: "Motes", help: "Strength of the cold glow round it.", kind: ControlKind::Num { min: 0.1, max: 2.5, step: 0.1 } },
+            Control { key: "palette", label: "Sheet palette", group: "Colour", help: "Sheet colours, dark to bright.", kind: ControlKind::Palette },
+        ],
         layers: &[Layer::Back, Layer::Base, Layer::Front, Layer::Light],
         ..Meta::DEFAULT
     },
@@ -30,9 +38,9 @@ struct At {
     y: f64,
 }
 // where the ghost is: a lazy drift side to side and a bob, both looping
-fn at(t: f64, hover: f64) -> At {
+fn at(t: f64, hover: f64, drift: f64, bob: f64) -> At {
     let a = (t / D) * TAU;
-    At { x: 4.0 * js::sin(a), y: -hover - 3.0 * js::sin(2.0 * a + 0.8) }
+    At { x: drift * js::sin(a), y: -hover - bob * js::sin(2.0 * a + 0.8) }
 }
 
 // the sheet's half-width h px above the hem: a dome over a body that flares toward the hem
@@ -151,8 +159,9 @@ pub fn draw(p: &mut Painter, time: f64, o: &Opts) {
     let hover = o.num("hover");
     let t = shift(time, D, seed);
     let c = fit(&o.ramp("palette"), 7);
-    let s = at(t, hover);
-    let lag_x = at(t - 0.3, hover).x - s.x;
+    let (drift, bob, gl) = (o.num("drift"), o.num("bob"), o.num("glow"));
+    let s = at(t, hover, drift, bob);
+    let lag_x = at(t - 0.3, hover, drift, bob).x - s.x;
     let mut g = Grid::new(-20.0, -40.0, 40, 46);
     sheet(&mut g, &c, t, lag_x);
     let top = TOP;
@@ -195,9 +204,9 @@ pub fn draw(p: &mut Painter, time: f64, o: &Opts) {
     g.draw(p, 1.0, s.x, s.y);
     p.on(Layer::Front);
     // motes trickle off the hem and fade as they sink and drift
-    cycle(t, D, 12, seed * 3.0 + 1.0, |r: &Rng| r.range(1.0, 1.7), |age, l, r, i| {
+    cycle(t, D, o.num("motes") as usize, seed * 3.0 + 1.0, |r: &Rng| r.range(1.0, 1.7), |age, l, r, i| {
         let fi = i as f64;
-        let s0 = at(wrap(t - age, D), hover);
+        let s0 = at(wrap(t - age, D), hover, drift, bob);
         let k = age / l;
         let x0 = s0.x + r.range(-10.0, 10.0);
         let y0 = s0.y + 1.5;
@@ -209,23 +218,23 @@ pub fn draw(p: &mut Painter, time: f64, o: &Opts) {
         if r.chance(0.3) {
             p.dot(x, y - 1.0, c[4], a * 0.7);
         }
-        p.glow(x, y, 7.0, c[4], 0.42 * a * tw);
+        p.glow(x, y, 7.0, c[4], 0.42 * gl * a * tw);
     });
     // a cold glow round it
-    p.glow(s.x, s.y - top * 0.55, 54.0, c[3], 0.3);
-    p.glow(s.x - 3.0, s.y - top * 0.72, 14.0, c[5], 0.12);
+    p.glow(s.x, s.y - top * 0.55, 54.0, c[3], 0.3 * gl);
+    p.glow(s.x - 3.0, s.y - top * 0.72, 14.0, c[5], 0.12 * gl);
 }
 
 pub fn draw_back(p: &mut Painter, time: f64, o: &Opts) {
     let t = shift(time, D, o.num("seed"));
     let c = fit(&o.ramp("palette"), 7);
-    let s = at(t, o.num("hover"));
+    let s = at(t, o.num("hover"), o.num("drift"), o.num("bob"));
     let hgt = clamp01((-s.y - 8.0) / 16.0);
     // its shadow on the floor, and the floor lit cold under it
     shadow(p, s.x, 0.0, 11.0 - 3.0 * hgt, 1.6, c[0], 0.55 - 0.2 * hgt);
     let mut x = -24.0;
     while x <= 24.0 {
-        p.glow(s.x + x, -1.0, 16.0, c[4], 0.14 * (1.0 - f64::abs(x) / 34.0) * (1.0 - 0.4 * hgt));
+        p.glow(s.x + x, -1.0, 16.0, c[4], 0.14 * o.num("glow") * (1.0 - f64::abs(x) / 34.0) * (1.0 - 0.4 * hgt));
         x += 6.0;
     }
 }

@@ -1,3 +1,4 @@
+
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -13,7 +14,18 @@ pub static EFFECT: Effect = Effect {
         fps: 30.0,
         bg: "dark",
         // palette: GOLD
-        options: r##"{ "palette": ["#3b1d2a", "#7a3a2c", "#c4652e", "#f0a040", "#ffd25e", "#fff0a0", "#fffbe0", "#ffffff"], "rays": 8, "seed": 3 }"##,
+        options: r##"{ "palette": ["#3b1d2a", "#7a3a2c", "#c4652e", "#f0a040", "#ffd25e", "#fff0a0", "#fffbe0", "#ffffff"], "rays": 8, "long_len": 36, "short_len": 21, "ray_width": 1, "core": 1, "corona": 0.3, "threads": 1, "twinkles": 10, "seed": 3 }"##,
+        controls: &[
+            Control { key: "rays", label: "Ray pairs", group: "Rays", help: "Pairs of long and short rays round the core.", kind: ControlKind::Count { min: 3, max: 14 } },
+            Control { key: "long_len", label: "Long ray length", group: "Rays", help: "How far the long rays reach.", kind: ControlKind::Num { min: 20.0, max: 50.0, step: 1.0 } },
+            Control { key: "short_len", label: "Short ray length", group: "Rays", help: "How far the short rays reach.", kind: ControlKind::Num { min: 8.0, max: 35.0, step: 1.0 } },
+            Control { key: "ray_width", label: "Ray width", group: "Rays", help: "How thick the rays are at the base.", kind: ControlKind::Num { min: 0.5, max: 2.0, step: 0.05 } },
+            Control { key: "threads", label: "Fine threads", group: "Rays", help: "Length of the fine threads between the rays (0 hides them).", kind: ControlKind::Num { min: 0.0, max: 1.5, step: 0.05 } },
+            Control { key: "core", label: "Core size", group: "Core", help: "Size of the white-hot core and its corona.", kind: ControlKind::Num { min: 0.5, max: 1.2, step: 0.05 } },
+            Control { key: "corona", label: "Corona glow", group: "Core", help: "How strongly the soft glow round the sun shines.", kind: ControlKind::Num { min: 0.0, max: 0.6, step: 0.02 } },
+            Control { key: "twinkles", label: "Twinkles", group: "Sparkle", help: "Twinkles that wink round the sun.", kind: ControlKind::Count { min: 0, max: 30 } },
+            Control { key: "palette", label: "Palette", group: "Colour", help: "Colours from dark to bright.", kind: ControlKind::Palette },
+        ],
         ..Meta::DEFAULT
     },
     draw: Some(draw),
@@ -74,13 +86,15 @@ fn ray(p: &mut Painter, c: &[u32], a: f64, l: f64, w0: f64, k: f64) {
 pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
     let c = fit(&o.ramp("palette"), 8);
     let n = o.num("rays") * 2.0;
+    let (long_len, short_len, wk, ck, th) = (o.num("long_len"), o.num("short_len"), o.num("ray_width"), o.num("core"), o.num("threads"));
+    let (core, ring) = (CORE * ck, RING * ck);
     let rot = (t / D) * ((2.0 * TAU) / n);
-    p.glow(0.0, 0.0, 62.0, c[4], 0.3 + 0.06 * js::sin((t / D) * TAU * 2.0));
+    p.glow(0.0, 0.0, 62.0, c[4], o.num("corona") + 0.06 * js::sin((t / D) * TAU * 2.0));
     // fine threads of light between the rays
     let mut i = 0.0;
     while i < n {
         let a = rot + ((i + 0.5) * TAU) / n;
-        let l = 14.0 + 6.0 * js::sin(a * 3.0 + (t / D) * TAU);
+        let l = (14.0 + 6.0 * js::sin(a * 3.0 + (t / D) * TAU)) * th;
         p.line(
             js::cos(a) * (R0 + 1.0),
             js::sin(a) * (R0 + 1.0),
@@ -97,8 +111,8 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
         let a = rot + (i * TAU) / n;
         let long = i % 2.0 == 0.0;
         let breathe = 0.86 + 0.14 * js::sin(a * 3.0 - (t / D) * TAU * 2.0);
-        let l = (if long { 36.0 } else { 21.0 }) * breathe;
-        ray(p, &c, a, l, if long { 4.0 } else { 2.6 }, 1.0);
+        let l = (if long { long_len } else { short_len }) * breathe;
+        ray(p, &c, a, l, if long { 4.0 * wk } else { 2.6 * wk }, 1.0);
         if long {
             let g = frac((t / D) * 2.0 + (a * 3.0) / TAU);
             let r = R0 + g * l;
@@ -112,15 +126,15 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
         i += 1.0;
     }
     // the corona and the core
-    p.shade(-RING - 2.0, -RING - 2.0, RING + 2.0, RING + 2.0, |x, y, _out| {
+    p.shade(-ring - 2.0, -ring - 2.0, ring + 2.0, ring + 2.0, |x, y, _out| {
         let d = js::hypot(x, y);
-        if d > RING {
+        if d > ring {
             return 0;
         }
         let flick = 0.5 + 0.5 * js::sin(js::atan2(y, x) * 5.0 + (t / D) * TAU * 3.0);
-        if d < CORE {
+        if d < core {
             WHITE
-        } else if d < CORE + 1.5 {
+        } else if d < core + 1.5 {
             if flick > 0.6 {
                 WHITE
             } else {
@@ -134,7 +148,7 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
     });
     p.glow(0.0, 0.0, 16.0, WHITE, 0.28);
     // twinkles round it
-    cycle(t, D, 10, o.num("seed"), |g: &Rng| g.range(0.35, 0.7), |age, life, r, _| {
+    cycle(t, D, o.num("twinkles") as usize, o.num("seed"), |g: &Rng| g.range(0.35, 0.7), |age, life, r, _| {
         let a = r.range(0.0, TAU);
         let d = r.range(16.0, 44.0);
         let k = js::sin((age / life) * PI);

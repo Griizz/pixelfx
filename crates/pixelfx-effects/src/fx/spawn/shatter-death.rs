@@ -21,8 +21,27 @@ pub static EFFECT: Effect = Effect {
         actor: 2,
         options: r##"{
             "palette": ["#0e1636", "#1a2f66", "#2557a3", "#3488d6", "#5fc0f0", "#a2e6ff", "#dcf8ff", "#ffffff"],
+            "facets": 22,
+            "spikes": 7,
+            "cracks": 7,
+            "force": 1,
+            "splinters": 64,
+            "mist": 14,
+            "glints": 16,
+            "frost": 0.7,
             "seed": 14
         }"##,
+        controls: &[
+            Control { key: "facets", label: "Ice facets", group: "Ice", help: "Facets the body's ice shell is cut into; each becomes a tumbling piece.", kind: ControlKind::Count { min: 8, max: 40 } },
+            Control { key: "spikes", label: "Ice spikes", group: "Ice", help: "Crystal spikes growing from the shell.", kind: ControlKind::Count { min: 0, max: 14 } },
+            Control { key: "cracks", label: "Cracks", group: "Ice", help: "Cracks spreading from the chest.", kind: ControlKind::Count { min: 0, max: 12 } },
+            Control { key: "frost", label: "Frost glints", group: "Ice", help: "Chance per frame of a glint while the frost climbs.", kind: ControlKind::Num { min: 0.0, max: 1.0, step: 0.05 } },
+            Control { key: "force", label: "Burst force", group: "Burst", help: "How hard the pieces are thrown.", kind: ControlKind::Num { min: 0.5, max: 1.4, step: 0.05 } },
+            Control { key: "splinters", label: "Splinters", group: "Burst", help: "Small shards that fly from the burst.", kind: ControlKind::Count { min: 0, max: 120 } },
+            Control { key: "mist", label: "Frost mist", group: "Burst", help: "Clouds of vapour from the burst.", kind: ControlKind::Count { min: 0, max: 30 } },
+            Control { key: "glints", label: "Glint stars", group: "Burst", help: "Stars flashing around the burst.", kind: ControlKind::Count { min: 0, max: 40 } },
+            Control { key: "palette", label: "Ice colours", group: "Colour", help: "Ice ramp, dark to light.", kind: ControlKind::Palette },
+        ],
         layers: &[Layer::Back, Layer::Base, Layer::Front, Layer::Light],
         ..Meta::DEFAULT
     },
@@ -125,6 +144,11 @@ struct ShatterDeath {
     locked: bool,
     cracked: bool,
     burst: bool,
+    splinters: usize,
+    mist: usize,
+    glints: usize,
+    force: f64,
+    frost: f64,
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -172,7 +196,7 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
         }
     }
     let mut seeds: Vec<[f64; 2]> = Vec::new();
-    for _ in 0..22 {
+    for _ in 0..o.num("facets") as usize {
         let (mut x, mut y);
         let mut tries = 0;
         loop {
@@ -233,7 +257,7 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
         }
     }
     let mut spikes = Vec::new();
-    for _ in 0..7 {
+    for _ in 0..o.num("spikes") as usize {
         let x = r.int(1.0, wf - 2.0);
         let yy0 = r.int(2.0, hf - 3.0);
         let mut y = yy0;
@@ -260,8 +284,9 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
     let ix = js::round(wf * 0.48);
     let iy = js::round(hf * 0.42);
     let mut cracks = Vec::new();
-    for i in 0..7 {
-        let a = (i as f64 / 7.0) * TAU + r.range(-0.3, 0.3);
+    let nc = o.num("cracks") as usize;
+    for i in 0..nc {
+        let a = (i as f64 / nc as f64) * TAU + r.range(-0.3, 0.3);
         walk(&r, &grid, &mut cracks, ix, iy, a, 20.0);
     }
     let ps = Particles::new(ParticlesOpts { rng: Some(r.clone()), ground: Some(Box::new(|_| 0.0)), sparks: Some(vec![WHITE, c[6], c[5], c[4]]), haze: Some(c[5]), ..Default::default() });
@@ -288,6 +313,11 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
         locked: false,
         cracked: false,
         burst: false,
+        splinters: o.num("splinters") as usize,
+        mist: o.num("mist") as usize,
+        glints: o.num("glints") as usize,
+        force: o.num("force"),
+        frost: o.num("frost"),
     })
 }
 
@@ -335,16 +365,16 @@ impl ShatterDeath {
             let dy = cy - self.iy;
             let hy = js::hypot(dx, dy);
             let d = if hy != 0.0 && !hy.is_nan() { hy } else { 1.0 };
-            let sp = r.range(55.0, 115.0);
+            let sp = r.range(55.0, 115.0) * self.force;
             let life = r.range(1.3, 1.85);
             let vx = (dx / d) * sp + r.range(-18.0, 18.0);
-            let vy = (dy / d) * sp * 0.6 - r.range(110.0, 220.0);
+            let vy = (dy / d) * sp * 0.6 - r.range(110.0, 220.0) * self.force;
             let va = r.range(-9.0, 9.0);
             let id = self.pieces.len() as f64 + 1.0;
             self.pieces.push(Piece { id, x: self.x0 + cx, y: self.y0 + cy, vx, vy, a: 0.0, va, r: rr, map, life, max: life, rest: false, n: px.len() });
         }
         let (ix, iy, x0, y0) = (self.ix, self.iy, self.x0, self.y0);
-        for _ in 0..64 {
+        for _ in 0..self.splinters {
             let a = -PI / 2.0 + r.range(-1.45, 1.45);
             let sp = r.range(60.0, 180.0);
             self.bits.add(Bit {
@@ -364,10 +394,10 @@ impl ShatterDeath {
                 ..Bit::default()
             });
         }
-        for _ in 0..14 {
+        for _ in 0..self.mist {
             self.ps.spawn(P::VAPOUR, r.range(-10.0, 10.0), -r.range(1.0, 20.0), r.sign() * r.range(20.0, 80.0), -r.range(4.0, 20.0), r.range(0.6, 1.1), if r.chance(0.5) { c[6] } else { c[5] }, r.range(2.5, 4.5), 0.0, 0);
         }
-        for _ in 0..16 {
+        for _ in 0..self.glints {
             self.ps.spawn(P::STAR, r.range(-16.0, 16.0), -r.range(4.0, 38.0), r.range(-40.0, 40.0), -r.range(10.0, 60.0), r.range(0.4, 1.0), r.pick(&[WHITE, c[6]]), r.range(1.0, 2.4), 0.0, 0);
         }
         self.lights.add(0.0, y0 + iy, 46.0, WHITE, 0.75, 0.14);
@@ -384,7 +414,7 @@ impl Sim for ShatterDeath {
             let ps = &mut self.ps;
             if t < LOCK {
                 let y = self.y0 + self.grid.h as f64 * (1.0 - ease::out_cubic(clamp01(t / LOCK)));
-                if r.chance(0.7) {
+                if r.chance(self.frost) {
                     ps.spawn(P::STAR, r.range(-10.0, 10.0), y, r.range(-12.0, 12.0), -r.range(0.0, 18.0), r.range(0.25, 0.5), if r.chance(0.5) { WHITE } else { c[6] }, r.range(0.8, 1.8), 0.0, 0);
                 }
                 if r.chance(0.25) {

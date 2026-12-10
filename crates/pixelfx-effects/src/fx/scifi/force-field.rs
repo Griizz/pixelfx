@@ -2,6 +2,7 @@
 // latitude, sparks glancing off) is adapted from Sprite Fusion's open-source shield
 // (https://www.spritefusion.com/pixel-art-vfx/shield), MIT License, Copyright (c) 2026 Hugo Duprez.
 use super::lib_::{flash, since, Ghosts, GhostsOpts};
+use pixelfx::core::fx::Step;
 use pixelfx::core::js;
 use pixelfx::core::*;
 use std::collections::HashMap;
@@ -27,9 +28,29 @@ pub static EFFECT: Effect = Effect {
             "palette": ["#0b1030", "#152a63", "#1d4f9e", "#2582d2", "#36b9ee", "#8ae8ff", "#d4fbff", "#ffffff"],
             "sparks": ["#fff3a6", "#ffe26b", "#ff8a2a", "#f2561d"],
             "radius": 44,
+            "plates": 6.3,
+            "glints": 0.2,
+            "cracks": 5,
+            "glance": 24,
+            "motes": 7,
+            "smoke": 3,
+            "emitters": 10,
             "seed": 5
         }"##,
         layers: &[Layer::Back, Layer::Base, Layer::Front, Layer::Light],
+        steps: &[("plates", Step::Num(0.1)), ("glints", Step::Num(0.05))],
+        controls: &[
+            Control { key: "radius", label: "Dome radius", group: "Dome", help: "How wide the dome stands.", kind: ControlKind::Num { min: 30.0, max: 64.0, step: 1.0 } },
+            Control { key: "plates", label: "Plate density", group: "Dome", help: "Hex plates per radian; higher gives smaller plates.", kind: ControlKind::Num { min: 3.0, max: 12.0, step: 0.1 } },
+            Control { key: "glints", label: "Plate glints", group: "Dome", help: "Share of plates that glint during the quiet part of the loop.", kind: ControlKind::Num { min: 0.0, max: 0.6, step: 0.05 } },
+            Control { key: "emitters", label: "Foot emitters", group: "Dome", help: "Lights chasing round the dome's foot.", kind: ControlKind::Count { min: 0, max: 24 } },
+            Control { key: "cracks", label: "Cracks", group: "Hit", help: "Fractures racing out from the heavy hit.", kind: ControlKind::Count { min: 0, max: 10 } },
+            Control { key: "glance", label: "Glancing sparks", group: "Hit", help: "Sparks glancing off the shell on the heavy hit.", kind: ControlKind::Count { min: 0, max: 60 } },
+            Control { key: "motes", label: "Hit motes", group: "Hit", help: "Soft motes drifting off each hit.", kind: ControlKind::Count { min: 0, max: 20 } },
+            Control { key: "smoke", label: "Hit smoke", group: "Hit", help: "Puffs of smoke after each hit.", kind: ControlKind::Count { min: 0, max: 10 } },
+            Control { key: "palette", label: "Shield colours", group: "Colour", help: "Ramp of the glass and plates, dark to white.", kind: ControlKind::Palette },
+            Control { key: "sparks", label: "Tracer colours", group: "Colour", help: "Ramp of the tracer and sparks.", kind: ControlKind::Palette },
+        ],
         ..Meta::DEFAULT
     },
     draw: Some(draw),
@@ -68,8 +89,7 @@ const SA: f64 = 0.13; // we look down on the dome a little
 fn ca() -> f64 {
     (1.0 - SA * SA).sqrt()
 }
-const G: f64 = 6.3; // hex plates per radian of longitude
-const KY: f64 = 1.12; // and their stretch in latitude
+const KY: f64 = 1.12; // the plates' stretch in latitude
 
 // the shots, once a loop: a heavy one that cracks the shell, a lighter one lower down that it shrugs off
 #[derive(Clone, Copy)]
@@ -148,7 +168,7 @@ struct ShellPx {
     seam: bool,
     bevel: bool,
 }
-fn shell(big_r: f64) -> (Vec<ShellPx>, Vec<ShellPx>) {
+fn shell(big_r: f64, g: f64) -> (Vec<ShellPx>, Vec<ShellPx>) {
     let ca = ca();
     let mut near = Vec::new();
     let mut far = Vec::new();
@@ -173,7 +193,7 @@ fn shell(big_r: f64) -> (Vec<ShellPx>, Vec<ShellPx>) {
                     }
                     let lon = js::atan2(u, zz);
                     let lat = js::asin(js::min(1.0, yy));
-                    let c = cell(lon * G, lat * G * KY);
+                    let c = cell(lon * g, lat * g * KY);
                     let id = c.q * 1000.0 + c.r;
                     let px = ShellPx { x, y, sx: u, sy: yy, sz: zz, lon, lat, q: c.q, r: c.r, e: c.e, corner: c.corner, rim: 1.0 - vz, sil: (1.0 - q.sqrt()) * big_r, seam: false, bevel: false };
                     let side = if s > 0.0 { 0 } else { 1 };
@@ -207,7 +227,7 @@ fn shell(big_r: f64) -> (Vec<ShellPx>, Vec<ShellPx>) {
 
 // fractures: jagged forked paths from the hit across the plates, laid out by longitude and latitude so they
 // bend with the dome; each point carries how far along it is, so they can race out from the hit
-fn cracks(big_r: f64, seed: f64, s: &Shot) -> Vec<Vec<[f64; 4]>> {
+fn cracks(big_r: f64, seed: f64, s: &Shot, n: usize) -> Vec<Vec<[f64; 4]>> {
     let rn = Rng::new(seed * 13.0 + 5.0);
     let mut out = Vec::new();
     let to_screen = |path: &[[f64; 2]], u0: f64, u1: f64| {
@@ -221,8 +241,8 @@ fn cracks(big_r: f64, seed: f64, s: &Shot) -> Vec<Vec<[f64; 4]>> {
         }
         pts
     };
-    for i in 0..5 {
-        let a = (i as f64 / 5.0) * TAU + rn.range(-0.35, 0.35);
+    for i in 0..n {
+        let a = (i as f64 / n as f64) * TAU + rn.range(-0.35, 0.35);
         let l = rn.range(0.42, 0.8);
         let path = bolt(&rn, s.lon, s.lat, s.lon + (js::cos(a) * l) / js::cos(s.lat), s.lat + js::sin(a) * l, 0.2, 4.0);
         out.push(to_screen(&path, 0.0, 1.0));
@@ -236,8 +256,8 @@ fn cracks(big_r: f64, seed: f64, s: &Shot) -> Vec<Vec<[f64; 4]>> {
     out
 }
 
-fn glints(s: f64, q: f64, r: f64) -> bool {
-    rand!(s, q, r, 3) < 0.2
+fn glints(s: f64, q: f64, r: f64, rate: f64) -> bool {
+    rand!(s, q, r, 3) < rate
 }
 // when a plate glints: only in the quiet part of the loop, so nothing competes with the big hit
 fn glint_at(s: f64, q: f64, r: f64) -> f64 {
@@ -250,13 +270,14 @@ fn ghosts(o: &Opts, c: &[u32], big_r: f64) -> Ghosts {
     let w = SIZE[0] - ORIGIN[0];
     let seed = o.num("seed");
     let rn = Rng::new(seed);
+    let (glance, motes, smoke, pl, rate) = (o.num("glance"), o.num("motes"), o.num("smoke"), o.num("plates"), o.num("glints"));
     let mut g = Ghosts::new(D, GhostsOpts { ground: Some(Arc::new(|_| 0.0)), sparks: Some(o.ramp("sparks")), box_: Some([-70.0, -80.0, w - 6.0, 14.0]), ..Default::default() });
     for s in shots() {
         let [hx, hy, _] = project(big_r, s.lon, s.lat);
         let n = if s.big { 1.0 } else { 0.55 };
         // glancing off the curve: up and away to the right, the way the shot was going when it was turned
         let mut i = 0.0;
-        while i < 24.0 * n {
+        while i < glance * n {
             let a = (if s.big { -0.9 } else { -0.55 }) + rn.range(-0.7, 0.65);
             let sp = rn.range(100.0, 280.0) * (0.7 + 0.3 * n);
             let born = s.t + rn.range(0.0, 0.02);
@@ -265,7 +286,7 @@ fn ghosts(o: &Opts, c: &[u32], big_r: f64) -> Ghosts {
             i += 1.0;
         }
         let mut i = 0.0;
-        while i < 7.0 * n {
+        while i < motes * n {
             let a = -0.9 + rn.range(-1.2, 1.2);
             let sp = rn.range(30.0, 90.0);
             let born = s.t + rn.range(0.0, 0.05);
@@ -284,7 +305,7 @@ fn ghosts(o: &Opts, c: &[u32], big_r: f64) -> Ghosts {
             i += 1.0;
         }
         let mut i = 0.0;
-        while i < 3.0 * n {
+        while i < smoke * n {
             let x = hx + 2.0 + rn.range(-2.0, 2.0);
             let vx = rn.range(8.0, 22.0);
             let vy = rn.range(-14.0, -4.0);
@@ -300,11 +321,11 @@ fn ghosts(o: &Opts, c: &[u32], big_r: f64) -> Ghosts {
         let r = r as f64;
         for q in -14..=14 {
             let q = q as f64;
-            if !glints(seed, q, r) {
+            if !glints(seed, q, r, rate) {
                 continue;
             }
-            let lon = (s3 * (q + r / 2.0)) / G;
-            let lat = (1.5 * r) / (G * KY);
+            let lon = (s3 * (q + r / 2.0)) / pl;
+            let lat = (1.5 * r) / (pl * KY);
             let [x, y, f] = project(big_r, lon, lat);
             if f < 0.25 || lat < 0.15 || lat > 1.45 || lon.abs() > 1.3 {
                 continue;
@@ -317,16 +338,17 @@ fn ghosts(o: &Opts, c: &[u32], big_r: f64) -> Ghosts {
 
 thread_local! {
     #[allow(clippy::type_complexity)]
-    static SHELLS: std::cell::RefCell<HashMap<u64, Arc<(Vec<ShellPx>, Vec<ShellPx>)>>> = std::cell::RefCell::new(HashMap::new());
+    static SHELLS: std::cell::RefCell<HashMap<(u64, u64), Arc<(Vec<ShellPx>, Vec<ShellPx>)>>> = std::cell::RefCell::new(HashMap::new());
 }
-/// `shell(R)` worked out once per radius, as the JS caches it.
-fn cached_shell(big_r: f64) -> Arc<(Vec<ShellPx>, Vec<ShellPx>)> {
+/// `shell(R, G)` worked out once per radius and plate density, as the JS caches it.
+fn cached_shell(big_r: f64, g: f64) -> Arc<(Vec<ShellPx>, Vec<ShellPx>)> {
     SHELLS.with(|m| {
         let mut m = m.borrow_mut();
-        if m.len() > 64 && !m.contains_key(&big_r.to_bits()) {
+        let key = (big_r.to_bits(), g.to_bits());
+        if m.len() > 64 && !m.contains_key(&key) {
             m.clear();
         }
-        m.entry(big_r.to_bits()).or_insert_with(|| Arc::new(shell(big_r))).clone()
+        m.entry(key).or_insert_with(|| Arc::new(shell(big_r, g))).clone()
     })
 }
 
@@ -334,7 +356,8 @@ fn draw_shell(p: &mut Painter, t: f64, o: &Opts, c: &[u32], near: bool) {
     let big_r = o.num("radius");
     let s0 = o.num("seed");
     let ph = t / D;
-    let shell = cached_shell(big_r);
+    let shell = cached_shell(big_r, o.num("plates"));
+    let rate = o.num("glints");
     let (n_list, f_list) = (&shell.0, &shell.1);
     let shots = shots();
     let ages: Vec<f64> = shots.iter().map(|s| since(t, s.t, D)).collect();
@@ -363,7 +386,7 @@ fn draw_shell(p: &mut Painter, t: f64, o: &Opts, c: &[u32], near: bool) {
         }
         // plates glint now and then
         let mut gl = 0.0;
-        if glints(s0, q.q, q.r) {
+        if glints(s0, q.q, q.r, rate) {
             let a = since(t, glint_at(s0, q.q, q.r), D);
             if a < 0.45 {
                 gl = 1.0 - a / 0.45;
@@ -431,12 +454,12 @@ fn draw_shell(p: &mut Painter, t: f64, o: &Opts, c: &[u32], near: bool) {
 }
 
 // the dome's foot: a ring on the floor with emitters round it, chasing
-fn draw_foot(p: &mut Painter, t: f64, c: &[u32], big_r: f64, near: bool) {
+fn draw_foot(p: &mut Painter, t: f64, c: &[u32], big_r: f64, near: bool, n: usize) {
     let keep = |g: f64| (js::sin(g) >= 0.0) == near;
     band(p, 0.0, 0.0, big_r + 1.0, SA, 2.0, 1.0, &[c[1], c[3], c[5], c[6]], keep, false);
-    for i in 0..10 {
+    for i in 0..n {
         let fi = i as f64;
-        let g = (fi / 10.0) * TAU + 0.31;
+        let g = (fi / n as f64) * TAU + 0.31;
         if !keep(g) {
             continue;
         }
@@ -458,7 +481,7 @@ pub fn draw_back(p: &mut Painter, t: f64, o: &Opts) {
         p.glow(x, -1.0, 22.0, c[3], 0.1);
         x += big_r / 3.0;
     }
-    draw_foot(p, t, &c, big_r, false);
+    draw_foot(p, t, &c, big_r, false, o.num("emitters") as usize);
     draw_shell(p, t, o, &c, false);
 }
 
@@ -469,7 +492,7 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
     let seed = o.num("seed");
     let w = SIZE[0] - ORIGIN[0];
     draw_shell(p, t, o, &c, true);
-    draw_foot(p, t, &c, big_r, true);
+    draw_foot(p, t, &c, big_r, true, o.num("emitters") as usize);
     let shots = shots();
     for s in &shots {
         let age = since(t, s.t, D);
@@ -479,7 +502,7 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
         if s.big && age < 0.9 {
             let fade = 1.0 - smooth(0.35, 0.9, age);
             let reach = clamp01(age / 0.09);
-            let cr = cracks(big_r, seed, s);
+            let cr = cracks(big_r, seed, s, o.num("cracks") as usize);
             for pass in [0, 1] {
                 for cc in &cr {
                     for i in 1..cc.len() {

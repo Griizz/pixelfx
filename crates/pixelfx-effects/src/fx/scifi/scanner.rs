@@ -1,4 +1,5 @@
 use super::lib_::{since, Ghosts, GhostsOpts};
+use pixelfx::core::fx::Step;
 use pixelfx::core::js;
 use pixelfx::core::*;
 use std::collections::HashMap;
@@ -16,7 +17,28 @@ pub static EFFECT: Effect = Effect {
         fps: 30.0,
         bg: "ground",
         actor: 2,
-        options: r##"{ "palette": ["#03140a", "#06301a", "#0c5a2c", "#16893e", "#2cc256", "#7cf08c", "#d0ffd4", "#ffffff"], "seed": 22 }"##,
+        options: r##"{
+            "palette": ["#03140a", "#06301a", "#0c5a2c", "#16893e", "#2cc256", "#7cf08c", "#d0ffd4", "#ffffff"],
+            "arm": 7,
+            "snap": 14,
+            "afterglow": 5,
+            "cooling": 1,
+            "bits": 0.6,
+            "cells": 10,
+            "glow": 1,
+            "seed": 22
+        }"##,
+        steps: &[("cooling", Step::Num(0.05)), ("bits", Step::Num(0.05)), ("glow", Step::Num(0.05))],
+        controls: &[
+            Control { key: "arm", label: "Bracket size", group: "Brackets", help: "Length of the corner brackets' arms.", kind: ControlKind::Count { min: 3, max: 14 } },
+            Control { key: "snap", label: "Snap distance", group: "Brackets", help: "How far out the brackets start before snapping on.", kind: ControlKind::Num { min: 4.0, max: 30.0, step: 1.0 } },
+            Control { key: "afterglow", label: "Scan afterglow", group: "Scan line", help: "Rows of light trailing above the scan line.", kind: ControlKind::Count { min: 0, max: 6 } },
+            Control { key: "cooling", label: "Outline cooling", group: "Scan line", help: "How slowly the outline cools down the ramp behind the line.", kind: ControlKind::Num { min: 0.5, max: 2.5, step: 0.05 } },
+            Control { key: "bits", label: "Data bits", group: "Scan line", help: "Chance that a data bit flicks off a body edge as the line crosses.", kind: ControlKind::Num { min: 0.0, max: 1.0, step: 0.05 } },
+            Control { key: "cells", label: "Bar cells", group: "Readout", help: "Cells in the readout's progress bar.", kind: ControlKind::Count { min: 4, max: 14 } },
+            Control { key: "glow", label: "Glow", group: "Readout", help: "Strength of the light on the brackets, scan line and readout.", kind: ControlKind::Num { min: 0.0, max: 2.0, step: 0.05 } },
+            Control { key: "palette", label: "Scan colours", group: "Colour", help: "Ramp of the scanner's light.", kind: ControlKind::Palette },
+        ],
         ..Meta::DEFAULT
     },
     draw: Some(draw),
@@ -90,13 +112,13 @@ fn bracket(p: &mut Painter, x: f64, y: f64, sx: f64, sy: f64, l: f64, c: u32, ho
 }
 
 // data bits flicked off the body's edges as the line crosses them (JS caches them per actor, seed and palette)
-fn ghosts(seed: f64, a: &Actor, rows: &HashMap<i64, [f64; 2]>, c: &[u32]) -> Ghosts {
+fn ghosts(seed: f64, a: &Actor, rows: &HashMap<i64, [f64; 2]>, c: &[u32], bits: f64) -> Ghosts {
     let mut g = Ghosts::new(D, GhostsOpts { ground: Some(Arc::new(|_| 0.0)), box_: Some([-40.0, -58.0, 68.0, 9.0]), ..Default::default() });
     let mut y = a.y;
     while y < 0.0 {
         if let Some(r) = rows.get(&(y as i64)) {
             for (x, s) in [(r[0] - 1.0, -1.0), (r[1] + 1.0, 1.0)] {
-                if rand!(seed, y, s) < 0.6 {
+                if rand!(seed, y, s) < bits {
                     g.add(
                         scan_t(y, a),
                         P::MOTE,
@@ -126,12 +148,13 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
     let (bx0, bx1, by0, by1) = (a.x - 4.0, a.x + a.w + 3.0, a.y - 4.0, 3.0);
     let lock = ease::out_back_s(clamp01(t / LOCK), 2.2);
     let out = ease::in_cubic(clamp01((t - LET) / 0.45));
-    let spread = (1.0 - lock) * 14.0 + out * 12.0;
+    let spread = (1.0 - lock) * o.num("snap") + out * 12.0;
     let gone = t > LET + 0.45 || (t > LET + 0.25 && ((t - LET) * 20.0).floor() % 2.0 == 1.0);
     let vis = if gone { 0.0 } else { 1.0 };
     let flash = (t > LOCK && t < LOCK + 0.07) || (t > DONE && t < DONE + 0.05) || (t > DONE + 0.12 && t < DONE + 0.17);
     let bc = if flash { WHITE } else { c[5] };
-    let l = 7.0;
+    let l = o.num("arm");
+    let (gw, bits, cool, cells) = (o.num("glow"), o.num("bits"), o.num("cooling"), o.num("cells"));
     if vis > 0.0 {
         for [x, y, sx, sy] in [
             [bx0 - spread, by0 - spread, 1.0, 1.0],
@@ -140,7 +163,7 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
             [bx1 + spread, by1 + spread, -1.0, -1.0],
         ] {
             bracket(p, x, y, sx, sy, l, bc, WHITE, vis);
-            p.glow(x, y, 6.0, c[4], 0.35 * vis);
+            p.glow(x, y, 6.0, c[4], 0.35 * vis * gw);
         }
     }
     // on lock: a box flashes out from the brackets
@@ -162,11 +185,11 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
             if age < 0.0 || (t > LET && y < off_y) {
                 continue;
             }
-            let cc = if pulse > 0.4 || age < 0.07 {
+            let cc = if pulse > 0.4 || age < 0.07 * cool {
                 WHITE
-            } else if age < 0.25 {
+            } else if age < 0.25 * cool {
                 c[6]
-            } else if age < 0.6 {
+            } else if age < 0.6 * cool {
                 c[5]
             } else if t > LET - 0.3 {
                 c[3]
@@ -179,7 +202,7 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
     // the scan line and the slice of light just above it
     if t > SCAN0 && t < SCAN1 {
         let y = scan_y(t, a).floor();
-        for k in 1..=5 {
+        for k in 1..=o.num("afterglow") as usize {
             let k = k as f64;
             if let Some(r) = rows.get(&((y - k) as i64)) {
                 let mut x = r[0];
@@ -198,7 +221,7 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
             p.blend(x + 0.5, y - 0.5, c[5], 0.35);
             x += 1.0;
         }
-        p.glow_line(bx0, y, bx1, y, 6.0, c[5], 0.45);
+        p.glow_line(bx0, y, bx1, y, 6.0, c[5], 0.45 * gw);
         if let Some(r) = rows.get(&(y as i64)) {
             for x in [r[0] - 0.5, r[1] + 1.5] {
                 sparkle(p, x, y + 0.5, 2.0, c[6], c[5], 0.3);
@@ -214,7 +237,7 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
         let ok = t > DONE;
         p.line(bx1 + spread, by0 - spread, lerp(bx1 + spread, px - 1.0, lead), lerp(by0 - spread, py + 4.0, lead), c[3], 1.0);
         if lead < 1.0 {
-            ghosts(seed, a, &rows, &c).at(t).draw(p, None);
+            ghosts(seed, a, &rows, &c, bits).at(t).draw(p, None);
             return;
         }
         p.line(px - 1.0, py + 4.0, px + 1.0, py + 4.0, c[3], 1.0);
@@ -227,15 +250,15 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
             p.text(&label, px + 2.0, py, if blink_ok { WHITE } else { c[6] }, &TextOpts { font: "mini", scale: 2.0, shadow: Some(c[1]), ..TextOpts::default() });
         }
         // the bar: ten cells filling as it goes, emptying from the right as it lets go
-        for i in 0..10 {
+        for i in 0..cells as usize {
             let i = i as f64;
-            if i >= 10.0 * (1.0 - del) {
+            if i >= cells * (1.0 - del) {
                 break;
             }
-            let on = (i + 1.0) / 10.0 <= k + 1e-6 || ok;
+            let on = (i + 1.0) / cells <= k + 1e-6 || ok;
             p.rect(px + 2.0 + i * 3.0, py + 13.0, 2.0, 3.0, if on { if ok { c[6] } else { c[5] } } else { c[2] }, 1.0);
         }
-        p.glow(px + 16.0, py + 6.0, 18.0, c[4], 0.2 * vis);
+        p.glow(px + 16.0, py + 6.0, 18.0, c[4], 0.2 * vis * gw);
     }
-    ghosts(seed, a, &rows, &c).at(t).draw(p, None);
+    ghosts(seed, a, &rows, &c, bits).at(t).draw(p, None);
 }

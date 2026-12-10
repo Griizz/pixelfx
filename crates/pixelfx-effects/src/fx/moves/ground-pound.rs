@@ -16,7 +16,17 @@ pub static EFFECT: Effect = Effect {
         fps: 30.0,
         bg: "ground",
         actor: 2,
-        options: r##"{ "seed": 1 }"##,
+        options: r##"{
+            "slam_reach": 104,
+            "slam_palette": ["#2a1712", "#5e2c1c", "#a4502a", "#e8893a", "#ffc764", "#fff0b4", "#ffffff"],
+            "slam_stone": "#4a3f69",
+            "seed": 1
+        }"##,
+        controls: &[
+            Control { key: "slam_reach", label: "Shock reach", group: "Shock waves", help: "How far the shock waves race out along the floor, in pixels.", kind: ControlKind::Num { min: 60.0, max: 140.0, step: 1.0 } },
+            Control { key: "slam_palette", label: "Impact colours", group: "Colour", help: "Ramp for the cracks and shock waves, dark to white.", kind: ControlKind::Palette },
+            Control { key: "slam_stone", label: "Debris colour", group: "Colour", help: "Base colour of the dust and rubble.", kind: ControlKind::Color },
+        ],
         layers: &[Layer::Back, Layer::Base, Layer::Front, Layer::Light],
         ..Meta::DEFAULT
     },
@@ -58,5 +68,9 @@ pub fn act() -> Act {
 }
 
 pub fn create(o: &Opts) -> Box<dyn Sim> {
-    chain(vec![Cue::new(&slam::EFFECT).t(LAND)], o)
+    let get = |k: &str| o.get(k).expect("option").clone();
+    chain(
+        vec![Cue::new(&slam::EFFECT).t(LAND).opt("reach", o.num("slam_reach")).opt("palette", get("slam_palette")).opt("stone", get("slam_stone"))],
+        o,
+    )
 }

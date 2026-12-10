@@ -18,9 +18,23 @@ pub static EFFECT: Effect = Effect {
         bg: "ground",
         actor: 2,
         // palette: VOLT, sparks: PLASMA
-        options: r##"{ "palette": ["#120a33", "#2a1b78", "#4630c0", "#5a62f0", "#58a6ff", "#9ed8ff", "#e4f6ff", "#ffffff"], "sparks": ["#ffffff", "#c8f8ff", "#7ff3ff", "#1ab8e6"], "charge": 1.6, "seed": 4 }"##,
+        options: r##"{ "palette": ["#120a33", "#2a1b78", "#4630c0", "#5a62f0", "#58a6ff", "#9ed8ff", "#e4f6ff", "#ffffff"], "sparks": ["#ffffff", "#c8f8ff", "#7ff3ff", "#1ab8e6"], "charge": 1.6, "core": 6.5, "intake": 1, "arc_rate": 1, "bolts": 8, "bolt_reach": 1, "ring": 80, "burst_sparks": 70, "burst_stars": 10, "smoke": 4, "seed": 4 }"##,
         layers: &[Layer::Base, Layer::Front, Layer::Light],
         layers_fn: Some(layers),
+        controls: &[
+            Control { key: "charge", label: "Charge time", group: "Charge", help: "Seconds of charging before the release (the character's pose is timed for 1.6).", kind: ControlKind::Num { min: 0.6, max: 1.7, step: 0.05 } },
+            Control { key: "core", label: "Core size", group: "Charge", help: "How big the core swells at full charge.", kind: ControlKind::Num { min: 3.0, max: 10.0, step: 0.25 } },
+            Control { key: "intake", label: "Intake streaks", group: "Charge", help: "How many streaks of energy rush in to the core.", kind: ControlKind::Num { min: 0.0, max: 2.0, step: 0.1 } },
+            Control { key: "arc_rate", label: "Arc rate", group: "Charge", help: "How often arcs whip in from the air.", kind: ControlKind::Num { min: 0.0, max: 2.0, step: 0.1 } },
+            Control { key: "bolts", label: "Release bolts", group: "Release", help: "Bolts that fly out every way on release.", kind: ControlKind::Count { min: 3, max: 14 } },
+            Control { key: "bolt_reach", label: "Bolt reach", group: "Release", help: "How far the release bolts reach.", kind: ControlKind::Num { min: 0.5, max: 1.3, step: 0.05 } },
+            Control { key: "ring", label: "Shockwave reach", group: "Release", help: "How far the release ring bursts out.", kind: ControlKind::Num { min: 40.0, max: 100.0, step: 1.0 } },
+            Control { key: "burst_sparks", label: "Release sparks", group: "Release", help: "Sparks sprayed out on release.", kind: ControlKind::Count { min: 0, max: 150 } },
+            Control { key: "burst_stars", label: "Release stars", group: "Release", help: "Stars sprayed out on release.", kind: ControlKind::Count { min: 0, max: 24 } },
+            Control { key: "smoke", label: "Smoke puffs", group: "Release", help: "Smoke rising from the core after release.", kind: ControlKind::Count { min: 0, max: 10 } },
+            Control { key: "palette", label: "Palette", group: "Colour", help: "Colours from dark to bright.", kind: ControlKind::Palette },
+            Control { key: "sparks", label: "Spark colours", group: "Colour", help: "Colours of the sparks, bright to dark.", kind: ControlKind::Palette },
+        ],
         ..Meta::DEFAULT
     },
     create: Some(create),
@@ -103,6 +117,13 @@ struct ChargeUp {
     phase: f64,
     beats: Vec<f64>,
     seed: f64,
+    core: f64,
+    intake: f64,
+    arc_rate: f64,
+    ring: f64,
+    n_sparks: usize,
+    n_stars: usize,
+    n_smoke: usize,
 }
 
 pub fn create(o: &Opts) -> Box<dyn Sim> {
@@ -111,16 +132,38 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
     let rel = o.num("charge");
     let ps = Particles::new(ParticlesOpts { rng: Some(r.clone()), ground: Some(Box::new(|_| 0.0)), sparks: Some(o.ramp("sparks")), ..Default::default() });
     let lights = Lights::new();
-    let bolts = (0..8)
+    let nb = o.num("bolts") as usize;
+    let reach_k = o.num("bolt_reach");
+    let bolts = (0..nb)
         .map(|i| {
-            let a = (i as f64 / 8.0) * TAU + r.range(-0.25, 0.25);
-            let l = r.range(44.0, 72.0);
+            let a = (i as f64 / nb as f64) * TAU + r.range(-0.25, 0.25);
+            let l = r.range(44.0, 72.0) * reach_k;
             let x1 = CX + js::cos(a) * l;
             let y1 = js::min(0.0, CY + js::sin(a) * l);
             BoltDef { x1, y1, t0: rel + r.range(0.0, 0.05) }
         })
         .collect();
-    Box::new(ChargeUp { c, r, rel, ps, lights, bolts, arcs: Vec::new(), t: 0.0, released: false, phase: 0.0, beats: Vec::new(), seed: o.num("seed") })
+    Box::new(ChargeUp {
+        c,
+        r,
+        rel,
+        ps,
+        lights,
+        bolts,
+        arcs: Vec::new(),
+        t: 0.0,
+        released: false,
+        phase: 0.0,
+        beats: Vec::new(),
+        seed: o.num("seed"),
+        core: o.num("core"),
+        intake: o.num("intake"),
+        arc_rate: o.num("arc_rate"),
+        ring: o.num("ring"),
+        n_sparks: o.num("burst_sparks") as usize,
+        n_stars: o.num("burst_stars") as usize,
+        n_smoke: o.num("smoke") as usize,
+    })
 }
 
 impl ChargeUp {
@@ -136,9 +179,10 @@ impl Sim for ChargeUp {
         let e = k * k;
         let (c, r, t) = (&self.c, &self.r, self.t);
         let ash = hex("#5b5566");
+        let (intake, arc_rate, n_sparks, n_stars, n_smoke) = (self.intake, self.arc_rate, self.n_sparks, self.n_stars, self.n_smoke);
         if t < self.rel {
             // energy rushes in
-            let mut acc = (60.0 + 360.0 * e) * dt;
+            let mut acc = (60.0 + 360.0 * e) * dt * intake;
             while acc > 0.0 {
                 if acc < 1.0 && !r.chance(acc) {
                     break;
@@ -163,7 +207,7 @@ impl Sim for ChargeUp {
                 acc -= 1.0;
             }
             // arcs whip in from the air
-            if k > 0.2 && r.chance((2.0 + 16.0 * e) * dt) {
+            if k > 0.2 && r.chance((2.0 + 16.0 * e) * dt * arc_rate) {
                 let a = r.range(0.0, TAU);
                 let d = r.range(20.0, 40.0);
                 let x = CX + js::cos(a) * d;
@@ -187,7 +231,7 @@ impl Sim for ChargeUp {
             self.released = true;
             self.lights.add(CX, CY, 110.0, c[4], 0.8, 0.5);
             self.lights.add(CX, CY, 28.0, WHITE, 0.6, 0.08);
-            for _ in 0..70 {
+            for _ in 0..n_sparks {
                 let a = r.range(0.0, TAU);
                 let sp = r.range(140.0, 330.0) * if js::sin(a) > 0.4 { 0.55 } else { 1.0 };
                 let kind = if js::sin(a) < -0.2 && r.chance(0.35) { P::MOTE } else { P::SPARK };
@@ -196,7 +240,7 @@ impl Sim for ChargeUp {
                 let size = r.range(0.8, 1.4);
                 self.ps.spawn(kind, CX, CY, js::cos(a) * sp, js::sin(a) * sp, life, col, size, 0.0, 0);
             }
-            for _ in 0..10 {
+            for _ in 0..n_stars {
                 let a = r.range(0.0, TAU);
                 let sp = r.range(60.0, 160.0);
                 let life = r.range(0.4, 0.8);
@@ -204,7 +248,7 @@ impl Sim for ChargeUp {
                 let size = r.range(1.2, 2.4);
                 self.ps.spawn(P::STAR, CX, CY, js::cos(a) * sp, js::sin(a) * sp, life, col, size, 0.0, 0);
             }
-            for _ in 0..4 {
+            for _ in 0..n_smoke {
                 let x = CX + r.range(-5.0, 5.0);
                 let y = CY + r.range(-4.0, 4.0);
                 let vx = r.range(-12.0, 12.0);
@@ -267,7 +311,7 @@ impl Sim for ChargeUp {
                 crackle(p, &b, 0.85, c, 0.4, 1.0);
             }
             // the core
-            let r = 1.2 + 6.5 * e + pr * (0.5 + 1.2 * k);
+            let r = 1.2 + self.core * e + pr * (0.5 + 1.2 * k);
             p.circle(x, y, r + 1.3, c[2], 1.0);
             p.circle(x, y, r, c[4], 1.0);
             p.circle(x - r * 0.12, y - r * 0.12, r * 0.7, c[5], 1.0);
@@ -321,9 +365,9 @@ impl Sim for ChargeUp {
             // a ring bursting out with a fainter echo inside it
             let q = a / 0.45;
             if q < 1.0 {
-                let r = 8.0 + 80.0 * ease::out_cubic(q);
+                let r = 8.0 + self.ring * ease::out_cubic(q);
                 p.ring(CX, CY, r, js::max(1.0, 3.0 * (1.0 - q)), if q < 0.25 { WHITE } else { c[5] }, |_v: f64, g: f64| if CY + js::sin(g) * r > -1.0 { 0.0 } else { 1.1 - q });
-                let r2 = 6.0 + 56.0 * ease::out_cubic(js::min(1.0, q * 1.3));
+                let r2 = 6.0 + 56.0 * (self.ring / 80.0) * ease::out_cubic(js::min(1.0, q * 1.3));
                 p.ring(CX, CY, r2, 1.0, c[4], |_v: f64, g: f64| if CY + js::sin(g) * r2 > -1.0 { 0.0 } else { 0.8 - q });
                 p.glow(CX, CY - 6.0, js::min(r * 0.9, 46.0), c[3], 0.42 * (1.0 - q) * (1.0 - q));
             }

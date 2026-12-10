@@ -2,6 +2,7 @@
 // floor ring follow Sprite Fusion's open-source holy-light (https://www.spritefusion.com/pixel-art-vfx/holy-light),
 // MIT License, Copyright (c) 2026 Hugo Duprez.
 use super::lib_::{billow, lace, ring, Drop, Drops, Mist, RingOpts, RippleOpts, Ripples};
+use pixelfx::core::fx::Step;
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -17,8 +18,29 @@ pub static EFFECT: Effect = Effect {
         fps: 30.0,
         bg: "ground",
         // palette: WATER
-        options: r##"{ "palette": ["#0a1630", "#123063", "#1b5596", "#2a7fc4", "#45a9e3", "#86d3f5", "#cdf1ff", "#ffffff"], "height": 100, "seed": 4 }"##,
+        options: r##"{
+            "palette": ["#0a1630", "#123063", "#1b5596", "#2a7fc4", "#45a9e3", "#86d3f5", "#cdf1ff", "#ffffff"],
+            "height": 100,
+            "width": 1,
+            "blast": 44,
+            "blast_steam": 12,
+            "spray": 1,
+            "steam": 1,
+            "rain": 40,
+            "seed": 4
+        }"##,
         layers: &[Layer::Back, Layer::Base, Layer::Front, Layer::Light],
+        steps: &[("width", Step::Num(0.05)), ("spray", Step::Num(0.1)), ("steam", Step::Num(0.1))],
+        controls: &[
+            Control { key: "height", label: "Column height", group: "Column", help: "How high the water column blasts.", kind: ControlKind::Num { min: 50.0, max: 125.0, step: 1.0 } },
+            Control { key: "width", label: "Column width", group: "Column", help: "How thick the column is.", kind: ControlKind::Num { min: 0.5, max: 1.3, step: 0.05 } },
+            Control { key: "blast", label: "Blast drops", group: "Blast", help: "Drops flung high when it erupts.", kind: ControlKind::Count { min: 0, max: 100 } },
+            Control { key: "blast_steam", label: "Blast steam", group: "Blast", help: "Clouds of steam rolling out at the eruption.", kind: ControlKind::Count { min: 0, max: 30 } },
+            Control { key: "spray", label: "Spray", group: "Column", help: "How much spray and foam the column sheds while it holds.", kind: ControlKind::Num { min: 0.0, max: 2.0, step: 0.1 } },
+            Control { key: "steam", label: "Steam", group: "Steam", help: "How much steam pours off the head.", kind: ControlKind::Num { min: 0.0, max: 2.5, step: 0.1 } },
+            Control { key: "rain", label: "Collapse rain", group: "Steam", help: "Drops that rain down when the head falls apart.", kind: ControlKind::Count { min: 0, max: 100 } },
+            Control { key: "palette", label: "Water colours", group: "Water", help: "Ramp of the water, dark to bright.", kind: ControlKind::Palette },
+        ],
         ..Meta::DEFAULT
     },
     create: Some(create),
@@ -64,6 +86,12 @@ struct Geyser {
     done_spurt: [bool; 6],
     done_erupt: bool,
     done_collapse: bool,
+    wd: f64,
+    blast: usize,
+    blast_steam: usize,
+    spray: f64,
+    steam: f64,
+    rain: usize,
 }
 
 fn pool_r(tt: f64) -> f64 {
@@ -116,6 +144,12 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
         done_spurt: [false; 6],
         done_erupt: false,
         done_collapse: false,
+        wd: o.num("width"),
+        blast: o.num("blast") as usize,
+        blast_steam: o.num("blast_steam") as usize,
+        spray: o.num("spray"),
+        steam: o.num("steam"),
+        rain: o.num("rain") as usize,
     })
 }
 
@@ -299,7 +333,7 @@ impl Sim for Geyser {
             self.lights.add(0.0, -26.0, 64.0, c[5], 0.85, 0.6);
             self.lights.add(0.0, -4.0, 28.0, WHITE, 0.75, 0.1);
             self.rings.add(0.0, 0.0, 6.0, 40.0, 1.2, &RippleOpts { n: 2.0, gap: 3.0, k: 1.2, hot: 0.12, glint: 1.0, ..RippleOpts::DEFAULT });
-            for _ in 0..44 {
+            for _ in 0..self.blast {
                 let a = r.range(0.0, TAU);
                 let v = r.range(30.0, 120.0);
                 let h = r.range(2.0, 10.0);
@@ -314,7 +348,7 @@ impl Sim for Geyser {
                 let delay = r.range(0.0, 0.12);
                 self.drops.add(Drop { x: js::cos(a) * 3.0, z: js::sin(a) * 3.0, h, vx: js::cos(a) * v, vz: js::sin(a) * v, vh, s: sz, delay, ..Drop::DEFAULT });
             }
-            for i in 0..12 {
+            for i in 0..self.blast_steam {
                 let sd = if i % 2 != 0 { 1.0 } else { -1.0 };
                 let x = sd * r.range(3.0, 9.0);
                 let y = -r.range(1.0, 6.0);
@@ -339,7 +373,7 @@ impl Sim for Geyser {
         }
         // holding: the head sheds drops that rain back down, spray hangs off the column, steam pours off the top
         if hk > 0.0 {
-            if self.emit(60.0 * hk, dt) {
+            if self.emit(60.0 * hk * self.spray, dt) {
                 let a = r.range(0.0, TAU);
                 let v = r.range(10.0, 60.0);
                 let x = r.range(-9.0, 9.0);
@@ -355,7 +389,7 @@ impl Sim for Geyser {
                 };
                 self.drops.add(Drop { x, z, h, vx: js::cos(a) * v, vz: js::sin(a) * v, vh, s: sz, ..Drop::DEFAULT });
             }
-            if self.emit(9.0 * hk, dt) {
+            if self.emit(9.0 * hk * self.steam, dt) {
                 let x = r.range(-8.0, 8.0);
                 let y = -hh + r.range(-6.0, 2.0);
                 let vx = r.range(-34.0, 34.0);
@@ -365,7 +399,7 @@ impl Sim for Geyser {
                 let col = if r.chance(0.6) { c[6] } else { WHITE };
                 self.mist.add(x, y, vx, vy, 3.0, r1, life, col, 0.2, 0.0);
             }
-            if self.emit(5.0 * hk, dt) {
+            if self.emit(5.0 * hk * self.steam, dt) {
                 let x = r.sign() * r.range(3.0, 9.0);
                 let y = -r.range(1.0, 6.0);
                 let vx = r.sign() * r.range(20.0, 50.0);
@@ -374,7 +408,7 @@ impl Sim for Geyser {
                 let life = r.range(1.0, 1.6);
                 self.mist.add(x, y, vx, vy, 3.0, r1, life, c[6], 0.22, 0.0);
             }
-            if self.emit(40.0 * hk, dt) {
+            if self.emit(40.0 * hk * self.spray, dt) {
                 let sd = r.sign();
                 let h2 = r.range(8.0, hh * 0.95);
                 let vx = sd * r.range(10.0, 45.0);
@@ -390,7 +424,7 @@ impl Sim for Geyser {
                 let r1 = pool_r(t) * r.range(0.7, 1.0);
                 self.rings.add(x, z, 4.0, r1, 0.9, &RippleOpts { n: 1.0, k: 0.8, ..RippleOpts::DEFAULT });
             }
-            if self.emit(7.0 * hk, dt) {
+            if self.emit(7.0 * hk * self.spray, dt) {
                 let x = r.range(-14.0, 14.0);
                 let y = -r.range(10.0, hh + 8.0);
                 let vx = r.range(-6.0, 6.0);
@@ -402,7 +436,7 @@ impl Sim for Geyser {
         }
         if once(&mut self.done_collapse, t, FALL + 0.12) {
             // the head falls apart: a heavy rain of drops all at once
-            for _ in 0..40 {
+            for _ in 0..self.rain {
                 let a = r.range(0.0, TAU);
                 let v = r.range(15.0, 80.0);
                 let x = r.range(-6.0, 6.0);
@@ -505,7 +539,7 @@ impl Sim for Geyser {
         let hh = self.top(t);
         let hk = head(t);
         let k = clamp01(t / ERUPT);
-        let thin = smooth(ERUPT, ERUPT + 0.12, t) * (1.0 - 0.55 * smooth(FALL, GONE, t));
+        let thin = smooth(ERUPT, ERUPT + 0.12, t) * (1.0 - 0.55 * smooth(FALL, GONE, t)) * self.wd;
         self.rings.draw(p, c, 1.0);
         let u = (t - ERUPT) / 0.4;
         if u > 0.0 && u < 1.0 {

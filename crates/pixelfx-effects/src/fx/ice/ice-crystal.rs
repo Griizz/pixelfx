@@ -1,6 +1,7 @@
 // A floating pickup that bobs, glints, glows and has motes circling in front and behind follows the recipe
 // in Sprite Fusion's open-source pickup gem (https://www.spritefusion.com/pixel-art-vfx/pickup),
 // MIT License, Copyright (c) 2026 Hugo Duprez.
+
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -17,8 +18,18 @@ pub static EFFECT: Effect = Effect {
         loop_: true,
         fps: 30.0,
         bg: "ground",
-        options: r##"{ "palette": ["#151a3d", "#212f6b", "#2c58aa", "#3a8bd8", "#62c8f4", "#a6ecff", "#dcfbff", "#ffffff"], "height": 34, "seed": 21 }"##,
+        options: r##"{ "palette": ["#151a3d", "#212f6b", "#2c58aa", "#3a8bd8", "#62c8f4", "#a6ecff", "#dcfbff", "#ffffff"], "height": 34, "size": 8, "bob": 2.5, "turns": 1, "motes": 16, "orbit": 1, "glow": 0.26, "seed": 21 }"##,
         layers: &[Layer::Back, Layer::Base, Layer::Light],
+        controls: &[
+            Control { key: "height", label: "Float height", group: "Crystal", help: "How high the crystal floats above the ground.", kind: ControlKind::Num { min: 20.0, max: 60.0, step: 1.0 } },
+            Control { key: "size", label: "Crystal size", group: "Crystal", help: "Size of the crystal.", kind: ControlKind::Num { min: 5.0, max: 12.0, step: 0.5 } },
+            Control { key: "bob", label: "Bob", group: "Crystal", help: "How far the crystal bobs up and down.", kind: ControlKind::Num { min: 0.0, max: 6.0, step: 0.25 } },
+            Control { key: "turns", label: "Turns per loop", group: "Crystal", help: "Sixth-turns the crystal makes in one loop (0 holds it still).", kind: ControlKind::Count { min: 0, max: 3 } },
+            Control { key: "glow", label: "Cold glow", group: "Glow", help: "Strength of the cold light round the crystal.", kind: ControlKind::Num { min: 0.0, max: 0.6, step: 0.02 } },
+            Control { key: "motes", label: "Frost motes", group: "Motes", help: "Frost motes circling the crystal.", kind: ControlKind::Count { min: 0, max: 40 } },
+            Control { key: "orbit", label: "Orbit width", group: "Motes", help: "How wide the motes circle.", kind: ControlKind::Num { min: 0.6, max: 1.4, step: 0.05 } },
+            Control { key: "palette", label: "Palette", group: "Colour", help: "Colours from dark to bright.", kind: ControlKind::Palette },
+        ],
         ..Meta::DEFAULT
     },
     draw: Some(draw),
@@ -115,10 +126,10 @@ fn hull_of(pts: &[[f64; 2]]) -> Vec<[f64; 2]> {
 pub fn draw_back(p: &mut Painter, t: f64, o: &Opts) {
     let c = fit(&o.ramp("palette"), 8);
     let ph = t / D;
-    let bob = js::sin(TAU * ph) * 2.5;
+    let bob = js::sin(TAU * ph) * o.num("bob");
     let y = -o.num("height") + bob;
     let s = 1.0 - bob / 12.0;
-    let rx = 11.0 * s;
+    let rx = 11.0 * s * (o.num("size") / 8.0);
     let mut x = (-rx).floor();
     while x <= rx {
         let f = 1.0 - js::pow(x / rx, 2.0);
@@ -133,9 +144,10 @@ pub fn draw_back(p: &mut Painter, t: f64, o: &Opts) {
 }
 
 fn motes(p: &mut Painter, c: &[u32], t: f64, o: &Opts, y0: f64, front: bool) {
-    cycle(t, D, 16, o.num("seed"), |g: &Rng| g.range(1.6, 2.6), |age, life, r, i| {
+    let orbit = o.num("orbit");
+    cycle(t, D, o.num("motes") as usize, o.num("seed"), |g: &Rng| g.range(1.6, 2.6), |age, life, r, i| {
         let th = r.range(0.0, TAU) + age * r.range(1.6, 2.6);
-        let rr = r.range(14.0, 22.0);
+        let rr = r.range(14.0, 22.0) * orbit;
         let y = y0 + r.range(-14.0, 12.0) - age * r.range(3.0, 7.0);
         let s = js::sin(th);
         let k = age / life;
@@ -162,12 +174,12 @@ fn motes(p: &mut Painter, c: &[u32], t: f64, o: &Opts, y0: f64, front: bool) {
 pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
     let c = fit(&o.ramp("palette"), 8);
     let ph = t / D;
-    let bob = js::sin(TAU * ph) * 2.5;
+    let bob = js::sin(TAU * ph) * o.num("bob");
     let y0 = -o.num("height") + bob;
-    let r = 8.0;
-    p.glow(0.0, y0, 34.0, c[3], 0.26);
+    let r = o.num("size");
+    p.glow(0.0, y0, 34.0, c[3], o.num("glow"));
     p.glow(0.0, y0, 14.0, c[5], 0.18 + 0.08 * js::sin(TAU * ph * 3.0));
-    let faces = crystal_faces((TAU / 6.0) * ph, r);
+    let faces = crystal_faces((TAU / 6.0) * ph * o.num("turns"), r);
     let all: Vec<[f64; 2]> = faces.iter().flat_map(|f| f.pts.iter().copied()).collect();
     let hull = hull_of(&all);
     let (mut mx, mut my) = (0.0, 0.0);

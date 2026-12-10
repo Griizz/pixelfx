@@ -17,8 +17,24 @@ pub static EFFECT: Effect = Effect {
             "ribbon": ["#0c1430", "#1f3a7a", "#2f66c4", "#5aa0f0", "#a6d4ff"],
             "title": "ACHIEVEMENT",
             "text": "UNLOCKED",
+            "hold": 1.92,
+            "bounce": 3,
+            "shine": 0.95,
+            "burst": 12,
+            "twinkle": 0.05,
+            "lines": 8,
             "seed": 9
         }"##,
+        controls: &[
+            Control { key: "hold", label: "Hold time", group: "Timing", help: "Seconds before the toast slides away.", kind: ControlKind::Num { min: 1.2, max: 2.1, step: 0.01 } },
+            Control { key: "bounce", label: "Settle bounce", group: "Toast", help: "How far the toast overshoots when it lands.", kind: ControlKind::Num { min: 0.0, max: 8.0, step: 0.5 } },
+            Control { key: "lines", label: "Speed lines", group: "Toast", help: "Streaks trailing the toast while it slides.", kind: ControlKind::Count { min: 0, max: 16 } },
+            Control { key: "shine", label: "Shine time", group: "Timing", help: "When the shine sweeps across the toast.", kind: ControlKind::Num { min: 0.5, max: 1.4, step: 0.05 } },
+            Control { key: "burst", label: "Medal sparkles", group: "Medal", help: "Sparkles thrown out when the medal pops on.", kind: ControlKind::Count { min: 0, max: 30 } },
+            Control { key: "twinkle", label: "Twinkle", group: "Medal", help: "Chance per frame of a glint on the medal.", kind: ControlKind::Num { min: 0.0, max: 0.3, step: 0.01 } },
+            Control { key: "palette", label: "Gold colours", group: "Colour", help: "Medal and title ramp, dark to light.", kind: ControlKind::Palette },
+            Control { key: "ribbon", label: "Ribbon colours", group: "Colour", help: "Colours of the medal's ribbon.", kind: ControlKind::Palette },
+        ],
         ..Meta::DEFAULT
     },
     create: Some(create),
@@ -32,8 +48,6 @@ const PX: f64 = -PW / 2.0;
 const PY: f64 = -PH / 2.0;
 const IN: f64 = 0.2;
 const MEDAL: f64 = 0.26;
-const SHINE: f64 = 0.95;
-const OUT: f64 = 1.92;
 const MX: f64 = PX + 17.0;
 const MY: f64 = 2.0;
 fn ink() -> PanelCol {
@@ -120,6 +134,12 @@ struct Achievement {
     sub: Word,
     t: f64,
     popped: bool,
+    out: f64,
+    bounce: f64,
+    shine: f64,
+    burst: usize,
+    twinkle: f64,
+    lines: usize,
 }
 
 const TX: f64 = PX + 34.0;
@@ -133,19 +153,19 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
     let lights = Lights::new();
     let title = spell(&o.text("title"), "mini");
     let sub = spell(&o.text("text"), "mini");
-    Box::new(Achievement { g, b, r, ps, lights, title, sub, t: 0.0, popped: false })
+    Box::new(Achievement { g, b, r, ps, lights, title, sub, t: 0.0, popped: false, out: o.num("hold"), bounce: o.num("bounce"), shine: o.num("shine"), burst: o.num("burst") as usize, twinkle: o.num("twinkle"), lines: o.num("lines") as usize })
 }
 
 // the toast slides in from the right, overshoots and settles; at the end it eases back and slides off
-fn x_at(t: f64) -> f64 {
+fn x_at(t: f64, out: f64, bounce: f64) -> f64 {
     if t < IN {
         30.0 * js::pow(1.0 - t / IN, 3.0)
-    } else if t < OUT {
-        -3.0 * js::exp(-(t - IN) * 12.0) * js::sin((t - IN) * 30.0)
-    } else if seg(t, OUT, OUT + 0.06) < 1.0 {
-        -3.0 * seg(t, OUT, OUT + 0.06)
+    } else if t < out {
+        -bounce * js::exp(-(t - IN) * 12.0) * js::sin((t - IN) * 30.0)
+    } else if seg(t, out, out + 0.06) < 1.0 {
+        -3.0 * seg(t, out, out + 0.06)
     } else {
-        -3.0 + 33.0 * ease::in_quad(seg(t, OUT + 0.06, OUT + 0.24))
+        -3.0 + 33.0 * ease::in_quad(seg(t, out + 0.06, out + 0.24))
     }
 }
 
@@ -161,8 +181,8 @@ impl Sim for Achievement {
         if !self.popped && t >= MEDAL + 0.06 {
             self.popped = true;
             self.lights.add(MX, MY, 36.0, g[5], 0.7, 0.4);
-            for i in 0..12 {
-                let an = (i as f64 / 12.0) * TAU + r.range(-0.2, 0.2);
+            for i in 0..self.burst {
+                let an = (i as f64 / self.burst as f64) * TAU + r.range(-0.2, 0.2);
                 let sp = r.range(40.0, 90.0);
                 let life = r.range(0.25, 0.45);
                 let col = r.pick(&[g[7], g[6], g[5]]);
@@ -170,7 +190,7 @@ impl Sim for Achievement {
                 self.ps.spawn(P::STAR, MX + js::cos(an) * 9.0, MY + js::sin(an) * 9.0, js::cos(an) * sp, js::sin(an) * sp * 0.6, life, col, size, 0.0, 0);
             }
         }
-        if t > 0.5 && t < OUT && r.chance(0.05) {
+        if t > 0.5 && t < self.out && r.chance(self.twinkle) {
             let x = MX + r.range(-11.0, 11.0);
             let y = MY + r.range(-11.0, 9.0);
             let vy = -r.range(4.0, 10.0);
@@ -184,16 +204,16 @@ impl Sim for Achievement {
 
     fn draw(&mut self, p: &mut Painter, _t: f64, _o: &Opts) {
         let (g, b, t) = (&self.g, &self.b, self.t);
-        let x = x_at(t);
-        let out = t > OUT + 0.06;
-        let a = if t < 0.05 { 0.5 } else if out { 1.0 - seg(t, OUT + 0.12, OUT + 0.24) } else { 1.0 };
+        let x = x_at(t, self.out, self.bounce);
+        let out = t > self.out + 0.06;
+        let a = if t < 0.05 { 0.5 } else if out { 1.0 - seg(t, self.out + 0.12, self.out + 0.24) } else { 1.0 };
         if a <= 0.0 {
             return;
         }
         // speed lines trail it while it moves
         let moving = t < IN * 0.8 || out;
         if moving {
-            for i in 0..8 {
+            for i in 0..self.lines {
                 let fr = (t * 30.0).floor();
                 let y = PY + 3.0 + rand!(fr, i, 1) * (PH - 6.0);
                 let l = 10.0 + rand!(fr, i, 2) * 26.0;
@@ -202,7 +222,7 @@ impl Sim for Achievement {
             }
         }
         // the plate and its gold edge; a shine sweeps the whole toast
-        let sh = seg(t, SHINE, SHINE + 0.36);
+        let sh = seg(t, self.shine, self.shine + 0.36);
         let shine = if sh > 0.0 && sh < 1.0 { Some(PX - 12.0 + (PW + 30.0) * ease::in_out_sine(sh)) } else { None };
         let ink = ink();
         panel(p, PX + x, PY, PW, PH, ink, PanelOpts { r: 4.0, a, shine: shine.map(|s| s + x) });

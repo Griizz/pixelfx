@@ -1,6 +1,7 @@
 // The drops that splat where they land are adapted from Sprite Fusion's open-source blood
 // (https://www.spritefusion.com/pixel-art-vfx/blood), MIT License, Copyright (c) 2026 Hugo Duprez.
 use super::lib_::Drops;
+use pixelfx::core::fx::Step;
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -17,8 +18,29 @@ pub static EFFECT: Effect = Effect {
         loop_: false,
         fps: 30.0,
         bg: "ground",
-        options: r##"{ "palette": ["#0e140a", "#1c3010", "#2c5214", "#457e18", "#6aae1c", "#a0dc2a", "#dcff6a", "#f8ffd0"], "seed": 6 }"##,
+        options: r##"{
+            "palette": ["#0e140a", "#1c3010", "#2c5214", "#457e18", "#6aae1c", "#a0dc2a", "#dcff6a", "#f8ffd0"],
+            "drops": 26,
+            "spikes": 13,
+            "sparks": 10,
+            "pit_width": 30,
+            "pit_depth": 5,
+            "sizzle": 0.3,
+            "steam": 0.14,
+            "seed": 6
+        }"##,
         layers: &[Layer::Back, Layer::Base, Layer::Front, Layer::Light],
+        steps: &[("sizzle", Step::Num(0.02)), ("steam", Step::Num(0.02))],
+        controls: &[
+            Control { key: "drops", label: "Acid drops", group: "Splash", help: "Drops of acid thrown up by the impact.", kind: ControlKind::Count { min: 0, max: 60 } },
+            Control { key: "spikes", label: "Crown spikes", group: "Splash", help: "Spikes round the rim of the crown, each shedding a bead.", kind: ControlKind::Count { min: 0, max: 24 } },
+            Control { key: "sparks", label: "Sparks", group: "Splash", help: "Bright sparks flung up with the burst.", kind: ControlKind::Count { min: 0, max: 30 } },
+            Control { key: "pit_width", label: "Pit width", group: "Pit", help: "How wide the acid eats into the floor.", kind: ControlKind::Num { min: 12.0, max: 44.0, step: 1.0 } },
+            Control { key: "pit_depth", label: "Pit depth", group: "Pit", help: "How deep the pit is etched.", kind: ControlKind::Num { min: 2.0, max: 10.0, step: 1.0 } },
+            Control { key: "sizzle", label: "Sizzle", group: "Pit", help: "How often beads spit and pop on the boiling surface.", kind: ControlKind::Num { min: 0.0, max: 0.8, step: 0.02 } },
+            Control { key: "steam", label: "Steam", group: "Steam", help: "How often curls of steam rise off the pit.", kind: ControlKind::Num { min: 0.0, max: 0.5, step: 0.02 } },
+            Control { key: "palette", label: "Acid colours", group: "Colour", help: "Ramp of the acid, dark to bright.", kind: ControlKind::Palette },
+        ],
         ..Meta::DEFAULT
     },
     create: Some(create),
@@ -31,8 +53,6 @@ const V0: f64 = 60.0;
 const SPREAD: f64 = 0.4;
 const DRY: f64 = 0.7;
 const GONE: f64 = 2.2;
-const W: f64 = 30.0;
-const PIT: f64 = 5.0;
 
 struct Wisp {
     x: f64,
@@ -107,6 +127,11 @@ struct AcidSplash {
     wisps: Vec<Wisp>,
     pops: Vec<Pop>,
     spikes: Vec<Spike>,
+    pit: Pit,
+    n_drops: usize,
+    n_sparks: usize,
+    sizzle: f64,
+    steam: f64,
     rag: Vec<f64>,
     t: f64,
     hit: bool,
@@ -120,9 +145,10 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
     let steam_c = mix(c[7], hex("#e8ece6"), 0.75);
     let ps = Particles::new(ParticlesOpts { rng: Some(r.clone()), ground: Some(Box::new(|_| 0.0)), sparks: Some(vec![c[7], c[6], c[5], c[4]]), ..Default::default() });
     let drops = Drops::new(Some(Box::new(|_| 0.0)));
-    let spikes = (0..13)
+    let n_spikes = o.num("spikes") as usize;
+    let spikes = (0..n_spikes)
         .map(|i| {
-            let a = (i as f64 / 13.0) * TAU + r.range(-0.18, 0.18);
+            let a = (i as f64 / n_spikes as f64) * TAU + r.range(-0.18, 0.18);
             let h = r.range(4.0, 10.0);
             let rr = r.range(0.85, 1.12);
             Spike { a, h, r: rr, shed: false }
@@ -130,30 +156,38 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
         .collect();
     let seed = o.num("seed");
     let rag = (0..80).map(|i| rand!(i, seed, 5) - 0.5).collect();
-    Box::new(AcidSplash { c, scorch, burnt, steam_c, r, ps, drops, lights: Lights::new(), stains: Vec::new(), wisps: Vec::new(), pops: Vec::new(), spikes, rag, t: 0.0, hit: false })
+    let pit = Pit { w: o.num("pit_width"), depth: o.num("pit_depth") };
+    Box::new(AcidSplash { c, scorch, burnt, steam_c, r, ps, drops, lights: Lights::new(), stains: Vec::new(), wisps: Vec::new(), pops: Vec::new(), spikes, rag, pit, n_drops: o.num("drops") as usize, n_sparks: o.num("sparks") as usize, sizzle: o.num("sizzle"), steam: o.num("steam"), t: 0.0, hit: false })
 }
 
 // the pit it etches: wider as it spreads, deeper as it eats; the acid's level sinks into it as it boils away
-fn pw(t: f64) -> f64 {
-    W * ease::out_cubic(clamp01((t - HIT) / SPREAD)) * 1.02
+#[derive(Clone, Copy)]
+struct Pit {
+    w: f64,
+    depth: f64,
 }
-fn pit_d(t: f64) -> f64 {
-    PIT * ease::out_cubic(clamp01((t - HIT) / 1.1))
-}
-fn level(t: f64) -> f64 {
-    if t < HIT {
-        0.0
-    } else {
-        -1.6 + (PIT + 1.6) * ease::in_quad(smooth(DRY, GONE, t))
+impl Pit {
+    fn pw(self, t: f64) -> f64 {
+        self.w * ease::out_cubic(clamp01((t - HIT) / SPREAD)) * 1.02
     }
-}
-fn width(t: f64) -> f64 {
-    let l = level(t);
-    let w = pw(t);
-    if l <= 0.0 {
-        w
-    } else {
-        w * js::max(0.0, 1.0 - js::pow(l / js::max(0.1, pit_d(t)), 2.0)).sqrt()
+    fn pit_d(self, t: f64) -> f64 {
+        self.depth * ease::out_cubic(clamp01((t - HIT) / 1.1))
+    }
+    fn level(self, t: f64) -> f64 {
+        if t < HIT {
+            0.0
+        } else {
+            -1.6 + (self.depth + 1.6) * ease::in_quad(smooth(DRY, GONE, t))
+        }
+    }
+    fn width(self, t: f64) -> f64 {
+        let l = self.level(t);
+        let w = self.pw(t);
+        if l <= 0.0 {
+            w
+        } else {
+            w * js::max(0.0, 1.0 - js::pow(l / js::max(0.1, self.pit_d(t)), 2.0)).sqrt()
+        }
     }
 }
 fn heat(t: f64) -> f64 {
@@ -185,14 +219,14 @@ fn tip_of(s: &Spike, t: f64) -> [f64; 4] {
 impl AcidSplash {
     fn depth(&self, x: f64) -> f64 {
         let t = self.t;
-        let w = pw(t);
+        let w = self.pit.pw(t);
         let d = x.abs() / js::max(1.0, w);
         if d >= 1.0 {
             return -1.0;
         }
         let k = (js::round(x) + 200.0) % 80.0;
         let rag = if k >= 0.0 { self.rag[k as usize] } else { f64::NAN };
-        pit_d(t) * (1.0 - d * d).sqrt() + rag * 0.9
+        self.pit.pit_d(t) * (1.0 - d * d).sqrt() + rag * 0.9
     }
 
     // the crown: a thin cup wall rising round the impact, a bright rim, spikes off the rim with beads on their tips
@@ -245,6 +279,7 @@ impl Sim for AcidSplash {
     fn update(&mut self, dt: f64, _o: &Opts) {
         self.t += dt;
         let t = self.t;
+        let pit = self.pit;
         let c = self.c.clone();
         let r = self.r.clone();
         let f = js::min(1.0, dt * 120.0);
@@ -252,14 +287,14 @@ impl Sim for AcidSplash {
             self.hit = true;
             self.lights.add(0.0, -4.0, 28.0, WHITE, 0.6, 0.08);
             self.lights.add(0.0, -10.0, 56.0, c[5], 0.5, 0.6);
-            for _ in 0..26 {
+            for _ in 0..self.n_drops {
                 let a = -PI / 2.0 + r.range(-1.35, 1.35);
                 let sp = r.range(60.0, 250.0);
                 let x = r.range(-3.0, 3.0);
                 let s = if r.chance(0.3) { 2.0 } else { 1.0 };
                 self.drops.add(x, -2.0, js::cos(a) * sp, js::sin(a) * sp, s, 0.0);
             }
-            for _ in 0..10 {
+            for _ in 0..self.n_sparks {
                 let a = -PI / 2.0 + r.range(-1.2, 1.2);
                 let sp = r.range(120.0, 260.0);
                 let life = r.range(0.12, 0.3);
@@ -288,7 +323,7 @@ impl Sim for AcidSplash {
             let (stains, wisps) = (&mut self.stains, &mut self.wisps);
             self.drops.update(dt, |d, _g| {
                 // a drop that lands eats a little spot into the floor and hisses
-                if d.x.abs() > pw(t) {
+                if d.x.abs() > pit.pw(t) {
                     let w = d.s * 0.8 + r.range(0.3, 1.2);
                     stains.push(Stain { x: d.x, t0: t, w });
                 }
@@ -298,10 +333,10 @@ impl Sim for AcidSplash {
             });
         }
         // the acid sizzles: tiny bright beads spit off it, pops flash on its surface, steam curls off it and the pit
-        let lv = level(t);
-        let w2 = width(t);
+        let lv = pit.level(t);
+        let w2 = pit.width(t);
         if t > HIT + 0.15 && t < GONE && w2 > 2.0 {
-            if r.chance(0.3 * f) {
+            if r.chance(self.sizzle * f) {
                 let x = r.range(-0.85, 0.85) * w2;
                 let y = js::min(lv, self.depth(x)) - 1.0;
                 self.pops.push(Pop { x, y, t0: t });
@@ -317,7 +352,7 @@ impl Sim for AcidSplash {
                     j += 1.0;
                 }
             }
-            if r.chance(0.14 * f) {
+            if r.chance(self.steam * f) {
                 let x = r.range(-0.9, 0.9) * w2;
                 let big = r.chance(0.25);
                 steam(&mut self.wisps, &r, t, x, js::min(lv, 0.0) - 1.0, big);
@@ -325,7 +360,7 @@ impl Sim for AcidSplash {
         }
         // the pit keeps smoking a while after the acid is gone
         if t > GONE - 0.2 && t < DUR - 0.5 && r.chance(0.08 * f) {
-            let x = r.range(-0.7, 0.7) * pw(t);
+            let x = r.range(-0.7, 0.7) * pit.pw(t);
             steam(&mut self.wisps, &r, t, x, 0.0, false);
         }
         self.pops.retain(|q| !(t - q.t0 > 0.1));
@@ -341,8 +376,8 @@ impl Sim for AcidSplash {
         let (c, t) = (&self.c, self.t);
         let fade = 1.0 - smooth(DUR - 0.6, DUR - 0.08, t);
         let hk = heat(t);
-        let w = pw(t);
-        let lv = level(t);
+        let w = self.pit.pw(t);
+        let lv = self.pit.level(t);
         // spatter spots etched round it
         for s in &self.stains {
             let age = t - s.t0;

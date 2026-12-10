@@ -2,11 +2,22 @@
 // follow Sprite Fusion's open-source black hole (https://www.spritefusion.com/pixel-art-vfx/black-hole),
 // MIT License, Copyright (c) 2026 Hugo Duprez.
 use super::lib_::{flash, since, Ghosts, GhostsOpts};
+use pixelfx::core::fx::Step;
 use pixelfx::core::js;
 use pixelfx::core::*;
 use std::sync::Arc;
 
 const D: f64 = 3.0;
+
+// the beam's shape: the lens (negative, up) and the cone's half width there and at the floor
+struct K {
+    lens: f64,
+    topw: f64,
+    botw: f64,
+}
+fn knobs(o: &Opts) -> K {
+    K { lens: -o.num("height"), topw: o.num("top"), botw: o.num("floor") }
+}
 
 pub static EFFECT: Effect = Effect {
     meta: Meta {
@@ -23,9 +34,33 @@ pub static EFFECT: Effect = Effect {
             "palette": ["#06161a", "#0b2e33", "#11505a", "#1a7f84", "#2bb5a8", "#7ef0c8", "#d6fff0", "#ffffff"],
             "hull": ["#0d0f17", "#1c2030", "#2e3448", "#4a5470", "#7a86a8", "#b8c4e0"],
             "stone": ["#1a1622", "#2e2838", "#4a4258", "#6d6480", "#9a90aa"],
+            "height": 84,
+            "floor": 32,
+            "top": 5.5,
+            "rocks": 7,
+            "dust": 16,
+            "motes": 46,
+            "streaks": 22,
+            "rings": 5,
+            "glow": 1,
             "seed": 9
         }"##,
         layers: &[Layer::Back, Layer::Base, Layer::Front, Layer::Light],
+        steps: &[("top", Step::Num(0.5)), ("glow", Step::Num(0.05))],
+        controls: &[
+            Control { key: "height", label: "Beam height", group: "Beam", help: "How high the pod hovers above the floor.", kind: ControlKind::Num { min: 50.0, max: 92.0, step: 1.0 } },
+            Control { key: "floor", label: "Floor width", group: "Beam", help: "Half width of the beam where it meets the floor.", kind: ControlKind::Num { min: 20.0, max: 44.0, step: 1.0 } },
+            Control { key: "top", label: "Lens width", group: "Beam", help: "Half width of the beam at the lens.", kind: ControlKind::Num { min: 3.0, max: 12.0, step: 0.5 } },
+            Control { key: "rings", label: "Climbing rings", group: "Beam", help: "Rings of light climbing the beam.", kind: ControlKind::Count { min: 0, max: 10 } },
+            Control { key: "streaks", label: "Light streaks", group: "Beam", help: "Streaks of light drawn up the beam.", kind: ControlKind::Count { min: 0, max: 60 } },
+            Control { key: "rocks", label: "Rocks", group: "Debris", help: "Rocks torn loose and hauled up each loop.", kind: ControlKind::Count { min: 0, max: 14 } },
+            Control { key: "motes", label: "Grit and motes", group: "Debris", help: "Grit and light motes spiralling up the beam.", kind: ControlKind::Count { min: 0, max: 120 } },
+            Control { key: "dust", label: "Floor dust", group: "Debris", help: "Dust swirling round the foot of the beam.", kind: ControlKind::Count { min: 0, max: 40 } },
+            Control { key: "glow", label: "Glow", group: "Light", help: "Strength of the beam's light.", kind: ControlKind::Num { min: 0.0, max: 2.0, step: 0.05 } },
+            Control { key: "palette", label: "Beam colours", group: "Colour", help: "Ramp of the beam's light.", kind: ControlKind::Palette },
+            Control { key: "hull", label: "Pod hull", group: "Colour", help: "Ramp of the pod's hull.", kind: ControlKind::Palette },
+            Control { key: "stone", label: "Rock colours", group: "Colour", help: "Ramp of the rocks and grit.", kind: ControlKind::Palette },
+        ],
         ..Meta::DEFAULT
     },
     draw: Some(draw),
@@ -33,22 +68,19 @@ pub static EFFECT: Effect = Effect {
     ..Effect::EMPTY
 };
 
-const LENS: f64 = -84.0;
-const TOPW: f64 = 5.5;
-const BOTW: f64 = 32.0;
 
 // the cone's half width at height y
-fn half(y: f64) -> f64 {
-    lerp(BOTW, TOPW, clamp01(y / LENS))
+fn half(kn: &K, y: f64) -> f64 {
+    lerp(kn.botw, kn.topw, clamp01(y / kn.lens))
 }
 
 // where something hauled up the beam is at progress k (0 on the floor, 1 in the lens): quickening as it
 // rises, winding round the axis and in toward it. [x, y, depth (> 0 on the near side)]
-fn haul(r0: f64, th0: f64, dir: f64, turns: f64, k: f64) -> [f64; 3] {
+fn haul(kn: &K, r0: f64, th0: f64, dir: f64, turns: f64, k: f64) -> [f64; 3] {
     let s = js::pow(clamp01(k), 1.8);
-    let y = lerp(-2.0, LENS + 5.0, s);
+    let y = lerp(-2.0, kn.lens + 5.0, s);
     let th = th0 + dir * TAU * turns * s;
-    let rr = r0 * (half(y) / BOTW) * (1.0 - 0.5 * s);
+    let rr = r0 * (half(kn, y) / kn.botw) * (1.0 - 0.5 * s);
     [js::cos(th) * rr, y, js::sin(th)]
 }
 
@@ -79,11 +111,11 @@ struct RockAt {
     lift: f64,
 }
 
-fn rock_at(r: &RockDef, age: f64) -> RockAt {
+fn rock_at(kn: &K, r: &RockDef, age: f64) -> RockAt {
     let lift = clamp01((age - POP - HOVER) / RISE);
     if lift > 0.0 {
-        let [x, y, z] = haul(r.r0, r.th0, r.dir, 1.3, lift);
-        let [x1, y1, _] = haul(r.r0, r.th0, r.dir, 1.3, lift - 0.07);
+        let [x, y, z] = haul(kn, r.r0, r.th0, r.dir, 1.3, lift);
+        let [x1, y1, _] = haul(kn, r.r0, r.th0, r.dir, 1.3, lift - 0.07);
         return RockAt { x, y, z, px: x1, py: y1, size: r.s * (1.0 - 0.6 * js::pow(lift, 2.5)), a: r.a0 + r.va * age * (0.3 + lift * 2.0), lift };
     }
     let y = if age < POP { lerp(3.0, -2.0, age / POP) } else { -2.0 - 2.0 * smooth(0.0, HOVER, age - POP) };
@@ -238,12 +270,14 @@ fn hoop(p: &mut Painter, y: f64, rx: f64, c: u32, back: bool) {
 fn setup(o: &Opts, c: &[u32], s: &[u32]) -> (Vec<RockDef>, Ghosts) {
     let seed = o.num("seed");
     let rn = Rng::new(seed);
+    let n = o.num("rocks") as usize;
+    let sc = o.num("floor") / 32.0;
     // rocks torn up one after another, from spots left and right of the middle
-    let rocks: Vec<RockDef> = (0..7)
+    let rocks: Vec<RockDef> = (0..n)
         .map(|i| {
             let fi = i as f64;
-            let born = (fi / 7.0) * D + rn.range(-0.06, 0.06);
-            let r0 = rn.range(8.0, 25.0);
+            let born = (fi / n as f64) * D + rn.range(-0.06, 0.06);
+            let r0 = rn.range(8.0, 25.0) * sc;
             let th0 = (if i % 2 != 0 { 0.0 } else { PI }) + rn.range(-0.45, 0.45);
             let dir = rn.sign();
             let sz = rn.range(2.4, 4.4);
@@ -275,10 +309,10 @@ fn setup(o: &Opts, c: &[u32], s: &[u32]) -> (Vec<RockDef>, Ghosts) {
         }
     }
     // dust always swirling round the foot of the beam
-    for _ in 0..16 {
+    for _ in 0..o.num("dust") as usize {
         let sg = rn.sign();
         let born = rn.range(0.0, D);
-        let x = sg * rn.range(14.0, 34.0);
+        let x = sg * rn.range(14.0, 34.0) * sc;
         let y = -rn.range(0.0, 3.0);
         let vx = -sg * rn.range(6.0, 22.0);
         let vy = -rn.range(4.0, 14.0);
@@ -292,20 +326,21 @@ fn setup(o: &Opts, c: &[u32], s: &[u32]) -> (Vec<RockDef>, Ghosts) {
 pub fn draw_back(p: &mut Painter, t: f64, o: &Opts) {
     let c = fit(&o.ramp("palette"), 8);
     let s = fit(&o.ramp("stone"), 5);
+    let kn = &knobs(o);
     let (rocks, mut g) = setup(o, &c, &s);
     // the pool of light where the beam meets the floor, and the far half of its rim
     for y in -6..=6 {
         let y = y as f64;
-        let mut x = -BOTW;
-        while x <= BOTW {
-            let d = js::hypot((x + 0.5) / BOTW, (y + 0.5) / 5.5);
+        let mut x = -kn.botw;
+        while x <= kn.botw {
+            let d = js::hypot((x + 0.5) / kn.botw, (y + 0.5) / 5.5);
             if d <= 1.0 {
                 p.blend(x + 0.5, y + 0.5, if d < 0.35 { c[6] } else { c[5] }, 0.2 + 0.55 * js::pow(1.0 - d, 1.5));
             }
             x += 1.0;
         }
     }
-    hoop(p, 0.0, BOTW + 1.0, c[5], true);
+    hoop(p, 0.0, kn.botw + 1.0, c[5], true);
     p.on(Layer::Base);
     g.at(t).draw(p, Some(Pass::Back));
     // rocks on the far side of the beam, seen through it
@@ -314,7 +349,7 @@ pub fn draw_back(p: &mut Painter, t: f64, o: &Opts) {
         if age >= LIFE {
             continue;
         }
-        let q = rock_at(r, age);
+        let q = rock_at(kn, r, age);
         if q.z < 0.0 && q.lift > 0.0 {
             rock(p, &q, r, &s, &c, true);
         }
@@ -324,16 +359,18 @@ pub fn draw_back(p: &mut Painter, t: f64, o: &Opts) {
 pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
     let c = fit(&o.ramp("palette"), 8);
     let s = fit(&o.ramp("stone"), 5);
+    let kn = &knobs(o);
+    let (gw, rings) = (o.num("glow"), o.num("rings"));
     let (rocks, mut g) = setup(o, &c, &s);
     let seed = o.num("seed");
     let h = fit(&o.ramp("hull"), 6);
     let ph = t / D;
-    let pod_y = LENS - 5.0 + 1.5 * js::sin(TAU * 2.0 * ph);
+    let pod_y = kn.lens - 5.0 + 1.5 * js::sin(TAU * 2.0 * ph);
     // the beam: a glassy cone, white-hot at the lens, hard bright edges with a soft fringe, light drifting in it
-    let mut y = (LENS + 3.0).ceil();
+    let mut y = (kn.lens + 3.0).ceil();
     while y < 0.0 {
-        let w = half(y);
-        let v = (y - LENS) / -LENS;
+        let w = half(kn, y);
+        let v = (y - kn.lens) / -kn.lens;
         let pulse = if (((v * 3.2 + ph * 6.0) % 1.0) + 1.0) % 1.0 < 0.08 { 1.0 } else { 0.0 };
         let mut x = (-w).floor() - 1.0;
         while x <= w.ceil() {
@@ -362,28 +399,28 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
         }
         if (js::i32(y) & 3) == 0 {
             for sg in [-1.0, 1.0] {
-                p.glow(sg * w, y, 8.0, c[4], 0.18);
+                p.glow(sg * w, y, 8.0, c[4], 0.18 * gw);
             }
         }
         y += 1.0;
     }
     // rings climbing the beam, quickening and narrowing with it
-    for i in 0..5 {
-        let k = since(t, (i as f64 / 5.0) * D, D) / 1.1;
+    for i in 0..rings as usize {
+        let k = since(t, (i as f64 / rings) * D, D) / 1.1;
         if k >= 1.0 {
             continue;
         }
-        let y = lerp(0.0, LENS + 5.0, ease::in_quad(k));
-        let w = half(y) + 1.0;
+        let y = lerp(0.0, kn.lens + 5.0, ease::in_quad(k));
+        let w = half(kn, y) + 1.0;
         hoop(p, y, w, c[3], true);
         hoop(p, y, w, if k < 0.12 { WHITE } else { c[6] }, false);
         p.glow(0.0, y + w * 0.17, w + 4.0, c[5], 0.12);
     }
     // light streaks drawn up the beam
-    cycle(t, D, 22, seed + 1.0, |r: &Rng| r.range(0.6, 1.0), |age, life, r, _| {
+    cycle(t, D, o.num("streaks") as usize, seed + 1.0, |r: &Rng| r.range(0.6, 1.0), |age, life, r, _| {
         let k = age / life;
-        let y = lerp(-2.0, LENS + 5.0, k * k);
-        let w = half(y);
+        let y = lerp(-2.0, kn.lens + 5.0, k * k);
+        let w = half(kn, y);
         let x = r.range(-0.85, 0.85) * w;
         let l = 2.0 + 6.0 * k;
         p.line(x, y, x, y + l, |u: f64| if u < 0.3 { WHITE } else { c[5] }, js::min(1.0, (1.0 - k) * 3.0));
@@ -392,20 +429,20 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
     p.on(Layer::Front);
     cycle(t, D, 9, seed + 3.0, |r: &Rng| r.range(1.4, 2.0), |age, life, r, _| {
         let k = age / life;
-        let [x, y, _] = haul(r.range(8.0, 26.0), r.range(0.0, TAU), r.sign(), 0.8, k);
+        let [x, y, _] = haul(kn, r.range(8.0, 26.0), r.range(0.0, TAU), r.sign(), 0.8, k);
         p.disc(x, y, lerp(4.0, 1.5, k), mix(s[3], c[5], 0.25 + 0.5 * k), 0.4 * js::min(1.0, k * 6.0) * (1.0 - k));
     });
     p.on(Layer::Base);
     // grit and motes of light hauled up in a quick spiral, streaking as they go
-    cycle(t, D, 46, seed + 2.0, |r: &Rng| r.range(0.8, 1.3), |age, life, r, _| {
+    cycle(t, D, o.num("motes") as usize, seed + 2.0, |r: &Rng| r.range(0.8, 1.3), |age, life, r, _| {
         let k = age / life;
         let r0 = r.range(6.0, 30.0);
         let th0 = r.range(0.0, TAU);
         let dir = r.sign();
         let turns = r.range(1.0, 1.8);
         let mote = r.chance(0.45);
-        let [x, y, z] = haul(r0, th0, dir, turns, k);
-        let [x1, y1, _] = haul(r0, th0, dir, turns, k - if mote { 0.13 } else { 0.06 });
+        let [x, y, z] = haul(kn, r0, th0, dir, turns, k);
+        let [x1, y1, _] = haul(kn, r0, th0, dir, turns, k - if mote { 0.13 } else { 0.06 });
         let col = if mote {
             if r.chance(0.5) { WHITE } else { c[6] }
         } else {
@@ -420,7 +457,7 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
     // twinkles caught in the light
     cycle(t, D, 8, seed + 4.0, 0.5, |age, life, r, _| {
         let k = age / life;
-        let [x, y, _] = haul(r.range(4.0, 24.0), r.range(0.0, TAU), r.sign(), 0.6, r.range(0.1, 0.7) + k * 0.15);
+        let [x, y, _] = haul(kn, r.range(4.0, 24.0), r.range(0.0, TAU), r.sign(), 0.6, r.range(0.1, 0.7) + k * 0.15);
         let arm = js::round(2.0 * js::sin(PI * k));
         if arm > 0.0 {
             sparkle(p, x, y, arm, c[6], c[5], 0.4);
@@ -432,32 +469,32 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
         if age >= LIFE {
             continue;
         }
-        let q = rock_at(r, age);
+        let q = rock_at(kn, r, age);
         if q.z >= 0.0 || q.lift <= 0.0 {
             rock(p, &q, r, &s, &c, false);
         }
         // swallowed: a glint at the lens
         if age > LIFE - 0.1 {
-            sparkle(p, q.x, LENS + 3.0, 5.0, c[6], c[5], 0.5);
+            sparkle(p, q.x, kn.lens + 3.0, 5.0, c[6], c[5], 0.5);
         }
     }
     for r in &rocks {
-        flash(p, t, r.born + LIFE - 0.08, 0.0, LENS + 3.0, 30.0, c[5], 0.7, 0.28);
+        flash(p, t, r.born + LIFE - 0.08, 0.0, kn.lens + 3.0, 30.0, c[5], 0.7, 0.28);
     }
     g.at(t).draw(p, Some(Pass::Front));
-    hoop(p, 0.0, BOTW + 1.0, WHITE, false);
-    hoop(p, 1.0, BOTW, c[5], false);
+    hoop(p, 0.0, kn.botw + 1.0, WHITE, false);
+    hoop(p, 1.0, kn.botw, c[5], false);
     // light: the lens, the beam's body, the pool on the floor
     pod(p, t, &c, &h, pod_y);
     let fl = 0.85 + 0.15 * js::sin(TAU * 6.0 * ph);
-    p.glow(0.0, LENS + 6.0, 36.0, c[5], 0.7 * fl);
-    p.glow(0.0, LENS + 6.0, 12.0, WHITE, 0.7 * fl);
-    let mut y = LENS + 16.0;
+    p.glow(0.0, kn.lens + 6.0, 36.0, c[5], 0.7 * fl * gw);
+    p.glow(0.0, kn.lens + 6.0, 12.0, WHITE, 0.7 * fl * gw);
+    let mut y = kn.lens + 16.0;
     while y < -8.0 {
-        p.glow(0.0, y, half(y) + 10.0, c[4], 0.16);
+        p.glow(0.0, y, half(kn, y) + 10.0, c[4], 0.16 * gw);
         y += 14.0;
     }
     for x in [-20.0, 0.0, 20.0] {
-        p.glow(x, -2.0, 22.0, c[4], 0.26);
+        p.glow(x, -2.0, 22.0, c[4], 0.26 * gw);
     }
 }

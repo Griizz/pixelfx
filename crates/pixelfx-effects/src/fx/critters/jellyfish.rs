@@ -18,8 +18,24 @@ pub static EFFECT: Effect = Effect {
         options: r##"{
             "palette": ["#140b2b", "#2a1650", "#4b2386", "#7a3cb8", "#b066e0", "#e09cf5", "#ffd6ff", "#ffffff"],
             "glow": ["#0b3550", "#1f7fa8", "#4fd2e8", "#b8fbff"],
+            "width": 32,
+            "height": 18,
+            "tentacles": 9,
+            "specks": 16,
+            "bubbles": 7,
+            "shine": 1,
             "seed": 1
         }"##,
+        controls: &[
+            Control { key: "width", label: "Bell width", group: "Bell", help: "Width of the bell when relaxed.", kind: ControlKind::Num { min: 22.0, max: 44.0, step: 1.0 } },
+            Control { key: "height", label: "Bell height", group: "Bell", help: "Height of the bell when relaxed.", kind: ControlKind::Num { min: 12.0, max: 26.0, step: 1.0 } },
+            Control { key: "shine", label: "Inner glow", group: "Bell", help: "Strength of the light inside and round the bell.", kind: ControlKind::Num { min: 0.0, max: 2.5, step: 0.1 } },
+            Control { key: "tentacles", label: "Tentacles", group: "Tentacles", help: "Long stinging tentacles hanging below.", kind: ControlKind::Count { min: 2, max: 14 } },
+            Control { key: "specks", label: "Water specks", group: "Water", help: "Specks drifting in the water.", kind: ControlKind::Count { min: 1, max: 40 } },
+            Control { key: "bubbles", label: "Bubbles", group: "Water", help: "Bubbles wobbling up past it.", kind: ControlKind::Count { min: 0, max: 20 } },
+            Control { key: "palette", label: "Bell palette", group: "Colour", help: "Bell colours, dark to bright.", kind: ControlKind::Palette },
+            Control { key: "glow", label: "Glow colours", group: "Colour", help: "Colours of the little lamps, cells and bubbles.", kind: ControlKind::Palette },
+        ],
         layers: &[Layer::Base, Layer::Front, Layer::Light],
         ..Meta::DEFAULT
     },
@@ -29,8 +45,6 @@ pub static EFFECT: Effect = Effect {
 
 const D: f64 = 3.2;
 const BEAT: f64 = D / 2.0;
-const W0: f64 = 32.0;
-const H0: f64 = 18.0;
 
 // the bell's squeeze (1 squeezed, below 0 flared out past rest) and its height through one beat
 fn squeeze(u: f64) -> f64 {
@@ -61,11 +75,11 @@ struct Bell {
     h: f64,
 }
 // the bell at loop time t: rim center (x, y), width, height, squeeze
-fn bell(t: f64) -> Bell {
+fn bell(t: f64, dim: [f64; 2]) -> Bell {
     let t = wrap(t, D);
     let u = (t % BEAT) / BEAT;
     let c = squeeze(u);
-    Bell { x: 2.0 * js::sin((t / D) * TAU), y: lift(u), c, w: W0 * (1.0 - 0.3 * c), h: H0 * (1.0 + 0.24 * c) }
+    Bell { x: 2.0 * js::sin((t / D) * TAU), y: lift(u), c, w: dim[0] * (1.0 - 0.3 * c), h: dim[1] * (1.0 + 0.24 * c) }
 }
 
 // the bell's half-width h px above its rim: a dome whose margin pulls in as it squeezes
@@ -84,7 +98,7 @@ fn scallop(dx: f64, b: &Bell) -> f64 {
     1.1 * js::max(0.0, js::sin((dx / (b.w / 2.0)) * PI * 4.0 + PI / 2.0))
 }
 
-fn draw_bell(p: &mut Painter, c: &[u32], gc: &[u32], b: &Bell, t: f64) {
+fn draw_bell(p: &mut Painter, c: &[u32], gc: &[u32], b: &Bell, t: f64, gl: f64) {
     let mut g = Grid::new(-22.0, -28.0, 44, 36);
     let bx = js::round(b.x);
     let by = js::round(b.y);
@@ -203,8 +217,8 @@ fn draw_bell(p: &mut Painter, c: &[u32], gc: &[u32], b: &Bell, t: f64) {
     g.outline(|_: f64, _: f64, _: f64, ny: f64| if ny > 0.0 { 0 } else { c[1] }, 0.9);
     g.draw(p, 1.0, bx, by);
     // the light inside, and the little lamps round the margin
-    p.glow(b.x, b.y - b.h * 0.45, 30.0 + 6.0 * b.c, c[4], 0.22 + 0.12 * pulse);
-    p.glow(b.x, b.y - b.h * 0.45, 11.0, c[6], 0.14 + 0.16 * pulse);
+    p.glow(b.x, b.y - b.h * 0.45, 30.0 + 6.0 * b.c, c[4], (0.22 + 0.12 * pulse) * gl);
+    p.glow(b.x, b.y - b.h * 0.45, 11.0, c[6], (0.14 + 0.16 * pulse) * gl);
     for s in [-1.0, 1.0] {
         for q in [0.14, 0.42, 0.78] {
             let x = b.x + s * half_w(0.5, b) * q;
@@ -218,13 +232,13 @@ fn draw_bell(p: &mut Painter, c: &[u32], gc: &[u32], b: &Bell, t: f64) {
 
 // a strand hanging from the bell: each point follows where its root was a moment ago
 #[allow(clippy::too_many_arguments)]
-fn strand(t: f64, off: impl Fn(&Bell) -> [f64; 2], len: f64, step: f64, lag: f64, sway: f64, ph: f64, pull: f64) -> Vec<[f64; 2]> {
+fn strand(t: f64, dim: [f64; 2], off: impl Fn(&Bell) -> [f64; 2], len: f64, step: f64, lag: f64, sway: f64, ph: f64, pull: f64) -> Vec<[f64; 2]> {
     let mut pts = Vec::new();
-    let b1 = bell(t);
+    let b1 = bell(t, dim);
     let o1 = off(&b1);
     let mut s = 0.0;
     while s <= len {
-        let b = bell(t - s * lag);
+        let b = bell(t - s * lag, dim);
         let relax = 1.0 - clamp01(b.c);
         let ox = lerp(o1[0], off(&b)[0], 0.4);
         let w = (0.3 + s * sway) * (0.55 + 0.65 * relax) * js::sin((t / D) * TAU * 2.0 - s * 0.11 + ph);
@@ -336,10 +350,12 @@ pub fn draw(p: &mut Painter, time: f64, o: &Opts) {
     let t = shift(time, D, seed);
     let c = fit(&o.ramp("palette"), 8);
     let gc = fit(&o.ramp("glow"), 4);
-    let b = bell(t);
+    let dim = [o.num("width"), o.num("height")];
+    let gl = o.num("shine");
+    let b = bell(t, dim);
     p.on(Layer::Front);
     // specks drifting in the water
-    cycle(t, D, 16, seed * 5.0 + 1.0, D, |age, l, r, _| {
+    cycle(t, D, o.num("specks") as usize, seed * 5.0 + 1.0, D, |age, l, r, _| {
         let x = r.range(-42.0, 42.0) + js::sin(age * 0.8 + r.next() * 6.0) * 3.0;
         let y = r.range(-34.0, 66.0) + age * r.range(1.0, 4.0);
         let tw = js::sin(age * 2.2 + r.next() * 6.0);
@@ -349,13 +365,14 @@ pub fn draw(p: &mut Painter, time: f64, o: &Opts) {
     p.on(Layer::Base);
     let mut tents = Vec::new();
     let mut arms = Vec::new();
-    for i in 0..9 {
+    let nt = o.num("tentacles") as usize;
+    for i in 0..nt {
         let r = rng!(seed, i, 4);
-        let q = -0.88 + (1.76 * i as f64) / 8.0 + r.range(-0.05, 0.05);
+        let q = -0.88 + (1.76 * i as f64) / (nt - 1) as f64 + r.range(-0.05, 0.05);
         let back = i % 2 == 1;
         let len = r.range(36.0, 50.0);
         let ph = r.range(0.0, TAU);
-        tents.push(Strand { back, i, pts: strand(t, |bb: &Bell| [q * half_w(0.5, bb), 0.5], len, 1.5, 0.022, 0.065, ph, 1.0) });
+        tents.push(Strand { back, i, pts: strand(t, dim, |bb: &Bell| [q * half_w(0.5, bb), 0.5], len, 1.5, 0.022, 0.065, ph, 1.0) });
     }
     for i in 0..4 {
         let r = rng!(seed, i, 9);
@@ -363,7 +380,7 @@ pub fn draw(p: &mut Painter, time: f64, o: &Opts) {
         let back = i == 1 || i == 2;
         let len = r.range(20.0, 27.0);
         let ph = r.range(0.0, TAU) + i as f64;
-        arms.push(Strand { back, i, pts: strand(t, |bb: &Bell| [q * bb.w * 0.5, -1.0], len, 1.0, 0.03, 0.06, ph, 0.4) });
+        arms.push(Strand { back, i, pts: strand(t, dim, |bb: &Bell| [q * bb.w * 0.5, -1.0], len, 1.0, 0.03, 0.06, ph, 0.4) });
     }
     // each squeeze shoves a ring of water out under the bell: a soft swirl of light that swells and thins
     for bi in 0..2 {
@@ -372,7 +389,7 @@ pub fn draw(p: &mut Painter, time: f64, o: &Opts) {
         if age > 0.9 {
             continue;
         }
-        let b0 = bell(fb * BEAT + 0.05);
+        let b0 = bell(fb * BEAT + 0.05, dim);
         let e = ease::out_cubic(age / 0.9);
         let k = 1.0 - age / 0.9;
         let cx = b0.x;
@@ -419,7 +436,7 @@ pub fn draw(p: &mut Painter, time: f64, o: &Opts) {
         }
     }
     draw_arms(p, &c, &arms, true);
-    draw_bell(p, &c, &gc, &b, t);
+    draw_bell(p, &c, &gc, &b, t, gl);
     draw_arms(p, &c, &arms, false);
     for a in &tents {
         if !a.back {
@@ -427,7 +444,7 @@ pub fn draw(p: &mut Painter, time: f64, o: &Opts) {
         }
     }
     // bubbles wobbling up past it
-    cycle(t, D, 7, seed * 5.0 + 2.0, |r: &Rng| r.range(1.8, 3.0), |age, l, r, _| {
+    cycle(t, D, o.num("bubbles") as usize, seed * 5.0 + 2.0, |r: &Rng| r.range(1.8, 3.0), |age, l, r, _| {
         let rad = if r.chance(0.6) { r.range(0.6, 1.4) } else { r.range(1.6, 2.6) };
         let x0 = r.range(-30.0, 30.0);
         let y0 = r.range(10.0, 70.0);
@@ -442,5 +459,5 @@ pub fn draw(p: &mut Painter, time: f64, o: &Opts) {
         bubble(p, x, y, rad, [gc[3], gc[3], gc[2], gc[1]], js::min_n(&[1.0, age * 3.0, (end - age) * 3.0]), 0.1 * js::sin(age * 9.0 + ph));
     });
     // a soft cool glow all round
-    p.glow(b.x, b.y + 6.0, 58.0, c[3], 0.14);
+    p.glow(b.x, b.y + 6.0, 58.0, c[3], 0.14 * gl);
 }

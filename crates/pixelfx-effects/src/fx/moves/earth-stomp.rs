@@ -17,7 +17,17 @@ pub static EFFECT: Effect = Effect {
         fps: 30.0,
         bg: "ground",
         actor: 2,
-        options: r##"{ "seed": 1 }"##,
+        options: r##"{
+            "spike_height": 62,
+            "spike_palette": ["#120c0c", "#251917", "#3b2a24", "#553d31", "#715440", "#8f6e52", "#b8966e", "#e6d0a8"],
+            "spike_glow": ["#4a1a0c", "#a8401a", "#ff8a2a", "#ffd27a", "#fff4d0"],
+            "seed": 1
+        }"##,
+        controls: &[
+            Control { key: "spike_height", label: "Spike height", group: "Spike", help: "How tall the stone spike rams up, in pixels.", kind: ControlKind::Num { min: 30.0, max: 80.0, step: 1.0 } },
+            Control { key: "spike_palette", label: "Stone colours", group: "Colour", help: "Ramp for the spike and heaved floor.", kind: ControlKind::Palette },
+            Control { key: "spike_glow", label: "Glow colours", group: "Colour", help: "Ramp for the glow in the cracks.", kind: ControlKind::Palette },
+        ],
         layers: &[Layer::Back, Layer::Base, Layer::Front, Layer::Light],
         ..Meta::DEFAULT
     },
@@ -50,5 +60,9 @@ pub fn act() -> Act {
 }
 
 pub fn create(o: &Opts) -> Box<dyn Sim> {
-    chain(vec![Cue::new(&spike::EFFECT).t(STOMP).x(TX)], o)
+    let get = |k: &str| o.get(k).expect("option").clone();
+    chain(
+        vec![Cue::new(&spike::EFFECT).t(STOMP).x(TX).opt("height", o.num("spike_height")).opt("palette", get("spike_palette")).opt("glow", get("spike_glow"))],
+        o,
+    )
 }

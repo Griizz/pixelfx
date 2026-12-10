@@ -20,8 +20,31 @@ pub static EFFECT: Effect = Effect {
             "palette": ["#2a1a10", "#5c3a1e", "#9c6a34", "#d8a45a", "#ffd890", "#fff4d6", "#ffffff"],
             "sparks": ["#fff3a6", "#ffe26b", "#ff8a2a", "#f2561d"],
             "length": 76,
+            "loop": 6.5,
+            "sag": 6,
+            "loop_glow": 0.4,
+            "pop": 1,
+            "ring": 16,
+            "glow": 0.7,
+            "sparks_n": 16,
+            "smoke": 3,
+            "twinkles": 4,
             "seed": 3
         }"##,
+        controls: &[
+            Control { key: "length", label: "Whip length", group: "Whip", help: "How far the whip reaches, in pixels.", kind: ControlKind::Num { min: 40.0, max: 130.0, step: 1.0 } },
+            Control { key: "loop", label: "Loop size", group: "Whip", help: "How big the running loop is at the handle end, in pixels.", kind: ControlKind::Num { min: 3.0, max: 9.0, step: 0.25 } },
+            Control { key: "sag", label: "Recoil sag", group: "Whip", help: "How far the whip sags as it is pulled back.", kind: ControlKind::Num { min: 0.0, max: 10.0, step: 0.5 } },
+            Control { key: "loop_glow", label: "Loop glow", group: "Whip", help: "Strength of the light on the running loop.", kind: ControlKind::Num { min: 0.0, max: 0.8, step: 0.02 } },
+            Control { key: "pop", label: "Pop size", group: "Crack", help: "How large the white pop at the tip is.", kind: ControlKind::Num { min: 0.5, max: 1.6, step: 0.05 } },
+            Control { key: "ring", label: "Air ring reach", group: "Crack", help: "How far the ring of air spreads, in pixels.", kind: ControlKind::Num { min: 6.0, max: 30.0, step: 1.0 } },
+            Control { key: "glow", label: "Pop glow", group: "Crack", help: "Strength of the flash at the tip.", kind: ControlKind::Num { min: 0.0, max: 1.2, step: 0.05 } },
+            Control { key: "sparks_n", label: "Sparks", group: "Debris", help: "Sparks thrown off the tip.", kind: ControlKind::Count { min: 1, max: 32 } },
+            Control { key: "smoke", label: "Smoke puffs", group: "Debris", help: "Puffs of smoke left at the tip.", kind: ControlKind::Count { min: 0, max: 8 } },
+            Control { key: "twinkles", label: "Twinkles", group: "Debris", help: "Twinkles left hanging round the tip.", kind: ControlKind::Count { min: 0, max: 8 } },
+            Control { key: "palette", label: "Leather colours", group: "Colour", help: "Ramp for the whip and pop, dark to light.", kind: ControlKind::Palette },
+            Control { key: "sparks", label: "Spark colours", group: "Colour", help: "Colours of the flung sparks.", kind: ControlKind::Palette },
+        ],
         layers: &[Layer::Base, Layer::Front, Layer::Light],
         ..Meta::DEFAULT
     },
@@ -60,6 +83,19 @@ const RECOIL: f64 = 0.16;
 const HX: f64 = 11.0;
 const HY: f64 = -21.0;
 
+#[derive(Clone, Copy)]
+struct Knobs {
+    loop_r: f64,
+    sag: f64,
+    loop_glow: f64,
+    pop: f64,
+    ring: f64,
+    glow: f64,
+    sparks: usize,
+    smoke: usize,
+    twinkles: usize,
+}
+
 struct SliverDef {
     a: f64,
     r: f64,
@@ -84,6 +120,7 @@ struct WhipCrack {
     t: f64,
     cracked: bool,
     tip_trail: Vec<TipPt>,
+    k: Knobs,
 }
 
 impl WhipCrack {
@@ -95,7 +132,7 @@ impl WhipCrack {
     fn shape(&self, t: f64) -> Vec<[f64; 2]> {
         let big_l = self.l;
         let l = self.lam(t);
-        let r = 6.5 - 3.5 * (l / big_l);
+        let r = self.k.loop_r - 3.5 * (l / big_l);
         let mut pts = Vec::new();
         let recoil = smooth(CRACK + 0.04, CRACK + 0.04 + RECOIL, t);
         let len = big_l * (1.0 - recoil * 0.85);
@@ -116,7 +153,7 @@ impl WhipCrack {
             }
             // after the crack it sags as it's pulled back in
             if recoil > 0.0 {
-                y += js::sin((PI * s) / big_l) * 6.0 * recoil;
+                y += js::sin((PI * s) / big_l) * self.k.sag * recoil;
             }
             pts.push([x, y]);
             s += 1.0;
@@ -157,7 +194,18 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
             SliverDef { a, r, v, arc }
         })
         .collect();
-    Box::new(WhipCrack { c, rg, ps, lights: Lights::new(), l, tip, spikes, slivers, t: 0.0, cracked: false, tip_trail: Vec::new() })
+    let k = Knobs {
+        loop_r: o.num("loop"),
+        sag: o.num("sag"),
+        loop_glow: o.num("loop_glow"),
+        pop: o.num("pop"),
+        ring: o.num("ring"),
+        glow: o.num("glow"),
+        sparks: o.num("sparks_n") as usize,
+        smoke: o.num("smoke") as usize,
+        twinkles: o.num("twinkles") as usize,
+    };
+    Box::new(WhipCrack { c, rg, ps, lights: Lights::new(), l, tip, spikes, slivers, t: 0.0, cracked: false, tip_trail: Vec::new(), k })
 }
 
 impl Sim for WhipCrack {
@@ -169,18 +217,18 @@ impl Sim for WhipCrack {
             self.tip_trail.push(TipPt { p: pts[pts.len() - 1], t });
         }
         self.tip_trail.retain(|q| t - q.t <= 0.06);
-        let (rg, c, tip) = (&self.rg, &self.c, self.tip);
+        let (rg, c, tip, k) = (&self.rg, &self.c, self.tip, self.k);
         if !self.cracked && t >= CRACK {
             self.cracked = true;
             self.lights.add(tip[0], tip[1], 46.0, c[4], 0.6, 0.3);
             self.lights.add(tip[0], tip[1], 14.0, WHITE, 0.8, 0.07);
-            for _ in 0..16 {
+            for _ in 0..k.sparks {
                 let a = rg.range(-1.3, 1.2);
                 let sp = rg.range(130.0, 300.0);
                 let life = rg.range(0.12, 0.36);
                 self.ps.spawn(P::SPARK, tip[0], tip[1], js::cos(a) * sp, js::sin(a) * sp - 40.0, life, WHITE, 1.0, 0.0, 0);
             }
-            for _ in 0..3 {
+            for _ in 0..k.smoke {
                 let x = tip[0] + rg.range(-2.0, 3.0);
                 let y = tip[1] + rg.range(-2.0, 2.0);
                 let vx = rg.range(10.0, 40.0);
@@ -190,7 +238,7 @@ impl Sim for WhipCrack {
                 let delay = rg.range(0.02, 0.06);
                 self.ps.spawn(P::SMOKE, x, y, vx, vy, life, c[2], size, delay, 0);
             }
-            for _ in 0..4 {
+            for _ in 0..k.twinkles {
                 let x = tip[0] + rg.range(-8.0, 10.0);
                 let y = tip[1] + rg.range(-8.0, 8.0);
                 let life = rg.range(0.2, 0.4);
@@ -204,7 +252,7 @@ impl Sim for WhipCrack {
         self.lights.update(dt);
     }
     fn draw(&mut self, p: &mut Painter, _t: f64, _o: &Opts) {
-        let (c, t, tip, big_l) = (&self.c, self.t, self.tip, self.l);
+        let (c, t, tip, big_l, kn) = (&self.c, self.t, self.tip, self.l, self.k);
         let end = CRACK + 0.04 + RECOIL;
         if t < end {
             let fade = 1.0 - smooth(end - 0.06, end, t);
@@ -223,7 +271,7 @@ impl Sim for WhipCrack {
             let pts = self.shape(t);
             let n = pts.len();
             let l = self.lam(t);
-            let r = 6.5 - 3.5 * (l / big_l);
+            let r = kn.loop_r - 3.5 * (l / big_l);
             for i in 1..n {
                 let [x0, y0] = pts[i - 1];
                 let [x1, y1] = pts[i];
@@ -240,8 +288,8 @@ impl Sim for WhipCrack {
             // the running loop is the fastest part: it shines
             if t < CRACK {
                 let l = self.lam(t);
-                let r = 6.5 - 3.5 * (l / big_l);
-                p.glow(HX + l + r, HY + r, 12.0, c[4], 0.4);
+                let r = kn.loop_r - 3.5 * (l / big_l);
+                p.glow(HX + l + r, HY + r, 12.0, c[4], kn.loop_glow);
             }
         }
         // the tip's path just before the crack: a white-hot streak
@@ -253,13 +301,13 @@ impl Sim for WhipCrack {
         // the crack: a white pop, a ring of air, slivers
         let q = t - CRACK;
         if (0.0..0.035).contains(&q) {
-            star(p, tip[0], tip[1], &self.spikes, 1.0, 1.0, WHITE, c[5], c[6], c[4]);
+            star(p, tip[0], tip[1], &self.spikes, 1.0 * kn.pop, 1.0, WHITE, c[5], c[6], c[4]);
         } else if (0.035..0.07).contains(&q) {
-            star(p, tip[0], tip[1], &self.spikes, 1.3, 0.5, c[6], c[5], c[5], c[3]);
+            star(p, tip[0], tip[1], &self.spikes, 1.3 * kn.pop, 0.5, c[6], c[5], c[5], c[3]);
         }
         if (0.02..0.2).contains(&q) {
             let k = (q - 0.02) / 0.18;
-            let r = 4.0 + 16.0 * ease::out_cubic(k);
+            let r = 4.0 + kn.ring * ease::out_cubic(k);
             let th = js::max(1.0, 2.2 * (1.0 - k));
             let col = if k < 0.25 {
                 WHITE
@@ -288,7 +336,7 @@ impl Sim for WhipCrack {
             }
         }
         if (0.0..0.15).contains(&q) {
-            p.glow(tip[0], tip[1], 26.0, c[5], 0.7 * js::exp(-q / 0.04));
+            p.glow(tip[0], tip[1], 26.0, c[5], kn.glow * js::exp(-q / 0.04));
         }
         self.ps.draw(p, None);
         self.lights.draw(p);

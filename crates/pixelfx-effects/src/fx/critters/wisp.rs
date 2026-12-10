@@ -15,7 +15,17 @@ pub static EFFECT: Effect = Effect {
         loop_: true,
         fps: 30.0,
         bg: "ground",
-        options: r##"{ "palette": ["#0a1f2e", "#0f3d52", "#14707e", "#1fa8a8", "#4fe0c8", "#a8fff0", "#ffffff"], "hover": 36, "seed": 1 }"##,
+        options: r##"{ "palette": ["#0a1f2e", "#0f3d52", "#14707e", "#1fa8a8", "#4fe0c8", "#a8fff0", "#ffffff"], "hover": 36, "sweep": 34, "bob": 10, "flame": 1, "puffs": 30, "sparks": 26, "glow": 1, "seed": 1 }"##,
+        controls: &[
+            Control { key: "hover", label: "Hover height", group: "Flight", help: "How high the wisp floats above the floor.", kind: ControlKind::Num { min: 24.0, max: 64.0, step: 1.0 } },
+            Control { key: "sweep", label: "Flight width", group: "Flight", help: "How wide the figure-eight swings.", kind: ControlKind::Num { min: 0.0, max: 48.0, step: 1.0 } },
+            Control { key: "bob", label: "Flight height", group: "Flight", help: "How far it rises and dips along the eight.", kind: ControlKind::Num { min: 0.0, max: 16.0, step: 0.5 } },
+            Control { key: "flame", label: "Tail length", group: "Flame", help: "How long the flame tail is.", kind: ControlKind::Num { min: 0.4, max: 1.8, step: 0.05 } },
+            Control { key: "puffs", label: "Flame puffs", group: "Flame", help: "Puffs shed along its path.", kind: ControlKind::Count { min: 0, max: 80 } },
+            Control { key: "sparks", label: "Sparks", group: "Flame", help: "Sparks wandering up off it.", kind: ControlKind::Count { min: 0, max: 60 } },
+            Control { key: "glow", label: "Glow strength", group: "Light", help: "Strength of the cold glow round it.", kind: ControlKind::Num { min: 0.0, max: 2.5, step: 0.1 } },
+            Control { key: "palette", label: "Flame palette", group: "Colour", help: "Soul-fire colours, dark to bright.", kind: ControlKind::Palette },
+        ],
         layers: &[Layer::Back, Layer::Base, Layer::Light],
         ..Meta::DEFAULT
     },
@@ -31,9 +41,9 @@ struct At {
     vx: f64,
     vy: f64,
 }
-fn at(t: f64, hover: f64) -> At {
+fn at(t: f64, hover: f64, sw: f64, bob: f64) -> At {
     let a = (t / D) * TAU;
-    At { x: 34.0 * js::sin(a), y: -hover - 10.0 * js::sin(2.0 * a), vx: ((34.0 * TAU) / D) * js::cos(a), vy: ((-20.0 * TAU) / D) * js::cos(2.0 * a) }
+    At { x: sw * js::sin(a), y: -hover - bob * js::sin(2.0 * a), vx: ((sw * TAU) / D) * js::cos(a), vy: ((-2.0 * bob * TAU) / D) * js::cos(2.0 * a) }
 }
 
 pub fn draw(p: &mut Painter, time: f64, o: &Opts) {
@@ -41,15 +51,16 @@ pub fn draw(p: &mut Painter, time: f64, o: &Opts) {
     let hover = o.num("hover");
     let t = shift(time, D, seed);
     let c = fit(&o.ramp("palette"), 7);
-    let s = at(t, hover);
+    let (sw0, bob, gl) = (o.num("sweep"), o.num("bob"), o.num("glow"));
+    let s = at(t, hover, sw0, bob);
     let heat = [c[6], c[6], c[5], c[5], c[4], c[4], c[3], c[3], c[3]];
     let lean = clamp(-s.vx / 80.0, -0.9, 0.9);
     let stretch = clamp(s.vy / 120.0, -0.3, 0.4);
     let x = s.x;
     let y = s.y;
     // flame puffs shed along its path, cooling down the ramp as they drift up
-    cycle(t, D, 30, seed * 7.0 + 1.0, |r: &Rng| r.range(0.3, 0.6), |age, l, r, _| {
-        let s0 = at(wrap(t - age, D), hover);
+    cycle(t, D, o.num("puffs") as usize, seed * 7.0 + 1.0, |r: &Rng| r.range(0.3, 0.6), |age, l, r, _| {
+        let s0 = at(wrap(t - age, D), hover, sw0, bob);
         let x0 = s0.x + r.range(-3.0, 3.0);
         let y0 = s0.y - r.range(0.0, 4.0);
         let vx = r.range(-8.0, 8.0);
@@ -60,7 +71,8 @@ pub fn draw(p: &mut Painter, time: f64, o: &Opts) {
         fire_puff(p, px, py, 1.0 - age / l, size, sd, &heat);
     });
     // the tail: three tongues off the top of its head, streaming back as it flies
-    let tails = [[-3.5, 13.0, 2.5, 3.0], [3.5, 14.0, 2.5, 7.0], [0.0, 20.0, 3.2, 11.0]];
+    let fk = o.num("flame");
+    let tails = [[-3.5, 13.0 * fk, 2.5, 3.0], [3.5, 14.0 * fk, 2.5, 7.0], [0.0, 20.0 * fk, 3.2, 11.0]];
     for li in 0..4 {
         for [dx, h, w, n] in tails {
             let hh = (h + 0.25 * h * lnoise(t, D, 9.0, n, 5.0)) * (1.0 + stretch);
@@ -112,8 +124,8 @@ pub fn draw(p: &mut Painter, time: f64, o: &Opts) {
     let mut sw = Swarm::new();
     sw.begin(t);
     sw.ps.sparks = vec![c[6], c[5], c[4], c[3]];
-    cycle(t, D, 26, seed * 7.0 + 2.0, |r: &Rng| r.range(0.8, 1.6), |age, l, r, _| {
-        let s0 = at(wrap(t - age, D), hover);
+    cycle(t, D, o.num("sparks") as usize, seed * 7.0 + 2.0, |r: &Rng| r.range(0.8, 1.6), |age, l, r, _| {
+        let s0 = at(wrap(t - age, D), hover, sw0, bob);
         let sd = r.next() * 100.0;
         let x0 = s0.x + r.range(-5.0, 5.0);
         let y0 = s0.y - r.range(4.0, 12.0);
@@ -126,20 +138,20 @@ pub fn draw(p: &mut Painter, time: f64, o: &Opts) {
     sw.draw(p, None);
     // light: a cold glow round it, a hot heart
     let fl = 0.85 + 0.15 * lnoise(t, D, 22.0, 0.0, 9.0);
-    p.glow(x + lean * 3.0, y - 6.0, 46.0 * fl, c[4], 0.38);
-    p.glow(x, y - 1.0, 13.0, c[5], 0.35 * fl);
+    p.glow(x + lean * 3.0, y - 6.0, 46.0 * fl, c[4], 0.38 * gl);
+    p.glow(x, y - 1.0, 13.0, c[5], 0.35 * gl * fl);
 }
 
 pub fn draw_back(p: &mut Painter, time: f64, o: &Opts) {
     let t = shift(time, D, o.num("seed"));
     let c = fit(&o.ramp("palette"), 7);
-    let s = at(t, o.num("hover"));
+    let s = at(t, o.num("hover"), o.num("sweep"), o.num("bob"));
     let near = clamp01(1.0 - (-s.y - 24.0) / 30.0);
     // the floor lit cold beneath it, brighter as it dips
     shadow(p, s.x, 0.0, 7.0, 1.2, c[0], 0.4);
     let mut x = -24.0;
     while x <= 24.0 {
-        p.glow(s.x + x, -1.0, 16.0, c[4], (0.08 + 0.1 * near) * (1.0 - f64::abs(x) / 32.0));
+        p.glow(s.x + x, -1.0, 16.0, c[4], (0.08 + 0.1 * near) * o.num("glow") * (1.0 - f64::abs(x) / 32.0));
         x += 6.0;
     }
 }

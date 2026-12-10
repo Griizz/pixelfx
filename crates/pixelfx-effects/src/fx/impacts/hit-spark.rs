@@ -14,7 +14,15 @@ pub static EFFECT: Effect = Effect {
         loop_: false,
         fps: 30.0,
         bg: "ground",
-        options: r##"{ "palette": ["#4a1712", "#c9281f", "#f2561d", "#ff8a2a", "#ffe26b", "#fff3a6", "#ffffff"], "height": 20, "aim": 0.1, "seed": 4 }"##,
+        options: r##"{ "palette": ["#4a1712", "#c9281f", "#f2561d", "#ff8a2a", "#ffe26b", "#fff3a6", "#ffffff"], "height": 20, "aim": 0.1, "reach": 1, "sparks": 9, "chips": 6, "seed": 4 }"##,
+        controls: &[
+            Control { key: "height", label: "Impact height", group: "Flare", help: "How high above the floor the blow lands.", kind: ControlKind::Num { min: 8.0, max: 50.0, step: 1.0 } },
+            Control { key: "aim", label: "Blow angle", group: "Flare", help: "Direction of the blow in radians; 0 flies right.", kind: ControlKind::Num { min: -0.8, max: 0.8, step: 0.02 } },
+            Control { key: "reach", label: "Ray length", group: "Flare", help: "How far the flare's rays reach.", kind: ControlKind::Num { min: 0.4, max: 1.5, step: 0.05 } },
+            Control { key: "sparks", label: "Sparks", group: "Sparks", help: "Sparks sprayed along the blow.", kind: ControlKind::Count { min: 1, max: 24 } },
+            Control { key: "chips", label: "Hot chips", group: "Sparks", help: "Hot chips that tumble and tick off the floor.", kind: ControlKind::Count { min: 0, max: 16 } },
+            Control { key: "palette", label: "Spark palette", group: "Colour", help: "Spark and flare colours, dark to bright.", kind: ControlKind::Palette },
+        ],
         layers: &[Layer::Base, Layer::Front, Layer::Light],
         ..Meta::DEFAULT
     },
@@ -89,19 +97,20 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
     let mut lights = Lights::new();
     // the cross: a long thin ray along the blow, a stub behind, two unequal arms across, and a glint between
     let tilt = r.range(-0.08, 0.08);
+    let rl = o.num("reach");
     let rays = vec![
-        Ray { a: a + tilt, l: r.range(33.0, 37.0), w: 2.2 },
-        Ray { a: a + PI + tilt, l: r.range(8.0, 10.0), w: 2.2 },
-        Ray { a: a - PI / 2.0 + tilt, l: r.range(15.0, 18.0), w: 2.6 },
-        Ray { a: a + PI / 2.0 + tilt, l: r.range(10.0, 12.0), w: 2.3 },
-        Ray { a: a - PI / 4.0 + tilt, l: r.range(5.0, 7.0), w: 1.0 },
+        Ray { a: a + tilt, l: r.range(33.0, 37.0) * rl, w: 2.2 },
+        Ray { a: a + PI + tilt, l: r.range(8.0, 10.0) * rl, w: 2.2 },
+        Ray { a: a - PI / 2.0 + tilt, l: r.range(15.0, 18.0) * rl, w: 2.6 },
+        Ray { a: a + PI / 2.0 + tilt, l: r.range(10.0, 12.0) * rl, w: 2.3 },
+        Ray { a: a - PI / 4.0 + tilt, l: r.range(5.0, 7.0) * rl, w: 1.0 },
     ];
 
     lights.add(x, y, 38.0, c[4], 0.35, 0.18);
     lights.add(x + js::cos(a) * 10.0, y + js::sin(a) * 10.0, 22.0, c[5], 0.45, 0.1);
     lights.add(x, -2.0, 26.0, c[3], 0.22, 0.22);
     // a cone of sparks sprayed on along the blow: they fall, bounce off the floor and die
-    for i in 0..9 {
+    for i in 0..o.num("sparks") as usize {
         let an = a + r.range(-0.6, 0.6) - 0.15;
         let v = r.range(170.0, 360.0);
         let life = r.range(0.25, 0.45);
@@ -109,7 +118,7 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
         ps.spawn(P::SPARK, x + 1.0, y, js::cos(an) * v, js::sin(an) * v - 40.0, life, WHITE, 1.0, delay, 0);
     }
     // hot pixel chips knocked off, tumbling down to tick off the floor
-    for _ in 0..6 {
+    for _ in 0..o.num("chips") as usize {
         let an = a + r.range(-1.1, 0.5) - 0.3;
         let v = r.range(70.0, 170.0);
         let vy = js::sin(an) * v - r.range(30.0, 80.0);

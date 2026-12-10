@@ -20,7 +20,21 @@ pub static EFFECT: Effect = Effect {
         fps: 30.0,
         bg: "ground",
         actor: 2,
-        options: r##"{ "seed": 1 }"##,
+        options: r##"{
+            "charge_palette": ["#0c1430", "#162c5c", "#1f4f94", "#2f7fcc", "#58b4ec", "#9bdcff", "#d8f4ff", "#ffffff"],
+            "lance_length": 40,
+            "lance_palette": ["#151a3d", "#212f6b", "#2c58aa", "#3a8bd8", "#62c8f4", "#a6ecff", "#dcfbff", "#ffffff"],
+            "burst_count": 9,
+            "burst_palette": ["#151a3d", "#212f6b", "#2c58aa", "#3a8bd8", "#62c8f4", "#a6ecff", "#dcfbff", "#ffffff"],
+            "seed": 1
+        }"##,
+        controls: &[
+            Control { key: "charge_palette", label: "Charge colours", group: "Charge", help: "Ramp for the glow gathering in his hand.", kind: ControlKind::Palette },
+            Control { key: "lance_length", label: "Lance length", group: "Lance", help: "How long the flying ice lance is, in pixels.", kind: ControlKind::Num { min: 24.0, max: 56.0, step: 1.0 } },
+            Control { key: "lance_palette", label: "Lance colours", group: "Lance", help: "Ramp for the lance, dark to white.", kind: ControlKind::Palette },
+            Control { key: "burst_count", label: "Snowflakes", group: "Burst", help: "Snowflakes thrown out where the lance lands.", kind: ControlKind::Count { min: 4, max: 14 } },
+            Control { key: "burst_palette", label: "Burst colours", group: "Burst", help: "Ramp for the snowflakes.", kind: ControlKind::Palette },
+        ],
         layers: &[Layer::Back, Layer::Base, Layer::Front, Layer::Light],
         ..Meta::DEFAULT
     },
@@ -54,12 +68,18 @@ pub fn act() -> Act {
 }
 
 pub fn create(o: &Opts) -> Box<dyn Sim> {
-    let palette: Vec<js::Json> = pal::ICE.iter().map(|&s| js::Json::from(s)).collect();
+    let get = |k: &str| o.get(k).expect("option").clone();
     chain(
         vec![
-            Cue::new(&charge::EFFECT).t(0.06).until(THROW).opt("palette", palette),
-            Cue::new(&lance::EFFECT).t(THROW).until(HIT).x_fn(|t| 34.0 + (t - THROW) * SPEED).y(-24.0),
-            Cue::new(&burst::EFFECT).t(HIT).x(TX).y(-26.0),
+            Cue::new(&charge::EFFECT).t(0.06).until(THROW).opt("palette", get("charge_palette")),
+            Cue::new(&lance::EFFECT)
+                .t(THROW)
+                .until(HIT)
+                .x_fn(|t| 34.0 + (t - THROW) * SPEED)
+                .y(-24.0)
+                .opt("length", o.num("lance_length"))
+                .opt("palette", get("lance_palette")),
+            Cue::new(&burst::EFFECT).t(HIT).x(TX).y(-26.0).opt("count", o.num("burst_count")).opt("palette", get("burst_palette")),
         ],
         o,
     )

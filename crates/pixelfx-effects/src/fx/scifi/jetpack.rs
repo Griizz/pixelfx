@@ -2,6 +2,7 @@
 // Fusion's open-source fire (https://www.spritefusion.com/pixel-art-vfx/fire), MIT License,
 // Copyright (c) 2026 Hugo Duprez.
 use super::lib_::{Ghosts, GhostsOpts};
+use pixelfx::core::fx::Step;
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -22,28 +23,49 @@ pub static EFFECT: Effect = Effect {
             "palette": ["#2a0e12", "#5c1818", "#a02818", "#e0501a", "#ff8a2a", "#ffc23d", "#fff3a6", "#ffffff"],
             "metal": ["#0e0d14", "#1e1c27", "#312e3e", "#4b4759", "#6f6a82", "#9d98b0"],
             "length": 26,
+            "gap": 8,
+            "diamonds": 3,
+            "flames": 26,
+            "smoke": 10,
+            "sparks": 10,
+            "embers": 5,
+            "glow": 1,
             "seed": 30
         }"##,
         layers: &[Layer::Base, Layer::Front, Layer::Light],
+        steps: &[("glow", Step::Num(0.05))],
+        controls: &[
+            Control { key: "length", label: "Flame length", group: "Thrusters", help: "How far the flames reach below the nozzles.", kind: ControlKind::Num { min: 14.0, max: 40.0, step: 1.0 } },
+            Control { key: "gap", label: "Thruster spacing", group: "Thrusters", help: "Distance from the middle to each nozzle.", kind: ControlKind::Num { min: 6.0, max: 14.0, step: 1.0 } },
+            Control { key: "diamonds", label: "Shock diamonds", group: "Thrusters", help: "Bright knots strung down each flame's core.", kind: ControlKind::Count { min: 0, max: 5 } },
+            Control { key: "flames", label: "Flame puffs", group: "Exhaust", help: "Flame puffs shed off each flame tip.", kind: ControlKind::Count { min: 0, max: 60 } },
+            Control { key: "smoke", label: "Smoke puffs", group: "Exhaust", help: "Smoke billowing below each thruster.", kind: ControlKind::Count { min: 0, max: 30 } },
+            Control { key: "sparks", label: "Sparks", group: "Exhaust", help: "Sparks spat out of each exhaust.", kind: ControlKind::Count { min: 0, max: 30 } },
+            Control { key: "embers", label: "Embers", group: "Exhaust", help: "Embers drifting off each exhaust.", kind: ControlKind::Count { min: 0, max: 20 } },
+            Control { key: "glow", label: "Glow", group: "Light", help: "Strength of the fire's light.", kind: ControlKind::Num { min: 0.0, max: 2.0, step: 0.05 } },
+            Control { key: "palette", label: "Fire colours", group: "Colour", help: "Ramp of the flame, dark to white-hot.", kind: ControlKind::Palette },
+            Control { key: "metal", label: "Pack steel", group: "Colour", help: "Ramp of the pack's steel.", kind: ControlKind::Palette },
+        ],
         ..Meta::DEFAULT
     },
     draw: Some(draw),
     ..Effect::EMPTY
 };
 
-const GAP: f64 = 8.0;
 const FR: f64 = 30.0;
 
 // the exhaust's particles, born once a loop (JS caches them per seed, palette and length)
 fn ghosts(o: &Opts, f: &[u32]) -> Ghosts {
     let rn = Rng::new(o.num("seed"));
     let l = o.num("length");
+    let gap = o.num("gap");
+    let (flames, smoke, sparks, embers) = (o.num("flames") as usize, o.num("smoke") as usize, o.num("sparks") as usize, o.num("embers") as usize);
     let mut g = Ghosts::new(D, GhostsOpts { sparks: Some(vec![WHITE, f[6], f[5], f[4]]), box_: Some([-46.0, -28.0, 46.0, 84.0]), ..Default::default() });
     for s in [-1.0, 1.0] {
         // flame shed off the tip, cooling down the ramp into smoke that's driven down, slows and billows
-        for _ in 0..26 {
+        for _ in 0..flames {
             let born = rn.range(0.0, D);
-            let x = s * GAP + rn.range(-1.5, 1.5);
+            let x = s * gap + rn.range(-1.5, 1.5);
             let y = l * rn.range(0.55, 0.85);
             let vx = rn.range(-10.0, 10.0);
             let vy = rn.range(70.0, 130.0);
@@ -52,9 +74,9 @@ fn ghosts(o: &Opts, f: &[u32]) -> Ghosts {
             let flag = PF::SMOKES | if rn.chance(0.5) { PF::BIG } else { 0 };
             g.add(born, P::FIRE, x, y, vx, vy, life, 0, size, flag);
         }
-        for _ in 0..10 {
+        for _ in 0..smoke {
             let born = rn.range(0.0, D);
-            let x = s * GAP + rn.range(-3.0, 3.0);
+            let x = s * gap + rn.range(-3.0, 3.0);
             let y = l + rn.range(2.0, 8.0);
             let vx = s * rn.range(0.0, 14.0);
             let vy = rn.range(40.0, 80.0);
@@ -63,18 +85,18 @@ fn ghosts(o: &Opts, f: &[u32]) -> Ghosts {
             g.add(born, P::SMOKE, x, y, vx, vy, life, 0, size, PF::BIG);
         }
         // sparks spat out of the exhaust, embers drifting off it
-        for _ in 0..10 {
+        for _ in 0..sparks {
             let born = rn.range(0.0, D);
-            let x = s * GAP + rn.range(-1.0, 1.0);
+            let x = s * gap + rn.range(-1.0, 1.0);
             let y = l * rn.range(0.3, 0.7);
             let vx = s * rn.range(-40.0, 60.0);
             let vy = rn.range(80.0, 200.0);
             let life = rn.range(0.2, 0.45);
             g.add(born, P::SPARK, x, y, vx, vy, life, WHITE, 1.0, 0);
         }
-        for _ in 0..5 {
+        for _ in 0..embers {
             let born = rn.range(0.0, D);
-            let x = s * GAP + rn.range(-2.0, 2.0);
+            let x = s * gap + rn.range(-2.0, 2.0);
             let y = l * rn.range(0.6, 1.0);
             let vx = s * rn.range(10.0, 40.0);
             let vy = rn.range(20.0, 60.0);
@@ -87,9 +109,9 @@ fn ghosts(o: &Opts, f: &[u32]) -> Ghosts {
 }
 
 // the pack: twin tanks with rounded caps, a spine between them, belled nozzles glowing hot inside
-fn pack(p: &mut Painter, h: &[u32], f: &[u32], dy: f64) {
+fn pack(p: &mut Painter, h: &[u32], f: &[u32], dy: f64, gap: f64) {
     for s in [-1.0, 1.0] {
-        let cx = s * GAP;
+        let cx = s * gap;
         p.shade(cx - 5.0, -24.0 + dy, cx + 5.0, -3.0 + dy, |x, y, out| {
             let u = (x - cx) / 4.5;
             let top = -19.0 + dy;
@@ -156,13 +178,14 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
     let fr = (t * FR).floor() % js::round(D * FR);
     let s0 = o.num("seed");
     let length = o.num("length");
+    let (gap, gw) = (o.num("gap"), o.num("glow"));
     let dy = js::round(js::sin(TAU * 12.0 * ph) * 0.6);
     let mut gh = ghosts(o, &f);
     let g = gh.at(t);
     // smoke and spent flame behind, then the plumes
     g.draw(p, Some(Pass::Back));
     for s in [-1.0, 1.0] {
-        let cx = s * GAP + if rand!(s0, fr, s) < 0.15 { s * 0.5 } else { 0.0 };
+        let cx = s * gap + if rand!(s0, fr, s) < 0.15 { s * 0.5 } else { 0.0 };
         let l = length * (0.92 + 0.08 * js::sin(TAU * 7.0 * ph + s) + 0.06 * (rand!(s0, fr, s, 1) - 0.5));
         // the flame: a cone of heat torn ragged by noise streaming down it, white at its heart, red at its edges
         p.shade(cx - 7.0, dy, cx + 7.0, dy + l + 4.0, |x, y, out| {
@@ -198,7 +221,7 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
             0
         });
         // shock diamonds: bright knots strung down the core, breathing
-        for i in 0..3 {
+        for i in 0..o.num("diamonds") as usize {
             let fi = i as f64;
             let y = js::round(dy + 5.0 + fi * 6.5 + js::sin(TAU * 4.0 * ph + fi) * 0.5);
             let r = js::round(2.2 - fi * 0.45 + 0.4 * js::sin(TAU * 8.0 * ph + fi * 2.0));
@@ -217,15 +240,15 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
                 }
                 yy += 1.0;
             }
-            p.glow(cx, y, 6.0, f[6], 0.35);
+            p.glow(cx, y, 6.0, f[6], 0.35 * gw);
         }
         // light: hot at the nozzle, warm down the plume
-        p.glow(cx, dy + 2.0, 9.0, WHITE, 0.45);
-        p.glow(cx, dy + l * 0.45, l * 0.8, f[4], 0.35);
+        p.glow(cx, dy + 2.0, 9.0, WHITE, 0.45 * gw);
+        p.glow(cx, dy + l * 0.45, l * 0.8, f[4], 0.35 * gw);
     }
-    pack(p, &h, &f, dy);
+    pack(p, &h, &f, dy, gap);
     g.draw(p, Some(Pass::Front));
     // the fire lights the smoke below it, and its own surroundings
-    p.glow(0.0, length + 14.0, 34.0, f[4], 0.16);
-    p.glow(0.0, length * 0.4, 30.0, f[5], 0.18);
+    p.glow(0.0, length + 14.0, 34.0, f[4], 0.16 * gw);
+    p.glow(0.0, length * 0.4, 30.0, f[5], 0.18 * gw);
 }

@@ -17,7 +17,25 @@ pub static EFFECT: Effect = Effect {
         loop_: true,
         fps: 30.0,
         bg: "ground",
-        options: r##"{ "palette": ["#1a0408", "#4a0a14", "#8a1222", "#d02436", "#ff4a56", "#ff8a8e", "#ffd0cc", "#ffffff"], "seed": 4 }"##,
+        options: r##"{
+            "palette": ["#1a0408", "#4a0a14", "#8a1222", "#d02436", "#ff4a56", "#ff8a8e", "#ffd0cc", "#ffffff"],
+            "hover": 18,
+            "bob": 1.2,
+            "size": 7.2,
+            "squash": 1,
+            "ring": 8,
+            "hearts": 4,
+            "seed": 4
+        }"##,
+        controls: &[
+            Control { key: "size", label: "Heart size", group: "Heart", help: "Size of the heart.", kind: ControlKind::Num { min: 5.0, max: 8.0, step: 0.2 } },
+            Control { key: "squash", label: "Beat squash", group: "Heart", help: "How hard the heart squashes and stretches on each beat.", kind: ControlKind::Num { min: 0.0, max: 1.6, step: 0.1 } },
+            Control { key: "hover", label: "Hover height", group: "Motion", help: "How high the heart floats, in pixels.", kind: ControlKind::Num { min: 12.0, max: 24.0, step: 1.0 } },
+            Control { key: "bob", label: "Bob", group: "Motion", help: "How far the heart bobs up and down.", kind: ControlKind::Num { min: 0.0, max: 4.0, step: 0.2 } },
+            Control { key: "ring", label: "Pulse ring", group: "Light", help: "How far the thin ring of light snaps out on the big beat.", kind: ControlKind::Num { min: 3.0, max: 14.0, step: 1.0 } },
+            Control { key: "hearts", label: "Tiny hearts", group: "Light", help: "Tiny hearts drifting off.", kind: ControlKind::Count { min: 0, max: 8 } },
+            Control { key: "palette", label: "Heart colours", group: "Colour", help: "Red ramp, dark to light.", kind: ControlKind::Palette },
+        ],
         layers: &[Layer::Back, Layer::Base, Layer::Light],
         ..Meta::DEFAULT
     },
@@ -26,8 +44,6 @@ pub static EFFECT: Effect = Effect {
     ..Effect::EMPTY
 };
 
-const HOVER: f64 = 18.0;
-const WW: f64 = 7.2;
 const MINI: &[&str] = &[".a.a.", "abbba", ".aba.", "..a.."];
 const LUB: f64 = 0.04; // the two beats, as loop phase
 const DUB: f64 = 0.24;
@@ -47,11 +63,11 @@ fn pulse(ph: f64) -> f64 {
 pub fn draw_back(p: &mut Painter, t: f64, o: &Opts) {
     let c = fit(&o.ramp("palette"), 8);
     let ph = t / D;
-    let y = -HOVER - 1.2 * js::sin(ph * TAU);
+    let y = -o.num("hover") - o.num("bob") * js::sin(ph * TAU);
     blob_shadow(p, 0.0, 8.0 + 1.5 * pulse(ph), 0.8, 0.0);
     // tiny hearts float off from behind it, wobbling, and fade
     p.on(Layer::Base);
-    cycle(t, D, 4, o.num("seed"), 0.95, |age, life, r, i| {
+    cycle(t, D, o.num("hearts") as usize, o.num("seed"), 0.95, |age, life, r, i| {
         let side = if i % 2 != 0 { 1.0 } else { -1.0 };
         let k = age / life;
         let a0 = r.range(2.0, 5.0);
@@ -69,11 +85,13 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
     let c = fit(&o.ramp("palette"), 8);
     let ink = hex("#12060c");
     let ph = t / D;
-    let y = -HOVER - 1.2 * js::sin(ph * TAU);
+    let y = -o.num("hover") - o.num("bob") * js::sin(ph * TAU);
     let b = pulse(ph);
     // squash wide on the beat, then spring back through a stretch
-    let sx = 1.0 + 0.16 * b;
-    let sy = 1.0 - 0.13 * b;
+    let sq = o.num("squash");
+    let sx = 1.0 + 0.16 * sq * b;
+    let sy = 1.0 - 0.13 * sq * b;
+    let ww = o.num("size");
     let cy = js::round(y);
     // light swells on each beat
     p.glow(0.0, cy, 22.0 + 6.0 * js::max(0.0, b), c[4], 0.26 + 0.3 * js::max(0.0, b));
@@ -85,7 +103,7 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
         cy - 11.0,
         12.0,
         cy + 11.0,
-        |x, yy| heart_sdf(x, yy, 0.0, cy, WW * sx, WW * sy),
+        |x, yy| heart_sdf(x, yy, 0.0, cy, ww * sx, ww * sy),
         |lt, e, _, _| {
             if lt > 0.92 && e > 1.2 {
                 return WHITE;
@@ -109,7 +127,7 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
     let u = (((ph - LUB) % 1.0) + 1.0) % 1.0;
     if u < 0.28 {
         let k = u / 0.28;
-        let r = 9.0 + 8.0 * (1.0 - js::pow(1.0 - k, 3.0));
+        let r = 9.0 + o.num("ring") * (1.0 - js::pow(1.0 - k, 3.0));
         p.ring(0.0, cy, r, 1.0, if k < 0.2 { c[6] } else { c[5] }, 0.85 * (1.0 - k));
         p.glow_ring(0.0, cy, r, 4.0, c[4], 0.25 * (1.0 - k));
     }

@@ -2,6 +2,7 @@
 // a rest on the ground and a fade) after Sprite Fusion's open-source falling leaves
 // (https://www.spritefusion.com/pixel-art-vfx/falling-leaves), MIT License, Copyright (c) 2026 Hugo Duprez.
 use super::lib_::{clip, rows, trips, Clip};
+use pixelfx::core::fx::Step;
 use pixelfx::core::*;
 
 pub static EFFECT: Effect = Effect {
@@ -17,9 +18,28 @@ pub static EFFECT: Effect = Effect {
         bg: "sky",
         options: r##"{
             "palette": ["#4a1832", "#8e3460", "#d26a94", "#f2a2c0", "#ffd2e2", "#fff4f8"],
+            "far": 90,
+            "near": 54,
+            "size": 1,
+            "blossoms": 7,
+            "fallen": 46,
+            "breeze": 1,
+            "dusk": 1,
             "seed": 12
         }"##,
         layers: &[Layer::Back, Layer::Base, Layer::Front, Layer::Light],
+        layers_fn: Some(layers),
+        steps: &[("size", Step::Num(0.05)), ("breeze", Step::Num(0.05)), ("dusk", Step::Num(0.05))],
+        controls: &[
+            Control { key: "far", label: "Far petals", group: "Petals", help: "Small petals drifting down in the distance.", kind: ControlKind::Count { min: 0, max: 250 } },
+            Control { key: "near", label: "Near petals", group: "Petals", help: "Larger petals tumbling close up.", kind: ControlKind::Count { min: 0, max: 150 } },
+            Control { key: "size", label: "Petal size", group: "Petals", help: "How big each petal is.", kind: ControlKind::Num { min: 0.5, max: 2.0, step: 0.05 } },
+            Control { key: "blossoms", label: "Whole blossoms", group: "Blossoms", help: "Whole five-petal blossoms spinning as they sink.", kind: ControlKind::Count { min: 0, max: 24 } },
+            Control { key: "fallen", label: "Fallen petals", group: "Ground", help: "Petals already lying scattered on the ground.", kind: ControlKind::Count { min: 0, max: 150 } },
+            Control { key: "breeze", label: "Breeze", group: "Wind", help: "How hard the spring breeze sways the petals.", kind: ControlKind::Num { min: 0.0, max: 2.0, step: 0.05 } },
+            Control { key: "dusk", label: "Dusk tint", group: "Sky", help: "How strongly the plum dusk tints the sky.", kind: ControlKind::Num { min: 0.0, max: 2.0, step: 0.05 } },
+            Control { key: "palette", label: "Petal colours", group: "Colour", help: "Ramp of the petals, dark to pale.", kind: ControlKind::Palette },
+        ],
         ..Meta::DEFAULT
     },
     draw: Some(draw),
@@ -29,13 +49,14 @@ pub static EFFECT: Effect = Effect {
 
 const D: f64 = 10.0;
 const FLOOR: f64 = 1.0;
-fn gust(t: f64) -> f64 {
-    22.0 * js::sin((TAU * t) / D + 0.4) + 7.0 * js::sin((TAU * 2.0 * t) / D - 1.0)
+fn gust(t: f64, br: f64) -> f64 {
+    22.0 * br * js::sin((TAU * t) / D + 0.4) + 7.0 * br * js::sin((TAU * 2.0 * t) / D - 1.0)
 }
 
 pub fn draw_back(p: &mut Painter, t: f64, o: &Opts) {
     let s = o.num("seed");
     let c = fit(&o.ramp("palette"), 6);
+    let dusk = o.num("dusk");
     // a soft plum dusk, so the sky's stars don't read as petals
     let top = hex("#0e0a14");
     let low = mix(hex("#1a0e1a"), c[0], 0.4);
@@ -43,28 +64,29 @@ pub fn draw_back(p: &mut Painter, t: f64, o: &Opts) {
     rows(p, &EFFECT.meta, -170.0, 9.0, |y, r| {
         let k = (y + 170.0) / 180.0;
         r.c.fill(mix(top, low, k * k));
-        r.a.fill((0.3 + 0.12 * k) as f32);
+        r.a.fill(((0.3 + 0.12 * k) * dusk) as f32);
         r.b.fill(1);
     });
     let mut q = clip(p, &EFFECT.meta);
     q.p.on(Layer::Back);
-    scatter(&mut q, s, &c);
+    scatter(&mut q, s, &c, o.num("fallen") as usize);
     q.p.on(Layer::Base);
-    petals(&mut q, t, s, &c, false);
+    petals(&mut q, t, s, &c, false, o);
 }
 
 pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
     let mut q = clip(p, &EFFECT.meta);
     let s = o.num("seed");
     let c = fit(&o.ramp("palette"), 6);
-    petals(&mut q, t, s, &c, true);
-    blossoms(&mut q, t, s, &c);
+    petals(&mut q, t, s, &c, true, o);
+    blossoms(&mut q, t, s, &c, o);
 }
 
 // petals: each tumbles in a little spiral as it falls and drifts on the breeze, flipping fast; turned full face
 // to the light it flashes
-fn petals(q: &mut Clip, t: f64, s: f64, c: &[u32], near: bool) {
-    let n = if near { 54 } else { 90 };
+fn petals(q: &mut Clip, t: f64, s: f64, c: &[u32], near: bool, o: &Opts) {
+    let n = o.num(if near { "near" } else { "far" }) as usize;
+    let (br, sz) = (o.num("breeze"), o.num("size"));
     let sd = s * 7.0 + (if near { 1.0 } else { 0.0 });
     trips(t, D, n, sd, 1.0, 2.0, |u, k, m, i| {
         let j = wrap(k, m);
@@ -84,11 +106,11 @@ fn petals(q: &mut Clip, t: f64, s: f64, c: &[u32], near: bool) {
         let gk = if near { 1.0 } else { 0.6 };
         let at = |aa: f64| -> [f64; 2] {
             [
-                x0 + vx * aa + (gust(born + aa) - gust(born)) * gk + rho * js::cos(w * aa + ph),
+                x0 + vx * aa + (gust(born + aa, br) - gust(born, br)) * gk + rho * js::cos(w * aa + ph),
                 y0 + vy * aa + rho * 0.6 * js::sin(w * aa + ph),
             ]
         };
-        let len = (if near { 3.6 } else { 2.6 }) + r(6.0) * 1.1;
+        let len = ((if near { 3.6 } else { 2.6 }) + r(6.0) * 1.1) * sz;
         if rest > 0.0 {
             let [x, y] = at(tf);
             // a landed petal settles and shrinks away (no dither, so the ground stays clean)
@@ -171,15 +193,16 @@ fn petal(q: &mut Clip, x: f64, y: f64, len: f64, ang: f64, flip: f64, c: &[u32],
 }
 
 // a whole blossom: five petals round a gold heart, spinning slowly as it sinks
-fn blossoms(q: &mut Clip, t: f64, s: f64, c: &[u32]) {
-    trips(t, D, 7, s * 31.0, 1.0, 1.0, |u, _k, _m, i| {
+fn blossoms(q: &mut Clip, t: f64, s: f64, c: &[u32], o: &Opts) {
+    let br = o.num("breeze");
+    trips(t, D, o.num("blossoms") as usize, s * 31.0, 1.0, 1.0, |u, _k, _m, i| {
         let r = |cc: f64| rand!(s * 31.0, i, cc);
         let y = -190.0 + (FLOOR + 2.0 + 190.0) * js::min(1.0, u / 0.9);
         let born = t - u * D;
         if u > 0.9 {
             return;
         }
-        let x = -190.0 + r(1.0) * 330.0 + 14.0 * u * D * 0.1 + (gust(t) - gust(born)) + 6.0 * js::sin(u * TAU * 2.0 + r(2.0) * 6.0);
+        let x = -190.0 + r(1.0) * 330.0 + 14.0 * u * D * 0.1 + (gust(t, br) - gust(born, br)) + 6.0 * js::sin(u * TAU * 2.0 + r(2.0) * 6.0);
         let rot = r(3.0) * TAU + u * D * (r(4.0) - 0.5) * 2.0;
         let rr = 3.6 + r(5.0) * 1.2;
         for p in 0..5 {
@@ -193,11 +216,11 @@ fn blossoms(q: &mut Clip, t: f64, s: f64, c: &[u32]) {
 
 // petals already fallen, scattered along the floor; they never move (JS shades them once into a recording and
 // replays it: recomputed here, with the recorder's own loop)
-fn scatter(q: &mut Clip, s: f64, c: &[u32]) {
+fn scatter(q: &mut Clip, s: f64, c: &[u32], n: usize) {
     let mut px: Vec<(f64, f64, u32, f64)> = Vec::new();
     // the recorder's out: c reset per pixel, a kept from the last pixel that set it
     let mut oa = 1.0;
-    for i in 0..46 {
+    for i in 0..n {
         let pt = Petal::new(
             -164.0 + rand!(s, i, 71) * 328.0,
             FLOOR + (rand!(s, i, 72) * 3.0).floor() * 2.0,
@@ -225,5 +248,15 @@ fn scatter(q: &mut Clip, s: f64, c: &[u32]) {
     }
     for (x, y, cc, a) in px {
         q.dot(x, y, cc, a);
+    }
+}
+
+// the ground petals sit on Back, the dusk tint on Front
+fn layers(o: &Opts) -> &'static [Layer] {
+    match (o.num("fallen") > 0.0, o.num("dusk") > 0.0) {
+        (true, true) => &[Layer::Back, Layer::Base, Layer::Front, Layer::Light],
+        (true, false) => &[Layer::Back, Layer::Base, Layer::Light],
+        (false, true) => &[Layer::Base, Layer::Front, Layer::Light],
+        (false, false) => &[Layer::Base, Layer::Light],
     }
 }

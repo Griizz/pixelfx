@@ -18,8 +18,22 @@ pub static EFFECT: Effect = Effect {
         bg: "ground",
         actor: 2,
         // palette: GOLD, ash: ASH
-        options: r##"{ "palette": ["#3b1d2a", "#7a3a2c", "#c4652e", "#f0a040", "#ffd25e", "#fff0a0", "#fffbe0", "#ffffff"], "ash": ["#16131c", "#26222f", "#3a3546", "#524c5e", "#6e6878", "#8c8796"], "seed": 5 }"##,
+        options: r##"{ "palette": ["#3b1d2a", "#7a3a2c", "#c4652e", "#f0a040", "#ffd25e", "#fff0a0", "#fffbe0", "#ffffff"], "ash": ["#16131c", "#26222f", "#3a3546", "#524c5e", "#6e6878", "#8c8796"], "rays": 6, "beam": 1, "motes": 34, "streaks": 0.16, "pour_sparks": 10, "revive_stars": 18, "halo": 9.5, "feather_size": 1, "shed": 1, "down_motes": 7, "seed": 5 }"##,
         layers: &[Layer::Back, Layer::Base, Layer::Front, Layer::Light],
+        controls: &[
+            Control { key: "rays", label: "Light rays", group: "Light", help: "Rays of light inside the shaft.", kind: ControlKind::Count { min: 2, max: 10 } },
+            Control { key: "beam", label: "Shaft width", group: "Light", help: "How wide the shaft of light pouring down is.", kind: ControlKind::Num { min: 0.5, max: 1.6, step: 0.05 } },
+            Control { key: "streaks", label: "Light streaks", group: "Light", help: "How often streaks of light fall down the shaft.", kind: ControlKind::Num { min: 0.0, max: 0.5, step: 0.02 } },
+            Control { key: "motes", label: "Dust motes", group: "Light", help: "Dust motes lit where they cross a ray.", kind: ControlKind::Count { min: 0, max: 80 } },
+            Control { key: "pour_sparks", label: "Pour sparks", group: "Revival", help: "Sparks thrown up where the light first lands.", kind: ControlKind::Count { min: 0, max: 30 } },
+            Control { key: "revive_stars", label: "Revival stars", group: "Revival", help: "Stars that burst out when the body comes back to life.", kind: ControlKind::Count { min: 0, max: 40 } },
+            Control { key: "halo", label: "Halo width", group: "Wings and halo", help: "Width of the halo.", kind: ControlKind::Num { min: 6.0, max: 16.0, step: 0.5 } },
+            Control { key: "feather_size", label: "Wing feather length", group: "Wings and halo", help: "Length of the feathers in the wings.", kind: ControlKind::Num { min: 0.6, max: 1.3, step: 0.05 } },
+            Control { key: "down_motes", label: "Wingbeat motes", group: "Wings and halo", help: "Motes flung out by the great wingbeat.", kind: ControlKind::Count { min: 0, max: 16 } },
+            Control { key: "shed", label: "Shed feathers", group: "Wings and halo", help: "Loose feathers each wing feather leaves behind as the wings scatter.", kind: ControlKind::Count { min: 0, max: 3 } },
+            Control { key: "palette", label: "Palette", group: "Colour", help: "Colours from dark to bright.", kind: ControlKind::Palette },
+            Control { key: "ash", label: "Ash colours", group: "Colour", help: "Colours of the lifeless body before it is restored, dark to light.", kind: ControlKind::Palette },
+        ],
         ..Meta::DEFAULT
     },
     create: Some(create),
@@ -66,7 +80,6 @@ const B3: f64 = 2.8;
 const SC: f64 = 2.95;
 const HX: f64 = 0.0;
 const HY: f64 = -47.0;
-const HRX: f64 = 9.5;
 const HRY: f64 = 2.6;
 
 const SHOULDER: [f64; 2] = [4.0, -20.0];
@@ -198,6 +211,13 @@ struct Resurrection {
     flashed: bool,
     formed: bool,
     beaten: bool,
+    beam: f64,
+    hrx: f64,
+    streak: f64,
+    pour_sparks: usize,
+    revive: usize,
+    down_motes: usize,
+    shed: usize,
 }
 
 pub fn create(o: &Opts) -> Box<dyn Sim> {
@@ -214,9 +234,11 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
         rows.entry(y as i64).or_default().push(x);
     }
     // the shaft of light: a few rays of their own width and shimmer
-    let rays: Vec<Ray> = (0..6)
+    let nrays = o.num("rays") as usize;
+    let step = 1.5 / (nrays - 1) as f64;
+    let rays: Vec<Ray> = (0..nrays)
         .map(|i| {
-            let o = -0.75 + i as f64 * 0.3 + r.range(-0.08, 0.08);
+            let o = -0.75 + i as f64 * step + r.range(-0.08, 0.08);
             let w = r.range(0.1, 0.2);
             let b = r.range(0.55, 1.0);
             let f = r.range(1.5, 3.5);
@@ -227,7 +249,8 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
     let mut order: Vec<usize> = (0..rays.len()).collect();
     order.sort_by(|&a, &b| (rays[b].b - rays[a].b).partial_cmp(&0.0).unwrap());
     let cores = order[..2].to_vec();
-    let motes = (0..34)
+    let flen = o.num("feather_size");
+    let motes = (0..o.num("motes") as usize)
         .map(|_| {
             let q = r.range(-1.0, 1.0);
             let y = r.range(0.0, 1.0);
@@ -256,7 +279,7 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
             Quill {
                 s,
                 ang,
-                len,
+                len: len * flen,
                 wid,
                 kind: kind as usize,
                 fold: 1.45 + (i % 6) as f64 * 0.04,
@@ -291,6 +314,13 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
         flashed: false,
         formed: false,
         beaten: false,
+        beam: o.num("beam"),
+        hrx: o.num("halo"),
+        streak: o.num("streaks"),
+        pour_sparks: o.num("pour_sparks") as usize,
+        revive: o.num("revive_stars") as usize,
+        down_motes: o.num("down_motes") as usize,
+        shed: o.num("shed") as usize,
     })
 }
 
@@ -300,8 +330,8 @@ fn shaft_k(tt: f64) -> f64 {
 fn shaft_w(tt: f64) -> f64 {
     lerp(0.4, 1.0, ease::out_cubic(seg(tt, 0.0, 0.6))) * lerp(1.0, 0.12, ease::in_cubic(seg(tt, 2.9, 3.6)))
 }
-fn half_w(y: f64, tt: f64) -> f64 {
-    lerp(8.0, 25.0, (y - TOP) / -TOP) * shaft_w(tt)
+fn half_w(y: f64, tt: f64, k: f64) -> f64 {
+    lerp(8.0, 25.0, (y - TOP) / -TOP) * shaft_w(tt) * k
 }
 
 impl Resurrection {
@@ -429,9 +459,9 @@ impl Resurrection {
             }
         };
         let front = lerp(TOP, 1.0, ease::in_quad(seg(t, 0.0, POUR)));
-        let w0 = half_w(0.0, t) * 1.3;
+        let w0 = half_w(0.0, t, self.beam) * 1.3;
         p.each(-w0 - 1.0, TOP, w0 + 1.0, js::min(front, 0.5), |p, x, y, sx, sy| {
-            let w = half_w(y, t);
+            let w = half_w(y, t, self.beam);
             let q = x / w;
             if q < -1.5 || q > 1.5 {
                 return;
@@ -450,7 +480,7 @@ impl Resurrection {
             let mut y = TOP;
             while y < js::min(front, 0.0) {
                 let pulse = 0.5 + 0.5 * js::sin(y * 0.13 - t * 11.0 + r.ph);
-                p.dot(r.o * half_w(y, t), y, if pulse > 0.8 { WHITE } else { c[6] }, k * sh * (0.15 + 0.55 * pulse) * smooth(front, front - 10.0, y));
+                p.dot(r.o * half_w(y, t, self.beam), y, if pulse > 0.8 { WHITE } else { c[6] }, k * sh * (0.15 + 0.55 * pulse) * smooth(front, front - 10.0, y));
                 y += 1.0;
             }
         }
@@ -470,7 +500,7 @@ impl Resurrection {
             if y > front {
                 continue;
             }
-            let w = half_w(y, t);
+            let w = half_w(y, t, self.beam);
             let x = m.q * w + js::sin(t * m.f + m.ph) * m.amp;
             let iv = prof(js::round((x / w) * 40.0) + 60.0) * k;
             if iv < 0.25 {
@@ -485,7 +515,7 @@ impl Resurrection {
     fn pool(&self, p: &mut Painter, back: bool) {
         let (c, t) = (&self.c, self.t);
         let k = shaft_k(t) * smooth(POUR - 0.05, POUR + 0.1, t);
-        let w = half_w(0.0, t) * 1.25;
+        let w = half_w(0.0, t, self.beam) * 1.25;
         if k <= 0.0 {
             return;
         }
@@ -535,7 +565,7 @@ impl Resurrection {
             let g = (j / n) * TAU;
             let from_front = ((((g - PI / 2.0 + PI) % TAU) + TAU) % TAU - PI).abs();
             if from_front <= form * PI + 0.02 {
-                let x = HX + js::cos(g) * HRX * (0.9 + 0.1 * form);
+                let x = HX + js::cos(g) * self.hrx * (0.9 + 0.1 * form);
                 let y = HY + js::sin(g) * HRY;
                 let near = js::sin(g) >= 0.0;
                 let dg = ((((g - gl + PI) % TAU) + TAU) % TAU - PI).abs();
@@ -551,7 +581,7 @@ impl Resurrection {
         }
         p.glow(HX, HY, 20.0, c[4], 0.4 * k * form);
         p.glow(HX, HY + 1.0, 9.0, WHITE, 0.2 * k * form);
-        let gx = HX + js::cos(gl) * HRX;
+        let gx = HX + js::cos(gl) * self.hrx;
         let gy = HY + js::sin(gl) * HRY;
         if t > H1 && js::sin(gl) > 0.2 {
             sparkle(p, gx, gy + 0.5, 2.0 + 2.0 * js::sin(gl), c[6], c[4], 0.35 * k);
@@ -637,16 +667,16 @@ impl Sim for Resurrection {
         let c = self.c.clone();
         let r = self.r.clone();
         // light streaks pour down the shaft, faster as they fall
-        if t > 0.05 && t < 2.9 && r.chance(0.16) {
+        if t > 0.05 && t < 2.9 && r.chance(self.streak) {
             let q = r.range(-0.9, 0.9);
             let y = TOP + r.range(8.0, 24.0);
             let v0 = r.range(50.0, 90.0);
             let life = js::log(1.0 + (3.0 * (-y - 2.0)) / v0) / 3.0;
             let col = if r.chance(0.5) { c[6] } else { c[5] };
-            self.ps.spawn(P::STREAK, q * half_w(y, t), y, q * 2.0, v0, life, col, 1.0, 0.0, 0);
+            self.ps.spawn(P::STREAK, q * half_w(y, t, self.beam), y, q * 2.0, v0, life, col, 1.0, 0.0, 0);
         }
         if t > 0.3 && t < 2.8 && r.chance(0.05) {
-            let x = r.range(-1.0, 1.0) * half_w(-30.0, t);
+            let x = r.range(-1.0, 1.0) * half_w(-30.0, t, self.beam);
             let y = -r.range(4.0, 90.0);
             let vx = r.range(-3.0, 3.0);
             let vy = r.range(-4.0, 6.0);
@@ -669,7 +699,7 @@ impl Sim for Resurrection {
                 let size = r.range(0.6, 2.2);
                 self.ps.spawn(P::STAR, x, y, vx, vy, life, col, size, 0.0, 0);
             }
-            for _ in 0..10 {
+            for _ in 0..self.pour_sparks {
                 let a = -PI / 2.0 + r.range(-1.2, 1.2);
                 let sp = r.range(60.0, 150.0);
                 let x = r.range(-3.0, 3.0);
@@ -700,7 +730,7 @@ impl Sim for Resurrection {
             self.flashed = true;
             self.lights.add(0.0, -24.0, 64.0, c[5], 0.7, 0.5);
             self.lights.add(0.0, -30.0, 28.0, WHITE, 0.7, 0.1);
-            for _ in 0..18 {
+            for _ in 0..self.revive {
                 let a = r.range(0.0, TAU);
                 let sp = r.range(30.0, 110.0);
                 let life = r.range(0.4, 0.9);
@@ -715,7 +745,7 @@ impl Sim for Resurrection {
             let d = r.range(14.0, 24.0);
             let x = HX + js::cos(g) * d;
             let y = HY + js::sin(g) * d * 0.5;
-            let tx = HX + js::cos(g + 0.6) * HRX;
+            let tx = HX + js::cos(g + 0.6) * self.hrx;
             let ty = HY + js::sin(g + 0.6) * HRY;
             let tt = r.range(0.16, 0.24);
             let mut l = js::hypot(tx - x, ty - y);
@@ -776,7 +806,7 @@ impl Sim for Resurrection {
             self.beaten = true;
             for side in [-1.0, 1.0] {
                 self.lights.add(side * 30.0, -34.0, 46.0, c[5], 0.6, 0.4);
-                for _ in 0..7 {
+                for _ in 0..self.down_motes {
                     let x = side * r.range(8.0, 22.0);
                     let y = -r.range(1.0, 4.0);
                     let vx = side * r.range(90.0, 160.0);
@@ -833,7 +863,7 @@ impl Sim for Resurrection {
                 let Some(f) = self.wing(off - 0.001, side).0.into_iter().find(|w| w.i == qi) else { continue };
                 let ca = js::cos(f.ang);
                 let sa = js::sin(f.ang);
-                let n = if self.quills[qi].kind == 2 { 0 } else { 1 };
+                let n = if self.quills[qi].kind == 2 { 0 } else { self.shed };
                 for _ in 0..n {
                     let u = 0.55;
                     let x = f.x + ca * f.len * u;
@@ -888,7 +918,7 @@ impl Sim for Resurrection {
             let vx = r.range(-6.0, 6.0);
             let vy = -r.range(10.0, 25.0);
             let life = r.range(0.5, 0.9);
-            self.ps.spawn(P::EMBER, HX + js::cos(g) * HRX, HY + js::sin(g) * HRY, vx, vy, life, c[5], 1.0, 0.0, 0);
+            self.ps.spawn(P::EMBER, HX + js::cos(g) * self.hrx, HY + js::sin(g) * HRY, vx, vy, life, c[5], 1.0, 0.0, 0);
         }
         self.ps.update(dt);
         self.lights.update(dt);

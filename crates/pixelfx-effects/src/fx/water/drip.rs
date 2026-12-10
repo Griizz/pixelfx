@@ -1,6 +1,7 @@
 // The bead swelling at the tip and the falling drop's tail follow Sprite Fusion's open-source blood
 // (https://www.spritefusion.com/pixel-art-vfx/blood), MIT License, Copyright (c) 2026 Hugo Duprez.
 use super::lib_::{bead, ring, rock, RingOpts};
+use pixelfx::core::fx::Step;
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -16,8 +17,29 @@ pub static EFFECT: Effect = Effect {
         fps: 30.0,
         bg: "ground",
         // palette: WATER
-        options: r##"{ "palette": ["#0a1630", "#123063", "#1b5596", "#2a7fc4", "#45a9e3", "#86d3f5", "#cdf1ff", "#ffffff"], "height": 62, "source": true, "seed": 1 }"##,
+        options: r##"{
+            "palette": ["#0a1630", "#123063", "#1b5596", "#2a7fc4", "#45a9e3", "#86d3f5", "#cdf1ff", "#ffffff"],
+            "height": 62,
+            "source": true,
+            "drop": 3,
+            "puddle": 20,
+            "splash": 1,
+            "rebound": 1,
+            "glow": 1,
+            "seed": 1
+        }"##,
         layers: &[Layer::Back, Layer::Base, Layer::Light],
+        steps: &[("drop", Step::Num(0.1)), ("splash", Step::Num(0.1)), ("rebound", Step::Num(0.1)), ("glow", Step::Num(0.1))],
+        controls: &[
+            Control { key: "height", label: "Fall height", group: "Drop", help: "How far the drop falls from the tip.", kind: ControlKind::Num { min: 24.0, max: 64.0, step: 1.0 } },
+            Control { key: "source", label: "Dripstone", group: "Drop", help: "Draw the stone the water gathers on.", kind: ControlKind::Flag },
+            Control { key: "drop", label: "Drop size", group: "Drop", help: "Radius of the falling drop.", kind: ControlKind::Num { min: 1.5, max: 4.5, step: 0.1 } },
+            Control { key: "puddle", label: "Puddle radius", group: "Puddle", help: "How wide the puddle and its rings are.", kind: ControlKind::Num { min: 10.0, max: 30.0, step: 1.0 } },
+            Control { key: "splash", label: "Crown height", group: "Puddle", help: "How high the flecks of the crown are thrown.", kind: ControlKind::Num { min: 0.0, max: 2.0, step: 0.1 } },
+            Control { key: "rebound", label: "Rebound", group: "Puddle", help: "How high the bead springs back out of the puddle.", kind: ControlKind::Num { min: 0.0, max: 1.5, step: 0.1 } },
+            Control { key: "glow", label: "Glow", group: "Water", help: "Strength of the wet light on the tip and puddle.", kind: ControlKind::Num { min: 0.0, max: 2.0, step: 0.1 } },
+            Control { key: "palette", label: "Water colours", group: "Water", help: "Ramp of the water, dark to bright.", kind: ControlKind::Palette },
+        ],
         ..Meta::DEFAULT
     },
     draw: Some(draw),
@@ -82,15 +104,15 @@ fn dripstone(p: &mut Painter, h: f64) {
 }
 
 // the puddle: dark see-through water with a lit far edge, the drop's light in it
-fn puddle(p: &mut Painter, c: &[u32]) {
-    let ry = PRX * SY;
+fn puddle(p: &mut Painter, c: &[u32], prx: f64) {
+    let ry = prx * SY;
     let mut yy = (-ry).floor();
     while yy < ry {
-        let mut xx = -PRX;
-        while xx < PRX {
+        let mut xx = -prx;
+        while xx < prx {
             let x = xx + 0.5;
             let y = yy + 0.5;
-            let d = js::pow(x / PRX, 2.0) + js::pow(y / ry, 2.0);
+            let d = js::pow(x / prx, 2.0) + js::pow(y / ry, 2.0);
             if d <= 1.0 {
                 p.blend(x, y, c[1], 0.72 * js::min(1.0, (1.0 - d) * 5.0));
             }
@@ -99,11 +121,11 @@ fn puddle(p: &mut Painter, c: &[u32]) {
         yy += 1.0;
     }
     // the far edge catches the light in one fine line
-    let mut xx = -PRX + 3.0;
-    while xx < PRX - 3.0 {
+    let mut xx = -prx + 3.0;
+    while xx < prx - 3.0 {
         let x = xx + 0.5;
-        let y = -(1.0 - js::pow(x / PRX, 2.0)).sqrt() * ry;
-        p.dot(x, y + 0.5, if x.abs() < PRX * 0.5 { c[4] } else { c[3] }, 0.95);
+        let y = -(1.0 - js::pow(x / prx, 2.0)).sqrt() * ry;
+        p.dot(x, y + 0.5, if x.abs() < prx * 0.5 { c[4] } else { c[3] }, 0.95);
         xx += 1.0;
     }
 }
@@ -115,20 +137,22 @@ fn land_at(h: f64) -> f64 {
 pub fn draw_back(p: &mut Painter, t: f64, o: &Opts) {
     let c = fit(&o.ramp("palette"), 8);
     let h = o.num("height");
-    puddle(p, &c);
+    let (prx, rk) = (o.num("puddle"), o.num("puddle") / PRX);
+    puddle(p, &c, prx);
     let u = t - land_at(h);
     if u >= 0.0 {
-        ring(p, 0.0, 0.0, 2.0 + 17.0 * ease::out_cubic(u / 0.75), SY, 1.1 * (1.0 - u / 0.75), &c, &RingOpts { n: 2.0, gap: 2.5, half: -1.0, seed: 1.0, wob: 0.4, ..RingOpts::DEFAULT });
+        ring(p, 0.0, 0.0, (2.0 + 17.0 * ease::out_cubic(u / 0.75)) * rk, SY, 1.1 * (1.0 - u / 0.75), &c, &RingOpts { n: 2.0, gap: 2.5, half: -1.0, seed: 1.0, wob: 0.4, ..RingOpts::DEFAULT });
     }
     let v = t - land_at(h) - REBOUND - BACK;
     if v >= 0.0 {
-        ring(p, 0.0, 0.0, 1.5 + 9.0 * ease::out_cubic(v / 0.5), SY, 0.9 * (1.0 - v / 0.5), &c, &RingOpts { n: 1.0, half: -1.0, seed: 2.0, ..RingOpts::DEFAULT });
+        ring(p, 0.0, 0.0, (1.5 + 9.0 * ease::out_cubic(v / 0.5)) * rk, SY, 0.9 * (1.0 - v / 0.5), &c, &RingOpts { n: 1.0, half: -1.0, seed: 2.0, ..RingOpts::DEFAULT });
     }
 }
 
 pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
     let c = fit(&o.ramp("palette"), 8);
     let h = o.num("height");
+    let (rk, gl, drop) = (o.num("puddle") / PRX, o.num("glow"), o.num("drop"));
     let land = land_at(h);
     if o.flag("source") {
         dripstone(p, h);
@@ -166,7 +190,7 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
         if r > 1.0 {
             p.px(-r * 0.4, cy - r * 0.45, WHITE);
         }
-        p.glow(0.0, cy, 4.0 + r * 2.0, c[5], 0.14 + 0.14 * k);
+        p.glow(0.0, cy, 4.0 + r * 2.0, c[5], (0.14 + 0.14 * k) * gl);
     } else {
         // a little of it springs back up the tip after it lets go
         let s = (t - LET) / 0.15;
@@ -179,8 +203,8 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
     if f > 0.0 && t < land {
         let y = -h + 3.0 + 0.5 * G * f * f;
         let vy = G * f;
-        bead(p, 0.0, y, 0.0, vy, 3.0, &c, 1.0);
-        p.glow(0.0, y, 6.0, c[5], 0.2);
+        bead(p, 0.0, y, 0.0, vy, drop, &c, 1.0);
+        p.glow(0.0, y, 6.0, c[5], 0.2 * gl);
     }
     // the plink: a white fleck, a little crown thrown up, the near half of the ring, light
     let u = t - land;
@@ -189,7 +213,7 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
             p,
             0.0,
             0.0,
-            2.0 + 17.0 * ease::out_cubic(u / 0.75),
+            (2.0 + 17.0 * ease::out_cubic(u / 0.75)) * rk,
             SY,
             1.1 * (1.0 - u / 0.75),
             &c,
@@ -199,18 +223,18 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
             p.px(0.0, 0.0, WHITE);
             p.px(-1.0, 0.0, c[6]);
             p.px(1.0, 0.0, c[6]);
-            p.glow(0.0, -1.0, 10.0, c[5], 0.5 * (1.0 - u / 0.06));
+            p.glow(0.0, -1.0, 10.0, c[5], 0.5 * (1.0 - u / 0.06) * gl);
         }
         // the crown: three flecks thrown out and back
         for [vx, vh] in [[-26.0, 70.0], [24.0, 64.0], [-6.0, 90.0]] {
-            let hh = vh * u - 0.5 * G * u * u;
+            let hh = vh * o.num("splash") * u - 0.5 * G * u * u;
             if hh > 0.0 && u < 0.3 {
                 p.px(vx * u, -hh, if u < 0.1 { WHITE } else { c[6] });
             }
         }
         // the rebound: a bead pops up out of the middle and drops back
         let r = u - REBOUND;
-        let hh = 52.0 * r - 0.5 * G * 0.5 * r * r * 2.0;
+        let hh = 52.0 * o.num("rebound") * r - 0.5 * G * 0.5 * r * r * 2.0;
         if r > 0.0 && hh > 0.0 {
             p.line(0.0, -1.0, 0.0, -hh + 1.0, c[5], 1.0);
             p.circle(0.0, -hh, 1.1, c[6], 1.0);
@@ -218,9 +242,9 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
         }
         let v = u - REBOUND - BACK;
         if v >= 0.0 {
-            ring(p, 0.0, 0.0, 1.5 + 9.0 * ease::out_cubic(v / 0.5), SY, 0.9 * (1.0 - v / 0.5), &c, &RingOpts { n: 1.0, half: 1.0, seed: 2.0, hot: v < 0.06, ..RingOpts::DEFAULT });
+            ring(p, 0.0, 0.0, (1.5 + 9.0 * ease::out_cubic(v / 0.5)) * rk, SY, 0.9 * (1.0 - v / 0.5), &c, &RingOpts { n: 1.0, half: 1.0, seed: 2.0, hot: v < 0.06, ..RingOpts::DEFAULT });
         }
-        p.glow(0.0, 0.0, 18.0, c[4], 0.22 * (1.0 - clamp01(u / 0.6)));
+        p.glow(0.0, 0.0, 18.0, c[4], 0.22 * (1.0 - clamp01(u / 0.6)) * gl);
     }
     // the tip and the drop shimmer in the puddle
     p.on(Layer::Back);
@@ -231,6 +255,6 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
         p.px(sh, js::min(4.0, ry), c[5]);
     }
     // the wet light under the tip and in the puddle
-    p.glow(0.0, -h + 2.0, 8.0, c[5], 0.16);
-    p.glow(0.0, 0.0, 26.0, c[3], 0.14);
+    p.glow(0.0, -h + 2.0, 8.0, c[5], 0.16 * gl);
+    p.glow(0.0, 0.0, 26.0, c[3], 0.14 * gl);
 }

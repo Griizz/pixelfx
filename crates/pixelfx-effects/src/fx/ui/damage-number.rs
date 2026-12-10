@@ -12,7 +12,26 @@ pub static EFFECT: Effect = Effect {
         loop_: false,
         fps: 30.0,
         bg: "dark",
-        options: r##"{ "palette": ["#1a0508", "#4a0b12", "#8c1420", "#d42a2e", "#ff5a4a", "#ff9a86", "#ffd8cc", "#ffffff"], "text": "-27", "seed": 2 }"##,
+        options: r##"{
+            "palette": ["#1a0508", "#4a0b12", "#8c1420", "#d42a2e", "#ff5a4a", "#ff9a86", "#ffd8cc", "#ffffff"],
+            "text": "-27",
+            "toss": 175,
+            "drift": 34,
+            "bounce": 0.36,
+            "hold": 0.84,
+            "spikes": 9,
+            "sparks": 9,
+            "seed": 2
+        }"##,
+        controls: &[
+            Control { key: "toss", label: "Toss speed", group: "Number", help: "How hard the number is thrown up.", kind: ControlKind::Num { min: 100.0, max: 220.0, step: 5.0 } },
+            Control { key: "drift", label: "Sideways drift", group: "Number", help: "How fast it drifts to the side.", kind: ControlKind::Num { min: 0.0, max: 45.0, step: 1.0 } },
+            Control { key: "bounce", label: "Bounciness", group: "Number", help: "How much of its speed it keeps on the hop.", kind: ControlKind::Num { min: 0.0, max: 0.6, step: 0.02 } },
+            Control { key: "hold", label: "Hold time", group: "Timing", help: "Seconds before it starts to fade.", kind: ControlKind::Num { min: 0.5, max: 0.84, step: 0.02 } },
+            Control { key: "spikes", label: "Hit spikes", group: "Hit", help: "Spikes of the hit star.", kind: ControlKind::Count { min: 3, max: 14 } },
+            Control { key: "sparks", label: "Hit sparks", group: "Hit", help: "Sparks thrown out by the hit.", kind: ControlKind::Count { min: 1, max: 24 } },
+            Control { key: "palette", label: "Colours", group: "Colour", help: "Number and spark ramp, dark to light.", kind: ControlKind::Palette },
+        ],
         layers: &[Layer::Base, Layer::Front, Layer::Light],
         ..Meta::DEFAULT
     },
@@ -22,7 +41,6 @@ pub static EFFECT: Effect = Effect {
 
 const DUR: f64 = 1.05;
 const LAND: f64 = -8.0;
-const FADE: f64 = 0.84;
 
 // the number is a little body: thrown up and out, it lands, hops once and settles
 struct Body {
@@ -44,6 +62,9 @@ struct DamageNumber {
     spikes: Vec<[f64; 2]>,
     t: f64,
     hit: bool,
+    hold: f64,
+    bounce: f64,
+    sparks: usize,
 }
 
 pub fn create(o: &Opts) -> Box<dyn Sim> {
@@ -52,9 +73,10 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
     let word = spell(&o.text("text"), "big");
     let ps = Particles::new(ParticlesOpts { rng: Some(r.clone()), sparks: Some(vec![c[7], c[6], c[4], c[2]]), ..Default::default() });
     let lights = Lights::new();
-    let n = Body { x: 0.0, y: LAND, vx: 34.0, vy: -175.0, sq: 0.0, hops: 0 };
-    let spikes = (0..9).map(|i| [(i as f64 / 9.0) * TAU + r.range(-0.2, 0.2), r.range(8.0, 14.0)]).collect();
-    Box::new(DamageNumber { c, r, word, ps, lights, n, spikes, t: 0.0, hit: false })
+    let n = Body { x: 0.0, y: LAND, vx: o.num("drift"), vy: -o.num("toss"), sq: 0.0, hops: 0 };
+    let ns = o.num("spikes") as usize;
+    let spikes = (0..ns).map(|i| [(i as f64 / ns as f64) * TAU + r.range(-0.2, 0.2), r.range(8.0, 14.0)]).collect();
+    Box::new(DamageNumber { c, r, word, ps, lights, n, spikes, t: 0.0, hit: false, hold: o.num("hold"), bounce: o.num("bounce"), sparks: o.num("sparks") as usize })
 }
 
 impl Sim for DamageNumber {
@@ -65,7 +87,7 @@ impl Sim for DamageNumber {
             self.hit = true;
             self.lights.add(0.0, -4.0, 30.0, c[5], 0.7, 0.25);
             self.lights.add(0.0, -4.0, 14.0, WHITE, 0.6, 0.08);
-            for i in 0..9 {
+            for i in 0..self.sparks {
                 let an = r.range(-PI * 0.95, -0.05) + (if i % 2 != 0 { PI * 0.08 } else { 0.0 });
                 let sp = r.range(90.0, 200.0);
                 let life = r.range(0.1, 0.25);
@@ -82,7 +104,7 @@ impl Sim for DamageNumber {
                 n.y = LAND;
                 n.sq = 1.0;
                 n.hops += 1;
-                n.vy = if n.hops < 2 { -n.vy * 0.36 } else { 0.0 };
+                n.vy = if n.hops < 2 { -n.vy * self.bounce } else { 0.0 };
                 if n.hops == 1 {
                     for s in [-1.0, 1.0] {
                         let y = LAND + r.range(-2.0, 1.0);
@@ -129,7 +151,7 @@ impl Sim for DamageNumber {
         }
         self.ps.draw(p, None);
         // the number: punches out big and white, springs to size, squashes as it lands, then lifts and fades
-        let out = seg(t, FADE, DUR - 0.04);
+        let out = seg(t, self.hold, DUR - 0.04);
         if out < 1.0 {
             let s = 2.0 + 1.4 * js::exp(-t * 22.0) * js::cos(t * 30.0);
             let (mut sx, mut sy) = (s, s);

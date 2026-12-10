@@ -16,7 +16,15 @@ pub static EFFECT: Effect = Effect {
         fps: 30.0,
         bg: "ground",
         actor: 2,
-        options: r##"{ "seed": 1 }"##,
+        options: r##"{
+            "bolt_palette": ["#120a33", "#2a1b78", "#4630c0", "#5a62f0", "#58a6ff", "#9ed8ff", "#e4f6ff", "#ffffff"],
+            "bolt_sparks": ["#ffffff", "#c8f8ff", "#7ff3ff", "#1ab8e6"],
+            "seed": 1
+        }"##,
+        controls: &[
+            Control { key: "bolt_palette", label: "Bolt colours", group: "Colour", help: "Ramp for the bolt and glow, dark to white.", kind: ControlKind::Palette },
+            Control { key: "bolt_sparks", label: "Spark colours", group: "Colour", help: "Colours of the sparks thrown off the strike.", kind: ControlKind::Palette },
+        ],
         layers: &[Layer::Back, Layer::Base, Layer::Front, Layer::Light],
         ..Meta::DEFAULT
     },
@@ -51,5 +59,6 @@ pub fn act() -> Act {
 }
 
 pub fn create(o: &Opts) -> Box<dyn Sim> {
-    chain(vec![Cue::new(&strike::EFFECT).t(0.0).x(TX)], o)
+    let get = |k: &str| o.get(k).expect("option").clone();
+    chain(vec![Cue::new(&strike::EFFECT).t(0.0).x(TX).opt("palette", get("bolt_palette")).opt("sparks", get("bolt_sparks"))], o)
 }

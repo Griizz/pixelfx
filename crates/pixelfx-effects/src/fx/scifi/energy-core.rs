@@ -2,6 +2,7 @@
 // they land) follows Sprite Fusion's open-source energy orb (https://www.spritefusion.com/pixel-art-vfx/energy),
 // MIT License, Copyright (c) 2026 Hugo Duprez.
 use super::lib_::{since, stroke_arc, Ghosts, GhostsOpts};
+use pixelfx::core::fx::Step;
 use pixelfx::core::js;
 use pixelfx::core::*;
 use std::sync::Arc;
@@ -22,9 +23,31 @@ pub static EFFECT: Effect = Effect {
         options: r##"{
             "palette": ["#1a0516", "#3d0a33", "#701560", "#b0228f", "#f53cd1", "#ff86e6", "#ffd2f6", "#ffffff"],
             "metal": ["#0e0d14", "#1e1c27", "#312e3e", "#4b4759", "#6f6a82", "#9d98b0"],
+            "core": 11,
+            "swell": 1,
+            "bars": 6,
+            "rings": 2,
+            "arcs": 1,
+            "sparks": 5,
+            "motes": 12,
+            "glow": 1,
             "seed": 35
         }"##,
         layers: &[Layer::Back, Layer::Base, Layer::Front, Layer::Light],
+        layers_fn: Some(layers),
+        steps: &[("swell", Step::Num(0.05)), ("arcs", Step::Num(0.05)), ("glow", Step::Num(0.05))],
+        controls: &[
+            Control { key: "core", label: "Core size", group: "Core", help: "How big the plasma core is.", kind: ControlKind::Num { min: 6.0, max: 15.0, step: 1.0 } },
+            Control { key: "swell", label: "Beat swell", group: "Core", help: "How much the core swells on each heartbeat.", kind: ControlKind::Num { min: 0.0, max: 2.5, step: 0.05 } },
+            Control { key: "motes", label: "Beat motes", group: "Core", help: "Motes thrown off the core on each thump.", kind: ControlKind::Count { min: 0, max: 40 } },
+            Control { key: "bars", label: "Cage bars", group: "Cage", help: "Steel bars round the core.", kind: ControlKind::Count { min: 3, max: 12 } },
+            Control { key: "rings", label: "Orbit rings", group: "Cage", help: "Tilted rings orbiting the core.", kind: ControlKind::Count { min: 0, max: 2 } },
+            Control { key: "arcs", label: "Arc rate", group: "Arcs", help: "How often arcs jump from the core to the bars.", kind: ControlKind::Num { min: 0.0, max: 2.0, step: 0.05 } },
+            Control { key: "sparks", label: "Arc sparks", group: "Arcs", help: "Sparks thrown where an arc lands.", kind: ControlKind::Count { min: 0, max: 16 } },
+            Control { key: "glow", label: "Glow", group: "Light", help: "Strength of the glow around the core.", kind: ControlKind::Num { min: 0.0, max: 2.0, step: 0.05 } },
+            Control { key: "palette", label: "Plasma colours", group: "Colour", help: "Ramp of the plasma, dark to white-hot.", kind: ControlKind::Palette },
+            Control { key: "metal", label: "Steel colours", group: "Colour", help: "Ramp of the steel cage and plinth.", kind: ControlKind::Palette },
+        ],
         ..Meta::DEFAULT
     },
     draw: Some(draw),
@@ -33,7 +56,6 @@ pub static EFFECT: Effect = Effect {
 };
 
 const CY: f64 = -36.0;
-const R0: f64 = 11.0;
 const RC: f64 = 24.0;
 const TOPY: f64 = -64.0;
 const BOTY: f64 = -9.0;
@@ -61,10 +83,10 @@ struct Bar {
     x: f64,
     z: f64,
 }
-fn bars() -> Vec<Bar> {
-    (0..6)
+fn bars(n: usize) -> Vec<Bar> {
+    (0..n)
         .map(|i| {
-            let a = (i as f64 / 6.0) * TAU + PI / 6.0;
+            let a = (i as f64 / n as f64) * TAU + PI / n as f64;
             Bar { x: RC * js::sin(a), z: js::cos(a) }
         })
         .collect()
@@ -95,7 +117,8 @@ struct ArcDef {
 fn setup(o: &Opts, c: &[u32]) -> (Vec<ArcDef>, Ghosts) {
     let rn = Rng::new(o.num("seed"));
     let mut g = Ghosts::new(D, GhostsOpts { ground: Some(Arc::new(|_| 0.0)), sparks: Some(vec![WHITE, c[6], c[5], c[4]]), haze: Some(c[5]), box_: Some([-54.0, -98.0, 54.0, 11.0]) });
-    let front: Vec<Bar> = bars().into_iter().filter(|b| b.z > -0.2).collect();
+    let r0 = o.num("core");
+    let front: Vec<Bar> = bars(o.num("bars") as usize).into_iter().filter(|b| b.z > -0.2).collect();
     // arcs: each slot of the loop may fire one or two, more just after a thump
     let mut arcs = Vec::new();
     let mut s = 0.0;
@@ -103,19 +126,19 @@ fn setup(o: &Opts, c: &[u32]) -> (Vec<ArcDef>, Ghosts) {
         let ts = s * SLOT;
         let hot = BEATS.iter().any(|&(b, _, strong)| strong && since(ts, b, D) < 0.16);
         for _ in 0..(if hot { 2 } else { 1 }) {
-            if !hot && !rn.chance(0.4) {
+            if !hot && !rn.chance(0.4 * o.num("arcs")) {
                 continue;
             }
             let bar = rn.pick(&front);
             let ty = rn.range(TOPY + 8.0, BOTY - 6.0);
             let ang = js::atan2(ty - CY, bar.x);
-            let sx = js::cos(ang) * R0;
-            let sy = CY + js::sin(ang) * R0;
+            let sx = js::cos(ang) * r0;
+            let sy = CY + js::sin(ang) * r0;
             let path = bolt(&rn, sx, sy, bar.x - js::sign(bar.x) * 1.5, ty, 0.3, 4.0);
             let count = rn.int(0.0, 1.0);
             let fk = forks(&rn, &path, ForkOpts { count, len: 7.0, jag: 0.35, ..ForkOpts::default() });
             arcs.push(ArcDef { s, path, fk });
-            for _ in 0..5 {
+            for _ in 0..o.num("sparks") as usize {
                 let a = js::atan2(ty - sy, bar.x - sx) + PI + rn.range(-1.2, 1.2);
                 let sp = rn.range(60.0, 170.0);
                 let life = rn.range(0.2, 0.5);
@@ -129,12 +152,12 @@ fn setup(o: &Opts, c: &[u32]) -> (Vec<ArcDef>, Ghosts) {
         if !strong {
             continue;
         }
-        for _ in 0..12 {
+        for _ in 0..o.num("motes") as usize {
             let a = rn.range(0.0, TAU);
             let sp = rn.range(40.0, 110.0);
             let life = rn.range(0.25, 0.5);
             let col = rn.pick(&[WHITE, c[6], c[5]]);
-            g.add(b + 0.02, P::MOTE, js::cos(a) * R0, CY + js::sin(a) * R0, js::cos(a) * sp, js::sin(a) * sp, life, col, 0.7, 0);
+            g.add(b + 0.02, P::MOTE, js::cos(a) * r0, CY + js::sin(a) * r0, js::cos(a) * sp, js::sin(a) * sp, life, col, 0.7, 0);
         }
     }
     (arcs, g)
@@ -324,14 +347,15 @@ pub fn draw_back(p: &mut Painter, t: f64, o: &Opts) {
     let c = fit(&o.ramp("palette"), 8);
     let h = fit(&o.ramp("metal"), 6);
     let pulse = pulse_at(t);
+    let (nb, nr) = (o.num("bars") as usize, o.num("rings") as usize);
     hoop(p, BOTY, RC, &h, &c, false, pulse);
     hoop(p, TOPY, RC, &h, &c, false, pulse);
-    for b in bars() {
+    for b in bars(nb) {
         if b.z < 0.0 {
             bar_draw(p, &b, &c, &h, pulse, true);
         }
     }
-    for rg in &RINGS {
+    for rg in RINGS.iter().take(nr) {
         ring(p, t, rg, &c, false, pulse);
     }
 }
@@ -341,13 +365,14 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
     let (arcs, mut g) = setup(o, &c);
     let h = fit(&o.ramp("metal"), 6);
     let pulse = pulse_at(t);
-    let r = R0 * (1.0 + 0.14 * pulse);
+    let (r0, gl, nb, nr) = (o.num("core"), o.num("glow"), o.num("bars") as usize, o.num("rings") as usize);
+    let r = r0 * (1.0 + 0.14 * o.num("swell") * pulse);
     plinth(p, &c, &h, t, pulse);
     core(p, t, &c, r, pulse, o.num("seed"));
-    for rg in &RINGS {
+    for rg in RINGS.iter().take(nr) {
         ring(p, t, rg, &c, true, pulse);
     }
-    for b in bars() {
+    for b in bars(nb) {
         if b.z >= 0.0 {
             bar_draw(p, &b, &c, &h, pulse, false);
         }
@@ -395,12 +420,21 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
             continue;
         }
         let q = a / 0.45;
-        let rr = R0 + 34.0 * ease::out_cubic(q);
+        let rr = r0 + 34.0 * ease::out_cubic(q);
         p.ring(0.0, CY, rr, js::max(1.0, 3.0 * (1.0 - q)), if q < 0.25 { WHITE } else if q < 0.5 { c[6] } else { c[5] }, 1.1 - q);
-        p.glow_ring(0.0, CY, rr, 6.0, c[4], 0.35 * (1.0 - q));
+        p.glow_ring(0.0, CY, rr, 6.0, c[4], 0.35 * (1.0 - q) * gl);
     }
     g.at(t).draw(p, None);
     // light: the core's heat, its white heart, the steel lit round it
-    p.glow(0.0, CY, 46.0, c[4], 0.2 + 0.3 * pulse);
-    p.glow(0.0, CY, 9.0, WHITE, 0.35 + 0.4 * pulse);
+    p.glow(0.0, CY, 46.0, c[4], (0.2 + 0.3 * pulse) * gl);
+    p.glow(0.0, CY, 9.0, WHITE, (0.35 + 0.4 * pulse) * gl);
+}
+
+// the sparks where arcs land are the only thing drawn on Front
+fn layers(o: &Opts) -> &'static [Layer] {
+    if o.num("sparks") > 0.0 {
+        &[Layer::Back, Layer::Base, Layer::Front, Layer::Light]
+    } else {
+        &[Layer::Back, Layer::Base, Layer::Light]
+    }
 }

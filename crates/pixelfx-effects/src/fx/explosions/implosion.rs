@@ -18,7 +18,16 @@ pub static EFFECT: Effect = Effect {
         loop_: false,
         fps: 30.0,
         bg: "dark",
-        options: r##"{ "palette": ["#0a0614", "#1c1236", "#3a2470", "#6a44c0", "#a080f0", "#d8c8ff", "#ffffff"], "seed": 2 }"##,
+        options: r##"{ "palette": ["#0a0614", "#1c1236", "#3a2470", "#6a44c0", "#a080f0", "#d8c8ff", "#ffffff"], "grit": 70, "streaks": 1, "rings": 4, "void": 64, "sparks": 34, "pop": 1, "seed": 2 }"##,
+        controls: &[
+            Control { key: "void", label: "Void size", group: "Collapse", help: "Radius of the dark sphere that collapses.", kind: ControlKind::Num { min: 30.0, max: 80.0, step: 2.0 } },
+            Control { key: "rings", label: "Ring count", group: "Collapse", help: "Rings pulled in after the void, one after another.", kind: ControlKind::Count { min: 0, max: 6 } },
+            Control { key: "streaks", label: "Streak density", group: "Collapse", help: "How many light streaks rush in.", kind: ControlKind::Num { min: 0.0, max: 3.0, step: 0.1 } },
+            Control { key: "grit", label: "Grit", group: "Collapse", help: "Specks spiralling toward the middle.", kind: ControlKind::Count { min: 0, max: 160 } },
+            Control { key: "pop", label: "Pop size", group: "Pop", help: "Reach of the final flare and rings.", kind: ControlKind::Num { min: 0.4, max: 1.2, step: 0.05 } },
+            Control { key: "sparks", label: "Pop sparks", group: "Pop", help: "Motes and stars thrown out by the pop.", kind: ControlKind::Count { min: 0, max: 80 } },
+            Control { key: "palette", label: "Colours", group: "Colour", help: "Colours from the dark void to the white point.", kind: ControlKind::Palette },
+        ],
         layers: &[Layer::Base, Layer::Front, Layer::Light],
         ..Meta::DEFAULT
     },
@@ -55,7 +64,7 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
     let r = Rng::new(o.num("seed"));
     let ps = Particles::new(ParticlesOpts { rng: Some(r.clone()), sparks: Some(vec![c[6], c[5], c[4], c[3]]), ..Default::default() });
     // grit pulled in: specks that spiral toward the middle, faster and faster
-    let grit = (0..70)
+    let grit = (0..o.num("grit") as i64)
         .map(|_| {
             let t0 = r.range(0.0, 0.4);
             let a = r.range(0.0, TAU);
@@ -71,14 +80,15 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
 }
 
 impl Sim for Implosion {
-    fn update(&mut self, dt: f64, _o: &Opts) {
+    fn update(&mut self, dt: f64, o: &Opts) {
+        let streaks = o.num("streaks");
         self.t += dt;
         let (r, c, t) = (&self.r, &self.c, self.t);
         if t < SUCK - 0.26 {
             // streaks of light rushing in from all round, accelerating, more of them as it goes
             let k = t / SUCK;
             let mut n = 0.0;
-            while n < 1.0 + (k * 4.0).floor() {
+            while n < 1.0 + (k * 4.0 * streaks).floor() {
                 n += 1.0;
                 if !r.chance(0.9) {
                     continue;
@@ -103,7 +113,7 @@ impl Sim for Implosion {
             self.popped = true;
             self.lights.add(0.0, 0.0, 90.0, c[4], 1.0, 0.4);
             self.lights.add(0.0, 0.0, 30.0, WHITE, 0.9, 0.08);
-            for _ in 0..34 {
+            for _ in 0..o.num("sparks") as i64 {
                 let a = r.range(0.0, TAU);
                 let sp = r.range(120.0, 330.0);
                 let kind = if r.chance(0.6) { P::MOTE } else { P::STAR };
@@ -117,19 +127,20 @@ impl Sim for Implosion {
         cull(&mut self.ps, -ORIGIN[0] + 3.0, -ORIGIN[1] + 3.0, SIZE[0] - ORIGIN[0] - 3.0, SIZE[1] - ORIGIN[1] - 3.0);
         self.lights.update(dt);
     }
-    fn draw(&mut self, p: &mut Painter, _t: f64, _o: &Opts) {
+    fn draw(&mut self, p: &mut Painter, _t: f64, o: &Opts) {
+        let (vsize, nrings, pop) = (o.num("void"), o.num("rings") as i64, o.num("pop"));
         let (c, t, void) = (&self.c, self.t, self.void);
         let k = clamp01(t / SUCK);
         if t < STILL {
             // the void: a dark sphere edged with light, collapsing onto the core
-            let vr = 64.0 * (1.0 - ease::in_cubic(k)) + 3.0;
+            let vr = vsize * (1.0 - ease::in_cubic(k)) + 3.0;
             if k < 1.0 {
                 p.disc(0.0, 0.0, vr, void, 0.35 + 0.35 * k);
                 p.ring(0.0, 0.0, vr + 1.0, 1.0, if k < 0.5 { c[3] } else { c[4] }, 0.5 + 0.5 * k);
                 p.glow_ring(0.0, 0.0, vr, 5.0, c[4], 0.18 + 0.3 * k);
             }
             // rings pulled in after it, one after another, brighter as they go
-            for i in 0..4 {
+            for i in 0..nrings {
                 let i = i as f64;
                 let u = (t - i * 0.17) / 0.34;
                 if u <= 0.0 || u >= 1.0 {
@@ -172,7 +183,7 @@ impl Sim for Implosion {
                 p.circle(0.0, 0.0, 6.0 * (1.0 - q / 0.08) + 1.0, WHITE, 1.0);
             }
             if q < 0.35 {
-                let l = (1.0 - q / 0.35) * 34.0 + 3.0;
+                let l = (1.0 - q / 0.35) * 34.0 * pop + 3.0;
                 for &a in &self.rays {
                     let mut d = 0.0;
                     while d <= l {
@@ -189,8 +200,8 @@ impl Sim for Implosion {
                 }
             }
             if q < 1.0 {
-                p.ring(0.0, 0.0, 4.0 + 74.0 * e, js::max(1.0, 2.5 * (1.0 - q)), if q < 0.2 { WHITE } else { c[5] }, 1.15 - q);
-                p.ring(0.0, 0.0, 2.0 + 40.0 * ease::out_cubic(clamp01(q * 1.4)), 1.0, c[4], 1.0 - q);
+                p.ring(0.0, 0.0, 4.0 + 74.0 * pop * e, js::max(1.0, 2.5 * (1.0 - q)), if q < 0.2 { WHITE } else { c[5] }, 1.15 - q);
+                p.ring(0.0, 0.0, 2.0 + 40.0 * pop * ease::out_cubic(clamp01(q * 1.4)), 1.0, c[4], 1.0 - q);
             }
             if q < 0.6 {
                 sparkle(p, 0.0, 0.0, 5.0 * (1.0 - q / 0.6), WHITE, c[5], 0.6);

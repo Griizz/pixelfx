@@ -17,8 +17,22 @@ pub static EFFECT: Effect = Effect {
         fps: 30.0,
         bg: "ground",
         // palette: VOID
-        options: r##"{ "palette": ["#06040b", "#150c26", "#2a1150", "#461a84", "#6f2cc0", "#9d5cec", "#cfa6ff", "#f6eaff"], "seed": 6 }"##,
+        options: r##"{ "palette": ["#06040b", "#150c26", "#2a1150", "#461a84", "#6f2cc0", "#9d5cec", "#cfa6ff", "#f6eaff"], "size": 16, "wave": 1, "charge": 1, "shards": 34, "sparks": 84, "embers": 28, "smoke": 24, "floor_smoke": 12, "flames": 10, "pop_sparks": 26, "dust": 1, "seed": 6 }"##,
         layers: &[Layer::Back, Layer::Base, Layer::Front, Layer::Light],
+        controls: &[
+            Control { key: "size", label: "Sphere size", group: "Blast", help: "Radius of the black sphere.", kind: ControlKind::Num { min: 10.0, max: 22.0, step: 0.5 } },
+            Control { key: "wave", label: "Shockwave reach", group: "Blast", help: "How far the shock rings race out.", kind: ControlKind::Num { min: 0.6, max: 1.1, step: 0.05 } },
+            Control { key: "charge", label: "Charge motes", group: "Blast", help: "How many motes swirl into the core before the blast.", kind: ControlKind::Num { min: 0.0, max: 2.0, step: 0.1 } },
+            Control { key: "shards", label: "Shards", group: "Debris", help: "Shards of the void tumbling out and raining onto the floor.", kind: ControlKind::Count { min: 0, max: 60 } },
+            Control { key: "sparks", label: "Sparks", group: "Debris", help: "Sparks thrown by the blast.", kind: ControlKind::Count { min: 0, max: 180 } },
+            Control { key: "embers", label: "Embers", group: "Debris", help: "Slow embers thrown by the blast.", kind: ControlKind::Count { min: 0, max: 60 } },
+            Control { key: "flames", label: "Flame puffs", group: "Debris", help: "Puffs of violet flame thrown upward.", kind: ControlKind::Count { min: 0, max: 24 } },
+            Control { key: "smoke", label: "Smoke puffs", group: "Smoke", help: "Billows of smoke thrown by the blast.", kind: ControlKind::Count { min: 0, max: 50 } },
+            Control { key: "floor_smoke", label: "Floor smoke", group: "Smoke", help: "Smoke shoved out along the floor.", kind: ControlKind::Count { min: 0, max: 24 } },
+            Control { key: "dust", label: "Floor dust", group: "Smoke", help: "How much dust rolls out under the shock ring.", kind: ControlKind::Num { min: 0.0, max: 2.0, step: 0.1 } },
+            Control { key: "pop_sparks", label: "Collapse sparks", group: "Collapse", help: "Sparks thrown when the sphere collapses.", kind: ControlKind::Count { min: 0, max: 60 } },
+            Control { key: "palette", label: "Palette", group: "Colour", help: "Colours from dark to bright.", kind: ControlKind::Palette },
+        ],
         ..Meta::DEFAULT
     },
     create: Some(create),
@@ -26,7 +40,6 @@ pub static EFFECT: Effect = Effect {
 };
 
 const Y: f64 = -54.0;
-const RS: f64 = 16.0;
 const REL: f64 = 0.52;
 const BURN: f64 = 1.62;
 const POP: f64 = 1.84;
@@ -101,15 +114,15 @@ fn core_r(tt: f64) -> f64 {
         1.0
     }
 }
-fn sphere_r(tt: f64) -> f64 {
+fn sphere_r(tt: f64, rs: f64) -> f64 {
     if tt < REL {
         return 0.0;
     }
     if tt < BURN {
-        return RS * ease::out_back_s(clamp01((tt - REL) / 0.14), 2.4) * (1.0 + 0.06 * smooth(REL + 0.3, BURN, tt) + 0.02 * js::sin(tt * 11.0));
+        return rs * ease::out_back_s(clamp01((tt - REL) / 0.14), 2.4) * (1.0 + 0.06 * smooth(REL + 0.3, BURN, tt) + 0.02 * js::sin(tt * 11.0));
     }
     if tt < POP {
-        return RS * 1.08 * (1.0 - ease::in_quad((tt - BURN) / (POP - BURN)));
+        return rs * 1.08 * (1.0 - ease::in_quad((tt - BURN) / (POP - BURN)));
     }
     0.0
 }
@@ -237,19 +250,21 @@ impl DarkExplosion {
         self.lights.push(Glow { x, y, r, c, k, life, max: life });
     }
 
-    fn release(&mut self) {
+    fn release(&mut self, o: &Opts) {
         let c = self.c.clone();
         let r = self.r.clone();
+        let (rs, wave) = (o.num("size"), o.num("wave"));
         self.light(0.0, Y, 100.0, c[4], 1.25, 0.85);
         self.light(0.0, Y, 86.0, mix(c[6], WHITE, 0.5), 1.3, 0.22);
-        self.rings.push(Ring { r0: RS, r1: 104.0, life: 0.46, max: 0.46, th: 3.6, hot: true, delay: 0.0 });
-        self.rings.push(Ring { r0: RS * 0.8, r1: 62.0, life: 0.3, max: 0.3, th: 1.6, hot: true, delay: 0.02 });
-        self.rings.push(Ring { r0: RS, r1: 124.0, life: 0.62, max: 0.62, th: 1.2, hot: false, delay: 0.07 });
+        self.rings.push(Ring { r0: rs, r1: 104.0 * wave, life: 0.46, max: 0.46, th: 3.6, hot: true, delay: 0.0 });
+        self.rings.push(Ring { r0: rs * 0.8, r1: 62.0 * wave, life: 0.3, max: 0.3, th: 1.6, hot: true, delay: 0.02 });
+        self.rings.push(Ring { r0: rs, r1: 124.0 * wave, life: 0.62, max: 0.62, th: 1.2, hot: false, delay: 0.07 });
         // shards of the void: big slivers tumbling out and raining onto the floor, fine splinters faster
-        for i in 0..34 {
-            let big = i < 20;
+        let n_shards = o.num("shards") as usize;
+        for i in 0..n_shards {
+            let big = i < n_shards * 20 / 34;
             let a = r.range(0.0, TAU);
-            let [x, y] = rim(a, RS * 0.7);
+            let [x, y] = rim(a, rs * 0.7);
             let sp = if big { r.range(80.0, 170.0) } else { r.range(130.0, 220.0) };
             self.bits.add(Bit {
                 kind: B::SHARD,
@@ -268,23 +283,23 @@ impl DarkExplosion {
             });
             self.flags.push((false, false));
         }
-        for _ in 0..84 {
+        for _ in 0..o.num("sparks") as usize {
             let a = r.range(0.0, TAU);
-            let [x, y] = rim(a, RS * 0.8);
+            let [x, y] = rim(a, rs * 0.8);
             let sp = r.range(120.0, 235.0);
             let life = r.range(0.2, 0.7);
             self.ps.spawn(P::SPARK, x, y, js::cos(a) * sp, js::sin(a) * sp - 50.0, life, WHITE, 1.0, 0.0, 0);
         }
-        for _ in 0..28 {
+        for _ in 0..o.num("embers") as usize {
             let a = r.range(0.0, TAU);
-            let [x, y] = rim(a, RS * 0.9);
+            let [x, y] = rim(a, rs * 0.9);
             let sp = r.range(30.0, 130.0);
             let life = r.range(1.3, 2.5);
             self.embers.spawn(P::EMBER, x, y, js::cos(a) * sp, js::sin(a) * sp - 40.0, life, WHITE, 1.0, 0.0, 0);
         }
-        for _ in 0..24 {
+        for _ in 0..o.num("smoke") as usize {
             let a = r.range(0.0, TAU);
-            let [x, y] = rim(a, RS * 0.9);
+            let [x, y] = rim(a, rs * 0.9);
             let sp = r.range(15.0, 70.0);
             let life = r.range(2.0, 2.8);
             let size = r.range(7.0, 12.0);
@@ -292,7 +307,7 @@ impl DarkExplosion {
             self.puffs.spawn(PK::SOOT, x, y, js::cos(a) * sp, js::sin(a) * sp * 0.8 - 14.0, life, size, delay, false);
         }
         // the shock flattens on the floor and shoves smoke out along it
-        for i in 0..12 {
+        for i in 0..o.num("floor_smoke") as usize {
             let s = if i % 2 != 0 { 1.0 } else { -1.0 };
             let x = s * r.range(10.0, 40.0);
             let y = -r.range(2.0, 5.0);
@@ -303,9 +318,9 @@ impl DarkExplosion {
             let delay = r.range(0.08, 0.2);
             self.puffs.spawn(PK::SOOT, x, y, vx, vy, life, size, delay, false);
         }
-        for _ in 0..10 {
+        for _ in 0..o.num("flames") as usize {
             let a = -PI / 2.0 + r.range(-1.6, 1.6);
-            let [x, y] = rim(a, RS);
+            let [x, y] = rim(a, rs);
             let sp = r.range(30.0, 80.0);
             let life = r.range(0.3, 0.6);
             let size = r.range(2.0, 3.6);
@@ -317,13 +332,13 @@ impl DarkExplosion {
         self.puffs.list.retain(|q| q.delay > 0.0);
     }
 
-    fn pop(&mut self) {
+    fn pop(&mut self, o: &Opts) {
         let c = self.c.clone();
         let r = self.r.clone();
         self.light(0.0, Y, 56.0, WHITE, 0.9, 0.18);
         self.light(0.0, Y, 120.0, c[5], 0.8, 0.5);
         self.rings.push(Ring { r0: 2.0, r1: 40.0, life: 0.28, max: 0.28, th: 2.0, hot: true, delay: 0.0 });
-        for _ in 0..26 {
+        for _ in 0..o.num("pop_sparks") as usize {
             let a = r.range(0.0, TAU);
             let sp = r.range(120.0, 250.0);
             let life = r.range(0.2, 0.6);
@@ -373,7 +388,7 @@ impl DarkExplosion {
 }
 
 impl Sim for DarkExplosion {
-    fn update(&mut self, dt: f64, _o: &Opts) {
+    fn update(&mut self, dt: f64, o: &Opts) {
         self.t += dt;
         let t = self.t;
         let c = self.c.clone();
@@ -382,7 +397,7 @@ impl Sim for DarkExplosion {
         // the charge: motes swirl in from all round, streaks shoot straight at the core, darkness gathers
         if t < REL - 0.06 {
             let k = t / REL;
-            self.acc += dt * (90.0 + 150.0 * k);
+            self.acc += dt * (90.0 + 150.0 * k) * o.num("charge");
             while self.acc > 1.0 {
                 let a = r.range(0.0, TAU);
                 let d = r.range(36.0, 84.0);
@@ -415,11 +430,11 @@ impl Sim for DarkExplosion {
         }
         if t >= REL && !self.released {
             self.released = true;
-            self.release();
+            self.release(o);
         }
         // the sphere burns: flame licks off its rim, the odd spark and ember
         if self.released && t < BURN {
-            let sr = sphere_r(t);
+            let sr = sphere_r(t, o.num("size"));
             self.acc += dt * 34.0;
             while self.acc > 1.0 {
                 let a = -PI / 2.0 + r.gauss() * 1.1;
@@ -472,7 +487,7 @@ impl Sim for DarkExplosion {
         }
         if t >= POP && !self.popped {
             self.popped = true;
-            self.pop();
+            self.pop(o);
         }
         // the shock reaches the floor: dust rolls out under the ring
         for ring in &self.rings {
@@ -482,7 +497,7 @@ impl Sim for DarkExplosion {
             let rr = ring.r0 + (ring.r1 - ring.r0) * (1.0 - js::pow(ring.life / ring.max, 3.0));
             let rf = if rr > -Y { (rr * rr - Y * Y).sqrt() } else { 0.0 };
             if rf > 0.0 {
-                self.dust_acc += dt * 60.0;
+                self.dust_acc += dt * 60.0 * o.num("dust");
                 while self.dust_acc > 1.0 {
                     let s = r.sign();
                     let x = s * rf + r.range(-2.0, 2.0);
@@ -566,9 +581,9 @@ impl Sim for DarkExplosion {
         }
     }
 
-    fn draw(&mut self, p: &mut Painter, _t: f64, _o: &Opts) {
+    fn draw(&mut self, p: &mut Painter, _t: f64, o: &Opts) {
         let (c, t, flick) = (&self.c, self.t, self.flick);
-        let sr = sphere_r(t);
+        let sr = sphere_r(t, o.num("size"));
         let k = burning(t);
         let l = star_l(t);
         for ring in &self.rings {

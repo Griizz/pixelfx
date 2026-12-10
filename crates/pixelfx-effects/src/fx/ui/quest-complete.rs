@@ -16,8 +16,24 @@ pub static EFFECT: Effect = Effect {
             "palette": ["#2a1405", "#5c3008", "#9a5a0e", "#d48e18", "#f5b92c", "#ffde5e", "#fff4bc", "#ffffff"],
             "ribbon": ["#1e0608", "#45101a", "#7a1a26", "#ad2632", "#d8433f", "#f27a5e", "#ffb79a"],
             "text": "QUEST COMPLETE",
+            "step": 0.036,
+            "shake": 2,
+            "stamp_stars": 12,
+            "motes": 0.08,
+            "sats": 7,
+            "pop_stars": 8,
             "seed": 8
         }"##,
+        controls: &[
+            Control { key: "step", label: "Typing delay", group: "Text", help: "Seconds between letters as the words type on.", kind: ControlKind::Num { min: 0.02, max: 0.06, step: 0.002 } },
+            Control { key: "shake", label: "Stamp shake", group: "Seal", help: "How hard the seal's stamp shakes the banner.", kind: ControlKind::Num { min: 0.0, max: 5.0, step: 0.5 } },
+            Control { key: "stamp_stars", label: "Stamp stars", group: "Seal", help: "Stars thrown out when the seal stamps.", kind: ControlKind::Count { min: 0, max: 24 } },
+            Control { key: "pop_stars", label: "Exit stars", group: "Seal", help: "Stars thrown out when the seal pops away.", kind: ControlKind::Count { min: 0, max: 16 } },
+            Control { key: "motes", label: "Gold motes", group: "Sparkles", help: "Chance per frame of a mote drifting off the banner.", kind: ControlKind::Num { min: 0.0, max: 0.4, step: 0.02 } },
+            Control { key: "sats", label: "Banner sparkles", group: "Sparkles", help: "Sparkles popping around the banner.", kind: ControlKind::Count { min: 2, max: 9 } },
+            Control { key: "palette", label: "Gold colours", group: "Colour", help: "Text, seal and sparkle ramp, dark to light.", kind: ControlKind::Palette },
+            Control { key: "ribbon", label: "Ribbon colours", group: "Colour", help: "Banner ramp, dark to light.", kind: ControlKind::Palette },
+        ],
         ..Meta::DEFAULT
     },
     create: Some(create),
@@ -29,7 +45,6 @@ const L: f64 = 66.0;
 const BH: f64 = 8.0;
 const OPEN: f64 = 0.32;
 const TYPE: f64 = 0.2;
-const STEP: f64 = 0.036;
 const STAMP: f64 = 0.95;
 const SX: f64 = 64.0;
 const SY: f64 = 4.0;
@@ -185,6 +200,11 @@ struct QuestComplete {
     t: f64,
     stamped: bool,
     popped: bool,
+    step: f64,
+    shake: f64,
+    stamp_stars: usize,
+    motes: f64,
+    pop_stars: usize,
 }
 
 const TS: f64 = 2.0;
@@ -200,17 +220,36 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
     let tw = word.w * TS;
     let tx = -tw / 2.0 - 4.0;
     let glyphs = word.letters.iter().filter(|l| l.g.is_some()).copied().collect();
-    let sats = (0..7)
+    let ns = o.num("sats") as usize;
+    let sats = (0..ns)
         .map(|i| {
             let fi = i as f64;
-            let x = (fi / 6.0 - 0.5) * 140.0 + r.range(-6.0, 6.0);
+            let x = (fi / (ns as f64 - 1.0) - 0.5) * 140.0 + r.range(-6.0, 6.0);
             let y = (if i % 2 != 0 { 1.0 } else { -1.0 }) * r.range(15.0, 22.0);
             let t0 = STAMP + 0.12 + fi * 0.12 + r.range(0.0, 0.04);
             let dur = r.range(0.3, 0.45);
             Sat { x, y, t0, dur, l: r.range(3.0, 6.0) }
         })
         .collect();
-    Box::new(QuestComplete { g, rb, r, seed: o.num("seed"), ps, lights: Lights::new(), glyphs, tx, sats, t: 0.0, stamped: false, popped: false })
+    Box::new(QuestComplete {
+        g,
+        rb,
+        r,
+        seed: o.num("seed"),
+        ps,
+        lights: Lights::new(),
+        glyphs,
+        tx,
+        sats,
+        t: 0.0,
+        stamped: false,
+        popped: false,
+        step: o.num("step"),
+        shake: o.num("shake"),
+        stamp_stars: o.num("stamp_stars") as usize,
+        motes: o.num("motes"),
+        pop_stars: o.num("pop_stars") as usize,
+    })
 }
 
 impl Sim for QuestComplete {
@@ -222,8 +261,8 @@ impl Sim for QuestComplete {
             self.stamped = true;
             self.lights.add(SX, SY, 40.0, g[5], 0.7, 0.35);
             self.lights.add(SX, SY, 18.0, WHITE, 0.7, 0.1);
-            for i in 0..12 {
-                let an = (i as f64 / 12.0) * TAU + r.range(-0.2, 0.2);
+            for i in 0..self.stamp_stars {
+                let an = (i as f64 / self.stamp_stars as f64) * TAU + r.range(-0.2, 0.2);
                 let sp = r.range(40.0, 80.0) * (if js::cos(an) > 0.0 { 0.6 } else { 1.0 });
                 let life = r.range(0.25, 0.45);
                 let col = r.pick(&[g[7], g[6], g[5]]);
@@ -232,7 +271,7 @@ impl Sim for QuestComplete {
             }
         }
         // gold motes drift up off the banner while it holds
-        if t > STAMP && t < POPSEAL && r.chance(0.08) {
+        if t > STAMP && t < POPSEAL && r.chance(self.motes) {
             let x = r.range(-L, L);
             let y = r.range(-BH, BH);
             let vx = r.range(-5.0, 5.0);
@@ -244,7 +283,7 @@ impl Sim for QuestComplete {
         if !self.popped && t >= POPSEAL + 0.05 {
             self.popped = true;
             self.lights.add(SX, SY, 30.0, g[6], 0.6, 0.2);
-            for i in 0..8 {
+            for i in 0..self.pop_stars {
                 let an = r.range(0.0, TAU);
                 let sp = r.range(40.0, 90.0);
                 let life = js::min(r.range(0.25, 0.4), END - t);
@@ -258,7 +297,7 @@ impl Sim for QuestComplete {
 
     fn draw(&mut self, p: &mut Painter, _t: f64, _o: &Opts) {
         let (g, rb, t) = (&self.g, &self.rb, self.t);
-        let [jx, jy] = shake(t, 2.0, STAMP, 0.18, self.seed, 32.0);
+        let [jx, jy] = shake(t, self.shake, STAMP, 0.18, self.seed, 32.0);
         // the ribbon unrolls from the middle, and rolls back up at the end
         let l = L * (if t < ROLL { ease::out_cubic(seg(t, 0.0, OPEN)) } else { 1.0 - ease::in_cubic(seg(t, ROLL, ROLL + 0.26)) });
         let tails = seg(t, OPEN - 0.02, OPEN + 0.12) * (if t < ROLL { 1.0 } else { 0.0 });
@@ -279,7 +318,7 @@ impl Sim for QuestComplete {
         // the words type on, each letter popping in white, clipped by the ribbon as it rolls away
         let mut items = Vec::new();
         for (i, lt) in self.glyphs.iter().enumerate() {
-            let u = t - (TYPE + i as f64 * STEP);
+            let u = t - (TYPE + i as f64 * self.step);
             let x = self.tx + lt.x * TS + jx;
             if u < 0.0 || (x + lt.w).abs() > l - 3.0 {
                 continue;

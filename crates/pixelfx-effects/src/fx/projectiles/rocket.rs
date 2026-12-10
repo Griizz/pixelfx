@@ -1,6 +1,7 @@
 // The spark and fire-ball recipes are adapted from Sprite Fusion's open-source explosion
 // (https://www.spritefusion.com/pixel-art-vfx/explosion), MIT License, Copyright (c) 2026 Hugo Duprez.
 use super::lib_::{beat, cloud, pixel_shape, spark, wake, CloudOpts, CloudPuff, PixelShape};
+use pixelfx::core::fx::Step;
 use pixelfx::core::js;
 use pixelfx::core::*;
 use std::sync::LazyLock;
@@ -22,9 +23,29 @@ pub static EFFECT: Effect = Effect {
             "paint": ["#3a0d14", "#7c1a22", "#bd2f2c", "#ec5a45", "#ff9b7e"],
             "smoke": ["#26222e", "#3d3846", "#5a5463", "#7e7887", "#a7a1ad", "#d0cad2", "#f1ecee"],
             "speed": 120,
+            "flame": 22,
+            "smoke_puffs": 66,
+            "smoke_density": 1.3,
+            "embers": 9,
+            "tongues": 30,
+            "sparks": 30,
             "seed": 5
         }"##,
         layers: &[Layer::Base, Layer::Front, Layer::Light],
+        steps: &[("smoke_density", Step::Num(0.1))],
+        controls: &[
+            Control { key: "speed", label: "Speed", group: "Rocket", help: "Flight speed; smoke and sparks are left further behind when it is fast.", kind: ControlKind::Num { min: 40.0, max: 300.0, step: 10.0 } },
+            Control { key: "metal", label: "Body colours", group: "Rocket", help: "Steel ramp of the body and fins.", kind: ControlKind::Palette },
+            Control { key: "paint", label: "Paint colours", group: "Rocket", help: "Ramp of the painted nose and band.", kind: ControlKind::Palette },
+            Control { key: "flame", label: "Flame length", group: "Jet", help: "Mean length of the jet in pixels.", kind: ControlKind::Num { min: 10.0, max: 34.0, step: 1.0 } },
+            Control { key: "tongues", label: "Flame tongues", group: "Jet", help: "Tongues of flame torn off the jet's tip.", kind: ControlKind::Count { min: 0, max: 60 } },
+            Control { key: "sparks", label: "Sparks", group: "Jet", help: "Sparks shed behind, streaking back and dropping.", kind: ControlKind::Count { min: 0, max: 60 } },
+            Control { key: "embers", label: "Embers", group: "Jet", help: "Embers carried off in the smoke.", kind: ControlKind::Count { min: 0, max: 24 } },
+            Control { key: "smoke_puffs", label: "Smoke puffs", group: "Smoke", help: "Puffs in the billowing trail.", kind: ControlKind::Count { min: 0, max: 120 } },
+            Control { key: "smoke_density", label: "Smoke density", group: "Smoke", help: "How thick and opaque the trail is.", kind: ControlKind::Num { min: 0.4, max: 2.2, step: 0.1 } },
+            Control { key: "smoke", label: "Smoke colours", group: "Smoke", help: "Ramp of the smoke.", kind: ControlKind::Palette },
+            Control { key: "palette", label: "Fire colours", group: "Colour", help: "Ramp of the flame and sparks, dark to bright.", kind: ControlKind::Palette },
+        ],
         ..Meta::DEFAULT
     },
     draw: Some(draw),
@@ -34,7 +55,6 @@ pub static EFFECT: Effect = Effect {
 const D: f64 = 1.2;
 const ORIGIN_X: f64 = 252.0;
 const NOZZLE: f64 = -14.0; // the bell's exit: the jet starts here
-const J0: f64 = 22.0; // the jet's mean length
 
 // y -3..3 → the body, seam and paint characters
 fn body(y: f64) -> char {
@@ -158,18 +178,19 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
     let sm = fit(&o.ramp("smoke"), 7);
     let s = o.num("seed");
     let v = o.num("speed");
+    let j0 = o.num("flame");
     let fr = (t * 30.0 + 1e-6).floor();
     let by = bob(t);
-    let j = J0 * (0.84 + 0.32 * rand!(fr, s, 1));
+    let j = j0 * (0.84 + 0.32 * rand!(fr, s, 1));
     let wob = 0.92 + 0.16 * rand!(fr, s, 2);
-    let fl = j / J0;
+    let fl = j / j0;
     let left = -ORIGIN_X + 2.0;
     let sp = [f[7], f[6], f[4], f[3]];
 
     // smoke: puffs leave the tail of the flame, stream back, swell and rise, lit by the fire while young
     let mut list = Vec::new();
-    beat(t, D, 66, s + 1.0, |r: &Rng| r.range(1.1, 1.45), |age, life, r, _| {
-        let x0 = NOZZLE - J0 * r.range(0.62, 0.8);
+    beat(t, D, o.num("smoke_puffs") as usize, s + 1.0, |r: &Rng| r.range(1.1, 1.45), |age, life, r, _| {
+        let x0 = NOZZLE - j0 * r.range(0.62, 0.8);
         let y0 = bob(t - age) + r.range(-1.0, 1.0);
         let vx = -r.range(75.0, 105.0);
         let vy = r.range(-20.0, 20.0);
@@ -187,16 +208,16 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
         list.push(CloudPuff { x, y: y - rise + sway, r: rad, a, b, w });
     });
     let wr = [mix(f[0], sm[0], 0.5), mix(f[1], sm[1], 0.45), mix(f[2], sm[2], 0.35), f[3], f[4], f[6], f[7]];
-    cloud(p, &list, &sm, &wr, CloudOpts { dens: 1.3, lit: 1.5, ..Default::default() });
+    cloud(p, &list, &sm, &wr, CloudOpts { dens: o.num("smoke_density"), lit: 1.5, ..Default::default() });
     // the smoke right behind the flame glows from inside
-    p.glow(NOZZLE - J0 - 6.0, by, 26.0, f[4], 0.24 * fl);
+    p.glow(NOZZLE - j0 - 6.0, by, 26.0, f[4], 0.24 * fl);
 
     // embers carried off in the smoke, cooling and winking out
-    beat(t, D, 9, s + 4.0, |r: &Rng| r.range(0.6, 1.1), |age, life, r, _| {
+    beat(t, D, o.num("embers") as usize, s + 4.0, |r: &Rng| r.range(0.6, 1.1), |age, life, r, _| {
         let k = 1.0 - age / life;
         let vx = -r.range(40.0, 120.0);
         let vy = r.range(-40.0, 30.0);
-        let [x, y, _, _] = wake(NOZZLE - J0 * 0.6, bob(t - age), vx, vy, age, v, 2.5, -8.0);
+        let [x, y, _, _] = wake(NOZZLE - j0 * 0.6, bob(t - age), vx, vy, age, v, 2.5, -8.0);
         if x < left + 2.0 || (k < 0.3 && rand!(fr, r.int(0.0, 999.0)) < 0.5) {
             return;
         }
@@ -206,9 +227,9 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
     });
 
     // tongues of flame torn off the tip of the jet, cooling and shrinking as they fall behind
-    beat(t, D, 30, s + 3.0, |r: &Rng| r.range(0.08, 0.16), |age, life, r, _| {
+    beat(t, D, o.num("tongues") as usize, s + 3.0, |r: &Rng| r.range(0.08, 0.16), |age, life, r, _| {
         let k = age / life;
-        let x0 = NOZZLE - J0 * r.range(0.6, 0.9);
+        let x0 = NOZZLE - j0 * r.range(0.6, 0.9);
         let y0 = bob(t - age) + r.range(-1.5, 1.5);
         let vx = -r.range(10.0, 50.0);
         let vy = r.range(-12.0, 12.0);
@@ -221,8 +242,8 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
     });
 
     // sparks shed behind, streaking back and dropping
-    beat(t, D, 30, s + 2.0, |r: &Rng| r.range(0.18, 0.45), |age, life, r, _| {
-        let x0 = NOZZLE - r.range(2.0, J0 * 0.7);
+    beat(t, D, o.num("sparks") as usize, s + 2.0, |r: &Rng| r.range(0.18, 0.45), |age, life, r, _| {
+        let x0 = NOZZLE - r.range(2.0, j0 * 0.7);
         let y0 = bob(t - age) + r.range(-1.5, 1.5);
         let vx = -r.range(20.0, 190.0);
         let vy = r.range(-80.0, 50.0);
@@ -232,7 +253,7 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
         }
     });
     beat(t, D, 8, s + 6.0, |r: &Rng| r.range(0.5, 0.8), |age, life, r, _| {
-        let x0 = NOZZLE - r.range(4.0, J0 * 0.8);
+        let x0 = NOZZLE - r.range(4.0, j0 * 0.8);
         let y0 = bob(t - age) + r.range(-1.0, 1.0);
         let vx = -r.range(10.0, 80.0);
         let vy = r.range(-60.0, 10.0);

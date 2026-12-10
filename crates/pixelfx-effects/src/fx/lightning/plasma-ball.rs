@@ -14,7 +14,17 @@ pub static EFFECT: Effect = Effect {
         loop_: true,
         fps: 30.0,
         bg: "ground",
-        options: r##"{ "palette": ["#1a0828", "#3b0f5e", "#6a1d9c", "#a03ad6", "#d46cf2", "#f2a8ff", "#ffe2ff", "#ffffff"], "tendrils": 9, "seed": 6 }"##,
+        options: r##"{ "palette": ["#1a0828", "#3b0f5e", "#6a1d9c", "#a03ad6", "#d46cf2", "#f2a8ff", "#ffe2ff", "#ffffff"], "tendrils": 9, "core": 3.6, "wobble": 1, "hot": 0.2, "glow": 1, "beats": 6, "depth": 0.15, "seed": 6 }"##,
+        controls: &[
+            Control { key: "tendrils", label: "Tendrils", group: "Tendrils", help: "Plasma filaments reaching from the core to the glass.", kind: ControlKind::Count { min: 3, max: 14 } },
+            Control { key: "wobble", label: "Wobble", group: "Tendrils", help: "How far the filaments wander off a straight line.", kind: ControlKind::Num { min: 0.2, max: 2.0, step: 0.1 } },
+            Control { key: "hot", label: "Hot filaments", group: "Tendrils", help: "Share of filaments that flare white-hot.", kind: ControlKind::Num { min: 0.0, max: 1.0, step: 0.05 } },
+            Control { key: "core", label: "Core size", group: "Core", help: "Radius of the glowing core.", kind: ControlKind::Num { min: 2.0, max: 6.0, step: 0.1 } },
+            Control { key: "glow", label: "Glow", group: "Core", help: "Strength of the glow round the core, glass and floor.", kind: ControlKind::Num { min: 0.0, max: 2.0, step: 0.1 } },
+            Control { key: "beats", label: "Pulse beats", group: "Pulse", help: "Pulses of the glow per loop.", kind: ControlKind::Count { min: 1, max: 12 } },
+            Control { key: "depth", label: "Pulse depth", group: "Pulse", help: "How strongly the glow pulses.", kind: ControlKind::Num { min: 0.0, max: 0.3, step: 0.01 } },
+            Control { key: "palette", label: "Palette", group: "Colour", help: "Colours from dark to bright.", kind: ControlKind::Palette },
+        ],
         ..Meta::DEFAULT
     },
     draw: Some(draw),
@@ -129,7 +139,7 @@ struct Line {
 }
 
 #[allow(clippy::too_many_arguments)]
-fn draw_tendril(p: &mut Painter, c: &[u32], seed: f64, f: f64, q: &Tendril, i: usize, bright: bool) {
+fn draw_tendril(p: &mut Painter, c: &[u32], seed: f64, f: f64, q: &Tendril, i: usize, bright: bool, wob: f64, hot_p: f64) {
     let fi = i as f64;
     let sx = GX + js::cos(q.a) * 4.5;
     let sy = GY + js::sin(q.a) * 4.5;
@@ -144,7 +154,7 @@ fn draw_tendril(p: &mut Painter, c: &[u32], seed: f64, f: f64, q: &Tendril, i: u
     let mut j = 0.0;
     while j <= m {
         let u = j / m;
-        let w = 3.2 * q.w1 * js::sin(PI * u) + 1.6 * q.w2 * js::sin(TAU * u + fi);
+        let w = 3.2 * wob * q.w1 * js::sin(PI * u) + 1.6 * wob * q.w2 * js::sin(TAU * u + fi);
         let jit = if j != 0.0 && j < m { r.range(-0.7, 0.7) } else { 0.0 };
         pts.push([sx + dx * u + nx * (w + jit), sy + dy * u + ny * (w + jit)]);
         j += 1.0;
@@ -159,7 +169,7 @@ fn draw_tendril(p: &mut Painter, c: &[u32], seed: f64, f: f64, q: &Tendril, i: u
         let my = by + js::sin(a) * l * 0.5 + r.range(-0.6, 0.6);
         paths.push(Line { pts: vec![[bx, by], [mx, my], [bx + js::cos(a) * l, by + js::sin(a) * l]], w: 0.5 });
     }
-    let hot = r.next() < 0.2;
+    let hot = r.next() < hot_p;
     for q2 in &paths {
         for j in 0..q2.pts.len() - 1 {
             let [ax, ay] = q2.pts[j];
@@ -209,11 +219,12 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
     let f = (t * FPS + 1e-6).floor() % N;
     let ph = f / N;
     let n = o.num("tendrils");
+    let (core, wob, hot_p, glow, beats, depth) = (o.num("core"), o.num("wobble"), o.num("hot"), o.num("glow"), o.num("beats"), o.num("depth"));
     let r = rng!(seed, 3, f);
-    let pulse = 0.85 + 0.15 * js::sin(ph * TAU * 6.0) + 0.1 * (r.next() - 0.5);
+    let pulse = 0.85 + depth * js::sin(ph * TAU * beats) + 0.1 * (r.next() - 0.5);
     let ts: Vec<Tendril> = (0..n as usize).map(|i| tendril(i as f64, n, ph, seed)).collect();
     // light the floor and the stand, then the stand
-    p.glow(0.0, -6.0, 52.0, c[3], 0.22 * pulse);
+    p.glow(0.0, -6.0, 52.0, c[3], 0.22 * pulse * glow);
     pedestal(p, &c, &base, pulse);
     // the glass: a faint tint over what's behind (JS shade whose callback blends and returns nothing)
     p.each(GX - RG, GY - RG, GX + RG, GY + RG, |p, x, y, _, _| {
@@ -222,23 +233,23 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
             p.blend(x, y, if d > RG - 4.0 { c[1] } else { c[0] }, 0.22 + 0.4 * js::pow(d / RG, 4.0));
         }
     });
-    p.glow(GX, GY, RG + 14.0, c[3], 0.32 * pulse);
+    p.glow(GX, GY, RG + 14.0, c[3], 0.32 * pulse * glow);
     p.glow_ring(GX, GY, RG - 1.0, 5.0, c[3], 0.22 * pulse);
     for (i, q) in ts.iter().enumerate() {
         if !q.front {
-            draw_tendril(p, &c, seed, f, q, i, false);
+            draw_tendril(p, &c, seed, f, q, i, false, wob, hot_p);
         }
     }
     // the core
-    let cr = 3.6 + 0.5 * pulse;
+    let cr = core + 0.5 * pulse;
     p.circle(GX, GY, cr + 1.3, c[3], 1.0);
     p.circle(GX, GY, cr, c[5], 1.0);
     p.circle(GX - 0.6, GY - 0.6, cr * 0.55, c[6], 1.0);
     p.circle(GX - 0.8, GY - 0.8, cr * 0.25, WHITE, 1.0);
-    p.glow(GX, GY, 16.0, c[5], 0.65 * pulse);
+    p.glow(GX, GY, 16.0, c[5], 0.65 * pulse * glow);
     for (i, q) in ts.iter().enumerate() {
         if q.front {
-            draw_tendril(p, &c, seed, f, q, i, true);
+            draw_tendril(p, &c, seed, f, q, i, true, wob, hot_p);
         }
     }
     // the glass shell

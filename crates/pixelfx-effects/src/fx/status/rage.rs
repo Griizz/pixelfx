@@ -23,8 +23,27 @@ pub static EFFECT: Effect = Effect {
             "palette": ["#1a0208", "#4a0612", "#8a0c1c", "#c81828", "#ff3040", "#ff7a7a", "#ffc8c8", "#ffffff"],
             "heat": ["#5a0a0a", "#c8281a", "#ff7a2a", "#ffd27a"],
             "steam": "#f2e8ee",
+            "jets_big": 7,
+            "jets_small": 4,
+            "lines_big": 8,
+            "lines_small": 6,
+            "embers": 10,
+            "grit": 12,
+            "shimmer": 9,
             "seed": 6
         }"##,
+        controls: &[
+            Control { key: "jets_big", label: "Steam, first beat", group: "Steam", help: "Steam puffs jetting off each side of the head after the big beat.", kind: ControlKind::Count { min: 0, max: 14 } },
+            Control { key: "jets_small", label: "Steam, second beat", group: "Steam", help: "Steam puffs jetting off each side of the head after the small beat.", kind: ControlKind::Count { min: 0, max: 14 } },
+            Control { key: "lines_big", label: "Stress lines, first beat", group: "Stress lines", help: "Jagged lines flashing round the head on the big beat.", kind: ControlKind::Count { min: 0, max: 14 } },
+            Control { key: "lines_small", label: "Stress lines, second beat", group: "Stress lines", help: "Jagged lines flashing round the head on the small beat.", kind: ControlKind::Count { min: 0, max: 14 } },
+            Control { key: "embers", label: "Floor embers", group: "Floor", help: "Embers spat up out of the floor cracks on each stamp.", kind: ControlKind::Count { min: 0, max: 20 } },
+            Control { key: "grit", label: "Floor grit", group: "Floor", help: "Grit hopping on each stamp.", kind: ControlKind::Count { min: 0, max: 24 } },
+            Control { key: "shimmer", label: "Heat shimmer", group: "Floor", help: "Streaks of dark-red heat rising round the body.", kind: ControlKind::Count { min: 0, max: 18 } },
+            Control { key: "palette", label: "Rage colours", group: "Colour", help: "Red ramp, dark to light.", kind: ControlKind::Palette },
+            Control { key: "heat", label: "Heat colours", group: "Colour", help: "Cracks and ember ramp, dark to light.", kind: ControlKind::Palette },
+            Control { key: "steam", label: "Steam colour", group: "Colour", help: "Colour of the steam.", kind: ControlKind::Color },
+        ],
         layers: &[Layer::Back, Layer::Base, Layer::Front, Layer::Light],
         ..Meta::DEFAULT
     },
@@ -124,7 +143,7 @@ pub fn draw_back(p: &mut Painter, t: f64, o: &Opts) {
     let seed = o.num("seed");
     // dark-red heat shimmering up round the body
     p.on(Layer::Front);
-    cycle(t, D, 9, seed + 2.0, |r: &Rng| r.range(0.7, 1.1), |age, life, r, _| {
+    cycle(t, D, o.num("shimmer") as usize, seed + 2.0, |r: &Rng| r.range(0.7, 1.1), |age, life, r, _| {
         let u = age / life;
         let x0 = r.range(-16.0, 16.0);
         let y0 = a.y + r.range(10.0, 40.0);
@@ -233,7 +252,7 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
     p.glow(mx, my, 8.0, c[4], 0.25 + 0.4 * b);
     // steam jetting off the head in short bursts after each beat
     p.on(Layer::Front);
-    for (at, n, power) in [(LUB + 0.04, 7, 1.0), (DUB + 0.04, 4, 0.75)] {
+    for (at, n, power) in [(LUB + 0.04, o.num("jets_big") as usize, 1.0), (DUB + 0.04, o.num("jets_small") as usize, 0.75)] {
         for side in [-1.0, 1.0] {
             for i in 0..n {
                 let fi = i as f64;
@@ -259,7 +278,7 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
     }
     // jagged stress lines flashing out round the head on the beat
     p.on(Layer::Base);
-    for (at, n, len) in [(LUB, 8, 7.0), (DUB, 6, 5.0)] {
+    for (at, n, len) in [(LUB, o.num("lines_big") as usize, 7.0), (DUB, o.num("lines_small") as usize, 5.0)] {
         let age = since(t, at);
         if age > 0.2 {
             continue;
@@ -285,7 +304,7 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
     }
     // the stamp: embers spat up out of the cracks, grit hopping
     let st = since(t, LUB);
-    for i in 0..10 {
+    for i in 0..o.num("embers") as usize {
         let life = 0.5 + 0.5 * rand!(i, 11);
         let age = st - 0.02 * rand!(i, 12);
         if age < 0.0 || age > life {
@@ -295,7 +314,7 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
         let y = -1.0 + travel(-(40.0 + 50.0 * rand!(i, 14)), -20.0, 1.6, age);
         ember(p, x, y, age / life, &[hh[3], hh[2], hh[1]], age + i as f64, 1.0);
     }
-    for i in 0..12 {
+    for i in 0..o.num("grit") as usize {
         let vx = (rand!(i, 21) - 0.5) * 90.0;
         let vy = -(40.0 + 70.0 * rand!(i, 22));
         let tt = st;

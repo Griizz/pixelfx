@@ -17,8 +17,26 @@ pub static EFFECT: Effect = Effect {
         options: r##"{
             "palette": ["#3d0a33", "#701560", "#b0228f", "#f53cd1", "#ff86e6", "#ffd2f6", "#ffffff"],
             "core": ["#4a2c08", "#86520c", "#c48412", "#f0b424", "#ffe066", "#fff6c4", "#ffffff"],
+            "stars": 66,
+            "coreStars": 26,
+            "speed": 1,
+            "droop": 88,
+            "trail": 0.34,
+            "glitter": 1,
+            "pops": 2,
             "seed": 9
         }"##,
+        controls: &[
+            Control { key: "stars", label: "Star count", group: "Burst", help: "Trailing stars in the main shell.", kind: ControlKind::Count { min: 10, max: 140 } },
+            Control { key: "speed", label: "Burst speed", group: "Burst", help: "How fast, and so how wide, the shell flies out.", kind: ControlKind::Num { min: 0.5, max: 1.2, step: 0.05 } },
+            Control { key: "coreStars", label: "Core stars", group: "Burst", help: "Gold stars in the small inner core.", kind: ControlKind::Count { min: 0, max: 60 } },
+            Control { key: "droop", label: "Droop", group: "Trails", help: "How hard gravity pulls the stars down.", kind: ControlKind::Num { min: 0.0, max: 130.0, step: 2.0 } },
+            Control { key: "trail", label: "Trail length", group: "Trails", help: "How long each star's streak lingers.", kind: ControlKind::Num { min: 0.1, max: 0.6, step: 0.02 } },
+            Control { key: "glitter", label: "Glitter", group: "Trails", help: "How much glitter the stars shed.", kind: ControlKind::Num { min: 0.0, max: 2.5, step: 0.1 } },
+            Control { key: "pops", label: "Crackle pops", group: "Burst", help: "White pops as each star burns out.", kind: ControlKind::Count { min: 0, max: 6 } },
+            Control { key: "palette", label: "Star palette", group: "Colour", help: "Colours of the main shell, dark to bright.", kind: ControlKind::Palette },
+            Control { key: "core", label: "Core palette", group: "Colour", help: "Colours of the core stars, dark to bright.", kind: ControlKind::Palette },
+        ],
         layers: &[Layer::Base, Layer::Front, Layer::Light],
         ..Meta::DEFAULT
     },
@@ -29,8 +47,7 @@ pub static EFFECT: Effect = Effect {
 const RISE: f64 = 0.42;
 const Y0: f64 = 72.0;
 const DRAG: f64 = 2.6;
-const G: f64 = 88.0;
-const TRAIL: f64 = 0.34;
+
 const TURN: f64 = 0.22;
 
 struct Star {
@@ -95,7 +112,8 @@ impl Burst {
 }
 
 impl Sim for Burst {
-    fn update(&mut self, dt: f64, _o: &Opts) {
+    fn update(&mut self, dt: f64, o: &Opts) {
+        let (g, trail, glitter, pops) = (o.num("droop"), o.num("trail"), o.num("glitter"), o.num("pops") as i64);
         self.t += dt;
         let t = self.t;
         // the shell climbs, slowing, shedding a fizz of gold sparks
@@ -122,8 +140,8 @@ impl Sim for Burst {
             self.burst = true;
             self.lights.add(0.0, 0.0, 110.0, self.c[4], 0.6, 1.5);
             self.lights.add(0.0, 0.0, 30.0, WHITE, 0.5, 0.07);
-            self.shell(66, 236.0, false, [1.35, 1.9]);
-            self.shell(26, 120.0, true, [1.0, 1.4]);
+            self.shell(o.num("stars") as usize, 236.0 * o.num("speed"), false, [1.35, 1.9]);
+            self.shell(o.num("coreStars") as usize, 120.0, true, [1.0, 1.4]);
             let r = &self.r;
             // the burst charge's smoke, drifting where the shell broke
             for _ in 0..7 {
@@ -153,7 +171,7 @@ impl Sim for Burst {
             if k >= 1.0 {
                 // the star crackles out in a few white pops
                 let ramp = if s.core { kk } else { c };
-                for _ in 0..2 + if s.big { 1 } else { 0 } {
+                for _ in 0..pops + if s.big { 1 } else { 0 } {
                     let x = s.x + r.range(-3.0, 3.0);
                     let y = s.y + r.range(-3.0, 3.0);
                     let t0 = t + r.range(0.0, 0.18);
@@ -165,15 +183,15 @@ impl Sim for Burst {
                 continue;
             }
             s.vx -= s.vx * DRAG * dt;
-            s.vy -= s.vy * DRAG * dt - G * dt;
+            s.vy -= s.vy * DRAG * dt - g * dt;
             s.x += s.vx * dt;
             s.y += s.vy * dt;
             s.pts.push([s.x, s.y, t]);
-            while s.pts.len() > 1 && t - s.pts[0][2] > TRAIL {
+            while s.pts.len() > 1 && t - s.pts[0][2] > trail {
                 s.pts.remove(0);
             }
             // glitter shed along the way: specks that hang, twinkle and fall
-            s.acc += dt * (if k < 0.25 { 4.0 } else { 11.0 });
+            s.acc += dt * (if k < 0.25 { 4.0 } else { 11.0 }) * glitter;
             while s.acc > 1.0 {
                 let vx = s.vx * 0.15 + r.range(-6.0, 6.0);
                 let vy = s.vy * 0.15 + r.range(0.0, 10.0);
@@ -200,7 +218,8 @@ impl Sim for Burst {
     fn draw_back(&mut self, p: &mut Painter, _t: f64, _o: &Opts) {
         self.ps.draw(p, Some(Pass::Back));
     }
-    fn draw(&mut self, p: &mut Painter, _t: f64, _o: &Opts) {
+    fn draw(&mut self, p: &mut Painter, _t: f64, o: &Opts) {
+        let trail = o.num("trail");
         let (c, kk, t) = (&self.c, &self.k, self.t);
         if t < RISE {
             // the shell: a hot dot with a short tail
@@ -220,7 +239,7 @@ impl Sim for Burst {
                 let ju = j as usize;
                 let [x1, y1, t1] = s.pts[ju];
                 let [x0, y0, _] = s.pts[ju - 1];
-                let u = (t - t1) / TRAIL;
+                let u = (t - t1) / trail;
                 if u >= 1.0 {
                     break;
                 }

@@ -18,8 +18,18 @@ pub static EFFECT: Effect = Effect {
         loop_: true,
         fps: 30.0,
         bg: "dark",
-        options: r##"{ "palette": ["#151a3d", "#212f6b", "#2c58aa", "#3a8bd8", "#62c8f4", "#a6ecff", "#dcfbff", "#ffffff"], "length": 40, "seed": 13 }"##,
+        options: r##"{ "palette": ["#151a3d", "#212f6b", "#2c58aa", "#3a8bd8", "#62c8f4", "#a6ecff", "#dcfbff", "#ffffff"], "length": 40, "wake_width": 4.5, "puffs": 14, "flecks": 9, "streaks": 12, "rings": 3, "pulses": 2, "seed": 13 }"##,
         layers: &[Layer::Base, Layer::Front, Layer::Light],
+        controls: &[
+            Control { key: "length", label: "Lance length", group: "Lance", help: "Length of the ice spear.", kind: ControlKind::Num { min: 20.0, max: 46.0, step: 1.0 } },
+            Control { key: "pulses", label: "Light pulses", group: "Lance", help: "Pulses of light running through the core each loop.", kind: ControlKind::Count { min: 1, max: 4 } },
+            Control { key: "wake_width", label: "Wake width", group: "Wake", help: "How wide the frosty wake behind the lance is.", kind: ControlKind::Num { min: 2.0, max: 8.0, step: 0.25 } },
+            Control { key: "puffs", label: "Frost puffs", group: "Wake", help: "Frost peeling off into the wake.", kind: ControlKind::Count { min: 0, max: 30 } },
+            Control { key: "streaks", label: "Air streaks", group: "Wake", help: "Streaks of cold air rushing past.", kind: ControlKind::Count { min: 0, max: 30 } },
+            Control { key: "rings", label: "Cold rings", group: "Wake", help: "Rings of cold air shearing off the tip.", kind: ControlKind::Count { min: 0, max: 5 } },
+            Control { key: "flecks", label: "Crystal flecks", group: "Wake", help: "Crystals shed behind the lance.", kind: ControlKind::Count { min: 0, max: 20 } },
+            Control { key: "palette", label: "Palette", group: "Colour", help: "Colours from dark to bright.", kind: ControlKind::Palette },
+        ],
         ..Meta::DEFAULT
     },
     draw: Some(draw),
@@ -72,11 +82,12 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
     let c = fit(&o.ramp("palette"), 8);
     let s = o.num("seed");
     let l = o.num("length");
+    let wake = o.num("wake_width");
     let ph = t / D;
     p.on(Layer::Front);
     p.each(-l - 100.0, -12.0, -l + 4.0, 12.0, |p, x, y, sx, sy| {
         let u = (-l + 4.0 - x) / 104.0;
-        let w = 4.5 * js::pow(1.0 - u, 0.7) + 0.5 + 1.5 * js::sin(u * 9.0 - ph * TAU * 2.0) * u;
+        let w = wake * js::pow(1.0 - u, 0.7) + 0.5 + 1.5 * js::sin(u * 9.0 - ph * TAU * 2.0) * u;
         let v = y.abs() / w;
         if v >= 1.0 {
             return;
@@ -91,7 +102,7 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
         }
     });
     p.glow_line(-l - 60.0, 0.0, 0.0, 0.0, 14.0, c[4], 0.22);
-    cycle(t, D, 14, s, |g: &Rng| g.range(0.35, 0.55), |age, life, r, _| {
+    cycle(t, D, o.num("puffs") as usize, s, |g: &Rng| g.range(0.35, 0.55), |age, life, r, _| {
         let x0 = r.range(-l + 2.0, -8.0);
         let y0 = r.range(-2.5, 2.5);
         let vx = -r.range(150.0, 230.0);
@@ -104,7 +115,7 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
         p.glow(x, y, rad * 1.6, c[4], 0.1 * (1.0 - k));
     });
     p.on(Layer::Base);
-    cycle(t, D, 9, s + 1.0, |g: &Rng| g.range(0.4, 0.6), |age, life, r, _| {
+    cycle(t, D, o.num("flecks") as usize, s + 1.0, |g: &Rng| g.range(0.4, 0.6), |age, life, r, _| {
         let x0 = r.range(-l, -6.0);
         let y0 = r.range(-3.0, 3.0);
         let vx = -r.range(170.0, 260.0);
@@ -127,15 +138,16 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
             p.glow(x, y, 6.0, c[5], 0.45);
         }
     });
-    cycle(t, D, 12, s + 2.0, |g: &Rng| g.range(0.16, 0.26), |age, life, r, _| {
+    cycle(t, D, o.num("streaks") as usize, s + 2.0, |g: &Rng| g.range(0.16, 0.26), |age, life, r, _| {
         let y = r.sign() * r.range(4.0, 13.0);
         let x = r.range(-20.0, 0.0) - age * r.range(280.0, 380.0);
         let ll = r.range(6.0, 16.0);
         let k = age / life;
         p.line(x, y, x + ll, y, |u: f64| if u > 0.7 { c[6] } else { c[4] }, |u: f64| u * (1.0 - k) * 1.4);
     });
-    for i in 0..3 {
-        let q = (ph * 3.0 + i as f64 / 3.0) % 1.0;
+    let nr = o.num("rings") as usize;
+    for i in 0..nr {
+        let q = (ph * 3.0 + i as f64 / nr as f64) % 1.0;
         let x = -4.0 - q * (l + 20.0);
         let ry = 4.5 + q * 8.0;
         let rx = 1.2 + q * 2.6;
@@ -156,7 +168,7 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
     for [dy, ll, w] in [[-1.0, 10.0, 4.0], [1.0, 9.0, 4.0], [-0.2, 6.0, 3.0]] {
         blade(p, -l + 3.0, dy * 1.5, -l + 3.0 - ll, dy * (2.0 + ll * 0.5), w, &c, &BladeOpts::default());
     }
-    let pulse = -l + ((ph * 2.0) % 1.0) * (l + 6.0);
+    let pulse = -l + ((ph * o.num("pulses")) % 1.0) * (l + 6.0);
     let glint = -((ph * 2.0 + 0.5) % 1.0) * l * 1.2;
     spear(p, &c, l, pulse, glint);
     p.glow_line(-l, 0.0, 0.0, 0.0, 10.0, c[4], 0.1);

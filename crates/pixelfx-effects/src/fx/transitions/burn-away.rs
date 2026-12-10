@@ -12,7 +12,18 @@ pub static EFFECT: Effect = Effect {
         desc: "The screen burns in from its edges behind a ragged ember line of licking flames, embers and smoke; then the black smoulders and burns open from the middle.",
         tags: ["burn", "fire", "embers", "smoke", "wipe"],
         duration: D,
-        options: r##"{ "color": "#0b0a10", "seed": 3, "palette": ["#4a1712", "#8a1f17", "#c9281f", "#f2561d", "#ff8a2a", "#ffc23d", "#ffe26b", "#fff3a6", "#ffffff"] }"##,
+        options: r##"{ "color": "#0b0a10", "seed": 3, "palette": ["#4a1712", "#8a1f17", "#c9281f", "#f2561d", "#ff8a2a", "#ffc23d", "#ffe26b", "#fff3a6", "#ffffff"], "flames": 1, "height": 1, "embers": 1, "smoke": 1, "ash": 1, "burst": 12, "glow": 1 }"##,
+        controls: &[
+            Control { key: "flames", label: "Flame licks", group: "Flames", help: "How many flame puffs the burning edge sheds.", kind: ControlKind::Num { min: 0.0, max: 3.0, step: 0.1 } },
+            Control { key: "height", label: "Flame height", group: "Flames", help: "Height of the flames standing on the burning line.", kind: ControlKind::Num { min: 0.2, max: 2.5, step: 0.1 } },
+            Control { key: "embers", label: "Embers", group: "Sparks", help: "How many embers fly off the edge.", kind: ControlKind::Num { min: 0.0, max: 4.0, step: 0.1 } },
+            Control { key: "burst", label: "Pop sparks", group: "Sparks", help: "Embers thrown out of the hole when it bursts open.", kind: ControlKind::Count { min: 0, max: 40 } },
+            Control { key: "smoke", label: "Smoke", group: "Smoke", help: "How much smoke the burning edge gives off.", kind: ControlKind::Num { min: 0.0, max: 4.0, step: 0.1 } },
+            Control { key: "ash", label: "Ash", group: "Smoke", help: "How much ash drifts up off the edge.", kind: ControlKind::Num { min: 0.0, max: 4.0, step: 0.1 } },
+            Control { key: "glow", label: "Firelight", group: "Light", help: "Strength of the firelight on the picture ahead of the fire.", kind: ControlKind::Num { min: 0.0, max: 2.5, step: 0.1 } },
+            Control { key: "color", label: "Char colour", group: "Colour", help: "Colour of the cover the fire burns into.", kind: ControlKind::Color },
+            Control { key: "palette", label: "Fire palette", group: "Colour", help: "Flame and ember colours, dark to bright.", kind: ControlKind::Palette },
+        ],
         layers: &[Layer::Base, Layer::Front, Layer::Light],
     },
     create: Some(create),
@@ -134,6 +145,13 @@ struct BurnAway {
     pout: usize,
     closed: bool,
     popped: bool,
+    mf: f64,
+    me: f64,
+    ms: f64,
+    ma: f64,
+    gl: f64,
+    fh: f64,
+    pop_n: usize,
 }
 
 pub fn create(o: &Opts) -> Box<dyn Sim> {
@@ -200,6 +218,13 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
         pout: 0,
         closed: false,
         popped: false,
+        mf: o.num("flames"),
+        me: o.num("embers"),
+        ms: o.num("smoke"),
+        ma: o.num("ash"),
+        gl: o.num("glow"),
+        fh: o.num("height"),
+        pop_n: o.num("burst") as usize,
     })
 }
 
@@ -233,6 +258,7 @@ impl BurnAway {
     fn shed(&mut self, i: usize, in_a: bool) {
         // what burns in is gone before the black burns open, so the uncovered picture starts clean
         let [fl, em, sm, sh, as_, li] = if in_a { RATE_IN } else { RATE_OUT };
+        let (fl, em, sm, sh, as_, li) = (fl * self.mf, em * self.me, sm * self.ms, sh * self.ms, as_ * self.ma, li * self.gl);
         let x = (i % WU) as f64 + 0.5;
         let y = (i / WU) as f64 + 0.5;
         let end = if in_a { POP + 0.1 } else { D - 0.05 };
@@ -316,7 +342,7 @@ impl BurnAway {
             }
             let u = js::max(0.0, 1.0 + e / HALO);
             let v = 1.0 + e / POOL;
-            px.add(p0, warm, (0.3 * u * u + 0.12 * v * v) * cx.fl[ph] as f64);
+            px.add(p0, warm, (0.3 * u * u + 0.12 * v * v) * self.gl * cx.fl[ph] as f64);
             return;
         }
         let hv = clamp01(self.heat[i] as f64 + cx.hv[ph] as f64);
@@ -519,7 +545,7 @@ impl Sim for BurnAway {
             let (ox, oy) = (self.b_ox, self.b_oy);
             self.lights.add(ox, oy, 90.0, self.warm, 0.6, 0.45);
             self.lights.add(ox, oy, 34.0, self.f[7], 0.7, 0.12);
-            for _ in 0..12 {
+            for _ in 0..self.pop_n {
                 let a = rg.range(0.0, TAU);
                 let sp = rg.range(50.0, 150.0);
                 let life = rg.range(0.4, 0.9);
@@ -620,6 +646,7 @@ impl Sim for BurnAway {
                         * (0.6 + 0.6 * hvi)
                         * leap
                         * fade
+                        * self.fh
                         * (if dn > 0.0 { 0.65 + 0.5 * dn } else { 0.5 });
                     if h >= 1.5 {
                         tongue(p, f, x + 0.5, y + 1.0, h, (1.1 + 0.7 * hvi) * (0.8 + h / 16.0), noise(t * 2.2 + nn, nn + 40.0) * 1.5, t, nn);

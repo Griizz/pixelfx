@@ -2,6 +2,7 @@
 // pieces, mist and light) is adapted from Sprite Fusion's open-source ice freeze (https://www.spritefusion.com/pixel-art-vfx/ice),
 // MIT License, Copyright (c) 2026 Hugo Duprez.
 use super::lib_::{draw_leaf, draw_rock, floor_crack, stone_shape};
+use pixelfx::core::fx::Step;
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -22,9 +23,30 @@ pub static EFFECT: Effect = Effect {
         options: r##"{
             "palette": ["#140c08", "#2a1a10", "#46301e", "#64462a", "#86623a", "#a8824e", "#ccaa70", "#ecd6a0"],
             "glow": ["#123818", "#2f7a2a", "#6cb83a", "#c8f070"],
+            "roots": 5,
+            "reach": 1,
+            "length": 1,
+            "turns": 1,
+            "chips": 4,
+            "snap_dust": 8,
+            "crumble": 4,
+            "mist": 10,
             "seed": 7
         }"##,
         layers: &[Layer::Back, Layer::Base, Layer::Front, Layer::Light],
+        steps: &[("reach", Step::Num(0.05)), ("length", Step::Num(0.05)), ("turns", Step::Num(0.05))],
+        controls: &[
+            Control { key: "roots", label: "Roots", group: "Roots", help: "Roots bursting up round the character.", kind: ControlKind::Count { min: 3, max: 8 } },
+            Control { key: "reach", label: "Reach", group: "Roots", help: "How far out from the feet the roots break the floor.", kind: ControlKind::Num { min: 0.6, max: 1.4, step: 0.05 } },
+            Control { key: "length", label: "Length", group: "Roots", help: "How high the roots climb the legs.", kind: ControlKind::Num { min: 0.6, max: 1.5, step: 0.05 } },
+            Control { key: "turns", label: "Spiral turns", group: "Roots", help: "How many times each root winds round the legs.", kind: ControlKind::Num { min: 0.6, max: 1.6, step: 0.05 } },
+            Control { key: "palette", label: "Bark colours", group: "Roots", help: "Ramp of the bark, dark to bright.", kind: ControlKind::Palette },
+            Control { key: "chips", label: "Burst chips", group: "Debris", help: "Chips of floor thrown up as each root bursts out.", kind: ControlKind::Count { min: 0, max: 10 } },
+            Control { key: "snap_dust", label: "Snap dust", group: "Debris", help: "Dust shaken out when the roots cinch tight.", kind: ControlKind::Count { min: 0, max: 20 } },
+            Control { key: "crumble", label: "Crumble spacing", group: "Debris", help: "Gap between bark pieces along each root when it breaks; smaller means more pieces.", kind: ControlKind::Count { min: 2, max: 10 } },
+            Control { key: "mist", label: "Mist", group: "Debris", help: "Puffs of mist as the roots crumble.", kind: ControlKind::Count { min: 0, max: 24 } },
+            Control { key: "glow", label: "Glow colours", group: "Light", help: "Ramp of the mossy light seeping from the cracks.", kind: ControlKind::Palette },
+        ],
         ..Meta::DEFAULT
     },
     create: Some(create),
@@ -193,6 +215,10 @@ struct RootSnare {
     t: f64,
     cinched: bool,
     broken: bool,
+    chips_n: usize,
+    snap_dust: usize,
+    crumble: usize,
+    mist: usize,
 }
 
 pub fn create(o: &Opts) -> Box<dyn Sim> {
@@ -200,16 +226,18 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
     let g = fit(&o.ramp("glow"), 4);
     let r = Rng::new(o.num("seed"));
     let ps = Particles::new(ParticlesOpts { rng: Some(r.clone()), ground: Some(Box::new(|_| 0.0)), sparks: Some(vec![g[3], g[2], g[1], g[0]]), ..Default::default() });
-    let roots = (0..5)
+    let n = o.num("roots") as usize;
+    let (reach, length, turns) = (o.num("reach"), o.num("length"), o.num("turns"));
+    let roots = (0..n)
         .map(|i| {
             let fi = i as f64;
-            let th0 = (fi / 5.0) * TAU + r.range(-0.3, 0.3);
+            let th0 = (fi / n as f64) * TAU + r.range(-0.3, 0.3);
             let dir = if i % 2 != 0 { 1.0 } else { -1.0 };
-            let turns = r.range(1.1, 1.6);
-            let r0 = r.range(14.0, 19.0);
+            let turns = r.range(1.1, 1.6) * turns;
+            let r0 = r.range(14.0, 19.0) * reach;
             let leg = r.range(8.0, 10.0);
-            let h = r.range(13.0, 21.0);
-            let at = 0.16 + fi * 0.07 + r.range(0.0, 0.04);
+            let h = r.range(13.0, 21.0) * length;
+            let at = 0.16 + fi * (0.07 * (5.0 / n as f64)) + r.range(0.0, 0.04);
             let b0 = r.range(0.35, 0.55);
             let b1 = r.range(0.6, 0.85);
             Root { th0, dir, turns, r0, leg, h, at, buds: [b0, b1], burst: false }
@@ -219,7 +247,7 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
     let c0 = floor_crack(&r, -1.0, l0);
     let l1 = r.range(18.0, 26.0);
     let c1 = floor_crack(&r, 1.0, l1);
-    Box::new(RootSnare { c, g, r, ps, lights: Lights::new(), chips: Vec::new(), roots, cracks: vec![c0, c1], t: 0.0, cinched: false, broken: false })
+    Box::new(RootSnare { c, g, r, ps, lights: Lights::new(), chips: Vec::new(), roots, cracks: vec![c0, c1], t: 0.0, cinched: false, broken: false, chips_n: o.num("chips") as usize, snap_dust: o.num("snap_dust") as usize, crumble: o.num("crumble") as usize, mist: o.num("mist") as usize })
 }
 
 impl RootSnare {
@@ -251,7 +279,7 @@ impl Sim for RootSnare {
             if !self.roots[ri].burst && t >= self.roots[ri].at {
                 self.roots[ri].burst = true;
                 let x = js::cos(self.roots[ri].th0) * self.roots[ri].r0;
-                for _ in 0..4 {
+                for _ in 0..self.chips_n {
                     let vx = r.range(-60.0, 60.0);
                     let vy = -r.range(60.0, 160.0);
                     let a = r.range(0.0, TAU);
@@ -275,7 +303,7 @@ impl Sim for RootSnare {
             self.cinched = true;
             self.lights.add(0.0, -10.0, 40.0, g[3], 0.5, 0.3);
             self.lights.add(0.0, -10.0, 16.0, WHITE, 0.4, 0.06);
-            for _ in 0..8 {
+            for _ in 0..self.snap_dust {
                 let x = r.range(-12.0, 12.0);
                 let y = -r.range(0.0, 4.0);
                 let vx = r.sign() * r.range(20.0, 60.0);
@@ -330,10 +358,10 @@ impl Sim for RootSnare {
                         let size = if r.chance(0.3) { 2.0 } else { 1.0 };
                         self.ps.spawn(P::GRIT, q.x, js::min(q.y, -1.0), vx, vy, life, col, size, 0.0, 0);
                     }
-                    i += 4;
+                    i += self.crumble;
                 }
             }
-            for _ in 0..10 {
+            for _ in 0..self.mist {
                 let x = r.range(-12.0, 12.0);
                 let y = -r.range(2.0, 16.0);
                 let vx = r.range(-25.0, 25.0);

@@ -12,7 +12,14 @@ pub static EFFECT: Effect = Effect {
         loop_: false,
         fps: 30.0,
         bg: "black",
-        options: r##"{ "palette": ["#000000", "#ffffff"], "lines": 64, "seed": 19 }"##,
+        options: r##"{ "palette": ["#000000", "#ffffff"], "lines": 64, "hole": 1, "core": 1, "pull": 1, "seed": 19 }"##,
+        controls: &[
+            Control { key: "lines", label: "Burst lines", group: "Lines", help: "Black wedges rushing in at the hit.", kind: ControlKind::Count { min: 12, max: 128 } },
+            Control { key: "hole", label: "Clear centre", group: "Lines", help: "How far from the hit the lines start.", kind: ControlKind::Num { min: 0.4, max: 1.8, step: 0.05 } },
+            Control { key: "pull", label: "Pull-out reach", group: "Lines", help: "How far the lines pull out past the edges at the end.", kind: ControlKind::Num { min: 0.5, max: 1.5, step: 0.05 } },
+            Control { key: "core", label: "Burst size", group: "Burst", help: "Size of the jagged burst at the middle.", kind: ControlKind::Num { min: 0.4, max: 2.0, step: 0.05 } },
+            Control { key: "palette", label: "Ink and paper", group: "Colour", help: "Ink, then paper colour.", kind: ControlKind::Palette },
+        ],
         layers: &[Layer::Base],
         ..Meta::DEFAULT
     },
@@ -63,6 +70,7 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
     let (ink, paper) = (c[0], c[2]);
     let (x0, y0) = (-OX, -OY);
     let n_lines = o.num("lines") as usize;
+    let (hole, pull, core_k) = (o.num("hole"), o.num("pull"), o.num("core"));
     let sets = [burst(&r, n_lines), burst(&r, n_lines)];
     let mut jit = [[0.0; 2]; 2];
     for j in jit.iter_mut() {
@@ -98,14 +106,14 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
                     if d > PI {
                         d = TAU - d;
                     }
-                    let inner = l.inner + reach * 150.0;
+                    let inner = l.inner * hole + reach * 150.0 * pull;
                     let hw = l.w * clamp01((rho - inner) / 40.0) * thin;
                     line = rho > inner && d * rho < js::max(0.5, hw);
                     k += 1.0;
                 }
                 m[j * wi + i] = if f < 4 {
                     let r2 = js::hypot(x, y * 1.1);
-                    let core = spikes(js::atan2(y * 1.1, x), ph[f]) * (if f == 0 { 0.85 } else { 1.0 + ff * 0.08 });
+                    let core = spikes(js::atan2(y * 1.1, x), ph[f]) * (if f == 0 { 0.85 } else { 1.0 + ff * 0.08 }) * core_k;
                     if r2 < core {
                         if r2 < 4.0 + ff {
                             2

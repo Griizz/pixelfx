@@ -16,7 +16,31 @@ pub static EFFECT: Effect = Effect {
         fps: 30.0,
         bg: "ground",
         actor: 2,
-        options: r##"{ "palette": ["#151a3d", "#212f6b", "#2c58aa", "#3a8bd8", "#62c8f4", "#a6ecff", "#dcfbff", "#ffffff"], "seed": 4 }"##,
+        options: r##"{
+            "palette": ["#151a3d", "#212f6b", "#2c58aa", "#3a8bd8", "#62c8f4", "#a6ecff", "#dcfbff", "#ffffff"],
+            "ferns": 6,
+            "fern_len": 9,
+            "icicles": 6,
+            "snow": 9,
+            "flakes": 8,
+            "breath": 4,
+            "frost": 13,
+            "chill": 0.38,
+            "shiver": 1,
+            "seed": 4
+        }"##,
+        controls: &[
+            Control { key: "ferns", label: "Frost ferns", group: "Frost", help: "Ferns of frost creeping over the body.", kind: ControlKind::Count { min: 0, max: 10 } },
+            Control { key: "fern_len", label: "Fern length", group: "Frost", help: "How far each fern creeps.", kind: ControlKind::Count { min: 4, max: 12 } },
+            Control { key: "chill", label: "Body chill", group: "Frost", help: "How far the body's colours are pulled toward ice.", kind: ControlKind::Num { min: 0.0, max: 0.8, step: 0.02 } },
+            Control { key: "frost", label: "Floor frost", group: "Frost", help: "How far the frost spreads underfoot, in pixels.", kind: ControlKind::Num { min: 6.0, max: 20.0, step: 1.0 } },
+            Control { key: "icicles", label: "Icicles", group: "Icicles", help: "Icicles hanging from the chin, hands and hair.", kind: ControlKind::Count { min: 0, max: 6 } },
+            Control { key: "snow", label: "Snow", group: "Snow", help: "Flakes of snow drifting down.", kind: ControlKind::Count { min: 0, max: 20 } },
+            Control { key: "flakes", label: "Shiver flakes", group: "Snow", help: "Flakes flung off by each shiver.", kind: ControlKind::Count { min: 0, max: 16 } },
+            Control { key: "breath", label: "Breath puffs", group: "Breath", help: "Puffs of steam from the mouth.", kind: ControlKind::Count { min: 1, max: 8 } },
+            Control { key: "shiver", label: "Shiver", group: "Breath", help: "How far the body shakes sideways on each shiver.", kind: ControlKind::Num { min: 0.0, max: 2.0, step: 0.5 } },
+            Control { key: "palette", label: "Ice colours", group: "Colour", help: "Ice ramp, dark to light.", kind: ControlKind::Palette },
+        ],
         layers: &[Layer::Back, Layer::Base, Layer::Front, Layer::Light],
         ..Meta::DEFAULT
     },
@@ -78,7 +102,7 @@ struct Plan {
 }
 
 // worked out once per character (JS caches it per mask and seed)
-fn plan(a: &Actor, seed: f64) -> Plan {
+fn plan(a: &Actor, seed: f64, nf: usize, flen: usize, nic: usize) -> Plan {
     let s = shape(a);
     let (h, w) = (s.h, s.w);
     let r = Rng::new(seed * 11.0 + 1.0);
@@ -86,14 +110,14 @@ fn plan(a: &Actor, seed: f64) -> Plan {
     let mut ferns = Vec::new();
     let mut roots: Vec<[f64; 3]> = s.side.iter().filter(|p| p[1] > h * 0.2 && p[1] < h * 0.85).copied().collect();
     v8_sort(&mut roots, |_, _| r.next() - 0.5);
-    roots.truncate(6);
+    roots.truncate(nf);
     for (i, &[x0, y0, dir]) in roots.iter().enumerate() {
         let i = i as f64;
         let mut x = x0;
         let mut y = y0;
         let mut ang = if dir < 0.0 { -0.5 } else { PI + 0.5 };
         ang += r.range(-0.4, 0.4);
-        for st in 0..9 {
+        for st in 0..flen {
             let sf = st as f64;
             x += js::cos(ang) * 1.1;
             y += js::sin(ang) * 1.1;
@@ -102,17 +126,17 @@ fn plan(a: &Actor, seed: f64) -> Plan {
             if !s.on(px, py) {
                 break;
             }
-            ferns.push([px, py, sf / 9.0, i]);
+            ferns.push([px, py, sf / flen as f64, i]);
             if st % 2 == 1 {
                 for side in [-1.0, 1.0] {
                     let ba = ang + side * 1.05;
-                    let l = 1.0 + js::round(r.range(0.0, 2.0) * (1.0 - sf / 9.0));
+                    let l = 1.0 + js::round(r.range(0.0, 2.0) * (1.0 - sf / flen as f64));
                     let mut k = 1.0;
                     while k <= l {
                         let bx = js::round(x + js::cos(ba) * k);
                         let by = js::round(y + js::sin(ba) * k);
                         if s.on(bx, by) {
-                            ferns.push([bx, by, (sf + k * 0.6) / 9.0, i]);
+                            ferns.push([bx, by, (sf + k * 0.6) / flen as f64, i]);
                         }
                         k += 1.0;
                     }
@@ -152,6 +176,7 @@ fn plan(a: &Actor, seed: f64) -> Plan {
     let icicles = picks
         .iter()
         .flatten()
+        .take(nic)
         .enumerate()
         .map(|(i, &[x, y, c])| {
             let len = js::min(c - 1.0, r.range(3.0, 5.5));
@@ -191,7 +216,7 @@ fn frost(p: &mut Painter, c: &[u32], t: f64, reach: f64) {
 
 pub fn draw_back(p: &mut Painter, t: f64, o: &Opts) {
     let c = fit(&o.ramp("palette"), 8);
-    let reach = 13.0 + 3.5 * js::sin((t / D) * TAU);
+    let reach = o.num("frost") + 3.5 * js::sin((t / D) * TAU);
     p.shade(-28.0, -3.0, 28.0, 6.0, |x, y, out| {
         let d = js::hypot(x / 24.0, (y - 0.5) / 4.0);
         if d < 1.0 {
@@ -209,8 +234,9 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
     let s = shape(a);
     let h = s.h;
     let seed = o.num("seed");
-    let pl = plan(a, seed);
-    let dx = shake(t);
+    let pl = plan(a, seed, o.num("ferns") as usize, o.num("fern_len") as usize, o.num("icicles") as usize);
+    let dx = shake(t) * o.num("shiver");
+    let chill = o.num("chill");
     let ph = since(t);
     let xx = |mx: f64| a.x + mx + dx;
     let yy = |my: f64| a.y + my;
@@ -229,7 +255,7 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
                     c[3]
                 }
             } else {
-                mix(col, ice, 0.38)
+                mix(col, ice, chill)
             },
         );
     }
@@ -279,7 +305,7 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
     // breath steaming from the mouth between shivers
     let [mx0, my0] = pl.mouth;
     p.on(Layer::Front);
-    for i in 0..4 {
+    for i in 0..o.num("breath") as usize {
         let i = i as f64;
         let age = ph - 0.35 - i * 0.05;
         if age < 0.0 || age > 0.65 {
@@ -294,7 +320,7 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
     }
     // snow falling and settling; flakes flung off by the shiver
     p.on(Layer::Base);
-    cycle(t, D, 9, seed + 2.0, |r: &Rng| r.range(1.2, 1.8), |age, _life, r, _| {
+    cycle(t, D, o.num("snow") as usize, seed + 2.0, |r: &Rng| r.range(1.2, 1.8), |age, _life, r, _| {
         let x0 = r.range(-14.0, 14.0);
         let x = x0 + js::sin(age * 3.0 + r.next() * TAU) * 1.5;
         let y = a.y - 16.0 + age * 14.0;
@@ -304,7 +330,7 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
         p.dot(x, y, if r.next() < 0.5 { WHITE } else { c[6] }, js::min(1.0, age * 4.0));
     });
     if ph < 0.5 {
-        for i in 0..8 {
+        for i in 0..o.num("flakes") as usize {
             let side = if i % 2 != 0 { 1.0 } else { -1.0 };
             let vx = side * (20.0 + 30.0 * rand!(i, 4));
             let vy = -(20.0 + 30.0 * rand!(i, 5));

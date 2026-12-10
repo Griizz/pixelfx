@@ -1,6 +1,7 @@
 // The column (bands of the ramp across it, strands, pulses scrolling along it, a guide thread before it lands,
 // rings riding it) is adapted from Sprite Fusion's open-source holy light
 // (https://www.spritefusion.com/pixel-art-vfx/holy-light), MIT License, Copyright (c) 2026 Hugo Duprez.
+use pixelfx::core::fx::Step;
 use pixelfx::core::js;
 use pixelfx::core::*;
 use std::collections::HashMap;
@@ -19,8 +20,33 @@ pub static EFFECT: Effect = Effect {
         fps: 30.0,
         bg: "ground",
         actor: 2,
-        options: r##"{ "palette": ["#0b1030", "#152a63", "#1d4f9e", "#2582d2", "#36b9ee", "#8ae8ff", "#d4fbff", "#ffffff"], "width": 15, "seed": 3 }"##,
+        options: r##"{
+            "palette": ["#0b1030", "#152a63", "#1d4f9e", "#2582d2", "#36b9ee", "#8ae8ff", "#d4fbff", "#ffffff"],
+            "width": 15,
+            "strands": 5,
+            "ring_gap": 0.17,
+            "gather": 0.8,
+            "slam_sparks": 34,
+            "slam_dust": 18,
+            "snap_sparks": 22,
+            "motes": 18,
+            "glow": 1,
+            "seed": 3
+        }"##,
         layers: &[Layer::Back, Layer::Base, Layer::Front, Layer::Light],
+        steps: &[("ring_gap", Step::Num(0.01)), ("gather", Step::Num(0.05)), ("glow", Step::Num(0.05))],
+        controls: &[
+            Control { key: "width", label: "Beam width", group: "Beam", help: "Half width of the beam.", kind: ControlKind::Num { min: 6.0, max: 30.0, step: 1.0 } },
+            Control { key: "strands", label: "Beam strands", group: "Beam", help: "Thin bright threads drifting inside the beam.", kind: ControlKind::Count { min: 0, max: 10 } },
+            Control { key: "ring_gap", label: "Ring spacing", group: "Beam", help: "Time between rings running down the beam; smaller gives more rings.", kind: ControlKind::Num { min: 0.08, max: 0.4, step: 0.01 } },
+            Control { key: "glow", label: "Beam glow", group: "Beam", help: "Strength of the light along the beam.", kind: ControlKind::Num { min: 0.0, max: 2.0, step: 0.05 } },
+            Control { key: "gather", label: "Gathering streaks", group: "Landing", help: "How often energy streaks in before the beam lands.", kind: ControlKind::Num { min: 0.0, max: 1.0, step: 0.05 } },
+            Control { key: "slam_sparks", label: "Slam sparks", group: "Landing", help: "Sparks thrown up when the beam slams down.", kind: ControlKind::Count { min: 0, max: 80 } },
+            Control { key: "slam_dust", label: "Slam vapour", group: "Landing", help: "Puffs of vapour blown out along the floor on the slam.", kind: ControlKind::Count { min: 0, max: 40 } },
+            Control { key: "snap_sparks", label: "Closing sparks", group: "Closing", help: "Sparks thrown out as the beam snaps shut.", kind: ControlKind::Count { min: 0, max: 60 } },
+            Control { key: "motes", label: "Rising motes", group: "Closing", help: "Motes that keep rising where the beam stood.", kind: ControlKind::Count { min: 0, max: 50 } },
+            Control { key: "palette", label: "Beam colours", group: "Colour", help: "Ramp of the beam's light.", kind: ControlKind::Palette },
+        ],
         ..Meta::DEFAULT
     },
     create: Some(create),
@@ -104,6 +130,14 @@ struct WarpIn {
     snapped: bool,
     next_ring: f64,
     last_row: f64,
+    strands: usize,
+    ring_gap: f64,
+    gather: f64,
+    n_slam: usize,
+    n_dust: usize,
+    n_snap: usize,
+    n_motes: usize,
+    glow: f64,
 }
 
 pub fn create(o: &Opts) -> Box<dyn Sim> {
@@ -157,6 +191,14 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
         snapped: false,
         next_ring: SLAM + 0.08,
         last_row: a.y - 3.0,
+        strands: o.num("strands") as usize,
+        ring_gap: o.num("ring_gap"),
+        gather: o.num("gather"),
+        n_slam: o.num("slam_sparks") as usize,
+        n_dust: o.num("slam_dust") as usize,
+        n_snap: o.num("snap_sparks") as usize,
+        n_motes: o.num("motes") as usize,
+        glow: o.num("glow"),
     })
 }
 
@@ -214,7 +256,7 @@ impl WarpIn {
                 }
                 // strands: thin bright threads drifting inside the beam
                 let mut strand = 0.0;
-                for s in 0..5 {
+                for s in 0..self.strands {
                     let sf = s as f64;
                     if ((x + 0.5) / w - (rand!(self.seed, sf) - 0.5) * 1.3 - 0.06 * js::sin(t * (1.5 + sf) + sf * 2.0)).abs() < 0.05 {
                         strand = 1.0;
@@ -236,10 +278,10 @@ impl WarpIn {
             if (js::i32(y) & 7) == 0 {
                 let r = js::min(w + 8.0, y - TOP + 2.0);
                 if hollow < 0.4 {
-                    p.glow(0.0, y, js::min(w * 2.6 + 6.0, y - TOP + 2.0), c[4], if hero { 0.55 } else { 0.32 });
+                    p.glow(0.0, y, js::min(w * 2.6 + 6.0, y - TOP + 2.0), c[4], (if hero { 0.55 } else { 0.32 }) * self.glow);
                 } else {
                     for s in [-1.0, 1.0] {
-                        p.glow(s * (w + 3.0), y, r, c[4], 0.24);
+                        p.glow(s * (w + 3.0), y, r, c[4], 0.24 * self.glow);
                     }
                 }
             }
@@ -390,7 +432,7 @@ impl Sim for WarpIn {
         let ps = &mut self.ps;
         // gathering: energy streaks in toward the spot, vapour slides along the floor
         if t < SLAM - 0.04 {
-            if r.chance(0.8) {
+            if r.chance(self.gather) {
                 let a = r.range(-PI * 0.95, -PI * 0.05);
                 let d = r.range(30.0, 64.0);
                 let tt = r.range(0.18, 0.28);
@@ -417,14 +459,14 @@ impl Sim for WarpIn {
             self.slammed = true;
             self.lights.add(0.0, -40.0, 120.0, c[4], 1.0, 0.55);
             self.lights.add(0.0, -10.0, 44.0, WHITE, 0.9, 0.14);
-            for _ in 0..34 {
+            for _ in 0..self.n_slam {
                 let a = -PI / 2.0 + r.sign() * r.range(0.35, 1.45);
                 let sp = r.range(110.0, 270.0);
                 let x = r.range(-ww, ww) * 0.6;
                 let life = r.range(0.25, 0.75);
                 ps.spawn(P::SPARK, x, -1.0, js::cos(a) * sp, js::sin(a) * sp, life, WHITE, 1.0, 0.0, 0);
             }
-            for _ in 0..18 {
+            for _ in 0..self.n_dust {
                 let s = r.sign();
                 let x = s * r.range(4.0, 18.0);
                 let y = -r.range(0.0, 4.0);
@@ -450,7 +492,7 @@ impl Sim for WarpIn {
             // rings ride down, light falls down the beam, glints wink at its walls
             if t >= self.next_ring {
                 self.rings.push(self.next_ring);
-                self.next_ring += 0.17;
+                self.next_ring += self.ring_gap;
             }
             let w = width_at(t, ww);
             if r.chance(0.5) {
@@ -516,7 +558,7 @@ impl Sim for WarpIn {
             self.snapped = true;
             self.lights.add(0.0, -1.0, 32.0, c[4], 0.5, 0.25);
             self.lights.add(0.0, -1.0, 10.0, WHITE, 0.5, 0.08);
-            for _ in 0..22 {
+            for _ in 0..self.n_snap {
                 let a = -PI / 2.0 + r.range(-1.4, 1.4);
                 let sp = r.range(90.0, 260.0);
                 let x = r.range(-2.0, 2.0);
@@ -534,7 +576,7 @@ impl Sim for WarpIn {
                 ps.spawn(P::STAR, x, y, vx, vy, life, col, sz, 0.0, 0);
             }
             // where the beam stood, motes keep rising for a while
-            for _ in 0..18 {
+            for _ in 0..self.n_motes {
                 let k = if r.chance(0.6) { P::STAR } else { P::MOTE };
                 let x = r.range(-6.0, 6.0);
                 let y = -r.range(10.0, 100.0);

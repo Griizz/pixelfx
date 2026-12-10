@@ -18,8 +18,21 @@ pub static EFFECT: Effect = Effect {
         bg: "ground",
         actor: 2,
         // palette: VOLT, sparks: PLASMA
-        options: r##"{ "palette": ["#120a33", "#2a1b78", "#4630c0", "#5a62f0", "#58a6ff", "#9ed8ff", "#e4f6ff", "#ffffff"], "sparks": ["#ffffff", "#c8f8ff", "#7ff3ff", "#1ab8e6"], "reach": 104, "seed": 6 }"##,
+        options: r##"{ "palette": ["#120a33", "#2a1b78", "#4630c0", "#5a62f0", "#58a6ff", "#9ed8ff", "#e4f6ff", "#ffffff"], "sparks": ["#ffffff", "#c8f8ff", "#7ff3ff", "#1ab8e6"], "reach": 104, "flash": 44, "bolt_reach": 1, "spray": 64, "strike_sparks": 12, "embers": 5, "smoke": 8, "dust": 1, "grit": 1, "seed": 6 }"##,
         layers: &[Layer::Back, Layer::Base, Layer::Front, Layer::Light],
+        controls: &[
+            Control { key: "flash", label: "Flash size", group: "Flash", help: "Radius of the white flash at the clap.", kind: ControlKind::Num { min: 20.0, max: 70.0, step: 1.0 } },
+            Control { key: "spray", label: "Spark spray", group: "Flash", help: "Sparks sprayed out by the clap.", kind: ControlKind::Count { min: 0, max: 140 } },
+            Control { key: "smoke", label: "Smoke puffs", group: "Flash", help: "Smoke rising from the clap.", kind: ControlKind::Count { min: 0, max: 16 } },
+            Control { key: "bolt_reach", label: "Bolt reach", group: "Bolts", help: "How far the bolts that tear into the air reach.", kind: ControlKind::Num { min: 0.5, max: 1.5, step: 0.05 } },
+            Control { key: "strike_sparks", label: "Strike sparks", group: "Bolts", help: "Sparks thrown up where a bolt stabs the floor.", kind: ControlKind::Count { min: 0, max: 30 } },
+            Control { key: "embers", label: "Embers", group: "Bolts", help: "Hot embers thrown up where a bolt stabs the floor.", kind: ControlKind::Count { min: 0, max: 12 } },
+            Control { key: "reach", label: "Shockwave reach", group: "Shockwave", help: "How far the shock ring tears across the ground.", kind: ControlKind::Num { min: 50.0, max: 130.0, step: 1.0 } },
+            Control { key: "dust", label: "Dust", group: "Shockwave", help: "How much dust the ring throws up.", kind: ControlKind::Num { min: 0.0, max: 2.0, step: 0.1 } },
+            Control { key: "grit", label: "Grit", group: "Shockwave", help: "How much grit the ring throws up.", kind: ControlKind::Num { min: 0.0, max: 2.0, step: 0.1 } },
+            Control { key: "palette", label: "Palette", group: "Colour", help: "Colours from dark to bright.", kind: ControlKind::Palette },
+            Control { key: "sparks", label: "Spark colours", group: "Colour", help: "Colours of the sparks, bright to dark.", kind: ControlKind::Palette },
+        ],
         ..Meta::DEFAULT
     },
     create: Some(create),
@@ -75,12 +88,19 @@ struct Thunderclap {
     clapped: bool,
     landed: Vec<bool>,
     seed: f64,
+    n_spray: usize,
+    n_smoke: usize,
+    n_strike: usize,
+    n_hot: usize,
+    dust: f64,
+    grit: f64,
 }
 
 pub fn create(o: &Opts) -> Box<dyn Sim> {
     let c = fit(&o.ramp("palette"), 8);
     let r = Rng::new(o.num("seed"));
     let reach = o.num("reach");
+    let bolt_k = o.num("bolt_reach");
     let ps = Particles::new(ParticlesOpts { rng: Some(r.clone()), ground: Some(Box::new(|_| 0.0)), sparks: Some(o.ramp("sparks")), ..Default::default() });
     let hot = Particles::new(ParticlesOpts { rng: Some(r.clone()), ground: Some(Box::new(|_| 0.0)), ..Default::default() });
     let lights = Lights::new();
@@ -100,14 +120,32 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
             } else {
                 PI + r.range(0.15, 1.2)
             };
-            let l = if down { -CY / js::sin(a) } else { r.range(40.0, 62.0) };
+            let l = if down { -CY / js::sin(a) } else { r.range(40.0, 62.0) * bolt_k };
             let x1 = js::cos(a) * l;
             let y1 = if down { 0.0 } else { CY + js::sin(a) * l };
             BoltDef { down, x1, y1, t0: CLAP + r.range(0.0, 0.06) }
         })
         .collect();
     let landed = vec![false; bolts.len()];
-    Box::new(Thunderclap { c, r, reach, ps, hot, lights, bolts, t: 0.0, clapped: false, landed, seed: o.num("seed") })
+    Box::new(Thunderclap {
+        c,
+        r,
+        reach,
+        ps,
+        hot,
+        lights,
+        bolts,
+        t: 0.0,
+        clapped: false,
+        landed,
+        seed: o.num("seed"),
+        n_spray: o.num("spray") as usize,
+        n_smoke: o.num("smoke") as usize,
+        n_strike: o.num("strike_sparks") as usize,
+        n_hot: o.num("embers") as usize,
+        dust: o.num("dust"),
+        grit: o.num("grit"),
+    })
 }
 
 impl Thunderclap {
@@ -126,6 +164,7 @@ impl Sim for Thunderclap {
         let t = self.t;
         let fr = self.front(t);
         let (c, r) = (&self.c, &self.r);
+        let (n_spray, n_smoke, n_strike, n_hot, dust_k, grit_k) = (self.n_spray, self.n_smoke, self.n_strike, self.n_hot, self.dust, self.grit);
         let ash = hex("#5b5566");
         let dust = hex("#6e6382");
         let stone = ramp(&["#655b7a", "#4a4263", "#342d45"]);
@@ -142,13 +181,13 @@ impl Sim for Thunderclap {
             self.clapped = true;
             self.lights.add(0.0, CY - 10.0, 100.0, c[4], 0.65, 0.45);
             self.lights.add(0.0, CY, 26.0, WHITE, 0.5, 0.07);
-            for _ in 0..64 {
+            for _ in 0..n_spray {
                 let a = r.range(0.0, TAU);
                 let sp = r.range(170.0, 380.0) * if js::sin(a) > 0.4 { 0.5 } else { 1.0 };
                 let life = r.range(0.2, 0.55);
                 self.ps.spawn(P::SPARK, js::cos(a) * 6.0, CY + js::sin(a) * 6.0, js::cos(a) * sp, js::sin(a) * sp - 40.0, life, WHITE, 1.0, 0.0, 0);
             }
-            for _ in 0..8 {
+            for _ in 0..n_smoke {
                 let x = r.range(-8.0, 8.0);
                 let y = CY + r.range(-6.0, 6.0);
                 let vx = r.range(-25.0, 25.0);
@@ -164,13 +203,13 @@ impl Sim for Thunderclap {
             if b.down && !self.landed[i] && t >= b.t0 {
                 self.landed[i] = true;
                 self.lights.add(b.x1, -4.0, 46.0, c[4], 0.7, 0.25);
-                for _ in 0..12 {
+                for _ in 0..n_strike {
                     let a = -PI / 2.0 + r.range(-1.2, 1.2);
                     let sp = r.range(70.0, 240.0);
                     let life = r.range(0.2, 0.5);
                     self.ps.spawn(P::SPARK, b.x1, -1.0, js::cos(a) * sp, js::sin(a) * sp, life, WHITE, 1.0, 0.0, 0);
                 }
-                for _ in 0..5 {
+                for _ in 0..n_hot {
                     let x = b.x1 + r.range(-2.0, 2.0);
                     let vx = r.range(-80.0, 80.0);
                     let vy = -r.range(60.0, 180.0);
@@ -182,7 +221,7 @@ impl Sim for Thunderclap {
         // the ring tears the floor up as it passes
         if t > CLAP && t < CLAP + 0.5 {
             for s in [-1.0, 1.0] {
-                if r.chance(70.0 * dt) {
+                if r.chance(70.0 * dt * dust_k) {
                     let x = s * fr + r.range(-3.0, 3.0);
                     let y = -r.range(1.0, 4.0);
                     let vx = s * r.range(10.0, 40.0);
@@ -191,7 +230,7 @@ impl Sim for Thunderclap {
                     let size = r.range(3.0, 6.0) * (1.0 - 0.4 * (fr / self.reach));
                     self.ps.spawn(P::SMOKE, x, y, vx, vy, life, dust, size, 0.0, PF::BIG);
                 }
-                if r.chance(50.0 * dt) {
+                if r.chance(50.0 * dt * grit_k) {
                     let vx = s * r.range(10.0, 60.0);
                     let vy = -r.range(60.0, 180.0);
                     let life = r.range(0.8, 1.3);
@@ -235,7 +274,7 @@ impl Sim for Thunderclap {
         }
         if (0.0..0.2).contains(&a) {
             let q = a / 0.2;
-            flare(p, 0.0, CY, 44.0 * js::pow(1.0 - q, 1.4), 1.0 - q, c);
+            flare(p, 0.0, CY, o.num("flash") * js::pow(1.0 - q, 1.4), 1.0 - q, c);
             if q < 0.35 {
                 p.circle(0.0, CY, 10.0 * (1.0 - q * 2.0) + 2.0, WHITE, 1.0);
             }

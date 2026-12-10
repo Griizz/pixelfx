@@ -18,8 +18,19 @@ pub static EFFECT: Effect = Effect {
         bg: "ground",
         actor: 2,
         // palette: VOLT, sparks: PLASMA
-        options: r##"{ "palette": ["#120a33", "#2a1b78", "#4630c0", "#5a62f0", "#58a6ff", "#9ed8ff", "#e4f6ff", "#ffffff"], "sparks": ["#ffffff", "#c8f8ff", "#7ff3ff", "#1ab8e6"], "seed": 5 }"##,
+        options: r##"{ "palette": ["#120a33", "#2a1b78", "#4630c0", "#5a62f0", "#58a6ff", "#9ed8ff", "#e4f6ff", "#ffffff"], "sparks": ["#ffffff", "#c8f8ff", "#7ff3ff", "#1ab8e6"], "arcs": 2, "reach": 1, "ground": 1, "aura": 1, "jolt_sparks": 9, "idle_sparks": 8, "speed": 1, "seed": 5 }"##,
         layers: &[Layer::Back, Layer::Base, Layer::Front, Layer::Light],
+        controls: &[
+            Control { key: "arcs", label: "Body arcs", group: "Arcs", help: "Arcs crawling over the body at any moment (jolts add two more).", kind: ControlKind::Count { min: 0, max: 6 } },
+            Control { key: "reach", label: "Arc reach", group: "Arcs", help: "How far arcs leap away from the body.", kind: ControlKind::Num { min: 0.5, max: 2.0, step: 0.1 } },
+            Control { key: "ground", label: "Foot grounding", group: "Arcs", help: "How often the feet ground out to the floor.", kind: ControlKind::Num { min: 0.0, max: 2.0, step: 0.1 } },
+            Control { key: "aura", label: "Aura glow", group: "Glow", help: "Strength of the cold aura round the body.", kind: ControlKind::Num { min: 0.0, max: 2.0, step: 0.1 } },
+            Control { key: "jolt_sparks", label: "Jolt sparks", group: "Sparks", help: "Sparks thrown off on each jolt.", kind: ControlKind::Count { min: 0, max: 24 } },
+            Control { key: "idle_sparks", label: "Idle sparks", group: "Sparks", help: "Sparks that spit off between jolts.", kind: ControlKind::Count { min: 0, max: 20 } },
+            Control { key: "speed", label: "Spark speed", group: "Sparks", help: "How fast the sparks fly.", kind: ControlKind::Num { min: 0.4, max: 2.0, step: 0.1 } },
+            Control { key: "palette", label: "Palette", group: "Colour", help: "Colours from dark to bright.", kind: ControlKind::Palette },
+            Control { key: "sparks", label: "Spark colours", group: "Colour", help: "Colours of the sparks, bright to dark.", kind: ControlKind::Palette },
+        ],
         ..Meta::DEFAULT
     },
     draw: Some(draw),
@@ -97,9 +108,10 @@ pub fn draw_back(p: &mut Painter, t: f64, o: &Opts) {
         c[1]
     };
     p.outline(&a.mask, a.x, a.y, col, 1.0);
+    let aura = o.num("aura");
     let k = match j {
-        Some((_, jk)) => 0.55 * jk,
-        None => 0.16 + 0.1 * r.next(),
+        Some((_, jk)) => 0.55 * jk * aura,
+        None => (0.16 + 0.1 * r.next()) * aura,
     };
     p.glow(0.0, -18.0, 30.0, c[3], k);
     p.glow(0.0, -2.0, 22.0, c[4], 0.18);
@@ -109,6 +121,7 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
     let c = fit(&o.ramp("palette"), 8);
     let s = o.ramp("sparks");
     let seed = o.num("seed");
+    let (arcs, reach, ground, speed) = (o.num("arcs"), o.num("reach"), o.num("ground"), o.num("speed"));
     let a_ = o.actor().unwrap();
     let e = edge_of(a_);
     let f = (t * FPS + 1e-6).floor() % N;
@@ -132,12 +145,12 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
     // arcs
     let fi = js::i32(f);
     let r = rng!(seed, 7, fi >> 1);
-    let n = 2.0 + if j.is_some() { 2.0 } else { r.int(0.0, 1.0) };
+    let n = arcs + if j.is_some() { 2.0 } else { r.int(0.0, 1.0) };
     let mut i = 0.0;
     while i < n {
         let a = r.pick(&e);
         let ang = r.range(0.0, TAU);
-        let d = r.range(6.0, 14.0);
+        let d = r.range(6.0, 14.0) * reach;
         let mut b = [a[0] + js::cos(ang) * d, a[1] + js::sin(ang) * d];
         for _ in 0..10 {
             let cc = r.pick(&e);
@@ -157,7 +170,7 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
         i += 1.0;
     }
     // the feet ground out to the floor now and then
-    if r.next() < (if j.is_some() { 0.9 } else { 0.35 }) {
+    if r.next() < (if j.is_some() { 0.9 } else { 0.35 }) * ground {
         let sg = r.sign();
         let x0 = sg * r.range(3.0, 8.0);
         let x1 = x0 + sg * r.range(5.0, 12.0);
@@ -168,7 +181,7 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
     // sparks
     for [f0, k] in JOLTS {
         let age = (((t - f0 / FPS) % P) + P) % P;
-        for i in 0..9 {
+        for i in 0..o.num("jolt_sparks") as usize {
             let q = rng!(seed, 21, f0, i);
             let life = q.range(0.18, 0.4);
             if age >= life {
@@ -176,15 +189,15 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
             }
             let [x0, y0] = e[(q.next() * e.len() as f64).floor() as usize];
             let ang = js::atan2(y0 + 19.0, x0) + q.range(-0.7, 0.7);
-            let sp = q.range(60.0, 150.0) * k;
+            let sp = q.range(60.0, 150.0) * k * speed;
             let [x, y, vx, vy] = flight(x0, y0, js::cos(ang) * sp, js::sin(ang) * sp - 30.0, age, &FLOOR0);
             spark(p, x, y, vx, vy, 1.0 - age / life, &s);
         }
     }
-    cycle(t, P, 8, seed + 3.0, |g: &Rng| g.range(0.15, 0.3), |age, life, q, _| {
+    cycle(t, P, o.num("idle_sparks") as usize, seed + 3.0, |g: &Rng| g.range(0.15, 0.3), |age, life, q, _| {
         let [x0, y0] = e[(q.next() * e.len() as f64).floor() as usize];
         let ang = js::atan2(y0 + 19.0, x0) + q.range(-0.6, 0.6);
-        let sp = q.range(50.0, 110.0);
+        let sp = q.range(50.0, 110.0) * speed;
         let [x, y, vx, vy] = flight(x0, y0, js::cos(ang) * sp, js::sin(ang) * sp - 20.0, age, &FLOOR0);
         spark(p, x, y, vx, vy, 1.0 - age / life, &s);
     });

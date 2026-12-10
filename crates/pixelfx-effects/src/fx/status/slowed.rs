@@ -16,7 +16,23 @@ pub static EFFECT: Effect = Effect {
         fps: 30.0,
         bg: "ground",
         actor: 2,
-        options: r##"{ "palette": ["#081a24", "#0e3446", "#165a6e", "#2a8a9a", "#52bcc4", "#9ee6e0", "#e2fff8", "#ffffff"], "seed": 7 }"##,
+        options: r##"{
+            "palette": ["#081a24", "#0e3446", "#165a6e", "#2a8a9a", "#52bcc4", "#9ee6e0", "#e2fff8", "#ffffff"],
+            "ticks": 4,
+            "dial": 18,
+            "drops": 6,
+            "drag": 2,
+            "film": 0.08,
+            "seed": 7
+        }"##,
+        controls: &[
+            Control { key: "ticks", label: "Ticks per loop", group: "Clock", help: "How many heavy steps the hand takes per cycle.", kind: ControlKind::Count { min: 2, max: 8 } },
+            Control { key: "dial", label: "Dial size", group: "Clock", help: "Radius of the clock dial, in pixels.", kind: ControlKind::Num { min: 10.0, max: 20.0, step: 1.0 } },
+            Control { key: "drops", label: "Slow drops", group: "Drops", help: "Drops sinking in slow motion.", kind: ControlKind::Count { min: 2, max: 12 } },
+            Control { key: "drag", label: "Time drag", group: "Body", help: "How far the body's after-image lags behind on each tick.", kind: ControlKind::Num { min: 0.0, max: 4.0, step: 0.5 } },
+            Control { key: "film", label: "Cold film", group: "Body", help: "How strongly a cold film of time covers the body.", kind: ControlKind::Num { min: 0.0, max: 0.3, step: 0.02 } },
+            Control { key: "palette", label: "Time colours", group: "Colour", help: "Teal ramp, dark to light.", kind: ControlKind::Palette },
+        ],
         layers: &[Layer::Back, Layer::Base, Layer::Light],
         ..Meta::DEFAULT
     },
@@ -32,9 +48,6 @@ pub fn act() -> Act {
     Act { on_body: true, poses: Some(vec![key(0.0, s1.clone()), key(1.2, s2), key(2.4, s1)]), ..Act::DEFAULT }
 }
 
-const TICKS: f64 = 4.0;
-const STEP: f64 = D / TICKS;
-const R: f64 = 18.0;
 
 struct Hand {
     ang: f64,
@@ -42,11 +55,12 @@ struct Hand {
 }
 
 // the hand's angle: it waits, pulls back a little, snaps a quarter turn, overshoots and settles
-fn hand(t: f64) -> Hand {
-    let k = (t / STEP).floor();
-    let ph = (t - k * STEP) / STEP;
-    let base = -PI / 2.0 + (k * TAU) / TICKS;
-    let q = TAU / TICKS;
+fn hand(t: f64, ticks: f64) -> Hand {
+    let step = D / ticks;
+    let k = (t / step).floor();
+    let ph = (t - k * step) / step;
+    let base = -PI / 2.0 + (k * TAU) / ticks;
+    let q = TAU / ticks;
     if ph < 0.62 {
         return Hand { ang: base, flash: 0.0 };
     }
@@ -59,24 +73,25 @@ fn hand(t: f64) -> Hand {
     Hand { ang: base - 0.1 * (1.0 - clamp(s / 0.2, 0.0, 1.0)) + q * snap + wob, flash: js::exp(-s * 5.0) }
 }
 // the flash of the last tick, still fading after the hand has settled
-fn afterglow(t: f64) -> f64 {
-    let s = (((t - STEP * 0.72) % STEP) + STEP) % STEP;
+fn afterglow(t: f64, ticks: f64) -> f64 {
+    let step = D / ticks;
+    let s = (((t - step * 0.72) % step) + step) % step;
     js::exp(-s * 4.0)
 }
 
-fn dial(p: &mut Painter, c: &[u32], cx: f64, cy: f64, t: f64) {
-    let h = hand(t);
-    let fl = js::max(h.flash, afterglow(t));
+fn dial(p: &mut Painter, c: &[u32], cx: f64, cy: f64, t: f64, rad: f64, ticks: f64) {
+    let h = hand(t, ticks);
+    let fl = js::max(h.flash, afterglow(t, ticks));
     // a glassy face, lit from the top left
-    p.disc(cx, cy, R - 1.0, c[2], 0.2);
-    p.disc(cx - R * 0.25, cy - R * 0.3, R * 0.5, c[4], 0.08);
+    p.disc(cx, cy, rad - 1.0, c[2], 0.2);
+    p.disc(cx - rad * 0.25, cy - rad * 0.3, rad * 0.5, c[4], 0.08);
     // the rim: a dark edge, a bright band, a thin inner line
-    p.ring(cx, cy, R + 1.0, 1.0, c[0], 1.0);
+    p.ring(cx, cy, rad + 1.0, 1.0, c[0], 1.0);
     let (c4, c5, c6, c7) = (c[4], c[5], c[6], c[7]);
     p.ring(
         cx,
         cy,
-        R,
+        rad,
         2.0,
         |v: f64, ang: f64| {
             if js::sin(ang + 0.8) < -0.3 {
@@ -93,20 +108,20 @@ fn dial(p: &mut Painter, c: &[u32], cx: f64, cy: f64, t: f64) {
         },
         1.0,
     );
-    p.ring(cx, cy, R - 3.5, 1.0, c[3], 0.6);
+    p.ring(cx, cy, rad - 3.5, 1.0, c[3], 0.6);
     // the minute dots, then the hour marks, the quarters longer and brighter
     for i in 0..60 {
         if i % 5 == 0 {
             continue;
         }
         let a = (i as f64 / 60.0) * TAU;
-        p.dot(cx + js::cos(a) * (R - 2.6), cy + js::sin(a) * (R - 2.6), c[4], 0.8);
+        p.dot(cx + js::cos(a) * (rad - 2.6), cy + js::sin(a) * (rad - 2.6), c[4], 0.8);
     }
     for i in 0..12 {
         let a = (i as f64 / 12.0) * TAU;
         let big = i % 3 == 0;
-        let r0 = R - 2.5;
-        let r1 = R - if big { 6.0 } else { 4.5 };
+        let r0 = rad - 2.5;
+        let r1 = rad - if big { 6.0 } else { 4.5 };
         let co = js::cos(a);
         let s = js::sin(a);
         p.line(cx + co * r0, cy + s * r0, cx + co * r1, cy + s * r1, if big { c[6] } else { c[5] }, 1.0);
@@ -114,20 +129,20 @@ fn dial(p: &mut Painter, c: &[u32], cx: f64, cy: f64, t: f64) {
     // the hands: a short one that only shudders, a long heavy one that ticks
     let shud = h.flash * js::sin(t * 60.0) * 0.06;
     let ha = -PI / 2.0 + 2.2 + shud;
-    p.beam(cx, cy, cx + js::cos(ha) * R * 0.5, cy + js::sin(ha) * R * 0.5, 2.2, c[5], 1.0);
-    let tx = cx + js::cos(h.ang) * (R - 4.0);
-    let ty = cy + js::sin(h.ang) * (R - 4.0);
+    p.beam(cx, cy, cx + js::cos(ha) * rad * 0.5, cy + js::sin(ha) * rad * 0.5, 2.2, c[5], 1.0);
+    let tx = cx + js::cos(h.ang) * (rad - 4.0);
+    let ty = cy + js::sin(h.ang) * (rad - 4.0);
     p.beam(cx, cy, tx, ty, 2.4, |u: f64, _: f64| if u > 0.8 { c7 } else { c6 }, 1.0);
     p.circle(cx, cy, 2.0, c[6], 1.0);
     p.px(cx, cy, c[1]);
     // light: the face glows, the rim flares as each tick lands, a ripple runs out from it
-    p.glow(cx, cy, R + 8.0, c[4], 0.14 + 0.2 * fl);
-    p.glow_ring(cx, cy, R, 3.0, c[5], 0.12 + 0.35 * fl);
+    p.glow(cx, cy, rad + 8.0, c[4], 0.14 + 0.2 * fl);
+    p.glow_ring(cx, cy, rad, 3.0, c[5], 0.12 + 0.35 * fl);
     p.glow(tx, ty, 5.0, c[6], 0.3 + 0.3 * h.flash);
     if h.flash > 0.02 {
         let s = 1.0 - h.flash;
-        p.ring(cx, cy, R + 2.0 + 10.0 * s, 1.0, c[5], h.flash);
-        p.glow_ring(cx, cy, R + 2.0 + 10.0 * s, 3.0, c[4], 0.3 * h.flash);
+        p.ring(cx, cy, rad + 2.0 + 10.0 * s, 1.0, c[5], h.flash);
+        p.glow_ring(cx, cy, rad + 2.0 + 10.0 * s, 3.0, c[4], 0.3 * h.flash);
     }
 }
 
@@ -135,11 +150,12 @@ pub fn draw_back(p: &mut Painter, t: f64, o: &Opts) {
     let c = fit(&o.ramp("palette"), 8);
     let a = o.actor().unwrap();
     p.on(Layer::Base);
-    dial(p, &c, 0.0, a.y + 3.0, t);
+    let ticks = o.num("ticks");
+    dial(p, &c, 0.0, a.y + 3.0, t, o.num("dial"), ticks);
     // the body lags behind itself: an after-image of its outline, dragged a step back after every tick
-    let lag = afterglow(t);
+    let lag = afterglow(t, ticks);
     if lag > 0.05 {
-        p.outline(&a.mask, a.x - 1.0 - js::round(2.0 * lag), a.y, c[5], 0.55 * lag);
+        p.outline(&a.mask, a.x - 1.0 - js::round(o.num("drag") * lag), a.y, c[5], 0.55 * lag);
     }
 }
 
@@ -147,13 +163,15 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
     let c = fit(&o.ramp("palette"), 8);
     let a = o.actor().unwrap();
     let s = shape(a);
-    let fl = js::max(hand(t).flash, afterglow(t));
+    let ticks = o.num("ticks");
+    let fl = js::max(hand(t, ticks).flash, afterglow(t, ticks));
+    let film = o.num("film");
     // a cold film of time over the body, thickening with each tick
     for &[mx, my] in &s.body {
-        p.blend(a.x + mx, a.y + my, c[5], 0.08 + 0.12 * fl);
+        p.blend(a.x + mx, a.y + my, c[5], film + 0.12 * fl);
     }
     // drops sinking in slow motion, ghosts trailing them, slow rings where they reach the floor
-    cycle(t, D, 6, o.num("seed") + 3.0, |r: &Rng| r.range(1.6, 2.2), |age, life, r, _| {
+    cycle(t, D, o.num("drops") as usize, o.num("seed") + 3.0, |r: &Rng| r.range(1.6, 2.2), |age, life, r, _| {
         let side = if r.next() < 0.5 { -1.0 } else { 1.0 };
         let x = side * r.range(10.0, 17.0);
         let y0 = a.y + r.range(6.0, 22.0);

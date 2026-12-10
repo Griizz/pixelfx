@@ -19,8 +19,27 @@ pub static EFFECT: Effect = Effect {
             "palette": ["#212f6b", "#2c58aa", "#3a8bd8", "#62c8f4", "#b8c9e8", "#e8f1ff", "#ffffff"],
             "sparks": ["#fff3a6", "#ffe26b", "#ff8a2a", "#f2561d"],
             "radius": 42,
+            "thick": 12,
+            "tilt": -0.38,
+            "squash": 0.6,
+            "shavings": 16,
+            "cut_sparks": 10,
+            "glint": 9,
+            "glow": 0.5,
             "seed": 2
         }"##,
+        controls: &[
+            Control { key: "radius", label: "Slash radius", group: "Crescent", help: "How wide the curve of the cut is, in pixels.", kind: ControlKind::Num { min: 30.0, max: 50.0, step: 1.0 } },
+            Control { key: "thick", label: "Thickness", group: "Crescent", help: "How thick the crescent is at its widest.", kind: ControlKind::Num { min: 6.0, max: 16.0, step: 0.5 } },
+            Control { key: "tilt", label: "Tilt", group: "Crescent", help: "How far the cut is tipped over.", kind: ControlKind::Num { min: -0.8, max: 0.0, step: 0.02 } },
+            Control { key: "squash", label: "Squash", group: "Crescent", help: "How flat the swing's circle is seen from the side.", kind: ControlKind::Num { min: 0.35, max: 0.9, step: 0.01 } },
+            Control { key: "glow", label: "Edge glow", group: "Light", help: "Strength of the light riding the head of the swing.", kind: ControlKind::Num { min: 0.0, max: 0.9, step: 0.02 } },
+            Control { key: "glint", label: "Tip glint", group: "Light", help: "Size of the star glint at the tip, in pixels.", kind: ControlKind::Num { min: 0.0, max: 14.0, step: 0.5 } },
+            Control { key: "shavings", label: "Shavings", group: "Sparks", help: "Bright shavings flung off the arc.", kind: ControlKind::Count { min: 0, max: 32 } },
+            Control { key: "cut_sparks", label: "Edge sparks", group: "Sparks", help: "Sparks thrown off the edge as it stops.", kind: ControlKind::Count { min: 1, max: 20 } },
+            Control { key: "palette", label: "Slash colours", group: "Colour", help: "Ramp for the crescent, dark to light.", kind: ControlKind::Palette },
+            Control { key: "sparks", label: "Spark colours", group: "Colour", help: "Colours of the flung sparks.", kind: ControlKind::Palette },
+        ],
         layers: &[Layer::Base, Layer::Front, Layer::Light],
         ..Meta::DEFAULT
     },
@@ -169,6 +188,14 @@ fn tip_of(s: &Arc) -> Tip {
     Tip { x, y, dx: (x2 - x) / l, dy: (y2 - y) / l }
 }
 
+#[derive(Clone, Copy)]
+struct Knobs {
+    shavings: usize,
+    sparks: usize,
+    glint: f64,
+    glow: f64,
+}
+
 struct SwordSlash {
     c: Vec<u32>,
     rg: Rng,
@@ -178,6 +205,7 @@ struct SwordSlash {
     tip: Tip,
     t: f64,
     landed: bool,
+    k: Knobs,
 }
 
 pub fn create(o: &Opts) -> Box<dyn Sim> {
@@ -187,7 +215,7 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
     let r0 = o.num("radius");
     let (a0, a1) = (-2.55, 0.95);
     // the main smear, and a thinner echo just inside it a beat behind
-    let a = Arc { cx: 6.0, cy: -26.0, r: r0, sy: 0.6, rot: -0.38, a0, a1, w: 12.0, t0: 0.0, sweep: 0.06, hold: 0.06, trail: 0.24, ramp: c.clone() };
+    let a = Arc { cx: 6.0, cy: -26.0, r: r0, sy: o.num("squash"), rot: o.num("tilt"), a0, a1, w: o.num("thick"), t0: 0.0, sweep: 0.06, hold: 0.06, trail: 0.24, ramp: c.clone() };
     let e = Arc {
         r: r0 * (33.0 / 42.0),
         w: r0 * (4.5 / 42.0),
@@ -200,7 +228,8 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
         ..a.clone()
     };
     let tip = tip_of(&a);
-    Box::new(SwordSlash { c, rg, ps, a, e, tip, t: 0.0, landed: false })
+    let k = Knobs { shavings: o.num("shavings") as usize, sparks: o.num("cut_sparks") as usize, glint: o.num("glint"), glow: o.num("glow") };
+    Box::new(SwordSlash { c, rg, ps, a, e, tip, t: 0.0, landed: false, k })
 }
 
 impl Sim for SwordSlash {
@@ -210,13 +239,13 @@ impl Sim for SwordSlash {
         if !self.landed && self.t >= a.sweep {
             self.landed = true;
             // sparks off the edge where it stops, and bright shavings flung off the arc
-            for _ in 0..10 {
+            for _ in 0..self.k.sparks {
                 let an = js::atan2(tip.dy, tip.dx) + rg.range(-0.5, 0.5);
                 let sp = rg.range(150.0, 400.0);
                 let life = rg.range(0.12, 0.35);
                 self.ps.spawn(P::SPARK, tip.x, tip.y, js::cos(an) * sp, js::sin(an) * sp, life, WHITE, 1.0, 0.0, 0);
             }
-            for _ in 0..16 {
+            for _ in 0..self.k.shavings {
                 let an = a.a0 + (a.a1 - a.a0) * rg.range(0.3, 1.0);
                 let [x, y] = on_arc(a, a.r, an);
                 let ox = x - a.cx;
@@ -238,12 +267,12 @@ impl Sim for SwordSlash {
         // the tip glints as the edge arrives
         let g = t - a.sweep * 0.6;
         if g > 0.0 && g < 0.22 {
-            sparkle(p, tip.x, tip.y, 9.0 * ease::out_back(js::min(1.0, g / 0.05)) * (1.0 - g / 0.22), c[5], c[3], 0.6);
+            sparkle(p, tip.x, tip.y, self.k.glint * ease::out_back(js::min(1.0, g / 0.05)) * (1.0 - g / 0.22), c[5], c[3], 0.6);
         }
         // light rides the head of the swing
         if t < 0.3 {
             let [x, y] = on_arc(a, a.r - 4.0, a.a0 + (a.a1 - a.a0) * ease::out_expo(clamp01(t / a.sweep)));
-            p.glow(x, y, 40.0, c[3], 0.5 * (1.0 - t / 0.3));
+            p.glow(x, y, 40.0, c[3], self.k.glow * (1.0 - t / 0.3));
         }
         self.ps.draw(p, None);
     }

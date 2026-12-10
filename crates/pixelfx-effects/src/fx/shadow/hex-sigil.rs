@@ -14,8 +14,19 @@ pub static EFFECT: Effect = Effect {
         fps: 30.0,
         bg: "ground",
         // palette: VOID
-        options: r##"{ "palette": ["#06040b", "#150c26", "#2a1150", "#461a84", "#6f2cc0", "#9d5cec", "#cfa6ff", "#f6eaff"], "seed": 7 }"##,
+        options: r##"{ "palette": ["#06040b", "#150c26", "#2a1150", "#461a84", "#6f2cc0", "#9d5cec", "#cfa6ff", "#f6eaff"], "size": 1, "pen_sparks": 1, "pen_embers": 1, "streaks": 1, "glyph_sparks": 4, "flare_sparks": 24, "smoke": 8, "glow": 0.3, "seed": 7 }"##,
         layers: &[Layer::Base, Layer::Front, Layer::Light],
+        controls: &[
+            Control { key: "size", label: "Sigil size", group: "Sigil", help: "How large the traced sigil is.", kind: ControlKind::Num { min: 0.6, max: 1.3, step: 0.05 } },
+            Control { key: "glow", label: "Glow", group: "Sigil", help: "Strength of the glow behind the sigil.", kind: ControlKind::Num { min: 0.0, max: 0.8, step: 0.02 } },
+            Control { key: "pen_sparks", label: "Pen sparks", group: "Pen", help: "How many sparks the burning pen spits.", kind: ControlKind::Num { min: 0.0, max: 3.0, step: 0.1 } },
+            Control { key: "pen_embers", label: "Pen embers", group: "Pen", help: "How many burning embers drip from the pen.", kind: ControlKind::Num { min: 0.0, max: 3.0, step: 0.1 } },
+            Control { key: "streaks", label: "Power streaks", group: "Pen", help: "How many streaks of power race in to the sigil.", kind: ControlKind::Num { min: 0.0, max: 2.0, step: 0.1 } },
+            Control { key: "glyph_sparks", label: "Glyph sparks", group: "Glyphs", help: "Sparks as each glyph pops in.", kind: ControlKind::Count { min: 0, max: 10 } },
+            Control { key: "flare_sparks", label: "Flare sparks", group: "Flare", help: "Sparks sprayed when the sigil flares white.", kind: ControlKind::Count { min: 0, max: 60 } },
+            Control { key: "smoke", label: "Smoke puffs", group: "Flare", help: "Smoke rising as the sigil crumbles.", kind: ControlKind::Count { min: 0, max: 16 } },
+            Control { key: "palette", label: "Palette", group: "Colour", help: "Colours from dark to bright.", kind: ControlKind::Palette },
+        ],
         ..Meta::DEFAULT
     },
     create: Some(create),
@@ -48,18 +59,18 @@ fn circle(r: f64, a0: f64) -> Vec<[f64; 2]> {
 }
 
 // the strokes, in the order the pen draws them, as points with the moment the pen passes each
-fn strokes() -> (Vec<SPt>, f64) {
+fn strokes(s: f64) -> (Vec<SPt>, f64) {
     let mut paths: Vec<Vec<[f64; 2]>> = Vec::new();
-    paths.push(circle(RO, -PI / 2.0));
+    paths.push(circle(RO * s, -PI / 2.0));
     // a seven-pointed star, drawn in one stroke, three points round each time
     let mut star = Vec::new();
     for i in 0..=7 {
         let a = -PI / 2.0 + ((i * 3) % 7) as f64 * (TAU / 7.0);
-        star.push([js::cos(a) * RI, CY + js::sin(a) * RI]);
+        star.push([js::cos(a) * RI * s, CY + js::sin(a) * RI * s]);
     }
     paths.push(star);
-    paths.push(circle(RI, -PI / 2.0));
-    paths.push(circle(RC, PI / 2.0));
+    paths.push(circle(RI * s, -PI / 2.0));
+    paths.push(circle(RC * s, PI / 2.0));
     paths.push(vec![[0.0, CY - 3.5], [2.0, CY], [0.0, CY + 3.5], [-2.0, CY], [0.0, CY - 3.5]]);
     // sample every half pixel, timing the pen along it
     let mut pts = Vec::new();
@@ -91,7 +102,7 @@ struct Glyph {
 }
 
 // seven small glyphs of our own: a spine and two or three branches on a 3x3 grid of nodes
-fn glyphs(seed: f64) -> Vec<Glyph> {
+fn glyphs(seed: f64, size: f64) -> Vec<Glyph> {
     (0..7)
         .map(|i| {
             let r = rng!(seed, i, 31);
@@ -112,7 +123,7 @@ fn glyphs(seed: f64) -> Vec<Glyph> {
                 k += 1.0;
             }
             let ang = -PI / 2.0 + (i as f64 * TAU) / 7.0 + PI / 7.0;
-            let rr = (RO + RI) / 2.0;
+            let rr = ((RO + RI) / 2.0) * size;
             Glyph { x: js::cos(ang) * rr, y: CY + js::sin(ang) * rr, segs, t: GLYPH + i as f64 * 0.07, popped: false }
         })
         .collect()
@@ -147,8 +158,9 @@ struct HexSigil {
 pub fn create(o: &Opts) -> Box<dyn Sim> {
     let c = fit(&o.ramp("palette"), 8);
     let r = Rng::new(o.num("seed"));
-    let (pts, end) = strokes();
-    let g = glyphs(o.num("seed"));
+    let size = o.num("size");
+    let (pts, end) = strokes(size);
+    let g = glyphs(o.num("seed"), size);
     let ps = Particles::new(ParticlesOpts { rng: Some(r.clone()), ground: Some(Box::new(|_| 0.0)), sparks: Some(vec![WHITE, c[7], c[6], c[5]]), ..Default::default() });
     let embers = Particles::new(ParticlesOpts { rng: Some(r.clone()), ground: Some(Box::new(|_| 0.0)), sparks: Some(vec![c[7], c[6], c[5], c[4]]), ..Default::default() });
     let puffs = Puffs::new(PuffsOpts {
@@ -170,24 +182,25 @@ impl HexSigil {
 }
 
 impl Sim for HexSigil {
-    fn update(&mut self, dt: f64, _o: &Opts) {
+    fn update(&mut self, dt: f64, o: &Opts) {
         self.t += dt;
         let t = self.t;
         let c = self.c.clone();
         let r = self.r.clone();
+        let (pen_sparks, pen_embers, streaks) = (o.num("pen_sparks"), o.num("pen_embers"), o.num("streaks"));
         // the pen: it spits sparks and drips burning embers as it writes
         while self.pi < self.pts.len() - 1 && self.pts[self.pi + 1].t <= t {
             self.pi += 1;
         }
         if t > 0.12 && t < self.end {
             let q = self.pen();
-            if r.chance(dt * 70.0) {
+            if r.chance(dt * 70.0 * pen_sparks) {
                 let vx = r.range(-70.0, 70.0);
                 let vy = r.range(-100.0, 20.0);
                 let life = r.range(0.12, 0.35);
                 self.ps.spawn(P::SPARK, q.x, q.y, vx, vy, life, WHITE, 1.0, 0.0, 0);
             }
-            if r.chance(dt * 10.0) {
+            if r.chance(dt * 10.0 * pen_embers) {
                 let vx = r.range(-12.0, 12.0);
                 let vy = r.range(5.0, 25.0);
                 let life = r.range(0.5, 0.9);
@@ -195,7 +208,7 @@ impl Sim for HexSigil {
             }
         }
         // power drawn into the sigil while it's written and held: streaks racing in to its heart
-        if t > 0.2 && t < FLARE - 0.05 && r.chance(dt * (8.0 + 14.0 * smooth(0.2, FLARE, t))) {
+        if t > 0.2 && t < FLARE - 0.05 && r.chance(dt * (8.0 + 14.0 * smooth(0.2, FLARE, t)) * streaks) {
             let a = r.range(0.0, TAU);
             let d0 = r.range(40.0, 60.0);
             let tt = r.range(0.22, 0.32);
@@ -207,7 +220,7 @@ impl Sim for HexSigil {
             if !g.popped && t >= g.t {
                 g.popped = true;
                 self.lights.push(Glow { x: g.x, y: g.y, r: 14.0, k: 0.7, life: 0.2, max: 0.2 });
-                for _ in 0..4 {
+                for _ in 0..o.num("glyph_sparks") as usize {
                     let vx = r.range(-60.0, 60.0);
                     let vy = r.range(-70.0, 20.0);
                     let life = r.range(0.1, 0.25);
@@ -219,7 +232,7 @@ impl Sim for HexSigil {
             self.flared = true;
             self.lights.push(Glow { x: 0.0, y: CY, r: 96.0, k: 1.4, life: 0.45, max: 0.45 });
             self.lights.push(Glow { x: 0.0, y: CY, r: 44.0, k: 1.0, life: 0.14, max: 0.14 });
-            for _ in 0..24 {
+            for _ in 0..o.num("flare_sparks") as usize {
                 let a = r.range(0.0, TAU);
                 let sp = r.range(60.0, 130.0);
                 let life = r.range(0.2, 0.45);
@@ -265,7 +278,7 @@ impl Sim for HexSigil {
                 let size = r.range(3.0, 5.0);
                 self.puffs.spawn(PK::SOOT, g.x, g.y, vx, vy, life, size, 0.0, false);
             }
-            for _ in 0..8 {
+            for _ in 0..o.num("smoke") as usize {
                 let x = r.range(-20.0, 20.0);
                 let y = CY + r.range(-20.0, 20.0);
                 let vx = r.range(-8.0, 8.0);
@@ -293,17 +306,17 @@ impl Sim for HexSigil {
     fn has_draw_back(&self) -> bool {
         true
     }
-    fn draw_back(&mut self, p: &mut Painter, _t: f64, _o: &Opts) {
+    fn draw_back(&mut self, p: &mut Painter, _t: f64, o: &Opts) {
         let (c, t) = (&self.c, self.t);
         p.on(Layer::Front);
         self.puffs.draw(p, PK::SOOT, Some(PuffLight { x: 0.0, y: CY, k: if self.broke { 0.3 } else { 0.0 }, reach: 50.0 }));
         let k = if t < BREAK { smooth(0.1, 0.6, t) } else { 1.0 - smooth(BREAK, BREAK + 0.6, t) };
         if k > 0.0 {
-            p.glow(0.0, CY, 52.0, c[4], 0.3 * k);
+            p.glow(0.0, CY, 52.0, c[4], o.num("glow") * k);
         }
     }
 
-    fn draw(&mut self, p: &mut Painter, _t: f64, _o: &Opts) {
+    fn draw(&mut self, p: &mut Painter, _t: f64, o: &Opts) {
         let (c, t) = (&self.c, self.t);
         if !self.broke {
             // the traced lines
@@ -370,7 +383,7 @@ impl Sim for HexSigil {
             sparkle(p, 0.0, CY, 18.0 * (1.0 - bu), c[7], c[5], 0.9 * (1.0 - bu));
         }
         if fu > 0.0 && fu < 1.0 {
-            ring_fast(p, 0.0, CY, RO + 3.0 + 12.0 * ease::out_cubic(fu), js::max(1.0, 3.0 * (1.0 - fu)), if fu < 0.4 { WHITE } else if fu < 0.7 { c[6] } else { c[4] }, 1.0);
+            ring_fast(p, 0.0, CY, RO * o.num("size") + 3.0 + 12.0 * ease::out_cubic(fu), js::max(1.0, 3.0 * (1.0 - fu)), if fu < 0.4 { WHITE } else if fu < 0.7 { c[6] } else { c[4] }, 1.0);
         }
         self.bits.draw(p);
         self.puffs.draw(p, PK::FLAME, None);

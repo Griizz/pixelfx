@@ -2,6 +2,7 @@
 // the rain (streaks with lit heads, splashes that throw droplets) are adapted from Sprite Fusion's open-source
 // lightning (https://www.spritefusion.com/pixel-art-vfx/lightning), MIT License, Copyright (c) 2026 Hugo Duprez.
 use super::lib_::{bayer, box_, clip, field, pass, sample, splash, trips, tree, Branch, Bx, Clip, SplashCol};
+use pixelfx::core::fx::Step;
 use pixelfx::core::*;
 
 pub static EFFECT: Effect = Effect {
@@ -18,9 +19,28 @@ pub static EFFECT: Effect = Effect {
         options: r##"{
             "palette": ["#09080f", "#121120", "#1b1a30", "#262541", "#363a5c", "#4f5d8c", "#7790c6", "#c2d6ff"],
             "bolt": ["#2a1a6e", "#4835c2", "#6a6cff", "#78b8ff", "#c6ebff", "#ffffff"],
+            "far": 300,
+            "near": 84,
+            "slant": 0.42,
+            "rolls": 1,
+            "flash": 1,
+            "sparks": 48,
+            "mist": 1,
             "seed": 5
         }"##,
         layers: &[Layer::Back, Layer::Base, Layer::Front, Layer::Light],
+        steps: &[("slant", Step::Num(0.02)), ("rolls", Step::Num(0.05)), ("flash", Step::Num(0.05)), ("mist", Step::Num(0.05))],
+        controls: &[
+            Control { key: "far", label: "Far rain", group: "Rain", help: "Thin dim drops behind the bolt.", kind: ControlKind::Count { min: 0, max: 800 } },
+            Control { key: "near", label: "Near rain", group: "Rain", help: "Long bright drops that splash close up.", kind: ControlKind::Count { min: 0, max: 220 } },
+            Control { key: "slant", label: "Wind slant", group: "Rain", help: "How far the wind drives the rain sideways.", kind: ControlKind::Num { min: 0.0, max: 0.9, step: 0.02 } },
+            Control { key: "rolls", label: "Cloud rolls", group: "Clouds", help: "How many billowing rolls make up the cloud deck.", kind: ControlKind::Num { min: 0.3, max: 1.6, step: 0.05 } },
+            Control { key: "flash", label: "Flash strength", group: "Lightning", help: "How brightly each stroke lights the sky and rain.", kind: ControlKind::Num { min: 0.2, max: 1.5, step: 0.05 } },
+            Control { key: "sparks", label: "Impact sparks", group: "Lightning", help: "Sparks thrown up where the bolt strikes.", kind: ControlKind::Count { min: 0, max: 120 } },
+            Control { key: "mist", label: "Ground mist", group: "Ground", help: "Low mist kicked up by the rain.", kind: ControlKind::Num { min: 0.0, max: 2.0, step: 0.05 } },
+            Control { key: "palette", label: "Storm colours", group: "Colour", help: "Ramp of the clouds and rain.", kind: ControlKind::Palette },
+            Control { key: "bolt", label: "Bolt colours", group: "Colour", help: "Ramp of the lightning.", kind: ControlKind::Palette },
+        ],
         ..Meta::DEFAULT
     },
     draw: Some(draw),
@@ -90,7 +110,7 @@ pub fn draw_back(p: &mut Painter, t: f64, o: &Opts) {
     let s = o.num("seed");
     let c = fit(&o.ramp("palette"), 8);
     let v = fit(&o.ramp("bolt"), 6);
-    let f = flash_at(t);
+    let f = flash_at(t) * o.num("flash");
     let sh = sheet_at(t);
     let far = far_at(t);
     let lead = if t > T_LEAD && t < T1 { 0.25 + 0.2 * js::sin(t * 70.0) } else { 0.0 };
@@ -130,19 +150,19 @@ pub fn draw_back(p: &mut Painter, t: f64, o: &Opts) {
         });
     }
     p.on(Layer::Front);
-    veil(p, t, s, &c, &v, f);
+    veil(p, t, s, &c, &v, f, o.num("slant"));
     let mut q = clip(p, &EFFECT.meta);
     // far rain behind the bolt; the bolt's root disappears up into the cloud
     q.p.on(Layer::Base);
-    rain(&mut q, t, s, &c, &v, f, false);
+    rain(&mut q, t, s, &c, &v, f, false, o);
     if t > T_LEAD && t < T2 + 0.7 {
         bolt(&mut q, t, s, &v);
     }
-    deck(&mut q, b, t, s, &c, &v, &lit_at, !srcs.is_empty());
+    deck(&mut q, b, t, s, &c, &v, &lit_at, !srcs.is_empty(), o.num("rolls"));
     crawler(&mut q, t, s, &v);
-    floor(&mut q, t, s, &c, &v, f);
+    floor(&mut q, t, s, &c, &v, f, o.num("mist"));
     q.p.on(Layer::Base);
-    strike(&mut q, t, s, &c, &v);
+    strike(&mut q, t, s, &c, &v, o);
 }
 
 pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
@@ -151,8 +171,8 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
     let s = o.num("seed");
     let c = fit(&o.ramp("palette"), 8);
     let v = fit(&o.ramp("bolt"), 6);
-    let f = flash_at(t);
-    rain(&mut q, t, s, &c, &v, f, true);
+    let f = flash_at(t) * o.num("flash");
+    rain(&mut q, t, s, &c, &v, f, true, o);
 }
 
 // the whole sky lights up with each stroke, most near the bolt
@@ -198,12 +218,12 @@ struct Roll {
     rx: f64,
 }
 // each roll pushes down out of its row, drifts on the wind and draws back up, on its own clock (born once a loop)
-fn rolls(s: f64, t: f64) -> Vec<Vec<Roll>> {
+fn rolls(s: f64, t: f64, rm: f64) -> Vec<Vec<Roll>> {
     ROWS.iter()
         .enumerate()
         .map(|(j, rw)| {
             let mut out = Vec::new();
-            for i in 0..rw.n {
+            for i in 0..(rw.n as f64 * rm).round() as usize {
                 let l = rw.life[0] + rand!(s, j, i, 1) * (rw.life[1] - rw.life[0]);
                 let age = wrap(t - rand!(s, j, i, 2) * D, D);
                 if age >= l {
@@ -222,12 +242,12 @@ fn rolls(s: f64, t: f64) -> Vec<Vec<Roll>> {
 }
 // sheets of rain sweeping across on the gusts: a translucent haze, streaked along the rain, that hides the stars
 // and catches the flash where it's thickest
-fn veil(p: &mut Painter, t: f64, s: f64, c: &[u32], v: &[u32], f: f64) {
+fn veil(p: &mut Painter, t: f64, s: f64, c: &[u32], v: &[u32], f: f64, slant: f64) {
     let ff = field(s + 11.0, 256, 128, &[4, 8, 16]);
     let shift = (256.0 * 2.0 * t) / D;
     let glow = mix(c[3], v[3], 0.5);
     pass(p, &EFFECT.meta, -170.0, -0.5, |x, y, out| {
-        let n = sample(&ff, (x - y * SLANT) * 1.9 - shift, y * 0.16 + 7.0);
+        let n = sample(&ff, (x - y * slant) * 1.9 - shift, y * 0.16 + 7.0);
         let dens = clamp(0.45 + (n - 0.5) * 2.6, 0.0, 1.0);
         out.c = if f > 0.05 { mix(c[1], glow, js::min(1.0, f * dens * 0.7 * js::max(0.25, 1.0 - (x - BX1).abs() / 220.0))) } else { c[1] };
         out.a = 0.4 + 0.38 * dens;
@@ -236,8 +256,8 @@ fn veil(p: &mut Painter, t: f64, s: f64, c: &[u32], v: &[u32], f: f64) {
 }
 
 #[allow(clippy::too_many_arguments)]
-fn deck(q: &mut Clip, b: Bx, t: f64, s: f64, c: &[u32], v: &[u32], lit_at: &dyn Fn(f64, f64) -> f64, lit: bool) {
-    let rr = rolls(s, t);
+fn deck(q: &mut Clip, b: Bx, t: f64, s: f64, c: &[u32], v: &[u32], lit_at: &dyn Fn(f64, f64) -> f64, lit: bool, rm: f64) {
+    let rr = rolls(s, t, rm);
     let ff = field(s * 3.0 + 1.0, 256, 128, &[4, 8, 16, 32]);
     let drift = (256.0 * t) / D;
     let n = ROWS.len();
@@ -336,7 +356,10 @@ fn deck(q: &mut Clip, b: Bx, t: f64, s: f64, c: &[u32], v: &[u32], lit_at: &dyn 
 
 // the rain: far drops thin and dim, near drops long with bright heads; the flash lights every drop
 #[allow(clippy::too_many_arguments)]
-fn rain(q: &mut Clip, t: f64, s: f64, c: &[u32], v: &[u32], f: f64, near: bool) {
+fn rain(q: &mut Clip, t: f64, s: f64, c: &[u32], v: &[u32], f: f64, near: bool, o: &Opts) {
+    let slant = o.num("slant");
+    // the rain leans on the wind about its middle, so the sheet keeps covering the sky
+    let lean = (slant - SLANT) * 85.0;
     let lit_at = |x: f64| -> usize {
         let l = f * (0.3 + 0.7 * js::max(0.0, 1.0 - (x - BX1).abs() / 170.0));
         if l > 0.45 {
@@ -350,14 +373,14 @@ fn rain(q: &mut Clip, t: f64, s: f64, c: &[u32], v: &[u32], f: f64, near: bool) 
     if !near {
         let body_c = [c[4], c[4], c[5]];
         let head_c = [c[5], c[6], c[6]];
-        trips(t, D, 300, s * 7.0 + 1.0, 22.0, 28.0, |u, k, m, i| {
+        trips(t, D, o.num("far") as usize, s * 7.0 + 1.0, 22.0, 28.0, |u, k, m, i| {
             let j = wrap(k, m);
             let stop = -14.0 - rand!(s, i, j, 1) * 90.0;
             let y = -176.0 + (stop + 176.0) * u;
-            let x = -170.0 + rand!(s, i, j, 2) * 360.0 - (stop - y) * SLANT;
+            let x = -170.0 + rand!(s, i, j, 2) * 360.0 - (stop - y) * slant + lean;
             let l = 3.0 + rand!(s, i, j, 3) * 2.0;
-            let ux = SLANT / js::hypot(SLANT, 1.0);
-            let uy = 1.0 / js::hypot(SLANT, 1.0);
+            let ux = slant / js::hypot(slant, 1.0);
+            let uy = 1.0 / js::hypot(slant, 1.0);
             let lit = lit_at(x);
             let body = body_c[lit];
             let head = head_c[lit];
@@ -369,14 +392,14 @@ fn rain(q: &mut Clip, t: f64, s: f64, c: &[u32], v: &[u32], f: f64, near: bool) 
     let body_c = [c[6], c[6], v[4]];
     let head_c = [c[7], WHITE, WHITE];
     let tail_c = [c[4], c[5], v[3]];
-    trips(t, D, 84, s * 7.0 + 2.0, 30.0, 38.0, |u, k, m, i| {
+    trips(t, D, o.num("near") as usize, s * 7.0 + 2.0, 30.0, 38.0, |u, k, m, i| {
         let j = wrap(k, m);
         let z = 1.0 + rand!(s, i, j, 1) * 4.0;
         let y = -180.0 + (z + 180.0) * u;
-        let x = -175.0 + rand!(s, i, j, 2) * 370.0 - (z - y) * SLANT;
+        let x = -175.0 + rand!(s, i, j, 2) * 370.0 - (z - y) * slant + lean;
         let l = 9.0 + rand!(s, i, j, 3) * 5.0;
-        let ux = SLANT / js::hypot(SLANT, 1.0);
-        let uy = 1.0 / js::hypot(SLANT, 1.0);
+        let ux = slant / js::hypot(slant, 1.0);
+        let uy = 1.0 / js::hypot(slant, 1.0);
         let lit = lit_at(x);
         let body = body_c[lit];
         let head = head_c[lit];
@@ -557,12 +580,12 @@ fn draw_ps(q: &mut Clip, ps: &Particles) {
 }
 
 // where the bolt lands: a blinding hit, sparks that skip off the wet floor, steam, a glow that cools
-fn strike(q: &mut Clip, t: f64, s: f64, c: &[u32], v: &[u32]) {
+fn strike(q: &mut Clip, t: f64, s: f64, c: &[u32], v: &[u32], o: &Opts) {
     let a = t - T1;
     if a < 0.0 || a > 1.8 {
         return; // the last spray is gone by 1.6 s
     }
-    let k = flash_at(t);
+    let k = flash_at(t) * o.num("flash");
     if k > 0.0 {
         // arcs skitter out along the wet floor, new ones every frame
         let fr = (t * 30.0 + 1e-3).floor();
@@ -614,14 +637,15 @@ fn strike(q: &mut Clip, t: f64, s: f64, c: &[u32], v: &[u32]) {
             i += 1.0;
         }
     };
-    burst(&mut ps, 48, 1.0);
+    let n = o.num("sparks") as usize;
+    burst(&mut ps, n, 1.0);
     let mut tt = 0.0;
     let mut second = false;
     let dt = 1.0 / 120.0;
     while tt + dt <= a {
         if !second && tt >= T2 - T1 {
             second = true;
-            burst(&mut ps, 16, 0.7);
+            burst(&mut ps, n / 3, 0.7);
         }
         ps.update(dt);
         tt += dt;
@@ -635,7 +659,7 @@ fn strike(q: &mut Clip, t: f64, s: f64, c: &[u32], v: &[u32]) {
 
 // the wet floor: a dark sheen, a broken lip of light, pools that reflect the sky and flash with it, mist kicked
 // up by the rain drifting along the ground
-fn floor(q: &mut Clip, t: f64, s: f64, c: &[u32], v: &[u32], f: f64) {
+fn floor(q: &mut Clip, t: f64, s: f64, c: &[u32], v: &[u32], f: f64, mist: f64) {
     let ff = field(s + 3.0, 256, 128, &[4, 8, 16, 32]);
     let mm = field(s + 4.0, 256, 128, &[4, 8, 16]);
     let wind = (256.0 * 3.0 * t) / D;
@@ -646,7 +670,7 @@ fn floor(q: &mut Clip, t: f64, s: f64, c: &[u32], v: &[u32], f: f64) {
             return;
         }
         out.c = if f > 0.1 { mix(c[4], v[3], f) } else { c[4] };
-        out.a = js::min(0.3, m * 0.9) * (1.0 + y / 14.0);
+        out.a = js::min(0.3, m * 0.9) * (1.0 + y / 14.0) * mist;
         out.b = true;
     });
     q.p.on(Layer::Back);

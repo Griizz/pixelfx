@@ -18,8 +18,26 @@ pub static EFFECT: Effect = Effect {
             "flesh": ["#1e0c16", "#4a1a2c", "#7c2c40", "#b04a58", "#e07a80"],
             "iris": ["#0c2a14", "#1f6a2a", "#3fae3a", "#9be05a", "#e8ffb0"],
             "hover": 48,
+            "bob": 3,
+            "irisSize": 6.4,
+            "pupil": 2,
+            "veins": 7,
+            "motes": 8,
+            "glow": 1,
             "seed": 1
         }"##,
+        controls: &[
+            Control { key: "hover", label: "Hover height", group: "Body", help: "How high it floats above the floor.", kind: ControlKind::Num { min: 10.0, max: 76.0, step: 1.0 } },
+            Control { key: "bob", label: "Bobbing", group: "Body", help: "How far it bobs up and down.", kind: ControlKind::Num { min: 0.0, max: 8.0, step: 0.5 } },
+            Control { key: "veins", label: "Veins", group: "Body", help: "Bloodshot threads creeping in from the rim.", kind: ControlKind::Count { min: 0, max: 14 } },
+            Control { key: "irisSize", label: "Iris size", group: "Iris", help: "Radius of the iris.", kind: ControlKind::Num { min: 4.0, max: 9.0, step: 0.2 } },
+            Control { key: "pupil", label: "Pupil size", group: "Iris", help: "Radius of the pupil.", kind: ControlKind::Num { min: 1.0, max: 4.0, step: 0.1 } },
+            Control { key: "motes", label: "Orbiting motes", group: "Light", help: "Green motes wheeling round the eye.", kind: ControlKind::Count { min: 0, max: 16 } },
+            Control { key: "glow", label: "Glow strength", group: "Light", help: "Strength of the eerie halo.", kind: ControlKind::Num { min: 0.1, max: 2.5, step: 0.1 } },
+            Control { key: "palette", label: "Eyeball palette", group: "Colour", help: "Eyeball colours, dark to bright.", kind: ControlKind::Palette },
+            Control { key: "flesh", label: "Flesh palette", group: "Colour", help: "Eyelid and nerve colours, dark to bright.", kind: ControlKind::Palette },
+            Control { key: "iris", label: "Iris palette", group: "Colour", help: "Iris and glow colours, dark to bright.", kind: ControlKind::Palette },
+        ],
         layers: &[Layer::Back, Layer::Base, Layer::Light],
         ..Meta::DEFAULT
     },
@@ -55,17 +73,17 @@ struct At {
     x: f64,
     y: f64,
 }
-fn at(t: f64, hover: f64) -> At {
+fn at(t: f64, hover: f64, bob: f64) -> At {
     let a = (t / D) * TAU;
-    At { x: 1.5 * js::sin(a), y: -hover - 3.0 * js::sin(2.0 * a + 0.4) }
+    At { x: 1.5 * js::sin(a), y: -hover - bob * js::sin(2.0 * a + 0.4) }
 }
 
 // veins: branching red threads creeping in from the rim, fixed to the eyeball's surface
-fn veins(seed: f64) -> Vec<Vec<[f64; 2]>> {
+fn veins(seed: f64, n: usize) -> Vec<Vec<[f64; 2]>> {
     let mut out = Vec::new();
     let r = rng!(seed, 77);
-    for i in 0..7 {
-        let mut a = (i as f64 / 7.0) * TAU + r.range(-0.3, 0.3);
+    for i in 0..n {
+        let mut a = (i as f64 / n as f64) * TAU + r.range(-0.3, 0.3);
         let mut d = R - 0.5;
         let mut pts = vec![[js::cos(a) * d, js::sin(a) * d]];
         for _ in 0..4 {
@@ -79,12 +97,12 @@ fn veins(seed: f64) -> Vec<Vec<[f64; 2]>> {
 }
 
 #[allow(clippy::too_many_arguments)]
-fn eye(g: &mut Grid, c: &[u32], fl: &[u32], ir_c: &[u32], t: f64, seed: f64) {
+fn eye(g: &mut Grid, c: &[u32], fl: &[u32], ir_c: &[u32], t: f64, seed: f64, ir: f64, pupil: f64, nv: usize) {
     let vein = hex("#c42a3a");
     g.clear();
     let [lx, ly] = look(t);
     let l = lid(t);
-    let v = veins(seed);
+    let v = veins(seed, nv);
     let lit = |x: f64, y: f64, k: f64| js::hypot(-4.0 + (x + 4.0) / k, -4.5 + (y + 4.5) / k) <= R;
     // the sclera: a wet sphere lit from the top-left, pinker in its shadow
     g.shade(-R, -R, R, R, |x, y, _| {
@@ -113,8 +131,7 @@ fn eye(g: &mut Grid, c: &[u32], fl: &[u32], ir_c: &[u32], t: f64, seed: f64) {
     // the iris, foreshortened as it turns away, a dark ring, a green that brightens toward the pupil
     let fx = 1.0 - 0.32 * js::pow(lx.abs() / R, 1.4) * 3.0;
     let fy = 1.0 - 0.32 * js::pow(ly.abs() / R, 1.4) * 3.0;
-    let ir = 6.4;
-    let pr = 2.0 + 0.4 * js::sin((t / D) * TAU * 2.0);
+    let pr = pupil + 0.4 * js::sin((t / D) * TAU * 2.0);
     g.shade(lx - ir - 1.0, ly - ir - 1.0, lx + ir + 1.0, ly + ir + 1.0, |x, y, _| {
         let dx = (x - lx) / (ir * fx);
         let dy = (y - ly) / (ir * fy);
@@ -194,12 +211,13 @@ pub fn draw(p: &mut Painter, time: f64, o: &Opts) {
     let c = fit(&o.ramp("palette"), 6);
     let fl = fit(&o.ramp("flesh"), 5);
     let ic = fit(&o.ramp("iris"), 5);
-    let s = at(t, hover);
+    let (bob, gl, mn) = (o.num("bob"), o.num("glow"), o.num("motes") as usize);
+    let s = at(t, hover, bob);
     // the optic nerve hangs from the back, trailing the bob a beat behind: one tube, lit down its left side
     let mut ng = Grid::new(-20.0, -70.0, 40, 64);
     let mut sv = 0.0;
     while sv <= 20.0 {
-        let b = at(t - sv * 0.035, hover);
+        let b = at(t - sv * 0.035, hover, bob);
         let sw = 2.6 * js::pow(sv / 20.0, 1.3) * js::sin((t / D) * TAU * 2.0 - sv * 0.16);
         let r = lerp(2.0, 0.6, sv / 20.0);
         let cx = b.x + 1.0 + sw;
@@ -222,20 +240,20 @@ pub fn draw(p: &mut Painter, time: f64, o: &Opts) {
     ng.outline(fl[0], 1.0);
     ng.draw(p, 1.0, 0.0, 0.0);
     let mut g = Grid::new(-18.0, -18.0, 36, 38);
-    eye(&mut g, &c, &fl, &ic, t, seed);
+    eye(&mut g, &c, &fl, &ic, t, seed, o.num("irisSize"), o.num("pupil"), o.num("veins") as usize);
     g.draw(p, 1.0, s.x, s.y);
     // the iris glows, an eerie halo round the whole eye, motes circling it
     let [lx, ly] = look(t);
     let snaps: Vec<f64> = LOOKS.iter().map(|&[t0, _, _]| js::max(0.0, 1.0 - (wrap(t - t0 + D / 2.0, D) - D / 2.0).abs() / 0.2)).collect();
     let snap = js::max_n(&snaps);
     let open = 1.0 - lid(t);
-    p.glow(s.x + lx, s.y + ly, 15.0, ic[3], (0.5 + 0.3 * snap) * open);
-    p.glow(s.x + lx, s.y + ly, 5.0, ic[4], 0.4 * open);
-    p.glow(s.x, s.y, 50.0, ic[1], 0.3);
+    p.glow(s.x + lx, s.y + ly, 15.0, ic[3], (0.5 + 0.3 * snap) * open * gl);
+    p.glow(s.x + lx, s.y + ly, 5.0, ic[4], 0.4 * open * gl);
+    p.glow(s.x, s.y, 50.0, ic[1], 0.3 * gl);
     // motes of green light wheel round it on a tilted orbit, trailing short streaks
-    for i in 0..8 {
+    for i in 0..mn {
         let sp = (if i % 2 != 0 { 1.0 } else { -1.0 }) * (if i % 3 != 0 { 1.0 } else { 2.0 });
-        let a0 = (i as f64 * TAU) / 8.0;
+        let a0 = (i as f64 * TAU) / mn as f64;
         let rr = 19.0 + (i % 3) as f64 * 2.0;
         let mut prev: Option<[f64; 2]> = None;
         for k in (0..=5).rev() {
@@ -255,7 +273,7 @@ pub fn draw(p: &mut Painter, time: f64, o: &Opts) {
             }
             if k == 0 {
                 p.px(x, y, if z > 0.0 { ic[4] } else { ic[3] });
-                p.glow(x, y, 5.0, ic[3], 0.45);
+                p.glow(x, y, 5.0, ic[3], 0.45 * gl);
             }
             prev = Some([x, y]);
         }
@@ -265,11 +283,11 @@ pub fn draw(p: &mut Painter, time: f64, o: &Opts) {
 pub fn draw_back(p: &mut Painter, time: f64, o: &Opts) {
     let t = shift(time, D, o.num("seed"));
     let ic = fit(&o.ramp("iris"), 5);
-    let s = at(t, o.num("hover"));
+    let s = at(t, o.num("hover"), o.num("bob"));
     shadow(p, s.x, 0.0, 10.0, 1.5, hex("#0d0a12"), 0.5);
     let mut x = -26.0;
     while x <= 26.0 {
-        p.glow(s.x + x, -1.0, 18.0, ic[2], 0.15 * (1.0 - f64::abs(x) / 34.0));
+        p.glow(s.x + x, -1.0, 18.0, ic[2], 0.15 * o.num("glow") * (1.0 - f64::abs(x) / 34.0));
         x += 6.0;
     }
 }

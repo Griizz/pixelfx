@@ -2,6 +2,7 @@
 // motes with light) is adapted from Sprite Fusion's open-source poison cloud (https://www.spritefusion.com/pixel-art-vfx/poison),
 // MIT License, Copyright (c) 2026 Hugo Duprez.
 use super::lib_::Gas;
+use pixelfx::core::fx::Step;
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -22,9 +23,31 @@ pub static EFFECT: Effect = Effect {
             "palette": ["#06141c", "#0c2a34", "#11484e", "#17706a", "#22a08a", "#4cd0a8", "#a8f4d0", "#f0fff6"],
             "cap": ["#1a0c1e", "#3a1438", "#62204e", "#8e3462", "#bc5276", "#e88a96"],
             "stem": ["#2a2230", "#5a4e5e", "#9a8e98", "#d8ccd0", "#f6eeee"],
+            "lumps": 30,
+            "lump_size": 1,
+            "force": 1,
+            "density": 0.62,
+            "side_puffs": 6,
+            "spores": 40,
+            "falling": 0.12,
+            "twinkles": 6,
             "seed": 9
         }"##,
         layers: &[Layer::Back, Layer::Base, Layer::Front, Layer::Light],
+        steps: &[("lump_size", Step::Num(0.05)), ("force", Step::Num(0.05)), ("density", Step::Num(0.02)), ("falling", Step::Num(0.01))],
+        controls: &[
+            Control { key: "lumps", label: "Cloud lumps", group: "Cloud", help: "Lumps of gas shoved up from under the cap.", kind: ControlKind::Count { min: 0, max: 60 } },
+            Control { key: "lump_size", label: "Lump size", group: "Cloud", help: "How big the lumps swell.", kind: ControlKind::Num { min: 0.5, max: 1.25, step: 0.05 } },
+            Control { key: "force", label: "Puff force", group: "Cloud", help: "How hard the cloud is thrown out.", kind: ControlKind::Num { min: 0.5, max: 1.2, step: 0.05 } },
+            Control { key: "density", label: "Cloud opacity", group: "Cloud", help: "How solid the cloud looks.", kind: ControlKind::Num { min: 0.2, max: 1.0, step: 0.02 } },
+            Control { key: "side_puffs", label: "Side puffs", group: "Cloud", help: "Small puffs shot out sideways from under the cap.", kind: ControlKind::Count { min: 0, max: 16 } },
+            Control { key: "spores", label: "Spores", group: "Spores", help: "Glowing spores flung out with the cloud.", kind: ControlKind::Count { min: 0, max: 100 } },
+            Control { key: "falling", label: "Falling spores", group: "Spores", help: "How often spores drift down afterwards.", kind: ControlKind::Num { min: 0.0, max: 0.4, step: 0.01 } },
+            Control { key: "twinkles", label: "Twinkles", group: "Spores", help: "Stars that glint in the cloud.", kind: ControlKind::Count { min: 0, max: 16 } },
+            Control { key: "palette", label: "Spore colours", group: "Colour", help: "Ramp of the cloud and spores, dark to bright.", kind: ControlKind::Palette },
+            Control { key: "cap", label: "Cap colours", group: "Colour", help: "Ramp of the toadstool cap.", kind: ControlKind::Palette },
+            Control { key: "stem", label: "Stem colours", group: "Colour", help: "Ramp of the stem and gills.", kind: ControlKind::Palette },
+        ],
         ..Meta::DEFAULT
     },
     create: Some(create),
@@ -136,6 +159,14 @@ struct SporeBurst {
     t: f64,
     puffed: bool,
     grown: bool,
+    lumps: usize,
+    lump_size: f64,
+    force: f64,
+    density: f64,
+    side_puffs: usize,
+    spores: usize,
+    falling: f64,
+    twinkles: usize,
 }
 
 pub fn create(o: &Opts) -> Box<dyn Sim> {
@@ -144,7 +175,26 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
     let sm = fit(&o.ramp("stem"), 5);
     let r = Rng::new(o.num("seed"));
     let ps = Particles::new(ParticlesOpts { rng: Some(r.clone()), ground: Some(Box::new(|_| 0.0)), sparks: Some(vec![k[7], k[6], k[5], k[4]]), haze: Some(k[5]), ..Default::default() });
-    Box::new(SporeBurst { k, cs, sm, r, ps, gas: Gas::new(), lights: Lights::new(), t: 0.0, puffed: false, grown: false })
+    Box::new(SporeBurst {
+        k,
+        cs,
+        sm,
+        r,
+        ps,
+        gas: Gas::new(),
+        lights: Lights::new(),
+        t: 0.0,
+        puffed: false,
+        grown: false,
+        lumps: o.num("lumps") as usize,
+        lump_size: o.num("lump_size"),
+        force: o.num("force"),
+        density: o.num("density"),
+        side_puffs: o.num("side_puffs") as usize,
+        spores: o.num("spores") as usize,
+        falling: o.num("falling"),
+        twinkles: o.num("twinkles") as usize,
+    })
 }
 
 impl SporeBurst {
@@ -208,18 +258,18 @@ impl Sim for SporeBurst {
             self.lights.add(0.0, -22.0, 30.0, WHITE, 0.6, 0.1);
             self.lights.add(0.0, -28.0, 70.0, k[5], 0.55, 0.9);
             // the cloud: lumps shoved up and out from under the cap, swelling as they go
-            for _ in 0..30 {
+            for _ in 0..self.lumps {
                 let a = -PI / 2.0 + r.range(-1.1, 1.1);
-                let sp = r.range(15.0, 95.0);
+                let sp = r.range(15.0, 95.0) * self.force;
                 let x = r.range(-8.0, 8.0);
                 let y = -20.0 + r.range(-3.0, 3.0);
-                let r0 = r.range(3.0, 5.0);
-                let r1 = r.range(8.0, 14.0);
+                let r0 = r.range(3.0, 5.0) * self.lump_size;
+                let r1 = r.range(8.0, 14.0) * self.lump_size;
                 let end = t + r.range(1.6, 2.2);
                 let rise = r.range(5.0, 10.0);
                 self.gas.add(t, x, y, js::cos(a) * sp * 1.3, js::sin(a) * sp - 10.0, r0, r1, end, rise);
             }
-            for _ in 0..6 {
+            for _ in 0..self.side_puffs {
                 let sd = r.sign();
                 let x = sd * r.range(6.0, 12.0);
                 let vx = sd * r.range(30.0, 70.0);
@@ -230,7 +280,7 @@ impl Sim for SporeBurst {
                 let rise = r.range(4.0, 8.0);
                 self.gas.add(t, x, -5.0, vx, vy, r0, r1, end, rise);
             }
-            for _ in 0..40 {
+            for _ in 0..self.spores {
                 let a = -PI / 2.0 + r.range(-1.4, 1.4);
                 let sp = r.range(40.0, 160.0);
                 let mote = r.chance(0.5);
@@ -241,7 +291,7 @@ impl Sim for SporeBurst {
                 let size = r.range(0.6, 1.6);
                 self.ps.spawn(if mote { P::MOTE } else { P::FLAKE }, x, -20.0, js::cos(a) * sp * kk, js::sin(a) * sp * kk, life, col, size, 0.0, 0);
             }
-            for _ in 0..6 {
+            for _ in 0..self.twinkles {
                 let x = r.range(-20.0, 20.0);
                 let y = -r.range(12.0, 40.0);
                 let life = r.range(0.3, 0.6);
@@ -259,7 +309,7 @@ impl Sim for SporeBurst {
             }
         }
         // after it: spores keep drifting down out of the cloud, twinkling
-        if self.puffed && t < 2.6 && r.chance(0.12 * f) {
+        if self.puffed && t < 2.6 && r.chance(self.falling * f) {
             let x = r.range(-40.0, 40.0);
             let y = -r.range(30.0, 70.0);
             let vx = r.range(-8.0, 8.0);
@@ -306,7 +356,7 @@ impl Sim for SporeBurst {
         toadstool(p, k, &self.sm, &self.cs, self.g(), sx, sy, gl, ease::in_cubic(clamp01((t - SINK) / 0.45)) * 20.0);
         // the cloud: teal lumps lit along their tops, a cool light through them
         p.on(Layer::Front);
-        self.gas.draw(p, t, k[2], k[4], k[6], k[7], 0.62, k[6]);
+        self.gas.draw(p, t, k[2], k[4], k[6], k[7], self.density, k[6]);
         // the cloud glows from within: a soft light riding its middle
         if !self.gas.list.is_empty() {
             let (mut cx, mut cy, mut n) = (0.0, 0.0, 0.0);

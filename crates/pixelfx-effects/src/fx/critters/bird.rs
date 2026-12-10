@@ -16,8 +16,22 @@ pub static EFFECT: Effect = Effect {
         options: r##"{
             "palette": ["#0a0e1e", "#18244a", "#24407a", "#3466aa", "#5a94d4", "#9cc8f0", "#eaf6ff"],
             "breast": ["#4a1a0e", "#a8441c", "#e8783a", "#ffb070"],
+            "flaps": 4,
+            "glide": 1.5,
+            "bob": 1,
+            "fan": 1,
+            "feather": true,
             "seed": 1
         }"##,
+        controls: &[
+            Control { key: "flaps", label: "Wingbeats", group: "Flight", help: "Wingbeats in each burst before the glide.", kind: ControlKind::Count { min: 1, max: 8 } },
+            Control { key: "glide", label: "Flapping time", group: "Flight", help: "Seconds of flapping before it glides on spread wings.", kind: ControlKind::Num { min: 0.6, max: 2.1, step: 0.05 } },
+            Control { key: "bob", label: "Body lift", group: "Flight", help: "How far the body lifts on each downstroke.", kind: ControlKind::Num { min: 0.0, max: 2.5, step: 0.1 } },
+            Control { key: "fan", label: "Tail fan", group: "Body", help: "How far the tail feathers fan.", kind: ControlKind::Num { min: 0.0, max: 2.0, step: 0.1 } },
+            Control { key: "feather", label: "Loose feather", group: "Body", help: "A feather drifts off and rocks down.", kind: ControlKind::Flag },
+            Control { key: "palette", label: "Plumage palette", group: "Colour", help: "Back and wing colours, dark to bright.", kind: ControlKind::Palette },
+            Control { key: "breast", label: "Breast palette", group: "Colour", help: "Breast colours, dark to bright.", kind: ControlKind::Palette },
+        ],
         ..Meta::DEFAULT
     },
     draw: Some(draw),
@@ -36,17 +50,15 @@ fn mix_pose(a: &Pts, b: &Pts, u: f64) -> Pts {
     std::array::from_fn(|i| [lerp(a[i][0], b[i][0], u), lerp(a[i][1], b[i][1], u)])
 }
 // flapping until GLIDE, then a glide on spread wings
-const FLAPS: f64 = 4.0;
-const GLIDE: f64 = 1.5;
 struct Wing {
     pts: Pts,
     down: bool,
     u: f64,
 }
-fn wing(t: f64) -> Wing {
+fn wing(t: f64, flaps: f64, glide: f64) -> Wing {
     let t = wrap(t, D);
-    if t < GLIDE {
-        let u = ((t / GLIDE) * FLAPS) % 1.0;
+    if t < glide {
+        let u = ((t / glide) * flaps) % 1.0;
         // a quick downstroke through the stretched-out middle, a slower upstroke folded close
         if u < 0.4 {
             let k = ease::in_out_sine(u / 0.4);
@@ -55,22 +67,22 @@ fn wing(t: f64) -> Wing {
         let k = ease::in_out_sine((u - 0.4) / 0.6);
         return Wing { pts: if k < 0.5 { mix_pose(&DOWN, &FOLD, k * 2.0) } else { mix_pose(&FOLD, &UP, k * 2.0 - 1.0) }, down: false, u };
     }
-    let g = (t - GLIDE) / (D - GLIDE);
+    let g = (t - glide) / (D - glide);
     let into = smooth(0.0, 0.15, g);
     let out = smooth(0.85, 1.0, g);
     Wing { pts: mix_pose(&mix_pose(&UP, &GLIDE_P, into), &UP, out), down: false, u: 0.0 }
 }
 // the body rises as the wings push down, and sinks a touch through the glide
-fn lift(t: f64) -> f64 {
+fn lift(t: f64, flaps: f64, glide: f64, bob: f64) -> f64 {
     let t = wrap(t, D);
     let mut y = 0.0;
     for k in 0..6 {
-        if wing(t - k as f64 * 0.02).down {
-            y -= 0.45;
+        if wing(t - k as f64 * 0.02, flaps, glide).down {
+            y -= 0.45 * bob;
         }
     }
-    if t >= GLIDE {
-        y += 2.2 * js::sin(PI * ((t - GLIDE) / (D - GLIDE)));
+    if t >= glide {
+        y += 2.2 * js::sin(PI * ((t - glide) / (D - glide)));
     }
     y + 1.2
 }
@@ -86,14 +98,14 @@ fn in_body(x: f64, y: f64) -> bool {
     js::pow((x + 1.0) / 8.5, 2.0) + js::pow(y / 5.2, 2.0) <= 1.0 || js::pow(x - 6.5, 2.0) + js::pow(y + 3.0, 2.0) <= js::pow(4.6, 2.0)
 }
 
-fn bird(g: &mut Grid, c: &[u32], br: &[u32], t: f64, w: &Wing) {
+fn bird(g: &mut Grid, c: &[u32], br: &[u32], t: f64, w: &Wing, fan: f64) {
     let beak = hex("#f0b030");
     let beakd = hex("#a86a18");
     g.clear();
     // the far wing, behind the body and in shadow
     g.poly(&wing_pts(w, true), c[1], 1.0);
     // the tail: three feathers fanning as it brakes and lifts
-    let tf = 0.25 + 0.35 * js::sin((t / D) * TAU * 2.0);
+    let tf = (0.25 + 0.35 * js::sin((t / D) * TAU * 2.0)) * fan;
     for i in 0..3 {
         let fi = i as f64;
         let a = PI + (fi - 1.0) * tf * 0.5 + 0.1;
@@ -182,23 +194,24 @@ pub fn draw(p: &mut Painter, time: f64, o: &Opts) {
     let t = shift(time, D, o.num("seed"));
     let c = fit(&o.ramp("palette"), 7);
     let br = fit(&o.ramp("breast"), 4);
-    let w = wing(t);
-    let y = lift(t);
+    let (flaps, glide, bob) = (o.num("flaps"), o.num("glide"), o.num("bob"));
+    let w = wing(t, flaps, glide);
+    let y = lift(t, flaps, glide, bob);
     let mut g = Grid::new(-26.0, -26.0, 52, 46);
     // on the downstroke, a see-through echo of the wing a moment before smears the beat
     if w.down && w.u > 0.1 {
         let s = t - 0.05;
-        let ws = wing(s);
+        let ws = wing(s, flaps, glide);
         g.clear();
         g.poly(&wing_pts(&ws, false), c[6], 1.0);
         g.a.fill(0.42);
-        g.draw(p, 1.0, 0.0, js::round(lift(s)));
+        g.draw(p, 1.0, 0.0, js::round(lift(s, flaps, glide, bob)));
     }
-    bird(&mut g, &c, &br, t, &w);
+    bird(&mut g, &c, &br, t, &w, o.num("fan"));
     g.draw(p, 1.0, 0.0, js::round(y));
     // a loose feather drifts off and rocks down out of sight
     let fa = wrap(t - 0.45, D);
-    if fa < 1.8 {
+    if o.flag("feather") && fa < 1.8 {
         let fx = -6.0 - 14.0 * fa - 3.0 * js::sin(fa * 5.0);
         let fy = 4.0 + 9.0 * fa + 1.5 * js::cos(fa * 5.0) * fa;
         let rock = js::sin(fa * 5.0) * 0.8;

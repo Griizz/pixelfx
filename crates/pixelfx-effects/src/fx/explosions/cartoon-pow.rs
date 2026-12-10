@@ -17,7 +17,16 @@ pub static EFFECT: Effect = Effect {
         loop_: false,
         fps: 30.0,
         bg: "dark",
-        options: r##"{ "palette": ["#1a0e14", "#6e1a12", "#c8361a", "#f47a24", "#ffc23c", "#fff07a", "#ffffff"], "text": "POW!", "seed": 5 }"##,
+        options: r##"{ "palette": ["#1a0e14", "#6e1a12", "#c8361a", "#f47a24", "#ffc23c", "#fff07a", "#ffffff"], "text": "POW!", "star": 1, "points": 14, "shake": 2.2, "lines": 16, "sparks": 22, "stars": 14, "seed": 5 }"##,
+        controls: &[
+            Control { key: "star", label: "Star size", group: "Burst", help: "Size of the jagged burst star.", kind: ControlKind::Num { min: 0.5, max: 1.25, step: 0.05 } },
+            Control { key: "points", label: "Star points", group: "Burst", help: "Spikes around the star, long and short in turn.", kind: ControlKind::Count { min: 5, max: 24 } },
+            Control { key: "shake", label: "Shake", group: "Burst", help: "How hard the hit shakes the star and letters.", kind: ControlKind::Num { min: 0.0, max: 4.0, step: 0.1 } },
+            Control { key: "lines", label: "Action lines", group: "Lines", help: "Speed lines flying out of the star.", kind: ControlKind::Count { min: 0, max: 32 } },
+            Control { key: "sparks", label: "Impact sparks", group: "Sparks", help: "Sparks thrown out by the slam.", kind: ControlKind::Count { min: 1, max: 60 } },
+            Control { key: "stars", label: "Scatter stars", group: "Sparks", help: "Little stars it snaps away into.", kind: ControlKind::Count { min: 0, max: 40 } },
+            Control { key: "palette", label: "Colours", group: "Colour", help: "Ink, red, orange, yellow and white, dark to bright.", kind: ControlKind::Palette },
+        ],
         layers: &[Layer::Base, Layer::Front, Layer::Light],
         ..Meta::DEFAULT
     },
@@ -25,7 +34,6 @@ pub static EFFECT: Effect = Effect {
     ..Effect::EMPTY
 };
 
-const N: usize = 14;
 const IN: f64 = 0.05;
 const GO: f64 = 0.66;
 const END: f64 = 0.8;
@@ -56,16 +64,17 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
     let r = Rng::new(o.num("seed"));
     let ps = Particles::new(ParticlesOpts { rng: Some(r.clone()), sparks: Some(vec![c[6], c[5], c[4], c[3]]), ..Default::default() });
     // the star's spikes: long and short in turn, each its own length, boiling a little every few frames
-    let spikes = (0..N * 2)
+    let spikes = (0..o.num("points") as usize * 2)
         .map(|i| {
             let rr = if i % 2 != 0 { r.range(0.5, 0.6) } else { r.range(0.85, 1.05) };
             let _j = r.next() * 100.0;
             Spike { r: rr }
         })
         .collect();
-    let lines = (0..16)
+    let n_lines = o.num("lines") as i64;
+    let lines = (0..n_lines)
         .map(|i| {
-            let a = ((i as f64 + r.range(0.2, 0.8)) / 16.0) * TAU;
+            let a = ((i as f64 + r.range(0.2, 0.8)) / n_lines as f64) * TAU;
             let rr = r.range(0.92, 1.08);
             let l = r.range(10.0, 17.0);
             let t0 = r.range(0.0, 0.06);
@@ -76,12 +85,12 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
 }
 
 impl Sim for Pow {
-    fn update(&mut self, dt: f64, _o: &Opts) {
+    fn update(&mut self, dt: f64, o: &Opts) {
         self.t += dt;
         let (r, c, t) = (&self.r, &self.c, self.t);
         if !self.burst && t >= IN {
             self.burst = true;
-            for _ in 0..22 {
+            for _ in 0..o.num("sparks") as i64 {
                 let a = r.range(0.0, TAU);
                 let sp = r.range(180.0, 360.0);
                 let life = r.range(0.12, 0.3);
@@ -91,7 +100,7 @@ impl Sim for Pow {
         // it snaps away into a scatter of little stars
         if !self.popped && t >= GO {
             self.popped = true;
-            for _ in 0..14 {
+            for _ in 0..o.num("stars") as i64 {
                 let a = r.range(0.0, TAU);
                 let sp = r.range(60.0, 150.0);
                 let life = r.range(0.25, 0.42);
@@ -115,16 +124,16 @@ impl Sim for Pow {
         } else {
             1.0 - ease::in_back_s(clamp01((t - GO) / (END - GO)), 2.0)
         };
-        let shake = if t < 0.3 { (1.0 - t / 0.3) * 2.2 } else { 0.0 };
+        let shake = if t < 0.3 { (1.0 - t / 0.3) * o.num("shake") } else { 0.0 };
         let sx = js::round(js::sin(t * 97.0) * shake);
         let sy = js::round(js::cos(t * 83.0) * shake);
         if s > 0.02 {
             // the burst star, in one pass: an inked edge, a yellow body with halftone dots on its shaded side,
             // an inked orange heart and a yellow core
             let boil = (t * 12.0).floor();
-            let outer = 50.0 * s;
+            let outer = 50.0 * o.num("star") * s;
             let rot = -0.1 + if t > GO { (t - GO) * 3.0 } else { 0.0 };
-            let m = N * 2;
+            let m = self.spikes.len();
             let rad: Vec<f64> = self.spikes.iter().enumerate().map(|(i, q)| q.r * (1.0 + (rand!(i, boil, 7) - 0.5) * 0.08)).collect();
             let mf = m as f64;
             p.shade(sx - outer - 4.0, sy - outer - 4.0, sx + outer + 4.0, sy + outer + 4.0, |x, y, _| {

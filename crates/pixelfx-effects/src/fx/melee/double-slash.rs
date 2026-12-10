@@ -19,8 +19,30 @@ pub static EFFECT: Effect = Effect {
         options: r##"{
             "palette": ["#2a0a22", "#5e1238", "#a01f4e", "#e0386a", "#ff86a6", "#ffd2dd", "#ffffff"],
             "sparks": ["#fff3a6", "#ffe26b", "#ff8a2a", "#f2561d"],
+            "radius": 62,
+            "thick": 1,
+            "arc": 1,
+            "shavings": 10,
+            "cut_sparks": 6,
+            "burst": 18,
+            "stars": 5,
+            "flare": 22,
+            "glow": 0.5,
             "seed": 6
         }"##,
+        controls: &[
+            Control { key: "radius", label: "Slash radius", group: "Cuts", help: "How wide the curve of each cut is, in pixels.", kind: ControlKind::Num { min: 44.0, max: 70.0, step: 1.0 } },
+            Control { key: "thick", label: "Slash thickness", group: "Cuts", help: "How thick each crescent is.", kind: ControlKind::Num { min: 0.5, max: 1.4, step: 0.05 } },
+            Control { key: "arc", label: "Slash length", group: "Cuts", help: "How far round each cut sweeps.", kind: ControlKind::Num { min: 0.6, max: 1.1, step: 0.05 } },
+            Control { key: "glow", label: "Edge glow", group: "Cuts", help: "Strength of the light riding each edge.", kind: ControlKind::Num { min: 0.0, max: 0.9, step: 0.02 } },
+            Control { key: "shavings", label: "Shavings", group: "Sparks", help: "Shavings flung off the down cut (the up cut throws two more).", kind: ControlKind::Count { min: 0, max: 20 } },
+            Control { key: "cut_sparks", label: "Cut sparks", group: "Sparks", help: "Sparks off the end of the down cut.", kind: ControlKind::Count { min: 0, max: 14 } },
+            Control { key: "burst", label: "Crossing sparks", group: "Crossing", help: "Sparks that burst from the crossing.", kind: ControlKind::Count { min: 1, max: 36 } },
+            Control { key: "stars", label: "Crossing stars", group: "Crossing", help: "Twinkles left hanging at the crossing.", kind: ControlKind::Count { min: 0, max: 10 } },
+            Control { key: "flare", label: "Flare size", group: "Crossing", help: "Size of the flare at the crossing, in pixels.", kind: ControlKind::Num { min: 8.0, max: 32.0, step: 1.0 } },
+            Control { key: "palette", label: "Slash colours", group: "Colour", help: "Ramp for the crescents, dark to light.", kind: ControlKind::Palette },
+            Control { key: "sparks", label: "Spark colours", group: "Colour", help: "Colours of the flung sparks.", kind: ControlKind::Palette },
+        ],
         layers: &[Layer::Base, Layer::Front, Layer::Light],
         ..Meta::DEFAULT
     },
@@ -57,10 +79,19 @@ pub fn act() -> Act {
 }
 
 const UP: f64 = 0.14; // the second cut starts
-const R0: f64 = 62.0;
 const X: f64 = 34.0;
 const Y: f64 = -23.0;
 const CLOSE: f64 = UP + 0.012;
+
+#[derive(Clone, Copy)]
+struct Knobs {
+    shavings: usize,
+    sparks: usize,
+    burst: usize,
+    stars: usize,
+    flare: f64,
+    glow: f64,
+}
 
 struct SliverDef {
     a: f64,
@@ -82,14 +113,16 @@ struct DoubleSlash {
     cut1: bool,
     cut2: bool,
     closed: bool,
+    k: Knobs,
 }
 
 pub fn create(o: &Opts) -> Box<dyn Sim> {
     let c = fit(&o.ramp("palette"), 7);
     let rg = Rng::new(o.num("seed"));
     let ps = Particles::new(ParticlesOpts { rng: Some(rg.clone()), ground: Some(Box::new(|_| 0.0)), sparks: Some(o.ramp("sparks")), ..Default::default() });
-    let down = Swing { w: 10.0, t0: 0.0, sweep: 0.06, hold: 0.07, trail: 0.24, ramp: c.clone(), lens: true, ..through(X, Y, 0.72, 1.0, R0, 0.84, 0.55) };
-    let up = Swing { w: 11.0, t0: UP, sweep: 0.06, hold: 0.06, trail: 0.26, ramp: c.clone(), lens: true, ..through(X, Y, -0.66, -1.0, R0, 0.84, 0.55) };
+    let (r0, thick, arc) = (o.num("radius"), o.num("thick"), o.num("arc"));
+    let down = Swing { w: 10.0 * thick, t0: 0.0, sweep: 0.06, hold: 0.07, trail: 0.24, ramp: c.clone(), lens: true, ..through(X, Y, 0.72, 1.0, r0, 0.84 * arc, 0.55) };
+    let up = Swing { w: 11.0 * thick, t0: UP, sweep: 0.06, hold: 0.06, trail: 0.26, ramp: c.clone(), lens: true, ..through(X, Y, -0.66, -1.0, r0, 0.84 * arc, 0.55) };
     let ends = [slash_end(&down), slash_end(&up)];
     let slivers = [-2.4, -1.1, 0.2, 1.6]
         .iter()
@@ -101,7 +134,15 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
             SliverDef { a, r, v, arc }
         })
         .collect();
-    Box::new(DoubleSlash { c, rg, ps, lights: Lights::new(), down, up, ends, slivers, t: 0.0, cut1: false, cut2: false, closed: false })
+    let k = Knobs {
+        shavings: o.num("shavings") as usize,
+        sparks: o.num("cut_sparks") as usize,
+        burst: o.num("burst") as usize,
+        stars: o.num("stars") as usize,
+        flare: o.num("flare"),
+        glow: o.num("glow"),
+    };
+    Box::new(DoubleSlash { c, rg, ps, lights: Lights::new(), down, up, ends, slivers, t: 0.0, cut1: false, cut2: false, closed: false, k })
 }
 
 impl Sim for DoubleSlash {
@@ -110,9 +151,9 @@ impl Sim for DoubleSlash {
         let (rg, c, t) = (&self.rg, &self.c, self.t);
         if !self.cut1 && t >= self.down.sweep {
             self.cut1 = true;
-            shavings(&mut self.ps, rg, &self.down, 10, &[c[4], c[5]], 0.3);
+            shavings(&mut self.ps, rg, &self.down, self.k.shavings, &[c[4], c[5]], 0.3);
             let e = self.ends[0];
-            for _ in 0..6 {
+            for _ in 0..self.k.sparks {
                 let a = js::atan2(e.dy, e.dx) + rg.range(-0.5, 0.5);
                 let sp = rg.range(120.0, 300.0);
                 let life = rg.range(0.12, 0.3);
@@ -123,13 +164,13 @@ impl Sim for DoubleSlash {
             self.closed = true;
             self.lights.add(X, Y, 56.0, c[3], 0.45, 0.4);
             self.lights.add(X, Y, 18.0, WHITE, 0.6, 0.08);
-            for _ in 0..18 {
+            for _ in 0..self.k.burst {
                 let a = rg.range(-PI, PI) * 0.8;
                 let sp = rg.range(140.0, 360.0);
                 let life = rg.range(0.14, 0.4);
                 self.ps.spawn(P::SPARK, X, Y, js::cos(a) * sp, js::sin(a) * sp - 40.0, life, WHITE, 1.0, 0.0, 0);
             }
-            for _ in 0..5 {
+            for _ in 0..self.k.stars {
                 let x = X + rg.range(-14.0, 14.0);
                 let y = Y + rg.range(-12.0, 12.0);
                 let life = rg.range(0.2, 0.4);
@@ -141,7 +182,7 @@ impl Sim for DoubleSlash {
         }
         if !self.cut2 && t >= UP + self.up.sweep {
             self.cut2 = true;
-            shavings(&mut self.ps, rg, &self.up, 12, &[c[4], c[5]], 0.3);
+            shavings(&mut self.ps, rg, &self.up, self.k.shavings + 2, &[c[4], c[5]], 0.3);
         }
         self.ps.update(dt);
         self.lights.update(dt);
@@ -166,7 +207,7 @@ impl Sim for DoubleSlash {
         let q = t - CLOSE;
         if (0.0..0.26).contains(&q) {
             let k = q / 0.26;
-            flare(p, X, Y, 22.0 * js::pow(1.0 - k, 1.4), 1.0 - k, c);
+            flare(p, X, Y, self.k.flare * js::pow(1.0 - k, 1.4), 1.0 - k, c);
             p.glow(X, Y, 34.0, c[4], 0.35 * (1.0 - k));
         }
         if (0.03..0.15).contains(&q) {
@@ -184,7 +225,7 @@ impl Sim for DoubleSlash {
             let mut sc = s.clone();
             sc.span = s.span * ease::out_expo(clamp01(u / s.sweep));
             let e = slash_end(&sc);
-            p.glow(e.x, e.y, 40.0, c[3], 0.5 * (1.0 - u / 0.25));
+            p.glow(e.x, e.y, 40.0, c[3], self.k.glow * (1.0 - u / 0.25));
         }
         self.ps.draw(p, None);
         self.lights.draw(p);

@@ -16,7 +16,18 @@ pub static EFFECT: Effect = Effect {
         fps: 30.0,
         bg: "ground",
         // palette: VOID
-        options: r##"{ "palette": ["#06040b", "#150c26", "#2a1150", "#461a84", "#6f2cc0", "#9d5cec", "#cfa6ff", "#f6eaff"], "rock": ["#120d1c", "#2e2440", "#544468", "#857399"], "seed": 4 }"##,
+        options: r##"{ "palette": ["#06040b", "#150c26", "#2a1150", "#461a84", "#6f2cc0", "#9d5cec", "#cfa6ff", "#f6eaff"], "rock": ["#120d1c", "#2e2440", "#544468", "#857399"], "tilt": -0.14, "bright": 1.3, "glow": 1, "pulse": 1, "debris": 22, "motes": 40, "pebbles": 10, "seed": 4 }"##,
+        controls: &[
+            Control { key: "tilt", label: "Disk tilt", group: "Disk", help: "How far the disk leans (negative leans it the other way).", kind: ControlKind::Num { min: -0.4, max: 0.4, step: 0.02 } },
+            Control { key: "bright", label: "Disk brightness", group: "Disk", help: "How bright the banded disk burns.", kind: ControlKind::Num { min: 0.6, max: 1.8, step: 0.05 } },
+            Control { key: "glow", label: "Glow", group: "Disk", help: "Strength of the glow round the hole.", kind: ControlKind::Num { min: 0.0, max: 2.0, step: 0.1 } },
+            Control { key: "pulse", label: "Gulp pulse", group: "Disk", help: "How hard the disk pulses as debris is swallowed.", kind: ControlKind::Num { min: 0.0, max: 2.0, step: 0.1 } },
+            Control { key: "debris", label: "Spiralling debris", group: "Debris", help: "Pieces of debris spiralling into the hole.", kind: ControlKind::Count { min: 0, max: 50 } },
+            Control { key: "pebbles", label: "Floor pebbles", group: "Debris", help: "Pebbles torn off the floor to join the disk.", kind: ControlKind::Count { min: 0, max: 24 } },
+            Control { key: "motes", label: "Streaking motes", group: "Debris", help: "Motes streaking in from all round.", kind: ControlKind::Count { min: 0, max: 90 } },
+            Control { key: "palette", label: "Palette", group: "Colour", help: "Colours from dark to bright.", kind: ControlKind::Palette },
+            Control { key: "rock", label: "Rock colours", group: "Colour", help: "Colours of the debris, dark to light.", kind: ControlKind::Palette },
+        ],
         ..Meta::DEFAULT
     },
     draw: Some(draw),
@@ -29,7 +40,6 @@ const RS: f64 = 13.5;
 const E: f64 = 17.5;
 const SI: f64 = 0.25;
 const SI_ARCH: f64 = 0.46;
-const TILT: f64 = -0.14;
 const D: f64 = 4.0;
 struct Band {
     r0: f64,
@@ -47,11 +57,11 @@ const BANDS: [Band; 4] = [
 const ROUT: f64 = 60.0;
 const BAYER_I: [f64; 16] = [0.0, 8.0, 2.0, 10.0, 12.0, 4.0, 14.0, 6.0, 3.0, 11.0, 1.0, 9.0, 15.0, 7.0, 13.0, 5.0];
 
-fn ct() -> f64 {
-    js::cos(TILT)
+fn ct(tilt: f64) -> f64 {
+    js::cos(tilt)
 }
-fn st() -> f64 {
-    js::sin(TILT)
+fn st(tilt: f64) -> f64 {
+    js::sin(tilt)
 }
 
 // brightness of the disk at a point of its plane (X across, Z away from us): (I, dop)
@@ -71,12 +81,12 @@ fn disk(x: f64, z: f64, t: f64) -> Option<(f64, f64)> {
     None
 }
 
-fn hole(p: &mut Painter, c: &[u32], t: f64, pulse: f64) {
+fn hole(p: &mut Painter, c: &[u32], t: f64, pulse: f64, tilt: f64, bright: f64) {
     let ramp = [c[1], c[2], c[3], c[4], c[5], c[6], c[7], WHITE];
     let n = ramp.len();
     let nf = n as f64;
     let ice = hex("#e4f7ff");
-    let (ct, st) = (ct(), st());
+    let (ct, st) = (ct(tilt), st(tilt));
     let w = ROUT + 2.0;
     let h = 42.0;
     p.shade(-w, Y - h, w, Y + h, |x, y, out| {
@@ -114,7 +124,7 @@ fn hole(p: &mut Painter, c: &[u32], t: f64, pulse: f64) {
             }
         };
         // tone: dithered between ramp steps; the side turning toward us brighter and icier
-        let ii = si * 1.3 * (1.0 + 0.55 * dop) * (1.0 + 0.25 * pulse);
+        let ii = si * bright * (1.0 + 0.55 * dop) * (1.0 + 0.25 * pulse);
         let f = clamp01(ii) * (nf - 1.0);
         let mut i = f.floor();
         let bay = (BAYER_I[(((js::i32(y.floor()) & 3) << 2) | (js::i32(x.floor()) & 3)) as usize] + 0.5) / 16.0;
@@ -140,9 +150,10 @@ fn hole(p: &mut Painter, c: &[u32], t: f64, pulse: f64) {
 
 pub fn draw_back(p: &mut Painter, _t: f64, o: &Opts) {
     let c = fit(&o.ramp("palette"), 8);
-    p.glow(0.0, -1.0, 44.0, c[4], 0.12);
-    p.glow(0.0, Y, 80.0, c[4], 0.32);
-    p.glow(0.0, Y, 46.0, mix(c[6], c[5], 0.5), 0.45);
+    let g = o.num("glow");
+    p.glow(0.0, -1.0, 44.0, c[4], 0.12 * g);
+    p.glow(0.0, Y, 80.0, c[4], 0.32 * g);
+    p.glow(0.0, Y, 46.0, mix(c[6], c[5], 0.5), 0.45 * g);
 }
 
 struct At {
@@ -156,11 +167,12 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
     let c = fit(&o.ramp("palette"), 8);
     let k = fit(&o.ramp("rock"), 4);
     let s = o.num("seed");
-    let (ct, st) = (ct(), st());
+    let tilt = o.num("tilt");
+    let (ct, st) = (ct(tilt), st(tilt));
     // a gulp as debris is swallowed, twice a loop
-    let pulse = js::pow(js::max(0.0, js::cos((TAU * 2.0 * t) / D)), 12.0);
+    let pulse = js::pow(js::max(0.0, js::cos((TAU * 2.0 * t) / D)), 12.0) * o.num("pulse");
     // pebbles torn off the floor, rising to join the disk
-    cycle(t, D, 10, s + 3.0, |r: &Rng| r.range(1.6, 2.6), |age, l, r, _| {
+    cycle(t, D, o.num("pebbles") as usize, s + 3.0, |r: &Rng| r.range(1.6, 2.6), |age, l, r, _| {
         let x0 = r.range(-60.0, 60.0);
         let u = js::pow(age / l, 1.5);
         let tx = js::sign(if x0 != 0.0 && !x0.is_nan() { x0 } else { 1.0 }) * r.range(40.0, 56.0);
@@ -172,9 +184,9 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
             p.disc(x0, -1.5, 2.0 + age * 8.0, k[2], 0.4 * (1.0 - age / 0.25));
         }
     });
-    hole(p, &c, t, pulse);
+    hole(p, &c, t, pulse, tilt, o.num("bright"));
     // motes streaking in from all round, turning with the disk as they fall
-    cycle(t, D, 40, s + 7.0, |r: &Rng| r.range(0.5, 0.9), |age, l, r, _| {
+    cycle(t, D, o.num("motes") as usize, s + 7.0, |r: &Rng| r.range(0.5, 0.9), |age, l, r, _| {
         let a0 = r.range(0.0, TAU);
         let d0 = r.range(48.0, 76.0);
         let q = js::pow(age / l, 1.6);
@@ -194,7 +206,7 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
         p.glow(x, y, 3.0, col, 0.3);
     });
     // debris spiralling in
-    cycle(t, D, 22, s, |r: &Rng| r.range(1.4, 2.4), |age, l, r, _| {
+    cycle(t, D, o.num("debris") as usize, s, |r: &Rng| r.range(1.4, 2.4), |age, l, r, _| {
         let ph0 = r.range(0.0, TAU);
         let rho0 = r.range(58.0, 80.0);
         let hgt = r.range(-8.0, 8.0);

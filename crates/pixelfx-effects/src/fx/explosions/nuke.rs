@@ -18,7 +18,20 @@ pub static EFFECT: Effect = Effect {
         loop_: false,
         fps: 30.0,
         bg: "ground",
-        options: r##"{ "palette": ["#4a1712", "#c9281f", "#f2561d", "#ff8a2a", "#ffc23d", "#ffe26b", "#fff3a6", "#ffffff"], "dust": "#8a7466", "seed": 5 }"##,
+        options: r##"{ "palette": ["#4a1712", "#c9281f", "#f2561d", "#ff8a2a", "#ffc23d", "#ffe26b", "#fff3a6", "#ffffff"], "dust": "#8a7466", "cap": 50, "stem": 84, "veil": 72, "skirt": 110, "fire": 26, "sparks": 90, "embers": 50, "surge": 120, "grit": 40, "seed": 5 }"##,
+        controls: &[
+            Control { key: "cap", label: "Cap puffs", group: "Cloud", help: "Puffs that roll in the mushroom cap.", kind: ControlKind::Count { min: 20, max: 90 } },
+            Control { key: "stem", label: "Stem puffs", group: "Cloud", help: "Puffs feeding the thin stem.", kind: ControlKind::Count { min: 20, max: 160 } },
+            Control { key: "veil", label: "Veil puffs", group: "Cloud", help: "Condensation veil arching over the cap.", kind: ControlKind::Count { min: 0, max: 140 } },
+            Control { key: "skirt", label: "Skirt puffs", group: "Cloud", help: "Condensation bell flaring round the stem.", kind: ControlKind::Count { min: 0, max: 200 } },
+            Control { key: "fire", label: "Fire puffs", group: "Blast", help: "Fire puffs in the first fireball.", kind: ControlKind::Count { min: 0, max: 60 } },
+            Control { key: "sparks", label: "Spark count", group: "Sparks", help: "Sparks thrown out by the blast.", kind: ControlKind::Count { min: 0, max: 200 } },
+            Control { key: "embers", label: "Ember count", group: "Sparks", help: "Glowing embers that rise and drift.", kind: ControlKind::Count { min: 0, max: 120 } },
+            Control { key: "surge", label: "Dust surge", group: "Debris", help: "Dust racing out along the floor.", kind: ControlKind::Count { min: 30, max: 240 } },
+            Control { key: "grit", label: "Grit", group: "Debris", help: "Grit thrown up in a fan.", kind: ControlKind::Count { min: 0, max: 100 } },
+            Control { key: "palette", label: "Fire palette", group: "Colour", help: "Fire colours, dark to bright.", kind: ControlKind::Palette },
+            Control { key: "dust", label: "Dust colour", group: "Colour", help: "Colour of the dust and stem.", kind: ControlKind::Color },
+        ],
         layers: &[Layer::Back, Layer::Base, Layer::Front, Layer::Light],
         ..Meta::DEFAULT
     },
@@ -94,7 +107,7 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
             tube: [14.0, 26.0],
             ring: [4.0, 46.0],
             grow: 1.6,
-            n: 50.0,
+            n: o.num("cap"),
             size: [9.5, 14.5],
             swell: 0.45,
             spin: 2.4,
@@ -114,11 +127,12 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
         },
     );
     // a thin stem that keeps feeding the cap, then breaks up from the bottom
-    let column = Column::new(r.clone(), ColumnOpts { w: 3.5, foot: 22.0, speed: 125.0, size: [5.5, 7.0], n: 84.0, sway: 1.4, style: 1.0, ..ColumnOpts::DEFAULT });
+    let column = Column::new(r.clone(), ColumnOpts { w: 3.5, foot: 22.0, speed: 125.0, size: [5.5, 7.0], n: o.num("stem"), sway: 1.4, style: 1.0, ..ColumnOpts::DEFAULT });
     // the condensation skirt: a veil arching over the cap and a bell flaring round the stem
-    let veil = (0..72)
+    let n_veil = o.num("veil") as i64;
+    let veil = (0..n_veil)
         .map(|i| {
-            let a = -PI * ((i as f64 + r.range(0.2, 0.8)) / 72.0);
+            let a = -PI * ((i as f64 + r.range(0.2, 0.8)) / n_veil as f64);
             let s = r.range(6.0, 10.0);
             let w = r.range(0.97, 1.06);
             let e = r.range(0.6, 1.3);
@@ -127,7 +141,7 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
             Veil { a, s, w, e, dx, dy }
         })
         .collect();
-    let skirt = (0..110)
+    let skirt = (0..o.num("skirt") as i64)
         .map(|_| {
             let ph = r.range(0.0, TAU);
             let v = r.range(0.0, 1.0);
@@ -147,12 +161,13 @@ impl Nuke {
         let s = self.plume.shape();
         s.y + s.tube * 0.3
     }
-    fn boom(&mut self) {
+    fn boom(&mut self, o: &Opts) {
+        let n = |k: &str| o.num(k) as i64;
         let (r, f, dust) = (&self.r, &self.f, self.dust);
         let ps = &mut self.ps;
         self.lights.add(0.0, -60.0, 150.0, f[4], 0.7, 1.6);
         // the fireball's first fire, sparks and embers
-        for _ in 0..26 {
+        for _ in 0..n("fire") {
             let a = r.range(-PI, 0.0);
             let d = r.range(4.0, 22.0);
             let sp = r.range(40.0, 160.0);
@@ -161,21 +176,22 @@ impl Nuke {
             let fl = if r.chance(0.5) { PF::SMOKES | PF::BIG } else { 0 };
             ps.spawn(P::FIRE, js::cos(a) * d, -26.0 + js::sin(a) * d, js::cos(a) * sp, js::sin(a) * sp * 0.7 - 30.0, life, 0, sz, 0.0, fl);
         }
-        for _ in 0..90 {
+        for _ in 0..n("sparks") {
             let a = r.range(-PI - 0.3, 0.3);
             let sp = r.range(200.0, 420.0);
             let life = r.range(0.3, 0.8);
             ps.spawn(P::SPARK, js::cos(a) * 18.0, -26.0 + js::sin(a) * 18.0, js::cos(a) * sp, js::sin(a) * sp - 60.0, life, WHITE, 1.0, 0.0, 0);
         }
-        for _ in 0..50 {
+        for _ in 0..n("embers") {
             let a = r.range(-PI, 0.0);
             let sp = r.range(30.0, 140.0);
             let life = r.range(1.6, 3.4);
             ps.spawn(P::EMBER, js::cos(a) * 20.0, -26.0 + js::sin(a) * 20.0, js::cos(a) * sp, js::sin(a) * sp - 60.0, life, f[3], 1.0, 0.0, 0);
         }
         // the base surge: dust thrown out along the floor in every direction, racing to the edges; a slower ring behind
-        for i in 0..120 {
-            let slow = i >= 92;
+        let surge = n("surge");
+        for i in 0..surge {
+            let slow = i >= surge - 28;
             let a = r.range(0.0, TAU);
             let c = js::cos(a);
             let s = js::sin(a);
@@ -187,7 +203,7 @@ impl Nuke {
             let dl = r.range(0.05, 0.2);
             ps.spawn(P::SMOKE, c * 14.0, y, c * sp, vy, life, dust, sz, dl, 0);
         }
-        for _ in 0..40 {
+        for _ in 0..n("grit") {
             let u = r.range(-1.0, 1.0);
             let a = -PI / 2.0 + u * 0.7;
             let sp = r.range(150.0, 380.0) * (1.0 - 0.4 * u.abs());
@@ -200,12 +216,12 @@ impl Nuke {
 }
 
 impl Sim for Nuke {
-    fn update(&mut self, dt: f64, _o: &Opts) {
+    fn update(&mut self, dt: f64, o: &Opts) {
         self.t += dt;
         let t = self.t;
         if !self.boomed && t >= LIFT {
             self.boomed = true;
-            self.boom();
+            self.boom(o);
         }
         if t >= LIFT {
             let (r, cap) = (&self.r, &self.cap);

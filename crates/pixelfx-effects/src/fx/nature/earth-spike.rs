@@ -2,6 +2,7 @@
 // breaking into tumbling pieces) is adapted from Sprite Fusion's open-source ice spikes, and the grit and
 // rolling dust from his explosion (https://www.spritefusion.com/pixel-art-vfx/ice), MIT License, Copyright (c) 2026 Hugo Duprez.
 use super::lib_::{draw_rock, draw_spike, floor_crack, spike_crack, spike_look, stone_shape, SpikeLook, SpikeOpts};
+use pixelfx::core::fx::Step;
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -22,9 +23,23 @@ pub static EFFECT: Effect = Effect {
             "palette": ["#120c0c", "#251917", "#3b2a24", "#553d31", "#715440", "#8f6e52", "#b8966e", "#e6d0a8"],
             "glow": ["#4a1a0c", "#a8401a", "#ff8a2a", "#ffd27a", "#fff4d0"],
             "height": 62,
+            "girth": 1,
+            "shards": true,
+            "debris": 1,
+            "rain": 14,
             "seed": 5
         }"##,
         layers: &[Layer::Back, Layer::Base, Layer::Front, Layer::Light],
+        steps: &[("girth", Step::Num(0.05)), ("debris", Step::Num(0.1))],
+        controls: &[
+            Control { key: "height", label: "Spike height", group: "Spike", help: "How tall the main spike rams up.", kind: ControlKind::Num { min: 30.0, max: 90.0, step: 1.0 } },
+            Control { key: "girth", label: "Spike width", group: "Spike", help: "How thick the spike is at its base.", kind: ControlKind::Num { min: 0.6, max: 1.5, step: 0.05 } },
+            Control { key: "shards", label: "Side shards", group: "Spike", help: "Whether two smaller shards ram up beside it.", kind: ControlKind::Flag },
+            Control { key: "debris", label: "Debris amount", group: "Debris", help: "Scales the chips, grit and dust thrown up.", kind: ControlKind::Num { min: 0.2, max: 2.5, step: 0.1 } },
+            Control { key: "rain", label: "Falling rubble", group: "Debris", help: "Bits of rubble raining back down.", kind: ControlKind::Count { min: 0, max: 40 } },
+            Control { key: "palette", label: "Stone colours", group: "Colour", help: "Ramp of the stone, dark to bright.", kind: ControlKind::Palette },
+            Control { key: "glow", label: "Crack glow colours", group: "Colour", help: "Ramp of the glowing cracks and sparks.", kind: ControlKind::Palette },
+        ],
         ..Meta::DEFAULT
     },
     create: Some(create),
@@ -68,6 +83,8 @@ struct EarthSpike {
     g: Vec<u32>,
     r: Rng,
     hh: f64,
+    debris: f64,
+    rain: usize,
     dust: u32,
     dust2: u32,
     ps: Particles,
@@ -86,6 +103,7 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
     let g = fit(&o.ramp("glow"), 5);
     let r = Rng::new(o.num("seed"));
     let hh = o.num("height");
+    let (girth, shards, debris, rain) = (o.num("girth"), o.flag("shards"), o.num("debris"), o.num("rain") as usize);
     let dust = mix(s[6], hex("#8c8494"), 0.45);
     let dust2 = mix(s[5], hex("#6c6474"), 0.4);
     let ps = Particles::new(ParticlesOpts { rng: Some(r.clone()), ground: Some(Box::new(|_| 0.0)), sparks: Some(vec![g[4], g[3], g[2], g[1]]), ..Default::default() });
@@ -95,12 +113,15 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
     let l1 = hh * r.range(0.11, 0.15);
     let l2 = r.range(-2.0, 2.0);
     let defs = [
-        (-hh * 0.17, hh * 0.52, hh * 0.22, l0, UP + 0.045, SPLIT - 0.1, true, false),
-        (hh * 0.18, hh * 0.4, hh * 0.2, l1, UP + 0.085, SPLIT + 0.08, false, false),
-        (0.0, hh, hh * 0.36, l2, UP, SPLIT, false, true),
+        (-hh * 0.17, hh * 0.52, hh * 0.22 * girth, l0, UP + 0.045, SPLIT - 0.1, true, false),
+        (hh * 0.18, hh * 0.4, hh * 0.2 * girth, l1, UP + 0.085, SPLIT + 0.08, false, false),
+        (0.0, hh, hh * 0.36 * girth, l2, UP, SPLIT, false, true),
     ];
     let mut spikes = Vec::new();
     for (x, h, w, lean, at, split, back, main) in defs {
+        if !main && !shards {
+            continue;
+        }
         let look = spike_look(&r);
         let (a0, b0) = (r.range(0.04, 0.16), r.range(-0.6, -0.1));
         let c0 = spike_crack(&r, a0, b0, 1.0);
@@ -125,7 +146,7 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
             Slab { x, pts: vec![[-1.2, -0.32], [1.1, -0.42], [1.2, 0.36], [-1.1, 0.4]], s: ss, a }
         })
         .collect();
-    Box::new(EarthSpike { s, g, r, hh, dust, dust2, ps, bits, extra: Vec::new(), lights: Lights::new(), spikes, cracks, slabs, t: 0.0 })
+    Box::new(EarthSpike { s, g, r, hh, debris, rain, dust, dust2, ps, bits, extra: Vec::new(), lights: Lights::new(), spikes, cracks, slabs, t: 0.0 })
 }
 
 impl EarthSpike {
@@ -168,10 +189,11 @@ impl EarthSpike {
         let (s, g, r) = (self.s.clone(), self.g.clone(), self.r.clone());
         let (dust, dust2) = (self.dust, self.dust2);
         let k = sh / self.hh;
+        let deb = self.debris;
         self.lights.add(sx, -sh * 0.4, 30.0 * k + 14.0, WHITE, 0.5 * k + 0.1, 0.1);
         self.lights.add(sx, -10.0, 60.0 * k + 20.0, g[2], 0.34 * k, 0.5);
         let mut i = 0.0;
-        while i < js::round(16.0 * k) + 3.0 {
+        while i < js::round(16.0 * k * deb) + 3.0 {
             let a = -PI / 2.0 + r.range(-1.1, 1.1);
             let sp = r.range(140.0, 360.0) * (0.6 + 0.4 * k);
             let b = Bit {
@@ -193,7 +215,7 @@ impl EarthSpike {
             i += 1.0;
         }
         let mut i = 0.0;
-        while i < js::round(55.0 * k) + 10.0 {
+        while i < js::round(55.0 * k * deb) + 10.0 {
             let u = r.range(-1.0, 1.0);
             let a = -PI / 2.0 + u * 0.9;
             let sp = r.range(90.0, 330.0) * (1.0 - 0.35 * u.abs());
@@ -214,7 +236,7 @@ impl EarthSpike {
         }
         // dust: a low skirt rolling out both ways, a few puffs hanging round the base
         let mut i = 0.0;
-        while i < js::round(10.0 * k) + 3.0 {
+        while i < js::round(10.0 * k * deb) + 3.0 {
             let sd = r.sign();
             let x = sx + sd * r.range(2.0, 10.0);
             let y = -r.range(1.0, 4.0);
@@ -228,7 +250,7 @@ impl EarthSpike {
             i += 1.0;
         }
         let mut i = 0.0;
-        while i < js::round(14.0 * k) + 4.0 {
+        while i < js::round(14.0 * k * deb) + 4.0 {
             let sd = r.sign();
             let x = sx + sd * r.range(0.0, 8.0);
             let y = -r.range(0.0, 3.0);
@@ -262,7 +284,7 @@ impl EarthSpike {
                 self.ps.spawn(P::STAR, x, y, 0.0, -3.0, life, s[7], size, delay, 0);
             }
             // rubble that went up high comes raining back down
-            for _ in 0..14 {
+            for _ in 0..self.rain {
                 let x = r.range(-60.0, 60.0);
                 let y = -r.range(110.0, 125.0);
                 let vx = r.range(-15.0, 15.0);
@@ -602,7 +624,8 @@ impl Sim for EarthSpike {
                 self.draw_shard(p, sp);
             }
         }
-        let m0 = &self.spikes[2];
+        // the main spike is always the last
+        let m0 = &self.spikes[self.spikes.len() - 1];
         let leak = smooth(CRACK, SPLIT, t) * (1.0 - smooth(SPLIT, SPLIT + 0.5, t));
         if leak > 0.0 {
             p.glow_line(m0.x, -4.0, m0.x + m0.lean * 0.6, -m0.h * 0.6, 20.0, g[2], 0.22 * leak);
@@ -612,7 +635,7 @@ impl Sim for EarthSpike {
         }
         self.ps.draw(p, Some(Pass::Front));
         // the hero frame: a flare where the tip breaks through, light running up the spike
-        let m = &self.spikes[2];
+        let m = m0;
         let e = t - m.at;
         if e > 0.0 && e < 0.2 {
             let gg = ease::out_back_s(clamp01(e / RISE), 2.2);

@@ -20,8 +20,29 @@ pub static EFFECT: Effect = Effect {
             "palette": ["#0f2a2a", "#18504a", "#22806e", "#3fb894", "#8fe6c0", "#dcfff0", "#ffffff"],
             "sparks": ["#fff3a6", "#ffe26b", "#ff8a2a", "#f2561d"],
             "stone": "#4a3f69",
+            "radius": 50,
+            "width": 19,
+            "grit": 0.6,
+            "glints": 0.35,
+            "tip_sparks": 8,
+            "wake": 6,
+            "glint": 9,
+            "glow": 0.45,
             "seed": 10
         }"##,
+        controls: &[
+            Control { key: "radius", label: "Sweep radius", group: "Sweep", help: "How far the sweep reaches round the fighter, in pixels.", kind: ControlKind::Num { min: 34.0, max: 58.0, step: 1.0 } },
+            Control { key: "width", label: "Sweep width", group: "Sweep", help: "How thick the crescent is.", kind: ControlKind::Num { min: 8.0, max: 26.0, step: 0.5 } },
+            Control { key: "glow", label: "Edge glow", group: "Sweep", help: "Strength of the light riding the edge.", kind: ControlKind::Num { min: 0.0, max: 0.9, step: 0.01 } },
+            Control { key: "glint", label: "Tip glint", group: "Sweep", help: "Size of the star glint at the tip, in pixels.", kind: ControlKind::Num { min: 0.0, max: 14.0, step: 0.5 } },
+            Control { key: "grit", label: "Grit", group: "Dust", help: "How much grit the wind kicks up (chance per step).", kind: ControlKind::Num { min: 0.0, max: 1.0, step: 0.05 } },
+            Control { key: "wake", label: "Wake puffs", group: "Dust", help: "Big puffs piled up past the tip.", kind: ControlKind::Count { min: 0, max: 14 } },
+            Control { key: "glints", label: "Glints", group: "Sparks", help: "How many glints fly off the blade (chance per step).", kind: ControlKind::Num { min: 0.0, max: 1.0, step: 0.05 } },
+            Control { key: "tip_sparks", label: "Tip sparks", group: "Sparks", help: "Sparks thrown off the tip as it stops.", kind: ControlKind::Count { min: 1, max: 16 } },
+            Control { key: "palette", label: "Sweep colours", group: "Colour", help: "Ramp for the crescent, dark to light.", kind: ControlKind::Palette },
+            Control { key: "sparks", label: "Spark colours", group: "Colour", help: "Colours of the flung sparks.", kind: ControlKind::Palette },
+            Control { key: "stone", label: "Dust colour", group: "Colour", help: "Base colour of the dust and grit.", kind: ControlKind::Color },
+        ],
         layers: &[Layer::Back, Layer::Base, Layer::Front, Layer::Light],
         ..Meta::DEFAULT
     },
@@ -55,6 +76,16 @@ pub fn act() -> Act {
     }
 }
 
+#[derive(Clone, Copy)]
+struct Knobs {
+    grit: f64,
+    glints: f64,
+    tip_sparks: usize,
+    wake: usize,
+    glint: f64,
+    glow: f64,
+}
+
 struct SpearSweep {
     c: Vec<u32>,
     rg: Rng,
@@ -66,6 +97,7 @@ struct SpearSweep {
     t: f64,
     last_u: f64,
     done: bool,
+    k: Knobs,
 }
 
 pub fn create(o: &Opts) -> Box<dyn Sim> {
@@ -77,14 +109,14 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
     let a = Swing {
         cx: 2.0,
         cy: -12.0,
-        r: 50.0,
+        r: o.num("radius"),
         sy: 0.2,
         k: 0.19,
         rot: -0.04,
         a0: PI + 0.55,
         dir: -1.0,
         span: PI + 0.35,
-        w: 19.0,
+        w: o.num("width"),
         t0: 0.0,
         sweep: 0.13,
         hold: 0.05,
@@ -93,7 +125,8 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
         ..Swing::DEFAULT
     };
     let end = slash_end(&a);
-    Box::new(SpearSweep { c, rg, st, ps, lights: Lights::new(), a, end, t: 0.0, last_u: 0.0, done: false })
+    let k = Knobs { grit: o.num("grit"), glints: o.num("glints"), tip_sparks: o.num("tip_sparks") as usize, wake: o.num("wake") as usize, glint: o.num("glint"), glow: o.num("glow") };
+    Box::new(SpearSweep { c, rg, st, ps, lights: Lights::new(), a, end, t: 0.0, last_u: 0.0, done: false, k })
 }
 
 impl Sim for SpearSweep {
@@ -114,7 +147,7 @@ impl Sim for SpearSweep {
             let size = rg.range(3.0, 5.5);
             let delay = rg.range(0.0, 0.05);
             self.ps.spawn(P::SMOKE, tr.x, y, tr.dx * sp, vy, life, st.dust, size, delay, 0);
-            if rg.chance(0.6) {
+            if rg.chance(self.k.grit) {
                 let vx = tr.dx * rg.range(40.0, 120.0) + rg.range(-20.0, 20.0);
                 let vy = -rg.range(40.0, 130.0);
                 let life = rg.range(0.6, 1.0);
@@ -122,7 +155,7 @@ impl Sim for SpearSweep {
                 let size = if rg.chance(0.3) { 2.0 } else { 1.0 };
                 self.ps.spawn(P::GRIT, tr.x, fy, vx, vy, life, col, size, 0.0, 0);
             }
-            if rg.chance(0.35) {
+            if rg.chance(self.k.glints) {
                 let vx = tr.dx * rg.range(40.0, 100.0);
                 let vy = tr.dy * 40.0 - rg.range(5.0, 20.0);
                 let life = rg.range(0.2, 0.4);
@@ -135,14 +168,14 @@ impl Sim for SpearSweep {
         if !self.done && t >= a.sweep {
             self.done = true;
             self.lights.add(end.x, end.y - 4.0, 50.0, c[3], 0.5, 0.35);
-            for _ in 0..8 {
+            for _ in 0..self.k.tip_sparks {
                 let an = js::atan2(end.dy, end.dx) + rg.range(-0.5, 0.3);
                 let sp = rg.range(120.0, 260.0);
                 let life = rg.range(0.12, 0.3);
                 self.ps.spawn(P::SPARK, end.x, end.y, js::cos(an) * sp, js::sin(an) * sp - 40.0, life, WHITE, 1.0, 0.0, 0);
             }
             // the wake piles up and rolls on past the tip
-            for _ in 0..6 {
+            for _ in 0..self.k.wake {
                 let x = end.x + rg.range(-6.0, 4.0);
                 let y = -rg.range(1.0, 4.0);
                 let vx = rg.range(30.0, 90.0);
@@ -168,12 +201,12 @@ impl Sim for SpearSweep {
         slash(p, a, t, 1.0);
         let g = t - a.sweep * 0.6;
         if g > 0.0 && g < 0.24 {
-            sparkle(p, end.x, end.y, 9.0 * ease::out_back(js::min(1.0, g / 0.05)) * (1.0 - g / 0.24), c[5], c[3], 0.55);
+            sparkle(p, end.x, end.y, self.k.glint * ease::out_back(js::min(1.0, g / 0.05)) * (1.0 - g / 0.24), c[5], c[3], 0.55);
         }
         // light rides the edge
         if t < a.sweep + 0.12 {
             let [x, y] = on_swing(a, a.r - 5.0, a.span * ease::out_expo(clamp01(t / a.sweep)));
-            p.glow(x, y, 36.0, c[3], 0.45 * (1.0 - t / (a.sweep + 0.12)));
+            p.glow(x, y, 36.0, c[3], self.k.glow * (1.0 - t / (a.sweep + 0.12)));
         }
         self.ps.draw(p, Some(Pass::Front));
         self.lights.draw(p);

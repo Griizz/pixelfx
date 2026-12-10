@@ -12,15 +12,22 @@ pub static EFFECT: Effect = Effect {
         tags: ["diamond", "lattice", "geometric", "wipe"],
         duration: 2.0,
         // palette: PAL.arcane
-        options: r##"{ "color": "#0b0a10", "seed": 1, "palette": ["#140a26", "#2b1252", "#481c88", "#6b2cc0", "#9a48ec", "#c684ff", "#ecc8ff", "#ffffff"] }"##,
+        options: r##"{ "color": "#0b0a10", "seed": 1, "palette": ["#140a26", "#2b1252", "#481c88", "#6b2cc0", "#9a48ec", "#c684ff", "#ecc8ff", "#ffffff"], "size": 32, "grow": 0.24, "slant": 0.45, "jitter": 0.08, "glints": 0.3, "glow": 1 }"##,
+        controls: &[
+            Control { key: "size", label: "Diamond size", group: "Diamonds", help: "Width of each diamond in pixels.", kind: ControlKind::Num { min: 16.0, max: 64.0, step: 2.0 } },
+            Control { key: "grow", label: "Swell time", group: "Timing", help: "How long each diamond takes to swell or shrink, in seconds.", kind: ControlKind::Num { min: 0.08, max: 0.35, step: 0.01 } },
+            Control { key: "slant", label: "Wave slant", group: "Timing", help: "How steeply the wave runs down the screen.", kind: ControlKind::Num { min: 0.0, max: 1.5, step: 0.05 } },
+            Control { key: "jitter", label: "Jitter", group: "Timing", help: "How early or late each diamond is.", kind: ControlKind::Num { min: 0.0, max: 0.3, step: 0.01 } },
+            Control { key: "glints", label: "Glints", group: "Light", help: "Share of diamonds that glint as they lock in.", kind: ControlKind::Num { min: 0.0, max: 1.0, step: 0.05 } },
+            Control { key: "glow", label: "Glow strength", group: "Light", help: "Strength of the glow on the rims and round each diamond.", kind: ControlKind::Num { min: 0.0, max: 2.5, step: 0.1 } },
+            Control { key: "color", label: "Locked colour", group: "Colour", help: "Colour the diamonds cool to when they lock.", kind: ControlKind::Color },
+            Control { key: "palette", label: "Gem palette", group: "Colour", help: "Gem colours, dark to bright.", kind: ControlKind::Palette },
+        ],
     },
     draw: Some(draw),
     ..Effect::EMPTY
 };
 
-const S: f64 = 32.0;
-const HD: f64 = S / 2.0 + 1.0;
-const GROW: f64 = 0.24;
 const IN0: f64 = 0.04;
 const IN1: f64 = 0.66;
 const OUT0: f64 = 1.05;
@@ -37,25 +44,26 @@ struct Diamond {
 
 // the lattice: rows of diamonds S apart, every other row shifted half a step, so they tile when full
 // (JS caches it per seed; it is a pure function of the seed)
-fn lattice(seed: f64) -> Vec<Diamond> {
+fn lattice(seed: f64, s: f64, slant: f64, jit: f64, glints: f64) -> Vec<Diamond> {
+    let hd = s / 2.0 + 1.0;
     let mut out = Vec::new();
     let mut j = -1i64;
-    while j as f64 <= (H / (S / 2.0)).ceil() + 1.0 {
+    while j as f64 <= (H / (s / 2.0)).ceil() + 1.0 {
         let mut i = -1i64;
-        while i as f64 <= (W / S).ceil() + 1.0 {
+        while i as f64 <= (W / s).ceil() + 1.0 {
             let (fi, fj) = (i as f64, j as f64);
-            let cx = fi * S + (if j & 1 != 0 { S / 2.0 } else { 0.0 });
-            let cy = (fj * S) / 2.0;
-            if !(cx + HD < 0.0 || cy + HD < 0.0 || cx - HD > W || cy - HD > H) {
+            let cx = fi * s + (if j & 1 != 0 { s / 2.0 } else { 0.0 });
+            let cy = (fj * s) / 2.0;
+            if !(cx + hd < 0.0 || cy + hd < 0.0 || cx - hd > W || cy - hd > H) {
                 // the wave runs left to right on a slant, each diamond a little early or late
-                let u = clamp01((cx + 0.45 * cy) / (W + 0.45 * H));
+                let u = clamp01((cx + slant * cy) / (W + slant * H));
                 let jr = rand!(fi, fj, seed);
                 out.push(Diamond {
                     cx,
                     cy,
-                    tin: IN0 + (IN1 - IN0) * clamp01(u + (jr - 0.5) * 0.08),
-                    tout: OUT0 + (OUT1 - OUT0) * clamp01(u + (rand!(fi, fj, seed + 1.0) - 0.5) * 0.08),
-                    glint: jr < 0.3,
+                    tin: IN0 + (IN1 - IN0) * clamp01(u + (jr - 0.5) * jit),
+                    tout: OUT0 + (OUT1 - OUT0) * clamp01(u + (rand!(fi, fj, seed + 1.0) - 0.5) * jit),
+                    glint: jr < glints,
                     spin: rand!(fi, fj, seed + 2.0) * 3.0,
                 });
             }
@@ -70,14 +78,16 @@ pub fn draw(p0: &mut Painter, t: f64, o: &Opts) {
     let c = fit(&o.ramp("palette"), 8);
     let ink = o.color("color");
     let clip = Clip::to(p0);
-    let l = lattice(o.num("seed"));
+    let (s, grow, gl) = (o.num("size"), o.num("grow"), o.num("glow"));
+    let hd0 = s / 2.0 + 1.0;
+    let l = lattice(o.num("seed"), s, o.num("slant"), o.num("jitter"), o.num("glints"));
     let mut glints: Vec<(usize, f64, f64)> = Vec::new();
     // facets, toward the light first: top left, top right, bottom left, bottom right; and how each cools
     // (faces stay in the shadow end of the ramp: the rims and ridges carry the light)
     let face = [[c[2], c[1], c[0]], [c[1], c[0], c[0]], [c[1], c[0], c[0]], [c[0], c[0], ink]];
     for (di, d) in l.iter().enumerate() {
-        let ki = (t - d.tin) / GROW;
-        let ko = (t - d.tout) / GROW;
+        let ki = (t - d.tin) / grow;
+        let ko = (t - d.tout) / grow;
         // the last glint as it winks out
         if d.glint && ko > 0.7 && ko < 1.5 {
             glints.push((di, (ko - 0.7) / 0.8, 0.0));
@@ -86,7 +96,7 @@ pub fn draw(p0: &mut Painter, t: f64, o: &Opts) {
             continue;
         }
         // its size: swelling in with an overshoot; out, a breath bigger and then shrinking to nothing
-        let hd = HD * (if ko > 0.0 { 1.0 - ease::in_back_s(ko, 2.0) } else { ease::out_back_s(js::min(1.0, ki), 2.2) });
+        let hd = hd0 * (if ko > 0.0 { 1.0 - ease::in_back_s(ko, 2.0) } else { ease::out_back_s(js::min(1.0, ki), 2.2) });
         // its heat: bright while it swells, cooling once it's locked in; lighting up again as it goes
         let heat = if ko > 0.0 { smooth(0.0, 0.35, ko) } else { 1.0 - smooth(0.45, 1.25, ki) };
         if hd < 0.5 {
@@ -129,7 +139,7 @@ pub fn draw(p0: &mut Painter, t: f64, o: &Opts) {
                     let r = [if hot { WHITE } else { c[6] }, if hot { c[6] } else { c[5] }, if hot { c[5] } else { c[4] }, if hot { c[4] } else { c[3] }][q];
                     col = if heat > 0.15 { r } else { ink };
                     if heat > 0.15 {
-                        p0.light(x, y, c[5], 0.4 * heat * (if q == 0 { 1.0 } else { 0.6 }));
+                        p0.light(x, y, c[5], 0.4 * gl * heat * (if q == 0 { 1.0 } else { 0.6 }));
                     }
                 } else if e < 2.0 && q == 0 && heat > 0.4 {
                     col = c[5];
@@ -159,7 +169,7 @@ pub fn draw(p0: &mut Painter, t: f64, o: &Opts) {
             y += 1.0;
         }
         if !settled {
-            clip.run(p0, |p| p.glow(d.cx, d.cy, hd + 6.0, c[4], 0.22 * heat));
+            clip.run(p0, |p| p.glow(d.cx, d.cy, hd + 6.0, c[4], 0.22 * gl * heat));
         }
         // a glint on its top point as it locks in
         if ki > 0.6 && ki < 1.8 && d.glint {

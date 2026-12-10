@@ -2,6 +2,7 @@
 // on tilted orbits split behind and in front, a pulsing light) follows Sprite Fusion's open-source energy orb
 // (https://www.spritefusion.com/pixel-art-vfx/energy), MIT License, Copyright (c) 2026 Hugo Duprez.
 use super::lib_::{bead, ring, RingOpts};
+use pixelfx::core::fx::Step;
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -17,8 +18,29 @@ pub static EFFECT: Effect = Effect {
         fps: 30.0,
         bg: "ground",
         // palette: WATER
-        options: r##"{ "palette": ["#0a1630", "#123063", "#1b5596", "#2a7fc4", "#45a9e3", "#86d3f5", "#cdf1ff", "#ffffff"], "radius": 19, "seed": 2 }"##,
+        options: r##"{
+            "palette": ["#0a1630", "#123063", "#1b5596", "#2a7fc4", "#45a9e3", "#86d3f5", "#cdf1ff", "#ffffff"],
+            "radius": 19,
+            "wobble": 1,
+            "currents": 3,
+            "bubbles": 8,
+            "motes": 7,
+            "drips": 2,
+            "glow": 1,
+            "seed": 2
+        }"##,
         layers: &[Layer::Back, Layer::Base, Layer::Light],
+        steps: &[("wobble", Step::Num(0.1)), ("glow", Step::Num(0.1))],
+        controls: &[
+            Control { key: "radius", label: "Radius", group: "Orb", help: "How big the sphere of water is.", kind: ControlKind::Num { min: 10.0, max: 30.0, step: 1.0 } },
+            Control { key: "wobble", label: "Wobble", group: "Orb", help: "How much the skin of the orb ripples and sags.", kind: ControlKind::Num { min: 0.0, max: 2.5, step: 0.1 } },
+            Control { key: "currents", label: "Currents", group: "Orb", help: "Streaks of current circling inside the orb.", kind: ControlKind::Count { min: 0, max: 4 } },
+            Control { key: "bubbles", label: "Bubbles", group: "Orb", help: "Bubbles drifting up inside.", kind: ControlKind::Count { min: 0, max: 20 } },
+            Control { key: "motes", label: "Spray motes", group: "Spray", help: "Motes of spray orbiting the orb.", kind: ControlKind::Count { min: 0, max: 14 } },
+            Control { key: "drips", label: "Drips per loop", group: "Spray", help: "How many drips fall from the orb each loop.", kind: ControlKind::Count { min: 1, max: 5 } },
+            Control { key: "glow", label: "Glow", group: "Light", help: "Strength of the light round the orb and on the floor.", kind: ControlKind::Num { min: 0.0, max: 2.0, step: 0.1 } },
+            Control { key: "palette", label: "Water colours", group: "Light", help: "Ramp of the water, dark to bright.", kind: ControlKind::Palette },
+        ],
         ..Meta::DEFAULT
     },
     draw: Some(draw),
@@ -29,17 +51,16 @@ pub static EFFECT: Effect = Effect {
 const D: f64 = 3.0;
 const SY: f64 = 0.3;
 const G: f64 = 700.0;
-const DRIP: f64 = 1.5;
 const LET: f64 = 0.5;
 
 fn center(ph: f64) -> [f64; 2] {
     [0.0, -52.0 + js::sin(ph * TAU) * 2.0]
 }
 // the skin wobbles: radius at angle a, and the belly sags into a drip before each one falls
-fn skin(a: f64, r: f64, ph: f64) -> f64 {
-    let dp = ((ph * D) % DRIP) / DRIP;
-    let sag = js::pow(js::max(0.0, js::sin(a)), 6.0) * 2.2 * smooth(0.1, LET, dp) * (if dp < LET { 1.0 } else { 0.0 });
-    r + js::sin(a * 3.0 + ph * TAU * 2.0) * 0.6 + js::sin(a * 5.0 - ph * TAU * 3.0) * 0.35 + sag
+fn skin(a: f64, r: f64, ph: f64, wob: f64, drip: f64) -> f64 {
+    let dp = ((ph * D) % drip) / drip;
+    let sag = js::pow(js::max(0.0, js::sin(a)), 6.0) * 2.2 * smooth(0.1, LET, dp) * (if dp < LET { 1.0 } else { 0.0 }) * wob;
+    r + js::sin(a * 3.0 + ph * TAU * 2.0) * 0.6 * wob + js::sin(a * 5.0 - ph * TAU * 3.0) * 0.35 * wob + sag
 }
 
 struct Mote {
@@ -49,13 +70,13 @@ struct Mote {
     i: usize,
 }
 // motes of spray on tilted orbits round it: position, and whether it's in front
-fn motes(ph: f64, r0: f64) -> Vec<Mote> {
-    (0..7)
+fn motes(ph: f64, r0: f64, n: usize) -> Vec<Mote> {
+    (0..n)
         .map(|i| {
             let fi = i as f64;
-            let a = (fi / 7.0) * TAU + ph * TAU * (if i % 2 != 0 { 1.0 } else { -1.0 });
+            let a = (fi / n as f64) * TAU + ph * TAU * (if i % 2 != 0 { 1.0 } else { -1.0 });
             let r = r0 + 5.0 + (i % 3) as f64 * 3.0;
-            let tilt = (fi - 3.0) * 0.22;
+            let tilt = (fi - (n as f64 - 1.0) / 2.0) * 0.22;
             let x = js::cos(a) * r;
             let z = js::sin(a);
             Mote { x: x * js::cos(tilt), y: x * js::sin(tilt) + z * r * 0.28, z, i }
@@ -67,9 +88,10 @@ pub fn draw_back(p: &mut Painter, t: f64, o: &Opts) {
     let c = fit(&o.ramp("palette"), 8);
     let ph = t / D;
     let r = o.num("radius");
+    let (gl, nm) = (o.num("glow"), o.num("motes") as usize);
     let [cx, cy] = center(ph);
     // light gathers on the floor under it, the orb's caustic
-    p.glow(cx, 0.0, 22.0, c[5], 0.32);
+    p.glow(cx, 0.0, 22.0, c[5], 0.32 * gl);
     p.shade(cx - 9.0, -2.0, cx + 9.0, 2.0, |x, y, out| {
         let d = js::pow(x - cx, 2.0) / 64.0 + js::pow(y * 2.5, 2.0) / 9.0;
         if d > 1.0 {
@@ -85,18 +107,19 @@ pub fn draw_back(p: &mut Painter, t: f64, o: &Opts) {
         out.a = 1.2 - d;
         0
     });
-    for m in motes(ph, r) {
+    for m in motes(ph, r, nm) {
         if m.z < 0.0 {
             p.px(cx + m.x, cy + m.y, c[4]);
         }
     }
-    p.glow(cx, cy, r * 3.2, c[4], 0.3 + 0.05 * js::sin(ph * TAU * 2.0));
+    p.glow(cx, cy, r * 3.2, c[4], (0.3 + 0.05 * js::sin(ph * TAU * 2.0)) * gl);
 }
 
 pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
     let c = fit(&o.ramp("palette"), 8);
     let ph = t / D;
     let r = o.num("radius");
+    let (gl, nm, wob, drip) = (o.num("glow"), o.num("motes") as usize, o.num("wobble"), D / o.num("drips"));
     let [cx, cy] = center(ph);
     let tt = ph * TAU;
     // the body: see-through water, deeper toward the bottom (p.shade whose callback also blends)
@@ -105,7 +128,7 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
         let dy = y - cy;
         let d = js::hypot(dx, dy);
         let a = js::atan2(dy, dx);
-        let rs = skin(a, r, ph);
+        let rs = skin(a, r, ph, wob, drip);
         if d > rs {
             return;
         }
@@ -136,7 +159,7 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
         p.blend(x, y, col, if gather > 0.25 { 0.7 } else { 0.35 + 0.3 * q });
     });
     // the current inside: streaks circling on a tilted plane, bright where they pass in front
-    for k in 0..3 {
+    for k in 0..o.num("currents") as usize {
         let fk = k as f64;
         let rr = r * (0.38 + 0.2 * fk);
         let tilt = -0.5 + fk * 0.35;
@@ -166,7 +189,7 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
         }
     }
     // bubbles drift up inside it
-    cycle(t, D, 8, o.num("seed"), |g: &Rng| g.range(1.0, 1.8), |age, life, rg, _| {
+    cycle(t, D, o.num("bubbles") as usize, o.num("seed"), |g: &Rng| g.range(1.0, 1.8), |age, life, rg, _| {
         let k = age / life;
         let x = rg.range(-0.5, 0.5) * r + js::sin(age * 4.0 + rg.range(0.0, TAU)) * 1.5;
         let y = r * 0.6 - k * r * 1.2;
@@ -185,16 +208,16 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
     p.px(cx + r * 0.48, cy + r * 0.5, c[6]);
     p.px(cx + r * 0.48 + 1.0, cy + r * 0.5, c[5]);
     // motes in front
-    for m in motes(ph, r) {
+    for m in motes(ph, r, nm) {
         if m.z >= 0.0 {
             p.px(cx + m.x, cy + m.y, WHITE);
             p.px(cx + m.x - (if m.i % 2 != 0 { -1.0 } else { 1.0 }), cy + m.y, c[5]);
-            p.glow(cx + m.x, cy + m.y, 4.0, c[5], 0.35);
+            p.glow(cx + m.x, cy + m.y, 4.0, c[5], 0.35 * gl);
         }
     }
     // drips: one swells on its belly and lets go every DRIP seconds, landing with a plink and a ring
-    let dt = (t % DRIP) / DRIP;
-    let fall = (t % DRIP) - DRIP * LET;
+    let dt = (t % drip) / drip;
+    let fall = (t % drip) - drip * LET;
     let y0 = cy + r + 3.0;
     let land = ((2.0 * -y0) / G).sqrt();
     if fall < 0.0 && dt > 0.2 {
@@ -216,7 +239,7 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
     let pulse = 0.8 + 0.2 * js::sin(tt * 4.0);
     p.circle(fx, fy, 1.6, c[6], 1.0);
     p.px(fx, fy, WHITE);
-    p.glow(fx, fy, 9.0, c[5], 0.45 * pulse);
-    p.glow(cx, cy, r * 1.4, c[5], 0.22);
-    p.glow(cx - r * 0.4, cy - r * 0.5, 6.0, WHITE, 0.25);
+    p.glow(fx, fy, 9.0, c[5], 0.45 * pulse * gl);
+    p.glow(cx, cy, r * 1.4, c[5], 0.22 * gl);
+    p.glow(cx - r * 0.4, cy - r * 0.5, 6.0, WHITE, 0.25 * gl);
 }

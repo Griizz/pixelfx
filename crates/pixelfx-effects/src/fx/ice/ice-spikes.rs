@@ -18,8 +18,18 @@ pub static EFFECT: Effect = Effect {
         loop_: false,
         fps: 30.0,
         bg: "ground",
-        options: r##"{ "palette": ["#151a3d", "#212f6b", "#2c58aa", "#3a8bd8", "#62c8f4", "#a6ecff", "#dcfbff", "#ffffff"], "reach": 172, "height": 56, "seed": 3 }"##,
+        options: r##"{ "palette": ["#151a3d", "#212f6b", "#2c58aa", "#3a8bd8", "#62c8f4", "#a6ecff", "#dcfbff", "#ffffff"], "reach": 172, "height": 56, "spacing": 1, "width": 1, "lean": 1, "spray": 1, "break_shards": 1, "seed": 3 }"##,
         layers: &[Layer::Back, Layer::Base, Layer::Front, Layer::Light],
+        controls: &[
+            Control { key: "reach", label: "Wave reach", group: "Wave", help: "How far the frost line runs.", kind: ControlKind::Num { min: 40.0, max: 200.0, step: 1.0 } },
+            Control { key: "height", label: "Spike height", group: "Spikes", help: "How tall the tallest spikes grow.", kind: ControlKind::Num { min: 20.0, max: 84.0, step: 1.0 } },
+            Control { key: "width", label: "Spike width", group: "Spikes", help: "How thick the ice blades are.", kind: ControlKind::Num { min: 0.5, max: 1.5, step: 0.05 } },
+            Control { key: "spacing", label: "Spike spacing", group: "Spikes", help: "How far apart the clusters of spikes stand.", kind: ControlKind::Num { min: 0.6, max: 1.6, step: 0.05 } },
+            Control { key: "lean", label: "Spike lean", group: "Spikes", help: "How far the blades lean (0 is upright).", kind: ControlKind::Num { min: 0.0, max: 1.6, step: 0.05 } },
+            Control { key: "spray", label: "Eruption spray", group: "Debris", help: "How many shards spray out as each cluster bursts up.", kind: ControlKind::Num { min: 0.0, max: 2.0, step: 0.1 } },
+            Control { key: "break_shards", label: "Shatter shards", group: "Debris", help: "How many shards fly when the blades shatter.", kind: ControlKind::Num { min: 0.0, max: 2.0, step: 0.1 } },
+            Control { key: "palette", label: "Palette", group: "Colour", help: "Colours from dark to bright.", kind: ControlKind::Palette },
+        ],
         ..Meta::DEFAULT
     },
     create: Some(create),
@@ -99,6 +109,8 @@ struct Spikes {
     t: f64,
     broke: bool,
     trembled: bool,
+    spray: f64,
+    debris: f64,
 }
 
 pub fn create(o: &Opts) -> Box<dyn Sim> {
@@ -112,18 +124,19 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
     let reached_at = |x: f64| START + RUN * (1.0 - js::pow(1.0 - clamp01(x / reach), 1.0 / 1.7));
     let mut clusters = Vec::new();
     let height = o.num("height");
+    let (spacing, wk, lk) = (o.num("spacing"), o.num("width"), o.num("lean"));
     let mut x = 10.0;
     while x < reach - 2.0 {
         let q = x / reach;
         let hh = height * env(q) * r.range(0.88, 1.06);
-        let w = clamp(hh * 0.36, 5.0, 14.0);
-        let lean = hh * r.range(0.2, 0.34);
+        let w = clamp(hh * 0.36, 5.0, 14.0) * wk;
+        let lean = hh * r.range(0.2, 0.34) * lk;
         let mut list = Vec::new();
         list.push(BladeDef {
             dx: w * r.range(0.35, 0.6),
             h: hh * r.range(0.5, 0.7),
             w: w * 0.7,
-            lean: hh * r.range(0.4, 0.6),
+            lean: hh * r.range(0.4, 0.6) * lk,
             back: true,
             delay: r.range(0.02, 0.05),
             jag: if r.chance(0.5) { r.range(0.35, 0.6) } else { -1.0 },
@@ -135,7 +148,7 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
                 dx: -w * r.range(0.35, 0.55),
                 h: hh * r.range(0.24, 0.4),
                 w: w * 0.55,
-                lean: -hh * r.range(0.0, 0.12),
+                lean: -hh * r.range(0.0, 0.12) * lk,
                 back: false,
                 delay: r.range(0.03, 0.07),
                 jag: -1.0,
@@ -143,7 +156,7 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
             });
         }
         clusters.push(Cluster { x, q, h: hh, blades: list, t0: reached_at(x) + 0.012, up: false });
-        x += r.range(20.0, 26.0);
+        x += r.range(20.0, 26.0) * spacing;
     }
     let mut crest = 0;
     for (i, cl) in clusters.iter().enumerate() {
@@ -151,7 +164,7 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
             crest = i;
         }
     }
-    Box::new(Spikes { c, r, reach, ps, bits, lights: Lights::new(), panes, clusters, crest, t: 0.0, broke: false, trembled: false })
+    Box::new(Spikes { c, r, reach, ps, bits, lights: Lights::new(), panes, clusters, crest, t: 0.0, broke: false, trembled: false, spray: o.num("spray"), debris: o.num("break_shards") })
 }
 
 fn pose(t: f64, c: &Cluster, b: &BladeDef) -> BladePose {
@@ -297,7 +310,7 @@ impl Spikes {
                 ..Pane::DEFAULT
             });
         }
-        let n = 2.0 + b.h / 7.0;
+        let n = (2.0 + b.h / 7.0) * self.debris;
         let mut i = 0.0;
         while i < n {
             let u = r.next();
@@ -327,7 +340,7 @@ impl Sim for Spikes {
     fn update(&mut self, dt: f64, _o: &Opts) {
         self.t += dt;
         let t = self.t;
-        let reach = self.reach;
+        let (reach, spray) = (self.reach, self.spray);
         {
             let (c, r) = (&self.c, &self.r);
             let ps = &mut self.ps;
@@ -356,7 +369,7 @@ impl Sim for Spikes {
                 }
                 cl.up = true;
                 let big = ci == self.crest;
-                let n = 3.0 + js::round(cl.h / 8.0);
+                let n = (3.0 + js::round(cl.h / 8.0)) * spray;
                 let mut i = 0.0;
                 while i < n {
                     let a = -PI / 2.0 + r.range(-1.1, 1.0);

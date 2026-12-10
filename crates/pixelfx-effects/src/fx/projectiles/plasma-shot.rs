@@ -21,12 +21,28 @@ pub static EFFECT: Effect = Effect {
             "palette": ["#061a1c", "#0b3b34", "#0f6a4a", "#18a05a", "#3fd46a", "#8cf57e", "#d6ffc4", "#ffffff"],
             "size": 6,
             "speed": 200,
+            "droplets": 11,
+            "arcs": 3,
+            "rays": 4,
+            "motes": 14,
+            "glow": 1,
             "seed": 3
         }"##,
         layers: &[Layer::Base, Layer::Front, Layer::Light],
         geometry: Some(geometry),
-        steps: &[("size", Step::Num(1.0))],
+        steps: &[("size", Step::Num(1.0)), ("glow", Step::Num(0.1))],
+        controls: &[
+            Control { key: "size", label: "Blob size", group: "Blob", help: "Radius of the plasma blob in pixels.", kind: ControlKind::Num { min: 3.0, max: 12.0, step: 1.0 } },
+            Control { key: "droplets", label: "Droplets", group: "Tail", help: "Droplets tearing off the tail.", kind: ControlKind::Count { min: 0, max: 24 } },
+            Control { key: "speed", label: "Speed", group: "Tail", help: "Flight speed; motes are left further behind when it is fast.", kind: ControlKind::Num { min: 80.0, max: 500.0, step: 10.0 } },
+            Control { key: "arcs", label: "Corona arcs", group: "Corona", help: "Jagged arcs leaping off the skin.", kind: ControlKind::Count { min: 0, max: 8 } },
+            Control { key: "rays", label: "Corona rays", group: "Corona", help: "Short rays flickering round the rim.", kind: ControlKind::Count { min: 0, max: 12 } },
+            Control { key: "motes", label: "Motes", group: "Corona", help: "Motes flung off the corona.", kind: ControlKind::Count { min: 0, max: 30 } },
+            Control { key: "glow", label: "Glow", group: "Light", help: "Strength of the green light.", kind: ControlKind::Num { min: 0.0, max: 1.5, step: 0.1 } },
+            Control { key: "palette", label: "Plasma colours", group: "Colour", help: "Ramp of the plasma, dark to bright.", kind: ControlKind::Palette },
+        ],
         free_angle: true,
+        layers_fn: Some(layers),
         ..Meta::DEFAULT
     },
     draw: Some(draw),
@@ -62,6 +78,7 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
     let c = fit(&o.ramp("palette"), 8);
     let rr_ = o.num("size");
     let v = o.num("speed");
+    let gl = o.num("glow");
     let s = o.num("seed");
     let w = (TAU * t) / D;
     let fr = (t * 30.0 + 1e-6).floor();
@@ -98,7 +115,7 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
         all.push(Ball { x, y: wag, r, h: 0.96 - fi * 0.05, core: ((5.2 - fi * 0.65) * 0.3).sqrt() / r, k: 0.0 });
     }
     let n_balls = all.len();
-    cycle(t, D, 11, s, |r: &Rng| r.range(0.34, 0.5), |age, life, r, _| {
+    cycle(t, D, o.num("droplets") as usize, s, |r: &Rng| r.range(0.34, 0.5), |age, life, r, _| {
         let k = age / life;
         let pull = r.range(450.0, 800.0);
         let x = -rr_ * 2.9 - 0.5 * pull * age * age - r.range(0.0, 16.0) * age;
@@ -144,7 +161,7 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
     });
 
     // the corona: jagged arcs leaping off the skin and back, and rays flickering round the rim, new every frame
-    for j in 0..3 {
+    for j in 0..o.num("arcs") as usize {
         let g = rng!(fr, j, s);
         let a0 = g.range(-2.3, 2.3);
         let span = g.range(0.45, 0.9) * g.sign();
@@ -159,9 +176,9 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
         }
         p.polyline(&pts, if j != 0 { c[5] } else { c[6] }, 1.0);
         p.px(pts[3][0], pts[3][1], WHITE);
-        p.glow(pts[3][0], pts[3][1], 6.0, c[5], 0.4);
+        p.glow(pts[3][0], pts[3][1], 6.0, c[5], 0.4 * gl);
     }
-    for j in 0..4 {
+    for j in 0..o.num("rays") as usize {
         let g = rng!(fr, j + 9, s);
         let a = g.range(-2.2, 2.2);
         let l = g.range(1.5, 4.0);
@@ -172,7 +189,7 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
     }
     // motes flung off the corona, streaking back
     let sp = [WHITE, c[6], c[5], c[3]];
-    beat(t, D, 14, s + 5.0, |r: &Rng| r.range(0.12, 0.3), |age, life, r, _| {
+    beat(t, D, o.num("motes") as usize, s + 5.0, |r: &Rng| r.range(0.12, 0.3), |age, life, r, _| {
         let a = r.range(-2.4, 2.4);
         let spd = r.range(60.0, 130.0);
         let [x, y, vx, vy] = wake(js::cos(a) * (rr_ + 1.0), js::sin(a) * (rr_ + 1.0), js::cos(a) * spd, js::sin(a) * spd, age, v * 0.7, 4.0, 0.0);
@@ -183,10 +200,10 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
 
     // light: a big soft pool, a hot heart that pulses with the churn, a point on every droplet
     let pulse = 0.85 + 0.15 * js::sin(w * 4.0);
-    p.glow(-2.0, 0.0, 34.0, c[3], 0.8 * pulse);
-    p.glow(0.0, 0.0, 16.0, c[4], 0.35 * pulse);
-    p.glow(1.0, 0.0, 7.0, c[6], 0.3 * pulse);
-    p.glow_line(-rr_, 0.0, -rr_ * 4.6, 0.0, 7.0, c[3], 0.3);
+    p.glow(-2.0, 0.0, 34.0, c[3], 0.8 * pulse * gl);
+    p.glow(0.0, 0.0, 16.0, c[4], 0.35 * pulse * gl);
+    p.glow(1.0, 0.0, 7.0, c[6], 0.3 * pulse * gl);
+    p.glow_line(-rr_, 0.0, -rr_ * 4.6, 0.0, 7.0, c[3], 0.3 * gl);
     for d in &all[n_balls..] {
         if d.x < left + 4.0 {
             continue;
@@ -194,6 +211,15 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
         if d.k < 0.6 && d.x < -rr_ * 3.5 {
             p.px(d.x, d.y, if d.k < 0.3 { c[7] } else { c[6] });
         }
-        p.glow(d.x, d.y, 3.0 + d.r * 2.0, c[2], 0.6 * (1.0 - d.k));
+        p.glow(d.x, d.y, 3.0 + d.r * 2.0, c[2], 0.6 * (1.0 - d.k) * gl);
+    }
+}
+
+// the motes are the only thing on Front
+fn layers(o: &Opts) -> &'static [Layer] {
+    if o.num("motes") >= 1.0 {
+        &[Layer::Base, Layer::Front, Layer::Light]
+    } else {
+        &[Layer::Base, Layer::Light]
     }
 }

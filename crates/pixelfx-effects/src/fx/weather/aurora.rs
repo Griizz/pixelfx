@@ -2,6 +2,7 @@
 // pulses travelling along, light laid over the top) is adapted from Sprite Fusion's open-source holy light
 // (https://www.spritefusion.com/pixel-art-vfx/holy-light), MIT License, Copyright (c) 2026 Hugo Duprez.
 use super::lib_::{box_, clip, field, rows, sample, sparkle_q, Clip, Field};
+use pixelfx::core::fx::Step;
 use pixelfx::core::*;
 use std::sync::LazyLock;
 
@@ -19,8 +20,25 @@ pub static EFFECT: Effect = Effect {
         options: r##"{
             "palette": ["#081a1e", "#0d3a36", "#13664e", "#1fa06a", "#3fd88e", "#9af7bf", "#e6fff0"],
             "upper": ["#120b2a", "#26164f", "#41208a", "#6a34c0", "#9c62e8", "#d2b4ff", "#f6eeff"],
+            "curtains": 3,
+            "brightness": 1,
+            "rays": 1,
+            "folds": 1,
+            "waves": 1,
+            "stars": 150,
             "seed": 3
         }"##,
+        steps: &[("brightness", Step::Num(0.05)), ("rays", Step::Num(0.05)), ("folds", Step::Num(0.05)), ("waves", Step::Num(0.05))],
+        controls: &[
+            Control { key: "curtains", label: "Curtains", group: "Curtains", help: "How many layers of curtain hang in the sky.", kind: ControlKind::Count { min: 1, max: 3 } },
+            Control { key: "brightness", label: "Brightness", group: "Curtains", help: "How strongly the curtains burn.", kind: ControlKind::Num { min: 0.3, max: 1.8, step: 0.05 } },
+            Control { key: "rays", label: "Ray height", group: "Curtains", help: "How tall the rays shimmer up from the hem.", kind: ControlKind::Num { min: 0.4, max: 1.6, step: 0.05 } },
+            Control { key: "folds", label: "Folding", group: "Curtains", help: "How deeply the curtains fold back on themselves.", kind: ControlKind::Num { min: 0.0, max: 2.0, step: 0.05 } },
+            Control { key: "waves", label: "Hem waves", group: "Curtains", help: "How much the hems ripple up and down.", kind: ControlKind::Num { min: 0.0, max: 2.0, step: 0.05 } },
+            Control { key: "stars", label: "Stars", group: "Sky", help: "Stars in the night sky.", kind: ControlKind::Count { min: 0, max: 400 } },
+            Control { key: "palette", label: "Lower colours", group: "Colour", help: "Ramp of the green light at the hem.", kind: ControlKind::Palette },
+            Control { key: "upper", label: "Upper colours", group: "Colour", help: "Ramp of the violet light up the rays.", kind: ControlKind::Palette },
+        ],
         ..Meta::DEFAULT
     },
     draw: Some(draw),
@@ -98,6 +116,7 @@ fn cyc(t: f64, c: f64, ph: f64) -> f64 {
 }
 
 // the curtains, back to front: where each hangs, how it folds and ripples, how tall its rays reach
+#[derive(Clone, Copy)]
 struct Curtain {
     y: f64,
     slope: f64,
@@ -137,11 +156,13 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
     let mut rays = Vec::new();
     {
         let mut q = clip(p, &EFFECT.meta);
-        stars(&mut q, t, s, &g, &u);
+        stars(&mut q, t, s, &g, &u, o.num("stars") as usize);
         let f = field(s * 5.0 + 1.0, 256, 128, &[8, 16, 32]);
         let breath = 0.75 + 0.25 * js::sin(cyc(t, 1.0, -1.2));
-        for (n, c) in CURTAINS.iter().enumerate() {
-            curtain(c, n as f64, t, &f, breath, &mut rays, &mut ii, &mut hv);
+        let (kk, hh, ff, aa) = (o.num("brightness"), o.num("rays"), o.num("folds"), o.num("waves"));
+        for (n, c) in CURTAINS.iter().take(o.num("curtains") as usize).enumerate() {
+            let c = Curtain { k: c.k * kk, height: c.height * hh, fold: c.fold * ff, amp: c.amp * aa, ..*c };
+            curtain(&c, n as f64, t, &f, breath, &mut rays, &mut ii, &mut hv);
         }
     }
     blur(&ii, &mut bl, 5);
@@ -290,8 +311,8 @@ fn curtain(c: &Curtain, n: f64, t: f64, f: &Field, breath: f64, rays: &mut Vec<R
 }
 
 // the starfield: dim specks, steady stars, a few bright ones that twinkle with a glint
-fn stars(q: &mut Clip, t: f64, s: f64, _g: &[u32], u: &[u32]) {
-    for i in 0..150 {
+fn stars(q: &mut Clip, t: f64, s: f64, _g: &[u32], u: &[u32], n: usize) {
+    for i in 0..n {
         let x = -160.0 + rand!(s, i, 1) * 320.0;
         let y = -180.0 + rand!(s, i, 2) * 175.0;
         let r = rand!(s, i, 3);

@@ -19,7 +19,27 @@ pub static EFFECT: Effect = Effect {
         fps: 30.0,
         bg: "ground",
         actor: 2,
-        options: r##"{ "palette": ["#1a1636", "#3c3a7a", "#6f78c8", "#a9b8f0", "#dfe6ff", "#ffffff"], "seed": 3 }"##,
+        options: r##"{
+            "palette": ["#1a1636", "#3c3a7a", "#6f78c8", "#a9b8f0", "#dfe6ff", "#ffffff"],
+            "zs": 3,
+            "rise": 32,
+            "drift": 13,
+            "pop": 7,
+            "motes": 14,
+            "dreams": 5,
+            "glow": 0.1,
+            "seed": 3
+        }"##,
+        controls: &[
+            Control { key: "zs", label: "Zs", group: "Zs", help: "Zs floating up per cycle.", kind: ControlKind::Count { min: 1, max: 5 } },
+            Control { key: "rise", label: "Z rise", group: "Zs", help: "How high the Zs float, in pixels.", kind: ControlKind::Num { min: 20.0, max: 40.0, step: 1.0 } },
+            Control { key: "drift", label: "Z drift", group: "Zs", help: "How far the Zs drift sideways as they rise.", kind: ControlKind::Num { min: 5.0, max: 16.0, step: 1.0 } },
+            Control { key: "pop", label: "Pop motes", group: "Zs", help: "Motes a Z bursts into when it pops.", kind: ControlKind::Count { min: 0, max: 12 } },
+            Control { key: "motes", label: "Dream motes", group: "Dream", help: "Sparkling motes drifting up.", kind: ControlKind::Count { min: 0, max: 28 } },
+            Control { key: "dreams", label: "Dream light", group: "Dream", help: "Soft patches of dream light drifting about the head.", kind: ControlKind::Count { min: 0, max: 10 } },
+            Control { key: "glow", label: "Breathing glow", group: "Dream", help: "Strength of the slow glow round the head.", kind: ControlKind::Num { min: 0.0, max: 0.2, step: 0.01 } },
+            Control { key: "palette", label: "Dream colours", group: "Colour", help: "Night ramp, dark to light.", kind: ControlKind::Palette },
+        ],
         ..Meta::DEFAULT
     },
     draw: Some(draw),
@@ -36,7 +56,6 @@ pub fn act() -> Act {
     }
 }
 
-const NZ: usize = 3;
 // the letter at four sizes: it grows a step at a time as it rises
 const ZS: [&[&str]; 4] = [
     &["#####", "...#.", "..#..", ".#...", "#####"],
@@ -53,12 +72,12 @@ struct Z {
 }
 
 // a Z at age u (0..1): where it is, how big, how solid
-fn z_at(a: &Actor, i: usize, u: f64) -> Z {
+fn z_at(a: &Actor, i: usize, u: f64, [rise, drift]: [f64; 2]) -> Z {
     let side = if !i.is_multiple_of(2) { 1.0 } else { 0.6 };
     let x0 = a.x + a.w * 0.78;
     let y0 = a.y + 7.0;
-    let x = x0 + 13.0 * side * u + 2.5 * js::sin(TAU * 1.1 * u + i as f64 * 2.1);
-    let y = y0 - 32.0 * (1.0 - js::pow(1.0 - u, 1.35));
+    let x = x0 + drift * side * u + 2.5 * js::sin(TAU * 1.1 * u + i as f64 * 2.1);
+    let y = y0 - rise * (1.0 - js::pow(1.0 - u, 1.35));
     let size = if u < 0.18 {
         0.0
     } else if u < 0.42 {
@@ -93,10 +112,13 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
     let a = o.actor().unwrap();
     let seed = o.num("seed");
     let breath = 0.5 + 0.5 * js::sin((t / D) * TAU * 2.0);
+    let nz = o.num("zs") as usize;
+    let rd = [o.num("rise"), o.num("drift")];
+    let (pop, glow) = (o.num("pop") as usize, o.num("glow"));
     shut(p, a);
     // a slow breathing glow round the head, and soft dream light drifting about it
-    p.glow(0.0, a.y + 10.0, 24.0, c[3], 0.1 + 0.1 * breath);
-    cycle(t, D, 5, seed + 6.0, D, |age, life, r, _| {
+    p.glow(0.0, a.y + 10.0, 24.0, c[3], glow + glow * breath);
+    cycle(t, D, o.num("dreams") as usize, seed + 6.0, D, |age, life, r, _| {
         let u = age / life;
         let x0 = a.x + a.w * r.range(0.3, 1.1);
         let x = x0 + js::sin(u * TAU + r.next() * TAU) * 3.0;
@@ -106,7 +128,7 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
         p.glow(x, y, rad * 2.4, c[3], 0.1 * k);
     });
     // dream motes drifting up
-    cycle(t, D, 14, seed + 4.0, |r: &Rng| r.range(1.2, 2.0), |age, life, r, _| {
+    cycle(t, D, o.num("motes") as usize, seed + 4.0, |r: &Rng| r.range(1.2, 2.0), |age, life, r, _| {
         let u = age / life;
         let x0 = a.x + a.w * r.range(0.4, 1.1);
         let x = x0 + js::sin(age * 2.0 + r.next() * TAU) * 2.0;
@@ -120,15 +142,15 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
         p.dot(x, y, if tw > 0.6 { c[5] } else { c[4] }, tw * 1.3);
     });
     // the Zs, oldest (biggest) first so the young ones sit on top
-    let mut zs: Vec<(usize, f64)> = (0..NZ).map(|i| (i, ((((t - (i as f64 * D) / NZ as f64) % D) + D) % D) / D)).collect();
+    let mut zs: Vec<(usize, f64)> = (0..nz).map(|i| (i, ((((t - (i as f64 * D) / nz as f64) % D) + D) % D) / D)).collect();
     zs.sort_by(|p1, p2| (p2.1 - p1.1).partial_cmp(&0.0).unwrap());
     for (i, u) in zs {
-        let z = z_at(a, i, u);
+        let z = z_at(a, i, u, rd);
         if u > 0.9 {
             // it pops into motes
             let k = (u - 0.9) / 0.1;
-            for j in 0..7 {
-                let an = (j as f64 / 7.0) * TAU + i as f64;
+            for j in 0..pop {
+                let an = (j as f64 / pop as f64) * TAU + i as f64;
                 let d = 3.0 + 6.0 * k.sqrt();
                 p.dot(z.x + js::cos(an) * d, z.y + js::sin(an) * d * 0.8, if j % 2 != 0 { c[4] } else { c[5] }, 1.2 - k);
             }
@@ -138,7 +160,7 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
         // a dotted trail where it has been
         for j in 1..=6 {
             let jf = j as f64;
-            let q = z_at(a, i, js::max(0.0, u - jf * 0.025));
+            let q = z_at(a, i, js::max(0.0, u - jf * 0.025), rd);
             if j % 2 == 0 || u - jf * 0.025 < 0.05 {
                 continue;
             }

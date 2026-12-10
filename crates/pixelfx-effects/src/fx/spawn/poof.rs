@@ -17,8 +17,28 @@ pub static EFFECT: Effect = Effect {
         options: r##"{
             "palette": ["#2a2440", "#5e5878", "#9a94b4", "#cdc8e0", "#f2f0fa", "#ffffff"],
             "stars": ["#ffd84a", "#fff3a6", "#ffffff"],
+            "puffs": 9,
+            "puff_size": 1,
+            "puff_speed": 1,
+            "lingering": 5,
+            "streaks": 12,
+            "star_count": 7,
+            "sparkles": 10,
+            "dust": 6,
             "seed": 21
         }"##,
+        controls: &[
+            Control { key: "puffs", label: "Smoke puffs", group: "Smoke", help: "Round smoke balls bursting out in a ring.", kind: ControlKind::Count { min: 3, max: 16 } },
+            Control { key: "lingering", label: "Slow puffs", group: "Smoke", help: "Big puffs that stay and lift away.", kind: ControlKind::Count { min: 0, max: 10 } },
+            Control { key: "puff_size", label: "Puff size", group: "Smoke", help: "Scales every smoke ball.", kind: ControlKind::Num { min: 0.5, max: 1.5, step: 0.05 } },
+            Control { key: "puff_speed", label: "Burst speed", group: "Smoke", help: "How fast the puffs fly out.", kind: ControlKind::Num { min: 0.4, max: 1.5, step: 0.05 } },
+            Control { key: "streaks", label: "Speed lines", group: "Streaks", help: "Lines shooting out of the pop.", kind: ControlKind::Count { min: 0, max: 20 } },
+            Control { key: "star_count", label: "Big stars", group: "Stars", help: "Stars spinning up and away.", kind: ControlKind::Count { min: 0, max: 16 } },
+            Control { key: "sparkles", label: "Sparkles", group: "Stars", help: "Tiny stars scattered around.", kind: ControlKind::Count { min: 0, max: 24 } },
+            Control { key: "dust", label: "Ground dust", group: "Dust", help: "Specks kicked up along the floor.", kind: ControlKind::Count { min: 0, max: 16 } },
+            Control { key: "palette", label: "Smoke colours", group: "Colour", help: "Smoke ramp, dark to light.", kind: ControlKind::Palette },
+            Control { key: "stars", label: "Star colours", group: "Colour", help: "Colours of the stars and sparkles.", kind: ControlKind::Palette },
+        ],
         layers: &[Layer::Base, Layer::Front, Layer::Light],
         ..Meta::DEFAULT
     },
@@ -93,27 +113,28 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
     let mut lights = Lights::new();
     let mut balls = Vec::new();
     let mut lines = Vec::new();
-    let ring = 9;
+    let ring = o.num("puffs") as usize;
+    let (size, spd) = (o.num("puff_size"), o.num("puff_speed"));
     for i in 0..ring {
         let a = (i as f64 / ring as f64) * TAU + r.range(-0.2, 0.2);
-        let sp = r.range(95.0, 140.0);
-        let rr = r.range(5.0, 7.0);
+        let sp = r.range(95.0, 140.0) * spd;
+        let rr = r.range(5.0, 7.0) * size;
         let life = r.range(0.7, 1.05);
         let delay = r.range(0.0, 0.03);
         balls.push(Ball { x: js::cos(a) * 3.0, y: CY + js::sin(a) * 3.0, vx: js::cos(a) * sp, vy: js::sin(a) * sp * 0.8 - 12.0, r0: rr * 0.5, r1: rr, life, max: 0.0, delay });
     }
-    for _ in 0..5 {
+    for _ in 0..o.num("lingering") as usize {
         let a = r.range(0.0, TAU);
-        let sp = r.range(20.0, 60.0);
-        let r1 = r.range(6.5, 8.5);
+        let sp = r.range(20.0, 60.0) * spd;
+        let r1 = r.range(6.5, 8.5) * size;
         let life = r.range(0.85, 1.2);
         let delay = r.range(0.02, 0.06);
-        balls.push(Ball { x: js::cos(a) * 2.0, y: CY + js::sin(a) * 2.0, vx: js::cos(a) * sp, vy: js::sin(a) * sp - 16.0, r0: 4.0, r1, life, max: 0.0, delay });
+        balls.push(Ball { x: js::cos(a) * 2.0, y: CY + js::sin(a) * 2.0, vx: js::cos(a) * sp, vy: js::sin(a) * sp - 16.0, r0: 4.0 * size, r1, life, max: 0.0, delay });
     }
     for _ in 0..7 {
         let a = r.range(0.0, TAU);
-        let sp = r.range(170.0, 240.0);
-        let rr = r.range(2.2, 3.6);
+        let sp = r.range(170.0, 240.0) * spd;
+        let rr = r.range(2.2, 3.6) * size;
         let life = r.range(0.32, 0.5);
         let delay = r.range(0.01, 0.04);
         balls.push(Ball { x: js::cos(a) * 4.0, y: CY + js::sin(a) * 4.0, vx: js::cos(a) * sp, vy: js::sin(a) * sp * 0.75 - 10.0, r0: rr * 0.6, r1: rr, life, max: 0.0, delay });
@@ -121,24 +142,25 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
     for b in &mut balls {
         b.max = b.life;
     }
-    for i in 0..12 {
-        let a = (i as f64 / 12.0) * TAU + r.range(-0.12, 0.12) + 0.13;
+    let nl = o.num("streaks") as usize;
+    for i in 0..nl {
+        let a = (i as f64 / nl as f64) * TAU + r.range(-0.12, 0.12) + 0.13;
         let sa = js::sin(a);
         let r1 = js::min(r.range(24.0, 34.0), if sa > 0.1 { (-2.0 - CY) / sa } else { 99.0 });
         let d = r.range(0.0, 0.04);
         lines.push(Line { a, r1, d });
     }
-    for _ in 0..7 {
+    for _ in 0..o.num("star_count") as usize {
         let a = r.range(-PI, 0.3);
         let sp = r.range(70.0, 125.0);
         ps.spawn(P::STAR, js::cos(a) * 6.0, CY + js::sin(a) * 6.0, js::cos(a) * sp, js::sin(a) * sp - 30.0, r.range(0.55, 0.95), r.pick(&[s[2], s[1], s[1], s[0]]), r.range(1.3, 2.4), r.range(0.02, 0.1), 0);
     }
-    for _ in 0..10 {
+    for _ in 0..o.num("sparkles") as usize {
         let a = r.range(0.0, TAU);
         let sp = r.range(40.0, 110.0);
         ps.spawn(P::STAR, js::cos(a) * 5.0, CY + js::sin(a) * 5.0, js::cos(a) * sp, js::sin(a) * sp - 20.0, r.range(0.3, 0.6), r.pick(&[WHITE, s[1]]), 0.6, r.range(0.0, 0.08), 0);
     }
-    for _ in 0..6 {
+    for _ in 0..o.num("dust") as usize {
         let sg = r.sign();
         ps.spawn(P::DUST, sg * r.range(1.0, 6.0), -1.0, sg * r.range(25.0, 70.0), -r.range(2.0, 10.0), r.range(0.4, 0.7), c[2], r.range(1.6, 3.0), r.range(0.02, 0.08), 0);
     }

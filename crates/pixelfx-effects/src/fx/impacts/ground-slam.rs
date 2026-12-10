@@ -15,7 +15,19 @@ pub static EFFECT: Effect = Effect {
         loop_: false,
         fps: 30.0,
         bg: "ground",
-        options: r##"{ "palette": ["#2a1712", "#5e2c1c", "#a4502a", "#e8893a", "#ffc764", "#fff0b4", "#ffffff"], "stone": "#4a3f69", "reach": 104, "seed": 5 }"##,
+        options: r##"{ "palette": ["#2a1712", "#5e2c1c", "#a4502a", "#e8893a", "#ffc764", "#fff0b4", "#ffffff"], "stone": "#4a3f69", "reach": 104, "cracks": 10, "sparks": 56, "rocks": 20, "grit": 110, "cloud": 28, "bank": 10, "flakes": 26, "seed": 5 }"##,
+        controls: &[
+            Control { key: "reach", label: "Shock reach", group: "Shock waves", help: "How far the crescent shock waves race along the floor.", kind: ControlKind::Num { min: 40.0, max: 130.0, step: 2.0 } },
+            Control { key: "cracks", label: "Floor cracks", group: "Floor", help: "Cracks splitting the floor.", kind: ControlKind::Count { min: 0, max: 20 } },
+            Control { key: "sparks", label: "Sparks", group: "Sparks", help: "Sparks flying off the stone.", kind: ControlKind::Count { min: 0, max: 120 } },
+            Control { key: "rocks", label: "Rocks", group: "Debris", help: "Rocks that erupt, bounce and settle.", kind: ControlKind::Count { min: 0, max: 40 } },
+            Control { key: "grit", label: "Grit", group: "Debris", help: "A fan of floor bits.", kind: ControlKind::Count { min: 0, max: 250 } },
+            Control { key: "cloud", label: "Dust column", group: "Dust", help: "Puffs of the tall dust cloud.", kind: ControlKind::Count { min: 0, max: 60 } },
+            Control { key: "bank", label: "Dust bank", group: "Dust", help: "A heavy bank of dust at the foot.", kind: ControlKind::Count { min: 0, max: 24 } },
+            Control { key: "flakes", label: "Fine dust", group: "Dust", help: "Fine dust settling out of the cloud.", kind: ControlKind::Count { min: 0, max: 60 } },
+            Control { key: "palette", label: "Flash palette", group: "Colour", help: "Colours of the flash and sparks, dark to bright.", kind: ControlKind::Palette },
+            Control { key: "stone", label: "Stone colour", group: "Colour", help: "Colour of the rocks and dust.", kind: ControlKind::Color },
+        ],
         layers: &[Layer::Back, Layer::Base, Layer::Front, Layer::Light],
         ..Meta::DEFAULT
     },
@@ -140,7 +152,7 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
     let mut lights = Lights::new();
     let hot = [WHITE, c[5], c[4], c[3]];
     let dust_lit = mix(st.dust, WHITE, 0.2);
-    let cracks = make_cracks(&r, 10, CrackOpts { len: [22.0, 58.0], dive: 0.55, max_y: 22.0, forks: 0.7, x0: [2.0, 9.0] });
+    let cracks = make_cracks(&r, o.num("cracks") as usize, CrackOpts { len: [22.0, 58.0], dive: 0.55, max_y: 22.0, forks: 0.7, x0: [2.0, 9.0] });
     // the flash: a flat half-star hugging the floor, long rays along it, short ones up
     let mut burst = Vec::new();
     burst.push(Spike { a: -0.07, len: r.range(34.0, 40.0), w: 1.9 });
@@ -170,7 +182,7 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
     // contact: light floods out, sparks fly off the stone and skitter along the floor
     lights.add(0.0, -12.0, 96.0, c[4], 0.6, 0.6);
     lights.add(0.0, -4.0, 50.0, WHITE, 0.9, 0.14);
-    for i in 0..56 {
+    for i in 0..o.num("sparks") as usize {
         let low = i < 14;
         let s = r.sign();
         let a = if low {
@@ -190,7 +202,7 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
     }
     // rocks erupt from the dent: three heavy ones that barely clear it, the rest thrown high
     let mut extra = Vec::new();
-    for i in 0..20 {
+    for i in 0..o.num("rocks") as usize {
         let s = if i < 3 { 4.0 } else { r.int(1.0, 3.0) };
         let a = -PI / 2.0 + r.range(-0.5, 0.5);
         let sp = if s > 3.0 { r.range(110.0, 190.0) } else { r.range(170.0, 380.0) * (if s > 2.0 { 0.8 } else { 1.0 }) };
@@ -203,7 +215,7 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
         extra.push(RockExtra { pts, pvy: 0.0 });
     }
     // grit: a fan of floor bits that bounce once and settle
-    for _ in 0..110 {
+    for _ in 0..o.num("grit") as usize {
         let u = r.range(-1.0, 1.0);
         let a = -PI / 2.0 + u * 0.65;
         let sp = r.range(110.0, 380.0) * (1.0 - 0.35 * u.abs());
@@ -213,7 +225,7 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
         ps.spawn(P::GRIT, u * 6.0, -1.0, js::cos(a) * sp, js::sin(a) * sp, life, col, size, 0.0, 0);
     }
     // the dust cloud: a column that shoots up and spreads at the top, lit on top, and a heavy bank at its foot
-    for i in 0..28 {
+    for i in 0..o.num("cloud") as usize {
         let core = i < 14;
         let s = r.sign();
         let x = if core { r.range(-5.0, 5.0) } else { s * r.range(4.0, 12.0) };
@@ -226,7 +238,7 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
         let delay = r.range(0.02, 0.22);
         ps.spawn(P::SMOKE, x, y, vx, vy, life, col, size, delay, PF::BIG);
     }
-    for _ in 0..10 {
+    for _ in 0..o.num("bank") as usize {
         let s = r.sign();
         let x = s * r.range(2.0, 14.0);
         let y = -r.range(2.0, 6.0);
@@ -238,7 +250,7 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
         ps.spawn(P::SMOKE, x, y, vx, vy, life, st.dust, size, delay, PF::BIG);
     }
     // fine dust settling out of the cloud while it hangs
-    for _ in 0..26 {
+    for _ in 0..o.num("flakes") as usize {
         let x = r.range(-22.0, 22.0);
         let y = -r.range(14.0, 80.0);
         let vx = r.range(-12.0, 12.0);

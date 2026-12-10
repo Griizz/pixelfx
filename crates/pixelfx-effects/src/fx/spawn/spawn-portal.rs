@@ -18,8 +18,26 @@ pub static EFFECT: Effect = Effect {
         options: r##"{
             "palette": ["#12081f", "#2a0f4d", "#481b8c", "#7330d0", "#a35cff", "#cf9bff", "#f1dcff", "#ffffff"],
             "width": 28,
+            "belch": 6,
+            "drift": 0.16,
+            "burst_smoke": 18,
+            "burst_sparks": 34,
+            "wisps": 5,
+            "rocks": 12,
+            "stars": 14,
             "seed": 6
         }"##,
+        controls: &[
+            Control { key: "width", label: "Portal width", group: "Portal", help: "Half width of the rift, in pixels.", kind: ControlKind::Num { min: 12.0, max: 40.0, step: 1.0 } },
+            Control { key: "belch", label: "Belch puffs", group: "Smoke", help: "Smoke puffs of the first belch (the second adds two).", kind: ControlKind::Count { min: 0, max: 14 } },
+            Control { key: "drift", label: "Rising smoke", group: "Smoke", help: "Chance per frame of a wisp of smoke while open.", kind: ControlKind::Num { min: 0.0, max: 0.6, step: 0.02 } },
+            Control { key: "burst_smoke", label: "Burst smoke", group: "Smoke", help: "Big smoke puffs at the burst.", kind: ControlKind::Count { min: 0, max: 36 } },
+            Control { key: "wisps", label: "Wisps", group: "Wisps", help: "Wisps spat out of the portal.", kind: ControlKind::Count { min: 0, max: 9 } },
+            Control { key: "burst_sparks", label: "Burst sparks", group: "Sparks", help: "Sparks thrown up at the burst.", kind: ControlKind::Count { min: 0, max: 70 } },
+            Control { key: "stars", label: "Burst stars", group: "Sparks", help: "Stars flashing around the burst.", kind: ControlKind::Count { min: 0, max: 30 } },
+            Control { key: "rocks", label: "Rocks", group: "Debris", help: "Chunks of floor thrown up at the burst.", kind: ControlKind::Count { min: 0, max: 24 } },
+            Control { key: "palette", label: "Portal colours", group: "Colour", help: "Rift and glow ramp, dark to light.", kind: ControlKind::Palette },
+        ],
         layers: &[Layer::Back, Layer::Base, Layer::Front, Layer::Light],
         ..Meta::DEFAULT
     },
@@ -171,6 +189,16 @@ fn ring(p: &mut Painter, c: &[u32], r: &Ring, t: f64, near: bool) {
     band(p, 0.0, 0.0, r.r0 + (r.r1 - r.r0) * ease::out_cubic(k), SY * 0.62, js::max(1.0, r.th * (1.0 - k)), 1.15 - k, c, |g| (js::sin(g) >= 0.0) == near, r.hot && k < 0.15);
 }
 
+struct Knobs {
+    belch: usize,
+    burst_smoke: usize,
+    burst_sparks: usize,
+    wisps: usize,
+    rocks: usize,
+    stars: usize,
+    drift: f64,
+}
+
 struct Portal {
     c: Vec<u32>,
     sm: [u32; 3],
@@ -188,6 +216,7 @@ struct Portal {
     rings: Vec<Ring>,
     done: [bool; 5],
     t: f64,
+    k: Knobs,
 }
 
 pub fn create(o: &Opts) -> Box<dyn Sim> {
@@ -214,6 +243,15 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
         rings: Vec::new(),
         done: [false; 5],
         t: 0.0,
+        k: Knobs {
+            belch: o.num("belch") as usize,
+            burst_smoke: o.num("burst_smoke") as usize,
+            burst_sparks: o.num("burst_sparks") as usize,
+            wisps: o.num("wisps") as usize,
+            rocks: o.num("rocks") as usize,
+            stars: o.num("stars") as usize,
+            drift: o.num("drift"),
+        },
     })
 }
 
@@ -324,12 +362,12 @@ impl Sim for Portal {
             }
         }
         if self.once(1, BELCH[0]) {
-            self.puff(6, false, 34.0);
+            self.puff(self.k.belch, false, 34.0);
             self.sparks(8, 210.0, 0.55);
             self.lights.add(0.0, -6.0, 44.0, self.c[4], 0.6, 0.3);
         }
         if self.once(2, BELCH[1]) {
-            self.puff(8, false, 40.0);
+            self.puff(self.k.belch + 2, false, 40.0);
             self.sparks(12, 240.0, 0.6);
             self.lights.add(0.0, -6.0, 48.0, self.c[4], 0.65, 0.3);
         }
@@ -338,18 +376,19 @@ impl Sim for Portal {
             self.lights.add(0.0, -10.0, 40.0, WHITE, 0.85, 0.14);
             self.rings.push(Ring { t0: t, life: 0.55, r0: rxw * 1.0, r1: rxw * 2.5, th: 3.5, hot: true });
             self.rings.push(Ring { t0: t + 0.06, life: 0.45, r0: rxw * 0.8, r1: rxw * 1.8, th: 2.0, hot: false });
-            self.puff(18, true, 70.0);
-            self.sparks(34, 400.0, 0.8);
+            self.puff(self.k.burst_smoke, true, 70.0);
+            self.sparks(self.k.burst_sparks, 400.0, 0.8);
             let (c, r) = (&self.c, &self.r);
-            for i in 0..5 {
-                let a = -PI / 2.0 + (i as f64 - 2.0) * 0.27 + r.range(-0.08, 0.08);
+            let nw = self.k.wisps;
+            for i in 0..nw {
+                let a = -PI / 2.0 + (i as f64 - (nw as f64 - 1.0) / 2.0) * 0.27 + r.range(-0.08, 0.08);
                 let sp = r.range(185.0, 235.0);
                 let x = r.range(-4.0, 4.0);
                 let life = r.range(0.75, 1.0);
                 let ph = r.range(0.0, TAU);
                 self.wisps.push(Wisp { x, y: -2.0, vx: js::cos(a) * sp, vy: js::sin(a) * sp, life, max: 1.0, tr: Vec::new(), acc: 0.0, ph });
             }
-            for _ in 0..12 {
+            for _ in 0..self.k.rocks {
                 self.rocks.add(Bit {
                     kind: B::CHUNK,
                     x: r.sign() * r.range(0.75, 1.05) * rxw,
@@ -368,11 +407,11 @@ impl Sim for Portal {
                 });
                 self.dusted.push(false);
             }
-            for _ in 0..14 {
+            for _ in 0..self.k.stars {
                 self.ps.spawn(P::STAR, r.range(-0.8, 0.8) * rxw, -r.range(4.0, 34.0), r.range(-30.0, 30.0), -r.range(10.0, 60.0), r.range(0.5, 1.1), r.pick(&[WHITE, c[6], c[5]]), r.range(0.8, 2.0), 0.0, 0);
             }
         }
-        if t > OPEN && t < SHUT && self.r.chance(0.16) {
+        if t > OPEN && t < SHUT && self.r.chance(self.k.drift) {
             self.puff(1, false, 22.0);
         }
         if t > OPEN && t < SHUT + 0.1 && self.r.chance(0.06) {

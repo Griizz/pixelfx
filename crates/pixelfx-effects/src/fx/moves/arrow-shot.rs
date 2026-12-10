@@ -20,7 +20,23 @@ pub static EFFECT: Effect = Effect {
         fps: 30.0,
         bg: "ground",
         actor: 2,
-        options: r##"{ "seed": 1 }"##,
+        options: r##"{
+            "fletching": ["#7a1f2c", "#b8323c", "#e8e2d6", "#ffffff"],
+            "wood": ["#3a2414", "#6e4422", "#a8723c", "#d8a868"],
+            "steel": ["#2e3648", "#5a6680", "#9aa6ba", "#dfe7f2"],
+            "wind": "#b8c8e8",
+            "impact_height": 30,
+            "spark": ["#4a1712", "#c9281f", "#f2561d", "#ff8a2a", "#ffe26b", "#fff3a6", "#ffffff"],
+            "seed": 1
+        }"##,
+        controls: &[
+            Control { key: "fletching", label: "Fletching colours", group: "Arrow", help: "Ramp for the arrow's feathers and tail glow.", kind: ControlKind::Palette },
+            Control { key: "wood", label: "Shaft colours", group: "Arrow", help: "Ramp for the wooden shaft.", kind: ControlKind::Palette },
+            Control { key: "steel", label: "Head colours", group: "Arrow", help: "Ramp for the steel arrowhead.", kind: ControlKind::Palette },
+            Control { key: "wind", label: "Wind streak", group: "Arrow", help: "Colour of the air streaks trailing the arrow.", kind: ControlKind::Color },
+            Control { key: "impact_height", label: "Impact height", group: "Impact", help: "How high above the floor the arrow lands, in pixels.", kind: ControlKind::Num { min: 14.0, max: 46.0, step: 1.0 } },
+            Control { key: "spark", label: "Impact colours", group: "Impact", help: "Ramp for the hit spark.", kind: ControlKind::Palette },
+        ],
         layers: &[Layer::Base, Layer::Front, Layer::Light],
         ..Meta::DEFAULT
     },
@@ -52,10 +68,19 @@ pub fn act() -> Act {
 }
 
 pub fn create(o: &Opts) -> Box<dyn Sim> {
+    let get = |k: &str| o.get(k).expect("option").clone();
     chain(
         vec![
-            Cue::new(&arrow::EFFECT).t(LOOSE).until(HIT).x_fn(|t| 30.0 + (t - LOOSE) * SPEED).y(-28.0),
-            Cue::new(&spark::EFFECT).t(HIT).x(TX - 10.0).opt("height", 30.0),
+            Cue::new(&arrow::EFFECT)
+                .t(LOOSE)
+                .until(HIT)
+                .x_fn(|t| 30.0 + (t - LOOSE) * SPEED)
+                .y(-28.0)
+                .opt("palette", get("fletching"))
+                .opt("wood", get("wood"))
+                .opt("steel", get("steel"))
+                .opt("wind", get("wind")),
+            Cue::new(&spark::EFFECT).t(HIT).x(TX - 10.0).opt("height", o.num("impact_height")).opt("palette", get("spark")),
         ],
         o,
     )

@@ -11,9 +11,6 @@ const R2: f64 = 35.0;
 const RI: f64 = 24.0;
 const RR: f64 = 30.0;
 const SY: f64 = 0.3;
-const TOP: f64 = 192.0;
-const W: f64 = 11.0;
-const NRUNE: usize = 8;
 const PEN: [f64; 2] = [0.04, 0.42];
 const PEN2: [f64; 2] = [0.1, 0.48];
 const INNER: [f64; 2] = [0.3, 0.6];
@@ -36,13 +33,36 @@ pub static EFFECT: Effect = Effect {
         fps: 30.0,
         bg: "ground",
         // palette: PAL.arcane
-        options: r##"{ "palette": ["#140a26", "#2b1252", "#481c88", "#6b2cc0", "#9a48ec", "#c684ff", "#ecc8ff", "#ffffff"], "seed": 6 }"##,
+        options: r##"{ "palette": ["#140a26", "#2b1252", "#481c88", "#6b2cc0", "#9a48ec", "#c684ff", "#ecc8ff", "#ffffff"], "radius": 1, "runes": 8, "column_width": 11, "column_height": 192, "halos": 6, "flash": 34, "flash_sparks": 36, "stars": 26, "twinkles": 34, "glints": 46, "seed": 6 }"##,
         layers: &[Layer::Back, Layer::Base, Layer::Front, Layer::Light],
+        layers_fn: Some(layers),
+        controls: &[
+            Control { key: "radius", label: "Circle size", group: "Circle", help: "Scales the circle on the floor and everything drawn on it.", kind: ControlKind::Num { min: 0.5, max: 1.2, step: 0.05 } },
+            Control { key: "runes", label: "Runes", group: "Circle", help: "Runes standing on the circle, lit one by one.", kind: ControlKind::Count { min: 3, max: 12 } },
+            Control { key: "column_width", label: "Column width", group: "Column", help: "How wide the column of light is.", kind: ControlKind::Num { min: 5.0, max: 18.0, step: 0.5 } },
+            Control { key: "column_height", label: "Column height", group: "Column", help: "How high the column fires up.", kind: ControlKind::Num { min: 80.0, max: 192.0, step: 4.0 } },
+            Control { key: "halos", label: "Halos", group: "Column", help: "Rings of light climbing the column.", kind: ControlKind::Count { min: 0, max: 10 } },
+            Control { key: "flash", label: "Flash size", group: "Flash", help: "Size of the white flash as the column fires.", kind: ControlKind::Num { min: 10.0, max: 50.0, step: 1.0 } },
+            Control { key: "flash_sparks", label: "Flash sparks", group: "Flash", help: "Sparks thrown sideways at the flash.", kind: ControlKind::Count { min: 0, max: 80 } },
+            Control { key: "stars", label: "Stars", group: "Flash", help: "Stars thrown up from the circle at the flash.", kind: ControlKind::Count { min: 0, max: 60 } },
+            Control { key: "twinkles", label: "Twinkles", group: "Flash", help: "Twinkles flung out low across the floor.", kind: ControlKind::Count { min: 0, max: 80 } },
+            Control { key: "glints", label: "Break-up glints", group: "Break-up", help: "Glints left when the column breaks apart.", kind: ControlKind::Count { min: 0, max: 100 } },
+            Control { key: "palette", label: "Palette", group: "Colour", help: "Colours from dark to bright.", kind: ControlKind::Palette },
+        ],
         ..Meta::DEFAULT
     },
     create: Some(create),
     ..Effect::EMPTY
 };
+
+// Front holds only the flash sparks; with none it goes unused
+fn layers(o: &Opts) -> &'static [Layer] {
+    if o.num("flash_sparks") > 0.0 {
+        &[Layer::Back, Layer::Base, Layer::Front, Layer::Light]
+    } else {
+        &[Layer::Back, Layer::Base, Layer::Light]
+    }
+}
 
 fn wrap_tau(a: f64) -> f64 {
     ((a % TAU) + TAU) % TAU
@@ -58,11 +78,11 @@ fn outer_at(g: f64, w: [f64; 2]) -> f64 {
 fn inner_at(g: f64) -> f64 {
     INNER[0] + (wrap_tau(g + PI / 2.0) / TAU) * (INNER[1] - INNER[0])
 }
-fn rune_angle(k: usize) -> f64 {
-    -PI / 2.0 + ((k as f64 + 0.5) * TAU) / NRUNE as f64
+fn rune_angle(k: usize, n: usize) -> f64 {
+    -PI / 2.0 + ((k as f64 + 0.5) * TAU) / n as f64
 }
-fn rune_lit(k: usize) -> f64 {
-    RUNES[0] + (k as f64 * (RUNES[1] - RUNES[0])) / (NRUNE as f64 - 1.0)
+fn rune_lit(k: usize, n: usize) -> f64 {
+    RUNES[0] + (k as f64 * (RUNES[1] - RUNES[0])) / (n as f64 - 1.0)
 }
 fn rune_out(k: usize) -> f64 {
     BREAK + 0.2 + k as f64 * 0.08
@@ -109,7 +129,17 @@ struct Circle {
     t: f64,
     flashed: bool,
     broke: bool,
-    out: [bool; NRUNE],
+    out: Vec<bool>,
+    sz: f64,
+    n: usize,
+    w: f64,
+    top: f64,
+    halos: usize,
+    flash: f64,
+    sparks: usize,
+    stars: usize,
+    twinkles: usize,
+    glints: usize,
 }
 
 pub fn create(o: &Opts) -> Box<dyn Sim> {
@@ -131,12 +161,14 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
             Strand { o, w, f }
         })
         .collect();
+    let sz = o.num("radius");
+    let ri = RI * sz;
     // the hexagram: two triangles inside the inner ring, each drawn edge by edge
     let tri = |a0: f64| -> [[f64; 2]; 3] {
         let mut out = [[0.0; 2]; 3];
         for (k, pt) in out.iter_mut().enumerate() {
             let a = a0 + (k as f64 * TAU) / 3.0;
-            *pt = [js::cos(a) * RI, js::sin(a) * RI];
+            *pt = [js::cos(a) * ri, js::sin(a) * ri];
         }
         out
     };
@@ -148,10 +180,38 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
             edges.push(Edge { p0: tr[k], p1: tr[(k + 1) % 3], t0: STAR[0] + (k as f64 * (STAR[1] - STAR[0])) / 3.0, dur: (STAR[1] - STAR[0]) / 3.0 });
         }
     }
-    Box::new(Circle { c, s, rg, ps, lights: Lights::new(), col, strands, edges, t: 0.0, flashed: false, broke: false, out: [false; NRUNE] })
+    let n = o.num("runes") as usize;
+    Box::new(Circle {
+        c,
+        s,
+        rg,
+        ps,
+        lights: Lights::new(),
+        col,
+        strands,
+        edges,
+        t: 0.0,
+        flashed: false,
+        broke: false,
+        out: vec![false; n],
+        sz,
+        n,
+        w: o.num("column_width"),
+        top: o.num("column_height"),
+        halos: o.num("halos") as usize,
+        flash: o.num("flash"),
+        sparks: o.num("flash_sparks") as usize,
+        stars: o.num("stars") as usize,
+        twinkles: o.num("twinkles") as usize,
+        glints: o.num("glints") as usize,
+    })
 }
 
 impl Circle {
+    // the circle's four radii: outer ring, second ring, inner ring, runes
+    fn radii(&self) -> [f64; 4] {
+        [R * self.sz, R2 * self.sz, RI * self.sz, RR * self.sz]
+    }
     fn line_col(&self, lvl: f64, age: f64) -> u32 {
         let c = &self.c;
         if age < 0.05 {
@@ -204,6 +264,7 @@ impl Circle {
 
     fn circle(&self, p: &mut Painter, far: bool) {
         let t = self.t;
+        let [ro, rm, ri, _] = self.radii();
         if t >= GONE {
             return;
         }
@@ -225,9 +286,9 @@ impl Circle {
         // from the moment the runes start to light, two sparks of light chase round the outer ring, faster and faster
         let run = if t > RUNES[0] && t < BREAK { Some((t - RUNES[0]) * 5.0 + js::pow(t - RUNES[0], 2.0) * 4.0) } else { None };
         let chase = run.map(|run| move |g: f64| [0.0, PI].iter().any(|&o| js::atan2(js::sin(g - run - o), js::cos(g - run - o)).abs() < 0.22));
-        ring(p, R, &|g| outer_at(g, PEN), chase.as_ref().map(|f| f as &dyn Fn(f64) -> bool));
-        ring(p, R2, &|g| outer_at(g, PEN2), None);
-        ring(p, RI, &inner_at, None);
+        ring(p, ro, &|g| outer_at(g, PEN), chase.as_ref().map(|f| f as &dyn Fn(f64) -> bool));
+        ring(p, rm, &|g| outer_at(g, PEN2), None);
+        ring(p, ri, &inner_at, None);
         // ticks across the band between the two outer rings
         for j in 0..32 {
             let g = ((j as f64 + 0.5) * TAU) / 32.0;
@@ -238,7 +299,7 @@ impl Circle {
             if t < when {
                 continue;
             }
-            p.line(js::cos(g) * R2, js::sin(g) * R2 * SY, js::cos(g) * R, js::sin(g) * R * SY, self.line_col(lvl, t - when), a * (if j % 2 != 0 { 0.6 } else { 1.0 }));
+            p.line(js::cos(g) * rm, js::sin(g) * rm * SY, js::cos(g) * ro, js::sin(g) * ro * SY, self.line_col(lvl, t - when), a * (if j % 2 != 0 { 0.6 } else { 1.0 }));
         }
         for e in &self.edges {
             self.plane_line(p, e.p0, e.p1, e.t0, e.dur, lvl, far);
@@ -248,14 +309,15 @@ impl Circle {
     // the runes stand on the circle; dim when the inner pen passes, lit one by one, out one by one
     fn runes(&self, p: &mut Painter, far: bool) {
         let (c, t) = (&self.c, self.t);
-        for k in 0..NRUNE {
-            let g = rune_angle(k);
+        let rn = self.radii()[3];
+        for k in 0..self.n {
+            let g = rune_angle(k, self.n);
             if (js::sin(g) < 0.0) != far {
                 continue;
             }
-            let x = js::cos(g) * RR;
-            let y0 = js::sin(g) * RR * SY;
-            let lit = t - rune_lit(k);
+            let x = js::cos(g) * rn;
+            let y0 = js::sin(g) * rn * SY;
+            let lit = t - rune_lit(k, self.n);
             let gone = clamp((t - rune_out(k)) / 0.25, 0.0, 1.0);
             if t < inner_at(g) || gone >= 1.0 {
                 continue;
@@ -282,15 +344,16 @@ impl Circle {
     // the column of light: the thread that climbs first, then the beam that fires up, holds and breaks apart
     fn column(&self, p: &mut Painter) {
         let (c, t) = (&self.c, self.t);
+        let (w0, top0) = (self.w, self.top);
         if t < FLASH - 0.22 || t > BREAK + 0.6 {
             return;
         }
         if t < FLASH {
             let a = smooth(FLASH - 0.22, FLASH - 0.04, t);
-            let top = -(TOP - 10.0) * ease::out_cubic(a);
+            let top = -(top0 - 10.0) * ease::out_cubic(a);
             let mut y = -1.0;
             while y >= top {
-                p.dot(0.0, y, if y > top + 6.0 { c[6] } else { WHITE }, a * (0.35 + 0.65 * (1.0 + y / TOP)));
+                p.dot(0.0, y, if y > top + 6.0 { c[6] } else { WHITE }, a * (0.35 + 0.65 * (1.0 + y / top0)));
                 y -= 1.0;
             }
             p.glow(0.0, top, 9.0, c[6], 0.5 * a);
@@ -299,8 +362,8 @@ impl Circle {
         }
         let u = t - FLASH;
         let brk = clamp((t - BREAK) / 0.45, 0.0, 1.0);
-        let top = -TOP * ease::out_expo(clamp(u / 0.09, 0.0, 1.0));
-        let w = if t < BREAK { W * (1.0 + 0.38 * js::exp(-u * 9.0)) } else { W * (1.0 - ease::out_cubic(brk) * 0.85) };
+        let top = -top0 * ease::out_expo(clamp(u / 0.09, 0.0, 1.0));
+        let w = if t < BREAK { w0 * (1.0 + 0.38 * js::exp(-u * 9.0)) } else { w0 * (1.0 - ease::out_cubic(brk) * 0.85) };
         let fade = 1.0 - smooth(BREAK + 0.25, BREAK + 0.55, t);
         let white = u < 0.067;
         if fade <= 0.0 {
@@ -342,13 +405,13 @@ impl Circle {
                 }
                 x += 1.0;
             }
-            if (js::i32(h) & 7) == 0 && h < TOP - ww * 2.4 - 8.0 {
+            if (js::i32(h) & 7) == 0 && h < top0 - ww * 2.4 - 8.0 {
                 p.glow(0.0, y, ww * 2.4 + 6.0, c[5], 0.3 * fade);
             }
             y -= 1.0;
         }
         // halos climbing it
-        for i in 0..6 {
+        for i in 0..self.halos {
             let k = (t - (FLASH + 0.08 + i as f64 * 0.16)) / 0.8;
             if k < 0.0 || k > 1.0 {
                 continue;
@@ -371,7 +434,8 @@ impl Circle {
 
     fn shock(&self, p: &mut Painter, far: bool) {
         let (c, t) = (&self.c, self.t);
-        for [d, r0, r1, th, dur] in [[0.0, R * 0.6, R * 2.0, 6.0, 0.5], [0.08, R * 0.4, R * 1.4, 3.0, 0.4]] {
+        let ro = self.radii()[0];
+        for [d, r0, r1, th, dur] in [[0.0, ro * 0.6, ro * 2.0, 6.0, 0.5], [0.08, ro * 0.4, ro * 1.4, 3.0, 0.4]] {
             let k = (t - FLASH - d) / dur;
             if k < 0.0 || k >= 1.0 {
                 continue;
@@ -386,17 +450,19 @@ impl Sim for Circle {
         self.t += dt;
         let t = self.t;
         let (c, rg) = (&self.c, &self.rg);
+        let [ro, rm, ri, rn] = self.radii();
+        let (w, top, n) = (self.w, self.top, self.n);
         // the pens shed glitter as they write
         if t > PEN[0] && t < STAR[1] && rg.chance(0.5) {
             let (x, y);
             if t < PEN[1] {
                 let g = PI / 2.0 + rg.sign() * ((t - PEN[0]) / (PEN[1] - PEN[0])) * PI;
-                x = js::cos(g) * R;
-                y = js::sin(g) * R * SY;
+                x = js::cos(g) * ro;
+                y = js::sin(g) * ro * SY;
             } else if t < INNER[1] {
                 let g = -PI / 2.0 + ((t - INNER[0]) / (INNER[1] - INNER[0])) * TAU;
-                x = js::cos(g) * RI;
-                y = js::sin(g) * RI * SY;
+                x = js::cos(g) * ri;
+                y = js::sin(g) * ri * SY;
             } else {
                 let live: Vec<&Edge> = self.edges.iter().filter(|e| t >= e.t0 && t < e.t0 + e.dur).collect();
                 let i = rg.pick_index(live.len());
@@ -413,7 +479,7 @@ impl Sim for Circle {
         // gathering: light rushes in along the floor to the heart of the circle
         if t > RUNES[1] - 0.1 && t < FLASH - 0.05 && rg.chance(0.7) {
             let g = rg.range(0.0, TAU);
-            let d = rg.range(R * 0.7, R * 1.1);
+            let d = rg.range(ro * 0.7, ro * 1.1);
             let tt = rg.range(0.16, 0.24);
             let v = (d * 3.0) / (js::exp(3.0 * tt) - 1.0);
             let x = js::cos(g) * d;
@@ -427,16 +493,16 @@ impl Sim for Circle {
             self.flashed = true;
             self.lights.add(0.0, -56.0, 104.0, c[5], 0.9, 0.6);
             self.lights.add(0.0, -5.0, 36.0, WHITE, 0.8, 0.14);
-            for _ in 0..36 {
+            for _ in 0..self.sparks {
                 let s = rg.sign();
                 let sp = rg.range(80.0, 175.0);
-                let x = s * rg.range(0.0, R * 0.5);
+                let x = s * rg.range(0.0, ro * 0.5);
                 let vy = -rg.range(30.0, 180.0);
                 let life = rg.range(0.25, 0.7);
                 self.ps.spawn(P::SPARK, x, -1.0, s * sp, vy, life, WHITE, 1.0, 0.0, 0);
             }
-            for _ in 0..26 {
-                let x = rg.range(-R, R);
+            for _ in 0..self.stars {
+                let x = rg.range(-ro, ro);
                 let y = -rg.range(1.0, 6.0);
                 let vx = rg.range(-20.0, 20.0);
                 let vy = -rg.range(40.0, 130.0);
@@ -446,7 +512,7 @@ impl Sim for Circle {
                 self.ps.spawn(P::STAR, x, y, vx, vy, life, col, size, 0.0, 0);
             }
             // and a spray of twinkles flung out low across the floor
-            for _ in 0..34 {
+            for _ in 0..self.twinkles {
                 let s = rg.sign();
                 let x = s * rg.range(0.0, 14.0);
                 let y = -rg.range(1.0, 4.0);
@@ -461,7 +527,7 @@ impl Sim for Circle {
         // glints pop along the burning circle
         if t > RUNES[0] && t < BREAK + 0.2 && rg.chance(0.12) {
             let g = rg.range(0.0, TAU);
-            let r = rg.pick(&[R, R2, RI]);
+            let r = rg.pick(&[ro, rm, ri]);
             let vy = -rg.range(2.0, 8.0);
             let life = rg.range(0.25, 0.45);
             let col = rg.pick(&[WHITE, c[6]]);
@@ -471,7 +537,7 @@ impl Sim for Circle {
         // the column throws off stars, and light streams up inside it
         if t > FLASH && t < BREAK {
             if rg.chance(0.5) {
-                let x = rg.range(-1.0, 1.0) * W * 1.5;
+                let x = rg.range(-1.0, 1.0) * w * 1.5;
                 let y = -rg.range(0.0, 120.0);
                 let vx = rg.range(-10.0, 10.0);
                 let vy = -rg.range(30.0, 85.0);
@@ -481,7 +547,7 @@ impl Sim for Circle {
                 self.ps.spawn(P::STAR, x, y, vx, vy, life, col, size, 0.0, 0);
             }
             if rg.chance(0.35) {
-                let x = rg.range(-1.0, 1.0) * W * 0.8;
+                let x = rg.range(-1.0, 1.0) * w * 0.8;
                 let y = -rg.range(0.0, 50.0);
                 let vy = -rg.range(160.0, 300.0);
                 let life = rg.range(0.2, 0.35);
@@ -492,9 +558,9 @@ impl Sim for Circle {
         // it breaks apart into glints that twinkle as they drift up
         if !self.broke && t >= BREAK {
             self.broke = true;
-            for _ in 0..46 {
-                let x = rg.range(-1.0, 1.0) * W * 0.9;
-                let y = -rg.range(2.0, TOP * 0.8);
+            for _ in 0..self.glints {
+                let x = rg.range(-1.0, 1.0) * w * 0.9;
+                let y = -rg.range(2.0, top * 0.8);
                 let vx = rg.range(-12.0, 12.0);
                 let vy = -rg.range(8.0, 40.0);
                 let life = rg.range(0.5, 1.15);
@@ -504,8 +570,8 @@ impl Sim for Circle {
             }
         }
         if t > BREAK && t < BREAK + 0.4 && rg.chance(0.8) {
-            let x = rg.range(-1.0, 1.0) * W * 0.7;
-            let y = -rg.range(2.0, TOP * 0.78);
+            let x = rg.range(-1.0, 1.0) * w * 0.7;
+            let y = -rg.range(2.0, top * 0.78);
             let vx = rg.range(-8.0, 8.0);
             let vy = -rg.range(10.0, 50.0);
             let life = rg.range(0.4, 0.9);
@@ -513,20 +579,20 @@ impl Sim for Circle {
             let size = rg.range(0.6, 1.8);
             self.ps.spawn(P::STAR, x, y, vx, vy, life, col, size, 0.0, 0);
             if rg.chance(0.4) {
-                let x = rg.range(-1.0, 1.0) * W * 0.5;
-                let y = -rg.range(2.0, TOP * 0.7);
+                let x = rg.range(-1.0, 1.0) * w * 0.5;
+                let y = -rg.range(2.0, top * 0.7);
                 let vy = -rg.range(60.0, 140.0);
                 let life = rg.range(0.2, 0.4);
                 self.ps.spawn(P::MOTE, x, y, 0.0, vy, life, c[6], 0.7, 0.0, 0);
             }
         }
         // the runes go out one by one, each in a little puff of glints
-        for k in 0..NRUNE {
+        for k in 0..n {
             if !self.out[k] && t >= rune_out(k) {
                 self.out[k] = true;
-                let g = rune_angle(k);
-                let x = js::cos(g) * RR;
-                let y = js::sin(g) * RR * SY - 5.0;
+                let g = rune_angle(k, n);
+                let x = js::cos(g) * rn;
+                let y = js::sin(g) * rn * SY - 5.0;
                 for _ in 0..4 {
                     let px = x + rg.range(-2.0, 2.0);
                     let py = y + rg.range(-2.0, 2.0);
@@ -548,12 +614,13 @@ impl Sim for Circle {
     }
     fn draw_back(&mut self, p: &mut Painter, _t: f64, _o: &Opts) {
         let (c, t) = (&self.c, self.t);
+        let ro = self.radii()[0];
         let lvl = level(t);
         if t < GONE {
             let k = lvl * smooth(PEN[0], PEN[1] + 0.2, t);
-            p.glow(0.0, 0.0, R * 1.3, c[4], 0.28 * k);
+            p.glow(0.0, 0.0, ro * 1.3, c[4], 0.28 * k);
             for s in [-1.0, 1.0] {
-                p.glow(s * R * 0.6, 1.0, R * 0.7, c[5], 0.12 * k);
+                p.glow(s * ro * 0.6, 1.0, ro * 0.7, c[5], 0.12 * k);
             }
         }
         self.shock(p, true);
@@ -567,6 +634,7 @@ impl Sim for Circle {
 
     fn draw(&mut self, p: &mut Painter, _t: f64, _o: &Opts) {
         let (c, t) = (&self.c, self.t);
+        let [ro, _, ri, _] = self.radii();
         self.shock(p, false);
         p.on(Layer::Back);
         self.circle(p, false);
@@ -580,12 +648,12 @@ impl Sim for Circle {
         if t > PEN[0] && t < PEN[1] {
             for s in [-1.0, 1.0] {
                 let g = PI / 2.0 + s * ((t - PEN[0]) / (PEN[1] - PEN[0])) * PI;
-                pen(p, js::cos(g) * R, js::sin(g) * R * SY);
+                pen(p, js::cos(g) * ro, js::sin(g) * ro * SY);
             }
         }
         if t > INNER[0] && t < INNER[1] {
             let g = -PI / 2.0 + ((t - INNER[0]) / (INNER[1] - INNER[0])) * TAU;
-            pen(p, js::cos(g) * RI, js::sin(g) * RI * SY);
+            pen(p, js::cos(g) * ri, js::sin(g) * ri * SY);
         }
         for e in &self.edges {
             if t > e.t0 && t < e.t0 + e.dur {
@@ -596,7 +664,7 @@ impl Sim for Circle {
         // the flash
         if (FLASH..FLASH + 0.24).contains(&t) {
             let a = (t - FLASH) / 0.24;
-            flare(p, 0.0, -8.0, 34.0 * js::pow(1.0 - a, 1.5), 1.0 - a, c);
+            flare(p, 0.0, -8.0, self.flash * js::pow(1.0 - a, 1.5), 1.0 - a, c);
             p.glow(0.0, -26.0, 56.0, WHITE, 0.5 * (1.0 - a));
         }
         self.ps.draw(p, Some(Pass::Front));

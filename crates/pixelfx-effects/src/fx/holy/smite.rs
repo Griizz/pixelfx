@@ -1,4 +1,4 @@
-use super::lib_::oval;
+use super::lib_::{oval};
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -14,8 +14,21 @@ pub static EFFECT: Effect = Effect {
         fps: 30.0,
         bg: "ground",
         // palette: GOLD
-        options: r##"{ "palette": ["#3b1d2a", "#7a3a2c", "#c4652e", "#f0a040", "#ffd25e", "#fff0a0", "#fffbe0", "#ffffff"], "stone": "#5a5066", "seed": 9 }"##,
+        options: r##"{ "palette": ["#3b1d2a", "#7a3a2c", "#c4652e", "#f0a040", "#ffd25e", "#fff0a0", "#fffbe0", "#ffffff"], "stone": "#5a5066", "hammer": 1, "wave": 84, "cracks": 7, "crack_len": 1, "sparks": 60, "chips": 14, "grit": 34, "dust": 9, "smoke": 4, "seed": 9 }"##,
         layers: &[Layer::Back, Layer::Base, Layer::Front, Layer::Light],
+        controls: &[
+            Control { key: "hammer", label: "Hammer width", group: "Hammer", help: "How thick the falling bolt of light is.", kind: ControlKind::Num { min: 0.5, max: 1.6, step: 0.05 } },
+            Control { key: "wave", label: "Shockwave reach", group: "Shockwave", help: "How far the shockwave rolls over the floor.", kind: ControlKind::Num { min: 40.0, max: 100.0, step: 1.0 } },
+            Control { key: "sparks", label: "Sparks", group: "Shockwave", help: "Sparks thrown up by the impact.", kind: ControlKind::Count { min: 0, max: 120 } },
+            Control { key: "cracks", label: "Cracks", group: "Cracks", help: "Cracks in the floor.", kind: ControlKind::Count { min: 3, max: 12 } },
+            Control { key: "crack_len", label: "Crack length", group: "Cracks", help: "How far the cracks run.", kind: ControlKind::Num { min: 0.5, max: 1.5, step: 0.05 } },
+            Control { key: "chips", label: "Stone chips", group: "Debris", help: "Large chips of stone that fly out and bounce.", kind: ControlKind::Count { min: 0, max: 30 } },
+            Control { key: "grit", label: "Grit", group: "Debris", help: "Small grains of stone.", kind: ControlKind::Count { min: 0, max: 80 } },
+            Control { key: "dust", label: "Dust clouds", group: "Debris", help: "Dust that rolls out along the floor.", kind: ControlKind::Count { min: 0, max: 20 } },
+            Control { key: "smoke", label: "Crater smoke", group: "Debris", help: "Smoke lifting off the crater.", kind: ControlKind::Count { min: 0, max: 10 } },
+            Control { key: "stone", label: "Stone colour", group: "Colour", help: "Colour of the floor stone.", kind: ControlKind::Color },
+            Control { key: "palette", label: "Palette", group: "Colour", help: "Colours from dark to bright.", kind: ControlKind::Palette },
+        ],
         ..Meta::DEFAULT
     },
     create: Some(create),
@@ -75,6 +88,13 @@ struct Smite {
     cracks: Vec<Crack>,
     t: f64,
     hit: bool,
+    hammer: f64,
+    wave: f64,
+    sparks: usize,
+    chips_n: usize,
+    grit: usize,
+    dust_n: usize,
+    smoke: usize,
 }
 
 pub fn create(o: &Opts) -> Box<dyn Sim> {
@@ -87,10 +107,12 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
     let chips = Bits::new(BitsOpts { ground: Some(Box::new(|_| 0.0)) });
     let lights = Lights::new();
     // cracks across the floor
-    let cracks = (0..7)
+    let ncr = o.num("cracks") as usize;
+    let crack_len = o.num("crack_len");
+    let cracks = (0..ncr)
         .map(|i| {
-            let a = 0.12 + (i as f64 / 6.0) * (PI - 0.24) + r.range(-0.12, 0.12);
-            let l = r.range(30.0, 54.0) * if js::sin(a).abs() > 0.7 { 0.6 } else { 1.0 };
+            let a = 0.12 + (i as f64 / (ncr - 1) as f64) * (PI - 0.24) + r.range(-0.12, 0.12);
+            let l = r.range(30.0, 54.0) * if js::sin(a).abs() > 0.7 { 0.6 } else { 1.0 } * crack_len;
             let pts: Vec<[f64; 2]> = bolt(&r, 0.0, 0.0, js::cos(a) * l, js::sin(a) * l, 0.28, 4.0).into_iter().map(|[x, z]| [x, z * SY]).collect();
             let fork = if pts.len() > 6 {
                 let [mx, my] = pts[(pts.len() as f64 * 0.5).floor() as usize];
@@ -103,7 +125,7 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
             Crack { pts, fork, l, cool: r.range(1.6, 2.1) }
         })
         .collect();
-    Box::new(Smite { c, r, st, dust, ps, chips, lights, cracks, t: 0.0, hit: false })
+    Box::new(Smite { c, r, st, dust, ps, chips, lights, cracks, t: 0.0, hit: false, hammer: o.num("hammer"), wave: o.num("wave"), sparks: o.num("sparks") as usize, chips_n: o.num("chips") as usize, grit: o.num("grit") as usize, dust_n: o.num("dust") as usize, smoke: o.num("smoke") as usize })
 }
 
 // the hammer of light: a heavy blunt bolt that falls faster and faster
@@ -130,10 +152,10 @@ impl Smite {
             }
         }
         if y1 - 3.0 > y0 {
-            p.beam(0.0, y0, 0.0, y1 - 3.0, 9.0, |_u: f64, v: f64| if white || v < 0.35 { WHITE } else if v < 0.7 { c[6] } else { c[5] }, 1.0);
+            p.beam(0.0, y0, 0.0, y1 - 3.0, 9.0 * self.hammer, |_u: f64, v: f64| if white || v < 0.35 { WHITE } else if v < 0.7 { c[6] } else { c[5] }, 1.0);
         }
         // the head: wider, white hot
-        p.beam(0.0, y1 - 6.0, 0.0, y1 - 1.0, 13.0, |_u: f64, v: f64| if v < 0.6 || white { WHITE } else { c[6] }, 1.0);
+        p.beam(0.0, y1 - 6.0, 0.0, y1 - 1.0, 13.0 * self.hammer, |_u: f64, v: f64| if v < 0.6 || white { WHITE } else { c[6] }, 1.0);
         p.glow_line(0.0, y0 + 10.0, 0.0, y1, 16.0, c[5], 0.6);
         p.glow(0.0, y1 - 4.0, js::min(22.0, y1 - TOP - 6.0), WHITE, 0.5);
     }
@@ -219,7 +241,7 @@ impl Sim for Smite {
             self.hit = true;
             self.lights.add(0.0, -24.0, 92.0, c[5], 1.0, 0.6);
             self.lights.add(0.0, -8.0, 40.0, WHITE, 0.9, 0.12);
-            for _ in 0..60 {
+            for _ in 0..self.sparks {
                 let a = -PI / 2.0 + r.range(-1.25, 1.25);
                 let sp = r.range(110.0, 280.0);
                 let x = r.range(-3.0, 3.0);
@@ -235,7 +257,7 @@ impl Sim for Smite {
                 let size = r.range(0.8, 2.4);
                 self.ps.spawn(P::STAR, x, -4.0, js::cos(a) * sp, js::sin(a) * sp, life, col, size, 0.0, 0);
             }
-            for _ in 0..14 {
+            for _ in 0..self.chips_n {
                 let a = -PI / 2.0 + r.range(-1.2, 1.2);
                 let sp = r.range(90.0, 230.0);
                 let x = r.range(-5.0, 5.0);
@@ -245,7 +267,7 @@ impl Sim for Smite {
                 let s = r.int(1.0, 3.0);
                 self.chips.add(Bit { kind: B::CHUNK, x, y: -2.0, vx: js::cos(a) * sp, vy: js::sin(a) * sp, g: 1.0, drag: 0.4, bounce: 0.35, life, a: ba, va, s, ..Bit::default() });
             }
-            for _ in 0..34 {
+            for _ in 0..self.grit {
                 let a = -PI / 2.0 + r.range(-1.0, 1.0);
                 let sp = r.range(60.0, 220.0);
                 let x = r.range(-4.0, 4.0);
@@ -255,7 +277,7 @@ impl Sim for Smite {
                 self.ps.spawn(P::GRIT, x, -1.0, js::cos(a) * sp, js::sin(a) * sp, life, col, size, 0.0, 0);
             }
             // dust rolls out along the floor, a little smoke lifts off the crater
-            for _ in 0..9 {
+            for _ in 0..self.dust_n {
                 let s = r.sign();
                 let x = s * r.range(2.0, 10.0);
                 let y = -r.range(1.0, 4.0);
@@ -267,7 +289,7 @@ impl Sim for Smite {
                 let delay = r.range(0.0, 0.06);
                 self.ps.spawn(P::SMOKE, x, y, vx, vy, life, col, size, delay, PF::BIG);
             }
-            for _ in 0..4 {
+            for _ in 0..self.smoke {
                 let x = r.range(-4.0, 4.0);
                 let y = -r.range(2.0, 8.0);
                 let vx = r.range(-8.0, 8.0);
@@ -311,7 +333,7 @@ impl Sim for Smite {
         let k = seg(t, HIT, HIT + 0.42);
         p.on(Layer::Back);
         if t >= HIT && k < 1.0 {
-            band(p, 0.0, 0.0, 6.0 + 84.0 * ease::out_cubic(k), SY * 0.8, js::max(1.0, 5.0 * (1.0 - k)), 1.15 - k, &c[3..], |g| js::sin(g) < 0.0, k < 0.12);
+            band(p, 0.0, 0.0, 6.0 + self.wave * ease::out_cubic(k), SY * 0.8, js::max(1.0, 5.0 * (1.0 - k)), 1.15 - k, &c[3..], |g| js::sin(g) < 0.0, k < 0.12);
         }
     }
     fn draw(&mut self, p: &mut Painter, _t: f64, _o: &Opts) {
@@ -346,7 +368,7 @@ impl Sim for Smite {
         }
         let k = seg(t, HIT, HIT + 0.42);
         if t >= HIT && k < 1.0 {
-            band(p, 0.0, 0.0, 6.0 + 84.0 * ease::out_cubic(k), SY * 0.8, js::max(1.0, 5.0 * (1.0 - k)), 1.15 - k, &c[3..], |g| js::sin(g) >= 0.0, k < 0.12);
+            band(p, 0.0, 0.0, 6.0 + self.wave * ease::out_cubic(k), SY * 0.8, js::max(1.0, 5.0 * (1.0 - k)), 1.15 - k, &c[3..], |g| js::sin(g) >= 0.0, k < 0.12);
         }
         // the air shock: a dome of light thrown up over the hit
         let d = seg(t, HIT, HIT + 0.28);

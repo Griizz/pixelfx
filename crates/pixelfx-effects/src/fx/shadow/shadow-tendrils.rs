@@ -14,15 +14,27 @@ pub static EFFECT: Effect = Effect {
         fps: 30.0,
         bg: "ground",
         // palette: VOID
-        options: r##"{ "palette": ["#06040b", "#150c26", "#2a1150", "#461a84", "#6f2cc0", "#9d5cec", "#cfa6ff", "#f6eaff"], "seed": 3 }"##,
+        options: r##"{ "palette": ["#06040b", "#150c26", "#2a1150", "#461a84", "#6f2cc0", "#9d5cec", "#cfa6ff", "#f6eaff"], "pool": 40, "length": 1, "width": 1, "hook": 1, "writhe": 1, "splash": 12, "sparks": 4, "mist": 1, "motes": 1, "glow": 1, "seed": 3 }"##,
         layers: &[Layer::Back, Layer::Base, Layer::Front, Layer::Light],
+        controls: &[
+            Control { key: "pool", label: "Pool width", group: "Pool", help: "Radius of the dark pool the tentacles rise from.", kind: ControlKind::Num { min: 20.0, max: 70.0, step: 1.0 } },
+            Control { key: "glow", label: "Pool glow", group: "Pool", help: "Strength of the violet glow over the pool.", kind: ControlKind::Num { min: 0.0, max: 2.0, step: 0.1 } },
+            Control { key: "mist", label: "Dark breath", group: "Pool", help: "How much dark mist and haze rises off the pool.", kind: ControlKind::Num { min: 0.0, max: 3.0, step: 0.1 } },
+            Control { key: "motes", label: "Rising motes", group: "Pool", help: "How many bright motes rise off the pool.", kind: ControlKind::Num { min: 0.0, max: 3.0, step: 0.1 } },
+            Control { key: "length", label: "Tentacle length", group: "Tentacles", help: "How tall the tentacles lash up.", kind: ControlKind::Num { min: 0.6, max: 1.4, step: 0.05 } },
+            Control { key: "width", label: "Tentacle width", group: "Tentacles", help: "How thick the tentacles are.", kind: ControlKind::Num { min: 0.6, max: 1.6, step: 0.05 } },
+            Control { key: "hook", label: "Hook curl", group: "Tentacles", help: "How sharply the tips hook over.", kind: ControlKind::Num { min: 0.0, max: 2.0, step: 0.1 } },
+            Control { key: "writhe", label: "Writhing", group: "Tentacles", help: "How much the tentacles writhe.", kind: ControlKind::Num { min: 0.0, max: 3.0, step: 0.1 } },
+            Control { key: "splash", label: "Splash drops", group: "Splash", help: "Drops thrown up as each tentacle bursts out.", kind: ControlKind::Count { min: 0, max: 30 } },
+            Control { key: "sparks", label: "Splash sparks", group: "Splash", help: "Sparks thrown up as each tentacle bursts out.", kind: ControlKind::Count { min: 0, max: 12 } },
+            Control { key: "palette", label: "Palette", group: "Colour", help: "Colours from dark to bright.", kind: ControlKind::Palette },
+        ],
         ..Meta::DEFAULT
     },
     create: Some(create),
     ..Effect::EMPTY
 };
 
-const RX: f64 = 40.0;
 const OPEN: f64 = 0.34;
 const SHUT: f64 = 2.5;
 const SINK: f64 = 0.5;
@@ -176,7 +188,8 @@ fn tentacle(p: &mut Painter, tn: &Tent, pts: &[Pt], c: &[u32], t: f64) {
         p.glow(pq.x, pq.y, 10.0, c[6], 0.45);
     }
     // where it breaks the surface: a lit collar of ink
-    if let Some(base) = pts.iter().find(|q| q.y <= surf) {
+    // (the last point's width is NaN while it is the only one above the surface)
+    if let Some(base) = pts.iter().find(|q| q.y <= surf && !q.w.is_nan()) {
         let w = base.w + 1.5;
         p.line(base.x - w, surf, base.x + w, surf, c[5], 1.0);
         p.px(base.x - w - 1.0, surf + 0.5, c[3]);
@@ -184,8 +197,8 @@ fn tentacle(p: &mut Painter, tn: &Tent, pts: &[Pt], c: &[u32], t: f64) {
     }
 }
 
-fn rx(tt: f64) -> f64 {
-    RX * ease::out_cubic(clamp01(tt / OPEN)) * (1.0 - ease::in_cubic(clamp01((tt - SHUT) / 0.45)))
+fn rx(tt: f64, pool: f64) -> f64 {
+    pool * ease::out_cubic(clamp01(tt / OPEN)) * (1.0 - ease::in_cubic(clamp01((tt - SHUT) / 0.45)))
 }
 
 struct Splat {
@@ -235,6 +248,7 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
     let rows: [[f64; 2]; 7] = [[-22.0, -2.5], [-8.0, -3.0], [7.0, -3.0], [21.0, -2.5], [-28.0, 2.5], [-1.0, 3.0], [27.0, 2.5]];
     let order = [3.0, 0.0, 5.0, 2.0, 4.0, 1.0, 6.0];
     let last = [1.0, 5.0, 0.0, 6.0, 3.0, 2.0, 4.0];
+    let (len_k, width_k, hook_k, writhe_k) = (o.num("length"), o.num("width"), o.num("hook"), o.num("writhe"));
     let tents = rows
         .iter()
         .enumerate()
@@ -246,15 +260,15 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
                 x: x + r.range(-3.0, 3.0),
                 y,
                 back,
-                l: if back { r.range(46.0, 62.0) } else { r.range(32.0, 46.0) },
-                w: if back { r.range(3.2, 4.0) } else { r.range(3.8, 4.6) },
+                l: (if back { r.range(46.0, 62.0) } else { r.range(32.0, 46.0) }) * len_k,
+                w: (if back { r.range(3.2, 4.0) } else { r.range(3.8, 4.6) }) * width_k,
                 lean: sx * (0.06 + x.abs() / 120.0) + r.range(-0.06, 0.06),
                 curl: if r.chance(0.75) { -sx } else { sx },
                 lam: r.range(36.0, 50.0),
                 om: r.range(4.5, 7.0) * r.sign(),
                 ph: r.range(0.0, TAU),
-                a: r.range(0.06, 0.085),
-                h: r.range(0.15, 0.32),
+                a: r.range(0.06, 0.085) * writhe_k,
+                h: r.range(0.15, 0.32) * hook_k,
                 t0: 0.3 + order[i] * 0.045 + r.range(0.0, 0.03),
                 t1: 1.5 + last[i] * 0.1 + r.range(0.0, 0.05),
                 whip: if r.chance(0.45) { Some(Whip { t: r.range(0.9, 1.5), a: r.range(0.28, 0.45) * r.sign() }) } else { None },
@@ -282,17 +296,18 @@ impl ShadowTendrils {
 }
 
 impl Sim for ShadowTendrils {
-    fn update(&mut self, dt: f64, _o: &Opts) {
+    fn update(&mut self, dt: f64, o: &Opts) {
         self.t += dt;
         let t = self.t;
         let r = self.r.clone();
         let c = self.c.clone();
+        let (pool, mist, motes, n_up, n_sp) = (o.num("pool"), o.num("mist"), o.num("motes"), o.num("splash") as usize, o.num("sparks") as usize);
         for i in 0..self.tents.len() {
             let (tx, ty) = (self.tents[i].x, self.tents[i].y);
             if !self.tents[i].up && t >= self.tents[i].t0 {
                 self.tents[i].up = true;
-                self.splash(tx, ty, 12, 1.0);
-                for _ in 0..4 {
+                self.splash(tx, ty, n_up, 1.0);
+                for _ in 0..n_sp {
                     let vx = r.range(-80.0, 80.0);
                     let vy = -r.range(120.0, 260.0);
                     let life = r.range(0.2, 0.45);
@@ -301,7 +316,7 @@ impl Sim for ShadowTendrils {
             }
             if !self.tents[i].down && t >= self.tents[i].t1 + SINK * 0.8 {
                 self.tents[i].down = true;
-                self.splash(tx, ty, 6, 0.6);
+                self.splash(tx, ty, n_up / 2, 0.6);
             }
             // glints run over the rims while they stand
             if t > self.tents[i].t0 + 0.2 && t < self.tents[i].t1 && r.chance(dt * 1.6) {
@@ -317,9 +332,9 @@ impl Sim for ShadowTendrils {
             }
         }
         // the pool breathes out wisps and motes while it's open
-        let rr = rx(t);
+        let rr = rx(t, pool);
         if rr > 8.0 && t < SHUT - 0.4 {
-            self.acc += dt * 9.0;
+            self.acc += dt * 9.0 * mist;
             while self.acc > 1.0 {
                 let x = r.range(-0.8, 0.8) * rr;
                 let y = -r.range(1.0, 4.0);
@@ -330,7 +345,7 @@ impl Sim for ShadowTendrils {
                 self.puffs.spawn(PK::SOOT, x, y, vx, vy, life, size, 0.0, false);
                 self.acc -= 1.0;
             }
-            if r.chance(dt * 16.0) {
+            if r.chance(dt * 16.0 * motes) {
                 let x = r.range(-0.8, 0.8) * rr;
                 let vx = r.range(-8.0, 8.0);
                 let vy = -r.range(30.0, 80.0);
@@ -350,7 +365,7 @@ impl Sim for ShadowTendrils {
                 self.ripples.push(Ripple { x: r.range(-0.7, 0.7) * rr, t0: t, life: 0.6, w: 0.5 });
             }
             // a violet haze hangs over the pool, lit from inside
-            if r.chance(dt * 7.0) {
+            if r.chance(dt * 7.0 * mist) {
                 let x = r.range(-0.7, 0.7) * rr;
                 let y = -r.range(2.0, 8.0);
                 let vx = r.range(-6.0, 6.0);
@@ -373,7 +388,7 @@ impl Sim for ShadowTendrils {
         }
         let (ripples, splats) = (&mut self.ripples, &mut self.splats);
         self.drops.update(dt, |x, _y, _v, s| {
-            if x.abs() < rx(t) * 0.95 {
+            if x.abs() < rx(t, pool) * 0.95 {
                 ripples.push(Ripple { x, t0: t, life: 0.5, w: 0.6 });
             } else {
                 splats.push(Splat { x, t0: t, s });
@@ -386,15 +401,17 @@ impl Sim for ShadowTendrils {
     fn has_draw_back(&self) -> bool {
         true
     }
-    fn draw_back(&mut self, p: &mut Painter, _t: f64, _o: &Opts) {
+    fn draw_back(&mut self, p: &mut Painter, _t: f64, o: &Opts) {
         let (c, t) = (&self.c, self.t);
-        let r = rx(t);
-        let k = r / RX;
+        let pool = o.num("pool");
+        let r = rx(t, pool);
+        let k = r / pool;
+        let g = o.num("glow");
         floor_pool(p, c, r, t, &self.ripples);
         if k > 0.0 {
-            p.glow(0.0, -16.0, 86.0, c[4], 0.22 * k);
-            p.glow(0.0, -8.0, r * 1.7 + 12.0, c[4], 0.32 * k * (0.9 + 0.1 * js::sin(t * 5.0)));
-            p.glow(0.0, 0.0, r * 1.15, c[5], 0.18 * k);
+            p.glow(0.0, -16.0, 86.0, c[4], 0.22 * k * g);
+            p.glow(0.0, -8.0, r * 1.7 + 12.0, c[4], 0.32 * k * (0.9 + 0.1 * js::sin(t * 5.0)) * g);
+            p.glow(0.0, 0.0, r * 1.15, c[5], 0.18 * k * g);
         }
         p.on(Layer::Front);
         self.puffs.draw(p, PK::SOOT, Some(PuffLight { x: 0.0, y: 6.0, k, reach: 70.0 }));

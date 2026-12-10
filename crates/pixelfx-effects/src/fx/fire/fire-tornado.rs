@@ -18,8 +18,24 @@ pub static EFFECT: Effect = Effect {
         options: r##"{
             "palette": ["#4a1712", "#8a1f17", "#c9281f", "#f2561d", "#ff8a2a", "#ffc23d", "#ffe26b", "#fff3a6", "#ffffff"],
             "height": 80,
+            "width": 1,
+            "spin": 3,
+            "flames": 70,
+            "embers": 30,
+            "ring": 12,
+            "smoke": 20,
             "seed": 4
         }"##,
+        controls: &[
+            Control { key: "height", label: "Funnel height", group: "Funnel", help: "How tall the funnel stands.", kind: ControlKind::Num { min: 40.0, max: 130.0, step: 5.0 } },
+            Control { key: "width", label: "Funnel width", group: "Funnel", help: "How wide the funnel flares.", kind: ControlKind::Num { min: 0.5, max: 1.4, step: 0.05 } },
+            Control { key: "spin", label: "Spin turns", group: "Funnel", help: "Turns of the spiral bands in one loop; more is faster.", kind: ControlKind::Count { min: 1, max: 6 } },
+            Control { key: "flames", label: "Flung flames", group: "Flames", help: "Licks of flame flung off the sides.", kind: ControlKind::Count { min: 0, max: 160 } },
+            Control { key: "ring", label: "Foot flames", group: "Flames", help: "Tongues of flame whirling round the foot.", kind: ControlKind::Count { min: 0, max: 24 } },
+            Control { key: "embers", label: "Orbiting embers", group: "Sparks", help: "Embers orbiting the funnel.", kind: ControlKind::Count { min: 0, max: 80 } },
+            Control { key: "smoke", label: "Smoke puffs", group: "Smoke", help: "Smoke spiralling off the top.", kind: ControlKind::Count { min: 0, max: 60 } },
+            Control { key: "palette", label: "Fire palette", group: "Colour", help: "Fire colours, dark to bright.", kind: ControlKind::Palette },
+        ],
         layers: &[Layer::Back, Layer::Base, Layer::Front, Layer::Light],
         layers_fn: Some(layers),
         ..Meta::DEFAULT
@@ -29,9 +45,10 @@ pub static EFFECT: Effect = Effect {
 };
 
 // the smoke is all of Front, and from this height on it rises off the top of the canvas (y = -136): a sweep of
-// 5,000 seeds found Front pixels up to 139.7 and none from 139.8; the cutoff keeps about 1 px of margin
+// 5,000 seeds found Front pixels up to 139.7 and none from 139.8; the cutoff keeps about 1 px of margin.
+// With no smoke puffs Front is empty too.
 fn layers(o: &Opts) -> &'static [Layer] {
-    if o.num("height") >= 141.0 {
+    if o.num("height") >= 141.0 || o.num("smoke") < 1.0 {
         &[Layer::Back, Layer::Base, Layer::Light]
     } else {
         &[Layer::Back, Layer::Base, Layer::Front, Layer::Light]
@@ -40,18 +57,17 @@ fn layers(o: &Opts) -> &'static [Layer] {
 
 const D: f64 = 2.0;
 const NL: NoiseFor = NoiseFor(D);
-const SPIN: f64 = 3.0; // turns of the surface a loop
 
 // the funnel: narrow at the foot, flaring at the top, its spine snaking as it turns
 fn cx(v: f64, tt: f64) -> f64 {
     3.2 * js::sin(v * 4.2 - (tt / D) * TAU * 2.0) * v + 2.0 * js::sin((tt / D) * TAU) * v
 }
-fn rad(v: f64) -> f64 {
-    3.5 + 15.0 * js::pow(v, 1.35)
+fn rad(v: f64, w: f64) -> f64 {
+    (3.5 + 15.0 * js::pow(v, 1.35)) * w
 }
 // the surface turns, twisted up the column
-fn spin(v: f64, tt: f64) -> f64 {
-    (tt / D) * TAU * SPIN + v * 5.5
+fn spin(v: f64, tt: f64, turns: f64) -> f64 {
+    (tt / D) * TAU * turns + v * 5.5
 }
 
 struct Orb {
@@ -90,6 +106,7 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
     let h = hot_first(&f);
     let s = o.num("seed");
     let ht = o.num("height");
+    let (w, turns, n_ring) = (o.num("width"), o.num("spin"), o.num("ring") as i64);
     let ph = t / D;
     let nf = |rate: f64, seed: f64, off: f64| NL.at(t, rate, seed, off);
     let glow = mix(mix(h[3], h[4], 0.5), WHITE, 0.25);
@@ -101,7 +118,7 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
     looped(
         t,
         D,
-        30,
+        o.num("embers") as usize,
         s + 500.0,
         |r, _| {
             let v0 = r.range(0.02, 0.7);
@@ -116,7 +133,7 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
         |q| q.life,
         |q, age, _| {
             let v = q.v0 + q.rise * age;
-            let rr = rad(js::min(1.0, v)) + q.out + age * 4.0;
+            let rr = rad(js::min(1.0, v), w) + q.out + age * 4.0;
             let a = q.a + q.w * age;
             let k = 1.0 - age / q.life;
             let x = cx(js::min(1.0, v), t) + js::cos(a) * rr;
@@ -151,8 +168,8 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
     };
     // the ring of flame whirling at the foot: tongues round an ellipse, the far half dimmer
     let ring = |p: &mut Painter, front: bool| {
-        for i in 0..12 {
-            let a = (i as f64 / 12.0) * TAU + (t / D) * TAU * 2.0;
+        for i in 0..n_ring {
+            let a = (i as f64 / n_ring as f64) * TAU + (t / D) * TAU * 2.0;
             let z = js::sin(a);
             if (z >= 0.0) != front {
                 continue;
@@ -170,7 +187,7 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
     looped(
         t,
         D,
-        20,
+        o.num("smoke") as usize,
         s + 300.0,
         |r, _| {
             let a = r.range(0.0, TAU);
@@ -181,7 +198,7 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
         },
         |q| q.life,
         |q, age, _| {
-            let rr = rad(1.0) * (0.8 + age * 0.5);
+            let rr = rad(1.0, w) * (0.8 + age * 0.5);
             let a = q.a + age * 3.0;
             let x = cx(1.0, t - age) + js::cos(a) * rr;
             let y = -ht - 2.0 + q.vy * age + js::sin(a) * rr * 0.25;
@@ -201,8 +218,8 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
         let v = -y / ht;
         let vv = js::min(1.0, v);
         let c = cx(vv, t);
-        let r = rad(vv) * (1.0 + 0.08 * nf(3.0, s + 2.0, y * 0.1));
-        let sp = spin(v, t);
+        let r = rad(vv, w) * (1.0 + 0.08 * nf(3.0, s + 2.0, y * 0.1));
+        let sp = spin(v, t, turns);
         // near the top the funnel comes apart into spiral strands of flame climbing past its rim
         let cut = clamp01((v - 0.72) / 0.42);
         let lick_l = 0.3 * js::max(0.0, pnoise(-y * 0.22 + ph * 18.0, 18.0, s + 3.0));
@@ -260,7 +277,7 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
     looped(
         t,
         D,
-        70,
+        o.num("flames") as usize,
         s + 200.0,
         |r, _| {
             let v = r.range(0.05, 0.95);
@@ -274,7 +291,7 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
         |q| q.life,
         |q, age, _| {
             let tb = t - age;
-            let x0 = cx(q.v, tb) + q.side * rad(q.v);
+            let x0 = cx(q.v, tb) + q.side * rad(q.v, w);
             let y0 = -q.v * ht;
             let [x, y, _, _] = drift(x0, y0, q.side * q.sp, -q.sp * 0.6, age, 0.0, -60.0, 3.0, 3.0);
             fire_puff(p, x, y, 1.0 - age / q.life, q.s, q.f, &h, 0.1, -q.side * 0.6, -0.8);

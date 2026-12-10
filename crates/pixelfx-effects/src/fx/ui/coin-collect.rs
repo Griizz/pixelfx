@@ -14,7 +14,29 @@ pub static EFFECT: Effect = Effect {
         loop_: false,
         fps: 30.0,
         bg: "ground",
-        options: r##"{ "palette": ["#2a1405", "#5c3008", "#9a5a0e", "#d48e18", "#f5b92c", "#ffde5e", "#fff4bc", "#ffffff"], "count": 10, "from": 12, "seed": 4 }"##,
+        options: r##"{
+            "palette": ["#2a1405", "#5c3008", "#9a5a0e", "#d48e18", "#f5b92c", "#ffde5e", "#fff4bc", "#ffffff"],
+            "count": 10,
+            "from": 12,
+            "gap": 0.075,
+            "toss": 1,
+            "fan": 1,
+            "burst": 14,
+            "stars": 10,
+            "shed": 0.25,
+            "seed": 4
+        }"##,
+        controls: &[
+            Control { key: "count", label: "Coins", group: "Coins", help: "How many coins burst out and fly to the counter.", kind: ControlKind::Count { min: 1, max: 12 } },
+            Control { key: "toss", label: "Toss height", group: "Coins", help: "How high the coins are thrown.", kind: ControlKind::Num { min: 0.5, max: 1.1, step: 0.05 } },
+            Control { key: "fan", label: "Fan width", group: "Coins", help: "How far the coins spread sideways.", kind: ControlKind::Num { min: 0.2, max: 1.5, step: 0.05 } },
+            Control { key: "gap", label: "Flight gap", group: "Timing", help: "Seconds between one coin leaving for the counter and the next.", kind: ControlKind::Num { min: 0.03, max: 0.1, step: 0.005 } },
+            Control { key: "shed", label: "Trail sparkles", group: "Sparkles", help: "Chance per frame that a flying coin sheds a sparkle.", kind: ControlKind::Num { min: 0.0, max: 0.8, step: 0.05 } },
+            Control { key: "burst", label: "Burst sparks", group: "Sparkles", help: "Sparks thrown out when the big coin bursts.", kind: ControlKind::Count { min: 0, max: 30 } },
+            Control { key: "stars", label: "Burst stars", group: "Sparkles", help: "Stars flung out of the burst.", kind: ControlKind::Count { min: 0, max: 24 } },
+            Control { key: "from", label: "Starting total", group: "Counter", help: "The count the HUD starts from.", kind: ControlKind::Count { min: 0, max: 99 } },
+            Control { key: "palette", label: "Gold colours", group: "Colour", help: "Coin and glow ramp, dark to light.", kind: ControlKind::Palette },
+        ],
         layers: &[Layer::Back, Layer::Base, Layer::Front, Layer::Light],
         ..Meta::DEFAULT
     },
@@ -25,7 +47,6 @@ pub static EFFECT: Effect = Effect {
 const DUR: f64 = 2.45;
 const POP: f64 = 0.3;
 const FLY0: f64 = 0.58;
-const GAP: f64 = 0.075;
 const FLY: f64 = 0.28;
 const FOLD: f64 = 2.0;
 const CY: f64 = -16.0;
@@ -111,6 +132,9 @@ struct CoinCollect {
     count: f64,
     bump: f64,
     flash: f64,
+    burst: usize,
+    stars: usize,
+    shed: f64,
 }
 
 const END: f64 = DUR - 0.05;
@@ -126,17 +150,18 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
         ..Default::default()
     });
     let lights = Lights::new();
+    let (gap, toss, fan) = (o.num("gap"), o.num("toss"), o.num("fan"));
     let coins = (0..n)
         .map(|i| {
             let s = (i as f64 / js::max(1.0, n as f64 - 1.0)) * 2.0 - 1.0;
-            let vx = s * r.range(55.0, 90.0) + r.range(-12.0, 12.0);
-            let vy = -r.range(170.0, 285.0);
+            let vx = s * r.range(55.0, 90.0) * fan + r.range(-12.0, 12.0);
+            let vy = -r.range(170.0, 285.0) * toss;
             let ph = r.range(0.0, TAU);
             let spin = r.range(9.0, 14.0) * r.sign();
-            Coin { x: 0.0, y: CY, vx, vy, ph, spin, state: 0, t0: FLY0 + i as f64 * GAP, fx: 0.0, fy: 0.0, trail: Vec::new(), bob: r.range(0.0, TAU) }
+            Coin { x: 0.0, y: CY, vx, vy, ph, spin, state: 0, t0: FLY0 + i as f64 * gap, fx: 0.0, fy: 0.0, trail: Vec::new(), bob: r.range(0.0, TAU) }
         })
         .collect();
-    Box::new(CoinCollect { c, r, ps, lights, coins, t: 0.0, popped: false, count: js::round(o.num("from")), bump: 0.0, flash: 0.0 })
+    Box::new(CoinCollect { c, r, ps, lights, coins, t: 0.0, popped: false, count: js::round(o.num("from")), bump: 0.0, flash: 0.0, burst: o.num("burst") as usize, stars: o.num("stars") as usize, shed: o.num("shed") })
 }
 
 impl Sim for CoinCollect {
@@ -148,8 +173,8 @@ impl Sim for CoinCollect {
             self.popped = true;
             self.lights.add(0.0, CY, 46.0, WHITE, 0.8, 0.14);
             self.lights.add(0.0, CY, 48.0, c[5], 0.6, 0.5);
-            for i in 0..14 {
-                let an = (i as f64 / 14.0) * TAU + r.range(-0.2, 0.2);
+            for i in 0..self.burst {
+                let an = (i as f64 / self.burst as f64) * TAU + r.range(-0.2, 0.2);
                 let sp = r.range(80.0, 170.0);
                 let life = r.range(0.15, 0.35);
                 self.ps.spawn(P::SPARK, js::cos(an) * 3.0, CY + js::sin(an) * 3.0, js::cos(an) * sp, js::sin(an) * sp - 30.0, life, WHITE, 1.0, 0.0, 0);
@@ -163,8 +188,8 @@ impl Sim for CoinCollect {
                 self.ps.spawn(P::DUST, x, -1.0, vx, vy, life, hex("#5a4f6e"), size, 0.0, 0);
             }
             // a ring of stars flung out of the burst
-            for i in 0..10 {
-                let an = (i as f64 / 10.0) * TAU + r.range(-0.2, 0.2);
+            for i in 0..self.stars {
+                let an = (i as f64 / self.stars as f64) * TAU + r.range(-0.2, 0.2);
                 let sp = r.range(70.0, 130.0);
                 let down = if js::sin(an) > 0.0 { 0.25 } else { 1.0 };
                 let life = r.range(0.35, 0.6);
@@ -211,7 +236,7 @@ impl Sim for CoinCollect {
                     cn.trail.pop();
                 }
                 // it sheds sparkles as it goes
-                if r.chance(0.25) {
+                if r.chance(self.shed) {
                     let x = cn.x + r.range(-2.0, 2.0);
                     let y = cn.y + r.range(-2.0, 2.0);
                     let vx = r.range(-8.0, 8.0);

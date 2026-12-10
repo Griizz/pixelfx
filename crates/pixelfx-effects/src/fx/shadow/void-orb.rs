@@ -15,7 +15,19 @@ pub static EFFECT: Effect = Effect {
         fps: 30.0,
         bg: "ground",
         // palette: VOID
-        options: r##"{ "palette": ["#06040b", "#150c26", "#2a1150", "#461a84", "#6f2cc0", "#9d5cec", "#cfa6ff", "#f6eaff"], "seed": 5 }"##,
+        options: r##"{ "palette": ["#06040b", "#150c26", "#2a1150", "#461a84", "#6f2cc0", "#9d5cec", "#cfa6ff", "#f6eaff"], "arms": 3, "twist": 7, "spin": 2, "pulse": 1, "glow": 1, "stars": 7, "dust": 14, "motes": 30, "streaks": 9, "seed": 5 }"##,
+        controls: &[
+            Control { key: "arms", label: "Vortex arms", group: "Vortex", help: "Spiral arms winding into the orb.", kind: ControlKind::Count { min: 1, max: 6 } },
+            Control { key: "twist", label: "Vortex twist", group: "Vortex", help: "How tightly the arms wind.", kind: ControlKind::Num { min: 3.0, max: 12.0, step: 0.5 } },
+            Control { key: "spin", label: "Spin per loop", group: "Vortex", help: "Turns the vortex makes each loop.", kind: ControlKind::Count { min: 1, max: 4 } },
+            Control { key: "pulse", label: "Gulp strength", group: "Orb", help: "How hard the orb flares as it gulps.", kind: ControlKind::Num { min: 0.0, max: 2.0, step: 0.1 } },
+            Control { key: "glow", label: "Glow", group: "Orb", help: "Strength of the violet glow round the orb.", kind: ControlKind::Num { min: 0.0, max: 2.0, step: 0.1 } },
+            Control { key: "stars", label: "Lensed stars", group: "Lensing", help: "Background lights bent round the orb's edge.", kind: ControlKind::Count { min: 0, max: 7 } },
+            Control { key: "dust", label: "Dust", group: "Pulled in", help: "Dust drawn up off the floor into the orb.", kind: ControlKind::Count { min: 0, max: 30 } },
+            Control { key: "motes", label: "Motes", group: "Pulled in", help: "Motes swirling in along the arms.", kind: ControlKind::Count { min: 0, max: 60 } },
+            Control { key: "streaks", label: "Streaks", group: "Pulled in", help: "Long dotted streaks shot in from afar.", kind: ControlKind::Count { min: 0, max: 24 } },
+            Control { key: "palette", label: "Palette", group: "Colour", help: "Colours from dark to bright.", kind: ControlKind::Palette },
+        ],
         ..Meta::DEFAULT
     },
     draw: Some(draw),
@@ -29,9 +41,6 @@ const VR: f64 = 48.0;
 const GAP: f64 = R + 9.0;
 const E: f64 = R + 4.5;
 const D: f64 = 3.2;
-const ARMS: f64 = 3.0;
-const K: f64 = 7.0;
-const WIND: f64 = (TAU * 2.0) / D;
 // two gulps a loop: the rim flares, the vortex brightens, a ring is drawn in
 const GULPS: [f64; 2] = [0.2, 0.68];
 fn wrap1(x: f64) -> f64 {
@@ -93,7 +102,7 @@ static TAB: LazyLock<Tab> = LazyLock::new(|| {
 });
 
 // the vortex
-fn vortex(p: &mut Painter, c: &[u32], t: f64, g: f64) {
+fn vortex(p: &mut Painter, c: &[u32], t: f64, g: f64, arms: f64, twist: f64, wind: f64) {
     let tb = &*TAB;
     let n = tb.n;
     let wf = (TAU * 12.0) / D;
@@ -106,7 +115,7 @@ fn vortex(p: &mut Painter, c: &[u32], t: f64, g: f64) {
             }
             let (th, ln, nz) = (tb.th[k] as f64, tb.ln[k] as f64, tb.nz[k] as f64);
             let env = smooth(VR, VR * 0.42, r) * smooth(GAP, GAP + 4.0, r);
-            let ph = ARMS * th + K * ln + WIND * t + nz * 2.6;
+            let ph = arms * th + twist * ln + wind * t + nz * 2.6;
             let cs = js::cos(ph);
             let a = (0.5 + 0.5 * cs) * env * (1.0 + 0.4 * g);
             if a < 0.16 {
@@ -142,7 +151,7 @@ fn vortex(p: &mut Painter, c: &[u32], t: f64, g: f64) {
 }
 
 // what the orb's gravity does to light from behind it
-fn lensing(p: &mut Painter, c: &[u32], t: f64, g: f64) {
+fn lensing(p: &mut Painter, c: &[u32], t: f64, g: f64, stars: usize) {
     // the Einstein ring itself, faint, brightening as it gulps
     let st = 0.7 / E;
     let mut a = 0.0;
@@ -151,7 +160,7 @@ fn lensing(p: &mut Painter, c: &[u32], t: f64, g: f64) {
         p.px(js::cos(a) * E, Y + js::sin(a) * E, if f > 0.85 { c[5] } else if f > 0.45 { c[4] } else { c[3] });
         a += st;
     }
-    for s in &SOURCES {
+    for s in SOURCES.iter().take(stars) {
         let q = (TAU * s.n * t) / D + s.ph;
         let sx = s.cx + s.rho * js::cos(q);
         let sy = s.cy + s.rho * js::sin(q) * s.sy;
@@ -216,19 +225,19 @@ fn orb(p: &mut Painter, c: &[u32], t: f64, g: f64) {
 
 pub fn draw_back(p: &mut Painter, t: f64, o: &Opts) {
     let c = fit(&o.ramp("palette"), 8);
-    let g = gulp(t);
+    let g = gulp(t) * o.num("pulse");
     p.on(Layer::Base);
-    p.glow(0.0, -1.0, 52.0, c[4], 0.22 + 0.1 * g);
-    vortex(p, &c, t, g);
-    lensing(p, &c, t, g);
+    p.glow(0.0, -1.0, 52.0, c[4], (0.22 + 0.1 * g) * o.num("glow"));
+    vortex(p, &c, t, g, o.num("arms"), o.num("twist"), (TAU * o.num("spin")) / D);
+    lensing(p, &c, t, g, o.num("stars") as usize);
 }
 
 pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
     let c = fit(&o.ramp("palette"), 8);
-    let g = gulp(t);
+    let g = gulp(t) * o.num("pulse");
     let s = o.num("seed");
     // dust drawn up off the floor, curving into the orb
-    cycle(t, D, 14, s + 2.0, |r: &Rng| r.range(1.6, 2.4), |age, l, r, _| {
+    cycle(t, D, o.num("dust") as usize, s + 2.0, |r: &Rng| r.range(1.6, 2.4), |age, l, r, _| {
         let x0 = r.range(-44.0, 44.0);
         let u = js::pow(age / l, 1.7);
         let sg = js::sign(x0);
@@ -249,7 +258,7 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
         }
     });
     // motes swirl in along the arms, faster as they fall, and spark on the rim where they're swallowed
-    cycle(t, D, 30, s, |r: &Rng| r.range(1.1, 1.8), |age, l, r, _| {
+    cycle(t, D, o.num("motes") as usize, s, |r: &Rng| r.range(1.1, 1.8), |age, l, r, _| {
         let mut th0 = r.range(0.0, TAU);
         if js::sin(th0) > 0.75 {
             th0 = -th0;
@@ -277,7 +286,7 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
         p.glow(x, y, 3.0, col, 0.3 * a);
     });
     // streaks: long dotted lines shot in from further out, white at the head (never from under the floor)
-    cycle(t, D, 9, s + 1.0, 0.42, |age, l, r, _| {
+    cycle(t, D, o.num("streaks") as usize, s + 1.0, 0.42, |age, l, r, _| {
         let mut th = r.range(0.0, TAU);
         if js::sin(th) > 0.45 {
             th = -th;
@@ -307,7 +316,7 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
         ring_light(p, 0.0, Y, rr, 4.0, c[5], 0.3 * (1.0 - u), None);
     }
     orb(p, &c, t, g);
-    halo(p, 0.0, Y, R - 0.5, R + 7.0, c[6], 0.6 + 0.3 * g);
-    halo(p, 0.0, Y, R - 0.5, R + 46.0, c[4], 0.38 + 0.15 * g);
+    halo(p, 0.0, Y, R - 0.5, R + 7.0, c[6], (0.6 + 0.3 * g) * o.num("glow"));
+    halo(p, 0.0, Y, R - 0.5, R + 46.0, c[4], (0.38 + 0.15 * g) * o.num("glow"));
     unlight(p, -R, Y - R, R, Y + R, |x, y| x * x + js::pow(y - Y, 2.0) < js::pow(R - 0.6, 2.0), 0.0);
 }

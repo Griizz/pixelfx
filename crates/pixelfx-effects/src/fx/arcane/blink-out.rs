@@ -23,8 +23,20 @@ pub static EFFECT: Effect = Effect {
         bg: "ground",
         actor: 2,
         // palette: PAL.arcane
-        options: r##"{ "palette": ["#140a26", "#2b1252", "#481c88", "#6b2cc0", "#9a48ec", "#c684ff", "#ecc8ff", "#ffffff"], "seed": 11 }"##,
+        options: r##"{ "palette": ["#140a26", "#2b1252", "#481c88", "#6b2cc0", "#9a48ec", "#c684ff", "#ecc8ff", "#ffffff"], "streaks": 0.7, "bits": 110, "sparks": 18, "stars": 14, "flash": 22, "afterimage": 0.5, "ring_radius": 30, "ring_width": 3, "seed": 11 }"##,
         layers: &[Layer::Back, Layer::Base, Layer::Front, Layer::Light],
+        layers_fn: Some(layers),
+        controls: &[
+            Control { key: "streaks", label: "Gather streaks", group: "Gathering", help: "How often a streak of light rushes in to the chest.", kind: ControlKind::Num { min: 0.0, max: 1.0, step: 0.05 } },
+            Control { key: "flash", label: "Flash size", group: "Pop", help: "Size of the flash when the caster pops away.", kind: ControlKind::Num { min: 8.0, max: 34.0, step: 1.0 } },
+            Control { key: "bits", label: "Fragments", group: "Pop", help: "Bits of the caster that fly off and drift up.", kind: ControlKind::Count { min: 0, max: 200 } },
+            Control { key: "sparks", label: "Sparks", group: "Pop", help: "Sparks thrown out when the line bursts.", kind: ControlKind::Count { min: 0, max: 40 } },
+            Control { key: "stars", label: "Stars", group: "Pop", help: "Stars and motes scattered at the pop.", kind: ControlKind::Count { min: 0, max: 30 } },
+            Control { key: "afterimage", label: "Afterimage", group: "Afterimage", help: "How strong the violet ghost left behind is.", kind: ControlKind::Num { min: 0.0, max: 1.0, step: 0.05 } },
+            Control { key: "ring_radius", label: "Ring radius", group: "Floor ring", help: "How far the ring on the floor spreads.", kind: ControlKind::Num { min: 10.0, max: 50.0, step: 1.0 } },
+            Control { key: "ring_width", label: "Ring width", group: "Floor ring", help: "Thickness of the ring when it appears.", kind: ControlKind::Num { min: 1.0, max: 6.0, step: 0.5 } },
+            Control { key: "palette", label: "Palette", group: "Colour", help: "Colours from dark to bright.", kind: ControlKind::Palette },
+        ],
         ..Meta::DEFAULT
     },
     create: Some(create),
@@ -32,6 +44,15 @@ pub static EFFECT: Effect = Effect {
     actor_alpha: Some(actor_alpha),
     ..Effect::EMPTY
 };
+
+// Front holds only the sparks; with none it goes unused
+fn layers(o: &Opts) -> &'static [Layer] {
+    if o.num("sparks") > 0.0 {
+        &[Layer::Back, Layer::Base, Layer::Front, Layer::Light]
+    } else {
+        &[Layer::Back, Layer::Base, Layer::Light]
+    }
+}
 
 pub fn act() -> Act {
     let inp = pose! { turn: 1, crouch: 4, fx: -2, fy: -25, bx: 2, by: -25, armsFront: true, ffx: 0, fbx: 2 };
@@ -70,6 +91,14 @@ struct BlinkOut {
     t: f64,
     out: bool,
     popped: bool,
+    streaks: f64,
+    bits: usize,
+    sparks: usize,
+    stars: usize,
+    flash: f64,
+    ghost: f64,
+    ring: f64,
+    ring_w: f64,
 }
 
 pub fn create(o: &Opts) -> Box<dyn Sim> {
@@ -86,7 +115,28 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
     let mx = a.x + a.w / 2.0;
     let my = a.y + a.h * 0.55;
     let cols = [WHITE, c[6], c[6], c[5], c[4]];
-    Box::new(BlinkOut { c, r, a, sh, ps, lights: Lights::new(), mx, my, cols, t: 0.0, out: false, popped: false })
+    Box::new(BlinkOut {
+        c,
+        r,
+        a,
+        sh,
+        ps,
+        lights: Lights::new(),
+        mx,
+        my,
+        cols,
+        t: 0.0,
+        out: false,
+        popped: false,
+        streaks: o.num("streaks"),
+        bits: o.num("bits") as usize,
+        sparks: o.num("sparks") as usize,
+        stars: o.num("stars") as usize,
+        flash: o.num("flash"),
+        ghost: o.num("afterimage"),
+        ring: o.num("ring_radius"),
+        ring_w: o.num("ring_width"),
+    })
 }
 
 impl BlinkOut {
@@ -102,7 +152,7 @@ impl Sim for BlinkOut {
         let t = self.t;
         let (c, r, a, mx, my) = (&self.c, &self.r, &self.a, self.mx, self.my);
         // gathering: streaks rush in to the chest
-        if t < OUT - 0.04 && r.chance(0.7) {
+        if t < OUT - 0.04 && r.chance(self.streaks) {
             let an = r.range(0.0, TAU);
             let dd = r.range(22.0, 44.0);
             let tt = r.range(0.12, 0.18);
@@ -124,7 +174,7 @@ impl Sim for BlinkOut {
             self.lights.add(mx, my - 6.0, 58.0, c[5], 0.9, 0.35);
             self.lights.add(mx, my, 24.0, WHITE, 0.9, 0.08);
             // the line bursts: bits of the character fly off and drift up, sparks and stars scatter
-            for _ in 0..110 {
+            for _ in 0..self.bits {
                 let y = a.y + r.range(2.0, a.h - 2.0);
                 let s = r.sign();
                 let x = mx + r.range(-1.0, 1.0);
@@ -135,13 +185,13 @@ impl Sim for BlinkOut {
                 let size = if r.chance(0.3) { 2.0 } else { 1.0 };
                 self.ps.spawn(P::EMBER, x, y, vx, vy, life, col, size, 0.0, 0);
             }
-            for _ in 0..18 {
+            for _ in 0..self.sparks {
                 let an = r.range(0.0, TAU);
                 let sp = r.range(80.0, 240.0);
                 let life = r.range(0.2, 0.5);
                 self.ps.spawn(P::SPARK, mx, my, js::cos(an) * sp, js::sin(an) * sp - 40.0, life, WHITE, 1.0, 0.0, 0);
             }
-            for i in 0..14 {
+            for i in 0..self.stars {
                 let an = r.range(0.0, TAU);
                 let sp = r.range(20.0, 110.0);
                 let life = r.range(0.4, 0.9);
@@ -162,7 +212,7 @@ impl Sim for BlinkOut {
         p.on(Layer::Base);
         // the afterimage it leaves: a translucent violet ghost that thins away
         if t > POP && t < POP + 0.6 {
-            let k = 0.5 * (1.0 - (t - POP) / 0.6);
+            let k = self.ghost * (1.0 - (t - POP) / 0.6);
             let mut y = 0.0;
             while y < a.h {
                 let mut x = 0.0;
@@ -179,7 +229,7 @@ impl Sim for BlinkOut {
         p.on(Layer::Back);
         let k = (t - POP) / 0.5;
         if (0.0..1.0).contains(&k) {
-            band(p, 0.0, 0.0, 4.0 + 30.0 * ease::out_cubic(k), 0.2, js::max(1.0, 3.0 * (1.0 - k)), 1.15 - k, &[c[3], c[5], c[6], WHITE], |g| js::sin(g) < 0.0, k < 0.25);
+            band(p, 0.0, 0.0, 4.0 + self.ring * ease::out_cubic(k), 0.2, js::max(1.0, self.ring_w * (1.0 - k)), 1.15 - k, &[c[3], c[5], c[6], WHITE], |g| js::sin(g) < 0.0, k < 0.25);
         }
         if t < POP + 0.3 {
             p.glow(0.0, -1.0, 26.0, c[5], 0.3 * (if t < OUT { t / OUT } else { 1.0 - clamp((t - POP) / 0.3, 0.0, 1.0) }));
@@ -237,14 +287,14 @@ impl Sim for BlinkOut {
         }
         if (POP..POP + 0.22).contains(&t) {
             let q = (t - POP) / 0.22;
-            flare(p, mx, my, 22.0 * js::pow(1.0 - q, 1.5) + 2.0, 1.0 - q, c);
+            flare(p, mx, my, self.flash * js::pow(1.0 - q, 1.5) + 2.0, 1.0 - q, c);
             if q < 0.3 {
                 p.circle(mx, my, 4.0 * (1.0 - q / 0.3) + 1.0, WHITE, 1.0);
             }
         }
         let k = (t - POP) / 0.5;
         if (0.0..1.0).contains(&k) {
-            band(p, 0.0, 0.0, 4.0 + 30.0 * ease::out_cubic(k), 0.2, js::max(1.0, 3.0 * (1.0 - k)), 1.15 - k, &[c[3], c[5], c[6], WHITE], |g| js::sin(g) >= 0.0, k < 0.25);
+            band(p, 0.0, 0.0, 4.0 + self.ring * ease::out_cubic(k), 0.2, js::max(1.0, self.ring_w * (1.0 - k)), 1.15 - k, &[c[3], c[5], c[6], WHITE], |g| js::sin(g) >= 0.0, k < 0.25);
         }
         if t > POP && t < POP + 0.3 {
             sparkle(p, mx, my - 1.0, 3.0, c[6], c[5], 0.3 * (1.0 - (t - POP) / 0.3));

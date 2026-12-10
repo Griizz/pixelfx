@@ -19,8 +19,23 @@ pub static EFFECT: Effect = Effect {
             "palette": ["#4a1712", "#8a1f17", "#c9281f", "#f2561d", "#ff8a2a", "#ffc23d", "#ffe26b", "#fff3a6", "#ffffff"],
             "radius": 5,
             "speed": 120,
+            "tail": 1,
+            "puffs": 130,
+            "motes": 26,
+            "embers": 30,
+            "glow": 1,
             "seed": 5
         }"##,
+        controls: &[
+            Control { key: "radius", label: "Head size", group: "Head", help: "Radius of the fireball's head.", kind: ControlKind::Num { min: 2.0, max: 8.0, step: 0.5 } },
+            Control { key: "speed", label: "Flight speed", group: "Tail", help: "How fast it flies, and so how far the tail trails.", kind: ControlKind::Num { min: 60.0, max: 220.0, step: 5.0 } },
+            Control { key: "tail", label: "Tail length", group: "Tail", help: "Length of the flame streaming off the head.", kind: ControlKind::Num { min: 0.4, max: 1.6, step: 0.05 } },
+            Control { key: "puffs", label: "Tail puffs", group: "Tail", help: "Flame puffs thrown off the back.", kind: ControlKind::Count { min: 20, max: 300 } },
+            Control { key: "motes", label: "Skin motes", group: "Sparks", help: "Hot streaks flicked off the head.", kind: ControlKind::Count { min: 0, max: 80 } },
+            Control { key: "embers", label: "Embers", group: "Sparks", help: "Embers and sparks left behind.", kind: ControlKind::Count { min: 0, max: 80 } },
+            Control { key: "glow", label: "Glow strength", group: "Light", help: "Strength of the halo round the head.", kind: ControlKind::Num { min: 0.0, max: 2.5, step: 0.1 } },
+            Control { key: "palette", label: "Fire palette", group: "Colour", help: "Fire colours, dark to bright.", kind: ControlKind::Palette },
+        ],
         layers: &[Layer::Base, Layer::Front, Layer::Light],
         ..Meta::DEFAULT
     },
@@ -122,7 +137,7 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
     looped(
         t,
         D,
-        130,
+        o.num("puffs") as usize,
         s + 100.0,
         |r, _| {
             let fl = r.range(0.22, 0.55);
@@ -165,7 +180,7 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
     // the body: tongues of flame rooted in the head streaming back, and a corona licking round it
     for (i, &[len, w, dy]) in BODY.iter().enumerate() {
         let n = (s * 5.0 + i as f64) * 17.0;
-        let l = len * (0.82 + 0.25 * nf(4.0, n, 0.0)) * (1.0 + 0.3 * js::max(0.0, nf(2.4, n + 3.0, 0.0)));
+        let l = len * o.num("tail") * (0.82 + 0.25 * nf(4.0, n, 0.0)) * (1.0 + 0.3 * js::max(0.0, nf(2.4, n + 3.0, 0.0)));
         flame_blade(p, hx + 1.0, hy + dy * 0.5, -1.0, dy * 0.02, l, w * r0 / 5.0, nf(3.0, n + 5.0, 0.0) * 3.0 + dy, &nf, n, &h, LAYERS, 0.5, 1.1 + l * 0.05);
     }
     for (i, &[a, len, w]) in CORONA.iter().enumerate() {
@@ -185,7 +200,7 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
     looped(
         t,
         D,
-        26,
+        o.num("motes") as usize,
         s + 200.0,
         |r, _| {
             let a = r.range(-2.4, 2.4);
@@ -211,7 +226,7 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
     looped(
         t,
         D,
-        30,
+        o.num("embers") as usize,
         s + 300.0,
         |r, _| {
             let x = -r.range(2.0, 16.0);
@@ -238,7 +253,8 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
 
     // light: a hot heart, a warm halo, light running down the tail
     let fl = 0.85 + 0.15 * nf(9.0, s + 7.0, 0.0);
-    p.glow_line(hx - 6.0, hy, -50.0, -2.0, 12.0, glow, 0.2 * fl);
-    p.glow(hx - 2.0, hy, 42.0, glow, 0.42 * fl);
-    p.glow(hx, hy, 13.0, h[1], 0.3 * fl);
+    let gl = o.num("glow");
+    p.glow_line(hx - 6.0, hy, -50.0, -2.0, 12.0, glow, 0.2 * gl * fl);
+    p.glow(hx - 2.0, hy, 42.0, glow, 0.42 * gl * fl);
+    p.glow(hx, hy, 13.0, h[1], 0.3 * gl * fl);
 }

@@ -2,6 +2,7 @@
 // is adapted from Sprite Fusion's open-source holy light (https://www.spritefusion.com/pixel-art-vfx/holy-light),
 // MIT License, Copyright (c) 2026 Hugo Duprez.
 use super::lib_::{clip, rows, Clip};
+use pixelfx::core::fx::Step;
 use pixelfx::core::*;
 
 pub static EFFECT: Effect = Effect {
@@ -17,9 +18,27 @@ pub static EFFECT: Effect = Effect {
         bg: "sky",
         options: r##"{
             "palette": ["#1a1208", "#3a2810", "#7a5a24", "#c89a44", "#f2d27a", "#fff2c4", "#ffffff"],
+            "beams": 6,
+            "brightness": 1,
+            "width": 1,
+            "sway": 1,
+            "dust": 50,
+            "dust_back": 110,
+            "glare": 1,
             "seed": 3
         }"##,
         layers: &[Layer::Front, Layer::Light],
+        steps: &[("brightness", Step::Num(0.05)), ("width", Step::Num(0.05)), ("sway", Step::Num(0.1)), ("glare", Step::Num(0.05))],
+        controls: &[
+            Control { key: "beams", label: "Beams", group: "Beams", help: "How many shafts of light slant down.", kind: ControlKind::Count { min: 1, max: 6 } },
+            Control { key: "brightness", label: "Brightness", group: "Beams", help: "How strongly the beams shine.", kind: ControlKind::Num { min: 0.3, max: 1.6, step: 0.05 } },
+            Control { key: "width", label: "Beam width", group: "Beams", help: "How wide each shaft is.", kind: ControlKind::Num { min: 0.5, max: 1.8, step: 0.05 } },
+            Control { key: "sway", label: "Sway", group: "Beams", help: "How much the beams sway side to side.", kind: ControlKind::Num { min: 0.0, max: 3.0, step: 0.1 } },
+            Control { key: "dust", label: "Foreground dust", group: "Dust", help: "Dust motes drifting in front of the beams.", kind: ControlKind::Count { min: 0, max: 50 } },
+            Control { key: "dust_back", label: "Background dust", group: "Dust", help: "Dust motes drifting behind the beams.", kind: ControlKind::Count { min: 0, max: 300 } },
+            Control { key: "glare", label: "Sun glare", group: "Light", help: "Strength of the glare where the beams come in.", kind: ControlKind::Num { min: 0.0, max: 2.0, step: 0.05 } },
+            Control { key: "palette", label: "Colours", group: "Colour", help: "Ramp of the light, dark to white-hot.", kind: ControlKind::Palette },
+        ],
         ..Meta::DEFAULT
     },
     draw: Some(draw),
@@ -84,7 +103,7 @@ fn light_at(x: f64, y: f64, sh: &[Shaft], strs: &[f32]) -> f64 {
 pub fn draw_back(p: &mut Painter, t: f64, o: &Opts) {
     let s = o.num("seed");
     let c = fit(&o.ramp("palette"), 7);
-    let (sh, strs) = shafts(t, s);
+    let (sh, strs) = shafts(t, s, o);
     let (ax, ay, nx, ny) = axes();
     // dark air the light falls through, a dark floor it lands on; each beam posterized into a white-hot core, a
     // gold body and a soft translucent edge, brightest near the sun and fading as it falls
@@ -146,9 +165,10 @@ pub fn draw_back(p: &mut Painter, t: f64, o: &Opts) {
     });
     let mut q = clip(p, &EFFECT.meta);
     // the sun's glare where the beams come in
-    q.glow(-168.0, -178.0, 130.0, c[3], 0.3);
-    q.glow(-168.0, -178.0, 50.0, c[5], 0.35);
-    motes(&mut q, t, s, &c, &sh, &strs, false);
+    let gl = o.num("glare");
+    q.glow(-168.0, -178.0, 130.0, c[3], 0.3 * gl);
+    q.glow(-168.0, -178.0, 50.0, c[5], 0.35 * gl);
+    motes(&mut q, t, s, &c, &sh, &strs, false, o);
 }
 
 pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
@@ -156,12 +176,15 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
     q.p.on(Layer::Front);
     let s = o.num("seed");
     let c = fit(&o.ramp("palette"), 7);
-    let (sh, strs) = shafts(t, s);
-    motes(&mut q, t, s, &c, &sh, &strs, true);
+    let (sh, strs) = shafts(t, s, o);
+    motes(&mut q, t, s, &c, &sh, &strs, true, o);
 }
 
 // each shaft breathes and sways on whole cycles; the strands (Float32Array STR) drift slowly across the beams
-fn shafts(t: f64, s: f64) -> (Vec<Shaft>, Vec<f32>) {
+fn shafts(t: f64, s: f64, o: &Opts) -> (Vec<Shaft>, Vec<f32>) {
+    let (n, kb, wd, sw) = (o.num("beams") as usize, o.num("brightness"), o.num("width"), o.num("sway"));
+    // the shafts in order of how bright they are, so fewer beams keep the strongest
+    const RANK: [usize; 6] = [2, 5, 0, 3, 1, 4];
     let strs: Vec<f32> = (0..512)
         .map(|i| {
             let a = i as f64 / 512.0;
@@ -171,12 +194,13 @@ fn shafts(t: f64, s: f64) -> (Vec<Shaft>, Vec<f32>) {
     let sh = SHAFTS
         .iter()
         .enumerate()
+        .filter(|(i, _)| RANK[*i] < n)
         .map(|(i, sd)| {
             let i = i as f64;
             Shaft {
-                c: sd.c + sd.sw * js::sin((TAU * t) / D + i * 1.3),
-                h: sd.h * (1.0 + 0.15 * js::sin((TAU * sd.b * t) / D + i)),
-                k: sd.k * (0.72 + 0.28 * js::sin((TAU * sd.b * t) / D + i * 2.1)),
+                c: sd.c + sd.sw * sw * js::sin((TAU * t) / D + i * 1.3),
+                h: sd.h * (1.0 + 0.15 * js::sin((TAU * sd.b * t) / D + i)) * wd,
+                k: sd.k * (0.72 + 0.28 * js::sin((TAU * sd.b * t) / D + i * 2.1)) * kb,
             }
         })
         .collect();
@@ -185,8 +209,8 @@ fn shafts(t: f64, s: f64) -> (Vec<Shaft>, Vec<f32>) {
 
 // dust motes drifting slowly, invisible in the dark, catching the light as they cross a beam
 #[allow(clippy::too_many_arguments)]
-fn motes(q: &mut Clip, t: f64, s: f64, c: &[u32], sh: &[Shaft], strs: &[f32], front: bool) {
-    let (i0, i1) = if front { (0, 50) } else { (50, 160) };
+fn motes(q: &mut Clip, t: f64, s: f64, c: &[u32], sh: &[Shaft], strs: &[f32], front: bool, o: &Opts) {
+    let (i0, i1) = if front { (0, o.num("dust") as usize) } else { (50, 50 + o.num("dust_back") as usize) };
     for i in i0..i1 {
         let r = |k: f64| rand!(s, i, k);
         let n1 = 1.0 + (r(1.0) * 2.0).floor();

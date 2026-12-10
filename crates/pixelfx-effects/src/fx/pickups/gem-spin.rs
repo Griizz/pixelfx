@@ -18,7 +18,25 @@ pub static EFFECT: Effect = Effect {
         loop_: true,
         fps: 30.0,
         bg: "ground",
-        options: r##"{ "palette": ["#16040e", "#3e0a1e", "#760e2e", "#b8163c", "#ec3250", "#ff7482", "#ffc4c8", "#ffffff"], "seed": 6 }"##,
+        options: r##"{
+            "palette": ["#16040e", "#3e0a1e", "#760e2e", "#b8163c", "#ec3250", "#ff7482", "#ffc4c8", "#ffffff"],
+            "hover": 19,
+            "bob": 1.8,
+            "tilt": 0.22,
+            "halo": 0.34,
+            "refract": 3,
+            "sparkles": 8,
+            "seed": 6
+        }"##,
+        controls: &[
+            Control { key: "hover", label: "Hover height", group: "Motion", help: "How high the gem floats, in pixels.", kind: ControlKind::Num { min: 12.0, max: 24.0, step: 1.0 } },
+            Control { key: "bob", label: "Bob", group: "Motion", help: "How far the gem bobs up and down.", kind: ControlKind::Num { min: 0.0, max: 4.0, step: 0.2 } },
+            Control { key: "tilt", label: "Tilt", group: "Gem", help: "How far the gem tips toward the viewer.", kind: ControlKind::Num { min: 0.0, max: 0.45, step: 0.01 } },
+            Control { key: "halo", label: "Halo", group: "Light", help: "Strength of the ring of light round the gem.", kind: ControlKind::Num { min: 0.0, max: 0.6, step: 0.02 } },
+            Control { key: "refract", label: "Floor lights", group: "Light", help: "Patches of refracted light sliding over the floor.", kind: ControlKind::Count { min: 1, max: 6 } },
+            Control { key: "sparkles", label: "Sparkles", group: "Light", help: "Sparkles winking round the gem.", kind: ControlKind::Count { min: 0, max: 16 } },
+            Control { key: "palette", label: "Gem colours", group: "Colour", help: "Ruby ramp, dark to light.", kind: ControlKind::Palette },
+        ],
         layers: &[Layer::Back, Layer::Base, Layer::Light],
         ..Meta::DEFAULT
     },
@@ -29,21 +47,21 @@ pub static EFFECT: Effect = Effect {
 
 static GEM: LazyLock<Gem> =
     LazyLock::new(|| brilliant(&BrilliantOpts { r: 7.5, crown: 3.2, table: 0.5, pavilion: 9.5, girdle: 0.9, ..BrilliantOpts::default() }));
-const HOVER: f64 = 19.0;
 
 // where the gem is: hovering, one slow bob a loop, turning four facets a loop
-fn pose(t: f64, tt: f64) -> (f64, f64) {
-    (-HOVER - 1.8 * js::sin((t / tt) * TAU), (t / tt) * PI)
+fn pose(t: f64, tt: f64, o: &Opts) -> (f64, f64) {
+    (-o.num("hover") - o.num("bob") * js::sin((t / tt) * TAU), (t / tt) * PI)
 }
 
 pub fn draw_back(p: &mut Painter, t: f64, o: &Opts) {
     let c = fit(&o.ramp("palette"), 8);
-    let (y, spin) = pose(t, D);
-    let lift = (-y - HOVER + 2.0) / 4.0;
+    let (y, spin) = pose(t, D, o);
+    let lift = (-y - o.num("hover") + 2.0) / 4.0;
     blob_shadow(p, 0.0, 8.0 - lift * 1.5, 0.75 - lift * 0.2, 0.0);
     // light refracted through the stone, sliding over the floor as it turns
-    for k in 0..3 {
-        let a = spin * 4.0 + (k as f64 * TAU) / 3.0;
+    let nr = o.num("refract") as usize;
+    for k in 0..nr {
+        let a = spin * 4.0 + (k as f64 * TAU) / nr as f64;
         let x = js::sin(a) * 9.0;
         let k2 = 0.5 + 0.5 * js::cos(a);
         if k2 < 0.15 {
@@ -59,12 +77,12 @@ pub fn draw_back(p: &mut Painter, t: f64, o: &Opts) {
 pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
     let c = fit(&o.ramp("palette"), 8);
     let seed = o.num("seed");
-    let (y, spin) = pose(t, D);
+    let (y, spin) = pose(t, D, o);
     // its light: a wide soft halo and a hot heart
-    p.glow_ring(0.0, y - 1.0, 5.0, 15.0, c[4], 0.34);
+    p.glow_ring(0.0, y - 1.0, 5.0, 15.0, c[4], o.num("halo"));
     p.glow(0.0, y, 26.0, c[3], 0.14);
     let mut l = Offscreen::new(32, 32);
-    draw_gem(&mut l, p, &GEM, 0.0, y, spin, &c, &GemOpts { tilt: 0.22, ..GemOpts::default() });
+    draw_gem(&mut l, p, &GEM, 0.0, y, spin, &c, &GemOpts { tilt: o.num("tilt"), ..GemOpts::default() });
     // a star flares where a facet swings square to the light, twice a loop
     let f = ((spin * 4.0) / TAU) % 1.0;
     let fk = js::max(0.0, 1.0 - (f - 0.5).abs() / 0.08);
@@ -72,10 +90,11 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
         glint(p, -3.0, y - 3.0, 3.4 * ease::out_quad(fk), c[6], 0.45 * fk, scale(c[6], 0.8));
     }
     // sparkles wink on and off round it, one after another
-    for i in 0..8 {
+    let ns = o.num("sparkles") as usize;
+    for i in 0..ns {
         let fi = i as f64;
         let life = 0.4;
-        let age = (((t - (fi / 8.0) * D - rand!(i, seed, 3) * 0.1) % D) + D) % D;
+        let age = (((t - (fi / ns as f64) * D - rand!(i, seed, 3) * 0.1) % D) + D) % D;
         if age > life {
             continue;
         }

@@ -2,6 +2,7 @@
 // and glints, a line running along the floor ahead of them) is adapted from Sprite Fusion's open-source ice
 // spikes (https://www.spritefusion.com/pixel-art-vfx/ice), MIT License, Copyright (c) 2026 Hugo Duprez.
 use super::lib_::{draw_leaf, draw_rock, stone_shape};
+use pixelfx::core::fx::Step;
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -23,9 +24,31 @@ pub static EFFECT: Effect = Effect {
             "glow": ["#123818", "#2f7a2a", "#6cb83a", "#c8f070"],
             "soil": ["#120c0c", "#251917", "#3b2a24", "#553d31", "#715440", "#8f6e52", "#b8966e", "#e6d0a8"],
             "count": 6,
+            "span": 104,
+            "height": 1,
+            "width": 1,
+            "pace": 0.075,
+            "debris": 1,
+            "dust": 1,
+            "motes": 4,
             "seed": 8
         }"##,
         layers: &[Layer::Back, Layer::Base, Layer::Front, Layer::Light],
+        steps: &[("height", Step::Num(0.05)), ("width", Step::Num(0.05)), ("pace", Step::Num(0.005)), ("debris", Step::Num(0.1)), ("dust", Step::Num(0.1))],
+        controls: &[
+            Control { key: "count", label: "Thorns", group: "Thorns", help: "How many thorns punch up along the seam.", kind: ControlKind::Count { min: 2, max: 10 } },
+            Control { key: "span", label: "Length of the line", group: "Thorns", help: "How far the line of thorns runs along the floor.", kind: ControlKind::Num { min: 50.0, max: 150.0, step: 1.0 } },
+            Control { key: "height", label: "Height", group: "Thorns", help: "How tall the thorns grow.", kind: ControlKind::Num { min: 0.5, max: 1.4, step: 0.05 } },
+            Control { key: "width", label: "Thickness", group: "Thorns", help: "How thick the thorns are at the base.", kind: ControlKind::Num { min: 0.5, max: 1.4, step: 0.05 } },
+            Control { key: "pace", label: "Stagger", group: "Timing", help: "Seconds between one thorn and the next.", kind: ControlKind::Num { min: 0.03, max: 0.12, step: 0.005 } },
+            Control { key: "debris", label: "Dirt and chips", group: "Debris", help: "How much dirt and rock each thorn throws up.", kind: ControlKind::Num { min: 0.0, max: 2.0, step: 0.1 } },
+            Control { key: "dust", label: "Dust", group: "Debris", help: "How much dust each thorn raises.", kind: ControlKind::Num { min: 0.0, max: 2.0, step: 0.1 } },
+            Control { key: "motes", label: "Green motes", group: "Light", help: "Motes of green light rising from each thorn.", kind: ControlKind::Count { min: 0, max: 12 } },
+            Control { key: "palette", label: "Thorn colours", group: "Colour", help: "Ramp of the thorns, dark to bright.", kind: ControlKind::Palette },
+            Control { key: "glow", label: "Glow colours", group: "Colour", help: "Ramp of the green light.", kind: ControlKind::Palette },
+            Control { key: "soil", label: "Soil colours", group: "Colour", help: "Ramp of the thrown-up dirt.", kind: ControlKind::Palette },
+        ],
+        layers_fn: Some(layers),
         ..Meta::DEFAULT
     },
     create: Some(create),
@@ -155,6 +178,9 @@ struct Thorns {
     list: Vec<Thorn>,
     reach: f64,
     t: f64,
+    debris: f64,
+    dust: f64,
+    motes: usize,
 }
 
 pub fn create(o: &Opts) -> Box<dyn Sim> {
@@ -163,22 +189,24 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
     let s = fit(&o.ramp("soil"), 8);
     let r = Rng::new(o.num("seed"));
     let n = js::max(2.0, o.num("count"));
+    let (span, hs, ws, pace) = (o.num("span"), o.num("height"), o.num("width"), o.num("pace"));
+    let pk = pace / 0.075;
     let ps = Particles::new(ParticlesOpts { rng: Some(r.clone()), ground: Some(Box::new(|_| 0.0)), sparks: Some(vec![g[3], g[2], g[1], g[0]]), ..Default::default() });
     let list: Vec<Thorn> = (0..n as usize)
         .map(|i| {
             let i = i as f64;
             let k = i / (n - 1.0);
-            let h = 12.0 + 36.0 * k + r.range(-1.5, 1.5);
-            let x = 10.0 + i * (104.0 / (n - 1.0)) + r.range(-3.0, 3.0);
-            let w = 6.0 + 9.0 * k;
+            let h = (12.0 + 36.0 * k + r.range(-1.5, 1.5)) * hs;
+            let x = 10.0 + i * (span / (n - 1.0)) + r.range(-3.0, 3.0);
+            let w = (6.0 + 9.0 * k) * ws;
             let lean = r.range(-1.0, 1.5) + k * 2.0;
             let hook = h * r.range(0.14, 0.22);
             let seed = r.int(1.0, 999.0);
-            Thorn { x, h, w, lean, hook, at: 0.12 + i * 0.075, sink: 1.45 + i * 0.06, seed, up: false, down: false }
+            Thorn { x, h, w, lean, hook, at: 0.12 + i * pace, sink: 1.45 + i * 0.06 * pk, seed, up: false, down: false }
         })
         .collect();
     let reach = list[list.len() - 1].x + 8.0;
-    Box::new(Thorns { c, g, s, r, ps, lights: Lights::new(), chips: Vec::new(), list, reach, t: 0.0 })
+    Box::new(Thorns { c, g, s, r, ps, lights: Lights::new(), chips: Vec::new(), list, reach, t: 0.0, debris: o.num("debris"), dust: o.num("dust"), motes: o.num("motes") as usize })
 }
 
 impl Thorns {
@@ -225,9 +253,9 @@ impl Sim for Thorns {
                 self.list[i].up = true;
                 self.lights.add(x, -h * 0.5, 18.0 + 18.0 * k, WHITE, 0.45, 0.08);
                 self.lights.add(x, -h * 0.4, 26.0 + 26.0 * k, g[2], 0.45, 0.4);
-                self.chip(x, 0.6 + 0.6 * k, 3.0 + js::round(5.0 * k));
+                self.chip(x, 0.6 + 0.6 * k, (3.0 + js::round(5.0 * k)) * self.debris);
                 let mut j = 0.0;
-                while j < 10.0 + 18.0 * k {
+                while j < (10.0 + 18.0 * k) * self.debris {
                     let a = -PI / 2.0 + r.range(-1.0, 1.0);
                     let v = r.range(60.0, 230.0) * (0.6 + 0.6 * k);
                     let px = x + r.range(-w / 3.0, w / 3.0);
@@ -238,7 +266,7 @@ impl Sim for Thorns {
                     j += 1.0;
                 }
                 let mut j = 0.0;
-                while j < 3.0 + 5.0 * k {
+                while j < (3.0 + 5.0 * k) * self.dust {
                     let px = x + r.range(-4.0, 4.0);
                     let py = -r.range(1.0, 4.0);
                     let vx = r.sign() * r.range(20.0, 80.0);
@@ -260,7 +288,7 @@ impl Sim for Thorns {
                     self.ps.spawn(P::STAR, px, py, vx, vy, life, g[3], size, delay, 0);
                     j += 1.0;
                 }
-                for _ in 0..4 {
+                for _ in 0..self.motes {
                     let px = x + r.range(-3.0, 3.0);
                     let py = -r.range(2.0, h * 0.6);
                     let vx = r.range(-20.0, 20.0);
@@ -271,9 +299,9 @@ impl Sim for Thorns {
             }
             if !self.list[i].down && t >= sink {
                 self.list[i].down = true;
-                self.chip(x, 0.35, 2.0 + js::round(2.0 * k));
+                self.chip(x, 0.35, (2.0 + js::round(2.0 * k)) * self.debris);
                 let mut j = 0.0;
-                while j < 3.0 + 3.0 * k {
+                while j < (3.0 + 3.0 * k) * self.dust {
                     let px = x + r.range(-w / 2.0, w / 2.0);
                     let py = -r.range(0.0, 3.0);
                     let vx = r.sign() * r.range(15.0, 50.0);
@@ -379,5 +407,14 @@ impl Sim for Thorns {
         }
         self.ps.draw(p, Some(Pass::Front));
         self.lights.draw(p);
+    }
+}
+
+// front is drawn on only by the dust
+fn layers(o: &Opts) -> &'static [Layer] {
+    if o.num("dust") > 0.0 {
+        &[Layer::Back, Layer::Base, Layer::Front, Layer::Light]
+    } else {
+        &[Layer::Back, Layer::Base, Layer::Light]
     }
 }

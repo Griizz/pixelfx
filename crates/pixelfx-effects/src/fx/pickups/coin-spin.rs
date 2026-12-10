@@ -17,7 +17,27 @@ pub static EFFECT: Effect = Effect {
         loop_: true,
         fps: 30.0,
         bg: "ground",
-        options: r##"{ "palette": ["#1e1206", "#4a2c08", "#86520c", "#c48412", "#f0b424", "#ffe066", "#fff6c4", "#ffffff"], "seed": 3 }"##,
+        options: r##"{
+            "palette": ["#1e1206", "#4a2c08", "#86520c", "#c48412", "#f0b424", "#ffe066", "#fff6c4", "#ffffff"],
+            "spins": 1,
+            "radius": 7,
+            "thick": 3,
+            "hover": 17,
+            "bob": 2,
+            "glow": 0.3,
+            "twinkles": 5,
+            "seed": 3
+        }"##,
+        controls: &[
+            Control { key: "radius", label: "Coin size", group: "Coin", help: "Radius of the coin, in pixels.", kind: ControlKind::Num { min: 4.0, max: 9.0, step: 0.5 } },
+            Control { key: "thick", label: "Thickness", group: "Coin", help: "How thick the coin's edge is.", kind: ControlKind::Num { min: 1.0, max: 5.0, step: 0.5 } },
+            Control { key: "spins", label: "Spins per loop", group: "Motion", help: "How many times the coin turns per cycle.", kind: ControlKind::Count { min: 1, max: 3 } },
+            Control { key: "hover", label: "Hover height", group: "Motion", help: "How high the coin floats, in pixels.", kind: ControlKind::Num { min: 10.0, max: 22.0, step: 1.0 } },
+            Control { key: "bob", label: "Bob", group: "Motion", help: "How far the coin bobs up and down.", kind: ControlKind::Num { min: 0.0, max: 4.0, step: 0.5 } },
+            Control { key: "glow", label: "Glow", group: "Light", help: "Strength of the warm light round the coin.", kind: ControlKind::Num { min: 0.0, max: 0.6, step: 0.02 } },
+            Control { key: "twinkles", label: "Twinkles", group: "Light", help: "Twinkles winking round the coin.", kind: ControlKind::Count { min: 0, max: 10 } },
+            Control { key: "palette", label: "Gold colours", group: "Colour", help: "Gold ramp, dark to light.", kind: ControlKind::Palette },
+        ],
         layers: &[Layer::Back, Layer::Base, Layer::Light],
         ..Meta::DEFAULT
     },
@@ -26,39 +46,38 @@ pub static EFFECT: Effect = Effect {
     ..Effect::EMPTY
 };
 
-const R: f64 = 7.0;
-const TH: f64 = 3.0;
-const HOVER: f64 = 17.0;
 
-pub fn draw_back(p: &mut Painter, t: f64, _o: &Opts) {
+pub fn draw_back(p: &mut Painter, t: f64, o: &Opts) {
+    let (hover, bob) = (o.num("hover"), o.num("bob"));
     let ph = t / D;
-    let th = ph * TAU;
-    let y = -HOVER - 2.0 * js::sin(ph * TAU);
+    let th = ph * TAU * o.num("spins");
+    let y = -hover - bob * js::sin(ph * TAU);
     // the shadow narrows as the coin turns edge-on and thins as it rises
-    blob_shadow(p, 0.0, 2.5 + 4.5 * js::cos(th).abs() + 1.5 * js::sin(th).abs(), 0.85 - (-y - HOVER + 2.0) * 0.06, 0.0);
+    blob_shadow(p, 0.0, 2.5 + 4.5 * js::cos(th).abs() + 1.5 * js::sin(th).abs(), 0.85 - (-y - hover + bob) * 0.06, 0.0);
 }
 
 pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
     let c = fit(&o.ramp("palette"), 8);
     let seed = o.num("seed");
     let ph = t / D;
-    let th = ph * TAU;
-    let y = -HOVER - 2.0 * js::sin(ph * TAU);
+    let th = ph * TAU * o.num("spins");
+    let y = -o.num("hover") - o.num("bob") * js::sin(ph * TAU);
     // warm light round it, swelling when the face catches the light
     let facing = js::cos(th).abs();
-    p.glow(0.0, y, 20.0, c[4], 0.3 + 0.12 * facing);
+    p.glow(0.0, y, 20.0, c[4], o.num("glow") + 0.12 * facing);
     let mut l = Offscreen::new(32, 32);
-    let flash = coin3d(&mut l, p, 0.0, y, R, TH, th, &c, &Coin3dOpts::default());
+    let flash = coin3d(&mut l, p, 0.0, y, o.num("radius"), o.num("thick"), th, &c, &Coin3dOpts::default());
     p.glow(-1.0, y - 1.0, 12.0, c[6], 0.35 * flash);
     // a star glint where the flash leaves the rim
     if flash > 0.3 {
         glint(p, -4.0, y - 4.0, 1.0 + 3.2 * flash, c[6], 0.5 * flash, scale(c[6], 0.8));
     }
     // little twinkles round it, one after another
-    for i in 0..5 {
+    let nt = o.num("twinkles") as usize;
+    for i in 0..nt {
         let fi = i as f64;
         let life = 0.35;
-        let age = (((t - (fi / 5.0) * D - rand!(i, seed, 3) * 0.08) % D) + D) % D;
+        let age = (((t - (fi / nt as f64) * D - rand!(i, seed, 3) * 0.08) % D) + D) % D;
         if age > life {
             continue;
         }

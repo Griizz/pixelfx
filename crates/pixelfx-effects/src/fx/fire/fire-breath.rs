@@ -19,8 +19,25 @@ pub static EFFECT: Effect = Effect {
             "palette": ["#4a1712", "#8a1f17", "#c9281f", "#f2561d", "#ff8a2a", "#ffc23d", "#ffe26b", "#fff3a6", "#ffffff"],
             "spread": 0.24,
             "speed": 320,
+            "puffs": 260,
+            "streaks": 70,
+            "sparks": 40,
+            "embers": 18,
+            "licks": 6,
+            "glow": 1,
             "seed": 6
         }"##,
+        controls: &[
+            Control { key: "spread", label: "Cone spread", group: "Cone", help: "How widely the cone opens.", kind: ControlKind::Num { min: 0.05, max: 0.4, step: 0.01 } },
+            Control { key: "speed", label: "Breath speed", group: "Cone", help: "How fast the stream is blown out.", kind: ControlKind::Num { min: 150.0, max: 380.0, step: 10.0 } },
+            Control { key: "puffs", label: "Flame puffs", group: "Cone", help: "Puffs of flame blown out of the mouth.", kind: ControlKind::Count { min: 60, max: 500 } },
+            Control { key: "licks", label: "Edge licks", group: "Cone", help: "Licks curling off the edges of the cone.", kind: ControlKind::Count { min: 0, max: 10 } },
+            Control { key: "streaks", label: "Roar streaks", group: "Sparks", help: "Bright streaks racing through the heart.", kind: ControlKind::Count { min: 0, max: 200 } },
+            Control { key: "sparks", label: "Sparks", group: "Sparks", help: "Sparks flung out ahead and falling.", kind: ControlKind::Count { min: 0, max: 120 } },
+            Control { key: "embers", label: "Embers", group: "Sparks", help: "Embers lifting off the far end.", kind: ControlKind::Count { min: 0, max: 60 } },
+            Control { key: "glow", label: "Glow strength", group: "Light", help: "Strength of the light along the cone.", kind: ControlKind::Num { min: 0.0, max: 2.5, step: 0.1 } },
+            Control { key: "palette", label: "Fire palette", group: "Colour", help: "Fire colours, dark to bright.", kind: ControlKind::Palette },
+        ],
         layers: &[Layer::Base, Layer::Front, Layer::Light],
         ..Meta::DEFAULT
     },
@@ -90,7 +107,7 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
     looped(
         t,
         D,
-        260,
+        o.num("puffs") as usize,
         s + 100.0,
         |r, _| {
             let e = r.range(-1.0, 1.0);
@@ -148,7 +165,7 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
         }
     }
     // licks curling off the edges of the cone
-    for i in 0..6 {
+    for i in 0..o.num("licks") as usize {
         let n = (s * 3.0 + i as f64) * 19.0;
         let side = if i % 2 != 0 { 1.0 } else { -1.0 };
         let d = 18.0 + (i >> 1) as f64 * 16.0 + nf(2.0, n, 0.0) * 4.0;
@@ -161,7 +178,7 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
     looped(
         t,
         D,
-        70,
+        o.num("streaks") as usize,
         s + 250.0,
         |r, _| {
             let e = r.range(-0.6, 0.6);
@@ -212,7 +229,7 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
     looped(
         t,
         D,
-        40,
+        o.num("sparks") as usize,
         s + 300.0,
         |r, _| {
             let d = r.range(4.0, 60.0);
@@ -231,7 +248,7 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
     looped(
         t,
         D,
-        18,
+        o.num("embers") as usize,
         s + 400.0,
         |r, _| {
             let x = r.range(50.0, 100.0);
@@ -252,12 +269,13 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
 
     // light: a flare at the lips, light all along the cone widening with it, a broad halo
     let k = roar(t);
-    p.glow(3.0, 0.0, 34.0 * k, glow, 0.75 * k);
-    p.glow(3.0, 0.0, 10.0, h[0], 0.55);
+    let gl = o.num("glow");
+    p.glow(3.0, 0.0, 34.0 * k, glow, 0.75 * gl * k);
+    p.glow(3.0, 0.0, 10.0, h[0], 0.55 * gl);
     let mut d = 10.0;
     while d < 126.0 {
-        p.glow(d, -d * 0.1, 10.0 + d * 0.2, glow, 0.32 * k * (1.0 - d / 150.0));
+        p.glow(d, -d * 0.1, 10.0 + d * 0.2, glow, 0.32 * gl * k * (1.0 - d / 150.0));
         d += 8.0;
     }
-    p.glow(64.0, -12.0, 96.0, glow, 0.16 * k);
+    p.glow(64.0, -12.0, 96.0, glow, 0.16 * gl * k);
 }

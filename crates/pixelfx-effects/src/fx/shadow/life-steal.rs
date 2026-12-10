@@ -14,14 +14,37 @@ pub static EFFECT: Effect = Effect {
         fps: 30.0,
         bg: "ground",
         actor: 2,
-        options: r##"{ "palette": ["#14040a", "#3a0a14", "#6a101c", "#a01824", "#d42a30", "#ff5a50", "#ff9a8a", "#ffe6de"], "dark": "#2a1040", "seed": 11 }"##,
+        options: r##"{ "palette": ["#14040a", "#3a0a14", "#6a101c", "#a01824", "#d42a30", "#ff5a50", "#ff9a8a", "#ffe6de"], "dark": "#2a1040", "orbs": 7, "orb_size": 1, "spread": 0.4, "burst": 1, "whip": 2600, "tail": 26, "drops": 14, "hit_sparks": 12, "arrive_sparks": 6, "flush": 0.45, "seed": 11 }"##,
         layers: &[Layer::Back, Layer::Base, Layer::Front, Layer::Light],
+        layers_fn: Some(layers),
+        controls: &[
+            Control { key: "orbs", label: "Blood orbs", group: "Orbs", help: "Orbs bled from the target.", kind: ControlKind::Count { min: 2, max: 12 } },
+            Control { key: "orb_size", label: "Orb size", group: "Orbs", help: "How big the orbs are.", kind: ControlKind::Num { min: 0.5, max: 2.0, step: 0.1 } },
+            Control { key: "spread", label: "Fan spread", group: "Orbs", help: "How widely the orbs fan out as they burst.", kind: ControlKind::Num { min: 0.1, max: 0.7, step: 0.02 } },
+            Control { key: "burst", label: "Burst speed", group: "Orbs", help: "How fast the orbs burst out.", kind: ControlKind::Num { min: 0.5, max: 1.5, step: 0.05 } },
+            Control { key: "whip", label: "Whip speed", group: "Orbs", help: "How hard the orbs whip home to the caster.", kind: ControlKind::Num { min: 1200.0, max: 4500.0, step: 100.0 } },
+            Control { key: "tail", label: "Tail length", group: "Orbs", help: "Length of the comet tails.", kind: ControlKind::Count { min: 10, max: 40 } },
+            Control { key: "drops", label: "Blood drops", group: "Wound", help: "Drops of blood thrown from the wound.", kind: ControlKind::Count { min: 0, max: 30 } },
+            Control { key: "hit_sparks", label: "Hit sparks", group: "Wound", help: "Sparks thrown from the wound.", kind: ControlKind::Count { min: 0, max: 30 } },
+            Control { key: "arrive_sparks", label: "Arrival sparks", group: "Caster", help: "Sparks as each orb lands on the caster.", kind: ControlKind::Count { min: 0, max: 14 } },
+            Control { key: "flush", label: "Caster flush", group: "Caster", help: "How strongly the caster flushes crimson.", kind: ControlKind::Num { min: 0.0, max: 0.9, step: 0.05 } },
+            Control { key: "palette", label: "Palette", group: "Colour", help: "Colours from dark to bright.", kind: ControlKind::Palette },
+        ],
         ..Meta::DEFAULT
     },
     create: Some(create),
     act: Some(act),
     ..Effect::EMPTY
 };
+
+// Back holds only the blood drops; with none it goes unused
+fn layers(o: &Opts) -> &'static [Layer] {
+    if o.num("drops") > 0.0 {
+        &[Layer::Back, Layer::Base, Layer::Front, Layer::Light]
+    } else {
+        &[Layer::Base, Layer::Front, Layer::Light]
+    }
+}
 
 pub fn act() -> Act {
     let grasp = pose! { ..READY, crouch: 3, lean: 3, fx: 17, fy: -28, bx: -6, by: -21, ffx: 10, fbx: -9 };
@@ -54,7 +77,6 @@ const TX: f64 = 104.0;
 const TY: f64 = -24.0;
 const HX: f64 = 1.0;
 const HY: f64 = -20.0;
-const N: usize = 7;
 
 struct Orb {
     x: f64,
@@ -101,12 +123,14 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
     let a = o.actor().cloned();
     let ps = Particles::new(ParticlesOpts { rng: Some(r.clone()), ground: Some(Box::new(|_| 0.0)), sparks: Some(vec![WHITE, c[7], c[6], c[5]]), ..Default::default() });
     let drops = Drops::new(None, 0.8);
+    let n = o.num("orbs") as usize;
+    let (spread, burst, osize) = (o.num("spread"), o.num("burst"), o.num("orb_size"));
     let mut orbs = Vec::new();
-    for i in 0..N {
-        let an = -PI / 2.0 + (i as f64 - (N as f64 - 1.0) / 2.0) * 0.4 + r.range(-0.12, 0.12);
-        let sp = r.range(100.0, 170.0);
+    for i in 0..n {
+        let an = -PI / 2.0 + (i as f64 - (n as f64 - 1.0) / 2.0) * spread + r.range(-0.12, 0.12);
+        let sp = r.range(100.0, 170.0) * burst;
         let home = 0.36 + i as f64 * 0.05 + r.range(0.0, 0.04);
-        let size = r.range(1.6, 2.4);
+        let size = r.range(1.6, 2.4) * osize;
         orbs.push(Orb { x: TX, y: TY, vx: js::cos(an) * sp + 10.0, vy: js::sin(an) * sp, home, trail: Vec::new(), done: false, at: 0.0, size });
     }
     Box::new(LifeSteal { c, r, a, ps, drops, stains: Vec::new(), lights: Vec::new(), orbs, t: 0.0, hit: false, flush: 0.0 })
@@ -119,16 +143,17 @@ impl LifeSteal {
 }
 
 impl Sim for LifeSteal {
-    fn update(&mut self, dt: f64, _o: &Opts) {
+    fn update(&mut self, dt: f64, o: &Opts) {
         self.t += dt;
         let t = self.t;
         let c = self.c.clone();
         let r = self.r.clone();
+        let (whip, tail) = (o.num("whip"), o.num("tail") as usize);
         if !self.hit {
             self.hit = true;
             self.light(TX, TY, 54.0, c[5], 1.0, 0.35);
             self.light(TX, TY, 18.0, WHITE, 1.0, 0.08);
-            for _ in 0..14 {
+            for _ in 0..o.num("drops") as usize {
                 let x = TX + r.range(-3.0, 3.0);
                 let y = TY + r.range(-3.0, 3.0);
                 let vx = r.range(-40.0, 90.0);
@@ -136,7 +161,7 @@ impl Sim for LifeSteal {
                 let s = if r.chance(0.4) { 2.0 } else { 1.0 };
                 self.drops.add(x, y, vx, vy, s);
             }
-            for _ in 0..12 {
+            for _ in 0..o.num("hit_sparks") as usize {
                 let a = r.range(0.0, TAU);
                 let sp = r.range(80.0, 170.0);
                 let life = r.range(0.15, 0.35);
@@ -159,7 +184,7 @@ impl Sim for LifeSteal {
                 let dy = HY - b.y;
                 let d = js::hypot(dx, dy);
                 let d = if d != 0.0 && !d.is_nan() { d } else { 1.0 };
-                let pull = 2600.0 * js::min(1.0, (t - b.home) * 3.0);
+                let pull = whip * js::min(1.0, (t - b.home) * 3.0);
                 b.vx += (dx / d) * pull * dt;
                 b.vy += (dy / d) * pull * dt;
                 b.vx -= b.vx * 2.2 * dt;
@@ -169,7 +194,7 @@ impl Sim for LifeSteal {
                     b.at = t;
                     self.flush = js::min(1.5, self.flush + 0.45);
                     self.light(HX, HY, 30.0, c[5], 0.8, 0.25);
-                    for _ in 0..6 {
+                    for _ in 0..o.num("arrive_sparks") as usize {
                         let a = r.range(0.0, TAU);
                         let sp = r.range(40.0, 100.0);
                         let life = r.range(0.12, 0.3);
@@ -189,7 +214,7 @@ impl Sim for LifeSteal {
             b.x += b.vx * dt;
             b.y += b.vy * dt;
             b.trail.insert(0, [b.x, b.y]);
-            if b.trail.len() > 26 {
+            if b.trail.len() > tail {
                 b.trail.pop();
             }
         }
@@ -226,8 +251,9 @@ impl Sim for LifeSteal {
         }
     }
 
-    fn draw(&mut self, p: &mut Painter, _t: f64, _o: &Opts) {
+    fn draw(&mut self, p: &mut Painter, _t: f64, o: &Opts) {
         let (c, t) = (&self.c, self.t);
+        let (tail, flush_k) = (o.num("tail"), o.num("flush"));
         // the caster flushes crimson as the orbs land
         let fk = js::min(1.0, self.flush) * (1.0 - smooth(1.5, 2.05, t));
         if let Some(a) = &self.a {
@@ -241,7 +267,7 @@ impl Sim for LifeSteal {
                             continue;
                         }
                         let l = luma(c0);
-                        p.blend(a.x + mx as f64, a.y + my as f64, if l > 0.6 { c[6] } else if l > 0.4 { c[5] } else if l > 0.2 { c[4] } else { c[3] }, 0.45 * fk);
+                        p.blend(a.x + mx as f64, a.y + my as f64, if l > 0.6 { c[6] } else if l > 0.4 { c[5] } else if l > 0.2 { c[4] } else { c[3] }, flush_k * fk);
                     }
                 }
                 if fk > 0.12 {
@@ -269,7 +295,7 @@ impl Sim for LifeSteal {
             let mut i = n - 1.0;
             while i >= 1.0 {
                 let iu = i as usize;
-                let u = i / 25.0;
+                let u = i / (tail - 1.0);
                 let [x0, y0] = b.trail[iu - 1];
                 let [x1, y1] = b.trail[iu];
                 p.line(x1, y1, x0, y0, if u < 0.15 { c[7] } else if u < 0.35 { c[6] } else if u < 0.6 { c[5] } else if u < 0.8 { c[4] } else { c[2] }, 1.0);

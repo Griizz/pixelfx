@@ -18,7 +18,19 @@ pub static EFFECT: Effect = Effect {
         fps: 30.0,
         bg: "ground",
         actor: 2,
-        options: r##"{ "seed": 1 }"##,
+        options: r##"{
+            "circle_palette": ["#140a26", "#2b1252", "#481c88", "#6b2cc0", "#9a48ec", "#c684ff", "#ecc8ff", "#ffffff"],
+            "meteor_palette": ["#4a1712", "#8a1f17", "#c9281f", "#f2561d", "#ff8a2a", "#ffc23d", "#ffe26b", "#fff3a6", "#ffffff"],
+            "meteor_stone": "#4a3f69",
+            "meteor_rock": ["#120e16", "#2a2230", "#463a4a", "#6a5a66"],
+            "seed": 1
+        }"##,
+        controls: &[
+            Control { key: "circle_palette", label: "Circle colours", group: "Circle", help: "Ramp for the magic circle drawn round him.", kind: ControlKind::Palette },
+            Control { key: "meteor_palette", label: "Flame colours", group: "Meteor", help: "Ramp for the fire wrapped round the falling rock and the blast.", kind: ControlKind::Palette },
+            Control { key: "meteor_rock", label: "Rock colours", group: "Meteor", help: "Ramp for the rock itself.", kind: ControlKind::Palette },
+            Control { key: "meteor_stone", label: "Debris colour", group: "Meteor", help: "Base colour of the dust and rubble.", kind: ControlKind::Color },
+        ],
         layers: &[Layer::Back, Layer::Base, Layer::Front, Layer::Light],
         ..Meta::DEFAULT
     },
@@ -57,10 +69,16 @@ pub fn act() -> Act {
 }
 
 pub fn create(o: &Opts) -> Box<dyn Sim> {
+    let get = |k: &str| o.get(k).expect("option").clone();
     chain(
         vec![
-            Cue::new(&circle::EFFECT).t(0.0),
-            Cue::new(&meteor::EFFECT).t(HIT - 0.62).x(TX),
+            Cue::new(&circle::EFFECT).t(0.0).opt("palette", get("circle_palette")),
+            Cue::new(&meteor::EFFECT)
+                .t(HIT - 0.62)
+                .x(TX)
+                .opt("palette", get("meteor_palette"))
+                .opt("rock", get("meteor_rock"))
+                .opt("stone", get("meteor_stone")),
         ],
         o,
     )

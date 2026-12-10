@@ -19,8 +19,32 @@ pub static EFFECT: Effect = Effect {
         options: r##"{
             "palette": ["#1b1630", "#3a2f63", "#6150a3", "#9480d8", "#c7b8f5", "#efe9ff", "#ffffff"],
             "sparks": ["#ffffff", "#efe9ff", "#c7b8f5", "#9480d8"],
+            "cut_size": 1,
+            "cut_thick": 1,
+            "big_r": 30,
+            "big_w": 11,
+            "cut_sparks": 3,
+            "shavings": 4,
+            "big_sparks": 12,
+            "big_shavings": 14,
+            "stars": 5,
+            "glow": 1,
             "seed": 12
         }"##,
+        controls: &[
+            Control { key: "cut_size", label: "Quick-cut size", group: "Quick cuts", help: "How large the six small crescents are.", kind: ControlKind::Num { min: 0.6, max: 1.4, step: 0.05 } },
+            Control { key: "cut_thick", label: "Quick-cut thickness", group: "Quick cuts", help: "How thick the small crescents are.", kind: ControlKind::Num { min: 0.6, max: 1.5, step: 0.05 } },
+            Control { key: "cut_sparks", label: "Quick-cut sparks", group: "Quick cuts", help: "Sparks flicked off each small cut.", kind: ControlKind::Count { min: 1, max: 8 } },
+            Control { key: "shavings", label: "Quick-cut shavings", group: "Quick cuts", help: "Shavings flung off each small cut.", kind: ControlKind::Count { min: 0, max: 10 } },
+            Control { key: "big_r", label: "Finisher radius", group: "Finisher", help: "How wide the final cut's curve is, in pixels.", kind: ControlKind::Num { min: 20.0, max: 36.0, step: 1.0 } },
+            Control { key: "big_w", label: "Finisher thickness", group: "Finisher", help: "How thick the final crescent is.", kind: ControlKind::Num { min: 6.0, max: 16.0, step: 0.5 } },
+            Control { key: "big_sparks", label: "Finisher sparks", group: "Finisher", help: "Sparks bursting off the final cut.", kind: ControlKind::Count { min: 1, max: 24 } },
+            Control { key: "big_shavings", label: "Finisher shavings", group: "Finisher", help: "Shavings flung off the final cut.", kind: ControlKind::Count { min: 0, max: 28 } },
+            Control { key: "stars", label: "Finisher stars", group: "Finisher", help: "Twinkles left hanging where the finisher lands.", kind: ControlKind::Count { min: 0, max: 10 } },
+            Control { key: "glow", label: "Edge glow", group: "Light", help: "Strength of the light riding each cut.", kind: ControlKind::Num { min: 0.0, max: 1.8, step: 0.05 } },
+            Control { key: "palette", label: "Blade colours", group: "Colour", help: "Ramp for the crescents, dark to light.", kind: ControlKind::Palette },
+            Control { key: "sparks", label: "Spark colours", group: "Colour", help: "Colours of the flung sparks.", kind: ControlKind::Palette },
+        ],
         layers: &[Layer::Base, Layer::Front, Layer::Light],
         ..Meta::DEFAULT
     },
@@ -83,6 +107,16 @@ struct SliverDef {
     arc: f64,
 }
 
+#[derive(Clone, Copy)]
+struct Knobs {
+    cut_sparks: usize,
+    shavings: usize,
+    big_sparks: usize,
+    big_shavings: usize,
+    stars: usize,
+    glow: f64,
+}
+
 struct DaggerFlurry {
     c: Vec<u32>,
     rg: Rng,
@@ -93,27 +127,29 @@ struct DaggerFlurry {
     done: Vec<bool>,
     slivers: Vec<SliverDef>,
     t: f64,
+    k: Knobs,
 }
 
 pub fn create(o: &Opts) -> Box<dyn Sim> {
     let c = fit(&o.ramp("palette"), 7);
     let rg = Rng::new(o.num("seed"));
     let ps = Particles::new(ParticlesOpts { rng: Some(rg.clone()), ground: Some(Box::new(|_| 0.0)), sparks: Some(o.ramp("sparks")), ..Default::default() });
+    let (cut_size, cut_thick) = (o.num("cut_size"), o.num("cut_thick"));
     let mut all: Vec<Swing> = CUTS
         .iter()
         .enumerate()
         .map(|(i, &[x, y, rot, dir])| {
-            let r = rg.range(12.0, 15.0);
+            let r = rg.range(12.0, 15.0) * cut_size;
             let sy = rg.range(0.55, 0.75);
             let a0 = rg.range(-2.8, -2.2);
             let span = rg.range(2.3, 2.8);
-            let w = rg.range(5.2, 6.4);
+            let w = rg.range(5.2, 6.4) * cut_thick;
             Swing { cx: x, cy: y, r, sy, rot, a0, dir, span, w, t0: i as f64 * EVERY, sweep: 0.035, hold: 0.03, trail: 0.13, ramp: c.clone(), ..Swing::DEFAULT }
         })
         .collect();
     // the finisher: one wide flat cut right across the front, left to right
     let big_t0 = all.len() as f64 * EVERY + 0.04;
-    all.push(Swing { cx: 24.0, cy: -26.0, r: 30.0, sy: 0.36, k: 0.24, rot: 0.12, a0: 3.0, dir: -1.0, span: 2.85, w: 11.0, t0: big_t0, sweep: 0.055, hold: 0.06, trail: 0.24, ramp: c.clone(), ..Swing::DEFAULT });
+    all.push(Swing { cx: 24.0, cy: -26.0, r: o.num("big_r"), sy: 0.36, k: 0.24, rot: 0.12, a0: 3.0, dir: -1.0, span: 2.85, w: o.num("big_w"), t0: big_t0, sweep: 0.055, hold: 0.06, trail: 0.24, ramp: c.clone(), ..Swing::DEFAULT });
     let ends: Vec<Travel> = all.iter().map(slash_end).collect();
     let done = vec![false; all.len()];
     let slivers = [-2.6, -1.5, -0.4, 0.7]
@@ -126,13 +162,21 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
             SliverDef { a, r, v, arc }
         })
         .collect();
-    Box::new(DaggerFlurry { c, rg, ps, lights: Lights::new(), all, ends, done, slivers, t: 0.0 })
+    let k = Knobs {
+        cut_sparks: o.num("cut_sparks") as usize,
+        shavings: o.num("shavings") as usize,
+        big_sparks: o.num("big_sparks") as usize,
+        big_shavings: o.num("big_shavings") as usize,
+        stars: o.num("stars") as usize,
+        glow: o.num("glow"),
+    };
+    Box::new(DaggerFlurry { c, rg, ps, lights: Lights::new(), all, ends, done, slivers, t: 0.0, k })
 }
 
 impl Sim for DaggerFlurry {
     fn update(&mut self, dt: f64, _o: &Opts) {
         self.t += dt;
-        let (rg, c, t) = (&self.rg, &self.c, self.t);
+        let (rg, c, t, k) = (&self.rg, &self.c, self.t, self.k);
         let nb = self.all.len() - 1;
         for i in 0..self.all.len() {
             let s = &self.all[i];
@@ -146,15 +190,15 @@ impl Sim for DaggerFlurry {
             if last {
                 self.lights.add(e.x, e.y, 16.0, WHITE, 0.7, 0.08);
             }
-            for _ in 0..(if last { 12 } else { 3 }) {
+            for _ in 0..(if last { k.big_sparks } else { k.cut_sparks }) {
                 let a = js::atan2(e.dy, e.dx) + rg.range(-0.5, 0.5);
                 let sp = rg.range(100.0, if last { 340.0 } else { 220.0 });
                 let life = rg.range(0.1, if last { 0.35 } else { 0.22 });
                 self.ps.spawn(P::SPARK, e.x, e.y, js::cos(a) * sp, js::sin(a) * sp, life, WHITE, 1.0, 0.0, 0);
             }
-            shavings(&mut self.ps, rg, s, if last { 14 } else { 4 }, &[c[4], c[5]], 0.3);
+            shavings(&mut self.ps, rg, s, if last { k.big_shavings } else { k.shavings }, &[c[4], c[5]], 0.3);
             if last {
-                for _ in 0..5 {
+                for _ in 0..k.stars {
                     let x = s.cx + rg.range(-22.0, 22.0);
                     let y = s.cy + rg.range(-14.0, 14.0);
                     let life = rg.range(0.2, 0.45);
@@ -169,7 +213,7 @@ impl Sim for DaggerFlurry {
         self.lights.update(dt);
     }
     fn draw(&mut self, p: &mut Painter, _t: f64, _o: &Opts) {
-        let (c, t) = (&self.c, self.t);
+        let (c, t, k) = (&self.c, self.t, self.k);
         let nb = self.all.len() - 1;
         for s in &self.all {
             slash(p, s, t, 0.0);
@@ -188,7 +232,7 @@ impl Sim for DaggerFlurry {
                 let mut sc = s.clone();
                 sc.span = s.span * ease::out_expo(clamp01(u / s.sweep));
                 let h = slash_end(&sc);
-                p.glow(h.x, h.y, if last { 40.0 } else { 22.0 }, c[3], (if last { 0.5 } else { 0.35 }) * (1.0 - u / (s.sweep + 0.1)));
+                p.glow(h.x, h.y, if last { 40.0 } else { 22.0 }, c[3], (if last { 0.5 } else { 0.35 }) * k.glow * (1.0 - u / (s.sweep + 0.1)));
             }
         }
         // the finisher throws slivers off its end

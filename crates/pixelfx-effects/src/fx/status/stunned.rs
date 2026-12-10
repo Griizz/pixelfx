@@ -23,8 +23,27 @@ pub static EFFECT: Effect = Effect {
             "palette": ["#3a1e0c", "#8a4a12", "#d88a1c", "#f5c030", "#ffe36e", "#fff6c8", "#ffffff"],
             "birds": ["#1a1422", "#6a7fae", "#b8c8e8", "#f4f8ff"],
             "beak": "#ffae35",
+            "items": 5,
+            "orbits": 2,
+            "ring_w": 0.62,
+            "ring_tilt": 4.5,
+            "star_size": 4,
+            "trail": 12,
+            "twinkles": 14,
             "seed": 2
         }"##,
+        controls: &[
+            Control { key: "items", label: "Stars and birds", group: "Ring", help: "Stars and birds on the ring; they alternate, stars first.", kind: ControlKind::Count { min: 2, max: 7 } },
+            Control { key: "orbits", label: "Orbits per loop", group: "Ring", help: "How many times they circle the head per cycle.", kind: ControlKind::Count { min: 1, max: 4 } },
+            Control { key: "ring_w", label: "Ring width", group: "Ring", help: "Width of the ring relative to the head.", kind: ControlKind::Num { min: 0.4, max: 0.9, step: 0.02 } },
+            Control { key: "ring_tilt", label: "Ring tilt", group: "Ring", help: "How steeply the ring tilts toward the viewer, in pixels.", kind: ControlKind::Num { min: 2.0, max: 8.0, step: 0.5 } },
+            Control { key: "star_size", label: "Star size", group: "Stars", help: "Size of the stars.", kind: ControlKind::Num { min: 3.0, max: 5.0, step: 0.2 } },
+            Control { key: "trail", label: "Glitter trail", group: "Stars", help: "Length of the glitter trail behind each star.", kind: ControlKind::Count { min: 0, max: 12 } },
+            Control { key: "twinkles", label: "Twinkles", group: "Stars", help: "Twinkles popping round the ring.", kind: ControlKind::Count { min: 0, max: 28 } },
+            Control { key: "palette", label: "Star colours", group: "Colour", help: "Gold ramp, dark to light.", kind: ControlKind::Palette },
+            Control { key: "birds", label: "Bird colours", group: "Colour", help: "Bird ramp, dark to light.", kind: ControlKind::Palette },
+            Control { key: "beak", label: "Beak colour", group: "Colour", help: "Colour of the beaks.", kind: ControlKind::Color },
+        ],
         layers: &[Layer::Back, Layer::Base, Layer::Light],
         ..Meta::DEFAULT
     },
@@ -49,8 +68,6 @@ pub fn act() -> Act {
     }
 }
 
-const TURNS: f64 = 2.0;
-const N: usize = 5;
 const STAR7: &[&str] = &["...#...", "..###..", "#######", ".#####.", "..###..", ".##.##.", ".#...#."];
 
 // a little bird facing right: body, head, eye, beak, tail, a wing that beats
@@ -94,13 +111,14 @@ struct Item {
 }
 
 // the ring round the head: stars at 0, 2, 4, birds between
-fn ring(t: f64, a: &Actor) -> Vec<Item> {
+fn ring(t: f64, a: &Actor, o: &Opts) -> Vec<Item> {
     let cy = a.y + 2.0;
-    let rx = a.w * 0.62;
-    let ry = 4.5;
-    (0..N)
+    let rx = a.w * o.num("ring_w");
+    let ry = o.num("ring_tilt");
+    let (n, turns) = (o.num("items") as usize, o.num("orbits"));
+    (0..n)
         .map(|i| {
-            let th = TAU * ((TURNS * t) / D + i as f64 / N as f64);
+            let th = TAU * ((turns * t) / D + i as f64 / n as f64);
             let s = js::sin(th);
             Item { i, th, x: js::cos(th) * rx, y: cy + s * ry, near: s >= 0.0, depth: 0.5 + 0.5 * s, bird: i % 2 == 1, rx, ry, cy }
         })
@@ -111,19 +129,20 @@ fn draw1(p: &mut Painter, t: f64, o: &Opts, far: bool) {
     let c = fit(&o.ramp("palette"), 7);
     let bd = fit(&o.ramp("birds"), 4);
     let a = o.actor().unwrap();
+    let (turns, trail, star_size) = (o.num("orbits"), o.num("trail") as i32, o.num("star_size"));
     let dim = |col: u32| if far { mix(col, bd[0], 0.3) } else { col };
-    for it in ring(t, a) {
+    for it in ring(t, a, o) {
         if it.near == far {
             continue;
         }
         // glitter left along the ring behind each star
         if !it.bird {
-            for k in 1..=12 {
+            for k in 1..=trail {
                 let kf = k as f64;
                 let th = it.th - kf * 0.085;
                 let x = js::cos(th) * it.rx;
                 let y = it.cy - 1.0 + js::sin(th) * it.ry;
-                if (js::sin(th) >= 0.0) == far || rand!(it.i, k, (((t / D) * TURNS + kf * 0.37) * 9.0).floor()) < 0.25 {
+                if (js::sin(th) >= 0.0) == far || rand!(it.i, k, (((t / D) * turns + kf * 0.37) * 9.0).floor()) < 0.25 {
                     continue;
                 }
                 p.dot(x, y, dim(if k < 4 { c[6] } else if k < 8 { c[5] } else { c[4] }), 1.1 - kf / 13.0);
@@ -143,7 +162,7 @@ fn draw1(p: &mut Painter, t: f64, o: &Opts, far: bool) {
             let spin = (t / D) * TAU * 3.0 + it.i as f64;
             let rr = [c[0], dim(c[3]), dim(c[4]), dim(c[5])];
             if it.depth > 0.55 {
-                icon(p, it.x, it.y - 1.0, 7.0, shaped(star_shape(0.44), 4.0 + 0.8 * it.depth, spin), &rr, 1.0, None);
+                icon(p, it.x, it.y - 1.0, 7.0, shaped(star_shape(0.44), star_size + 0.8 * it.depth, spin), &rr, 1.0, None);
             } else {
                 icon(p, it.x, it.y - 1.0, 5.0, bitmap(STAR7, 1.0, false), &rr, 1.0, None);
             }
@@ -168,7 +187,7 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
     let a = o.actor().unwrap();
     draw1(p, t, o, false);
     // little twinkles popping round the ring
-    cycle(t, D, 14, o.num("seed") + 3.0, |r: &Rng| r.range(0.25, 0.5), |age, life, r, _| {
+    cycle(t, D, o.num("twinkles") as usize, o.num("seed") + 3.0, |r: &Rng| r.range(0.25, 0.5), |age, life, r, _| {
         let th = r.range(0.0, TAU);
         let u = age / life;
         let x = js::cos(th) * a.w * r.range(0.45, 0.95);

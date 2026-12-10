@@ -20,8 +20,26 @@ pub static EFFECT: Effect = Effect {
             "root": ["#1b2a8a", "#3a62e0", "#7fb4ff"],
             "wax": ["#2e201e", "#5e4436", "#8e6e58", "#b8957a", "#d8b896", "#f0dcc0"],
             "brass": ["#2a1a10", "#6a4a1e", "#b4862e", "#e8c060", "#fff0b0"],
+            "height": 12,
+            "sway": 1.6,
+            "stretch": 0.6,
+            "glow": 1,
+            "smoke": 6,
+            "motes": 10,
             "seed": 2
         }"##,
+        controls: &[
+            Control { key: "height", label: "Flame height", group: "Flame", help: "How tall the calm flame stands.", kind: ControlKind::Num { min: 6.0, max: 20.0, step: 0.5 } },
+            Control { key: "stretch", label: "Stretch", group: "Flame", help: "How far the flame now and then stretches tall.", kind: ControlKind::Num { min: 0.0, max: 1.5, step: 0.05 } },
+            Control { key: "sway", label: "Sway", group: "Flame", help: "How far the flame leans from side to side.", kind: ControlKind::Num { min: 0.0, max: 4.0, step: 0.1 } },
+            Control { key: "smoke", label: "Smoke threads", group: "Smoke", help: "Threads of smoke now and then off the tip.", kind: ControlKind::Count { min: 0, max: 16 } },
+            Control { key: "motes", label: "Dust motes", group: "Light", help: "Motes drifting in the candlelight.", kind: ControlKind::Count { min: 0, max: 30 } },
+            Control { key: "glow", label: "Glow strength", group: "Light", help: "Strength of the halo and the pool of light.", kind: ControlKind::Num { min: 0.0, max: 2.0, step: 0.1 } },
+            Control { key: "palette", label: "Flame palette", group: "Colour", help: "Flame colours, dark to bright.", kind: ControlKind::Palette },
+            Control { key: "root", label: "Blue root", group: "Colour", help: "Colours of the blue root of the flame.", kind: ControlKind::Palette },
+            Control { key: "wax", label: "Wax palette", group: "Colour", help: "Colours of the wax, dark to bright.", kind: ControlKind::Palette },
+            Control { key: "brass", label: "Brass palette", group: "Colour", help: "Colours of the brass dish, dark to bright.", kind: ControlKind::Palette },
+        ],
         layers: &[Layer::Base, Layer::Front, Layer::Light],
         ..Meta::DEFAULT
     },
@@ -133,16 +151,17 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
     // calm: everything moves slowly, the flame now and then stretches tall
     let nf = |rate: f64, seed: f64, off: f64| NL.at(t, rate * 0.35, seed, off);
     let fl = 0.86 + 0.08 * NL.at(t, 2.0, s + 1.0, 0.0) + 0.06 * NL.at(t, 7.0, s + 2.0, 0.0);
-    let stretch = js::max(0.0, NL.at(t, 0.75, s + 3.0, 0.0) - 0.3) * 0.6;
-    let hh = 12.0 * (1.0 + stretch) * (0.94 + 0.06 * fl);
-    let sway = NL.at(t, 0.5, s + 4.0, 0.0) * 1.6 + NL.at(t, 1.5, s + 5.0, 0.0) * 0.5;
+    let stretch = js::max(0.0, NL.at(t, 0.75, s + 3.0, 0.0) - 0.3) * o.num("stretch");
+    let hh = o.num("height") * (1.0 + stretch) * (0.94 + 0.06 * fl);
+    let sway = NL.at(t, 0.5, s + 4.0, 0.0) * o.num("sway") + NL.at(t, 1.5, s + 5.0, 0.0) * 0.5;
+    let gl = o.num("glow");
     let glow = mix(mix(h[3], h[4], 0.5), WHITE, 0.3);
     let cy = WICK - hh * 0.4;
 
     // a pool of warm light on the floor and the halo behind the flame
-    floor_light(p, 0.0, 1.0, 26.0, 5.0, glow, 0.3 * fl);
-    p.glow(sway * 0.3, cy, 38.0 * fl, glow, 0.42 * fl);
-    p.glow_ring(sway * 0.3, cy, 10.0, 4.0, h[2], 0.12 * fl);
+    floor_light(p, 0.0, 1.0, 26.0, 5.0, glow, 0.3 * gl * fl);
+    p.glow(sway * 0.3, cy, 38.0 * fl, glow, 0.42 * gl * fl);
+    p.glow_ring(sway * 0.3, cy, 10.0, 4.0, h[2], 0.12 * gl * fl);
     dish(p, &b, &h, fl);
     candle(p, &x, &h, fl);
     // the bead of wax: it swells at the rim, runs down the drip and sets into its bulb
@@ -176,7 +195,7 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
     looped(
         t,
         D,
-        6,
+        o.num("smoke") as usize,
         s + 300.0,
         |r, _| {
             let vx = r.range(-1.5, 1.5);
@@ -196,7 +215,7 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
     looped(
         t,
         D,
-        10,
+        o.num("motes") as usize,
         s + 400.0,
         |r, _| {
             let x = r.range(-20.0, 20.0);
@@ -220,5 +239,5 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
         },
     );
     // the hot core of the light
-    p.glow(sway * 0.5, WICK - hh * 0.3, 10.0, h[1], 0.35 * fl);
+    p.glow(sway * 0.5, WICK - hh * 0.3, 10.0, h[1], 0.35 * gl * fl);
 }

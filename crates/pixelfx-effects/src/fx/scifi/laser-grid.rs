@@ -1,6 +1,7 @@
 // The beam's build (the ramp across it, a hot core, light along it) is adapted from Sprite Fusion's open-source
 // energy beam (https://www.spritefusion.com/pixel-art-vfx/energy), MIT License, Copyright (c) 2026 Hugo Duprez.
 use super::lib_::{Ghosts, GhostsOpts};
+use pixelfx::core::fx::Step;
 use pixelfx::core::js;
 use pixelfx::core::*;
 use std::sync::Arc;
@@ -21,9 +22,28 @@ pub static EFFECT: Effect = Effect {
         options: r##"{
             "palette": ["#1a0408", "#4a0a12", "#8a1020", "#d01c2a", "#ff4a4a", "#ff9a90", "#ffe4e0", "#ffffff"],
             "metal": ["#0e0d14", "#1e1c27", "#312e3e", "#4b4759", "#6f6a82", "#9d98b0"],
+            "slides": 3,
+            "swing": 1,
+            "reach": 34,
+            "trail": 14,
+            "sparks": 36,
+            "dust": 90,
+            "glow": 1,
             "seed": 31
         }"##,
         layers: &[Layer::Back, Layer::Base, Layer::Front, Layer::Light],
+        steps: &[("swing", Step::Num(0.05)), ("glow", Step::Num(0.05))],
+        controls: &[
+            Control { key: "slides", label: "Sliding beams", group: "Beams", help: "Beams sliding up and down between the posts.", kind: ControlKind::Count { min: 0, max: 3 } },
+            Control { key: "swing", label: "Beam swing", group: "Beams", help: "How far the sliding beams swing.", kind: ControlKind::Num { min: 0.3, max: 1.6, step: 0.05 } },
+            Control { key: "glow", label: "Beam glow", group: "Beams", help: "Strength of the haze light along the beams.", kind: ControlKind::Num { min: 0.0, max: 2.0, step: 0.05 } },
+            Control { key: "reach", label: "Sweeper reach", group: "Sweepers", help: "How far the floor sweepers run to and fro.", kind: ControlKind::Num { min: 10.0, max: 44.0, step: 1.0 } },
+            Control { key: "trail", label: "Scorch trail", group: "Sweepers", help: "Length of the cooling scorch the sweepers leave.", kind: ControlKind::Count { min: 3, max: 28 } },
+            Control { key: "sparks", label: "Floor sparks", group: "Sweepers", help: "Sparks and smoke kicked up where the sweepers burn.", kind: ControlKind::Count { min: 0, max: 100 } },
+            Control { key: "dust", label: "Dust motes", group: "Haze", help: "Dust that only shows where a beam catches it.", kind: ControlKind::Count { min: 0, max: 200 } },
+            Control { key: "palette", label: "Beam colours", group: "Colour", help: "Ramp of the laser light.", kind: ControlKind::Palette },
+            Control { key: "metal", label: "Post steel", group: "Colour", help: "Ramp of the steel posts.", kind: ControlKind::Palette },
+        ],
         ..Meta::DEFAULT
     },
     draw: Some(draw),
@@ -36,25 +56,35 @@ const IN: f64 = PX - 4.0; // posts at ±PX, TOP high; beams leave their inner fa
 // the sliding beams: [middle height, swing, sweeps a loop, phase]
 const SLIDE: [[f64; 4]; 3] = [[-14.0, 8.0, 1.0, 0.0], [-31.0, 12.0, 2.0, 1.3], [-48.0, 9.0, 1.0, 3.6]];
 
-// the sweepers: from each post's head down to a spot on the floor that runs to and fro
-fn sweep_x(t: f64, s: f64) -> f64 {
-    s * (34.0 - 68.0 * (0.5 - 0.5 * js::cos(TAU * (t / D) + if s > 0.0 { 0.0 } else { 1.9 })))
+// the knobs: sliding beams, their swing, how far the sweepers run, the beams' glow
+struct K {
+    slides: usize,
+    swing: f64,
+    reach: f64,
+    glow: f64,
 }
-fn slide_y(t: f64, b: &[f64; 4]) -> f64 {
+fn knobs(o: &Opts) -> K {
+    K { slides: o.num("slides") as usize, swing: o.num("swing"), reach: o.num("reach"), glow: o.num("glow") }
+}
+// the sweepers: from each post's head down to a spot on the floor that runs to and fro
+fn sweep_x(t: f64, s: f64, reach: f64) -> f64 {
+    s * (reach - 2.0 * reach * (0.5 - 0.5 * js::cos(TAU * (t / D) + if s > 0.0 { 0.0 } else { 1.9 })))
+}
+fn slide_y(t: f64, b: &[f64; 4], swing: f64) -> f64 {
     let [y, a, n, f] = *b;
-    y + a * js::sin(TAU * n * (t / D) + f)
+    y + a * swing * js::sin(TAU * n * (t / D) + f)
 }
 
-fn beams(t: f64) -> Vec<[f64; 4]> {
-    let mut out: Vec<[f64; 4]> = SLIDE.iter().map(|b| [-IN, slide_y(t, b), IN, slide_y(t, b)]).collect();
+fn beams(t: f64, k: &K) -> Vec<[f64; 4]> {
+    let mut out: Vec<[f64; 4]> = SLIDE.iter().take(k.slides).map(|b| [-IN, slide_y(t, b, k.swing), IN, slide_y(t, b, k.swing)]).collect();
     for s in [-1.0, 1.0] {
-        out.push([s * IN, TOP + 6.0, sweep_x(t, s), 0.0]);
+        out.push([s * IN, TOP + 6.0, sweep_x(t, s, k.reach), 0.0]);
     }
     out
 }
 
 // a laser: a white-hot core, a red body either side, a dithered fringe, haze lighting up along it
-fn laser(p: &mut Painter, b: &[f64; 4], c: &[u32], t: f64, seed: f64) {
+fn laser(p: &mut Painter, b: &[f64; 4], c: &[u32], t: f64, seed: f64, gl: f64) {
     let [x0, y0, x1, y1] = *b;
     let steep = (y1 - y0).abs() > (x1 - x0).abs();
     let ox = if steep { 1.0 } else { 0.0 };
@@ -70,7 +100,7 @@ fn laser(p: &mut Painter, b: &[f64; 4], c: &[u32], t: f64, seed: f64) {
         let x = lerp(x0, x1, d / l);
         let y = lerp(y0, y1, d / l);
         let h = 0.5 + 0.5 * tile_fbm(x / 14.0 + (t / D) * 4.0, y / 10.0, 4.0, 0.0, seed, 3.0);
-        p.glow(x, y, 6.0 + 4.0 * h, c[3], 0.14 + 0.3 * h * h);
+        p.glow(x, y, 6.0 + 4.0 * h, c[3], (0.14 + 0.3 * h * h) * gl);
         d += 5.0;
     }
 }
@@ -102,9 +132,9 @@ fn near(b: &[f64; 4], x: f64, y: f64) -> f64 {
 }
 
 // a steel post: a lit edge, a shaded side, a groove the emitters ride in, red light where the beams meet it
-fn post(p: &mut Painter, s: f64, h: &[u32], c: &[u32], t: f64) {
+fn post(p: &mut Painter, s: f64, h: &[u32], c: &[u32], t: f64, k: &K) {
     let x0 = s * PX - 4.0;
-    let bs: Vec<f64> = SLIDE.iter().map(|b| slide_y(t, b)).collect();
+    let bs: Vec<f64> = SLIDE.iter().take(k.slides).map(|b| slide_y(t, b, k.swing)).collect();
     let mut y = TOP + 4.0;
     while y < 0.0 {
         let glint = js::max_n(&bs.iter().map(|&by| js::exp(-js::pow((y - by) / 2.5, 2.0))).collect::<Vec<f64>>());
@@ -188,14 +218,15 @@ fn post(p: &mut Painter, s: f64, h: &[u32], c: &[u32], t: f64) {
 }
 
 // the sweepers kick up sparks and wisps of smoke where they burn the floor (JS caches them per seed and palette)
-fn ghosts(o: &Opts, c: &[u32]) -> Ghosts {
+fn ghosts(o: &Opts, c: &[u32], k: &K) -> Ghosts {
     let rn = Rng::new(o.num("seed"));
     let mut g = Ghosts::new(D, GhostsOpts { ground: Some(Arc::new(|_| 0.0)), sparks: Some(vec![WHITE, c[6], c[4], c[3]]), box_: Some([-62.0, -80.0, 62.0, 7.0]), ..Default::default() });
-    for i in 0..36 {
-        let tb = (i as f64 / 36.0) * D + rn.range(0.0, 0.05);
+    let n = o.num("sparks");
+    for i in 0..n as usize {
+        let tb = (i as f64 / n) * D + rn.range(0.0, 0.05);
         let s = if i % 2 != 0 { 1.0 } else { -1.0 };
-        let x = sweep_x(tb, s);
-        let sg = js::sign(sweep_x(tb + 0.02, s) - x);
+        let x = sweep_x(tb, s, k.reach);
+        let sg = js::sign(sweep_x(tb + 0.02, s, k.reach) - x);
         let dir = if sg == 0.0 || sg.is_nan() { 1.0 } else { sg };
         let a = -PI / 2.0 - dir * rn.range(0.2, 1.1);
         let vx = js::cos(a) * rn.range(50.0, 140.0);
@@ -216,15 +247,16 @@ fn ghosts(o: &Opts, c: &[u32]) -> Ghosts {
 pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
     let c = fit(&o.ramp("palette"), 8);
     let h = fit(&o.ramp("metal"), 6);
-    let bs = beams(t);
+    let kn = knobs(o);
+    let bs = beams(t, &kn);
     let s0 = o.num("seed");
     p.on(Layer::Back);
     // the floor where the sweepers have just been: a scorch that cools from white to deep red
     for s in [-1.0, 1.0] {
-        for k in 0..14 {
+        for k in 0..o.num("trail") as usize {
             let kf = k as f64;
             let ago = kf * 0.025;
-            let x = sweep_x(t - ago, s);
+            let x = sweep_x(t - ago, s, kn.reach);
             let col = if k < 2 {
                 WHITE
             } else if k < 5 {
@@ -234,7 +266,7 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
             } else {
                 c[3]
             };
-            p.dot(x, 0.0, col, 1.0 - kf / 14.0);
+            p.dot(x, 0.0, col, 1.0 - kf / o.num("trail"));
             p.dot(x, 1.0, c[3], 0.6 - kf / 24.0);
         }
     }
@@ -270,13 +302,13 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
     }
     p.on(Layer::Base);
     for s in [-1.0, 1.0] {
-        post(p, s, &h, &c, t);
+        post(p, s, &h, &c, t, &kn);
     }
     for b in &bs {
-        laser(p, b, &c, t, s0);
+        laser(p, b, &c, t, s0, kn.glow);
     }
     // dust and haze motes, invisible until a beam catches them
-    for i in 0..90 {
+    for i in 0..o.num("dust") as usize {
         let fi = i as f64;
         let x = (rand!(s0, fi) * 2.0 - 1.0) * (IN - 3.0) + 4.0 * js::sin(TAU * (t / D) + fi);
         let y = -2.0 - rand!(s0, fi, 1) * 62.0 + 3.0 * js::sin(TAU * 2.0 * (t / D) + fi * 1.7);
@@ -300,13 +332,13 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
     p.on(Layer::Back);
     // the sweepers' hot spots on the floor
     for s in [-1.0, 1.0] {
-        let x = sweep_x(t, s);
+        let x = sweep_x(t, s, kn.reach);
         p.px(x, -1.0, WHITE);
         p.px(x - 1.0, 0.0, c[6]);
         p.px(x + 1.0, 0.0, c[6]);
-        p.glow(x, -1.0, 10.0, c[4], 0.55);
-        p.glow(x, -1.0, 4.0, WHITE, 0.35);
+        p.glow(x, -1.0, 10.0, c[4], 0.55 * kn.glow);
+        p.glow(x, -1.0, 4.0, WHITE, 0.35 * kn.glow);
     }
     p.on(Layer::Base);
-    ghosts(o, &c).at(t).draw(p, None);
+    ghosts(o, &c, &kn).at(t).draw(p, None);
 }

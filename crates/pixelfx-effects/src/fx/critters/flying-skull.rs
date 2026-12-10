@@ -21,8 +21,26 @@ pub static EFFECT: Effect = Effect {
             "bone": ["#1a1114", "#3e2b2a", "#6b5144", "#9e8467", "#cdb892", "#efe2bf", "#fffaea"],
             "hover": 40,
             "floor": true,
+            "puffs": 40,
+            "licks": 18,
+            "embers": 24,
+            "smoke": 15,
+            "breath": 9,
+            "glow": 1,
             "seed": 1
         }"##,
+        controls: &[
+            Control { key: "hover", label: "Hover height", group: "Skull", help: "How high the skull floats above the floor.", kind: ControlKind::Num { min: 24.0, max: 60.0, step: 1.0 } },
+            Control { key: "floor", label: "Floor shadow", group: "Skull", help: "Draw its shadow and the lit floor below.", kind: ControlKind::Flag },
+            Control { key: "puffs", label: "Flame puffs", group: "Fire", help: "Bright puffs shed off the flame tips.", kind: ControlKind::Count { min: 0, max: 100 } },
+            Control { key: "licks", label: "Flame licks", group: "Fire", help: "Little blobs of flame breaking away.", kind: ControlKind::Count { min: 0, max: 40 } },
+            Control { key: "breath", label: "Fire breath", group: "Fire", help: "Puffs of flame breathed out when the jaw gapes.", kind: ControlKind::Count { min: 0, max: 20 } },
+            Control { key: "smoke", label: "Smoke puffs", group: "Smoke", help: "Smoke rising off the fire.", kind: ControlKind::Count { min: 0, max: 40 } },
+            Control { key: "embers", label: "Embers", group: "Sparks", help: "Embers wandering up and cooling.", kind: ControlKind::Count { min: 0, max: 60 } },
+            Control { key: "glow", label: "Glow strength", group: "Light", help: "Strength of the warm light it throws.", kind: ControlKind::Num { min: 0.0, max: 2.5, step: 0.1 } },
+            Control { key: "palette", label: "Fire palette", group: "Colour", help: "Fire colours, dark to bright.", kind: ControlKind::Palette },
+            Control { key: "bone", label: "Bone palette", group: "Colour", help: "Bone colours, dark to bright.", kind: ControlKind::Palette },
+        ],
         layers: &[Layer::Back, Layer::Base, Layer::Front, Layer::Light],
         layers_fn: Some(layers),
         ..Meta::DEFAULT
@@ -329,7 +347,7 @@ pub fn draw(p: &mut Painter, time: f64, o: &Opts) {
     if open > 0.0 {
         p.glow(x, y + 8.0 + open * 0.5, 4.0 + open * 2.0, f[5], 0.25 * open);
     }
-    for i in 0..9 {
+    for i in 0..o.num("breath") as usize {
         let r = rng!(seed, i, 21);
         let born = 1.98 + i as f64 * 0.03;
         let age = wrap(t - born, D);
@@ -357,9 +375,10 @@ pub fn draw(p: &mut Painter, time: f64, o: &Opts) {
     particles(p, t, o, &heat, &f, false);
     // light: a big warm pool, a hot core over the crown, the eyes
     let br = 0.92 + 0.08 * js::sin((t / D) * TAU * 2.0);
-    p.glow(x + lean * 4.0, y - 20.0, 74.0 * br * (0.9 + 0.1 * k), mix(f[4], f[5], 0.5), 0.48 * k);
-    p.glow(x, y - 21.0, 24.0, f[6], 0.3 * k);
-    p.glow(x, y - 15.0, 9.0, f[8], 0.16 * k);
+    let gl = o.num("glow");
+    p.glow(x + lean * 4.0, y - 20.0, 74.0 * br * (0.9 + 0.1 * k), mix(f[4], f[5], 0.5), 0.48 * gl * k);
+    p.glow(x, y - 21.0, 24.0, f[6], 0.3 * gl * k);
+    p.glow(x, y - 15.0, 9.0, f[8], 0.16 * gl * k);
 }
 
 // flame puffs off the tongue tips that cool into smoke, licks of flame breaking away, embers wandering up
@@ -371,7 +390,7 @@ fn particles(p: &mut Painter, t: f64, o: &Opts, heat: &[u32], f: &[u32], back: b
     sw.ps.sparks = vec![f[7], f[6], f[4], f[2]];
     if back {
         // smoke from the tips, born where the skull was
-        cycle(t, D, 15, seed * 7.0 + 1.0, |r: &Rng| r.range(1.7, 2.5), |age, l, r, _| {
+        cycle(t, D, o.num("smoke") as usize, seed * 7.0 + 1.0, |r: &Rng| r.range(1.7, 2.5), |age, l, r, _| {
             let s0 = at(wrap(t - age, D), hover);
             let x0 = s0.x + r.range(-6.0, 6.0);
             let y0 = s0.y - 22.0 - r.range(0.0, 8.0);
@@ -386,7 +405,7 @@ fn particles(p: &mut Painter, t: f64, o: &Opts, heat: &[u32], f: &[u32], back: b
         return;
     }
     // flame puffs: bright, fast, cooling down the ramp as they rise
-    cycle(t, D, 40, seed * 7.0 + 2.0, |r: &Rng| r.range(0.18, 0.36), |age, l, r, _| {
+    cycle(t, D, o.num("puffs") as usize, seed * 7.0 + 2.0, |r: &Rng| r.range(0.18, 0.36), |age, l, r, _| {
         let s0 = at(wrap(t - age, D), hover);
         let side = r.chance(0.3);
         let a = if side { r.sign() * r.range(0.9, 1.45) } else { r.range(-0.8, 0.8) };
@@ -401,7 +420,7 @@ fn particles(p: &mut Painter, t: f64, o: &Opts, heat: &[u32], f: &[u32], back: b
         fire_puff(p, xs, y, 1.0 - age / l, size, sd, heat);
     });
     // licks: little blobs of flame breaking off the tips
-    cycle(t, D, 18, seed * 7.0 + 3.0, 0.26, |age, l, r, _| {
+    cycle(t, D, o.num("licks") as usize, seed * 7.0 + 3.0, 0.26, |age, l, r, _| {
         let s0 = at(wrap(t - age, D), hover);
         let fx = r.range(-10.0, 10.0);
         let x0 = s0.x + fx;
@@ -416,7 +435,7 @@ fn particles(p: &mut Painter, t: f64, o: &Opts, heat: &[u32], f: &[u32], back: b
         }
     });
     // embers wander up and cool
-    cycle(t, D, 24, seed * 7.0 + 4.0, |r: &Rng| r.range(1.0, 2.4), |age, l, r, _| {
+    cycle(t, D, o.num("embers") as usize, seed * 7.0 + 4.0, |r: &Rng| r.range(1.0, 2.4), |age, l, r, _| {
         let s0 = at(wrap(t - age, D), hover);
         let x0 = s0.x + r.range(-11.0, 11.0);
         let y0 = s0.y - r.range(6.0, 24.0);
@@ -455,7 +474,7 @@ pub fn draw_back(p: &mut Painter, time: f64, o: &Opts) {
     shadow(p, s.x, 0.0, 9.0, 1.6, hex("#0d0a12"), 0.6);
     let mut x = -30.0;
     while x <= 30.0 {
-        p.glow(s.x + x, -1.0, 20.0, mix(f[4], f[5], 0.5), 0.15 * k * (1.0 - f64::abs(x) / 40.0));
+        p.glow(s.x + x, -1.0, 20.0, mix(f[4], f[5], 0.5), 0.15 * o.num("glow") * k * (1.0 - f64::abs(x) / 40.0));
         x += 6.0;
     }
 }

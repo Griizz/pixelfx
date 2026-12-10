@@ -23,8 +23,31 @@ pub static EFFECT: Effect = Effect {
             "palette": ["#4a1712", "#8a1f17", "#c9281f", "#f2561d", "#ff8a2a", "#ffc23d", "#ffe26b", "#fff3a6", "#ffffff"],
             "char": ["#120c0a", "#2a1a14", "#4a2c1c"],
             "smoke": "#5b5566",
+            "hair": 3,
+            "shoulder": 2,
+            "side": 2,
+            "flame_h": 1,
+            "wind": -14,
+            "puffs": 16,
+            "embers": 20,
+            "burst": 4,
+            "scorch": 1,
             "seed": 3
         }"##,
+        controls: &[
+            Control { key: "hair", label: "Hair flames", group: "Flames", help: "Tongues of flame licking from the head.", kind: ControlKind::Count { min: 1, max: 5 } },
+            Control { key: "shoulder", label: "Shoulder flames", group: "Flames", help: "Tongues of flame on the shoulder.", kind: ControlKind::Count { min: 1, max: 4 } },
+            Control { key: "side", label: "Side flames", group: "Flames", help: "Tongues of flame at each side of the body.", kind: ControlKind::Count { min: 1, max: 4 } },
+            Control { key: "flame_h", label: "Flame height", group: "Flames", help: "How tall the flames grow.", kind: ControlKind::Num { min: 0.5, max: 1.6, step: 0.05 } },
+            Control { key: "wind", label: "Wind", group: "Flames", help: "Sideways push on flames, embers and smoke; negative blows left.", kind: ControlKind::Num { min: -30.0, max: 30.0, step: 1.0 } },
+            Control { key: "puffs", label: "Smoke puffs", group: "Smoke", help: "Thin smoke puffs drifting off the hot spots.", kind: ControlKind::Count { min: 0, max: 30 } },
+            Control { key: "embers", label: "Embers", group: "Sparks", help: "Sparks streaming up and away.", kind: ControlKind::Count { min: 1, max: 40 } },
+            Control { key: "burst", label: "Flare sparks", group: "Sparks", help: "Sparks thrown off every spot on each flare.", kind: ControlKind::Count { min: 0, max: 8 } },
+            Control { key: "scorch", label: "Scorch size", group: "Scorch", help: "Size of the scorch marks charred onto the clothes.", kind: ControlKind::Num { min: 0.0, max: 1.6, step: 0.1 } },
+            Control { key: "palette", label: "Fire colours", group: "Colour", help: "Flame ramp, dark to light.", kind: ControlKind::Palette },
+            Control { key: "char", label: "Scorch colours", group: "Colour", help: "Charred cloth ramp, dark to light.", kind: ControlKind::Palette },
+            Control { key: "smoke", label: "Smoke colour", group: "Colour", help: "Colour of the smoke.", kind: ControlKind::Color },
+        ],
         layers: &[Layer::Base, Layer::Front, Layer::Light],
         ..Meta::DEFAULT
     },
@@ -56,7 +79,6 @@ pub fn act() -> Act {
 }
 
 const TICK: f64 = 0.6;
-const WIND: f64 = -14.0;
 fn since(t: f64) -> f64 {
     ((t % TICK) + TICK) % TICK
 }
@@ -70,6 +92,17 @@ pub fn actor_alpha(t: f64, _o: &Opts) -> f64 {
     } else {
         1.0
     }
+}
+
+struct Fire {
+    hair: usize,
+    shoulder: usize,
+    side: usize,
+    height: f64,
+    scorch: f64,
+}
+fn fire(o: &Opts) -> Fire {
+    Fire { hair: o.num("hair") as usize, shoulder: o.num("shoulder") as usize, side: o.num("side") as usize, height: o.num("flame_h"), scorch: o.num("scorch") }
 }
 
 struct Tongue {
@@ -89,7 +122,7 @@ struct Scorch {
 }
 
 // the hot spots on the outline and scorch spots near them per tick (JS caches them per mask and seed)
-fn spots(a: &Actor, seed: f64) -> (Vec<Spot>, Vec<Vec<Scorch>>) {
+fn spots(a: &Actor, seed: f64, f: &Fire) -> (Vec<Spot>, Vec<Vec<Scorch>>) {
     let s = shape(a);
     let (h, w) = (s.h, s.w);
     let r = Rng::new(seed * 13.0 + 5.0);
@@ -108,7 +141,7 @@ fn spots(a: &Actor, seed: f64) -> (Vec<Spot>, Vec<Vec<Scorch>>) {
     let mut sh: Vec<[f64; 2]> = s.up.iter().filter(|&&[x, y]| x > w / 2.0 && y > h * 0.4 && y < h * 0.62).copied().collect();
     sh.sort_by(|p, q| (p[1] - q[1]).partial_cmp(&0.0).unwrap());
     let shoulder = sh.first().copied().unwrap_or_else(|| at(0.5, 1.0));
-    let defs = [(hair, -1.0, 3, 4.5), (shoulder, 1.0, 2, 4.0), (at(0.62, -1.0), -1.0, 2, 3.5), (at(0.6, 1.0), 1.0, 2, 3.5)];
+    let defs = [(hair, -1.0, f.hair, 4.5 * f.height), (shoulder, 1.0, f.shoulder, 4.0 * f.height), (at(0.62, -1.0), -1.0, f.side, 3.5 * f.height), (at(0.6, 1.0), 1.0, f.side, 3.5 * f.height)];
     let list: Vec<Spot> = defs
         .iter()
         .enumerate()
@@ -141,7 +174,7 @@ fn spots(a: &Actor, seed: f64) -> (Vec<Spot>, Vec<Vec<Scorch>>) {
                         cand = s.body.iter().filter(|p| p[1] > h * 0.45).copied().collect();
                     }
                     let [x, y] = cand[(r.next() * cand.len() as f64).floor() as usize];
-                    Scorch { x: a.x + x + 0.5, y: a.y + y + 0.5, r: r.range(3.2, 4.4) }
+                    Scorch { x: a.x + x + 0.5, y: a.y + y + 0.5, r: r.range(3.2, 4.4) * f.scorch }
                 })
                 .collect()
         })
@@ -172,11 +205,12 @@ pub fn draw_back(p: &mut Painter, t: f64, o: &Opts) {
     // thin smoke drifting up and away from each spot
     let smoke_c = mix(o.color("smoke"), f[6], 0.2);
     let seed = o.num("seed");
-    let (list, _) = spots(a, seed);
+    let wind = o.num("wind");
+    let (list, _) = spots(a, seed, &fire(o));
     p.on(Layer::Front);
-    cycle(t, D, 16, seed + 4.0, |r: &Rng| r.range(0.8, 1.2), |age, life, r, i| {
+    cycle(t, D, o.num("puffs") as usize, seed + 4.0, |r: &Rng| r.range(0.8, 1.2), |age, life, r, i| {
         let sp = &list[i % list.len()];
-        let x = sp.x + travel(WIND * 0.6, WIND * 0.5, 0.8, age) + js::sin(age * 4.0 + i as f64) * 1.2;
+        let x = sp.x + travel(wind * 0.6, wind * 0.5, 0.8, age) + js::sin(age * 4.0 + i as f64) * 1.2;
         let y = sp.y - 3.0 - travel(18.0, 6.0, 1.0, age);
         smoke(p, x, y, r.range(1.1, 1.9), age / life, smoke_c, 0.9, 0);
     });
@@ -188,7 +222,8 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
     let a = o.actor().unwrap();
     let s = shape(a);
     let seed = o.num("seed");
-    let (list, scorch) = spots(a, seed);
+    let wind = o.num("wind");
+    let (list, scorch) = spots(a, seed, &fire(o));
     let ph = since(t);
     let tick = (t / TICK).floor() % 2.0;
     let fl = flare_k(t);
@@ -231,23 +266,23 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
     for sp in &list {
         for tg in &sp.tongues {
             let h = tg.h * (0.85 + 0.25 * tnoise(t, D, 5.0, tg.n, 0.0)) * (1.0 + 1.6 * fl);
-            tongue(p, sp.x + tg.dx, sp.y, h, 1.1 + 0.3 * fl, WIND * 0.08 * h / 4.0 + tnoise(t, D, 3.0, tg.n + 9.0, 0.0) * 0.8, &f, t, D, tg.n, &LAYERS);
+            tongue(p, sp.x + tg.dx, sp.y, h, 1.1 + 0.3 * fl, wind * 0.08 * h / 4.0 + tnoise(t, D, 3.0, tg.n + 9.0, 0.0) * 0.8, &f, t, D, tg.n, &LAYERS);
         }
         p.glow(sp.x, sp.y - 2.0, 9.0 + 6.0 * fl, f[4], 0.22 + 0.35 * fl);
     }
     // sparks streaming up and away
     p.on(Layer::Front);
-    cycle(t, D, 20, seed + 6.0, |r: &Rng| r.range(0.5, 0.9), |age, life, r, i| {
+    cycle(t, D, o.num("embers") as usize, seed + 6.0, |r: &Rng| r.range(0.5, 0.9), |age, life, r, i| {
         let sp = &list[i % list.len()];
         let x0 = sp.x + r.range(-1.5, 1.5);
-        let x = x0 + travel(WIND + r.range(-10.0, 6.0), WIND * 0.6, 1.2, age) + js::sin(age * 9.0 + i as f64) * 1.2 * age;
+        let x = x0 + travel(wind + r.range(-10.0, 6.0), wind * 0.6, 1.2, age) + js::sin(age * 9.0 + i as f64) * 1.2 * age;
         let y = sp.y - 2.0 + travel(-r.range(25.0, 55.0), -18.0, 1.4, age);
         ember(p, x, y, age / life, &[f[1], f[3], f[5]], age + i as f64, 1.0);
     });
     // the tick throws a burst of sparks off every spot
     if ph < 0.3 {
         for (k, sp) in list.iter().enumerate() {
-            for j in 0..4 {
+            for j in 0..o.num("burst") as usize {
                 let an = -PI / 2.0 + (rand!(k, j, tick) - 0.5) * 2.2;
                 let v = 50.0 + 50.0 * rand!(k, j, 2);
                 let x = sp.x + js::cos(an) * travel(v, 0.0, 3.0, ph);

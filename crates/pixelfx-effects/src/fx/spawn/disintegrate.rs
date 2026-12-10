@@ -21,8 +21,25 @@ pub static EFFECT: Effect = Effect {
             "palette": ["#120a26", "#2a1658", "#3d2f9c", "#3f68d4", "#3fa8ec", "#86e0ff", "#d6f8ff", "#ffffff"],
             "accent": ["#7a3ae4", "#b682ff", "#ecd2ff"],
             "wind": 1,
+            "peel": 1.2,
+            "rise": 1,
+            "ash": 0.22,
+            "fine": 0.42,
+            "crackle": 0.55,
+            "burst": 14,
             "seed": 5
         }"##,
+        controls: &[
+            Control { key: "peel", label: "Peel time", group: "Disintegration", help: "Seconds the body takes to peel away, head to feet.", kind: ControlKind::Num { min: 0.5, max: 1.2, step: 0.05 } },
+            Control { key: "wind", label: "Wind", group: "Motes", help: "How hard the motes are blown sideways.", kind: ControlKind::Num { min: 0.0, max: 1.5, step: 0.05 } },
+            Control { key: "rise", label: "Updraft", group: "Motes", help: "How strongly the motes drift upward.", kind: ControlKind::Num { min: 0.3, max: 1.5, step: 0.05 } },
+            Control { key: "ash", label: "Ash on the floor", group: "Motes", help: "Share of low pixels that fall and rest on the ground.", kind: ControlKind::Num { min: 0.0, max: 0.6, step: 0.02 } },
+            Control { key: "fine", label: "Fine specks", group: "Motes", help: "Share of pixels that burn off as quick short-lived specks.", kind: ControlKind::Num { min: 0.1, max: 0.8, step: 0.02 } },
+            Control { key: "crackle", label: "Crackle", group: "Charge", help: "How often light streaks pull in while the body charges.", kind: ControlKind::Num { min: 0.0, max: 1.0, step: 0.05 } },
+            Control { key: "burst", label: "Flash stars", group: "Charge", help: "Stars thrown out by the white flash.", kind: ControlKind::Count { min: 0, max: 30 } },
+            Control { key: "palette", label: "Light colours", group: "Colour", help: "Glow and mote ramp, dark to light.", kind: ControlKind::Palette },
+            Control { key: "accent", label: "Accent colours", group: "Colour", help: "Colours of the tinted motes.", kind: ControlKind::Palette },
+        ],
         layers: &[Layer::Back, Layer::Base, Layer::Light],
         ..Meta::DEFAULT
     },
@@ -49,7 +66,6 @@ pub fn act() -> Act {
 const FLASH: f64 = 0.42;
 const WHITE_T: f64 = 0.07;
 const P0: f64 = FLASH + WHITE_T;
-const PEEL: f64 = 1.2;
 const CORE_Y: f64 = -20.0;
 
 pub fn actor_alpha(t: f64, _o: &Opts) -> f64 {
@@ -81,6 +97,12 @@ struct Disintegrate {
     cool: [[u32; 4]; 3],
     r: Rng,
     wind: f64,
+    peel: f64,
+    rise: f64,
+    ash: f64,
+    fine: f64,
+    crackle: f64,
+    burst: usize,
     body: Body,
     rim: Vec<RimPx>,
     ps: Particles,
@@ -104,11 +126,11 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
         b.key = u + 0.14 * (rand!(b.mx, b.my, 3) - 0.5) + 0.05 * noise(b.mx * 0.45, 7.0) - (if b.edge { 0.03 } else { 0.0 });
         b.gone = false;
     }
-    Box::new(Disintegrate { c, cool, r, wind: o.num("wind"), body, rim, ps, lights: Lights::new(), motes: Vec::new(), t: 0.0, flashed: false })
+    Box::new(Disintegrate { c, cool, r, wind: o.num("wind"), peel: o.num("peel"), rise: o.num("rise"), ash: o.num("ash"), fine: o.num("fine"), crackle: o.num("crackle"), burst: o.num("burst") as usize, body, rim, ps, lights: Lights::new(), motes: Vec::new(), t: 0.0, flashed: false })
 }
 
-fn front(t: f64) -> f64 {
-    -0.06 + 1.14 * ease::in_out_sine(clamp01((t - P0) / PEEL))
+fn front(t: f64, peel: f64) -> f64 {
+    -0.06 + 1.14 * ease::in_out_sine(clamp01((t - P0) / peel))
 }
 fn gust(t: f64) -> f64 {
     0.7 + 0.5 * (noise(t * 1.6, 11.0) * 0.5 + 0.5)
@@ -116,13 +138,13 @@ fn gust(t: f64) -> f64 {
 
 impl Disintegrate {
     fn let_go(&mut self, i: usize) {
-        let (c, r, w) = (&self.c, &self.r, self.wind);
+        let (c, r, w, ash, fine) = (&self.c, &self.r, self.wind, self.ash, self.fine);
         let b = &mut self.body.list[i];
         b.gone = true;
-        let lo = b.y > -9.0 && r.chance(0.22);
+        let lo = b.y > -9.0 && r.chance(ash);
         let kind = if lo {
             2
-        } else if r.chance(0.42) {
+        } else if r.chance(fine) {
             1
         } else if r.chance(0.07) {
             3
@@ -171,7 +193,7 @@ impl Sim for Disintegrate {
         let t = self.t;
         {
             let (c, r) = (&self.c, &self.r);
-            if t < FLASH - 0.05 && r.chance(0.55) {
+            if t < FLASH - 0.05 && r.chance(self.crackle) {
                 let a = r.range(0.0, TAU);
                 let d = r.range(22.0, 44.0);
                 let tt = r.range(0.16, 0.26);
@@ -186,7 +208,7 @@ impl Sim for Disintegrate {
                 self.flashed = true;
                 self.lights.add(0.0, CORE_Y, 64.0, c[4], 0.85, 0.6);
                 self.lights.add(0.0, CORE_Y, 30.0, WHITE, 0.8, 0.14);
-                for _ in 0..14 {
+                for _ in 0..self.burst {
                     let a = r.range(0.0, TAU);
                     let sp = r.range(50.0, 150.0);
                     self.ps.spawn(P::STAR, r.range(-6.0, 6.0), CORE_Y + r.range(-10.0, 10.0), js::cos(a) * sp, js::sin(a) * sp * 0.7 - 25.0, r.range(0.35, 0.8), r.pick(&[WHITE, c[6], c[5]]), r.range(0.6, 1.8), 0.0, 0);
@@ -194,7 +216,7 @@ impl Sim for Disintegrate {
             }
         }
         if t >= P0 {
-            let f = front(t);
+            let f = front(t, self.peel);
             for i in 0..self.body.list.len() {
                 let b = &self.body.list[i];
                 if !b.gone && b.key < f {
@@ -202,8 +224,8 @@ impl Sim for Disintegrate {
                 }
             }
         }
-        let w = self.wind;
-        let g = gust(t) * (1.0 - 0.55 * smooth(P0 + PEEL, P0 + PEEL + 1.2, t));
+        let (w, peel) = (self.wind, self.peel);
+        let g = gust(t) * (1.0 - 0.55 * smooth(P0 + peel, P0 + peel + 1.2, t));
         let mut i = self.motes.len();
         while i > 0 {
             i -= 1;
@@ -238,7 +260,7 @@ impl Sim for Disintegrate {
             let age = m.max - m.life;
             let k = js::min(1.0, age / 0.15);
             let fx = w * (100.0 * g + 30.0 * noise2(m.x * 0.07, m.y * 0.07 - t * 0.8, 3.0)) * k;
-            let fy = (-30.0 * m.lift + 42.0 * noise2(m.x * 0.06 + 40.0, m.y * 0.06 - t * 1.1, 5.0)) * k;
+            let fy = (-30.0 * m.lift * self.rise + 42.0 * noise2(m.x * 0.06 + 40.0, m.y * 0.06 - t * 1.1, 5.0)) * k;
             let drag = if m.kind == 1 { 3.0 } else { 1.5 };
             m.vx += (fx - m.vx * drag) * dt;
             m.vy += (fy - m.vy * drag) * dt;
@@ -257,7 +279,7 @@ impl Sim for Disintegrate {
         if k > 0.0 && k < 1.0 {
             band(p, 0.0, 0.0, 6.0 + 30.0 * ease::out_cubic(k), 0.18, js::max(1.0, 3.5 * (1.0 - k)), 1.15 - k, c, |g| js::sin(g) < 0.0, k < 0.12);
         }
-        let pool = smooth(0.1, FLASH, t) * (1.0 - smooth(P0 + PEEL * 0.8, P0 + PEEL + 0.6, t));
+        let pool = smooth(0.1, FLASH, t) * (1.0 - smooth(P0 + self.peel * 0.8, P0 + self.peel + 0.6, t));
         if pool > 0.0 {
             p.glow(0.0, -1.0, 30.0, c[4], 0.22 * pool);
         }
@@ -265,7 +287,7 @@ impl Sim for Disintegrate {
     fn draw(&mut self, p: &mut Painter, _t: f64, _o: &Opts) {
         let (t, c) = (self.t, &self.c);
         let body = &self.body;
-        let f = front(t);
+        let f = front(t, self.peel);
         if t < FLASH {
             let k = t / FLASH;
             let fr = (t * 30.0).floor();

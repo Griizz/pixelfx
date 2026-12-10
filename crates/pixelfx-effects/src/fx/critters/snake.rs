@@ -16,8 +16,20 @@ pub static EFFECT: Effect = Effect {
         options: r##"{
             "palette": ["#081410", "#123a1e", "#1d5e2a", "#2f8a36", "#5cb848", "#a8e070", "#e8ffc0"],
             "belly": ["#4a3a14", "#b08a34", "#f0d878"],
+            "length": 70,
+            "hump": 7,
+            "tongue": 7,
+            "dust": 26,
             "seed": 1
         }"##,
+        controls: &[
+            Control { key: "length", label: "Body length", group: "Body", help: "How long the snake is behind its head.", kind: ControlKind::Num { min: 40.0, max: 74.0, step: 1.0 } },
+            Control { key: "hump", label: "Hump height", group: "Body", help: "How high the humps rise as they roll back.", kind: ControlKind::Num { min: 0.0, max: 12.0, step: 0.5 } },
+            Control { key: "tongue", label: "Tongue length", group: "Head", help: "How far the forked tongue flicks out.", kind: ControlKind::Num { min: 0.0, max: 12.0, step: 0.5 } },
+            Control { key: "dust", label: "Floor dust", group: "Dust", help: "Dust scuffed up where each hump touches down.", kind: ControlKind::Count { min: 1, max: 60 } },
+            Control { key: "palette", label: "Scale palette", group: "Colour", help: "Scale colours, dark to bright.", kind: ControlKind::Palette },
+            Control { key: "belly", label: "Belly palette", group: "Colour", help: "Belly colours, dark to bright.", kind: ControlKind::Palette },
+        ],
         layers: &[Layer::Back, Layer::Base, Layer::Front, Layer::Light],
         ..Meta::DEFAULT
     },
@@ -28,22 +40,21 @@ pub static EFFECT: Effect = Effect {
 
 const D: f64 = 2.4;
 const HEAD: f64 = 30.0;
-const LEN: f64 = 70.0;
 const K: f64 = TAU / 30.0;
 const W: f64 = (TAU * 2.0) / D;
 
 // the body's centre height u px behind the head: humps rolling back toward the tail, the neck raised to the head
-fn lift(u: f64, t: f64) -> f64 {
+fn lift(u: f64, t: f64, amp: f64, len: f64) -> f64 {
     let wave = js::pow(js::max(0.0, js::sin(K * u - W * t)), 0.85);
-    let env = smooth(8.0, 18.0, u) * (1.0 - smooth(LEN - 14.0, LEN - 2.0, u));
+    let env = smooth(8.0, 18.0, u) * (1.0 - smooth(len - 14.0, len - 2.0, u));
     let neck = if u < 12.0 { 6.0 * js::pow(1.0 - u / 12.0, 2.0) } else { 0.0 };
-    7.0 * wave * env + neck
+    amp * wave * env + neck
 }
-fn radius(u: f64) -> f64 {
+fn radius(u: f64, len: f64) -> f64 {
     if u < 6.0 {
         3.3
     } else {
-        lerp(3.4, 0.6, js::pow((u - 6.0) / (LEN - 6.0), 1.3))
+        lerp(3.4, 0.6, js::pow((u - 6.0) / (len - 6.0), 1.3))
     }
 }
 // the head's bob with the rhythm, and the tongue's flicks: two bursts of three a loop
@@ -60,18 +71,18 @@ fn tongue(t: f64) -> f64 {
     0.0
 }
 
-fn snake(g: &mut Grid, c: &[u32], b: &[u32], t: f64) {
+fn snake(g: &mut Grid, c: &[u32], b: &[u32], t: f64, amp: f64, len: f64) {
     g.clear();
     let hb = bob(t);
     // the body, column by column from the tail to the neck
-    let mut u = LEN;
+    let mut u = len;
     while u >= 2.0 {
         let x = HEAD - u;
-        let r0 = radius(u);
-        let cy = -r0 - lift(u, t) + (if u < 12.0 { hb * (1.0 - u / 12.0) } else { 0.0 });
-        let hump = lift(u, t);
+        let r0 = radius(u, len);
+        let cy = -r0 - lift(u, t, amp, len) + (if u < 12.0 { hb * (1.0 - u / 12.0) } else { 0.0 });
+        let hump = lift(u, t, amp, len);
         // keep the body as thick across its slope as along the floor
-        let slope = lift(u + 0.5, t) - lift(u - 0.5, t);
+        let slope = lift(u + 0.5, t, amp, len) - lift(u - 0.5, t, amp, len);
         let r = r0 * (1.0 + slope * slope).sqrt();
         let mut y = (cy - r).floor();
         let ye = (cy + r).ceil();
@@ -150,7 +161,7 @@ pub fn draw(p: &mut Painter, time: f64, o: &Opts) {
     let tx = HEAD + 7.5;
     let ty = -8.2 + hb;
     if e > 0.05 {
-        let l = 7.0 * e;
+        let l = o.num("tongue") * e;
         let wig = js::sin(t * 60.0) * 0.6 * e;
         p.line(tx, ty, tx + l, ty + wig, tongue_c, 1.0);
         if l > 3.0 {
@@ -159,16 +170,17 @@ pub fn draw(p: &mut Painter, time: f64, o: &Opts) {
         }
     }
     let mut g = Grid::new(-44.0, -24.0, 88, 26);
-    snake(&mut g, &c, &b, t);
+    let (amp, len) = (o.num("hump"), o.num("length"));
+    snake(&mut g, &c, &b, t, amp, len);
     g.draw(p, 1.0, 0.0, 0.0);
     // dust scuffed along the floor where each hump presses back down, drifting off low and thin
     let mut sw = Swarm::new();
     sw.begin(t);
-    cycle(t, D, 26, seed * 7.0 + 1.0, |r: &Rng| r.range(0.6, 1.1), |age, l, r, _| {
+    cycle(t, D, o.num("dust") as usize, seed * 7.0 + 1.0, |r: &Rng| r.range(0.6, 1.1), |age, l, r, _| {
         let born = wrap(t - age, D);
         let m = r.int(0.0, 2.0);
         let u = (PI + W * born + m * TAU) / K;
-        if u < 18.0 || u > LEN - 10.0 {
+        if u < 18.0 || u > len - 10.0 {
             return;
         }
         let x = HEAD - u + r.range(-2.0, 2.0) - r.range(6.0, 16.0) * age;
@@ -185,10 +197,11 @@ pub fn draw_back(p: &mut Painter, time: f64, o: &Opts) {
     let t = shift(time, D, o.num("seed"));
     let c = fit(&o.ramp("palette"), 7);
     // a shadow along its length, softer under the humps
+    let (amp, len) = (o.num("hump"), o.num("length"));
     let mut u = 2.0;
-    while u <= LEN {
-        let h = lift(u, t);
-        let r = radius(u);
+    while u <= len {
+        let h = lift(u, t, amp, len);
+        let r = radius(u, len);
         shadow(p, HEAD - u, -0.2, 2.2 + r * 0.4, 1.2, c[0], 0.5 * (1.0 - clamp01(h / 10.0)) + 0.1);
         u += 2.0;
     }

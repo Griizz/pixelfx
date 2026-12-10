@@ -20,8 +20,24 @@ pub static EFFECT: Effect = Effect {
             "pilot": ["#1b2a8a", "#3a62e0", "#a8d4ff"],
             "reach": 112,
             "speed": 280,
+            "puffs": 80,
+            "licks": 13,
+            "drops": 10,
+            "cough": 12,
+            "glow": 1,
             "seed": 3
         }"##,
+        controls: &[
+            Control { key: "reach", label: "Jet reach", group: "Jet", help: "How far the stream shoots before it curls up.", kind: ControlKind::Num { min: 50.0, max: 140.0, step: 2.0 } },
+            Control { key: "speed", label: "Jet speed", group: "Jet", help: "How fast the fuel travels down the stream.", kind: ControlKind::Num { min: 150.0, max: 420.0, step: 10.0 } },
+            Control { key: "licks", label: "Stream licks", group: "Jet", help: "Flames licking up off the burning fuel.", kind: ControlKind::Count { min: 0, max: 30 } },
+            Control { key: "puffs", label: "Tip puffs", group: "Tip", help: "Burning fuel curling up into smoke at the tip.", kind: ControlKind::Count { min: 0, max: 200 } },
+            Control { key: "drops", label: "Burning drops", group: "Tip", help: "Drops shaken off the stream that arc down.", kind: ControlKind::Count { min: 0, max: 30 } },
+            Control { key: "cough", label: "Sputter sparks", group: "Sparks", help: "Sparks the nozzle spits when the jet coughs.", kind: ControlKind::Count { min: 0, max: 30 } },
+            Control { key: "glow", label: "Glow strength", group: "Light", help: "Strength of the light along the stream.", kind: ControlKind::Num { min: 0.0, max: 2.5, step: 0.1 } },
+            Control { key: "palette", label: "Fire palette", group: "Colour", help: "Fire colours, dark to bright.", kind: ControlKind::Palette },
+            Control { key: "pilot", label: "Pilot flame", group: "Colour", help: "Colours of the blue pilot at the nozzle.", kind: ControlKind::Palette },
+        ],
         layers: &[Layer::Base, Layer::Front, Layer::Light],
         ..Meta::DEFAULT
     },
@@ -92,7 +108,7 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
     looped(
         t,
         D,
-        80,
+        o.num("puffs") as usize,
         s + 100.0,
         |r, _| {
             let a0 = r.range(-0.3, 0.5);
@@ -137,7 +153,7 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
     }
 
     // flames licking up off the burning fuel, riding along the stream, swept back by the wind of it
-    for i in 0..13 {
+    for i in 0..o.num("licks") as i64 {
         let fi = i as f64;
         let n = (s * 3.0 + fi) * 19.0;
         let ph = (fi * 0.618 + t / D) % 1.0;
@@ -223,7 +239,7 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
     looped(
         t,
         D,
-        10,
+        o.num("drops") as usize,
         s + 200.0,
         |r, _| {
             let d = r.range(20.0, 95.0);
@@ -260,7 +276,7 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
     looped(
         t,
         D,
-        12,
+        o.num("cough") as usize,
         s + 300.0,
         |r, _| {
             let born = COUGH + r.range(0.0, 0.08);
@@ -312,12 +328,13 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
     }
 
     // light: the pilot, the stream, the burning tip
-    p.glow(2.0, 0.0, 34.0 * pk, glow, 0.8 * pk);
-    p.glow(2.0, 0.0, 9.0, pl[2], 0.45 * pk);
+    let gl = o.num("glow");
+    p.glow(2.0, 0.0, 34.0 * pk, glow, 0.8 * gl * pk);
+    p.glow(2.0, 0.0, 9.0, pl[2], 0.45 * gl * pk);
     let mut d = 8.0;
     while d <= l_ {
-        p.glow(d, cy(d), 12.0 + d * 0.16, glow, 0.3 * flow(t - d / v_));
+        p.glow(d, cy(d), 12.0 + d * 0.16, glow, 0.3 * gl * flow(t - d / v_));
         d += 8.0;
     }
-    p.glow(l_, cy(l_) - 10.0, 52.0, glow, 0.34 * flow(t - l_ / v_));
+    p.glow(l_, cy(l_) - 10.0, 52.0, glow, 0.34 * gl * flow(t - l_ / v_));
 }

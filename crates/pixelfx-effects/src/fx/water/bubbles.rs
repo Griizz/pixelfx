@@ -2,6 +2,7 @@
 // refraction fleck, 2x2 and 1 px forms when small) and the surface line are adapted from Sprite Fusion's
 // open-source bubbles (https://www.spritefusion.com/pixel-art-vfx/bubbles), MIT License, Copyright (c) 2026 Hugo Duprez.
 use super::lib_::rock;
+use pixelfx::core::fx::Step;
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -17,8 +18,29 @@ pub static EFFECT: Effect = Effect {
         fps: 30.0,
         bg: "ground",
         // palette: WATER
-        options: r##"{ "palette": ["#0a1630", "#123063", "#1b5596", "#2a7fc4", "#45a9e3", "#86d3f5", "#cdf1ff", "#ffffff"], "seed": 4 }"##,
+        options: r##"{
+            "palette": ["#0a1630", "#123063", "#1b5596", "#2a7fc4", "#45a9e3", "#86d3f5", "#cdf1ff", "#ffffff"],
+            "bubbles": 46,
+            "small": 0.7,
+            "size": 1,
+            "speed": 1,
+            "specks": 26,
+            "shafts": 1,
+            "tint": 1,
+            "seed": 4
+        }"##,
         layers: &[Layer::Back, Layer::Base, Layer::Light],
+        steps: &[("small", Step::Num(0.05)), ("size", Step::Num(0.05)), ("speed", Step::Num(0.05)), ("shafts", Step::Num(0.1)), ("tint", Step::Num(0.05))],
+        controls: &[
+            Control { key: "bubbles", label: "Bubbles", group: "Bubbles", help: "How many bubbles stream up from the vent.", kind: ControlKind::Count { min: 4, max: 100 } },
+            Control { key: "small", label: "Fine bubbles", group: "Bubbles", help: "Share of the bubbles that are tiny; the rest are bigger.", kind: ControlKind::Num { min: 0.0, max: 1.0, step: 0.05 } },
+            Control { key: "size", label: "Bubble size", group: "Bubbles", help: "How big the bubbles are.", kind: ControlKind::Num { min: 0.6, max: 1.6, step: 0.05 } },
+            Control { key: "speed", label: "Rise speed", group: "Bubbles", help: "How fast the bubbles rise.", kind: ControlKind::Num { min: 0.5, max: 1.6, step: 0.05 } },
+            Control { key: "specks", label: "Specks", group: "Water", help: "Specks drifting in the water.", kind: ControlKind::Count { min: 0, max: 60 } },
+            Control { key: "tint", label: "Water tint", group: "Water", help: "How deep the colour of the water is.", kind: ControlKind::Num { min: 0.0, max: 1.6, step: 0.05 } },
+            Control { key: "shafts", label: "Light shafts", group: "Water", help: "Strength of the shafts of light from the surface.", kind: ControlKind::Num { min: 0.0, max: 2.0, step: 0.1 } },
+            Control { key: "palette", label: "Water colours", group: "Water", help: "Ramp of the water, dark to bright.", kind: ControlKind::Palette },
+        ],
         ..Meta::DEFAULT
     },
     draw: Some(draw),
@@ -110,11 +132,11 @@ struct Bub {
     q: f64,
     vy: f64,
 }
-fn each(t: f64, s: f64, mut f: impl FnMut(Bub)) {
-    cycle(t, D, 46, s, |g: &Rng| g.range(2.2, 3.4), |age, _, r, i| {
+fn each(t: f64, s: f64, n: usize, size: f64, speed: f64, small: f64, mut f: impl FnMut(Bub)) {
+    cycle(t, D, n, s, |g: &Rng| g.range(2.2, 3.4), |age, _, r, i| {
         let m = MOUTHS[i % 3];
-        let r0 = if r.next() < 0.7 { r.range(0.5, 1.4) } else { r.range(1.6, 2.6) };
-        let vy = 30.0 + 9.0 * r0 + r.range(-4.0, 4.0);
+        let r0 = if r.next() < small { r.range(0.5, 1.4) } else { r.range(1.6, 2.6) } * size;
+        let vy = (30.0 + 9.0 * r0 + r.range(-4.0, 4.0)) * speed;
         let wf = r.range(3.0, 6.0);
         let wa = 0.8 + r0 * 1.2;
         let ph0 = r.range(0.0, TAU);
@@ -129,6 +151,7 @@ fn each(t: f64, s: f64, mut f: impl FnMut(Bub)) {
 pub fn draw_back(p: &mut Painter, t: f64, o: &Opts) {
     let c = fit(&o.ramp("palette"), 8);
     let ph = t / D;
+    let (tint, shafts) = (o.num("tint"), o.num("shafts"));
     // the water: deeper toward the floor, light falling through it in shafts
     let mut yy = TOP - 2.0;
     while yy < 0.0 {
@@ -140,10 +163,10 @@ pub fn draw_back(p: &mut Painter, t: f64, o: &Opts) {
             if y >= sy {
                 let e = 1.0 - smooth(HALF - 14.0, HALF, x.abs());
                 let depth = (y - TOP) / -TOP;
-                p.blend(x, y, c[1], (0.22 + 0.22 * depth) * e);
+                p.blend(x, y, c[1], (0.22 + 0.22 * depth) * e * tint);
                 let s = shaft(x, y, ph) * (1.0 - depth * 0.7) * e;
                 if s > 0.05 {
-                    p.light(x, y, c[4], 0.2 * s);
+                    p.light(x, y, c[4], 0.2 * s * shafts);
                 }
             }
             xx += 1.0;
@@ -158,9 +181,9 @@ pub fn draw_back(p: &mut Painter, t: f64, o: &Opts) {
         let s = shaft(x, -2.0, ph);
         let cc = js::max(0.0, 1.0 - js::sin(x * 0.42 + js::sin(x * 0.11 + ph * TAU * 2.0) * 2.2).abs() * 2.4);
         if s * cc * e > 0.05 {
-            p.light(x, -1.0, c[5], 0.5 * s * cc * e);
-            p.light(x, -2.0, c[4], 0.25 * s * cc * e);
-            p.light(x, 0.0, c[4], 0.3 * s * cc * e);
+            p.light(x, -1.0, c[5], 0.5 * s * cc * e * shafts);
+            p.light(x, -2.0, c[4], 0.25 * s * cc * e * shafts);
+            p.light(x, 0.0, c[4], 0.3 * s * cc * e * shafts);
         }
         xx += 1.0;
     }
@@ -196,7 +219,7 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
     let ph = t / D;
     let s = o.num("seed");
     // specks drifting in the water, flaring in the light
-    cycle(t, D, 26, s + 7.0, D, |age, _, r, _| {
+    cycle(t, D, o.num("specks") as usize, s + 7.0, D, |age, _, r, _| {
         let x = r.range(-HALF + 6.0, HALF - 6.0) + js::sin((age / D) * TAU + r.range(0.0, TAU)) * 3.0;
         let y = TOP + 6.0 + ((r.range(0.0, 86.0) + age * 4.0) % 86.0);
         let sh = shaft(x, y, ph);
@@ -220,7 +243,7 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
         }
     });
     // the bubbles; when one reaches the surface it domes up, then pops with a ring and a couple of flecks
-    each(t, s, |b| {
+    each(t, s, o.num("bubbles") as usize, o.num("size"), o.num("speed"), o.num("small"), |b| {
         let sy = surface_y(b.x, ph);
         if b.y > sy + b.r {
             bubble(p, &c, b.x, b.y, b.r, b.q, shaft(b.x, b.y, ph));

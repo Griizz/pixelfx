@@ -12,17 +12,22 @@ pub static EFFECT: Effect = Effect {
         desc: "Slats catch the light edge-on, then tilt shut top to bottom, lit rims glinting as warm light squeezes through the closing gaps with dust in it; then they tilt open and fade.",
         tags: ["blinds", "slats", "light", "wipe"],
         duration: D,
-        options: r##"{ "color": "#0b0a10", "seed": 1, "palette": ["#1a120c", "#33241a", "#5a4030", "#8a6848", "#c09a6a", "#e8cc98", "#fff0cc", "#ffffff"] }"##,
+        options: r##"{ "color": "#0b0a10", "seed": 1, "palette": ["#1a120c", "#33241a", "#5a4030", "#8a6848", "#c09a6a", "#e8cc98", "#fff0cc", "#ffffff"], "slats": 12, "stagger": 0.038, "dust": 0.8, "shine": 1 }"##,
+        controls: &[
+            Control { key: "slats", label: "Slats", group: "Slats", help: "How many slats cover the screen.", kind: ControlKind::Count { min: 4, max: 16 } },
+            Control { key: "stagger", label: "Stagger", group: "Timing", help: "Delay between one slat starting to tilt and the next, in seconds.", kind: ControlKind::Num { min: 0.0, max: 0.04, step: 0.002 } },
+            Control { key: "dust", label: "Dust", group: "Light", help: "How often dust drifts into the light.", kind: ControlKind::Num { min: 0.0, max: 1.0, step: 0.05 } },
+            Control { key: "shine", label: "Light strength", group: "Light", help: "Strength of the light on the rims and through the gaps.", kind: ControlKind::Num { min: 0.0, max: 2.5, step: 0.1 } },
+            Control { key: "color", label: "Slat shadow", group: "Colour", help: "Colour of the dark undersides and the covered screen.", kind: ControlKind::Color },
+            Control { key: "palette", label: "Light palette", group: "Colour", help: "Slat and light colours, dark to bright.", kind: ControlKind::Palette },
+        ],
     },
     create: Some(create),
     ..Effect::EMPTY
 };
 
-const N: usize = 12;
-const SH: f64 = H / 12.0;
 const SHUT0: f64 = 0.08;
 const OPEN0: f64 = 1.02;
-const STEP: f64 = 0.038;
 const TURN: f64 = 0.42;
 const OSTEP: f64 = 0.03;
 const OTURN: f64 = 0.4;
@@ -30,9 +35,9 @@ const FADE0: f64 = 1.72;
 const FADE1: f64 = 1.94;
 
 // how far slat i has turned: 0 edge-on, π/2 flat and shut (a little past while it settles)
-fn angle(i: f64, t: f64) -> f64 {
+fn angle(i: f64, t: f64, step: f64) -> f64 {
     if t < OPEN0 {
-        return (PI / 2.0) * ease::out_back_s(clamp01((t - SHUT0 - i * STEP) / TURN), 1.6);
+        return (PI / 2.0) * ease::out_back_s(clamp01((t - SHUT0 - i * step) / TURN), 1.6);
     }
     (PI / 2.0) * (1.0 - ease::in_out_cubic(clamp01((t - OPEN0 - i * OSTEP) / OTURN)))
 }
@@ -44,6 +49,10 @@ struct Blinds {
     ps: Particles,
     t: f64,
     end: f64,
+    n: usize,
+    step: f64,
+    lt: f64,
+    dust: f64,
 }
 
 pub fn create(o: &Opts) -> Box<dyn Sim> {
@@ -51,7 +60,7 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
     let ink = o.color("color");
     let r = Rng::new(o.num("seed"));
     let ps = Particles::new(ParticlesOpts { rng: Some(r.clone()), sparks: Some(vec![WHITE, c[6], c[5], c[4]]), ..Default::default() });
-    Box::new(Blinds { c, ink, r, ps, t: 0.0, end: D - 0.05 })
+    Box::new(Blinds { c, ink, r, ps, t: 0.0, end: D - 0.05, n: o.num("slats") as usize, step: o.num("stagger"), lt: o.num("shine"), dust: o.num("dust") })
 }
 
 impl Sim for Blinds {
@@ -59,12 +68,12 @@ impl Sim for Blinds {
         self.t += dt;
         let (t, r) = (self.t, &self.r);
         // dust drifts in the light coming through
-        if t < FADE0 && r.chance(0.8) {
-            let i = r.int(0.0, N as f64 - 1.0);
-            let th = angle(i, t);
+        if t < FADE0 && r.chance(self.dust) {
+            let i = r.int(0.0, self.n as f64 - 1.0);
+            let th = angle(i, t, self.step);
             if th > 0.2 && th < 1.45 {
                 let x = r.range(0.0, W);
-                let y = (i + 1.0) * SH + r.range(-2.0, 2.0);
+                let y = (i + 1.0) * (H / self.n as f64) + r.range(-2.0, 2.0);
                 let vx = r.range(-8.0, 8.0);
                 let vy = -r.range(2.0, 8.0);
                 let life = js::min(r.range(0.5, 1.0), self.end - t);
@@ -76,12 +85,14 @@ impl Sim for Blinds {
 
     fn draw(&mut self, p0: &mut Painter<'_>, _t: f64, _o: &Opts) {
         let (c, ink, t) = (&self.c, self.ink, self.t);
+        let (n, step, lt) = (self.n, self.step, self.lt);
+        let sh = H / n as f64;
         let clip = Clip::to(p0);
         let mut open = [1u8; HU];
-        for i in 0..N {
+        for i in 0..n {
             let fi = i as f64;
-            let h = js::max(1.0, (SH + 1.0) * js::sin(angle(fi, t)).abs());
-            let yc = (fi + 0.5) * SH;
+            let h = js::max(1.0, (sh + 1.0) * js::sin(angle(fi, t, step)).abs());
+            let yc = (fi + 0.5) * sh;
             let mut y = js::max(0.0, (yc - h / 2.0 - 0.5).ceil());
             while y <= js::min(H - 1.0, (yc + h / 2.0 - 0.5).floor()) {
                 open[y as usize] = 0;
@@ -112,13 +123,13 @@ impl Sim for Blinds {
         }
         let fade = 1.0 - clamp01((t - FADE0) / (FADE1 - FADE0));
         let appear = clamp01(t / SHUT0);
-        for i in 0..N {
+        for i in 0..n {
             let fi = i as f64;
-            let th = angle(fi, t);
+            let th = angle(fi, t, step);
             let s = js::sin(th);
             let co = js::cos(th);
-            let yc = (fi + 0.5) * SH;
-            let h = js::max(1.0, (SH + 1.0) * s.abs());
+            let yc = (fi + 0.5) * sh;
+            let h = js::max(1.0, (sh + 1.0) * s.abs());
             let y0 = js::max(0.0, (yc - h / 2.0 - 0.5).ceil());
             let y1 = js::min(H - 1.0, (yc + h / 2.0 - 0.5).floor());
             let under = th > PI / 2.0; // turned past flat: the shadowed underside shows
@@ -135,7 +146,7 @@ impl Sim for Blinds {
                 }
                 let mut x = 0.0;
                 while x < W {
-                    p0.light(x, yy, c[5], 0.18 * k);
+                    p0.light(x, yy, c[5], 0.18 * lt * k);
                     x += 2.0;
                 }
                 continue;
@@ -182,16 +193,16 @@ impl Sim for Blinds {
                 if r == 0.0 && lit > 0.12 {
                     let mut x = 0.0;
                     while x < W {
-                        p0.light(x, y, c[5], 0.35 * lit);
+                        p0.light(x, y, c[5], 0.35 * lt * lit);
                         x += 2.0;
                     }
                 }
                 y += 1.0;
             }
             // light squeezes through the gap under the slat, brighter as the gap narrows
-            let gap = SH - h;
+            let gap = sh - h;
             if gap > 0.5 && th > 0.12 && !under {
-                let k = (0.2 + 0.45 * js::pow(1.0 - gap / SH, 1.5)) * js::min(1.0, th / 0.4);
+                let k = (0.2 + 0.45 * js::pow(1.0 - gap / sh, 1.5)) * js::min(1.0, th / 0.4);
                 let gy = y1 + 1.0;
                 let mut y = gy;
                 while y < js::min(H, gy + gap.ceil()) {
@@ -200,8 +211,8 @@ impl Sim for Blinds {
                     if kk > 0.01 {
                         let mut x = 0.0;
                         while x < W {
-                            p0.light(x, y, c[6], kk);
-                            p0.light(x, y, c[4], kk * 0.5);
+                            p0.light(x, y, c[6], kk * lt);
+                            p0.light(x, y, c[4], kk * 0.5 * lt);
                             x += 1.0;
                         }
                     }
@@ -209,7 +220,7 @@ impl Sim for Blinds {
                 }
             }
             // a glint runs along the lit rim as the slat turns
-            let u = if t < OPEN0 { clamp01((t - SHUT0 - fi * STEP) / TURN) } else { clamp01((t - OPEN0 - fi * OSTEP) / OTURN) };
+            let u = if t < OPEN0 { clamp01((t - SHUT0 - fi * step) / TURN) } else { clamp01((t - OPEN0 - fi * OSTEP) / OTURN) };
             if lit > 0.3 && u > 0.05 && u < 0.95 {
                 clip.run(p0, |p| glint(p, W * (if t < OPEN0 { u } else { 1.0 - u }), y0, 6.0 * js::sin(PI * u), u * 3.0, c[6], c[5], 1.0));
             }

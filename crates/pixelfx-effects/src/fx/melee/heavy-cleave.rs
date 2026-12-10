@@ -20,8 +20,32 @@ pub static EFFECT: Effect = Effect {
         options: r##"{
             "palette": ["#2a0c10", "#5c1414", "#a3241a", "#e0481c", "#ff8a2a", "#ffc23d", "#fff0a0", "#ffffff"],
             "stone": "#4a3f69",
+            "radius": 37,
+            "width": 16,
+            "cracks": 4,
+            "ring": 46,
+            "slam": 1,
+            "sparks": 26,
+            "dust": 20,
+            "grit": 44,
+            "stones": 6,
+            "embers": 16,
             "seed": 5
         }"##,
+        controls: &[
+            Control { key: "radius", label: "Arc radius", group: "Arc", help: "How wide the axe's curve is, in pixels.", kind: ControlKind::Num { min: 26.0, max: 44.0, step: 1.0 } },
+            Control { key: "width", label: "Arc width", group: "Arc", help: "How thick the ember arc is.", kind: ControlKind::Num { min: 8.0, max: 22.0, step: 0.5 } },
+            Control { key: "slam", label: "Slam star size", group: "Slam", help: "How large the white impact star on the floor is.", kind: ControlKind::Num { min: 0.5, max: 1.6, step: 0.05 } },
+            Control { key: "ring", label: "Shock ring reach", group: "Slam", help: "How far the shock runs out along the floor, in pixels.", kind: ControlKind::Num { min: 20.0, max: 60.0, step: 1.0 } },
+            Control { key: "cracks", label: "Cracks", group: "Slam", help: "Glowing cracks splitting the floor.", kind: ControlKind::Count { min: 1, max: 8 } },
+            Control { key: "sparks", label: "Sparks", group: "Debris", help: "Sparks fanned up off the floor.", kind: ControlKind::Count { min: 1, max: 52 } },
+            Control { key: "embers", label: "Embers", group: "Debris", help: "Embers lifting off the cut.", kind: ControlKind::Count { min: 0, max: 32 } },
+            Control { key: "grit", label: "Grit", group: "Debris", help: "Specks of grit thrown forward.", kind: ControlKind::Count { min: 0, max: 90 } },
+            Control { key: "stones", label: "Stones", group: "Debris", help: "Stones thrown up that bounce and settle.", kind: ControlKind::Count { min: 0, max: 12 } },
+            Control { key: "dust", label: "Dust rolls", group: "Dust", help: "Dust clouds rolling out along the floor.", kind: ControlKind::Count { min: 0, max: 40 } },
+            Control { key: "palette", label: "Ember colours", group: "Colour", help: "Ramp for the arc, cracks and embers, dark to white-hot.", kind: ControlKind::Palette },
+            Control { key: "stone", label: "Stone colour", group: "Colour", help: "Base colour of the dust, grit and stones.", kind: ControlKind::Color },
+        ],
         layers: &[Layer::Back, Layer::Base, Layer::Front, Layer::Light],
         ..Meta::DEFAULT
     },
@@ -67,8 +91,19 @@ fn head(t: f64) -> f64 {
 fn passed_at(f: f64) -> f64 {
     RAISE + SWING * clamp01(f).sqrt()
 }
-const W: f64 = 16.0;
 const WE: f64 = 5.0;
+
+#[derive(Clone, Copy)]
+struct Knobs {
+    w: f64,
+    ring: f64,
+    slam: f64,
+    sparks: usize,
+    dust: usize,
+    grit: usize,
+    stones: usize,
+    embers: usize,
+}
 
 struct Shard {
     a: f64,
@@ -95,6 +130,7 @@ struct HeavyCleave {
     shards: Vec<Shard>,
     t: f64,
     hit: bool,
+    k: Knobs,
 }
 
 pub fn create(o: &Opts) -> Box<dyn Sim> {
@@ -104,7 +140,7 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
     let ps = Particles::new(ParticlesOpts { rng: Some(r.clone()), ground: Some(Box::new(|_| 0.0)), sparks: Some(vec![c[6], c[5], c[4], c[3]]), ..Default::default() });
     let bits = Bits::new(BitsOpts { ground: Some(Box::new(|_| 0.0)) });
     // the arc: from behind the head, over the top, down into the floor in front
-    let a = Swing { cx: 3.0, cy: -22.0, r: 37.0, sy: 0.88, rot: 0.32, a0: -2.45, dir: 1.0, ..Swing::DEFAULT };
+    let a = Swing { cx: 3.0, cy: -22.0, r: o.num("radius"), sy: 0.88, rot: 0.32, a0: -2.45, dir: 1.0, ..Swing::DEFAULT };
     let mut u1 = 0.0;
     while on_swing(&a, a.r, u1)[1] < -0.5 && u1 < 4.0 {
         u1 += 0.005;
@@ -112,7 +148,7 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
     let e = Swing { r: a.r * 0.76, ..a.clone() };
     let x = on_swing(&a, a.r - 2.0, u1)[0];
     let glint = on_swing(&a, a.r - 3.0, 0.0);
-    let lines = cracks(&r, x, 4, 40.0, 7.0, 0.4);
+    let lines = cracks(&r, x, o.num("cracks") as usize, 40.0, 7.0, 0.4);
     // the impact star: long spikes along the floor, shorter ones up
     let spikes = [-PI, -2.7, -2.15, -1.62, -1.05, -0.45, 0.0]
         .iter()
@@ -140,7 +176,17 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
             Shard { a: an, r: rr, v, arc }
         })
         .collect();
-    Box::new(HeavyCleave { c, r, st, ps, bits, dusted: Vec::new(), lights: Lights::new(), a, e, u1, x, glint, lines, spikes, shards, t: 0.0, hit: false })
+    let k = Knobs {
+        w: o.num("width"),
+        ring: o.num("ring"),
+        slam: o.num("slam"),
+        sparks: o.num("sparks") as usize,
+        dust: o.num("dust") as usize,
+        grit: o.num("grit") as usize,
+        stones: o.num("stones") as usize,
+        embers: o.num("embers") as usize,
+    };
+    Box::new(HeavyCleave { c, r, st, ps, bits, dusted: Vec::new(), lights: Lights::new(), a, e, u1, x, glint, lines, spikes, shards, t: 0.0, hit: false, k })
 }
 
 impl HeavyCleave {
@@ -194,7 +240,7 @@ impl HeavyCleave {
 impl Sim for HeavyCleave {
     fn update(&mut self, dt: f64, _o: &Opts) {
         self.t += dt;
-        let (r, c, t, st, x, glint, u1, a) = (&self.r, &self.c, self.t, &self.st, self.x, self.glint, self.u1, &self.a);
+        let (r, c, t, st, x, glint, u1, a, k) = (&self.r, &self.c, self.t, &self.st, self.x, self.glint, self.u1, &self.a, self.k);
         // heat gathers to the raised blade
         if t < RAISE - 0.04 && r.chance(0.35) {
             let an = r.range(0.0, TAU);
@@ -219,14 +265,14 @@ impl Sim for HeavyCleave {
             self.lights.add(x, -6.0, 26.0, WHITE, 0.9, 0.1);
             self.lights.add(x, -12.0, 64.0, c[4], 0.5, 0.8);
             // sparks fan up off the floor, most of them forward
-            for _ in 0..26 {
+            for _ in 0..k.sparks {
                 let an = -PI / 2.0 + r.range(-1.2, 1.35);
                 let sp = r.range(140.0, 360.0);
                 let life = r.range(0.15, 0.5);
                 self.ps.spawn(P::SPARK, x, -1.0, js::cos(an) * sp, js::sin(an) * sp - 40.0, life, WHITE, 1.0, 0.0, 0);
             }
             // dust rolls out both ways along the floor
-            for i in 0..20 {
+            for i in 0..k.dust {
                 let s = if i % 2 != 0 { -1.0 } else { 1.0 };
                 let px = x + s * r.range(0.0, 8.0);
                 let py = -r.range(2.0, 6.0);
@@ -257,7 +303,7 @@ impl Sim for HeavyCleave {
                 self.ps.spawn(P::DUST, px, py, vx, vy, life, st.dust, size, 0.0, 0);
             }
             // grit and a few stones thrown up, forward
-            for _ in 0..44 {
+            for _ in 0..k.grit {
                 let an = -PI / 2.0 + r.range(-0.7, 1.0);
                 let sp = r.range(60.0, 230.0);
                 let px = x + r.range(-3.0, 3.0);
@@ -266,7 +312,7 @@ impl Sim for HeavyCleave {
                 let size = if r.chance(0.35) { 2.0 } else { 1.0 };
                 self.ps.spawn(P::GRIT, px, -1.0, js::cos(an) * sp, js::sin(an) * sp, life, col, size, 0.0, 0);
             }
-            for _ in 0..6 {
+            for _ in 0..k.stones {
                 let bx = x + r.range(-3.0, 3.0);
                 let vx = r.range(-50.0, 110.0);
                 let vy = -r.range(120.0, 260.0);
@@ -278,7 +324,7 @@ impl Sim for HeavyCleave {
                 self.dusted.push(false);
             }
             // embers lift off the cut
-            for _ in 0..16 {
+            for _ in 0..k.embers {
                 let px = x + r.range(-8.0, 8.0);
                 let py = -r.range(1.0, 6.0);
                 let vx = r.range(-50.0, 60.0);
@@ -346,7 +392,7 @@ impl Sim for HeavyCleave {
             // the shock runs out along the floor: the far half behind the fighter
             let k = q / 0.45;
             if k < 1.0 {
-                band(p, x0, 0.5, 6.0 + 46.0 * ease::out_cubic(k), 0.16, js::max(1.0, 3.0 * (1.0 - k)), 1.15 - k, &[st.body, st.light, c[4], c[6]], |g| js::sin(g) < 0.0, false);
+                band(p, x0, 0.5, 6.0 + self.k.ring * ease::out_cubic(k), 0.16, js::max(1.0, 3.0 * (1.0 - k)), 1.15 - k, &[st.body, st.light, c[4], c[6]], |g| js::sin(g) < 0.0, false);
             }
         }
         self.ps.draw(p, Some(Pass::Back));
@@ -395,12 +441,12 @@ impl Sim for HeavyCleave {
             // the near half of the shock ring
             let k = q / 0.45;
             if k < 1.0 {
-                band(p, x0, 0.5, 6.0 + 46.0 * ease::out_cubic(k), 0.16, js::max(1.0, 3.0 * (1.0 - k)), 1.15 - k, &[st.body, st.light, c[4], c[6]], |g| js::sin(g) >= 0.0, false);
+                band(p, x0, 0.5, 6.0 + self.k.ring * ease::out_cubic(k), 0.16, js::max(1.0, 3.0 * (1.0 - k)), 1.15 - k, &[st.body, st.light, c[4], c[6]], |g| js::sin(g) >= 0.0, false);
             }
         }
         // the arc and its echo, then a dotted trace of embers where it has been
         self.arc(p, &self.e, WE, 0.02, false);
-        self.arc(p, &self.a, W, 0.0, true);
+        self.arc(p, &self.a, self.k.w, 0.0, true);
         let a = &self.a;
         let tail = u1 * smooth(HIT + HOLD, HIT + HOLD + TRAIL, t);
         let th = 0.8 * (1.0 - clamp01((t - HIT - HOLD) / (TRAIL + 0.25)));
@@ -413,9 +459,9 @@ impl Sim for HeavyCleave {
         }
         // the white slam: an impact star flat on the floor, then slivers flying off and a hot pool
         if (0.0..0.035).contains(&q) {
-            star(p, x0, -1.0, &self.spikes, 1.0, 1.0, WHITE, c[6], c[7], c[5]);
+            star(p, x0, -1.0, &self.spikes, 1.0 * self.k.slam, 1.0, WHITE, c[6], c[7], c[5]);
         } else if (0.035..0.07).contains(&q) {
-            star(p, x0, -1.0, &self.spikes, 1.25, 0.55, c[7], c[6], c[6], c[4]);
+            star(p, x0, -1.0, &self.spikes, 1.25 * self.k.slam, 0.55, c[7], c[6], c[6], c[4]);
         }
         if (0.05..0.16).contains(&q) {
             let k = (q - 0.05) / 0.11;

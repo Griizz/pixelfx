@@ -22,8 +22,27 @@ pub static EFFECT: Effect = Effect {
             "palette": ["#4a1712", "#8a1f17", "#c9281f", "#f2561d", "#ff8a2a", "#ffc23d", "#ffe26b", "#fff3a6", "#ffffff"],
             "stone": "#4a3f69",
             "height": 140,
+            "width": 1,
+            "cracks": 9,
+            "flames": 1,
+            "embers": 1,
+            "sparks": 70,
+            "chunks": 18,
+            "grit": 60,
             "seed": 5
         }"##,
+        controls: &[
+            Control { key: "height", label: "Pillar height", group: "Pillar", help: "How high the column of fire climbs.", kind: ControlKind::Num { min: 60.0, max: 200.0, step: 5.0 } },
+            Control { key: "width", label: "Pillar width", group: "Pillar", help: "How thick the column is.", kind: ControlKind::Num { min: 0.6, max: 1.5, step: 0.05 } },
+            Control { key: "flames", label: "Flame density", group: "Pillar", help: "Flame shed off the sides and top.", kind: ControlKind::Num { min: 0.0, max: 2.5, step: 0.1 } },
+            Control { key: "cracks", label: "Floor cracks", group: "Floor", help: "Cracks racing out across the floor.", kind: ControlKind::Count { min: 3, max: 16 } },
+            Control { key: "embers", label: "Ember density", group: "Sparks", help: "Embers spewed high.", kind: ControlKind::Num { min: 0.0, max: 3.0, step: 0.1 } },
+            Control { key: "sparks", label: "Spark count", group: "Sparks", help: "Sparks thrown up at the eruption.", kind: ControlKind::Count { min: 0, max: 150 } },
+            Control { key: "chunks", label: "Rock chunks", group: "Debris", help: "Chunks of floor thrown out.", kind: ControlKind::Count { min: 0, max: 40 } },
+            Control { key: "grit", label: "Grit", group: "Debris", help: "Specks of grit thrown up.", kind: ControlKind::Count { min: 0, max: 150 } },
+            Control { key: "palette", label: "Fire palette", group: "Colour", help: "Fire colours, dark to bright.", kind: ControlKind::Palette },
+            Control { key: "stone", label: "Rock colour", group: "Colour", help: "Colour of the rocks and dust.", kind: ControlKind::Color },
+        ],
         layers: &[Layer::Back, Layer::Base, Layer::Front, Layer::Light],
         ..Meta::DEFAULT
     },
@@ -87,6 +106,7 @@ struct Strand {
 struct FlamePillar {
     h: Vec<u32>,
     hmax: f64,
+    wk: f64,
     st: Stone,
     r: Rng,
     ps: Particles,
@@ -133,8 +153,9 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
     let s = o.num("seed") * 13.0;
     // the cracks: jagged lines racing out from the middle across the floor (squashed for perspective), with branches
     let mut cracks = Vec::new();
-    for i in 0..9 {
-        let a = (i as f64 / 9.0) * TAU + r.range(-0.25, 0.25);
+    let n_cracks = o.num("cracks") as i64;
+    for i in 0..n_cracks {
+        let a = (i as f64 / n_cracks as f64) * TAU + r.range(-0.25, 0.25);
         let x = r.range(-1.0, 1.0);
         let y = r.range(-0.3, 0.3);
         let len = r.range(20.0, 40.0);
@@ -158,6 +179,7 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
     Box::new(FlamePillar {
         h,
         hmax,
+        wk: o.num("width"),
         st,
         r,
         ps,
@@ -193,9 +215,9 @@ impl FlamePillar {
         if tt < ERUPT {
             0.0
         } else if tt < FALL {
-            12.0 * (1.0 + 0.45 * js::exp(-(tt - ERUPT) * 7.0)) * (0.94 + 0.06 * noise(tt * 9.0, self.s + 1.0))
+            12.0 * self.wk * (1.0 + 0.45 * js::exp(-(tt - ERUPT) * 7.0)) * (0.94 + 0.06 * noise(tt * 9.0, self.s + 1.0))
         } else {
-            12.0 * (1.0 - smooth(FALL, GONE, tt)) + 1.5 * (1.0 - smooth(GONE - 0.1, GONE, tt))
+            12.0 * self.wk * (1.0 - smooth(FALL, GONE, tt)) + 1.5 * (1.0 - smooth(GONE - 0.1, GONE, tt))
         }
     }
     fn heat(&self, tt: f64) -> f64 {
@@ -349,7 +371,8 @@ impl FlamePillar {
 }
 
 impl Sim for FlamePillar {
-    fn update(&mut self, dt: f64, _o: &Opts) {
+    fn update(&mut self, dt: f64, o: &Opts) {
+        let (k_flames, k_embers) = (o.num("flames"), o.num("embers"));
         self.t += dt;
         let t = self.t;
         let hgt = self.height(t);
@@ -387,14 +410,14 @@ impl Sim for FlamePillar {
             self.erupted = true;
             self.lights.add(0.0, -40.0, 90.0, self.warm, 0.7, 0.6);
             self.lights.add(0.0, -8.0, 44.0, WHITE, 0.7, 0.1);
-            for _ in 0..70 {
+            for _ in 0..o.num("sparks") as i64 {
                 let a = -PI / 2.0 + r.range(-1.1, 1.1);
                 let sp = r.range(100.0, 260.0);
                 let x = r.range(-4.0, 4.0);
                 let life = r.range(0.25, 0.7);
                 self.ps.spawn(P::SPARK, x, -2.0, js::cos(a) * sp, js::sin(a) * sp, life, WHITE, 1.0, 0.0, 0);
             }
-            for _ in 0..18 {
+            for _ in 0..o.num("chunks") as i64 {
                 let x = r.range(-6.0, 6.0);
                 let vx = r.range(-110.0, 110.0);
                 let vy = -r.range(150.0, 330.0);
@@ -405,7 +428,7 @@ impl Sim for FlamePillar {
                 self.bits.add(Bit { kind: B::CHUNK, x, y: -2.0, vx, vy, g: 1.0, drag: 0.4, bounce: 0.3, life, a, va, s: sz, ..Bit::default() });
                 self.dusted.push(false);
             }
-            for _ in 0..60 {
+            for _ in 0..o.num("grit") as i64 {
                 let a = -PI / 2.0 + r.range(-0.9, 0.9);
                 let sp = r.range(80.0, 260.0);
                 let x = r.range(-5.0, 5.0);
@@ -428,7 +451,7 @@ impl Sim for FlamePillar {
         }
         // the roar: flame shed off the sides, a billowing cap, embers spewed high
         if t > ERUPT && t < GONE && hgt > 4.0 {
-            if r.chance(0.9 * dt * 60.0) {
+            if r.chance(0.9 * k_flames * dt * 60.0) {
                 let s = r.sign();
                 let y = -r.range(4.0, hgt * 0.9);
                 let x = s * w * r.range(0.7, 1.1);
@@ -449,7 +472,7 @@ impl Sim for FlamePillar {
                 let flag = if r.chance(0.6) { PF::SMOKES | (if t < FALL - 0.3 { PF::BIG } else { 0 }) } else { 0 };
                 self.ps.spawn(P::FIRE, x, y, vx, vy, life, 0, size, 0.0, flag);
             }
-            if t < FALL && r.chance(0.5 * dt * 60.0) {
+            if t < FALL && r.chance(0.5 * k_embers * dt * 60.0) {
                 let x = r.range(-w, w) * 0.6;
                 let vx = r.range(-60.0, 60.0);
                 let vy = -r.range(50.0, 110.0);

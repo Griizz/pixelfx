@@ -13,7 +13,20 @@ pub static EFFECT: Effect = Effect {
         desc: "A white-hot blade edge slices across the screen, light ahead of it and sparks spraying back over the cover; a second cut flashes through and the cover splits apart.",
         tags: ["slash", "blade", "cut", "sparks", "wipe"],
         duration: D,
-        options: r##"{ "color": "#0b0a10", "seed": 2, "palette": ["#151a3d", "#212f6b", "#2c58aa", "#3a8bd8", "#62c8f4", "#b8c9e8", "#e8f1ff", "#ffffff"], "sparks": ["#fff3a6", "#ffe26b", "#ff8a2a", "#f2561d"] }"##,
+        options: r##"{ "color": "#0b0a10", "seed": 2, "palette": ["#151a3d", "#212f6b", "#2c58aa", "#3a8bd8", "#62c8f4", "#b8c9e8", "#e8f1ff", "#ffffff"], "sparks": ["#fff3a6", "#ffe26b", "#ff8a2a", "#f2561d"], "spray": 0.035, "burst": 1, "halo": 18, "tip": 12, "shavings": 18, "split": 46, "apart": 1500, "glow": 1 }"##,
+        controls: &[
+            Control { key: "spray", label: "Spark bursts", group: "Blade", help: "How often the blade bites and throws a fountain of sparks.", kind: ControlKind::Num { min: 0.0, max: 0.12, step: 0.005 } },
+            Control { key: "burst", label: "Burst size", group: "Blade", help: "Scales how many sparks each fountain throws.", kind: ControlKind::Num { min: 0.0, max: 3.0, step: 0.1 } },
+            Control { key: "halo", label: "Light ahead", group: "Blade", help: "How far the light reaches ahead of the blade.", kind: ControlKind::Num { min: 4.0, max: 40.0, step: 1.0 } },
+            Control { key: "glow", label: "Glow strength", group: "Blade", help: "Strength of the light along the blade and the seam.", kind: ControlKind::Num { min: 0.0, max: 2.5, step: 0.1 } },
+            Control { key: "tip", label: "Cut sparks", group: "Second cut", help: "Sparks thrown from the end of the second cut.", kind: ControlKind::Count { min: 0, max: 40 } },
+            Control { key: "shavings", label: "Shavings", group: "Second cut", help: "Shavings flung off the length of the cut.", kind: ControlKind::Count { min: 0, max: 60 } },
+            Control { key: "split", label: "Split sparks", group: "Second cut", help: "Sparks that spray from the seam as the cover splits.", kind: ControlKind::Count { min: 0, max: 120 } },
+            Control { key: "apart", label: "Split speed", group: "Second cut", help: "How hard the halves fly apart.", kind: ControlKind::Num { min: 300.0, max: 4000.0, step: 100.0 } },
+            Control { key: "color", label: "Cover colour", group: "Colour", help: "Colour of the cover that is cut.", kind: ControlKind::Color },
+            Control { key: "palette", label: "Blade palette", group: "Colour", help: "Smear and light colours, dark to bright.", kind: ControlKind::Palette },
+            Control { key: "sparks", label: "Spark colours", group: "Colour", help: "Colours of the sparks, bright to dark.", kind: ControlKind::Palette },
+        ],
         layers: &[Layer::Base, Layer::Front, Layer::Light],
     },
     create: Some(create),
@@ -21,7 +34,6 @@ pub static EFFECT: Effect = Effect {
 };
 
 const SL: f64 = 0.55;
-const HALO: f64 = 18.0;
 const T0: f64 = 0.06;
 const SWEEP: f64 = 0.62;
 const E0: f64 = -(H / 2.0) * SL - 4.0;
@@ -88,6 +100,14 @@ struct SlashWipe {
     tipped: bool,
     split: bool,
     end: f64,
+    spray: f64,
+    burst: f64,
+    halo: f64,
+    tip: usize,
+    shavings: usize,
+    split_n: usize,
+    apart: f64,
+    gl: f64,
 }
 
 pub fn create(o: &Opts) -> Box<dyn Sim> {
@@ -160,6 +180,14 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
         tipped: false,
         split: false,
         end: D - 0.05,
+        spray: o.num("spray"),
+        burst: o.num("burst"),
+        halo: o.num("halo"),
+        tip: o.num("tip") as usize,
+        shavings: o.num("shavings") as usize,
+        split_n: o.num("split") as usize,
+        apart: o.num("apart"),
+        gl: o.num("glow"),
     })
 }
 
@@ -169,7 +197,7 @@ impl SlashWipe {
         let t = self.t;
         let slip = 5.0 * ease::out_cubic(clamp01((t - SLIP) / 0.12)) * (if hf.s > 0.0 { 1.0 } else { -0.4 });
         let u = js::max(0.0, t - SPLIT);
-        let sep = 30.0 * u + 0.5 * 1500.0 * u * u;
+        let sep = 30.0 * u + 0.5 * self.apart * u * u;
         let rot = hf.spin * u * u;
         Place { dx: self.ux * slip + hf.s * self.nx * sep, dy: self.uy * slip + hf.s * self.ny * sep, rot, sep }
     }
@@ -196,12 +224,12 @@ impl Sim for SlashWipe {
             self.lights.add(4.0, 4.0, 60.0, c[5], 0.6, 0.25);
         }
         // in bursts: each a fountain of sparks off one spot where the edge bites
-        self.acc += sp * dt * 0.035;
+        self.acc += sp * dt * self.spray;
         while self.acc > 1.0 {
             let y = rg.range(4.0, H - 4.0);
             let x = x_at(e, y) - 1.0;
             let a0 = PI + rg.range(-0.1, 0.6);
-            let n = rg.int(5.0, 10.0);
+            let n = js::round(rg.int(5.0, 10.0) * self.burst);
             if !(x < 0.0 || x >= W) {
                 let mut i = 0.0;
                 while i < n {
@@ -225,13 +253,13 @@ impl Sim for SlashWipe {
         // the second cut lands: a glint at its end, sparks thrown on along it, shavings off its length
         if !self.tipped && t >= CUT + CSW {
             self.tipped = true;
-            for _ in 0..12 {
+            for _ in 0..self.tip {
                 let an = js::atan2(uy, ux) + rg.range(-0.5, 0.5);
                 let v = rg.range(150.0, 400.0);
                 let life = rg.range(0.12, 0.35);
                 self.ps.spawn(P::SPARK, b[0] - ux * 2.0, b[1] - uy * 2.0, js::cos(an) * v, js::sin(an) * v, life, WHITE, 1.0, 0.0, 0);
             }
-            for _ in 0..18 {
+            for _ in 0..self.shavings {
                 let k = rg.range(0.1, 1.0);
                 let x = a[0] + (b[0] - a[0]) * k;
                 let y = a[1] + (b[1] - a[1]) * k;
@@ -249,7 +277,7 @@ impl Sim for SlashWipe {
         // and the halves break apart: sparks spray out of the opening seam both ways
         if !self.split && t >= SPLIT {
             self.split = true;
-            for _ in 0..46 {
+            for _ in 0..self.split_n {
                 let k = rg.range(0.0, 1.0);
                 let x = a[0] + (b[0] - a[0]) * k;
                 let y = a[1] + (b[1] - a[1]) * k;
@@ -270,6 +298,7 @@ impl Sim for SlashWipe {
 
     fn draw(&mut self, p0: &mut Painter<'_>, _t: f64, _o: &Opts) {
         let (c, ink, t, n) = (&self.c, self.ink, self.t, self.n);
+        let (halo, gl) = (self.halo, self.gl);
         let (ux, uy, nx, ny, a_, b_, lc) = (self.ux, self.uy, self.nx, self.ny, self.a, self.b, self.lc);
         let clip = Clip::to(p0);
         let cs = cs();
@@ -283,7 +312,7 @@ impl Sim for SlashWipe {
             while y < H {
                 let xe = x_at(e, y + 0.5);
                 let ia = clamp((xe - (ls + 10.0) / cs).floor(), 0.0, W);
-                let ib = clamp((xe + HALO / cs).ceil(), 0.0, W);
+                let ib = clamp((xe + halo / cs).ceil(), 0.0, W);
                 if ia > 0.0 {
                     rect(p0, 0.0, y, ia, 1.0, ink);
                 }
@@ -291,10 +320,10 @@ impl Sim for SlashWipe {
                 while x < ib {
                     let d = (xe - (x + 0.5)) * cs;
                     if d < 0.0 {
-                        let u = 1.0 + d / HALO;
-                        p0.light(x, y, c[5], 0.32 * u * u);
+                        let u = 1.0 + d / halo;
+                        p0.light(x, y, c[5], 0.32 * gl * u * u);
                         if d > -4.0 {
-                            p0.light(x, y, WHITE, 0.3 * js::pow(1.0 + d / 4.0, 2.0));
+                            p0.light(x, y, WHITE, 0.3 * gl * js::pow(1.0 + d / 4.0, 2.0));
                         }
                         x += 1.0;
                         continue;
@@ -312,7 +341,7 @@ impl Sim for SlashWipe {
                         }
                     }
                     if d < ls + 2.0 {
-                        p0.light(x, y, c[5], 0.3 * (1.0 - d / (ls + 2.0)));
+                        p0.light(x, y, c[5], 0.3 * gl * (1.0 - d / (ls + 2.0)));
                     }
                     x += 1.0;
                 }
@@ -352,7 +381,7 @@ impl Sim for SlashWipe {
                         let d = (x - a[0]) * mx + (y - a[1]) * my;
                         if d < deep {
                             if d < 2.0 {
-                                p.light(x, y, c[5], 0.4 * heat * (1.0 - d / 2.0));
+                                p.light(x, y, c[5], 0.4 * gl * heat * (1.0 - d / 2.0));
                             }
                             return rim[js::max(0.0, d.floor()) as usize];
                         }
@@ -364,7 +393,7 @@ impl Sim for SlashWipe {
                     clip.run(p0, |p| {
                         for i in 0..8 {
                             let k = (i as f64 + 0.5) / 8.0;
-                            p.glow(a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k, 12.0 + pl.sep * 0.15, c[5], 0.3 * heat);
+                            p.glow(a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k, 12.0 + pl.sep * 0.15, c[5], 0.3 * gl * heat);
                         }
                     });
                 }
@@ -409,7 +438,7 @@ impl Sim for SlashWipe {
                         let xx = x - 1.0;
                         p0.dot(xx, y, c[n - 1 - clamp(ci, 0.0, n as f64 - 1.0) as usize], js::min(1.0, v / 0.4));
                         if q < 0.5 {
-                            p0.light(xx, y, c[5], 0.4 * (1.0 - age));
+                            p0.light(xx, y, c[5], 0.4 * gl * (1.0 - age));
                         }
                     }
                     y += 1.0;

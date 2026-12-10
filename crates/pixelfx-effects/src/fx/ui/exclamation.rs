@@ -12,7 +12,25 @@ pub static EFFECT: Effect = Effect {
         fps: 30.0,
         bg: "ground",
         actor: 2,
-        options: r##"{ "palette": ["#2a1405", "#6a2e06", "#b85a0a", "#f08c14", "#ffc23a", "#ffe580", "#fff6c8", "#ffffff"], "seed": 3 }"##,
+        options: r##"{
+            "palette": ["#2a1405", "#6a2e06", "#b85a0a", "#f08c14", "#ffc23a", "#ffe580", "#fff6c8", "#ffffff"],
+            "height": 45,
+            "wobble": 0.28,
+            "ticks": 3,
+            "tick_len": 1,
+            "burst": 8,
+            "pop": 7,
+            "seed": 3
+        }"##,
+        controls: &[
+            Control { key: "height", label: "Height above head", group: "Mark", help: "How high the mark rests above the head, in pixels.", kind: ControlKind::Num { min: 35.0, max: 60.0, step: 1.0 } },
+            Control { key: "wobble", label: "Wobble", group: "Mark", help: "How much the mark wobbles after it lands.", kind: ControlKind::Num { min: 0.0, max: 0.5, step: 0.02 } },
+            Control { key: "ticks", label: "Surprise ticks", group: "Ticks", help: "Ticks flicking out on each side.", kind: ControlKind::Count { min: 0, max: 5 } },
+            Control { key: "tick_len", label: "Tick length", group: "Ticks", help: "How long the ticks are.", kind: ControlKind::Num { min: 0.5, max: 1.5, step: 0.05 } },
+            Control { key: "burst", label: "Launch stars", group: "Sparkles", help: "Stars as the mark leaves the head.", kind: ControlKind::Count { min: 0, max: 20 } },
+            Control { key: "pop", label: "Pop stars", group: "Sparkles", help: "Stars as the mark pops away.", kind: ControlKind::Count { min: 0, max: 16 } },
+            Control { key: "palette", label: "Colours", group: "Colour", help: "Mark and glow ramp, dark to light.", kind: ControlKind::Palette },
+        ],
         ..Meta::DEFAULT
     },
     create: Some(create),
@@ -39,7 +57,6 @@ pub fn act() -> Act {
 
 const DUR: f64 = 1.4;
 const HEAD: f64 = -40.0;
-const REST: f64 = -45.0;
 const POP: f64 = 1.1;
 
 // the mark: a bar that tapers to its foot and a round dot, with a dark outline, lit down its left side,
@@ -109,6 +126,12 @@ struct Exclamation {
     t: f64,
     popped: bool,
     sprung: bool,
+    rest: f64,
+    wobble: f64,
+    ticks: usize,
+    tick_len: f64,
+    burst: usize,
+    pop: usize,
 }
 
 const END: f64 = DUR - 0.05;
@@ -117,7 +140,22 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
     let c = fit(&o.ramp("palette"), 8);
     let r = Rng::new(o.num("seed"));
     let ps = Particles::new(ParticlesOpts { rng: Some(r.clone()), sparks: Some(vec![c[7], c[6], c[5], c[3]]), ..Default::default() });
-    Box::new(Exclamation { c, r, ps, lights: Lights::new(), m: Mark { y: HEAD, vy: -420.0, sq: 0.0, landed: false }, t: 0.0, popped: false, sprung: false })
+    Box::new(Exclamation {
+        c,
+        r,
+        ps,
+        lights: Lights::new(),
+        m: Mark { y: HEAD, vy: -420.0, sq: 0.0, landed: false },
+        t: 0.0,
+        popped: false,
+        sprung: false,
+        rest: -o.num("height"),
+        wobble: o.num("wobble"),
+        ticks: o.num("ticks") as usize,
+        tick_len: o.num("tick_len"),
+        burst: o.num("burst") as usize,
+        pop: o.num("pop") as usize,
+    })
 }
 
 impl Sim for Exclamation {
@@ -128,7 +166,7 @@ impl Sim for Exclamation {
         let m = &mut self.m;
         if t < POP {
             // a stiff spring pulls it to its rest above the head
-            m.vy += (-(m.y - REST) * 900.0 - m.vy * 14.0) * dt;
+            m.vy += (-(m.y - self.rest) * 900.0 - m.vy * 14.0) * dt;
             m.y += m.vy * dt;
             if !m.landed && m.vy > 0.0 {
                 m.landed = true;
@@ -140,7 +178,7 @@ impl Sim for Exclamation {
         if !self.sprung && t >= 0.04 {
             self.sprung = true;
             self.lights.add(0.0, HEAD - 4.0, 26.0, c[5], 0.6, 0.25);
-            for i in 0..8 {
+            for i in 0..self.burst {
                 let an = -PI / 2.0 + r.range(-1.3, 1.3);
                 let sp = r.range(40.0, 90.0);
                 let x = r.range(-4.0, 4.0);
@@ -151,13 +189,13 @@ impl Sim for Exclamation {
         }
         if !self.popped && t >= POP + 0.05 {
             self.popped = true;
-            self.lights.add(0.0, REST - 13.0, 28.0, c[5], 0.5, 0.2);
-            for i in 0..7 {
-                let an = (i as f64 / 7.0) * TAU + r.range(-0.2, 0.2);
+            self.lights.add(0.0, self.rest - 13.0, 28.0, c[5], 0.5, 0.2);
+            for i in 0..self.pop {
+                let an = (i as f64 / self.pop as f64) * TAU + r.range(-0.2, 0.2);
                 let sp = r.range(30.0, 60.0);
                 let life = js::min(r.range(0.2, 0.35), END - t);
                 let col = r.pick(&[c[7], c[6], c[5]]);
-                self.ps.spawn(P::STAR, js::cos(an) * 5.0, REST - 13.0 + js::sin(an) * 9.0, js::cos(an) * sp, js::sin(an) * sp, life, col, if i % 3 != 0 { 0.6 } else { 1.4 }, 0.0, 0);
+                self.ps.spawn(P::STAR, js::cos(an) * 5.0, self.rest - 13.0 + js::sin(an) * 9.0, js::cos(an) * sp, js::sin(an) * sp, life, col, if i % 3 != 0 { 0.6 } else { 1.4 }, 0.0, 0);
             }
         }
         self.ps.update(dt);
@@ -173,12 +211,12 @@ impl Sim for Exclamation {
                 continue;
             }
             for s in [-1.0, 1.0] {
-                for i in 0..3 {
+                for i in 0..self.ticks {
                     let an = -PI / 2.0 + s * (0.55 + i as f64 * 0.42);
                     let r0 = 14.0 + 7.0 * ease::out_cubic(u);
-                    let l = len * js::sin(u * PI) * (if i == 1 { 1.0 } else { 0.75 });
+                    let l = len * self.tick_len * js::sin(u * PI) * (if i == 1 { 1.0 } else { 0.75 });
                     let cx = 0.0;
-                    let cy = REST - 13.0;
+                    let cy = self.rest - 13.0;
                     let ca = js::cos(an);
                     let sa = js::sin(an);
                     if l < 0.8 {
@@ -203,7 +241,7 @@ impl Sim for Exclamation {
                 sx = 1.0 + 0.3 * pu;
                 sy = sx;
             }
-            let wob = 0.28 * js::exp(-k * 4.0) * js::sin(k * 26.0);
+            let wob = self.wobble * js::exp(-k * 4.0) * js::sin(k * 26.0);
             let white = k < 0.06 || pu > 0.0;
             if sx > 0.1 {
                 bang(p, c, 0.0, m.y, sx, sy, wob, white);

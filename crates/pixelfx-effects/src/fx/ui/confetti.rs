@@ -14,7 +14,29 @@ pub static EFFECT: Effect = Effect {
         loop_: false,
         fps: 30.0,
         bg: "ground",
-        options: r##"{ "palette": ["#ff4a5a", "#ff9a2a", "#ffe03c", "#5ad84a", "#3cc8ff", "#7a6cff", "#f53cd1"], "seed": 11 }"##,
+        options: r##"{
+            "palette": ["#ff4a5a", "#ff9a2a", "#ffe03c", "#5ad84a", "#3cc8ff", "#7a6cff", "#f53cd1"],
+            "paper": 46,
+            "streamers": 4,
+            "force": 1,
+            "spread": 0.38,
+            "fall": 1,
+            "flutter": 1,
+            "smoke": 6,
+            "sparks": 12,
+            "seed": 11
+        }"##,
+        controls: &[
+            Control { key: "paper", label: "Paper bits", group: "Paper", help: "Bits of paper from each popper.", kind: ControlKind::Count { min: 1, max: 100 } },
+            Control { key: "streamers", label: "Streamers", group: "Streamers", help: "Curly streamers from each popper.", kind: ControlKind::Count { min: 0, max: 8 } },
+            Control { key: "force", label: "Burst force", group: "Burst", help: "How hard the poppers throw things.", kind: ControlKind::Num { min: 0.5, max: 1.2, step: 0.05 } },
+            Control { key: "spread", label: "Burst spread", group: "Burst", help: "How wide the paper fans out of the cone, in radians.", kind: ControlKind::Num { min: 0.1, max: 0.8, step: 0.02 } },
+            Control { key: "fall", label: "Fall speed", group: "Fall", help: "How fast paper and streamers drift down.", kind: ControlKind::Num { min: 0.5, max: 1.5, step: 0.05 } },
+            Control { key: "flutter", label: "Flutter width", group: "Fall", help: "How far they swing from side to side while falling.", kind: ControlKind::Num { min: 0.3, max: 1.5, step: 0.05 } },
+            Control { key: "smoke", label: "Popper smoke", group: "Bang", help: "Puffs of smoke from each bang.", kind: ControlKind::Count { min: 0, max: 12 } },
+            Control { key: "sparks", label: "Popper sparks", group: "Bang", help: "Sparks from each bang.", kind: ControlKind::Count { min: 0, max: 30 } },
+            Control { key: "palette", label: "Confetti colours", group: "Colour", help: "Colours of paper and streamers.", kind: ControlKind::Palette },
+        ],
         layers: &[Layer::Back, Layer::Base, Layer::Front, Layer::Light],
         ..Meta::DEFAULT
     },
@@ -109,6 +131,18 @@ struct Ribbon {
     fall: f64,
 }
 
+#[derive(Clone, Copy)]
+struct Knobs {
+    paper: usize,
+    streamers: usize,
+    smoke: usize,
+    sparks: usize,
+    force: f64,
+    spread: f64,
+    fall: f64,
+    flutter: f64,
+}
+
 struct Confetti {
     c: Vec<u32>,
     r: Rng,
@@ -118,6 +152,7 @@ struct Confetti {
     ribbons: Vec<Ribbon>,
     fired: [bool; 2],
     t: f64,
+    k: Knobs,
 }
 
 const END: f64 = DUR - 0.05;
@@ -138,33 +173,44 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
         sparks: Some(vec![hex("#ffffff"), hex("#fff3a6"), hex("#ffc23d"), hex("#ff8a2a")]),
         ..Default::default()
     });
-    Box::new(Confetti { c, r, ps, lights: Lights::new(), bits: Vec::new(), ribbons: Vec::new(), fired: [false, false], t: 0.0 })
+    let k = Knobs {
+        paper: o.num("paper") as usize,
+        streamers: o.num("streamers") as usize,
+        smoke: o.num("smoke") as usize,
+        sparks: o.num("sparks") as usize,
+        force: o.num("force"),
+        spread: o.num("spread"),
+        fall: o.num("fall"),
+        flutter: o.num("flutter"),
+    };
+    Box::new(Confetti { c, r, ps, lights: Lights::new(), bits: Vec::new(), ribbons: Vec::new(), fired: [false, false], t: 0.0, k })
 }
 
 impl Confetti {
     fn fire(&mut self, pp: &Popper) {
+        let k = self.k;
         let (c, r) = (&self.c, &self.r);
         let mx = pp.x + js::cos(pp.a) * 11.0;
         let my = pp.y + js::sin(pp.a) * 11.0;
         self.lights.add(mx, my, 34.0, WHITE, 0.6, 0.12);
         self.lights.add(mx, my, 50.0, c[2], 0.4, 0.4);
-        for _ in 0..6 {
+        for _ in 0..k.smoke {
             let vx = js::cos(pp.a) * r.range(20.0, 60.0) + r.range(-10.0, 10.0);
             let vy = js::sin(pp.a) * r.range(20.0, 60.0);
             let life = r.range(0.6, 1.0);
             let size = r.range(2.5, 4.0);
             self.ps.spawn(P::SMOKE, mx, my, vx, vy, life, hex("#5d5660"), size, 0.0, 0);
         }
-        for _ in 0..12 {
+        for _ in 0..k.sparks {
             let an = pp.a + r.range(-0.5, 0.5);
             let sp = r.range(120.0, 260.0);
             let life = r.range(0.1, 0.25);
             self.ps.spawn(P::SPARK, mx, my, js::cos(an) * sp, js::sin(an) * sp, life, WHITE, 1.0, 0.0, 0);
         }
         // paper: thrown hard up the cone, the air soon stalls it
-        for _ in 0..46 {
-            let an = pp.a + r.range(-0.38, 0.38);
-            let sp = r.range(200.0, 380.0);
+        for _ in 0..k.paper {
+            let an = pp.a + r.range(-k.spread, k.spread);
+            let sp = r.range(200.0, 380.0) * k.force;
             self.bits.push(Paper {
                 x: mx,
                 y: my,
@@ -178,18 +224,18 @@ impl Confetti {
                 flip: r.range(0.0, TAU),
                 fs: r.range(5.0, 13.0),
                 ph: r.range(0.0, TAU),
-                amp: r.range(5.0, 12.0),
+                amp: r.range(5.0, 12.0) * k.flutter,
                 fw: r.range(2.0, 3.4),
                 x0: 0.0,
                 mode: 0,
                 rest: 0.0,
-                fall: r.range(26.0, 40.0),
+                fall: r.range(26.0, 40.0) * k.fall,
             });
         }
         // streamers: a head that flies like the paper, a tail that follows it and curls
-        for _ in 0..4 {
+        for _ in 0..k.streamers {
             let an = pp.a + r.range(-0.25, 0.25);
-            let sp = r.range(220.0, 330.0);
+            let sp = r.range(220.0, 330.0) * k.force;
             let n = 11;
             self.ribbons.push(Ribbon {
                 pts: vec![[mx, my]; n],
@@ -197,12 +243,12 @@ impl Confetti {
                 vy: js::sin(an) * sp,
                 c: r.pick(c),
                 ph: r.range(0.0, TAU),
-                amp: r.range(6.0, 12.0),
+                amp: r.range(6.0, 12.0) * k.flutter,
                 fw: r.range(1.5, 2.4),
                 mode: 0,
                 x0: 0.0,
                 curl: r.range(0.7, 1.1),
-                fall: r.range(22.0, 32.0),
+                fall: r.range(22.0, 32.0) * k.fall,
             });
         }
     }

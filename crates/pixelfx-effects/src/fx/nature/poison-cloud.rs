@@ -1,3 +1,4 @@
+use pixelfx::core::fx::Step;
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -17,9 +18,27 @@ pub static EFFECT: Effect = Effect {
         options: r##"{
             "palette": ["#0e0816", "#24123a", "#3e2056", "#5a3a62", "#6a6a3a", "#96aa30", "#cce040", "#f4ffa0"],
             "spread": 1,
+            "height": 1,
+            "density": 1,
+            "plumes": 5,
+            "specks": 30,
+            "pockets": 6,
+            "glow": 1,
             "seed": 3
         }"##,
         layers: &[Layer::Back, Layer::Base, Layer::Front, Layer::Light],
+        steps: &[("spread", Step::Num(0.05)), ("height", Step::Num(0.05)), ("density", Step::Num(0.05)), ("glow", Step::Num(0.1))],
+        controls: &[
+            Control { key: "spread", label: "Spread", group: "Cloud", help: "How far the gas creeps out along the floor.", kind: ControlKind::Num { min: 0.4, max: 1.0, step: 0.05 } },
+            Control { key: "height", label: "Cloud height", group: "Cloud", help: "How tall the sheets of gas rise.", kind: ControlKind::Num { min: 0.5, max: 1.4, step: 0.05 } },
+            Control { key: "density", label: "Gas density", group: "Cloud", help: "How thick and opaque the gas is.", kind: ControlKind::Num { min: 0.4, max: 1.5, step: 0.05 } },
+            Control { key: "plumes", label: "Plumes", group: "Plumes", help: "Ribbons of gas twisting up off the cloud.", kind: ControlKind::Count { min: 0, max: 12 } },
+            Control { key: "specks", label: "Specks", group: "Specks", help: "Twinkling specks drifting out through the gas.", kind: ControlKind::Count { min: 0, max: 60 } },
+            Control { key: "pockets", label: "Light pockets", group: "Light", help: "Pockets of light wandering inside the cloud.", kind: ControlKind::Count { min: 0, max: 12 } },
+            Control { key: "glow", label: "Glow", group: "Light", help: "Strength of the light inside the gas.", kind: ControlKind::Num { min: 0.0, max: 1.5, step: 0.1 } },
+            Control { key: "palette", label: "Gas colours", group: "Colour", help: "Ramp of the gas, dark to bright.", kind: ControlKind::Palette },
+        ],
+        layers_fn: Some(layers),
         ..Meta::DEFAULT
     },
     draw: Some(draw),
@@ -27,6 +46,7 @@ pub static EFFECT: Effect = Effect {
     ..Effect::EMPTY
 };
 
+#[derive(Clone, Copy)]
 struct Sheet {
     h: f64,
     e: f64,
@@ -146,8 +166,8 @@ fn sheet(p: &mut Painter, c: &[u32], sh: &Sheet, si: usize, e: f64, t: f64, seed
 }
 
 // plumes: columns that lift off the sheets and twist into ribbons, thinning as they climb
-fn plumes(p: &mut Painter, c: &[u32], e: f64, t: f64, seed: f64) {
-    cycle(t, D, 5, seed, |g: &Rng| g.range(2.4, 3.2), |age, l, r, _| {
+fn plumes(p: &mut Painter, c: &[u32], e: f64, t: f64, seed: f64, n: usize) {
+    cycle(t, D, n, seed, |g: &Rng| g.range(2.4, 3.2), |age, l, r, _| {
         let u = age / l;
         let x0 = r.range(-0.55, 0.55) * e;
         let rise = r.range(13.0, 19.0);
@@ -186,8 +206,8 @@ fn plumes(p: &mut Painter, c: &[u32], e: f64, t: f64, seed: f64) {
 }
 
 // specks drifting out through the gas with its flow, twinkling
-fn specks(p: &mut Painter, c: &[u32], e: f64, t: f64, seed: f64) {
-    cycle(t, D, 30, seed, |g: &Rng| g.range(1.5, 2.6), |age, l, r, _| {
+fn specks(p: &mut Painter, c: &[u32], e: f64, t: f64, seed: f64, n: usize) {
+    cycle(t, D, n, seed, |g: &Rng| g.range(1.5, 2.6), |age, l, r, _| {
         let u = age / l;
         let s = r.sign();
         let x = s * (r.range(0.05, 0.7) * e + age * r.range(6.0, 14.0));
@@ -201,27 +221,34 @@ fn specks(p: &mut Painter, c: &[u32], e: f64, t: f64, seed: f64) {
     });
 }
 
+// the sheets with the height and density the options ask for
+fn sheets(o: &Opts) -> [Sheet; 3] {
+    let (hs, dens) = (o.num("height"), o.num("density"));
+    SHEETS.map(|s| Sheet { h: s.h * hs, a: s.a * dens, ..s })
+}
+
 pub fn draw_back(p: &mut Painter, t: f64, o: &Opts) {
     let c = fit(&o.ramp("palette"), 8);
     let e = 96.0 * o.num("spread");
     let seed = o.num("seed");
+    let gl = o.num("glow");
     let pulse = 0.85 + 0.15 * js::sin((TAU * t * 2.0) / D);
     // lit from within, low down: a soft line of light along the floor under it all
     let mut x = -e;
     while x <= e {
-        p.glow(x, -3.0, 30.0, c[5], 0.14 * pulse * (1.0 - x.abs() / (e * 1.3)));
+        p.glow(x, -3.0, 30.0, c[5], 0.14 * pulse * (1.0 - x.abs() / (e * 1.3)) * gl);
         x += 22.0;
     }
     // pockets of light wandering inside it, low down
-    for i in 0..6 {
+    for i in 0..o.num("pockets") as usize {
         let r = rng!(seed, i, 7);
         let x = js::sin((TAU * t) / D + r.range(0.0, TAU)) * e * r.range(0.2, 0.7) + r.range(-0.3, 0.3) * e;
         let k = 0.6 + 0.4 * js::sin((TAU * t * 3.0) / D + i as f64);
         let y = -r.range(4.0, 10.0);
         let rad = r.range(14.0, 22.0);
-        p.glow(x, y, rad, c[6], 0.2 * k);
+        p.glow(x, y, rad, c[6], 0.2 * k * gl);
     }
-    for (i, sh) in SHEETS.iter().enumerate() {
+    for (i, sh) in sheets(o).iter().enumerate() {
         if sh.back {
             sheet(p, &c, sh, i, e, t, seed);
         }
@@ -233,13 +260,22 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
     let e = 96.0 * o.num("spread");
     let seed = o.num("seed");
     p.on(Layer::Front);
-    plumes(p, &c, e, t, seed * 7.0 + 2.0);
-    for (i, sh) in SHEETS.iter().enumerate() {
+    plumes(p, &c, e, t, seed * 7.0 + 2.0, o.num("plumes") as usize);
+    for (i, sh) in sheets(o).iter().enumerate() {
         if !sh.back {
             sheet(p, &c, sh, i, e, t, seed);
         }
     }
     p.on(Layer::Base);
-    specks(p, &c, e, t, seed * 11.0 + 5.0);
-    p.glow(0.0, -6.0, e * 0.9, c[5], 0.1);
+    specks(p, &c, e, t, seed * 11.0 + 5.0, o.num("specks") as usize);
+    p.glow(0.0, -6.0, e * 0.9, c[5], 0.1 * o.num("glow"));
+}
+
+// base is drawn on only by the specks
+fn layers(o: &Opts) -> &'static [Layer] {
+    if o.num("specks") > 0.0 {
+        &[Layer::Back, Layer::Base, Layer::Front, Layer::Light]
+    } else {
+        &[Layer::Back, Layer::Front, Layer::Light]
+    }
 }

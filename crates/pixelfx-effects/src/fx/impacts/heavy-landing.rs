@@ -16,7 +16,18 @@ pub static EFFECT: Effect = Effect {
         fps: 30.0,
         bg: "ground",
         actor: 2,
-        options: r##"{ "palette": ["#1c1a24", "#2f2a3a", "#4a4258", "#6b6280", "#9088a4", "#bdb6cc", "#e6e1ee"], "stone": "#4a3f69", "seed": 14 }"##,
+        options: r##"{ "palette": ["#1c1a24", "#2f2a3a", "#4a4258", "#6b6280", "#9088a4", "#bdb6cc", "#e6e1ee"], "stone": "#4a3f69", "reach": 1, "ring1": 20, "ring2": 18, "cloud": 12, "cracks": 6, "pebbles": 12, "grit": 24, "seed": 14 }"##,
+        controls: &[
+            Control { key: "reach", label: "Dust reach", group: "Dust rings", help: "How far the two dust rings roll out along the floor.", kind: ControlKind::Num { min: 0.5, max: 1.3, step: 0.05 } },
+            Control { key: "ring1", label: "Fast ring puffs", group: "Dust rings", help: "Puffs riding the first, fast ring.", kind: ControlKind::Count { min: 0, max: 40 } },
+            Control { key: "ring2", label: "Slow ring puffs", group: "Dust rings", help: "Puffs riding the second, slower ring.", kind: ControlKind::Count { min: 0, max: 36 } },
+            Control { key: "cloud", label: "Foot cloud", group: "Dust rings", help: "Low cloud at the feet that rises a little and hangs.", kind: ControlKind::Count { min: 0, max: 24 } },
+            Control { key: "cracks", label: "Floor cracks", group: "Debris", help: "Cracks spreading under the feet.", kind: ControlKind::Count { min: 0, max: 12 } },
+            Control { key: "pebbles", label: "Pebbles", group: "Debris", help: "Pebbles that hop away along the floor.", kind: ControlKind::Count { min: 0, max: 24 } },
+            Control { key: "grit", label: "Grit", group: "Debris", help: "Specks of grit thrown up.", kind: ControlKind::Count { min: 0, max: 48 } },
+            Control { key: "palette", label: "Dust palette", group: "Colour", help: "Colours of the flash and dust, dark to bright.", kind: ControlKind::Palette },
+            Control { key: "stone", label: "Stone colour", group: "Colour", help: "Colour of the pebbles and floor.", kind: ControlKind::Color },
+        ],
         layers: &[Layer::Back, Layer::Base, Layer::Front, Layer::Light],
         ..Meta::DEFAULT
     },
@@ -76,6 +87,7 @@ struct HeavyLanding {
     dust: u32,
     lit: u32,
     ph: f64,
+    reach: f64,
     t: f64,
 }
 
@@ -102,15 +114,16 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
     let mut back = Particles::new(ParticlesOpts { rng: Some(r.clone()), ground: Some(Box::new(|_| 0.0)), ..Default::default() });
     let mut front = Particles::new(ParticlesOpts { rng: Some(r.clone()), ground: Some(Box::new(|_| 0.0)), ..Default::default() });
     let mut bits = Bits::new(BitsOpts { ground: Some(Box::new(|_| 0.0)) });
-    let cracks = make_cracks(&r, 6, CrackOpts { len: [8.0, 20.0], dive: 0.7, max_y: 12.0, forks: 0.4, x0: [2.0, 6.0] });
+    let cracks = make_cracks(&r, o.num("cracks") as usize, CrackOpts { len: [8.0, 20.0], dive: 0.7, max_y: 12.0, forks: 0.4, x0: [2.0, 6.0] });
     let dust = mix(st.dust, c[5], 0.4);
     let lit = mix(dust, WHITE, 0.3);
     let ph = r.range(0.0, TAU);
     // puffs riding each ring out along the floor
-    ring(&r, &mut back, &mut front, lit, dust, 20, 140.0, 190.0, [2.2, 3.4], 0.01);
-    ring(&r, &mut back, &mut front, lit, dust, 18, 70.0, 110.0, [3.4, 5.4], 0.12);
+    let reach = o.num("reach");
+    ring(&r, &mut back, &mut front, lit, dust, o.num("ring1") as usize, 140.0 * reach, 190.0 * reach, [2.2, 3.4], 0.01);
+    ring(&r, &mut back, &mut front, lit, dust, o.num("ring2") as usize, 70.0 * reach, 110.0 * reach, [3.4, 5.4], 0.12);
     // and a low cloud at the feet that rises a little and hangs
-    for i in 0..12 {
+    for i in 0..o.num("cloud") as usize {
         let s = r.sign();
         let up = i < 6;
         let x = s * r.range(2.0, 10.0);
@@ -125,7 +138,7 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
     }
     // pebbles that hop away along the floor, and grit
     let mut extra = Vec::new();
-    for _ in 0..12 {
+    for _ in 0..o.num("pebbles") as usize {
         let s = r.sign();
         let v = r.range(50.0, 130.0);
         let x = s * r.range(3.0, 8.0);
@@ -138,7 +151,7 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
         bits.add(Bit { kind: B::CHUNK, x, y: -1.0, vx: s * v, vy, g: 1.0, drag: 0.5, bounce: 0.55, life, a, va, s: bs, ..Bit::default() });
         extra.push(RockExtra { pts, pvy: 0.0 });
     }
-    for _ in 0..24 {
+    for _ in 0..o.num("grit") as usize {
         let s = r.sign();
         let a = -PI / 2.0 + s * r.range(0.3, 1.2);
         let v = r.range(60.0, 170.0);
@@ -148,7 +161,7 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
         let size = if r.chance(0.3) { 2.0 } else { 1.0 };
         front.spawn(P::GRIT, x, -1.0, js::cos(a) * v, js::sin(a) * v, life, col, size, 0.0, 0);
     }
-    Box::new(HeavyLanding { c, st, r, back, front, bits, extra, cracks, dust, lit, ph, t: 0.0 })
+    Box::new(HeavyLanding { c, st, r, back, front, bits, extra, cracks, dust, lit, ph, reach, t: 0.0 })
 }
 
 impl HeavyLanding {
@@ -160,7 +173,7 @@ impl HeavyLanding {
             if g <= 0.0 || g >= 1.0 {
                 continue;
             }
-            let r = 6.0 + r1 * ease::out_cubic(g);
+            let r = 6.0 + r1 * self.reach * ease::out_cubic(g);
             p.on(if far { Layer::Back } else { Layer::Front });
             dust_ring(
                 p,

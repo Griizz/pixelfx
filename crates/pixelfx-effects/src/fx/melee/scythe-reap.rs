@@ -18,8 +18,29 @@ pub static EFFECT: Effect = Effect {
         actor: 2,
         options: r##"{
             "palette": ["#07040c", "#140a22", "#24113a", "#3b1d58", "#5a3a82", "#7fd6c0", "#d8fff2", "#ffffff"],
+            "radius": 52,
+            "width": 21,
+            "arc": 3.5,
+            "glow": 0.3,
+            "glint": 9,
+            "mist": 0.5,
+            "wisp_gap": 0.022,
+            "puffs": 0.5,
+            "twinkles": 0.2,
             "seed": 13
         }"##,
+        controls: &[
+            Control { key: "radius", label: "Scythe radius", group: "Blade", help: "How wide the reaping curve is, in pixels.", kind: ControlKind::Num { min: 36.0, max: 58.0, step: 1.0 } },
+            Control { key: "width", label: "Blade width", group: "Blade", help: "How thick the dark crescent is.", kind: ControlKind::Num { min: 10.0, max: 28.0, step: 0.5 } },
+            Control { key: "arc", label: "Reap arc", group: "Blade", help: "How far round the front the blade reaps, in radians.", kind: ControlKind::Num { min: 2.5, max: 3.8, step: 0.05 } },
+            Control { key: "glow", label: "Ghost glow", group: "Blade", help: "Strength of the pale light along the blade.", kind: ControlKind::Num { min: 0.0, max: 0.6, step: 0.02 } },
+            Control { key: "glint", label: "Tip glint", group: "Blade", help: "Size of the cold glint where the blade stops, in pixels.", kind: ControlKind::Num { min: 0.0, max: 14.0, step: 0.5 } },
+            Control { key: "wisp_gap", label: "Wisp spacing", group: "Tearing", help: "How far apart wisps peel off the tail: smaller is denser.", kind: ControlKind::Num { min: 0.01, max: 0.06, step: 0.002 } },
+            Control { key: "puffs", label: "Vapour puffs", group: "Tearing", help: "How often a cold puff leaves with each wisp.", kind: ControlKind::Num { min: 0.0, max: 1.0, step: 0.05 } },
+            Control { key: "twinkles", label: "Twinkles", group: "Tearing", help: "How often a pale speck leaves with each wisp.", kind: ControlKind::Num { min: 0.0, max: 1.0, step: 0.05 } },
+            Control { key: "mist", label: "Edge mist", group: "Tearing", help: "How much vapour the edge sheds as it goes.", kind: ControlKind::Num { min: 0.0, max: 1.0, step: 0.05 } },
+            Control { key: "palette", label: "Ghost colours", group: "Colour", help: "Ramp for the blade and mist, dark to pale.", kind: ControlKind::Palette },
+        ],
         layers: &[Layer::Back, Layer::Base, Layer::Front, Layer::Light],
         ..Meta::DEFAULT
     },
@@ -63,7 +84,17 @@ const T3: f64 = T2 + TEAR;
 fn head(t: f64) -> f64 {
     ease::in_out_sine(clamp01((t - T0) / SWEEP))
 }
-const W: f64 = 21.0;
+
+#[derive(Clone, Copy)]
+struct Knobs {
+    w: f64,
+    glow: f64,
+    glint: f64,
+    mist: f64,
+    gap: f64,
+    puffs: f64,
+    twinkles: f64,
+}
 
 struct Wisp {
     x: f64,
@@ -86,6 +117,7 @@ struct ScytheReap {
     wisps: Vec<Wisp>,
     t: f64,
     last_tear: f64,
+    k: Knobs,
 }
 
 pub fn create(o: &Opts) -> Box<dyn Sim> {
@@ -93,8 +125,9 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
     let rg = Rng::new(o.num("seed"));
     let ps = Particles::new(ParticlesOpts { rng: Some(rg.clone()), ground: Some(Box::new(|_| 0.0)), haze: Some(c[5]), ..Default::default() });
     // a wide reap from out on the right, round the front of the fighter, to the left
-    let a = Swing { cx: 8.0, cy: -33.0, r: 52.0, sy: 0.6, k: 0.1, rot: 0.08, a0: -0.5, dir: 1.0, span: 3.5, ..Swing::DEFAULT };
-    Box::new(ScytheReap { c, rg, ps, lights: Lights::new(), a, wisps: Vec::new(), t: 0.0, last_tear: 0.0 })
+    let a = Swing { cx: 8.0, cy: -33.0, r: o.num("radius"), sy: 0.6, k: 0.1, rot: 0.08, a0: -0.5, dir: 1.0, span: o.num("arc"), ..Swing::DEFAULT };
+    let k = Knobs { w: o.num("width"), glow: o.num("glow"), glint: o.num("glint"), mist: o.num("mist"), gap: o.num("wisp_gap"), puffs: o.num("puffs"), twinkles: o.num("twinkles") };
+    Box::new(ScytheReap { c, rg, ps, lights: Lights::new(), a, wisps: Vec::new(), t: 0.0, last_tear: 0.0, k })
 }
 
 impl ScytheReap {
@@ -103,7 +136,7 @@ impl ScytheReap {
         smooth(T2, T3, self.t)
     }
     fn blade(&self, p: &mut Painter, half: f64) {
-        let (c, t, a) = (&self.c, self.t, &self.a);
+        let (c, t, a, w0, glow) = (&self.c, self.t, &self.a, self.k.w, self.k.glow);
         let uu = a.span * head(t);
         let k = self.tear();
         if uu < 0.02 || k >= 1.0 {
@@ -115,10 +148,10 @@ impl ScytheReap {
             a,
             0.0,
             uu,
-            W,
+            w0,
             |u, r, out, _| {
                 let v = u / uu;
-                let w = W * js::pow(js::sin(PI * js::pow(v, 1.7)), 0.55);
+                let w = w0 * js::pow(js::sin(PI * js::pow(v, 1.7)), 0.55);
                 if w < 0.5 {
                     return 0;
                 }
@@ -152,7 +185,7 @@ impl ScytheReap {
             half,
             1.0,
         );
-        glow_along(p, a, a.r - 2.0, js::max(0.0, k * 1.2 * a.span - 0.3), uu, 14.0, c[5], |u: f64| 0.3 * (u / uu), half, 0.25);
+        glow_along(p, a, a.r - 2.0, js::max(0.0, k * 1.2 * a.span - 0.3), uu, 14.0, c[5], |u: f64| glow * (u / uu), half, 0.25);
     }
     fn threads(&self, p: &mut Painter, back: bool) {
         let c = &self.c;
@@ -177,7 +210,7 @@ impl Sim for ScytheReap {
     fn update(&mut self, dt: f64, _o: &Opts) {
         self.t += dt;
         let k = self.tear();
-        let (rg, c, t, a) = (&self.rg, &self.c, self.t, &self.a);
+        let (rg, c, t, a, kn) = (&self.rg, &self.c, self.t, &self.a, self.k);
         // the cold gathers on the blade before it moves
         if t < WIND && rg.chance(0.5) {
             let [x, y] = on_swing(a, a.r - 4.0, 0.0);
@@ -190,7 +223,7 @@ impl Sim for ScytheReap {
             self.ps.spawn(P::VAPOUR, px, py, vx, vy, life, c[5], size, 0.0, 0);
         }
         // the edge sheds a little vapour as it goes
-        if t > T0 && t < T1 && rg.chance(0.5) {
+        if t > T0 && t < T1 && rg.chance(kn.mist) {
             let tr = travel(a, a.span * head(t) * rg.range(0.75, 1.0));
             let vy = -rg.range(4.0, 14.0);
             let life = rg.range(0.5, 0.9);
@@ -209,7 +242,7 @@ impl Sim for ScytheReap {
             let life = rg.range(0.5, 0.9);
             let seed = rg.range(0.0, 100.0);
             self.wisps.push(Wisp { x: tr.x, y: tr.y, vx, vy, life, max: 0.0, seed, pts: Vec::new(), far });
-            if rg.chance(0.5) {
+            if rg.chance(kn.puffs) {
                 let vx = rg.range(-10.0, 10.0);
                 let vy = -rg.range(6.0, 18.0);
                 let life = rg.range(0.55, 0.85);
@@ -217,7 +250,7 @@ impl Sim for ScytheReap {
                 let size = rg.range(2.5, 4.5);
                 self.ps.spawn(P::VAPOUR, tr.x, tr.y, vx, vy, life, col, size, 0.0, if far { PF::BACK } else { 0 });
             }
-            if rg.chance(0.2) {
+            if rg.chance(kn.twinkles) {
                 let px = tr.x + rg.range(-3.0, 3.0);
                 let py = tr.y + rg.range(-3.0, 3.0);
                 let life = rg.range(0.25, 0.5);
@@ -225,7 +258,7 @@ impl Sim for ScytheReap {
                 let size = rg.range(0.6, 1.6);
                 self.ps.spawn(P::STAR, px, py, 0.0, -6.0, life, col, size, 0.0, if far { PF::BACK } else { 0 });
             }
-            u += 0.022;
+            u += kn.gap;
         }
         self.last_tear = js::max(self.last_tear, k * 1.15);
         // wisps rise, sway and curl, leaving a fading thread behind them
@@ -259,7 +292,7 @@ impl Sim for ScytheReap {
     }
     fn draw(&mut self, p: &mut Painter, _t: f64, _o: &Opts) {
         self.blade(p, 1.0);
-        let (c, t, a) = (&self.c, self.t, &self.a);
+        let (c, t, a, kn) = (&self.c, self.t, &self.a, self.k);
         // the blade's point glints cold as it sets off and where it stops
         if t < WIND + 0.05 {
             let [x, y] = on_swing(a, a.r - 3.0, 0.0);
@@ -268,7 +301,7 @@ impl Sim for ScytheReap {
         let g = t - T1 + 0.06;
         if g > 0.0 && g < 0.3 {
             let [x, y] = on_swing(a, a.r - 3.0, a.span);
-            sparkle(p, x, y, 9.0 * ease::out_back(js::min(1.0, g / 0.06)) * (1.0 - g / 0.3), c[6], c[5], 0.55);
+            sparkle(p, x, y, kn.glint * ease::out_back(js::min(1.0, g / 0.06)) * (1.0 - g / 0.3), c[6], c[5], 0.55);
         }
         self.ps.draw(p, Some(Pass::Front));
         self.threads(p, false);

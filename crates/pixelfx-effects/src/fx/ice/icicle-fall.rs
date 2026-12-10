@@ -18,8 +18,19 @@ pub static EFFECT: Effect = Effect {
         loop_: false,
         fps: 30.0,
         bg: "ground",
-        options: r##"{ "palette": ["#151a3d", "#212f6b", "#2c58aa", "#3a8bd8", "#62c8f4", "#a6ecff", "#dcfbff", "#ffffff"], "seed": 4 }"##,
+        options: r##"{ "palette": ["#151a3d", "#212f6b", "#2c58aa", "#3a8bd8", "#62c8f4", "#a6ecff", "#dcfbff", "#ffffff"], "length": 36, "width": 12, "force": 1, "shards": 52, "dust": 10, "flurry": 12, "glints": 6, "ring": 34, "seed": 4 }"##,
         layers: &[Layer::Back, Layer::Base, Layer::Front, Layer::Light],
+        controls: &[
+            Control { key: "length", label: "Icicle length", group: "Icicle", help: "How long the icicle is.", kind: ControlKind::Num { min: 20.0, max: 56.0, step: 1.0 } },
+            Control { key: "width", label: "Icicle width", group: "Icicle", help: "How thick the icicle is at the root.", kind: ControlKind::Num { min: 6.0, max: 18.0, step: 0.5 } },
+            Control { key: "force", label: "Burst force", group: "Impact", help: "How hard the pieces are flung when it lands.", kind: ControlKind::Num { min: 0.5, max: 1.3, step: 0.05 } },
+            Control { key: "ring", label: "Frost ring reach", group: "Impact", help: "How far the ring of frost rolls out along the floor.", kind: ControlKind::Num { min: 15.0, max: 60.0, step: 1.0 } },
+            Control { key: "shards", label: "Ice shards", group: "Debris", help: "Shards flung up by the impact.", kind: ControlKind::Count { min: 0, max: 100 } },
+            Control { key: "dust", label: "Ice dust", group: "Debris", help: "Puffs of ice dust rolling out.", kind: ControlKind::Count { min: 0, max: 20 } },
+            Control { key: "flurry", label: "Snow flurry", group: "Debris", help: "Flakes of snow thrown up.", kind: ControlKind::Count { min: 0, max: 30 } },
+            Control { key: "glints", label: "Glints", group: "Debris", help: "Glints that wink in the burst.", kind: ControlKind::Count { min: 0, max: 16 } },
+            Control { key: "palette", label: "Palette", group: "Colour", help: "Colours from dark to bright.", kind: ControlKind::Palette },
+        ],
         ..Meta::DEFAULT
     },
     create: Some(create),
@@ -27,15 +38,13 @@ pub static EFFECT: Effect = Effect {
 };
 
 const ROOT: f64 = -80.0;
-const LEN: f64 = 36.0;
-const W: f64 = 12.0;
 const DRIP: f64 = 0.16;
 const TREMBLE: f64 = 0.3;
 const SNAP: f64 = 0.6;
 const FREE: f64 = SNAP + 0.04;
 
-fn impact() -> f64 {
-    FREE + ((2.0 * (-ROOT - LEN)) / GRAVITY).sqrt()
+fn impact(len: f64) -> f64 {
+    FREE + ((2.0 * (-ROOT - len)) / GRAVITY).sqrt()
 }
 
 struct IcicleOpts {
@@ -133,6 +142,14 @@ struct Icicle {
     snapped: bool,
     landed: bool,
     dripped: bool,
+    len: f64,
+    wd: f64,
+    force: f64,
+    ring: f64,
+    shards: usize,
+    dust: usize,
+    flurry: usize,
+    glints: usize,
 }
 
 pub fn create(o: &Opts) -> Box<dyn Sim> {
@@ -153,7 +170,7 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
             stub: if h < 0.3 && x.abs() > 7.0 { 2.0 + js::round(rand!(x, 5) * 5.0 * (1.0 - d * 0.5)) } else { 0.0 },
         });
     }
-    Box::new(Icicle { c, r, ps, bits, lights: Lights::new(), panes, rime, t: 0.0, snapped: false, landed: false, dripped: false })
+    Box::new(Icicle { c, r, ps, bits, lights: Lights::new(), panes, rime, t: 0.0, snapped: false, landed: false, dripped: false, len: o.num("length"), wd: o.num("width"), force: o.num("force"), ring: o.num("ring"), shards: o.num("shards") as usize, dust: o.num("dust") as usize, flurry: o.num("flurry") as usize, glints: o.num("glints") as usize })
 }
 
 impl Icicle {
@@ -167,14 +184,15 @@ impl Sim for Icicle {
     fn update(&mut self, dt: f64, _o: &Opts) {
         self.t += dt;
         let t = self.t;
-        let imp = impact();
+        let (len, wd, force, shards, dust, flurry, glints) = (self.len, self.wd, self.force, self.shards, self.dust, self.flurry, self.glints);
+        let imp = impact(len);
         let tp_now = self.top();
         let (c, r) = (&self.c, &self.r);
         let ps = &mut self.ps;
         let bits = &mut self.bits;
         if !self.dripped && t >= DRIP {
             self.dripped = true;
-            bits.add(Bit { kind: B::DRIP, x: 0.5, y: ROOT + LEN + 1.0, vy: 20.0, g: 0.9, life: 1.2, c: c[6], ..Bit::default() });
+            bits.add(Bit { kind: B::DRIP, x: 0.5, y: ROOT + len + 1.0, vy: 20.0, g: 0.9, life: 1.2, c: c[6], ..Bit::default() });
         }
         if t > TREMBLE && t < SNAP && r.chance(0.25) {
             ps.spawn(P::FLAKE, r.range(-6.0, 6.0), ROOT + r.range(0.0, 3.0), r.range(-8.0, 8.0), r.range(5.0, 20.0), r.range(0.6, 1.1), if r.chance(0.5) { WHITE } else { c[6] }, r.range(0.5, 1.1), 0.0, 0);
@@ -212,19 +230,19 @@ impl Sim for Icicle {
         }
         if t > FREE && t < imp && r.chance(0.5) {
             let tp = tp_now;
-            ps.spawn(P::MOTE, r.range(-3.0, 3.0), tp + r.range(0.0, LEN * 0.6), r.range(-10.0, 10.0), r.range(-40.0, -10.0), r.range(0.2, 0.35), if r.chance(0.5) { c[6] } else { c[5] }, 0.6, 0.0, 0);
+            ps.spawn(P::MOTE, r.range(-3.0, 3.0), tp + r.range(0.0, len * 0.6), r.range(-10.0, 10.0), r.range(-40.0, -10.0), r.range(0.2, 0.35), if r.chance(0.5) { c[6] } else { c[5] }, 0.6, 0.0, 0);
         }
         if !self.landed && t >= imp {
             self.landed = true;
-            let tp = -LEN;
+            let tp = -len;
             self.lights.add(0.0, -16.0, 46.0, WHITE, 0.85, 0.12);
             self.lights.add(0.0, -16.0, 58.0, c[4], 0.5, 0.5);
-            let mut parts = vec![vec![[-W / 2.0, tp], [W / 2.0, tp], [0.5, 0.0]]];
+            let mut parts = vec![vec![[-wd / 2.0, tp], [wd / 2.0, tp], [0.5, 0.0]]];
             for v in [0.3, 0.58, 0.8] {
                 parts = parts
                     .iter()
                     .flat_map(|poly| {
-                        let y = tp + LEN * v + r.range(-2.0, 2.0);
+                        let y = tp + len * v + r.range(-2.0, 2.0);
                         let a = r.range(-0.4, 0.4);
                         split_poly(poly, 0.0, y, a)
                     })
@@ -244,13 +262,13 @@ impl Sim for Icicle {
             for part in &parts {
                 let m = centroid(part);
                 let side = if m.x < 0.5 { -1.0 } else { 1.0 };
-                let low = clamp01(-m.y / LEN);
+                let low = clamp01(-m.y / len);
                 self.panes.add(Pane {
                     pts: part.iter().map(|&[x, y]| [x - m.x, y - m.y]).collect(),
                     x: m.x,
                     y: m.y,
-                    vx: side * r.range(30.0, 110.0) + r.range(-15.0, 15.0),
-                    vy: -r.range(70.0, 200.0) * (0.4 + low),
+                    vx: side * r.range(30.0, 110.0) * force + r.range(-15.0, 15.0),
+                    vy: -r.range(70.0, 200.0) * (0.4 + low) * force,
                     a: 0.0,
                     va: r.range(-12.0, 12.0),
                     f: r.range(-0.7, 0.7),
@@ -267,9 +285,9 @@ impl Sim for Icicle {
                     ..Pane::DEFAULT
                 });
             }
-            for _ in 0..52 {
+            for _ in 0..shards {
                 let a = -PI / 2.0 + r.range(-1.25, 1.25);
-                let sp = r.range(60.0, 230.0);
+                let sp = r.range(60.0, 230.0) * force;
                 bits.add(Bit {
                     kind: if r.chance(0.15) { B::CHUNK } else { B::SHARD },
                     x: r.range(-3.0, 3.0),
@@ -288,14 +306,14 @@ impl Sim for Icicle {
                     ..Bit::default()
                 });
             }
-            for _ in 0..10 {
+            for _ in 0..dust {
                 let s = r.sign();
                 ps.spawn(P::VAPOUR, s * r.range(0.0, 8.0), -r.range(1.0, 6.0), s * r.range(25.0, 90.0), -r.range(2.0, 14.0), r.range(0.6, 1.1), c[6], r.range(2.2, 3.8), 0.0, 0);
             }
-            for _ in 0..12 {
+            for _ in 0..flurry {
                 ps.spawn(P::FLAKE, r.range(-6.0, 6.0), -r.range(2.0, 16.0), r.range(-70.0, 70.0), -r.range(30.0, 110.0), r.range(1.0, 1.5), if r.chance(0.6) { WHITE } else { c[6] }, r.range(0.5, 1.5), 0.0, 0);
             }
-            for _ in 0..6 {
+            for _ in 0..glints {
                 ps.spawn(P::STAR, r.range(-24.0, 24.0), -r.range(4.0, 34.0), r.range(-10.0, 10.0), -r.range(4.0, 14.0), r.range(0.4, 0.8), if r.chance(0.5) { WHITE } else { c[6] }, r.range(1.0, 2.2), 0.0, 0);
             }
         }
@@ -325,7 +343,7 @@ impl Sim for Icicle {
     }
     fn draw_back(&mut self, p: &mut Painter, _t: f64, _o: &Opts) {
         let (t, c) = (self.t, &self.c);
-        let imp = impact();
+        let imp = impact(self.len);
         if t > TREMBLE && t < imp + 0.05 {
             let k = if t < FREE { seg(t, TREMBLE, FREE) * 0.35 } else { 0.35 + 0.65 * seg(t, FREE, imp) };
             let rx = 3.0 + 7.0 * k;
@@ -366,7 +384,7 @@ impl Sim for Icicle {
             }
             let k = seg(t, imp, imp + 0.35);
             if k < 1.0 {
-                band(p, 0.0, 0.5, 6.0 + 34.0 * ease::out_cubic(k), 0.18, js::max(1.0, 4.0 * (1.0 - k)), 1.1 - k, &[c[3], c[4], c[5], c[6]], |a| js::sin(a) < 0.0, false);
+                band(p, 0.0, 0.5, 6.0 + self.ring * ease::out_cubic(k), 0.18, js::max(1.0, 4.0 * (1.0 - k)), 1.1 - k, &[c[3], c[4], c[5], c[6]], |a| js::sin(a) < 0.0, false);
             }
         }
         p.on(Layer::Base);
@@ -374,7 +392,8 @@ impl Sim for Icicle {
     }
     fn draw(&mut self, p: &mut Painter, _t: f64, _o: &Opts) {
         let (t, c) = (self.t, &self.c);
-        let imp = impact();
+        let imp = impact(self.len);
+        let (len, wd) = (self.len, self.wd);
         let ra = 1.0 - smooth(DUR - 0.7, DUR - 0.2, t);
         for rm in &self.rime {
             let mut j = 0.0;
@@ -392,8 +411,8 @@ impl Sim for Icicle {
             }
         }
         if self.snapped {
-            let mut x = -W / 2.0 + 1.0;
-            while x <= W / 2.0 - 1.0 {
+            let mut x = -wd / 2.0 + 1.0;
+            while x <= wd / 2.0 - 1.0 {
                 let l = 1.0 + js::round(rand!(x, 77) * 2.5);
                 let mut j = 0.0;
                 while j < l {
@@ -407,7 +426,7 @@ impl Sim for Icicle {
         if t >= imp {
             let k = seg(t, imp, imp + 0.35);
             if k < 1.0 {
-                band(p, 0.0, 0.5, 6.0 + 34.0 * ease::out_cubic(k), 0.18, js::max(1.0, 4.0 * (1.0 - k)), 1.1 - k, &[c[3], c[4], c[5], c[6]], |a| js::sin(a) >= 0.0, k < 0.15);
+                band(p, 0.0, 0.5, 6.0 + self.ring * ease::out_cubic(k), 0.18, js::max(1.0, 4.0 * (1.0 - k)), 1.1 - k, &[c[3], c[4], c[5], c[6]], |a| js::sin(a) >= 0.0, k < 0.15);
             }
             if t < imp + 0.22 {
                 sparkle(p, 0.5, -3.0, 10.0 * ease::out_back(js::min(1.0, (t - imp) / 0.05)) * (1.0 - (t - imp) / 0.22), c[6], c[4], 0.7);
@@ -427,16 +446,16 @@ impl Sim for Icicle {
                 }
             }
             let gl = (t - 0.04) / 0.3;
-            icicle(p, c, jx + 0.5, tp, LEN, W, &IcicleOpts { tilt: 0.0, cut: 0.0, white: t >= imp - 0.025 || (SNAP..SNAP + 0.03).contains(&t), glint: if (0.0..=1.0).contains(&gl) { gl } else { -1.0 } });
+            icicle(p, c, jx + 0.5, tp, len, wd, &IcicleOpts { tilt: 0.0, cut: 0.0, white: t >= imp - 0.025 || (SNAP..SNAP + 0.03).contains(&t), glint: if (0.0..=1.0).contains(&gl) { gl } else { -1.0 } });
             if self.snapped && t < SNAP + 0.12 {
-                p.line(-W / 2.0 - 1.0, ROOT + 1.0, W / 2.0 + 1.0, ROOT + 1.0, WHITE, 1.0);
+                p.line(-wd / 2.0 - 1.0, ROOT + 1.0, wd / 2.0 + 1.0, ROOT + 1.0, WHITE, 1.0);
             }
-            p.glow(0.5, tp + LEN * 0.5, 20.0, c[4], 0.28);
+            p.glow(0.5, tp + len * 0.5, 20.0, c[4], 0.28);
             if t < DRIP {
                 let s = seg(t, 0.0, DRIP);
-                p.dot(0.5, ROOT + LEN + 1.0, c[6], s);
+                p.dot(0.5, ROOT + len + 1.0, c[6], s);
                 if s > 0.6 {
-                    p.px(0.5, ROOT + LEN + 2.0, WHITE);
+                    p.px(0.5, ROOT + len + 2.0, WHITE);
                 }
             }
         }

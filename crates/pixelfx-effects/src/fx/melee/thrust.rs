@@ -19,8 +19,29 @@ pub static EFFECT: Effect = Effect {
             "palette": ["#2a1608", "#6b3c10", "#b8701a", "#f0b42e", "#ffe27a", "#fff6cf", "#ffffff"],
             "sparks": ["#fff3a6", "#ffe26b", "#ff8a2a", "#f2561d"],
             "reach": 66,
+            "spread": 1,
+            "star": 24,
+            "glow": 0.22,
+            "lines": 0.5,
+            "line_len": 1,
+            "tip_sparks": 12,
+            "flecks": 10,
+            "twinkles": 4,
             "seed": 4
         }"##,
+        controls: &[
+            Control { key: "reach", label: "Reach", group: "Stab", help: "How far out the point lands, in pixels.", kind: ControlKind::Num { min: 30.0, max: 100.0, step: 1.0 } },
+            Control { key: "spread", label: "Bundle width", group: "Stab", help: "How widely the streaks fan at the hand.", kind: ControlKind::Num { min: 0.3, max: 2.0, step: 0.05 } },
+            Control { key: "glow", label: "Streak glow", group: "Stab", help: "Strength of the light along the bundle.", kind: ControlKind::Num { min: 0.0, max: 0.5, step: 0.02 } },
+            Control { key: "star", label: "Star size", group: "Tip", help: "Length of the star flaring at the tip, in pixels.", kind: ControlKind::Num { min: 10.0, max: 34.0, step: 1.0 } },
+            Control { key: "twinkles", label: "Twinkles", group: "Tip", help: "Twinkles left hanging at the tip.", kind: ControlKind::Count { min: 0, max: 10 } },
+            Control { key: "lines", label: "Speed lines", group: "Speed lines", help: "How many speed lines race along (chance per frame).", kind: ControlKind::Num { min: 0.0, max: 1.0, step: 0.05 } },
+            Control { key: "line_len", label: "Line length", group: "Speed lines", help: "How long the speed lines are.", kind: ControlKind::Num { min: 0.5, max: 1.6, step: 0.05 } },
+            Control { key: "tip_sparks", label: "Tip sparks", group: "Sparks", help: "Sparks thrown off the tip.", kind: ControlKind::Count { min: 1, max: 24 } },
+            Control { key: "flecks", label: "Flecks", group: "Sparks", help: "Flecks of light drifting round the tip.", kind: ControlKind::Count { min: 0, max: 20 } },
+            Control { key: "palette", label: "Stab colours", group: "Colour", help: "Ramp for the streaks and star, dark to light.", kind: ControlKind::Palette },
+            Control { key: "sparks", label: "Spark colours", group: "Colour", help: "Colours of the flung sparks.", kind: ControlKind::Palette },
+        ],
         layers: &[Layer::Base, Layer::Front, Layer::Light],
         ..Meta::DEFAULT
     },
@@ -104,6 +125,17 @@ struct Line {
 const HX: f64 = 9.0;
 const HY: f64 = -20.0;
 
+#[derive(Clone, Copy)]
+struct Knobs {
+    lines: f64,
+    line_len: f64,
+    sparks: usize,
+    flecks: usize,
+    stars: usize,
+    star: f64,
+    glow: f64,
+}
+
 struct Thrust {
     c: Vec<u32>,
     rg: Rng,
@@ -116,6 +148,7 @@ struct Thrust {
     lines: Vec<Line>,
     t: f64,
     struck: bool,
+    k: Knobs,
 }
 
 pub fn create(o: &Opts) -> Box<dyn Sim> {
@@ -124,16 +157,26 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
     let ps = Particles::new(ParticlesOpts { rng: Some(rg.clone()), ground: Some(Box::new(|_| 0.0)), sparks: Some(o.ramp("sparks")), ..Default::default() });
     let reach = o.num("reach");
     let (tx, ty) = (HX + reach, HY);
+    let spread = o.num("spread");
     // the bundle: streaks fanned at the hand, meeting at the point; the middle one hottest
     let streaks = [-7.0, -4.0, -2.0, 0.0, 2.0, 4.0, 7.0]
         .iter()
         .map(|&off: &f64| {
             let x0 = HX + 1.0 + rg.range(0.0, 5.0) + off.abs() * 0.6;
             let t0 = rg.range(0.0, 0.02) + off.abs() * 0.003;
-            Streak { off, x0, t0, w: if off == 0.0 { 2.0 } else { 1.0 }, hot: off == 0.0, len: rg.range(0.75, 1.0) }
+            Streak { off: off * spread, x0, t0, w: if off == 0.0 { 2.0 } else { 1.0 }, hot: off == 0.0, len: rg.range(0.75, 1.0) }
         })
         .collect();
-    Box::new(Thrust { c, rg, ps, lights: Lights::new(), reach, tx, ty, streaks, lines: Vec::new(), t: 0.0, struck: false })
+    let k = Knobs {
+        lines: o.num("lines"),
+        line_len: o.num("line_len"),
+        sparks: o.num("tip_sparks") as usize,
+        flecks: o.num("flecks") as usize,
+        stars: o.num("twinkles") as usize,
+        star: o.num("star"),
+        glow: o.num("glow"),
+    };
+    Box::new(Thrust { c, rg, ps, lights: Lights::new(), reach, tx, ty, streaks, lines: Vec::new(), t: 0.0, struck: false, k })
 }
 
 impl Sim for Thrust {
@@ -141,11 +184,11 @@ impl Sim for Thrust {
         self.t += dt;
         let (rg, t, c, tx, ty) = (&self.rg, self.t, &self.c, self.tx, self.ty);
         // speed lines race forward beside the bundle while it shoots out and just after
-        if t < OUT + 0.08 && rg.chance(0.5) {
+        if t < OUT + 0.08 && rg.chance(self.k.lines) {
             let s = rg.sign();
             let x = HX + rg.range(0.0, self.reach * 0.6);
             let y = HY + s * rg.range(7.0, 17.0);
-            let l = rg.range(18.0, 42.0);
+            let l = rg.range(18.0, 42.0) * self.k.line_len;
             let v = rg.range(200.0, 340.0);
             self.lines.push(Line { x, y, l, v, t });
         }
@@ -157,20 +200,20 @@ impl Sim for Thrust {
             self.struck = true;
             self.lights.add(tx, ty, 44.0, c[4], 0.45, 0.3);
             self.lights.add(tx, ty, 14.0, WHITE, 0.6, 0.06);
-            for _ in 0..12 {
+            for _ in 0..self.k.sparks {
                 let a = rg.range(-0.55, 0.45);
                 let sp = rg.range(150.0, 330.0);
                 let life = rg.range(0.12, 0.35);
                 self.ps.spawn(P::SPARK, tx, ty, js::cos(a) * sp, js::sin(a) * sp - 30.0, life, WHITE, 1.0, 0.0, 0);
             }
-            for _ in 0..10 {
+            for _ in 0..self.k.flecks {
                 let a = rg.range(-0.9, 0.9) + (if rg.chance(0.3) { PI } else { 0.0 });
                 let sp = rg.range(40.0, 120.0);
                 let (x, y, life) = (tx + rg.range(-6.0, 2.0), ty + rg.range(-2.0, 2.0), rg.range(0.25, 0.5));
                 let col = if rg.chance(0.5) { c[5] } else { c[4] };
                 self.ps.spawn(P::MOTE, x, y, js::cos(a) * sp, js::sin(a) * sp, life, col, 0.6, 0.0, 0);
             }
-            for _ in 0..4 {
+            for _ in 0..self.k.stars {
                 let (x, y, life) = (tx + rg.range(-10.0, 8.0), ty + rg.range(-9.0, 9.0), rg.range(0.2, 0.4));
                 let col = if rg.chance(0.5) { c[5] } else { WHITE };
                 let (size, delay) = (rg.range(1.0, 2.0), rg.range(0.06, 0.2));
@@ -235,13 +278,13 @@ impl Sim for Thrust {
             }
         }
         if t < OUT + HOLD + PULL {
-            p.glow_line(HX + (tx - HX) * pull, HY, HX + (tx - HX) * ease::out_expo(clamp01(t / OUT)), ty, 6.0, c[4], 0.22 * (1.0 - pull));
+            p.glow_line(HX + (tx - HX) * pull, HY, HX + (tx - HX) * ease::out_expo(clamp01(t / OUT)), ty, 6.0, c[4], self.k.glow * (1.0 - pull));
         }
         // the long star at the point, and a pierce ring shed from it
         let q = t - OUT;
         if (0.0..0.4).contains(&q) {
             let g = ease::out_back_s(clamp01(q / 0.04), 2.4) * (1.0 - smooth(0.08, 0.4, q)) * (1.0 + 0.12 * js::sin(q * 70.0));
-            long_star(p, tx, ty, 24.0 * g, 1.0 - q / 0.4, c);
+            long_star(p, tx, ty, self.k.star * g, 1.0 - q / 0.4, c);
         }
         if (0.0..0.2).contains(&q) {
             let k = q / 0.2;

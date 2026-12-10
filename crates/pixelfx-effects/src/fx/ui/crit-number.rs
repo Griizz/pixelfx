@@ -12,7 +12,33 @@ pub static EFFECT: Effect = Effect {
         loop_: false,
         fps: 30.0,
         bg: "dark",
-        options: r##"{ "palette": ["#2a0710", "#5e0f16", "#a3191c", "#e0401c", "#ff7b22", "#ffb93b", "#ffe68a", "#ffffff"], "text": "128!", "label": "CRIT", "seed": 3 }"##,
+        options: r##"{
+            "palette": ["#2a0710", "#5e0f16", "#a3191c", "#e0401c", "#ff7b22", "#ffb93b", "#ffe68a", "#ffffff"],
+            "text": "128!",
+            "label": "CRIT",
+            "tips": 13,
+            "burst_size": 31,
+            "shake": 1,
+            "lines": 18,
+            "sparks": 30,
+            "shards": 10,
+            "crackle": 0.07,
+            "embers": 0.16,
+            "stars": 14,
+            "seed": 3
+        }"##,
+        controls: &[
+            Control { key: "tips", label: "Starburst spikes", group: "Starburst", help: "Jagged spikes of the burst behind the number.", kind: ControlKind::Count { min: 6, max: 20 } },
+            Control { key: "burst_size", label: "Starburst size", group: "Starburst", help: "Radius of the burst in pixels.", kind: ControlKind::Num { min: 20.0, max: 36.0, step: 1.0 } },
+            Control { key: "crackle", label: "Crackle", group: "Starburst", help: "Chance per frame of a spark spitting from the burst.", kind: ControlKind::Num { min: 0.0, max: 0.3, step: 0.01 } },
+            Control { key: "embers", label: "Embers", group: "Starburst", help: "Chance per frame of an ember lifting off the burst.", kind: ControlKind::Num { min: 0.0, max: 0.5, step: 0.02 } },
+            Control { key: "shake", label: "Slam shake", group: "Slam", help: "How hard the slam shakes the number.", kind: ControlKind::Num { min: 0.0, max: 2.0, step: 0.1 } },
+            Control { key: "lines", label: "Speed lines", group: "Slam", help: "Lines thrown out around the burst.", kind: ControlKind::Count { min: 0, max: 30 } },
+            Control { key: "sparks", label: "Slam sparks", group: "Slam", help: "Sparks thrown out by the slam.", kind: ControlKind::Count { min: 0, max: 60 } },
+            Control { key: "shards", label: "Slam shards", group: "Slam", help: "Shards flung out by the slam.", kind: ControlKind::Count { min: 0, max: 20 } },
+            Control { key: "stars", label: "Pop stars", group: "Pop", help: "Stars thrown out when the number pops.", kind: ControlKind::Count { min: 0, max: 28 } },
+            Control { key: "palette", label: "Fire colours", group: "Colour", help: "Number and burst ramp, dark to light.", kind: ControlKind::Palette },
+        ],
         layers: &[Layer::Base, Layer::Front, Layer::Light],
         ..Meta::DEFAULT
     },
@@ -154,6 +180,17 @@ fn speed_lines(p: &mut Painter, c: &[u32], t: f64, lines: &[Line]) {
     }
 }
 
+#[derive(Clone, Copy)]
+struct Knobs {
+    sparks: usize,
+    shards: usize,
+    stars: usize,
+    embers: f64,
+    crackle: f64,
+    shake: f64,
+    size: f64,
+}
+
 struct CritNumber {
     c: Vec<u32>,
     r: Rng,
@@ -171,6 +208,7 @@ struct CritNumber {
     stamped: bool,
     popped: bool,
     tag_gone: bool,
+    k: Knobs,
 }
 
 // how long a spark launched at v px/s may live before its drag carries it d px (so none leaves the canvas)
@@ -194,15 +232,16 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
     let ps = Particles::new(ParticlesOpts { rng: Some(r.clone()), sparks: Some(vec![c[7], c[6], c[5], c[3]]), ..Default::default() });
     let num = spell(&o.text("text"), "big");
     let lab = spell(&o.text("label"), "mini");
-    let tips = (0..13)
+    let tips = (0..o.num("tips") as usize)
         .map(|_| {
             let len = r.range(0.86, 1.12);
             Tip { len, dip: r.range(-0.06, 0.06) }
         })
         .collect();
-    let lines = (0..18)
+    let nl = o.num("lines") as usize;
+    let lines = (0..nl)
         .map(|i| {
-            let a = (i as f64 / 18.0) * TAU + r.range(-0.1, 0.1);
+            let a = (i as f64 / nl as f64) * TAU + r.range(-0.1, 0.1);
             let rr = r.range(31.0, 34.0);
             Line { a, r: rr, len: r.range(8.0, 15.0) }
         })
@@ -224,6 +263,15 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
         stamped: false,
         popped: false,
         tag_gone: false,
+        k: Knobs {
+            sparks: o.num("sparks") as usize,
+            shards: o.num("shards") as usize,
+            stars: o.num("stars") as usize,
+            embers: o.num("embers"),
+            crackle: o.num("crackle"),
+            shake: o.num("shake"),
+            size: o.num("burst_size"),
+        },
     })
 }
 
@@ -236,13 +284,13 @@ impl Sim for CritNumber {
             self.slammed = true;
             self.lights.add(0.0, 0.0, 70.0, WHITE, 0.9, 0.16);
             self.lights.add(0.0, 0.0, 60.0, c[4], 0.45, 0.5);
-            for _ in 0..30 {
+            for _ in 0..self.k.sparks {
                 let an = r.range(0.0, TAU);
                 let sp = r.range(140.0, 300.0);
                 let life = js::min(r.range(0.12, 0.32), reach(sp * 1.15, 40.0));
                 self.ps.spawn(P::SPARK, js::cos(an) * 8.0, js::sin(an) * 6.0, js::cos(an) * sp * 1.15, js::sin(an) * sp - 40.0, life, WHITE, 1.0, 0.0, 0);
             }
-            for _ in 0..10 {
+            for _ in 0..self.k.shards {
                 let an = r.range(0.0, TAU);
                 let sp = r.range(90.0, 170.0);
                 self.bits.add(Bit {
@@ -291,14 +339,14 @@ impl Sim for CritNumber {
             }
         }
         // the burst crackles: sparks spit from its tips
-        if t > 0.3 && t < FOLD - 0.1 && r.chance(0.07) {
+        if t > 0.3 && t < FOLD - 0.1 && r.chance(self.k.crackle) {
             let an = r.range(0.0, TAU);
             let sp = r.range(70.0, 150.0);
             let life = js::min(r.range(0.12, 0.26), reach(sp, 14.0));
             self.ps.spawn(P::SPARK, js::cos(an) * 30.0 * SX, js::sin(an) * 30.0, js::cos(an) * sp, js::sin(an) * sp - 30.0, life, WHITE, 1.0, 0.0, 0);
         }
         // embers lift off the burst while it holds
-        if t > 0.12 && t < FOLD && r.chance(0.16) {
+        if t > 0.12 && t < FOLD && r.chance(self.k.embers) {
             let an = r.range(0.0, TAU);
             let rr = r.range(14.0, 28.0);
             let vx = r.range(-10.0, 10.0);
@@ -310,8 +358,8 @@ impl Sim for CritNumber {
         if !self.popped && t >= POP + 0.05 {
             self.popped = true;
             self.lights.add(0.0, 0.0, 44.0, c[6], 0.7, 0.25);
-            for i in 0..14 {
-                let an = (i as f64 / 14.0) * TAU + r.range(-0.15, 0.15);
+            for i in 0..self.k.stars {
+                let an = (i as f64 / self.k.stars as f64) * TAU + r.range(-0.15, 0.15);
                 let sp = r.range(60.0, 130.0);
                 let life = js::min(r.range(0.3, 0.42), END - t);
                 let col = r.pick(&[c[7], c[6], c[5]]);
@@ -332,8 +380,8 @@ impl Sim for CritNumber {
 
     fn draw(&mut self, p: &mut Painter, _t: f64, _o: &Opts) {
         let (c, t) = (&self.c, self.t);
-        let [sx, sy] = shake(t, 4.0, 0.0, 0.32, self.seed, 32.0);
-        let [lx, ly] = shake(t, 2.0, 0.09, 0.15, self.seed + 3.0, 32.0);
+        let [sx, sy] = shake(t, 4.0 * self.k.shake, 0.0, 0.32, self.seed, 32.0);
+        let [lx, ly] = shake(t, 2.0 * self.k.shake, 0.09, 0.15, self.seed + 3.0, 32.0);
         // the burst: white on the slam, cooling; it breathes while it holds, then folds away
         let grow = if t < 0.04 { 1.25 } else { 1.0 + 0.1 * js::exp(-(t - 0.04) * 14.0) };
         let fold = 1.0 - ease::in_back_s(seg(t, FOLD - 0.12, FOLD), 2.4);
@@ -341,7 +389,7 @@ impl Sim for CritNumber {
         let breathe = 1.0 + 0.04 * js::sin(t * 16.0);
         // it boils: the spikes re-roll a little every few frames
         if fold > 0.02 {
-            starburst(p, c, sx, sy, 31.0 * grow * fold * breathe, -PI / 2.0 + 0.25 * t, &self.tips, heat, if t < 0.2 { 0.0 } else { (t * 10.0).floor() }, 1.0);
+            starburst(p, c, sx, sy, self.k.size * grow * fold * breathe, -PI / 2.0 + 0.25 * t, &self.tips, heat, if t < 0.2 { 0.0 } else { (t * 10.0).floor() }, 1.0);
         }
         speed_lines(p, c, t, &self.lines);
         // the ring the slam throws out

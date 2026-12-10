@@ -2,6 +2,7 @@
 // flare where it leaves the source) follows Sprite Fusion's open-source energy beam
 // (https://www.spritefusion.com/pixel-art-vfx/energy), MIT License, Copyright (c) 2026 Hugo Duprez.
 use super::lib_::bead;
+use pixelfx::core::fx::Step;
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -17,8 +18,32 @@ pub static EFFECT: Effect = Effect {
         fps: 30.0,
         bg: "dark",
         // palette: WATER
-        options: r##"{ "palette": ["#0a1630", "#123063", "#1b5596", "#2a7fc4", "#45a9e3", "#86d3f5", "#cdf1ff", "#ffffff"], "length": 118, "seed": 3 }"##,
+        options: r##"{
+            "palette": ["#0a1630", "#123063", "#1b5596", "#2a7fc4", "#45a9e3", "#86d3f5", "#cdf1ff", "#ffffff"],
+            "length": 118,
+            "thickness": 1,
+            "droop": 1,
+            "turbulence": 1,
+            "beads": 6,
+            "spray": 70,
+            "mist": 12,
+            "glow": 1,
+            "seed": 3
+        }"##,
         layers: &[Layer::Base, Layer::Front, Layer::Light],
+        layers_fn: Some(layers),
+        steps: &[("thickness", Step::Num(0.05)), ("droop", Step::Num(0.05)), ("turbulence", Step::Num(0.05)), ("glow", Step::Num(0.1))],
+        controls: &[
+            Control { key: "length", label: "Length", group: "Stream", help: "How far the stream reaches before it breaks apart.", kind: ControlKind::Num { min: 50.0, max: 140.0, step: 1.0 } },
+            Control { key: "thickness", label: "Thickness", group: "Stream", help: "How thick the stream is.", kind: ControlKind::Num { min: 0.5, max: 1.6, step: 0.05 } },
+            Control { key: "droop", label: "Droop", group: "Stream", help: "How far the stream bends down under its weight.", kind: ControlKind::Num { min: 0.0, max: 2.0, step: 0.05 } },
+            Control { key: "turbulence", label: "Roughness", group: "Stream", help: "How ragged the edges of the stream get.", kind: ControlKind::Num { min: 0.0, max: 2.0, step: 0.05 } },
+            Control { key: "beads", label: "Beads", group: "Spray", help: "Beads strung out where the stream pinches apart.", kind: ControlKind::Count { min: 0, max: 14 } },
+            Control { key: "spray", label: "Spray", group: "Spray", help: "Drops shed from the stream and torn off its end.", kind: ControlKind::Count { min: 0, max: 150 } },
+            Control { key: "mist", label: "Mist", group: "Spray", help: "Mist blooming off the end.", kind: ControlKind::Count { min: 0, max: 30 } },
+            Control { key: "glow", label: "Glow", group: "Water", help: "Strength of the light down the core.", kind: ControlKind::Num { min: 0.0, max: 2.0, step: 0.1 } },
+            Control { key: "palette", label: "Water colours", group: "Water", help: "Ramp of the water, dark to bright.", kind: ControlKind::Palette },
+        ],
         ..Meta::DEFAULT
     },
     draw: Some(draw),
@@ -29,18 +54,14 @@ const D: f64 = 1.0;
 const G: f64 = 520.0;
 const SPEED: f64 = 260.0;
 
-// the stream's centre line drops as it goes, and how thick it is there
-fn drop(x: f64, l: f64) -> f64 {
-    js::pow(x / l, 2.0) * 9.0
-}
-fn thick(x: f64, l: f64) -> f64 {
-    2.6 + 5.4 * js::pow(x / l, 1.1)
-}
-
 pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
     let c = fit(&o.ramp("palette"), 8);
     let ph = t / D;
     let l = o.num("length");
+    let (th, dr, turb, gl) = (o.num("thickness"), o.num("droop"), o.num("turbulence"), o.num("glow"));
+    // the stream's centre line drops as it goes, and how thick it is there
+    let drop = |x: f64| js::pow(x / l, 2.0) * 9.0 * dr;
+    let thick = |x: f64| (2.6 + 5.4 * js::pow(x / l, 1.1)) * th;
     let s = o.num("seed");
     let tt = ph * TAU;
     // the stream, column by column
@@ -52,12 +73,12 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
         if u > 1.0 {
             break;
         }
-        let yc = drop(x, l);
+        let yc = drop(x);
         let rough = smooth(0.25, 1.0, u);
         let sd = ((((x - ph * SPEED * 2.0) % 130.0) + 130.0) % 130.0) - 65.0;
-        let w0 = thick(x, l) + js::exp(-(sd * sd) / 90.0) * 1.4 * (1.0 - u * 0.5);
-        let up = w0 + tile_noise(x * 0.18 - ph * 30.0, 9.0, 30.0, 0.0, s + 1.0) * 2.2 * rough;
-        let dn = w0 + tile_noise(x * 0.18 - ph * 30.0, 3.0, 30.0, 0.0, s + 1.0) * 2.2 * rough;
+        let w0 = thick(x) + js::exp(-(sd * sd) / 90.0) * 1.4 * (1.0 - u * 0.5);
+        let up = w0 + tile_noise(x * 0.18 - ph * 30.0, 9.0, 30.0, 0.0, s + 1.0) * 2.2 * rough * turb;
+        let dn = w0 + tile_noise(x * 0.18 - ph * 30.0, 3.0, 30.0, 0.0, s + 1.0) * 2.2 * rough * turb;
         let mut yy = (yc - up).floor();
         let ye = (yc + dn).ceil();
         while yy <= ye {
@@ -104,22 +125,22 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
         p.dot(js::cos(a + tt * 2.0) * 5.2 * fl, js::sin(a + tt * 2.0) * 5.2 * fl, c[5], 0.6);
         a += 0.35;
     }
-    p.glow(0.0, 0.0, 24.0, c[5], 0.6 * fl);
-    p.glow(0.0, 0.0, 8.0, WHITE, 0.4 * fl);
+    p.glow(0.0, 0.0, 24.0, c[5], 0.6 * fl * gl);
+    p.glow(0.0, 0.0, 8.0, WHITE, 0.4 * fl * gl);
     // where it pinches apart: beads strung out along the end of the stream, racing on
-    for k in 0..6 {
+    for k in 0..o.num("beads") as usize {
         let fk = k as f64;
         let x = l * 0.82 + ((fk * 13.0 + ph * SPEED) % 78.0);
-        let y = drop(js::min(x, l), l) + (if x > l { js::pow((x - l) / 60.0, 2.0) * 10.0 } else { 0.0 }) + js::sin(fk * 2.1) * 1.5;
+        let y = drop(js::min(x, l)) + (if x > l { js::pow((x - l) / 60.0, 2.0) * 10.0 } else { 0.0 }) + js::sin(fk * 2.1) * 1.5;
         if x < l + 34.0 {
             bead(p, x, y, SPEED, 40.0, if k % 3 == 0 { 3.0 } else { 2.0 }, &c, 1.0);
         }
     }
     // spray: a widening cone of drops shed from the stream and torn off its end, arcing down
-    cycle(t, D, 70, s + 3.0, |g: &Rng| g.range(0.2, 0.42), |age, life, r, _| {
+    cycle(t, D, o.num("spray") as usize, s + 3.0, |g: &Rng| g.range(0.2, 0.42), |age, life, r, _| {
         let f = r.next().sqrt();
         let x0 = l * (0.3 + 0.7 * f);
-        let y0 = drop(x0, l) + r.range(-1.0, 1.0) * thick(x0, l);
+        let y0 = drop(x0) + r.range(-1.0, 1.0) * thick(x0);
         let vx = r.range(150.0, 270.0) * (0.55 + 0.45 * f);
         let vy = r.range(-1.0, 1.0) * 110.0 * f + r.range(-10.0, 20.0);
         let x = x0 + vx * age;
@@ -137,10 +158,10 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
     });
     // mist blooming off the end
     p.on(Layer::Front);
-    cycle(t, D, 12, s + 4.0, |g: &Rng| g.range(0.7, 1.0), |age, life, r, _| {
+    cycle(t, D, o.num("mist") as usize, s + 4.0, |g: &Rng| g.range(0.7, 1.0), |age, life, r, _| {
         let k = age / life;
         let x = l * r.range(0.7, 1.0) + age * r.range(20.0, 45.0);
-        let y = drop(js::min(x, l), l) + r.range(-5.0, 5.0) + age * r.range(4.0, 14.0);
+        let y = drop(js::min(x, l)) + r.range(-5.0, 5.0) + age * r.range(4.0, 14.0);
         let rad = r.range(3.0, 5.0) + k * r.range(5.0, 9.0);
         let a = r.range(0.1, 0.18) * js::min(1.0, k / 0.15) * js::pow(1.0 - k, 1.5);
         p.disc(x, y, rad, c[6], move |d: f64, _: f64| a * (1.0 - d * d));
@@ -148,8 +169,16 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
     // light: down the core, brightest near the nozzle
     let mut x = 0.0;
     while x < l {
-        p.glow(x, drop(x, l), 14.0 + x * 0.1, c[4], 0.26 * (1.0 - (x / l) * 0.5));
+        p.glow(x, drop(x), 14.0 + x * 0.1, c[4], 0.26 * (1.0 - (x / l) * 0.5) * gl);
         x += 10.0;
     }
-    p.glow(l * 0.9, drop(l * 0.9, l), 26.0, c[5], 0.22);
+    p.glow(l * 0.9, drop(l * 0.9), 26.0, c[5], 0.22 * gl);
+}
+
+fn layers(o: &Opts) -> &'static [Layer] {
+    if o.num("mist") > 0.0 {
+        &[Layer::Base, Layer::Front, Layer::Light]
+    } else {
+        &[Layer::Base, Layer::Light]
+    }
 }

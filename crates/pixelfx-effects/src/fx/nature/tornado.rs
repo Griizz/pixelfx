@@ -1,4 +1,5 @@
 use super::lib_::{draw_leaf, draw_rock, stone_shape};
+use pixelfx::core::fx::Step;
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -20,9 +21,28 @@ pub static EFFECT: Effect = Effect {
             "dust": ["#2a2018", "#4e3e2e", "#76624a", "#a08a6a", "#cbb894"],
             "leaves": ["#4a200c", "#a8541c", "#e8962e", "#ffd27a", "#123818", "#2f7a2a", "#6cb83a", "#c8f070"],
             "height": 112,
+            "width": 1,
+            "sway": 1,
+            "bands": 58,
+            "debris": 24,
+            "dust_n": 40,
+            "lightning": 1,
             "seed": 4
         }"##,
         layers: &[Layer::Back, Layer::Base, Layer::Front, Layer::Light],
+        steps: &[("width", Step::Num(0.05)), ("sway", Step::Num(0.05)), ("lightning", Step::Num(0.05))],
+        controls: &[
+            Control { key: "height", label: "Height", group: "Funnel", help: "How tall the funnel stands.", kind: ControlKind::Num { min: 60.0, max: 140.0, step: 1.0 } },
+            Control { key: "width", label: "Width", group: "Funnel", help: "How wide the funnel is, flare included.", kind: ControlKind::Num { min: 0.5, max: 1.1, step: 0.05 } },
+            Control { key: "sway", label: "Snaking", group: "Funnel", help: "How far the funnel snakes from side to side.", kind: ControlKind::Num { min: 0.0, max: 1.5, step: 0.05 } },
+            Control { key: "bands", label: "Wind bands", group: "Funnel", help: "Streaks of wind wrapped round the funnel.", kind: ControlKind::Count { min: 10, max: 100 } },
+            Control { key: "palette", label: "Wind colours", group: "Funnel", help: "Ramp of the wind, dark to bright.", kind: ControlKind::Palette },
+            Control { key: "debris", label: "Debris", group: "Debris", help: "Leaves, twigs and pebbles whirling round it.", kind: ControlKind::Count { min: 0, max: 60 } },
+            Control { key: "leaves", label: "Leaf colours", group: "Debris", help: "Autumn and green leaf ramps, four colours each.", kind: ControlKind::Palette },
+            Control { key: "dust_n", label: "Dust", group: "Dust", help: "Dust boiling round the foot.", kind: ControlKind::Count { min: 0, max: 80 } },
+            Control { key: "dust", label: "Dust colours", group: "Dust", help: "Ramp of the dust at the foot.", kind: ControlKind::Palette },
+            Control { key: "lightning", label: "Lightning", group: "Light", help: "How strongly the crown flickers with lightning.", kind: ControlKind::Num { min: 0.0, max: 1.0, step: 0.05 } },
+        ],
         ..Meta::DEFAULT
     },
     draw: Some(draw),
@@ -37,18 +57,33 @@ const SY: f64 = 0.28;
 struct Geo {
     fh: f64,
     ph: f64,
+    fat: f64,
+    sway: f64,
+    bands: usize,
+    bits: usize,
+    dust: usize,
+    lightning: f64,
 }
 impl Geo {
     fn ax(&self, u: f64) -> f64 {
         let ph = self.ph;
-        8.5 * js::sin(ph - 2.6 * u) * (0.2 + 0.8 * u) + 3.0 * js::sin(2.0 * ph + 1.3 - 4.5 * u) * u
+        (8.5 * js::sin(ph - 2.6 * u) * (0.2 + 0.8 * u) + 3.0 * js::sin(2.0 * ph + 1.3 - 4.5 * u) * u) * self.sway
     }
     fn rad(&self, u: f64) -> f64 {
-        3.0 + 20.0 * js::pow(u, 1.5) + 17.0 * js::pow(smooth(0.78, 1.0, u), 2.0)
+        (3.0 + 20.0 * js::pow(u, 1.5) + 17.0 * js::pow(smooth(0.78, 1.0, u), 2.0)) * self.fat
     }
 }
 fn geo(o: &Opts, t: f64) -> Geo {
-    Geo { fh: o.num("height"), ph: (TAU * t) / DUR }
+    Geo {
+        fh: o.num("height"),
+        ph: (TAU * t) / DUR,
+        fat: o.num("width"),
+        sway: o.num("sway"),
+        bands: o.num("bands") as usize,
+        bits: o.num("debris") as usize,
+        dust: o.num("dust_n") as usize,
+        lightning: o.num("lightning"),
+    }
 }
 
 // the body: a translucent column
@@ -96,9 +131,9 @@ fn body(p: &mut Painter, c: &[u32], dst: &[u32], g: Geo, t: f64, seed: f64) {
 // wind bands: 1 px streaks wrapped round the funnel
 fn bands(p: &mut Painter, c: &[u32], g: Geo, t: f64, seed: f64, back: bool) {
     let fh = g.fh;
-    for j in 0..58 {
+    for j in 0..g.bands {
         let r = rng!(seed, j);
-        let u = (j as f64 + r.range(0.1, 0.9)) / 58.0;
+        let u = (j as f64 + r.range(0.1, 0.9)) / g.bands as f64;
         let k_ = r.int(2.0, 4.0);
         let span = r.range(0.7, 2.1);
         let lvl = r.next();
@@ -225,7 +260,7 @@ fn crown(p: &mut Painter, c: &[u32], g: Geo, t: f64, seed: f64, back: bool, flas
 #[allow(clippy::too_many_arguments)]
 fn debris(p: &mut Painter, l: &[u32], g: Geo, t: f64, seed: f64, back: bool, s: &[u32]) {
     let fh = g.fh;
-    cycle(t, DUR, 24, seed, |q: &Rng| q.range(1.3, 1.95), |age, life, r, _| {
+    cycle(t, DUR, g.bits, seed, |q: &Rng| q.range(1.3, 1.95), |age, life, r, _| {
         let k = age / life;
         let sk = r.range(0.15, 0.3);
         let q = clamp01((k - sk) / (1.0 - sk));
@@ -268,7 +303,7 @@ fn debris(p: &mut Painter, l: &[u32], g: Geo, t: f64, seed: f64, back: bool, s: 
 // at its foot: dust boiling round and out, grit hopping, scuffs swept round the floor
 fn skirt(p: &mut Painter, d: &[u32], g: Geo, t: f64, seed: f64, back: bool) {
     let cx0 = g.ax(0.0);
-    cycle(t, DUR, 40, seed, |q: &Rng| q.range(0.7, 1.3), |age, life, r, _| {
+    cycle(t, DUR, g.dust, seed, |q: &Rng| q.range(0.7, 1.3), |age, life, r, _| {
         let k = age / life;
         let th = r.range(0.0, TAU) + r.range(5.0, 9.0) * age;
         let sn = js::sin(th);
@@ -319,7 +354,7 @@ pub fn draw_back(p: &mut Painter, t: f64, o: &Opts) {
     let c = fit(&o.ramp("palette"), 8);
     let d = fit(&o.ramp("dust"), 5);
     let g = geo(o, t);
-    let f = flash_at(t);
+    let f = flash_at(t) * g.lightning;
     let seed = o.num("seed");
     skirt(p, &d, g, t, seed * 5.0 + 1.0, true);
     crown(p, &c, g, t, seed * 7.0 + 2.0, true, f);
@@ -333,7 +368,7 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
     let c = fit(&o.ramp("palette"), 8);
     let d = fit(&o.ramp("dust"), 5);
     let g = geo(o, t);
-    let f = flash_at(t);
+    let f = flash_at(t) * g.lightning;
     let cx = g.ax(1.0);
     let seed = o.num("seed");
     bands(p, &c, g, t, seed * 3.0 + 5.0, false);

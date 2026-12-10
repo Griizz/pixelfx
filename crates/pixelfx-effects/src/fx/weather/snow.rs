@@ -2,6 +2,7 @@
 // drift for a while) is adapted from Sprite Fusion's open-source snow (https://www.spritefusion.com/pixel-art-vfx/snow),
 // MIT License, Copyright (c) 2026 Hugo Duprez.
 use super::lib_::{clip, pass, trips, Clip};
+use pixelfx::core::fx::Step;
 use pixelfx::core::*;
 
 pub static EFFECT: Effect = Effect {
@@ -17,9 +18,30 @@ pub static EFFECT: Effect = Effect {
         bg: "sky",
         options: r##"{
             "palette": ["#0c1020", "#161d36", "#24304f", "#3a4a72", "#5f74a3", "#93abd6", "#cfe0fa", "#ffffff"],
+            "far": 230,
+            "mid": 140,
+            "near": 24,
+            "wind": 1,
+            "gusts": 1,
+            "sway": 1,
+            "haze": 1,
+            "sparkles": 18,
             "seed": 6
         }"##,
         layers: &[Layer::Back, Layer::Base, Layer::Front, Layer::Light],
+        layers_fn: Some(layers),
+        steps: &[("wind", Step::Num(0.05)), ("gusts", Step::Num(0.05)), ("sway", Step::Num(0.05)), ("haze", Step::Num(0.05))],
+        controls: &[
+            Control { key: "far", label: "Far specks", group: "Snow", help: "Tiny specks of snow in the distance.", kind: ControlKind::Count { min: 0, max: 600 } },
+            Control { key: "mid", label: "Drifting flakes", group: "Snow", help: "Flakes drifting at middle depth.", kind: ControlKind::Count { min: 0, max: 400 } },
+            Control { key: "near", label: "Near crystals", group: "Snow", help: "Big crystals that spin and glow close up.", kind: ControlKind::Count { min: 0, max: 80 } },
+            Control { key: "wind", label: "Wind", group: "Wind", help: "How steadily the wind pushes the snow sideways.", kind: ControlKind::Num { min: 0.0, max: 3.0, step: 0.05 } },
+            Control { key: "gusts", label: "Gusts", group: "Wind", help: "How hard the gusts sway the whole snowfall.", kind: ControlKind::Num { min: 0.0, max: 2.5, step: 0.05 } },
+            Control { key: "sway", label: "Flake sway", group: "Wind", help: "How widely each flake swings as it falls.", kind: ControlKind::Num { min: 0.0, max: 2.0, step: 0.05 } },
+            Control { key: "sparkles", label: "Drift sparkles", group: "Ground", help: "Glints twinkling on the snow drift.", kind: ControlKind::Count { min: 0, max: 60 } },
+            Control { key: "haze", label: "Cold haze", group: "Sky", help: "How thick the cold haze hanging in the sky is.", kind: ControlKind::Num { min: 0.0, max: 2.0, step: 0.05 } },
+            Control { key: "palette", label: "Colours", group: "Colour", help: "Ramp of the snow and the night, dark to white.", kind: ControlKind::Palette },
+        ],
         ..Meta::DEFAULT
     },
     draw: Some(draw),
@@ -32,12 +54,11 @@ const D: f64 = 12.0;
 fn bank(x: f64) -> f64 {
     -3.0 + 1.6 * js::sin(x * 0.045 + 1.3) + 1.1 * js::sin(x * 0.12 + 0.4) + 0.6 * js::sin(x * 0.31 + 2.0)
 }
-fn gust(t: f64) -> f64 {
-    10.0 * js::sin((TAU * t) / D + 0.6) + 4.0 * js::sin((TAU * 2.0 * t) / D + 2.1)
+fn gust(t: f64, gv: f64) -> f64 {
+    10.0 * gv * js::sin((TAU * t) / D + 0.6) + 4.0 * gv * js::sin((TAU * 2.0 * t) / D + 2.1)
 }
-// far to near: how many, falls a loop, share of a fall spent in the air (the rest lying on the drift), sway, wind
+// far to near: falls a loop, share of a fall spent in the air (the rest lying on the drift), sway, wind
 struct Layer_ {
-    n: usize,
     m: [f64; 2],
     air: f64,
     sway: [f64; 2],
@@ -45,9 +66,9 @@ struct Layer_ {
     gust: f64,
 }
 const LAYERS: [Layer_; 3] = [
-    Layer_ { n: 230, m: [1.0, 2.0], air: 1.0, sway: [1.0, 3.0], wind: 3.0, gust: 0.4 },
-    Layer_ { n: 140, m: [2.0, 3.0], air: 0.8, sway: [3.0, 7.0], wind: 6.0, gust: 0.7 },
-    Layer_ { n: 24, m: [2.0, 3.0], air: 0.74, sway: [8.0, 15.0], wind: 9.0, gust: 1.0 },
+    Layer_ { m: [1.0, 2.0], air: 1.0, sway: [1.0, 3.0], wind: 3.0, gust: 0.4 },
+    Layer_ { m: [2.0, 3.0], air: 0.8, sway: [3.0, 7.0], wind: 6.0, gust: 0.7 },
+    Layer_ { m: [2.0, 3.0], air: 0.74, sway: [8.0, 15.0], wind: 9.0, gust: 1.0 },
 ];
 
 pub fn draw_back(p: &mut Painter, t: f64, o: &Opts) {
@@ -55,41 +76,43 @@ pub fn draw_back(p: &mut Painter, t: f64, o: &Opts) {
     let c = fit(&o.ramp("palette"), 8);
     // a cold haze, thicker low down, so the sky's stars don't read as snow
     let haze = mix(c[1], c[2], 0.4);
+    let hz = o.num("haze");
     p.on(Layer::Front);
     pass(p, &EFFECT.meta, -170.0, 9.0, |_x, y, out| {
         out.c = haze;
-        out.a = 0.26 + 0.22 * smooth(-170.0, 0.0, y);
+        out.a = (0.26 + 0.22 * smooth(-170.0, 0.0, y)) * hz;
         out.b = true;
     });
     let mut q = clip(p, &EFFECT.meta);
     q.p.on(Layer::Base);
-    layer(&mut q, t, s, &c, 0);
+    layer(&mut q, t, s, &c, 0, o);
     q.p.on(Layer::Back);
-    drift(&mut q, t, s, &c);
+    drift(&mut q, t, s, &c, o.num("sparkles") as usize);
     q.p.on(Layer::Base);
-    layer(&mut q, t, s, &c, 1);
+    layer(&mut q, t, s, &c, 1, o);
 }
 
 pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
     let mut q = clip(p, &EFFECT.meta);
     let s = o.num("seed");
     let c = fit(&o.ramp("palette"), 8);
-    layer(&mut q, t, s, &c, 2);
+    layer(&mut q, t, s, &c, 2, o);
 }
 
-fn layer(q: &mut Clip, t: f64, s: f64, c: &[u32], l: usize) {
+fn layer(q: &mut Clip, t: f64, s: f64, c: &[u32], l: usize, o: &Opts) {
     let ly = &LAYERS[l];
     let sd = s * 13.0 + l as f64;
-    trips(t, D, ly.n, sd, ly.m[0], ly.m[1], |u, k, m, i| {
+    let (wd, gv, sy) = (o.num("wind"), o.num("gusts"), o.num("sway"));
+    trips(t, D, o.num(["far", "mid", "near"][l]) as usize, sd, ly.m[0], ly.m[1], |u, k, m, i| {
         let j = wrap(k, m);
         let dur = D / m;
         let r = |n: f64| rand!(sd, i, j, n);
         let tf = dur * ly.air;
         let age = js::min(u * dur, tf);
-        let sw = ly.sway[0] + r(3.0) * (ly.sway[1] - ly.sway[0]);
+        let sw = (ly.sway[0] + r(3.0) * (ly.sway[1] - ly.sway[0])) * sy;
         let f = 0.25 + r(4.0) * 0.35;
         let ph = r(5.0) * TAU;
-        let x_at = |a: f64| -175.0 + r(2.0) * 350.0 + ly.wind * a + (gust(t - u * dur + a) - gust(t - u * dur)) * ly.gust + sw * js::sin(TAU * f * a + ph);
+        let x_at = |a: f64| -175.0 + r(2.0) * 350.0 + ly.wind * wd * a + (gust(t - u * dur + a, gv) - gust(t - u * dur, gv)) * ly.gust + sw * js::sin(TAU * f * a + ph);
         let x = x_at(age);
         let xl = x_at(tf);
         let y0 = -176.0;
@@ -183,7 +206,7 @@ fn crystal(q: &mut Clip, x: f64, y: f64, r: f64, turn: bool, c: &[u32]) {
 }
 
 // the drift on the floor: a lumpy bank with a white crest, blue shade below, and glints that twinkle
-fn drift(q: &mut Clip, t: f64, s: f64, c: &[u32]) {
+fn drift(q: &mut Clip, t: f64, s: f64, c: &[u32], n: usize) {
     pass(q.p, &EFFECT.meta, -7.0, 9.0, |x, y, out| {
         let top = bank(x);
         let d = y - top;
@@ -196,7 +219,7 @@ fn drift(q: &mut Clip, t: f64, s: f64, c: &[u32]) {
             out.k = 0.12;
         }
     });
-    for i in 0..18 {
+    for i in 0..n {
         let x = -156.0 + rand!(s, i, 81) * 312.0;
         let cc = 1.0 + (rand!(s, i, 82) * 3.0).floor();
         let tw = js::sin((TAU * cc * t) / D + rand!(s, i, 83) * TAU);
@@ -212,5 +235,14 @@ fn drift(q: &mut Clip, t: f64, s: f64, c: &[u32]) {
             }
         }
         q.glow(x + 0.5, y + 0.5, 6.0, c[6], 0.35 * k);
+    }
+}
+
+// the cold haze draws on Front
+fn layers(o: &Opts) -> &'static [Layer] {
+    if o.num("haze") > 0.0 {
+        &[Layer::Back, Layer::Base, Layer::Front, Layer::Light]
+    } else {
+        &[Layer::Back, Layer::Base, Layer::Light]
     }
 }

@@ -16,8 +16,18 @@ pub static EFFECT: Effect = Effect {
         bg: "ground",
         actor: 2,
         // palette: GOLD
-        options: r##"{ "palette": ["#3b1d2a", "#7a3a2c", "#c4652e", "#f0a040", "#ffd25e", "#fff0a0", "#fffbe0", "#ffffff"], "radius": 29, "seed": 8 }"##,
+        options: r##"{ "palette": ["#3b1d2a", "#7a3a2c", "#c4652e", "#f0a040", "#ffd25e", "#fff0a0", "#fffbe0", "#ffffff"], "radius": 29, "meridians": 4, "film": 1, "rim_glow": 0.32, "body_glow": 0.3, "sparkles": 9, "motes": 12, "seed": 8 }"##,
         layers: &[Layer::Back, Layer::Base, Layer::Light],
+        controls: &[
+            Control { key: "radius", label: "Bubble radius", group: "Bubble", help: "Size of the bubble round the character.", kind: ControlKind::Num { min: 24.0, max: 38.0, step: 1.0 } },
+            Control { key: "meridians", label: "Meridians", group: "Bubble", help: "Lines of longitude turning on the bubble, twice this many in all.", kind: ControlKind::Count { min: 2, max: 8 } },
+            Control { key: "film", label: "Film", group: "Bubble", help: "How opaque the thin gold film is.", kind: ControlKind::Num { min: 0.0, max: 2.0, step: 0.05 } },
+            Control { key: "rim_glow", label: "Rim glow", group: "Light", help: "Glow round the rim of the bubble.", kind: ControlKind::Num { min: 0.0, max: 0.8, step: 0.02 } },
+            Control { key: "body_glow", label: "Body glow", group: "Light", help: "How strongly the bubble lights the character.", kind: ControlKind::Num { min: 0.0, max: 0.8, step: 0.02 } },
+            Control { key: "sparkles", label: "Sparkles", group: "Sparkles", help: "Sparkles winking on the skin of the bubble.", kind: ControlKind::Count { min: 0, max: 24 } },
+            Control { key: "motes", label: "Motes", group: "Sparkles", help: "Motes rising inside the bubble.", kind: ControlKind::Count { min: 0, max: 30 } },
+            Control { key: "palette", label: "Palette", group: "Colour", help: "Colours from dark to bright.", kind: ControlKind::Palette },
+        ],
         ..Meta::DEFAULT
     },
     draw: Some(draw),
@@ -44,7 +54,6 @@ pub fn act() -> Act {
 const D: f64 = 2.4;
 const CY: f64 = -22.0;
 const TILT: f64 = 0.34;
-const N: f64 = 4.0;
 const FLOOR_SY: f64 = 0.26;
 
 // a point of the sphere (lat, lon) seen from a little above: screen x, y and depth z (> 0 faces us)
@@ -63,7 +72,8 @@ fn sheen(t: f64, tt: f64) -> f64 {
 fn lattice(p: &mut Painter, t: f64, o: &Opts, back: bool) {
     let c = fit(&o.ramp("palette"), 8);
     let r = o.num("radius");
-    let phi = (t / D) * (PI / N);
+    let n = o.num("meridians");
+    let phi = (t / D) * (PI / n);
     let sw = sheen(t, D);
     // a JS Map: insertion order, set on an existing key keeps its place
     let mut index: HashMap<i64, usize> = HashMap::new();
@@ -90,8 +100,8 @@ fn lattice(p: &mut Painter, t: f64, o: &Opts, back: bool) {
         }
     };
     // meridians, turning
-    for k in 0..(2.0 * N) as usize {
-        let lon = phi + (k as f64 * PI) / N;
+    for k in 0..(2.0 * n) as usize {
+        let lon = phi + (k as f64 * PI) / n;
         let mut lat = -PI / 2.0;
         while lat <= PI / 2.0 {
             dot(on_sphere(r, lat, lon));
@@ -120,6 +130,7 @@ fn lattice(p: &mut Painter, t: f64, o: &Opts, back: bool) {
 fn film(p: &mut Painter, t: f64, o: &Opts, back: bool) {
     let c = fit(&o.ramp("palette"), 8);
     let r = o.num("radius");
+    let film = o.num("film");
     let sw = sheen(t, D);
     p.each(-r - 1.0, CY - r - 1.0, r + 1.0, CY + r + 1.0, |p, x, y, sx, sy| {
         let d = js::hypot(x, y - CY) / r;
@@ -128,7 +139,7 @@ fn film(p: &mut Painter, t: f64, o: &Opts, back: bool) {
         }
         let q = (x - (y - CY)) / (r * 1.414);
         let hot = js::max(0.0, 1.0 - (q - sw).abs() / 0.22);
-        let a = (if back { 0.07 } else { 0.03 }) + 0.26 * js::pow(d, 6.0) + 0.2 * hot * (if back { 0.3 } else { 1.0 });
+        let a = ((if back { 0.07 } else { 0.03 }) + 0.26 * js::pow(d, 6.0) + 0.2 * hot * (if back { 0.3 } else { 1.0 })) * film;
         p.blend_px(sx, sy, if hot > 0.5 && !back { c[6] } else { c[5] }, a);
     });
 }
@@ -147,12 +158,13 @@ pub fn draw_back(p: &mut Painter, t: f64, o: &Opts) {
 pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
     let c = fit(&o.ramp("palette"), 8);
     let r = o.num("radius");
+    let mer = o.num("meridians");
     let seed = o.num("seed");
     let rf = (r * r - CY * CY).sqrt();
     // the bubble lights the character from all round
     if let Some(a) = o.actor() {
         for [x, y] in shape_of(a).out {
-            p.light(x, y, c[5], 0.3);
+            p.light(x, y, c[5], o.num("body_glow"));
         }
     }
     film(p, t, o, false);
@@ -172,11 +184,11 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
         p.dot(js::cos(g) * (r - 1.0), CY + js::sin(g) * (r - 1.0), c[4], 0.35 + 0.3 * lit);
         j += 1.0;
     }
-    p.glow_ring(0.0, CY, r, 6.0, c[4], 0.32);
+    p.glow_ring(0.0, CY, r, 6.0, c[4], o.num("rim_glow"));
     // where the meridians cross the equator the lattice catches the light
-    let phi = (t / D) * (PI / N);
-    for k in 0..(2.0 * N) as usize {
-        let [x, y, z] = on_sphere(r, 0.0, phi + (k as f64 * PI) / N);
+    let phi = (t / D) * (PI / mer);
+    for k in 0..(2.0 * mer) as usize {
+        let [x, y, z] = on_sphere(r, 0.0, phi + (k as f64 * PI) / mer);
         if z < r * 0.15 {
             continue;
         }
@@ -215,7 +227,7 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
     }
     // sparkles winking on its skin as it turns, motes rising inside
     p.on(Layer::Base);
-    cycle(t, D, 9, seed, |g: &Rng| g.range(0.35, 0.6), |age, life, rr, _| {
+    cycle(t, D, o.num("sparkles") as usize, seed, |g: &Rng| g.range(0.35, 0.6), |age, life, rr, _| {
         let lat = rr.range(-1.2, 1.3);
         let lon = rr.range(0.0, TAU) + phi;
         let [x, y, z] = on_sphere(r, lat, lon);
@@ -226,7 +238,7 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
         let arm = 1.0 + 2.5 * k * rr.range(0.6, 1.0);
         sparkle(p, x, y, arm, WHITE, c[6], 0.45 * k);
     });
-    cycle(t, D, 12, seed + 1.0, |g: &Rng| g.range(1.2, 2.2), |age, life, rr, _| {
+    cycle(t, D, o.num("motes") as usize, seed + 1.0, |g: &Rng| g.range(1.2, 2.2), |age, life, rr, _| {
         let x0 = rr.range(-0.7, 0.7) * r;
         let u = age / life;
         let x = x0 + js::sin(u * 6.0 + rr.range(0.0, 6.0)) * 2.0;

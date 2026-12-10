@@ -18,8 +18,19 @@ pub static EFFECT: Effect = Effect {
         loop_: false,
         fps: 30.0,
         bg: "ground",
-        options: r##"{ "palette": ["#151a3d", "#212f6b", "#2c58aa", "#3a8bd8", "#62c8f4", "#a6ecff", "#dcfbff", "#ffffff"], "count": 9, "seed": 8 }"##,
+        options: r##"{ "palette": ["#151a3d", "#212f6b", "#2c58aa", "#3a8bd8", "#62c8f4", "#a6ecff", "#dcfbff", "#ffffff"], "count": 9, "size": 1, "spread": 1, "fall": 26, "ring": 34, "motes": 22, "snow": 18, "twinkles": 12, "seed": 8 }"##,
         layers: &[Layer::Back, Layer::Base, Layer::Light],
+        controls: &[
+            Control { key: "count", label: "Snowflakes", group: "Snowflakes", help: "Big six-armed snowflakes spun out by the burst.", kind: ControlKind::Count { min: 5, max: 16 } },
+            Control { key: "size", label: "Flake size", group: "Snowflakes", help: "How big the snowflakes are.", kind: ControlKind::Num { min: 0.6, max: 1.3, step: 0.05 } },
+            Control { key: "spread", label: "Burst width", group: "Snowflakes", help: "How far sideways the snowflakes are thrown.", kind: ControlKind::Num { min: 0.6, max: 1.3, step: 0.05 } },
+            Control { key: "fall", label: "Drift speed", group: "Snowflakes", help: "How fast the snowflakes drift down.", kind: ControlKind::Num { min: 24.0, max: 60.0, step: 1.0 } },
+            Control { key: "ring", label: "Pop ring reach", group: "Pop", help: "How wide the ring of the pop spreads.", kind: ControlKind::Num { min: 15.0, max: 45.0, step: 1.0 } },
+            Control { key: "motes", label: "Pop motes", group: "Pop", help: "Motes thrown out by the pop.", kind: ControlKind::Count { min: 0, max: 50 } },
+            Control { key: "snow", label: "Snow flurry", group: "Pop", help: "Flakes of snow thrown up by the pop.", kind: ControlKind::Count { min: 0, max: 40 } },
+            Control { key: "twinkles", label: "Twinkles", group: "Pop", help: "Twinkles left hanging round the pop.", kind: ControlKind::Count { min: 0, max: 30 } },
+            Control { key: "palette", label: "Palette", group: "Colour", help: "Colours from dark to bright.", kind: ControlKind::Palette },
+        ],
         ..Meta::DEFAULT
     },
     create: Some(create),
@@ -60,6 +71,11 @@ struct Burst {
     flakes: Vec<Flake>,
     t: f64,
     popped: bool,
+    fall: f64,
+    ring: f64,
+    motes: usize,
+    snow: usize,
+    twinkles: usize,
 }
 
 pub fn create(o: &Opts) -> Box<dyn Sim> {
@@ -68,7 +84,7 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
     let ps = Particles::new(ParticlesOpts { rng: Some(r.clone()), ground: Some(Box::new(|_| 0.0)), sparks: Some(vec![c[7], c[6], c[5], c[4]]), haze: Some(c[5]), ..Default::default() });
     let mut flakes = Vec::new();
     const SIZES: [u8; 9] = [2, 0, 1, 0, 2, 0, 1, 0, 1];
-    let count = o.num("count");
+    let (count, size, spread) = (o.num("count"), o.num("size"), o.num("spread"));
     let mut i = 0.0;
     while i < count {
         let z = SIZES[(i as usize) % SIZES.len()];
@@ -78,9 +94,9 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
         flakes.push(Flake {
             x: 0.0,
             y: CY,
-            vx: js::cos(a) * sp,
+            vx: js::cos(a) * sp * spread,
             vy: js::sin(a) * sp * 0.85 - 20.0,
-            r: rr,
+            r: rr * size,
             rot: r.range(0.0, TAU),
             w0: r.sign() * r.range(7.0, 12.0),
             w1: r.sign() * r.range(0.4, 1.0),
@@ -95,13 +111,13 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
         });
         i += 1.0;
     }
-    Box::new(Burst { c, r, ps, lights: Lights::new(), flakes, t: 0.0, popped: false })
+    Box::new(Burst { c, r, ps, lights: Lights::new(), flakes, t: 0.0, popped: false, fall: o.num("fall"), ring: o.num("ring"), motes: o.num("motes") as usize, snow: o.num("snow") as usize, twinkles: o.num("twinkles") as usize })
 }
 
 impl Sim for Burst {
     fn update(&mut self, dt: f64, _o: &Opts) {
         self.t += dt;
-        let t = self.t;
+        let (t, fall, motes, snow, twinkles) = (self.t, self.fall, self.motes, self.snow, self.twinkles);
         let (c, r) = (&self.c, &self.r);
         let ps = &mut self.ps;
         if t < POP - 0.03 && r.chance(0.8) {
@@ -115,17 +131,17 @@ impl Sim for Burst {
             self.popped = true;
             self.lights.add(0.0, CY, 44.0, WHITE, 0.8, 0.1);
             self.lights.add(0.0, CY, 72.0, c[4], 0.5, 0.6);
-            for _ in 0..22 {
+            for _ in 0..motes {
                 let a = r.range(0.0, TAU);
                 let sp = r.range(80.0, 150.0);
                 ps.spawn(P::MOTE, 0.0, CY, js::cos(a) * sp, js::sin(a) * sp, r.range(0.25, 0.5), if r.chance(0.5) { c[6] } else { c[5] }, r.range(0.6, 1.0), 0.0, 0);
             }
-            for _ in 0..18 {
+            for _ in 0..snow {
                 let a = r.range(-PI, 0.2);
                 let sp = r.range(30.0, 110.0);
                 ps.spawn(P::FLAKE, 0.0, CY, js::cos(a) * sp, js::sin(a) * sp, r.range(1.0, 1.6), if r.chance(0.6) { WHITE } else { c[6] }, r.range(0.5, 1.5), 0.0, 0);
             }
-            for _ in 0..12 {
+            for _ in 0..twinkles {
                 let a = r.range(0.0, TAU);
                 let d = r.range(10.0, 44.0);
                 ps.spawn(P::STAR, js::cos(a) * d, CY + js::sin(a) * d * 0.85, 0.0, r.range(2.0, 6.0), r.range(0.3, 0.6), if r.chance(0.5) { WHITE } else { c[6] }, r.range(0.8, 2.2), r.range(0.08, 1.6), 0);
@@ -139,7 +155,7 @@ impl Sim for Burst {
                 }
                 if !f.rest {
                     f.vx -= f.vx * 2.8 * dt;
-                    f.vy -= f.vy * 2.8 * dt - 26.0 * dt;
+                    f.vy -= f.vy * 2.8 * dt - fall * dt;
                     f.x += f.vx * dt + js::sin(t * 1.8 + f.ph) * 5.0 * dt;
                     f.y += f.vy * dt;
                     f.rot += (f.w1 + (f.w0 - f.w1) * js::exp(-f.age * 2.5)) * dt;
@@ -175,7 +191,7 @@ impl Sim for Burst {
             }
             flare(p, 0.0, CY, 28.0 * js::pow(js::max(0.0, 1.0 - q / 0.26), 1.5), 1.0 - q / 0.26, c);
             let e = ease::out_cubic(q / 0.4);
-            let r = 5.0 + 34.0 * e;
+            let r = 5.0 + self.ring * e;
             p.ring(0.0, CY, r, js::max(1.0, 2.4 * (1.0 - e)), if q < 0.08 { WHITE } else if q < 0.2 { c[6] } else { c[5] }, 1.15 - e);
             p.glow_ring(0.0, CY, r, 5.0, c[5], 0.4 * (1.0 - e));
         }

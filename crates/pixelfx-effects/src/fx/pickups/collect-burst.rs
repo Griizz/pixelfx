@@ -15,7 +15,27 @@ pub static EFFECT: Effect = Effect {
         loop_: false,
         fps: 30.0,
         bg: "ground",
-        options: r##"{ "palette": ["#1a0516", "#3d0a33", "#701560", "#b0228f", "#f53cd1", "#ff86e6", "#ffd2f6", "#ffffff"], "seed": 3 }"##,
+        options: r##"{
+            "palette": ["#1a0516", "#3d0a33", "#701560", "#b0228f", "#f53cd1", "#ff86e6", "#ffd2f6", "#ffffff"],
+            "stars": 14,
+            "speed": 1,
+            "hang": 1,
+            "trail": 4,
+            "motes": 7,
+            "flash": 26,
+            "ring": 23,
+            "seed": 3
+        }"##,
+        controls: &[
+            Control { key: "stars", label: "Twinkles", group: "Twinkles", help: "Twinkles thrown out by the burst.", kind: ControlKind::Count { min: 1, max: 28 } },
+            Control { key: "speed", label: "Throw speed", group: "Twinkles", help: "How fast the twinkles are thrown.", kind: ControlKind::Num { min: 0.5, max: 1.1, step: 0.05 } },
+            Control { key: "hang", label: "Hang time", group: "Twinkles", help: "How long the twinkles last.", kind: ControlKind::Num { min: 0.5, max: 1.15, step: 0.05 } },
+            Control { key: "trail", label: "Trail length", group: "Twinkles", help: "Dots in each twinkle's short trail.", kind: ControlKind::Count { min: 1, max: 6 } },
+            Control { key: "motes", label: "Motes", group: "Twinkles", help: "Motes drifting up after the burst.", kind: ControlKind::Count { min: 1, max: 14 } },
+            Control { key: "flash", label: "Flash size", group: "Flash", help: "How far the cross of light reaches, in pixels.", kind: ControlKind::Num { min: 10.0, max: 30.0, step: 1.0 } },
+            Control { key: "ring", label: "Ring size", group: "Flash", help: "How far the thin ring snaps out, in pixels.", kind: ControlKind::Num { min: 10.0, max: 26.0, step: 1.0 } },
+            Control { key: "palette", label: "Burst colours", group: "Colour", help: "Pink ramp, dark to light.", kind: ControlKind::Palette },
+        ],
         layers: &[Layer::Base, Layer::Front, Layer::Light],
         ..Meta::DEFAULT
     },
@@ -54,6 +74,9 @@ struct CollectBurst {
     stars: Vec<Star>,
     motes: Vec<Mote>,
     t: f64,
+    trail: usize,
+    flash: f64,
+    ring: f64,
 }
 
 pub fn create(o: &Opts) -> Box<dyn Sim> {
@@ -63,12 +86,14 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
     lights.add(0.0, CY, 36.0, c[5], 0.85, 0.32);
     lights.add(0.0, CY, 14.0, WHITE, 0.75, 0.08);
     // twinkles thrown out on curving paths: each one's heading turns as it flies, and drag brakes it
-    let stars = (0..14)
+    let n = o.num("stars") as usize;
+    let (speed, hang) = (o.num("speed"), o.num("hang"));
+    let stars = (0..n)
         .map(|i| {
-            let a = (i as f64 / 14.0) * TAU + r.range(-0.2, 0.2);
-            let sp = r.range(145.0, 225.0) * (if i % 3 == 0 { 1.12 } else { 0.85 });
+            let a = (i as f64 / n as f64) * TAU + r.range(-0.2, 0.2);
+            let sp = r.range(145.0, 225.0) * (if i % 3 == 0 { 1.12 } else { 0.85 }) * speed;
             let turn = (if i % 2 != 0 { 1.0 } else { -1.0 }) * r.range(2.5, 5.0);
-            let life = r.range(0.75, 1.15);
+            let life = r.range(0.75, 1.15) * hang;
             let size = if i % 3 == 0 { 2.6 } else { r.range(1.2, 2.0) };
             let col = if i % 4 == 0 {
                 WHITE
@@ -81,7 +106,7 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
             Star { x: 0.0, y: CY, a, sp, turn, life, age: 0.0, size, tr: Vec::new(), c: col, ph }
         })
         .collect();
-    let motes = (0..7)
+    let motes = (0..o.num("motes") as usize)
         .map(|_| {
             let x = r.range(-8.0, 8.0);
             let y = CY + r.range(-4.0, 6.0);
@@ -92,7 +117,7 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
             Mote { x, y, vy, life, d, w }
         })
         .collect();
-    Box::new(CollectBurst { c, lights, stars, motes, t: 0.0 })
+    Box::new(CollectBurst { c, lights, stars, motes, t: 0.0, trail: o.num("trail") as usize, flash: o.num("flash"), ring: o.num("ring") })
 }
 
 impl Sim for CollectBurst {
@@ -104,7 +129,7 @@ impl Sim for CollectBurst {
             }
             s.age += dt;
             s.tr.insert(0, [s.x, s.y]);
-            if s.tr.len() > 4 {
+            if s.tr.len() > self.trail {
                 s.tr.pop();
             }
             s.a += s.turn * dt * js::max(0.0, 1.0 - s.age * 1.5);
@@ -129,7 +154,7 @@ impl Sim for CollectBurst {
         }
         if t < 0.16 {
             let k = 1.0 - t / 0.16;
-            let l = 26.0 * ease::out_cubic(js::min(1.0, t / 0.03 + 0.4)) * k;
+            let l = self.flash * ease::out_cubic(js::min(1.0, t / 0.03 + 0.4)) * k;
             for [dx, dy, ll] in [[1.0, 0.0, 1.0], [-1.0, 0.0, 1.0], [0.0, 1.0, 0.6], [0.0, -1.0, 0.6]] {
                 p.line(
                     0.0,
@@ -145,7 +170,7 @@ impl Sim for CollectBurst {
         // a thin ring snapping out fast, a softer ring following
         let u1 = t / 0.32;
         if u1 < 1.0 {
-            let r = 3.0 + 23.0 * ease::out_expo(u1);
+            let r = 3.0 + self.ring * ease::out_expo(u1);
             p.ring(0.0, CY, r, 1.0, if u1 < 0.3 { WHITE } else { c[6] }, 1.3 - u1 * 1.2);
             p.glow_ring(0.0, CY, r, 4.0, c[5], 0.4 * (1.0 - u1));
         }
@@ -164,7 +189,7 @@ impl Sim for CollectBurst {
             let tw = 0.65 + 0.35 * js::sin(s.age * 26.0 + s.ph);
             for (i, &[x, y]) in s.tr.iter().enumerate() {
                 if i > 0 {
-                    p.dot(x, y, if i < 2 { c[5] } else { c[4] }, (1.0 - i as f64 / 4.0) * k * 1.4);
+                    p.dot(x, y, if i < 2 { c[5] } else { c[4] }, (1.0 - i as f64 / self.trail as f64) * k * 1.4);
                 }
             }
             if k < 0.3 && js::sin(s.age * 40.0 + s.ph) < 0.0 {

@@ -1,3 +1,4 @@
+use pixelfx::core::fx::Step;
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -18,9 +19,26 @@ pub static EFFECT: Effect = Effect {
             "palette": ["#06070a", "#0c100c", "#141a10", "#1e2814", "#2e3c18", "#5a7a1c", "#a6d42a", "#ecff86"],
             "sheen": ["#2a1648", "#5a2e8e", "#1e7a86", "#6adccc"],
             "width": 42,
+            "bubbles": 8,
+            "bubble_size": 1,
+            "spatter": 7,
+            "vapour": 9,
+            "glow": 1,
             "seed": 2
         }"##,
         layers: &[Layer::Back, Layer::Base, Layer::Front, Layer::Light],
+        steps: &[("bubble_size", Step::Num(0.05)), ("glow", Step::Num(0.1))],
+        controls: &[
+            Control { key: "width", label: "Puddle radius", group: "Puddle", help: "Half the width of the pool of tar.", kind: ControlKind::Num { min: 20.0, max: 78.0, step: 1.0 } },
+            Control { key: "palette", label: "Tar colours", group: "Puddle", help: "Ramp of the tar and its glowing veins, dark to bright.", kind: ControlKind::Palette },
+            Control { key: "sheen", label: "Sheen colours", group: "Puddle", help: "Ramp of the oily sheen on the surface.", kind: ControlKind::Palette },
+            Control { key: "glow", label: "Glow", group: "Puddle", help: "Strength of the light from the rim and the pool.", kind: ControlKind::Num { min: 0.0, max: 1.5, step: 0.1 } },
+            Control { key: "bubbles", label: "Bubbles", group: "Bubbles", help: "Glossy bubbles that dome, stretch and pop.", kind: ControlKind::Count { min: 0, max: 20 } },
+            Control { key: "bubble_size", label: "Bubble size", group: "Bubbles", help: "How big the bubbles swell before they pop.", kind: ControlKind::Num { min: 0.5, max: 1.5, step: 0.05 } },
+            Control { key: "spatter", label: "Spatter", group: "Bubbles", help: "Flecks of tar flung out by each pop.", kind: ControlKind::Count { min: 0, max: 16 } },
+            Control { key: "vapour", label: "Vapour ribbons", group: "Vapour", help: "Ribbons of vapour curling off the tar.", kind: ControlKind::Count { min: 0, max: 24 } },
+        ],
+        layers_fn: Some(layers),
         ..Meta::DEFAULT
     },
     draw: Some(draw),
@@ -122,11 +140,12 @@ fn pool(p: &mut Painter, c: &[u32], sh: &[u32], w: f64, t: f64, seed: f64) {
 }
 
 // fat bubbles
-fn bubbles(p: &mut Painter, c: &[u32], sh: &[u32], w: f64, t: f64, seed: f64) {
-    cycle(t, D, 8, seed, |g: &Rng| g.range(2.4, 3.2), |age, l, r, _| {
+#[allow(clippy::too_many_arguments)]
+fn bubbles(p: &mut Painter, c: &[u32], sh: &[u32], w: f64, t: f64, seed: f64, n: usize, size: f64, spatter: usize) {
+    cycle(t, D, n, seed, |g: &Rng| g.range(2.4, 3.2), |age, l, r, _| {
         let swell = r.range(1.0, 1.6);
         let x = r.range(-0.7, 0.7) * w;
-        let rmax = r.range(4.5, 8.0);
+        let rmax = r.range(4.5, 8.0) * size;
         let sy = surf(x, w, t) + 0.5;
         if age < swell {
             let k = age / swell;
@@ -198,7 +217,7 @@ fn bubbles(p: &mut Painter, c: &[u32], sh: &[u32], w: f64, t: f64, seed: f64) {
                 p.glow(x, sy - 2.0, 18.0, c[6], 0.7 * (1.0 - e / 0.1));
             }
         }
-        for j in 0..7 {
+        for j in 0..spatter {
             let vx = (rand!(j, seed, js::round(x * 10.0)) - 0.5) * 80.0;
             let vy = -45.0 - rand!(j, seed + 3.0, js::round(x * 10.0)) * 70.0;
             let [dx, dy] = fly(x, sy - 2.0, vx, vy, e, 420.0, 0.0);
@@ -254,12 +273,13 @@ pub fn draw_back(p: &mut Painter, t: f64, o: &Opts) {
     let c = fit(&o.ramp("palette"), 8);
     let sh = fit(&o.ramp("sheen"), 4);
     let w = o.num("width");
+    let gl = o.num("glow");
     let pulse = 0.85 + 0.15 * js::sin((TAU * t * 2.0) / D);
     // the light comes from inside the pool and its rim
-    p.glow(0.0, -3.0, w * 1.25, c[5], 0.22 * pulse);
-    p.glow(0.0, -10.0, w * 1.1, c[6], 0.1 * pulse);
+    p.glow(0.0, -3.0, w * 1.25, c[5], 0.22 * pulse * gl);
+    p.glow(0.0, -10.0, w * 1.1, c[6], 0.1 * pulse * gl);
     for s in [-1.0, 1.0] {
-        p.glow(s * w, -1.0, 12.0, c[6], 0.35 * pulse);
+        p.glow(s * w, -1.0, 12.0, c[6], 0.35 * pulse * gl);
     }
     pool(p, &c, &sh, w, t, o.num("seed"));
 }
@@ -269,10 +289,19 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
     let sh = fit(&o.ramp("sheen"), 4);
     let w = o.num("width");
     let seed = o.num("seed");
-    bubbles(p, &c, &sh, w, t, seed * 7.0 + 1.0);
+    bubbles(p, &c, &sh, w, t, seed * 7.0 + 1.0, o.num("bubbles") as usize, o.num("bubble_size"), o.num("spatter") as usize);
     // a steady breath of vapour ribbons off the whole pool
-    cycle(t, D, 9, seed * 13.0 + 4.0, |g: &Rng| g.range(2.4, 3.4), |age, l, r, _| {
+    cycle(t, D, o.num("vapour") as usize, seed * 13.0 + 4.0, |g: &Rng| g.range(2.4, 3.4), |age, l, r, _| {
         let x = r.range(-0.85, 0.85) * w;
         ribbon(p, &c, x, surf(x, w, t) - 1.0, age, l, r, 0.75);
     });
+}
+
+// base is drawn on only by the bubbles
+fn layers(o: &Opts) -> &'static [Layer] {
+    if o.num("bubbles") > 0.0 {
+        &[Layer::Back, Layer::Base, Layer::Front, Layer::Light]
+    } else {
+        &[Layer::Back, Layer::Front, Layer::Light]
+    }
 }

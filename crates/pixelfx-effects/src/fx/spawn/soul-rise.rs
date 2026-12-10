@@ -21,8 +21,22 @@ pub static EFFECT: Effect = Effect {
         options: r##"{
             "palette": ["#101a33", "#1f3563", "#35609e", "#5c96d4", "#94c8f0", "#d2f0ff", "#ffffff"],
             "height": 50,
+            "tail": 10,
+            "swing": 2.2,
+            "motes": 1,
+            "flare": 10,
+            "reach": 26,
             "seed": 27
         }"##,
+        controls: &[
+            Control { key: "height", label: "Rise height", group: "Soul", help: "How far the soul lifts, in pixels.", kind: ControlKind::Num { min: 10.0, max: 70.0, step: 1.0 } },
+            Control { key: "tail", label: "Wisp tail", group: "Soul", help: "Length of the rippling wisp the legs melt into.", kind: ControlKind::Num { min: 0.0, max: 20.0, step: 1.0 } },
+            Control { key: "swing", label: "Sway", group: "Soul", help: "How far the soul sways side to side.", kind: ControlKind::Num { min: 0.0, max: 5.0, step: 0.1 } },
+            Control { key: "motes", label: "Mote density", group: "Motes", help: "How many motes it sheds on the way up.", kind: ControlKind::Num { min: 0.0, max: 1.5, step: 0.05 } },
+            Control { key: "flare", label: "Release stars", group: "Motes", help: "Stars thrown off the outline as the soul leaves.", kind: ControlKind::Count { min: 0, max: 30 } },
+            Control { key: "reach", label: "Ring size", group: "Ring", help: "How wide the release ring grows, in pixels.", kind: ControlKind::Num { min: 10.0, max: 40.0, step: 1.0 } },
+            Control { key: "palette", label: "Soul colours", group: "Colour", help: "Soul ramp, dark to light.", kind: ControlKind::Palette },
+        ],
         layers: &[Layer::Back, Layer::Base, Layer::Light],
         ..Meta::DEFAULT
     },
@@ -71,6 +85,11 @@ struct Soul {
     lights: Lights,
     t: f64,
     left: bool,
+    tail: f64,
+    swing: f64,
+    motes: f64,
+    flare: usize,
+    reach: f64,
 }
 
 pub fn create(o: &Opts) -> Box<dyn Sim> {
@@ -86,7 +105,7 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
         tone_at[(b.my * w + b.mx) as usize] = tone as i8;
     }
     let ps = Particles::new(ParticlesOpts { rng: Some(r.clone()), ground: Some(Box::new(|_| 0.0)), sparks: Some(vec![WHITE, c[5], c[4], c[3]]), ..Default::default() });
-    Box::new(Soul { c, r, height: o.num("height"), body, rim, waist, tone_at, shadow: hex("#0c0f1e"), ps, lights: Lights::new(), t: 0.0, left: false })
+    Box::new(Soul { c, r, height: o.num("height"), body, rim, waist, tone_at, shadow: hex("#0c0f1e"), ps, lights: Lights::new(), t: 0.0, left: false, tail: o.num("tail"), swing: o.num("swing"), motes: o.num("motes"), flare: o.num("flare") as usize, reach: o.num("reach") })
 }
 
 impl Soul {
@@ -97,7 +116,7 @@ impl Soul {
         1.0 + 0.22 * ease::in_out_sine(clamp01((self.t - LEAVE) / (TOP - LEAVE)))
     }
     fn sway(&self, row: f64) -> f64 {
-        js::sin(self.t * 3.0 - row * 0.12) * 2.2 * smooth(LEAVE, LEAVE + 0.5, self.t)
+        js::sin(self.t * 3.0 - row * 0.12) * self.swing * smooth(LEAVE, LEAVE + 0.5, self.t)
     }
     fn melt(&self) -> f64 {
         smooth(LEAVE + 0.1, LEAVE + 0.9, self.t)
@@ -108,7 +127,7 @@ impl Soul {
     fn ring(&self, p: &mut Painter, near: bool) {
         let k = (self.t - LEAVE) / 0.5;
         if k > 0.0 && k < 1.0 {
-            band(p, 0.0, 0.0, 6.0 + 26.0 * ease::out_cubic(k), 0.18, js::max(1.0, 3.0 * (1.0 - k)), 1.15 - k, &self.c, |g| (js::sin(g) >= 0.0) == near, k < 0.12);
+            band(p, 0.0, 0.0, 6.0 + self.reach * ease::out_cubic(k), 0.18, js::max(1.0, 3.0 * (1.0 - k)), 1.15 - k, &self.c, |g| (js::sin(g) >= 0.0) == near, k < 0.12);
         }
     }
 }
@@ -122,7 +141,7 @@ impl Sim for Soul {
             self.left = true;
             self.lights.add(0.0, -20.0, 50.0, c[4], 0.85, 0.55);
             self.lights.add(0.0, -20.0, 24.0, WHITE, 0.8, 0.12);
-            for _ in 0..10 {
+            for _ in 0..self.flare {
                 let q = self.rim[r.pick_index(self.rim.len())];
                 self.ps.spawn(P::STAR, q.x, q.y, r.range(-20.0, 20.0), -r.range(20.0, 60.0), r.range(0.4, 0.8), r.pick(&[WHITE, c[5]]), r.range(0.8, 1.8), 0.0, 0);
             }
@@ -134,7 +153,7 @@ impl Sim for Soul {
             let hh = self.body.h;
             let n = if th > 0.0 { 3 } else { 1 };
             for _ in 0..n {
-                if !r.chance(if th > 0.0 { 0.9 } else { 0.5 }) {
+                if !r.chance(js::min(1.0, (if th > 0.0 { 0.9 } else { 0.5 }) * self.motes)) {
                     continue;
                 }
                 let q = self.rim[r.pick_index(self.rim.len())];
@@ -195,7 +214,7 @@ impl Sim for Soul {
         let (bw, hh, bx) = (self.body.w, self.body.h, self.body.x);
         let top = self.body.y * s - l;
         let sx = 1.0 - 0.12 * (s - 1.0) * 4.0;
-        let tail = js::round(10.0 * m);
+        let tail = js::round(self.tail * m);
         let y1 = top + (hh + tail) * s;
         let fade_in = clamp01((t - LEAVE) / 0.15);
         let waist = self.waist;

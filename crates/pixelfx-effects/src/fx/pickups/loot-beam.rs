@@ -18,7 +18,27 @@ pub static EFFECT: Effect = Effect {
         loop_: true,
         fps: 30.0,
         bg: "ground",
-        options: r##"{ "palette": ["#140a24", "#2c1250", "#4b1d86", "#7330c0", "#a050f0", "#c890ff", "#ecd4ff", "#ffffff"], "seed": 4 }"##,
+        options: r##"{
+            "palette": ["#140a24", "#2c1250", "#4b1d86", "#7330c0", "#a050f0", "#c890ff", "#ecd4ff", "#ffffff"],
+            "height": 150,
+            "width": 4.2,
+            "swell": 0.2,
+            "haze": 0.2,
+            "rings": 2,
+            "reach": 24,
+            "motes": 30,
+            "seed": 4
+        }"##,
+        controls: &[
+            Control { key: "height", label: "Beam height", group: "Beam", help: "How tall the pillar of light stands, in pixels.", kind: ControlKind::Num { min: 60.0, max: 150.0, step: 5.0 } },
+            Control { key: "width", label: "Beam width", group: "Beam", help: "How wide the pillar is at its foot.", kind: ControlKind::Num { min: 2.0, max: 5.5, step: 0.1 } },
+            Control { key: "swell", label: "Beat swell", group: "Beam", help: "How much the pillar swells as each ring leaves.", kind: ControlKind::Num { min: 0.0, max: 0.5, step: 0.02 } },
+            Control { key: "haze", label: "Haze", group: "Beam", help: "Strength of the wide haze round the pillar.", kind: ControlKind::Num { min: 0.0, max: 0.5, step: 0.02 } },
+            Control { key: "rings", label: "Floor rings", group: "Rings", help: "Rings pulsing out across the floor each cycle.", kind: ControlKind::Count { min: 1, max: 4 } },
+            Control { key: "reach", label: "Ring reach", group: "Rings", help: "How far the rings spread, in pixels.", kind: ControlKind::Num { min: 12.0, max: 36.0, step: 1.0 } },
+            Control { key: "motes", label: "Motes", group: "Motes", help: "Motes streaming up round the beam.", kind: ControlKind::Count { min: 0, max: 60 } },
+            Control { key: "palette", label: "Rarity colours", group: "Colour", help: "Rarity ramp, dark to light.", kind: ControlKind::Palette },
+        ],
         layers: &[Layer::Back, Layer::Base, Layer::Light],
         ..Meta::DEFAULT
     },
@@ -27,15 +47,13 @@ pub static EFFECT: Effect = Effect {
     ..Effect::EMPTY
 };
 
-const H: f64 = 150.0;
-const RINGS: [f64; 2] = [0.08, 0.58];
 const STEEL: &[&str] = &["#151726", "#2c3149", "#4f5775", "#8a93b3", "#d6dcef", "#ffffff"];
 const GOLD: &[&str] = &["#3a2008", "#7a4a10", "#b8801c", "#e8b432", "#ffe27a", "#fff6cc"];
 const LEATHER: &[&str] = &["#1e0f0e", "#3e2016", "#633620"];
 
-// the time since the last ring left the foot, in loop phase, for ring k
-fn since(ph: f64, k: usize) -> f64 {
-    (((ph - RINGS[k]) % 1.0) + 1.0) % 1.0
+// the time since the last ring left the foot, in loop phase, for ring k of n
+fn since(ph: f64, k: usize, n: usize) -> f64 {
+    (((ph - (0.08 + k as f64 / n as f64)) % 1.0) + 1.0) % 1.0
 }
 
 // the sword lying where it fell, 22 px from pommel to point: it rests on its guard and its tip, so the hilt
@@ -148,11 +166,13 @@ pub fn draw_back(p: &mut Painter, t: f64, o: &Opts) {
         }
     }
     // the far half of each ring, behind the item and the beam
-    for k in 0..RINGS.len() {
-        ring(p, &c, since(ph, k) * D, true);
+    let n = o.num("rings") as usize;
+    let reach = o.num("reach");
+    for k in 0..n {
+        ring(p, &c, since(ph, k, n) * D, true, reach);
     }
     p.on(Layer::Base);
-    column(p, &c, t, D);
+    column(p, &c, t, D, o);
 }
 
 pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
@@ -163,20 +183,22 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
     blob_shadow(p, OX - 0.5, 12.5, 0.95, 0.0);
     p.on(Layer::Base);
     sword(p, &c, ph);
-    for k in 0..RINGS.len() {
-        ring(p, &c, since(ph, k) * D, false);
+    let n = o.num("rings") as usize;
+    let reach = o.num("reach");
+    for k in 0..n {
+        ring(p, &c, since(ph, k, n) * D, false, reach);
     }
-    motes(p, &c, t, D, o.num("seed"));
+    motes(p, &c, t, D, o);
 }
 
 // a ring of light that pulses out across the floor from the item's foot
-fn ring(p: &mut Painter, c: &[u32], a: f64, back: bool) {
+fn ring(p: &mut Painter, c: &[u32], a: f64, back: bool, reach: f64) {
     let l1 = 1.1;
     let k = a / l1;
     if k >= 1.0 {
         return;
     }
-    let r = 3.0 + 24.0 * ease::out_cubic(k);
+    let r = 3.0 + reach * ease::out_cubic(k);
     let th = js::max(1.0, 3.2 * (1.0 - k));
     band(p, 0.5, 0.0, r, 0.2, th, js::min(1.0, 1.25 * (1.0 - k)), &[c[2], c[4], c[5], c[6]], |g| (js::sin(g) < 0.0) == back, k < 0.12);
     if !back {
@@ -188,24 +210,25 @@ fn ring(p: &mut Painter, c: &[u32], a: f64, back: bool) {
 
 // the column: bands of the ramp out from a white core, strands drifting through it, pulses climbing it, the
 // whole thing thinning and dithering away towards the sky; it swells as each ring leaves its foot
-fn column(p: &mut Painter, c: &[u32], t: f64, tt: f64) {
+fn column(p: &mut Painter, c: &[u32], t: f64, tt: f64, o: &Opts) {
     let ph = t / tt;
+    let (hh, bw, swell, haze, n) = (o.num("height"), o.num("width"), o.num("swell"), o.num("haze"), o.num("rings") as usize);
     let mut beat = 0.0;
-    for k in 0..RINGS.len() {
-        let s = since(ph, k) * tt;
+    for k in 0..n {
+        let s = since(ph, k, n) * tt;
         beat = js::max_n(&[beat, js::exp(-s * 7.0) * (if s < 0.5 { 1.0 } else { 0.0 }), js::exp(-((tt - s) * 30.0))]);
     }
     // the glint racing up the shaft once a loop
     let gq = (ph - 0.22) / 0.42;
-    let gh = if gq > 0.0 && gq < 1.0 { 4.0 + (H - 4.0) * ease::in_quad(gq) } else { -100.0 };
+    let gh = if gq > 0.0 && gq < 1.0 { 4.0 + (hh - 4.0) * ease::in_quad(gq) } else { -100.0 };
     let shimmer = (ph * 24.0).floor();
     let mut y = -1.0;
-    while y >= -H {
+    while y >= -hh {
         let h = -y - 0.5;
-        let u = h / H;
+        let u = h / hh;
         let fade = 1.0 - smooth(0.25, 1.0, u);
         // it narrows with height until only the core is left, and the core breaks into dashes near the top
-        let w = (4.2 * (1.0 - 0.45 * u) + 3.2 * js::exp(-h / 7.0)) * (1.0 + 0.2 * beat);
+        let w = (bw * (1.0 - 0.45 * u) + 3.2 * js::exp(-h / 7.0)) * (1.0 + swell * beat);
         // dashes of uneven length, flickering, as the column gives out
         let seg = (h / 3.0 + rand!((h / 9.0).floor(), 5) * 2.0).floor();
         let flick = (ph * 12.0).floor();
@@ -273,7 +296,7 @@ fn column(p: &mut Painter, c: &[u32], t: f64, tt: f64) {
             p.glow(0.5, y, w * 2.6 + 6.0, c[5], 0.36 * near * (0.3 + 0.7 * fade) * (1.0 + 0.4 * beat));
         }
         if js::i32(y) & 15 == 0 {
-            p.glow(0.5, y, 34.0, c[4], 0.2 * near * (0.25 + 0.75 * fade));
+            p.glow(0.5, y, 34.0, c[4], haze * near * (0.25 + 0.75 * fade));
         }
         y -= 1.0;
     }
@@ -287,8 +310,9 @@ fn column(p: &mut Painter, c: &[u32], t: f64, tt: f64) {
 }
 
 // motes streaming up round the beam, a few twinkling
-fn motes(p: &mut Painter, c: &[u32], t: f64, tt: f64, seed: f64) {
-    cycle(t, tt, 30, seed, |g: &Rng| g.range(1.0, 2.2), |age, life, r, _| {
+fn motes(p: &mut Painter, c: &[u32], t: f64, tt: f64, o: &Opts) {
+    let (seed, hh) = (o.num("seed"), o.num("height"));
+    cycle(t, tt, o.num("motes") as usize, seed, |g: &Rng| g.range(1.0, 2.2), |age, life, r, _| {
         let inner = r.chance(0.3);
         let side = r.sign();
         let x0 = if inner { r.range(-3.0, 3.0) } else { side * r.range(4.0, 15.0) };
@@ -297,7 +321,7 @@ fn motes(p: &mut Painter, c: &[u32], t: f64, tt: f64, seed: f64) {
         let x = x0 + js::sin(age * fr + r.range(0.0, TAU)) * 1.6;
         let y = -r.range(1.0, 10.0) - vy * age;
         let k = js::min_n(&[1.0, age / 0.25, (life - age) / 0.5]);
-        if k <= 0.0 || y < -H {
+        if k <= 0.0 || y < -hh {
             return;
         }
         if r.chance(0.22) {

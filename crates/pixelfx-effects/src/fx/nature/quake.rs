@@ -2,6 +2,7 @@
 // dust rolling out along the floor and climbing) is adapted from Sprite Fusion's open-source explosion
 // (https://www.spritefusion.com/pixel-art-vfx/explosion), MIT License, Copyright (c) 2026 Hugo Duprez.
 use super::lib_::{draw_rock, stone_shape};
+use pixelfx::core::fx::Step;
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -22,9 +23,29 @@ pub static EFFECT: Effect = Effect {
             "palette": ["#0e0c14", "#1a1724", "#211d2d", "#2b2639", "#3a3450", "#4a4263", "#6a6088", "#8e86a8"],
             "glow": ["#4a1a0c", "#a8401a", "#ff8a2a", "#ffd27a", "#fff4d0"],
             "reach": 118,
+            "rift_width": 1,
+            "shake": 1,
+            "slab_spacing": 1,
+            "grit": 70,
+            "stones": 8,
+            "dust": 14,
+            "sparks": 10,
             "seed": 12
         }"##,
         layers: &[Layer::Back, Layer::Base, Layer::Front, Layer::Light],
+        steps: &[("rift_width", Step::Num(0.05)), ("shake", Step::Num(0.1)), ("slab_spacing", Step::Num(0.05))],
+        controls: &[
+            Control { key: "reach", label: "Reach", group: "Rift", help: "How far the rift tears out along the floor, each way.", kind: ControlKind::Num { min: 40.0, max: 130.0, step: 1.0 } },
+            Control { key: "rift_width", label: "Rift width", group: "Rift", help: "How wide the split gapes open.", kind: ControlKind::Num { min: 0.5, max: 2.0, step: 0.05 } },
+            Control { key: "glow", label: "Rift glow colours", group: "Rift", help: "Ramp of the glow deep in the rift.", kind: ControlKind::Palette },
+            Control { key: "shake", label: "Shake", group: "Jolts", help: "How hard the ground jolts sideways.", kind: ControlKind::Num { min: 0.0, max: 2.5, step: 0.1 } },
+            Control { key: "slab_spacing", label: "Slab spacing", group: "Slabs", help: "How far apart the slabs of floor that heave up are.", kind: ControlKind::Num { min: 0.5, max: 2.0, step: 0.05 } },
+            Control { key: "stones", label: "Stones", group: "Debris", help: "Stones thrown up that tumble and bounce.", kind: ControlKind::Count { min: 0, max: 24 } },
+            Control { key: "grit", label: "Grit", group: "Debris", help: "Grit thrown up on each jolt.", kind: ControlKind::Count { min: 0, max: 150 } },
+            Control { key: "dust", label: "Dust", group: "Debris", help: "Dust bursting out of the split.", kind: ControlKind::Count { min: 0, max: 30 } },
+            Control { key: "sparks", label: "Sparks", group: "Debris", help: "Sparks struck off the rift.", kind: ControlKind::Count { min: 0, max: 30 } },
+            Control { key: "palette", label: "Stone colours", group: "Colour", help: "Ramp of the stone, dark to bright.", kind: ControlKind::Palette },
+        ],
         ..Meta::DEFAULT
     },
     create: Some(create),
@@ -62,6 +83,12 @@ struct Quake {
     slab_pts: Vec<[f64; 2]>,
     t: f64,
     j: usize,
+    rift_w: f64,
+    shake_amp: f64,
+    grit: f64,
+    stones: f64,
+    dust_n: f64,
+    sparks: f64,
 }
 
 pub fn create(o: &Opts) -> Box<dyn Sim> {
@@ -87,10 +114,10 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
         let ss = r.range(4.5, 6.0);
         let side = r.sign();
         slabs.push(Slab { x: sx, y: 0.0, vy: 0.0, a: 0.0, va: 0.0, rest: true, s: ss, side });
-        x += r.range(12.0, 17.0);
+        x += r.range(12.0, 17.0) * o.num("slab_spacing");
     }
     let slab_pts = vec![[-1.0, -0.38], [1.0, -0.42], [1.02, 0.4], [-0.98, 0.38]];
-    Box::new(Quake { s, g, r, reach, dust, dust2, ps, bits, extra: Vec::new(), lights: Lights::new(), rift, slabs, slab_pts, t: 0.0, j: 0 })
+    Box::new(Quake { s, g, r, reach, dust, dust2, ps, bits, extra: Vec::new(), lights: Lights::new(), rift, slabs, slab_pts, t: 0.0, j: 0, rift_w: o.num("rift_width"), shake_amp: o.num("shake"), grit: o.num("grit"), stones: o.num("stones"), dust_n: o.num("dust"), sparks: o.num("sparks") })
 }
 
 impl Quake {
@@ -100,7 +127,7 @@ impl Quake {
     }
     fn gap(&self, x: f64) -> f64 {
         let t = self.t;
-        (1.0 - smooth(CLOSE, CLOSE + 0.5, t)) * (1.0 + 2.6 * (1.0 - x.abs() / self.reach)) * (0.6 + 0.4 * smooth(JOLTS[1], JOLTS[2] + 0.2, t))
+        (1.0 - smooth(CLOSE, CLOSE + 0.5, t)) * (1.0 + 2.6 * (1.0 - x.abs() / self.reach)) * (0.6 + 0.4 * smooth(JOLTS[1], JOLTS[2] + 0.2, t)) * self.rift_w
     }
     fn heat(&self) -> f64 {
         let t = self.t;
@@ -108,7 +135,7 @@ impl Quake {
     }
     fn shake(&self) -> f64 {
         let t = self.t;
-        JOLTS.iter().enumerate().fold(0.0, |s, (i, &tj)| if t > tj { s + js::exp(-(t - tj) * 9.0) * js::sin((t - tj) * 80.0) * (1.6 - i as f64 * 0.3) } else { s })
+        JOLTS.iter().enumerate().fold(0.0, |s, (i, &tj)| if t > tj { s + js::exp(-(t - tj) * 9.0) * js::sin((t - tj) * 80.0) * (1.6 - i as f64 * 0.3) } else { s }) * self.shake_amp
     }
 }
 
@@ -138,7 +165,7 @@ impl Sim for Quake {
                 sl.va = sl.side * r.range(3.0, 8.0);
             }
             let mut i = 0.0;
-            while i < 70.0 * k {
+            while i < self.grit * k {
                 let x = r.range(-l, l);
                 let a = -PI / 2.0 + r.range(-0.6, 0.6);
                 let sp = r.range(40.0, 200.0) * k;
@@ -149,7 +176,7 @@ impl Sim for Quake {
                 i += 1.0;
             }
             let mut i = 0.0;
-            while i < 8.0 * k {
+            while i < self.stones * k {
                 let x = r.range(-l, l) * 0.8;
                 let a = -PI / 2.0 + r.range(-0.9, 0.9);
                 let sp = r.range(100.0, 230.0) * k;
@@ -174,7 +201,7 @@ impl Sim for Quake {
                 i += 1.0;
             }
             let mut i = 0.0;
-            while i < 14.0 * k {
+            while i < self.dust_n * k {
                 let x = r.range(-l, l) * 0.9;
                 let y = -r.range(1.0, 4.0);
                 let vx = r.range(-40.0, 40.0);
@@ -187,7 +214,7 @@ impl Sim for Quake {
                 i += 1.0;
             }
             let mut i = 0.0;
-            while i < 10.0 * k {
+            while i < self.sparks * k {
                 let x = r.range(-l, l) * 0.7;
                 let a = -PI / 2.0 + r.range(-1.0, 1.0);
                 let sp = r.range(120.0, 300.0);

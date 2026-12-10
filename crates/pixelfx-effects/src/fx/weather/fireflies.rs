@@ -3,6 +3,7 @@
 // Sprite Fusion's open-source fireflies (https://www.spritefusion.com/pixel-art-vfx/fireflies), MIT License,
 // Copyright (c) 2026 Hugo Duprez.
 use super::lib_::{clip, rows, Clip};
+use pixelfx::core::fx::Step;
 use pixelfx::core::*;
 
 pub static EFFECT: Effect = Effect {
@@ -19,9 +20,31 @@ pub static EFFECT: Effect = Effect {
         options: r##"{
             "palette": ["#2a3a10", "#5a7a1a", "#9ad02a", "#d6ff5a", "#f4ffb8", "#ffffff"],
             "grass": ["#070f0b", "#0c1a12", "#13281a", "#1d3a24", "#2b5232", "#3f6e40"],
+            "far": 14,
+            "mid": 12,
+            "near": 6,
+            "wander": 1,
+            "glow": 1,
+            "blades": 230,
+            "blades_front": 150,
+            "haze": 1,
             "seed": 2
         }"##,
         layers: &[Layer::Base, Layer::Front, Layer::Light],
+        layers_fn: Some(layers),
+        steps: &[("wander", Step::Num(0.05)), ("glow", Step::Num(0.05)), ("haze", Step::Num(0.05))],
+        controls: &[
+            Control { key: "far", label: "Far fireflies", group: "Fireflies", help: "Tiny distant fireflies.", kind: ControlKind::Count { min: 0, max: 40 } },
+            Control { key: "mid", label: "Mid fireflies", group: "Fireflies", help: "Fireflies at middle depth, trailing light.", kind: ControlKind::Count { min: 0, max: 30 } },
+            Control { key: "near", label: "Near fireflies", group: "Fireflies", help: "Close fireflies with wings and a big lantern glow.", kind: ControlKind::Count { min: 0, max: 20 } },
+            Control { key: "wander", label: "Wander range", group: "Fireflies", help: "How far each firefly roams.", kind: ControlKind::Num { min: 0.3, max: 2.0, step: 0.05 } },
+            Control { key: "glow", label: "Glow", group: "Light", help: "How strongly the fireflies glow.", kind: ControlKind::Num { min: 0.0, max: 2.0, step: 0.05 } },
+            Control { key: "haze", label: "Night haze", group: "Light", help: "How strongly the cool night haze tints the sky.", kind: ControlKind::Num { min: 0.0, max: 1.5, step: 0.05 } },
+            Control { key: "blades", label: "Back grass", group: "Meadow", help: "Blades of grass in the back row.", kind: ControlKind::Count { min: 0, max: 600 } },
+            Control { key: "blades_front", label: "Front grass", group: "Meadow", help: "Blades of grass in the front row.", kind: ControlKind::Count { min: 0, max: 400 } },
+            Control { key: "palette", label: "Firefly colours", group: "Colour", help: "Ramp of the firefly light.", kind: ControlKind::Palette },
+            Control { key: "grass", label: "Grass colours", group: "Colour", help: "Ramp of the meadow and night sky.", kind: ControlKind::Palette },
+        ],
         ..Meta::DEFAULT
     },
     draw: Some(draw),
@@ -60,14 +83,14 @@ impl Fly {
         ]
     }
 }
-fn fly(s: f64, i: usize, t: f64) -> Fly {
+fn fly(s: f64, i: usize, t: f64, far: usize, mid: usize, wd: f64) -> Fly {
     let r = |n: f64| rand!(s, i, n);
-    let depth: u8 = if i < 14 { 0 } else if i < 26 { 1 } else { 2 };
+    let depth: u8 = if i < far { 0 } else if i < far + mid { 1 } else { 2 };
     let k = [0.5, 0.8, 1.0][depth as usize];
     let cx = -150.0 + r(1.0) * 300.0;
     let cy = -16.0 - r(2.0) * (if depth == 2 { 70.0 } else { 130.0 });
-    let ax = (14.0 + r(3.0) * 26.0) * k;
-    let ay = (8.0 + r(4.0) * 14.0) * k;
+    let ax = (14.0 + r(3.0) * 26.0) * k * wd;
+    let ay = (8.0 + r(4.0) * 14.0) * k * wd;
     let n1 = 1.0 + (r(5.0) * 2.0).floor();
     let n2 = 1.0 + (r(6.0) * 3.0).floor();
     // its rhythm: a quick rise, a hold, a slow fade, dark; some flash twice
@@ -89,25 +112,32 @@ fn fly(s: f64, i: usize, t: f64) -> Fly {
     Fly { s, i, depth, glow, k, cx, cy, ax, ay, n1, n2 }
 }
 
+// every firefly, far ones first
+fn flies(o: &Opts, t: f64) -> Vec<Fly> {
+    let [far, mid, near] = ["far", "mid", "near"].map(|k| o.num(k) as usize);
+    (0..far + mid + near).map(|i| fly(o.num("seed"), i, t, far, mid, o.num("wander"))).collect()
+}
+
 pub fn draw_back(p: &mut Painter, t: f64, o: &Opts) {
     let s = o.num("seed");
     let c = fit(&o.ramp("palette"), 6);
     let g = fit(&o.ramp("grass"), 6);
+    let (haze, gl) = (o.num("haze"), o.num("glow"));
     // a cool night haze, so the sky's stars don't read as fireflies
     p.on(Layer::Front);
     rows(p, &EFFECT.meta, -170.0, 9.0, |y, r| {
         let k = (y + 170.0) / 180.0;
         r.c.fill(mix(g[0], g[1], k));
-        r.a.fill((0.48 + 0.14 * k) as f32);
+        r.a.fill(((0.48 + 0.14 * k) * haze) as f32);
         r.b.fill(1);
     });
     let mut q = clip(p, &EFFECT.meta);
     q.p.on(Layer::Base);
-    let flies: Vec<Fly> = (0..32).map(|i| fly(s, i, t)).collect();
-    grass(&mut q, t, s, &g, &c, &flies, false);
+    let flies = flies(o, t);
+    grass(&mut q, t, s, &g, &c, &flies, false, o.num("blades") as usize);
     for f in &flies {
         if f.depth < 2 {
-            firefly(&mut q, t, f, &c);
+            firefly(&mut q, t, f, &c, gl);
         }
     }
 }
@@ -117,16 +147,17 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
     let s = o.num("seed");
     let c = fit(&o.ramp("palette"), 6);
     let g = fit(&o.ramp("grass"), 6);
-    let flies: Vec<Fly> = (0..32).map(|i| fly(s, i, t)).collect();
-    grass(&mut q, t, s, &g, &c, &flies, true);
+    let gl = o.num("glow");
+    let flies = flies(o, t);
+    grass(&mut q, t, s, &g, &c, &flies, true, o.num("blades_front") as usize);
     for f in &flies {
         if f.depth == 2 {
-            firefly(&mut q, t, f, &c);
+            firefly(&mut q, t, f, &c, gl);
         }
     }
 }
 
-fn firefly(q: &mut Clip, t: f64, f: &Fly, c: &[u32]) {
+fn firefly(q: &mut Clip, t: f64, f: &Fly, c: &[u32], gl: f64) {
     let [x, y] = f.pos(t);
     let g = f.glow;
     let xx = js::round(x);
@@ -136,7 +167,7 @@ fn firefly(q: &mut Clip, t: f64, f: &Fly, c: &[u32]) {
             return;
         }
         q.dot(xx, yy, if g > 0.6 { c[4] } else { c[3] }, js::min(1.0, g * 1.6));
-        q.glow(x, y, 6.0, c[2], 0.45 * g);
+        q.glow(x, y, 6.0, c[2], 0.45 * g * gl);
         return;
     }
     // a short trail of light where it has just been, while it's lit
@@ -152,8 +183,8 @@ fn firefly(q: &mut Clip, t: f64, f: &Fly, c: &[u32]) {
         if g > 0.4 {
             q.px(xx, yy + 1.0, c[2]);
         }
-        q.glow(x, y, 9.0, c[2], 0.5 * g);
-        q.glow(x, y, 3.0, c[4], 0.5 * g);
+        q.glow(x, y, 9.0, c[2], 0.5 * g * gl);
+        q.glow(x, y, 3.0, c[4], 0.5 * g * gl);
         return;
     }
     // a close one: a dark body, wings a blur above it, a lantern at its tail; a glint at the peak
@@ -174,15 +205,15 @@ fn firefly(q: &mut Clip, t: f64, f: &Fly, c: &[u32]) {
             q.dot(xx - dir + dx, yy + dy, c[3], (g - 0.7) * 3.0);
         }
     }
-    q.glow(x, y, 28.0, c[2], 0.45 * g);
-    q.glow(x, y, 10.0, c[4], 0.5 * g);
-    q.glow(x, y, 4.0, c[5], 0.5 * g);
+    q.glow(x, y, 28.0, c[2], 0.45 * g * gl);
+    q.glow(x, y, 10.0, c[4], 0.5 * g * gl);
+    q.glow(x, y, 4.0, c[5], 0.5 * g * gl);
 }
 
 // the meadow: blades in two rows (the front row drawn over the low fireflies), swaying as the breeze rolls
 // across, a few seed heads; blade tips near a lit firefly catch its light
 #[allow(clippy::too_many_arguments)]
-fn grass(q: &mut Clip, t: f64, s: f64, g: &[u32], c: &[u32], flies: &[Fly], front: bool) {
+fn grass(q: &mut Clip, t: f64, s: f64, g: &[u32], c: &[u32], flies: &[Fly], front: bool, n: usize) {
     let lit: Vec<[f64; 3]> = flies
         .iter()
         .filter(|f| f.glow > 0.25 && f.depth > 0)
@@ -191,7 +222,6 @@ fn grass(q: &mut Clip, t: f64, s: f64, g: &[u32], c: &[u32], flies: &[Fly], fron
             [x, y, f.glow]
         })
         .collect();
-    let n = if front { 150 } else { 230 };
     for i in 0..n {
         let r = |k: f64| rand!(s * 3.0 + (if front { 1.0 } else { 0.0 }), i, k);
         let x = -162.0 + (i as f64 + r(1.0)) * (324.0 / n as f64);
@@ -230,5 +260,15 @@ fn grass(q: &mut Clip, t: f64, s: f64, g: &[u32], c: &[u32], flies: &[Fly], fron
             q.px(sx - 1.0, sy, g[4]);
             q.px(sx + 1.0, sy, g[4]);
         }
+    }
+}
+
+// the glow draws on Light, the night haze on Front
+fn layers(o: &Opts) -> &'static [Layer] {
+    match (o.num("glow") > 0.0, o.num("haze") > 0.0) {
+        (true, true) => &[Layer::Base, Layer::Front, Layer::Light],
+        (true, false) => &[Layer::Base, Layer::Light],
+        (false, true) => &[Layer::Base, Layer::Front],
+        (false, false) => &[Layer::Base],
     }
 }

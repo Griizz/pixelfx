@@ -1,4 +1,5 @@
 use super::lib_::beat;
+use pixelfx::core::fx::Step;
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -18,8 +19,24 @@ pub static EFFECT: Effect = Effect {
             "wood": ["#3a2414", "#6e4422", "#a8723c", "#d8a868"],
             "steel": ["#2e3648", "#5a6680", "#9aa6ba", "#dfe7f2"],
             "wind": "#b8c8e8",
+            "streaks": 9,
+            "streak_len": 1,
+            "eddies": 6,
+            "glint": true,
             "seed": 3
         }"##,
+        steps: &[("streak_len", Step::Num(0.1))],
+        controls: &[
+            Control { key: "streaks", label: "Air streaks", group: "Wind", help: "How many streaks of air peel off the head and feathers.", kind: ControlKind::Count { min: 0, max: 24 } },
+            Control { key: "streak_len", label: "Streak length", group: "Wind", help: "Stretches or shortens the streaks.", kind: ControlKind::Num { min: 0.5, max: 2.0, step: 0.1 } },
+            Control { key: "eddies", label: "Eddies", group: "Wind", help: "Little whirls spinning off the feathers.", kind: ControlKind::Count { min: 0, max: 16 } },
+            Control { key: "wind", label: "Wind colour", group: "Wind", help: "Colour of the air streaks and eddies.", kind: ControlKind::Color },
+            Control { key: "glint", label: "Blade glint", group: "Head", help: "A sparkle running down the broadhead.", kind: ControlKind::Flag },
+            Control { key: "steel", label: "Head colours", group: "Head", help: "Steel ramp of the broadhead.", kind: ControlKind::Palette },
+            Control { key: "wood", label: "Shaft colours", group: "Shaft", help: "Wood ramp of the shaft.", kind: ControlKind::Palette },
+            Control { key: "palette", label: "Fletching colours", group: "Shaft", help: "Ramp of the feathers.", kind: ControlKind::Palette },
+        ],
+        layers_fn: Some(layers),
         ..Meta::DEFAULT
     },
     draw: Some(draw),
@@ -47,14 +64,15 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
     let ph = t / D;
     let left = -ORIGIN_X + 2.0;
     let len_: f64 = 36.0;
+    let streak_len = o.num("streak_len");
 
     // streaks of air peeling off the head and the fletching, stretching back and thinning
-    beat(t, D, 9, s, |r: &Rng| r.range(0.14, 0.26), |age, life, r, _| {
+    beat(t, D, o.num("streaks") as usize, s, |r: &Rng| r.range(0.14, 0.26), |age, life, r, _| {
         let k = age / life;
         let top = if r.chance(0.5) { -1.0 } else { 1.0 };
         let from = if r.chance(0.6) { -3.0 } else { -len_ + 6.0 };
         let x0 = from - age * r.range(160.0, 240.0);
-        let len = r.range(8.0, 16.0) * (0.5 + k);
+        let len = r.range(8.0, 16.0) * (0.5 + k) * streak_len;
         let y = 0.5 + top * (r.range(3.0, 5.0) + k * r.range(1.0, 2.5));
         if x0 - len < left {
             return;
@@ -63,7 +81,7 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
         p.line(x0, y, x0 - len, y, |u: f64| if u < 0.25 && k < 0.4 { mix(wind, WHITE, 0.5) } else { c }, |u: f64| if u < 0.65 { 1.0 } else { (1.0 - u) / 0.35 });
     });
     // little eddies spinning off the feathers
-    beat(t, D, 6, s + 3.0, |r: &Rng| r.range(0.15, 0.25), |age, life, r, _| {
+    beat(t, D, o.num("eddies") as usize, s + 3.0, |r: &Rng| r.range(0.15, 0.25), |age, life, r, _| {
         let k = age / life;
         let cx = -len_ - 2.0 - age * r.range(100.0, 150.0);
         let cy = 0.5 + r.sign() * r.range(2.0, 4.0);
@@ -92,7 +110,16 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
     p.sprite(HEAD, &[('L', st[3]), ('s', st[2]), ('S', st[2]), ('d', st[0]), ('D', st[1]), ('b', w[0]), ('W', WHITE)], -7.0, -2.0, &SpriteOpts::default());
     // a glint runs down the blade now and then
     let g = (ph * 2.0) % 1.0;
-    if g < 0.25 {
+    if g < 0.25 && o.flag("glint") {
         sparkle(p, -5.0 + g * 16.0, -1.0, 1.0 + js::round(2.0 * js::sin((g / 0.25) * PI)), WHITE, st[3], 0.25);
+    }
+}
+
+// the blade glint is the only light
+fn layers(o: &Opts) -> &'static [Layer] {
+    if o.flag("glint") {
+        &[Layer::Base, Layer::Light]
+    } else {
+        &[Layer::Base]
     }
 }

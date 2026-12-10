@@ -13,13 +13,35 @@ pub static EFFECT: Effect = Effect {
         loop_: false,
         fps: 30.0,
         bg: "dark",
-        options: r##"{ "palette": ["#4a4560", "#7a7494", "#aaa5c2", "#d6d3e6", "#f4f3fa", "#ffffff"], "glow": "#fff0c0", "seed": 4 }"##,
+        options: r##"{ "palette": ["#4a4560", "#7a7494", "#aaa5c2", "#d6d3e6", "#f4f3fa", "#ffffff"], "glow": "#fff0c0", "feathers": 20, "small_feathers": 10, "down": 26, "glints": 10, "puff": 11, "throw": 1, "feather_size": 1, "sink": 1, "seed": 4 }"##,
         layers: &[Layer::Base, Layer::Front, Layer::Light],
+        layers_fn: Some(layers),
+        controls: &[
+            Control { key: "feathers", label: "Feathers", group: "Feathers", help: "Large feathers thrown out of the pop.", kind: ControlKind::Count { min: 0, max: 40 } },
+            Control { key: "small_feathers", label: "Small feathers", group: "Feathers", help: "Smaller, slower feathers drifting behind.", kind: ControlKind::Count { min: 0, max: 30 } },
+            Control { key: "feather_size", label: "Feather size", group: "Feathers", help: "How big the feathers are.", kind: ControlKind::Num { min: 0.5, max: 1.5, step: 0.05 } },
+            Control { key: "throw", label: "Throw", group: "Feathers", help: "How hard the feathers are thrown out.", kind: ControlKind::Num { min: 0.5, max: 1.5, step: 0.05 } },
+            Control { key: "sink", label: "Sink speed", group: "Feathers", help: "How fast the feathers sink as they rock.", kind: ControlKind::Num { min: 0.5, max: 1.5, step: 0.05 } },
+            Control { key: "down", label: "Down", group: "Puff", help: "Flakes of down drifting after the feathers.", kind: ControlKind::Count { min: 0, max: 60 } },
+            Control { key: "puff", label: "Puff lobes", group: "Puff", help: "Soft lobes of the white puff.", kind: ControlKind::Count { min: 0, max: 20 } },
+            Control { key: "glints", label: "Glints", group: "Puff", help: "Stars of light thrown out with the pop.", kind: ControlKind::Count { min: 0, max: 30 } },
+            Control { key: "palette", label: "Palette", group: "Colour", help: "Feather colours from dark to bright.", kind: ControlKind::Palette },
+            Control { key: "glow", label: "Glow", group: "Colour", help: "Colour of the warm light of the pop.", kind: ControlKind::Color },
+        ],
         ..Meta::DEFAULT
     },
     create: Some(create),
     ..Effect::EMPTY
 };
+
+// Front holds only the puffs; with none it goes unused
+fn layers(o: &Opts) -> &'static [Layer] {
+    if o.num("puff") > 0.0 {
+        &[Layer::Base, Layer::Front, Layer::Light]
+    } else {
+        &[Layer::Base, Layer::Light]
+    }
+}
 
 struct Lobe {
     x: f64,
@@ -44,21 +66,24 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
     let f = fit(&o.ramp("palette"), 6);
     let g = o.color("glow");
     let r = Rng::new(o.num("seed"));
+    let (throw, size, sink) = (o.num("throw"), o.num("feather_size"), o.num("sink"));
     let mut ps = Particles::new(ParticlesOpts { rng: Some(r.clone()), ground: Some(Box::new(|_| f64::INFINITY)), sparks: Some(vec![WHITE, f[4], f[3], f[2]]), ..Default::default() });
     let mut lights = Lights::new();
     let mut loose = Feathers::new(r.clone(), 1e6);
     // the puff: soft lobes thrown out from the pop, swelling and thinning
-    let lobes = (0..11)
+    let n_lobes = o.num("puff") as usize;
+    let lobes = (0..n_lobes)
         .map(|i| {
-            let a = (i as f64 / 11.0) * TAU + r.range(-0.25, 0.25);
+            let a = (i as f64 / n_lobes as f64) * TAU + r.range(-0.25, 0.25);
             let d = r.range(5.0, 14.0);
             let (r0, r1, life) = (r.range(2.5, 4.0), r.range(6.0, 9.5), r.range(0.45, 0.8));
             Lobe { x: js::cos(a) * d, y: js::sin(a) * d * 0.8, r0, r1, life }
         })
         .collect();
-    for i in 0..20 {
-        let a = (i as f64 / 20.0) * TAU + r.range(-0.15, 0.15);
-        let sp = r.range(110.0, 230.0);
+    let n_feathers = o.num("feathers") as usize;
+    for i in 0..n_feathers {
+        let a = (i as f64 / n_feathers as f64) * TAU + r.range(-0.15, 0.15);
+        let sp = r.range(110.0, 230.0) * throw;
         let up = if js::sin(a) < 0.0 { 0.7 } else { 0.9 };
         loose.add(FeatherAdd {
             x: js::cos(a) * 3.0,
@@ -66,34 +91,34 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
             vx: Some(js::cos(a) * sp),
             vy: Some(js::sin(a) * sp * up - 20.0),
             a: Some(a + r.range(-0.5, 0.5)),
-            len: Some(r.range(10.0, 14.0)),
-            wid: Some(r.range(2.6, 3.4)),
+            len: Some(r.range(10.0, 14.0) * size),
+            wid: Some(r.range(2.6, 3.4) * size),
             life: r.range(1.9, 2.6),
             delay: Some(r.range(0.0, 0.03)),
-            sink: Some(r.range(26.0, 38.0)),
+            sink: Some(r.range(26.0, 38.0) * sink),
             amp: Some(r.range(8.0, 13.0)),
             ..Default::default()
         });
     }
     // small feathers and down, slower
-    for _ in 0..10 {
+    for _ in 0..o.num("small_feathers") as usize {
         let a = r.range(0.0, TAU);
-        let sp = r.range(50.0, 130.0);
+        let sp = r.range(50.0, 130.0) * throw;
         loose.add(FeatherAdd {
             x: 0.0,
             y: 0.0,
             vx: Some(js::cos(a) * sp),
             vy: Some(js::sin(a) * sp - 20.0),
             a: Some(r.range(0.0, TAU)),
-            len: Some(r.range(6.0, 8.0)),
-            wid: Some(r.range(1.8, 2.2)),
+            len: Some(r.range(6.0, 8.0) * size),
+            wid: Some(r.range(1.8, 2.2) * size),
             life: r.range(1.6, 2.4),
             back: Some(true),
-            sink: Some(r.range(18.0, 28.0)),
+            sink: Some(r.range(18.0, 28.0) * sink),
             ..Default::default()
         });
     }
-    for _ in 0..26 {
+    for _ in 0..o.num("down") as usize {
         let a = r.range(0.0, TAU);
         let sp = r.range(30.0, 140.0);
         let (x, y) = (r.range(-3.0, 3.0), r.range(-3.0, 3.0));
@@ -102,7 +127,7 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
         let size = r.range(0.6, 1.6);
         ps.spawn(P::FLAKE, x, y, js::cos(a) * sp, js::sin(a) * sp - 15.0, life, col, size, 0.0, 0);
     }
-    for _ in 0..10 {
+    for _ in 0..o.num("glints") as usize {
         let a = r.range(0.0, TAU);
         let sp = r.range(60.0, 160.0);
         let life = r.range(0.3, 0.6);

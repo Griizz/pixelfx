@@ -11,7 +11,18 @@ pub static EFFECT: Effect = Effect {
         desc: "The picture squeezes into a white-hot glowing line, the line into a dot that lingers as a fading afterglow; then it switches back on, dot to line to picture, with a warm-up glow.",
         tags: ["crt", "tv", "retro", "switch", "wipe"],
         duration: 2.0,
-        options: r##"{ "color": "#0b0a10", "seed": 1, "palette": ["#060a14", "#0e1a33", "#1a3360", "#2a5a9a", "#4a8fd0", "#8cc4f0", "#d4ecff", "#ffffff"] }"##,
+        options: r##"{ "color": "#0b0a10", "seed": 1, "palette": ["#060a14", "#0e1a33", "#1a3360", "#2a5a9a", "#4a8fd0", "#8cc4f0", "#d4ecff", "#ffffff"], "glow": 1, "flicker": 0.15, "waver": 1, "static": 0.06, "scanlines": 1, "afterglow": 9, "warmup": 1 }"##,
+        controls: &[
+            Control { key: "glow", label: "Glow strength", group: "Line", help: "Strength of the glow round the line and dot.", kind: ControlKind::Num { min: 0.0, max: 2.5, step: 0.1 } },
+            Control { key: "flicker", label: "Flicker", group: "Line", help: "How much the light flickers frame to frame.", kind: ControlKind::Num { min: 0.0, max: 0.5, step: 0.01 } },
+            Control { key: "waver", label: "Waver", group: "Line", help: "How much the glowing line hums up and down.", kind: ControlKind::Num { min: 0.0, max: 3.0, step: 0.1 } },
+            Control { key: "static", label: "Static", group: "Line", help: "Chance of a fleck of static on each column.", kind: ControlKind::Num { min: 0.0, max: 0.3, step: 0.01 } },
+            Control { key: "scanlines", label: "Scanlines", group: "Picture", help: "Strength of the scanlines on the squeezed picture.", kind: ControlKind::Num { min: 0.0, max: 4.0, step: 0.1 } },
+            Control { key: "afterglow", label: "Afterglow smear", group: "Dot", help: "How far the cooling dot smears sideways.", kind: ControlKind::Num { min: 0.0, max: 20.0, step: 1.0 } },
+            Control { key: "warmup", label: "Warm-up glow", group: "Switch on", help: "Strength of the glow and refresh band when it switches back on.", kind: ControlKind::Num { min: 0.0, max: 2.5, step: 0.1 } },
+            Control { key: "color", label: "Dark colour", group: "Colour", help: "Colour of the dark closing in over the screen.", kind: ControlKind::Color },
+            Control { key: "palette", label: "Phosphor palette", group: "Colour", help: "Glow colours, dark to bright.", kind: ControlKind::Palette },
+        ],
     },
     draw: Some(draw),
     ..Effect::EMPTY
@@ -54,16 +65,19 @@ pub fn draw(p0: &mut Painter, t: f64, o: &Opts) {
     let clip = Clip::to(p0);
     let (h, w) = shape(t);
     let seed = o.num("seed");
-    let fl = 0.85 + 0.15 * rand!((t * 30.0).floor(), 7, seed);
+    let (gl, fk, wu, scan) = (o.num("glow"), o.num("flicker"), o.num("warmup"), o.num("scanlines"));
+    let (wv, stat, smear) = (o.num("waver"), o.num("static"), o.num("afterglow"));
+    let fl = (1.0 - fk) + fk * rand!((t * 30.0).floor(), 7, seed);
     if (OPEN1 + 0.02..OPEN1 + 0.6).contains(&t) {
         // switched on: a warm-up glow over the picture, a bright refresh band rolling down it once, scanlines
         let u = (t - OPEN1) / 0.6;
         let band = -20.0 + u * (H + 40.0);
         let mut y = 0.0;
         while y < H {
-            let k = 0.22 * js::pow(1.0 - u, 2.0)
+            let k = (0.22 * js::pow(1.0 - u, 2.0)
                 + 0.3 * js::pow(js::max(0.0, 1.0 - (y - band).abs() / 10.0), 2.0) * (1.0 - u)
-                + (if js::i32(y) & 1 != 0 { 0.05 * (1.0 - u) } else { 0.0 });
+                + (if js::i32(y) & 1 != 0 { 0.05 * scan * (1.0 - u) } else { 0.0 }))
+                * wu;
             if k > 0.01 {
                 let mut x = 0.0;
                 while x < W {
@@ -93,7 +107,7 @@ pub fn draw(p0: &mut Painter, t: f64, o: &Opts) {
         let mut y = top;
         while y < bot {
             let e = js::min(y - top, bot - 1.0 - y);
-            let k = 0.55 * sq * sq + (if js::i32(y) & 1 != 0 { 0.08 * sq } else { 0.0 }) + 0.35 * js::pow(js::max(0.0, 1.0 - e / 6.0), 2.0);
+            let k = 0.55 * sq * sq + (if js::i32(y) & 1 != 0 { 0.08 * scan * sq } else { 0.0 }) + 0.35 * js::pow(js::max(0.0, 1.0 - e / 6.0), 2.0);
             let mut x = 0.0;
             while x < W {
                 p0.light(x, y, c[5], k * fl);
@@ -119,7 +133,7 @@ pub fn draw(p0: &mut Painter, t: f64, o: &Opts) {
         while x < js::min(W, x1) {
             // it hums: the line wavers a pixel here and there, and crackles with flecks of static
             let u = (x + 0.5 - XC).abs() / w;
-            let y = YC + js::round(noise(x / 23.0 + t * 9.0, seed) * (0.7 + 0.5 * u)); // 0 middle .. 1 ends
+            let y = YC + js::round(noise(x / 23.0 + t * 9.0, seed) * (0.7 + 0.5 * u) * wv); // 0 middle .. 1 ends
             p0.px(x, y, if u < 0.85 { WHITE } else { c[6] });
             if u < 0.92 {
                 p0.px(x, y - 1.0, c[6]);
@@ -129,21 +143,21 @@ pub fn draw(p0: &mut Painter, t: f64, o: &Opts) {
                 p0.dot(x, y - 2.0, c[4], 0.5);
                 p0.dot(x, y + 2.0, c[4], 0.5);
             }
-            if rand!(x, fr, seed + 3.0) < 0.06 {
+            if rand!(x, fr, seed + 3.0) < stat {
                 let yy = y + (if rand!(x, fr, seed + 4.0) < 0.5 { -1.0 } else { 1.0 }) * (2.0 + (rand!(x, fr, seed + 5.0) * 4.0).floor());
                 let col = if rand!(x, fr, 6) < 0.5 { WHITE } else { c[5] };
                 clip.run(p0, |p| p.px(x, yy, col));
             }
-            p0.light(x, y, c[6], 0.5 * fl * (1.0 - u * 0.6));
+            p0.light(x, y, c[6], 0.5 * gl * fl * (1.0 - u * 0.6));
             x += 1.0;
         }
         clip.run(p0, |p| {
             let mut x = x0;
             while x <= x1 {
-                p.glow(x, YC, 10.0, c[5], 0.35 * fl);
+                p.glow(x, YC, 10.0, c[5], 0.35 * gl * fl);
                 x += 9.0;
             }
-            p.glow(XC, YC, js::min(70.0, 16.0 + w * 0.4), c[5], 0.4 * fl);
+            p.glow(XC, YC, js::min(70.0, 16.0 + w * 0.4), c[5], 0.4 * gl * fl);
         });
     }
     clip.run(p0, |p| {
@@ -157,14 +171,14 @@ pub fn draw(p0: &mut Painter, t: f64, o: &Opts) {
                 p.px(XC, YC, if u < 0.5 { WHITE } else if u < 0.75 { c[6] } else { c[4] });
                 p.px(XC - 1.0, YC, if u < 0.4 { c[6] } else { c[4] });
                 // the phosphor smears the dot sideways as it cools
-                let sm = js::round(9.0 * (1.0 - u));
+                let sm = js::round(smear * (1.0 - u));
                 let mut k = 2.0;
                 while k <= sm {
                     p.dot(XC - k, YC, c[4], 1.0 - k / (sm + 1.0));
                     p.dot(XC + k - 1.0, YC, c[4], 1.0 - k / (sm + 1.0));
                     k += 1.0;
                 }
-                p.glow(XC, YC, 22.0 * (1.0 - u * 0.5), c[5], 0.55 * js::pow(1.0 - u, 1.5));
+                p.glow(XC, YC, 22.0 * (1.0 - u * 0.5), c[5], 0.55 * gl * js::pow(1.0 - u, 1.5));
             }
         }
         // switching on: a pop of light at the heart before the line runs out

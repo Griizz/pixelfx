@@ -18,8 +18,21 @@ pub static EFFECT: Effect = Effect {
         loop_: false,
         fps: 30.0,
         bg: "ground",
-        options: r##"{ "palette": ["#151a3d", "#212f6b", "#2c58aa", "#3a8bd8", "#62c8f4", "#a6ecff", "#dcfbff", "#ffffff"], "seed": 6 }"##,
+        options: r##"{ "palette": ["#151a3d", "#212f6b", "#2c58aa", "#3a8bd8", "#62c8f4", "#a6ecff", "#dcfbff", "#ffffff"], "chunk_size": 1, "force": 1, "shards": 46, "dust": 9, "flurry": 16, "glints": 7, "hit_sparks": 12, "cracks": 4, "long_cracks": 6, "bubbles": 5, "seed": 6 }"##,
         layers: &[Layer::Back, Layer::Base, Layer::Front, Layer::Light],
+        controls: &[
+            Control { key: "chunk_size", label: "Chunk size", group: "Block", help: "How big the large chunks are when the block bursts (bigger means fewer).", kind: ControlKind::Num { min: 0.4, max: 2.0, step: 0.05 } },
+            Control { key: "force", label: "Burst force", group: "Block", help: "How hard the chunks and shards are flung.", kind: ControlKind::Num { min: 0.5, max: 1.2, step: 0.05 } },
+            Control { key: "cracks", label: "Impact cracks", group: "Cracks", help: "Short cracks around the point of impact.", kind: ControlKind::Count { min: 1, max: 8 } },
+            Control { key: "long_cracks", label: "Long cracks", group: "Cracks", help: "Long cracks racing across the faces.", kind: ControlKind::Count { min: 1, max: 10 } },
+            Control { key: "bubbles", label: "Air bubbles", group: "Cracks", help: "Bubbles trapped in the ice.", kind: ControlKind::Count { min: 0, max: 12 } },
+            Control { key: "hit_sparks", label: "Hit sparks", group: "Sparks", help: "Sparks thrown off at the moment of impact.", kind: ControlKind::Count { min: 0, max: 30 } },
+            Control { key: "shards", label: "Ice shards", group: "Debris", help: "Small shards flung out of the block.", kind: ControlKind::Count { min: 0, max: 100 } },
+            Control { key: "dust", label: "Ice dust", group: "Debris", help: "Puffs of ice dust rolling out.", kind: ControlKind::Count { min: 0, max: 20 } },
+            Control { key: "flurry", label: "Snow flurry", group: "Debris", help: "Flakes of snow thrown up by the burst.", kind: ControlKind::Count { min: 0, max: 40 } },
+            Control { key: "glints", label: "Glints", group: "Debris", help: "Glints that wink in the burst.", kind: ControlKind::Count { min: 0, max: 20 } },
+            Control { key: "palette", label: "Palette", group: "Colour", help: "Colours from dark to bright.", kind: ControlKind::Palette },
+        ],
         ..Meta::DEFAULT
     },
     create: Some(create),
@@ -98,6 +111,13 @@ struct Shatter {
     burst: bool,
     wave2: bool,
     white: bool,
+    chunk: f64,
+    force: f64,
+    shards: usize,
+    dust: usize,
+    flurry: usize,
+    glints: usize,
+    sparks: usize,
 }
 
 pub fn create(o: &Opts) -> Box<dyn Sim> {
@@ -122,15 +142,15 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
             veins.push([x.floor(), y.floor()]);
         }
     }
-    for _ in 0..5 {
+    for _ in 0..o.num("bubbles") as usize {
         let bx = r.int(-12.0, 8.0);
         let by = r.int(-23.0, -4.0);
         let big = if r.chance(0.4) { 1.0 } else { 0.0 };
         bubbles.push([bx, by, big]);
     }
-    let cracks = fractures(&r, &inside, HIT_AT[0] + 1.0, HIT_AT[1], 4, FracOpts { len: 8.0, a0: Some(-0.9), spread: 1.9, ..FracOpts::default() });
-    let cracks2 = fractures(&r, &inside, HIT_AT[0] + 1.0, HIT_AT[1], 6, FracOpts { len: 18.0, a0: Some(-1.3), spread: 2.7, fork: 0.16, ..FracOpts::default() });
-    Box::new(Shatter { c, r, ps, bits, lights: Lights::new(), panes, scuffs: Vec::new(), veins, bubbles, cracks, cracks2, t: 0.0, struck: false, burst: false, wave2: false, white: false })
+    let cracks = fractures(&r, &inside, HIT_AT[0] + 1.0, HIT_AT[1], o.num("cracks") as usize, FracOpts { len: 8.0, a0: Some(-0.9), spread: 1.9, ..FracOpts::default() });
+    let cracks2 = fractures(&r, &inside, HIT_AT[0] + 1.0, HIT_AT[1], o.num("long_cracks") as usize, FracOpts { len: 18.0, a0: Some(-1.3), spread: 2.7, fork: 0.16, ..FracOpts::default() });
+    Box::new(Shatter { c, r, ps, bits, lights: Lights::new(), panes, scuffs: Vec::new(), veins, bubbles, cracks, cracks2, t: 0.0, struck: false, burst: false, wave2: false, white: false, chunk: o.num("chunk_size"), force: o.num("force"), shards: o.num("shards") as usize, dust: o.num("dust") as usize, flurry: o.num("flurry") as usize, glints: o.num("glints") as usize, sparks: o.num("hit_sparks") as usize })
 }
 
 impl Shatter {
@@ -265,15 +285,15 @@ impl Shatter {
         }
     }
     fn explode(&mut self) {
-        let (c, r) = (&self.c, &self.r);
-        for (face, tone, max) in [(&FRONT, 0.6, 46.0), (&TOP, 1.0, 40.0), (&SIDE, 0.3, 46.0)] {
+        let (c, r, ck, force) = (&self.c, &self.r, self.chunk, self.force);
+        for (face, tone, max) in [(&FRONT, 0.6, 46.0 * ck), (&TOP, 1.0, 40.0 * ck), (&SIDE, 0.3, 46.0 * ck)] {
             for part in chop(r, face.to_vec(), max, 0) {
                 let m = centroid(&part);
                 let dx = m.x - HIT_AT[0];
                 let dy = m.y - HIT_AT[1];
                 let h = js::hypot(dx, dy);
                 let d = if h != 0.0 && !h.is_nan() { h } else { 1.0 };
-                let sp = r.range(50.0, 150.0) * (0.7 + 0.3 * (1.0 - d / 40.0));
+                let sp = r.range(50.0, 150.0) * (0.7 + 0.3 * (1.0 - d / 40.0)) * force;
                 self.panes.add(Pane {
                     pts: part.iter().map(|&[x, y]| [x - m.x, y - m.y]).collect(),
                     x: m.x,
@@ -298,14 +318,14 @@ impl Shatter {
             }
         }
         let ps = &mut self.ps;
-        for _ in 0..46 {
+        for _ in 0..self.shards {
             let x = r.range(-15.0, 19.0);
             let y = -r.range(1.0, 33.0);
             let dx = x - HIT_AT[0];
             let dy = y - HIT_AT[1];
             let h = js::hypot(dx, dy);
             let d = if h != 0.0 && !h.is_nan() { h } else { 1.0 };
-            let sp = r.range(60.0, 200.0);
+            let sp = r.range(60.0, 200.0) * force;
             if !inside(x, y) {
                 continue;
             }
@@ -327,7 +347,7 @@ impl Shatter {
                 ..Bit::default()
             });
         }
-        for _ in 0..9 {
+        for _ in 0..self.dust {
             ps.spawn(P::VAPOUR, r.range(-6.0, 18.0), -r.range(1.0, 6.0), r.range(10.0, 130.0), -r.range(2.0, 12.0), r.range(0.6, 1.1), c[6], r.range(2.2, 3.8), 0.0, 0);
         }
         for _ in 0..5 {
@@ -336,12 +356,12 @@ impl Shatter {
         for _ in 0..4 {
             ps.spawn(P::VAPOUR, r.range(-8.0, 18.0), -r.range(8.0, 28.0), r.range(-10.0, 50.0), -r.range(8.0, 24.0), r.range(0.6, 1.0), c[6], r.range(2.6, 4.0), 0.0, 0);
         }
-        for _ in 0..16 {
+        for _ in 0..self.flurry {
             let a = r.range(-PI * 0.9, -0.1);
             let sp = r.range(40.0, 140.0);
             ps.spawn(P::FLAKE, r.range(-8.0, 16.0), -r.range(6.0, 28.0), js::cos(a) * sp + 20.0, js::sin(a) * sp, r.range(1.0, 1.6), if r.chance(0.6) { WHITE } else { c[6] }, r.range(0.5, 1.6), 0.0, 0);
         }
-        for _ in 0..7 {
+        for _ in 0..self.glints {
             ps.spawn(P::STAR, r.range(-14.0, 40.0), -r.range(4.0, 40.0), r.range(-8.0, 16.0), -r.range(4.0, 16.0), r.range(0.4, 0.8), if r.chance(0.5) { WHITE } else { c[6] }, r.range(1.0, 2.4), 0.0, 0);
         }
         self.lights.add(2.0, -17.0, 64.0, WHITE, 0.85, 0.14);
@@ -358,7 +378,7 @@ impl Sim for Shatter {
             let (c, r) = (&self.c, &self.r);
             self.lights.add(HIT_AT[0], HIT_AT[1], 24.0, WHITE, 0.6, 0.08);
             self.lights.add(HIT_AT[0] + 6.0, HIT_AT[1], 40.0, c[5], 0.4, 0.3);
-            for _ in 0..12 {
+            for _ in 0..self.sparks {
                 let a = PI + r.range(-0.9, 0.9);
                 let sp = r.range(50.0, 120.0);
                 self.ps.spawn(P::SPARK, HIT_AT[0] - 1.0, HIT_AT[1], js::cos(a) * sp, js::sin(a) * sp - 40.0, r.range(0.15, 0.4), WHITE, 1.0, 0.0, 0);

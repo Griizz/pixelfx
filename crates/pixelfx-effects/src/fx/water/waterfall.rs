@@ -1,6 +1,7 @@
 // The pool's caustic light (two warped sine nets, light where they cross zero) is adapted from Sprite Fusion's
 // open-source bubbles (https://www.spritefusion.com/pixel-art-vfx/bubbles), MIT License, Copyright (c) 2026 Hugo Duprez.
 use super::lib_::{bead, billow, ring, rock, RingOpts};
+use pixelfx::core::fx::Step;
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -16,8 +17,35 @@ pub static EFFECT: Effect = Effect {
         fps: 30.0,
         bg: "ground",
         // palette: WATER
-        options: r##"{ "palette": ["#0a1630", "#123063", "#1b5596", "#2a7fc4", "#45a9e3", "#86d3f5", "#cdf1ff", "#ffffff"], "height": 92, "width": 13, "ledge": true, "seed": 5 }"##,
+        options: r##"{
+            "palette": ["#0a1630", "#123063", "#1b5596", "#2a7fc4", "#45a9e3", "#86d3f5", "#cdf1ff", "#ffffff"],
+            "height": 92,
+            "width": 13,
+            "ledge": true,
+            "strands": 16,
+            "churn": 30,
+            "beads": 18,
+            "haze": 34,
+            "mist": 5,
+            "rings": 3,
+            "glow": 1,
+            "seed": 5
+        }"##,
         layers: &[Layer::Back, Layer::Base, Layer::Front, Layer::Light],
+        steps: &[("glow", Step::Num(0.1))],
+        controls: &[
+            Control { key: "height", label: "Fall height", group: "Fall", help: "How far the water drops.", kind: ControlKind::Num { min: 40.0, max: 100.0, step: 1.0 } },
+            Control { key: "width", label: "Fall width", group: "Fall", help: "Half the width of the sheet of water.", kind: ControlKind::Num { min: 6.0, max: 26.0, step: 1.0 } },
+            Control { key: "ledge", label: "Rock ledge", group: "Fall", help: "Show the rock outcrop the river pours from.", kind: ControlKind::Flag },
+            Control { key: "strands", label: "Loose strands", group: "Fall", help: "Strands peeling off the edges and falling free.", kind: ControlKind::Count { min: 0, max: 40 } },
+            Control { key: "churn", label: "Foam billows", group: "Foam", help: "Billows of foam rolling out of the churn at the foot.", kind: ControlKind::Count { min: 0, max: 80 } },
+            Control { key: "beads", label: "Thrown spray", group: "Spray", help: "Beads of spray thrown clear into the pool.", kind: ControlKind::Count { min: 0, max: 50 } },
+            Control { key: "haze", label: "Fine spray", group: "Spray", help: "Fine spray hanging in the air off the foot.", kind: ControlKind::Count { min: 0, max: 100 } },
+            Control { key: "mist", label: "Mist", group: "Spray", help: "Puffs of mist drifting along the pool.", kind: ControlKind::Count { min: 0, max: 14 } },
+            Control { key: "rings", label: "Pool rings", group: "Pool", help: "Rings spreading across the pool.", kind: ControlKind::Count { min: 0, max: 6 } },
+            Control { key: "glow", label: "Glow", group: "Light", help: "Strength of the light down the sheet and on the water.", kind: ControlKind::Num { min: 0.0, max: 2.0, step: 0.1 } },
+            Control { key: "palette", label: "Water colours", group: "Light", help: "Ramp of the water, dark to bright.", kind: ControlKind::Palette },
+        ],
         ..Meta::DEFAULT
     },
     draw: Some(draw),
@@ -38,7 +66,7 @@ fn half_w(w: f64, d: f64, h: f64) -> f64 {
 
 // the falling sheet, in 1 px lanes
 #[allow(clippy::too_many_arguments)]
-fn sheet(p: &mut Painter, c: &[u32], ph: f64, h: f64, w: f64, s: f64) {
+fn sheet(p: &mut Painter, c: &[u32], ph: f64, h: f64, w: f64, s: f64, strands: usize) {
     let mut y = -h + 2.0;
     while y <= -1.0 {
         let d = y + 0.5 + h;
@@ -110,7 +138,7 @@ fn sheet(p: &mut Painter, c: &[u32], ph: f64, h: f64, w: f64, s: f64) {
     }
     // strands peel off the edges and fall free
     let (c4, c6) = (c[4], c[6]);
-    cycle(ph * D, D, 16, s + 30.0, 0.4, |age, life, r, _| {
+    cycle(ph * D, D, strands, s + 30.0, 0.4, |age, life, r, _| {
         let side = r.sign();
         let d0 = r.range(14.0, h * 0.7);
         let d = d0 + 50.0 * age + 260.0 * age * age;
@@ -410,7 +438,8 @@ fn pool(p: &mut Painter, c: &[u32], ph: f64, w: f64, s: f64) {
 }
 
 // the foot: a churning white band, billows rolling out of it, spray thrown clear landing with rings
-fn foam(p: &mut Painter, c: &[u32], t: f64, ph: f64, w: f64, s: f64) {
+#[allow(clippy::too_many_arguments)]
+fn foam(p: &mut Painter, c: &[u32], t: f64, ph: f64, w: f64, s: f64, churn: usize, beads: usize) {
     let rr = w + 10.0;
     p.shade(-rr, -13.0, rr, 3.0, |x, y, out| {
         let ax = x.abs();
@@ -446,7 +475,7 @@ fn foam(p: &mut Painter, c: &[u32], t: f64, ph: f64, w: f64, s: f64) {
         };
         0
     });
-    cycle(t, D, 30, s + 10.0, 0.7, |age, life, r, _| {
+    cycle(t, D, churn, s + 10.0, 0.7, |age, life, r, _| {
         let k = age / life;
         let side = r.sign();
         let x0 = r.range(-w, w) * 0.9;
@@ -460,7 +489,7 @@ fn foam(p: &mut Painter, c: &[u32], t: f64, ph: f64, w: f64, s: f64) {
         }
     });
     // spray: beads thrown clear of the churn, landing in the pool with a ring
-    cycle(t, D, 18, s + 11.0, 1.0, |age, _, r, _| {
+    cycle(t, D, beads, s + 11.0, 1.0, |age, _, r, _| {
         let side = r.sign();
         let x0 = side * r.range(2.0, w + 4.0);
         let vx = side * r.range(12.0, 60.0);
@@ -499,13 +528,14 @@ pub fn draw_back(p: &mut Painter, t: f64, o: &Opts) {
     let ph = t / D;
     let w = o.num("width");
     let s = o.num("seed");
+    let (nr, nm) = (o.num("rings") as usize, o.num("mist") as usize);
     pool(p, &c, ph, w, s);
-    for i in 0..3 {
-        let f = (ph + i as f64 / 3.0) % 1.0;
+    for i in 0..nr {
+        let f = (ph + i as f64 / nr as f64) % 1.0;
         ring(p, 0.0, 1.0, w + 6.0 + f * 38.0, SY, 0.95 * js::pow(1.0 - f, 1.5), &c, &RingOpts { n: 1.0, half: -1.0, seed: i as f64 + 1.0, ..RingOpts::DEFAULT });
     }
     p.on(Layer::Front);
-    mist(p, &c, t, s, 7, 20.0);
+    mist(p, &c, t, s, nm + 2, 20.0);
 }
 
 pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
@@ -514,9 +544,10 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
     let h = o.num("height");
     let w = o.num("width");
     let s = o.num("seed");
+    let (nr, nm, gl) = (o.num("rings") as usize, o.num("mist") as usize, o.num("glow"));
     let tt = ph * TAU;
-    for i in 0..3 {
-        let f = (ph + i as f64 / 3.0) % 1.0;
+    for i in 0..nr {
+        let f = (ph + i as f64 / nr as f64) % 1.0;
         ring(
             p,
             0.0,
@@ -532,11 +563,11 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
     if o.flag("ledge") {
         outcrop(p, &c, ph, h, w, s);
     }
-    sheet(p, &c, ph, h, w, s);
+    sheet(p, &c, ph, h, w, s, o.num("strands") as usize);
     curl(p, &c, ph, h, w, s);
-    foam(p, &c, t, ph, w, s);
+    foam(p, &c, t, ph, w, s, o.num("churn") as usize, o.num("beads") as usize);
     p.on(Layer::Front);
-    mist(p, &c, t, s, 5, 21.0);
+    mist(p, &c, t, s, nm, 21.0);
     p.on(Layer::Base);
     // glints wink on the falling water and in the spray
     cycle(t, D, 12, s + 50.0, |g: &Rng| g.range(0.2, 0.4), |age, life, r, _| {
@@ -560,7 +591,7 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
     });
     // fine spray hangs in the air off the foot, drifting up and out
     p.on(Layer::Front);
-    cycle(t, D, 34, s + 51.0, |g: &Rng| g.range(0.9, 1.6), |age, life, r, _| {
+    cycle(t, D, o.num("haze") as usize, s + 51.0, |g: &Rng| g.range(0.9, 1.6), |age, life, r, _| {
         let k = age / life;
         let side = r.sign();
         let x = side * (r.range(0.0, w + 6.0) + k * r.range(6.0, 22.0)) + js::sin(age * 5.0 + r.range(0.0, TAU)) * 1.2;
@@ -571,7 +602,7 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
         p.px(x, y, if k < 0.4 && r.next() < 0.5 { WHITE } else { c[6] });
     });
     // light: down the sheet, a pool of it where the water lands, on the water around
-    p.glow_line(0.0, -h + 6.0, 0.0, -8.0, 26.0, c[4], 0.12);
-    p.glow(0.0, -5.0, 40.0, c[5], 0.32 + 0.05 * js::sin(tt * 2.0));
-    p.glow(0.0, 4.0, 50.0, c[3], 0.14);
+    p.glow_line(0.0, -h + 6.0, 0.0, -8.0, 26.0, c[4], 0.12 * gl);
+    p.glow(0.0, -5.0, 40.0, c[5], (0.32 + 0.05 * js::sin(tt * 2.0)) * gl);
+    p.glow(0.0, 4.0, 50.0, c[3], 0.14 * gl);
 }

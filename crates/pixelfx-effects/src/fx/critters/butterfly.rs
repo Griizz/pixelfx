@@ -16,8 +16,22 @@ pub static EFFECT: Effect = Effect {
         options: r##"{
             "palette": ["#0b0f24", "#16224f", "#1f3f8a", "#2f74c8", "#4fb4f0", "#a0e6ff", "#ffffff"],
             "spots": ["#3a1a08", "#c8641a", "#ffb43c", "#fff0b0"],
+            "sweep": 30,
+            "bob": 12,
+            "beat": 6.3,
+            "dust": 56,
+            "glow": 1,
             "seed": 1
         }"##,
+        controls: &[
+            Control { key: "sweep", label: "Flight width", group: "Flight", help: "How far it wanders sideways round the loop.", kind: ControlKind::Num { min: 0.0, max: 40.0, step: 1.0 } },
+            Control { key: "bob", label: "Flight height", group: "Flight", help: "How far it wanders up and down.", kind: ControlKind::Num { min: 0.0, max: 18.0, step: 0.5 } },
+            Control { key: "beat", label: "Wingbeat rate", group: "Flight", help: "Wingbeats per second while it flutters.", kind: ControlKind::Num { min: 3.0, max: 10.0, step: 0.1 } },
+            Control { key: "dust", label: "Wing dust", group: "Dust", help: "Glowing dust shaken off the wings.", kind: ControlKind::Count { min: 1, max: 120 } },
+            Control { key: "glow", label: "Wing glow", group: "Dust", help: "Strength of the light round the wings.", kind: ControlKind::Num { min: 0.0, max: 2.5, step: 0.1 } },
+            Control { key: "palette", label: "Wing palette", group: "Colour", help: "Wing colours, dark to bright.", kind: ControlKind::Palette },
+            Control { key: "spots", label: "Spot colours", group: "Colour", help: "Colours of the spots and dust.", kind: ControlKind::Palette },
+        ],
         layers: &[Layer::Base, Layer::Front, Layer::Light],
         ..Meta::DEFAULT
     },
@@ -41,11 +55,11 @@ fn flapping(t: f64) -> bool {
     false
 }
 // the wing's fold, 1 flat open .. 0 edge-on: quick beats while flapping, held open while gliding
-fn fold(t: f64) -> f64 {
+fn fold(t: f64, beat: f64) -> f64 {
     let t = wrap(t, D);
     for [a, b] in BURSTS {
         if t >= a && t < b {
-            let n = js::round((b - a) * 6.3);
+            let n = js::round((b - a) * beat);
             let ph = ((t - a) / (b - a)) * n;
             return 0.14 + 0.86 * (0.5 + 0.5 * js::cos(ph * TAU));
         }
@@ -56,7 +70,7 @@ struct At {
     x: f64,
     y: f64,
 }
-fn at(t: f64) -> At {
+fn at(t: f64, sw: f64, bob: f64) -> At {
     let t = wrap(t, D);
     let a = (t / D) * TAU;
     // a lift while it beats, a sink while it glides, so the path bobs in steps
@@ -64,7 +78,7 @@ fn at(t: f64) -> At {
     for [s, e] in BURSTS {
         lift += -3.0 * js::sin(PI * clamp01((t - s) / (e - s)));
     }
-    At { x: 30.0 * js::sin(a) + 6.0 * js::sin(3.0 * a), y: 12.0 * js::sin(2.0 * a + 0.4) + lift }
+    At { x: sw * js::sin(a) + 6.0 * js::sin(3.0 * a), y: bob * js::sin(2.0 * a + 0.4) + lift }
 }
 
 fn in_poly(pts: &[[f64; 2]], x: f64, y: f64) -> bool {
@@ -199,13 +213,14 @@ pub fn draw(p: &mut Painter, time: f64, o: &Opts) {
     let t = shift(time, D, seed);
     let c = fit(&o.ramp("palette"), 7);
     let sp = fit(&o.ramp("spots"), 4);
-    let s = at(t);
-    let w = fold(t);
+    let (sw, bob, gl) = (o.num("sweep"), o.num("bob"), o.num("glow"));
+    let s = at(t, sw, bob);
+    let w = fold(t, o.num("beat"));
     p.on(Layer::Front);
     // a trail of glowing dust shaken off the wings, drifting down and twinkling out
-    cycle(t, D, 56, seed * 7.0 + 1.0, |r: &Rng| r.range(1.0, 1.8), |age, l, r, i| {
+    cycle(t, D, o.num("dust") as usize, seed * 7.0 + 1.0, |r: &Rng| r.range(1.0, 1.8), |age, l, r, i| {
         let born = wrap(t - age, D);
-        let b = at(born);
+        let b = at(born, sw, bob);
         let k = age / l;
         if !flapping(born) && r.chance(0.45) {
             return;
@@ -233,6 +248,6 @@ pub fn draw(p: &mut Painter, time: f64, o: &Opts) {
     butterfly(&mut g, &c, &sp, w);
     g.draw(p, 1.0, s.x, s.y);
     // the wings shine: a soft blue light round it, brighter when they open
-    p.glow(s.x, s.y, 38.0, c[4], 0.16 + 0.14 * w);
-    p.glow(s.x, s.y, 12.0, c[5], 0.12 + 0.1 * w);
+    p.glow(s.x, s.y, 38.0, c[4], (0.16 + 0.14 * w) * gl);
+    p.glow(s.x, s.y, 12.0, c[5], (0.12 + 0.1 * w) * gl);
 }

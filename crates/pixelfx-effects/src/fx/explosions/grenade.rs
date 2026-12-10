@@ -22,8 +22,28 @@ pub static EFFECT: Effect = Effect {
         options: r##"{
             "palette": ["#4a1712", "#c9281f", "#f2561d", "#ff8a2a", "#ffc23d", "#ffe26b", "#fff3a6", "#ffffff"],
             "body": ["#141a10", "#2c3a1e", "#4a5c30", "#6e8446", "#9ab06a"],
+            "fire": 16,
+            "sparks": 60,
+            "embers": 30,
+            "smoke": 9,
+            "dust": 10,
+            "shrapnel": 38,
+            "shards": 12,
+            "grit": 70,
             "seed": 6
         }"##,
+        controls: &[
+            Control { key: "fire", label: "Fire puffs", group: "Blast", help: "Puffs in the small fireball.", kind: ControlKind::Count { min: 0, max: 50 } },
+            Control { key: "sparks", label: "Spark count", group: "Sparks", help: "Sparks thrown out by the blast.", kind: ControlKind::Count { min: 0, max: 150 } },
+            Control { key: "embers", label: "Ember count", group: "Sparks", help: "Glowing embers that drift away.", kind: ControlKind::Count { min: 0, max: 80 } },
+            Control { key: "smoke", label: "Smoke puffs", group: "Smoke", help: "Puffs of smoke rising from the blast.", kind: ControlKind::Count { min: 0, max: 30 } },
+            Control { key: "dust", label: "Floor dust", group: "Smoke", help: "Dust rolling out along the floor.", kind: ControlKind::Count { min: 0, max: 30 } },
+            Control { key: "shrapnel", label: "Shrapnel streaks", group: "Debris", help: "Hot streaks flying straight and far.", kind: ControlKind::Count { min: 0, max: 100 } },
+            Control { key: "shards", label: "Casing shards", group: "Debris", help: "Pieces of the grenade's casing.", kind: ControlKind::Count { min: 0, max: 30 } },
+            Control { key: "grit", label: "Grit", group: "Debris", help: "Specks of grit thrown up from the floor.", kind: ControlKind::Count { min: 0, max: 200 } },
+            Control { key: "palette", label: "Fire palette", group: "Colour", help: "Fire colours, dark to bright.", kind: ControlKind::Palette },
+            Control { key: "body", label: "Casing palette", group: "Colour", help: "Colours of the grenade body, dark to bright.", kind: ControlKind::Palette },
+        ],
         layers: &[Layer::Back, Layer::Base, Layer::Front, Layer::Light],
         ..Meta::DEFAULT
     },
@@ -102,7 +122,8 @@ fn fuse(x: f64, y: f64, a: f64) -> [f64; 2] {
 }
 
 impl Grenade {
-    fn blast(&mut self) {
+    fn blast(&mut self, o: &Opts) {
+        let n = |k: &str| o.num(k) as i64;
         self.blown = true;
         self.bx = self.g.x;
         let (r, f, bx) = (&self.r, &self.f, self.bx);
@@ -111,7 +132,7 @@ impl Grenade {
         self.lights.add(bx, y - 10.0, 70.0, mix(f[3], f[6], 0.45), 0.85, 0.5);
         self.lights.add(bx, y, 30.0, WHITE, 0.7, 0.07);
         // shrapnel: hot streaks flying straight and far, sparks that fall and bounce
-        for _ in 0..38 {
+        for _ in 0..n("shrapnel") {
             let a = r.range(-PI + 0.04, -0.04);
             let sp = r.range(380.0, 640.0);
             let life = r.range(0.12, 0.26);
@@ -119,7 +140,7 @@ impl Grenade {
             let sz = r.range(0.6, 0.9);
             ps.spawn(P::MOTE, bx, y, js::cos(a) * sp, js::sin(a) * sp, life, col, sz, 0.0, 0);
         }
-        for _ in 0..60 {
+        for _ in 0..n("sparks") {
             let a = r.range(0.0, TAU);
             let sp = r.range(140.0, 360.0);
             let life = r.range(0.2, 0.55);
@@ -135,7 +156,7 @@ impl Grenade {
             let sz = r.range(6.0, 8.0);
             ps.spawn(P::FIRE, x, yy, vx, vy, life, 0, sz, 0.0, 0);
         }
-        for _ in 0..16 {
+        for _ in 0..n("fire") {
             let a = r.range(-PI - 0.2, 0.2);
             let d = r.range(0.0, 6.0);
             let sp = r.range(40.0, 150.0);
@@ -144,7 +165,7 @@ impl Grenade {
             let fl = if r.chance(0.5) { PF::SMOKES } else { 0 };
             ps.spawn(P::FIRE, bx + js::cos(a) * d, y + js::sin(a) * d, js::cos(a) * sp, js::sin(a) * sp * 0.8 - 30.0, life, 0, sz, 0.0, fl);
         }
-        for _ in 0..9 {
+        for _ in 0..n("smoke") {
             let a = r.range(-PI, 0.0);
             let d = r.range(2.0, 10.0);
             let vy = -r.range(20.0, 60.0);
@@ -153,14 +174,14 @@ impl Grenade {
             let dl = r.range(0.05, 0.3);
             ps.spawn(P::SMOKE, bx + js::cos(a) * d, y + js::sin(a) * d, js::cos(a) * 25.0, vy, life, 0, sz, dl, PF::BIG);
         }
-        for _ in 0..30 {
+        for _ in 0..n("embers") {
             let a = r.range(0.0, TAU);
             let sp = r.range(30.0, 120.0);
             let life = r.range(0.8, 1.8);
             ps.spawn(P::EMBER, bx, y, js::cos(a) * sp, js::sin(a) * sp - 50.0, life, f[3], 1.0, 0.0, 0);
         }
         // the casing in pieces, and the floor's grit and dust
-        for _ in 0..12 {
+        for _ in 0..n("shards") {
             let a = r.range(-PI + 0.2, -0.2);
             let sp = r.range(150.0, 330.0);
             let life = r.range(1.4, 2.1);
@@ -170,7 +191,7 @@ impl Grenade {
             let c = r.pick(&self.metal);
             self.bits.add(Bit { kind: B::SHARD, x: bx, y, vx: js::cos(a) * sp, vy: js::sin(a) * sp, g: 1.0, drag: 0.5, bounce: 0.3, life, a: an, va, s, c, ..Bit::default() });
         }
-        for _ in 0..70 {
+        for _ in 0..n("grit") {
             let u = r.range(-1.0, 1.0);
             let a = -PI / 2.0 + u * 0.8;
             let sp = r.range(100.0, 300.0) * (1.0 - 0.4 * u.abs());
@@ -179,7 +200,7 @@ impl Grenade {
             let sz = if r.chance(0.35) { 2.0 } else { 1.0 };
             ps.spawn(P::GRIT, bx + u * 4.0, -1.0, js::cos(a) * sp, js::sin(a) * sp, life, col, sz, 0.0, 0);
         }
-        for _ in 0..10 {
+        for _ in 0..n("dust") {
             let s = r.sign();
             let x = bx + s * r.range(0.0, 6.0);
             let yy = -r.range(1.0, 4.0);
@@ -194,7 +215,7 @@ impl Grenade {
 }
 
 impl Sim for Grenade {
-    fn update(&mut self, dt: f64, _o: &Opts) {
+    fn update(&mut self, dt: f64, o: &Opts) {
         self.t += dt;
         let t = self.t;
         if !self.blown {
@@ -256,7 +277,7 @@ impl Sim for Grenade {
                 self.ps.spawn(P::VAPOUR, tip[0], tip[1] - 1.0, vx, vy, life, hex("#8a8494"), sz, 0.0, 0);
             }
             if t >= BLOW {
-                self.blast();
+                self.blast(o);
             }
         }
         self.bits.update(dt);

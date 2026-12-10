@@ -19,8 +19,30 @@ pub static EFFECT: Effect = Effect {
         options: r##"{
             "palette": ["#2a0808", "#5c0f12", "#a51d1d", "#e2401f", "#ff8a2a", "#ffd166", "#fff3c4", "#ffffff"],
             "sparks": ["#fff3c4", "#ffd166", "#ff8a2a", "#c42a1a"],
+            "claws": 3,
+            "length": 1,
+            "width": 4.2,
+            "gap": 8,
+            "flecks": 7,
+            "hot_bits": 5,
+            "drips": 2,
+            "glow": 0.42,
+            "scar": 0.8,
             "seed": 8
         }"##,
+        controls: &[
+            Control { key: "claws", label: "Claw marks", group: "Claws", help: "How many claw marks rake down.", kind: ControlKind::Count { min: 1, max: 5 } },
+            Control { key: "length", label: "Claw length", group: "Claws", help: "How long each mark is.", kind: ControlKind::Num { min: 0.5, max: 1.15, step: 0.05 } },
+            Control { key: "width", label: "Claw width", group: "Claws", help: "How thick the first mark is, in pixels.", kind: ControlKind::Num { min: 2.5, max: 6.0, step: 0.1 } },
+            Control { key: "gap", label: "Claw spacing", group: "Claws", help: "How far apart the marks are.", kind: ControlKind::Num { min: 4.0, max: 12.0, step: 0.5 } },
+            Control { key: "glow", label: "Glow", group: "Light", help: "Strength of the heat glow along each mark.", kind: ControlKind::Num { min: 0.0, max: 0.8, step: 0.02 } },
+            Control { key: "scar", label: "Scar", group: "Light", help: "How strongly the dotted scar lingers.", kind: ControlKind::Num { min: 0.0, max: 1.0, step: 0.05 } },
+            Control { key: "flecks", label: "Hot flecks", group: "Sparks", help: "Hot sparks thrown on along each rake.", kind: ControlKind::Count { min: 1, max: 14 } },
+            Control { key: "hot_bits", label: "Embers", group: "Sparks", help: "Embers drifting off each wound.", kind: ControlKind::Count { min: 0, max: 10 } },
+            Control { key: "drips", label: "Drips", group: "Sparks", help: "Drips running off each wound.", kind: ControlKind::Count { min: 0, max: 5 } },
+            Control { key: "palette", label: "Claw colours", group: "Colour", help: "Ramp for the marks, dark to white-hot.", kind: ControlKind::Palette },
+            Control { key: "sparks", label: "Spark colours", group: "Colour", help: "Colours of the flung sparks.", kind: ControlKind::Palette },
+        ],
         layers: &[Layer::Base, Layer::Front, Layer::Light],
         ..Meta::DEFAULT
     },
@@ -59,6 +81,15 @@ const STAGGER: f64 = 0.04;
 const CLOSE0: f64 = 0.16; // then closes up from both ends
 const CLOSE: f64 = 0.3;
 
+#[derive(Clone, Copy)]
+struct Knobs {
+    flecks: usize,
+    hot_bits: usize,
+    drips: usize,
+    glow: f64,
+    scar: f64,
+}
+
 struct Mark {
     s: Swing,
     t0: f64,
@@ -75,6 +106,7 @@ struct ClawSwipe {
     lights: Lights,
     marks: Vec<Mark>,
     t: f64,
+    k: Knobs,
 }
 
 pub fn create(o: &Opts) -> Box<dyn Sim> {
@@ -83,15 +115,18 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
     let ps = Particles::new(ParticlesOpts { rng: Some(rg.clone()), ground: Some(Box::new(|_| 0.0)), sparks: Some(o.ramp("sparks")), ..Default::default() });
     let drips = Bits::new(BitsOpts { ground: Some(Box::new(|_| 0.0)) });
     // three marks raking down and back, each a little lower and further out than the last
-    let marks = (0..3)
+    let n = o.num("claws") as usize;
+    let (len, width, gap) = (o.num("length"), o.num("width"), o.num("gap"));
+    let marks = (0..n)
         .map(|i| {
             let fi = i as f64;
-            let s = through(31.0 + fi * 8.0, -23.0 + fi * 2.0, 1.84, 1.0, 40.0, 0.84 - fi * 0.05, 0.5);
+            let s = through(31.0 + fi * gap, -23.0 + fi * 2.0, 1.84, 1.0, 40.0, (0.84 - fi * 0.05) * len, 0.5);
             let end = travel(&s, s.span);
-            Mark { s, t0: fi * STAGGER, w: 4.2 - fi * 0.4, open: false, end }
+            Mark { s, t0: fi * STAGGER, w: width - fi * 0.4, open: false, end }
         })
         .collect();
-    Box::new(ClawSwipe { c, rg, ps, drips, lights: Lights::new(), marks, t: 0.0 })
+    let k = Knobs { flecks: o.num("flecks") as usize, hot_bits: o.num("hot_bits") as usize, drips: o.num("drips") as usize, glow: o.num("glow"), scar: o.num("scar") };
+    Box::new(ClawSwipe { c, rg, ps, drips, lights: Lights::new(), marks, t: 0.0, k })
 }
 
 impl Sim for ClawSwipe {
@@ -103,13 +138,13 @@ impl Sim for ClawSwipe {
                 m.open = true;
                 self.lights.add(m.end.x, m.end.y - 6.0, 34.0, c[4], 0.45, 0.3);
                 // hot flecks thrown on along the rake, and drips running off the wound
-                for _ in 0..7 {
+                for _ in 0..self.k.flecks {
                     let a = js::atan2(m.end.dy, m.end.dx) + rg.range(-0.5, 0.5);
                     let sp = rg.range(110.0, 260.0);
                     let life = rg.range(0.12, 0.32);
                     self.ps.spawn(P::SPARK, m.end.x, m.end.y, js::cos(a) * sp, js::sin(a) * sp, life, WHITE, 1.0, 0.0, 0);
                 }
-                for _ in 0..5 {
+                for _ in 0..self.k.hot_bits {
                     let [x, y] = on_swing(&m.s, m.s.r, m.s.span * rg.range(0.15, 0.9));
                     let vx = rg.range(-60.0, -10.0);
                     let vy = rg.range(-30.0, 30.0);
@@ -117,7 +152,7 @@ impl Sim for ClawSwipe {
                     let col = if rg.chance(0.5) { c[5] } else { c[4] };
                     self.ps.spawn(P::MOTE, x, y, vx, vy, life, col, 0.5, 0.0, 0);
                 }
-                for _ in 0..2 {
+                for _ in 0..self.k.drips {
                     let [x, y] = on_swing(&m.s, m.s.r - 1.0, m.s.span * rg.range(0.35, 0.75));
                     let vx = rg.range(-8.0, 8.0);
                     let vy = rg.range(10.0, 40.0);
@@ -166,10 +201,10 @@ impl Sim for ClawSwipe {
                     0.0,
                     2.0,
                 );
-                glow_along(p, &m.s, m.s.r - m.w / 2.0, lo, hi, 11.0, c[4], 0.42 * heat * heat, 0.0, 0.2);
+                glow_along(p, &m.s, m.s.r - m.w / 2.0, lo, hi, 11.0, c[4], self.k.glow * heat * heat, 0.0, 0.2);
             }
             // where it has closed, a dotted red scar lingers and fades
-            let k = 0.8 * (1.0 - clamp01((u - CLOSE0 - CLOSE * 0.5) / 0.4));
+            let k = self.k.scar * (1.0 - clamp01((u - CLOSE0 - CLOSE * 0.5) / 0.4));
             if cl > 0.05 && k > 0.0 {
                 trace(p, &m.s, m.s.r - m.w / 2.0, 0.04 * s_, lo, c[2], k, 0.0, 0.6);
                 trace(p, &m.s, m.s.r - m.w / 2.0, s_ - lo, 0.96 * s_, c[2], k, 0.0, 0.6);

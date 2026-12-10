@@ -2,6 +2,7 @@
 // glinting) is adapted from Sprite Fusion's open-source heal (https://www.spritefusion.com/pixel-art-vfx/heal),
 // MIT License, Copyright (c) 2026 Hugo Duprez.
 use super::lib_::draw_leaf;
+use pixelfx::core::fx::Step;
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -22,9 +23,27 @@ pub static EFFECT: Effect = Effect {
             "palette": ["#0c1a10", "#173a1a", "#24582a", "#357a34", "#52a03e", "#86c84e", "#c4ec7a", "#f4ffd0"],
             "petal": ["#4a1a3a", "#a8406e", "#ec8ab0", "#ffd8e8"],
             "heart": ["#a8641a", "#f0b42e", "#ffe680", "#fffbe0"],
+            "height": 36,
+            "petals": 6,
+            "burst": 16,
+            "crosses": 0.13,
+            "motes": 0.35,
+            "glow": 1,
             "seed": 4
         }"##,
         layers: &[Layer::Back, Layer::Base, Layer::Front, Layer::Light],
+        steps: &[("crosses", Step::Num(0.01)), ("motes", Step::Num(0.01)), ("glow", Step::Num(0.1))],
+        controls: &[
+            Control { key: "height", label: "Stem height", group: "Plant", help: "How tall the stem grows.", kind: ControlKind::Num { min: 20.0, max: 56.0, step: 1.0 } },
+            Control { key: "petals", label: "Petals", group: "Plant", help: "Petals round the heart, each lifting away in turn.", kind: ControlKind::Count { min: 3, max: 12 } },
+            Control { key: "petal", label: "Petal colours", group: "Plant", help: "Ramp of the petals.", kind: ControlKind::Palette },
+            Control { key: "heart", label: "Heart colours", group: "Plant", help: "Ramp of the glowing golden heart.", kind: ControlKind::Palette },
+            Control { key: "burst", label: "Opening burst", group: "Healing light", help: "Motes thrown out when the bud opens.", kind: ControlKind::Count { min: 0, max: 40 } },
+            Control { key: "crosses", label: "Light crosses", group: "Healing light", help: "How often crosses of light drift up.", kind: ControlKind::Num { min: 0.0, max: 0.5, step: 0.01 } },
+            Control { key: "motes", label: "Drifting motes", group: "Healing light", help: "How often motes of light drift up.", kind: ControlKind::Num { min: 0.0, max: 0.8, step: 0.01 } },
+            Control { key: "glow", label: "Glow", group: "Healing light", help: "Strength of the healing glow and light column.", kind: ControlKind::Num { min: 0.0, max: 1.5, step: 0.1 } },
+            Control { key: "palette", label: "Leaf colours", group: "Colour", help: "Ramp of the stem, leaves and light, dark to bright.", kind: ControlKind::Palette },
+        ],
         ..Meta::DEFAULT
     },
     create: Some(create),
@@ -36,8 +55,6 @@ const BUD: f64 = 0.75;
 const OPEN: f64 = 1.05;
 const LIFT: f64 = 1.7;
 const WILT: f64 = 2.4;
-const H: f64 = 36.0;
-const NPET: usize = 6;
 
 // a bevelled cross of light
 #[allow(clippy::too_many_arguments)]
@@ -99,6 +116,11 @@ struct HealingBloom {
     t: f64,
     popped: bool,
     sprouted: bool,
+    h: f64,
+    burst: usize,
+    crosses: f64,
+    motes: f64,
+    light: f64,
 }
 
 pub fn create(o: &Opts) -> Box<dyn Sim> {
@@ -107,13 +129,14 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
     let ht = fit(&o.ramp("heart"), 4);
     let r = Rng::new(o.num("seed"));
     let ps = Particles::new(ParticlesOpts { rng: Some(r.clone()), ground: Some(Box::new(|_| 0.0)), sparks: Some(vec![ht[3], ht[2], ht[1], ht[0]]), ..Default::default() });
-    let petals = (0..NPET)
+    let n_petals = o.num("petals") as usize;
+    let petals = (0..n_petals)
         .map(|i| {
             let i = i as f64;
-            Petal { az: (i / NPET as f64) * TAU + 0.3, gone: false, at: LIFT + ((i * 0.37) % 1.0) * 0.55 }
+            Petal { az: (i / n_petals as f64) * TAU + 0.3, gone: false, at: LIFT + ((i * 0.37) % 1.0) * 0.55 }
         })
         .collect();
-    Box::new(HealingBloom { c, pt, ht, r, ps, lights: Lights::new(), flying: Vec::new(), glyphs: Vec::new(), petals, t: 0.0, popped: false, sprouted: false })
+    Box::new(HealingBloom { c, pt, ht, r, ps, lights: Lights::new(), flying: Vec::new(), glyphs: Vec::new(), petals, t: 0.0, popped: false, sprouted: false, h: o.num("height"), burst: o.num("burst") as usize, crosses: o.num("crosses"), motes: o.num("motes"), light: o.num("glow") })
 }
 
 impl HealingBloom {
@@ -131,7 +154,7 @@ impl HealingBloom {
         let mut pts = Vec::new();
         for i in 0..=12 {
             let s = i as f64 / 12.0;
-            pts.push([js::sin(s * 3.2) * 2.2 * s + self.sway() * s * s, (1.0 - g) * H * 1.1 - s * H]);
+            pts.push([js::sin(s * 3.2) * 2.2 * s + self.sway() * s * s, (1.0 - g) * self.h * 1.1 - s * self.h]);
         }
         pts
     }
@@ -199,7 +222,7 @@ impl Sim for HealingBloom {
             self.popped = true;
             self.lights.add(top[0], top[1] - 3.0, 22.0, WHITE, 0.45, 0.08);
             self.lights.add(top[0], top[1] - 3.0, 70.0, ht[2], 0.5, 0.8);
-            for _ in 0..16 {
+            for _ in 0..self.burst {
                 let a = r.range(0.0, TAU);
                 let sp = r.range(40.0, 120.0);
                 let life = r.range(0.4, 0.8);
@@ -216,7 +239,7 @@ impl Sim for HealingBloom {
             }
         }
         // while it blooms: crosses and motes of light drift up round it
-        if t > OPEN && t < WILT && r.chance(0.13 * f) {
+        if t > OPEN && t < WILT && r.chance(self.crosses * f) {
             let x = r.range(-22.0, 22.0);
             let y = -r.range(2.0, 36.0);
             let life = js::min(r.range(0.7, 1.1), DUR - 0.05 - t);
@@ -224,7 +247,7 @@ impl Sim for HealingBloom {
             let seed = r.next() * 9.0;
             self.glyphs.push(Glyph { x, y, t0: t, life, l, seed });
         }
-        if t > OPEN - 0.1 && t < WILT && r.chance(0.35 * f) {
+        if t > OPEN - 0.1 && t < WILT && r.chance(self.motes * f) {
             let x = r.range(-20.0, 20.0);
             let y = -r.range(0.0, 8.0);
             let vx = r.range(-6.0, 6.0);
@@ -282,7 +305,7 @@ impl Sim for HealingBloom {
         // a column of soft healing light, and a lit ring on the floor that blooms out as it opens
         let mut h = 0.0;
         while h < 70.0 {
-            p.glow(0.0, -h, 22.0, c[5], 0.12 * bloom * (1.0 - h / 80.0));
+            p.glow(0.0, -h, 22.0, c[5], 0.12 * bloom * (1.0 - h / 80.0) * self.light);
             h += 7.0;
         }
         let k = clamp01((t - OPEN + 0.12) / 0.6);
@@ -360,8 +383,8 @@ impl Sim for HealingBloom {
             p.circle(top[0], cy, 3.3 * k, ht[1], 1.0);
             p.circle(top[0] - 0.5, cy - 0.5, 2.2 * k, ht[2], 1.0);
             p.px(top[0] - 1.0, cy - 1.0, ht[3]);
-            p.glow(top[0], cy, 16.0 * pulse, ht[2], 0.5 * k);
-            p.glow(top[0], cy, 34.0, c[5], 0.2 * k);
+            p.glow(top[0], cy, 16.0 * pulse, ht[2], 0.5 * k * self.light);
+            p.glow(top[0], cy, 34.0, c[5], 0.2 * k * self.light);
         }
         let e = t - OPEN + 0.12;
         if e > 0.0 && e < 0.16 {

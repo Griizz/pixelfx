@@ -19,8 +19,26 @@ pub static EFFECT: Effect = Effect {
         options: r##"{
             "palette": ["#061e1b", "#0c3e36", "#136a5a", "#1f9c80", "#45d1a8", "#a8f5d8", "#ffffff"],
             "width": 15,
+            "scan": 0.95,
+            "strands": 6,
+            "slam_sparks": 40,
+            "slam_stars": 12,
+            "dust": 8,
+            "scan_sparks": 0.45,
+            "rising": 0.6,
             "seed": 12
         }"##,
+        controls: &[
+            Control { key: "width", label: "Beam width", group: "Beam", help: "Half width of the pillar of light, in pixels.", kind: ControlKind::Num { min: 6.0, max: 28.0, step: 1.0 } },
+            Control { key: "strands", label: "Light strands", group: "Beam", help: "Bright threads running through the beam.", kind: ControlKind::Count { min: 0, max: 10 } },
+            Control { key: "scan", label: "Scan time", group: "Timing", help: "Seconds the scan bar takes to write the character in.", kind: ControlKind::Num { min: 0.5, max: 0.95, step: 0.05 } },
+            Control { key: "scan_sparks", label: "Scan sparks", group: "Sparks", help: "Chance per frame of a spark off the scan bar.", kind: ControlKind::Num { min: 0.0, max: 1.0, step: 0.05 } },
+            Control { key: "slam_sparks", label: "Slam sparks", group: "Sparks", help: "Sparks thrown along the floor when the beam lands.", kind: ControlKind::Count { min: 0, max: 80 } },
+            Control { key: "slam_stars", label: "Slam stars", group: "Sparks", help: "Stars thrown out when the beam lands.", kind: ControlKind::Count { min: 0, max: 30 } },
+            Control { key: "rising", label: "Rising stars", group: "Sparks", help: "Chance per frame of a star rising along the beam.", kind: ControlKind::Num { min: 0.0, max: 1.0, step: 0.05 } },
+            Control { key: "dust", label: "Floor dust", group: "Dust", help: "Specks kicked up when the beam lands.", kind: ControlKind::Count { min: 0, max: 20 } },
+            Control { key: "palette", label: "Beam colours", group: "Colour", help: "Beam and glow ramp, dark to light.", kind: ControlKind::Palette },
+        ],
         layers: &[Layer::Back, Layer::Base, Layer::Front, Layer::Light],
         ..Meta::DEFAULT
     },
@@ -48,14 +66,11 @@ pub fn act() -> Act {
 
 const SLAM: f64 = 0.32;
 const WRITE0: f64 = SLAM + 0.08;
-const WRITE: f64 = 0.95;
-const DONE: f64 = WRITE0 + WRITE;
-const LIFT: f64 = DONE + 0.12;
 const DROP: f64 = 0.07;
 const TOPY: f64 = -136.0;
 
-pub fn actor_alpha(t: f64, _o: &Opts) -> f64 {
-    if t < DONE + 0.04 {
+pub fn actor_alpha(t: f64, o: &Opts) -> f64 {
+    if t < WRITE0 + o.num("scan") + 0.04 {
         0.0
     } else {
         1.0
@@ -72,6 +87,12 @@ struct Beam {
     c: Vec<u32>,
     r: Rng,
     bw: f64,
+    write: f64,
+    done: f64,
+    lift: f64,
+    scan_sparks: f64,
+    rising: f64,
+    sparks: [usize; 3],
     body: Body,
     rim: Vec<RimPx>,
     strands: Vec<Strand>,
@@ -86,25 +107,45 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
     let c = fit(&o.ramp("palette"), 7);
     let r = Rng::new(o.num("seed"));
     let bw = o.num("width");
+    let write = o.num("scan");
+    let done = WRITE0 + write;
     let body = body_of(o.actor().unwrap(), &c);
     let rim = rim_of(&body);
     let ps = Particles::new(ParticlesOpts { rng: Some(r.clone()), ground: Some(Box::new(|_| 0.0)), sparks: Some(vec![WHITE, c[5], c[4], c[3]]), ..Default::default() });
-    let strands = (0..6)
+    let strands = (0..o.num("strands") as usize)
         .map(|i| {
             let i = i as f64;
             Strand { o: rand!(i, 1) * 1.6 - 0.8, f: 1.0 + rand!(i, 2) * 3.0, w: rand!(i, 3) }
         })
         .collect();
-    Box::new(Beam { c, r, bw, body, rim, strands, ps, lights: Lights::new(), t: 0.0, slammed: false, finished: false })
+    Box::new(Beam {
+        c,
+        r,
+        bw,
+        write,
+        done,
+        lift: done + 0.12,
+        scan_sparks: o.num("scan_sparks"),
+        rising: o.num("rising"),
+        sparks: [o.num("slam_sparks") as usize, o.num("slam_stars") as usize, o.num("dust") as usize],
+        body,
+        rim,
+        strands,
+        ps,
+        lights: Lights::new(),
+        t: 0.0,
+        slammed: false,
+        finished: false,
+    })
 }
 
 impl Beam {
     fn scan_y(&self, t: f64) -> f64 {
-        -ease::in_out_sine(clamp01((t - WRITE0) / WRITE)) * (self.body.h + 2.0)
+        -ease::in_out_sine(clamp01((t - WRITE0) / self.write)) * (self.body.h + 2.0)
     }
     fn row_t(&self, my: f64) -> f64 {
         let h = self.body.h;
-        WRITE0 + (WRITE * js::acos(1.0 - 2.0 * clamp01((h - my) / (h + 2.0)))) / PI
+        WRITE0 + (self.write * js::acos(1.0 - 2.0 * clamp01((h - my) / (h + 2.0)))) / PI
     }
     fn width(&self, t: f64) -> f64 {
         let bw = self.bw;
@@ -112,17 +153,17 @@ impl Beam {
             0.0
         } else if t < SLAM {
             bw * 0.6
-        } else if t < LIFT {
+        } else if t < self.lift {
             bw * (1.0 + 0.4 * js::exp(-(t - SLAM) * 10.0)) * (0.92 + 0.08 * js::sin(t * 40.0))
         } else {
-            bw * (1.0 - ease::out_cubic(clamp01((t - LIFT) / 0.3)))
+            bw * (1.0 - ease::out_cubic(clamp01((t - self.lift) / 0.3)))
         }
     }
-    fn bottom(t: f64) -> f64 {
-        if t < LIFT {
+    fn bottom(&self, t: f64) -> f64 {
+        if t < self.lift {
             0.0
         } else {
-            -150.0 * ease::in_cubic(clamp01((t - LIFT) / 0.4))
+            -150.0 * ease::in_cubic(clamp01((t - self.lift) / 0.4))
         }
     }
 }
@@ -144,28 +185,28 @@ impl Sim for Beam {
             self.lights.add(0.0, -28.0, 64.0, c[4], 1.0, 0.5);
             self.lights.add(0.0, -52.0, 80.0, c[5], 1.1, 0.4);
             self.lights.add(0.0, -9.0, 24.0, WHITE, 0.9, 0.12);
-            for _ in 0..40 {
+            for _ in 0..self.sparks[0] {
                 let s = r.sign();
                 let sp = r.range(60.0, 135.0);
                 self.ps.spawn(P::SPARK, s * r.range(0.0, 6.0), -1.0, s * sp, -r.range(20.0, 140.0), r.range(0.25, 0.7), WHITE, 1.0, 0.0, 0);
             }
-            for _ in 0..12 {
+            for _ in 0..self.sparks[1] {
                 self.ps.spawn(P::STAR, r.range(-bw, bw), -r.range(2.0, 40.0), r.range(-20.0, 20.0), -r.range(20.0, 70.0), r.range(0.5, 1.0), r.pick(&[WHITE, c[5]]), r.range(0.8, 1.8), 0.0, 0);
             }
-            for _ in 0..8 {
+            for _ in 0..self.sparks[2] {
                 let s = r.sign();
                 self.ps.spawn(P::DUST, s * r.range(4.0, 10.0), -1.0, s * r.range(30.0, 80.0), -r.range(3.0, 10.0), r.range(0.4, 0.7), c[2], r.range(1.5, 3.0), 0.0, 0);
             }
         }
-        if t > WRITE0 && t < DONE && r.chance(0.45) {
+        if t > WRITE0 && t < self.done && r.chance(self.scan_sparks) {
             let y = self.scan_y(t);
             let s = r.sign();
             self.ps.spawn(P::SPARK, s * r.range(6.0, 11.0), y, s * r.range(40.0, 140.0), r.range(-60.0, 10.0), r.range(0.15, 0.35), WHITE, 1.0, 0.0, 0);
         }
-        if t > SLAM && t < LIFT + 0.2 && r.chance(0.6) {
+        if t > SLAM && t < self.lift + 0.2 && r.chance(self.rising) {
             self.ps.spawn(P::STAR, r.range(-1.3, 1.3) * bw, -r.range(0.0, 90.0), r.range(-6.0, 6.0), -r.range(30.0, 90.0), r.range(0.4, 0.9), r.pick(&[WHITE, c[5], c[5], c[4]]), if r.chance(0.3) { r.range(1.0, 1.8) } else { 0.6 }, 0.0, 0);
         }
-        if !self.finished && t >= DONE {
+        if !self.finished && t >= self.done {
             self.finished = true;
             self.lights.add(0.0, self.body.y + self.body.h / 2.0, 40.0, c[5], 0.7, 0.3);
             for _ in 0..14 {
@@ -182,7 +223,7 @@ impl Sim for Beam {
     fn draw_back(&mut self, p: &mut Painter, _t: f64, _o: &Opts) {
         let (t, c) = (self.t, &self.c);
         let w = self.width(t);
-        let b = Beam::bottom(t);
+        let b = self.bottom(t);
         if t < SLAM {
             let k = smooth(0.0, SLAM * 0.7, t) * (1.0 - smooth(SLAM - DROP, SLAM, t) * 0.5);
             p.on(Layer::Base);
@@ -199,7 +240,7 @@ impl Sim for Beam {
             return;
         }
         let y_end = if t < SLAM { TOPY + (-1.0 - TOPY) * ease::in_cubic(clamp01((t - SLAM + DROP) / DROP)) } else { -1.0 + b };
-        let writing = smooth(WRITE0 - 0.05, WRITE0 + 0.1, t) * (1.0 - smooth(DONE, LIFT, t));
+        let writing = smooth(WRITE0 - 0.05, WRITE0 + 0.1, t) * (1.0 - smooth(self.done, self.lift, t));
         let fill = 0.2 - 0.1 * writing;
         let fr30 = js::i32(t * 30.0) as f64;
         p.on(Layer::Base);
@@ -267,7 +308,7 @@ impl Sim for Beam {
                 band(p, 0.0, 0.0, 8.0 + (if i != 0 { 22.0 } else { 34.0 }) * ease::out_cubic(k), 0.2, js::max(1.0, 3.0 * (1.0 - k)), 1.15 - k, c, |_| true, k < 0.15);
             }
         }
-        if (WRITE0..DONE + 0.05).contains(&t) {
+        if (WRITE0..self.done + 0.05).contains(&t) {
             let sy = self.scan_y(t);
             let fr = (t * 30.0).floor();
             for b in &self.body.list {
@@ -288,13 +329,13 @@ impl Sim for Beam {
                 };
                 p.px(b.x + glitch, b.y, if b.edge && age < 0.3 { c[6] } else { col });
             }
-            if t < DONE {
+            if t < self.done {
                 p.line(-w - 2.0, sy, w + 2.0, sy, |u: f64| if (u - 0.5).abs() < 0.35 { WHITE } else { c[5] }, 1.0);
                 p.line(-w, sy + 1.0, w, sy + 1.0, c[4], 0.6);
                 p.glow_line(-w, sy, w, sy, 6.0, c[5], 0.6);
             }
         }
-        let fk = (t - DONE) / 0.25;
+        let fk = (t - self.done) / 0.25;
         if fk > 0.0 && fk < 1.0 {
             for q in &self.rim {
                 p.dot(q.x, q.y, if fk < 0.4 { WHITE } else { c[5] }, 1.2 - fk);

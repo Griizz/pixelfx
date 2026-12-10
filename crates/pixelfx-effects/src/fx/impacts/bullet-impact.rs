@@ -15,7 +15,17 @@ pub static EFFECT: Effect = Effect {
         loop_: false,
         fps: 30.0,
         bg: "ground",
-        options: r##"{ "palette": ["#4a1712", "#c9281f", "#f2561d", "#ff8a2a", "#ffe26b", "#fff3a6", "#ffffff"], "stone": "#5b5079", "height": 24, "seed": 6 }"##,
+        options: r##"{ "palette": ["#4a1712", "#c9281f", "#f2561d", "#ff8a2a", "#ffe26b", "#fff3a6", "#ffffff"], "stone": "#5b5079", "height": 24, "spikes": 9, "sparks": 18, "chips": 8, "grit": 9, "cracks": 3, "seed": 6 }"##,
+        controls: &[
+            Control { key: "height", label: "Impact height", group: "Flash", help: "How high up the wall the bullet lands.", kind: ControlKind::Num { min: 10.0, max: 50.0, step: 1.0 } },
+            Control { key: "spikes", label: "Star points", group: "Flash", help: "Points of the hot half-star.", kind: ControlKind::Count { min: 3, max: 16 } },
+            Control { key: "sparks", label: "Sparks", group: "Sparks", help: "Sparks sprayed back off the wall in a cone.", kind: ControlKind::Count { min: 0, max: 40 } },
+            Control { key: "chips", label: "Wall chips", group: "Debris", help: "Chips knocked off the wall that fall and bounce.", kind: ControlKind::Count { min: 0, max: 20 } },
+            Control { key: "grit", label: "Grit puff", group: "Debris", help: "Specks of grit dust puffed off.", kind: ControlKind::Count { min: 0, max: 24 } },
+            Control { key: "cracks", label: "Pock cracks", group: "Debris", help: "Hairline cracks round the pock mark.", kind: ControlKind::Count { min: 0, max: 8 } },
+            Control { key: "palette", label: "Spark palette", group: "Colour", help: "Spark and flare colours, dark to bright.", kind: ControlKind::Palette },
+            Control { key: "stone", label: "Wall colour", group: "Colour", help: "Colour of the wall chips and dust.", kind: ControlKind::Color },
+        ],
         layers: &[Layer::Back, Layer::Base, Layer::Front, Layer::Light],
         ..Meta::DEFAULT
     },
@@ -53,7 +63,7 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
     let mut ps = Particles::new(ParticlesOpts { rng: Some(r.clone()), ground: Some(Box::new(|_| 0.0)), sparks: Some(vec![c[6], c[5], c[4], c[2]]), ..Default::default() });
     let mut lights = Lights::new();
     let b = PI - IN;
-    let mut sp = spikes(&r, 9, b, SpikeOpts { len: [7.0, 10.5], w: [1.6, 2.1], fwd: 1.8, back: 0.4, ..SpikeOpts::default() });
+    let mut sp = spikes(&r, o.num("spikes") as usize, b, SpikeOpts { len: [7.0, 10.5], w: [1.6, 2.1], fwd: 1.8, back: 0.4, ..SpikeOpts::default() });
     for s in sp.iter_mut() {
         if js::cos(s.a - N) < -0.2 {
             s.len *= 0.3;
@@ -73,7 +83,7 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
             }
         }
     }
-    let cracks: Vec<[f64; 4]> = (0..3)
+    let cracks: Vec<[f64; 4]> = (0..o.num("cracks") as usize)
         .map(|_| {
             let a = r.range(-1.2, 1.2);
             let l = r.range(2.0, 4.5);
@@ -84,7 +94,7 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
     lights.add(x - 4.0, y, 40.0, c[4], 0.6, 0.22);
     lights.add(x - 2.0, y, 14.0, WHITE, 0.6, 0.06);
     // sparks bounce back off the wall in a cone
-    for i in 0..18 {
+    for i in 0..o.num("sparks") as usize {
         let a = b + r.range(-1.0, 1.0) * 0.8;
         let v = r.range(170.0, 450.0);
         let life = r.range(0.12, 0.4);
@@ -92,7 +102,7 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
         ps.spawn(P::SPARK, x - 1.0, y, js::cos(a) * v, js::sin(a) * v - 30.0, life, WHITE, 1.0, delay, 0);
     }
     // chips of the wall: flung out, falling, bouncing once and settling
-    for i in 0..8 {
+    for i in 0..o.num("chips") as usize {
         let a = N + r.range(-0.8, 0.6);
         let v = r.range(60.0, 190.0);
         let py = y + r.range(-1.0, 1.0);
@@ -102,7 +112,7 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
         ps.spawn(P::GRIT, x - 1.0, py, js::cos(a) * v, vy, life, col, if i < 3 { 2.0 } else { 1.0 }, 0.0, 0);
     }
     // a puff of grit dust and a wisp of smoke drifting off
-    for _ in 0..9 {
+    for _ in 0..o.num("grit") as usize {
         let a = N + r.range(-1.1, 1.1);
         let v = r.range(15.0, 60.0);
         let py = y + r.range(-1.5, 1.5);

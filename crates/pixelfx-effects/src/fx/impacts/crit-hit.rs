@@ -15,7 +15,18 @@ pub static EFFECT: Effect = Effect {
         loop_: false,
         fps: 30.0,
         bg: "ground",
-        options: r##"{ "palette": ["#2a0510", "#5c0a1c", "#a3142a", "#e0302c", "#ff7a2a", "#ffc23d", "#fff09a", "#ffffff"], "height": 26, "aim": 0.12, "seed": 3 }"##,
+        options: r##"{ "palette": ["#2a0510", "#5c0a1c", "#a3142a", "#e0302c", "#ff7a2a", "#ffc23d", "#fff09a", "#ffffff"], "height": 26, "aim": 0.12, "spikes": 14, "arcs": 7, "sparks": 36, "shards": 10, "motes": 12, "glints": 5, "seed": 3 }"##,
+        controls: &[
+            Control { key: "height", label: "Impact height", group: "Starburst", help: "How high above the floor the blow lands.", kind: ControlKind::Num { min: 10.0, max: 60.0, step: 1.0 } },
+            Control { key: "aim", label: "Blow angle", group: "Starburst", help: "Direction of the blow in radians; 0 flies right.", kind: ControlKind::Num { min: -0.6, max: 0.6, step: 0.02 } },
+            Control { key: "spikes", label: "Star points", group: "Starburst", help: "Spikes of the starburst.", kind: ControlKind::Count { min: 6, max: 24 } },
+            Control { key: "arcs", label: "Ring arcs", group: "Ring", help: "Arcs the shock ring breaks into.", kind: ControlKind::Count { min: 3, max: 12 } },
+            Control { key: "sparks", label: "Sparks", group: "Sparks", help: "Sparks sprayed along the blow.", kind: ControlKind::Count { min: 1, max: 80 } },
+            Control { key: "motes", label: "Light motes", group: "Sparks", help: "Embers of light drifting up and off.", kind: ControlKind::Count { min: 0, max: 30 } },
+            Control { key: "glints", label: "Glints", group: "Sparks", help: "Glints that pop round the ring after the hit.", kind: ControlKind::Count { min: 0, max: 14 } },
+            Control { key: "shards", label: "Shards", group: "Debris", help: "Bright splinters tumbling to the floor.", kind: ControlKind::Count { min: 0, max: 24 } },
+            Control { key: "palette", label: "Burst palette", group: "Colour", help: "Starburst colours, dark to bright.", kind: ControlKind::Palette },
+        ],
         layers: &[Layer::Base, Layer::Front, Layer::Light],
         ..Meta::DEFAULT
     },
@@ -80,15 +91,16 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
     let mut ps = Particles::new(ParticlesOpts { rng: Some(r.clone()), ground: Some(Box::new(|_| 0.0)), sparks: Some(vec![c[7], c[6], c[5], c[3]]), ..Default::default() });
     let mut bits = Bits::new(BitsOpts { ground: Some(Box::new(|_| 0.0)) });
     let mut lights = Lights::new();
-    let mut sp = spikes(&r, 14, aim, SpikeOpts { len: [11.0, 15.0], w: [1.8, 2.5], fwd: 1.4, back: 0.6, jag: 0.5, ..SpikeOpts::default() });
+    let mut sp = spikes(&r, o.num("spikes") as usize, aim, SpikeOpts { len: [11.0, 15.0], w: [1.8, 2.5], fwd: 1.4, back: 0.6, jag: 0.5, ..SpikeOpts::default() });
     let mut order: Vec<usize> = (0..sp.len()).collect();
     order.sort_by(|&a, &b| (sp[b].len - sp[a].len).partial_cmp(&0.0).unwrap());
     for &i in order.iter().take(2) {
         sp[i].len *= 1.3;
     }
-    let segs: Vec<RingSeg> = (0..7)
+    let n_arcs = o.num("arcs") as usize;
+    let segs: Vec<RingSeg> = (0..n_arcs)
         .map(|i| {
-            let a = aim + (i as f64 / 7.0) * TAU;
+            let a = aim + (i as f64 / n_arcs as f64) * TAU;
             let gap = r.range(0.55, 0.85);
             let dr = r.range(0.08, 0.4) + 0.15 * js::max(0.0, js::cos(a - aim));
             RingSeg { a, gap, dr, w: 0.7 + 0.5 * js::max(0.0, js::cos(a - aim)) }
@@ -99,7 +111,7 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
     lights.add(x, y, 30.0, WHITE, 0.7, 0.1);
     lights.add(x, -4.0, 44.0, c[4], 0.3, 0.45);
     // sparks: most sprayed on along the blow, a few kicked back
-    for _ in 0..36 {
+    for _ in 0..o.num("sparks") as usize {
         let back = r.chance(0.22);
         let a = (if back { aim + PI } else { aim }) + r.range(-1.0, 1.0) * (if back { 0.6 } else { 0.8 });
         let v = r.range(170.0, 430.0) * (if back { 0.6 } else { 1.0 });
@@ -108,7 +120,7 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
         ps.spawn(P::SPARK, x, y, js::cos(a) * v, js::sin(a) * v - 50.0, life, WHITE, 1.0, delay, 0);
     }
     // shards: bright splinters that tumble down, bounce and settle
-    for _ in 0..10 {
+    for _ in 0..o.num("shards") as usize {
         let a = aim + r.range(-1.0, 1.0) * 1.1 - 0.35;
         let v = r.range(110.0, 280.0);
         let life = r.range(0.55, 0.85);
@@ -119,7 +131,7 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
         bits.add(Bit { kind: B::SHARD, x, y, vx: js::cos(a) * v, vy: js::sin(a) * v - 40.0, g: 0.8, drag: 0.7, bounce: 0.35, life, a: ba, va, s, c: col, ..Bit::default() });
     }
     // embers of light drifting up and off, and glints that pop round the ring after the hit
-    for _ in 0..12 {
+    for _ in 0..o.num("motes") as usize {
         let a = aim - PI / 2.0 + r.range(-1.4, 1.4);
         let v = r.range(35.0, 110.0);
         let life = r.range(0.35, 0.7);
@@ -127,7 +139,7 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
         let delay = r.range(0.0, 0.05);
         ps.spawn(P::MOTE, x + js::cos(a) * 4.0, y + js::sin(a) * 4.0, js::cos(a) * v, js::sin(a) * v - 15.0, life, col, 0.6, delay, 0);
     }
-    for _ in 0..5 {
+    for _ in 0..o.num("glints") as usize {
         let a = r.range(0.0, TAU);
         let d = r.range(14.0, 34.0);
         let life = r.range(0.22, 0.38);

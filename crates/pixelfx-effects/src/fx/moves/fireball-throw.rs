@@ -21,7 +21,23 @@ pub static EFFECT: Effect = Effect {
         fps: 30.0,
         bg: "ground",
         actor: 2,
-        options: r##"{ "seed": 1 }"##,
+        options: r##"{
+            "charge_palette": ["#1f0b10", "#4a1118", "#8c1d1c", "#cc3a1a", "#f2701f", "#ffae35", "#ffe27a", "#fff8d6"],
+            "ball_radius": 5,
+            "ball_palette": ["#4a1712", "#8a1f17", "#c9281f", "#f2561d", "#ff8a2a", "#ffc23d", "#ffe26b", "#fff3a6", "#ffffff"],
+            "blast_size": 1,
+            "blast_palette": ["#4a1712", "#c9281f", "#f2561d", "#ff8a2a", "#ffc23d", "#ffe26b", "#fff3a6", "#ffffff"],
+            "blast_stone": "#4a3f69",
+            "seed": 1
+        }"##,
+        controls: &[
+            Control { key: "charge_palette", label: "Charge colours", group: "Charge", help: "Ramp for the glow gathering in his hand.", kind: ControlKind::Palette },
+            Control { key: "ball_radius", label: "Fireball radius", group: "Fireball", help: "How big the flying fireball is, in pixels.", kind: ControlKind::Num { min: 3.0, max: 9.0, step: 0.5 } },
+            Control { key: "ball_palette", label: "Fireball colours", group: "Fireball", help: "Ramp for the fireball and its trail.", kind: ControlKind::Palette },
+            Control { key: "blast_size", label: "Blast size", group: "Blast", help: "How large the explosion on impact is.", kind: ControlKind::Num { min: 0.5, max: 1.2, step: 0.05 } },
+            Control { key: "blast_palette", label: "Blast colours", group: "Blast", help: "Ramp for the explosion, dark to white-hot.", kind: ControlKind::Palette },
+            Control { key: "blast_stone", label: "Debris colour", group: "Blast", help: "Base colour of the debris the blast throws.", kind: ControlKind::Color },
+        ],
         layers: &[Layer::Back, Layer::Base, Layer::Front, Layer::Light],
         ..Meta::DEFAULT
     },
@@ -59,12 +75,18 @@ pub fn act() -> Act {
 }
 
 pub fn create(o: &Opts) -> Box<dyn Sim> {
-    let palette: Vec<js::Json> = pal::FIRE.iter().map(|&s| js::Json::from(s)).collect();
+    let get = |k: &str| o.get(k).expect("option").clone();
     chain(
         vec![
-            Cue::new(&charge::EFFECT).t(0.08).until(THROW).opt("palette", palette),
-            Cue::new(&fireball::EFFECT).t(THROW).until(HIT).x_fn(|t| 28.0 + (t - THROW) * SPEED).y(-22.0),
-            Cue::new(&blast::EFFECT).t(HIT).x(TX),
+            Cue::new(&charge::EFFECT).t(0.08).until(THROW).opt("palette", get("charge_palette")),
+            Cue::new(&fireball::EFFECT)
+                .t(THROW)
+                .until(HIT)
+                .x_fn(|t| 28.0 + (t - THROW) * SPEED)
+                .y(-22.0)
+                .opt("radius", o.num("ball_radius"))
+                .opt("palette", get("ball_palette")),
+            Cue::new(&blast::EFFECT).t(HIT).x(TX).opt("size", o.num("blast_size")).opt("palette", get("blast_palette")).opt("stone", get("blast_stone")),
         ],
         o,
     )

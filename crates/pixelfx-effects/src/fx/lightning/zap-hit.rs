@@ -16,8 +16,20 @@ pub static EFFECT: Effect = Effect {
         fps: 30.0,
         bg: "dark",
         // palette: VOLT
-        options: r##"{ "palette": ["#120a33", "#2a1b78", "#4630c0", "#5a62f0", "#58a6ff", "#9ed8ff", "#e4f6ff", "#ffffff"], "seed": 3 }"##,
+        options: r##"{ "palette": ["#120a33", "#2a1b78", "#4630c0", "#5a62f0", "#58a6ff", "#9ed8ff", "#e4f6ff", "#ffffff"], "arc_len": 66, "knot": 8, "crackles": 11, "glow": 0.55, "branches": 6, "burn": 1, "sparks": 16, "spark_speed": 1, "smoke": 3, "seed": 3 }"##,
         layers: &[Layer::Back, Layer::Base, Layer::Front, Layer::Light],
+        controls: &[
+            Control { key: "arc_len", label: "Arc length", group: "Arc", help: "How far the arc reaches in from the left.", kind: ControlKind::Num { min: 30.0, max: 72.0, step: 1.0 } },
+            Control { key: "knot", label: "Overload size", group: "Hit point", help: "Radius of the knot of crackles at the hit point.", kind: ControlKind::Num { min: 4.0, max: 14.0, step: 0.5 } },
+            Control { key: "crackles", label: "Overload crackles", group: "Hit point", help: "Tiny zigzags in the knot at the hit point.", kind: ControlKind::Count { min: 2, max: 20 } },
+            Control { key: "glow", label: "Hit glow", group: "Hit point", help: "Strength of the glow at the hit point.", kind: ControlKind::Num { min: 0.0, max: 1.2, step: 0.05 } },
+            Control { key: "branches", label: "Burn branches", group: "Burn marks", help: "Branches of the burn fern.", kind: ControlKind::Count { min: 2, max: 12 } },
+            Control { key: "burn", label: "Burn reach", group: "Burn marks", help: "How far the burn marks creep out.", kind: ControlKind::Num { min: 0.5, max: 1.6, step: 0.05 } },
+            Control { key: "sparks", label: "Sparks", group: "Sparks", help: "Jinking sparks thrown off.", kind: ControlKind::Count { min: 0, max: 32 } },
+            Control { key: "spark_speed", label: "Spark speed", group: "Sparks", help: "How fast the sparks fly.", kind: ControlKind::Num { min: 0.5, max: 1.5, step: 0.05 } },
+            Control { key: "smoke", label: "Ozone puffs", group: "Smoke", help: "Puffs of ozone after the hit.", kind: ControlKind::Count { min: 0, max: 8 } },
+            Control { key: "palette", label: "Palette", group: "Colour", help: "Colours from dark to bright.", kind: ControlKind::Palette },
+        ],
         ..Meta::DEFAULT
     },
     create: Some(create),
@@ -54,11 +66,11 @@ fn grow(r: &Rng, out: &mut Vec<Branch>, mut x: f64, mut y: f64, mut a: f64, len:
 }
 
 // the burn the current leaves on what it hit: a Lichtenberg fern
-fn fern(r: &Rng) -> Vec<Branch> {
+fn fern(r: &Rng, n: usize, reach: f64) -> Vec<Branch> {
     let mut out = Vec::new();
-    for i in 0..6 {
-        let a = (i as f64 / 6.0) * TAU + r.range(-0.35, 0.35);
-        let len = r.range(18.0, 32.0);
+    for i in 0..n {
+        let a = (i as f64 / n as f64) * TAU + r.range(-0.35, 0.35);
+        let len = r.range(18.0, 32.0) * reach;
         grow(r, &mut out, 0.0, 0.0, a, len, 1.0, 0.0, 0);
     }
     out
@@ -93,12 +105,13 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
     let r = Rng::new(o.num("seed"));
     let ps = Particles::new(ParticlesOpts { rng: Some(r.clone()), ..Default::default() });
     let lights = Lights::new();
-    let tree = fern(&r);
+    let tree = fern(&r, o.num("branches") as usize, o.num("burn"));
     let y0 = r.range(-14.0, 6.0);
-    let kinked = (0..16)
+    let speed = o.num("spark_speed");
+    let kinked = (0..o.num("sparks") as usize)
         .map(|_| {
             let a = r.range(-1.2, 1.2) + if r.chance(0.7) { 0.0 } else { PI };
-            let sp = r.range(130.0, 250.0);
+            let sp = r.range(130.0, 250.0) * speed;
             let life = r.range(0.2, 0.36);
             let next = r.range(0.02, 0.05);
             Kinked { x: 0.0, y: 0.0, vx: js::cos(a) * sp, vy: js::sin(a) * sp - 40.0, life, age: -SNAP, next, trail: Vec::new() }
@@ -108,7 +121,7 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
 }
 
 impl Sim for ZapHit {
-    fn update(&mut self, dt: f64, _o: &Opts) {
+    fn update(&mut self, dt: f64, o: &Opts) {
         self.t += dt;
         let (c, r, t) = (&self.c, &self.r, self.t);
         if !self.hit && t >= SNAP {
@@ -116,7 +129,7 @@ impl Sim for ZapHit {
             self.lights.add(0.0, 0.0, 60.0, c[4], 0.7, 0.3);
             self.lights.add(0.0, 0.0, 14.0, WHITE, 0.5, 0.07);
             let ash = hex("#6a6680");
-            for _ in 0..3 {
+            for _ in 0..o.num("smoke") as usize {
                 let x = r.range(-3.0, 5.0);
                 let y = r.range(-4.0, 2.0);
                 let vx = r.range(-5.0, 8.0);
@@ -196,14 +209,15 @@ impl Sim for ZapHit {
         }
         self.ps.draw(p, Some(Pass::Back));
     }
-    fn draw(&mut self, p: &mut Painter, _t: f64, _o: &Opts) {
+    fn draw(&mut self, p: &mut Painter, _t: f64, o: &Opts) {
         let (c, t, seed) = (&self.c, self.t, self.seed);
         let f = (t * 30.0 + 1e-4).floor();
         let odd = f % 2.0 != 0.0;
+        let (arc_len, knot, crackles, hit_glow) = (o.num("arc_len"), o.num("knot"), o.num("crackles"), o.num("glow"));
         // the arc snaps in from the left in two frames, holds and flickers, then lets go
         if t < 0.32 {
             let r = rng!(seed, 2, f);
-            let b = zigzag(&r, -66.0, self.y0, 0.0, 0.0, 0.22, 0.35, 1.0, 0.0);
+            let b = zigzag(&r, -arc_len, self.y0, 0.0, 0.0, 0.22, 0.35, 1.0, 0.0);
             let u = clamp01(t / SNAP);
             let k = if t < SNAP {
                 1.0
@@ -232,8 +246,8 @@ impl Sim for ZapHit {
         if (SNAP..0.45).contains(&t) {
             let a = (t - SNAP) / 0.4;
             let r = rng!(seed, 5, f);
-            let r0 = 8.0 * (1.0 - a * 0.6);
-            let m = js::round(11.0 * (1.0 - a * 0.5));
+            let r0 = knot * (1.0 - a * 0.6);
+            let m = js::round(crackles * (1.0 - a * 0.5));
             let mut i = 0.0;
             while i < m {
                 let ang = r.range(0.0, TAU);
@@ -246,7 +260,7 @@ impl Sim for ZapHit {
             }
             p.circle(0.0, 0.0, 3.0 * (1.0 - a) + 1.0, c[5], 1.0);
             p.circle(0.0, 0.0, 2.0 * (1.0 - a) + 0.5, WHITE, 1.0);
-            p.glow(0.0, 0.0, 20.0, c[4], 0.55 * (1.0 - a));
+            p.glow(0.0, 0.0, 20.0, c[4], hit_glow * (1.0 - a));
             if t < SNAP + 0.07 {
                 p.glow(0.0, 0.0, 9.0, WHITE, 0.4);
             }

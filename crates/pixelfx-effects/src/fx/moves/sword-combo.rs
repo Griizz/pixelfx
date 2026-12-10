@@ -19,7 +19,27 @@ pub static EFFECT: Effect = Effect {
         fps: 30.0,
         bg: "ground",
         actor: 2,
-        options: r##"{ "seed": 1 }"##,
+        options: r##"{
+            "slash_radius": 42,
+            "slash_palette": ["#212f6b", "#2c58aa", "#3a8bd8", "#62c8f4", "#b8c9e8", "#e8f1ff", "#ffffff"],
+            "double_radius": 62,
+            "double_palette": ["#2a0a22", "#5e1238", "#a01f4e", "#e0386a", "#ff86a6", "#ffd2dd", "#ffffff"],
+            "cleave_ring": 46,
+            "cleave_slam": 1,
+            "cleave_palette": ["#2a0c10", "#5c1414", "#a3241a", "#e0481c", "#ff8a2a", "#ffc23d", "#fff0a0", "#ffffff"],
+            "cleave_stone": "#4a3f69",
+            "seed": 1
+        }"##,
+        controls: &[
+            Control { key: "slash_radius", label: "First slash radius", group: "Slash", help: "How wide the curve of the first cut is, in pixels.", kind: ControlKind::Num { min: 30.0, max: 50.0, step: 1.0 } },
+            Control { key: "slash_palette", label: "First slash colours", group: "Slash", help: "Ramp for the first cut, dark to white.", kind: ControlKind::Palette },
+            Control { key: "double_radius", label: "Double cut radius", group: "Double cut", help: "How wide the curve of each crossing cut is, in pixels.", kind: ControlKind::Num { min: 44.0, max: 70.0, step: 1.0 } },
+            Control { key: "double_palette", label: "Double cut colours", group: "Double cut", help: "Ramp for the crossing cuts, dark to white.", kind: ControlKind::Palette },
+            Control { key: "cleave_ring", label: "Shock ring reach", group: "Cleave", help: "How far the shock runs out along the floor, in pixels.", kind: ControlKind::Num { min: 20.0, max: 60.0, step: 1.0 } },
+            Control { key: "cleave_slam", label: "Slam star size", group: "Cleave", help: "How large the white impact star on the floor is.", kind: ControlKind::Num { min: 0.5, max: 1.6, step: 0.05 } },
+            Control { key: "cleave_palette", label: "Cleave colours", group: "Cleave", help: "Ramp for the cleave's ember arc, dark to white-hot.", kind: ControlKind::Palette },
+            Control { key: "cleave_stone", label: "Debris colour", group: "Cleave", help: "Base colour of the dust and rubble.", kind: ControlKind::Color },
+        ],
         layers: &[Layer::Back, Layer::Base, Layer::Front, Layer::Light],
         ..Meta::DEFAULT
     },
@@ -61,11 +81,18 @@ pub fn act() -> Act {
 }
 
 pub fn create(o: &Opts) -> Box<dyn Sim> {
+    let get = |k: &str| o.get(k).expect("option").clone();
     chain(
         vec![
-            Cue::new(&slash::EFFECT).t(A),
-            Cue::new(&double::EFFECT).t(B).x(STEP),
-            Cue::new(&cleave::EFFECT).t(C).x(STEP * 2.0),
+            Cue::new(&slash::EFFECT).t(A).opt("radius", o.num("slash_radius")).opt("palette", get("slash_palette")),
+            Cue::new(&double::EFFECT).t(B).x(STEP).opt("radius", o.num("double_radius")).opt("palette", get("double_palette")),
+            Cue::new(&cleave::EFFECT)
+                .t(C)
+                .x(STEP * 2.0)
+                .opt("ring", o.num("cleave_ring"))
+                .opt("slam", o.num("cleave_slam"))
+                .opt("palette", get("cleave_palette"))
+                .opt("stone", get("cleave_stone")),
         ],
         o,
     )

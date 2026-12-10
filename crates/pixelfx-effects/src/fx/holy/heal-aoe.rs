@@ -14,8 +14,20 @@ pub static EFFECT: Effect = Effect {
         fps: 30.0,
         bg: "ground",
         // palette: GREEN
-        options: r##"{ "palette": ["#0e2a24", "#14472f", "#1d6e3a", "#2f9a45", "#5cc654", "#a0e46c", "#dcffb4", "#ffffff"], "reach": 104, "seed": 6 }"##,
+        options: r##"{ "palette": ["#0e2a24", "#14472f", "#1d6e3a", "#2f9a45", "#5cc654", "#a0e46c", "#dcffb4", "#ffffff"], "reach": 104, "roll": 1, "ring_width": 7, "ring_lights": 14, "floor_glow": 0.32, "plus": 26, "plus_size": 1, "rise": 1, "burst_stars": 16, "seed": 6 }"##,
         layers: &[Layer::Back, Layer::Base, Layer::Light],
+        controls: &[
+            Control { key: "reach", label: "Ring reach", group: "Ring", help: "How far the ring rolls out.", kind: ControlKind::Num { min: 40.0, max: 120.0, step: 1.0 } },
+            Control { key: "roll", label: "Roll time", group: "Ring", help: "Seconds the ring takes to roll out.", kind: ControlKind::Num { min: 0.6, max: 1.2, step: 0.05 } },
+            Control { key: "ring_width", label: "Ring width", group: "Ring", help: "Thickness of the rolling ring.", kind: ControlKind::Num { min: 2.0, max: 12.0, step: 0.5 } },
+            Control { key: "ring_lights", label: "Ring lights", group: "Ring", help: "Little lights riding round with the ring.", kind: ControlKind::Count { min: 0, max: 30 } },
+            Control { key: "floor_glow", label: "Floor glow", group: "Ring", help: "How brightly the floor glows where the ring has passed.", kind: ControlKind::Num { min: 0.0, max: 0.8, step: 0.02 } },
+            Control { key: "plus", label: "Plus signs", group: "Plus signs", help: "Plus signs that sprout and float up.", kind: ControlKind::Count { min: 0, max: 60 } },
+            Control { key: "plus_size", label: "Plus size", group: "Plus signs", help: "How big the plus signs are.", kind: ControlKind::Num { min: 0.5, max: 1.5, step: 0.05 } },
+            Control { key: "rise", label: "Rise height", group: "Plus signs", help: "How high the plus signs float.", kind: ControlKind::Num { min: 0.5, max: 1.5, step: 0.05 } },
+            Control { key: "burst_stars", label: "Seed stars", group: "Seed", help: "Stars thrown up as the seed lets go.", kind: ControlKind::Count { min: 0, max: 40 } },
+            Control { key: "palette", label: "Palette", group: "Colour", help: "Colours from dark to bright.", kind: ControlKind::Palette },
+        ],
         ..Meta::DEFAULT
     },
     create: Some(create),
@@ -24,7 +36,6 @@ pub static EFFECT: Effect = Effect {
 
 const SY: f64 = 0.2;
 const SEED: f64 = 0.3;
-const ROLL: f64 = 1.0;
 
 struct Site {
     x: f64,
@@ -52,26 +63,33 @@ struct HealAoe {
     riders: Vec<Rider>,
     t: f64,
     released: bool,
+    roll: f64,
+    ring_w: f64,
+    floor_glow: f64,
+    plus_size: f64,
+    burst: usize,
 }
 
-fn passed(d: f64, reach: f64) -> f64 {
-    SEED + ROLL * (1.0 - js::cbrt(1.0 - js::min(0.999, d / reach)))
+fn passed(d: f64, reach: f64, roll: f64) -> f64 {
+    SEED + roll * (1.0 - js::cbrt(1.0 - js::min(0.999, d / reach)))
 }
 
 pub fn create(o: &Opts) -> Box<dyn Sim> {
     let c = fit(&o.ramp("palette"), 8);
     let reach = o.num("reach");
+    let roll = o.num("roll");
+    let rise_k = o.num("rise");
     let r = Rng::new(o.num("seed"));
     let ps = Particles::new(ParticlesOpts { rng: Some(r.clone()), ground: Some(Box::new(|_| 0.0)), sparks: Some(vec![WHITE, c[6], c[5], c[4]]), ..Default::default() });
     let lights = Lights::new();
     // where plus signs sprout
-    let sites = (0..26)
+    let sites = (0..o.num("plus") as usize)
         .map(|i| {
             let a = r.range(0.0, TAU);
             let d = reach * r.range(0.04, 0.92).sqrt();
             let big = i % 5 < 2;
-            let t0 = passed(d, reach) + r.range(0.0, 0.06);
-            let rise = r.range(18.0, 34.0);
+            let t0 = passed(d, reach, roll) + r.range(0.0, 0.06);
+            let rise = r.range(18.0, 34.0) * rise_k;
             let life = r.range(0.9, 1.3);
             let sway = r.range(0.0, TAU);
             Site {
@@ -94,13 +112,14 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
         })
         .collect();
     // the rolling ring carries little lights round with it
-    let riders = (0..14)
+    let n_riders = o.num("ring_lights") as usize;
+    let riders = (0..n_riders)
         .map(|i| {
-            let a = (i as f64 / 14.0) * TAU + r.range(-0.2, 0.2);
+            let a = (i as f64 / n_riders as f64) * TAU + r.range(-0.2, 0.2);
             Rider { a, w: r.range(0.6, 1.1) * if i % 2 != 0 { 1.0 } else { -1.0 } }
         })
         .collect();
-    Box::new(HealAoe { c, reach, r, ps, lights, sites, riders, t: 0.0, released: false })
+    Box::new(HealAoe { c, reach, r, ps, lights, sites, riders, t: 0.0, released: false, roll, ring_w: o.num("ring_width"), floor_glow: o.num("floor_glow"), plus_size: o.num("plus_size"), burst: o.num("burst_stars") as usize })
 }
 
 impl HealAoe {
@@ -108,7 +127,7 @@ impl HealAoe {
         if tt < SEED {
             0.0
         } else {
-            self.reach * ease::out_cubic(seg(tt, SEED, SEED + ROLL))
+            self.reach * ease::out_cubic(seg(tt, SEED, SEED + self.roll))
         }
     }
 
@@ -124,13 +143,13 @@ impl HealAoe {
             if d > fr {
                 return 0;
             }
-            let age = t - passed(d, reach);
+            let age = t - passed(d, reach, self.roll);
             let k = js::exp(-age / 0.35) * smooth(fr, fr - 6.0, d) * (1.0 - smooth(1.4, 1.9, t));
             if k < 0.04 {
                 return 0;
             }
             out.l = c[4];
-            out.k = 0.32 * k;
+            out.k = self.floor_glow * k;
             0
         });
     }
@@ -140,7 +159,7 @@ impl HealAoe {
         if t < SEED {
             return;
         }
-        let u = seg(t, SEED, SEED + ROLL + 0.25);
+        let u = seg(t, SEED, SEED + self.roll + 0.25);
         let fr = self.front(t);
         let k = if u < 0.7 { 1.0 } else { (1.0 - u) / 0.3 };
         if k <= 0.0 {
@@ -148,7 +167,7 @@ impl HealAoe {
         }
         let keep_back = |g: f64| js::sin(g) < 0.0;
         let keep_front = |g: f64| js::sin(g) >= 0.0;
-        band(p, 0.0, 0.0, fr, SY, js::max(2.0, 7.0 * (1.0 - u * 0.7)), k, &c[2..], |g| if back { keep_back(g) } else { keep_front(g) }, t < SEED + 0.08);
+        band(p, 0.0, 0.0, fr, SY, js::max(2.0, self.ring_w * (1.0 - u * 0.7)), k, &c[2..], |g| if back { keep_back(g) } else { keep_front(g) }, t < SEED + 0.08);
         let keep: &dyn Fn(f64) -> bool = if back { &keep_back } else { &keep_front };
         oval(p, 0.0, 0.0, fr + 1.0, (fr + 1.0) * SY, |g: f64| if js::sin(g) > 0.3 { WHITE } else { c[6] }, k * if back { 0.7 } else { 1.0 }, Some(keep));
         // a crest of light blades flickers up along the front as it rolls
@@ -205,7 +224,7 @@ impl HealAoe {
             let y = s.z * SY - 2.0 - h;
             let pop = ease::out_back_s(clamp01(a / 0.12), 2.6);
             let end = s.life - 0.15;
-            let l = js::max(1.0, js::round(s.l * pop - if back { 1.0 } else { 0.0 }));
+            let l = js::max(1.0, js::round(s.l * pop * self.plus_size - if back { 1.0 } else { 0.0 }));
             if a < 0.04 {
                 sparkle(p, x, y, 3.0, WHITE, c[6], 0.5);
             } else if a < end {
@@ -272,7 +291,7 @@ impl Sim for HealAoe {
                 let size = r.range(0.6, 1.0);
                 self.ps.spawn(P::MOTE, x, y, vx, vy, life, col, size, 0.0, 0);
             }
-            for _ in 0..16 {
+            for _ in 0..self.burst {
                 let a = r.range(PI * 1.05, PI * 1.95);
                 let sp = r.range(40.0, 120.0);
                 let life = r.range(0.4, 0.8);

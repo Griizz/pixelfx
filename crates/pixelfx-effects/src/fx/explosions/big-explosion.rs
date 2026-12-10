@@ -23,7 +23,17 @@ pub static EFFECT: Effect = Effect {
         loop_: false,
         fps: 30.0,
         bg: "ground",
-        options: r##"{ "palette": ["#4a1712", "#c9281f", "#f2561d", "#ff8a2a", "#ffc23d", "#ffe26b", "#fff3a6", "#ffffff"], "stone": "#4a3f69", "seed": 11 }"##,
+        options: r##"{ "palette": ["#4a1712", "#c9281f", "#f2561d", "#ff8a2a", "#ffc23d", "#ffe26b", "#fff3a6", "#ffffff"], "stone": "#4a3f69", "blast": 1, "smoke": 1, "sparks": 1, "embers": 1, "rocks": 26, "brands": 14, "seed": 11 }"##,
+        controls: &[
+            Control { key: "blast", label: "Blast size", group: "Blast", help: "Radius and force of the main detonation.", kind: ControlKind::Num { min: 0.5, max: 1.25, step: 0.05 } },
+            Control { key: "smoke", label: "Smoke density", group: "Smoke", help: "How much smoke the mushroom cloud and column hold.", kind: ControlKind::Num { min: 0.3, max: 1.6, step: 0.1 } },
+            Control { key: "sparks", label: "Spark density", group: "Sparks", help: "How many sparks each detonation throws.", kind: ControlKind::Num { min: 0.0, max: 2.0, step: 0.1 } },
+            Control { key: "embers", label: "Ember density", group: "Sparks", help: "How many glowing embers drift out of the fire.", kind: ControlKind::Num { min: 0.0, max: 3.0, step: 0.1 } },
+            Control { key: "rocks", label: "Rock count", group: "Debris", help: "Heavy rocks thrown up by the blast.", kind: ControlKind::Count { min: 0, max: 50 } },
+            Control { key: "brands", label: "Burning brands", group: "Debris", help: "Flaming scraps that land and keep burning.", kind: ControlKind::Count { min: 0, max: 30 } },
+            Control { key: "palette", label: "Fire palette", group: "Colour", help: "Fire colours, dark to bright.", kind: ControlKind::Palette },
+            Control { key: "stone", label: "Rock colour", group: "Colour", help: "Colour of the rocks and dust.", kind: ControlKind::Color },
+        ],
         layers: &[Layer::Back, Layer::Base, Layer::Front, Layer::Light],
         ..Meta::DEFAULT
     },
@@ -79,6 +89,11 @@ struct Big {
     sm: Vec<u32>,
     st: Stone,
     warm: u32,
+    k_blast: f64,
+    k_sparks: f64,
+    k_embers: f64,
+    n_rocks: i64,
+    n_brands: i64,
     r: Rng,
     ps: Particles,
     blazes: Blazes,
@@ -99,6 +114,7 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
     let st = stone(o.color("stone"));
     let r = Rng::new(o.num("seed"));
     let warm = mix(f[3], f[6], 0.45);
+    let smoke = o.num("smoke");
     // the plume's smoke, lit on top to sooty underneath
     let sm = ramp(&["#83777f", "#6e6470", "#575060", "#3f3947", "#29242f"]);
     let ps = Particles::new(ParticlesOpts { rng: Some(r.clone()), ground: Some(Box::new(|_| 0.0)), sparks: Some(vec![f[6], f[5], f[3], f[2]]), ..Default::default() });
@@ -114,7 +130,7 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
             tube: [9.0, 21.0],
             ring: [2.0, 19.0],
             grow: 1.0,
-            n: 42.0,
+            n: 42.0 * smoke,
             size: [6.0, 11.0],
             swell: 0.9,
             spin: 2.6,
@@ -129,7 +145,7 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
             ..PlumeOpts::DEFAULT
         },
     );
-    let column = Column::new(r.clone(), ColumnOpts { w: 5.0, foot: 18.0, speed: 85.0, size: [7.0, 11.0], n: 28.0, sway: 2.5, ..ColumnOpts::DEFAULT });
+    let column = Column::new(r.clone(), ColumnOpts { w: 5.0, foot: 18.0, speed: 85.0, size: [7.0, 11.0], n: 28.0 * smoke, sway: 2.5, ..ColumnOpts::DEFAULT });
     Box::new(Big {
         f,
         fr,
@@ -137,6 +153,11 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
         sm,
         st,
         warm,
+        k_blast: o.num("blast"),
+        k_sparks: o.num("sparks"),
+        k_embers: o.num("embers"),
+        n_rocks: o.num("rocks") as i64,
+        n_brands: o.num("brands") as i64,
         r,
         ps,
         blazes,
@@ -159,7 +180,9 @@ impl Big {
     fn blast(&mut self, b: &BlastDef) {
         let (r, f, st) = (&self.r, &self.f, self.st);
         let ps = &mut self.ps;
-        let (x, y, rad, power, main) = (b.x, b.y, b.rad, b.power, b.main);
+        let (x, y, main) = (b.x, b.y, b.main);
+        let (rad, power) = if main { (b.rad * self.k_blast, b.power * self.k_blast) } else { (b.rad, b.power) };
+        let (k_sparks, k_embers, n_rocks, n_brands) = (self.k_sparks, self.k_embers, self.n_rocks, self.n_brands);
         // the later beats flash and ring in the air; the first is a dome on the floor (drawn from t)
         if !main {
             self.flashes.push(Flash { x, y, r: rad * 1.05, life: 0.06, max: 0.06 });
@@ -205,13 +228,13 @@ impl Big {
             let dl = r.range(0.12, 0.45);
             ps.spawn(P::SMOKE, x + js::cos(a) * d, y + js::sin(a) * d, js::cos(a) * sp, js::sin(a) * sp * 0.6 - 35.0, life, 0, sz, dl, PF::BIG);
         }
-        for _ in 0..js::round(80.0 * power) as i64 {
+        for _ in 0..js::round(80.0 * power * k_sparks) as i64 {
             let a = r.range(0.0, TAU);
             let sp = r.range(170.0, if main { 470.0 } else { 380.0 });
             let life = r.range(0.2, 0.65);
             ps.spawn(P::SPARK, x, y, js::cos(a) * sp, js::sin(a) * sp - 70.0, life, WHITE, 1.0, 0.0, 0);
         }
-        for _ in 0..js::round(30.0 * power) as i64 {
+        for _ in 0..js::round(30.0 * power * k_embers) as i64 {
             let a = r.range(0.0, TAU);
             let sp = r.range(30.0, 150.0);
             let life = r.range(1.4, 3.0);
@@ -221,7 +244,7 @@ impl Big {
             return;
         }
         // burning brands that land and keep the ground on fire
-        for _ in 0..14 {
+        for _ in 0..n_brands {
             let a = -PI / 2.0 + r.range(-1.3, 1.3);
             let sp = r.range(160.0, 340.0);
             let life = r.range(0.8, 1.5);
@@ -258,7 +281,7 @@ impl Big {
             let sz = if r.chance(0.45) { 2.0 } else { 1.0 };
             ps.spawn(P::GRIT, u * 0.25 * RAD, -1.0, js::cos(a) * sp, js::sin(a) * sp, life, col, sz, 0.0, 0);
         }
-        for i in 0..26 {
+        for i in 0..n_rocks {
             let big = i < 10;
             let hot = r.chance(0.45);
             let sx = r.sign();

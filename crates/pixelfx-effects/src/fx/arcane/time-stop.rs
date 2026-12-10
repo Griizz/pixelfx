@@ -5,7 +5,6 @@ use pixelfx::core::js;
 use pixelfx::core::*;
 
 const CY: f64 = -42.0;
-const RC: f64 = 26.0;
 const OPEN: f64 = 0.3;
 const FREEZE: f64 = 1.75;
 const CRACK: f64 = 2.2;
@@ -25,13 +24,35 @@ pub static EFFECT: Effect = Effect {
         fps: 30.0,
         bg: "ground",
         // palette: PAL.arcane
-        options: r##"{ "palette": ["#140a26", "#2b1252", "#481c88", "#6b2cc0", "#9a48ec", "#c684ff", "#ecc8ff", "#ffffff"], "seed": 14 }"##,
+        options: r##"{ "palette": ["#140a26", "#2b1252", "#481c88", "#6b2cc0", "#9a48ec", "#c684ff", "#ecc8ff", "#ffffff"], "size": 26, "motes": 14, "cracks": 7, "crack_length": 16, "shards": 64, "chunks": 10, "stars": 26, "sparks": 18, "vapour": 12, "seed": 14 }"##,
         layers: &[Layer::Back, Layer::Base, Layer::Front, Layer::Light],
+        layers_fn: Some(layers),
+        controls: &[
+            Control { key: "size", label: "Clock size", group: "Clock", help: "Radius of the clock face.", kind: ControlKind::Num { min: 14.0, max: 34.0, step: 1.0 } },
+            Control { key: "motes", label: "Orbiting motes", group: "Clock", help: "Motes circling the clock until time stops.", kind: ControlKind::Count { min: 0, max: 30 } },
+            Control { key: "cracks", label: "Cracks", group: "Cracks", help: "Cracks that walk out across the frozen face.", kind: ControlKind::Count { min: 1, max: 12 } },
+            Control { key: "crack_length", label: "Crack length", group: "Cracks", help: "How far each crack runs.", kind: ControlKind::Num { min: 8.0, max: 28.0, step: 1.0 } },
+            Control { key: "shards", label: "Shards", group: "Shatter", help: "Cold grey shards the face bursts into.", kind: ControlKind::Count { min: 0, max: 120 } },
+            Control { key: "chunks", label: "Chunks", group: "Shatter", help: "Heavier chunks that tumble down.", kind: ControlKind::Count { min: 0, max: 24 } },
+            Control { key: "stars", label: "Colour stars", group: "Shatter", help: "Stars and motes of colour flung back into the world.", kind: ControlKind::Count { min: 0, max: 60 } },
+            Control { key: "sparks", label: "Sparks", group: "Shatter", help: "Sparks flung out at the shatter.", kind: ControlKind::Count { min: 0, max: 40 } },
+            Control { key: "vapour", label: "Vapour", group: "Shatter", help: "Wisps of cold vapour that lift away.", kind: ControlKind::Count { min: 0, max: 30 } },
+            Control { key: "palette", label: "Palette", group: "Colour", help: "Colours from dark to bright.", kind: ControlKind::Palette },
+        ],
         ..Meta::DEFAULT
     },
     create: Some(create),
     ..Effect::EMPTY
 };
+
+// Back holds only the orbiting motes; with none it goes unused
+fn layers(o: &Opts) -> &'static [Layer] {
+    if o.num("motes") > 0.0 {
+        &[Layer::Back, Layer::Base, Layer::Front, Layer::Light]
+    } else {
+        &[Layer::Base, Layer::Front, Layer::Light]
+    }
+}
 
 // how far the hand has gone: a snap with a little overshoot at each tick
 fn hand(t: f64) -> f64 {
@@ -87,24 +108,30 @@ struct TimeStop {
     ticked: usize,
     shattered: bool,
     frozen: bool,
+    rc: f64,
+    shards: usize,
+    chunks: usize,
+    stars: usize,
+    sparks: usize,
+    vapour: usize,
 }
 
 // cracks: jagged walks out from a point on the face
 #[allow(clippy::too_many_arguments)]
-fn walk(r: &Rng, cracks: &mut Vec<Vec<[f64; 2]>>, mut x: f64, mut y: f64, mut a: f64, len: f64, depth: f64) {
+fn walk(r: &Rng, cracks: &mut Vec<Vec<[f64; 2]>>, mut x: f64, mut y: f64, mut a: f64, len: f64, depth: f64, rc: f64) {
     let mut pts = vec![[x, y]];
     let mut s = 0.0;
     while s < len {
         a += r.range(-0.55, 0.55);
         x += js::cos(a) * r.range(1.6, 2.6);
         y += js::sin(a) * r.range(1.6, 2.6);
-        if js::hypot(x, y) > RC - 0.5 {
+        if js::hypot(x, y) > rc - 0.5 {
             break;
         }
         pts.push([x, y]);
         if depth < 1.0 && pts.len() > 3 && r.chance(0.14) {
             let sg = r.sign();
-            walk(r, cracks, x, y, a + sg * r.range(0.6, 1.1), len / 2.0, depth + 1.0);
+            walk(r, cracks, x, y, a + sg * r.range(0.6, 1.1), len / 2.0, depth + 1.0, rc);
         }
         s += 1.0;
     }
@@ -114,6 +141,7 @@ fn walk(r: &Rng, cracks: &mut Vec<Vec<[f64; 2]>>, mut x: f64, mut y: f64, mut a:
 pub fn create(o: &Opts) -> Box<dyn Sim> {
     let c = fit(&o.ramp("palette"), 8);
     let r = Rng::new(o.num("seed"));
+    let rc = o.num("size");
     // the drained ramp: each step's own lightness, cold grey
     let g: Vec<u32> = c
         .iter()
@@ -129,10 +157,10 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
         ..Default::default()
     });
     let bits = Bits::new(BitsOpts { ground: Some(Box::new(|_| 0.0)) });
-    let motes = (0..14)
+    let motes = (0..o.num("motes") as usize)
         .map(|i| {
             let a = r.range(0.0, TAU);
-            let rr = RC + r.range(5.0, 14.0);
+            let rr = rc + r.range(5.0, 14.0);
             let w = r.range(1.4, 2.6) * (if i % 2 != 0 { 1.0 } else { -1.0 });
             let tilt = r.range(-0.5, 0.5);
             let col = r.pick(&[WHITE, c[6], c[5]]);
@@ -142,11 +170,34 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
     let ix = r.range(-6.0, 6.0);
     let iy = r.range(-6.0, 6.0);
     let mut cracks = Vec::new();
-    for i in 0..7 {
-        let a = (i as f64 / 7.0) * TAU + r.range(-0.3, 0.3);
-        walk(&r, &mut cracks, ix, iy, a, 16.0, 0.0);
+    let nc = o.num("cracks") as usize;
+    for i in 0..nc {
+        let a = (i as f64 / nc as f64) * TAU + r.range(-0.3, 0.3);
+        walk(&r, &mut cracks, ix, iy, a, o.num("crack_length"), 0.0, rc);
     }
-    Box::new(TimeStop { c, g, r, ps, bits, lights: Lights::new(), motes, ix, iy, cracks, t: 0.0, tc: 0.0, ticked: 0, shattered: false, frozen: false })
+    Box::new(TimeStop {
+        c,
+        g,
+        r,
+        ps,
+        bits,
+        lights: Lights::new(),
+        motes,
+        ix,
+        iy,
+        cracks,
+        t: 0.0,
+        tc: 0.0,
+        ticked: 0,
+        shattered: false,
+        frozen: false,
+        rc,
+        shards: o.num("shards") as usize,
+        chunks: o.num("chunks") as usize,
+        stars: o.num("stars") as usize,
+        sparks: o.num("sparks") as usize,
+        vapour: o.num("vapour") as usize,
+    })
 }
 
 impl TimeStop {
@@ -154,7 +205,7 @@ impl TimeStop {
     fn face(&self, p: &mut Painter, k: &[u32], s: f64, cracked: f64) {
         let t = self.t;
         let cy = CY;
-        let r = RC * s;
+        let r = self.rc * s;
         if r < 1.0 {
             return;
         }
@@ -234,18 +285,19 @@ impl Sim for TimeStop {
         let t = self.t;
         self.tc = clock_time(t);
         let (c, g, r) = (&self.c, &self.g, &self.r);
+        let (rc, shards, chunks, stars, sparks, vapour) = (self.rc, self.shards, self.chunks, self.stars, self.sparks, self.vapour);
         // each tick sends a ripple and a spark off the hand's tip
         while self.ticked < TICKS.len() && t >= TICKS[self.ticked] {
             self.ticked += 1;
             let a = hand(t + 0.1);
-            self.lights.add(js::cos(a) * (RC - 4.0), CY + js::sin(a) * (RC - 4.0), 22.0, c[6], 0.6, 0.12);
+            self.lights.add(js::cos(a) * (rc - 4.0), CY + js::sin(a) * (rc - 4.0), 22.0, c[6], 0.6, 0.12);
             for _ in 0..3 {
                 let vx = js::cos(a) * 30.0 + r.range(-15.0, 15.0);
                 let vy = js::sin(a) * 30.0 + r.range(-15.0, 15.0);
                 let life = r.range(0.2, 0.4);
                 let col = r.pick(&[WHITE, c[6]]);
                 let size = r.range(0.7, 1.3);
-                self.ps.spawn(P::STAR, js::cos(a) * (RC + 1.0), CY + js::sin(a) * (RC + 1.0), vx, vy, life, col, size, 0.0, 0);
+                self.ps.spawn(P::STAR, js::cos(a) * (rc + 1.0), CY + js::sin(a) * (rc + 1.0), vx, vy, life, col, size, 0.0, 0);
             }
         }
         if !self.frozen && t >= FREEZE {
@@ -257,9 +309,9 @@ impl Sim for TimeStop {
             self.lights.add(0.0, CY, 80.0, WHITE, 0.8, 0.16);
             self.lights.add(0.0, CY, 100.0, c[5], 0.6, 0.6);
             // the face bursts into shards and chunks, cold grey; colour sparks back into the world around them
-            for _ in 0..64 {
+            for _ in 0..shards {
                 let a = r.range(0.0, TAU);
-                let d = r.range(0.0, RC);
+                let d = r.range(0.0, rc);
                 let x = js::cos(a) * d;
                 let y = CY + js::sin(a) * d;
                 let sp = r.range(40.0, 140.0);
@@ -276,7 +328,7 @@ impl Sim for TimeStop {
                 let col = r.pick(&[g[7], g[6], g[6], g[5]]);
                 self.bits.add(Bit { kind: B::SHARD, x, y, vx, vy, g: 0.9, drag: 0.5, bounce: 0.25, life, a: an, va, s, c: col, ..Bit::default() });
             }
-            for _ in 0..10 {
+            for _ in 0..chunks {
                 let a = r.range(0.0, TAU);
                 let sp = r.range(40.0, 110.0);
                 let vy = js::sin(a) * sp * 0.6 - r.range(60.0, 130.0);
@@ -286,8 +338,8 @@ impl Sim for TimeStop {
                 let s = r.range(1.6, 3.0);
                 self.bits.add(Bit {
                     kind: B::CHUNK,
-                    x: js::cos(a) * RC * 0.6,
-                    y: CY + js::sin(a) * RC * 0.6,
+                    x: js::cos(a) * rc * 0.6,
+                    y: CY + js::sin(a) * rc * 0.6,
                     vx: js::cos(a) * sp,
                     vy,
                     g: 1.0,
@@ -301,7 +353,7 @@ impl Sim for TimeStop {
                     ..Bit::default()
                 });
             }
-            for i in 0..26 {
+            for i in 0..stars {
                 let a = r.range(0.0, TAU);
                 let sp = r.range(30.0, 110.0);
                 let life = r.range(0.4, 0.8);
@@ -309,16 +361,16 @@ impl Sim for TimeStop {
                 let size = r.range(0.8, 1.8);
                 self.ps.spawn(if i % 2 != 0 { P::STAR } else { P::MOTE }, 0.0, CY, js::cos(a) * sp, js::sin(a) * sp, life, col, size, 0.0, 0);
             }
-            for _ in 0..18 {
+            for _ in 0..sparks {
                 let a = r.range(0.0, TAU);
                 let sp = r.range(90.0, 200.0);
                 let life = r.range(0.2, 0.45);
                 self.ps.spawn(P::SPARK, 0.0, CY, js::cos(a) * sp, js::sin(a) * sp, life, WHITE, 1.0, 0.0, 0);
             }
             // the stopped time it held lifts away as a cold vapour
-            for _ in 0..12 {
+            for _ in 0..vapour {
                 let a = r.range(0.0, TAU);
-                let d = r.range(0.0, RC * 0.8);
+                let d = r.range(0.0, rc * 0.8);
                 let vx = js::cos(a) * r.range(10.0, 40.0);
                 let vy = js::sin(a) * r.range(10.0, 30.0) - r.range(5.0, 20.0);
                 let life = r.range(0.6, 1.0);
@@ -352,7 +404,7 @@ impl Sim for TimeStop {
     }
 
     fn draw(&mut self, p: &mut Painter, _t: f64, _o: &Opts) {
-        let (c, g, t) = (&self.c, &self.g, self.t);
+        let (c, g, t, rc) = (&self.c, &self.g, self.t, self.rc);
         let cold = t >= FREEZE;
         let s = if t < OPEN { ease::out_back_s(t / OPEN, 2.6) } else { 1.0 };
         if t < SHATTER {
@@ -361,8 +413,8 @@ impl Sim for TimeStop {
             let whites = vec![WHITE; g.len()];
             let k: &[u32] = if white { &whites } else if cold { g } else { c };
             self.face(p, k, s, clamp((t - CRACK) / 0.18, 0.0, 1.0));
-            p.glow(0.0, CY, RC * 1.9, if cold { g[5] } else { c[4] }, 0.32 * s);
-            p.glow_ring(0.0, CY, RC, 7.0, if cold { g[6] } else { c[5] }, 0.28 * s);
+            p.glow(0.0, CY, rc * 1.9, if cold { g[5] } else { c[4] }, 0.32 * s);
+            p.glow_ring(0.0, CY, rc, 7.0, if cold { g[6] } else { c[5] }, 0.28 * s);
             for m in &self.motes {
                 self.draw_mote(p, m, false);
             }
@@ -370,7 +422,7 @@ impl Sim for TimeStop {
         // springing open: a ring thrown out and a flare
         if t < 0.35 {
             let q = t / 0.35;
-            p.ring(0.0, CY, RC * (0.4 + 1.2 * ease::out_cubic(q)), js::max(1.0, 3.0 * (1.0 - q)), if q < 0.3 { WHITE } else { c[6] }, 1.2 - q);
+            p.ring(0.0, CY, rc * (0.4 + 1.2 * ease::out_cubic(q)), js::max(1.0, 3.0 * (1.0 - q)), if q < 0.3 { WHITE } else { c[6] }, 1.2 - q);
             if q < 0.5 {
                 flare(p, 0.0, CY, 26.0 * (1.0 - q * 2.0) + 2.0, 1.0 - q * 2.0, c);
             }
@@ -385,13 +437,13 @@ impl Sim for TimeStop {
                 if q >= 1.0 {
                     continue;
                 }
-                p.ring(0.0, CY, RC + 3.0 + 24.0 * ease::out_cubic(q), 1.0, if cold { g[5] } else { c[5] }, (if cold { 0.6 } else { 0.8 }) * js::pow(1.0 - q, 1.6));
+                p.ring(0.0, CY, rc + 3.0 + 24.0 * ease::out_cubic(q), 1.0, if cold { g[5] } else { c[5] }, (if cold { 0.6 } else { 0.8 }) * js::pow(1.0 - q, 1.6));
             }
         }
         if (SHATTER..SHATTER + 0.2).contains(&t) {
             let q = (t - SHATTER) / 0.2;
             flare(p, 0.0, CY, 34.0 * (1.0 - q) + 2.0, 1.0 - q, c);
-            p.ring(0.0, CY, RC + 30.0 * ease::out_cubic(q), js::max(1.0, 3.0 * (1.0 - q)), WHITE, 1.2 - q);
+            p.ring(0.0, CY, rc + 30.0 * ease::out_cubic(q), js::max(1.0, 3.0 * (1.0 - q)), WHITE, 1.2 - q);
         }
         self.bits.draw(p);
         self.ps.draw(p, None);

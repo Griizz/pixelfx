@@ -13,7 +13,21 @@ pub static EFFECT: Effect = Effect {
         desc: "A dark glass pane drops over the screen and bounces; cracks race out from an impact with a flash, then it bursts into tumbling glass shards with lit edges that fall away.",
         tags: ["shatter", "glass", "break", "shards", "wipe"],
         duration: D,
-        options: r##"{ "color": "#0b0a10", "seed": 2, "palette": ["#0c1430", "#162c5c", "#1f4f94", "#2f7fcc", "#58b4ec", "#9bdcff", "#d8f4ff", "#ffffff"] }"##,
+        options: r##"{ "color": "#0b0a10", "seed": 2, "palette": ["#0c1430", "#162c5c", "#1f4f94", "#2f7fcc", "#58b4ec", "#9bdcff", "#d8f4ff", "#ffffff"], "rays": 13, "coverage": 0.78, "rest": 0.3, "crack": 1, "wave": 520, "hit": 16, "burst": 46, "dust": 14, "gravity": 950, "flash": 1 }"##,
+        controls: &[
+            Control { key: "rays", label: "Crack rays", group: "Cracks", help: "How many cracks run out from the impact.", kind: ControlKind::Count { min: 6, max: 20 } },
+            Control { key: "coverage", label: "Crack rings", group: "Cracks", help: "How many ring cracks join the rays; low gives long wedges.", kind: ControlKind::Num { min: 0.4, max: 1.2, step: 0.02 } },
+            Control { key: "crack", label: "Crack speed", group: "Cracks", help: "Scales how fast the cracks race out.", kind: ControlKind::Num { min: 0.4, max: 2.5, step: 0.05 } },
+            Control { key: "rest", label: "Pane bounce", group: "Pane", help: "How much of its speed the pane keeps on each bounce.", kind: ControlKind::Num { min: 0.1, max: 0.6, step: 0.02 } },
+            Control { key: "wave", label: "Burst speed", group: "Burst", help: "How fast the break spreads out from the impact.", kind: ControlKind::Num { min: 200.0, max: 1200.0, step: 20.0 } },
+            Control { key: "gravity", label: "Shard gravity", group: "Burst", help: "How hard the shards fall away.", kind: ControlKind::Num { min: 300.0, max: 2000.0, step: 50.0 } },
+            Control { key: "hit", label: "Impact splinters", group: "Splinters", help: "Splinters thrown back at the first blow.", kind: ControlKind::Count { min: 0, max: 50 } },
+            Control { key: "burst", label: "Burst splinters", group: "Splinters", help: "Splinters thrown out when the pane bursts.", kind: ControlKind::Count { min: 0, max: 120 } },
+            Control { key: "dust", label: "Glass dust", group: "Splinters", help: "Puffs of glass dust at the burst.", kind: ControlKind::Count { min: 0, max: 40 } },
+            Control { key: "flash", label: "Flash strength", group: "Splinters", help: "Strength of the flashes at the blow and the burst.", kind: ControlKind::Num { min: 0.0, max: 2.0, step: 0.1 } },
+            Control { key: "color", label: "Glass colour", group: "Colour", help: "Colour of the dark glass pane.", kind: ControlKind::Color },
+            Control { key: "palette", label: "Ice palette", group: "Colour", help: "Edge and light colours, dark to bright.", kind: ControlKind::Palette },
+        ],
         layers: &[Layer::Base, Layer::Front, Layer::Light],
     },
     create: Some(create),
@@ -22,10 +36,8 @@ pub static EFFECT: Effect = Effect {
 
 const LAND: f64 = 0.55;
 const GP: f64 = (2.0 * H) / (LAND * LAND);
-const REST: f64 = 0.3;
 const CRACK: f64 = 1.32;
 const BREAK: f64 = 1.62;
-const WAVE: f64 = 520.0;
 const LX: f64 = -0.6; // light comes from the top left
 const LY: f64 = -0.8;
 const L3: [f64; 3] = [-0.42, -0.56, 0.71]; // and a little from the front, for the faces
@@ -37,14 +49,14 @@ struct Bounce {
 }
 
 // the pane's top edge over time: it falls from above the screen, lands, bounces twice and settles
-fn bounces() -> Vec<Bounce> {
+fn bounces(rest: f64) -> Vec<Bounce> {
     let mut out = Vec::new();
     let mut t0 = LAND;
-    let mut v = GP * LAND * REST;
+    let mut v = GP * LAND * rest;
     for _ in 0..3 {
         out.push(Bounce { t0, v, tt: (2.0 * v) / GP });
         t0 += (2.0 * v) / GP;
-        v *= REST;
+        v *= rest;
     }
     out
 }
@@ -98,16 +110,15 @@ struct Pattern {
     cells: Vec<Cell>,
 }
 
-const NR: usize = 13;
 const RING: [f64; 9] = [0.0, 9.0, 21.0, 37.0, 58.0, 86.0, 122.0, 168.0, 232.0];
 
 // the break: jagged rays out of the impact crossed by rings, every crack shared by the two cells it splits
-fn pattern(r: &Rng) -> Pattern {
+fn pattern(r: &Rng, nr: usize, cover: f64, cspeed: f64, wave: f64) -> Pattern {
     let ix = W * r.range(0.4, 0.6);
     let iy = H * r.range(0.36, 0.54);
-    let nrf = NR as f64;
-    let ang: Vec<f64> = (0..NR).map(|i| ((i as f64 + r.range(-0.3, 0.3)) / nrf) * TAU).collect();
-    let speed: Vec<f64> = ang.iter().map(|_| r.range(800.0, 1300.0)).collect();
+    let nrf = nr as f64;
+    let ang: Vec<f64> = (0..nr).map(|i| ((i as f64 + r.range(-0.3, 0.3)) / nrf) * TAU).collect();
+    let speed: Vec<f64> = ang.iter().map(|_| r.range(800.0, 1300.0) * cspeed).collect();
     let v: Vec<Vec<[f64; 2]>> = ang
         .iter()
         .map(|&a| {
@@ -141,10 +152,10 @@ fn pattern(r: &Rng) -> Pattern {
     };
     let rad: Vec<Vec<Vec<[f64; 2]>>> = v.iter().map(|vi| (0..vi.len() - 1).map(|j| jag(vi[j], vi[j + 1])).collect()).collect();
     let ring: Vec<Vec<Vec<[f64; 2]>>> =
-        (0..NR).map(|i| (0..RING.len()).map(|j| if j != 0 { jag(v[i][j], v[(i + 1) % NR][j]) } else { Vec::new() }).collect()).collect();
+        (0..nr).map(|i| (0..RING.len()).map(|j| if j != 0 { jag(v[i][j], v[(i + 1) % nr][j]) } else { Vec::new() }).collect()).collect();
     // real glass breaks into long wedges: rings near the impact are whole, further out they're broken arcs
-    let keep: Vec<Vec<bool>> = (0..NR)
-        .map(|_| (0..RING.len()).map(|j| j <= 2 || j == RING.len() - 1 || r.chance(0.78 - 0.07 * j as f64)).collect())
+    let keep: Vec<Vec<bool>> = (0..nr)
+        .map(|_| (0..RING.len()).map(|j| j <= 2 || j == RING.len() - 1 || r.chance(cover - 0.07 * j as f64)).collect())
         .collect();
     // when a crack gets to each pixel: rays race out at their own speed, rings snap across once both rays pass
     let mut cracks: Vec<Crack> = Vec::new();
@@ -170,12 +181,12 @@ fn pattern(r: &Rng) -> Pattern {
             trace(&mut cracks, e, &|x: f64, y: f64| reach(i, x, y));
         }
     }
-    for i in 0..NR {
+    for i in 0..nr {
         for j in 1..RING.len() - 1 {
             if !keep[i][j] {
                 continue;
             }
-            let i2 = (i + 1) % NR;
+            let i2 = (i + 1) % nr;
             let e = &ring[i][j];
             let start = js::max(reach(i, v[i][j][0], v[i][j][1]), reach(i2, v[i2][j][0], v[i2][j][1])) + r.range(0.02, 0.07);
             let [ax, ay] = e[0];
@@ -184,7 +195,7 @@ fn pattern(r: &Rng) -> Pattern {
     }
     cracks.sort_by(|a, b| (a.t0 - b.t0).partial_cmp(&0.0).unwrap());
     let mut cells = Vec::new();
-    for i in 0..NR {
+    for i in 0..nr {
         let mut j = 0;
         while j < RING.len() - 1 {
             // a wedge from ring j out to the next ring crack that's there
@@ -192,7 +203,7 @@ fn pattern(r: &Rng) -> Pattern {
             while !keep[i][jb + 1] {
                 jb += 1;
             }
-            let i2 = (i + 1) % NR;
+            let i2 = (i + 1) % nr;
             let side = |rr: usize| -> Vec<[f64; 2]> {
                 let mut out = Vec::new();
                 for (k, e) in rad[rr][j..jb + 1].iter().enumerate() {
@@ -230,7 +241,7 @@ fn pattern(r: &Rng) -> Pattern {
                 let d = js::hypot(cx - ix, cy - iy);
                 let lp = pts.iter().map(|&[x, y]| [x - cx, y - cy]).collect();
                 let rr = js::hypot(x1 - x0, y1 - y0) / 2.0;
-                let tb = BREAK + d / WAVE + r.range(0.0, 0.04);
+                let tb = BREAK + d / wave + r.range(0.0, 0.04);
                 cells.push(Cell { pts, lp, cx, cy, d, r: rr, tb, ..Cell::default() });
             }
             j = jb + 1;
@@ -259,14 +270,14 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
     let c = fit(&o.ramp("palette"), 8);
     let ink = o.color("color");
     let r = Rng::new(o.num("seed"));
-    let pat = pattern(&r);
+    let pat = pattern(&r, o.num("rays") as usize, o.num("coverage"), o.num("crack"), o.num("wave"));
     let ps = Particles::new(ParticlesOpts { rng: Some(r.clone()), sparks: Some(vec![c[7], c[6], c[5], c[4]]), haze: Some(c[5]), ..Default::default() });
     Box::new(ShatterWipe {
         c,
         ink,
         r,
         pat,
-        bounces: bounces(),
+        bounces: bounces(o.num("rest")),
         ps,
         bits: Bits::new(BitsOpts::default()),
         lights: Lights::new(),
@@ -317,7 +328,9 @@ impl Spawn<'_> {
 }
 
 impl Sim for ShatterWipe {
-    fn update(&mut self, dt: f64, _o: &Opts) {
+    fn update(&mut self, dt: f64, o: &Opts) {
+        let (n_hit, n_burst, n_dust) = (o.num("hit") as usize, o.num("burst") as usize, o.num("dust") as usize);
+        let (grav, fk) = (o.num("gravity"), o.num("flash"));
         self.t += dt;
         let t = self.t;
         let Self { c, r, pat, bounces, ps, bits, lights, end, .. } = self;
@@ -351,9 +364,9 @@ impl Sim for ShatterWipe {
         if !self.struck && t >= CRACK {
             // the blow: a white flash at the point of impact, a puff of splinters back off the glass
             self.struck = true;
-            lights.add(ix, iy, 90.0, c[5], 0.8, 0.35);
-            lights.add(ix, iy, 34.0, WHITE, 0.9, 0.1);
-            sp.splinters(bits, ix, iy, 16, 0.0, -1.0, PI, 60.0, 240.0);
+            lights.add(ix, iy, 90.0, c[5], 0.8 * fk, 0.35);
+            lights.add(ix, iy, 34.0, WHITE, 0.9 * fk, 0.1);
+            sp.splinters(bits, ix, iy, n_hit, 0.0, -1.0, PI, 60.0, 240.0);
             for _ in 0..5 {
                 let vx = r.range(-40.0, 40.0);
                 let vy = r.range(-40.0, 30.0);
@@ -373,10 +386,10 @@ impl Sim for ShatterWipe {
         if !self.burst && t >= BREAK {
             // the burst: a cold flash, a spray of splinters and a breath of glass dust out of the impact
             self.burst = true;
-            lights.add(ix, iy, 170.0, c[4], 0.55, 0.5);
-            lights.add(ix, iy, 60.0, WHITE, 0.8, 0.14);
-            sp.splinters(bits, ix, iy, 46, 0.0, -1.0, PI, 90.0, 340.0);
-            for _ in 0..14 {
+            lights.add(ix, iy, 170.0, c[4], 0.55 * fk, 0.5);
+            lights.add(ix, iy, 60.0, WHITE, 0.8 * fk, 0.14);
+            sp.splinters(bits, ix, iy, n_burst, 0.0, -1.0, PI, 90.0, 340.0);
+            for _ in 0..n_dust {
                 let a = r.range(0.0, TAU);
                 let s = r.range(30.0, 110.0);
                 let life = r.range(0.45, 0.8);
@@ -415,7 +428,7 @@ impl Sim for ShatterWipe {
             if !s.broke || s.gone {
                 continue;
             }
-            s.vy += 950.0 * s.g * dt;
+            s.vy += grav * s.g * dt;
             s.vx -= s.vx * 0.3 * dt;
             s.cx += s.vx * dt;
             s.cy += s.vy * dt;

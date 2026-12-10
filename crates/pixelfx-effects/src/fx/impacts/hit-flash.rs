@@ -13,7 +13,13 @@ pub static EFFECT: Effect = Effect {
         fps: 30.0,
         bg: "ground",
         actor: 2,
-        options: r##"{ "palette": ["#14040a", "#3a0a14", "#6a101c", "#a01824", "#d42a30", "#ff5a50", "#ff9a8a"], "lines": 7, "side": 1, "seed": 17 }"##,
+        options: r##"{ "palette": ["#14040a", "#3a0a14", "#6a101c", "#a01824", "#d42a30", "#ff5a50", "#ff9a8a"], "lines": 7, "side": 1, "rays": 8, "seed": 17 }"##,
+        controls: &[
+            Control { key: "lines", label: "Hit lines", group: "Blow", help: "Comic lines jabbing in at the body.", kind: ControlKind::Count { min: 0, max: 14 } },
+            Control { key: "rays", label: "Burst rays", group: "Blow", help: "Rays of the small hot burst where the blow lands.", kind: ControlKind::Count { min: 2, max: 16 } },
+            Control { key: "side", label: "Blow side", group: "Blow", help: "Which side the blow lands on: 1 front, -1 back.", kind: ControlKind::Num { min: -1.0, max: 1.0, step: 1.0 } },
+            Control { key: "palette", label: "Flush palette", group: "Colour", help: "Colours the character flushes through, dark to bright.", kind: ControlKind::Palette },
+        ],
         ..Meta::DEFAULT
     },
     create: Some(create),
@@ -122,7 +128,7 @@ impl Sim for HitFlash {
         self.t += dt;
         self.lights.update(dt);
     }
-    fn draw(&mut self, p: &mut Painter, _t: f64, _o: &Opts) {
+    fn draw(&mut self, p: &mut Painter, _t: f64, o: &Opts) {
         let (c, m, ax, ay, t) = (&self.c, &*self.m, self.ax, self.ay, self.t);
         let (cx, cy, hx, hy) = (self.cx, self.cy, self.hx, self.hy);
         let b = self.beat();
@@ -149,8 +155,9 @@ impl Sim for HitFlash {
         if t < 0.07 {
             let big = if t < 0.035 { 1.0 } else { 1.3 };
             let k = if t < 0.035 { 0.0 } else { 1.0 };
-            for i in 0..8 {
-                let a = (i as f64 / 8.0) * TAU + 0.2;
+            let n_rays = o.num("rays") as usize;
+            for i in 0..n_rays {
+                let a = (i as f64 / n_rays as f64) * TAU + 0.2;
                 let l = (if i % 2 == 1 { 4.0 } else { 9.0 }) * big;
                 p.line(
                     hx + js::cos(a) * l * 0.45 * k,

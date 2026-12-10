@@ -22,8 +22,24 @@ pub static EFFECT: Effect = Effect {
         options: r##"{
             "palette": ["#4a1712", "#8a1f17", "#c9281f", "#f2561d", "#ff8a2a", "#ffc23d", "#ffe26b", "#fff3a6", "#ffffff"],
             "reach": 92,
+            "spacing": 8.5,
+            "flame": 1,
+            "burn": 1,
+            "puffs": 1,
+            "sparks": 40,
+            "glow": 1,
             "seed": 6
         }"##,
+        controls: &[
+            Control { key: "reach", label: "Ring radius", group: "Ring", help: "How far the flames race out.", kind: ControlKind::Num { min: 40.0, max: 104.0, step: 2.0 } },
+            Control { key: "spacing", label: "Flame spacing", group: "Ring", help: "Gap between neighbouring flames; smaller is denser.", kind: ControlKind::Num { min: 5.0, max: 14.0, step: 0.5 } },
+            Control { key: "flame", label: "Flame height", group: "Flames", help: "How tall each flame stands.", kind: ControlKind::Num { min: 0.5, max: 1.6, step: 0.05 } },
+            Control { key: "burn", label: "Burn time", group: "Flames", help: "How long the flames keep burning behind the front.", kind: ControlKind::Num { min: 0.4, max: 1.5, step: 0.05 } },
+            Control { key: "puffs", label: "Flame puffs", group: "Flames", help: "Puffs of fire shed off the burning ring.", kind: ControlKind::Num { min: 0.0, max: 2.0, step: 0.1 } },
+            Control { key: "sparks", label: "Flash sparks", group: "Sparks", help: "Sparks thrown up by the flash at the feet.", kind: ControlKind::Count { min: 0, max: 100 } },
+            Control { key: "glow", label: "Glow strength", group: "Light", help: "Strength of the firelight on the floor.", kind: ControlKind::Num { min: 0.0, max: 2.5, step: 0.1 } },
+            Control { key: "palette", label: "Fire palette", group: "Colour", help: "Fire colours, dark to bright.", kind: ControlKind::Palette },
+        ],
         layers: &[Layer::Back, Layer::Base, Layer::Front, Layer::Light],
         ..Meta::DEFAULT
     },
@@ -94,7 +110,7 @@ struct FireRing {
 pub fn create(o: &Opts) -> Box<dyn Sim> {
     let f = fit(&o.ramp("palette"), 9);
     let h = hot_first(&f);
-    let reach = o.num("reach");
+    let (reach, spacing, flame, burn) = (o.num("reach"), o.num("spacing"), o.num("flame"), o.num("burn"));
     let r = Rng::new(o.num("seed"));
     let s = o.num("seed") * 7.0;
     let ps = Particles::new(ParticlesOpts { rng: Some(r.clone()), ground: Some(Box::new(|_| 0.0)), sparks: Some(vec![h[1], h[2], h[4], h[5]]), ..Default::default() });
@@ -106,15 +122,15 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
     let mut rad = 10.0;
     while rad <= reach {
         let per = TAU * ((rad * rad + js::pow(rad * SY, 2.0)) / 2.0).sqrt();
-        let n = js::max(5.0, js::round(per / 8.5));
+        let n = js::max(5.0, js::round(per / spacing));
         let mut k = 0.0;
         while k < n {
             let a = ((k + rg.range(0.15, 0.85)) / n) * TAU;
             let rr = rad + rg.range(-3.0, 3.0);
             let q = js::min(1.0, rr / reach);
             let t0 = fr.reached_at(rr) + rg.range(0.0, 0.04);
-            let life = (0.3 + 1.0 * q * q) * rg.range(0.85, 1.2);
-            let hh = rg.range(9.0, 15.0) * (0.6 + 0.55 * q);
+            let life = (0.3 + 1.0 * q * q) * burn * rg.range(0.85, 1.2);
+            let hh = rg.range(9.0, 15.0) * flame * (0.6 + 0.55 * q);
             let w = rg.range(1.8, 2.7) * (0.75 + 0.3 * q);
             let nn = rg.int(0.0, 1e5);
             sites.push(Site { x: js::cos(a) * rr, y: js::sin(a) * rr * SY, back: js::sin(a) < 0.0, t0, life, h: hh, w, n: nn });
@@ -219,7 +235,8 @@ impl FireRing {
 }
 
 impl Sim for FireRing {
-    fn update(&mut self, dt: f64, _o: &Opts) {
+    fn update(&mut self, dt: f64, o: &Opts) {
+        let (puffs, sparks) = (o.num("puffs"), o.num("sparks") as i64);
         self.t += dt;
         let (r, h, t) = (&self.r, &self.h, self.t);
         // the charge: streaks of fire spiral in to the feet, heat building there
@@ -247,7 +264,7 @@ impl Sim for FireRing {
             self.burst = true;
             self.lights.add(0.0, -18.0, 64.0, self.warm, 0.85, 0.5);
             self.lights.add(0.0, -6.0, 30.0, WHITE, 0.8, 0.08);
-            for _ in 0..40 {
+            for _ in 0..sparks {
                 let a = r.range(0.0, TAU);
                 let sp = r.range(80.0, 220.0);
                 let vy = js::sin(a) * sp * 0.4 - r.range(40.0, 120.0);
@@ -258,7 +275,7 @@ impl Sim for FireRing {
         // fire shed off the burning ring: puffs that rise and some cool into smoke, and embers
         if t > CHARGE && t < CHARGE + SPREAD + 1.2 {
             for _ in 0..3 {
-                if !r.chance(0.75 * dt * 60.0) {
+                if !r.chance(0.75 * puffs * dt * 60.0) {
                     continue;
                 }
                 let s = &self.sites[r.pick_index(self.sites.len())];
@@ -288,7 +305,8 @@ impl Sim for FireRing {
     fn has_draw_back(&self) -> bool {
         true
     }
-    fn draw_back(&mut self, p: &mut Painter, _t: f64, _o: &Opts) {
+    fn draw_back(&mut self, p: &mut Painter, _t: f64, o: &Opts) {
+        let gl = o.num("glow");
         self.scorch(p);
         self.ring(p, true);
         self.flames(p, true);
@@ -300,18 +318,19 @@ impl Sim for FireRing {
         if k > 0.0 {
             for i in 0..16 {
                 let g = (i as f64 / 16.0) * TAU;
-                p.glow(js::cos(g) * fr, js::sin(g) * fr * SY - 3.0, 16.0, self.glow, 0.2 * k);
+                p.glow(js::cos(g) * fr, js::sin(g) * fr * SY - 3.0, 16.0, self.glow, 0.2 * gl * k);
             }
         }
     }
-    fn draw(&mut self, p: &mut Painter, _t: f64, _o: &Opts) {
+    fn draw(&mut self, p: &mut Painter, _t: f64, o: &Opts) {
+        let gl = o.num("glow");
         self.ring(p, false);
         self.flames(p, false);
         sim_draw(p, &mut self.ps, &self.h, Some(Pass::Front));
         let (t, h, glow) = (self.t, &self.h, self.glow);
         // the charge glowing at the feet, then the white flash as it goes
         if t < CHARGE {
-            p.glow(0.0, -3.0, 8.0 + 22.0 * (t / CHARGE), glow, 0.6 * (t / CHARGE));
+            p.glow(0.0, -3.0, 8.0 + 22.0 * (t / CHARGE), glow, 0.6 * gl * (t / CHARGE));
         }
         if (CHARGE..CHARGE + 0.1).contains(&t) {
             let k = 1.0 - (t - CHARGE) / 0.1;
@@ -320,7 +339,7 @@ impl Sim for FireRing {
         }
         let k = smooth(CHARGE - 0.05, CHARGE, t) * (1.0 - smooth(CHARGE + SPREAD * 0.5, CHARGE + SPREAD + 1.2, t));
         if k > 0.0 {
-            p.glow(0.0, -6.0, 92.0, glow, 0.3 * k);
+            p.glow(0.0, -6.0, 92.0, glow, 0.3 * gl * k);
         }
         self.lights.draw(p);
     }

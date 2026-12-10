@@ -1,3 +1,4 @@
+use pixelfx::core::fx::Step;
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -15,7 +16,34 @@ pub static EFFECT: Effect = Effect {
         fps: 30.0,
         bg: "ground",
         actor: 2,
-        options: r##"{ "palette": ["#14101f", "#3b1f5c", "#ff2e63", "#ff7aa8", "#2ef2ff", "#b4fbff", "#ffffff"], "seed": 7 }"##,
+        options: r##"{
+            "palette": ["#14101f", "#3b1f5c", "#ff2e63", "#ff7aa8", "#2ef2ff", "#b4fbff", "#ffffff"],
+            "intensity": 1,
+            "split": 3,
+            "tears": 4,
+            "shift": 16,
+            "slips": 0.07,
+            "interlace": 0.3,
+            "roll": 0.15,
+            "scan": 2,
+            "junk": 5,
+            "dead": 10,
+            "seed": 7
+        }"##,
+        steps: &[("intensity", Step::Num(0.05)), ("slips", Step::Num(0.01)), ("interlace", Step::Num(0.05)), ("roll", Step::Num(0.05))],
+        controls: &[
+            Control { key: "intensity", label: "Burst strength", group: "Bursts", help: "Scales how hard every burst corrupts the signal.", kind: ControlKind::Num { min: 0.2, max: 2.0, step: 0.05 } },
+            Control { key: "split", label: "Colour split", group: "Split", help: "How far the red and cyan ghosts pull apart.", kind: ControlKind::Count { min: 0, max: 8 } },
+            Control { key: "tears", label: "Torn slices", group: "Tears", help: "How many slices tear sideways in a burst.", kind: ControlKind::Count { min: 0, max: 10 } },
+            Control { key: "shift", label: "Tear distance", group: "Tears", help: "How far torn slices slide sideways.", kind: ControlKind::Count { min: 2, max: 40 } },
+            Control { key: "slips", label: "Calm slips", group: "Tears", help: "Chance that a lone row slips while the signal is calm.", kind: ControlKind::Num { min: 0.0, max: 0.3, step: 0.01 } },
+            Control { key: "interlace", label: "Interlace", group: "Signal", help: "Chance that a burst drops every other row.", kind: ControlKind::Num { min: 0.0, max: 1.0, step: 0.05 } },
+            Control { key: "roll", label: "Vertical roll", group: "Signal", help: "Chance that a burst rolls the picture upward.", kind: ControlKind::Num { min: 0.0, max: 1.0, step: 0.05 } },
+            Control { key: "scan", label: "Scan bars", group: "Signal", help: "Faint bars rolling down the body each loop.", kind: ControlKind::Count { min: 1, max: 6 } },
+            Control { key: "junk", label: "Junk blocks", group: "Debris", help: "Blocks of junk pixels round the body in a burst.", kind: ControlKind::Count { min: 0, max: 14 } },
+            Control { key: "dead", label: "Dead pixels", group: "Debris", help: "Dead pixels thrown off by each burst.", kind: ControlKind::Count { min: 0, max: 30 } },
+            Control { key: "palette", label: "Colours", group: "Colour", help: "Ramp with the red and cyan ghosts and the cold light.", kind: ControlKind::Palette },
+        ],
         ..Meta::DEFAULT
     },
     draw: Some(draw),
@@ -66,26 +94,28 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
     let (red, cyan) = (c[2], c[4]);
     let f = (t * FPS + 1e-6).floor() % nf;
     let burst = BURSTS.iter().find(|b| f >= b[0] && f <= b[1]);
-    let k = burst.map_or(0.0, |b| b[2]);
+    let intensity = o.num("intensity");
+    let k = burst.map_or(0.0, |b| b[2]) * intensity;
+    let (split_w, tear_n, shift, junk_n, dead_n) = (o.num("split"), o.num("tears"), o.num("shift"), o.num("junk"), o.num("dead"));
     let (aw, ah) = (a.mask.w, a.mask.h);
     let data = &a.mask.data;
     let pixels = a.pixels.as_deref().expect("glitch needs actor pixels");
     // what this frame's corruption is
-    let split = if burst.is_some() { js::round(1.0 + rand!(s, f, 1) * 3.0 * k) * (if rand!(s, f, 2) < 0.5 { -1.0 } else { 1.0 }) } else { 0.0 };
+    let split = if burst.is_some() { js::round(1.0 + rand!(s, f, 1) * split_w * k) * (if rand!(s, f, 2) < 0.5 { -1.0 } else { 1.0 }) } else { 0.0 };
     let mut tears: Vec<[f64; 4]> = Vec::new();
     if burst.is_some() {
         let mut i = 0.0;
-        while i < 1.0 + (rand!(s, f, 3) * 4.0 * k).floor() {
-            tears.push([a.y + (rand!(s, f, 4, i) * a.h).floor(), 1.0 + (rand!(s, f, 5, i) * 5.0).floor(), js::round((rand!(s, f, 6, i) - 0.5) * 16.0 * k), rand!(s, f, 7, i)]);
+        while i < 1.0 + (rand!(s, f, 3) * tear_n * k).floor() {
+            tears.push([a.y + (rand!(s, f, 4, i) * a.h).floor(), 1.0 + (rand!(s, f, 5, i) * 5.0).floor(), js::round((rand!(s, f, 6, i) - 0.5) * shift * k), rand!(s, f, 7, i)]);
             i += 1.0;
         }
     }
     // a lone row slips now and then even when it's calm
-    if burst.is_none() && rand!(s, f, 8) < 0.07 {
+    if burst.is_none() && rand!(s, f, 8) < o.num("slips") {
         tears.push([a.y + (rand!(s, f, 9) * a.h).floor(), 1.0, if rand!(s, f, 10) < 0.5 { -2.0 } else { 2.0 }, 1.0]);
     }
-    let interlace = burst.is_some() && rand!(s, f, 11) < 0.3;
-    let roll = if burst.is_some() && rand!(s, f, 12) < 0.15 { -2.0 - (rand!(s, f, 13) * 2.0).floor() } else { 0.0 };
+    let interlace = burst.is_some() && rand!(s, f, 11) < o.num("interlace");
+    let roll = if burst.is_some() && rand!(s, f, 12) < o.num("roll") { -2.0 - (rand!(s, f, 13) * 2.0).floor() } else { 0.0 };
     let poster = burst.is_some() && rand!(s, f, 14) < 0.15 * k;
     let tear_at = |y: f64| -> Option<(f64, f64)> {
         for tr in &tears {
@@ -96,7 +126,7 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
         None
     };
     // the calm signal: a faint bar rolling down the body
-    let bar = a.y + ((t / D) * 2.0 * (a.h + 12.0)) % (a.h + 12.0) - 6.0;
+    let bar = a.y + ((t / D) * o.num("scan") * (a.h + 12.0)) % (a.h + 12.0) - 6.0;
 
     // the split: the red and cyan ghosts first, offset either side
     if split != 0.0 {
@@ -178,7 +208,7 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
     // junk blocks round the body
     if burst.is_some() {
         let mut i = 0.0;
-        while i < 2.0 + (rand!(s, f, 20) * 5.0 * k).floor() {
+        while i < 2.0 + (rand!(s, f, 20) * junk_n * k).floor() {
             let w = 2.0 + (rand!(s, f, 21, i) * 9.0).floor();
             let h = 1.0 + (rand!(s, f, 22, i) * 3.0).floor();
             let x = a.x - 6.0 + (rand!(s, f, 23, i) * (a.w + 12.0)).floor();
@@ -207,7 +237,7 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
             continue;
         }
         let mut i = 0.0;
-        while i < 10.0 * kk {
+        while i < dead_n * kk * intensity {
             let life = 4.0 + (rand!(s, ba, i) * 6.0).floor();
             let at = (rand!(s, ba, i, 1) * (bb - ba + 1.0)).floor();
             let q = age - at;

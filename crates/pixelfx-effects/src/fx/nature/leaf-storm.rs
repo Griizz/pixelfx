@@ -22,9 +22,23 @@ pub static EFFECT: Effect = Effect {
         options: r##"{
             "palette": ["#1a2420", "#2e4038", "#4a6656", "#7a9a84", "#b4d0b8", "#eef8e8"],
             "leaves": ["#123818", "#2f7a2a", "#6cb83a", "#c8f070", "#4a2a08", "#a8701c", "#e8b42e", "#fff09a", "#3a1010", "#9a2e1c", "#e0642a", "#ffb070"],
+            "height": 64,
+            "radius": 15,
+            "leaves_n": 28,
+            "wind_bands": 16,
+            "litter": 14,
             "seed": 5
         }"##,
         layers: &[Layer::Back, Layer::Base, Layer::Light],
+        controls: &[
+            Control { key: "height", label: "Storm height", group: "Spiral", help: "How high the spiral climbs.", kind: ControlKind::Num { min: 36.0, max: 72.0, step: 1.0 } },
+            Control { key: "radius", label: "Spiral radius", group: "Spiral", help: "How wide the spiral is round the character.", kind: ControlKind::Num { min: 8.0, max: 20.0, step: 1.0 } },
+            Control { key: "leaves_n", label: "Leaves", group: "Leaves", help: "Leaves riding the spiral.", kind: ControlKind::Count { min: 0, max: 60 } },
+            Control { key: "leaves", label: "Leaf colours", group: "Leaves", help: "Three ramps: green, autumn gold and red, four colours each.", kind: ControlKind::Palette },
+            Control { key: "wind_bands", label: "Wind bands", group: "Wind", help: "Bright streaks of wind winding round the spiral.", kind: ControlKind::Count { min: 0, max: 32 } },
+            Control { key: "palette", label: "Wind colours", group: "Wind", help: "Ramp of the wind and litter.", kind: ControlKind::Palette },
+            Control { key: "litter", label: "Floor litter", group: "Litter", help: "Litter and dust swirling at the feet.", kind: ControlKind::Count { min: 0, max: 30 } },
+        ],
         ..Meta::DEFAULT
     },
     draw: Some(draw),
@@ -48,14 +62,23 @@ pub fn act() -> Act {
 }
 
 const SY: f64 = 0.3;
-const TOP: f64 = 64.0;
-fn ring_r(y: f64) -> f64 {
-    15.0 + 9.0 * clamp01(-y / TOP)
+struct Storm {
+    top: f64,
+    rad: f64,
+    leaves: usize,
+    wind: usize,
+    litter: usize,
+}
+fn storm(o: &Opts) -> Storm {
+    Storm { top: o.num("height"), rad: o.num("radius"), leaves: o.num("leaves_n") as usize, wind: o.num("wind_bands") as usize, litter: o.num("litter") as usize }
+}
+fn ring_r(y: f64, s: &Storm) -> f64 {
+    s.rad + 9.0 * clamp01(-y / s.top)
 }
 
 // leaves riding the spiral: up from the floor, round two turns or so, flung out off the top
-fn leaves(p: &mut Painter, l: &[u32], t: f64, seed: f64, back: bool) {
-    cycle(t, D, 28, seed, |g: &Rng| g.range(1.5, 2.3), |age, life, r, _| {
+fn leaves(p: &mut Painter, l: &[u32], t: f64, seed: f64, back: bool, st: &Storm) {
+    cycle(t, D, st.leaves, seed, |g: &Rng| g.range(1.5, 2.3), |age, life, r, _| {
         let k = age / life;
         let turns = r.range(1.4, 2.2);
         let th = r.range(0.0, TAU) + turns * TAU * k;
@@ -63,9 +86,9 @@ fn leaves(p: &mut Painter, l: &[u32], t: f64, seed: f64, back: bool) {
         if (sn > 0.0) == back {
             return;
         }
-        let y = -lerp(1.0, TOP, js::pow(k, 0.9)) - r.range(0.0, 6.0);
+        let y = -lerp(1.0, st.top, js::pow(k, 0.9)) - r.range(0.0, 6.0);
         let fling = smooth(0.75, 1.0, k);
-        let rr = ring_r(y) * r.range(0.85, 1.15) + fling * 22.0;
+        let rr = ring_r(y, st) * r.range(0.85, 1.15) + fling * 22.0;
         let x = js::cos(th) * rr;
         let yy = y + sn * rr * SY;
         let a = js::min(1.0, k * 7.0) * (1.0 - smooth(0.85, 1.0, k));
@@ -85,11 +108,11 @@ fn leaves(p: &mut Painter, l: &[u32], t: f64, seed: f64, back: bool) {
 }
 
 // wind bands: 1 px streaks on tilted rings round the character
-fn wind(p: &mut Painter, c: &[u32], t: f64, seed: f64, back: bool) {
-    for j in 0..16 {
+fn wind(p: &mut Painter, c: &[u32], t: f64, seed: f64, back: bool, st: &Storm) {
+    for j in 0..st.wind {
         let r = rng!(seed, j);
-        let y0 = -r.range(4.0, TOP - 4.0);
-        let rad = ring_r(y0) * r.range(1.0, 1.25);
+        let y0 = -r.range(4.0, st.top - 4.0);
+        let rad = ring_r(y0, st) * r.range(1.0, 1.25);
         let k_ = r.int(2.0, 3.0);
         let span = r.range(1.1, 2.4);
         let head = r.range(0.0, TAU) + (TAU * k_ * t) / D;
@@ -134,8 +157,8 @@ fn wind(p: &mut Painter, c: &[u32], t: f64, seed: f64, back: bool) {
 }
 
 // at the feet: litter and dust swept round on the floor
-fn swirl(p: &mut Painter, c: &[u32], t: f64, seed: f64, back: bool) {
-    cycle(t, D, 14, seed, |g: &Rng| g.range(0.6, 1.1), |age, life, r, _| {
+fn swirl(p: &mut Painter, c: &[u32], t: f64, seed: f64, back: bool, st: &Storm) {
+    cycle(t, D, st.litter, seed, |g: &Rng| g.range(0.6, 1.1), |age, life, r, _| {
         let k = age / life;
         let th = r.range(0.0, TAU) + r.range(6.0, 9.0) * age;
         let sn = js::sin(th);
@@ -168,18 +191,20 @@ pub fn draw_back(p: &mut Painter, t: f64, o: &Opts) {
     let c = fit(&o.ramp("palette"), 6);
     let l = fit(&o.ramp("leaves"), 12);
     let seed = o.num("seed");
+    let st = storm(o);
     p.glow(0.0, -30.0, 46.0, c[4], 0.12);
     p.glow(0.0, -2.0, 26.0, l[2], 0.12);
-    swirl(p, &c, t, seed * 3.0 + 1.0, true);
-    wind(p, &c, t, seed * 5.0 + 2.0, true);
-    leaves(p, &l, t, seed * 7.0 + 3.0, true);
+    swirl(p, &c, t, seed * 3.0 + 1.0, true, &st);
+    wind(p, &c, t, seed * 5.0 + 2.0, true, &st);
+    leaves(p, &l, t, seed * 7.0 + 3.0, true, &st);
 }
 
 pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
     let c = fit(&o.ramp("palette"), 6);
     let l = fit(&o.ramp("leaves"), 12);
     let seed = o.num("seed");
-    swirl(p, &c, t, seed * 3.0 + 1.0, false);
-    wind(p, &c, t, seed * 5.0 + 2.0, false);
-    leaves(p, &l, t, seed * 7.0 + 3.0, false);
+    let st = storm(o);
+    swirl(p, &c, t, seed * 3.0 + 1.0, false, &st);
+    wind(p, &c, t, seed * 5.0 + 2.0, false, &st);
+    leaves(p, &l, t, seed * 7.0 + 3.0, false, &st);
 }
