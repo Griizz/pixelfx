@@ -176,14 +176,360 @@ Particles, sims, chains and shapes have no size readers; particles die by lifeti
 - Owner chose option B: the fitted canvas reaches the CLI, wasm/gallery and Studio in this stage. The baker and Godot keep a fixed frame per look, known before painting.
 - That frame comes from a per-effect function of the look's own parameters ("the dimensions should be a parameter itself"). It works like `small-explosion`'s `geometry` today: `size` and `origin` are computed from radius, length, scale and similar controls. `meta.size`/`meta.origin` are removed. Every effect gets `geometry(&Opts) -> Geometry`. An effect whose extent does not depend on any control returns a constant from its function.
 - Cost: no runtime cost. The plan calls a pure function, as it does today for the four geometry effects. No bounds pass and no stored per-look numbers outside the effect's code.
-- Keeping it true: `pixelfx check` bakes each effect with a wide margin at seeds 1, 2, 3 and 7 and at each control's min and max. It fails when a look draws past its geometry, and warns when the geometry is more than 2x the drawn union in area. The measurement at c7cb968 (177 of 221 non-screen looks draw past `meta.size` at default options and seed 1) is the starting worklist.
+- Keeping it true: see 'Generous box, slack rule and checks' below.
 - Godot then stops clipping these effects, because its frame is the geometry, and the game matches the CLI and Studio. The plan path, `Plan.size`, `TooLarge` and the RD fixed grid stay as they are; frames get larger where the geometry grows. Stage 6 measurement gates re-run once (burst workers=2, storm, smoke under both render-thread modes, frame-time medians against c7cb968), because frame sizes change.
 - The outputs of CLI, wasm and Studio crop to the union of drawn boxes plus 1 px. Godot keeps its per-frame drawn-box crop.
-- Steps are unchanged in spirit:
-  1. Geometry functions for all effects, pixel-identical inside the old canvas: the edge fade stays on the old rect and the dither phase is kept. Review shows size/offset changes plus the formerly clipped pixels, using the origin-aligned review mode.
-  2. Drop the edge fade.
-  3. Origin-relative dither.
+- Steps: see 'Order of work' below.
 - The earlier design text about a 1024 scratch and stream pages applies only to the rejected option A. The scratch is the look's geometry.
+
+#### Generous box, slack rule and checks (owner and t3v, 2026-12-10)
+
+- The geometry box does not have to be tight; it leaves room on every side for variation (owner). `geometry(opts)` = the extent derived from the effect's own drawing parameters (see "Deriving geometry per helper family") grown on each side by **max(25% of the extent along that axis, 16 px)** (owner's choice of slack rule).
+- Measured at c7cb968 (box per option value from that value's seed-1 extent, must hold seeds 1, 2, 3, 7): 25%/16 px holds 239 of 244 effects; 10%/16 px 204; 50%/8 px all 244. 25%/16 px: median box area 2.09x today's `meta.size`; nothing hits `TooLarge` (RD grid 16384, RS 2048), control extremes included (largest box `small-explosion` at max size, 1094x692, 163 frames); per-frame upload above the RS start cap (2 MiB) for 11 looks, none above an upload ceiling. Resident VRAM does not grow: Godot packs cropped frames. The box costs only bake-time buffers: the RD canvas until completion (sum over default looks 21.2 GiB vs 9.8 GiB today, held one bake at a time per slot), worker frames (median 0.59 MiB), `in_flight_bytes`, upload slices.
+- `pixelfx check` bakes the default look at seeds 1, 2, 3, 7 with a margin and fails when a pixel falls outside the geometry box (owner: about +40 s, check about 75 s). Control extremes are not a standing check: `pixelfx check --extremes` bakes each numeric control at min and max (about 3.5 min) and is run once per category batch to validate the slack rule, and on demand.
+- Studio (lives on `feature/studio`; described here, not implemented in this branch): the preview bakes with a margin and outlines the look's geometry rect; any pixel outside it at the option values being tuned is flagged at the slider, so a wrong function shows up without bulk renders.
+
+#### Order of work (replaces the three steps above)
+
+Stage 4 runs on branch `feature/fitted-canvas`, on top of `feature/test-rework` at `45119cb`, so stages 1-3 can merge without it.
+
+0. **Origin-relative dither** on unchanged canvases: `bayer` uses coordinates relative to the effect origin. Own commit, contact sheets for the owner. Doing it first removes the need for every geometry function to keep the old origin mod 4.
+1. **Crop-only, pixel-identical.** `meta.size`/`meta.origin` become a `geometry` function per effect that returns the old values unchanged; CLI, wasm and Studio outputs crop to the union of drawn boxes plus 1 px; JSON `pivot` from the geometry origin. `pixelfx review --aligned` must report every case identical inside the old rect. The edge fade keeps working on the geometry rect, which equals the old canvas in this step.
+2. **Drop the 8 px edge fade.** Own commit and contact sheets.
+3. **Derived geometry, category batches.** Per category: geometry from the helper-family extents plus the slack rule; `check --extremes` on the batch; `pixelfx review` contact sheets to the owner; commit after acceptance. Never one drop for all effects.
+4. Godot measurement gates (burst workers=2, storm, smoke under both render-thread modes, frame-time medians against c7cb968) once after the last batch.
+
+#### Reference goldens that change in this stage
+
+Steps 0, 2 and 3 change the pixel reference cases: `render__impacts__impact-frame` (screen, unchanged size; dither only), `render__moves__arrow-shot`, `act__moves__arrow-shot`, `actsheet__moves__arrow-shot`, `render__transitions__iris` and `render__transitions__glitch-wipe` (screen; dither only), `render__projectiles__laser-bolt`, `render__projectiles__bullet-tracer`, `render__scifi__force-field`, `render__pickups__gem-spin`, `actsheet__scifi__glitch`, and the CLI cases with image output (`render_layers`, `render_layers_seed`, `render_sim_seed`, `render_opts`, `render_pattern`, `compare_*`, `montage_*`, `sheets_some`, `render_gif`). They are blessed only after the owner accepted the contact sheets of the step that changes them.
+
+#### Deriving geometry per helper family
+
+Base extents below are computed from the same numbers the drawing uses; the slack rule is added on top. Formulas were derived by reading the code and are checked by `pixelfx check` and `check --extremes` per batch.
+
+##### 0. Conventions shared by all families
+
+**Existing machinery**
+- `Meta.geometry: Option<fn(&Opts)->Geometry>` is at `src/core/fx.rs:358`.
+- `Geometry{size,origin,frames}` is at `src/core/fx.rs:373`.
+- `render.rs:118 canvas()` already calls `geometry` on resolved options, so `o.actor()` works inside it.
+- Four effects already use it: `small-explosion.rs:44-48`, `bullet-tracer.rs:60-70`, `laser-bolt`, `plasma-shot` (`plasma-shot.rs:54-62`).
+- Those four are fitted by constants (`150*g, 196*g, 44*g`, `g = max(1,size)`), not derived.
+
+**Cell semantics** (from `painter.rs`)
+- A local point `x` occupies the cell `[floor x, floor x + 1)`.
+- A disc covers the cells whose centres lie within `r`, so it reaches `r+0.5` per side.
+- Dither (Bayer, `painter.rs:166`) only chooses which cells of a set get drawn. There is no antialiasing, so there is no ±1 widening.
+
+**One new type**: `src/core/extent.rs`, exported from `mod.rs`. `Extent{l,t,r,b}` holds reach from the origin, in cells. Common methods:
+- `union`, `translate(dx,dy)`, `grow(m)`, `intersect(box)`
+- `geometry(frames) -> Geometry`, which rounds outward: `origin = (ceil l, ceil t)`, `size = ceil l + ceil r, ceil t + ceil b`.
+
+**Three exactness classes** (used below)
+
+| Tag | Meaning |
+|---|---|
+| **E** | Exact over all seeds. Every random quantity is a bounded `range`, so the max is attainable up to simultaneity of corners. |
+| **C** | Conservative bound. It cannot be exceeded, but it may be loose. |
+| **O** | Exact function of `Opts` (number, text or actor). It is bounded only if the option is, and control ranges are checked only by `check`. |
+
+**Rule for culled effects** (the case that decides most of Stage 4):
+- `Extent = physical reach ∩ cull box`, then `.grow(overhang)`.
+- Overhang is the largest radius of any particle kind that survives the cull while its centre is inside the box.
+- This keeps pixels identical to today inside the old canvas.
+- The geometry shrinks only when the physical reach is smaller than the box. That is what the 2×-area warning of `check` wants.
+
+**Euler vs. closed form.** `FxInstance::update` (`fx.rs:577-581`) steps sims at `n = ceil(dt*120)`, so every step `h ≤ 1/120`. Sims integrate semi-implicit Euler (`sim.rs:123-253`): `v' = (v + a h)(1 − k h)`, `x += v' h`.
+- Drag-only flight is at most the continuous flight, so the closed form is a valid bound.
+- Free fall without drag overshoots the continuous flight by about `a h T / 2`. At `g=950, T=2, h=1/120` that is ≈ 7.9 px. `Euler` bounds add `+ a·h·T/2` (and `fly` in `particles.rs:10-17` is exactly continuous).
+- STREAK (`k=-3`, positive feedback, `sim.rs:216`) overshoots by about `(1+3h)^(T/h)/e^{3T}`. Use a margin factor `1.03`, or the closed form with `k` slightly shrunk.
+- `lightning/_lib.rs:358 flight` uses its own `dt = 1/120` loop, so it is Euler as well.
+
+##### 1. Particles
+
+###### 1.1 Stateless flights (`src/core/particles.rs`)
+
+**Primitives:** `fly` at 10-17, `fly_v` at 20-27, `burst`, `cycle(t,period,count,seed,life,f)`, `stream`. There is no Emitter struct; the emitter numbers sit in effect closures and in `Particle` fields (`k,x,y,vx,vy,life,max,size,seed,delay,flag`, `sim.rs:56-69`).
+
+**Other closed forms** (same math, different signatures):
+- `fire/_lib.rs:307 along`, `:319 drift(x,y,vx,vy,t,ax,ay,kx,ky)`, `:327 spark_at` (floor bounce).
+- `projectiles/_lib.rs:28 wake`: `x + vx·f − v·age`.
+- `water/nature Drops`, `nature/_lib.rs:493` and `scifi Ghosts` (`scifi/_lib.rs:131`).
+- `Gas::at` (`nature/_lib.rs`): `x + (vx/2.2)(1−e^{−2.2 age}) + 2.5 sin`, `y + (vy/2.2)(…) − rise·age ± 1.5`, `r ≤ max(r0,r1)`.
+
+**Formula.** Per axis, with constant acceleration `a`, drag `k`, start speed `v0`:
+
+```
+d(t)  = (a/k)·t + (v0 − a/k)(1 − e^{−kt})/k          (k = 0:  v0 t + a t²/2)
+turn  iff v0·a < 0;   t* = ln(1 − k v0/a)/k
+d(t*) = (v0 + (a/k)·ln(1 − k v0/a))/k
+apex  H = (|v| − (a/k) ln(1 + k|v|/a))/k              (→ v²/2a as k→0)
+reach over [0,T] on that axis = min/max of {0, d(T), d(t*) if t* ≤ T}
+terminal reach, a = 0:  v/k
+```
+
+- **Angle ranges.** The per-axis speed factor is `s1·max|cos|` or `s1·max|sin|` over the interval. This gives an independent-axis bound (**C**).
+- **Coupled axes.** For landing-limited shots (ground at `y=0`) the independent-axis bound is about 2× too loose, so do a scan over launch angle (64 samples, pure function, called once). Brand in small-explosion: independent ≈ 247, scan ≈ 115 (hand-computed).
+- **Life.** Take the range max of the life, clipped to `duration − t_spawn`.
+- **Spawn spread.** Add the spawn offset to the flight reach.
+- **Forced kinds.** FIRE has `vx += 30 sin(17 t+seed) dt`, so add `30/kx·(T − (1−e^{−kT})/k)`, which is **C**.
+
+**Helpers to add** (`src/core/particles.rs`)
+
+```rust
+/// One axis. Returns [min, max] displacement over [0,T].
+pub fn fly_span(v0: f64, a: f64, drag: f64, t: f64) -> [f64; 2];
+/// Box of fly(x,y,vx,vy,t,g,drag) over [0,T], origin-relative.
+pub fn fly_box(x: f64, y: f64, vx: [f64;2], vy: [f64;2], g: f64, drag: f64, t: f64) -> Extent;
+```
+Plus `drift_box` in `fire/_lib.rs` (same signature as `drift`, with `ax, ay, kx, ky`).
+
+###### 1.2 Simulated `Particles` (`src/core/sim.rs`)
+
+**Per-kind physics**, currently inline in `update_with` (`sim.rs:123-253`, arms at 147 FIRE, 153 GRIT, 175 BRAND, 199 SPARK, 216 STREAK, 220 FLAKE, 225 EMBER, 231 SMOKE, 238 MOTE, 242 default):
+
+| Kind | Dynamics (a, k) | Notes |
+|---|---|---|
+| FIRE | `ay=−95`, `kx=5`, `ky=3.2` | x forcing `30 sin(…)` |
+| GRIT | `g=950`, `kx=0.8`, `ky=0` | ground bounce |
+| BRAND | `0.8 G`, `kx=0.9`, `ky=0` | `vy` undragged; spawns FIRE trail, `on_land` Blaze |
+| SPARK | `0.45 G = 427.5`, `k=2.2` | ground bounce 0.45 |
+| STREAK | `k=−3` | growth, **C** with `(1+3h)` margin |
+| FLAKE | `k=2.2`, `ay=+35` | sway ≤ 5.6 |
+| EMBER | `k=1.6`, `ay∈[−50,−10]`, `ax=±45` | |
+| SMOKE | `ay=−16` (−23 big), `ax=±8`, `kx=1.6`, `ky=1.2` | |
+| MOTE | `k=0.6` | |
+| default | `k=4` (soft) / `1.6`, `ay=−5` | STAR, VAPOUR, DUST |
+
+**Draw radii** (`sim.rs:255-400`): arms at 276 SPARK, 284 MOTE, 291 STREAK, 301 FLAKE, 310 VAPOUR, 319 DUST, 320 SMOKE, 333 FIRE, 358 BRAND, 364 GRIT, 374 EMBER, 385 default.
+
+| Kind | Reach beyond centre |
+|---|---|
+| SPARK | line `min(9, 1+0.022 sp)` + glow 3 |
+| MOTE | `min(16, 0.5+0.026 sp)·size` + glow `2.5+size` |
+| STREAK | `clamp(sp/30, 1, 7)` + glow 4 |
+| VAPOUR | `1.5 size`, haze `1.8 r` |
+| DUST | `1.5 size` |
+| SMOKE | about `1.5–1.6 size` (`fade_edges` assumes `1.65`) |
+| FIRE | `r ≤ size`, tongue `1.32 r`, glow `2.4 r+2` |
+| BRAND | circle 1.6 + glow 7 |
+| GRIT | 2×2 |
+| EMBER | glow `3+size` |
+| STAR | arm ≤ size, glow `4+2n` |
+
+**Chained spawns** add reach: `reach(total) = reach(parent) + reach(child)`.
+- FIRE with the `SMOKES` flag becomes SMOKE with `v·0.6`, `vy·0.6−6`, life 0.8–1.4 (big 1.3–2.3).
+- BRAND spawns FIRE trail children each step and, on landing, calls `on_land` (a Blaze, `sim.rs:416-474`).
+
+**Ground.** Every `ground` closure in `fx/` is flat: `|_| 0.0`, with `|_| 4.0` in `weather/storm.rs:610` and `INFINITY` in `holy/feather-burst.rs:59` (grep, first 20 of 100 files shown plus one targeted hit). `[INFERENCE]` for the unseen remaining files. A flat `ground_y: f64` option makes the bottom bound readable. GRIT, BRAND and SPARK clamp to `ground − 0.25`.
+
+**Helpers to add** (`src/core/sim.rs`)
+
+```rust
+const PHYS: [Phys; N]; impl P { pub const fn phys(kind: u8) -> &'static Phys; }
+pub fn draw_reach(kind: u8, size: f64, speed: f64) -> f64;   // shared with draw()
+impl Particle { pub fn extent(&self, horizon: f64, ground: f64) -> Extent; }
+impl Particles { pub fn extent(&self, spawns: &[Spawn], horizon: f64) -> Extent; }
+```
+
+The `phys` table and `draw_reach` must be consumed by `draw`/`update_with` too, so geometry and drawing cannot diverge. Exactness: **E** for DUST/VAPOUR/MOTE/SPARK/GRIT/BRAND (no forcing), **C** for FIRE/EMBER/FLAKE/SMOKE (forcing, sway), **C** for STREAK.
+
+**Other core sims** (same family)
+- `Bits`/`Rocks` (`sim.rs:486,518,537,575`):
+  - `vy += G·g·dt`, drag on both axes, bounce `vy=−sp·bounce`, `vx·=0.7`.
+  - Horizontal reach is at most the no-bounce flight over `life`.
+  - Chunk half-box `ceil(s)+1`; shard length `s`.
+- `Lights` (`sim.rs:626-665`): `glow(r·(0.55+0.45k)) ≤ r`.
+- `sparkle` (`669`): arm `n = round(arm)`, glow `4+2n`.
+- `flare` (`699`): rays up to `l`.
+- `band` (`721`): radius `r`, `th` inward, `sy` squash.
+- `crystal` (`769`): x within `x ± (w/2+|lean|+2)`, y from `floor(base−h)−1` to `base`.
+
+###### 1.3 Worked examples (own constants)
+
+**A. `explosions/small-explosion.rs`.**
+- Constants: `s = size`, `rad = 18 s`, `power = 0.9 s^0.8`; particles spawn at `y = −0.3 rad`.
+- Sparks (SPARK, `a=427.5`, `k=2.2`, `life ≤ 0.6`, speed ≤ `380 power`):
+  - x ≤ `380 power/2.2 · (1−e^{−2.2·0.6}) = 126.6 power`.
+  - Apex 86.8 at `power=0.9` (`v0=−412`).
+- Brands: speed ≤ 330, angle `−π/2 ± 1.35`, `g=760`, `kx=0.9`.
+  - Apex `330²/(2·760) = 71.6` + spawn 0.3 rad.
+  - x ≈ 115 by angle scan (hand-computed at u≈0.9, sp=330).
+  - The landing Blaze adds up to 1.5 s of FIRE/EMBER above the landing point. Count it as `reach(brand) + reach(FIRE/EMBER child)`.
+- Rocks: `vy ≤ 14.4 rad`, `vx ≤ 2.25 rad`, drag 0.4, `g=950`. Apex ≈ 33.7 at `s=1`; x ≈ `0.4 rad + 65.5 s` (hand-computed).
+- Embers (`k=1.6`, life ≤ 2.6, speed ≤ 150): x ≤ `0.4 rad + 148` (**C**, forcing bound), top ≈ `−(0.7 rad + 200)`.
+- Dust (SMOKE kind, spawn `vx ≤ 9.5 rad`): x ≈ `118 s + 18` (hand-computed). Rings: `r1 = 2.7 rad`. Lights: `3.4 rad`. Band: `80 s`.
+- So half-width is `max(const terms, linear terms)`, not `150·max(1,s)`.
+- Exactness: **C** (embers), **E** for the rest.
+
+**B. `explosions/implosion.rs`** (culled).
+- Streaks start at `d ≤ 82·(1−0.3k)`; `v = 3d/(e^{3tt}−1)` makes each streak travel exactly `d`.
+- Void `vsize+3`; rings `70+2` (`implosion.rs:143-151`); pop ring `4+74·pop`; rays `34·pop+3`; lights 90 / 30.
+- Pop MOTEs reach `330/0.6·(1−e^{−0.6·0.45}) ≈ 130` plus glow; stars (drag 1.6, life ≤ 0.45) ≈ 105.7.
+- The cull box `±101 × ±89` clips motes, so by the rule `Extent = physical ∩ cull + overhang`, geometry is the cull box plus overhang (not 135).
+
+**C. `projectiles/bullet-tracer.rs`** (stateless `beat` + `wake`, culled by `left`).
+- `origin_x(o) = ORIGIN_X − 120 + length = 64 + length` (`bullet-tracer.rs:56-70`).
+- Back reach: `max(l+1, 0.8 l + 90·0.7 + 1.2+4·0.7 ≈ 0.8 l + 67, 0.5 l + vx_max/3·(1−e^{−3·0.28}) + 0.35 speed·0.28)`. The smoke term dominates: at `l=120` it is ≈ 163, against the fitted 184.
+- Ahead: slug glow radius 24 at x=2, so the visible radius is `24(1−√(0.004/(k·fl)))` ≈ 22; ahead ≈ 25. The fitted canvas is `200−184 = 16`, so it clips that glow today. `[INFERENCE]`: geometry here grows ahead and shrinks behind.
+- Vertical: hot core `y ± 4·max(th,1)` / `5·max(th,1)`; glow 24 at y≈1 gives half-height ≈ 25; `glow_line` 6 and 3.
+
+##### 2. Painter primitives (`src/core/painter.rs`)
+
+**Helper** (`src/core/extent.rs`): `Extent` constructors. Each mirrors the primitive's own loop bounds so the formula and the draw cannot disagree. Exactness is **E** for every row except `glow`.
+
+| Primitive (line) | Extent in local coords | Constructor |
+|---|---|---|
+| `px/dot/blend/light` (672, 678) | cell `[floor x, floor x+1)` | `Extent::dot(x,y)` |
+| `line` (730) | Bresenham between endpoint cells, so exactly `[floor min, floor max + 1]`. | `segment(a,b,0)` |
+| `beam` (807) | bbox ± `width/2` | `segment(a,b,w/2)` |
+| `disc` (635) / `circle` (834) | cells with centre within `r`: `ceil(cx−r−0.5) .. floor(cx+r−0.5)`, i.e. `r+0.5` per side. A single cell if `r<0.5` (disc) or `<0.6` (circle). | `disc(cx,cy,r)` |
+| `ellipse` (862) | `rx+0.5`, `ry+0.5` | `ellipse(...)` |
+| `ring` (881) / `arc` (942) | outer `r` (inner `max(0,r−w)`) | `disc(cx,cy,r)` |
+| `rect` (969) | exactly `[round x, round(x+w))` | `rect(x,y,w,h)` |
+| `poly` (998), tri | bbox of points ± 0.5 | `poly(pts)` |
+| `glow` (1100) | Loop `floor(cx−r)..ceil(cx+r)`, draws only where `f²·k·fl > 0.004`. Visible radius `r_vis = r(1 − √(0.004/(k·fl)))` (`glow_reach`, 1201). `r<1` or `k≤0.004` draws nothing. | `glow(cx,cy,r)` (**C**, `r`) / `glow_visible(cx,cy,r,k_max)` (**E**) |
+| `glow_line` (1132) | capsule `r` around the segment | `segment(a,b,r)` |
+| `glow_ring` (1173) | `big_r + r` | `disc(cx,cy,big_r+r)` |
+| `sprite` (1323) | `[x, x + w·scale)` | `sprite(rows,x,y,scale)` |
+| `text` (1352) | `w = text_width(s,font)·k` (`font.rs:100`), `h = font.h·k`; `left=round(align)`, `top=round(y)`; outline +1 on all sides, shadow +1 right/bottom | `text(s,&TextOpts,x,y)` |
+| `mask` (1376) / `outline` (1387) | `[x, x+m.w)`; outline `−1..m.w+1` | `mask(m,x,y)` |
+
+**Notes**
+- Under `place`, flip and rotate, map the box through `to_x/to_y`. For a free angle (`free_angle`) use the rotated circle `hypot(w,h)/2` instead of the axis box (**C**).
+- `unlight` and `BlackStar::unlight` only remove light, so they need no extent (the `mark` bbox covers them).
+- `check`'s ≤2× area warning only works if `glow` effects use `glow_visible` rather than the nominal radius. With `r` alone, a `glow(…, 24, …)` at `k=0.3` overstates the extent by only a few cells, but large halos at low `k` overstate by far more.
+
+**Examples**
+1. `projectiles/arrow.rs` (`arrow.rs:44-110`), `ORIGIN_X = 92`, `left = −ORIGIN_X+2`, local nose at x=0:
+   - Behind: the fletching sprite `−len_ = −36`, and streaks/eddies are culled by `left` (`x0 − len < left`, `cx < left+4`). They extend to about `x0 = −age·240 − 3 − len` (age ≤ 0.26, len ≤ 16·1.26·streak_len), so behind is bounded by `left`: **92**.
+   - Vertical: streak `y = 0.5 ± (5 + 2.5)`, eddies `0.5 ± 4 ± 2.7`: half-height ≈ 8.5 + 1 line cell.
+   - Ahead: HEAD sprite ends at x=+1; glint `sparkle` arm ≤ 3 at x ≤ −1.
+   - Matches the existing meta `[112, 32]` / `[92, 16]`.
+2. `explosions/implosion.rs` rings/pop: `ring(0,0,72)`, `ring(0,0,4+74·pop)` with `pop` control max 1.2 → 92.8, `glow(0,0,26+10k)` → 36, light 90. Union radius 93 `+0.5`, capped by the cull.
+3. `ui/damage-number.rs`: text extent `= spell(word)` width × scale + outline/shadow cells. `crit-number`, `combo-counter`, `countdown`, `level-up`, `achievement`, `quest-complete` all use `spell(&o.text(..), font)` (`ui/_lib.rs:28`), so the extent follows the user string (**O**).
+
+##### 3. Sims, chains and acts
+
+**Sims** (anything with `create`/`update`): geometry = union of the helper-family extents of its parts, each evaluated over its own horizon (spawn time + life, capped by `duration`).
+- `FxInstance` drives sims at `h ≤ 1/120`, so use the Euler margins from section 0.
+- A sim's `Particles`, `Bits`, `Lights` and `Gas` each contribute an `Extent`. Add `trait Sim { fn extent(&self) -> Extent }` only if sims must report; otherwise compute from the constants in `geometry(o)` like the four existing effects.
+
+**Chains** (`src/core/chain.rs`)
+- `CueNum` (`chain.rs:11-17`) holds an opaque closure `F`, so the cue offset range is invisible.
+- `Chain::each` (`chain.rs:93`) sets the child options `x = tx + sign·c.x.at(t)`, `y`, and XORs `flip`.
+- Add `CueNum::Span(f, lo, hi)` (or `Cue::x_span(lo,hi)`), and a shared `fn cues(o:&Opts)->Vec<Cue>` used by both `create` and `geometry`:
+
+```rust
+pub fn chain_extent(cues: &[Cue], o: &Opts) -> Extent;
+// ∪ over cues:  child.meta.geometry(&resolve_options(child.meta, &cue.opts)) -> Extent
+//               .mirror_if(flip).translate_range(x_lo..x_hi, y_lo..y_hi)
+```
+Exactness: **E** when each child has a geometry and every cue declares a span; the closure form is unusable.
+
+**Acts** (`src/core/act.rs`)
+- `act_bounds` (`act.rs:1169`) unions `meta.size/origin`, `posed()` boxes (`rig.rs:1009`), and targets (`tx−30`, `tx+36`, `y0 ≤ −56`).
+- It must switch to `meta.geometry(&opts)`, since `meta.size/origin` goes away.
+- The test at `act.rs:1491` pins today's behaviour.
+
+**Examples**
+1. `moves/arrow-shot.rs`: arrow cue `x_fn = 30 + (t−LOOSE)·SPEED`, `SPEED = (TX−30)/FLY`, on `t ∈ [LOOSE, HIT]`, so the span is `x ∈ [30, TX=180]`. Spark cue at `x = TX−10` with `o.num("impact_height")`. Chain extent = arrow geometry translated over `[30,180]` ∪ spark geometry at `170`. The act target at `TX` adds `tx−30 .. tx+36`. Today's meta is `[300,74]`, origin `[38,66]`.
+2. `act_bounds` for any `moves/*`: pose boxes plus `Actor` size (stock 12×19, 2× is 24×38, `actor.rs:124,177`).
+3. Any chained look whose child has `flip` set: mirror the child's extent before translating.
+
+##### 4. Category `_lib.rs` helpers
+
+Each helper gets a sibling `*_extent(...)` that shares its constants, so a changed constant cannot go stale.
+
+| Helper (file:line) | Extent formula | Helper to add | Class |
+|---|---|---|---|
+| `explosions/_lib.rs` `Plume` (776-905, `shape_at` 803, `lobes_at` 836) | lobe `|x| ≤ ring + 1.12 tube + spread`; up `≤ 1.12 tube·squash + (ring+1.12 tube)·tilt + spread`; `r ≤ size[1](1+swell)·1.35`; `y = o.y − rise(1−e^{−t/tau}) − drift·t`; draws stop at `t ≥ fade[1]+0.5`; glows `1.25 r+2`, `1.8 span+14` | `Plume::extent(&self) -> Extent` | E (lobe rand ranges are bounded) |
+| `Column` (975+) | `−top`, `x ≤ 0.45 w + foot + sway` | `Column::extent` | E |
+| `lobe` (556), `crater` (473), `dome` (533), `Rock` (343), `scorch`, `pool`, `trail` | `lobe` `r`; `crater` `rx = r k`, `ry = max(1.5, 0.17 r k)`, scatter `2.45 rx`; `dome` `r+1.5`; `Rock` `r = 0.6+0.75 s`, glow `2r+3`; ellipses `rx, ry`; `trail` `w(0.7+2.6 age)` | one `Extent` ctor per primitive | E |
+| `cull` (137) / `fade_edges` (155) | drops by centre, so drawn extent = box + particle draw radius. Soft kinds fade at `r = size·1.65`, `w` 20–34, bottom `y1` w=6 | none; `Extent::intersect(box).grow(overhang)` | E |
+| `fire/_lib.rs` `flame_tongue` (82) / `flame_blade` (111) | height `h`; half-width `≤ w·lw + jit` (noise in [−1,1]); centre offset `≤ |sx|·lh + wob` | `flame_extent(x,y,h,w,sx,jit,wob)` | E |
+| `burn` (537, opts at 402) | tongue max `h·(1+0.25+0.63) = 1.88 h`, `h2 = 2 + hc·share·1.08`; tip y `by + dy − 0.88 h + 3`; sweep `|nl|(1+0.08 h) + |lean|·0.9 h + 2.5`; plume `drift(…, wind, −20, 1.6, 1.0)`; embers `(0,−30,1.6,1.6)`; shed puffs `(0,−95,5,3.2)` then smoke `(wind,−16,1.6,1.2)`; glow radii `1.5·glow_r` (at `by−0.35 hc`) and `glow_r` | `burn_extent(tongues,&BurnOpts)` | C (forcing) |
+| `fire_puff` (208) | `r` from `size` ramp, glow `tx,ty` | `Extent::disc` | E |
+| `lightning/_lib.rs` `zigzag` (35) | `off = l·jag`, ×0.52 per level, `n = ceil(log2(1+l/3))` levels. Every vertex is within `D = l·jag·(1−0.52^n)/0.48` of the chord. Forks: length ≤ `0.55 (l − frac·l)`, depth < 2, angle ±(0.35..0.9), `jag·1.1`. Lateral ≤ `0.55 l`. | `zigzag_extent(x0,y0,x1,y1,jag,forks,depth)` | C |
+| `bowed` (77), `core/shapes.rs:8 bolt` | midpoint offset `bow ± 2`; `bolt` perpendicular `jag·l` per level, `c = 0.5·√(1+4 jag²)`, `D = jag·l·Σ c^k` (existing test bound `3 jag·l`) | `bolt_extent` | C |
+| `stroke` (205) / `crackle` | per-point stamp radius `rh = 2.1·s` (trunk), glow `14·s` / `7·s`; crackle glow `9·(0.5+0.5k)` | `stroke_extent(b,s)` | E given the bolt bbox |
+| ink grid (`lightning/_lib.rs:102-110`) | fixed 1024², `HALF = 512`: marks outside are dropped, a hard cap at ±512 | none | E (cap) |
+| `shadow/_lib.rs` `black_star` (128) | `r0 = ceil(l)+2`, box `[−r0, r0] × [cy−r0, cy+r0]` | `BlackStar::extent` | E |
+| `annulus`/`ring_fast`/`ring_light` (93)/`halo` (109) | outer radius `r1` or `big_r + w` | `Extent::disc` | E |
+| `water/_lib.rs` `bead` (20) | tail `min(5, 0.011 sp)+1`, circle 1.75 | ctor | E |
+| `water Drops` (67) | `g=820`, drag 0.35 (vh drag ×0.5), `sy=0.22` (screen `y = z·sy − h`), glow `2.5+s`, ground at `h=0` | `Drops::extent(&self, horizon)` | C |
+| ripple `ring` | `rr = r − j·gap`, y squashed by `sy`, `wob` | ctor | E |
+| `nature/_lib.rs` `stone_shape` (13) | `rr ∈ [0.72, 1.12]`, squash 0.7–1; `draw_rock` radius `1.12 s` | ctor | E |
+| `draw_spike` (196) | `x ± (w/2+|lean|+2)`, y `floor(base−h)−1 .. ceil(base)` | ctor | E |
+| `floor_crack` (419), `cracks` | loop exits at `|x−x0| ≥ l`, overshoot ≤ 1 step (3.5); `floor_crack ≤ len+5` | ctor | E |
+| `draw_leaf` (431) | `len/2+2` | ctor | E |
+| `nature Drops` (493) | `drag = 0.6/s`, `vy` drag ×0.5, `len = min(5, 0.5+0.012 sp)`, glow `3+1.5 s` | `Drops::extent` | C |
+| `Gas` / `GasPuff` | see 1.1 | `GasPuff::extent(t)` | E |
+| `bubble` | `ceil(r)+1` | ctor | E |
+| `scifi Ghosts` (131) | discrete `mv` at `STEP = 1/240`, `state(spec,age)`, `at(t)`, `box_` cull | `Ghosts::extent` | E (it has `box_`) |
+| scifi `flash` (221) | `r(0.55+0.45 q)` | ctor | E |
+| `projectiles/_lib.rs` `flash` (381) | returns `ext = max(lobe.off + lobe.len + 2)` | reuse the return | E |
+| `weather/_lib.rs` `box_`/`clip` (38-42, 74-85) | take `meta.size/origin` today, so must take the screen extent (320×180) | migrate to the `screen` flag | E |
+
+**Examples**
+1. `fire/brazier.rs`, `fire/torch.rs` (via `burn` at `brazier.rs:218-233`, `torch.rs:166-181`), and `fire/campfire.rs` (own loop, `height` control 8..40, `wind` −12..12, `campfire.rs:21-38`, `:299`, `:338`): `top = by − 1.88·(2 + height·share·1.08) + 3` plus the smoke drift `y = −20t + (vy0+20)(1−e^{−t})` at the plume life max; side = `|wind|/1.6·t + tongue sweep`. Exactness: **C** (forcing).
+2. `lightning/lightning-strike.rs`: `W=120`, `TOP=−224` (`:40-41`). Cull `|x| > W−5 || y > −3 || y < TOP+6` (183), bolt starts at `TOP` (235), `reach = TOP + (MEET−TOP)(st/STEPS)^1.2` (503), halo `hypot(x/W, (y+96)/132)` (415). Half-width `W`, top `TOP−4`. Matches today's meta `[240,264]` / origin `[120,228]`.
+3. `explosions/big-explosion.rs` (`D=7.2`, `RAD=30`, `POWER=1.45`, three `BLASTS`, `:12-49`): `Plume` lobes plus `cull` box `X0..X1, Y0..Y1`. Geometry = `Plume::extent ∪ Column::extent ∪ sim extents`, capped by the cull, then grown by the overhang of fire discs and glows.
+
+##### 5. Effect-local culls and edge-fades
+
+These already encode an extent in constants, so geometry equals the cull or fade box plus the overhang that survives it. **E** by construction.
+
+| Effect (file:line) | Constants | Geometry |
+|---|---|---|
+| explosions: barrel, big, dirt, grenade, nuke, smoke-bomb, cartoon-pow, implosion, plasma-explosion | `X0 = −ORIGIN[0]+3`, `X1 = SIZE[0]−ORIGIN[0]−3`, `Y0`, `Y1` (`nuke.rs:6-7, 51-60`). Sizes: barrel 300×240 / 150,204; big 360×300 / 180,262; cartoon-pow 184×144 / 92,72; dirt 260×240 / 130,206; grenade 300×200 / 160,170; implosion 208×184 / 104,92; nuke 400×320 / 200,284; plasma-explosion 224×200 / 112,100; smoke-bomb 260×176 / 130,156; firework-rocket 300×300 / 150,288 (margin 2); firework-burst 240×248 / 120,100 | `[X0,X1]×[Y0,Y1]` + overhang; fold the 3 px margin into the box. The consts move into the effect and `meta.size/origin` goes (cartoon-pow, implosion and plasma-explosion inline them). |
+| projectiles `left` | arrow, energy-disc, laser-bolt, rocket: `left = −ORIGIN_X+2` (arrow `ORIGIN_X=92`, energy-disc 92, laser-bolt 108, rocket 252) | behind = `ORIGIN_X`, ahead from the front sprite/glow |
+| `cannonball.rs:100-101` | `right = SIZE_W−ORIGIN_X−3`, `top = −ORIGIN_Y+3` (208, 48, 102) | `right = 157`, `top = 99`, plus draw radius |
+| `muzzle-shotgun.rs:125` | `right = SIZE_W−ORIGIN_X−2` (160, 44) | ahead = 116 |
+| `muzzle-smg.rs:79` | `top = −ORIGIN_Y+1`, `ORIGIN_Y=66` | top = 65 |
+| `plasma-shot.rs:54-62,71` | `left = −reach(o)[0]+2`, `reach = [ORIGIN_X+3(r−6), 36+2(r−6), 30+(r−6)]` | already geometry; align `left` to it |
+| `lightning-strike.rs:40-41` | `W=120`, `TOP=−224` | see section 4 |
+| `water/wave-crash.rs` | `EDGE=110`; fades by `|x|` from `EDGE−24` / `EDGE−30` to `EDGE` | half-width `EDGE+2` (size 224 / origin 112); top `38·hs` (`crest_h`, `hs ≤ 1.5`) plus the lip arch |
+| `pickups/chest-open.rs:677-684` | loot x clamped to ±74 (`vx *= −0.3` at the edge); meta `[176,112]` / `[88,96]` (`:13-14`) | half-width = 74 + item radius + glow + star flight (≈ 20 via `330`-ish MOTE analogue). `[INFERENCE]` The 14 px margin on each side suggests the author already budgeted for that. |
+| `arcane/time-stop.rs:110` | crack walk reach ≤ `crack_length·2.6·1.5` and ≤ `rc−0.5` | exact from the cap |
+
+**Margins to preserve.** `fade_edges` (soft kinds, `r = size·1.65`) already pulls soft particles inward by their radius, so only hard kinds (FIRE, glows, SPARK, GRIT) overhang the box. Compute overhang as the max of `draw_reach` over the kinds the effect spawns.
+
+##### 6. Which extents are constant-bounded and which are not
+
+**Bounded only by constants (geometry exact over all seeds, class E).**
+- Every `Rng.range(a,b)`, `gauss()` (≤ ±3.46, used only in `dark-explosion.rs:439`), `noise`, `pnoise`, plume lobe ranges (`j∈[−0.55,0.12]`, `dx∈[−1,1]`, `dy∈[−1,0.4]`), tongue noise, bolt jag series.
+- Walks bounded by a step or length test (overshoot ≤ one step):
+  - `impacts/_lib.rs:172 walk` (≤ `l`, `y` clamped, `max_y`)
+  - `ice/_lib.rs:629 fractures` (`len·step_max`, forks `len/2`, depth < 2, `inside()` break)
+  - `arcane/time-stop.rs:110`
+  - `spawn/shatter-death.rs:154`
+  - `status/petrified.rs:134`
+  - `spawn/egg-hatch.rs:181` (fixed 2–3 steps)
+  - `melee/_lib.rs:333`
+  - `nature/_lib.rs:423`
+  - `nature/quake.rs:107,116` (`rift` pushes while `x ≤ reach`, slabs `x < reach−6`)
+  - `ice/ice-spikes.rs:158` (`x += range(20,26)·spacing` to `reach`)
+  - `rage.rs:120`
+- No seed-unbounded random walk exists in `fx/` (my grep over `x += …r.range` found only the above).
+
+**Not bounded by constants (still exact functions of `Opts`, class O).**
+- Actor-dependent effects (`o.actor()`): arcane/blink-in, blink-out; holy/blessing, divine-shield, halo, heal, resurrection; ice/freeze; impacts/hit-flash; lightning/charge-up, electrified, thunderclap; scifi/glitch, scanner, warp-in, warp-out; shadow/curse, life-steal; spawn/disintegrate, dissolve-burn, respawn-beam, shatter-death, soul-rise; status/bleeding, burning, charmed, confused, cursed, frozen, haste, petrified, poisoned, rage, sleep, slowed, stunned; ui/level-up. Extent follows `Actor{x,y,w,h,k,head,chest}` (`actor.rs:124`, `from_mask` at 177).
+- Text effects: the `ui/*` family above, via `text_width`.
+- Numeric options with no enforced range (control ranges are checked only by `check`).
+- Chain cue closures `x_fn/y_fn` (a span must be declared).
+- Count × gap options (e.g. rings × gap).
+- Option values that panic: `spell-charge` rings 8, `haste` after 6.
+
+**Bounded by an exit test, not a constant:** every loop-until walk (overshoot ≤ one step).
+
+##### 7. Migration and check notes
+
+- `weather/_lib.rs` `box_`/`clip` take the screen extent (320×180) from the `screen` flag, not `meta.size`. This covers 12 weather effects, 10 transitions and `impacts/impact-frame`.
+- `act_bounds` (`act.rs:1169`) must read `geometry(&opts)`, and its test at `act.rs:1491` changes with it.
+- `render.rs:59 is_screen` (size test) is replaced by the flag; `render.rs:64 edge_fade` (8 px) is deleted. Dither made origin-relative (`painter.rs:166`) is a separate change.
+- `pixelfx check` at seeds 1, 2, 3 and 7 and at each control's min and max catches C-class slack (warn at >2× area) and any E-class bug (fail on drawing past geometry).
+- **Unverified:** whether corner attainment is simultaneous for fork-tube bounds and Plume lobes (`[INFERENCE]`); all hand-computed numbers above.
 
 ## Measurements
 
