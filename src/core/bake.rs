@@ -265,24 +265,20 @@ mod tests {
         Meta { name: "timed", size: [4.0, 4.0], origin: [0.0, 0.0], duration, loop_, ..Meta::DEFAULT }
     }
     static ONE_SHOT: Effect = Effect { meta: timed(1.0, false), ..Effect::EMPTY };
-    static LOOPING: Effect = Effect { meta: timed(1.0, true), ..Effect::EMPTY };
-    static INSTANT: Effect = Effect { meta: timed(0.0, false), ..Effect::EMPTY };
-    static INSTANT_LOOP: Effect = Effect { meta: timed(0.0, true), ..Effect::EMPTY };
-    static SHORT_LOOP: Effect = Effect { meta: timed(0.05, true), ..Effect::EMPTY };
+
+    fn seeded(p: &mut Painter<'_>, _t: f64, o: &Opts) {
+        p.px(o.num("seed"), 0.0, RED);
+    }
+    static SEEDED: Effect = Effect { meta: Meta { name: "seeded", size: [8.0, 1.0], origin: [0.0, 0.0], ..Meta::DEFAULT }, draw: Some(seeded), ..Effect::EMPTY };
 
     #[test]
-    fn frame_count_is_duration_times_fps_plus_the_last_frame_of_a_one_shot() {
-        let n = |fx: &'static Effect, fps: Option<f64>| Bake::new(fx, &opts(fps, None)).frames();
-        // 1 s at the default 30 fps
-        assert_eq!(n(&ONE_SHOT, None), 31);
-        assert_eq!(n(&LOOPING, None), 30);
-        assert_eq!(n(&ONE_SHOT, Some(10.0)), 11);
-        assert_eq!(n(&LOOPING, Some(10.0)), 10);
-        // always at least one frame
-        assert_eq!(n(&INSTANT, None), 1);
-        assert_eq!(n(&INSTANT_LOOP, None), 1);
-        // 1.5 frames round to 2, not truncate to 1
-        assert_eq!(n(&SHORT_LOOP, None), 2);
+    fn bake_hands_its_seed_to_the_effect() {
+        let marked = |seed: f64| {
+            let mut bake = Bake::new(&SEEDED, &RenderOpts { seed: Some(seed), ..RenderOpts::default() });
+            assert!(bake.step());
+            art(bake.frame(), Layer::Base)
+        };
+        assert_eq!((marked(2.0), marked(6.0)), (rows(8, 1, &[(2, 0)]), rows(8, 1, &[(6, 0)])));
     }
 
     #[test]

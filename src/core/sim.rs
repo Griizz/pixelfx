@@ -967,15 +967,17 @@ mod tests {
 
     #[test]
     fn grit_falls_under_gravity() {
-        // dropped from rest: y = g t^2 / 2 after t seconds (the explicit-Euler steps are fine enough for 1%)
+        // dropped from rest, the sum of the Euler steps is exactly y = g dt^2 n (n + 1) / 2
         let mut ps = lone(P::GRIT, 5.0, 0.0, 5.0);
         let (dt, steps) = (1.0 / 240.0, 120);
         for _ in 0..steps {
             ps.update(dt);
         }
-        let t = dt * steps as f64;
+        // semi-implicit Euler: vy += g dt, then y += vy dt, so after n steps y = g dt^2 n (n + 1) / 2
+        let n = steps as f64;
         let y = ps.list[0].y;
-        assert!((y - 0.5 * GRAVITY * t * t).abs() < 0.01 * 0.5 * GRAVITY * t * t, "fell {y} px in {t} s");
+        let want = GRAVITY * dt * dt * n * (n + 1.0) / 2.0;
+        assert!((y - want).abs() < 1e-6, "fell {y} px, the discrete sum says {want}");
         assert_eq!(ps.list[0].x, 5.0, "no sideways drift without a sideways velocity");
     }
 
@@ -1065,7 +1067,7 @@ mod tests {
             assert!(q.flag & PF::BACK != 0, "puffs belong behind the character");
             assert!((q.x - 10.0).abs() <= 1.5 && q.y <= 20.0, "puff at ({}, {}) is not at the blaze", q.x, q.y);
         }
-        for _ in 0..30 {
+        for _ in 0..31 {
             bl.update(DT, &mut ps);
         }
         assert_eq!(bl.count(), 0);
@@ -1217,17 +1219,17 @@ mod tests {
 
     #[test]
     fn the_kinds_that_follow_the_caller_draw_on_whichever_layer_it_is_on() {
-        for (was, want) in [(Layer::Back, Layer::Back), (Layer::Front, Layer::Front)] {
-            for k in [P::MOTE, P::STREAK, P::FLAKE, P::FIRE, P::BRAND, P::GRIT] {
+        // (kind, does it glow on Light as well)
+        let kinds = [(P::MOTE, true), (P::STREAK, true), (P::FLAKE, false), (P::FIRE, true), (P::BRAND, true), (P::GRIT, false), (P::EMBER, true), (P::STAR, true)];
+        for was in [Layer::Back, Layer::Front] {
+            for (k, glows) in kinds {
                 let ps = ps_with(vec![mid(k)]);
                 let f = scene(|p| {
                     p.on(was);
                     ps.draw(p, None);
                 });
-                assert!(drawn(&f).contains(&want), "kind {k} on {was:?}");
-                if was == Layer::Back {
-                    assert!(!drawn(&f).contains(&Layer::Base) && !drawn(&f).contains(&Layer::Front), "kind {k}");
-                }
+                let want = if glows { vec![was, Layer::Light] } else { vec![was] };
+                assert_eq!(drawn(&f), want, "kind {k} on {was:?}");
             }
         }
     }
@@ -1403,7 +1405,8 @@ mod tests {
         assert_eq!(at(&f, Layer::Base, 10, 8), b);
         assert_eq!(at(&f, Layer::Base, 5, 8), b);
         assert_ne!(at(&f, Layer::Base, 8, 8), 0);
-        assert_eq!(at(&f, Layer::Base, 11, 8), 0, "no pixel beyond the ray length");
+        // the +x ray ends at x = 11.0 with alpha 0.2: that last cell is up to the dither, the next one is out of reach
+        assert_eq!(at(&f, Layer::Base, 12, 8), 0, "no pixel beyond the ray length");
 
         let mut g = create_split_frame(20, 20, 0, 0);
         flare(&mut painter_for(&mut g), 8.0, 8.0, 0.9, 10.0, &[a, b, c, d]);
@@ -1486,5 +1489,239 @@ mod tests {
         let mut f = create_split_frame(32, 32, 0, 0);
         crystal(&mut painter_for(&mut f), 16.0, 28.0, 1.4, 8.0, 0.0, &FIRE_RAMP, &CrystalOpts::default());
         assert!(drawn(&f).is_empty());
+    }
+
+    // ---- review follow-ups --------------------------------------------------------------------------------
+
+    #[test]
+    fn a_dying_fire_puff_hands_its_size_drift_and_big_flag_to_its_smoke() {
+        // (flags, smoke size factor, smoke life range, smoke is BIG)
+        for (flag, factor, (lo, hi), big) in [(PF::SMOKES, 0.7, (0.8, 1.4), false), (PF::SMOKES | PF::BIG, 0.85, (1.3, 2.3), true)] {
+            let mut ps = Particles::new(ParticlesOpts::default());
+            ps.spawn(P::FIRE, 10.0, 20.0, 10.0, -20.0, 0.25, 0, 2.0, 0.0, flag);
+            ps.update(0.25);
+            assert_eq!(ps.count(), 1);
+            let s = ps.list[0];
+            assert_eq!(s.k, P::SMOKE);
+            assert!((s.size - 2.0 * factor).abs() < 1e-9, "size {} for flag {flag}", s.size);
+            assert_eq!(s.flag & PF::BIG != 0, big, "flag {flag}");
+            assert!((lo..hi).contains(&s.life), "life {} outside {lo}..{hi}", s.life);
+            // 0.6 of the fire's velocity, and a little extra lift
+            assert!((s.vx - 6.0).abs() < 1e-9 && (s.vy - (-12.0 - 6.0)).abs() < 1e-9, "({}, {})", s.vx, s.vy);
+        }
+    }
+
+    #[test]
+    fn a_flying_brand_trails_short_lived_flames_behind_it() {
+        let mut ps = Particles::new(ParticlesOpts { seed: Some(2.0), ..Default::default() });
+        ps.spawn(P::BRAND, 5.0, 0.0, 0.0, 0.0, 5.0, WHITE, 1.0, 0.0, 0);
+        for _ in 0..60 {
+            ps.update(DT);
+        }
+        assert_eq!(ps.list.iter().filter(|q| q.k == P::BRAND).count(), 1, "still in flight");
+        let fires: Vec<_> = ps.list.iter().filter(|q| q.k == P::FIRE).collect();
+        // about 0.45 per step for the last 0.32 s at the very most
+        assert!(fires.len() >= 3, "{} flames", fires.len());
+        for q in fires {
+            assert!((0.16..0.32).contains(&q.max), "flame life {}", q.max);
+            assert!((q.x - 5.0).abs() < 3.0, "flame at x {} is not on the brand's line", q.x);
+            assert!(q.flag & !PF::SMOKES == 0);
+        }
+    }
+
+    #[test]
+    fn grit_that_lands_fast_may_bounce_at_a_quarter_speed_and_slow_grit_always_rests() {
+        // landing speed is sqrt(2 g h): about 275 px/s from 40 px, about 97 from 5 px; the bounce threshold is 130
+        // returns (bounced with (speed in, speed out, vx out), came to rest)
+        let first_landing = |seed: f64, ground: f64| {
+            let mut ps = Particles::new(ParticlesOpts { ground: Some(Box::new(move |_| ground)), seed: Some(seed), ..Default::default() });
+            ps.spawn(P::GRIT, 0.0, 0.0, 0.0, 0.0, 10.0, WHITE, 1.0, 0.0, 0);
+            for _ in 0..240 {
+                let before = ps.list[0].vy;
+                ps.update(DT);
+                let q = ps.list[0];
+                if before > 0.0 && q.vy < 0.0 {
+                    return (Some((before + GRAVITY * DT, q.vy, q.vx)), false);
+                }
+                if before > 0.0 && q.vy == 0.0 {
+                    return (None, true);
+                }
+            }
+            panic!("never landed");
+        };
+        let (mut bounced, mut rested) = (0, 0);
+        for seed in 1..=30 {
+            match first_landing(seed as f64, 40.0) {
+                (Some((vin, vout, vx)), false) => {
+                    assert!((vout + 0.25 * vin).abs() < 1e-9, "in {vin}, out {vout}");
+                    assert!(vx.abs() <= 10.0, "sideways kick {vx}");
+                    bounced += 1;
+                }
+                (None, true) => rested += 1,
+                other => panic!("{other:?}"),
+            }
+        }
+        assert!(bounced > 0 && rested > 0, "fast grit bounces about 40%: {bounced} bounced, {rested} rested");
+        for seed in 1..=30 {
+            assert_eq!(first_landing(seed as f64, 5.0), (None, true), "seed {seed}: slow grit must not bounce");
+        }
+    }
+
+    #[test]
+    fn sparks_age_from_head_colour_one_through_two_to_the_last_with_a_dark_tail() {
+        let cols = [hex("#111111"), hex("#222222"), hex("#333333"), hex("#444444")];
+        let used = |k: f64| {
+            let mut ps = Particles::new(ParticlesOpts { sparks: Some(cols.to_vec()), ..Default::default() });
+            ps.list.push(Particle { vx: 300.0, life: k, ..mid(P::SPARK) });
+            let f = scene(|p| ps.draw(p, None));
+            let mut v: Vec<u32> = f.pixels(Layer::Front).iter().copied().filter(|&c| c != 0).collect();
+            v.sort();
+            v.dedup();
+            v
+        };
+        // head: first colour above 0.6 of the life, second above 0.3, third below; the tail takes the head's colour
+        // above half the life and the last colour otherwise
+        assert_eq!(used(0.8), [cols[0]]);
+        assert_eq!(used(0.55), [cols[1]]);
+        assert_eq!(used(0.45), [cols[1], cols[3]]);
+        assert_eq!(used(0.2), [cols[2], cols[3]]);
+    }
+
+    #[test]
+    fn the_systems_clock_advances_with_update_and_drives_the_flicker_of_embers_and_brands() {
+        // an empty system still ages its clock; seed 0 means sin(40 t): negative at t = 0.1, positive at t = 0.2
+        let clock = |t: f64, p: Particle| {
+            let mut ps = Particles::new(ParticlesOpts::default());
+            ps.update(t);
+            assert!((ps.t - t).abs() < 1e-12);
+            ps.list.push(p);
+            scene(|pt| ps.draw(pt, None))
+        };
+        // an ember in the last quarter of its life blinks out where the sine is negative
+        let ember = Particle { life: 0.1, max: 1.0, x: 16.5, y: 16.5, ..mid(P::EMBER) };
+        assert!(drawn(&clock(0.1, ember)).is_empty(), "blinked out");
+        assert!(drawn(&clock(0.2, ember)).contains(&Layer::Base), "lit");
+        // a brand's core pixel flips between the first and second hot colour with the same sine
+        let brand = Particle { x: 16.5, y: 16.5, ..mid(P::BRAND) };
+        assert_eq!(at(&clock(0.2, brand), Layer::Base, 16, 16), hex("#fff3a6"));
+        assert_eq!(at(&clock(0.1, brand), Layer::Base, 16, 16), hex("#ffe26b"));
+    }
+
+    #[test]
+    fn a_chunk_is_shaded_lit_top_left_dark_bottom_right_with_a_dark_rim_in_the_ramp_given() {
+        let ramp: Vec<u32> = ["#111111", "#222222", "#333333", "#444444", "#555555"].iter().map(|s| hex(s)).collect();
+        let pic = |f: &Frame| {
+            (14..18)
+                .map(|y| (12..20).map(|x| ramp.iter().position(|&c| c == at(f, Layer::Base, x, y)).map_or('.', |i| char::from(b'0' + i as u8))).collect::<String>())
+                .collect::<Vec<_>>()
+        };
+        // s 3 and no turn: pixel (u, v) = (px + 0.5, py + 0.5), inside while |u| / 3 + |v| / 1.86 <= 1.3, rim above 1
+        let mut bits = Bits::new(BitsOpts::default());
+        bits.add(Bit { kind: B::CHUNK, x: 16.0, y: 16.0, s: 3.0, ramp: Some(ramp.clone()), ..Bit::default() });
+        let f = scene(|p| bits.draw(p));
+        assert_eq!(pic(&f), ["...43...", ".044330.", ".022110.", "...21..."]);
+        assert_eq!(art(&f, Layer::Base).matches('#').count(), 16, "nothing outside those rows");
+
+        // without a ramp the built-in one is used: brightest top-left, darkest rim
+        let mut bits = Bits::new(BitsOpts::default());
+        bits.add(Bit { kind: B::CHUNK, x: 16.0, y: 16.0, s: 3.0, ..Bit::default() });
+        let f = scene(|p| bits.draw(p));
+        assert_eq!(at(&f, Layer::Base, 15, 14), hex("#e8f2ff"));
+        assert_eq!(at(&f, Layer::Base, 13, 15), hex("#1c2030"));
+    }
+
+    #[test]
+    fn a_bit_fades_out_over_its_last_0_4_seconds() {
+        let row = |life: f64| {
+            let mut bits = Bits::new(BitsOpts::default());
+            bits.add(Bit { x: 16.5, y: 16.5, s: 4.0, c: red(), life, ..Bit::default() });
+            let f = scene(|p| bits.draw(p));
+            (12..20).map(|x| if at(&f, Layer::Base, x, 16) != 0 { '#' } else { '.' }).collect::<String>()
+        };
+        // alpha is life / 0.4, dithered on row 16 where a cell shows when alpha beats (0.5, 8.5, 2.5, 10.5) / 16 for x mod 4 = 0..3
+        assert_eq!(row(0.4), "..#####."); // alpha 1
+        assert_eq!(row(5.0), "..#####."); // capped at 1
+        assert_eq!(row(0.2), "..#.#.#."); // alpha 0.5: x = 14, 16, 18
+        assert_eq!(row(0.04), "....#..."); // alpha 0.1: x = 16 only
+    }
+
+    #[test]
+    fn a_drip_is_a_dot_with_a_fainter_one_above_it() {
+        let mut bits = Bits::new(BitsOpts::default());
+        bits.add(Bit { kind: B::DRIP, x: 16.5, y: 17.5, c: red(), ..Bit::default() });
+        let f = scene(|p| bits.draw(p));
+        assert_eq!(at(&f, Layer::Base, 16, 17), red());
+        // the upper dot has alpha 0.5, which beats the dither threshold of its cell (16, 16)
+        assert_eq!(at(&f, Layer::Base, 16, 16), red());
+        assert_eq!(art(&f, Layer::Base).matches('#').count(), 2);
+    }
+
+    #[test]
+    fn a_sparkle_of_arm_6_adds_tip_coloured_diagonals_two_out_and_a_tip_past_60_percent() {
+        let (c, tip) = (red(), hex("#3030e0"));
+        let draw = |arm: f64| {
+            let mut f = create_split_frame(15, 15, 0, 0);
+            sparkle(&mut painter_for(&mut f), 7.5, 7.5, arm, c, tip, 0.6);
+            f
+        };
+        let six = draw(6.0);
+        for (x, y) in [(9, 9), (5, 5), (9, 5), (5, 9)] {
+            assert_eq!(at(&six, Layer::Base, x, y), tip, "({x}, {y})");
+        }
+        assert_eq!(at(&six, Layer::Base, 8, 8), c, "the inner diagonals stay in c");
+        // cross arms: c up to 3.6 px, tip beyond
+        assert_eq!((at(&six, Layer::Base, 10, 7), at(&six, Layer::Base, 11, 7), at(&six, Layer::Base, 13, 7)), (c, tip, tip));
+        // from arm 5 on there are no outer diagonals
+        assert_eq!(at(&draw(5.0), Layer::Base, 9, 9), 0);
+    }
+
+    #[test]
+    fn flare_rays_between_the_axes_are_shorter_than_the_vertical_ray_which_is_shorter_than_l() {
+        let ramp = [hex("#101010"), hex("#2020a0"), hex("#40c040"), hex("#e0e040")];
+        let mut f = create_split_frame(24, 24, 0, 0);
+        flare(&mut painter_for(&mut f), 8.0, 8.0, 10.0, 10.0, &ramp);
+        // the horizontal rays reach l = 10 (the last full-alpha sample is at 9), nothing at 11
+        assert_ne!(at(&f, Layer::Base, 17, 8), 0);
+        assert_eq!(at(&f, Layer::Base, 19, 8), 0);
+        // the downward ray reaches 0.6 l = 6: full alpha at 5, nothing from 7 on
+        assert_ne!(at(&f, Layer::Base, 8, 13), 0);
+        assert_eq!(at(&f, Layer::Base, 8, 15), 0);
+        // the diagonals reach 0.3 l = 3, which is 2.1 px each way
+        assert_ne!(at(&f, Layer::Base, 9, 9), 0);
+        assert_eq!(at(&f, Layer::Base, 11, 11), 0);
+    }
+
+    #[test]
+    fn a_hot_band_has_a_white_rim_and_a_cold_one_the_last_ramp_colour() {
+        let ramp: Vec<u32> = ["#102030", "#203040", "#304050", "#405060", "#506070", "#607080"].iter().map(|s| hex(s)).collect();
+        let rim = |hot: bool| {
+            let mut f = create_split_frame(32, 32, 0, 0);
+            band(&mut painter_for(&mut f), 16.0, 16.0, 8.0, 1.0, 2.0, 1.0, &ramp, |_| true, hot);
+            at(&f, Layer::Base, 24, 16)
+        };
+        assert_eq!(rim(true), WHITE);
+        assert_eq!(rim(false), ramp[5]);
+    }
+
+    #[test]
+    fn a_crystals_glint_whitens_a_band_of_its_lit_side_at_the_given_height() {
+        let ramp: Vec<u32> = (1..=8).map(|i| hex(&format!("#{:02x}3020", i * 20))).collect();
+        let whites = |glint: f64| {
+            let mut f = create_split_frame(32, 32, 0, 0);
+            crystal(&mut painter_for(&mut f), 16.0, 28.0, 14.0, 8.0, 0.0, &ramp, &CrystalOpts { glint, ..CrystalOpts::default() });
+            let mut v = Vec::new();
+            for y in 0..32 {
+                for x in 0..32 {
+                    if at(&f, Layer::Base, x, y) == WHITE {
+                        v.push((x, y));
+                    }
+                }
+            }
+            v
+        };
+        // this crystal has no white of its own (its tip is only the outline), so without a glint there is none
+        assert_eq!(whites(-1.0), []);
+        // glint 0.5: rows 20 and 21 (heights 0.54 and 0.46, within 0.05 of 0.5), left of the ridge at x = 15.5
+        assert_eq!(whites(0.5), [(14, 20), (15, 20), (14, 21), (15, 21)]);
     }
 }

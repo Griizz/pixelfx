@@ -138,6 +138,89 @@ mod tests {
         }
     }
 
+    /// Distance of `p` from the line through `a` and `b`.
+    fn off_line(p: [f64; 2], a: [f64; 2], b: [f64; 2]) -> f64 {
+        let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
+        ((p[0] - a[0]) * dy - (p[1] - a[1]) * dx).abs() / js::hypot(dx, dy)
+    }
+
+    #[test]
+    fn a_bolts_first_displacement_is_perpendicular_to_its_chord_and_at_most_jag_times_the_chord() {
+        // depth 1: one midpoint, moved along the chord's normal by (2u - 1) * jag * length, u in [0, 1)
+        let (a, b) = ([0.0, 0.0], [40.0, 30.0]); // length 50, direction (0.8, 0.6)
+        let (jag, l) = (0.22, 50.0);
+        let mut widest = 0.0f64;
+        for seed in 1..=40 {
+            let path = bolt(&Rng::new(seed as f64), a[0], a[1], b[0], b[1], jag, 1.0);
+            assert_eq!(path.len(), 3);
+            let d = [path[1][0] - 20.0, path[1][1] - 15.0];
+            assert!((d[0] * 0.8 + d[1] * 0.6).abs() < 1e-9, "seed {seed}: displaced along the chord: {d:?}");
+            let off = js::hypot(d[0], d[1]);
+            assert!(off <= jag * l + 1e-9, "seed {seed}: displaced {off} > jag * length {}", jag * l);
+            widest = widest.max(off);
+        }
+        // and the amplitude is really used, not a smaller one
+        assert!(widest > 0.5 * jag * l, "the widest of 40 seeds was only {widest}");
+    }
+
+    #[test]
+    fn a_deep_bolt_stays_within_a_few_jags_of_its_chord() {
+        // every level adds at most jag * (its segment length), a halving series: well under 3 * jag * length
+        let (a, b) = ([0.0, 0.0], [60.0, 0.0]);
+        for seed in 1..=20 {
+            let path = bolt(&Rng::new(seed as f64), a[0], a[1], b[0], b[1], 0.22, 5.0);
+            for p in &path {
+                assert!(off_line(*p, a, b) <= 3.0 * 0.22 * 60.0, "seed {seed}: {p:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_straight_fork_leaves_the_bolt_at_between_0_4_and_1_times_spread_to_either_side() {
+        let spread = 0.9;
+        let (mut left, mut right) = (0, 0);
+        for seed in 1..=10 {
+            let r = Rng::new(seed as f64);
+            let main = bolt(&r, 0.0, 0.0, 60.0, 0.0, 0.22, 5.0);
+            let f = forks(&r, &main, ForkOpts { count: 6.0, len: 20.0, jag: 0.0, spread });
+            for branch in &f {
+                let i = main.iter().position(|p| *p == branch[0]).unwrap();
+                let inc = [main[i][0] - main[i - 1][0], main[i][1] - main[i - 1][1]];
+                let out = [branch.last().unwrap()[0] - branch[0][0], branch.last().unwrap()[1] - branch[0][1]];
+                let turn = (inc[0] * out[1] - inc[1] * out[0]).atan2(inc[0] * out[0] + inc[1] * out[1]);
+                assert!((0.4 * spread - 1e-9..=spread + 1e-9).contains(&turn.abs()), "seed {seed}: turned {turn}");
+                if turn < 0.0 {
+                    left += 1;
+                } else {
+                    right += 1;
+                }
+            }
+        }
+        assert!(left > 0 && right > 0, "forks must go to both sides: {left} / {right}");
+    }
+
+    #[test]
+    fn a_forks_own_jag_roughens_its_branch_and_none_leaves_it_straight() {
+        let main = bolt(&Rng::new(2.0), 0.0, 0.0, 60.0, 0.0, 0.22, 5.0);
+        let branches = |jag: f64| forks(&Rng::new(8.0), &main, ForkOpts { count: 5.0, len: 20.0, jag, spread: 0.9 });
+        for branch in branches(0.0) {
+            assert_eq!(branch.len(), 9, "a fork is a depth 3 bolt");
+            let (a, b) = (branch[0], *branch.last().unwrap());
+            assert!(branch.iter().all(|&p| off_line(p, a, b) < 1e-9), "{branch:?}");
+        }
+        let mut widest = 0.0f64;
+        for branch in branches(0.3) {
+            let (a, b) = (branch[0], *branch.last().unwrap());
+            let reach = len(a, b);
+            for &p in &branch {
+                let off = off_line(p, a, b);
+                assert!(off <= 3.0 * 0.3 * reach + 1e-9, "{off} off a branch of reach {reach}");
+                widest = widest.max(off);
+            }
+        }
+        assert!(widest > 0.3, "jag 0.3 left every fork straight: widest {widest}");
+    }
+
     #[test]
     fn a_star_alternates_tip_and_inner_radius_starting_with_a_tip_at_the_given_rotation() {
         let s = star(10.0, 20.0, 3.0, 8.0, 5.0, 0.0);

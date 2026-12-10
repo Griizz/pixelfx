@@ -1140,6 +1140,11 @@ mod tests {
         // mirrored about the placement: local x = 1 goes to the left of it
         o.set("flip", true);
         assert_eq!(draw(&o), "........\n........\n.#......\n........");
+        // a quarter turn about the placement: local +x points down the frame; the pixel's centre (1.5, 0.5)
+        // lands at (3 - 0.5, 1 + 1.5) = (2.5, 2.5)
+        let mut q = Opts::new();
+        q.set("x", 3.0).set("y", 1.0).set("angle", std::f64::consts::FRAC_PI_2);
+        assert_eq!(draw(&q), "........\n........\n..#.....\n........");
     }
 
     #[test]
@@ -1162,6 +1167,20 @@ mod tests {
     }
     static ONCE: Effect = Effect { meta: Meta { name: "once", duration: 1.0, ..Meta::DEFAULT }, draw: Some(clock), ..Effect::EMPTY };
     static LOOPING: Effect = Effect { meta: Meta { name: "looping", duration: 1.0, loop_: true, ..Meta::DEFAULT }, draw: Some(clock), ..Effect::EMPTY };
+    static LOOP_HALF: Effect = Effect { meta: Meta { name: "loop-half", duration: 0.5, loop_: true, ..Meta::DEFAULT }, draw: Some(clock), ..Effect::EMPTY };
+    static ONCE_HALF: Effect = Effect { meta: Meta { name: "once-half", duration: 0.5, ..Meta::DEFAULT }, draw: Some(clock), ..Effect::EMPTY };
+    /// A sim that draws one pixel at `floor(t * 4)`, whatever time `draw` is given.
+    struct Clockwork;
+    impl Sim for Clockwork {
+        fn draw(&mut self, p: &mut Painter<'_>, t: f64, _o: &Opts) {
+            p.px((t * 4.0).floor(), 0.0, RED);
+        }
+    }
+    fn make_clockwork(_: &Opts) -> Box<dyn Sim> {
+        Box::new(Clockwork)
+    }
+    static SIM_LOOP_HALF: Effect = Effect { meta: Meta { name: "sim-loop-half", duration: 0.5, loop_: true, ..Meta::DEFAULT }, create: Some(make_clockwork), ..Effect::EMPTY };
+    static SIM_ONCE_HALF: Effect = Effect { meta: Meta { name: "sim-once-half", duration: 0.5, ..Meta::DEFAULT }, create: Some(make_clockwork), ..Effect::EMPTY };
     fn clock_x(fx: &mut FxInstance) -> String {
         let mut f = create_frame(8, 1, 0, 0);
         fx.draw(&mut f, None);
@@ -1182,6 +1201,18 @@ mod tests {
         assert_eq!(looping.t(), 1.25);
         assert_eq!(clock_x(&mut looping), ".#......");
         assert_eq!(clock_x(&mut once), "....#...", "held at t = duration");
+    }
+
+    #[test]
+    fn loop_time_wraps_at_the_effects_own_duration_for_draw_only_effects_and_sims() {
+        // t = 0.75 with a 0.5 s duration: a loop draws at 0.25 (x = 1), a one-shot holds at 0.5 (x = 2)
+        for (looping, once) in [(&LOOP_HALF, &ONCE_HALF), (&SIM_LOOP_HALF, &SIM_ONCE_HALF)] {
+            let (mut l, mut o) = (create_fx(looping, &Opts::new()), create_fx(once, &Opts::new()));
+            l.update(0.75);
+            o.update(0.75);
+            assert_eq!(clock_x(&mut l), ".#......", "{}", looping.meta.name);
+            assert_eq!(clock_x(&mut o), "..#.....", "{}", once.meta.name);
+        }
     }
 
     #[test]
@@ -1263,7 +1294,9 @@ mod tests {
     }
 
     #[test]
-    fn seek_then_draw_equals_stepping_update_by_one_frame_for_a_draw_only_effect() {
+    fn seek_to_the_t_an_updated_instance_holds_draws_the_same_frame_and_in_any_order() {
+        // Both sides hold the same accumulated `t` by construction, so this checks that `seek` sets `t` and that
+        // frames are a pure function of it. Drift of `seek(i / fps)` against stepped `update` is covered in bake.rs.
         let mut stepped = create_fx(&SWEEP, &Opts::new());
         let mut t = 0.0;
         let mut frames = Vec::new();
@@ -1417,7 +1450,7 @@ mod tests {
     }
 
     #[test]
-    fn resolve_options_leaves_arrays_that_are_not_colour_ramps_alone() {
+    fn resolve_options_leaves_string_lists_and_values_that_are_not_ramps_alone() {
         // a list that is not colours keeps its own length
         let r = resolve_options(&OPTS_META, &opts(r#"{"n":["x","y","z","w","v"]}"#));
         assert_eq!(strs(&r, "n"), ["x", "y", "z", "w", "v"]);
@@ -1428,6 +1461,74 @@ mod tests {
             let r = resolve_options(&OPTS_META, &opts(&format!(r#"{{"pal":{odd}}}"#)));
             assert_eq!(r.get("pal"), js::json_parse(odd).ok().as_ref(), "{odd}");
         }
+    }
+
+    #[test]
+    #[ignore = "open question: a numeric array is not a colour ramp (is_ramp accepts numbers), but one of a different length than its default is resampled into hex strings"]
+    fn resolve_options_does_not_resample_numeric_arrays() {
+        const FOCUS: Meta = Meta { name: "focus", options: r#"{"focus":[160,100]}"#, ..Meta::DEFAULT };
+        let r = resolve_options(&FOCUS, &opts(r#"{"focus":[1,2,3]}"#));
+        assert_eq!(r.get("focus"), js::json_parse("[1,2,3]").ok().as_ref());
+    }
+
+    #[test]
+    fn resolve_options_resamples_a_real_palette_to_the_default_length() {
+        const EIGHT: Meta = Meta {
+            name: "eight",
+            options: r##"{"pal":["#000000","#000000","#000000","#000000","#000000","#000000","#000000","#000000"]}"##,
+            ..Meta::DEFAULT
+        };
+        let night: Vec<Json> = crate::core::color::pal::NIGHT.iter().map(|h| Json::Str(h.to_string())).collect();
+        let mut o = Opts::new();
+        o.set("pal", night);
+        // 6 -> 8: k = round(i * 5 / 7) = 0, 1, 1, 2, 3, 4, 4, 5
+        assert_eq!(
+            strs(&resolve_options(&EIGHT, &o), "pal"),
+            ["#07060d", "#0c0a18", "#0c0a18", "#131026", "#1b1734", "#241f44", "#241f44", "#2f2956"]
+        );
+    }
+
+    #[test]
+    fn resolve_options_gives_a_stock_actor_to_an_actor_effect_and_keeps_a_callers() {
+        const A1: Meta = Meta { name: "a1", actor: 1, ..Meta::DEFAULT };
+        const A2: Meta = Meta { name: "a2", actor: 2, ..Meta::DEFAULT };
+        let scale = |m: &Meta, o: &Opts| resolve_options(m, o).actor.map(|a| a.k);
+        assert_eq!(scale(&A1, &Opts::new()), Some(1.0));
+        assert_eq!(scale(&A2, &Opts::new()), Some(2.0));
+        assert_eq!(scale(&Meta::DEFAULT, &Opts::new()), None, "an effect without an actor gets none");
+        let mut theirs = Opts::new();
+        theirs.actor = Some(stock_actor(2));
+        assert_eq!(scale(&A1, &theirs), Some(2.0), "the caller's actor wins");
+        assert_eq!(scale(&Meta::DEFAULT, &theirs), Some(2.0), "and is kept even when the effect has no use for one");
+    }
+
+    #[test]
+    fn placements_union_and_contains() {
+        let both = Placements::FRAME | Placements::STRIP;
+        assert_eq!(both, Placements::FRAME.union(Placements::STRIP));
+        assert!(both.contains(Placements::FRAME) && both.contains(Placements::STRIP) && both.contains(both));
+        assert!(Placements::FRAME.contains(Placements::FRAME));
+        assert!(!Placements::FRAME.contains(Placements::STRIP));
+        assert!(!Placements::STRIP.contains(both));
+    }
+
+    #[test]
+    fn layers_for_asks_layers_fn_with_the_options_else_lists_layers() {
+        fn by_option(o: &Opts) -> &'static [Layer] {
+            if o.flag("back") { &[Layer::Back, Layer::Base] } else { &[Layer::Base] }
+        }
+        const VAR: Meta = Meta { layers_fn: Some(by_option), ..Meta::DEFAULT };
+        let mut o = Opts::new();
+        assert_eq!(VAR.layers_for(&o), [Layer::Base]);
+        o.set("back", true);
+        assert_eq!(VAR.layers_for(&o), [Layer::Back, Layer::Base]);
+        assert_eq!(Meta::DEFAULT.layers_for(&o), [Layer::Base, Layer::Light]);
+    }
+
+    #[test]
+    #[should_panic(expected = "bad meta.options JSON")]
+    fn meta_options_panics_on_unparseable_json() {
+        Meta { name: "broken", options: "{", ..Meta::DEFAULT }.options();
     }
 
     #[test]

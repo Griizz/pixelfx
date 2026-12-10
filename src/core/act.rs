@@ -1342,13 +1342,47 @@ mod tests {
         assert_eq!((get(1.0, "hx"), get(1.0, "wl")), (0.0, 1.0));
     }
 
+    /// The numbers a pose may leave out, with what the rig reads for them (`solve` in rig.rs).
+    const RIG_DEFAULTS: [(&str, f64); 9] =
+        [("hx", 0.0), ("hy", 0.0), ("twist", 0.0), ("sa", 0.0), ("wl", 1.0), ("wz", 1.0), ("fzz", 2.4), ("bzz", -2.4), ("sb", std::f64::consts::PI)];
+
     #[test]
-    #[ignore = "bug: lerp_pose gives b's value from u = 0 for a number a leaves unset (hy: 6 at u = 0, want 0): the `None => out.set(k, vn)` arm"]
-    fn lerp_pose_grows_a_number_only_b_names_from_nothing() {
-        let (a, b) = (Pose::new(), pose! { hy: 6 });
-        assert_eq!(lerp_pose(&a, &b, 0.0).num_or("hy", 0.0), 0.0);
-        assert_eq!(lerp_pose(&a, &b, 0.5).num_or("hy", 0.0), 3.0);
-        assert_eq!(lerp_pose(&a, &b, 1.0).n("hy"), 6.0);
+    #[ignore = "bug: lerp_pose gives b's value from u = 0 for a number a leaves unset and the rig has a default for (hy: 6 at u = 0, want 0): the `None => out.set(k, vn)` arm"]
+    fn lerp_pose_eases_a_number_only_b_names_from_the_rigs_default() {
+        for (k, rest) in RIG_DEFAULTS {
+            let mut b = Pose::new();
+            b.set(k, rest + 8.0);
+            for u in [0.0, 0.25, 0.5, 1.0] {
+                let got = lerp_pose(&Pose::new(), &b, u).n(k);
+                assert!(near(got, rest + 8.0 * u), "{k} at u = {u}: {got}, want {}", rest + 8.0 * u);
+            }
+        }
+    }
+
+    #[test]
+    #[ignore = "bug: lerp_pose holds a number only a names until the next key, then pops it to the default, for every key but hx, hy, lean, crouch and wl: the ease-back list"]
+    fn lerp_pose_eases_a_number_only_a_names_back_to_the_rigs_default() {
+        for (k, rest) in RIG_DEFAULTS {
+            let mut a = Pose::new();
+            a.set(k, rest + 8.0);
+            for u in [0.0, 0.25, 0.5, 1.0] {
+                let got = lerp_pose(&a, &Pose::new(), u).n(k);
+                assert!(near(got, rest + 8.0 * (1.0 - u)), "{k} at u = {u}: {got}, want {}", rest + 8.0 * (1.0 - u));
+            }
+        }
+    }
+
+    #[test]
+    fn lerp_pose_does_not_ease_turn_or_ghost_from_zero() {
+        // `turn` unset is computed by the rig from the hands, not 0; easing it from 0 would swing the chest
+        // through a turn nobody asked for
+        let b = pose! { turn: 1.0, ghost: 1 };
+        for u in [0.0, 0.5] {
+            assert_ne!(lerp_pose(&Pose::new(), &b, u).num("turn"), Some(u), "turn at u = {u}");
+        }
+        // `ghost: 1` is a flag: it is on from the first step of the segment, not faded in from 0 (falsy)
+        assert!(lerp_pose(&Pose::new(), &b, 0.0).flag("ghost"));
+        assert!(lerp_pose(&Pose::new(), &b, 0.5).flag("ghost"));
     }
 
     // ---- timing
@@ -1399,6 +1433,32 @@ mod tests {
         assert_eq!(num(poses[1].get("pose").unwrap(), "fx"), 10.0);
         assert!(act_timing(&BARE).is_none());
         assert_eq!(num(&act_timing(&LOOPED).unwrap(), "recovery"), 0.0, "a loop has no recovery");
+    }
+
+    static TIMED_HITS: Effect = effect(
+        None,
+        None,
+        1.0,
+        false,
+        Some(|| Act {
+            hits: vec![
+                Hit { t: 0.1, ..Hit::DEFAULT },
+                Hit { t: 0.2, push: Some(3.0), skin: Skin::Is("ice"), ..Hit::DEFAULT },
+                Hit { t: 0.3, push: Some(5.0), target: false, skin: Skin::Null, ..Hit::DEFAULT },
+            ],
+            ..Act::DEFAULT
+        }),
+    );
+
+    #[test]
+    fn act_timing_says_how_hard_each_hit_pushes_and_what_it_leaves_on_the_target() {
+        let j = act_timing(&TIMED_HITS).unwrap();
+        let hits = j.get("hits").and_then(Json::as_array).unwrap();
+        let push: Vec<f64> = hits.iter().map(|h| h.get("push").and_then(Json::as_f64).unwrap()).collect();
+        assert_eq!(push, [1.2, 3.0, 0.0], "1.2 unless it says, none for a hit with target: false");
+        assert!(hits[0].get("skin").is_none());
+        assert_eq!(hits[1].get("skin").and_then(Json::as_str), Some("ice"));
+        assert!(hits[2].get("skin").is_some_and(|s| s.is_null()), "`skin: null` clears it");
     }
 
     static MOVING: Effect = effect(
@@ -1481,7 +1541,7 @@ mod tests {
     }
 
     #[test]
-    fn a_hit_shakes_the_picture_for_its_duration_only() {
+    fn a_hit_shakes_the_picture_within_its_amp_and_less_as_it_dies_down() {
         let mut a = create_act(&SHAKY, &at_feet());
         let mut during = Vec::new();
         let mut after = Vec::new();
@@ -1491,13 +1551,19 @@ mod tests {
             if before {
                 assert_eq!(a.shake(), [0.0, 0.0], "t = {}", a.t());
             } else if a.t() > 0.3 + DT && a.t() < 0.3 + 0.2 - DT {
-                during.push(a.shake());
+                during.push((a.t(), a.shake()));
             } else if a.t() > 0.3 + 0.2 + 2.0 * DT {
                 after.push(a.shake());
             }
         }
-        assert!(during.iter().any(|s| *s != [0.0, 0.0]), "{during:?}");
         assert!(after.iter().all(|s| *s == [0.0, 0.0]), "{after:?}");
+        // a throw of `amp` (40 px) at the hit that dies away to nothing over the 0.2 s; up and down it is 0.7 of that
+        for &(t, [sx, sy]) in &during {
+            let left = 40.0 * (0.5 - t + DT) / 0.2;
+            assert!(sx.abs() <= left + 0.5 && sy.abs() <= 0.7 * left + 0.5, "t = {t}: ({sx}, {sy}) with {left} px left in it");
+        }
+        let peak = during.iter().filter(|(t, _)| *t < 0.4).map(|(_, s)| s[0].abs()).fold(0.0, f64::max);
+        assert!(peak > 10.0, "the first 0.1 s throws it by up to {peak} px, with an amp of 40");
     }
 
     #[test]
@@ -1508,6 +1574,160 @@ mod tests {
         for (lap, (t, _)) in starts.iter().enumerate() {
             assert!((lap as f64 + 0.5..lap as f64 + 0.5 + 2.0 * DT).contains(t), "lap {lap}: {t}");
         }
+    }
+
+    static HIT_TARGETS: Effect = effect(
+        None,
+        None,
+        2.0,
+        false,
+        Some(|| Act {
+            hits: vec![
+                Hit { t: 0.1, skin: Skin::Is("char"), ..Hit::DEFAULT },
+                Hit { t: 0.2, at: Some(1.0), skin: Skin::Is("ice"), straw: Some(3.0), ..Hit::DEFAULT },
+                Hit { t: 0.4, target: false, skin: Skin::Is("red"), stop: Some(0.05), ..Hit::DEFAULT },
+            ],
+            targets: vec![TargetDef { x: Some(30.0) }, TargetDef { x: Some(50.0) }],
+            ..Act::DEFAULT
+        }),
+    );
+
+    #[test]
+    fn a_hit_lands_on_every_target_or_the_one_it_names_and_on_none_with_target_false() {
+        let mut a = create_act(&HIT_TARGETS, &at_feet());
+        assert!(freezes(&mut a, 0.15).is_empty());
+        assert_eq!((a.targets[0].skin, a.targets[1].skin), (Some("char"), Some("char")), "no `at`: every target");
+        freezes(&mut a, 0.3);
+        assert_eq!((a.targets[0].skin, a.targets[1].skin), (Some("char"), Some("ice")), "`at: 1`: the second one only");
+        assert_eq!((a.targets[0].straw.len(), a.targets[1].straw.len()), (8, 8 + 3), "the straw each hit sheds: 8 unless it says");
+        let theta = a.targets[1].theta;
+        let freeze = freezes(&mut a, 0.6);
+        assert_eq!(freeze.len(), 1, "a hit with target: false still freezes the act");
+        assert_eq!((a.targets[0].skin, a.targets[1].skin), (Some("char"), Some("ice")), "and leaves the targets alone");
+        assert_ne!(a.targets[1].theta, theta, "(they go on swaying on their own)");
+    }
+
+    #[test]
+    fn a_targets_straw_follows_the_seed_of_the_act() {
+        let straw = |seed: f64| {
+            let mut o = at_feet();
+            o.set("seed", seed);
+            let mut a = create_act(&HIT_TARGETS, &o);
+            run(&mut a, 0.3);
+            a.targets.iter().flat_map(|g| g.straw.iter().map(|s| (s.x, s.y))).collect::<Vec<_>>()
+        };
+        assert_eq!(straw(3.0), straw(3.0));
+        assert_ne!(straw(3.0), straw(8.0));
+    }
+
+    static DUSTY: Effect = effect(
+        None,
+        None,
+        1.0,
+        false,
+        Some(|| Act { dust: vec![Dust { t: 0.2, x: 10.0, n: Some(5.0), dir: Some(1.0), c: Some("#ff0000") }], ..Act::DEFAULT }),
+    );
+
+    #[test]
+    fn dust_is_kicked_up_once_at_its_time_off_the_floor_and_settles() {
+        let red = hex("#ff0000");
+        let mut a = create_act(&DUSTY, &at_feet());
+        run(&mut a, 0.15);
+        assert!(a.specks.is_empty());
+        while a.t() < 0.2 {
+            a.update(DT);
+        }
+        assert_eq!(a.specks.len(), 5, "`n` specks");
+        run(&mut a, 0.05);
+        assert!(a.specks.len() <= 5, "once, not every step");
+        let mut f = frame();
+        a.draw(&mut f, ActDraw { body: true, target: false });
+        let cells: Vec<(i64, i64)> = (0..W * H).filter(|&i| f.color[i] == red).map(|i| ((i % W) as i64 - FEET[0] as i64, (i / W) as i64 - FEET[1] as i64)).collect();
+        assert!(!cells.is_empty() && cells.len() <= 10, "{cells:?}");
+        // 10 px to the right of the feet give or take 3, flying right (`dir: 1`) for 0.05 s, one to three px above the floor
+        assert!(cells.iter().all(|&(x, y)| (7..=19).contains(&x) && (-5..=-1).contains(&y)), "{cells:?}");
+        run(&mut a, 0.4);
+        let mut f = frame();
+        a.draw(&mut f, ActDraw { body: true, target: false });
+        assert!(f.color.iter().all(|&c| c != red), "the dust has settled");
+    }
+
+    static GHOSTLY: Effect = effect(
+        None,
+        None,
+        1.0,
+        false,
+        Some(|| Act { poses: Some(vec![key_how(0.0, pose! { ghost: true, x: 0 }, "line"), key_how(0.2, pose! { ghost: false, x: 30 }, "line")]), ..Act::DEFAULT }),
+    );
+
+    #[test]
+    fn a_pose_that_asks_for_after_images_leaves_a_trail_of_light_that_fades_after_it() {
+        let lights = |a: &mut ActInstance| {
+            let mut f = frame();
+            a.draw(&mut f, ActDraw::default());
+            f.light.iter().filter(|&&l| l & 0xffffff != 0).count()
+        };
+        let mut still = create_act(&STANDING, &at_feet());
+        run(&mut still, 0.15);
+        assert_eq!((still.ghosts.len(), lights(&mut still)), (0, 0), "no after-images unless a pose asks");
+        let mut a = create_act(&GHOSTLY, &at_feet());
+        run(&mut a, 0.15);
+        assert!((1..=7).contains(&a.ghosts.len()), "{}", a.ghosts.len());
+        assert!(lights(&mut a) > 100, "after-images are light");
+        // the pose stops asking at 0.2 s and the last one is gone 0.16 s later
+        run(&mut a, 0.5);
+        assert_eq!((a.ghosts.len(), lights(&mut a)), (0, 0));
+    }
+
+    static BREATHING_HELD: Effect = effect(None, None, 1.0, false, Some(|| Act { poses: Some(vec![key(0.0, Pose::new()), key(1.0, Pose::new())]), ..Act::DEFAULT }));
+    static MOVING_CROUCH: Effect = effect(None, None, 1.0, false, Some(|| Act { poses: Some(vec![key(0.0, Pose::new()), key_how(1.0, pose! { crouch: 10 }, "line")]), ..Act::DEFAULT }));
+    static LOOP_POSES: Effect = effect(
+        None,
+        None,
+        1.0,
+        true,
+        Some(|| Act { poses: Some(vec![key(0.0, pose! { fx: 0 }), key_how(1.0, pose! { fx: 12 }, "line")]), ..Act::DEFAULT }),
+    );
+
+    #[test]
+    fn a_body_nothing_is_asked_of_breathes_a_pixel_up_and_down_three_times_a_second() {
+        let at = |fx: &'static Effect, secs: f64| {
+            let mut a = create_act(fx, &at_feet());
+            run(&mut a, secs);
+            let q = a.pose().unwrap();
+            (q.n("crouch"), q.n("fy"), q.n("by"))
+        };
+        // in at 1/3 s, out at 2/3 s
+        assert_eq!(at(&STANDING, 0.2), (0.0, -15.0, -15.0));
+        assert_eq!(at(&STANDING, 0.5), (1.0, -14.0, -14.0));
+        assert_eq!(at(&STANDING, 0.8), (0.0, -15.0, -15.0));
+        // between two keys that hardly differ and are far apart in time he is as good as standing: past the last key as well
+        assert_eq!(at(&BREATHING_HELD, 0.5).0, 1.0);
+        assert_eq!(at(&STANDING, 3.2).0, 1.0);
+        // between keys that do move him he doesn't breathe on top of it: halfway to a crouch of 10
+        assert!(near(at(&MOVING_CROUCH, 0.55).0, 5.0), "{}", at(&MOVING_CROUCH, 0.55).0);
+    }
+
+    #[test]
+    fn a_loops_poses_start_over_every_lap() {
+        let mut a = create_act(&LOOP_POSES, &at_feet());
+        run(&mut a, 0.55);
+        assert_eq!(a.pose().unwrap().n("fx"), 6.0, "halfway along the first lap");
+        run(&mut a, 1.0);
+        assert_eq!(a.pose().unwrap().n("fx"), 6.0, "and the same on the second, not stuck at the last key");
+    }
+
+    static FREEZE_AT_THE_END: Effect = effect(None, None, 1.0, false, Some(|| Act { hits: vec![stop_hit(1.0, 0.3)], ..Act::DEFAULT }));
+
+    #[test]
+    fn a_one_shot_is_not_done_while_a_hit_at_its_last_instant_holds_it() {
+        let mut a = create_act(&FREEZE_AT_THE_END, &at_feet());
+        while a.t() < 1.0 {
+            a.update(DT);
+        }
+        assert!(a.frozen() && !a.done());
+        run(&mut a, 0.35);
+        assert!(!a.frozen() && a.done());
     }
 
     // ---- the effect inside the act
@@ -1637,5 +1857,115 @@ mod tests {
         a.draw(&mut f, ActDraw { body: false, target: false });
         assert_eq!(drawn(&f), [Layer::Back, Layer::Base]);
         assert_eq!(f.layer(), Layer::Front);
+    }
+
+    static OFFSET: Effect = effect(None, None, 1.0, false, Some(|| Act { poses: Some(vec![key(0.0, pose! { x: 10, y: -8 })]), ..Act::DEFAULT }));
+
+    #[test]
+    fn the_poses_x_and_y_move_the_body_from_the_feet_and_a_flip_mirrors_the_x_only() {
+        for flip in [false, true] {
+            let mut o = at_feet();
+            o.set("flip", flip);
+            let mut a = create_act(&OFFSET, &o);
+            let mut f = frame();
+            a.draw(&mut f, ActDraw { body: true, target: false });
+            let r = posed(a.pose().unwrap());
+            // 10 px along the way it faces and 8 up; where two pixels of the body meet the later one is on top
+            let mut want = std::collections::HashMap::new();
+            for i in 0..r.n {
+                let x = if flip { FEET[0] - 10.0 - r.xs[i] as f64 - 1.0 } else { FEET[0] + 10.0 + r.xs[i] as f64 };
+                let y = FEET[1] - 8.0 + r.ys[i] as f64;
+                if (0.0..W as f64).contains(&x) && (0.0..H as f64).contains(&y) {
+                    want.insert((x as usize, y as usize), r.color[i]);
+                }
+            }
+            assert!(want.len() > 100);
+            for (&(x, y), &c) in &want {
+                assert_eq!(f.color[y * W + x], c, "flip {flip}, ({x}, {y})");
+            }
+        }
+    }
+
+    /// Green in front of every cell of the standing body.
+    fn green_body(p: &mut Painter<'_>, _t: f64, _o: &Opts) {
+        for r in 0..38 {
+            for c in 0..24 {
+                if REST.mask[r * 24 + c] == 1 {
+                    p.px(c as f64 - 12.0, r as f64 - 38.0, FRONT);
+                }
+            }
+        }
+    }
+    /// One green pixel well to the side of the body and above its head.
+    fn green_beside(p: &mut Painter<'_>, _t: f64, _o: &Opts) {
+        p.px(20.0, -30.0, FRONT);
+    }
+    static GREEN_BODY: Effect = effect(
+        Some(green_body),
+        None,
+        1.0,
+        false,
+        Some(|| Act { on_body: true, poses: Some(vec![key(0.0, pose! { lean: 8, crouch: 3 })]), ..Act::DEFAULT }),
+    );
+    static GREEN_BESIDE: Effect = effect(
+        Some(green_beside),
+        None,
+        1.0,
+        false,
+        Some(|| Act { on_body: true, poses: Some(vec![key(0.0, pose! { lean: 6, crouch: 2 })]), ..Act::DEFAULT }),
+    );
+    static GREEN_BESIDE_HALF: Effect = effect(
+        Some(green_beside),
+        None,
+        1.0,
+        false,
+        Some(|| Act { on_body: true, follow: Some(0.5), poses: Some(vec![key(0.0, pose! { lean: 6, crouch: 2 })]), ..Act::DEFAULT }),
+    );
+    static GREEN_BESIDE_FIXED: Effect = effect(
+        Some(green_beside),
+        None,
+        1.0,
+        false,
+        Some(|| Act { on_body: true, follow: Some(0.0), poses: Some(vec![key(0.0, pose! { lean: 6, crouch: 2 })]), ..Act::DEFAULT }),
+    );
+
+    #[test]
+    fn what_an_effect_paints_on_the_standing_body_goes_with_the_body_into_its_pose() {
+        let mut a = create_act(&GREEN_BODY, &at_feet());
+        let mut f = frame();
+        a.draw(&mut f, ActDraw { body: true, target: false });
+        let r = posed(a.pose().unwrap());
+        assert!(r.n > 100);
+        // where two pixels of the body meet the later one is on top
+        let mut top = std::collections::HashMap::new();
+        for i in 0..r.n {
+            top.insert((FEET[0] as i32 + r.xs[i], FEET[1] as i32 + r.ys[i]), i);
+        }
+        let (mut green, mut other) = (0, 0);
+        for (&(x, y), &i) in &top {
+            let c = f.color[y as usize * W + x as usize];
+            if r.src[i] >= 0 {
+                // a pixel the standing body has to stand for: its own shade of the effect's green
+                assert!(c >> 24 == 255 && c & 0x00ff_00ff == 0 && (c >> 8) & 255 > 0, "({x}, {y}): {c:08x}");
+                green += 1;
+            } else {
+                // one it hasn't (a limb out of reach of the standing body): its own colour
+                assert_eq!(c, r.color[i], "({x}, {y})");
+                other += 1;
+            }
+        }
+        assert!(green > 100, "{green} green and {other} other pixels");
+    }
+
+    #[test]
+    fn what_an_effect_paints_beside_the_body_moves_with_it_by_follow() {
+        // lean 6 and crouch 2 carry a pixel up at head height 6 to the side and 2 down; `follow` scales that
+        for (effect, dx, dy) in [(&GREEN_BESIDE, 6.0, 2.0), (&GREEN_BESIDE_HALF, 3.0, 1.0), (&GREEN_BESIDE_FIXED, 0.0, 0.0)] {
+            let mut a = create_act(effect, &at_feet());
+            let mut f = frame();
+            a.draw(&mut f, ActDraw { body: true, target: false });
+            assert_eq!(f.color.iter().filter(|&&c| c == FRONT).count(), 1);
+            assert_eq!(at(&f, 20.0 + dx, -30.0 + dy), FRONT, "dx {dx}, dy {dy}");
+        }
     }
 }

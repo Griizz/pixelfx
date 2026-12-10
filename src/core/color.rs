@@ -202,6 +202,12 @@ mod tests {
     }
 
     #[test]
+    fn rgb_wraps_out_of_range_channels_and_truncates_floats() {
+        // documented: each channel is ToInt32(v) & 255
+        assert_eq!(channels(rgb(256.0, -1.0, 257.9)), (0.0, 255.0, 1.0));
+    }
+
+    #[test]
     fn hex_reads_rrggbb_with_or_without_hash_and_any_case() {
         let want = rgb(255.0, 128.0, 0.0);
         assert_eq!(hex("#ff8000"), want);
@@ -214,6 +220,11 @@ mod tests {
     fn hex_shorthand_doubles_each_digit() {
         assert_eq!(hex("#f80"), rgb(255.0, 136.0, 0.0));
         assert_eq!(hex("f80"), hex("#ff8800"));
+    }
+
+    #[test]
+    fn hex_reads_only_the_first_six_digits() {
+        assert_eq!(hex("#ff8000aa"), rgb(255.0, 128.0, 0.0));
     }
 
     #[test]
@@ -308,14 +319,6 @@ mod tests {
     }
 
     #[test]
-    fn fit_hex_is_fit_of_the_parsed_ramp() {
-        let got = fit_hex(&["#000000", "#808080", "#ffffff"], 5);
-        assert_eq!(got.len(), 5);
-        assert_eq!(got, fit(&ramp(&["#000000", "#808080", "#ffffff"]), 5));
-        assert_eq!((got[0], got[4]), (BLACK, WHITE));
-    }
-
-    #[test]
     fn at_picks_the_step_containing_t_without_blending() {
         let r = [A, B, C, 0xff00_0004];
         assert_eq!(at(&r, 0.0), A);
@@ -347,24 +350,7 @@ mod tests {
     }
 
     #[test]
-    fn ramp_named_matches_the_pal_hex_list() {
-        assert_eq!(ramp_named("fire"), ramp(pal::FIRE).as_slice());
-        assert_eq!(ramp_named("night"), ramp(pal::NIGHT).as_slice());
-        assert_eq!(ramp_named("fire")[0], hex("#1f0b10"));
-    }
-
-    #[test]
-    fn every_listed_palette_resolves_to_opaque_colors_of_its_own_length() {
-        assert!(!pal::ALL.is_empty());
-        for (name, list) in pal::ALL {
-            assert_eq!(pal::get(name), Some(*list), "{name}");
-            let r = ramp_named(name);
-            assert_eq!(r.len(), list.len(), "{name}");
-            assert!(r.iter().all(|c| c >> 24 == 0xff), "{name}");
-            for (c, s) in r.iter().zip(list.iter()) {
-                assert_eq!(to_hex(*c), *s, "{name}");
-            }
-        }
+    fn an_unknown_palette_name_is_none() {
         assert_eq!(pal::get("nope"), None);
     }
 

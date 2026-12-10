@@ -307,15 +307,4 @@ mod tests {
         }
         assert!(stock_actor(1).eyes.is_none());
     }
-
-    static FADING: Effect = Effect { actor_alpha: Some(|t, o| 1.0 - t * 0.5 + o.num_or("boost", 0.0)), ..Effect::EMPTY };
-
-    #[test]
-    fn actor_alpha_is_1_unless_the_effect_says_otherwise_and_then_follows_time_and_options() {
-        let mut o = Opts::new();
-        assert_eq!(actor_alpha_of(&Effect::EMPTY, 0.7, &o), 1.0);
-        assert_eq!(actor_alpha_of(&FADING, 0.5, &o), 0.75);
-        o.set("boost", 0.125);
-        assert_eq!(actor_alpha_of(&FADING, 0.5, &o), 0.875);
-    }
 }

@@ -266,7 +266,9 @@ pub fn render_act(effect: &'static Effect, opts: &RenderOpts) -> Rendered {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::core::act::{key, Act, Hit, TargetDef};
     use crate::core::painter::Painter;
+    use crate::core::rig::Pose;
 
     const RED: u32 = 0xff00_00ff;
     const GREEN: u32 = 0xff00_ff00;
@@ -457,7 +459,7 @@ mod tests {
 
     #[test]
     fn edge_fade_scales_the_light_by_a_smoothstep_of_the_distance_to_the_nearest_edge() {
-        let mut f = lit_frame(20, 20, &[(0, 10, LIT), (3, 10, LIT), (7, 10, LIT), (8, 10, LIT), (10, 10, LIT)]);
+        let mut f = lit_frame(20, 20, &[(0, 10, LIT), (3, 10, LIT), (7, 10, LIT), (8, 10, LIT), (10, 10, LIT), (11, 10, LIT), (12, 10, LIT)]);
         edge_fade(&mut f, 8);
         assert_eq!(f.light[10 * 20], EE0);
         assert_eq!(f.light[10 * 20 + 3], EE3);
@@ -465,6 +467,9 @@ mod tests {
         // from the e-th pixel on, nothing changes
         assert_eq!(f.light[10 * 20 + 8], LIT);
         assert_eq!(f.light[10 * 20 + 10], LIT);
+        // on the far side the band starts 8 pixels from the right edge: x = 11 is the 8th, x = 12 the 7th
+        assert_eq!(f.light[10 * 20 + 11], LIT);
+        assert_eq!(f.light[10 * 20 + 12], EE7);
     }
 
     #[test]
@@ -583,5 +588,170 @@ mod tests {
         let f = &render_frames(&ORDER, &o).frames[0];
         assert_eq!(rgba_at(&f.color, 24, p % 24, p / 24), [255, 0, 0, 255]);
         assert_eq!(f.color.chunks(4).filter(|c| c[3] != 0).count(), 2);
+    }
+
+    // ---- what RenderOpts hands on
+
+    fn seeded(p: &mut Painter<'_>, _t: f64, o: &Opts) {
+        p.px(o.num_or("seed", 0.0), 0.0, RED);
+    }
+    static SEEDED: Effect = Effect { meta: meta(8.0, 1.0, 0.0, false), draw: Some(seeded), ..Effect::EMPTY };
+
+    #[test]
+    fn render_frames_hands_its_seed_to_the_effect() {
+        let marked = |seed: f64| {
+            let f = &render_frames(&SEEDED, &RenderOpts { seed: Some(seed), ..opts(None, None) }).frames[0];
+            (0..8).filter(|&k| f.raw[k] != 0).collect::<Vec<_>>()
+        };
+        assert_eq!((marked(3.0), marked(5.0)), (vec![3], vec![5]));
+    }
+
+    fn actor_in(t: f64, _o: &Opts) -> f64 {
+        if t < 0.5 {
+            0.0
+        } else {
+            1.0
+        }
+    }
+    const ACTOR_IN_META: Meta = Meta { origin: [12.0, 20.0], actor: 1, fps: 4.0, ..meta(24.0, 24.0, 1.0, false) };
+    static ACTOR_IN: Effect = Effect { meta: ACTOR_IN_META, actor_alpha: Some(actor_in), ..Effect::EMPTY };
+    static ACTOR_IN_LOOP: Effect = Effect { meta: Meta { loop_: true, ..ACTOR_IN_META }, actor_alpha: Some(actor_in), ..Effect::EMPTY };
+
+    #[test]
+    fn the_actor_is_drawn_with_the_alpha_the_effect_asks_for_at_the_time_of_the_frame() {
+        let shown = |fx: &'static Effect| render_frames(fx, &opts(None, None)).frames.iter().map(|f| f.color.chunks(4).any(|c| c[3] != 0)).collect::<Vec<_>>();
+        // frames at 0, 0.25, 0.5, 0.75 and (a one-shot) 1 s: the actor is there from 0.5 s on
+        assert_eq!(shown(&ACTOR_IN), [false, false, true, true, true]);
+        assert_eq!(shown(&ACTOR_IN_LOOP), [false, false, true, true]);
+    }
+
+    #[test]
+    fn the_actor_is_mirrored_with_the_flip_option() {
+        let seen = |flip: bool| {
+            let mut o = Opts::new();
+            o.set("flip", flip);
+            let f = &render_frames(&ACTOR_ONLY, &RenderOpts { options: Some(o), ..opts(None, None) }).frames[0];
+            (0..24 * 24).map(|i| f.color[i * 4 + 3] != 0).collect::<Vec<bool>>()
+        };
+        let (plain, flipped) = (seen(false), seen(true));
+        assert!(plain.iter().any(|&b| b));
+        assert_ne!(plain, flipped, "the figure is not its own mirror image, or this proves nothing");
+        // about the line between the cells either side of its feet, x = 12 on this canvas
+        let mirrored: Vec<bool> = (0..24 * 24).map(|i| plain[i / 24 * 24 + 23 - i % 24]).collect();
+        assert_eq!(flipped, mirrored);
+    }
+
+    // ---- render_act
+
+    fn act_mark(p: &mut Painter<'_>, _t: f64, o: &Opts) {
+        p.px(o.num_or("seed", 0.0), -30.0 + o.num_or("dy", 0.0), GREEN);
+    }
+    const ACT_META: Meta = Meta { origin: [8.0, 8.0], ..meta(16.0, 16.0, 1.0, false) };
+    const fn acted(meta: Meta, act: fn() -> crate::core::act::Act) -> Effect {
+        Effect { meta, draw: Some(act_mark), act: Some(act), ..Effect::EMPTY }
+    }
+    static ACTED: Effect = acted(ACT_META, || Act { targets: vec![TargetDef { x: Some(40.0) }], ..Act::DEFAULT });
+    static ACTED_LOOP: Effect = acted(Meta { loop_: true, ..ACT_META }, || Act { poses: Some(vec![key(-0.5, Pose::new()), key(1.5, Pose::new())]), ..Act::DEFAULT });
+    static ACTED_HIT: Effect = acted(ACT_META, || Act { hits: vec![Hit { t: 0.5, stop: Some(0.25), ..Hit::DEFAULT }], ..Act::DEFAULT });
+    static ACTED_SHAKE: Effect = acted(ACT_META, || Act { hits: vec![Hit { t: 0.25, shake: Some(0.5), amp: Some(6.0), ..Hit::DEFAULT }], ..Act::DEFAULT });
+
+    /// Only the effect's one pixel: no actor, no target, on transparency.
+    fn act_opts(fps: f64) -> RenderOpts {
+        RenderOpts { fps: Some(fps), bg: Some("none".into()), no_actor: true, no_target: true, ..RenderOpts::default() }
+    }
+    fn lit_cells(rgba: &[u8], w: usize) -> Vec<(usize, usize)> {
+        rgba.chunks(4).enumerate().filter(|(_, c)| c[3] != 0).map(|(i, _)| (i % w, i / w)).collect()
+    }
+
+    #[test]
+    fn render_act_sizes_the_canvas_from_the_acts_bounds_and_pad_and_puts_the_feet_at_the_pivot() {
+        let b = crate::core::act::act_bounds(&ACTED);
+        let narrow = render_act(&ACTED, &act_opts(8.0));
+        // the default pad is 6 px all round
+        assert_eq!((narrow.w, narrow.h), ((b[2] - b[0] + 12.0) as usize, (b[3] - b[1] + 12.0) as usize));
+        assert_eq!(narrow.pivot, [6.0 - b[0], 6.0 - b[1]]);
+        assert_eq!((narrow.margin, narrow.fps), (0, 8.0));
+        let wide = render_act(&ACTED, &RenderOpts { pad: Some(10.0), ..act_opts(8.0) });
+        assert_eq!((wide.w, wide.h), (narrow.w + 8, narrow.h + 8));
+        assert_eq!(wide.pivot, [narrow.pivot[0] + 4.0, narrow.pivot[1] + 4.0]);
+        // the effect's pixel is drawn 30 above the feet
+        for r in [&narrow, &wide] {
+            assert_eq!(lit_cells(&r.frames[0].clear, r.w), [(r.pivot[0] as usize, r.pivot[1] as usize - 30)]);
+        }
+    }
+
+    #[test]
+    fn render_act_plays_a_one_shot_to_its_end_and_holds_the_last_pose() {
+        let n = |o: RenderOpts| render_act(&ACTED, &o).n;
+        // the first frame, then 8 steps of 1/8 s to the end of the act at 1 s, then 0.3 s held: 3 frames
+        assert_eq!(n(act_opts(8.0)), 1 + 8 + 3);
+        let r = render_act(&ACTED, &act_opts(8.0));
+        assert_eq!((r.frames.len(), r.n), (12, 12));
+        assert_eq!(r.frames.iter().map(|f| f.t).collect::<Vec<_>>(), (0..12).map(|i| i as f64 / 8.0).collect::<Vec<_>>());
+        assert_eq!(n(RenderOpts { hold: Some(0.0), ..act_opts(8.0) }), 9);
+        assert_eq!(n(RenderOpts { hold: Some(1.0), ..act_opts(8.0) }), 9 + 8);
+        // `seconds` cuts it short: 0.5 s is 4 steps, and the hold follows
+        assert_eq!(n(RenderOpts { seconds: Some(0.5), ..act_opts(8.0) }), 1 + 4 + 3);
+    }
+
+    #[test]
+    fn render_act_runs_a_loop_for_two_laps_from_its_windup_and_holds_nothing() {
+        let r = render_act(&ACTED_LOOP, &act_opts(8.0));
+        // the windup starts the clock at -0.5 s; two laps of 1 s on top of that are 2.5 s, 20 steps
+        assert_eq!(r.n, 21);
+        assert_eq!((r.frames[0].t, r.frames[20].t), (-0.5, 2.0));
+    }
+
+    #[test]
+    fn render_act_marks_the_frames_frozen_on_a_hit() {
+        let r = render_act(&ACTED_HIT, &act_opts(8.0));
+        // the hit at 0.5 s holds the act for 0.25 s: two frozen frames, and the clock stands still for a third
+        assert_eq!((0..r.n).filter(|&i| r.frames[i].frozen).collect::<Vec<_>>(), [4, 5]);
+        assert_eq!([3, 4, 5, 6, 7].map(|i| r.frames[i].t), [0.375, 0.5, 0.5, 0.5, 0.625]);
+        // 1 s of act and the three extra frames of the freeze, one more than it took, and the hold
+        assert_eq!(r.n, 1 + 10 + 3);
+    }
+
+    #[test]
+    fn render_act_throws_color_by_the_shake_and_leaves_clear_where_it_is() {
+        let r = render_act(&ACTED_SHAKE, &act_opts(8.0));
+        let home = lit_cells(&r.frames[0].clear, r.w);
+        assert_eq!(home.len(), 1);
+        // the same act run alongside says how far each frame is thrown
+        let mut o = Opts::new();
+        o.set("x", r.pivot[0]).set("y", r.pivot[1]);
+        let mut a = create_act(&ACTED_SHAKE, &o);
+        let mut thrown = 0;
+        for (i, f) in r.frames.iter().enumerate().take(9) {
+            if i > 0 {
+                a.update(1.0 / 8.0);
+            }
+            let [sx, sy] = a.shake();
+            assert_eq!(lit_cells(&f.clear, r.w), home, "frame {i}: clear is the picture before the shake");
+            let to = ((home[0].0 as f64 + sx) as usize, (home[0].1 as f64 + sy) as usize);
+            assert_eq!(lit_cells(&f.color, r.w), [to], "frame {i}, thrown by ({sx}, {sy})");
+            thrown += usize::from(sx != 0.0 || sy != 0.0);
+        }
+        assert!(thrown >= 2, "{thrown} frames thrown");
+    }
+
+    #[test]
+    fn render_act_leaves_out_the_actor_and_the_target_when_told_to() {
+        let lit = |no_actor: bool, no_target: bool| {
+            let r = render_act(&ACTED, &RenderOpts { no_actor, no_target, ..act_opts(8.0) });
+            lit_cells(&r.frames[0].clear, r.w).len()
+        };
+        let (neither, actor, target, both) = (lit(true, true), lit(false, true), lit(true, false), lit(false, false));
+        assert_eq!(neither, 1);
+        assert!(actor > 100 && target > 100, "actor {actor}, target {target}");
+        assert!(both > actor && both > target, "both {both}");
+    }
+
+    #[test]
+    fn render_act_hands_its_seed_and_options_to_the_effect() {
+        let mut o = Opts::new();
+        o.set("dy", 4.0);
+        let r = render_act(&ACTED, &RenderOpts { seed: Some(5.0), options: Some(o), ..act_opts(8.0) });
+        assert_eq!(lit_cells(&r.frames[0].clear, r.w), [(r.pivot[0] as usize + 5, r.pivot[1] as usize - 30 + 4)]);
     }
 }

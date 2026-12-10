@@ -222,17 +222,20 @@ mod tests {
     const fn mover(create: fn(&Opts) -> Box<dyn Sim>) -> Effect {
         Effect { meta: Meta { name: "move", size: [8.0, 8.0], duration: 2.0, ..Meta::DEFAULT }, create: Some(create), ..Effect::EMPTY }
     }
-    static LATE: Effect = mover(|o| chain(vec![Cue::new(&DOT).opt("c", A as f64), Cue::new(&DOT).t(0.5).x(6.0).opt("c", B as f64).opt("v", 100.0)], o));
+    static LATE: Effect = mover(|o| chain(vec![Cue::new(&DOT).opt("c", A as f64), Cue::new(&DOT).t(0.5).x(6.0).opt("c", B as f64).opt("v", 300.0)], o));
     static ENDING: Effect = mover(|o| chain(vec![Cue::new(&DOT).until(0.3).opt("c", A as f64), Cue::new(&BRIEF_DOT).x(5.0).opt("c", B as f64)], o));
     static FLYING: Effect = mover(|o| chain(vec![Cue::new(&DOT).x_fn(|t| if t > 0.25 { 12.0 } else { 0.0 }).opt("dx", 3.0)], o));
     static FLIPPED_CUE: Effect = mover(|o| chain(vec![Cue::new(&DOT).x(12.0).flip(true).opt("dx", 3.0)], o));
     static LAYERED: Effect = mover(|o| chain(vec![Cue::new(&PASSES).x(2.0)], o));
     static SEEDS: Effect = mover(|o| chain(vec![Cue::new(&SEEDED), Cue::new(&SEEDED).opt("dx", 20.0), Cue::new(&SEEDED).opt("dx", 40.0)], o));
+    static LOOP_DOT: Effect = Effect { meta: Meta { name: "leaf", size: [8.0, 8.0], duration: 0.2, loop_: true, ..Meta::DEFAULT }, draw: Some(dot), ..Effect::EMPTY };
+    static LOOPING_CUE: Effect = mover(|o| chain(vec![Cue::new(&LOOP_DOT).until(0.4)], o));
+    static RISING: Effect = mover(|o| chain(vec![Cue::new(&DOT).y(-3.0), Cue::new(&DOT).x(5.0).y_fn(|t| if t > 0.25 { 2.0 } else { 0.0 }).opt("c", B as f64)], o));
 
-    /// The move at `secs`, its origin at x = ORIGIN on row 0, with `opts`.
-    fn at(fx: &'static Effect, opts: &[(&str, Json)], secs: f64) -> FxInstance {
+    /// The move at `secs`, its origin at x = ORIGIN on row `y`, with `opts`.
+    fn at_y(fx: &'static Effect, opts: &[(&str, Json)], secs: f64, y: f64) -> FxInstance {
         let mut o = Opts::new();
-        o.set("x", ORIGIN).set("y", 0.0);
+        o.set("x", ORIGIN).set("y", y);
         for (k, v) in opts {
             o.set(k, v.clone());
         }
@@ -241,6 +244,16 @@ mod tests {
             inst.update(DT);
         }
         inst
+    }
+    /// The move at `secs`, its origin at x = ORIGIN on row 0, with `opts`.
+    fn at(fx: &'static Effect, opts: &[(&str, Json)], secs: f64) -> FxInstance {
+        at_y(fx, opts, secs, 0.0)
+    }
+    /// Every lit pixel of a move whose origin is on row 4 of a frame 9 rows high, as (x, y, colour), row by row.
+    fn cells(fx: &'static Effect, opts: &[(&str, Json)], secs: f64) -> Vec<(usize, usize, u32)> {
+        let mut f = create_split_frame(W, 9, 0, 0);
+        at_y(fx, opts, secs, 4.0).draw(&mut f, None);
+        f.pixels(Layer::Base).iter().enumerate().filter(|(_, &c)| c != 0).map(|(i, &c)| (i % W, i / W, c)).collect()
     }
     /// What the layer shows: x and colour of each lit pixel on row 0.
     fn row(inst: &mut FxInstance, layer: Layer) -> Vec<(usize, u32)> {
@@ -256,12 +269,11 @@ mod tests {
     #[test]
     fn a_cue_starts_at_its_offset_with_its_own_clock() {
         assert_eq!(base(&LATE, &[], 0.4), [(O, A)]);
-        let both = base(&LATE, &[], 0.6);
-        assert_eq!((both[0], both.len()), ((O, A), 2));
-        // the second cue's effect is 0.1 s old: at 100 px/s it has moved about 10 px from its x of 6
-        let (x, c) = both[1];
-        assert_eq!(c, B);
-        assert!((x as f64 - (ORIGIN + 6.0 + 10.0)).abs() <= 1.0, "x = {x}");
+        // 30 steps of 1/60 s make 0.5 s, the second cue's offset: not there a step before, there at it, brand new
+        assert_eq!(base(&LATE, &[], 29.0 * DT), [(O, A)]);
+        assert_eq!(base(&LATE, &[], 30.0 * DT), [(O, A), (O + 6, B)]);
+        // 6 steps on it is 0.1 s old: at 300 px/s it has moved 30 px from its x of 6
+        assert_eq!(base(&LATE, &[], 36.0 * DT), [(O, A), (O + 6 + 30, B)]);
     }
 
     #[test]
@@ -275,6 +287,22 @@ mod tests {
     fn a_cues_x_can_be_a_function_of_the_moves_time() {
         assert_eq!(base(&FLYING, &[], 0.1), [(O + 3, A)]);
         assert_eq!(base(&FLYING, &[], 0.4), [(O + 12 + 3, A)]);
+    }
+
+    #[test]
+    fn a_cues_y_can_be_a_number_or_a_function_of_the_moves_time_and_a_flip_leaves_it_be() {
+        // the move's origin is on row 4 and y is down: the first cue 3 up, the second at its x of 5 and 0 down, then 2 down
+        assert_eq!(cells(&RISING, &[], 0.1), [(O, 1, A), (O + 5, 4, B)]);
+        assert_eq!(cells(&RISING, &[], 0.4), [(O, 1, A), (O + 5, 6, B)]);
+        let flip = [("flip", Json::Bool(true))];
+        assert_eq!(cells(&RISING, &flip, 0.4), [(O - 1, 1, A), (O - 6, 6, B)]);
+    }
+
+    #[test]
+    fn a_looping_cue_goes_on_past_its_effects_length_until_its_until() {
+        assert_eq!(base(&LOOPING_CUE, &[], 0.1), [(O, A)]);
+        assert_eq!(base(&LOOPING_CUE, &[], 0.3), [(O, A)], "the effect is 0.2 s long, but it loops");
+        assert_eq!(base(&LOOPING_CUE, &[], 0.5), []);
     }
 
     #[test]

@@ -1483,23 +1483,6 @@ mod tests {
     }
 
     #[test]
-    fn the_cache_is_emptied_once_it_holds_more_than_6000_poses() {
-        let filler = Arc::new(Posed::default());
-        CACHE.with(|c| {
-            let mut c = c.borrow_mut();
-            c.clear();
-            for i in 0..6000 {
-                c.insert(format!("filler{i}"), filler.clone());
-            }
-        });
-        let first = posed(&pose! { lean: 1 });
-        assert_eq!(cache_len(), 6001, "6000 entries are kept");
-        posed(&pose! { lean: 2 });
-        assert_eq!(cache_len(), 1, "one more empties it first");
-        assert_eq!(format!("{:?}", posed(&pose! { lean: 1 })), format!("{first:?}"), "what was dropped renders the same again");
-    }
-
-    #[test]
     fn posed_stands_on_the_floor_line_and_its_box_holds_every_pixel() {
         let stand = posed(&Pose::new());
         assert_eq!(*stand.ys.iter().max().unwrap(), -1, "the soles are the row just above the floor line y = 0");

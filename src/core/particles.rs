@@ -331,4 +331,35 @@ mod tests {
         stream(5.0, 1.0, 3.0, 10.0, 8.0, 0.4, |_, _, _, _| late += 1);
         assert_eq!(late, 0);
     }
+
+    #[test]
+    fn stream_gives_f_the_same_rng_as_burst_for_the_same_seed_and_index() {
+        let mut want = Vec::new();
+        burst(8, 8.0, |r, i| want.push((i, r.next(), r.next())));
+        let mut got = Vec::new();
+        // a closure life draws from the life rng first; f's rng must not notice
+        stream(1.5, 1.0, 3.0, 10.0, 8.0, |g: &Rng| g.range(0.3, 0.9), |_, _, r, i| got.push((i, r.next(), r.next())));
+        assert!(got.len() >= 3, "{got:?}");
+        for g in &got {
+            assert_eq!(g, &want[g.0], "particle {}", g.0);
+        }
+    }
+
+    #[test]
+    fn stream_life_closure_gives_each_particle_one_stable_life_in_range() {
+        let life = |g: &Rng| g.range(0.3, 0.5);
+        let mut lives = [None::<f64>; 20];
+        let mut seen = 0;
+        for k in 0..60 {
+            stream(1.0 + k as f64 * 0.03, 1.0, 3.0, 10.0, 8.0, life, |age, l, _, i| {
+                assert!((0.3..0.5).contains(&l), "{l}");
+                assert!((0.0..l).contains(&age), "age {age} outside its life {l}");
+                assert_eq!(*lives[i].get_or_insert(l), l, "particle {i} changed its life");
+                seen += 1;
+            });
+        }
+        assert!(seen > 0);
+        let first = lives.iter().flatten().next().unwrap();
+        assert!(lives.iter().flatten().any(|l| l != first), "all particles got the same life: {lives:?}");
+    }
 }
