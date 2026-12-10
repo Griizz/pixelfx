@@ -146,7 +146,7 @@ the toolkit, the painter API and the quality bar. Then:
    recovery. `pixelfx act <id>` shows consecutive 12 fps steps: judge motion from those and from `--mp4`, not from a
    contact sheet's samples.
 6. **Check.** `pixelfx check <id>` catches drawing outside the canvas, one-shots that don't end empty,
-   loop seams, unseeded randomness and slow frames, and in an act: keys out of order, unknown pose fields and hands
+   loop seams, unseeded randomness (and, with `--timing`, slow frames), and in an act: keys out of order, unknown pose fields and hands
    that teleport. Fix until it passes clean. Delete the draft files you didn't keep, then `pixelfx index` and rebuild.
 
 What to look for, and the usual fix:

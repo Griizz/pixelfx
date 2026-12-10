@@ -116,9 +116,22 @@ pub fn compare_with_registry(id: &str, sup: &mut Supervisor, render_id: u32, see
         }
         got.insert((p.frame, p.plane), p);
     }
-    let expected: usize = want.iter().map(BTreeMap::len).sum();
-    if got.len() != expected {
-        return Err(format!("{} planes, registry {expected}", got.len()));
+    // every plane asked for comes back, a layer empty in a frame as a transparent one
+    let asked = Plane::ALL.len();
+    if got.len() != frames * asked {
+        return Err(format!("{} planes, asked for {}", got.len(), frames * asked));
+    }
+    for ((frame, plane), g) in &got {
+        let drawn = want.get(*frame as usize).is_some_and(|m| m.contains_key(plane));
+        if !drawn && g.rgba.iter().any(|b| *b != 0) {
+            return Err(format!("frame {frame} plane {} holds pixels the registry's does not", plane.name()));
+        }
+    }
+    let layers: std::collections::BTreeSet<&str> =
+        want.iter().flat_map(BTreeMap::keys).filter(|p| **p != Plane::Composite).map(|p| p.name()).collect();
+    let reported: std::collections::BTreeSet<&str> = done.layers.iter().map(String::as_str).collect();
+    if layers != reported {
+        return Err(format!("layers: runner {reported:?}, registry {layers:?}"));
     }
     for (i, planes) in want.iter().enumerate() {
         for (plane, px) in planes {

@@ -561,6 +561,14 @@ pub fn layer_sheets(id: &str, fx: &Effect, mut bake: Bake, name: &str) -> (Layer
     (sheets.into_iter().map(|(l, img)| (l, img.png())).collect(), json)
 }
 
+/// Removes the `<stem>.<layer>.png` of every layer not in `written`, so an earlier run's sheet does not sit next to a
+/// JSON that no longer lists it.
+pub fn remove_stale_layers(stem: &str, written: &[Layer]) {
+    for l in Layer::ALL.into_iter().filter(|l| !written.contains(l)) {
+        let _ = std::fs::remove_file(format!("{stem}.{}.png", l.name()));
+    }
+}
+
 /// Each layer an effect drew on apart, then all put together, then the one sheet, over picked frames. Returns a
 /// PNG. The layer rows come from the whole bake, so the picked frames are kept until it ends.
 pub fn layers_preview(id: &str, mut bake: Bake, flat: &Rendered, bg: Option<&[u32]>, max: f64, zoom: Option<f64>) -> Vec<u8> {

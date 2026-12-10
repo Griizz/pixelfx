@@ -79,6 +79,9 @@ fn render(req: &RenderRequest, opts: &Option<Opts>, out: &mut BufWriter<StdoutLo
                 write_plane(out, req.id, i as u32, p, w as u32, h as u32, &buf)?;
             } else if let Some((_, px)) = layers.as_ref().and_then(|ls| ls.iter().find(|(l, _)| plane_of(*l) == p)) {
                 write_plane(out, req.id, i as u32, p, w as u32, h as u32, px)?;
+            } else {
+                // a layer empty in this frame is a transparent stage, not a missing one
+                write_plane(out, req.id, i as u32, p, w as u32, h as u32, &vec![0u8; w * h * 4])?;
             }
         }
         Ok(())

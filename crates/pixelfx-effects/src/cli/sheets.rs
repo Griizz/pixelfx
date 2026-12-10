@@ -25,6 +25,7 @@ pub fn run(args: &[String]) -> i32 {
         let (json, fps, frames, last) = if layered {
             let (pngs, json) = layer_sheets(id, fx, Bake::new(fx, &RenderOpts::default()), name);
             let layers: Vec<_> = pngs.iter().map(|(l, _)| *l).collect();
+            remove_stale_layers(&pjoin(&[&out, id]), &layers);
             for (l, png) in pngs {
                 save(&pjoin(&[&out, &format!("{id}.{}.png", l.name())]), &png);
             }

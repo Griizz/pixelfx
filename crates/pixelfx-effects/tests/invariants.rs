@@ -5,7 +5,7 @@
 //! The whole matrix is baked once, in parallel over looks (`results`); each test reports its own failures.
 
 use pixelfx::core::actor::stock_actor;
-use pixelfx::core::bake::{holds, Bake};
+use pixelfx::core::bake::Bake;
 use pixelfx::core::fx::{js_string, Effect, Frame, Opts};
 use pixelfx::core::js::Json;
 use pixelfx::core::painter::Layer;
@@ -141,10 +141,9 @@ fn check_bake(look: &Look, seed: f64, out: &mut Failures) {
     let (mut count, mut edge) = (0, false);
     while let Some(layers) = bake.next() {
         let f = bake.frame();
-        let held: Vec<Layer> = Layer::ALL.into_iter().filter(|&l| holds(f, l)).collect();
-        let shapes_ok = f.w == w && f.h == h && layers.iter().map(|(l, _)| *l).eq(held.iter().copied()) && layers.iter().all(|(_, px)| px.len() == w * h * 4);
+        let shapes_ok = f.w == w && f.h == h && layers.iter().all(|(_, px)| px.len() == w * h * 4);
         if !shapes_ok {
-            out.plan.push(format!("{at}: frame {count} is not {w}x{h} on exactly the layers holding pixels {held:?}"));
+            out.plan.push(format!("{at}: frame {count} is not {w}x{h} or has a layer buffer of the wrong length"));
         }
         if meta.geometry.is_some() && !edge {
             if let Some((l, x, y)) = edge_drawn(f) {

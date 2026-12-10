@@ -2778,6 +2778,45 @@ mod tests {
         assert!(effective >= 1000, "only {effective} effective cases");
     }
 
+    /// A translucent disc blends each colour under it once and remembers it in a 64-slot table keyed by a hash
+    /// of the colour; with far more colours than slots, many pairs share a slot and the table must hand each
+    /// pixel its own blend, not a neighbour's.
+    #[test]
+    fn translucent_disc_over_many_colours_blends_each_colour_by_itself() {
+        let under = |f: &mut Frame| {
+            let mut p = Painter::new(f);
+            for y in 0..20 {
+                for x in 0..20 {
+                    // 400 distinct opaque colours, in an order that keeps changing the colour from pixel to pixel
+                    let i = (y * 20 + x) as u32;
+                    let c = 0xff00_0000 | ((i * 0x0001_0305) ^ ((i.wrapping_mul(0x9e37_79b1) >> 8) & 0x00ff_ffff));
+                    p.put(x as f64, y as f64, c, 1.0);
+                }
+            }
+        };
+        let paint = |fast: bool| {
+            let mut f = create_frame(20, 20, 0, 0);
+            under(&mut f);
+            let mut p = Painter::new(&mut f);
+            if fast {
+                p.disc(10.0, 10.0, 9.0, 0xffe04020, 0.5)
+            } else {
+                p.disc(10.0, 10.0, 9.0, |_: f64, _: f64| 0xffe04020, |_: f64, _: f64| 0.5)
+            }
+            f.pixels(Layer::Base).to_vec()
+        };
+        let before = {
+            let mut f = create_frame(20, 20, 0, 0);
+            under(&mut f);
+            f.pixels(Layer::Base).to_vec()
+        };
+        let distinct = before.iter().collect::<std::collections::HashSet<_>>().len();
+        assert!(distinct > 300, "{distinct} colours under");
+        let fast = paint(true);
+        assert_ne!(fast, before);
+        assert!(fast == paint(false));
+    }
+
     #[test]
     fn circle_fast_path_matches_the_per_pixel_path() {
         let effective = sweep(

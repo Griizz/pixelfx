@@ -101,6 +101,8 @@ pub fn run(args: &[String]) -> i32 {
                     json
                 } else {
                     let (pngs, json) = layer_sheets(&id, fx, Bake::new(fx, &opts), name);
+                    let written: Vec<_> = pngs.iter().map(|(l, _)| *l).collect();
+                    remove_stale_layers(&pjoin(&[&dir, name]), &written);
                     for (l, png) in pngs {
                         made.push(save(&pjoin(&[&dir, &format!("{name}.{}.png", l.name())]), &png));
                     }

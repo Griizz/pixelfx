@@ -42,6 +42,24 @@ fn a_draw_only_effect_renders_all_frames_and_reports_its_meta() {
 }
 
 #[test]
+fn a_layer_empty_in_a_frame_comes_back_as_a_transparent_plane() {
+    if !have_cargo() {
+        return;
+    }
+    let (mut sup, _) = start("fx_layers", Duration::from_secs(30));
+    let (d, planes) = done(sup.render_blocking(request(1, &[], &[Plane::Base, Plane::Light])).unwrap());
+    assert_eq!(d.layers, ["base", "light"]);
+    assert_eq!(planes.len(), 6 * 2);
+    let light: Vec<bool> = (0..6).map(|f| {
+        let p = planes.iter().find(|p| p.plane == Plane::Light && p.frame == f).expect("a light plane in every frame");
+        assert_eq!(p.rgba.len(), 32 * 24 * 4);
+        !lit(p).is_empty()
+    }).collect();
+    assert!(light[0] && !light[5], "{light:?}");
+    assert!(planes.iter().filter(|p| p.plane == Plane::Base).all(|p| !lit(p).is_empty()));
+}
+
+#[test]
 fn a_draw_only_effect_paints_frames_in_the_order_asked() {
     if !have_cargo() {
         return;

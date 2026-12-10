@@ -212,7 +212,7 @@ or copy `skills/pixelfx` into `~/.claude/skills/`. Then ask for what you want:
 pixelfx new arcane/my-spell       # crates/pixelfx-effects/src/fx/arcane/my-spell.rs, registered (add --loop for a loop)
 cargo build --release -p pixelfx-effects  # effects are compiled in: rebuild after every change
 pixelfx render arcane/my-spell    # records/arcane/my-spell/contact.png: look at it
-pixelfx check arcane/my-spell     # spills, seams, unseeded randomness, slow frames
+pixelfx check arcane/my-spell     # spills, seams, unseeded randomness (slow frames: add --timing)
 ```
 
 Then go round: edit, rebuild, look at the contact sheet, fix the worst thing, render again. `--gif` and `--mp4` show

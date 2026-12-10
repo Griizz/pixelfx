@@ -8,7 +8,8 @@ pub struct Stats {
     pub resident_bytes: u64,
     /// Resident bytes of pinned entries; may exceed `budget_bytes`.
     pub pinned_bytes: u64,
-    /// Canvas bytes of open bakes; outside the eviction budget.
+    /// Upper bound of the canvas bytes of open bakes (`Plan::frame_bytes` × frames, all four layers; which layers a
+    /// look draws on is known only from its frames, so a route holds at most this); outside the eviction budget.
     pub in_flight_bytes: u64,
     /// Bakes holding an open-bake slot.
     pub open_bakes: usize,

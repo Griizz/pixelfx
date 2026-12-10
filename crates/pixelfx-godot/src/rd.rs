@@ -330,6 +330,27 @@ impl RdUploader {
         }
     }
 
+    /// Starts a flush: queues the frees now due, and takes the game frame's ops.
+    fn next_batch(&mut self) -> Vec<Op> {
+        for texture in self.retired.due() {
+            texture.free(&mut self.ops);
+        }
+        std::mem::take(&mut self.ops)
+    }
+
+    /// Binds what the render thread created and notes sets with a refused texture for `take_failed`.
+    fn bind_created(&mut self) {
+        let (sets, retired, failed) = (&mut self.sets, &mut self.retired, &mut self.failed);
+        self.binding.retain(|&id| {
+            let Some(s) = sets.get_mut(&id) else { return false };
+            Self::bind(s, retired).unwrap_or_else(|| {
+                s.refused = true;
+                failed.push((id, UploadError::Device(format!("the RenderingDevice refused a texture of {id:?}"))));
+                false
+            })
+        });
+    }
+
     /// Binds what the render thread created; once every page of a completed set is bound, its canvas is rebound away
     /// and freed by the next flush. Returns whether `set` still waits for a binding; `None` once the device refused
     /// one of its textures (the canvas, its scratch or a page).
@@ -339,7 +360,7 @@ impl RdUploader {
             for texture in canvas.textures.iter_mut().flatten() {
                 waiting |= !texture.bind()?;
             }
-            // The scratch is made after the canvas in the same batch; frames reach the canvas only through it.
+            // The scratch is made in `create`'s batch, before any canvas texture; frames reach the canvas only through it.
             match canvas.scratch.as_ref().map(|s| s.load(Ordering::Acquire)) {
                 Some(REFUSED) => return None,
                 Some(0) => waiting = true,
@@ -373,12 +394,12 @@ impl Uploader for RdUploader {
         MAX_PAGE_BYTES
     }
 
-    /// The canvas, one texture per layer (the layers a bake draws on are known only from its frames, so all four are
-    /// reserved while it is open), and the scratch.
+    /// The scratch, the one texture `create` makes. The canvas's layer textures are made later by `frame`, only for the
+    /// layers a frame draws on, and charge nothing: creating a texture without data costs the render thread next to
+    /// nothing (Stage 5 §4.2).
     fn create_bytes(&self, plan: &Plan) -> usize {
-        let px = |[w, h]: [u32; 2]| w as usize * h as usize * 4;
         match canvas_grid(plan.frames, plan.size, self.max_texture_size) {
-            Ok(Some(grid)) => px(grid.size(plan.size)) * Layer::ALL.len() + px(plan.size),
+            Ok(Some(_)) => plan.size[0] as usize * plan.size[1] as usize * 4,
             Ok(None) | Err(_) => 0,
         }
     }
@@ -496,24 +517,13 @@ impl Uploader for RdUploader {
     /// `take_failed`. Reports the batches that finished since the last flush: their summed render-thread time and
     /// bytes (in `safe`, this flush's own batch).
     fn flush(&mut self) -> FlushReport {
-        for texture in self.retired.due() {
-            texture.free(&mut self.ops);
-        }
-        if !self.ops.is_empty() {
-            let ops = std::mem::take(&mut self.ops);
+        let ops = self.next_batch();
+        if !ops.is_empty() {
             let bytes = ops.iter().map(Op::uploaded).sum();
             let batch = Batch { ops: Mutex::new(ops), bytes, timing: self.timing.clone() };
             RenderingServer::singleton().call_on_render_thread(&Callable::from_custom(batch));
         }
-        let (sets, retired, failed) = (&mut self.sets, &mut self.retired, &mut self.failed);
-        self.binding.retain(|&id| {
-            let Some(s) = sets.get_mut(&id) else { return false };
-            Self::bind(s, retired).unwrap_or_else(|| {
-                s.refused = true;
-                failed.push((id, UploadError::Device(format!("the RenderingDevice refused a texture of {id:?}"))));
-                false
-            })
-        });
+        self.bind_created();
         match self.timing.take() {
             Some((ms, bytes)) => FlushReport { batch_ms: Some(ms), bytes },
             None => FlushReport::default(),
@@ -591,5 +601,324 @@ mod tests {
         let timing = BatchTiming::default();
         timing.add(1.0, usize::MAX);
         assert_eq!(timing.take(), Some((1.0, u32::MAX as usize)));
+    }
+
+    // --- the uploader against a stand-in for the render thread, without Godot ---
+
+    /// What a batch did on the device, in order.
+    #[derive(Debug, PartialEq)]
+    enum Ev {
+        Create(Usage, [u32; 2]),
+        Update(usize),
+        Copy { from: Usage, to: Usage, rect: Rect, at: [i32; 2] },
+        Free(Usage),
+    }
+
+    /// Stands in for the render thread: runs a batch in queue order, gives every texture a RID and its drawable
+    /// texture another, and refuses canvas textures when told to. An op on a texture that does not exist (a copy
+    /// before its creation, a double free) panics.
+    #[derive(Default)]
+    struct Device {
+        next: u64,
+        made: HashMap<u64, Usage>,
+        /// Every texture made, in order, with the reference `region` returns for it.
+        refs: Vec<(Usage, TextureRef)>,
+        log: Vec<Ev>,
+        refuse_canvas: bool,
+    }
+
+    impl Device {
+        fn usage(&self, slot: &Slot) -> Usage {
+            *self.made.get(&slot.load(Ordering::Acquire)).expect("a texture that exists")
+        }
+
+        fn run(&mut self, ops: Vec<Op>) {
+            for op in ops {
+                match op {
+                    Op::Create { slot, drawable, w, h, usage } => {
+                        self.log.push(Ev::Create(usage, [w, h]));
+                        if usage == Usage::Canvas && self.refuse_canvas {
+                            slot.store(REFUSED, Ordering::Release);
+                            drawable.iter().for_each(|d| d.store(REFUSED, Ordering::Release));
+                            continue;
+                        }
+                        self.next += 1;
+                        self.made.insert(self.next, usage);
+                        slot.store(self.next, Ordering::Release);
+                        let shown = self.next + 1000;
+                        drawable.iter().for_each(|d| d.store(shown, Ordering::Release));
+                        self.refs.push((usage, TextureRef(shown)));
+                    }
+                    // The real device skips ops on a texture it refused.
+                    Op::Update { slot, .. } | Op::Copy { dst: slot, .. } if slot.load(Ordering::Acquire) == REFUSED => {}
+                    Op::Update { slot, bytes } => {
+                        self.usage(&slot);
+                        self.log.push(Ev::Update(bytes.len()));
+                    }
+                    Op::Copy { src, dst, rect, to } => {
+                        let (from, to_usage) = (self.usage(&src), self.usage(&dst));
+                        self.log.push(Ev::Copy { from, to: to_usage, rect, at: to });
+                    }
+                    Op::Free { slot, .. } => {
+                        let usage = self.made.remove(&slot.load(Ordering::Acquire)).expect("a texture freed once");
+                        self.log.push(Ev::Free(usage));
+                    }
+                }
+            }
+        }
+
+        fn texture(&self, n: usize) -> TextureRef {
+            self.refs[n].1
+        }
+    }
+
+    /// An uploader and its device. Never dropped (`ManuallyDrop`): dropping an `RdUploader` with textures calls Godot.
+    struct Rig {
+        u: std::mem::ManuallyDrop<RdUploader>,
+        dev: Device,
+    }
+
+    impl Rig {
+        fn new() -> Rig {
+            let u = RdUploader {
+                max_texture_size: 4096,
+                sets: HashMap::new(),
+                ops: Vec::new(),
+                binding: Vec::new(),
+                retired: Retired::default(),
+                timing: BatchTiming::default(),
+                failed: Vec::new(),
+            };
+            Rig { u: std::mem::ManuallyDrop::new(u), dev: Device::default() }
+        }
+
+        /// One game frame with the render thread running the batch inside `flush` (`--render-thread safe`): what the
+        /// batch made is bound by the same flush. Returns what the batch did.
+        fn flush_safe(&mut self) -> Vec<Ev> {
+            let ops = self.u.next_batch();
+            self.dev.run(ops);
+            self.u.bind_created();
+            std::mem::take(&mut self.dev.log)
+        }
+
+        /// One game frame with the batch running after `flush` returned (`--render-thread separate`): the flush binds
+        /// what earlier batches made, so this batch's textures are bound by the next flush.
+        fn flush_separate(&mut self) -> Vec<Ev> {
+            let ops = self.u.next_batch();
+            self.u.bind_created();
+            self.dev.run(ops);
+            std::mem::take(&mut self.dev.log)
+        }
+    }
+
+    const SET: SetId = SetId(1);
+    const BOX: Rect = Rect { x: 1, y: 1, w: 2, h: 2 };
+    const WIDE: Rect = Rect { x: 0, y: 0, w: 3, h: 1 };
+    const CELL: Rect = Rect { x: 0, y: 0, w: 8, h: 8 };
+
+    /// Four 8×8 frames: the canvas is one row of four cells, 32×8.
+    fn plan() -> Plan {
+        Plan { size: [8, 8], origin: [4, 4], frames: 4, fps: 30.0, looping: false }
+    }
+
+    fn on(layer: Layer, drawn: Option<Rect>) -> LayerPixels {
+        LayerPixels { layer, bytes: vec![255; 8 * 8 * 4].into(), w: 8, h: 8, drawn }
+    }
+
+    fn into_scratch(at: [i32; 2]) -> Ev {
+        Ev::Copy { from: Usage::Scratch, to: Usage::Canvas, rect: CELL, at }
+    }
+
+    #[test]
+    fn create_charges_the_scratch_only() {
+        let r = Rig::new();
+        assert_eq!(r.u.create_bytes(&plan()), 8 * 8 * 4, "the canvas textures come later, with the frames");
+        assert_eq!(r.u.create_bytes(&Plan { frames: 0, ..plan() }), 0, "nothing to hold");
+        assert_eq!(r.u.create_bytes(&Plan { size: [5000, 8], ..plan() }), 0, "too large to create at all");
+    }
+
+    #[test]
+    fn a_layers_canvas_is_made_by_the_first_frame_drawing_on_it_before_its_first_copy() {
+        let mut r = Rig::new();
+        r.u.create(SET, &plan()).unwrap();
+        assert_eq!(r.flush_safe(), [Ev::Create(Usage::Scratch, [8, 8])], "create makes only the scratch");
+
+        // A layer entry without pixels draws nothing and makes no canvas.
+        r.u.frame(SET, 0, vec![on(Layer::Back, None), on(Layer::Base, Some(BOX))]);
+        assert_eq!(r.flush_safe(), [Ev::Create(Usage::Canvas, [32, 8]), Ev::Update(256), into_scratch([0, 0])]);
+
+        r.u.frame(SET, 1, vec![on(Layer::Base, Some(BOX)), on(Layer::Front, Some(BOX))]);
+        let log = r.flush_safe();
+        assert_eq!(
+            log,
+            [Ev::Update(256), into_scratch([8, 0]), Ev::Create(Usage::Canvas, [32, 8]), Ev::Update(256), into_scratch([8, 0])],
+            "Front gets its canvas when frame 1 first draws on it, Base keeps its own"
+        );
+
+        r.u.frame(SET, 2, vec![on(Layer::Base, Some(BOX)), on(Layer::Front, Some(BOX))]);
+        assert_eq!(r.flush_safe(), [Ev::Update(256), into_scratch([16, 0]), Ev::Update(256), into_scratch([16, 0])]);
+        let canvases = r.dev.refs.iter().filter(|(u, _)| *u == Usage::Canvas).count();
+        assert_eq!(canvases, 2, "never one for Back or Light");
+    }
+
+    #[test]
+    fn a_frame_is_served_from_the_canvas_only_once_its_layers_texture_is_bound() {
+        let mut r = Rig::new();
+        r.u.create(SET, &plan()).unwrap();
+        r.flush_separate();
+        r.u.frame(SET, 0, vec![on(Layer::Base, Some(BOX))]);
+        r.flush_separate();
+        assert_eq!(r.u.region(SET, 0, Layer::Base), None, "its batch ran after the flush that would bind the texture");
+        for layer in [Layer::Back, Layer::Front, Layer::Light] {
+            assert_eq!(r.u.region(SET, 0, layer), Some(Region::EMPTY), "nothing drawn there, so nothing to wait for");
+        }
+        assert_eq!(r.u.region(SET, 1, Layer::Back), None, "frame 1 was not sent");
+        r.flush_separate();
+        let base = Region { texture: r.dev.texture(1), rect: BOX, at: [1, 1] };
+        assert_eq!(r.u.region(SET, 0, Layer::Base), Some(base));
+
+        // The first frame on a layer waits one more game frame for that layer's texture; the layers already bound do not.
+        r.u.frame(SET, 1, vec![on(Layer::Base, Some(BOX)), on(Layer::Front, Some(BOX))]);
+        r.flush_separate();
+        let cell = Rect { x: 9, y: 1, w: 2, h: 2 };
+        assert_eq!(r.u.region(SET, 1, Layer::Base), Some(Region { texture: r.dev.texture(1), rect: cell, at: [1, 1] }));
+        assert_eq!(r.u.region(SET, 1, Layer::Front), None);
+        assert_eq!(r.u.region(SET, 1, Layer::Light), Some(Region::EMPTY));
+        r.flush_separate();
+        assert_eq!(r.u.region(SET, 1, Layer::Front), Some(Region { texture: r.dev.texture(2), rect: cell, at: [1, 1] }));
+    }
+
+    #[test]
+    fn a_safe_render_thread_binds_a_new_layers_texture_in_the_flush_that_sent_the_frame() {
+        let mut r = Rig::new();
+        r.u.create(SET, &plan()).unwrap();
+        r.u.frame(SET, 0, vec![on(Layer::Front, Some(BOX))]);
+        assert_eq!(r.u.region(SET, 0, Layer::Front), None, "queued, not run");
+        r.flush_safe();
+        assert_eq!(r.u.region(SET, 0, Layer::Front).map(|g| g.texture), Some(r.dev.texture(1)));
+    }
+
+    #[test]
+    fn a_finished_set_moves_to_pages_and_frees_its_scratch_and_only_the_canvases_it_made() {
+        let mut r = Rig::new();
+        r.u.create(SET, &plan()).unwrap();
+        let mut boxes = Vec::new();
+        for i in 0..4 {
+            let mut layers = vec![on(Layer::Base, Some(BOX))];
+            let mut b = [None; 4];
+            b[Layer::Base as usize] = Some(BOX);
+            if i >= 2 {
+                layers.push(on(Layer::Front, Some(WIDE)));
+                b[Layer::Front as usize] = Some(WIDE);
+            }
+            boxes.push(b);
+            r.u.frame(SET, i, layers);
+        }
+        r.flush_safe();
+        let sheet = Arc::new(SheetLayout::pack(&boxes, 4096, MAX_PAGE_BYTES).unwrap());
+        assert_eq!(sheet.pages.len(), 2, "Base and Front");
+        r.u.complete(SET, sheet, None);
+        assert_eq!(r.flush_separate(), [Ev::Free(Usage::Scratch)]);
+        let canvas = |frame, layer| r.u.region(SET, frame, layer).map(|g| g.texture);
+        assert_eq!(canvas(2, Layer::Base), Some(r.dev.texture(1)));
+
+        r.u.page(SET, 0).unwrap();
+        r.u.page(SET, 1).unwrap();
+        let from_canvas = |frame: i32, rect: Rect, at: [i32; 2]| Ev::Copy {
+            from: Usage::Canvas,
+            to: Usage::Page,
+            rect: Rect { x: frame * 8 + rect.x, y: rect.y, w: rect.w, h: rect.h },
+            at,
+        };
+        assert_eq!(
+            r.flush_separate(),
+            [
+                Ev::Create(Usage::Page, [8, 2]),
+                from_canvas(0, BOX, [0, 0]),
+                from_canvas(1, BOX, [2, 0]),
+                from_canvas(2, BOX, [4, 0]),
+                from_canvas(3, BOX, [6, 0]),
+                Ev::Create(Usage::Page, [6, 1]),
+                from_canvas(2, WIDE, [0, 0]),
+                from_canvas(3, WIDE, [3, 0]),
+            ]
+        );
+        assert_eq!(r.u.region(SET, 2, Layer::Base).map(|g| g.texture), Some(r.dev.texture(1)), "pages not bound yet");
+        r.flush_separate();
+        let on_page = Region { texture: r.dev.texture(3), rect: Rect { x: 4, y: 0, w: 2, h: 2 }, at: [1, 1] };
+        assert_eq!(r.u.region(SET, 2, Layer::Base), Some(on_page));
+        let front = Region { texture: r.dev.texture(4), rect: Rect { x: 0, y: 0, w: 3, h: 1 }, at: [0, 0] };
+        assert_eq!(r.u.region(SET, 2, Layer::Front), Some(front));
+        assert_eq!(r.u.region(SET, 0, Layer::Front), Some(Region::EMPTY));
+
+        assert_eq!(r.flush_separate(), [Ev::Free(Usage::Canvas), Ev::Free(Usage::Canvas)], "the canvases, once no item points at them");
+        assert_eq!(r.dev.made.len(), 2, "only the pages are left");
+    }
+
+    #[test]
+    fn a_look_that_draws_nothing_is_ready_once_sent_and_makes_no_texture_or_page() {
+        let mut r = Rig::new();
+        r.u.create(SET, &plan()).unwrap();
+        for frame in 0..2 {
+            r.u.frame(SET, frame, vec![]);
+        }
+        for layer in Layer::ALL {
+            assert_eq!(r.u.region(SET, 0, layer), Some(Region::EMPTY), "ready before anything was even flushed");
+            assert_eq!(r.u.region(SET, 2, layer), None, "frame 2 was not sent");
+        }
+        for frame in 2..4 {
+            r.u.frame(SET, frame, vec![]);
+        }
+        let sheet = SheetLayout::pack(&[[None; 4]; 4], 4096, MAX_PAGE_BYTES).unwrap();
+        assert!(sheet.pages.is_empty());
+        r.u.complete(SET, Arc::new(sheet), None);
+        let mut log = r.flush_safe();
+        for _ in 0..3 {
+            log.extend(r.flush_safe());
+        }
+        assert_eq!(log, [Ev::Create(Usage::Scratch, [8, 8]), Ev::Free(Usage::Scratch)], "no canvas, no page");
+        for layer in Layer::ALL {
+            assert_eq!(r.u.region(SET, 3, layer), Some(Region::EMPTY));
+            assert_eq!(r.u.region(SET, 4, layer), None, "past the last frame");
+        }
+        assert!(r.dev.made.is_empty());
+    }
+
+    #[test]
+    fn freeing_a_half_made_set_frees_its_scratch_and_every_canvas_texture_once() {
+        let mut r = Rig::new();
+        r.u.create(SET, &plan()).unwrap();
+        r.u.frame(SET, 0, vec![on(Layer::Base, Some(BOX))]);
+        r.u.frame(SET, 1, vec![on(Layer::Front, Some(BOX))]);
+        r.u.free(SET);
+        assert_eq!(r.u.region(SET, 0, Layer::Base), None);
+        let mut log = Vec::new();
+        for _ in 0..4 {
+            log.extend(r.flush_safe());
+        }
+        assert_eq!(log.iter().filter(|e| **e == Ev::Free(Usage::Canvas)).count(), 2);
+        assert_eq!(log.iter().filter(|e| **e == Ev::Free(Usage::Scratch)).count(), 1);
+        assert!(r.dev.made.is_empty(), "nothing leaks, nothing is freed twice");
+    }
+
+    #[test]
+    fn a_refused_late_layer_fails_the_set_and_queues_no_more_work() {
+        let mut r = Rig::new();
+        r.u.create(SET, &plan()).unwrap();
+        r.u.frame(SET, 0, vec![on(Layer::Base, Some(BOX))]);
+        r.flush_safe();
+        assert!(r.u.take_failed().is_empty());
+        assert!(r.u.region(SET, 0, Layer::Base).is_some());
+
+        r.dev.refuse_canvas = true;
+        r.u.frame(SET, 1, vec![on(Layer::Base, Some(BOX)), on(Layer::Front, Some(BOX))]);
+        r.flush_safe();
+        let failed = r.u.take_failed();
+        assert_eq!(failed.len(), 1);
+        assert_eq!(failed[0].0, SET);
+        assert!(matches!(failed[0].1, UploadError::Device(_)));
+        assert_eq!(r.u.region(SET, 0, Layer::Base), None, "a refused set draws nothing, even what it drew before");
+        r.u.frame(SET, 2, vec![on(Layer::Base, Some(BOX))]);
+        assert!(r.u.ops.is_empty());
     }
 }

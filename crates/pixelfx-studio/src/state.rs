@@ -109,9 +109,9 @@ impl Default for PreviewState {
 }
 
 impl PreviewState {
-    /// The effect being left: nothing of it stays.
+    /// The effect being left: nothing of it stays, not even a layer view; its layers are not known yet.
     pub fn open(&mut self, id: &str) {
-        let keep = (self.plane, self.backdrop.clone(), self.zoom, self.playback.speed, self.playback.playing, self.playback.repeat);
+        let keep = (Plane::Composite, self.backdrop.clone(), self.zoom, self.playback.speed, self.playback.playing, self.playback.repeat);
         *self = PreviewState { id: Some(id.to_string()), plane: keep.0, backdrop: keep.1, zoom: keep.2, ..PreviewState::default() };
         self.playback.speed = keep.3;
         self.playback.playing = keep.4;
@@ -438,7 +438,10 @@ mod tests {
         s.playback.speed = 0.5;
         s.playback.repeat = false;
         s.apply(Update::Runner(plane(2, 0, Plane::Composite, 1)));
+        s.apply(Update::Runner(done_on(1, 3, &["base"])));
+        s.set_plane(Plane::Base);
         s.apply(Update::Building { id: "c/d".into() });
+        assert_eq!(s.plane, Plane::Composite);
         assert!(s.shown().is_none() && s.ready.is_none());
         assert_eq!((s.backdrop.as_str(), s.zoom, s.playback.speed, s.playback.repeat), ("sky", Some(4), 0.5, false));
         assert_eq!(s.banner, Some(Banner::Building("c/d".into())));

@@ -863,8 +863,9 @@ mod tests {
     const RED: u32 = 0xff00_00ff;
 
     /// Records what the baker sends; `region` follows the uploader contract: each frame's drawn box per layer, at its
-    /// sheet cell once complete. Sets in `withheld` are sent but not drawable; sets in `refuse` are reported failed once
-    /// created.
+    /// sheet cell once complete. Sets in `withheld` are sent but not drawable; a layer in `unbound` has no bound texture
+    /// yet, so its drawn frames have no region (as on the RenderingDevice route while a layer's canvas is not bound),
+    /// while a layer a frame draws nothing on still answers empty; sets in `refuse` are reported failed once created.
     #[derive(Default)]
     struct Fake {
         plans: HashMap<SetId, Plan>,
@@ -872,6 +873,7 @@ mod tests {
         sheets: HashMap<SetId, Arc<SheetLayout>>,
         freed: Vec<SetId>,
         withheld: RefCell<HashSet<SetId>>,
+        unbound: RefCell<HashSet<(SetId, usize)>>,
         refuse: RefCell<Vec<SetId>>,
     }
 
@@ -908,6 +910,9 @@ mod tests {
         fn region(&self, set: SetId, index: usize, layer: Layer) -> Option<Region> {
             let boxes = self.sent.get(&(set, index)).filter(|_| !self.withheld.borrow().contains(&set))?;
             let Some(b) = boxes[layer as usize] else { return Some(Region::EMPTY) };
+            if self.unbound.borrow().contains(&(set, layer as usize)) {
+                return None;
+            }
             let rect = match self.sheets.get(&set).and_then(|s| s.cell(index, layer)) {
                 Some(c) => Rect { x: c.at[0] as i32, y: c.at[1] as i32, w: c.rect.w, h: c.rect.h },
                 None => b,
@@ -1410,6 +1415,32 @@ mod tests {
         c.baker.uploader().withheld.borrow_mut().clear();
         tick(&mut c, 0.0);
         assert_eq!(attachment(&c, h).current, new);
+    }
+
+    #[test]
+    fn the_look_switch_and_plays_wait_for_every_layer_of_frame_zero() {
+        for unbound in [Layer::Base, Layer::Light] {
+            let mut c = core();
+            let h = c.attach(&DOT, &opts(r#"{"n":0}"#), None, SET).unwrap();
+            bake_all(&mut c);
+            c.set_look(h, &opts(r#"{"n":1}"#)).unwrap();
+            let new = attachment(&c, h).pending.clone().unwrap();
+            let set = entry(&c, &new).unwrap().set;
+            c.baker.uploader().unbound.borrow_mut().insert((set, unbound as usize));
+            bake_all(&mut c);
+            tick(&mut c, 0.0);
+            assert_eq!(attachment(&c, h).pending.as_ref(), Some(&new), "{unbound:?} is not bound: the old look stays");
+            c.baker.uploader().unbound.borrow_mut().clear();
+            tick(&mut c, 0.0);
+            assert_eq!(attachment(&c, h).current, new);
+
+            c.spawn(h, at(0.0, 0.0)).unwrap();
+            c.baker.uploader().unbound.borrow_mut().insert((set, unbound as usize));
+            assert!(tick(&mut c, 0.0).is_empty(), "a frame with {unbound:?} unbound is not shown on its other layers either");
+            c.baker.uploader().unbound.borrow_mut().clear();
+            let layers: Vec<Layer> = tick(&mut c, 0.0).iter().map(|d| d.1).collect();
+            assert_eq!(layers, [Layer::Base, Layer::Light]);
+        }
     }
 
     #[test]

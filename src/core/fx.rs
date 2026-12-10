@@ -1470,10 +1470,8 @@ mod tests {
         let mut o = Opts::new();
         o.set("pal", night);
         // 6 -> 8: k = round(i * 5 / 7) = 0, 1, 1, 2, 3, 4, 4, 5
-        assert_eq!(
-            strs(&resolve_options(&EIGHT, &o), "pal"),
-            ["#07060d", "#0c0a18", "#0c0a18", "#131026", "#1b1734", "#241f44", "#241f44", "#2f2956"]
-        );
+        let nights = crate::core::color::pal::NIGHT;
+        assert_eq!(strs(&resolve_options(&EIGHT, &o), "pal"), [0, 1, 1, 2, 3, 4, 4, 5].map(|k| nights[k]));
     }
 
     #[test]

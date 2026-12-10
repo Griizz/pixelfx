@@ -207,9 +207,9 @@ pub trait Uploader {
     fn max_texture_size(&self) -> u32;
     /// The largest finished-sheet texture one call may create.
     fn max_page_bytes(&self) -> usize;
-    /// The bytes `create` would charge the byte budget for `plan`: what a bake that draws on every layer needs of
-    /// textures created while it is open (a canvas per layer and its scratch on the RenderingDevice route, though only
-    /// layers a frame draws on get a texture); 0 when it creates none.
+    /// The bytes `create` would charge the byte budget for `plan`: the textures it makes at once (the scratch on the
+    /// RenderingDevice route); 0 when it makes none. Textures `frame` makes later, such as a layer's canvas, are not
+    /// charged.
     fn create_bytes(&self, plan: &Plan) -> usize;
     /// A bake of `set` begins; `plan` gives its canvas size and frame count. The baker admits it as the bake's first
     /// op under the byte budget, charged `create_bytes(plan)`.

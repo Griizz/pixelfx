@@ -618,11 +618,29 @@ mod tests {
     static ACTOR_IN_LOOP: Effect = Effect { meta: Meta { loop_: true, ..ACTOR_IN_META }, actor_alpha: Some(actor_in), ..Effect::EMPTY };
 
     #[test]
-    fn the_actor_is_drawn_with_the_alpha_the_effect_asks_for_at_the_time_of_the_frame() {
+    fn the_actor_appears_in_the_frame_where_the_effect_first_asks_for_it() {
         let shown = |fx: &'static Effect| render_frames(fx, &opts(None, None)).frames.iter().map(|f| f.color.chunks(4).any(|c| c[3] != 0)).collect::<Vec<_>>();
         // frames at 0, 0.25, 0.5, 0.75 and (a one-shot) 1 s: the actor is there from 0.5 s on
         assert_eq!(shown(&ACTOR_IN), [false, false, true, true, true]);
         assert_eq!(shown(&ACTOR_IN_LOOP), [false, false, true, true]);
+    }
+
+    fn actor_until(t: f64, _o: &Opts) -> f64 {
+        if t <= 0.9 {
+            1.0
+        } else {
+            0.0
+        }
+    }
+    static ACTOR_UNTIL: Effect = Effect { meta: Meta { origin: [12.0, 20.0], actor: 1, fps: 4.0, ..meta(24.0, 24.0, 0.9, false) }, actor_alpha: Some(actor_until), ..Effect::EMPTY };
+
+    /// A one-shot's last frame can lie past its duration (frames at 0 to 1 s for 0.9 s); the effect is asked for
+    /// its alpha at the duration, not past it. (A loop's wrapped time cannot be told from the raw one here: its
+    /// last frame always lies before the duration.)
+    #[test]
+    fn the_actor_alpha_of_a_one_shots_last_frame_is_asked_at_the_duration() {
+        let shown = render_frames(&ACTOR_UNTIL, &opts(None, None)).frames.iter().map(|f| f.color.chunks(4).any(|c| c[3] != 0)).collect::<Vec<_>>();
+        assert_eq!(shown, [true; 5]);
     }
 
     #[test]

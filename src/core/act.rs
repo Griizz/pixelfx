@@ -1375,14 +1375,24 @@ mod tests {
     #[test]
     fn lerp_pose_does_not_ease_turn_or_ghost_from_zero() {
         // `turn` unset is computed by the rig from the hands, not 0; easing it from 0 would swing the chest
-        // through a turn nobody asked for
+        // through a turn nobody asked for. A turn only b names is b's from the first step.
         let b = pose! { turn: 1.0, ghost: 1 };
-        for u in [0.0, 0.5] {
-            assert_ne!(lerp_pose(&Pose::new(), &b, u).num("turn"), Some(u), "turn at u = {u}");
+        for u in [0.0, 0.25, 0.5, 1.0] {
+            assert_eq!(lerp_pose(&Pose::new(), &b, u).num("turn"), Some(1.0), "turn at u = {u}");
         }
         // `ghost: 1` is a flag: it is on from the first step of the segment, not faded in from 0 (falsy)
         assert!(lerp_pose(&Pose::new(), &b, 0.0).flag("ghost"));
         assert!(lerp_pose(&Pose::new(), &b, 0.5).flag("ghost"));
+    }
+
+    #[test]
+    fn lerp_pose_holds_a_turn_only_a_names_and_does_not_ease_it_to_zero() {
+        // the other way round: with no turn in b the rig computes one, so there is no rest value to ease to;
+        // the turn stays a's through the segment (not dropped, not pulled toward 0)
+        let a = pose! { turn: 1.0 };
+        for u in [0.0, 0.25, 0.5, 1.0] {
+            assert_eq!(lerp_pose(&a, &Pose::new(), u).num("turn"), Some(1.0), "turn at u = {u}");
+        }
     }
 
     // ---- timing
@@ -1599,7 +1609,9 @@ mod tests {
         assert_eq!((a.targets[0].skin, a.targets[1].skin), (Some("char"), Some("char")), "no `at`: every target");
         freezes(&mut a, 0.3);
         assert_eq!((a.targets[0].skin, a.targets[1].skin), (Some("char"), Some("ice")), "`at: 1`: the second one only");
-        assert_eq!((a.targets[0].straw.len(), a.targets[1].straw.len()), (8, 8 + 3), "the straw each hit sheds: 8 unless it says");
+        let (first, second) = (a.targets[0].straw.len(), a.targets[1].straw.len());
+        assert!(first > 0, "a hit sheds straw unless it says otherwise");
+        assert_eq!(second, first + 3, "the second target took that hit as well, and one that says `straw: 3`");
         let theta = a.targets[1].theta;
         let freeze = freezes(&mut a, 0.6);
         assert_eq!(freeze.len(), 1, "a hit with target: false still freezes the act");

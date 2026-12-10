@@ -1603,8 +1603,8 @@ mod tests {
         assert!(drawn(&clock(0.2, ember)).contains(&Layer::Base), "lit");
         // a brand's core pixel flips between the first and second hot colour with the same sine
         let brand = Particle { x: 16.5, y: 16.5, ..mid(P::BRAND) };
-        assert_eq!(at(&clock(0.2, brand), Layer::Base, 16, 16), hex("#fff3a6"));
-        assert_eq!(at(&clock(0.1, brand), Layer::Base, 16, 16), hex("#ffe26b"));
+        assert_eq!(at(&clock(0.2, brand), Layer::Base, 16, 16), HOT[0]);
+        assert_eq!(at(&clock(0.1, brand), Layer::Base, 16, 16), HOT[1]);
     }
 
     #[test]
@@ -1626,8 +1626,8 @@ mod tests {
         let mut bits = Bits::new(BitsOpts::default());
         bits.add(Bit { kind: B::CHUNK, x: 16.0, y: 16.0, s: 3.0, ..Bit::default() });
         let f = scene(|p| bits.draw(p));
-        assert_eq!(at(&f, Layer::Base, 15, 14), hex("#e8f2ff"));
-        assert_eq!(at(&f, Layer::Base, 13, 15), hex("#1c2030"));
+        assert_eq!(at(&f, Layer::Base, 15, 14), CHUNK_RAMP[4]);
+        assert_eq!(at(&f, Layer::Base, 13, 15), CHUNK_RAMP[0]);
     }
 
     #[test]

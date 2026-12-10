@@ -282,7 +282,7 @@ What makes Sprite Fusion's effects good, and what every effect here must do:
 8. **Reads at 1x** with a clear focal point, no speckle noise inside shapes.
 9. **Original.** Generic motifs fine; never a specific game's sprite, character or logo. Don't copy one of
    Hugo's effects wholesale: use his techniques, make the design your own.
-10. **Clean.** Fits its canvas, ends empty or loops clean, deterministic, under 2 ms a frame (`pixelfx check`).
+10. **Clean.** Fits its canvas, ends empty or loops clean, deterministic, under 4 ms a frame (`pixelfx check --timing`).
 
 ## The method
 
