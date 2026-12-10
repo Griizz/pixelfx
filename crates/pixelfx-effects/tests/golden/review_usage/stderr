@@ -1,1 +1,1 @@
-usage: pixelfx review [--base <rev>] [--jobs N] [patterns...]
+usage: pixelfx review [--base <rev>] [--jobs N] [--aligned] [patterns...]
