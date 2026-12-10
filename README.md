@@ -213,7 +213,7 @@ pixelfx new arcane/my-spell       # crates/pixelfx-effects/src/fx/arcane/my-spel
 cargo build --release -p pixelfx-effects  # effects are compiled in: rebuild after every change
 pixelfx render arcane/my-spell    # records/arcane/my-spell/contact.png: look at it
 pixelfx check arcane/my-spell     # spills, seams, unseeded randomness (slow frames: add --timing)
-pixelfx review                    # every pixel your change moved, against main: records/review/index.html
+pixelfx review                    # what your change moved (default look and seed 7), against main: records/review/index.html
 ```
 
 Then go round: edit, rebuild, look at the contact sheet, fix the worst thing, render again. `--gif` and `--mp4` show
