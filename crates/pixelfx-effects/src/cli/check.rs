@@ -418,6 +418,9 @@ fn check(id: &str, timing: bool, errs: &mut Vec<String>, notes: &mut Vec<String>
         median_note(&mut s.ms, timing, notes);
     }
     check_controls(fx, &opts, &defaults, errs);
+    if fx.create.is_none() {
+        check_paint_order(fx, &opts, errs);
+    }
     Ok(())
 }
 
@@ -443,6 +446,44 @@ fn check_controls(fx: &'static Effect, opts: &Opts, defaults: &Json, errs: &mut 
         if !m {
             errs.push(format!("control {k} changes nothing at min and max"));
         }
+    }
+}
+
+/// A draw-only effect paints a frame from its time alone: the default look baked in order (`step`) and baked in
+/// reverse on another thread (`frame_at`, so no thread-local cache carries over) gives the same pixels. A hash of
+/// each frame's layers is compared.
+fn check_paint_order(fx: &'static Effect, opts: &Opts, errs: &mut Vec<String>) {
+    let ro = RenderOpts { options: Some(opts.clone()), ..Default::default() };
+    let hash = |bake: &Bake| {
+        let mut hasher = DefaultHasher::new();
+        for l in Layer::ALL {
+            bake.frame().pixels(l).hash(&mut hasher);
+        }
+        hasher.finish()
+    };
+    let mut bake = Bake::new(fx, &ro);
+    let mut forward = Vec::with_capacity(bake.frames());
+    while bake.step() {
+        forward.push(hash(&bake));
+    }
+    let reverse = std::thread::scope(|s| {
+        std::thread::Builder::new()
+            .stack_size(WORKER_STACK)
+            .spawn_scoped(s, || {
+                let mut bake = Bake::new(fx, &ro);
+                let mut out = vec![0; bake.frames()];
+                for i in (0..out.len()).rev() {
+                    bake.frame_at(i);
+                    out[i] = hash(&bake);
+                }
+                out
+            })
+            .expect("spawn a paint-order worker")
+            .join()
+    });
+    let reverse = reverse.unwrap_or_else(|e| resume_unwind(e));
+    if let Some(i) = forward.iter().zip(&reverse).position(|(a, b)| a != b) {
+        errs.push(format!("frame {i} differs when painted out of order"));
     }
 }
 
@@ -760,5 +801,45 @@ mod tests {
     #[test]
     fn options_without_a_control_are_not_varied() {
         assert!(option_looks(&defaults(), &[]).is_empty());
+    }
+
+    thread_local! {
+        /// keyed by nothing: the first time painted sticks
+        static STALE: std::cell::Cell<Option<f64>> = const { std::cell::Cell::new(None) };
+    }
+    fn stale(p: &mut pixelfx::core::painter::Painter<'_>, t: f64, _o: &Opts) {
+        let x = STALE.with(|c| {
+            let v = c.get().unwrap_or(t);
+            c.set(Some(v));
+            v
+        });
+        p.px((x * 10.0).round(), 0.0, 0xff00_00ff);
+    }
+    fn stateless(p: &mut pixelfx::core::painter::Painter<'_>, t: f64, _o: &Opts) {
+        p.px((t * 10.0).round(), 0.0, 0xff00_00ff);
+    }
+    const fn timed(name: &'static str, draw: pixelfx::core::fx::DrawFn) -> Effect {
+        Effect {
+            meta: pixelfx::core::fx::Meta { name, size: [64.0, 64.0], origin: [32.0, 32.0], duration: 0.5, ..pixelfx::core::fx::Meta::DEFAULT },
+            draw: Some(draw),
+            ..Effect::EMPTY
+        }
+    }
+    static STALE_FX: Effect = timed("test-stale", stale);
+    static STATELESS_FX: Effect = timed("test-stateless", stateless);
+
+    #[test]
+    fn a_draw_only_effect_with_a_stale_cache_fails_paint_order() {
+        let mut errs = Vec::new();
+        check_paint_order(&STALE_FX, &Opts::from_json(STALE_FX.meta.options()), &mut errs);
+        assert_eq!(errs.len(), 1, "{errs:?}");
+        assert!(errs[0].ends_with("differs when painted out of order"), "{errs:?}");
+    }
+
+    #[test]
+    fn a_stateless_draw_only_effect_passes_paint_order() {
+        let mut errs = Vec::new();
+        check_paint_order(&STATELESS_FX, &Opts::from_json(STATELESS_FX.meta.options()), &mut errs);
+        assert!(errs.is_empty(), "{errs:?}");
     }
 }
