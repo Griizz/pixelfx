@@ -24,7 +24,7 @@ pub use chain::{chain, shift_hits, shift_keys, Cue};
 pub use color::*;
 pub use font::{font, text_width, Font, Glyph};
 pub use bake::Bake;
-pub use fx::{clamp_u8, clear_frame, composite, composite_layers, create_frame, create_fx, create_split_frame, layer_rgba, painter_for, resolve_options, Bg, Effect, Frame, FxInstance, Meta, Opts, Sim};
+pub use fx::{clamp_u8, clear_frame, composite, composite_layers, create_frame, create_fx, create_split_frame, layer_rgba, painter_for, resolve_options, Bg, Control, ControlKind, Effect, Frame, FxInstance, Meta, Opts, Sim};
 pub use math::*;
 pub use painter::{pal as sprite_pal, Align, ColorArg1, ColorArg2, Layer, Mask, NumArg1, NumArg2, Out, Painter, Pass, SpriteOpts, SpritePal, TextOpts};
 pub use particles::*;

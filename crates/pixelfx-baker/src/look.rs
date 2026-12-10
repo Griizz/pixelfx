@@ -6,7 +6,7 @@ use std::sync::{Arc, Mutex};
 
 use pixelfx::core::actor::Actor;
 use pixelfx::core::color::{fit, to_hex};
-use pixelfx::core::fx::{Effect, Opts, ShapeId, Step, js_string, json_color, to_number, truthy};
+use pixelfx::core::fx::{ControlKind, Effect, Opts, ShapeId, Step, js_string, json_color, to_number, truthy};
 use pixelfx::core::js::Json;
 
 use crate::effect::EffectId;
@@ -214,10 +214,15 @@ fn step_of(effect: &Effect, key: &str) -> Option<Step> {
     effect.meta.steps.iter().find(|(k, _)| *k == key).map(|&(_, s)| s)
 }
 
+/// The rounding step of a number option: its `meta.steps` entry, else its control's step (a count rounds to 1),
+/// else 1.
 fn num_step(effect: &Effect, key: &str) -> f64 {
     match step_of(effect, key) {
         Some(Step::Num(s)) => s,
-        _ => 1.0,
+        _ => match effect.meta.controls.iter().find(|c| c.key == key).map(|c| c.kind) {
+            Some(ControlKind::Num { step, .. }) => step,
+            _ => 1.0,
+        },
     }
 }
 

@@ -361,6 +361,8 @@ pub struct Meta {
     pub geometry: Option<fn(&Opts) -> Geometry>,
     /// The layers a look draws on, in `Layer::ALL` order, when its options change them; None uses `layers`.
     pub layers_fn: Option<fn(&Opts) -> &'static [Layer]>,
+    /// The human-facing controls over `options`, in display order, grouped by the building block they shape.
+    pub controls: &'static [Control],
     /// How finely each option is rounded into a look. Unlisted numbers round to whole units, ramps to 8 levels.
     pub steps: &'static [(&'static str, Step)],
     /// The placement modes it supports.
@@ -386,6 +388,35 @@ pub enum Step {
     Num(f64),
     /// A colour ramp, each colour rounded to this many levels per channel.
     Ramp(u8),
+}
+
+/// One option shown to a person: what it is called, which part of the effect it shapes, and its valid values.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Control {
+    /// The `meta.options` key it sets.
+    pub key: &'static str,
+    pub label: &'static str,
+    /// The building block it belongs to ("Smoke", "Rings", "Debris"); controls of one group are shown together.
+    pub group: &'static str,
+    /// One short sentence on what changing it does; may be empty.
+    pub help: &'static str,
+    pub kind: ControlKind,
+}
+
+/// What values a control takes.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum ControlKind {
+    /// A number in `min..=max`, moved in multiples of `step`.
+    Num { min: f64, max: f64, step: f64 },
+    /// A whole number (a count) in `min..=max`.
+    Count { min: u32, max: u32 },
+    Flag,
+    /// One `"#rrggbb"` colour.
+    Color,
+    /// A colour ramp, dark to bright; any of `color::pal::ALL` can replace it whole.
+    Palette,
+    /// One of these strings.
+    Choice(&'static [&'static str]),
 }
 
 /// A set of placement modes.
@@ -431,6 +462,7 @@ impl Meta {
         layers: &[Layer::Base, Layer::Light],
         geometry: None,
         layers_fn: None,
+        controls: &[],
         steps: &[],
         placements: Placements::FRAME,
         free_angle: false,

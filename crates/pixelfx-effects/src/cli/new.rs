@@ -86,6 +86,7 @@ pub static EFFECT: Effect = Effect {{
             \"palette\": [{palette}],
             \"seed\": 1
         }}\"##,
+        controls: &[Control {{ key: \"palette\", label: \"Palette\", group: \"Look\", help: \"\", kind: ControlKind::Palette }}],
         ..Meta::DEFAULT
     }},
     draw: Some(draw),

@@ -174,6 +174,14 @@ character's mask and pixels), every random number comes from the seeded `Rng` (n
 and math goes through `js::` so frames match on every platform. Generic motifs are fine; never recreate a specific
 game's sprites, characters or logos.
 
+**Controls.** Every effect exposes its human parameters (counts, sizes, densities, speeds, palette) as
+`meta.options`, described by grouped `meta.controls` (`Control { key, label, group, help, kind }`; the group is the
+building block it shapes: Blast, Smoke, Rings, Debris). Read options once per frame or at create, not in hot loops.
+Keep each default equal to the literal it replaced, so default output is unchanged. Keep ranges inside the canvas.
+Choose each `Num` step so the default lies on it (0.01, 0.05, 0.1, 0.25, 0.5, 1, ...): a control's step is also its
+bake rounding, so an off-grid default would bake a different look. `pixelfx check` validates controls against the
+defaults and tries each control's min, max and choices.
+
 ## 4. Porting to another language
 
 If the game is neither Rust nor a browser game and a sprite sheet isn't enough (an effect that follows a moving

@@ -2,7 +2,7 @@ use std::collections::HashSet;
 use std::sync::Arc;
 
 use pixelfx::core::actor::stock_actor;
-use pixelfx::core::fx::{Effect, Geometry, Meta, Opts, ShapeId, Step};
+use pixelfx::core::fx::{Control, ControlKind, Effect, Geometry, Meta, Opts, ShapeId, Step};
 use pixelfx::core::js::json_parse;
 use pixelfx::core::{Layer, Painter};
 use pixelfx_baker::{BakeError, CacheKey, EffectId, EffectLook, LookValue, Plan, Shape, plan, start, take_warnings};
@@ -78,6 +78,32 @@ fn opts(json: &str) -> Opts {
 
 fn look(fx: &'static Effect, json: &str) -> EffectLook {
     EffectLook::new(fx, &opts(json), None)
+}
+
+static POWERED: Effect = Effect {
+    meta: Meta {
+        name: "test-powered",
+        options: r#"{ "power": 1.45, "arms": 6, "tuned": 1.45 }"#,
+        controls: &[
+            Control { key: "power", label: "Power", group: "Blast", help: "", kind: ControlKind::Num { min: 0.0, max: 3.0, step: 0.05 } },
+            Control { key: "arms", label: "Arms", group: "Blast", help: "", kind: ControlKind::Count { min: 1, max: 12 } },
+            Control { key: "tuned", label: "Tuned", group: "Blast", help: "", kind: ControlKind::Num { min: 0.0, max: 3.0, step: 0.05 } },
+        ],
+        steps: &[("tuned", Step::Num(0.5))],
+        ..Meta::DEFAULT
+    },
+    ..Effect::EMPTY
+};
+
+#[test]
+fn a_control_step_rounds_its_option_unless_meta_steps_says_otherwise() {
+    let l = look(&POWERED, "{}");
+    assert_eq!(l.opts(&POWERED).num("power"), 1.45);
+    assert_eq!(l.opts(&POWERED).num("arms"), 6.0);
+    assert_eq!(look(&POWERED, r#"{ "power": 1.52, "arms": 6.4 }"#).opts(&POWERED).num("power"), 1.5);
+    assert_eq!(look(&POWERED, r#"{ "arms": 6.4 }"#).opts(&POWERED).num("arms"), 6.0);
+    // an explicit `meta.steps` entry wins over the control
+    assert_eq!(l.opts(&POWERED).num("tuned"), 1.5);
 }
 
 #[test]

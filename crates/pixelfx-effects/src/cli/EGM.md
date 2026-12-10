@@ -7,7 +7,7 @@ Subcommands of the `pixelfx` binary, one module per tool (Rust ports of the form
 - `main(args) -> i32`: dispatches `render|check|act|list|compare|sheets|index|new|montage|serve|build-gallery`; unknown/missing tool prints `USAGE` to stderr and returns 1 [mod.rs:main, mod.rs:USAGE]
 - `pixelfx render <id|category|pattern>... [--gif] [--mp4] [--sheet] [--all] [--no-actor] [--flat] [--max N] [--zoom N] [--scale N] [--bg KIND] [--seed N] [--fps N] [--opts JSON] [--out DIR] [--loops N]`; no ids → usage, exit 1; exit 1 if any effect failed [render.rs:run]
 - `render::parse_opts(&str) -> Result<Option<Opts>, String>`: JSON.parse semantics for `--opts` [render.rs:parse_opts]
-- `pixelfx check [ids...]`: no args checks every effect; exit 1 if any FAIL [check.rs:run]
+- `pixelfx check [ids...]`: no args checks every effect; exit 1 if any FAIL [check.rs:run]; it also validates `meta.controls` [check.rs:control_errors]
 - `pixelfx act <ids...> [--mp4] [--sheet] [--no-target] [--from S] [--to S] [--step S] [--cols N] [--zoom N] [--bg KIND] [--out FILE] [--seconds S]` [act.rs:run]
 - `pixelfx list [words...]`: case-insensitive AND match over id, name, desc, tags [list.rs:run]
 - `pixelfx compare <patterns...> [--frames N] [--out FILE]`; exit 1 when no ids resolve [compare.rs:run]
