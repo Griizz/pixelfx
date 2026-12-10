@@ -19,7 +19,6 @@ pub static EFFECT: Effect = Effect {
         actor: 2,
         // palette: VOLT, sparks: PLASMA
         options: r##"{ "palette": ["#120a33", "#2a1b78", "#4630c0", "#5a62f0", "#58a6ff", "#9ed8ff", "#e4f6ff", "#ffffff"], "sparks": ["#ffffff", "#c8f8ff", "#7ff3ff", "#1ab8e6"], "arcs": 2, "reach": 1, "ground": 1, "aura": 1, "jolt_sparks": 9, "idle_sparks": 8, "speed": 1, "seed": 5 }"##,
-        layers: &[Layer::Back, Layer::Base, Layer::Front, Layer::Light],
         controls: &[
             Control { key: "arcs", label: "Body arcs", group: "Arcs", help: "Arcs crawling over the body at any moment (jolts add two more).", kind: ControlKind::Count { min: 0, max: 6 } },
             Control { key: "reach", label: "Arc reach", group: "Arcs", help: "How far arcs leap away from the body.", kind: ControlKind::Num { min: 0.5, max: 2.0, step: 0.1 } },

@@ -29,10 +29,10 @@ fn a_draw_only_effect_renders_all_frames_and_reports_its_meta() {
     }
     let (mut sup, _) = start("fx_draw", Duration::from_secs(30));
     let ready = sup.ready().unwrap().clone();
-    assert_eq!((ready.name.as_str(), ready.frames, ready.sim, ready.layers.clone()), ("Fixture draw", 6, false, vec!["base".to_string(), "light".to_string()]));
+    assert_eq!((ready.name.as_str(), ready.frames, ready.sim), ("Fixture draw", 6, false));
     assert_eq!((ready.size, ready.fps, ready.loop_), ([32.0, 24.0], 10.0, false));
     let (d, planes) = done(sup.render_blocking(request(1, &[], &[Plane::Composite, Plane::Base, Plane::Light])).unwrap());
-    assert_eq!((d.frames, d.superseded, d.unlisted.clone()), (6, false, None));
+    assert_eq!((d.frames, d.superseded, d.layers.clone()), (6, false, vec!["base".to_string(), "light".to_string()]));
     assert_eq!(planes.len(), 6 * 3);
     assert!(planes.iter().all(|p| (p.w, p.h, p.rgba.len()) == (32, 24, 32 * 24 * 4)));
     assert_eq!(planes.iter().filter(|p| p.plane == Plane::Base).map(|p| p.frame).collect::<Vec<_>>(), [0, 1, 2, 3, 4, 5]);

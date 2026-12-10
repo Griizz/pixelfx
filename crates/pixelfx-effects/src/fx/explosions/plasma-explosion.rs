@@ -37,7 +37,6 @@ pub static EFFECT: Effect = Effect {
             Control { key: "palette", label: "Plasma palette", group: "Colour", help: "Plasma colours, dark to bright.", kind: ControlKind::Palette },
             Control { key: "accent", label: "Accent palette", group: "Colour", help: "Violet rim and arc colours, dark to bright.", kind: ControlKind::Palette },
         ],
-        layers: &[Layer::Back, Layer::Base, Layer::Light],
         ..Meta::DEFAULT
     },
     create: Some(create),

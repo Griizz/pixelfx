@@ -353,14 +353,9 @@ pub struct Meta {
     pub actor: u8,
     /// `meta.options` as a JSON object literal (key order kept).
     pub options: &'static str,
-    /// The layers it draws on with its default options and any seed (`pixelfx check` tries several), in
-    /// `Layer::ALL` order. `layers_fn` overrides it for looks whose options change the layers.
-    pub layers: &'static [Layer],
     /// The canvas size, origin and frame count of a look, for effects whose canvas follows their options;
     /// None keeps the fixed `size`, `origin` and the frame count of `duration` and `fps`.
     pub geometry: Option<fn(&Opts) -> Geometry>,
-    /// The layers a look draws on, in `Layer::ALL` order, when its options change them; None uses `layers`.
-    pub layers_fn: Option<fn(&Opts) -> &'static [Layer]>,
     /// The human-facing controls over `options`, in display order, grouped by the building block they shape.
     pub controls: &'static [Control],
     /// How finely each option is rounded into a look. Unlisted numbers round to whole units, ramps to 8 levels.
@@ -459,9 +454,7 @@ impl Meta {
         bg: "dark",
         actor: 0,
         options: "{}",
-        layers: &[Layer::Base, Layer::Light],
         geometry: None,
-        layers_fn: None,
         controls: &[],
         steps: &[],
         placements: Placements::FRAME,
@@ -471,11 +464,6 @@ impl Meta {
     /// `meta.options`, parsed.
     pub fn options(&self) -> Json {
         js::json_parse(self.options).unwrap_or_else(|e| panic!("{}: bad meta.options JSON: {e}", self.name))
-    }
-    /// The layers a look with these options draws on: `layers_fn`'s, else `layers` (both in `Layer::ALL` order,
-    /// which `pixelfx check` verifies for the default options).
-    pub fn layers_for(&self, o: &Opts) -> &'static [Layer] {
-        self.layers_fn.map_or(self.layers, |f| f(o))
     }
 }
 
@@ -1510,19 +1498,6 @@ mod tests {
         assert!(Placements::FRAME.contains(Placements::FRAME));
         assert!(!Placements::FRAME.contains(Placements::STRIP));
         assert!(!Placements::STRIP.contains(both));
-    }
-
-    #[test]
-    fn layers_for_asks_layers_fn_with_the_options_else_lists_layers() {
-        fn by_option(o: &Opts) -> &'static [Layer] {
-            if o.flag("back") { &[Layer::Back, Layer::Base] } else { &[Layer::Base] }
-        }
-        const VAR: Meta = Meta { layers_fn: Some(by_option), ..Meta::DEFAULT };
-        let mut o = Opts::new();
-        assert_eq!(VAR.layers_for(&o), [Layer::Base]);
-        o.set("back", true);
-        assert_eq!(VAR.layers_for(&o), [Layer::Back, Layer::Base]);
-        assert_eq!(Meta::DEFAULT.layers_for(&o), [Layer::Base, Layer::Light]);
     }
 
     #[test]

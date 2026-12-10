@@ -29,7 +29,6 @@ pub static EFFECT: Effect = Effect {
             "lightning": 1,
             "seed": 4
         }"##,
-        layers: &[Layer::Back, Layer::Base, Layer::Front, Layer::Light],
         steps: &[("width", Step::Num(0.05)), ("sway", Step::Num(0.05)), ("lightning", Step::Num(0.05))],
         controls: &[
             Control { key: "height", label: "Height", group: "Funnel", help: "How tall the funnel stands.", kind: ControlKind::Num { min: 60.0, max: 140.0, step: 1.0 } },

@@ -33,8 +33,6 @@ pub static EFFECT: Effect = Effect {
             "glow": 1,
             "seed": 35
         }"##,
-        layers: &[Layer::Back, Layer::Base, Layer::Front, Layer::Light],
-        layers_fn: Some(layers),
         steps: &[("swell", Step::Num(0.05)), ("arcs", Step::Num(0.05)), ("glow", Step::Num(0.05))],
         controls: &[
             Control { key: "core", label: "Core size", group: "Core", help: "How big the plasma core is.", kind: ControlKind::Num { min: 6.0, max: 15.0, step: 1.0 } },
@@ -430,11 +428,3 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
     p.glow(0.0, CY, 9.0, WHITE, (0.35 + 0.4 * pulse) * gl);
 }
 
-// the sparks where arcs land are the only thing drawn on Front
-fn layers(o: &Opts) -> &'static [Layer] {
-    if o.num("sparks") > 0.0 {
-        &[Layer::Back, Layer::Base, Layer::Front, Layer::Light]
-    } else {
-        &[Layer::Back, Layer::Base, Layer::Light]
-    }
-}

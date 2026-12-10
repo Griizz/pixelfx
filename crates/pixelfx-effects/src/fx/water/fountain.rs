@@ -29,8 +29,6 @@ pub static EFFECT: Effect = Effect {
             "glow": 1,
             "seed": 3
         }"##,
-        layers: &[Layer::Back, Layer::Base, Layer::Front, Layer::Light],
-        layers_fn: Some(layers),
         steps: &[("spread", Step::Num(0.05)), ("arc_height", Step::Num(0.05)), ("glow", Step::Num(0.1))],
         controls: &[
             Control { key: "jet", label: "Jet height", group: "Jet", help: "How high the central jet rises above the basin.", kind: ControlKind::Num { min: 30.0, max: 70.0, step: 1.0 } },
@@ -381,10 +379,3 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
     p.glow(0.0, BY - LEVEL - 20.0, 30.0, c[5], 0.12 * gl);
 }
 
-fn layers(o: &Opts) -> &'static [Layer] {
-    if o.num("mist") > 0.0 {
-        &[Layer::Back, Layer::Base, Layer::Front, Layer::Light]
-    } else {
-        &[Layer::Back, Layer::Base, Layer::Light]
-    }
-}

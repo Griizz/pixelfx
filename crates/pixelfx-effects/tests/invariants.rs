@@ -1,11 +1,11 @@
-//! Invariants of every effect's bake, over 3 seeds and the looks `pixelfx check` tries (design item 31): nothing is
-//! drawn outside `meta.layers_for`, frame counts and sizes follow the look's plan, draw-only frames come out the same
-//! in any order and on any thread, and a canvas sized by `meta.geometry` leaves its outermost pixels empty.
+//! Invariants of every effect's bake, over 3 seeds and one option changed at a time (design item 31): a bake yields
+//! exactly the layers that hold pixels, frame counts and sizes follow the look's plan, draw-only frames come out the
+//! same in any order and on any thread, and a canvas sized by `meta.geometry` leaves its outermost pixels empty.
 //!
 //! The whole matrix is baked once, in parallel over looks (`results`); each test reports its own failures.
 
 use pixelfx::core::actor::stock_actor;
-use pixelfx::core::bake::Bake;
+use pixelfx::core::bake::{holds, Bake};
 use pixelfx::core::fx::{js_string, Effect, Frame, Opts};
 use pixelfx::core::js::Json;
 use pixelfx::core::painter::Layer;
@@ -21,7 +21,6 @@ const SEEDS: [f64; 3] = [2.0, 3.0, 7.0];
 /// Failures found, one list per test.
 #[derive(Default)]
 struct Failures {
-    layers: Vec<String>,
     plan: Vec<String>,
     any_order: Vec<String>,
     edges: Vec<String>,
@@ -29,7 +28,6 @@ struct Failures {
 
 impl Failures {
     fn append(&mut self, o: Failures) {
-        self.layers.extend(o.layers);
         self.plan.extend(o.plan);
         self.any_order.extend(o.any_order);
         self.edges.extend(o.edges);
@@ -44,9 +42,8 @@ struct Look {
     opts: Opts,
 }
 
-/// The default look plus the option looks of `option_looks` in `src/cli/check.rs` (same rule, kept in step by
-/// hand as the CLI lives in the binary): one option changed at a time, a number (not `seed`) at half and twice its
-/// default, or only 1 when the default is 0; a flag flipped. Effects with an actor get the stock one, as `check`.
+/// The default look plus one option changed at a time: a number (not `seed`) at half and twice its default, or
+/// only 1 when the default is 0; a flag flipped. Effects with an actor get the stock one, as `check`.
 fn looks(id: &'static str, fx: &'static Effect) -> Vec<Look> {
     let meta = &fx.meta;
     let defaults = meta.options();
@@ -80,10 +77,10 @@ fn looks(id: &'static str, fx: &'static Effect) -> Vec<Look> {
     out
 }
 
-/// The listed layers of a frame, hashed: equal frames hash equal, and any differing pixel changes it.
-fn frame_hash(f: &Frame, layers: &[Layer]) -> u64 {
+/// A frame's layers, hashed: equal frames hash equal, and any differing pixel changes it.
+fn frame_hash(f: &Frame) -> u64 {
     let mut h = DefaultHasher::new();
-    for &l in layers {
+    for l in Layer::ALL {
         l.name().hash(&mut h);
         f.pixels(l).hash(&mut h);
     }
@@ -119,7 +116,6 @@ fn check_bake(look: &Look, seed: f64, out: &mut Failures) {
     let ro = RenderOpts { options: Some(o), ..Default::default() };
 
     let mut bake = Bake::new(fx, &ro);
-    let listed = bake.layers();
     let (w, h) = bake.size();
     let n = bake.frames();
 
@@ -142,18 +138,13 @@ fn check_bake(look: &Look, seed: f64, out: &mut Failures) {
 
     let draw_only = fx.create.is_none();
     let mut hashes = Vec::with_capacity(if draw_only { n } else { 0 });
-    let (mut count, mut unlisted, mut edge) = (0, false, false);
+    let (mut count, mut edge) = (0, false);
     while let Some(layers) = bake.next() {
         let f = bake.frame();
-        if !unlisted {
-            if let Some(l) = bake.unlisted() {
-                out.layers.push(format!("{at}: frame {count} draws on {}, not in {:?}", l.name(), listed.iter().map(|l| l.name()).collect::<Vec<_>>()));
-                unlisted = true;
-            }
-        }
-        let shapes_ok = f.w == w && f.h == h && layers.len() == listed.len() && layers.iter().zip(listed).all(|((l, px), m)| l == m && px.len() == w * h * 4);
+        let held: Vec<Layer> = Layer::ALL.into_iter().filter(|&l| holds(f, l)).collect();
+        let shapes_ok = f.w == w && f.h == h && layers.iter().map(|(l, _)| *l).eq(held.iter().copied()) && layers.iter().all(|(_, px)| px.len() == w * h * 4);
         if !shapes_ok {
-            out.plan.push(format!("{at}: frame {count} is not {w}x{h} on {listed:?}"));
+            out.plan.push(format!("{at}: frame {count} is not {w}x{h} on exactly the layers holding pixels {held:?}"));
         }
         if meta.geometry.is_some() && !edge {
             if let Some((l, x, y)) = edge_drawn(f) {
@@ -162,7 +153,7 @@ fn check_bake(look: &Look, seed: f64, out: &mut Failures) {
             }
         }
         if draw_only {
-            hashes.push(frame_hash(f, listed));
+            hashes.push(frame_hash(f));
         }
         count += 1;
     }
@@ -176,13 +167,10 @@ fn check_bake(look: &Look, seed: f64, out: &mut Failures) {
     // draw-only: `frame_at` in reverse on one thread
     let mut back = Bake::new(fx, &ro);
     for i in (0..n).rev() {
-        if frame_hash(back.frame_at(i), listed) != hashes[i] {
+        if frame_hash(back.frame_at(i)) != hashes[i] {
             out.any_order.push(format!("{at}: frame_at({i}) painted in reverse order differs from the {i}th step"));
             break;
         }
-    }
-    if let Some(l) = back.unlisted() {
-        out.layers.push(format!("{at}: frame_at draws on {}, not listed", l.name()));
     }
 
     // ... and interleaved over two threads, each with its own bake painting every other frame
@@ -192,7 +180,7 @@ fn check_bake(look: &Look, seed: f64, out: &mut Failures) {
             .map(|k| {
                 s.spawn(move || {
                     let mut b = Bake::new(fx, ro);
-                    (k..n).step_by(2).map(|i| (i, frame_hash(b.frame_at(i), listed))).collect()
+                    (k..n).step_by(2).map(|i| (i, frame_hash(b.frame_at(i)))).collect()
                 })
             })
             .collect();
@@ -230,7 +218,7 @@ fn check_all() -> Failures {
         }
     });
     let mut f = found.into_inner().unwrap();
-    for v in [&mut f.layers, &mut f.plan, &mut f.any_order, &mut f.edges] {
+    for v in [&mut f.plan, &mut f.any_order, &mut f.edges] {
         v.sort();
     }
     f
@@ -240,13 +228,7 @@ fn report(what: &str, fails: &[String]) {
     assert!(fails.is_empty(), "{} {what}:\n{}", fails.len(), fails.join("\n"));
 }
 
-/// Nothing is drawn on a layer `meta.layers_for` the look's options doesn't list, by `step` or `frame_at`.
-#[test]
-fn draws_only_on_listed_layers() {
-    report("bakes draw on an unlisted layer", &RESULTS.layers);
-}
-
-/// A bake yields `frames()` frames of `size()` on exactly its layers, and size, origin and frame count follow the
+/// A bake yields `frames()` frames of `size()` on exactly the layers holding pixels, and size, origin and frame count follow the
 /// look's plan: `meta.geometry` of its options when the effect has one, else the fixed `meta` canvas.
 #[test]
 fn frames_and_sizes_follow_the_plan() {

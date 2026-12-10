@@ -32,7 +32,6 @@ pub static EFFECT: Effect = Effect {
             "glow": 1,
             "seed": 6
         }"##,
-        layers: &[Layer::Back, Layer::Base, Layer::Front, Layer::Light],
         steps: &[("height", Step::Num(0.05)), ("rings", Step::Num(0.05)), ("glow", Step::Num(0.1))],
         controls: &[
             Control { key: "height", label: "Wave height", group: "Swell", help: "How tall the swell stands before it breaks.", kind: ControlKind::Num { min: 0.5, max: 1.5, step: 0.05 } },

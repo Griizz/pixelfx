@@ -29,7 +29,6 @@ pub static EFFECT: Effect = Effect {
             "litter": 14,
             "seed": 5
         }"##,
-        layers: &[Layer::Back, Layer::Base, Layer::Light],
         controls: &[
             Control { key: "height", label: "Storm height", group: "Spiral", help: "How high the spiral climbs.", kind: ControlKind::Num { min: 36.0, max: 72.0, step: 1.0 } },
             Control { key: "radius", label: "Spiral radius", group: "Spiral", help: "How wide the spiral is round the character.", kind: ControlKind::Num { min: 8.0, max: 20.0, step: 1.0 } },

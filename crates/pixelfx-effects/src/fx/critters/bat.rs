@@ -24,7 +24,6 @@ pub static EFFECT: Effect = Effect {
             Control { key: "palette", label: "Fur palette", group: "Colour", help: "Fur and wing colours, dark to bright.", kind: ControlKind::Palette },
             Control { key: "eyes", label: "Eye colours", group: "Colour", help: "Eye colours, dim to bright.", kind: ControlKind::Palette },
         ],
-        layers: &[Layer::Base, Layer::Front, Layer::Light],
         ..Meta::DEFAULT
     },
     draw: Some(draw),

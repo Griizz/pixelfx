@@ -31,7 +31,6 @@ pub static EFFECT: Effect = Effect {
             "sparks": 8,
             "seed": 3
         }"##,
-        layers: &[Layer::Back, Layer::Base, Layer::Front, Layer::Light],
         steps: &[("length", Step::Num(0.05)), ("thickness", Step::Num(0.05))],
         controls: &[
             Control { key: "length", label: "Length", group: "Vine", help: "How far the vine reaches.", kind: ControlKind::Num { min: 0.6, max: 1.2, step: 0.05 } },
@@ -44,7 +43,6 @@ pub static EFFECT: Effect = Effect {
             Control { key: "dirt", label: "Dirt", group: "Soil", help: "Chips and dust thrown up where the vine bursts from the floor.", kind: ControlKind::Count { min: 0, max: 16 } },
             Control { key: "soil", label: "Soil colours", group: "Soil", help: "Ramp of the thrown-up dirt.", kind: ControlKind::Palette },
         ],
-        layers_fn: Some(layers),
         ..Meta::DEFAULT
     },
     create: Some(create),
@@ -556,11 +554,3 @@ impl Sim for VineWhip {
     }
 }
 
-// front is drawn on only by the dirt
-fn layers(o: &Opts) -> &'static [Layer] {
-    if o.num("dirt") > 0.0 {
-        &[Layer::Back, Layer::Base, Layer::Front, Layer::Light]
-    } else {
-        &[Layer::Back, Layer::Base, Layer::Light]
-    }
-}

@@ -21,7 +21,6 @@ pub static EFFECT: Effect = Effect {
         bg: "ground",
         // palette: PAL.arcane
         options: r##"{ "palette": ["#140a26", "#2b1252", "#481c88", "#6b2cc0", "#9a48ec", "#c684ff", "#ecc8ff", "#ffffff"], "radius": 17, "core": 1, "swirl": 2, "bob": 2, "ring_size": 1, "outer_beads": 3, "inner_beads": 2, "ring_spin": 1, "motes": 8, "sparks": 10, "seed": 6 }"##,
-        layers: &[Layer::Back, Layer::Base, Layer::Light],
         controls: &[
             Control { key: "radius", label: "Orb radius", group: "Orb", help: "Size of the glass orb.", kind: ControlKind::Num { min: 9.0, max: 22.0, step: 0.5 } },
             Control { key: "core", label: "Core size", group: "Orb", help: "Size of the white-hot heart.", kind: ControlKind::Num { min: 0.4, max: 1.6, step: 0.05 } },

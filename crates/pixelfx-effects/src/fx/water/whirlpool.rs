@@ -27,7 +27,6 @@ pub static EFFECT: Effect = Effect {
             "glow": 1,
             "seed": 5
         }"##,
-        layers: &[Layer::Back, Layer::Light],
         steps: &[("eye", Step::Num(0.01)), ("winding", Step::Num(0.1)), ("glow", Step::Num(0.1))],
         controls: &[
             Control { key: "size", label: "Radius", group: "Vortex", help: "How wide the whirlpool is.", kind: ControlKind::Num { min: 30.0, max: 62.0, step: 1.0 } },

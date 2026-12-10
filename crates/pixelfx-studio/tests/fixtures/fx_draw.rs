@@ -10,7 +10,6 @@ pub static EFFECT: Effect = Effect {
         fps: 10.0,
         bg: "dark",
         options: r##"{ "boom": 0, "spin": 0, "sleep": 0, "radius": 3.0, "tint": "#ff8800" }"##,
-        layers: &[Layer::Base, Layer::Light],
         ..Meta::DEFAULT
     },
     draw: Some(draw),

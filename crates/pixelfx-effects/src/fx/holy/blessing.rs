@@ -16,8 +16,6 @@ pub static EFFECT: Effect = Effect {
         actor: 2,
         // palette: GOLD
         options: r##"{ "palette": ["#3b1d2a", "#7a3a2c", "#c4652e", "#f0a040", "#ffd25e", "#fff0a0", "#fffbe0", "#ffffff"], "width": 20, "brightness": 1, "sparkles": 20, "sparkle_size": 1, "fall_speed": 1, "motes": 16, "head_glow": 0.22, "seed": 7 }"##,
-        layers: &[Layer::Back, Layer::Base, Layer::Front, Layer::Light],
-        layers_fn: Some(layers),
         controls: &[
             Control { key: "width", label: "Cone width", group: "Light", help: "Width of the cone of light where it meets the floor.", kind: ControlKind::Num { min: 8.0, max: 32.0, step: 1.0 } },
             Control { key: "brightness", label: "Cone brightness", group: "Light", help: "How strongly the cone glows.", kind: ControlKind::Num { min: 0.0, max: 2.0, step: 0.05 } },
@@ -35,15 +33,6 @@ pub static EFFECT: Effect = Effect {
     act: Some(act),
     ..Effect::EMPTY
 };
-
-// Front holds only the motes; with none it goes unused
-fn layers(o: &Opts) -> &'static [Layer] {
-    if o.num("motes") > 0.0 {
-        &[Layer::Back, Layer::Base, Layer::Front, Layer::Light]
-    } else {
-        &[Layer::Back, Layer::Base, Layer::Light]
-    }
-}
 
 pub fn act() -> Act {
     let open = pose! { turn: 1.15, fx: -13, fy: -31, bx: 14, by: -31, hy: -1, ffx: -3, fbx: 4 };

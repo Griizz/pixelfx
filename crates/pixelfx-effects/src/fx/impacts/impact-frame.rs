@@ -20,7 +20,6 @@ pub static EFFECT: Effect = Effect {
             Control { key: "core", label: "Burst size", group: "Burst", help: "Size of the jagged burst at the middle.", kind: ControlKind::Num { min: 0.4, max: 2.0, step: 0.05 } },
             Control { key: "palette", label: "Ink and paper", group: "Colour", help: "Ink, then paper colour.", kind: ControlKind::Palette },
         ],
-        layers: &[Layer::Base],
         ..Meta::DEFAULT
     },
     create: Some(create),

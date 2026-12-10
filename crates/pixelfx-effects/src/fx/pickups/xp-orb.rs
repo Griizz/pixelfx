@@ -36,7 +36,6 @@ pub static EFFECT: Effect = Effect {
             Control { key: "pulses", label: "Pulses per loop", group: "Light", help: "How many times the orb's light pulses per cycle.", kind: ControlKind::Count { min: 1, max: 5 } },
             Control { key: "palette", label: "Orb colours", group: "Colour", help: "Green ramp, dark to light.", kind: ControlKind::Palette },
         ],
-        layers: &[Layer::Back, Layer::Base, Layer::Light],
         ..Meta::DEFAULT
     },
     draw: Some(draw),

@@ -26,7 +26,6 @@ pub static EFFECT: Effect = Effect {
             Control { key: "glow", label: "Glow strength", group: "Light", help: "Strength of the cold glow round it.", kind: ControlKind::Num { min: 0.0, max: 2.5, step: 0.1 } },
             Control { key: "palette", label: "Flame palette", group: "Colour", help: "Soul-fire colours, dark to bright.", kind: ControlKind::Palette },
         ],
-        layers: &[Layer::Back, Layer::Base, Layer::Light],
         ..Meta::DEFAULT
     },
     draw: Some(draw),

@@ -27,7 +27,6 @@ pub static EFFECT: Effect = Effect {
             Control { key: "shine", label: "Glow strength", group: "Air", help: "Strength of the light it throws.", kind: ControlKind::Num { min: 0.0, max: 2.5, step: 0.1 } },
             Control { key: "palette", label: "Slime palette", group: "Colour", help: "Slime colours, dark to bright.", kind: ControlKind::Palette },
         ],
-        layers: &[Layer::Back, Layer::Base, Layer::Front, Layer::Light],
         ..Meta::DEFAULT
     },
     draw: Some(draw),

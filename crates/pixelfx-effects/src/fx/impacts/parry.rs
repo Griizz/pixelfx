@@ -25,7 +25,6 @@ pub static EFFECT: Effect = Effect {
             Control { key: "glints", label: "Glints", group: "Sparks", help: "Glints that pop round the star after the clash.", kind: ControlKind::Count { min: 0, max: 10 } },
             Control { key: "palette", label: "Spark palette", group: "Colour", help: "Spark and flash colours, dark to bright.", kind: ControlKind::Palette },
         ],
-        layers: &[Layer::Base, Layer::Front, Layer::Light],
         ..Meta::DEFAULT
     },
     create: Some(create),

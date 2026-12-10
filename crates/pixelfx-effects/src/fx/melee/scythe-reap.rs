@@ -41,7 +41,6 @@ pub static EFFECT: Effect = Effect {
             Control { key: "mist", label: "Edge mist", group: "Tearing", help: "How much vapour the edge sheds as it goes.", kind: ControlKind::Num { min: 0.0, max: 1.0, step: 0.05 } },
             Control { key: "palette", label: "Ghost colours", group: "Colour", help: "Ramp for the blade and mist, dark to pale.", kind: ControlKind::Palette },
         ],
-        layers: &[Layer::Back, Layer::Base, Layer::Front, Layer::Light],
         ..Meta::DEFAULT
     },
     create: Some(create),

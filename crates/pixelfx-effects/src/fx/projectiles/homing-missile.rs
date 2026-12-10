@@ -32,7 +32,6 @@ pub static EFFECT: Effect = Effect {
             "smoke_puffs": 18,
             "seed": 8
         }"##,
-        layers: &[Layer::Back, Layer::Base, Layer::Front, Layer::Light],
         steps: &[("fly", Step::Num(0.05)), ("trail_gap", Step::Num(0.1))],
         controls: &[
             Control { key: "fly", label: "Flight time", group: "Flight", help: "Seconds from launch to impact.", kind: ControlKind::Num { min: 0.6, max: 2.0, step: 0.05 } },

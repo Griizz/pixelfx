@@ -28,7 +28,6 @@ pub static EFFECT: Effect = Effect {
             Control { key: "color", label: "Glass colour", group: "Colour", help: "Colour of the dark glass pane.", kind: ControlKind::Color },
             Control { key: "palette", label: "Ice palette", group: "Colour", help: "Edge and light colours, dark to bright.", kind: ControlKind::Palette },
         ],
-        layers: &[Layer::Base, Layer::Front, Layer::Light],
     },
     create: Some(create),
     ..Effect::EMPTY

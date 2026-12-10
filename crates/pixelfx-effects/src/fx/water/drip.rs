@@ -28,7 +28,6 @@ pub static EFFECT: Effect = Effect {
             "glow": 1,
             "seed": 1
         }"##,
-        layers: &[Layer::Back, Layer::Base, Layer::Light],
         steps: &[("drop", Step::Num(0.1)), ("splash", Step::Num(0.1)), ("rebound", Step::Num(0.1)), ("glow", Step::Num(0.1))],
         controls: &[
             Control { key: "height", label: "Fall height", group: "Drop", help: "How far the drop falls from the tip.", kind: ControlKind::Num { min: 24.0, max: 64.0, step: 1.0 } },

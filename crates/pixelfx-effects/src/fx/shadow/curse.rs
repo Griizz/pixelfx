@@ -18,7 +18,6 @@ pub static EFFECT: Effect = Effect {
         actor: 2,
         // palette: VOID
         options: r##"{ "palette": ["#06040b", "#150c26", "#2a1150", "#461a84", "#6f2cc0", "#9d5cec", "#cfa6ff", "#f6eaff"], "bone": ["#170f26", "#4a3a6e", "#7f6ea6", "#b3a4d4", "#e2d8f6"], "gather": 1, "stamp_sparks": 22, "embers": 1, "haze": 1, "drip": 1, "tint": 0.6, "skull_glow": 0.25, "chunks": 24, "grit": 26, "dust": 7, "seed": 9 }"##,
-        layers: &[Layer::Base, Layer::Front, Layer::Light],
         controls: &[
             Control { key: "gather", label: "Gathering motes", group: "Gathering", help: "How many wisps and motes gather over the head before the skull lands.", kind: ControlKind::Num { min: 0.0, max: 2.0, step: 0.1 } },
             Control { key: "stamp_sparks", label: "Stamp sparks", group: "Skull", help: "Sparks thrown off when the skull stamps down.", kind: ControlKind::Count { min: 0, max: 50 } },

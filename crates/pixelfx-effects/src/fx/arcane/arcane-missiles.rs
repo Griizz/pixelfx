@@ -24,8 +24,6 @@ pub static EFFECT: Effect = Effect {
         actor: 2,
         // palette: PAL.arcane
         options: r##"{ "palette": ["#140a26", "#2b1252", "#481c88", "#6b2cc0", "#9a48ec", "#c684ff", "#ecc8ff", "#ffffff"], "missiles": 5, "spread": 1, "stagger": 0.1, "width": 2.6, "trail": 18, "trail_sparks": 0.6, "impact_sparks": 16, "impact_stars": 7, "lock": true, "seed": 3 }"##,
-        layers: &[Layer::Base, Layer::Front, Layer::Light],
-        layers_fn: Some(layers),
         controls: &[
             Control { key: "missiles", label: "Missiles", group: "Volley", help: "How many bolts leave the hand (the dummy's hit reactions are timed for five).", kind: ControlKind::Count { min: 1, max: 8 } },
             Control { key: "spread", label: "Fan spread", group: "Volley", help: "How widely the bolts fan out before curling in.", kind: ControlKind::Num { min: 0.3, max: 1.3, step: 0.05 } },
@@ -44,15 +42,6 @@ pub static EFFECT: Effect = Effect {
     act: Some(act),
     ..Effect::EMPTY
 };
-
-// Front holds only the impact sparks; with none it goes unused
-fn layers(o: &Opts) -> &'static [Layer] {
-    if o.num("impact_sparks") > 0.0 {
-        &[Layer::Base, Layer::Front, Layer::Light]
-    } else {
-        &[Layer::Base, Layer::Light]
-    }
-}
 
 pub fn act() -> Act {
     let open = pose! { ..READY, x: -3, crouch: 4, lean: 4, fx: 18, fy: -24, bx: -6, by: -22, ffx: 11, fbx: -9 };

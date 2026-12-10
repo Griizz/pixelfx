@@ -27,7 +27,6 @@ pub static EFFECT: Effect = Effect {
             Control { key: "shards", label: "Shards", group: "Debris", help: "Bright splinters tumbling to the floor.", kind: ControlKind::Count { min: 0, max: 24 } },
             Control { key: "palette", label: "Burst palette", group: "Colour", help: "Starburst colours, dark to bright.", kind: ControlKind::Palette },
         ],
-        layers: &[Layer::Base, Layer::Front, Layer::Light],
         ..Meta::DEFAULT
     },
     create: Some(create),

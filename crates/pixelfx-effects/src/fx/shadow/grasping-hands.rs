@@ -15,7 +15,6 @@ pub static EFFECT: Effect = Effect {
         bg: "ground",
         // palette: VOID
         options: r##"{ "palette": ["#06040b", "#150c26", "#2a1150", "#461a84", "#6f2cc0", "#9d5cec", "#cfa6ff", "#f6eaff"], "pool": 42, "length": 1, "width": 1, "bend": 1, "splash": 12, "clench": 6, "mist": 1, "motes": 1, "glow": 1, "seed": 5 }"##,
-        layers: &[Layer::Back, Layer::Base, Layer::Front, Layer::Light],
         controls: &[
             Control { key: "pool", label: "Pool width", group: "Pool", help: "Radius of the dark pool the arms rise from.", kind: ControlKind::Num { min: 20.0, max: 70.0, step: 1.0 } },
             Control { key: "glow", label: "Pool glow", group: "Pool", help: "Strength of the violet glow over the pool.", kind: ControlKind::Num { min: 0.0, max: 2.0, step: 0.1 } },

@@ -45,7 +45,6 @@ pub static EFFECT: Effect = Effect {
             Control { key: "rock", label: "Meteor rock", group: "Colour", help: "Colours of the meteor's rock.", kind: ControlKind::Palette },
             Control { key: "stone", label: "Floor stone", group: "Colour", help: "Colour of the floor debris and dust.", kind: ControlKind::Color },
         ],
-        layers: &[Layer::Back, Layer::Base, Layer::Front, Layer::Light],
         ..Meta::DEFAULT
     },
     create: Some(create),

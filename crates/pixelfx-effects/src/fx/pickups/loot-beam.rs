@@ -39,7 +39,6 @@ pub static EFFECT: Effect = Effect {
             Control { key: "motes", label: "Motes", group: "Motes", help: "Motes streaming up round the beam.", kind: ControlKind::Count { min: 0, max: 60 } },
             Control { key: "palette", label: "Rarity colours", group: "Colour", help: "Rarity ramp, dark to light.", kind: ControlKind::Palette },
         ],
-        layers: &[Layer::Back, Layer::Base, Layer::Light],
         ..Meta::DEFAULT
     },
     draw: Some(draw),

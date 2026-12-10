@@ -33,7 +33,6 @@ pub static EFFECT: Effect = Effect {
             "twinkles": 6,
             "seed": 9
         }"##,
-        layers: &[Layer::Back, Layer::Base, Layer::Front, Layer::Light],
         steps: &[("lump_size", Step::Num(0.05)), ("force", Step::Num(0.05)), ("density", Step::Num(0.02)), ("falling", Step::Num(0.01))],
         controls: &[
             Control { key: "lumps", label: "Cloud lumps", group: "Cloud", help: "Lumps of gas shoved up from under the cap.", kind: ControlKind::Count { min: 0, max: 60 } },

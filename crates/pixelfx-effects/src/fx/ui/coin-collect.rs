@@ -37,7 +37,6 @@ pub static EFFECT: Effect = Effect {
             Control { key: "from", label: "Starting total", group: "Counter", help: "The count the HUD starts from.", kind: ControlKind::Count { min: 0, max: 99 } },
             Control { key: "palette", label: "Gold colours", group: "Colour", help: "Coin and glow ramp, dark to light.", kind: ControlKind::Palette },
         ],
-        layers: &[Layer::Back, Layer::Base, Layer::Front, Layer::Light],
         ..Meta::DEFAULT
     },
     create: Some(create),

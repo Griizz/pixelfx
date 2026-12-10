@@ -38,7 +38,6 @@ pub static EFFECT: Effect = Effect {
             Control { key: "spark_speed", label: "Spark speed", group: "Sparks", help: "How hard the sparks are thrown.", kind: ControlKind::Num { min: 0.5, max: 1.6, step: 0.1 } },
             Control { key: "palette", label: "Silver colours", group: "Colour", help: "Silver ramp, dark to light.", kind: ControlKind::Palette },
         ],
-        layers: &[Layer::Back, Layer::Base, Layer::Front, Layer::Light],
         ..Meta::DEFAULT
     },
     draw: Some(draw),

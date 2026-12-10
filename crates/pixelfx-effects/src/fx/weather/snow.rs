@@ -28,8 +28,6 @@ pub static EFFECT: Effect = Effect {
             "sparkles": 18,
             "seed": 6
         }"##,
-        layers: &[Layer::Back, Layer::Base, Layer::Front, Layer::Light],
-        layers_fn: Some(layers),
         steps: &[("wind", Step::Num(0.05)), ("gusts", Step::Num(0.05)), ("sway", Step::Num(0.05)), ("haze", Step::Num(0.05))],
         controls: &[
             Control { key: "far", label: "Far specks", group: "Snow", help: "Tiny specks of snow in the distance.", kind: ControlKind::Count { min: 0, max: 600 } },
@@ -238,11 +236,3 @@ fn drift(q: &mut Clip, t: f64, s: f64, c: &[u32], n: usize) {
     }
 }
 
-// the cold haze draws on Front
-fn layers(o: &Opts) -> &'static [Layer] {
-    if o.num("haze") > 0.0 {
-        &[Layer::Back, Layer::Base, Layer::Front, Layer::Light]
-    } else {
-        &[Layer::Back, Layer::Base, Layer::Light]
-    }
-}

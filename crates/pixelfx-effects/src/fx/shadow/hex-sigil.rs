@@ -15,7 +15,6 @@ pub static EFFECT: Effect = Effect {
         bg: "ground",
         // palette: VOID
         options: r##"{ "palette": ["#06040b", "#150c26", "#2a1150", "#461a84", "#6f2cc0", "#9d5cec", "#cfa6ff", "#f6eaff"], "size": 1, "pen_sparks": 1, "pen_embers": 1, "streaks": 1, "glyph_sparks": 4, "flare_sparks": 24, "smoke": 8, "glow": 0.3, "seed": 7 }"##,
-        layers: &[Layer::Base, Layer::Front, Layer::Light],
         controls: &[
             Control { key: "size", label: "Sigil size", group: "Sigil", help: "How large the traced sigil is.", kind: ControlKind::Num { min: 0.6, max: 1.3, step: 0.05 } },
             Control { key: "glow", label: "Glow", group: "Sigil", help: "Strength of the glow behind the sigil.", kind: ControlKind::Num { min: 0.0, max: 0.8, step: 0.02 } },

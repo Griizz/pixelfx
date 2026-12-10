@@ -41,7 +41,6 @@ pub static EFFECT: Effect = Effect {
             Control { key: "shiver", label: "Shiver", group: "Breath", help: "How far the body shakes sideways on each shiver.", kind: ControlKind::Num { min: 0.0, max: 2.0, step: 0.5 } },
             Control { key: "palette", label: "Ice colours", group: "Colour", help: "Ice ramp, dark to light.", kind: ControlKind::Palette },
         ],
-        layers: &[Layer::Back, Layer::Base, Layer::Front, Layer::Light],
         ..Meta::DEFAULT
     },
     draw: Some(draw),

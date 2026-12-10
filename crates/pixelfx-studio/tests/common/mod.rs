@@ -51,7 +51,7 @@ pub fn lit(p: &PlaneFrame) -> Vec<(usize, usize)> {
 fn composite(bake: &Bake, bg: &[u32]) -> Vec<u8> {
     let (w, h) = bake.size();
     let mut out = vec![0u8; w * h * 4];
-    composite_layers(bake.frame(), &mut out, Bg::Buf(bg), bake.layers());
+    composite_layers(bake.frame(), &mut out, Bg::Buf(bg), &Layer::ALL);
     out
 }
 
@@ -66,10 +66,9 @@ pub fn plane_of(l: Layer) -> Plane {
 
 /// What the registry's `Bake` yields for an effect.
 pub struct Reference {
-    /// Per frame the composite over the dark backdrop and each listed layer.
+    /// Per frame the composite over the dark backdrop and each layer that holds pixels.
     pub frames: Vec<BTreeMap<Plane, Vec<u8>>>,
     pub frame_count: usize,
-    pub unlisted: Option<Layer>,
     pub size: (usize, usize),
 }
 
@@ -88,7 +87,7 @@ pub fn registry(id: &str, seed: Option<f64>) -> Reference {
         }
         frames.push(planes);
     }
-    Reference { frames, frame_count: bake.frames(), unlisted: bake.unlisted(), size: (w, h) }
+    Reference { frames, frame_count: bake.frames(), size: (w, h) }
 }
 
 fn first_diff(a: &[u8], b: &[u8]) -> Option<usize> {
@@ -97,7 +96,7 @@ fn first_diff(a: &[u8], b: &[u8]) -> Option<usize> {
 
 /// Render `id` through the runner and compare every plane of every frame with the registry's, byte for byte.
 pub fn compare_with_registry(id: &str, sup: &mut Supervisor, render_id: u32, seed: Option<f64>) -> Result<(), String> {
-    let Reference { frames: want, frame_count: frames, unlisted, size: (w, h) } = registry(id, seed);
+    let Reference { frames: want, frame_count: frames, size: (w, h) } = registry(id, seed);
     let mut req = request(render_id, &[], &Plane::ALL);
     req.bg = "dark".into();
     req.seed = seed;
@@ -107,8 +106,8 @@ pub fn compare_with_registry(id: &str, sup: &mut Supervisor, render_id: u32, see
         Outcome::TimedOut => return Err("the render timed out".into()),
         Outcome::Crashed(s) => return Err(format!("the runner exited: {s}")),
     };
-    if (done.frames, done.unlisted.as_deref()) != (frames, unlisted.map(|l| l.name())) {
-        return Err(format!("frames/unlisted differ: runner {} {:?}, registry {frames} {:?}", done.frames, done.unlisted, unlisted));
+    if done.frames != frames {
+        return Err(format!("frames differ: runner {}, registry {frames}", done.frames));
     }
     let mut got: BTreeMap<(u32, Plane), PlaneFrame> = BTreeMap::new();
     for p in planes {

@@ -18,8 +18,6 @@ pub static EFFECT: Effect = Effect {
         bg: "ground",
         // palette: VOLT, sparks: PLASMA
         options: r##"{ "palette": ["#120a33", "#2a1b78", "#4630c0", "#5a62f0", "#58a6ff", "#9ed8ff", "#e4f6ff", "#ffffff"], "sparks": ["#ffffff", "#c8f8ff", "#7ff3ff", "#1ab8e6"], "size": 5.2, "roam": 38, "wake": 14, "motes": 40, "arcs": 2, "arc_len": 1, "glow": 0.3, "floor_sparks": 14, "seed": 9 }"##,
-        layers: &[Layer::Base, Layer::Front, Layer::Light],
-        layers_fn: Some(layers),
         controls: &[
             Control { key: "size", label: "Ball size", group: "Ball", help: "Radius of the plasma ball.", kind: ControlKind::Num { min: 3.0, max: 9.0, step: 0.2 } },
             Control { key: "glow", label: "Ball glow", group: "Ball", help: "Strength of the glow round the ball.", kind: ControlKind::Num { min: 0.0, max: 0.6, step: 0.02 } },
@@ -37,15 +35,6 @@ pub static EFFECT: Effect = Effect {
     draw: Some(draw),
     ..Effect::EMPTY
 };
-
-// Front holds only the floor sparks; with none it goes unused
-fn layers(o: &Opts) -> &'static [Layer] {
-    if o.num("floor_sparks") > 0.0 {
-        &[Layer::Base, Layer::Front, Layer::Light]
-    } else {
-        &[Layer::Base, Layer::Light]
-    }
-}
 
 const FPS: f64 = 30.0;
 const N: f64 = 120.0;

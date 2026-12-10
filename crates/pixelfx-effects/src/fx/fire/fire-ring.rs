@@ -40,7 +40,6 @@ pub static EFFECT: Effect = Effect {
             Control { key: "glow", label: "Glow strength", group: "Light", help: "Strength of the firelight on the floor.", kind: ControlKind::Num { min: 0.0, max: 2.5, step: 0.1 } },
             Control { key: "palette", label: "Fire palette", group: "Colour", help: "Fire colours, dark to bright.", kind: ControlKind::Palette },
         ],
-        layers: &[Layer::Back, Layer::Base, Layer::Front, Layer::Light],
         ..Meta::DEFAULT
     },
     create: Some(create),

@@ -38,7 +38,6 @@ pub static EFFECT: Effect = Effect {
             Control { key: "skull", label: "Skull", group: "Skull", help: "Show the skull glitching in overhead.", kind: ControlKind::Flag },
             Control { key: "palette", label: "Curse colours", group: "Colour", help: "Violet ramp, dark to light.", kind: ControlKind::Palette },
         ],
-        layers: &[Layer::Back, Layer::Base, Layer::Front, Layer::Light],
         ..Meta::DEFAULT
     },
     draw: Some(draw),

@@ -24,8 +24,6 @@ pub static EFFECT: Effect = Effect {
         actor: 2,
         // palette: PAL.arcane
         options: r##"{ "palette": ["#140a26", "#2b1252", "#481c88", "#6b2cc0", "#9a48ec", "#c684ff", "#ecc8ff", "#ffffff"], "streaks": 0.7, "bits": 110, "sparks": 18, "stars": 14, "flash": 22, "afterimage": 0.5, "ring_radius": 30, "ring_width": 3, "seed": 11 }"##,
-        layers: &[Layer::Back, Layer::Base, Layer::Front, Layer::Light],
-        layers_fn: Some(layers),
         controls: &[
             Control { key: "streaks", label: "Gather streaks", group: "Gathering", help: "How often a streak of light rushes in to the chest.", kind: ControlKind::Num { min: 0.0, max: 1.0, step: 0.05 } },
             Control { key: "flash", label: "Flash size", group: "Pop", help: "Size of the flash when the caster pops away.", kind: ControlKind::Num { min: 8.0, max: 34.0, step: 1.0 } },
@@ -44,15 +42,6 @@ pub static EFFECT: Effect = Effect {
     actor_alpha: Some(actor_alpha),
     ..Effect::EMPTY
 };
-
-// Front holds only the sparks; with none it goes unused
-fn layers(o: &Opts) -> &'static [Layer] {
-    if o.num("sparks") > 0.0 {
-        &[Layer::Back, Layer::Base, Layer::Front, Layer::Light]
-    } else {
-        &[Layer::Back, Layer::Base, Layer::Light]
-    }
-}
 
 pub fn act() -> Act {
     let inp = pose! { turn: 1, crouch: 4, fx: -2, fy: -25, bx: 2, by: -25, armsFront: true, ffx: 0, fbx: 2 };

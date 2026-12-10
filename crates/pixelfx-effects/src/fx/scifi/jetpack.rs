@@ -32,7 +32,6 @@ pub static EFFECT: Effect = Effect {
             "glow": 1,
             "seed": 30
         }"##,
-        layers: &[Layer::Base, Layer::Front, Layer::Light],
         steps: &[("glow", Step::Num(0.05))],
         controls: &[
             Control { key: "length", label: "Flame length", group: "Thrusters", help: "How far the flames reach below the nozzles.", kind: ControlKind::Num { min: 14.0, max: 40.0, step: 1.0 } },

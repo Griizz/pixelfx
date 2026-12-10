@@ -34,8 +34,6 @@ pub static EFFECT: Effect = Effect {
         bg: "ground",
         // palette: PAL.arcane
         options: r##"{ "palette": ["#140a26", "#2b1252", "#481c88", "#6b2cc0", "#9a48ec", "#c684ff", "#ecc8ff", "#ffffff"], "radius": 1, "runes": 8, "column_width": 11, "column_height": 192, "halos": 6, "flash": 34, "flash_sparks": 36, "stars": 26, "twinkles": 34, "glints": 46, "seed": 6 }"##,
-        layers: &[Layer::Back, Layer::Base, Layer::Front, Layer::Light],
-        layers_fn: Some(layers),
         controls: &[
             Control { key: "radius", label: "Circle size", group: "Circle", help: "Scales the circle on the floor and everything drawn on it.", kind: ControlKind::Num { min: 0.5, max: 1.2, step: 0.05 } },
             Control { key: "runes", label: "Runes", group: "Circle", help: "Runes standing on the circle, lit one by one.", kind: ControlKind::Count { min: 3, max: 12 } },
@@ -54,15 +52,6 @@ pub static EFFECT: Effect = Effect {
     create: Some(create),
     ..Effect::EMPTY
 };
-
-// Front holds only the flash sparks; with none it goes unused
-fn layers(o: &Opts) -> &'static [Layer] {
-    if o.num("flash_sparks") > 0.0 {
-        &[Layer::Back, Layer::Base, Layer::Front, Layer::Light]
-    } else {
-        &[Layer::Back, Layer::Base, Layer::Light]
-    }
-}
 
 fn wrap_tau(a: f64) -> f64 {
     ((a % TAU) + TAU) % TAU

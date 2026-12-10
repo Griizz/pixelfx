@@ -18,7 +18,6 @@ pub static EFFECT: Effect = Effect {
         bg: "ground",
         // palette: VOID
         options: r##"{ "palette": ["#06040b", "#150c26", "#2a1150", "#461a84", "#6f2cc0", "#9d5cec", "#cfa6ff", "#f6eaff"], "size": 16, "wave": 1, "charge": 1, "shards": 34, "sparks": 84, "embers": 28, "smoke": 24, "floor_smoke": 12, "flames": 10, "pop_sparks": 26, "dust": 1, "seed": 6 }"##,
-        layers: &[Layer::Back, Layer::Base, Layer::Front, Layer::Light],
         controls: &[
             Control { key: "size", label: "Sphere size", group: "Blast", help: "Radius of the black sphere.", kind: ControlKind::Num { min: 10.0, max: 22.0, step: 0.5 } },
             Control { key: "wave", label: "Shockwave reach", group: "Blast", help: "How far the shock rings race out.", kind: ControlKind::Num { min: 0.6, max: 1.1, step: 0.05 } },

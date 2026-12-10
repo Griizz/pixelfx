@@ -17,7 +17,7 @@ pub const HU: usize = 180;
 /// `screenMeta({ name, desc, tags, duration, options })`: the meta every transition shares. `options` is the
 /// JSON of `{ color: "#0b0a10", seed: 1, ...options }` written out in that key order.
 macro_rules! screen_meta {
-    (name: $name:expr, desc: $desc:expr, tags: [$($tag:expr),* $(,)?], duration: $dur:expr, options: $opts:expr $(, controls: $controls:expr)? $(, layers: $layers:expr)? $(,)?) => {
+    (name: $name:expr, desc: $desc:expr, tags: [$($tag:expr),* $(,)?], duration: $dur:expr, options: $opts:expr $(, controls: $controls:expr)? $(,)?) => {
         ::pixelfx::core::Meta {
             name: $name,
             desc: $desc,
@@ -30,7 +30,6 @@ macro_rules! screen_meta {
             bg: "sky",
             options: $opts,
             $(controls: $controls,)?
-            $(layers: $layers,)?
             ..::pixelfx::core::Meta::DEFAULT
         }
     };

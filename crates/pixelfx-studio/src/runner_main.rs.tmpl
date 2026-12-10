@@ -5,11 +5,12 @@ mod protocol;
 mod effect;
 @LIB_MOD@
 
-use pixelfx::core::fx::{composite_layers, resolve_options, Bg, Opts};
+use pixelfx::core::fx::{composite_layers, Bg, Opts};
 use pixelfx::core::js;
 use pixelfx::core::painter::Layer;
 use pixelfx::core::render::{canvas, RenderOpts};
 use pixelfx::core::scene::backdrop;
+use pixelfx::core::bake::holds;
 use pixelfx::core::Bake;
 use protocol::{read_message, write_event, write_plane, Command, Done, Event, Plane, Ready, RenderRequest, RunnerError};
 use std::io::{BufRead, BufWriter, StdoutLock, Write};
@@ -41,7 +42,6 @@ fn plane_of(l: Layer) -> Plane {
 fn ready() -> Ready {
     let eff = &effect::EFFECT;
     let m = &eff.meta;
-    let o = resolve_options(m, &Opts::new());
     let g = canvas(eff, &RenderOpts::default(), m.fps);
     Ready {
         name: m.name.to_string(),
@@ -50,7 +50,6 @@ fn ready() -> Ready {
         fps: m.fps,
         duration: m.duration,
         loop_: m.loop_,
-        layers: m.layers_for(&o).iter().map(|l| l.name().to_string()).collect(),
         frames: g.frames,
         sim: eff.create.is_some(),
     }
@@ -66,12 +65,17 @@ fn render(req: &RenderRequest, opts: &Option<Opts>, out: &mut BufWriter<StdoutLo
     let bg = (req.bg != "none").then(|| backdrop(&req.bg, w, h, canvas(eff, &ropts, bake.fps()).origin[1]));
     let want: Vec<usize> = if req.order.is_empty() { (0..n).collect() } else { req.order.iter().copied().filter(|&i| i < n).collect() };
     let mut superseded = false;
-    let emit = |bake: &Bake, i: usize, out: &mut BufWriter<StdoutLock<'_>>| -> std::io::Result<()> {
+    // the layers that held pixels in any frame sent
+    let mut drawn = [false; 4];
+    let mut emit = |bake: &Bake, i: usize, out: &mut BufWriter<StdoutLock<'_>>| -> std::io::Result<()> {
+        for (d, l) in drawn.iter_mut().zip(Layer::ALL) {
+            *d = *d || holds(bake.frame(), l);
+        }
         let layers = req.planes.iter().any(|p| *p != Plane::Composite).then(|| bake.rgba());
         for &p in &req.planes {
             if p == Plane::Composite {
                 let mut buf = vec![0u8; w * h * 4];
-                composite_layers(bake.frame(), &mut buf, bg.as_deref().map_or(Bg::None, Bg::Buf), bake.layers());
+                composite_layers(bake.frame(), &mut buf, bg.as_deref().map_or(Bg::None, Bg::Buf), &Layer::ALL);
                 write_plane(out, req.id, i as u32, p, w as u32, h as u32, &buf)?;
             } else if let Some((_, px)) = layers.as_ref().and_then(|ls| ls.iter().find(|(l, _)| plane_of(*l) == p)) {
                 write_plane(out, req.id, i as u32, p, w as u32, h as u32, px)?;
@@ -108,7 +112,7 @@ fn render(req: &RenderRequest, opts: &Option<Opts>, out: &mut BufWriter<StdoutLo
             }
         }
     }
-    Ok(Done { id: req.id, ms: t0.elapsed().as_secs_f64() * 1000.0, unlisted: bake.unlisted().map(|l| l.name().to_string()), frames: n, superseded })
+    Ok(Done { id: req.id, ms: t0.elapsed().as_secs_f64() * 1000.0, layers: Layer::ALL.into_iter().zip(drawn).filter(|(_, d)| *d).map(|(l, _)| l.name().to_string()).collect(), frames: n, superseded })
 }
 
 fn main() {
@@ -172,7 +176,7 @@ fn main() {
                 },
                 Ok(Command::Render(r)) => {
                     if let Some(old) = render_req.replace(r) {
-                        send!(Event::Done(Done { id: old.id, ms: 0.0, unlisted: None, frames: 0, superseded: true }));
+                        send!(Event::Done(Done { id: old.id, ms: 0.0, layers: Vec::new(), frames: 0, superseded: true }));
                     }
                 }
             }

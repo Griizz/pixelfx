@@ -4,7 +4,7 @@
 //!
 //! Text must match exactly after one fixed substitution table (the JS → Rust CLI rename):
 //!   `node tools/X.mjs` → `pixelfx X`,   `src/fx/….js` → `src/fx/….rs`.
-//! `check`'s timing notes (`slow: N ms a frame`) are ignored on both sides. An image golden kept whole must have
+//! An image golden kept whole must have
 //! the same size, with every 8-bit channel within ±1; one kept as `<file>.pixels` (size and SHA-256 of its
 //! decoded RGBA, so the goldens stay small enough to commit) must decode to exactly those pixels. Every output
 //! that isn't byte-identical is listed in target/golden-report.txt.
@@ -116,11 +116,9 @@ fn run_case(case: &Path) -> (Vec<String>, Vec<String>) {
         let s = if uses_root { s.replace(&root.to_string_lossy().to_string(), "<ROOT>") } else { s };
         s.replace(&work.to_string_lossy().to_string(), "<CWD>")
     };
-    let is_check = args.first().is_some_and(|a| a == "check");
-    let tidy = |s: String| if is_check { drop_slow_notes(&s) } else { s };
-    let got_out = tidy(norm(&res.stdout));
+    let got_out = norm(&res.stdout);
     let got_err = norm(&res.stderr);
-    let want_out = tidy(substitute(&fs::read_to_string(case.join("stdout")).unwrap()));
+    let want_out = substitute(&fs::read_to_string(case.join("stdout")).unwrap());
     let want_err = substitute(&fs::read_to_string(case.join("stderr")).unwrap());
     if got_out != want_out {
         fails.push(format!("{name}: stdout differs\n{}", first_diff(&want_out, &got_out)));
@@ -230,60 +228,6 @@ fn substitute(s: &str) -> String {
     }
     res.push_str(rest);
     res
-}
-
-/// check prints `warn  <id>` blocks with indented notes; timing notes vary run to run. Drop them, and fix up the
-/// block header and the summary so a block that only had timing notes reads as it would without them.
-fn drop_slow_notes(s: &str) -> String {
-    let lines: Vec<&str> = s.lines().collect();
-    let mut out: Vec<String> = vec![];
-    let mut dropped_warns = 0usize;
-    let mut i = 0;
-    let summary_ids = lines.iter().rev().find_map(|l| l.split(" effects: ").next().and_then(|n| n.parse::<usize>().ok()));
-    let printed_ok = summary_ids.is_none_or(|n| n < 40);
-    while i < lines.len() {
-        let l = lines[i];
-        let is_head = l.starts_with("FAIL  ") || l.starts_with("warn  ") || l.starts_with("ok    ");
-        if !is_head {
-            out.push(l.to_string());
-            i += 1;
-            continue;
-        }
-        let mut notes = vec![];
-        let mut j = i + 1;
-        while j < lines.len() && lines[j].starts_with("      ") {
-            notes.push(lines[j]);
-            j += 1;
-        }
-        let kept: Vec<&str> = notes.iter().copied().filter(|n| !n.trim_start().starts_with("slow: ")).collect();
-        let mut head = l.to_string();
-        if l.starts_with("warn  ") && kept.is_empty() {
-            dropped_warns += 1;
-            if printed_ok {
-                head = format!("ok    {}", &l[6..]);
-            } else {
-                i = j;
-                continue;
-            }
-        }
-        out.push(head);
-        out.extend(kept.iter().map(|s| s.to_string()));
-        i = j;
-    }
-    if dropped_warns > 0 {
-        if let Some(last) = out.iter_mut().rev().find(|l| l.contains(" with warnings")) {
-            if let Some((pre, post)) = last.rsplit_once(", ") {
-                if let Some(n) = post.split(' ').next().and_then(|n| n.parse::<usize>().ok()) {
-                    *last = format!("{pre}, {} with warnings", n - dropped_warns);
-                }
-            }
-        }
-    }
-    let mut r = out.join("\n");
-    if s.ends_with('\n') {
-        r.push('\n');
-    }
-    r
 }
 
 fn first_diff(want: &str, got: &str) -> String {

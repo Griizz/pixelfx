@@ -17,7 +17,6 @@ pub static EFFECT: Effect = Effect {
         bg: "dark",
         // palette: VOLT
         options: r##"{ "palette": ["#120a33", "#2a1b78", "#4630c0", "#5a62f0", "#58a6ff", "#9ed8ff", "#e4f6ff", "#ffffff"], "arc_len": 66, "knot": 8, "crackles": 11, "glow": 0.55, "branches": 6, "burn": 1, "sparks": 16, "spark_speed": 1, "smoke": 3, "seed": 3 }"##,
-        layers: &[Layer::Back, Layer::Base, Layer::Front, Layer::Light],
         controls: &[
             Control { key: "arc_len", label: "Arc length", group: "Arc", help: "How far the arc reaches in from the left.", kind: ControlKind::Num { min: 30.0, max: 72.0, step: 1.0 } },
             Control { key: "knot", label: "Overload size", group: "Hit point", help: "Radius of the knot of crackles at the hit point.", kind: ControlKind::Num { min: 4.0, max: 14.0, step: 0.5 } },

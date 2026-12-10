@@ -17,8 +17,6 @@ pub static EFFECT: Effect = Effect {
         bg: "ground",
         // palette: VOID
         options: r##"{ "palette": ["#06040b", "#150c26", "#2a1150", "#461a84", "#6f2cc0", "#9d5cec", "#cfa6ff", "#f6eaff"], "height": 1, "width": 1, "licks": 34, "embers": 30, "smoke": 14, "glow": 1, "seed": 12 }"##,
-        layers: &[Layer::Back, Layer::Base, Layer::Front, Layer::Light],
-        layers_fn: Some(layers),
         controls: &[
             Control { key: "height", label: "Flame height", group: "Flames", help: "How tall the tongues of flame burn.", kind: ControlKind::Num { min: 0.6, max: 1.4, step: 0.05 } },
             Control { key: "width", label: "Flame width", group: "Flames", help: "How wide the tongues of flame burn.", kind: ControlKind::Num { min: 0.6, max: 1.5, step: 0.05 } },
@@ -34,15 +32,6 @@ pub static EFFECT: Effect = Effect {
     draw_back: Some(draw_back),
     ..Effect::EMPTY
 };
-
-// Front holds only the smoke; with none it goes unused
-fn layers(o: &Opts) -> &'static [Layer] {
-    if o.num("smoke") > 0.0 {
-        &[Layer::Back, Layer::Base, Layer::Front, Layer::Light]
-    } else {
-        &[Layer::Back, Layer::Base, Layer::Light]
-    }
-}
 
 const D: f64 = 2.4;
 const GX: i64 = 22;

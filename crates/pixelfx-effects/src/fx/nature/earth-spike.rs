@@ -29,7 +29,6 @@ pub static EFFECT: Effect = Effect {
             "rain": 14,
             "seed": 5
         }"##,
-        layers: &[Layer::Back, Layer::Base, Layer::Front, Layer::Light],
         steps: &[("girth", Step::Num(0.05)), ("debris", Step::Num(0.1))],
         controls: &[
             Control { key: "height", label: "Spike height", group: "Spike", help: "How tall the main spike rams up.", kind: ControlKind::Num { min: 30.0, max: 90.0, step: 1.0 } },

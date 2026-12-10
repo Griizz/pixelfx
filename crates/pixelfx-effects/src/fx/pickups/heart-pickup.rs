@@ -36,7 +36,6 @@ pub static EFFECT: Effect = Effect {
             Control { key: "hearts", label: "Tiny hearts", group: "Light", help: "Tiny hearts drifting off.", kind: ControlKind::Count { min: 0, max: 8 } },
             Control { key: "palette", label: "Heart colours", group: "Colour", help: "Red ramp, dark to light.", kind: ControlKind::Palette },
         ],
-        layers: &[Layer::Back, Layer::Base, Layer::Light],
         ..Meta::DEFAULT
     },
     draw: Some(draw),

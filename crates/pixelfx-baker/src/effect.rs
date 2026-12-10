@@ -24,7 +24,7 @@ impl EffectId {
 }
 
 /// What one bake produces: canvas size and origin (the effect's pivot inside the canvas, in canvas pixels), frame
-/// count and rate, whether it loops, and the layers this look draws on (in `Layer::ALL` order).
+/// count and rate, and whether it loops. Which layers a look draws on is known only from its frames.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Plan {
     pub size: [u32; 2],
@@ -32,13 +32,13 @@ pub struct Plan {
     pub frames: usize,
     pub fps: f64,
     pub looping: bool,
-    pub layers: &'static [Layer],
 }
 
 impl Plan {
-    /// RGBA8 bytes of one sheet frame, every layer of the plan.
+    /// RGBA8 bytes of one sheet frame with all four layers: what a bake may need, since the layers drawn on show only
+    /// in the frames.
     pub fn frame_bytes(&self) -> u64 {
-        u64::from(self.size[0]) * u64::from(self.size[1]) * 4 * self.layers.len() as u64
+        u64::from(self.size[0]) * u64::from(self.size[1]) * 4 * Layer::ALL.len() as u64
     }
 }
 
@@ -46,12 +46,10 @@ impl Plan {
 /// (effect, look, variant).
 #[derive(Clone, Debug, PartialEq)]
 pub enum BakeError {
-    /// A frame drew on a layer `meta.layers_for` the look does not list: an effect bug.
-    UnlistedLayer(Layer),
-    /// Effect code (geometry, layers, sim creation, a frame paint or the post-paint hook) panicked; the message.
+    /// Effect code (geometry, sim creation, a frame paint or the post-paint hook) panicked; the message.
     Panicked(String),
-    /// The plan is unusable: a canvas under 1 px or not finite, no frames, a bad frame rate, layers out of
-    /// `Layer::ALL` order, or a `Bake` that does not match its plan.
+    /// The plan is unusable: a canvas under 1 px or not finite, no frames, a bad frame rate, or a `Bake` that does not
+    /// match its plan.
     InvalidPlan(String),
     /// The uploader refused the set: `UploadError::TooLarge` for a sheet frame larger than the device's
     /// `max_texture_size`, or a device error.
@@ -61,7 +59,6 @@ pub enum BakeError {
 impl fmt::Display for BakeError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            BakeError::UnlistedLayer(l) => write!(f, "drew on layer {} that its look does not list", l.name()),
             BakeError::Panicked(m) => write!(f, "panicked: {m}"),
             BakeError::InvalidPlan(m) => write!(f, "invalid plan: {m}"),
             BakeError::Upload(UploadError::TooLarge) => write!(f, "a sheet frame is larger than the device allows"),
@@ -80,14 +77,10 @@ impl From<UploadError> for BakeError {
 
 /// The plan of a bake of `look` and `variant`: the canvas, origin and frame count of `meta.geometry` when the
 /// effect has one, else its fixed `meta.size`, `meta.origin` and the frame count of `meta.duration` at
-/// `meta.fps`; the layers of `meta.layers_for`. Effect code runs inside `catch_unwind`, so a panic comes back as
-/// `BakeError::Panicked`.
+/// `meta.fps`. Effect code runs inside `catch_unwind`, so a panic comes back as `BakeError::Panicked`.
 pub fn plan(effect: &'static Effect, look: &EffectLook, variant: u8) -> Result<Plan, BakeError> {
     let meta = &effect.meta;
-    let (g, layers) = contain(|| {
-        let o = resolved(effect, &options(effect, look, variant));
-        (geometry(meta, &o), meta.layers_for(&o))
-    })?;
+    let g = contain(|| geometry(meta, &resolved(effect, &options(effect, look, variant))))?;
     let [w, h] = g.size;
     let px = |v: f64| v.is_finite() && v >= 1.0 && v <= f64::from(u32::MAX);
     if !(px(w) && px(h)) {
@@ -102,17 +95,12 @@ pub fn plan(effect: &'static Effect, look: &EffectLook, variant: u8) -> Result<P
     if !(meta.fps.is_finite() && meta.fps > 0.0) {
         return Err(BakeError::InvalidPlan(format!("fps {}", meta.fps)));
     }
-    let rank = |l: &Layer| Layer::ALL.iter().position(|a| a == l);
-    if !layers.windows(2).all(|p| rank(&p[0]) < rank(&p[1])) {
-        return Err(BakeError::InvalidPlan(format!("layers {layers:?} not in Layer::ALL order")));
-    }
     Ok(Plan {
         size: [w as u32, h as u32],
         origin: [g.origin[0].floor() as i32, g.origin[1].floor() as i32],
         frames: g.frames,
         fps: meta.fps,
         looping: meta.loop_,
-        layers,
     })
 }
 
@@ -124,19 +112,17 @@ pub fn start(effect: &'static Effect, look: &EffectLook, variant: u8) -> Bake {
     Bake::new(effect, &RenderOpts { options: Some(options(effect, look, variant)), ..RenderOpts::default() })
 }
 
-/// [`start`] inside `catch_unwind`, checked against `plan`: a `Bake` whose size, frame count or layers differ
-/// from the plan is `InvalidPlan`.
+/// [`start`] inside `catch_unwind`, checked against `plan`: a `Bake` whose size or frame count differs from the
+/// plan is `InvalidPlan`.
 pub(crate) fn start_checked(effect: &'static Effect, look: &EffectLook, variant: u8, plan: &Plan) -> Result<Bake, BakeError> {
     let bake = contain(|| start(effect, look, variant))?;
     let (w, h) = bake.size();
-    if [w, h] != [plan.size[0] as usize, plan.size[1] as usize] || bake.frames() != plan.frames || bake.layers() != plan.layers {
+    if [w, h] != [plan.size[0] as usize, plan.size[1] as usize] || bake.frames() != plan.frames {
         return Err(BakeError::InvalidPlan(format!(
-            "bake of {w} x {h}, {} frames, layers {:?}; plan of {:?}, {} frames, layers {:?}",
+            "bake of {w} x {h}, {} frames; plan of {:?}, {} frames",
             bake.frames(),
-            bake.layers(),
             plan.size,
-            plan.frames,
-            plan.layers
+            plan.frames
         )));
     }
     Ok(bake)

@@ -19,7 +19,6 @@ pub static EFFECT: Effect = Effect {
         fps: 30.0,
         bg: "dark",
         options: r##"{ "palette": ["#151a3d", "#212f6b", "#2c58aa", "#3a8bd8", "#62c8f4", "#a6ecff", "#dcfbff", "#ffffff"], "spread": 0.21, "power": 1, "back_puffs": 12, "front_puffs": 10, "flecks": 18, "streaks": 26, "crystals": 9, "mouth_glow": 0.7, "seed": 11 }"##,
-        layers: &[Layer::Base, Layer::Front, Layer::Light],
         controls: &[
             Control { key: "power", label: "Breath power", group: "Breath", help: "How fast and how far the breath blows.", kind: ControlKind::Num { min: 0.6, max: 1.2, step: 0.05 } },
             Control { key: "spread", label: "Cone spread", group: "Breath", help: "How wide the cone opens, in radians.", kind: ControlKind::Num { min: 0.05, max: 0.25, step: 0.01 } },

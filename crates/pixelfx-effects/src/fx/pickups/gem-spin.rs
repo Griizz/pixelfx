@@ -37,7 +37,6 @@ pub static EFFECT: Effect = Effect {
             Control { key: "sparkles", label: "Sparkles", group: "Light", help: "Sparkles winking round the gem.", kind: ControlKind::Count { min: 0, max: 16 } },
             Control { key: "palette", label: "Gem colours", group: "Colour", help: "Ruby ramp, dark to light.", kind: ControlKind::Palette },
         ],
-        layers: &[Layer::Back, Layer::Base, Layer::Light],
         ..Meta::DEFAULT
     },
     draw: Some(draw),

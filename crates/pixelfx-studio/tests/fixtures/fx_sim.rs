@@ -10,7 +10,6 @@ pub static EFFECT: Effect = Effect {
         loop_: false,
         fps: 10.0,
         options: r#"{ "seed": 1 }"#,
-        layers: &[Layer::Base],
         ..Meta::DEFAULT
     },
     create: Some(create),

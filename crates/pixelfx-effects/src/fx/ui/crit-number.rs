@@ -39,7 +39,6 @@ pub static EFFECT: Effect = Effect {
             Control { key: "stars", label: "Pop stars", group: "Pop", help: "Stars thrown out when the number pops.", kind: ControlKind::Count { min: 0, max: 28 } },
             Control { key: "palette", label: "Fire colours", group: "Colour", help: "Number and burst ramp, dark to light.", kind: ControlKind::Palette },
         ],
-        layers: &[Layer::Base, Layer::Front, Layer::Light],
         ..Meta::DEFAULT
     },
     create: Some(create),

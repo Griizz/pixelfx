@@ -31,7 +31,6 @@ pub static EFFECT: Effect = Effect {
             "glow": 1,
             "seed": 31
         }"##,
-        layers: &[Layer::Back, Layer::Base, Layer::Front, Layer::Light],
         steps: &[("swing", Step::Num(0.05)), ("glow", Step::Num(0.05))],
         controls: &[
             Control { key: "slides", label: "Sliding beams", group: "Beams", help: "Beams sliding up and down between the posts.", kind: ControlKind::Count { min: 0, max: 3 } },

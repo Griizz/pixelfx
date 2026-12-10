@@ -29,7 +29,6 @@ pub static EFFECT: Effect = Effect {
             "glow": 1,
             "seed": 4
         }"##,
-        layers: &[Layer::Base, Layer::Front, Layer::Light],
         geometry: Some(geometry),
         steps: &[("length", Step::Num(1.0)), ("hot_core", Step::Num(0.02)), ("thickness", Step::Num(0.1)), ("glow", Step::Num(0.1))],
         controls: &[

@@ -40,7 +40,6 @@ pub static EFFECT: Effect = Effect {
             Control { key: "cleave_palette", label: "Cleave colours", group: "Cleave", help: "Ramp for the cleave's ember arc, dark to white-hot.", kind: ControlKind::Palette },
             Control { key: "cleave_stone", label: "Debris colour", group: "Cleave", help: "Base colour of the dust and rubble.", kind: ControlKind::Color },
         ],
-        layers: &[Layer::Back, Layer::Base, Layer::Front, Layer::Light],
         ..Meta::DEFAULT
     },
     create: Some(create),

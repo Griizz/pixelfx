@@ -32,7 +32,6 @@ pub static EFFECT: Effect = Effect {
             "brush": 2,
             "seed": 4
         }"##,
-        layers: &[Layer::Back, Layer::Base, Layer::Front, Layer::Light],
         controls: &[
             Control { key: "arc_len", label: "Arc length", group: "Arcs", help: "How far the arcs lash out from the torus.", kind: ControlKind::Num { min: 0.5, max: 1.3, step: 0.05 } },
             Control { key: "volley", label: "Arcs per volley", group: "Arcs", help: "Arcs thrown in each big volley.", kind: ControlKind::Count { min: 1, max: 6 } },

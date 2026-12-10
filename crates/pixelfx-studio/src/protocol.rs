@@ -132,8 +132,6 @@ pub struct Ready {
     pub fps: f64,
     pub duration: f64,
     pub loop_: bool,
-    /// `meta.layers`, as `back`, `base`, `front`, `light`.
-    pub layers: Vec<String>,
     pub frames: usize,
     pub sim: bool,
 }
@@ -142,8 +140,8 @@ pub struct Ready {
 pub struct Done {
     pub id: u32,
     pub ms: f64,
-    /// The first layer the effect drew on without listing it (`Bake::unlisted`).
-    pub unlisted: Option<String>,
+    /// The layers that held pixels in the frames this render painted, as `back`, `base`, `front`, `light`.
+    pub layers: Vec<String>,
     /// Frames the effect has with these options (`Bake::frames`).
     pub frames: usize,
     /// A newer command arrived and the render stopped early.
@@ -170,9 +168,9 @@ impl Event {
         match self {
             Event::Ready(r) => json!({
                 "event": "ready", "name": r.name, "size": r.size, "origin": r.origin, "fps": r.fps, "duration": r.duration,
-                "loop": r.loop_, "layers": r.layers, "frames": r.frames, "sim": r.sim,
+                "loop": r.loop_, "frames": r.frames, "sim": r.sim,
             }),
-            Event::Done(d) => json!({ "event": "done", "id": d.id, "ms": d.ms, "unlisted": d.unlisted, "frames": d.frames, "superseded": d.superseded }),
+            Event::Done(d) => json!({ "event": "done", "id": d.id, "ms": d.ms, "layers": d.layers, "frames": d.frames, "superseded": d.superseded }),
             Event::Error(e) => json!({ "event": "error", "id": e.id, "message": e.message, "location": e.location }),
         }
     }
@@ -192,14 +190,13 @@ impl Event {
                 fps: f("fps")?,
                 duration: f("duration")?,
                 loop_: v.get("loop").and_then(Value::as_bool).unwrap_or(false),
-                layers: v.get("layers").and_then(Value::as_array).map(|a| a.iter().filter_map(|x| x.as_str().map(str::to_string)).collect()).unwrap_or_default(),
                 frames: f("frames")? as usize,
                 sim: v.get("sim").and_then(Value::as_bool).unwrap_or(false),
             })),
             Some("done") => Ok(Event::Done(Done {
                 id: f("id")? as u32,
                 ms: f("ms")?,
-                unlisted: s("unlisted"),
+                layers: v.get("layers").and_then(Value::as_array).map(|a| a.iter().filter_map(|x| x.as_str().map(str::to_string)).collect()).unwrap_or_default(),
                 frames: f("frames")? as usize,
                 superseded: v.get("superseded").and_then(Value::as_bool).unwrap_or(false),
             })),
@@ -319,8 +316,8 @@ mod tests {
 
     #[test]
     fn frames_round_trip_and_truncation_is_an_error() {
-        let ready = Event::Ready(Ready { name: "x".into(), size: [8.0, 4.0], origin: [1.0, 2.0], fps: 30.0, duration: 0.5, loop_: true, layers: vec!["base".into()], frames: 16, sim: false });
-        let done = Event::Done(Done { id: 2, ms: 1.5, unlisted: Some("front".into()), frames: 16, superseded: true });
+        let ready = Event::Ready(Ready { name: "x".into(), size: [8.0, 4.0], origin: [1.0, 2.0], fps: 30.0, duration: 0.5, loop_: true, frames: 16, sim: false });
+        let done = Event::Done(Done { id: 2, ms: 1.5, layers: vec!["base".into(), "front".into()], frames: 16, superseded: true });
         let err = Event::Error(RunnerError { id: None, message: "boom".into(), location: Some("src/effect.rs:3:1".into()) });
         let mut buf = Vec::new();
         write_event(&mut buf, &ready).unwrap();

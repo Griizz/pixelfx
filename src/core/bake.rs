@@ -9,8 +9,6 @@ use super::render::{canvas, edge_fade, instance, is_screen, RenderOpts};
 pub struct Bake {
     inst: FxInstance,
     frame: Frame,
-    layers: &'static [Layer],
-    unlisted: Option<Layer>,
     fps: f64,
     n: usize,
     i: usize,
@@ -29,24 +27,13 @@ impl Bake {
         let mi = m as i32;
         let inst = instance(effect, opts);
         Bake {
-            layers: meta.layers_for(&inst.options),
             inst,
             frame: create_split_frame(w, h, -mi, -mi),
-            unlisted: None,
             fps,
             n: g.frames,
             i: 0,
             fade: m == 0 && !is_screen(meta),
         }
-    }
-    /// The layers its look draws on (`meta.layers_for` its options), in `Layer::ALL` order.
-    pub fn layers(&self) -> &'static [Layer] {
-        self.layers
-    }
-    /// The first layer a frame painted so far drew on that `layers()` doesn't list: an effect bug. Its pixels are
-    /// not in the frames this yields.
-    pub fn unlisted(&self) -> Option<Layer> {
-        self.unlisted
     }
     /// Frame size, margin included.
     pub fn size(&self) -> (usize, usize) {
@@ -85,16 +72,12 @@ impl Bake {
         self.paint();
         &self.frame
     }
-    /// Paint the instance at its time into the frame, fade its edges and note a layer drawn but not listed.
+    /// Paint the instance at its time into the frame and fade its edges.
     fn paint(&mut self) {
         clear_frame(&mut self.frame);
         self.inst.draw(&mut self.frame, None);
         if self.fade {
             edge_fade(&mut self.frame, 8);
-        }
-        if self.unlisted.is_none() {
-            let f = &self.frame;
-            self.unlisted = Layer::ALL.into_iter().find(|&l| !self.layers.contains(&l) && f.drawn_box(l).is_some() && holds(f, l));
         }
     }
     /// Whether `step` fades the frame's edges (no margin and not a screen effect).
@@ -105,9 +88,9 @@ impl Bake {
     pub fn frame(&self) -> &Frame {
         &self.frame
     }
-    /// Each layer of `layers()` of `frame()` as RGBA (`w * h * 4`), in `Layer::ALL` order.
+    /// Each layer of `frame()` that holds pixels as RGBA (`w * h * 4`), in `Layer::ALL` order.
     pub fn rgba(&self) -> Vec<(Layer, Vec<u8>)> {
-        self.layers.iter().map(|&l| (l, layer_rgba(&self.frame, l))).collect()
+        Layer::ALL.into_iter().filter(|&l| holds(&self.frame, l)).map(|l| (l, layer_rgba(&self.frame, l))).collect()
     }
 }
 
@@ -121,8 +104,7 @@ pub fn holds(f: &Frame, layer: Layer) -> bool {
     }
 }
 
-/// Each frame's layers as RGBA (`rgba`): exactly `layers()`, in `Layer::ALL` order. A layer drawn on but not listed
-/// is left out and noted in `unlisted()`.
+/// Each frame's layers as RGBA (`rgba`): those that hold pixels, in `Layer::ALL` order.
 impl Iterator for Bake {
     type Item = Vec<(Layer, Vec<u8>)>;
     fn next(&mut self) -> Option<Self::Item> {
@@ -145,44 +127,36 @@ mod tests {
     use crate::core::painter::Painter;
     use crate::core::testkit::{art, drawn};
 
-    fn stray(p: &mut Painter<'_>, _t: f64, o: &Opts) {
+    /// Paints Base always; Front only with the option on, and then only in frames from the second on.
+    fn stray(p: &mut Painter<'_>, t: f64, o: &Opts) {
         p.px(0.0, 0.0, 0xff00_00ff);
-        if o.num("stray") > 0.0 {
+        if o.num("stray") > 0.0 && t > 0.0 {
             p.on(Layer::Front);
             p.px(1.0, 0.0, 0xff00_ff00);
         }
     }
-    const STRAY_META: Meta = Meta {
-        name: "stray",
-        size: [4.0, 4.0],
-        options: r#"{ "stray": 0 }"#,
-        layers: &[Layer::Base],
-        layers_fn: Some(|o| if o.num("stray") > 0.0 { &[Layer::Base, Layer::Front] } else { &[Layer::Base] }),
-        ..Meta::DEFAULT
+    static STRAY: Effect = Effect {
+        meta: Meta { name: "stray", size: [4.0, 4.0], duration: 0.2, options: r#"{ "stray": 0 }"#, ..Meta::DEFAULT },
+        draw: Some(stray),
+        ..Effect::EMPTY
     };
-    static STRAY: Effect = Effect { meta: STRAY_META, draw: Some(stray), ..Effect::EMPTY };
-    static STRAY_UNLISTED: Effect = Effect { meta: Meta { layers_fn: None, ..STRAY_META }, draw: Some(stray), ..Effect::EMPTY };
 
-    fn stray_bake(fx: &'static Effect, stray: f64) -> Bake {
-        let mut o = Opts::from_json(fx.meta.options());
+    fn stray_bake(stray: f64) -> Bake {
+        let mut o = Opts::from_json(STRAY.meta.options());
         o.set("stray", stray);
-        Bake::new(fx, &RenderOpts { options: Some(o), ..RenderOpts::default() })
+        Bake::new(&STRAY, &RenderOpts { options: Some(o), ..RenderOpts::default() })
     }
 
     #[test]
-    fn bakes_a_layer_an_option_paints_on_unlisted() {
-        let layers = |stray: f64| -> Vec<Layer> {
-            let mut bake = stray_bake(&STRAY, stray);
-            let frames: Vec<_> = bake.by_ref().collect();
-            assert_eq!(bake.unlisted(), None);
-            assert!(frames.iter().all(|f| f.iter().map(|(l, _)| *l).eq(bake.layers().iter().copied())));
-            bake.layers().to_vec()
+    fn yields_a_layer_an_option_paints_on_only_in_the_looks_and_frames_that_draw_on_it() {
+        let layers = |stray: f64| -> Vec<Vec<Layer>> {
+            stray_bake(stray).map(|f| f.iter().map(|(l, _)| *l).collect()).collect()
         };
-        assert_eq!(layers(0.0), [Layer::Base]);
-        assert_eq!(layers(1.0), [Layer::Base, Layer::Front]);
-        let mut bake = stray_bake(&STRAY_UNLISTED, 1.0);
-        assert!(bake.by_ref().all(|f| f.iter().map(|(l, _)| *l).eq([Layer::Base])));
-        assert_eq!(bake.unlisted(), Some(Layer::Front));
+        assert!(layers(0.0).iter().all(|f| f == &[Layer::Base]));
+        let with = layers(1.0);
+        assert!(with.len() > 1);
+        assert_eq!(with[0], [Layer::Base]);
+        assert!(with[1..].iter().all(|f| f == &[Layer::Base, Layer::Front]));
     }
 
     /// Pixels whose place and colour follow t's bits, at a frame rate whose frame time doesn't add up exactly.
@@ -193,7 +167,7 @@ mod tests {
         p.px(10.0 + (t * 30.0) % 4.0, 12.0, 0xff00_ff00);
     }
     static DRIFT: Effect = Effect {
-        meta: Meta { name: "drift", size: [24.0, 24.0], duration: 2.0, layers: &[Layer::Base, Layer::Front], ..Meta::DEFAULT },
+        meta: Meta { name: "drift", size: [24.0, 24.0], duration: 2.0, ..Meta::DEFAULT },
         draw: Some(drift),
         ..Effect::EMPTY
     };
@@ -333,7 +307,6 @@ mod tests {
         meta: Meta {
             name: "geo",
             options: r#"{ "w": 8, "frames": 3 }"#,
-            layers: &[Layer::Base, Layer::Front],
             geometry: Some(geo),
             ..Meta::DEFAULT
         },
@@ -467,19 +440,6 @@ mod tests {
             size: [40.0, 40.0],
             origin: [10.0, 20.0],
             duration: 0.0,
-            layers: &[Layer::Back, Layer::Base, Layer::Front, Layer::Light],
-            ..Meta::DEFAULT
-        },
-        draw: Some(all_four),
-        ..Effect::EMPTY
-    };
-    static ONLY_LIGHT_AND_BASE: Effect = Effect {
-        meta: Meta {
-            name: "base-light",
-            size: [40.0, 40.0],
-            origin: [10.0, 20.0],
-            duration: 0.0,
-            layers: &[Layer::Base, Layer::Light],
             ..Meta::DEFAULT
         },
         draw: Some(all_four),
@@ -513,8 +473,17 @@ mod tests {
     }
 
     #[test]
-    fn rgba_holds_only_the_layers_the_look_lists() {
-        let mut bake = Bake::new(&ONLY_LIGHT_AND_BASE, &opts(None, None));
+    fn rgba_holds_only_the_layers_the_look_drew_on() {
+        fn base_and_light(p: &mut Painter<'_>, _t: f64, _o: &Opts) {
+            p.px(1.0, 0.0, 0xff00_00ff);
+            p.light(3.0, 0.0, 0x0030_2010, 1.0);
+        }
+        static BASE_LIGHT: Effect = Effect {
+            meta: Meta { name: "base-light", size: [40.0, 40.0], origin: [10.0, 20.0], duration: 0.0, ..Meta::DEFAULT },
+            draw: Some(base_and_light),
+            ..Effect::EMPTY
+        };
+        let mut bake = Bake::new(&BASE_LIGHT, &opts(None, None));
         assert!(bake.step());
         assert_eq!(bake.rgba().iter().map(|(l, _)| *l).collect::<Vec<_>>(), [Layer::Base, Layer::Light]);
     }

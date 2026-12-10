@@ -15,7 +15,6 @@ pub static EFFECT: Effect = Effect {
         bg: "ground",
         // palette: GOLD
         options: r##"{ "palette": ["#3b1d2a", "#7a3a2c", "#c4652e", "#f0a040", "#ffd25e", "#fff0a0", "#fffbe0", "#ffffff"], "stone": "#5a5066", "hammer": 1, "wave": 84, "cracks": 7, "crack_len": 1, "sparks": 60, "chips": 14, "grit": 34, "dust": 9, "smoke": 4, "seed": 9 }"##,
-        layers: &[Layer::Back, Layer::Base, Layer::Front, Layer::Light],
         controls: &[
             Control { key: "hammer", label: "Hammer width", group: "Hammer", help: "How thick the falling bolt of light is.", kind: ControlKind::Num { min: 0.5, max: 1.6, step: 0.05 } },
             Control { key: "wave", label: "Shockwave reach", group: "Shockwave", help: "How far the shockwave rolls over the floor.", kind: ControlKind::Num { min: 40.0, max: 100.0, step: 1.0 } },

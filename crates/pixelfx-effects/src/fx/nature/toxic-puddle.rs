@@ -26,7 +26,6 @@ pub static EFFECT: Effect = Effect {
             "glow": 1,
             "seed": 2
         }"##,
-        layers: &[Layer::Back, Layer::Base, Layer::Front, Layer::Light],
         steps: &[("bubble_size", Step::Num(0.05)), ("glow", Step::Num(0.1))],
         controls: &[
             Control { key: "width", label: "Puddle radius", group: "Puddle", help: "Half the width of the pool of tar.", kind: ControlKind::Num { min: 20.0, max: 78.0, step: 1.0 } },
@@ -38,7 +37,6 @@ pub static EFFECT: Effect = Effect {
             Control { key: "spatter", label: "Spatter", group: "Bubbles", help: "Flecks of tar flung out by each pop.", kind: ControlKind::Count { min: 0, max: 16 } },
             Control { key: "vapour", label: "Vapour ribbons", group: "Vapour", help: "Ribbons of vapour curling off the tar.", kind: ControlKind::Count { min: 0, max: 24 } },
         ],
-        layers_fn: Some(layers),
         ..Meta::DEFAULT
     },
     draw: Some(draw),
@@ -297,11 +295,3 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
     });
 }
 
-// base is drawn on only by the bubbles
-fn layers(o: &Opts) -> &'static [Layer] {
-    if o.num("bubbles") > 0.0 {
-        &[Layer::Back, Layer::Base, Layer::Front, Layer::Light]
-    } else {
-        &[Layer::Back, Layer::Front, Layer::Light]
-    }
-}

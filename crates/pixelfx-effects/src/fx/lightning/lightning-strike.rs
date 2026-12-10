@@ -17,7 +17,6 @@ pub static EFFECT: Effect = Effect {
         bg: "ground",
         // palette: VOLT, sparks: PLASMA
         options: r##"{ "palette": ["#120a33", "#2a1b78", "#4630c0", "#5a62f0", "#58a6ff", "#9ed8ff", "#e4f6ff", "#ffffff"], "sparks": ["#ffffff", "#c8f8ff", "#7ff3ff", "#1ab8e6"], "reach": 52, "cracks": 6, "sigil": 28, "dark": 0.5, "flash": 0.42, "strike_sparks": 44, "embers": 5, "grit": 18, "dust": 8, "smoke": 4, "seed": 5 }"##,
-        layers: &[Layer::Back, Layer::Base, Layer::Front, Layer::Light],
         controls: &[
             Control { key: "sigil", label: "Sigil size", group: "Sigil", help: "Radius of the sigil that charges on the floor.", kind: ControlKind::Num { min: 14.0, max: 50.0, step: 1.0 } },
             Control { key: "dark", label: "Scene darkening", group: "Sigil", help: "How far the scene dims just before the strike.", kind: ControlKind::Num { min: 0.0, max: 0.9, step: 0.05 } },

@@ -30,7 +30,6 @@ pub static EFFECT: Effect = Effect {
             "burst_stars": 14,
             "seed": 6
         }"##,
-        layers: &[Layer::Base, Layer::Front, Layer::Light],
         steps: &[("fly", Step::Num(0.02)), ("turns", Step::Num(0.5)), ("trail", Step::Num(0.02)), ("ribbon", Step::Num(0.2)), ("orb", Step::Num(0.5))],
         controls: &[
             Control { key: "height", label: "Hand height", group: "Orb", help: "How high above the floor the orb forms and flies.", kind: ControlKind::Num { min: 14.0, max: 60.0, step: 1.0 } },
@@ -46,7 +45,6 @@ pub static EFFECT: Effect = Effect {
             Control { key: "burst_stars", label: "Lingering stars", group: "Burst", help: "Stars that hang in the air after the burst.", kind: ControlKind::Count { min: 0, max: 40 } },
             Control { key: "palette", label: "Magic colours", group: "Colour", help: "Ramp of the magic, dark to bright.", kind: ControlKind::Palette },
         ],
-        layers_fn: Some(layers),
         ..Meta::DEFAULT
     },
     create: Some(create),
@@ -254,11 +252,3 @@ impl Sim for MagicMissile {
     }
 }
 
-// the burst sparks are the only thing on Front
-fn layers(o: &Opts) -> &'static [Layer] {
-    if o.num("burst_sparks") >= 1.0 {
-        &[Layer::Base, Layer::Front, Layer::Light]
-    } else {
-        &[Layer::Base, Layer::Light]
-    }
-}

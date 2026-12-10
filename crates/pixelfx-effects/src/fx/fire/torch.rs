@@ -42,7 +42,6 @@ pub static EFFECT: Effect = Effect {
             Control { key: "wood", label: "Wood palette", group: "Colour", help: "Colours of the handle and wrap, dark to bright.", kind: ControlKind::Palette },
             Control { key: "iron", label: "Iron palette", group: "Colour", help: "Colours of the bracket, dark to bright.", kind: ControlKind::Palette },
         ],
-        layers: &[Layer::Base, Layer::Front, Layer::Light],
         ..Meta::DEFAULT
     },
     draw: Some(draw),

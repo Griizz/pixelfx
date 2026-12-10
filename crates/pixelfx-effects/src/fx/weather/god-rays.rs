@@ -27,7 +27,6 @@ pub static EFFECT: Effect = Effect {
             "glare": 1,
             "seed": 3
         }"##,
-        layers: &[Layer::Front, Layer::Light],
         steps: &[("brightness", Step::Num(0.05)), ("width", Step::Num(0.05)), ("sway", Step::Num(0.1)), ("glare", Step::Num(0.05))],
         controls: &[
             Control { key: "beams", label: "Beams", group: "Beams", help: "How many shafts of light slant down.", kind: ControlKind::Count { min: 1, max: 6 } },

@@ -25,7 +25,6 @@ pub static EFFECT: Effect = Effect {
             "glow": 1,
             "seed": 2
         }"##,
-        layers: &[Layer::Back, Layer::Base, Layer::Light],
         steps: &[("plink", Step::Num(0.1)), ("glow", Step::Num(0.1))],
         controls: &[
             Control { key: "rings", label: "Rings per loop", group: "Rings", help: "How many drops, and so rings, fall each loop.", kind: ControlKind::Count { min: 2, max: 8 } },

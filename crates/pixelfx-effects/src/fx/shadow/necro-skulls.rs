@@ -26,7 +26,6 @@ pub static EFFECT: Effect = Effect {
             "sparks": 18,
             "seed": 6
         }"##,
-        layers: &[Layer::Back, Layer::Base, Layer::Light],
         controls: &[
             Control { key: "skulls", label: "Skulls", group: "Skulls", help: "Spectral skulls circling the flame.", kind: ControlKind::Count { min: 2, max: 8 } },
             Control { key: "orbit", label: "Orbit width", group: "Skulls", help: "Half-width of the skulls' orbit.", kind: ControlKind::Num { min: 25.0, max: 55.0, step: 1.0 } },

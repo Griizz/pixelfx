@@ -26,7 +26,6 @@ pub static EFFECT: Effect = Effect {
             "drift": 40,
             "seed": 9
         }"##,
-        layers: &[Layer::Back, Layer::Base, Layer::Front, Layer::Light],
         steps: &[("streak", Step::Num(0.05)), ("gusts", Step::Num(0.05)), ("sheets", Step::Num(0.05))],
         controls: &[
             Control { key: "far", label: "Far snow", group: "Snow", help: "Fine streaks of snow in the distance.", kind: ControlKind::Count { min: 0, max: 600 } },

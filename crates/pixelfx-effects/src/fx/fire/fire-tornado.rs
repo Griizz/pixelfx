@@ -36,24 +36,11 @@ pub static EFFECT: Effect = Effect {
             Control { key: "smoke", label: "Smoke puffs", group: "Smoke", help: "Smoke spiralling off the top.", kind: ControlKind::Count { min: 0, max: 60 } },
             Control { key: "palette", label: "Fire palette", group: "Colour", help: "Fire colours, dark to bright.", kind: ControlKind::Palette },
         ],
-        layers: &[Layer::Back, Layer::Base, Layer::Front, Layer::Light],
-        layers_fn: Some(layers),
         ..Meta::DEFAULT
     },
     draw: Some(draw),
     ..Effect::EMPTY
 };
-
-// the smoke is all of Front, and from this height on it rises off the top of the canvas (y = -136): a sweep of
-// 5,000 seeds found Front pixels up to 139.7 and none from 139.8; the cutoff keeps about 1 px of margin.
-// With no smoke puffs Front is empty too.
-fn layers(o: &Opts) -> &'static [Layer] {
-    if o.num("height") >= 141.0 || o.num("smoke") < 1.0 {
-        &[Layer::Back, Layer::Base, Layer::Light]
-    } else {
-        &[Layer::Back, Layer::Base, Layer::Front, Layer::Light]
-    }
-}
 
 const D: f64 = 2.0;
 const NL: NoiseFor = NoiseFor(D);

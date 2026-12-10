@@ -15,8 +15,6 @@ pub static EFFECT: Effect = Effect {
         bg: "ground",
         actor: 2,
         options: r##"{ "palette": ["#14040a", "#3a0a14", "#6a101c", "#a01824", "#d42a30", "#ff5a50", "#ff9a8a", "#ffe6de"], "dark": "#2a1040", "orbs": 7, "orb_size": 1, "spread": 0.4, "burst": 1, "whip": 2600, "tail": 26, "drops": 14, "hit_sparks": 12, "arrive_sparks": 6, "flush": 0.45, "seed": 11 }"##,
-        layers: &[Layer::Back, Layer::Base, Layer::Front, Layer::Light],
-        layers_fn: Some(layers),
         controls: &[
             Control { key: "orbs", label: "Blood orbs", group: "Orbs", help: "Orbs bled from the target.", kind: ControlKind::Count { min: 2, max: 12 } },
             Control { key: "orb_size", label: "Orb size", group: "Orbs", help: "How big the orbs are.", kind: ControlKind::Num { min: 0.5, max: 2.0, step: 0.1 } },
@@ -36,15 +34,6 @@ pub static EFFECT: Effect = Effect {
     act: Some(act),
     ..Effect::EMPTY
 };
-
-// Back holds only the blood drops; with none it goes unused
-fn layers(o: &Opts) -> &'static [Layer] {
-    if o.num("drops") > 0.0 {
-        &[Layer::Back, Layer::Base, Layer::Front, Layer::Light]
-    } else {
-        &[Layer::Base, Layer::Front, Layer::Light]
-    }
-}
 
 pub fn act() -> Act {
     let grasp = pose! { ..READY, crouch: 3, lean: 3, fx: 17, fy: -28, bx: -6, by: -21, ffx: 10, fbx: -9 };

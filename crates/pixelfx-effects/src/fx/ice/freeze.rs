@@ -20,7 +20,6 @@ pub static EFFECT: Effect = Effect {
         bg: "ground",
         actor: 2,
         options: r##"{ "palette": ["#151a3d", "#212f6b", "#2c58aa", "#3a8bd8", "#62c8f4", "#a6ecff", "#dcfbff", "#ffffff"], "frost": 38, "tufts": 0.42, "glow": 0.22, "cracks": 3, "long_cracks": 6, "chunk_size": 1, "force": 1, "shards": 50, "dust": 12, "flurry": 18, "glints": 7, "seed": 5 }"##,
-        layers: &[Layer::Back, Layer::Base, Layer::Front, Layer::Light],
         controls: &[
             Control { key: "frost", label: "Frost reach", group: "Frost", help: "How far the frost races out along the floor.", kind: ControlKind::Num { min: 20.0, max: 75.0, step: 1.0 } },
             Control { key: "tufts", label: "Frost tufts", group: "Frost", help: "How many of the character's edge pixels grow frost tufts.", kind: ControlKind::Num { min: 0.0, max: 1.0, step: 0.02 } },

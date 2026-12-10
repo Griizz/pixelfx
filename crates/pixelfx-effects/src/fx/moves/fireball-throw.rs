@@ -38,7 +38,6 @@ pub static EFFECT: Effect = Effect {
             Control { key: "blast_palette", label: "Blast colours", group: "Blast", help: "Ramp for the explosion, dark to white-hot.", kind: ControlKind::Palette },
             Control { key: "blast_stone", label: "Debris colour", group: "Blast", help: "Base colour of the debris the blast throws.", kind: ControlKind::Color },
         ],
-        layers: &[Layer::Back, Layer::Base, Layer::Front, Layer::Light],
         ..Meta::DEFAULT
     },
     create: Some(create),

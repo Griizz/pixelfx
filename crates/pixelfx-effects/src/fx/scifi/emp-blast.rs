@@ -30,7 +30,6 @@ pub static EFFECT: Effect = Effect {
             "dead": 70,
             "seed": 33
         }"##,
-        layers: &[Layer::Back, Layer::Base, Layer::Front, Layer::Light],
         steps: &[("arcs", Step::Num(0.1))],
         controls: &[
             Control { key: "radius", label: "Radius", group: "Bubble", help: "How far the bubble swells.", kind: ControlKind::Num { min: 24.0, max: 60.0, step: 1.0 } },

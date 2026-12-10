@@ -10,7 +10,7 @@ The static browser front end for pixelfx. `app.js` loads the Rust engine compile
 - `[gallery/app.js:init]`: the top-level `const { memory } = await init();` keeps the WASM linear memory. Pixel data is read from it.
 - `[gallery/app.js:catalog]`: `JSON.parse(catalog())` gives `{effects, categories, pal, backdrops}`. `FX` is the effects list with `name` copied up from `meta.name`.
 - `[gallery/app.js:Player]`: the only class. `constructor(canvas, fx, aspect, pad)`, `layout`, `setBg`, `setView`, the getter `acted`, `restart`, `tick`, `seek`, `render`, `free`. Each Player wraps one WASM `Live`.
-- Module-private functions: `isScreen`, `el`, `$`, `build`, `chips`, `setCat`, `filter`, `openDetail`, `actFacts`, `btn`, `code`, `sheet`, `wireDetail`, `frameLoop` (`[gallery/app.js:<name>]`). The file has no `export` statements.
+- Module-private functions: `isScreen`, `el`, `$`, `build`, `chips`, `setCat`, `filter`, `openDetail`, `actFacts`, `btn`, `bakeOpts`, `showLayers`, `code`, `sheet`, `wireDetail`, `frameLoop` (`[gallery/app.js:<name>]`). The file has no `export` statements.
 - `[gallery/index.html]`: loads `app.js` as `<script type="module">`. It provides the element ids that `app.js` looks up: `#count`, `#grid`, `#chips`, `#q`, `#none`, `#detail`, `#big`, and `#d-*` (close, name, id, desc, facts, play, again, speed, bg, pal, seed, flip, actor, make, view, src, copy, code, sheet).
 - `[gallery/index.html:<!--BODY-->]`: the `<!--BODY-->` … `<!--/BODY-->` markers. `[src/cli/build_gallery.rs]` cuts the page body out between them and fails if either marker is missing.
 
@@ -24,6 +24,7 @@ The static browser front end for pixelfx. `app.js` loads the Rust engine compile
 - `[gallery/app.js:build]`: a tile's Player is created lazily on its first intersection (IntersectionObserver `rootMargin: "200px"`).
 - `[gallery/app.js:setCat]`: an unknown category id falls back to `"all"`.
 - `[gallery/app.js:sheet]`: frame count is `max(1, round(duration*fps) + (loop ? 0 : 1))`, the same formula as `[src/wasm.rs:sheet_frames]`. The `"sheet"` view exports one flat sheet. Every other view exports one sheet per layer.
+- `[gallery/app.js:showLayers]`: the detail dialog's layers row and view buttons (`layered`, each layer, `one sheet`) come from `layer_frames`, the layers the effect drew on with the options as set, not from the catalog (which carries none). They are rebuilt when the dialog opens and when a re-rolled seed or another palette changes the look; a layer view that is no longer drawn falls back to `"layered"`.
 - `[gallery/app.js:wireDetail]`: a re-rolled seed is an integer from 1 to 9999.
 
 ## Side Effects

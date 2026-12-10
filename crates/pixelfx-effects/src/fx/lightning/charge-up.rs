@@ -19,8 +19,6 @@ pub static EFFECT: Effect = Effect {
         actor: 2,
         // palette: VOLT, sparks: PLASMA
         options: r##"{ "palette": ["#120a33", "#2a1b78", "#4630c0", "#5a62f0", "#58a6ff", "#9ed8ff", "#e4f6ff", "#ffffff"], "sparks": ["#ffffff", "#c8f8ff", "#7ff3ff", "#1ab8e6"], "charge": 1.6, "core": 6.5, "intake": 1, "arc_rate": 1, "bolts": 8, "bolt_reach": 1, "ring": 80, "burst_sparks": 70, "burst_stars": 10, "smoke": 4, "seed": 4 }"##,
-        layers: &[Layer::Base, Layer::Front, Layer::Light],
-        layers_fn: Some(layers),
         controls: &[
             Control { key: "charge", label: "Charge time", group: "Charge", help: "Seconds of charging before the release (the character's pose is timed for 1.6).", kind: ControlKind::Num { min: 0.6, max: 1.7, step: 0.05 } },
             Control { key: "core", label: "Core size", group: "Charge", help: "How big the core swells at full charge.", kind: ControlKind::Num { min: 3.0, max: 10.0, step: 0.25 } },
@@ -41,15 +39,6 @@ pub static EFFECT: Effect = Effect {
     act: Some(act),
     ..Effect::EMPTY
 };
-
-// Front is the release's spray; a charge as long as the effect never releases
-fn layers(o: &Opts) -> &'static [Layer] {
-    if o.num("charge") < EFFECT.meta.duration {
-        &[Layer::Base, Layer::Front, Layer::Light]
-    } else {
-        &[Layer::Base, Layer::Light]
-    }
-}
 
 pub fn act() -> Act {
     let hold = pose! { ..READY, crouch: 3, lean: -2, fx: 15, fy: -21, bx: 9, by: -17, ffx: 9, fbx: -7 };

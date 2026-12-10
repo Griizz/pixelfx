@@ -45,7 +45,6 @@ pub static EFFECT: Effect = Effect {
             "glow": 1,
             "seed": 9
         }"##,
-        layers: &[Layer::Back, Layer::Base, Layer::Front, Layer::Light],
         steps: &[("top", Step::Num(0.5)), ("glow", Step::Num(0.05))],
         controls: &[
             Control { key: "height", label: "Beam height", group: "Beam", help: "How high the pod hovers above the floor.", kind: ControlKind::Num { min: 50.0, max: 92.0, step: 1.0 } },

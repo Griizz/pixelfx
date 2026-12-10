@@ -1,4 +1,4 @@
-//! Baking every effect: the layers split what the one sheet holds, and each bake lists every layer it draws on.
+//! Baking every effect: the layers split what the one sheet holds.
 
 use pixelfx::core::bake::Bake;
 use pixelfx::core::fx::{clear_frame, create_frame, Effect, Frame};
@@ -50,19 +50,6 @@ fn layers_hold_what_the_sheet_holds() {
                 assert_eq!(c >> 24 != 0, layered, "{id} seed {seed:?}: pixel {i}");
             }
         });
-    });
-}
-
-/// A bake's `layers()` list every layer it draws on, whatever the seed, in `Layer::ALL` order.
-#[test]
-fn meta_lists_the_layers_drawn() {
-    let at = |l: Layer| Layer::ALL.iter().position(|&a| a == l);
-    each_seed(|id, fx, opts| {
-        let mut bake = Bake::new(fx, opts);
-        let listed = bake.layers();
-        assert!(listed.windows(2).all(|w| at(w[0]) < at(w[1])), "{id}: layers out of order");
-        while bake.step() {}
-        assert_eq!(bake.unlisted(), None, "{id} seed {:?}: draws on a layer not in its layers", opts.seed);
     });
 }
 

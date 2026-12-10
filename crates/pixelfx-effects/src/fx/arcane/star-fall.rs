@@ -16,7 +16,6 @@ pub static EFFECT: Effect = Effect {
         bg: "ground",
         // palette: PAL.arcane
         options: r##"{ "palette": ["#140a26", "#2b1252", "#481c88", "#6b2cc0", "#9a48ec", "#c684ff", "#ecc8ff", "#ffffff"], "stars": 11, "spread": 46, "height": 124, "slant": 0.38, "trail": 0.17, "big": 0.35, "glitter": 0.55, "sparks": 9, "ring": 1, "seed": 13 }"##,
-        layers: &[Layer::Back, Layer::Base, Layer::Front, Layer::Light],
         controls: &[
             Control { key: "stars", label: "Stars", group: "Stars", help: "How many stars fall.", kind: ControlKind::Count { min: 1, max: 14 } },
             Control { key: "spread", label: "Area width", group: "Stars", help: "Half-width of the area they land in.", kind: ControlKind::Num { min: 20.0, max: 56.0, step: 1.0 } },

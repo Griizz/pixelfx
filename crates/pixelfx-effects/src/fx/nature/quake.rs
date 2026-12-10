@@ -32,7 +32,6 @@ pub static EFFECT: Effect = Effect {
             "sparks": 10,
             "seed": 12
         }"##,
-        layers: &[Layer::Back, Layer::Base, Layer::Front, Layer::Light],
         steps: &[("rift_width", Step::Num(0.05)), ("shake", Step::Num(0.1)), ("slab_spacing", Step::Num(0.05))],
         controls: &[
             Control { key: "reach", label: "Reach", group: "Rift", help: "How far the rift tears out along the floor, each way.", kind: ControlKind::Num { min: 40.0, max: 130.0, step: 1.0 } },

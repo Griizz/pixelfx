@@ -29,7 +29,6 @@ pub static EFFECT: Effect = Effect {
             "glow": 1,
             "seed": 2
         }"##,
-        layers: &[Layer::Back, Layer::Base, Layer::Light],
         steps: &[("wobble", Step::Num(0.1)), ("glow", Step::Num(0.1))],
         controls: &[
             Control { key: "radius", label: "Radius", group: "Orb", help: "How big the sphere of water is.", kind: ControlKind::Num { min: 10.0, max: 30.0, step: 1.0 } },

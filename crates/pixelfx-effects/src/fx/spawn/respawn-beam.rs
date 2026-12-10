@@ -39,7 +39,6 @@ pub static EFFECT: Effect = Effect {
             Control { key: "dust", label: "Floor dust", group: "Dust", help: "Specks kicked up when the beam lands.", kind: ControlKind::Count { min: 0, max: 20 } },
             Control { key: "palette", label: "Beam colours", group: "Colour", help: "Beam and glow ramp, dark to light.", kind: ControlKind::Palette },
         ],
-        layers: &[Layer::Back, Layer::Base, Layer::Front, Layer::Light],
         ..Meta::DEFAULT
     },
     create: Some(create),

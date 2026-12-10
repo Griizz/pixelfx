@@ -21,7 +21,6 @@ pub static EFFECT: Effect = Effect {
         bg: "ground",
         // palette: PAL.arcane
         options: r##"{ "palette": ["#140a26", "#2b1252", "#481c88", "#6b2cc0", "#9a48ec", "#c684ff", "#ecc8ff", "#ffffff"], "runes": 9, "throw": 1, "pop_sparks": 9, "pop_stars": 5, "ring": 62, "flash": 30, "streaks": 2, "spray": 96, "sparks": 20, "seed": 9 }"##,
-        layers: &[Layer::Base, Layer::Front, Layer::Light],
         controls: &[
             Control { key: "streaks", label: "Gather streaks", group: "Gather", help: "Streaks of light rushing into the point each frame.", kind: ControlKind::Count { min: 0, max: 5 } },
             Control { key: "flash", label: "Flash size", group: "Blast", help: "Size of the white flash at release.", kind: ControlKind::Num { min: 10.0, max: 45.0, step: 1.0 } },

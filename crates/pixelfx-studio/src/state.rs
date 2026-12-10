@@ -20,8 +20,6 @@ pub enum Banner {
     TimedOut,
     /// The runner exited by itself (stack overflow, abort, out of memory).
     Crashed(String),
-    /// The effect drew on a layer it does not list (`Bake::unlisted`).
-    Unlisted { layer: String, layers: Vec<String> },
 }
 
 impl Banner {
@@ -44,7 +42,6 @@ impl Banner {
             },
             Banner::TimedOut => format!("The effect did not finish in {} s; the runner was stopped.", crate::session::RENDER_TIMEOUT.as_secs()),
             Banner::Crashed(status) => format!("The runner stopped: {status}"),
-            Banner::Unlisted { layer, layers } => format!("FAILED: draws on {layer}, not in its layers [{}]", layers.join(", ")),
         }
     }
 }
@@ -66,6 +63,8 @@ pub struct Shown {
 pub struct PreviewState {
     pub id: Option<String>,
     pub ready: Option<Ready>,
+    /// The layers that held pixels in the last finished render, as `back`, `base`, `front`, `light`.
+    pub layers: Vec<String>,
     pub playback: Playback,
     pub plane: Plane,
     pub backdrop: String,
@@ -90,6 +89,7 @@ impl Default for PreviewState {
         PreviewState {
             id: None,
             ready: None,
+            layers: Vec::new(),
             playback: Playback::new(1, 1.0, true),
             plane: Plane::Composite,
             backdrop: "dark".into(),
@@ -125,7 +125,7 @@ impl PreviewState {
 
     /// The views this effect offers.
     pub fn planes(&self) -> Vec<Plane> {
-        self.ready.as_ref().map_or_else(|| vec![Plane::Composite], |r| planes_for(&r.layers))
+        planes_for(&self.layers)
     }
 
     /// The plane at the playhead, from this render or else the one before it.
@@ -197,9 +197,6 @@ impl PreviewState {
                 if !std::mem::take(&mut self.rebuilding) {
                     self.playback.restart();
                 }
-                if !planes_for(&ready.layers).contains(&self.plane) {
-                    self.plane = Plane::Composite;
-                }
                 self.ready = Some(ready);
                 self.build_ms = Some(build_ms);
                 self.log = log;
@@ -221,14 +218,11 @@ impl PreviewState {
                 }
                 None
             }
-            Update::Runner(ev) => {
-                self.runner_event(ev);
-                None
-            }
+            Update::Runner(ev) => self.runner_event(ev),
         }
     }
 
-    fn runner_event(&mut self, ev: SupEvent) {
+    fn runner_event(&mut self, ev: SupEvent) -> Option<RenderRequest> {
         match ev {
             SupEvent::Ready(_) => {}
             SupEvent::Plane(p) => {
@@ -236,7 +230,7 @@ impl PreviewState {
                     self.current.planes.insert((p.frame, p.plane), Arc::new(p));
                 }
             }
-            SupEvent::Done(d) => self.done(d),
+            SupEvent::Done(d) => return self.done(d),
             SupEvent::Error(RunnerError { id, message, location }) => {
                 if id.is_none_or(|i| i == self.render_id) {
                     self.rendering = false;
@@ -254,12 +248,14 @@ impl PreviewState {
                 self.banner = Some(Banner::Crashed(status));
             }
         }
+        None
     }
 
-    fn done(&mut self, d: Done) {
+    /// A render ending. Returns a render when the plane shown is one the effect did not draw on.
+    fn done(&mut self, d: Done) -> Option<RenderRequest> {
         // an older render ending: its planes were not wanted any more
         if d.id != self.render_id || d.superseded {
-            return;
+            return None;
         }
         self.rendering = false;
         self.render_ms = Some(d.ms);
@@ -271,8 +267,14 @@ impl PreviewState {
                 self.playback.set_clip(d.frames.max(1), r.fps, looping);
             }
         }
-        let layers = self.ready.as_ref().map(|r| r.layers.clone()).unwrap_or_default();
-        self.banner = d.unlisted.map(|layer| Banner::Unlisted { layer, layers });
+        // a render that finished clears the failure of the one before
+        self.banner = None;
+        self.layers = d.layers;
+        if planes_for(&self.layers).contains(&self.plane) {
+            return None;
+        }
+        self.plane = Plane::Composite;
+        self.render_request()
     }
 }
 
@@ -289,8 +291,8 @@ pub fn seed_from(entropy: u64) -> u32 {
 mod tests {
     use super::*;
 
-    fn ready(frames: usize, layers: &[&str], sim: bool) -> Ready {
-        Ready { name: "x".into(), size: [8.0, 8.0], origin: [4.0, 4.0], fps: 10.0, duration: frames as f64 / 10.0, loop_: false, layers: layers.iter().map(|s| (*s).to_string()).collect(), frames, sim }
+    fn ready(frames: usize, sim: bool) -> Ready {
+        Ready { name: "x".into(), size: [8.0, 8.0], origin: [4.0, 4.0], fps: 10.0, duration: frames as f64 / 10.0, loop_: false, frames, sim }
     }
 
     fn plane(id: u32, frame: u32, plane: Plane, fill: u8) -> SupEvent {
@@ -302,14 +304,18 @@ mod tests {
         s.apply(Update::Built { id: "a/b".into(), ready: r, build_ms: 1.0, log: String::new() }).expect("a render after the build")
     }
 
-    fn done(id: u32, frames: usize, unlisted: Option<&str>) -> SupEvent {
-        SupEvent::Done(Done { id, ms: 2.0, unlisted: unlisted.map(str::to_string), frames, superseded: false })
+    fn done(id: u32, frames: usize) -> SupEvent {
+        done_on(id, frames, &[])
+    }
+
+    fn done_on(id: u32, frames: usize, layers: &[&str]) -> SupEvent {
+        SupEvent::Done(Done { id, ms: 2.0, layers: layers.iter().map(|l| (*l).to_string()).collect(), frames, superseded: false })
     }
 
     #[test]
     fn a_build_starts_the_first_render_from_the_playhead() {
         let mut s = PreviewState::default();
-        let r = built(&mut s, ready(5, &["base"], false));
+        let r = built(&mut s, ready(5, false));
         assert_eq!((r.id, r.order.clone(), r.planes.clone(), r.bg.as_str()), (1, vec![0, 1, 2, 3, 4], vec![Plane::Composite], "dark"));
         assert!(s.banner.is_none() && s.is_rendering());
         s.playback.scrub(3);
@@ -321,16 +327,16 @@ mod tests {
     #[test]
     fn a_rebuild_of_the_open_effect_keeps_its_picture_and_playhead_a_new_effect_clears_them() {
         let mut s = PreviewState::default();
-        built(&mut s, ready(5, &["base"], false));
+        built(&mut s, ready(5, false));
         s.apply(Update::Runner(plane(1, 2, Plane::Composite, 10)));
-        s.apply(Update::Runner(done(1, 5, None)));
+        s.apply(Update::Runner(done(1, 5)));
         s.playback.scrub(2);
 
         // the file changed: the same effect builds again
         assert!(s.apply(Update::Building { id: "a/b".into() }).is_none());
         assert_eq!(s.banner, Some(Banner::Building("a/b".into())));
         assert_eq!((s.shown().map(|x| x.plane.rgba[0]), s.playback.frame()), (Some(10), 2), "the old frame stays up");
-        let r = s.apply(Update::Built { id: "a/b".into(), ready: ready(5, &["base"], false), build_ms: 1.0, log: String::new() }).expect("a render");
+        let r = s.apply(Update::Built { id: "a/b".into(), ready: ready(5, false), build_ms: 1.0, log: String::new() }).expect("a render");
         assert_eq!((s.playback.frame(), s.banner.clone(), r.order[0]), (2, None, 2), "the playhead did not jump to the start");
         assert_eq!(s.shown().map(|x| x.previous), Some(true), "until the new render delivers it");
 
@@ -343,32 +349,32 @@ mod tests {
     #[test]
     fn a_failed_rebuild_leaves_the_last_good_frame_under_the_error() {
         let mut s = PreviewState::default();
-        built(&mut s, ready(3, &["base"], false));
+        built(&mut s, ready(3, false));
         s.apply(Update::Runner(plane(1, 0, Plane::Composite, 10)));
-        s.apply(Update::Runner(done(1, 3, None)));
+        s.apply(Update::Runner(done(1, 3)));
         s.apply(Update::Building { id: "a/b".into() });
         s.apply(Update::BuildFailed { id: "a/b".into(), errors: vec![], log: "oops".into() });
         assert!(matches!(s.banner, Some(Banner::BuildFailed { .. })));
         assert!(s.shown().is_some(), "the greyed last frame is still there");
         // fixing it builds a fresh clip from the start
         s.apply(Update::Building { id: "a/b".into() });
-        s.apply(Update::Built { id: "a/b".into(), ready: ready(3, &["base"], false), build_ms: 1.0, log: String::new() });
+        s.apply(Update::Built { id: "a/b".into(), ready: ready(3, false), build_ms: 1.0, log: String::new() });
         assert_eq!(s.playback.frame(), 0);
     }
 
     #[test]
     fn a_sim_is_asked_for_everything_in_order() {
         let mut s = PreviewState::default();
-        let r = built(&mut s, ready(4, &["base"], true));
+        let r = built(&mut s, ready(4, true));
         assert!(r.order.is_empty());
     }
 
     #[test]
     fn planes_of_an_older_render_are_ignored_and_the_old_frame_stays_until_the_new_one_arrives() {
         let mut s = PreviewState::default();
-        built(&mut s, ready(3, &["base"], false));
+        built(&mut s, ready(3, false));
         s.apply(Update::Runner(plane(1, 0, Plane::Composite, 10)));
-        s.apply(Update::Runner(done(1, 3, None)));
+        s.apply(Update::Runner(done(1, 3)));
         assert_eq!(s.shown().map(|x| (x.plane.rgba[0], x.previous)), Some((10, false)));
 
         let r = s.render_request().unwrap();
@@ -379,25 +385,26 @@ mod tests {
         assert_eq!(s.shown().map(|x| x.plane.rgba[0]), Some(10));
         s.apply(Update::Runner(plane(2, 0, Plane::Composite, 20)));
         assert_eq!(s.shown().map(|x| (x.plane.rgba[0], x.previous)), Some((20, false)));
-        s.apply(Update::Runner(done(2, 3, None)));
+        s.apply(Update::Runner(done(2, 3)));
         assert!(!s.is_rendering());
     }
 
     #[test]
     fn a_superseded_done_does_not_end_the_render_in_flight() {
         let mut s = PreviewState::default();
-        built(&mut s, ready(3, &["base"], false));
+        built(&mut s, ready(3, false));
         s.render_request();
-        s.apply(Update::Runner(SupEvent::Done(Done { id: 1, ms: 1.0, unlisted: None, frames: 3, superseded: true })));
+        s.apply(Update::Runner(SupEvent::Done(Done { id: 1, ms: 1.0, layers: Vec::new(), frames: 3, superseded: true })));
         assert!(s.is_rendering());
-        s.apply(Update::Runner(done(2, 3, None)));
+        s.apply(Update::Runner(done(2, 3)));
         assert!(!s.is_rendering());
     }
 
     #[test]
     fn view_settings_ask_for_a_new_render_only_when_they_change() {
         let mut s = PreviewState::default();
-        built(&mut s, ready(3, &["back", "base"], false));
+        built(&mut s, ready(3, false));
+        s.apply(Update::Runner(done_on(1, 3, &["back", "base"])));
         assert!(s.set_plane(Plane::Composite).is_none());
         assert_eq!(s.set_plane(Plane::Back).unwrap().planes, [Plane::Back]);
         assert!(s.set_backdrop("dark").is_none());
@@ -409,19 +416,23 @@ mod tests {
     }
 
     #[test]
-    fn a_layer_the_new_effect_lacks_falls_back_to_the_composite() {
+    fn a_layer_the_render_did_not_draw_on_falls_back_to_the_composite() {
         let mut s = PreviewState::default();
-        built(&mut s, ready(3, &["back", "base"], false));
+        built(&mut s, ready(3, false));
+        s.apply(Update::Runner(done_on(1, 3, &["back", "base"])));
         s.set_plane(Plane::Back);
-        built(&mut s, ready(3, &["base"], false));
-        assert_eq!(s.plane, Plane::Composite);
-        assert_eq!(s.backdrop, "dark");
+        built(&mut s, ready(3, false));
+        // the effect still shows its layers while it is built again
+        assert_eq!(s.planes(), [Plane::Composite, Plane::Back, Plane::Base]);
+        let r = s.apply(Update::Runner(done_on(3, 3, &["base"]))).expect("a render of the composite");
+        assert_eq!((s.plane, r.planes), (Plane::Composite, vec![Plane::Composite]));
+        assert_eq!((s.backdrop.as_str(), s.planes()), ("dark", vec![Plane::Composite, Plane::Base]));
     }
 
     #[test]
     fn opening_another_effect_drops_the_old_one_but_keeps_the_view_settings() {
         let mut s = PreviewState::default();
-        built(&mut s, ready(3, &["base"], false));
+        built(&mut s, ready(3, false));
         s.set_backdrop("sky");
         s.zoom = Some(4);
         s.playback.speed = 0.5;
@@ -432,14 +443,14 @@ mod tests {
         assert_eq!((s.backdrop.as_str(), s.zoom, s.playback.speed, s.playback.repeat), ("sky", Some(4), 0.5, false));
         assert_eq!(s.banner, Some(Banner::Building("c/d".into())));
         // the build of the effect that was left finishing late is not taken
-        assert!(s.apply(Update::Built { id: "a/b".into(), ready: ready(3, &["base"], false), build_ms: 1.0, log: String::new() }).is_none());
+        assert!(s.apply(Update::Built { id: "a/b".into(), ready: ready(3, false), build_ms: 1.0, log: String::new() }).is_none());
         assert!(s.ready.is_none());
     }
 
     #[test]
     fn failures_become_banners_and_a_good_render_clears_them() {
         let mut s = PreviewState::default();
-        built(&mut s, ready(3, &["base"], false));
+        built(&mut s, ready(3, false));
         s.apply(Update::Runner(SupEvent::Error(RunnerError { id: Some(1), message: "index out of bounds".into(), location: Some("fx.rs:12:5".into()) })));
         assert_eq!(s.banner, Some(Banner::Panic { message: "index out of bounds".into(), location: Some("fx.rs:12:5".into()) }));
         assert!(s.banner.as_ref().unwrap().text().contains("fx.rs:12:5") && !s.is_rendering());
@@ -449,27 +460,17 @@ mod tests {
         s.apply(Update::Runner(SupEvent::Exited { status: "signal: 11".into() }));
         assert!(s.banner.as_ref().unwrap().text().contains("signal: 11"));
         s.render_request();
-        s.apply(Update::Runner(done(3, 3, None)));
+        s.apply(Update::Runner(done(3, 3)));
         assert_eq!(s.banner, None);
     }
 
     #[test]
     fn a_timeout_of_an_older_render_is_not_this_ones() {
         let mut s = PreviewState::default();
-        built(&mut s, ready(3, &["base"], false));
+        built(&mut s, ready(3, false));
         s.render_request();
         s.apply(Update::Runner(SupEvent::TimedOut { id: 1 }));
         assert_eq!(s.banner, None);
-    }
-
-    #[test]
-    fn the_layer_check_shows_the_engines_words() {
-        let mut s = PreviewState::default();
-        built(&mut s, ready(3, &["base", "light"], false));
-        s.apply(Update::Runner(done(1, 3, Some("front"))));
-        let t = s.banner.as_ref().unwrap().text();
-        assert_eq!(t, "FAILED: draws on front, not in its layers [base, light]");
-        assert!(s.banner.as_ref().unwrap().is_error());
     }
 
     #[test]
@@ -494,10 +495,10 @@ mod tests {
     #[test]
     fn a_render_that_changes_the_length_resizes_the_clip() {
         let mut s = PreviewState::default();
-        built(&mut s, ready(10, &["base"], false));
+        built(&mut s, ready(10, false));
         s.playback.scrub(9);
         s.render_request();
-        s.apply(Update::Runner(done(2, 4, None)));
+        s.apply(Update::Runner(done(2, 4)));
         assert_eq!((s.playback.frames(), s.playback.frame()), (4, 3));
     }
 }

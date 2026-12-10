@@ -177,10 +177,7 @@ pub fn option_edit(src: &str, o: &OptionsModel, path: &str, v: &Value) -> Option
 // Meta
 
 /// The `Meta` fields the editor shows.
-pub const META_KEYS: [&str; 5] = ["duration", "fps", "size", "loop_", "layers"];
-
-/// The layer names in draw order.
-pub const LAYERS: [&str; 4] = ["Back", "Base", "Front", "Light"];
+pub const META_KEYS: [&str; 4] = ["duration", "fps", "size", "loop_"];
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct MetaRow {
@@ -201,11 +198,9 @@ pub enum MetaInput {
     Number(f64),
     Bool(bool),
     Size([f64; 2]),
-    /// Layer names, any case.
-    Layers(Vec<String>),
 }
 
-/// The edit that sets a `Meta` field, keeping an integer field integer, and `&[` on a layer list.
+/// The edit that sets a `Meta` field, keeping an integer field integer.
 pub fn meta_edit(f: &MetaField, input: &MetaInput) -> Option<TextEdit> {
     if !f.value.is_literal() {
         return None;
@@ -216,13 +211,6 @@ pub fn meta_edit(f: &MetaField, input: &MetaInput) -> Option<TextEdit> {
         (MetaValue::Array(a), MetaInput::Size(s)) if a.len() == 2 && a.iter().all(|x| matches!(x, MetaValue::Float(_) | MetaValue::Int(_))) => {
             let el = |i: usize| number_text(s[i], matches!(a[i], MetaValue::Int(_)));
             format!("[{}, {}]", el(0), el(1))
-        }
-        (MetaValue::Array(a), MetaInput::Layers(names)) if a.iter().all(|x| matches!(x, MetaValue::Path(_))) => {
-            let on: Vec<String> = LAYERS.iter().filter(|l| names.iter().any(|n| n.eq_ignore_ascii_case(l))).map(|l| format!("Layer::{l}")).collect();
-            if on.is_empty() {
-                return None;
-            }
-            format!("{}[{}]", if f.text.starts_with('&') { "&" } else { "" }, on.join(", "))
         }
         _ => return None,
     };
@@ -254,7 +242,6 @@ pub static EFFECT: Effect = Effect {
         loop_: true,
         fps: 30.0,
         options: r##"{ "n": 12, "f": 0.5, "on": true, "tint": "#ff8800", "ramp": ["#000", "#ffffff"], "label": "hi", "seed": 4, "nested": { "a": 1 }, "mix": [1, 2] }"##,
-        layers: &[Layer::Base, Layer::Light],
         ..Meta::DEFAULT
     },
     draw: Some(draw),
@@ -372,10 +359,10 @@ fn helper(p: &mut Painter, r: f64) {
     }
 
     #[test]
-    fn meta_rows_show_the_five_fields_and_say_which_can_be_written() {
+    fn meta_rows_show_the_four_fields_and_say_which_can_be_written() {
         let m = parse(SRC).unwrap();
         let rows = meta_rows(&m);
-        assert_eq!(rows.iter().map(|r| r.key).collect::<Vec<_>>(), ["duration", "fps", "size", "loop_", "layers"]);
+        assert_eq!(rows.iter().map(|r| r.key).collect::<Vec<_>>(), ["duration", "fps", "size", "loop_"]);
         assert!(rows.iter().all(|r| r.editable));
         // a constant is shown, not editable
         let m2 = parse(&SRC.replace("duration: 2.0", "duration: D")).unwrap();
@@ -393,12 +380,10 @@ fn helper(p: &mut Painter, r: f64) {
         assert!(apply("fps", MetaInput::Number(60.0)).contains("fps: 60.0,"));
         assert!(apply("loop_", MetaInput::Bool(false)).contains("loop_: false,"));
         assert!(apply("size", MetaInput::Size([96.0, 64.5])).contains("size: [96.0, 64.5],"));
-        assert!(apply("layers", MetaInput::Layers(vec!["light".into(), "BACK".into(), "Front".into()])).contains("layers: &[Layer::Back, Layer::Front, Layer::Light],"));
         // an integer field stays integer
         let mi = parse(&SRC.replace("fps: 30.0", "fps: 30")).unwrap();
         assert_eq!(meta_edit(mi.meta_field("fps").unwrap(), &MetaInput::Number(24.0)).unwrap().text, "24");
-        // no layers is not a state; a wrong input, a constant and no change are not edits
-        assert_eq!(meta_edit(m.meta_field("layers").unwrap(), &MetaInput::Layers(vec![])), None);
+        // a wrong input, a constant and no change are not edits
         assert_eq!(meta_edit(m.meta_field("fps").unwrap(), &MetaInput::Bool(true)), None);
         assert_eq!(meta_edit(m.meta_field("fps").unwrap(), &MetaInput::Number(30.0)), None);
         assert_eq!(meta_edit(m.meta_field("fps").unwrap(), &MetaInput::Number(f64::NAN)), None);

@@ -24,7 +24,6 @@ pub static EFFECT: Effect = Effect {
             Control { key: "color", label: "Cover colour", group: "Colour", help: "Colour of the dark that covers the screen.", kind: ControlKind::Color },
             Control { key: "palette", label: "Spotlight palette", group: "Colour", help: "Light and rim colours, dark to bright.", kind: ControlKind::Palette },
         ],
-        layers: &[Layer::Base, Layer::Front, Layer::Light],
     },
     create: Some(create),
     ..Effect::EMPTY

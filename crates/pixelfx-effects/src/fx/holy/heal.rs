@@ -16,7 +16,6 @@ pub static EFFECT: Effect = Effect {
         bg: "ground",
         actor: 2,
         options: r##"{ "palette": ["#3d2027", "#7d3f35", "#c97a4a", "#f2b46a", "#ffd994", "#fff0cf", "#fffaf2", "#ffffff"], "petals": 8, "petal_length": 9, "petal_height": 1, "hoop": 16, "sparkles": 0.45, "hearts": 8, "drain": 0.68, "seed": 2 }"##,
-        layers: &[Layer::Back, Layer::Base, Layer::Light],
         controls: &[
             Control { key: "petals", label: "Petals", group: "Petals", help: "Petals of light that bloom under the feet (each also sends up a mote).", kind: ControlKind::Count { min: 3, max: 8 } },
             Control { key: "petal_length", label: "Petal length", group: "Petals", help: "How far each petal reaches out.", kind: ControlKind::Num { min: 5.0, max: 13.0, step: 0.5 } },

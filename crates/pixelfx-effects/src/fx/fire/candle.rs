@@ -40,7 +40,6 @@ pub static EFFECT: Effect = Effect {
             Control { key: "wax", label: "Wax palette", group: "Colour", help: "Colours of the wax, dark to bright.", kind: ControlKind::Palette },
             Control { key: "brass", label: "Brass palette", group: "Colour", help: "Colours of the brass dish, dark to bright.", kind: ControlKind::Palette },
         ],
-        layers: &[Layer::Base, Layer::Front, Layer::Light],
         ..Meta::DEFAULT
     },
     draw: Some(draw),

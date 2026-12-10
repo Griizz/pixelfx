@@ -42,7 +42,6 @@ pub static EFFECT: Effect = Effect {
             Control { key: "palette", label: "Stab colours", group: "Colour", help: "Ramp for the streaks and star, dark to light.", kind: ControlKind::Palette },
             Control { key: "sparks", label: "Spark colours", group: "Colour", help: "Colours of the flung sparks.", kind: ControlKind::Palette },
         ],
-        layers: &[Layer::Base, Layer::Front, Layer::Light],
         ..Meta::DEFAULT
     },
     create: Some(create),

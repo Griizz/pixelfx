@@ -87,7 +87,7 @@ The route is picked by renderer. `FxConfig::route = Some(Route::Rs)` forces the 
 
 ## VRAM budget
 
-Finished sheets are kept under `FxConfig::vram_budget_bytes`, default 512 MiB. Released looks (no attachment shows them, no play uses them) are evicted least-recently-used first; pinned looks are never evicted, so pinned bytes alone may exceed the budget (logged, and visible in stats). Sheets still baking are outside the budget. Change it with:
+Finished sheets are kept under `FxConfig::vram_budget_bytes`, default 512 MiB. Released looks (no attachment shows them, no play uses them) are evicted least-recently-used first; pinned looks are never evicted, so pinned bytes alone may exceed the budget (logged, and visible in stats). Sheets still baking are outside the budget; their in-flight canvas is estimated for all four layers, since which layers a look draws on is known only from its frames (on the RenderingDevice route only the layers a frame has drawn on get a canvas texture, so real use is at most that). Change it with:
 
 ```rust
 let fx = FxServer::new(FxConfig { vram_budget_bytes: 512 * 1024 * 1024, ..FxConfig::default() });

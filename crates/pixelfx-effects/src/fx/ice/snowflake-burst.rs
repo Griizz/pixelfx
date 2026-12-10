@@ -19,7 +19,6 @@ pub static EFFECT: Effect = Effect {
         fps: 30.0,
         bg: "ground",
         options: r##"{ "palette": ["#151a3d", "#212f6b", "#2c58aa", "#3a8bd8", "#62c8f4", "#a6ecff", "#dcfbff", "#ffffff"], "count": 9, "size": 1, "spread": 1, "fall": 26, "ring": 34, "motes": 22, "snow": 18, "twinkles": 12, "seed": 8 }"##,
-        layers: &[Layer::Back, Layer::Base, Layer::Light],
         controls: &[
             Control { key: "count", label: "Snowflakes", group: "Snowflakes", help: "Big six-armed snowflakes spun out by the burst.", kind: ControlKind::Count { min: 5, max: 16 } },
             Control { key: "size", label: "Flake size", group: "Snowflakes", help: "How big the snowflakes are.", kind: ControlKind::Num { min: 0.6, max: 1.3, step: 0.05 } },

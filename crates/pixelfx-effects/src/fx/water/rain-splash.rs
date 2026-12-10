@@ -29,7 +29,6 @@ pub static EFFECT: Effect = Effect {
             "lamp_glow": 1,
             "seed": 9
         }"##,
-        layers: &[Layer::Back, Layer::Base, Layer::Light],
         steps: &[("crown", Step::Num(0.05)), ("jet", Step::Num(0.05)), ("rings", Step::Num(0.05)), ("lamp_glow", Step::Num(0.1))],
         controls: &[
             Control { key: "drops", label: "Big drops", group: "Drops", help: "Big drops landing on the puddle each loop.", kind: ControlKind::Count { min: 1, max: 16 } },

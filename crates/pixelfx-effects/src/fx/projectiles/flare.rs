@@ -30,7 +30,6 @@ pub static EFFECT: Effect = Effect {
             "glow": 1,
             "seed": 2
         }"##,
-        layers: &[Layer::Base, Layer::Front, Layer::Light],
         steps: &[("burn", Step::Num(0.1)), ("star_size", Step::Num(0.1)), ("trail_gap", Step::Num(0.1)), ("glow", Step::Num(0.1))],
         controls: &[
             Control { key: "height", label: "Burst height", group: "Flight", help: "How high the flare climbs before it bursts.", kind: ControlKind::Num { min: 40.0, max: 200.0, step: 5.0 } },

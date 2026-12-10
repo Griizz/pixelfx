@@ -87,11 +87,11 @@ fn rect(x: i32, y: i32, w: i32, h: i32) -> Rect {
 
 /// Every box has a cell holding exactly it, inside a page of its layer, within the limits (but for a box larger than
 /// they allow, alone on its page), and no two cells of a page overlap.
-fn check_sheet(sheet: &SheetLayout, boxes: &[[Option<Rect>; 4]], layers: &[Layer], max_tex: u32, max_bytes: usize) {
+fn check_sheet(sheet: &SheetLayout, boxes: &[[Option<Rect>; 4]], max_tex: u32, max_bytes: usize) {
     let width = PAGE_WIDTH.min(max_tex);
     let mut placed: Vec<Vec<(u32, u32, u32, u32)>> = vec![Vec::new(); sheet.pages.len()];
     for (i, b) in boxes.iter().enumerate() {
-        for &layer in layers {
+        for layer in Layer::ALL {
             let cell = sheet.cell(i, layer);
             let Some(r) = b[layer as usize] else {
                 assert_eq!(cell, None);
@@ -137,19 +137,18 @@ fn varied(frames: usize) -> Vec<[Option<Rect>; 4]> {
 
 #[test]
 fn packed_sheets_hold_every_drawn_box_once_within_the_limits() {
-    let layers = [Layer::Back, Layer::Base, Layer::Light];
     for &(frames, max_tex, max_bytes) in &[(1usize, 4096u32, 8 * MIB), (160, 16384, 8 * MIB), (160, 2048, MIB), (90, 512, 256 * 1024)] {
         let boxes = varied(frames);
-        let sheet = SheetLayout::pack(&boxes, &layers, max_tex, max_bytes).unwrap();
+        let sheet = SheetLayout::pack(&boxes, max_tex, max_bytes).unwrap();
         assert_eq!(sheet.frames(), frames);
-        check_sheet(&sheet, &boxes, &layers, max_tex, max_bytes);
+        check_sheet(&sheet, &boxes, max_tex, max_bytes);
     }
 }
 
 #[test]
 fn each_layer_gets_pages_of_its_own_and_empty_layers_none() {
     let boxes = vec![[Some(rect(0, 0, 10, 10)), None, None, Some(rect(2, 2, 4, 4))]; 3];
-    let sheet = SheetLayout::pack(&boxes, &[Layer::Back, Layer::Base, Layer::Light], 4096, 8 * MIB).unwrap();
+    let sheet = SheetLayout::pack(&boxes, 4096, 8 * MIB).unwrap();
     assert_eq!(sheet.pages.iter().map(|p| (p.layer, p.size)).collect::<Vec<_>>(), [(Layer::Back, [30, 10]), (Layer::Light, [12, 4])]);
     assert_eq!(sheet.cells_on(1).map(|(i, c)| (i, c.at)).collect::<Vec<_>>(), [(0, [0, 0]), (1, [4, 0]), (2, [8, 0])]);
     assert_eq!(sheet.cell(1, Layer::Base), None);
@@ -160,7 +159,7 @@ fn each_layer_gets_pages_of_its_own_and_empty_layers_none() {
 fn shelves_wrap_at_the_page_width_and_pages_at_the_byte_cap() {
     // 300×100 boxes: three to a shelf on a 1024-wide page; a 1 MiB page holds two shelves (256 rows).
     let boxes = vec![[None, Some(rect(0, 0, 300, 100)), None, None]; 8];
-    let sheet = SheetLayout::pack(&boxes, &[Layer::Base], 4096, 1024 * 1024).unwrap();
+    let sheet = SheetLayout::pack(&boxes, 4096, 1024 * 1024).unwrap();
     assert_eq!(sheet.pages.iter().map(|p| p.size).collect::<Vec<_>>(), [[900, 200], [600, 100]]);
     assert_eq!(sheet.cell(3, Layer::Base).unwrap().at, [0, 100]);
     assert_eq!(sheet.cell(6, Layer::Base).unwrap().page, 1);
@@ -169,8 +168,8 @@ fn shelves_wrap_at_the_page_width_and_pages_at_the_byte_cap() {
 #[test]
 fn a_box_larger_than_a_page_gets_one_sized_to_it_and_one_over_the_device_limit_is_too_large() {
     let boxes = vec![[None, Some(rect(0, 0, 1500, 20)), None, None], [None, Some(rect(0, 0, 8, 8)), None, None]];
-    let sheet = SheetLayout::pack(&boxes, &[Layer::Base], 4096, 8 * MIB).unwrap();
+    let sheet = SheetLayout::pack(&boxes, 4096, 8 * MIB).unwrap();
     assert_eq!(sheet.pages.iter().map(|p| p.size).collect::<Vec<_>>(), [[1500, 20], [8, 8]]);
     let huge = vec![[None, Some(rect(0, 0, 5000, 20)), None, None]];
-    assert_eq!(SheetLayout::pack(&huge, &[Layer::Base], 4096, 8 * MIB), Err(UploadError::TooLarge));
+    assert_eq!(SheetLayout::pack(&huge, 4096, 8 * MIB), Err(UploadError::TooLarge));
 }

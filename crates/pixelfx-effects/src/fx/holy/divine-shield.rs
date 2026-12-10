@@ -17,7 +17,6 @@ pub static EFFECT: Effect = Effect {
         actor: 2,
         // palette: GOLD
         options: r##"{ "palette": ["#3b1d2a", "#7a3a2c", "#c4652e", "#f0a040", "#ffd25e", "#fff0a0", "#fffbe0", "#ffffff"], "radius": 29, "meridians": 4, "film": 1, "rim_glow": 0.32, "body_glow": 0.3, "sparkles": 9, "motes": 12, "seed": 8 }"##,
-        layers: &[Layer::Back, Layer::Base, Layer::Light],
         controls: &[
             Control { key: "radius", label: "Bubble radius", group: "Bubble", help: "Size of the bubble round the character.", kind: ControlKind::Num { min: 24.0, max: 38.0, step: 1.0 } },
             Control { key: "meridians", label: "Meridians", group: "Bubble", help: "Lines of longitude turning on the bubble, twice this many in all.", kind: ControlKind::Count { min: 2, max: 8 } },

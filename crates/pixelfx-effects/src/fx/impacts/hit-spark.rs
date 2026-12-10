@@ -23,7 +23,6 @@ pub static EFFECT: Effect = Effect {
             Control { key: "chips", label: "Hot chips", group: "Sparks", help: "Hot chips that tumble and tick off the floor.", kind: ControlKind::Count { min: 0, max: 16 } },
             Control { key: "palette", label: "Spark palette", group: "Colour", help: "Spark and flare colours, dark to bright.", kind: ControlKind::Palette },
         ],
-        layers: &[Layer::Base, Layer::Front, Layer::Light],
         ..Meta::DEFAULT
     },
     create: Some(create),

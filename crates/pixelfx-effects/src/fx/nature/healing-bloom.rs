@@ -31,7 +31,6 @@ pub static EFFECT: Effect = Effect {
             "glow": 1,
             "seed": 4
         }"##,
-        layers: &[Layer::Back, Layer::Base, Layer::Front, Layer::Light],
         steps: &[("crosses", Step::Num(0.01)), ("motes", Step::Num(0.01)), ("glow", Step::Num(0.1))],
         controls: &[
             Control { key: "height", label: "Stem height", group: "Plant", help: "How tall the stem grows.", kind: ControlKind::Num { min: 20.0, max: 56.0, step: 1.0 } },

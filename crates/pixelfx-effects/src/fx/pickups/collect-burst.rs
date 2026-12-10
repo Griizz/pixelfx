@@ -36,7 +36,6 @@ pub static EFFECT: Effect = Effect {
             Control { key: "ring", label: "Ring size", group: "Flash", help: "How far the thin ring snaps out, in pixels.", kind: ControlKind::Num { min: 10.0, max: 26.0, step: 1.0 } },
             Control { key: "palette", label: "Burst colours", group: "Colour", help: "Pink ramp, dark to light.", kind: ControlKind::Palette },
         ],
-        layers: &[Layer::Base, Layer::Front, Layer::Light],
         ..Meta::DEFAULT
     },
     create: Some(create),

@@ -30,8 +30,6 @@ pub static EFFECT: Effect = Effect {
             "glow": 1,
             "seed": 3
         }"##,
-        layers: &[Layer::Base, Layer::Front, Layer::Light],
-        layers_fn: Some(layers),
         steps: &[("thickness", Step::Num(0.05)), ("droop", Step::Num(0.05)), ("turbulence", Step::Num(0.05)), ("glow", Step::Num(0.1))],
         controls: &[
             Control { key: "length", label: "Length", group: "Stream", help: "How far the stream reaches before it breaks apart.", kind: ControlKind::Num { min: 50.0, max: 140.0, step: 1.0 } },
@@ -175,10 +173,3 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
     p.glow(l * 0.9, drop(l * 0.9), 26.0, c[5], 0.22 * gl);
 }
 
-fn layers(o: &Opts) -> &'static [Layer] {
-    if o.num("mist") > 0.0 {
-        &[Layer::Base, Layer::Front, Layer::Light]
-    } else {
-        &[Layer::Base, Layer::Light]
-    }
-}

@@ -38,7 +38,6 @@ pub static EFFECT: Effect = Effect {
             Control { key: "crit_height", label: "Crit height", group: "Critical hit", help: "How high above the floor the critical hit lands, in pixels.", kind: ControlKind::Num { min: 14.0, max: 44.0, step: 1.0 } },
             Control { key: "crit_palette", label: "Crit colours", group: "Critical hit", help: "Ramp for the critical hit burst.", kind: ControlKind::Palette },
         ],
-        layers: &[Layer::Base, Layer::Front, Layer::Light],
         ..Meta::DEFAULT
     },
     create: Some(create),

@@ -27,7 +27,6 @@ pub static EFFECT: Effect = Effect {
             "haze": 1,
             "seed": 4
         }"##,
-        layers: &[Layer::Back, Layer::Base, Layer::Front, Layer::Light],
         steps: &[("density", Step::Num(0.05)), ("length", Step::Num(0.05)), ("slant", Step::Num(0.02)), ("mist", Step::Num(0.05)), ("haze", Step::Num(0.05))],
         controls: &[
             Control { key: "density", label: "Rain density", group: "Rain", help: "How many drops fall at every depth.", kind: ControlKind::Num { min: 0.1, max: 2.5, step: 0.05 } },

@@ -33,7 +33,6 @@ pub static EFFECT: Effect = Effect {
             "glow": 1,
             "seed": 3
         }"##,
-        layers: &[Layer::Back, Layer::Base, Layer::Front, Layer::Light],
         steps: &[("ring_gap", Step::Num(0.01)), ("gather", Step::Num(0.05)), ("glow", Step::Num(0.05))],
         controls: &[
             Control { key: "width", label: "Beam width", group: "Beam", help: "Half width of the beam.", kind: ControlKind::Num { min: 6.0, max: 30.0, step: 1.0 } },

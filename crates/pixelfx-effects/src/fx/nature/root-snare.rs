@@ -33,7 +33,6 @@ pub static EFFECT: Effect = Effect {
             "mist": 10,
             "seed": 7
         }"##,
-        layers: &[Layer::Back, Layer::Base, Layer::Front, Layer::Light],
         steps: &[("reach", Step::Num(0.05)), ("length", Step::Num(0.05)), ("turns", Step::Num(0.05))],
         controls: &[
             Control { key: "roots", label: "Roots", group: "Roots", help: "Roots bursting up round the character.", kind: ControlKind::Count { min: 3, max: 8 } },

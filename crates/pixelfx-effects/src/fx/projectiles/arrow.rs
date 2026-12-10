@@ -36,7 +36,6 @@ pub static EFFECT: Effect = Effect {
             Control { key: "wood", label: "Shaft colours", group: "Shaft", help: "Wood ramp of the shaft.", kind: ControlKind::Palette },
             Control { key: "palette", label: "Fletching colours", group: "Shaft", help: "Ramp of the feathers.", kind: ControlKind::Palette },
         ],
-        layers_fn: Some(layers),
         ..Meta::DEFAULT
     },
     draw: Some(draw),
@@ -115,11 +114,3 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
     }
 }
 
-// the blade glint is the only light
-fn layers(o: &Opts) -> &'static [Layer] {
-    if o.flag("glint") {
-        &[Layer::Base, Layer::Light]
-    } else {
-        &[Layer::Base]
-    }
-}

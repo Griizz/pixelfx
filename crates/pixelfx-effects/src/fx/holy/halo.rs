@@ -16,8 +16,6 @@ pub static EFFECT: Effect = Effect {
         actor: 2,
         // palette: GOLD
         options: r##"{ "palette": ["#3b1d2a", "#7a3a2c", "#c4652e", "#f0a040", "#ffd25e", "#fff0a0", "#fffbe0", "#ffffff"], "radius": 9.5, "tilt": 2.6, "glow": 0.4, "glint_laps": 1, "head_light": 1, "stars": 6, "dust": 16, "seed": 5 }"##,
-        layers: &[Layer::Back, Layer::Base, Layer::Front, Layer::Light],
-        layers_fn: Some(layers),
         controls: &[
             Control { key: "radius", label: "Halo radius", group: "Ring", help: "Half-width of the ring over the head.", kind: ControlKind::Num { min: 5.0, max: 16.0, step: 0.5 } },
             Control { key: "tilt", label: "Ring tilt", group: "Ring", help: "How much of the ring's far side shows (flat to open).", kind: ControlKind::Num { min: 0.5, max: 5.0, step: 0.1 } },
@@ -34,15 +32,6 @@ pub static EFFECT: Effect = Effect {
     act: Some(act),
     ..Effect::EMPTY
 };
-
-// Front holds only the dust; with none it goes unused
-fn layers(o: &Opts) -> &'static [Layer] {
-    if o.num("dust") > 0.0 {
-        &[Layer::Back, Layer::Base, Layer::Front, Layer::Light]
-    } else {
-        &[Layer::Back, Layer::Base, Layer::Light]
-    }
-}
 
 pub fn act() -> Act {
     let pray = pose! { turn: 1.1, fx: -1, fy: -26, bx: 2, by: -26, armsFront: true, hy: 1, ffx: -3, fbx: 4 };

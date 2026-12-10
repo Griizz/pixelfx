@@ -28,7 +28,6 @@ pub static EFFECT: Effect = Effect {
             "glow": 1,
             "seed": 3
         }"##,
-        layers: &[Layer::Base, Layer::Front, Layer::Light],
         geometry: Some(geometry),
         steps: &[("size", Step::Num(1.0)), ("glow", Step::Num(0.1))],
         controls: &[
@@ -42,7 +41,6 @@ pub static EFFECT: Effect = Effect {
             Control { key: "palette", label: "Plasma colours", group: "Colour", help: "Ramp of the plasma, dark to bright.", kind: ControlKind::Palette },
         ],
         free_angle: true,
-        layers_fn: Some(layers),
         ..Meta::DEFAULT
     },
     draw: Some(draw),
@@ -215,11 +213,3 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
     }
 }
 
-// the motes are the only thing on Front
-fn layers(o: &Opts) -> &'static [Layer] {
-    if o.num("motes") >= 1.0 {
-        &[Layer::Base, Layer::Front, Layer::Light]
-    } else {
-        &[Layer::Base, Layer::Light]
-    }
-}

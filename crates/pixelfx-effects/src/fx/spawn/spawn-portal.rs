@@ -38,7 +38,6 @@ pub static EFFECT: Effect = Effect {
             Control { key: "rocks", label: "Rocks", group: "Debris", help: "Chunks of floor thrown up at the burst.", kind: ControlKind::Count { min: 0, max: 24 } },
             Control { key: "palette", label: "Portal colours", group: "Colour", help: "Rift and glow ramp, dark to light.", kind: ControlKind::Palette },
         ],
-        layers: &[Layer::Back, Layer::Base, Layer::Front, Layer::Light],
         ..Meta::DEFAULT
     },
     create: Some(create),

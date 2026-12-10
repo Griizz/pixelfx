@@ -199,12 +199,12 @@ function openDetail(fx) {
   $("#d-desc").textContent = m.desc;
   const frames = Math.round(m.duration * m.fps) + (m.loop ? 0 : 1);
   $("#d-facts").replaceChildren(
-    ...[["kind", m.loop ? "loop" : "one-shot"], ["length", `${+m.duration.toFixed(2)} s, ${frames} frames at ${m.fps} fps`], ...(fx.act ? [["acted", actFacts(fx)]] : []), ["canvas", `${m.size[0]} × ${m.size[1]} px`], ["layers", m.layers.join(", ")], ["tags", m.tags.join(", ")]].flatMap(([k, v]) => [el("dt", { textContent: k }), el("dd", { textContent: v })]),
+    ...[["kind", m.loop ? "loop" : "one-shot"], ["length", `${+m.duration.toFixed(2)} s, ${frames} frames at ${m.fps} fps`], ...(fx.act ? [["acted", actFacts(fx)]] : []), ["canvas", `${m.size[0]} × ${m.size[1]} px`], ["layers", ""], ["tags", m.tags.join(", ")]].flatMap(([k, v]) => [el("dt", { textContent: k }), el("dd", { textContent: v, id: k === "layers" ? "d-layers" : "" })]),
   );
   // controls
   $("#d-bg").replaceChildren(...BACKDROPS.concat("none").map((b) => btn(b, () => detail.setBg(b), b === m.bg, "bg")));
   $("#d-speed").replaceChildren(...[0.25, 0.5, 1].map((s) => btn(`${s}×`, () => (detail.speed = s), s === 1, "speed")));
-  $("#d-view").replaceChildren(...["layered", ...m.layers, "sheet"].map((v) => btn(v === "sheet" ? "one sheet" : v, () => detail.setView(v), v === "layered", "view")));
+  showLayers();
   const pal = $("#d-pal");
   pal.replaceChildren(el("option", { value: "", textContent: "its own" }), ...Object.keys(PAL).map((k) => el("option", { value: k, textContent: k })));
   pal.value = "";
@@ -252,10 +252,24 @@ function code(fx) {
   ].join("\n");
   $("#d-src").href = `${REPO}/blob/main/crates/pixelfx-effects/src/fx/${fx.id}.rs`;
 }
+// the options a bake of the detail player's look takes
+function bakeOpts() {
+  const m = detail.fx.meta;
+  return JSON.stringify({ x: m.origin[0], y: m.origin[1], ...detail.opts, flip: detail.flip });
+}
+// the layers the effect draws on with the options as set, from a bake: the layers row and the view buttons
+function showLayers() {
+  const baked = layer_frames(detail.fx.id, bakeOpts());
+  const layers = baked.layers;
+  baked.free();
+  $("#d-layers").textContent = layers.join(", ") || "none";
+  if (detail.view !== "layered" && detail.view !== "sheet" && !layers.includes(detail.view)) detail.setView("layered");
+  $("#d-view").replaceChildren(...["layered", ...layers, "sheet"].map((v) => btn(v === "sheet" ? "one sheet" : v, () => detail.setView(v), v === detail.view, "view")));
+}
 function sheet() {
   const fx = detail.fx, m = fx.meta, [w, h] = m.size, n = Math.max(1, Math.round(m.duration * m.fps) + (m.loop ? 0 : 1));
   const cols = Math.min(n, Math.max(1, Math.ceil(Math.sqrt((n * h) / w)))), rows = Math.ceil(n / cols);
-  const opts = JSON.stringify({ x: m.origin[0], y: m.origin[1], ...detail.opts, flip: detail.flip });
+  const opts = bakeOpts();
   // the one-sheet view exports one sheet; every other view a sheet per layer it drew on
   const flat = detail.view === "sheet";
   let sheets = [null], px;
@@ -310,11 +324,13 @@ function wireDetail() {
   $("#d-seed").addEventListener("click", () => {
     detail.opts.seed = 1 + Math.floor(Math.random() * 9999);
     detail.restart();
+    showLayers();
   });
   $("#d-pal").addEventListener("change", (e) => {
     if (e.target.value) detail.opts.palette = PAL[e.target.value];
     else delete detail.opts.palette;
     detail.restart();
+    showLayers();
     code(detail.fx);
   });
   $("#d-make").addEventListener("click", sheet);

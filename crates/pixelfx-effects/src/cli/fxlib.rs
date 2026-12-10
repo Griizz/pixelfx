@@ -3,8 +3,8 @@
 
 use super::png::encode_png;
 use pixelfx::core::act::act_timing;
-use pixelfx::core::bake::Bake;
-use pixelfx::core::fx::{clamp_u8, composite_layers, Bg, Effect};
+use pixelfx::core::bake::{holds, Bake};
+use pixelfx::core::fx::{clamp_u8, composite_layers, Bg, Effect, Frame};
 use pixelfx::core::js::{self, Json};
 use pixelfx::core::painter::Layer;
 use pixelfx::core::render::Rendered;
@@ -539,24 +539,12 @@ pub fn layers_json(prefix: &str, layers: &[Layer]) -> Json {
     Json::Arr(layers.iter().map(one).collect())
 }
 
-/// An error when the bake drew on a layer its look doesn't list (`Bake::unlisted`): an effect bug.
-pub fn check_listed(bake: &Bake) -> Result<(), String> {
-    match bake.unlisted() {
-        Some(l) => {
-            let names: Vec<&str> = bake.layers().iter().map(|l| l.name()).collect();
-            Err(format!("draws on {}, not in its layers [{}]", l.name(), names.join(", ")))
-        }
-        None => Ok(()),
-    }
-}
-
 /// One encoded image per layer: `(layer, PNG bytes)`.
 pub type LayerImages = Vec<(Layer, Vec<u8>)>;
 
 /// A sprite sheet per layer, all on the same frame grid, plus the JSON of the set (its image: the Base sheet). The
-/// layers are the bake's `layers()` (`meta.layers_for` its options), in `Layer::ALL` order; drawing on any other
-/// is an error.
-pub fn layer_sheets(id: &str, fx: &Effect, mut bake: Bake, name: &str) -> Result<(LayerImages, Json), String> {
+/// layers are the ones the bake drew on, in `Layer::ALL` order; a layer drawn in no frame has no sheet.
+pub fn layer_sheets(id: &str, fx: &Effect, mut bake: Bake, name: &str) -> (LayerImages, Json) {
     let ((w, h), fps, n) = (bake.size(), bake.fps(), bake.frames());
     let (cols, rows) = sheet_grid(n, w, h);
     let mut imgs: [Option<Canvas>; 4] = Default::default();
@@ -566,20 +554,31 @@ pub fn layer_sheets(id: &str, fx: &Effect, mut bake: Bake, name: &str) -> Result
             imgs[k].get_or_insert_with(|| Canvas::new(cols * w, rows * h, [0, 0, 0, 0])).put(rgba, w, h, (i % cols) * w, (i / cols) * h);
         }
     }
-    check_listed(&bake)?;
     let sheets: Vec<(Layer, Canvas)> = Layer::ALL.into_iter().zip(imgs).filter_map(|(l, img)| img.map(|img| (l, img))).collect();
     let layers: Vec<Layer> = sheets.iter().map(|(l, _)| *l).collect();
     let main = layers.iter().find(|&&l| l == Layer::Base).or(layers.first()).map_or("", |l| l.name());
     let json = sheet_json(id, fx, w, h, fps, n, name, &format!("{name}.{main}.png"), Some(layers_json(name, &layers)));
-    Ok((sheets.into_iter().map(|(l, img)| (l, img.png())).collect(), json))
+    (sheets.into_iter().map(|(l, img)| (l, img.png())).collect(), json)
 }
 
-/// Each layer of an effect apart, then all put together, then the one sheet, over picked frames. Returns a PNG, or
-/// an error when a frame drew on a layer the bake doesn't list.
-pub fn layers_preview(id: &str, mut bake: Bake, flat: &Rendered, bg: Option<&[u32]>, max: f64, zoom: Option<f64>) -> Result<Vec<u8>, String> {
-    let layers = bake.layers();
+/// Each layer an effect drew on apart, then all put together, then the one sheet, over picked frames. Returns a
+/// PNG. The layer rows come from the whole bake, so the picked frames are kept until it ends.
+pub fn layers_preview(id: &str, mut bake: Bake, flat: &Rendered, bg: Option<&[u32]>, max: f64, zoom: Option<f64>) -> Vec<u8> {
     let (w, h) = bake.size();
     let idx = pick_frames(bake.frames(), max);
+    let mut drawn = [false; 4];
+    let mut picked: Vec<Frame> = Vec::with_capacity(idx.len());
+    let mut fi = 0;
+    while bake.step() {
+        for (seen, l) in drawn.iter_mut().zip(Layer::ALL) {
+            *seen = *seen || holds(bake.frame(), l);
+        }
+        while picked.len() < idx.len() && idx[picked.len()] == fi {
+            picked.push(bake.frame().clone());
+        }
+        fi += 1;
+    }
+    let layers: Vec<Layer> = Layer::ALL.into_iter().zip(drawn).filter(|&(_, d)| d).map(|(l, _)| l).collect();
     let cols = idx.len();
     let k = size(zoom.unwrap_or_else(|| js::max(1.0, js::min(6.0, ((1600.0 - 88.0) / cols as f64 / (w as f64 + 8.0)).floor()))));
     let (cw, ch) = (w * k, h * k);
@@ -596,24 +595,18 @@ pub fn layers_preview(id: &str, mut bake: Bake, flat: &Rendered, bg: Option<&[u3
     }
     let bg = bg.map_or(Bg::None, Bg::Buf);
     let mut rgba = vec![0u8; w * h * 4];
-    let mut fi = 0;
-    for (j, &want) in idx.iter().enumerate() {
-        while fi <= want {
-            bake.step();
-            fi += 1;
-        }
+    for (j, (&want, frame)) in idx.iter().zip(&picked).enumerate() {
         let x = 80 + j * (cw + 8);
         img.text(&format!("{want}  {}", js::to_fixed(flat.frames[want].t, 2)), x as i64, 30, 2, [140, 134, 160]);
         for (r, (_, show)) in rows.iter().enumerate() {
             let cell: &[u8] = match show {
-                Some(show) => composite_layers(bake.frame(), &mut rgba, bg, show),
+                Some(show) => composite_layers(frame, &mut rgba, bg, show),
                 None => &flat.frames[want].color,
             };
             img.paste(&upscale(cell, w, h, k), cw, ch, x as i64, (46 + r * (ch + 8)) as i64);
         }
     }
-    check_listed(&bake)?;
-    Ok(img.png())
+    img.png()
 }
 
 /// Animated preview through ffmpeg (GIF or MP4), scaled k times. Ok(false) if ffmpeg is missing.

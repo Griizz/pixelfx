@@ -19,7 +19,6 @@ pub static EFFECT: Effect = Effect {
         fps: 30.0,
         bg: "ground",
         options: r##"{ "palette": ["#151a3d", "#212f6b", "#2c58aa", "#3a8bd8", "#62c8f4", "#a6ecff", "#dcfbff", "#ffffff"], "height": 80, "width": 28, "tilt": 0.24, "streaks": 58, "flakes": 76, "foot": 12, "puffs": 10, "seed": 17 }"##,
-        layers: &[Layer::Back, Layer::Base, Layer::Front, Layer::Light],
         controls: &[
             Control { key: "height", label: "Funnel height", group: "Funnel", help: "How tall the snow tornado stands.", kind: ControlKind::Num { min: 40.0, max: 84.0, step: 1.0 } },
             Control { key: "width", label: "Funnel width", group: "Funnel", help: "How wide the funnel opens at the top.", kind: ControlKind::Num { min: 14.0, max: 30.0, step: 1.0 } },

@@ -36,7 +36,6 @@ pub static EFFECT: Effect = Effect {
             Control { key: "palette", label: "Bell palette", group: "Colour", help: "Bell colours, dark to bright.", kind: ControlKind::Palette },
             Control { key: "glow", label: "Glow colours", group: "Colour", help: "Colours of the little lamps, cells and bubbles.", kind: ControlKind::Palette },
         ],
-        layers: &[Layer::Base, Layer::Front, Layer::Light],
         ..Meta::DEFAULT
     },
     draw: Some(draw),

@@ -35,7 +35,6 @@ pub static EFFECT: Effect = Effect {
             Control { key: "burst_count", label: "Snowflakes", group: "Burst", help: "Snowflakes thrown out where the lance lands.", kind: ControlKind::Count { min: 4, max: 14 } },
             Control { key: "burst_palette", label: "Burst colours", group: "Burst", help: "Ramp for the snowflakes.", kind: ControlKind::Palette },
         ],
-        layers: &[Layer::Back, Layer::Base, Layer::Front, Layer::Light],
         ..Meta::DEFAULT
     },
     create: Some(create),

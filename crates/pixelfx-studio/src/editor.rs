@@ -618,7 +618,6 @@ pub static EFFECT: Effect = Effect {
             Control { key: "ramp", label: "Palette", group: "Smoke", help: "", kind: ControlKind::Palette },
             Control { key: "tint", label: "Tint", group: "Smoke", help: "", kind: ControlKind::Color },
         ],
-        layers: &[Layer::Base, Layer::Light],
         ..Meta::DEFAULT
     },
     draw: Some(draw),

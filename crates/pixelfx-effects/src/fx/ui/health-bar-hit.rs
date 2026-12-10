@@ -35,7 +35,6 @@ pub static EFFECT: Effect = Effect {
             Control { key: "edge", label: "Drain sparks", group: "Drain", help: "Chance per frame of a spark off the draining edge.", kind: ControlKind::Num { min: 0.0, max: 1.0, step: 0.05 } },
             Control { key: "palette", label: "Colours", group: "Colour", help: "Bar and glow ramp, dark to light.", kind: ControlKind::Palette },
         ],
-        layers: &[Layer::Base, Layer::Front, Layer::Light],
         ..Meta::DEFAULT
     },
     create: Some(create),

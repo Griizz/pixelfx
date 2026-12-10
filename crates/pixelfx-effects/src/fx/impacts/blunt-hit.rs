@@ -27,7 +27,6 @@ pub static EFFECT: Effect = Effect {
             Control { key: "dust", label: "Dust colour", group: "Colour", help: "Colour of the dust puffs.", kind: ControlKind::Color },
             Control { key: "clod", label: "Clod colour", group: "Colour", help: "Colour of the clods.", kind: ControlKind::Color },
         ],
-        layers: &[Layer::Base, Layer::Front, Layer::Light],
         ..Meta::DEFAULT
     },
     create: Some(create),

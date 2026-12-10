@@ -32,7 +32,6 @@ pub static EFFECT: Effect = Effect {
             Control { key: "palette", label: "Wing palette", group: "Colour", help: "Wing colours, dark to bright.", kind: ControlKind::Palette },
             Control { key: "spots", label: "Spot colours", group: "Colour", help: "Colours of the spots and dust.", kind: ControlKind::Palette },
         ],
-        layers: &[Layer::Base, Layer::Front, Layer::Light],
         ..Meta::DEFAULT
     },
     draw: Some(draw),

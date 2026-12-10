@@ -29,7 +29,6 @@ pub static EFFECT: Effect = Effect {
             "steam": 0.14,
             "seed": 6
         }"##,
-        layers: &[Layer::Back, Layer::Base, Layer::Front, Layer::Light],
         steps: &[("sizzle", Step::Num(0.02)), ("steam", Step::Num(0.02))],
         controls: &[
             Control { key: "drops", label: "Acid drops", group: "Splash", help: "Drops of acid thrown up by the impact.", kind: ControlKind::Count { min: 0, max: 60 } },

@@ -23,7 +23,6 @@ pub static EFFECT: Effect = Effect {
         actor: 2,
         // palette: PAL.arcane
         options: r##"{ "palette": ["#140a26", "#2b1252", "#481c88", "#6b2cc0", "#9a48ec", "#c684ff", "#ecc8ff", "#ffffff"], "length": 168, "width": 6, "strands": 3, "pulses": 4, "flare": 4.2, "end_flare": 5, "rays": 7, "rings": 3, "sparks": 220, "vapour": 7, "motes": 16, "seed": 10 }"##,
-        layers: &[Layer::Base, Layer::Front, Layer::Light],
         controls: &[
             Control { key: "length", label: "Beam length", group: "Beam", help: "How far the beam reaches.", kind: ControlKind::Num { min: 60.0, max: 200.0, step: 1.0 } },
             Control { key: "width", label: "Beam width", group: "Beam", help: "How thick the beam is.", kind: ControlKind::Num { min: 3.0, max: 9.0, step: 0.5 } },

@@ -26,19 +26,18 @@ pub enum MetaValue {
     Int(i64),
     Bool(bool),
     Array(Vec<MetaValue>),
-    /// A path such as `Layer::Base` or a constant (`SIZE`, `W`).
+    /// A path such as a constant (`SIZE`, `W`).
     Path(String),
     /// Anything else (an expression, a closure).
     Other,
 }
 
 impl MetaValue {
-    /// Whether the value is made of literals only (and enum-like paths in an array of layers), so the editor can
-    /// rewrite it. A constant reference is shown but its literal lives in a `const` item.
+    /// Whether the value is made of literals only, so the editor can rewrite it. A constant reference is shown but its literal lives in a `const` item.
     pub fn is_literal(&self) -> bool {
         match self {
             MetaValue::Str(_) | MetaValue::Float(_) | MetaValue::Int(_) | MetaValue::Bool(_) => true,
-            MetaValue::Array(v) => v.iter().all(|x| x.is_literal() || matches!(x, MetaValue::Path(p) if p.starts_with("Layer::"))),
+            MetaValue::Array(v) => v.iter().all(MetaValue::is_literal),
             MetaValue::Path(_) | MetaValue::Other => false,
         }
     }
@@ -79,16 +78,6 @@ pub struct EffectModel {
 impl EffectModel {
     pub fn meta_field(&self, key: &str) -> Option<&MetaField> {
         self.meta.iter().find(|f| f.key == key)
-    }
-    /// The layers `meta.layers` lists, as `back`, `base`, `front`, `light`.
-    pub fn layers(&self) -> Option<Vec<String>> {
-        let MetaValue::Array(v) = &self.meta_field("layers")?.value else { return None };
-        v.iter()
-            .map(|x| match x {
-                MetaValue::Path(p) => p.rsplit("::").next().map(str::to_ascii_lowercase),
-                _ => None,
-            })
-            .collect()
     }
     /// A sim paints its frames in order; a draw-only effect is a function of time.
     pub fn is_sim(&self) -> bool {
@@ -415,7 +404,7 @@ mod tests {
     /// A file in the registry's struct-form shape: constants in `size`, a `create` sim, options with a ramp.
     fn constants_file(controls: &str) -> String {
         format!(
-            "{HEAD}const W: f64 = 64.0;\nconst H: f64 = 32.0;\npub static EFFECT: Effect = Effect {{\n    meta: Meta {{\n        name: \"Impact frame\",\n        size: [W, H],\n        duration: 0.3,\n        loop_: false,\n        {controls}\n        options: r##\"{{ \"palette\": [\"#000000\", \"#ffffff\"], \"lines\": 64, \"seed\": 19 }}\"##,\n        layers: &[Layer::Base],\n        ..Meta::DEFAULT\n    }},\n    create: Some(create),\n    ..Effect::EMPTY\n}};\nfn create(o: &Opts) -> Box<dyn Sim> {{ todo!() }}\n"
+            "{HEAD}const W: f64 = 64.0;\nconst H: f64 = 32.0;\npub static EFFECT: Effect = Effect {{\n    meta: Meta {{\n        name: \"Impact frame\",\n        size: [W, H],\n        duration: 0.3,\n        loop_: false,\n        {controls}\n        options: r##\"{{ \"palette\": [\"#000000\", \"#ffffff\"], \"lines\": 64, \"seed\": 19 }}\"##,\n        ..Meta::DEFAULT\n    }},\n    create: Some(create),\n    ..Effect::EMPTY\n}};\nfn create(o: &Opts) -> Box<dyn Sim> {{ todo!() }}\n"
         )
     }
 
@@ -426,7 +415,6 @@ mod tests {
         assert_eq!(m.controls.len(), 7);
         let o = m.options.as_ref().unwrap();
         assert_eq!(&src[o.body.start..o.body.end], r##"{ "palette": ["#000000", "#ffffff"], "lines": 64, "seed": 19 }"##);
-        assert_eq!(m.layers().unwrap(), ["base"]);
     }
 
     #[test]
@@ -439,7 +427,6 @@ mod tests {
         assert_eq!(m.meta_field("duration").unwrap().value, MetaValue::Float(0.3));
         assert!(m.meta_field("duration").unwrap().value.is_literal());
         assert_eq!(m.meta_field("loop_").unwrap().value, MetaValue::Bool(false));
-        assert_eq!(m.layers().unwrap(), ["base"]);
         assert_eq!(m.meta_field("name").unwrap().value, MetaValue::Str("Impact frame".into()));
         let o = m.options.as_ref().unwrap();
         assert_eq!(&src[o.body.start..o.body.end], r##"{ "palette": ["#000000", "#ffffff"], "lines": 64, "seed": 19 }"##);
@@ -455,7 +442,6 @@ mod tests {
         assert_eq!(m.meta_field("duration").unwrap().value, MetaValue::Path("D".into()));
         let o = m.options.as_ref().unwrap();
         assert!(src[o.body.start..o.body.end].starts_with('{'));
-        assert_eq!(m.layers().map(|l| l.is_empty()), Some(false));
         // the text of every field is the source text of its span
         for f in &m.meta {
             assert_eq!(&src[f.span.start..f.span.end], f.text);

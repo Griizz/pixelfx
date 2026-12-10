@@ -191,14 +191,16 @@ fn panics(p: &mut Painter<'_>, t: f64, _o: &Opts) {
 
 static PANICS: Effect = Effect { meta: Meta { name: "test-panics", ..DOT_META }, draw: Some(panics), ..Effect::EMPTY };
 
-fn stray(p: &mut Painter<'_>, _t: f64, _o: &Opts) {
+/// Base in every frame, Front from the second frame on.
+fn late_front(p: &mut Painter<'_>, t: f64, _o: &Opts) {
     p.px(0.0, 0.0, RED);
-    p.on(Layer::Front);
-    p.px(1.0, 0.0, RED);
+    if t > 0.0 {
+        p.on(Layer::Front);
+        p.px(1.0, 0.0, RED);
+    }
 }
 
-static STRAY: Effect =
-    Effect { meta: Meta { name: "test-stray", layers: &[Layer::Base], ..DOT_META }, draw: Some(stray), ..Effect::EMPTY };
+static LATE_FRONT: Effect = Effect { meta: Meta { name: "test-late-front", ..DOT_META }, draw: Some(late_front), ..Effect::EMPTY };
 
 static COUNTED_DRAWS: AtomicUsize = AtomicUsize::new(0);
 
@@ -383,11 +385,20 @@ fn a_panicking_effect_is_tombstoned_and_never_retried() {
 }
 
 #[test]
-fn a_layer_the_look_does_not_list_fails_the_bake() {
+fn a_layer_only_some_frames_draw_on_is_in_the_sheet_for_those_frames() {
     let mut b = Baker::new(config(0), Fake::rd(), Route::Rd);
-    let k = attach(&mut b, &STRAY, "{}", 0);
+    let k = attach(&mut b, &LATE_FRONT, "{}", 0);
     run_steps(&mut b);
-    assert_eq!(b.entry(&k).unwrap().state, State::Failed(BakeError::UnlistedLayer(Layer::Front)));
+    assert!(resident(&b, &k));
+    let sheet = b.sheet(&k).unwrap();
+    assert_eq!(sheet.pages.iter().map(|p| p.layer).collect::<Vec<_>>(), [Layer::Base, Layer::Front]);
+    assert!(sheet.cell(0, Layer::Front).is_none());
+    assert!((1..4).all(|f| sheet.cell(f, Layer::Front).is_some()));
+    assert!((0..4).all(|f| sheet.cell(f, Layer::Base).is_some() && sheet.cell(f, Layer::Back).is_none()));
+    let s = set(&b, &k);
+    let frames = &b.uploader().frames;
+    assert_eq!(frames[&(s, 0)].iter().map(|l| l.layer).collect::<Vec<_>>(), [Layer::Base]);
+    assert_eq!(frames[&(s, 1)].iter().map(|l| l.layer).collect::<Vec<_>>(), [Layer::Base, Layer::Front]);
 }
 
 #[test]

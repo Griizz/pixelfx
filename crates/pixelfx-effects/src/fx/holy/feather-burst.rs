@@ -14,8 +14,6 @@ pub static EFFECT: Effect = Effect {
         fps: 30.0,
         bg: "dark",
         options: r##"{ "palette": ["#4a4560", "#7a7494", "#aaa5c2", "#d6d3e6", "#f4f3fa", "#ffffff"], "glow": "#fff0c0", "feathers": 20, "small_feathers": 10, "down": 26, "glints": 10, "puff": 11, "throw": 1, "feather_size": 1, "sink": 1, "seed": 4 }"##,
-        layers: &[Layer::Base, Layer::Front, Layer::Light],
-        layers_fn: Some(layers),
         controls: &[
             Control { key: "feathers", label: "Feathers", group: "Feathers", help: "Large feathers thrown out of the pop.", kind: ControlKind::Count { min: 0, max: 40 } },
             Control { key: "small_feathers", label: "Small feathers", group: "Feathers", help: "Smaller, slower feathers drifting behind.", kind: ControlKind::Count { min: 0, max: 30 } },
@@ -33,15 +31,6 @@ pub static EFFECT: Effect = Effect {
     create: Some(create),
     ..Effect::EMPTY
 };
-
-// Front holds only the puffs; with none it goes unused
-fn layers(o: &Opts) -> &'static [Layer] {
-    if o.num("puff") > 0.0 {
-        &[Layer::Base, Layer::Front, Layer::Light]
-    } else {
-        &[Layer::Base, Layer::Light]
-    }
-}
 
 struct Lobe {
     x: f64,

@@ -44,7 +44,6 @@ pub static EFFECT: Effect = Effect {
             Control { key: "dust", label: "Rising dust", group: "Burst", help: "Larger puffs rising from the statue.", kind: ControlKind::Count { min: 0, max: 12 } },
             Control { key: "palette", label: "Stone colours", group: "Colour", help: "Stone ramp, dark to light.", kind: ControlKind::Palette },
         ],
-        layers: &[Layer::Base, Layer::Front, Layer::Light],
         ..Meta::DEFAULT
     },
     create: Some(create),

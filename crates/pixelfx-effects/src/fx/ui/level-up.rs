@@ -44,7 +44,6 @@ pub static EFFECT: Effect = Effect {
             Control { key: "twinkle", label: "Twinkles", group: "Sparkles", help: "Chance per frame of a twinkle while the title holds.", kind: ControlKind::Num { min: 0.0, max: 0.4, step: 0.01 } },
             Control { key: "palette", label: "Gold colours", group: "Colour", help: "Light, title and sparkle ramp, dark to light.", kind: ControlKind::Palette },
         ],
-        layers: &[Layer::Back, Layer::Base, Layer::Front, Layer::Light],
         ..Meta::DEFAULT
     },
     create: Some(create),

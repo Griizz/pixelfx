@@ -26,7 +26,6 @@ pub static EFFECT: Effect = Effect {
             "glow": 1,
             "seed": 3
         }"##,
-        layers: &[Layer::Back, Layer::Base, Layer::Front, Layer::Light],
         steps: &[("spread", Step::Num(0.05)), ("height", Step::Num(0.05)), ("density", Step::Num(0.05)), ("glow", Step::Num(0.1))],
         controls: &[
             Control { key: "spread", label: "Spread", group: "Cloud", help: "How far the gas creeps out along the floor.", kind: ControlKind::Num { min: 0.4, max: 1.0, step: 0.05 } },
@@ -38,7 +37,6 @@ pub static EFFECT: Effect = Effect {
             Control { key: "glow", label: "Glow", group: "Light", help: "Strength of the light inside the gas.", kind: ControlKind::Num { min: 0.0, max: 1.5, step: 0.1 } },
             Control { key: "palette", label: "Gas colours", group: "Colour", help: "Ramp of the gas, dark to bright.", kind: ControlKind::Palette },
         ],
-        layers_fn: Some(layers),
         ..Meta::DEFAULT
     },
     draw: Some(draw),
@@ -271,11 +269,3 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
     p.glow(0.0, -6.0, e * 0.9, c[5], 0.1 * o.num("glow"));
 }
 
-// base is drawn on only by the specks
-fn layers(o: &Opts) -> &'static [Layer] {
-    if o.num("specks") > 0.0 {
-        &[Layer::Back, Layer::Base, Layer::Front, Layer::Light]
-    } else {
-        &[Layer::Back, Layer::Front, Layer::Light]
-    }
-}

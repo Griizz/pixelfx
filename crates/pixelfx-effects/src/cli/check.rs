@@ -1,20 +1,16 @@
 //! Check effects for the mistakes eyes miss (port of tools/check.mjs): missing meta, drawing outside the canvas,
-//! one-shots that don't end clean, loops with a seam, randomness that isn't seeded, slow frames.
-//!
-//! The layer check runs per look: the default options, then one option changed at a time (an option with a
-//! `meta.controls` entry at its control's min and max, flipped, or at each choice; without one, a number other than
-//! `seed` at half and twice its default, or only 1 when the default is 0, and a flag flipped; colours, palettes,
-//! text and lists are not varied). Each look must draw only on the layers
-//! `meta.layers_for` lists for its options.
+//! one-shots that don't end clean, loops with a seam, randomness that isn't seeded, controls that change nothing.
+//! Slow frames are noted only with `--timing`: they depend on the machine's load.
 //!
 //!   pixelfx check              every effect
 //!   pixelfx check fire ui/level-up
+//!   pixelfx check --timing fire
 
 use super::fxlib::*;
 use pixelfx::core::act::{create_act, pose_at, ActDraw, Key};
 use pixelfx::core::actor::stock_actor;
-use pixelfx::core::bake::{holds, Bake};
-use pixelfx::core::fx::{clear_frame, create_frame, create_fx, js_string, painter_for, resolve_options, Control, ControlKind, Effect, Frame, Opts};
+use pixelfx::core::bake::Bake;
+use pixelfx::core::fx::{clear_frame, create_frame, create_fx, painter_for, resolve_options, Control, ControlKind, Effect, Frame, Opts};
 use pixelfx::core::js::{self, Json};
 use pixelfx::core::painter::Layer;
 use pixelfx::core::render::RenderOpts;
@@ -29,9 +25,6 @@ use std::hash::{Hash, Hasher};
 
 /// margin around the canvas, to catch pixels drawn outside it
 const M: usize = 24;
-
-/// seeds tried for a listed layer the usual seeds never drew on
-const MORE_SEEDS: u32 = 24;
 
 /// stack of a check worker: effects draw in deep recursion on some paths, and a spawned thread gets less than main
 const WORKER_STACK: usize = 16 << 20;
@@ -201,7 +194,10 @@ impl Scan {
     }
 }
 
-fn median_note(ms: &mut [f64], notes: &mut Vec<String>) {
+fn median_note(ms: &mut [f64], timing: bool, notes: &mut Vec<String>) {
+    if !timing {
+        return;
+    }
     ms.sort_by(|a, b| a.partial_cmp(b).unwrap());
     let med = ms[ms.len() >> 1];
     if med > 4.0 {
@@ -209,7 +205,7 @@ fn median_note(ms: &mut [f64], notes: &mut Vec<String>) {
     }
 }
 
-fn check(id: &str, errs: &mut Vec<String>, notes: &mut Vec<String>) -> Result<(), String> {
+fn check(id: &str, timing: bool, errs: &mut Vec<String>, notes: &mut Vec<String>) -> Result<(), String> {
     let fx = load_effect(id)?;
     let meta = &fx.meta;
     let file = pjoin(&[&fx_dir(), &format!("{id}.rs")]);
@@ -371,7 +367,7 @@ fn check(id: &str, errs: &mut Vec<String>, notes: &mut Vec<String>) -> Result<()
         if once != frame.color {
             errs.push("not deterministic: the same t drew different frames".into());
         }
-        median_note(&mut s.ms, notes);
+        median_note(&mut s.ms, timing, notes);
     } else {
         // a simulation: step it in order, as a game would, and check every frame
         let mut run = |seed: Json, s: &mut Scan| -> Vec<Vec<u32>> {
@@ -419,73 +415,72 @@ fn check(id: &str, errs: &mut Vec<String>, notes: &mut Vec<String>) -> Result<()
                 notes.push(format!("{left} px still drawn at t = duration: one-shots should end empty"));
             }
         }
-        median_note(&mut s.ms, notes);
+        median_note(&mut s.ms, timing, notes);
     }
-    check_controls(fx, &opts, &defaults, errs, notes);
+    check_controls(fx, &opts, &defaults, errs);
     Ok(())
 }
 
-/// The default look's layers, then each look with one option changed. A control whose varied looks all bake
-/// exactly the default look's frames (default seed) changes nothing: an error.
-fn check_controls(fx: &'static Effect, opts: &Opts, defaults: &Json, errs: &mut Vec<String>, notes: &mut Vec<String>) {
-    let base = check_layers(fx, opts, None, errs, notes);
+/// A control whose varied looks all bake exactly the default look's frames changes nothing: an error. One bake per
+/// look at the default seed, compared by a hash of every frame's pixels on every layer.
+fn check_controls(fx: &'static Effect, opts: &Opts, defaults: &Json, errs: &mut Vec<String>) {
+    let looks = option_looks(defaults, fx.meta.controls);
+    if looks.is_empty() {
+        return;
+    }
+    let base = look_hash(fx, opts);
     let mut moved: Vec<(String, bool)> = Vec::new();
-    for (k, v) in option_looks(defaults, fx.meta.controls) {
+    for (k, v) in looks {
         let mut o = opts.clone();
-        o.set(&k, v.clone());
-        let hash = check_layers(fx, &o, Some((&k, &v)), errs, notes);
+        o.set(&k, v);
+        let differs = look_hash(fx, &o) != base;
         match moved.iter_mut().find(|(n, _)| *n == k) {
-            Some((_, m)) => *m |= hash != base,
-            None => moved.push((k, hash != base)),
+            Some((_, m)) => *m |= differs,
+            None => moved.push((k, differs)),
         }
     }
     for (k, m) in moved {
-        if !m && fx.meta.controls.iter().any(|c| c.key == k) {
+        if !m {
             errs.push(format!("control {k} changes nothing at min and max"));
         }
     }
 }
 
-/// The looks the layer check tries besides the default options, one option changed at a time. An option with a
-/// control takes the control's `min` and `max` (Num, Count), its flip (Flag) or each Choice value; Palette and
-/// Color stay unvaried. Other options have only defaults, so a number (not `seed`, which the seeds cover) is tried
-/// at half and twice its default, or only 1 when the default is 0 (a negative value may mean nothing); a flag
-/// flipped. Colours, palettes, text and lists are not varied.
+/// A hash of every frame's pixels on every layer of one bake.
+fn look_hash(fx: &'static Effect, opts: &Opts) -> u64 {
+    let mut hasher = DefaultHasher::new();
+    let mut bake = Bake::new(fx, &RenderOpts { options: Some(opts.clone()), ..Default::default() });
+    while bake.step() {
+        for l in Layer::ALL {
+            bake.frame().pixels(l).hash(&mut hasher);
+        }
+    }
+    hasher.finish()
+}
+
+/// The looks to bake besides the default options, one option changed at a time, for the options that have a
+/// control: its `min` and `max` (Num, Count), its flip (Flag) or each Choice value; Palette and Color stay
+/// unvaried.
 fn option_looks(defaults: &Json, controls: &[Control]) -> Vec<(String, Json)> {
     let mut looks = Vec::new();
     for (k, v) in defaults.as_object().unwrap_or(&[]) {
-        if let Some(c) = controls.iter().find(|c| c.key == k) {
-            match c.kind {
-                ControlKind::Num { min, max, .. } => {
-                    looks.push((k.clone(), Json::Num(min)));
-                    looks.push((k.clone(), Json::Num(max)));
-                }
-                ControlKind::Count { min, max } => {
-                    looks.push((k.clone(), Json::Num(min as f64)));
-                    looks.push((k.clone(), Json::Num(max as f64)));
-                }
-                ControlKind::Flag => {
-                    if let Json::Bool(b) = v {
-                        looks.push((k.clone(), Json::Bool(!b)));
-                    }
-                }
-                ControlKind::Choice(vs) => looks.extend(vs.iter().map(|s| (k.clone(), Json::Str(s.to_string())))),
-                ControlKind::Color | ControlKind::Palette => {}
+        let Some(c) = controls.iter().find(|c| c.key == k) else { continue };
+        match c.kind {
+            ControlKind::Num { min, max, .. } => {
+                looks.push((k.clone(), Json::Num(min)));
+                looks.push((k.clone(), Json::Num(max)));
             }
-            continue;
-        }
-        match *v {
-            Json::Num(_) if k == "seed" => {}
-            Json::Num(x) => {
-                if x == 0.0 {
-                    looks.push((k.clone(), Json::Num(1.0)));
-                } else {
-                    looks.push((k.clone(), Json::Num(x * 0.5)));
-                    looks.push((k.clone(), Json::Num(x * 2.0)));
+            ControlKind::Count { min, max } => {
+                looks.push((k.clone(), Json::Num(min as f64)));
+                looks.push((k.clone(), Json::Num(max as f64)));
+            }
+            ControlKind::Flag => {
+                if let Json::Bool(b) = v {
+                    looks.push((k.clone(), Json::Bool(!b)));
                 }
             }
-            Json::Bool(b) => looks.push((k.clone(), Json::Bool(!b))),
-            _ => {}
+            ControlKind::Choice(vs) => looks.extend(vs.iter().map(|s| (k.clone(), Json::Str(s.to_string())))),
+            ControlKind::Color | ControlKind::Palette => {}
         }
     }
     looks
@@ -547,71 +542,12 @@ fn control_errors(defaults: &Json, controls: &[Control]) -> Vec<String> {
     errs
 }
 
-/// One look's layers: every layer drawn with the seeds the runs of `check` use, as one seed can paint where another
-/// doesn't, against the ones it lists (`meta.layers_for`). Drawing on an unlisted layer is an error; a listed layer
-/// none of them reached (one rare event) gets more seeds before it's noted as unused. `with` is the option a look
-/// changed from the defaults (None: the default look, whose messages say meta.layers, the usual source).
-fn check_layers(fx: &'static Effect, opts: &Opts, with: Option<(&str, &Json)>, errs: &mut Vec<String>, notes: &mut Vec<String>) -> u64 {
-    let meta = &fx.meta;
-    let mut seen = [false; 4];
-    let listed = Bake::new(fx, &RenderOpts { options: Some(opts.clone()), ..Default::default() }).layers();
-    // bakes one seed (None: the options' own), marking the layers drawn; returns a hash of every frame's pixels
-    let bake_seed = |seed: Option<f64>, seen: &mut [bool; 4]| {
-        let mut o = opts.clone();
-        if let Some(s) = seed {
-            o.set("seed", s);
-        }
-        let mut hasher = DefaultHasher::new();
-        let mut bake = Bake::new(fx, &RenderOpts { options: Some(o), ..Default::default() });
-        while bake.step() {
-            for (k, &l) in Layer::ALL.iter().enumerate() {
-                seen[k] = seen[k] || holds(bake.frame(), l);
-                bake.frame().pixels(l).hash(&mut hasher);
-            }
-        }
-        hasher.finish()
-    };
-    let hash = bake_seed(None, &mut seen);
-    for seed in [Some(2.0), Some(3.0), Some(7.0)] {
-        bake_seed(seed, &mut seen);
-    }
-    let all_listed_seen = |seen: &[bool; 4]| Layer::ALL.iter().zip(seen).all(|(l, &s)| s || !listed.contains(l));
-    for seed in 1..=MORE_SEEDS {
-        if all_listed_seen(&seen) {
-            break;
-        }
-        bake_seed(Some(seed as f64), &mut seen);
-    }
-    let names = |ls: &[Layer]| ls.iter().map(|l| l.name()).collect::<Vec<_>>().join(", ");
-    let (pre, src) = match with {
-        None => (String::new(), "meta.layers"),
-        Some((k, v)) => (format!("with {k} {}: ", js_string(v)), if meta.layers_fn.is_some() { "meta.layers_fn" } else { "meta.layers" }),
-    };
-    if with.is_none() && listed != meta.layers {
-        errs.push(format!("meta.layers_fn gives [{}] for the default options, not meta.layers [{}]", names(listed), names(meta.layers)));
-    }
-    let drawn: Vec<Layer> = Layer::ALL.into_iter().zip(seen).filter(|&(_, s)| s).map(|(l, _)| l).collect();
-    let order: Vec<Layer> = Layer::ALL.into_iter().filter(|l| listed.contains(l)).collect();
-    if order != listed {
-        errs.push(format!("{pre}{src} [{}] is out of order: [{}]", names(listed), names(&order)));
-    }
-    let unlisted: Vec<Layer> = drawn.iter().copied().filter(|l| !listed.contains(l)).collect();
-    if !unlisted.is_empty() {
-        errs.push(format!("{pre}draws on [{}], missing from {src} [{}]", names(&unlisted), names(listed)));
-    }
-    let unused: Vec<Layer> = listed.iter().copied().filter(|l| !drawn.contains(l)).collect();
-    if !unused.is_empty() {
-        notes.push(format!("{pre}{src} lists [{}], not drawn on with seeds 1 to {MORE_SEEDS}", names(&unused)));
-    }
-    hash
-}
-
 /// One effect's errors and notes.
 type Checked = (Vec<String>, Vec<String>);
 
-fn check_one(id: &str) -> Checked {
+fn check_one(id: &str, timing: bool) -> Checked {
     let (mut errs, mut notes) = (Vec::new(), Vec::new());
-    let res = catch_unwind(AssertUnwindSafe(|| check(id, &mut errs, &mut notes)));
+    let res = catch_unwind(AssertUnwindSafe(|| check(id, timing, &mut errs, &mut notes)));
     let msg = match res {
         Ok(Ok(())) => None,
         Ok(Err(e)) => Some(e),
@@ -624,7 +560,9 @@ fn check_one(id: &str) -> Checked {
 }
 
 pub fn run(args: &[String]) -> i32 {
-    let ids = if !args.is_empty() { resolve_ids(args) } else { all_ids() };
+    let timing = args.iter().any(|a| a == "--timing");
+    let args: Vec<String> = args.iter().filter(|a| *a != "--timing").cloned().collect();
+    let ids = if !args.is_empty() { resolve_ids(&args) } else { all_ids() };
     // each effect's check is independent: workers take the next id, results are printed in id order
     let next = AtomicUsize::new(0);
     let results: Vec<Mutex<Option<Checked>>> = ids.iter().map(|_| Mutex::new(None)).collect();
@@ -638,7 +576,7 @@ pub fn run(args: &[String]) -> i32 {
                     if i >= ids.len() {
                         break;
                     }
-                    *results[i].lock().unwrap() = Some(check_one(&ids[i]));
+                    *results[i].lock().unwrap() = Some(check_one(&ids[i], timing));
                 })
                 .expect("spawn a check worker");
         }
@@ -771,13 +709,41 @@ mod tests {
         ..Effect::EMPTY
     };
 
+    fn front_only(p: &mut pixelfx::core::painter::Painter<'_>, _t: f64, o: &Opts) {
+        p.px(0.0, 0.0, 0xff00_00ff);
+        p.on(Layer::Front);
+        p.px(o.num("shift"), 1.0, 0xff00_ff00);
+    }
+    static FRONT_ONLY: Effect = Effect {
+        meta: pixelfx::core::fx::Meta {
+            name: "test-front-only",
+            size: [8.0, 8.0],
+            origin: [4.0, 4.0],
+            duration: 0.1,
+            options: r#"{ "shift": 1, "seed": 1 }"#,
+            controls: &[Control { key: "shift", label: "Shift", group: "G", help: "", kind: ControlKind::Num { min: 0.0, max: 2.0, step: 1.0 } }],
+            ..pixelfx::core::fx::Meta::DEFAULT
+        },
+        draw: Some(front_only),
+        ..Effect::EMPTY
+    };
+
     #[test]
     fn a_control_the_effect_never_reads_is_an_error() {
         let defaults = DEAD.meta.options();
         let opts = Opts::from_json(defaults.clone());
-        let (mut errs, mut notes) = (Vec::new(), Vec::new());
-        check_controls(&DEAD, &opts, &defaults, &mut errs, &mut notes);
+        let mut errs = Vec::new();
+        check_controls(&DEAD, &opts, &defaults, &mut errs);
         assert_eq!(errs, ["control dead changes nothing at min and max"]);
+    }
+
+    #[test]
+    fn a_control_that_moves_only_a_front_layer_changes_something() {
+        let defaults = FRONT_ONLY.meta.options();
+        let opts = Opts::from_json(defaults.clone());
+        let mut errs = Vec::new();
+        check_controls(&FRONT_ONLY, &opts, &defaults, &mut errs);
+        assert!(errs.is_empty(), "{errs:?}");
     }
 
     #[test]
@@ -792,11 +758,7 @@ mod tests {
     }
 
     #[test]
-    fn looks_without_controls_keep_the_old_rule() {
-        let looks = option_looks(&defaults(), &[]);
-        let of = |k: &str| looks.iter().filter(|(n, _)| n == k).map(|(_, v)| v.clone()).collect::<Vec<_>>();
-        assert_eq!(of("n"), [Json::Num(0.75), Json::Num(3.0)]);
-        assert_eq!(of("f"), [Json::Bool(false)]);
-        assert!(of("m").is_empty());
+    fn options_without_a_control_are_not_varied() {
+        assert!(option_looks(&defaults(), &[]).is_empty());
     }
 }

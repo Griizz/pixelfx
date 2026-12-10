@@ -27,7 +27,6 @@ pub static EFFECT: Effect = Effect {
             "sparks": 20,
             "seed": 5
         }"##,
-        layers: &[Layer::Base, Layer::Front, Layer::Light],
         steps: &[("tooth_len", Step::Num(0.1))],
         controls: &[
             Control { key: "size", label: "Disc radius", group: "Disc", help: "Radius of the disc body in pixels.", kind: ControlKind::Num { min: 4.0, max: 14.0, step: 1.0 } },
@@ -39,7 +38,6 @@ pub static EFFECT: Effect = Effect {
             Control { key: "sparks", label: "Sparks", group: "Sparks", help: "Sparks flung off the tooth tips.", kind: ControlKind::Count { min: 0, max: 40 } },
             Control { key: "palette", label: "Disc colours", group: "Colour", help: "Ramp of the energy, dark to bright.", kind: ControlKind::Palette },
         ],
-        layers_fn: Some(layers),
         ..Meta::DEFAULT
     },
     draw: Some(draw),
@@ -157,11 +155,3 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
     p.glow(js::cos(rot) * rr_, js::sin(rot) * rr_, 5.0, c[6], 0.4);
 }
 
-// the sparks are the only thing on Front
-fn layers(o: &Opts) -> &'static [Layer] {
-    if o.num("sparks") >= 1.0 {
-        &[Layer::Base, Layer::Front, Layer::Light]
-    } else {
-        &[Layer::Base, Layer::Light]
-    }
-}

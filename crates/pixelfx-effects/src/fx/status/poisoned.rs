@@ -39,7 +39,6 @@ pub static EFFECT: Effect = Effect {
             Control { key: "palette", label: "Poison colours", group: "Colour", help: "Green ramp, dark to light.", kind: ControlKind::Palette },
             Control { key: "veins", label: "Vein colour", group: "Colour", help: "Colour of the veins.", kind: ControlKind::Color },
         ],
-        layers: &[Layer::Back, Layer::Base, Layer::Front, Layer::Light],
         ..Meta::DEFAULT
     },
     draw: Some(draw),

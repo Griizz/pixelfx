@@ -27,8 +27,6 @@ pub static EFFECT: Effect = Effect {
             "dusk": 1,
             "seed": 12
         }"##,
-        layers: &[Layer::Back, Layer::Base, Layer::Front, Layer::Light],
-        layers_fn: Some(layers),
         steps: &[("size", Step::Num(0.05)), ("breeze", Step::Num(0.05)), ("dusk", Step::Num(0.05))],
         controls: &[
             Control { key: "far", label: "Far petals", group: "Petals", help: "Small petals drifting down in the distance.", kind: ControlKind::Count { min: 0, max: 250 } },
@@ -251,12 +249,3 @@ fn scatter(q: &mut Clip, s: f64, c: &[u32], n: usize) {
     }
 }
 
-// the ground petals sit on Back, the dusk tint on Front
-fn layers(o: &Opts) -> &'static [Layer] {
-    match (o.num("fallen") > 0.0, o.num("dusk") > 0.0) {
-        (true, true) => &[Layer::Back, Layer::Base, Layer::Front, Layer::Light],
-        (true, false) => &[Layer::Back, Layer::Base, Layer::Light],
-        (false, true) => &[Layer::Base, Layer::Front, Layer::Light],
-        (false, false) => &[Layer::Base, Layer::Light],
-    }
-}

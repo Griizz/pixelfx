@@ -42,7 +42,6 @@ pub static EFFECT: Effect = Effect {
             Control { key: "palette", label: "Speed colours", group: "Colour", help: "Streak and after-image ramp, dark to light.", kind: ControlKind::Palette },
             Control { key: "dust", label: "Dust colour", group: "Colour", help: "Colour of the dust.", kind: ControlKind::Color },
         ],
-        layers: &[Layer::Base, Layer::Front, Layer::Light],
         ..Meta::DEFAULT
     },
     draw: Some(draw),

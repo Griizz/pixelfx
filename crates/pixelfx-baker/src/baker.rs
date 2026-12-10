@@ -654,7 +654,7 @@ impl<U: Uploader> Baker<U> {
             return;
         }
         // every frame is painted: the sheet's layout is known
-        match SheetLayout::pack(&o.boxes, s.plan.layers, self.max_texture_size, self.max_page_bytes) {
+        match SheetLayout::pack(&o.boxes, self.max_texture_size, self.max_page_bytes) {
             Ok(sheet) => {
                 let sheet = Arc::new(sheet);
                 if self.cpu_atlas {
@@ -1069,15 +1069,12 @@ fn paint_sim(shared: &Shared, job: Job<Work>, one: bool) {
     }
 }
 
-/// Paints a frame with `draw`, checks its layers, runs the post-paint hook on its colour layers and collects them
+/// Paints a frame with `draw`, runs the post-paint hook on its colour layers and collects the layers that hold pixels
 /// with their drawn boxes, all inside `catch_unwind`. A layer's box is the box of its pixels with alpha > 0 inside the
 /// painter's drawn box (the painter's box can be loose, and the hook can clear pixels).
 fn paint(shared: &Shared, w: &SetWork, bake: &mut Bake, draw: impl FnOnce(&mut Bake)) -> Result<Vec<LayerPixels>, BakeError> {
     contain(|| {
         draw(bake);
-        if let Some(layer) = bake.unlisted() {
-            return Err(BakeError::UnlistedLayer(layer));
-        }
         let [fw, fh] = w.plan.size;
         let whole = Rect { x: 0, y: 0, w: fw as i32, h: fh as i32 };
         let boxes: Vec<Option<Rect>> = Layer::ALL.iter().map(|&l| bake.frame().drawn_box(l).and_then(|b| intersect(b, whole))).collect();

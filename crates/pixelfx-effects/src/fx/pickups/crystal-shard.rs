@@ -40,7 +40,6 @@ pub static EFFECT: Effect = Effect {
             Control { key: "embers", label: "Break embers", group: "Break", help: "Embers thrown up where the pulse reaches the break.", kind: ControlKind::Count { min: 0, max: 14 } },
             Control { key: "palette", label: "Amber colours", group: "Colour", help: "Amber ramp, dark to light.", kind: ControlKind::Palette },
         ],
-        layers: &[Layer::Back, Layer::Base, Layer::Light],
         ..Meta::DEFAULT
     },
     draw: Some(draw),

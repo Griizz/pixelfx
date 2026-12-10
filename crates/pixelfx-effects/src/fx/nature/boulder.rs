@@ -32,7 +32,6 @@ pub static EFFECT: Effect = Effect {
             "cloud": 6,
             "seed": 11
         }"##,
-        layers: &[Layer::Back, Layer::Base, Layer::Front, Layer::Light],
         controls: &[
             Control { key: "size", label: "Boulder radius", group: "Boulder", help: "Radius of the boulder in pixels.", kind: ControlKind::Num { min: 6.0, max: 18.0, step: 1.0 } },
             Control { key: "throw_speed", label: "Throw speed", group: "Boulder", help: "Sideways speed; faster lands it further away.", kind: ControlKind::Num { min: 120.0, max: 300.0, step: 5.0 } },

@@ -40,7 +40,6 @@ pub static EFFECT: Effect = Effect {
             Control { key: "canister", label: "Canister palette", group: "Colour", help: "Colours of the canister, dark to bright.", kind: ControlKind::Palette },
             Control { key: "sparks", label: "Spark colours", group: "Colour", help: "Colours of the fuse and pop sparks.", kind: ControlKind::Palette },
         ],
-        layers: &[Layer::Base, Layer::Front, Layer::Light],
         ..Meta::DEFAULT
     },
     create: Some(create),

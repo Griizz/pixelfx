@@ -19,7 +19,6 @@ pub static EFFECT: Effect = Effect {
         fps: 30.0,
         bg: "ground",
         options: r##"{ "palette": ["#151a3d", "#212f6b", "#2c58aa", "#3a8bd8", "#62c8f4", "#a6ecff", "#dcfbff", "#ffffff"], "reach": 172, "height": 56, "spacing": 1, "width": 1, "lean": 1, "spray": 1, "break_shards": 1, "seed": 3 }"##,
-        layers: &[Layer::Back, Layer::Base, Layer::Front, Layer::Light],
         controls: &[
             Control { key: "reach", label: "Wave reach", group: "Wave", help: "How far the frost line runs.", kind: ControlKind::Num { min: 40.0, max: 200.0, step: 1.0 } },
             Control { key: "height", label: "Spike height", group: "Spikes", help: "How tall the tallest spikes grow.", kind: ControlKind::Num { min: 20.0, max: 84.0, step: 1.0 } },

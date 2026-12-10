@@ -28,7 +28,6 @@ pub static EFFECT: Effect = Effect {
             Control { key: "spike_palette", label: "Stone colours", group: "Colour", help: "Ramp for the spike and heaved floor.", kind: ControlKind::Palette },
             Control { key: "spike_glow", label: "Glow colours", group: "Colour", help: "Ramp for the glow in the cracks.", kind: ControlKind::Palette },
         ],
-        layers: &[Layer::Back, Layer::Base, Layer::Front, Layer::Light],
         ..Meta::DEFAULT
     },
     create: Some(create),

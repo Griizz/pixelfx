@@ -38,7 +38,6 @@ pub static EFFECT: Effect = Effect {
             Control { key: "flesh", label: "Flesh palette", group: "Colour", help: "Eyelid and nerve colours, dark to bright.", kind: ControlKind::Palette },
             Control { key: "iris", label: "Iris palette", group: "Colour", help: "Iris and glow colours, dark to bright.", kind: ControlKind::Palette },
         ],
-        layers: &[Layer::Back, Layer::Base, Layer::Light],
         ..Meta::DEFAULT
     },
     draw: Some(draw),

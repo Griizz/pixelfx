@@ -27,7 +27,6 @@ pub static EFFECT: Effect = Effect {
             Control { key: "slam_palette", label: "Impact colours", group: "Colour", help: "Ramp for the cracks and shock waves, dark to white.", kind: ControlKind::Palette },
             Control { key: "slam_stone", label: "Debris colour", group: "Colour", help: "Base colour of the dust and rubble.", kind: ControlKind::Color },
         ],
-        layers: &[Layer::Back, Layer::Base, Layer::Front, Layer::Light],
         ..Meta::DEFAULT
     },
     create: Some(create),

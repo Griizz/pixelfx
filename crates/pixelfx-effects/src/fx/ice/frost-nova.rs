@@ -15,7 +15,6 @@ pub static EFFECT: Effect = Effect {
         bg: "ground",
         actor: 2,
         options: r##"{ "palette": ["#151a3d", "#212f6b", "#2c58aa", "#3a8bd8", "#62c8f4", "#a6ecff", "#dcfbff", "#ffffff"], "reach": 104, "density": 1, "crystal_height": 1, "wave": 10, "flake_size": 5.5, "shards": 22, "flurry": 14, "seed": 4 }"##,
-        layers: &[Layer::Back, Layer::Base, Layer::Front, Layer::Light],
         controls: &[
             Control { key: "reach", label: "Nova reach", group: "Nova", help: "How far the frost wave spreads.", kind: ControlKind::Num { min: 50.0, max: 130.0, step: 1.0 } },
             Control { key: "wave", label: "Wave thickness", group: "Nova", help: "Thickness of the freezing wave as it passes.", kind: ControlKind::Num { min: 4.0, max: 16.0, step: 0.5 } },

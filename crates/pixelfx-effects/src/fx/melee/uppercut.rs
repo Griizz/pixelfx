@@ -45,7 +45,6 @@ pub static EFFECT: Effect = Effect {
             Control { key: "outline", label: "Star outline", group: "Colour", help: "Colour of the star's bold outline.", kind: ControlKind::Color },
             Control { key: "sparks", label: "Spark colours", group: "Colour", help: "Colours of the flung sparks.", kind: ControlKind::Palette },
         ],
-        layers: &[Layer::Base, Layer::Front, Layer::Light],
         ..Meta::DEFAULT
     },
     create: Some(create),

@@ -25,7 +25,6 @@ pub static EFFECT: Effect = Effect {
             Control { key: "smite_palette", label: "Light colours", group: "Colour", help: "Ramp for the bolt and glint, dark to white.", kind: ControlKind::Palette },
             Control { key: "smite_stone", label: "Debris colour", group: "Colour", help: "Base colour of the dust the bolt throws up.", kind: ControlKind::Color },
         ],
-        layers: &[Layer::Back, Layer::Base, Layer::Front, Layer::Light],
         ..Meta::DEFAULT
     },
     create: Some(create),

@@ -37,7 +37,6 @@ pub static EFFECT: Effect = Effect {
             Control { key: "impact_height", label: "Impact height", group: "Impact", help: "How high above the floor the arrow lands, in pixels.", kind: ControlKind::Num { min: 14.0, max: 46.0, step: 1.0 } },
             Control { key: "spark", label: "Impact colours", group: "Impact", help: "Ramp for the hit spark.", kind: ControlKind::Palette },
         ],
-        layers: &[Layer::Base, Layer::Front, Layer::Light],
         ..Meta::DEFAULT
     },
     create: Some(create),

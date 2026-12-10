@@ -30,7 +30,6 @@ pub static EFFECT: Effect = Effect {
             "glow": 1,
             "seed": 3
         }"##,
-        layers: &[Layer::Base, Layer::Front, Layer::Light],
         steps: &[("flash_size", Step::Num(0.05)), ("smoke_size", Step::Num(0.1)), ("glow", Step::Num(0.1))],
         controls: &[
             Control { key: "height", label: "Muzzle height", group: "Gun", help: "How high the muzzle sits above the floor.", kind: ControlKind::Num { min: 10.0, max: 55.0, step: 1.0 } },

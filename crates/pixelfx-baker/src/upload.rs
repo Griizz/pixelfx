@@ -112,21 +112,17 @@ pub struct SheetLayout {
 }
 
 impl SheetLayout {
-    /// Packs `boxes` (per frame, indexed by `Layer as usize`, frame coordinates) for each of `layers`.
+    /// Packs `boxes` (per frame, indexed by `Layer as usize`, frame coordinates).
     ///
-    /// Each layer gets pages of its own, in `layers` order. Its boxes go tallest first into shelves of pages at most
-    /// `PAGE_WIDTH` wide (and `max_texture_size` on a side) and `max_page_bytes` in size; a box larger than that gets a
-    /// page sized to it. A box larger than `max_texture_size` on either side is `TooLarge`.
-    pub fn pack(
-        boxes: &[[Option<Rect>; 4]],
-        layers: &[Layer],
-        max_texture_size: u32,
-        max_page_bytes: usize,
-    ) -> Result<SheetLayout, UploadError> {
+    /// Each layer in `Layer::ALL` order gets pages of its own; a layer no frame draws on gets none. Its boxes go
+    /// tallest first into shelves of pages at most `PAGE_WIDTH` wide (and `max_texture_size` on a side) and
+    /// `max_page_bytes` in size; a box larger than that gets a page sized to it. A box larger than `max_texture_size`
+    /// on either side is `TooLarge`.
+    pub fn pack(boxes: &[[Option<Rect>; 4]], max_texture_size: u32, max_page_bytes: usize) -> Result<SheetLayout, UploadError> {
         let width = PAGE_WIDTH.min(max_texture_size);
         let max_h = max_texture_size.min((max_page_bytes / (width as usize * 4)).min(u32::MAX as usize) as u32);
         let mut sheet = SheetLayout { pages: Vec::new(), cells: vec![[None; 4]; boxes.len()] };
-        for &layer in layers {
+        for layer in Layer::ALL {
             let l = layer as usize;
             let mut items: Vec<(usize, Rect)> =
                 boxes.iter().enumerate().filter_map(|(i, b)| b[l].filter(|r| r.w > 0 && r.h > 0).map(|r| (i, r))).collect();
@@ -211,13 +207,15 @@ pub trait Uploader {
     fn max_texture_size(&self) -> u32;
     /// The largest finished-sheet texture one call may create.
     fn max_page_bytes(&self) -> usize;
-    /// The bytes `create` would charge the byte budget for `plan`: the pixel bytes of the textures it creates (a
-    /// canvas per layer and its scratch on the RenderingDevice route); 0 when it creates none.
+    /// The bytes `create` would charge the byte budget for `plan`: what a bake that draws on every layer needs of
+    /// textures created while it is open (a canvas per layer and its scratch on the RenderingDevice route, though only
+    /// layers a frame draws on get a texture); 0 when it creates none.
     fn create_bytes(&self, plan: &Plan) -> usize;
-    /// A bake of `set` begins; `plan` gives its canvas size, frame count and layers. The baker admits it as the
-    /// bake's first op under the byte budget, charged `create_bytes(plan)`.
+    /// A bake of `set` begins; `plan` gives its canvas size and frame count. The baker admits it as the bake's first
+    /// op under the byte budget, charged `create_bytes(plan)`.
     fn create(&mut self, set: SetId, plan: &Plan) -> Result<(), UploadError>;
-    /// Sheet frame `index` of `set`, one entry per layer the look draws on, each with its drawn box.
+    /// Sheet frame `index` of `set`, one entry per layer that holds pixels in the frame (none for a blank frame), each
+    /// with its drawn box. An uploader makes a layer's textures when a frame first has an entry for it.
     fn frame(&mut self, set: SetId, index: usize, layers: Vec<LayerPixels>);
     /// Every frame of `set` was sent; `sheet` is its packed layout, from the drawn boxes the frames carried and
     /// `max_texture_size()`/`max_page_bytes()`. `pages` is `Some` iff `needs_cpu_atlas()`: the RGBA8 bytes of each of

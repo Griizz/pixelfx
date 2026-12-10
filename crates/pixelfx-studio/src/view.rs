@@ -19,7 +19,7 @@ pub fn backdrops() -> Vec<&'static str> {
     BACKDROPS.iter().copied().chain(std::iter::once("none")).collect()
 }
 
-/// The planes the view can show for an effect with `layers`: the composite, then each layer it lists in draw order.
+/// The planes the view can show for an effect that drew on `layers`: the composite, then each of them in draw order.
 pub fn planes_for(layers: &[String]) -> Vec<Plane> {
     std::iter::once(Plane::Composite).chain(Plane::ALL.into_iter().filter(|p| *p != Plane::Composite && layers.iter().any(|l| l == p.name()))).collect()
 }

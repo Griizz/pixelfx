@@ -30,8 +30,6 @@ pub static EFFECT: Effect = Effect {
             "haze": 1,
             "seed": 2
         }"##,
-        layers: &[Layer::Base, Layer::Front, Layer::Light],
-        layers_fn: Some(layers),
         steps: &[("wander", Step::Num(0.05)), ("glow", Step::Num(0.05)), ("haze", Step::Num(0.05))],
         controls: &[
             Control { key: "far", label: "Far fireflies", group: "Fireflies", help: "Tiny distant fireflies.", kind: ControlKind::Count { min: 0, max: 40 } },
@@ -263,12 +261,3 @@ fn grass(q: &mut Clip, t: f64, s: f64, g: &[u32], c: &[u32], flies: &[Fly], fron
     }
 }
 
-// the glow draws on Light, the night haze on Front
-fn layers(o: &Opts) -> &'static [Layer] {
-    match (o.num("glow") > 0.0, o.num("haze") > 0.0) {
-        (true, true) => &[Layer::Base, Layer::Front, Layer::Light],
-        (true, false) => &[Layer::Base, Layer::Light],
-        (false, true) => &[Layer::Base, Layer::Front],
-        (false, false) => &[Layer::Base],
-    }
-}

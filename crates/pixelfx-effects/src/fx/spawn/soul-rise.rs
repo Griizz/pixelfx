@@ -37,7 +37,6 @@ pub static EFFECT: Effect = Effect {
             Control { key: "reach", label: "Ring size", group: "Ring", help: "How wide the release ring grows, in pixels.", kind: ControlKind::Num { min: 10.0, max: 40.0, step: 1.0 } },
             Control { key: "palette", label: "Soul colours", group: "Colour", help: "Soul ramp, dark to light.", kind: ControlKind::Palette },
         ],
-        layers: &[Layer::Back, Layer::Base, Layer::Light],
         ..Meta::DEFAULT
     },
     create: Some(create),

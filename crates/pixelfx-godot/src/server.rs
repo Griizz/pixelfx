@@ -295,13 +295,11 @@ fn switch_now(state: Option<&State>, frame0_drawable: bool) -> bool {
     frame0_drawable || matches!(state, None | Some(State::Failed(_)))
 }
 
-/// Whether a spawn on `key` would draw its frame 0 now: the frame is resident on the first layer of the plan (a set
-/// with a layer the device refused is reported failed instead; a frame that draws nothing there counts as resident).
-fn frame0_drawable<U: Uploader>(baker: &Baker<U>, key: &CacheKey) -> bool {
-    match baker.plan(key).and_then(|p| p.layers.first()) {
-        Some(&layer) => baker.region(key, 0, layer).is_some(),
-        None => baker.frame_ready(key, 0),
-    }
+/// Whether sheet frame `index` of `key` is drawable on every layer: each layer has a resident region, which is empty
+/// where the frame draws nothing (a set with a texture the device refused is reported failed instead). A frame that
+/// draws on no layer is drawable once it was sent.
+fn drawable<U: Uploader>(baker: &Baker<U>, key: &CacheKey, index: usize) -> bool {
+    Layer::ALL.iter().all(|&layer| baker.region(key, index, layer).is_some())
 }
 
 /// Values by `(index, generation)`: removing a value bumps its slot's generation, so ids of removed values stay
@@ -507,7 +505,6 @@ struct KeyRec {
     origin: [i32; 2],
     /// `plan.size[0]`: a strip's tiling period.
     frame_w: u32,
-    layers: &'static [Layer],
 }
 
 /// The keys of live plays, interned so a tick looks each up in the baker once, not once per play.
@@ -532,7 +529,6 @@ impl Keys {
             timing: plan.map(|p| Timing { frames: p.frames, fps: p.fps, looping: p.looping }),
             origin: plan.map_or([0, 0], |p| p.origin),
             frame_w: plan.map_or(0, |p| p.size[0]),
-            layers: plan.map_or(&[], |p| p.layers),
         };
         let k = match self.free.pop() {
             Some(k) => {
@@ -703,7 +699,7 @@ impl<U: Uploader> Core<U> {
     /// Moves `a` to its pending look once [`switch_now`] allows; whether no pending look is left.
     fn switch(a: &mut Attachment, baker: &mut Baker<U>, variants: &mut Variants) -> bool {
         let Some(new) = &a.pending else { return true };
-        if !switch_now(baker.entry(new).map(|e| &e.state), frame0_drawable(baker, new)) {
+        if !switch_now(baker.entry(new).map(|e| &e.state), drawable(baker, new, 0)) {
             return false;
         }
         let new = a.pending.take().expect("a pending look");
@@ -795,7 +791,7 @@ impl<U: Uploader> Core<U> {
             let mut skipped = 0;
             let show = match view {
                 Some(v) => {
-                    let ready = |i| rec.layers.first().is_none_or(|&l| uploader.region(v.set, i, l).is_some());
+                    let ready = |i| Layer::ALL.iter().all(|&l| uploader.region(v.set, i, l).is_some());
                     play.clock.show(&timing, ready, Some(&mut skipped))
                 }
                 None => play.clock.show(&timing, |_| false, None),
@@ -809,7 +805,7 @@ impl<U: Uploader> Core<U> {
             match (show, view) {
                 (Show::Ended, _) => self.ended.push(id),
                 (Show::Frame(i), Some(v)) => {
-                    for &layer in rec.layers {
+                    for layer in Layer::ALL {
                         if let Some(r) = uploader.region(v.set, i, layer).filter(|r| !r.is_empty()) {
                             let source = Source { frame_w: rec.frame_w, offset: r.at, origin: rec.origin };
                             draw(play.set, layer, r.texture, r.rect, source, &play.placement, v.set);
@@ -1238,6 +1234,28 @@ mod tests {
         assert!(c.keys.ids.is_empty());
         assert_eq!(c.place(p, at(0.0, 0.0)), Ok(()), "a stale play is ignored");
         c.stop(p);
+        assert_eq!(c.stats().skipped_frames, 0);
+    }
+
+    /// Frames 1 and 2 draw on Front only; frames 0 and 3 draw on no layer.
+    fn blink(p: &mut Painter<'_>, t: f64, _o: &Opts) {
+        if (0.03..0.08).contains(&t) {
+            p.on(Layer::Front);
+            p.px(0.0, 0.0, RED);
+        }
+    }
+    static BLINK: Effect = Effect { meta: Meta { name: "test-blink", ..DOT_META }, draw: Some(blink), ..Effect::EMPTY };
+
+    #[test]
+    fn a_frame_drawing_on_no_layer_is_ready_once_sent_and_each_frame_draws_only_the_layers_it_has() {
+        let mut c = core();
+        let h = c.attach(&BLINK, &opts("{}"), None, SET).unwrap();
+        bake_all(&mut c);
+        let key = attachment(&c, h).current.clone();
+        assert!(drawable(&c.baker, &key, 0), "empty on every layer");
+        c.spawn(h, at(0.0, 0.0)).unwrap();
+        let layers: Vec<Vec<Layer>> = (0..4).map(|_| tick(&mut c, DT).iter().map(|d| d.1).collect()).collect();
+        assert_eq!(layers, [vec![], vec![Layer::Front], vec![Layer::Front], vec![]]);
         assert_eq!(c.stats().skipped_frames, 0);
     }
 

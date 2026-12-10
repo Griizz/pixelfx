@@ -37,7 +37,6 @@ pub static EFFECT: Effect = Effect {
             "emitters": 10,
             "seed": 5
         }"##,
-        layers: &[Layer::Back, Layer::Base, Layer::Front, Layer::Light],
         steps: &[("plates", Step::Num(0.1)), ("glints", Step::Num(0.05))],
         controls: &[
             Control { key: "radius", label: "Dome radius", group: "Dome", help: "How wide the dome stands.", kind: ControlKind::Num { min: 30.0, max: 64.0, step: 1.0 } },

@@ -28,7 +28,6 @@ pub static EFFECT: Effect = Effect {
             "mist": 1,
             "seed": 5
         }"##,
-        layers: &[Layer::Back, Layer::Base, Layer::Front, Layer::Light],
         steps: &[("slant", Step::Num(0.02)), ("rolls", Step::Num(0.05)), ("flash", Step::Num(0.05)), ("mist", Step::Num(0.05))],
         controls: &[
             Control { key: "far", label: "Far rain", group: "Rain", help: "Thin dim drops behind the bolt.", kind: ControlKind::Count { min: 0, max: 800 } },

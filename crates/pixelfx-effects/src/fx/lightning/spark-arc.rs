@@ -18,7 +18,6 @@ pub static EFFECT: Effect = Effect {
         bg: "ground",
         // palette: VOLT, sparks: PLASMA
         options: r##"{ "palette": ["#120a33", "#2a1b78", "#4630c0", "#5a62f0", "#58a6ff", "#9ed8ff", "#e4f6ff", "#ffffff"], "sparks": ["#ffffff", "#c8f8ff", "#7ff3ff", "#1ab8e6"], "climb": 1.42, "bow": 1, "glow": 1, "node": 1.8, "base_sparks": 12, "top_sparks": 14, "puffs": 3, "seed": 2 }"##,
-        layers: &[Layer::Base, Layer::Front, Layer::Light],
         controls: &[
             Control { key: "climb", label: "Climb time", group: "Arc", help: "Seconds the arc takes to climb to the top of the rods.", kind: ControlKind::Num { min: 0.8, max: 1.7, step: 0.02 } },
             Control { key: "bow", label: "Arc bow", group: "Arc", help: "How far the arc bows as it stretches.", kind: ControlKind::Num { min: 0.0, max: 2.0, step: 0.1 } },

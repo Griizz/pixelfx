@@ -33,7 +33,6 @@ pub static EFFECT: Effect = Effect {
             "motes": 4,
             "seed": 8
         }"##,
-        layers: &[Layer::Back, Layer::Base, Layer::Front, Layer::Light],
         steps: &[("height", Step::Num(0.05)), ("width", Step::Num(0.05)), ("pace", Step::Num(0.005)), ("debris", Step::Num(0.1)), ("dust", Step::Num(0.1))],
         controls: &[
             Control { key: "count", label: "Thorns", group: "Thorns", help: "How many thorns punch up along the seam.", kind: ControlKind::Count { min: 2, max: 10 } },
@@ -48,7 +47,6 @@ pub static EFFECT: Effect = Effect {
             Control { key: "glow", label: "Glow colours", group: "Colour", help: "Ramp of the green light.", kind: ControlKind::Palette },
             Control { key: "soil", label: "Soil colours", group: "Colour", help: "Ramp of the thrown-up dirt.", kind: ControlKind::Palette },
         ],
-        layers_fn: Some(layers),
         ..Meta::DEFAULT
     },
     create: Some(create),
@@ -410,11 +408,3 @@ impl Sim for Thorns {
     }
 }
 
-// front is drawn on only by the dust
-fn layers(o: &Opts) -> &'static [Layer] {
-    if o.num("dust") > 0.0 {
-        &[Layer::Back, Layer::Base, Layer::Front, Layer::Light]
-    } else {
-        &[Layer::Back, Layer::Base, Layer::Light]
-    }
-}

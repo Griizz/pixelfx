@@ -31,7 +31,6 @@ pub static EFFECT: Effect = Effect {
             "sparks": 30,
             "seed": 5
         }"##,
-        layers: &[Layer::Base, Layer::Front, Layer::Light],
         steps: &[("smoke_density", Step::Num(0.1))],
         controls: &[
             Control { key: "speed", label: "Speed", group: "Rocket", help: "Flight speed; smoke and sparks are left further behind when it is fast.", kind: ControlKind::Num { min: 40.0, max: 300.0, step: 10.0 } },

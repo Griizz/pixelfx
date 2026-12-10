@@ -33,7 +33,6 @@ pub static EFFECT: Effect = Effect {
             Control { key: "film", label: "Cold film", group: "Body", help: "How strongly a cold film of time covers the body.", kind: ControlKind::Num { min: 0.0, max: 0.3, step: 0.02 } },
             Control { key: "palette", label: "Time colours", group: "Colour", help: "Teal ramp, dark to light.", kind: ControlKind::Palette },
         ],
-        layers: &[Layer::Back, Layer::Base, Layer::Light],
         ..Meta::DEFAULT
     },
     draw: Some(draw),

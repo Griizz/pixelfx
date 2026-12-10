@@ -29,7 +29,6 @@ pub static EFFECT: Effect = Effect {
             "tint": 1,
             "seed": 4
         }"##,
-        layers: &[Layer::Back, Layer::Base, Layer::Light],
         steps: &[("small", Step::Num(0.05)), ("size", Step::Num(0.05)), ("speed", Step::Num(0.05)), ("shafts", Step::Num(0.1)), ("tint", Step::Num(0.05))],
         controls: &[
             Control { key: "bubbles", label: "Bubbles", group: "Bubbles", help: "How many bubbles stream up from the vent.", kind: ControlKind::Count { min: 4, max: 100 } },

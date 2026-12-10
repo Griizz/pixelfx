@@ -19,7 +19,6 @@ pub static EFFECT: Effect = Effect {
         fps: 30.0,
         bg: "ground",
         options: r##"{ "palette": ["#151a3d", "#212f6b", "#2c58aa", "#3a8bd8", "#62c8f4", "#a6ecff", "#dcfbff", "#ffffff"], "height": 34, "size": 8, "bob": 2.5, "turns": 1, "motes": 16, "orbit": 1, "glow": 0.26, "seed": 21 }"##,
-        layers: &[Layer::Back, Layer::Base, Layer::Light],
         controls: &[
             Control { key: "height", label: "Float height", group: "Crystal", help: "How high the crystal floats above the ground.", kind: ControlKind::Num { min: 20.0, max: 60.0, step: 1.0 } },
             Control { key: "size", label: "Crystal size", group: "Crystal", help: "Size of the crystal.", kind: ControlKind::Num { min: 5.0, max: 12.0, step: 0.5 } },

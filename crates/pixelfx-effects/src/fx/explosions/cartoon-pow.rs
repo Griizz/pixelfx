@@ -27,7 +27,6 @@ pub static EFFECT: Effect = Effect {
             Control { key: "stars", label: "Scatter stars", group: "Sparks", help: "Little stars it snaps away into.", kind: ControlKind::Count { min: 0, max: 40 } },
             Control { key: "palette", label: "Colours", group: "Colour", help: "Ink, red, orange, yellow and white, dark to bright.", kind: ControlKind::Palette },
         ],
-        layers: &[Layer::Base, Layer::Front, Layer::Light],
         ..Meta::DEFAULT
     },
     create: Some(create),

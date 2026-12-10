@@ -19,7 +19,6 @@ pub static EFFECT: Effect = Effect {
         fps: 30.0,
         bg: "ground",
         options: r##"{ "palette": ["#151a3d", "#212f6b", "#2c58aa", "#3a8bd8", "#62c8f4", "#a6ecff", "#dcfbff", "#ffffff"], "chunk_size": 1, "force": 1, "shards": 46, "dust": 9, "flurry": 16, "glints": 7, "hit_sparks": 12, "cracks": 4, "long_cracks": 6, "bubbles": 5, "seed": 6 }"##,
-        layers: &[Layer::Back, Layer::Base, Layer::Front, Layer::Light],
         controls: &[
             Control { key: "chunk_size", label: "Chunk size", group: "Block", help: "How big the large chunks are when the block bursts (bigger means fewer).", kind: ControlKind::Num { min: 0.4, max: 2.0, step: 0.05 } },
             Control { key: "force", label: "Burst force", group: "Block", help: "How hard the chunks and shards are flung.", kind: ControlKind::Num { min: 0.5, max: 1.2, step: 0.05 } },

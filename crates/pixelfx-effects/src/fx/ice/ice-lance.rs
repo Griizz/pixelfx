@@ -19,7 +19,6 @@ pub static EFFECT: Effect = Effect {
         fps: 30.0,
         bg: "dark",
         options: r##"{ "palette": ["#151a3d", "#212f6b", "#2c58aa", "#3a8bd8", "#62c8f4", "#a6ecff", "#dcfbff", "#ffffff"], "length": 40, "wake_width": 4.5, "puffs": 14, "flecks": 9, "streaks": 12, "rings": 3, "pulses": 2, "seed": 13 }"##,
-        layers: &[Layer::Base, Layer::Front, Layer::Light],
         controls: &[
             Control { key: "length", label: "Lance length", group: "Lance", help: "Length of the ice spear.", kind: ControlKind::Num { min: 20.0, max: 46.0, step: 1.0 } },
             Control { key: "pulses", label: "Light pulses", group: "Lance", help: "Pulses of light running through the core each loop.", kind: ControlKind::Count { min: 1, max: 4 } },

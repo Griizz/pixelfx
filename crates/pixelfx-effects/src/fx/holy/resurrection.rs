@@ -19,7 +19,6 @@ pub static EFFECT: Effect = Effect {
         actor: 2,
         // palette: GOLD, ash: ASH
         options: r##"{ "palette": ["#3b1d2a", "#7a3a2c", "#c4652e", "#f0a040", "#ffd25e", "#fff0a0", "#fffbe0", "#ffffff"], "ash": ["#16131c", "#26222f", "#3a3546", "#524c5e", "#6e6878", "#8c8796"], "rays": 6, "beam": 1, "motes": 34, "streaks": 0.16, "pour_sparks": 10, "revive_stars": 18, "halo": 9.5, "feather_size": 1, "shed": 1, "down_motes": 7, "seed": 5 }"##,
-        layers: &[Layer::Back, Layer::Base, Layer::Front, Layer::Light],
         controls: &[
             Control { key: "rays", label: "Light rays", group: "Light", help: "Rays of light inside the shaft.", kind: ControlKind::Count { min: 2, max: 10 } },
             Control { key: "beam", label: "Shaft width", group: "Light", help: "How wide the shaft of light pouring down is.", kind: ControlKind::Num { min: 0.5, max: 1.6, step: 0.05 } },

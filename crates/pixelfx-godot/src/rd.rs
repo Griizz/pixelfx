@@ -8,11 +8,11 @@
 //! took up to 5.5 ms each under `--render-thread separate`, because fetching its RID synchronises with the render
 //! thread.
 //!
-//! A set streams into a canvas: one texture per layer holding every frame uncropped, filled through a scratch texture
-//! of one frame (`texture_update` into the scratch, `texture_copy` into the frame's cell), so no upload is larger than
-//! a frame; a layer a frame draws nothing on is not uploaded. Once complete, each page of the packed sheet is a new
-//! texture filled by GPU copies of the frames' drawn boxes from the canvas; when every page is bound the canvas is
-//! freed.
+//! A set streams into a canvas: one texture per layer holding every frame uncropped, made when the first frame
+//! draws on that layer, filled through a scratch texture of one frame (`texture_update` into the scratch,
+//! `texture_copy` into the frame's cell), so no upload is larger than a frame; a layer a frame draws nothing on is
+//! not uploaded. Once complete, each page of the packed sheet is a new texture filled by GPU copies of the frames'
+//! drawn boxes from the canvas; when every page is bound the canvas is freed.
 
 use std::collections::HashMap;
 use std::fmt;
@@ -274,7 +274,8 @@ impl Texture {
 /// The textures of one layer set, indexed by `Layer as usize`.
 type Layers = [Option<Texture>; 4];
 
-/// The uncropped streaming textures of a set and the scratch its frames pass through.
+/// The uncropped streaming textures of a set, one per layer a frame has drawn on so far, and the scratch its frames
+/// pass through.
 struct Canvas {
     grid: PageLayout,
     textures: Layers,
@@ -372,30 +373,26 @@ impl Uploader for RdUploader {
         MAX_PAGE_BYTES
     }
 
-    /// The canvas, one texture per layer of the plan, and the scratch: `create`'s textures.
+    /// The canvas, one texture per layer (the layers a bake draws on are known only from its frames, so all four are
+    /// reserved while it is open), and the scratch.
     fn create_bytes(&self, plan: &Plan) -> usize {
         let px = |[w, h]: [u32; 2]| w as usize * h as usize * 4;
         match canvas_grid(plan.frames, plan.size, self.max_texture_size) {
-            Ok(Some(grid)) => px(grid.size(plan.size)) * plan.layers.len() + px(plan.size),
+            Ok(Some(grid)) => px(grid.size(plan.size)) * Layer::ALL.len() + px(plan.size),
             Ok(None) | Err(_) => 0,
         }
     }
 
-    /// Queues the canvas (one texture per layer of the plan, every frame uncropped) and the scratch. The canvas is not
-    /// cleared: `frame` writes a cell whole before `region` returns it or `page` copies from it, and no other cell is
-    /// ever read.
+    /// Queues the scratch; the canvas's layer textures come with the frames that first draw on them (`frame`). The
+    /// canvas is not cleared: `frame` writes a cell whole before `region` returns it or `page` copies from it, and no
+    /// other cell is ever read.
     fn create(&mut self, set: SetId, plan: &Plan) -> Result<(), UploadError> {
         let canvas = match canvas_grid(plan.frames, plan.size, self.max_texture_size)? {
             None => None,
             Some(grid) => {
-                let [w, h] = grid.size(plan.size);
-                let mut textures: Layers = Default::default();
-                for &layer in plan.layers {
-                    textures[layer as usize] = Some(Texture::new(&mut self.ops, [w, h], Usage::Canvas));
-                }
                 let scratch = Slot::default();
                 self.ops.push(Op::Create { slot: scratch.clone(), drawable: None, w: plan.size[0], h: plan.size[1], usage: Usage::Scratch });
-                Some(Canvas { grid, textures, scratch: Some(scratch) })
+                Some(Canvas { grid, textures: Default::default(), scratch: Some(scratch) })
             }
         };
         let s = Set { size: plan.size, canvas, sent: vec![None; plan.frames], sheet: None, pages: Vec::new(), refused: false };
@@ -406,26 +403,34 @@ impl Uploader for RdUploader {
         Ok(())
     }
 
-    /// Per layer with a drawn box: the frame into the scratch, then the scratch into the frame's canvas cell. `layers`
-    /// goes to `free_later` whole, the `Vec` too: a worker allocated it, and a chunk of a worker's malloc arena freed
-    /// here would come back from this thread's cache for its own small allocations, which then wait on that arena's
-    /// lock while the worker trims the arena.
+    /// Per layer with a drawn box: the frame into the scratch, then the scratch into the frame's canvas cell; the
+    /// first frame to draw on a layer queues that layer's canvas texture before its copy. `layers` goes to
+    /// `free_later` whole, the `Vec` too: a worker allocated it, and a chunk of a worker's malloc arena freed here
+    /// would come back from this thread's cache for its own small allocations, which then wait on that arena's lock
+    /// while the worker trims the arena.
     fn frame(&mut self, set: SetId, index: usize, layers: Vec<LayerPixels>) {
         let Some(s) = self.sets.get_mut(&set).filter(|s| !s.refused) else { return free_later(layers) };
-        let Some((canvas, scratch)) = s.canvas.as_ref().and_then(|c| Some((c, c.scratch.as_ref()?))) else {
-            return free_later(layers);
-        };
+        let Some(canvas) = s.canvas.as_mut() else { return free_later(layers) };
+        let Some(scratch) = canvas.scratch.clone() else { return free_later(layers) };
         let cell = cell_rect(index, canvas.grid.cols, s.size);
+        let canvas_size = canvas.grid.size(s.size);
         let mut boxes = [None; 4];
+        let mut created = false;
         for pixels in &layers {
-            let (Some(texture), Some(drawn)) = (&canvas.textures[pixels.layer as usize], pixels.drawn) else { continue };
+            let Some(drawn) = pixels.drawn else { continue };
             boxes[pixels.layer as usize] = Some(drawn);
+            let ops = &mut self.ops;
+            created |= canvas.textures[pixels.layer as usize].is_none();
+            let texture = canvas.textures[pixels.layer as usize].get_or_insert_with(|| Texture::new(ops, canvas_size, Usage::Canvas));
             let rect = Rect { x: 0, y: 0, w: pixels.w as i32, h: pixels.h as i32 };
             self.ops.push(Op::Update { slot: scratch.clone(), bytes: Arc::clone(&pixels.bytes) });
             self.ops.push(Op::Copy { src: scratch.clone(), dst: texture.slot.clone(), rect, to: [cell.x, cell.y] });
         }
         free_later(layers);
         s.sent[index] = Some(boxes);
+        if created {
+            self.mark_binding(set);
+        }
     }
 
     /// Keeps the packed layout and frees the scratch (a `Free`, charged 0); queues no texture work.
@@ -460,9 +465,9 @@ impl Uploader for RdUploader {
         Ok(())
     }
 
-    /// The sheet cell once its page is bound; before that the drawn box in the frame's canvas cell, once the canvas is
-    /// bound and the frame was sent. Empty for a layer the frame draws nothing on; nothing for a set with a refused
-    /// texture.
+    /// The sheet cell once its page is bound; before that the drawn box in the frame's canvas cell, once the frame was
+    /// sent and the layer's canvas texture is bound. Empty for a layer the frame draws nothing on; nothing for a set
+    /// with a refused texture.
     fn region(&self, set: SetId, index: usize, layer: Layer) -> Option<Region> {
         let s = self.sets.get(&set).filter(|s| !s.refused)?;
         if let Some(sheet) = &s.sheet {
@@ -472,13 +477,10 @@ impl Uploader for RdUploader {
                 return Some(Region { texture: page.reference(), rect, at: [c.rect.x, c.rect.y] });
             }
         }
-        let boxes = s.sent.get(index)?.as_ref()?;
+        let Some(b) = s.sent.get(index)?.as_ref()?[layer as usize] else { return Some(Region::EMPTY) };
         let canvas = s.canvas.as_ref()?;
         let texture = canvas.textures[layer as usize].as_ref().filter(|t| t.bound)?;
-        Some(match boxes[layer as usize] {
-            Some(b) => Region { texture: texture.reference(), rect: cropped(cell_rect(index, canvas.grid.cols, s.size), b), at: [b.x, b.y] },
-            None => Region::EMPTY,
-        })
+        Some(Region { texture: texture.reference(), rect: cropped(cell_rect(index, canvas.grid.cols, s.size), b), at: [b.x, b.y] })
     }
 
     fn free(&mut self, set: SetId) {

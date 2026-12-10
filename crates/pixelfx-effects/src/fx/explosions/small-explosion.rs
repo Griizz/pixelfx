@@ -21,7 +21,6 @@ pub static EFFECT: Effect = Effect {
         fps: 30.0,
         bg: "ground",
         options: r##"{ "palette": ["#4a1712", "#c9281f", "#f2561d", "#ff8a2a", "#ffc23d", "#ffe26b", "#fff3a6", "#ffffff"], "stone": "#4a3f69", "size": 1, "fire": 1, "smoke": 1, "sparks": 1, "embers": 1, "brands": 1, "rocks": 1, "seed": 7 }"##,
-        layers: &[Layer::Back, Layer::Base, Layer::Front, Layer::Light],
         geometry: Some(geometry),
         steps: &[("size", Step::Num(0.1))],
         controls: &[

@@ -15,7 +15,6 @@ pub static EFFECT: Effect = Effect {
         bg: "ground",
         // palette: GREEN
         options: r##"{ "palette": ["#0e2a24", "#14472f", "#1d6e3a", "#2f9a45", "#5cc654", "#a0e46c", "#dcffb4", "#ffffff"], "reach": 104, "roll": 1, "ring_width": 7, "ring_lights": 14, "floor_glow": 0.32, "plus": 26, "plus_size": 1, "rise": 1, "burst_stars": 16, "seed": 6 }"##,
-        layers: &[Layer::Back, Layer::Base, Layer::Light],
         controls: &[
             Control { key: "reach", label: "Ring reach", group: "Ring", help: "How far the ring rolls out.", kind: ControlKind::Num { min: 40.0, max: 120.0, step: 1.0 } },
             Control { key: "roll", label: "Roll time", group: "Ring", help: "Seconds the ring takes to roll out.", kind: ControlKind::Num { min: 0.6, max: 1.2, step: 0.05 } },

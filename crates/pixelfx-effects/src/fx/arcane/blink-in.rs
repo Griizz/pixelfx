@@ -24,8 +24,6 @@ pub static EFFECT: Effect = Effect {
         actor: 2,
         // palette: PAL.arcane
         options: r##"{ "palette": ["#140a26", "#2b1252", "#481c88", "#6b2cc0", "#9a48ec", "#c684ff", "#ecc8ff", "#ffffff"], "bits": 230, "scatter": 1, "spiral": 1, "streaks": 0.6, "stars": 30, "floor_sparks": 12, "flash": 18, "ring_radius": 30, "ring_width": 3, "seed": 12 }"##,
-        layers: &[Layer::Back, Layer::Base, Layer::Front, Layer::Light],
-        layers_fn: Some(layers),
         controls: &[
             Control { key: "bits", label: "Bits", group: "Gathering", help: "Glittering bits that spiral in to the point of light.", kind: ControlKind::Count { min: 0, max: 400 } },
             Control { key: "scatter", label: "Scatter", group: "Gathering", help: "How far out the bits start.", kind: ControlKind::Num { min: 0.5, max: 1.1, step: 0.05 } },
@@ -45,15 +43,6 @@ pub static EFFECT: Effect = Effect {
     actor_alpha: Some(actor_alpha),
     ..Effect::EMPTY
 };
-
-// Front holds only the floor sparks; with none it goes unused
-fn layers(o: &Opts) -> &'static [Layer] {
-    if o.num("floor_sparks") > 0.0 {
-        &[Layer::Back, Layer::Base, Layer::Front, Layer::Light]
-    } else {
-        &[Layer::Back, Layer::Base, Layer::Light]
-    }
-}
 
 pub fn act() -> Act {
     let landed = pose! { crouch: 7, lean: 3, fx: 9, fy: -12, bx: 12, by: -12, ffx: 8, fbx: -6 };

@@ -35,7 +35,6 @@ pub static EFFECT: Effect = Effect {
             Control { key: "flecks", label: "Fade flecks", group: "Halves", help: "Stars shed by each half as it fades.", kind: ControlKind::Count { min: 0, max: 10 } },
             Control { key: "palette", label: "Colours", group: "Colour", help: "Heart and spark ramp, dark to light.", kind: ControlKind::Palette },
         ],
-        layers: &[Layer::Base, Layer::Front, Layer::Light],
         ..Meta::DEFAULT
     },
     create: Some(create),

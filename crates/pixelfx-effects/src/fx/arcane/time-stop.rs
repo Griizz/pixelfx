@@ -25,8 +25,6 @@ pub static EFFECT: Effect = Effect {
         bg: "ground",
         // palette: PAL.arcane
         options: r##"{ "palette": ["#140a26", "#2b1252", "#481c88", "#6b2cc0", "#9a48ec", "#c684ff", "#ecc8ff", "#ffffff"], "size": 26, "motes": 14, "cracks": 7, "crack_length": 16, "shards": 64, "chunks": 10, "stars": 26, "sparks": 18, "vapour": 12, "seed": 14 }"##,
-        layers: &[Layer::Back, Layer::Base, Layer::Front, Layer::Light],
-        layers_fn: Some(layers),
         controls: &[
             Control { key: "size", label: "Clock size", group: "Clock", help: "Radius of the clock face.", kind: ControlKind::Num { min: 14.0, max: 34.0, step: 1.0 } },
             Control { key: "motes", label: "Orbiting motes", group: "Clock", help: "Motes circling the clock until time stops.", kind: ControlKind::Count { min: 0, max: 30 } },
@@ -44,15 +42,6 @@ pub static EFFECT: Effect = Effect {
     create: Some(create),
     ..Effect::EMPTY
 };
-
-// Back holds only the orbiting motes; with none it goes unused
-fn layers(o: &Opts) -> &'static [Layer] {
-    if o.num("motes") > 0.0 {
-        &[Layer::Back, Layer::Base, Layer::Front, Layer::Light]
-    } else {
-        &[Layer::Base, Layer::Front, Layer::Light]
-    }
-}
 
 // how far the hand has gone: a snap with a little overshoot at each tick
 fn hand(t: f64) -> f64 {

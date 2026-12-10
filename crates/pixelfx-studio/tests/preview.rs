@@ -14,7 +14,7 @@ fn scratch(name: &str, src: &str) -> EffectEntry {
     EffectEntry { id: format!("scratch/{name}"), path, lib_path: None }
 }
 
-const HEAD: &str = "use pixelfx::core::*;\npub static EFFECT: Effect = Effect { meta: Meta { name: \"s\", size: [8.0, 8.0], origin: [4.0, 4.0], options: \"{}\", layers: &[Layer::Base], ..Meta::DEFAULT }, draw: Some(draw), ..Effect::EMPTY };\n";
+const HEAD: &str = "use pixelfx::core::*;\npub static EFFECT: Effect = Effect { meta: Meta { name: \"s\", size: [8.0, 8.0], origin: [4.0, 4.0], options: \"{}\", ..Meta::DEFAULT }, draw: Some(draw), ..Effect::EMPTY };\n";
 
 #[test]
 fn a_generated_crate_builds_on_its_own_outside_the_repo_workspace() {

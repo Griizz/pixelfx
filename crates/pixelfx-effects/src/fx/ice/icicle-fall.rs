@@ -19,7 +19,6 @@ pub static EFFECT: Effect = Effect {
         fps: 30.0,
         bg: "ground",
         options: r##"{ "palette": ["#151a3d", "#212f6b", "#2c58aa", "#3a8bd8", "#62c8f4", "#a6ecff", "#dcfbff", "#ffffff"], "length": 36, "width": 12, "force": 1, "shards": 52, "dust": 10, "flurry": 12, "glints": 6, "ring": 34, "seed": 4 }"##,
-        layers: &[Layer::Back, Layer::Base, Layer::Front, Layer::Light],
         controls: &[
             Control { key: "length", label: "Icicle length", group: "Icicle", help: "How long the icicle is.", kind: ControlKind::Num { min: 20.0, max: 56.0, step: 1.0 } },
             Control { key: "width", label: "Icicle width", group: "Icicle", help: "How thick the icicle is at the root.", kind: ControlKind::Num { min: 6.0, max: 18.0, step: 0.5 } },

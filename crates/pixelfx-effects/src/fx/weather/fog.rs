@@ -28,7 +28,6 @@ pub static EFFECT: Effect = Effect {
             "moonlight": 1,
             "seed": 5
         }"##,
-        layers: &[Layer::Front, Layer::Light],
         steps: &[("density", Step::Num(0.05)), ("turbulence", Step::Num(0.05)), ("breathing", Step::Num(0.1)), ("streaks", Step::Num(0.05)), ("moonlight", Step::Num(0.05))],
         controls: &[
             Control { key: "far", label: "Far bank", group: "Banks", help: "Show the far bank of fog.", kind: ControlKind::Flag },

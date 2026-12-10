@@ -29,7 +29,6 @@ pub static EFFECT: Effect = Effect {
             "rain": 40,
             "seed": 4
         }"##,
-        layers: &[Layer::Back, Layer::Base, Layer::Front, Layer::Light],
         steps: &[("width", Step::Num(0.05)), ("spray", Step::Num(0.1)), ("steam", Step::Num(0.1))],
         controls: &[
             Control { key: "height", label: "Column height", group: "Column", help: "How high the water column blasts.", kind: ControlKind::Num { min: 50.0, max: 125.0, step: 1.0 } },

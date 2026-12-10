@@ -20,7 +20,7 @@ Crate wiring. The root `pixelfx` crate is `src/lib.rs`: the engine (`core`) and 
   - `render(actor)`
   - `pixels_ptr() -> *const u8`
 - `[src/wasm.rs:sheet_frames]`: `sheet_frames(id, options) -> Result<Vec<u8>, JsError>`. Every frame of a flat sprite sheet, concatenated as RGBA.
-- `[src/wasm.rs:layer_frames]`: `layer_frames(id, options) -> Result<LayerFrames, JsError>`. `[src/wasm.rs:LayerFrames]` exposes the getter `layers() -> Vec<String>` and `take_pixels() -> Vec<u8>`.
+- `[src/wasm.rs:layer_frames]`: `layer_frames(id, options) -> Result<LayerFrames, JsError>`. `[src/wasm.rs:LayerFrames]` exposes the getter `layers() -> Vec<String>`, the names of the layers the effect drew on, and `take_pixels() -> Vec<u8>`. The catalog's `meta` carries no layers: they exist only after a bake.
 
 ## Invariants
 
@@ -32,7 +32,7 @@ Crate wiring. The root `pixelfx` crate is `src/lib.rs`: the engine (`core`) and 
 - `[src/wasm.rs:Live::new]`: the RGBA buffer is `w*h*4` bytes, allocated once and never resized. `pixels_ptr` stays valid while the `Live` lives.
 - `[src/wasm.rs:Live::render]`: draw order is back pass, then the stand-in actor, then the front pass. The actor is drawn only when `meta.actor != 0`, the `actor` argument is true, and the instance is an effect, not an act (an act draws its own actor).
 - `[src/wasm.rs:sheet_frames]`: frame count is `max(1, round(duration*fps) + (loop ? 0 : 1))`. The simulation steps `1/fps` between frames and does not step before frame 0.
-- `[src/wasm.rs:layer_frames]`: layers come out in `Layer::ALL` order and empty layers are left out. A layer first drawn at frame `i` is padded with `i` empty frames in front.
+- `[src/wasm.rs:layer_frames]`: the layers are the ones the bake drew on, in `Layer::ALL` order; empty layers are left out. A layer first drawn at frame `i` is padded with `i` empty frames in front.
 - `[src/wasm.rs:LayerFrames::take_pixels]`: moves the buffer out (`std::mem::take`). A second call returns an empty `Vec`.
 
 ## Side Effects

@@ -17,8 +17,6 @@ pub static EFFECT: Effect = Effect {
         bg: "ground",
         // palette: VOLT, sparks: PLASMA
         options: r##"{ "palette": ["#120a33", "#2a1b78", "#4630c0", "#5a62f0", "#58a6ff", "#9ed8ff", "#e4f6ff", "#ffffff"], "sparks": ["#ffffff", "#c8f8ff", "#7ff3ff", "#1ab8e6"], "cloud": ["#09070f", "#120f1e", "#1b182e", "#252640", "#323758", "#464d78", "#646b9c"], "rain": ["#2b3250", "#46527a", "#6d7cab", "#a5b5e0"], "drops": 150, "slant": 0.18, "boil": 0.3, "flash_glow": 0.4, "scud": 6, "floor_sparks": 16, "seed": 8 }"##,
-        layers: &[Layer::Base, Layer::Front, Layer::Light],
-        layers_fn: Some(layers),
         controls: &[
             Control { key: "boil", label: "Boil", group: "Cloud", help: "How much the top of the cloud billows and churns.", kind: ControlKind::Num { min: 0.0, max: 0.6, step: 0.02 } },
             Control { key: "scud", label: "Scud wisps", group: "Cloud", help: "Ragged wisps under the flat base of the cloud.", kind: ControlKind::Count { min: 0, max: 12 } },
@@ -36,15 +34,6 @@ pub static EFFECT: Effect = Effect {
     draw: Some(draw),
     ..Effect::EMPTY
 };
-
-// Front holds only the floor sparks; with none it goes unused
-fn layers(o: &Opts) -> &'static [Layer] {
-    if o.num("floor_sparks") > 0.0 {
-        &[Layer::Base, Layer::Front, Layer::Light]
-    } else {
-        &[Layer::Base, Layer::Light]
-    }
-}
 
 const FPS: f64 = 30.0;
 const N: f64 = 90.0;

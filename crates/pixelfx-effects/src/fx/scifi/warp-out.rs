@@ -31,8 +31,6 @@ pub static EFFECT: Effect = Effect {
             "glow": 1,
             "seed": 4
         }"##,
-        layers: &[Layer::Back, Layer::Base, Layer::Front, Layer::Light],
-        layers_fn: Some(layers),
         steps: &[("gather", Step::Num(0.05)), ("pull", Step::Num(20.0)), ("burst", Step::Num(0.05)), ("glow", Step::Num(0.05))],
         controls: &[
             Control { key: "gather", label: "Charge motes", group: "Charge", help: "How often motes gather onto the hero while the outline flickers on.", kind: ControlKind::Num { min: 0.0, max: 1.0, step: 0.05 } },
@@ -366,11 +364,3 @@ impl Sim for WarpOut {
     }
 }
 
-// the lift-off sparks are the only thing drawn on Front
-fn layers(o: &Opts) -> &'static [Layer] {
-    if o.num("sparks") > 0.0 {
-        &[Layer::Back, Layer::Base, Layer::Front, Layer::Light]
-    } else {
-        &[Layer::Back, Layer::Base, Layer::Light]
-    }
-}

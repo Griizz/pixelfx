@@ -26,7 +26,6 @@ pub static EFFECT: Effect = Effect {
         bg: "ground",
         // palette: PAL.arcane
         options: r##"{ "palette": ["#140a26", "#2b1252", "#481c88", "#6b2cc0", "#9a48ec", "#c684ff", "#ecc8ff", "#ffffff"], "size": 1, "turn": 1, "chase": 2, "column": 66, "motes": 76, "twinkles": 14, "seed": 8 }"##,
-        layers: &[Layer::Back, Layer::Base, Layer::Light],
         controls: &[
             Control { key: "size", label: "Circle size", group: "Circle", help: "Scales the whole circle and its runes.", kind: ControlKind::Num { min: 0.5, max: 1.3, step: 0.05 } },
             Control { key: "turn", label: "Turn speed", group: "Circle", help: "Quarter turns the runes and square make each loop.", kind: ControlKind::Count { min: 0, max: 4 } },

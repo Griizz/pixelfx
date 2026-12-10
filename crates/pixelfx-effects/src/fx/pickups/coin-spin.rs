@@ -38,7 +38,6 @@ pub static EFFECT: Effect = Effect {
             Control { key: "twinkles", label: "Twinkles", group: "Light", help: "Twinkles winking round the coin.", kind: ControlKind::Count { min: 0, max: 10 } },
             Control { key: "palette", label: "Gold colours", group: "Colour", help: "Gold ramp, dark to light.", kind: ControlKind::Palette },
         ],
-        layers: &[Layer::Back, Layer::Base, Layer::Light],
         ..Meta::DEFAULT
     },
     draw: Some(draw),

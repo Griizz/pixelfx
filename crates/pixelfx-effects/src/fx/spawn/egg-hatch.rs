@@ -46,7 +46,6 @@ pub static EFFECT: Effect = Effect {
             Control { key: "glow", label: "Glow colours", group: "Colour", help: "Light leaking out of the cracks.", kind: ControlKind::Palette },
             Control { key: "speckle", label: "Speckle colour", group: "Colour", help: "Colour of the shell speckles.", kind: ControlKind::Color },
         ],
-        layers: &[Layer::Back, Layer::Base, Layer::Front, Layer::Light],
         ..Meta::DEFAULT
     },
     create: Some(create),

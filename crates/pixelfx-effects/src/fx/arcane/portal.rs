@@ -19,7 +19,6 @@ pub static EFFECT: Effect = Effect {
         bg: "ground",
         // palette: PAL.arcane
         options: r##"{ "palette": ["#140a26", "#2b1252", "#481c88", "#6b2cc0", "#9a48ec", "#c684ff", "#ecc8ff", "#ffffff"], "width": 17, "height": 29, "wobble": 0.05, "specks": 18, "orbiters": 7, "infall": 60, "streaks": 12, "skaters": 14, "seed": 4 }"##,
-        layers: &[Layer::Back, Layer::Base, Layer::Light],
         controls: &[
             Control { key: "width", label: "Portal width", group: "Rift", help: "Half-width of the rift.", kind: ControlKind::Num { min: 8.0, max: 32.0, step: 1.0 } },
             Control { key: "height", label: "Portal height", group: "Rift", help: "Half-height of the rift.", kind: ControlKind::Num { min: 12.0, max: 36.0, step: 1.0 } },

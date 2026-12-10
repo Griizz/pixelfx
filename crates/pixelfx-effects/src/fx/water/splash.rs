@@ -31,7 +31,6 @@ pub static EFFECT: Effect = Effect {
             "mist": 9,
             "seed": 3
         }"##,
-        layers: &[Layer::Back, Layer::Base, Layer::Front, Layer::Light],
         steps: &[("crown", Step::Num(0.05)), ("jet", Step::Num(0.05)), ("rings", Step::Num(0.05))],
         controls: &[
             Control { key: "stone", label: "Falling stone", group: "Impact", help: "Show the stone dropping in.", kind: ControlKind::Flag },

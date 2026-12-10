@@ -29,8 +29,6 @@ pub static EFFECT: Effect = Effect {
             "dusk": 1,
             "seed": 8
         }"##,
-        layers: &[Layer::Back, Layer::Base, Layer::Front, Layer::Light],
-        layers_fn: Some(layers),
         steps: &[("size", Step::Num(0.05)), ("swing", Step::Num(0.05)), ("breeze", Step::Num(0.05)), ("dusk", Step::Num(0.05))],
         controls: &[
             Control { key: "leaves", label: "Falling leaves", group: "Leaves", help: "How many leaves are in the air.", kind: ControlKind::Count { min: 0, max: 160 } },
@@ -290,16 +288,3 @@ fn litter(q: &mut Clip, s: f64, r3: &[Vec<u32>; 3], n: usize) {
     }
 }
 
-// the air leaves draw on Base and Light, the litter on Back, the dusk haze on Front
-fn layers(o: &Opts) -> &'static [Layer] {
-    match (o.num("leaves") > 0.0, o.num("litter") > 0.0, o.num("dusk") > 0.0) {
-        (true, true, true) => &[Layer::Back, Layer::Base, Layer::Front, Layer::Light],
-        (true, true, false) => &[Layer::Back, Layer::Base, Layer::Light],
-        (true, false, true) => &[Layer::Base, Layer::Front, Layer::Light],
-        (true, false, false) => &[Layer::Base, Layer::Light],
-        (false, true, true) => &[Layer::Back, Layer::Front],
-        (false, true, false) => &[Layer::Back],
-        (false, false, true) => &[Layer::Front],
-        (false, false, false) => &[],
-    }
-}

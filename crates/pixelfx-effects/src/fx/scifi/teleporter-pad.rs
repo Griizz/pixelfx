@@ -30,7 +30,6 @@ pub static EFFECT: Effect = Effect {
             "glow": 1,
             "seed": 26
         }"##,
-        layers: &[Layer::Back, Layer::Base, Layer::Light],
         steps: &[("glow", Step::Num(0.05))],
         controls: &[
             Control { key: "radius", label: "Pad radius", group: "Pad", help: "Radius of the steel pad and its column.", kind: ControlKind::Num { min: 20.0, max: 40.0, step: 1.0 } },

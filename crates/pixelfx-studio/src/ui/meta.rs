@@ -7,10 +7,9 @@ use super::knob::{conflict_bar, save_bar, status_lines};
 use crate::editor::Blocked;
 use crate::knobs::{self, MetaInput, MetaRow};
 use crate::model::MetaValue;
-use gpui_kit::component::button::Button;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::switch::Switch;
-use gpui_kit::component::{ActiveTheme as _, Selectable as _, Sizable as _};
+use gpui_kit::component::{ActiveTheme as _, Sizable as _};
 use gpui_kit::{div, Focusable as _, px, App, AppContext as _, Context, Entity, FocusHandle, InteractiveElement as _, IntoElement, ParentElement as _, Render, StatefulInteractiveElement as _, Styled as _, Subscription, Window};
 use std::collections::HashMap;
 
@@ -87,22 +86,6 @@ impl MetaPanel {
                         }
                     });
                     line = line.child(div().w(px(90.)).child(el));
-                }
-                line.into_any_element()
-            }
-            MetaValue::Array(a) => {
-                let on: Vec<String> = a.iter().filter_map(|x| if let MetaValue::Path(p) = x { p.rsplit("::").next().map(str::to_string) } else { None }).collect();
-                let mut line = div().flex().flex_row().gap_1();
-                for l in knobs::LAYERS {
-                    let is_on = on.iter().any(|n| n.eq_ignore_ascii_case(l));
-                    let (s, now) = (studio.clone(), on.clone());
-                    line = line.child(Button::new(format!("layer-{l}")).small().selected(is_on).label(l).on_click(move |_, _, cx: &mut App| {
-                        let mut names: Vec<String> = now.iter().filter(|n| !n.eq_ignore_ascii_case(l)).cloned().collect();
-                        if !is_on {
-                            names.push(l.to_string());
-                        }
-                        s.update(cx, |s, cx| s.set_meta("layers", &MetaInput::Layers(names), cx));
-                    }));
                 }
                 line.into_any_element()
             }

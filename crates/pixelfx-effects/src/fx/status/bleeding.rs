@@ -38,7 +38,6 @@ pub static EFFECT: Effect = Effect {
             Control { key: "pool", label: "Pool width", group: "Pool", help: "Half-width of the blood pool, in pixels.", kind: ControlKind::Num { min: 3.0, max: 9.0, step: 0.5 } },
             Control { key: "palette", label: "Blood colours", group: "Colour", help: "Blood ramp, dark to light.", kind: ControlKind::Palette },
         ],
-        layers: &[Layer::Back, Layer::Base, Layer::Light],
         ..Meta::DEFAULT
     },
     draw: Some(draw),

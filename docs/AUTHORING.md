@@ -36,7 +36,6 @@ pub static EFFECT: Effect = Effect {
         bg: "ground",
         // actor: 2,                          // the stand-in character, for actor effects
         options: r##"{ "palette": ["#4a1712", ...], "seed": 1 }"##,
-        // layers: &[Layer::Back, Layer::Base, Layer::Front, Layer::Light], // the layers it draws on (default Base, Light)
         ..Meta::DEFAULT                       // fps 30, bg "dark", not a loop, duration 1
     },
     create: Some(create),                     // or draw: Some(draw), draw_back: Some(draw_back)
@@ -52,8 +51,6 @@ A few more `Meta` fields describe the looks a game can bake. All default through
 
 - `geometry: Some(fn(&Opts) -> Geometry)`: the canvas size, origin and frame count of a look, for an effect whose
   canvas follows its options (a radius, a length). `None` keeps `size`, `origin` and `duration * fps`.
-- `layers_fn: Some(fn(&Opts) -> &'static [Layer])`: the layers a look draws on, when options change them.
-  `meta.layers_for(&opts)` returns its answer, else `layers`.
 - `steps: &[("radius", Step::Num(4.0)), ("palette", Step::Ramp(16))]`: how finely an option is rounded into a look.
   Unlisted numbers round to whole units, ramps to 8 levels per channel.
 - `placements`: `Placements::FRAME` (one frame at a pivot, the default), `Placements::STRIP` (a horizontally seamless
@@ -69,10 +66,7 @@ shadows, circles on the floor, the far side of a ring round the character), `Bas
 painted next to that layer; glow and light go to `Light` by themselves. The back pass starts on `Back`, the front pass
 on `Base`, and `ps.draw` puts vapour, dust, smoke and sparks on `Front`. A helper that switches restores the caller's
 layer (`let was = p.layer(); ... p.on(was);`). Outside a layered bake `p.on` does nothing, so it never changes the one
-sheet. `meta.layers` lists the layers it draws on with its default options and any seed; `pixelfx check` bakes several
-seeds and fails on a layer drawn but not listed. Drawing on a layer not in `meta.layers_for(&opts)` is an error for
-any options: a bake leaves those pixels out, and `pixelfx render` and `pixelfx sheets` exit 1. Use `layers_fn` when
-options change the layers.
+sheet. The layers an effect draws on are its layers: a layer with no pixels in a look is not written.
 `pixelfx render <id>` shows the layers in `layers.png`.
 
 ## Two kinds of effect

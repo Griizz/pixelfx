@@ -37,7 +37,6 @@ pub static EFFECT: Effect = Effect {
             Control { key: "spark_palette", label: "Impact colours", group: "Impact", help: "Ramp for the spark where each bullet lands.", kind: ControlKind::Palette },
             Control { key: "impact_height", label: "Impact height", group: "Impact", help: "How high above the floor the bullets land, in pixels.", kind: ControlKind::Num { min: 14.0, max: 44.0, step: 1.0 } },
         ],
-        layers: &[Layer::Base, Layer::Front, Layer::Light],
         ..Meta::DEFAULT
     },
     create: Some(create),

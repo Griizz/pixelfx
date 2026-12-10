@@ -40,7 +40,6 @@ pub static EFFECT: Effect = Effect {
             Control { key: "palette", label: "Timer colours", group: "Colour", help: "Numbers and timer ring ramp, dark to light.", kind: ControlKind::Palette },
             Control { key: "go", label: "GO colours", group: "Colour", help: "The GO word and shockwave ramp, dark to light.", kind: ControlKind::Palette },
         ],
-        layers: &[Layer::Base, Layer::Front, Layer::Light],
         ..Meta::DEFAULT
     },
     create: Some(create),

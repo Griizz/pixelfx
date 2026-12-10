@@ -15,7 +15,6 @@ pub static EFFECT: Effect = Effect {
         bg: "ground",
         // palette: GOLD
         options: r##"{ "palette": ["#3b1d2a", "#7a3a2c", "#c4652e", "#f0a040", "#ffd25e", "#fff0a0", "#fffbe0", "#ffffff"], "shafts": 7, "fan": 0.4, "shaft_width": 1, "sun": 15, "sigil": 26, "sparks": 26, "feathers": 6, "motes": 72, "seed": 3 }"##,
-        layers: &[Layer::Back, Layer::Base, Layer::Front, Layer::Light],
         controls: &[
             Control { key: "shafts", label: "Shafts", group: "Light", help: "Shafts of light in the fan.", kind: ControlKind::Count { min: 3, max: 12 } },
             Control { key: "fan", label: "Fan spread", group: "Light", help: "How wide the fan of shafts opens, in radians.", kind: ControlKind::Num { min: 0.15, max: 0.42, step: 0.01 } },

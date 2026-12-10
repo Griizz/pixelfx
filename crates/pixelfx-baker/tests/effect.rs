@@ -16,7 +16,7 @@ fn dot(p: &mut Painter<'_>, _t: f64, o: &Opts) {
     }
 }
 
-/// Four frames; its canvas follows `radius`, its layers `glow`.
+/// Four frames; its canvas follows `radius`.
 static BLAST: Effect = Effect {
     meta: Meta {
         name: "test-blast",
@@ -24,8 +24,6 @@ static BLAST: Effect = Effect {
         origin: [8.0, 8.0],
         duration: 0.1,
         options: r##"{ "radius": 4, "size": 1.5, "spread": 0.2, "palette": ["#ff0000", "#00ff00"], "glow": true, "kind": "ring", "focus": [10, 20], "seed": 3 }"##,
-        layers: &[Layer::Base],
-        layers_fn: Some(|o| if o.flag("glow") { &[Layer::Base, Layer::Light] } else { &[Layer::Base] }),
         steps: &[("size", Step::Num(0.5)), ("spread", Step::Num(0.1)), ("palette", Step::Ramp(4))],
         geometry: Some(|o| {
             let r = o.num("radius");
@@ -54,7 +52,7 @@ fn seeded(p: &mut Painter<'_>, _t: f64, o: &Opts) {
 }
 
 static SEEDED: Effect = Effect {
-    meta: Meta { name: "test-seeded", size: [16.0, 4.0], options: r#"{ "seed": 3 }"#, layers: &[Layer::Base], ..Meta::DEFAULT },
+    meta: Meta { name: "test-seeded", size: [16.0, 4.0], options: r#"{ "seed": 3 }"#, ..Meta::DEFAULT },
     draw: Some(seeded),
     ..Effect::EMPTY
 };
@@ -64,7 +62,7 @@ fn wraps(p: &mut Painter<'_>, _t: f64, o: &Opts) {
 }
 
 static WRAPS: Effect = Effect {
-    meta: Meta { name: "test-wraps", size: [16.0, 4.0], actor: 1, layers: &[Layer::Base], ..Meta::DEFAULT },
+    meta: Meta { name: "test-wraps", size: [16.0, 4.0], actor: 1, ..Meta::DEFAULT },
     draw: Some(wraps),
     ..Effect::EMPTY
 };
@@ -160,11 +158,9 @@ fn unknown_keys_are_dropped_and_warned_once_per_effect() {
 }
 
 #[test]
-fn plan_follows_geometry_and_layers_for() {
+fn plan_follows_geometry() {
     let p = plan(&BLAST, &look(&BLAST, r#"{ "radius": 5 }"#), 0).unwrap();
-    let want = Plan { size: [20, 10], origin: [10, 5], frames: 4, fps: 30.0, looping: false, layers: &[Layer::Base, Layer::Light] };
-    assert_eq!(p, want);
-    assert_eq!(plan(&BLAST, &look(&BLAST, r#"{ "glow": false }"#), 0).unwrap().layers, [Layer::Base]);
+    assert_eq!(p, Plan { size: [20, 10], origin: [10, 5], frames: 4, fps: 30.0, looping: false });
     // without geometry: the fixed canvas and the frames of one second at 30 fps
     let p = plan(&FIXED, &look(&FIXED, "{}"), 0).unwrap();
     assert_eq!((p.size, p.origin, p.frames), ([12, 10], [6, 9], 31));

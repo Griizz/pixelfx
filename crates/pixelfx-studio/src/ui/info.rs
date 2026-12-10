@@ -40,8 +40,10 @@ impl Render for InfoPanel {
                 .child(fact("name", r.name.clone()))
                 .child(fact("kind", format!("{}, {}", if r.loop_ { "loop" } else { "one-shot" }, if r.sim { "sim" } else { "draw-only" })))
                 .child(fact("length", format!("{:.2} s, {} frames at {} fps", r.duration, st.playback.frames(), r.fps)))
-                .child(fact("canvas", format!("{} x {} px", r.size[0], r.size[1])))
-                .child(fact("layers", r.layers.join(", ")));
+                .child(fact("canvas", format!("{} x {} px", r.size[0], r.size[1])));
+            if !st.layers.is_empty() {
+                col = col.child(fact("layers", st.layers.join(", ")));
+            }
         }
         if let Some(ms) = st.build_ms {
             col = col.child(fact("build", format!("{ms:.0} ms")));

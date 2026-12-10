@@ -19,7 +19,6 @@ pub static EFFECT: Effect = Effect {
         actor: 2,
         // palette: VOLT, sparks: PLASMA
         options: r##"{ "palette": ["#120a33", "#2a1b78", "#4630c0", "#5a62f0", "#58a6ff", "#9ed8ff", "#e4f6ff", "#ffffff"], "sparks": ["#ffffff", "#c8f8ff", "#7ff3ff", "#1ab8e6"], "reach": 104, "flash": 44, "bolt_reach": 1, "spray": 64, "strike_sparks": 12, "embers": 5, "smoke": 8, "dust": 1, "grit": 1, "seed": 6 }"##,
-        layers: &[Layer::Back, Layer::Base, Layer::Front, Layer::Light],
         controls: &[
             Control { key: "flash", label: "Flash size", group: "Flash", help: "Radius of the white flash at the clap.", kind: ControlKind::Num { min: 20.0, max: 70.0, step: 1.0 } },
             Control { key: "spray", label: "Spark spray", group: "Flash", help: "Sparks sprayed out by the clap.", kind: ControlKind::Count { min: 0, max: 140 } },

@@ -58,7 +58,6 @@ fn describe(id: &str, e: &Effect) -> Json {
         ("fps", Json::Num(m.fps)),
         ("bg", Json::Str(m.bg.into())),
         ("actor", Json::Num(m.actor as f64)),
-        ("layers", Json::Arr(m.layers.iter().map(|l| Json::Str(l.name().into())).collect())),
     ]);
     // an act, in the few numbers the page reads: pose span, freezes, whether it hits a target, its box
     let act = match e.act.map(|f| f()) {
@@ -243,23 +242,24 @@ impl LayerFrames {
     }
 }
 
-/// The frames of a sprite sheet per layer, the way `pixelfx render --sheet` bakes them: the layers its options draw
-/// on (`meta.layers_for`), in `Layer::ALL` order. Drawing on any other layer is an error.
+/// The frames of a sprite sheet per layer, the way `pixelfx render --sheet` bakes them: the layers the effect drew
+/// on, in `Layer::ALL` order, empty layers left out. A layer first drawn at frame `i` starts with `i` empty frames.
 #[wasm_bindgen]
 pub fn layer_frames(id: &str, options: &str) -> Result<LayerFrames, JsError> {
     let mut bake = Bake::new(effect(id)?, &RenderOpts { options: Some(opts(options)?), ..RenderOpts::default() });
-    let ((w, h), n, layers) = (bake.size(), bake.frames(), bake.layers());
+    let ((w, h), n) = (bake.size(), bake.frames());
     let sz = w * h * 4;
-    // layer by layer, each n frames
-    let mut pixels = vec![0u8; layers.len() * n * sz];
+    // a layer's n frames back to back, allocated when it is first drawn on
+    let mut sheets: [Vec<u8>; 4] = Default::default();
     for (i, frame) in bake.by_ref().enumerate() {
-        for (k, (_, rgba)) in frame.into_iter().enumerate() {
-            let at = (k * n + i) * sz;
-            pixels[at..at + sz].copy_from_slice(&rgba);
+        for (l, rgba) in frame {
+            let k = Layer::ALL.iter().position(|a| *a == l).unwrap();
+            if sheets[k].is_empty() {
+                sheets[k] = vec![0u8; n * sz];
+            }
+            sheets[k][i * sz..(i + 1) * sz].copy_from_slice(&rgba);
         }
     }
-    if let Some(l) = bake.unlisted() {
-        return Err(JsError::new(&format!("{id} draws on {}, not in its layers", l.name())));
-    }
-    Ok(LayerFrames { layers: layers.iter().map(|l| l.name().into()).collect(), pixels })
+    let layers = Layer::ALL.iter().zip(&sheets).filter(|(_, s)| !s.is_empty()).map(|(l, _)| l.name().into()).collect();
+    Ok(LayerFrames { layers, pixels: sheets.concat() })
 }

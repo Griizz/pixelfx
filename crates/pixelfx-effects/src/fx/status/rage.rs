@@ -44,7 +44,6 @@ pub static EFFECT: Effect = Effect {
             Control { key: "heat", label: "Heat colours", group: "Colour", help: "Cracks and ember ramp, dark to light.", kind: ControlKind::Palette },
             Control { key: "steam", label: "Steam colour", group: "Colour", help: "Colour of the steam.", kind: ControlKind::Color },
         ],
-        layers: &[Layer::Back, Layer::Base, Layer::Front, Layer::Light],
         ..Meta::DEFAULT
     },
     draw: Some(draw),
