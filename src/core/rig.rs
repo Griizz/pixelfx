@@ -1425,4 +1425,137 @@ mod tests {
         });
         assert_eq!(format!("{:?}", posed(&Pose::new())), fresh);
     }
+
+    fn cache_len() -> usize {
+        CACHE.with(|c| c.borrow().len())
+    }
+    fn dist(a: [f64; 3], b: [f64; 3]) -> f64 {
+        ((a[0] - b[0]).powi(2) + (a[1] - b[1]).powi(2) + (a[2] - b[2]).powi(2)).sqrt()
+    }
+
+    #[test]
+    fn set_replaces_in_place_undef_deletes_and_merged_lays_one_pose_over_another() {
+        let mut p = pose! { fx: 1, lean: 2 };
+        p.set("fx", 5);
+        assert_eq!(p.0, [("fx", PV::Num(5.0)), ("lean", PV::Num(2.0))], "a key keeps its place");
+        p.set("lean", PV::Undef);
+        assert!(!p.has("lean") && p.get("lean").is_none());
+        let over = pose! { fx: 9, crouch: 3 };
+        let m = pose! { fx: 1, lean: 2 }.merged(&over);
+        assert_eq!((m.n("fx"), m.n("lean"), m.n("crouch")), (9.0, 2.0, 3.0));
+        assert_eq!(over, pose! { fx: 9, crouch: 3 }, "the poses merged are left alone");
+        // what a missing or differently typed property reads as
+        let q = pose! { weapon: "sword", two: true };
+        assert!(q.n("missing").is_nan() && q.num_or("missing", 7.0) == 7.0 && !q.flag("missing"));
+        assert_eq!((q.num("weapon"), q.str("weapon"), q.str("two"), q.flag("two")), (None, Some("sword"), None, true));
+    }
+
+    #[test]
+    fn from_json_keeps_only_the_properties_the_rig_reads_and_real_weapons() {
+        let j = js::json_parse(r#"{ "fx": 3, "colour": 5, "two": true, "weapon": "sword", "offWeapon": "banana", "lean": [1], "crouch": null }"#).unwrap();
+        let p = Pose::from_json(&j);
+        assert_eq!(p, pose! { fx: 3, two: true, weapon: "sword" });
+        assert_eq!(Pose::from_json(&js::Json::Num(1.0)), Pose::new(), "not an object: no pose");
+    }
+
+    #[test]
+    fn posed_is_cached_per_pose_and_a_fresh_render_after_clear_cache_is_the_same() {
+        let pose = pose! { lean: 3, weapon: "sword" };
+        let (a, b) = (posed(&pose), posed(&pose));
+        assert!(Arc::ptr_eq(&a, &b), "the same pose is not rendered twice");
+        assert_eq!(cache_len(), 1);
+        clear_cache();
+        assert_eq!(cache_len(), 0);
+        let c = posed(&pose);
+        assert!(!Arc::ptr_eq(&a, &c));
+        assert_eq!(format!("{a:?}"), format!("{c:?}"), "rendering is deterministic");
+    }
+
+    #[test]
+    fn posed_pixels_are_in_local_space_so_position_and_after_images_do_not_change_them() {
+        let base = posed(&pose! { lean: 3 });
+        assert!(Arc::ptr_eq(&base, &posed(&pose! { lean: 3, x: 40, y: -0.2, ghost: true })));
+        // poses that round to the same lean are one entry, a whole unit apart they are not
+        assert!(Arc::ptr_eq(&base, &posed(&pose! { lean: 3.4 })));
+        assert!(!Arc::ptr_eq(&base, &posed(&pose! { lean: 4 })));
+        // off the ground is another picture of the body
+        assert!(!Arc::ptr_eq(&base, &posed(&pose! { lean: 3, y: -12 })));
+    }
+
+    #[test]
+    fn the_cache_is_emptied_once_it_holds_more_than_6000_poses() {
+        let filler = Arc::new(Posed::default());
+        CACHE.with(|c| {
+            let mut c = c.borrow_mut();
+            c.clear();
+            for i in 0..6000 {
+                c.insert(format!("filler{i}"), filler.clone());
+            }
+        });
+        let first = posed(&pose! { lean: 1 });
+        assert_eq!(cache_len(), 6001, "6000 entries are kept");
+        posed(&pose! { lean: 2 });
+        assert_eq!(cache_len(), 1, "one more empties it first");
+        assert_eq!(format!("{:?}", posed(&pose! { lean: 1 })), format!("{first:?}"), "what was dropped renders the same again");
+    }
+
+    #[test]
+    fn posed_stands_on_the_floor_line_and_its_box_holds_every_pixel() {
+        let stand = posed(&Pose::new());
+        assert_eq!(*stand.ys.iter().max().unwrap(), -1, "the soles are the row just above the floor line y = 0");
+        for pose in [Pose::new(), pose! { crouch: 6, lean: 8 }, pose! { fx: 14, fy: -26, bx: -6, by: -10, weapon: "sword" }, pose! { yaw: 0.6, two: true, weapon: "spear" }] {
+            let r = posed(&pose);
+            assert!(r.n > 0 && [r.xs.len(), r.ys.len(), r.color.len(), r.src.len(), r.ink.len()].iter().all(|&l| l == r.n), "{pose:?}");
+            let inside = |v: &[i32], lo: f64, hi: f64| v.iter().all(|&v| v as f64 >= lo && v as f64 <= hi);
+            assert!(inside(&r.xs, r.x0, r.x1) && inside(&r.ys, r.y0, r.y1), "{pose:?}: box ({}, {}) - ({}, {})", r.x0, r.y0, r.x1, r.y1);
+            assert!(r.color.iter().all(|&c| c != 0), "every pixel has a colour");
+        }
+    }
+
+    #[test]
+    fn crouching_lowers_the_figure_and_the_feet_stay_down() {
+        let top = |p: &Pose| *posed(p).ys.iter().min().unwrap();
+        let bottom = |p: &Pose| *posed(p).ys.iter().max().unwrap();
+        assert!(top(&pose! { crouch: 6 }) > top(&Pose::new()) + 3, "the head is lower");
+        assert_eq!(bottom(&pose! { crouch: 6 }), bottom(&Pose::new()));
+    }
+
+    #[test]
+    fn every_named_weapon_changes_the_picture_and_each_looks_different() {
+        let bare = posed(&Pose::new());
+        let picture = |p: &Posed| (p.xs.clone(), p.ys.clone(), p.color.clone());
+        let mut seen = vec![picture(&bare)];
+        for w in WEAPONS.iter() {
+            let armed = picture(&posed(&pose! { weapon: w.name }));
+            assert!(!seen.contains(&armed), "{} looks like the bare figure or another weapon", w.name);
+            seen.push(armed);
+        }
+    }
+
+    #[test]
+    fn bones_keep_their_lengths_in_every_pose_even_when_a_hand_is_out_of_reach() {
+        let length = |s: &Skeleton, a: &str, b: &str| {
+            let j = |n: &str| s.joints.iter().find(|(k, _)| *k == n).unwrap_or_else(|| panic!("no joint {n}")).1;
+            dist(j(a), j(b))
+        };
+        let rest = skeleton(&Pose::new());
+        let bones = [("shoulderN", "elbowN"), ("elbowN", "handN"), ("shoulderF", "elbowF"), ("elbowF", "handF"), ("hipN", "kneeN"), ("kneeN", "ankleN")];
+        for pose in [pose! { fx: 20, fy: -30, ffx: 6 }, pose! { fx: 100, fy: -80, bx: -90 }, pose! { lean: 8, crouch: 6, yaw: 0.5, turn: 1.0 }] {
+            let s = skeleton(&pose);
+            for (a, b) in bones {
+                let (want, got) = (length(&rest, a, b), length(&s, a, b));
+                assert!((want - got).abs() < 1e-6, "{a}-{b} in {pose:?}: {got}, at rest {want}");
+            }
+        }
+        // every bone and handle joins joints that exist
+        let names: Vec<&str> = rest.joints.iter().map(|j| j.0).collect();
+        assert!(rest.bones.iter().all(|(a, b)| names.contains(a) && names.contains(b)));
+        assert!(rest.handles.iter().all(|h| names.contains(h)));
+    }
+
+    #[test]
+    fn shortfall_is_how_far_the_arms_fall_short_of_the_hands_wishes() {
+        assert_eq!(shortfall(&Pose::new()), 0.0);
+        assert!(shortfall(&pose! { fx: 100 }) > 50.0, "arms don't stretch to a hand 100 px away");
+    }
 }

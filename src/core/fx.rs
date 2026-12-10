@@ -788,3 +788,908 @@ pub fn layer_rgba(f: &Frame, layer: Layer) -> Vec<u8> {
     }
     out
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::core::color::rgb;
+    use crate::core::testkit::{art, drawn};
+    use std::cell::RefCell;
+
+    const RED: u32 = 0xff00_00ff;
+    const GREEN: u32 = 0xff00_ff00;
+    const BLUE: u32 = 0xffff_0000;
+
+    /// One opaque pixel on `layer`, painted through a painter; the frame stays on that layer.
+    fn px_on(f: &mut Frame, layer: Layer, x: f64, y: f64, c: u32) {
+        let mut p = painter_for(f);
+        p.on(layer);
+        p.px(x, y, c);
+    }
+
+    fn rect(x: i32, y: i32, w: i32, h: i32) -> Option<Rect> {
+        Some(Rect { x, y, w, h })
+    }
+
+    // ---- Frame
+
+    #[test]
+    fn a_split_frame_starts_on_base() {
+        let f = create_split_frame(2, 2, 0, 0);
+        assert!(f.is_split());
+        assert_eq!(f.layer(), Layer::Base);
+        assert!(!create_frame(2, 2, 0, 0).is_split());
+    }
+
+    #[test]
+    fn on_moves_painting_between_layers_and_earlier_pixels_stay_on_their_layer() {
+        let mut f = create_split_frame(4, 1, 0, 0);
+        px_on(&mut f, Layer::Base, 0.0, 0.0, RED);
+        px_on(&mut f, Layer::Back, 1.0, 0.0, GREEN);
+        assert_eq!(f.layer(), Layer::Back);
+        px_on(&mut f, Layer::Front, 2.0, 0.0, BLUE);
+        assert_eq!(f.layer(), Layer::Front);
+        // back to a layer that already holds a pixel: that pixel is still there
+        px_on(&mut f, Layer::Back, 3.0, 0.0, RED);
+        px_on(&mut f, Layer::Base, 1.0, 0.0, BLUE);
+        assert_eq!(f.layer(), Layer::Base);
+        assert_eq!(art(&f, Layer::Back), ".#.#");
+        assert_eq!(art(&f, Layer::Base), "##..");
+        assert_eq!(art(&f, Layer::Front), "..#.");
+        assert_eq!(art(&f, Layer::Light), "....");
+        assert_eq!(f.pixels(Layer::Back), [0, GREEN, 0, RED]);
+        assert_eq!(f.pixels(Layer::Base), [RED, BLUE, 0, 0]);
+        assert_eq!(f.pixels(Layer::Front), [0, 0, BLUE, 0]);
+    }
+
+    #[test]
+    fn on_does_nothing_on_a_frame_that_is_not_split() {
+        let mut f = create_frame(2, 1, 0, 0);
+        px_on(&mut f, Layer::Front, 0.0, 0.0, RED);
+        assert_eq!(f.layer(), Layer::Base);
+        assert_eq!(art(&f, Layer::Base), "#.");
+        assert!(f.pixels(Layer::Back).is_empty());
+        assert!(f.pixels(Layer::Front).is_empty());
+        assert_eq!(drawn(&f), vec![Layer::Base]);
+        assert_eq!(f.drawn_box(Layer::Back), None);
+        assert_eq!(f.drawn_box(Layer::Front), None);
+        assert_eq!(f.drawn_box(Layer::Base), rect(0, 0, 1, 1));
+    }
+
+    #[test]
+    fn on_light_keeps_the_colour_layer() {
+        let mut f = create_split_frame(2, 1, 0, 0);
+        f.on(Layer::Front);
+        f.on(Layer::Light);
+        assert_eq!(f.layer(), Layer::Front);
+        let mut p = painter_for(&mut f);
+        p.on(Layer::Light);
+        p.px(1.0, 0.0, RED);
+        assert_eq!(art(&f, Layer::Front), ".#");
+        assert_eq!(art(&f, Layer::Light), "..");
+    }
+
+    #[test]
+    fn clear_frame_zeroes_what_was_painted_on_every_layer_and_the_light() {
+        let mut f = create_split_frame(4, 4, 0, 0);
+        {
+            let mut p = painter_for(&mut f);
+            p.on(Layer::Back);
+            p.px(0.0, 0.0, RED);
+            p.on(Layer::Base);
+            p.px(1.0, 1.0, GREEN);
+            p.on(Layer::Front);
+            p.px(2.0, 2.0, BLUE);
+            p.light(3.0, 3.0, rgb(10.0, 20.0, 30.0), 1.0);
+        }
+        assert_eq!(drawn(&f), Layer::ALL.to_vec());
+        clear_frame(&mut f);
+        assert!(drawn(&f).is_empty());
+        for l in Layer::ALL {
+            assert_eq!(f.drawn_box(l), None, "{}", l.name());
+        }
+        // still painting the layer it was on, and ready for the next frame
+        assert_eq!(f.layer(), Layer::Front);
+        px_on(&mut f, Layer::Front, 0.0, 0.0, RED);
+        assert_eq!(drawn(&f), vec![Layer::Front]);
+    }
+
+    #[test]
+    fn clear_frame_zeroes_a_plain_frame_and_its_light() {
+        let mut f = create_frame(3, 1, 0, 0);
+        {
+            let mut p = painter_for(&mut f);
+            p.px(0.0, 0.0, RED);
+            p.light(2.0, 0.0, rgb(255.0, 255.0, 255.0), 1.0);
+        }
+        clear_frame(&mut f);
+        assert_eq!(f.color, [0, 0, 0]);
+        assert_eq!(f.light, [0, 0, 0]);
+        assert_eq!(f.drawn_box(Layer::Base), None);
+        assert_eq!(f.drawn_box(Layer::Light), None);
+    }
+
+    #[test]
+    fn pixels_written_directly_survive_clear_frame_unless_marked() {
+        let mut f = create_frame(4, 4, 0, 0);
+        f.color[15] = RED;
+        f.light[15] = rgb(1.0, 2.0, 3.0);
+        px_on(&mut f, Layer::Base, 0.0, 0.0, GREEN);
+        clear_frame(&mut f);
+        assert_eq!(f.color[0], 0, "painted pixel is cleared");
+        assert_eq!((f.color[15], f.light[15]), (RED, rgb(1.0, 2.0, 3.0)), "unmarked direct writes stay");
+
+        f.mark(Rect { x: 3, y: 3, w: 1, h: 1 });
+        clear_frame(&mut f);
+        assert_eq!((f.color[15], f.light[15]), (0, 0), "marked direct writes go");
+    }
+
+    #[test]
+    fn mark_covers_only_the_part_of_the_rect_inside_the_frame() {
+        let mut f = create_frame(4, 4, 0, 0);
+        f.color[0] = RED;
+        f.color[5] = RED;
+        f.mark(Rect { x: -2, y: -2, w: 3, h: 3 });
+        assert_eq!(f.drawn_box(Layer::Base), rect(0, 0, 1, 1));
+        clear_frame(&mut f);
+        assert_eq!((f.color[0], f.color[5]), (0, RED));
+
+        let mut g = create_frame(4, 4, 0, 0);
+        g.mark(Rect { x: 8, y: 8, w: 2, h: 2 });
+        g.mark(Rect { x: 1, y: 1, w: 0, h: 0 });
+        assert_eq!(g.drawn_box(Layer::Base), None, "a rect outside the frame or empty marks nothing");
+    }
+
+    #[test]
+    fn mark_all_makes_clear_frame_zero_every_direct_write() {
+        let mut f = create_frame(4, 4, 0, 0);
+        f.color[3] = RED;
+        f.color[12] = GREEN;
+        f.light[7] = BLUE;
+        f.mark_all();
+        assert_eq!(f.drawn_box(Layer::Base), rect(0, 0, 4, 4));
+        assert_eq!(f.drawn_box(Layer::Light), rect(0, 0, 4, 4));
+        clear_frame(&mut f);
+        assert!(f.color.iter().chain(&f.light).all(|&p| p == 0));
+    }
+
+    #[test]
+    fn mark_applies_to_the_layer_being_painted() {
+        let mut f = create_split_frame(2, 2, 0, 0);
+        f.on(Layer::Back);
+        f.color[3] = RED;
+        f.mark_all();
+        assert_eq!(f.drawn_box(Layer::Back), rect(0, 0, 2, 2));
+        assert_eq!(f.drawn_box(Layer::Base), None);
+        f.on(Layer::Base);
+        assert_eq!(f.drawn_box(Layer::Back), rect(0, 0, 2, 2), "the box follows its layer when parked");
+        clear_frame(&mut f);
+        assert_eq!(f.pixels(Layer::Back), [0, 0, 0, 0]);
+    }
+
+    #[test]
+    fn drawn_box_is_the_bounding_box_of_what_was_painted_on_each_layer() {
+        let mut f = create_split_frame(8, 8, 0, 0);
+        {
+            let mut p = painter_for(&mut f);
+            p.on(Layer::Base);
+            p.px(1.0, 2.0, RED);
+            p.px(3.0, 3.0, RED);
+            p.on(Layer::Back);
+            p.px(6.0, 5.0, GREEN);
+            p.light(0.0, 7.0, rgb(9.0, 9.0, 9.0), 1.0);
+        }
+        // Back is current, Base is parked: both answer for their own pixels
+        assert_eq!(f.drawn_box(Layer::Back), rect(6, 5, 1, 1));
+        assert_eq!(f.drawn_box(Layer::Base), rect(1, 2, 3, 2));
+        assert_eq!(f.drawn_box(Layer::Front), None);
+        assert_eq!(f.drawn_box(Layer::Light), rect(0, 7, 1, 1));
+        // pixels that miss the frame leave no box
+        px_on(&mut f, Layer::Front, 9.0, 9.0, BLUE);
+        px_on(&mut f, Layer::Front, -1.0, 0.0, BLUE);
+        assert_eq!(f.drawn_box(Layer::Front), None);
+        assert_eq!(drawn(&f), vec![Layer::Back, Layer::Base, Layer::Light]);
+    }
+
+    #[test]
+    fn drawn_box_is_in_frame_pixels_not_world_pixels() {
+        let mut f = create_frame(8, 8, 10, 20);
+        px_on(&mut f, Layer::Base, 12.0, 23.0, RED);
+        assert_eq!(f.drawn_box(Layer::Base), rect(2, 3, 1, 1));
+        assert_eq!(f.color[3 * 8 + 2], RED);
+    }
+
+    // ---- FxInstance::draw
+
+    fn back_pass(p: &mut Painter<'_>, _t: f64, _o: &Opts) {
+        p.px(0.0, 0.0, if p.pass == Pass::Back { RED } else { BLUE });
+    }
+    fn front_pass(p: &mut Painter<'_>, _t: f64, _o: &Opts) {
+        p.px(1.0, 0.0, if p.pass == Pass::Front { GREEN } else { BLUE });
+    }
+    /// Switches layer itself: everything it paints is for the Front layer.
+    fn hop_to_front(p: &mut Painter<'_>, _t: f64, _o: &Opts) {
+        p.on(Layer::Front);
+        p.px(2.0, 0.0, BLUE);
+    }
+
+    static TWO_PASS: Effect = Effect { meta: Meta { name: "two-pass", ..Meta::DEFAULT }, draw: Some(front_pass), draw_back: Some(back_pass), ..Effect::EMPTY };
+    static ONLY_DRAW: Effect = Effect { meta: Meta { name: "only-draw", ..Meta::DEFAULT }, draw: Some(front_pass), ..Effect::EMPTY };
+    static HOPPING: Effect = Effect { meta: Meta { name: "hopping", ..Meta::DEFAULT }, draw: Some(hop_to_front), draw_back: Some(hop_to_front), ..Effect::EMPTY };
+
+    struct TwoPass {
+        back: bool,
+    }
+    impl Sim for TwoPass {
+        fn draw(&mut self, p: &mut Painter<'_>, t: f64, o: &Opts) {
+            front_pass(p, t, o);
+        }
+        fn draw_back(&mut self, p: &mut Painter<'_>, t: f64, o: &Opts) {
+            back_pass(p, t, o);
+        }
+        fn has_draw_back(&self) -> bool {
+            self.back
+        }
+    }
+    fn make_two_pass(_: &Opts) -> Box<dyn Sim> {
+        Box::new(TwoPass { back: true })
+    }
+    fn make_front_only(_: &Opts) -> Box<dyn Sim> {
+        Box::new(TwoPass { back: false })
+    }
+    static SIM_TWO_PASS: Effect = Effect { meta: Meta { name: "sim-two-pass", ..Meta::DEFAULT }, create: Some(make_two_pass), ..Effect::EMPTY };
+    static SIM_FRONT_ONLY: Effect = Effect { meta: Meta { name: "sim-front-only", ..Meta::DEFAULT }, create: Some(make_front_only), ..Effect::EMPTY };
+
+    #[test]
+    fn draw_paints_draw_back_on_back_and_draw_on_base() {
+        let mut f = create_split_frame(4, 1, 0, 0);
+        create_fx(&TWO_PASS, &Opts::new()).draw(&mut f, None);
+        assert_eq!(art(&f, Layer::Back), "#...");
+        assert_eq!(art(&f, Layer::Base), ".#..");
+        assert_eq!(art(&f, Layer::Front), "....");
+        // each function saw its own pass
+        assert_eq!(f.pixels(Layer::Back)[0], RED);
+        assert_eq!(f.pixels(Layer::Base)[1], GREEN);
+    }
+
+    #[test]
+    fn draw_with_one_pass_paints_only_that_pass() {
+        let fx = || create_fx(&TWO_PASS, &Opts::new());
+        let mut f = create_split_frame(4, 1, 0, 0);
+        fx().draw(&mut f, Some(Pass::Back));
+        assert_eq!(drawn(&f), vec![Layer::Back]);
+        assert_eq!(f.pixels(Layer::Back)[0], RED);
+
+        let mut g = create_split_frame(4, 1, 0, 0);
+        fx().draw(&mut g, Some(Pass::Front));
+        assert_eq!(drawn(&g), vec![Layer::Base]);
+        assert_eq!(g.pixels(Layer::Base)[1], GREEN);
+
+        // an effect without draw_back has nothing to paint behind a character
+        let mut h = create_split_frame(4, 1, 0, 0);
+        create_fx(&ONLY_DRAW, &Opts::new()).draw(&mut h, Some(Pass::Back));
+        assert!(drawn(&h).is_empty());
+    }
+
+    #[test]
+    fn draw_on_a_plain_frame_paints_both_passes_into_its_one_buffer() {
+        let mut f = create_frame(4, 1, 0, 0);
+        create_fx(&TWO_PASS, &Opts::new()).draw(&mut f, None);
+        assert_eq!(f.color, [RED, GREEN, 0, 0]);
+    }
+
+    #[test]
+    fn draw_restores_the_layer_the_frame_was_on_even_when_the_effect_switched_layers() {
+        for was in Layer::COLORS {
+            for fx in [&HOPPING, &TWO_PASS] {
+                let mut f = create_split_frame(4, 1, 0, 0);
+                f.on(was);
+                create_fx(fx, &Opts::new()).draw(&mut f, None);
+                assert_eq!(f.layer(), was, "{} from {}", fx.meta.name, was.name());
+            }
+        }
+        // what the switching effect painted went to the layer it asked for, whichever layer was current
+        let mut f = create_split_frame(4, 1, 0, 0);
+        f.on(Layer::Back);
+        create_fx(&HOPPING, &Opts::new()).draw(&mut f, None);
+        assert_eq!(art(&f, Layer::Front), "..#.");
+        assert_eq!(drawn(&f), vec![Layer::Front]);
+    }
+
+    #[test]
+    fn a_sim_draws_its_passes_on_the_same_layers_and_restores_the_layer() {
+        let mut f = create_split_frame(4, 1, 0, 0);
+        f.on(Layer::Front);
+        create_fx(&SIM_TWO_PASS, &Opts::new()).draw(&mut f, None);
+        assert_eq!(f.layer(), Layer::Front);
+        assert_eq!(f.pixels(Layer::Back)[0], RED);
+        assert_eq!(f.pixels(Layer::Base)[1], GREEN);
+        assert_eq!(drawn(&f), vec![Layer::Back, Layer::Base]);
+    }
+
+    #[test]
+    fn a_sim_without_draw_back_never_paints_the_back_layer() {
+        let mut f = create_split_frame(4, 1, 0, 0);
+        create_fx(&SIM_FRONT_ONLY, &Opts::new()).draw(&mut f, None);
+        assert_eq!(drawn(&f), vec![Layer::Base]);
+        let mut g = create_split_frame(4, 1, 0, 0);
+        create_fx(&SIM_FRONT_ONLY, &Opts::new()).draw(&mut g, Some(Pass::Back));
+        assert!(drawn(&g).is_empty());
+    }
+
+    fn dot_at_origin(p: &mut Painter<'_>, _t: f64, _o: &Opts) {
+        p.px(1.0, 0.0, RED);
+    }
+    fn lamp(p: &mut Painter<'_>, _t: f64, _o: &Opts) {
+        p.light(0.0, 0.0, rgb(200.0, 0.0, 0.0), 1.0);
+    }
+    static DOT: Effect = Effect { meta: Meta { name: "dot", ..Meta::DEFAULT }, draw: Some(dot_at_origin), ..Effect::EMPTY };
+    static LAMP: Effect = Effect { meta: Meta { name: "lamp", ..Meta::DEFAULT }, draw: Some(lamp), ..Effect::EMPTY };
+
+    #[test]
+    fn draw_places_the_effect_at_the_x_y_and_flip_options() {
+        let draw = |o: &Opts| {
+            let mut f = create_frame(8, 4, 0, 0);
+            create_fx(&DOT, o).draw(&mut f, None);
+            art(&f, Layer::Base)
+        };
+        assert_eq!(draw(&Opts::new()), ".#......\n........\n........\n........");
+        let mut o = Opts::new();
+        o.set("x", 3.0).set("y", 2.0);
+        assert_eq!(draw(&o), "........\n........\n....#...\n........");
+        // mirrored about the placement: local x = 1 goes to the left of it
+        o.set("flip", true);
+        assert_eq!(draw(&o), "........\n........\n.#......\n........");
+    }
+
+    #[test]
+    fn the_light_option_scales_the_light_an_effect_adds() {
+        let lit = |o: &Opts| {
+            let mut f = create_frame(1, 1, 0, 0);
+            create_fx(&LAMP, o).draw(&mut f, None);
+            f.light[0]
+        };
+        assert_eq!(lit(&Opts::new()), 0xff00_00c8);
+        let mut o = Opts::new();
+        o.set("light", 0.5);
+        assert_eq!(lit(&o), 0xff00_0064);
+    }
+
+    // ---- update, seek, stop, done
+
+    fn clock(p: &mut Painter<'_>, t: f64, _o: &Opts) {
+        p.px((t * 4.0).floor(), 0.0, RED);
+    }
+    static ONCE: Effect = Effect { meta: Meta { name: "once", duration: 1.0, ..Meta::DEFAULT }, draw: Some(clock), ..Effect::EMPTY };
+    static LOOPING: Effect = Effect { meta: Meta { name: "looping", duration: 1.0, loop_: true, ..Meta::DEFAULT }, draw: Some(clock), ..Effect::EMPTY };
+    fn clock_x(fx: &mut FxInstance) -> String {
+        let mut f = create_frame(8, 1, 0, 0);
+        fx.draw(&mut f, None);
+        art(&f, Layer::Base)
+    }
+
+    #[test]
+    fn a_looping_effect_draws_at_t_modulo_its_duration_and_a_one_shot_holds_its_last_moment() {
+        let mut looping = create_fx(&LOOPING, &Opts::new());
+        let mut once = create_fx(&ONCE, &Opts::new());
+        assert_eq!(clock_x(&mut looping), "#.......");
+        looping.update(0.5);
+        once.update(0.5);
+        assert_eq!(clock_x(&mut looping), "..#.....");
+        assert_eq!(clock_x(&mut once), "..#.....");
+        looping.update(0.75);
+        once.update(0.75);
+        assert_eq!(looping.t(), 1.25);
+        assert_eq!(clock_x(&mut looping), ".#......");
+        assert_eq!(clock_x(&mut once), "....#...", "held at t = duration");
+    }
+
+    #[test]
+    fn a_one_shot_is_done_at_its_duration_and_a_loop_is_never_done_until_stopped() {
+        let mut once = create_fx(&ONCE, &Opts::new());
+        for _ in 0..3 {
+            once.update(0.25);
+            assert!(!once.done());
+        }
+        once.update(0.25);
+        assert!(once.done());
+
+        let mut looping = create_fx(&LOOPING, &Opts::new());
+        for _ in 0..40 {
+            looping.update(0.25);
+            assert!(!looping.done());
+        }
+        looping.stop();
+        looping.update(0.25);
+        assert!(!looping.done(), "0.25 s into the 0.3 s fade");
+        looping.update(0.25);
+        assert!(looping.done());
+    }
+
+    #[test]
+    fn stop_cuts_a_one_shot_short_after_the_fade() {
+        static LONG: Effect = Effect { meta: Meta { name: "long", duration: 10.0, ..Meta::DEFAULT }, draw: Some(clock), ..Effect::EMPTY };
+        let mut fx = create_fx(&LONG, &Opts::new());
+        fx.update(1.0);
+        fx.stop();
+        fx.update(0.25);
+        assert!(!fx.done());
+        fx.update(0.25);
+        assert!(fx.done());
+    }
+
+    #[test]
+    fn a_second_stop_does_not_restart_the_fade() {
+        let mut fx = create_fx(&LOOPING, &Opts::new());
+        fx.stop();
+        fx.update(0.2);
+        fx.stop();
+        fx.update(0.2);
+        assert!(fx.done());
+    }
+
+    fn white_lamp(p: &mut Painter<'_>, _t: f64, _o: &Opts) {
+        p.light(0.0, 0.0, rgb(255.0, 255.0, 255.0), 1.0);
+    }
+
+    #[test]
+    fn stop_fades_the_effect_out_over_a_third_of_a_second() {
+        static GLOW: Effect = Effect { meta: Meta { name: "glow", duration: 10.0, loop_: true, ..Meta::DEFAULT }, draw: Some(white_lamp), ..Effect::EMPTY };
+        let red_light = |fx: &mut FxInstance| {
+            let mut f = create_frame(1, 1, 0, 0);
+            fx.draw(&mut f, None);
+            f.light[0] & 255
+        };
+        let mut fx = create_fx(&GLOW, &Opts::new());
+        assert_eq!(red_light(&mut fx), 255);
+        fx.stop();
+        assert_eq!(red_light(&mut fx), 255, "nothing fades before time passes");
+        fx.update(0.15);
+        assert_eq!(red_light(&mut fx), 127, "half way through the fade, half the light (255 * 0.5, truncated)");
+        fx.update(0.15);
+        assert_eq!(red_light(&mut fx), 0);
+        assert!(fx.done());
+    }
+
+    fn sweep(p: &mut Painter<'_>, t: f64, _o: &Opts) {
+        p.px((t * 30.0).floor(), 0.0, RED);
+        p.light(0.0, 1.0, rgb(255.0, 255.0, 255.0), t);
+    }
+    static SWEEP: Effect = Effect { meta: Meta { name: "sweep", duration: 1.0, ..Meta::DEFAULT }, draw: Some(sweep), ..Effect::EMPTY };
+    fn sweep_frame(fx: &mut FxInstance) -> Frame {
+        let mut f = create_frame(32, 2, 0, 0);
+        fx.draw(&mut f, None);
+        f
+    }
+
+    #[test]
+    fn seek_then_draw_equals_stepping_update_by_one_frame_for_a_draw_only_effect() {
+        let mut stepped = create_fx(&SWEEP, &Opts::new());
+        let mut t = 0.0;
+        let mut frames = Vec::new();
+        for i in 0..30 {
+            if i > 0 {
+                stepped.update(1.0 / 30.0);
+                t += 1.0 / 30.0;
+            }
+            let mut jumped = create_fx(&SWEEP, &Opts::new());
+            jumped.seek(t);
+            assert_eq!(jumped.t(), stepped.t(), "frame {i}");
+            let (a, b) = (sweep_frame(&mut stepped), sweep_frame(&mut jumped));
+            assert_eq!((a.color.as_slice(), a.light.as_slice()), (b.color.as_slice(), b.light.as_slice()), "frame {i}");
+            frames.push((t, a));
+        }
+        // frames are a pure function of t: one instance jumping around in any order gives the same ones
+        let mut roamer = create_fx(&SWEEP, &Opts::new());
+        for (t, want) in frames.iter().rev() {
+            roamer.seek(*t);
+            let got = sweep_frame(&mut roamer);
+            assert_eq!((&got.color, &got.light), (&want.color, &want.light), "seek({t})");
+        }
+    }
+
+    thread_local! {
+        static STEPS: RefCell<Vec<f64>> = const { RefCell::new(Vec::new()) };
+    }
+    /// Counts and records its update steps; draws one pixel per step taken.
+    struct Probe {
+        steps: usize,
+    }
+    impl Sim for Probe {
+        fn update(&mut self, dt: f64, _o: &Opts) {
+            self.steps += 1;
+            STEPS.with(|s| s.borrow_mut().push(dt));
+        }
+        fn draw(&mut self, p: &mut Painter<'_>, _t: f64, _o: &Opts) {
+            for x in 0..self.steps {
+                p.px(x as f64, 0.0, RED);
+            }
+        }
+    }
+    fn make_probe(_: &Opts) -> Box<dyn Sim> {
+        Box::new(Probe { steps: 0 })
+    }
+    static PROBE: Effect = Effect { meta: Meta { name: "probe", duration: 10.0, ..Meta::DEFAULT }, create: Some(make_probe), ..Effect::EMPTY };
+    fn probe_steps(dt: f64) -> Vec<f64> {
+        STEPS.with(|s| s.borrow_mut().clear());
+        let mut fx = create_fx(&PROBE, &Opts::new());
+        fx.update(dt);
+        assert_eq!(fx.t(), dt);
+        STEPS.with(|s| s.borrow().clone())
+    }
+
+    #[test]
+    fn a_sim_steps_at_120_hz_or_finer_whatever_the_caller_dt() {
+        // (dt, steps) for 30, 60 and 24 fps, a long frame, and frames shorter than a 120 Hz step
+        for (dt, n) in [(1.0 / 30.0, 4), (1.0 / 60.0, 2), (1.0 / 24.0, 5), (0.1, 12), (1.0 / 120.0, 1), (1.0 / 240.0, 1)] {
+            let steps = probe_steps(dt);
+            assert_eq!(steps.len(), n, "dt {dt}");
+            assert!(steps.iter().all(|&s| s <= 1.0 / 120.0 + 1e-12), "dt {dt}: {steps:?}");
+            assert!((steps.iter().sum::<f64>() - dt).abs() < 1e-12, "the steps add up to dt {dt}: {steps:?}");
+        }
+    }
+
+    #[test]
+    fn a_sim_sees_the_same_steps_however_the_caller_slices_time() {
+        let draw = |fx: &mut FxInstance| {
+            let mut f = create_frame(16, 1, 0, 0);
+            fx.draw(&mut f, None);
+            art(&f, Layer::Base)
+        };
+        let mut one = create_fx(&PROBE, &Opts::new());
+        one.update(1.0 / 30.0);
+        let mut four = create_fx(&PROBE, &Opts::new());
+        for _ in 0..4 {
+            four.update(1.0 / 120.0);
+        }
+        assert_eq!(draw(&mut one), "####............");
+        assert_eq!(draw(&mut one), draw(&mut four));
+    }
+
+    #[cfg(debug_assertions)]
+    #[test]
+    #[should_panic(expected = "seek on a sim effect")]
+    fn seek_is_for_effects_without_a_sim() {
+        create_fx(&PROBE, &Opts::new()).seek(0.5);
+    }
+
+    // ---- options
+
+    const OPTS_META: Meta = Meta {
+        name: "opts",
+        options: r##"{"a":1,"pal":["#000000","#808080","#ffffff"],"n":["a","b","c"],"s":"x"}"##,
+        ..Meta::DEFAULT
+    };
+    fn opts(json: &str) -> Opts {
+        Opts::from_json(js::json_parse(json).unwrap())
+    }
+    fn keys(o: &Opts) -> Vec<&str> {
+        let Json::Obj(m) = &o.json else { unreachable!() };
+        m.iter().map(|(k, _)| k.as_str()).collect()
+    }
+    fn strs(o: &Opts, k: &str) -> Vec<String> {
+        o.get(k).unwrap().as_array().unwrap().iter().map(|v| v.as_str().unwrap().to_string()).collect()
+    }
+
+    #[test]
+    fn resolve_options_overlays_the_callers_options_on_the_defaults_in_default_order() {
+        let r = resolve_options(&OPTS_META, &opts(r#"{"s":"y","extra":true,"a":5}"#));
+        assert_eq!(r.num("a"), 5.0);
+        assert_eq!(r.str("s"), "y");
+        assert!(r.flag("extra"), "caller keys the effect doesn't define are kept");
+        assert_eq!(strs(&r, "n"), ["a", "b", "c"], "defaults the caller left out stay");
+        assert_eq!(keys(&r), ["a", "pal", "n", "s", "extra"]);
+        // no caller options: the defaults
+        let d = resolve_options(&OPTS_META, &Opts::new());
+        assert_eq!(d.json, OPTS_META.options());
+    }
+
+    #[test]
+    fn resolve_options_resamples_a_longer_colour_ramp_to_the_default_length_keeping_both_ends() {
+        let long = opts(r##"{"pal":["#000000","#111111","#222222","#333333","#444444"]}"##);
+        // 5 -> 3: entries round(i * 4 / 2) = 0, 2, 4
+        assert_eq!(strs(&resolve_options(&OPTS_META, &long), "pal"), ["#000000", "#222222", "#444444"]);
+        let seven = opts(r##"{"pal":["#000001","#000002","#000003","#000004","#000005","#000006","#000007"]}"##);
+        // 7 -> 3: round(i * 6 / 2) = 0, 3, 6
+        assert_eq!(strs(&resolve_options(&OPTS_META, &seven), "pal"), ["#000001", "#000004", "#000007"]);
+    }
+
+    #[test]
+    fn resolve_options_stretches_a_shorter_colour_ramp_and_still_ends_on_its_last_colour() {
+        // 2 -> 3: round(i / 2) = 0, 1 (0.5 rounds up as in JS), 1
+        let two = opts(r##"{"pal":["#102030","#a0b0c0"]}"##);
+        assert_eq!(strs(&resolve_options(&OPTS_META, &two), "pal"), ["#102030", "#a0b0c0", "#a0b0c0"]);
+        let one = opts(r##"{"pal":["#102030"]}"##);
+        assert_eq!(strs(&resolve_options(&OPTS_META, &one), "pal"), ["#102030", "#102030", "#102030"]);
+    }
+
+    #[test]
+    fn resolve_options_resamples_a_ramp_of_colour_numbers_into_hex_strings() {
+        let mut o = Opts::new();
+        o.set("pal", vec![Json::Num(RED as f64), Json::Num(GREEN as f64)]);
+        assert_eq!(strs(&resolve_options(&OPTS_META, &o), "pal"), ["#ff0000", "#00ff00", "#00ff00"]);
+    }
+
+    #[test]
+    fn resolve_options_leaves_a_ramp_of_the_default_length_as_given() {
+        let same = opts(r##"{"pal":["#ABCDEF","#123456","#FEDCBA"]}"##);
+        assert_eq!(resolve_options(&OPTS_META, &same).get("pal"), same.get("pal"));
+    }
+
+    #[test]
+    fn resolve_options_leaves_arrays_that_are_not_colour_ramps_alone() {
+        // a list that is not colours keeps its own length
+        let r = resolve_options(&OPTS_META, &opts(r#"{"n":["x","y","z","w","v"]}"#));
+        assert_eq!(strs(&r, "n"), ["x", "y", "z", "w", "v"]);
+        let r = resolve_options(&OPTS_META, &opts(r#"{"n":["x"]}"#));
+        assert_eq!(strs(&r, "n"), ["x"]);
+        // a value that is not a colour ramp replaces a ramp default untouched
+        for odd in [r#"["a","b"]"#, "[]", "\"\"", "7", r##"["#000000", null]"##] {
+            let r = resolve_options(&OPTS_META, &opts(&format!(r#"{{"pal":{odd}}}"#)));
+            assert_eq!(r.get("pal"), js::json_parse(odd).ok().as_ref(), "{odd}");
+        }
+    }
+
+    #[test]
+    #[should_panic(expected = "options must be an object")]
+    fn opts_from_json_rejects_anything_but_an_object() {
+        Opts::from_json(Json::Arr(vec![]));
+    }
+
+    #[test]
+    fn opts_from_json_keeps_an_objects_key_order_and_set_keeps_a_keys_place() {
+        let mut o = opts(r#"{"b":1,"a":2}"#);
+        o.set("b", 3.0).set("c", 4.0);
+        assert_eq!(keys(&o), ["b", "a", "c"]);
+        assert_eq!(o.num("b"), 3.0);
+        assert!(o.has("c") && !o.has("d"));
+    }
+
+    #[test]
+    fn num_reads_a_value_as_javascript_arithmetic_would() {
+        let o = opts(r#"{"n":3.5,"s":"2.5","pad":" 7 ","empty":"","bad":"abc","t":true,"f":false,"nil":null,"arr":[],"one":[5],"two":[1,2],"obj":{}}"#);
+        assert_eq!(o.num("n"), 3.5);
+        assert_eq!(o.num("s"), 2.5);
+        assert_eq!(o.num("pad"), 7.0);
+        assert_eq!(o.num("empty"), 0.0);
+        assert_eq!((o.num("t"), o.num("f"), o.num("nil")), (1.0, 0.0, 0.0));
+        assert_eq!((o.num("arr"), o.num("one")), (0.0, 5.0));
+        for k in ["missing", "bad", "two", "obj"] {
+            assert!(o.num(k).is_nan(), "{k}");
+        }
+    }
+
+    #[test]
+    fn num_or_falls_back_only_for_missing_and_null() {
+        let o = opts(r#"{"zero":0,"empty":"","no":false,"nil":null,"bad":"abc","n":4}"#);
+        assert_eq!(o.num_or("missing", 9.0), 9.0);
+        assert_eq!(o.num_or("nil", 9.0), 9.0);
+        assert_eq!(o.num_or("n", 9.0), 4.0);
+        assert_eq!(o.num_or("zero", 9.0), 0.0, "0 is a value");
+        assert_eq!(o.num_or("empty", 9.0), 0.0, "\"\" converts to 0");
+        assert_eq!(o.num_or("no", 9.0), 0.0);
+        assert!(o.num_or("bad", 9.0).is_nan(), "a bad string is NaN, not the fallback");
+    }
+
+    #[test]
+    fn flag_follows_javascript_truthiness() {
+        let mut o = opts(
+            r#"{"zero":0,"empty":"","nil":null,"no":false,"one":1,"neg":-1,"zstr":"0","fstr":"false","arr":[],"obj":{},"yes":true}"#,
+        );
+        o.set("nan", f64::NAN);
+        for k in ["missing", "zero", "empty", "nil", "no", "nan"] {
+            assert!(!o.flag(k), "{k} is falsy");
+        }
+        for k in ["one", "neg", "zstr", "fstr", "arr", "obj", "yes"] {
+            assert!(o.flag(k), "{k} is truthy");
+        }
+    }
+
+    #[test]
+    fn color_reads_a_hex_string_or_a_colour_number() {
+        let o = opts(r##"{"hex":"#00ff00","short":"#f80","bare":"0000ff","num":4278190335}"##);
+        assert_eq!(o.color("hex"), GREEN);
+        assert_eq!(o.color("short"), rgb(255.0, 136.0, 0.0));
+        assert_eq!(o.color("bare"), BLUE);
+        assert_eq!(o.color("num"), RED, "a number is a colour as it is");
+        assert_eq!(o.color("missing"), 0);
+    }
+
+    #[test]
+    fn ramp_reads_each_entry_as_a_colour_and_is_empty_for_anything_else() {
+        let o = opts(r##"{"mix":["#ff0000",4278255360,"00f"],"text":"#ff0000","none":null}"##);
+        assert_eq!(o.ramp("mix"), [RED, GREEN, BLUE]);
+        assert!(o.ramp("text").is_empty() && o.ramp("none").is_empty() && o.ramp("missing").is_empty());
+    }
+
+    #[test]
+    fn nums_str_and_text_coerce_as_effects_read_them() {
+        let o = opts(r#"{"list":["1",2,null,true],"s":"hi","n":1.5,"arr":[1,null,"x"],"nil":null}"#);
+        assert_eq!(o.nums("list"), [1.0, 2.0, 0.0, 1.0]);
+        assert!(o.nums("s").is_empty());
+        assert_eq!(o.str("s"), "hi");
+        assert_eq!(o.str("n"), "", "str is empty for what isn't a string");
+        assert_eq!(o.text("n"), "1.5");
+        assert_eq!(o.text("arr"), "1,,x");
+        assert_eq!(o.text("nil"), "null");
+        assert_eq!(o.text("missing"), "undefined");
+    }
+
+    // ---- compositing
+
+    /// A 1 x n frame with these colours and light.
+    fn strip(color: &[u32], light: &[u32]) -> Frame {
+        let mut f = create_frame(color.len(), 1, 0, 0);
+        f.color.copy_from_slice(color);
+        f.light.copy_from_slice(light);
+        f
+    }
+    fn bytes(f: &Frame, bg: Bg, light_k: f64) -> Vec<u8> {
+        let mut out = vec![0; f.w * f.h * 4];
+        composite(f, &mut out, bg, light_k);
+        out
+    }
+
+    #[test]
+    fn clamp_u8_maps_nan_to_zero_clamps_and_rounds_half_to_even() {
+        assert_eq!(clamp_u8(f64::NAN), 0);
+        assert_eq!((clamp_u8(-5.0), clamp_u8(f64::NEG_INFINITY)), (0, 0));
+        assert_eq!((clamp_u8(300.0), clamp_u8(255.0), clamp_u8(f64::INFINITY)), (255, 255, 255));
+        assert_eq!((clamp_u8(0.4), clamp_u8(0.6), clamp_u8(254.6)), (0, 1, 255));
+        // ties go to the even neighbour, like a Uint8ClampedArray store
+        assert_eq!((clamp_u8(0.5), clamp_u8(1.5), clamp_u8(2.5), clamp_u8(126.5), clamp_u8(127.5), clamp_u8(254.5)), (0, 2, 2, 126, 128, 254));
+    }
+
+    #[test]
+    fn composite_an_opaque_colour_hides_the_background() {
+        let f = strip(&[RED], &[0]);
+        assert_eq!(bytes(&f, Bg::Flat(BLUE), 1.0), [255, 0, 0, 255]);
+        assert_eq!(bytes(&f, Bg::None, 1.0), [255, 0, 0, 255]);
+    }
+
+    #[test]
+    fn composite_a_translucent_colour_mixes_with_the_background_and_is_opaque() {
+        // alpha 128 red over blue: red 255 * 128/255 = 128, blue 255 * 127/255 = 127
+        let half_red = (128 << 24) | 0xff;
+        let f = strip(&[half_red], &[0]);
+        assert_eq!(bytes(&f, Bg::Flat(BLUE), 1.0), [128, 0, 127, 255]);
+    }
+
+    #[test]
+    fn composite_with_no_background_leaves_the_colours_own_alpha() {
+        let half_red = (128 << 24) | 0xff;
+        let f = strip(&[half_red, 0], &[0, 0]);
+        assert_eq!(bytes(&f, Bg::None, 1.0), [255, 0, 0, 128, 0, 0, 0, 0]);
+        // nothing painted shows the background
+        assert_eq!(bytes(&f, Bg::Flat(GREEN), 1.0)[4..], [0, 255, 0, 255]);
+    }
+
+    #[test]
+    fn composite_with_a_buffer_background_uses_each_pixels_own_background() {
+        let f = strip(&[0, 0], &[0, 0]);
+        assert_eq!(bytes(&f, Bg::Buf(&[RED, BLUE]), 1.0), [255, 0, 0, 255, 0, 0, 255, 255]);
+    }
+
+    #[test]
+    fn composite_adds_light_to_the_colour_and_scales_it_by_light_k() {
+        let f = strip(&[rgb(100.0, 50.0, 0.0)], &[rgb(10.0, 200.0, 0.0)]);
+        assert_eq!(bytes(&f, Bg::None, 1.0), [110, 250, 0, 255]);
+        assert_eq!(bytes(&f, Bg::None, 0.5), [105, 150, 0, 255]);
+        assert_eq!(bytes(&f, Bg::None, 0.0), [100, 50, 0, 255], "no light at k = 0");
+        let hot = strip(&[rgb(100.0, 50.0, 0.0)], &[rgb(200.0, 255.0, 0.0)]);
+        assert_eq!(bytes(&hot, Bg::None, 1.0), [255, 255, 0, 255], "the sum stops at 255");
+    }
+
+    #[test]
+    fn composite_light_alone_over_a_transparent_background_gets_the_alpha_of_its_brightest_channel() {
+        // green 102/255 = 0.4 of full light: colour stretched to full strength at alpha 102
+        let f = strip(&[0], &[rgb(0.0, 102.0, 0.0)]);
+        assert_eq!(bytes(&f, Bg::None, 1.0), [0, 255, 0, 102]);
+        let full = strip(&[0], &[rgb(0.0, 255.0, 0.0)]);
+        assert_eq!(bytes(&full, Bg::None, 1.0), [0, 255, 0, 255]);
+        // over a background the light just adds
+        assert_eq!(bytes(&f, Bg::Flat(rgb(0.0, 0.0, 0.0)), 1.0), [0, 102, 0, 255]);
+    }
+
+    #[test]
+    fn composite_ignores_the_alpha_byte_of_the_light_buffer() {
+        let f = strip(&[RED], &[0xff00_0000]);
+        assert_eq!(bytes(&f, Bg::None, 1.0), [255, 0, 0, 255]);
+        let g = strip(&[rgb(1.0, 1.0, 1.0)], &[0x0001_0203]);
+        assert_eq!(bytes(&g, Bg::None, 1.0), [4, 3, 2, 255]);
+    }
+
+    /// A 1 x 1 split frame with these colours on Back, Base and Front, and this light.
+    fn stack(back: u32, base: u32, front: u32, light: u32) -> Frame {
+        let mut f = create_split_frame(1, 1, 0, 0);
+        for (l, c) in [(Layer::Back, back), (Layer::Base, base), (Layer::Front, front)] {
+            if c != 0 {
+                px_on(&mut f, l, 0.0, 0.0, c);
+            }
+        }
+        f.light[0] = light;
+        f
+    }
+    fn layered(f: &Frame, bg: Bg, show: &[Layer]) -> Vec<u8> {
+        let mut out = vec![0; f.w * f.h * 4];
+        composite_layers(f, &mut out, bg, show);
+        out
+    }
+
+    #[test]
+    fn composite_layers_puts_front_over_base_over_back_whatever_order_show_lists_them() {
+        let f = stack(RED, BLUE, GREEN, 0);
+        assert_eq!(layered(&f, Bg::None, &Layer::ALL), [0, 255, 0, 255]);
+        assert_eq!(layered(&f, Bg::None, &[Layer::Front, Layer::Base, Layer::Back]), [0, 255, 0, 255]);
+        assert_eq!(layered(&f, Bg::None, &[Layer::Back, Layer::Base]), [0, 0, 255, 255]);
+        assert_eq!(layered(&f, Bg::None, &[Layer::Front, Layer::Back]), [0, 255, 0, 255]);
+        assert_eq!(layered(&f, Bg::None, &[Layer::Back]), [255, 0, 0, 255]);
+        let g = stack(RED, 0, 0, 0);
+        assert_eq!(layered(&g, Bg::None, &[Layer::Base, Layer::Front]), [0, 0, 0, 0], "hidden layers add nothing");
+    }
+
+    #[test]
+    fn composite_layers_blends_a_translucent_layer_over_the_one_below() {
+        // alpha 128 blue over opaque red: red 255 * 127/255 = 127, blue 255 * 128/255 = 128, alpha stays 255
+        let half_blue = (128 << 24) | 0x00ff_0000;
+        let f = stack(RED, half_blue, 0, 0);
+        assert_eq!(layered(&f, Bg::None, &Layer::ALL), [127, 0, 128, 255]);
+        // over nothing it keeps its own alpha
+        let alone = stack(0, half_blue, 0, 0);
+        assert_eq!(layered(&alone, Bg::None, &Layer::ALL), [0, 0, 255, 128]);
+        // and over a background it mixes with that
+        assert_eq!(layered(&alone, Bg::Flat(RED), &Layer::ALL), [127, 0, 128, 255]);
+    }
+
+    #[test]
+    fn composite_layers_adds_the_light_on_top_only_when_light_is_shown() {
+        let f = stack(RED, 0, 0, rgb(0.0, 100.0, 0.0));
+        assert_eq!(layered(&f, Bg::None, &Layer::ALL), [255, 100, 0, 255]);
+        assert_eq!(layered(&f, Bg::None, &[Layer::Back, Layer::Base, Layer::Front]), [255, 0, 0, 255]);
+        assert_eq!(layered(&f, Bg::Flat(rgb(0.0, 0.0, 0.0)), &[Layer::Light]), [0, 100, 0, 255], "light alone over a background");
+    }
+
+    #[test]
+    fn composite_layers_on_a_plain_frame_shows_its_one_colour_buffer() {
+        let mut f = create_frame(1, 1, 0, 0);
+        f.color[0] = BLUE;
+        assert_eq!(layered(&f, Bg::None, &Layer::ALL), [0, 0, 255, 255]);
+        assert_eq!(layered(&f, Bg::None, &[Layer::Back]), [0, 0, 0, 0], "Back is not there");
+    }
+
+    #[test]
+    fn layer_rgba_gives_straight_alpha_bytes_and_transparent_where_alpha_is_zero() {
+        let mut f = create_frame(3, 1, 0, 0);
+        f.color.copy_from_slice(&[0x8030_2010, 0x0030_2010, RED]);
+        assert_eq!(layer_rgba(&f, Layer::Base), [0x10, 0x20, 0x30, 0x80, 0, 0, 0, 0, 255, 0, 0, 255]);
+    }
+
+    #[test]
+    fn layer_rgba_makes_light_opaque_where_it_is_lit() {
+        let mut f = create_frame(3, 1, 0, 0);
+        f.light.copy_from_slice(&[0x0030_2010, 0xff00_0000, 0xff00_00ff]);
+        // the alpha byte of the buffer is neither needed nor enough: only a colour makes a pixel lit
+        assert_eq!(layer_rgba(&f, Layer::Light), [0x10, 0x20, 0x30, 255, 0, 0, 0, 0, 255, 0, 0, 255]);
+    }
+
+    #[test]
+    fn layer_rgba_reads_each_layer_of_a_split_frame_whichever_is_being_painted() {
+        let mut f = create_split_frame(2, 1, 0, 0);
+        px_on(&mut f, Layer::Back, 0.0, 0.0, RED);
+        px_on(&mut f, Layer::Front, 1.0, 0.0, GREEN);
+        f.on(Layer::Base);
+        assert_eq!(layer_rgba(&f, Layer::Back), [255, 0, 0, 255, 0, 0, 0, 0]);
+        assert_eq!(layer_rgba(&f, Layer::Front), [0, 0, 0, 0, 0, 255, 0, 255]);
+        assert_eq!(layer_rgba(&f, Layer::Base), [0; 8]);
+        assert_eq!(layer_rgba(&f, Layer::Light), [0; 8]);
+    }
+
+    #[test]
+    fn layer_rgba_of_a_layer_a_plain_frame_lacks_is_transparent_and_full_size() {
+        let mut f = create_frame(2, 2, 0, 0);
+        f.color[0] = RED;
+        assert_eq!(layer_rgba(&f, Layer::Back), [0; 16]);
+        assert_eq!(layer_rgba(&f, Layer::Front), [0; 16]);
+        assert_eq!(layer_rgba(&f, Layer::Base)[..4], [255, 0, 0, 255]);
+    }
+}

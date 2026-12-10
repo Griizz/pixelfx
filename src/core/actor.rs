@@ -204,6 +204,7 @@ pub fn actor_alpha_of(effect: &Effect, t: f64, o: &Opts) -> f64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::core::fx::{create_frame, painter_for};
 
     fn pivot(m: &Mask) -> [f64; 2] {
         [(m.w as f64 / 2.0).floor(), m.h as f64]
@@ -234,5 +235,87 @@ mod tests {
     fn actor_is_send_sync() {
         fn check<T: Send + Sync>() {}
         check::<Actor>();
+    }
+
+    const FEET: [f64; 2] = [20.0, 45.0];
+    /// The cells of the actor's mask, as (x, y) relative to its feet, row by row.
+    fn mask_cells(actor: &Actor) -> Vec<(i32, i32)> {
+        let m = &actor.mask;
+        let mut out = Vec::new();
+        for y in 0..m.h {
+            for x in 0..m.w {
+                if m.data[y * m.w + x] != 0 {
+                    out.push((actor.x as i32 + x as i32, actor.y as i32 + y as i32));
+                }
+            }
+        }
+        out.sort_by_key(|&(x, y)| (y, x));
+        out
+    }
+
+    #[test]
+    fn draw_actor_paints_exactly_the_mask_with_the_feet_at_the_origin() {
+        for k in [1, 2] {
+            let actor = stock_actor(k);
+            let mut f = create_frame(40, 50, 0, 0);
+            let mut p = painter_for(&mut f);
+            p.place(FEET[0], FEET[1], false, 0.0);
+            draw_actor(&mut p, &actor, 1.0);
+            let lit: Vec<(i32, i32)> = (0..50).flat_map(|y| (0..40).map(move |x| (x, y))).filter(|&(x, y)| f.color[y * 40 + x] != 0).map(|(x, y)| (x as i32 - 20, y as i32 - 45)).collect();
+            assert_eq!(lit, mask_cells(&actor), "k = {k}");
+            assert!(lit.iter().all(|&(_, y)| y < 0), "k = {k}: the figure stands above its feet");
+        }
+    }
+
+    #[test]
+    fn draw_actor_at_a_part_alpha_draws_a_part_of_the_pixels_and_at_zero_none() {
+        let actor = stock_actor(2);
+        let place = |a: f64| {
+            let mut f = create_frame(40, 50, 0, 0);
+            let mut p = painter_for(&mut f);
+            p.place(FEET[0], FEET[1], false, 0.0);
+            draw_actor(&mut p, &actor, a);
+            f.color.iter().enumerate().filter(|(_, &c)| c != 0).map(|(i, _)| i).collect::<Vec<usize>>()
+        };
+        let (full, half) = (place(1.0), place(0.5));
+        assert!(place(0.0).is_empty());
+        assert!(!half.is_empty() && half.len() < full.len(), "{} of {} pixels", half.len(), full.len());
+        assert!(half.iter().all(|i| full.contains(i)), "the dither keeps pixels of the figure");
+    }
+
+    #[test]
+    fn anchors_lie_on_the_figure_head_at_its_top_and_chest_and_eyes_on_the_mask() {
+        for k in [1, 2] {
+            let a = stock_actor(k);
+            let on_mask = |p: [f64; 2]| {
+                let (col, row) = (p[0] - a.x, p[1] - a.y);
+                col >= 0.0 && row >= 0.0 && (col as usize) < a.mask.w && (row as usize) < a.mask.h && a.mask.data[row as usize * a.mask.w + col as usize] != 0
+            };
+            let cells = mask_cells(&a);
+            let top = cells.iter().map(|c| c.1).min().unwrap();
+            assert_eq!(a.head[1], top as f64, "k = {k}: the head anchor is at the top of the figure");
+            assert!(cells.iter().any(|&(x, y)| y == top && (x as f64 - a.head[0]).abs() <= 3.0), "k = {k}: and over the figure's middle");
+            assert!(a.chest[1] > a.head[1] && a.chest[1] < 0.0, "k = {k}: the chest is between the head and the feet");
+            assert!(on_mask(a.chest), "k = {k}: chest {:?}", a.chest);
+        }
+        // the 2x actor has eyes; both sit on the mask (a game's effect aims at them), the 1x actor has none
+        let two = stock_actor(2);
+        let eyes = two.eyes.expect("the 2x actor has eyes");
+        for e in eyes {
+            let (col, row) = (e[0] as usize, e[1] as usize);
+            assert!(two.mask.data[row * two.mask.w + col] != 0, "eye {e:?} is off the figure");
+        }
+        assert!(stock_actor(1).eyes.is_none());
+    }
+
+    static FADING: Effect = Effect { actor_alpha: Some(|t, o| 1.0 - t * 0.5 + o.num_or("boost", 0.0)), ..Effect::EMPTY };
+
+    #[test]
+    fn actor_alpha_is_1_unless_the_effect_says_otherwise_and_then_follows_time_and_options() {
+        let mut o = Opts::new();
+        assert_eq!(actor_alpha_of(&Effect::EMPTY, 0.7, &o), 1.0);
+        assert_eq!(actor_alpha_of(&FADING, 0.5, &o), 0.75);
+        o.set("boost", 0.125);
+        assert_eq!(actor_alpha_of(&FADING, 0.5, &o), 0.875);
     }
 }

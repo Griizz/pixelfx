@@ -17,6 +17,8 @@ pub mod rig;
 pub mod scene;
 pub mod shapes;
 pub mod sim;
+#[cfg(test)]
+pub(crate) mod testkit;
 
 pub use act::{act_bounds, act_span, act_timing, create_act, key, key_how, lerp_pose, pose_at, Act, ActDraw, ActInstance, Dust, Hit, Key, Skin, Target, TargetDef, SKINS};
 pub use actor::{actor_alpha_of, draw_actor, stock_actor, Actor, Anchors, DUMMY_PAL, HERO, HERO2, HERO_PAL};

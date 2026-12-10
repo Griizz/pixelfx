@@ -1460,3 +1460,1290 @@ struct Run {
 pub fn pal(entries: &[(char, &str)]) -> Vec<(char, u32)> {
     entries.iter().map(|&(c, h)| (c, hex(h))).collect()
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::core::fx::{clear_frame, create_frame, create_split_frame};
+    use crate::core::testkit::{art, drawn};
+    use std::f64::consts::PI;
+
+    const RED: u32 = 0xffff0000;
+    const GREEN: u32 = 0xff00ff00;
+    const BLUE: u32 = 0xff0000ff;
+    const WHITE: u32 = 0xffffffff;
+
+    fn pic(rows: &[&str]) -> String {
+        rows.join("\n")
+    }
+
+    /// The colour buffer being painted as rows: the character `key` gives for each colour, '.' for none, '?' for a
+    /// colour not in `key`.
+    fn colours(f: &Frame, key: &[(u32, char)]) -> String {
+        let row = |row: &[u32]| row.iter().map(|&c| if c == 0 { '.' } else { key.iter().find(|k| k.0 == c).map_or('?', |k| k.1) }).collect::<String>();
+        f.color.chunks(f.w).map(row).collect::<Vec<_>>().join("\n")
+    }
+
+    /// A fresh frame (not split, origin 0, 0) painted by `draw`.
+    fn paint(w: usize, h: usize, draw: impl FnOnce(&mut Painter)) -> Frame {
+        let mut f = create_frame(w, h, 0, 0);
+        draw(&mut Painter::new(&mut f));
+        f
+    }
+
+    fn red(c: u32) -> u32 {
+        (c >> 16) & 255
+    }
+
+    // ---- layer routing
+
+    type Draw = fn(&mut Painter);
+
+    macro_rules! draws {
+        ($($name:literal => |$p:ident| $body:expr),* $(,)?) => {
+            vec![$(($name, (|$p: &mut Painter| { $body; }) as Draw)),*]
+        };
+    }
+
+    /// Every primitive that paints colour, once with arguments the fast paths take and once with closures that
+    /// force the per-pixel path, each drawing something inside a 12 x 12 frame.
+    fn colour_prims() -> Vec<(&'static str, Draw)> {
+        draws! {
+            "put" => |p| p.put(5.0, 5.0, RED, 1.0),
+            "px" => |p| p.px(5.5, 5.5, RED),
+            "dot" => |p| p.dot(5.0, 5.0, RED, 1.0),
+            "blend" => |p| p.blend(5.0, 5.0, RED, 0.5),
+            "blend_px" => |p| p.blend_px(5.0, 5.0, RED, 0.5),
+            "disc (fast)" => |p| p.disc(6.0, 6.0, 3.0, RED, 1.0),
+            "disc (per pixel)" => |p| p.disc(6.0, 6.0, 3.0, |_: f64, _: f64| RED, |_: f64, _: f64| 1.0),
+            "disc (one pixel)" => |p| p.disc(6.0, 6.0, 0.3, RED, 1.0),
+            "line (fast)" => |p| p.line(1.0, 1.0, 9.0, 5.0, RED, 1.0),
+            "line (per pixel)" => |p| p.line(1.0, 1.0, 9.0, 5.0, |_: f64| RED, |_: f64| 1.0),
+            "polyline" => |p| p.polyline(&[[1.0, 1.0], [9.0, 1.0], [9.0, 9.0]], RED, 1.0),
+            "beam" => |p| p.beam(2.0, 2.0, 9.0, 6.0, 2.0, RED, 1.0),
+            "circle (fast)" => |p| p.circle(6.0, 6.0, 3.0, RED, 1.0),
+            "circle (per pixel)" => |p| p.circle(6.0, 6.0, 3.0, |_: f64, _: f64| RED, |_: f64, _: f64| 1.0),
+            "circle (one pixel)" => |p| p.circle(6.0, 6.0, 0.5, RED, 1.0),
+            "ellipse" => |p| p.ellipse(6.0, 6.0, 4.0, 2.0, RED, 1.0),
+            "ring (fast)" => |p| p.ring(6.0, 6.0, 4.0, 2.0, RED, 1.0),
+            "ring (per pixel)" => |p| p.ring(6.0, 6.0, 4.0, 2.0, |_: f64, _: f64| RED, |_: f64, _: f64| 1.0),
+            "arc" => |p| p.arc(6.0, 6.0, 4.0, 2.0, 0.0, 3.0, RED, 1.0),
+            "rect" => |p| p.rect(2.0, 3.0, 5.0, 4.0, RED, 1.0),
+            "poly (fast)" => |p| p.poly(&[[2.0, 2.0], [10.0, 3.0], [5.0, 10.0]], RED, 1.0),
+            "poly (per pixel)" => |p| p.poly(&[[2.0, 2.0], [10.0, 3.0], [5.0, 10.0]], |_: f64, _: f64| RED, |_: f64, _: f64| 1.0),
+            "tri" => |p| p.tri(2.0, 2.0, 10.0, 3.0, 5.0, 10.0, RED, 1.0),
+            "shade" => |p| p.shade(2.0, 2.0, 6.0, 6.0, |_, _, o| {
+                o.c = RED;
+                0
+            }),
+            "each" => |p| p.each(2.0, 2.0, 6.0, 6.0, |p, _, _, sx, sy| p.put(sx, sy, RED, 1.0)),
+            "sprite" => |p| p.sprite(&["#.#", ".#."], &[('#', RED)], 3.0, 3.0, &SpriteOpts::default()),
+            "text" => |p| p.text("I", 2.0, 2.0, RED, &TextOpts::default()),
+            "mask" => |p| p.mask(&Mask { w: 2, h: 2, data: vec![1, 1, 1, 1] }, 3.0, 3.0, RED, 1.0),
+            "outline" => |p| p.outline(&Mask { w: 2, h: 2, data: vec![1, 1, 1, 1] }, 3.0, 3.0, RED, 1.0),
+        }
+    }
+
+    /// Every primitive that adds light, inside a 12 x 12 frame.
+    fn light_prims() -> Vec<(&'static str, Draw)> {
+        draws! {
+            "add" => |p| p.add(5.0, 5.0, WHITE, 1.0),
+            "light" => |p| p.light(5.5, 5.5, WHITE, 1.0),
+            "glow" => |p| p.glow(6.0, 6.0, 4.0, WHITE, 1.0),
+            "glow_line" => |p| p.glow_line(3.0, 6.0, 9.0, 6.0, 3.0, WHITE, 1.0),
+            "glow_ring" => |p| p.glow_ring(6.0, 6.0, 3.0, 2.0, WHITE, 1.0),
+        }
+    }
+
+    #[test]
+    fn every_colour_primitive_writes_only_the_layer_on() {
+        for (name, draw) in colour_prims() {
+            let mut reference = create_split_frame(12, 12, 0, 0);
+            draw(&mut Painter::new(&mut reference));
+            let want = reference.pixels(Layer::Base).to_vec();
+            assert!(want.iter().any(|&c| c != 0), "{name} paints nothing on Base");
+            assert!(reference.pixels(Layer::Light).iter().all(|&c| c == 0), "{name} writes light");
+            for layer in Layer::COLORS {
+                let mut f = create_split_frame(12, 12, 0, 0);
+                let mut p = Painter::new(&mut f);
+                p.on(layer);
+                draw(&mut p);
+                assert_eq!(drawn(&f), vec![layer], "{name} on {layer:?}");
+                assert!(f.pixels(layer) == want.as_slice(), "{name} on {layer:?} paints other pixels than on Base");
+            }
+        }
+    }
+
+    #[test]
+    fn every_light_primitive_writes_only_light_whatever_layer_is_on() {
+        for (name, draw) in light_prims() {
+            let mut reference = create_split_frame(12, 12, 0, 0);
+            draw(&mut Painter::new(&mut reference));
+            let want = reference.pixels(Layer::Light).to_vec();
+            assert!(want.iter().any(|&c| c != 0), "{name} adds no light");
+            for layer in Layer::ALL {
+                let mut f = create_split_frame(12, 12, 0, 0);
+                let mut p = Painter::new(&mut f);
+                p.on(layer);
+                draw(&mut p);
+                assert_eq!(drawn(&f), vec![Layer::Light], "{name} on {layer:?}");
+                assert!(f.pixels(Layer::Light) == want.as_slice(), "{name} on {layer:?} adds other light than on Base");
+            }
+        }
+    }
+
+    #[test]
+    fn shade_puts_its_colour_on_the_layer_on_and_its_light_on_light() {
+        for layer in Layer::COLORS {
+            let mut f = create_split_frame(6, 6, 0, 0);
+            let mut p = Painter::new(&mut f);
+            p.on(layer);
+            p.shade(0.0, 0.0, 3.0, 3.0, |_, _, o| {
+                o.c = RED;
+                o.k = 0.5;
+                0
+            });
+            assert_eq!(drawn(&f), vec![layer, Layer::Light], "shade with light on {layer:?}");
+        }
+    }
+
+    #[test]
+    fn on_does_nothing_in_a_frame_that_is_not_split() {
+        let prims: Vec<_> = colour_prims().into_iter().chain(light_prims()).collect();
+        for (name, draw) in prims {
+            let mut base = create_frame(12, 12, 0, 0);
+            draw(&mut Painter::new(&mut base));
+            for layer in Layer::ALL {
+                let mut f = create_frame(12, 12, 0, 0);
+                let mut p = Painter::new(&mut f);
+                p.on(layer);
+                assert_eq!(p.layer(), Layer::Base, "{name}: on({layer:?}) moved a frame that is not split");
+                draw(&mut p);
+                assert!(f.color == base.color && f.light == base.light, "{name}: on({layer:?}) changed what is painted");
+                assert!(f.pixels(Layer::Back).is_empty() && f.pixels(Layer::Front).is_empty(), "{name}: on({layer:?}) made a layer");
+            }
+        }
+    }
+
+    #[test]
+    fn on_light_leaves_colour_going_to_the_layer_before() {
+        let mut f = create_split_frame(6, 6, 0, 0);
+        let mut p = Painter::new(&mut f);
+        p.on(Layer::Front);
+        p.on(Layer::Light);
+        assert_eq!(p.layer(), Layer::Front);
+        p.put(2.0, 2.0, RED, 1.0);
+        assert_eq!(drawn(&f), vec![Layer::Front]);
+    }
+
+    #[test]
+    fn layers_keep_their_pixels_across_switches() {
+        let mut f = create_split_frame(4, 1, 0, 0);
+        let mut p = Painter::new(&mut f);
+        p.on(Layer::Back);
+        p.put(0.0, 0.0, RED, 1.0);
+        p.on(Layer::Base);
+        p.put(1.0, 0.0, GREEN, 1.0);
+        p.on(Layer::Front);
+        p.put(2.0, 0.0, BLUE, 1.0);
+        p.on(Layer::Back);
+        p.put(3.0, 0.0, RED, 1.0);
+        assert_eq!(f.pixels(Layer::Back), &[RED, 0, 0, RED]);
+        assert_eq!(f.pixels(Layer::Base), &[0, GREEN, 0, 0]);
+        assert_eq!(f.pixels(Layer::Front), &[0, 0, BLUE, 0]);
+        // A clear wipes every layer, the ones off included.
+        clear_frame(&mut f);
+        assert!(drawn(&f).is_empty());
+    }
+
+    // ---- raw writes and single pixels
+
+    #[test]
+    fn put_overwrites_with_the_colour_whole_and_zero_never_erases() {
+        let f = paint(3, 1, |p| {
+            p.put(0.0, 0.0, RED, 1.0);
+            p.put(0.0, 0.0, BLUE, 1.0);
+            p.put(1.0, 0.0, GREEN, 1.0);
+            p.put(1.0, 0.0, 0, 1.0);
+            p.px(2.0, 0.0, GREEN);
+            p.px(2.0, 0.0, 0);
+        });
+        assert_eq!(f.color, vec![BLUE, GREEN, GREEN]);
+    }
+
+    #[test]
+    fn put_outside_the_frame_is_dropped_and_never_wraps_to_another_row() {
+        let f = paint(8, 4, |p| {
+            p.put(8.0, 0.0, RED, 1.0);
+            p.put(-1.0, 1.0, RED, 1.0);
+            p.put(0.0, 4.0, RED, 1.0);
+            p.put(0.0, -1.0, RED, 1.0);
+            p.add(8.0, 0.0, WHITE, 1.0);
+            p.add(-1.0, 1.0, WHITE, 1.0);
+        });
+        assert!(f.color.iter().chain(&f.light).all(|&c| c == 0));
+        // And rects and discs crossing an edge keep what is inside only.
+        let f = paint(8, 4, |p| p.rect(-2.0, 1.0, 4.0, 1.0, RED, 1.0));
+        assert_eq!(art(&f, Layer::Base), pic(&["........", "##......", "........", "........"]));
+    }
+
+    #[test]
+    fn the_frame_origin_offsets_screen_coordinates() {
+        let mut f = create_frame(4, 4, -2, -2);
+        let mut p = Painter::new(&mut f);
+        p.put(-2.0, -2.0, RED, 1.0);
+        p.put(1.0, 1.0, BLUE, 1.0);
+        p.put(2.0, 2.0, GREEN, 1.0);
+        p.put(-3.0, -3.0, GREEN, 1.0);
+        p.px(-1.5, 0.5, WHITE);
+        assert_eq!(f.color[0], RED);
+        assert_eq!(f.color[15], BLUE);
+        assert_eq!(f.color[2 * 4], WHITE);
+        assert_eq!(f.color.iter().filter(|&&c| c != 0).count(), 3);
+    }
+
+    #[test]
+    fn px_paints_the_cell_that_holds_the_point() {
+        let f = paint(4, 4, |p| {
+            p.px(2.7, 3.2, RED);
+            p.px(0.0, 0.0, RED);
+            p.px(1.999, 1.999, RED);
+        });
+        assert_eq!(art(&f, Layer::Base), pic(&["#...", ".#..", "....", "..#."]));
+        // A cell left of 0 is a cell, not 0.
+        let f = paint(4, 4, |p| p.px(-0.5, 1.0, RED));
+        assert!(f.color.iter().all(|&c| c == 0));
+    }
+
+    #[test]
+    fn dot_draws_nothing_at_alpha_zero_and_everything_from_one() {
+        let f = paint(4, 1, |p| {
+            p.dot(0.0, 0.0, RED, 0.0);
+            p.dot(1.0, 0.0, RED, -1.0);
+            p.dot(2.0, 0.0, RED, 1.0);
+            p.dot(3.0, 0.0, RED, 7.0);
+        });
+        assert_eq!(f.color, vec![0, 0, RED, RED]);
+    }
+
+    #[test]
+    fn get_reads_the_colour_under_a_local_point() {
+        let mut f = create_frame(4, 4, 0, 0);
+        let mut p = Painter::new(&mut f);
+        p.px(2.0, 3.0, RED);
+        assert_eq!(p.get(2.7, 3.2), RED);
+        assert_eq!(p.get(1.0, 3.0), 0);
+        assert_eq!(p.get(-1.0, 0.0), 0);
+        assert_eq!(p.get(9.0, 9.0), 0);
+    }
+
+    // ---- fade: alpha by ordered dither
+
+    #[test]
+    fn alpha_is_an_ordered_dither_never_a_blend() {
+        let fill = |a: f64| {
+            paint(4, 4, |p| {
+                for y in 0..4 {
+                    for x in 0..4 {
+                        p.put(x as f64, y as f64, RED, a);
+                    }
+                }
+            })
+        };
+        assert_eq!(art(&fill(0.0), Layer::Base), pic(&["....", "....", "....", "...."]));
+        assert_eq!(art(&fill(1.0), Layer::Base), pic(&["####", "####", "####", "####"]));
+        assert_eq!(art(&fill(0.5), Layer::Base), pic(&["#.#.", ".#.#", "#.#.", ".#.#"]));
+        assert_eq!(art(&fill(0.25), Layer::Base), pic(&["#.#.", "....", "#.#.", "...."]));
+        // A pixel that passes the dither is the colour itself.
+        assert!(fill(0.5).color.iter().all(|&c| c == 0 || c == RED));
+    }
+
+    #[test]
+    fn the_dither_follows_screen_coordinates_not_frame_coordinates() {
+        let mut f = create_frame(4, 4, 1, 0);
+        let mut p = Painter::new(&mut f);
+        for y in 0..4 {
+            for x in 1..5 {
+                p.put(x as f64, y as f64, RED, 0.5);
+            }
+        }
+        assert_eq!(art(&f, Layer::Base), pic(&[".#.#", "#.#.", ".#.#", "#.#."]));
+    }
+
+    #[test]
+    fn fade_multiplies_the_alpha_of_every_colour_write() {
+        let f = paint(4, 4, |p| {
+            p.fade = 0.5;
+            p.rect(0.0, 0.0, 4.0, 4.0, RED, 1.0);
+        });
+        assert_eq!(art(&f, Layer::Base), pic(&["#.#.", ".#.#", "#.#.", ".#.#"]));
+        let f = paint(4, 4, |p| {
+            p.fade = 0.5;
+            p.rect(0.0, 0.0, 4.0, 4.0, RED, 0.5);
+        });
+        assert_eq!(art(&f, Layer::Base), pic(&["#.#.", "....", "#.#.", "...."]));
+        let f = paint(4, 4, |p| {
+            p.fade = 0.0;
+            p.rect(0.0, 0.0, 4.0, 4.0, RED, 1.0);
+            p.glow(2.0, 2.0, 4.0, WHITE, 1.0);
+        });
+        assert!(f.color.iter().chain(&f.light).all(|&c| c == 0));
+    }
+
+    // ---- light
+
+    #[test]
+    fn add_sums_light_per_channel_and_clamps_at_255() {
+        let f = paint(2, 1, |p| {
+            p.add(0.0, 0.0, 0xff80c040, 1.0);
+            p.add(0.0, 0.0, 0xff80c040, 1.0);
+            p.add(1.0, 0.0, WHITE, 0.5);
+        });
+        assert_eq!(f.light, vec![0xffffff80, 0xff7f7f7f]);
+        assert!(f.color.iter().all(|&c| c == 0), "light must not touch the colour");
+    }
+
+    #[test]
+    fn many_glows_saturate_at_255_instead_of_wrapping() {
+        let f = paint(8, 8, |p| {
+            for _ in 0..8 {
+                p.glow(4.0, 4.0, 3.0, WHITE, 1.0);
+            }
+        });
+        assert_eq!(f.light[3 * 8 + 3], WHITE);
+    }
+
+    #[test]
+    fn fade_and_light_k_scale_the_light_added() {
+        let f = paint(3, 1, |p| {
+            p.fade = 0.5;
+            p.add(0.0, 0.0, WHITE, 1.0);
+            p.fade = 1.0;
+            p.light_k = 0.5;
+            p.add(1.0, 0.0, WHITE, 1.0);
+            p.fade = 0.5;
+            p.add(2.0, 0.0, WHITE, 1.0);
+        });
+        assert_eq!(f.light, vec![0xff7f7f7f, 0xff7f7f7f, 0xff3f3f3f]);
+        let f = paint(3, 1, |p| {
+            p.light_k = 0.0;
+            p.add(0.0, 0.0, WHITE, 1.0);
+        });
+        assert!(f.light.iter().all(|&c| c == 0));
+    }
+
+    #[test]
+    fn glow_is_brightest_at_the_centre_symmetric_and_dark_from_radius_r() {
+        let f = paint(16, 16, |p| p.glow(8.0, 8.0, 5.0, WHITE, 1.0));
+        let at = |x: usize, y: usize| f.light[y * 16 + x];
+        let peak = red(at(7, 7));
+        assert!(peak > 0);
+        for y in 0..16 {
+            for x in 0..16 {
+                let v = at(x, y);
+                let dist = (x as f64 + 0.5 - 8.0).hypot(y as f64 + 0.5 - 8.0);
+                assert!(red(v) <= peak, "({x},{y}) is brighter than the centre");
+                assert!(v == at(15 - x, y) && v == at(x, 15 - y) && v == at(y, x), "({x},{y}) breaks the symmetry");
+                if dist >= 5.0 {
+                    assert_eq!(v, 0, "({x},{y}) lies {dist} from the centre, past r");
+                }
+                if dist <= 3.0 {
+                    assert_eq!(v, 0xff000000 | (red(v) * 0x010101), "({x},{y}) is not a lit grey");
+                    assert!(red(v) > 0, "({x},{y}) lies {dist} from the centre and gets no light");
+                }
+            }
+        }
+        for x in 8..15 {
+            assert!(at(x + 1, 7) <= at(x, 7), "the glow grows again going out along row 7 at x = {x}");
+        }
+    }
+
+    #[test]
+    fn glow_strength_follows_k_and_its_colour_the_colour() {
+        let strong = paint(16, 16, |p| p.glow(8.0, 8.0, 5.0, WHITE, 1.0));
+        let weak = paint(16, 16, |p| p.glow(8.0, 8.0, 5.0, WHITE, 0.5));
+        let (s, w) = (red(strong.light[7 * 16 + 7]), red(weak.light[7 * 16 + 7]));
+        assert!(w > 0 && (2 * w).abs_diff(s) <= 1, "half the k gives {w} against {s}");
+        let tinted = paint(16, 16, |p| p.glow(8.0, 8.0, 5.0, RED, 1.0));
+        assert_eq!(tinted.light[7 * 16 + 7] & 0x0000_ffff, 0);
+        assert_eq!(red(tinted.light[7 * 16 + 7]), s);
+        // No glow smaller than a pixel, none too faint to see.
+        let none = paint(16, 16, |p| {
+            p.glow(8.0, 8.0, 0.5, WHITE, 1.0);
+            p.glow(8.0, 8.0, 5.0, WHITE, 0.004);
+            p.glow_line(2.0, 8.0, 12.0, 8.0, 0.5, WHITE, 1.0);
+            p.glow_ring(8.0, 8.0, 4.0, 0.5, WHITE, 1.0);
+        });
+        assert!(none.light.iter().all(|&c| c == 0));
+    }
+
+    #[test]
+    fn glow_line_lights_around_a_segment_evenly_along_it() {
+        let f = paint(16, 16, |p| p.glow_line(4.0, 8.0, 12.0, 8.0, 4.0, WHITE, 1.0));
+        let at = |x: usize, y: usize| red(f.light[y * 16 + x]);
+        for y in 0..16 {
+            for x in 0..16 {
+                // The distance from the pixel's center to the segment from (4, 8) to (12, 8).
+                let (px, py) = (x as f64 + 0.5, y as f64 + 0.5);
+                let dist = (px.clamp(4.0, 12.0) - px).hypot(py - 8.0);
+                assert_eq!(at(x, y), at(x, 15 - y), "({x},{y}) is not mirrored across the segment");
+                if dist >= 4.0 {
+                    assert_eq!(at(x, y), 0, "({x},{y}) lies {dist} from the segment, past r");
+                }
+            }
+        }
+        for x in 5..12 {
+            assert_eq!(at(x, 7), at(4, 7), "light varies along the segment at x = {x}");
+        }
+        assert!(at(4, 7) > at(3, 7) && at(3, 7) > at(2, 7) && at(2, 7) > 0, "the light does not fall off past the end");
+        assert!(at(8, 8) > at(8, 9) && at(8, 9) > at(8, 10), "the light does not fall off across the segment");
+    }
+
+    #[test]
+    fn glow_ring_lights_a_band_around_the_circle_and_leaves_the_middle_dark() {
+        let f = paint(16, 16, |p| p.glow_ring(8.0, 8.0, 4.0, 2.0, WHITE, 1.0));
+        let at = |x: usize, y: usize| red(f.light[y * 16 + x]);
+        for y in 0..16 {
+            for x in 0..16 {
+                let dist = (x as f64 + 0.5 - 8.0).hypot(y as f64 + 0.5 - 8.0);
+                assert_eq!(at(x, y), at(15 - x, y), "({x},{y}) is not mirrored left to right");
+                assert_eq!(at(x, y), at(x, 15 - y), "({x},{y}) is not mirrored top to bottom");
+                if (dist - 4.0).abs() >= 2.0 {
+                    assert_eq!(at(x, y), 0, "({x},{y}) lies {dist} from the center, outside the band");
+                }
+            }
+        }
+        assert_eq!((at(7, 7), at(8, 8)), (0, 0));
+        assert!(at(12, 8) > at(10, 8) && at(10, 8) > 0, "the band does not peak at the radius");
+        assert_eq!(at(14, 8), 0);
+    }
+
+    #[test]
+    fn glow_follows_the_placement() {
+        let at = |place: Option<(f64, f64, bool, f64)>, x: f64, y: f64| {
+            let mut f = create_frame(16, 16, 0, 0);
+            let mut p = Painter::new(&mut f);
+            if let Some((tx, ty, flip, angle)) = place {
+                p.place(tx, ty, flip, angle);
+            }
+            p.glow(x, y, 4.0, WHITE, 1.0);
+            f.light
+        };
+        let want = at(None, 6.0, 5.0);
+        assert!(want.iter().any(|&c| c != 0));
+        assert!(at(Some((4.0, 2.0, false, 0.0)), 2.0, 3.0) == want, "moved");
+        assert!(at(Some((8.0, 5.0, true, 0.0)), 2.0, 0.0) == want, "mirrored");
+        assert!(at(Some((8.0, 4.0, false, PI / 2.0)), 1.0, 2.0) == want, "turned");
+    }
+
+    #[test]
+    fn clip_cuts_light_at_the_clip_box() {
+        for (name, draw) in light_prims().into_iter().filter(|(n, _)| n.starts_with("glow")) {
+            let mut free = create_frame(12, 12, 0, 0);
+            draw(&mut Painter::new(&mut free));
+            let mut clipped = create_frame(12, 12, 0, 0);
+            let mut p = Painter::new(&mut clipped);
+            p.clip = Some((8.0, 7.0));
+            draw(&mut p);
+            let mut outside = false;
+            for (i, &v) in free.light.iter().enumerate() {
+                let (x, y) = (i % 12, i / 12);
+                let inside = x < 8 && y < 7;
+                outside |= !inside && v != 0;
+                assert_eq!(clipped.light[i], if inside { v } else { 0 }, "{name} at ({x},{y})");
+            }
+            assert!(outside, "{name} never reaches outside the clip box");
+        }
+    }
+
+    // ---- shapes
+
+    #[test]
+    fn rect_covers_its_box_rounded_to_whole_pixels() {
+        let f = paint(6, 5, |p| p.rect(1.0, 2.0, 3.0, 2.0, RED, 1.0));
+        assert_eq!(art(&f, Layer::Base), pic(&["......", "......", ".###..", ".###..", "......"]));
+        // Edges at half a pixel round up.
+        let f = paint(6, 5, |p| p.rect(0.5, 0.5, 2.0, 2.0, RED, 1.0));
+        assert_eq!(art(&f, Layer::Base), pic(&["......", ".##...", ".##...", "......", "......"]));
+        let f = paint(6, 5, |p| p.rect(2.0, 2.0, 0.0, 3.0, RED, 1.0));
+        assert!(f.color.iter().all(|&c| c == 0));
+    }
+
+    #[test]
+    fn line_is_one_pixel_wide_with_both_ends() {
+        let f = paint(6, 4, |p| p.line(0.0, 0.0, 4.0, 0.0, RED, 1.0));
+        assert_eq!(art(&f, Layer::Base), pic(&["#####.", "......", "......", "......"]));
+        let f = paint(6, 4, |p| p.line(4.0, 3.0, 1.0, 0.0, RED, 1.0));
+        assert_eq!(art(&f, Layer::Base), pic(&[".#....", "..#...", "...#..", "....#."]));
+        let f = paint(6, 4, |p| p.line(2.0, 2.0, 2.0, 2.0, RED, 1.0));
+        assert_eq!(art(&f, Layer::Base), pic(&["......", "......", "..#...", "......"]));
+        // A shallow line: one pixel per column, rows never going back, both ends on their cells.
+        let f = paint(8, 5, |p| p.line(1.0, 1.0, 6.0, 3.0, RED, 1.0));
+        let rows: Vec<Vec<usize>> = (1..=6).map(|x| (0..5).filter(|&y| f.color[y * 8 + x] != 0).collect()).collect();
+        assert!(rows.iter().all(|r| r.len() == 1), "not one pixel per column: {rows:?}");
+        let ys: Vec<usize> = rows.iter().map(|r| r[0]).collect();
+        assert!(ys[0] == 1 && ys[5] == 3 && ys.windows(2).all(|w| w[1] == w[0] || w[1] == w[0] + 1), "{ys:?}");
+        assert_eq!(f.color.iter().filter(|&&c| c != 0).count(), 6);
+    }
+
+    #[test]
+    fn line_colour_and_alpha_can_follow_the_position_along_it() {
+        let f = paint(5, 1, |p| p.line(0.0, 0.0, 4.0, 0.0, |u: f64| if u < 0.5 { RED } else { BLUE }, 1.0));
+        assert_eq!(colours(&f, &[(RED, 'r'), (BLUE, 'b')]), "rrbbb");
+        // Alpha grows with u: 0 draws nothing, then the dither lets pixels through from 0.5 on.
+        let f = paint(5, 1, |p| p.line(0.0, 0.0, 4.0, 0.0, RED, |u: f64| u));
+        assert_eq!(art(&f, Layer::Base), "..###");
+    }
+
+    #[test]
+    fn polyline_joins_its_points_in_order() {
+        let f = paint(5, 4, |p| p.polyline(&[[0.0, 0.0], [3.0, 0.0], [3.0, 3.0]], RED, 1.0));
+        assert_eq!(art(&f, Layer::Base), pic(&["####.", "...#.", "...#.", "...#."]));
+        let f = paint(5, 4, |p| p.polyline(&[[2.0, 2.0]], RED, 1.0));
+        assert!(f.color.iter().all(|&c| c == 0), "a single point has no segment");
+    }
+
+    #[test]
+    fn beam_covers_the_pixels_within_half_the_width_of_its_segment() {
+        let f = paint(8, 5, |p| p.beam(2.0, 2.0, 6.0, 2.0, 2.0, RED, 1.0));
+        assert_eq!(art(&f, Layer::Base), pic(&["........", ".######.", ".######.", "........", "........"]));
+        // c is a function of u, 0 at the start to 1 at the end.
+        let f = paint(8, 5, |p| p.beam(2.0, 2.0, 6.0, 2.0, 2.0, |u: f64, _v: f64| if u < 0.5 { RED } else { BLUE }, 1.0));
+        assert_eq!(colours(&f, &[(RED, 'r'), (BLUE, 'b')]), pic(&["........", ".rrrbbb.", ".rrrbbb.", "........", "........"]));
+    }
+
+    #[test]
+    fn disc_and_circle_cover_the_pixels_whose_centres_are_within_r() {
+        let want = pic(&["........", "........", "...##...", "..####..", "..####..", "...##...", "........", "........"]);
+        let fast = paint(8, 8, |p| p.circle(4.0, 4.0, 2.0, RED, 1.0));
+        assert_eq!(art(&fast, Layer::Base), want);
+        let slow = paint(8, 8, |p| p.circle(4.0, 4.0, 2.0, |_: f64, _: f64| RED, |_: f64, _: f64| 1.0));
+        assert_eq!(art(&slow, Layer::Base), want);
+        let fast = paint(8, 8, |p| p.disc(4.0, 4.0, 2.0, RED, 1.0));
+        assert_eq!(art(&fast, Layer::Base), want);
+        let slow = paint(8, 8, |p| p.disc(4.0, 4.0, 2.0, |_: f64, _: f64| RED, |_: f64, _: f64| 1.0));
+        assert_eq!(art(&slow, Layer::Base), want);
+        // A disc under half a pixel, a circle under 0.6 of one: just the cell.
+        let one = pic(&["....", ".#..", "....", "...."]);
+        assert_eq!(art(&paint(4, 4, |p| p.disc(1.5, 1.5, 0.4, RED, 1.0)), Layer::Base), one);
+        assert_eq!(art(&paint(4, 4, |p| p.circle(1.5, 1.5, 0.55, RED, 1.0)), Layer::Base), one);
+    }
+
+    #[test]
+    fn disc_and_circle_colour_can_follow_the_distance_from_the_centre() {
+        // d is 0 at the centre and 1 at the rim: the 2x2 core is under 0.5, the rest of r = 2 is over.
+        let c = |d: f64, _: f64| if d < 0.5 { RED } else { BLUE };
+        let want = pic(&["........", "........", "...bb...", "..brrb..", "..brrb..", "...bb...", "........", "........"]);
+        let f = paint(8, 8, |p| p.circle(4.0, 4.0, 2.0, c, 1.0));
+        assert_eq!(colours(&f, &[(RED, 'r'), (BLUE, 'b')]), want);
+        let f = paint(8, 8, |p| p.disc(4.0, 4.0, 2.0, c, 1.0));
+        assert_eq!(colours(&f, &[(RED, 'r'), (BLUE, 'b')]), want);
+    }
+
+    #[test]
+    fn disc_blends_over_what_is_there_keeping_the_result_alpha() {
+        let under = |p: &mut Painter| {
+            for y in 0..4 {
+                for x in 0..4 {
+                    p.put(x as f64, y as f64, BLUE, 1.0);
+                }
+            }
+        };
+        let want = [0xff7f007f, BLUE];
+        for fast in [true, false] {
+            let f = paint(4, 4, |p| {
+                under(p);
+                if fast {
+                    p.disc(2.0, 2.0, 1.0, RED, 0.5);
+                } else {
+                    p.disc(2.0, 2.0, 1.0, |_: f64, _: f64| RED, |_: f64, _: f64| 0.5);
+                }
+            });
+            let got = &f.color;
+            for (i, &c) in got.iter().enumerate() {
+                let inside = matches!((i % 4, i / 4), (1, 1) | (2, 1) | (1, 2) | (2, 2));
+                assert_eq!(c, want[!inside as usize], "fast = {fast}, pixel {i}");
+            }
+        }
+        // Over nothing the colour stays, and its alpha is the disc's.
+        let f = paint(4, 4, |p| p.disc(2.0, 2.0, 1.0, RED, 0.5));
+        assert_eq!(f.color[2 * 4 + 2], 0x7fff0000);
+        let f = paint(4, 4, |p| p.disc(2.0, 2.0, 1.0, RED, 1.0));
+        assert_eq!(f.color[2 * 4 + 2], RED);
+        // Too faint to show, or no colour: nothing.
+        let f = paint(4, 4, |p| {
+            p.disc(2.0, 2.0, 1.0, RED, 0.004);
+            p.disc(2.0, 2.0, 1.0, 0, 1.0);
+            p.blend(1.0, 1.0, RED, 0.0);
+        });
+        assert!(f.color.iter().all(|&c| c == 0));
+    }
+
+    #[test]
+    fn ellipse_covers_the_pixels_whose_centres_lie_inside_it() {
+        let f = paint(8, 8, |p| p.ellipse(4.0, 4.0, 3.0, 2.0, RED, 1.0));
+        assert_eq!(art(&f, Layer::Base), pic(&["........", "........", "..####..", ".######.", ".######.", "..####..", "........", "........"]));
+        let f = paint(8, 8, |p| {
+            p.ellipse(4.0, 4.0, 0.0, 2.0, RED, 1.0);
+            p.ellipse(4.0, 4.0, 3.0, -1.0, RED, 1.0);
+        });
+        assert!(f.color.iter().all(|&c| c == 0));
+    }
+
+    #[test]
+    fn ring_covers_the_band_from_r_minus_w_to_r() {
+        let want = pic(&["........", "..####..", ".##..##.", ".#....#.", ".#....#.", ".##..##.", "..####..", "........"]);
+        let fast = paint(8, 8, |p| p.ring(4.0, 4.0, 3.0, 1.0, RED, 1.0));
+        assert_eq!(art(&fast, Layer::Base), want);
+        let slow = paint(8, 8, |p| p.ring(4.0, 4.0, 3.0, 1.0, |_: f64, _: f64| RED, |_: f64, _: f64| 1.0));
+        assert_eq!(art(&slow, Layer::Base), want);
+        // A band wider than the radius reaches the center: a disc.
+        let disc = pic(&["........", "........", "...##...", "..####..", "..####..", "...##...", "........", "........"]);
+        assert_eq!(art(&paint(8, 8, |p| p.ring(4.0, 4.0, 2.0, 5.0, RED, 1.0)), Layer::Base), disc);
+        let f = paint(8, 8, |p| p.ring(4.0, 4.0, 2.0, 5.0, |_: f64, _: f64| RED, |_: f64, _: f64| 1.0));
+        assert_eq!(art(&f, Layer::Base), disc);
+    }
+
+    #[test]
+    fn arc_covers_the_band_between_its_angles_and_colours_by_position_along_it() {
+        // Angles run from +x toward +y (down the screen): 0 to PI is the lower half.
+        let c = |u: f64, _: f64| if u < 0.5 { RED } else { BLUE };
+        let f = paint(8, 8, |p| p.arc(4.0, 4.0, 3.0, 1.0, 0.0, PI, c, 1.0));
+        let key = [(RED, 'r'), (BLUE, 'b')];
+        assert_eq!(colours(&f, &key), pic(&["........", "........", "........", "........", ".b....r.", ".bb..rr.", "..bbrr..", "........"]));
+        // No width, nothing.
+        let f = paint(8, 8, |p| p.arc(4.0, 4.0, 3.0, 0.0, 0.0, PI, RED, 1.0));
+        assert!(f.color.iter().all(|&c| c == 0));
+    }
+
+    #[test]
+    fn tri_fills_the_pixels_whose_centres_lie_inside() {
+        let want = pic(&["######..", "#####...", "####....", "###.....", "##......", "#.......", "........", "........"]);
+        let f = paint(8, 8, |p| p.tri(0.0, 0.0, 6.5, 0.0, 0.0, 6.5, RED, 1.0));
+        assert_eq!(art(&f, Layer::Base), want);
+        let f = paint(8, 8, |p| p.tri(0.0, 0.0, 6.5, 0.0, 0.0, 6.5, |_: f64, _: f64| RED, |_: f64, _: f64| 1.0));
+        assert_eq!(art(&f, Layer::Base), want);
+    }
+
+    #[test]
+    fn poly_follows_the_even_odd_rule() {
+        // An outer square and an inner one in a single path, joined by a diagonal drawn there and back.
+        let pts = [[0.0, 0.0], [8.0, 0.0], [8.0, 8.0], [0.0, 8.0], [0.0, 0.0], [2.0, 2.0], [2.0, 6.0], [6.0, 6.0], [6.0, 2.0], [2.0, 2.0]];
+        let want = pic(&["########", "########", "##....##", "##....##", "##....##", "##....##", "########", "########"]);
+        let f = paint(8, 8, |p| p.poly(&pts, RED, 1.0));
+        assert_eq!(art(&f, Layer::Base), want);
+        let f = paint(8, 8, |p| p.poly(&pts, |_: f64, _: f64| RED, |_: f64, _: f64| 1.0));
+        assert_eq!(art(&f, Layer::Base), want);
+    }
+
+    #[test]
+    fn poly_colour_is_a_function_of_the_local_position() {
+        let f = paint(4, 2, |p| p.poly(&[[0.0, 0.0], [4.0, 0.0], [4.0, 2.0], [0.0, 2.0]], |x: f64, _: f64| if x < 2.0 { RED } else { BLUE }, 1.0));
+        assert_eq!(colours(&f, &[(RED, 'r'), (BLUE, 'b')]), pic(&["rrbb", "rrbb"]));
+    }
+
+    // ---- shade, each
+
+    #[test]
+    fn shade_paints_the_returned_colour_or_out_c_and_leaves_pixels_alone_on_zero() {
+        let key = [(RED, 'r'), (BLUE, 'b'), (GREEN, 'g')];
+        let f = paint(4, 2, |p| p.shade(0.0, 0.0, 4.0, 2.0, |x, _, _| if x < 2.0 { RED } else { 0 }));
+        assert_eq!(colours(&f, &key), pic(&["rr..", "rr.."]));
+        let f = paint(4, 2, |p| {
+            p.shade(0.0, 0.0, 4.0, 2.0, |_, _, o| {
+                o.c = BLUE;
+                0
+            })
+        });
+        assert_eq!(colours(&f, &key), pic(&["bbbb", "bbbb"]));
+        // The returned colour wins over out.c.
+        let f = paint(4, 2, |p| {
+            p.shade(0.0, 0.0, 4.0, 2.0, |_, _, o| {
+                o.c = BLUE;
+                GREEN
+            })
+        });
+        assert_eq!(colours(&f, &key), pic(&["gggg", "gggg"]));
+        // Nothing returned or set: what is there stays.
+        let f = paint(4, 2, |p| {
+            p.rect(0.0, 0.0, 4.0, 2.0, RED, 1.0);
+            p.shade(0.0, 0.0, 4.0, 2.0, |_, _, _| 0)
+        });
+        assert_eq!(colours(&f, &key), pic(&["rrrr", "rrrr"]));
+    }
+
+    #[test]
+    fn shade_adds_light_in_l_or_the_colour_and_dithers_by_a() {
+        let f = paint(4, 4, |p| {
+            p.shade(0.0, 0.0, 4.0, 4.0, |_, _, o| {
+                o.c = 0xff804020;
+                o.k = 0.5;
+                0
+            })
+        });
+        assert!(f.color.iter().all(|&c| c == 0xff804020));
+        assert!(f.light.iter().all(|&c| c == 0xff402010), "light is not the colour at half strength");
+        let f = paint(4, 4, |p| {
+            p.shade(0.0, 0.0, 4.0, 4.0, |_, _, o| {
+                o.c = 0xff804020;
+                o.l = BLUE;
+                o.k = 1.0;
+                0
+            })
+        });
+        assert!(f.light.iter().all(|&c| c == BLUE));
+        // Light alone leaves the colour untouched.
+        let f = paint(4, 4, |p| {
+            p.shade(0.0, 0.0, 4.0, 4.0, |_, _, o| {
+                o.l = BLUE;
+                o.k = 1.0;
+                0
+            })
+        });
+        assert!(f.color.iter().all(|&c| c == 0));
+        assert!(f.light.iter().all(|&c| c == BLUE));
+        // a is the colour's alpha, dithered.
+        let f = paint(4, 4, |p| {
+            p.shade(0.0, 0.0, 4.0, 4.0, |_, _, o| {
+                o.c = RED;
+                o.a = 0.5;
+                0
+            })
+        });
+        assert_eq!(art(&f, Layer::Base), pic(&["#.#.", ".#.#", "#.#.", ".#.#"]));
+    }
+
+    #[test]
+    fn shade_hands_out_a_fresh_out_for_every_pixel_and_the_pixel_centre_in_local_space() {
+        let mut seen = Vec::new();
+        let mut f = create_frame(4, 4, 0, 0);
+        let mut p = Painter::new(&mut f);
+        p.place(1.0, 1.0, false, 0.0);
+        p.shade(0.0, 0.0, 2.0, 2.0, |x, y, o| {
+            seen.push((x, y, o.c, o.a, o.l, o.k));
+            o.c = RED;
+            o.a = 0.1;
+            o.l = BLUE;
+            o.k = 3.0;
+            0
+        });
+        assert!(seen.iter().all(|s| (s.2, s.3, s.4, s.5) == (0, 1.0, 0, 0.0)), "an Out carried over: {seen:?}");
+        for centre in [(0.5, 0.5), (1.5, 0.5), (0.5, 1.5), (1.5, 1.5)] {
+            assert!(seen.iter().any(|s| (s.0, s.1) == centre), "no call for the pixel centered at {centre:?}");
+        }
+        assert!(seen.iter().all(|s| s.0.fract() == 0.5 && s.1.fract() == 0.5), "not pixel centers: {seen:?}");
+    }
+
+    #[test]
+    fn each_visits_every_pixel_whose_centre_is_in_a_turned_box() {
+        // A quarter turn about (6, 6): local (x, y) is at screen (6 - y, 6 + x).
+        let mut f = create_frame(12, 12, 0, 0);
+        let mut p = Painter::new(&mut f);
+        p.place(6.0, 6.0, false, PI / 2.0);
+        let mut visited = Vec::new();
+        p.each(1.0, 0.0, 4.0, 2.0, |_, lx, ly, sx, sy| visited.push((lx, ly, sx as i32, sy as i32)));
+        for (lx, ly, sx, sy) in &visited {
+            // The local point handed over is the one under the pixel's center.
+            assert!((6.0 - ly - (*sx as f64 + 0.5)).abs() < 1e-9 && (6.0 + lx - (*sy as f64 + 0.5)).abs() < 1e-9, "{lx},{ly} is not under pixel {sx},{sy}");
+        }
+        for sy in 0..12 {
+            for sx in 0..12 {
+                // Screen pixel -> local point by hand: x = sy + 0.5 - 6, y = 6 - (sx + 0.5).
+                let (lx, ly) = (sy as f64 + 0.5 - 6.0, 6.0 - (sx as f64 + 0.5));
+                if (1.0..=4.0).contains(&lx) && (0.0..=2.0).contains(&ly) {
+                    assert!(visited.iter().any(|v| (v.2, v.3) == (sx, sy)), "pixel {sx},{sy} (local {lx},{ly}) not visited");
+                }
+            }
+        }
+    }
+
+    // ---- sprite, text, masks
+
+    #[test]
+    fn sprite_draws_its_marks_at_the_top_left_in_the_palette_colours() {
+        let pal = [('A', RED), ('B', BLUE), ('C', GREEN)];
+        let rows = ["A.B", " C.", "X.."];
+        let key = [(RED, 'r'), (BLUE, 'b'), (GREEN, 'g')];
+        let sprite = |opts: SpriteOpts| paint(8, 8, |p| p.sprite(&rows, &pal, 1.0, 1.0, &opts));
+        // '.' and ' ' are empty, and X is not in the palette.
+        let plain = pic(&["........", ".r.b....", "..g.....", "........", "........", "........", "........", "........"]);
+        assert_eq!(colours(&sprite(SpriteOpts::default()), &key), plain);
+        let flipped = pic(&["........", ".b.r....", "..g.....", "........", "........", "........", "........", "........"]);
+        assert_eq!(colours(&sprite(SpriteOpts { flip: true, ..SpriteOpts::default() }), &key), flipped);
+        // Upside down, the empty bottom row comes first.
+        let upside = pic(&["........", "........", "..g.....", ".r.b....", "........", "........", "........", "........"]);
+        assert_eq!(colours(&sprite(SpriteOpts { flip_y: true, ..SpriteOpts::default() }), &key), upside);
+        // A tint paints every mark in it, those the palette does not know included.
+        let tinted = pic(&["........", ".g.g....", "..g.....", ".g......", "........", "........", "........", "........"]);
+        assert_eq!(colours(&sprite(SpriteOpts { tint: Some(GREEN), ..SpriteOpts::default() }), &key), tinted);
+        assert!(sprite(SpriteOpts { a: 0.0, ..SpriteOpts::default() }).color.iter().all(|&c| c == 0));
+    }
+
+    #[test]
+    fn sprite_scale_makes_every_mark_a_square_of_that_size() {
+        let f = paint(8, 6, |p| p.sprite(&["A.B", ".C."], &[('A', RED), ('B', BLUE), ('C', GREEN)], 1.0, 1.0, &SpriteOpts { scale: 2.0, ..SpriteOpts::default() }));
+        let key = [(RED, 'r'), (BLUE, 'b'), (GREEN, 'g')];
+        assert_eq!(colours(&f, &key), pic(&["........", ".rr..bb.", ".rr..bb.", "...gg...", "...gg...", "........"]));
+    }
+
+    fn extent(f: &Frame) -> (usize, usize) {
+        let cols: Vec<usize> = (0..f.color.len()).filter(|&i| f.color[i] != 0).map(|i| i % f.w).collect();
+        (*cols.iter().min().unwrap(), *cols.iter().max().unwrap())
+    }
+
+    #[test]
+    fn text_aligns_by_its_measured_width() {
+        let w = text_width("II", "mini") as usize;
+        assert_eq!(paint(1, 1, |p| assert_eq!(p.measure("II", &TextOpts::default()), [w as f64, 5.0])).w, 1);
+        let at = |align: Align, x: f64| extent(&paint(24, 8, |p| p.text("II", x, 1.0, RED, &TextOpts { align, ..TextOpts::default() })));
+        // Both ends of an I are inked, so the ink spans exactly the measured width.
+        assert_eq!(at(Align::Left, 3.0), (3, 3 + w - 1));
+        assert_eq!(at(Align::Right, 20.0), (20 - w, 19));
+    }
+
+    #[test]
+    fn text_scale_multiplies_every_font_pixel_into_a_square() {
+        let count = |scale: f64| paint(40, 20, |p| p.text("HI", 2.0, 2.0, RED, &TextOpts { scale, ..TextOpts::default() })).color.iter().filter(|&&c| c != 0).count();
+        assert_eq!(count(2.0), 4 * count(1.0));
+        assert_eq!(count(3.0), 9 * count(1.0));
+        let mut f = create_frame(1, 1, 0, 0);
+        let p = Painter::new(&mut f);
+        let (one, two) = (p.measure("HI", &TextOpts::default()), p.measure("HI", &TextOpts { scale: 2.0, ..TextOpts::default() }));
+        assert_eq!([one[0] * 2.0, one[1] * 2.0], two);
+    }
+
+    #[test]
+    fn text_colour_can_follow_the_font_pixel() {
+        // The font pixels of the first column are red, all others blue.
+        let f = paint(12, 8, |p| p.text("II", 2.0, 1.0, |gx: f64, _gy: f64| if gx == 0.0 { RED } else { BLUE }, &TextOpts::default()));
+        let shown = colours(&f, &[(RED, 'r'), (BLUE, 'b')]);
+        for row in shown.split('\n') {
+            assert!(!row.contains('?') && !row[..2].contains(['r', 'b']) && !row[3..].contains('r'), "{row}");
+            assert!(row.as_bytes()[2] != b'b', "{row}");
+        }
+        assert!(shown.contains('r') && shown.contains('b'), "{shown}");
+    }
+
+    #[test]
+    fn text_shadow_sits_one_pixel_down_right_and_outline_one_around_under_the_text() {
+        let text = |opts: TextOpts| paint(16, 12, |p| p.text("HI", 3.0, 3.0, RED, &opts));
+        let plain = text(TextOpts::default());
+        let ink = |x: i64, y: i64| x >= 0 && y >= 0 && x < 16 && y < 12 && plain.color[(y * 16 + x) as usize] != 0;
+        let shadowed = text(TextOpts { shadow: Some(BLUE), ..TextOpts::default() });
+        let outlined = text(TextOpts { outline: Some(GREEN), ..TextOpts::default() });
+        assert!(plain.color.iter().any(|&c| c != 0));
+        for y in 0..12 {
+            for x in 0..16 {
+                let i = (y * 16 + x) as usize;
+                let near = (-1..=1).any(|dy| (-1..=1).any(|dx| ink(x + dx, y + dy)));
+                assert_eq!(shadowed.color[i], if ink(x, y) { RED } else if ink(x - 1, y - 1) { BLUE } else { 0 }, "shadow at {x},{y}");
+                assert_eq!(outlined.color[i], if ink(x, y) { RED } else if near { GREEN } else { 0 }, "outline at {x},{y}");
+            }
+        }
+    }
+
+    #[test]
+    fn mask_fills_its_set_cells_and_outline_hugs_them_from_outside() {
+        let m = Mask { w: 3, h: 2, data: vec![1, 2, 0, 0, 9, 0] };
+        let f = paint(5, 4, |p| p.mask(&m, 1.0, 1.0, RED, 1.0));
+        assert_eq!(art(&f, Layer::Base), pic(&[".....", ".##..", "..#..", "....."]));
+        let f = paint(5, 4, |p| p.mask(&m, 1.0, 1.0, |mx: f64, my: f64| if my == 0.0 && mx == 1.0 { RED } else { BLUE }, 1.0));
+        assert_eq!(colours(&f, &[(RED, 'r'), (BLUE, 'b')]), pic(&[".....", ".br..", "..b..", "....."]));
+        // A single cell: its four neighbours, which lie outside the mask's own box, and not its diagonals.
+        let one = Mask { w: 1, h: 1, data: vec![1] };
+        let f = paint(5, 5, |p| p.outline(&one, 2.0, 2.0, RED, 1.0));
+        assert_eq!(art(&f, Layer::Base), pic(&[".....", "..#..", ".#.#.", "..#..", "....."]));
+        let f = paint(5, 5, |p| p.outline(&m, 1.0, 1.0, RED, 1.0));
+        assert!(f.color[2 * 5 + 2] == 0 && f.color[2 * 5 + 1] != 0, "the outline paints over the mask itself");
+    }
+
+    // ---- placement and clip
+
+    #[test]
+    fn place_moves_mirrors_and_turns_what_is_drawn() {
+        // Four pixels, ### over #.. at the origin, drawn under each placement into a 6 x 6 frame.
+        let cases = [
+            ("moved", (1.0, 1.0, false, 0.0), ["......", ".###..", ".#....", "......", "......", "......"]),
+            ("mirrored", (3.0, 3.0, true, 0.0), ["......", "......", "......", "###...", "..#...", "......"]),
+            ("turned a quarter", (3.0, 3.0, false, PI / 2.0), ["......", "......", "......", ".##...", "..#...", "..#..."]),
+            ("turned a half", (3.0, 3.0, false, PI), ["......", "..#...", "###...", "......", "......", "......"]),
+            ("turned three quarters", (3.0, 3.0, false, PI * 1.5), ["...#..", "...#..", "...##.", "......", "......", "......"]),
+            ("mirrored top to bottom", (1.0, 3.0, true, PI), ["......", ".#....", ".###..", "......", "......", "......"]),
+        ];
+        for (name, (x, y, flip, angle), want) in cases {
+            let f = paint(6, 6, |p| {
+                p.place(x, y, flip, angle);
+                for (px, py) in [(0.0, 0.0), (1.0, 0.0), (2.0, 0.0), (0.0, 1.0)] {
+                    p.px(px, py, RED);
+                }
+            });
+            assert_eq!(art(&f, Layer::Base), pic(&want), "{name}");
+        }
+    }
+
+    #[test]
+    fn a_rect_follows_a_quarter_turn() {
+        let f = paint(6, 6, |p| {
+            p.place(3.0, 3.0, false, PI / 2.0);
+            p.rect(0.0, 0.0, 2.0, 1.0, RED, 1.0);
+        });
+        assert_eq!(art(&f, Layer::Base), pic(&["......", "......", "......", "..#...", "..#...", "......"]));
+    }
+
+    #[test]
+    fn clip_drops_colour_outside_the_local_box_wherever_it_is_placed() {
+        let f = paint(8, 8, |p| {
+            p.place(2.0, 2.0, false, 0.0);
+            p.clip = Some((3.0, 2.0));
+            p.rect(-2.0, -2.0, 10.0, 10.0, RED, 1.0);
+        });
+        assert_eq!(art(&f, Layer::Base), pic(&["........", "........", "..###...", "..###...", "........", "........", "........", "........"]));
+        // Mirrored, the box runs left from the origin's column.
+        let f = paint(8, 8, |p| {
+            p.place(6.0, 2.0, true, 0.0);
+            p.clip = Some((3.0, 2.0));
+            p.rect(-6.0, -2.0, 12.0, 8.0, RED, 1.0);
+        });
+        assert_eq!(art(&f, Layer::Base), pic(&["........", "........", "...###..", "...###..", "........", "........", "........", "........"]));
+        // And the shapes with their own paths honour it too.
+        for (name, draw) in colour_prims() {
+            let mut f = create_frame(12, 12, 0, 0);
+            let mut p = Painter::new(&mut f);
+            p.clip = Some((6.0, 12.0));
+            draw(&mut p);
+            let mut free = create_frame(12, 12, 0, 0);
+            draw(&mut Painter::new(&mut free));
+            let cut: Vec<u32> = free.color.iter().enumerate().map(|(i, &c)| if i % 12 < 6 { c } else { 0 }).collect();
+            assert!(f.color == cut, "{name} ignores the clip box");
+        }
+    }
+
+    #[test]
+    fn reset_clears_the_placement_fade_light_and_clip() {
+        let mut f = create_frame(6, 6, 0, 0);
+        let mut p = Painter::new(&mut f);
+        p.place(3.0, 3.0, true, 1.0);
+        p.fade = 0.0;
+        p.light_k = 0.0;
+        p.clip = Some((0.5, 0.5));
+        p.reset();
+        p.rect(1.0, 1.0, 2.0, 2.0, RED, 1.0);
+        p.light(4.0, 4.0, WHITE, 1.0);
+        assert_eq!(art(&f, Layer::Base), pic(&["......", ".##...", ".##...", "......", "......", "......"]));
+        assert_eq!(f.light[4 * 6 + 4], WHITE);
+    }
+
+    // ---- the fast paths against the per-pixel path
+
+    #[test]
+    fn constant_arguments_are_constant_and_closures_are_not() {
+        // The sweeps below take the fast path with the first and the per-pixel path with the second.
+        assert_eq!(ColorArg2::constant(&RED), Some(RED));
+        assert_eq!(NumArg2::constant(&0.5), Some(0.5));
+        assert_eq!(ColorArg1::constant(&RED), Some(RED));
+        assert_eq!(NumArg1::constant(&0.5), Some(0.5));
+        assert_eq!(ColorArg2::constant(&|_: f64, _: f64| RED), None);
+        assert_eq!(NumArg2::constant(&|_: f64, _: f64| 0.5), None);
+        assert_eq!(ColorArg1::constant(&|_: f64| RED), None);
+        assert_eq!(NumArg1::constant(&|_: f64| 0.5), None);
+    }
+
+    /// Deterministic pseudo-random picks, the same on every run.
+    struct Pick(u64);
+    impl Pick {
+        fn next(&mut self) -> u64 {
+            self.0 ^= self.0 << 13;
+            self.0 ^= self.0 >> 7;
+            self.0 ^= self.0 << 17;
+            self.0
+        }
+        fn of<T: Copy>(&mut self, xs: &[T]) -> T {
+            xs[(self.next() >> 16) as usize % xs.len()]
+        }
+    }
+
+    /// The placements the fast paths handle (a move, maybe mirrored, maybe turned a half: `sn` is 0, `cs` is ±1)
+    /// and two they leave to the per-pixel path: (tx, ty, fx, cs, sn).
+    const PLACEMENTS: [(f64, f64, f64, f64, f64); 8] = [
+        (0.0, 0.0, 1.0, 1.0, 0.0),
+        (5.5, 3.25, 1.0, 1.0, 0.0),
+        (6.0, 4.0, -1.0, 1.0, 0.0),
+        (7.25, 2.5, 1.0, -1.0, 0.0),
+        (4.5, 5.5, -1.0, -1.0, 0.0),
+        (-0.5, 1.0, 1.0, 1.0, 0.0),
+        (6.0, 4.0, 1.0, 0.955_336_489_125_606, 0.295_520_206_661_339_55),
+        (6.0, 4.0, -1.0, 0.0, 1.0),
+    ];
+
+    /// How a painter is set up: placement, clip box, fade, light strength.
+    #[derive(Clone, Copy, Debug)]
+    struct Setup {
+        place: (f64, f64, f64, f64, f64),
+        clip: Option<(f64, f64)>,
+        fade: f64,
+        light_k: f64,
+    }
+
+    impl Setup {
+        fn pick(rng: &mut Pick) -> Setup {
+            let clip = rng.of(&[None, None, Some((5.0, 4.0)), Some((9.5, 6.25)), Some((40.0, 40.0)), Some((0.0, 3.0)), Some((3.0, 0.5))]);
+            Setup { place: rng.of(&PLACEMENTS), clip, fade: rng.of(&[1.0, 1.0, 0.75, 0.5]), light_k: rng.of(&[1.0, 1.0, 0.6, 0.3]) }
+        }
+        fn apply(&self, p: &mut Painter) {
+            let (tx, ty, fx, cs, sn) = self.place;
+            (p.tx, p.ty, p.fx, p.cs, p.sn) = (tx, ty, fx, cs, sn);
+            p.clip = self.clip;
+            p.fade = self.fade;
+            p.light_k = self.light_k;
+        }
+    }
+
+    /// A split frame whose origin is not 0, painting Front, maybe with something under; then `draw` under `s`.
+    fn render(s: &Setup, under: bool, draw: impl Fn(&mut Painter)) -> Frame {
+        let mut f = create_split_frame(16, 12, -3, -2);
+        {
+            let mut p = Painter::new(&mut f);
+            p.on(Layer::Front);
+            if under {
+                const COLOURS: [u32; 4] = [0, 0xffa01020, 0x80ff0000, BLUE];
+                for sy in -2i32..10 {
+                    for sx in -3i32..13 {
+                        p.put(sx as f64, sy as f64, COLOURS[(sx * 5 + sy * 3).rem_euclid(4) as usize], 1.0);
+                        p.add(sx as f64, sy as f64, 0xffd0d0d0, (sx + sy).rem_euclid(5) as f64 * 0.2);
+                    }
+                }
+            }
+        }
+        let mut p = Painter::new(&mut f);
+        s.apply(&mut p);
+        draw(&mut p);
+        f
+    }
+
+    /// `n` random cases: `draw(p, params, true)` and `draw(p, params, false)` must leave the same pixels on every
+    /// layer, and, drawn on an empty frame, must be fully removed by a `clear_frame`. Returns how many of the
+    /// empty-frame cases drew anything.
+    fn sweep<P: std::fmt::Debug>(n: usize, seed: u64, pick: impl Fn(&mut Pick) -> P, draw: impl Fn(&mut Painter, &P, bool)) -> usize {
+        let mut rng = Pick(seed);
+        let mut drew = 0;
+        for i in 0..n {
+            let s = Setup::pick(&mut rng);
+            let prm = pick(&mut rng);
+            let under = rng.next().is_multiple_of(3);
+            let mut fast = render(&s, under, |p| draw(p, &prm, true));
+            let mut slow = render(&s, under, |p| draw(p, &prm, false));
+            for layer in Layer::ALL {
+                assert!(fast.pixels(layer) == slow.pixels(layer), "case {i} differs on {layer:?}: {s:?} {prm:?}");
+            }
+            if !under {
+                drew += !drawn(&fast).is_empty() as usize;
+                for f in [&mut fast, &mut slow] {
+                    clear_frame(f);
+                    assert!(drawn(f).is_empty(), "case {i}: clear_frame left pixels behind: {s:?} {prm:?}");
+                }
+            }
+        }
+        drew
+    }
+
+    const GRID: [f64; 14] = [-3.0, -1.5, 0.0, 0.5, 1.0, 2.25, 3.5, 5.0, 6.5, 8.0, 9.75, 12.0, 13.5, 15.0];
+    const RADII: [f64; 14] = [0.0, 0.3, 0.5, 0.55, 0.6, 1.0, 1.5, 2.0, 2.5, 3.5, 5.0, 6.0, 7.0, 9.0];
+    const WIDTHS: [f64; 7] = [0.0, 0.5, 1.0, 2.0, 3.5, 6.0, 100.0];
+    const ALPHAS: [f64; 8] = [1.0, 1.0, 0.8, 0.5, 0.25, 0.004, 0.0, 2.0];
+    const SHAPE_COLOURS: [u32; 4] = [0xffe04020, 0xff2080ff, 0x80ff0000, 0];
+
+    #[test]
+    fn disc_fast_path_matches_the_per_pixel_path() {
+        let drew = sweep(
+            1500,
+            1,
+            |r| (r.of(&GRID), r.of(&GRID), r.of(&RADII), r.of(&SHAPE_COLOURS), r.of(&ALPHAS)),
+            |p, &(cx, cy, rad, c, a), fast| {
+                if fast {
+                    p.disc(cx, cy, rad, c, a)
+                } else {
+                    p.disc(cx, cy, rad, |_: f64, _: f64| c, |_: f64, _: f64| a)
+                }
+            },
+        );
+        assert!(drew > 100, "only {drew} cases drew anything");
+    }
+
+    #[test]
+    fn circle_fast_path_matches_the_per_pixel_path() {
+        let drew = sweep(
+            1500,
+            2,
+            |r| (r.of(&GRID), r.of(&GRID), r.of(&RADII), r.of(&SHAPE_COLOURS), r.of(&ALPHAS)),
+            |p, &(cx, cy, rad, c, a), fast| {
+                if fast {
+                    p.circle(cx, cy, rad, c, a)
+                } else {
+                    p.circle(cx, cy, rad, |_: f64, _: f64| c, |_: f64, _: f64| a)
+                }
+            },
+        );
+        assert!(drew > 100, "only {drew} cases drew anything");
+    }
+
+    #[test]
+    fn ring_fast_path_matches_the_per_pixel_path() {
+        let drew = sweep(
+            1500,
+            3,
+            |r| (r.of(&GRID), r.of(&GRID), r.of(&RADII), r.of(&WIDTHS), r.of(&SHAPE_COLOURS), r.of(&ALPHAS)),
+            |p, &(cx, cy, rad, w, c, a), fast| {
+                if fast {
+                    p.ring(cx, cy, rad, w, c, a)
+                } else {
+                    p.ring(cx, cy, rad, w, |_: f64, _: f64| c, |_: f64, _: f64| a)
+                }
+            },
+        );
+        assert!(drew > 100, "only {drew} cases drew anything");
+    }
+
+    #[test]
+    fn poly_fast_path_matches_the_per_pixel_path() {
+        let drew = sweep(
+            1500,
+            4,
+            |r| {
+                let n = 3 + (r.next() % 5) as usize;
+                let pts: Vec<[f64; 2]> = (0..n).map(|_| [r.of(&GRID), r.of(&GRID)]).collect();
+                (pts, r.of(&SHAPE_COLOURS), r.of(&ALPHAS))
+            },
+            |p, prm, fast| {
+                let (pts, c, a) = (&prm.0, prm.1, prm.2);
+                if fast {
+                    p.poly(pts, c, a)
+                } else {
+                    p.poly(pts, |_: f64, _: f64| c, |_: f64, _: f64| a)
+                }
+            },
+        );
+        assert!(drew > 100, "only {drew} cases drew anything");
+    }
+
+    #[test]
+    fn line_fast_path_matches_the_per_pixel_path() {
+        let drew = sweep(
+            1500,
+            5,
+            |r| (r.of(&GRID), r.of(&GRID), r.of(&GRID), r.of(&GRID), r.of(&SHAPE_COLOURS), r.of(&ALPHAS)),
+            |p, &(x0, y0, x1, y1, c, a), fast| {
+                if fast {
+                    p.line(x0, y0, x1, y1, c, a)
+                } else {
+                    p.line(x0, y0, x1, y1, |_: f64| c, |_: f64| a)
+                }
+            },
+        );
+        assert!(drew > 100, "only {drew} cases drew anything");
+    }
+
+    // The glows have one path with skips; the per-pixel path they must equal is the formula over every pixel.
+    fn frame_pixels(p: &Painter) -> impl Iterator<Item = (f64, f64)> {
+        let (ox, oy, w, h) = (p.ox as i64, p.oy as i64, p.w as i64, p.h as i64);
+        (oy..oy + h).flat_map(move |sy| (ox..ox + w).map(move |sx| (sx as f64, sy as f64)))
+    }
+
+    fn glow_everywhere(p: &mut Painter, x: f64, y: f64, r: f64, c: u32, k: f64) {
+        if r < 1.0 || k <= 0.004 {
+            return;
+        }
+        let (cx, cy) = (p.to_x(x, y), p.to_y(x, y));
+        for (sx, sy) in frame_pixels(p) {
+            let dy = (sy + 0.5 - cy) / r;
+            let dx = (sx + 0.5 - cx) / r;
+            let d = dx * dx + dy * dy;
+            if d < 1.0 {
+                let f = 1.0 - d.sqrt();
+                p.add(sx, sy, c, f * f * k);
+            }
+        }
+    }
+
+    fn glow_line_everywhere(p: &mut Painter, from: [f64; 2], to: [f64; 2], r: f64, c: u32, k: f64) {
+        if r < 1.0 || k <= 0.004 {
+            return;
+        }
+        let (ax, ay, bx, by) = (p.to_x(from[0], from[1]), p.to_y(from[0], from[1]), p.to_x(to[0], to[1]), p.to_y(to[0], to[1]));
+        let (dx, dy) = (bx - ax, by - ay);
+        let l2 = dx * dx + dy * dy;
+        let l2 = if l2 == 0.0 { 1e-9 } else { l2 };
+        for (sx, sy) in frame_pixels(p) {
+            let (px, py) = (sx + 0.5, sy + 0.5);
+            let u = clamp01(((px - ax) * dx + (py - ay) * dy) / l2);
+            let (ex, ey) = (ax + dx * u - px, ay + dy * u - py);
+            let d = (ex * ex + ey * ey).sqrt() / r;
+            if d < 1.0 {
+                let f = 1.0 - d;
+                p.add(sx, sy, c, f * f * k);
+            }
+        }
+    }
+
+    fn glow_ring_everywhere(p: &mut Painter, x: f64, y: f64, big_r: f64, r: f64, c: u32, k: f64) {
+        if r < 1.0 || k <= 0.004 {
+            return;
+        }
+        let (cx, cy) = (p.to_x(x, y), p.to_y(x, y));
+        for (sx, sy) in frame_pixels(p) {
+            let d = (js::hypot(sx + 0.5 - cx, sy + 0.5 - cy) - big_r).abs() / r;
+            if d < 1.0 {
+                let f = 1.0 - d;
+                p.add(sx, sy, c, f * f * k);
+            }
+        }
+    }
+
+    const GLOW_RADII: [f64; 8] = [0.5, 1.0, 1.5, 3.0, 5.0, 8.0, 12.0, 30.0];
+    const GLOW_KS: [f64; 7] = [0.004, 0.005, 0.05, 0.3, 0.5, 1.0, 2.5];
+    const GLOW_COLOURS: [u32; 3] = [WHITE, 0xff80c0ff, RED];
+
+    #[test]
+    fn glow_matches_the_formula_over_every_pixel() {
+        let drew = sweep(
+            1200,
+            6,
+            |r| (r.of(&GRID), r.of(&GRID), r.of(&GLOW_RADII), r.of(&GLOW_COLOURS), r.of(&GLOW_KS)),
+            |p, &(x, y, rad, c, k), fast| if fast { p.glow(x, y, rad, c, k) } else { glow_everywhere(p, x, y, rad, c, k) },
+        );
+        assert!(drew > 100, "only {drew} cases drew anything");
+    }
+
+    #[test]
+    fn glow_line_matches_the_formula_over_every_pixel() {
+        let drew = sweep(
+            1200,
+            7,
+            |r| ([r.of(&GRID), r.of(&GRID)], [r.of(&GRID), r.of(&GRID)], r.of(&GLOW_RADII), r.of(&GLOW_COLOURS), r.of(&GLOW_KS)),
+            |p, &(from, to, rad, c, k), fast| {
+                if fast {
+                    p.glow_line(from[0], from[1], to[0], to[1], rad, c, k)
+                } else {
+                    glow_line_everywhere(p, from, to, rad, c, k)
+                }
+            },
+        );
+        assert!(drew > 100, "only {drew} cases drew anything");
+    }
+
+    #[test]
+    fn glow_ring_matches_the_formula_over_every_pixel() {
+        let drew = sweep(
+            1200,
+            8,
+            |r| (r.of(&GRID), r.of(&GRID), r.of(&[0.0, 1.0, 2.5, 4.0, 6.5, 11.0]), r.of(&GLOW_RADII), r.of(&GLOW_COLOURS), r.of(&GLOW_KS)),
+            |p, &(x, y, big_r, rad, c, k), fast| {
+                if fast {
+                    p.glow_ring(x, y, big_r, rad, c, k)
+                } else {
+                    glow_ring_everywhere(p, x, y, big_r, rad, c, k)
+                }
+            },
+        );
+        assert!(drew > 100, "only {drew} cases drew anything");
+    }
+}

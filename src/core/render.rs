@@ -262,3 +262,326 @@ pub fn render_act(effect: &'static Effect, opts: &RenderOpts) -> Rendered {
     let n = frames.len();
     Rendered { w, h, fps, n, frames, margin: 0, pivot: [x, y] }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::core::painter::Painter;
+
+    const RED: u32 = 0xff00_00ff;
+    const GREEN: u32 = 0xff00_ff00;
+    /// A light of (r, g, b) = (200, 100, 255), opaque.
+    const LIT: u32 = 0xffff_64c8;
+
+    const fn meta(w: f64, h: f64, duration: f64, loop_: bool) -> Meta {
+        Meta { name: "fixture", size: [w, h], origin: [0.0, 0.0], duration, loop_, ..Meta::DEFAULT }
+    }
+    fn opts(fps: Option<f64>, margin: Option<usize>) -> RenderOpts {
+        RenderOpts { fps, margin, bg: Some("none".into()), ..RenderOpts::default() }
+    }
+    fn rgba_at(buf: &[u8], w: usize, x: usize, y: usize) -> [u8; 4] {
+        let i = (y * w + x) * 4;
+        buf[i..i + 4].try_into().unwrap()
+    }
+
+    #[test]
+    fn is_screen_means_16_9_and_at_least_320_wide() {
+        let screen = |w: f64, h: f64| is_screen(&meta(w, h, 1.0, false));
+        assert!(screen(320.0, 180.0));
+        assert!(screen(1920.0, 1080.0));
+        // within 0.05 of 16:9 (1.778) either way
+        assert!(screen(320.0, 176.0));
+        assert!(screen(320.0, 185.0));
+        assert!(!screen(320.0, 174.0));
+        assert!(!screen(320.0, 187.0));
+        // too narrow, or another shape
+        assert!(!screen(319.0, 179.0));
+        assert!(!screen(160.0, 90.0));
+        assert!(!screen(640.0, 480.0));
+    }
+
+    #[test]
+    fn frame_count_is_duration_times_fps_plus_the_last_frame_of_a_one_shot() {
+        assert_eq!(frame_count(&meta(1.0, 1.0, 1.0, false), 30.0), 31);
+        assert_eq!(frame_count(&meta(1.0, 1.0, 1.0, true), 30.0), 30);
+        assert_eq!(frame_count(&meta(1.0, 1.0, 2.5, false), 10.0), 26);
+        // 1.5 frames round up to 2
+        assert_eq!(frame_count(&meta(1.0, 1.0, 0.05, true), 30.0), 2);
+        // never fewer than one
+        assert_eq!(frame_count(&meta(1.0, 1.0, 0.0, false), 30.0), 1);
+        assert_eq!(frame_count(&meta(1.0, 1.0, 0.0, true), 30.0), 1);
+        assert_eq!(frame_count(&meta(1.0, 1.0, 0.01, true), 30.0), 1);
+    }
+
+    fn geo(o: &Opts) -> Geometry {
+        let w = o.num("w");
+        Geometry { size: [w, 6.0], origin: [w / 2.0, 5.0], frames: o.num("frames") as usize }
+    }
+    static GEO: Effect = Effect {
+        meta: Meta { name: "geo", options: r#"{ "w": 8, "frames": 7 }"#, geometry: Some(geo), ..Meta::DEFAULT },
+        ..Effect::EMPTY
+    };
+    static GEO_LOOP: Effect = Effect { meta: Meta { loop_: true, ..GEO.meta }, ..Effect::EMPTY };
+    static FIXED: Effect = Effect { meta: Meta { origin: [3.0, 4.0], ..meta(16.0, 9.0, 2.0, false) }, ..Effect::EMPTY };
+
+    #[test]
+    fn canvas_is_the_fixed_meta_without_a_geometry() {
+        assert_eq!(canvas(&FIXED, &RenderOpts::default(), 30.0), Geometry { size: [16.0, 9.0], origin: [3.0, 4.0], frames: 61 });
+        assert_eq!(canvas(&FIXED, &RenderOpts::default(), 10.0).frames, 21);
+    }
+
+    #[test]
+    fn canvas_follows_the_geometry_of_the_resolved_options() {
+        // the defaults
+        assert_eq!(canvas(&GEO, &RenderOpts::default(), 30.0), Geometry { size: [8.0, 6.0], origin: [4.0, 5.0], frames: 7 });
+        // the caller's options over them
+        let mut o = Opts::new();
+        o.set("w", 20.0);
+        let g = canvas(&GEO, &RenderOpts { options: Some(o), ..RenderOpts::default() }, 30.0);
+        assert_eq!((g.size, g.origin, g.frames), ([20.0, 6.0], [10.0, 5.0], 7));
+    }
+
+    #[test]
+    fn a_geometrys_frames_are_for_the_meta_fps_and_follow_another_fps_by_their_length() {
+        let frames = |fx: &'static Effect, fps: f64| canvas(fx, &RenderOpts::default(), fps).frames;
+        // 7 frames of a one-shot are 6 / 30 s; a loop's 7 are 7 / 30 s
+        assert_eq!(frames(&GEO, 30.0), 7);
+        assert_eq!(frames(&GEO, 10.0), 3);
+        assert_eq!(frames(&GEO, 60.0), 13);
+        assert_eq!(frames(&GEO_LOOP, 30.0), 7);
+        // 7 / 30 s at 60 fps
+        assert_eq!(frames(&GEO_LOOP, 60.0), 14);
+        // 7 / 30 s at 10 fps is 2.33 frames
+        assert_eq!(frames(&GEO_LOOP, 10.0), 2);
+    }
+
+    fn tick(p: &mut Painter<'_>, t: f64, _o: &Opts) {
+        p.px((t * 4.0).round(), 0.0, RED);
+    }
+    static TICK: Effect = Effect { meta: Meta { fps: 4.0, ..meta(8.0, 2.0, 1.0, false) }, draw: Some(tick), ..Effect::EMPTY };
+    static TICK_LOOP: Effect = Effect { meta: Meta { fps: 4.0, ..meta(8.0, 2.0, 1.0, true) }, draw: Some(tick), ..Effect::EMPTY };
+
+    #[test]
+    fn render_frames_plays_a_one_shot_and_its_last_frame_at_one_step_per_frame() {
+        let r = render_frames(&TICK, &opts(None, None));
+        assert_eq!((r.n, r.frames.len(), r.fps), (5, 5, 4.0));
+        assert_eq!(r.frames.iter().map(|f| f.t).collect::<Vec<_>>(), [0.0, 0.25, 0.5, 0.75, 1.0]);
+        // frame i is drawn at t = i / 4: the effect marks x = i
+        for (i, f) in r.frames.iter().enumerate() {
+            let marked: Vec<usize> = (0..8 * 2).filter(|&k| f.raw[k] != 0).collect();
+            assert_eq!(marked, [i], "frame {i}");
+            assert_eq!(f.raw[i], RED);
+        }
+    }
+
+    #[test]
+    fn render_frames_plays_a_loop_without_repeating_its_first_frame() {
+        let r = render_frames(&TICK_LOOP, &opts(None, None));
+        assert_eq!(r.n, 4);
+        assert_eq!(r.frames.iter().map(|f| f.t).collect::<Vec<_>>(), [0.0, 0.25, 0.5, 0.75]);
+    }
+
+    #[test]
+    fn render_frames_at_another_fps_changes_the_count_and_the_times_the_effect_is_drawn_at() {
+        let r = render_frames(&TICK, &opts(Some(2.0), None));
+        assert_eq!((r.n, r.fps), (3, 2.0));
+        assert_eq!(r.frames.iter().map(|f| f.t).collect::<Vec<_>>(), [0.0, 0.5, 1.0]);
+        // t = 0, 0.5, 1: x = 0, 2, 4
+        for (f, x) in r.frames.iter().zip([0, 2, 4]) {
+            assert_eq!((0..8 * 2).filter(|&k| f.raw[k] != 0).collect::<Vec<_>>(), [x]);
+        }
+    }
+
+    #[test]
+    fn render_frames_adds_the_margin_on_each_side_and_shifts_the_drawing() {
+        let r = render_frames(&TICK, &opts(None, Some(2)));
+        assert_eq!((r.w, r.h, r.margin), (12, 6, 2));
+        assert_eq!(r.pivot, [0.0, 0.0]);
+        let marked: Vec<usize> = (0..12 * 6).filter(|&k| r.frames[1].raw[k] != 0).collect();
+        // frame 1: x = 1, which the margin moves to (3, 2)
+        assert_eq!(marked, [2 * 12 + 3]);
+        assert_eq!(r.frames[1].raw.len(), 12 * 6);
+        assert_eq!(r.frames[1].color.len(), 12 * 6 * 4);
+    }
+
+    #[test]
+    fn render_frames_rgba_is_over_the_backdrop_or_transparent() {
+        // "black" is opaque black wherever nothing is drawn, "none" is transparent
+        let mut o = opts(None, None);
+        o.bg = Some("black".into());
+        let f = &render_frames(&TICK, &o).frames[0];
+        assert_eq!(rgba_at(&f.color, 8, 0, 0), [255, 0, 0, 255]);
+        assert_eq!(rgba_at(&f.color, 8, 5, 1), [0, 0, 0, 255]);
+        // the bare effect stays on transparency whatever the backdrop
+        assert_eq!(rgba_at(&f.clear, 8, 0, 0), [255, 0, 0, 255]);
+        assert_eq!(rgba_at(&f.clear, 8, 5, 1), [0, 0, 0, 0]);
+        let f = &render_frames(&TICK, &opts(None, None)).frames[0];
+        assert_eq!(rgba_at(&f.color, 8, 5, 1), [0, 0, 0, 0]);
+    }
+
+    fn glow(p: &mut Painter<'_>, _t: f64, _o: &Opts) {
+        p.light(0.0, 0.0, 0x00ff_64c8, 1.0);
+        p.light(3.0, 3.0, 0x00ff_64c8, 1.0);
+    }
+    static GLOW: Effect = Effect { meta: meta(24.0, 24.0, 0.0, false), draw: Some(glow), ..Effect::EMPTY };
+    static GLOW_SCREEN: Effect = Effect { meta: meta(320.0, 180.0, 0.0, false), draw: Some(glow), ..Effect::EMPTY };
+
+    #[test]
+    fn render_frames_fades_the_light_at_the_edges_only_without_margin_and_off_screen() {
+        let r = render_frames(&GLOW, &opts(None, None));
+        let l = &r.frames[0].light;
+        // 0 and 3 pixels from the edge: smoothstep of (d + 0.5) / 8 of each channel, alpha kept
+        assert_eq!(l[0], 0xff03_0102);
+        assert_eq!(l[3 * 24 + 3], 0xff68_2951);
+        // a margin: nothing is faded, the lights moved in by it
+        let l = &render_frames(&GLOW, &opts(None, Some(3))).frames[0].light;
+        assert_eq!((l[3 * 30 + 3], l[6 * 30 + 6]), (LIT, LIT));
+        // a screen effect: nothing is faded
+        let l = &render_frames(&GLOW_SCREEN, &opts(None, None)).frames[0].light;
+        assert_eq!(l[0], LIT);
+    }
+
+    // ---- edge_fade
+
+    fn lit_frame(w: usize, h: usize, at: &[(usize, usize, u32)]) -> Frame {
+        let mut f = create_frame(w, h, 0, 0);
+        for &(x, y, c) in at {
+            f.light[y * w + x] = c;
+        }
+        f
+    }
+    /// `LIT` after the fade at 0, 3 and 7 pixels in with e = 8: smoothstep of (d + 0.5) / 8 per channel.
+    const EE0: u32 = 0xff03_0102;
+    const EE3: u32 = 0xff68_2951;
+    const EE7: u32 = 0xfffc_63c6;
+
+    #[test]
+    fn edge_fade_scales_the_light_by_a_smoothstep_of_the_distance_to_the_nearest_edge() {
+        let mut f = lit_frame(20, 20, &[(0, 10, LIT), (3, 10, LIT), (7, 10, LIT), (8, 10, LIT), (10, 10, LIT)]);
+        edge_fade(&mut f, 8);
+        assert_eq!(f.light[10 * 20], EE0);
+        assert_eq!(f.light[10 * 20 + 3], EE3);
+        assert_eq!(f.light[10 * 20 + 7], EE7);
+        // from the e-th pixel on, nothing changes
+        assert_eq!(f.light[10 * 20 + 8], LIT);
+        assert_eq!(f.light[10 * 20 + 10], LIT);
+    }
+
+    #[test]
+    fn edge_fade_is_the_same_from_every_side_and_by_the_nearer_edge_at_a_corner() {
+        let mut f = lit_frame(20, 20, &[(19, 10, LIT), (10, 0, LIT), (10, 19, LIT), (0, 0, LIT), (19, 19, LIT), (3, 0, LIT), (16, 19, LIT)]);
+        edge_fade(&mut f, 8);
+        for (x, y) in [(19, 10), (10, 0), (10, 19), (0, 0), (19, 19)] {
+            assert_eq!(f.light[y * 20 + x], EE0, "({x}, {y})");
+        }
+        // (3, 0) is 3 from the left but 0 from the top; (16, 19) 3 from the right, 0 from the bottom
+        assert_eq!(f.light[3], EE0);
+        assert_eq!(f.light[19 * 20 + 16], EE0);
+        let mut g = lit_frame(20, 20, &[(3, 3, LIT), (16, 16, LIT)]);
+        edge_fade(&mut g, 8);
+        assert_eq!((g.light[3 * 20 + 3], g.light[16 * 20 + 16]), (EE3, EE3));
+    }
+
+    #[test]
+    fn edge_fade_keeps_alpha_and_leaves_colour_and_unlit_pixels() {
+        let mut f = lit_frame(20, 20, &[(0, 10, 0x80ff_64c8), (0, 5, 0xff00_0000)]);
+        f.color[10 * 20] = RED;
+        edge_fade(&mut f, 8);
+        assert_eq!(f.light[10 * 20], 0x8003_0102);
+        // alpha alone is no light
+        assert_eq!(f.light[5 * 20], 0xff00_0000);
+        assert_eq!(f.color[10 * 20], RED);
+    }
+
+    #[test]
+    fn edge_fade_takes_the_width_of_the_band_as_a_parameter_and_fades_a_canvas_narrower_than_it() {
+        // e = 4: 3 pixels in is u = 3.5 / 4
+        let mut f = lit_frame(20, 20, &[(3, 10, LIT), (4, 10, LIT)]);
+        edge_fade(&mut f, 4);
+        assert_eq!(f.light[10 * 20 + 3], 0xfff4_60bf);
+        assert_eq!(f.light[10 * 20 + 4], LIT);
+        // 6 x 6 is within 2 of an edge everywhere (e = 8): the middle is 2 in
+        let mut f = lit_frame(6, 6, &[(3, 3, LIT)]);
+        edge_fade(&mut f, 8);
+        assert_eq!(f.light[3 * 6 + 3], 0xff3b_172e);
+    }
+
+    // ---- backdrop, actor, and the two passes
+
+    fn order_back(p: &mut Painter<'_>, _t: f64, o: &Opts) {
+        p.px(o.num("bx"), o.num("by"), RED);
+    }
+    fn order_front(p: &mut Painter<'_>, _t: f64, o: &Opts) {
+        p.px(o.num("fx"), o.num("fy"), GREEN);
+    }
+    const ORDER_META: Meta = Meta { origin: [12.0, 20.0], actor: 1, ..meta(24.0, 24.0, 0.0, false) };
+    static ORDER: Effect = Effect { meta: ORDER_META, draw_back: Some(order_back), draw: Some(order_front), ..Effect::EMPTY };
+    static ORDER_NO_ACTOR: Effect = Effect { meta: Meta { actor: 0, ..ORDER_META }, draw_back: Some(order_back), draw: Some(order_front), ..Effect::EMPTY };
+    static ACTOR_ONLY: Effect = Effect { meta: ORDER_META, ..Effect::EMPTY };
+
+    /// The pixel (x, y) of the canvas as options for `ORDER`: its back mark at `back`, its front mark at `front`.
+    fn order_opts(back: (usize, usize), front: (usize, usize)) -> RenderOpts {
+        let mut o = Opts::new();
+        // marks are drawn relative to the origin (12, 20)
+        o.set("bx", back.0 as f64 - 12.0).set("by", back.1 as f64 - 20.0);
+        o.set("fx", front.0 as f64 - 12.0).set("fy", front.1 as f64 - 20.0);
+        RenderOpts { options: Some(o), ..opts(None, None) }
+    }
+
+    #[test]
+    fn the_actor_is_drawn_between_the_back_and_the_front_pass() {
+        // two pixels the stand-in covers fully
+        let alone = render_frames(&ACTOR_ONLY, &opts(None, None)).frames.remove(0);
+        let covered: Vec<usize> = (0..24 * 24).filter(|&i| alone.color[i * 4 + 3] == 255).collect();
+        assert!(covered.len() > 2);
+        let (p, q) = (covered[0], *covered.last().unwrap());
+        assert_ne!(p, q);
+        let xy = |i: usize| (i % 24, i / 24);
+        let f = &render_frames(&ORDER, &order_opts(xy(p), xy(q))).frames[0];
+        // behind the actor: the back mark is covered; in front: the front mark covers it
+        assert_eq!(rgba_at(&f.color, 24, xy(p).0, xy(p).1), rgba_at(&alone.color, 24, xy(p).0, xy(p).1));
+        assert_eq!(rgba_at(&f.color, 24, xy(q).0, xy(q).1), [0, 255, 0, 255]);
+        // nothing else changed
+        for i in 0..24 * 24 {
+            if i != q {
+                assert_eq!(f.color[i * 4..i * 4 + 4], alone.color[i * 4..i * 4 + 4], "pixel {i}");
+            }
+        }
+    }
+
+    #[test]
+    fn the_bare_effect_has_both_passes_in_draw_order_and_no_actor() {
+        let alone = render_frames(&ACTOR_ONLY, &opts(None, None)).frames.remove(0);
+        let covered: Vec<usize> = (0..24 * 24).filter(|&i| alone.color[i * 4 + 3] == 255).collect();
+        let (p, q) = (covered[0], *covered.last().unwrap());
+        let xy = |i: usize| (i % 24, i / 24);
+        let f = &render_frames(&ORDER, &order_opts(xy(p), xy(q))).frames[0];
+        // not split: both marks on the one buffer, the actor not in it
+        assert_eq!((0..24 * 24).filter(|&i| f.raw[i] != 0).collect::<Vec<_>>(), {
+            let mut v = vec![p, q];
+            v.sort();
+            v
+        });
+        assert_eq!((f.raw[p], f.raw[q]), (RED, GREEN));
+        assert_eq!(rgba_at(&f.clear, 24, xy(p).0, xy(p).1), [255, 0, 0, 255]);
+        assert_eq!(rgba_at(&f.clear, 24, xy(q).0, xy(q).1), [0, 255, 0, 255]);
+        assert_eq!(f.clear.chunks(4).filter(|c| c[3] != 0).count(), 2);
+        // both marks on one pixel: the front one is on top
+        let f = &render_frames(&ORDER, &order_opts(xy(p), xy(p))).frames[0];
+        assert_eq!(f.raw[p], GREEN);
+        assert_eq!(rgba_at(&f.color, 24, xy(p).0, xy(p).1), [0, 255, 0, 255]);
+    }
+
+    #[test]
+    fn an_effect_without_an_actor_or_a_render_without_one_shows_the_back_pass_uncovered() {
+        let alone = render_frames(&ACTOR_ONLY, &opts(None, None)).frames.remove(0);
+        let p = (0..24 * 24).find(|&i| alone.color[i * 4 + 3] == 255).unwrap();
+        let o = order_opts((p % 24, p / 24), (0, 0));
+        let f = &render_frames(&ORDER_NO_ACTOR, &o).frames[0];
+        assert_eq!(rgba_at(&f.color, 24, p % 24, p / 24), [255, 0, 0, 255]);
+        let o = RenderOpts { no_actor: true, ..o };
+        let f = &render_frames(&ORDER, &o).frames[0];
+        assert_eq!(rgba_at(&f.color, 24, p % 24, p / 24), [255, 0, 0, 255]);
+        assert_eq!(f.color.chunks(4).filter(|c| c[3] != 0).count(), 2);
+    }
+}

@@ -414,7 +414,7 @@ pub struct Rect {
 
 #[cfg(test)]
 mod tests {
-    use super::Rng;
+    use super::*;
 
     #[test]
     fn clones_draw_one_interleaved_sequence() {
@@ -433,5 +433,91 @@ mod tests {
         let first = [r.next(), r.next()];
         let rest = std::thread::spawn(move || [r.next(), r.next()]).join().unwrap();
         assert_eq!([first[0], first[1], rest[0], rest[1]].to_vec(), want);
+    }
+
+    #[test]
+    fn same_seed_same_sequence_different_seed_different_sequence() {
+        let (a, b, c) = (Rng::new(5.0), Rng::new(5.0), Rng::new(6.0));
+        let sa: Vec<f64> = (0..8).map(|_| a.next()).collect();
+        let sb: Vec<f64> = (0..8).map(|_| b.next()).collect();
+        let sc: Vec<f64> = (0..8).map(|_| c.next()).collect();
+        assert_eq!(sa, sb);
+        assert_ne!(sa, sc);
+        assert!(sa.iter().all(|v| (0.0..1.0).contains(v)));
+    }
+
+    #[test]
+    fn seed_zero_behaves_like_seed_one() {
+        let (z, o) = (Rng::new(0.0), Rng::new(1.0));
+        assert_eq!(z.state(), 1);
+        assert_eq!((0..4).map(|_| z.next()).collect::<Vec<_>>(), (0..4).map(|_| o.next()).collect::<Vec<_>>());
+        assert_eq!(Rng::default().state(), 1);
+    }
+
+    #[test]
+    fn rng_range_and_int_stay_inside_their_bounds() {
+        let r = Rng::new(9.0);
+        for _ in 0..200 {
+            let v = r.range(-3.0, 5.0);
+            assert!((-3.0..5.0).contains(&v));
+            let i = r.int(2.0, 4.0);
+            assert!(i == 2.0 || i == 3.0 || i == 4.0, "{i}");
+        }
+    }
+
+    #[test]
+    fn hash_and_rand_are_pure_and_depend_on_every_argument_and_order() {
+        assert_eq!(hash(&[1.0, 2.0, 3.0]), hash(&[1.0, 2.0, 3.0]));
+        assert_ne!(hash(&[1.0, 2.0]), hash(&[2.0, 1.0]));
+        assert_ne!(hash(&[1.0, 2.0]), hash(&[1.0, 3.0]));
+        assert_eq!(hash(&[1.9]), hash(&[1.0])); // `| 0` truncation
+        for i in 0..200 {
+            let v = rand(&[7.0, i as f64]);
+            assert!((0.0..1.0).contains(&v));
+            assert_eq!(v, rand(&[7.0, i as f64]));
+        }
+    }
+
+    #[test]
+    fn clamp_limits_both_sides_and_keeps_nan() {
+        assert_eq!(clamp(-2.0, 0.0, 1.0), 0.0);
+        assert_eq!(clamp(3.0, 0.0, 1.0), 1.0);
+        assert_eq!(clamp(0.4, 0.0, 1.0), 0.4);
+        assert!(clamp(f64::NAN, 0.0, 1.0).is_nan());
+    }
+
+    #[test]
+    fn remap_maps_between_ranges_and_collapsed_input_range_gives_the_start() {
+        assert_eq!(remap(5.0, 0.0, 10.0, 100.0, 200.0), 150.0);
+        assert_eq!(remap(0.0, 0.0, 10.0, 200.0, 100.0), 200.0);
+        assert_eq!(remap(3.0, 4.0, 4.0, 7.0, 9.0), 7.0);
+    }
+
+    #[test]
+    fn wrap_is_never_negative() {
+        assert_eq!(wrap(-1.0, 3.0), 2.0);
+        assert_eq!(wrap(-0.5, 1.0), 0.5);
+        assert_eq!(wrap(7.0, 3.0), 1.0);
+    }
+
+    #[test]
+    fn pingpong_goes_up_and_back_with_period_two() {
+        for (x, want) in [(0.0, 0.0), (0.5, 0.5), (1.0, 1.0), (1.5, 0.5), (2.0, 0.0), (2.5, 0.5), (-0.5, 0.5), (-1.0, 1.0)] {
+            assert!((pingpong(x) - want).abs() < 1e-12, "{x}");
+        }
+    }
+
+    #[test]
+    fn every_named_easing_runs_from_0_to_1() {
+        let names = [
+            "linear", "inQuad", "outQuad", "inOutQuad", "inCubic", "outCubic", "inOutCubic", "inQuart", "outQuart",
+            "inExpo", "outExpo", "inSine", "outSine", "inOutSine", "inBack", "outBack", "outElastic", "outBounce",
+        ];
+        for n in names {
+            let f = ease::by_name(n).unwrap_or_else(|| panic!("{n} missing"));
+            assert!(f(0.0).abs() < 1e-9, "{n}(0) = {}", f(0.0));
+            assert!((f(1.0) - 1.0).abs() < 1e-9, "{n}(1) = {}", f(1.0));
+        }
+        assert!(ease::by_name("nope").is_none());
     }
 }

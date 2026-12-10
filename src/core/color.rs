@@ -185,3 +185,192 @@ pub const BLACK: u32 = 0xff00_0000;
 pub const INK: u32 = 0xff10_0a0b;
 /// `hex("#f53cd1")`
 pub const PATCH: u32 = 0xffd1_3cf5;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn channels(c: u32) -> (f64, f64, f64) {
+        (red(c), green(c), blue(c))
+    }
+
+    #[test]
+    fn rgb_puts_red_in_the_lowest_byte_with_opaque_alpha() {
+        // ImageData byte order: R, G, B, A in memory = 0xAABBGGRR as a little-endian u32
+        assert_eq!(rgb(1.0, 2.0, 3.0), 0xff03_0201);
+        assert_eq!(channels(rgb(10.0, 20.0, 30.0)), (10.0, 20.0, 30.0));
+    }
+
+    #[test]
+    fn hex_reads_rrggbb_with_or_without_hash_and_any_case() {
+        let want = rgb(255.0, 128.0, 0.0);
+        assert_eq!(hex("#ff8000"), want);
+        assert_eq!(hex("ff8000"), want);
+        assert_eq!(hex("#FF8000"), want);
+        assert_eq!(hex("#Ff8000"), want);
+    }
+
+    #[test]
+    fn hex_shorthand_doubles_each_digit() {
+        assert_eq!(hex("#f80"), rgb(255.0, 136.0, 0.0));
+        assert_eq!(hex("f80"), hex("#ff8800"));
+    }
+
+    #[test]
+    fn hex_of_unparseable_text_is_opaque_black() {
+        assert_eq!(hex("#zzzzzz"), BLACK);
+        assert_eq!(hex(""), BLACK);
+    }
+
+    #[test]
+    fn to_hex_writes_lowercase_rrggbb_and_round_trips() {
+        assert_eq!(to_hex(rgb(255.0, 128.0, 1.0)), "#ff8001");
+        assert_eq!(to_hex(BLACK), "#000000");
+        for s in ["#0b0a10", "#f53cd1", "#123456", "#fedcba"] {
+            assert_eq!(to_hex(hex(s)), s);
+        }
+    }
+
+    #[test]
+    fn mix_returns_the_endpoints_and_clamps_t() {
+        let (a, b) = (rgb(10.0, 20.0, 30.0), rgb(200.0, 100.0, 50.0));
+        assert_eq!(mix(a, b, 0.0), a);
+        assert_eq!(mix(a, b, 1.0), b);
+        assert_eq!(mix(a, b, -3.0), a);
+        assert_eq!(mix(a, b, 7.0), b);
+    }
+
+    #[test]
+    fn mix_midpoint_is_the_per_channel_average() {
+        assert_eq!(channels(mix(rgb(0.0, 100.0, 200.0), rgb(100.0, 100.0, 0.0), 0.5)), (50.0, 100.0, 100.0));
+        // truncated, not rounded: 127.5 -> 127
+        assert_eq!(channels(mix(BLACK, WHITE, 0.5)), (127.0, 127.0, 127.0));
+    }
+
+    #[test]
+    fn mix_keeps_the_result_opaque() {
+        assert_eq!(mix(BLACK, WHITE, 0.3) >> 24, 0xff);
+    }
+
+    #[test]
+    fn scale_multiplies_each_channel_and_caps_at_255() {
+        let c = rgb(100.0, 50.0, 10.0);
+        assert_eq!(channels(scale(c, 2.0)), (200.0, 100.0, 20.0));
+        assert_eq!(channels(scale(c, 10.0)), (255.0, 255.0, 100.0));
+        assert_eq!(scale(c, 1.0), c);
+        assert_eq!(scale(c, 0.0), BLACK);
+    }
+
+    #[test]
+    fn luma_is_zero_for_black_one_for_white_and_green_outweighs_red_outweighs_blue() {
+        assert_eq!(luma(BLACK), 0.0);
+        assert!((luma(WHITE) - 1.0).abs() < 1e-12);
+        let (r, g, b) = (luma(rgb(255.0, 0.0, 0.0)), luma(rgb(0.0, 255.0, 0.0)), luma(rgb(0.0, 0.0, 255.0)));
+        assert!(g > r && r > b && b > 0.0, "{r} {g} {b}");
+        assert!(luma(hex("#808080")) > luma(hex("#404040")));
+    }
+
+    #[test]
+    fn ramp_converts_each_hex_in_order() {
+        assert_eq!(ramp(&["#000000", "#ff0000", "#00f"]), vec![BLACK, rgb(255.0, 0.0, 0.0), rgb(0.0, 0.0, 255.0)]);
+    }
+
+    const A: u32 = 0xff00_0001;
+    const B: u32 = 0xff00_0002;
+    const C: u32 = 0xff00_0003;
+
+    #[test]
+    fn fit_of_equal_length_is_unchanged() {
+        assert_eq!(fit(&[A, B, C], 3), vec![A, B, C]);
+    }
+
+    #[test]
+    fn fit_upsample_repeats_nearest_steps_keeping_both_ends() {
+        // k = round(i * (len-1) / (n-1)); i=1 -> 0.5 -> 1 (round half up), i=3 -> 1.5 -> 2
+        assert_eq!(fit(&[A, B, C], 5), vec![A, B, B, C, C]);
+        // i * 1 / 3 -> 0, .33 -> 0, .67 -> 1, 1
+        assert_eq!(fit(&[A, B], 4), vec![A, A, B, B]);
+    }
+
+    #[test]
+    fn fit_downsample_keeps_first_and_last_and_picks_by_rounded_position() {
+        let r = [A, B, C, 0xff00_0004, 0xff00_0005];
+        // k = round(i * 4 / 2) = 0, 2, 4
+        assert_eq!(fit(&r, 3), vec![A, C, 0xff00_0005]);
+        // k = round(i * 4) over 1 step
+        assert_eq!(fit(&r, 2), vec![A, 0xff00_0005]);
+    }
+
+    #[test]
+    fn fit_to_one_step_takes_the_first_and_to_zero_is_empty() {
+        assert_eq!(fit(&[A, B, C], 1), vec![A]);
+        assert!(fit(&[A, B, C], 0).is_empty());
+    }
+
+    #[test]
+    fn fit_hex_is_fit_of_the_parsed_ramp() {
+        let got = fit_hex(&["#000000", "#808080", "#ffffff"], 5);
+        assert_eq!(got.len(), 5);
+        assert_eq!(got, fit(&ramp(&["#000000", "#808080", "#ffffff"]), 5));
+        assert_eq!((got[0], got[4]), (BLACK, WHITE));
+    }
+
+    #[test]
+    fn at_picks_the_step_containing_t_without_blending() {
+        let r = [A, B, C, 0xff00_0004];
+        assert_eq!(at(&r, 0.0), A);
+        assert_eq!(at(&r, 0.24), A);
+        assert_eq!(at(&r, 0.25), B);
+        assert_eq!(at(&r, 0.5), C);
+        assert_eq!(at(&r, 0.99), 0xff00_0004);
+    }
+
+    #[test]
+    fn at_clamps_t_to_the_ends_and_gives_nothing_for_nan() {
+        let r = [A, B, C];
+        assert_eq!(at(&r, -5.0), A);
+        assert_eq!(at(&r, 1.0), C);
+        assert_eq!(at(&r, 9.0), C);
+        assert_eq!(at(&r, f64::NAN), 0);
+    }
+
+    #[test]
+    fn blend_hits_the_ends_and_interpolates_inside_a_segment() {
+        let r = [BLACK, rgb(100.0, 100.0, 100.0), rgb(100.0, 200.0, 100.0)];
+        assert_eq!(blend(&r, 0.0), r[0]);
+        assert_eq!(blend(&r, 1.0), r[2]);
+        assert_eq!(blend(&r, -1.0), r[0]);
+        assert_eq!(blend(&r, 2.0), r[2]);
+        assert_eq!(blend(&r, 0.5), r[1]); // exactly on the middle stop
+        assert_eq!(channels(blend(&r, 0.25)), (50.0, 50.0, 50.0)); // halfway through the first segment
+        assert_eq!(channels(blend(&r, 0.75)), (100.0, 150.0, 100.0));
+    }
+
+    #[test]
+    fn ramp_named_matches_the_pal_hex_list() {
+        assert_eq!(ramp_named("fire"), ramp(pal::FIRE).as_slice());
+        assert_eq!(ramp_named("night"), ramp(pal::NIGHT).as_slice());
+        assert_eq!(ramp_named("fire")[0], hex("#1f0b10"));
+    }
+
+    #[test]
+    fn every_listed_palette_resolves_to_opaque_colors_of_its_own_length() {
+        assert!(!pal::ALL.is_empty());
+        for (name, list) in pal::ALL {
+            assert_eq!(pal::get(name), Some(*list), "{name}");
+            let r = ramp_named(name);
+            assert_eq!(r.len(), list.len(), "{name}");
+            assert!(r.iter().all(|c| c >> 24 == 0xff), "{name}");
+            for (c, s) in r.iter().zip(list.iter()) {
+                assert_eq!(to_hex(*c), *s, "{name}");
+            }
+        }
+        assert_eq!(pal::get("nope"), None);
+    }
+
+    #[test]
+    #[should_panic(expected = "no PAL ramp")]
+    fn ramp_named_panics_on_an_unknown_name() {
+        ramp_named("not-a-palette");
+    }
+}

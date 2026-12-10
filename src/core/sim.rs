@@ -834,3 +834,657 @@ pub fn crystal(p: &mut Painter, x: f64, base: f64, h: f64, w: f64, lean: f64, ra
         py += 1.0;
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::core::fx::{create_split_frame, painter_for, Frame};
+    use crate::core::testkit::{art, drawn};
+
+    const DT: f64 = 1.0 / 120.0;
+
+    fn red() -> u32 {
+        hex("#e03030")
+    }
+    fn at(f: &Frame, l: Layer, x: usize, y: usize) -> u32 {
+        f.pixels(l)[y * f.w + x]
+    }
+    /// A 32 x 32 split frame (painting Base) after `draw` ran on its painter.
+    fn scene(draw: impl FnOnce(&mut Painter<'_>)) -> Frame {
+        let mut f = create_split_frame(32, 32, 0, 0);
+        draw(&mut painter_for(&mut f));
+        f
+    }
+    fn pixels_of(f: &Frame) -> Vec<Vec<u32>> {
+        Layer::ALL.iter().map(|&l| f.pixels(l).to_vec()).collect()
+    }
+    /// A mid-life particle at (16, 16) flying right, so every kind has something to draw.
+    fn mid(k: u8) -> Particle {
+        Particle { k, x: 16.0, y: 16.0, vx: 20.0, vy: 0.0, life: 0.5, max: 1.0, col: hex("#40c0ff"), size: 3.0, seed: 0.0, delay: 0.0, flag: 0 }
+    }
+    fn ps_with(list: Vec<Particle>) -> Particles {
+        let mut ps = Particles::new(ParticlesOpts::default());
+        ps.list = list;
+        ps
+    }
+    fn lone(k: u8, x: f64, y: f64, life: f64) -> Particles {
+        let mut ps = Particles::new(ParticlesOpts::default());
+        ps.spawn(k, x, y, 0.0, 0.0, life, WHITE, 1.0, 0.0, 0);
+        ps
+    }
+
+    // ---- determinism --------------------------------------------------------------------------------------
+
+    /// Every sim of the file stepped for a quarter second and drawn: Particles of several kinds, Blazes feeding them,
+    /// Bits, Lights.
+    fn world(seed: f64) -> Frame {
+        let mut ps = Particles::new(ParticlesOpts { seed: Some(seed), ground: Some(Box::new(|_| 28.0)), ..Default::default() });
+        let mut blazes = Blazes::new(&ps);
+        let mut bits = Bits::new(BitsOpts { ground: Some(Box::new(|_| 28.0)) });
+        let mut lights = Lights::new();
+        blazes.add(8.0, 28.0, 1.0, 1.0);
+        for k in 0..4 {
+            ps.spawn(P::SPARK, 16.0, 10.0, 40.0 - 25.0 * k as f64, -60.0, 1.0, WHITE, 1.0, 0.0, 0);
+        }
+        ps.spawn(P::BRAND, 20.0, 5.0, -20.0, -40.0, 1.0, WHITE, 1.0, 0.0, 0);
+        ps.spawn(P::EMBER, 12.0, 20.0, 5.0, -20.0, 1.0, WHITE, 2.0, 0.0, 0);
+        ps.spawn(P::STAR, 24.0, 12.0, 0.0, 0.0, 1.0, red(), 2.0, 0.0, 0);
+        ps.spawn(P::FLAKE, 4.0, 4.0, 0.0, 10.0, 1.0, WHITE, 2.0, 0.0, 0);
+        ps.spawn(P::SMOKE, 26.0, 26.0, 0.0, -5.0, 1.0, 0, 3.0, 0.0, 0);
+        bits.add(Bit { x: 16.0, y: 8.0, vx: 30.0, vy: -50.0, va: 6.0, s: 3.0, c: red(), bounce: 0.5, life: 2.0, ..Bit::default() });
+        lights.add(16.0, 16.0, 10.0, hex("#ffcc66"), 0.8, 1.0);
+        for _ in 0..30 {
+            ps.update(DT);
+            blazes.update(DT, &mut ps);
+            bits.update(DT);
+            lights.update(DT);
+        }
+        scene(|p| {
+            p.on(Layer::Back);
+            blazes.draw_back(p);
+            p.on(Layer::Base);
+            ps.draw(p, None);
+            bits.draw(p);
+            lights.draw(p);
+        })
+    }
+
+    #[test]
+    fn the_same_seed_gives_the_same_frames_from_particles_blazes_bits_and_lights() {
+        let a = world(11.0);
+        // the scene must actually have drawn on every layer, or the comparison proves nothing
+        assert_eq!(drawn(&a), Layer::ALL.to_vec());
+        assert_eq!(pixels_of(&a), pixels_of(&world(11.0)));
+    }
+
+    #[test]
+    fn another_seed_gives_other_particle_frames() {
+        assert_ne!(pixels_of(&world(11.0)), pixels_of(&world(12.0)));
+    }
+
+    #[test]
+    fn a_particles_system_built_on_a_shared_rng_draws_from_that_rng() {
+        let r = Rng::new(5.0);
+        let before = r.state();
+        let mut ps = Particles::new(ParticlesOpts { rng: Some(r.clone()), ..Default::default() });
+        ps.spawn(P::MOTE, 0.0, 0.0, 0.0, 0.0, 1.0, WHITE, 1.0, 0.0, 0);
+        assert_ne!(r.state(), before, "spawning must advance the caller's rng, which the system shares");
+        assert_eq!(ps.r.state(), r.state());
+    }
+
+    // ---- stepping -----------------------------------------------------------------------------------------
+
+    #[test]
+    fn every_particle_kind_is_gone_once_its_life_has_run_out() {
+        for k in [P::SPARK, P::MOTE, P::STREAK, P::FLAKE, P::VAPOUR, P::DUST, P::STAR, P::EMBER, P::SMOKE, P::FIRE, P::GRIT] {
+            let mut ps = lone(k, 10.0, 10.0, 0.5);
+            assert_eq!(ps.count(), 1);
+            ps.update(0.25);
+            assert_eq!(ps.count(), 1, "kind {k} died early");
+            ps.update(0.25);
+            assert_eq!(ps.count(), 0, "kind {k} outlived its life");
+        }
+    }
+
+    #[test]
+    fn a_delayed_particle_is_invisible_and_does_not_age_until_its_delay_is_over() {
+        let mut ps = Particles::new(ParticlesOpts::default());
+        ps.spawn(P::FLAKE, 16.0, 16.0, 0.0, 0.0, 1.0, WHITE, 1.0, 0.5, 0);
+        let shows = |ps: &Particles| !drawn(&scene(|p| ps.draw(p, None))).is_empty();
+        assert!(!shows(&ps));
+        ps.update(0.25);
+        assert!(!shows(&ps));
+        ps.update(0.25); // delay now 0
+        assert!(shows(&ps));
+        assert_eq!(ps.list[0].life, 1.0, "the delay must not eat into the life");
+        for _ in 0..3 {
+            ps.update(0.25);
+        }
+        assert_eq!(ps.count(), 1);
+        ps.update(0.25);
+        assert_eq!(ps.count(), 0, "full life of 1 s after the delay");
+    }
+
+    #[test]
+    fn grit_falls_under_gravity() {
+        // dropped from rest: y = g t^2 / 2 after t seconds (the explicit-Euler steps are fine enough for 1%)
+        let mut ps = lone(P::GRIT, 5.0, 0.0, 5.0);
+        let (dt, steps) = (1.0 / 240.0, 120);
+        for _ in 0..steps {
+            ps.update(dt);
+        }
+        let t = dt * steps as f64;
+        let y = ps.list[0].y;
+        assert!((y - 0.5 * GRAVITY * t * t).abs() < 0.01 * 0.5 * GRAVITY * t * t, "fell {y} px in {t} s");
+        assert_eq!(ps.list[0].x, 5.0, "no sideways drift without a sideways velocity");
+    }
+
+    #[test]
+    fn fire_smoke_and_embers_rise_while_flakes_and_sparks_fall() {
+        let y_after = |k: u8| {
+            let mut ps = lone(k, 0.0, 50.0, 5.0);
+            for _ in 0..30 {
+                ps.update(DT);
+            }
+            ps.list[0].y
+        };
+        for k in [P::FIRE, P::SMOKE, P::EMBER] {
+            assert!(y_after(k) < 50.0, "kind {k} should rise (y shrinks)");
+        }
+        for k in [P::FLAKE, P::SPARK, P::GRIT] {
+            assert!(y_after(k) > 50.0, "kind {k} should fall (y grows)");
+        }
+    }
+
+    #[test]
+    fn a_smoking_fire_puff_leaves_a_smoke_puff_where_it_died_and_a_plain_one_leaves_nothing() {
+        let mut ps = Particles::new(ParticlesOpts::default());
+        ps.spawn(P::FIRE, 10.0, 20.0, 0.0, 0.0, 0.25, 0, 2.0, 0.0, PF::SMOKES);
+        ps.spawn(P::FIRE, 30.0, 20.0, 0.0, 0.0, 0.25, 0, 2.0, 0.0, 0);
+        ps.update(0.25);
+        assert_eq!(ps.count(), 1);
+        let s = ps.list[0];
+        assert_eq!((s.k, s.x, s.y), (P::SMOKE, 10.0, 20.0));
+        assert!(s.vy < 0.0, "smoke drifts up");
+        assert!(s.life > 0.0 && s.life == s.max);
+    }
+
+    #[test]
+    fn grit_never_sinks_through_the_ground_and_comes_to_rest() {
+        let mut ps = Particles::new(ParticlesOpts { ground: Some(Box::new(|_| 40.0)), seed: Some(3.0), ..Default::default() });
+        ps.spawn(P::GRIT, 0.0, 0.0, 0.0, 0.0, 10.0, WHITE, 1.0, 0.0, 0);
+        for _ in 0..240 {
+            ps.update(DT);
+            if let Some(g) = ps.list.first() {
+                assert!(g.y < 40.0, "grit at y {} is below the ground", g.y);
+            }
+        }
+        // settled grit lingers at most half a second, then is gone (life was 10 s)
+        assert_eq!(ps.count(), 0);
+    }
+
+    #[test]
+    fn sparks_bounce_off_the_ground_and_never_cross_it() {
+        let mut ps = Particles::new(ParticlesOpts { ground: Some(Box::new(|_| 40.0)), ..Default::default() });
+        ps.spawn(P::SPARK, 0.0, 0.0, 0.0, 0.0, 10.0, WHITE, 1.0, 0.0, 0);
+        let (mut fell, mut bounced) = (false, false);
+        for _ in 0..360 {
+            ps.update(DT);
+            let q = ps.list[0];
+            assert!(q.y < 40.0, "spark at y {} is below the ground", q.y);
+            fell |= q.vy > 0.0;
+            bounced |= fell && q.vy < 0.0;
+        }
+        assert!(bounced);
+    }
+
+    #[test]
+    fn a_brand_calls_on_land_once_where_it_hits_the_ground_and_is_removed() {
+        let mut ps = Particles::new(ParticlesOpts { ground: Some(Box::new(|_| 30.0)), seed: Some(2.0), ..Default::default() });
+        ps.spawn(P::BRAND, 5.0, 0.0, 0.0, 0.0, 5.0, WHITE, 1.0, 0.0, 0);
+        let mut landed = Vec::new();
+        for _ in 0..120 {
+            ps.update_with(DT, |x, y| landed.push((x, y)));
+        }
+        assert_eq!(landed, [(5.0, 30.0)]);
+        assert!(ps.list.iter().all(|q| q.k != P::BRAND), "the brand must be gone after landing");
+    }
+
+    #[test]
+    fn blazes_feed_back_flagged_puffs_at_their_own_spot_and_burn_out_after_their_life() {
+        let mut ps = Particles::new(ParticlesOpts { seed: Some(9.0), ..Default::default() });
+        let mut bl = Blazes::new(&ps);
+        bl.add(10.0, 20.0, 0.5, 1.0);
+        for _ in 0..30 {
+            bl.update(DT, &mut ps);
+        }
+        assert_eq!(bl.count(), 1);
+        assert!(ps.count() >= 4, "a full-power blaze feeds several puffs a quarter second");
+        for q in &ps.list {
+            assert!(q.k == P::FIRE || q.k == P::EMBER, "kind {}", q.k);
+            assert!(q.flag & PF::BACK != 0, "puffs belong behind the character");
+            assert!((q.x - 10.0).abs() <= 1.5 && q.y <= 20.0, "puff at ({}, {}) is not at the blaze", q.x, q.y);
+        }
+        for _ in 0..30 {
+            bl.update(DT, &mut ps);
+        }
+        assert_eq!(bl.count(), 0);
+    }
+
+    #[test]
+    fn a_stronger_blaze_feeds_more_puffs() {
+        let puffs = |power: f64| {
+            let mut ps = Particles::new(ParticlesOpts { seed: Some(9.0), ..Default::default() });
+            let mut bl = Blazes::new(&ps);
+            bl.add(10.0, 20.0, 2.0, power);
+            for _ in 0..30 {
+                bl.update(DT, &mut ps);
+            }
+            ps.count()
+        };
+        assert!(puffs(1.0) > puffs(0.2), "{} vs {}", puffs(1.0), puffs(0.2));
+    }
+
+    #[test]
+    fn bits_fall_under_gravity_scaled_by_g_and_a_weightless_bit_flies_straight() {
+        let vy_after = |g: f64| {
+            let mut b = Bits::new(BitsOpts::default());
+            b.add(Bit { g, life: 5.0, ..Bit::default() });
+            b.update(0.01);
+            b.list[0].vy
+        };
+        assert!((vy_after(1.0) - GRAVITY * 0.01).abs() < 1e-9);
+        assert!((vy_after(2.0) - 2.0 * GRAVITY * 0.01).abs() < 1e-9);
+        assert_eq!(vy_after(0.0), 0.0);
+
+        // g = 0 ignores the ground too: a ground below it does not catch it
+        let mut b = Bits::new(BitsOpts { ground: Some(Box::new(|_| -100.0)) });
+        b.add(Bit { g: 0.0, vx: 60.0, life: 5.0, ..Bit::default() });
+        for _ in 0..10 {
+            b.update(0.1);
+        }
+        let q = &b.list[0];
+        assert!((q.x - 60.0).abs() < 1e-9 && q.y == 0.0 && !q.rest, "{q:?}");
+    }
+
+    #[test]
+    fn drag_slows_a_bit_down_like_an_exponential() {
+        let mut b = Bits::new(BitsOpts::default());
+        b.add(Bit { g: 0.0, vx: 100.0, drag: 2.0, life: 5.0, ..Bit::default() });
+        for _ in 0..480 {
+            b.update(1.0 / 480.0);
+        }
+        let want = 100.0 * (-2.0f64).exp();
+        assert!((b.list[0].vx - want).abs() < 0.03 * want, "{} vs {want}", b.list[0].vx);
+    }
+
+    #[test]
+    fn a_bit_without_bounce_lands_on_the_floor_and_stays_put() {
+        let mut b = Bits::new(BitsOpts { ground: Some(Box::new(|_| 40.0)) });
+        b.add(Bit { vx: 20.0, life: 10.0, ..Bit::default() });
+        for _ in 0..360 {
+            b.update(DT);
+            assert!(b.list[0].y < 40.0, "sank to {}", b.list[0].y);
+        }
+        let q = b.list[0].clone();
+        assert!(q.rest && q.vx == 0.0 && q.vy == 0.0, "{q:?}");
+        assert!((q.y - 40.0).abs() < 0.05, "resting on the floor, not {}", q.y);
+        b.update(DT);
+        assert_eq!((b.list[0].x, b.list[0].y), (q.x, q.y));
+    }
+
+    #[test]
+    fn a_bouncy_bit_rebounds_to_bounce_squared_of_its_drop_and_finally_settles() {
+        let mut b = Bits::new(BitsOpts { ground: Some(Box::new(|_| 40.0)) });
+        b.add(Bit { bounce: 0.5, life: 20.0, ..Bit::default() });
+        let dt = 1.0 / 480.0;
+        let (mut fell, mut rising, mut apex) = (false, false, f64::INFINITY);
+        for _ in 0..480 {
+            b.update(dt);
+            let q = &b.list[0];
+            fell |= q.vy > 0.0;
+            rising |= fell && q.vy < 0.0;
+            // first rebound only: until the bit turns around again
+            if rising && q.vy < 0.0 {
+                apex = apex.min(q.y);
+            }
+            if rising && q.vy >= 0.0 {
+                break;
+            }
+        }
+        // dropped 40 px; speed after the bounce is half, so it climbs a quarter of the drop
+        assert!((apex - 30.0).abs() < 1.5, "apex at y {apex}");
+        for _ in 0..(480 * 6) {
+            b.update(dt);
+        }
+        assert!(b.list[0].rest, "a bounce that loses energy every time ends at rest");
+        assert!(b.list[0].y < 40.0);
+    }
+
+    #[test]
+    fn a_drip_vanishes_when_it_hits_the_floor() {
+        let mut b = Bits::new(BitsOpts { ground: Some(Box::new(|_| 40.0)) });
+        b.add(Bit { kind: B::DRIP, life: 10.0, ..Bit::default() });
+        b.update(DT * 6.0);
+        assert_eq!(b.count(), 1, "still falling");
+        for _ in 0..120 {
+            b.update(DT);
+        }
+        assert_eq!(b.count(), 0);
+    }
+
+    #[test]
+    fn bits_and_lights_disappear_when_their_life_is_up_even_a_bit_at_rest() {
+        let mut b = Bits::new(BitsOpts::default());
+        b.add(Bit { rest: true, life: 0.5, ..Bit::default() });
+        b.add(Bit { life: 0.5, ..Bit::default() });
+        let mut l = Lights::new();
+        l.add(5.0, 5.0, 4.0, WHITE, 1.0, 0.5);
+        b.update(0.25);
+        l.update(0.25);
+        assert_eq!((b.count(), l.list.len()), (2, 1));
+        b.update(0.25);
+        l.update(0.25);
+        assert_eq!((b.count(), l.list.len()), (0, 0));
+    }
+
+    // ---- drawing and layers -------------------------------------------------------------------------------
+
+    #[test]
+    fn each_particle_kind_draws_on_the_layers_its_doc_says_when_the_caller_is_on_base() {
+        // soft kinds (vapour, dust, smoke) and sparks go on Front; the rest on the caller's layer; glow on Light
+        use Layer::{Base, Front, Light};
+        let want: [(u8, &str, Vec<Layer>); 12] = [
+            (P::SPARK, "spark", vec![Front, Light]),
+            (P::MOTE, "mote", vec![Base, Light]),
+            (P::STREAK, "streak", vec![Base, Light]),
+            (P::FLAKE, "flake", vec![Base]),
+            (P::VAPOUR, "vapour", vec![Front]),
+            (P::DUST, "dust", vec![Front]),
+            (P::STAR, "star", vec![Base, Light]),
+            (P::EMBER, "ember", vec![Base, Light]),
+            (P::SMOKE, "smoke", vec![Front]),
+            (P::FIRE, "fire", vec![Base, Light]),
+            (P::BRAND, "brand", vec![Base, Light]),
+            (P::GRIT, "grit", vec![Base]),
+        ];
+        for (k, name, layers) in want {
+            let ps = ps_with(vec![mid(k)]);
+            let f = scene(|p| ps.draw(p, None));
+            assert_eq!(drawn(&f), layers, "{name}");
+        }
+    }
+
+    #[test]
+    fn the_kinds_that_follow_the_caller_draw_on_whichever_layer_it_is_on() {
+        for (was, want) in [(Layer::Back, Layer::Back), (Layer::Front, Layer::Front)] {
+            for k in [P::MOTE, P::STREAK, P::FLAKE, P::FIRE, P::BRAND, P::GRIT] {
+                let ps = ps_with(vec![mid(k)]);
+                let f = scene(|p| {
+                    p.on(was);
+                    ps.draw(p, None);
+                });
+                assert!(drawn(&f).contains(&want), "kind {k} on {was:?}");
+                if was == Layer::Back {
+                    assert!(!drawn(&f).contains(&Layer::Base) && !drawn(&f).contains(&Layer::Front), "kind {k}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn particles_draw_gives_the_painter_back_on_the_layer_it_found() {
+        // ends on kinds that switch to Front, so the restore at the end is what the caller sees
+        let kinds = [P::GRIT, P::BRAND, P::FIRE, P::EMBER, P::STAR, P::FLAKE, P::STREAK, P::MOTE, P::DUST, P::VAPOUR, P::SMOKE, P::SPARK];
+        for was in [Layer::Back, Layer::Base, Layer::Front] {
+            let ps = ps_with(kinds.iter().map(|&k| mid(k)).collect());
+            let mut f = create_split_frame(32, 32, 0, 0);
+            {
+                let mut p = painter_for(&mut f);
+                p.on(was);
+                ps.draw(&mut p, None);
+                assert_eq!(p.layer(), was, "after drawing every kind");
+                // ... and what the caller paints next lands there, not on the Front layer the sparks used
+                p.px(1.0, 1.0, red());
+            }
+            assert_eq!(f.pixels(was)[32 + 1], red(), "{was:?}");
+        }
+    }
+
+    #[test]
+    fn a_pass_draws_only_its_own_particles_soft_and_back_flagged_ones_are_the_back_pass() {
+        let list = vec![
+            Particle { x: 8.0, y: 8.0, ..mid(P::SMOKE) },                      // soft: back pass, drawn on Front
+            Particle { x: 8.0, y: 24.0, flag: PF::BACK, ..mid(P::MOTE) },      // flagged: back pass, on the caller's layer
+            Particle { x: 24.0, y: 24.0, vx: 0.0, ..mid(P::FLAKE) },           // front pass, on the caller's layer
+        ];
+        let ps = ps_with(list);
+        let back = scene(|p| ps.draw(p, Some(Pass::Back)));
+        assert!(!art(&back, Layer::Front).is_empty() && art(&back, Layer::Front).contains('#'), "smoke missing from the back pass");
+        assert!(at(&back, Layer::Base, 24, 24) == 0, "the flake is not a back-pass particle");
+        assert!(back.pixels(Layer::Base).iter().any(|&c| c != 0), "the BACK-flagged mote is in the back pass");
+        assert!(back.pixels(Layer::Light).iter().any(|&c| c != 0));
+
+        let front = scene(|p| ps.draw(p, Some(Pass::Front)));
+        assert_ne!(at(&front, Layer::Base, 24, 24), 0);
+        assert_eq!(drawn(&front), [Layer::Base], "only the flake belongs to the front pass");
+
+        let all = scene(|p| ps.draw(p, None));
+        assert_eq!(drawn(&all), [Layer::Base, Layer::Front, Layer::Light]);
+    }
+
+    #[test]
+    fn a_fresh_spark_is_drawn_in_the_colour_the_system_was_given_for_sparks() {
+        let c = hex("#12ab34");
+        let mut ps = Particles::new(ParticlesOpts { sparks: Some(vec![c, hex("#ab1234"), hex("#3412ab")]), ..Default::default() });
+        ps.list.push(Particle { life: 1.0, ..mid(P::SPARK) });
+        let f = scene(|p| ps.draw(p, None));
+        let lit: Vec<u32> = f.pixels(Layer::Front).iter().copied().filter(|&p| p != 0).collect();
+        assert!(!lit.is_empty() && lit.iter().all(|&p| p == c), "{lit:x?}");
+    }
+
+    #[test]
+    fn vapour_glows_on_light_only_with_a_haze_colour() {
+        let mut ps = Particles::new(ParticlesOpts::default());
+        ps.list.push(mid(P::VAPOUR));
+        assert_eq!(drawn(&scene(|p| ps.draw(p, None))), [Layer::Front]);
+        ps.haze = Some(hex("#88aaff"));
+        assert_eq!(drawn(&scene(|p| ps.draw(p, None))), [Layer::Front, Layer::Light]);
+    }
+
+    #[test]
+    fn blazes_draw_back_paints_a_spark_on_the_callers_layer_and_a_glow_on_light() {
+        let ps = Particles::new(ParticlesOpts::default());
+        let mut bl = Blazes::new(&ps);
+        bl.add(16.0, 16.0, 1.0, 1.0);
+        let f = scene(|p| {
+            p.on(Layer::Back);
+            bl.draw_back(p);
+        });
+        assert_eq!(drawn(&f), [Layer::Back, Layer::Light]);
+        assert_ne!(at(&f, Layer::Back, 16, 16), 0, "the ember sits at the blaze");
+    }
+
+    #[test]
+    fn a_shard_is_a_line_of_its_length_through_its_centre_with_a_white_tip() {
+        let mut bits = Bits::new(BitsOpts::default());
+        bits.add(Bit { x: 16.5, y: 16.5, s: 4.0, c: red(), ..Bit::default() });
+        let f = scene(|p| bits.draw(p));
+        let row = (0..32).map(|x| if at(&f, Layer::Base, x, 16) != 0 { '#' } else { '.' }).collect::<String>();
+        assert_eq!(row, "..............#####.............");
+        assert_eq!(drawn(&f), [Layer::Base], "bits paint the caller's layer only");
+        assert_eq!(art(&f, Layer::Base).matches('#').count(), 5, "and nothing off that row");
+        // samples every half pixel from x - 2 to x + 2; only those past x + s/2 - 0.6 (x + 1.4) are white
+        assert_eq!([14, 15, 16, 17].map(|x| at(&f, Layer::Base, x, 16)), [red(); 4]);
+        assert_eq!(at(&f, Layer::Base, 18, 16), WHITE);
+
+        // turned a quarter, it stands upright
+        let mut bits = Bits::new(BitsOpts::default());
+        bits.add(Bit { x: 16.5, y: 16.5, s: 4.0, a: std::f64::consts::FRAC_PI_2, c: red(), ..Bit::default() });
+        let f = scene(|p| bits.draw(p));
+        assert_eq!((14..19).filter(|&y| at(&f, Layer::Base, 16, y) != 0).count(), 5);
+        assert_eq!(art(&f, Layer::Base).matches('#').count(), 5);
+    }
+
+    #[test]
+    fn bits_draw_on_front_when_the_caller_is_on_front() {
+        let mut bits = Bits::new(BitsOpts::default());
+        bits.add(Bit { x: 16.5, y: 16.5, s: 4.0, kind: B::CHUNK, ..Bit::default() });
+        let f = scene(|p| {
+            p.on(Layer::Front);
+            bits.draw(p);
+        });
+        assert_eq!(drawn(&f), [Layer::Front]);
+    }
+
+    #[test]
+    fn lights_paint_only_the_light_buffer_and_dim_as_they_age() {
+        let centre = |age: f64, on: Layer| {
+            let mut l = Lights::new();
+            l.add(10.5, 10.5, 6.0, WHITE, 1.0, 1.0);
+            l.update(age);
+            let f = scene(|p| {
+                p.on(on);
+                l.draw(p);
+            });
+            assert_eq!(drawn(&f), [Layer::Light], "lights are additive light, whichever layer the caller is on");
+            f.pixels(Layer::Light)[10 * 32 + 10] & 0xff
+        };
+        let (fresh, half, nearly) = (centre(0.0, Layer::Base), centre(0.5, Layer::Front), centre(0.9, Layer::Back));
+        assert!(fresh > half && half > nearly && nearly > 0, "{fresh} {half} {nearly}");
+    }
+
+    #[test]
+    fn a_dead_light_draws_nothing() {
+        let mut l = Lights::new();
+        l.add(10.5, 10.5, 6.0, WHITE, 1.0, 0.5);
+        l.update(0.5);
+        assert!(drawn(&scene(|p| l.draw(p))).is_empty());
+    }
+
+    // ---- helpers ------------------------------------------------------------------------------------------
+
+    #[test]
+    fn sparkle_draws_a_plus_of_its_arm_length_with_a_white_heart_and_adds_diagonals_from_arm_3() {
+        let f = |arm: f64| {
+            let mut f = create_split_frame(9, 9, 0, 0);
+            sparkle(&mut painter_for(&mut f), 4.5, 4.5, arm, red(), hex("#3030e0"), 0.6);
+            f
+        };
+        let two = f(2.0);
+        assert_eq!(
+            art(&two, Layer::Base),
+            ".........\n.........\n....#....\n....#....\n..#####..\n....#....\n....#....\n.........\n........."
+        );
+        assert_eq!(at(&two, Layer::Base, 4, 4), WHITE);
+        assert_eq!((at(&two, Layer::Base, 5, 4), at(&two, Layer::Base, 6, 4)), (red(), hex("#3030e0")), "arm in c, last steps in tip");
+        assert!(two.pixels(Layer::Light).iter().any(|&c| c != 0));
+        let three = f(3.0);
+        assert_eq!(
+            art(&three, Layer::Base),
+            ".........\n....#....\n....#....\n...###...\n.#######.\n...###...\n....#....\n....#....\n........."
+        );
+    }
+
+    #[test]
+    fn a_sparkle_shorter_than_one_pixel_draws_nothing() {
+        let mut f = create_split_frame(9, 9, 0, 0);
+        sparkle(&mut painter_for(&mut f), 4.5, 4.5, 0.4, red(), red(), 0.6);
+        assert!(drawn(&f).is_empty());
+    }
+
+    #[test]
+    fn a_flare_has_rays_that_fade_from_white_through_the_ramp_to_their_length() {
+        let (a, b, c, d) = (hex("#101010"), hex("#2020a0"), hex("#40c040"), hex("#e0e040"));
+        let mut f = create_split_frame(20, 20, 0, 0);
+        flare(&mut painter_for(&mut f), 8.0, 8.0, 3.0, 10.0, &[a, b, c, d]);
+        // +x ray, length 3: pixels at 8, 9 (d up to 1.5: ramp[n-2]), then 10 (d 2.5: ramp[n-3]); -x mirrors it
+        assert_eq!(at(&f, Layer::Base, 9, 8), c);
+        assert_eq!(at(&f, Layer::Base, 10, 8), b);
+        assert_eq!(at(&f, Layer::Base, 5, 8), b);
+        assert_ne!(at(&f, Layer::Base, 8, 8), 0);
+        assert_eq!(at(&f, Layer::Base, 11, 8), 0, "no pixel beyond the ray length");
+
+        let mut g = create_split_frame(20, 20, 0, 0);
+        flare(&mut painter_for(&mut g), 8.0, 8.0, 0.9, 10.0, &[a, b, c, d]);
+        assert!(drawn(&g).is_empty());
+    }
+
+    #[test]
+    fn a_band_covers_only_the_angles_keep_accepts_and_is_squashed_by_sy() {
+        let ramp = FIRE_RAMP.clone();
+        let rows = |keep: fn(f64) -> bool| {
+            let mut f = create_split_frame(32, 32, 0, 0);
+            band(&mut painter_for(&mut f), 16.0, 16.0, 8.0, 0.5, 2.0, 1.0, &ramp, keep, false);
+            let art = art(&f, Layer::Base);
+            art.lines().enumerate().filter(|(_, r)| r.contains('#')).map(|(y, _)| y).collect::<Vec<_>>()
+        };
+        let all = rows(|_| true);
+        // radius 8 squashed to 4 rows up and down of the centre row
+        assert!(*all.first().unwrap() >= 12 && *all.last().unwrap() <= 20, "{all:?}");
+        assert!(*all.first().unwrap() <= 13 && *all.last().unwrap() >= 19, "{all:?}");
+        // angles 0..PI have sin >= 0: the lower half on screen
+        let lower = rows(|a| a < std::f64::consts::PI);
+        assert!(*lower.first().unwrap() >= 16 && *lower.last().unwrap() >= 19, "{lower:?}");
+        let upper = rows(|a| a >= std::f64::consts::PI);
+        assert!(*upper.last().unwrap() <= 16 && *upper.first().unwrap() <= 13, "{upper:?}");
+    }
+
+    #[test]
+    fn a_band_with_no_radius_or_no_alpha_draws_nothing() {
+        let ramp = FIRE_RAMP.clone();
+        for (r, k) in [(0.0, 1.0), (8.0, 0.0)] {
+            let mut f = create_split_frame(32, 32, 0, 0);
+            band(&mut painter_for(&mut f), 16.0, 16.0, r, 1.0, 2.0, k, &ramp, |_| true, false);
+            assert!(drawn(&f).is_empty());
+        }
+    }
+
+    #[test]
+    fn a_crystal_stands_on_its_base_inside_its_box_leans_toward_lean_and_is_white_when_asked() {
+        let ramp = FIRE_RAMP.clone();
+        let draw = |lean: f64, white: bool| {
+            let mut f = create_split_frame(32, 32, 0, 0);
+            crystal(&mut painter_for(&mut f), 16.0, 28.0, 14.0, 8.0, lean, &ramp, &CrystalOpts { white, ..CrystalOpts::default() });
+            f
+        };
+        let upright = draw(0.0, true);
+        let a = art(&upright, Layer::Base);
+        let rows: Vec<&str> = a.lines().collect();
+        assert!(rows[..13].iter().all(|r| !r.contains('#')) && rows[28..].iter().all(|r| !r.contains('#')), "outside the crystal's rows");
+        for (y, r) in rows.iter().enumerate() {
+            for (x, ch) in r.chars().enumerate() {
+                if ch == '#' {
+                    assert!((10..=22).contains(&x), "column {x} outside the base width");
+                    let c = at(&upright, Layer::Base, x, y);
+                    assert!(c == WHITE || c == ramp[0], "{c:x} at ({x}, {y})");
+                }
+            }
+        }
+        assert_eq!(at(&upright, Layer::Base, 16, 20), WHITE, "body in white mode");
+
+        // lean 6 moves the tip right: the upper half sits further right than the lower half
+        let mean_x = |f: &Frame, ys: std::ops::Range<usize>| {
+            let (mut sum, mut n) = (0.0, 0.0);
+            for y in ys {
+                for x in 0..32 {
+                    if at(f, Layer::Base, x, y) != 0 {
+                        sum += x as f64;
+                        n += 1.0;
+                    }
+                }
+            }
+            sum / n
+        };
+        let leaning = draw(6.0, false);
+        assert!(mean_x(&leaning, 13..20) > mean_x(&leaning, 20..28) + 2.0);
+        assert!((mean_x(&upright, 13..20) - mean_x(&upright, 20..28)).abs() < 0.5);
+    }
+
+    #[test]
+    fn a_crystal_shorter_than_a_pixel_and_a_half_draws_nothing() {
+        let mut f = create_split_frame(32, 32, 0, 0);
+        crystal(&mut painter_for(&mut f), 16.0, 28.0, 1.4, 8.0, 0.0, &FIRE_RAMP, &CrystalOpts::default());
+        assert!(drawn(&f).is_empty());
+    }
+}

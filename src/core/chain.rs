@@ -180,3 +180,161 @@ pub fn shift_keys(keys: &[Key], dt: f64, dx: f64, over: &Pose) -> Vec<Key> {
 pub fn shift_hits(hits: &[Hit], dt: f64) -> Vec<Hit> {
     hits.iter().map(|h| Hit { t: h.t + dt, ..*h }).collect()
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::core::act::{key, key_how};
+    use crate::core::fx::{create_split_frame, Meta};
+    use crate::core::painter::Layer;
+    use crate::core::testkit::drawn;
+    use crate::pose;
+
+    const A: u32 = 0xff00_00ff;
+    const B: u32 = 0xff00_ff00;
+    const W: usize = 96;
+    const ORIGIN: f64 = 32.0;
+    const DT: f64 = 1.0 / 60.0;
+
+    /// One pixel on row 0 of local space, at `dx` plus `v` pixels per second of the effect's own time,
+    /// in the colour `c`.
+    fn dot(p: &mut Painter<'_>, t: f64, o: &Opts) {
+        p.px(o.num_or("dx", 0.0) + (t * o.num_or("v", 0.0)).round(), 0.0, o.num_or("c", A as f64) as u32);
+    }
+    /// A pixel at `dx` plus its seed, so a cue's seed shows where it lands.
+    fn seeded(p: &mut Painter<'_>, _t: f64, o: &Opts) {
+        p.px(o.num_or("dx", 0.0) + o.num("seed"), 0.0, A);
+    }
+    fn back_dot(p: &mut Painter<'_>, _t: f64, _o: &Opts) {
+        p.px(0.0, 0.0, A);
+    }
+    fn front_dot(p: &mut Painter<'_>, _t: f64, _o: &Opts) {
+        p.px(1.0, 0.0, B);
+    }
+    const fn leaf(draw: Option<crate::core::fx::DrawFn>, duration: f64) -> Effect {
+        Effect { meta: Meta { name: "leaf", size: [8.0, 8.0], duration, ..Meta::DEFAULT }, draw, ..Effect::EMPTY }
+    }
+    static DOT: Effect = leaf(Some(dot), 2.0);
+    static BRIEF_DOT: Effect = leaf(Some(dot), 0.2);
+    static SEEDED: Effect = leaf(Some(seeded), 2.0);
+    static PASSES: Effect = Effect { draw: Some(front_dot), draw_back: Some(back_dot), ..leaf(None, 2.0) };
+
+    const fn mover(create: fn(&Opts) -> Box<dyn Sim>) -> Effect {
+        Effect { meta: Meta { name: "move", size: [8.0, 8.0], duration: 2.0, ..Meta::DEFAULT }, create: Some(create), ..Effect::EMPTY }
+    }
+    static LATE: Effect = mover(|o| chain(vec![Cue::new(&DOT).opt("c", A as f64), Cue::new(&DOT).t(0.5).x(6.0).opt("c", B as f64).opt("v", 100.0)], o));
+    static ENDING: Effect = mover(|o| chain(vec![Cue::new(&DOT).until(0.3).opt("c", A as f64), Cue::new(&BRIEF_DOT).x(5.0).opt("c", B as f64)], o));
+    static FLYING: Effect = mover(|o| chain(vec![Cue::new(&DOT).x_fn(|t| if t > 0.25 { 12.0 } else { 0.0 }).opt("dx", 3.0)], o));
+    static FLIPPED_CUE: Effect = mover(|o| chain(vec![Cue::new(&DOT).x(12.0).flip(true).opt("dx", 3.0)], o));
+    static LAYERED: Effect = mover(|o| chain(vec![Cue::new(&PASSES).x(2.0)], o));
+    static SEEDS: Effect = mover(|o| chain(vec![Cue::new(&SEEDED), Cue::new(&SEEDED).opt("dx", 20.0), Cue::new(&SEEDED).opt("dx", 40.0)], o));
+
+    /// The move at `secs`, its origin at x = ORIGIN on row 0, with `opts`.
+    fn at(fx: &'static Effect, opts: &[(&str, Json)], secs: f64) -> FxInstance {
+        let mut o = Opts::new();
+        o.set("x", ORIGIN).set("y", 0.0);
+        for (k, v) in opts {
+            o.set(k, v.clone());
+        }
+        let mut inst = create_fx(fx, &o);
+        for _ in 0..(secs / DT).round() as usize {
+            inst.update(DT);
+        }
+        inst
+    }
+    /// What the layer shows: x and colour of each lit pixel on row 0.
+    fn row(inst: &mut FxInstance, layer: Layer) -> Vec<(usize, u32)> {
+        let mut f = create_split_frame(W, 1, 0, 0);
+        inst.draw(&mut f, None);
+        f.pixels(layer).iter().enumerate().filter(|(_, &c)| c != 0).map(|(x, &c)| (x, c)).collect()
+    }
+    fn base(fx: &'static Effect, opts: &[(&str, Json)], secs: f64) -> Vec<(usize, u32)> {
+        row(&mut at(fx, opts, secs), Layer::Base)
+    }
+    const O: usize = ORIGIN as usize;
+
+    #[test]
+    fn a_cue_starts_at_its_offset_with_its_own_clock() {
+        assert_eq!(base(&LATE, &[], 0.4), [(O, A)]);
+        let both = base(&LATE, &[], 0.6);
+        assert_eq!((both[0], both.len()), ((O, A), 2));
+        // the second cue's effect is 0.1 s old: at 100 px/s it has moved about 10 px from its x of 6
+        let (x, c) = both[1];
+        assert_eq!(c, B);
+        assert!((x as f64 - (ORIGIN + 6.0 + 10.0)).abs() <= 1.0, "x = {x}");
+    }
+
+    #[test]
+    fn a_cue_ends_at_its_until_or_when_its_effect_is_done() {
+        assert_eq!(base(&ENDING, &[], 0.1), [(O, A), (O + 5, B)]);
+        assert_eq!(base(&ENDING, &[], 0.25), [(O, A)], "the 0.2 s effect is over, the cue running until 0.3 is not");
+        assert_eq!(base(&ENDING, &[], 0.4), []);
+    }
+
+    #[test]
+    fn a_cues_x_can_be_a_function_of_the_moves_time() {
+        assert_eq!(base(&FLYING, &[], 0.1), [(O + 3, A)]);
+        assert_eq!(base(&FLYING, &[], 0.4), [(O + 12 + 3, A)]);
+    }
+
+    #[test]
+    fn flipping_the_move_mirrors_where_and_how_its_cues_are_drawn() {
+        let flip = [("flip", Json::Bool(true))];
+        // a flipped move is the mirror image of the move about the line between cells O - 1 and O
+        let mirror = |row: Vec<(usize, u32)>| -> Vec<(usize, u32)> { row.into_iter().map(|(x, c)| (2 * O - 1 - x, c)).collect() };
+        // the cue sits 12 px to the right with its art 3 px right of that
+        assert_eq!(base(&FLYING, &[], 0.4), [(O + 12 + 3, A)]);
+        assert_eq!(base(&FLYING, &flip, 0.4), mirror(base(&FLYING, &[], 0.4)));
+        // a cue that is itself flipped mirrors its art about its own place (cell 3 lands on cell -4 of it),
+        // not its place; in a flipped move it turns back to face the way the move does
+        assert_eq!(base(&FLIPPED_CUE, &[], 0.1), [(O + 12 - 4, A)]);
+        assert_eq!(base(&FLIPPED_CUE, &flip, 0.1), mirror(base(&FLIPPED_CUE, &[], 0.1)));
+        assert_eq!(base(&FLIPPED_CUE, &flip, 0.1), [(O - 12 + 3, A)]);
+    }
+
+    #[test]
+    fn cues_keep_the_back_and_front_passes_of_their_effects() {
+        let mut inst = at(&LAYERED, &[], 0.1);
+        let mut f = create_split_frame(W, 1, 0, 0);
+        inst.draw(&mut f, None);
+        assert_eq!(drawn(&f), [Layer::Back, Layer::Base]);
+        assert_eq!(f.pixels(Layer::Back)[O + 2], A);
+        assert_eq!(f.pixels(Layer::Base)[O + 2 + 1], B);
+        // each pass of the move draws only that pass of its cues: what goes behind a character, what goes in front
+        for (pass, layer) in [(Pass::Back, Layer::Back), (Pass::Front, Layer::Base)] {
+            let mut f = create_split_frame(W, 1, 0, 0);
+            inst.draw(&mut f, Some(pass));
+            assert_eq!(drawn(&f), [layer], "{pass:?}");
+        }
+    }
+
+    #[test]
+    fn each_cue_gets_its_own_options_and_the_next_seed() {
+        // seed 10, 11, 12 at x = dx + seed
+        let seed = [("seed", Json::Num(10.0))];
+        let xs: Vec<usize> = base(&SEEDS, &seed, 0.1).iter().map(|&(x, _)| x).collect();
+        assert_eq!(xs, [O + 10, O + 20 + 11, O + 40 + 12]);
+    }
+
+    #[test]
+    fn shift_keys_moves_every_key_later_and_along_with_over_laid_on_each_pose() {
+        let keys = [key_how(0.0, pose! { x: 2, fx: 5 }, "out"), key(1.0, pose! { x: 4, lean: 3 })];
+        let moved = shift_keys(&keys, 0.5, 10.0, &pose! { fx: 9, crouch: 2 });
+        assert_eq!(moved.iter().map(|k| k.t).collect::<Vec<_>>(), [0.5, 1.5]);
+        assert_eq!(moved.iter().map(|k| k.pose.n("x")).collect::<Vec<_>>(), [12.0, 14.0]);
+        assert_eq!(moved.iter().map(|k| k.pose.n("fx")).collect::<Vec<_>>(), [9.0, 9.0], "over wins");
+        assert_eq!(moved.iter().map(|k| k.pose.n("crouch")).collect::<Vec<_>>(), [2.0, 2.0]);
+        assert_eq!(moved[1].pose.n("lean"), 3.0, "what over does not name is kept");
+        assert_eq!((moved[0].how, moved[1].how), (Some("out"), None));
+        assert_eq!((keys[0].t, keys[0].pose.n("x"), keys[0].pose.n("fx")), (0.0, 2.0, 5.0), "the original is left alone");
+    }
+
+    #[test]
+    fn shift_hits_moves_only_the_time() {
+        let hits = [Hit { t: 0.3, stop: Some(0.05), shake: Some(0.1), amp: Some(2.0), at: Some(1.0), skin: crate::core::act::Skin::Null, ..Hit::DEFAULT }];
+        let moved = shift_hits(&hits, 0.7);
+        assert_eq!(moved[0].t, 0.3 + 0.7);
+        let still = Hit { t: 0.3, ..moved[0] };
+        assert_eq!(format!("{still:?}"), format!("{:?}", hits[0]));
+    }
+}

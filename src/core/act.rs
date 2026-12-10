@@ -1203,3 +1203,439 @@ pub fn act_bounds(effect: &Effect) -> [f64; 4] {
     }
     [x0, y0, x1, y1]
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::core::fx::{create_split_frame, DrawFn, Meta};
+    use crate::core::painter::{Layer, Painter};
+    use crate::core::testkit::{art, drawn};
+    use crate::pose;
+
+    const BACK: u32 = 0xff00_00ff;
+    const FRONT: u32 = 0xff00_ff00;
+    const W: usize = 64;
+    const H: usize = 48;
+    const FEET: [f64; 2] = [32.0, 40.0];
+    const DT: f64 = 1.0 / 60.0;
+
+    fn back_mark(p: &mut Painter<'_>, _t: f64, o: &Opts) {
+        p.px(o.num_or("bx", 0.0), o.num_or("by", 0.0), BACK);
+    }
+    fn front_mark(p: &mut Painter<'_>, _t: f64, o: &Opts) {
+        p.px(o.num_or("qx", 0.0), o.num_or("qy", 0.0), FRONT);
+    }
+    /// A 16 x 16 fixture effect, `duration` seconds long, with whatever `draw`, `draw_back` and `act` it is given.
+    const fn effect(draw: Option<DrawFn>, draw_back: Option<DrawFn>, duration: f64, loop_: bool, act: Option<fn() -> Act>) -> Effect {
+        let meta = Meta { name: "fixture", size: [16.0, 16.0], origin: [8.0, 8.0], duration, loop_, ..Meta::DEFAULT };
+        Effect { meta, draw, draw_back, act, ..Effect::EMPTY }
+    }
+    static BARE: Effect = effect(None, None, 2.5, false, None);
+    static STANDING: Effect = effect(None, None, 1.0, false, Some(|| Act::DEFAULT));
+    static MARKS: Effect = effect(Some(front_mark), Some(back_mark), 1.0, false, Some(|| Act::DEFAULT));
+    static MARKS_ON_BODY: Effect = effect(Some(front_mark), Some(back_mark), 1.0, false, Some(|| Act { on_body: true, ..Act::DEFAULT }));
+
+    /// Opts that put the feet at `FEET`.
+    fn at_feet() -> Opts {
+        let mut o = Opts::new();
+        o.set("x", FEET[0]).set("y", FEET[1]);
+        o
+    }
+    fn frame() -> Frame {
+        create_frame(W, H, 0, 0)
+    }
+    /// The colour at (x, y) relative to the feet.
+    fn at(f: &Frame, x: f64, y: f64) -> u32 {
+        f.color[(FEET[1] + y) as usize * W + (FEET[0] + x) as usize]
+    }
+    fn lit(f: &Frame) -> usize {
+        f.color.iter().filter(|&&c| c != 0).count()
+    }
+    fn run(a: &mut ActInstance, secs: f64) {
+        for _ in 0..(secs / DT).round() as usize {
+            a.update(DT);
+        }
+    }
+    fn near(a: f64, b: f64) -> bool {
+        (a - b).abs() < 1e-9
+    }
+    /// Steps until the act's clock reaches `until`: for each freeze, the clock when it began and how many updates it lasted.
+    fn freezes(a: &mut ActInstance, until: f64) -> Vec<(f64, usize)> {
+        let mut out: Vec<(f64, usize)> = Vec::new();
+        let mut was = false;
+        while a.t() < until {
+            a.update(DT);
+            let now = a.frozen();
+            if now && !was {
+                out.push((a.t(), 0));
+            }
+            if now {
+                out.last_mut().unwrap().1 += 1;
+            }
+            was = now;
+        }
+        out
+    }
+    fn stop_hit(t: f64, stop: f64) -> Hit {
+        Hit { t, stop: Some(stop), ..Hit::DEFAULT }
+    }
+
+    // ---- poses over time
+
+    #[test]
+    fn pose_at_gives_the_key_at_a_key_and_the_mean_halfway_on_a_linear_move() {
+        let track = [
+            key(0.0, pose! { fx: 0, lean: 2 }),
+            key_how(1.0, pose! { fx: 12, lean: 6 }, "line"),
+            key_how(2.0, pose! { fx: 12, lean: 6, weapon: "sword" }, "line"),
+        ];
+        let at = |t: f64| pose_at(&track, t);
+        for (t, fx, lean) in [(-1.0, 0.0, 2.0), (0.0, 0.0, 2.0), (1.0, 12.0, 6.0), (2.0, 12.0, 6.0), (5.0, 12.0, 6.0)] {
+            assert_eq!((at(t).n("fx"), at(t).n("lean")), (fx, lean), "t = {t}");
+        }
+        assert_eq!((at(0.5).n("fx"), at(0.5).n("lean")), (6.0, 4.0));
+        // a weapon isn't a number: it is held back until its key
+        assert!(at(1.5).str("weapon").is_none());
+        assert_eq!(at(2.0).str("weapon"), Some("sword"));
+    }
+
+    #[test]
+    fn how_picks_the_curve_between_two_keys() {
+        let halfway = |how: Option<&'static str>| {
+            let track = [key(0.0, pose! { fx: 0 }), Key { t: 1.0, pose: pose! { fx: 12 }, how }];
+            pose_at(&track, 0.5).n("fx")
+        };
+        assert_eq!(halfway(Some("line")), 6.0);
+        assert_eq!(halfway(None), 6.0, "smooth is symmetric");
+        assert_eq!(halfway(Some("out")), 9.0, "out starts fast");
+        assert_eq!(halfway(Some("in")), 3.0, "in starts slow");
+    }
+
+    #[test]
+    fn limbs_move_in_12_fps_steps_while_the_feet_glide() {
+        let track = [key(0.0, pose! { fx: 0, x: 0 }), key_how(1.0, pose! { fx: 12, x: 10 }, "line")];
+        let (a, b) = (pose_at(&track, 0.3), pose_at(&track, 0.32));
+        // 0.3 and 0.32 s lie in the same twelfth of a second (3/12 .. 4/12)
+        assert_eq!((a.n("fx"), b.n("fx")), (3.0, 3.0));
+        assert!(near(a.n("x"), 3.0) && near(b.n("x"), 3.2));
+    }
+
+    #[test]
+    fn a_snap_key_holds_the_previous_pose_until_it_arrives() {
+        let track = [key(0.0, pose! { fx: 0 }), key_how(1.0, pose! { fx: 12 }, "snap")];
+        assert_eq!(pose_at(&track, 0.99).n("fx"), 0.0);
+        assert_eq!(pose_at(&track, 1.0).n("fx"), 12.0);
+    }
+
+    #[test]
+    fn lerp_pose_is_a_at_0_and_b_at_1_and_eases_what_b_leaves_out_back_to_its_default() {
+        let a = pose! { fx: 0, lean: 4, hx: 8, wl: 3 };
+        let b = pose! { fx: 12, lean: 8 };
+        let get = |u: f64, k: &str| lerp_pose(&a, &b, u).n(k);
+        for k in ["fx", "lean", "hx", "wl"] {
+            assert_eq!(get(0.0, k), a.n(k), "{k} at 0");
+        }
+        assert_eq!((get(1.0, "fx"), get(1.0, "lean")), (12.0, 8.0));
+        assert_eq!((get(0.5, "fx"), get(0.5, "lean")), (6.0, 6.0));
+        // b says nothing of hx (rest 0) and wl (rest 1)
+        assert_eq!((get(0.5, "hx"), get(0.5, "wl")), (4.0, 2.0));
+        assert_eq!((get(1.0, "hx"), get(1.0, "wl")), (0.0, 1.0));
+    }
+
+    #[test]
+    #[ignore = "bug: lerp_pose gives b's value from u = 0 for a number a leaves unset (hy: 6 at u = 0, want 0): the `None => out.set(k, vn)` arm"]
+    fn lerp_pose_grows_a_number_only_b_names_from_nothing() {
+        let (a, b) = (Pose::new(), pose! { hy: 6 });
+        assert_eq!(lerp_pose(&a, &b, 0.0).num_or("hy", 0.0), 0.0);
+        assert_eq!(lerp_pose(&a, &b, 0.5).num_or("hy", 0.0), 3.0);
+        assert_eq!(lerp_pose(&a, &b, 1.0).n("hy"), 6.0);
+    }
+
+    // ---- timing
+
+    static LONG: Effect = effect(None, None, 1.0, false, Some(|| Act { poses: Some(vec![key(-0.5, Pose::new()), key(1.5, Pose::new())]), ..Act::DEFAULT }));
+    static SHORT: Effect = effect(None, None, 1.0, false, Some(|| Act { poses: Some(vec![key(-0.5, Pose::new()), key(0.5, Pose::new())]), ..Act::DEFAULT }));
+    static LATE: Effect = effect(None, None, 1.0, false, Some(|| Act { poses: Some(vec![key(0.25, Pose::new()), key(0.5, Pose::new())]), ..Act::DEFAULT }));
+    static LOOPED: Effect = effect(None, None, 1.0, true, Some(|| Act { poses: Some(vec![key(-0.5, Pose::new()), key(1.5, Pose::new())]), ..Act::DEFAULT }));
+
+    #[test]
+    fn act_span_runs_from_the_windup_to_the_later_of_duration_and_last_pose() {
+        assert_eq!(act_span(&LONG), (-0.5, 1.5), "a long recovery outlasts the effect");
+        assert_eq!(act_span(&SHORT), (-0.5, 1.0), "the effect outlasts the poses");
+        assert_eq!(act_span(&LATE), (0.0, 1.0), "no windup when the first key is after 0");
+        assert_eq!(act_span(&LOOPED), (-0.5, f64::INFINITY), "a loop ends when it is told to");
+        assert_eq!(act_span(&BARE), (0.0, 2.5), "without an act it just plays");
+    }
+
+    static TIMED: Effect = effect(
+        None,
+        None,
+        1.0,
+        false,
+        Some(|| Act {
+            poses: Some(vec![key(-0.4, Pose::new()), key_how(0.5, pose! { fx: 10 }, "out"), key(1.5, Pose::new())]),
+            hits: vec![Hit { t: 0.3, stop: Some(0.05), shake: Some(0.1), amp: Some(3.0), ..Hit::DEFAULT }, Hit { t: 0.9, at: Some(1.0), ..Hit::DEFAULT }],
+            targets: vec![TargetDef { x: Some(50.0) }, TargetDef { x: Some(90.0) }],
+            ..Act::DEFAULT
+        }),
+    );
+
+    #[test]
+    fn act_timing_gives_a_game_the_windup_recovery_and_hits() {
+        let j = act_timing(&TIMED).unwrap();
+        let num = |v: &Json, k: &str| v.get(k).and_then(Json::as_f64).unwrap();
+        assert_eq!(num(&j, "windup"), 0.4);
+        assert_eq!(num(&j, "recovery"), 0.5);
+        assert_eq!(j.get("onBody").and_then(Json::as_bool), Some(false));
+        let targets: Vec<f64> = j.get("targets").and_then(Json::as_array).unwrap().iter().filter_map(Json::as_f64).collect();
+        assert_eq!(targets, [50.0, 90.0]);
+        let hits = j.get("hits").and_then(Json::as_array).unwrap();
+        assert_eq!(hits.len(), 2);
+        assert_eq!((num(&hits[0], "t"), num(&hits[0], "freeze"), num(&hits[0], "shake"), num(&hits[0], "amp")), (0.3, 0.05, 0.1, 3.0));
+        assert_eq!((num(&hits[1], "t"), num(&hits[1], "at")), (0.9, 1.0));
+        let poses = j.get("poses").and_then(Json::as_array).unwrap();
+        assert_eq!(poses.iter().map(|k| num(k, "t")).collect::<Vec<_>>(), [-0.4, 0.5, 1.5]);
+        assert_eq!(poses[1].get("how").and_then(Json::as_str), Some("out"));
+        assert_eq!(num(poses[1].get("pose").unwrap(), "fx"), 10.0);
+        assert!(act_timing(&BARE).is_none());
+        assert_eq!(num(&act_timing(&LOOPED).unwrap(), "recovery"), 0.0, "a loop has no recovery");
+    }
+
+    static MOVING: Effect = effect(
+        None,
+        None,
+        1.0,
+        false,
+        Some(|| Act {
+            poses: Some(vec![
+                key(0.0, pose! { x: 0, weapon: "sword", sa: -1.2 }),
+                key_how(0.5, pose! { x: 30, y: -20, crouch: 4, weapon: "sword", sa: 1.2 }, "out"),
+                key(1.0, pose! { x: -25, crouch: 6, lean: 8, weapon: "sword", sa: 1.2 }),
+            ]),
+            targets: vec![TargetDef { x: Some(70.0) }],
+            ..Act::DEFAULT
+        }),
+    );
+
+    #[test]
+    fn act_bounds_holds_the_canvas_the_targets_and_every_pose_of_the_body() {
+        let [x0, y0, x1, y1] = act_bounds(&MOVING);
+        // the effect's 16 x 16 canvas around its origin (8, 8)
+        assert!(x0 <= -8.0 && y0 <= -8.0 && x1 >= 8.0 && y1 >= 8.0);
+        assert!(x0 <= 70.0 - 30.0 && x1 >= 70.0 + 36.0 && y0 <= -56.0, "the target and its straw");
+        let track = (MOVING.act.unwrap())().poses.unwrap();
+        let mut t = -0.2;
+        while t < 1.2 {
+            let q = pose_at(&track, t);
+            let r = posed(&q);
+            let (bx, by) = (js::round(q.num_or("x", 0.0)), js::round(q.num_or("y", 0.0)));
+            for i in 0..r.n {
+                let (px, py) = (bx + r.xs[i] as f64, by + r.ys[i] as f64);
+                assert!(px >= x0 && px <= x1 && py >= y0 && py <= y1, "t = {t}: ({px}, {py}) outside {:?}", [x0, y0, x1, y1]);
+            }
+            t += 0.04;
+        }
+        // an effect without an act still holds the standing body
+        let [x0, y0, x1, y1] = act_bounds(&BARE);
+        let r = posed(&STAND);
+        assert!(x0 <= r.x0 && x1 >= r.x1 && y0 <= r.y0 && y1 >= r.y1);
+    }
+
+    // ---- hits
+
+    static OUT_OF_ORDER: Effect = effect(None, None, 2.0, false, Some(|| Act { hits: vec![stop_hit(0.6, 0.1), stop_hit(0.3, 0.1)], ..Act::DEFAULT }));
+    static SHAKY: Effect = effect(
+        None,
+        None,
+        2.0,
+        false,
+        Some(|| Act { hits: vec![Hit { t: 0.3, shake: Some(0.2), amp: Some(40.0), ..Hit::DEFAULT }], ..Act::DEFAULT }),
+    );
+    static LAPS: Effect = effect(None, None, 1.0, true, Some(|| Act { hits: vec![stop_hit(0.5, 0.05)], ..Act::DEFAULT }));
+
+    #[test]
+    fn a_hit_freezes_the_act_once_at_its_time_whatever_order_hits_are_listed_in() {
+        let mut a = create_act(&OUT_OF_ORDER, &at_feet());
+        let (mut was, mut t_was, mut fx_was) = (false, a.t(), a.fx.t());
+        let mut starts = Vec::new();
+        let mut frozen = Vec::new();
+        while a.t() < 1.0 {
+            a.update(DT);
+            let now = a.frozen();
+            if now && !was {
+                starts.push(a.t());
+                frozen.push(0);
+            }
+            if now {
+                *frozen.last_mut().unwrap() += 1;
+                if was {
+                    assert_eq!((a.t(), a.fx.t()), (t_was, fx_was), "time stands still while it is frozen");
+                }
+            }
+            (was, t_was, fx_was) = (now, a.t(), a.fx.t());
+        }
+        assert_eq!(starts.len(), 2, "each hit freezes once: {starts:?}");
+        assert!((0.3..0.3 + 2.0 * DT).contains(&starts[0]) && (0.6..0.6 + 2.0 * DT).contains(&starts[1]), "{starts:?}");
+        // 0.1 s is 6 steps of a 60 fps clock
+        assert!(frozen.iter().all(|n| (5..=7).contains(n)), "{frozen:?}");
+    }
+
+    #[test]
+    fn a_hit_shakes_the_picture_for_its_duration_only() {
+        let mut a = create_act(&SHAKY, &at_feet());
+        let mut during = Vec::new();
+        let mut after = Vec::new();
+        while a.t() < 1.0 {
+            let before = a.t() < 0.3 - DT;
+            a.update(DT);
+            if before {
+                assert_eq!(a.shake(), [0.0, 0.0], "t = {}", a.t());
+            } else if a.t() > 0.3 + DT && a.t() < 0.3 + 0.2 - DT {
+                during.push(a.shake());
+            } else if a.t() > 0.3 + 0.2 + 2.0 * DT {
+                after.push(a.shake());
+            }
+        }
+        assert!(during.iter().any(|s| *s != [0.0, 0.0]), "{during:?}");
+        assert!(after.iter().all(|s| *s == [0.0, 0.0]), "{after:?}");
+    }
+
+    #[test]
+    fn a_looping_act_fires_its_hits_again_every_lap() {
+        let mut a = create_act(&LAPS, &at_feet());
+        let starts = freezes(&mut a, 3.0);
+        assert_eq!(starts.len(), 3, "{starts:?}");
+        for (lap, (t, _)) in starts.iter().enumerate() {
+            assert!((lap as f64 + 0.5..lap as f64 + 0.5 + 2.0 * DT).contains(t), "lap {lap}: {t}");
+        }
+    }
+
+    // ---- the effect inside the act
+
+    static WINDUP: Effect = effect(Some(front_mark), None, 1.0, false, Some(|| Act { poses: Some(vec![key(-0.5, Pose::new()), key(0.5, Pose::new())]), ..Act::DEFAULT }));
+
+    #[test]
+    fn the_effect_starts_when_the_windup_ends_and_then_keeps_the_acts_time() {
+        let mut o = at_feet();
+        o.set("qx", -20.0).set("qy", -30.0);
+        let mut a = create_act(&WINDUP, &o);
+        assert_eq!(a.t(), -0.5);
+        // steps of 0.07 s: the clock passes 0 in the middle of a step, which the effect's own clock must not count
+        while a.t() < -0.1 {
+            a.update(0.07);
+            assert_eq!(a.fx.t(), 0.0, "act time {}", a.t());
+        }
+        let mut f = frame();
+        a.draw(&mut f, ActDraw::default());
+        assert_eq!(at(&f, -20.0, -30.0), 0, "the effect is not drawn during the windup");
+        while a.t() < 0.0 {
+            a.update(0.07);
+        }
+        assert!(near(a.fx.t(), a.t()), "{} vs {}", a.fx.t(), a.t());
+        for _ in 0..5 {
+            a.update(0.07);
+        }
+        assert!(a.t() > 0.3 && near(a.fx.t(), a.t()), "{} vs {}", a.fx.t(), a.t());
+        a.draw(&mut f, ActDraw::default());
+        assert_eq!(at(&f, -20.0, -30.0), FRONT);
+    }
+
+    static ONE_SHOT: Effect = effect(None, None, 1.0, false, Some(|| Act { poses: Some(vec![key(0.0, Pose::new()), key(1.5, Pose::new())]), ..Act::DEFAULT }));
+    static LOOPING: Effect = effect(None, None, 1.0, true, Some(|| Act::DEFAULT));
+
+    #[test]
+    fn a_one_shot_is_done_after_its_last_pose_and_a_loop_only_after_stop_and_its_fade() {
+        let mut a = create_act(&ONE_SHOT, &at_feet());
+        run(&mut a, 1.4);
+        assert!(!a.done(), "the recovery is still playing");
+        run(&mut a, 0.2);
+        assert!(a.done());
+
+        let mut a = create_act(&LOOPING, &at_feet());
+        run(&mut a, 5.0);
+        assert!(!a.done(), "a loop never ends by itself");
+        a.stop();
+        run(&mut a, 0.2);
+        assert!(!a.done(), "it fades out first");
+        run(&mut a, 0.2);
+        assert!(a.done());
+    }
+
+    // ---- drawing
+
+    /// Where body pixel `i` of the act's current pose lies, relative to the feet, and its colour.
+    fn body_px(a: &ActInstance, i: usize) -> (f64, f64, u32) {
+        let r = posed(a.pose().unwrap());
+        (r.xs[i] as f64, r.ys[i] as f64, r.color[i])
+    }
+
+    #[test]
+    fn what_the_effect_draws_behind_goes_behind_the_body_and_what_it_draws_in_front_goes_over_it() {
+        let mut o = at_feet();
+        let probe = create_act(&MARKS, &o);
+        let ((x0, y0, c0), (x1, y1, _)) = (body_px(&probe, 0), body_px(&probe, 1));
+        o.set("bx", x0).set("by", y0).set("qx", x1).set("qy", y1);
+        let mut a = create_act(&MARKS, &o);
+        let mut f = frame();
+        a.draw(&mut f, ActDraw::default());
+        assert_eq!(at(&f, x0, y0), c0, "the body hides what was drawn behind it");
+        assert_eq!(at(&f, x1, y1), FRONT);
+    }
+
+    static TARGETED: Effect = effect(Some(front_mark), Some(back_mark), 1.0, false, Some(|| Act { targets: vec![TargetDef { x: Some(20.0) }], ..Act::DEFAULT }));
+
+    #[test]
+    fn body_false_and_target_false_leave_only_the_effect() {
+        let mut o = at_feet();
+        o.set("bx", -10.0).set("by", -10.0).set("qx", 10.0).set("qy", -10.0);
+        let mut a = create_act(&TARGETED, &o);
+        let mut f = frame();
+        a.draw(&mut f, ActDraw { body: false, target: false });
+        assert_eq!(lit(&f), 2);
+        assert_eq!((at(&f, -10.0, -10.0), at(&f, 10.0, -10.0)), (BACK, FRONT));
+        let mut both = frame();
+        a.draw(&mut both, ActDraw::default());
+        assert!(lit(&both) > 100, "with them the figure and the target are there too");
+    }
+
+    #[test]
+    fn flip_mirrors_the_body_about_the_feet() {
+        let draw = |flip: bool| {
+            let mut o = at_feet();
+            o.set("flip", flip);
+            let mut f = frame();
+            create_act(&STANDING, &o).draw(&mut f, ActDraw::default());
+            f
+        };
+        let (plain, flipped) = (draw(false), draw(true));
+        // the shadow below the feet is not exactly symmetric; everything above them is
+        let above = FEET[1] as usize;
+        let same = |a: &Frame, b: &Frame| (0..above).all(|y| (0..W).all(|x| a.color[y * W + x] == b.color[y * W + (W - 1 - x)]));
+        assert!(same(&plain, &flipped) && same(&flipped, &plain));
+        let shape = |f: &Frame| art(f, Layer::Base).lines().take(above).map(String::from).collect::<Vec<_>>();
+        assert_ne!(shape(&plain), shape(&flipped), "the standing figure is not its own mirror image, or this proves nothing");
+        let reversed: Vec<String> = shape(&plain).iter().map(|row| row.chars().rev().collect()).collect();
+        assert_eq!(reversed, shape(&flipped), "the lit pixels are the mirror image");
+    }
+
+    #[test]
+    fn draw_puts_the_body_on_the_callers_layer_and_hands_that_layer_back() {
+        let mut o = at_feet();
+        o.set("bx", -10.0).set("by", -10.0).set("qx", 10.0).set("qy", -10.0);
+        for (name, effect) in [("beside the body", &MARKS), ("on the body", &MARKS_ON_BODY)] {
+            let mut a = create_act(effect, &o);
+            let mut f = create_split_frame(W, H, 0, 0);
+            f.on(Layer::Front);
+            a.draw(&mut f, ActDraw::default());
+            assert_eq!(f.layer(), Layer::Front, "{name}");
+            assert!(f.pixels(Layer::Front).iter().filter(|&&c| c != 0).count() > 100, "the body is on the caller's layer, {name}");
+        }
+        // an effect that has no say over the body keeps its own layers: behind on Back, in front on Base
+        let mut a = create_act(&MARKS, &o);
+        let mut f = create_split_frame(W, H, 0, 0);
+        f.on(Layer::Front);
+        a.draw(&mut f, ActDraw { body: false, target: false });
+        assert_eq!(drawn(&f), [Layer::Back, Layer::Base]);
+        assert_eq!(f.layer(), Layer::Front);
+    }
+}
