@@ -171,6 +171,20 @@ Particles, sims, chains and shapes have no size readers; particles die by lifeti
 2. **Drop the 8 px edge fade.** Own commit and contact sheets.
 3. **Origin-relative dither, delete `meta.size` and the old origin.** `bayer` uses coordinates relative to the effect origin; this moves dithered pixels on effects whose origin is not ≡ 0 mod 4. Own commit and contact sheets. The JSON `pivot` comes from the fitted origin everywhere (today `sheets.rs` and `fxlib.rs` use `meta.origin`, wrong for `geometry` effects).
 
+#### Scope decision: option B with geometry from the effect's parameters (owner, 2026-12-10)
+
+- Owner chose option B: the fitted canvas reaches the CLI, wasm/gallery and Studio in this stage. The baker and Godot keep a fixed frame per look, known before painting.
+- That frame comes from a per-effect function of the look's own parameters ("the dimensions should be a parameter itself"). It works like `small-explosion`'s `geometry` today: `size` and `origin` are computed from radius, length, scale and similar controls. `meta.size`/`meta.origin` are removed. Every effect gets `geometry(&Opts) -> Geometry`. An effect whose extent does not depend on any control returns a constant from its function.
+- Cost: no runtime cost. The plan calls a pure function, as it does today for the four geometry effects. No bounds pass and no stored per-look numbers outside the effect's code.
+- Keeping it true: `pixelfx check` bakes each effect with a wide margin at seeds 1, 2, 3 and 7 and at each control's min and max. It fails when a look draws past its geometry, and warns when the geometry is more than 2x the drawn union in area. The measurement at c7cb968 (177 of 221 non-screen looks draw past `meta.size` at default options and seed 1) is the starting worklist.
+- Godot then stops clipping these effects, because its frame is the geometry, and the game matches the CLI and Studio. The plan path, `Plan.size`, `TooLarge` and the RD fixed grid stay as they are; frames get larger where the geometry grows. Stage 6 measurement gates re-run once (burst workers=2, storm, smoke under both render-thread modes, frame-time medians against c7cb968), because frame sizes change.
+- The outputs of CLI, wasm and Studio crop to the union of drawn boxes plus 1 px. Godot keeps its per-frame drawn-box crop.
+- Steps are unchanged in spirit:
+  1. Geometry functions for all effects, pixel-identical inside the old canvas: the edge fade stays on the old rect and the dither phase is kept. Review shows size/offset changes plus the formerly clipped pixels, using the origin-aligned review mode.
+  2. Drop the edge fade.
+  3. Origin-relative dither.
+- The earlier design text about a 1024 scratch and stream pages applies only to the rejected option A. The scratch is the look's geometry.
+
 ## Measurements
 
 | What | Before | After |
