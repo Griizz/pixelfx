@@ -2,7 +2,7 @@
 
 use super::fx::{clear_frame, create_split_frame, layer_rgba, Effect, Frame, FxInstance};
 use super::painter::Layer;
-use super::render::{canvas, edge_fade, instance, is_screen, RenderOpts};
+use super::render::{canvas, edge_fade, instance, RenderOpts};
 
 /// An effect being baked into a sprite sheet per layer: its frames come in the order they play (`step`), or in any
 /// order for a draw-only effect (`frame_at`).
@@ -10,6 +10,7 @@ pub struct Bake {
     inst: FxInstance,
     frame: Frame,
     fps: f64,
+    origin: [f64; 2],
     n: usize,
     i: usize,
     fade: bool,
@@ -17,7 +18,7 @@ pub struct Bake {
 
 impl Bake {
     /// Uses `opts.fps`, `seed`, `margin`, `options`; the rest of `RenderOpts` is ignored (no backdrop, no actor). The
-    /// canvas is the look's (`render::canvas`: `meta.geometry` of its options, else the fixed meta).
+    /// canvas is the look's (`render::canvas`: `meta.geometry` of its options).
     pub fn new(effect: &'static Effect, opts: &RenderOpts) -> Bake {
         let meta = &effect.meta;
         let m = opts.margin.unwrap_or(0);
@@ -30,14 +31,19 @@ impl Bake {
             inst,
             frame: create_split_frame(w, h, -mi, -mi),
             fps,
+            origin: g.origin,
             n: g.frames,
             i: 0,
-            fade: m == 0 && !is_screen(meta),
+            fade: m == 0 && !meta.screen,
         }
     }
     /// Frame size, margin included.
     pub fn size(&self) -> (usize, usize) {
         (self.frame.w, self.frame.h)
+    }
+    /// The effect's origin in the look's canvas, margin not included (`Rendered::pivot`).
+    pub fn origin(&self) -> [f64; 2] {
+        self.origin
     }
     pub fn fps(&self) -> f64 {
         self.fps
@@ -136,7 +142,7 @@ mod tests {
         }
     }
     static STRAY: Effect = Effect {
-        meta: Meta { name: "stray", size: [4.0, 4.0], duration: 0.2, options: r#"{ "stray": 0 }"#, ..Meta::DEFAULT },
+        meta: Meta { name: "stray", geometry: crate::fixed!(size: [4.0, 4.0], origin: [0.0, 0.0]), duration: 0.2, options: r#"{ "stray": 0 }"#, ..Meta::DEFAULT },
         draw: Some(stray),
         ..Effect::EMPTY
     };
@@ -167,7 +173,7 @@ mod tests {
         p.px(10.0 + (t * 30.0) % 4.0, 12.0, 0xff00_ff00);
     }
     static DRIFT: Effect = Effect {
-        meta: Meta { name: "drift", size: [24.0, 24.0], duration: 2.0, ..Meta::DEFAULT },
+        meta: Meta { name: "drift", geometry: crate::fixed!(size: [24.0, 24.0], origin: [0.0, 0.0]), duration: 2.0, ..Meta::DEFAULT },
         draw: Some(drift),
         ..Effect::EMPTY
     };
@@ -236,14 +242,14 @@ mod tests {
     }
 
     const fn timed(duration: f64, loop_: bool) -> Meta {
-        Meta { name: "timed", size: [4.0, 4.0], origin: [0.0, 0.0], duration, loop_, ..Meta::DEFAULT }
+        Meta { name: "timed", geometry: crate::fixed!(size: [4.0, 4.0], origin: [0.0, 0.0]), duration, loop_, ..Meta::DEFAULT }
     }
     static ONE_SHOT: Effect = Effect { meta: timed(1.0, false), ..Effect::EMPTY };
 
     fn seeded(p: &mut Painter<'_>, _t: f64, o: &Opts) {
         p.px(o.num("seed"), 0.0, RED);
     }
-    static SEEDED: Effect = Effect { meta: Meta { name: "seeded", size: [8.0, 1.0], origin: [0.0, 0.0], ..Meta::DEFAULT }, draw: Some(seeded), ..Effect::EMPTY };
+    static SEEDED: Effect = Effect { meta: Meta { name: "seeded", geometry: crate::fixed!(size: [8.0, 1.0], origin: [0.0, 0.0]), ..Meta::DEFAULT }, draw: Some(seeded), ..Effect::EMPTY };
 
     #[test]
     fn bake_hands_its_seed_to_the_effect() {
@@ -272,9 +278,12 @@ mod tests {
     fn tick(p: &mut Painter<'_>, t: f64, _o: &Opts) {
         p.px((t * 4.0).round(), 0.0, RED);
     }
-    static TICK: Effect = Effect { meta: Meta { name: "tick", size: [8.0, 1.0], origin: [0.0, 0.0], ..Meta::DEFAULT }, draw: Some(tick), ..Effect::EMPTY };
-    static TICK_LOOP: Effect =
-        Effect { meta: Meta { name: "tick-loop", size: [8.0, 1.0], origin: [0.0, 0.0], loop_: true, ..Meta::DEFAULT }, draw: Some(tick), ..Effect::EMPTY };
+    static TICK: Effect = Effect { meta: Meta { name: "tick", geometry: crate::fixed!(size: [8.0, 1.0], origin: [0.0, 0.0]), ..Meta::DEFAULT }, draw: Some(tick), ..Effect::EMPTY };
+    static TICK_LOOP: Effect = Effect {
+        meta: Meta { name: "tick-loop", geometry: crate::fixed!(size: [8.0, 1.0], origin: [0.0, 0.0]), loop_: true, ..Meta::DEFAULT },
+        draw: Some(tick),
+        ..Effect::EMPTY
+    };
 
     #[test]
     fn step_paints_frame_i_at_time_i_over_fps() {
@@ -295,7 +304,7 @@ mod tests {
 
     fn geo(o: &Opts) -> Geometry {
         let w = o.num("w");
-        Geometry { size: [w, 6.0], origin: [w / 2.0, 5.0], frames: o.num("frames") as usize }
+        Geometry { size: [w, 6.0], origin: [w / 2.0, 5.0] }
     }
     /// A mark on the origin on Base, and one on Front a row above it that moves right one pixel per 0.1 s.
     fn geo_draw(p: &mut Painter<'_>, t: f64, _o: &Opts) {
@@ -304,48 +313,43 @@ mod tests {
         p.px((t * 10.0).round(), -1.0, GREEN);
     }
     static GEO: Effect = Effect {
-        meta: Meta {
-            name: "geo",
-            options: r#"{ "w": 8, "frames": 3 }"#,
-            geometry: Some(geo),
-            ..Meta::DEFAULT
-        },
+        meta: Meta { name: "geo", options: r#"{ "w": 8 }"#, duration: 0.3, geometry: geo, ..Meta::DEFAULT },
         draw: Some(geo_draw),
         ..Effect::EMPTY
     };
-    fn geo_opts(w: f64, frames: f64, fps: Option<f64>, margin: Option<usize>) -> RenderOpts {
+    fn geo_opts(w: f64, fps: Option<f64>, margin: Option<usize>) -> RenderOpts {
         let mut o = Opts::new();
-        o.set("w", w).set("frames", frames);
+        o.set("w", w);
         RenderOpts { fps, margin, options: Some(o), ..RenderOpts::default() }
     }
 
     #[test]
     fn canvas_and_frame_count_follow_the_geometry_of_the_options() {
-        // the defaults of the options: 8 wide, 3 frames (not the 31 of meta.duration)
+        // the defaults of the options: 8 wide; the frames of 0.3 s at 30 fps
         let mut bake = Bake::new(&GEO, &RenderOpts::default());
-        assert_eq!((bake.size(), bake.frames()), ((8, 6), 3));
+        assert_eq!((bake.size(), bake.frames()), ((8, 6), 10));
         assert!(bake.step());
         // drawn on the origin of the look: (w / 2, 5)
         assert_eq!(art(bake.frame(), Layer::Base), rows(8, 6, &[(4, 5)]));
         assert_eq!(art(bake.frame(), Layer::Front), rows(8, 6, &[(4, 4)]));
         // other options, other canvas
-        let mut bake = Bake::new(&GEO, &geo_opts(10.0, 4.0, None, None));
-        assert_eq!((bake.size(), bake.frames()), ((10, 6), 4));
+        let mut bake = Bake::new(&GEO, &geo_opts(10.0, None, None));
+        assert_eq!((bake.size(), bake.frames()), ((10, 6), 10));
         assert!(bake.step());
         assert_eq!(art(bake.frame(), Layer::Base), rows(10, 6, &[(5, 5)]));
     }
 
     #[test]
-    fn geometry_frames_are_for_the_meta_fps_and_follow_another_fps_by_their_length() {
-        // 7 frames of a one-shot at 30 fps last 6 / 30 s: 3 frames at 10 fps
-        let bake = Bake::new(&GEO, &geo_opts(8.0, 7.0, Some(10.0), None));
-        assert_eq!((bake.frames(), bake.fps()), (3, 10.0));
-        assert_eq!(Bake::new(&GEO, &geo_opts(8.0, 7.0, Some(30.0), None)).frames(), 7);
+    fn frames_follow_the_duration_at_another_fps() {
+        // 0.3 s one-shot: 9 frames and the last one at 30 fps, 3 and the last one at 10 fps
+        let bake = Bake::new(&GEO, &geo_opts(8.0, Some(10.0), None));
+        assert_eq!((bake.frames(), bake.fps()), (4, 10.0));
+        assert_eq!(Bake::new(&GEO, &geo_opts(8.0, Some(30.0), None)).frames(), 10);
     }
 
     #[test]
     fn margin_widens_the_frame_on_each_side_and_shifts_the_drawing() {
-        let mut bake = Bake::new(&GEO, &geo_opts(8.0, 3.0, None, Some(3)));
+        let mut bake = Bake::new(&GEO, &geo_opts(8.0, None, Some(3)));
         assert_eq!(bake.size(), (14, 12));
         assert!(bake.step());
         assert_eq!(art(bake.frame(), Layer::Base), rows(14, 12, &[(7, 8)]));
@@ -358,17 +362,17 @@ mod tests {
     #[test]
     fn frame_at_paints_what_step_paints_for_a_geometry_with_margin_and_fps() {
         for margin in [None, Some(3)] {
-            let o = geo_opts(8.0, 7.0, Some(10.0), margin);
+            let o = geo_opts(8.0, Some(10.0), margin);
             let mut seq = Bake::new(&GEO, &o);
             let mut steps = Vec::new();
             while seq.step() {
                 steps.push(seq.frame().clone());
             }
-            assert_eq!(steps.len(), 3);
+            assert_eq!(steps.len(), 4);
             let m = margin.unwrap_or(0);
             let mut at = Bake::new(&GEO, &o);
-            // out of order: 2, 0, 1
-            for i in [2, 0, 1] {
+            // out of order: 2, 0, 3, 1
+            for i in [2, 0, 3, 1] {
                 let f = at.frame_at(i);
                 // the moving mark is where the frame's time puts it
                 assert_eq!(art(f, Layer::Front), rows(f.w, f.h, &[(4 + i + m, 4 + m)]), "margin {margin:?} frame {i}");
@@ -387,12 +391,12 @@ mod tests {
         }
     }
     static GLOW: Effect = Effect {
-        meta: Meta { name: "glow", size: [24.0, 24.0], origin: [0.0, 0.0], duration: 0.0, ..Meta::DEFAULT },
+        meta: Meta { name: "glow", geometry: crate::fixed!(size: [24.0, 24.0], origin: [0.0, 0.0]), duration: 0.0, ..Meta::DEFAULT },
         draw: Some(glow),
         ..Effect::EMPTY
     };
     static GLOW_SCREEN: Effect = Effect {
-        meta: Meta { name: "glow-screen", size: [320.0, 180.0], origin: [0.0, 0.0], duration: 0.0, ..Meta::DEFAULT },
+        meta: Meta { name: "glow-screen", screen: true, geometry: crate::fixed!(size: [320.0, 180.0], origin: [0.0, 0.0]), duration: 0.0, ..Meta::DEFAULT },
         draw: Some(glow),
         ..Effect::EMPTY
     };
@@ -437,8 +441,7 @@ mod tests {
     static ALL_FOUR: Effect = Effect {
         meta: Meta {
             name: "all-four",
-            size: [40.0, 40.0],
-            origin: [10.0, 20.0],
+            geometry: crate::fixed!(size: [40.0, 40.0], origin: [10.0, 20.0]),
             duration: 0.0,
             ..Meta::DEFAULT
         },
@@ -479,7 +482,7 @@ mod tests {
             p.light(3.0, 0.0, 0x0030_2010, 1.0);
         }
         static BASE_LIGHT: Effect = Effect {
-            meta: Meta { name: "base-light", size: [40.0, 40.0], origin: [10.0, 20.0], duration: 0.0, ..Meta::DEFAULT },
+            meta: Meta { name: "base-light", geometry: crate::fixed!(size: [40.0, 40.0], origin: [10.0, 20.0]), duration: 0.0, ..Meta::DEFAULT },
             draw: Some(base_and_light),
             ..Effect::EMPTY
         };
@@ -525,7 +528,7 @@ mod tests {
         p.light(10.0, 10.0, LIGHT, 1.0);
     }
     static STACK: Effect = Effect {
-        meta: Meta { name: "stack", size: [20.0, 20.0], origin: [0.0, 0.0], duration: 1.0, ..Meta::DEFAULT },
+        meta: Meta { name: "stack", geometry: crate::fixed!(size: [20.0, 20.0], origin: [0.0, 0.0]), duration: 1.0, ..Meta::DEFAULT },
         draw: Some(stack),
         ..Effect::EMPTY
     };

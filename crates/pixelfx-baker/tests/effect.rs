@@ -20,15 +20,13 @@ fn dot(p: &mut Painter<'_>, _t: f64, o: &Opts) {
 static BLAST: Effect = Effect {
     meta: Meta {
         name: "test-blast",
-        size: [16.0, 16.0],
-        origin: [8.0, 8.0],
         duration: 0.1,
         options: r##"{ "radius": 4, "size": 1.5, "spread": 0.2, "palette": ["#ff0000", "#00ff00"], "glow": true, "kind": "ring", "focus": [10, 20], "seed": 3 }"##,
         steps: &[("size", Step::Num(0.5)), ("spread", Step::Num(0.1)), ("palette", Step::Ramp(4))],
-        geometry: Some(|o| {
+        geometry: |o| {
             let r = o.num("radius");
-            Geometry { size: [r * 4.0, r * 2.0], origin: [r * 2.0, r], frames: 4 }
-        }),
+            Geometry { size: [r * 4.0, r * 2.0], origin: [r * 2.0, r] }
+        },
         ..Meta::DEFAULT
     },
     draw: Some(dot),
@@ -36,13 +34,13 @@ static BLAST: Effect = Effect {
 };
 
 static FIXED: Effect = Effect {
-    meta: Meta { name: "test-fixed", size: [12.0, 10.0], origin: [6.0, 9.0], ..Meta::DEFAULT },
+    meta: Meta { name: "test-fixed", geometry: pixelfx::fixed!(size: [12.0, 10.0], origin: [6.0, 9.0]), ..Meta::DEFAULT },
     draw: Some(dot),
     ..Effect::EMPTY
 };
 
 static BAD_GEOMETRY: Effect = Effect {
-    meta: Meta { name: "test-bad-geometry", size: [8.0, 8.0], geometry: Some(|_| panic!("no canvas")), ..Meta::DEFAULT },
+    meta: Meta { name: "test-bad-geometry", geometry: |_| panic!("no canvas"), ..Meta::DEFAULT },
     draw: Some(dot),
     ..Effect::EMPTY
 };
@@ -52,7 +50,7 @@ fn seeded(p: &mut Painter<'_>, _t: f64, o: &Opts) {
 }
 
 static SEEDED: Effect = Effect {
-    meta: Meta { name: "test-seeded", size: [16.0, 4.0], options: r#"{ "seed": 3 }"#, ..Meta::DEFAULT },
+    meta: Meta { name: "test-seeded", geometry: pixelfx::fixed!(size: [16.0, 4.0], origin: [0.0, 0.0]), options: r#"{ "seed": 3 }"#, ..Meta::DEFAULT },
     draw: Some(seeded),
     ..Effect::EMPTY
 };
@@ -62,7 +60,7 @@ fn wraps(p: &mut Painter<'_>, _t: f64, o: &Opts) {
 }
 
 static WRAPS: Effect = Effect {
-    meta: Meta { name: "test-wraps", size: [16.0, 4.0], actor: 1, ..Meta::DEFAULT },
+    meta: Meta { name: "test-wraps", geometry: pixelfx::fixed!(size: [16.0, 4.0], origin: [0.0, 0.0]), actor: 1, ..Meta::DEFAULT },
     draw: Some(wraps),
     ..Effect::EMPTY
 };
@@ -161,7 +159,7 @@ fn unknown_keys_are_dropped_and_warned_once_per_effect() {
 fn plan_follows_geometry() {
     let p = plan(&BLAST, &look(&BLAST, r#"{ "radius": 5 }"#), 0).unwrap();
     assert_eq!(p, Plan { size: [20, 10], origin: [10, 5], frames: 4, fps: 30.0, looping: false });
-    // without geometry: the fixed canvas and the frames of one second at 30 fps
+    // a fixed canvas, and the frames of one second at 30 fps
     let p = plan(&FIXED, &look(&FIXED, "{}"), 0).unwrap();
     assert_eq!((p.size, p.origin, p.frames), ([12, 10], [6, 9], 31));
 }

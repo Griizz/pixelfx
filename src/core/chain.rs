@@ -212,7 +212,7 @@ mod tests {
         p.px(1.0, 0.0, B);
     }
     const fn leaf(draw: Option<crate::core::fx::DrawFn>, duration: f64) -> Effect {
-        Effect { meta: Meta { name: "leaf", size: [8.0, 8.0], duration, ..Meta::DEFAULT }, draw, ..Effect::EMPTY }
+        Effect { meta: Meta { name: "leaf", geometry: crate::fixed!(size: [8.0, 8.0], origin: [0.0, 0.0]), duration, ..Meta::DEFAULT }, draw, ..Effect::EMPTY }
     }
     static DOT: Effect = leaf(Some(dot), 2.0);
     static BRIEF_DOT: Effect = leaf(Some(dot), 0.2);
@@ -220,7 +220,7 @@ mod tests {
     static PASSES: Effect = Effect { draw: Some(front_dot), draw_back: Some(back_dot), ..leaf(None, 2.0) };
 
     const fn mover(create: fn(&Opts) -> Box<dyn Sim>) -> Effect {
-        Effect { meta: Meta { name: "move", size: [8.0, 8.0], duration: 2.0, ..Meta::DEFAULT }, create: Some(create), ..Effect::EMPTY }
+        Effect { meta: Meta { name: "move", geometry: crate::fixed!(size: [8.0, 8.0], origin: [0.0, 0.0]), duration: 2.0, ..Meta::DEFAULT }, create: Some(create), ..Effect::EMPTY }
     }
     static LATE: Effect = mover(|o| chain(vec![Cue::new(&DOT).opt("c", A as f64), Cue::new(&DOT).t(0.5).x(6.0).opt("c", B as f64).opt("v", 300.0)], o));
     static ENDING: Effect = mover(|o| chain(vec![Cue::new(&DOT).until(0.3).opt("c", A as f64), Cue::new(&BRIEF_DOT).x(5.0).opt("c", B as f64)], o));
@@ -228,7 +228,11 @@ mod tests {
     static FLIPPED_CUE: Effect = mover(|o| chain(vec![Cue::new(&DOT).x(12.0).flip(true).opt("dx", 3.0)], o));
     static LAYERED: Effect = mover(|o| chain(vec![Cue::new(&PASSES).x(2.0)], o));
     static SEEDS: Effect = mover(|o| chain(vec![Cue::new(&SEEDED), Cue::new(&SEEDED).opt("dx", 20.0), Cue::new(&SEEDED).opt("dx", 40.0)], o));
-    static LOOP_DOT: Effect = Effect { meta: Meta { name: "leaf", size: [8.0, 8.0], duration: 0.2, loop_: true, ..Meta::DEFAULT }, draw: Some(dot), ..Effect::EMPTY };
+    static LOOP_DOT: Effect = Effect {
+        meta: Meta { name: "leaf", geometry: crate::fixed!(size: [8.0, 8.0], origin: [0.0, 0.0]), duration: 0.2, loop_: true, ..Meta::DEFAULT },
+        draw: Some(dot),
+        ..Effect::EMPTY
+    };
     static LOOPING_CUE: Effect = mover(|o| chain(vec![Cue::new(&LOOP_DOT).until(0.4)], o));
     static RISING: Effect = mover(|o| chain(vec![Cue::new(&DOT).y(-3.0), Cue::new(&DOT).x(5.0).y_fn(|t| if t > 0.25 { 2.0 } else { 0.0 }).opt("c", B as f64)], o));
 

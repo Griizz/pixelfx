@@ -8,6 +8,7 @@
 use super::fxlib::*;
 use pixelfx::core::fx::Meta;
 use pixelfx::core::js;
+use pixelfx::core::render::{canvas, RenderOpts};
 use pixelfx_effects::fx::categories::CATEGORIES;
 
 const KEYWORDS: &[&str] = &[
@@ -161,10 +162,11 @@ fn replace_marked(text: &str, tag: &str, rep: &str) -> String {
 
 pub fn run(_args: &[String]) -> i32 {
     let root = root();
-    let mut metas: Vec<(String, &'static Meta)> = Vec::new();
+    // each effect with its meta and the size of its default canvas
+    let mut metas: Vec<(String, &'static Meta, [f64; 2])> = Vec::new();
     for id in all_ids() {
         match load_effect(&id) {
-            Ok(fx) => metas.push((id, &fx.meta)),
+            Ok(fx) => metas.push((id, &fx.meta, canvas(fx, &RenderOpts::default(), fx.meta.fps).size)),
             Err(e) => eprintln!("skipping {id}: {}", e.lines().next().unwrap_or("")),
         }
     }
@@ -173,7 +175,7 @@ pub fn run(_args: &[String]) -> i32 {
     write_registry();
 
     let ns = js::num_to_string;
-    let in_cat = |cat: &str| -> Vec<&(String, &'static Meta)> { metas.iter().filter(|(id, _)| id.starts_with(&format!("{cat}/"))).collect() };
+    let in_cat = |cat: &str| -> Vec<&(String, &'static Meta, [f64; 2])> { metas.iter().filter(|(id, ..)| id.starts_with(&format!("{cat}/"))).collect() };
     let used = CATEGORIES.iter().filter(|c| !in_cat(c.id).is_empty()).count();
     let mut md = vec![
         "# Catalog".to_string(),
@@ -188,14 +190,14 @@ pub fn run(_args: &[String]) -> i32 {
             continue;
         }
         md.extend([format!("## {}", c.name), String::new(), format!("{}.", c.blurb), String::new(), "| effect | id | | size | what it does |".into(), "|---|---|---|---|---|".into()]);
-        for (id, m) in list {
+        for (id, m, size) in list {
             md.push(format!(
                 "| {} | `{id}` | {} {}s | {}×{} | {} |",
                 m.name,
                 if m.loop_ { "loop" } else { "one-shot" },
                 ns(js::to_fixed(m.duration, 2).parse::<f64>().unwrap()),
-                ns(m.size[0]),
-                ns(m.size[1]),
+                ns(size[0]),
+                ns(size[1]),
                 m.desc.replace('|', "\\|")
             ));
         }
@@ -213,7 +215,7 @@ pub fn run(_args: &[String]) -> i32 {
         if list.is_empty() {
             continue;
         }
-        let some: Vec<String> = list.iter().take(6).map(|(_, m)| m.name.to_lowercase()).collect();
+        let some: Vec<String> = list.iter().take(6).map(|(_, m, _)| m.name.to_lowercase()).collect();
         rows.push(format!("| **{}** | {} | {}{} |", c.name, list.len(), some.join(", "), if list.len() > 6 { "…" } else { "" }));
     }
     let table = rows.join("\n");

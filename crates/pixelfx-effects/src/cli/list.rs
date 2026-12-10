@@ -3,6 +3,7 @@
 
 use super::fxlib::*;
 use pixelfx::core::js::num_to_string as ns;
+use pixelfx::core::render::{canvas, RenderOpts};
 
 pub fn run(args: &[String]) -> i32 {
     let words: Vec<String> = args.iter().map(|w| w.to_lowercase()).collect();
@@ -10,6 +11,7 @@ pub fn run(args: &[String]) -> i32 {
     for id in all_ids() {
         let Ok(fx) = load_effect(&id) else { continue };
         let m = &fx.meta;
+        let size = canvas(fx, &RenderOpts::default(), m.fps).size;
         let mut hay = vec![id.as_str(), m.name, m.desc];
         hay.extend(m.tags.iter().copied());
         let hay = hay.join(" ").to_lowercase();
@@ -22,7 +24,7 @@ pub fn run(args: &[String]) -> i32 {
             "{} {} {} {}{}",
             pad_end(&id, 30),
             pad_end(&kind, 11),
-            pad_end(&format!("{}x{}", ns(m.size[0]), ns(m.size[1])), 8),
+            pad_end(&format!("{}x{}", ns(size[0]), ns(size[1])), 8),
             if m.actor != 0 { "actor  " } else { "       " },
             m.desc
         );

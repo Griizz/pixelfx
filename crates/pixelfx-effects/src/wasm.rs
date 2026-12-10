@@ -19,7 +19,7 @@ use pixelfx::core::color::pal;
 use pixelfx::core::fx::{clear_frame, composite, composite_layers, create_frame, create_fx, create_split_frame, painter_for, Bg, Effect, Frame, FxInstance, Opts};
 use pixelfx::core::js::{self, Json};
 use pixelfx::core::painter::{Layer, Pass};
-use pixelfx::core::render::RenderOpts;
+use pixelfx::core::render::{canvas, RenderOpts};
 use pixelfx::core::scene::{backdrop, BACKDROPS};
 use crate::fx::categories::CATEGORIES;
 use wasm_bindgen::prelude::*;
@@ -45,14 +45,16 @@ fn opts(json: &str) -> Result<Opts, JsError> {
 }
 
 /// What a page needs to know about an effect without playing it.
-fn describe(id: &str, e: &Effect) -> Json {
+fn describe(id: &str, e: &'static Effect) -> Json {
     let m = &e.meta;
+    // the page lists the canvas of the default look
+    let look = canvas(e, &RenderOpts::default(), m.fps);
     let meta = obj(vec![
         ("name", Json::Str(m.name.into())),
         ("desc", Json::Str(m.desc.into())),
         ("tags", strs(m.tags)),
-        ("size", nums(&m.size)),
-        ("origin", nums(&m.origin)),
+        ("size", nums(&look.size)),
+        ("origin", nums(&look.origin)),
         ("duration", Json::Num(m.duration)),
         ("loop", Json::Bool(m.loop_)),
         ("fps", Json::Num(m.fps)),
@@ -65,7 +67,7 @@ fn describe(id: &str, e: &Effect) -> Json {
         Some(a) => {
             let span = a.poses.as_ref().filter(|k| !k.is_empty()).map_or(Json::Null, |k| nums(&[k[0].t, k[k.len() - 1].t]));
             let hits = a.hits.iter().filter_map(|h| h.stop.filter(|&s| s != 0.0 && !s.is_nan()).map(|s| obj(vec![("t", Json::Num(h.t)), ("stop", Json::Num(s))]))).collect();
-            let [x0, y0, x1, y1] = act_bounds(e);
+            let [x0, y0, x1, y1] = act_bounds(e, &RenderOpts::default());
             obj(vec![
                 ("poses", span),
                 ("freezes", Json::Arr(hits)),
@@ -208,7 +210,8 @@ impl Live {
 pub fn sheet_frames(id: &str, options: &str) -> Result<Vec<u8>, JsError> {
     let e = effect(id)?;
     let m = &e.meta;
-    let (w, h) = (m.size[0] as usize, m.size[1] as usize);
+    let size = canvas(e, &RenderOpts { options: Some(opts(options)?), ..RenderOpts::default() }, m.fps).size;
+    let (w, h) = (size[0] as usize, size[1] as usize);
     let n = js::max(1.0, js::round(m.duration * m.fps) + if m.loop_ { 0.0 } else { 1.0 }) as usize;
     let mut inst = create_fx(e, &opts(options)?);
     let mut frame = create_frame(w, h, 0, 0);

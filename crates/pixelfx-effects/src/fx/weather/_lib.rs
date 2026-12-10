@@ -7,6 +7,7 @@
 //! The noise bake and the branching bolt are adapted from Sprite Fusion's open-source fog and lightning
 //! (https://www.spritefusion.com/pixel-art-vfx/fog), MIT License, Copyright (c) 2026 Hugo Duprez.
 
+use pixelfx::core::fx::Geometry;
 use pixelfx::core::*;
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -34,10 +35,11 @@ pub struct Bx {
     pub h: f64,
 }
 
-/// `box(meta)`
+/// `box(meta)`: the screen of a weather effect. Weather effects are screen effects (`meta.screen`), whose
+/// geometry is the same for every option, so the empty options give it.
 pub fn box_(meta: &Meta) -> Bx {
-    let [w, h] = meta.size;
-    let [ox, oy] = meta.origin;
+    debug_assert!(meta.screen, "{} is not a screen effect", meta.name);
+    let Geometry { size: [w, h], origin: [ox, oy] } = (meta.geometry)(&Opts::new());
     Bx { x0: -ox, y0: -oy, x1: w - ox, y1: h - oy, w, h }
 }
 

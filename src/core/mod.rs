@@ -36,4 +36,4 @@ pub use scene::{backdrop, BACKDROPS};
 pub use shapes::*;
 pub use sim::{band, crystal, flare, sparkle, Bit, Bits, BitsOpts, Blazes, CrystalOpts, Light, Lights, Particle, Particles, ParticlesOpts, B, FIRE_RAMP, GRAVITY, P, PF, SMOKE_RAMP};
 
-pub use crate::{hash, pose, rand, rng};
+pub use crate::{fixed, hash, pose, rand, rng};

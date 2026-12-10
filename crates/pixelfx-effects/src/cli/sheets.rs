@@ -41,7 +41,8 @@ pub fn run(args: &[String]) -> i32 {
             (json, Json::Num(r.fps), Json::Num(r.n as f64), ("image", Json::Str(format!("{id}.png"))))
         };
         let m = &fx.meta;
-        let columns = json.get("meta").and_then(|m| m.get("pixelfx")).and_then(|p| p.get("columns")).cloned().unwrap();
+        let px = json.get("meta").and_then(|m| m.get("pixelfx")).unwrap();
+        let [columns, frame_size, pivot] = ["columns", "frameSize", "pivot"].map(|k| px.get(k).cloned().unwrap());
         let mut e = vec![
             ("id", Json::Str(id.clone())),
             ("name", Json::Str(m.name.into())),
@@ -50,8 +51,8 @@ pub fn run(args: &[String]) -> i32 {
             ("loop", Json::Bool(m.loop_)),
             ("fps", fps),
             ("frames", frames),
-            ("frameSize", Json::Arr(vec![Json::Num(m.size[0]), Json::Num(m.size[1])])),
-            ("pivot", Json::Arr(vec![Json::Num(m.origin[0]), Json::Num(m.origin[1])])),
+            ("frameSize", frame_size),
+            ("pivot", pivot),
             ("columns", columns),
             last,
         ];

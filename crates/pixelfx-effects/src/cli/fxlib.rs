@@ -7,7 +7,7 @@ use pixelfx::core::bake::{holds, Bake};
 use pixelfx::core::fx::{clamp_u8, composite_layers, Bg, Effect, Frame};
 use pixelfx::core::js::{self, Json};
 use pixelfx::core::painter::Layer;
-use pixelfx::core::render::Rendered;
+use pixelfx::core::render::{canvas, RenderOpts, Rendered};
 use std::collections::HashMap;
 use std::io::Write;
 use std::path::Path;
@@ -425,7 +425,7 @@ pub fn pick_frames(n: usize, max: f64) -> Vec<usize> {
 }
 
 /// A contact sheet: frames in a grid, labelled, scaled to stay readable. Returns a PNG.
-pub fn contact_sheet(id: &str, fx: &Effect, r: &Rendered, max: f64, zoom: Option<f64>) -> Vec<u8> {
+pub fn contact_sheet(id: &str, fx: &'static Effect, r: &Rendered, max: f64, zoom: Option<f64>) -> Vec<u8> {
     let width = 1600.0;
     let (w, h, fps) = (r.w as f64, r.h as f64, r.fps);
     let idx = pick_frames(r.frames.len(), max);
@@ -437,10 +437,11 @@ pub fn contact_sheet(id: &str, fx: &Effect, r: &Rendered, max: f64, zoom: Option
     let head = 30.0;
     let mut img = Canvas::new(size(pad + cols * (cw + pad)), size(head + rows * (ch + label + pad) + pad), [12, 11, 16, 255]);
     let m = &fx.meta;
+    let size_of_look = canvas(fx, &RenderOpts::default(), m.fps).size;
     let title = format!(
         "{id}  {}x{}  {}S  {}F @{}  {}",
-        js::num_to_string(m.size[0]),
-        js::num_to_string(m.size[1]),
+        js::num_to_string(size_of_look[0]),
+        js::num_to_string(size_of_look[1]),
         js::num_to_string(m.duration),
         r.frames.len(),
         js::num_to_string(fps),
@@ -479,12 +480,12 @@ pub fn sprite_sheet(id: &str, fx: &Effect, r: &Rendered, name: &str) -> (Vec<u8>
     for (i, f) in r.frames.iter().enumerate() {
         img.paste(&f.clear, w, h, ((i % cols) * w) as i64, ((i / cols) * h) as i64);
     }
-    (img.png(), sheet_json(id, fx, w, h, fps, n, name, &format!("{name}.png"), None))
+    (img.png(), sheet_json(id, fx, w, h, fps, n, name, &format!("{name}.png"), r.pivot, None))
 }
 
 /// The JSON of a sprite sheet whose image is `image`; `layers` goes in as `meta.pixelfx.layers`.
 #[allow(clippy::too_many_arguments)]
-fn sheet_json(id: &str, fx: &Effect, w: usize, h: usize, fps: f64, n: usize, name: &str, image: &str, layers: Option<Json>) -> Json {
+fn sheet_json(id: &str, fx: &Effect, w: usize, h: usize, fps: f64, n: usize, name: &str, image: &str, pivot: [f64; 2], layers: Option<Json>) -> Json {
     let (cols, rows) = sheet_grid(n, w, h);
     let wh = |x: usize, y: usize| obj(vec![("x", num(x as f64)), ("y", num(y as f64)), ("w", num(w as f64)), ("h", num(h as f64))]);
     let frames = (0..n)
@@ -508,7 +509,7 @@ fn sheet_json(id: &str, fx: &Effect, w: usize, h: usize, fps: f64, n: usize, nam
         ("loop", Json::Bool(m.loop_)),
         ("frames", num(n as f64)),
         ("frameSize", Json::Arr(vec![num(w as f64), num(h as f64)])),
-        ("pivot", Json::Arr(vec![num(m.origin[0]), num(m.origin[1])])),
+        ("pivot", Json::Arr(vec![num(pivot[0]), num(pivot[1])])),
         ("columns", num(cols as f64)),
     ];
     if let Some(a) = act_timing(fx) {
@@ -545,7 +546,7 @@ pub type LayerImages = Vec<(Layer, Vec<u8>)>;
 /// A sprite sheet per layer, all on the same frame grid, plus the JSON of the set (its image: the Base sheet). The
 /// layers are the ones the bake drew on, in `Layer::ALL` order; a layer drawn in no frame has no sheet.
 pub fn layer_sheets(id: &str, fx: &Effect, mut bake: Bake, name: &str) -> (LayerImages, Json) {
-    let ((w, h), fps, n) = (bake.size(), bake.fps(), bake.frames());
+    let ((w, h), fps, n, origin) = (bake.size(), bake.fps(), bake.frames(), bake.origin());
     let (cols, rows) = sheet_grid(n, w, h);
     let mut imgs: [Option<Canvas>; 4] = Default::default();
     for (i, frame) in bake.by_ref().enumerate() {
@@ -557,7 +558,7 @@ pub fn layer_sheets(id: &str, fx: &Effect, mut bake: Bake, name: &str) -> (Layer
     let sheets: Vec<(Layer, Canvas)> = Layer::ALL.into_iter().zip(imgs).filter_map(|(l, img)| img.map(|img| (l, img))).collect();
     let layers: Vec<Layer> = sheets.iter().map(|(l, _)| *l).collect();
     let main = layers.iter().find(|&&l| l == Layer::Base).or(layers.first()).map_or("", |l| l.name());
-    let json = sheet_json(id, fx, w, h, fps, n, name, &format!("{name}.{main}.png"), Some(layers_json(name, &layers)));
+    let json = sheet_json(id, fx, w, h, fps, n, name, &format!("{name}.{main}.png"), origin, Some(layers_json(name, &layers)));
     (sheets.into_iter().map(|(l, img)| (l, img.png())).collect(), json)
 }
 

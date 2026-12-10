@@ -71,12 +71,10 @@ fn the_generated_crate_at_defaults_equals_the_registry_bake() {
 fn the_sample_has_the_kinds_the_design_names() {
     let sample = sample();
     let ids: Vec<&str> = sample.iter().map(|(id, _)| id.as_str()).collect();
-    let kinds = |id: &str| {
-        let e = pixelfx_effects::fx::get(id).unwrap();
-        (e.create.is_some(), e.meta.geometry.is_some())
-    };
-    assert!(ids.iter().any(|id| kinds(id).0) && ids.iter().any(|id| !kinds(id).0), "sims and draw-only");
-    assert!(ids.iter().any(|id| kinds(id).1), "geometry");
+    let sim = |id: &str| pixelfx_effects::fx::get(id).unwrap().create.is_some();
+    assert!(ids.iter().any(|id| sim(id)) && ids.iter().any(|id| !sim(id)), "sims and draw-only");
+    // every effect has a geometry; these two grow their canvas with an option
+    assert!(ids.contains(&"projectiles/laser-bolt") && ids.contains(&"explosions/small-explosion"), "geometry");
     assert!(ids.contains(&"moves/arrow-shot") && ids.contains(&"transitions/iris"));
     assert!(scan(&fx_dir(&repo())).len() == 244);
 }

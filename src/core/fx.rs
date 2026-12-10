@@ -343,8 +343,8 @@ pub struct Meta {
     pub name: &'static str,
     pub desc: &'static str,
     pub tags: &'static [&'static str],
-    pub size: [f64; 2],
-    pub origin: [f64; 2],
+    /// A full-screen effect (weather, transitions, an impact frame): its canvas is the screen, so it gets no edge fade.
+    pub screen: bool,
     pub duration: f64,
     pub loop_: bool,
     pub fps: f64,
@@ -353,9 +353,9 @@ pub struct Meta {
     pub actor: u8,
     /// `meta.options` as a JSON object literal (key order kept).
     pub options: &'static str,
-    /// The canvas size, origin and frame count of a look, for effects whose canvas follows their options;
-    /// None keeps the fixed `size`, `origin` and the frame count of `duration` and `fps`.
-    pub geometry: Option<fn(&Opts) -> Geometry>,
+    /// The canvas of a look: its size and origin from the resolved options. An effect whose canvas does not depend
+    /// on its options returns a constant (`fixed!`).
+    pub geometry: fn(&Opts) -> Geometry,
     /// The human-facing controls over `options`, in display order, grouped by the building block they shape.
     pub controls: &'static [Control],
     /// How finely each option is rounded into a look. Unlisted numbers round to whole units, ramps to 8 levels.
@@ -368,12 +368,19 @@ pub struct Meta {
     pub variants: u8,
 }
 
-/// A look's canvas: size and origin as in `Meta`, and how many frames it bakes.
+/// A look's canvas: its size in pixels and the effect's origin in it. A look plays `render::frame_count` frames.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Geometry {
     pub size: [f64; 2],
     pub origin: [f64; 2],
-    pub frames: usize,
+}
+
+/// A `Meta::geometry` for an effect whose canvas never changes: `fixed!(size: [w, h], origin: [x, y])`.
+#[macro_export]
+macro_rules! fixed {
+    (size: $size:expr, origin: $origin:expr $(,)?) => {
+        |_| $crate::core::fx::Geometry { size: $size, origin: $origin }
+    };
 }
 
 /// How one option is rounded into a look.
@@ -446,15 +453,14 @@ impl Meta {
         name: "",
         desc: "",
         tags: &[],
-        size: [0.0, 0.0],
-        origin: [0.0, 0.0],
+        screen: false,
         duration: 1.0,
         loop_: false,
         fps: 30.0,
         bg: "dark",
         actor: 0,
         options: "{}",
-        geometry: None,
+        geometry: fixed!(size: [0.0, 0.0], origin: [0.0, 0.0]),
         controls: &[],
         steps: &[],
         placements: Placements::FRAME,

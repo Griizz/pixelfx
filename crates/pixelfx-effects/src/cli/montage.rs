@@ -15,6 +15,7 @@ use pixelfx::core::fx::{clear_frame, composite, create_frame, create_fx, painter
 use pixelfx::core::js;
 use pixelfx::core::math::rand;
 use pixelfx::core::painter::Pass;
+use pixelfx::core::render::{canvas, Canvas, RenderOpts};
 use pixelfx::core::scene::backdrop;
 use pixelfx_effects::fx::categories::CATEGORIES;
 
@@ -97,14 +98,14 @@ pub fn run(args: &[String]) -> i32 {
         let fx = load_effect(id).unwrap_or_else(|e| panic!("Error: {e}"));
         let m = &fx.meta;
         // a canvas that fits is centred; a bigger one is cropped round its anchor, keeping a strip of floor in view
-        let ([fw, fh], [ox, oy]) = (m.size, m.origin);
+        let Canvas { size: [fw, fh], origin: [ox, oy], .. } = canvas(fx, &RenderOpts::default(), m.fps);
         let x = if fw <= cwf { ((cwf - fw) / 2.0).floor() + ox } else { js::round(cwf / 2.0 + ox - fw / 2.0) };
         let y = if fh <= chf { ((chf - fh) / 2.0).floor() + oy } else { chf - js::min(fh - oy, js::round(chf * 0.16)) };
         let kind = flags.str("bg").unwrap_or(m.bg).to_string();
         let bg = backdrop(&kind, cw, ch, y);
         if fx.act.is_some() {
             // an act stands on the floor near the bottom of its cell, with the whole performance in view if it fits
-            let b = act_bounds(fx);
+            let b = act_bounds(fx, &RenderOpts::default());
             let bw = b[2] - b[0];
             place = (if bw <= cwf { ((cwf - bw) / 2.0).floor() - b[0] } else { js::round(cwf / 2.0 + (-b[0] - bw / 2.0)) }, chf - 16.0);
         }

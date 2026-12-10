@@ -3,7 +3,6 @@
 use super::lib_::beat;
 use pixelfx::core::js;
 use pixelfx::core::fx::{Geometry, Step};
-use pixelfx::core::render::frame_count;
 use pixelfx::core::*;
 
 pub static EFFECT: Effect = Effect {
@@ -11,8 +10,6 @@ pub static EFFECT: Effect = Effect {
         name: "Laser bolt",
         desc: "A red laser bolt: a white-hot core in a rounded head, red bands tapering back, pulses racing down it, a tail that shimmers apart into wavering dashes.",
         tags: &["projectile", "laser", "energy", "sci-fi", "directional", "loop"],
-        size: [128.0, 32.0],
-        origin: [ORIGIN_X, 16.0],
         duration: D,
         loop_: true,
         fps: 30.0,
@@ -27,7 +24,7 @@ pub static EFFECT: Effect = Effect {
             "glow": 1,
             "seed": 2
         }"##,
-        geometry: Some(geometry),
+        geometry,
         steps: &[("length", Step::Num(1.0)), ("width", Step::Num(0.1)), ("pulse_speed", Step::Num(0.5)), ("glow", Step::Num(0.1))],
         controls: &[
             Control { key: "length", label: "Bolt length", group: "Bolt", help: "How far the bolt's body reaches back from the head.", kind: ControlKind::Num { min: 12.0, max: 100.0, step: 1.0 } },
@@ -47,6 +44,9 @@ pub static EFFECT: Effect = Effect {
 
 const D: f64 = 0.5;
 const ORIGIN_X: f64 = 108.0;
+// the canvas at the default length, and the row of the origin
+const SIZE: [f64; 2] = [128.0, 32.0];
+const ORIGIN_Y: f64 = 16.0;
 
 // how far the canvas reaches behind the head: the tail's dashes start at 0.8 of the length and trail on behind it
 fn origin_x(o: &Opts) -> f64 {
@@ -55,7 +55,7 @@ fn origin_x(o: &Opts) -> f64 {
 
 fn geometry(o: &Opts) -> Geometry {
     let ox = origin_x(o);
-    Geometry { size: [ox + EFFECT.meta.size[0] - ORIGIN_X, EFFECT.meta.size[1]], origin: [ox, EFFECT.meta.origin[1]], frames: frame_count(&EFFECT.meta, EFFECT.meta.fps) }
+    Geometry { size: [ox + SIZE[0] - ORIGIN_X, SIZE[1]], origin: [ox, ORIGIN_Y] }
 }
 
 pub fn draw(p: &mut Painter, t: f64, o: &Opts) {

@@ -3,7 +3,6 @@
 use super::lib_::{beat, cloud, spark, wake, CloudOpts, CloudPuff};
 use pixelfx::core::js;
 use pixelfx::core::fx::{Geometry, Step};
-use pixelfx::core::render::frame_count;
 use pixelfx::core::*;
 
 pub static EFFECT: Effect = Effect {
@@ -11,8 +10,6 @@ pub static EFFECT: Effect = Effect {
         name: "Bullet tracer",
         desc: "A white-hot slug tearing along, its tracer burning behind it in a long streak that sputters and cools from white through gold to red, shedding sparks and a thread of smoke.",
         tags: &["projectile", "bullet", "tracer", "gun", "directional", "loop"],
-        size: [200.0, 40.0],
-        origin: [ORIGIN_X, 18.0],
         duration: D,
         loop_: true,
         fps: 30.0,
@@ -29,7 +26,7 @@ pub static EFFECT: Effect = Effect {
             "glow": 1,
             "seed": 4
         }"##,
-        geometry: Some(geometry),
+        geometry,
         steps: &[("length", Step::Num(1.0)), ("hot_core", Step::Num(0.02)), ("thickness", Step::Num(0.1)), ("glow", Step::Num(0.1))],
         controls: &[
             Control { key: "length", label: "Trace length", group: "Trace", help: "How far the burning tracer reaches back from the slug.", kind: ControlKind::Num { min: 40.0, max: 160.0, step: 1.0 } },
@@ -51,6 +48,9 @@ pub static EFFECT: Effect = Effect {
 
 const D: f64 = 0.6;
 const ORIGIN_X: f64 = 184.0;
+// the canvas at the default length, and the row of the origin
+const SIZE: [f64; 2] = [200.0, 40.0];
+const ORIGIN_Y: f64 = 18.0;
 
 // how far the canvas reaches behind the slug: the trace's length plus room for the smoke and sparks it sheds
 fn origin_x(o: &Opts) -> f64 {
@@ -59,7 +59,7 @@ fn origin_x(o: &Opts) -> f64 {
 
 fn geometry(o: &Opts) -> Geometry {
     let ox = origin_x(o);
-    Geometry { size: [ox + EFFECT.meta.size[0] - ORIGIN_X, EFFECT.meta.size[1]], origin: [ox, EFFECT.meta.origin[1]], frames: frame_count(&EFFECT.meta, EFFECT.meta.fps) }
+    Geometry { size: [ox + SIZE[0] - ORIGIN_X, SIZE[1]], origin: [ox, ORIGIN_Y] }
 }
 
 const SLUG: &[&str] = &["..oyyp..", ".ypwwwwp", "ywwwwwww", ".ypwwwwp", "..oyyp.."];

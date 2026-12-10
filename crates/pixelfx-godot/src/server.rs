@@ -949,8 +949,7 @@ mod tests {
     /// Base and Light, 4 frames at 30 fps, the pivot in the middle.
     const DOT_META: Meta = Meta {
         name: "test-dot",
-        size: [8.0, 8.0],
-        origin: [4.0, 4.0],
+        geometry: pixelfx::fixed!(size: [8.0, 8.0], origin: [4.0, 4.0]),
         duration: 0.1,
         options: r#"{ "n": 0 }"#,
         ..Meta::DEFAULT

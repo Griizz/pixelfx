@@ -4,7 +4,6 @@
 use super::lib_::{stone, Rock, Rocks, Stone};
 use pixelfx::core::js;
 use pixelfx::core::fx::{Geometry, Step};
-use pixelfx::core::render::frame_count;
 use pixelfx::core::*;
 
 const D: f64 = 5.4;
@@ -14,14 +13,12 @@ pub static EFFECT: Effect = Effect {
         name: "Explosion",
         desc: "A ground blast: a white flash and shock rings, fire that cools into a rolling smoke column, sparks, burning brands that land and keep burning, tumbling rocks and a glowing scorch.",
         tags: &["explosion", "fire", "smoke", "debris", "impact", "one-shot"],
-        size: [300.0, 240.0],
-        origin: [150.0, 196.0],
         duration: D,
         loop_: false,
         fps: 30.0,
         bg: "ground",
         options: r##"{ "palette": ["#4a1712", "#c9281f", "#f2561d", "#ff8a2a", "#ffc23d", "#ffe26b", "#fff3a6", "#ffffff"], "stone": "#4a3f69", "size": 1, "fire": 1, "smoke": 1, "sparks": 1, "embers": 1, "brands": 1, "rocks": 1, "seed": 7 }"##,
-        geometry: Some(geometry),
+        geometry,
         steps: &[("size", Step::Num(0.1))],
         controls: &[
             Control { key: "size", label: "Blast size", group: "Blast", help: "Radius of the explosion; the canvas grows with it.", kind: ControlKind::Num { min: 0.5, max: 2.5, step: 0.1 } },
@@ -44,7 +41,7 @@ pub static EFFECT: Effect = Effect {
 fn geometry(o: &Opts) -> Geometry {
     let g = js::max(1.0, o.num("size"));
     let (ox, oy, below) = ((150.0 * g).round(), (196.0 * g).round(), (44.0 * g).round());
-    Geometry { size: [ox * 2.0, oy + below], origin: [ox, oy], frames: frame_count(&EFFECT.meta, EFFECT.meta.fps) }
+    Geometry { size: [ox * 2.0, oy + below], origin: [ox, oy] }
 }
 
 // the floor under the blast: white-hot, cooling through the fire ramp to soot

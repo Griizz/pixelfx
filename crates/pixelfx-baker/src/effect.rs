@@ -7,8 +7,8 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 
 use pixelfx::core::Layer;
 use pixelfx::core::bake::Bake;
-use pixelfx::core::fx::{Effect, Geometry, Meta, Opts, resolve_options};
-use pixelfx::core::render::{RenderOpts, frame_count};
+use pixelfx::core::fx::{Effect, Opts};
+use pixelfx::core::render::{RenderOpts, canvas};
 
 use crate::look::EffectLook;
 use crate::upload::UploadError;
@@ -75,12 +75,12 @@ impl From<UploadError> for BakeError {
     }
 }
 
-/// The plan of a bake of `look` and `variant`: the canvas, origin and frame count of `meta.geometry` when the
-/// effect has one, else its fixed `meta.size`, `meta.origin` and the frame count of `meta.duration` at
-/// `meta.fps`. Effect code runs inside `catch_unwind`, so a panic comes back as `BakeError::Panicked`.
+/// The plan of a bake of `look` and `variant`: the canvas, origin and frame count of `render::canvas`, which
+/// reads `meta.geometry` of the look's options and the frame count of `meta.duration` at `meta.fps`. Effect code
+/// runs inside `catch_unwind`, so a panic comes back as `BakeError::Panicked`.
 pub fn plan(effect: &'static Effect, look: &EffectLook, variant: u8) -> Result<Plan, BakeError> {
     let meta = &effect.meta;
-    let g = contain(|| geometry(meta, &resolved(effect, &options(effect, look, variant))))?;
+    let g = contain(|| canvas(effect, &render_opts(effect, look, variant), meta.fps))?;
     let [w, h] = g.size;
     let px = |v: f64| v.is_finite() && v >= 1.0 && v <= f64::from(u32::MAX);
     if !(px(w) && px(h)) {
@@ -105,11 +105,16 @@ pub fn plan(effect: &'static Effect, look: &EffectLook, variant: u8) -> Result<P
 }
 
 /// The `pixelfx::Bake` of `look` and `variant`, built from `look.opts(effect)` (so `o.actor()` is the look's
-/// shape) with the seed offset by `variant`; its canvas, origin and frame count follow `meta.geometry` as
-/// [`plan`]'s do. The scheduler calls `step` in order for a sim effect and `frame_at(i)` for a draw-only one. Runs
-/// effect code (geometry, sim creation) unguarded: the baker calls it inside `catch_unwind`.
+/// shape) with the seed offset by `variant`; its canvas, origin and frame count are [`plan`]'s. The scheduler
+/// calls `step` in order for a sim effect and `frame_at(i)` for a draw-only one. Runs effect code (geometry, sim
+/// creation) unguarded: the baker calls it inside `catch_unwind`.
 pub fn start(effect: &'static Effect, look: &EffectLook, variant: u8) -> Bake {
-    Bake::new(effect, &RenderOpts { options: Some(options(effect, look, variant)), ..RenderOpts::default() })
+    Bake::new(effect, &render_opts(effect, look, variant))
+}
+
+/// What a bake of `look` and `variant` reads: the look's options with the seed offset by `variant`.
+fn render_opts(effect: &'static Effect, look: &EffectLook, variant: u8) -> RenderOpts {
+    RenderOpts { options: Some(options(effect, look, variant)), ..RenderOpts::default() }
 }
 
 /// [`start`] inside `catch_unwind`, checked against `plan`: a `Bake` whose size or frame count differs from the
@@ -152,24 +157,4 @@ fn options(effect: &'static Effect, look: &EffectLook, variant: u8) -> Opts {
         o.set("seed", base + f64::from(variant));
     }
     o
-}
-
-/// The options the effect's instance sees, as `render::instance` builds them: `x`/`y` at the origin, then `o`,
-/// resolved against `meta.options`.
-fn resolved(effect: &'static Effect, o: &Opts) -> Opts {
-    let [x, y] = effect.meta.origin;
-    let mut i = Opts::new();
-    i.set("x", x).set("y", y);
-    for (k, v) in o.json.as_object().unwrap_or_default() {
-        i.json.set(k.as_str(), v.clone());
-    }
-    i.actor = o.actor.clone();
-    resolve_options(&effect.meta, &i)
-}
-
-fn geometry(meta: &Meta, o: &Opts) -> Geometry {
-    match meta.geometry {
-        Some(g) => g(o),
-        None => Geometry { size: meta.size, origin: meta.origin, frames: frame_count(meta, meta.fps) },
-    }
 }

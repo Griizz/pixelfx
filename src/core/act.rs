@@ -9,6 +9,7 @@ use super::fx::{clear_frame, create_frame, create_fx, json_color, painter_for, E
 use super::js::{self, Json};
 use super::math::{clamp, Rng};
 use super::painter::Pass;
+use super::render::{canvas, RenderOpts};
 use super::rig::{posed, Pose, PV, STAND};
 use std::sync::LazyLock;
 
@@ -1165,11 +1166,12 @@ pub fn pose_json(p: &Pose) -> Json {
     )
 }
 
-/// The box an act needs in local space, so nothing gets cut off: (x0, y0, x1, y1), sampled over its poses.
-pub fn act_bounds(effect: &Effect) -> [f64; 4] {
+/// The box an act needs in local space, so nothing gets cut off: (x0, y0, x1, y1), sampled over its poses. The
+/// effect's canvas is the one of its look under `opts`.
+pub fn act_bounds(effect: &'static Effect, opts: &RenderOpts) -> [f64; 4] {
     let a = effect.act.map(|f| f());
-    let [w, h] = effect.meta.size;
-    let [ox, oy] = effect.meta.origin;
+    let c = canvas(effect, opts, effect.meta.fps);
+    let ([w, h], [ox, oy]) = (c.size, c.origin);
     let (mut x0, mut y0, mut x1, mut y1) = (-ox, -oy, w - ox, h - oy);
     let mut see = |p: &Pose| {
         let r = posed(p);
@@ -1227,7 +1229,7 @@ mod tests {
     }
     /// A 16 x 16 fixture effect, `duration` seconds long, with whatever `draw`, `draw_back` and `act` it is given.
     const fn effect(draw: Option<DrawFn>, draw_back: Option<DrawFn>, duration: f64, loop_: bool, act: Option<fn() -> Act>) -> Effect {
-        let meta = Meta { name: "fixture", size: [16.0, 16.0], origin: [8.0, 8.0], duration, loop_, ..Meta::DEFAULT };
+        let meta = Meta { name: "fixture", geometry: crate::fixed!(size: [16.0, 16.0], origin: [8.0, 8.0]), duration, loop_, ..Meta::DEFAULT };
         Effect { meta, draw, draw_back, act, ..Effect::EMPTY }
     }
     static BARE: Effect = effect(None, None, 2.5, false, None);
@@ -1489,7 +1491,7 @@ mod tests {
 
     #[test]
     fn act_bounds_holds_the_canvas_the_targets_and_every_pose_of_the_body() {
-        let [x0, y0, x1, y1] = act_bounds(&MOVING);
+        let [x0, y0, x1, y1] = act_bounds(&MOVING, &RenderOpts::default());
         // the effect's 16 x 16 canvas around its origin (8, 8)
         assert!(x0 <= -8.0 && y0 <= -8.0 && x1 >= 8.0 && y1 >= 8.0);
         assert!(x0 <= 70.0 - 30.0 && x1 >= 70.0 + 36.0 && y0 <= -56.0, "the target and its straw");
@@ -1506,7 +1508,7 @@ mod tests {
             t += 0.04;
         }
         // an effect without an act still holds the standing body
-        let [x0, y0, x1, y1] = act_bounds(&BARE);
+        let [x0, y0, x1, y1] = act_bounds(&BARE, &RenderOpts::default());
         let r = posed(&STAND);
         assert!(x0 <= r.x0 && x1 >= r.x1 && y0 <= r.y0 && y1 >= r.y1);
     }

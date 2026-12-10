@@ -3,7 +3,7 @@
 
 use super::act::{act_bounds, create_act, ActDraw};
 use super::actor::{actor_alpha_of, draw_actor, stock_actor};
-use super::fx::{clear_frame, composite, create_frame, create_fx, painter_for, resolve_options, Bg, Effect, Frame, FxInstance, Geometry, Meta, Opts};
+use super::fx::{clear_frame, composite, create_frame, create_fx, painter_for, resolve_options, Bg, Effect, Frame, FxInstance, Meta, Opts};
 use super::js::{self, Json};
 use super::painter::Pass;
 use super::scene::backdrop;
@@ -55,9 +55,12 @@ pub struct Rendered {
     pub pivot: [f64; 2],
 }
 
-/// Full-screen effects: 16:9 and at least 320 wide.
-pub fn is_screen(meta: &Meta) -> bool {
-    meta.size[0] >= 320.0 && (meta.size[0] / meta.size[1] - 16.0 / 9.0).abs() < 0.05
+/// The canvas of a look: its size, the effect's origin in it, and how many frames it plays.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Canvas {
+    pub size: [f64; 2],
+    pub origin: [f64; 2],
+    pub frames: usize,
 }
 
 /// Ease the light out over the last e pixels of the canvas, in place. (JS default e = 8.)
@@ -112,23 +115,12 @@ fn user_opts(opts: &RenderOpts) -> Opts {
     o
 }
 
-/// The canvas of a look at `fps`: `meta.geometry` of its resolved options when the effect has one, else the fixed
-/// `meta.size`, `meta.origin` and `frame_count`. A geometry's frame count is for `meta.fps`; at another `fps` it is
-/// converted through the length it stands for, the way `frame_count` turns `meta.duration` into frames.
-pub fn canvas(effect: &'static Effect, opts: &RenderOpts, fps: f64) -> Geometry {
+/// The canvas of a look at `fps`: `meta.geometry` of its resolved options, and `frame_count`. Every reader of an
+/// effect's size or origin goes through here with the look's options.
+pub fn canvas(effect: &'static Effect, opts: &RenderOpts, fps: f64) -> Canvas {
     let meta = &effect.meta;
-    match meta.geometry {
-        Some(g) => {
-            let mut g = g(&resolve_options(meta, &user_opts(opts)));
-            if fps != meta.fps {
-                let last = if meta.loop_ { 0.0 } else { 1.0 };
-                let seconds = (g.frames as f64 - last) / meta.fps;
-                g.frames = js::max(1.0, js::round(seconds * fps) + last) as usize;
-            }
-            g
-        }
-        None => Geometry { size: meta.size, origin: meta.origin, frames: frame_count(meta, fps) },
-    }
+    let g = (meta.geometry)(&resolve_options(meta, &user_opts(opts)));
+    Canvas { size: g.size, origin: g.origin, frames: frame_count(meta, fps) }
 }
 
 /// A live instance of the effect at the origin of its canvas, with the seed, options and actor of `opts`.
@@ -143,7 +135,7 @@ pub fn instance(effect: &'static Effect, opts: &RenderOpts) -> FxInstance {
 pub fn render_frames(effect: &'static Effect, opts: &RenderOpts) -> Rendered {
     let meta = &effect.meta;
     let fps = opts.fps.unwrap_or(meta.fps);
-    let Geometry { size: [ww, hh], origin: [ox, oy], frames: n } = canvas(effect, opts, fps);
+    let Canvas { size: [ww, hh], origin: [ox, oy], frames: n } = canvas(effect, opts, fps);
     let (ww, hh) = (ww as usize, hh as usize);
     let m = opts.margin.unwrap_or(0);
     let w = ww + m * 2;
@@ -156,7 +148,7 @@ pub fn render_frames(effect: &'static Effect, opts: &RenderOpts) -> Rendered {
     let flip = opts.options.as_ref().is_some_and(|x| x.flag("flip"));
     let mut inst = instance(effect, opts);
     let actor = (meta.actor != 0 && !opts.no_actor).then(|| inst.options.actor.clone().unwrap_or_else(|| stock_actor(1)));
-    let fade = m == 0 && !is_screen(meta);
+    let fade = m == 0 && !meta.screen;
     let mut frames = Vec::with_capacity(n);
     for i in 0..n {
         if i > 0 {
@@ -206,7 +198,7 @@ fn shifted(rgba: &[u8], w: usize, h: usize, sx: f64, sy: f64) -> Vec<u8> {
 pub fn render_act(effect: &'static Effect, opts: &RenderOpts) -> Rendered {
     let meta = &effect.meta;
     let fps = opts.fps.unwrap_or(60.0);
-    let b = act_bounds(effect);
+    let b = act_bounds(effect, opts);
     let pad = opts.pad.unwrap_or(6.0);
     let w = (b[2] - b[0] + pad * 2.0) as usize;
     let h = (b[3] - b[1] + pad * 2.0) as usize;
@@ -267,6 +259,7 @@ pub fn render_act(effect: &'static Effect, opts: &RenderOpts) -> Rendered {
 mod tests {
     use super::*;
     use crate::core::act::{key, Act, Hit, TargetDef};
+    use crate::core::fx::Geometry;
     use crate::core::painter::Painter;
     use crate::core::rig::Pose;
 
@@ -275,8 +268,8 @@ mod tests {
     /// A light of (r, g, b) = (200, 100, 255), opaque.
     const LIT: u32 = 0xffff_64c8;
 
-    const fn meta(w: f64, h: f64, duration: f64, loop_: bool) -> Meta {
-        Meta { name: "fixture", size: [w, h], origin: [0.0, 0.0], duration, loop_, ..Meta::DEFAULT }
+    const fn meta(duration: f64, loop_: bool) -> Meta {
+        Meta { name: "fixture", duration, loop_, ..Meta::DEFAULT }
     }
     fn opts(fps: Option<f64>, margin: Option<usize>) -> RenderOpts {
         RenderOpts { fps, margin, bg: Some("none".into()), ..RenderOpts::default() }
@@ -287,81 +280,47 @@ mod tests {
     }
 
     #[test]
-    fn is_screen_means_16_9_and_at_least_320_wide() {
-        let screen = |w: f64, h: f64| is_screen(&meta(w, h, 1.0, false));
-        assert!(screen(320.0, 180.0));
-        assert!(screen(1920.0, 1080.0));
-        // within 0.05 of 16:9 (1.778) either way
-        assert!(screen(320.0, 176.0));
-        assert!(screen(320.0, 185.0));
-        assert!(!screen(320.0, 174.0));
-        assert!(!screen(320.0, 187.0));
-        // too narrow, or another shape
-        assert!(!screen(319.0, 179.0));
-        assert!(!screen(160.0, 90.0));
-        assert!(!screen(640.0, 480.0));
-    }
-
-    #[test]
     fn frame_count_is_duration_times_fps_plus_the_last_frame_of_a_one_shot() {
-        assert_eq!(frame_count(&meta(1.0, 1.0, 1.0, false), 30.0), 31);
-        assert_eq!(frame_count(&meta(1.0, 1.0, 1.0, true), 30.0), 30);
-        assert_eq!(frame_count(&meta(1.0, 1.0, 2.5, false), 10.0), 26);
+        assert_eq!(frame_count(&meta(1.0, false), 30.0), 31);
+        assert_eq!(frame_count(&meta(1.0, true), 30.0), 30);
+        assert_eq!(frame_count(&meta(2.5, false), 10.0), 26);
         // 1.5 frames round up to 2
-        assert_eq!(frame_count(&meta(1.0, 1.0, 0.05, true), 30.0), 2);
+        assert_eq!(frame_count(&meta(0.05, true), 30.0), 2);
         // never fewer than one
-        assert_eq!(frame_count(&meta(1.0, 1.0, 0.0, false), 30.0), 1);
-        assert_eq!(frame_count(&meta(1.0, 1.0, 0.0, true), 30.0), 1);
-        assert_eq!(frame_count(&meta(1.0, 1.0, 0.01, true), 30.0), 1);
+        assert_eq!(frame_count(&meta(0.0, false), 30.0), 1);
+        assert_eq!(frame_count(&meta(0.0, true), 30.0), 1);
+        assert_eq!(frame_count(&meta(0.01, true), 30.0), 1);
     }
 
     fn geo(o: &Opts) -> Geometry {
         let w = o.num("w");
-        Geometry { size: [w, 6.0], origin: [w / 2.0, 5.0], frames: o.num("frames") as usize }
+        Geometry { size: [w, 6.0], origin: [w / 2.0, 5.0] }
     }
-    static GEO: Effect = Effect {
-        meta: Meta { name: "geo", options: r#"{ "w": 8, "frames": 7 }"#, geometry: Some(geo), ..Meta::DEFAULT },
-        ..Effect::EMPTY
-    };
-    static GEO_LOOP: Effect = Effect { meta: Meta { loop_: true, ..GEO.meta }, ..Effect::EMPTY };
-    static FIXED: Effect = Effect { meta: Meta { origin: [3.0, 4.0], ..meta(16.0, 9.0, 2.0, false) }, ..Effect::EMPTY };
+    static GEO: Effect = Effect { meta: Meta { name: "geo", options: r#"{ "w": 8 }"#, geometry: geo, ..Meta::DEFAULT }, ..Effect::EMPTY };
+    static FIXED: Effect = Effect { meta: Meta { geometry: crate::fixed!(size: [16.0, 9.0], origin: [3.0, 4.0]), ..meta(2.0, false) }, ..Effect::EMPTY };
 
     #[test]
-    fn canvas_is_the_fixed_meta_without_a_geometry() {
-        assert_eq!(canvas(&FIXED, &RenderOpts::default(), 30.0), Geometry { size: [16.0, 9.0], origin: [3.0, 4.0], frames: 61 });
+    fn canvas_of_a_fixed_geometry_is_constant_and_its_frames_follow_the_duration() {
+        assert_eq!(canvas(&FIXED, &RenderOpts::default(), 30.0), Canvas { size: [16.0, 9.0], origin: [3.0, 4.0], frames: 61 });
         assert_eq!(canvas(&FIXED, &RenderOpts::default(), 10.0).frames, 21);
     }
 
     #[test]
     fn canvas_follows_the_geometry_of_the_resolved_options() {
         // the defaults
-        assert_eq!(canvas(&GEO, &RenderOpts::default(), 30.0), Geometry { size: [8.0, 6.0], origin: [4.0, 5.0], frames: 7 });
+        assert_eq!(canvas(&GEO, &RenderOpts::default(), 30.0), Canvas { size: [8.0, 6.0], origin: [4.0, 5.0], frames: 31 });
         // the caller's options over them
         let mut o = Opts::new();
         o.set("w", 20.0);
         let g = canvas(&GEO, &RenderOpts { options: Some(o), ..RenderOpts::default() }, 30.0);
-        assert_eq!((g.size, g.origin, g.frames), ([20.0, 6.0], [10.0, 5.0], 7));
-    }
-
-    #[test]
-    fn a_geometrys_frames_are_for_the_meta_fps_and_follow_another_fps_by_their_length() {
-        let frames = |fx: &'static Effect, fps: f64| canvas(fx, &RenderOpts::default(), fps).frames;
-        // 7 frames of a one-shot are 6 / 30 s; a loop's 7 are 7 / 30 s
-        assert_eq!(frames(&GEO, 30.0), 7);
-        assert_eq!(frames(&GEO, 10.0), 3);
-        assert_eq!(frames(&GEO, 60.0), 13);
-        assert_eq!(frames(&GEO_LOOP, 30.0), 7);
-        // 7 / 30 s at 60 fps
-        assert_eq!(frames(&GEO_LOOP, 60.0), 14);
-        // 7 / 30 s at 10 fps is 2.33 frames
-        assert_eq!(frames(&GEO_LOOP, 10.0), 2);
+        assert_eq!((g.size, g.origin), ([20.0, 6.0], [10.0, 5.0]));
     }
 
     fn tick(p: &mut Painter<'_>, t: f64, _o: &Opts) {
         p.px((t * 4.0).round(), 0.0, RED);
     }
-    static TICK: Effect = Effect { meta: Meta { fps: 4.0, ..meta(8.0, 2.0, 1.0, false) }, draw: Some(tick), ..Effect::EMPTY };
-    static TICK_LOOP: Effect = Effect { meta: Meta { fps: 4.0, ..meta(8.0, 2.0, 1.0, true) }, draw: Some(tick), ..Effect::EMPTY };
+    static TICK: Effect = Effect { meta: Meta { fps: 4.0, geometry: crate::fixed!(size: [8.0, 2.0], origin: [0.0, 0.0]), ..meta(1.0, false) }, draw: Some(tick), ..Effect::EMPTY };
+    static TICK_LOOP: Effect = Effect { meta: Meta { fps: 4.0, geometry: crate::fixed!(size: [8.0, 2.0], origin: [0.0, 0.0]), ..meta(1.0, true) }, draw: Some(tick), ..Effect::EMPTY };
 
     #[test]
     fn render_frames_plays_a_one_shot_and_its_last_frame_at_one_step_per_frame() {
@@ -425,8 +384,8 @@ mod tests {
         p.light(0.0, 0.0, 0x00ff_64c8, 1.0);
         p.light(3.0, 3.0, 0x00ff_64c8, 1.0);
     }
-    static GLOW: Effect = Effect { meta: meta(24.0, 24.0, 0.0, false), draw: Some(glow), ..Effect::EMPTY };
-    static GLOW_SCREEN: Effect = Effect { meta: meta(320.0, 180.0, 0.0, false), draw: Some(glow), ..Effect::EMPTY };
+    static GLOW: Effect = Effect { meta: Meta { geometry: crate::fixed!(size: [24.0, 24.0], origin: [0.0, 0.0]), ..meta(0.0, false) }, draw: Some(glow), ..Effect::EMPTY };
+    static GLOW_SCREEN: Effect = Effect { meta: Meta { screen: true, geometry: crate::fixed!(size: [320.0, 180.0], origin: [0.0, 0.0]), ..meta(0.0, false) }, draw: Some(glow), ..Effect::EMPTY };
 
     #[test]
     fn render_frames_fades_the_light_at_the_edges_only_without_margin_and_off_screen() {
@@ -519,7 +478,7 @@ mod tests {
     fn order_front(p: &mut Painter<'_>, _t: f64, o: &Opts) {
         p.px(o.num("fx"), o.num("fy"), GREEN);
     }
-    const ORDER_META: Meta = Meta { origin: [12.0, 20.0], actor: 1, ..meta(24.0, 24.0, 0.0, false) };
+    const ORDER_META: Meta = Meta { geometry: crate::fixed!(size: [24.0, 24.0], origin: [12.0, 20.0]), actor: 1, ..meta(0.0, false) };
     static ORDER: Effect = Effect { meta: ORDER_META, draw_back: Some(order_back), draw: Some(order_front), ..Effect::EMPTY };
     static ORDER_NO_ACTOR: Effect = Effect { meta: Meta { actor: 0, ..ORDER_META }, draw_back: Some(order_back), draw: Some(order_front), ..Effect::EMPTY };
     static ACTOR_ONLY: Effect = Effect { meta: ORDER_META, ..Effect::EMPTY };
@@ -595,7 +554,7 @@ mod tests {
     fn seeded(p: &mut Painter<'_>, _t: f64, o: &Opts) {
         p.px(o.num_or("seed", 0.0), 0.0, RED);
     }
-    static SEEDED: Effect = Effect { meta: meta(8.0, 1.0, 0.0, false), draw: Some(seeded), ..Effect::EMPTY };
+    static SEEDED: Effect = Effect { meta: Meta { geometry: crate::fixed!(size: [8.0, 1.0], origin: [0.0, 0.0]), ..meta(0.0, false) }, draw: Some(seeded), ..Effect::EMPTY };
 
     #[test]
     fn render_frames_hands_its_seed_to_the_effect() {
@@ -613,7 +572,7 @@ mod tests {
             1.0
         }
     }
-    const ACTOR_IN_META: Meta = Meta { origin: [12.0, 20.0], actor: 1, fps: 4.0, ..meta(24.0, 24.0, 1.0, false) };
+    const ACTOR_IN_META: Meta = Meta { geometry: crate::fixed!(size: [24.0, 24.0], origin: [12.0, 20.0]), actor: 1, fps: 4.0, ..meta(1.0, false) };
     static ACTOR_IN: Effect = Effect { meta: ACTOR_IN_META, actor_alpha: Some(actor_in), ..Effect::EMPTY };
     static ACTOR_IN_LOOP: Effect = Effect { meta: Meta { loop_: true, ..ACTOR_IN_META }, actor_alpha: Some(actor_in), ..Effect::EMPTY };
 
@@ -632,7 +591,7 @@ mod tests {
             0.0
         }
     }
-    static ACTOR_UNTIL: Effect = Effect { meta: Meta { origin: [12.0, 20.0], actor: 1, fps: 4.0, ..meta(24.0, 24.0, 0.9, false) }, actor_alpha: Some(actor_until), ..Effect::EMPTY };
+    static ACTOR_UNTIL: Effect = Effect { meta: Meta { geometry: crate::fixed!(size: [24.0, 24.0], origin: [12.0, 20.0]), actor: 1, fps: 4.0, ..meta(0.9, false) }, actor_alpha: Some(actor_until), ..Effect::EMPTY };
 
     /// A one-shot's last frame can lie past its duration (frames at 0 to 1 s for 0.9 s); the effect is asked for
     /// its alpha at the duration, not past it. (A loop's wrapped time cannot be told from the raw one here: its
@@ -664,7 +623,7 @@ mod tests {
     fn act_mark(p: &mut Painter<'_>, _t: f64, o: &Opts) {
         p.px(o.num_or("seed", 0.0), -30.0 + o.num_or("dy", 0.0), GREEN);
     }
-    const ACT_META: Meta = Meta { origin: [8.0, 8.0], ..meta(16.0, 16.0, 1.0, false) };
+    const ACT_META: Meta = Meta { geometry: crate::fixed!(size: [16.0, 16.0], origin: [8.0, 8.0]), ..meta(1.0, false) };
     const fn acted(meta: Meta, act: fn() -> crate::core::act::Act) -> Effect {
         Effect { meta, draw: Some(act_mark), act: Some(act), ..Effect::EMPTY }
     }
@@ -683,7 +642,7 @@ mod tests {
 
     #[test]
     fn render_act_sizes_the_canvas_from_the_acts_bounds_and_pad_and_puts_the_feet_at_the_pivot() {
-        let b = crate::core::act::act_bounds(&ACTED);
+        let b = crate::core::act::act_bounds(&ACTED, &RenderOpts::default());
         let narrow = render_act(&ACTED, &act_opts(8.0));
         // the default pad is 6 px all round
         assert_eq!((narrow.w, narrow.h), ((b[2] - b[0] + 12.0) as usize, (b[3] - b[1] + 12.0) as usize));

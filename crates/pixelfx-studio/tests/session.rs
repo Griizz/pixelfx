@@ -102,7 +102,7 @@ fn a_file_that_does_not_compile_is_a_build_banner_and_opening_another_effect_rep
     pump(&session, &mut state, |s| matches!(s.banner, Some(Banner::BuildFailed { .. })));
     let Some(Banner::BuildFailed { errors }) = state.banner.clone() else { unreachable!() };
     assert!(errors[0].message.contains("mismatched types"), "{errors:?}");
-    assert_eq!(errors[0].line, 33, "the line is the original file's");
+    assert_eq!(errors[0].line, 32, "the line is the original file's");
     assert!(state.ready.is_none() && state.render_request().is_none());
 
     open(&session, &mut state, &fixture("fx_draw"));

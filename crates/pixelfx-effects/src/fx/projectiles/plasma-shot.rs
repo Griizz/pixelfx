@@ -3,7 +3,6 @@
 use super::lib_::{beat, spark, wake};
 use pixelfx::core::js;
 use pixelfx::core::fx::{Geometry, Step};
-use pixelfx::core::render::frame_count;
 use pixelfx::core::*;
 
 pub static EFFECT: Effect = Effect {
@@ -11,8 +10,6 @@ pub static EFFECT: Effect = Effect {
         name: "Plasma shot",
         desc: "A glowing plasma blob: hot knots churning in its core, a corona crackling over its skin, its tail necking into droplets that tear off, cool and wink out behind.",
         tags: &["projectile", "plasma", "energy", "sci-fi", "directional", "loop"],
-        size: [144.0, 60.0],
-        origin: [ORIGIN_X, 30.0],
         duration: D,
         loop_: true,
         fps: 30.0,
@@ -28,7 +25,7 @@ pub static EFFECT: Effect = Effect {
             "glow": 1,
             "seed": 3
         }"##,
-        geometry: Some(geometry),
+        geometry,
         steps: &[("size", Step::Num(1.0)), ("glow", Step::Num(0.1))],
         controls: &[
             Control { key: "size", label: "Blob size", group: "Blob", help: "Radius of the plasma blob in pixels.", kind: ControlKind::Num { min: 3.0, max: 12.0, step: 1.0 } },
@@ -59,7 +56,7 @@ fn reach(o: &Opts) -> [f64; 3] {
 
 fn geometry(o: &Opts) -> Geometry {
     let [behind, ahead, side] = reach(o);
-    Geometry { size: [behind + ahead, side * 2.0], origin: [behind, side], frames: frame_count(&EFFECT.meta, EFFECT.meta.fps) }
+    Geometry { size: [behind + ahead, side * 2.0], origin: [behind, side] }
 }
 
 #[derive(Clone, Copy)]

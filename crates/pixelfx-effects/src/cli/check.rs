@@ -13,7 +13,7 @@ use pixelfx::core::bake::Bake;
 use pixelfx::core::fx::{clear_frame, create_frame, create_fx, painter_for, resolve_options, Control, ControlKind, Effect, Frame, Opts};
 use pixelfx::core::js::{self, Json};
 use pixelfx::core::painter::Layer;
-use pixelfx::core::render::RenderOpts;
+use pixelfx::core::render::{canvas, Canvas, RenderOpts};
 use pixelfx::core::rig::{shortfall, Pose, PV};
 use pixelfx::core::scene::BACKDROPS;
 use std::panic::{catch_unwind, resume_unwind, AssertUnwindSafe};
@@ -32,10 +32,10 @@ const WORKER_STACK: usize = 16 << 20;
 /// Calls in an effect's source that make its frames differ from run to run.
 const NONDETERMINISM: &[&str] = &["thread_rng", "rand::random", "getrandom", "RandomState", "SystemTime", "Instant::now"];
 
-fn draw_at(fx: &Effect, t: f64, frame: &mut Frame, o: &Opts) {
+fn draw_at(fx: &Effect, origin: [f64; 2], t: f64, frame: &mut Frame, o: &Opts) {
     clear_frame(frame);
     let mut p = painter_for(frame);
-    p.place(fx.meta.origin[0], fx.meta.origin[1], false, 0.0);
+    p.place(origin[0], origin[1], false, 0.0);
     if let Some(db) = fx.draw_back {
         db(&mut p, t, o);
     }
@@ -211,6 +211,8 @@ fn check(id: &str, timing: bool, errs: &mut Vec<String>, notes: &mut Vec<String>
     let file = pjoin(&[&fx_dir(), &format!("{id}.rs")]);
     let src = std::fs::read_to_string(&file).map_err(|_| format!("ENOENT: no such file or directory, open '{file}'"))?;
     let ns = js::num_to_string;
+    // the canvas of the default look
+    let Canvas { size, origin, .. } = canvas(fx, &RenderOpts::default(), meta.fps);
     // meta
     if meta.name.is_empty() {
         errs.push("meta.name missing".into());
@@ -225,8 +227,8 @@ fn check(id: &str, timing: bool, errs: &mut Vec<String>, notes: &mut Vec<String>
     if meta.tags.is_empty() {
         errs.push("meta.tags missing".into());
     }
-    if meta.size.iter().any(|v| v.fract() != 0.0 || !v.is_finite() || *v < 8.0 || *v > 480.0) {
-        errs.push("meta.size must be [w, h], whole pixels 8..480".into());
+    if size.iter().any(|v| v.fract() != 0.0 || !v.is_finite() || *v < 8.0 || *v > 480.0) {
+        errs.push("geometry size must be [w, h], whole pixels 8..480".into());
     }
     if !(meta.duration > 0.0 && meta.duration <= 12.0) {
         errs.push("meta.duration must be 0..12 s".into());
@@ -250,7 +252,7 @@ fn check(id: &str, timing: bool, errs: &mut Vec<String>, notes: &mut Vec<String>
         return Err(errs.join("; "));
     }
 
-    let (w, h) = (meta.size[0] as usize, meta.size[1] as usize);
+    let (w, h) = (size[0] as usize, size[1] as usize);
     let mut frame = create_frame(w + M * 2, h + M * 2, -(M as i32), -(M as i32));
     let fw = frame.w;
     let inside: Vec<bool> = (0..frame.color.len())
@@ -275,8 +277,8 @@ fn check(id: &str, timing: bool, errs: &mut Vec<String>, notes: &mut Vec<String>
             notes.push(format!(
                 "{} px drawn outside the {}x{} canvas (drawing spans x {}..{}, y {}..{}): grow size or move origin",
                 s.spill,
-                ns(meta.size[0]),
-                ns(meta.size[1]),
+                ns(size[0]),
+                ns(size[1]),
                 ns(s.b[0]),
                 ns(s.b[2]),
                 ns(s.b[1]),
@@ -291,7 +293,7 @@ fn check(id: &str, timing: bool, errs: &mut Vec<String>, notes: &mut Vec<String>
         let at = |i: usize| if meta.loop_ { ((i % n) as f64 / nf) * d } else { (i as f64 / nf) * d };
         for i in 0..=n {
             let t0 = Instant::now();
-            draw_at(fx, at(i), &mut frame, &opts);
+            draw_at(fx, origin, at(i), &mut frame, &opts);
             s.ms.push(t0.elapsed().as_secs_f64() * 1000.0);
             s.max_px = s.max_px.max(s.color_in(&frame)).max(s.light_in(&frame));
             s.spill = s.spill.max(s.color_out(&frame));
@@ -304,7 +306,7 @@ fn check(id: &str, timing: bool, errs: &mut Vec<String>, notes: &mut Vec<String>
             o2.set("seed", seed);
             let mut i = 0;
             while i <= n {
-                draw_at(fx, at(i), &mut frame, &o2);
+                draw_at(fx, origin, at(i), &mut frame, &o2);
                 let sp = s.color_out(&frame);
                 if sp > s.spill {
                     s.spill = sp;
@@ -319,7 +321,7 @@ fn check(id: &str, timing: bool, errs: &mut Vec<String>, notes: &mut Vec<String>
         spill_notes(&s, notes);
         // one-shots end clean
         if !meta.loop_ {
-            draw_at(fx, d, &mut frame, &opts);
+            draw_at(fx, origin, d, &mut frame, &opts);
             let left = s.color_in(&frame);
             if left > 0 {
                 notes.push(format!("{left} px still drawn at t = duration: one-shots should end empty"));
@@ -329,7 +331,7 @@ fn check(id: &str, timing: bool, errs: &mut Vec<String>, notes: &mut Vec<String>
         if meta.loop_ {
             let mut shots = Vec::with_capacity(n);
             for i in 0..n {
-                draw_at(fx, (i as f64 / nf) * d, &mut frame, &opts);
+                draw_at(fx, origin, (i as f64 / nf) * d, &mut frame, &opts);
                 shots.push(frame.color.clone());
             }
             let step = |a: &[u32], b: &[u32]| a.iter().zip(b).filter(|(x, y)| x != y).count();
@@ -349,7 +351,7 @@ fn check(id: &str, timing: bool, errs: &mut Vec<String>, notes: &mut Vec<String>
         let short = resolve_options(meta, &short);
         for i in 0..=8 {
             let t = (i as f64 / 8.0) * d * (if meta.loop_ { 0.999 } else { 1.0 });
-            if let Err(e) = catch_unwind(AssertUnwindSafe(|| draw_at(fx, t, &mut frame, &short))) {
+            if let Err(e) = catch_unwind(AssertUnwindSafe(|| draw_at(fx, origin, t, &mut frame, &short))) {
                 if !panic_text(&*e).contains("index out of bounds") {
                     resume_unwind(e);
                 }
@@ -361,9 +363,9 @@ fn check(id: &str, timing: bool, errs: &mut Vec<String>, notes: &mut Vec<String>
         }
         // deterministic: the same t twice gives the same frame
         let tt = d * 0.37;
-        draw_at(fx, tt, &mut frame, &opts);
+        draw_at(fx, origin, tt, &mut frame, &opts);
         let once = frame.color.clone();
-        draw_at(fx, tt, &mut frame, &opts);
+        draw_at(fx, origin, tt, &mut frame, &opts);
         if once != frame.color {
             errs.push("not deterministic: the same t drew different frames".into());
         }
@@ -372,7 +374,7 @@ fn check(id: &str, timing: bool, errs: &mut Vec<String>, notes: &mut Vec<String>
         // a simulation: step it in order, as a game would, and check every frame
         let mut run = |seed: Json, s: &mut Scan| -> Vec<Vec<u32>> {
             let mut o = Opts::new();
-            o.set("x", meta.origin[0]).set("y", meta.origin[1]);
+            o.set("x", origin[0]).set("y", origin[1]);
             if let Json::Obj(kv) = &opts.json {
                 for (k, v) in kv {
                     o.json.set(k.clone(), v.clone());
@@ -736,8 +738,7 @@ mod tests {
     static DEAD: Effect = Effect {
         meta: pixelfx::core::fx::Meta {
             name: "test-dead",
-            size: [8.0, 8.0],
-            origin: [4.0, 4.0],
+            geometry: pixelfx::fixed!(size: [8.0, 8.0], origin: [4.0, 4.0]),
             duration: 0.1,
             options: r#"{ "used": 1, "dead": 1, "seed": 1 }"#,
             controls: &[
@@ -758,8 +759,7 @@ mod tests {
     static FRONT_ONLY: Effect = Effect {
         meta: pixelfx::core::fx::Meta {
             name: "test-front-only",
-            size: [8.0, 8.0],
-            origin: [4.0, 4.0],
+            geometry: pixelfx::fixed!(size: [8.0, 8.0], origin: [4.0, 4.0]),
             duration: 0.1,
             options: r#"{ "shift": 1, "seed": 1 }"#,
             controls: &[Control { key: "shift", label: "Shift", group: "G", help: "", kind: ControlKind::Num { min: 0.0, max: 2.0, step: 1.0 } }],
@@ -820,7 +820,7 @@ mod tests {
     }
     const fn timed(name: &'static str, draw: pixelfx::core::fx::DrawFn) -> Effect {
         Effect {
-            meta: pixelfx::core::fx::Meta { name, size: [64.0, 64.0], origin: [32.0, 32.0], duration: 0.5, ..pixelfx::core::fx::Meta::DEFAULT },
+            meta: pixelfx::core::fx::Meta { name, geometry: pixelfx::fixed!(size: [64.0, 64.0], origin: [32.0, 32.0]), duration: 0.5, ..pixelfx::core::fx::Meta::DEFAULT },
             draw: Some(draw),
             ..Effect::EMPTY
         }
