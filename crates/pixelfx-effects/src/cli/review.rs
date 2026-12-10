@@ -3,6 +3,7 @@
 //!   pixelfx review                       every effect, against `git merge-base HEAD main`
 //!   pixelfx review --base v0.3.1 fire    the fire effects, against a tag
 //!   pixelfx review --base HEAD~3 --jobs 4 "magic/portal*"
+//!   pixelfx review --aligned fire        after a canvas change: is the old frame rect still pixel-identical?
 //!
 //! The base revision lives in ONE detached worktree, `target/review/base`, created when missing and moved with
 //! `git checkout --detach <sha>` (the files that differ get new mtimes, so cargo rebuilds exactly those); its CLI is
@@ -18,10 +19,16 @@
 //! Every changed image gets a contact sheet, old | new | diff, in `records/review/`, listed by
 //! `records/review/index.html`. Exit 0 when the review ran and every case did, 2 when it ran but a case failed (a
 //! side exited non-zero or wrote no files), 1 when it could not run or on a usage error.
+//!
+//! `--aligned` compares sheets by frame instead of as images: each side's JSON (`frameSize`, `pivot`, `frames`,
+//! `columns`) cuts its sheet into frames, the old frame is laid on the new one with the pivots on each other, and a
+//! case is `identical inside old rect` when every old-rect pixel is equal (new pixels outside it are counted), else
+//! the pixels inside, a different frame count or an unalignable pivot are changes. `contact.png`/`layers.png` have no
+//! frame data and are only noted (`preview resized`).
 
 use super::fxlib::{all_ids, all_ids_in, pjoin, resolve, root, Canvas, LABEL};
 use super::png::decode_png;
-use pixelfx::core::js::json_parse;
+use pixelfx::core::js::{json_parse, Json};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -29,20 +36,22 @@ use std::process::Command;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Mutex;
 
-const USAGE: &str = "usage: pixelfx review [--base <rev>] [--jobs N] [patterns...]";
+const USAGE: &str = "usage: pixelfx review [--base <rev>] [--jobs N] [--aligned] [patterns...]";
 
 struct Args {
     base: Option<String>,
     jobs: usize,
+    aligned: bool,
     patterns: Vec<String>,
 }
 
 fn parse(args: &[String]) -> Option<Args> {
-    let mut out = Args { base: None, jobs: std::thread::available_parallelism().map_or(1, |n| n.get()), patterns: Vec::new() };
+    let mut out = Args { base: None, jobs: std::thread::available_parallelism().map_or(1, |n| n.get()), aligned: false, patterns: Vec::new() };
     let mut it = args.iter();
     while let Some(a) = it.next() {
         match a.as_str() {
             "--base" => out.base = Some(it.next()?.clone()),
+            "--aligned" => out.aligned = true,
             "--jobs" => out.jobs = it.next()?.parse().ok().filter(|&n| n > 0)?,
             f if f.starts_with("--") => return None,
             p => out.patterns.push(p.to_string()),
@@ -269,6 +278,17 @@ pub enum What {
     Pixels(usize),
     /// not a decodable PNG pair, and the bytes differ
     Bytes,
+    /// aligned by pivot: every pixel inside the old frame rect is equal; `outside` non-transparent new pixels lie
+    /// beyond it; `margins` are the new frame's left, top, right, bottom extents around the old rect
+    Inside { outside: usize, old: (usize, usize), new: (usize, usize), margins: [i64; 4] },
+    /// aligned by pivot: this many pixels inside the old frame rect differ, the first in this frame
+    InsidePixels { px: usize, frame: usize },
+    /// the sheets hold different numbers of frames
+    Frames { old: usize, new: usize },
+    /// the sheets cannot be laid on one another (fractional pivot shift, or an image not matching its JSON)
+    Unaligned(String),
+    /// a contact.png / layers.png preview, which has no frame data to align
+    Preview { resized: bool },
 }
 
 #[derive(Debug, PartialEq)]
@@ -286,11 +306,27 @@ impl Change {
             What::Size { old, new } => format!("{f} size {}x{} -> {}x{}", old.0, old.1, new.0, new.1),
             What::Pixels(n) => format!("{f} {n} px"),
             What::Bytes => format!("{f} differs"),
+            What::Inside { outside, old, new, margins: [l, t, r, b] } => {
+                format!("{f} identical inside old rect (frame {}x{} -> {}x{}, margins l{l} t{t} r{r} b{b}; {outside} new px outside)", old.0, old.1, new.0, new.1)
+            }
+            What::InsidePixels { px, frame } => format!("{f} pixels differ inside old rect ({px} px, first in frame {frame})"),
+            What::Frames { old, new } => format!("{f} frame count {old} -> {new}"),
+            What::Unaligned(why) => format!("{f} cannot be aligned: {why}"),
+            What::Preview { resized } => format!("{f} preview {}", if *resized { "resized" } else { "changed" }),
         }
     }
     /// Whether both sides' PNG can be laid out in a contact sheet.
     fn is_image(&self) -> bool {
-        self.file.ends_with(".png") && self.what != What::Bytes
+        self.file.ends_with(".png")
+            && matches!(self.what, What::Removed | What::Added | What::Size { .. } | What::Pixels(_) | What::InsidePixels { .. } | What::Frames { .. } | What::Unaligned(_))
+    }
+    /// What an aligned review reports without counting the case as changed: the old rect is intact, or a preview.
+    fn is_info(&self) -> bool {
+        matches!(self.what, What::Inside { .. } | What::Preview { .. })
+    }
+    /// Whether an aligned review found the old rect changed (or could not tell).
+    fn is_misaligned(&self) -> bool {
+        matches!(self.what, What::InsidePixels { .. } | What::Frames { .. } | What::Unaligned(_))
     }
 }
 
@@ -323,6 +359,161 @@ fn diff_files(old: &Files, new: &Files) -> Vec<Change> {
             (None, None) => unreachable!(),
         };
         out.push(Change { file: name.clone(), what });
+    }
+    out
+}
+
+// ---------------------------------------------------------------------------------------------------------
+// Aligned comparison: old frame rect against the same rect of the new frame, by pivot
+
+/// How a sprite sheet is cut into frames, from its JSON (`meta.pixelfx`): `frameSize`, `pivot`, `frames`, `columns`.
+#[derive(Debug, Clone, PartialEq)]
+struct Grid {
+    w: usize,
+    h: usize,
+    pivot: (f64, f64),
+    n: usize,
+    cols: usize,
+}
+
+fn grid_of(json: &[u8]) -> Option<Grid> {
+    let j = json_parse(std::str::from_utf8(json).ok()?).ok()?;
+    let p = j.get("meta")?.get("pixelfx")?;
+    let pair = |k: &str| {
+        let a = p.get(k)?.as_array()?;
+        Some((a.first()?.as_f64()?, a.get(1)?.as_f64()?))
+    };
+    let count = |k: &str| p.get(k)?.as_f64().filter(|v| *v >= 0.0 && v.fract() == 0.0).map(|v| v as usize);
+    let ((w, h), pivot) = (pair("frameSize")?, pair("pivot")?);
+    let (w, h) = ((w >= 1.0 && w.fract() == 0.0).then_some(w as usize)?, (h >= 1.0 && h.fract() == 0.0).then_some(h as usize)?);
+    let (n, cols) = (count("frames")?, count("columns")?);
+    (cols > 0).then_some(Grid { w, h, pivot, n, cols })
+}
+
+/// The pixel at (x, y) of an image known to be big enough.
+fn px_at(img: &Image, x: usize, y: usize) -> [u8; 4] {
+    img.rgba[(y * img.w + x) * 4..][..4].try_into().unwrap()
+}
+
+/// Whether the grid's frames lie inside the image.
+fn fits(img: &Image, g: &Grid) -> bool {
+    img.w >= g.cols.min(g.n) * g.w && img.h >= g.n.div_ceil(g.cols) * g.h
+}
+
+/// Lay each old frame on the new frame with the same pivot and compare: the old frame rect must be equal pixel
+/// for pixel (what the new frame lacks of it counts as transparent), and the new pixels beyond it are counted.
+fn align(old: &Image, og: &Grid, new: &Image, ng: &Grid) -> What {
+    if og.n != ng.n {
+        return What::Frames { old: og.n, new: ng.n };
+    }
+    if !fits(old, og) || !fits(new, ng) {
+        return What::Unaligned("image smaller than its JSON's frame grid".into());
+    }
+    let (fx, fy) = (ng.pivot.0 - og.pivot.0, ng.pivot.1 - og.pivot.1);
+    if fx.fract() != 0.0 || fy.fract() != 0.0 {
+        return What::Unaligned(format!("pivot moves by a fraction ({fx}, {fy})"));
+    }
+    let (dx, dy) = (fx as i64, fy as i64);
+    let (mut diff, mut first, mut outside) = (0, None, 0);
+    for i in 0..og.n {
+        let (ox, oy) = ((i % og.cols) * og.w, (i / og.cols) * og.h);
+        let (nx, ny) = ((i % ng.cols) * ng.w, (i / ng.cols) * ng.h);
+        for y in 0..og.h {
+            for x in 0..og.w {
+                let (tx, ty) = (x as i64 + dx, y as i64 + dy);
+                let inside = tx >= 0 && ty >= 0 && (tx as usize) < ng.w && (ty as usize) < ng.h;
+                let there = if inside { px_at(new, nx + tx as usize, ny + ty as usize) } else { [0; 4] };
+                if px_at(old, ox + x, oy + y) != there {
+                    diff += 1;
+                    first.get_or_insert(i);
+                }
+            }
+        }
+        for y in 0..ng.h {
+            for x in 0..ng.w {
+                let (sx, sy) = (x as i64 - dx, y as i64 - dy);
+                let in_old = sx >= 0 && sy >= 0 && (sx as usize) < og.w && (sy as usize) < og.h;
+                if !in_old && px_at(new, nx + x, ny + y)[3] != 0 {
+                    outside += 1;
+                }
+            }
+        }
+    }
+    match first {
+        Some(frame) => What::InsidePixels { px: diff, frame },
+        None => What::Inside {
+            outside,
+            old: (og.w, og.h),
+            new: (ng.w, ng.h),
+            margins: [dx, dy, ng.w as i64 - og.w as i64 - dx, ng.h as i64 - og.h as i64 - dy],
+        },
+    }
+}
+
+/// The grid of the sheet PNG `png`, from the JSON next to it: `<stem>.json`, or without the layer suffix of
+/// `<name>.<layer>.png`.
+fn grid_for(files: &Files, png: &str) -> Option<Grid> {
+    let stem = png.strip_suffix(".png")?;
+    let layerless = stem.rsplit_once('.').map(|(s, _)| s);
+    [Some(stem), layerless].into_iter().flatten().find_map(|s| files.get(&format!("{s}.json"))).and_then(|j| grid_of(j))
+}
+
+/// A sheet JSON without what a bigger frame changes: the frame list, the sheet size, `frameSize`, `pivot`, `columns`.
+fn without_frame_data(mut j: Json) -> Json {
+    fn field<'a>(o: &'a mut Json, k: &str) -> Option<&'a mut Vec<(String, Json)>> {
+        match o {
+            Json::Obj(m) => match m.iter_mut().find(|(n, _)| n == k) {
+                Some((_, Json::Obj(inner))) => Some(inner),
+                _ => None,
+            },
+            _ => None,
+        }
+    }
+    if let Json::Obj(top) = &mut j {
+        top.retain(|(k, _)| k != "frames");
+    }
+    if let Some(meta) = field(&mut j, "meta") {
+        meta.retain(|(k, _)| k != "size");
+    }
+    if let Some((_, Json::Obj(px))) = field(&mut j, "meta").and_then(|meta| meta.iter_mut().find(|(k, _)| k == "pixelfx")) {
+        px.retain(|(k, _)| !["frameSize", "pivot", "columns"].contains(&k.as_str()));
+    }
+    j
+}
+
+fn same_but_frame_data(a: &[u8], b: &[u8]) -> bool {
+    let parse = |x: &[u8]| std::str::from_utf8(x).ok().and_then(|s| json_parse(s).ok()).map(without_frame_data);
+    matches!((parse(a), parse(b)), (Some(x), Some(y)) if x == y)
+}
+
+/// The changes of an aligned review: each changed sheet PNG (one with a JSON of frame data on both sides) becomes
+/// the verdict of `align`, a changed preview (`contact.png`, `layers.png`) is only noted, and a sheet JSON that
+/// differs in nothing but frame data is dropped, since its PNG says what moved.
+fn align_changes(old: &Files, new: &Files, changes: Vec<Change>) -> Vec<Change> {
+    fn both<'a>(f: &'a Files, g: &'a Files, k: &str) -> Option<(&'a [u8], &'a [u8])> {
+        Some((f.get(k)?, g.get(k)?))
+    }
+    let mut out = Vec::new();
+    for ch in changes {
+        let what = match &ch.what {
+            What::Size { .. } | What::Pixels(_) if ch.file == "contact.png" || ch.file == "layers.png" => {
+                Some(What::Preview { resized: matches!(ch.what, What::Size { .. }) })
+            }
+            What::Size { .. } | What::Pixels(_) => both(old, new, &ch.file).and_then(|(a, b)| {
+                let (a, b) = (Image::decode(a)?, Image::decode(b)?);
+                let (ga, gb) = (grid_for(old, &ch.file)?, grid_for(new, &ch.file)?);
+                Some(align(&a, &ga, &b, &gb))
+            }),
+            What::Bytes if ch.file.ends_with(".json") => match both(old, new, &ch.file) {
+                Some((a, b)) if same_but_frame_data(a, b) => continue,
+                _ => None,
+            },
+            _ => None,
+        };
+        out.push(match what {
+            Some(what) => Change { file: ch.file, what },
+            None => ch,
+        });
     }
     out
 }
@@ -487,6 +678,10 @@ struct Outcome {
     label: String,
     /// what differs between the sides
     notes: Vec<String>,
+    /// what an aligned review found that is not a change: sheets identical inside the old rect, resized previews
+    info: Vec<String>,
+    /// aligned review: sheets identical inside the old rect, sheets not
+    aligned: (usize, usize),
     /// what went wrong on either side: a non-zero exit or no files written
     failures: Vec<String>,
     sheets: Vec<Sheet>,
@@ -494,7 +689,7 @@ struct Outcome {
 
 impl Outcome {
     fn new(label: String) -> Outcome {
-        Outcome { label, notes: Vec::new(), failures: Vec::new(), sheets: Vec::new() }
+        Outcome { label, notes: Vec::new(), info: Vec::new(), aligned: (0, 0), failures: Vec::new(), sheets: Vec::new() }
     }
 }
 
@@ -506,6 +701,7 @@ struct Sides<'a> {
     run: &'a Path,
     sheets: &'a Path,
     old_sha: &'a str,
+    aligned: bool,
 }
 
 fn exit_text(e: Option<i32>) -> String {
@@ -514,14 +710,16 @@ fn exit_text(e: Option<i32>) -> String {
 
 struct Verdict {
     notes: Vec<String>,
+    info: Vec<String>,
+    aligned: (usize, usize),
     failures: Vec<String>,
     changes: Vec<Change>,
 }
 
 /// How two runs of one case compare: a side that exited non-zero or wrote no files failed; differing exit codes
-/// are a change; with both exiting 0 the files are compared.
-fn judge(old: &Run, new: &Run) -> Verdict {
-    let mut v = Verdict { notes: Vec::new(), failures: Vec::new(), changes: Vec::new() };
+/// are a change; with both exiting 0 the files are compared (`aligned`: sheets by pivot, see `align_changes`).
+fn judge(old: &Run, new: &Run, aligned: bool) -> Verdict {
+    let mut v = Verdict { notes: Vec::new(), info: Vec::new(), aligned: (0, 0), failures: Vec::new(), changes: Vec::new() };
     for (side, r) in [("old", old), ("new", new)] {
         if r.exit != Some(0) {
             v.failures.push(format!("{side} exit {}: {}", exit_text(r.exit), first_line(&r.stderr)));
@@ -535,7 +733,13 @@ fn judge(old: &Run, new: &Run) -> Verdict {
         v.notes.push(format!("exit {} -> {} ({side}: {why})", exit_text(old.exit), exit_text(new.exit)));
     } else if old.exit == Some(0) {
         v.changes = diff_files(&old.files, &new.files);
-        v.notes = v.changes.iter().map(Change::describe).collect();
+        if aligned {
+            v.changes = align_changes(&old.files, &new.files, std::mem::take(&mut v.changes));
+            v.info = v.changes.iter().filter(|c| c.is_info()).map(Change::describe).collect();
+            let bad = v.changes.iter().filter(|c| c.is_misaligned()).count();
+            v.aligned = (v.changes.iter().filter(|c| matches!(c.what, What::Inside { .. })).count(), bad);
+        }
+        v.notes = v.changes.iter().filter(|c| !c.is_info()).map(Change::describe).collect();
     }
     v
 }
@@ -547,8 +751,10 @@ fn review_case(s: &Sides, case: &Case) -> Result<(Outcome, [Option<bool>; 2]), S
     let old = run_side(s.old_bin, s.old_tree, &old_dir, case)?;
     let new = run_side(s.new_bin, s.new_tree, &new_dir, case)?;
     let mut out = Outcome::new(case.label());
-    let v = judge(&old, &new);
+    let v = judge(&old, &new, s.aligned);
     out.notes = v.notes;
+    out.info = v.info;
+    out.aligned = v.aligned;
     out.failures = v.failures;
     for ch in v.changes.iter().filter(|c| c.is_image()) {
         let (a, b) = (old.files.get(&ch.file).and_then(|f| Image::decode(f)), new.files.get(&ch.file).and_then(|f| Image::decode(f)));
@@ -611,12 +817,15 @@ fn review_effect(s: &Sides, id: &str, presence: Presence) -> Result<Effect, Stri
     Ok(out)
 }
 
-/// The lines to print for the outcomes, changes then failures per case.
+/// The lines to print for the outcomes, changes then aligned findings then failures per case.
 fn report_lines(outcomes: &[Outcome]) -> Vec<String> {
     let mut out = Vec::new();
     for o in outcomes {
         if !o.notes.is_empty() {
             out.push(format!("changed {}: {}", o.label, o.notes.join("; ")));
+        }
+        if !o.info.is_empty() {
+            out.push(format!("aligned {}: {}", o.label, o.info.join("; ")));
         }
         if !o.failures.is_empty() {
             out.push(format!("failed {}: {}", o.label, o.failures.join("; ")));
@@ -625,11 +834,17 @@ fn report_lines(outcomes: &[Outcome]) -> Vec<String> {
     out
 }
 
-/// The summary line and the exit code: 2 when any case failed on either side, else 0.
-fn summarize(outcomes: &[Outcome], effects: usize, acts: usize) -> (String, i32) {
+/// The summary line and the exit code: 2 when any case failed on either side, else 0. An aligned review adds how
+/// many cases are identical inside the old rect (and nothing else moved) and how many differ inside it.
+fn summarize(outcomes: &[Outcome], effects: usize, acts: usize, aligned: bool) -> (String, i32) {
     let changed = outcomes.iter().filter(|o| !o.notes.is_empty()).count();
     let failed = outcomes.iter().filter(|o| !o.failures.is_empty()).count();
-    let tail = if failed > 0 { format!("; {failed} failed") } else { String::new() };
+    let mut tail = if failed > 0 { format!("; {failed} failed") } else { String::new() };
+    if aligned {
+        let differ = outcomes.iter().filter(|o| o.aligned.1 > 0).count();
+        let identical = outcomes.iter().filter(|o| o.aligned.0 > 0 && o.aligned.1 == 0).count();
+        tail.push_str(&format!("; {identical} aligned-identical, {differ} differ"));
+    }
     (format!("{effects} effects, {acts} acts compared; {changed} changed{tail}"), if failed > 0 { 2 } else { 0 })
 }
 
@@ -768,7 +983,7 @@ fn review(args: &Args) -> Result<i32, String> {
     }
 
     eprintln!("review: {} effects on {} jobs", ids.len(), args.jobs);
-    let sides = Sides { old_bin: &old_bin, old_tree: &old_tree, new_bin: &new_bin, new_tree: &root, run: &run_dir, sheets: &sheets_dir, old_sha: &sha };
+    let sides = Sides { old_bin: &old_bin, old_tree: &old_tree, new_bin: &new_bin, new_tree: &root, run: &run_dir, sheets: &sheets_dir, old_sha: &sha, aligned: args.aligned };
     let next = AtomicUsize::new(0);
     let results: Vec<Mutex<Option<Result<Effect, String>>>> = ids.iter().map(|_| Mutex::new(None)).collect();
     std::thread::scope(|s| {
@@ -793,7 +1008,7 @@ fn review(args: &Args) -> Result<i32, String> {
         fs::write(&index, index_html(&sha, args.base.as_deref(), &sheets)).map_err(|e| format!("{}: {e}", index.display()))?;
         println!("contact sheets: {}", index.display());
     }
-    let (line, code) = summarize(&outcomes, ids.len(), acts);
+    let (line, code) = summarize(&outcomes, ids.len(), acts, args.aligned);
     println!("{line}");
     let _ = fs::remove_dir_all(&run_dir);
     Ok(code)
@@ -924,8 +1139,8 @@ mod tests {
     #[test]
     fn arguments() {
         let a = |v: &[&str]| parse(&v.iter().map(|s| s.to_string()).collect::<Vec<_>>());
-        let ok = a(&["--base", "v1", "--jobs", "3", "fire/", "ice"]).unwrap();
-        assert_eq!((ok.base.as_deref(), ok.jobs, ok.patterns.len()), (Some("v1"), 3, 2));
+        let ok = a(&["--base", "v1", "--jobs", "3", "--aligned", "fire/", "ice"]).unwrap();
+        assert_eq!((ok.base.as_deref(), ok.jobs, ok.aligned, ok.patterns.len()), (Some("v1"), 3, true, 2));
         assert!(a(&[]).is_some_and(|x| x.base.is_none() && x.jobs >= 1));
         for bad in [&["--bogus"][..], &["--base"], &["--jobs"], &["--jobs", "0"], &["--jobs", "x"]] {
             assert!(a(bad).is_none(), "{bad:?}");
@@ -978,29 +1193,128 @@ mod tests {
     #[test]
     fn a_side_that_wrote_nothing_or_failed_is_a_failure_not_a_pass() {
         let ok = run_of(0, "", &[("a.json", b"1")]);
-        assert!(judge(&ok, &run_of(0, "", &[("a.json", b"1")])).failures.is_empty());
-        let empty = judge(&ok, &run_of(0, "", &[]));
+        assert!(judge(&ok, &run_of(0, "", &[("a.json", b"1")]), false).failures.is_empty());
+        let empty = judge(&ok, &run_of(0, "", &[]), false);
         assert_eq!(empty.failures, ["new wrote no files"]);
         assert_eq!(empty.notes, ["a.json missing in new"], "and the missing file is a change");
-        let both = judge(&run_of(0, "", &[]), &run_of(0, "", &[]));
+        let both = judge(&run_of(0, "", &[]), &run_of(0, "", &[]), false);
         assert_eq!(both.failures.len(), 2);
-        let broke = judge(&ok, &run_of(1, "\nboom\nmore", &[]));
+        let broke = judge(&ok, &run_of(1, "\nboom\nmore", &[]), false);
         assert_eq!(broke.failures, ["new exit 1: boom"]);
         assert_eq!(broke.notes, ["exit 0 -> 1 (new: boom)"]);
-        let alike = judge(&run_of(1, "x", &[]), &run_of(1, "x", &[]));
+        let alike = judge(&run_of(1, "x", &[]), &run_of(1, "x", &[]), false);
         assert!(alike.notes.is_empty() && alike.failures.len() == 2, "failing alike is no change but still fails");
     }
 
     #[test]
     fn failures_decide_the_exit_code_and_changes_do_not() {
         let changed = Outcome { notes: vec!["a.png 3 px".into()], ..Outcome::new("render x".into()) };
-        assert_eq!(summarize(&[changed], 1, 0), ("1 effects, 0 acts compared; 1 changed".into(), 0));
+        assert_eq!(summarize(&[changed], 1, 0, false), ("1 effects, 0 acts compared; 1 changed".into(), 0));
         let failed = Outcome { failures: vec!["new wrote no files".into()], ..Outcome::new("act y".into()) };
         let same = Outcome::new("render y".into());
-        let (line, code) = summarize(&[same, failed], 1, 1);
+        let (line, code) = summarize(&[same, failed], 1, 1, false);
         assert_eq!((line.as_str(), code), ("1 effects, 1 acts compared; 0 changed; 1 failed", 2));
         let both = Outcome { notes: vec!["exit 0 -> 1 (new: boom)".into()], failures: vec!["new exit 1: boom".into()], ..Outcome::new("render z".into()) };
         assert_eq!(report_lines(&[both]), ["changed render z: exit 0 -> 1 (new: boom)", "failed render z: new exit 1: boom"]);
+    }
+
+    /// A sheet of `n` frames of w x h in `cols` columns with its JSON: pixels given as (frame, x, y, colour).
+    fn sheet(w: usize, h: usize, pivot: (f64, f64), n: usize, cols: usize, px: &[(usize, usize, usize, [u8; 4])]) -> (Vec<u8>, Vec<u8>) {
+        let rows = n.div_ceil(cols);
+        let mut rgba = vec![0u8; cols * w * rows * h * 4];
+        for &(f, x, y, c) in px {
+            let (sx, sy) = ((f % cols) * w + x, (f / cols) * h + y);
+            rgba[(sy * cols * w + sx) * 4..][..4].copy_from_slice(&c);
+        }
+        let json = format!(
+            r#"{{"frames":[],"meta":{{"size":{{"w":{},"h":{}}},"pixelfx":{{"frames":{n},"frameSize":[{w},{h}],"pivot":[{},{}],"columns":{cols}}}}}}}"#,
+            cols * w,
+            rows * h,
+            pivot.0,
+            pivot.1
+        );
+        (encode_png(cols * w, rows * h, &rgba), json.into_bytes())
+    }
+
+    /// What `align_changes` makes of one `a.png` (+ `a.json`) pair; the PNGs must differ.
+    fn aligned(old: (Vec<u8>, Vec<u8>), new: (Vec<u8>, Vec<u8>)) -> What {
+        let (o, n) = (files(&[("a.png", old.0), ("a.json", old.1)]), files(&[("a.png", new.0), ("a.json", new.1)]));
+        let got = align_changes(&o, &n, diff_files(&o, &n));
+        got.into_iter().find(|c| c.file == "a.png").expect("the sheet is reported").what
+    }
+
+    const GREEN: [u8; 4] = [0, 255, 0, 255];
+
+    #[test]
+    fn a_grown_canvas_with_an_identical_core_is_identical_inside_and_counts_what_is_outside() {
+        // 2 frames of 4x4 pivot (2,2), a pixel each; the new frames are 8x8 with pivot (4,4): the old rect sits at +2,+2
+        let core = [(0, 1, 1, RED), (1, 2, 3, GREEN)];
+        let old = sheet(4, 4, (2.0, 2.0), 2, 2, &core);
+        let grown: Vec<_> = core.iter().map(|&(f, x, y, c)| (f, x + 2, y + 2, c)).chain([(0, 0, 0, RED), (1, 7, 7, RED), (1, 6, 0, GREEN)]).collect();
+        let new = sheet(8, 8, (4.0, 4.0), 2, 2, &grown);
+        assert_eq!(aligned(old, new), What::Inside { outside: 3, old: (4, 4), new: (8, 8), margins: [2, 2, 2, 2] });
+    }
+
+    #[test]
+    fn the_grid_of_each_side_is_read_from_its_own_json() {
+        // old: 3 frames in 2 columns; new: the same 3 frames in 3 columns on a bigger canvas
+        let core = [(0, 0, 0, RED), (2, 3, 3, GREEN)];
+        let old = sheet(4, 4, (0.0, 0.0), 3, 2, &core);
+        let new = sheet(5, 6, (0.0, 0.0), 3, 3, &core);
+        assert_eq!(aligned(old, new), What::Inside { outside: 0, old: (4, 4), new: (5, 6), margins: [0, 0, 1, 2] });
+    }
+
+    #[test]
+    fn one_changed_pixel_inside_the_old_rect_differs_and_names_its_frame() {
+        let old = sheet(4, 4, (2.0, 2.0), 3, 3, &[(0, 1, 1, RED), (2, 0, 0, RED)]);
+        let new = sheet(6, 6, (3.0, 3.0), 3, 3, &[(0, 2, 2, RED), (2, 1, 1, GREEN)]);
+        assert_eq!(aligned(old, new), What::InsidePixels { px: 1, frame: 2 });
+    }
+
+    #[test]
+    fn a_pixel_the_new_canvas_cut_off_counts_as_lost() {
+        let old = sheet(4, 4, (0.0, 0.0), 1, 1, &[(0, 3, 3, RED)]);
+        let new = sheet(3, 3, (0.0, 0.0), 1, 1, &[]);
+        assert_eq!(aligned(old, new), What::InsidePixels { px: 1, frame: 0 });
+    }
+
+    #[test]
+    fn a_different_frame_count_differs() {
+        let old = sheet(4, 4, (0.0, 0.0), 2, 2, &[(0, 1, 1, RED)]);
+        let new = sheet(4, 4, (0.0, 0.0), 3, 3, &[(0, 1, 1, RED)]);
+        assert_eq!(aligned(old, new), What::Frames { old: 2, new: 3 });
+    }
+
+    #[test]
+    fn an_origin_shifted_inconsistently_differs() {
+        // the canvas grew by 2 on each side but the pivot says 1: the content no longer sits where the pivot puts it
+        let old = sheet(4, 4, (2.0, 2.0), 1, 1, &[(0, 1, 1, RED)]);
+        let new = sheet(8, 8, (3.0, 3.0), 1, 1, &[(0, 3, 3, RED)]);
+        assert_eq!(aligned(old, new), What::InsidePixels { px: 2, frame: 0 }, "the old pixel is missing and a transparent one is not");
+        let frac = sheet(8, 8, (2.5, 2.0), 1, 1, &[(0, 3, 3, RED)]);
+        let old = sheet(4, 4, (2.0, 2.0), 1, 1, &[(0, 1, 1, RED)]);
+        assert!(matches!(aligned(old, frac), What::Unaligned(_)), "a fractional shift cannot be laid pixel on pixel");
+    }
+
+    #[test]
+    fn previews_are_noted_and_the_cases_counts_follow_the_findings() {
+        let (a, aj) = sheet(4, 4, (0.0, 0.0), 1, 1, &[(0, 1, 1, RED)]);
+        let (b, bj) = sheet(6, 6, (0.0, 0.0), 1, 1, &[(0, 1, 1, RED)]);
+        let old = run_of(0, "", &[("a.png", &a), ("a.json", &aj), ("contact.png", &a), ("layers.png", &a)].map(|(n, b)| (n, b.as_slice())));
+        let new = run_of(0, "", &[("a.png", &b), ("a.json", &bj), ("contact.png", &b), ("layers.png", &a)].map(|(n, b)| (n, b.as_slice())));
+        let plain = judge(&old, &new, false);
+        assert_eq!(plain.notes.len(), 3, "without --aligned a bigger sheet, its JSON and a preview are all changes");
+        let v = judge(&old, &new, true);
+        assert!(v.notes.is_empty() && v.failures.is_empty(), "{:?}", v.notes);
+        assert_eq!(v.aligned, (1, 0));
+        assert_eq!(v.info.len(), 2);
+        assert!(v.info[1].starts_with("contact.png preview resized"), "{:?}", v.info);
+        let o = Outcome { info: v.info, aligned: v.aligned, ..Outcome::new("render x".into()) };
+        assert_eq!(summarize(&[o], 1, 0, true).0, "1 effects, 0 acts compared; 0 changed; 1 aligned-identical, 0 differ");
+        let (c, cj) = sheet(6, 6, (0.0, 0.0), 1, 1, &[(0, 2, 2, RED)]);
+        let moved = judge(&old, &run_of(0, "", &[("a.png", c.as_slice()), ("a.json", cj.as_slice())]), true);
+        assert_eq!(moved.aligned, (0, 1));
+        assert_eq!(moved.notes.len(), 3, "the differing sheet, and the previews missing from new: {:?}", moved.notes);
     }
 
     #[test]
