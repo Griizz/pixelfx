@@ -1,5 +1,5 @@
 render
-moves/*
+impacts/hit-*
 --max
 6
 --out

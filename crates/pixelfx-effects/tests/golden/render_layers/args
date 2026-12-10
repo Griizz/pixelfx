@@ -1,5 +1,5 @@
 render
-explosions/grenade
+impacts/bullet-impact
 --sheet
 --out
 out
