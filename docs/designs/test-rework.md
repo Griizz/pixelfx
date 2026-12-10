@@ -115,6 +115,60 @@ Decided by the owner (2026-12-10): option A1, a look's layers are the layers it 
 - Goldens: 235 `render__`, 72 `act__` and 72 `actsheet__` cases and the all-effect `check_all` and `sheets_all` cases are removed in their own commit, so it can be reverted alone. Reference set kept: `render__` of impacts/impact-frame (sim, geometry), moves/arrow-shot (chain) with its `act__`/`actsheet__`, transitions/iris (`screen_meta!`), projectiles/laser-bolt (geometry), scifi/force-field (draw-only, `LazyLock`), pickups/gem-spin (`thread_local`). explosions/big-explosion, small-explosion, fire-tornado and tesla-coil were dropped from the planned set for their debug cost (37, 12, 6 and 6 s). The slow CLI text cases now use cheaper effects with the same flags: `render_layers` impacts/bullet-impact (all four layers), `compare_default` `impacts/b*`, `check_some` `status ui/level-up`, `render_pattern` `impacts/hit-* --max 6`, `sheets_some` `impacts/b*`; their image baselines are new, from unchanged code.
 - Matrices: `tests/invariants.rs` and `tests/bake.rs` are removed. Their engine contracts are unit tests on tiny effects in `src/core/bake.rs`: plan size and origin, frame count and fps, `frame_at` against `step` (existing), the layers covering the flat frame's pixels and light, and bakes of one effect independent across threads (new). The canvas-edge check is dropped as effect content; stage 4's auto-adjusting canvas replaces it, which also ends the five in-range `explosions/small-explosion` edge failures.
 
+### Stage 4: auto-adjusting canvas
+
+Owner decisions (2026-12-10): one pass into a big fixed scratch around the origin; outputs crop to the union of drawn boxes over all frames and layers plus a 1 px margin; one cell size per sheet; the 8 px edge light fade goes; `meta.size` is deleted. Screen effects (12 weather, 10 transitions, `impacts/impact-frame`, all 320×180 today) keep a fixed screen size through an explicit `screen` flag instead of `is_screen`'s size test.
+
+#### Scratch
+
+- `SCRATCH = 1024` square, split frame, 16 B/px = 16 MiB per live `Bake` (`create_split_frame`: colour, light, two parked layers). Allocated zeroed; `clear_frame` clears only dirty boxes, so per-frame clear cost stays O(drawn).
+- The effect origin sits at `512 + (old_origin mod 4)` on each axis during step 1, so the painter's absolute `bayer(sx&3, sy&3)` dither lands on the same pixels as today (see step 3).
+- Drawing that reaches the scratch edge is a `pixelfx check` error ("drawing reaches the 1024 scratch edge"), replacing today's spill notes against the canvas.
+- Every O(frame) pass per frame becomes O(drawn box): `Bake::holds` (uses `drawn_box`), `layer_rgba`, `composite`, `composite_layers`, `render_frames`' RGBA and clones, `render::shifted`, the acted-body path in `act.rs:979-1090` and `mark_all` in `act.rs:838` (marks the act extent instead).
+
+#### Readers of the canvas size in non-screen effects and helpers
+
+On the scratch, a reader that used the frame size as its extent would extend to 1024 px, not to the drawing. Each one, with its bound:
+
+| Reader | Uses the size for | Bound on the scratch |
+|---|---|---|
+| `painter.rs` `index`/`write_index`, `get`, `line_ints`, `Fast.w` | bounds test and row stride per pixel write | scratch edge; cost per write unchanged. Stride is `frame.w` |
+| `painter.rs` `grid`, `in_frame` (callers `each`, `shade`, `disc`, `ring`, `arc`, `poly`, `tri`, `glow`) | clamp of shape loops | the shape's own bounding box; cost proportional to the shape, not the frame |
+| `painter.rs` `bayer` on absolute coordinates | dither phase | origin phase kept mod 4 (step 1); made origin-relative in step 3 |
+| `explosions/_lib.rs:650-653` `lobe` fast path, `sx1/sy1 = min(p.ox+p.w-1, …)` | clamp of the circle scan | lobe radius (the other `min` term); the rotated branch goes through `grid` |
+| `shadow/_lib.rs:19,25-33` `unlight` | `p.w` as stride into `frame.light` | inside `p.each`, which clamps to the shape; stride stays `frame.w` |
+| `shadow/_lib.rs:167-179` `BlackStar::unlight` | guard `sx<w && sy<h` | the n×n star mask |
+| `shadow/shadow-flames.rs:166-169` | same guard | the GY×2·GX grid |
+| `weather/_lib.rs:38-42,74-85,293-470` (`box_`, `clip`, `pass`, `rows`, `mark_all`) | whole-screen shader and row buffers from `meta.size` | screen effects: they keep a 320×180 frame from the `screen` flag; `box_` takes the screen extent, not `&Meta` |
+| `transitions/_lib.rs:58-71` `Clip`, `impact-frame.rs` | screen corner test, local consts | screen effects, unchanged |
+| `act.rs:1169-1173` `act_bounds` | `meta.size/origin` as base box | the effect's fitted union (from a bake of the act's look) plus the existing pose and target terms |
+| `act.rs:838,979-1090` | `mark_all`, two frame-sized copies and full-frame loops for `on_body` | the act extent (`act_bounds`), not the frame |
+| `render.rs` `edge_fade` | light fade over the outer 8 px | step 1: the old canvas rect; step 2: deleted |
+| `render.rs` `render_frames`/`shifted`, `scene.rs` `backdrop` | frame-sized RGBA, backdrop | the cropped union rect; the backdrop is built for the crop, ground at the origin row |
+| effects with their own extent (`cull`/`fade_edges` consts in `explosions/{barrel,big,dirt,grenade,smoke-bomb,cartoon-pow,firework-rocket,implosion,plasma-explosion,nuke}`, `projectiles/*` `left/right/top`, `scifi/{force-field,warp-in,warp-out}`, `lightning-strike`, `chest-open`, `wave-crash`, `crit-number`) | explicit local consts | unchanged; the `size:`/`origin:` meta values they read move into those local consts |
+| `small-explosion`, `bullet-tracer`, `laser-bolt`, `plasma-shot` `geometry` | option-driven size and origin | `geometry` keeps only `frames`; their option-driven edge fades use local helpers already |
+
+Particles, sims, chains and shapes have no size readers; particles die by lifetime.
+
+#### How the plan gets a size (Godot and the baker)
+
+`Plan.size` and `Plan::frame_bytes` are removed; `Plan` keeps `origin` (in scratch coordinates), `frames`, `fps`, `looping`, and a `screen: Option<[u32;2]>`. Nothing in the baker or Godot needs the final size before baking except buffer sizing:
+
+- `baker.rs` `paint` crops on the worker: `LayerPixels` carries only the drawn box (`drawn_box` tightened by `opaque_box`) with its position in scratch coordinates. No frame-sized buffer leaves the worker. `post_paint` runs on the box.
+- `in_flight_bytes` charges the cropped bytes actually painted, not `frame_bytes × frames`. `open_slots`' size-based `TooLarge` goes; `SheetLayout::pack` keeps the texture-size limit at completion.
+- `start_checked` checks frames only.
+- Godot RD: the fixed cell grid (`canvas_grid` at `create`) becomes append-only stream pages per layer; each cropped box is shelf-placed as it arrives, uploaded through a box-sized scratch texture charged its box bytes. `region` returns the stream placement until completion, then the packed page. Frames stay drawable while the bake runs.
+- Godot RS: textures are created at box size; the `plan.size > MAX_TEXTURE_SIZE` check goes.
+- `server.rs`/`draw.rs`: `origin` and `offset` stay in scratch coordinates, so the pivot math is unchanged. The strip period, `frame_w = plan.size[0]`, gets an explicit source (no shipped effect uses strips).
+- Godot keeps the tight per-frame packing for VRAM; the union cell with 1 px margin is the CLI, wasm, gallery and Studio output format.
+- Rejected: an offline bounds file (looks are combinatorial; stale after code changes) and baking all frames before upload (breaks streaming and paint-ahead).
+
+#### Steps, each reviewed with `pixelfx review` contact sheets
+
+1. **Fitted canvas, pixel-identical inside the drawn area.** Scratch, crop, plan without size, Godot stream pages, consumers (`sheets.rs`, `fxlib.rs`, `montage.rs`, `list.rs`, `index.rs`, `wasm.rs`, `gallery/app.js`, Studio runner, `check.rs`). The old canvas rect survives only as the `edge_fade` rect and the dither phase. Review must show size and offset changes only, plus the looks the old canvas clipped (e.g. `explosions/small-explosion` Front on row 0), where pixels past the old edge appear at full light next to the faded band.
+2. **Drop the 8 px edge fade.** Own commit and contact sheets.
+3. **Origin-relative dither, delete `meta.size` and the old origin.** `bayer` uses coordinates relative to the effect origin; this moves dithered pixels on effects whose origin is not ≡ 0 mod 4. Own commit and contact sheets. The JSON `pivot` comes from the fitted origin everywhere (today `sheets.rs` and `fxlib.rs` use `meta.origin`, wrong for `geometry` effects).
+
 ## Measurements
 
 | What | Before | After |
@@ -129,7 +183,7 @@ Decided by the owner (2026-12-10): option A1, a look's layers are the layers it 
 
 ## Open questions
 
-- Stage 4, auto-adjusting canvas (owner, 2026-12-10): the canvas should always fit what an effect draws instead of a fixed `meta.size`. It changes frame sizes and origins of most effects and is reviewed with `pixelfx review` contact sheets.
+- Stage 4 is designed in its own section; t3v reviews the design before implementation.
 - `lerp_pose` jumps instead of easing. A number that the target pose names but neither the start pose nor `STAND` sets takes the target's value at u = 0 (`None => out.set(k, vn)`), so `pose_at` pops for the whole first 12 fps step of the segment; the mirror case (a number only the start names) is held, then pops to its default at the next key. The keys that should ease and their rig defaults: `hx` 0, `hy` 0, `twist` 0, `sa` 0, `wl` 1, `wz` 1, `fzz` 2.4, `bzz` −2.4, `sb` π. `turn` (its unset value is computed by the rig) and `ghost` (a flag) must not ease from 0; two tests pin that (a `turn` only the target names is the target's at every u, and a `turn` only the start names is held at every u: with no rest value to ease to, today's hold is the pinned behaviour). Ignored tests: `lerp_pose_eases_a_number_only_b_names_from_the_rigs_default`, `lerp_pose_eases_a_number_only_a_names_back_to_the_rigs_default`. Measured with `render_act` at 60 fps over the whole act (`no_target`, transparent background; comparing only the pixels that differ from the same act without the actor gives the same counts as all pixels): the table fix for numbers only the target names changes 7 shipped acts (`status/stunned` 224 of 241 frames; `holy/resurrection` 32, `shadow/curse` 29, `spawn/soul-rise` 29, `moves/meteor-call` 19, `spawn/respawn-beam` 15, `spawn/disintegrate` 14); adding the mirror ease-back (numbers only the start names, tested against the target pose itself, not the `STAND`-merged one) changes 10 acts (those plus `shadow/life-steal`, `impacts/hit-flash`, `status/bleeding`; 12–68 frames, `stunned` 228); the blanket `lerp(0, v, u)` fix changes 21 acts (3–34 frames, `stunned` 224). At 30 fps the counts are about half (`stunned` 114 of 121). The owner decided (2026-12-10) to leave it for a separate fix and track it as a ticket.
 - `resolve_options` treats an array of plain numbers as a colour ramp (`is_ramp`). `iris` and `star-iris` default `"focus": [160, 100]`; a caller passing another length gets it resampled into hex strings. Harmless at the fixed length of 2. Ignored test: `resolve_options_does_not_resample_numeric_arrays`.
 - `Bake::frame_at` seeks the shared instance and leaves the step counter at 0, so a `step` after `frame_at` paints frame 0 at the sought time. The doc ("apart from `step`") does not say whether mixing them is allowed; either document it or make `frame_at` independent.
