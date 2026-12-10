@@ -148,7 +148,7 @@ the toolkit, the painter API and the quality bar. Then:
 6. **Check.** `pixelfx check <id>` catches drawing outside the canvas, one-shots that don't end empty,
    loop seams, unseeded randomness (and, with `--timing`, slow frames), and in an act: keys out of order, unknown pose fields and hands
    that teleport. Fix until it passes clean. Delete the draft files you didn't keep, then `pixelfx index` and rebuild.
-   After changing shared code (the engine or a `_lib.rs` helper), `pixelfx review [category]` lists every effect whose
+   After changing shared code (the engine or a `_lib.rs` helper), `pixelfx review [category]` lists every effect (default look and seed 7, flat, plus layered default and act sheets; not option extremes) whose
    pixels moved against `main` and writes old | new | diff sheets to `records/review/index.html`.
 
 What to look for, and the usual fix:

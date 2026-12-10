@@ -20,7 +20,7 @@ Lightning/electric effects (bolts, arcs, coils, storm) plus shared bolt geometry
 ## Invariants
 - Each effect file exposes `pub static EFFECT: Effect` with `..Effect::EMPTY`; only the hooks it sets (`draw`, `draw_back`, `create`, `act`, `actor_alpha`) are used [src/core/fx.rs:Effect]
 - Adding/renaming an effect requires regenerating `src/fx/index.rs` (`pixelfx index`) [src/fx/index.rs:REGISTRY]
-- Rendering is deterministic for a given `seed` option (`RenderOpts.seed` is written into the options); golden tests pin pixel output [src/core/render.rs:RenderOpts]
+- Rendering is deterministic for a given `seed` option (`RenderOpts.seed` is written into the options); pixel output is checked by core unit tests, a golden reference set and `pixelfx review` against a git revision [src/core/render.rs:RenderOpts]
 
 ## Side Effects
 - `_lib.rs` keeps a `thread_local!` scratch buffer reused across calls [_lib.rs:thread_local GRID]

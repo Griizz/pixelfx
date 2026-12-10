@@ -1,5 +1,5 @@
-//! Golden parity harness: replays every case captured from the original JS CLI (at commit 5294518, by
-//! tests/capture-golden.sh, removed with the JS) against the `pixelfx` binary and compares stdout, stderr,
+//! Golden harness: replays the cases in tests/golden (CLI text pinned exactly, plus a small pixel reference set)
+//! against the `pixelfx` binary and compares stdout, stderr,
 //! exit code and written files.
 //!
 //! Text must match exactly after one fixed substitution table (the JS → Rust CLI rename):
@@ -34,7 +34,7 @@ struct Outcome {
 #[test]
 fn golden() {
     let dir = Path::new(CRATE).join("tests/golden");
-    assert!(dir.is_dir(), "no goldens at {} (they were captured from the JS CLI before it was removed)", dir.display());
+    assert!(dir.is_dir(), "no goldens at {} (regenerate them with GOLDEN_BLESS=1 or restore them from git)", dir.display());
     let filter = std::env::var("GOLDEN_FILTER").unwrap_or_default();
     let mut cases: Vec<PathBuf> = fs::read_dir(&dir)
         .unwrap()

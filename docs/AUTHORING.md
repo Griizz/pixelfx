@@ -301,5 +301,5 @@ your eyes, feed your references.
 6. **Act it out** if there's a character: `pixelfx act <id>`. Consecutive frames, not samples.
 7. **Check**: `pixelfx check <id>` until it passes clean.
 8. **Review a shared change**: if you touched the engine or a helper that other effects use, `pixelfx review` renders every
-   effect with a build of `main` (or `--base <rev>`) and with your tree, and shows each changed image as old | new | diff in
+   effect (default look, seed 7, flat; plus layered default and act sheets; not option extremes) with a build of `main` (or `--base <rev>`) and with your tree, and shows each changed image as old | new | diff in
    `records/review/index.html`. `pixelfx review fire` limits it to one category.
