@@ -1,0 +1,169 @@
+mod common;
+
+use common::*;
+use pixelfx_studio::protocol::{Plane, RunnerError};
+use pixelfx_studio::supervisor::{Outcome, SupEvent, Supervisor};
+use serde_json::json;
+use std::time::Duration;
+
+const READY: Duration = Duration::from_secs(20);
+
+fn start(name: &str, timeout: Duration) -> (Supervisor, pixelfx_studio::preview::Preview) {
+    let (b, exe) = build(&fixture(name));
+    let mut sup = Supervisor::spawn(&exe, timeout).unwrap();
+    sup.wait_ready(READY).expect("ready");
+    (sup, b.preview)
+}
+
+fn done(o: Outcome) -> (pixelfx_studio::protocol::Done, Vec<pixelfx_studio::protocol::PlaneFrame>) {
+    match o {
+        Outcome::Done { done, planes } => (done, planes),
+        other => panic!("expected a finished render, got {other:?}"),
+    }
+}
+
+#[test]
+fn a_draw_only_effect_renders_all_frames_and_reports_its_meta() {
+    if !have_cargo() {
+        return;
+    }
+    let (mut sup, _) = start("fx_draw", Duration::from_secs(30));
+    let ready = sup.ready().unwrap().clone();
+    assert_eq!((ready.name.as_str(), ready.frames, ready.sim, ready.layers.clone()), ("Fixture draw", 6, false, vec!["base".to_string(), "light".to_string()]));
+    assert_eq!((ready.size, ready.fps, ready.loop_), ([32.0, 24.0], 10.0, false));
+    let (d, planes) = done(sup.render_blocking(request(1, &[], &[Plane::Composite, Plane::Base, Plane::Light])).unwrap());
+    assert_eq!((d.frames, d.superseded, d.unlisted.clone()), (6, false, None));
+    assert_eq!(planes.len(), 6 * 3);
+    assert!(planes.iter().all(|p| (p.w, p.h, p.rgba.len()) == (32, 24, 32 * 24 * 4)));
+    assert_eq!(planes.iter().filter(|p| p.plane == Plane::Base).map(|p| p.frame).collect::<Vec<_>>(), [0, 1, 2, 3, 4, 5]);
+    // the disc grows with t
+    let n: Vec<usize> = planes.iter().filter(|p| p.plane == Plane::Base).map(|p| lit(p).len()).collect();
+    assert!(n.windows(2).all(|w| w[0] < w[1]), "{n:?}");
+}
+
+#[test]
+fn a_draw_only_effect_paints_frames_in_the_order_asked() {
+    if !have_cargo() {
+        return;
+    }
+    let (mut sup, _) = start("fx_draw", Duration::from_secs(30));
+    let (_, all) = done(sup.render_blocking(request(1, &[], &[Plane::Base])).unwrap());
+    let (_, some) = done(sup.render_blocking(request(2, &[4, 0, 2, 99], &[Plane::Base])).unwrap());
+    assert_eq!(some.iter().map(|p| p.frame).collect::<Vec<_>>(), [4, 0, 2]);
+    for p in &some {
+        assert_eq!(p.rgba, all[p.frame as usize].rgba, "frame {}", p.frame);
+    }
+}
+
+#[test]
+fn a_sim_paints_frames_in_order() {
+    if !have_cargo() {
+        return;
+    }
+    let (mut sup, _) = start("fx_sim", Duration::from_secs(30));
+    assert!(sup.ready().unwrap().sim);
+    let (d, planes) = done(sup.render_blocking(request(1, &[], &[Plane::Base])).unwrap());
+    assert_eq!(d.frames, 6);
+    for p in &planes {
+        // two pixels a frame; the sim moved it in order, whatever the playhead asked for
+        assert_eq!(lit(p), [(2 * p.frame as usize, 4)], "frame {}", p.frame);
+    }
+    // a draw-first order still goes through the frames from the start; the listed ones come back, ascending
+    let (_, some) = done(sup.render_blocking(request(2, &[3, 1], &[Plane::Base])).unwrap());
+    assert_eq!(some.iter().map(|p| (p.frame, lit(p))).collect::<Vec<_>>(), [(1, vec![(2, 4)]), (3, vec![(6, 4)])]);
+}
+
+#[test]
+fn new_options_change_the_next_render_without_a_build() {
+    if !have_cargo() {
+        return;
+    }
+    let (mut sup, _) = start("fx_draw", Duration::from_secs(30));
+    let (_, before) = done(sup.render_blocking(request(1, &[0], &[Plane::Base])).unwrap());
+    // a number: a bigger disc
+    sup.opts(json!({ "radius": 9.0 })).unwrap();
+    let (_, after) = done(sup.render_blocking(request(2, &[0], &[Plane::Base])).unwrap());
+    assert!(lit(&after[0]).len() > 4 * lit(&before[0]).len(), "{} vs {}", lit(&after[0]).len(), lit(&before[0]).len());
+    // a colour: the disc's "#ff8800" to blue
+    sup.opts(json!({ "radius": 9.0, "tint": "#0000ff" })).unwrap();
+    let (_, blue) = done(sup.render_blocking(request(3, &[0], &[Plane::Base])).unwrap());
+    let px = |p: &pixelfx_studio::protocol::PlaneFrame| {
+        let i = (12 * 32 + 16) * 4;
+        [p.rgba[i], p.rgba[i + 1], p.rgba[i + 2]]
+    };
+    assert_ne!(px(&after[0]), px(&blue[0]));
+    assert!(px(&blue[0])[2] > px(&blue[0])[0]);
+    // the options are whole: leaving a key out is the file's default
+    sup.opts(json!({})).unwrap();
+    let (_, again) = done(sup.render_blocking(request(4, &[0], &[Plane::Base])).unwrap());
+    assert_eq!(again[0].rgba, before[0].rgba);
+}
+
+#[test]
+fn a_panic_is_an_error_event_and_the_runner_survives() {
+    if !have_cargo() {
+        return;
+    }
+    let (mut sup, preview) = start("fx_draw", Duration::from_secs(30));
+    sup.opts(json!({ "boom": 1 })).unwrap();
+    // t = 0 indexes v[0] of an empty Vec
+    let Outcome::Panic(RunnerError { id, message, location }) = sup.render_blocking(request(1, &[], &[Plane::Base])).unwrap() else { panic!("no panic") };
+    assert_eq!(id, Some(1));
+    assert!(message.contains("index out of bounds"), "{message}");
+    let loc = preview.map_location(&location.expect("a location")).expect("maps to the effect");
+    let src = std::fs::read_to_string(&loc.path).unwrap();
+    assert!(src.lines().nth(loc.line - 1).unwrap().contains("v[i]"), "{loc:?}");
+    assert!(sup.log().contains("index out of bounds"));
+    // the same process renders on
+    sup.opts(json!({ "boom": 0 })).unwrap();
+    let (d, planes) = done(sup.render_blocking(request(2, &[], &[Plane::Base])).unwrap());
+    assert_eq!((d.frames, planes.len()), (6, 6));
+}
+
+#[test]
+fn a_looping_effect_is_killed_at_the_deadline_and_the_next_render_works() {
+    if !have_cargo() {
+        return;
+    }
+    let (mut sup, _) = start("fx_draw", Duration::from_millis(1500));
+    sup.opts(json!({ "spin": 1 })).unwrap();
+    let t = std::time::Instant::now();
+    assert!(matches!(sup.render_blocking(request(1, &[], &[Plane::Base])).unwrap(), Outcome::TimedOut));
+    assert!(t.elapsed() < Duration::from_secs(10), "{:?}", t.elapsed());
+    assert!(!sup.is_running());
+    // the next change starts a fresh runner from the same executable; the old options are replayed, then replaced
+    sup.opts(json!({ "spin": 0 })).unwrap();
+    let (d, planes) = done(sup.render_blocking(request(2, &[], &[Plane::Base])).unwrap());
+    assert_eq!((d.frames, planes.len()), (6, 6));
+}
+
+#[test]
+fn a_newer_render_supersedes_a_running_one() {
+    if !have_cargo() {
+        return;
+    }
+    let (mut sup, _) = start("fx_draw", Duration::from_secs(60));
+    sup.opts(json!({ "sleep": 150 })).unwrap();
+    sup.render(request(1, &[], &[Plane::Base])).unwrap();
+    // wait for the first frame of render 1, then send render 2 for one frame
+    loop {
+        match sup.poll(Duration::from_secs(20)) {
+            Some(SupEvent::Plane(p)) if p.id == 1 => break,
+            Some(_) => {}
+            None => panic!("no frame"),
+        }
+    }
+    sup.render(request(2, &[0], &[Plane::Base])).unwrap();
+    let (mut frames1, mut done1, mut done2) = (1, None, None);
+    while done2.is_none() {
+        match sup.poll(Duration::from_secs(20)).expect("event") {
+            SupEvent::Plane(p) if p.id == 1 => frames1 += 1,
+            SupEvent::Done(d) if d.id == 1 => done1 = Some(d),
+            SupEvent::Done(d) if d.id == 2 => done2 = Some(d),
+            _ => {}
+        }
+    }
+    let d1 = done1.expect("render 1 ended before render 2");
+    assert!(d1.superseded && frames1 < 6, "{d1:?} {frames1}");
+    assert!(!done2.unwrap().superseded);
+}

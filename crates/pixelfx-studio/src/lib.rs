@@ -1,0 +1,29 @@
+//! pixelfx Studio: the headless core (effect model, controls, preview runner, omp RPC client).
+
+pub mod rpc;
+pub mod catalog;
+pub mod edit;
+pub mod editor;
+pub mod controls;
+pub mod history;
+pub mod jsonspan;
+pub mod knobs;
+pub mod layout_file;
+pub mod model;
+pub mod playback;
+pub mod preview;
+pub mod protocol;
+pub mod rewrite;
+pub mod scan;
+pub mod script;
+pub mod session;
+pub mod state;
+pub mod supervisor;
+#[cfg(test)]
+mod testutil;
+pub mod textdiff;
+pub mod view;
+pub mod watch;
+
+#[cfg(feature = "gui")]
+pub mod ui;

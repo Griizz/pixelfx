@@ -1,0 +1,113 @@
+//! `PIXELFX_STUDIO_SCRIPT=<file>`: a list of what a person would do in the editor panels, run by the app itself through
+//! the same calls the widgets make. It exists to exercise a live window without OS-level input (which would land in
+//! whatever window has the focus). One command per line; blank lines and `#` lines are skipped.
+
+use serde_json::Value;
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum Cmd {
+    /// Open the effect by id and wait for its build.
+    Open(String),
+    /// Set an option for the preview (`option n 20`, `option tint "#ff0000"`).
+    Option(String, Value),
+    /// Move a control to a value, as its widget does (`control density 0.5`): fitted to what the control takes.
+    Control(String, Value),
+    /// Swap a palette control's ramp for a named one (`palette palette fire`; `default` is the file's own).
+    Palette(String, String),
+    /// Write every pending change into the file: Ctrl+S, the Save button.
+    Save,
+    /// Drop every pending change: the Discard button.
+    Discard,
+    /// "Reset" of a control (or option).
+    Reset(String),
+    /// "Reset all".
+    ResetAll,
+    /// Set a `Meta` number (`meta duration 1.5`).
+    Meta(String, f64),
+    /// Revert a history entry by number.
+    Revert(u32),
+    /// Revert the newest history entry.
+    RevertLast,
+    /// Replace the source buffer with the text of a file (pending until `save`).
+    Source(String),
+    /// Wait this many milliseconds.
+    Sleep(u64),
+    /// Print the editor's state to stderr.
+    Status,
+    Quit,
+}
+
+/// One line; `Ok(None)` for a blank or comment line.
+pub fn parse(line: &str) -> Result<Option<Cmd>, String> {
+    let line = line.trim();
+    if line.is_empty() || line.starts_with('#') {
+        return Ok(None);
+    }
+    let (word, rest) = line.split_once(char::is_whitespace).map_or((line, ""), |(w, r)| (w, r.trim()));
+    let num = |s: &str| s.trim().parse::<f64>().map_err(|_| format!("`{s}` is not a number in `{line}`"));
+    let two = || rest.split_once(char::is_whitespace).map(|(a, b)| (a.trim(), b.trim())).ok_or_else(|| format!("`{word}` needs two arguments: `{line}`"));
+    let cmd = match word {
+        "open" => Cmd::Open(rest.to_string()),
+        "control" => {
+            let (k, v) = two()?;
+            Cmd::Control(k.to_string(), serde_json::from_str(v).map_err(|e| format!("`{v}` is not JSON ({e}) in `{line}`"))?)
+        }
+        "palette" => {
+            let (k, n) = two()?;
+            Cmd::Palette(k.to_string(), n.to_string())
+        }
+        "reset" => Cmd::Reset(rest.to_string()),
+        "reset-all" => Cmd::ResetAll,
+        "option" => {
+            let (k, v) = two()?;
+            Cmd::Option(k.to_string(), serde_json::from_str(v).map_err(|e| format!("`{v}` is not JSON ({e}) in `{line}`"))?)
+        }
+        "save" => Cmd::Save,
+        "discard" => Cmd::Discard,
+        "meta" => {
+            let (k, v) = two()?;
+            Cmd::Meta(k.to_string(), num(v)?)
+        }
+        "revert" if rest == "last" => Cmd::RevertLast,
+        "revert" => Cmd::Revert(rest.parse().map_err(|_| format!("`{rest}` is not an entry number in `{line}`"))?),
+        "source" => Cmd::Source(rest.to_string()),
+        "sleep" => Cmd::Sleep(rest.parse().map_err(|_| format!("`{rest}` is not milliseconds in `{line}`"))?),
+        "status" => Cmd::Status,
+        "quit" => Cmd::Quit,
+        other => return Err(format!("unknown command `{other}`")),
+    };
+    Ok(Some(cmd))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn every_command_parses() {
+        let p = |l: &str| parse(l).unwrap().unwrap();
+        assert_eq!(p("open fire/torch"), Cmd::Open("fire/torch".into()));
+        assert_eq!(p("control density 0.45"), Cmd::Control("density".into(), json!(0.45)));
+        assert_eq!(p("  control  tint   \"#ff0000\" "), Cmd::Control("tint".into(), json!("#ff0000")));
+        assert_eq!(p("palette ramp fire"), Cmd::Palette("ramp".into(), "fire".into()));
+        assert_eq!((p("save"), p("discard"), p("reset-all"), p("reset n")), (Cmd::Save, Cmd::Discard, Cmd::ResetAll, Cmd::Reset("n".into())));
+        assert_eq!(p("option tint \"#ff0000\""), Cmd::Option("tint".into(), json!("#ff0000")));
+        assert_eq!(p("option n 20"), Cmd::Option("n".into(), json!(20)));
+        assert_eq!(p("meta duration 1.5"), Cmd::Meta("duration".into(), 1.5));
+        assert_eq!((p("revert 2"), p("revert last")), (Cmd::Revert(2), Cmd::RevertLast));
+        assert_eq!(p("sleep 250"), Cmd::Sleep(250));
+        assert_eq!((p("status"), p("quit")), (Cmd::Status, Cmd::Quit));
+        assert!(parse("defaults").unwrap_err().contains("unknown command") && parse("default n").unwrap_err().contains("unknown command"), "the auto-write defaults are gone: `save` writes");
+    }
+
+    #[test]
+    fn blank_lines_and_comments_are_skipped_and_mistakes_are_named() {
+        assert_eq!(parse("  "), Ok(None));
+        assert_eq!(parse("# note"), Ok(None));
+        assert!(parse("control n").unwrap_err().contains("two arguments"));
+        assert!(parse("control n {").unwrap_err().contains("not JSON"));
+        assert!(parse("option a {").unwrap_err().contains("not JSON"));
+        assert!(parse("jump").unwrap_err().contains("unknown command"));
+    }
+}

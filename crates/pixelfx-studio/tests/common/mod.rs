@@ -1,0 +1,133 @@
+//! Helpers shared by the integration tests.
+#![allow(dead_code)]
+
+use pixelfx::core::fx::{composite_layers, Bg};
+use pixelfx::core::painter::Layer;
+use pixelfx::core::render::{canvas, RenderOpts};
+use pixelfx::core::scene::backdrop;
+use pixelfx::core::Bake;
+use pixelfx_studio::preview::{build_preview, PreviewBuild};
+use pixelfx_studio::protocol::{Plane, PlaneFrame, RenderRequest};
+use pixelfx_studio::scan::EffectEntry;
+use pixelfx_studio::supervisor::{Outcome, Supervisor};
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+
+pub fn repo() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../..").canonicalize().unwrap()
+}
+
+/// False (with a message on stderr) when there is no `cargo` to build preview crates with.
+pub fn have_cargo() -> bool {
+    let ok = std::process::Command::new(std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into())).arg("--version").output().is_ok_and(|o| o.status.success());
+    if !ok {
+        eprintln!("SKIPPED: `cargo` is not available, so no preview crate can be built");
+    }
+    ok
+}
+
+/// A fixture effect under `tests/fixtures/<name>.rs`, as the id `fixtures/<name>` with dashes.
+pub fn fixture(name: &str) -> EffectEntry {
+    EffectEntry { id: format!("fixtures/{}", name.replace('_', "-")), path: Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures").join(format!("{name}.rs")), lib_path: None }
+}
+
+/// Build the preview of `entry`; panics with the diagnostics when it does not build.
+pub fn build(entry: &EffectEntry) -> (PreviewBuild, PathBuf) {
+    let b = build_preview(&repo(), entry).unwrap();
+    assert!(b.result.success, "{} did not build:\n{}", entry.id, b.result.diagnostics.iter().map(|d| d.rendered.as_str()).collect::<String>());
+    let exe = b.result.executable.clone().expect("a bin artifact");
+    (b, exe)
+}
+
+pub fn request(id: u32, order: &[usize], planes: &[Plane]) -> RenderRequest {
+    RenderRequest { id, fps: None, seed: None, bg: "none".into(), order: order.to_vec(), planes: planes.to_vec() }
+}
+
+/// The alpha-visible pixels of a plane as (x, y).
+pub fn lit(p: &PlaneFrame) -> Vec<(usize, usize)> {
+    (0..(p.w * p.h) as usize).filter(|&i| p.rgba[i * 4 + 3] != 0).map(|i| (i % p.w as usize, i / p.w as usize)).collect()
+}
+
+fn composite(bake: &Bake, bg: &[u32]) -> Vec<u8> {
+    let (w, h) = bake.size();
+    let mut out = vec![0u8; w * h * 4];
+    composite_layers(bake.frame(), &mut out, Bg::Buf(bg), bake.layers());
+    out
+}
+
+pub fn plane_of(l: Layer) -> Plane {
+    match l {
+        Layer::Back => Plane::Back,
+        Layer::Base => Plane::Base,
+        Layer::Front => Plane::Front,
+        Layer::Light => Plane::Light,
+    }
+}
+
+/// What the registry's `Bake` yields for an effect.
+pub struct Reference {
+    /// Per frame the composite over the dark backdrop and each listed layer.
+    pub frames: Vec<BTreeMap<Plane, Vec<u8>>>,
+    pub frame_count: usize,
+    pub unlisted: Option<Layer>,
+    pub size: (usize, usize),
+}
+
+pub fn registry(id: &str, seed: Option<f64>) -> Reference {
+    let effect = pixelfx_effects::fx::get(id).unwrap();
+    let opts = RenderOpts { seed, ..RenderOpts::default() };
+    let mut bake = Bake::new(effect, &opts);
+    let (w, h) = bake.size();
+    let bg = backdrop("dark", w, h, canvas(effect, &opts, bake.fps()).origin[1]);
+    let mut frames = Vec::new();
+    while bake.step() {
+        let mut planes = BTreeMap::new();
+        planes.insert(Plane::Composite, composite(&bake, &bg));
+        for (l, px) in bake.rgba() {
+            planes.insert(plane_of(l), px);
+        }
+        frames.push(planes);
+    }
+    Reference { frames, frame_count: bake.frames(), unlisted: bake.unlisted(), size: (w, h) }
+}
+
+fn first_diff(a: &[u8], b: &[u8]) -> Option<usize> {
+    a.iter().zip(b).position(|(x, y)| x != y).or((a.len() != b.len()).then_some(a.len().min(b.len())))
+}
+
+/// Render `id` through the runner and compare every plane of every frame with the registry's, byte for byte.
+pub fn compare_with_registry(id: &str, sup: &mut Supervisor, render_id: u32, seed: Option<f64>) -> Result<(), String> {
+    let Reference { frames: want, frame_count: frames, unlisted, size: (w, h) } = registry(id, seed);
+    let mut req = request(render_id, &[], &Plane::ALL);
+    req.bg = "dark".into();
+    req.seed = seed;
+    let (done, planes) = match sup.render_blocking(req).map_err(|e| e.to_string())? {
+        Outcome::Done { done, planes } => (done, planes),
+        Outcome::Panic(e) => return Err(format!("the runner panicked: {} at {:?}", e.message, e.location)),
+        Outcome::TimedOut => return Err("the render timed out".into()),
+        Outcome::Crashed(s) => return Err(format!("the runner exited: {s}")),
+    };
+    if (done.frames, done.unlisted.as_deref()) != (frames, unlisted.map(|l| l.name())) {
+        return Err(format!("frames/unlisted differ: runner {} {:?}, registry {frames} {:?}", done.frames, done.unlisted, unlisted));
+    }
+    let mut got: BTreeMap<(u32, Plane), PlaneFrame> = BTreeMap::new();
+    for p in planes {
+        if (p.w as usize, p.h as usize) != (w, h) {
+            return Err(format!("plane size {}x{}, registry {w}x{h}", p.w, p.h));
+        }
+        got.insert((p.frame, p.plane), p);
+    }
+    let expected: usize = want.iter().map(BTreeMap::len).sum();
+    if got.len() != expected {
+        return Err(format!("{} planes, registry {expected}", got.len()));
+    }
+    for (i, planes) in want.iter().enumerate() {
+        for (plane, px) in planes {
+            let g = got.get(&(i as u32, *plane)).ok_or_else(|| format!("frame {i} {} missing", plane.name()))?;
+            if let Some(at) = first_diff(&g.rgba, px) {
+                return Err(format!("frame {i} plane {}: first difference at byte {at} (pixel {}, {})", plane.name(), (at / 4) % w, (at / 4) / w));
+            }
+        }
+    }
+    Ok(())
+}
