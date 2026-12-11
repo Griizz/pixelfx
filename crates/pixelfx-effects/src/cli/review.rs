@@ -281,8 +281,10 @@ pub enum What {
     /// aligned by pivot: every pixel inside the old frame rect is equal; `outside` non-transparent new pixels lie
     /// beyond it; `margins` are the new frame's left, top, right, bottom extents around the old rect
     Inside { outside: usize, old: (usize, usize), new: (usize, usize), margins: [i64; 4] },
-    /// aligned by pivot: this many pixels inside the old frame rect differ, the first in this frame
-    InsidePixels { px: usize, frame: usize },
+    /// aligned by pivot: this many pixels inside the old frame rect differ, the first in this frame; `delta` is the
+    /// largest difference in any channel (alpha included), `bbox` the left, top, right, bottom of the differing
+    /// pixels in old-frame coordinates, over all frames
+    InsidePixels { px: usize, frame: usize, delta: u8, bbox: [usize; 4] },
     /// the sheets hold different numbers of frames
     Frames { old: usize, new: usize },
     /// the sheets cannot be laid on one another (fractional pivot shift, or an image not matching its JSON)
@@ -309,7 +311,9 @@ impl Change {
             What::Inside { outside, old, new, margins: [l, t, r, b] } => {
                 format!("{f} identical inside old rect (frame {}x{} -> {}x{}, margins l{l} t{t} r{r} b{b}; {outside} new px outside)", old.0, old.1, new.0, new.1)
             }
-            What::InsidePixels { px, frame } => format!("{f} pixels differ inside old rect ({px} px, first in frame {frame})"),
+            What::InsidePixels { px, frame, delta, bbox: [l, t, r, b] } => {
+                format!("{f} pixels differ inside old rect ({px} px, first in frame {frame}, max channel delta {delta}, x{l}..{r} y{t}..{b})")
+            }
             What::Frames { old, new } => format!("{f} frame count {old} -> {new}"),
             What::Unaligned(why) => format!("{f} cannot be aligned: {why}"),
             What::Preview { resized } => format!("{f} preview {}", if *resized { "resized" } else { "changed" }),
@@ -415,6 +419,7 @@ fn align(old: &Image, og: &Grid, new: &Image, ng: &Grid) -> What {
     }
     let (dx, dy) = (fx as i64, fy as i64);
     let (mut diff, mut first, mut outside) = (0, None, 0);
+    let (mut delta, mut bbox) = (0u8, [usize::MAX, usize::MAX, 0, 0]);
     for i in 0..og.n {
         let (ox, oy) = ((i % og.cols) * og.w, (i / og.cols) * og.h);
         let (nx, ny) = ((i % ng.cols) * ng.w, (i / ng.cols) * ng.h);
@@ -423,9 +428,12 @@ fn align(old: &Image, og: &Grid, new: &Image, ng: &Grid) -> What {
                 let (tx, ty) = (x as i64 + dx, y as i64 + dy);
                 let inside = tx >= 0 && ty >= 0 && (tx as usize) < ng.w && (ty as usize) < ng.h;
                 let there = if inside { px_at(new, nx + tx as usize, ny + ty as usize) } else { [0; 4] };
-                if px_at(old, ox + x, oy + y) != there {
+                let was = px_at(old, ox + x, oy + y);
+                if was != there {
                     diff += 1;
                     first.get_or_insert(i);
+                    delta = delta.max(was.iter().zip(there).map(|(a, b)| a.abs_diff(b)).max().unwrap_or(0));
+                    bbox = [bbox[0].min(x), bbox[1].min(y), bbox[2].max(x), bbox[3].max(y)];
                 }
             }
         }
@@ -440,7 +448,7 @@ fn align(old: &Image, og: &Grid, new: &Image, ng: &Grid) -> What {
         }
     }
     match first {
-        Some(frame) => What::InsidePixels { px: diff, frame },
+        Some(frame) => What::InsidePixels { px: diff, frame, delta, bbox },
         None => What::Inside {
             outside,
             old: (og.w, og.h),
@@ -529,6 +537,9 @@ const MAX_K: usize = 8;
 const HIGHLIGHT: [u8; 3] = [255, 0, 255];
 /// where a changed pixel is under 3 screen pixels, the ring around it is marked too, so it can be found
 const HALO: [u8; 3] = [120, 0, 120];
+/// aligned sheets: a new pixel outside the old frame rect that differs, and the old rect's outline
+const OUTSIDE: [u8; 3] = [0, 220, 255];
+const OUTLINE: [u8; 3] = [110, 100, 0];
 
 pub struct Layout {
     /// upscale factor
@@ -581,25 +592,93 @@ fn panel(l: &Layout, pixel: impl Fn(usize, usize) -> Option<[u8; 3]>, shade: imp
     out
 }
 
+/// Where the old frame lies in each frame of an aligned (new-sized) sheet: the frames are `w` x `h` cells of `cols`
+/// columns, the old frame `ow` x `oh` at offset (`dx`, `dy`) in each.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct OldRect {
+    w: usize,
+    h: usize,
+    dx: i64,
+    dy: i64,
+    ow: usize,
+    oh: usize,
+}
+
+impl OldRect {
+    /// The old frame rect's own coordinates of the sheet pixel (x, y), if it lies inside the rect.
+    fn local(&self, x: usize, y: usize) -> Option<(usize, usize)> {
+        let (lx, ly) = ((x % self.w) as i64 - self.dx, (y % self.h) as i64 - self.dy);
+        (lx >= 0 && ly >= 0 && (lx as usize) < self.ow && (ly as usize) < self.oh).then_some((lx as usize, ly as usize))
+    }
+    fn inside(&self, x: usize, y: usize) -> bool {
+        self.local(x, y).is_some()
+    }
+    fn on_outline(&self, x: usize, y: usize) -> bool {
+        self.local(x, y).is_some_and(|(lx, ly)| lx == 0 || ly == 0 || lx + 1 == self.ow || ly + 1 == self.oh)
+    }
+}
+
+/// The old sheet laid on the new one's grid: every old frame at the new pivot minus the old pivot inside a
+/// new-sized frame cell (what falls outside the new frame is cut), with where the old rect lies. None when the grids
+/// cannot be laid on each other (see `align`).
+fn lay_old_on_new(old: &Image, og: &Grid, new: &Image, ng: &Grid) -> Option<(Image, OldRect)> {
+    let (fx, fy) = (ng.pivot.0 - og.pivot.0, ng.pivot.1 - og.pivot.1);
+    if og.n != ng.n || !fits(old, og) || !fits(new, ng) || fx.fract() != 0.0 || fy.fract() != 0.0 {
+        return None;
+    }
+    let (dx, dy) = (fx as i64, fy as i64);
+    let mut rgba = vec![0u8; new.w * new.h * 4];
+    for i in 0..og.n {
+        let (ox, oy) = ((i % og.cols) * og.w, (i / og.cols) * og.h);
+        let (nx, ny) = ((i % ng.cols) * ng.w, (i / ng.cols) * ng.h);
+        for y in 0..og.h {
+            for x in 0..og.w {
+                let (tx, ty) = (x as i64 + dx, y as i64 + dy);
+                if tx >= 0 && ty >= 0 && (tx as usize) < ng.w && (ty as usize) < ng.h {
+                    let d = ((ny + ty as usize) * new.w + nx + tx as usize) * 4;
+                    rgba[d..d + 4].copy_from_slice(&px_at(old, ox + x, oy + y));
+                }
+            }
+        }
+    }
+    Some((Image { w: new.w, h: new.h, rgba }, OldRect { w: ng.w, h: ng.h, dx, dy, ow: og.w, oh: og.h }))
+}
+
 /// The old | new | diff sheet of two versions of one image (either may be missing): panels padded to the larger
 /// size on a checker, the diff a dimmed copy with every changed pixel in magenta.
 pub fn contact_sheet(old: Option<&Image>, new: Option<&Image>, old_title: &str, new_title: &str) -> (Canvas, Layout) {
+    contact_sheet_in(old, new, old_title, new_title, None)
+}
+
+/// `contact_sheet`; with `rect` the images are one grid (old laid on new by pivot, see `lay_old_on_new`): a changed
+/// pixel inside the old rect is magenta, one outside it cyan, and the rect is outlined in the diff panel.
+pub fn contact_sheet_in(old: Option<&Image>, new: Option<&Image>, old_title: &str, new_title: &str, rect: Option<&OldRect>) -> (Canvas, Layout) {
     let size = |i: Option<&Image>| i.map_or((0, 0), |i| (i.w, i.h));
     let l = layout(size(old), size(new));
     let mut c = Canvas::new(l.width, l.height, [12, 11, 16, 255]);
-    let n = changed_pixels(old, new);
-    let titles = [old_title.to_string(), new_title.to_string(), format!("diff {n} px")];
-    let side = |img: Option<&Image>| panel(&l, |_, _| None, |x, y| at(img, x, y));
     let changed = |x: usize, y: usize| at(old, x, y) != at(new, x, y);
+    let n = changed_pixels(old, new);
+    let diff_title = match rect {
+        Some(r) => {
+            let outside = (0..l.ph).flat_map(|y| (0..l.pw).map(move |x| (x, y))).filter(|&(x, y)| changed(x, y) && !r.inside(x, y)).count();
+            format!("diff {} px in old rect, {outside} outside", n - outside)
+        }
+        None => format!("diff {n} px"),
+    };
+    let titles = [old_title.to_string(), new_title.to_string(), diff_title];
+    let side = |img: Option<&Image>| panel(&l, |_, _| None, |x, y| at(img, x, y));
     let ring = usize::from(l.k < 3);
     let diff = panel(
         &l,
         |x, y| {
             if changed(x, y) {
-                return Some(HIGHLIGHT);
+                return Some(if rect.is_some_and(|r| !r.inside(x, y)) { OUTSIDE } else { HIGHLIGHT });
             }
             let near = (y.saturating_sub(ring)..=y + ring).any(|yy| (x.saturating_sub(ring)..=x + ring).any(|xx| changed(xx, yy)));
-            near.then_some(HALO).filter(|_| ring > 0)
+            if near && ring > 0 {
+                return Some(HALO);
+            }
+            rect.filter(|r| l.k >= 2 && r.on_outline(x, y)).map(|_| OUTLINE)
         },
         |x, y| {
             let p = at(new.or(old), x, y);
@@ -760,7 +839,16 @@ fn review_case(s: &Sides, case: &Case) -> Result<(Outcome, [Option<bool>; 2]), S
         let (a, b) = (old.files.get(&ch.file).and_then(|f| Image::decode(f)), new.files.get(&ch.file).and_then(|f| Image::decode(f)));
         let stem = ch.file.trim_end_matches(".png").replace('/', "__");
         let file = format!("{slug}--{stem}.png");
-        let (sheet, _) = contact_sheet(a.as_ref(), b.as_ref(), &format!("old {}", &s.old_sha[..10]), "new");
+        let title = format!("old {}", &s.old_sha[..10]);
+        // sheets of different sizes or pivots are compared frame on frame, the old laid on the new by pivot
+        let laid = match (&a, &b, grid_for(&old.files, &ch.file), grid_for(&new.files, &ch.file)) {
+            (Some(a), Some(b), Some(ga), Some(gb)) if (ga.w, ga.h) != (gb.w, gb.h) || ga.pivot != gb.pivot => lay_old_on_new(a, &ga, b, &gb),
+            _ => None,
+        };
+        let (sheet, _) = match (&laid, &b) {
+            (Some((a, rect)), Some(b)) => contact_sheet_in(Some(a), Some(b), &title, "new", Some(rect)),
+            _ => contact_sheet(a.as_ref(), b.as_ref(), &title, "new"),
+        };
         fs::create_dir_all(s.sheets).and_then(|_| fs::write(s.sheets.join(&file), sheet.png())).map_err(|e| format!("{file}: {e}"))?;
         out.sheets.push(Sheet { file, caption: format!("{}: {}", out.label, ch.describe()) });
     }
@@ -1268,14 +1356,14 @@ mod tests {
     fn one_changed_pixel_inside_the_old_rect_differs_and_names_its_frame() {
         let old = sheet(4, 4, (2.0, 2.0), 3, 3, &[(0, 1, 1, RED), (2, 0, 0, RED)]);
         let new = sheet(6, 6, (3.0, 3.0), 3, 3, &[(0, 2, 2, RED), (2, 1, 1, GREEN)]);
-        assert_eq!(aligned(old, new), What::InsidePixels { px: 1, frame: 2 });
+        assert_eq!(aligned(old, new), What::InsidePixels { px: 1, frame: 2, delta: 255, bbox: [0, 0, 0, 0] });
     }
 
     #[test]
     fn a_pixel_the_new_canvas_cut_off_counts_as_lost() {
         let old = sheet(4, 4, (0.0, 0.0), 1, 1, &[(0, 3, 3, RED)]);
         let new = sheet(3, 3, (0.0, 0.0), 1, 1, &[]);
-        assert_eq!(aligned(old, new), What::InsidePixels { px: 1, frame: 0 });
+        assert_eq!(aligned(old, new), What::InsidePixels { px: 1, frame: 0, delta: 255, bbox: [3, 3, 3, 3] });
     }
 
     #[test]
@@ -1290,10 +1378,81 @@ mod tests {
         // the canvas grew by 2 on each side but the pivot says 1: the content no longer sits where the pivot puts it
         let old = sheet(4, 4, (2.0, 2.0), 1, 1, &[(0, 1, 1, RED)]);
         let new = sheet(8, 8, (3.0, 3.0), 1, 1, &[(0, 3, 3, RED)]);
-        assert_eq!(aligned(old, new), What::InsidePixels { px: 2, frame: 0 }, "the old pixel is missing and a transparent one is not");
+        assert_eq!(aligned(old, new), What::InsidePixels { px: 2, frame: 0, delta: 255, bbox: [1, 1, 2, 2] }, "the old pixel is missing and a transparent one is not");
         let frac = sheet(8, 8, (2.5, 2.0), 1, 1, &[(0, 3, 3, RED)]);
         let old = sheet(4, 4, (2.0, 2.0), 1, 1, &[(0, 1, 1, RED)]);
         assert!(matches!(aligned(old, frac), What::Unaligned(_)), "a fractional shift cannot be laid pixel on pixel");
+    }
+
+    #[test]
+    fn a_faint_pixel_a_bigger_frame_keeps_at_the_old_edge_is_a_difference_that_says_how_faint() {
+        // An act whose body carries the effect's light down by its crouch moves what lay above the old frame into it:
+        // the grown frame has those pixels (alpha 1), the old frame could not. Aligned right, and still different.
+        let old = sheet(4, 4, (2.0, 2.0), 2, 2, &[(0, 1, 1, RED)]);
+        let new = sheet(8, 8, (4.0, 4.0), 2, 2, &[(0, 3, 3, RED), (1, 3, 2, [0, 0, 1, 1])]);
+        let what = aligned(old, new);
+        assert_eq!(what, What::InsidePixels { px: 1, frame: 1, delta: 1, bbox: [1, 0, 1, 0] });
+        let ch = Change { file: "a.png".into(), what };
+        assert_eq!(ch.describe(), "a.png pixels differ inside old rect (1 px, first in frame 1, max channel delta 1, x1..1 y0..0)");
+    }
+
+    #[test]
+    fn the_contact_sheet_of_a_grown_canvas_lays_old_on_new_by_pivot_and_colours_inside_and_outside_apart() {
+        let old = sheet(4, 4, (2.0, 2.0), 2, 2, &[(0, 1, 1, RED), (1, 2, 2, RED)]);
+        // frame 0: the same core at +2,+2 and a new pixel outside the old rect; frame 1: the core pixel changed
+        let new = sheet(8, 8, (4.0, 4.0), 2, 2, &[(0, 3, 3, RED), (0, 0, 0, GREEN), (1, 4, 4, GREEN)]);
+        let (a, b) = (Image::decode(&old.0).unwrap(), Image::decode(&new.0).unwrap());
+        let (ga, gb) = (grid_of(&old.1).unwrap(), grid_of(&new.1).unwrap());
+        let (laid, rect) = lay_old_on_new(&a, &ga, &b, &gb).expect("integer pivot shift, same frame count");
+        assert_eq!((laid.w, laid.h), (b.w, b.h), "the old sheet is on the new one's grid");
+        assert_eq!(px_at(&laid, 3, 3), RED, "old (1,1) of frame 0 lands at new (3,3)");
+        assert_eq!(px_at(&laid, 8 + 4, 4), RED, "old (2,2) of frame 1 lands at new (4,4) of its cell");
+        assert_eq!(px_at(&laid, 1, 1), [0; 4]);
+
+        let (composed, l) = contact_sheet_in(Some(&laid), Some(&b), "old", "new", Some(&rect));
+        let px = |panel: usize, x: usize, y: usize| {
+            let (sx, sy) = (l.xs[panel] + x * l.k, l.y + y * l.k);
+            let i = (sy * composed.w + sx) * 4;
+            composed.data[i..i + 3].to_vec()
+        };
+        assert_eq!(px(0, 3, 3), vec![255, 0, 0], "the old panel shows the old pixel where the new one has it");
+        assert_eq!(px(2, 0, 0), OUTSIDE.to_vec(), "a new pixel outside the old rect");
+        assert_eq!(px(2, 12, 4), HIGHLIGHT.to_vec(), "a changed pixel inside it");
+        assert_ne!(px(2, 3, 3), HIGHLIGHT.to_vec(), "the unchanged core is not marked");
+        assert_ne!(px(2, 3, 3), OUTSIDE.to_vec());
+        assert_eq!(px(2, 2, 2), OUTLINE.to_vec(), "the old rect's corner is outlined");
+        assert_eq!(px(2, 8 + 2, 2), OUTLINE.to_vec(), "in every frame");
+        assert_ne!(px(2, 1, 1), OUTLINE.to_vec(), "and nothing outside it");
+
+        // grids that cannot be laid on each other give no composition
+        let frac = sheet(8, 8, (4.5, 4.0), 2, 2, &[]);
+        assert!(lay_old_on_new(&a, &ga, &b, &grid_of(&frac.1).unwrap()).is_none());
+    }
+
+    #[test]
+    fn a_pivot_shifted_but_identical_sheet_lights_nothing_inside_the_old_rect() {
+        // Owner's oracle: when the diff lights more than the sprite has, the frames are not aligned. Old: 3 frames of
+        // 4x4 in 2 columns; new: the same 3 frames on 8x8 cells in 3 columns, pivot moved by (2,2) and the sprite
+        // with it, plus one new pixel outside the old rect. Each side is cut by its own frameSize and columns.
+        let core = [(0, 1, 1, RED), (1, 2, 0, GREEN), (1, 3, 3, RED), (2, 0, 2, GREEN)];
+        let old = sheet(4, 4, (2.0, 2.0), 3, 2, &core);
+        let moved: Vec<_> = core.iter().map(|&(f, x, y, c)| (f, x + 2, y + 2, c)).chain([(2, 7, 7, RED)]).collect();
+        let new = sheet(8, 8, (4.0, 4.0), 3, 3, &moved);
+        let (a, b) = (Image::decode(&old.0).unwrap(), Image::decode(&new.0).unwrap());
+        let (laid, rect) = lay_old_on_new(&a, &grid_of(&old.1).unwrap(), &b, &grid_of(&new.1).unwrap()).unwrap();
+        let (composed, l) = contact_sheet_in(Some(&laid), Some(&b), "old", "new", Some(&rect));
+        let diff_panel = |colour: [u8; 3]| {
+            (0..l.ph * l.k)
+                .flat_map(|y| (0..l.pw * l.k).map(move |x| (x, y)))
+                .filter(|&(x, y)| composed.data[((l.y + y) * composed.w + l.xs[2] + x) * 4..][..3] == colour)
+                .count()
+        };
+        assert_eq!(diff_panel(HIGHLIGHT), 0, "nothing inside the old rect is lit");
+        assert_eq!(diff_panel(OUTSIDE), l.k * l.k, "only the one new pixel outside it, at the panel's scale");
+        // the same sprites laid on without the pivot shift would light the diff
+        let unshifted = sheet(8, 8, (4.0, 4.0), 3, 3, &core);
+        let c = Image::decode(&unshifted.0).unwrap();
+        assert!(changed_pixels(Some(&laid), Some(&c)) > 0);
     }
 
     #[test]
