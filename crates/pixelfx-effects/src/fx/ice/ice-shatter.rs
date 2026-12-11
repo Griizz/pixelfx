@@ -1,7 +1,9 @@
 // The crack-and-burst recipe (cracks walking out from the point of impact, a white frame, the ice flung apart
 // as shards with ice dust and glints) is adapted from Sprite Fusion's open-source ice
 // (https://www.spritefusion.com/pixel-art-vfx/ice), MIT License, Copyright (c) 2026 Hugo Duprez.
-use super::lib_::{centroid, draw_fractures, end_by, fractures, in_poly, split_poly, DrawFracOpts, FracOpts, Pane, PaneEv, Panes};
+use super::lib_::{centroid, centroid_reach, draw_fractures, end_by, fractures, in_poly, pane_centres, plus, sparkle_r, split_poly, DrawFracOpts, FracOpts, Pane, PaneEv, Panes};
+use pixelfx::core::bounds::{bits, dust, flake, reach, shard, spark, twinkle, Fly};
+use pixelfx::core::fx::Geometry;
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -12,7 +14,7 @@ pub static EFFECT: Effect = Effect {
         name: "Ice shatter",
         desc: "A block of ice takes a hit from the left: it jolts, cracks race over its faces, it flashes white and bursts into chunks that tumble, bounce and skid off in a roll of ice dust.",
         tags: &["ice", "shatter", "break", "destroy", "impact", "directional", "one-shot"],
-        geometry: fixed!(size: [224.0, 112.0], origin: [68.0, 90.0]),
+        geometry,
         duration: D,
         loop_: false,
         fps: 30.0,
@@ -54,22 +56,193 @@ fn inside(x: f64, y: f64) -> bool {
     in_poly(&SIL, x, y)
 }
 
+// the block's outline (a pixel outside the faces) and how far a jolt shoves it
+const OUTLINE: [[f64; 2]; 6] = [[-17.0, 1.0], [-17.0, -28.5], [-8.3, -35.2], [21.0, -35.2], [21.0, -5.6], [12.5, 1.0]];
+const JOLT: f64 = 2.0;
+// the splinters a piece sheds: start spread, share of the piece's speed, spread, up, physics, life, size
+const SPLINTER_X: f64 = 2.0;
+const SPLINTER_KEEP: f64 = 0.6;
+const SPLINTER_VX: [f64; 2] = [-35.0, 45.0];
+const SPLINTER_VY: [f64; 2] = [30.0, 100.0];
+const SPLINTER_PHYS: (f64, f64, f64) = (0.8, 0.6, 0.35);
+const SPLINTER_LIFE: [f64; 2] = [0.4, 0.8];
+const SPLINTER_S: [f64; 2] = [1.2, 2.4];
+// the floor frost along the block (`FROST_X` from, to), its height scale
+const FROST_X: [i32; 2] = [-22, 26];
+const FROST_H: f64 = 3.0;
+// the hit: sparks (fan about the left, speed, lift, life), shards (fan, speed, lift, start spread, physics, life, size)
+const HIT_SPARK_FAN: f64 = 0.9;
+const HIT_SPARK_V: [f64; 2] = [50.0, 120.0];
+const HIT_SPARK_LIFT: f64 = 40.0;
+const HIT_SPARK_LIFE: [f64; 2] = [0.15, 0.4];
+const HIT_SHARD_FAN: [f64; 2] = [-1.0, 0.8];
+const HIT_SHARD_V: [f64; 2] = [40.0, 100.0];
+const HIT_SHARD_LIFT: f64 = 60.0;
+const HIT_SHARD_Y: f64 = 2.0;
+const HIT_SHARD_PHYS: (f64, f64, f64) = (0.85, 0.6, 0.3);
+const HIT_SHARD_LIFE: [f64; 2] = [0.5, 0.9];
+const HIT_SHARD_S: [f64; 2] = [1.2, 2.4];
+// the second crack wave's shards: start x, up; speed across, up; physics, life, size
+const WAVE_X: [f64; 2] = [-14.0, 18.0];
+const WAVE_Y: [f64; 2] = [4.0, 30.0];
+const WAVE_VX: f64 = 30.0;
+const WAVE_VY: [f64; 2] = [10.0, 50.0];
+const WAVE_PHYS: (f64, f64, f64) = (0.85, 0.6, 0.3);
+const WAVE_LIFE: [f64; 2] = [0.4, 0.7];
+const WAVE_S: [f64; 2] = [1.0, 2.0];
+// the burst: pieces leave the point of impact at `PANE_SP` (eased by `PANE_NEAR` of distance, `PANE_AIM` of it across
+// and up), pushed `PANE_PUSH` right and `PANE_LIFT` up; physics, crumble, life
+const PANE_SP: [f64; 2] = [50.0, 150.0];
+const PANE_NEAR: f64 = 40.0;
+const PANE_AIM: (f64, f64) = (0.9, 0.4);
+const PANE_PUSH: [f64; 2] = [40.0, 110.0];
+const PANE_LIFT: [f64; 2] = [60.0, 200.0];
+const PANE_PHYS: (f64, f64, f64) = (0.9, 0.5, 0.38);
+const PANE_BRITTLE: f64 = 3.0;
+const PANE_CRUMBLE: [f64; 2] = [0.25, 0.6];
+const PANE_LIFE: [f64; 2] = [1.5, 1.9];
+// shards out of the block: start (x, up), speed, the same aim and push, physics, life, size
+const SHARD_X: [f64; 2] = [-15.0, 19.0];
+const SHARD_Y: [f64; 2] = [1.0, 33.0];
+const SHARD_SP: [f64; 2] = [60.0, 200.0];
+const SHARD_AIM: (f64, f64) = (0.8, 0.4);
+const SHARD_PUSH: [f64; 2] = [20.0, 90.0];
+const SHARD_LIFT: [f64; 2] = [60.0, 240.0];
+const SHARD_PHYS: (f64, f64, f64) = (0.85, 0.6, 0.32);
+const SHARD_LIFE: [f64; 2] = [0.8, 1.4];
+const SHARD_S: [f64; 2] = [1.2, 3.4];
+// ice dust (vapour), ground dust, high vapour, flurry, glints: start x, up; speed; life; size
+const DUST_X: [f64; 2] = [-6.0, 18.0];
+const DUST_Y: [f64; 2] = [1.0, 6.0];
+const DUST_VX: [f64; 2] = [10.0, 130.0];
+const DUST_VY: [f64; 2] = [2.0, 12.0];
+const DUST_LIFE: [f64; 2] = [0.6, 1.1];
+const DUST_SIZE: [f64; 2] = [2.2, 3.8];
+const GROUND_X: [f64; 2] = [-6.0, 16.0];
+const GROUND_Y: [f64; 2] = [1.0, 4.0];
+const GROUND_VX: [f64; 2] = [30.0, 110.0];
+const GROUND_VY: [f64; 2] = [2.0, 8.0];
+const GROUND_LIFE: [f64; 2] = [0.5, 0.9];
+const GROUND_SIZE: [f64; 2] = [1.6, 2.8];
+const HIGH_X: [f64; 2] = [-8.0, 18.0];
+const HIGH_Y: [f64; 2] = [8.0, 28.0];
+const HIGH_VX: [f64; 2] = [-10.0, 50.0];
+const HIGH_VY: [f64; 2] = [8.0, 24.0];
+const HIGH_LIFE: [f64; 2] = [0.6, 1.0];
+const HIGH_SIZE: [f64; 2] = [2.6, 4.0];
+const FLURRY_X: [f64; 2] = [-8.0, 16.0];
+const FLURRY_Y: [f64; 2] = [6.0, 28.0];
+const FLURRY_FAN: [f64; 2] = [-PI * 0.9, -0.1];
+const FLURRY_V: [f64; 2] = [40.0, 140.0];
+const FLURRY_PUSH: f64 = 20.0;
+const FLURRY_LIFE: [f64; 2] = [1.0, 1.6];
+const GLINT_X: [f64; 2] = [-14.0, 40.0];
+const GLINT_Y: [f64; 2] = [4.0, 40.0];
+const GLINT_VX: [f64; 2] = [-8.0, 16.0];
+const GLINT_VY: [f64; 2] = [4.0, 16.0];
+const GLINT_LIFE: [f64; 2] = [0.4, 0.8];
+const GLINT_SIZE: [f64; 2] = [1.0, 2.4];
+// where a piece lands: vapour (speed share of the piece's, spread, up, life, size); where it crumbles: vapour
+const LAND_KEEP: f64 = 0.3;
+const LAND_SPREAD: f64 = 15.0;
+const LAND_VY: [f64; 2] = [2.0, 10.0];
+const LAND_LIFE: [f64; 2] = [0.4, 0.7];
+const LAND_SIZE: [f64; 2] = [1.6, 2.8];
+const CRUMBLE_VX: [f64; 2] = [-10.0, 14.0];
+const CRUMBLE_VY: [f64; 2] = [2.0, 6.0];
+const CRUMBLE_LIFE: [f64; 2] = [0.4, 0.7];
+const CRUMBLE_SIZE: [f64; 2] = [1.2, 2.0];
+// a twinkle off a landing piece (up, life, size) and off any bit (rise, life, size)
+const LAND_WINK: (f64, [f64; 2], [f64; 2]) = (3.0, [0.2, 0.4], [0.8, 1.6]);
+const WINK: (f64, [f64; 2], [f64; 2]) = (3.0, [0.2, 0.4], [0.6, 1.5]);
+// the lights (x, y, r), the sparkle's arm and the flare's radius at the hit and at the white flash
+const LIGHTS: [[f64; 3]; 6] = [[-16.0, -15.0, 24.0], [-10.0, -15.0, 40.0], [0.0, -16.0, 36.0], [2.0, -17.0, 44.0], [2.0, -17.0, 64.0], [16.0, -18.0, 86.0]];
+const HIT_SPARKLE: f64 = 9.0;
+const OVERSHOOT: f64 = 1.2;
+const HIT_FLARE: f64 = 14.0;
+const FLASH_FLARE: f64 = 26.0;
+const BODY_GLOWS: [[f64; 3]; 2] = [[2.0, -17.0, 34.0], [2.0, -2.0, 30.0]];
+
+// the block (jolted), its floor frost and the scuffs, the hit's sparkle, flare, sparks and shards, the lights and
+// glows, the second wave's shards, and what the burst throws: the pieces (centres flown by the engine; a piece reaches
+// at most a face's diameter from its centre) with what they shed where they land and crumble, the shards and chunks,
+// the dust, flurry and glints, and the twinkles off every bit; force and chunk size... only force moves them
+fn geometry(o: &Opts) -> Geometry {
+    let force = o.num("force");
+    let mut e = reach(0.0, -17.0, 0.0);
+    for p in OUTLINE {
+        e = e.union(reach(p[0] + JOLT, p[1], 0.0)).union(reach(p[0], p[1], 0.0));
+    }
+    e = e.grow(1.0);
+    e = e.union(Extent::new(-FROST_X[0] as f64 + 1.0, 2.0, FROST_X[1] as f64 + 1.0, 2.0 + js::round(FROST_H) + 1.0));
+    for [x, y, r] in LIGHTS {
+        e = e.union(reach(x, y, r));
+    }
+    for [x, y, r] in BODY_GLOWS {
+        e = e.union(reach(x, y, r));
+    }
+    e = e.union(reach(HIT_AT[0] - 1.0, HIT_AT[1], sparkle_r(HIT_SPARKLE * OVERSHOOT))).union(reach(HIT_AT[0] - 1.0, HIT_AT[1], HIT_FLARE + 1.5)).union(reach(2.0, -17.0, FLASH_FLARE + 1.5));
+    // the hit
+    let sparks = Fly::at(HIT_AT[0] - 1.0, HIT_AT[1], HIT_SPARK_LIFE[1]).polar([PI - HIT_SPARK_FAN, PI + HIT_SPARK_FAN], HIT_SPARK_V).push([0.0; 2], [-HIT_SPARK_LIFT; 2]);
+    let hit = Fly::at(HIT_AT[0] - 1.0, HIT_AT[1], HIT_SHARD_LIFE[1]).y(-HIT_SHARD_Y, HIT_SHARD_Y).polar([PI + HIT_SHARD_FAN[0], PI + HIT_SHARD_FAN[1]], HIT_SHARD_V).push([0.0; 2], [-HIT_SHARD_LIFT; 2]);
+    let wave = Fly::at(0.0, 0.0, WAVE_LIFE[1]).x(WAVE_X[0], WAVE_X[1]).y(-WAVE_Y[1], -WAVE_Y[0]).speed([-WAVE_VX, WAVE_VX], [-WAVE_VY[1], -WAVE_VY[0]]);
+    let mut debris = shard(&hit, HIT_SHARD_PHYS.0, HIT_SHARD_PHYS.1, HIT_SHARD_PHYS.2, HIT_SHARD_S[1]).union(shard(&wave, WAVE_PHYS.0, WAVE_PHYS.1, WAVE_PHYS.2, WAVE_S[1]));
+    e = e.union(spark(&sparks, 0.0));
+    // the burst's shards and chunks
+    let sp = SHARD_SP[1] * force;
+    // everything starts right of the hit, so the aim never points left of the push
+    let flung = Fly::at(0.0, 0.0, SHARD_LIFE[1]).x(SHARD_X[0], SHARD_X[1]).y(-SHARD_Y[1], -SHARD_Y[0]).speed([SHARD_PUSH[0], sp * SHARD_AIM.0 + SHARD_PUSH[1]], [-sp * SHARD_AIM.1 - SHARD_LIFT[1], sp * SHARD_AIM.1 - SHARD_LIFT[0]]);
+    let (g, d, b) = SHARD_PHYS;
+    debris = debris.union(shard(&flung, g, d, b, SHARD_S[1])).union(bits(B::CHUNK, &flung, g, d, b, SHARD_S[1], SHARD_S[1].ceil() + 2.0));
+    // the pieces
+    let pp = PANE_SP[1] * force;
+    let launch = Fly::at(0.0, 0.0, PANE_LIFE[1]).x(-16.0, 20.0).y(-34.0, 0.0).speed([PANE_PUSH[0], pp * PANE_AIM.0 + PANE_PUSH[1]], [-pp * PANE_AIM.1 - PANE_LIFT[1], pp * PANE_AIM.1 - PANE_LIFT[0]]);
+    let shed = |pvx: f64| {
+        let (k, s) = (pvx * LAND_KEEP, pvx * SPLINTER_KEEP);
+        let land = Fly::at(0.0, -1.0, LAND_LIFE[1]).speed([k - LAND_SPREAD, k + LAND_SPREAD], [-LAND_VY[1], -LAND_VY[0]]);
+        let splinter = Fly::at(0.0, -1.0, SPLINTER_LIFE[1]).x(-SPLINTER_X, SPLINTER_X).speed([s + SPLINTER_VX[0], s + SPLINTER_VX[1]], [-SPLINTER_VY[1], -SPLINTER_VY[0]]);
+        dust(&land, LAND_SIZE[1] * HAZE).union(shard(&splinter, SPLINTER_PHYS.0, SPLINTER_PHYS.1, SPLINTER_PHYS.2, SPLINTER_S[1]))
+    };
+    let (centres, events, sheds) = pane_centres(&launch, PANE_PHYS, 0.0, Some(PANE_CRUMBLE[1]), PANE_BRITTLE, shed);
+    let diameter = [&FRONT[..], &TOP[..], &SIDE[..]].iter().map(|f| f.iter().flat_map(|a| f.iter().map(move |b| js::hypot(a[0] - b[0], a[1] - b[1]))).fold(0.0, f64::max)).fold(0.0, f64::max);
+    e = e.union(centres.grow(centroid_reach(diameter) + PANE_GLOW + 1.0)).union(Extent::new(centres.l + 1.0, 0.0, centres.r + 1.0, 2.0));
+    debris = debris.union(sheds);
+    let crumble = Fly::at(0.0, -1.0, CRUMBLE_LIFE[1]).speed(CRUMBLE_VX, [-CRUMBLE_VY[1], -CRUMBLE_VY[0]]);
+    e = e.union(plus(events, dust(&crumble, CRUMBLE_SIZE[1] * HAZE)));
+    let land_wink = Fly::at(0.0, -LAND_WINK.0, LAND_WINK.1[1]).speed([0.0; 2], [-5.0; 2]);
+    e = e.union(plus(events, twinkle(&land_wink, LAND_WINK.2[1])));
+    // the dust, flurry and glints
+    e = e.union(dust(&Fly::at(0.0, 0.0, DUST_LIFE[1]).x(DUST_X[0], DUST_X[1]).y(-DUST_Y[1], -DUST_Y[0]).speed(DUST_VX, [-DUST_VY[1], -DUST_VY[0]]), DUST_SIZE[1] * HAZE));
+    e = e.union(dust(&Fly::at(0.0, 0.0, GROUND_LIFE[1]).x(GROUND_X[0], GROUND_X[1]).y(-GROUND_Y[1], -GROUND_Y[0]).speed(GROUND_VX, [-GROUND_VY[1], -GROUND_VY[0]]), GROUND_SIZE[1]));
+    e = e.union(dust(&Fly::at(0.0, 0.0, HIGH_LIFE[1]).x(HIGH_X[0], HIGH_X[1]).y(-HIGH_Y[1], -HIGH_Y[0]).speed(HIGH_VX, [-HIGH_VY[1], -HIGH_VY[0]]), HIGH_SIZE[1] * HAZE));
+    e = e.union(flake(&Fly::at(0.0, 0.0, FLURRY_LIFE[1]).x(FLURRY_X[0], FLURRY_X[1]).y(-FLURRY_Y[1], -FLURRY_Y[0]).polar(FLURRY_FAN, FLURRY_V).push([FLURRY_PUSH; 2], [0.0; 2])));
+    e = e.union(twinkle(&Fly::at(0.0, 0.0, GLINT_LIFE[1]).x(GLINT_X[0], GLINT_X[1]).y(-GLINT_Y[1], -GLINT_Y[0]).speed(GLINT_VX, [-GLINT_VY[1], -GLINT_VY[0]]), GLINT_SIZE[1]));
+    e = e.union(debris);
+    let wink = Fly::at(0.0, -1.0, WINK.1[1]).speed([0.0; 2], [-WINK.0; 2]);
+    let e = e.union(plus(debris, twinkle(&wink, WINK.2[1])));
+    e.slack().geometry()
+}
+/// The haze of a vapour puff reaches `1.8 r` (`Particles::draw`): `dust` of a size grown by it.
+const HAZE: f64 = 1.8;
+/// What a pane draws beyond its corners: the glow of `glint` at its centre.
+const PANE_GLOW: f64 = 5.0;
+
 #[allow(clippy::too_many_arguments)]
 fn splinter(bits: &mut Bits, r: &Rng, c: &[u32], x: f64, y: f64, vx: f64, n: usize) {
     for _ in 0..n {
         bits.add(Bit {
             kind: B::SHARD,
-            x: x + r.range(-2.0, 2.0),
+            x: x + r.range(-SPLINTER_X, SPLINTER_X),
             y: y - 1.0,
-            vx: vx * 0.6 + r.range(-35.0, 45.0),
-            vy: -r.range(30.0, 100.0),
-            g: 0.8,
-            drag: 0.6,
-            bounce: 0.35,
-            life: r.range(0.4, 0.8),
+            vx: vx * SPLINTER_KEEP + r.range(SPLINTER_VX[0], SPLINTER_VX[1]),
+            vy: -r.range(SPLINTER_VY[0], SPLINTER_VY[1]),
+            g: SPLINTER_PHYS.0,
+            drag: SPLINTER_PHYS.1,
+            bounce: SPLINTER_PHYS.2,
+            life: r.range(SPLINTER_LIFE[0], SPLINTER_LIFE[1]),
             a: r.range(0.0, TAU),
             va: r.range(-18.0, 18.0),
-            s: r.range(1.2, 2.4),
+            s: r.range(SPLINTER_S[0], SPLINTER_S[1]),
             c: c[r.int(4.0, 7.0) as usize],
             ..Bit::default()
         });
@@ -155,7 +328,7 @@ impl Shatter {
     fn jolt(&self) -> f64 {
         let t = self.t;
         if (HIT..HIT + 0.05).contains(&t) {
-            2.0
+            JOLT
         } else if (HIT + 0.05..HIT + 0.12).contains(&t) {
             1.0
         } else if (SHIVER..FLASH).contains(&t) {
@@ -255,7 +428,7 @@ impl Shatter {
         let (t, c) = (self.t, &self.c);
         let out = 1.0 - smooth(BURST + 0.6, BURST + 1.5, t);
         if out > 0.0 {
-            for x in -22..=26 {
+            for x in FROST_X[0]..=FROST_X[1] {
                 let x = x as f64;
                 let d = (x - 2.0).abs() / 24.0;
                 let h = rand!(x, 41);
@@ -268,7 +441,7 @@ impl Shatter {
                     p.dot(x, -1.0, c[5], a);
                 }
                 let mut j = 1.0;
-                while j <= 1.0 + js::round(rand!(x, 7) * 3.0 * (1.0 - d)) {
+                while j <= 1.0 + js::round(rand!(x, 7) * FROST_H * (1.0 - d)) {
                     p.dot(x, j, if j < 2.0 { c[5] } else { c[4] }, a * (1.0 - j / 5.0));
                     j += 1.0;
                 }
@@ -291,39 +464,39 @@ impl Shatter {
                 let dy = m.y - HIT_AT[1];
                 let h = js::hypot(dx, dy);
                 let d = if h != 0.0 && !h.is_nan() { h } else { 1.0 };
-                let sp = r.range(50.0, 150.0) * (0.7 + 0.3 * (1.0 - d / 40.0)) * force;
+                let sp = r.range(PANE_SP[0], PANE_SP[1]) * (0.7 + 0.3 * (1.0 - d / PANE_NEAR)) * force;
                 self.panes.add(Pane {
                     pts: part.iter().map(|&[x, y]| [x - m.x, y - m.y]).collect(),
                     x: m.x,
                     y: m.y,
-                    vx: (dx / d) * sp * 0.9 + r.range(40.0, 110.0),
-                    vy: (dy / d) * sp * 0.4 - r.range(60.0, 200.0),
+                    vx: (dx / d) * sp * PANE_AIM.0 + r.range(PANE_PUSH[0], PANE_PUSH[1]),
+                    vy: (dy / d) * sp * PANE_AIM.1 - r.range(PANE_LIFT[0], PANE_LIFT[1]),
                     a: 0.0,
                     va: r.range(-10.0, 10.0),
                     f: r.range(-0.9, 0.9),
                     vf: r.range(-7.0, 7.0),
                     tone: Some(tone),
                     lit: tone,
-                    g: 0.9,
-                    drag: 0.5,
-                    bounce: 0.38,
+                    g: PANE_PHYS.0,
+                    drag: PANE_PHYS.1,
+                    bounce: PANE_PHYS.2,
                     solid: true,
-                    brittle: 3.0,
-                    crumble: Some(r.range(0.25, 0.6)),
-                    life: r.range(1.5, 1.9),
+                    brittle: PANE_BRITTLE,
+                    crumble: Some(r.range(PANE_CRUMBLE[0], PANE_CRUMBLE[1])),
+                    life: r.range(PANE_LIFE[0], PANE_LIFE[1]),
                     ..Pane::DEFAULT
                 });
             }
         }
         let ps = &mut self.ps;
         for _ in 0..self.shards {
-            let x = r.range(-15.0, 19.0);
-            let y = -r.range(1.0, 33.0);
+            let x = r.range(SHARD_X[0], SHARD_X[1]);
+            let y = -r.range(SHARD_Y[0], SHARD_Y[1]);
             let dx = x - HIT_AT[0];
             let dy = y - HIT_AT[1];
             let h = js::hypot(dx, dy);
             let d = if h != 0.0 && !h.is_nan() { h } else { 1.0 };
-            let sp = r.range(60.0, 200.0) * force;
+            let sp = r.range(SHARD_SP[0], SHARD_SP[1]) * force;
             if !inside(x, y) {
                 continue;
             }
@@ -331,39 +504,39 @@ impl Shatter {
                 kind: if r.chance(0.15) { B::CHUNK } else { B::SHARD },
                 x,
                 y,
-                vx: (dx / d) * sp * 0.8 + r.range(20.0, 90.0),
-                vy: (dy / d) * sp * 0.4 - r.range(60.0, 240.0),
-                g: 0.85,
-                drag: 0.6,
-                bounce: 0.32,
-                life: r.range(0.8, 1.4),
+                vx: (dx / d) * sp * SHARD_AIM.0 + r.range(SHARD_PUSH[0], SHARD_PUSH[1]),
+                vy: (dy / d) * sp * SHARD_AIM.1 - r.range(SHARD_LIFT[0], SHARD_LIFT[1]),
+                g: SHARD_PHYS.0,
+                drag: SHARD_PHYS.1,
+                bounce: SHARD_PHYS.2,
+                life: r.range(SHARD_LIFE[0], SHARD_LIFE[1]),
                 a: r.range(0.0, TAU),
                 va: r.range(-22.0, 22.0),
-                s: r.range(1.2, 3.4),
+                s: r.range(SHARD_S[0], SHARD_S[1]),
                 c: c[r.int(4.0, 7.0) as usize],
                 ramp: Some(vec![c[1], c[3], c[4], c[6], c[7]]),
                 ..Bit::default()
             });
         }
         for _ in 0..self.dust {
-            ps.spawn(P::VAPOUR, r.range(-6.0, 18.0), -r.range(1.0, 6.0), r.range(10.0, 130.0), -r.range(2.0, 12.0), r.range(0.6, 1.1), c[6], r.range(2.2, 3.8), 0.0, 0);
+            ps.spawn(P::VAPOUR, r.range(DUST_X[0], DUST_X[1]), -r.range(DUST_Y[0], DUST_Y[1]), r.range(DUST_VX[0], DUST_VX[1]), -r.range(DUST_VY[0], DUST_VY[1]), r.range(DUST_LIFE[0], DUST_LIFE[1]), c[6], r.range(DUST_SIZE[0], DUST_SIZE[1]), 0.0, 0);
         }
         for _ in 0..5 {
-            ps.spawn(P::DUST, r.range(-6.0, 16.0), -r.range(1.0, 4.0), r.range(30.0, 110.0), -r.range(2.0, 8.0), r.range(0.5, 0.9), c[5], r.range(1.6, 2.8), 0.0, 0);
+            ps.spawn(P::DUST, r.range(GROUND_X[0], GROUND_X[1]), -r.range(GROUND_Y[0], GROUND_Y[1]), r.range(GROUND_VX[0], GROUND_VX[1]), -r.range(GROUND_VY[0], GROUND_VY[1]), r.range(GROUND_LIFE[0], GROUND_LIFE[1]), c[5], r.range(GROUND_SIZE[0], GROUND_SIZE[1]), 0.0, 0);
         }
         for _ in 0..4 {
-            ps.spawn(P::VAPOUR, r.range(-8.0, 18.0), -r.range(8.0, 28.0), r.range(-10.0, 50.0), -r.range(8.0, 24.0), r.range(0.6, 1.0), c[6], r.range(2.6, 4.0), 0.0, 0);
+            ps.spawn(P::VAPOUR, r.range(HIGH_X[0], HIGH_X[1]), -r.range(HIGH_Y[0], HIGH_Y[1]), r.range(HIGH_VX[0], HIGH_VX[1]), -r.range(HIGH_VY[0], HIGH_VY[1]), r.range(HIGH_LIFE[0], HIGH_LIFE[1]), c[6], r.range(HIGH_SIZE[0], HIGH_SIZE[1]), 0.0, 0);
         }
         for _ in 0..self.flurry {
-            let a = r.range(-PI * 0.9, -0.1);
-            let sp = r.range(40.0, 140.0);
-            ps.spawn(P::FLAKE, r.range(-8.0, 16.0), -r.range(6.0, 28.0), js::cos(a) * sp + 20.0, js::sin(a) * sp, r.range(1.0, 1.6), if r.chance(0.6) { WHITE } else { c[6] }, r.range(0.5, 1.6), 0.0, 0);
+            let a = r.range(FLURRY_FAN[0], FLURRY_FAN[1]);
+            let sp = r.range(FLURRY_V[0], FLURRY_V[1]);
+            ps.spawn(P::FLAKE, r.range(FLURRY_X[0], FLURRY_X[1]), -r.range(FLURRY_Y[0], FLURRY_Y[1]), js::cos(a) * sp + FLURRY_PUSH, js::sin(a) * sp, r.range(FLURRY_LIFE[0], FLURRY_LIFE[1]), if r.chance(0.6) { WHITE } else { c[6] }, r.range(0.5, 1.6), 0.0, 0);
         }
         for _ in 0..self.glints {
-            ps.spawn(P::STAR, r.range(-14.0, 40.0), -r.range(4.0, 40.0), r.range(-8.0, 16.0), -r.range(4.0, 16.0), r.range(0.4, 0.8), if r.chance(0.5) { WHITE } else { c[6] }, r.range(1.0, 2.4), 0.0, 0);
+            ps.spawn(P::STAR, r.range(GLINT_X[0], GLINT_X[1]), -r.range(GLINT_Y[0], GLINT_Y[1]), r.range(GLINT_VX[0], GLINT_VX[1]), -r.range(GLINT_VY[0], GLINT_VY[1]), r.range(GLINT_LIFE[0], GLINT_LIFE[1]), if r.chance(0.5) { WHITE } else { c[6] }, r.range(GLINT_SIZE[0], GLINT_SIZE[1]), 0.0, 0);
         }
-        self.lights.add(2.0, -17.0, 64.0, WHITE, 0.85, 0.14);
-        self.lights.add(16.0, -18.0, 86.0, c[4], 0.5, 0.55);
+        self.lights.add(LIGHTS[4][0], LIGHTS[4][1], LIGHTS[4][2], WHITE, 0.85, 0.14);
+        self.lights.add(LIGHTS[5][0], LIGHTS[5][1], LIGHTS[5][2], c[4], 0.5, 0.55);
     }
 }
 
@@ -374,29 +547,29 @@ impl Sim for Shatter {
         if !self.struck && t >= HIT {
             self.struck = true;
             let (c, r) = (&self.c, &self.r);
-            self.lights.add(HIT_AT[0], HIT_AT[1], 24.0, WHITE, 0.6, 0.08);
-            self.lights.add(HIT_AT[0] + 6.0, HIT_AT[1], 40.0, c[5], 0.4, 0.3);
+            self.lights.add(LIGHTS[0][0], LIGHTS[0][1], LIGHTS[0][2], WHITE, 0.6, 0.08);
+            self.lights.add(LIGHTS[1][0], LIGHTS[1][1], LIGHTS[1][2], c[5], 0.4, 0.3);
             for _ in 0..self.sparks {
-                let a = PI + r.range(-0.9, 0.9);
-                let sp = r.range(50.0, 120.0);
-                self.ps.spawn(P::SPARK, HIT_AT[0] - 1.0, HIT_AT[1], js::cos(a) * sp, js::sin(a) * sp - 40.0, r.range(0.15, 0.4), WHITE, 1.0, 0.0, 0);
+                let a = PI + r.range(-HIT_SPARK_FAN, HIT_SPARK_FAN);
+                let sp = r.range(HIT_SPARK_V[0], HIT_SPARK_V[1]);
+                self.ps.spawn(P::SPARK, HIT_AT[0] - 1.0, HIT_AT[1], js::cos(a) * sp, js::sin(a) * sp - HIT_SPARK_LIFT, r.range(HIT_SPARK_LIFE[0], HIT_SPARK_LIFE[1]), WHITE, 1.0, 0.0, 0);
             }
             for _ in 0..6 {
-                let a = PI + r.range(-1.0, 0.8);
-                let sp = r.range(40.0, 100.0);
+                let a = PI + r.range(HIT_SHARD_FAN[0], HIT_SHARD_FAN[1]);
+                let sp = r.range(HIT_SHARD_V[0], HIT_SHARD_V[1]);
                 self.bits.add(Bit {
                     kind: B::SHARD,
                     x: HIT_AT[0] - 1.0,
-                    y: HIT_AT[1] + r.range(-2.0, 2.0),
+                    y: HIT_AT[1] + r.range(-HIT_SHARD_Y, HIT_SHARD_Y),
                     vx: js::cos(a) * sp,
-                    vy: js::sin(a) * sp - 60.0,
-                    g: 0.85,
-                    drag: 0.6,
-                    bounce: 0.3,
-                    life: r.range(0.5, 0.9),
+                    vy: js::sin(a) * sp - HIT_SHARD_LIFT,
+                    g: HIT_SHARD_PHYS.0,
+                    drag: HIT_SHARD_PHYS.1,
+                    bounce: HIT_SHARD_PHYS.2,
+                    life: r.range(HIT_SHARD_LIFE[0], HIT_SHARD_LIFE[1]),
                     a: r.range(0.0, TAU),
                     va: r.range(-20.0, 20.0),
-                    s: r.range(1.2, 2.4),
+                    s: r.range(HIT_SHARD_S[0], HIT_SHARD_S[1]),
                     c: c[r.int(5.0, 7.0) as usize],
                     ..Bit::default()
                 });
@@ -405,21 +578,21 @@ impl Sim for Shatter {
         if !self.wave2 && t >= CRACK2 {
             self.wave2 = true;
             let (c, r) = (&self.c, &self.r);
-            self.lights.add(0.0, -16.0, 36.0, c[6], 0.35, 0.15);
+            self.lights.add(LIGHTS[2][0], LIGHTS[2][1], LIGHTS[2][2], c[6], 0.35, 0.15);
             for _ in 0..3 {
                 self.bits.add(Bit {
                     kind: B::SHARD,
-                    x: r.range(-14.0, 18.0),
-                    y: -r.range(4.0, 30.0),
-                    vx: r.range(-30.0, 30.0),
-                    vy: -r.range(10.0, 50.0),
-                    g: 0.85,
-                    drag: 0.6,
-                    bounce: 0.3,
-                    life: r.range(0.4, 0.7),
+                    x: r.range(WAVE_X[0], WAVE_X[1]),
+                    y: -r.range(WAVE_Y[0], WAVE_Y[1]),
+                    vx: r.range(-WAVE_VX, WAVE_VX),
+                    vy: -r.range(WAVE_VY[0], WAVE_VY[1]),
+                    g: WAVE_PHYS.0,
+                    drag: WAVE_PHYS.1,
+                    bounce: WAVE_PHYS.2,
+                    life: r.range(WAVE_LIFE[0], WAVE_LIFE[1]),
                     a: r.range(0.0, TAU),
                     va: r.range(-20.0, 20.0),
-                    s: r.range(1.0, 2.0),
+                    s: r.range(WAVE_S[0], WAVE_S[1]),
                     c: c[r.int(5.0, 7.0) as usize],
                     ..Bit::default()
                 });
@@ -427,7 +600,7 @@ impl Sim for Shatter {
         }
         if !self.white && t >= FLASH {
             self.white = true;
-            self.lights.add(2.0, -17.0, 44.0, WHITE, 0.7, 0.08);
+            self.lights.add(LIGHTS[3][0], LIGHTS[3][1], LIGHTS[3][2], WHITE, 0.7, 0.08);
         }
         if !self.burst && t >= BURST {
             self.burst = true;
@@ -440,7 +613,7 @@ impl Sim for Shatter {
         if self.burst && t < BURST + 1.0 && r.chance(0.08) && !bits.list.is_empty() {
             let b = &bits.list[r.pick_index(bits.list.len())];
             let (bx, by) = (b.x, b.y);
-            ps.spawn(P::STAR, bx, by - 1.0, 0.0, -3.0, r.range(0.2, 0.4), if r.chance(0.5) { WHITE } else { c[6] }, r.range(0.6, 1.5), 0.0, 0);
+            ps.spawn(P::STAR, bx, by - 1.0, 0.0, -WINK.0, r.range(WINK.1[0], WINK.1[1]), if r.chance(0.5) { WHITE } else { c[6] }, r.range(WINK.2[0], WINK.2[1]), 0.0, 0);
         }
         let mut i = scuffs.len();
         while i > 0 {
@@ -457,10 +630,10 @@ impl Sim for Shatter {
                 if v < 100.0 {
                     return;
                 }
-                ps.spawn(P::VAPOUR, x, y - 1.0, q.vx * 0.3 + r.range(-15.0, 15.0), -r.range(2.0, 10.0), r.range(0.4, 0.7), c[6], r.range(1.6, 2.8), 0.0, 0);
+                ps.spawn(P::VAPOUR, x, y - 1.0, q.vx * LAND_KEEP + r.range(-LAND_SPREAD, LAND_SPREAD), -r.range(LAND_VY[0], LAND_VY[1]), r.range(LAND_LIFE[0], LAND_LIFE[1]), c[6], r.range(LAND_SIZE[0], LAND_SIZE[1]), 0.0, 0);
                 splinter(bits, r, c, x, y, q.vx, 2);
                 if r.chance(0.3) {
-                    ps.spawn(P::STAR, x, y - 3.0, 0.0, -5.0, r.range(0.2, 0.4), WHITE, r.range(0.8, 1.6), 0.0, 0);
+                    ps.spawn(P::STAR, x, y - LAND_WINK.0, 0.0, -5.0, r.range(LAND_WINK.1[0], LAND_WINK.1[1]), WHITE, r.range(LAND_WINK.2[0], LAND_WINK.2[1]), 0.0, 0);
                 }
             }
             PaneEv::Skid { x, .. } => {
@@ -470,7 +643,7 @@ impl Sim for Shatter {
             }
             PaneEv::Crumble => {
                 splinter(bits, r, c, q.x, 0.0, q.vx, 3);
-                ps.spawn(P::VAPOUR, q.x, -1.0, r.range(-10.0, 14.0), -r.range(2.0, 6.0), r.range(0.4, 0.7), c[6], r.range(1.2, 2.0), 0.0, 0);
+                ps.spawn(P::VAPOUR, q.x, -1.0, r.range(CRUMBLE_VX[0], CRUMBLE_VX[1]), -r.range(CRUMBLE_VY[0], CRUMBLE_VY[1]), r.range(CRUMBLE_LIFE[0], CRUMBLE_LIFE[1]), c[6], r.range(CRUMBLE_SIZE[0], CRUMBLE_SIZE[1]), 0.0, 0);
             }
         });
         self.lights.update(dt);
@@ -489,19 +662,19 @@ impl Sim for Shatter {
         self.draw_block(p);
         let h = t - HIT;
         if (0.0..0.2).contains(&h) {
-            sparkle(p, HIT_AT[0] - 1.0, HIT_AT[1], 9.0 * ease::out_back(js::min(1.0, h / 0.04)) * (1.0 - h / 0.2), c[6], c[4], 0.7);
+            sparkle(p, HIT_AT[0] - 1.0, HIT_AT[1], HIT_SPARKLE * ease::out_back(js::min(1.0, h / 0.04)) * (1.0 - h / 0.2), c[6], c[4], 0.7);
             if h < 0.08 {
-                flare(p, HIT_AT[0] - 1.0, HIT_AT[1], 14.0 * (1.0 - h / 0.08), 1.0 - h / 0.08, c);
+                flare(p, HIT_AT[0] - 1.0, HIT_AT[1], HIT_FLARE * (1.0 - h / 0.08), 1.0 - h / 0.08, c);
             }
         }
         let k = 1.0 - smooth(BURST, BURST + 0.4, t);
         let crk = smooth(HIT, FLASH, t);
         if k > 0.0 {
-            p.glow(2.0, -17.0, 34.0, c[4], (0.16 + 0.22 * crk) * k);
-            p.glow(2.0, -2.0, 30.0, c[4], 0.14 * k);
+            p.glow(BODY_GLOWS[0][0], BODY_GLOWS[0][1], BODY_GLOWS[0][2], c[4], (0.16 + 0.22 * crk) * k);
+            p.glow(BODY_GLOWS[1][0], BODY_GLOWS[1][1], BODY_GLOWS[1][2], c[4], 0.14 * k);
         }
         if (FLASH..BURST + 0.12).contains(&t) {
-            flare(p, 2.0, -17.0, 26.0 * (1.0 - clamp01((t - FLASH) / 0.18)), 1.0 - clamp01((t - FLASH) / 0.18), c);
+            flare(p, 2.0, -17.0, FLASH_FLARE * (1.0 - clamp01((t - FLASH) / 0.18)), 1.0 - clamp01((t - FLASH) / 0.18), c);
         }
         self.panes.draw(p, c);
         self.bits.draw(p);

@@ -2,6 +2,9 @@
 // in Sprite Fusion's open-source pickup gem (https://www.spritefusion.com/pixel-art-vfx/pickup),
 // MIT License, Copyright (c) 2026 Hugo Duprez.
 
+use super::lib_::sparkle_r;
+use pixelfx::core::bounds::reach;
+use pixelfx::core::fx::Geometry;
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -12,7 +15,7 @@ pub static EFFECT: Effect = Effect {
         name: "Ice crystal",
         desc: "A floating ice crystal turning slowly in its own cold light: its facets brighten and darken as they turn, glints flash on them, frost motes circle it.",
         tags: &["ice", "crystal", "gem", "pickup", "float", "magic", "loop"],
-        geometry: fixed!(size: [96.0, 100.0], origin: [48.0, 92.0]),
+        geometry,
         duration: D,
         loop_: true,
         fps: 30.0,
@@ -36,6 +39,47 @@ pub static EFFECT: Effect = Effect {
 };
 
 const TIP: f64 = 0.28;
+// the crystal: its apex `TOP` and foot `FOOT` above and below the middle, its rings `RING` (of the size) off it, the
+// rim `RIM` out; a face glints with an arm of up to `GLINT`'s `(least, spec from, per spec)` and the top glint's arm
+const TOP: f64 = 2.2;
+const FOOT: f64 = 1.7;
+const RING: f64 = 0.45;
+const RIM: f64 = 1.2;
+const GLINT: (f64, f64, f64) = (2.0, 0.96, 150.0);
+const TOP_ARM: f64 = 5.0;
+// the floor shadow's half width at size 8 (and its growth with `bob`) and the floor glow; the two glows round the crystal
+const SHADOW_X: f64 = 11.0;
+const SHADOW_BOB: f64 = 12.0;
+const FLOOR_GLOW: f64 = 24.0;
+const GLOWS: [f64; 2] = [34.0, 14.0];
+// motes: orbit radius, start height, rise, life, turn, how flat the orbit looks, glow
+const MOTE_R: [f64; 2] = [14.0, 22.0];
+const MOTE_Y: [f64; 2] = [-14.0, 12.0];
+const MOTE_RISE: [f64; 2] = [3.0, 7.0];
+const MOTE_LIFE: [f64; 2] = [1.6, 2.6];
+const MOTE_TURN: [f64; 2] = [1.6, 2.6];
+const MOTE_FLAT: f64 = 0.3;
+const MOTE_GLOW: f64 = 4.0;
+
+// the crystal and its glints and rim as it bobs, the glows, the shadow and the motes round it; height, size, bob and
+// the orbit move them
+fn geometry(o: &Opts) -> Geometry {
+    let (h, r, bob, orbit) = (o.num("height"), o.num("size"), o.num("bob"), o.num("orbit"));
+    let (up, down) = (-h - bob, -h + bob);
+    let (ct, st) = (js::cos(TIP), js::sin(TIP));
+    let top = js::max(TOP * ct, RING * ct + st) * r + RIM + 1.0;
+    let foot = js::max(FOOT * ct, RING * ct + st) * r + RIM + 1.0;
+    let arm = js::round(GLINT.0 + (1.0 - GLINT.1) * GLINT.2);
+    let mut e = Extent::new(r + RIM + 1.0, top - up, r + RIM + 1.0, down + foot).grow(sparkle_r(arm));
+    for y in [up, down] {
+        e = e.union(reach(0.0, y, GLOWS[0]));
+    }
+    let rx = SHADOW_X * (1.0 + bob / SHADOW_BOB) * (r / 8.0);
+    e = e.union(Extent::new(rx + 1.0, 0.0, rx + 1.0, 2.0)).union(reach(0.0, -1.0, FLOOR_GLOW));
+    let mr = MOTE_R[1] * orbit;
+    let motes = Extent::new(mr, -up - MOTE_Y[0] + MOTE_RISE[1] * MOTE_LIFE[1] + MOTE_FLAT * mr, mr, down + MOTE_Y[1] + MOTE_FLAT * mr);
+    e.union(motes.grow(MOTE_GLOW + 1.0)).slack().geometry()
+}
 
 fn norm([x, y, z]: [f64; 3]) -> [f64; 3] {
     let h = js::hypot_n(&[x, y, z]);
@@ -57,10 +101,10 @@ fn crystal_faces(th: f64, r: f64) -> Vec<Face> {
     let st = js::sin(TIP);
     let pp = |x: f64, y: f64, z: f64| [x, y * ct - z * st, y * st + z * ct];
     let ring = |y: f64| -> Vec<[f64; 3]> { (0..6).map(|k| pp(js::cos(th + (k as f64 * TAU) / 6.0) * r, y, js::sin(th + (k as f64 * TAU) / 6.0) * r)).collect() };
-    let top = ring(-r * 0.45);
-    let bot = ring(r * 0.45);
-    let a = pp(0.0, -r * 2.2, 0.0);
-    let z = pp(0.0, r * 1.7, 0.0);
+    let top = ring(-r * RING);
+    let bot = ring(r * RING);
+    let a = pp(0.0, -r * TOP, 0.0);
+    let z = pp(0.0, r * FOOT, 0.0);
     let mut faces: Vec<Vec<[f64; 3]>> = Vec::new();
     for k in 0..6 {
         let j = (k + 1) % 6;
@@ -126,8 +170,8 @@ pub fn draw_back(p: &mut Painter, t: f64, o: &Opts) {
     let ph = t / D;
     let bob = js::sin(TAU * ph) * o.num("bob");
     let y = -o.num("height") + bob;
-    let s = 1.0 - bob / 12.0;
-    let rx = 11.0 * s * (o.num("size") / 8.0);
+    let s = 1.0 - bob / SHADOW_BOB;
+    let rx = SHADOW_X * s * (o.num("size") / 8.0);
     let mut x = (-rx).floor();
     while x <= rx {
         let f = 1.0 - js::pow(x / rx, 2.0);
@@ -137,23 +181,23 @@ pub fn draw_back(p: &mut Painter, t: f64, o: &Opts) {
         }
         x += 1.0;
     }
-    p.glow(0.0, -1.0, 24.0, c[4], 0.2 + 0.05 * js::sin(TAU * ph * 2.0));
+    p.glow(0.0, -1.0, FLOOR_GLOW, c[4], 0.2 + 0.05 * js::sin(TAU * ph * 2.0));
     motes(p, &c, t, o, y, false);
 }
 
 fn motes(p: &mut Painter, c: &[u32], t: f64, o: &Opts, y0: f64, front: bool) {
     let orbit = o.num("orbit");
-    cycle(t, D, o.num("motes") as usize, o.num("seed"), |g: &Rng| g.range(1.6, 2.6), |age, life, r, i| {
-        let th = r.range(0.0, TAU) + age * r.range(1.6, 2.6);
-        let rr = r.range(14.0, 22.0) * orbit;
-        let y = y0 + r.range(-14.0, 12.0) - age * r.range(3.0, 7.0);
+    cycle(t, D, o.num("motes") as usize, o.num("seed"), |g: &Rng| g.range(MOTE_LIFE[0], MOTE_LIFE[1]), |age, life, r, i| {
+        let th = r.range(0.0, TAU) + age * r.range(MOTE_TURN[0], MOTE_TURN[1]);
+        let rr = r.range(MOTE_R[0], MOTE_R[1]) * orbit;
+        let y = y0 + r.range(MOTE_Y[0], MOTE_Y[1]) - age * r.range(MOTE_RISE[0], MOTE_RISE[1]);
         let s = js::sin(th);
         let k = age / life;
         if (s >= 0.0) != front {
             return;
         }
         let x = js::cos(th) * rr;
-        let yy = y + s * rr * 0.3;
+        let yy = y + s * rr * MOTE_FLAT;
         let a = js::min(1.0, age / 0.2) * (if k > 0.75 { (1.0 - k) / 0.25 } else { 1.0 });
         if front {
             p.dot(x, yy, if i % 4 == 0 { WHITE } else { c[6] }, a);
@@ -162,7 +206,7 @@ fn motes(p: &mut Painter, c: &[u32], t: f64, o: &Opts, y0: f64, front: bool) {
                     p.dot(x + dx, yy + dy, c[5], a);
                 }
             }
-            p.glow(x, yy, 4.0, c[5], 0.3 * a);
+            p.glow(x, yy, MOTE_GLOW, c[5], 0.3 * a);
         } else {
             p.dot(x, yy, c[4], a * 0.9);
         }
@@ -175,8 +219,8 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
     let bob = js::sin(TAU * ph) * o.num("bob");
     let y0 = -o.num("height") + bob;
     let r = o.num("size");
-    p.glow(0.0, y0, 34.0, c[3], o.num("glow"));
-    p.glow(0.0, y0, 14.0, c[5], 0.18 + 0.08 * js::sin(TAU * ph * 3.0));
+    p.glow(0.0, y0, GLOWS[0], c[3], o.num("glow"));
+    p.glow(0.0, y0, GLOWS[1], c[5], 0.18 + 0.08 * js::sin(TAU * ph * 3.0));
     let faces = crystal_faces((TAU / 6.0) * ph * o.num("turns"), r);
     let all: Vec<[f64; 2]> = faces.iter().flat_map(|f| f.pts.iter().copied()).collect();
     let hull = hull_of(&all);
@@ -192,7 +236,7 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
         .map(|&[x, y]| {
             let h = js::hypot(x - mx, y - my);
             let d = if h != 0.0 && !h.is_nan() { h } else { 1.0 };
-            [x + ((x - mx) / d) * 1.2, y + y0 + ((y - my) / d) * 1.2]
+            [x + ((x - mx) / d) * RIM, y + y0 + ((y - my) / d) * RIM]
         })
         .collect();
     p.poly(&rimp, c[1], 1.0);
@@ -210,12 +254,12 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
     }
     for f in &faces {
         if f.spec > 0.96 {
-            sparkle(p, f.cx, f.cy + y0, js::round(2.0 + (f.spec - 0.96) * 150.0), c[6], c[4], 0.5);
+            sparkle(p, f.cx, f.cy + y0, js::round(GLINT.0 + (f.spec - GLINT.1) * GLINT.2), c[6], c[4], 0.5);
         }
     }
     let g = (ph * 2.0) % 1.0;
     if g < 0.12 {
-        sparkle(p, 0.0, y0 - r * 2.2 * js::cos(TIP), js::round(5.0 * js::sin((g / 0.12) * PI)), c[6], c[4], 0.6);
+        sparkle(p, 0.0, y0 - r * TOP * js::cos(TIP), js::round(TOP_ARM * js::sin((g / 0.12) * PI)), c[6], c[4], 0.6);
     }
     motes(p, &c, t, o, y0, true);
 }

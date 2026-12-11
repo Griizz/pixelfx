@@ -5,6 +5,7 @@
 
 #![allow(dead_code)]
 
+use pixelfx::core::bounds::Fly;
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -713,4 +714,118 @@ pub fn draw_fractures(p: &mut Painter, cracks: &[Vec<[f64; 3]>], reach: f64, cc:
             }
         }
     }
+}
+
+// ---- Geometry: how far the parts of an ice effect reach from its origin. The generic bounds (`Fly`, `reach`, ...)
+// live in `pixelfx::core::bounds`; what follows knows the ice shapes.
+
+/// The cells a `shade` or `each` over the local box [`x0`, `x1`] x [`y0`, `y1`] visits (a cell past each edge).
+pub fn box_reach(x0: f64, y0: f64, x1: f64, y1: f64) -> Extent {
+    Extent::new(1.0 - x0, 1.0 - y0, x1 + 1.0, y1 + 1.0)
+}
+
+/// How far `blade` from (`bx`, `by`) to (`tx`, `ty`), `w` wide at its base, reaches: its shade box.
+pub fn blade_reach(bx: f64, by: f64, tx: f64, ty: f64, w: f64) -> Extent {
+    let pad = w / 2.0 + 2.0;
+    box_reach(js::min(bx, tx) - pad, js::min(by, ty) - pad, js::max(bx, tx) + pad, js::max(by, ty))
+}
+
+/// How far `snowflake` of radius `r` reaches from its centre: arms, side branches (at most `1.14 r`) and forks lie
+/// inside its glow of `3 + 1.2 r` (a flake under 2.6 draws a glow of 4).
+pub fn flake_r(r: f64) -> f64 {
+    js::max(4.0, 3.0 + 1.2 * r) + 1.0
+}
+
+/// Where closed-form `fly` bodies go: they start anywhere in `x` and `y` (`[lo, hi]` each), leave at a speed in `vx`
+/// and `vy`, under gravity `g` and `drag`, for `t` seconds.
+#[allow(clippy::too_many_arguments)]
+pub fn flown(x: [f64; 2], y: [f64; 2], vx: [f64; 2], vy: [f64; 2], g: f64, drag: f64, t: f64) -> Extent {
+    let b = fly_box(0.0, 0.0, vx, vy, g, drag, t);
+    Extent::new(b.l - x[0], b.t - y[0], b.r + x[1], b.b + y[1])
+}
+
+/// How far `sparkle` of arm `arm` reaches from its (floored) centre: the arms, or the glow of `4 + 2 n`.
+pub fn sparkle_r(arm: f64) -> f64 {
+    let n = js::round(arm);
+    js::max(n, 4.0 + 2.0 * n) + 1.0
+}
+
+/// Where closed-form `fly` bodies launched as `f` says go, under gravity `g` and `drag`, over `f.life`.
+pub fn flight(f: &Fly, g: f64, drag: f64) -> Extent {
+    flown(f.x, f.y, f.vx, f.vy, g, drag, f.life)
+}
+
+/// The box that holds `b` placed anywhere in `a`.
+pub fn plus(a: Extent, b: Extent) -> Extent {
+    Extent::new(a.l + b.l, a.t + b.t, a.r + b.r, a.b + b.b)
+}
+
+/// Where panes go: launched as `f` says (both ends of its start ranges, a grid over its speeds) under gravity `g` (of
+/// `GRAVITY`), `drag` and `bounce`, the ground at `ground`, the engine's own `Panes` bounce and skid them over `f.life`.
+/// Returns the box their centres fill, the box they are in when they land hard or crumble (`crumble` seconds after
+/// coming to rest), which is where they shed things, and what `shed(vx)` (a box about the event, for a pane moving at
+/// `vx` then) adds at each of those events: bits that start from the pane's own speed fly with it, not with the
+/// fastest. A pane's corners reach further than its centre, see `centroid_reach`.
+pub fn pane_centres(f: &Fly, phys: (f64, f64, f64), ground: f64, crumble: Option<f64>, brittle: f64, shed: impl Fn(f64) -> Extent) -> (Extent, Extent, Extent) {
+    let (g, drag, bounce) = phys;
+    fn see(b: &mut [f64; 4], x: f64, y: f64) {
+        *b = [b[0].min(x), b[1].min(y), b[2].max(x), b[3].max(y)];
+    }
+    let mut panes = Panes::new(Some(Box::new(move |_| ground)));
+    let mut seen = [f64::MAX, f64::MAX, f64::MIN, f64::MIN];
+    let mut events = seen;
+    let mut sheds = Extent::ZERO;
+    let mut done = std::collections::HashSet::new();
+    for x in f.x {
+        for y in f.y {
+            for i in 0..=4 {
+                for j in 0..=4 {
+                    let (u, w) = (i as f64 / 4.0, j as f64 / 4.0);
+                    let vx = f.vx[0] + (f.vx[1] - f.vx[0]) * u;
+                    let vy = f.vy[0] + (f.vy[1] - f.vy[0]) * w;
+                    panes.add(Pane { pts: vec![[0.0, 0.0]], x, y, vx, vy, g, drag, bounce, brittle, crumble, life: f.life, ..Pane::DEFAULT });
+                    see(&mut seen, x, y);
+                }
+            }
+        }
+    }
+    // a shed is looked at once per pixel of position and 4 px/s of speed (the speed rounded outward)
+    let mut at = |x: f64, y: f64, vx: f64, events: &mut [f64; 4]| {
+        see(events, x, y);
+        let key = (x.round() as i64, y.round() as i64, (vx / 4.0).round() as i64);
+        if done.insert(key) {
+            let (lo, hi) = (shed(vx - 2.0), shed(vx + 2.0));
+            sheds = sheds.union(lo.union(hi).translate(x, y));
+        }
+    };
+    for _ in 0..(f.life / SIM_STEP).ceil() as usize + 1 {
+        panes.update(SIM_STEP, |q, ev| match ev {
+            PaneEv::Land { x, y, .. } => at(x, y, q.vx, &mut events),
+            PaneEv::Crumble => at(q.x, ground, q.vx, &mut events),
+            PaneEv::Skid { .. } => {}
+        });
+        for q in &panes.list {
+            see(&mut seen, q.x, q.y);
+        }
+    }
+    let ext = |b: [f64; 4]| if b[0] > b[2] { Extent::ZERO } else { Extent::new(-b[0], -b[1], b[2], b[3]) };
+    (ext(seen), ext(events), sheds)
+}
+
+/// How far the corners of a convex piece of ice of the given `diameter` reach from its centroid: the centroid
+/// splits every chord through it at least 1:2, so at most 2/3 of the diameter.
+pub fn centroid_reach(diameter: f64) -> f64 {
+    diameter * 2.0 / 3.0
+}
+
+/// How far the corners of a piece of ice shaped `poly` reach from its centroid: 2/3 of its diameter if it is convex,
+/// else all of it. Cutting a convex polygon keeps its pieces convex.
+pub fn piece_reach(poly: &[[f64; 2]]) -> f64 {
+    let d = poly.iter().flat_map(|a| poly.iter().map(move |b| js::hypot(a[0] - b[0], a[1] - b[1]))).fold(0.0, f64::max);
+    let n = poly.len();
+    let turn = |i: usize| {
+        let (a, b, c) = (poly[i], poly[(i + 1) % n], poly[(i + 2) % n]);
+        (b[0] - a[0]) * (c[1] - b[1]) - (b[1] - a[1]) * (c[0] - b[0])
+    };
+    if (0..n).all(|i| turn(i) >= 0.0) || (0..n).all(|i| turn(i) <= 0.0) { centroid_reach(d) } else { d }
 }

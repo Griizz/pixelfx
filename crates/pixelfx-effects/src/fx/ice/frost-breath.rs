@@ -2,6 +2,9 @@
 // the recipes in Sprite Fusion's open-source pixel art VFX (https://www.spritefusion.com/pixel-art-vfx),
 // MIT License, Copyright (c) 2026 Hugo Duprez.
 
+use super::lib_::{box_reach, flight};
+use pixelfx::core::bounds::{reach, Fly};
+use pixelfx::core::fx::Geometry;
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -12,7 +15,7 @@ pub static EFFECT: Effect = Effect {
         name: "Frost breath",
         desc: "A cone of icy wind blowing right: frost puffs billow out, swell and sink, wind streaks race through, ice crystals tumble and glint off a white-hot mouth.",
         tags: &["ice", "breath", "frost", "cone", "wind", "directional", "loop"],
-        geometry: fixed!(size: [184.0, 104.0], origin: [12.0, 50.0]),
+        geometry,
         duration: D,
         loop_: true,
         fps: 30.0,
@@ -37,6 +40,79 @@ pub static EFFECT: Effect = Effect {
 };
 
 const SINK: f64 = 9.0;
+// the wind: a cone's shade runs from `GUST_X.0` to `GUST_X.1` and up to `GUST_H` off the axis; it opens `GUST_OPEN` of
+// the spread's tan from `GUST_HW` and bows down by `GUST_BOW`
+const GUST_X: [f64; 2] = [2.0, 170.0];
+const GUST_H: f64 = 46.0;
+const GUST_HW: f64 = 2.5;
+const GUST_OPEN: f64 = 1.08;
+const GUST_BOW: f64 = 7.0;
+// back puffs: life, speed, start height off the axis, drag, radius (start, growth), the floor their lowest edge sits on
+const BACK_LIFE: [f64; 2] = [1.0, 1.25];
+const BACK_V: [f64; 2] = [170.0, 230.0];
+const BACK_Y: f64 = 1.0;
+const BACK_DRAG: f64 = 1.4;
+const BACK_R: (f64, f64) = (2.0, 12.0);
+const PUFF_FLOOR: f64 = 40.0;
+const PUFF_GLOW: f64 = 1.7;
+// front puffs: the same, at `FRONT_FAN` of the spread
+const FRONT_LIFE: [f64; 2] = [0.7, 0.95];
+const FRONT_FAN: f64 = 0.8;
+const FRONT_V: [f64; 2] = [190.0, 260.0];
+const FRONT_DRAG: f64 = 1.6;
+const FRONT_R: (f64, f64) = (1.5, 8.0);
+// flecks: life, fan, speed, where they start, gravity (of `SINK`), drag, sway
+const FLECK_LIFE: [f64; 2] = [0.8, 1.1];
+const FLECK_FAN: f64 = 1.1;
+const FLECK_V: [f64; 2] = [120.0, 190.0];
+const FLECK_X: f64 = 4.0;
+const FLECK_G: f64 = 1.4;
+const FLECK_DRAG: f64 = 1.5;
+const FLECK_SWAY: f64 = 1.5;
+// streaks: life, fan, speed, start (x, y off the axis), drag, length (least, per speed), glow
+const STREAK_LIFE: [f64; 2] = [0.22, 0.36];
+const STREAK_FAN: f64 = 0.9;
+const STREAK_V: [f64; 2] = [280.0, 380.0];
+const STREAK_X: f64 = 6.0;
+const STREAK_Y: f64 = 2.0;
+const STREAK_DRAG: f64 = 0.9;
+const STREAK_LEN: (f64, f64) = (4.0, 0.03);
+const STREAK_GLOW: f64 = 3.0;
+// crystals: life, speed, start, drag, half length, the glint's glow
+const CRYSTAL_LIFE: [f64; 2] = [0.65, 0.9];
+const CRYSTAL_V: [f64; 2] = [150.0, 230.0];
+const CRYSTAL_X: f64 = 5.0;
+const CRYSTAL_DRAG: f64 = 1.1;
+const CRYSTAL_L: [f64; 2] = [1.5, 2.6];
+const CRYSTAL_GLOW: f64 = 6.0;
+// the mouth: tongues of `TONGUE.0` and up to `TONGUE.1` more (noise is at most 1); the glows there (`MOUTH_GLOW`'s
+// flickering one and the white core)
+const TONGUE: (f64, f64) = (9.0, 6.0);
+const MOUTH_GLOW: [f64; 2] = [24.0, 9.0];
+
+// the wind, the puffs, flecks, streaks and crystals the breath carries (the puffs sink onto `PUFF_FLOOR`), the mouth
+// and its glows; the spread and the power move them
+fn geometry(o: &Opts) -> Geometry {
+    let (sp, power) = (o.num("spread"), o.num("power"));
+    let hw = GUST_HW + GUST_X[1] * js::tan(sp) * GUST_OPEN;
+    let mut e = box_reach(GUST_X[0], -js::min(GUST_H, hw), GUST_X[1], js::min(GUST_H, GUST_BOW + hw));
+    let puffs = |f: Fly, drag: f64, r: (f64, f64)| {
+        let rad = r.0 + r.1;
+        let b = flight(&f, SINK, drag).grow(rad * PUFF_GLOW + 0.5);
+        Extent::new(b.l, b.t, b.r, js::min(b.b, PUFF_FLOOR + (PUFF_GLOW - 1.0) * rad + 0.5))
+    };
+    e = e.union(puffs(Fly::at(3.0, 0.0, BACK_LIFE[1]).y(-BACK_Y, BACK_Y).polar([-sp, sp], [BACK_V[0] * power, BACK_V[1] * power]), BACK_DRAG, BACK_R));
+    e = e.union(puffs(Fly::at(3.0, 0.0, FRONT_LIFE[1]).y(-BACK_Y, BACK_Y).polar([-sp * FRONT_FAN, sp * FRONT_FAN], [FRONT_V[0] * power, FRONT_V[1] * power]), FRONT_DRAG, FRONT_R));
+    let flecks = Fly::at(FLECK_X, 0.0, FLECK_LIFE[1]).polar([-sp * FLECK_FAN, sp * FLECK_FAN], FLECK_V);
+    e = e.union(flight(&flecks, SINK * FLECK_G, FLECK_DRAG).grow(FLECK_SWAY + 1.0));
+    let streaks = Fly::at(STREAK_X, 0.0, STREAK_LIFE[1]).y(-STREAK_Y, STREAK_Y).polar([-sp * STREAK_FAN, sp * STREAK_FAN], STREAK_V);
+    e = e.union(flight(&streaks, 0.0, STREAK_DRAG).grow(js::max(STREAK_LEN.0 + STREAK_V[1] * STREAK_LEN.1, STREAK_GLOW) + 1.0));
+    let crystals = Fly::at(CRYSTAL_X, 0.0, CRYSTAL_LIFE[1]).polar([-sp, sp], CRYSTAL_V);
+    e = e.union(flight(&crystals, SINK, CRYSTAL_DRAG).grow(js::max(CRYSTAL_L[1] + 1.0, CRYSTAL_GLOW) + 1.0));
+    e = e.union(box_reach(2.0, -1.4, 2.0 + TONGUE.0 + TONGUE.1, 1.4)).union(reach(2.5, 0.0, 4.6)).union(reach(2.0, 0.0, MOUTH_GLOW[0]));
+    e = e.union(reach(4.0, 0.0, 24.0)).union(reach(120.0, 6.0, 24.0)).union(reach(60.0, 4.0, 44.0));
+    e.slack().geometry()
+}
 
 #[allow(clippy::too_many_arguments)]
 fn puff(p: &mut Painter, c: &[u32], x: f64, y: f64, r: f64, a: f64, k: f64, front: bool) {
@@ -55,12 +131,12 @@ fn puff(p: &mut Painter, c: &[u32], x: f64, y: f64, r: f64, a: f64, k: f64, fron
 
 fn gust(p: &mut Painter, c: &[u32], t: f64, o: &Opts) {
     let ph = t / D;
-    let sp = js::tan(o.num("spread")) * 1.08;
+    let sp = js::tan(o.num("spread")) * GUST_OPEN;
     let s = o.num("seed");
-    p.each(2.0, -46.0, 170.0, 46.0, |p, x, y, sx, sy| {
-        let u = x / 170.0;
-        let hw = 2.5 + x * sp;
-        let yc = 7.0 * u * u;
+    p.each(GUST_X[0], -GUST_H, GUST_X[1], GUST_H, |p, x, y, sx, sy| {
+        let u = x / GUST_X[1];
+        let hw = GUST_HW + x * sp;
+        let yc = GUST_BOW * u * u;
         let v = (y - yc) / hw;
         if v * v >= 1.0 || u >= 1.0 {
             return;
@@ -85,14 +161,14 @@ pub fn draw_back(p: &mut Painter, t: f64, o: &Opts) {
     let power = o.num("power");
     p.on(Layer::Front);
     gust(p, &c, t, o);
-    cycle(t, D, o.num("back_puffs") as usize, s, |g: &Rng| g.range(1.0, 1.25), |age, life, r, _| {
+    cycle(t, D, o.num("back_puffs") as usize, s, |g: &Rng| g.range(BACK_LIFE[0], BACK_LIFE[1]), |age, life, r, _| {
         let th = r.range(-sp, sp);
-        let v = r.range(170.0, 230.0) * power;
-        let y0 = r.range(-1.0, 1.0);
-        let [x, y] = fly(3.0, y0, v * js::cos(th), v * js::sin(th), age, SINK, 1.4);
+        let v = r.range(BACK_V[0], BACK_V[1]) * power;
+        let y0 = r.range(-BACK_Y, BACK_Y);
+        let [x, y] = fly(3.0, y0, v * js::cos(th), v * js::sin(th), age, SINK, BACK_DRAG);
         let k = age / life;
-        let rad = 2.0 + 12.0 * js::pow(k, 0.75);
-        puff(p, &c, x, js::min(y, 40.0 - rad), rad, 0.75 * js::pow(1.0 - k, 1.2) * js::min(1.0, age / 0.08), k, false);
+        let rad = BACK_R.0 + BACK_R.1 * js::pow(k, 0.75);
+        puff(p, &c, x, js::min(y, PUFF_FLOOR - rad), rad, 0.75 * js::pow(1.0 - k, 1.2) * js::min(1.0, age / 0.08), k, false);
     });
 }
 
@@ -106,35 +182,35 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
     p.glow_line(2.0, 0.0, 50.0, 1.0, 9.0, c[6], 0.3);
     p.glow(60.0, 4.0, 44.0, c[3], 0.16);
     p.on(Layer::Front);
-    cycle(t, D, o.num("front_puffs") as usize, s + 1.0, |g: &Rng| g.range(0.7, 0.95), |age, life, r, _| {
-        let th = r.range(-sp * 0.8, sp * 0.8);
-        let v = r.range(190.0, 260.0) * power;
-        let y0 = r.range(-1.0, 1.0);
-        let [x, y] = fly(3.0, y0, v * js::cos(th), v * js::sin(th), age, SINK, 1.6);
+    cycle(t, D, o.num("front_puffs") as usize, s + 1.0, |g: &Rng| g.range(FRONT_LIFE[0], FRONT_LIFE[1]), |age, life, r, _| {
+        let th = r.range(-sp * FRONT_FAN, sp * FRONT_FAN);
+        let v = r.range(FRONT_V[0], FRONT_V[1]) * power;
+        let y0 = r.range(-BACK_Y, BACK_Y);
+        let [x, y] = fly(3.0, y0, v * js::cos(th), v * js::sin(th), age, SINK, FRONT_DRAG);
         let k = age / life;
-        let rad = 1.5 + 8.0 * js::pow(k, 0.7);
-        puff(p, &c, x, js::min(y, 40.0 - rad), rad, 0.85 * js::pow(1.0 - k, 1.3) * js::min(1.0, age / 0.06), k, true);
+        let rad = FRONT_R.0 + FRONT_R.1 * js::pow(k, 0.7);
+        puff(p, &c, x, js::min(y, PUFF_FLOOR - rad), rad, 0.85 * js::pow(1.0 - k, 1.3) * js::min(1.0, age / 0.06), k, true);
     });
     p.on(Layer::Base);
-    cycle(t, D, o.num("flecks") as usize, s + 2.0, |g: &Rng| g.range(0.8, 1.1), |age, life, r, _| {
-        let th = r.range(-sp * 1.1, sp * 1.1);
-        let v = r.range(120.0, 190.0);
-        let [x, y] = fly(4.0, 0.0, v * js::cos(th), v * js::sin(th), age, SINK * 1.4, 1.5);
+    cycle(t, D, o.num("flecks") as usize, s + 2.0, |g: &Rng| g.range(FLECK_LIFE[0], FLECK_LIFE[1]), |age, life, r, _| {
+        let th = r.range(-sp * FLECK_FAN, sp * FLECK_FAN);
+        let v = r.range(FLECK_V[0], FLECK_V[1]);
+        let [x, y] = fly(FLECK_X, 0.0, v * js::cos(th), v * js::sin(th), age, SINK * FLECK_G, FLECK_DRAG);
         let k = age / life;
-        let sw = js::sin(age * 9.0 + r.range(0.0, TAU)) * 1.5;
+        let sw = js::sin(age * 9.0 + r.range(0.0, TAU)) * FLECK_SWAY;
         if k < 0.85 || (age * 30.0) % 2.0 < 1.0 {
             let col = if r.chance(0.5) { WHITE } else { c[6] };
             p.px(x, y + sw, col);
         }
     });
-    cycle(t, D, o.num("streaks") as usize, s + 3.0, |g: &Rng| g.range(0.22, 0.36), |age, life, r, _| {
-        let th = r.range(-sp * 0.9, sp * 0.9);
-        let v = r.range(280.0, 380.0);
-        let y0 = r.range(-2.0, 2.0);
-        let [x, y] = fly(6.0, y0, v * js::cos(th), v * js::sin(th), age, 0.0, 0.9);
-        let [vx, vy] = fly_v(v * js::cos(th), v * js::sin(th), age, 0.0, 0.9);
+    cycle(t, D, o.num("streaks") as usize, s + 3.0, |g: &Rng| g.range(STREAK_LIFE[0], STREAK_LIFE[1]), |age, life, r, _| {
+        let th = r.range(-sp * STREAK_FAN, sp * STREAK_FAN);
+        let v = r.range(STREAK_V[0], STREAK_V[1]);
+        let y0 = r.range(-STREAK_Y, STREAK_Y);
+        let [x, y] = fly(STREAK_X, y0, v * js::cos(th), v * js::sin(th), age, 0.0, STREAK_DRAG);
+        let [vx, vy] = fly_v(v * js::cos(th), v * js::sin(th), age, 0.0, STREAK_DRAG);
         let sv = js::hypot(vx, vy);
-        let l = 4.0 + sv * 0.03;
+        let l = STREAK_LEN.0 + sv * STREAK_LEN.1;
         let ux = vx / sv;
         let uy = vy / sv;
         let k = age / life;
@@ -146,15 +222,15 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
             |u: f64| if u > 0.8 { WHITE } else if u > 0.4 { c[6] } else { c[4] },
             |u: f64| (if u > 0.35 { 1.0 } else { u / 0.35 }) * (if k < 0.75 { 1.0 } else { (1.0 - k) / 0.25 }),
         );
-        p.glow(x, y, 3.0, c[5], 0.3 * (1.0 - k));
+        p.glow(x, y, STREAK_GLOW, c[5], 0.3 * (1.0 - k));
     });
-    cycle(t, D, o.num("crystals") as usize, s + 4.0, |g: &Rng| g.range(0.65, 0.9), |age, life, r, _| {
+    cycle(t, D, o.num("crystals") as usize, s + 4.0, |g: &Rng| g.range(CRYSTAL_LIFE[0], CRYSTAL_LIFE[1]), |age, life, r, _| {
         let th = r.range(-sp, sp);
-        let v = r.range(150.0, 230.0);
-        let [x, y] = fly(5.0, 0.0, v * js::cos(th), v * js::sin(th), age, SINK, 1.1);
+        let v = r.range(CRYSTAL_V[0], CRYSTAL_V[1]);
+        let [x, y] = fly(CRYSTAL_X, 0.0, v * js::cos(th), v * js::sin(th), age, SINK, CRYSTAL_DRAG);
         let k = age / life;
         let a = r.range(0.0, TAU) + age * r.range(9.0, 15.0) * r.sign();
-        let l = r.range(1.5, 2.6);
+        let l = r.range(CRYSTAL_L[0], CRYSTAL_L[1]);
         let ca = js::cos(a);
         let sa = js::sin(a);
         if k > 0.85 && (age * 30.0) % 2.0 < 1.0 {
@@ -168,20 +244,20 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
                 p.px(x + dx, y + dy, c[6]);
             }
             p.px(x, y, WHITE);
-            p.glow(x, y, 6.0, c[5], 0.5);
+            p.glow(x, y, CRYSTAL_GLOW, c[5], 0.5);
         } else {
             p.glow(x, y, 3.0, c[5], 0.2);
         }
     });
     for i in 0..3 {
         let i = i as f64;
-        let l = 9.0 + 6.0 * loop_noise(ph, 1.2, s + i * 7.0);
+        let l = TONGUE.0 + TONGUE.1 * loop_noise(ph, 1.2, s + i * 7.0);
         let dy = (i - 1.0) * 1.4;
         p.line(2.0, dy * 0.5, 2.0 + l, dy, |u: f64| if u < 0.5 { WHITE } else { c[6] }, |u: f64| if u < 0.6 { 1.0 } else { 1.0 - (u - 0.6) / 0.4 });
     }
     p.ellipse(2.5, 0.0, 4.6, 3.0, c[6], 1.0);
     p.ellipse(2.0, 0.0, 3.0, 1.8, WHITE, 1.0);
     let fl = 0.85 + 0.15 * js::sin(ph * TAU * 3.0);
-    p.glow(2.0, 0.0, 24.0, c[5], o.num("mouth_glow") * fl);
-    p.glow(2.0, 0.0, 9.0, WHITE, 0.5 * fl);
+    p.glow(2.0, 0.0, MOUTH_GLOW[0], c[5], o.num("mouth_glow") * fl);
+    p.glow(2.0, 0.0, MOUTH_GLOW[1], WHITE, 0.5 * fl);
 }

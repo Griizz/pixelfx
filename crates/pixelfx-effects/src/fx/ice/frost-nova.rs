@@ -1,4 +1,6 @@
-
+use super::lib_::box_reach;
+use pixelfx::core::bounds::{dust, ellipse_reach, flake, reach, shard, twinkle, Fly};
+use pixelfx::core::fx::Geometry;
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -7,7 +9,7 @@ pub static EFFECT: Effect = Effect {
         name: "Frost nova",
         desc: "Frost spirals into a spinning snowflake, then a wave blooms three rings of ice crystals round the caster; snow drifts, frost creeps, and the ice melts back into the floor.",
         tags: &["ice", "nova", "aoe", "frost", "magic", "one-shot"],
-        geometry: fixed!(size: [288.0, 192.0], origin: [144.0, 150.0]),
+        geometry,
         duration: 3.4,
         loop_: false,
         fps: 30.0,
@@ -78,6 +80,133 @@ const RINGS: [Ring; 3] = [
     Ring { q: [0.36, 0.52], h: [13.0, 19.0], w: [7.0, 9.0], n: 3, kids: 1 },
     Ring { q: [0.62, 0.9], h: [5.0, 10.0], w: [4.0, 6.0], n: 4, kids: 0 },
 ];
+// the crystals: each ring's children (height, offset, lean as shares; width) and the lean of its main one;
+// `out_back_s(.., 2.6)` overshoots its end by `GROW_MAX`
+const KID_H: [f64; 2] = [0.4, 0.62];
+const KID_DX: [f64; 2] = [0.3, 0.5];
+const KID_LEAN: [f64; 2] = [0.35, 0.6];
+const KID_W: f64 = 0.62;
+const MAIN_LEAN: [f64; 2] = [0.1, 0.28];
+const GROW_MAX: f64 = 1.21;
+// the snowflake (beat at most), the flare and glow at the burst, the lights
+const BEAT_MAX: f64 = 1.55;
+const FLARE: f64 = 36.0;
+const BURST_GLOW: f64 = 46.0;
+const LIGHTS: [f64; 2] = [84.0, 45.0];
+// the frost along the floor (tuft and root heights), the wave's glow on each side, the glows along the floor
+const FROST_TUFT: (f64, f64) = (1.0, 3.0);
+const FROST_ROOT: (f64, f64) = (4.0, 4.0);
+const SIDE_GLOW: f64 = 22.0;
+const FLOOR_GLOW: (f64, f64, f64) = (3.0, -4.0, 26.0);
+// the charge: streaks fall in from `STREAK_D` away (life `STREAK_LIFE`), vapour from `PUFF_D`
+const STREAK_D: [f64; 2] = [26.0, 58.0];
+const STREAK_LIFE: [f64; 2] = [0.2, 0.3];
+const PUFF_D: [f64; 2] = [28.0, 60.0];
+const PUFF_VX: [f64; 2] = [35.0, 70.0];
+const PUFF_Y: f64 = 2.0;
+const PUFF_VY: [f64; 2] = [0.0, 3.0];
+const PUFF_LIFE: [f64; 2] = [0.35, 0.5];
+const PUFF_SIZE: [f64; 2] = [2.0, 3.0];
+// the burst: shards (start across, fan, speed, physics, life, size), flurry (speed, life)
+const SHARD_X: f64 = 3.0;
+const SHARD_FAN: [f64; 2] = [-PI, 0.25];
+const SHARD_V: [f64; 2] = [110.0, 280.0];
+const SHARD_PHYS: (f64, f64, f64) = (0.7, 0.6, 0.3);
+const SHARD_LIFE: [f64; 2] = [0.9, 1.5];
+const SHARD_S: [f64; 2] = [1.5, 3.5];
+const FLURRY_V: [f64; 2] = [40.0, 160.0];
+const FLURRY_LIFE: [f64; 2] = [1.2, 1.8];
+// at the wave's head: vapour (start spread, up, speed, life, size) and flakes (speed, life)
+const HEAD_X: f64 = 2.0;
+const HEAD_Y: [f64; 2] = [0.0, 5.0];
+const HEAD_VX: [f64; 2] = [15.0, 75.0];
+const HEAD_VY: [f64; 2] = [2.0, 15.0];
+const HEAD_LIFE: [f64; 2] = [0.6, 1.0];
+const HEAD_SIZE: [f64; 2] = [3.0, 5.5];
+const HEAD_FLAKE_VX: [f64; 2] = [10.0, 45.0];
+const HEAD_FLAKE_VY: [f64; 2] = [30.0, 85.0];
+const HEAD_FLAKE_LIFE: [f64; 2] = [1.1, 1.9];
+// a crystal coming up: shards (fan, speed scaled by `0.5 + h / 40`, physics, life, size), a puff, a glint, a twinkle
+const UP_X: f64 = 3.0;
+const UP_FAN: f64 = 1.3;
+const UP_V: [f64; 2] = [60.0, 200.0];
+const UP_PHYS: (f64, f64, f64) = (0.8, 0.6, 0.3);
+const UP_LIFE: [f64; 2] = [0.9, 1.6];
+const UP_S: [f64; 2] = [1.5, 3.0];
+const UP_PUFF_VX: f64 = 30.0;
+const UP_PUFF_VY: [f64; 2] = [2.0, 8.0];
+const UP_PUFF_LIFE: [f64; 2] = [0.5, 0.9];
+const UP_PUFF_SIZE: [f64; 2] = [2.5, 4.0];
+const GLINT: (f64, [f64; 2], [f64; 2]) = (3.0, [0.3, 0.6], [1.0, 2.4]);
+const GLINT2: (f64, [f64; 2], [f64; 2]) = (3.0, [0.3, 0.6], [0.6, 2.2]);
+// snow drifting down over the nova (up, drift, fall, life), the melt's vapour (up, speed, life, size)
+const DRIFT_Y: [f64; 2] = [40.0, 90.0];
+const DRIFT_VX: f64 = 5.0;
+const DRIFT_VY: [f64; 2] = [3.0, 10.0];
+const DRIFT_LIFE: [f64; 2] = [1.1, 1.5];
+const MELT_X: f64 = 0.8;
+const MELT_Y: f64 = 3.0;
+const MELT_VX: f64 = 10.0;
+const MELT_VY: [f64; 2] = [6.0, 16.0];
+const MELT_LIFE: [f64; 2] = [0.6, 1.0];
+const MELT_SIZE: [f64; 2] = [3.0, 5.0];
+const HAZE: f64 = 1.8;
+
+// the snowflake (largest when it beats) with its glow, the burst's flare, glow and lights, the ring and its glows, the
+// frost along the floor, the crystals of every ring at their tallest and overshooting as they grow, the glows along the
+// floor, and what flies: the charge's streaks and vapour, the burst's shards and flurry, the wave's vapour and flakes,
+// each crystal's shards, puff and glints, the drifting snow and the melt's vapour; reach, flake size and crystal
+// height move them
+fn geometry(o: &Opts) -> Geometry {
+    let (rch, fs, hk) = (o.num("reach"), o.num("flake_size"), o.num("crystal_height"));
+    let l = (2.0 + fs) * BEAT_MAX;
+    let mut e = reach(0.0, CORE_Y, js::max(10.0 + 3.0 * l, js::max(FLARE + 1.5, BURST_GLOW)));
+    e = e.union(reach(0.0, CORE_Y, js::max(LIGHTS[0], LIGHTS[1])));
+    e = e.union(ellipse_reach(0.0, 0.0, rch + 2.0, (rch + 2.0) * 0.16).grow(1.0));
+    e = e.union(reach(rch + 2.0, -2.0, SIDE_GLOW)).union(reach(-rch - 2.0, -2.0, SIDE_GLOW));
+    e = e.union(Extent::new(rch + 2.0, js::round(FROST_TUFT.0 + FROST_TUFT.1) + 1.0, rch + 2.0, FROST_ROOT.0 + FROST_ROOT.1 + 1.0));
+    let fx = FLOOR_GLOW.0 / (FLOOR_GLOW.0 + 0.5) * rch;
+    e = e.union(reach(fx, FLOOR_GLOW.1, FLOOR_GLOW.2)).union(reach(-fx, FLOOR_GLOW.1, FLOOR_GLOW.2));
+    // the crystals
+    let mut hmax: f64 = 0.0;
+    for ring in &RINGS {
+        let xr = ring.q[1] * rch;
+        let (h, w) = (ring.h[1] * hk, ring.w[1]);
+        hmax = js::max(hmax, h);
+        let half = (KID_DX[1] + KID_W / 2.0) * w + w / 2.0 + js::max(MAIN_LEAN[1], KID_LEAN[1] * KID_H[1]) * h * GROW_MAX + 3.0;
+        e = e.union(box_reach(-xr - half, -h * GROW_MAX - 3.0, xr + half, 1.0));
+    }
+    let xs = RINGS[2].q[1] * rch;
+    // the charge
+    e = e.union(reach(0.0, CORE_Y, STREAK_D[1] + 12.0));
+    let charge = Fly::at(0.0, 0.0, PUFF_LIFE[1]).x(-PUFF_D[1], PUFF_D[1]).y(-PUFF_Y, 0.0).speed([-PUFF_VX[1], PUFF_VX[1]], [-PUFF_VY[1], 0.0]);
+    e = e.union(dust(&charge, PUFF_SIZE[1] * HAZE));
+    // the burst
+    let burst = Fly::at(0.0, CORE_Y, SHARD_LIFE[1]).x(-SHARD_X, SHARD_X).polar(SHARD_FAN, SHARD_V);
+    let mut debris = shard(&burst, SHARD_PHYS.0, SHARD_PHYS.1, SHARD_PHYS.2, SHARD_S[1]);
+    let flurry = Fly::at(0.0, CORE_Y, FLURRY_LIFE[1]).polar([-PI, 0.0], FLURRY_V);
+    e = e.union(flake(&flurry));
+    // the wave's head
+    let head = Fly::at(0.0, 0.0, HEAD_LIFE[1]).x(-rch - HEAD_X, rch + HEAD_X).y(-HEAD_Y[1], -HEAD_Y[0]).speed([-HEAD_VX[1], HEAD_VX[1]], [-HEAD_VY[1], -HEAD_VY[0]]);
+    e = e.union(dust(&head, HEAD_SIZE[1] * HAZE));
+    let head_flake = Fly::at(0.0, -2.0, HEAD_FLAKE_LIFE[1]).x(-rch, rch).speed([-HEAD_FLAKE_VX[1], HEAD_FLAKE_VX[1]], [-HEAD_FLAKE_VY[1], -HEAD_FLAKE_VY[0]]);
+    e = e.union(flake(&head_flake));
+    // the crystals' shards, puffs and glints
+    let k = 0.5 + hmax / 40.0;
+    let site = |life: f64, pad: f64| Fly::at(0.0, 0.0, life).x(-xs - pad, xs + pad);
+    let spray = site(UP_LIFE[1], UP_X).polar([-PI / 2.0 - UP_FAN, -PI / 2.0 + UP_FAN], [UP_V[0] * 0.5, UP_V[1] * k]);
+    debris = debris.union(shard(&spray, UP_PHYS.0, UP_PHYS.1, UP_PHYS.2, UP_S[1]));
+    let puff = site(UP_PUFF_LIFE[1], 0.0).y(-1.0, -1.0).speed([-UP_PUFF_VX, UP_PUFF_VX], [-UP_PUFF_VY[1], -UP_PUFF_VY[0]]);
+    e = e.union(dust(&puff, UP_PUFF_SIZE[1] * HAZE));
+    let glint = site(GLINT.1[1], UP_X).y(-hmax * 0.9, -2.0).speed([0.0; 2], [-GLINT.0; 2]);
+    e = e.union(twinkle(&glint, js::max(GLINT.2[1], GLINT2.2[1])));
+    // the drifting snow and the melt
+    let drift = Fly::at(0.0, 0.0, DRIFT_LIFE[1]).x(-rch, rch).y(-DRIFT_Y[1], -DRIFT_Y[0]).speed([-DRIFT_VX, DRIFT_VX], DRIFT_VY);
+    e = e.union(flake(&drift));
+    let melt = Fly::at(0.0, 0.0, MELT_LIFE[1]).x(-rch * MELT_X, rch * MELT_X).y(-MELT_Y, 0.0).speed([-MELT_VX, MELT_VX], [-MELT_VY[1], -MELT_VY[0]]);
+    e = e.union(dust(&melt, MELT_SIZE[1] * HAZE));
+    e.union(debris).slack().geometry()
+}
 
 #[allow(clippy::too_many_arguments)]
 fn frost(p: &mut Painter, c: &[u32], x0: f64, x1: f64, reach: f64, a: f64, edge: f64) {
@@ -92,8 +221,8 @@ fn frost(p: &mut Painter, c: &[u32], x0: f64, x1: f64, reach: f64, a: f64, edge:
         }
         let h = rand!(x, 17);
         let fresh = edge > 0.0 && d > edge - 3.0;
-        let tuft = if h < 0.45 { js::round((1.0 + rand!(x, 5) * 3.0) * (1.0 - q * 0.6)) } else { 0.0 };
-        let dd = (4.0 + rand!(x, 11) * 4.0) * (1.0 - q * 0.5);
+        let tuft = if h < 0.45 { js::round((FROST_TUFT.0 + rand!(x, 5) * FROST_TUFT.1) * (1.0 - q * 0.6)) } else { 0.0 };
+        let dd = (FROST_ROOT.0 + rand!(x, 11) * FROST_ROOT.1) * (1.0 - q * 0.5);
         p.dot(x, 0.0, if fresh || h < 0.25 { WHITE } else { c[6] }, k);
         let mut j = 1.0;
         while j <= tuft {
@@ -198,13 +327,13 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
                 let q = ring.q[0] + ((ring.q[1] - ring.q[0]) * (i as f64 + r.range(0.2, 0.8))) / n as f64;
                 let h = r.range(ring.h[0], ring.h[1]) * hk;
                 let w = r.range(ring.w[0], ring.w[1]);
-                let mut parts = vec![Part { dx: 0.0, h, w, lean: side * h * r.range(0.1, 0.28) }];
+                let mut parts = vec![Part { dx: 0.0, h, w, lean: side * h * r.range(MAIN_LEAN[0], MAIN_LEAN[1]) }];
                 for k in 0..ring.kids {
                     let s = if k % 2 != 0 { -side } else { side };
-                    let kh = h * r.range(0.4, 0.62);
-                    let dx = s * r.range(0.3, 0.5) * w;
-                    let lean = s * kh * r.range(0.35, 0.6);
-                    parts.insert(0, Part { dx, h: kh, w: w * 0.62, lean });
+                    let kh = h * r.range(KID_H[0], KID_H[1]);
+                    let dx = s * r.range(KID_DX[0], KID_DX[1]) * w;
+                    let lean = s * kh * r.range(KID_LEAN[0], KID_LEAN[1]);
+                    parts.insert(0, Part { dx, h: kh, w: w * KID_W, lean });
                 }
                 let t0 = reached_at(q * reach) + r.range(0.0, 0.03);
                 let phase = r.next();
@@ -260,7 +389,7 @@ impl FrostNova {
         band(p, 0.0, 0.0, self.front(t) + 2.0, 0.16, js::max(2.0, self.wave * js::pow(1.0 - u, 0.7)), if u < 0.75 { 1.0 } else { (1.0 - u) / 0.25 }, c, |g| (js::sin(g) < 0.0) == back, t - CHARGE < 0.1);
         if !back {
             for s in [-1.0, 1.0] {
-                p.glow(s * (self.front(t) + 2.0), -2.0, 22.0, c[5], 0.55 * (1.0 - u));
+                p.glow(s * (self.front(t) + 2.0), -2.0, SIDE_GLOW, c[5], 0.55 * (1.0 - u));
             }
         }
     }
@@ -276,8 +405,8 @@ impl Sim for FrostNova {
         if t < CHARGE - 0.06 {
             if r.chance(0.9) {
                 let a = r.range(0.0, TAU);
-                let d = r.range(26.0, 58.0);
-                let tt = r.range(0.2, 0.3);
+                let d = r.range(STREAK_D[0], STREAK_D[1]);
+                let tt = r.range(STREAK_LIFE[0], STREAK_LIFE[1]);
                 let v = (d * 3.0) / (js::exp(3.0 * tt) - 1.0);
                 let x = js::cos(a) * d;
                 let y = js::min(CORE_Y + js::sin(a) * d * 0.8, -2.0);
@@ -287,45 +416,45 @@ impl Sim for FrostNova {
             }
             if r.chance(0.14) {
                 let s = r.sign();
-                ps.spawn(P::VAPOUR, s * r.range(28.0, 60.0), -r.range(0.0, 2.0), -s * r.range(35.0, 70.0), -r.range(0.0, 3.0), r.range(0.35, 0.5), c[6], r.range(2.0, 3.0), 0.0, 0);
+                ps.spawn(P::VAPOUR, s * r.range(PUFF_D[0], PUFF_D[1]), -r.range(0.0, PUFF_Y), -s * r.range(PUFF_VX[0], PUFF_VX[1]), -r.range(PUFF_VY[0], PUFF_VY[1]), r.range(PUFF_LIFE[0], PUFF_LIFE[1]), c[6], r.range(PUFF_SIZE[0], PUFF_SIZE[1]), 0.0, 0);
             }
         }
         if t >= CHARGE && !self.released {
             self.released = true;
-            self.lights.add(0.0, CORE_Y, 84.0, c[4], 0.8, 0.55);
-            self.lights.add(0.0, CORE_Y, 45.0, WHITE, 0.7, 0.12);
+            self.lights.add(0.0, CORE_Y, LIGHTS[0], c[4], 0.8, 0.55);
+            self.lights.add(0.0, CORE_Y, LIGHTS[1], WHITE, 0.7, 0.12);
             for _ in 0..self.shards {
-                let a = r.range(-PI, 0.25);
-                let sp = r.range(110.0, 280.0);
+                let a = r.range(SHARD_FAN[0], SHARD_FAN[1]);
+                let sp = r.range(SHARD_V[0], SHARD_V[1]);
                 bits.add(Bit {
                     kind: B::SHARD,
-                    x: r.range(-3.0, 3.0),
+                    x: r.range(-SHARD_X, SHARD_X),
                     y: CORE_Y,
                     vx: js::cos(a) * sp,
                     vy: js::sin(a) * sp,
-                    g: 0.7,
-                    drag: 0.6,
-                    bounce: 0.3,
-                    life: r.range(0.9, 1.5),
+                    g: SHARD_PHYS.0,
+                    drag: SHARD_PHYS.1,
+                    bounce: SHARD_PHYS.2,
+                    life: r.range(SHARD_LIFE[0], SHARD_LIFE[1]),
                     a: r.range(0.0, TAU),
                     va: r.range(-20.0, 20.0),
-                    s: r.range(1.5, 3.5),
+                    s: r.range(SHARD_S[0], SHARD_S[1]),
                     c: r.pick(&[c[7], c[6], c[5]]),
                     ..Bit::default()
                 });
             }
             for _ in 0..self.flurry {
                 let a = r.range(-PI, 0.0);
-                let sp = r.range(40.0, 160.0);
-                ps.spawn(P::FLAKE, 0.0, CORE_Y, js::cos(a) * sp, js::sin(a) * sp, r.range(1.2, 1.8), if r.chance(0.6) { WHITE } else { c[6] }, r.range(0.5, 1.6), 0.0, 0);
+                let sp = r.range(FLURRY_V[0], FLURRY_V[1]);
+                ps.spawn(P::FLAKE, 0.0, CORE_Y, js::cos(a) * sp, js::sin(a) * sp, r.range(FLURRY_LIFE[0], FLURRY_LIFE[1]), if r.chance(0.6) { WHITE } else { c[6] }, r.range(0.5, 1.6), 0.0, 0);
             }
         }
         let fr = if t < CHARGE { 0.0 } else { reach * (1.0 - js::pow(1.0 - clamp01((t - CHARGE) / SPREAD), 3.0)) };
         if t > CHARGE && t < CHARGE + SPREAD {
             for s in [-1.0, 1.0] {
-                ps.spawn(P::VAPOUR, s * fr + r.range(-2.0, 2.0), -r.range(0.0, 5.0), s * r.range(15.0, 75.0), -r.range(2.0, 15.0), r.range(0.6, 1.0), if r.chance(0.7) { c[6] } else { c[5] }, r.range(3.0, 5.5) * (1.0 - 0.4 * (fr / reach)), 0.0, 0);
+                ps.spawn(P::VAPOUR, s * fr + r.range(-HEAD_X, HEAD_X), -r.range(HEAD_Y[0], HEAD_Y[1]), s * r.range(HEAD_VX[0], HEAD_VX[1]), -r.range(HEAD_VY[0], HEAD_VY[1]), r.range(HEAD_LIFE[0], HEAD_LIFE[1]), if r.chance(0.7) { c[6] } else { c[5] }, r.range(HEAD_SIZE[0], HEAD_SIZE[1]) * (1.0 - 0.4 * (fr / reach)), 0.0, 0);
                 if r.chance(0.45) {
-                    ps.spawn(P::FLAKE, s * fr, -2.0, s * r.range(10.0, 45.0), -r.range(30.0, 85.0), r.range(1.1, 1.9), if r.chance(0.5) { WHITE } else { c[6] }, r.range(0.5, 1.2), 0.0, 0);
+                    ps.spawn(P::FLAKE, s * fr, -2.0, s * r.range(HEAD_FLAKE_VX[0], HEAD_FLAKE_VX[1]), -r.range(HEAD_FLAKE_VY[0], HEAD_FLAKE_VY[1]), r.range(HEAD_FLAKE_LIFE[0], HEAD_FLAKE_LIFE[1]), if r.chance(0.5) { WHITE } else { c[6] }, r.range(0.5, 1.2), 0.0, 0);
                 }
             }
         }
@@ -335,29 +464,29 @@ impl Sim for FrostNova {
                 let n = 2.0 + js::round(s.h / 8.0);
                 let mut i = 0.0;
                 while i < n {
-                    let a = -PI / 2.0 + r.range(-1.3, 1.3);
-                    let sp = r.range(60.0, 200.0) * (0.5 + s.h / 40.0);
+                    let a = -PI / 2.0 + r.range(-UP_FAN, UP_FAN);
+                    let sp = r.range(UP_V[0], UP_V[1]) * (0.5 + s.h / 40.0);
                     bits.add(Bit {
                         kind: B::SHARD,
-                        x: s.x + r.range(-3.0, 3.0),
+                        x: s.x + r.range(-UP_X, UP_X),
                         y: 0.0,
                         vx: js::cos(a) * sp,
                         vy: js::sin(a) * sp,
-                        g: 0.8,
-                        drag: 0.6,
-                        bounce: 0.3,
-                        life: r.range(0.9, 1.6),
+                        g: UP_PHYS.0,
+                        drag: UP_PHYS.1,
+                        bounce: UP_PHYS.2,
+                        life: r.range(UP_LIFE[0], UP_LIFE[1]),
                         a: r.range(0.0, TAU),
                         va: r.range(-18.0, 18.0),
-                        s: r.range(1.5, 3.0),
+                        s: r.range(UP_S[0], UP_S[1]),
                         c: r.pick(&[c[7], c[6], c[5]]),
                         ..Bit::default()
                     });
                     i += 1.0;
                 }
-                ps.spawn(P::VAPOUR, s.x, -1.0, r.range(-30.0, 30.0), -r.range(2.0, 8.0), r.range(0.5, 0.9), c[6], r.range(2.5, 4.0), 0.0, 0);
+                ps.spawn(P::VAPOUR, s.x, -1.0, r.range(-UP_PUFF_VX, UP_PUFF_VX), -r.range(UP_PUFF_VY[0], UP_PUFF_VY[1]), r.range(UP_PUFF_LIFE[0], UP_PUFF_LIFE[1]), c[6], r.range(UP_PUFF_SIZE[0], UP_PUFF_SIZE[1]), 0.0, 0);
                 if s.h > 10.0 {
-                    ps.spawn(P::STAR, s.x + r.range(-3.0, 3.0), -r.range(4.0, s.h * 0.8), 0.0, -3.0, r.range(0.3, 0.6), c[6], r.range(1.0, 2.4), 0.0, 0);
+                    ps.spawn(P::STAR, s.x + r.range(-UP_X, UP_X), -r.range(4.0, s.h * 0.8), 0.0, -GLINT.0, r.range(GLINT.1[0], GLINT.1[1]), c[6], r.range(GLINT.2[0], GLINT.2[1]), 0.0, 0);
                 }
             }
         }
@@ -365,11 +494,11 @@ impl Sim for FrostNova {
             if r.chance(0.5) {
                 let s = &self.sites[r.pick_index(self.sites.len())];
                 if s.up {
-                    ps.spawn(P::STAR, s.x + r.range(-3.0, 3.0), -r.range(2.0, s.h * 0.9), 0.0, -3.0, r.range(0.3, 0.6), if r.chance(0.6) { c[6] } else { WHITE }, r.range(0.6, 2.2), 0.0, 0);
+                    ps.spawn(P::STAR, s.x + r.range(-UP_X, UP_X), -r.range(2.0, s.h * 0.9), 0.0, -GLINT2.0, r.range(GLINT2.1[0], GLINT2.1[1]), if r.chance(0.6) { c[6] } else { WHITE }, r.range(GLINT2.2[0], GLINT2.2[1]), 0.0, 0);
                 }
             }
             if t < HOLD - 0.3 && r.chance(0.16) {
-                ps.spawn(P::FLAKE, r.range(-1.0, 1.0) * fr, -r.range(40.0, 90.0), r.range(-5.0, 5.0), r.range(3.0, 10.0), r.range(1.1, 1.5), if r.chance(0.5) { WHITE } else { c[6] }, r.range(0.5, 1.4), 0.0, 0);
+                ps.spawn(P::FLAKE, r.range(-1.0, 1.0) * fr, -r.range(DRIFT_Y[0], DRIFT_Y[1]), r.range(-DRIFT_VX, DRIFT_VX), r.range(DRIFT_VY[0], DRIFT_VY[1]), r.range(DRIFT_LIFE[0], DRIFT_LIFE[1]), if r.chance(0.5) { WHITE } else { c[6] }, r.range(0.5, 1.4), 0.0, 0);
             }
         }
         if t > HOLD && t < HOLD + MELT {
@@ -378,7 +507,7 @@ impl Sim for FrostNova {
                 bits.add(Bit { kind: B::DRIP, x: s.x + r.range(-3.0, 3.0), y: -r.range(3.0, s.h * 0.6 * (1.0 - sink(t))), vy: 10.0, g: 0.6, life: 1.0, c: c[5], ..Bit::default() });
             }
             if r.chance(0.25) {
-                ps.spawn(P::VAPOUR, r.range(-1.0, 1.0) * reach * 0.8, -r.range(0.0, 3.0), r.range(-10.0, 10.0), -r.range(6.0, 16.0), r.range(0.6, 1.0), c[5], r.range(3.0, 5.0), 0.0, 0);
+                ps.spawn(P::VAPOUR, r.range(-1.0, 1.0) * reach * MELT_X, -r.range(0.0, MELT_Y), r.range(-MELT_VX, MELT_VX), -r.range(MELT_VY[0], MELT_VY[1]), r.range(MELT_LIFE[0], MELT_LIFE[1]), c[5], r.range(MELT_SIZE[0], MELT_SIZE[1]), 0.0, 0);
             }
         }
         ps.update(dt);
@@ -412,14 +541,14 @@ impl Sim for FrostNova {
             snowflake(p, c, 0.0, CORE_Y, (2.0 + self.flake_size * k * k) * beat, t * 4.0, k);
         } else if t < CHARGE + 0.22 {
             let a = (t - CHARGE) / 0.22;
-            flare(p, 0.0, CORE_Y, 36.0 * js::pow(1.0 - a, 1.5), 1.0 - a, c);
-            p.glow(0.0, CORE_Y, 46.0, WHITE, 0.6 * (1.0 - a));
+            flare(p, 0.0, CORE_Y, FLARE * js::pow(1.0 - a, 1.5), 1.0 - a, c);
+            p.glow(0.0, CORE_Y, BURST_GLOW, WHITE, 0.6 * (1.0 - a));
         }
         if t > CHARGE {
             let k = (1.0 - smooth(HOLD, HOLD + MELT + 0.3, t)) * (0.85 + 0.15 * js::sin(t * 2.4));
             let fr = self.front(t);
             for i in -3..=3 {
-                p.glow((i as f64 / 3.5) * fr, -4.0, 26.0, c[4], 0.16 * k);
+                p.glow((i as f64 / (FLOOR_GLOW.0 + 0.5)) * fr, FLOOR_GLOW.1, FLOOR_GLOW.2, c[4], 0.16 * k);
             }
         }
         self.bits.draw(p);
