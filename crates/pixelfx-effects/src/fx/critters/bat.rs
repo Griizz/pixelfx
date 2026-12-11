@@ -1,5 +1,5 @@
-use super::lib_::{rect, shift, sweep, Cells, Grid};
-use pixelfx::core::bounds::reach;
+use super::lib_::{shift, Cells, Grid};
+use pixelfx::core::bounds::{reach, rect, sweep};
 use pixelfx::core::fx::Geometry;
 use pixelfx::core::js;
 use pixelfx::core::*;

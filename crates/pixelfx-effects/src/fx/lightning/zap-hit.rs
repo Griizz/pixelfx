@@ -1,7 +1,7 @@
 //! The arc's halo-body-core inking, its flicker and the light that strobes as it dies follow Sprite Fusion's
 //! open-source lightning (https://www.spritefusion.com/pixel-art-vfx/lightning), MIT License, Copyright (c) 2026 Hugo Duprez.
-use super::lib_::{crackle, crackle_margin, glow_reach, stroke, stroke_margin, zigzag, zigzag_dev, zigzag_reach, Bolt, StrokeOpts};
-use pixelfx::core::bounds::{reach, smoke, Fly};
+use super::lib_::{crackle, crackle_margin, stroke, stroke_margin, zigzag, zigzag_dev, zigzag_reach, Bolt, StrokeOpts};
+use pixelfx::core::bounds::{glow_reach, reach, smoke, Fly};
 use pixelfx::core::fx::Geometry;
 use pixelfx::core::js;
 use pixelfx::core::*;

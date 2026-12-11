@@ -2,8 +2,7 @@
 // are adapted from Sprite Fusion's open-source energy bolt (https://www.spritefusion.com/pixel-art-vfx/energy),
 // MIT License, Copyright (c) 2026 Hugo Duprez.
 
-use super::lib_::glow_radius;
-use pixelfx::core::bounds::{mote, reach, spark, twinkle, Fly};
+use pixelfx::core::bounds::{glow_radius, mote, reach, spark, twinkle, Fly};
 use pixelfx::core::fx::Geometry;
 use pixelfx::core::js;
 use pixelfx::core::*;

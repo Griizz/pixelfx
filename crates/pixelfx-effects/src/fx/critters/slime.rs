@@ -1,8 +1,8 @@
 // The puddle (a domed wet surface with glints sliding along it, bubbles that swell and pop) is adapted from
 // Sprite Fusion's open-source poison puddle (https://www.spritefusion.com/pixel-art-vfx/poison),
 // MIT License, Copyright (c) 2026 Hugo Duprez.
-use super::lib_::{curve, flight, glow_radius, lnoise, rect, shift, spring, toss, Cells, Grid};
-use pixelfx::core::bounds::reach;
+use super::lib_::{curve, lnoise, shift, spring, toss, Cells, Grid};
+use pixelfx::core::bounds::{flown, glow_radius, reach, rect};
 use pixelfx::core::fx::Geometry;
 use pixelfx::core::js;
 use pixelfx::core::*;
@@ -104,7 +104,7 @@ fn geometry(o: &Opts) -> Geometry {
         // the longest flight: straight up fast, from the highest start, down to the floor
         let t = (up + (up * up + 2.0 * G * (DROP_FLOOR - (-1.0 - DROP_R[1]))).sqrt()) / G;
         let x0 = sn * DROP_R[0];
-        let fly = flight([-x0, x0], [-1.0 - DROP_R[1], y0], [-sn * DROP_V[1] * DROP_FWD, sn * DROP_V[1] * DROP_FWD], [-DROP_V[1], -cs * DROP_V[0]], G, 0.0, t);
+        let fly = flown([-x0, x0], [-1.0 - DROP_R[1], y0], [-sn * DROP_V[1] * DROP_FWD, sn * DROP_V[1] * DROP_FWD], [-DROP_V[1], -cs * DROP_V[0]], G, 0.0, t);
         // sideways it goes as far as it lands: the fastest, at the angle that trades height for distance
         let mut xr = 0.0f64;
         for i in 0..=120 {

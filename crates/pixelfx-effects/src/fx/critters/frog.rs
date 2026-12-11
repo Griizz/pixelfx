@@ -1,5 +1,5 @@
-use super::lib_::{rect, shadow, shift, spring, sweep, toss, Cells, Grid, Swarm};
-use pixelfx::core::bounds::ellipse_reach;
+use super::lib_::{shadow, shift, spring, toss, Cells, Grid, Swarm};
+use pixelfx::core::bounds::{ellipse_reach, rect, sweep};
 use pixelfx::core::fx::Geometry;
 use pixelfx::core::js;
 use pixelfx::core::*;

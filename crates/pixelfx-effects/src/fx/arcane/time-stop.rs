@@ -1,8 +1,8 @@
 // The cracks walking out from a point and the burst into tumbling shards, glints and light are adapted from
 // Sprite Fusion's open-source ice shatter (https://www.spritefusion.com/pixel-art-vfx/ice), MIT License,
 // Copyright (c) 2026 Hugo Duprez.
-use super::lib_::{glow_radius, glow_reach, glow_ring_reach};
-use pixelfx::core::bounds::{bits, dust, ellipse_reach, mote, reach, shard, spark, twinkle, Fly};
+use super::lib_::glow_ring_reach;
+use pixelfx::core::bounds::{bits, dust, ellipse_reach, glow_radius, glow_reach, mote, reach, shard, spark, twinkle, Fly};
 use pixelfx::core::fx::Geometry;
 use pixelfx::core::js;
 use pixelfx::core::*;

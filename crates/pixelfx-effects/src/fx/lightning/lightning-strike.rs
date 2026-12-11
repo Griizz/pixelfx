@@ -1,7 +1,7 @@
 //! The stepped leader, the stroke flicker, the cooling channel and the scorch follow Sprite Fusion's open-source
 //! lightning (https://www.spritefusion.com/pixel-art-vfx/lightning), MIT License, Copyright (c) 2026 Hugo Duprez.
-use super::lib_::{bend, crackle, crackle_margin, ember, glow_reach, heat, scorch, scorch_reach, stroke, stroke_margin, trace, zigzag, zigzag_reach, Bolt, Path, StrokeOpts, SOOT, SOOT2};
-use pixelfx::core::bounds::{dust, ellipse_reach, grit, mote, reach, smoke, spark, Fly};
+use super::lib_::{bend, crackle, crackle_margin, heat, scorch, scorch_reach, stroke, stroke_margin, trace, zigzag, zigzag_reach, Bolt, Path, StrokeOpts, SOOT, SOOT2};
+use pixelfx::core::bounds::{dust, ellipse_reach, ember, glow_reach, grit, mote, reach, smoke, spark, Fly};
 use pixelfx::core::fx::Geometry;
 use pixelfx::core::js;
 use pixelfx::core::*;

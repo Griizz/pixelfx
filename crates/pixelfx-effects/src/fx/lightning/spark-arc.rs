@@ -1,8 +1,8 @@
 //! The arc's re-struck bowed shape, its halo-body-core inking, its flicker and the nodes where it roots follow
 //! Sprite Fusion's open-source lightning (https://www.spritefusion.com/pixel-art-vfx/lightning),
 //! MIT License, Copyright (c) 2026 Hugo Duprez.
-use super::lib_::{bowed, bowed_reach, crackle, crackle_margin, flight, flight_reach, glow_reach, heat, puff, puff_margin, spark, stroke, stroke_margin, zigzag, zigzag_reach, StrokeOpts, FLOOR0, SPARK_TRAIL};
-use pixelfx::core::bounds::{reach, Fly};
+use super::lib_::{bowed, bowed_reach, crackle, crackle_margin, flight, flight_reach, heat, puff, puff_margin, spark, stroke, stroke_margin, zigzag, zigzag_reach, StrokeOpts, FLOOR0, SPARK_TRAIL};
+use pixelfx::core::bounds::{glow_reach, reach, Fly};
 use pixelfx::core::fx::Geometry;
 use pixelfx::core::js;
 use pixelfx::core::*;

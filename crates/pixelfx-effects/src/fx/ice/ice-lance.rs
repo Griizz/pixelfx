@@ -1,8 +1,8 @@
 // The projectile recipe (a hot head, a trail that thins behind it, motes shed along the way, light riding the
 // head) is adapted from Sprite Fusion's open-source energy bolt (https://www.spritefusion.com/pixel-art-vfx/energy),
 // MIT License, Copyright (c) 2026 Hugo Duprez.
-use super::lib_::{blade, blade_reach, box_reach, flown, BladeOpts};
-use pixelfx::core::bounds::reach;
+use super::lib_::{blade, blade_reach, BladeOpts};
+use pixelfx::core::bounds::{box_reach, flown, reach};
 use pixelfx::core::fx::Geometry;
 use pixelfx::core::js;
 use pixelfx::core::*;

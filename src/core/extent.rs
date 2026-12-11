@@ -45,6 +45,10 @@ impl Extent {
     pub fn translate(self, dx: f64, dy: f64) -> Extent {
         Extent { l: self.l - dx, t: self.t - dy, r: self.r + dx, b: self.b + dy }
     }
+    /// The box that holds `o` placed anywhere in `self`: the Minkowski sum.
+    pub fn plus(self, o: Extent) -> Extent {
+        Extent { l: self.l + o.l, t: self.t + o.t, r: self.r + o.r, b: self.b + o.b }
+    }
     /// Each side `m` further out.
     pub fn grow(self, m: f64) -> Extent {
         Extent { l: self.l + m, t: self.t + m, r: self.r + m, b: self.b + m }

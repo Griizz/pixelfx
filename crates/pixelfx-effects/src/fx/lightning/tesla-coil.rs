@@ -1,8 +1,8 @@
 //! The arcs (forking bolts re-struck every frame, inked with halo, body, core and light), their flicker and the
 //! zaps that strike the floor in a spray of sparks follow Sprite Fusion's open-source lightning and energy orb
 //! (https://www.spritefusion.com/pixel-art-vfx/lightning), MIT License, Copyright (c) 2026 Hugo Duprez.
-use super::lib_::{crackle, crackle_margin, flight, flight_reach, glow_reach, puff, puff_margin, scorch, scorch_reach, spark, stroke, stroke_margin, zigzag, zigzag_fan, zigzag_reach, StrokeOpts, FLOOR0, SPARK_TRAIL};
-use pixelfx::core::bounds::{ellipse_reach, reach, Fly};
+use super::lib_::{crackle, crackle_margin, flight, flight_reach, puff, puff_margin, scorch, scorch_reach, spark, stroke, stroke_margin, zigzag, zigzag_fan, zigzag_reach, StrokeOpts, FLOOR0, SPARK_TRAIL};
+use pixelfx::core::bounds::{ellipse_reach, glow_reach, reach, Fly};
 use pixelfx::core::fx::Geometry;
 use pixelfx::core::js;
 use pixelfx::core::*;

@@ -1,8 +1,8 @@
 // The break recipe (a white frame, the ice flung apart as shards with ice dust and glints) is adapted from
 // Sprite Fusion's open-source ice (https://www.spritefusion.com/pixel-art-vfx/ice), MIT License,
 // Copyright (c) 2026 Hugo Duprez.
-use super::lib_::{box_reach, centroid, centroid_reach, end_by, pane_centres, plus, split_poly, sparkle_r, Pane, PaneEv, Panes};
-use pixelfx::core::bounds::{bits, dust, ellipse_reach, flake, mote, reach, shard, twinkle, Fly};
+use super::lib_::{centroid, centroid_reach, end_by, pane_centres, split_poly, sparkle_r, Pane, PaneEv, Panes};
+use pixelfx::core::bounds::{bits, box_reach, dust, ellipse_reach, flake, mote, reach, shard, twinkle, Fly};
 use pixelfx::core::fx::Geometry;
 use pixelfx::core::js;
 use pixelfx::core::*;
@@ -207,11 +207,11 @@ fn geometry(o: &Opts) -> Geometry {
     let slice = SPLIT[0] * len + 2.0 * SPLIT_JIT + wd * js::tan(SPLIT_TILT);
     e = e.union(centres.grow(centroid_reach(js::hypot(slice, wd)) + PANE_GLOW + 1.0));
     let land = Fly::at(0.0, -1.0, LAND_LIFE[1]).speed([-LAND_VX, LAND_VX], [-LAND_VY[1], -LAND_VY[0]]);
-    e = e.union(plus(events, dust(&land, LAND_SIZE[1] * HAZE)));
+    e = e.union(events.plus(dust(&land, LAND_SIZE[1] * HAZE)));
     debris = debris.union(shard(&snap, sp, sq, sb, SNAP_SHARD_S[1])).union(splinters);
     e = e.union(debris);
     let wink = Fly::at(0.0, -1.0, WINK_LIFE[1]).speed([0.0; 2], [-WINK_RISE; 2]);
-    let e = e.union(plus(debris, twinkle(&wink, WINK_SIZE[1])));
+    let e = e.union(debris.plus(twinkle(&wink, WINK_SIZE[1])));
     e.slack().geometry()
 }
 /// The haze of a vapour puff reaches `1.8 r` (`Particles::draw`): `dust` of a size grown by it.

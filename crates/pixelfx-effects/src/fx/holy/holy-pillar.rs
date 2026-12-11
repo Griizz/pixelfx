@@ -1,5 +1,5 @@
-use super::lib_::{back_peak, ember, loose_feather, oval, sparkle_reach, FeatherAdd, Feathers, FEATHER_AMP};
-use pixelfx::core::bounds::{ellipse_reach, reach, spark, twinkle, Fly};
+use super::lib_::{back_peak, loose_feather, oval, sparkle_reach, FeatherAdd, Feathers, FEATHER_AMP};
+use pixelfx::core::bounds::{ellipse_reach, ember, reach, spark, twinkle, Fly};
 use pixelfx::core::fx::Geometry;
 use pixelfx::core::js;
 use pixelfx::core::*;

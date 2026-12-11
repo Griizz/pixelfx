@@ -3,7 +3,7 @@
 //! and `Bits` over the corners of the launch ranges (the kinds that bounce off a floor). Draw radii mirror
 //! `Particles::draw` and `Bits::draw`. An effect's `geometry` fn unions these, then `.slack().geometry()`.
 
-use super::extent::{sim_span, Extent, SIM_STEP};
+use super::extent::{fly_box, sim_span, Extent, SIM_STEP};
 use super::*;
 
 
@@ -19,7 +19,7 @@ pub fn ellipse_reach(cx: f64, cy: f64, rx: f64, ry: f64) -> Extent {
 
 /// The least and greatest of `cos` and `sin` over the angles `a` (`[from, to]`): they sit at the ends or at a
 /// multiple of a quarter turn in between.
-fn trig_range(a: [f64; 2]) -> ([f64; 2], [f64; 2]) {
+pub fn trig_range(a: [f64; 2]) -> ([f64; 2], [f64; 2]) {
     let mut at = vec![a[0], a[1]];
     let mut k = (a[0] / (PI / 2.0)).ceil();
     while k * (PI / 2.0) < a[1] {
@@ -31,7 +31,7 @@ fn trig_range(a: [f64; 2]) -> ([f64; 2], [f64; 2]) {
 }
 
 /// What `[a0, a1] * [b0, b1]` ranges over.
-fn times(a: [f64; 2], b: [f64; 2]) -> [f64; 2] {
+pub fn times(a: [f64; 2], b: [f64; 2]) -> [f64; 2] {
     let p = [a[0] * b[0], a[0] * b[1], a[1] * b[0], a[1] * b[1]];
     [p.iter().copied().fold(f64::MAX, f64::min), p.iter().copied().fold(f64::MIN, f64::max)]
 }
@@ -53,6 +53,10 @@ impl Fly {
     /// Bodies that start at (`x`, `y`), at rest, and live `life` seconds.
     pub fn at(x: f64, y: f64, life: f64) -> Fly {
         Fly { x: [x, x], y: [y, y], vx: [0.0; 2], vy: [0.0; 2], life, polar: None, push: [[0.0; 2]; 2] }
+    }
+    /// Bodies that start anywhere in `x` and `y` (each `[lo, hi]`), leave at a speed in `vx` and `vy` and live `life` seconds.
+    pub fn over(x: [f64; 2], y: [f64; 2], vx: [f64; 2], vy: [f64; 2], life: f64) -> Fly {
+        Fly { x, y, vx, vy, life, polar: None, push: [[0.0; 2]; 2] }
     }
     /// They start anywhere in `x`.
     pub fn x(self, lo: f64, hi: f64) -> Fly {
@@ -109,7 +113,7 @@ impl Fly {
 
 /// The box a body flies in under `ax`, `ay` (px/s², each a range) and drag `kx`, `ky` (1/s): the sim's semi-implicit
 /// Euler is bounded by `sim_span`, axis by axis. Start ranges are added.
-fn fly(f: &Fly, ax: [f64; 2], ay: [f64; 2], kx: f64, ky: f64) -> Extent {
+pub fn drift(f: &Fly, ax: [f64; 2], ay: [f64; 2], kx: f64, ky: f64) -> Extent {
     let axis = |x0: [f64; 2], v: [f64; 2], a: [f64; 2], k: f64| {
         let mut m = [f64::MAX, f64::MIN];
         for v0 in v {
@@ -191,12 +195,12 @@ pub fn grit(f: &Fly, floor: f64, size: f64) -> Extent {
 }
 /// Dust (`P::DUST`): drag 4 and a slow rise (`update_with`'s default arm), a disc to `1.5 size`.
 pub fn dust(f: &Fly, size: f64) -> Extent {
-    fly(f, [0.0; 2], [-5.0; 2], 4.0, 4.0).grow(1.5 * size + 0.5)
+    drift(f, [0.0; 2], [-5.0; 2], 4.0, 4.0).grow(1.5 * size + 0.5)
 }
 /// A soft puff drawn at `r * (PUFF_SWELL.0 + PUFF_SWELL.1)` once it has swelled, slowed by `drag` and lifted by
 /// `rise` (a range, px/s²).
 pub fn puff(f: &Fly, rise: [f64; 2], drag: f64, r: f64) -> Extent {
-    fly(f, [0.0; 2], [-rise[1], -rise[0]], drag, drag).grow(r * (PUFF_SWELL.0 + PUFF_SWELL.1) + 0.5)
+    drift(f, [0.0; 2], [-rise[1], -rise[0]], drag, drag).grow(r * (PUFF_SWELL.0 + PUFF_SWELL.1) + 0.5)
 }
 /// A puff's radius starts at `PUFF_SWELL.0` of its size and swells by `PUFF_SWELL.1` as it thins.
 pub const PUFF_SWELL: (f64, f64) = (0.7, 0.85);
@@ -204,23 +208,34 @@ pub const PUFF_SWELL: (f64, f64) = (0.7, 0.85);
 /// `size * (1.1 + 0.4)` (`0.5` when `big`), the second sits 5% of a radius off.
 pub fn smoke(f: &Fly, size: f64, big: bool) -> Extent {
     let (rise, grow) = if big { (23.0, 1.6) } else { (16.0, 1.5) };
-    fly(f, [-8.0, 8.0], [-rise; 2], 1.6, 1.2).grow(size * grow * 1.05 + 0.5)
+    drift(f, [-8.0, 8.0], [-rise; 2], 1.6, 1.2).grow(size * grow * 1.05 + 0.5)
 }
 /// Flakes (`P::FLAKE`): drag 2.2, a fall of 35 and a sway of 7 cells a second at 2.5 rad/s (at most 5.6 cells).
 pub fn flake(f: &Fly) -> Extent {
-    fly(f, [0.0; 2], [35.0; 2], 2.2, 2.2).grow(5.6 + 2.0)
+    drift(f, [0.0; 2], [35.0; 2], 2.2, 2.2).grow(5.6 + 2.0)
 }
 /// Motes (`P::MOTE`): drag 0.6, a streak up to `min(16, 0.5 + 0.026 speed) size` long and a glow of `2.5 + size`.
 pub fn mote(f: &Fly, size: f64) -> Extent {
     let speed = js::hypot(f.vx[0].abs().max(f.vx[1].abs()), f.vy[0].abs().max(f.vy[1].abs()));
     let len = js::min(16.0, 0.5 + speed * 0.026) * size;
-    fly(f, [0.0; 2], [0.0; 2], 0.6, 0.6).grow(len.max(2.5 + size) + 0.5)
+    drift(f, [0.0; 2], [0.0; 2], 0.6, 0.6).grow(len.max(2.5 + size) + 0.5)
 }
 /// Stars (`P::STAR`) of `size`: drag 1.6 and a rise of 5; a cross with arms of `round(size)` and a glow of
 /// `4 + 2 arm` (3 below size 1).
 pub fn twinkle(f: &Fly, size: f64) -> Extent {
     let r = if size < 1.0 { 3.0 } else { 4.0 + 2.0 * js::round(size) };
-    fly(f, [0.0; 2], [-5.0; 2], 1.6, 1.6).grow(r + 0.5)
+    drift(f, [0.0; 2], [-5.0; 2], 1.6, 1.6).grow(r + 0.5)
+}
+/// What `Particles::update_with` does to a `P::EMBER`: a sway of 45 and a rise of 10 to 50 px/s², drag 1.6.
+pub struct Forces {
+    pub ax: [f64; 2],
+    pub ay: [f64; 2],
+    pub drag: f64,
+}
+pub const EMBER: Forces = Forces { ax: [-45.0, 45.0], ay: [-50.0, -10.0], drag: 1.6 };
+/// Embers (`P::EMBER`) of `size`, loosely: `EMBER`'s forces as constant ranges, a glow of `3 + size`.
+pub fn ember(f: &Fly, size: f64) -> Extent {
+    drift(f, EMBER.ax, EMBER.ay, EMBER.drag, EMBER.drag).grow(3.0 + size + 0.5)
 }
 /// Bits (`Bit` of `kind`, from `Bits`) of size `s` that start moving as `f` says, under gravity `g`, drag and `bounce`,
 /// the floor at 0; `draw_r` is how far a drawn bit reaches from its centre.
@@ -238,6 +253,68 @@ pub fn ray_reach(cx: f64, cy: f64, a: [f64; 2], l: f64, w: f64) -> Extent {
     let (x0, x1) = (cx + (c[0] * l).min(0.0), cx + (c[1] * l).max(0.0));
     let (y0, y1) = (cy + (s[0] * l).min(0.0), cy + (s[1] * l).max(0.0));
     Extent::new(w + 0.5 - x0, w + 0.5 - y0, w + 0.5 + x1, w + 0.5 + y1)
+}
+
+/// How far a glow of radius `r` and strength at most `k` adds light: `Painter::add` drops a pixel's `f * f * k` at
+/// 0.004 or less, so it reaches `r * (1 - sqrt(0.004 / k))`, and 0 when `k` is that faint.
+pub fn glow_radius(r: f64, k: f64) -> f64 {
+    if k > 0.004 {
+        r * (1.0 - (0.004 / k).sqrt())
+    } else {
+        0.0
+    }
+}
+
+/// The cells such a glow at (`x`, `y`) covers: none but its centre when `k` is too faint to light a pixel.
+pub fn glow_reach(x: f64, y: f64, r: f64, k: f64) -> Extent {
+    if k <= 0.004 {
+        return Extent::point(x, y);
+    }
+    reach(x, y, glow_radius(r, k))
+}
+
+/// The box `x` by `y` (each `[lo, hi]`, in cells from the origin), as is.
+pub fn rect(x: [f64; 2], y: [f64; 2]) -> Extent {
+    Extent::new(-x[0], -y[0], x[1], y[1])
+}
+
+/// The cells a `shade` or `each` over the local box [`x0`, `x1`] x [`y0`, `y1`] visits: a cell past each edge.
+pub fn box_reach(x0: f64, y0: f64, x1: f64, y1: f64) -> Extent {
+    rect([x0, x1], [y0, y1]).grow(1.0)
+}
+
+/// The cells of the box from (`x0`, `y0`) to (`x1`, `y1`), each a cell centre: half a cell more on every side.
+pub fn cell_box(x0: f64, y0: f64, x1: f64, y1: f64) -> Extent {
+    rect([x0, x1], [y0, y1]).grow(0.5)
+}
+
+/// What `e` covers when it is moved by any offset in `x` and `y` (each `[lo, hi]`).
+pub fn sweep(e: Extent, x: [f64; 2], y: [f64; 2]) -> Extent {
+    e.plus(rect(x, y))
+}
+
+/// The `[min, max]` of x and of y that a path `f(t)` visits over `[0, d]`, sampled 1024 times and grown 0.5 px for
+/// what falls between the samples.
+pub fn trace(d: f64, f: impl Fn(f64) -> [f64; 2]) -> ([f64; 2], [f64; 2]) {
+    let (mut x, mut y) = ([f64::INFINITY, f64::NEG_INFINITY], [f64::INFINITY, f64::NEG_INFINITY]);
+    for i in 0..1024 {
+        let [px, py] = f(d * i as f64 / 1024.0);
+        x = [x[0].min(px), x[1].max(px)];
+        y = [y[0].min(py), y[1].max(py)];
+    }
+    ([x[0] - 0.5, x[1] + 0.5], [y[0] - 0.5, y[1] + 0.5])
+}
+
+/// Where closed-form `fly(x, y, vx, vy, t, g, drag)` bodies go: they start anywhere in `x` and `y` (each `[lo, hi]`),
+/// leave at a speed in `vx` and `vy`, over `t` seconds, before the body's own radius. (`drift` bounds a sim's Euler steps.)
+#[allow(clippy::too_many_arguments)]
+pub fn flown(x: [f64; 2], y: [f64; 2], vx: [f64; 2], vy: [f64; 2], g: f64, drag: f64, t: f64) -> Extent {
+    sweep(fly_box(0.0, 0.0, vx, vy, g, drag, t), x, y)
+}
+
+/// `flown` of the bodies `f` launches, over `f.life`.
+pub fn flight(f: &Fly, g: f64, drag: f64) -> Extent {
+    flown(f.x, f.y, f.vx, f.vy, g, drag, f.life)
 }
 
 #[cfg(test)]
@@ -290,5 +367,24 @@ mod tests {
         let b = shard(&still, 0.0, 0.0, 0.0, 4.0);
         assert_eq!((b.l, b.r), (-3.0 + 3.0, 3.0 + 3.0));
         assert_eq!(b.t, 2.0 + 3.0);
+    }
+
+    #[test]
+    fn a_glow_too_faint_to_light_a_pixel_reaches_only_its_centre() {
+        assert_eq!(glow_reach(2.0, -1.0, 9.0, 0.004), Extent::point(2.0, -1.0));
+        assert_eq!(glow_reach(2.0, -1.0, 9.0, 0.5), reach(2.0, -1.0, glow_radius(9.0, 0.5)));
+    }
+
+    #[test]
+    fn boxes_differ_only_in_the_margin_past_their_edges() {
+        assert_eq!(rect([1.0, 3.0], [2.0, 4.0]), ext(-1.0, -2.0, 3.0, 4.0));
+        assert_eq!(cell_box(1.0, 2.0, 3.0, 4.0), rect([1.0, 3.0], [2.0, 4.0]).grow(0.5));
+        assert_eq!(box_reach(1.0, 2.0, 3.0, 4.0), rect([1.0, 3.0], [2.0, 4.0]).grow(1.0));
+    }
+
+    #[test]
+    fn sweeping_a_shape_over_a_span_adds_the_span_to_its_reach() {
+        assert_eq!(sweep(Extent::ZERO, [-2.0, 3.0], [1.0, 1.0]), ext(2.0, -1.0, 3.0, 1.0));
+        assert_eq!(sweep(ext(1.0, 1.0, 1.0, 1.0), [-2.0, 3.0], [1.0, 1.0]), ext(3.0, 0.0, 4.0, 2.0));
     }
 }

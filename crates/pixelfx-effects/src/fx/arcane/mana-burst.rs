@@ -1,8 +1,8 @@
 // The release (a white disc, a cross, two rings, a big light and a spray of motes and stars) is adapted from
 // Sprite Fusion's open-source energy charge (https://www.spritefusion.com/pixel-art-vfx/energy),
 // MIT License, Copyright (c) 2026 Hugo Duprez.
-use super::lib_::{drift, glow_radius, glow_reach, rect, sigil};
-use pixelfx::core::bounds::{mote, reach, spark, twinkle, Fly};
+use super::lib_::sigil;
+use pixelfx::core::bounds::{cell_box, drift, glow_radius, glow_reach, mote, reach, spark, twinkle, Fly};
 use pixelfx::core::fx::Geometry;
 use pixelfx::core::js;
 use pixelfx::core::*;
@@ -89,7 +89,7 @@ fn geometry(o: &Opts) -> Geometry {
         e = e.union(glow_reach(0.0, CY - up, r, k));
     }
     if o.num("streaks") > 0.0 {
-        e = e.union(rect(-STREAK_D[1], CY - STREAK_D[1] * STREAK_FLAT, STREAK_D[1], -2.0).grow(STREAK_TAIL));
+        e = e.union(cell_box(-STREAK_D[1], CY - STREAK_D[1] * STREAK_FLAT, STREAK_D[1], -2.0).grow(STREAK_TAIL));
     }
     let v = RUNE_V[1] * throw;
     let life = RUNE_POP.0 + RUNE_POP.1 * (runes - 1.0) + RUNE_POP.2;

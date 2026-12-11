@@ -1,9 +1,9 @@
 // The flame-puff, smoke and spark recipe is adapted from Sprite Fusion's open-source explosion
 // (https://www.spritefusion.com/pixel-art-vfx/explosion), MIT License, Copyright (c) 2026 Hugo Duprez.
 use super::lib_::{
-    between, blade_box, drift, drift_box, ember, ember_r, fire_puff, flame_blade, flame_tongue, glow_radius, hot_first, looped, neg, plus, puff_r, smoke_puff, smoke_r, spark, sum, tongue_box, times, widen, xs, ys, Layers, NoiseFor, Span, BACK_LAYERS, LAYERS, SPARK_R,
+    between, blade_box, drift, ember, ember_r, fire_puff, flame_blade, flame_tongue, hot_first, looped, neg, plus, puff_r, smoke_puff, smoke_r, spark, tongue_box, times, widen, xs, ys, Layers, NoiseFor, Span, BACK_LAYERS, LAYERS, SPARK_R,
 };
-use pixelfx::core::bounds::reach;
+use pixelfx::core::bounds::{self, glow_radius, reach, Fly};
 use pixelfx::core::fx::Geometry;
 use pixelfx::core::js;
 use pixelfx::core::*;
@@ -160,22 +160,22 @@ fn geometry(o: &Opts) -> Geometry {
         let sp_v = [PUFF_SP[0] * (ROAR.0 - ROAR.1) * v, PUFF_SP[1] * (ROAR.0 + ROAR.1) * v];
         let vx = [sp_v[0] * js::cos(aim[0].abs().max(aim[1].abs())), sp_v[1]];
         let vy = [sp_v[1] * js::sin(aim[0]), sp_v[1] * js::sin(aim[1])];
-        let fire = drift_box(PUFF_OX, [-PUFF_OY, PUFF_OY], vx, vy, PUFF_FL[1], [0.0; 2], [PUFF_PULL.0; 2], PUFF_PULL.1, PUFF_PULL.2);
+        let fire = bounds::drift(&Fly::over(PUFF_OX, [-PUFF_OY, PUFF_OY], vx, vy, PUFF_FL[1]), [0.0; 2], [PUFF_PULL.0; 2], PUFF_PULL.1, PUFF_PULL.2);
         e = e.union(fire.grow(puff_r(size, 0.1)));
         if hh > 0.0 {
             let tb = tongue_box(0.0, TORN.4 * PUFF_SIZE[1] * (SIZE_GROW.0 + SIZE_GROW.1), hh, tw, TORN.5 * hh + TORN.6, TORN.7, TORN.8);
-            e = e.union(sum(fire, tb));
+            e = e.union(fire.plus(tb));
         }
         // the smoke carries on from where the fire ended, at the speed the drag left it, in slices of the fire's life
         let (lo, hi) = (PUFF_FL[0] * (1.0 - PUFF_EDGE), PUFF_FL[1]);
         for i in 0..SLICES {
             let (a, b) = (lo + (hi - lo) * i as f64 / SLICES as f64, lo + (hi - lo) * (i + 1) as f64 / SLICES as f64);
-            let start = drift_box(PUFF_OX, [-PUFF_OY, PUFF_OY], vx, vy, b, [0.0; 2], [PUFF_PULL.0; 2], PUFF_PULL.1, PUFF_PULL.2);
+            let start = bounds::drift(&Fly::over(PUFF_OX, [-PUFF_OY, PUFF_OY], vx, vy, b), [0.0; 2], [PUFF_PULL.0; 2], PUFF_PULL.1, PUFF_PULL.2);
             let lift = PUFF_PULL.0.abs() / PUFF_PULL.2 * (1.0 - js::exp(-PUFF_PULL.2 * b));
             let (dx, dy) = (js::exp(-PUFF_PULL.1 * a), js::exp(-PUFF_PULL.2 * a));
             let cvx = times([vx[0].min(0.0) * dx, vx[1] * dx], CURL.0);
             let cvy = plus(times([vy[0] * dy - lift, vy[1] * dy + lift], CURL.1), [CURL.2; 2]);
-            let smoke = drift_box(xs(&start), ys(&start), cvx, cvy, PUFF_SL[1], [0.0; 2], [CURL_PULL.0; 2], CURL_PULL.1, CURL_PULL.2);
+            let smoke = bounds::drift(&Fly::over(xs(&start), ys(&start), cvx, cvy, PUFF_SL[1]), [0.0; 2], [CURL_PULL.0; 2], CURL_PULL.1, CURL_PULL.2);
             e = e.union(smoke.grow(smoke_r(PUFF_SIZE[1] * SMOKE_GROW, true)));
         }
     }
@@ -196,18 +196,18 @@ fn geometry(o: &Opts) -> Geometry {
         let a = [-STREAK_E * sp - STREAK_AIM, STREAK_E * sp - STREAK_AIM];
         let vx = [STREAK_V[0] * js::cos(a[0].abs().max(a[1].abs())), STREAK_V[1]];
         let vy = [STREAK_V[1] * js::sin(a[0]), STREAK_V[1] * js::sin(a[1])];
-        let b = drift_box([STREAK_ROOT.0; 2], [-STREAK_ROOT.1 * STREAK_E, STREAK_ROOT.1 * STREAK_E], vx, vy, STREAK_LIFE[1], [0.0; 2], [STREAK_PULL.0; 2], STREAK_PULL.1, STREAK_PULL.2);
+        let b = bounds::drift(&Fly::over([STREAK_ROOT.0; 2], [-STREAK_ROOT.1 * STREAK_E, STREAK_ROOT.1 * STREAK_E], vx, vy, STREAK_LIFE[1]), [0.0; 2], [STREAK_PULL.0; 2], STREAK_PULL.1, STREAK_PULL.2);
         e = e.union(b.grow(STREAK_L[1] * (STREAK_V[1] / STREAK_REF) + 1.0));
     }
     if on("sparks") {
         let a = [-SPARK_FAN * sp - SPARK_AIM, SPARK_FAN * sp - SPARK_AIM];
         let vx = [SPARK_V[0] * js::cos(a[0].abs().max(a[1].abs())), SPARK_V[1]];
         let vy = [SPARK_V[1] * js::sin(a[0]) - SPARK_LIFT, SPARK_V[1] * js::sin(a[1]) - SPARK_LIFT];
-        let b = drift_box(SPARK_D, [-SPARK_D[1] * sp, SPARK_D[1] * sp], vx, vy, SPARK_LIFE[1], [0.0; 2], [SPARK_PULL.0; 2], SPARK_PULL.1, SPARK_PULL.2);
+        let b = bounds::drift(&Fly::over(SPARK_D, [-SPARK_D[1] * sp, SPARK_D[1] * sp], vx, vy, SPARK_LIFE[1]), [0.0; 2], [SPARK_PULL.0; 2], SPARK_PULL.1, SPARK_PULL.2);
         e = e.union(b.grow(SPARK_R));
     }
     if on("embers") {
-        let b = drift_box(EMBER_X, EMBER_Y, EMBER_VX, neg(EMBER_VY), EMBER_LIFE[1], [0.0; 2], [EMBER_PULL.0; 2], EMBER_PULL.1, EMBER_PULL.2);
+        let b = bounds::drift(&Fly::over(EMBER_X, EMBER_Y, EMBER_VX, neg(EMBER_VY), EMBER_LIFE[1]), [0.0; 2], [EMBER_PULL.0; 2], EMBER_PULL.1, EMBER_PULL.2);
         e = e.union(widen(b, 2.0 * EMBER_SWAY, 0.0).grow(ember_r()));
     }
     e = e.union(reach(LIPS.0, 0.0, glow_radius(LIPS.1, LIPS.2 * gl))).union(reach(LIPS.0, 0.0, glow_radius(CORE.0, CORE.1 * gl)));

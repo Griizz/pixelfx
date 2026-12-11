@@ -1,11 +1,11 @@
 // The tongue, lick, flame-puff, smoke and ember recipe is adapted from Sprite Fusion's open-source fire
 // (https://www.spritefusion.com/pixel-art-vfx/fire), MIT License, Copyright (c) 2026 Hugo Duprez.
 use super::lib_::{
-    between, drift, drift_box, ember, ember_r, fire_puff, flame_tongue, flight, floor_light, floor_light_reach, glow_radius, hot_first, hull, lick, lick_r, looped, neg, plus, puff_r, rect_reach, smoke_puff, smoke_r, spark, spark_at, times, tongue_reach, widen, xs, ys,
+    between, drift, ember, ember_r, fire_puff, flame_tongue, flight, floor_light, floor_light_reach, hot_first, hull, lick, lick_r, looped, neg, plus, puff_r, smoke_puff, smoke_r, spark, spark_at, times, tongue_reach, widen, xs, ys,
     Layers, NoiseFor, Span, TongueSet, BACK_LAYERS, EMBER_BIG, EMBER_PULL, EMBER_SIZE, EMBER_SWAY, EMBER_VX, EMBER_VY, H_SWING, LAYERS, LEAP, LICK_ENV, LICK_LIFE, LICK_LIFT, LICK_SIZE, LICK_VX, LICK_VY, PLUME_PULL, SHED_ENV, SHED_FIRE, SHED_OX, SHED_OY, SHED_PULL, SHED_SIZE,
     SHED_SL, SHED_SMOKE, SHED_SMOKES, SHED_SMOKE_PULL, SHED_VX, SHED_VY, SPARK_R, SWEEP, TIP, TONGUE_JIT, WOB,
 };
-use pixelfx::core::bounds::reach;
+use pixelfx::core::bounds::{self, box_reach, glow_radius, reach, Fly};
 use pixelfx::core::fx::Geometry;
 use pixelfx::core::js;
 use pixelfx::core::*;
@@ -354,7 +354,7 @@ fn geometry(o: &Opts) -> Geometry {
     let (hc, gl) = (o.num("height"), o.num("glow"));
     let set = TongueSet { hc, base: TONGUE_BASE, dx_jit: TONGUE_DX, h_hi: TONGUE_H[1], w_hi: TONGUE_W[1], lean: LEAN };
     let on = |key: &str| o.num(key) > 0.0;
-    let mut e = LOGS.iter().map(|l| rect_reach(log_rect(l))).fold(rect_reach(COALS), Extent::union);
+    let mut e = LOGS.iter().map(log_rect).map(|r| box_reach(r[0], r[1], r[2], r[3])).fold(box_reach(COALS[0], COALS[1], COALS[2], COALS[3]), Extent::union);
     let (mut tip_x, mut tip_y, mut env) = ([f64::MAX, f64::MIN], [f64::MAX, f64::MIN], 0.0f64);
     for def in &TONGUES {
         let t = tongue_reach(0.0, 0.0, def, &set);
@@ -364,16 +364,16 @@ fn geometry(o: &Opts) -> Geometry {
     let up = |s: Span| neg(s);
     if on("smoke") {
         let y = -hc * PLUME_Y.0;
-        let b = drift_box(PLUME_X, [y - PLUME_Y.1[1], y - PLUME_Y.1[0]], PLUME_VX, up(PLUME_VY), PLUME_LIFE[1], [o.num("wind"); 2], [PLUME_PULL.0; 2], PLUME_PULL.1, PLUME_PULL.2);
+        let b = bounds::drift(&Fly::over(PLUME_X, [y - PLUME_Y.1[1], y - PLUME_Y.1[0]], PLUME_VX, up(PLUME_VY), PLUME_LIFE[1]), [o.num("wind"); 2], [PLUME_PULL.0; 2], PLUME_PULL.1, PLUME_PULL.2);
         e = e.union(widen(b, PLUME_SWAY.0 + PLUME_SWAY.1 * PLUME_LIFE[1], 0.0).grow(smoke_r(PLUME_SIZE[1], false)));
     }
     let tip = (tip_x, tip_y);
     if on("puffs") {
         let size = SHED_SIZE[1] * (SHED_ENV.0 + SHED_ENV.1 * env);
-        let fire = drift_box(plus(tip.0, SHED_OX), plus(tip.1, SHED_OY), SHED_VX, up(SHED_VY), SHED_FIRE[1], [0.0; 2], [SHED_PULL.0; 2], SHED_PULL.1, SHED_PULL.2);
+        let fire = bounds::drift(&Fly::over(plus(tip.0, SHED_OX), plus(tip.1, SHED_OY), SHED_VX, up(SHED_VY), SHED_FIRE[1]), [0.0; 2], [SHED_PULL.0; 2], SHED_PULL.1, SHED_PULL.2);
         e = e.union(fire.grow(puff_r(size, 0.18)));
         let vy = [up(SHED_VY)[0] * SHED_SMOKE.0 + SHED_SMOKE.1, SHED_SMOKE.1];
-        let smoke = drift_box(xs(&fire), ys(&fire), times(SHED_VX, SHED_SMOKE.0), vy, SHED_SL[1], [SHED_WIND; 2], [SHED_SMOKE_PULL.0; 2], SHED_SMOKE_PULL.1, SHED_SMOKE_PULL.2);
+        let smoke = bounds::drift(&Fly::over(xs(&fire), ys(&fire), times(SHED_VX, SHED_SMOKE.0), vy, SHED_SL[1]), [SHED_WIND; 2], [SHED_SMOKE_PULL.0; 2], SHED_SMOKE_PULL.1, SHED_SMOKE_PULL.2);
         e = e.union(smoke.grow(smoke_r(size * SHED_SMOKE.2, false)));
     }
     if on("wood_flames") {
@@ -381,19 +381,19 @@ fn geometry(o: &Opts) -> Geometry {
         e = e.union(b.grow(puff_r(WOOD_SIZE[1], 0.18)));
     }
     if on("licks") {
-        let b = drift_box(tip.0, plus(tip.1, [-LICK_LIFT; 2]), LICK_VX, up(LICK_VY), LICK_LIFE, [0.0; 2], [0.0; 2], 0.0, 0.0);
+        let b = bounds::drift(&Fly::over(tip.0, plus(tip.1, [-LICK_LIFT; 2]), LICK_VX, up(LICK_VY), LICK_LIFE), [0.0; 2], [0.0; 2], 0.0, 0.0);
         e = e.union(b.grow(lick_r(LICK_SIZE[1] * (LICK_ENV.0 + LICK_ENV.1 * env))));
     }
     if on("pops") {
         let (aim, sp) = (POP_AIM, POP_SPEED[1]);
-        let b = drift_box(POP_X, up(POP_Y), [-sp * js::sin(aim), sp * js::sin(aim)], [-sp, -POP_SPEED[0] * js::cos(aim)], POP_SPARK_LIFE[1], [0.0; 2], [POP_FALL.0; 2], POP_FALL.1, POP_FALL.1);
+        let b = bounds::drift(&Fly::over(POP_X, up(POP_Y), [-sp * js::sin(aim), sp * js::sin(aim)], [-sp, -POP_SPEED[0] * js::cos(aim)], POP_SPARK_LIFE[1]), [0.0; 2], [POP_FALL.0; 2], POP_FALL.1, POP_FALL.1);
         // they bounce off the floor
         e = e.union(Extent { b: b.b.min(0.0), ..b }.grow(SPARK_R));
         let at = Extent::new(-POP_X[0], POP_Y[1], POP_X[1], -POP_Y[0]);
         e = e.union(at.grow(glow_radius(POP_FLASH.1, POP_FLASH.2) + 0.5));
     }
     if on("embers") {
-        let b = drift_box(EMBER_X, up(EMBER_Y), EMBER_VX, up(EMBER_VY), EMBER_LIFE[1], [0.0; 2], [EMBER_PULL.0; 2], EMBER_PULL.1, EMBER_PULL.2);
+        let b = bounds::drift(&Fly::over(EMBER_X, up(EMBER_Y), EMBER_VX, up(EMBER_VY), EMBER_LIFE[1]), [0.0; 2], [EMBER_PULL.0; 2], EMBER_PULL.1, EMBER_PULL.2);
         e = e.union(widen(b, 2.0 * EMBER_SWAY.0, 2.0 * EMBER_SWAY.1).grow(ember_r()));
     }
     // the light; the lamps and the wash lean with the flames

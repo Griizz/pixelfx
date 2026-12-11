@@ -1,6 +1,7 @@
 // The flame tail, puffs and embers are adapted from Sprite Fusion's open-source fire
 // (https://www.spritefusion.com/pixel-art-vfx/fire), MIT License, Copyright (c) 2026 Hugo Duprez.
-use super::lib_::{fire_puff, flight, lnoise, rect, shadow, shift, sweep, tongue, tongue_reach, Swarm};
+use super::lib_::{fire_puff, lnoise, shadow, shift, tongue, tongue_reach, Swarm};
+use pixelfx::core::bounds::{flown, rect, sweep};
 use pixelfx::core::fx::Geometry;
 use pixelfx::core::js;
 use pixelfx::core::*;
@@ -73,9 +74,9 @@ fn geometry(o: &Opts) -> Geometry {
         e = e.union(sweep(tongue_reach(dx, -2.0, hh, w, 1.5 + LEAN * hh * 0.9), px, py));
     }
     e = e.union(sweep(rect([-LEAN * GLOW_LEAN, LEAN * GLOW_LEAN], [-GLOW_UP; 2]), px, py).grow(GLOW + 0.5));
-    let puffs = flight([px[0] - PUFF_X, px[1] + PUFF_X], [py[0] - PUFF_UP[1], py[1] - PUFF_UP[0]], [-PUFF_VX, PUFF_VX], [-PUFF_VY[1], -PUFF_VY[0]], PUFF_G, PUFF_DRAG, PUFF_LIFE[1]);
+    let puffs = flown([px[0] - PUFF_X, px[1] + PUFF_X], [py[0] - PUFF_UP[1], py[1] - PUFF_UP[0]], [-PUFF_VX, PUFF_VX], [-PUFF_VY[1], -PUFF_VY[0]], PUFF_G, PUFF_DRAG, PUFF_LIFE[1]);
     e = e.union(puffs.grow(PUFF_SIZE * 2.4 + 2.5));
-    let sparks = flight([px[0] - SPARK_X, px[1] + SPARK_X], [py[0] - SPARK_UP[1], py[1] - SPARK_UP[0]], [-SPARK_VX, SPARK_VX], [-SPARK_VY[1], -SPARK_VY[0]], SPARK_G, SPARK_DRAG, SPARK_LIFE[1]);
+    let sparks = flown([px[0] - SPARK_X, px[1] + SPARK_X], [py[0] - SPARK_UP[1], py[1] - SPARK_UP[0]], [-SPARK_VX, SPARK_VX], [-SPARK_VY[1], -SPARK_VY[0]], SPARK_G, SPARK_DRAG, SPARK_LIFE[1]);
     e = e.union(sparks.grow(SPARK_SWAY + 5.5));
     // the floor: its shadow and glows from 24 either side
     let fx = FLOOR_GLOW[1];

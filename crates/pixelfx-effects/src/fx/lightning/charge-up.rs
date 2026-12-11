@@ -1,8 +1,8 @@
 //! The charge (streaks spiralling in, a core that swells with an accelerating pulse, little arcs spitting off
 //! it) and the release (flash, rings, a spray of motes and stars) follow Sprite Fusion's open-source energy charge
 //! (https://www.spritefusion.com/pixel-art-vfx/energy), MIT License, Copyright (c) 2026 Hugo Duprez.
-use super::lib_::{crackle, crackle_margin, glow_reach, stroke, stroke_margin, zigzag, zigzag_dev, zigzag_fan, StrokeOpts};
-use pixelfx::core::bounds::{mote, reach, smoke, spark, twinkle, Fly};
+use super::lib_::{crackle, crackle_margin, stroke, stroke_margin, zigzag, zigzag_dev, zigzag_fan, StrokeOpts};
+use pixelfx::core::bounds::{glow_reach, mote, reach, smoke, spark, twinkle, Fly};
 use pixelfx::core::fx::Geometry;
 use pixelfx::core::js;
 use pixelfx::core::*;

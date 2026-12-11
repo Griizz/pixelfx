@@ -1,8 +1,8 @@
 // The orb (a glassy bubble that thickens towards its rim, a hot core, a double rim, a highlight arc and spot,
 // motes orbiting in front and behind) is adapted from Sprite Fusion's open-source energy orb
 // (https://www.spritefusion.com/pixel-art-vfx/energy), MIT License, Copyright (c) 2026 Hugo Duprez.
-use super::lib_::{glow_radius, glow_reach, glow_ring_reach, mote};
-use pixelfx::core::bounds::{ellipse_reach, reach};
+use super::lib_::{glow_ring_reach, mote};
+use pixelfx::core::bounds::{ellipse_reach, glow_radius, glow_reach, reach};
 use pixelfx::core::fx::Geometry;
 use pixelfx::core::js;
 use pixelfx::core::*;

@@ -1,8 +1,8 @@
 //! The layered ball, its tapering wake and the zap to the floor with stars where it lands follow Sprite Fusion's
 //! open-source energy orb and bolt (https://www.spritefusion.com/pixel-art-vfx/energy),
 //! MIT License, Copyright (c) 2026 Hugo Duprez.
-use super::lib_::{crackle, crackle_margin, flight, flight_reach, glow_reach, spark, stroke, stroke_margin, zigzag, zigzag_fan, zigzag_reach, StrokeOpts, FLOOR0, SPARK_TRAIL};
-use pixelfx::core::bounds::{reach, Fly};
+use super::lib_::{crackle, crackle_margin, flight, flight_reach, spark, stroke, stroke_margin, zigzag, zigzag_fan, zigzag_reach, StrokeOpts, FLOOR0, SPARK_TRAIL};
+use pixelfx::core::bounds::{glow_reach, reach, Fly};
 use pixelfx::core::fx::Geometry;
 use pixelfx::core::js;
 use pixelfx::core::*;

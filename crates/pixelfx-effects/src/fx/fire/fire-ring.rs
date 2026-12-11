@@ -1,8 +1,8 @@
 // The flame-puff, smoke and spark recipe and the floor ring are adapted from Sprite Fusion's open-source explosion
 // (https://www.spritefusion.com/pixel-art-vfx/explosion), and the tongue from its fire
 // (https://www.spritefusion.com/pixel-art-vfx/fire), MIT License, Copyright (c) 2026 Hugo Duprez.
-use super::lib_::{between, ember_box, ember_r, fire_chain, flame_tongue, glow_radius, hot_first, neg, sim_draw, sum, tongue_box, Layers, Span, BACK_LAYERS, LAYERS};
-use pixelfx::core::bounds::{self, ellipse_reach, reach as reach_at, Fly};
+use super::lib_::{between, ember_box, ember_r, fire_chain, flame_tongue, hot_first, neg, sim_draw, tongue_box, Layers, Span, BACK_LAYERS, LAYERS};
+use pixelfx::core::bounds::{self, ellipse_reach, glow_radius, reach as reach_at, Fly};
 use pixelfx::core::fx::Geometry;
 use pixelfx::core::js;
 use pixelfx::core::*;
@@ -148,7 +148,7 @@ fn geometry(o: &Opts) -> Geometry {
     let site_h = SITE_H[1] * flame * (SITE_HQ.0 + SITE_HQ.1);
     let tall = site_h * RISE_MAX * (FLICKER.0 + FLICKER.1) * (1.0 + TALL.0 * (1.0 - TALL.1));
     let tongue = tongue_box(0.0, 0.0, tall, SITE_W[1] * (SITE_WQ.0 + SITE_WQ.1), LEAN.0 + LEAN.1 * rr, TONGUE.0, TONGUE.1);
-    let mut e = sum(floor, tongue);
+    let mut e = floor.plus(tongue);
     // the scorch, the band at the front and the light running with it
     e = e.union(ellipse_reach(0.0, 0.0, reach + BAND.0 + 1.0, (reach + BAND.0) * SY + 1.0));
     e = e.union(ellipse_reach(0.0, FLOOR_GLOW.2, reach, reach * SY).grow(glow_radius(FLOOR_GLOW.0, FLOOR_GLOW.1 * gl)));

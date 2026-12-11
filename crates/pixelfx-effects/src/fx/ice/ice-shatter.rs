@@ -1,7 +1,7 @@
 // The crack-and-burst recipe (cracks walking out from the point of impact, a white frame, the ice flung apart
 // as shards with ice dust and glints) is adapted from Sprite Fusion's open-source ice
 // (https://www.spritefusion.com/pixel-art-vfx/ice), MIT License, Copyright (c) 2026 Hugo Duprez.
-use super::lib_::{centroid, centroid_reach, draw_fractures, end_by, fractures, in_poly, pane_centres, plus, sparkle_r, split_poly, DrawFracOpts, FracOpts, Pane, PaneEv, Panes};
+use super::lib_::{centroid, centroid_reach, draw_fractures, end_by, fractures, in_poly, pane_centres, sparkle_r, split_poly, DrawFracOpts, FracOpts, Pane, PaneEv, Panes};
 use pixelfx::core::bounds::{bits, dust, flake, reach, shard, spark, twinkle, Fly};
 use pixelfx::core::fx::Geometry;
 use pixelfx::core::js;
@@ -208,9 +208,9 @@ fn geometry(o: &Opts) -> Geometry {
     e = e.union(centres.grow(centroid_reach(diameter) + PANE_GLOW + 1.0)).union(Extent::new(centres.l + 1.0, 0.0, centres.r + 1.0, 2.0));
     debris = debris.union(sheds);
     let crumble = Fly::at(0.0, -1.0, CRUMBLE_LIFE[1]).speed(CRUMBLE_VX, [-CRUMBLE_VY[1], -CRUMBLE_VY[0]]);
-    e = e.union(plus(events, dust(&crumble, CRUMBLE_SIZE[1] * HAZE)));
+    e = e.union(events.plus(dust(&crumble, CRUMBLE_SIZE[1] * HAZE)));
     let land_wink = Fly::at(0.0, -LAND_WINK.0, LAND_WINK.1[1]).speed([0.0; 2], [-5.0; 2]);
-    e = e.union(plus(events, twinkle(&land_wink, LAND_WINK.2[1])));
+    e = e.union(events.plus(twinkle(&land_wink, LAND_WINK.2[1])));
     // the dust, flurry and glints
     e = e.union(dust(&Fly::at(0.0, 0.0, DUST_LIFE[1]).x(DUST_X[0], DUST_X[1]).y(-DUST_Y[1], -DUST_Y[0]).speed(DUST_VX, [-DUST_VY[1], -DUST_VY[0]]), DUST_SIZE[1] * HAZE));
     e = e.union(dust(&Fly::at(0.0, 0.0, GROUND_LIFE[1]).x(GROUND_X[0], GROUND_X[1]).y(-GROUND_Y[1], -GROUND_Y[0]).speed(GROUND_VX, [-GROUND_VY[1], -GROUND_VY[0]]), GROUND_SIZE[1]));
@@ -219,7 +219,7 @@ fn geometry(o: &Opts) -> Geometry {
     e = e.union(twinkle(&Fly::at(0.0, 0.0, GLINT_LIFE[1]).x(GLINT_X[0], GLINT_X[1]).y(-GLINT_Y[1], -GLINT_Y[0]).speed(GLINT_VX, [-GLINT_VY[1], -GLINT_VY[0]]), GLINT_SIZE[1]));
     e = e.union(debris);
     let wink = Fly::at(0.0, -1.0, WINK.1[1]).speed([0.0; 2], [-WINK.0; 2]);
-    let e = e.union(plus(debris, twinkle(&wink, WINK.2[1])));
+    let e = e.union(debris.plus(twinkle(&wink, WINK.2[1])));
     e.slack().geometry()
 }
 /// The haze of a vapour puff reaches `1.8 r` (`Particles::draw`): `dust` of a size grown by it.

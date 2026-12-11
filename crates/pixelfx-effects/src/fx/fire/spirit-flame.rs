@@ -1,7 +1,7 @@
 // The layered tongue, its noise-torn edges and the shed puffs are adapted from Sprite Fusion's open-source fire
 // (https://www.spritefusion.com/pixel-art-vfx/fire), MIT License, Copyright (c) 2026 Hugo Duprez.
-use super::lib_::{between, drift, drift_box, glow_radius, hot_first, looped, neg, soft, Layers, NoiseFor, Span};
-use pixelfx::core::bounds::reach;
+use super::lib_::{between, drift, hot_first, looped, neg, soft, Layers, NoiseFor, Span};
+use pixelfx::core::bounds::{self, glow_radius, reach, Fly};
 use pixelfx::core::fx::Geometry;
 use pixelfx::core::js;
 use pixelfx::core::*;
@@ -101,11 +101,11 @@ fn geometry(o: &Opts) -> Geometry {
     let wisp = wave + WISP_LEAN.0 + WISP_LEAN.1 + WISP_X.1 + WISP_W + WISP_JIT + 1.0;
     e = e.union(Extent::new(wisp, BOB + WISP_Y + (WISP_LEN.0 + WISP_LEN.1) * h0 + 1.0, wisp, 0.0));
     // the curls
-    let drift = drift_box([-CURL_X - 0.5 * wave, CURL_X + 0.5 * wave], [-h0 * CURL_Y[1] - BOB, -h0 * CURL_Y[0] + BOB], [-CURL_VX, CURL_VX], neg(CURL_VY), CURL_LIFE[1], [0.0; 2], [CURL_PULL.0; 2], CURL_PULL.1, CURL_PULL.2);
+    let drift = bounds::drift(&Fly::over([-CURL_X - 0.5 * wave, CURL_X + 0.5 * wave], [-h0 * CURL_Y[1] - BOB, -h0 * CURL_Y[0] + BOB], [-CURL_VX, CURL_VX], neg(CURL_VY), CURL_LIFE[1]), [0.0; 2], [CURL_PULL.0; 2], CURL_PULL.1, CURL_PULL.2);
     let disc = CURL_SIZE[1] * (CURL_GROW.0 + CURL_LIFE[1] * CURL_GROW.1) + 1.0;
     e = e.union(wide(drift, CURL_SWING * (CURL_LIFE[1] + 0.2)).grow(disc));
     // the sparks
-    let spark = drift_box([-SPK_X, SPK_X], [-SPK_Y[1] - BOB, -SPK_Y[0] + BOB], [-SPK_VX, SPK_VX], neg(SPK_VY), SPK_LIFE[1], [0.0; 2], [SPK_PULL.0; 2], SPK_PULL.1, SPK_PULL.2);
+    let spark = bounds::drift(&Fly::over([-SPK_X, SPK_X], [-SPK_Y[1] - BOB, -SPK_Y[0] + BOB], [-SPK_VX, SPK_VX], neg(SPK_VY), SPK_LIFE[1]), [0.0; 2], [SPK_PULL.0; 2], SPK_PULL.1, SPK_PULL.2);
     e = e.union(wide(spark, SPK_SWING + 1.0).grow(glow_radius(SPK_GLOW.0, SPK_GLOW.1).max(1.0) + 1.0));
     // the light
     let lit = |y: f64, r: f64, k: f64| wide(reach(0.0, -y, glow_radius(r, k * gl)).grow(BOB), wave);

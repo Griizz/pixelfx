@@ -1,7 +1,7 @@
 // The bubbles are adapted from Sprite Fusion's open-source bubbles (https://www.spritefusion.com/pixel-art-vfx/bubbles),
 // MIT License, Copyright (c) 2026 Hugo Duprez.
-use super::lib_::{bubble, glow_radius, rect, shift, sweep, Cells};
-use pixelfx::core::bounds::reach;
+use super::lib_::{bubble, shift, Cells};
+use pixelfx::core::bounds::{glow_radius, reach, rect, sweep};
 use pixelfx::core::fx::Geometry;
 use pixelfx::core::js;
 use pixelfx::core::*;

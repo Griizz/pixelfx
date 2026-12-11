@@ -1,8 +1,8 @@
 // The crack-and-burst recipe (cracks walking out from a point, a white frame, the ice flung apart as shards
 // with ice dust and glints) is adapted from Sprite Fusion's open-source ice
 // (https://www.spritefusion.com/pixel-art-vfx/ice), MIT License, Copyright (c) 2026 Hugo Duprez.
-use super::lib_::{box_reach, centroid, draw_fractures, end_by, flight, fractures, ice_of, in_poly, pane_centres, piece_reach, plus, sparkle_r, split_poly, Centroid, DrawFracOpts, FracOpts, Pane, PaneEv, Panes};
-use pixelfx::core::bounds::{dust, flake, reach, shard, twinkle, Fly};
+use super::lib_::{centroid, draw_fractures, end_by, fractures, ice_of, in_poly, pane_centres, piece_reach, sparkle_r, split_poly, Centroid, DrawFracOpts, FracOpts, Pane, PaneEv, Panes};
+use pixelfx::core::bounds::{box_reach, dust, flake, flight, reach, shard, twinkle, Fly};
 use pixelfx::core::fx::Geometry;
 use pixelfx::core::js;
 use pixelfx::core::*;
@@ -326,12 +326,12 @@ fn geometry(o: &Opts) -> Geometry {
     e = e.union(centres.grow(diameter + PANE_GLOW + 1.0));
     debris = debris.union(splinters);
     let land_puff = Fly::at(0.0, -1.0, LAND_PUFF_LIFE[1]).speed([-LAND_PUFF_VX, LAND_PUFF_VX], [-LAND_PUFF_VY[1], -LAND_PUFF_VY[0]]);
-    e = e.union(plus(events, dust(&land_puff, LAND_PUFF_SIZE[1] * HAZE)));
+    e = e.union(events.plus(dust(&land_puff, LAND_PUFF_SIZE[1] * HAZE)));
     let land_star = Fly::at(0.0, -LAND_STAR.0, LAND_STAR.2[1]).speed([0.0; 2], [-LAND_STAR.1; 2]);
-    e = e.union(plus(events, twinkle(&land_star, LAND_STAR.3[1])));
+    e = e.union(events.plus(twinkle(&land_star, LAND_STAR.3[1])));
     e = e.union(debris);
     let wink = Fly::at(0.0, -1.0, WINK.1[1]).speed([0.0; 2], [-WINK.0; 2]);
-    let e = e.union(plus(debris, twinkle(&wink, WINK.2[1])));
+    let e = e.union(debris.plus(twinkle(&wink, WINK.2[1])));
     e.slack().geometry()
 }
 const OUTLINE: [&str; 11] = ["l0", "l1", "l2", "p1", "n1", "p2", "n2", "p3", "r2", "r1", "r0"];

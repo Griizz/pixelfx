@@ -1,7 +1,7 @@
 // The flame-puff, smoke and ember recipe is adapted from Sprite Fusion's open-source fire
 // (https://www.spritefusion.com/pixel-art-vfx/fire), MIT License, Copyright (c) 2026 Hugo Duprez.
-use super::lib_::{between, drift, fire_puff, flame_tongue, flight, floor_light, floor_light_reach, glow_radius, hot_first, looped, pnoise, puff_r, smoke_puff, smoke_r, sum, tongue_box, NoiseFor, Span, BACK_LAYERS, LAYERS};
-use pixelfx::core::bounds::{ellipse_reach, reach};
+use super::lib_::{between, drift, fire_puff, flame_tongue, flight, floor_light, floor_light_reach, hot_first, looped, pnoise, puff_r, smoke_puff, smoke_r, tongue_box, NoiseFor, Span, BACK_LAYERS, LAYERS};
+use pixelfx::core::bounds::{ellipse_reach, glow_radius, reach};
 use pixelfx::core::fx::Geometry;
 use pixelfx::core::js;
 use pixelfx::core::*;
@@ -103,7 +103,7 @@ fn geometry(o: &Opts) -> Geometry {
     e = e.union(floor_light_reach(FLOOR.0, FLOOR.1, FLOOR.2, FLOOR.3, FLOOR.4));
     if on("ring") {
         let r = RING_R.0 + RING_R.1;
-        e = e.union(sum(ellipse_reach(0.0, 0.0, r, r * RING_SQ), tongue_box(0.0, 0.0, RING_H.0 + RING_H.1, RING_W, RING_LEAN, 0.5, 1.1)));
+        e = e.union(ellipse_reach(0.0, 0.0, r, r * RING_SQ).plus(tongue_box(0.0, 0.0, RING_H.0 + RING_H.1, RING_W, RING_LEAN, 0.5, 1.1)));
     }
     if on("embers") {
         let vmax = ORB_V0[1] + ORB_RISE[1] * ORB_LIFE[1];

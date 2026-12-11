@@ -1,8 +1,8 @@
 // The blink (a crackling outline as it gathers, a white flash, the silhouette squeezed into a line, a ring on the
 // floor, a fading afterimage) is adapted from Sprite Fusion's open-source blink
 // (https://www.spritefusion.com/pixel-art-vfx/movement), MIT License, Copyright (c) 2026 Hugo Duprez.
-use super::lib_::{drift, glow_radius, glow_reach, rect, shades, squeezed, EMBER};
-use pixelfx::core::bounds::{ellipse_reach, mote, reach, spark, twinkle, Fly};
+use super::lib_::{shades, squeezed};
+use pixelfx::core::bounds::{cell_box, drift, ellipse_reach, glow_radius, glow_reach, mote, reach, spark, twinkle, Fly, EMBER};
 use pixelfx::core::fx::Geometry;
 use pixelfx::core::js;
 use pixelfx::core::*;
@@ -99,14 +99,14 @@ pub fn actor_alpha(t: f64, _o: &Opts) -> f64 {
 fn geometry(o: &Opts) -> Geometry {
     let a = o.actor().unwrap();
     let (mx, my) = (a.x + a.w / 2.0, a.y + a.h * 0.55);
-    let mut e = rect(a.x, a.y, a.x + a.w, a.y + a.h).grow(1.0);
+    let mut e = cell_box(a.x, a.y, a.x + a.w, a.y + a.h).grow(1.0);
     if o.num("streaks") > 0.0 {
         e = e.union(reach(mx, my, STREAK_D[1] + STREAK_TAIL));
     }
     for (r, k, up) in LIGHT {
         e = e.union(glow_reach(mx, my - up, r, k));
     }
-    e = e.union(rect(mx - 1.0, my - (a.h / 2.0 + 5.0), mx + 1.0, my + (a.h / 2.0 + 5.0)));
+    e = e.union(cell_box(mx - 1.0, my - (a.h / 2.0 + 5.0), mx + 1.0, my + (a.h / 2.0 + 5.0)));
     for (r, k) in [GATHER_GLOW, FLASH_GLOW, SQUEEZE_GLOW, LINE_GLOW] {
         e = e.union(glow_reach(mx, my, r, k));
     }

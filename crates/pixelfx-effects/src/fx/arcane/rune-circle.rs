@@ -1,7 +1,7 @@
 // The floor glow and the specks rising off it follow Sprite Fusion's open-source mana heal
 // (https://www.spritefusion.com/pixel-art-vfx/heal), MIT License, Copyright (c) 2026 Hugo Duprez.
-use super::lib_::{floor_ring, glow_radius, glow_reach, glyph, mote, rect};
-use pixelfx::core::bounds::ellipse_reach;
+use super::lib_::{floor_ring, glyph, mote};
+use pixelfx::core::bounds::{cell_box, ellipse_reach, glow_radius, glow_reach};
 use pixelfx::core::fx::Geometry;
 use pixelfx::core::js;
 use pixelfx::core::*;
@@ -49,10 +49,10 @@ fn geometry(o: &Opts) -> Geometry {
     if cf.motes > 0 {
         // a streak of at most 16 cells a size, its speed that of the sway and the rise
         let len = js::min(16.0, 0.5 + js::hypot(0.8 * ro, 46.0) * 0.026) * MOTE_SIZE;
-        e = e.union(rect(-ro, -ro * SY - MOTE_LIFT - MOTE_RISE[1], ro, ro * SY - MOTE_LIFT).grow(len.max(glow_radius(2.5 + MOTE_SIZE, 0.5)) + 1.0));
+        e = e.union(cell_box(-ro, -ro * SY - MOTE_LIFT - MOTE_RISE[1], ro, ro * SY - MOTE_LIFT).grow(len.max(glow_radius(2.5 + MOTE_SIZE, 0.5)) + 1.0));
     }
     if cf.twinkles > 0 {
-        e = e.union(rect(-ro, -ro * SY - TWINKLE_H[1], ro, ro * SY - TWINKLE_H[0]).grow(glow_radius(4.0 + 2.0 * 3.0, 0.35).max(3.0)));
+        e = e.union(cell_box(-ro, -ro * SY - TWINKLE_H[1], ro, ro * SY - TWINKLE_H[0]).grow(glow_radius(4.0 + 2.0 * 3.0, 0.35).max(3.0)));
     }
     e.slack().geometry()
 }

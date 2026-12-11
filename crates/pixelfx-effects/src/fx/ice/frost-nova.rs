@@ -1,5 +1,4 @@
-use super::lib_::box_reach;
-use pixelfx::core::bounds::{dust, ellipse_reach, flake, reach, shard, twinkle, Fly};
+use pixelfx::core::bounds::{box_reach, dust, ellipse_reach, flake, reach, shard, twinkle, Fly};
 use pixelfx::core::fx::Geometry;
 use pixelfx::core::js;
 use pixelfx::core::*;

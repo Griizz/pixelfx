@@ -1,7 +1,7 @@
 // The layered flame tongue is adapted from Sprite Fusion's open-source fire
 // (https://www.spritefusion.com/pixel-art-vfx/fire), MIT License, Copyright (c) 2026 Hugo Duprez.
-use super::lib_::{between, drift, drift_box, flame_tongue, floor_light, floor_light_reach, glow_radius, hot_first, looped, neg, rect_reach, smoke_puff, smoke_r, tongue_box, widen, Layers, NoiseFor, Span};
-use pixelfx::core::bounds::reach;
+use super::lib_::{between, drift, flame_tongue, floor_light, floor_light_reach, hot_first, looped, neg, smoke_puff, smoke_r, tongue_box, widen, Layers, NoiseFor, Span};
+use pixelfx::core::bounds::{self, box_reach, glow_radius, reach, Fly};
 use pixelfx::core::fx::Geometry;
 use pixelfx::core::js;
 use pixelfx::core::*;
@@ -180,10 +180,10 @@ fn geometry(o: &Opts) -> Geometry {
     let (gl, sway) = (o.num("glow"), o.num("sway") + SWAY_EXTRA);
     let hh = o.num("height") * (1.0 + 0.7 * o.num("stretch"));
     let cy = [WICK - hh * HALO_RISE, WICK];
-    let mut e = rect_reach(DISH).union(rect_reach(WAX));
-    e = e.union(tongue_box(0.0, WICK + 1.0, hh, FLAME_W, sway, FLAME_JIT, FLAME_WOB)).union(rect_reach([-2.0, WICK, 2.0, WICK + 2.0]));
+    let mut e = box_reach(DISH[0], DISH[1], DISH[2], DISH[3]).union(box_reach(WAX[0], WAX[1], WAX[2], WAX[3]));
+    e = e.union(tongue_box(0.0, WICK + 1.0, hh, FLAME_W, sway, FLAME_JIT, FLAME_WOB)).union(box_reach(-2.0, WICK, 2.0, WICK + 2.0));
     if o.num("smoke") > 0.0 {
-        let b = drift_box([-sway, sway], [WICK - hh, WICK], THREAD_VX, neg(THREAD_VY), THREAD_LIFE[1], [THREAD_PULL.0; 2], [THREAD_PULL.1; 2], THREAD_PULL.2, THREAD_PULL.3);
+        let b = bounds::drift(&Fly::over([-sway, sway], [WICK - hh, WICK], THREAD_VX, neg(THREAD_VY), THREAD_LIFE[1]), [THREAD_PULL.0; 2], [THREAD_PULL.1; 2], THREAD_PULL.2, THREAD_PULL.3);
         e = e.union(widen(b, THREAD_SWAY.0 + THREAD_SWAY.1 * THREAD_LIFE[1], 0.0).grow(smoke_r(THREAD_SIZE[1], false)));
     }
     if o.num("motes") > 0.0 {

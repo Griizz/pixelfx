@@ -1,8 +1,8 @@
 //! The flash and flare, the bolts and their flicker, the plasma spray, the scorch where bolts land and the dust
 //! thrown along the floor follow Sprite Fusion's open-source lightning and explosion
 //! (https://www.spritefusion.com/pixel-art-vfx/lightning), MIT License, Copyright (c) 2026 Hugo Duprez.
-use super::lib_::{crackle, crackle_margin, glow_reach, scorch, scorch_reach, stroke, stroke_margin, zigzag, zigzag_dev, zigzag_fan, StrokeOpts};
-use pixelfx::core::bounds::{ellipse_reach, grit, reach, smoke, spark, Fly};
+use super::lib_::{crackle, crackle_margin, scorch, scorch_reach, stroke, stroke_margin, zigzag, zigzag_dev, zigzag_fan, StrokeOpts};
+use pixelfx::core::bounds::{ellipse_reach, glow_reach, grit, reach, smoke, spark, Fly};
 use pixelfx::core::fx::Geometry;
 use pixelfx::core::js;
 use pixelfx::core::*;

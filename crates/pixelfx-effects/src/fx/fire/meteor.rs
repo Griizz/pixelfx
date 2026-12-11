@@ -1,8 +1,8 @@
 // The impact's particle recipe (fire puffs that cool into smoke, sparks, embers, burning brands that land and
 // keep burning, rocks, grit, dust, scorch) is adapted from Sprite Fusion's open-source explosion
 // (https://www.spritefusion.com/pixel-art-vfx/explosion), MIT License, Copyright (c) 2026 Hugo Duprez.
-use super::lib_::{between, blade_box, brand_box, ember_box, ember_r, fan, fire_chain, flame_blade, floor_light, floor_light_reach, glow_radius, hot_first, neg, plus, sim_draw, sum, Span, LAYERS};
-use pixelfx::core::bounds::{self, ellipse_reach, reach, Fly};
+use super::lib_::{between, blade_box, brand_box, ember_box, ember_r, fan, fire_chain, flame_blade, floor_light, floor_light_reach, hot_first, neg, plus, sim_draw, Span, LAYERS};
+use pixelfx::core::bounds::{self, ellipse_reach, glow_radius, reach, Fly};
 use pixelfx::core::fx::Geometry;
 use pixelfx::core::js;
 use pixelfx::core::*;
@@ -175,11 +175,11 @@ fn geometry(o: &Opts) -> Geometry {
     let long = BLADES.iter().fold(0.0_f64, |m, b| m.max(b[0])) * 1.1;
     let wide = BLADES.iter().fold(0.0_f64, |m, b| m.max(b[1]));
     let root = Extent::new(-FROM[0] + off, -FROM[1] + off, off, off);
-    e = e.union(sum(root, blade_box(0.0, 0.0, [a, a], long, wide, BLADE_BEND, 0.5, 1.6)));
+    e = e.union(root.plus(blade_box(0.0, 0.0, [a, a], long, wide, BLADE_BEND, 0.5, 1.6)));
     let rock = ROCK_FLY * size * 1.28 + 3.0;
-    e = e.union(sum(Extent::new(-FROM[0], -FROM[1], 0.0, 0.0), Extent::new(rock, rock, rock, rock)));
+    e = e.union(Extent::new(-FROM[0], -FROM[1], 0.0, 0.0).plus(Extent::new(rock, rock, rock, rock)));
     let lit = glow_radius(COMET_GLOW.0, COMET_GLOW.1);
-    e = e.union(sum(Extent::new(-FROM[0], -FROM[1], 0.0, 0.0), Extent::new(lit, lit, lit, lit)));
+    e = e.union(Extent::new(-FROM[0], -FROM[1], 0.0, 0.0).plus(Extent::new(lit, lit, lit, lit)));
     e = e.union(floor_light_reach(0.0, 0.5, COMET_FLOOR.0 + COMET_FLOOR.1, COMET_FLOOR.2, COMET_FLOOR.3));
     // what the comet sheds
     let back = COMET_BACK[1];

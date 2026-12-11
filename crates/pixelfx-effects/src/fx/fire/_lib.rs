@@ -5,7 +5,7 @@
 
 #![allow(dead_code)]
 
-use pixelfx::core::bounds::{ellipse_reach, ray_reach, reach};
+use pixelfx::core::bounds::{self, ellipse_reach, glow_radius, ray_reach, reach, Fly};
 use pixelfx::core::js;
 use pixelfx::core::*;
 use std::sync::LazyLock;
@@ -812,37 +812,11 @@ pub fn hull(a: Span, b: Span) -> Span {
     [a[0].min(b[0]), a[1].max(b[1])]
 }
 
-/// The box a body fills that `drift`s from anywhere in `x`, `y` at any speed in `vx`, `vy` for `life` seconds, under an
-/// acceleration in `ax`, `ay` and drag `kx`, `ky` (the closed form `drift` draws it with; Euler sims are bounded by it).
-#[allow(clippy::too_many_arguments)]
-pub fn drift_box(x: Span, y: Span, vx: Span, vy: Span, life: f64, ax: Span, ay: Span, kx: f64, ky: f64) -> Extent {
-    let axis = |x0: Span, v: Span, a: Span, k: f64| {
-        let mut m = [f64::MAX, f64::MIN];
-        for v0 in v {
-            for a0 in a {
-                m = hull(m, sim_span(v0, a0, k, life));
-            }
-        }
-        plus(x0, m)
-    };
-    let [x0, x1] = axis(x, vx, ax, kx);
-    let [y0, y1] = axis(y, vy, ay, ky);
-    Extent::new(-x0, -y0, x1, y1)
-}
-/// `drift_box` with no push of its own: a flame's `(accel y, drag x, drag y)`.
+/// A flame's flight: `bounds::drift` with no push of its own, `pull` the `(accel y, drag x, drag y)`.
 pub fn flight(x: Span, y: Span, vx: Span, vy: Span, life: f64, pull: (f64, f64, f64)) -> Extent {
-    drift_box(x, y, vx, vy, life, [0.0; 2], [pull.0; 2], pull.1, pull.2)
+    bounds::drift(&Fly::over(x, y, vx, vy, life), [0.0; 2], [pull.0; 2], pull.1, pull.2)
 }
 
-/// How far a glow of radius `r` and strength at most `k` adds light: `Painter::add` drops a pixel's `f * f * k` at
-/// 0.004 or less, so it reaches `r * (1 - sqrt(0.004 / k))`.
-pub fn glow_radius(r: f64, k: f64) -> f64 {
-    if k > 0.004 {
-        r * (1.0 - (0.004 / k).sqrt())
-    } else {
-        0.0
-    }
-}
 /// How far a flame puff of `size` reaches past its centre: its light of strength `glow_k` (`PUFF_GLOW`), or the
 /// blobs it throws off to the side, `1.8 size`.
 pub fn puff_r(size: f64, glow_k: f64) -> f64 {
@@ -867,7 +841,7 @@ pub const SPARK_R: f64 = SPARK_LEN + 1.5;
 /// the drag has left them (bounded in slices of when the fire ends).
 pub fn fire_chain(x: Span, y: Span, vx: Span, vy: Span, life: f64, size: f64, smokes: Option<bool>) -> Extent {
     const SLICES: usize = 6;
-    let fire = drift_box(x, y, vx, vy, life, [-30.0, 30.0], [-95.0; 2], 5.0, 3.2);
+    let fire = bounds::drift(&Fly::over(x, y, vx, vy, life), [-30.0, 30.0], [-95.0; 2], 5.0, 3.2);
     let mut e = fire.grow(puff_r(size, 0.18));
     if let Some(big) = smokes {
         let (sl, k, up) = if big { (2.3, 0.85, -23.0) } else { (1.4, 0.7, -16.0) };
@@ -883,8 +857,8 @@ pub fn fire_chain(x: Span, y: Span, vx: Span, vy: Span, life: f64, size: f64, sm
             let (s0, s1) = (left(a), left(b));
             let svx = times(hull(s0.0, s1.0), 0.6);
             let svy = plus(times(hull(s0.1, s1.1), 0.6), [-6.0; 2]);
-            let start = drift_box(x, y, vx, vy, b, [-30.0, 30.0], [-95.0; 2], 5.0, 3.2);
-            let smoke = drift_box(xs(&start), ys(&start), svx, svy, sl, [-8.0, 8.0], [up; 2], 1.6, 1.2);
+            let start = bounds::drift(&Fly::over(x, y, vx, vy, b), [-30.0, 30.0], [-95.0; 2], 5.0, 3.2);
+            let smoke = bounds::drift(&Fly::over(xs(&start), ys(&start), svx, svy, sl), [-8.0, 8.0], [up; 2], 1.6, 1.2);
             e = e.union(smoke.grow(smoke_r(size * k, big)));
         }
     }
@@ -894,12 +868,12 @@ pub fn fire_chain(x: Span, y: Span, vx: Span, vy: Span, life: f64, size: f64, sm
 /// The shove and the swell oscillate, so they move a body by at most their amplitude through the drag over their frequency,
 /// plus the first swing (25 across, 8 up) rather than pushing one way all life.
 pub fn ember_box(x: Span, y: Span, vx: Span, vy: Span, life: f64) -> Extent {
-    let b = drift_box(x, y, vx, vy, life, [0.0; 2], [-30.0; 2], 1.6, 1.6);
+    let b = bounds::drift(&Fly::over(x, y, vx, vy, life), [0.0; 2], [-30.0; 2], 1.6, 1.6);
     Extent { l: b.l + 25.0, r: b.r + 25.0, t: b.t + 8.0, b: b.b + 8.0 }
 }
 /// Where engine `P::BRAND`s fly (centres) before they land on `floor`: gravity 0.8, drag 0.9 along x only.
 pub fn brand_box(x: Span, y: Span, vx: Span, vy: Span, life: f64, floor: f64) -> Extent {
-    let e = drift_box(x, y, vx, vy, life, [0.0; 2], [0.8 * GRAVITY; 2], 0.9, 0.0);
+    let e = bounds::drift(&Fly::over(x, y, vx, vy, life), [0.0; 2], [0.8 * GRAVITY; 2], 0.9, 0.0);
     Extent { b: e.b.min(floor), ..e }
 }
 
@@ -954,26 +928,26 @@ pub fn burn_reach(tongues: &[TongueDef], o: &BurnOpts) -> Extent {
     let at_base = |b: Extent| b.translate(bx, by);
     if on(o.smoke) {
         let y = -hc * PLUME_Y.0;
-        let b = drift_box([-w * PLUME_X, w * PLUME_X], [y - PLUME_Y.1[1], y - PLUME_Y.1[0]], PLUME_VX, neg(PLUME_VY), o.smoke_life[1], [o.wind; 2], [PLUME_PULL.0; 2], PLUME_PULL.1, PLUME_PULL.2);
+        let b = bounds::drift(&Fly::over([-w * PLUME_X, w * PLUME_X], [y - PLUME_Y.1[1], y - PLUME_Y.1[0]], PLUME_VX, neg(PLUME_VY), o.smoke_life[1]), [o.wind; 2], [PLUME_PULL.0; 2], PLUME_PULL.1, PLUME_PULL.2);
         let sway = PLUME_SWAY.0 + PLUME_SWAY.1 * o.smoke_life[1];
         e = e.union(at_base(widen(b, sway, 0.0).grow(smoke_r(PLUME_SIZE[1] * o.smoke_size, false))));
     }
     if !tongues.is_empty() && on(o.puffs) {
         let size = SHED_SIZE[1] * (SHED_ENV.0 + SHED_ENV.1 * env);
         let (vx, vy) = (SHED_VX, neg(SHED_VY));
-        let fire = drift_box(plus(tip_x, SHED_OX), plus(tip_y, SHED_OY), vx, vy, SHED_FIRE[1], [0.0; 2], [SHED_PULL.0; 2], SHED_PULL.1, SHED_PULL.2);
+        let fire = bounds::drift(&Fly::over(plus(tip_x, SHED_OX), plus(tip_y, SHED_OY), vx, vy, SHED_FIRE[1]), [0.0; 2], [SHED_PULL.0; 2], SHED_PULL.1, SHED_PULL.2);
         e = e.union(fire.grow(puff_r(size, 0.18)));
         let vx = times(vx, SHED_SMOKE.0);
         let vy = [vy[0] * SHED_SMOKE.0 + SHED_SMOKE.1, SHED_SMOKE.1];
-        let smoke = drift_box(xs(&fire), ys(&fire), vx, vy, SHED_SL[1], [o.wind; 2], [SHED_SMOKE_PULL.0; 2], SHED_SMOKE_PULL.1, SHED_SMOKE_PULL.2);
+        let smoke = bounds::drift(&Fly::over(xs(&fire), ys(&fire), vx, vy, SHED_SL[1]), [o.wind; 2], [SHED_SMOKE_PULL.0; 2], SHED_SMOKE_PULL.1, SHED_SMOKE_PULL.2);
         e = e.union(smoke.grow(smoke_r(size * SHED_SMOKE.2, false)));
     }
     if !tongues.is_empty() && on(o.licks) {
-        let b = drift_box(tip_x, plus(tip_y, [-LICK_LIFT; 2]), LICK_VX, neg(LICK_VY), LICK_LIFE, [0.0; 2], [0.0; 2], 0.0, 0.0);
+        let b = bounds::drift(&Fly::over(tip_x, plus(tip_y, [-LICK_LIFT; 2]), LICK_VX, neg(LICK_VY), LICK_LIFE), [0.0; 2], [0.0; 2], 0.0, 0.0);
         e = e.union(b.grow(lick_r(LICK_SIZE[1] * (LICK_ENV.0 + LICK_ENV.1 * env))));
     }
     if on(o.embers) {
-        let b = drift_box([-w, w], neg(times(EMBER_Y, hc)), EMBER_VX, neg(EMBER_VY), EMBER_LIFE[1], [0.0; 2], [EMBER_PULL.0; 2], EMBER_PULL.1, EMBER_PULL.2);
+        let b = bounds::drift(&Fly::over([-w, w], neg(times(EMBER_Y, hc)), EMBER_VX, neg(EMBER_VY), EMBER_LIFE[1]), [0.0; 2], [EMBER_PULL.0; 2], EMBER_PULL.1, EMBER_PULL.2);
         e = e.union(at_base(widen(b, 2.0 * EMBER_SWAY.0, 2.0 * EMBER_SWAY.1).grow(ember_r())));
     }
     if o.glow > 0.0 {
@@ -985,10 +959,6 @@ pub fn burn_reach(tongues: &[TongueDef], o: &BurnOpts) -> Extent {
         e = e.union(reach(bx, by - BURN_HEART.0, glow_radius(BURN_HEART.1, BURN_HEART.2 * o.glow)));
     }
     e.union(at_base(Extent::ZERO))
-}
-/// A rectangle `[x0, y0, x1, y1]` given to `shade` or `rect`, a cell of margin on each side.
-pub fn rect_reach(r: [f64; 4]) -> Extent {
-    Extent::new(1.0 - r[0], 1.0 - r[1], r[2] + 1.0, r[3] + 1.0)
 }
 /// What `floor_light` of radii `rx`, `ry` and strength at most `k` at (`x`, `y`) lights.
 pub fn floor_light_reach(x: f64, y: f64, rx: f64, ry: f64, k: f64) -> Extent {
@@ -1006,24 +976,16 @@ pub fn tongue_box(x: f64, y: f64, h: f64, w: f64, sx: f64, jit: f64, wob: f64) -
 pub fn blade_box(x: f64, y: f64, a: Span, len: f64, w: f64, bend: f64, jit: f64, wob: f64) -> Extent {
     ray_reach(x, y, a, len, w + bend.abs() + jit + wob + 1.0)
 }
-/// Every point of `a` plus every point of `b` (what a shape `b` rooted anywhere in `a` covers).
-pub fn sum(a: Extent, b: Extent) -> Extent {
-    Extent { l: a.l + b.l, t: a.t + b.t, r: a.r + b.r, b: a.b + b.b }
-}
 /// A fan of things thrown up at `speed` within `lean` radians either side of straight up (`d` in `-pi/2..=pi/2`, positive to
 /// the right), cut into `n` slices, each as the `(vx, vy)` spans it needs: bounding the slices apart is much tighter than
 /// one box, since a fast sideways throw is a slow upward one.
 pub fn fan(d: Span, speed: Span, n: usize) -> Vec<(Span, Span)> {
-    let hull_of = |a: Span, b: Span| {
-        let p = [a[0] * b[0], a[0] * b[1], a[1] * b[0], a[1] * b[1]];
-        [p.iter().cloned().fold(f64::MAX, f64::min), p.iter().cloned().fold(f64::MIN, f64::max)]
-    };
     (0..n)
         .map(|i| {
             let (d0, d1) = (d[0] + (d[1] - d[0]) * i as f64 / n as f64, d[0] + (d[1] - d[0]) * (i + 1) as f64 / n as f64);
             let s = [js::sin(d0), js::sin(d1)];
             let c = [js::cos(d0).min(js::cos(d1)), if d0 <= 0.0 && d1 >= 0.0 { 1.0 } else { js::cos(d0).max(js::cos(d1)) }];
-            (hull_of(s, speed), neg(hull_of(c, speed)))
+            (bounds::times(s, speed), neg(bounds::times(c, speed)))
         })
         .collect()
 }

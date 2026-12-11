@@ -8,55 +8,12 @@
 
 use pixelfx::core::js;
 use pixelfx::core::*;
-use pixelfx::core::bounds::{reach, Fly};
-use pixelfx::core::extent::sim_span;
+use pixelfx::core::bounds::{glow_radius, reach};
 
-/// How far a glow of radius `r` and strength at most `k` adds light: `Painter::add` drops a pixel's `f * f * k` at
-/// 0.004 or less, so it reaches `r * (1 - sqrt(0.004 / k))`.
-pub fn glow_radius(r: f64, k: f64) -> f64 {
-    if k > 0.004 { r * (1.0 - (0.004 / k).sqrt()) } else { 0.0 }
-}
-
-/// The cells such a glow at (`x`, `y`) covers.
-pub fn glow_reach(x: f64, y: f64, r: f64, k: f64) -> Extent {
-    reach(x, y, glow_radius(r, k))
-}
-
-/// The same for `glow_ring` round a circle of radius `big_r` with a falloff of width `r`.
+/// The cells `glow_ring` round a circle of radius `big_r` with a falloff of width `r` covers (`glow_reach`'s glow).
 pub fn glow_ring_reach(x: f64, y: f64, big_r: f64, r: f64, k: f64) -> Extent {
     reach(x, y, big_r + glow_radius(r, k))
 }
-
-/// The cells of the box from (`x0`, `y0`) to (`x1`, `y1`), each a cell centre: half a cell more on every side.
-pub fn rect(x0: f64, y0: f64, x1: f64, y1: f64) -> Extent {
-    Extent::new(0.5 - x0, 0.5 - y0, x1 + 0.5, y1 + 0.5)
-}
-
-/// The box bodies of `f` fly in under accelerations `ax`, `ay` (px/s², each a range) and drag `kx`, `ky` (1/s): the
-/// sim's semi-implicit Euler is bounded by `sim_span`, axis by axis; the start ranges are added.
-pub fn drift(f: &Fly, ax: [f64; 2], ay: [f64; 2], kx: f64, ky: f64) -> Extent {
-    let axis = |x0: [f64; 2], v: [f64; 2], a: [f64; 2], k: f64| {
-        let mut m = [f64::MAX, f64::MIN];
-        for v0 in v {
-            for a0 in a {
-                let s = sim_span(v0, a0, k, f.life);
-                m = [m[0].min(s[0]), m[1].max(s[1])];
-            }
-        }
-        [x0[0] + m[0], x0[1] + m[1]]
-    };
-    let [x0, x1] = axis(f.x, f.vx, ax, kx);
-    let [y0, y1] = axis(f.y, f.vy, ay, ky);
-    Extent::new(-x0, -y0, x1, y1)
-}
-
-/// What `Particles::update_with` does to an `P::EMBER`: a sway of 45 and a rise of 10 to 50 px/s², drag 1.6.
-pub struct Forces {
-    pub ax: [f64; 2],
-    pub ay: [f64; 2],
-    pub drag: f64,
-}
-pub const EMBER: Forces = Forces { ax: [-45.0, 45.0], ay: [-50.0, -10.0], drag: 1.6 };
 
 const BAYER: [f64; 16] = {
     let v = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5];

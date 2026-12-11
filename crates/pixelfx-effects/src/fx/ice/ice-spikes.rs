@@ -1,8 +1,8 @@
 // The eruption recipe (a frost line racing ahead, each spike punching up white with a spray of shards, a puff
 // and a glint, the floor frosting behind) is adapted from Sprite Fusion's open-source ice
 // (https://www.spritefusion.com/pixel-art-vfx/ice), MIT License, Copyright (c) 2026 Hugo Duprez.
-use super::lib_::{blade, blade_reach, centroid_reach, end_by, flight, pane_centres, plus, sparkle_r, split_poly, BladeOpts, Pane, PaneEv, Panes};
-use pixelfx::core::bounds::{bits, dust, flake, reach, shard, twinkle, Fly};
+use super::lib_::{blade, blade_reach, centroid_reach, end_by, pane_centres, sparkle_r, split_poly, BladeOpts, Pane, PaneEv, Panes};
+use pixelfx::core::bounds::{bits, dust, flake, flight, reach, shard, twinkle, Fly};
 use pixelfx::core::fx::Geometry;
 use pixelfx::core::js;
 use pixelfx::core::*;
@@ -247,7 +247,7 @@ fn geometry(o: &Opts) -> Geometry {
         let shake = cl(SHAKE_LIFE[1], SHAKE_X).y(-hmax * SHAKE_DOWN, -4.0).speed([-SHAKE_VX, SHAKE_VX], [-SHAKE_VY, 0.0]);
         debris = debris.union(shard(&shake, SHAKE_PHYS.0, SHAKE_PHYS.1, SHAKE_PHYS.2, SHAKE_S[1]));
         let glint = Fly::at(0.0, 0.0, GLINT_LIFE[1]).speed([0.0; 2], [-GLINT_VY; 2]);
-        e = e.union(plus(blades, twinkle(&glint, GLINT_SIZE[1])));
+        e = e.union(blades.plus(twinkle(&glint, GLINT_SIZE[1])));
         // the shatter
         let flung = cl(BREAK_PUFF_LIFE[1], BREAK_PUFF_X).y(-hmax, -1.0);
         let bp = flung.speed(BREAK_PUFF_VX, [-BREAK_PUFF_VY[1], -BREAK_PUFF_VY[0]]);
@@ -271,15 +271,15 @@ fn geometry(o: &Opts) -> Geometry {
         e = e.union(centres.grow(centroid_reach(js::hypot(piece, w)) + PANE_GLOW + 1.0));
         debris = debris.union(splinters);
         let crumble = Fly::at(0.0, -1.0, CRUMBLE_LIFE[1]).speed([-CRUMBLE_VX, CRUMBLE_VX], [-CRUMBLE_VY[1], -CRUMBLE_VY[0]]);
-        e = e.union(plus(events, dust(&crumble, CRUMBLE_SIZE[1] * HAZE)));
+        e = e.union(events.plus(dust(&crumble, CRUMBLE_SIZE[1] * HAZE)));
         let land = Fly::at(0.0, -1.0, LAND_LIFE[1]).speed([-LAND_VX, LAND_VX], [-LAND_VY[1], -LAND_VY[0]]);
-        e = e.union(plus(events, dust(&land, LAND_SIZE[1] * HAZE)));
+        e = e.union(events.plus(dust(&land, LAND_SIZE[1] * HAZE)));
         let lg = Fly::at(0.0, -LAND_GLINT.0, LAND_GLINT.1[1]).speed([0.0; 2], [-5.0; 2]);
-        e = e.union(plus(events, twinkle(&lg, LAND_GLINT.2[1])));
+        e = e.union(events.plus(twinkle(&lg, LAND_GLINT.2[1])));
     }
     e = e.union(debris);
     let wink = Fly::at(0.0, -1.0, WINK.1[1]).speed([0.0; 2], [-WINK.0; 2]);
-    let e = e.union(plus(debris, twinkle(&wink, WINK.2[1])));
+    let e = e.union(debris.plus(twinkle(&wink, WINK.2[1])));
     e.slack().geometry()
 }
 

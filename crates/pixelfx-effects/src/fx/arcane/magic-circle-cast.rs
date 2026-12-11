@@ -1,8 +1,8 @@
 // The column of light (banded across, strands wandering in it, pulses and halos climbing it, stars thrown off,
 // rings shocking out across the floor) is adapted from Sprite Fusion's open-source holy light
 // (https://www.spritefusion.com/pixel-art-vfx/holy-light), MIT License, Copyright (c) 2026 Hugo Duprez.
-use super::lib_::{bayer, drift, floor_ring, glow_radius, glow_reach, glyph, rect, EMBER};
-use pixelfx::core::bounds::{ellipse_reach, mote, reach, spark, twinkle, Fly};
+use super::lib_::{bayer, floor_ring, glyph};
+use pixelfx::core::bounds::{cell_box, drift, ellipse_reach, glow_radius, glow_reach, mote, reach, spark, twinkle, Fly, EMBER};
 use pixelfx::core::fx::Geometry;
 use pixelfx::core::js;
 use pixelfx::core::*;
@@ -118,14 +118,14 @@ fn geometry(o: &Opts) -> Geometry {
     let rune_glow = glow_radius(4.0 + 2.0 * js::round(RUNE_SPARK + 1.0), 0.5).max(glow_radius(RUNE_GLOW, 0.3 + 0.3 * FLASH_LEVEL));
     e = e.union(ellipse_reach(0.0, -(rise + 3.5), rn, rn * SY).grow(rune_glow)).union(ellipse_reach(0.0, 0.0, rn, rn * SY).grow(6.0));
     let ww = w * (1.0 + SURGE) * (1.0 + FOOT);
-    e = e.union(rect(-ww * 1.3 - 1.0, -top, ww * 1.3 + 1.0, 3.0));
+    e = e.union(cell_box(-ww * 1.3 - 1.0, -top, ww * 1.3 + 1.0, 3.0));
     // a glow sits at a height below `top - 8 - ww * 2.4`, so the higher it is the smaller it is: the top is that of the
     // smallest
     let wide = glow_radius(ww * COLUMN_GLOW.0 + COLUMN_GLOW.1, COLUMN_GLOW.2) + 0.5;
     e = e.union(Extent::new(wide, top - 8.0 + glow_radius(COLUMN_GLOW.1, COLUMN_GLOW.2) + 0.5, wide, 3.0 + wide));
     if o.num("halos") > 0.0 {
         let rx = w * HALO.0 * (1.0 + HALO.1);
-        e = e.union(rect(-rx, -3.0 - HALO_RISE - rx * HALO_FLAT, rx, -3.0 + rx * HALO_FLAT).grow(1.0));
+        e = e.union(cell_box(-rx, -3.0 - HALO_RISE - rx * HALO_FLAT, rx, -3.0 + rx * HALO_FLAT).grow(1.0));
     }
     e = e.union(glow_reach(0.0, -4.0, FOOT_GLOW.0, FOOT_GLOW.1)).union(glow_reach(0.0, -60.0, HIGH_GLOW.0, HIGH_GLOW.1));
     e = e.union(glow_reach(0.0, -(top - THREAD_TIP), THREAD_GLOW[0].0, THREAD_GLOW[0].1)).union(glow_reach(0.0, -6.0, THREAD_GLOW[1].0, THREAD_GLOW[1].1));

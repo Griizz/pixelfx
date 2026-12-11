@@ -1,8 +1,8 @@
 //! The hop timing, the link shapes that re-strike every other frame, the glowing nodes and the crawling arcs
 //! follow Sprite Fusion's open-source lightning (https://www.spritefusion.com/pixel-art-vfx/lightning),
 //! MIT License, Copyright (c) 2026 Hugo Duprez.
-use super::lib_::{bowed, bowed_reach, crackle, crackle_margin, glow_reach, scorch, scorch_reach, stroke, stroke_margin, trace, zigzag, zigzag_dev, zigzag_fan, zigzag_reach, Bolt, StrokeOpts};
-use pixelfx::core::bounds::{reach, smoke, spark, twinkle, Fly};
+use super::lib_::{bowed, bowed_reach, crackle, crackle_margin, scorch, scorch_reach, stroke, stroke_margin, trace, zigzag, zigzag_dev, zigzag_fan, zigzag_reach, Bolt, StrokeOpts};
+use pixelfx::core::bounds::{glow_reach, reach, smoke, spark, twinkle, Fly};
 use pixelfx::core::fx::Geometry;
 use pixelfx::core::js;
 use pixelfx::core::*;

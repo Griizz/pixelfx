@@ -1,8 +1,8 @@
 //! Arcs leaping between points of the silhouette's edge, re-struck every other frame, grounding to the floor, and
 //! the periodic jolt that throws sparks follow Sprite Fusion's open-source lightning crackle
 //! (https://www.spritefusion.com/pixel-art-vfx/lightning), MIT License, Copyright (c) 2026 Hugo Duprez.
-use super::lib_::{crackle, crackle_margin, flight, flight_reach, glow_reach, spark, zigzag, zigzag_fan, zigzag_reach, FLOOR0, SPARK_TRAIL};
-use pixelfx::core::bounds::Fly;
+use super::lib_::{crackle, crackle_margin, flight, flight_reach, spark, zigzag, zigzag_fan, zigzag_reach, FLOOR0, SPARK_TRAIL};
+use pixelfx::core::bounds::{glow_reach, Fly};
 use pixelfx::core::fx::Geometry;
 use pixelfx::core::js;
 use pixelfx::core::*;

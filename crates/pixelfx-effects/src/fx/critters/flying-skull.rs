@@ -1,8 +1,8 @@
 // The fire (nested flame tongues with leaps and flicker, licks, flame puffs cooling to smoke, wandering embers,
 // layered warm light) is adapted from Sprite Fusion's open-source fire
 // (https://www.spritefusion.com/pixel-art-vfx/fire), MIT License, Copyright (c) 2026 Hugo Duprez.
-use super::lib_::{bounce, fire_puff, flight, lnoise, rect, shadow, shift, sweep, tongue, tongue_reach, Cells, Grid, Swarm};
-use pixelfx::core::bounds::reach;
+use super::lib_::{bounce, fire_puff, lnoise, shadow, shift, tongue, tongue_reach, Cells, Grid, Swarm};
+use pixelfx::core::bounds::{flown, reach, rect, sweep};
 use pixelfx::core::fx::Geometry;
 use pixelfx::core::js;
 use pixelfx::core::*;
@@ -144,15 +144,15 @@ fn geometry(o: &Opts) -> Geometry {
     let mut e = sweep(skull, rx, ry).union(sweep(reach(0.0, GLOW[1], GLOW[2]).grow(lean * GLOW[0] + 0.5), px, py));
     if o.flag("floor") {
         e = e.union(rect([-FLOOR_SPAN - SWAY[0], FLOOR_SPAN + SWAY[0]], [-1.0, -1.0]).grow(FLOOR_GLOW + 0.5));
-        let sparks = flight([px[0] - SPARK_X, px[1] + SPARK_X], [py[0] - SPARK_UP[1], py[1] - SPARK_UP[0]], [-SPARK_VX, SPARK_VX], [-SPARK_VY[1], -SPARK_VY[0]], SPARK_G, 0.0, SPARK_LIFE[1]);
+        let sparks = flown([px[0] - SPARK_X, px[1] + SPARK_X], [py[0] - SPARK_UP[1], py[1] - SPARK_UP[0]], [-SPARK_VX, SPARK_VX], [-SPARK_VY[1], -SPARK_VY[0]], SPARK_G, 0.0, SPARK_LIFE[1]);
         // they stop at the floor; a spark's line trails 9 behind its head
         e = e.union(Extent { b: sparks.b.min(SPARK_FLOOR), ..sparks }.grow(9.5));
     }
-    let smoke = flight([px[0] - SMOKE_X, px[1] + SMOKE_X], [py[0] - SMOKE_UP[0] - SMOKE_UP[1], py[1] - SMOKE_UP[0]], [-SMOKE_VX, SMOKE_VX], [-SMOKE_VY[1], -SMOKE_VY[0]], SMOKE_G, SMOKE_DRAG, SMOKE_LIFE[1]);
+    let smoke = flown([px[0] - SMOKE_X, px[1] + SMOKE_X], [py[0] - SMOKE_UP[0] - SMOKE_UP[1], py[1] - SMOKE_UP[0]], [-SMOKE_VX, SMOKE_VX], [-SMOKE_VY[1], -SMOKE_VY[0]], SMOKE_G, SMOKE_DRAG, SMOKE_LIFE[1]);
     e = e.union(smoke.grow(SMOKE_SWAY * SMOKE_LIFE[1] + SMOKE_SIZE[1] * 1.6 * 1.05 + 0.5));
     let (side, fwd) = (js::sin(PUFF_SIDE[1]), js::cos(PUFF_SIDE[1]));
     let vx = PUFF_VX[0] + PUFF_VX[1] * side;
-    let puffs = flight([px[0] - side * PUFF_R[0], px[1] + side * PUFF_R[0]], [py[0] - PUFF_UP - PUFF_R[1] - PUFF_LIFT[1], py[1] - PUFF_UP - fwd * PUFF_R[1]], [-vx, vx], [-PUFF_VY[1], -PUFF_VY[0]], PUFF_G, PUFF_DRAG, PUFF_LIFE[1]);
+    let puffs = flown([px[0] - side * PUFF_R[0], px[1] + side * PUFF_R[0]], [py[0] - PUFF_UP - PUFF_R[1] - PUFF_LIFT[1], py[1] - PUFF_UP - fwd * PUFF_R[1]], [-vx, vx], [-PUFF_VY[1], -PUFF_VY[0]], PUFF_G, PUFF_DRAG, PUFF_LIFE[1]);
     // a puff's glow is `2.4 size + 2` wide
     e = e.union(puffs.grow(PUFF_WIGGLE + PUFF_SIZE[1] * 2.4 + 2.5));
     let licks = rect(
@@ -160,11 +160,11 @@ fn geometry(o: &Opts) -> Geometry {
         [py[0] + top_y(0.0) - LICK_UP[1] - LICK_RISE[1] * LICK_LIFE, py[1] + top_y(LICK_X)],
     );
     e = e.union(licks.grow(LICK_R[1] + 1.1));
-    let embers = flight([px[0] - EMBER_X, px[1] + EMBER_X], [py[0] - EMBER_UP[1], py[1] - EMBER_UP[0]], [-EMBER_VX, EMBER_VX], [-EMBER_VY[1], -EMBER_VY[0]], EMBER_G, EMBER_DRAG, EMBER_LIFE[1]);
+    let embers = flown([px[0] - EMBER_X, px[1] + EMBER_X], [py[0] - EMBER_UP[1], py[1] - EMBER_UP[0]], [-EMBER_VX, EMBER_VX], [-EMBER_VY[1], -EMBER_VY[0]], EMBER_G, EMBER_DRAG, EMBER_LIFE[1]);
     // an ember is a pixel (or two) in a glow of `3 + size`
     e = e.union(embers.grow(EMBER_SWAY + 3.0 + 2.0 + 1.5));
     if o.num("breath") >= 1.0 {
-        let breath = flight([px[0] - BREATH_X, px[1] + BREATH_X], [py[0] + BREATH_DROP, py[1] + BREATH_DROP], [-BREATH_VX, BREATH_VX], BREATH_VY, BREATH_G, BREATH_DRAG, BREATH_LIFE[1]);
+        let breath = flown([px[0] - BREATH_X, px[1] + BREATH_X], [py[0] + BREATH_DROP, py[1] + BREATH_DROP], [-BREATH_VX, BREATH_VX], BREATH_VY, BREATH_G, BREATH_DRAG, BREATH_LIFE[1]);
         e = e.union(breath.grow(BREATH_SIZE[1] * 2.4 + 2.5));
     }
     e.slack().geometry()

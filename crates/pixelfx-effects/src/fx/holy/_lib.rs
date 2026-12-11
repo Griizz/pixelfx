@@ -5,7 +5,7 @@
 
 #![allow(dead_code)]
 
-use pixelfx::core::bounds::{reach, Fly};
+use pixelfx::core::bounds::{box_reach, reach, Fly};
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -380,35 +380,12 @@ pub const FEATHER_SINK: [f64; 2] = [14.0, 24.0];
 
 /// The box of an actor's mask with a cell of outline round it.
 pub fn actor_box(a: &Actor) -> Extent {
-    Extent::new(1.0 - a.x, 1.0 - a.y, a.x + a.w + 1.0, a.y + a.h + 1.0)
+    box_reach(a.x, a.y, a.x + a.w, a.y + a.h)
 }
 
 /// The cells a sparkle of `arm` reaches: its glow of `4 + 2 round(arm)`.
 pub fn sparkle_reach(x: f64, y: f64, arm: f64) -> Extent {
     reach(x, y, 4.0 + 2.0 * js::round(arm))
-}
-
-/// The box a body flies in under `ax`, `ay` (px/s², each a range) and drag `kx`, `ky` (1/s): `sim_span` axis by axis,
-/// the start ranges of `f` added. Generic (`bounds` keeps its own copy private).
-pub fn drift(f: &Fly, ax: [f64; 2], ay: [f64; 2], kx: f64, ky: f64) -> Extent {
-    let axis = |x0: [f64; 2], v: [f64; 2], a: [f64; 2], k: f64| {
-        let mut m = [f64::MAX, f64::MIN];
-        for v0 in v {
-            for a0 in a {
-                let s = sim_span(v0, a0, k, f.life);
-                m = [m[0].min(s[0]), m[1].max(s[1])];
-            }
-        }
-        [x0[0] + m[0], x0[1] + m[1]]
-    };
-    let [x0, x1] = axis(f.x, f.vx, ax, kx);
-    let [y0, y1] = axis(f.y, f.vy, ay, ky);
-    Extent::new(-x0, -y0, x1, y1)
-}
-
-/// Embers (`P::EMBER`) of `size`: drag 1.6, a rise of 10 to 50 and a sway of 45, a glow of `3 + size`.
-pub fn ember(f: &Fly, size: f64) -> Extent {
-    drift(f, [-45.0, 45.0], [-50.0, -10.0], 1.6, 1.6).grow(3.0 + size + 0.5)
 }
 
 /// A streak (`P::STREAK`) that runs from (`x0`, `y0`) to (`x1`, `y1`): its trail is up to 7 long, its glow 4.
@@ -458,11 +435,6 @@ pub fn feather_path(f: &Fly, sink: [f64; 2], amp: [f64; 2]) -> Extent {
 /// A loose feather of length `len` over its path: its glow of `4 + len / 2` is wider than the vane.
 pub fn loose_feather(f: &Fly, sink: [f64; 2], amp: [f64; 2], len: f64) -> Extent {
     feather_path(f, sink, amp).grow(4.0 + len / 2.0 + 0.5)
-}
-
-/// What `a` reaches when every point of it is the start of `b`.
-pub fn plus_box(a: Extent, b: Extent) -> Extent {
-    Extent::new(a.l + b.l, a.t + b.t, a.r + b.r, a.b + b.b)
 }
 
 /// How far the least and greatest `ease::out_back_s(_, s)` overshoots 1.

@@ -1,8 +1,8 @@
 // The charge recipe (motes spiralling in, pulse rings collapsing onto a layered ball with flickering rays, short
 // crackling sparks) is adapted from Sprite Fusion's open-source energy charge
 // (https://www.spritefusion.com/pixel-art-vfx/energy), MIT License, Copyright (c) 2026 Hugo Duprez.
-use super::lib_::{arc, draw_arc, glow_radius, glow_reach, glow_ring_reach, mote, rect, streak, ArcCols, ArcOpts};
-use pixelfx::core::bounds::{ray_reach, reach};
+use super::lib_::{arc, draw_arc, glow_ring_reach, mote, streak, ArcCols, ArcOpts};
+use pixelfx::core::bounds::{cell_box, glow_radius, glow_reach, ray_reach, reach};
 use pixelfx::core::fx::Geometry;
 use pixelfx::core::js;
 use pixelfx::core::*;
@@ -93,7 +93,7 @@ pub fn act() -> Act {
 fn geometry(o: &Opts) -> Geometry {
     let r = o.num("orb") + R_WOBBLE + R_SWELL * SWELL_MAX;
     let a = o.actor().unwrap();
-    let mut e = rect(a.x, a.y, a.x + a.w, a.y + a.h).grow(1.0).union(reach(HX, HY, r + 1.8).grow(1.0));
+    let mut e = cell_box(a.x, a.y, a.x + a.w, a.y + a.h).grow(1.0).union(reach(HX, HY, r + 1.8).grow(1.0));
     e = e.union(reach(HX, HY, r + 1.2 + RAY * o.num("rays")).grow(1.0));
     let pulse = PULSE.0 + PULSE.1 + PULSE.2 * SWELL_MAX;
     e = e.union(glow_reach(HX, HY, LIGHT.0, LIGHT.1 * pulse)).union(glow_ring_reach(HX, HY, r + 3.0, HALO.0, HALO.1 * pulse)).union(glow_reach(HX, -1.0, FLOOR.0, FLOOR.1 * pulse));

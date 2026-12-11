@@ -1,5 +1,5 @@
-use super::lib_::{back_peak, bolt_dev, ember, oval, sparkle_reach};
-use pixelfx::core::bounds::{bits, ellipse_reach, grit, mote, reach, smoke, spark, twinkle, Fly};
+use super::lib_::{back_peak, bolt_dev, oval, sparkle_reach};
+use pixelfx::core::bounds::{bits, ellipse_reach, ember, grit, mote, reach, smoke, spark, twinkle, Fly};
 use pixelfx::core::fx::Geometry;
 use pixelfx::core::js;
 use pixelfx::core::*;

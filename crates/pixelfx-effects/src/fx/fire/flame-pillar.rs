@@ -1,8 +1,8 @@
 // The flame-puff, smoke, spark, debris and floor-ring recipe is adapted from Sprite Fusion's open-source explosion
 // (https://www.spritefusion.com/pixel-art-vfx/explosion), and the column's levels, pulses and strands from its
 // holy light (https://www.spritefusion.com/pixel-art-vfx/holy-light), MIT License, Copyright (c) 2026 Hugo Duprez.
-use super::lib_::{between, ember_box, ember_r, fire_chain, flame_tongue, floor_light, floor_light_reach, glow_radius, hot_first, neg, plus, sim_draw, sum, tongue_box, Span, LAYERS};
-use pixelfx::core::bounds::{self, ellipse_reach, reach, Fly};
+use super::lib_::{between, ember_box, ember_r, fire_chain, flame_tongue, floor_light, floor_light_reach, hot_first, neg, plus, sim_draw, tongue_box, Span, LAYERS};
+use pixelfx::core::bounds::{self, ellipse_reach, glow_radius, reach, Fly};
 use pixelfx::core::fx::Geometry;
 use pixelfx::core::js;
 use pixelfx::core::*;
@@ -181,7 +181,7 @@ fn geometry(o: &Opts) -> Geometry {
     let sc = CROWN_SCALE.0.max(CROWN_SCALE.1).max(CROWN_SCALE.2);
     let tall = (CROWN_H.0 + CROWN_H.1) * sc;
     let dx = 2.0 * w0 * CROWN_SPREAD;
-    e = e.union(sum(Extent::new(dx + CROWN_JIT, top - CROWN_ROOT, dx + CROWN_JIT, 0.0), tongue_box(0.0, 0.0, tall, CROWN_W, CROWN_LEAN.0 * dx + CROWN_LEAN.1, 0.5, 1.1)));
+    e = e.union(Extent::new(dx + CROWN_JIT, top - CROWN_ROOT, dx + CROWN_JIT, 0.0).plus(tongue_box(0.0, 0.0, tall, CROWN_W, CROWN_LEAN.0 * dx + CROWN_LEAN.1, 0.5, 1.1)));
     // glows on the column and the wide one
     let lit = glow_radius(w0 * COL_GLOW.0 + COL_GLOW.1, COL_GLOW.2);
     e = e.union(Extent::new(SPINE + lit, top + lit, SPINE + lit, lit));

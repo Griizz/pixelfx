@@ -1,8 +1,8 @@
 // The pop recipe (a gathering, a white flash with a ring and flares, twinkling motes that linger and fade) is
 // adapted from Sprite Fusion's open-source sparkle (https://www.spritefusion.com/pixel-art-vfx/sparkle),
 // MIT License, Copyright (c) 2026 Hugo Duprez.
-use super::lib_::{end_by, flake_design, flake_r, flown, snowflake, FlakeDesign, FlakeOpts};
-use pixelfx::core::bounds::{flake, mote, reach, twinkle, Fly};
+use super::lib_::{end_by, flake_design, flake_r, snowflake, FlakeDesign, FlakeOpts};
+use pixelfx::core::bounds::{flake, flown, mote, reach, twinkle, Fly};
 use pixelfx::core::fx::Geometry;
 use pixelfx::core::js;
 use pixelfx::core::*;

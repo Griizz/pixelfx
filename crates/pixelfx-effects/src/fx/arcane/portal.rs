@@ -1,7 +1,7 @@
 // The dithered light ramp and the streaked, knotted disc texture are adapted from Sprite Fusion's open-source
 // black hole (https://www.spritefusion.com/pixel-art-vfx/black-hole), MIT License, Copyright (c) 2026 Hugo Duprez.
-use super::lib_::{glow_radius, glow_reach, mote, rect, streak, tone};
-use pixelfx::core::bounds::ellipse_reach;
+use super::lib_::{mote, streak, tone};
+use pixelfx::core::bounds::{cell_box, ellipse_reach, glow_radius, glow_reach};
 use pixelfx::core::fx::Geometry;
 use pixelfx::core::js;
 use pixelfx::core::*;
@@ -306,13 +306,13 @@ fn geometry(o: &Opts) -> Geometry {
     let (rx, ry) = (o.num("width"), o.num("height"));
     let cy = -(ry + 5.0);
     let rim = 1.0 + o.num("wobble") + RIM_BREATH;
-    let mut e = rect(-rx - 4.0, cy - ry - 4.0, rx + 4.0, cy + ry + 4.0);
+    let mut e = cell_box(-rx - 4.0, cy - ry - 4.0, rx + 4.0, cy + ry + 4.0);
     for (r, k) in HALO {
         e = e.union(glow_reach(0.0, cy, ry * r, k));
     }
     e = e.union(ellipse_reach(0.0, cy, rx * rim * RIM_GLOW.2, ry * rim * RIM_GLOW.2).grow(glow_radius(RIM_GLOW.0, RIM_GLOW.1)));
     e = e.union(ellipse_reach(0.0, cy, rx * rim, ry * rim).grow(glow_radius(SPOT_GLOW.0, SPOT_GLOW.1)));
-    e = e.union(rect(-FLOOR_HALF, 0.0, FLOOR_HALF, 1.0));
+    e = e.union(cell_box(-FLOOR_HALF, 0.0, FLOOR_HALF, 1.0));
     for i in [-3.0, 3.0] {
         e = e.union(glow_reach(i * FLOOR_STEP, -1.0, FLOOR_GLOW.0, FLOOR_GLOW.1));
     }
@@ -328,7 +328,7 @@ fn geometry(o: &Opts) -> Geometry {
         e = e.union(field.grow(8.0));
     }
     if o.num("skaters") > 0.0 {
-        e = e.union(rect(-SKATE_X[1], -5.5, SKATE_X[1], -1.0).grow(5.0));
+        e = e.union(cell_box(-SKATE_X[1], -5.5, SKATE_X[1], -1.0).grow(5.0));
     }
     e.slack().geometry()
 }

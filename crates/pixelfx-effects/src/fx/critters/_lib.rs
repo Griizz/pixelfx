@@ -8,6 +8,7 @@
 
 #![allow(dead_code)]
 
+use pixelfx::core::bounds::rect;
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -632,16 +633,6 @@ pub fn bounce(mut x: f64, mut y: f64, mut vx: f64, mut vy: f64, mut age: f64, g:
 // ---- Geometry: how far a critter reaches from its origin. The disc, ray and flight reach (`reach`, `Fly`, ...) lives
 // in `pixelfx::core::bounds`; what follows is the critters' own grids and the offsets they are drawn at.
 
-/// The extent of the box `x` by `y` (each `[lo, hi]`, in cells from the origin).
-pub fn rect(x: [f64; 2], y: [f64; 2]) -> Extent {
-    Extent::new(-x[0], -y[0], x[1], y[1])
-}
-
-/// What `e` covers when it is moved by any offset in `x` and `y` (each `[lo, hi]`).
-pub fn sweep(e: Extent, x: [f64; 2], y: [f64; 2]) -> Extent {
-    Extent::new(e.l - x[0], e.t - y[0], e.r + x[1], e.b + y[1])
-}
-
 /// The cells of a `Grid`, as one const shared by the drawing and its geometry.
 #[derive(Clone, Copy, Debug)]
 pub struct Cells {
@@ -664,38 +655,9 @@ impl Cells {
     }
 }
 
-/// Where a body launched by `fly(x, y, vx, vy, t, g, drag)` from anywhere in `x` by `y` at any speed in `vx` and `vy`
-/// (each `[lo, hi]`) can be over `[0, t]` seconds: the cells of its flight, before the body's own radius.
-#[allow(clippy::too_many_arguments)]
-pub fn flight(x: [f64; 2], y: [f64; 2], vx: [f64; 2], vy: [f64; 2], g: f64, drag: f64, t: f64) -> Extent {
-    fly_box(x[0], y[0], vx, vy, g, drag, t).union(fly_box(x[1], y[1], vx, vy, g, drag, t))
-}
-
 /// What `tongue` of height up to `h` and half-width `w` standing on (`x`, `y`) fills when its tip leans up to `sx`:
 /// its rows rise `h` from the root, bend by `sx` (and a noise of 1.1) and are `w + 0.5` wide either side.
 pub fn tongue_reach(x: f64, y: f64, h: f64, w: f64, sx: f64) -> Extent {
     let d = w + sx.abs() + 3.1;
     rect([x - d, x + d], [y - h - 0.5, y + 1.5])
-}
-
-/// The `[min, max]` of x and of y that a path `f(t)` visits over `[0, d]`, sampled 1024 times and grown 0.5 px for
-/// what falls between the samples.
-pub fn trace(d: f64, f: impl Fn(f64) -> [f64; 2]) -> ([f64; 2], [f64; 2]) {
-    let (mut x, mut y) = ([f64::INFINITY, f64::NEG_INFINITY], [f64::INFINITY, f64::NEG_INFINITY]);
-    for i in 0..1024 {
-        let [px, py] = f(d * i as f64 / 1024.0);
-        x = [x[0].min(px), x[1].max(px)];
-        y = [y[0].min(py), y[1].max(py)];
-    }
-    ([x[0] - 0.5, x[1] + 0.5], [y[0] - 0.5, y[1] + 0.5])
-}
-
-/// How far a glow of radius `r` and strength at most `k` adds light: `Painter::add` drops a pixel's `f * f * k` at
-/// 0.004 or less, so it reaches `r * (1 - sqrt(0.004 / k))`.
-pub fn glow_radius(r: f64, k: f64) -> f64 {
-    if k > 0.004 {
-        r * (1.0 - (0.004 / k).sqrt())
-    } else {
-        0.0
-    }
 }

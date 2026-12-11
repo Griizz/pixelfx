@@ -1,7 +1,6 @@
 // The slanted streaks landing with a ring and a kick of bits follow Sprite Fusion's open-source rain
 // (https://www.spritefusion.com/pixel-art-vfx/rain), MIT License, Copyright (c) 2026 Hugo Duprez.
-use super::lib_::{glow_radius, glow_reach, rect};
-use pixelfx::core::bounds::{spark, twinkle, Fly};
+use pixelfx::core::bounds::{cell_box, glow_radius, glow_reach, spark, twinkle, Fly};
 use pixelfx::core::fx::Geometry;
 use pixelfx::core::js;
 use pixelfx::core::*;
@@ -42,15 +41,15 @@ const FLOOR_LIGHT: (f64, f64) = (40.0, 0.14);
 fn geometry(o: &Opts) -> Geometry {
     let (spread, height, slant) = (o.num("spread"), o.num("height"), o.num("slant"));
     let (xl, xr) = (-spread - height * slant.max(0.0), spread + height * (-slant).max(0.0));
-    let path = rect(xl, -height + LAND_Y[0], xr, LAND_Y[1]);
+    let path = cell_box(xl, -height + LAND_Y[0], xr, LAND_Y[1]);
     let head = glow_radius(HEAD_GLOW.0, HEAD_GLOW.1).max(HEAD_FLARE).max(glow_radius(4.0 + 2.0 * js::round(HEAD_SPARKLE), 0.6)).max(glow_radius(TRAIL_GLOW.0, TRAIL_GLOW.1));
     let mut e = path.grow(head + 1.5);
-    let land = rect(-spread, LAND_Y[0], spread, LAND_Y[1]);
+    let land = cell_box(-spread, LAND_Y[0], spread, LAND_Y[1]);
     let ring = RING.0 + RING.1 * o.num("ring");
-    e = e.union(rect(-spread - ring - RING.3, LAND_Y[0] - ring * RING.2 - RING.3, spread + ring + RING.3, LAND_Y[1] + ring * RING.2 + RING.3));
+    e = e.union(cell_box(-spread - ring - RING.3, LAND_Y[0] - ring * RING.2 - RING.3, spread + ring + RING.3, LAND_Y[1] + ring * RING.2 + RING.3));
     e = e.union(land.grow((FLARE + 2.0).max(glow_radius(MARK_GLOW.0, MARK_GLOW.1)) + 1.0));
     for (up, r, k) in [LANDING_LIGHT, LANDING_FLASH] {
-        e = e.union(rect(-spread, LAND_Y[0] - up, spread, LAND_Y[1] - up).grow(glow_radius(r, k)));
+        e = e.union(cell_box(-spread, LAND_Y[0] - up, spread, LAND_Y[1] - up).grow(glow_radius(r, k)));
     }
     for x in [-36.0, 0.0, 36.0] {
         e = e.union(glow_reach(x, -1.0, FLOOR_LIGHT.0, FLOOR_LIGHT.1));

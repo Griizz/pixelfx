@@ -5,7 +5,7 @@
 
 #![allow(dead_code)]
 
-use pixelfx::core::bounds::{self, Fly};
+use pixelfx::core::bounds::{drift, glow_radius, times, trig_range, Fly};
 use pixelfx::core::js;
 use pixelfx::core::*;
 use std::cell::RefCell;
@@ -423,15 +423,6 @@ pub fn frame_rng(seed: f64, f: f64, salt: f64) -> Rng {
 
 // ---- reach: how far the drawing above goes, for each effect's `geometry`
 
-/// The light a glow of radius `r` and strength `k` adds: `Painter::glow` stops where `k * f * f` falls to 0.004,
-/// `1 - sqrt(0.004 / k)` of the way out.
-pub fn glow_reach(x: f64, y: f64, r: f64, k: f64) -> Extent {
-    if k <= 0.004 {
-        return Extent::point(x, y);
-    }
-    bounds::reach(x, y, r * (1.0 - (0.004 / k).sqrt()))
-}
-
 /// How far a `zigzag` of chord length `l` can lie from its chord at each `u = i / (len - 1)`. Each level adds a
 /// displacement of at most `l * jag` (shrinking by 0.52 per level, until the bolt has `2 + l / 3` points) to the
 /// midpoint of two points it already has, which moves the bolt at `u` by that times a tent (1 at the new point, 0 at
@@ -481,24 +472,6 @@ fn zigzag_far(l: f64, jag: f64, forks: bool, depth: f64) -> f64 {
         far = far.max(m);
     }
     far
-}
-
-/// The least and greatest of `cos` and `sin` over the angles `a` (`[from, to]`): at the ends or a quarter turn.
-fn trig_range(a: [f64; 2]) -> ([f64; 2], [f64; 2]) {
-    let mut at = vec![a[0], a[1]];
-    let mut k = (a[0] / (PI / 2.0)).ceil();
-    while k * (PI / 2.0) < a[1] {
-        at.push(k * (PI / 2.0));
-        k += 1.0;
-    }
-    let span = |f: fn(f64) -> f64| at.iter().fold([f64::MAX, f64::MIN], |m, &x| [m[0].min(f(x)), m[1].max(f(x))]);
-    (span(js::cos), span(js::sin))
-}
-
-/// What `[a0, a1] * [b0, b1]` ranges over.
-fn times(a: [f64; 2], b: [f64; 2]) -> [f64; 2] {
-    let p = [a[0] * b[0], a[0] * b[1], a[1] * b[0], a[1] * b[1]];
-    [p.iter().copied().fold(f64::MAX, f64::min), p.iter().copied().fold(f64::MIN, f64::max)]
 }
 
 /// The box the paths of a `zigzag` fall in from its start, when its chord is `l` long at any angle in `a`: each slice
@@ -561,13 +534,13 @@ pub fn bowed_reach(x0: f64, y0: f64, x1: f64, y1: f64, bow: f64, jag: f64, forks
 
 /// How far `stroke` (scale `s`, glow strength `light`, thicker `core` radius or 0) paints from the bolt's points.
 pub fn stroke_margin(s: f64, light: f64, core: f64) -> f64 {
-    let glow = if light > 0.004 { 14.0 * s * (1.0 - (0.004 / light).sqrt()) } else { 0.0 };
+    let glow = glow_radius(14.0 * s, light);
     (2.1 * s).max(core).max(glow) + 1.0
 }
 
 /// How far `crackle` with glow strength `glow_k` paints from the bolt's points: the halo marks, or its glow.
 pub fn crackle_margin(glow_k: f64) -> f64 {
-    let glow = if glow_k > 0.004 { 9.0 * (1.0 - (0.004 / glow_k).sqrt()) } else { 0.0 };
+    let glow = glow_radius(9.0, glow_k);
     2.5f64.max(glow + 1.0)
 }
 
@@ -582,30 +555,7 @@ pub fn puff_margin(size: f64) -> f64 {
 /// The box `scorch(cx, 0, rx, ..)` paints: the ellipse (flat on the floor, `ry` at least 2.5) and its glows.
 pub fn scorch_reach(cx: f64, rx: f64) -> Extent {
     let ry = js::max(2.5, rx * 0.12);
-    Extent::new(rx + 1.0 - cx, 1.0, rx + 1.0 + cx, ry + 1.0).grow(6.0 * (1.0 - (0.004f64 / 0.225).sqrt()))
-}
-
-/// The box bodies fly in under `ax`, `ay` (px/s², each a range) and drag `kx`, `ky` (1/s), by the sim's Euler steps
-/// (`bounds` keeps this to itself).
-pub fn drift(f: &Fly, ax: [f64; 2], ay: [f64; 2], kx: f64, ky: f64) -> Extent {
-    let axis = |x0: [f64; 2], v: [f64; 2], a: [f64; 2], k: f64| {
-        let mut m = [f64::MAX, f64::MIN];
-        for v0 in v {
-            for a0 in a {
-                let s = sim_span(v0, a0, k, f.life);
-                m = [m[0].min(s[0]), m[1].max(s[1])];
-            }
-        }
-        [x0[0] + m[0], x0[1] + m[1]]
-    };
-    let [x0, x1] = axis(f.x, f.vx, ax, kx);
-    let [y0, y1] = axis(f.y, f.vy, ay, ky);
-    Extent::new(-x0, -y0, x1, y1)
-}
-
-/// Embers (`P::EMBER`): drag 1.6, a rise of 10..50 and a sway of 45; a pixel and a glow of `3 + size`.
-pub fn ember(f: &Fly, size: f64) -> Extent {
-    drift(f, [-45.0, 45.0], [-50.0, -10.0], 1.6, 1.6).grow(3.0 + size + 0.5)
+    Extent::new(rx + 1.0 - cx, 1.0, rx + 1.0 + cx, ry + 1.0).grow(glow_radius(6.0, 0.225))
 }
 
 /// Where a `flight` launched anywhere in `f`'s start and speed ranges is within `f.life` seconds: free flight under

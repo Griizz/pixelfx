@@ -1,4 +1,4 @@
-use super::lib_::{feather_path, loose_feather, plus_box, sparkle_reach, FeatherAdd, Feathers, FEATHER_AMP};
+use super::lib_::{feather_path, loose_feather, sparkle_reach, FeatherAdd, Feathers, FEATHER_AMP};
 use pixelfx::core::bounds::{flake, reach, twinkle, Fly};
 use pixelfx::core::fx::Geometry;
 use pixelfx::core::js;
@@ -89,7 +89,7 @@ fn geometry(o: &Opts) -> Geometry {
     let (big_sink, small_sink) = ([BIG_SINK[0] * sink, BIG_SINK[1] * sink], [SMALL_SINK[0] * sink, SMALL_SINK[1] * sink]);
     let mut e = loose_feather(&big, big_sink, BIG_AMP, BIG_LEN[1] * size).union(loose_feather(&small, small_sink, FEATHER_AMP, SMALL_LEN[1] * size));
     let stars = Fly::at(0.0, 0.0, STAR_LIFE[1]).x(-STAR_OFF[0], STAR_OFF[0]).y(-STAR_OFF[1], STAR_OFF[1]);
-    e = e.union(plus_box(feather_path(&big, big_sink, BIG_AMP).union(feather_path(&small, small_sink, FEATHER_AMP)), twinkle(&stars, STAR_SIZE[1])));
+    e = e.union(feather_path(&big, big_sink, BIG_AMP).union(feather_path(&small, small_sink, FEATHER_AMP)).plus(twinkle(&stars, STAR_SIZE[1])));
     let down = Fly::at(0.0, 0.0, DOWN_LIFE[1]).x(-DOWN_AT, DOWN_AT).y(-DOWN_AT, DOWN_AT).speed([-DOWN_V[1], DOWN_V[1]], [-DOWN_V[1] + DOWN_LIFT, DOWN_V[1] + DOWN_LIFT]);
     let glints = Fly::at(0.0, 0.0, GLINT_LIFE[1]).speed([-GLINT_V[1], GLINT_V[1]], [-GLINT_V[1], GLINT_V[1]]);
     e = e.union(flake(&down)).union(twinkle(&glints, GLINT_SIZE[1]));

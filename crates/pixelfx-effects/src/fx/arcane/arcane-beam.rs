@@ -1,8 +1,8 @@
 // The beam (banded across, pulses running down it, sine strands that brighten in front, a source flare with
 // spinning rays, an end flare spraying rays and sparks) is adapted from Sprite Fusion's open-source energy beam
 // (https://www.spritefusion.com/pixel-art-vfx/energy), MIT License, Copyright (c) 2026 Hugo Duprez.
-use super::lib_::{bayer, glow_reach, mote, rect};
-use pixelfx::core::bounds::{ray_reach, reach, Fly};
+use super::lib_::{bayer, mote};
+use pixelfx::core::bounds::{cell_box, glow_reach, ray_reach, reach, Fly};
 use pixelfx::core::extent::fly_box;
 use pixelfx::core::fx::Geometry;
 use pixelfx::core::js;
@@ -108,7 +108,7 @@ fn geometry(o: &Opts) -> Geometry {
     let ex = HX + len;
     let w = wid * (1.0 + WOBBLE);
     let g = w * BODY_GLOW.0 + BODY_GLOW.1;
-    let mut e = rect(HX, HY - w * EDGE, ex, HY + w * EDGE).union(glow_reach(HX, HY, g, BODY_GLOW.2)).union(glow_reach(ex, HY, g, BODY_GLOW.2));
+    let mut e = cell_box(HX, HY - w * EDGE, ex, HY + w * EDGE).union(glow_reach(HX, HY, g, BODY_GLOW.2)).union(glow_reach(ex, HY, g, BODY_GLOW.2));
     e = e.union(ray_reach(HX, HY, [-PI, PI], SRC_RAY.0 + SRC_RAY.1, 1.0)).union(reach(HX, HY, o.num("flare") + 0.6 + 1.5)).union(glow_reach(HX, HY, SRC_GLOW.0, SRC_GLOW.1));
     e = e.union(reach(HX, HY, DRAW_IN.0 + DRAW_IN.1));
     if rays > 0.0 {
@@ -124,14 +124,14 @@ fn geometry(o: &Opts) -> Geometry {
         let flight = fly_box(ex, HY, f.vx, f.vy, SPARK_G, SPARK_DRAG, f.life).intersect(Extent::new(f64::MAX, f64::MAX, f64::MAX, -1.0));
         e = e.union(flight.grow(SPARK_TAIL + 0.5));
     }
-    e = e.union(rect(ex + GLINT_X[0], HY + GLINT_Y[0], ex + GLINT_X[1], HY + GLINT_Y[1]).grow(4.0));
+    e = e.union(cell_box(ex + GLINT_X[0], HY + GLINT_Y[0], ex + GLINT_X[1], HY + GLINT_Y[1]).grow(4.0));
     if o.num("vapour") > 0.0 {
         let r = VAPOUR_R[1] * 1.5;
-        e = e.union(rect(ex + VAPOUR_X[0] - VAPOUR_DRIFT - r, HY - 4.0 - VAPOUR_RISE[1] - r, ex + VAPOUR_X[1] + r, HY - 4.0 + r));
+        e = e.union(cell_box(ex + VAPOUR_X[0] - VAPOUR_DRIFT - r, HY - 4.0 - VAPOUR_RISE[1] - r, ex + VAPOUR_X[1] + r, HY - 4.0 + r));
     }
     if o.num("motes") > 0.0 {
         // a streak of at most 1 cell and a glow of 3
-        e = e.union(rect(HX + 10.0, HY - wid - 1.0 - MOTE_OFF[1], ex, HY + wid + 1.0 + MOTE_OFF[1]).grow(4.0));
+        e = e.union(cell_box(HX + 10.0, HY - wid - 1.0 - MOTE_OFF[1], ex, HY + wid + 1.0 + MOTE_OFF[1]).grow(4.0));
     }
     e.union(glow_reach(ex, -1.0, FLOOR_END.0, FLOOR_END.1)).union(glow_reach(HX + len / 2.0, -1.0, FLOOR_MID.0, FLOOR_MID.1)).slack().geometry()
 }

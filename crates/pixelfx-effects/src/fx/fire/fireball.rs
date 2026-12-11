@@ -1,7 +1,7 @@
 // The flame-puff, smoke and spark recipe is adapted from Sprite Fusion's open-source explosion
 // (https://www.spritefusion.com/pixel-art-vfx/explosion), MIT License, Copyright (c) 2026 Hugo Duprez.
-use super::lib_::{between, blade_box, drift, drift_box, ember, ember_r, fire_puff, flame_blade, glow_radius, hot_first, looped, plus, pnoise, puff_r, rect_reach, smoke_puff, smoke_r, spark, times, xs, ys, NoiseFor, Span, LAYERS, SPARK_R};
-use pixelfx::core::bounds::reach;
+use super::lib_::{between, blade_box, drift, ember, ember_r, fire_puff, flame_blade, hot_first, looped, plus, pnoise, puff_r, smoke_puff, smoke_r, spark, times, xs, ys, NoiseFor, Span, LAYERS, SPARK_R};
+use pixelfx::core::bounds::{self, box_reach, glow_radius, reach, Fly};
 use pixelfx::core::fx::Geometry;
 use pixelfx::core::js;
 use pixelfx::core::*;
@@ -175,7 +175,7 @@ fn geometry(o: &Opts) -> Geometry {
     let on = |key: &str| o.num(key) > 0.0;
     // the head bobs, so everything is drawn off it by up to `BOB`
     let bob = BOB.0.max(BOB.1);
-    let mut e = rect_reach([-HEAD_BOX.0 * r0, -HEAD_BOX.2 * r0, HEAD_BOX.1 * r0, HEAD_BOX.2 * r0]).grow(bob);
+    let mut e = box_reach(-HEAD_BOX.0 * r0, -HEAD_BOX.2 * r0, HEAD_BOX.1 * r0, HEAD_BOX.2 * r0).grow(bob);
     for &[len, w, dy] in &BODY {
         let l = len * tail * (BODY_STRETCH.0 + BODY_STRETCH.1) * (1.0 + BODY_STRETCH.2);
         let a = js::atan2(dy * BODY_ROOT.2, -1.0);
@@ -193,12 +193,12 @@ fn geometry(o: &Opts) -> Geometry {
         let behind = |b: Extent, life: f64| Extent { l: b.l + v * life, ..b };
         let swell = PUFF_SIZE[1] * (1.0 + PUFF_SWELL);
         let reach_y = r0.max((r0 - PUFF_TAPER * PUFF_X[0]).abs()).max((r0 - PUFF_TAPER * PUFF_X[1]).abs());
-        let fire = behind(drift_box([-PUFF_X[1], -PUFF_X[0]], [-reach_y, reach_y], times(PUFF_V, v), PUFF_VY, PUFF_FL[1], [0.0; 2], [PUFF_PULL.0; 2], PUFF_PULL.1, PUFF_PULL.2), PUFF_FL[1]);
+        let fire = behind(bounds::drift(&Fly::over([-PUFF_X[1], -PUFF_X[0]], [-reach_y, reach_y], times(PUFF_V, v), PUFF_VY, PUFF_FL[1]), [0.0; 2], [PUFF_PULL.0; 2], PUFF_PULL.1, PUFF_PULL.2), PUFF_FL[1]);
         e = e.union(fire.grow(puff_r(swell, 0.07)));
         // the smoke leaves from where the fire ended, blown back by the flight and pushed on by `WIND`
         let lift = PUFF_PULL.0.abs() / PUFF_PULL.2 * (1.0 - js::exp(-PUFF_PULL.2 * PUFF_FL[1]));
         let vy = times([PUFF_VY[0] - lift, PUFF_VY[1] + lift], CURL.0);
-        let smoke = drift_box(xs(&fire), ys(&fire), [-v, v * PUFF_V[1] - v], plus(vy, [CURL.1; 2]), PUFF_SL[1], [v * WIND; 2], [CURL_PULL.0; 2], CURL_PULL.1, CURL_PULL.2);
+        let smoke = bounds::drift(&Fly::over(xs(&fire), ys(&fire), [-v, v * PUFF_V[1] - v], plus(vy, [CURL.1; 2]), PUFF_SL[1]), [v * WIND; 2], [CURL_PULL.0; 2], CURL_PULL.1, CURL_PULL.2);
         e = e.union(smoke.grow(smoke_r(PUFF_SIZE[1] * SMOKE_SHRINK, false)));
     }
     if on("motes") {
@@ -207,7 +207,7 @@ fn geometry(o: &Opts) -> Geometry {
         e = e.union(Extent { l: b.l + v * (MOTE_DRAG * MOTE_LIFE[1] + MOTE_SHIFT), ..b }.grow(bob));
     }
     if on("embers") {
-        let b = drift_box([-EMBER_X[1], -EMBER_X[0]], [-EMBER_Y, EMBER_Y], times(EMBER_V, v), [-EMBER_VY, EMBER_VY], EMBER_LIFE[1], [0.0; 2], [EMBER_PULL.0; 2], EMBER_PULL.1, EMBER_PULL.2);
+        let b = bounds::drift(&Fly::over([-EMBER_X[1], -EMBER_X[0]], [-EMBER_Y, EMBER_Y], times(EMBER_V, v), [-EMBER_VY, EMBER_VY], EMBER_LIFE[1]), [0.0; 2], [EMBER_PULL.0; 2], EMBER_PULL.1, EMBER_PULL.2);
         e = e.union(Extent { l: b.l + v * EMBER_LIFE[1], ..b }.grow(SPARK_R.max(ember_r() + 1.0)));
     }
     let lit = |r: f64, k: f64| glow_radius(r, k * gl);

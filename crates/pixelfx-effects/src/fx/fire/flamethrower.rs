@@ -1,7 +1,7 @@
 // The flame-puff, smoke and spark recipe is adapted from Sprite Fusion's open-source explosion
 // (https://www.spritefusion.com/pixel-art-vfx/explosion), MIT License, Copyright (c) 2026 Hugo Duprez.
-use super::lib_::{between, drift, drift_box, fire_puff, flame_tongue, glow_radius, hot_first, looped, pnoise, puff_r, rect_reach, smoke_puff, smoke_r, solid, spark, sum, tongue_box, NoiseFor, Span, LAYERS, SPARK_R};
-use pixelfx::core::bounds::reach;
+use super::lib_::{between, drift, fire_puff, flame_tongue, hot_first, looped, pnoise, puff_r, smoke_puff, smoke_r, solid, spark, tongue_box, NoiseFor, Span, LAYERS, SPARK_R};
+use pixelfx::core::bounds::{self, box_reach, glow_radius, reach, Fly};
 use pixelfx::core::fx::Geometry;
 use pixelfx::core::js;
 use pixelfx::core::*;
@@ -123,11 +123,11 @@ fn geometry(o: &Opts) -> Geometry {
     let wide = (WIDTH.0 + WIDTH.1) * FLOW_MAX * (1.0 + SKIN) + 2.0;
     let end = line(1.0);
     let mut e = Extent::new(1.0, -end[0] + wide, l + 1.0, end[1] + wide);
-    e = e.union(rect_reach([0.0, -2.0, 6.0, 2.0]));
+    e = e.union(box_reach(0.0, -2.0, 6.0, 2.0));
     if on("licks") {
         let hh = (LICK_H.0 + LICK_H.1) * (LICK_VAR.0 + LICK_VAR.1) * FLOW_MAX;
         let root = Extent::new(-LICK_X0, -end[0] + LICK_ROOT * wide, l, end[1]);
-        e = e.union(sum(root, tongue_box(0.0, 0.0, hh, LICK_W.0 + LICK_W.1, LICK_LEAN * hh, 0.5, 1.1)));
+        e = e.union(root.plus(tongue_box(0.0, 0.0, hh, LICK_W.0 + LICK_W.1, LICK_LEAN * hh, 0.5, 1.1)));
     }
     if on("puffs") {
         let k = FLOW_MAX;
@@ -145,14 +145,14 @@ fn geometry(o: &Opts) -> Geometry {
     if on("drops") {
         let u = DROP_D[1] / l;
         let (ylo, yhi) = (-WAVER * js::pow(u, 1.5), SAG * u * u + WAVER * js::pow(u, 1.5));
-        let b = drift_box(DROP_D, [ylo, yhi], [v * DROP_VX[0], v * DROP_VX[1]], DROP_VY, DROP_LIFE[1], [0.0; 2], [DROP_PULL.0; 2], DROP_PULL.1, DROP_PULL.2);
+        let b = bounds::drift(&Fly::over(DROP_D, [ylo, yhi], [v * DROP_VX[0], v * DROP_VX[1]], DROP_VY, DROP_LIFE[1]), [0.0; 2], [DROP_PULL.0; 2], DROP_PULL.1, DROP_PULL.2);
         e = e.union(b.grow(puff_r(1.8, 0.06).max(DROP_GLOW) + 1.0));
     }
     if on("cough") {
-        let b = drift_box([COUGH_X; 2], [0.0; 2], [js::cos(COUGH_A) * COUGH_V[0], COUGH_V[1]], [-js::sin(COUGH_A) * COUGH_V[1], js::sin(COUGH_A) * COUGH_V[1]], COUGH_LIFE[1], [0.0; 2], [COUGH_PULL.0; 2], COUGH_PULL.1, COUGH_PULL.2);
+        let b = bounds::drift(&Fly::over([COUGH_X; 2], [0.0; 2], [js::cos(COUGH_A) * COUGH_V[0], COUGH_V[1]], [-js::sin(COUGH_A) * COUGH_V[1], js::sin(COUGH_A) * COUGH_V[1]], COUGH_LIFE[1]), [0.0; 2], [COUGH_PULL.0; 2], COUGH_PULL.1, COUGH_PULL.2);
         e = e.union(b.grow(SPARK_R));
     }
-    let blob = drift_box([COUGH_X; 2], [0.0; 2], BLOB_V, BLOB_VY, BLOB_LIFE[1], [0.0; 2], [BLOB_PULL.0; 2], BLOB_PULL.1, BLOB_PULL.2);
+    let blob = bounds::drift(&Fly::over([COUGH_X; 2], [0.0; 2], BLOB_V, BLOB_VY, BLOB_LIFE[1]), [0.0; 2], [BLOB_PULL.0; 2], BLOB_PULL.1, BLOB_PULL.2);
     e = e.union(blob.grow(puff_r(BLOB_SIZE[1], 0.1)));
     e = e.union(Extent::new(-SPIT.1, SPIT.0 * SPIT.3, SPIT.1 + SPIT.0 * SPIT.2, 0.0).grow(smoke_r(SPIT.4, false)));
     // the light

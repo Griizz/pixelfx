@@ -1,5 +1,5 @@
-use super::lib_::{glow_radius, rect, shadow, shift, sweep, Cells, Grid};
-use pixelfx::core::bounds::reach;
+use super::lib_::{shadow, shift, Cells, Grid};
+use pixelfx::core::bounds::{glow_radius, reach, rect, sweep};
 use pixelfx::core::fx::Geometry;
 use pixelfx::core::js;
 use pixelfx::core::*;

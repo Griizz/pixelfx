@@ -1,7 +1,7 @@
 //! The lit floor line is adapted from Sprite Fusion's open-source heal (https://www.spritefusion.com/pixel-art-vfx/heal),
 //! MIT License, Copyright (c) 2026 Hugo Duprez.
-use super::lib_::{actor_box, ember, feather, feather_path, plus_box, recolor, shape_of, sparkle_reach, tone_of, FeatherAdd, Feathers, Shape, FAR, FEATHER_AMP, FEATHER_DRAG, FEATHER_SINK, NEAR};
-use pixelfx::core::bounds::{ellipse_reach, mote, reach, spark, twinkle, Fly};
+use super::lib_::{actor_box, feather, feather_path, recolor, shape_of, sparkle_reach, tone_of, FeatherAdd, Feathers, Shape, FAR, FEATHER_AMP, FEATHER_DRAG, FEATHER_SINK, NEAR};
+use pixelfx::core::bounds::{ellipse_reach, ember, mote, reach, spark, twinkle, Fly};
 use pixelfx::core::fx::Geometry;
 use pixelfx::core::js;
 use pixelfx::core::*;
@@ -301,7 +301,7 @@ fn geometry(o: &Opts) -> Geometry {
     let burst = Fly::at(0.0, 0.0, WING_BURST[2]).speed([-WING_BURST[0], WING_BURST[0]], [-WING_BURST[1], -5.0]);
     let twink = Fly::at(0.0, 0.0, WING_TWINKLE[1]).speed([0.0, 0.0], [-WING_TWINKLE[0], -2.0]);
     let lift = Fly::at(0.0, 0.0, WING_MOTE[2]).speed([-WING_MOTE[0], WING_MOTE[0]], [-WING_MOTE[1], -8.0]);
-    e = e.union(plus_box(w.open, twinkle(&burst, WING_BURST[3]))).union(plus_box(w.twinkle, twinkle(&twink, WING_TWINKLE[2]))).union(plus_box(w.lift, ember(&lift, 1.0)));
+    e = e.union(w.open.plus(twinkle(&burst, WING_BURST[3]))).union(w.twinkle.plus(twinkle(&twink, WING_TWINKLE[2]))).union(w.lift.plus(ember(&lift, 1.0)));
     let motes = Fly::at(0.0, 0.0, DOWN_MOTES[6]).x(-DOWN_MOTES[1], DOWN_MOTES[1]).y(-DOWN_MOTES[3], -DOWN_MOTES[2]).speed([-DOWN_MOTES[4], DOWN_MOTES[4]], [-DOWN_MOTES[5], 0.0]);
     e = e.union(mote(&motes, DOWN_MOTES[7]));
     // sparks off the primaries start at their tips, fall and bounce on the floor (so how far they fly sideways does not
@@ -324,11 +324,11 @@ fn geometry(o: &Opts) -> Geometry {
         e = e.union(Extent::new(l.l, l.t, l.r, js::min(l.b, floor)));
     }
     let down = Fly::at(0.0, 0.0, DOWN_FEATHER[3]).speed([-DOWN_FEATHER[0], DOWN_FEATHER[0]], [10.0, DOWN_FEATHER[1]]);
-    let l = plus_box(w.down_from, feather_path(&down, FEATHER_SINK, FEATHER_AMP).grow(4.0 + DOWN_FEATHER[2] / 2.0 + 0.5));
+    let l = w.down_from.plus(feather_path(&down, FEATHER_SINK, FEATHER_AMP).grow(4.0 + DOWN_FEATHER[2] / 2.0 + 0.5));
     e = e.union(Extent::new(l.l, l.t, l.r, js::min(l.b, floor)));
     let shed_ember = Fly::at(0.0, 0.0, SHED_EMBER[2]).speed([-SHED_EMBER[0], SHED_EMBER[0]], [-SHED_EMBER[1], -10.0]);
     let shed_star = Fly::at(0.0, 0.0, SHED_STAR[1]).speed([0.0, 0.0], [-SHED_STAR[0], -5.0]);
-    e = e.union(plus_box(w.shed, ember(&shed_ember, 1.0).union(twinkle(&shed_star, SHED_STAR[2]))));
+    e = e.union(w.shed.plus(ember(&shed_ember, 1.0).union(twinkle(&shed_star, SHED_STAR[2]))));
     for [x, y, r] in LIGHTS {
         e = e.union(reach(x, y, r)).union(reach(-x, y, r));
     }

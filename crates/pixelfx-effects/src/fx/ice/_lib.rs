@@ -5,7 +5,7 @@
 
 #![allow(dead_code)]
 
-use pixelfx::core::bounds::Fly;
+use pixelfx::core::bounds::{box_reach, Fly};
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -719,11 +719,6 @@ pub fn draw_fractures(p: &mut Painter, cracks: &[Vec<[f64; 3]>], reach: f64, cc:
 // ---- Geometry: how far the parts of an ice effect reach from its origin. The generic bounds (`Fly`, `reach`, ...)
 // live in `pixelfx::core::bounds`; what follows knows the ice shapes.
 
-/// The cells a `shade` or `each` over the local box [`x0`, `x1`] x [`y0`, `y1`] visits (a cell past each edge).
-pub fn box_reach(x0: f64, y0: f64, x1: f64, y1: f64) -> Extent {
-    Extent::new(1.0 - x0, 1.0 - y0, x1 + 1.0, y1 + 1.0)
-}
-
 /// How far `blade` from (`bx`, `by`) to (`tx`, `ty`), `w` wide at its base, reaches: its shade box.
 pub fn blade_reach(bx: f64, by: f64, tx: f64, ty: f64, w: f64) -> Extent {
     let pad = w / 2.0 + 2.0;
@@ -736,28 +731,10 @@ pub fn flake_r(r: f64) -> f64 {
     js::max(4.0, 3.0 + 1.2 * r) + 1.0
 }
 
-/// Where closed-form `fly` bodies go: they start anywhere in `x` and `y` (`[lo, hi]` each), leave at a speed in `vx`
-/// and `vy`, under gravity `g` and `drag`, for `t` seconds.
-#[allow(clippy::too_many_arguments)]
-pub fn flown(x: [f64; 2], y: [f64; 2], vx: [f64; 2], vy: [f64; 2], g: f64, drag: f64, t: f64) -> Extent {
-    let b = fly_box(0.0, 0.0, vx, vy, g, drag, t);
-    Extent::new(b.l - x[0], b.t - y[0], b.r + x[1], b.b + y[1])
-}
-
 /// How far `sparkle` of arm `arm` reaches from its (floored) centre: the arms, or the glow of `4 + 2 n`.
 pub fn sparkle_r(arm: f64) -> f64 {
     let n = js::round(arm);
     js::max(n, 4.0 + 2.0 * n) + 1.0
-}
-
-/// Where closed-form `fly` bodies launched as `f` says go, under gravity `g` and `drag`, over `f.life`.
-pub fn flight(f: &Fly, g: f64, drag: f64) -> Extent {
-    flown(f.x, f.y, f.vx, f.vy, g, drag, f.life)
-}
-
-/// The box that holds `b` placed anywhere in `a`.
-pub fn plus(a: Extent, b: Extent) -> Extent {
-    Extent::new(a.l + b.l, a.t + b.t, a.r + b.r, a.b + b.b)
 }
 
 /// Where panes go: launched as `f` says (both ends of its start ranges, a grid over its speeds) under gravity `g` (of

@@ -1,8 +1,8 @@
 // The arrival (bits converging, a line of light that opens into the silhouette, a ring on the floor, a burst of
 // stars) is adapted from Sprite Fusion's open-source blink (https://www.spritefusion.com/pixel-art-vfx/movement),
 // MIT License, Copyright (c) 2026 Hugo Duprez.
-use super::lib_::{glow_radius, glow_reach, rect, shades, squeezed};
-use pixelfx::core::bounds::{ellipse_reach, mote, reach, spark, twinkle, Fly};
+use super::lib_::{shades, squeezed};
+use pixelfx::core::bounds::{cell_box, ellipse_reach, glow_radius, glow_reach, mote, reach, spark, twinkle, Fly};
 use pixelfx::core::fx::Geometry;
 use pixelfx::core::js;
 use pixelfx::core::*;
@@ -190,14 +190,14 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
 fn geometry(o: &Opts) -> Geometry {
     let a = o.actor().unwrap();
     let (mx, my) = (a.x + a.w / 2.0, a.y + a.h * 0.55);
-    let mut e = rect(a.x, a.y, a.x + a.w, a.y + a.h).grow(1.0);
+    let mut e = cell_box(a.x, a.y, a.x + a.w, a.y + a.h).grow(1.0);
     if o.num("bits") > 0.0 {
         let d = BIT_D[1] * o.num("scatter");
         let far = (0..=72)
             .flat_map(|i| [BIT_D[0], BIT_D[1]].map(|d| (i as f64 * TAU / 72.0, d * o.num("scatter"))))
             .map(|(an, d)| js::hypot(d * js::cos(an), (d * js::sin(an) * BIT_FLAT - BIT_LIFT).abs() + 2.0))
             .fold(d, f64::max);
-        e = e.union(rect(mx - 1.0 - far, a.y + 3.0 - far, mx + 1.0 + far, -1.0).grow(glow_radius(BIT_GLOW.0, BIT_GLOW.1)));
+        e = e.union(cell_box(mx - 1.0 - far, a.y + 3.0 - far, mx + 1.0 + far, -1.0).grow(glow_radius(BIT_GLOW.0, BIT_GLOW.1)));
     }
     if o.num("streaks") > 0.0 {
         e = e.union(reach(mx, my, STREAK_D[1] + STREAK_TAIL));
@@ -205,7 +205,7 @@ fn geometry(o: &Opts) -> Geometry {
     for (r, k, up) in LIGHT {
         e = e.union(glow_reach(mx, my - up, r, k));
     }
-    e = e.union(rect(mx - 1.0, my - (a.h / 2.0 + 5.0), mx + 1.0, my + (a.h / 2.0 + 5.0))).union(glow_reach(mx, my, 14.0, 0.6));
+    e = e.union(cell_box(mx - 1.0, my - (a.h / 2.0 + 5.0), mx + 1.0, my + (a.h / 2.0 + 5.0))).union(glow_reach(mx, my, 14.0, 0.6));
     e = e.union(glow_reach(mx, my, LINE_GLOW.0, LINE_GLOW.1)).union(glow_reach(mx, my, OPEN_GLOW.0, OPEN_GLOW.1)).union(glow_reach(mx, my, COOL_GLOW.0, COOL_GLOW.1));
     e = e.union(glow_reach(0.0, -1.0, FLOOR_GLOW.0, FLOOR_GLOW.1)).union(reach(mx, my - 4.0, o.num("flash") + 2.0));
     let ring = RING_R0 + o.num("ring_radius");

@@ -1,7 +1,6 @@
 //! The re-struck filaments, the glass shell with its specular arc and the core follow Sprite Fusion's open-source
 //! energy orb (https://www.spritefusion.com/pixel-art-vfx/energy), MIT License, Copyright (c) 2026 Hugo Duprez.
-use super::lib_::glow_reach;
-use pixelfx::core::bounds::reach;
+use pixelfx::core::bounds::{glow_reach, reach};
 use pixelfx::core::fx::Geometry;
 use pixelfx::core::js;
 use pixelfx::core::*;

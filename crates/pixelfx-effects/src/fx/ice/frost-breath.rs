@@ -2,8 +2,7 @@
 // the recipes in Sprite Fusion's open-source pixel art VFX (https://www.spritefusion.com/pixel-art-vfx),
 // MIT License, Copyright (c) 2026 Hugo Duprez.
 
-use super::lib_::{box_reach, flight};
-use pixelfx::core::bounds::{reach, Fly};
+use pixelfx::core::bounds::{box_reach, flight, reach, Fly};
 use pixelfx::core::fx::Geometry;
 use pixelfx::core::js;
 use pixelfx::core::*;

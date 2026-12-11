@@ -1,4 +1,5 @@
-use super::lib_::{flight, rect, shadow, shift, Cells, Grid, Swarm};
+use super::lib_::{shadow, shift, Cells, Grid, Swarm};
+use pixelfx::core::bounds::{flown, rect};
 use pixelfx::core::fx::Geometry;
 use pixelfx::core::js;
 use pixelfx::core::*;
@@ -83,7 +84,7 @@ fn geometry(o: &Opts) -> Geometry {
     let mut e = Extent { l: body.l.min(len - HEAD + 2.0), t: body.t.min(up), b: body.b.min(down), ..body };
     // the tongue is a line and a fork a pixel past it
     e = e.union(rect([HEAD + TONGUE_AT[0], HEAD + TONGUE_AT[0] + tongue + 2.0], [TONGUE_AT[1] - BOB - WIG - 1.0, TONGUE_AT[1] + BOB + WIG + 1.0]).grow(1.0));
-    let dust = flight([HEAD - (len - DUST_TAIL) - DUST_X, HEAD - DUST_U + DUST_X], [-0.5; 2], [-DUST_DRIFT[1], -DUST_DRIFT[0]], [-DUST_RISE[1], -DUST_RISE[0]], 0.0, 0.0, DUST_LIFE[1]);
+    let dust = flown([HEAD - (len - DUST_TAIL) - DUST_X, HEAD - DUST_U + DUST_X], [-0.5; 2], [-DUST_DRIFT[1], -DUST_DRIFT[0]], [-DUST_RISE[1], -DUST_RISE[0]], 0.0, 0.0, DUST_LIFE[1]);
     e = e.union(dust.grow(DUST_SIZE[1] * 1.6 * 1.05 + 0.5));
     // the shadow: an ellipse 2.2 + 0.4 r wide under each column, 5 under the head
     e.union(rect([HEAD - len - 4.0, HEAD + 7.5], [-1.4, 1.0]).grow(0.5)).slack().geometry()
