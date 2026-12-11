@@ -1,5 +1,5 @@
 use pixelfx::core::bounds::{box_reach, glow_reach, rect, reach};
-use pixelfx::core::fx::{Geometry, Step};
+use pixelfx::core::fx::Step;
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -10,7 +10,7 @@ pub static EFFECT: Effect = Effect {
         name: "Poison cloud",
         desc: "A miasma hugging the floor: ragged sheets of gas lit yellow-green from within, fading to violet, creep out in tongues that curl over at their tips; plumes twist up as ribbons.",
         tags: &["nature", "poison", "gas", "cloud", "miasma", "toxic", "area", "ground", "loop"],
-        geometry,
+        canvas: reach!(extent),
         duration: D,
         loop_: true,
         fps: 30.0,
@@ -97,7 +97,7 @@ const SPECK_GLOW: [f64; 2] = [4.0, 0.3];
 const HAZE: [f64; 3] = [-6.0, 0.9, 0.1];
 
 // the sheets of gas and their curls, the plumes and specks above them, and the lights
-fn geometry(o: &Opts) -> Geometry {
+fn extent(o: &Opts) -> Extent {
     let e = SPREAD * o.num("spread");
     let gl = o.num("glow");
     let hmax = sheets(o).iter().fold(0.0, |m, s| f64::max(m, s.h));
@@ -121,7 +121,7 @@ fn geometry(o: &Opts) -> Geometry {
         let x = SPECK_X[1] * e + SPECK_DRIFT[1] * SPECK_LIFE[1];
         g = g.union(rect([-x, x], [-SPECK_Y[1] - SPECK_BOB, SPECK_BOB - SPECK_Y[0]]).plus(glow_reach(0.0, 0.0, SPECK_GLOW[0], SPECK_GLOW[1]).union(reach(0.0, 0.0, 0.5))));
     }
-    g.slack().geometry()
+    g
 }
 
 struct Tongue {

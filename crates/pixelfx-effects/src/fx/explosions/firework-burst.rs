@@ -2,7 +2,6 @@
 // (https://www.spritefusion.com/pixel-art-vfx/sparkle), MIT License, Copyright (c) 2026 Hugo Duprez.
 use super::lib_::{slices, Roll};
 use pixelfx::core::bounds::{self, drift, glow_radius, glow_reach, reach, Fly};
-use pixelfx::core::fx::Geometry;
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -11,7 +10,7 @@ pub static EFFECT: Effect = Effect {
         name: "Firework burst",
         desc: "A shell climbs, slows and bursts into a sphere of coloured trailing stars round a gold core; they droop, crackle into white pops and fade, leaving glitter.",
         tags: &["firework", "celebration", "sparkle", "sky", "burst", "one-shot"],
-        geometry,
+        canvas: reach!(extent),
         duration: 3.6,
         loop_: false,
         fps: 30.0,
@@ -87,7 +86,7 @@ const FLARE_L: f64 = 32.0;
 const HEART_R: f64 = 2.6;
 const LIGHTS: [[f64; 2]; 2] = [[110.0, 0.6], [30.0, 0.5]];
 
-fn geometry(o: &Opts) -> Geometry {
+fn extent(o: &Opts) -> Extent {
     // the shell climbs to the origin from Y0 below it
     let mut e = reach(0.0, Y0 + SHELL_LINE[0] + SHELL_LINE[1], 1.0).union(reach(0.0, 0.0, 1.0));
     e = e.union(glow_reach(0.0, Y0, SHELL_GLOW[0], SHELL_GLOW[1]));
@@ -130,7 +129,7 @@ fn geometry(o: &Opts) -> Geometry {
             }));
         }
     }
-    e.slack().geometry()
+    e
 }
 
 const TURN: f64 = 0.22;

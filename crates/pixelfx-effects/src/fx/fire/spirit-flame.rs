@@ -2,7 +2,6 @@
 // (https://www.spritefusion.com/pixel-art-vfx/fire), MIT License, Copyright (c) 2026 Hugo Duprez.
 use super::lib_::{between, drift, hot_first, looped, neg, soft, Layers, NoiseFor, Span};
 use pixelfx::core::bounds::{self, glow_radius, reach, Fly};
-use pixelfx::core::fx::Geometry;
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -11,7 +10,7 @@ pub static EFFECT: Effect = Effect {
         name: "Spirit flame",
         desc: "A cold blue-teal ghost fire floating in the air: a bright rim round a hollow dark heart, a wave climbing its wispy tail, curls breaking off, cold sparks rising.",
         tags: &["fire", "spirit", "ghost", "magic", "cold", "ambient", "loop"],
-        geometry,
+        canvas: reach!(extent),
         duration: 3.0,
         loop_: true,
         fps: 30.0,
@@ -91,7 +90,7 @@ const SPK_GLOW: (f64, f64) = (4.0, 0.3);
 
 // the main tongue and its two wisps, swayed by the wave, the curls and sparks rising off it and the cold light; sizes follow
 // `height`, `ripple` and `sway`
-fn geometry(o: &Opts) -> Geometry {
+fn extent(o: &Opts) -> Extent {
     let (hmax, rip, sway, gl) = (o.num("height"), o.num("ripple"), o.num("sway"), o.num("glow"));
     let h0 = hmax * (HEIGHT.0 + HEIGHT.1);
     // the wave bends the tongue out by this at the tip
@@ -114,7 +113,7 @@ fn geometry(o: &Opts) -> Geometry {
         e = e.union(lit(h0 * v, BODY_GLOW.0, BODY_GLOW.1));
     }
     e = e.union(lit(HEART.0, HEART.1, HEART.2 + HEART.3));
-    e.slack().geometry()
+    e
 }
 
 // a tongue whose centre line carries a wave climbing it: drawn row by row in layers like a fire tongue.

@@ -3,7 +3,6 @@
 //! (https://www.spritefusion.com/pixel-art-vfx/lightning), MIT License, Copyright (c) 2026 Hugo Duprez.
 use super::lib_::{crackle, crackle_margin, scorch, scorch_reach, stroke, stroke_margin, zigzag, zigzag_dev, zigzag_fan, StrokeOpts};
 use pixelfx::core::bounds::{ellipse_reach, glow_reach, grit, reach, smoke, spark, Fly};
-use pixelfx::core::fx::Geometry;
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -12,7 +11,7 @@ pub static EFFECT: Effect = Effect {
         name: "Thunderclap",
         desc: "A thunderclap round the caster: a white flash, forked bolts burst out and stab the floor, a heavy shock ring tears across the ground raising dust and grit, sparks streak away.",
         tags: &["lightning", "electric", "nova", "aoe", "spell", "shockwave", "one-shot"],
-        geometry,
+        canvas: reach!(extent),
         duration: 1.9,
         loop_: false,
         fps: 30.0,
@@ -124,7 +123,7 @@ const HUM_L: [f64; 2] = [6.0, 13.0];
 
 // the character's mask, the flash, flare and lights, the bolts, the ring along the floor with its dust and grit,
 // the hum and the sparks and smoke
-fn geometry(o: &Opts) -> Geometry {
+fn extent(o: &Opts) -> Extent {
     let a = o.actor().unwrap();
     let (span, flash, bolt_k, dust_k, grit_k) = (o.num("reach"), o.num("flash"), o.num("bolt_reach"), o.num("dust"), o.num("grit"));
     let sky = |e: Extent, bottom: f64| e.intersect(Extent::new(1e9, 1e9, 1e9, bottom));
@@ -169,7 +168,7 @@ fn geometry(o: &Opts) -> Geometry {
         let f = Fly::at(FRONT0, -1.0, GRIT_LIFE[1]).x(0.0, span - FRONT0).speed(GRIT_VX, [-GRIT_VY[1], -GRIT_VY[0]]);
         e = e.union(both(grit(&f, 0.0, 2.0)));
     }
-    e.slack().geometry()
+    e
 }
 
 struct BoltDef {

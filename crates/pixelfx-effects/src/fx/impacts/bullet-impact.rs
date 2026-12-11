@@ -2,7 +2,6 @@
 // open-source impact (https://www.spritefusion.com/pixel-art-vfx/impact), MIT License, Copyright (c) 2026 Hugo Duprez.
 use super::lib_::{spike_len, spikes, star, star_r, stone, Spike, SpikeOpts, Stone, SOOT};
 use pixelfx::core::bounds::{dust, grit, reach, smoke, spark, Fly};
-use pixelfx::core::fx::Geometry;
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -11,7 +10,7 @@ pub static EFFECT: Effect = Effect {
         name: "Bullet impact",
         desc: "A bullet hits a wall on the right: a hot half-star, sparks sprayed back in a cone, a puff of grit, chips that fall and bounce, a pock mark cooling to soot.",
         tags: &["impact", "bullet", "gun", "wall", "sparks", "debris", "directional", "one-shot"],
-        geometry,
+        canvas: reach!(extent),
         duration: D,
         loop_: false,
         fps: 30.0,
@@ -70,7 +69,7 @@ const WISP_SIZE: [f64; 2] = [1.8, 2.4];
 
 // the star, the glows and lights where it hits, the half ring and the pock mark, and the sparks, chips, grit and
 // smoke it throws; only the height of the hit moves them
-fn geometry(o: &Opts) -> Geometry {
+fn extent(o: &Opts) -> Extent {
     let c = -o.num("height");
     let b = PI - IN;
     let mut e = reach(0.0, c, POCK_GLOW.0 + POCK_GLOW.1).union(reach(0.0, c, RING.0 + RING.1));
@@ -85,7 +84,7 @@ fn geometry(o: &Opts) -> Geometry {
     let chips = Fly::at(-1.0, c, CHIP_LIFE[1]).y(-CHIP_SPREAD, CHIP_SPREAD).polar([N + CHIP_FAN[0], N + CHIP_FAN[1]], CHIP_V).push([0.0; 2], [-CHIP_LIFT[1], -CHIP_LIFT[0]]);
     let puff = Fly::at(-2.0, c, GRIT_LIFE[1]).y(-GRIT_SPREAD, GRIT_SPREAD).polar([N - GRIT_FAN, N + GRIT_FAN], GRIT_V);
     let wisp = Fly::at(-4.0, c, WISP_LIFE[1]).speed(WISP_VX, WISP_VY);
-    e.union(spark(&sparks, 0.0)).union(grit(&chips, 0.0, 2.0)).union(dust(&puff, GRIT_SIZE[1])).union(smoke(&wisp, WISP_SIZE[1], false)).slack().geometry()
+    e.union(spark(&sparks, 0.0)).union(grit(&chips, 0.0, 2.0)).union(dust(&puff, GRIT_SIZE[1])).union(smoke(&wisp, WISP_SIZE[1], false))
 }
 
 fn open(a: f64) -> bool {

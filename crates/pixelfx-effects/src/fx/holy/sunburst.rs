@@ -1,6 +1,5 @@
 use super::lib_::sparkle_reach;
 use pixelfx::core::bounds::{ray_reach, reach};
-use pixelfx::core::fx::Geometry;
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -9,7 +8,7 @@ pub static EFFECT: Effect = Effect {
         name: "Sunburst",
         desc: "A white-hot core in a gold corona; long and short rays turn slowly round it, breathing, with glints running out along them that wink at the tips.",
         tags: &["holy", "sun", "radiant", "rays", "light", "glow", "loop"],
-        geometry,
+        canvas: reach!(extent),
         duration: D,
         loop_: true,
         fps: 30.0,
@@ -48,17 +47,16 @@ const TWINKLE_ARM: [f64; 2] = [1.0, 2.4];
 
 // the corona, the rays (to the longer of the two, a glint at the long ones' tips), the threads, the core and the
 // twinkles, all round the origin; the ray lengths, width, threads and core size move them
-fn geometry(o: &Opts) -> Geometry {
+fn extent(o: &Opts) -> Extent {
     let (long, short, wk, th, ck) = (o.num("long_len"), o.num("short_len"), o.num("ray_width"), o.num("threads"), o.num("core"));
     let tip = sparkle_reach(0.0, 0.0, TIP_ARM[0] + TIP_ARM[1]).r - 0.5;
     let twinkle = sparkle_reach(0.0, 0.0, TWINKLE_ARM[0] + TWINKLE_ARM[1]).r - 0.5;
-    let e = reach(0.0, 0.0, CORONA)
+    reach(0.0, 0.0, CORONA)
         .union(ray_reach(0.0, 0.0, [-PI, PI], R0 + js::max(long, short), js::max(RAY_W[0], RAY_W[1]) * wk / 2.0 + 0.25))
         .union(reach(0.0, 0.0, R0 + long + tip))
         .union(reach(0.0, 0.0, R0 + th * (THREAD[0] + THREAD[1])))
         .union(reach(0.0, 0.0, RING * ck))
-        .union(reach(0.0, 0.0, TWINKLE_D[1] + twinkle));
-    e.slack().geometry()
+        .union(reach(0.0, 0.0, TWINKLE_D[1] + twinkle))
 }
 fn frac(x: f64) -> f64 {
     x - x.floor()

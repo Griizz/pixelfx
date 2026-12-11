@@ -1,5 +1,4 @@
 use pixelfx::core::*;
-use pixelfx::core::fx::Geometry;
 use crate::fx::moves::lib_::cue_reach;
 use crate::fx::impacts::hit_spark;
 use crate::fx::projectiles::{bullet_tracer as tracer, muzzle_pistol as muzzle};
@@ -16,7 +15,7 @@ pub static EFFECT: Effect = Effect {
         name: "Pistol shots",
         desc: "Three aimed shots: the gun kicks up each time and settles, tracers cross the floor, and the target staggers under each hit.",
         tags: &["move", "gun", "pistol", "projectile", "ranged", "one-shot"],
-        geometry,
+        canvas: reach!(extent, fit: [1.0, 1.0]),
         duration: 2.6,
         loop_: false,
         fps: 30.0,
@@ -103,11 +102,10 @@ fn cues(o: &Opts) -> Vec<Cue> {
     cues
 }
 
-fn geometry(o: &Opts) -> Geometry {
+fn extent(o: &Opts) -> Extent {
     // the three shots differ only in time
     let c = cues(o);
     cue_reach(&c[0], [MX; 2], [0.0; 2])
         .union(cue_reach(&c[1], [MX + 4.0, MX + 4.0 + RUN], [BY; 2]))
         .union(cue_reach(&c[2], [TX - 10.0; 2], [0.0; 2]))
-        .geometry()
 }

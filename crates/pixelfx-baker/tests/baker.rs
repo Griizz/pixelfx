@@ -148,7 +148,7 @@ fn dot(p: &mut Painter<'_>, _t: f64, o: &Opts) {
 /// Base and Light, four frames, the pivot in the middle.
 const DOT_META: Meta = Meta {
     name: "test-dot",
-    geometry: pixelfx::fixed!(size: [8.0, 8.0], origin: [4.0, 4.0]),
+    canvas: pixelfx::fixed!(size: [8.0, 8.0], origin: [4.0, 4.0]),
     duration: 0.1,
     options: r#"{ "n": 0 }"#,
     ..Meta::DEFAULT
@@ -156,15 +156,15 @@ const DOT_META: Meta = Meta {
 static DOT: Effect = Effect { meta: DOT_META, draw: Some(dot), ..Effect::EMPTY };
 /// 32 KiB sheet frames.
 static BIG: Effect =
-    Effect { meta: Meta { name: "test-big", geometry: pixelfx::fixed!(size: [64.0, 64.0], origin: [32.0, 32.0]), ..DOT_META }, draw: Some(dot), ..Effect::EMPTY };
+    Effect { meta: Meta { name: "test-big", canvas: pixelfx::fixed!(size: [64.0, 64.0], origin: [32.0, 32.0]), ..DOT_META }, draw: Some(dot), ..Effect::EMPTY };
 /// 512 KiB sheet frames.
 static HUGE: Effect = Effect {
-    meta: Meta { name: "test-huge", geometry: pixelfx::fixed!(size: [256.0, 256.0], origin: [128.0, 128.0]), ..DOT_META },
+    meta: Meta { name: "test-huge", canvas: pixelfx::fixed!(size: [256.0, 256.0], origin: [128.0, 128.0]), ..DOT_META },
     draw: Some(dot),
     ..Effect::EMPTY
 };
 static TOO_LARGE: Effect = Effect {
-    meta: Meta { name: "test-too-large", geometry: pixelfx::fixed!(size: [MAX_TEXTURE as f64 + 1.0, 8.0], origin: [0.0, 0.0]), ..DOT_META },
+    meta: Meta { name: "test-too-large", canvas: pixelfx::fixed!(size: [MAX_TEXTURE as f64 + 1.0, 8.0], origin: [0.0, 0.0]), ..DOT_META },
     draw: Some(dot),
     ..Effect::EMPTY
 };
@@ -569,7 +569,7 @@ fn fill(p: &mut Painter<'_>, t: f64, o: &Opts) {
 }
 
 /// Draw-only, 512 KiB sheet frames (two 256 × 256 layers), 16 of them.
-const AHEAD_META: Meta = Meta { name: "test-ahead", geometry: pixelfx::fixed!(size: [256.0, 256.0], origin: [128.0, 128.0]), duration: 0.5, ..DOT_META };
+const AHEAD_META: Meta = Meta { name: "test-ahead", canvas: pixelfx::fixed!(size: [256.0, 256.0], origin: [128.0, 128.0]), duration: 0.5, ..DOT_META };
 static AHEAD: Effect = Effect { meta: AHEAD_META, draw: Some(ahead), ..Effect::EMPTY };
 static FILL: Effect = Effect { meta: Meta { name: "test-fill", ..AHEAD_META }, draw: Some(fill), ..Effect::EMPTY };
 

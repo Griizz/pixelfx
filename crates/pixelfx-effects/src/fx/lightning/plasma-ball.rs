@@ -1,7 +1,6 @@
 //! The re-struck filaments, the glass shell with its specular arc and the core follow Sprite Fusion's open-source
 //! energy orb (https://www.spritefusion.com/pixel-art-vfx/energy), MIT License, Copyright (c) 2026 Hugo Duprez.
 use pixelfx::core::bounds::{glow_reach, reach};
-use pixelfx::core::fx::Geometry;
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -10,7 +9,7 @@ pub static EFFECT: Effect = Effect {
         name: "Plasma ball",
         desc: "A glass globe on a dark pedestal: wandering plasma tendrils reach from the core to the glass and fan out in bright feet where they touch it, lighting the stand and floor.",
         tags: &["lightning", "electric", "plasma", "lamp", "prop", "loop"],
-        geometry,
+        canvas: reach!(extent),
         duration: 3.0,
         loop_: true,
         fps: 30.0,
@@ -53,7 +52,7 @@ const FEET_GLOW: f64 = 9.0;
 
 // the stand, the globe with its glows and what runs inside it; tendrils wander off their chord by at most
 // `wobble` times the wander
-fn geometry(o: &Opts) -> Geometry {
+fn extent(o: &Opts) -> Extent {
     let (wob, glow, core, depth) = (o.num("wobble"), o.num("glow"), o.num("core"), o.num("depth"));
     let pulse = PULSE[0] + depth + PULSE[1];
     let mut e = Extent::new(STAND[0] + 1.0, STAND[1] + 1.0, STAND[0] + 1.0, 1.0);
@@ -62,7 +61,7 @@ fn geometry(o: &Opts) -> Geometry {
     e = e.union(glow_reach(GX, GY, RG + GLOBE_GLOW[0], GLOBE_GLOW[1] * pulse * glow)).union(glow_reach(GX, GY, CORE_GLOW[0], CORE_GLOW[1] * pulse * glow));
     e = e.union(reach(GX, GY, core + 0.5 * pulse + 1.3 + 1.0));
     let tendril = RG + (WANDER[0] + WANDER[1]) * wob + JITTER + FOOT_L[1] + 1.0;
-    e.union(reach(GX, GY, tendril.max(RG + FEET_GLOW))).slack().geometry()
+    e.union(reach(GX, GY, tendril.max(RG + FEET_GLOW)))
 }
 
 struct Tendril {

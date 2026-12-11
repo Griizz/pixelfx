@@ -9,7 +9,7 @@ pub static EFFECT: Effect = Effect {
         name: "Slowed",
         desc: "Dragged through time: a glassy clock dial behind the head ticks round in heavy steps, flashing with each, while drops sink in slow motion and spread slow rings.",
         tags: &["status", "slow", "time", "clock", "debuff", "loop"],
-        geometry: fixed!(size: [64.0, 76.0], origin: [32.0, 68.0]),
+        canvas: fixed!(size: [64.0, 76.0], origin: [32.0, 68.0]),
         duration: D,
         loop_: true,
         fps: 30.0,

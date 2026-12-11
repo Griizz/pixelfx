@@ -12,7 +12,7 @@ pub static EFFECT: Effect = Effect {
         name: "Rage",
         desc: "Seething: the body judders on every heartbeat, an anger mark throbs at the temple, eyes burn, steam jets off the head, stress lines flash out and the floor cracks hot underfoot.",
         tags: &["status", "rage", "berserk", "anger", "buff", "loop"],
-        geometry: fixed!(size: [80.0, 80.0], origin: [40.0, 70.0]),
+        canvas: fixed!(size: [80.0, 80.0], origin: [40.0, 70.0]),
         duration: D,
         loop_: true,
         fps: 30.0,

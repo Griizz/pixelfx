@@ -1051,7 +1051,7 @@ impl Column {
     }
 }
 
-// ---- reach: how far what the helpers above draw can go, for the effects' `geometry` fns. The numbers mirror the
+// ---- reach: how far what the helpers above draw can go, for the effects' `extent` fns. The numbers mirror the
 // engine's (`Particles::update_with`, `Particles::draw`) and the drawing's own.
 
 /// A disc of `FADE_R` times a soft particle's size must fit inside the edges `fade_edges` clears.
@@ -1306,7 +1306,7 @@ pub fn column_reach(o: &ColumnOpts, top: f64) -> Extent {
     Extent::new(x, -top + r + COLUMN_RISE * o.speed * SIM_STEP, x, r - 1.0)
 }
 
-/// `r.roll([lo, hi])` is `r.range(lo, hi)`: the ranges the effects roll are named consts their `geometry` reads too.
+/// `r.roll([lo, hi])` is `r.range(lo, hi)`: the ranges the effects roll are named consts their `extent` reads too.
 pub trait Roll {
     fn roll(&self, v: [f64; 2]) -> f64;
 }

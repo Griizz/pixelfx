@@ -13,7 +13,7 @@ pub static EFFECT: Effect = Effect {
         name: "Jetpack",
         desc: "Twin thrusters fire straight down: white-hot cores with shock diamonds inside ragged flames, puffs that cool into smoke billowing below, lit by the fire.",
         tags: &["scifi", "jetpack", "thrust", "rocket", "fire", "smoke", "flight", "loop"],
-        geometry: fixed!(size: [96.0, 116.0], origin: [48.0, 30.0]),
+        canvas: fixed!(size: [96.0, 116.0], origin: [48.0, 30.0]),
         duration: D,
         loop_: true,
         fps: 30.0,

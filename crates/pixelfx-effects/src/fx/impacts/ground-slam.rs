@@ -2,7 +2,6 @@
 // (https://www.spritefusion.com/pixel-art-vfx/explosion), MIT License, Copyright (c) 2026 Hugo Duprez.
 use super::lib_::{bits_update, chunk, crack_reach, draw_cracks, front_crescent, make_cracks, rock, rock_shape, star, star_r, stone, Crack, CrackOpts, RockExtra, Spike, Stone, SOOT};
 use pixelfx::core::bounds::{dust, ellipse_reach, flake, grit, reach, smoke, spark, Fly};
-use pixelfx::core::fx::Geometry;
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -11,7 +10,7 @@ pub static EFFECT: Effect = Effect {
         name: "Ground slam",
         desc: "Something lands hard: the floor flashes and cracks, two crescent shock waves race out along it, a dust wave and a tall dust cloud rise, rocks erupt, bounce and settle.",
         tags: &["impact", "ground", "slam", "shockwave", "quake", "rocks", "dust", "one-shot"],
-        geometry,
+        canvas: reach!(extent),
         duration: D,
         loop_: false,
         fps: 30.0,
@@ -143,14 +142,14 @@ const FRONT_SPARK_LIFE: [f64; 2] = [0.12, 0.3];
 fn front_at(reach: f64, u: f64) -> f64 {
     7.0 + (reach - 7.0) * ease::out_cubic(clamp01(u))
 }
-// the fronts throw things only while they run (`u < 1`), sparks only while `u < FRONT_SPARK_U`; the geometry takes the
+// the fronts throw things only while they run (`u < 1`), sparks only while `u < FRONT_SPARK_U`; the extent takes the
 // wave in `FRONT_STEPS` slices, each at its fastest throw and furthest front
 const FRONT_SPARK_U: f64 = 0.45;
 const FRONT_STEPS: usize = 16;
 
 // the crater and cracks, the fronts (out to the `reach` option) and their glow, the flash and lights, and everything
 // thrown: sparks, rocks, grit, the dust column and bank, fine dust, and what the fronts and landing rocks kick up
-fn geometry(o: &Opts) -> Geometry {
+fn extent(o: &Opts) -> Extent {
     let reach_o = o.num("reach");
     let h = CREST_H.0 + CREST_H.1;
     let mut e = Extent::new(-CRATER_X.0 as f64 + 0.5, 2.5, CRATER_X.1 as f64 + 1.5, js::round(CRATER_DEEP) + 0.5);
@@ -206,8 +205,6 @@ fn geometry(o: &Opts) -> Geometry {
         .union(smoke(&bank, BANK_SIZE[1], true))
         .union(flake(&flakes))
         .union(fronts)
-        .slack()
-        .geometry()
 }
 
 // the dent: the floor's edge caves into a shallow dish, its bottom glowing while hot, lips thrown up either side

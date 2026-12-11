@@ -1229,7 +1229,7 @@ mod tests {
     }
     /// A 16 x 16 fixture effect, `duration` seconds long, with whatever `draw`, `draw_back` and `act` it is given.
     const fn effect(draw: Option<DrawFn>, draw_back: Option<DrawFn>, duration: f64, loop_: bool, act: Option<fn() -> Act>) -> Effect {
-        let meta = Meta { name: "fixture", geometry: crate::fixed!(size: [16.0, 16.0], origin: [8.0, 8.0]), duration, loop_, ..Meta::DEFAULT };
+        let meta = Meta { name: "fixture", canvas: crate::fixed!(size: [16.0, 16.0], origin: [8.0, 8.0]), duration, loop_, ..Meta::DEFAULT };
         Effect { meta, draw, draw_back, act, ..Effect::EMPTY }
     }
     static BARE: Effect = effect(None, None, 2.5, false, None);

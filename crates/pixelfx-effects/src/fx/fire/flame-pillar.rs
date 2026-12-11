@@ -3,7 +3,6 @@
 // holy light (https://www.spritefusion.com/pixel-art-vfx/holy-light), MIT License, Copyright (c) 2026 Hugo Duprez.
 use super::lib_::{between, ember_box, ember_r, fire_chain, flame_tongue, floor_light, floor_light_reach, hot_first, neg, plus, sim_draw, tongue_box, Span, LAYERS};
 use pixelfx::core::bounds::{self, ellipse_reach, glow_radius, reach, Fly};
-use pixelfx::core::fx::Geometry;
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -14,7 +13,7 @@ pub static EFFECT: Effect = Effect {
         name: "Flame pillar",
         desc: "The floor cracks and glows, a column of fire erupts white-hot and roars, spewing embers and shedding flame, then collapses into rolling smoke.",
         tags: &["fire", "pillar", "eruption", "spell", "ground", "one-shot"],
-        geometry,
+        canvas: reach!(extent),
         duration: D,
         loop_: false,
         fps: 30.0,
@@ -169,7 +168,7 @@ const FLASH_B: (f64, f64) = (11.0, 4.0);
 const ROCK_R: f64 = 4.0;
 
 // the column and what spills off it, the cracks and rock thrown out, and the light; sizes follow `height` and `width`
-fn geometry(o: &Opts) -> Geometry {
+fn extent(o: &Opts) -> Extent {
     let (hmax, wk) = (o.num("height"), o.num("width"));
     let on = |key: &str| o.num(key) > 0.0;
     let top = hmax * (1.0 + SWAY);
@@ -232,7 +231,7 @@ fn geometry(o: &Opts) -> Geometry {
         e = e.union(ember_box([-w_max * EMBER_X, w_max * EMBER_X], [-top + EMBER_Y, 0.0], EMBER_VX, neg(EMBER_VY), EMBER_LIFE[1]).grow(ember_r()));
     }
     e = e.union(fire_chain([-w_max - COLLAPSE_X, w_max + COLLAPSE_X], [-top - COLLAPSE_Y[1], 0.0], COLLAPSE_VX, neg(COLLAPSE_VY), COLLAPSE_LIFE[1], COLLAPSE_SIZE[1], Some(false)));
-    e.slack().geometry()
+    e
 }
 
 struct Stone {

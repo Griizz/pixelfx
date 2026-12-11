@@ -8,7 +8,7 @@ pub static EFFECT: Effect = Effect {
         name: "Coin collect",
         desc: "A coin bursts into a fountain of spinning coins that hang, then zip one by one into a HUD counter that pops and ticks up, glints and folds away.",
         tags: &["ui", "coins", "pickup", "reward", "hud", "counter", "one-shot"],
-        geometry: fixed!(size: [176.0, 116.0], origin: [60.0, 102.0]),
+        canvas: fixed!(size: [176.0, 116.0], origin: [60.0, 102.0]),
         duration: DUR,
         loop_: false,
         fps: 30.0,

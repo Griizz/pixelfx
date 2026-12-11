@@ -11,7 +11,7 @@ pub static EFFECT: Effect = Effect {
         desc: "Layers of clouds drift past a bright moon at night: silver-lit tops, dark bellies, edges that flare where they cross the moon, forming and thinning as they go.",
         tags: &["weather", "clouds", "moon", "night", "sky", "ambient", "loop"],
         screen: true,
-        geometry: fixed!(size: [320.0, 180.0], origin: [160.0, 180.0]),
+        canvas: fixed!(size: [320.0, 180.0], origin: [160.0, 180.0]),
         duration: D,
         loop_: true,
         fps: 30.0,

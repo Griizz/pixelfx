@@ -2,7 +2,6 @@
 // dome from his ice nova (https://www.spritefusion.com/pixel-art-vfx), MIT License, Copyright (c) 2026 Hugo Duprez.
 use super::lib_::{along, band as swing_band, between, cracks, lit, on_swing, rock, smear, stone, xs, Crack, Span, Stone, Swing};
 use pixelfx::core::bounds::{self, ellipse_reach, glow_radius, ray_reach, rect, Fly};
-use pixelfx::core::fx::Geometry;
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -11,7 +10,7 @@ pub static EFFECT: Effect = Effect {
         name: "Hammer smash",
         desc: "A hammer drops in front in a wedge of motion: a white slam with rays, a dome of force, a dent with cracks, rocks thrown up that bounce and settle, and dust.",
         tags: &["melee", "smash", "hammer", "heavy", "ground", "shockwave", "debris", "combat", "directional", "one-shot"],
-        geometry,
+        canvas: reach!(extent),
         duration: 2.0,
         loop_: false,
         fps: 30.0,
@@ -206,7 +205,7 @@ fn strike(o: &Opts) -> (Swing, f64, f64, f64) {
 
 // the smear and its lines and glow, the dent, cracks, ring, dome, rays and slam at the landing, and the rocks, chips,
 // grit, motes, sparks and dust thrown off it
-fn geometry(o: &Opts) -> Geometry {
+fn extent(o: &Opts) -> Extent {
     let on = |key: &str| o.num(key) > 0.0;
     let (a, u1, rm, x) = strike(o);
     let hw = o.num("width");
@@ -269,7 +268,7 @@ fn geometry(o: &Opts) -> Geometry {
     }
     let fine = Fly::over(at(FINE_X), [-FINE_Y[1], -FINE_Y[0]], FINE_V, [-FINE_RISE[1], -FINE_RISE[0]], FINE_LIFE[1]);
     e = e.union(bounds::dust(&fine, FINE_SIZE[1]));
-    e.slack().geometry()
+    e
 }
 
 struct Ray {

@@ -11,7 +11,7 @@ pub static EFFECT: Effect = Effect {
         desc: "Slow banks of moonlit fog at three depths drift past each other, crests catching the light, while thin streaks of mist slide by in front.",
         tags: &["weather", "fog", "mist", "haze", "night", "ambient", "loop"],
         screen: true,
-        geometry: fixed!(size: [320.0, 180.0], origin: [160.0, 170.0]),
+        canvas: fixed!(size: [320.0, 180.0], origin: [160.0, 170.0]),
         duration: D,
         loop_: true,
         fps: 30.0,

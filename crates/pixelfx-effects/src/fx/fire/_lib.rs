@@ -776,7 +776,7 @@ pub fn burn(p: &mut Painter, t: f64, tongues: &[TongueDef], o: BurnOpts) -> Burn
     b
 }
 
-// ---- Geometry: how far a fire reaches from its origin. The numbers are the drawing's own (the consts above, each
+// ---- Reach: how far a fire reaches from its origin. The numbers are the drawing's own (the consts above, each
 // effect's own); these turn them into boxes. Generic ones (`drift_box`, the flights) could live in `core::bounds`.
 
 /// The x range of a box.

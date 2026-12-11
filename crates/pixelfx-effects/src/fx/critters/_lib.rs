@@ -630,10 +630,10 @@ pub fn bounce(mut x: f64, mut y: f64, mut vx: f64, mut vy: f64, mut age: f64, g:
     Bounce { x, y: floor - 0.25, vx: 0.0, vy: 0.0, hops, rest: true }
 }
 
-// ---- Geometry: how far a critter reaches from its origin. The disc, ray and flight reach (`reach`, `Fly`, ...) lives
+// ---- Reach: how far a critter reaches from its origin. The disc, ray and flight reach (`reach`, `Fly`, ...) lives
 // in `pixelfx::core::bounds`; what follows is the critters' own grids and the offsets they are drawn at.
 
-/// The cells of a `Grid`, as one const shared by the drawing and its geometry.
+/// The cells of a `Grid`, as one const shared by the drawing and its reach.
 #[derive(Clone, Copy, Debug)]
 pub struct Cells {
     pub x0: f64,

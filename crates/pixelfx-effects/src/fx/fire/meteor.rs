@@ -3,7 +3,6 @@
 // (https://www.spritefusion.com/pixel-art-vfx/explosion), MIT License, Copyright (c) 2026 Hugo Duprez.
 use super::lib_::{between, blade_box, brand_box, ember_box, ember_r, fan, fire_chain, flame_blade, floor_light, floor_light_reach, hot_first, neg, plus, sim_draw, Span, LAYERS};
 use pixelfx::core::bounds::{self, ellipse_reach, glow_radius, reach, Fly};
-use pixelfx::core::fx::Geometry;
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -14,7 +13,7 @@ pub static EFFECT: Effect = Effect {
         name: "Meteor",
         desc: "A burning rock streaks in from the upper left in a comet of fire and smashes into the floor: a white flash, a fireball, rocks and brands thrown, a glowing crater that cools.",
         tags: &["fire", "meteor", "impact", "explosion", "spell", "debris", "one-shot"],
-        geometry,
+        canvas: reach!(extent),
         duration: DUR,
         loop_: false,
         fps: 30.0,
@@ -159,7 +158,7 @@ const CORE_R: f64 = 5.5;
 const CORE_GLOW: (f64, f64) = (22.0, 0.4);
 
 // the comet's streak from the upper left, the flash and fireball at the hit, what is thrown out, the crater and its light
-fn geometry(o: &Opts) -> Geometry {
+fn extent(o: &Opts) -> Extent {
     let size = o.num("size");
     let on = |key: &str| o.num(key) > 0.0;
     let len = js::hypot(FROM[0], FROM[1]);
@@ -255,7 +254,7 @@ fn geometry(o: &Opts) -> Geometry {
     // the rock cooling in it
     let core = CORE_R * size * 1.28 + 3.0;
     e = e.union(Extent::new(core, core, core, core)).union(reach(0.0, -2.0, glow_radius(CORE_GLOW.0, CORE_GLOW.1)));
-    e.slack().geometry()
+    e
 }
 
 struct Stone {

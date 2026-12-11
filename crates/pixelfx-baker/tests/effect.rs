@@ -2,7 +2,7 @@ use std::collections::HashSet;
 use std::sync::Arc;
 
 use pixelfx::core::actor::stock_actor;
-use pixelfx::core::fx::{Control, ControlKind, Effect, Geometry, Meta, Opts, ShapeId, Step};
+use pixelfx::core::fx::{CanvasSpec, Control, ControlKind, Effect, Geometry, Meta, Opts, ShapeId, Step};
 use pixelfx::core::js::json_parse;
 use pixelfx::core::{Layer, Painter};
 use pixelfx_baker::{BakeError, CacheKey, EffectId, EffectLook, LookValue, Plan, Shape, plan, start, take_warnings};
@@ -23,10 +23,10 @@ static BLAST: Effect = Effect {
         duration: 0.1,
         options: r##"{ "radius": 4, "size": 1.5, "spread": 0.2, "palette": ["#ff0000", "#00ff00"], "glow": true, "kind": "ring", "focus": [10, 20], "seed": 3 }"##,
         steps: &[("size", Step::Num(0.5)), ("spread", Step::Num(0.1)), ("palette", Step::Ramp(4))],
-        geometry: |o| {
+        canvas: CanvasSpec::Fixed(|o| {
             let r = o.num("radius");
             Geometry { size: [r * 4.0, r * 2.0], origin: [r * 2.0, r] }
-        },
+        }),
         ..Meta::DEFAULT
     },
     draw: Some(dot),
@@ -34,13 +34,13 @@ static BLAST: Effect = Effect {
 };
 
 static FIXED: Effect = Effect {
-    meta: Meta { name: "test-fixed", geometry: pixelfx::fixed!(size: [12.0, 10.0], origin: [6.0, 9.0]), ..Meta::DEFAULT },
+    meta: Meta { name: "test-fixed", canvas: pixelfx::fixed!(size: [12.0, 10.0], origin: [6.0, 9.0]), ..Meta::DEFAULT },
     draw: Some(dot),
     ..Effect::EMPTY
 };
 
 static BAD_GEOMETRY: Effect = Effect {
-    meta: Meta { name: "test-bad-geometry", geometry: |_| panic!("no canvas"), ..Meta::DEFAULT },
+    meta: Meta { name: "test-bad-geometry", canvas: CanvasSpec::Fixed(|_| panic!("no canvas")), ..Meta::DEFAULT },
     draw: Some(dot),
     ..Effect::EMPTY
 };
@@ -50,7 +50,7 @@ fn seeded(p: &mut Painter<'_>, _t: f64, o: &Opts) {
 }
 
 static SEEDED: Effect = Effect {
-    meta: Meta { name: "test-seeded", geometry: pixelfx::fixed!(size: [16.0, 4.0], origin: [0.0, 0.0]), options: r#"{ "seed": 3 }"#, ..Meta::DEFAULT },
+    meta: Meta { name: "test-seeded", canvas: pixelfx::fixed!(size: [16.0, 4.0], origin: [0.0, 0.0]), options: r#"{ "seed": 3 }"#, ..Meta::DEFAULT },
     draw: Some(seeded),
     ..Effect::EMPTY
 };
@@ -60,7 +60,7 @@ fn wraps(p: &mut Painter<'_>, _t: f64, o: &Opts) {
 }
 
 static WRAPS: Effect = Effect {
-    meta: Meta { name: "test-wraps", geometry: pixelfx::fixed!(size: [16.0, 4.0], origin: [0.0, 0.0]), actor: 1, ..Meta::DEFAULT },
+    meta: Meta { name: "test-wraps", canvas: pixelfx::fixed!(size: [16.0, 4.0], origin: [0.0, 0.0]), actor: 1, ..Meta::DEFAULT },
     draw: Some(wraps),
     ..Effect::EMPTY
 };

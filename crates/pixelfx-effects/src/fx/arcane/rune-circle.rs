@@ -2,7 +2,6 @@
 // (https://www.spritefusion.com/pixel-art-vfx/heal), MIT License, Copyright (c) 2026 Hugo Duprez.
 use super::lib_::{floor_ring, glyph, mote};
 use pixelfx::core::bounds::{cell_box, ellipse_reach, glow_radius, glow_reach};
-use pixelfx::core::fx::Geometry;
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -32,7 +31,7 @@ const TWINKLE_R: f64 = 8.0;
 // the circle at its widest: its rings, studs and the sparks and glows round them, the runes (a glow round the band
 // and a glyph above it), the column of light and the glows on the floor; the motes rising off it and the twinkles
 // hanging over it
-fn geometry(o: &Opts) -> Geometry {
+fn extent(o: &Opts) -> Extent {
     let cf = Cfg::new(o);
     let [ro, rr, ..] = cf.radii();
     let mut e = ellipse_reach(0.0, 0.0, ro + STUD + 1.0, (ro + STUD) * SY + 1.0).union(ellipse_reach(0.0, -3.0, rr, rr * SY).grow(glow_radius(RUNE_GLOW.0, RUNE_GLOW.1)));
@@ -54,7 +53,7 @@ fn geometry(o: &Opts) -> Geometry {
     if cf.twinkles > 0 {
         e = e.union(cell_box(-ro, -ro * SY - TWINKLE_H[1], ro, ro * SY - TWINKLE_H[0]).grow(glow_radius(4.0 + 2.0 * 3.0, 0.35).max(3.0)));
     }
-    e.slack().geometry()
+    e
 }
 
 pub static EFFECT: Effect = Effect {
@@ -62,7 +61,7 @@ pub static EFFECT: Effect = Effect {
         name: "Rune circle",
         desc: "A rune circle turns on the floor in perspective: a carousel of runes lit by chasing light, a turning square, ticks, motes rising off it.",
         tags: &["arcane", "rune", "circle", "magic", "aura", "ground", "loop"],
-        geometry,
+        canvas: reach!(extent),
         duration: D,
         loop_: true,
         fps: 30.0,

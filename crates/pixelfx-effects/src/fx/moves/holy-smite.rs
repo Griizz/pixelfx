@@ -1,5 +1,4 @@
 use pixelfx::core::*;
-use pixelfx::core::fx::Geometry;
 use crate::fx::moves::lib_::cue_reach;
 use crate::fx::holy::smite;
 
@@ -11,7 +10,7 @@ pub static EFFECT: Effect = Effect {
         name: "Holy smite",
         desc: "Both hands go up and a glint marks the target; he brings them down and a bolt of light drops like a hammer, leaving the target blanched.",
         tags: &["move", "holy", "spell", "strike", "one-shot"],
-        geometry,
+        canvas: reach!(extent, fit: [1.0, 1.0]),
         duration: 2.8,
         loop_: false,
         fps: 30.0,
@@ -65,6 +64,6 @@ fn cues(o: &Opts) -> Vec<Cue> {
     vec![Cue::new(&smite::EFFECT).t(0.0).x(TX).opt("palette", get("smite_palette")).opt("stone", get("smite_stone"))]
 }
 
-fn geometry(o: &Opts) -> Geometry {
-    cue_reach(&cues(o)[0], [TX; 2], [0.0; 2]).geometry()
+fn extent(o: &Opts) -> Extent {
+    cue_reach(&cues(o)[0], [TX; 2], [0.0; 2])
 }

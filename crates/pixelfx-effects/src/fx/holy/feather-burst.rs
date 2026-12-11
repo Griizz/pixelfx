@@ -1,6 +1,5 @@
 use super::lib_::{feather_path, loose_feather, sparkle_reach, FeatherAdd, Feathers, FEATHER_AMP};
 use pixelfx::core::bounds::{flake, reach, twinkle, Fly};
-use pixelfx::core::fx::Geometry;
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -9,7 +8,7 @@ pub static EFFECT: Effect = Effect {
         name: "Feather burst",
         desc: "A white puff pops and throws feathers that brake hard, then rock from side to side as they sink and fade, with down drifting after them.",
         tags: &["holy", "feather", "burst", "poof", "angel", "bird", "one-shot"],
-        geometry,
+        canvas: reach!(extent),
         duration: 3.0,
         loop_: false,
         fps: 30.0,
@@ -80,7 +79,7 @@ const LIGHTS: [f64; 2] = [50.0, 20.0];
 
 // the pop and its lights, the puff, the feathers (thrown, rocking and sinking, with the stars that catch the light on
 // them), the down and the glints; the throw, the feather size and the sink move them
-fn geometry(o: &Opts) -> Geometry {
+fn extent(o: &Opts) -> Extent {
     let (throw, size, sink) = (o.num("throw"), o.num("feather_size"), o.num("sink"));
     let big_v = BIG_V[1] * throw;
     let big = Fly::at(0.0, 0.0, BIG_LIFE[1]).x(-BIG_AT, BIG_AT).y(-BIG_AT, BIG_AT).speed([-big_v, big_v], [-big_v * UP[0] + LIFT, big_v * UP[1] + LIFT]);
@@ -96,7 +95,7 @@ fn geometry(o: &Opts) -> Geometry {
     let out = LOBE_D[1] * (LOBE_SPREAD[0] + LOBE_SPREAD[1]) + LOBE_R1[1] + LOBE_RIM + 0.5;
     e = e.union(Extent::new(out, out * LOBE_SY + LOBE_RISE, out, out * LOBE_SY));
     e = e.union(reach(0.0, 0.0, FLASH)).union(reach(0.0, 0.0, RING_R[0] + RING_R[1] + 1.0)).union(sparkle_reach(0.0, 0.0, FLASH_ARM));
-    e.union(reach(0.0, WARM[0], WARM[1])).union(reach(0.0, 0.0, LIGHTS[0])).slack().geometry()
+    e.union(reach(0.0, WARM[0], WARM[1])).union(reach(0.0, 0.0, LIGHTS[0]))
 }
 
 struct Lobe {

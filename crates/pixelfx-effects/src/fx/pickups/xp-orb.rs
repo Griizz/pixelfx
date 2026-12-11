@@ -2,7 +2,6 @@
 // (https://www.spritefusion.com/pixel-art-vfx/pickup), MIT License, Copyright (c) 2026 Hugo Duprez.
 use super::lib_::{blob_shadow, blob_shadow_reach, glint, glint_reach, pool};
 use pixelfx::core::bounds::{box_reach, glow_radius, reach, sweep};
-use pixelfx::core::fx::Geometry;
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -33,7 +32,7 @@ pub static EFFECT: Effect = Effect {
         name: "XP orb",
         desc: "A small glowing orb races a figure-eight, a comet tail tapering behind it along its path, flecks shed from the tail winking out, its light following it over the floor.",
         tags: &["pickup", "xp", "orb", "experience", "energy", "loop"],
-        geometry,
+        canvas: reach!(extent),
         duration: D,
         loop_: true,
         fps: 30.0,
@@ -68,7 +67,7 @@ pub static EFFECT: Effect = Effect {
 // `hypot(height / 2, WOBBLE)`; round every point of it go the orb, its glow, the glint, the tail (a ribbon and
 // glows), the flecks it sheds (spread, then drifting out and down for their life) and, on the floor, the shadow and
 // the light pool, which slide with it
-fn geometry(o: &Opts) -> Geometry {
+fn extent(o: &Opts) -> Extent {
     let (w, hover) = (o.num("width"), o.num("hover"));
     let amp = js::hypot(o.num("height") / 2.0, WOBBLE);
     let on_path = |e: Extent| sweep(e, [-w, w], [-hover - amp, -hover + amp]);
@@ -84,8 +83,6 @@ fn geometry(o: &Opts) -> Geometry {
     }
     e.union(sweep(blob_shadow_reach([0.0, 0.0], SHADOW_RX, 0.0), [-w, w], [0.0, 0.0]))
         .union(sweep(box_reach(-POOL[0], POOL[2] - POOL[1], POOL[0], POOL[2] + POOL[1]), [-w, w], [0.0, 0.0]))
-        .slack()
-        .geometry()
 }
 
 // the figure-eight, as a function of time (one lap a loop), with a little lift and fall

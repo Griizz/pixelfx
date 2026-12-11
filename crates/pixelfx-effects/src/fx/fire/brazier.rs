@@ -2,7 +2,6 @@
 // (https://www.spritefusion.com/pixel-art-vfx/fire), MIT License, Copyright (c) 2026 Hugo Duprez.
 use super::lib_::{between, burn, burn_reach, drift, ember, floor_light, floor_light_reach, hot_first, looped, neg, spark, widen, BurnOpts, NoiseFor, Span, TongueDef, SPARK_R};
 use pixelfx::core::bounds::{self, box_reach, Fly};
-use pixelfx::core::fx::Geometry;
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -11,7 +10,7 @@ pub static EFFECT: Effect = Effect {
         name: "Brazier",
         desc: "An iron bowl on a tripod heaped with glowing coals and a big roaring fire, sparks and embers streaming up off it, light on the iron and the floor.",
         tags: &["fire", "brazier", "prop", "light", "sparks", "ambient", "loop"],
-        geometry,
+        canvas: reach!(extent),
         duration: 3.0,
         loop_: true,
         fps: 30.0,
@@ -215,14 +214,14 @@ fn burn_opts<'a>(o: &Opts, h: &'a [u32]) -> BurnOpts<'a> {
 }
 
 // the tripod, the bowl with its coals, the fire, the sparks streaming off it and the light
-fn geometry(o: &Opts) -> Geometry {
+fn extent(o: &Opts) -> Extent {
     let mut e = [STAND, [-RX - 1.0, RIM - 1.0, RX + 1.0, RIM + 9.0], [-RX, RIM - 6.0, RX, RIM + 1.0]].into_iter().map(|r| box_reach(r[0], r[1], r[2], r[3])).fold(burn_reach(&TONGUES, &burn_opts(o, &[])), Extent::union);
     e = e.union(floor_light_reach(FLOOR.0, FLOOR.1, FLOOR.2, FLOOR.3, FLOOR.4));
     if o.num("sparks") > 0.0 {
         let b = bounds::drift(&Fly::over([-SPARK_X, SPARK_X], [RIM - SPARK_Y[1], RIM - SPARK_Y[0]], [-SPARK_VX[1], SPARK_VX[1]], neg(SPARK_VY), SPARK_LIFE[1]), [0.0; 2], [SPARK_PULL.0; 2], SPARK_PULL.1, SPARK_PULL.2);
         e = e.union(widen(b, 2.0 * SPARK_WANDER[1], 0.0).grow(SPARK_R));
     }
-    e.slack().geometry()
+    e
 }
 
 pub fn draw(p: &mut Painter, t: f64, o: &Opts) {

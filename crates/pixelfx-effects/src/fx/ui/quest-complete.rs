@@ -6,7 +6,7 @@ pub static EFFECT: Effect = Effect {
         name: "Quest complete",
         desc: "A stitched ribbon unrolls from the middle, QUEST COMPLETE types on letter by letter, a gold seal stamps down and ticks, stars pop; then it all rolls away.",
         tags: &["ui", "quest", "banner", "reward", "text", "one-shot"],
-        geometry: fixed!(size: [204.0, 92.0], origin: [102.0, 46.0]),
+        canvas: fixed!(size: [204.0, 92.0], origin: [102.0, 46.0]),
         duration: DUR,
         loop_: false,
         fps: 30.0,

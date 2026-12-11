@@ -1,6 +1,5 @@
 use super::lib_::{actor_box, shape_of, sparkle_reach, Shape};
 use pixelfx::core::bounds::reach;
-use pixelfx::core::fx::Geometry;
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -9,7 +8,7 @@ pub static EFFECT: Effect = Effect {
         name: "Blessing",
         desc: "A soft cone of light rests on the character from above; sparkles drift down through it, twinkling, and wink out where they land on the head and shoulders.",
         tags: &["holy", "blessing", "buff", "light", "sparkle", "character", "loop"],
-        geometry,
+        canvas: reach!(extent),
         duration: 3.0,
         loop_: true,
         fps: 30.0,
@@ -84,7 +83,7 @@ const RAYS: [[f64; 4]; 4] = [[-0.62, 0.16, 1.0, 0.3], [-0.2, 0.2, 2.0, 1.7], [0.
 
 // the cone, its glow, the pool, the sparkles falling through it (down to where they land) and the motes, the head's
 // glow and the character's outline; the cone's width, the sparkle size and fall speed move them
-fn geometry(o: &Opts) -> Geometry {
+fn extent(o: &Opts) -> Extent {
     let (w, speed, big) = (o.num("width"), o.num("fall_speed"), o.num("sparkle_size"));
     let mut e = Extent::new(CONE_X, -TOP, CONE_X, 1.0).union(reach(0.0, CONE_GLOW[0], CONE_GLOW[1])).union(Extent::new(POOL_X, 0.0, POOL_X + 1.0, POOL_ROWS as f64 + 1.0));
     let spark = sparkle_reach(0.0, 0.0, js::max(FALL_SIZE[1] * big, LAND_ARM.0 + LAND_ARM.1)).r - 0.5;
@@ -96,7 +95,7 @@ fn geometry(o: &Opts) -> Geometry {
     if let Some(a) = o.actor() {
         e = e.union(actor_box(a)).union(reach(0.0, HEAD_GLOW[0], HEAD_GLOW[1]));
     }
-    e.slack().geometry()
+    e
 }
 fn ray(q: f64, t: f64) -> f64 {
     let mut i = 0.3 * js::max(0.0, 1.0 - q * q);

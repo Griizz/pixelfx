@@ -1,5 +1,4 @@
 use pixelfx::core::*;
-use pixelfx::core::fx::Geometry;
 use crate::fx::moves::lib_::cue_reach;
 use crate::fx::melee::{double_slash as double, heavy_cleave as cleave, sword_slash as slash};
 
@@ -14,7 +13,7 @@ pub static EFFECT: Effect = Effect {
         name: "Sword combo",
         desc: "Three strokes walking forward: a slash, a crossing double cut, and a two-handed cleave into the floor that throws the target about.",
         tags: &["move", "melee", "sword", "combo", "one-shot"],
-        geometry,
+        canvas: reach!(extent, fit: [1.0, 1.0]),
         duration: FINISH + 1.6,
         loop_: false,
         fps: 30.0,
@@ -99,10 +98,9 @@ fn cues(o: &Opts) -> Vec<Cue> {
     ]
 }
 
-fn geometry(o: &Opts) -> Geometry {
+fn extent(o: &Opts) -> Extent {
     let c = cues(o);
     cue_reach(&c[0], [0.0; 2], [0.0; 2])
         .union(cue_reach(&c[1], [STEP; 2], [0.0; 2]))
         .union(cue_reach(&c[2], [STEP * 2.0; 2], [0.0; 2]))
-        .geometry()
 }

@@ -8,7 +8,7 @@ pub static EFFECT: Effect = Effect {
         name: "Poof",
         desc: "A cartoon death poof: a white pop, a ring of soft round smoke balls bursting out between speed lines, little stars spinning off, and the cloud lifting and thinning away.",
         tags: &["spawn", "death", "despawn", "smoke", "poof", "cartoon", "one-shot"],
-        geometry: fixed!(size: [112.0, 92.0], origin: [56.0, 80.0]),
+        canvas: fixed!(size: [112.0, 92.0], origin: [56.0, 80.0]),
         duration: 1.6,
         loop_: false,
         fps: 30.0,

@@ -10,7 +10,7 @@ pub static EFFECT: Effect = Effect {
         name: "Petrified",
         desc: "Turned to stone: grey creeps up from the feet behind a crackling edge that spits grit, the statue holds, cracks run through it, and it bursts into tumbling chunks and dust.",
         tags: &["status", "stone", "petrify", "petrified", "debuff", "death", "one-shot"],
-        geometry: fixed!(size: [120.0, 74.0], origin: [60.0, 64.0]),
+        canvas: fixed!(size: [120.0, 74.0], origin: [60.0, 64.0]),
         duration: 3.8,
         loop_: false,
         fps: 30.0,

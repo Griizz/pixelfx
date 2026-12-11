@@ -10,7 +10,7 @@ use std::collections::HashMap;
 use std::sync::LazyLock;
 use pixelfx::core::bounds::{flown, glow_radius, rect, times, trig_range};
 
-// ---- reach: the cells the helpers below cover, relative to the point they are drawn at, for `geometry`
+// ---- reach: the cells the helpers below cover, relative to the point they are drawn at, for `extent`
 
 /// The cells a `glint` of arm up to `arm` and glow strength at most `k` covers round its point: the cross `arm` cells
 /// each way (the point is floored, so one more) and the glow of `3 + 2.5 arm`.

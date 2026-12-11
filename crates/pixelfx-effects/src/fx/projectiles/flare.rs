@@ -2,7 +2,7 @@
 // (https://www.spritefusion.com/pixel-art-vfx/explosion), MIT License, Copyright (c) 2026 Hugo Duprez.
 use super::lib_::{cloud, corners, puffs_reach, CloudOpts, Puffs, Smoke, SmokeAdd};
 use pixelfx::core::bounds::{self, glow_reach, reach, rect, sweep, trace, Fly};
-use pixelfx::core::fx::{Geometry, Step};
+use pixelfx::core::fx::Step;
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -11,7 +11,7 @@ pub static EFFECT: Effect = Effect {
         name: "Signal flare",
         desc: "A signal flare streaks up off the ground trailing sparks and smoke, bursts, and hangs as a pulsing red star that drips sparks under its own red-lit smoke, then gutters out.",
         tags: &["projectile", "flare", "signal", "fire", "smoke", "light", "one-shot"],
-        geometry,
+        canvas: reach!(extent),
         duration: 5.0,
         loop_: false,
         fps: 30.0,
@@ -119,7 +119,7 @@ fn star_at(h: f64, t: f64) -> [f64; 2] {
 
 // the head's path and what it leaves, the burst where the star is born, the star's path while it burns and what it
 // sheds and lights
-fn geometry(o: &Opts) -> Geometry {
+fn extent(o: &Opts) -> Extent {
     let (h, burn, gl) = (o.num("height"), o.num("burn"), o.num("glow"));
     let (rx, ry) = trace(RISE, |t| rise_at(h, t));
     let (bx, by) = trace(SIM_STEP, |u| star_at(h, RISE + u));
@@ -177,7 +177,7 @@ fn geometry(o: &Opts) -> Geometry {
         let plume = Puffs { x: [0.0; 2], y: [0.0; 2], launch: corners([-PLUME[2], PLUME[2]], [-PLUME_VY[1], -PLUME_VY[0]]), rise: [PLUME_RISE; 2], drag: [PLUME_DRAG; 2], curl: [0.0; 2], life: PLUME_LIFE[1], a: PLUME_A, r: [PLUME_R[0], PLUME_R[2], PLUME_GROW] };
         e = puffs(e, [sx[0] - PLUME[0], sx[1] + PLUME[0]], [sy[0] + PLUME[1], sy[1] + PLUME[1]], plume);
     }
-    e.slack().geometry()
+    e
 }
 
 struct Flare {

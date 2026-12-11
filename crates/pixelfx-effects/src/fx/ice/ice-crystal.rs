@@ -4,7 +4,6 @@
 
 use super::lib_::sparkle_r;
 use pixelfx::core::bounds::reach;
-use pixelfx::core::fx::Geometry;
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -15,7 +14,7 @@ pub static EFFECT: Effect = Effect {
         name: "Ice crystal",
         desc: "A floating ice crystal turning slowly in its own cold light: its facets brighten and darken as they turn, glints flash on them, frost motes circle it.",
         tags: &["ice", "crystal", "gem", "pickup", "float", "magic", "loop"],
-        geometry,
+        canvas: reach!(extent),
         duration: D,
         loop_: true,
         fps: 30.0,
@@ -63,7 +62,7 @@ const MOTE_GLOW: f64 = 4.0;
 
 // the crystal and its glints and rim as it bobs, the glows, the shadow and the motes round it; height, size, bob and
 // the orbit move them
-fn geometry(o: &Opts) -> Geometry {
+fn extent(o: &Opts) -> Extent {
     let (h, r, bob, orbit) = (o.num("height"), o.num("size"), o.num("bob"), o.num("orbit"));
     let (up, down) = (-h - bob, -h + bob);
     let (ct, st) = (js::cos(TIP), js::sin(TIP));
@@ -78,7 +77,7 @@ fn geometry(o: &Opts) -> Geometry {
     e = e.union(Extent::new(rx + 1.0, 0.0, rx + 1.0, 2.0)).union(reach(0.0, -1.0, FLOOR_GLOW));
     let mr = MOTE_R[1] * orbit;
     let motes = Extent::new(mr, -up - MOTE_Y[0] + MOTE_RISE[1] * MOTE_LIFE[1] + MOTE_FLAT * mr, mr, down + MOTE_Y[1] + MOTE_FLAT * mr);
-    e.union(motes.grow(MOTE_GLOW + 1.0)).slack().geometry()
+    e.union(motes.grow(MOTE_GLOW + 1.0))
 }
 
 fn norm([x, y, z]: [f64; 3]) -> [f64; 3] {

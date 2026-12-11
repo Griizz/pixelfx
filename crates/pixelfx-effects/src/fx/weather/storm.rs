@@ -11,7 +11,7 @@ pub static EFFECT: Effect = Effect {
         desc: "Driving rain at two depths under a churning cloud deck; a forked bolt strikes in a double flash that lights the sky and the rain, then sheet lightning glows in the clouds.",
         tags: &["weather", "storm", "rain", "lightning", "thunder", "ambient", "loop"],
         screen: true,
-        geometry: fixed!(size: [320.0, 180.0], origin: [160.0, 170.0]),
+        canvas: fixed!(size: [320.0, 180.0], origin: [160.0, 170.0]),
         duration: D,
         loop_: true,
         fps: 30.0,

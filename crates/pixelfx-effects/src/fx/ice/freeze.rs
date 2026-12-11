@@ -3,7 +3,6 @@
 // (https://www.spritefusion.com/pixel-art-vfx/ice), MIT License, Copyright (c) 2026 Hugo Duprez.
 use super::lib_::{centroid, draw_fractures, end_by, fractures, ice_of, in_poly, pane_centres, piece_reach, sparkle_r, split_poly, Centroid, DrawFracOpts, FracOpts, Pane, PaneEv, Panes};
 use pixelfx::core::bounds::{box_reach, dust, flake, flight, reach, shard, twinkle, Fly};
-use pixelfx::core::fx::Geometry;
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -14,7 +13,7 @@ pub static EFFECT: Effect = Effect {
         name: "Freeze",
         desc: "Frost races in and climbs the character, turning it to ice; a faceted block crystallizes round it pane by pane, glints, cracks and bursts, and the character thaws free.",
         tags: &["ice", "freeze", "frozen", "status", "crowd-control", "one-shot"],
-        geometry,
+        canvas: reach!(extent),
         duration: DUR,
         loop_: false,
         fps: 30.0,
@@ -253,7 +252,7 @@ const FACET_DEFS: [(&str, f64, f64); 13] = [
 // cracks' shards and glints, and the burst's pieces (centres flown by the engine, plus the longest a facet reaches
 // across) with their splinters, vapour and glints, shards, feather shards, dust, clouds, flurry and glints; the frost's
 // reach, the force and the character move them
-fn geometry(o: &Opts) -> Geometry {
+fn extent(o: &Opts) -> Extent {
     let (frost, force) = (o.num("frost"), o.num("force"));
     let a = o.actor().unwrap();
     let (aw, ah) = (a.mask.w as f64, a.mask.h as f64);
@@ -331,8 +330,7 @@ fn geometry(o: &Opts) -> Geometry {
     e = e.union(events.plus(twinkle(&land_star, LAND_STAR.3[1])));
     e = e.union(debris);
     let wink = Fly::at(0.0, -1.0, WINK.1[1]).speed([0.0; 2], [-WINK.0; 2]);
-    let e = e.union(debris.plus(twinkle(&wink, WINK.2[1])));
-    e.slack().geometry()
+    e.union(debris.plus(twinkle(&wink, WINK.2[1])))
 }
 const OUTLINE: [&str; 11] = ["l0", "l1", "l2", "p1", "n1", "p2", "n2", "p3", "r2", "r1", "r0"];
 const X0: i32 = -18;

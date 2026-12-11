@@ -3,7 +3,7 @@
 // spikes (https://www.spritefusion.com/pixel-art-vfx/ice), MIT License, Copyright (c) 2026 Hugo Duprez.
 use super::lib_::{draw_leaf, draw_rock, leaf_reach, rock_r, stone_shape};
 use pixelfx::core::bounds::{box_reach, dust, glow_reach, grit, mote, rect, smoke, twinkle, Fly};
-use pixelfx::core::fx::{Geometry, Step};
+use pixelfx::core::fx::Step;
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -14,7 +14,7 @@ pub static EFFECT: Effect = Effect {
         name: "Thorns",
         desc: "A seam races along the floor and hooked thorns punch up out of it one after another, each bigger than the last, in bursts of dirt and green light; they hold, then sink.",
         tags: &["nature", "thorns", "plant", "spikes", "ground", "attack", "one-shot"],
-        geometry,
+        canvas: reach!(extent),
         duration: DUR,
         loop_: false,
         fps: 30.0,
@@ -196,7 +196,7 @@ fn thorn_reach(k: f64, o: &Opts) -> Extent {
 }
 
 // the seam along the floor and every thorn along it, the last one the biggest
-fn geometry(o: &Opts) -> Geometry {
+fn extent(o: &Opts) -> Extent {
     let n = js::max(2.0, o.num("count"));
     let span = o.num("span");
     let last = X0 + span + X_JIT;
@@ -206,7 +206,7 @@ fn geometry(o: &Opts) -> Geometry {
         let x = X0 + i as f64 * (span / (n - 1.0));
         e = e.union(thorn_reach(i as f64 / (n - 1.0), o).plus(rect([x - X_JIT, x + X_JIT], [0.0; 2])));
     }
-    e.slack().geometry()
+    e
 }
 
 struct Thorn {

@@ -4,7 +4,6 @@ use super::lib_::{
     between, blade_box, drift, ember, ember_r, fire_puff, flame_blade, flame_tongue, hot_first, looped, neg, plus, puff_r, smoke_puff, smoke_r, spark, tongue_box, times, widen, xs, ys, Layers, NoiseFor, Span, BACK_LAYERS, LAYERS, SPARK_R,
 };
 use pixelfx::core::bounds::{self, glow_radius, reach, Fly};
-use pixelfx::core::fx::Geometry;
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -13,7 +12,7 @@ pub static EFFECT: Effect = Effect {
         name: "Fire breath",
         desc: "A roaring cone of fire streaming right from the mouth: white-hot at the lips, billowing out and cooling to red and smoke at its edges, sparks thrown out ahead.",
         tags: &["fire", "breath", "dragon", "stream", "cone", "directional", "loop"],
-        geometry,
+        canvas: reach!(extent),
         duration: 1.5,
         loop_: true,
         fps: 30.0,
@@ -138,7 +137,7 @@ const ALONG: (f64, f64, f64, f64, f64, f64, f64, f64) = (10.0, 126.0, 8.0, 0.1, 
 const HALO: (f64, f64, f64, f64) = (64.0, -12.0, 96.0, 0.16);
 
 // the cone with everything blown out of it, and the light along it; it points right
-fn geometry(o: &Opts) -> Geometry {
+fn extent(o: &Opts) -> Extent {
     const SLICES: usize = 6;
     let (sp, v, gl) = (o.num("spread"), o.num("speed"), o.num("glow"));
     let on = |key: &str| o.num(key) > 0.0;
@@ -217,7 +216,7 @@ fn geometry(o: &Opts) -> Geometry {
         d += ALONG.2;
     }
     e = e.union(reach(HALO.0, HALO.1, glow_radius(HALO.2, HALO.3 * gl)));
-    e.slack().geometry()
+    e
 }
 
 #[derive(Clone, Copy)]

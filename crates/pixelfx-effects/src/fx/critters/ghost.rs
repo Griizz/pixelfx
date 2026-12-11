@@ -1,6 +1,5 @@
 use super::lib_::{shadow, shift, Cells, Grid};
 use pixelfx::core::bounds::{reach, rect, sweep};
-use pixelfx::core::fx::Geometry;
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -9,7 +8,7 @@ pub static EFFECT: Effect = Effect {
         name: "Ghost",
         desc: "A sheet ghost bobs over the floor: its scalloped hem ripples and trails its drift, little arms flutter, it glances about and blinks, motes trickle off its hem.",
         tags: &["critter", "ghost", "spirit", "undead", "spooky", "float", "loop"],
-        geometry,
+        canvas: reach!(extent),
         duration: D,
         loop_: true,
         fps: 30.0,
@@ -47,7 +46,7 @@ const MOTE_GLOW: f64 = 7.0;
 
 // the sheet, the cold glow and the glows on the floor where the drift and bob take them; the motes that trickle off
 // the hem from anywhere on that path
-fn geometry(o: &Opts) -> Geometry {
+fn extent(o: &Opts) -> Extent {
     let (hover, drift, bob) = (o.num("hover"), o.num("drift"), o.num("bob"));
     let (px, py) = ([-drift, drift], [-hover - bob, -hover + bob]);
     let near = sweep(CELLS.extent(), [js::round(px[0]), js::round(px[1])], [js::round(py[0]), js::round(py[1])]);
@@ -59,7 +58,7 @@ fn geometry(o: &Opts) -> Geometry {
     let peak = |sink: f64| sunk(sink, js::min(sink / (2.0 * MOTE_PULL), life));
     let (lo, hi) = (js::min(0.0, sunk(MOTE_SINK[0], life)), peak(MOTE_SINK[1]));
     let motes = rect([px[0] - MOTE_X - MOTE_SWAY, px[1] + MOTE_X + MOTE_SWAY], [py[0] + 1.5 + lo, py[1] + 1.5 + hi]).grow(MOTE_GLOW + 0.5);
-    near.union(cold).union(floor).union(motes).slack().geometry()
+    near.union(cold).union(floor).union(motes)
 }
 
 struct At {

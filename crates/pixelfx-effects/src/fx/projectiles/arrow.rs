@@ -1,6 +1,6 @@
 use super::lib_::beat;
 use pixelfx::core::bounds::{glow_reach, rect, sweep};
-use pixelfx::core::fx::{Geometry, Step};
+use pixelfx::core::fx::Step;
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -9,7 +9,7 @@ pub static EFFECT: Effect = Effect {
         name: "Arrow",
         desc: "An arrow in flight: a steel broadhead catching the light, a wooden shaft, fletching fluttering in the wind, streaks of air peeling off its head and swirling off its feathers.",
         tags: &["projectile", "arrow", "bow", "medieval", "directional", "loop"],
-        geometry,
+        canvas: reach!(extent),
         duration: D,
         loop_: true,
         fps: 30.0,
@@ -74,7 +74,7 @@ const FLETCH: [&[&str]; 3] = [
 ];
 
 // the shaft, the feathers and the head, the air streaks (held to the old canvas's left edge) and eddies, the glint
-fn geometry(o: &Opts) -> Geometry {
+fn extent(o: &Opts) -> Extent {
     let left = -ORIGIN_X + 2.0;
     let mut e = rect([-SHAFT + 11.0, -7.0], [0.0, 1.0]).union(rect([-SHAFT, -SHAFT + 12.0], [-3.0, 4.0])).union(rect([-7.0, 1.0], [-2.0, 3.0]));
     if o.num("streaks") > 0.0 {
@@ -92,7 +92,7 @@ fn geometry(o: &Opts) -> Geometry {
         let n = GLINT_ARM[0] + GLINT_ARM[1];
         e = e.union(sweep(glow_reach(0.0, -1.0, 4.0 + 2.0 * n, GLINT_K), [GLINT_RUN[0], GLINT_RUN[0] + GLINT_SPAN * GLINT_RUN[1]], [0.0, 0.0]));
     }
-    e.slack().geometry()
+    e
 }
 
 pub fn draw(p: &mut Painter, t: f64, o: &Opts) {

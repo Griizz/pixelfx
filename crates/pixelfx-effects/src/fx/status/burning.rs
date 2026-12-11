@@ -12,7 +12,7 @@ pub static EFFECT: Effect = Effect {
         name: "Burning",
         desc: "Burning over time: small flames lick from four hot spots, trailing sparks and thin smoke; every 0.6 s they flare, the body flashes white then orange, scorch marks spread.",
         tags: &["status", "fire", "burn", "dot", "debuff", "loop"],
-        geometry: fixed!(size: [72.0, 80.0], origin: [36.0, 70.0]),
+        canvas: fixed!(size: [72.0, 80.0], origin: [36.0, 70.0]),
         duration: D,
         loop_: true,
         fps: 30.0,

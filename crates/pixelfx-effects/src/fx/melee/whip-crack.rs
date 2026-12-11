@@ -2,7 +2,6 @@
 // (https://www.spritefusion.com/pixel-art-vfx), MIT License, Copyright (c) 2026 Hugo Duprez.
 use super::lib_::{between, lit, neg, sliver, star, Span, Spike};
 use pixelfx::core::bounds::{self, ellipse_reach, ray_reach, rect, Fly};
-use pixelfx::core::fx::Geometry;
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -11,7 +10,7 @@ pub static EFFECT: Effect = Effect {
         name: "Whip crack",
         desc: "A whip rolls out to the right as a loop running down its length, faster and faster, until the tip flips over and cracks: a white pop, a ring of air, sparks and a puff of smoke.",
         tags: &["melee", "whip", "crack", "lash", "combat", "directional", "one-shot"],
-        geometry,
+        canvas: reach!(extent),
         duration: 0.85,
         loop_: false,
         fps: 30.0,
@@ -217,7 +216,7 @@ fn tip_at(o: &Opts) -> [f64; 2] {
 
 // every place the whip is drawn over its life (sampled finely), the running loop's glow, the pop with its ring, glow and
 // slivers, and what flies off the tip
-fn geometry(o: &Opts) -> Geometry {
+fn extent(o: &Opts) -> Extent {
     let on = |key: &str| o.num(key) > 0.0;
     let (l, loop_r, glow) = (o.num("length"), o.num("loop"), o.num("loop_glow"));
     let none = [f64::INFINITY, f64::NEG_INFINITY];
@@ -270,7 +269,7 @@ fn geometry(o: &Opts) -> Geometry {
         let f = Fly::over([tip[0] + TWINKLE_X[0], tip[0] + TWINKLE_X[1]], [tip[1] + TWINKLE_Y[0], tip[1] + TWINKLE_Y[1]], [0.0; 2], [-TWINKLE_RISE; 2], TWINKLE_LIFE[1]);
         e = e.union(bounds::twinkle(&f, TWINKLE_SIZE[1]));
     }
-    e.slack().geometry()
+    e
 }
 
 pub fn create(o: &Opts) -> Box<dyn Sim> {

@@ -3,6 +3,7 @@
 use super::act::Act;
 use super::actor::{stock_actor, Actor};
 use super::color::{fit, hex, to_hex};
+use super::extent::Extent;
 use super::js::{self, Json};
 use super::math::{clamp01, Rect};
 use super::painter::{Layer, Pass, Painter};
@@ -353,9 +354,9 @@ pub struct Meta {
     pub actor: u8,
     /// `meta.options` as a JSON object literal (key order kept).
     pub options: &'static str,
-    /// The canvas of a look: its size and origin from the resolved options. An effect whose canvas does not depend
-    /// on its options returns a constant (`fixed!`).
-    pub geometry: fn(&Opts) -> Geometry,
+    /// The canvas of a look from its resolved options: a fixed size (`fixed!`) or the effect's reach times its fit
+    /// (`reach!`).
+    pub canvas: CanvasSpec,
     /// The human-facing controls over `options`, in display order, grouped by the building block they shape.
     pub controls: &'static [Control],
     /// How finely each option is rounded into a look. Unlisted numbers round to whole units, ramps to 8 levels.
@@ -375,11 +376,50 @@ pub struct Geometry {
     pub origin: [f64; 2],
 }
 
-/// A `Meta::geometry` for an effect whose canvas never changes: `fixed!(size: [w, h], origin: [x, y])`.
+/// How a look's canvas follows its options.
+#[derive(Clone, Copy, Debug)]
+pub enum CanvasSpec {
+    /// A size and origin the effect names itself: screen effects, fixtures.
+    Fixed(fn(&Opts) -> Geometry),
+    /// The effect's reach, unfitted, and its fit `[width, height]`: each side of the reach is scaled by its axis'
+    /// factor and padded by `PAD` px (`Extent::fitted`), then rounded outward to whole pixels. Whatever an effect
+    /// draws outside is cut off.
+    Reach(fn(&Opts) -> Extent, [f64; 2]),
+}
+
+impl CanvasSpec {
+    /// The canvas for the resolved options `o`.
+    pub fn geometry(&self, o: &Opts) -> Geometry {
+        match *self {
+            CanvasSpec::Fixed(f) => f(o),
+            CanvasSpec::Reach(reach, fit) => reach(o).fitted(fit).geometry(),
+        }
+    }
+    /// The canvas as an `Extent` around the origin: what the effect itself bakes (fit, pad and rounding included).
+    /// A move unions this for each child.
+    pub fn extent(&self, o: &Opts) -> Extent {
+        let Geometry { size: [w, h], origin: [x, y] } = self.geometry(o);
+        Extent::new(x, y, w - x, h - y)
+    }
+}
+
+/// A `Meta::canvas` that never changes: `fixed!(size: [w, h], origin: [x, y])`.
 #[macro_export]
 macro_rules! fixed {
     (size: $size:expr, origin: $origin:expr $(,)?) => {
-        |_| $crate::core::fx::Geometry { size: $size, origin: $origin }
+        $crate::core::fx::CanvasSpec::Fixed(|_| $crate::core::fx::Geometry { size: $size, origin: $origin })
+    };
+}
+
+/// A `Meta::canvas` that follows the effect's reach: `reach!(extent)` takes `fn(&Opts) -> Extent` at the default fit
+/// (`extent::FIT`), `reach!(extent, fit: [w, h])` at its own.
+#[macro_export]
+macro_rules! reach {
+    ($reach:expr $(,)?) => {
+        $crate::core::fx::CanvasSpec::Reach($reach, $crate::core::extent::FIT)
+    };
+    ($reach:expr, fit: $fit:expr $(,)?) => {
+        $crate::core::fx::CanvasSpec::Reach($reach, $fit)
     };
 }
 
@@ -460,7 +500,7 @@ impl Meta {
         bg: "dark",
         actor: 0,
         options: "{}",
-        geometry: fixed!(size: [0.0, 0.0], origin: [0.0, 0.0]),
+        canvas: fixed!(size: [0.0, 0.0], origin: [0.0, 0.0]),
         controls: &[],
         steps: &[],
         placements: Placements::FRAME,

@@ -1,6 +1,5 @@
 use super::lib_::{actor_box, back_peak, oval, recolor, shape_of, sparkle_reach};
 use pixelfx::core::bounds::{ellipse_reach, reach, twinkle, Fly};
-use pixelfx::core::fx::Geometry;
 use pixelfx::core::js;
 use pixelfx::core::*;
 use std::collections::HashMap;
@@ -10,7 +9,7 @@ pub static EFFECT: Effect = Effect {
         name: "Heal",
         desc: "Petals of light bloom under the feet, a hoop of light rises up the body restoring its colour and leaving sparkles, and motes spiral up and pop into tiny hearts.",
         tags: &["holy", "heal", "restore", "buff", "petals", "hearts", "character", "one-shot"],
-        geometry,
+        canvas: reach!(extent),
         duration: 1.9,
         loop_: false,
         fps: 30.0,
@@ -96,7 +95,7 @@ const SPARK_SIZE: [f64; 2] = [0.6, 1.6];
 // the character and its outline, the pool, the petals, the hoop and its glows, the motes with the hearts and
 // sparkles they pop into, the stars the hoop leaves on the body and the flash at the top; the hoop's radius and the
 // petals' length and height move them
-fn geometry(o: &Opts) -> Geometry {
+fn extent(o: &Opts) -> Extent {
     let a = o.actor().unwrap();
     let (pr, len, height) = (o.num("hoop"), o.num("petal_length"), o.num("petal_height"));
     let mut e = actor_box(a).union(reach(0.0, POOL[0], POOL[1])).union(reach(0.0, 1.0, RIDE_GLOW)).union(reach(0.0, TOPY, RIDE_GLOW));
@@ -117,7 +116,7 @@ fn geometry(o: &Opts) -> Geometry {
     e = e.union(Extent::new(HEART_R0[1] + pop, top, HEART_R0[1] + pop, TOPY + HEART_Y[1] + pop));
     e = e.union(reach(0.0, TOPY, TOP_LIGHT[0])).union(sparkle_reach(0.0, TOPY, TOP_ARM));
     let stars = Fly::at(0.0, 0.0, SPARK_LIFE[1]).x(a.x - SPARK_X, a.x + a.w + SPARK_X).y(a.y, a.y + a.h).speed([-SPARK_VX, SPARK_VX], [-SPARK_VY[1], -SPARK_VY[0]]);
-    e.union(twinkle(&stars, SPARK_SIZE[1])).slack().geometry()
+    e.union(twinkle(&stars, SPARK_SIZE[1]))
 }
 
 // a tiny heart of light: cream body, a white glint, a warm rim

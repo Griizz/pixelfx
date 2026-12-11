@@ -9,7 +9,7 @@ pub static EFFECT: Effect = Effect {
         name: "Whirlpool",
         desc: "Seen from above, dark water winds into a vortex: foam arms spiral in, darkening as they're drawn down into a deep eye with a lit far rim, flecks of foam circling in after them.",
         tags: &["water", "whirlpool", "vortex", "maelstrom", "swirl", "top-down", "loop"],
-        geometry: fixed!(size: [128.0, 84.0], origin: [64.0, 42.0]),
+        canvas: fixed!(size: [128.0, 84.0], origin: [64.0, 42.0]),
         duration: D,
         loop_: true,
         fps: 30.0,

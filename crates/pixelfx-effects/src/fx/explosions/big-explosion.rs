@@ -6,7 +6,6 @@ use super::lib_::{
     Column, ColumnOpts, DraftOpts, Pen, Plume, PlumeOpts, Rock, Rocks, Roll, Stone, TrailPt, NO_BOX, SPARK_R,
 };
 use pixelfx::core::bounds::{self, box_reach, ellipse_reach, glow_reach, reach, Fly};
-use pixelfx::core::fx::Geometry;
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -19,7 +18,7 @@ pub static EFFECT: Effect = Effect {
         name: "Big explosion",
         desc: "A huge ground blast in three beats: a white dome, a rolling fireball that climbs into a mushrooming smoke column, heavy rocks, and fires left burning.",
         tags: &["explosion", "fire", "smoke", "debris", "mushroom", "big", "ground", "one-shot"],
-        geometry,
+        canvas: reach!(extent),
         duration: D,
         loop_: false,
         fps: 30.0,
@@ -227,7 +226,7 @@ static BLASTS: [BlastDef; 3] = [
     BlastDef { t: 0.25, x: 15.0, y: -46.0, rad: 15.0, power: 0.8, main: false },
 ];
 
-fn geometry(o: &Opts) -> Geometry {
+fn extent(o: &Opts) -> Extent {
     let pen = Pen::cull(X0, Y0, X1, Y1);
     let kb = o.num("blast");
     let (sparks, embers, brands_on) = (o.num("sparks") > 0.0, o.num("embers") > 0.0, o.num("brands") > 0.0);
@@ -329,7 +328,7 @@ fn geometry(o: &Opts) -> Geometry {
     e = e.union(glow_reach(0.0, 0.0, shock + SHOCK_GLOW, 0.35).intersect(box_reach(f64::NEG_INFINITY, -shock - SHOCK_GLOW - 1.0, f64::INFINITY, 1.0)));
     e = e.union(ellipse_reach(0.0, 0.5, BAND[0], BAND[0] * BAND[1])).union(scorch_reach(SCORCH[0], SCORCH[2]));
     e = e.union(box_reach(-FLOOR_LIGHT[0], 1.0 - FLOOR_LIGHT[1], FLOOR_LIGHT[0], 1.0 + FLOOR_LIGHT[1]));
-    e.slack().geometry()
+    e
 }
 struct Flash {
     x: f64,

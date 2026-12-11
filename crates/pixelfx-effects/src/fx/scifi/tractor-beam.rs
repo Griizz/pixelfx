@@ -24,7 +24,7 @@ pub static EFFECT: Effect = Effect {
         name: "Tractor beam",
         desc: "A hovering pod projects a cone of light to the floor; rocks tear loose in puffs of dust and spiral up spinning into the lens while rings of light climb the beam.",
         tags: &["scifi", "beam", "tractor", "lift", "abduct", "debris", "ground", "loop"],
-        geometry: fixed!(size: [120.0, 132.0], origin: [60.0, 114.0]),
+        canvas: fixed!(size: [120.0, 132.0], origin: [60.0, 114.0]),
         duration: D,
         loop_: true,
         fps: 30.0,

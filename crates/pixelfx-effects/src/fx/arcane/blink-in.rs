@@ -3,7 +3,6 @@
 // MIT License, Copyright (c) 2026 Hugo Duprez.
 use super::lib_::{shades, squeezed};
 use pixelfx::core::bounds::{cell_box, ellipse_reach, glow_radius, glow_reach, mote, reach, spark, twinkle, Fly};
-use pixelfx::core::fx::Geometry;
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -42,7 +41,7 @@ pub static EFFECT: Effect = Effect {
         name: "Blink in",
         desc: "Glittering bits spiral in to a point of light that opens into a line, then into a white silhouette that cools into the caster.",
         tags: &["arcane", "blink", "teleport", "appear", "movement", "magic", "one-shot"],
-        geometry,
+        canvas: reach!(extent),
         duration: 1.4,
         loop_: false,
         fps: 30.0,
@@ -187,7 +186,7 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
 // circle round a point on the line (its radius that of the longest start offset, which the spiral only turns, as the
 // floor flip may lengthen it), kept above the floor; the streaks, glows, flare, ring and lights, and the stars and
 // floor sparks thrown
-fn geometry(o: &Opts) -> Geometry {
+fn extent(o: &Opts) -> Extent {
     let a = o.actor().unwrap();
     let (mx, my) = (a.x + a.w / 2.0, a.y + a.h * 0.55);
     let mut e = cell_box(a.x, a.y, a.x + a.w, a.y + a.h).grow(1.0);
@@ -219,7 +218,7 @@ fn geometry(o: &Opts) -> Geometry {
         let f = Fly::at(mx, -1.0, FLOOR_LIFE[1]).x(-FLOOR_X[1], FLOOR_X[1]).speed([-FLOOR_VX[1], FLOOR_VX[1]], [-FLOOR_VY[1], -FLOOR_VY[0]]);
         e = e.union(spark(&f, 0.0));
     }
-    e.slack().geometry()
+    e
 }
 
 fn bit_at(b: &BitIn, tt: f64) -> [f64; 3] {

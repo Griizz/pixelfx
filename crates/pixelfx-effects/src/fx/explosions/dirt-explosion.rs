@@ -3,7 +3,6 @@
 // MIT License, Copyright (c) 2026 Hugo Duprez.
 use super::lib_::{crater, crater_reach, cull, dome, dome_reach, draw_dirt, fade_edges, pool, rock, rock_over, slices, smoke_over, Pen, Rock, Rocks, Roll, Stone, SPARK_R};
 use pixelfx::core::bounds::{self, box_reach, ellipse_reach, glow_reach, Fly};
-use pixelfx::core::fx::Geometry;
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -16,7 +15,7 @@ pub static EFFECT: Effect = Effect {
         name: "Dirt explosion",
         desc: "A buried charge goes off: a flash under the floor, a V of dirt clods and grit thrown high, a brown dust plume that billows and settles, and a crater left behind.",
         tags: &["explosion", "dirt", "earth", "dust", "debris", "ground", "one-shot"],
-        geometry,
+        canvas: reach!(extent),
         duration: D,
         loop_: false,
         fps: 30.0,
@@ -113,7 +112,7 @@ const BAND: [f64; 4] = [90.0, 0.16, 3.0, 0.45];
 const FLOOR_LIGHT: [f64; 2] = [60.0, 10.0];
 const LIGHTS: [[f64; 3]; 2] = [[-10.0, 56.0, 0.7], [-4.0, 26.0, 0.6]];
 
-fn geometry(o: &Opts) -> Geometry {
+fn extent(o: &Opts) -> Extent {
     let pen = Pen::fade(X0, Y0, X1, Y1);
     let on = |k: &str| o.num(k) > 0.0;
     let soft = |f: &Fly, size: f64, big: bool| pen.clip_soft(bounds::smoke(f, size, big), size, smoke_over(size, big));
@@ -176,7 +175,7 @@ fn geometry(o: &Opts) -> Geometry {
         let f = Fly::over(SOIL_X, [-SOIL_Y[1], -SOIL_Y[0]], SOIL_VX, [-SOIL_VY[1], -SOIL_VY[0]], SOIL_LIFE[1]);
         e = e.union(soft(&f, SOIL_SIZE[1], false));
     }
-    e.slack().geometry()
+    e
 }
 
 struct Dirt {

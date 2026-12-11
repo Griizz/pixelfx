@@ -5,7 +5,6 @@ use super::lib_::{
     SPARK_R,
 };
 use pixelfx::core::bounds::{self, box_reach, ellipse_reach, glow_reach, reach, Fly};
-use pixelfx::core::fx::Geometry;
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -17,7 +16,7 @@ pub static EFFECT: Effect = Effect {
         name: "Nuke",
         desc: "A blinding white frame, then a fireball lifts on a thin stem into a wide rolling cap that glows from inside; a white skirt flashes and a dust surge sweeps the floor.",
         tags: &["explosion", "nuke", "mushroom", "cloud", "big", "ground", "one-shot"],
-        geometry,
+        canvas: reach!(extent),
         duration: D,
         loop_: false,
         fps: 30.0,
@@ -202,7 +201,7 @@ fn skirt_reach(plume: &PlumeOpts, veil: bool, bell: bool) -> Extent {
     e
 }
 
-fn geometry(o: &Opts) -> Geometry {
+fn extent(o: &Opts) -> Extent {
     let pen = Pen::fade(X0, Y0, X1, Y1);
     let on = |k: &str| o.num(k) > 0.0;
     let soft = |f: &Fly, size: f64, big: bool| pen.clip_soft(bounds::smoke(f, size, big), size, smoke_over(size, big));
@@ -259,7 +258,7 @@ fn geometry(o: &Opts) -> Geometry {
     let (rx, up, down) = (js::min(OX + WASH_AT[0], W - OX - WASH_AT[0]) - 4.0, OY + WASH_AT[1] - 4.0, H - OY - WASH_AT[1] - 4.0);
     e = e.union(box_reach(WASH_AT[0] - rx, WASH_AT[1] - up, WASH_AT[0] + rx, WASH_AT[1] + down));
     e = e.union(reach(0.0, WASH_AT[1], FLASH_R)).union(reach(0.0, CORE_Y, BALL[0] + BALL[1] + 1.5));
-    e.slack().geometry()
+    e
 }
 
 struct Veil {

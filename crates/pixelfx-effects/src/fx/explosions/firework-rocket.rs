@@ -2,7 +2,6 @@
 // (https://www.spritefusion.com/pixel-art-vfx/sparkle), MIT License, Copyright (c) 2026 Hugo Duprez.
 use super::lib_::{cull, fan, slices, Pen, Roll, SPARK_R};
 use pixelfx::core::bounds::{self, box_reach, drift, glow_radius, glow_reach, reach, sweep, Fly};
-use pixelfx::core::fx::Geometry;
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -14,7 +13,7 @@ pub static EFFECT: Effect = Effect {
         name: "Firework rocket",
         desc: "A rocket fizzes off the ground on a sparkling gold trail, coasts, and bursts into a palm: heavy gold fronds arc out, droop on glittering trails and crackle at the tips.",
         tags: &["firework", "rocket", "celebration", "sparkle", "sky", "one-shot"],
-        geometry,
+        canvas: reach!(extent),
         duration: 3.8,
         loop_: false,
         fps: 30.0,
@@ -121,7 +120,7 @@ fn at(t: f64) -> [f64; 2] {
     [js::sin(t * AT_SWAY[0]) * AT_SWAY[1] * (t / FLY), AT_Y - HIGH * ease::out_quad(clamp01(t / FLY))]
 }
 
-fn geometry(o: &Opts) -> Geometry {
+fn extent(o: &Opts) -> Extent {
     let pen = Pen::cull(X0, Y0, X1, Y1);
     let droop = o.num("droop");
     // the climb: where the rocket is and how fast it goes (as the sim takes it, over 0.02 s)
@@ -180,7 +179,7 @@ fn geometry(o: &Opts) -> Geometry {
         }
         e
     }));
-    e.slack().geometry()
+    e
 }
 
 struct Frond {

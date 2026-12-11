@@ -1,7 +1,7 @@
 //! How far a drawing's parts reach: discs, ellipses and rays, and the bodies an effect throws (`Fly`), bounded either
 //! by closed form with the forces `Particles::update_with` gives each kind, or by running the engine's own `Particles`
 //! and `Bits` over the corners of the launch ranges (the kinds that bounce off a floor). Draw radii mirror
-//! `Particles::draw` and `Bits::draw`. An effect's `geometry` fn unions these, then `.slack().geometry()`.
+//! `Particles::draw` and `Bits::draw`. An effect's `extent` fn unions these; `reach!` fits the result.
 
 use super::extent::{fly_box, sim_span, Extent, SIM_STEP};
 use super::*;

@@ -2,7 +2,6 @@
 // black hole (https://www.spritefusion.com/pixel-art-vfx/black-hole), MIT License, Copyright (c) 2026 Hugo Duprez.
 use super::lib_::{mote, streak, tone};
 use pixelfx::core::bounds::{cell_box, ellipse_reach, glow_radius, glow_reach};
-use pixelfx::core::fx::Geometry;
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -30,7 +29,7 @@ pub static EFFECT: Effect = Effect {
         name: "Portal",
         desc: "An upright rift: fibrous spiral arms wind down into the dark, a lit rim wobbles, motes and streaks are pulled in, the floor glows.",
         tags: &["arcane", "portal", "rift", "teleport", "magic", "ground", "loop"],
-        geometry,
+        canvas: reach!(extent),
         duration: D,
         loop_: true,
         fps: 30.0,
@@ -302,7 +301,7 @@ fn floor(p: &mut Painter, s: &Setup) {
 // the rift's box, the halos round it, the glows on its rim (`RIM_GLOW.2` of the way out, and at the spots) and on the
 // floor and the floor's row of light; the motes orbiting, falling and streaking in (the field widens outside the rim,
 // motes trail up to 16 cells a size, streaks 7) and the grit skating in along the floor
-fn geometry(o: &Opts) -> Geometry {
+fn extent(o: &Opts) -> Extent {
     let (rx, ry) = (o.num("width"), o.num("height"));
     let cy = -(ry + 5.0);
     let rim = 1.0 + o.num("wobble") + RIM_BREATH;
@@ -330,7 +329,7 @@ fn geometry(o: &Opts) -> Geometry {
     if o.num("skaters") > 0.0 {
         e = e.union(cell_box(-SKATE_X[1], -5.5, SKATE_X[1], -1.0).grow(5.0));
     }
-    e.slack().geometry()
+    e
 }
 
 pub fn draw_back(p: &mut Painter, t: f64, o: &Opts) {

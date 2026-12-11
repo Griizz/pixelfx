@@ -76,7 +76,7 @@ impl From<UploadError> for BakeError {
 }
 
 /// The plan of a bake of `look` and `variant`: the canvas, origin and frame count of `render::canvas`, which
-/// reads `meta.geometry` of the look's options and the frame count of `meta.duration` at `meta.fps`. Effect code
+/// reads `meta.canvas` of the look's options and the frame count of `meta.duration` at `meta.fps`. Effect code
 /// runs inside `catch_unwind`, so a panic comes back as `BakeError::Panicked`.
 pub fn plan(effect: &'static Effect, look: &EffectLook, variant: u8) -> Result<Plan, BakeError> {
     let meta = &effect.meta;

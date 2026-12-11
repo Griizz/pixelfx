@@ -2,7 +2,6 @@
 // open-source slash (https://www.spritefusion.com/pixel-art-vfx/slash), MIT License, Copyright (c) 2026 Hugo Duprez.
 use super::lib_::{band, between, glow_along, heading, lit, neg, on_swing, smear, sparkle_over, trace, travel, xs, ys, Span, Swing, OUT_BACK_PEAK};
 use pixelfx::core::bounds::{self, Fly};
-use pixelfx::core::fx::Geometry;
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -11,7 +10,7 @@ pub static EFFECT: Effect = Effect {
         name: "Spin slash",
         desc: "The blade whirls once round the waist on a tilted plane, behind the body and back in front; the closed ring flares white, dissolves into a dotted trace and throws sparks.",
         tags: &["melee", "slash", "spin", "sword", "aoe", "combat", "one-shot"],
-        geometry,
+        canvas: reach!(extent),
         duration: 0.8,
         loop_: false,
         fps: 30.0,
@@ -139,7 +138,7 @@ fn rings(o: &Opts) -> (Swing, Swing) {
 }
 
 // the whirling edge and its echo, the ring that closes, and the shavings, sparks and twinkles it throws off
-fn geometry(o: &Opts) -> Geometry {
+fn extent(o: &Opts) -> Extent {
     let on = |key: &str| o.num(key) > 0.0;
     let (a, echo) = rings(o);
     let all = [0.0, TAU];
@@ -176,7 +175,7 @@ fn geometry(o: &Opts) -> Geometry {
     let head = band(&a, all, [a.r - HEAD_GLOW.0; 2]);
     e = e.union(lit(head, HEAD_GLOW.1, HEAD_GLOW.2 * glow));
     e = e.union(lit(head, HEAD_GLOW.3, HEAD_GLOW.4 * glow));
-    e.slack().geometry()
+    e
 }
 
 #[derive(Clone, Copy)]

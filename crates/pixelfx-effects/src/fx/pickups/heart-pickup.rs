@@ -2,7 +2,6 @@
 // (https://www.spritefusion.com/pixel-art-vfx/pickup), MIT License, Copyright (c) 2026 Hugo Duprez.
 use super::lib_::{blob_shadow, blob_shadow_reach, glint, glint_reach, heart_sdf, pillow, Offscreen, PillowOpts};
 use pixelfx::core::bounds::{box_reach, glow_radius, reach, sweep};
-use pixelfx::core::fx::Geometry;
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -35,7 +34,7 @@ pub static EFFECT: Effect = Effect {
         name: "Heart pickup",
         desc: "A plump glossy heart hovering over its shadow beats lub-dub: a big squash and stretch, a smaller echo, light and a thin ring pulsing out, tiny hearts drifting off.",
         tags: &["pickup", "heart", "health", "life", "loop"],
-        geometry,
+        canvas: reach!(extent),
         duration: D,
         loop_: true,
         fps: 30.0,
@@ -85,7 +84,7 @@ fn pulse(ph: f64) -> f64 {
 // the heart hovers between `hover - bob` and `hover + bob` up; round it go its box, the light swelling on a beat,
 // the ring, the glint and the tiny hearts (out to `TINY_A0 + TINY_A1` and swaying, up to `TINY_RISE` a second for
 // their life), and on the floor the shadow
-fn geometry(o: &Opts) -> Geometry {
+fn extent(o: &Opts) -> Extent {
     let (hover, bob) = (o.num("hover"), o.num("bob"));
     let ring = RING_R0 + o.num("ring");
     let mut e = box_reach(-BODY[0], -BODY[1], BODY[0], BODY[1])
@@ -99,7 +98,7 @@ fn geometry(o: &Opts) -> Geometry {
         let tiny = Extent::ZERO.grow(js::max(3.5, glow_radius(TINY_GLOW, TINY_K) + 0.5));
         e = e.union(sweep(tiny, [-x, x], [-(hover + bob) - up, -(hover - bob) - TINY_UP]));
     }
-    e.union(blob_shadow_reach([0.0, 0.0], SHADOW_RX[0] + SHADOW_RX[1] * BEAT_MAX, 0.0)).slack().geometry()
+    e.union(blob_shadow_reach([0.0, 0.0], SHADOW_RX[0] + SHADOW_RX[1] * BEAT_MAX, 0.0))
 }
 
 pub fn draw_back(p: &mut Painter, t: f64, o: &Opts) {

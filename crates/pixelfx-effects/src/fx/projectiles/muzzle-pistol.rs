@@ -2,7 +2,7 @@
 // muzzle-flash (https://www.spritefusion.com/pixel-art-vfx/muzzle-flash), MIT License, Copyright (c) 2026 Hugo Duprez.
 use super::lib_::{casing, casing_reach, cloud, corners, draw_casing, flash, flash_reach, flash_shape, puffs_reach, CloudOpts, FlashShapeOpts, Puffs, Smoke, SmokeAdd};
 use pixelfx::core::bounds::{self, glow_reach, Fly};
-use pixelfx::core::fx::{Geometry, Step};
+use pixelfx::core::fx::Step;
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -11,7 +11,7 @@ pub static EFFECT: Effect = Effect {
         name: "Pistol shot",
         desc: "One pistol shot from a muzzle `height` px above the floor (the origin): a spiky white-cored flash, sparks, a curl of smoke hooking up and back, a casing that bounces and settles.",
         tags: &["projectile", "muzzle", "gun", "pistol", "flash", "smoke", "casing", "directional", "one-shot"],
-        geometry,
+        canvas: reach!(extent),
         duration: DURATION,
         loop_: false,
         fps: 30.0,
@@ -107,7 +107,7 @@ const POP_TAU: f64 = 0.035;
 const GLOWS: [[f64; 3]; 3] = [[4.0, 30.0, 0.85], [2.0, 8.0, 0.5], [4.0, 16.0, 0.2]];
 
 // the flash and its sparks, the smoke, the casing and the lights (at the pop's strongest)
-fn geometry(o: &Opts) -> Geometry {
+fn extent(o: &Opts) -> Extent {
     let my = -o.num("height");
     let (size, gl) = (o.num("flash_size"), o.num("glow"));
     let mut e = flash_reach(0.0, my, TILT, &FlashShapeOpts { size, spike: SPIKE, diag: DIAG, cross: CROSS, back: BACK, ..Default::default() });
@@ -145,7 +145,7 @@ fn geometry(o: &Opts) -> Geometry {
     for (i, [x, r, k]) in GLOWS.into_iter().enumerate() {
         e = e.union(glow_reach(x, if i < 2 { my } else { 0.0 }, r, k * pop * gl));
     }
-    e.slack().geometry()
+    e
 }
 
 struct Shell {

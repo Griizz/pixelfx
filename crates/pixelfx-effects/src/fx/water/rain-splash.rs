@@ -10,7 +10,7 @@ pub static EFFECT: Effect = Effect {
         name: "Rain splash",
         desc: "A low close-up on one puddle in the rain: big drops land in crowns that throw beads and a rebound jet, rings spread and interfere, a lamp's reflection wobbles on the water.",
         tags: &["water", "rain", "splash", "puddle", "close-up", "ambient", "loop"],
-        geometry: fixed!(size: [176.0, 80.0], origin: [88.0, 50.0]),
+        canvas: fixed!(size: [176.0, 80.0], origin: [88.0, 50.0]),
         duration: D,
         loop_: true,
         fps: 30.0,

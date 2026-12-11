@@ -3,7 +3,6 @@
 //! MIT License, Copyright (c) 2026 Hugo Duprez.
 use super::lib_::{bowed, bowed_reach, crackle, crackle_margin, flight, flight_reach, heat, puff, puff_margin, spark, stroke, stroke_margin, zigzag, zigzag_reach, StrokeOpts, FLOOR0, SPARK_TRAIL};
 use pixelfx::core::bounds::{glow_reach, reach, Fly};
-use pixelfx::core::fx::Geometry;
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -12,7 +11,7 @@ pub static EFFECT: Effect = Effect {
         name: "Spark arc",
         desc: "A climbing arc between two rods: it strikes white at their narrow foot, climbs on rising heat as it stretches and bows, sputters and snaps at the top, then strikes again.",
         tags: &["lightning", "electric", "arc", "jacobs-ladder", "machine", "prop", "loop"],
-        geometry,
+        canvas: reach!(extent),
         duration: 2.0,
         loop_: true,
         fps: 30.0,
@@ -99,7 +98,7 @@ fn height(t: f64, snap: f64) -> f64 {
 
 // the stand and rods, the arc as it climbs (its bow grows) with its glows and roots, the snap and strike crackles, the
 // puffs and sparks
-fn geometry(o: &Opts) -> Geometry {
+fn extent(o: &Opts) -> Extent {
     let (bow_k, glow, node) = (o.num("bow"), o.num("glow"), o.num("node"));
     let [tx, ty] = rod_at(1.0, ROD_H);
     let mut e = Extent::new(tx + 3.0, 3.0 - ty, tx + 3.0, 1.0).union(glow_reach(tx, ty, ROD_GLOW[0], ROD_GLOW[1]));
@@ -150,7 +149,7 @@ fn geometry(o: &Opts) -> Geometry {
     }
     // drips fall from anywhere on the rods
     let drip = Fly::at(-tx, ty, SP_LIFE[1]).x(0.0, 2.0 * tx).y(0.0, FOOT_Y - ty).polar([PI / 2.0 - DRIP_SPREAD, PI / 2.0 + DRIP_SPREAD], DRIP_V);
-    e.union(flight_reach(&drip, &FLOOR0).grow(SPARK_TRAIL)).slack().geometry()
+    e.union(flight_reach(&drip, &FLOOR0).grow(SPARK_TRAIL))
 }
 
 pub fn draw(p: &mut Painter, t: f64, o: &Opts) {

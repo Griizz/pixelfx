@@ -1,6 +1,5 @@
 use super::lib_::{back_peak, oval, plus, sparkle_reach};
 use pixelfx::core::bounds::{ellipse_reach, ember, mote, reach, twinkle, Fly};
-use pixelfx::core::fx::Geometry;
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -9,7 +8,7 @@ pub static EFFECT: Effect = Effect {
         name: "Healing ring",
         desc: "A seed of green light sinks into the floor and a soft ring rolls out from it; the floor glows where it passes and plus signs sprout and float up.",
         tags: &["holy", "heal", "aoe", "ring", "plus", "ground", "one-shot"],
-        geometry,
+        canvas: reach!(extent),
         duration: 2.9,
         loop_: false,
         fps: 30.0,
@@ -84,7 +83,7 @@ const MIST_LIFE: [f64; 2] = [0.5, 1.0];
 // the ring at its widest (its band, crest, riders and glows), the plus signs sprouting anywhere within it and the dew
 // they splash, the mist off the floor, the seed with its gather, flare and jet, the stars and the lights; the reach and
 // the ring's width, the rise and the plus size move them
-fn geometry(o: &Opts) -> Geometry {
+fn extent(o: &Opts) -> Extent {
     let (reach_o, ring_w, rise_k, plus_size) = (o.num("reach"), o.num("ring_width"), o.num("rise"), o.num("plus_size"));
     let ring = ellipse_reach(0.0, 0.0, reach_o + ring_w, (reach_o + ring_w) * SY);
     let glows = Extent::new(RING_GLOW + 0.5, RING_GLOW + 2.0 + 0.5, RING_GLOW + 0.5, RING_GLOW - 2.0 + 0.5);
@@ -107,7 +106,7 @@ fn geometry(o: &Opts) -> Geometry {
     let spurt = Fly::at(0.0, 0.0, SPURT_LIFE[1]).x(-SPURT_X, SPURT_X).y(-SPURT_Y[1], -SPURT_Y[0]).speed([-SPURT_VX, SPURT_VX], [-SPURT_VY[1], -SPURT_VY[0]]);
     let stars = Fly::at(0.0, -3.0, STAR_LIFE[1]).speed([-STAR_V[1], STAR_V[1]], [-STAR_V[1], 0.0]);
     e = e.union(mote(&spurt, SPURT_SIZE[1])).union(twinkle(&stars, STAR_SIZE[1]));
-    e.union(reach(0.0, LIGHT[0][0], LIGHT[0][1])).union(reach(0.0, LIGHT[1][0], LIGHT[1][1])).slack().geometry()
+    e.union(reach(0.0, LIGHT[0][0], LIGHT[0][1])).union(reach(0.0, LIGHT[1][0], LIGHT[1][1]))
 }
 
 struct Site {

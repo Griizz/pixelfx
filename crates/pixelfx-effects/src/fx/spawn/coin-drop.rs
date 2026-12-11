@@ -9,7 +9,7 @@ pub static EFFECT: Effect = Effect {
         name: "Coin drop",
         desc: "An enemy goes up in a soft poof and gold coins spin out of it, bounce with a glint on each hit, settle on the floor, twinkle, and wink out one by one.",
         tags: &["spawn", "death", "loot", "coins", "gold", "drop", "pickup", "ground", "one-shot"],
-        geometry: fixed!(size: [160.0, 88.0], origin: [80.0, 78.0]),
+        canvas: fixed!(size: [160.0, 88.0], origin: [80.0, 78.0]),
         duration: 3.0,
         loop_: false,
         fps: 30.0,

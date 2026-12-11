@@ -14,7 +14,7 @@ pub static EFFECT: Effect = Effect {
         name: "Energy core",
         desc: "A plasma core beating in a steel cage: it swells and throws a shock ring on each beat, two tilted rings orbit it, and arcs jump to the bars and spark.",
         tags: &["scifi", "reactor", "core", "power", "plasma", "machine", "prop", "ground", "loop"],
-        geometry: fixed!(size: [112.0, 100.0], origin: [56.0, 88.0]),
+        canvas: fixed!(size: [112.0, 100.0], origin: [56.0, 88.0]),
         duration: D,
         loop_: true,
         fps: 30.0,

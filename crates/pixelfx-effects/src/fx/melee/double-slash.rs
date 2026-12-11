@@ -2,7 +2,6 @@
 // (https://www.spritefusion.com/pixel-art-vfx/slash), MIT License, Copyright (c) 2026 Hugo Duprez.
 use super::lib_::{band, between, heading, lit, shavings, shavings_reach, slash, slash_end, slash_reach, sliver, sparkle_over, through, xs, ys, Span, Swing, Travel, OUT_BACK_PEAK, SLASH_END_IN};
 use pixelfx::core::bounds::{self, ray_reach, Fly};
-use pixelfx::core::fx::Geometry;
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -11,7 +10,7 @@ pub static EFFECT: Effect = Effect {
         name: "Double slash",
         desc: "A down cut, then an up cut that crosses it: the moment the X closes both strokes flash white, the crossing bursts with light and sparks, and a dotted X lingers.",
         tags: &["melee", "slash", "combo", "sword", "cross", "combat", "directional", "one-shot"],
-        geometry,
+        canvas: reach!(extent),
         duration: 0.8,
         loop_: false,
         fps: 30.0,
@@ -160,7 +159,7 @@ fn cuts(o: &Opts) -> (Swing, Swing) {
 
 // both cuts (white-hot when the X closes), their glints and edge light, the shavings and sparks, the crossing's flare,
 // light, burst, stars and slivers
-fn geometry(o: &Opts) -> Geometry {
+fn extent(o: &Opts) -> Extent {
     let on = |key: &str| o.num(key) > 0.0;
     let (down, up) = cuts(o);
     let mut e = Extent::ZERO;
@@ -197,7 +196,7 @@ fn geometry(o: &Opts) -> Geometry {
     let a = [SLIVER_A[0] - SLIVER_JIT - SLIVER_ARC[1] / 2.0, SLIVER_A[3] + SLIVER_JIT + SLIVER_ARC[1] / 2.0];
     let long = SLIVER_R[1] + SLIVER_V[1] * SLIVER_FLY;
     e = e.union(ray_reach(X, Y, a, long, 1.2));
-    e.slack().geometry()
+    e
 }
 
 pub fn create(o: &Opts) -> Box<dyn Sim> {

@@ -2,7 +2,7 @@
 // (https://www.spritefusion.com/pixel-art-vfx/blood), MIT License, Copyright (c) 2026 Hugo Duprez.
 use super::lib_::{drops_reach, grid_launches, polar_launches, Drops, DROP_R};
 use pixelfx::core::bounds::{box_reach, ellipse_reach, glow_reach, spark, Fly};
-use pixelfx::core::fx::{Geometry, Step};
+use pixelfx::core::fx::Step;
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -13,7 +13,7 @@ pub static EFFECT: Effect = Effect {
         name: "Acid splash",
         desc: "A gob of acid bursts into a crown and spatters; it eats a glowing, smoking pit into the floor and boils down into it, spitting bright beads, pale steam curling off.",
         tags: &["nature", "acid", "poison", "splash", "liquid", "ground", "one-shot"],
-        geometry,
+        canvas: reach!(extent),
         duration: DUR,
         loop_: false,
         fps: 30.0,
@@ -286,7 +286,7 @@ fn tips(t0: f64, t1: f64) -> ([f64; 4], [f64; 4]) {
 }
 
 // the gob falling in, the crown and its beads, the drops, sparks and steam, the pit and its glow, and the lights
-fn geometry(o: &Opts) -> Geometry {
+fn extent(o: &Opts) -> Extent {
     let (w, depth) = (o.num("pit_width") * PIT_GROW, o.num("pit_depth"));
     let gob = |t: f64| {
         let st = 1.0 + (V0 + 950.0 * t) * GOB_STRETCH;
@@ -333,7 +333,7 @@ fn geometry(o: &Opts) -> Geometry {
     let life = STEAM_LIFE.1 * STEAM_BIG.0;
     let sx = STEAM_X.max(thrown.l.max(thrown.r) - DROP_R).max(0.9 * w) + STEAM_AMP.1 * 1.2 + STEAM_DRIFT * life;
     e = e.union(box_reach(-sx, -(STEAM_Y.1 + STEAM_RISE.1 * life), sx, 0.0));
-    e.slack().geometry()
+    e
 }
 
 impl AcidSplash {

@@ -2,7 +2,6 @@
 // (https://www.spritefusion.com/pixel-art-vfx/explosion), MIT License, Copyright (c) 2026 Hugo Duprez.
 use super::lib_::{bits_update, chunk, crack_reach, draw_cracks, dust_ring, dust_ring_reach, make_cracks, rock, rock_shape, stone, Crack, CrackOpts, DustRingOpts, RockExtra, Stone, SOOT};
 use pixelfx::core::bounds::{dust, ellipse_reach, grit, Fly};
-use pixelfx::core::fx::Geometry;
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -11,7 +10,7 @@ pub static EFFECT: Effect = Effect {
         name: "Heavy landing",
         desc: "A character lands hard: the floor dents and cracks under their feet, two rings of dust roll out along the floor one after the other, and pebbles hop away.",
         tags: &["impact", "landing", "ground", "stomp", "dust", "rocks", "actor", "one-shot"],
-        geometry,
+        canvas: reach!(extent),
         duration: D,
         loop_: false,
         fps: 30.0,
@@ -89,7 +88,7 @@ const GRIT_LIFE: [f64; 2] = [0.6, 1.1];
 
 // the dent, cracks and flash under the feet, the two dust rings and the puffs riding them, the foot cloud, pebbles and
 // grit; how far the rings roll out (`reach`) moves the rings and their puffs
-fn geometry(o: &Opts) -> Geometry {
+fn extent(o: &Opts) -> Extent {
     let reach_o = o.num("reach");
     let mut e = Extent::new(-DENT_X.0 as f64 + 0.5, DENT_DEEP + 0.5, DENT_X.1 as f64 + 0.5, js::round(DENT_DEEP) + 0.5);
     e = e.union(crack_reach(CRACKS.len[1], CRACKS.x0[1], CRACKS.max_y, 0.0)).union(ellipse_reach(0.0, 0.0, FLASH.0, FLASH.1));
@@ -105,7 +104,7 @@ fn geometry(o: &Opts) -> Geometry {
     let landed = chunk(&pebbles, PEBBLE_G, PEBBLE_DRAG, PEBBLE_BOUNCE, PEBBLE_S);
     let kicks = Fly::at(0.0, -0.5, LAND_LIFE[1]).x(-landed.l, landed.r).speed([-LAND_VX[1], LAND_VX[1]], [-LAND_VY[1], -LAND_VY[0]]);
     let flung = Fly::at(0.0, -1.0, GRIT_LIFE[1]).x(-GRIT_X[1], GRIT_X[1]).polar([-PI / 2.0 - GRIT_FAN[1], -PI / 2.0 + GRIT_FAN[1]], GRIT_V);
-    e.union(dust(&cloud, CLOUD_SIZE[1])).union(landed).union(dust(&kicks, LAND_SIZE[1])).union(grit(&flung, 0.0, 2.0)).slack().geometry()
+    e.union(dust(&cloud, CLOUD_SIZE[1])).union(landed).union(dust(&kicks, LAND_SIZE[1])).union(grit(&flung, 0.0, 2.0))
 }
 
 pub fn act() -> Act {

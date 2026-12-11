@@ -3,7 +3,6 @@
 // MIT License, Copyright (c) 2026 Hugo Duprez.
 use super::lib_::{blob_shadow, blob_shadow_reach, draw_gem, gem_reach, glint, glint_reach, pool, Gem, GemOpts, Offscreen, Plane};
 use pixelfx::core::bounds::{box_reach, glow_radius, reach, sweep, trace};
-use pixelfx::core::fx::Geometry;
 use pixelfx::core::js;
 use pixelfx::core::*;
 use std::sync::LazyLock;
@@ -15,7 +14,7 @@ pub static EFFECT: Effect = Effect {
         name: "Crystal shard",
         desc: "A broken amber shard hovers and sways: chipped uneven faces, its top sheared off, light pulsing up through glowing cracks and flaring out of the break; splinters orbit it.",
         tags: &["pickup", "crystal", "shard", "relic", "broken", "loop"],
-        geometry,
+        canvas: reach!(extent),
         duration: D,
         loop_: true,
         fps: 30.0,
@@ -144,7 +143,7 @@ fn project(pt: [f64; 3], spin: f64, cy: f64) -> [f64; 2] {
 // the shard bobs by `BOB` about `hover`; round it go its box, the cracks' glows (inside the box), the halo and the
 // glow of its heart, the flare at the break (it turns about, so the point's whole circle) and the embers rising from
 // it for their life, the splinters on their ring (their body, glow and glint), and on the floor the shadow and pool
-fn geometry(o: &Opts) -> Geometry {
+fn extent(o: &Opts) -> Extent {
     let hover = o.num("hover");
     let crack = glow_radius(CRACK_GLOW[0] + CRACK_GLOW[1] * CRACK_BRIGHT, CRACK_K * CRACK_BRIGHT) + 0.5;
     let mut e = gem_reach(&SOLID)
@@ -169,7 +168,7 @@ fn geometry(o: &Opts) -> Geometry {
         e = e.union(sweep(body.union(glow).union(star), [-rx, rx], [SPLINTER_DROP - ry - SPLINTER_LIFT, SPLINTER_DROP + ry + SPLINTER_LIFT]));
     }
     let e = sweep(e, [0.0, 0.0], [-(hover + BOB), -(hover - BOB)]);
-    e.union(blob_shadow_reach([0.0, 0.0], SHADOW_RX, 0.0)).union(box_reach(-POOL[0], POOL[2] - POOL[1], POOL[0], POOL[2] + POOL[1])).slack().geometry()
+    e.union(blob_shadow_reach([0.0, 0.0], SHADOW_RX, 0.0)).union(box_reach(-POOL[0], POOL[2] - POOL[1], POOL[0], POOL[2] + POOL[1]))
 }
 
 fn cracks(p: &mut Painter, l: &Offscreen, c: &[u32], spin: f64, cy: f64, ph: f64) {

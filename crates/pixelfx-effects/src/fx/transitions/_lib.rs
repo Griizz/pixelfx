@@ -23,7 +23,7 @@ macro_rules! screen_meta {
             desc: $desc,
             tags: &["transition", "screen", $($tag,)* "one-shot"],
             screen: true,
-            geometry: ::pixelfx::fixed!(size: [$crate::fx::transitions::lib_::W, $crate::fx::transitions::lib_::H], origin: [0.0, 0.0]),
+            canvas: ::pixelfx::fixed!(size: [$crate::fx::transitions::lib_::W, $crate::fx::transitions::lib_::H], origin: [0.0, 0.0]),
             duration: $dur,
             loop_: false,
             fps: 30.0,

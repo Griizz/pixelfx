@@ -12,7 +12,7 @@ pub static EFFECT: Effect = Effect {
         name: "Wave crash",
         desc: "A swell rolls in and steepens, its lip throws forward and curls over a dark barrel, then crashes into a burst of white foam and spray that surges on and fades to lace.",
         tags: &["water", "wave", "crash", "surf", "foam", "spray", "one-shot"],
-        geometry: fixed!(size: [224.0, 104.0], origin: [112.0, 86.0]),
+        canvas: fixed!(size: [224.0, 104.0], origin: [112.0, 86.0]),
         duration: DUR,
         loop_: false,
         fps: 30.0,

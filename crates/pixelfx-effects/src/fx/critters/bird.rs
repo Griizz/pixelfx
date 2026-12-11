@@ -1,6 +1,5 @@
 use super::lib_::{shift, Cells, Grid};
 use pixelfx::core::bounds::{reach, rect, sweep};
-use pixelfx::core::fx::Geometry;
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -9,7 +8,7 @@ pub static EFFECT: Effect = Effect {
         name: "Bird",
         desc: "A songbird flies in place: bursts of wingbeats that lift its body on each downstroke, a glide on spread wings, its tail fanning, a loose feather drifting away.",
         tags: &["critter", "bird", "flying", "animal", "loop"],
-        geometry,
+        canvas: reach!(extent),
         duration: D,
         loop_: true,
         fps: 30.0,
@@ -111,7 +110,7 @@ fn lift(t: f64, flaps: f64, glide: f64, bob: f64) -> f64 {
 
 // what the near and far wing, the tail, body and beak cover in the grid (outline included), where the body can sit,
 // the loose feather and the moon glow
-fn geometry(o: &Opts) -> Geometry {
+fn extent(o: &Opts) -> Extent {
     let bob = o.num("bob");
     let (mut wx, mut wy) = ([f64::MAX, f64::MIN], [f64::MAX, f64::MIN]);
     for pose in [&UP, &MID, &DOWN, &FOLD, &GLIDE_P] {
@@ -138,7 +137,7 @@ fn geometry(o: &Opts) -> Geometry {
         let fy = [FEATHER_Y[0] - FEATHER_Y[2] * FEATHER_LIFE, FEATHER_Y[0] + (FEATHER_Y[1] + FEATHER_Y[2]) * FEATHER_LIFE];
         e = e.union(rect(fx, fy).grow(FEATHER_HALF + 1.0));
     }
-    e.slack().geometry()
+    e
 }
 
 const SH: [f64; 2] = [1.0, -2.0];

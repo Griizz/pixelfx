@@ -1,6 +1,5 @@
 use super::lib_::{actor_box, sparkle_reach};
 use pixelfx::core::bounds::{ellipse_reach, reach};
-use pixelfx::core::fx::Geometry;
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -9,7 +8,7 @@ pub static EFFECT: Effect = Effect {
         name: "Halo",
         desc: "A ring of gold light floats over the head with a glint running round it; fine dust sifts down from it and the head catches its light.",
         tags: &["holy", "halo", "saint", "buff", "glow", "character", "loop"],
-        geometry,
+        canvas: reach!(extent),
         duration: D,
         loop_: true,
         fps: 30.0,
@@ -66,7 +65,7 @@ const DUST_SWAY: f64 = 1.2;
 
 // the ring (two cells thick on its near side), its glow, the glint and stars about it, the dust under it and the
 // character's head it lights; the radius and tilt move them
-fn geometry(o: &Opts) -> Geometry {
+fn extent(o: &Opts) -> Extent {
     let (rx, ry) = (o.num("radius"), o.num("tilt"));
     let mut e = ellipse_reach(0.0, HY - BOB, rx, ry).union(ellipse_reach(0.0, HY + 1.0, rx, ry));
     e = e.union(reach(0.0, HY - BOB, GLOW)).union(reach(0.0, HY, GLOW));
@@ -78,7 +77,7 @@ fn geometry(o: &Opts) -> Geometry {
     if let Some(a) = o.actor() {
         e = e.union(actor_box(a));
     }
-    e.slack().geometry()
+    e
 }
 
 // how far apart two angles are (0..π)

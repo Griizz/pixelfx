@@ -1,6 +1,5 @@
 use super::lib_::{actor_box, oval, shape_of, sparkle_reach};
 use pixelfx::core::bounds::{ellipse_reach, reach};
-use pixelfx::core::fx::Geometry;
 use pixelfx::core::js;
 use pixelfx::core::*;
 use std::collections::HashMap;
@@ -10,7 +9,7 @@ pub static EFFECT: Effect = Effect {
         name: "Divine shield",
         desc: "A bubble of gold light round the character: a bright rim and a thin gold film, meridians turning like a slow globe, a sheen sweeping across and sparkles winking on it.",
         tags: &["holy", "shield", "bubble", "barrier", "buff", "character", "loop"],
-        geometry,
+        canvas: reach!(extent),
         duration: D,
         loop_: true,
         fps: 30.0,
@@ -68,7 +67,7 @@ const FLOOR_STEP: f64 = 0.5;
 
 // the bubble and its rim glow, the sparkles on its skin and at its pole, the seal on the floor and its glow, and the
 // outline of the character it lights; the radius moves them
-fn geometry(o: &Opts) -> Geometry {
+fn extent(o: &Opts) -> Extent {
     let r = o.num("radius");
     let rf = (r * r - CY * CY).sqrt();
     let skin = sparkle_reach(0.0, 0.0, SKIN_ARM[0] + SKIN_ARM[1]).r - 0.5;
@@ -79,7 +78,7 @@ fn geometry(o: &Opts) -> Geometry {
     if let Some(a) = o.actor() {
         e = e.union(actor_box(a));
     }
-    e.slack().geometry()
+    e
 }
 
 // a point of the sphere (lat, lon) seen from a little above: screen x, y and depth z (> 0 faces us)

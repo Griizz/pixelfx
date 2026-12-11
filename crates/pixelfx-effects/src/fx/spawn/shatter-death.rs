@@ -12,7 +12,7 @@ pub static EFFECT: Effect = Effect {
         name: "Shatter death",
         desc: "Frost races up the body and seals it in faceted ice, a glint sweeps it, cracks spread from the chest, then it bursts into its own facets that tumble, bounce and melt.",
         tags: &["spawn", "death", "ice", "freeze", "shatter", "shards", "one-shot"],
-        geometry: fixed!(size: [172.0, 96.0], origin: [84.0, 84.0]),
+        canvas: fixed!(size: [172.0, 96.0], origin: [84.0, 84.0]),
         duration: DUR,
         loop_: false,
         fps: 30.0,

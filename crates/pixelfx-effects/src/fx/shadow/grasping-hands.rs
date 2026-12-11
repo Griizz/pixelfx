@@ -7,7 +7,7 @@ pub static EFFECT: Effect = Effect {
         name: "Grasping hands",
         desc: "Shadow arms burst up out of a dark pool with a splash, clench their hands into claws, strain, and are dragged back under, fingers clawing at the air.",
         tags: &["shadow", "hands", "arms", "grab", "ground", "dark", "magic", "one-shot"],
-        geometry: fixed!(size: [200.0, 116.0], origin: [100.0, 100.0]),
+        canvas: fixed!(size: [200.0, 116.0], origin: [100.0, 100.0]),
         duration: 3.1,
         loop_: false,
         fps: 30.0,

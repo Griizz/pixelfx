@@ -8,7 +8,7 @@ pub static EFFECT: Effect = Effect {
         name: "Void orb",
         desc: "A black orb hangs in the air, a pale rim crawling round it; a dark vortex winds into it, motes and streaks are pulled in, and light bends round its edge.",
         tags: &["shadow", "void", "orb", "vortex", "dark", "magic", "loop"],
-        geometry: fixed!(size: [168.0, 160.0], origin: [84.0, 150.0]),
+        canvas: fixed!(size: [168.0, 160.0], origin: [84.0, 150.0]),
         duration: 3.2,
         loop_: true,
         fps: 30.0,

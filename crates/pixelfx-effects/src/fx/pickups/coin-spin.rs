@@ -2,7 +2,6 @@
 // (https://www.spritefusion.com/pixel-art-vfx/pickup), MIT License, Copyright (c) 2026 Hugo Duprez.
 use super::lib_::{blob_shadow, blob_shadow_reach, coin3d, coin3d_reach, glint, glint_reach, Coin3dOpts, Offscreen};
 use pixelfx::core::bounds::{glow_radius, reach, sweep};
-use pixelfx::core::fx::Geometry;
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -28,7 +27,7 @@ pub static EFFECT: Effect = Effect {
         name: "Coin spin",
         desc: "A thick gold coin turning on its edge: an embossed star face, a reeded rim showing as it goes edge-on, a flash sweeping the face, bobbing over its shadow.",
         tags: &["pickup", "coin", "gold", "money", "loop"],
-        geometry,
+        canvas: reach!(extent),
         duration: D,
         loop_: true,
         fps: 30.0,
@@ -63,7 +62,7 @@ pub static EFFECT: Effect = Effect {
 
 // the coin hovers between `hover - bob` and `hover + bob` up; round it go its box, its glows and glint, the twinkles
 // (up to `TWINKLE_D` out, squashed, and `TWINKLE_RISE` per second for their life higher) and, on the floor, the shadow
-fn geometry(o: &Opts) -> Geometry {
+fn extent(o: &Opts) -> Extent {
     let (hover, bob) = (o.num("hover"), o.num("bob"));
     let mut e = coin3d_reach(o.num("radius"), o.num("thick"))
         .union(reach(0.0, 0.0, glow_radius(GLOW, o.num("glow") + FACING_K)))
@@ -74,7 +73,7 @@ fn geometry(o: &Opts) -> Geometry {
         e = e.union(sweep(glint_reach(TWINKLE_ARM, TWINKLE_K), [-d, d], [-d * TWINKLE_SQUASH - TWINKLE_RISE * TWINKLE_LIFE, d * TWINKLE_SQUASH]));
     }
     let rx = SHADOW_RX[0] + (SHADOW_RX[1] * SHADOW_RX[1] + SHADOW_RX[2] * SHADOW_RX[2]).sqrt();
-    sweep(e, [0.0, 0.0], [-(hover + bob), -(hover - bob)]).union(blob_shadow_reach([0.0, 0.0], rx, 0.0)).slack().geometry()
+    sweep(e, [0.0, 0.0], [-(hover + bob), -(hover - bob)]).union(blob_shadow_reach([0.0, 0.0], rx, 0.0))
 }
 
 

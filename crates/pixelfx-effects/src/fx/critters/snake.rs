@@ -1,6 +1,5 @@
 use super::lib_::{shadow, shift, Cells, Grid, Swarm};
 use pixelfx::core::bounds::{flown, rect};
-use pixelfx::core::fx::Geometry;
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -9,7 +8,7 @@ pub static EFFECT: Effect = Effect {
         name: "Snake",
         desc: "A snake slithers along the floor, head raised: humps rise and roll back down its patterned body to the tail, dust puffs where it touches down, its forked tongue flicks.",
         tags: &["critter", "snake", "reptile", "ground", "loop"],
-        geometry,
+        canvas: reach!(extent),
         duration: D,
         loop_: true,
         fps: 30.0,
@@ -61,7 +60,7 @@ const HEAD_UP: f64 = 9.5;
 
 // the body in its grid (no longer than the snake) and as high and low as its columns get, the head, the tongue, the
 // dust it scuffs and the shadow beneath
-fn geometry(o: &Opts) -> Geometry {
+fn extent(o: &Opts) -> Extent {
     let (len, tongue, amp) = (o.num("length"), o.num("tongue"), o.num("hump"));
     let body = CELLS.extent();
     // every column's rows run `r` either side of its centre, `r` thickened by the slope; scan the humps over the loop
@@ -87,7 +86,7 @@ fn geometry(o: &Opts) -> Geometry {
     let dust = flown([HEAD - (len - DUST_TAIL) - DUST_X, HEAD - DUST_U + DUST_X], [-0.5; 2], [-DUST_DRIFT[1], -DUST_DRIFT[0]], [-DUST_RISE[1], -DUST_RISE[0]], 0.0, 0.0, DUST_LIFE[1]);
     e = e.union(dust.grow(DUST_SIZE[1] * 1.6 * 1.05 + 0.5));
     // the shadow: an ellipse 2.2 + 0.4 r wide under each column, 5 under the head
-    e.union(rect([HEAD - len - 4.0, HEAD + 7.5], [-1.4, 1.0]).grow(0.5)).slack().geometry()
+    e.union(rect([HEAD - len - 4.0, HEAD + 7.5], [-1.4, 1.0]).grow(0.5))
 }
 
 // the body's centre height u px behind the head: humps rolling back toward the tail, the neck raised to the head

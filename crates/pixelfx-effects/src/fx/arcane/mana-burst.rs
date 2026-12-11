@@ -3,7 +3,6 @@
 // MIT License, Copyright (c) 2026 Hugo Duprez.
 use super::lib_::sigil;
 use pixelfx::core::bounds::{cell_box, drift, glow_radius, glow_reach, mote, reach, spark, twinkle, Fly};
-use pixelfx::core::fx::Geometry;
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -53,7 +52,7 @@ pub static EFFECT: Effect = Effect {
         name: "Mana burst",
         desc: "Energy rushes into a point and blows out in a white flash and rings, flinging glowing runes that flare and pop into sparks one after another.",
         tags: &["arcane", "burst", "mana", "rune", "nova", "magic", "ground", "one-shot"],
-        geometry,
+        canvas: reach!(extent),
         duration: 1.8,
         loop_: false,
         fps: 30.0,
@@ -81,7 +80,7 @@ pub static EFFECT: Effect = Effect {
 // the burst: the flash and flare, the rings (the bigger at `4 + ring`) and glows round the point; the runes' flights
 // (drag and a slight rise, from the point, until the last has popped), a pop's flare, ring and light round them
 // and what they shed and pop into; the streaks, the spray and the sparks of the release
-fn geometry(o: &Opts) -> Geometry {
+fn extent(o: &Opts) -> Extent {
     let (throw, runes, ring) = (o.num("throw"), o.num("runes"), o.num("ring"));
     let mut e = reach(0.0, CY, o.num("flash") + 4.0).union(reach(0.0, CY, 4.0 + ring)).union(reach(0.0, CY, 14.0));
     e = e.union(glow_reach(0.0, CY, BURST_GLOW.0, BURST_GLOW.1)).union(glow_reach(0.0, CY, 30.0, 0.8)).union(glow_reach(0.0, -1.0, FLOOR_GLOW.0, FLOOR_GLOW.1));
@@ -115,7 +114,7 @@ fn geometry(o: &Opts) -> Geometry {
     if o.num("sparks") > 0.0 {
         e = e.union(spark(&Fly::at(0.0, CY, SPARK_LIFE).polar([0.0, TAU], SPARK_V), 0.0));
     }
-    e.slack().geometry()
+    e
 }
 
 struct Rune {

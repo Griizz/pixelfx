@@ -3,7 +3,6 @@
 // explosion (https://www.spritefusion.com/pixel-art-vfx/explosion), MIT License, Copyright (c) 2026 Hugo Duprez.
 use super::lib_::{draw_rock, rock_r, stone_shape};
 use pixelfx::core::bounds::{bits, box_reach, dust, ellipse_reach, glow_radius, glow_reach, grit, reach, smoke, spark, sweep, trace, twinkle, Fly};
-use pixelfx::core::fx::Geometry;
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -14,7 +13,7 @@ pub static EFFECT: Effect = Effect {
         name: "Boulder",
         desc: "A spinning boulder arcs right shedding dust and pebbles, smashes into the floor in a white flash and bursts into tumbling chunks, gravel and rolling dust.",
         tags: &["nature", "earth", "rock", "projectile", "impact", "directional", "one-shot"],
-        geometry,
+        canvas: reach!(extent),
         duration: DUR,
         loop_: false,
         fps: 30.0,
@@ -215,7 +214,7 @@ fn hit_at(rad: f64, vx: f64, vy: f64) -> [f64; 2] {
 }
 
 // the boulder along its arc, what it sheds, the flash and the scar where it lands, and everything the hit throws up
-fn geometry(o: &Opts) -> Geometry {
+fn extent(o: &Opts) -> Extent {
     let rad = o.num("size");
     let (vx, vy) = (o.num("throw_speed"), -o.num("throw_lift"));
     let [t_hit, x_hit] = hit_at(rad, vx, vy);
@@ -276,7 +275,7 @@ fn geometry(o: &Opts) -> Geometry {
         e = e.union(smoke(&f, CLOUD_SIZE[1], true));
     }
     e = e.union(twinkle(&Fly::over([x_hit + STAR_X[0], x_hit + STAR_X[1]], [hy + STAR_Y[0], hy + STAR_Y[1]], [0.0; 2], [STAR_VY; 2], STAR_LIFE[1]), STAR_SIZE[1]));
-    e.slack().geometry()
+    e
 }
 
 impl Boulder {

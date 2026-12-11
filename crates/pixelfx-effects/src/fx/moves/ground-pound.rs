@@ -1,5 +1,4 @@
 use pixelfx::core::*;
-use pixelfx::core::fx::Geometry;
 use crate::fx::moves::lib_::cue_reach;
 use crate::fx::impacts::ground_slam as slam;
 
@@ -11,7 +10,7 @@ pub static EFFECT: Effect = Effect {
         name: "Ground pound",
         desc: "He coils, leaps out of frame height, hangs, and comes down like a rock: the floor cracks, shock waves race out and throw the target about as they pass.",
         tags: &["move", "impact", "jump", "landing", "shockwave", "one-shot"],
-        geometry,
+        canvas: reach!(extent, fit: [1.0, 1.0]),
         duration: LAND + 3.2,
         loop_: false,
         fps: 30.0,
@@ -76,6 +75,6 @@ fn cues(o: &Opts) -> Vec<Cue> {
     vec![Cue::new(&slam::EFFECT).t(LAND).opt("reach", o.num("slam_reach")).opt("palette", get("slam_palette")).opt("stone", get("slam_stone"))]
 }
 
-fn geometry(o: &Opts) -> Geometry {
-    cue_reach(&cues(o)[0], [0.0; 2], [0.0; 2]).geometry()
+fn extent(o: &Opts) -> Extent {
+    cue_reach(&cues(o)[0], [0.0; 2], [0.0; 2])
 }

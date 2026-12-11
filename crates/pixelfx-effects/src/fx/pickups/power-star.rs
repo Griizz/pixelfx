@@ -2,7 +2,6 @@
 // (https://www.spritefusion.com/pixel-art-vfx/sparkle), MIT License, Copyright (c) 2026 Hugo Duprez.
 use super::lib_::{blob_shadow, blob_shadow_reach, fan, glint, glint_reach, Offscreen};
 use pixelfx::core::bounds::{box_reach, glow_radius, reach, sweep};
-use pixelfx::core::fx::Geometry;
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -13,7 +12,7 @@ pub static EFFECT: Effect = Effect {
         name: "Power star",
         desc: "A fat bevelled star rocks side to side and swells on each beat, rays of light turning slowly behind it, sparks spinning off its points.",
         tags: &["pickup", "star", "power-up", "invincible", "bonus", "loop"],
-        geometry,
+        canvas: reach!(extent),
         duration: D,
         loop_: true,
         fps: 30.0,
@@ -103,7 +102,7 @@ fn swell(ph: f64) -> f64 {
 // length + 2), the sparks (from each point, out and round by their speed in all directions for their life), the
 // specks and twinkles (above the floor, the specks only where they are drawn) and the glint on the top arm; on the
 // floor goes the shadow
-fn geometry(o: &Opts) -> Geometry {
+fn extent(o: &Opts) -> Extent {
     let (hover, ro) = (o.num("hover"), o.num("outer"));
     let sc = 1.0 + o.num("swell") * BEAT_MAX;
     let above = Extent::new(1e9, 1e9, 1e9, -1.0);
@@ -124,7 +123,7 @@ fn geometry(o: &Opts) -> Geometry {
     if o.num("twinkles") > 0.0 {
         e = e.union(sweep(glint_reach(TWINKLE_ARM, TWINKLE_K), [-dy, dy], [ys[0] - dy * TWINKLE_SQUASH, ys[1] + dy * TWINKLE_SQUASH]));
     }
-    e.union(blob_shadow_reach([0.0, 0.0], SHADOW_RX[0] + SHADOW_RX[1] * BEAT_MAX, 0.0)).slack().geometry()
+    e.union(blob_shadow_reach([0.0, 0.0], SHADOW_RX[0] + SHADOW_RX[1] * BEAT_MAX, 0.0))
 }
 
 // the star: five arms, each with a ridge down its middle, the two halves catching the light differently

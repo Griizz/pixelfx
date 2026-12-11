@@ -12,7 +12,7 @@ pub static EFFECT: Effect = Effect {
         name: "Warp out",
         desc: "The hero's outline flickers on, they flash white and break into light from the head down, streaming up a beam that lifts off the floor and pinches shut.",
         tags: &["scifi", "teleport", "warp", "beam", "despawn", "leave", "one-shot"],
-        geometry: fixed!(size: [128.0, 168.0], origin: ORIGIN),
+        canvas: fixed!(size: [128.0, 168.0], origin: ORIGIN),
         duration: 2.6,
         loop_: false,
         fps: 30.0,

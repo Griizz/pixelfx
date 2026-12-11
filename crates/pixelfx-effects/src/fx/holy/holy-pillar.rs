@@ -1,6 +1,5 @@
 use super::lib_::{back_peak, loose_feather, oval, sparkle_reach, FeatherAdd, Feathers, FEATHER_AMP};
 use pixelfx::core::bounds::{ellipse_reach, ember, reach, spark, twinkle, Fly};
-use pixelfx::core::fx::Geometry;
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -9,7 +8,7 @@ pub static EFFECT: Effect = Effect {
         name: "Holy pillar",
         desc: "Light breaks through from above: a sun opens at the top and a fan of shafts converges on the mark, pulsing, while a sigil burns on the floor; then the fan folds shut.",
         tags: &["holy", "pillar", "light", "rays", "aoe", "sigil", "ground", "one-shot"],
-        geometry,
+        canvas: reach!(extent),
         duration: 3.5,
         loop_: false,
         fps: 30.0,
@@ -106,7 +105,7 @@ const FEATHER_SINK: [f64; 2] = [26.0, 36.0];
 // the fan (as wide as its tilt and width reach, and no more than its rows), the glow where it lands, the sun with its
 // rays, sparkle and light, the gathering streaks, the sigil and its glows, the sparks, embers and stars, the motes and
 // the feathers (stopped by the floor), the lights; the fan, shaft width, sun and sigil size move them
-fn geometry(o: &Opts) -> Geometry {
+fn extent(o: &Opts) -> Extent {
     let (fan, width, sun, rx) = (o.num("fan"), o.num("shaft_width"), o.num("sun"), o.num("sigil"));
     let tilt = (fan + JITTER) * back_peak(OPEN_S);
     let hw = (WIDTH0 + DMAX * SPREAD[1] * width) / 2.0 / js::cos(tilt);
@@ -131,7 +130,7 @@ fn geometry(o: &Opts) -> Geometry {
     e = e.union(Extent::new(MOTE_X + MOTE_AMP[1] + 0.5, -TOP, MOTE_X + MOTE_AMP[1] + 0.5, 0.0));
     let fall = Fly::at(0.0, 0.0, FEATHER_LIFE[1]).x(-FEATHER_X, FEATHER_X).y(FEATHER_Y[0], FEATHER_Y[1]).speed([-FEATHER_VX, FEATHER_VX], [FEATHER_VY[0], FEATHER_VY[1]]);
     let f = loose_feather(&fall, FEATHER_SINK, FEATHER_AMP, FEATHER_LEN[1]);
-    e.union(Extent::new(f.l, f.t, f.r, js::min(f.b, 4.0 + FEATHER_LEN[1] / 2.0 + 0.5))).slack().geometry()
+    e.union(Extent::new(f.l, f.t, f.r, js::min(f.b, 4.0 + FEATHER_LEN[1] / 2.0 + 0.5)))
 }
 fn frac(x: f64) -> f64 {
     x - x.floor()

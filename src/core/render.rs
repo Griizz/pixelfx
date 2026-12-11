@@ -139,11 +139,11 @@ fn user_opts(opts: &RenderOpts) -> Opts {
     o
 }
 
-/// The canvas of a look at `fps`: `meta.geometry` of its resolved options, and `frame_count`. Every reader of an
+/// The canvas of a look at `fps`: `meta.canvas` of its resolved options, and `frame_count`. Every reader of an
 /// effect's size or origin goes through here with the look's options.
 pub fn canvas(effect: &'static Effect, opts: &RenderOpts, fps: f64) -> Canvas {
     let meta = &effect.meta;
-    let g = (meta.geometry)(&resolve_options(meta, &user_opts(opts)));
+    let g = meta.canvas.geometry(&resolve_options(meta, &user_opts(opts)));
     Canvas { size: g.size, origin: g.origin, frames: frame_count(meta, fps) }
 }
 
@@ -278,7 +278,8 @@ pub fn render_act(effect: &'static Effect, opts: &RenderOpts) -> Rendered {
 mod tests {
     use super::*;
     use crate::core::act::{key, Act, Hit, TargetDef};
-    use crate::core::fx::Geometry;
+    use crate::core::extent::Extent;
+    use crate::core::fx::{CanvasSpec, Geometry};
     use crate::core::painter::Painter;
     use crate::core::rig::Pose;
 
@@ -355,8 +356,8 @@ mod tests {
         let w = o.num("w");
         Geometry { size: [w, 6.0], origin: [w / 2.0, 5.0] }
     }
-    static GEO: Effect = Effect { meta: Meta { name: "geo", options: r#"{ "w": 8 }"#, geometry: geo, ..Meta::DEFAULT }, ..Effect::EMPTY };
-    static FIXED: Effect = Effect { meta: Meta { geometry: crate::fixed!(size: [16.0, 9.0], origin: [3.0, 4.0]), ..meta(2.0, false) }, ..Effect::EMPTY };
+    static GEO: Effect = Effect { meta: Meta { name: "geo", options: r#"{ "w": 8 }"#, canvas: CanvasSpec::Fixed(geo), ..Meta::DEFAULT }, ..Effect::EMPTY };
+    static FIXED: Effect = Effect { meta: Meta { canvas: crate::fixed!(size: [16.0, 9.0], origin: [3.0, 4.0]), ..meta(2.0, false) }, ..Effect::EMPTY };
 
     #[test]
     fn canvas_of_a_fixed_geometry_is_constant_and_its_frames_follow_the_duration() {
@@ -375,11 +376,43 @@ mod tests {
         assert_eq!((g.size, g.origin), ([20.0, 6.0], [10.0, 5.0]));
     }
 
+    fn reach_of(o: &Opts) -> Extent {
+        Extent::new(o.num("l"), 3.0, o.num("r"), 5.0)
+    }
+    const REACH_META: Meta = Meta { name: "reaching", options: r#"{ "l": 10, "r": 20 }"#, canvas: crate::reach!(reach_of), ..Meta::DEFAULT };
+    static REACHING: Effect = Effect { meta: REACH_META, ..Effect::EMPTY };
+    static NARROW: Effect = Effect { meta: Meta { canvas: crate::reach!(reach_of, fit: [1.0, 2.0]), ..REACH_META }, ..Effect::EMPTY };
+
+    #[test]
+    fn a_reach_canvas_is_the_reach_times_the_fit_plus_8_px_a_side_rounded_out() {
+        // default fit 1.5: l 10 -> 23, r 20 -> 38, t 3 -> 12.5 -> 13, b 5 -> 15.5 -> 16
+        let g = canvas(&REACHING, &RenderOpts::default(), 30.0);
+        assert_eq!((g.size, g.origin), ([23.0 + 38.0, 13.0 + 16.0], [23.0, 13.0]));
+        // fit [1, 2]: l 18, r 28, t 14, b 18
+        let g = canvas(&NARROW, &RenderOpts::default(), 30.0);
+        assert_eq!((g.size, g.origin), ([46.0, 32.0], [18.0, 14.0]));
+    }
+
+    #[test]
+    fn a_reach_canvas_follows_the_resolved_options() {
+        let mut o = Opts::new();
+        o.set("r", 40.0);
+        let g = canvas(&NARROW, &RenderOpts { options: Some(o), ..RenderOpts::default() }, 30.0);
+        assert_eq!((g.size, g.origin), ([18.0 + 48.0, 32.0], [18.0, 14.0]));
+    }
+
+    #[test]
+    fn the_extent_of_a_canvas_is_what_it_bakes_around_the_origin() {
+        // NARROW (fit [1, 2]): l 18, t 14, r 28, b 18
+        assert_eq!(NARROW.meta.canvas.extent(&Opts::from_json(NARROW.meta.options())), Extent::new(18.0, 14.0, 28.0, 18.0));
+        assert_eq!(FIXED.meta.canvas.extent(&Opts::new()), Extent::new(3.0, 4.0, 13.0, 5.0));
+    }
+
     fn tick(p: &mut Painter<'_>, t: f64, _o: &Opts) {
         p.px((t * 4.0).round(), 0.0, RED);
     }
-    static TICK: Effect = Effect { meta: Meta { fps: 4.0, geometry: crate::fixed!(size: [8.0, 2.0], origin: [0.0, 0.0]), ..meta(1.0, false) }, draw: Some(tick), ..Effect::EMPTY };
-    static TICK_LOOP: Effect = Effect { meta: Meta { fps: 4.0, geometry: crate::fixed!(size: [8.0, 2.0], origin: [0.0, 0.0]), ..meta(1.0, true) }, draw: Some(tick), ..Effect::EMPTY };
+    static TICK: Effect = Effect { meta: Meta { fps: 4.0, canvas: crate::fixed!(size: [8.0, 2.0], origin: [0.0, 0.0]), ..meta(1.0, false) }, draw: Some(tick), ..Effect::EMPTY };
+    static TICK_LOOP: Effect = Effect { meta: Meta { fps: 4.0, canvas: crate::fixed!(size: [8.0, 2.0], origin: [0.0, 0.0]), ..meta(1.0, true) }, draw: Some(tick), ..Effect::EMPTY };
 
     #[test]
     fn render_frames_plays_a_one_shot_and_its_last_frame_at_one_step_per_frame() {
@@ -447,7 +480,7 @@ mod tests {
     fn order_front(p: &mut Painter<'_>, _t: f64, o: &Opts) {
         p.px(o.num("fx"), o.num("fy"), GREEN);
     }
-    const ORDER_META: Meta = Meta { geometry: crate::fixed!(size: [24.0, 24.0], origin: [12.0, 20.0]), actor: 1, ..meta(0.0, false) };
+    const ORDER_META: Meta = Meta { canvas: crate::fixed!(size: [24.0, 24.0], origin: [12.0, 20.0]), actor: 1, ..meta(0.0, false) };
     static ORDER: Effect = Effect { meta: ORDER_META, draw_back: Some(order_back), draw: Some(order_front), ..Effect::EMPTY };
     static ORDER_NO_ACTOR: Effect = Effect { meta: Meta { actor: 0, ..ORDER_META }, draw_back: Some(order_back), draw: Some(order_front), ..Effect::EMPTY };
     static ACTOR_ONLY: Effect = Effect { meta: ORDER_META, ..Effect::EMPTY };
@@ -523,7 +556,7 @@ mod tests {
     fn seeded(p: &mut Painter<'_>, _t: f64, o: &Opts) {
         p.px(o.num_or("seed", 0.0), 0.0, RED);
     }
-    static SEEDED: Effect = Effect { meta: Meta { geometry: crate::fixed!(size: [8.0, 1.0], origin: [0.0, 0.0]), ..meta(0.0, false) }, draw: Some(seeded), ..Effect::EMPTY };
+    static SEEDED: Effect = Effect { meta: Meta { canvas: crate::fixed!(size: [8.0, 1.0], origin: [0.0, 0.0]), ..meta(0.0, false) }, draw: Some(seeded), ..Effect::EMPTY };
 
     #[test]
     fn render_frames_hands_its_seed_to_the_effect() {
@@ -541,7 +574,7 @@ mod tests {
             1.0
         }
     }
-    const ACTOR_IN_META: Meta = Meta { geometry: crate::fixed!(size: [24.0, 24.0], origin: [12.0, 20.0]), actor: 1, fps: 4.0, ..meta(1.0, false) };
+    const ACTOR_IN_META: Meta = Meta { canvas: crate::fixed!(size: [24.0, 24.0], origin: [12.0, 20.0]), actor: 1, fps: 4.0, ..meta(1.0, false) };
     static ACTOR_IN: Effect = Effect { meta: ACTOR_IN_META, actor_alpha: Some(actor_in), ..Effect::EMPTY };
     static ACTOR_IN_LOOP: Effect = Effect { meta: Meta { loop_: true, ..ACTOR_IN_META }, actor_alpha: Some(actor_in), ..Effect::EMPTY };
 
@@ -560,7 +593,7 @@ mod tests {
             0.0
         }
     }
-    static ACTOR_UNTIL: Effect = Effect { meta: Meta { geometry: crate::fixed!(size: [24.0, 24.0], origin: [12.0, 20.0]), actor: 1, fps: 4.0, ..meta(0.9, false) }, actor_alpha: Some(actor_until), ..Effect::EMPTY };
+    static ACTOR_UNTIL: Effect = Effect { meta: Meta { canvas: crate::fixed!(size: [24.0, 24.0], origin: [12.0, 20.0]), actor: 1, fps: 4.0, ..meta(0.9, false) }, actor_alpha: Some(actor_until), ..Effect::EMPTY };
 
     /// A one-shot's last frame can lie past its duration (frames at 0 to 1 s for 0.9 s); the effect is asked for
     /// its alpha at the duration, not past it. (A loop's wrapped time cannot be told from the raw one here: its
@@ -592,7 +625,7 @@ mod tests {
     fn act_mark(p: &mut Painter<'_>, _t: f64, o: &Opts) {
         p.px(o.num_or("seed", 0.0), -30.0 + o.num_or("dy", 0.0), GREEN);
     }
-    const ACT_META: Meta = Meta { geometry: crate::fixed!(size: [16.0, 16.0], origin: [8.0, 8.0]), ..meta(1.0, false) };
+    const ACT_META: Meta = Meta { canvas: crate::fixed!(size: [16.0, 16.0], origin: [8.0, 8.0]), ..meta(1.0, false) };
     const fn acted(meta: Meta, act: fn() -> crate::core::act::Act) -> Effect {
         Effect { meta, draw: Some(act_mark), act: Some(act), ..Effect::EMPTY }
     }

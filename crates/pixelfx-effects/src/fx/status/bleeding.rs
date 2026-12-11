@@ -12,7 +12,7 @@ pub static EFFECT: Effect = Effect {
         name: "Bleeding",
         desc: "Bleeding out: beads swell at three wounds, run, let go and fall to spatter into a glossy pool that ripples; each heartbeat spurts a little and flashes the body red.",
         tags: &["status", "bleed", "blood", "dot", "debuff", "wound", "loop"],
-        geometry: fixed!(size: [60.0, 56.0], origin: [30.0, 46.0]),
+        canvas: fixed!(size: [60.0, 56.0], origin: [30.0, 46.0]),
         duration: D,
         loop_: true,
         fps: 30.0,

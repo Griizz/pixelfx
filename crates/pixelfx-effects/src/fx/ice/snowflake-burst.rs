@@ -3,7 +3,6 @@
 // MIT License, Copyright (c) 2026 Hugo Duprez.
 use super::lib_::{end_by, flake_design, flake_r, snowflake, FlakeDesign, FlakeOpts};
 use pixelfx::core::bounds::{flake, flown, mote, reach, twinkle, Fly};
-use pixelfx::core::fx::Geometry;
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -14,7 +13,7 @@ pub static EFFECT: Effect = Effect {
         name: "Snowflake burst",
         desc: "A cold pop: frost gathers and flashes white in a ring, then crisp six-armed snowflakes spin out, slow, twinkle and drift down to settle and melt.",
         tags: &["ice", "snow", "snowflake", "burst", "magic", "one-shot"],
-        geometry,
+        canvas: reach!(extent),
         duration: D,
         loop_: false,
         fps: 30.0,
@@ -90,7 +89,7 @@ const DYING_SIZE: [f64; 2] = [0.8, 1.6];
 // the pop (lights, flash, flare, ring, haze and the gathering streaks) round the burst's heart, what it throws (motes,
 // flurry, twinkles), the big flakes flown on their drift by size class and the twinkles they shed; the flake size,
 // width, drift and ring reach move them
-fn geometry(o: &Opts) -> Geometry {
+fn extent(o: &Opts) -> Extent {
     let (size, spread, fall, ring) = (o.num("size"), o.num("spread"), o.num("fall"), o.num("ring"));
     let heart = [LIGHTS[1], HAZE, FLASH_R, FLARE_POP + 1.5, RING_R + ring + RING_W + RING_GLOW + 1.0, GATHER_D[1] + STREAK_LINE + 1.0, js::max(flake_r(1.0 + GATHER_GROW), GATHER_GLOW.0 + GATHER_GLOW.1)];
     let mut e = reach(0.0, CY, heart.into_iter().fold(0.0, js::max));
@@ -108,7 +107,7 @@ fn geometry(o: &Opts) -> Geometry {
         let big = js::max(js::max(flake_r(r), FLAKE_GLOW.0 + FLAKE_GLOW.1 * r), FLARE_FLAKE.0 + FLARE_FLAKE.1 * r + 1.5) + 0.5;
         e = e.union(f.grow(big)).union(Extent::new(f.l + dying.l, f.t + dying.t, f.r + dying.r, f.b + dying.b));
     }
-    e.slack().geometry()
+    e
 }
 
 struct Flake {

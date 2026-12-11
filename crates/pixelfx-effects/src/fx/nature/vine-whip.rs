@@ -3,7 +3,7 @@
 // MIT License, Copyright (c) 2026 Hugo Duprez.
 use super::lib_::{draw_leaf, draw_rock, drops_reach, leaf_reach, polar_launches, rock_r, stone_shape, Drops};
 use pixelfx::core::bounds::{box_reach, dust, glow_reach, grit, reach, rect, trig_range, twinkle, Fly};
-use pixelfx::core::fx::{Geometry, Step};
+use pixelfx::core::fx::Step;
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -14,7 +14,7 @@ pub static EFFECT: Effect = Effect {
         name: "Vine whip",
         desc: "A thorny vine bursts from the floor, rears back coiled, then lashes out right in a whip crack that sprays sap and tears off leaves, before sliding back into the ground.",
         tags: &["nature", "vine", "plant", "whip", "melee", "directional", "one-shot"],
-        geometry,
+        canvas: reach!(extent),
         duration: DUR,
         loop_: false,
         fps: 30.0,
@@ -159,7 +159,7 @@ fn torn_reach(dir: [f64; 2]) -> Extent {
 }
 
 // the vine in every pose, its thorns, leaves and glow, the smear and crack burst at its tip, and what it throws
-fn geometry(o: &Opts) -> Geometry {
+fn extent(o: &Opts) -> Extent {
     let (ls, th) = (LS * o.num("length"), o.num("thickness"));
     let crack = crack_t();
     let dt = 1.0 / 240.0;
@@ -229,7 +229,7 @@ fn geometry(o: &Opts) -> Geometry {
         let f = Fly::over([-DIRT_DUST_X, DIRT_DUST_X], [-DIRT_DUST_Y, 0.0], [-DIRT_DUST_VX[1], DIRT_DUST_VX[1]], [-DIRT_DUST_VY[1], -DIRT_DUST_VY[0]], DIRT_DUST_LIFE[1]);
         e = e.union(dust(&f, DIRT_DUST_SIZE[1]));
     }
-    e.slack().geometry()
+    e
 }
 #[derive(Clone, Copy)]
 struct Shape {

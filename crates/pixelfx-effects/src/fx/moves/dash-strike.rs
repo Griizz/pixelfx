@@ -1,5 +1,4 @@
 use pixelfx::core::*;
-use pixelfx::core::fx::Geometry;
 use crate::fx::moves::lib_::cue_reach;
 use crate::fx::impacts::crit_hit as crit;
 use crate::fx::melee::sword_slash as slash;
@@ -14,7 +13,7 @@ pub static EFFECT: Effect = Effect {
         name: "Dash strike",
         desc: "A crouch, then he's across the floor in a blur of after-images and already cutting: a critical hit, a beat, and he hops back to where he started.",
         tags: &["move", "melee", "sword", "dash", "crit", "one-shot"],
-        geometry,
+        canvas: reach!(extent, fit: [1.0, 1.0]),
         duration: 2.3,
         loop_: false,
         fps: 30.0,
@@ -101,7 +100,7 @@ fn cues(o: &Opts) -> Vec<Cue> {
     ]
 }
 
-fn geometry(o: &Opts) -> Geometry {
+fn extent(o: &Opts) -> Extent {
     let c = cues(o);
-    cue_reach(&c[0], [AT; 2], [0.0; 2]).union(cue_reach(&c[1], [TX - 10.0; 2], [0.0; 2])).geometry()
+    cue_reach(&c[0], [AT; 2], [0.0; 2]).union(cue_reach(&c[1], [TX - 10.0; 2], [0.0; 2]))
 }

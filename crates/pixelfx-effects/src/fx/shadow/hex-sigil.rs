@@ -7,7 +7,7 @@ pub static EFFECT: Effect = Effect {
         name: "Hex sigil",
         desc: "A burning pen traces a cursed sigil in the air, its glyphs pop in one by one, then it flares white and crumbles into falling embers.",
         tags: &["shadow", "hex", "sigil", "rune", "curse", "magic", "circle", "one-shot"],
-        geometry: fixed!(size: [168.0, 128.0], origin: [84.0, 112.0]),
+        canvas: fixed!(size: [168.0, 128.0], origin: [84.0, 112.0]),
         duration: 4.2,
         loop_: false,
         fps: 30.0,

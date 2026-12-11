@@ -3,7 +3,6 @@
 // Copyright (c) 2026 Hugo Duprez.
 use super::lib_::{centroid, centroid_reach, end_by, pane_centres, split_poly, sparkle_r, Pane, PaneEv, Panes};
 use pixelfx::core::bounds::{bits, box_reach, dust, ellipse_reach, flake, mote, reach, shard, twinkle, Fly};
-use pixelfx::core::fx::Geometry;
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -14,7 +13,7 @@ pub static EFFECT: Effect = Effect {
         name: "Icicle fall",
         desc: "An icicle drips and trembles, snaps off its frosted root, drops, stabs the floor and bursts into skidding shards, splinters and rolling frost.",
         tags: &["ice", "icicle", "fall", "trap", "shatter", "one-shot"],
-        geometry,
+        canvas: reach!(extent),
         duration: DUR,
         loop_: false,
         fps: 30.0,
@@ -155,7 +154,7 @@ const OVERSHOOT: f64 = 1.2;
 // shed on the way down, the landing's shards, chunks, dust, flurry and glints, the pieces (their centres flown by the
 // engine, plus the most a piece reaches from its centre) with the puffs and splinters they shed, and the twinkles off
 // all the bits; length, width, force and the ring's reach move them
-fn geometry(o: &Opts) -> Geometry {
+fn extent(o: &Opts) -> Extent {
     let (len, wd, force, ring) = (o.num("length"), o.num("width"), o.num("force"), o.num("ring"));
     let hw = wd / 2.0 + ICICLE_PAD + js::round(TREMBLE_JIT.0 + TREMBLE_JIT.1) + 0.5;
     let rime = 1.0 + js::round(RIME_H.0 + RIME_H.1);
@@ -211,8 +210,7 @@ fn geometry(o: &Opts) -> Geometry {
     debris = debris.union(shard(&snap, sp, sq, sb, SNAP_SHARD_S[1])).union(splinters);
     e = e.union(debris);
     let wink = Fly::at(0.0, -1.0, WINK_LIFE[1]).speed([0.0; 2], [-WINK_RISE; 2]);
-    let e = e.union(debris.plus(twinkle(&wink, WINK_SIZE[1])));
-    e.slack().geometry()
+    e.union(debris.plus(twinkle(&wink, WINK_SIZE[1])))
 }
 /// The haze of a vapour puff reaches `1.8 r` (`Particles::draw`): `dust` of a size grown by it.
 const HAZE: f64 = 1.8;

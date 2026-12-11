@@ -3,7 +3,6 @@
 // (https://www.spritefusion.com/pixel-art-vfx/movement), MIT License, Copyright (c) 2026 Hugo Duprez.
 use super::lib_::{shades, squeezed};
 use pixelfx::core::bounds::{cell_box, drift, ellipse_reach, glow_radius, glow_reach, mote, reach, spark, twinkle, Fly, EMBER};
-use pixelfx::core::fx::Geometry;
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -43,7 +42,7 @@ pub static EFFECT: Effect = Effect {
         name: "Blink out",
         desc: "The caster crackles with gathering light, flashes white, squeezes into a line of light that collapses and pops away in sparks.",
         tags: &["arcane", "blink", "teleport", "vanish", "movement", "magic", "one-shot"],
-        geometry,
+        canvas: reach!(extent),
         duration: 1.6,
         loop_: false,
         fps: 30.0,
@@ -96,7 +95,7 @@ pub fn actor_alpha(t: f64, _o: &Opts) -> f64 {
 
 // the actor's box (it fades to a ghost and is lit in place) and the line it squeezes to; the streaks, glows, lights,
 // flare, ring and sparkle; the fragments (embers that start in the box and drift up), sparks and stars thrown
-fn geometry(o: &Opts) -> Geometry {
+fn extent(o: &Opts) -> Extent {
     let a = o.actor().unwrap();
     let (mx, my) = (a.x + a.w / 2.0, a.y + a.h * 0.55);
     let mut e = cell_box(a.x, a.y, a.x + a.w, a.y + a.h).grow(1.0);
@@ -125,7 +124,7 @@ fn geometry(o: &Opts) -> Geometry {
         let f = Fly::at(mx, my, STAR_LIFE[1]).speed([-v, v], [-v * STAR_FLAT - STAR_LIFT, v * STAR_FLAT - STAR_LIFT]);
         e = e.union(twinkle(&f, STAR_SIZE[1])).union(mote(&f, STAR_SIZE[1]));
     }
-    e.slack().geometry()
+    e
 }
 
 struct BlinkOut {

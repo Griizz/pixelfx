@@ -10,7 +10,7 @@ pub static EFFECT: Effect = Effect {
         name: "Fountain",
         desc: "A stone basin; a jet rises from its spout and blooms into glassy arcs that break into beads, fall back and plink into the water with rings.",
         tags: &["water", "fountain", "jet", "basin", "prop", "ambient", "loop"],
-        geometry: fixed!(size: [120.0, 104.0], origin: [60.0, 96.0]),
+        canvas: fixed!(size: [120.0, 104.0], origin: [60.0, 96.0]),
         duration: D,
         loop_: true,
         fps: 30.0,

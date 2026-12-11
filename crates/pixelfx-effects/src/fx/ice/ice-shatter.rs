@@ -3,7 +3,6 @@
 // (https://www.spritefusion.com/pixel-art-vfx/ice), MIT License, Copyright (c) 2026 Hugo Duprez.
 use super::lib_::{centroid, centroid_reach, draw_fractures, end_by, fractures, in_poly, pane_centres, sparkle_r, split_poly, DrawFracOpts, FracOpts, Pane, PaneEv, Panes};
 use pixelfx::core::bounds::{bits, dust, flake, reach, shard, spark, twinkle, Fly};
-use pixelfx::core::fx::Geometry;
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -14,7 +13,7 @@ pub static EFFECT: Effect = Effect {
         name: "Ice shatter",
         desc: "A block of ice takes a hit from the left: it jolts, cracks race over its faces, it flashes white and bursts into chunks that tumble, bounce and skid off in a roll of ice dust.",
         tags: &["ice", "shatter", "break", "destroy", "impact", "directional", "one-shot"],
-        geometry,
+        canvas: reach!(extent),
         duration: D,
         loop_: false,
         fps: 30.0,
@@ -167,7 +166,7 @@ const BODY_GLOWS: [[f64; 3]; 2] = [[2.0, -17.0, 34.0], [2.0, -2.0, 30.0]];
 // glows, the second wave's shards, and what the burst throws: the pieces (centres flown by the engine; a piece reaches
 // at most a face's diameter from its centre) with what they shed where they land and crumble, the shards and chunks,
 // the dust, flurry and glints, and the twinkles off every bit; force and chunk size... only force moves them
-fn geometry(o: &Opts) -> Geometry {
+fn extent(o: &Opts) -> Extent {
     let force = o.num("force");
     let mut e = reach(0.0, -17.0, 0.0);
     for p in OUTLINE {
@@ -219,8 +218,7 @@ fn geometry(o: &Opts) -> Geometry {
     e = e.union(twinkle(&Fly::at(0.0, 0.0, GLINT_LIFE[1]).x(GLINT_X[0], GLINT_X[1]).y(-GLINT_Y[1], -GLINT_Y[0]).speed(GLINT_VX, [-GLINT_VY[1], -GLINT_VY[0]]), GLINT_SIZE[1]));
     e = e.union(debris);
     let wink = Fly::at(0.0, -1.0, WINK.1[1]).speed([0.0; 2], [-WINK.0; 2]);
-    let e = e.union(debris.plus(twinkle(&wink, WINK.2[1])));
-    e.slack().geometry()
+    e.union(debris.plus(twinkle(&wink, WINK.2[1])))
 }
 /// The haze of a vapour puff reaches `1.8 r` (`Particles::draw`): `dust` of a size grown by it.
 const HAZE: f64 = 1.8;

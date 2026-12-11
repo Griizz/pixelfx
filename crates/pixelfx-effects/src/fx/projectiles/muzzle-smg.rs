@@ -2,7 +2,7 @@
 // muzzle-flash (https://www.spritefusion.com/pixel-art-vfx/muzzle-flash), MIT License, Copyright (c) 2026 Hugo Duprez.
 use super::lib_::{casing, casing_reach, cloud, draw_casing, flash, flash_reach, flash_shape, spark, spark_r, visible, CloudOpts, CloudPuff, FlashShapeOpts};
 use pixelfx::core::bounds::{flight, glow_reach, Fly};
-use pixelfx::core::fx::{Geometry, Step};
+use pixelfx::core::fx::Step;
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -11,7 +11,7 @@ pub static EFFECT: Effect = Effect {
         name: "SMG burst",
         desc: "Sustained fire at twelve rounds a second: each shot a different spiky flash with a white core, sparks, smoke wisps piling up and drifting, brass casings bouncing on the floor.",
         tags: &["projectile", "muzzle", "gun", "automatic", "flash", "smoke", "casing", "directional", "loop"],
-        geometry,
+        canvas: reach!(extent),
         duration: D,
         loop_: true,
         fps: 30.0,
@@ -121,7 +121,7 @@ fn wisp_at(my: f64, port: bool, a: f64, vx: f64, vy: f64, drift: f64, sway: f64,
 
 // the haze (the wisps' ends, scanned over their life, held to the old canvas's top), the flash, the sparks, the
 // casing and the lights
-fn geometry(o: &Opts) -> Geometry {
+fn extent(o: &Opts) -> Extent {
     let my = -o.num("height");
     let top = -ORIGIN_Y + 1.0;
     let mut m = [f64::MAX, f64::MAX, f64::MIN, f64::MIN];
@@ -161,7 +161,7 @@ fn geometry(o: &Opts) -> Geometry {
     for (i, [x, r, k]) in GLOWS.into_iter().enumerate() {
         e = e.union(glow_reach(x, if i < 2 { my } else { 0.0 }, r, k * pop * o.num("glow")));
     }
-    e.slack().geometry()
+    e
 }
 
 pub fn draw(p: &mut Painter, t: f64, o: &Opts) {

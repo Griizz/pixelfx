@@ -2,7 +2,6 @@
 //! lightning (https://www.spritefusion.com/pixel-art-vfx/lightning), MIT License, Copyright (c) 2026 Hugo Duprez.
 use super::lib_::{crackle, crackle_margin, flight, flight_reach, spark, stroke, stroke_margin, zigzag, zigzag_reach, StrokeOpts, FLOOR0, SPARK_TRAIL};
 use pixelfx::core::bounds::{glow_reach, reach, Fly};
-use pixelfx::core::fx::Geometry;
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -11,7 +10,7 @@ pub static EFFECT: Effect = Effect {
         name: "Storm cloud",
         desc: "A storm cloud boils overhead, billows lit from inside by flickering discharges, ragged scud under its flat dark base; rain slants down and once a loop a bolt cracks to the floor.",
         tags: &["lightning", "storm", "weather", "cloud", "rain", "ambient", "loop"],
-        geometry,
+        canvas: reach!(extent),
         duration: 3.0,
         loop_: true,
         fps: 30.0,
@@ -112,7 +111,7 @@ const SPARK_V: [f64; 2] = [60.0, 200.0];
 
 // the cloud's grid (the field is drawn nowhere else), the glows of the billows that flash, the scud and rain (the
 // slant moves it sideways), the belly discharge, the bolt with its glows and the floor sparks
-fn geometry(o: &Opts) -> Geometry {
+fn extent(o: &Opts) -> Extent {
     let (boil, slant, glow) = (o.num("boil"), o.num("slant").abs(), o.num("flash_glow"));
     let mut e = Extent::new(-W0, -H0, W0 + GW as f64, 0.0).union(glow_reach(0.0, SKY_GLOW[0], SKY_GLOW[1], SKY_GLOW[2] + SKY_GLOW[3]));
     // billows that flash light the cloud round them
@@ -164,7 +163,7 @@ fn geometry(o: &Opts) -> Geometry {
         let f = Fly::at(-BOLT_X1, -1.0, SPARK_LIFE[1]).x(0.0, 2.0 * BOLT_X1).polar([-PI / 2.0 - SPARK_SPREAD, -PI / 2.0 + SPARK_SPREAD], SPARK_V);
         e = e.union(flight_reach(&f, &FLOOR0).grow(SPARK_TRAIL));
     }
-    e.slack().geometry()
+    e
 }
 
 fn vis() -> f64 {

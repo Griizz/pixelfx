@@ -3,7 +3,6 @@
 // (https://www.spritefusion.com/pixel-art-vfx/fire), MIT License, Copyright (c) 2026 Hugo Duprez.
 use super::lib_::{bounce, fire_puff, lnoise, shadow, shift, tongue, tongue_reach, Cells, Grid, Swarm};
 use pixelfx::core::bounds::{flown, reach, rect, sweep};
-use pixelfx::core::fx::Geometry;
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -12,7 +11,7 @@ pub static EFFECT: Effect = Effect {
         name: "Flying skull",
         desc: "A cracked bone skull bobs in the air, jaw chattering, eyes burning, a fire roaring off its crown that sheds flame puffs, embers and smoke and throws warm light.",
         tags: &["critter", "skull", "undead", "fire", "flying", "monster", "loop"],
-        geometry,
+        canvas: reach!(extent),
         duration: D,
         loop_: true,
         fps: 30.0,
@@ -125,7 +124,7 @@ const SPARK_FLOOR: f64 = -0.5;
 
 // the skull with the fire on its crown and the light round it where its sway takes them; the particles it sheds from
 // anywhere on that sway; the floor glows
-fn geometry(o: &Opts) -> Geometry {
+fn extent(o: &Opts) -> Extent {
     let (hover, seed) = (o.num("hover"), o.num("seed"));
     let (px, py) = ([-SWAY[0], SWAY[0]], [-hover - SWAY[1], -hover + SWAY[1]]);
     let (rx, ry) = ([js::round(px[0]), js::round(px[1])], [js::round(py[0]), js::round(py[1])]);
@@ -167,7 +166,7 @@ fn geometry(o: &Opts) -> Geometry {
         let breath = flown([px[0] - BREATH_X, px[1] + BREATH_X], [py[0] + BREATH_DROP, py[1] + BREATH_DROP], [-BREATH_VX, BREATH_VX], BREATH_VY, BREATH_G, BREATH_DRAG, BREATH_LIFE[1]);
         e = e.union(breath.grow(BREATH_SIZE[1] * 2.4 + 2.5));
     }
-    e.slack().geometry()
+    e
 }
 
 struct At {

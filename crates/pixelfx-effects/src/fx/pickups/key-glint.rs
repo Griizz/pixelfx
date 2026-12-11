@@ -2,7 +2,6 @@
 // (https://www.spritefusion.com/pixel-art-vfx/pickup), MIT License, Copyright (c) 2026 Hugo Duprez.
 use super::lib_::{blob_shadow, blob_shadow_reach, fan, glint, glint_reach, Offscreen};
 use pixelfx::core::bounds::{glow_radius, reach, sweep, times, trig_range};
-use pixelfx::core::fx::Geometry;
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -13,7 +12,7 @@ pub static EFFECT: Effect = Effect {
         name: "Key glint",
         desc: "An ornate silver key hovering and rocking; a glint runs from its bow down the shaft to the teeth and bursts off the tip as falling sparks.",
         tags: &["pickup", "key", "unlock", "item", "loop"],
-        geometry,
+        canvas: reach!(extent),
         duration: D,
         loop_: true,
         fps: 30.0,
@@ -106,7 +105,7 @@ fn part(u: f64, v: f64) -> u8 {
 // `MID + BOW_OUT` of its centre (the bow's far side; the tip is `TIP - MID` out, the bit `BOW_OUT` off it), round it
 // goes the outline and cell slop (2), its glows, twinkles and the tip's star, and from the tip the sparks fly (the
 // ones that reach the floor are not drawn, so their heads stay above it); on the floor the shadow
-fn geometry(o: &Opts) -> Geometry {
+fn extent(o: &Opts) -> Extent {
     let (hover, bob, rock) = (o.num("hover"), o.num("bob"), o.num("rock"));
     let (tip, bow) = (TIP - MID, MID);
     let far = js::max(tip, bow);
@@ -129,7 +128,7 @@ fn geometry(o: &Opts) -> Geometry {
     let heads = fan(times(c, [tip, tip]), [ys[0] + tip * s[0], ys[1] + tip * s[1]], [a[0] - SPARK_FAN / 2.0, a[1] + SPARK_FAN / 2.0], v, -SPARK_LIFT, SPARK_G, SPARK_DRAG, STAR_LIFE);
     let heads = heads.intersect(Extent::new(1e9, 1e9, 1e9, -0.5));
     let spark = reach(0.0, 0.0, js::max(SPARK_LINE, glow_radius(SPARK_GLOW[0], SPARK_GLOW[1])));
-    e.union(heads.plus(spark)).union(blob_shadow_reach([0.0, 0.0], SHADOW_RX, 0.0)).slack().geometry()
+    e.union(heads.plus(spark)).union(blob_shadow_reach([0.0, 0.0], SHADOW_RX, 0.0))
 }
 
 fn key(p: &mut Painter, c: &[u32], cx: f64, cy: f64, a: f64, gu: f64) {

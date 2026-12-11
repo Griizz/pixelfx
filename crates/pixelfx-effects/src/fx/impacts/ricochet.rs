@@ -3,7 +3,6 @@
 // Copyright (c) 2026 Hugo Duprez.
 use super::lib_::{spike_len, spikes, star, star_r, stone, Spike, SpikeOpts, Stone, SOOT};
 use pixelfx::core::bounds::{dust, grit, ray_reach, reach, spark, Fly};
-use pixelfx::core::fx::Geometry;
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -12,7 +11,7 @@ pub static EFFECT: Effect = Effect {
         name: "Ricochet",
         desc: "A tracer streaks down onto the floor, glances off with a white-hot star and skips away at an angle, leaving a glowing skid while sparks skitter along the ground.",
         tags: &["impact", "ricochet", "bullet", "tracer", "sparks", "ground", "directional", "one-shot"],
-        geometry,
+        canvas: reach!(extent),
         duration: D,
         loop_: false,
         fps: 30.0,
@@ -77,7 +76,7 @@ const DUST_SIZE: [f64; 2] = [1.2, 2.0];
 
 // the tracer in and out, the star, ring, pop and lights at the hit, the skid and the sparks, grit and dust it
 // throws; none of the options moves any of it
-fn geometry(_: &Opts) -> Geometry {
+fn extent(_: &Opts) -> Extent {
     let tail_in = HIT * SPEED + IN_TAIL;
     let head_in = HIT * SPEED;
     let head_out = OUT_HEAD + OUT_SPAN * SPEED;
@@ -94,7 +93,7 @@ fn geometry(_: &Opts) -> Geometry {
     let high = Fly::at(0.0, -1.0, SPARK_LIFE[1]).x(SPARK_X[0], SPARK_X[1]).polar([OUT + HIGH_SPREAD[0], OUT + HIGH_SPREAD[1]], [SPARK_V[0] * HIGH_V, SPARK_V[1] * HIGH_V]);
     let kick = Fly::at(0.0, -1.0, GRIT_LIFE[1]).x(GRIT_X[0], GRIT_X[1]).polar([-PI / 2.0 + GRIT_FAN[0], -PI / 2.0 + GRIT_FAN[1]], GRIT_V);
     let scuff = Fly::at(0.0, -1.0, DUST_LIFE[1]).x(DUST_X[0], DUST_X[1]).speed(DUST_VX, [-DUST_RISE[1], -DUST_RISE[0]]);
-    e.union(spark(&low, 0.0)).union(spark(&high, 0.0)).union(grit(&kick, 0.0, 2.0)).union(dust(&scuff, DUST_SIZE[1])).slack().geometry()
+    e.union(spark(&low, 0.0)).union(spark(&high, 0.0)).union(grit(&kick, 0.0, 2.0)).union(dust(&scuff, DUST_SIZE[1]))
 }
 
 // a tracer: a white head, a hot body cooling to a dim tail, from (hx, hy) back along angle a for L px

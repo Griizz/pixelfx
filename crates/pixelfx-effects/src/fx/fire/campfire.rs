@@ -6,7 +6,6 @@ use super::lib_::{
     SHED_SL, SHED_SMOKE, SHED_SMOKES, SHED_SMOKE_PULL, SHED_VX, SHED_VY, SPARK_R, SWEEP, TIP, TONGUE_JIT, WOB,
 };
 use pixelfx::core::bounds::{self, box_reach, glow_radius, reach, Fly};
-use pixelfx::core::fx::Geometry;
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -15,7 +14,7 @@ pub static EFFECT: Effect = Effect {
         name: "Campfire",
         desc: "Crossed logs on a bed of coals and a lively fire: tongues that lick and leap, popping sparks, embers drifting up, smoke curling off, a warm pool of light.",
         tags: &["fire", "campfire", "prop", "light", "smoke", "ambient", "loop"],
-        geometry,
+        canvas: reach!(extent),
         duration: 3.0,
         loop_: true,
         fps: 30.0,
@@ -350,7 +349,7 @@ struct Emb {
 }
 
 // the logs, the coals, the fire and everything it sheds, and the light round it
-fn geometry(o: &Opts) -> Geometry {
+fn extent(o: &Opts) -> Extent {
     let (hc, gl) = (o.num("height"), o.num("glow"));
     let set = TongueSet { hc, base: TONGUE_BASE, dx_jit: TONGUE_DX, h_hi: TONGUE_H[1], w_hi: TONGUE_W[1], lean: LEAN };
     let on = |key: &str| o.num(key) > 0.0;
@@ -405,7 +404,7 @@ fn geometry(o: &Opts) -> Geometry {
     }
     e = e.union(reach(0.0, HEART.0, glow_radius(HEART.1, HEART.2 * gl)));
     e = e.union(floor_light_reach(FLOOR.0, FLOOR.1, FLOOR.2, FLOOR.3, FLOOR.4 * gl));
-    e.slack().geometry()
+    e
 }
 
 pub fn draw(p: &mut Painter, t: f64, o: &Opts) {

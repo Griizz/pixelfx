@@ -11,7 +11,7 @@ pub static EFFECT: Effect = Effect {
         desc: "Pink petals flutter down on a spring breeze, tumbling in little spirals and flashing as they catch the light, with a few whole blossoms spinning among them.",
         tags: &["weather", "cherry blossom", "sakura", "petals", "spring", "wind", "ambient", "loop"],
         screen: true,
-        geometry: fixed!(size: [320.0, 180.0], origin: [160.0, 170.0]),
+        canvas: fixed!(size: [320.0, 180.0], origin: [160.0, 170.0]),
         duration: D,
         loop_: true,
         fps: 30.0,

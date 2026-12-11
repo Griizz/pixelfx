@@ -2,7 +2,6 @@
 // MIT License, Copyright (c) 2026 Hugo Duprez.
 use super::lib_::{bubble, shift, Cells};
 use pixelfx::core::bounds::{glow_radius, reach, rect, sweep};
-use pixelfx::core::fx::Geometry;
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -11,7 +10,7 @@ pub static EFFECT: Effect = Effect {
         name: "Jellyfish",
         desc: "A see-through jellyfish pulses: its bell squeezes to shove it up and relaxes as it sinks, frilled arms and long tentacles trailing, a glow inside, bubbles drifting by.",
         tags: &["critter", "jellyfish", "sea", "underwater", "glow", "swim", "loop"],
-        geometry,
+        canvas: reach!(extent),
         duration: D,
         loop_: true,
         fps: 30.0,
@@ -96,7 +95,7 @@ const BUB_TOP: f64 = -30.0;
 
 // the bell and its glows, the tentacles and arms that trail it, the swirl and bubbles under it, the specks and the
 // bubbles drifting past
-fn geometry(o: &Opts) -> Geometry {
+fn extent(o: &Opts) -> Extent {
     let (dim, gl) = ([o.num("width"), o.num("height")], o.num("shine"));
     // widest flared out, tallest squeezed
     let w = dim[0] * (1.0 - NARROW * FLARE);
@@ -123,7 +122,7 @@ fn geometry(o: &Opts) -> Geometry {
     e = e.union(rect([-sq, sq], [SQ_TOP, 2.0 + 6.0]).grow(SQ_RAD[1] * 2.4 + 2.5));
     e = e.union(rect([-SPECK_X - SPECK_SWAY, SPECK_X + SPECK_SWAY], [SPECK_Y[0], SPECK_Y[1] + SPECK_RISE[1] * D]).grow(1.0));
     let bx = BUB_X + 0.6 + BUB_RAD * 0.8;
-    e.union(rect([-bx, bx], [BUB_TOP, BUB_Y[1]]).grow(BUB_RAD * 2.4 + 2.5)).slack().geometry()
+    e.union(rect([-bx, bx], [BUB_TOP, BUB_Y[1]]).grow(BUB_RAD * 2.4 + 2.5))
 }
 
 // the bell's squeeze (1 squeezed, below 0 flared out past rest) and its height through one beat

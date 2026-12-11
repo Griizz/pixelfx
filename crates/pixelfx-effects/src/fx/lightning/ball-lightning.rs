@@ -3,7 +3,6 @@
 //! MIT License, Copyright (c) 2026 Hugo Duprez.
 use super::lib_::{crackle, crackle_margin, flight, flight_reach, spark, stroke, stroke_margin, zigzag, zigzag_fan, zigzag_reach, StrokeOpts, FLOOR0, SPARK_TRAIL};
 use pixelfx::core::bounds::{glow_reach, reach, Fly};
-use pixelfx::core::fx::Geometry;
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -12,7 +11,7 @@ pub static EFFECT: Effect = Effect {
         name: "Ball lightning",
         desc: "A crackling ball of plasma drifts on a wandering loop, spitting arcs off its skin and leaving a wake of fading motes, and zaps the floor when it dips low.",
         tags: &["lightning", "electric", "plasma", "orb", "wisp", "ambient", "loop"],
-        geometry,
+        canvas: reach!(extent),
         duration: 4.0,
         loop_: true,
         fps: 30.0,
@@ -81,7 +80,7 @@ const SPARK_SPREAD: f64 = 1.3;
 const SPARK_V: [f64; 2] = [50.0, 170.0];
 
 // the ball's path with everything it carries, the zap and the sparks
-fn geometry(o: &Opts) -> Geometry {
+fn extent(o: &Opts) -> Extent {
     let (roam, size, glow, arc_len) = (o.num("roam"), o.num("size"), o.num("glow"), o.num("arc_len"));
     let r0 = size + WOBBLE[0] + WOBBLE[1];
     // what hangs off the ball, from its centre: the ball, its rays and glows, and the skin arcs
@@ -123,7 +122,7 @@ fn geometry(o: &Opts) -> Geometry {
         let from = Fly::at(0.0, -1.0, SPARK_LIFE[1]).x(gx[0], gx[1]);
         e = e.union(flight_reach(&from.polar([-PI / 2.0 - SPARK_SPREAD, -PI / 2.0 + SPARK_SPREAD], SPARK_V), &FLOOR0).grow(SPARK_TRAIL));
     }
-    e.slack().geometry()
+    e
 }
 
 pub fn draw(p: &mut Painter, t: f64, o: &Opts) {

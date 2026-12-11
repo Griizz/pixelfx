@@ -10,7 +10,7 @@ pub static EFFECT: Effect = Effect {
         desc: "Snow driven almost flat by a gale: streaks at three depths race past, gusts throw translucent sheets of snow across the sky and spindrift streams off the drifts.",
         tags: &["weather", "blizzard", "snow", "wind", "storm", "winter", "ambient", "loop"],
         screen: true,
-        geometry: fixed!(size: [320.0, 180.0], origin: [160.0, 170.0]),
+        canvas: fixed!(size: [320.0, 180.0], origin: [160.0, 170.0]),
         duration: D,
         loop_: true,
         fps: 30.0,

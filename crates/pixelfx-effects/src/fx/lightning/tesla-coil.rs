@@ -3,7 +3,6 @@
 //! (https://www.spritefusion.com/pixel-art-vfx/lightning), MIT License, Copyright (c) 2026 Hugo Duprez.
 use super::lib_::{crackle, crackle_margin, flight, flight_reach, puff, puff_margin, scorch, scorch_reach, spark, stroke, stroke_margin, zigzag, zigzag_fan, zigzag_reach, StrokeOpts, FLOOR0, SPARK_TRAIL};
 use pixelfx::core::bounds::{ellipse_reach, glow_reach, reach, Fly};
-use pixelfx::core::fx::Geometry;
 use pixelfx::core::js;
 use pixelfx::core::*;
 use std::sync::LazyLock;
@@ -13,7 +12,7 @@ pub static EFFECT: Effect = Effect {
         name: "Tesla coil",
         desc: "A copper coil under a steel torus throws branching arcs that lash out in volleys and now and then strike the floor in a spray of sparks, lighting the metal and the ground.",
         tags: &["lightning", "electric", "tesla", "machine", "prop", "loop"],
-        geometry,
+        canvas: reach!(extent),
         duration: 2.4,
         loop_: true,
         fps: 30.0,
@@ -111,7 +110,7 @@ const BRUSH_JAG: f64 = 0.4;
 const BRUSH_FORKS: f64 = 0.4;
 
 // the floor, coil and torus, the arcs and strikes with their light and sparks
-fn geometry(o: &Opts) -> Geometry {
+fn extent(o: &Opts) -> Extent {
     let (len_k, reach_k) = (o.num("arc_len"), o.num("strike_reach"));
     let mut e = glow_reach(0.0, FLOOR_GLOW[0], FLOOR_GLOW[1], 0.14 + 0.25).union(ellipse_reach(0.0, 0.5, PAD[0], PAD[1])).union(glow_reach(0.0, TY, TOP_GLOW, 0.18 + 0.3));
     e = e.union(ellipse_reach(0.0, TY, RR + TR, RR * SY + TR)).union(Extent::new(14.0, -(CTOP - 2.0), 14.0, 1.0));
@@ -169,7 +168,7 @@ fn geometry(o: &Opts) -> Geometry {
             e = e.union(flight_reach(&from.polar(a, TIP_V), &FLOOR0).grow(SPARK_TRAIL));
         }
     }
-    e.slack().geometry()
+    e
 }
 
 struct Arc {

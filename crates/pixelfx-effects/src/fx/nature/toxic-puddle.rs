@@ -1,5 +1,5 @@
 use pixelfx::core::bounds::{box_reach, glow_radius, glow_reach, reach, rect};
-use pixelfx::core::fx::{Geometry, Step};
+use pixelfx::core::fx::Step;
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -10,7 +10,7 @@ pub static EFFECT: Effect = Effect {
         name: "Toxic puddle",
         desc: "Black tar lit from inside by chartreuse veins and a glowing rim, an oily sheen drifting on it; glossy bubbles dome, stretch and pop, vapour curls up in fraying ribbons.",
         tags: &["nature", "poison", "toxic", "sludge", "tar", "puddle", "hazard", "ground", "loop"],
-        geometry,
+        canvas: reach!(extent),
         duration: D,
         loop_: true,
         fps: 30.0,
@@ -79,7 +79,7 @@ const VAPOUR_X: f64 = 0.85;
 const VAPOUR_LIFE: [f64; 2] = [2.4, 3.4];
 
 // the pool and its glow, the bubbles' domes, pops and spatter, and the vapour above it all
-fn geometry(o: &Opts) -> Geometry {
+fn extent(o: &Opts) -> Extent {
     let (w, gl, size) = (o.num("width"), o.num("glow"), o.num("bubble_size"));
     // the surface sits between this far up and the floor, to half a cell
     let up = LENS[0] + SWELL[0] + SWELL[1] + 0.5;
@@ -110,7 +110,7 @@ fn geometry(o: &Opts) -> Geometry {
         let vx = VAPOUR_X * w;
         e = e.union(ribbons([-vx, vx], [-up - 1.0, -1.0], RISE[1] * VAPOUR_LIFE[1]));
     }
-    e.slack().geometry()
+    e
 }
 
 // ribbons that start anywhere in `x` and `y` and climb as far as `head`

@@ -2,7 +2,6 @@
 // (https://www.spritefusion.com/pixel-art-vfx/fire), MIT License, Copyright (c) 2026 Hugo Duprez.
 use super::lib_::{between, drift, flame_tongue, floor_light, floor_light_reach, hot_first, looped, neg, smoke_puff, smoke_r, tongue_box, widen, Layers, NoiseFor, Span};
 use pixelfx::core::bounds::{self, box_reach, glow_radius, reach, Fly};
-use pixelfx::core::fx::Geometry;
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -11,7 +10,7 @@ pub static EFFECT: Effect = Effect {
         name: "Candle",
         desc: "A wax candle in a brass dish: a calm flame with a blue root that sways and stretches, a halo of light, motes drifting in it, a bead of wax running down a drip.",
         tags: &["fire", "candle", "prop", "light", "calm", "ambient", "loop"],
-        geometry,
+        canvas: reach!(extent),
         duration: 4.0,
         loop_: true,
         fps: 30.0,
@@ -176,7 +175,7 @@ const DISH: [f64; 4] = [-10.0, -2.0, 10.0, 4.0];
 const WAX: [f64; 4] = [-5.0, TOP, 7.0, 0.0];
 
 // the dish, the candle, the flame at its tallest and widest, the smoke, the motes round the flame, and the light
-fn geometry(o: &Opts) -> Geometry {
+fn extent(o: &Opts) -> Extent {
     let (gl, sway) = (o.num("glow"), o.num("sway") + SWAY_EXTRA);
     let hh = o.num("height") * (1.0 + 0.7 * o.num("stretch"));
     let cy = [WICK - hh * HALO_RISE, WICK];
@@ -197,7 +196,7 @@ fn geometry(o: &Opts) -> Geometry {
         e = e.union(widen(reach(0.0, y, RING.0 + RING.1 + 0.5), lean, 0.0));
     }
     e = e.union(widen(reach(0.0, WICK, glow_radius(CORE.2, CORE.3 * gl)), sway * CORE.0, 0.0));
-    e.slack().geometry()
+    e
 }
 
 pub fn draw(p: &mut Painter, t: f64, o: &Opts) {

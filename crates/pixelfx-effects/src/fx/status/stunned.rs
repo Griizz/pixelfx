@@ -12,7 +12,7 @@ pub static EFFECT: Effect = Effect {
         name: "Stunned",
         desc: "Seeing stars: three spinning stars and two little birds circle the head on a tilted ring, ducking behind it and sweeping round in front, trailing glitter.",
         tags: &["status", "stun", "dizzy", "daze", "stars", "birds", "debuff", "loop"],
-        geometry: fixed!(size: [60.0, 64.0], origin: [30.0, 56.0]),
+        canvas: fixed!(size: [60.0, 64.0], origin: [30.0, 56.0]),
         duration: D,
         loop_: true,
         fps: 30.0,

@@ -2,7 +2,6 @@
 // (https://www.spritefusion.com/pixel-art-vfx/energy), MIT License, Copyright (c) 2026 Hugo Duprez.
 use super::lib_::{cull, fan, Pen, Roll};
 use pixelfx::core::bounds::{self, ellipse_reach, glow_radius, glow_reach, reach, Fly};
-use pixelfx::core::fx::Geometry;
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -14,7 +13,7 @@ pub static EFFECT: Effect = Effect {
         name: "Plasma explosion",
         desc: "A blue-violet energy blast with no smoke: a white flash, a ball of plasma swelling into a thinning shell, shock rings in and out of depth, lightning arcs crackling off it.",
         tags: &["explosion", "plasma", "energy", "electric", "magic", "sci-fi", "one-shot"],
-        geometry,
+        canvas: reach!(extent),
         duration: 1.7,
         loop_: false,
         fps: 30.0,
@@ -94,7 +93,7 @@ fn stray(l: f64, jag: f64, depth: f64) -> f64 {
     s
 }
 
-fn geometry(o: &Opts) -> Geometry {
+fn extent(o: &Opts) -> Extent {
     let pen = Pen::cull(X0, Y0, X1, Y1);
     let (ball, ring) = (o.num("ball"), o.num("ring"));
     let rs = SHELL[0] + SHELL[1] * ball;
@@ -126,7 +125,7 @@ fn geometry(o: &Opts) -> Geometry {
     }
     let sparkle = Fly::over([-rs, rs], [-rs, rs], [-STAR_V[1], STAR_V[1]], [-STAR_V[1], STAR_V[1]], STAR_LIFE[1]);
     e = e.union(pen.clip(bounds::twinkle(&sparkle, STAR_SIZE[1]), 4.0 + 2.0 * js::round(STAR_SIZE[1]) + 0.5));
-    e.slack().geometry()
+    e
 }
 
 struct Plasma {

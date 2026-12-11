@@ -3,7 +3,7 @@ use pixelfx::core::*;
 pub static EFFECT: Effect = Effect {
     meta: Meta {
         name: "Fixture draw",
-        geometry: fixed!(size: [32.0, 24.0], origin: [16.0, 12.0]),
+        canvas: fixed!(size: [32.0, 24.0], origin: [16.0, 12.0]),
         duration: 0.5,
         loop_: false,
         fps: 10.0,

@@ -2,7 +2,6 @@
 // ice and poison (https://www.spritefusion.com/pixel-art-vfx), MIT License, Copyright (c) 2026 Hugo Duprez.
 use super::lib_::{band, between, glow_along, lit, neg, on_swing, smear, sparkle_over, travel, xs, ys, Span, Swing, OUT_BACK_PEAK};
 use pixelfx::core::bounds::{self, drift, Fly};
-use pixelfx::core::fx::Geometry;
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -11,7 +10,7 @@ pub static EFFECT: Effect = Effect {
         name: "Scythe reap",
         desc: "A slow, huge dark crescent reaps round the front with a pale ghostly edge; it hangs, then tears away from the tail into curling wisps and cold vapour.",
         tags: &["melee", "scythe", "reap", "dark", "ghost", "death", "slash", "combat", "one-shot"],
-        geometry,
+        canvas: reach!(extent),
         duration: 2.1,
         loop_: false,
         fps: 30.0,
@@ -141,7 +140,7 @@ fn vapour(f: &Fly, size: f64) -> Extent {
 }
 
 // the blade and its glow, the glints at its point, and the vapour, wisps, puffs and twinkles off its tail and edge
-fn geometry(o: &Opts) -> Geometry {
+fn extent(o: &Opts) -> Extent {
     let on = |key: &str| o.num(key) > 0.0;
     let a = reap(o);
     let w = o.num("width");
@@ -172,7 +171,7 @@ fn geometry(o: &Opts) -> Geometry {
         let f = Fly::over([xs(tail)[0] + TWINKLE_AT[0], xs(tail)[1] + TWINKLE_AT[1]], [ys(tail)[0] + TWINKLE_AT[0], ys(tail)[1] + TWINKLE_AT[1]], [0.0; 2], [-TWINKLE_RISE; 2], TWINKLE_LIFE[1]);
         e = e.union(bounds::twinkle(&f, TWINKLE_SIZE[1]));
     }
-    e.slack().geometry()
+    e
 }
 
 #[derive(Clone, Copy)]

@@ -11,7 +11,7 @@ pub static EFFECT: Effect = Effect {
         name: "Bubbles",
         desc: "Bubbles stream up from a vent of pebbles, wobbling and swelling as they rise, flare as they cross shafts of light from the surface, then dome up and pop there.",
         tags: &["water", "bubbles", "underwater", "vent", "ambient", "loop"],
-        geometry: fixed!(size: [104.0, 112.0], origin: [52.0, 104.0]),
+        canvas: fixed!(size: [104.0, 112.0], origin: [52.0, 104.0]),
         duration: D,
         loop_: true,
         fps: 30.0,

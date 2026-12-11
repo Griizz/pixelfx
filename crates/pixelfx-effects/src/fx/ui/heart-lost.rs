@@ -6,7 +6,7 @@ pub static EFFECT: Effect = Effect {
         name: "Heart lost",
         desc: "A HUD heart is hit: it flashes white and jolts, a crack runs down it, it splits into two halves that tumble away, leaving an empty socket that fades.",
         tags: &["ui", "health", "heart", "hud", "damage", "one-shot"],
-        geometry: fixed!(size: [96.0, 88.0], origin: [48.0, 34.0]),
+        canvas: fixed!(size: [96.0, 88.0], origin: [48.0, 34.0]),
         duration: DUR,
         loop_: false,
         fps: 30.0,

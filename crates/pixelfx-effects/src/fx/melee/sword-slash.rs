@@ -2,7 +2,6 @@
 // (https://www.spritefusion.com/pixel-art-vfx/slash), MIT License, Copyright (c) 2026 Hugo Duprez.
 use super::lib_::{band, between, heading, lit, shave_fly, slash_over, sparkle_reach, xs, ys, Span, Swing, OUT_BACK_PEAK, SHAVE_LIFE, SHAVE_LIFT, SHAVE_SIZE, SHAVE_V, SLASH_END_IN, SLASH_GLOW, SLASH_THIN, SLASH_TRACE};
 use pixelfx::core::bounds::{self};
-use pixelfx::core::fx::Geometry;
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -11,7 +10,7 @@ pub static EFFECT: Effect = Effect {
         name: "Sword slash",
         desc: "A tilted crescent whips round in two frames, cools from white to deep blue as it trails off, glints at the tip and throws sparks.",
         tags: &["melee", "slash", "sword", "combat", "directional", "one-shot"],
-        geometry,
+        canvas: reach!(extent),
         duration: 0.75,
         loop_: false,
         fps: 30.0,
@@ -180,7 +179,7 @@ fn swing(s: &Arc) -> Swing {
 }
 
 // both smears with their glow and dotted trace, the glint, the light on the head, the sparks and the shavings
-fn geometry(o: &Opts) -> Geometry {
+fn extent(o: &Opts) -> Extent {
     let on = |key: &str| o.num(key) > 0.0;
     let (a, echo) = arcs(o);
     let (s, es) = (swing(&a), swing(&echo));
@@ -196,7 +195,7 @@ fn geometry(o: &Opts) -> Geometry {
     if on("shavings") {
         e = e.union(bounds::mote(&shave_fly(&s, s.r, 0.3), SHAVE_SIZE));
     }
-    e.slack().geometry()
+    e
 }
 
 fn draw_slash(p: &mut Painter, s: &Arc, t: f64) {

@@ -3,7 +3,6 @@
 // (https://www.spritefusion.com/pixel-art-vfx/black-hole), MIT License, Copyright (c) 2026 Hugo Duprez.
 
 use pixelfx::core::bounds::reach;
-use pixelfx::core::fx::Geometry;
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -14,7 +13,7 @@ pub static EFFECT: Effect = Effect {
         name: "Blizzard vortex",
         desc: "A swirling snow tornado: wind bands spin up a leaning funnel, flakes and ice crystals orbit in front and behind, snow boils at its foot and cold light fills its throat.",
         tags: &["ice", "snow", "blizzard", "tornado", "vortex", "wind", "loop"],
-        geometry,
+        canvas: reach!(extent),
         duration: D,
         loop_: true,
         fps: 30.0,
@@ -106,7 +105,7 @@ fn sweep(lo: f64, hi: f64, mut f: impl FnMut(f64)) {
 
 // the funnel's shade and glows, the streaks and orbiters riding it (swept up its height, widest ring and highest
 // point of each), the snow at its foot and the puffs off its top; height, width and the viewing angle move them
-fn geometry(o: &Opts) -> Geometry {
+fn extent(o: &Opts) -> Extent {
     let hh = o.num("height");
     let (wd, tilt) = (o.num("width"), o.num("tilt"));
     let sway = SWAY[0] + SWAY[1] + LEAN;
@@ -135,7 +134,7 @@ fn geometry(o: &Opts) -> Geometry {
     let rc = js::min(radius(hh, hh, wd) * (PUFF_SPREAD.0 + PUFF_LIFE[1] * PUFF_SPREAD.1), PUFF_CAP);
     let rad = (PUFF_RAD.0 + PUFF_RAD.1) * PUFF_GLOW + 0.5;
     e = e.union(Extent::new(sway + rc + rad, hh + 2.0 + PUFF_LIFE[1] * PUFF_RISE + rc * tilt + rad, sway + rc + rad, -hh - 2.0 + rc * tilt + rad));
-    e.slack().geometry()
+    e
 }
 
 fn streaks(p: &mut Painter, c: &[u32], t: f64, o: &Opts, front: bool) {

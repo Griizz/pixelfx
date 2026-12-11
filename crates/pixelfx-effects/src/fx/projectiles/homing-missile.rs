@@ -3,7 +3,7 @@
 // MIT License, Copyright (c) 2026 Hugo Duprez.
 use super::lib_::{cloud, corners, puffs_reach, turn_sprite, CloudOpts, Puffs, Smoke, SmokeAdd};
 use pixelfx::core::bounds::{self, ellipse_reach, glow_reach, reach, rect, sweep, trace, trig_range, Fly};
-use pixelfx::core::fx::{Geometry, Step};
+use pixelfx::core::fx::Step;
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -12,7 +12,7 @@ pub static EFFECT: Effect = Effect {
         name: "Homing missile",
         desc: "A missile kicks off, arcs up, rolls over and dives onto its target (the origin), its smoke trail left hanging in the air, and hits in a fiery blast of flame, sparks and rocks.",
         tags: &["projectile", "missile", "rocket", "homing", "smoke", "explosion", "one-shot"],
-        geometry,
+        canvas: reach!(extent),
         duration: DURATION,
         loop_: false,
         fps: 30.0,
@@ -188,7 +188,7 @@ const RING_R: [f64; 2] = [8.0, 30.0];
 const RING_W: [f64; 2] = [2.5, 0.4];
 const RING_TIME: f64 = 0.3;
 
-fn geometry(o: &Opts) -> Geometry {
+fn extent(o: &Opts) -> Extent {
     let n = |k: &str| o.num(k);
     let (px, py) = trace(1.0, at);
     let sprite = js::hypot(js::max(MISSILE_AT[0], MISSILE[0].len() as f64 - MISSILE_AT[0]), js::max(MISSILE_AT[1], MISSILE.len() as f64 - MISSILE_AT[1])) + 1.0;
@@ -268,7 +268,7 @@ fn geometry(o: &Opts) -> Geometry {
     // the ring of flame is clipped at the floor
     let ring = reach(0.0, y, RING_R[0] + RING_R[1] + RING_W[0] + RING_W[1]);
     e = e.union(ring.intersect(Extent::new(f64::MAX, f64::MAX, f64::MAX, -y + 1.0)));
-    e.slack().geometry()
+    e
 }
 
 // the centres of FIRE puffs (`Particles::update_with`: a sway of up to 30 px/s², a rise of 95, drag 5 and 3.2) of up

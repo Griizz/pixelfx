@@ -11,7 +11,7 @@ pub static EFFECT: Effect = Effect {
         desc: "Snow at three depths in a gusty breeze: far specks, drifting flakes, big near crystals that spin and glow; they settle on a sparkling drift and melt away.",
         tags: &["weather", "snow", "winter", "cold", "ambient", "loop"],
         screen: true,
-        geometry: fixed!(size: [320.0, 180.0], origin: [160.0, 170.0]),
+        canvas: fixed!(size: [320.0, 180.0], origin: [160.0, 170.0]),
         duration: D,
         loop_: true,
         fps: 30.0,

@@ -3,7 +3,7 @@
 // MIT License, Copyright (c) 2026 Hugo Duprez.
 use super::lib_::{draw_leaf, draw_rock, floor_crack, leaf_reach, rock_r, stone_shape, FLOOR_DEPTH, FLOOR_STEP};
 use pixelfx::core::bounds::{box_reach, dust, glow_reach, grit, mote, rect, smoke, twinkle, Fly};
-use pixelfx::core::fx::{Geometry, Step};
+use pixelfx::core::fx::Step;
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -14,7 +14,7 @@ pub static EFFECT: Effect = Effect {
         name: "Root snare",
         desc: "The floor cracks and roots burst up round the character, spiralling round its legs; they cinch tight with a snap, hold, then crack and crumble into bark and dust.",
         tags: &["nature", "roots", "plant", "snare", "root", "status", "actor", "one-shot"],
-        geometry,
+        canvas: reach!(extent),
         duration: DUR,
         loop_: false,
         fps: 30.0,
@@ -172,7 +172,7 @@ fn chip_reach(x: f64, y: [f64; 2], vx: f64, up: [f64; 2], life: f64, size: f64) 
 }
 
 // the roots and what clings to them, the cracks and lights, the chips and dust thrown out
-fn geometry(o: &Opts) -> Geometry {
+fn extent(o: &Opts) -> Extent {
     let (reach, length) = (o.num("reach"), o.num("length"));
     let (r0, rad) = (R0[1] * reach, (R0[1] * reach).max(LEG[1]));
     let rise = H[1] * length + rad * SY;
@@ -224,7 +224,7 @@ fn geometry(o: &Opts) -> Geometry {
     }
     let f = Fly::over([-rad, rad], [-rise, -1.0], [-CRUMBLE_GRIT_VX, CRUMBLE_GRIT_VX], [-CRUMBLE_GRIT_VY[1], -CRUMBLE_GRIT_VY[0]], js::min(CRUMBLE_GRIT_LIFE[1], DUR - 0.05 - BREAK));
     e = e.union(grit(&f, 0.0, 2.0));
-    e.slack().geometry()
+    e
 }
 
 struct Root {

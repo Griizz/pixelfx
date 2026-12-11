@@ -2,7 +2,6 @@
 // grit from his explosion (https://www.spritefusion.com/pixel-art-vfx), MIT License, Copyright (c) 2026 Hugo Duprez.
 use super::lib_::{band, between, heading, lit, neg, on_swing, slash, slash_end, slash_reach, sparkle_over, stone, travel, xs, ys, Span, Stone, Swing, Travel, OUT_BACK_PEAK, SLASH_END_IN};
 use pixelfx::core::bounds::{self, Fly};
-use pixelfx::core::fx::Geometry;
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -11,7 +10,7 @@ pub static EFFECT: Effect = Effect {
         name: "Spear sweep",
         desc: "A wide low sweep at shin height: a long flat crescent swings from behind the legs round the front, and the wind of it kicks a wake of dust and grit along the floor.",
         tags: &["melee", "sweep", "spear", "polearm", "low", "aoe", "ground", "dust", "combat", "one-shot"],
-        geometry,
+        canvas: reach!(extent),
         duration: 1.5,
         loop_: false,
         fps: 30.0,
@@ -126,7 +125,7 @@ fn sweep(o: &Opts) -> Swing {
 }
 
 // the crescent, its light, the dust and grit it kicks along its way, the glints off it and what the tip throws and piles up
-fn geometry(o: &Opts) -> Geometry {
+fn extent(o: &Opts) -> Extent {
     let on = |key: &str| o.num(key) > 0.0;
     let a = sweep(o);
     let mut e = slash_reach(&a);
@@ -154,7 +153,7 @@ fn geometry(o: &Opts) -> Geometry {
         let f = Fly::over([-tip.l + WAKE_X[0], tip.r + WAKE_X[1]], neg(WAKE_Y), WAKE_V, neg(WAKE_RISE), WAKE_LIFE[1]);
         e = e.union(bounds::smoke(&f, WAKE_SIZE[1], true));
     }
-    e.slack().geometry()
+    e
 }
 
 #[derive(Clone, Copy)]

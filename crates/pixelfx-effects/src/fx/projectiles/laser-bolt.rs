@@ -3,7 +3,7 @@
 use super::lib_::beat;
 use pixelfx::core::bounds::{box_reach, glow_radius, glow_reach, rect};
 use pixelfx::core::js;
-use pixelfx::core::fx::{Geometry, Step};
+use pixelfx::core::fx::Step;
 use pixelfx::core::*;
 
 pub static EFFECT: Effect = Effect {
@@ -25,7 +25,7 @@ pub static EFFECT: Effect = Effect {
             "glow": 1,
             "seed": 2
         }"##,
-        geometry,
+        canvas: reach!(extent),
         steps: &[("length", Step::Num(1.0)), ("width", Step::Num(0.1)), ("pulse_speed", Step::Num(0.5)), ("glow", Step::Num(0.1))],
         controls: &[
             Control { key: "length", label: "Bolt length", group: "Bolt", help: "How far the bolt's body reaches back from the head.", kind: ControlKind::Num { min: 12.0, max: 100.0, step: 1.0 } },
@@ -75,7 +75,7 @@ fn origin_x(o: &Opts) -> f64 {
 
 // the dashes of the tail (held to the old canvas's left edge, with the glow on a young one), the body (a band
 // round the core, cut to its box), the spirals, the glint and the lights
-fn geometry(o: &Opts) -> Geometry {
+fn extent(o: &Opts) -> Extent {
     let (l, th, gl) = (o.num("length"), o.num("width"), o.num("glow"));
     let left = -origin_x(o) + 2.0;
     let wave = TAIL_WAVE[0] + TAIL_WAVE[1] + TAIL_JITTER;
@@ -88,7 +88,7 @@ fn geometry(o: &Opts) -> Geometry {
     e = e.union(glow_reach(1.0, 0.5, 4.0 + 2.0 * (GLINT_ARM[0] + GLINT_ARM[1]), 0.5));
     e = e.union(glow_reach(1.0, 0.5, LINE_GLOW[0], LINE_GLOW[1] * gl)).union(glow_reach(-l, 0.5, LINE_GLOW[0], LINE_GLOW[1] * gl));
     e = e.union(glow_reach(POOL_GLOW[0], 0.5, POOL_GLOW[1], POOL_GLOW[2] * gl)).union(glow_reach(HEAD_GLOW[0], 0.5, HEAD_GLOW[1], HEAD_GLOW[2] * gl));
-    e.slack().geometry()
+    e
 }
 
 pub fn draw(p: &mut Painter, t: f64, o: &Opts) {

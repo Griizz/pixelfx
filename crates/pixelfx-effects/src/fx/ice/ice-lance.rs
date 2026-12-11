@@ -3,7 +3,6 @@
 // MIT License, Copyright (c) 2026 Hugo Duprez.
 use super::lib_::{blade, blade_reach, BladeOpts};
 use pixelfx::core::bounds::{box_reach, flown, reach};
-use pixelfx::core::fx::Geometry;
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -52,7 +51,7 @@ const BLADES: [[f64; 3]; 3] = [[-1.0, 10.0, 4.0], [1.0, 9.0, 4.0], [-0.2, 6.0, 3
 
 // the wake and its glow, the spear and its glows, puffs, flecks, streaks, rings and the tail's blades; length and wake
 // width move them
-fn geometry(o: &Opts) -> Geometry {
+fn extent(o: &Opts) -> Extent {
     let l = o.num("length");
     let wake = o.num("wake_width");
     let wh = js::min(WAKE_H, wake + 2.0);
@@ -73,7 +72,7 @@ fn geometry(o: &Opts) -> Geometry {
     for [dy, ll, w] in BLADES {
         e = e.union(blade_reach(-l + 3.0, dy * 1.5, -l + 3.0 - ll, dy * (2.0 + ll * 0.5), w));
     }
-    e.slack().geometry()
+    e
 }
 
 pub static EFFECT: Effect = Effect {
@@ -81,7 +80,7 @@ pub static EFFECT: Effect = Effect {
         name: "Ice lance",
         desc: "A faceted ice spear flying right: a light pulse runs through its core, rings of cold air shear off the tip, frost peels off into a wake and crystals shed behind it.",
         tags: &["ice", "lance", "spear", "projectile", "directional", "magic", "loop"],
-        geometry,
+        canvas: reach!(extent),
         duration: D,
         loop_: true,
         fps: 30.0,

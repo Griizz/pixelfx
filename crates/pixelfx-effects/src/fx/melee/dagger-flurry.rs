@@ -2,7 +2,6 @@
 // (https://www.spritefusion.com/pixel-art-vfx/slash), MIT License, Copyright (c) 2026 Hugo Duprez.
 use super::lib_::{band, between, heading, lit, shavings, shavings_reach, slash, slash_end, slash_over, slash_reach, sliver, sparkle_over, xs, ys, Span, Swing, Travel, OUT_BACK_PEAK, SLASH_END_IN};
 use pixelfx::core::bounds::{self, ray_reach, sweep, Fly};
-use pixelfx::core::fx::Geometry;
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -11,7 +10,7 @@ pub static EFFECT: Effect = Effect {
         name: "Dagger flurry",
         desc: "A flurry of small quick crescents at every angle in front of the fighter, each with a flick of sparks, finished by one big cut that glints and bursts.",
         tags: &["melee", "slash", "dagger", "combo", "flurry", "fast", "combat", "directional", "one-shot"],
-        geometry,
+        canvas: reach!(extent),
         duration: 0.95,
         loop_: false,
         fps: 30.0,
@@ -171,7 +170,7 @@ fn big_swing(o: &Opts) -> Swing {
 
 // the six small cuts (each over every radius, flatness, start and sweep it may take), the finisher, their sparks,
 // shavings and light, the glints, the stars and the slivers
-fn geometry(o: &Opts) -> Geometry {
+fn extent(o: &Opts) -> Extent {
     let on = |key: &str| o.num(key) > 0.0;
     let (size, thick) = (o.num("cut_size"), o.num("cut_thick"));
     let (r, w) = ([CUT_R[0] * size, CUT_R[1] * size], [CUT_W[0] * thick, CUT_W[1] * thick]);
@@ -217,7 +216,7 @@ fn geometry(o: &Opts) -> Geometry {
     let a = [SLIVER_A[0] - SLIVER_JIT + aim[0] - SLIVER_ARC[1] / 2.0, SLIVER_A[3] + SLIVER_JIT + aim[1] + SLIVER_ARC[1] / 2.0];
     let long = SLIVER_R[1] + SLIVER_V[1] * SLIVER_FLY;
     e = e.union(sweep(ray_reach(0.0, 0.0, a, long, 1.2), xs(end), ys(end)));
-    e.slack().geometry()
+    e
 }
 
 pub fn create(o: &Opts) -> Box<dyn Sim> {

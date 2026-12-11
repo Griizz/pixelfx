@@ -3,7 +3,6 @@
 // Copyright (c) 2026 Hugo Duprez.
 use super::lib_::glow_ring_reach;
 use pixelfx::core::bounds::{bits, dust, ellipse_reach, glow_radius, glow_reach, mote, reach, shard, spark, twinkle, Fly};
-use pixelfx::core::fx::Geometry;
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -69,7 +68,7 @@ const VAPOUR_SIZE: f64 = 6.0;
 // the face at the top of its overshoot with its glows, the rings, flares, ripples and lights round it, the motes
 // orbiting it and everything the ticks and the shatter throw (shards and chunks fall to the floor; the rest are
 // scanned as free flyers)
-fn geometry(o: &Opts) -> Geometry {
+fn extent(o: &Opts) -> Extent {
     let rc = o.num("size");
     let s = (0..=200).map(|i| ease::out_back_s(i as f64 / 200.0, OVERSHOOT)).fold(1.0, f64::max);
     let mut e = reach(0.0, CY, rc * s + 2.0).union(glow_reach(0.0, CY, rc * FACE_GLOW.0, FACE_GLOW.1 * s)).union(glow_ring_reach(0.0, CY, rc, FACE_HALO.0, FACE_HALO.1 * s));
@@ -108,7 +107,7 @@ fn geometry(o: &Opts) -> Geometry {
         let f = Fly::at(0.0, CY, VAPOUR_LIFE).x(-from, from).y(-from, from).speed([-VAPOUR_VX[1], VAPOUR_VX[1]], [-(VAPOUR_VY[1] + VAPOUR_LIFT[1]), VAPOUR_VY[1] - VAPOUR_LIFT[0]]);
         e = e.union(dust(&f, VAPOUR_SIZE));
     }
-    e.slack().geometry()
+    e
 }
 
 pub static EFFECT: Effect = Effect {
@@ -116,7 +115,7 @@ pub static EFFECT: Effect = Effect {
         name: "Time stop",
         desc: "A clock face springs open, ticks slower and slower, freezes drained of colour, cracks, then shatters into falling shards.",
         tags: &["arcane", "time", "clock", "freeze", "stop", "shatter", "magic", "one-shot"],
-        geometry,
+        canvas: reach!(extent),
         duration: 3.6,
         loop_: false,
         fps: 30.0,

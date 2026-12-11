@@ -2,7 +2,7 @@
 // (https://www.spritefusion.com/pixel-art-vfx/explosion), MIT License, Copyright (c) 2026 Hugo Duprez.
 use super::lib_::{beat, cloud, pixel_shape, spark, spark_r, wake, wake_reach, CloudOpts, CloudPuff, PixelShape};
 use pixelfx::core::bounds::{box_reach, glow_radius, glow_reach, rect, sweep};
-use pixelfx::core::fx::{Geometry, Step};
+use pixelfx::core::fx::Step;
 use pixelfx::core::js;
 use pixelfx::core::*;
 use std::sync::LazyLock;
@@ -12,7 +12,7 @@ pub static EFFECT: Effect = Effect {
         name: "Rocket",
         desc: "A steel rocket roars along: a flickering jet with shock diamonds and a white-hot nozzle, a thick billowing smoke trail lit by the flame, sparks shed behind.",
         tags: &["projectile", "rocket", "missile", "smoke", "fire", "directional", "loop"],
-        geometry,
+        canvas: reach!(extent),
         duration: D,
         loop_: true,
         fps: 30.0,
@@ -229,7 +229,7 @@ fn bob(tt: f64) -> f64 {
 
 // the rocket and its jet (the shade box, at its longest), the smoke, embers and sparks (held to the old canvas's
 // left edge) and tongues, the lights (at the jet's longest flicker, the rocket bobbing a row either way)
-fn geometry(o: &Opts) -> Geometry {
+fn extent(o: &Opts) -> Extent {
     let (j0, v) = (o.num("flame"), o.num("speed"));
     let left = -ORIGIN_X + 2.0;
     let fl = JET[0] + JET[1];
@@ -272,7 +272,7 @@ fn geometry(o: &Opts) -> Geometry {
     for x in [NOZZLE - 3.0, NOZZLE - j0 * fl * LINE_GLOW[2]] {
         e = e.union(sweep(glow_reach(x, 0.5, LINE_GLOW[0], k), [0.0, 0.0], [-BOB, BOB]));
     }
-    e.slack().geometry()
+    e
 }
 
 pub fn draw(p: &mut Painter, t: f64, o: &Opts) {

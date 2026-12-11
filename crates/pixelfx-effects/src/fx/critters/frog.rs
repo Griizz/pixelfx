@@ -1,6 +1,5 @@
 use super::lib_::{shadow, shift, spring, toss, Cells, Grid, Swarm};
 use pixelfx::core::bounds::{ellipse_reach, rect, sweep};
-use pixelfx::core::fx::Geometry;
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -9,7 +8,7 @@ pub static EFFECT: Effect = Effect {
         name: "Frog",
         desc: "A frog puffs its throat, blinks, crouches and leaps to snap a buzzing fly out of the air, then lands with a squash and a puff of dust, gulps and settles.",
         tags: &["critter", "frog", "animal", "hop", "ground", "loop"],
-        geometry,
+        canvas: reach!(extent),
         duration: D,
         loop_: true,
         fps: 30.0,
@@ -78,7 +77,7 @@ const GRIT_FLOOR: f64 = -0.5;
 const GRIT_LIFE: f64 = 0.7;
 
 // the frog over its leap, the fly and the tongue that snaps it, the dust and grit it kicks up, the shadow
-fn geometry(o: &Opts) -> Geometry {
+fn extent(o: &Opts) -> Extent {
     let (hk, buzz) = (o.num("hop"), o.num("buzz"));
     let up = hop(hk);
     let cells = CELLS.extent();
@@ -98,7 +97,7 @@ fn geometry(o: &Opts) -> Geometry {
         let grit = pixelfx::core::fly_box(0.0, -1.0, [-GRIT_VX, GRIT_VX], [-GRIT_VY[1], -GRIT_VY[0]], GRIT_G, 0.0, GRIT_LIFE);
         e = e.union(Extent { b: grit.b.min(GRIT_FLOOR), l: grit.l + GRIT_X, r: grit.r + GRIT_X, ..grit }.grow(1.0));
     }
-    e.slack().geometry()
+    e
 }
 
 struct Pose {

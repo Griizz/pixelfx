@@ -36,10 +36,10 @@ pub struct Bx {
 }
 
 /// `box(meta)`: the screen of a weather effect. Weather effects are screen effects (`meta.screen`), whose
-/// geometry is the same for every option, so the empty options give it.
+/// canvas is the same for every option, so the empty options give it.
 pub fn box_(meta: &Meta) -> Bx {
     debug_assert!(meta.screen, "{} is not a screen effect", meta.name);
-    let Geometry { size: [w, h], origin: [ox, oy] } = (meta.geometry)(&Opts::new());
+    let Geometry { size: [w, h], origin: [ox, oy] } = meta.canvas.geometry(&Opts::new());
     Bx { x0: -ox, y0: -oy, x1: w - ox, y1: h - oy, w, h }
 }
 

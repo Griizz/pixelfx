@@ -4,7 +4,7 @@ use pixelfx::core::*;
 pub static EFFECT: Effect = Effect {
     meta: Meta {
         name: "Fixture sim",
-        geometry: fixed!(size: [40.0, 8.0], origin: [0.0, 4.0]),
+        canvas: fixed!(size: [40.0, 8.0], origin: [0.0, 4.0]),
         duration: 0.5,
         loop_: false,
         fps: 10.0,

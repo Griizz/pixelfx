@@ -2,7 +2,6 @@
 // (https://www.spritefusion.com/pixel-art-vfx), MIT License, Copyright (c) 2026 Hugo Duprez.
 use super::lib_::{between, lit, sparkle_reach, Span};
 use pixelfx::core::bounds::{self, rect, Fly};
-use pixelfx::core::fx::Geometry;
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -11,7 +10,7 @@ pub static EFFECT: Effect = Effect {
         name: "Thrust",
         desc: "A piercing stab: a bundle of streaks shoots out from the hand to a point, a long four-point star flares at the tip with a pierce ring, sparks and speed lines.",
         tags: &["melee", "thrust", "stab", "spear", "rapier", "pierce", "combat", "directional", "one-shot"],
-        geometry,
+        canvas: reach!(extent),
         duration: 0.75,
         loop_: false,
         fps: 30.0,
@@ -172,7 +171,7 @@ fn tip(o: &Opts) -> (f64, f64) {
 
 // the bundle from the hand to the point, its glow, the speed lines beside it, the long star and ring at the tip, and
 // the sparks, flecks and twinkles thrown off it
-fn geometry(o: &Opts) -> Geometry {
+fn extent(o: &Opts) -> Extent {
     let on = |key: &str| o.num(key) > 0.0;
     let (tx, ty) = tip(o);
     let spread = o.num("spread");
@@ -207,7 +206,7 @@ fn geometry(o: &Opts) -> Geometry {
         let f = Fly::over([tx + TWINKLE_X[0], tx + TWINKLE_X[1]], [ty + TWINKLE_Y[0], ty + TWINKLE_Y[1]], [0.0; 2], [-TWINKLE_RISE; 2], TWINKLE_LIFE[1]);
         e = e.union(bounds::twinkle(&f, TWINKLE_SIZE[1]));
     }
-    e.slack().geometry()
+    e
 }
 
 #[derive(Clone, Copy)]

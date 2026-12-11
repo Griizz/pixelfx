@@ -2,7 +2,6 @@
 // (https://www.spritefusion.com/pixel-art-vfx/explosion), MIT License, Copyright (c) 2026 Hugo Duprez.
 use super::lib_::{between, drift, fire_puff, flame_tongue, hot_first, looped, pnoise, puff_r, smoke_puff, smoke_r, solid, spark, tongue_box, NoiseFor, Span, LAYERS, SPARK_R};
 use pixelfx::core::bounds::{self, box_reach, glow_radius, reach, Fly};
-use pixelfx::core::fx::Geometry;
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -11,7 +10,7 @@ pub static EFFECT: Effect = Effect {
         name: "Flamethrower",
         desc: "A pressurised jet shooting right: a blue pilot at the nozzle, a tight stream with surges racing down it, a sputter, burning drops falling off, a tip that curls up into smoke.",
         tags: &["fire", "flamethrower", "stream", "weapon", "directional", "loop"],
-        geometry,
+        canvas: reach!(extent),
         duration: 1.6,
         loop_: true,
         fps: 30.0,
@@ -115,7 +114,7 @@ const LIGHT_TIP: (f64, f64, f64) = (-10.0, 52.0, 0.34);
 const FLOW_MAX: f64 = 1.0 + SURGE;
 
 // the nozzle, the stream along its sagging, wavering line, the curl at its tip, drops, sparks and the light along it
-fn geometry(o: &Opts) -> Geometry {
+fn extent(o: &Opts) -> Extent {
     let (l, v, gl) = (o.num("reach"), o.num("speed"), o.num("glow"));
     let on = |key: &str| o.num(key) > 0.0;
     let line = |u: f64| [-WAVER * js::pow(u, 1.5), SAG * u * u + WAVER * js::pow(u, 1.5)];
@@ -168,7 +167,7 @@ fn geometry(o: &Opts) -> Geometry {
     let tip = line(1.0);
     let r = lit(LIGHT_TIP.1, LIGHT_TIP.2);
     e = e.union(reach(l, tip[0] + LIGHT_TIP.0, r)).union(reach(l, tip[1] + LIGHT_TIP.0, r));
-    e.slack().geometry()
+    e
 }
 
 

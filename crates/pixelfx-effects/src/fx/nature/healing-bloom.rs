@@ -3,7 +3,7 @@
 // MIT License, Copyright (c) 2026 Hugo Duprez.
 use super::lib_::{draw_leaf, leaf_reach};
 use pixelfx::core::bounds::{drift, dust, ellipse_reach, ember, glow_reach, grit, mote, reach, rect, twinkle, Fly};
-use pixelfx::core::fx::{Geometry, Step};
+use pixelfx::core::fx::Step;
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -14,7 +14,7 @@ pub static EFFECT: Effect = Effect {
         name: "Healing bloom",
         desc: "A sprout pushes up and unfurls, a bud swells and opens round a glowing golden heart in a flare of healing light; its petals lift away one by one as motes.",
         tags: &["nature", "heal", "flower", "plant", "buff", "ground", "one-shot"],
-        geometry,
+        canvas: reach!(extent),
         duration: DUR,
         loop_: false,
         fps: 30.0,
@@ -140,7 +140,7 @@ const FLY_SWAY: f64 = 12.0;
 const FLY_STAR: [f64; 3] = [-8.0, 0.35, 1.8];
 
 // the tip of the stem, where the flower sits, and everything that is lit, thrown or lifted off it or the floor
-fn geometry(o: &Opts) -> Geometry {
+fn extent(o: &Opts) -> Extent {
     let h = o.num("height");
     let (light, crosses, motes, burst) = (o.num("glow"), o.num("crosses") > 0.0, o.num("motes") > 0.0, o.num("burst") > 0.0);
     let xb = BEND + SWAY;
@@ -203,7 +203,7 @@ fn geometry(o: &Opts) -> Geometry {
     let path = drift(&f, [0.0; 2], [-FLY_LIFT; 2], FLY_DRAG[0], FLY_DRAG[1]).plus(Extent::new(sway, 0.0, sway, 0.0));
     let star = twinkle(&Fly::at(0.0, 0.0, FLY_STAR[1]).speed([0.0; 2], [FLY_STAR[0]; 2]), FLY_STAR[2]);
     e = e.union(tip.plus(path.plus(star.union(reach(0.0, 0.0, leaf_reach(FLY_LEAF[0]))))));
-    e.slack().geometry()
+    e
 }
 
 // a bevelled cross of light

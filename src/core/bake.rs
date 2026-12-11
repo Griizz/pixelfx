@@ -17,7 +17,7 @@ pub struct Bake {
 
 impl Bake {
     /// Uses `opts.fps`, `seed`, `margin`, `options`; the rest of `RenderOpts` is ignored (no backdrop, no actor). The
-    /// canvas is the look's (`render::canvas`: `meta.geometry` of its options).
+    /// canvas is the look's (`render::canvas`: `meta.canvas` of its options).
     pub fn new(effect: &'static Effect, opts: &RenderOpts) -> Bake {
         let meta = &effect.meta;
         let m = opts.margin.unwrap_or(0);
@@ -120,7 +120,7 @@ impl ExactSizeIterator for Bake {}
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::core::fx::{create_frame, painter_for, Geometry, Meta, Opts};
+    use crate::core::fx::{create_frame, painter_for, CanvasSpec, Geometry, Meta, Opts};
     use crate::core::painter::Painter;
     use crate::core::testkit::{art, drawn};
 
@@ -133,7 +133,7 @@ mod tests {
         }
     }
     static STRAY: Effect = Effect {
-        meta: Meta { name: "stray", geometry: crate::fixed!(size: [4.0, 4.0], origin: [0.0, 0.0]), duration: 0.2, options: r#"{ "stray": 0 }"#, ..Meta::DEFAULT },
+        meta: Meta { name: "stray", canvas: crate::fixed!(size: [4.0, 4.0], origin: [0.0, 0.0]), duration: 0.2, options: r#"{ "stray": 0 }"#, ..Meta::DEFAULT },
         draw: Some(stray),
         ..Effect::EMPTY
     };
@@ -164,7 +164,7 @@ mod tests {
         p.px(10.0 + (t * 30.0) % 4.0, 12.0, 0xff00_ff00);
     }
     static DRIFT: Effect = Effect {
-        meta: Meta { name: "drift", geometry: crate::fixed!(size: [24.0, 24.0], origin: [0.0, 0.0]), duration: 2.0, ..Meta::DEFAULT },
+        meta: Meta { name: "drift", canvas: crate::fixed!(size: [24.0, 24.0], origin: [0.0, 0.0]), duration: 2.0, ..Meta::DEFAULT },
         draw: Some(drift),
         ..Effect::EMPTY
     };
@@ -226,14 +226,14 @@ mod tests {
     }
 
     const fn timed(duration: f64, loop_: bool) -> Meta {
-        Meta { name: "timed", geometry: crate::fixed!(size: [4.0, 4.0], origin: [0.0, 0.0]), duration, loop_, ..Meta::DEFAULT }
+        Meta { name: "timed", canvas: crate::fixed!(size: [4.0, 4.0], origin: [0.0, 0.0]), duration, loop_, ..Meta::DEFAULT }
     }
     static ONE_SHOT: Effect = Effect { meta: timed(1.0, false), ..Effect::EMPTY };
 
     fn seeded(p: &mut Painter<'_>, _t: f64, o: &Opts) {
         p.px(o.num("seed"), 0.0, RED);
     }
-    static SEEDED: Effect = Effect { meta: Meta { name: "seeded", geometry: crate::fixed!(size: [8.0, 1.0], origin: [0.0, 0.0]), ..Meta::DEFAULT }, draw: Some(seeded), ..Effect::EMPTY };
+    static SEEDED: Effect = Effect { meta: Meta { name: "seeded", canvas: crate::fixed!(size: [8.0, 1.0], origin: [0.0, 0.0]), ..Meta::DEFAULT }, draw: Some(seeded), ..Effect::EMPTY };
 
     #[test]
     fn bake_hands_its_seed_to_the_effect() {
@@ -262,9 +262,9 @@ mod tests {
     fn tick(p: &mut Painter<'_>, t: f64, _o: &Opts) {
         p.px((t * 4.0).round(), 0.0, RED);
     }
-    static TICK: Effect = Effect { meta: Meta { name: "tick", geometry: crate::fixed!(size: [8.0, 1.0], origin: [0.0, 0.0]), ..Meta::DEFAULT }, draw: Some(tick), ..Effect::EMPTY };
+    static TICK: Effect = Effect { meta: Meta { name: "tick", canvas: crate::fixed!(size: [8.0, 1.0], origin: [0.0, 0.0]), ..Meta::DEFAULT }, draw: Some(tick), ..Effect::EMPTY };
     static TICK_LOOP: Effect = Effect {
-        meta: Meta { name: "tick-loop", geometry: crate::fixed!(size: [8.0, 1.0], origin: [0.0, 0.0]), loop_: true, ..Meta::DEFAULT },
+        meta: Meta { name: "tick-loop", canvas: crate::fixed!(size: [8.0, 1.0], origin: [0.0, 0.0]), loop_: true, ..Meta::DEFAULT },
         draw: Some(tick),
         ..Effect::EMPTY
     };
@@ -297,7 +297,7 @@ mod tests {
         p.px((t * 10.0).round(), -1.0, GREEN);
     }
     static GEO: Effect = Effect {
-        meta: Meta { name: "geo", options: r#"{ "w": 8 }"#, duration: 0.3, geometry: geo, ..Meta::DEFAULT },
+        meta: Meta { name: "geo", options: r#"{ "w": 8 }"#, duration: 0.3, canvas: CanvasSpec::Fixed(geo), ..Meta::DEFAULT },
         draw: Some(geo_draw),
         ..Effect::EMPTY
     };
@@ -380,7 +380,7 @@ mod tests {
     static ALL_FOUR: Effect = Effect {
         meta: Meta {
             name: "all-four",
-            geometry: crate::fixed!(size: [40.0, 40.0], origin: [10.0, 20.0]),
+            canvas: crate::fixed!(size: [40.0, 40.0], origin: [10.0, 20.0]),
             duration: 0.0,
             ..Meta::DEFAULT
         },
@@ -421,7 +421,7 @@ mod tests {
             p.light(3.0, 0.0, 0x0030_2010, 1.0);
         }
         static BASE_LIGHT: Effect = Effect {
-            meta: Meta { name: "base-light", geometry: crate::fixed!(size: [40.0, 40.0], origin: [10.0, 20.0]), duration: 0.0, ..Meta::DEFAULT },
+            meta: Meta { name: "base-light", canvas: crate::fixed!(size: [40.0, 40.0], origin: [10.0, 20.0]), duration: 0.0, ..Meta::DEFAULT },
             draw: Some(base_and_light),
             ..Effect::EMPTY
         };
@@ -467,7 +467,7 @@ mod tests {
         p.light(10.0, 10.0, LIGHT, 1.0);
     }
     static STACK: Effect = Effect {
-        meta: Meta { name: "stack", geometry: crate::fixed!(size: [20.0, 20.0], origin: [0.0, 0.0]), duration: 1.0, ..Meta::DEFAULT },
+        meta: Meta { name: "stack", canvas: crate::fixed!(size: [20.0, 20.0], origin: [0.0, 0.0]), duration: 1.0, ..Meta::DEFAULT },
         draw: Some(stack),
         ..Effect::EMPTY
     };

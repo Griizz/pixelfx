@@ -6,7 +6,7 @@ pub static EFFECT: Effect = Effect {
         name: "Achievement",
         desc: "A toast slides in on speed lines and settles; a gold medal pops onto it in a burst of sparkles, a shine sweeps the whole toast, then it slides away.",
         tags: &["ui", "achievement", "toast", "medal", "reward", "text", "one-shot"],
-        geometry: fixed!(size: [220.0, 72.0], origin: [110.0, 36.0]),
+        canvas: fixed!(size: [220.0, 72.0], origin: [110.0, 36.0]),
         duration: DUR,
         loop_: false,
         fps: 30.0,

@@ -2,7 +2,6 @@
 // (https://www.spritefusion.com/pixel-art-vfx/bubbles), MIT License, Copyright (c) 2026 Hugo Duprez.
 use super::lib_::{blob_shadow, blob_shadow_reach, glint, glint_reach, pool, Offscreen};
 use pixelfx::core::bounds::{box_reach, glow_radius, reach, sweep};
-use pixelfx::core::fx::Geometry;
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -13,7 +12,7 @@ pub static EFFECT: Effect = Effect {
         name: "Potion",
         desc: "A round glass flask of glowing brew rocks in the air: the brew sloshes behind the rock, bubbles rise and pop, light glows through the glass, wisps curl off the cork.",
         tags: &["pickup", "potion", "flask", "brew", "magic", "loop"],
-        geometry,
+        canvas: reach!(extent),
         duration: D,
         loop_: true,
         fps: 30.0,
@@ -79,7 +78,7 @@ fn surface(x: f64, ph: f64, slosh: f64) -> f64 {
 // the flask bobs by `BOB` about `hover` and rocks by up to `rock`: its cork top (`CORK_TOP` up, `NECK + 0.2` across)
 // swings out, round it goes the outline and cell slop (2); its glows, the glint, the wisps (swaying out to
 // `WISP_X0 + WISP_SWAY` and rising `WISP_SPEED` for their life) and, on the floor, the shadow and light pool
-fn geometry(o: &Opts) -> Geometry {
+fn extent(o: &Opts) -> Extent {
     let (hover, rock) = (o.num("hover"), o.num("rock"));
     let cork = NECK + 0.2;
     let side = js::max(RB, -CORK_TOP * js::sin(rock) + cork) + 2.0;
@@ -93,7 +92,7 @@ fn geometry(o: &Opts) -> Geometry {
         e = e.union(sweep(reach(0.0, 0.0, glow_radius(WISP_GLOW[0], WISP_GLOW[1])), [-x, x], [-up, -(-CORK_TOP + WISP_UP)]));
     }
     let e = sweep(e, [0.0, 0.0], [-(hover + BOB), -(hover - BOB)]);
-    e.union(blob_shadow_reach([0.0, 0.0], SHADOW_RX, 0.0)).union(box_reach(-POOL[0], POOL[2] - POOL[1], POOL[0], POOL[2] + POOL[1])).slack().geometry()
+    e.union(blob_shadow_reach([0.0, 0.0], SHADOW_RX, 0.0)).union(box_reach(-POOL[0], POOL[2] - POOL[1], POOL[0], POOL[2] + POOL[1]))
 }
 
 #[allow(clippy::too_many_arguments)]

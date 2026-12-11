@@ -1,6 +1,5 @@
 use super::lib_::{shadow, shift, Cells, Grid};
 use pixelfx::core::bounds::{glow_radius, reach, rect, sweep};
-use pixelfx::core::fx::Geometry;
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -9,7 +8,7 @@ pub static EFFECT: Effect = Effect {
         name: "Eyeball",
         desc: "A bloodshot eyeball floats in its fleshy lids: its glowing iris snaps from one look to the next, it blinks, and its nerve sways behind it as it bobs.",
         tags: &["critter", "eyeball", "eye", "monster", "spooky", "float", "loop"],
-        geometry,
+        canvas: reach!(extent),
         duration: D,
         loop_: true,
         fps: 30.0,
@@ -64,7 +63,7 @@ const BACK_SPAN: f64 = 26.0;
 
 // the eye, its halo (which holds the iris glow and the circling motes) and the nerve along the bob; the glows on the
 // floor under it
-fn geometry(o: &Opts) -> Geometry {
+fn extent(o: &Opts) -> Extent {
     let (hover, bob) = (o.num("hover"), o.num("bob"));
     let y = [-hover - bob, -hover + bob];
     let x = [-SWAY_X, SWAY_X];
@@ -72,7 +71,7 @@ fn geometry(o: &Opts) -> Geometry {
     let sw = NERVE_SWAY + SWAY_X + 1.0;
     let nerve = rect([-sw, sw], [y[0] + R - NERVE_DROP, y[1] + R - NERVE_DROP + NERVE_LEN]).grow(NERVE_R + 2.0).intersect(NERVE_CELLS.extent());
     let back = rect([-BACK_SPAN - SWAY_X, BACK_SPAN + SWAY_X], [-1.0, -1.0]).grow(BACK_GLOW + 0.5);
-    eye.union(nerve).union(back).slack().geometry()
+    eye.union(nerve).union(back)
 }
 // where it looks: snaps between targets with a little overshoot, holds, snaps on
 const LOOKS: [[f64; 3]; 6] = [[0.0, 0.0, 0.0], [0.55, 4.2, -1.2], [1.15, -4.4, 0.8], [1.95, 1.2, 3.4], [2.5, -2.0, -3.4], [3.0, 0.0, 0.0]];

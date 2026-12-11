@@ -1,5 +1,4 @@
 use pixelfx::core::bounds::{ray_reach, reach};
-use pixelfx::core::fx::Geometry;
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -8,7 +7,7 @@ pub static EFFECT: Effect = Effect {
         name: "Hit flash",
         desc: "The character takes damage: a white frame, then their own colors flushed red and blinking white, cooling off, while comic hit lines jab in at them.",
         tags: &["impact", "hit", "damage", "hurt", "flash", "blink", "actor", "comic", "one-shot"],
-        geometry,
+        canvas: reach!(extent),
         duration: 0.5,
         loop_: false,
         fps: 30.0,
@@ -73,14 +72,14 @@ const LINE_SQUASH: f64 = 1.15;
 
 // the character's mask and its outline, the burst, glows and lights, and the hit lines round the chest; the blow's
 // side and the character move them
-fn geometry(o: &Opts) -> Geometry {
+fn extent(o: &Opts) -> Extent {
     let a = o.actor().unwrap();
     let [cx, cy] = a.chest;
     let (hx, hy) = (cx + o.num("side") * BLOW.0, cy + BLOW.1);
     let mut e = Extent::new(1.0 - a.x, 1.0 - a.y, a.x + a.w + 1.0, a.y + a.h + 1.0);
     e = e.union(reach(hx, hy, js::max(LIGHTS[0], js::max(BURST_GLOW, BURST[1] * BURST_BIG)))).union(reach(cx, cy, js::max(LIGHTS[1], CHEST_GLOW)));
     let line = (LINE_D[1] + LINE_LEN[1]) * LINE_SQUASH;
-    e.union(ray_reach(cx, cy, [LINE_ARC.0, LINE_ARC.0 + LINE_ARC.1], line, LINE_W / 2.0 * 1.5 * LINE_SQUASH + 1.0)).slack().geometry()
+    e.union(ray_reach(cx, cy, [LINE_ARC.0, LINE_ARC.0 + LINE_ARC.1], line, LINE_W / 2.0 * 1.5 * LINE_SQUASH + 1.0))
 }
 
 struct Line {

@@ -7,7 +7,7 @@ pub static EFFECT: Effect = Effect {
         desc: "An anime impact: two frames of white with black burst lines rushing at the hit, two frames inverted, then the lines pull out past the edges and vanish.",
         tags: &["impact", "hit", "anime", "manga", "flash", "speed-lines", "screen", "one-shot"],
         screen: true,
-        geometry: fixed!(size: [W, H], origin: [OX, OY]),
+        canvas: fixed!(size: [W, H], origin: [OX, OY]),
         duration: 0.3,
         loop_: false,
         fps: 30.0,

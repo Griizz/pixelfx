@@ -11,7 +11,7 @@ pub static EFFECT: Effect = Effect {
         name: "Geyser",
         desc: "A pool heaves and burbles faster and faster, then blasts a white column of water skyward with a churning foam head; it rains back down in drops and steam, slumps and sputters out.",
         tags: &["water", "geyser", "eruption", "steam", "column", "nature", "one-shot"],
-        geometry: fixed!(size: [184.0, 168.0], origin: [92.0, 146.0]),
+        canvas: fixed!(size: [184.0, 168.0], origin: [92.0, 146.0]),
         duration: 5.0,
         loop_: false,
         fps: 30.0,

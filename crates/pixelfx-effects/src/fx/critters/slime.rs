@@ -3,7 +3,6 @@
 // MIT License, Copyright (c) 2026 Hugo Duprez.
 use super::lib_::{curve, lnoise, shift, spring, toss, Cells, Grid};
 use pixelfx::core::bounds::{flown, glow_radius, reach, rect};
-use pixelfx::core::fx::Geometry;
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -12,7 +11,7 @@ pub static EFFECT: Effect = Effect {
         name: "Slime",
         desc: "A glossy slime hops in place: it squashes to wind up, stretches into the jump, rounds out in the air, splats down flinging droplets that creep back, then wobbles and blinks.",
         tags: &["critter", "slime", "monster", "hop", "goo", "loop"],
-        geometry,
+        canvas: reach!(extent),
         duration: D,
         loop_: true,
         fps: 30.0,
@@ -74,7 +73,7 @@ const FLASH: [f64; 2] = [40.0, 0.42];
 
 // the body in its grid, the pop on its top, the light round it, the puddle and what it sheds: droplets, spores, drips,
 // bubbles and the string of goo
-fn geometry(o: &Opts) -> Geometry {
+fn extent(o: &Opts) -> Extent {
     let (hop, dim, gl) = (o.num("hop"), [o.num("width"), o.num("height")], o.num("shine"));
     // the most it is ever stretched or flattened: tallest and widest
     let s = STRETCH.max(SPLAT + WOBBLE);
@@ -119,7 +118,7 @@ fn geometry(o: &Opts) -> Geometry {
         let home = xr.max(dim[0] / 2.0);
         e = e.union(rect([-home, home], [-2.0, 1.0]).grow(5.5));
     }
-    e.slack().geometry()
+    e
 }
 struct Pose {
     s: f64,

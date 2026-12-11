@@ -11,7 +11,7 @@ pub static EFFECT: Effect = Effect {
         name: "Water jet",
         desc: "A pressurised stream blasts right: a tight glassy rod with surges running down it that swells, roughens, bends under its weight and breaks into chunks, spray and mist.",
         tags: &["water", "jet", "stream", "hose", "spray", "directional", "loop"],
-        geometry: fixed!(size: [188.0, 80.0], origin: [14.0, 32.0]),
+        canvas: fixed!(size: [188.0, 80.0], origin: [14.0, 32.0]),
         duration: D,
         loop_: true,
         fps: 30.0,

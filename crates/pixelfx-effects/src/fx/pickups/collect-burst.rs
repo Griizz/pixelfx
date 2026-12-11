@@ -2,7 +2,6 @@
 // open-source pickup (https://www.spritefusion.com/pixel-art-vfx/pickup), MIT License, Copyright (c) 2026 Hugo Duprez.
 use super::lib_::{glint, glint_reach};
 use pixelfx::core::bounds::{glow_radius, reach, sweep};
-use pixelfx::core::fx::Geometry;
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -11,7 +10,7 @@ pub static EFFECT: Effect = Effect {
         name: "Collect burst",
         desc: "The moment of pickup: a white flash and a cross of light, a thin ring snapping out ahead of a softer one, twinkles thrown wide on curving paths that brake, hang and wink out.",
         tags: &["pickup", "collect", "burst", "sparkle", "reward", "one-shot"],
-        geometry,
+        canvas: reach!(extent),
         duration: 1.35,
         loop_: false,
         fps: 30.0,
@@ -150,7 +149,7 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
 // round the burst at (0, `CY`) go the lights, the flash, its glow and cross, the rings, the twinkles (the farthest
 // point a heading reaches is where drag has brought it by then, plus what the floor's push down adds, with the glint
 // it has left at that time; none go below the floor) and the motes
-fn geometry(o: &Opts) -> Geometry {
+fn extent(o: &Opts) -> Extent {
     let (speed, hang, flash, ring) = (o.num("speed"), o.num("hang"), o.num("flash"), o.num("ring"));
     let at = |r: f64| reach(0.0, CY, r);
     let mut e = at(glow_radius(LIGHT_BIG[0], LIGHT_BIG[1])).union(at(glow_radius(LIGHT_SMALL[0], LIGHT_SMALL[1])));
@@ -174,7 +173,7 @@ fn geometry(o: &Opts) -> Geometry {
         let mote = reach(0.5, 0.5, glow_radius(MOTE_GLOW[0], MOTE_GLOW[1])).union(Extent::ZERO.grow(1.0));
         e = e.union(sweep(mote, [-x, x], [CY + MOTE_Y[0] - MOTE_RISE[1] * MOTE_LIFE[1], CY + MOTE_Y[1]]));
     }
-    e.slack().geometry()
+    e
 }
 
 impl Sim for CollectBurst {

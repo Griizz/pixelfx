@@ -2,7 +2,6 @@
 // (https://www.spritefusion.com/pixel-art-vfx), MIT License, Copyright (c) 2026 Hugo Duprez.
 use super::lib_::{band, between, lit, on_swing, slash, slash_end, slash_reach, star, xs, ys, Span, Spike, Swing, SLASH_END_IN};
 use pixelfx::core::bounds::{self, rect, Fly};
-use pixelfx::core::fx::Geometry;
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -11,7 +10,7 @@ pub static EFFECT: Effect = Effect {
         name: "Uppercut",
         desc: "A crescent rises from the floor past the face, and at the top a comic impact star bursts: bold outline, hot core, burst lines, twinkles and sparks.",
         tags: &["melee", "uppercut", "punch", "rising", "launcher", "comic", "combat", "directional", "one-shot"],
-        geometry,
+        canvas: reach!(extent),
         duration: 0.85,
         loop_: false,
         fps: 30.0,
@@ -159,7 +158,7 @@ fn swing(o: &Opts) -> Swing {
 }
 
 // the crescent, the lines and light beside it, the star with its ring, burst lines and lights, and what flies off it
-fn geometry(o: &Opts) -> Geometry {
+fn extent(o: &Opts) -> Extent {
     let on = |key: &str| o.num(key) > 0.0;
     let a = swing(o);
     let mut e = slash_reach(&a);
@@ -198,7 +197,7 @@ fn geometry(o: &Opts) -> Geometry {
     }
     let kick = Fly::over([KICK_AT + KICK_X[0], KICK_AT + KICK_X[1]], [-1.0, -1.0], KICK_V, [-KICK_RISE[1], -KICK_RISE[0]], KICK_LIFE[1]);
     e = e.union(bounds::dust(&kick, KICK_SIZE[1]));
-    e.slack().geometry()
+    e
 }
 
 pub fn create(o: &Opts) -> Box<dyn Sim> {

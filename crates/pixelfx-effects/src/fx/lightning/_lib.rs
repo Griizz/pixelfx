@@ -421,7 +421,7 @@ pub fn frame_rng(seed: f64, f: f64, salt: f64) -> Rng {
     rng!(seed, salt, f)
 }
 
-// ---- reach: how far the drawing above goes, for each effect's `geometry`
+// ---- reach: how far the drawing above goes, for each effect's `extent`
 
 /// How far a `zigzag` of chord length `l` can lie from its chord at each `u = i / (len - 1)`. Each level adds a
 /// displacement of at most `l * jag` (shrinking by 0.52 per level, until the bolt has `2 + l / 3` points) to the

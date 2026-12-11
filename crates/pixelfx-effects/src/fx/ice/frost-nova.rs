@@ -1,5 +1,4 @@
 use pixelfx::core::bounds::{box_reach, dust, ellipse_reach, flake, reach, shard, twinkle, Fly};
-use pixelfx::core::fx::Geometry;
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -8,7 +7,7 @@ pub static EFFECT: Effect = Effect {
         name: "Frost nova",
         desc: "Frost spirals into a spinning snowflake, then a wave blooms three rings of ice crystals round the caster; snow drifts, frost creeps, and the ice melts back into the floor.",
         tags: &["ice", "nova", "aoe", "frost", "magic", "one-shot"],
-        geometry,
+        canvas: reach!(extent),
         duration: 3.4,
         loop_: false,
         fps: 30.0,
@@ -156,7 +155,7 @@ const HAZE: f64 = 1.8;
 // floor, and what flies: the charge's streaks and vapour, the burst's shards and flurry, the wave's vapour and flakes,
 // each crystal's shards, puff and glints, the drifting snow and the melt's vapour; reach, flake size and crystal
 // height move them
-fn geometry(o: &Opts) -> Geometry {
+fn extent(o: &Opts) -> Extent {
     let (rch, fs, hk) = (o.num("reach"), o.num("flake_size"), o.num("crystal_height"));
     let l = (2.0 + fs) * BEAT_MAX;
     let mut e = reach(0.0, CORE_Y, js::max(10.0 + 3.0 * l, js::max(FLARE + 1.5, BURST_GLOW)));
@@ -204,7 +203,7 @@ fn geometry(o: &Opts) -> Geometry {
     e = e.union(flake(&drift));
     let melt = Fly::at(0.0, 0.0, MELT_LIFE[1]).x(-rch * MELT_X, rch * MELT_X).y(-MELT_Y, 0.0).speed([-MELT_VX, MELT_VX], [-MELT_VY[1], -MELT_VY[0]]);
     e = e.union(dust(&melt, MELT_SIZE[1] * HAZE));
-    e.union(debris).slack().geometry()
+    e.union(debris)
 }
 
 #[allow(clippy::too_many_arguments)]

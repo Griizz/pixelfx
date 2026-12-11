@@ -3,7 +3,6 @@
 //! MIT License, Copyright (c) 2026 Hugo Duprez.
 use super::lib_::{bowed, bowed_reach, crackle, crackle_margin, scorch, scorch_reach, stroke, stroke_margin, trace, zigzag, zigzag_dev, zigzag_fan, zigzag_reach, Bolt, StrokeOpts};
 use pixelfx::core::bounds::{glow_reach, reach, smoke, spark, twinkle, Fly};
-use pixelfx::core::fx::Geometry;
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -12,7 +11,7 @@ pub static EFFECT: Effect = Effect {
         name: "Chain lightning",
         desc: "A bolt leaps from the caster's hand through three targets in turn; each flashes, sparks and grounds itself to the floor while the arcs between them flicker, then the chain snaps.",
         tags: &["lightning", "electric", "chain", "spell", "combat", "directional", "one-shot"],
-        geometry,
+        canvas: reach!(extent),
         duration: 1.8,
         loop_: false,
         fps: 30.0,
@@ -155,7 +154,7 @@ const POP_SMOKE_LIFE: [f64; 2] = [0.55, 0.7];
 const POP_SMOKE_SIZE: [f64; 2] = [2.5, 3.5];
 
 // the links, the hand and its charge, each target with its sparks, smoke and the light it throws
-fn geometry(o: &Opts) -> Geometry {
+fn extent(o: &Opts) -> Extent {
     let (bend, node) = (o.num("bend"), o.num("node"));
     let mut links = Extent::ZERO;
     for i in 0..3 {
@@ -214,7 +213,7 @@ fn geometry(o: &Opts) -> Geometry {
             e = e.union(spark(&Fly::at(x, y + HOLD_DY, HOLD_LIFE[1]).x(-HOLD_X, HOLD_X).speed([-HOLD_VX, HOLD_VX], HOLD_VY), 0.0));
         }
     }
-    e.slack().geometry()
+    e
 }
 // when link i lands on its target
 fn on(i: f64) -> f64 {

@@ -3,7 +3,6 @@
 //! (https://www.spritefusion.com/pixel-art-vfx/energy), MIT License, Copyright (c) 2026 Hugo Duprez.
 use super::lib_::{crackle, crackle_margin, stroke, stroke_margin, zigzag, zigzag_dev, zigzag_fan, StrokeOpts};
 use pixelfx::core::bounds::{glow_reach, mote, reach, smoke, spark, twinkle, Fly};
-use pixelfx::core::fx::Geometry;
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -12,7 +11,7 @@ pub static EFFECT: Effect = Effect {
         name: "Charge up",
         desc: "Sparks streak and arcs whip in to a crackling core at the caster's hand that swells and pulses faster, then it flashes and bursts: bolts every way, a ring, a spray of sparks.",
         tags: &["lightning", "electric", "charge", "spell", "power-up", "actor", "one-shot"],
-        geometry,
+        canvas: reach!(extent),
         duration: 2.7,
         loop_: false,
         fps: 30.0,
@@ -126,7 +125,7 @@ fn radius(e: Extent) -> f64 {
 }
 
 // the character's mask (it flashes and its edge catches light), the core, intake, release and everything they spit
-fn geometry(o: &Opts) -> Geometry {
+fn extent(o: &Opts) -> Extent {
     let a = o.actor().unwrap();
     let (core, ring, reach_k) = (o.num("core"), o.num("ring"), o.num("bolt_reach"));
     let sky = |e: Extent, bottom: f64| e.intersect(Extent::new(1e9, 1e9, 1e9, bottom));
@@ -163,7 +162,7 @@ fn geometry(o: &Opts) -> Geometry {
     if o.num("smoke") >= 1.0 {
         e = e.union(smoke(&Fly::at(CX, CY, SMOKE_LIFE[1] + SMOKE_DELAY[1]).x(-SMOKE_X, SMOKE_X).y(-SMOKE_Y, SMOKE_Y).speed([-SMOKE_VX, SMOKE_VX], [-SMOKE_VY[1], -SMOKE_VY[0]]), SMOKE_SIZE[1], false));
     }
-    e.slack().geometry()
+    e
 }
 
 // the silhouette's edge pixels (JS caches it per mask)

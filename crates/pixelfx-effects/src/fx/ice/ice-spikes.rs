@@ -3,7 +3,6 @@
 // (https://www.spritefusion.com/pixel-art-vfx/ice), MIT License, Copyright (c) 2026 Hugo Duprez.
 use super::lib_::{blade, blade_reach, centroid_reach, end_by, pane_centres, sparkle_r, split_poly, BladeOpts, Pane, PaneEv, Panes};
 use pixelfx::core::bounds::{bits, dust, flake, flight, reach, shard, twinkle, Fly};
-use pixelfx::core::fx::Geometry;
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -14,7 +13,7 @@ pub static EFFECT: Effect = Effect {
         name: "Ice spikes",
         desc: "A frost line races along the floor and clusters of jagged ice blades burst up behind it in a rising wave, glint, flash white together and shatter into toppling shards.",
         tags: &["ice", "spikes", "ground", "wave", "directional", "magic", "one-shot"],
-        geometry,
+        canvas: reach!(extent),
         duration: D,
         loop_: false,
         fps: 30.0,
@@ -186,7 +185,7 @@ const BANDS: usize = 10;
 // centres flown by the engine, plus a piece's longest reach from its centre) with their splinters, chips, puffs and
 // glints, and the twinkles off every bit; the clusters in slices of the reach, as tall as the envelope lets them be
 // there; reach, height, width and lean move them
-fn geometry(o: &Opts) -> Geometry {
+fn extent(o: &Opts) -> Extent {
     let (rch, height, wk, lk) = (o.num("reach"), o.num("height"), o.num("width"), o.num("lean"));
     let (x0, x1) = (CLUSTER_X, rch - CLUSTER_END);
     let mut e = Extent::ZERO;
@@ -279,8 +278,7 @@ fn geometry(o: &Opts) -> Geometry {
     }
     e = e.union(debris);
     let wink = Fly::at(0.0, -1.0, WINK.1[1]).speed([0.0; 2], [-WINK.0; 2]);
-    let e = e.union(debris.plus(twinkle(&wink, WINK.2[1])));
-    e.slack().geometry()
+    e.union(debris.plus(twinkle(&wink, WINK.2[1])))
 }
 
 struct BladeDef {

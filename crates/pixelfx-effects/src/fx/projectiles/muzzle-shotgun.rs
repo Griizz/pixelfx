@@ -2,7 +2,7 @@
 // muzzle-flash (https://www.spritefusion.com/pixel-art-vfx/muzzle-flash), MIT License, Copyright (c) 2026 Hugo Duprez.
 use super::lib_::{casing, casing_reach, cloud, corners, fan as spray, flash, lobe_reach, puffs_reach, CloudOpts, Lobe, Puffs, Smoke, SmokeAdd};
 use pixelfx::core::bounds::{self, glow_radius, glow_reach, rect, Fly};
-use pixelfx::core::fx::{Geometry, Step};
+use pixelfx::core::fx::Step;
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -11,7 +11,7 @@ pub static EFFECT: Effect = Effect {
         name: "Shotgun blast",
         desc: "A shotgun blast from a muzzle `height` px above the floor (the origin): a wide ragged fan of flame, pellet streaks, a heavy rolling smoke cloud, a red shell kicked out on the pump.",
         tags: &["projectile", "muzzle", "gun", "shotgun", "flash", "smoke", "casing", "directional", "one-shot"],
-        geometry,
+        canvas: reach!(extent),
         duration: DURATION,
         loop_: false,
         fps: 30.0,
@@ -117,7 +117,7 @@ const GLOWS: [[f64; 3]; 3] = [[8.0, 46.0, 0.95], [4.0, 12.0, 0.6], [10.0, 30.0, 
 
 // the fan, the pellets (held to the old canvas's right edge), the sparks and embers, the smoke, the shell and the
 // lights (at the pop's strongest)
-fn geometry(o: &Opts) -> Geometry {
+fn extent(o: &Opts) -> Extent {
     let my = -o.num("height");
     let (spread, gl) = (o.num("fan"), o.num("glow"));
     let right = SIZE_W - ORIGIN_X - 2.0;
@@ -174,7 +174,7 @@ fn geometry(o: &Opts) -> Geometry {
     for (i, [x, r, k]) in GLOWS.into_iter().enumerate() {
         e = e.union(glow_reach(x, if i < 2 { my } else { 0.0 }, r, k * pop * gl));
     }
-    e.slack().geometry()
+    e
 }
 
 // the fan: a fat fireball at the muzzle and a spray of ragged tongues across the cone, each its own length

@@ -1,6 +1,6 @@
 use super::lib_::{draw_leaf, draw_rock, leaf_reach, rock_r, stone_shape};
 use pixelfx::core::bounds::{glow_reach, rect};
-use pixelfx::core::fx::{Geometry, Step};
+use pixelfx::core::fx::Step;
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -11,7 +11,7 @@ pub static EFFECT: Effect = Effect {
         name: "Tornado",
         desc: "A snaking funnel of spinning wind bands under a flared, churning top that flickers with lightning; leaves and debris whirl round it front and back, dust boils at its foot.",
         tags: &["nature", "wind", "tornado", "storm", "hazard", "ground", "loop"],
-        geometry,
+        canvas: reach!(extent),
         duration: DUR,
         loop_: true,
         fps: 30.0,
@@ -131,7 +131,7 @@ fn axis_range(sway: f64, lo: f64, hi: f64) -> [f64; 2] {
 }
 
 // the funnel, bands, crown and debris round it wherever its axis goes, the dust at its foot, its light
-fn geometry(o: &Opts) -> Geometry {
+fn extent(o: &Opts) -> Extent {
     let (fh, fat, sway) = (o.num("height"), o.num("width"), o.num("sway"));
     let (all, foot, top) = (axis_range(sway, 0.0, 1.0), axis_range(sway, 0.0, 0.0), axis_range(sway, 1.0, 1.0));
     let wide = |a: [f64; 2], r: f64| [a[0] - r, a[1] + r];
@@ -199,7 +199,7 @@ fn geometry(o: &Opts) -> Geometry {
         e = e.union(rect([top[0] + BOLT_FROM[0] - dev, top[1] + BOLT_TO[0] + dev], [-fh + BOLT_FROM[1] - dev, -fh + BOLT_TO[1] + dev]).grow(1.0));
         e = e.union(rect(top, [-fh + CROWN_GLOW[0]; 2]).plus(glow_reach(0.0, 0.0, CROWN_GLOW[1], CROWN_GLOW[2] * lightning)));
     }
-    e.slack().geometry()
+    e
 }
 // the funnel at time t: its axis snakes (a wave running up it), its radius flares at the top
 #[derive(Clone, Copy)]

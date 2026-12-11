@@ -2,7 +2,6 @@
 // (https://www.spritefusion.com/pixel-art-vfx/impact), MIT License, Copyright (c) 2026 Hugo Duprez.
 use super::lib_::{broken_ring, ring_r, star, star_r, RingSeg, Spike};
 use pixelfx::core::bounds::{mote, ray_reach, reach, spark, twinkle, Fly};
-use pixelfx::core::fx::Geometry;
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -11,7 +10,7 @@ pub static EFFECT: Effect = Effect {
         name: "Parry",
         desc: "Two blades clash: their edges flash in an X, a white four-point star rings out, a ring breaks into arcs and a fan of gold sparks sprays up and rains down.",
         tags: &["impact", "parry", "block", "clash", "sword", "metal", "sparks", "one-shot"],
-        geometry,
+        canvas: reach!(extent),
         duration: 1.0,
         loop_: false,
         fps: 30.0,
@@ -69,7 +68,7 @@ const GLINT_LIFE: [f64; 2] = [0.22, 0.34];
 const GLINT_SIZE: [f64; 2] = [1.6, 2.6];
 
 // the star, ring, edges and light round the clash, and the sparks, motes and glints it throws
-fn geometry(o: &Opts) -> Geometry {
+fn extent(o: &Opts) -> Extent {
     let (c, sz) = (-o.num("height"), o.num("star"));
     let mut e = reach(0.0, c, POP[0]).union(reach(0.0, c, LIGHTS[0]));
     for &(sc, th, heart) in &STAR_BEATS {
@@ -89,7 +88,7 @@ fn geometry(o: &Opts) -> Geometry {
     let fan = Fly::at(0.0, c, SPARK_LIFE[1]).x(-SPARK_X[1], SPARK_X[1]).polar([-PI / 2.0 - SPARK_FAN[1], -PI / 2.0 + SPARK_FAN[1]], SPARK_V);
     let motes = Fly::at(0.0, c, MOTE_LIFE[1]).polar([0.0, TAU], MOTE_V).push([0.0; 2], [-MOTE_LIFT; 2]);
     let glints = Fly::at(0.0, c, GLINT_LIFE[1]).x(-GLINT_D[1], GLINT_D[1]).y(-GLINT_D[1], GLINT_D[1]).speed([0.0; 2], [-3.0; 2]);
-    e.union(spark(&fan, 0.0)).union(mote(&motes, 0.6)).union(twinkle(&glints, GLINT_SIZE[1])).slack().geometry()
+    e.union(spark(&fan, 0.0)).union(mote(&motes, 0.6)).union(twinkle(&glints, GLINT_SIZE[1]))
 }
 
 struct Parry {

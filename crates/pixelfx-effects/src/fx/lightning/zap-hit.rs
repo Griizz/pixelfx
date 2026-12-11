@@ -2,7 +2,6 @@
 //! open-source lightning (https://www.spritefusion.com/pixel-art-vfx/lightning), MIT License, Copyright (c) 2026 Hugo Duprez.
 use super::lib_::{crackle, crackle_margin, stroke, stroke_margin, zigzag, zigzag_dev, zigzag_reach, Bolt, StrokeOpts};
 use pixelfx::core::bounds::{glow_reach, reach, smoke, Fly};
-use pixelfx::core::fx::Geometry;
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -11,7 +10,7 @@ pub static EFFECT: Effect = Effect {
         name: "Zap hit",
         desc: "A contact zap: an arc snaps in from the left, the hit point overloads into a knot of tiny crackling zigzags, a fern of burn marks glows outward, sparks jink away, ozone puffs.",
         tags: &["lightning", "electric", "hit", "impact", "combat", "directional", "one-shot"],
-        geometry,
+        canvas: reach!(extent),
         duration: 0.9,
         loop_: false,
         fps: 30.0,
@@ -71,7 +70,7 @@ const SMOKE_SIZE: [f64; 2] = [2.5, 3.8];
 
 // the arc in from the left, the knot at the hit point with its glows and lights, the fern (every step is within the
 // branch's length of the hit point), the sparks (their kinks keep their speed, drag slows them) and the smoke
-fn geometry(o: &Opts) -> Geometry {
+fn extent(o: &Opts) -> Extent {
     let (arc_len, knot, burn, speed, glow) = (o.num("arc_len"), o.num("knot"), o.num("burn"), o.num("spark_speed"), o.num("glow"));
     let mut e = Extent::ZERO;
     for y in ARC_Y {
@@ -91,7 +90,7 @@ fn geometry(o: &Opts) -> Geometry {
         let f = Fly::at(0.0, 0.0, SMOKE_LIFE[1] + SMOKE_DELAY[1]).x(SMOKE_X[0], SMOKE_X[1]).y(SMOKE_Y[0], SMOKE_Y[1]).speed(SMOKE_VX, [-SMOKE_VY[1], -SMOKE_VY[0]]);
         e = e.union(smoke(&f, SMOKE_SIZE[1], false));
     }
-    e.slack().geometry()
+    e
 }
 
 struct Branch {

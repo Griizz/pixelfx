@@ -1,7 +1,7 @@
 // The gathering motes, star particles and burst flare follow Sprite Fusion's open-source energy bolt
 // (https://www.spritefusion.com/pixel-art-vfx/energy), MIT License, Copyright (c) 2026 Hugo Duprez.
 use pixelfx::core::bounds::{self, glow_reach, reach, sweep, trace, Fly};
-use pixelfx::core::fx::{Geometry, Step};
+use pixelfx::core::fx::Step;
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -10,7 +10,7 @@ pub static EFFECT: Effect = Effect {
         name: "Magic missile",
         desc: "Motes gather into an arcane orb at a hand `height` px above the floor (the origin); it weaves to its target trailing a twisting ribbon and bursts into a star of light.",
         tags: &["projectile", "magic", "arcane", "missile", "spell", "directional", "one-shot"],
-        geometry,
+        canvas: reach!(extent),
         duration: 1.9,
         loop_: false,
         fps: 30.0,
@@ -108,7 +108,7 @@ fn thrown(hi: f64, edge: f64) -> ([f64; 2], [f64; 2]) {
     (vx, vy)
 }
 
-fn geometry(o: &Opts) -> Geometry {
+fn extent(o: &Opts) -> Extent {
     let n = |k: &str| o.num(k);
     let (h, x1, orb, ribbon) = (n("height"), n("reach"), n("orb"), n("ribbon"));
     let (px, py) = trace(1.0, |u| path(h, x1, n("weave"), n("turns"), u));
@@ -150,7 +150,7 @@ fn geometry(o: &Opts) -> Geometry {
     e = e.union(reach(x1, y, BURST_RING[0] + BURST_RING[1] + BURST_RING[2] / 2.0 + 1.0));
     e = e.union(reach(x1, y, BURST_DISC + 1.0));
     e = e.union(glow_reach(x1, y, 4.0 + 2.0 * SPARKLE[0], SPARKLE[1]));
-    e.slack().geometry()
+    e
 }
 
 #[derive(Clone, Copy)]

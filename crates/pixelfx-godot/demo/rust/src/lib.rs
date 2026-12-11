@@ -253,7 +253,7 @@ fn probe(p: &mut Painter<'_>, t: f64, o: &Opts) {
 static PROBE: Effect = Effect {
     meta: Meta {
         name: "demo/placement-probe",
-        geometry: pixelfx::fixed!(size: [24.0, 16.0], origin: [6.0, 10.0]),
+        canvas: pixelfx::fixed!(size: [24.0, 16.0], origin: [6.0, 10.0]),
         duration: 2.0,
         loop_: true,
         options: r#"{ "hue": 0 }"#,

@@ -2,7 +2,6 @@
 // open-source explosion (https://www.spritefusion.com/pixel-art-vfx/explosion), MIT License, Copyright (c) 2026 Hugo Duprez.
 use super::lib_::{cull, draw_ps, fade_edges, fan, fire_group, fire_ramp, heat_ramp, outline, pool, scorch, scorch_reach, slices, smoke_over, Pen, Roll, SPARK_R};
 use pixelfx::core::bounds::{self, box_reach, ellipse_reach, glow_radius, glow_reach, reach, sweep, Fly};
-use pixelfx::core::fx::Geometry;
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -10,7 +9,7 @@ const D: f64 = 4.2;
 const SIZE: [f64; 2] = [300.0, 200.0];
 const ORIGIN: [f64; 2] = [160.0, 170.0];
 
-// what reaches, as drawn and rolled: the lob (a fixed throw, followed in `geometry`), the grenade and its fuse, what
+// what reaches, as drawn and rolled: the lob (a fixed throw, followed in `extent`), the grenade and its fuse, what
 // the fuse and the clink shed, the blast (shrapnel, sparks, fire, smoke, embers, shards, grit, dust), the flash,
 // flare, ring, band, pool and scorch, and the lights
 const LOB: Gren = Gren { x: -140.0, y: -70.0, vx: 168.0, vy: -150.0, a: 0.0, va: -9.0, rest: false };
@@ -101,7 +100,7 @@ pub static EFFECT: Effect = Effect {
         name: "Grenade",
         desc: "A grenade is lobbed in, bounces, rolls to a stop with its fuse fizzing, shudders, then blows: a white flash, shrapnel streaks, sparks, a small fireball and a scorch.",
         tags: &["explosion", "grenade", "shrapnel", "fire", "smoke", "ground", "one-shot"],
-        geometry,
+        canvas: reach!(extent),
         duration: D,
         loop_: false,
         fps: 30.0,
@@ -238,7 +237,7 @@ fn roll(g: &mut Gren, dt: f64) -> bool {
     clink
 }
 
-fn geometry(o: &Opts) -> Geometry {
+fn extent(o: &Opts) -> Extent {
     let pen = Pen::fade(X0, Y0, X1, Y1);
     let on = |k: &str| o.num(k) > 0.0;
     let soft = |f: &Fly, size: f64, big: bool| pen.clip_soft(bounds::smoke(f, size, big), size, smoke_over(size, big));
@@ -321,7 +320,7 @@ fn geometry(o: &Opts) -> Geometry {
         let f = Fly::over([bx[0] - DUST_X[1], bx[1] + DUST_X[1]], [-DUST_Y[1], -DUST_Y[0]], [-DUST_VX[1], DUST_VX[1]], [-DUST_VY[1], -DUST_VY[0]], DUST_LIFE[1]);
         e = e.union(soft(&f, DUST_SIZE[1], true));
     }
-    e.slack().geometry()
+    e
 }
 
 impl Grenade {

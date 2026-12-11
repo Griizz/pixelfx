@@ -3,7 +3,6 @@
 //! (https://www.spritefusion.com/pixel-art-vfx/lightning), MIT License, Copyright (c) 2026 Hugo Duprez.
 use super::lib_::{crackle, crackle_margin, flight, flight_reach, spark, zigzag, zigzag_fan, zigzag_reach, FLOOR0, SPARK_TRAIL};
 use pixelfx::core::bounds::{glow_reach, Fly};
-use pixelfx::core::fx::Geometry;
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -12,7 +11,7 @@ pub static EFFECT: Effect = Effect {
         name: "Electrified",
         desc: "Current runs through a character: arcs crawl over and leap across the body, sparks spit off, the body flares to an electric silhouette on each jolt, and the feet ground out.",
         tags: &["lightning", "electric", "status", "shock", "stun", "actor", "loop"],
-        geometry,
+        canvas: reach!(extent),
         duration: 2.0,
         loop_: true,
         fps: 30.0,
@@ -96,7 +95,7 @@ const IDLE_V: [f64; 2] = [50.0, 110.0];
 const IDLE_LIFT: f64 = 20.0;
 
 // the character with its aura, the arcs that leap off its edge, the grounding arc and the sparks it spits
-fn geometry(o: &Opts) -> Geometry {
+fn extent(o: &Opts) -> Extent {
     let a = o.actor().unwrap();
     let (reach, speed, aura) = (o.num("reach"), o.num("speed"), o.num("aura"));
     let body = Extent::new(1.0 - a.x, 1.0 - a.y, a.x + a.w + 1.0, a.y + a.h + 1.0);
@@ -121,7 +120,7 @@ fn geometry(o: &Opts) -> Geometry {
         let f = from(IDLE_LIFE[1]).polar([-PI, PI], [0.0, IDLE_V[1] * speed]).push([0.0; 2], [-IDLE_LIFT; 2]);
         e = e.union(flight_reach(&f, &FLOOR0).grow(SPARK_TRAIL));
     }
-    e.slack().geometry()
+    e
 }
 
 // the silhouette's edge pixels, in local space (JS caches it per mask)

@@ -2,7 +2,6 @@
 // (https://www.spritefusion.com/pixel-art-vfx/fire), MIT License, Copyright (c) 2026 Hugo Duprez.
 use super::lib_::{between, drift, fire_puff, flame_tongue, flight, floor_light, floor_light_reach, hot_first, looped, pnoise, puff_r, smoke_puff, smoke_r, tongue_box, NoiseFor, Span, BACK_LAYERS, LAYERS};
 use pixelfx::core::bounds::{ellipse_reach, glow_radius, reach};
-use pixelfx::core::fx::Geometry;
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -11,7 +10,7 @@ pub static EFFECT: Effect = Effect {
         name: "Fire tornado",
         desc: "A spinning funnel of fire: spiral bands turning round it, licks flung off its sides, a ring of flame whirling at its foot, embers orbiting it in and out of view.",
         tags: &["fire", "tornado", "vortex", "spell", "aoe", "loop"],
-        geometry,
+        canvas: reach!(extent),
         duration: 2.0,
         loop_: true,
         fps: 30.0,
@@ -90,7 +89,7 @@ const FLING_RISE: f64 = 0.6;
 const FLING_PULL: (f64, f64, f64) = (-60.0, 3.0, 3.0);
 
 // the column and everything round it: the spine and the widest radius, in its width and height
-fn geometry(o: &Opts) -> Geometry {
+fn extent(o: &Opts) -> Extent {
     let (ht, w) = (o.num("height"), o.num("width"));
     let on = |key: &str| o.num(key) > 0.0;
     let (spine, wide) = (CX.0 + CX.2, rad(1.0, w));
@@ -121,7 +120,7 @@ fn geometry(o: &Opts) -> Geometry {
         let b = flight([-x, x], [-FLING_V[1] * ht, -FLING_V[0] * ht], [-FLING_SP[1], FLING_SP[1]], [-FLING_SP[1] * FLING_RISE, -FLING_SP[0] * FLING_RISE], FLING_LIFE[1], FLING_PULL);
         e = e.union(b.grow(puff_r(FLING_SIZE[1], 0.1)));
     }
-    e.slack().geometry()
+    e
 }
 
 // the funnel: narrow at the foot, flaring at the top, its spine snaking as it turns

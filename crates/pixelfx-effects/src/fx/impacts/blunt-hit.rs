@@ -2,7 +2,6 @@
 // (https://www.spritefusion.com/pixel-art-vfx/explosion), MIT License, Copyright (c) 2026 Hugo Duprez.
 use super::lib_::{bits_update, chunk, rock, rock_shape, stone, RockExtra, Stone};
 use pixelfx::core::bounds::{puff, reach, Fly, PUFF_SWELL};
-use pixelfx::core::fx::Geometry;
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -11,7 +10,7 @@ pub static EFFECT: Effect = Effect {
         name: "Blunt hit",
         desc: "A heavy, soft thud: a white-hot lumpy blob cools to cream in a warm pool of light, inked wedges jab out and snap back, a squashed ring of dust puffs swells and drifts, clods drop.",
         tags: &["impact", "hit", "blunt", "punch", "club", "thump", "dust", "comic", "one-shot"],
-        geometry,
+        canvas: reach!(extent),
         duration: 0.9,
         loop_: false,
         fps: 30.0,
@@ -80,7 +79,7 @@ const KICK_DRAG: f64 = 4.0;
 
 // the blob, the wedges, the lights and pop, the dust ring and billows, the clods and the dust they kick up; the height
 // of the blow moves them
-fn geometry(o: &Opts) -> Geometry {
+fn extent(o: &Opts) -> Extent {
     let c = -o.num("height");
     let wedge = WEDGE_R0[1] + WEDGE_PUSH + WEDGE_LEN[1] + 1.0 + WEDGE_W[1] / 2.0 * 1.45 + 0.5;
     let mut e = Extent::point(0.0, c).grow(BLOB.0 * BLOB.1).union(Extent::point(0.0, c).grow(wedge));
@@ -96,8 +95,6 @@ fn geometry(o: &Opts) -> Geometry {
         .union(puff(&billow, BILLOW_RISE, PUFF_DRAG, BILLOW_R[1]))
         .union(landed)
         .union(puff(&kicks, [0.0; 2], KICK_DRAG, KICK_R[1]))
-        .slack()
-        .geometry()
 }
 
 // a lumpy outline: radius at angle a for a blob of radius r

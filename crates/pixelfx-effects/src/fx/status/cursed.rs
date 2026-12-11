@@ -12,7 +12,7 @@ pub static EFFECT: Effect = Effect {
         name: "Cursed",
         desc: "Hexed: violet smoke rises off the body in winding trails, a dark stain creeps up from the feet with a glowing edge, the eyes burn, a skull glitches in overhead.",
         tags: &["status", "curse", "hex", "dark", "debuff", "shadow", "loop"],
-        geometry: fixed!(size: [64.0, 84.0], origin: [32.0, 76.0]),
+        canvas: fixed!(size: [64.0, 84.0], origin: [32.0, 76.0]),
         duration: D,
         loop_: true,
         fps: 30.0,

@@ -1,7 +1,6 @@
 // The slanted streaks landing with a ring and a kick of bits follow Sprite Fusion's open-source rain
 // (https://www.spritefusion.com/pixel-art-vfx/rain), MIT License, Copyright (c) 2026 Hugo Duprez.
 use pixelfx::core::bounds::{cell_box, glow_radius, glow_reach, spark, twinkle, Fly};
-use pixelfx::core::fx::Geometry;
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -38,7 +37,7 @@ const FLOOR_LIGHT: (f64, f64) = (40.0, 0.14);
 // the area the stars fall through (slanted away from where they land), each star's trail, head and flare; where they
 // land and the ring, mark, flash and lights there; the glitter they shed, the sparks and the kick of stars; and the
 // light on the floor under the area
-fn geometry(o: &Opts) -> Geometry {
+fn extent(o: &Opts) -> Extent {
     let (spread, height, slant) = (o.num("spread"), o.num("height"), o.num("slant"));
     let (xl, xr) = (-spread - height * slant.max(0.0), spread + height * (-slant).max(0.0));
     let path = cell_box(xl, -height + LAND_Y[0], xr, LAND_Y[1]);
@@ -63,7 +62,7 @@ fn geometry(o: &Opts) -> Geometry {
         e = e.union(spark(&f, 0.0));
     }
     let f = Fly::at(0.0, 0.0, KICK_LIFE).x(-spread - KICK_X, spread + KICK_X).y(LAND_Y[0] - KICK_UP[1], LAND_Y[1] - KICK_UP[0]).speed([-KICK_VX, KICK_VX], [-KICK_VY[1], -KICK_VY[0]]);
-    e.union(twinkle(&f, KICK_SIZE)).slack().geometry()
+    e.union(twinkle(&f, KICK_SIZE))
 }
 
 pub static EFFECT: Effect = Effect {
@@ -71,7 +70,7 @@ pub static EFFECT: Effect = Effect {
         name: "Star fall",
         desc: "Stars streak down on long trails across an area, each landing with a white flash, a ring across the floor and a kick of sparks.",
         tags: &["arcane", "star", "meteor", "rain", "aoe", "magic", "ground", "one-shot"],
-        geometry,
+        canvas: reach!(extent),
         duration: 2.5,
         loop_: false,
         fps: 30.0,

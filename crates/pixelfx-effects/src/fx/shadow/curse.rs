@@ -9,7 +9,7 @@ pub static EFFECT: Effect = Effect {
         name: "Curse",
         desc: "Wisps gather over the head, a skull stamps down with a flash, its eyes burn as the curse floods the body violet, then it cracks and crumbles.",
         tags: &["shadow", "curse", "debuff", "skull", "status", "dark", "magic", "one-shot"],
-        geometry: fixed!(size: [112.0, 124.0], origin: [56.0, 108.0]),
+        canvas: fixed!(size: [112.0, 124.0], origin: [56.0, 108.0]),
         duration: 3.4,
         loop_: false,
         fps: 30.0,

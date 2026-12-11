@@ -3,7 +3,7 @@
 // rolling dust from his explosion (https://www.spritefusion.com/pixel-art-vfx/ice), MIT License, Copyright (c) 2026 Hugo Duprez.
 use super::lib_::{draw_rock, draw_spike, floor_crack, rock_r, spike_crack, spike_look, stone_shape, SpikeLook, SpikeOpts, FLOOR_STEP, SPIKE_CRACK_GLOW};
 use pixelfx::core::bounds::{bits, box_reach, dust, glow_radius, glow_reach, grit, rect, reach, smoke, spark, twinkle, Fly};
-use pixelfx::core::fx::{Geometry, Step};
+use pixelfx::core::fx::Step;
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -14,7 +14,7 @@ pub static EFFECT: Effect = Effect {
         name: "Earth spike",
         desc: "The floor cracks with light and heaves, a faceted stone spike rams up with two side shards in a burst of chips, grit and dust; rubble rains, then it splits and crumbles.",
         tags: &["nature", "earth", "stone", "spike", "ground", "attack", "one-shot"],
-        geometry,
+        canvas: reach!(extent),
         duration: DUR,
         loop_: false,
         fps: 30.0,
@@ -193,7 +193,7 @@ fn spikes_of(hh: f64, girth: f64) -> [(f64, f64, f64, [f64; 2]); 3] {
 }
 
 // the spikes with their halves parted, what each throws up, the floor's cracks, slabs and mound, and the lights
-fn geometry(o: &Opts) -> Geometry {
+fn extent(o: &Opts) -> Extent {
     let (hh, girth, shards, rain) = (o.num("height"), o.num("girth"), o.flag("shards"), o.num("rain") > 0.0);
     let up = -PI / 2.0;
     let ram = (0..=200).map(|i| ease::out_back_s(i as f64 / 200.0, RAM)).fold(0.0, f64::max);
@@ -287,7 +287,7 @@ fn geometry(o: &Opts) -> Geometry {
     e = e.union(dust(&f, OPEN_DUST_SIZE[1]));
     let f = Fly::over([-MOUND_X[1], MOUND_X[1]], [-MOUND_Y[1], -MOUND_Y[0]], [-MOUND_VX[1], MOUND_VX[1]], [-MOUND_VY[1], -MOUND_VY[0]], MOUND_LIFE[1]);
     e = e.union(dust(&f, MOUND_SIZE[1]));
-    e.slack().geometry()
+    e
 }
 
 struct Spike {

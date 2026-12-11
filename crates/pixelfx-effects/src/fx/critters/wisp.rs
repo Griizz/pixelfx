@@ -2,7 +2,6 @@
 // (https://www.spritefusion.com/pixel-art-vfx/fire), MIT License, Copyright (c) 2026 Hugo Duprez.
 use super::lib_::{fire_puff, lnoise, shadow, shift, tongue, tongue_reach, Swarm};
 use pixelfx::core::bounds::{flown, rect, sweep};
-use pixelfx::core::fx::Geometry;
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -11,7 +10,7 @@ pub static EFFECT: Effect = Effect {
         name: "Wisp",
         desc: "A will-o'-the-wisp loops a figure-eight over the floor: a little soul-flame with a face, its flame tail licking up and streaming behind, shedding puffs and sparks.",
         tags: &["critter", "wisp", "spirit", "flame", "magic", "flying", "loop"],
-        geometry,
+        canvas: reach!(extent),
         duration: D,
         loop_: true,
         fps: 30.0,
@@ -65,7 +64,7 @@ const SPARK_LIFE: [f64; 2] = [0.8, 1.6];
 const SPARK_SWAY: f64 = 3.0;
 
 // the eight it flies, the tail and glows riding it, the puffs and sparks it sheds and the light on the floor
-fn geometry(o: &Opts) -> Geometry {
+fn extent(o: &Opts) -> Extent {
     let (hover, sw, bob, fk) = (o.num("hover"), o.num("sweep"), o.num("bob"), o.num("flame"));
     let (px, py) = ([-sw, sw], [-hover - bob, -hover + bob]);
     let mut e = sweep(rect([0.0; 2], [0.0; 2]), px, py);
@@ -80,7 +79,7 @@ fn geometry(o: &Opts) -> Geometry {
     e = e.union(sparks.grow(SPARK_SWAY + 5.5));
     // the floor: its shadow and glows from 24 either side
     let fx = FLOOR_GLOW[1];
-    e.union(sweep(rect([-fx, fx], [-1.0; 2]), px, [0.0; 2]).grow(FLOOR_GLOW[0] + 0.5)).slack().geometry()
+    e.union(sweep(rect([-fx, fx], [-1.0; 2]), px, [0.0; 2]).grow(FLOOR_GLOW[0] + 0.5))
 }
 struct At {
     x: f64,

@@ -1,6 +1,5 @@
 use super::lib_::{shift, Cells, Grid};
 use pixelfx::core::bounds::{reach, rect, sweep};
-use pixelfx::core::fx::Geometry;
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -9,7 +8,7 @@ pub static EFFECT: Effect = Effect {
         name: "Bat",
         desc: "A bat flaps in four snappy wing frames along a figure-eight, its body lifting on each downbeat, moonlight on its wing bones, red eyes glowing and glinting.",
         tags: &["critter", "bat", "night", "flying", "spooky", "loop"],
-        geometry,
+        canvas: reach!(extent),
         duration: D,
         loop_: true,
         fps: 30.0,
@@ -47,7 +46,7 @@ const DUST_DRIFT: [f64; 2] = [-2.0, 3.0];
 const DUST_GLOW: f64 = 3.0;
 
 // the body and its glow wherever the flight takes it, the eyes' trail and the dust
-fn geometry(o: &Opts) -> Geometry {
+fn extent(o: &Opts) -> Extent {
     let (sw, bob) = (o.num("sweep"), o.num("bob"));
     // the echo on the downbeat sits a lift further than the body
     let echo = 2.0 * FRAMES[2].lift - FRAMES[1].lift;
@@ -58,7 +57,7 @@ fn geometry(o: &Opts) -> Geometry {
         e = e.union(rect([-sw - EYE_X, sw + EYE_X], [-bob - 0.5, bob - 0.5]).grow(TRAIL_W + 0.5));
     }
     let drift = [DUST_DRIFT[0] * D, DUST_DRIFT[1] * D];
-    e.union(rect([-DUST[0] - DUST_SWAY, DUST[0] + DUST_SWAY], [-DUST[1] + drift[0], DUST[1] + drift[1]]).grow(DUST_GLOW + 0.5)).slack().geometry()
+    e.union(rect([-DUST[0] - DUST_SWAY, DUST[0] + DUST_SWAY], [-DUST[1] + drift[0], DUST[1] + drift[1]]).grow(DUST_GLOW + 0.5))
 }
 // the four wing frames for the right wing: arm angle and length, three fingers' angles and lengths, the lift
 struct Frame {

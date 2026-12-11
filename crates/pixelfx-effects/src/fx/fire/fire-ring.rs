@@ -3,7 +3,6 @@
 // (https://www.spritefusion.com/pixel-art-vfx/fire), MIT License, Copyright (c) 2026 Hugo Duprez.
 use super::lib_::{between, ember_box, ember_r, fire_chain, flame_tongue, hot_first, neg, sim_draw, tongue_box, Layers, Span, BACK_LAYERS, LAYERS};
 use pixelfx::core::bounds::{self, ellipse_reach, glow_radius, reach as reach_at, Fly};
-use pixelfx::core::fx::Geometry;
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -14,7 +13,7 @@ pub static EFFECT: Effect = Effect {
         name: "Fire ring",
         desc: "A white flash at the feet, then flames race outward along the floor in a ring, flaring as the front passes and burning down behind it over a smouldering scorch.",
         tags: &["fire", "ring", "nova", "aoe", "spell", "ground", "one-shot"],
-        geometry,
+        canvas: reach!(extent),
         duration: D,
         loop_: false,
         fps: 30.0,
@@ -140,7 +139,7 @@ const FLASH: (f64, f64, f64, f64) = (14.0, 4.0, 9.0, 2.6);
 const BIG_GLOW: (f64, f64, f64) = (-6.0, 92.0, 0.3);
 
 // everything the ring does, over the floor ellipse it sweeps (`reach` wide, `SY` as tall) and a flame's height above it
-fn geometry(o: &Opts) -> Geometry {
+fn extent(o: &Opts) -> Extent {
     let (reach, flame, gl) = (o.num("reach"), o.num("flame"), o.num("glow"));
     let on = |key: &str| o.num(key) > 0.0;
     let rr = reach + SITE_JIT;
@@ -172,7 +171,7 @@ fn geometry(o: &Opts) -> Geometry {
         let ys_ = [-rr * SY - EMBER_RISE * site_h, rr * SY];
         e = e.union(ember_box([-rr, rr], ys_, EMBER_VX, neg(EMBER_VY), EMBER_LIFE[1]).grow(ember_r()));
     }
-    e.slack().geometry()
+    e
 }
 
 struct Site {

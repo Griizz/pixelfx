@@ -3,7 +3,6 @@
 // (https://www.spritefusion.com/pixel-art-vfx/energy), MIT License, Copyright (c) 2026 Hugo Duprez.
 use super::lib_::{arc, draw_arc, glow_ring_reach, mote, streak, ArcCols, ArcOpts};
 use pixelfx::core::bounds::{cell_box, glow_radius, glow_reach, ray_reach, reach};
-use pixelfx::core::fx::Geometry;
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -43,7 +42,7 @@ pub static EFFECT: Effect = Effect {
         name: "Spell charge",
         desc: "Energy gathers in the caster's hand: streaks and motes spiral in, rings collapse into a swelling orb that crackles with arcs, ready to fire.",
         tags: &["arcane", "charge", "spell", "orb", "cast", "magic", "loop"],
-        geometry,
+        canvas: reach!(extent),
         duration: D,
         loop_: true,
         fps: 30.0,
@@ -90,7 +89,7 @@ pub fn act() -> Act {
 // radius cut off at the floor, with a glow on it), arcs (their reach is `length * (1 + jag)` with a fork, the path
 // ending above the floor and straying about `jag * length` below it), glints and light; the streaks and motes
 // spiralling in
-fn geometry(o: &Opts) -> Geometry {
+fn extent(o: &Opts) -> Extent {
     let r = o.num("orb") + R_WOBBLE + R_SWELL * SWELL_MAX;
     let a = o.actor().unwrap();
     let mut e = cell_box(a.x, a.y, a.x + a.w, a.y + a.h).grow(1.0).union(reach(HX, HY, r + 1.8).grow(1.0));
@@ -114,7 +113,7 @@ fn geometry(o: &Opts) -> Geometry {
         let len = js::min(16.0, 0.5 + sp * 0.026) * MOTE_SIZE[1];
         e = e.union(ray_reach(HX, HY, [MOTE_A[0], MOTE_A[1] + MOTE_SPIN[1]], MOTE_D[1] + r, len.max(glow_radius(2.5 + MOTE_SIZE[1], 0.3)) + 0.5));
     }
-    e.slack().geometry()
+    e
 }
 
 // each ring is born at k * D / n and lands RT later; the times it lands, wrapped into the loop

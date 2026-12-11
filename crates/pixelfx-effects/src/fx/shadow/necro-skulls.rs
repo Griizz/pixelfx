@@ -7,7 +7,7 @@ pub static EFFECT: Effect = Effect {
         name: "Necro skulls",
         desc: "Spectral skulls circle a cold green flame on a tilted orbit, passing behind and before it, eyes lit, trailing curls of ghost smoke.",
         tags: &["shadow", "necromancy", "skull", "orbit", "ghost", "spectral", "magic", "loop"],
-        geometry: fixed!(size: [136.0, 116.0], origin: [68.0, 108.0]),
+        canvas: fixed!(size: [136.0, 116.0], origin: [68.0, 108.0]),
         duration: 3.0,
         loop_: true,
         fps: 30.0,

@@ -11,7 +11,7 @@ pub static EFFECT: Effect = Effect {
         name: "Egg hatch",
         desc: "A speckled egg rocks three times, each rock cracking it further with warm light leaking out, then pops: light pours out of the opening and lit shell halves tumble away.",
         tags: &["spawn", "egg", "hatch", "birth", "crack", "shell", "light", "ground", "one-shot"],
-        geometry: fixed!(size: [120.0, 96.0], origin: [60.0, 84.0]),
+        canvas: fixed!(size: [120.0, 96.0], origin: [60.0, 84.0]),
         duration: DUR,
         loop_: false,
         fps: 30.0,

@@ -12,7 +12,7 @@ pub static EFFECT: Effect = Effect {
         name: "Confused",
         desc: "Head in a spin: a glowing spiral whirls over the head, question marks pop up round it and bob, the eyes dart left and right.",
         tags: &["status", "confused", "confusion", "dizzy", "debuff", "loop"],
-        geometry: fixed!(size: [60.0, 78.0], origin: [30.0, 70.0]),
+        canvas: fixed!(size: [60.0, 78.0], origin: [30.0, 70.0]),
         duration: D,
         loop_: true,
         fps: 30.0,

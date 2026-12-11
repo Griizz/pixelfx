@@ -2,7 +2,6 @@
 // (https://www.spritefusion.com/pixel-art-vfx/bubbles), MIT License, Copyright (c) 2026 Hugo Duprez.
 use super::lib_::{bubble, shift, Cells, Grid};
 use pixelfx::core::bounds::{glow_radius, reach, rect, sweep};
-use pixelfx::core::fx::Geometry;
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -11,7 +10,7 @@ pub static EFFECT: Effect = Effect {
         name: "Fish school",
         desc: "A school of fish holds station in two depth rows: bodies wag into swinging tails, one darts ahead now and then, bubbles rise and caustic light ripples over them.",
         tags: &["critter", "fish", "school", "sea", "underwater", "swim", "loop"],
-        geometry,
+        canvas: reach!(extent),
         duration: D,
         loop_: true,
         fps: 30.0,
@@ -63,7 +62,7 @@ const BUBBLE_TOP: f64 = -38.0;
 
 // the caustics, shafts and glows over the water; the school with its sway and the lunge, and the bubbles that rise
 // from it
-fn geometry(o: &Opts) -> Geometry {
+fn extent(o: &Opts) -> Extent {
     let (sway, lunge) = (o.num("sway"), o.num("dart"));
     let mut e = rect([-CAUSTIC[0] as f64, CAUSTIC[0] as f64], [-CAUSTIC[1] as f64, CAUSTIC[1] as f64]);
     for [x, y, r, k] in GLOWS {
@@ -85,7 +84,7 @@ fn geometry(o: &Opts) -> Geometry {
         let sw = x0 + SHAFT_SWAY;
         e = e.union(rect([x0 - SHAFT_SWAY + SHAFT_LEAN[0], sw + SHAFT_LEAN[1]], [-SHAFT_Y, SHAFT_Y]).grow(w + 0.5));
     }
-    e.slack().geometry()
+    e
 }
 // the school: [x, y, size, back row?, phase]
 struct Fish {

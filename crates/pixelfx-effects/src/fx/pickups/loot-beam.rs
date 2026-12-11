@@ -3,7 +3,6 @@
 // MIT License, Copyright (c) 2026 Hugo Duprez.
 use super::lib_::{blob_shadow, blob_shadow_reach, glint, glint_reach, pool, Offscreen};
 use pixelfx::core::bounds::{box_reach, ellipse_reach, glow_radius, glow_reach, reach, sweep};
-use pixelfx::core::fx::Geometry;
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -14,7 +13,7 @@ pub static EFFECT: Effect = Effect {
         name: "Loot beam",
         desc: "A dropped sword in a tall pillar of rarity light: a white core thinning to the sky, rings pulsing across the floor, motes streaming up, a glint racing up the shaft.",
         tags: &["pickup", "loot", "beam", "rarity", "drop", "item", "loop"],
-        geometry,
+        canvas: reach!(extent),
         duration: D,
         loop_: true,
         fps: 30.0,
@@ -106,7 +105,7 @@ fn axis(x: f64) -> f64 {
 // drawing at the beat's peak; round it go the haze and glows at the top, the glint racing up with its glow, the flare
 // and the glow at its foot, the motes (out to their reach, up to the column's top), the rings across the floor (the
 // band, and the glows at its ends) and, on the floor, the dots, the pools, the sword and its shadow
-fn geometry(o: &Opts) -> Geometry {
+fn extent(o: &Opts) -> Extent {
     let (hh, bw, swell, haze) = (o.num("height"), o.num("width"), o.num("swell"), o.num("haze"));
     let mut e = Extent::ZERO;
     let mut y = -1.0;
@@ -143,7 +142,7 @@ fn geometry(o: &Opts) -> Geometry {
     e = e.union(Extent::new(FLOOR_DOTS[0], 0.0, FLOOR_DOTS[0] + 1.0, FLOOR_DOTS[1] + 1.0));
     e = e.union(Extent::new(-SWORD_AT[0], -SWORD_AT[1], SWORD_AT[0] + SWORD_SIZE[0] as f64, SWORD_AT[1] + SWORD_SIZE[1] as f64));
     e = e.union(sweep(glint_reach(BLADE_GLINT[0], BLADE_GLINT[1]), [3.0, 12.0], [-6.0, -2.0]));
-    e.union(blob_shadow_reach([OX - 0.5, OX - 0.5], SHADOW_RX, 0.0)).slack().geometry()
+    e.union(blob_shadow_reach([OX - 0.5, OX - 0.5], SHADOW_RX, 0.0))
 }
 
 fn sword(p: &mut Painter, c: &[u32], ph: f64) {

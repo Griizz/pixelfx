@@ -2,7 +2,6 @@
 // open-source energy charge (https://www.spritefusion.com/pixel-art-vfx/energy), MIT License, Copyright (c) 2026 Hugo Duprez.
 use super::lib_::{cull, Pen, Roll};
 use pixelfx::core::bounds::{self, box_reach, glow_radius, glow_reach, reach, Fly};
-use pixelfx::core::fx::Geometry;
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -14,7 +13,7 @@ pub static EFFECT: Effect = Effect {
         name: "Implosion",
         desc: "Everything is sucked in: streaks and grit rush inward, rings contract and a dark sphere collapses onto a crushed white point; a beat of stillness, then a sharp pop.",
         tags: &["implosion", "energy", "magic", "collapse", "pop", "one-shot"],
-        geometry,
+        canvas: reach!(extent),
         duration: 1.65,
         loop_: false,
         fps: 30.0,
@@ -69,7 +68,7 @@ const POP_SP: [f64; 2] = [120.0, 330.0];
 const POP_LIFE: [f64; 2] = [0.2, 0.45];
 const POP_SIZE: [f64; 2] = [0.8, 1.8];
 
-fn geometry(o: &Opts) -> Geometry {
+fn extent(o: &Opts) -> Extent {
     let pen = Pen::cull(X0, Y0, X1, Y1);
     let on = |k: &str| o.num(k) > 0.0;
     let pop = o.num("pop");
@@ -104,7 +103,7 @@ fn geometry(o: &Opts) -> Geometry {
         e = e.union(pen.clip(bounds::mote(&f, POP_SIZE[1]), js::max(js::min(16.0, 0.5 + POP_SP[1] * 0.026) * POP_SIZE[1], 2.5 + POP_SIZE[1]) + 0.5));
         e = e.union(pen.clip(bounds::twinkle(&f, POP_SIZE[1]), 4.0 + 2.0 * js::round(POP_SIZE[1]) + 0.5));
     }
-    e.slack().geometry()
+    e
 }
 
 struct Grit {

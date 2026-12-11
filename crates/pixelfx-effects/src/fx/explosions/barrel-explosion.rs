@@ -3,7 +3,6 @@
 // MIT License, Copyright (c) 2026 Hugo Duprez.
 use super::lib_::{brands, cull, draw_ps, fade_edges, fan, fire_group, fire_ramp, heat_ramp, outline, pool, scorch, scorch_reach, slices, smoke_over, Pen, Rock, Rocks, Roll, SPARK_R};
 use pixelfx::core::bounds::{self, box_reach, cell_box, ellipse_reach, glow_radius, glow_reach, reach, Fly};
-use pixelfx::core::fx::Geometry;
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -16,7 +15,7 @@ pub static EFFECT: Effect = Effect {
         name: "Barrel explosion",
         desc: "An explosive barrel shudders, its lid bulging and spitting flame, then blows: a fireball column, staves and the lid flying, burning fuel splashed over the floor.",
         tags: &["explosion", "barrel", "fire", "smoke", "debris", "ground", "one-shot"],
-        geometry,
+        canvas: reach!(extent),
         duration: D,
         loop_: false,
         fps: 30.0,
@@ -162,7 +161,7 @@ const FLARE: f64 = 54.0;
 const SCORCH_RX: f64 = 30.0;
 const SCORCH_ROWS: f64 = 3.0;
 
-fn geometry(o: &Opts) -> Geometry {
+fn extent(o: &Opts) -> Extent {
     let pen = Pen::fade(X0, Y0, X1, Y1);
     let on = |k: &str| o.num(k) > 0.0;
     let y = BLAST_Y;
@@ -237,7 +236,7 @@ fn geometry(o: &Opts) -> Geometry {
     for [dy, r, k] in LIGHTS {
         e = e.union(glow_reach(0.0, y + dy, r, k));
     }
-    e.slack().geometry()
+    e
 }
 
 struct Lid {

@@ -1,13 +1,13 @@
 //! How far a drawing reaches from an effect's origin: the box a look's canvas (`Geometry`) is derived from, and the
-//! closed-form flight reach it is built out of.
+//! closed-form flight reach it is built out of. A canvas is the reach times a per-effect fit, plus `PAD`.
 
 use super::fx::Geometry;
 use super::js;
 
-/// Smallest slack on each side of a geometry box, in pixels.
-pub const MIN_SLACK: f64 = 16.0;
-/// Slack on each side as a fraction of the extent along that axis.
-pub const SLACK: f64 = 0.25;
+/// Pixels added to each side of a fitted reach: room for the variation a drawing's own numbers do not bound.
+pub const PAD: f64 = 8.0;
+/// The fit an effect gets unless it sets its own: the factors `[width, height]` that scale its reach (`reach!`).
+pub const FIT: [f64; 2] = [1.5, 1.5];
 /// The longest sim step in seconds (`FxInstance::update` steps at 120 Hz or finer).
 pub const SIM_STEP: f64 = 1.0 / 120.0;
 
@@ -57,12 +57,10 @@ impl Extent {
     pub fn size(self) -> [f64; 2] {
         [self.l + self.r, self.t + self.b]
     }
-    /// Room for variation: each side grows by `max(25% of the extent along that axis, 16 px)`.
-    pub fn slack(self) -> Extent {
-        let [w, h] = self.size();
-        let mx = (SLACK * w).max(MIN_SLACK);
-        let my = (SLACK * h).max(MIN_SLACK);
-        Extent { l: self.l + mx, t: self.t + my, r: self.r + mx, b: self.b + my }
+    /// The reach a canvas is cut to: each side times its axis' factor in `fit` (`[width, height]`: the horizontal
+    /// factor scales left and right, the vertical top and bottom), plus `PAD` px.
+    pub fn fitted(self, fit: [f64; 2]) -> Extent {
+        Extent { l: self.l * fit[0] + PAD, t: self.t * fit[1] + PAD, r: self.r * fit[0] + PAD, b: self.b * fit[1] + PAD }
     }
     /// The canvas that holds it, rounded outward to whole pixels: the origin sits at (`ceil l`, `ceil t`) and the
     /// size is `ceil l + ceil r` by `ceil t + ceil b`. A side that does not reach the origin counts as 0: a canvas
@@ -164,20 +162,23 @@ mod tests {
     }
 
     #[test]
-    fn slack_grows_each_side_by_a_quarter_of_its_axis() {
-        // width 80 -> 20, height 160 -> 40
-        assert_eq!(ext(40.0, 100.0, 40.0, 60.0).slack(), ext(60.0, 140.0, 60.0, 100.0));
-        // an uneven split: the quarter is of the whole axis, not of the side
-        assert_eq!(ext(0.0, 0.0, 200.0, 100.0).slack(), ext(50.0, 25.0, 250.0, 125.0));
+    fn fitted_scales_each_axis_by_its_factor_and_pads_every_side() {
+        // horizontal factor on left and right, vertical on top and bottom, then 8 px
+        assert_eq!(ext(40.0, 100.0, 20.0, 60.0).fitted([1.5, 1.0]), ext(68.0, 108.0, 38.0, 68.0));
+        assert_eq!(ext(40.0, 100.0, 20.0, 60.0).fitted(FIT), ext(68.0, 158.0, 38.0, 98.0));
     }
 
     #[test]
-    fn slack_is_at_least_16_px_and_the_quarter_takes_over_from_64() {
-        assert_eq!(ext(10.0, 20.0, 10.0, 20.0).slack(), ext(26.0, 36.0, 26.0, 36.0));
-        assert_eq!(Extent::ZERO.slack(), ext(16.0, 16.0, 16.0, 16.0));
-        // exactly 64 wide is 16; 68 wide is 17
-        assert_eq!(ext(32.0, 0.0, 32.0, 0.0).slack().l, 48.0);
-        assert_eq!(ext(34.0, 0.0, 34.0, 0.0).slack().l, 51.0);
+    fn fitted_pads_even_an_empty_reach_and_a_factor_of_1_only_pads() {
+        assert_eq!(Extent::ZERO.fitted([2.0, 3.0]), ext(PAD, PAD, PAD, PAD));
+        assert_eq!(ext(5.0, 6.0, 7.0, 8.0).fitted([1.0, 1.0]), ext(13.0, 14.0, 15.0, 16.0));
+        assert_eq!(PAD, 8.0);
+    }
+
+    #[test]
+    fn a_factor_below_1_cuts_into_the_reach() {
+        let g = ext(40.0, 40.0, 40.0, 40.0).fitted([0.5, 0.25]).geometry();
+        assert_eq!((g.origin, g.size), ([28.0, 18.0], [56.0, 36.0]));
     }
 
     #[test]
@@ -198,10 +199,10 @@ mod tests {
     }
 
     #[test]
-    fn slack_then_geometry_of_a_small_drawing() {
-        // a 10x10 drawing around the origin: 16 px of room each side, 5 + 16 = 21 cells
-        let g = Extent::ZERO.grow(5.0).slack().geometry();
-        assert_eq!((g.origin, g.size), ([21.0, 21.0], [42.0, 42.0]));
+    fn fitted_then_geometry_of_a_small_drawing() {
+        // a 10x10 drawing around the origin at the default fit: 5 * 1.5 + 8 = 15.5, rounded out to 16 cells
+        let g = Extent::ZERO.grow(5.0).fitted(FIT).geometry();
+        assert_eq!((g.origin, g.size), ([16.0, 16.0], [32.0, 32.0]));
     }
 
     #[test]

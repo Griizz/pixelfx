@@ -2,7 +2,6 @@
 // (https://www.spritefusion.com/pixel-art-vfx/fire), MIT License, Copyright (c) 2026 Hugo Duprez.
 use super::lib_::{burn, burn_reach, hot_first, BurnOpts, NoiseFor, TongueDef};
 use pixelfx::core::bounds::box_reach;
-use pixelfx::core::fx::Geometry;
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -11,7 +10,7 @@ pub static EFFECT: Effect = Effect {
         name: "Torch",
         desc: "A wall torch on an iron bracket: a licking flame leaping off a pitch-soaked wrap, licks and puffs torn off its tips, smoke, embers, a flickering light on the wall.",
         tags: &["fire", "torch", "prop", "light", "wall", "dungeon", "loop"],
-        geometry,
+        canvas: reach!(extent),
         duration: 2.0,
         loop_: true,
         fps: 30.0,
@@ -178,9 +177,9 @@ fn burn_opts<'a>(o: &Opts, h: &'a [u32]) -> BurnOpts<'a> {
 }
 
 // the fire and its light on top of the bracket, handle and wrap
-fn geometry(o: &Opts) -> Geometry {
+fn extent(o: &Opts) -> Extent {
     let fire = burn_reach(&TONGUES, &burn_opts(o, &[]));
-    [PLATE, HANDLE, WRAP, RING].into_iter().map(|r| box_reach(r[0], r[1], r[2], r[3])).fold(fire, Extent::union).slack().geometry()
+    [PLATE, HANDLE, WRAP, RING].into_iter().map(|r| box_reach(r[0], r[1], r[2], r[3])).fold(fire, Extent::union)
 }
 
 pub fn draw(p: &mut Painter, t: f64, o: &Opts) {

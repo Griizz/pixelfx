@@ -11,7 +11,7 @@ pub static EFFECT: Effect = Effect {
         desc: "Meteors burn across a starry sky, white heads trailing gold and rose; the big ones flare and break up, and each leaves a glowing train that twists and fades.",
         tags: &["weather", "meteor", "shooting star", "night", "sky", "stars", "ambient", "loop"],
         screen: true,
-        geometry: fixed!(size: [320.0, 180.0], origin: [160.0, 180.0]),
+        canvas: fixed!(size: [320.0, 180.0], origin: [160.0, 180.0]),
         duration: D,
         loop_: true,
         fps: 30.0,

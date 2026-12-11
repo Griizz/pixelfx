@@ -10,7 +10,7 @@ pub static EFFECT: Effect = Effect {
         name: "Disintegrate",
         desc: "The character crackles with light, flashes white, then peels away from the head down: each pixel flares white-hot and streams off on the wind as a cooling mote of light.",
         tags: &["spawn", "death", "disintegrate", "dissolve", "pixels", "energy", "light", "one-shot"],
-        geometry: fixed!(size: [176.0, 100.0], origin: [48.0, 86.0]),
+        canvas: fixed!(size: [176.0, 100.0], origin: [48.0, 86.0]),
         duration: 3.4,
         loop_: false,
         fps: 30.0,

@@ -2,7 +2,7 @@
 // (https://www.spritefusion.com/pixel-art-vfx/energy), MIT License, Copyright (c) 2026 Hugo Duprez.
 use super::lib_::{beat, spark, spark_r, wake, wake_reach};
 use pixelfx::core::bounds::{glow_radius, glow_reach, reach, rect};
-use pixelfx::core::fx::{Geometry, Step};
+use pixelfx::core::fx::Step;
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -11,7 +11,7 @@ pub static EFFECT: Effect = Effect {
         name: "Energy disc",
         desc: "A sawblade of crackling energy spinning flat out as it flies: hooked teeth bright on their leading edges, a white hub, spiral arms churning, sparks flung off the teeth.",
         tags: &["projectile", "disc", "saw", "energy", "sci-fi", "directional", "loop"],
-        geometry,
+        canvas: reach!(extent),
         duration: D,
         loop_: true,
         fps: 30.0,
@@ -74,7 +74,7 @@ const RIM_GLOW: [f64; 2] = [5.0, 0.4];
 
 // the disc (its teeth too) and its rim, the speed lines and sparks (held to the old canvas's left edge, the sparks to
 // their row), the lights
-fn geometry(o: &Opts) -> Geometry {
+fn extent(o: &Opts) -> Extent {
     let (rr, tl, v) = (o.num("size"), o.num("tooth_len"), o.num("speed"));
     let left = -ORIGIN_X + 2.0;
     let mut e = reach(0.0, 0.0, (rr + tl + DISC_RIM).max(rr + 1.5)).union(glow_reach(0.0, 0.0, POOL_GLOW[0], POOL_GLOW[1])).union(glow_reach(0.0, 0.0, HUB_GLOW[0], HUB_GLOW[1]));
@@ -90,7 +90,7 @@ fn geometry(o: &Opts) -> Geometry {
         let sparks = wake_reach([-tip, tip], [-tip, tip], [-SPARK_V[1], SPARK_V[1]], [-SPARK_V[1], SPARK_V[1]], SPARK_LIFE[1], v * SPARK_FLY, SPARK_DRAG, SPARK_FALL);
         e = e.union(sparks.intersect(Extent::new(-(left + SPARK_LEFT), SPARK_ROW, f64::INFINITY, SPARK_ROW)).grow(spark_r(SPARK_LEN, SPARK_GLOW)));
     }
-    e.slack().geometry()
+    e
 }
 
 pub fn draw(p: &mut Painter, t: f64, o: &Opts) {

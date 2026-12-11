@@ -3,7 +3,7 @@
 use super::lib_::{beat, cloud, spark, spark_r, wake, wake_reach, CloudOpts, CloudPuff};
 use pixelfx::core::bounds::{box_reach, glow_reach, rect};
 use pixelfx::core::js;
-use pixelfx::core::fx::{Geometry, Step};
+use pixelfx::core::fx::Step;
 use pixelfx::core::*;
 
 pub static EFFECT: Effect = Effect {
@@ -27,7 +27,7 @@ pub static EFFECT: Effect = Effect {
             "glow": 1,
             "seed": 4
         }"##,
-        geometry,
+        canvas: reach!(extent),
         steps: &[("length", Step::Num(1.0)), ("hot_core", Step::Num(0.02)), ("thickness", Step::Num(0.1)), ("glow", Step::Num(0.1))],
         controls: &[
             Control { key: "length", label: "Trace length", group: "Trace", help: "How far the burning tracer reaches back from the slug.", kind: ControlKind::Num { min: 40.0, max: 160.0, step: 1.0 } },
@@ -82,7 +82,7 @@ fn origin_x(o: &Opts) -> f64 {
 
 // the slug's cells, its light, the trace's light, the body (a tapering band round the wave), the dots of the line
 // behind it, the smoke and the sparks (both held to the old canvas's left edge)
-fn geometry(o: &Opts) -> Geometry {
+fn extent(o: &Opts) -> Extent {
     let (l, v, th, gl) = (o.num("length"), o.num("speed"), o.num("thickness"), o.num("glow"));
     let left = -origin_x(o) + 2.0;
     let hot = l * o.num("hot_core");
@@ -102,7 +102,7 @@ fn geometry(o: &Opts) -> Geometry {
     e = e.union(reach.grow(SMOKE_R[0] + SMOKE_R[1] * life + 1.0));
     let sparks = wake_reach([-l * SPARK_X[1], -SPARK_X[0]], [0.5 + SPARK_Y[0], 0.5 + SPARK_Y[1]], [-SPARK_VX[1], -SPARK_VX[0]], SPARK_VY, SPARK_LIFE[1], v * 0.35, SPARK_DRAG, SPARK_FALL);
     e = e.union(sparks.intersect(Extent::new(-(left + 8.0), f64::INFINITY, f64::INFINITY, f64::INFINITY)).grow(spark_r(SPARK_LEN, SPARK_GLOW)));
-    e.slack().geometry()
+    e
 }
 
 const SLUG: &[&str] = &["..oyyp..", ".ypwwwwp", "ywwwwwww", ".ypwwwwp", "..oyyp.."];

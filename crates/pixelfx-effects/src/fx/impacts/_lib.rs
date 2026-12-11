@@ -448,7 +448,7 @@ pub fn bits_update(bits: &mut Bits, extra: &mut Vec<RockExtra>, dt: f64) {
     bits.update(dt);
 }
 
-// ---- Geometry: how far the parts of an impact reach from its origin. The generic bounds (`Fly`, `spark`, `dust`,
+// ---- Reach: how far the parts of an impact reach from its origin. The generic bounds (`Fly`, `spark`, `dust`,
 // `reach`, ...) live in `pixelfx::core::bounds`; what follows knows the impacts' own shapes.
 
 /// Rocks (`B::CHUNK`) of size `s` that start moving as `f` says, under gravity `g`, drag, `bounce`.

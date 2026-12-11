@@ -3,7 +3,6 @@
 // MIT License, Copyright (c) 2026 Hugo Duprez.
 
 use pixelfx::core::bounds::{glow_radius, mote, reach, spark, twinkle, Fly};
-use pixelfx::core::fx::Geometry;
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -43,7 +42,7 @@ pub static EFFECT: Effect = Effect {
         name: "Arcane missiles",
         desc: "A volley of violet bolts fans out of the hand, curls round on twisting ribbons and pops on the target one after another.",
         tags: &["arcane", "missile", "projectile", "homing", "volley", "magic", "directional", "one-shot"],
-        geometry,
+        canvas: reach!(extent),
         duration: 1.75,
         loop_: false,
         fps: 30.0,
@@ -345,7 +344,7 @@ fn home(s: &mut [f64; 4], tx: f64, ty: f64, age: f64, dt: f64) -> f64 {
 // the bolts' paths at the ends of what they start with and aim at (stepped as the sim does at its finest), where
 // they land and how fast they go; round the paths the head's glow, round the landings the pop and its light, the
 // motes, sparks and stars they throw, and the lock round the target
-fn geometry(o: &Opts) -> Geometry {
+fn extent(o: &Opts) -> Extent {
     const STEP: f64 = 1.0 / 120.0;
     let (n, spread) = (o.num("missiles") as usize, o.num("spread"));
     let new = || [f64::MAX, f64::MAX, f64::MIN, f64::MIN];
@@ -405,7 +404,7 @@ fn geometry(o: &Opts) -> Geometry {
     if o.flag("lock") {
         e = e.union(reach(TX, TY, LOCK_R));
     }
-    e.slack().geometry()
+    e
 }
 
 impl Sim for Missiles {

@@ -1,4 +1,4 @@
-//! Check effects for the mistakes eyes miss (port of tools/check.mjs): missing meta, drawing outside the geometry,
+//! Check effects for the mistakes eyes miss (port of tools/check.mjs): missing meta, drawing outside the canvas (a warning),
 //! one-shots that don't end clean, loops with a seam, randomness that isn't seeded, controls that change nothing.
 //! Slow frames are noted only with `--timing`: they depend on the machine's load.
 //!
@@ -24,7 +24,7 @@ use std::time::Instant;
 use std::collections::hash_map::DefaultHasher;
 use std::hash::{Hash, Hasher};
 
-/// How far past its geometry a look is baked to measure the overshoot; a drawing that reaches it is clipped there.
+/// How far past its canvas a look is baked to measure the overshoot; a drawing that reaches it is clipped there.
 const REACH: usize = 256;
 
 /// The seeds the default look is baked at to find how far it draws: other seeds throw particles elsewhere.
@@ -206,7 +206,7 @@ fn check(id: &str, timing: bool, extremes: bool, errs: &mut Vec<String>, notes: 
         errs.push("meta.tags missing".into());
     }
     if size.iter().any(|v| v.fract() != 0.0 || !v.is_finite() || *v < 8.0 || *v > 1024.0) {
-        errs.push("geometry size must be [w, h], whole pixels 8..1024".into());
+        errs.push("canvas size must be [w, h], whole pixels 8..1024".into());
     }
     if !(meta.duration > 0.0 && meta.duration <= 12.0) {
         errs.push("meta.duration must be 0..12 s".into());
@@ -350,7 +350,7 @@ fn check(id: &str, timing: bool, extremes: bool, errs: &mut Vec<String>, notes: 
         }
         median_note(&mut s.ms, timing, notes);
     }
-    errs.extend(spill_errors(fx, &opts, &defaults, extremes));
+    spill_warnings(fx, &opts, &defaults, extremes, errs, notes);
     check_controls(fx, &opts, &defaults, errs);
     if fx.create.is_none() {
         check_paint_order(fx, &opts, errs);
@@ -387,7 +387,7 @@ fn overshoot(f: &Frame, w: usize, h: usize, m: usize) -> [usize; 4] {
     over
 }
 
-/// The look of `opts` baked with `REACH` px around its geometry: its size, and per side how far any frame draws past it.
+/// The look of `opts` baked with `REACH` px around its canvas: its size, and per side how far any frame draws past it.
 fn look_overshoot(fx: &'static Effect, opts: &Opts) -> ([usize; 2], [usize; 4]) {
     let mut bake = Bake::new(fx, &RenderOpts { options: Some(opts.clone()), margin: Some(REACH), ..Default::default() });
     let size = [bake.size().0 - REACH * 2, bake.size().1 - REACH * 2];
@@ -400,7 +400,7 @@ fn look_overshoot(fx: &'static Effect, opts: &Opts) -> ([usize; 2], [usize; 4]) 
     (size, over)
 }
 
-/// `what` drew past the geometry: the sides and how far, or None when it stays inside.
+/// `what` drew past the canvas: the sides and how far, or None when it stays inside.
 fn spill_message(what: &str, size: [usize; 2], over: [usize; 4]) -> Option<String> {
     let sides: Vec<String> = ["left", "top", "right", "bottom"]
         .iter()
@@ -408,7 +408,7 @@ fn spill_message(what: &str, size: [usize; 2], over: [usize; 4]) -> Option<Strin
         .filter(|(_, n)| *n > 0)
         .map(|(side, n)| if n >= REACH { format!("{REACH}+ px past the {side}") } else { format!("{n} px past the {side}") })
         .collect();
-    (!sides.is_empty()).then(|| format!("{what}: {} of the {}x{} geometry", sides.join(", "), size[0], size[1]))
+    (!sides.is_empty()).then(|| format!("{what}: {} of the {}x{} canvas", sides.join(", "), size[0], size[1]))
 }
 
 /// The looks `--extremes` bakes: each Num and Count control at its min and max.
@@ -417,23 +417,23 @@ fn extreme_looks(defaults: &Json, controls: &[Control]) -> Vec<(String, f64)> {
     option_looks(defaults, &nums).into_iter().filter_map(|(k, v)| if let Json::Num(x) = v { Some((k, x)) } else { None }).collect()
 }
 
-/// A drawing stays inside its geometry: the default look at seeds 1, 2, 3 and 7 and, with `extremes`, each Num and
+/// A drawing outside its canvas: the default look at seeds 1, 2, 3 and 7 and, with `extremes`, each Num and
 /// Count control at its min and max (other options default, seed 1), each baked with a margin so the overshoot
-/// shows. A pixel on any layer past the geometry is an error naming the seed, side and distance. Screen effects
-/// draw to a screen that clips by design and are exempt.
-fn spill_errors(fx: &'static Effect, opts: &Opts, defaults: &Json, extremes: bool) -> Vec<String> {
+/// shows. A pixel on any layer past the canvas is a warning naming the seed, side and distance: the canvas is a
+/// fit of the effect's reach, and what lies outside is cut off. Screen effects draw to a screen that clips by
+/// design and are exempt. A look that panics is an error.
+fn spill_warnings(fx: &'static Effect, opts: &Opts, defaults: &Json, extremes: bool, errs: &mut Vec<String>, warns: &mut Vec<String>) {
     if fx.meta.screen {
-        return Vec::new();
+        return;
     }
     let at = |seed: f64| {
         let mut o = opts.clone();
         o.set("seed", seed);
         o
     };
-    let mut errs = Vec::new();
     for seed in SEEDS {
         let (size, over) = look_overshoot(fx, &at(seed));
-        errs.extend(spill_message(&format!("seed {}", js::num_to_string(seed)), size, over));
+        warns.extend(spill_message(&format!("seed {}", js::num_to_string(seed)), size, over));
     }
     if extremes {
         for (k, x) in extreme_looks(defaults, fx.meta.controls) {
@@ -441,12 +441,11 @@ fn spill_errors(fx: &'static Effect, opts: &Opts, defaults: &Json, extremes: boo
             o.set(&k, x);
             let what = format!("{k} = {} (seed 1)", js::num_to_string(x));
             match catch_unwind(AssertUnwindSafe(|| look_overshoot(fx, &o))) {
-                Ok((size, over)) => errs.extend(spill_message(&what, size, over)),
+                Ok((size, over)) => warns.extend(spill_message(&what, size, over)),
                 Err(e) => errs.push(format!("{what}: panics: {}", panic_text(&*e).split('\n').next().unwrap_or(""))),
             }
         }
     }
-    errs
 }
 
 /// A control whose varied looks all bake exactly the default look's frames changes nothing: an error. One bake per
@@ -762,7 +761,7 @@ mod tests {
     static DEAD: Effect = Effect {
         meta: pixelfx::core::fx::Meta {
             name: "test-dead",
-            geometry: pixelfx::fixed!(size: [8.0, 8.0], origin: [4.0, 4.0]),
+            canvas: pixelfx::fixed!(size: [8.0, 8.0], origin: [4.0, 4.0]),
             duration: 0.1,
             options: r#"{ "used": 1, "dead": 1, "seed": 1 }"#,
             controls: &[
@@ -783,7 +782,7 @@ mod tests {
     static FRONT_ONLY: Effect = Effect {
         meta: pixelfx::core::fx::Meta {
             name: "test-front-only",
-            geometry: pixelfx::fixed!(size: [8.0, 8.0], origin: [4.0, 4.0]),
+            canvas: pixelfx::fixed!(size: [8.0, 8.0], origin: [4.0, 4.0]),
             duration: 0.1,
             options: r#"{ "shift": 1, "seed": 1 }"#,
             controls: &[Control { key: "shift", label: "Shift", group: "G", help: "", kind: ControlKind::Num { min: 0.0, max: 2.0, step: 1.0 } }],
@@ -844,7 +843,7 @@ mod tests {
     }
     const fn timed(name: &'static str, draw: pixelfx::core::fx::DrawFn) -> Effect {
         Effect {
-            meta: pixelfx::core::fx::Meta { name, geometry: pixelfx::fixed!(size: [64.0, 64.0], origin: [32.0, 32.0]), duration: 0.5, ..pixelfx::core::fx::Meta::DEFAULT },
+            meta: pixelfx::core::fx::Meta { name, canvas: pixelfx::fixed!(size: [64.0, 64.0], origin: [32.0, 32.0]), duration: 0.5, ..pixelfx::core::fx::Meta::DEFAULT },
             draw: Some(draw),
             ..Effect::EMPTY
         }
@@ -873,7 +872,7 @@ mod tests {
     /// An 8x8 canvas with the origin at its centre: local x -4..=3 is inside.
     const fn boxed(name: &'static str, options: &'static str, controls: &'static [Control], draw: pixelfx::core::fx::DrawFn) -> Effect {
         Effect {
-            meta: Meta { name, geometry: pixelfx::fixed!(size: [8.0, 8.0], origin: [4.0, 4.0]), duration: 0.1, options, controls, ..Meta::DEFAULT },
+            meta: Meta { name, canvas: pixelfx::fixed!(size: [8.0, 8.0], origin: [4.0, 4.0]), duration: 0.1, options, controls, ..Meta::DEFAULT },
             draw: Some(draw),
             ..Effect::EMPTY
         }
@@ -927,23 +926,27 @@ mod tests {
         p.px(100.0, 0.0, 0xff00_00ff);
     }
     static SCREEN: Effect = Effect {
-        meta: Meta { name: "test-screen", geometry: pixelfx::fixed!(size: [8.0, 8.0], origin: [4.0, 4.0]), duration: 0.1, options: r#"{ "seed": 1 }"#, screen: true, ..Meta::DEFAULT },
+        meta: Meta { name: "test-screen", canvas: pixelfx::fixed!(size: [8.0, 8.0], origin: [4.0, 4.0]), duration: 0.1, options: r#"{ "seed": 1 }"#, screen: true, ..Meta::DEFAULT },
         draw: Some(off_screen),
         ..Effect::EMPTY
     };
 
+    /// The overshoot warnings of `fx`; none of the fixtures panics.
     fn spill(fx: &'static Effect, extremes: bool) -> Vec<String> {
         let defaults = fx.meta.options();
-        spill_errors(fx, &Opts::from_json(defaults.clone()), &defaults, extremes)
+        let (mut errs, mut warns) = (Vec::new(), Vec::new());
+        spill_warnings(fx, &Opts::from_json(defaults.clone()), &defaults, extremes, &mut errs, &mut warns);
+        assert!(errs.is_empty(), "{errs:?}");
+        warns
     }
 
     #[test]
-    fn a_pixel_past_the_geometry_at_one_seed_only_fails_that_seed() {
-        assert_eq!(spill(&LATE, false), ["seed 3: 1 px past the right of the 8x8 geometry"]);
+    fn a_pixel_past_the_canvas_at_one_seed_only_warns_for_that_seed() {
+        assert_eq!(spill(&LATE, false), ["seed 3: 1 px past the right of the 8x8 canvas"]);
     }
 
     #[test]
-    fn a_drawing_inside_its_geometry_passes() {
+    fn a_drawing_inside_its_canvas_does_not_warn() {
         assert!(spill(&INSIDE, true).is_empty());
     }
 
@@ -951,12 +954,12 @@ mod tests {
     fn every_side_names_how_far_it_overshoots() {
         assert_eq!(
             spill(&ALL_SIDES, false).iter().filter(|e| e.starts_with("seed 1:")).collect::<Vec<_>>(),
-            ["seed 1: 3 px past the left, 2 px past the top, 5 px past the right, 6 px past the bottom of the 8x8 geometry"]
+            ["seed 1: 3 px past the left, 2 px past the top, 5 px past the right, 6 px past the bottom of the 8x8 canvas"]
         );
     }
 
     #[test]
-    fn light_past_the_geometry_fails() {
+    fn light_past_the_canvas_warns() {
         assert_eq!(spill(&GLOW_LEFT, false).len(), SEEDS.len());
         assert!(spill(&GLOW_LEFT, false)[0].contains("1 px past the left"));
     }
@@ -968,13 +971,13 @@ mod tests {
             p.px(REACH as f64 + 3.0, 0.0, 0xff00_00ff);
         }
         static EDGE: Effect = boxed("test-edge", r#"{ "seed": 1 }"#, &[], edge);
-        assert_eq!(spill(&EDGE, false)[0], format!("seed 1: {REACH}+ px past the right of the 8x8 geometry"));
+        assert_eq!(spill(&EDGE, false)[0], format!("seed 1: {REACH}+ px past the right of the 8x8 canvas"));
     }
 
     #[test]
     fn extremes_find_an_overshoot_the_default_look_misses() {
         assert!(spill(&REACHING, false).is_empty());
-        assert_eq!(spill(&REACHING, true), ["reach = 6 (seed 1): 3 px past the right of the 8x8 geometry"]);
+        assert_eq!(spill(&REACHING, true), ["reach = 6 (seed 1): 3 px past the right of the 8x8 canvas"]);
     }
 
     #[test]
@@ -984,7 +987,7 @@ mod tests {
     }
 
     #[test]
-    fn screen_effects_may_draw_past_their_geometry() {
+    fn screen_effects_may_draw_past_their_canvas() {
         assert!(spill(&SCREEN, true).is_empty());
     }
 }

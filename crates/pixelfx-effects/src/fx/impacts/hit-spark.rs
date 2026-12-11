@@ -1,7 +1,6 @@
 // The two-tone spark spray and the light pop are adapted from Sprite Fusion's open-source impact
 // (https://www.spritefusion.com/pixel-art-vfx/impact), MIT License, Copyright (c) 2026 Hugo Duprez.
 use pixelfx::core::bounds::{grit, ray_reach, reach, spark, Fly};
-use pixelfx::core::fx::Geometry;
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -10,7 +9,7 @@ pub static EFFECT: Effect = Effect {
         name: "Hit spark",
         desc: "The everyday hit: a sharp, lopsided cross flare with one long ray along the blow round a white diamond core, then a cone of sparks and hot chips that fall and bounce.",
         tags: &["impact", "hit", "spark", "combat", "directional", "one-shot"],
-        geometry,
+        canvas: reach!(extent),
         duration: 0.5,
         loop_: false,
         fps: 30.0,
@@ -56,7 +55,7 @@ const CHIP_LIFT: [f64; 2] = [30.0, 80.0];
 const CHIP_LIFE: [f64; 2] = [0.35, 0.45];
 
 // the flare, the light and what the blow throws, from the options that move them
-fn geometry(o: &Opts) -> Geometry {
+fn extent(o: &Opts) -> Extent {
     let (h, a, rl) = (o.num("height"), o.num("aim"), o.num("reach"));
     let c = -h;
     let mut e = reach(0.0, c, DIAMOND + 1.0).union(reach(0.0, c, POP_GLOW)).union(ray_reach(0.0, c, [a, a], POP_LINE, 4.0));
@@ -68,7 +67,7 @@ fn geometry(o: &Opts) -> Geometry {
     let blow = Fly::at(1.0, c, SPARK_LIFE[1]).polar([a + SPARK_SPREAD[0] - SPARK_TURN, a + SPARK_SPREAD[1] - SPARK_TURN], SPARK_V).push([0.0; 2], [-SPARK_LIFT; 2]);
     e = e.union(spark(&blow, 0.0));
     let chip = Fly::at(1.0, c, CHIP_LIFE[1]).polar([a + CHIP_SPREAD[0] - CHIP_TURN, a + CHIP_SPREAD[1] - CHIP_TURN], CHIP_V).push([0.0; 2], [-CHIP_LIFT[1], -CHIP_LIFT[0]]);
-    e.union(grit(&chip, 0.0, 1.0)).slack().geometry()
+    e.union(grit(&chip, 0.0, 1.0))
 }
 
 // one ray of the cross: fat at the root, a hair at the tip, white cooling outward; from..to draws a stretch of it

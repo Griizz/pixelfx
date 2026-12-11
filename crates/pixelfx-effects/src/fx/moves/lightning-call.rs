@@ -1,5 +1,4 @@
 use pixelfx::core::*;
-use pixelfx::core::fx::Geometry;
 use crate::fx::moves::lib_::cue_reach;
 use crate::fx::lightning::lightning_strike as strike;
 
@@ -11,7 +10,7 @@ pub static EFFECT: Effect = Effect {
         name: "Lightning call",
         desc: "An arm goes up, a sigil lights under the target, and on the downswing a thick bolt comes down on it; the target jolts through the aftershocks.",
         tags: &["move", "lightning", "spell", "strike", "one-shot"],
-        geometry,
+        canvas: reach!(extent, fit: [1.0, 1.0]),
         duration: 3.0,
         loop_: false,
         fps: 30.0,
@@ -67,6 +66,6 @@ fn cues(o: &Opts) -> Vec<Cue> {
     vec![Cue::new(&strike::EFFECT).t(0.0).x(TX).opt("palette", get("bolt_palette")).opt("sparks", get("bolt_sparks"))]
 }
 
-fn geometry(o: &Opts) -> Geometry {
-    cue_reach(&cues(o)[0], [TX; 2], [0.0; 2]).geometry()
+fn extent(o: &Opts) -> Extent {
+    cue_reach(&cues(o)[0], [TX; 2], [0.0; 2])
 }

@@ -3,7 +3,6 @@
 // (https://www.spritefusion.com/pixel-art-vfx/shield), MIT License, Copyright (c) 2026 Hugo Duprez.
 use super::lib_::{spike_len, spikes, star, star_r, Spike, SpikeOpts};
 use pixelfx::core::bounds::{reach, spark, twinkle, Fly};
-use pixelfx::core::fx::Geometry;
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -12,7 +11,7 @@ pub static EFFECT: Effect = Effect {
         name: "Shield block",
         desc: "A blow is caught on a half-dome of energy in front of the character: its diamond lattice flashes, a ripple runs over it, sparks glance off, then it blinks out cell by cell.",
         tags: &["impact", "block", "shield", "barrier", "energy", "ripple", "actor", "one-shot"],
-        geometry,
+        canvas: reach!(extent),
         duration: 1.1,
         loop_: false,
         fps: 30.0,
@@ -87,7 +86,7 @@ const MOTE_SIZE: [f64; 2] = [0.6, 1.4];
 
 // the dome and what leaves it: the cells of its lattice, its floor line, the star where the blow lands, the glow
 // over it and the sparks and motes it throws; none of the options moves any of it
-fn geometry(_: &Opts) -> Geometry {
+fn extent(_: &Opts) -> Extent {
     let [hx, hy] = on_dome(HIT_LON, HIT_LAT);
     let mut e = Extent::new(-CX, RY + 1.0, CX + RX + 2.0, 1.0).union(reach(CX + RX * 0.5, -RY * 0.45, DOME_GLOW));
     for (sc, th) in STAR_BEATS {
@@ -97,7 +96,7 @@ fn geometry(_: &Opts) -> Geometry {
     let na = normal();
     let spray = Fly::at(hx + 1.0, hy, SPRAY_LIFE[1]).polar([na + SPRAY_SPREAD[0], na + SPRAY_SPREAD[1]], SPRAY_V).push([0.0; 2], [-SPRAY_LIFT; 2]);
     let motes = Fly::at(CX, 0.0, MOTE_LIFE[1]).x(0.0, RX).y(-RY, 0.0).speed(MOTE_VX, [-MOTE_RISE[1], -MOTE_RISE[0]]);
-    e.union(spark(&spray, 0.0)).union(twinkle(&motes, MOTE_SIZE[1])).slack().geometry()
+    e.union(spark(&spray, 0.0)).union(twinkle(&motes, MOTE_SIZE[1]))
 }
 
 // the outward normal of the dome where the blow lands, roughly

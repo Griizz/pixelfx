@@ -2,7 +2,6 @@
 //! lightning (https://www.spritefusion.com/pixel-art-vfx/lightning), MIT License, Copyright (c) 2026 Hugo Duprez.
 use super::lib_::{bend, crackle, crackle_margin, heat, scorch, scorch_reach, stroke, stroke_margin, trace, zigzag, zigzag_reach, Bolt, Path, StrokeOpts, SOOT, SOOT2};
 use pixelfx::core::bounds::{dust, ellipse_reach, ember, glow_reach, grit, mote, reach, smoke, spark, Fly};
-use pixelfx::core::fx::Geometry;
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -11,7 +10,7 @@ pub static EFFECT: Effect = Effect {
         name: "Lightning strike",
         desc: "A targeted strike: a sigil charges on the floor, the scene darkens, a thick bolt slams into it, arcs race out along the cracks it splits, the channel crumbles to a scorch.",
         tags: &["lightning", "electric", "strike", "spell", "target", "impact", "ground", "one-shot"],
-        geometry,
+        canvas: reach!(extent),
         duration: 3.0,
         loop_: false,
         fps: 30.0,
@@ -134,7 +133,7 @@ const MOTE_LIFE: [f64; 2] = [0.4, 0.8];
 const MOTE_SIZE: [f64; 2] = [0.5, 0.9];
 
 // the dark, the sigil and what climbs off it, the cracks, the strokes with their light, and what each stroke throws up
-fn geometry(o: &Opts) -> Geometry {
+fn extent(o: &Opts) -> Extent {
     let (rx, run, flash) = (o.num("sigil"), o.num("reach"), o.num("flash"));
     let mut e = if o.num("dark") > 0.01 { Extent::new(W, -f64::from(DARK_Y[0]), W, f64::from(DARK_Y[1])) } else { Extent::ZERO };
     let ring = rx + SIGIL_RAY;
@@ -181,7 +180,7 @@ fn geometry(o: &Opts) -> Geometry {
     e = e.union(smoke(&Fly::at(0.0, -4.0, SMOKE_LIFE[1]).x(-SMOKE_X, SMOKE_X).speed([-SMOKE_VX, SMOKE_VX], [-SMOKE_VY[1], -SMOKE_VY[0]]), SMOKE_SIZE[1], false));
     e = e.union(smoke(&Fly::at(0.0, -2.0, LEAK_LIFE[1]).x(-LEAK_X, LEAK_X).speed([-LEAK_VX, LEAK_VX], [-LEAK_VY[1], -LEAK_VY[0]]), LEAK_SIZE[1], false));
     let shed = Fly::at(0.0, 0.0, MOTE_LIFE[1]).x(-trunk.l, trunk.r).y(-trunk.t, trunk.b).speed([-MOTE_VX, MOTE_VX], MOTE_VY);
-    e.union(mote(&shed, MOTE_SIZE[1])).slack().geometry()
+    e.union(mote(&shed, MOTE_SIZE[1]))
 }
 
 struct Branch {

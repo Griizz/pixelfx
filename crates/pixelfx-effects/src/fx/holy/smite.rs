@@ -1,6 +1,5 @@
 use super::lib_::{back_peak, bolt_dev, oval, sparkle_reach};
 use pixelfx::core::bounds::{bits, ellipse_reach, ember, grit, mote, reach, smoke, spark, twinkle, Fly};
-use pixelfx::core::fx::Geometry;
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -9,7 +8,7 @@ pub static EFFECT: Effect = Effect {
         name: "Smite",
         desc: "A glint marks the spot, then a bolt of light drops like a hammer: a white flash, a shockwave over the floor, stone chips flying and cracks that glow and cool.",
         tags: &["holy", "smite", "strike", "impact", "light", "ground", "one-shot"],
-        geometry,
+        canvas: reach!(extent),
         duration: 2.8,
         loop_: false,
         fps: 30.0,
@@ -122,7 +121,7 @@ const SPIT_STAR: [f64; 4] = [4.0, 12.0, 0.6, 1.8];
 // the hammer's column and its glows, the mark, the shockwave band, the dome of air and the hero frame with its
 // sparkle, the cracks (and what they glow and spit), the crater, the lights, and the particles thrown from the hit;
 // the hammer's width, the wave's reach, the cracks' length and the particle counts move them
-fn geometry(o: &Opts) -> Geometry {
+fn extent(o: &Opts) -> Extent {
     let (hammer, wave, crack_len) = (o.num("hammer"), o.num("wave"), o.num("crack_len"));
     let head = HAMMER_HEAD * hammer / 2.0 + 1.0;
     let mut e = reach(0.0, TOP + HAMMER_Y0 + HAMMER_G0, GLOW_LINE).union(reach(0.0, 0.0, GLOW_LINE)).union(Extent::new(js::max(head, SPEED_DX + 1.0), -TOP, js::max(head, SPEED_DX + 1.0), 0.0));
@@ -163,7 +162,7 @@ fn geometry(o: &Opts) -> Geometry {
     e = e.union(grit(&grits, 0.0, 2.0)).union(smoke(&dust, DUST_SIZE[1], true)).union(smoke(&plume, PLUME_SIZE[1], false));
     let rim = Fly::at(0.0, 0.0, SPIT_LIFE[1]).x(-cx, cx).y(-up, down).speed([-SPIT_VX, SPIT_VX], [-SPIT_VY[1], -SPIT_VY[0]]);
     let flick = Fly::at(0.0, 0.0, SPIT_STAR[2]).x(-cx, cx).y(-up - 2.0, down - 2.0).speed([0.0, 0.0], [-SPIT_STAR[1], -SPIT_STAR[0]]);
-    e.union(ember(&rim, 1.0)).union(twinkle(&flick, SPIT_STAR[3])).slack().geometry()
+    e.union(ember(&rim, 1.0)).union(twinkle(&flick, SPIT_STAR[3]))
 }
 
 // a chip of stone: lit side, shaded side, outline

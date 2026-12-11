@@ -2,7 +2,6 @@
 // (https://www.spritefusion.com/pixel-art-vfx/impact), MIT License, Copyright (c) 2026 Hugo Duprez.
 use super::lib_::{broken_ring, ring_r, spike_len, spikes, star, star_r, RingSeg, Spike, SpikeOpts};
 use pixelfx::core::bounds::{mote, ray_reach, reach, shard, spark, twinkle, Fly};
-use pixelfx::core::fx::Geometry;
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -11,7 +10,7 @@ pub static EFFECT: Effect = Effect {
         name: "Critical hit",
         desc: "A critical hit: a jagged starburst slams in white and overshoots, a ring breaks into flying arcs, sparks streak off, shards tumble to the floor under a big flare.",
         tags: &["impact", "hit", "crit", "critical", "combat", "directional", "one-shot"],
-        geometry,
+        canvas: reach!(extent),
         duration: 0.9,
         loop_: false,
         fps: 30.0,
@@ -99,7 +98,7 @@ const GLINT_SIZE: [f64; 2] = [1.6, 3.0];
 
 // the star, the ring and its glow, the flare, the pops and lights, and what the blow throws: sparks, shards, motes and
 // glints; the height of the blow and its angle move them
-fn geometry(o: &Opts) -> Geometry {
+fn extent(o: &Opts) -> Extent {
     let (c, aim) = (-o.num("height"), o.num("aim"));
     let mut e = reach(0.0, c, FLARE_BED).union(reach(0.0, c, POP[0])).union(reach(0.0, c, LIGHTS[0])).union(reach(0.0, -4.0, LIGHTS[2]));
     for k in &KEYS {
@@ -114,7 +113,7 @@ fn geometry(o: &Opts) -> Geometry {
     let shards = Fly::at(0.0, c, SHARD_LIFE[1]).polar([aim - SHARD_FAN - SHARD_TURN, aim + SHARD_FAN - SHARD_TURN], SHARD_V).push([0.0; 2], [-SHARD_LIFT; 2]);
     let motes = Fly::at(0.0, c, MOTE_LIFE[1]).x(-MOTE_R, MOTE_R).y(-MOTE_R, MOTE_R).polar([aim - PI / 2.0 - MOTE_FAN, aim - PI / 2.0 + MOTE_FAN], MOTE_V).push([0.0; 2], [-MOTE_LIFT; 2]);
     let glints = Fly::at(0.0, c, GLINT_LIFE[1]).x(-GLINT_D[1], GLINT_D[1]).y(-GLINT_D[1] * GLINT_SQUASH, GLINT_D[1] * GLINT_SQUASH).speed([0.0; 2], [-GLINT_RISE; 2]);
-    e.union(spark(&fwd, 0.0)).union(spark(&back, 0.0)).union(shard(&shards, SHARD_G, SHARD_DRAG, SHARD_BOUNCE, SHARD_S[1])).union(mote(&motes, 0.6)).union(twinkle(&glints, GLINT_SIZE[1])).slack().geometry()
+    e.union(spark(&fwd, 0.0)).union(spark(&back, 0.0)).union(shard(&shards, SHARD_G, SHARD_DRAG, SHARD_BOUNCE, SHARD_S[1])).union(mote(&motes, 0.6)).union(twinkle(&glints, GLINT_SIZE[1]))
 }
 
 // a lens flare: a long level streak, thick and white at the heart, a shorter upright one, on a bed of light

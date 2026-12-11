@@ -2,7 +2,6 @@
 // open-source pickup (https://www.spritefusion.com/pixel-art-vfx/pickup), MIT License, Copyright (c) 2026 Hugo Duprez.
 use super::lib_::{blob_shadow, blob_shadow_reach, coin, gemlet, glint, glint_reach, pool, Offscreen};
 use pixelfx::core::bounds::{box_reach, dust, ember, glow_radius, ray_reach, reach, spark, sweep, times, trig_range, twinkle, Fly};
-use pixelfx::core::fx::Geometry;
 use pixelfx::core::js;
 use pixelfx::core::*;
 use std::sync::LazyLock;
@@ -12,7 +11,7 @@ pub static EFFECT: Effect = Effect {
         name: "Chest open",
         desc: "A banded chest rattles with gold light leaking from its seam, the lid kicks open, rays fan up, and coins and gems arc out, bounce, glint and get collected.",
         tags: &["pickup", "chest", "treasure", "loot", "reward", "gold", "one-shot"],
-        geometry,
+        canvas: reach!(extent),
         duration: DURATION,
         loop_: false,
         fps: 30.0,
@@ -581,7 +580,7 @@ fn inner_at(t: f64, tc: f64) -> f64 {
 // the whole run), the rays over every fan angle with its length, the lights, the flare, the sparks and dust, the
 // seam's rays, and the loot: x within the clamp, y from the top of its throw to the floor, with its glows,
 // glints, lights, rings and what it kicks up
-fn geometry(o: &Opts) -> Geometry {
+fn extent(o: &Opts) -> Extent {
     let (toss, rl, glow, hold) = (o.num("toss"), o.num("ray_len"), o.num("glow"), o.num("hold"));
     let mut g: f64 = 0.0;
     let mut t = 0.0;
@@ -657,7 +656,7 @@ fn geometry(o: &Opts) -> Geometry {
         e = e.union(dust(&Fly::over(x, [DUST_Y; 2], BOUNCE_DUST[0], up(BOUNCE_DUST[1]), BOUNCE_DUST[2][1]), BOUNCE_DUST[3][1]));
         e = e.union(spark(&Fly::over(x, [DUST_Y; 2], BOUNCE_SPARK[0], up(BOUNCE_SPARK[1]), BOUNCE_SPARK[2][1]), 0.0));
     }
-    e.slack().geometry()
+    e
 }
 
 impl ChestOpen {

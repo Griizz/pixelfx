@@ -12,7 +12,7 @@ pub static EFFECT: Effect = Effect {
         desc: "Rippling curtains of green-to-violet light over a starfield: folding hems burn bright, rays shimmer up into violet, and the whole sky slowly breathes.",
         tags: &["weather", "aurora", "northern lights", "sky", "night", "ambient", "loop"],
         screen: true,
-        geometry: fixed!(size: [320.0, 180.0], origin: [160.0, 180.0]),
+        canvas: fixed!(size: [320.0, 180.0], origin: [160.0, 180.0]),
         duration: D,
         loop_: true,
         fps: 30.0,

@@ -3,7 +3,6 @@
 // MIT License, Copyright (c) 2026 Hugo Duprez.
 
 use pixelfx::core::bounds::{box_reach, flight, reach, Fly};
-use pixelfx::core::fx::Geometry;
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -14,7 +13,7 @@ pub static EFFECT: Effect = Effect {
         name: "Frost breath",
         desc: "A cone of icy wind blowing right: frost puffs billow out, swell and sink, wind streaks race through, ice crystals tumble and glint off a white-hot mouth.",
         tags: &["ice", "breath", "frost", "cone", "wind", "directional", "loop"],
-        geometry,
+        canvas: reach!(extent),
         duration: D,
         loop_: true,
         fps: 30.0,
@@ -91,7 +90,7 @@ const MOUTH_GLOW: [f64; 2] = [24.0, 9.0];
 
 // the wind, the puffs, flecks, streaks and crystals the breath carries (the puffs sink onto `PUFF_FLOOR`), the mouth
 // and its glows; the spread and the power move them
-fn geometry(o: &Opts) -> Geometry {
+fn extent(o: &Opts) -> Extent {
     let (sp, power) = (o.num("spread"), o.num("power"));
     let hw = GUST_HW + GUST_X[1] * js::tan(sp) * GUST_OPEN;
     let mut e = box_reach(GUST_X[0], -js::min(GUST_H, hw), GUST_X[1], js::min(GUST_H, GUST_BOW + hw));
@@ -110,7 +109,7 @@ fn geometry(o: &Opts) -> Geometry {
     e = e.union(flight(&crystals, SINK, CRYSTAL_DRAG).grow(js::max(CRYSTAL_L[1] + 1.0, CRYSTAL_GLOW) + 1.0));
     e = e.union(box_reach(2.0, -1.4, 2.0 + TONGUE.0 + TONGUE.1, 1.4)).union(reach(2.5, 0.0, 4.6)).union(reach(2.0, 0.0, MOUTH_GLOW[0]));
     e = e.union(reach(4.0, 0.0, 24.0)).union(reach(120.0, 6.0, 24.0)).union(reach(60.0, 4.0, 44.0));
-    e.slack().geometry()
+    e
 }
 
 #[allow(clippy::too_many_arguments)]

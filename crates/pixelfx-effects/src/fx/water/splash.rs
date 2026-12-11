@@ -12,7 +12,7 @@ pub static EFFECT: Effect = Effect {
         name: "Splash",
         desc: "A stone drops into still water: a white hit, a crown that tears into droplets arcing out to plink down with rings, a jet that bounces back, foam and drifting mist.",
         tags: &["water", "splash", "impact", "drop", "liquid", "one-shot"],
-        geometry: fixed!(size: [176.0, 100.0], origin: [88.0, 78.0]),
+        canvas: fixed!(size: [176.0, 100.0], origin: [88.0, 78.0]),
         duration: 2.5,
         loop_: false,
         fps: 30.0,

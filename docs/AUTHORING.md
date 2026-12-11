@@ -30,7 +30,7 @@ pub static EFFECT: Effect = Effect {
         name: "Spark pop",
         desc: "...",
         tags: &["impact"],
-        geometry: fixed!(size: [96.0, 72.0], origin: [48.0, 56.0]),   // the canvas of the look
+        canvas: fixed!(size: [96.0, 72.0], origin: [48.0, 56.0]),   // the canvas of the look
         duration: 1.2,
         bg: "ground",
         // actor: 2,                          // the stand-in character, for actor effects
@@ -48,10 +48,12 @@ might reuse (moves import other effects' `EFFECT` and `act`).
 
 A few more `Meta` fields describe the looks a game can bake. All default through `..Meta::DEFAULT`:
 
-- `geometry: fn(&Opts) -> Geometry`: the canvas size and origin of a look; every effect sets it (the default is an
-  empty canvas, which `pixelfx check` rejects). `fixed!(size: [w, h], origin: [x, y])` is a canvas that does not
-  change; write a function for an effect whose canvas follows its options (a radius, a length). The frame count is
-  `duration * fps`.
+- `canvas`: the canvas of a look; every effect sets it (the default is an empty canvas, which `pixelfx check`
+  rejects). `reach!(extent)` takes a `fn(&Opts) -> Extent`, how far the drawing reaches from its origin for the
+  resolved options (`pixelfx::core::bounds` has the helpers), and cuts the canvas at that reach times a fit
+  `[width, height]` (default `[1.5, 1.5]`) plus 8 px a side; `reach!(extent, fit: [1.2, 1.4])` sets its own fit.
+  Pixels outside the canvas are cut off, and `pixelfx check` warns about them. `fixed!(size: [w, h], origin: [x, y])`
+  is a canvas that does not follow the options (screen effects). The frame count is `duration * fps`.
 - `screen: true`: a full-screen effect (weather, transitions).
 - `steps: &[("radius", Step::Num(4.0)), ("palette", Step::Ramp(16))]`: how finely an option is rounded into a look.
   Unlisted numbers round to whole units, ramps to 8 levels per channel.

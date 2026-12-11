@@ -1,6 +1,5 @@
 use super::lib_::{cull, fade_edges, fan, lobe, outline, pool, slices, Pen, Roll, SPARK_R};
 use pixelfx::core::bounds::{self, box_reach, drift, glow_radius, glow_reach, reach, sweep, Fly};
-use pixelfx::core::fx::Geometry;
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -13,7 +12,7 @@ pub static EFFECT: Effect = Effect {
         name: "Smoke bomb",
         desc: "A round canister clinks down, fuse sparking, and pops: thick grey-violet smoke gushes out, rolls along the floor, billows into a cloud that hides all, then thins to wisps.",
         tags: &["smoke", "smoke-bomb", "ninja", "vanish", "escape", "ground", "one-shot"],
-        geometry,
+        canvas: reach!(extent),
         duration: D,
         loop_: false,
         fps: 30.0,
@@ -55,7 +54,7 @@ const X1: f64 = SIZE[0] - ORIGIN[0] - 3.0;
 const Y0: f64 = -ORIGIN[1] + 3.0;
 const Y1: f64 = SIZE[1] - ORIGIN[1] - 3.0;
 
-// what reaches, as drawn and rolled: the canister's flight (followed in `geometry`: it is thrown, bounces, pops and
+// what reaches, as drawn and rolled: the canister's flight (followed in `extent`: it is thrown, bounces, pops and
 // is jolted), its fuse and the sparks and dust it sheds, the pop (flash, flare, pool, lights, sparks, grit), the
 // lobes of smoke (each kind slides out, billows and rises, a breeze takes them late; seen until they have thinned
 // out) and the wisps they shed
@@ -214,7 +213,7 @@ fn top_seen() -> f64 {
     -v + 1.0
 }
 
-fn geometry(o: &Opts) -> Geometry {
+fn extent(o: &Opts) -> Extent {
     let pen = Pen::fade(X0, Y0, X1, Y1);
     let on = |k: &str| o.num(k) > 0.0;
     let (billow, breeze) = (o.num("billow"), o.num("breeze").abs());
@@ -275,7 +274,7 @@ fn geometry(o: &Opts) -> Geometry {
             e = e.union(pen.clip_soft(bounds::dust(&f, size), size, 1.5 * size + 0.5));
         }
     }
-    e.slack().geometry()
+    e
 }
 
 struct Lobe {

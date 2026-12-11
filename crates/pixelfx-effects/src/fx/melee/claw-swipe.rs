@@ -2,7 +2,6 @@
 // (https://www.spritefusion.com/pixel-art-vfx/slash), MIT License, Copyright (c) 2026 Hugo Duprez.
 use super::lib_::{between, band, glow_along, lit, on_swing, smear, sparkle_reach, through, trace, travel, Span, Swing, Travel, OUT_BACK_PEAK};
 use pixelfx::core::bounds::{self, Fly};
-use pixelfx::core::fx::Geometry;
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -11,7 +10,7 @@ pub static EFFECT: Effect = Effect {
         name: "Claw swipe",
         desc: "Three claw marks rake down one after another, white-hot, cooling through orange to red, then close up from both ends and leave a dotted scar, with hot flecks and drips.",
         tags: &["melee", "claw", "swipe", "beast", "scratch", "combat", "directional", "one-shot"],
-        geometry,
+        canvas: reach!(extent),
         duration: 0.9,
         loop_: false,
         fps: 30.0,
@@ -144,7 +143,7 @@ fn marks(o: &Opts) -> Vec<Mark> {
 }
 
 // each mark's lens, its glow, its scar, the glint at its tip, and what it throws off
-fn geometry(o: &Opts) -> Geometry {
+fn extent(o: &Opts) -> Extent {
     let on = |key: &str| o.num(key) > 0.0;
     let mut e = Extent::ZERO;
     for m in marks(o) {
@@ -171,7 +170,7 @@ fn geometry(o: &Opts) -> Geometry {
             e = e.union(bounds::bits(B::DRIP, &f, DRIP_G, 0.0, 0.0, 1.0, 1.5));
         }
     }
-    e.slack().geometry()
+    e
 }
 
 struct ClawSwipe {

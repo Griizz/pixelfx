@@ -1,6 +1,5 @@
 use super::lib_::{shift, Cells, Grid};
 use pixelfx::core::bounds::{reach, rect, sweep, trace};
-use pixelfx::core::fx::Geometry;
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -9,7 +8,7 @@ pub static EFFECT: Effect = Effect {
         name: "Butterfly",
         desc: "An iridescent butterfly wanders a loop in bursts of quick wingbeats and open-winged glides, its veined, spotted wings shedding a twinkling trail of glowing dust.",
         tags: &["critter", "butterfly", "insect", "flying", "magic", "glow", "loop"],
-        geometry,
+        canvas: reach!(extent),
         duration: D,
         loop_: true,
         fps: 30.0,
@@ -95,7 +94,7 @@ fn at(t: f64, sw: f64, bob: f64) -> At {
 }
 
 // the body and its glow along the path, and the dust it sheds from every point of it
-fn geometry(o: &Opts) -> Geometry {
+fn extent(o: &Opts) -> Extent {
     let (sw, bob) = (o.num("sweep"), o.num("bob"));
     let (x, y) = trace(D, |t| {
         let a = at(t, sw, bob);
@@ -104,7 +103,7 @@ fn geometry(o: &Opts) -> Geometry {
     let near = sweep(CELLS.extent().union(reach(0.0, 0.0, GLOWS[0])), [js::round(x[0]), js::round(x[1])], [js::round(y[0]), js::round(y[1])]);
     let life = DUST_LIFE[1];
     let dust = rect([x[0] - DUST_X - DUST_SWAY, x[1] + DUST_X + DUST_SWAY], [y[0] + DUST_Y[0], y[1] + DUST_Y[1] + DUST_FALL[0] * life + DUST_FALL[1] * life * life]);
-    near.union(dust.grow(DUST_GLOW + 0.5)).slack().geometry()
+    near.union(dust.grow(DUST_GLOW + 0.5))
 }
 
 fn in_poly(pts: &[[f64; 2]], x: f64, y: f64) -> bool {

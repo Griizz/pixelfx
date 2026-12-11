@@ -1,5 +1,4 @@
 use pixelfx::core::*;
-use pixelfx::core::fx::Geometry;
 use crate::fx::moves::lib_::cue_reach;
 use crate::fx::arcane::magic_circle_cast as circle;
 use crate::fx::fire::meteor;
@@ -13,7 +12,7 @@ pub static EFFECT: Effect = Effect {
         name: "Meteor call",
         desc: "A long chant: a circle draws itself round him, it flares, he points, and a burning rock comes down on the target and flattens the scene.",
         tags: &["move", "fire", "spell", "meteor", "ultimate", "one-shot"],
-        geometry,
+        canvas: reach!(extent, fit: [1.0, 1.0]),
         duration: HIT - 0.62 + 5.0,
         loop_: false,
         fps: 30.0,
@@ -85,7 +84,7 @@ fn cues(o: &Opts) -> Vec<Cue> {
     ]
 }
 
-fn geometry(o: &Opts) -> Geometry {
+fn extent(o: &Opts) -> Extent {
     let c = cues(o);
-    cue_reach(&c[0], [0.0; 2], [0.0; 2]).union(cue_reach(&c[1], [TX; 2], [0.0; 2])).geometry()
+    cue_reach(&c[0], [0.0; 2], [0.0; 2]).union(cue_reach(&c[1], [TX; 2], [0.0; 2]))
 }

@@ -2,7 +2,6 @@
 // (https://www.spritefusion.com/pixel-art-vfx/explosion), MIT License, Copyright (c) 2026 Hugo Duprez.
 use super::lib_::{between, blade_box, drift, ember, ember_r, fire_puff, flame_blade, hot_first, looped, plus, pnoise, puff_r, smoke_puff, smoke_r, spark, times, xs, ys, NoiseFor, Span, LAYERS, SPARK_R};
 use pixelfx::core::bounds::{self, box_reach, glow_radius, reach, Fly};
-use pixelfx::core::fx::Geometry;
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -11,7 +10,7 @@ pub static EFFECT: Effect = Effect {
         name: "Fireball",
         desc: "A fireball flying right: a churning white-hot head with a corona of flame, a long torn tail of flame puffs cooling into smoke, embers shed behind.",
         tags: &["fire", "fireball", "projectile", "magic", "directional", "loop"],
-        geometry,
+        canvas: reach!(extent),
         duration: 1.2,
         loop_: true,
         fps: 30.0,
@@ -170,7 +169,7 @@ const HALO: (f64, f64, f64) = (-2.0, 42.0, 0.42);
 const HEART: (f64, f64) = (13.0, 0.3);
 
 // the head, its body and corona, the puffs and embers it leaves behind and its light; everything trails to the left
-fn geometry(o: &Opts) -> Geometry {
+fn extent(o: &Opts) -> Extent {
     let (r0, v, tail, gl) = (o.num("radius"), o.num("speed"), o.num("tail"), o.num("glow"));
     let on = |key: &str| o.num(key) > 0.0;
     // the head bobs, so everything is drawn off it by up to `BOB`
@@ -213,7 +212,7 @@ fn geometry(o: &Opts) -> Geometry {
     let lit = |r: f64, k: f64| glow_radius(r, k * gl);
     e = e.union(reach(LINE.0, 0.0, lit(LINE.3, LINE.4))).union(reach(LINE.1, LINE.2, lit(LINE.3, LINE.4)));
     e = e.union(reach(HALO.0, 0.0, lit(HALO.1, HALO.2))).union(reach(0.0, 0.0, lit(HEART.0, HEART.1)));
-    e.slack().geometry()
+    e
 }
 
 pub fn draw(p: &mut Painter, t: f64, o: &Opts) {

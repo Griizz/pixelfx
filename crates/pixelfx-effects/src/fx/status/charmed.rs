@@ -12,7 +12,7 @@ pub static EFFECT: Effect = Effect {
         name: "Charmed",
         desc: "Smitten: a big heart beats over the head, throwing a ring and a flush of light with every beat, little hearts float up, the eyes go pink and the cheeks blush.",
         tags: &["status", "charm", "love", "hearts", "debuff", "loop"],
-        geometry: fixed!(size: [60.0, 76.0], origin: [30.0, 68.0]),
+        canvas: fixed!(size: [60.0, 76.0], origin: [30.0, 68.0]),
         duration: D,
         loop_: true,
         fps: 30.0,

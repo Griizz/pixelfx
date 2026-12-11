@@ -75,7 +75,7 @@ pub static EFFECT: Effect = Effect {{
         name: \"{name}\",
         desc: \"One line: what it is, how it moves.\",
         tags: &[\"{cat}\"],
-        geometry: fixed!(size: [48.0, 48.0], origin: [24.0, 32.0]),
+        canvas: fixed!(size: [48.0, 48.0], origin: [24.0, 32.0]),
         duration: D,
         loop_: {lp},
         fps: 30.0,

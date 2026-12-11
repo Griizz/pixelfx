@@ -368,7 +368,7 @@ pub fn plus(p: &mut Painter, x: f64, y: f64, l: f64, th: f64, r: &[u32], a: f64,
     }
 }
 
-// ---- geometry: how far the holy effects reach from their origin. The generic bounds live in `pixelfx::core::bounds`.
+// ---- reach: how far the holy effects reach from their origin. The generic bounds live in `pixelfx::core::bounds`.
 
 /// A thrown feather brakes at `FEATHER_DRAG`, rocks across at `FLUTTER` of its swing `amp` and sinks.
 pub const FEATHER_DRAG: f64 = 3.4;

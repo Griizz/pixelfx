@@ -2,7 +2,7 @@
 // (https://www.spritefusion.com/pixel-art-vfx/muzzle-flash), MIT License, Copyright (c) 2026 Hugo Duprez.
 use super::lib_::{cloud, corners, flash, lobe_reach, fan as spray, puffs_reach, CloudOpts, Lobe, Puffs, Smoke, SmokeAdd};
 use pixelfx::core::bounds::{self, glow_reach, reach, Fly};
-use pixelfx::core::fx::{Geometry, Step};
+use pixelfx::core::fx::Step;
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -11,7 +11,7 @@ pub static EFFECT: Effect = Effect {
         name: "Cannon shot",
         desc: "A cannon fires from a muzzle `height` px above the floor (the origin): a white flash, a tongue of flame, the ball arcing off trailing smoke, a big gunsmoke cloud rolling out.",
         tags: &["projectile", "cannon", "cannonball", "smoke", "flash", "directional", "one-shot"],
-        geometry,
+        canvas: reach!(extent),
         duration: 3.8,
         loop_: false,
         fps: 30.0,
@@ -116,7 +116,7 @@ const POP_TAU: f64 = 0.06;
 
 // the ball (its path scanned the way the sim steps it, as far as the old canvas drew it), its wisps, the sparks,
 // the gunsmoke, the flash and the lights (at the pop's strongest)
-fn geometry(o: &Opts) -> Geometry {
+fn extent(o: &Opts) -> Extent {
     let (h, flash, speed) = (o.num("height"), o.num("flash_size"), o.num("ball_speed"));
     let (my, ang) = (-h, -o.num("elevation"));
     let (right, top) = (SIZE_W - ORIGIN_X - 3.0, -ORIGIN_Y + 3.0);
@@ -187,7 +187,7 @@ fn geometry(o: &Opts) -> Geometry {
         e = e.union(glow_reach(x, my + row, r, k));
     }
     e = e.union(glow_reach(FLOOR_GLOW[0], 0.0, FLOOR_GLOW[1], FLOOR_GLOW[2] * js::exp(-POP_AT / POP_TAU)));
-    e.slack().geometry()
+    e
 }
 
 

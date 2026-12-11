@@ -3,7 +3,6 @@
 // MIT License, Copyright (c) 2026 Hugo Duprez.
 use super::lib_::{draw_leaf, leaf_reach};
 use pixelfx::core::bounds::{glow_radius, glow_reach, reach, rect};
-use pixelfx::core::fx::Geometry;
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -14,7 +13,7 @@ pub static EFFECT: Effect = Effect {
         name: "Leaf storm",
         desc: "Leaves tumble up a rising spiral round the character, passing behind and in front, turning and flipping, wrapped in bright bands of wind; litter swirls at their feet.",
         tags: &["nature", "wind", "leaves", "buff", "aura", "actor", "loop"],
-        geometry,
+        canvas: reach!(extent),
         duration: D,
         loop_: true,
         fps: 30.0,
@@ -90,7 +89,7 @@ const HALO: [f64; 3] = [-30.0, 46.0, 0.12];
 const FEET: [f64; 3] = [-2.0, 26.0, 0.12];
 
 // the spiral's widest ring, the leaves flung off it, the wind round it and the litter at its feet
-fn geometry(o: &Opts) -> Geometry {
+fn extent(o: &Opts) -> Extent {
     let st = storm(o);
     let top = st.top;
     let ring = st.rad + WIDEN;
@@ -113,7 +112,7 @@ fn geometry(o: &Opts) -> Geometry {
     }
     let rr = STREAK_R[1];
     e = e.union(rect([-rr, rr], [0.5 - rr * STREAK_FLAT, 0.5 + rr * STREAK_FLAT]).plus(reach(0.0, 0.0, 1.0)));
-    e.slack().geometry()
+    e
 }
 struct Storm {
     top: f64,

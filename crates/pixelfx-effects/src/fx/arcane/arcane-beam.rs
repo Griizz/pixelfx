@@ -4,7 +4,6 @@
 use super::lib_::{bayer, mote};
 use pixelfx::core::bounds::{cell_box, glow_reach, ray_reach, reach, Fly};
 use pixelfx::core::extent::fly_box;
-use pixelfx::core::fx::Geometry;
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -46,7 +45,7 @@ pub static EFFECT: Effect = Effect {
         name: "Arcane beam",
         desc: "A beam fires right from the hand: a white core, strands twisting round it, pulses running down it, a flaring source and an end that sprays sparks.",
         tags: &["arcane", "beam", "laser", "ray", "magic", "directional", "loop"],
-        geometry,
+        canvas: reach!(extent),
         duration: D,
         loop_: true,
         fps: 30.0,
@@ -102,7 +101,7 @@ pub fn act() -> Act {
 // the body at its widest, its glow along it, the source flare, rays, glow and the energy drawn in, the end's flare,
 // rays, rings and glow, the sparks (a flight under gravity and drag, cut off at the floor), the glints, vapour, motes
 // and the glows on the floor
-fn geometry(o: &Opts) -> Geometry {
+fn extent(o: &Opts) -> Extent {
     let (len, wid) = (o.num("length"), o.num("width"));
     let (rays, rings, sparks) = (o.num("rays"), o.num("rings"), o.num("sparks"));
     let ex = HX + len;
@@ -133,7 +132,7 @@ fn geometry(o: &Opts) -> Geometry {
         // a streak of at most 1 cell and a glow of 3
         e = e.union(cell_box(HX + 10.0, HY - wid - 1.0 - MOTE_OFF[1], ex, HY + wid + 1.0 + MOTE_OFF[1]).grow(4.0));
     }
-    e.union(glow_reach(ex, -1.0, FLOOR_END.0, FLOOR_END.1)).union(glow_reach(HX + len / 2.0, -1.0, FLOOR_MID.0, FLOOR_MID.1)).slack().geometry()
+    e.union(glow_reach(ex, -1.0, FLOOR_END.0, FLOOR_END.1)).union(glow_reach(HX + len / 2.0, -1.0, FLOOR_MID.0, FLOOR_MID.1))
 }
 
 pub fn draw(p: &mut Painter, t: f64, o: &Opts) {

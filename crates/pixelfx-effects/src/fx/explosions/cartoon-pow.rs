@@ -1,6 +1,6 @@
 use super::lib_::{cull, Pen, Roll, SPARK_R};
 use pixelfx::core::bounds::{self, box_reach, glow_reach, reach, sweep, Fly};
-use pixelfx::core::fx::{js_string, Geometry};
+use pixelfx::core::fx::js_string;
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -12,7 +12,7 @@ pub static EFFECT: Effect = Effect {
         name: "Cartoon POW",
         desc: "A comic-book hit: a jagged two-tone burst star slams in with a shake and boiling edges, POW! drops in letter by letter, action lines fly, then it all snaps away.",
         tags: &["cartoon", "comic", "pow", "hit", "impact", "text", "one-shot"],
-        geometry,
+        canvas: reach!(extent),
         duration: 1.05,
         loop_: false,
         fps: 30.0,
@@ -77,7 +77,7 @@ fn word(o: &Opts) -> String {
     }
 }
 
-fn geometry(o: &Opts) -> Geometry {
+fn extent(o: &Opts) -> Extent {
     let pen = Pen::cull(X0, Y0, X1, Y1);
     // the star at its largest, shaken: its shade box and glow
     let shake = js::round(o.num("shake"));
@@ -114,7 +114,7 @@ fn geometry(o: &Opts) -> Geometry {
     }
     let half = wide / 2.0 + 1.0;
     e = e.union(jolt(Extent::new(half + WORD_EDGE[0], up, half + WORD_EDGE[1], down)));
-    e.slack().geometry()
+    e
 }
 
 struct Spike {

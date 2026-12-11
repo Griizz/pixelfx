@@ -2,7 +2,6 @@
 //! MIT License, Copyright (c) 2026 Hugo Duprez.
 use super::lib_::{actor_box, feather, feather_path, recolor, shape_of, sparkle_reach, tone_of, FeatherAdd, Feathers, Shape, FAR, FEATHER_AMP, FEATHER_DRAG, FEATHER_SINK, NEAR};
 use pixelfx::core::bounds::{ellipse_reach, ember, mote, reach, spark, twinkle, Fly};
-use pixelfx::core::fx::Geometry;
 use pixelfx::core::js;
 use pixelfx::core::*;
 use std::collections::HashMap;
@@ -12,7 +11,7 @@ pub static EFFECT: Effect = Effect {
         name: "Resurrection",
         desc: "Light pours down on the fallen and life climbs back up the body; wings of light unfold, a halo forms, one great wingbeat, then the wings scatter into feathers.",
         tags: &["holy", "revive", "resurrect", "wings", "halo", "light", "character", "one-shot"],
-        geometry,
+        canvas: reach!(extent),
         duration: 4.8,
         loop_: false,
         fps: 30.0,
@@ -266,7 +265,7 @@ fn wing_box(flen: f64) -> WingBox {
 // the character, the shaft, its pool, ring and ripple, the halo and what gathers to and melts off it, the climb and the
 // revival, the wings with the particles they throw and the feathers they lose (the floor stops those), and the lights;
 // the shaft's width, the halo's width and the feathers' length move them
-fn geometry(o: &Opts) -> Geometry {
+fn extent(o: &Opts) -> Extent {
     let a = o.actor().unwrap();
     let (beam, hrx, flen) = (o.num("beam"), o.num("halo"), o.num("feather_size"));
     let half = HALF_W[1] * beam;
@@ -332,7 +331,7 @@ fn geometry(o: &Opts) -> Geometry {
     for [x, y, r] in LIGHTS {
         e = e.union(reach(x, y, r)).union(reach(-x, y, r));
     }
-    e.union(reach(WING_LIGHT[0], WING_LIGHT[1], WING_LIGHT[2])).slack().geometry()
+    e.union(reach(WING_LIGHT[0], WING_LIGHT[1], WING_LIGHT[2]))
 }
 
 fn along(pts: &[[f64; 2]], s: f64) -> [f64; 2] {

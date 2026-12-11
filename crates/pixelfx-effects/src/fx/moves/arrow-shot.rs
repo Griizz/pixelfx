@@ -1,5 +1,4 @@
 use pixelfx::core::*;
-use pixelfx::core::fx::Geometry;
 use crate::fx::moves::lib_::cue_reach;
 use crate::fx::impacts::hit_spark as spark;
 use crate::fx::projectiles::arrow;
@@ -16,7 +15,7 @@ pub static EFFECT: Effect = Effect {
         name: "Arrow shot",
         desc: "He raises the bow, draws to his cheek, holds his breath and looses: the string snaps forward, the arrow crosses the floor and thuds home.",
         tags: &["move", "bow", "arrow", "projectile", "ranged", "one-shot"],
-        geometry,
+        canvas: reach!(extent, fit: [1.0, 1.0]),
         duration: 1.9,
         loop_: false,
         fps: 30.0,
@@ -88,7 +87,7 @@ fn cues(o: &Opts) -> Vec<Cue> {
     ]
 }
 
-fn geometry(o: &Opts) -> Geometry {
+fn extent(o: &Opts) -> Extent {
     let c = cues(o);
-    cue_reach(&c[0], [FROM, TX], [-28.0, -28.0]).union(cue_reach(&c[1], [TX - 10.0; 2], [0.0; 2])).geometry()
+    cue_reach(&c[0], [FROM, TX], [-28.0, -28.0]).union(cue_reach(&c[1], [TX - 10.0; 2], [0.0; 2]))
 }

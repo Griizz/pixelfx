@@ -3,7 +3,7 @@
 // MIT License, Copyright (c) 2026 Hugo Duprez.
 use super::lib_::{brands_fan, fan, fire_group, scorch_reach, slices, smoke_over, stone, Pen, Rock, Rocks, Roll, Stone};
 use pixelfx::core::bounds::{self, ellipse_reach, glow_reach, reach, Fly};
-use pixelfx::core::fx::{Geometry, Step};
+use pixelfx::core::fx::Step;
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -19,7 +19,7 @@ pub static EFFECT: Effect = Effect {
         fps: 30.0,
         bg: "ground",
         options: r##"{ "palette": ["#4a1712", "#c9281f", "#f2561d", "#ff8a2a", "#ffc23d", "#ffe26b", "#fff3a6", "#ffffff"], "stone": "#4a3f69", "size": 1, "fire": 1, "smoke": 1, "sparks": 1, "embers": 1, "brands": 1, "rocks": 1, "seed": 7 }"##,
-        geometry,
+        canvas: reach!(extent),
         steps: &[("size", Step::Num(0.1))],
         controls: &[
             Control { key: "size", label: "Blast size", group: "Blast", help: "Radius of the explosion; the canvas grows with it.", kind: ControlKind::Num { min: 0.5, max: 2.5, step: 0.1 } },
@@ -134,7 +134,7 @@ fn sc(v: [f64; 2], k: f64) -> [f64; 2] {
 }
 
 // what reaches at `size`: the canvas grows with the blast
-fn geometry(o: &Opts) -> Geometry {
+fn extent(o: &Opts) -> Extent {
     let size = o.num("size");
     let (rad, power, y) = (RAD * size, POWER[0] * js::pow(size, POWER[1]), BLAST_Y * RAD * size);
     let pen = Pen::cull(f64::MIN, f64::MIN, f64::MAX, f64::MAX);
@@ -187,7 +187,7 @@ fn geometry(o: &Opts) -> Geometry {
     }));
     let column = Fly::over(sc(COLUMN_X, rad), [-COLUMN_Y[1] * rad, -COLUMN_Y[0]], COLUMN_VX, [-COLUMN_VY[1] * EARTH * COLUMN_K, -COLUMN_VY[0] * EARTH * COLUMN_K], COLUMN_LIFE[1]);
     e = e.union(soft(&column, COLUMN_SIZE[1] * size.sqrt() + rad * COLUMN_RAD));
-    e.slack().geometry()
+    e
 }
 
 // the floor under the blast: white-hot, cooling through the fire ramp to soot

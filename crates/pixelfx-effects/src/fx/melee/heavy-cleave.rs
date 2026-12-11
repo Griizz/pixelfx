@@ -3,7 +3,6 @@
 // impact and explosion (https://www.spritefusion.com/pixel-art-vfx), MIT License, Copyright (c) 2026 Hugo Duprez.
 use super::lib_::{along, band as swing_band, between, cracks, cracks_reach, glow_along, lit, neg, on_swing, rock, sliver, smear, sparkle_over, star, stone, trace, Crack, Span, Spike, Stone, Swing, xs, ys};
 use pixelfx::core::bounds::{self, ellipse_reach, ray_reach, rect, Fly};
-use pixelfx::core::fx::Geometry;
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -12,7 +11,7 @@ pub static EFFECT: Effect = Effect {
         name: "Heavy cleave",
         desc: "A glint over the head, then a thick ember arc accelerates over the top into the floor: a white slam, glowing cracks, dust rolling both ways, grit and rising embers.",
         tags: &["melee", "slash", "cleave", "axe", "heavy", "ground", "fire", "combat", "directional", "one-shot"],
-        geometry,
+        canvas: reach!(extent),
         duration: 1.9,
         loop_: false,
         fps: 30.0,
@@ -219,7 +218,7 @@ fn strike(o: &Opts) -> (Swing, f64, Swing, f64, [f64; 2]) {
 
 // the arc and its echo and light, the glint, the slam with its star, shards, ring, cracks and glows, and the embers, sparks,
 // dust, grit and stones off it
-fn geometry(o: &Opts) -> Geometry {
+fn extent(o: &Opts) -> Extent {
     let on = |key: &str| o.num(key) > 0.0;
     let (a, u1, echo, x, glint) = strike(o);
     let at = |dx: [f64; 2]| [x + dx[0], x + dx[1]];
@@ -291,7 +290,7 @@ fn geometry(o: &Opts) -> Geometry {
         let f = Fly::over(at(LIFT_X), [-LIFT_Y[1], -LIFT_Y[0]], LIFT_VX, neg(LIFT_VY), LIFT_LIFE[1]);
         e = e.union(bounds::ember(&f, LIFT_SIZE[1]));
     }
-    e.slack().geometry()
+    e
 }
 
 #[derive(Clone, Copy)]

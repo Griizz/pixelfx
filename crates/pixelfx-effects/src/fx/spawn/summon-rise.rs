@@ -11,7 +11,7 @@ pub static EFFECT: Effect = Effect {
         name: "Summon rise",
         desc: "A rune circle burns into the floor, the ground bursts, and a horned brute heaves up out of it through dust and rubble, lit from below, until its eyes flare.",
         tags: &["spawn", "summon", "demon", "rise", "runes", "dust", "rubble", "ground", "one-shot"],
-        geometry: fixed!(size: [176.0, 116.0], origin: [88.0, 94.0]),
+        canvas: fixed!(size: [176.0, 116.0], origin: [88.0, 94.0]),
         duration: DUR,
         loop_: false,
         fps: 30.0,

@@ -25,7 +25,7 @@ pub(crate) mod testkit;
 pub use act::{act_bounds, act_span, act_timing, create_act, key, key_how, lerp_pose, pose_at, Act, ActDraw, ActInstance, Dust, Hit, Key, Skin, Target, TargetDef, SKINS};
 pub use actor::{actor_alpha_of, draw_actor, stock_actor, Actor, Anchors, DUMMY_PAL, HERO, HERO2, HERO_PAL};
 pub use chain::{chain, shift_hits, shift_keys, Cue};
-pub use extent::{fly_box, fly_span, sim_span, Extent, MIN_SLACK, SIM_STEP, SLACK};
+pub use extent::{fly_box, fly_span, sim_span, Extent, FIT, PAD, SIM_STEP};
 pub use color::*;
 pub use font::{font, text_width, Font, Glyph};
 pub use bake::Bake;
@@ -39,4 +39,4 @@ pub use scene::{backdrop, BACKDROPS};
 pub use shapes::*;
 pub use sim::{band, crystal, flare, sparkle, Bit, Bits, BitsOpts, Blazes, CrystalOpts, Light, Lights, Particle, Particles, ParticlesOpts, B, FIRE_RAMP, GRAVITY, P, PF, SMOKE_RAMP};
 
-pub use crate::{fixed, hash, pose, rand, rng};
+pub use crate::{fixed, hash, pose, rand, reach, rng};

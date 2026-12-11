@@ -3,7 +3,7 @@
 // MIT License, Copyright (c) 2026 Hugo Duprez.
 use super::lib_::{gas_reach, Gas};
 use pixelfx::core::bounds::{box_reach, dust, flake, glow_reach, grit, mote, reach, rect, times, trig_range, twinkle, Fly};
-use pixelfx::core::fx::{Geometry, Step};
+use pixelfx::core::fx::Step;
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -14,7 +14,7 @@ pub static EFFECT: Effect = Effect {
         name: "Spore burst",
         desc: "A toadstool pushes up, swells and trembles as its gills glow, then squashes and puffs a lumpy cloud of glowing spores that billows up and drifts down twinkling.",
         tags: &["nature", "mushroom", "spores", "poison", "cloud", "ground", "one-shot"],
-        geometry,
+        canvas: reach!(extent),
         duration: DUR,
         loop_: false,
         fps: 30.0,
@@ -164,7 +164,7 @@ fn squash(t: f64) -> [f64; 2] {
 }
 
 // the stool through its whole life, the cloud's puffs, spores and twinkles, and the dust and lights round them
-fn geometry(o: &Opts) -> Geometry {
+fn extent(o: &Opts) -> Extent {
     let (size, force, density) = (o.num("lump_size"), o.num("force"), o.num("density"));
     let mut e = Extent::ZERO;
     let half = STEM_HALF.max(RING_HALF) as f64;
@@ -231,7 +231,7 @@ fn geometry(o: &Opts) -> Geometry {
     }
     let f = Fly::over([-SINK_DUST_X, SINK_DUST_X], [-1.0; 2], [-SINK_DUST_VX[1], SINK_DUST_VX[1]], [-SINK_DUST_VY[1], -SINK_DUST_VY[0]], SINK_DUST_LIFE[1]);
     e = e.union(dust(&f, SINK_DUST_SIZE[1]));
-    e.slack().geometry()
+    e
 }
 
 // the toadstool at its current squash

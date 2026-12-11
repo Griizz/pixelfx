@@ -3,7 +3,7 @@
 // (https://www.spritefusion.com/pixel-art-vfx/explosion), MIT License, Copyright (c) 2026 Hugo Duprez.
 use super::lib_::{draw_rock, rock_r, stone_shape};
 use pixelfx::core::bounds::{bits, box_reach, dust, ember, glow_reach, grit, rect, smoke, spark, Fly};
-use pixelfx::core::fx::{Geometry, Step};
+use pixelfx::core::fx::Step;
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -14,7 +14,7 @@ pub static EFFECT: Effect = Effect {
         name: "Quake",
         desc: "The ground jolts three times: a rift tears out along the floor glowing deep inside, slabs of floor heave up and drop back askew, pebbles hop and dust bursts out of the split.",
         tags: &["nature", "earth", "quake", "rift", "aoe", "ground", "one-shot"],
-        geometry,
+        canvas: reach!(extent),
         duration: DUR,
         loop_: false,
         fps: 30.0,
@@ -126,7 +126,7 @@ fn open_at(reach: f64, t: f64) -> f64 {
 }
 
 // the rift and its glow, the slabs heaved up, and everything thrown out, with the jolts' shake either way
-fn geometry(o: &Opts) -> Geometry {
+fn extent(o: &Opts) -> Extent {
     let (reach, width, shake) = (o.num("reach"), o.num("rift_width"), o.num("shake"));
     let jx = shake * (0..JOLTS.len()).map(|i| SHAKE[0] - i as f64 * SHAKE[1]).sum::<f64>();
     let gap = (1.0 + GAP_MID) * (GAP_OPEN[0] + GAP_OPEN[1]) * width;
@@ -170,7 +170,7 @@ fn geometry(o: &Opts) -> Geometry {
     e = e.union(grit(&Fly::over([-reach, reach], [-1.0; 2], [-g[0], g[0]], [-g[2], -g[1]], g[4]), 0.0, 1.0));
     e = e.union(ember(&Fly::over([-reach, reach], [-1.0; 2], [-m[0], m[0]], [-m[2], -m[1]], m[4]), 1.0));
     e = e.union(dust(&Fly::over([-reach, reach], [-1.0; 2], [-d[0], d[0]], [-d[2], -d[1]], d[4]), d[6]));
-    e.slack().geometry()
+    e
 }
 
 struct Slab {

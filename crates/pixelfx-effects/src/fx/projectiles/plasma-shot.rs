@@ -3,7 +3,7 @@
 use super::lib_::{beat, spark, spark_r, wake, wake_reach};
 use pixelfx::core::bounds::{box_reach, glow_radius, glow_reach, reach, rect, times, trig_range};
 use pixelfx::core::js;
-use pixelfx::core::fx::{Geometry, Step};
+use pixelfx::core::fx::Step;
 use pixelfx::core::*;
 
 pub static EFFECT: Effect = Effect {
@@ -26,7 +26,7 @@ pub static EFFECT: Effect = Effect {
             "glow": 1,
             "seed": 3
         }"##,
-        geometry,
+        canvas: reach!(extent),
         steps: &[("size", Step::Num(1.0)), ("glow", Step::Num(0.1))],
         controls: &[
             Control { key: "size", label: "Blob size", group: "Blob", help: "Radius of the plasma blob in pixels.", kind: ControlKind::Num { min: 3.0, max: 12.0, step: 1.0 } },
@@ -97,7 +97,7 @@ fn old_canvas(o: &Opts) -> [f64; 3] {
 
 // the ion streak, the skin (its shade box), the corona's arcs (and the glow at their middle) and rays, the motes
 // and the droplets (both held to the old canvas's left edge, the motes to their row), and the lights
-fn geometry(o: &Opts) -> Geometry {
+fn extent(o: &Opts) -> Extent {
     let (rr, v, gl) = (o.num("size"), o.num("speed"), o.num("glow"));
     let left = -old_canvas(o)[0] + 2.0;
     let t0 = -rr * ION_AT;
@@ -121,7 +121,7 @@ fn geometry(o: &Opts) -> Geometry {
     for x in [-rr, -rr * LINE_GLOW[0]] {
         e = e.union(glow_reach(x, 0.0, LINE_GLOW[1], LINE_GLOW[2] * gl));
     }
-    e.slack().geometry()
+    e
 }
 
 #[derive(Clone, Copy)]

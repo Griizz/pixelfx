@@ -2,7 +2,6 @@
 // (https://www.spritefusion.com/pixel-art-vfx/pickup), MIT License, Copyright (c) 2026 Hugo Duprez.
 use super::lib_::{blob_shadow, blob_shadow_reach, brilliant, draw_gem, gem_reach, glint, glint_reach, BrilliantOpts, Gem, GemOpts, Offscreen};
 use pixelfx::core::bounds::{glow_radius, reach, sweep};
-use pixelfx::core::fx::Geometry;
 use pixelfx::core::js;
 use pixelfx::core::*;
 use std::sync::LazyLock;
@@ -34,7 +33,7 @@ pub static EFFECT: Effect = Effect {
         name: "Gem spin",
         desc: "A brilliant-cut ruby turning on its axis: real facets catch the light in turn, flashes roll over the crown, refracted light slides across the floor, sparkles wink round it.",
         tags: &["pickup", "gem", "jewel", "treasure", "ruby", "loop"],
-        geometry,
+        canvas: reach!(extent),
         duration: D,
         loop_: true,
         fps: 30.0,
@@ -68,7 +67,7 @@ pub static EFFECT: Effect = Effect {
 // the gem hovers between `hover - bob` and `hover + bob` up; round it go its box, halo and heart glow, the facet star
 // and the sparkles (up to `SPARKLE_D` out, squashed, rising `SPARKLE_RISE` a second for their life), and on the floor
 // the shadow (widest when it bobs up: `lift` below 0) and the refracted lights
-fn geometry(o: &Opts) -> Geometry {
+fn extent(o: &Opts) -> Extent {
     let (hover, bob) = (o.num("hover"), o.num("bob"));
     let mut e = gem_reach(&GEM)
         .union(reach(0.0, -1.0, HALO[0] + glow_radius(HALO[1], o.num("halo"))))
@@ -82,7 +81,7 @@ fn geometry(o: &Opts) -> Geometry {
     let rx = SHADOW_RX + LIFT_NARROWS * ((bob - LIFT[0]) / LIFT[1]).max(0.0);
     e = e.union(blob_shadow_reach([0.0, 0.0], rx, 0.0));
     let lights = sweep(reach(0.0, 0.0, glow_radius(REFRACT_GLOW, REFRACT_K)), [-REFRACT_SPAN - 0.5, REFRACT_SPAN + 0.5], [0.0, 0.0]);
-    e.union(lights).slack().geometry()
+    e.union(lights)
 }
 
 static GEM: LazyLock<Gem> =

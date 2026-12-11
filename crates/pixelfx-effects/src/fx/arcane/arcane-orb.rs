@@ -3,7 +3,6 @@
 // (https://www.spritefusion.com/pixel-art-vfx/energy), MIT License, Copyright (c) 2026 Hugo Duprez.
 use super::lib_::{glow_ring_reach, mote};
 use pixelfx::core::bounds::{ellipse_reach, glow_radius, glow_reach, reach};
-use pixelfx::core::fx::Geometry;
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -34,7 +33,7 @@ pub static EFFECT: Effect = Effect {
         name: "Arcane orb",
         desc: "A floating orb of smoky violet glass with a swirl turning round a white-hot heart, two tilted rings of light orbiting behind and in front.",
         tags: &["arcane", "orb", "sphere", "magic", "floating", "loop"],
-        geometry,
+        canvas: reach!(extent),
         duration: D,
         loop_: true,
         fps: 30.0,
@@ -229,7 +228,7 @@ fn motes(p: &mut Painter, c: &[u32], s: &Setup, sd: f64, near: bool) {
 // the orb bobs between `Y0 - bob` and `Y0 + bob`; round it, at both ends, go its glow, rim and heart, the rings
 // (an ellipse that rolls by up to 0.12 more than its tilt) with their beads' glow, the motes' orbits and the sparks
 // (up to `SPARK_RISE` higher); the floor glow gets stronger as it bobs down
-fn geometry(o: &Opts) -> Geometry {
+fn extent(o: &Opts) -> Extent {
     let (bob, rad) = (o.num("bob"), o.num("radius"));
     let mut e = ellipse_reach(0.0, 0.0, FLOOR_HALF, 0.0).union(glow_reach(0.0, -1.0, FLOOR_GLOW, FLOOR_K + 0.02 * bob));
     for cy in [Y0 - bob, Y0 + bob] {
@@ -247,7 +246,7 @@ fn geometry(o: &Opts) -> Geometry {
             e = e.union(reach(0.0, cy, far)).union(reach(0.0, cy - SPARK_RISE, far));
         }
     }
-    e.slack().geometry()
+    e
 }
 
 pub fn draw_back(p: &mut Painter, t: f64, o: &Opts) {

@@ -716,7 +716,7 @@ pub fn draw_fractures(p: &mut Painter, cracks: &[Vec<[f64; 3]>], reach: f64, cc:
     }
 }
 
-// ---- Geometry: how far the parts of an ice effect reach from its origin. The generic bounds (`Fly`, `reach`, ...)
+// ---- Reach: how far the parts of an ice effect reach from its origin. The generic bounds (`Fly`, `reach`, ...)
 // live in `pixelfx::core::bounds`; what follows knows the ice shapes.
 
 /// How far `blade` from (`bx`, `by`) to (`tx`, `ty`), `w` wide at its base, reaches: its shade box.

@@ -1,5 +1,4 @@
 use pixelfx::core::*;
-use pixelfx::core::fx::Geometry;
 use crate::fx::moves::lib_::cue_reach;
 use crate::fx::arcane::spell_charge as charge;
 use crate::fx::ice::{ice_lance as lance, snowflake_burst as burst};
@@ -16,7 +15,7 @@ pub static EFFECT: Effect = Effect {
         name: "Ice lance throw",
         desc: "Frost gathers into a spear in his hand, he throws it like a javelin, and the target ices over in a burst of snowflakes and shivers.",
         tags: &["move", "ice", "spell", "projectile", "one-shot"],
-        geometry,
+        canvas: reach!(extent, fit: [1.0, 1.0]),
         duration: HIT + 3.2,
         loop_: false,
         fps: 30.0,
@@ -87,10 +86,9 @@ fn cues(o: &Opts) -> Vec<Cue> {
     ]
 }
 
-fn geometry(o: &Opts) -> Geometry {
+fn extent(o: &Opts) -> Extent {
     let c = cues(o);
     cue_reach(&c[0], [0.0; 2], [0.0; 2])
         .union(cue_reach(&c[1], [FROM, TX], [-24.0; 2]))
         .union(cue_reach(&c[2], [TX; 2], [-26.0; 2]))
-        .geometry()
 }
