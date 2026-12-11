@@ -40,8 +40,9 @@
 //! was drawn at its edges, which its sheet need not show (it is cropped to the drawn box, or an act frame with its 6 px
 //! pad around the canvas). The old rect is therefore the old canvas itself, recovered from the base build: its size from
 //! `list`, its place from matching its whole-canvas contact sheet against the cropped flat sheet (`canvas_rel`). New
-//! pixels inside it are changes, only those beyond its edges are growth; an effect whose canvas cannot be recovered is
-//! reported, not guessed.
+//! pixels inside it are changes; a new pixel outside it is growth only where the old frame is transparent, so an act
+//! sheet (the canvas plus actor, dummy and a pad) is compared whole. An effect whose canvas cannot be recovered is
+//! reported, not guessed, once a sheet of it changed.
 //! Only one review runs per tree at a time (`target/review/lock`).
 
 use super::fxlib::{all_ids, all_ids_in, pjoin, resolve, root, Canvas, LABEL};
@@ -502,8 +503,9 @@ fn cut_sides(sheets: &[&Image], g: &Grid) -> [bool; 4] {
 /// Lay each old frame on the new frame with the same pivot and compare: the old frame rect must be equal pixel
 /// for pixel (what the new frame lacks of it counts as transparent). The new pixels beyond the rect are counted: those
 /// beyond only edges the old sheet was cut at (`cut`: left, top, right, bottom) are what the bigger frame can show
-/// now, those beyond an edge it was not cut at are new drawing.
-fn align(old: &Image, og: &Grid, new: &Image, ng: &Grid, cut: [bool; 4]) -> What {
+/// now, those beyond an edge it was not cut at are new drawing. `canvas`, the old canvas in the old frame's
+/// coordinates (`Mode::Canvas`): a new pixel outside it where the old frame is transparent is also growth.
+fn align(old: &Image, og: &Grid, new: &Image, ng: &Grid, cut: [bool; 4], canvas: Option<CanvasRect>) -> What {
     if og.n != ng.n {
         return What::Frames { old: og.n, new: ng.n };
     }
@@ -527,6 +529,11 @@ fn align(old: &Image, og: &Grid, new: &Image, ng: &Grid, cut: [bool; 4]) -> What
                 let inside = tx >= 0 && ty >= 0 && (tx as usize) < ng.w && (ty as usize) < ng.h;
                 let there = if inside { px_at(new, nx + tx as usize, ny + ty as usize) } else { [0; 4] };
                 let was = px_at(old, ox + x, oy + y);
+                let outside_canvas = canvas.is_some_and(|c| x < c[0] || y < c[1] || x >= c[2] || y >= c[3]);
+                if outside_canvas && was[3] == 0 && there[3] != 0 {
+                    grown += 1;
+                    continue;
+                }
                 if was != there {
                     diff += 1;
                     first.get_or_insert(i);
@@ -617,35 +624,39 @@ fn is_preview(file: &str) -> bool {
 /// The old canvas of a look relative to its origin (which is the sheets' pivot): its left, top, right and bottom.
 type CanvasRel = [f64; 4];
 
-/// The old sheet re-cut to the old canvas: every frame becomes the canvas rect (what the sheet lacks of it, its crop
-/// having cut only empty pixels away, is transparent; what lies outside it, such as an act's actor or pad, is
-/// dropped), the pivot moved with it. None when the rect is not whole pixels or the sheet is not its grid.
-fn on_canvas(old: &Image, og: &Grid, rel: CanvasRel) -> Option<(Image, Grid)> {
+/// The old canvas inside the grid `on_canvas` cuts: its left, top, right (exclusive) and bottom (exclusive).
+type CanvasRect = [usize; 4];
+
+/// The old sheet laid out as the frame and the canvas together: every frame is the bounding box of the old frame and
+/// the old canvas (what the sheet lacks of the canvas, its crop having cut only empty pixels away, is transparent;
+/// what the frame shows outside the canvas, such as an act's actor, dummy and debris, is kept), the pivot moved with
+/// it; also the canvas in that grid. None when the rect is not whole pixels or the sheet is not its grid.
+fn on_canvas(old: &Image, og: &Grid, rel: CanvasRel) -> Option<(Image, Grid, CanvasRect)> {
     if !matches_grid(old, og) || rel.iter().chain([&og.pivot.0, &og.pivot.1]).any(|v| v.fract() != 0.0) {
         return None;
     }
-    let (x0, y0) = ((og.pivot.0 + rel[0]) as i64, (og.pivot.1 + rel[1]) as i64);
-    let (w, h) = ((rel[2] - rel[0]) as i64, (rel[3] - rel[1]) as i64);
-    if w < 1 || h < 1 {
+    let (cx0, cy0) = ((og.pivot.0 + rel[0]) as i64, (og.pivot.1 + rel[1]) as i64);
+    let (cx1, cy1) = ((og.pivot.0 + rel[2]) as i64, (og.pivot.1 + rel[3]) as i64);
+    if cx1 <= cx0 || cy1 <= cy0 {
         return None;
     }
-    let (w, h) = (w as usize, h as usize);
+    let (x0, y0, x1, y1) = (cx0.min(0), cy0.min(0), cx1.max(og.w as i64), cy1.max(og.h as i64));
+    let (w, h) = ((x1 - x0) as usize, (y1 - y0) as usize);
     let (cols, rows) = (og.cols.min(og.n), og.n.div_ceil(og.cols));
     let mut rgba = vec![0u8; cols * w * rows * h * 4];
     for i in 0..og.n {
         let (ox, oy) = ((i % og.cols) * og.w, (i / og.cols) * og.h);
         let (nx, ny) = ((i % og.cols) * w, (i / og.cols) * h);
-        for y in 0..h {
-            for x in 0..w {
-                let (sx, sy) = (x as i64 + x0, y as i64 + y0);
-                if sx >= 0 && sy >= 0 && (sx as usize) < og.w && (sy as usize) < og.h {
-                    rgba[((ny + y) * cols * w + nx + x) * 4..][..4].copy_from_slice(&px_at(old, ox + sx as usize, oy + sy as usize));
-                }
+        for y in 0..og.h {
+            for x in 0..og.w {
+                let (tx, ty) = (nx + (x as i64 - x0) as usize, ny + (y as i64 - y0) as usize);
+                rgba[(ty * cols * w + tx) * 4..][..4].copy_from_slice(&px_at(old, ox + x, oy + y));
             }
         }
     }
     let grid = Grid { w, h, pivot: (og.pivot.0 - x0 as f64, og.pivot.1 - y0 as f64), n: og.n, cols: og.cols };
-    Some((Image { w: cols * w, h: rows * h, rgba }, grid))
+    let rect = [(cx0 - x0) as usize, (cy0 - y0) as usize, (cx1 - x0) as usize, (cy1 - y0) as usize];
+    Some((Image { w: cols * w, h: rows * h, rgba }, grid, rect))
 }
 
 /// The contact sheet's backdrop, on which it blends every frame (it keeps no alpha).
@@ -668,47 +679,88 @@ fn canvas_rel(contact: &Image, size: (usize, usize), sheet: &Image, g: &Grid) ->
     let far = |p: [u8; 4]| (0..3).map(|c| p[c].abs_diff(CONTACT_BG[c])).max().unwrap_or(0);
     let on_contact = |i: usize, x: usize, y: usize| px_at(contact, 8 + (i % cols) * (w + 8) + x, 30 + (i / cols) * (h + 24) + 16 + y);
     let on_sheet = |i: usize, x: usize, y: usize| px_at(sheet, (i % g.cols) * g.w + x, (i / g.cols) * g.h + y);
-    let fits = |dx: usize, dy: usize| {
-        (0..g.n).all(|i| {
-            (0..h).all(|y| {
-                (0..w).all(|x| {
-                    let c = on_contact(i, x, y);
-                    let s = (x >= dx && y >= dy && x - dx < g.w && y - dy < g.h).then(|| on_sheet(i, x - dx, y - dy));
-                    let drawn = far(c) >= 3;
-                    let strong = s.is_some_and(|s| u32::from(s[3]) * u32::from(far(s)) >= 3 * 255);
-                    !(drawn && s.is_none_or(|s| s[3] == 0)) && !(strong && far(c) == 0)
-                })
-            })
-        })
-    };
-    let places: Vec<(usize, usize)> = (0..=h - g.h).flat_map(|dy| (0..=w - g.w).map(move |dx| (dx, dy))).filter(|&(dx, dy)| fits(dx, dy)).collect();
-    // a drawing that does not pin the crop (a faint or horizontally uniform one) is placed by the colours: the place
-    // whose blend of the sheet on the backdrop is closest to what the contact sheet shows, if clearly closest
-    let off = |(dx, dy): (usize, usize)| {
-        let step = (g.n / 12).max(1);
-        (0..g.n).step_by(step).map(|i| {
-            let mut err = 0.0;
-            for y in 0..h {
-                for x in 0..w {
-                    let c = on_contact(i, x, y);
-                    let s = (x >= dx && y >= dy && x - dx < g.w && y - dy < g.h).then(|| on_sheet(i, x - dx, y - dy));
-                    for k in 0..3 {
-                        let back = f64::from(CONTACT_BG[k]);
-                        let seen = s.map_or(back, |s| back + (f64::from(s[k]) - back) * f64::from(s[3]) / 255.0);
-                        err += (seen - f64::from(c[k])).abs();
-                    }
+    let (cell, crop) = (w * h, g.w * g.h);
+    if g.n.saturating_mul(cell.max(crop)) > u32::MAX as usize {
+        return None;
+    }
+    // what the contact sheet shows drawn (frame-major flat index, and the box they span) and what the sheet draws
+    // strongly: only these decide whether a place fits, so a place is tried against them and not against every pixel
+    let (mut drawn, mut span) = (Vec::new(), [usize::MAX, usize::MAX, 0, 0]);
+    for i in 0..g.n {
+        for y in 0..h {
+            for x in 0..w {
+                if far(on_contact(i, x, y)) >= 3 {
+                    drawn.push((i * cell + y * w + x) as u32);
+                    span = [span[0].min(x), span[1].min(y), span[2].max(x), span[3].max(y)];
                 }
             }
-            err
-        }).sum::<f64>()
+        }
+    }
+    let mut strong = Vec::new();
+    for i in 0..g.n {
+        for y in 0..g.h {
+            for x in 0..g.w {
+                let s = on_sheet(i, x, y);
+                if u32::from(s[3]) * u32::from(far(s)) >= 3 * 255 {
+                    strong.push((i * crop + y * g.w + x) as u32);
+                }
+            }
+        }
+    }
+    let fits = |dx: usize, dy: usize| {
+        drawn.iter().all(|&k| {
+            let (i, r) = (k as usize / cell, k as usize % cell);
+            let (x, y) = (r % w, r / w);
+            x >= dx && y >= dy && x - dx < g.w && y - dy < g.h && on_sheet(i, x - dx, y - dy)[3] != 0
+        }) && strong.iter().all(|&k| {
+            let (i, r) = (k as usize / crop, k as usize % crop);
+            far(on_contact(i, r % g.w + dx, r / g.w + dy)) != 0
+        })
+    };
+    // the crop must cover every drawn pixel
+    let (xs, ys) = if drawn.is_empty() { (0..=w - g.w, 0..=h - g.h) } else { ((span[2] + 1).saturating_sub(g.w)..=span[0].min(w - g.w), (span[3] + 1).saturating_sub(g.h)..=span[1].min(h - g.h)) };
+    let places: Vec<(usize, usize)> = ys.flat_map(|dy| xs.clone().map(move |dx| (dx, dy))).filter(|&(dx, dy)| fits(dx, dy)).collect();
+    // a drawing that does not pin the crop (a faint or horizontally uniform one) is placed by the colours: the place
+    // whose blend of the sheet on the backdrop is closest to what the contact sheet shows, if clearly closest. Only
+    // where the sheet is not the backdrop does a place change the error, so that is all that is summed per place
+    // (in 255ths, exactly)
+    let back: [i64; 3] = CONTACT_BG.map(|b| i64::from(b) * 255);
+    let step = (g.n / 12).max(1);
+    let mut base = 0i64;
+    // (frame, x, y, the sheet's pixel blended on the backdrop) of the sampled frames, where it is not the backdrop
+    let mut blends: Vec<(usize, usize, usize, [i64; 3])> = Vec::new();
+    for i in (0..g.n).step_by(step) {
+        for y in 0..h {
+            for x in 0..w {
+                let c = on_contact(i, x, y);
+                base += (0..3).map(|k| (back[k] - i64::from(c[k]) * 255).abs()).sum::<i64>();
+            }
+        }
+        for y in 0..g.h {
+            for x in 0..g.w {
+                let s = on_sheet(i, x, y);
+                let b: [i64; 3] = std::array::from_fn(|k| back[k] + (i64::from(s[k]) - i64::from(CONTACT_BG[k])) * i64::from(s[3]));
+                if s[3] != 0 && b != back {
+                    blends.push((i, x, y, b));
+                }
+            }
+        }
+    }
+    let off = |(dx, dy): (usize, usize)| {
+        let mut err = base;
+        for &(i, x, y, b) in &blends {
+            let c = on_contact(i, x + dx, y + dy);
+            err += (0..3).map(|k| (b[k] - i64::from(c[k]) * 255).abs() - (back[k] - i64::from(c[k]) * 255).abs()).sum::<i64>();
+        }
+        err
     };
     let (dx, dy) = match places[..] {
         [] => return None,
         [one] => one,
         _ => {
-            let mut scored: Vec<(f64, (usize, usize))> = places.iter().map(|&p| (off(p), p)).collect();
-            scored.sort_by(|a, b| a.0.total_cmp(&b.0));
-            if scored[1].0 <= scored[0].0 * 1.1 {
+            let mut scored: Vec<(i64, (usize, usize))> = places.iter().map(|&p| (off(p), p)).collect();
+            scored.sort();
+            if scored[1].0 * 10 <= scored[0].0 * 11 {
                 return None;
             }
             scored[0].1
@@ -762,11 +814,11 @@ fn align_changes(old: &Files, new: &Files, changes: Vec<Change>, mode: Mode, can
                 if grid_changed || changed_png(p) {
                     let what = if mode == Mode::Canvas {
                         match canvas.and_then(|rel| on_canvas(a, &ga, rel)) {
-                            Some((a, ga)) => align(&a, &ga, b, &gb, cut),
+                            Some((a, ga, rect)) => align(&a, &ga, b, &gb, cut, Some(rect)),
                             None => What::Unaligned("old canvas unknown (or not a whole-pixel rect inside the sheet's grid)".into()),
                         }
                     } else {
-                        align(a, &ga, b, &gb, cut)
+                        align(a, &ga, b, &gb, cut, None)
                     };
                     verdicts.insert((*p).clone(), what);
                 }
@@ -1194,7 +1246,7 @@ fn review_case(s: &Sides, case: &Case, canvas: Option<CanvasRel>) -> Result<Case
             _ => None,
         };
         let laid = match (&a, &ga, &b, &gb) {
-            (_, _, Some(b), Some(gb)) if on_old_canvas.is_some() => on_old_canvas.as_ref().and_then(|(ca, cg)| lay_on_union(ca, cg, b, gb)),
+            (_, _, Some(b), Some(gb)) if on_old_canvas.is_some() => on_old_canvas.as_ref().and_then(|(ca, cg, _)| lay_on_union(ca, cg, b, gb)),
             (Some(a), Some(ga), Some(b), Some(gb)) if (ga.w, ga.h) != (gb.w, gb.h) || ga.pivot != gb.pivot => lay_on_union(a, ga, b, gb),
             _ => None,
         };
@@ -1440,6 +1492,49 @@ fn old_canvas_sizes(bin: &Path, tree: &Path, dir: &Path) -> Result<BTreeMap<Stri
     Ok(parse_list(&String::from_utf8_lossy(&res.stdout)))
 }
 
+/// What a review found: the lines to print, the index of its contact sheets, the summary line and the exit code.
+struct Report {
+    lines: Vec<String>,
+    index: Option<PathBuf>,
+    summary: String,
+    code: i32,
+}
+
+/// Review `ids` with `jobs` threads, write the contact sheets' `index.html` beside the sheets (`base` as the user
+/// named it) and sum up. `same_as_head`: the base is the checked-out revision, nothing to compare.
+fn compare(s: &Sides, ids: &[String], head_ids: &[String], base_ids: &[String], jobs: usize, base: Option<&str>, same_as_head: bool) -> Result<Report, String> {
+    let next = AtomicUsize::new(0);
+    let results: Vec<Mutex<Option<Result<Effect, String>>>> = ids.iter().map(|_| Mutex::new(None)).collect();
+    std::thread::scope(|scope| {
+        for _ in 0..jobs.min(ids.len()) {
+            scope.spawn(|| loop {
+                let i = next.fetch_add(1, Ordering::Relaxed);
+                let Some(id) = ids.get(i) else { break };
+                *results[i].lock().unwrap() = Some(review_effect(s, id, presence(id, head_ids, base_ids)));
+            });
+        }
+    });
+    let effects: Vec<Effect> = results.into_iter().map(|r| r.into_inner().unwrap().expect("every effect ran")).collect::<Result<_, _>>()?;
+    let acts = effects.iter().map(|e| e.acts).sum();
+    let outcomes: Vec<Outcome> = effects.into_iter().flat_map(|e| e.outcomes).collect();
+    let sheets: Vec<&Sheet> = outcomes.iter().flat_map(|o| o.sheets.iter()).collect();
+    let index = if sheets.is_empty() {
+        None
+    } else {
+        let index = s.sheets.join("index.html");
+        fs::write(&index, index_html(s.old_sha, base, &sheets)).map_err(|e| format!("{}: {e}", index.display()))?;
+        Some(index)
+    };
+    let (summary, code) = summarize(&outcomes, ids.len(), acts, s.mode, same_as_head);
+    Ok(Report { lines: report_lines(&outcomes), index, summary, code })
+}
+
+/// Whether the tree is the revision `sha` itself: HEAD, with no tracked file changed (an untracked file is not
+/// what a build of a revision sees).
+fn tree_unchanged(root: &Path, sha: &str) -> Result<bool, String> {
+    Ok(nothing_to_compare(sha, &git(root, &["rev-parse", "HEAD"])?, &git(root, &["status", "--porcelain", "--untracked-files=no"])?))
+}
+
 fn review(args: &Args) -> Result<i32, String> {
     let root = PathBuf::from(root());
     let work = root.join("target/review");
@@ -1447,7 +1542,7 @@ fn review(args: &Args) -> Result<i32, String> {
     let sha = base_sha(&root, args.base.as_deref())?;
     eprintln!("review: base {sha}");
     // untracked files are not what the build sees of a revision: only tracked changes make the tree differ from HEAD
-    let same_as_head = nothing_to_compare(&sha, &git(&root, &["rev-parse", "HEAD"])?, &git(&root, &["status", "--porcelain", "--untracked-files=no"])?);
+    let same_as_head = tree_unchanged(&root, &sha)?;
     if same_as_head {
         eprintln!("review: base is HEAD and the tree is clean: nothing to compare");
     }
@@ -1487,34 +1582,16 @@ fn review(args: &Args) -> Result<i32, String> {
     let sizes = if args.mode == Mode::Canvas { old_canvas_sizes(&old_bin, &old_tree, &run_dir.join("list"))? } else { BTreeMap::new() };
     eprintln!("review: {} effects on {} jobs", ids.len(), args.jobs);
     let sides = Sides { old_bin: &old_bin, old_tree: &old_tree, new_bin: &new_bin, new_tree: &root, run: &run_dir, sheets: &sheets_dir, old_sha: &sha, mode: args.mode, sizes: &sizes };
-    let next = AtomicUsize::new(0);
-    let results: Vec<Mutex<Option<Result<Effect, String>>>> = ids.iter().map(|_| Mutex::new(None)).collect();
-    std::thread::scope(|s| {
-        for _ in 0..args.jobs.min(ids.len()) {
-            s.spawn(|| loop {
-                let i = next.fetch_add(1, Ordering::Relaxed);
-                let Some(id) = ids.get(i) else { break };
-                *results[i].lock().unwrap() = Some(review_effect(&sides, id, presence(id, &head_ids, &base_ids)));
-            });
-        }
-    });
-
-    let effects: Vec<Effect> = results.into_iter().map(|r| r.into_inner().unwrap().expect("every effect ran")).collect::<Result<_, _>>()?;
-    let acts = effects.iter().map(|e| e.acts).sum();
-    let outcomes: Vec<Outcome> = effects.into_iter().flat_map(|e| e.outcomes).collect();
-    for l in report_lines(&outcomes) {
+    let report = compare(&sides, &ids, &head_ids, &base_ids, args.jobs, args.base.as_deref(), same_as_head)?;
+    for l in &report.lines {
         println!("{l}");
     }
-    let sheets: Vec<&Sheet> = outcomes.iter().flat_map(|o| o.sheets.iter()).collect();
-    if !sheets.is_empty() {
-        let index = sheets_dir.join("index.html");
-        fs::write(&index, index_html(&sha, args.base.as_deref(), &sheets)).map_err(|e| format!("{}: {e}", index.display()))?;
+    if let Some(index) = &report.index {
         println!("contact sheets: {}", index.display());
     }
-    let (line, code) = summarize(&outcomes, ids.len(), acts, args.mode, same_as_head);
-    println!("{line}");
+    println!("{}", report.summary);
     let _ = fs::remove_dir_all(&run_dir);
-    Ok(code)
+    Ok(report.code)
 }
 
 #[cfg(test)]
@@ -1939,7 +2016,8 @@ mod tests {
         let (old, oj) = sheet(4, 4, (2.0, 2.0), 1, 1, &[(0, 1, 1, RED)]);
         let (new, nj) = sheet(8, 8, (4.0, 4.0), 1, 1, &[(0, 3, 3, RED), (0, 0, 0, GREEN)]);
         let v = judge(&run_with(&[("a.png", &old), ("a.json", &oj)]), &run_with(&[("a.png", &new), ("a.json", &nj)]), Mode::Aligned, None);
-        assert!(!v.notes.is_empty(), "drawing beyond an uncut edge is new drawing: {:?}", v.notes);
+        assert!(v.notes.iter().any(|n| n.starts_with("a.png 1 new px beyond an edge the old sheet was not cut at")), "a PNG change, not only the JSON's: {:?}", v.notes);
+        assert_eq!((v.aligned.beyond, v.aligned.grown), (1, 0), "counted as a change, not as growth");
     }
 
     #[test]
@@ -2006,7 +2084,7 @@ mod tests {
         let new = sheet(3, 3, (0.0, 0.0), 1, 1, &[]);
         let (a, b) = (Image::decode(&old.0).unwrap(), Image::decode(&new.0).unwrap());
         let (ga, gb) = (grid_of(&old.1).unwrap(), grid_of(&new.1).unwrap());
-        assert_eq!(align(&a, &ga, &b, &gb, [false; 4]), What::InsidePixels { px: 1, frame: 0, delta: 255, bbox: [3, 3, 3, 3] });
+        assert_eq!(align(&a, &ga, &b, &gb, [false; 4], None), What::InsidePixels { px: 1, frame: 0, delta: 255, bbox: [3, 3, 3, 3] });
         let (laid, b, rect) = lay_on_union(&a, &ga, &b, &gb).unwrap();
         assert_eq!((laid.w, laid.h), (4, 4), "the cell holds the old frame");
         assert_eq!(px_at(&laid, 3, 3), RED);
@@ -2114,6 +2192,27 @@ mod tests {
     }
 
     #[test]
+    fn an_act_sheet_is_compared_whole_what_the_old_frame_shows_outside_the_canvas_is_not_dropped() {
+        // the actor, the dummy and debris of an act lie outside the effect canvas and the old canvas never clipped them
+        let canvas = Some([-3.0, -3.0, 3.0, 3.0]);
+        let (old, oj) = sheet(10, 10, (5.0, 5.0), 1, 1, &[(0, 4, 4, RED), (0, 0, 5, RED)]);
+        let o = run_with(&[("a.png", &old), ("a.json", &oj)]);
+        let judged = |px: &[(usize, usize, usize, [u8; 4])], size: usize, pivot: f64| {
+            let (new, nj) = sheet(size, size, (pivot, pivot), 1, 1, px);
+            judge(&o, &run_with(&[("a.png", &new), ("a.json", &nj)]), Mode::Canvas, canvas)
+        };
+        let recoloured = judged(&[(0, 4, 4, RED), (0, 0, 5, GREEN)], 10, 5.0);
+        assert!(recoloured.notes.iter().any(|n| n.starts_with("a.png pixels differ inside old rect (1 px")), "{:?}", recoloured.notes);
+        // the new, smaller frame cut the old pixel at x -5 off
+        let cut_off = judged(&[(0, 2, 2, RED)], 6, 3.0);
+        assert!(cut_off.notes.iter().any(|n| n.starts_with("a.png pixels differ inside old rect (1 px")), "{:?}", cut_off.notes);
+        // a new pixel where the old frame was empty outside the canvas stays growth, beside an unchanged old one
+        let grown = judged(&[(0, 4, 4, RED), (0, 0, 5, RED), (0, 0, 6, GREEN)], 10, 5.0);
+        assert!(grown.notes.is_empty(), "{:?}", grown.notes);
+        assert_eq!(grown.aligned.grown, 1);
+    }
+
+    #[test]
     fn the_old_canvas_is_found_from_a_whole_canvas_contact_sheet_and_the_cropped_sheet() {
         // canvas 10x8, origin (5,6); drawn at canvas (3,2) and (6,5) in frame 0 and (4,3) in frame 1; the crop is the
         // drawn box plus 1 px: offset (2,1), 6x6, pivot (3,5)
@@ -2184,6 +2283,258 @@ mod tests {
         let mut all = vec!["-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false"];
         all.extend_from_slice(args);
         git(dir, &all).unwrap()
+    }
+
+
+    // ----- the decision functions the end-to-end test below cannot reach one by one -----
+
+    #[test]
+    fn the_top_level_frame_list_is_no_json_difference_but_any_other_frames_key_is() {
+        let parse = |s: &str| json_parse(s).unwrap();
+        let (a, b) = (parse(r#"{"frames":[1],"meta":{"pixelfx":{"frames":2}}}"#), parse(r#"{"frames":[2],"meta":{"pixelfx":{"frames":3}}}"#));
+        assert_eq!(json_delta(&a, &b), ["meta.pixelfx.frames"]);
+        assert!(json_delta(&parse(r#"{"frames":[1]}"#), &parse(r#"{"frames":[2]}"#)).is_empty());
+    }
+
+    #[test]
+    fn the_old_sheet_is_laid_out_as_its_frame_and_the_canvas_together() {
+        // a crop inside the canvas becomes the canvas; an act frame holding the canvas stays the whole frame
+        let (png, json) = sheet(4, 4, (2.0, 2.0), 2, 2, &[(0, 1, 1, RED), (1, 3, 0, GREEN)]);
+        let (img, g) = (Image::decode(&png).unwrap(), grid_of(&json).unwrap());
+        let (laid, lg, rect) = on_canvas(&img, &g, [-4.0, -3.0, 4.0, 3.0]).unwrap();
+        assert_eq!((lg.w, lg.h, lg.pivot, rect), (8, 6, (4.0, 3.0), [0, 0, 8, 6]));
+        assert_eq!(px_at(&laid, 3, 2), RED, "frame 0: the old (1,1) lies at (3,2)");
+        assert_eq!(px_at(&laid, 8 + 5, 1), GREEN, "frame 1 starts at x 8: the old (3,0) lies at (5,1)");
+        let (frame, fg, rect) = on_canvas(&img, &g, [-1.0, -1.0, 1.0, 1.0]).unwrap();
+        assert_eq!((fg.w, fg.h, fg.pivot, rect, frame.w), (4, 4, (2.0, 2.0), [1, 1, 3, 3], 8));
+        assert_eq!(px_at(&frame, 1, 1), RED);
+        assert!(on_canvas(&img, &g, [-0.5, -1.0, 1.0, 1.0]).is_none(), "a canvas that is not whole pixels");
+    }
+
+    #[test]
+    fn a_place_where_the_contact_sheet_shows_drawing_the_sheet_lacks_is_no_place_for_the_crop() {
+        // canvas 10x6; the sheet is a 3x3 crop with one strong pixel in its middle; the contact sheet shows that
+        // pixel at (5,3) and, in the same frame, another next to it where the crop has nothing drawn
+        let (w, h) = (10usize, 6usize);
+        let (cw, ch) = (8 + (w + 8), 30 + (h + 24) + 8);
+        let contact = |dots: &[(usize, usize)]| {
+            let mut rgba: Vec<u8> = (0..cw * ch).flat_map(|_| [CONTACT_BG[0], CONTACT_BG[1], CONTACT_BG[2], 255]).collect();
+            for &(x, y) in dots {
+                rgba[((46 + y) * cw + 8 + x) * 4..][..4].copy_from_slice(&RED);
+            }
+            Image { w: cw, h: ch, rgba }
+        };
+        let (png, json) = sheet(3, 3, (1.0, 1.0), 1, 1, &[(0, 1, 1, RED)]);
+        let (img, g) = (Image::decode(&png).unwrap(), grid_of(&json).unwrap());
+        assert_eq!(canvas_rel(&contact(&[(5, 3)]), (w, h), &img, &g), Some([-5.0, -3.0, 5.0, 3.0]));
+        let mut beside = contact(&[(5, 3)]);
+        beside.rgba[((46 + 3) * cw + 8 + 6) * 4..][..4].copy_from_slice(&GREEN);
+        assert_eq!(canvas_rel(&beside, (w, h), &img, &g), None, "drawing the sheet lacks");
+        assert_eq!(canvas_rel(&contact(&[]), (w, h), &img, &g), None, "and the sheet's strong pixel must show");
+        // a strong pixel of the sheet the contact sheet does not show rules out the only place that covers the drawing
+        let (png, json) = sheet(4, 3, (1.0, 1.0), 1, 1, &[(0, 1, 1, RED), (0, 2, 1, RED), (0, 0, 0, [15, 11, 16, 255])]);
+        let (img, g) = (Image::decode(&png).unwrap(), grid_of(&json).unwrap());
+        assert_eq!(canvas_rel(&contact(&[(5, 3), (6, 3)]), (w, h), &img, &g), None);
+        let (png, json) = sheet(4, 3, (1.0, 1.0), 1, 1, &[(0, 1, 1, RED), (0, 2, 1, RED)]);
+        let (img, g) = (Image::decode(&png).unwrap(), grid_of(&json).unwrap());
+        assert_eq!(canvas_rel(&contact(&[(5, 3), (6, 3)]), (w, h), &img, &g), Some([-5.0, -3.0, 5.0, 3.0]), "without it the place is found");
+    }
+
+    // ----- end to end: stub binaries that "render" by copying fixtures -----
+
+    fn scratch(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("pfx-review-{name}-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    fn put(dir: &Path, rel: &str, bytes: &[u8]) {
+        let path = dir.join(rel);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, bytes).unwrap();
+    }
+
+    /// A CLI that answers `list` with `data/list.txt`, an act with `data/<id>/act/*`, the canvas probe (`--no-actor`)
+    /// with `data/<id>/contact.png` and any other render with `data/<id>/<layered|flat|seed>/*`.
+    fn stub_cli(path: &Path, data: &Path) {
+        use std::os::unix::fs::PermissionsExt;
+        let script = r#"#!/bin/sh
+D='@DATA@'
+case "$1" in
+list) cat "$D/list.txt" ;;
+act) mkdir -p "$PIXELFX_ROOT/records/act" && cp "$D/$2/act"/* "$PIXELFX_ROOT/records/act/" ;;
+render)
+  id=$2; shift 2; out=; kind=layered; seed=; flat=; probe=
+  while [ $# -gt 0 ]; do
+    case "$1" in --out) out=$2; shift ;; --seed) seed=1; shift ;; --flat) flat=1 ;; --no-actor) probe=1 ;; esac
+    shift
+  done
+  mkdir -p "$out/$id"
+  if [ -n "$probe" ]; then
+    cp "$D/$id/contact.png" "$out/$id/contact.png"
+  else
+    if [ -n "$seed" ]; then kind=seed; elif [ -n "$flat" ]; then kind=flat; fi
+    cp "$D/$id/$kind"/* "$out/$id/"
+  fi ;;
+esac
+"#;
+        fs::write(path, script.replace("@DATA@", &data.to_string_lossy())).unwrap();
+        fs::set_permissions(path, fs::Permissions::from_mode(0o755)).unwrap();
+    }
+
+    /// `json` saying the effect has an act.
+    fn with_act(json: &[u8]) -> Vec<u8> {
+        String::from_utf8(json.to_vec()).unwrap().replace("\"pixelfx\":{", "\"pixelfx\":{\"act\":{},").into_bytes()
+    }
+
+    /// What an effect `t/<name>` writes under each kind of case: the same sheet in all three renders, the layered one
+    /// as its `base` layer, and an act sheet when given.
+    fn effect_data(data: &Path, name: &str, sheet: &(Vec<u8>, Vec<u8>), act: Option<&(Vec<u8>, Vec<u8>)>, contact: Option<&[u8]>) {
+        let id = format!("t/{name}");
+        let json = if act.is_some() { with_act(&sheet.1) } else { sheet.1.clone() };
+        for kind in ["flat", "seed"] {
+            put(data, &format!("{id}/{kind}/{name}.png"), &sheet.0);
+            put(data, &format!("{id}/{kind}/{name}.json"), &json);
+        }
+        put(data, &format!("{id}/layered/{name}.base.png"), &sheet.0);
+        put(data, &format!("{id}/layered/{name}.json"), &json);
+        if let Some(act) = act {
+            put(data, &format!("{id}/act/t-{name}.sheet.png"), &act.0);
+            put(data, &format!("{id}/act/t-{name}.sheet.json"), &act.1);
+        }
+        if let Some(contact) = contact {
+            put(data, &format!("{id}/contact.png"), contact);
+        }
+    }
+
+    #[test]
+    fn a_canvas_review_runs_every_case_of_an_effect_with_the_canvas_found_once_and_writes_what_it_found() {
+        let t = scratch("e2e");
+        let (old_data, new_data) = (t.join("old-data"), t.join("new-data"));
+        let (old_bin, new_bin, old_tree, new_tree, run, sheets) = (t.join("old-cli"), t.join("new-cli"), t.join("old-tree"), t.join("new-tree"), t.join("run"), t.join("sheets"));
+        stub_cli(&old_bin, &old_data);
+        stub_cli(&new_bin, &new_data);
+        for tree in [&old_tree, &new_tree] {
+            fs::create_dir_all(tree.join("crates/pixelfx-effects/src/fx")).unwrap();
+        }
+        let list = "t/e   loop 1s   10x6   actor  d\nt/f   loop 1s   10x6   actor  d\nt/h   loop 1s   10x6   d\n";
+        put(&old_data, "list.txt", list.as_bytes());
+        // the old canvas is 10x6 with its origin at (5,3); the sheets are the 3x3 crop around the one drawn pixel
+        let (cw, ch) = (8 + (10 + 8), 30 + (6 + 24) + 8);
+        let mut contact: Vec<u8> = (0..cw * ch).flat_map(|_| [CONTACT_BG[0], CONTACT_BG[1], CONTACT_BG[2], 255]).collect();
+        contact[((46 + 3) * cw + 8 + 5) * 4..][..4].copy_from_slice(&RED);
+        let contact = encode_png(cw, ch, &contact);
+        let crop = sheet(3, 3, (1.0, 1.0), 1, 1, &[(0, 1, 1, RED)]);
+        // t/e: new pixels inside the old canvas (change), beyond it (growth), and in the act beyond the canvas but
+        // where the old frame showed something (change)
+        let old_act = sheet(12, 8, (6.0, 4.0), 1, 1, &[(0, 6, 4, RED), (0, 0, 4, RED)]);
+        let new_act = sheet(14, 10, (7.0, 5.0), 1, 1, &[(0, 7, 5, RED), (0, 1, 5, GREEN)]);
+        let new_e = sheet(8, 12, (4.0, 6.0), 1, 1, &[(0, 4, 6, RED), (0, 1, 6, GREEN), (0, 4, 1, GREEN)]);
+        effect_data(&old_data, "e", &crop, Some(&old_act), Some(&contact));
+        effect_data(&new_data, "e", &new_e, Some(&new_act), None);
+        // t/f: only growth beyond the old canvas
+        let new_f = sheet(12, 12, (6.0, 6.0), 1, 1, &[(0, 6, 6, RED), (0, 6, 1, GREEN)]);
+        effect_data(&old_data, "f", &crop, None, Some(&contact));
+        effect_data(&new_data, "f", &new_f, None, None);
+        // t/h: an act in the old build only
+        effect_data(&old_data, "h", &crop, Some(&old_act), None);
+        effect_data(&new_data, "h", &crop, None, None);
+
+        let sizes = parse_list(list);
+        let side = |mode| Sides { old_bin: &old_bin, old_tree: &old_tree, new_bin: &new_bin, new_tree: &new_tree, run: &run, sheets: &sheets, old_sha: "0123456789abcdef", mode, sizes: &sizes };
+        let canvas = side(Mode::Canvas);
+        let e = review_effect(&canvas, "t/e", Presence::Both).unwrap();
+        let labels: Vec<&str> = e.outcomes.iter().map(|o| o.label.as_str()).collect();
+        assert_eq!(labels, ["render --flat t/e", "render t/e", "render --seed 7 --flat t/e", "act t/e"]);
+        assert_eq!(e.acts, 1);
+        for o in &e.outcomes {
+            // the canvas reached every case: nothing is "unknown", and what lay inside it differs
+            assert!(o.failures.is_empty(), "{}: {:?}", o.label, o.failures);
+            assert!(o.notes.iter().any(|n| n.contains("pixels differ inside old rect")), "{}: {:?}", o.label, o.notes);
+            assert!(!o.notes.iter().any(|n| n.contains("canvas unknown")), "{}: {:?}", o.label, o.notes);
+            assert!(!o.sheets.is_empty() && o.sheets.iter().all(|s| sheets.join(&s.file).is_file()), "{}: a contact sheet per changed image", o.label);
+        }
+        // the flat case's contact sheet lays the old CANVAS on the new frame: wider than the new frame, which the
+        // 3x3 crop is not
+        let (old_img, old_grid) = (Image::decode(&crop.0).unwrap(), grid_of(&crop.1).unwrap());
+        let (new_img, new_grid) = (Image::decode(&new_e.0).unwrap(), grid_of(&new_e.1).unwrap());
+        let dims = |laid: Option<(Image, Image, OldRect)>| {
+            let (a, b, rect) = laid.unwrap();
+            let (c, _) = contact_sheet_in(Some(&a), Some(&b), "old 0123456789", "new", Some(&rect));
+            (c.w, c.h)
+        };
+        let (ca, cg, _) = on_canvas(&old_img, &old_grid, [-5.0, -3.0, 5.0, 3.0]).unwrap();
+        let (on_canvas_dims, on_crop_dims) = (dims(lay_on_union(&ca, &cg, &new_img, &new_grid)), dims(lay_on_union(&old_img, &old_grid, &new_img, &new_grid)));
+        assert_ne!(on_canvas_dims, on_crop_dims, "the fixture tells the canvas from the crop");
+        let written = Image::decode(&fs::read(sheets.join(&e.outcomes[0].sheets[0].file)).unwrap()).unwrap();
+        assert_eq!((written.w, written.h), on_canvas_dims);
+
+        // only growth: no change, but a contact sheet to look at, counted as grown
+        let f = review_effect(&canvas, "t/f", Presence::Both).unwrap();
+        assert_eq!(f.outcomes.len(), 3);
+        for o in &f.outcomes {
+            assert!(o.notes.is_empty() && o.failures.is_empty(), "{}: {:?} {:?}", o.label, o.notes, o.failures);
+            assert_eq!(o.aligned.grown, 1, "{}", o.label);
+            assert!(!o.sheets.is_empty() && o.sheets.iter().all(|s| sheets.join(&s.file).is_file()), "{}: growth gets its contact sheet", o.label);
+        }
+
+        // an act in one build only is itself the change, in every mode
+        let h = review_effect(&side(Mode::Plain), "t/h", Presence::Both).unwrap();
+        assert!(h.outcomes.iter().any(|o| o.label == "act t/h" && o.notes == ["act only in old"]), "{:?}", h.outcomes.iter().map(|o| (&o.label, &o.notes)).collect::<Vec<_>>());
+        assert_eq!(h.acts, 0);
+
+        // the whole run: the report, the index and the summary
+        let ids: Vec<String> = ["t/e", "t/f"].map(String::from).to_vec();
+        let report = compare(&canvas, &ids, &ids, &ids, 2, Some("main"), false).unwrap();
+        assert_eq!(report.summary, "2 effects, 1 acts compared; 4 changed (4 differ inside old rect); 0 aligned-identical; 3 grown beyond cut edges only");
+        assert_eq!(report.code, 0);
+        assert_eq!(report.lines.iter().filter(|l| l.starts_with("changed ")).count(), 4);
+        let index = fs::read_to_string(report.index.expect("an index of the contact sheets")).unwrap();
+        assert!(index.contains("render-flat__t__e--e.png") && index.contains("actsheet__t__e--t-e.sheet.png") && index.contains("render-flat__t__f--f.png"), "{index}");
+        let same = compare(&canvas, &ids, &ids, &ids, 2, None, true).unwrap();
+        assert!(same.summary.ends_with("; base is HEAD and the tree is clean: nothing to compare"), "{}", same.summary);
+        let _ = fs::remove_dir_all(&t);
+    }
+
+    #[test]
+    fn only_tracked_changes_make_the_tree_differ_from_its_base() {
+        // untracked files (an index.html of a review, scratch) are not what the build sees of a revision
+        let tmp = scratch("clean");
+        sh(&tmp, &["init", "-q"]);
+        fs::write(tmp.join("x.txt"), "one").unwrap();
+        sh(&tmp, &["add", "x.txt"]);
+        sh(&tmp, &["commit", "-q", "-m", "one"]);
+        let head = sh(&tmp, &["rev-parse", "HEAD"]);
+        assert!(tree_unchanged(&tmp, &head).unwrap());
+        fs::write(tmp.join("scratch.txt"), "x").unwrap();
+        assert!(tree_unchanged(&tmp, &head).unwrap(), "an untracked file is no change");
+        fs::write(tmp.join("x.txt"), "two").unwrap();
+        assert!(!tree_unchanged(&tmp, &head).unwrap(), "a tracked edit is");
+        assert!(!tree_unchanged(&tmp, "0123456789abcdef0123456789abcdef01234567").unwrap(), "and another base is");
+        let _ = fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn a_faint_drawing_that_fits_many_places_is_placed_without_scanning_every_pixel_of_each() {
+        // 441 places fit (nothing is drawn strongly): scanning the whole canvas of every sampled frame for each took
+        // 26 s here, the 100 x 60 crop in a 120 x 80 canvas; the answer must come in well under a second
+        let (w, h, n) = (120usize, 80usize, 24usize);
+        let (cw, ch) = (8 + (w + 8) * 12, 30 + n.div_ceil(12) * (h + 24) + 8);
+        let mut rgba: Vec<u8> = (0..cw * ch).flat_map(|_| [CONTACT_BG[0], CONTACT_BG[1], CONTACT_BG[2], 255]).collect();
+        let cols = 12;
+        let dots: Vec<(usize, usize, usize)> = (0..n).map(|i| (i, 40 + i, 30)).collect();
+        for &(i, x, y) in &dots {
+            rgba[((30 + (i / cols) * (h + 24) + 16 + y) * cw + 8 + (i % cols) * (w + 8) + x) * 4..][..4].copy_from_slice(&[13, 11, 16, 255]);
+        }
+        let contact = Image { w: cw, h: ch, rgba };
+        let px: Vec<(usize, usize, usize, [u8; 4])> = dots.iter().map(|&(i, x, y)| (i, x - 10, y - 10, [13, 11, 16, 255])).collect();
+        let (png, json) = sheet(100, 60, (10.0, 10.0), n, 12, &px);
+        let (img, g) = (Image::decode(&png).unwrap(), grid_of(&json).unwrap());
+        let t0 = std::time::Instant::now();
+        let r = canvas_rel(&contact, (w, h), &img, &g);
+        assert_eq!(r, Some([-20.0, -20.0, 100.0, 60.0]), "the dots move one pixel a frame, which only the crop's true place follows");
+        assert!(t0.elapsed() < std::time::Duration::from_secs(5), "{:?}", t0.elapsed());
     }
 
     #[test]
