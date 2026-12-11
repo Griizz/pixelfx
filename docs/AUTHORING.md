@@ -52,7 +52,7 @@ A few more `Meta` fields describe the looks a game can bake. All default through
   empty canvas, which `pixelfx check` rejects). `fixed!(size: [w, h], origin: [x, y])` is a canvas that does not
   change; write a function for an effect whose canvas follows its options (a radius, a length). The frame count is
   `duration * fps`.
-- `screen: true`: a full-screen effect (weather, transitions) whose canvas edge is not faded.
+- `screen: true`: a full-screen effect (weather, transitions).
 - `steps: &[("radius", Step::Num(4.0)), ("palette", Step::Ramp(16))]`: how finely an option is rounded into a look.
   Unlisted numbers round to whole units, ramps to 8 levels per channel.
 - `placements`: `Placements::FRAME` (one frame at a pivot, the default), `Placements::STRIP` (a horizontally seamless

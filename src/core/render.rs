@@ -113,32 +113,6 @@ impl Crop {
     }
 }
 
-/// Ease the light out over the last e pixels of the canvas, in place. (JS default e = 8.)
-pub fn edge_fade(f: &mut Frame, e: usize) {
-    let (w, h) = (f.w as i64, f.h as i64);
-    let e = e as i64;
-    for y in 0..h {
-        let ey = y.min(h - 1 - y);
-        let mut x = 0;
-        while x < w {
-            let ee = ey.min(x).min(w - 1 - x);
-            if ee >= e {
-                x = w - 1 - e + 1;
-                continue;
-            }
-            let i = (y * w + x) as usize;
-            let l = f.light[i];
-            if l & 0xffffff != 0 {
-                let u = (ee as f64 + 0.5) / e as f64;
-                let k = u * u * (3.0 - 2.0 * u);
-                let ch = |s: u32| js::round(((l >> s) & 255) as f64 * k) as u32;
-                f.light[i] = (l & 0xff00_0000) | ch(0) | (ch(8) << 8) | (ch(16) << 16);
-            }
-            x += 1;
-        }
-    }
-}
-
 fn bg_buf(kind: &str, w: usize, h: usize, ground: f64) -> Option<Vec<u32>> {
     (kind != "none").then(|| backdrop(kind, w, h, ground))
 }
@@ -198,7 +172,6 @@ pub fn render_frames(effect: &'static Effect, opts: &RenderOpts) -> Rendered {
     let flip = opts.options.as_ref().is_some_and(|x| x.flag("flip"));
     let mut inst = instance(effect, opts);
     let actor = (meta.actor != 0 && !opts.no_actor).then(|| inst.options.actor.clone().unwrap_or_else(|| stock_actor(1)));
-    let fade = m == 0 && !meta.screen;
     let mut frames = Vec::with_capacity(n);
     for i in 0..n {
         if i > 0 {
@@ -217,10 +190,6 @@ pub fn render_frames(effect: &'static Effect, opts: &RenderOpts) -> Rendered {
             draw_actor(&mut p, actor, a);
         }
         inst.draw(&mut shown, Some(Pass::Front));
-        if fade {
-            edge_fade(&mut bare, 8);
-            edge_fade(&mut shown, 8);
-        }
         let mut color = vec![0u8; w * h * 4];
         composite(&shown, &mut color, bg.as_deref().map_or(Bg::None, Bg::Buf), 1.0);
         let mut clear = vec![0u8; w * h * 4];
@@ -315,8 +284,6 @@ mod tests {
 
     const RED: u32 = 0xff00_00ff;
     const GREEN: u32 = 0xff00_ff00;
-    /// A light of (r, g, b) = (200, 100, 255), opaque.
-    const LIT: u32 = 0xffff_64c8;
 
     const fn meta(duration: f64, loop_: bool) -> Meta {
         Meta { name: "fixture", duration, loop_, ..Meta::DEFAULT }
@@ -470,96 +437,6 @@ mod tests {
         assert_eq!(rgba_at(&f.clear, 8, 5, 1), [0, 0, 0, 0]);
         let f = &render_frames(&TICK, &opts(None, None)).frames[0];
         assert_eq!(rgba_at(&f.color, 8, 5, 1), [0, 0, 0, 0]);
-    }
-
-    fn glow(p: &mut Painter<'_>, _t: f64, _o: &Opts) {
-        p.light(0.0, 0.0, 0x00ff_64c8, 1.0);
-        p.light(3.0, 3.0, 0x00ff_64c8, 1.0);
-    }
-    static GLOW: Effect = Effect { meta: Meta { geometry: crate::fixed!(size: [24.0, 24.0], origin: [0.0, 0.0]), ..meta(0.0, false) }, draw: Some(glow), ..Effect::EMPTY };
-    static GLOW_SCREEN: Effect = Effect { meta: Meta { screen: true, geometry: crate::fixed!(size: [320.0, 180.0], origin: [0.0, 0.0]), ..meta(0.0, false) }, draw: Some(glow), ..Effect::EMPTY };
-
-    #[test]
-    fn render_frames_fades_the_light_at_the_edges_only_without_margin_and_off_screen() {
-        let r = render_frames(&GLOW, &opts(None, None));
-        let l = &r.frames[0].light;
-        // 0 and 3 pixels from the edge: smoothstep of (d + 0.5) / 8 of each channel, alpha kept
-        assert_eq!(l[0], 0xff03_0102);
-        assert_eq!(l[3 * 24 + 3], 0xff68_2951);
-        // a margin: nothing is faded, the lights moved in by it
-        let l = &render_frames(&GLOW, &opts(None, Some(3))).frames[0].light;
-        assert_eq!((l[3 * 30 + 3], l[6 * 30 + 6]), (LIT, LIT));
-        // a screen effect: nothing is faded
-        let l = &render_frames(&GLOW_SCREEN, &opts(None, None)).frames[0].light;
-        assert_eq!(l[0], LIT);
-    }
-
-    // ---- edge_fade
-
-    fn lit_frame(w: usize, h: usize, at: &[(usize, usize, u32)]) -> Frame {
-        let mut f = create_frame(w, h, 0, 0);
-        for &(x, y, c) in at {
-            f.light[y * w + x] = c;
-        }
-        f
-    }
-    /// `LIT` after the fade at 0, 3 and 7 pixels in with e = 8: smoothstep of (d + 0.5) / 8 per channel.
-    const EE0: u32 = 0xff03_0102;
-    const EE3: u32 = 0xff68_2951;
-    const EE7: u32 = 0xfffc_63c6;
-
-    #[test]
-    fn edge_fade_scales_the_light_by_a_smoothstep_of_the_distance_to_the_nearest_edge() {
-        let mut f = lit_frame(20, 20, &[(0, 10, LIT), (3, 10, LIT), (7, 10, LIT), (8, 10, LIT), (10, 10, LIT), (11, 10, LIT), (12, 10, LIT)]);
-        edge_fade(&mut f, 8);
-        assert_eq!(f.light[10 * 20], EE0);
-        assert_eq!(f.light[10 * 20 + 3], EE3);
-        assert_eq!(f.light[10 * 20 + 7], EE7);
-        // from the e-th pixel on, nothing changes
-        assert_eq!(f.light[10 * 20 + 8], LIT);
-        assert_eq!(f.light[10 * 20 + 10], LIT);
-        // on the far side the band starts 8 pixels from the right edge: x = 11 is the 8th, x = 12 the 7th
-        assert_eq!(f.light[10 * 20 + 11], LIT);
-        assert_eq!(f.light[10 * 20 + 12], EE7);
-    }
-
-    #[test]
-    fn edge_fade_is_the_same_from_every_side_and_by_the_nearer_edge_at_a_corner() {
-        let mut f = lit_frame(20, 20, &[(19, 10, LIT), (10, 0, LIT), (10, 19, LIT), (0, 0, LIT), (19, 19, LIT), (3, 0, LIT), (16, 19, LIT)]);
-        edge_fade(&mut f, 8);
-        for (x, y) in [(19, 10), (10, 0), (10, 19), (0, 0), (19, 19)] {
-            assert_eq!(f.light[y * 20 + x], EE0, "({x}, {y})");
-        }
-        // (3, 0) is 3 from the left but 0 from the top; (16, 19) 3 from the right, 0 from the bottom
-        assert_eq!(f.light[3], EE0);
-        assert_eq!(f.light[19 * 20 + 16], EE0);
-        let mut g = lit_frame(20, 20, &[(3, 3, LIT), (16, 16, LIT)]);
-        edge_fade(&mut g, 8);
-        assert_eq!((g.light[3 * 20 + 3], g.light[16 * 20 + 16]), (EE3, EE3));
-    }
-
-    #[test]
-    fn edge_fade_keeps_alpha_and_leaves_colour_and_unlit_pixels() {
-        let mut f = lit_frame(20, 20, &[(0, 10, 0x80ff_64c8), (0, 5, 0xff00_0000)]);
-        f.color[10 * 20] = RED;
-        edge_fade(&mut f, 8);
-        assert_eq!(f.light[10 * 20], 0x8003_0102);
-        // alpha alone is no light
-        assert_eq!(f.light[5 * 20], 0xff00_0000);
-        assert_eq!(f.color[10 * 20], RED);
-    }
-
-    #[test]
-    fn edge_fade_takes_the_width_of_the_band_as_a_parameter_and_fades_a_canvas_narrower_than_it() {
-        // e = 4: 3 pixels in is u = 3.5 / 4
-        let mut f = lit_frame(20, 20, &[(3, 10, LIT), (4, 10, LIT)]);
-        edge_fade(&mut f, 4);
-        assert_eq!(f.light[10 * 20 + 3], 0xfff4_60bf);
-        assert_eq!(f.light[10 * 20 + 4], LIT);
-        // 6 x 6 is within 2 of an edge everywhere (e = 8): the middle is 2 in
-        let mut f = lit_frame(6, 6, &[(3, 3, LIT)]);
-        edge_fade(&mut f, 8);
-        assert_eq!(f.light[3 * 6 + 3], 0xff3b_172e);
     }
 
     // ---- backdrop, actor, and the two passes

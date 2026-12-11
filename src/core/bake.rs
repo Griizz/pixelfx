@@ -2,7 +2,7 @@
 
 use super::fx::{clear_frame, create_split_frame, layer_rgba, Effect, Frame, FxInstance};
 use super::painter::Layer;
-use super::render::{canvas, edge_fade, instance, RenderOpts};
+use super::render::{canvas, instance, RenderOpts};
 
 /// An effect being baked into a sprite sheet per layer: its frames come in the order they play (`step`), or in any
 /// order for a draw-only effect (`frame_at`).
@@ -13,7 +13,6 @@ pub struct Bake {
     origin: [f64; 2],
     n: usize,
     i: usize,
-    fade: bool,
 }
 
 impl Bake {
@@ -34,7 +33,6 @@ impl Bake {
             origin: g.origin,
             n: g.frames,
             i: 0,
-            fade: m == 0 && !meta.screen,
         }
     }
     /// Frame size, margin included.
@@ -78,17 +76,10 @@ impl Bake {
         self.paint();
         &self.frame
     }
-    /// Paint the instance at its time into the frame and fade its edges.
+    /// Paint the instance at its time into the frame.
     fn paint(&mut self) {
         clear_frame(&mut self.frame);
         self.inst.draw(&mut self.frame, None);
-        if self.fade {
-            edge_fade(&mut self.frame, 8);
-        }
-    }
-    /// Whether `step` fades the frame's edges (no margin and not a screen effect).
-    pub fn fade(&self) -> bool {
-        self.fade
     }
     /// The split frame of the last `step` or `frame_at`.
     pub fn frame(&self) -> &Frame {
@@ -229,13 +220,6 @@ mod tests {
     /// `w` x `h` rows of `.` with a `#` at each of `set`.
     fn rows(w: usize, h: usize, set: &[(usize, usize)]) -> String {
         (0..h).map(|y| (0..w).map(|x| if set.contains(&(x, y)) { '#' } else { '.' }).collect::<String>()).collect::<Vec<_>>().join("\n")
-    }
-    fn rgba_at(buf: &[u8], w: usize, x: usize, y: usize) -> [u8; 4] {
-        let i = (y * w + x) * 4;
-        buf[i..i + 4].try_into().unwrap()
-    }
-    fn layer_buf(bake: &Bake, l: Layer) -> Vec<u8> {
-        bake.rgba().into_iter().find(|(k, _)| *k == l).unwrap().1
     }
     fn opts(fps: Option<f64>, margin: Option<usize>) -> RenderOpts {
         RenderOpts { fps, margin, ..RenderOpts::default() }
@@ -383,51 +367,6 @@ mod tests {
         }
     }
 
-    /// Light at four distances from the left edge (0, 3, 7 and 8 pixels) and a colour pixel at the edge.
-    fn glow(p: &mut Painter<'_>, _t: f64, _o: &Opts) {
-        p.px(1.0, 0.0, RED);
-        for (x, y) in [(0.0, 0.0), (3.0, 3.0), (7.0, 12.0), (8.0, 8.0)] {
-            p.light(x, y, LIGHT, 1.0);
-        }
-    }
-    static GLOW: Effect = Effect {
-        meta: Meta { name: "glow", geometry: crate::fixed!(size: [24.0, 24.0], origin: [0.0, 0.0]), duration: 0.0, ..Meta::DEFAULT },
-        draw: Some(glow),
-        ..Effect::EMPTY
-    };
-    static GLOW_SCREEN: Effect = Effect {
-        meta: Meta { name: "glow-screen", screen: true, geometry: crate::fixed!(size: [320.0, 180.0], origin: [0.0, 0.0]), duration: 0.0, ..Meta::DEFAULT },
-        draw: Some(glow),
-        ..Effect::EMPTY
-    };
-
-    #[test]
-    fn edge_fade_eases_the_light_in_the_last_eight_pixels_and_leaves_colour_alone() {
-        let mut bake = Bake::new(&GLOW, &opts(None, None));
-        assert!(bake.fade());
-        assert!(bake.step());
-        let light = layer_buf(&bake, Layer::Light);
-        // smoothstep of (distance + 0.5) / 8 of each channel: 0.0112, 0.4067, 0.9888, and none at 8
-        assert_eq!(rgba_at(&light, 24, 0, 0), [2, 1, 3, 255]);
-        assert_eq!(rgba_at(&light, 24, 3, 3), [81, 41, 104, 255]);
-        assert_eq!(rgba_at(&light, 24, 7, 12), [198, 99, 252, 255]);
-        assert_eq!(rgba_at(&light, 24, 8, 8), [200, 100, 255, 255]);
-        assert_eq!(rgba_at(&layer_buf(&bake, Layer::Base), 24, 1, 0), [255, 0, 0, 255]);
-    }
-
-    #[test]
-    fn no_edge_fade_with_a_margin_or_for_a_screen_effect() {
-        let mut bake = Bake::new(&GLOW, &opts(None, Some(3)));
-        assert!(!bake.fade());
-        assert!(bake.step());
-        // the corner light is now 3 pixels in, untouched
-        assert_eq!(rgba_at(&layer_buf(&bake, Layer::Light), 30, 3, 3), [200, 100, 255, 255]);
-        let mut bake = Bake::new(&GLOW_SCREEN, &opts(None, None));
-        assert!(!bake.fade());
-        assert!(bake.step());
-        assert_eq!(rgba_at(&layer_buf(&bake, Layer::Light), 320, 0, 0), [200, 100, 255, 255]);
-    }
-
     /// One mark per layer, side by side well inside the canvas: a half-transparent one on Base.
     fn all_four(p: &mut Painter<'_>, _t: f64, _o: &Opts) {
         p.on(Layer::Back);
@@ -513,7 +452,7 @@ mod tests {
     }
 
     /// Colour drawn Front first, then Back and Base over the same pixels, half transparent; light on the left edge,
-    /// in the fade, and mid-canvas; all of it moving with t.
+    /// near the edge, and mid-canvas; all of it moving with t.
     fn stack(p: &mut Painter<'_>, t: f64, _o: &Opts) {
         let x = (t * 4.0).round();
         p.on(Layer::Front);
@@ -534,15 +473,15 @@ mod tests {
     };
 
     /// What the engine promises of a split bake against the same instance drawn flat: the same pixels covered, the
-    /// same light, and the same edge fade on the light (colours may differ where layers overlap: layer order against
+    /// same light (colours may differ where layers overlap: layer order against
     /// draw order).
     #[test]
     fn the_layers_of_a_frame_cover_what_the_flat_frame_covers_and_hold_its_light() {
-        for fade_margin in [None, Some(2)] {
-            let o = opts(Some(4.0), fade_margin);
+        for margin in [None, Some(2)] {
+            let o = opts(Some(4.0), margin);
             let mut bake = Bake::new(&STACK, &o);
             let mut inst = instance(&STACK, &o);
-            let m = fade_margin.unwrap_or(0) as i32;
+            let m = margin.unwrap_or(0) as i32;
             let (w, h) = bake.size();
             let mut flat = create_frame(w, h, -m, -m);
             let mut i = 0;
@@ -552,15 +491,12 @@ mod tests {
                 }
                 clear_frame(&mut flat);
                 inst.draw(&mut flat, None);
-                if bake.fade() {
-                    edge_fade(&mut flat, 8);
-                }
                 let b = bake.frame();
-                assert!(b.light == flat.light, "margin {fade_margin:?} frame {i}: light differs");
+                assert!(b.light == flat.light, "margin {margin:?} frame {i}: light differs");
                 let mut covered = 0;
                 for (k, &c) in flat.color.iter().enumerate() {
                     let layered = Layer::COLORS.iter().any(|&l| b.pixels(l)[k] >> 24 != 0);
-                    assert_eq!(c >> 24 != 0, layered, "margin {fade_margin:?} frame {i}: pixel {k}");
+                    assert_eq!(c >> 24 != 0, layered, "margin {margin:?} frame {i}: pixel {k}");
                     covered += layered as usize;
                 }
                 assert!(covered >= 2 && drawn(b).len() == 4, "the test effect draws on every layer");
