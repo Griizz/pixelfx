@@ -5,6 +5,7 @@
 
 #![allow(dead_code)]
 
+use pixelfx::core::bounds::{ellipse_reach, ray_reach, reach};
 use pixelfx::core::js;
 use pixelfx::core::*;
 use std::sync::LazyLock;
@@ -202,6 +203,16 @@ pub fn soft(p: &mut Painter, x: f64, y: f64, r: f64, c: u32, a: f64) {
     }
 }
 
+/// A flame puff's glow is `r * PUFF_GLOW.0 + PUFF_GLOW.1` wide, `r` at most its `size`.
+pub const PUFF_GLOW: (f64, f64) = (2.4, 2.0);
+/// Smoke's radius is `size * (SMOKE_R.0 + swell * SMOKE_R.1 + age * SMOKE_GROW)`, the grow for plain and big.
+pub const SMOKE_R: (f64, f64) = (0.65, 0.45);
+pub const SMOKE_GROW: (f64, f64) = (0.4, 0.5);
+/// A big ember's light is this wide.
+pub const EMBER_GLOW: f64 = 8.0;
+/// A spark's streak is at most this long.
+pub const SPARK_LEN: f64 = 9.0;
+
 /// A ball of flame with life left k cooling down the hot-first ramp H as it ages.
 /// JS defaults: glow_k 0.18, tx 0, ty -1.
 #[allow(clippy::too_many_arguments)]
@@ -227,7 +238,7 @@ pub fn fire_puff(p: &mut Painter, x: f64, y: f64, k: f64, size: f64, frac: f64, 
         solid(p, x - r * 0.28, y - r * 0.34, r * 0.36, hh[js::max(0.0, idx - 1.0) as usize]);
     }
     if idx < 6.0 {
-        p.glow(x, y, r * 2.4 + 2.0, c, glow_k * k);
+        p.glow(x, y, r * PUFF_GLOW.0 + PUFF_GLOW.1, c, glow_k * k);
     }
 }
 
@@ -251,7 +262,7 @@ pub fn smoke_puff(p: &mut Painter, x: f64, y: f64, k: f64, size: f64, col: u32, 
     let was = p.layer();
     p.on(Layer::Front);
     let age = 1.0 - k;
-    let r = size * (0.65 + js::min(1.0, age * 2.5) * 0.45 + age * (if big { 0.5 } else { 0.4 }));
+    let r = size * (SMOKE_R.0 + js::min(1.0, age * 2.5) * SMOKE_R.1 + age * (if big { SMOKE_GROW.1 } else { SMOKE_GROW.0 }));
     let a = js::min(1.0, age * 12.0) * js::min(1.0, k * 2.4) * (if big { 0.7 } else { 0.58 }) * a_mul;
     let c = if col != 0 { mix(col, ramp_at(&SMOKE_RAMP, age), age) } else { ramp_at(&SMOKE_RAMP, age * 1.05) };
     soft(p, x, y, r, c, a * 0.45);
@@ -277,7 +288,7 @@ pub fn ember(p: &mut Painter, x: f64, y: f64, k: f64, size: f64, cols: &[u32], p
         p.px(x, y - 1.0, rim);
         p.px(x, y + 1.0, rim);
         p.px(x, y, c);
-        p.glow(x, y, 8.0, c, 0.4 * k);
+        p.glow(x, y, EMBER_GLOW, c, 0.4 * k);
         return;
     }
     p.px(x, y, c);
@@ -296,7 +307,7 @@ pub fn spark(p: &mut Painter, x: f64, y: f64, vx: f64, vy: f64, k: f64, cols: &[
     let sp = if h == 0.0 || h.is_nan() { 1.0 } else { h };
     let ux = vx / sp;
     let uy = vy / sp;
-    let len = js::min(9.0, 1.0 + sp * 0.022);
+    let len = js::min(SPARK_LEN, 1.0 + sp * 0.022);
     let head = if k > 0.6 { cols[0] } else if k > 0.3 { cols[1] } else { cols[2] };
     p.line(x - ux * len, y - uy * len, x - ux * len * 0.4, y - uy * len * 0.4, if k > 0.5 { head } else { cols[cols.len() - 1] }, 1.0);
     p.line(x - ux * len * 0.45, y - uy * len * 0.45, x, y, head, 1.0);
@@ -399,6 +410,73 @@ pub fn sim_draw(p: &mut Painter, ps: &mut Particles, hh: &[u32], pass: Option<Pa
 
 static SMOKE1: LazyLock<u32> = LazyLock::new(|| hex("#5b5566"));
 
+/// A range `[lo, hi]`.
+pub type Span = [f64; 2];
+/// A draw from `s`.
+pub fn between(r: &Rng, s: Span) -> f64 {
+    r.range(s[0], s[1])
+}
+
+// ---- the shapes of a flame's motion and what it sheds. Every number that decides how far a fire reaches sits
+// here, read by the drawing and by `burn_reach`/`tongue_reach`; the drift triples are (accel y, drag x, drag y).
+/// A tongue's height is `h * (1 + H_SWING * noise + LEAP.1 * max(0, noise - LEAP.0))`, at most `h * 1.88`.
+pub const H_SWING: f64 = 0.25;
+pub const LEAP: (f64, f64) = (0.55, 1.4);
+/// A tip's sweep: `noise * (1 + h * SWEEP.0) + lean * h * SWEEP.1 - clamp(dx * SWEEP.2, ±SWEEP.3)`.
+pub const SWEEP: (f64, f64, f64, f64) = (0.08, 0.9, 0.3, 2.5);
+/// Where a tip sits: its sweep times `.0`, up by `.1` of its height, down by `.2`.
+pub const TIP: (f64, f64, f64) = (0.85, 0.88, 3.0);
+/// A tongue's edge is torn by noise of `TONGUE_JIT` and swayed by `WOB.0 + h * WOB.1`.
+pub const TONGUE_JIT: f64 = 0.5;
+pub const WOB: (f64, f64) = (1.1, 0.04);
+const TONGUE_DX: f64 = 0.3;
+const TONGUE_BASE: f64 = 2.0;
+const TONGUE_H: Span = [0.92, 1.08];
+const TONGUE_W: Span = [0.92, 1.08];
+// the smoke plume
+const PLUME_X: f64 = 0.7;
+const PLUME_Y: (f64, Span) = (0.8, [0.0, 6.0]);
+const PLUME_VX: Span = [-2.0, 2.0];
+const PLUME_VY: Span = [10.0, 17.0];
+const PLUME_SIZE: Span = [0.7, 1.1];
+pub const PLUME_PULL: (f64, f64, f64) = (-20.0, 1.6, 1.0);
+const PLUME_SWAY: (f64, f64) = (1.5, 2.5);
+// the puffs shed from the tips: burn `SHED_FIRE`, some then smoke for up to `SHED_SL[1]` more
+pub const SHED_FIRE: Span = [0.14, 0.3];
+pub const SHED_SMOKES: f64 = 0.45;
+pub const SHED_SL: Span = [0.8, 1.4];
+pub const SHED_OX: Span = [-1.0, 1.0];
+pub const SHED_OY: Span = [0.0, 4.0];
+pub const SHED_VX: Span = [-4.0, 4.0];
+pub const SHED_VY: Span = [15.0, 30.0];
+pub const SHED_SIZE: Span = [0.8, 1.6];
+pub const SHED_ENV: (f64, f64) = (0.8, 0.6);
+pub const SHED_PULL: (f64, f64, f64) = (-95.0, 5.0, 3.2);
+/// The smoke starts at `.0` of the puff's speed, lifted by `.1`, a size of `.2` of its puff.
+pub const SHED_SMOKE: (f64, f64, f64) = (0.6, -6.0, 0.7);
+pub const SHED_SMOKE_PULL: (f64, f64, f64) = (-16.0, 1.6, 1.2);
+// the licks torn off the tips
+pub const LICK_VX: Span = [-3.0, 3.0];
+pub const LICK_VY: Span = [12.0, 22.0];
+pub const LICK_SIZE: Span = [0.9, 1.6];
+pub const LICK_ENV: (f64, f64) = (0.8, 0.5);
+pub const LICK_LIFE: f64 = 0.26;
+pub const LICK_LIFT: f64 = 2.0;
+// the embers
+pub const EMBER_Y: Span = [0.3, 0.8];
+pub const EMBER_VX: Span = [-15.0, 15.0];
+pub const EMBER_VY: Span = [25.0, 60.0];
+pub const EMBER_LIFE: Span = [1.1, 2.4];
+pub const EMBER_BIG: f64 = 0.15;
+pub const EMBER_SIZE: Span = [1.0, 1.6];
+pub const EMBER_PULL: (f64, f64, f64) = (-30.0, 1.6, 1.6);
+/// An ember wanders sideways by up to `.0 * 2` and up and down by `.1 * 2`.
+pub const EMBER_SWAY: (f64, f64) = (7.0, 2.0);
+// the light: the wash leans by `lean * BURN_LEAN_LIGHT`; (rise as a share of height, radius as a share of `glow_r`)
+const BURN_LEAN_LIGHT: f64 = 12.0;
+const BURN_LIGHT: [(f64, f64, f64); 3] = [(0.35, 1.5, 0.22), (0.75, 1.0, 0.34), (0.2, 0.32, 0.2)];
+const BURN_HEART: (f64, f64, f64) = (2.0, 8.0, 0.14);
+
 /// `burn()` options. `BurnOpts::new(H, D, NL, S, height)` sets the JS defaults for everything else.
 pub struct BurnOpts<'a> {
     pub h: &'a [u32],
@@ -481,16 +559,16 @@ impl Burn {
     }
     fn height(&self, i: usize, tt: f64) -> f64 {
         let Tongue { h, n, .. } = self.tt[i];
-        let leap = js::max(0.0, self.nl.at(tt, 2.6, n + 70.0, 0.0) - 0.55) * 1.4;
-        (h + 0.25 * h * self.nl.at(tt, 3.3, n, 0.0) + h * leap) * (0.9 + 0.1 * self.fla(tt))
+        let leap = js::max(0.0, self.nl.at(tt, 2.6, n + 70.0, 0.0) - LEAP.0) * LEAP.1;
+        (h + H_SWING * h * self.nl.at(tt, 3.3, n, 0.0) + h * leap) * (0.9 + 0.1 * self.fla(tt))
     }
     fn sweep(&self, i: usize, tt: f64, h: f64) -> f64 {
-        self.nl.at(tt, 2.2, self.tt[i].n + 40.0, 0.0) * (1.0 + h * 0.08) + self.lean(tt) * h * 0.9 - clamp(self.tt[i].dx * 0.3, -2.5, 2.5)
+        self.nl.at(tt, 2.2, self.tt[i].n + 40.0, 0.0) * (1.0 + h * SWEEP.0) + self.lean(tt) * h * SWEEP.1 - clamp(self.tt[i].dx * SWEEP.2, -SWEEP.3, SWEEP.3)
     }
     /// Where tongue i's tip is at time tt: [x, y, height].
     pub fn tip(&self, i: usize, tt: f64) -> [f64; 3] {
         let h = self.height(i, tt);
-        [self.x + self.tt[i].dx + self.sweep(i, tt, h) * 0.85, self.y + self.tt[i].y - h * 0.88 + 3.0, h]
+        [self.x + self.tt[i].dx + self.sweep(i, tt, h) * TIP.0, self.y + self.tt[i].y - h * TIP.1 + TIP.2, h]
     }
 }
 
@@ -546,9 +624,9 @@ pub fn burn(p: &mut Painter, t: f64, tongues: &[TongueDef], o: BurnOpts) -> Burn
         .iter()
         .enumerate()
         .map(|(i, &[dx, dy, h, wd, back])| {
-            let dx = dx + r.range(-0.3, 0.3);
-            let h2 = 2.0 + hc * h * r.range(0.92, 1.08);
-            let w2 = wd * r.range(0.92, 1.08);
+            let dx = dx + r.range(-TONGUE_DX, TONGUE_DX);
+            let h2 = TONGUE_BASE + hc * h * between(&r, TONGUE_H);
+            let w2 = wd * between(&r, TONGUE_W);
             Tongue { dx, y: dy, h: h2, w: w2, back: back != 0.0 && !back.is_nan(), env: h, n: (s * 7.0 + i as f64) * 13.0 }
         })
         .collect();
@@ -560,7 +638,7 @@ pub fn burn(p: &mut Painter, t: f64, tongues: &[TongueDef], o: BurnOpts) -> Burn
         let tg = &b.tt[i];
         let h = b.height(i, t);
         let layers = if tg.back { BACK_LAYERS } else if tg.w > 2.2 { BIG_LAYERS } else { LAYERS };
-        flame_tongue(p, bx + tg.dx, by + tg.y, h, tg.w, b.sweep(i, t, h), &nf, tg.n, hh, layers, 0.5, 1.1 + h * 0.04);
+        flame_tongue(p, bx + tg.dx, by + tg.y, h, tg.w, b.sweep(i, t, h), &nf, tg.n, hh, layers, TONGUE_JIT, WOB.0 + h * WOB.1);
     };
 
     // the plume: each puff keeps the sway the plume had when it left, so the wiggle climbs it
@@ -572,18 +650,18 @@ pub fn burn(p: &mut Painter, t: f64, tongues: &[TongueDef], o: BurnOpts) -> Burn
         count(o.smoke),
         s + 300.0,
         |r, _| {
-            let x = r.range(-w, w) * 0.7;
-            let y = -hc * 0.8 - r.range(0.0, 6.0);
-            let vx = r.range(-2.0, 2.0);
-            let vy = -r.range(10.0, 17.0);
+            let x = r.range(-w, w) * PLUME_X;
+            let y = -hc * PLUME_Y.0 - between(r, PLUME_Y.1);
+            let vx = between(r, PLUME_VX);
+            let vy = -between(r, PLUME_VY);
             let life = r.range(sl0, sl1);
-            let s = r.range(0.7, 1.1) * smoke_size;
+            let s = between(r, PLUME_SIZE) * smoke_size;
             Plume { x, y, vx, vy, life, s }
         },
         |q| q.life,
         |q, age, _| {
-            let [x, y, _, _] = drift(q.x, q.y, q.vx, q.vy, age, wind, -20.0, 1.6, 1.0);
-            smoke_puff(p, bx + x + nl.at(t - age, 0.8, s + 60.0, 0.0) * (1.5 + 2.5 * age), by + y, 1.0 - age / q.life, q.s, smoke, false, 1.0);
+            let [x, y, _, _] = drift(q.x, q.y, q.vx, q.vy, age, wind, PLUME_PULL.0, PLUME_PULL.1, PLUME_PULL.2);
+            smoke_puff(p, bx + x + nl.at(t - age, 0.8, s + 60.0, 0.0) * (PLUME_SWAY.0 + PLUME_SWAY.1 * age), by + y, 1.0 - age / q.life, q.s, smoke, false, 1.0);
         },
     );
     // flame puffs shed from the tips
@@ -595,21 +673,21 @@ pub fn burn(p: &mut Painter, t: f64, tongues: &[TongueDef], o: BurnOpts) -> Burn
         s + 200.0,
         |r, j| {
             let i = j % n_t;
-            let fire = r.range(0.14, 0.3);
-            let smokes = r.chance(0.45);
-            let sl = r.range(0.8, 1.4);
-            let ox = r.range(-1.0, 1.0);
-            let oy = r.range(0.0, 4.0);
-            let vx = r.range(-4.0, 4.0);
-            let vy = -r.range(15.0, 30.0);
-            let sz = r.range(0.8, 1.6) * (0.8 + 0.6 * b.tt[i].env);
+            let fire = between(r, SHED_FIRE);
+            let smokes = r.chance(SHED_SMOKES);
+            let sl = between(r, SHED_SL);
+            let ox = between(r, SHED_OX);
+            let oy = between(r, SHED_OY);
+            let vx = between(r, SHED_VX);
+            let vy = -between(r, SHED_VY);
+            let sz = between(r, SHED_SIZE) * (SHED_ENV.0 + SHED_ENV.1 * b.tt[i].env);
             let f = r.next();
-            Shed { i, fire, sl, ox, oy, vx, vy, s: sz, f, life: fire + (if smokes { 1.4 } else { 0.0 }) }
+            Shed { i, fire, sl, ox, oy, vx, vy, s: sz, f, life: fire + (if smokes { SHED_SL[1] } else { 0.0 }) }
         },
         |q| q.life,
         |q, age, _| {
             let [tx, ty, _] = b.tip(q.i, t - age);
-            let [x, y, vx, vy] = drift(tx + q.ox, ty + q.oy, q.vx, q.vy, js::min(age, q.fire), 0.0, -95.0, 5.0, 3.2);
+            let [x, y, vx, vy] = drift(tx + q.ox, ty + q.oy, q.vx, q.vy, js::min(age, q.fire), 0.0, SHED_PULL.0, SHED_PULL.1, SHED_PULL.2);
             if age < q.fire {
                 puffs.push([x, y, 1.0 - age / q.fire, q.s, q.f]);
                 return;
@@ -617,8 +695,8 @@ pub fn burn(p: &mut Painter, t: f64, tongues: &[TongueDef], o: BurnOpts) -> Burn
             if age - q.fire > q.sl {
                 return;
             }
-            let [sx, sy, _, _] = drift(x, y, vx * 0.6, vy * 0.6 - 6.0, age - q.fire, wind, -16.0, 1.6, 1.2);
-            smoke_puff(p, sx, sy, 1.0 - (age - q.fire) / q.sl, q.s * 0.7, 0, false, 1.0);
+            let [sx, sy, _, _] = drift(x, y, vx * SHED_SMOKE.0, vy * SHED_SMOKE.0 + SHED_SMOKE.1, age - q.fire, wind, SHED_SMOKE_PULL.0, SHED_SMOKE_PULL.1, SHED_SMOKE_PULL.2);
+            smoke_puff(p, sx, sy, 1.0 - (age - q.fire) / q.sl, q.s * SHED_SMOKE.2, 0, false, 1.0);
         },
     );
     for i in 0..n_t {
@@ -641,15 +719,15 @@ pub fn burn(p: &mut Painter, t: f64, tongues: &[TongueDef], o: BurnOpts) -> Burn
         n_t * count(o.licks),
         s + 220.0,
         |r, j| {
-            let vx = r.range(-3.0, 3.0);
-            let vy = -r.range(12.0, 22.0);
-            let sz = r.range(0.9, 1.6) * (0.8 + 0.5 * b.tt[j % n_t].env);
-            Lick { i: j % n_t, vx, vy, s: sz, life: 0.26 }
+            let vx = between(r, LICK_VX);
+            let vy = -between(r, LICK_VY);
+            let sz = between(r, LICK_SIZE) * (LICK_ENV.0 + LICK_ENV.1 * b.tt[j % n_t].env);
+            Lick { i: j % n_t, vx, vy, s: sz, life: LICK_LIFE }
         },
         |q| q.life,
         |q, age, _| {
             let [tx, ty, _] = b.tip(q.i, t - age);
-            lick(p, tx + q.vx * age, ty - 2.0 + q.vy * age, 1.0 - age / q.life, q.s, hh);
+            lick(p, tx + q.vx * age, ty - LICK_LIFT + q.vy * age, 1.0 - age / q.life, q.s, hh);
         },
     );
     for &[x, y, k, sz, f] in &puffs {
@@ -663,22 +741,22 @@ pub fn burn(p: &mut Painter, t: f64, tongues: &[TongueDef], o: BurnOpts) -> Burn
         s + 500.0,
         |r, _| {
             let x = r.range(-w, w);
-            let y = -r.range(hc * 0.3, hc * 0.8);
-            let vx = r.range(-15.0, 15.0);
-            let vy = -r.range(25.0, 60.0);
-            let life = r.range(1.1, 2.4);
-            let sz = if r.chance(0.15) { 2.0 } else { r.range(1.0, 1.6) };
+            let y = -r.range(hc * EMBER_Y[0], hc * EMBER_Y[1]);
+            let vx = between(r, EMBER_VX);
+            let vy = -between(r, EMBER_VY);
+            let life = between(r, EMBER_LIFE);
+            let sz = if r.chance(EMBER_BIG) { 2.0 } else { between(r, EMBER_SIZE) };
             let a = r.range(0.0, 6.3);
             let bb = r.range(0.0, 6.3);
             Ember { x, y, vx, vy, life, s: sz, a, b: bb }
         },
         |q| q.life,
         |q, age, _| {
-            let [x, y, _, _] = drift(q.x, q.y, q.vx, q.vy, age, 0.0, -30.0, 1.6, 1.6);
+            let [x, y, _, _] = drift(q.x, q.y, q.vx, q.vy, age, 0.0, EMBER_PULL.0, EMBER_PULL.1, EMBER_PULL.2);
             ember(
                 p,
-                bx + x + 7.0 * (js::sin(age * 2.3 + q.a) - js::sin(q.a)),
-                by + y + 2.0 * (js::sin(age * 3.0 + q.b) - js::sin(q.b)),
+                bx + x + EMBER_SWAY.0 * (js::sin(age * 2.3 + q.a) - js::sin(q.a)),
+                by + y + EMBER_SWAY.1 * (js::sin(age * 3.0 + q.b) - js::sin(q.b)),
                 1.0 - age / q.life,
                 q.s,
                 &emb,
@@ -689,11 +767,263 @@ pub fn burn(p: &mut Painter, t: f64, tongues: &[TongueDef], o: BurnOpts) -> Burn
     // light: a broad warm wash, lights on the flames, a hot heart at the base
     if g > 0.0 {
         let r1 = o.glow_r;
-        let lx = bx + b.lean(t) * 12.0;
-        p.glow(lx, by - hc * 0.35, r1 * 1.5, glow, 0.22 * fl * g);
-        p.glow(lx, by - hc * 0.75, r1, glow, 0.34 * fl * g);
-        p.glow(bx, by - hc * 0.2, r1 * 0.32, hh[2], 0.2 * fl * g);
-        p.glow(bx, by - 2.0, 8.0, hh[0], 0.14 * fl * g);
+        let lx = bx + b.lean(t) * BURN_LEAN_LIGHT;
+        p.glow(lx, by - hc * BURN_LIGHT[0].0, r1 * BURN_LIGHT[0].1, glow, BURN_LIGHT[0].2 * fl * g);
+        p.glow(lx, by - hc * BURN_LIGHT[1].0, r1 * BURN_LIGHT[1].1, glow, BURN_LIGHT[1].2 * fl * g);
+        p.glow(bx, by - hc * BURN_LIGHT[2].0, r1 * BURN_LIGHT[2].1, hh[2], BURN_LIGHT[2].2 * fl * g);
+        p.glow(bx, by - BURN_HEART.0, BURN_HEART.1, hh[0], BURN_HEART.2 * fl * g);
     }
     b
+}
+
+// ---- Geometry: how far a fire reaches from its origin. The numbers are the drawing's own (the consts above, each
+// effect's own); these turn them into boxes. Generic ones (`drift_box`, the flights) could live in `core::bounds`.
+
+/// The x range of a box.
+pub fn xs(e: &Extent) -> Span {
+    [-e.l, e.r]
+}
+/// The y range of a box.
+pub fn ys(e: &Extent) -> Span {
+    [-e.t, e.b]
+}
+/// `e` wider by `dx` and taller by `dy` on every side.
+pub fn widen(e: Extent, dx: f64, dy: f64) -> Extent {
+    Extent::new(e.l + dx, e.t + dy, e.r + dx, e.b + dy)
+}
+/// Every value of `a + b`.
+pub fn plus(a: Span, b: Span) -> Span {
+    [a[0] + b[0], a[1] + b[1]]
+}
+/// Every value of `-a`.
+pub fn neg(a: Span) -> Span {
+    [-a[1], -a[0]]
+}
+/// Every value of `k * a`.
+pub fn times(a: Span, k: f64) -> Span {
+    if k < 0.0 {
+        [a[1] * k, a[0] * k]
+    } else {
+        [a[0] * k, a[1] * k]
+    }
+}
+/// The span that holds both.
+pub fn hull(a: Span, b: Span) -> Span {
+    [a[0].min(b[0]), a[1].max(b[1])]
+}
+
+/// The box a body fills that `drift`s from anywhere in `x`, `y` at any speed in `vx`, `vy` for `life` seconds, under an
+/// acceleration in `ax`, `ay` and drag `kx`, `ky` (the closed form `drift` draws it with; Euler sims are bounded by it).
+#[allow(clippy::too_many_arguments)]
+pub fn drift_box(x: Span, y: Span, vx: Span, vy: Span, life: f64, ax: Span, ay: Span, kx: f64, ky: f64) -> Extent {
+    let axis = |x0: Span, v: Span, a: Span, k: f64| {
+        let mut m = [f64::MAX, f64::MIN];
+        for v0 in v {
+            for a0 in a {
+                m = hull(m, sim_span(v0, a0, k, life));
+            }
+        }
+        plus(x0, m)
+    };
+    let [x0, x1] = axis(x, vx, ax, kx);
+    let [y0, y1] = axis(y, vy, ay, ky);
+    Extent::new(-x0, -y0, x1, y1)
+}
+/// `drift_box` with no push of its own: a flame's `(accel y, drag x, drag y)`.
+pub fn flight(x: Span, y: Span, vx: Span, vy: Span, life: f64, pull: (f64, f64, f64)) -> Extent {
+    drift_box(x, y, vx, vy, life, [0.0; 2], [pull.0; 2], pull.1, pull.2)
+}
+
+/// How far a glow of radius `r` and strength at most `k` adds light: `Painter::add` drops a pixel's `f * f * k` at
+/// 0.004 or less, so it reaches `r * (1 - sqrt(0.004 / k))`.
+pub fn glow_radius(r: f64, k: f64) -> f64 {
+    if k > 0.004 {
+        r * (1.0 - (0.004 / k).sqrt())
+    } else {
+        0.0
+    }
+}
+/// How far a flame puff of `size` reaches past its centre: its light of strength `glow_k` (`PUFF_GLOW`), or the
+/// blobs it throws off to the side, `1.8 size`.
+pub fn puff_r(size: f64, glow_k: f64) -> f64 {
+    (size * 1.8).max(glow_radius(size * PUFF_GLOW.0 + PUFF_GLOW.1, glow_k)) + 0.5
+}
+/// A puff of smoke of `size` at its fullest.
+pub fn smoke_r(size: f64, big: bool) -> f64 {
+    size * (SMOKE_R.0 + SMOKE_R.1 + if big { SMOKE_GROW.1 } else { SMOKE_GROW.0 }) + 0.5
+}
+/// A lick torn off a tip.
+pub fn lick_r(size: f64) -> f64 {
+    size + 0.6 + 0.5
+}
+/// An ember's light (`ember`), a spark's streak and light (`spark`).
+pub fn ember_r() -> f64 {
+    glow_radius(EMBER_GLOW, 0.4) + 0.5
+}
+pub const SPARK_R: f64 = SPARK_LEN + 1.5;
+
+/// Engine `P::FIRE` puffs of up to `size` launched from `x`, `y` with `vx`, `vy` and living `life`: up 95, drag 5 and 3.2 and a
+/// shove sideways of 30; `smokes` (`Some(big)`) are the smoke they turn into at the end of their life, with 0.6 of the speed
+/// the drag has left them (bounded in slices of when the fire ends).
+pub fn fire_chain(x: Span, y: Span, vx: Span, vy: Span, life: f64, size: f64, smokes: Option<bool>) -> Extent {
+    const SLICES: usize = 6;
+    let fire = drift_box(x, y, vx, vy, life, [-30.0, 30.0], [-95.0; 2], 5.0, 3.2);
+    let mut e = fire.grow(puff_r(size, 0.18));
+    if let Some(big) = smokes {
+        let (sl, k, up) = if big { (2.3, 0.85, -23.0) } else { (1.4, 0.7, -16.0) };
+        // the speed left `a` seconds in: the launch decayed, what the shove and the lift settle at added
+        let left = |a: f64| {
+            let (dx, dy) = (js::exp(-5.0 * a), js::exp(-3.2 * a));
+            let lift = 95.0 / 3.2 * (1.0 - dy);
+            let shove = 6.0 * (1.0 - dx);
+            ([vx[0] * dx - shove, vx[1] * dx + shove], [vy[0] * dy - lift, vy[1] * dy - lift])
+        };
+        for i in 0..SLICES {
+            let (a, b) = (life * i as f64 / SLICES as f64, life * (i + 1) as f64 / SLICES as f64);
+            let (s0, s1) = (left(a), left(b));
+            let svx = times(hull(s0.0, s1.0), 0.6);
+            let svy = plus(times(hull(s0.1, s1.1), 0.6), [-6.0; 2]);
+            let start = drift_box(x, y, vx, vy, b, [-30.0, 30.0], [-95.0; 2], 5.0, 3.2);
+            let smoke = drift_box(xs(&start), ys(&start), svx, svy, sl, [-8.0, 8.0], [up; 2], 1.6, 1.2);
+            e = e.union(smoke.grow(smoke_r(size * k, big)));
+        }
+    }
+    e
+}
+/// Where engine `P::EMBER`s fly (centres): up 30 with a swell of 20 (`sin 3t`), a shove sideways of 45 (`cos 2.3t`), drag 1.6.
+/// The shove and the swell oscillate, so they move a body by at most their amplitude through the drag over their frequency,
+/// plus the first swing (25 across, 8 up) rather than pushing one way all life.
+pub fn ember_box(x: Span, y: Span, vx: Span, vy: Span, life: f64) -> Extent {
+    let b = drift_box(x, y, vx, vy, life, [0.0; 2], [-30.0; 2], 1.6, 1.6);
+    Extent { l: b.l + 25.0, r: b.r + 25.0, t: b.t + 8.0, b: b.b + 8.0 }
+}
+/// Where engine `P::BRAND`s fly (centres) before they land on `floor`: gravity 0.8, drag 0.9 along x only.
+pub fn brand_box(x: Span, y: Span, vx: Span, vy: Span, life: f64, floor: f64) -> Extent {
+    let e = drift_box(x, y, vx, vy, life, [0.0; 2], [0.8 * GRAVITY; 2], 0.9, 0.0);
+    Extent { b: e.b.min(floor), ..e }
+}
+
+/// A fire's tongues, as the drawing sets them up: `hc` the height every tongue's share is of, `base` a tongue's least
+/// height, `dx_jit` how far each is moved sideways, `h_hi` and `w_hi` how much taller and wider than its share, `lean`.
+#[derive(Clone, Copy)]
+pub struct TongueSet {
+    pub hc: f64,
+    pub base: f64,
+    pub dx_jit: f64,
+    pub h_hi: f64,
+    pub w_hi: f64,
+    pub lean: f64,
+}
+/// What one tongue covers and where its tip wanders.
+pub struct TongueReach {
+    pub drawn: Extent,
+    pub tip_x: Span,
+    pub tip_y: Span,
+    pub env: f64,
+}
+/// The tongue `def` of fire `f` rooted at (`bx`, `by`).
+pub fn tongue_reach(bx: f64, by: f64, def: &TongueDef, f: &TongueSet) -> TongueReach {
+    let [dx, dy, share, wd, _] = *def;
+    // tallest: the leap and the swing at their peak, the flicker at 1
+    let h = (f.base + f.hc * share * f.h_hi) * (1.0 + H_SWING + LEAP.1 * (1.0 - LEAP.0));
+    let sweep = 1.0 + h * SWEEP.0 + f.lean * h * SWEEP.1 + (SWEEP.2 * (dx.abs() + f.dx_jit)).min(SWEEP.3);
+    // a row's half-width, the torn edge, a cell of rounding either side
+    let x_reach = sweep + WOB.0 + h * WOB.1 + wd * f.w_hi + TONGUE_JIT + 1.5;
+    let (x0, y0) = (bx + dx, by + dy);
+    let tip = TIP.0 * sweep + f.dx_jit;
+    TongueReach {
+        drawn: Extent::new(f.dx_jit + x_reach - x0, h + 1.0 - y0, x0 + f.dx_jit + x_reach, y0 + 1.0),
+        tip_x: [x0 - tip, x0 + tip],
+        tip_y: [y0 - TIP.1 * h + TIP.2, y0 + TIP.2],
+        env: share,
+    }
+}
+
+/// How far `burn` reaches: its tongues, plume, puffs, licks, embers and light.
+pub fn burn_reach(tongues: &[TongueDef], o: &BurnOpts) -> Extent {
+    let on = |rate: f64| js::round(rate * o.d) > 0.0;
+    let (bx, by, hc, w) = (o.x, o.y, o.height, o.spread);
+    let flame = TongueSet { hc, base: TONGUE_BASE, dx_jit: TONGUE_DX, h_hi: TONGUE_H[1], w_hi: TONGUE_W[1], lean: o.lean };
+    let mut e = Extent::ZERO;
+    let (mut tip_x, mut tip_y, mut env) = ([f64::MAX, f64::MIN], [f64::MAX, f64::MIN], 0.0f64);
+    for def in tongues {
+        let t = tongue_reach(bx, by, def, &flame);
+        e = e.union(t.drawn);
+        (tip_x, tip_y, env) = (hull(tip_x, t.tip_x), hull(tip_y, t.tip_y), env.max(t.env));
+    }
+    let at_base = |b: Extent| b.translate(bx, by);
+    if on(o.smoke) {
+        let y = -hc * PLUME_Y.0;
+        let b = drift_box([-w * PLUME_X, w * PLUME_X], [y - PLUME_Y.1[1], y - PLUME_Y.1[0]], PLUME_VX, neg(PLUME_VY), o.smoke_life[1], [o.wind; 2], [PLUME_PULL.0; 2], PLUME_PULL.1, PLUME_PULL.2);
+        let sway = PLUME_SWAY.0 + PLUME_SWAY.1 * o.smoke_life[1];
+        e = e.union(at_base(widen(b, sway, 0.0).grow(smoke_r(PLUME_SIZE[1] * o.smoke_size, false))));
+    }
+    if !tongues.is_empty() && on(o.puffs) {
+        let size = SHED_SIZE[1] * (SHED_ENV.0 + SHED_ENV.1 * env);
+        let (vx, vy) = (SHED_VX, neg(SHED_VY));
+        let fire = drift_box(plus(tip_x, SHED_OX), plus(tip_y, SHED_OY), vx, vy, SHED_FIRE[1], [0.0; 2], [SHED_PULL.0; 2], SHED_PULL.1, SHED_PULL.2);
+        e = e.union(fire.grow(puff_r(size, 0.18)));
+        let vx = times(vx, SHED_SMOKE.0);
+        let vy = [vy[0] * SHED_SMOKE.0 + SHED_SMOKE.1, SHED_SMOKE.1];
+        let smoke = drift_box(xs(&fire), ys(&fire), vx, vy, SHED_SL[1], [o.wind; 2], [SHED_SMOKE_PULL.0; 2], SHED_SMOKE_PULL.1, SHED_SMOKE_PULL.2);
+        e = e.union(smoke.grow(smoke_r(size * SHED_SMOKE.2, false)));
+    }
+    if !tongues.is_empty() && on(o.licks) {
+        let b = drift_box(tip_x, plus(tip_y, [-LICK_LIFT; 2]), LICK_VX, neg(LICK_VY), LICK_LIFE, [0.0; 2], [0.0; 2], 0.0, 0.0);
+        e = e.union(b.grow(lick_r(LICK_SIZE[1] * (LICK_ENV.0 + LICK_ENV.1 * env))));
+    }
+    if on(o.embers) {
+        let b = drift_box([-w, w], neg(times(EMBER_Y, hc)), EMBER_VX, neg(EMBER_VY), EMBER_LIFE[1], [0.0; 2], [EMBER_PULL.0; 2], EMBER_PULL.1, EMBER_PULL.2);
+        e = e.union(at_base(widen(b, 2.0 * EMBER_SWAY.0, 2.0 * EMBER_SWAY.1).grow(ember_r())));
+    }
+    if o.glow > 0.0 {
+        let (l, lean) = (o.glow_r, o.lean * BURN_LEAN_LIGHT);
+        for (i, &(rise, r, k)) in BURN_LIGHT.iter().enumerate() {
+            let b = reach(bx, by - hc * rise, glow_radius(l * r, k * o.glow));
+            e = e.union(if i < 2 { widen(b, lean, 0.0) } else { b });
+        }
+        e = e.union(reach(bx, by - BURN_HEART.0, glow_radius(BURN_HEART.1, BURN_HEART.2 * o.glow)));
+    }
+    e.union(at_base(Extent::ZERO))
+}
+/// A rectangle `[x0, y0, x1, y1]` given to `shade` or `rect`, a cell of margin on each side.
+pub fn rect_reach(r: [f64; 4]) -> Extent {
+    Extent::new(1.0 - r[0], 1.0 - r[1], r[2] + 1.0, r[3] + 1.0)
+}
+/// What `floor_light` of radii `rx`, `ry` and strength at most `k` at (`x`, `y`) lights.
+pub fn floor_light_reach(x: f64, y: f64, rx: f64, ry: f64, k: f64) -> Extent {
+    ellipse_reach(x, y, glow_radius(rx, k), glow_radius(ry, k))
+}
+/// What a `flame_tongue` rooted at (`x`, `y`) covers: `h` tall, `w` its half-width at the base, its tip swept `sx`, its edge torn
+/// by `jit` and swayed by `wob`; a cell of rounding either side.
+pub fn tongue_box(x: f64, y: f64, h: f64, w: f64, sx: f64, jit: f64, wob: f64) -> Extent {
+    let r = sx.abs() + wob + w + jit + 1.5;
+    Extent::new(r - x, h + 1.0 - y, x + r, y + 1.0)
+}
+/// What a `flame_blade` rooted at (`x`, `y`) covers when it points anywhere in the angles `a` (radians): `len` long, `w` its
+/// half-width, bent by `bend`, torn by `jit`, swayed by `wob`.
+#[allow(clippy::too_many_arguments)]
+pub fn blade_box(x: f64, y: f64, a: Span, len: f64, w: f64, bend: f64, jit: f64, wob: f64) -> Extent {
+    ray_reach(x, y, a, len, w + bend.abs() + jit + wob + 1.0)
+}
+/// Every point of `a` plus every point of `b` (what a shape `b` rooted anywhere in `a` covers).
+pub fn sum(a: Extent, b: Extent) -> Extent {
+    Extent { l: a.l + b.l, t: a.t + b.t, r: a.r + b.r, b: a.b + b.b }
+}
+/// A fan of things thrown up at `speed` within `lean` radians either side of straight up (`d` in `-pi/2..=pi/2`, positive to
+/// the right), cut into `n` slices, each as the `(vx, vy)` spans it needs: bounding the slices apart is much tighter than
+/// one box, since a fast sideways throw is a slow upward one.
+pub fn fan(d: Span, speed: Span, n: usize) -> Vec<(Span, Span)> {
+    let hull_of = |a: Span, b: Span| {
+        let p = [a[0] * b[0], a[0] * b[1], a[1] * b[0], a[1] * b[1]];
+        [p.iter().cloned().fold(f64::MAX, f64::min), p.iter().cloned().fold(f64::MIN, f64::max)]
+    };
+    (0..n)
+        .map(|i| {
+            let (d0, d1) = (d[0] + (d[1] - d[0]) * i as f64 / n as f64, d[0] + (d[1] - d[0]) * (i + 1) as f64 / n as f64);
+            let s = [js::sin(d0), js::sin(d1)];
+            let c = [js::cos(d0).min(js::cos(d1)), if d0 <= 0.0 && d1 >= 0.0 { 1.0 } else { js::cos(d0).max(js::cos(d1)) }];
+            (hull_of(s, speed), neg(hull_of(c, speed)))
+        })
+        .collect()
 }

@@ -1,6 +1,12 @@
 // The tongue, lick, flame-puff, smoke and ember recipe is adapted from Sprite Fusion's open-source fire
 // (https://www.spritefusion.com/pixel-art-vfx/fire), MIT License, Copyright (c) 2026 Hugo Duprez.
-use super::lib_::{drift, ember, fire_puff, flame_tongue, floor_light, hot_first, lick, looped, smoke_puff, spark, spark_at, Layers, NoiseFor, BACK_LAYERS, LAYERS};
+use super::lib_::{
+    between, drift, drift_box, ember, ember_r, fire_puff, flame_tongue, flight, floor_light, floor_light_reach, glow_radius, hot_first, hull, lick, lick_r, looped, neg, plus, puff_r, rect_reach, smoke_puff, smoke_r, spark, spark_at, times, tongue_reach, widen, xs, ys,
+    Layers, NoiseFor, Span, TongueSet, BACK_LAYERS, EMBER_BIG, EMBER_PULL, EMBER_SIZE, EMBER_SWAY, EMBER_VX, EMBER_VY, H_SWING, LAYERS, LEAP, LICK_ENV, LICK_LIFE, LICK_LIFT, LICK_SIZE, LICK_VX, LICK_VY, PLUME_PULL, SHED_ENV, SHED_FIRE, SHED_OX, SHED_OY, SHED_PULL, SHED_SIZE,
+    SHED_SL, SHED_SMOKE, SHED_SMOKES, SHED_SMOKE_PULL, SHED_VX, SHED_VY, SPARK_R, SWEEP, TIP, TONGUE_JIT, WOB,
+};
+use pixelfx::core::bounds::reach;
+use pixelfx::core::fx::Geometry;
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -9,7 +15,7 @@ pub static EFFECT: Effect = Effect {
         name: "Campfire",
         desc: "Crossed logs on a bed of coals and a lively fire: tongues that lick and leap, popping sparks, embers drifting up, smoke curling off, a warm pool of light.",
         tags: &["fire", "campfire", "prop", "light", "smoke", "ambient", "loop"],
-        geometry: fixed!(size: [128.0, 128.0], origin: [64.0, 112.0]),
+        geometry,
         duration: 3.0,
         loop_: true,
         fps: 30.0,
@@ -71,6 +77,59 @@ const TONGUES: [[f64; 5]; 11] = [
     [0.0, -7.0, 1.0, 3.4, 0.0],
 ];
 
+// the fire's own numbers: how its tongues are set up, the plume, the puffs, flames off the wood, the pops, the embers
+const LEAN: f64 = 0.12;
+const TONGUE_DX: f64 = 0.4;
+const TONGUE_BASE: f64 = 3.0;
+const TONGUE_H: Span = [0.92, 1.08];
+const TONGUE_W: Span = [0.9, 1.1];
+const PLUME_X: Span = [-5.0, 5.0];
+const PLUME_LIFE: Span = [2.0, 2.9];
+const PLUME_SIZE: Span = [2.4, 3.8];
+const PLUME_SWAY: (f64, f64) = (2.0, 3.0);
+const PLUME_Y: (f64, Span) = (0.8, [0.0, 8.0]);
+const PLUME_VX: Span = [-2.0, 2.0];
+const PLUME_VY: Span = [10.0, 17.0];
+// the smoke the shed puffs turn into drifts with this wind
+const SHED_WIND: f64 = 2.0;
+// flames licking up off the logs
+const WOOD_X: Span = [-10.0, 10.0];
+const WOOD_Y: Span = [3.0, 8.0];
+const WOOD_VX: Span = [-5.0, 5.0];
+const WOOD_VY: Span = [20.0, 40.0];
+const WOOD_LIFE: Span = [0.16, 0.3];
+const WOOD_SIZE: Span = [1.0, 1.8];
+// a pop: where it cracks, how many sparks (n from..to), its flash (length, light radius, strength), the sparks'
+// aim off straight up, speed, life, and their fall (accel, drag)
+const POP_X: Span = [-9.0, 9.0];
+const POP_Y: Span = [4.0, 9.0];
+const POP_N: Span = [3.0, 5.0];
+const POP_LIFE: f64 = 0.7;
+const POP_FLASH: (f64, f64, f64) = (0.08, 12.0, 0.7);
+const POP_AIM: f64 = 0.8;
+const POP_SPEED: Span = [110.0, 220.0];
+const POP_SPARK_LIFE: Span = [0.25, 0.6];
+const POP_FALL: (f64, f64) = (427.0, 2.2);
+const EMBER_X: Span = [-7.0, 7.0];
+const EMBER_Y: Span = [8.0, 18.0];
+const EMBER_LIFE: Span = [1.1, 2.5];
+// the light: the wash [y, radius, strength] leaning by `LEAN_LIGHT` x lean, three lamps [x, y, share], each lamp's
+// radius and strength, its low light [down, radius, strength], the heart [y, radius, strength], the floor pool
+const LEAN_LIGHT: f64 = 12.0;
+const WASH: (f64, f64, f64) = (-8.0, 74.0, 0.3);
+const LAMPS: [[f64; 3]; 3] = [[-6.0, -17.0, 0.85], [0.0, -21.0, 1.0], [6.0, -17.0, 0.85]];
+const LAMP: (f64, f64) = (46.0, 0.3);
+const LAMP_LOW: (f64, f64, f64) = (13.0, 15.0, 0.16);
+const HEART: (f64, f64, f64) = (-3.0, 9.0, 0.16);
+const FLOOR: (f64, f64, f64, f64, f64) = (0.0, 0.5, 48.0, 8.0, 0.3);
+const COALS: [f64; 4] = [-15.0, -3.0, 15.0, 2.0];
+
+// the box a log is drawn in
+fn log_rect(l: &[f64; 5]) -> [f64; 4] {
+    let [x0, y0, x1, y1, r] = *l;
+    [js::min(x0, x1) - r - 1.0, js::min(y0, y1) - r - 1.0, js::max(x0, x1) + r + 1.0, js::max(y0, y1) + r + 1.0]
+}
+
 // a log from its near end (x0, y0) to its far end, radius r, drawn between u0 and u1 along it
 #[allow(clippy::too_many_arguments)]
 fn log(p: &mut Painter, l: &[f64; 5], w: &[u32], h: &[u32], u0: f64, u1: f64, t: f64, s: f64) {
@@ -87,7 +146,8 @@ fn log(p: &mut Painter, l: &[f64; 5], w: &[u32], h: &[u32], u0: f64, u1: f64, t:
         ny = -ny;
     }
     let rim = 1.0 - 1.05 / r;
-    p.shade(js::min(x0, x1) - r - 1.0, js::min(y0, y1) - r - 1.0, js::max(x0, x1) + r + 1.0, js::max(y0, y1) + r + 1.0, |x, y, out| {
+    let [sx0, sy0, sx1, sy1] = log_rect(l);
+    p.shade(sx0, sy0, sx1, sy1, |x, y, out| {
         let along = (x - x0) * ax + (y - y0) * ay;
         let u = along / len;
         let sd = ((x - x0) * nx + (y - y0) * ny) / r;
@@ -155,7 +215,7 @@ fn log(p: &mut Painter, l: &[f64; 5], w: &[u32], h: &[u32], u0: f64, u1: f64, t:
 
 // the bed of coals under the logs: coals that breathe in the heat, grey ash round the rim
 fn coals(p: &mut Painter, w: &[u32], h: &[u32], ash: &[u32; 3], t: f64, s: f64) {
-    p.shade(-15.0, -3.0, 15.0, 2.0, |x, y, out| {
+    p.shade(COALS[0], COALS[1], COALS[2], COALS[3], |x, y, out| {
         let dx = x / 14.0;
         let dy = (y + 0.3) / 2.2;
         let d = dx * dx + dy * dy;
@@ -212,26 +272,26 @@ impl Fire {
         0.74 + 0.16 * NL.at(tt, 7.3, self.s + 1.0, 0.0) + 0.1 * NL.at(tt, 19.0, self.s + 2.0, 0.0)
     }
     fn lean(&self, tt: f64) -> f64 {
-        NL.at(tt, 0.67, self.s + 90.0, 0.0) * 0.12
+        NL.at(tt, 0.67, self.s + 90.0, 0.0) * LEAN
     }
     fn height(&self, i: usize, tt: f64) -> f64 {
         let Tongue { h, n, .. } = self.tt[i];
-        let leap = js::max(0.0, NL.at(tt, 2.6, n + 70.0, 0.0) - 0.55) * 1.4;
-        (h + 0.25 * h * NL.at(tt, 3.3, n, 0.0) + h * leap) * (0.9 + 0.1 * self.fla(tt))
+        let leap = js::max(0.0, NL.at(tt, 2.6, n + 70.0, 0.0) - LEAP.0) * LEAP.1;
+        (h + H_SWING * h * NL.at(tt, 3.3, n, 0.0) + h * leap) * (0.9 + 0.1 * self.fla(tt))
     }
     fn sweep(&self, i: usize, tt: f64, h: f64) -> f64 {
-        NL.at(tt, 2.2, self.tt[i].n + 40.0, 0.0) * (1.0 + h * 0.08) + self.lean(tt) * h * 0.9 - clamp(self.tt[i].dx * 0.3, -2.5, 2.5)
+        NL.at(tt, 2.2, self.tt[i].n + 40.0, 0.0) * (1.0 + h * SWEEP.0) + self.lean(tt) * h * SWEEP.1 - clamp(self.tt[i].dx * SWEEP.2, -SWEEP.3, SWEEP.3)
     }
     fn tip(&self, i: usize, tt: f64) -> [f64; 3] {
         let h = self.height(i, tt);
-        [self.tt[i].dx + self.sweep(i, tt, h) * 0.85, self.tt[i].y - h * 0.88 + 3.0, h]
+        [self.tt[i].dx + self.sweep(i, tt, h) * TIP.0, self.tt[i].y - h * TIP.1 + TIP.2, h]
     }
     fn tongue_at(&self, p: &mut Painter, i: usize, t: f64, hh: &[u32]) {
         let nf = |rate: f64, seed: f64, off: f64| NL.at(t, rate, seed, off);
         let tg = &self.tt[i];
         let h = self.height(i, t);
         let layers = if tg.back { BACK_LAYERS } else if tg.w > 2.2 { BIG_LAYERS } else { LAYERS };
-        flame_tongue(p, tg.dx, tg.y, h, tg.w, self.sweep(i, t, h), &nf, tg.n, hh, layers, 0.5, 1.1 + h * 0.04);
+        flame_tongue(p, tg.dx, tg.y, h, tg.w, self.sweep(i, t, h), &nf, tg.n, hh, layers, TONGUE_JIT, WOB.0 + h * WOB.1);
     }
 }
 
@@ -289,6 +349,65 @@ struct Emb {
     b: f64,
 }
 
+// the logs, the coals, the fire and everything it sheds, and the light round it
+fn geometry(o: &Opts) -> Geometry {
+    let (hc, gl) = (o.num("height"), o.num("glow"));
+    let set = TongueSet { hc, base: TONGUE_BASE, dx_jit: TONGUE_DX, h_hi: TONGUE_H[1], w_hi: TONGUE_W[1], lean: LEAN };
+    let on = |key: &str| o.num(key) > 0.0;
+    let mut e = LOGS.iter().map(|l| rect_reach(log_rect(l))).fold(rect_reach(COALS), Extent::union);
+    let (mut tip_x, mut tip_y, mut env) = ([f64::MAX, f64::MIN], [f64::MAX, f64::MIN], 0.0f64);
+    for def in &TONGUES {
+        let t = tongue_reach(0.0, 0.0, def, &set);
+        e = e.union(t.drawn);
+        (tip_x, tip_y, env) = (hull(tip_x, t.tip_x), hull(tip_y, t.tip_y), env.max(t.env));
+    }
+    let up = |s: Span| neg(s);
+    if on("smoke") {
+        let y = -hc * PLUME_Y.0;
+        let b = drift_box(PLUME_X, [y - PLUME_Y.1[1], y - PLUME_Y.1[0]], PLUME_VX, up(PLUME_VY), PLUME_LIFE[1], [o.num("wind"); 2], [PLUME_PULL.0; 2], PLUME_PULL.1, PLUME_PULL.2);
+        e = e.union(widen(b, PLUME_SWAY.0 + PLUME_SWAY.1 * PLUME_LIFE[1], 0.0).grow(smoke_r(PLUME_SIZE[1], false)));
+    }
+    let tip = (tip_x, tip_y);
+    if on("puffs") {
+        let size = SHED_SIZE[1] * (SHED_ENV.0 + SHED_ENV.1 * env);
+        let fire = drift_box(plus(tip.0, SHED_OX), plus(tip.1, SHED_OY), SHED_VX, up(SHED_VY), SHED_FIRE[1], [0.0; 2], [SHED_PULL.0; 2], SHED_PULL.1, SHED_PULL.2);
+        e = e.union(fire.grow(puff_r(size, 0.18)));
+        let vy = [up(SHED_VY)[0] * SHED_SMOKE.0 + SHED_SMOKE.1, SHED_SMOKE.1];
+        let smoke = drift_box(xs(&fire), ys(&fire), times(SHED_VX, SHED_SMOKE.0), vy, SHED_SL[1], [SHED_WIND; 2], [SHED_SMOKE_PULL.0; 2], SHED_SMOKE_PULL.1, SHED_SMOKE_PULL.2);
+        e = e.union(smoke.grow(smoke_r(size * SHED_SMOKE.2, false)));
+    }
+    if on("wood_flames") {
+        let b = flight(WOOD_X, up(WOOD_Y), WOOD_VX, up(WOOD_VY), WOOD_LIFE[1], SHED_PULL);
+        e = e.union(b.grow(puff_r(WOOD_SIZE[1], 0.18)));
+    }
+    if on("licks") {
+        let b = drift_box(tip.0, plus(tip.1, [-LICK_LIFT; 2]), LICK_VX, up(LICK_VY), LICK_LIFE, [0.0; 2], [0.0; 2], 0.0, 0.0);
+        e = e.union(b.grow(lick_r(LICK_SIZE[1] * (LICK_ENV.0 + LICK_ENV.1 * env))));
+    }
+    if on("pops") {
+        let (aim, sp) = (POP_AIM, POP_SPEED[1]);
+        let b = drift_box(POP_X, up(POP_Y), [-sp * js::sin(aim), sp * js::sin(aim)], [-sp, -POP_SPEED[0] * js::cos(aim)], POP_SPARK_LIFE[1], [0.0; 2], [POP_FALL.0; 2], POP_FALL.1, POP_FALL.1);
+        // they bounce off the floor
+        e = e.union(Extent { b: b.b.min(0.0), ..b }.grow(SPARK_R));
+        let at = Extent::new(-POP_X[0], POP_Y[1], POP_X[1], -POP_Y[0]);
+        e = e.union(at.grow(glow_radius(POP_FLASH.1, POP_FLASH.2) + 0.5));
+    }
+    if on("embers") {
+        let b = drift_box(EMBER_X, up(EMBER_Y), EMBER_VX, up(EMBER_VY), EMBER_LIFE[1], [0.0; 2], [EMBER_PULL.0; 2], EMBER_PULL.1, EMBER_PULL.2);
+        e = e.union(widen(b, 2.0 * EMBER_SWAY.0, 2.0 * EMBER_SWAY.1).grow(ember_r()));
+    }
+    // the light; the lamps and the wash lean with the flames
+    let lean = LEAN * LEAN_LIGHT;
+    e = e.union(widen(reach(0.0, WASH.0, glow_radius(WASH.1, WASH.2 * gl)), lean, 0.0));
+    for [x, y, k] in LAMPS {
+        e = e.union(widen(reach(x, y, glow_radius(LAMP.0, LAMP.1 * gl * k)), lean, 0.0));
+        e = e.union(reach(x * 0.6, y + LAMP_LOW.0, glow_radius(LAMP_LOW.1, LAMP_LOW.2 * gl * k)));
+    }
+    e = e.union(reach(0.0, HEART.0, glow_radius(HEART.1, HEART.2 * gl)));
+    e = e.union(floor_light_reach(FLOOR.0, FLOOR.1, FLOOR.2, FLOOR.3, FLOOR.4 * gl));
+    e.slack().geometry()
+}
+
 pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
     let f = fit(&o.ramp("palette"), 9);
     let hh = hot_first(&f);
@@ -307,9 +426,9 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
         .iter()
         .enumerate()
         .map(|(i, &[dx, y, h, wd, back])| {
-            let dx = dx + r.range(-0.4, 0.4);
-            let h2 = 3.0 + hc * h * r.range(0.92, 1.08);
-            let w2 = wd * r.range(0.9, 1.1);
+            let dx = dx + r.range(-TONGUE_DX, TONGUE_DX);
+            let h2 = TONGUE_BASE + hc * h * between(&r, TONGUE_H);
+            let w2 = wd * between(&r, TONGUE_W);
             Tongue { dx, y, h: h2, w: w2, back: back != 0.0, env: h, n: (s * 7.0 + i as f64) * 13.0 }
         })
         .collect();
@@ -324,18 +443,18 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
         o.num("smoke") as usize,
         s + 300.0,
         |r, _| {
-            let x = r.range(-5.0, 5.0);
-            let y = -hc * 0.8 - r.range(0.0, 8.0);
-            let vx = r.range(-2.0, 2.0);
-            let vy = -r.range(10.0, 17.0);
-            let life = r.range(2.0, 2.9);
-            let sz = r.range(2.4, 3.8);
+            let x = between(r, PLUME_X);
+            let y = -hc * PLUME_Y.0 - between(r, PLUME_Y.1);
+            let vx = between(r, PLUME_VX);
+            let vy = -between(r, PLUME_VY);
+            let life = between(r, PLUME_LIFE);
+            let sz = between(r, PLUME_SIZE);
             Plume { x, y, vx, vy, life, s: sz }
         },
         |q| q.life,
         |q, age, _| {
-            let [x, y, _, _] = drift(q.x, q.y, q.vx, q.vy, age, o.num("wind"), -20.0, 1.6, 1.0);
-            smoke_puff(p, x + NL.at(t - age, 0.8, s + 60.0, 0.0) * (2.0 + 3.0 * age), y, 1.0 - age / q.life, q.s, smoke, false, 1.0);
+            let [x, y, _, _] = drift(q.x, q.y, q.vx, q.vy, age, o.num("wind"), PLUME_PULL.0, PLUME_PULL.1, PLUME_PULL.2);
+            smoke_puff(p, x + NL.at(t - age, 0.8, s + 60.0, 0.0) * (PLUME_SWAY.0 + PLUME_SWAY.1 * age), y, 1.0 - age / q.life, q.s, smoke, false, 1.0);
         },
     );
     // flame puffs shed from the tips: they burn out above the fire, some into smoke
@@ -347,21 +466,21 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
         s + 200.0,
         |r, j| {
             let i = j % n_t;
-            let fi = r.range(0.14, 0.3);
-            let smokes = r.chance(0.45);
-            let sl = r.range(0.8, 1.4);
-            let ox = r.range(-1.0, 1.0);
-            let oy = r.range(0.0, 4.0);
-            let vx = r.range(-4.0, 4.0);
-            let vy = -r.range(15.0, 30.0);
-            let sz = r.range(0.8, 1.6) * (0.8 + 0.6 * fire.tt[i].env);
+            let fi = between(r, SHED_FIRE);
+            let smokes = r.chance(SHED_SMOKES);
+            let sl = between(r, SHED_SL);
+            let ox = between(r, SHED_OX);
+            let oy = between(r, SHED_OY);
+            let vx = between(r, SHED_VX);
+            let vy = -between(r, SHED_VY);
+            let sz = between(r, SHED_SIZE) * (SHED_ENV.0 + SHED_ENV.1 * fire.tt[i].env);
             let ff = r.next();
-            Shed { i, fire: fi, sl, ox, oy, vx, vy, s: sz, f: ff, life: fi + (if smokes { 1.4 } else { 0.0 }) }
+            Shed { i, fire: fi, sl, ox, oy, vx, vy, s: sz, f: ff, life: fi + (if smokes { SHED_SL[1] } else { 0.0 }) }
         },
         |q| q.life,
         |q, age, _| {
             let [tx, ty, _] = fire.tip(q.i, t - age);
-            let [x, y, vx, vy] = drift(tx + q.ox, ty + q.oy, q.vx, q.vy, js::min(age, q.fire), 0.0, -95.0, 5.0, 3.2);
+            let [x, y, vx, vy] = drift(tx + q.ox, ty + q.oy, q.vx, q.vy, js::min(age, q.fire), 0.0, SHED_PULL.0, SHED_PULL.1, SHED_PULL.2);
             if age < q.fire {
                 puffs.push([x, y, 1.0 - age / q.fire, q.s, q.f]);
                 return;
@@ -369,8 +488,8 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
             if age - q.fire > q.sl {
                 return;
             }
-            let [sx, sy, _, _] = drift(x, y, vx * 0.6, vy * 0.6 - 6.0, age - q.fire, 2.0, -16.0, 1.6, 1.2);
-            smoke_puff(p, sx, sy, 1.0 - (age - q.fire) / q.sl, q.s * 0.7, 0, false, 1.0);
+            let [sx, sy, _, _] = drift(x, y, vx * SHED_SMOKE.0, vy * SHED_SMOKE.0 + SHED_SMOKE.1, age - q.fire, SHED_WIND, SHED_SMOKE_PULL.0, SHED_SMOKE_PULL.1, SHED_SMOKE_PULL.2);
+            smoke_puff(p, sx, sy, 1.0 - (age - q.fire) / q.sl, q.s * SHED_SMOKE.2, 0, false, 1.0);
         },
     );
 
@@ -390,18 +509,18 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
         o.num("wood_flames") as usize,
         s + 210.0,
         |r, _| {
-            let x = r.range(-10.0, 10.0);
-            let y = -r.range(3.0, 8.0);
-            let vx = r.range(-5.0, 5.0);
-            let vy = -r.range(20.0, 40.0);
-            let life = r.range(0.16, 0.3);
-            let sz = r.range(1.0, 1.8);
+            let x = between(r, WOOD_X);
+            let y = -between(r, WOOD_Y);
+            let vx = between(r, WOOD_VX);
+            let vy = -between(r, WOOD_VY);
+            let life = between(r, WOOD_LIFE);
+            let sz = between(r, WOOD_SIZE);
             let ff = r.next();
             Flame { x, y, vx, vy, life, s: sz, f: ff }
         },
         |q| q.life,
         |q, age, _| {
-            let [x, y, _, _] = drift(q.x, q.y, q.vx, q.vy, age, 0.0, -95.0, 5.0, 3.2);
+            let [x, y, _, _] = drift(q.x, q.y, q.vx, q.vy, age, 0.0, SHED_PULL.0, SHED_PULL.1, SHED_PULL.2);
             fire_puff(p, x, y, 1.0 - age / q.life, q.s, q.f, &hh, 0.18, 0.0, -1.0);
         },
     );
@@ -417,15 +536,15 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
         n_t * o.num("licks") as usize,
         s + 220.0,
         |r, j| {
-            let vx = r.range(-3.0, 3.0);
-            let vy = -r.range(12.0, 22.0);
-            let sz = r.range(0.9, 1.6) * (0.8 + 0.5 * fire.tt[j % n_t].env);
-            Lk { i: j % n_t, vx, vy, s: sz, life: 0.26 }
+            let vx = between(r, LICK_VX);
+            let vy = -between(r, LICK_VY);
+            let sz = between(r, LICK_SIZE) * (LICK_ENV.0 + LICK_ENV.1 * fire.tt[j % n_t].env);
+            Lk { i: j % n_t, vx, vy, s: sz, life: LICK_LIFE }
         },
         |q| q.life,
         |q, age, _| {
             let [tx, ty, _] = fire.tip(q.i, t - age);
-            lick(p, tx + q.vx * age, ty - 2.0 + q.vy * age, 1.0 - age / q.life, q.s, &hh);
+            lick(p, tx + q.vx * age, ty - LICK_LIFT + q.vy * age, 1.0 - age / q.life, q.s, &hh);
         },
     );
     for &[x, y, k, sz, ff] in &puffs {
@@ -442,29 +561,29 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
         o.num("pops") as usize,
         s + 400.0,
         |r, _| {
-            let x = r.range(-9.0, 9.0);
-            let y = -r.range(4.0, 9.0);
-            let n = r.int(3.0, 5.0);
+            let x = between(r, POP_X);
+            let y = -between(r, POP_Y);
+            let n = r.int(POP_N[0], POP_N[1]);
             let seed = r.int(0.0, 1e6);
-            Pop { x, y, n, seed, life: 0.7 }
+            Pop { x, y, n, seed, life: POP_LIFE }
         },
         |q| q.life,
         |q, age, _| {
-            if age < 0.08 {
+            if age < POP_FLASH.0 {
                 p.px(q.x, q.y, WHITE);
-                p.glow(q.x, q.y, 12.0, hh[1], 0.7 * (1.0 - age / 0.08));
+                p.glow(q.x, q.y, POP_FLASH.1, hh[1], POP_FLASH.2 * (1.0 - age / POP_FLASH.0));
             }
             let r = Rng::new(q.seed);
             let mut j = 0.0;
             while j < q.n {
                 j += 1.0;
-                let a = -PI / 2.0 + r.range(-0.8, 0.8);
-                let sp = r.range(110.0, 220.0);
-                let life = r.range(0.25, 0.6);
+                let a = -PI / 2.0 + r.range(-POP_AIM, POP_AIM);
+                let sp = between(&r, POP_SPEED);
+                let life = between(&r, POP_SPARK_LIFE);
                 if age >= life {
                     continue;
                 }
-                let [x, y, vx, vy] = spark_at(q.x, q.y, js::cos(a) * sp, js::sin(a) * sp, age, 0.0, 427.0, 2.2);
+                let [x, y, vx, vy] = spark_at(q.x, q.y, js::cos(a) * sp, js::sin(a) * sp, age, 0.0, POP_FALL.0, POP_FALL.1);
                 spark(p, x, y, vx, vy, 1.0 - age / life, &sparks);
             }
         },
@@ -476,32 +595,32 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
         o.num("embers") as usize,
         s + 500.0,
         |r, _| {
-            let x = r.range(-7.0, 7.0);
-            let y = -r.range(8.0, 18.0);
-            let vx = r.range(-15.0, 15.0);
-            let vy = -r.range(25.0, 60.0);
-            let life = r.range(1.1, 2.5);
-            let sz = if r.chance(0.15) { 2.0 } else { r.range(1.0, 1.6) };
+            let x = between(r, EMBER_X);
+            let y = -between(r, EMBER_Y);
+            let vx = between(r, EMBER_VX);
+            let vy = -between(r, EMBER_VY);
+            let life = between(r, EMBER_LIFE);
+            let sz = if r.chance(EMBER_BIG) { 2.0 } else { between(r, EMBER_SIZE) };
             let a = r.range(0.0, 6.3);
             let b = r.range(0.0, 6.3);
             Emb { x, y, vx, vy, life, s: sz, a, b }
         },
         |q| q.life,
         |q, age, _| {
-            let [x, y, _, _] = drift(q.x, q.y, q.vx, q.vy, age, 0.0, -30.0, 1.6, 1.6);
-            ember(p, x + 7.0 * (js::sin(age * 2.3 + q.a) - js::sin(q.a)), y + 2.0 * (js::sin(age * 3.0 + q.b) - js::sin(q.b)), 1.0 - age / q.life, q.s, &emb, age * 40.0 + q.a);
+            let [x, y, _, _] = drift(q.x, q.y, q.vx, q.vy, age, 0.0, EMBER_PULL.0, EMBER_PULL.1, EMBER_PULL.2);
+            ember(p, x + EMBER_SWAY.0 * (js::sin(age * 2.3 + q.a) - js::sin(q.a)), y + EMBER_SWAY.1 * (js::sin(age * 3.0 + q.b) - js::sin(q.b)), 1.0 - age / q.life, q.s, &emb, age * 40.0 + q.a);
         },
     );
 
     // light: a big warm room light, a hot heart, a pool on the floor, all breathing with the flames
     let gl = o.num("glow");
     let br = 0.92 + 0.08 * NL.at(t, 0.67, s + 3.0, 0.0);
-    let lx = fire.lean(t) * 12.0;
-    p.glow(lx, -8.0, 74.0 * br * (0.9 + 0.1 * fl), glow, 0.3 * gl * fl);
-    for [x, y, k] in [[-6.0, -17.0, 0.85], [0.0, -21.0, 1.0], [6.0, -17.0, 0.85]] {
-        p.glow(x + lx, y, 46.0 * br, glow, 0.3 * gl * k * fl);
-        p.glow(x * 0.6, y + 13.0, 15.0, hh[2], 0.16 * gl * k * fl);
+    let lx = fire.lean(t) * LEAN_LIGHT;
+    p.glow(lx, WASH.0, WASH.1 * br * (0.9 + 0.1 * fl), glow, WASH.2 * gl * fl);
+    for [x, y, k] in LAMPS {
+        p.glow(x + lx, y, LAMP.0 * br, glow, LAMP.1 * gl * k * fl);
+        p.glow(x * 0.6, y + LAMP_LOW.0, LAMP_LOW.1, hh[2], LAMP_LOW.2 * gl * k * fl);
     }
-    p.glow(0.0, -3.0, 9.0, hh[0], 0.16 * gl * fl);
-    floor_light(p, 0.0, 0.5, 48.0, 8.0, glow, 0.3 * gl * fl);
+    p.glow(0.0, HEART.0, HEART.1, hh[0], HEART.2 * gl * fl);
+    floor_light(p, FLOOR.0, FLOOR.1, FLOOR.2, FLOOR.3, glow, FLOOR.4 * gl * fl);
 }

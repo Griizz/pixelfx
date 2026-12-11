@@ -1,6 +1,8 @@
 // The flame-puff, smoke and ember recipe is adapted from Sprite Fusion's open-source fire
 // (https://www.spritefusion.com/pixel-art-vfx/fire), MIT License, Copyright (c) 2026 Hugo Duprez.
-use super::lib_::{drift, fire_puff, flame_tongue, floor_light, hot_first, looped, pnoise, smoke_puff, NoiseFor, BACK_LAYERS, LAYERS};
+use super::lib_::{between, drift, fire_puff, flame_tongue, flight, floor_light, floor_light_reach, glow_radius, hot_first, looped, pnoise, puff_r, smoke_puff, smoke_r, sum, tongue_box, NoiseFor, Span, BACK_LAYERS, LAYERS};
+use pixelfx::core::bounds::{ellipse_reach, reach};
+use pixelfx::core::fx::Geometry;
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -9,7 +11,7 @@ pub static EFFECT: Effect = Effect {
         name: "Fire tornado",
         desc: "A spinning funnel of fire: spiral bands turning round it, licks flung off its sides, a ring of flame whirling at its foot, embers orbiting it in and out of view.",
         tags: &["fire", "tornado", "vortex", "spell", "aoe", "loop"],
-        geometry: fixed!(size: [120.0, 152.0], origin: [60.0, 136.0]),
+        geometry,
         duration: 2.0,
         loop_: true,
         fps: 30.0,
@@ -43,13 +45,91 @@ pub static EFFECT: Effect = Effect {
 
 const D: f64 = 2.0;
 const NL: NoiseFor = NoiseFor(D);
+// the spine snakes by up to `CX.0 + CX.2`; the radius is `RAD.0 + RAD.1 v^RAD.2` times the width option
+const CX: (f64, f64, f64) = (3.2, 4.2, 2.0);
+const RAD: (f64, f64, f64) = (3.5, 15.0, 1.35);
+// the column is drawn `EDGE` radii either side of the spine (licks reach it) and up to `TOP` of the height; glows on it
+// (radius per radius, base, strength), the wash round it (rise, radius, strength), the heart (height, radius, strength)
+// and the floor pool (x, y, rx, ry, strength)
+const EDGE: f64 = 1.35;
+const TOP: f64 = 1.2;
+const GLOW: (f64, f64, f64) = (2.0, 8.0, 0.22);
+const WASH: (f64, f64, f64) = (0.5, 80.0, 0.28);
+const HEART: (f64, f64, f64) = (-6.0, 18.0, 0.3);
+const FLOOR: (f64, f64, f64, f64, f64) = (0.0, 0.5, 40.0, 8.0, 0.4);
+// orbiting embers: start height, rise, spin, distance out (start, growth a second), life, how flat the orbit lies;
+// the reach of an ember's streak and glow
+const ORB_V0: Span = [0.02, 0.7];
+const ORB_RISE: Span = [0.12, 0.3];
+const ORB_W: Span = [4.0, 7.0];
+const ORB_OUT: Span = [4.0, 12.0];
+const ORB_OUT_GROW: f64 = 4.0;
+const ORB_LIFE: Span = [1.2, 2.4];
+const ORB_SQ: f64 = 0.28;
+const EMBER_TAIL: f64 = 10.0;
+// the foot ring: distance (base, wander), how flat, height (base, wander), dimmer behind, width, lean
+const RING_R: (f64, f64) = (12.0, 2.0);
+const RING_SQ: f64 = 0.25;
+const RING_H: (f64, f64) = (5.0, 5.0);
+const RING_BACK: f64 = 0.8;
+const RING_W: f64 = 1.6;
+const RING_LEAN: f64 = 3.0;
+// smoke: life, size, rise speed, orbit radius (base, growth a second), how flat, height over the top
+const SMOKE_LIFE: Span = [1.2, 2.0];
+const SMOKE_SIZE: Span = [2.5, 4.0];
+const SMOKE_VY: Span = [12.0, 22.0];
+const SMOKE_RR: (f64, f64) = (0.8, 0.5);
+const SMOKE_SQ: f64 = 0.25;
+const SMOKE_TOP: f64 = 2.0;
+// flung flames: where up the column, speed, life, size, how steeply they rise, drift (rise, drag x, drag y)
+const FLING_V: Span = [0.05, 0.95];
+const FLING_SP: Span = [20.0, 50.0];
+const FLING_LIFE: Span = [0.25, 0.5];
+const FLING_SIZE: Span = [1.4, 2.8];
+const FLING_RISE: f64 = 0.6;
+const FLING_PULL: (f64, f64, f64) = (-60.0, 3.0, 3.0);
+
+// the column and everything round it: the spine and the widest radius, in its width and height
+fn geometry(o: &Opts) -> Geometry {
+    let (ht, w) = (o.num("height"), o.num("width"));
+    let on = |key: &str| o.num(key) > 0.0;
+    let (spine, wide) = (CX.0 + CX.2, rad(1.0, w));
+    let half = spine + EDGE * wide + 1.0;
+    let mut e = Extent::new(half, ht * TOP + 1.0, half, 1.0);
+    // the glows on the column and the wash round it
+    let lit = glow_radius(wide * GLOW.0 + GLOW.1, GLOW.2);
+    e = e.union(Extent::new(spine + lit, ht + lit, spine + lit, lit));
+    e = e.union(reach(0.0, -ht * WASH.0, glow_radius(WASH.1, WASH.2))).union(reach(0.0, HEART.0, glow_radius(HEART.1, HEART.2)));
+    e = e.union(floor_light_reach(FLOOR.0, FLOOR.1, FLOOR.2, FLOOR.3, FLOOR.4));
+    if on("ring") {
+        let r = RING_R.0 + RING_R.1;
+        e = e.union(sum(ellipse_reach(0.0, 0.0, r, r * RING_SQ), tongue_box(0.0, 0.0, RING_H.0 + RING_H.1, RING_W, RING_LEAN, 0.5, 1.1)));
+    }
+    if on("embers") {
+        let vmax = ORB_V0[1] + ORB_RISE[1] * ORB_LIFE[1];
+        let rr = wide + ORB_OUT[1] + ORB_OUT_GROW * ORB_LIFE[1];
+        let e0 = Extent::new(spine + rr, vmax * ht + rr * ORB_SQ, spine + rr, rr * ORB_SQ);
+        e = e.union(e0.grow(EMBER_TAIL));
+    }
+    if on("smoke") {
+        let rr = wide * (SMOKE_RR.0 + SMOKE_RR.1 * SMOKE_LIFE[1]);
+        let e0 = Extent::new(spine + rr, ht + SMOKE_TOP + SMOKE_VY[1] * SMOKE_LIFE[1] + rr * SMOKE_SQ, spine + rr, rr * SMOKE_SQ - ht - SMOKE_TOP);
+        e = e.union(e0.grow(smoke_r(SMOKE_SIZE[1], false)));
+    }
+    if on("flames") {
+        let x = spine + wide;
+        let b = flight([-x, x], [-FLING_V[1] * ht, -FLING_V[0] * ht], [-FLING_SP[1], FLING_SP[1]], [-FLING_SP[1] * FLING_RISE, -FLING_SP[0] * FLING_RISE], FLING_LIFE[1], FLING_PULL);
+        e = e.union(b.grow(puff_r(FLING_SIZE[1], 0.1)));
+    }
+    e.slack().geometry()
+}
 
 // the funnel: narrow at the foot, flaring at the top, its spine snaking as it turns
 fn cx(v: f64, tt: f64) -> f64 {
-    3.2 * js::sin(v * 4.2 - (tt / D) * TAU * 2.0) * v + 2.0 * js::sin((tt / D) * TAU) * v
+    CX.0 * js::sin(v * CX.1 - (tt / D) * TAU * 2.0) * v + CX.2 * js::sin((tt / D) * TAU) * v
 }
 fn rad(v: f64, w: f64) -> f64 {
-    (3.5 + 15.0 * js::pow(v, 1.35)) * w
+    (RAD.0 + RAD.1 * js::pow(v, RAD.2)) * w
 }
 // the surface turns, twisted up the column
 fn spin(v: f64, tt: f64, turns: f64) -> f64 {
@@ -107,25 +187,25 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
         o.num("embers") as usize,
         s + 500.0,
         |r, _| {
-            let v0 = r.range(0.02, 0.7);
-            let rise = r.range(0.12, 0.3);
+            let v0 = between(r, ORB_V0);
+            let rise = between(r, ORB_RISE);
             let a = r.range(0.0, TAU);
-            let w = r.range(4.0, 7.0);
-            let out = r.range(4.0, 12.0);
-            let life = r.range(1.2, 2.4);
+            let w = between(r, ORB_W);
+            let out = between(r, ORB_OUT);
+            let life = between(r, ORB_LIFE);
             r.chance(0.2); // big: unused by the drawing
             Orb { v0, rise, a, w, out, life }
         },
         |q| q.life,
         |q, age, _| {
             let v = q.v0 + q.rise * age;
-            let rr = rad(js::min(1.0, v), w) + q.out + age * 4.0;
+            let rr = rad(js::min(1.0, v), w) + q.out + age * ORB_OUT_GROW;
             let a = q.a + q.w * age;
             let k = 1.0 - age / q.life;
             let x = cx(js::min(1.0, v), t) + js::cos(a) * rr;
-            let y = -v * ht + js::sin(a) * rr * 0.28;
+            let y = -v * ht + js::sin(a) * rr * ORB_SQ;
             let z = js::sin(a);
-            orbit.push(OrbAt { x, y, z, k, vx: -js::sin(a) * rr * q.w, vy: js::cos(a) * rr * q.w * 0.28 });
+            orbit.push(OrbAt { x, y, z, k, vx: -js::sin(a) * rr * q.w, vy: js::cos(a) * rr * q.w * ORB_SQ });
         },
     );
     let embers = |p: &mut Painter, front: bool| {
@@ -161,11 +241,11 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
                 continue;
             }
             let n = (s * 3.0 + i as f64) * 19.0;
-            let rr = 12.0 + 2.0 * nf(2.0, n, 0.0);
+            let rr = RING_R.0 + RING_R.1 * nf(2.0, n, 0.0);
             let x = js::cos(a) * rr;
-            let y = z * rr * 0.25;
-            let hh = (5.0 + 5.0 * (0.5 + 0.5 * nf(5.0, n + 1.0, 0.0))) * (if front { 1.0 } else { 0.8 });
-            flame_tongue(p, x, y, hh, 1.6, -js::cos(a + PI / 2.0) * 3.0, &nf, n, &h, if front { LAYERS } else { BACK_LAYERS }, 0.5, 1.1);
+            let y = z * rr * RING_SQ;
+            let hh = (RING_H.0 + RING_H.1 * (0.5 + 0.5 * nf(5.0, n + 1.0, 0.0))) * (if front { 1.0 } else { RING_BACK });
+            flame_tongue(p, x, y, hh, RING_W, -js::cos(a + PI / 2.0) * RING_LEAN, &nf, n, &h, if front { LAYERS } else { BACK_LAYERS }, 0.5, 1.1);
         }
     };
 
@@ -177,21 +257,21 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
         s + 300.0,
         |r, _| {
             let a = r.range(0.0, TAU);
-            let life = r.range(1.2, 2.0);
-            let sz = r.range(2.5, 4.0);
-            let vy = -r.range(12.0, 22.0);
+            let life = between(r, SMOKE_LIFE);
+            let sz = between(r, SMOKE_SIZE);
+            let vy = -between(r, SMOKE_VY);
             Puff { a, life, s: sz, vy }
         },
         |q| q.life,
         |q, age, _| {
-            let rr = rad(1.0, w) * (0.8 + age * 0.5);
+            let rr = rad(1.0, w) * (SMOKE_RR.0 + age * SMOKE_RR.1);
             let a = q.a + age * 3.0;
             let x = cx(1.0, t - age) + js::cos(a) * rr;
-            let y = -ht - 2.0 + q.vy * age + js::sin(a) * rr * 0.25;
+            let y = -ht - SMOKE_TOP + q.vy * age + js::sin(a) * rr * SMOKE_SQ;
             smoke_puff(p, x, y, 1.0 - age / q.life, q.s, smoke, false, 1.0);
         },
     );
-    floor_light(p, 0.0, 0.5, 40.0, 8.0, glow, 0.4);
+    floor_light(p, FLOOR.0, FLOOR.1, FLOOR.2, FLOOR.3, glow, FLOOR.4);
     p.on(Layer::Back);
     embers(p, false);
     ring(p, false);
@@ -200,7 +280,7 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
     // the column: each pixel's place round the funnel picks its heat; spiral bands turn up it; licks at its edges
     let fl = 0.85 + 0.15 * nf(7.0, s + 1.0, 0.0);
     let mut y = 0.0;
-    while y >= -ht * 1.2 {
+    while y >= -ht * TOP {
         let v = -y / ht;
         let vv = js::min(1.0, v);
         let c = cx(vv, t);
@@ -210,8 +290,8 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
         let cut = clamp01((v - 0.72) / 0.42);
         let lick_l = 0.3 * js::max(0.0, pnoise(-y * 0.22 + ph * 18.0, 18.0, s + 3.0));
         let lick_r = 0.3 * js::max(0.0, pnoise(-y * 0.22 + ph * 18.0 + 9.0, 18.0, s + 4.0));
-        let mut x = (c - r * 1.35).floor();
-        while x <= (c + r * 1.35).ceil() {
+        let mut x = (c - r * EDGE).floor();
+        while x <= (c + r * EDGE).ceil() {
             let dx = (x + 0.5 - c) / r;
             let edge = 1.0 + (if dx < 0.0 { lick_l } else { lick_r });
             if dx.abs() > edge {
@@ -254,7 +334,7 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
             x += 1.0;
         }
         if y % 10.0 == 0.0 && v <= 1.0 {
-            p.glow(c, y, r * 2.0 + 8.0, glow, 0.22 * fl);
+            p.glow(c, y, r * GLOW.0 + GLOW.1, glow, GLOW.2 * fl);
         }
         y -= 1.0;
     }
@@ -266,11 +346,11 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
         o.num("flames") as usize,
         s + 200.0,
         |r, _| {
-            let v = r.range(0.05, 0.95);
+            let v = between(r, FLING_V);
             let side = r.sign();
-            let sp = r.range(20.0, 50.0);
-            let life = r.range(0.25, 0.5);
-            let sz = r.range(1.4, 2.8);
+            let sp = between(r, FLING_SP);
+            let life = between(r, FLING_LIFE);
+            let sz = between(r, FLING_SIZE);
             let ff = r.next();
             Fling { v, side, sp, life, s: sz, f: ff }
         },
@@ -279,13 +359,13 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
             let tb = t - age;
             let x0 = cx(q.v, tb) + q.side * rad(q.v, w);
             let y0 = -q.v * ht;
-            let [x, y, _, _] = drift(x0, y0, q.side * q.sp, -q.sp * 0.6, age, 0.0, -60.0, 3.0, 3.0);
+            let [x, y, _, _] = drift(x0, y0, q.side * q.sp, -q.sp * FLING_RISE, age, 0.0, FLING_PULL.0, FLING_PULL.1, FLING_PULL.2);
             fire_puff(p, x, y, 1.0 - age / q.life, q.s, q.f, &h, 0.1, -q.side * 0.6, -0.8);
         },
     );
     ring(p, true);
     embers(p, true);
     // light: the column's own glow and a wash round it
-    p.glow(0.0, -ht * 0.5, 80.0, glow, 0.28 * fl);
-    p.glow(0.0, -6.0, 18.0, h[2], 0.3 * fl);
+    p.glow(0.0, -ht * WASH.0, WASH.1, glow, WASH.2 * fl);
+    p.glow(0.0, HEART.0, HEART.1, h[2], HEART.2 * fl);
 }

@@ -1,6 +1,7 @@
 // The tongue, lick, flame-puff, smoke and ember recipe is adapted from Sprite Fusion's open-source fire
 // (https://www.spritefusion.com/pixel-art-vfx/fire), MIT License, Copyright (c) 2026 Hugo Duprez.
-use super::lib_::{burn, hot_first, BurnOpts, NoiseFor, TongueDef};
+use super::lib_::{burn, burn_reach, hot_first, rect_reach, BurnOpts, NoiseFor, TongueDef};
+use pixelfx::core::fx::Geometry;
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -9,7 +10,7 @@ pub static EFFECT: Effect = Effect {
         name: "Torch",
         desc: "A wall torch on an iron bracket: a licking flame leaping off a pitch-soaked wrap, licks and puffs torn off its tips, smoke, embers, a flickering light on the wall.",
         tags: &["fire", "torch", "prop", "light", "wall", "dungeon", "loop"],
-        geometry: fixed!(size: [72.0, 120.0], origin: [36.0, 94.0]),
+        geometry,
         duration: 2.0,
         loop_: true,
         fps: 30.0,
@@ -59,9 +60,14 @@ const TONGUES: [TongueDef; 5] = [
     [0.0, 0.0, 1.0, 2.9, 0.0],
 ];
 
+// the bracket's plate, the handle, the ring round it and the wrap, as [x0, y0, x1, y1]
+const PLATE: [f64; 4] = [-5.5, -5.5, 5.5, 11.5];
+const HANDLE: [f64; 4] = [-3.0, -12.0, 3.0, 15.0];
+const RING: [f64; 4] = [-3.0, -2.0, 4.0, 2.0];
+const WRAP: [f64; 4] = [-6.0, BASE - 2.0, 6.0, -9.0];
 // the bracket: a bevelled iron plate on the wall with two rivets, and a ring round the handle
 fn plate(p: &mut Painter, i: &[u32], h: &[u32], fl: f64) {
-    p.shade(-5.5, -5.5, 5.5, 11.5, |x, y, _| {
+    p.shade(PLATE[0], PLATE[1], PLATE[2], PLATE[3], |x, y, _| {
         if x < -5.0 || x > 5.0 || y < -5.0 || y > 11.0 {
             return i[0];
         }
@@ -83,7 +89,7 @@ fn plate(p: &mut Painter, i: &[u32], h: &[u32], fl: f64) {
     });
 }
 fn handle(p: &mut Painter, w: &[u32]) {
-    p.shade(-3.0, -12.0, 3.0, 15.0, |x, y, _| {
+    p.shade(HANDLE[0], HANDLE[1], HANDLE[2], HANDLE[3], |x, y, _| {
         let half = 1.3 + clamp01((14.0 - y) / 26.0) * 0.9;
         if x.abs() > half + 0.5 || y > 14.5 {
             return 0;
@@ -106,14 +112,14 @@ fn handle(p: &mut Painter, w: &[u32]) {
     });
 }
 fn ring(p: &mut Painter, i: &[u32], h: &[u32], fl: f64) {
-    p.rect(-3.0, -2.0, 7.0, 4.0, i[0], 1.0);
+    p.rect(RING[0], RING[1], RING[2] - RING[0], RING[3] - RING[1], i[0], 1.0);
     p.rect(-2.0, -1.0, 5.0, 1.0, mix(i[4], h[3], 0.3 * fl), 1.0);
     p.rect(-2.0, 0.0, 5.0, 1.0, i[2], 1.0);
 }
 // the head: rags bound with cord and soaked in pitch, flaring into a cup at the top, charred where it burns
 // with embers breathing in the folds
 fn wrap(p: &mut Painter, w: &[u32], i: &[u32], h: &[u32], t: f64) {
-    p.shade(-6.0, BASE - 2.0, 6.0, -9.0, |x, y, out| {
+    p.shade(WRAP[0], WRAP[1], WRAP[2], WRAP[3], |x, y, out| {
         let v = (y - (BASE - 1.5)) / 7.5;
         let half = 4.6 - v * 1.9;
         if x.abs() > half + 0.5 || y < BASE - 1.5 || y > -9.5 {
@@ -151,18 +157,9 @@ fn wrap(p: &mut Painter, w: &[u32], i: &[u32], h: &[u32], t: f64) {
     });
 }
 
-pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
-    let f = fit(&o.ramp("palette"), 9);
-    let h = hot_first(&f);
-    let w = fit(&o.ramp("wood"), 6);
-    let i = fit(&o.ramp("iron"), 5);
-    let s = o.num("seed");
-    let fl0 = 0.74 + 0.16 * NL.at(t, 7.3, s + 1.0, 0.0) + 0.1 * NL.at(t, 19.0, s + 2.0, 0.0);
-    plate(p, &i, &h, fl0);
-    handle(p, &w);
-    ring(p, &i, &h, fl0);
-    let mut mid = |p: &mut Painter, _fl: f64| wrap(p, &w, &i, &h, t);
-    let mut bo = BurnOpts::new(&h, D, NL, s, o.num("height"));
+// what the fire and the light are set to by the options
+fn burn_opts<'a>(o: &Opts, h: &'a [u32]) -> BurnOpts<'a> {
+    let mut bo = BurnOpts::new(h, D, NL, o.num("seed"), o.num("height"));
     bo.x = 0.0;
     bo.y = BASE;
     bo.lean = 0.12;
@@ -176,6 +173,27 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
     bo.glow_r = 48.0;
     bo.glow = o.num("glow");
     bo.wind = o.num("wind");
+    bo
+}
+
+// the fire and its light on top of the bracket, handle and wrap
+fn geometry(o: &Opts) -> Geometry {
+    let fire = burn_reach(&TONGUES, &burn_opts(o, &[]));
+    [PLATE, HANDLE, WRAP, RING].into_iter().map(rect_reach).fold(fire, Extent::union).slack().geometry()
+}
+
+pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
+    let f = fit(&o.ramp("palette"), 9);
+    let h = hot_first(&f);
+    let w = fit(&o.ramp("wood"), 6);
+    let i = fit(&o.ramp("iron"), 5);
+    let s = o.num("seed");
+    let fl0 = 0.74 + 0.16 * NL.at(t, 7.3, s + 1.0, 0.0) + 0.1 * NL.at(t, 19.0, s + 2.0, 0.0);
+    plate(p, &i, &h, fl0);
+    handle(p, &w);
+    ring(p, &i, &h, fl0);
+    let mut mid = |p: &mut Painter, _fl: f64| wrap(p, &w, &i, &h, t);
+    let mut bo = burn_opts(o, &h);
     bo.mid = Some(&mut mid);
     burn(p, t, &TONGUES, bo);
 }

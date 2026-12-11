@@ -1,6 +1,7 @@
 // The tongue, lick, flame-puff, smoke, ember and spark recipe is adapted from Sprite Fusion's open-source fire
 // (https://www.spritefusion.com/pixel-art-vfx/fire), MIT License, Copyright (c) 2026 Hugo Duprez.
-use super::lib_::{burn, drift, ember, floor_light, hot_first, looped, spark, BurnOpts, NoiseFor, TongueDef};
+use super::lib_::{between, burn, burn_reach, drift, drift_box, ember, floor_light, floor_light_reach, hot_first, looped, neg, rect_reach, spark, widen, BurnOpts, NoiseFor, Span, TongueDef, SPARK_R};
+use pixelfx::core::fx::Geometry;
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -9,7 +10,7 @@ pub static EFFECT: Effect = Effect {
         name: "Brazier",
         desc: "An iron bowl on a tripod heaped with glowing coals and a big roaring fire, sparks and embers streaming up off it, light on the iron and the floor.",
         tags: &["fire", "brazier", "prop", "light", "sparks", "ambient", "loop"],
-        geometry: fixed!(size: [112.0, 148.0], origin: [56.0, 136.0]),
+        geometry,
         duration: 3.0,
         loop_: true,
         fps: 30.0,
@@ -66,6 +67,19 @@ const TONGUES: [TongueDef; 11] = [
     [4.9, -0.5, 0.64, 2.8, 0.0],
     [0.0, -1.0, 1.0, 3.6, 0.0],
 ];
+// the tripod: its legs and feet
+const STAND: [f64; 4] = [-15.0, -17.0, 15.0, 1.0];
+// the floor light (x, y, rx, ry, strength)
+const FLOOR: (f64, f64, f64, f64, f64) = (0.0, 0.5, 40.0, 7.0, 0.32);
+// the sparks: where they start (x, rise above the rim), speed, life, drift (wind, rise, drag x, y), the wobble's rate and reach
+const SPARK_X: f64 = 8.0;
+const SPARK_Y: Span = [4.0, 18.0];
+const SPARK_VX: Span = [10.0, 40.0];
+const SPARK_VY: Span = [70.0, 150.0];
+const SPARK_LIFE: Span = [0.7, 1.7];
+const SPARK_PULL: (f64, f64, f64) = (-22.0, 1.9, 1.9);
+const SPARK_WAVE: Span = [1.8, 3.2];
+const SPARK_WANDER: Span = [3.0, 8.0];
 
 // the tripod: two legs splayed out and one coming at us, curled feet, a ring holding them together
 fn stand(p: &mut Painter, i: &[u32], h: &[u32], fl: f64) {
@@ -180,6 +194,36 @@ struct Spk {
     big: bool,
 }
 
+// the fire's settings from the options; `h` the palette
+fn burn_opts<'a>(o: &Opts, h: &'a [u32]) -> BurnOpts<'a> {
+    let mut bo = BurnOpts::new(h, D, NL, o.num("seed"), o.num("height"));
+    bo.x = 0.0;
+    bo.y = RIM;
+    bo.lean = 0.1;
+    bo.spread = o.num("spread");
+    bo.puffs = o.num("puffs");
+    bo.licks = o.num("licks");
+    bo.smoke = o.num("smoke");
+    bo.smoke_size = 3.0;
+    bo.smoke_life = [1.6, 2.4];
+    bo.embers = o.num("embers");
+    bo.glow_r = 58.0;
+    bo.glow = o.num("glow");
+    bo.wind = o.num("wind");
+    bo
+}
+
+// the tripod, the bowl with its coals, the fire, the sparks streaming off it and the light
+fn geometry(o: &Opts) -> Geometry {
+    let mut e = [STAND, [-RX - 1.0, RIM - 1.0, RX + 1.0, RIM + 9.0], [-RX, RIM - 6.0, RX, RIM + 1.0]].into_iter().map(rect_reach).fold(burn_reach(&TONGUES, &burn_opts(o, &[])), Extent::union);
+    e = e.union(floor_light_reach(FLOOR.0, FLOOR.1, FLOOR.2, FLOOR.3, FLOOR.4));
+    if o.num("sparks") > 0.0 {
+        let b = drift_box([-SPARK_X, SPARK_X], [RIM - SPARK_Y[1], RIM - SPARK_Y[0]], [-SPARK_VX[1], SPARK_VX[1]], neg(SPARK_VY), SPARK_LIFE[1], [0.0; 2], [SPARK_PULL.0; 2], SPARK_PULL.1, SPARK_PULL.2);
+        e = e.union(widen(b, 2.0 * SPARK_WANDER[1], 0.0).grow(SPARK_R));
+    }
+    e.slack().geometry()
+}
+
 pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
     let f = fit(&o.ramp("palette"), 9);
     let h = hot_first(&f);
@@ -189,7 +233,7 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
     let glow = mix(mix(h[3], h[4], 0.5), WHITE, 0.25);
     let sparks = [h[1], h[2], h[4], h[5]];
     let emb = [h[1], h[2], h[4], h[6]];
-    floor_light(p, 0.0, 0.5, 40.0, 7.0, glow, 0.32 * fl);
+    floor_light(p, FLOOR.0, FLOOR.1, FLOOR.2, FLOOR.3, glow, FLOOR.4 * fl);
     stand(p, &i, &h, fl);
     // the back of the rim, behind the fire
     p.ellipse(
@@ -214,20 +258,7 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
         coals(p, &i, &h, t, s);
         bowl(p, &i, &h, fl);
     };
-    let mut bo = BurnOpts::new(&h, D, NL, s, o.num("height"));
-    bo.x = 0.0;
-    bo.y = RIM;
-    bo.lean = 0.1;
-    bo.spread = o.num("spread");
-    bo.puffs = o.num("puffs");
-    bo.licks = o.num("licks");
-    bo.smoke = o.num("smoke");
-    bo.smoke_size = 3.0;
-    bo.smoke_life = [1.6, 2.4];
-    bo.embers = o.num("embers");
-    bo.glow_r = 58.0;
-    bo.glow = o.num("glow");
-    bo.wind = o.num("wind");
+    let mut bo = burn_opts(o, &h);
     bo.mid = Some(&mut mid);
     burn(p, t, &TONGUES, bo);
     // sparks streaming up in the draught: fast streaks that slow, wander and cool to embers high above
@@ -238,20 +269,20 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
         s + 600.0,
         |r, _| {
             let side = r.range(-1.0, 1.0);
-            let x = side * 8.0;
-            let y = RIM - r.range(4.0, 18.0);
-            let vx = side * r.range(10.0, 40.0);
-            let vy = -r.range(70.0, 150.0);
-            let life = r.range(0.7, 1.7);
+            let x = side * SPARK_X;
+            let y = RIM - between(r, SPARK_Y);
+            let vx = side * between(r, SPARK_VX);
+            let vy = -between(r, SPARK_VY);
+            let life = between(r, SPARK_LIFE);
             let a = r.range(0.0, 6.3);
-            let w = r.range(1.8, 3.2);
-            let m = r.range(3.0, 8.0);
+            let w = between(r, SPARK_WAVE);
+            let m = between(r, SPARK_WANDER);
             let big = r.chance(0.12);
             Spk { x, y, vx, vy, life, a, w, m, big }
         },
         |q| q.life,
         |q, age, _| {
-            let [x, y, vx, vy] = drift(q.x, q.y, q.vx, q.vy, age, 0.0, -22.0, 1.9, 1.9);
+            let [x, y, vx, vy] = drift(q.x, q.y, q.vx, q.vy, age, 0.0, SPARK_PULL.0, SPARK_PULL.1, SPARK_PULL.2);
             let k = 1.0 - age / q.life;
             // they bend and wander as the draught slows them
             let wob = q.m * (js::sin(age * q.w + q.a) - js::sin(q.a)) * js::min(1.0, age * 1.5);

@@ -1,6 +1,8 @@
 // The layered flame tongue is adapted from Sprite Fusion's open-source fire
 // (https://www.spritefusion.com/pixel-art-vfx/fire), MIT License, Copyright (c) 2026 Hugo Duprez.
-use super::lib_::{drift, flame_tongue, floor_light, hot_first, looped, smoke_puff, Layers, NoiseFor};
+use super::lib_::{between, drift, drift_box, flame_tongue, floor_light, floor_light_reach, glow_radius, hot_first, looped, neg, rect_reach, smoke_puff, smoke_r, tongue_box, widen, Layers, NoiseFor, Span};
+use pixelfx::core::bounds::reach;
+use pixelfx::core::fx::Geometry;
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -9,7 +11,7 @@ pub static EFFECT: Effect = Effect {
         name: "Candle",
         desc: "A wax candle in a brass dish: a calm flame with a blue root that sways and stretches, a halo of light, motes drifting in it, a bead of wax running down a drip.",
         tags: &["fire", "candle", "prop", "light", "calm", "ambient", "loop"],
-        geometry: fixed!(size: [56.0, 76.0], origin: [28.0, 64.0]),
+        geometry,
         duration: 4.0,
         loop_: true,
         fps: 30.0,
@@ -139,6 +141,65 @@ struct Mote {
     ph: f64,
 }
 
+// the flame: half-width, edge tear, edge sway, and how far its tip may sway beyond the `sway` option
+const FLAME_W: f64 = 2.6;
+const FLAME_JIT: f64 = 0.25;
+const FLAME_WOB: f64 = 0.6;
+const SWAY_EXTRA: f64 = 0.5;
+// the light: floor pool (x, y, rx, ry, strength), halo (radius, strength) rising `HALO_RISE` of the flame and following
+// the sway by `LEAN`, the ring (radius, width, strength), the core (follow, rise, radius, strength)
+const FLOOR: (f64, f64, f64, f64, f64) = (0.0, 1.0, 26.0, 5.0, 0.3);
+const HALO: (f64, f64) = (38.0, 0.42);
+const HALO_RISE: f64 = 0.4;
+const LEAN: f64 = 0.3;
+const RING: (f64, f64, f64) = (10.0, 4.0, 0.12);
+const CORE: (f64, f64, f64, f64) = (0.5, 0.3, 10.0, 0.35);
+// smoke threads: sideways and upward speed, life, size, drift (wind, rise, x drag, y drag), sway (base, per second)
+const THREAD_VX: Span = [-1.5, 1.5];
+const THREAD_VY: Span = [8.0, 12.0];
+const THREAD_LIFE: Span = [1.4, 2.2];
+const THREAD_SIZE: Span = [0.8, 1.2];
+const THREAD_PULL: (f64, f64, f64, f64) = (1.0, -6.0, 1.0, 0.8);
+const THREAD_SWAY: (f64, f64) = (1.0, 2.0);
+// motes: where they start, drift, live; their sway, the lit range (reach shrink, distance), the least light drawn, glow
+const MOTE_X: Span = [-20.0, 20.0];
+const MOTE_Y: Span = [-44.0, -8.0];
+const MOTE_VX: Span = [-3.0, 3.0];
+const MOTE_VY: Span = [-4.0, 2.0];
+const MOTE_LIFE: Span = [2.5, 4.0];
+const MOTE_SWAY: f64 = 2.0;
+const MOTE_NEAR: (f64, f64) = (1.2, 26.0);
+const MOTE_MIN: f64 = 0.15;
+const MOTE_GLOW: (f64, f64) = (3.0, 0.2);
+// the dish and the candle with its drips, as boxes (x0, y0, x1, y1)
+const DISH: [f64; 4] = [-10.0, -2.0, 10.0, 4.0];
+const WAX: [f64; 4] = [-5.0, TOP, 7.0, 0.0];
+
+// the dish, the candle, the flame at its tallest and widest, the smoke, the motes round the flame, and the light
+fn geometry(o: &Opts) -> Geometry {
+    let (gl, sway) = (o.num("glow"), o.num("sway") + SWAY_EXTRA);
+    let hh = o.num("height") * (1.0 + 0.7 * o.num("stretch"));
+    let cy = [WICK - hh * HALO_RISE, WICK];
+    let mut e = rect_reach(DISH).union(rect_reach(WAX));
+    e = e.union(tongue_box(0.0, WICK + 1.0, hh, FLAME_W, sway, FLAME_JIT, FLAME_WOB)).union(rect_reach([-2.0, WICK, 2.0, WICK + 2.0]));
+    if o.num("smoke") > 0.0 {
+        let b = drift_box([-sway, sway], [WICK - hh, WICK], THREAD_VX, neg(THREAD_VY), THREAD_LIFE[1], [THREAD_PULL.0; 2], [THREAD_PULL.1; 2], THREAD_PULL.2, THREAD_PULL.3);
+        e = e.union(widen(b, THREAD_SWAY.0 + THREAD_SWAY.1 * THREAD_LIFE[1], 0.0).grow(smoke_r(THREAD_SIZE[1], false)));
+    }
+    if o.num("motes") > 0.0 {
+        let near = MOTE_NEAR.1 * (MOTE_NEAR.0 - MOTE_MIN) + MOTE_GLOW.0 + 1.0;
+        e = e.union(reach(0.0, cy[0], near)).union(reach(0.0, cy[1], near));
+    }
+    e = e.union(floor_light_reach(FLOOR.0, FLOOR.1, FLOOR.2, FLOOR.3, FLOOR.4 * gl));
+    let lean = sway * LEAN;
+    for y in cy {
+        e = e.union(widen(reach(0.0, y, glow_radius(HALO.0, HALO.1 * gl)), lean, 0.0));
+        e = e.union(widen(reach(0.0, y, RING.0 + RING.1 + 0.5), lean, 0.0));
+    }
+    e = e.union(widen(reach(0.0, WICK, glow_radius(CORE.2, CORE.3 * gl)), sway * CORE.0, 0.0));
+    e.slack().geometry()
+}
+
 pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
     let f = fit(&o.ramp("palette"), 9);
     let h = hot_first(&f);
@@ -151,15 +212,15 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
     let fl = 0.86 + 0.08 * NL.at(t, 2.0, s + 1.0, 0.0) + 0.06 * NL.at(t, 7.0, s + 2.0, 0.0);
     let stretch = js::max(0.0, NL.at(t, 0.75, s + 3.0, 0.0) - 0.3) * o.num("stretch");
     let hh = o.num("height") * (1.0 + stretch) * (0.94 + 0.06 * fl);
-    let sway = NL.at(t, 0.5, s + 4.0, 0.0) * o.num("sway") + NL.at(t, 1.5, s + 5.0, 0.0) * 0.5;
+    let sway = NL.at(t, 0.5, s + 4.0, 0.0) * o.num("sway") + NL.at(t, 1.5, s + 5.0, 0.0) * SWAY_EXTRA;
     let gl = o.num("glow");
     let glow = mix(mix(h[3], h[4], 0.5), WHITE, 0.3);
-    let cy = WICK - hh * 0.4;
+    let cy = WICK - hh * HALO_RISE;
 
     // a pool of warm light on the floor and the halo behind the flame
-    floor_light(p, 0.0, 1.0, 26.0, 5.0, glow, 0.3 * gl * fl);
-    p.glow(sway * 0.3, cy, 38.0 * fl, glow, 0.42 * gl * fl);
-    p.glow_ring(sway * 0.3, cy, 10.0, 4.0, h[2], 0.12 * gl * fl);
+    floor_light(p, FLOOR.0, FLOOR.1, FLOOR.2, FLOOR.3, glow, FLOOR.4 * gl * fl);
+    p.glow(sway * LEAN, cy, HALO.0 * fl, glow, HALO.1 * gl * fl);
+    p.glow_ring(sway * LEAN, cy, RING.0, RING.1, h[2], RING.2 * gl * fl);
     dish(p, &b, &h, fl);
     candle(p, &x, &h, fl);
     // the bead of wax: it swells at the rim, runs down the drip and sets into its bulb
@@ -179,7 +240,7 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
     p.line(0.0, TOP, 0.0, WICK + 1.0, x[0], 1.0);
     p.px(0.0, WICK + 1.0, h[4]);
     // the flame and its blue root
-    flame_tongue(p, 0.0, WICK + 1.0, hh, 2.6, sway, &nf, s * 31.0, &h, CALM, 0.25, 0.6);
+    flame_tongue(p, 0.0, WICK + 1.0, hh, FLAME_W, sway, &nf, s * 31.0, &h, CALM, FLAME_JIT, FLAME_WOB);
     for dx in -2..=2 {
         let dx = dx as f64;
         let a = 1.0 - dx.abs() * 0.2;
@@ -196,16 +257,16 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
         o.num("smoke") as usize,
         s + 300.0,
         |r, _| {
-            let vx = r.range(-1.5, 1.5);
-            let vy = -r.range(8.0, 12.0);
-            let life = r.range(1.4, 2.2);
-            let sz = r.range(0.8, 1.2);
+            let vx = between(r, THREAD_VX);
+            let vy = -between(r, THREAD_VY);
+            let life = between(r, THREAD_LIFE);
+            let sz = between(r, THREAD_SIZE);
             Thread { vx, vy, life, s: sz }
         },
         |q| q.life,
         |q, age, _| {
-            let [px, py, _, _] = drift(sway, WICK - hh, q.vx, q.vy, age, 1.0, -6.0, 1.0, 0.8);
-            smoke_puff(p, px + NL.at(t - age, 0.6, s + 60.0, 0.0) * (1.0 + age * 2.0), py, 1.0 - age / q.life, q.s, 0, false, 0.6);
+            let [px, py, _, _] = drift(sway, WICK - hh, q.vx, q.vy, age, THREAD_PULL.0, THREAD_PULL.1, THREAD_PULL.2, THREAD_PULL.3);
+            smoke_puff(p, px + NL.at(t - age, 0.6, s + 60.0, 0.0) * (THREAD_SWAY.0 + age * THREAD_SWAY.1), py, 1.0 - age / q.life, q.s, 0, false, 0.6);
         },
     );
     // motes drifting in the candlelight, catching it as they pass close
@@ -216,26 +277,26 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
         o.num("motes") as usize,
         s + 400.0,
         |r, _| {
-            let x = r.range(-20.0, 20.0);
-            let y = r.range(-44.0, -8.0);
-            let vx = r.range(-3.0, 3.0);
-            let vy = r.range(-4.0, 2.0);
-            let life = r.range(2.5, 4.0);
+            let x = between(r, MOTE_X);
+            let y = between(r, MOTE_Y);
+            let vx = between(r, MOTE_VX);
+            let vy = between(r, MOTE_VY);
+            let life = between(r, MOTE_LIFE);
             let ph = r.range(0.0, 6.3);
             Mote { x, y, vx, vy, life, ph }
         },
         |q| q.life,
         |q, age, _| {
-            let mx = q.x + q.vx * age + js::sin(age * 1.3 + q.ph) * 2.0;
+            let mx = q.x + q.vx * age + js::sin(age * 1.3 + q.ph) * MOTE_SWAY;
             let my = q.y + q.vy * age;
             let d = js::hypot(mx, my - cy);
-            let k = js::min_n(&[1.0, age * 2.0, (q.life - age) * 2.0]) * clamp01(1.2 - d / 26.0);
-            if k > 0.15 {
+            let k = js::min_n(&[1.0, age * 2.0, (q.life - age) * 2.0]) * clamp01(MOTE_NEAR.0 - d / MOTE_NEAR.1);
+            if k > MOTE_MIN {
                 p.dot(mx, my, if k > 0.6 { h[1] } else { h[3] }, k);
-                p.glow(mx, my, 3.0, h[2], 0.2 * k);
+                p.glow(mx, my, MOTE_GLOW.0, h[2], MOTE_GLOW.1 * k);
             }
         },
     );
     // the hot core of the light
-    p.glow(sway * 0.5, WICK - hh * 0.3, 10.0, h[1], 0.35 * gl * fl);
+    p.glow(sway * CORE.0, WICK - hh * CORE.1, CORE.2, h[1], CORE.3 * gl * fl);
 }

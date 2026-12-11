@@ -1,7 +1,9 @@
 // The flame-puff, smoke, spark, debris and floor-ring recipe is adapted from Sprite Fusion's open-source explosion
 // (https://www.spritefusion.com/pixel-art-vfx/explosion), and the column's levels, pulses and strands from its
 // holy light (https://www.spritefusion.com/pixel-art-vfx/holy-light), MIT License, Copyright (c) 2026 Hugo Duprez.
-use super::lib_::{flame_tongue, floor_light, hot_first, sim_draw, LAYERS};
+use super::lib_::{between, ember_box, ember_r, fire_chain, flame_tongue, floor_light, floor_light_reach, glow_radius, hot_first, neg, plus, sim_draw, sum, tongue_box, Span, LAYERS};
+use pixelfx::core::bounds::{self, ellipse_reach, reach, Fly};
+use pixelfx::core::fx::Geometry;
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -12,7 +14,7 @@ pub static EFFECT: Effect = Effect {
         name: "Flame pillar",
         desc: "The floor cracks and glows, a column of fire erupts white-hot and roars, spewing embers and shedding flame, then collapses into rolling smoke.",
         tags: &["fire", "pillar", "eruption", "spell", "ground", "one-shot"],
-        geometry: fixed!(size: [184.0, 256.0], origin: [92.0, 232.0]),
+        geometry,
         duration: D,
         loop_: false,
         fps: 30.0,
@@ -52,6 +54,186 @@ const ERUPT: f64 = 0.55;
 const RISE: f64 = 0.12;
 const FALL: f64 = 1.95;
 const GONE: f64 = 2.45;
+
+// the column: width (base, how much wider at the start), shimmer of its width and its height, sway of its spine, a wider
+// foot (extra, over how many rows), the thinning at its top, how far its licks bulge, how far out it is drawn in widths
+const WIDTH: f64 = 12.0;
+const WIDTH_PEAK: f64 = 0.45;
+const WOBBLE: f64 = 0.06;
+const SWAY: f64 = 0.05;
+const SPINE: f64 = 1.6;
+const FOOT: (f64, f64) = (0.7, 12.0);
+const TOP_THIN: f64 = 0.7;
+const BULGE: f64 = 0.65;
+const EDGE: f64 = 1.15;
+// glows: along the column (per width, base, strength), the wide one (rise, radius, strength)
+const COL_GLOW: (f64, f64, f64) = (2.4, 8.0, 0.28);
+const BIG_GLOW: (f64, f64, f64) = (0.45, 92.0, 0.3);
+// the crown: tongues (count, height base and range, scale of the middle, of the outer pair, of the rest), spread over the
+// width, wander, root below the top, half-width, lean (by offset, noise)
+const CROWN_N: usize = 5;
+const CROWN_H: (f64, f64) = (12.0, 12.0);
+const CROWN_SCALE: (f64, f64, f64) = (1.2, 0.6, 0.9);
+const CROWN_SPREAD: f64 = 0.4;
+const CROWN_JIT: f64 = 1.5;
+const CROWN_ROOT: f64 = 12.0;
+const CROWN_W: f64 = 3.4;
+const CROWN_LEAN: (f64, f64) = (0.3, 3.0);
+// cracks: how far from the middle they start (across, down), length, turn per step, step (across, down), branch length and
+// where it may start (steps from the start, steps from the end); glow (base, by heat, strength); the floor light
+const CRACK_X: f64 = 1.0;
+const CRACK_Y: f64 = 0.3;
+const CRACK_LEN: Span = [20.0, 40.0];
+const CRACK_TURN: f64 = 0.55;
+const CRACK_STEP: (f64, f64) = (2.0, 0.76);
+const CRACK_BRANCH: Span = [6.0, 14.0];
+const CRACK_SKIP: (f64, f64) = (3.0, 6.0);
+const CRACK_GLOW: (f64, f64, f64) = (5.0, 7.0, 0.3);
+const FLOOR: (f64, f64, f64, f64, f64) = (0.0, 0.5, 44.0, 8.0, 0.35);
+// the charge: fire off the middle (across, sideways, rise, life, size), fire and embers leaking up the cracks
+const CHARGE_X: f64 = 5.0;
+const CHARGE_VX: Span = [-6.0, 6.0];
+const CHARGE_VY: Span = [20.0, 45.0];
+const CHARGE_LIFE: Span = [0.15, 0.3];
+const CHARGE_SIZE: Span = [1.0, 2.2];
+const LEAK_VX: Span = [-5.0, 5.0];
+const LEAK_VY: Span = [15.0, 35.0];
+const LEAK_LIFE: Span = [0.15, 0.3];
+const LEAK_SIZE: Span = [0.8, 1.6];
+const LEAK_EMBER_VX: Span = [-15.0, 15.0];
+const LEAK_EMBER_VY: Span = [30.0, 70.0];
+const LEAK_EMBER_LIFE: Span = [0.5, 1.0];
+// the burst: lights (height, radius, strength), sparks (aim off up, speed, across, height, life), chunks (across, speed,
+// life, size, physics: gravity, drag, bounce), grit (aim, speed, across, life), smoke puffs (across, height, speed, life, size)
+const BURST_LIGHTS: [(f64, f64, f64); 2] = [(-40.0, 90.0, 0.7), (-8.0, 44.0, 0.7)];
+const SPARK_AIM: f64 = 1.1;
+const SPARK_V: Span = [100.0, 260.0];
+const SPARK_X: f64 = 4.0;
+const SPARK_Y: f64 = -2.0;
+const SPARK_LIFE: Span = [0.25, 0.7];
+const CHUNK_X: f64 = 6.0;
+const CHUNK_VX: Span = [-110.0, 110.0];
+const CHUNK_VY: Span = [150.0, 330.0];
+const CHUNK_LIFE: Span = [1.6, 2.4];
+const CHUNK_SIZE: Span = [1.0, 3.0];
+const CHUNK_PHYS: (f64, f64, f64) = (1.0, 0.4, 0.3);
+const GRIT_AIM: f64 = 0.9;
+const GRIT_V: Span = [80.0, 260.0];
+const GRIT_X: f64 = 5.0;
+const GRIT_LIFE: Span = [1.0, 1.8];
+const PUFF_X: Span = [2.0, 10.0];
+const PUFF_Y: Span = [1.0, 4.0];
+const PUFF_VX: Span = [40.0, 110.0];
+const PUFF_VY: Span = [2.0, 10.0];
+const PUFF_LIFE: Span = [1.0, 1.8];
+const PUFF_SIZE: Span = [4.0, 7.0];
+// dust where a chunk lands: spread, height, speed, life, size
+const DUST_X: f64 = 1.5;
+const DUST_Y: f64 = -0.5;
+const DUST_VX: Span = [8.0, 35.0];
+const DUST_VY: Span = [2.0, 18.0];
+const DUST_LIFE: Span = [0.3, 0.6];
+const DUST_SIZE: Span = [1.3, 2.6];
+// the roar: flames shed off the sides (lowest, highest share of the height, out share of the width, speed, life, size), the
+// cap (depth, speed, life, size), embers (out share of the width, height over the top, speed, life)
+const SHED_Y: f64 = 4.0;
+const SHED_UP: f64 = 0.9;
+const SHED_X: Span = [0.7, 1.1];
+const SHED_VX: Span = [15.0, 40.0];
+const SHED_VY: Span = [30.0, 70.0];
+const SHED_LIFE: Span = [0.25, 0.5];
+const SHED_SIZE: Span = [1.6, 3.2];
+const CAP_Y: f64 = 6.0;
+const CAP_VX: Span = [-20.0, 20.0];
+const CAP_VY: Span = [30.0, 80.0];
+const CAP_LIFE: Span = [0.35, 0.7];
+const CAP_SIZE: Span = [3.0, 5.5];
+const EMBER_X: f64 = 0.6;
+const EMBER_Y: f64 = 4.0;
+const EMBER_VX: Span = [-60.0, 60.0];
+const EMBER_VY: Span = [50.0, 110.0];
+const EMBER_LIFE: Span = [0.7, 1.3];
+// the collapse: how far past the width, how far over the top, speed, life, size
+const COLLAPSE_X: f64 = 2.0;
+const COLLAPSE_Y: Span = [0.0, 8.0];
+const COLLAPSE_VX: Span = [-30.0, 30.0];
+const COLLAPSE_VY: Span = [10.0, 50.0];
+const COLLAPSE_LIFE: Span = [0.4, 0.75];
+const COLLAPSE_SIZE: Span = [3.5, 6.5];
+// the floor ring (radius, squash, width) and the flash at the foot (length, two ellipses)
+const BAND: (f64, f64, f64) = (84.0, 0.18, 4.0);
+const FLASH_LIFE: f64 = 0.08;
+const FLASH_A: (f64, f64) = (16.0, 6.0);
+const FLASH_B: (f64, f64) = (11.0, 4.0);
+// how far a rock reaches from its middle
+const ROCK_R: f64 = 4.0;
+
+// the column and what spills off it, the cracks and rock thrown out, and the light; sizes follow `height` and `width`
+fn geometry(o: &Opts) -> Geometry {
+    let (hmax, wk) = (o.num("height"), o.num("width"));
+    let on = |key: &str| o.num(key) > 0.0;
+    let top = hmax * (1.0 + SWAY);
+    let w0 = WIDTH * wk * (1.0 + WIDTH_PEAK);
+    let wide = w0 * (1.0 + FOOT.0) * (1.0 + BULGE);
+    let half = SPINE + EDGE * wide + 1.0;
+    let mut e = Extent::new(half, top + 1.0, half, 1.0);
+    // the crown of tongues
+    let sc = CROWN_SCALE.0.max(CROWN_SCALE.1).max(CROWN_SCALE.2);
+    let tall = (CROWN_H.0 + CROWN_H.1) * sc;
+    let dx = 2.0 * w0 * CROWN_SPREAD;
+    e = e.union(sum(Extent::new(dx + CROWN_JIT, top - CROWN_ROOT, dx + CROWN_JIT, 0.0), tongue_box(0.0, 0.0, tall, CROWN_W, CROWN_LEAN.0 * dx + CROWN_LEAN.1, 0.5, 1.1)));
+    // glows on the column and the wide one
+    let lit = glow_radius(w0 * COL_GLOW.0 + COL_GLOW.1, COL_GLOW.2);
+    e = e.union(Extent::new(SPINE + lit, top + lit, SPINE + lit, lit));
+    e = e.union(reach(0.0, -top * BIG_GLOW.0, glow_radius(BIG_GLOW.1, BIG_GLOW.2))).union(reach(0.0, 0.0, glow_radius(BIG_GLOW.1, BIG_GLOW.2)));
+    // the cracks: a main run and a branch, as far across as they can wander
+    let steps = (CRACK_LEN[1] / CRACK_STEP.0).ceil();
+    let (j, branch) = (CRACK_SKIP.0 + steps + 1.0 - CRACK_SKIP.1, (CRACK_BRANCH[1] / CRACK_STEP.0).ceil());
+    let (cx, cy) = (CRACK_X + CRACK_STEP.0 * (j + branch), CRACK_Y + CRACK_STEP.1 * (j + branch));
+    let lit = glow_radius(CRACK_GLOW.0 + CRACK_GLOW.1, CRACK_GLOW.2) + 1.0;
+    e = e.union(Extent::new(cx + lit, cy + lit, cx + lit, cy + lit));
+    e = e.union(floor_light_reach(FLOOR.0, FLOOR.1, FLOOR.2, FLOOR.3, FLOOR.4));
+    e = e.union(ellipse_reach(0.0, 0.5, BAND.0 + 1.0, BAND.0 * BAND.1 + 1.0));
+    e = e.union(ellipse_reach(0.0, -2.0, FLASH_A.0, FLASH_A.1));
+    for (y, r, k) in BURST_LIGHTS {
+        e = e.union(reach(0.0, y, glow_radius(r, k)));
+    }
+    // the charge and what leaks up the cracks
+    e = e.union(fire_chain([-CHARGE_X, CHARGE_X], [-1.0; 2], CHARGE_VX, neg(CHARGE_VY), CHARGE_LIFE[1], CHARGE_SIZE[1], None));
+    let crack = ([-cx, cx], [-cy, cy]);
+    e = e.union(fire_chain(crack.0, plus(crack.1, [-1.0; 2]), LEAK_VX, neg(LEAK_VY), LEAK_LIFE[1], LEAK_SIZE[1], None));
+    e = e.union(ember_box(crack.0, plus(crack.1, [-1.0; 2]), LEAK_EMBER_VX, neg(LEAK_EMBER_VY), LEAK_EMBER_LIFE[1]).grow(ember_r()));
+    // the burst
+    if on("sparks") {
+        let f = Fly::at(0.0, SPARK_Y, SPARK_LIFE[1]).x(-SPARK_X, SPARK_X).polar([-PI / 2.0 - SPARK_AIM, -PI / 2.0 + SPARK_AIM], SPARK_V);
+        e = e.union(bounds::spark(&f, 0.0));
+    }
+    if on("chunks") {
+        let f = Fly::at(0.0, -2.0, CHUNK_LIFE[1]).x(-CHUNK_X, CHUNK_X).speed(CHUNK_VX, neg(CHUNK_VY));
+        let landed = bounds::bits(B::CHUNK, &f, CHUNK_PHYS.0, CHUNK_PHYS.1, CHUNK_PHYS.2, CHUNK_SIZE[1], ROCK_R);
+        e = e.union(landed);
+        // the dust where they land
+        let d = Fly::at(0.0, DUST_Y, DUST_LIFE[1]).x(-landed.l - DUST_X, landed.r + DUST_X).speed([-DUST_VX[1], DUST_VX[1]], neg(DUST_VY));
+        e = e.union(bounds::dust(&d, DUST_SIZE[1]));
+    }
+    if on("grit") {
+        let f = Fly::at(0.0, -1.0, GRIT_LIFE[1]).x(-GRIT_X, GRIT_X).polar([-PI / 2.0 - GRIT_AIM, -PI / 2.0 + GRIT_AIM], GRIT_V);
+        e = e.union(bounds::grit(&f, 0.0, 2.0));
+    }
+    let f = Fly::at(0.0, -(PUFF_Y[0] + PUFF_Y[1]) / 2.0, PUFF_LIFE[1]).x(-PUFF_X[1], PUFF_X[1]).y(-(PUFF_Y[1] - PUFF_Y[0]) / 2.0, (PUFF_Y[1] - PUFF_Y[0]) / 2.0).speed([-PUFF_VX[1], PUFF_VX[1]], neg(PUFF_VY));
+    e = e.union(bounds::smoke(&f, PUFF_SIZE[1], true));
+    // the roar
+    let (w_max, up) = (WIDTH * wk * (1.0 + WIDTH_PEAK), [-top, 2.0]);
+    if on("flames") {
+        e = e.union(fire_chain([-w_max * SHED_X[1], w_max * SHED_X[1]], [-top * SHED_UP, -SHED_Y], [-SHED_VX[1], SHED_VX[1]], neg(SHED_VY), SHED_LIFE[1], SHED_SIZE[1], Some(false)));
+    }
+    e = e.union(fire_chain([-w_max, w_max], up, CAP_VX, neg(CAP_VY), CAP_LIFE[1], CAP_SIZE[1], Some(true)));
+    if on("embers") {
+        e = e.union(ember_box([-w_max * EMBER_X, w_max * EMBER_X], [-top + EMBER_Y, 0.0], EMBER_VX, neg(EMBER_VY), EMBER_LIFE[1]).grow(ember_r()));
+    }
+    e = e.union(fire_chain([-w_max - COLLAPSE_X, w_max + COLLAPSE_X], [-top - COLLAPSE_Y[1], 0.0], COLLAPSE_VX, neg(COLLAPSE_VY), COLLAPSE_LIFE[1], COLLAPSE_SIZE[1], Some(false)));
+    e.slack().geometry()
+}
 
 struct Stone {
     light: u32,
@@ -128,11 +310,11 @@ fn crack(r: &Rng, cracks: &mut Vec<Crack>, mut x: f64, mut y: f64, mut a: f64, l
     let mut pts = vec![[x, y]];
     let mut d = 0.0;
     while d < len {
-        a += r.range(-0.55, 0.55);
-        x += js::cos(a) * 2.0;
-        y += js::sin(a) * 0.76;
+        a += r.range(-CRACK_TURN, CRACK_TURN);
+        x += js::cos(a) * CRACK_STEP.0;
+        y += js::sin(a) * CRACK_STEP.1;
         pts.push([x, y]);
-        d += 2.0;
+        d += CRACK_STEP.0;
     }
     let grow = r.range(0.22, 0.36);
     cracks.push(Crack { pts: pts.clone(), t0, grow, w });
@@ -154,15 +336,15 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
     let n_cracks = o.num("cracks") as i64;
     for i in 0..n_cracks {
         let a = (i as f64 / n_cracks as f64) * TAU + r.range(-0.25, 0.25);
-        let x = r.range(-1.0, 1.0);
-        let y = r.range(-0.3, 0.3);
-        let len = r.range(20.0, 40.0);
+        let x = r.range(-CRACK_X, CRACK_X);
+        let y = r.range(-CRACK_Y, CRACK_Y);
+        let len = between(&r, CRACK_LEN);
         let t0 = r.range(0.0, 0.16);
         let pts = crack(&r, &mut cracks, x, y, a, len, t0, 1.0);
-        let j = (3.0 + r.int(0.0, pts.len() as f64 - 6.0)) as usize;
+        let j = (CRACK_SKIP.0 + r.int(0.0, pts.len() as f64 - CRACK_SKIP.1)) as usize;
         if pts.len() > 8 {
             let a2 = a + r.sign() * r.range(0.5, 1.0);
-            let len2 = r.range(6.0, 14.0);
+            let len2 = between(&r, CRACK_BRANCH);
             let t02 = 0.18 + r.range(0.0, 0.15);
             crack(&r, &mut cracks, pts[j][0], pts[j][1], a2, len2, t02, 0.0);
         }
@@ -204,7 +386,7 @@ impl FlamePillar {
         } else if tt < ERUPT + RISE {
             self.hmax * ease::out_cubic((tt - ERUPT) / RISE)
         } else if tt < FALL {
-            self.hmax * (1.0 + 0.05 * noise(tt * 3.0, self.s))
+            self.hmax * (1.0 + SWAY * noise(tt * 3.0, self.s))
         } else {
             self.hmax * (1.0 - ease::in_quad(clamp01((tt - FALL) / (GONE - FALL))))
         }
@@ -213,7 +395,7 @@ impl FlamePillar {
         if tt < ERUPT {
             0.0
         } else if tt < FALL {
-            12.0 * self.wk * (1.0 + 0.45 * js::exp(-(tt - ERUPT) * 7.0)) * (0.94 + 0.06 * noise(tt * 9.0, self.s + 1.0))
+            WIDTH * self.wk * (1.0 + WIDTH_PEAK * js::exp(-(tt - ERUPT) * 7.0)) * (1.0 - WOBBLE + WOBBLE * noise(tt * 9.0, self.s + 1.0))
         } else {
             12.0 * self.wk * (1.0 - smooth(FALL, GONE, tt)) + 1.5 * (1.0 - smooth(GONE - 0.1, GONE, tt))
         }
@@ -231,28 +413,28 @@ impl FlamePillar {
         }
         // a crown of tongues where the column breaks into the air, drawn first so the column flows up into them
         if t < FALL + 0.25 {
-            let k = clamp01(w0 / 12.0);
+            let k = clamp01(w0 / WIDTH);
             let nz = |rate: f64, seed: f64, off: f64| noise(t * rate + off, seed);
-            for i in 0..5 {
+            for i in 0..CROWN_N {
                 let fi = i as f64;
                 let n = (s + fi) * 17.0;
-                let dx = (fi - 2.0) * w0 * 0.4;
-                let th = (12.0 + 12.0 * (0.5 + 0.5 * noise(t * 3.3 + fi, n)))
+                let dx = (fi - 2.0) * w0 * CROWN_SPREAD;
+                let th = (CROWN_H.0 + CROWN_H.1 * (0.5 + 0.5 * noise(t * 3.3 + fi, n)))
                     * k
                     * (if i == 2 {
-                        1.2
+                        CROWN_SCALE.0
                     } else if i % 4 == 0 {
-                        0.6
+                        CROWN_SCALE.1
                     } else {
-                        0.9
+                        CROWN_SCALE.2
                     });
                 flame_tongue(
                     p,
-                    dx + noise(t * 2.0, n + 2.0) * 1.5,
-                    -h + 12.0,
+                    dx + noise(t * 2.0, n + 2.0) * CROWN_JIT,
+                    -h + CROWN_ROOT,
                     th,
-                    3.4 * k * (if i % 4 == 0 { 0.7 } else { 1.0 }),
-                    -dx * 0.3 + noise(t * 2.2, n + 1.0) * 3.0,
+                    CROWN_W * k * (if i % 4 == 0 { 0.7 } else { 1.0 }),
+                    -dx * CROWN_LEAN.0 + noise(t * 2.2, n + 1.0) * CROWN_LEAN.1,
                     &nz,
                     n,
                     hh,
@@ -266,15 +448,15 @@ impl FlamePillar {
         let mut y = 0.0;
         while y >= -h {
             let v = -y / h;
-            let cx = noise(-y * 0.04 + t * 1.6, s + 2.0) * 1.6 * v;
+            let cx = noise(-y * 0.04 + t * 1.6, s + 2.0) * SPINE * v;
             // licks bulge out of the sides and run up them; a wider splash at the foot; the top thins into tongues
-            let foot = 1.0 + 0.7 * js::pow(js::max(0.0, 1.0 - -y / 12.0), 2.0);
-            let top = 1.0 - smooth(0.82, 1.0, v) * 0.7;
-            let wl = w0 * foot * top * (1.0 + 0.65 * js::pow(js::max(0.0, noise(y * 0.2 + t * 8.0, s + 3.0)), 1.5));
-            let wr = w0 * foot * top * (1.0 + 0.65 * js::pow(js::max(0.0, noise(y * 0.2 + t * 8.0, s + 4.0)), 1.5));
+            let foot = 1.0 + FOOT.0 * js::pow(js::max(0.0, 1.0 - -y / FOOT.1), 2.0);
+            let top = 1.0 - smooth(0.82, 1.0, v) * TOP_THIN;
+            let wl = w0 * foot * top * (1.0 + BULGE * js::pow(js::max(0.0, noise(y * 0.2 + t * 8.0, s + 3.0)), 1.5));
+            let wr = w0 * foot * top * (1.0 + BULGE * js::pow(js::max(0.0, noise(y * 0.2 + t * 8.0, s + 4.0)), 1.5));
             let pulse = if (-y * 0.032 + t * 3.6) % 1.0 < 0.09 { 1.0 } else { 0.0 };
-            let mut x = (cx - wl * 1.15).floor();
-            while x <= (cx + wr * 1.15).ceil() {
+            let mut x = (cx - wl * EDGE).floor();
+            while x <= (cx + wr * EDGE).ceil() {
                 let dx = x + 0.5 - cx;
                 let q = dx.abs() / (if dx < 0.0 { wl } else { wr });
                 if q <= 1.15 {
@@ -308,11 +490,11 @@ impl FlamePillar {
                 x += 1.0;
             }
             if y % 12.0 == 0.0 {
-                p.glow(cx, y, w0 * 2.4 + 8.0, glow, 0.28 * clamp01(w0 / 12.0));
+                p.glow(cx, y, w0 * COL_GLOW.0 + COL_GLOW.1, glow, COL_GLOW.2 * clamp01(w0 / WIDTH));
             }
             y -= 1.0;
         }
-        p.glow(0.0, -h * 0.45, 92.0, glow, 0.3 * clamp01(w0 / 12.0));
+        p.glow(0.0, -h * BIG_GLOW.0, BIG_GLOW.1, glow, BIG_GLOW.2 * clamp01(w0 / WIDTH));
     }
 
     fn cracks_draw(&self, p: &mut Painter) {
@@ -357,13 +539,13 @@ impl FlamePillar {
                 }
                 p.line(x0, y0, x1, y1, col, 1.0);
                 if i % 2 == 0 {
-                    p.glow(x1, y1, 5.0 + 7.0 * hot, glow, 0.3 * hot);
+                    p.glow(x1, y1, CRACK_GLOW.0 + CRACK_GLOW.1 * hot, glow, CRACK_GLOW.2 * hot);
                 }
             }
         }
         // the floor glows from beneath while it's hot
         if k > 0.0 {
-            floor_light(p, 0.0, 0.5, 44.0, 8.0, glow, 0.35 * k);
+            floor_light(p, FLOOR.0, FLOOR.1, FLOOR.2, FLOOR.3, glow, FLOOR.4 * k);
         }
     }
 }
@@ -378,11 +560,11 @@ impl Sim for FlamePillar {
         let (r, h, st) = (&self.r, &self.h, &self.st);
         // the charge: the crust in the middle glows, little flames lick out of it, heat leaks up the cracks
         if t < ERUPT && r.chance(0.6 * dt * 60.0 * smooth(0.15, ERUPT, t)) {
-            let x = r.range(-5.0, 5.0);
-            let vx = r.range(-6.0, 6.0);
-            let vy = -r.range(20.0, 45.0);
-            let life = r.range(0.15, 0.3);
-            let size = r.range(1.0, 2.2);
+            let x = r.range(-CHARGE_X, CHARGE_X);
+            let vx = between(r, CHARGE_VX);
+            let vy = -between(r, CHARGE_VY);
+            let life = between(r, CHARGE_LIFE);
+            let size = between(r, CHARGE_SIZE);
             self.ps.spawn(P::FIRE, x, -1.0, vx, vy, life, 0, size, 0.0, 0);
         }
         if t < ERUPT && r.chance(0.5 * dt * 60.0 * smooth(0.0, ERUPT, t)) {
@@ -391,58 +573,58 @@ impl Sim for FlamePillar {
             if i >= 0.0 {
                 let [x, y] = c.pts[i as usize];
                 if r.chance(0.5) {
-                    let vx = r.range(-5.0, 5.0);
-                    let vy = -r.range(15.0, 35.0);
-                    let life = r.range(0.15, 0.3);
-                    let size = r.range(0.8, 1.6);
+                    let vx = between(r, LEAK_VX);
+                    let vy = -between(r, LEAK_VY);
+                    let life = between(r, LEAK_LIFE);
+                    let size = between(r, LEAK_SIZE);
                     self.ps.spawn(P::FIRE, x, y - 1.0, vx, vy, life, 0, size, 0.0, 0);
                 } else {
-                    let vx = r.range(-15.0, 15.0);
-                    let vy = -r.range(30.0, 70.0);
-                    let life = r.range(0.5, 1.0);
+                    let vx = between(r, LEAK_EMBER_VX);
+                    let vy = -between(r, LEAK_EMBER_VY);
+                    let life = between(r, LEAK_EMBER_LIFE);
                     self.ps.spawn(P::EMBER, x, y - 1.0, vx, vy, life, h[3], 1.0, 0.0, 0);
                 }
             }
         }
         if !self.erupted && t >= ERUPT {
             self.erupted = true;
-            self.lights.add(0.0, -40.0, 90.0, self.warm, 0.7, 0.6);
-            self.lights.add(0.0, -8.0, 44.0, WHITE, 0.7, 0.1);
+            self.lights.add(0.0, BURST_LIGHTS[0].0, BURST_LIGHTS[0].1, self.warm, BURST_LIGHTS[0].2, 0.6);
+            self.lights.add(0.0, BURST_LIGHTS[1].0, BURST_LIGHTS[1].1, WHITE, BURST_LIGHTS[1].2, 0.1);
             for _ in 0..o.num("sparks") as i64 {
-                let a = -PI / 2.0 + r.range(-1.1, 1.1);
-                let sp = r.range(100.0, 260.0);
-                let x = r.range(-4.0, 4.0);
-                let life = r.range(0.25, 0.7);
-                self.ps.spawn(P::SPARK, x, -2.0, js::cos(a) * sp, js::sin(a) * sp, life, WHITE, 1.0, 0.0, 0);
+                let a = -PI / 2.0 + r.range(-SPARK_AIM, SPARK_AIM);
+                let sp = between(r, SPARK_V);
+                let x = r.range(-SPARK_X, SPARK_X);
+                let life = between(r, SPARK_LIFE);
+                self.ps.spawn(P::SPARK, x, SPARK_Y, js::cos(a) * sp, js::sin(a) * sp, life, WHITE, 1.0, 0.0, 0);
             }
             for _ in 0..o.num("chunks") as i64 {
-                let x = r.range(-6.0, 6.0);
-                let vx = r.range(-110.0, 110.0);
-                let vy = -r.range(150.0, 330.0);
-                let life = r.range(1.6, 2.4);
+                let x = r.range(-CHUNK_X, CHUNK_X);
+                let vx = between(r, CHUNK_VX);
+                let vy = -between(r, CHUNK_VY);
+                let life = between(r, CHUNK_LIFE);
                 let a = r.range(0.0, TAU);
                 let va = r.range(-16.0, 16.0);
-                let sz = r.int(1.0, 3.0);
-                self.bits.add(Bit { kind: B::CHUNK, x, y: -2.0, vx, vy, g: 1.0, drag: 0.4, bounce: 0.3, life, a, va, s: sz, ..Bit::default() });
+                let sz = r.int(CHUNK_SIZE[0], CHUNK_SIZE[1]);
+                self.bits.add(Bit { kind: B::CHUNK, x, y: -2.0, vx, vy, g: CHUNK_PHYS.0, drag: CHUNK_PHYS.1, bounce: CHUNK_PHYS.2, life, a, va, s: sz, ..Bit::default() });
                 self.dusted.push(false);
             }
             for _ in 0..o.num("grit") as i64 {
-                let a = -PI / 2.0 + r.range(-0.9, 0.9);
-                let sp = r.range(80.0, 260.0);
-                let x = r.range(-5.0, 5.0);
-                let life = r.range(1.0, 1.8);
+                let a = -PI / 2.0 + r.range(-GRIT_AIM, GRIT_AIM);
+                let sp = between(r, GRIT_V);
+                let x = r.range(-GRIT_X, GRIT_X);
+                let life = between(r, GRIT_LIFE);
                 let col = r.pick(&[st.light, st.body, st.body, st.shade]);
                 let size = if r.chance(0.4) { 2.0 } else { 1.0 };
                 self.ps.spawn(P::GRIT, x, -1.0, js::cos(a) * sp, js::sin(a) * sp, life, col, size, 0.0, 0);
             }
             for _ in 0..14 {
                 let s = r.sign();
-                let x = s * r.range(2.0, 10.0);
-                let y = -r.range(1.0, 4.0);
-                let vx = s * r.range(40.0, 110.0);
-                let vy = -r.range(2.0, 10.0);
-                let life = r.range(1.0, 1.8);
-                let size = r.range(4.0, 7.0);
+                let x = s * between(r, PUFF_X);
+                let y = -between(r, PUFF_Y);
+                let vx = s * between(r, PUFF_VX);
+                let vy = -between(r, PUFF_VY);
+                let life = between(r, PUFF_LIFE);
+                let size = between(r, PUFF_SIZE);
                 let delay = r.range(0.0, 0.06);
                 self.ps.spawn(P::SMOKE, x, y, vx, vy, life, st.dust, size, delay, PF::BIG);
             }
@@ -451,32 +633,32 @@ impl Sim for FlamePillar {
         if t > ERUPT && t < GONE && hgt > 4.0 {
             if r.chance(0.9 * k_flames * dt * 60.0) {
                 let s = r.sign();
-                let y = -r.range(4.0, hgt * 0.9);
-                let x = s * w * r.range(0.7, 1.1);
-                let vx = s * r.range(15.0, 40.0);
-                let vy = -r.range(30.0, 70.0);
-                let life = r.range(0.25, 0.5);
-                let size = r.range(1.6, 3.2);
+                let y = -r.range(SHED_Y, hgt * SHED_UP);
+                let x = s * w * between(r, SHED_X);
+                let vx = s * between(r, SHED_VX);
+                let vy = -between(r, SHED_VY);
+                let life = between(r, SHED_LIFE);
+                let size = between(r, SHED_SIZE);
                 let flag = if r.chance(0.35) { PF::SMOKES } else { 0 };
                 self.ps.spawn(P::FIRE, x, y, vx, vy, life, 0, size, 0.0, flag);
             }
             if r.chance(0.7 * dt * 60.0) {
                 let x = r.range(-w, w);
-                let y = -hgt + r.range(0.0, 6.0);
-                let vx = r.range(-20.0, 20.0);
-                let vy = -r.range(30.0, 80.0);
-                let life = r.range(0.35, 0.7);
-                let size = r.range(3.0, 5.5);
+                let y = -hgt + r.range(0.0, CAP_Y);
+                let vx = between(r, CAP_VX);
+                let vy = -between(r, CAP_VY);
+                let life = between(r, CAP_LIFE);
+                let size = between(r, CAP_SIZE);
                 let flag = if r.chance(0.6) { PF::SMOKES | (if t < FALL - 0.3 { PF::BIG } else { 0 }) } else { 0 };
                 self.ps.spawn(P::FIRE, x, y, vx, vy, life, 0, size, 0.0, flag);
             }
             if t < FALL && r.chance(0.5 * k_embers * dt * 60.0) {
-                let x = r.range(-w, w) * 0.6;
-                let vx = r.range(-60.0, 60.0);
-                let vy = -r.range(50.0, 110.0);
-                let life = r.range(0.7, 1.3);
+                let x = r.range(-w, w) * EMBER_X;
+                let vx = between(r, EMBER_VX);
+                let vy = -between(r, EMBER_VY);
+                let life = between(r, EMBER_LIFE);
                 let size = if r.chance(0.2) { 2.0 } else { 1.0 };
-                self.ps.spawn(P::EMBER, x, -hgt + 4.0, vx, vy, life, h[3], size, 0.0, 0);
+                self.ps.spawn(P::EMBER, x, -hgt + EMBER_Y, vx, vy, life, h[3], size, 0.0, 0);
             }
         }
         // the collapse: the falling top breaks into puffs that roll off as smoke
@@ -484,12 +666,12 @@ impl Sim for FlamePillar {
             self.fell = true;
         }
         if self.fell && t < GONE - 0.1 && r.chance(1.6 * dt * 60.0) {
-            let x = r.range(-w - 2.0, w + 2.0);
-            let y = -hgt - r.range(0.0, 8.0);
-            let vx = r.range(-30.0, 30.0);
-            let vy = -r.range(10.0, 50.0);
-            let life = r.range(0.4, 0.75);
-            let size = r.range(3.5, 6.5);
+            let x = r.range(-w - COLLAPSE_X, w + COLLAPSE_X);
+            let y = -hgt - between(r, COLLAPSE_Y);
+            let vx = between(r, COLLAPSE_VX);
+            let vy = -between(r, COLLAPSE_VY);
+            let life = between(r, COLLAPSE_LIFE);
+            let size = between(r, COLLAPSE_SIZE);
             self.ps.spawn(P::FIRE, x, y, vx, vy, life, 0, size, 0.0, PF::SMOKES);
         }
         // Bits has no room for the JS `dusted` mark: keep it alongside, dropping what update() removes
@@ -501,12 +683,12 @@ impl Sim for FlamePillar {
             if b.rest && !self.dusted[i] {
                 self.dusted[i] = true;
                 for _ in 0..3 {
-                    let x = b.x + r.range(-1.5, 1.5);
-                    let vx = r.sign() * r.range(8.0, 35.0);
-                    let vy = -r.range(2.0, 18.0);
-                    let life = r.range(0.3, 0.6);
-                    let size = r.range(1.3, 2.6);
-                    self.ps.spawn(P::DUST, x, -0.5, vx, vy, life, st.dust, size, 0.0, 0);
+                    let x = b.x + r.range(-DUST_X, DUST_X);
+                    let vx = r.sign() * between(r, DUST_VX);
+                    let vy = -between(r, DUST_VY);
+                    let life = between(r, DUST_LIFE);
+                    let size = between(r, DUST_SIZE);
+                    self.ps.spawn(P::DUST, x, DUST_Y, vx, vy, life, st.dust, size, 0.0, 0);
                 }
             }
         }
@@ -522,7 +704,7 @@ impl Sim for FlamePillar {
         let (t, h, st) = (self.t, &self.h, &self.st);
         let k = (t - ERUPT) / 0.45;
         if k > 0.0 && k < 1.0 {
-            band(p, 0.0, 0.5, 84.0 * ease::out_cubic(k), 0.18, js::max(1.0, 4.0 * (1.0 - k)), 1.15 - k, &[st.body, st.light, h[4], h[1]], |g| js::sin(g) < 0.0, false);
+            band(p, 0.0, 0.5, BAND.0 * ease::out_cubic(k), BAND.1, js::max(1.0, BAND.2 * (1.0 - k)), 1.15 - k, &[st.body, st.light, h[4], h[1]], |g| js::sin(g) < 0.0, false);
         }
     }
     fn draw(&mut self, p: &mut Painter, _t: f64, _o: &Opts) {
@@ -534,13 +716,13 @@ impl Sim for FlamePillar {
         let (t, h, st) = (self.t, &self.h, &self.st);
         let k = (t - ERUPT) / 0.45;
         if k > 0.0 && k < 1.0 {
-            band(p, 0.0, 0.5, 84.0 * ease::out_cubic(k), 0.18, js::max(1.0, 4.0 * (1.0 - k)), 1.15 - k, &[st.body, st.light, h[4], h[1]], |g| js::sin(g) >= 0.0, k < 0.15);
+            band(p, 0.0, 0.5, BAND.0 * ease::out_cubic(k), BAND.1, js::max(1.0, BAND.2 * (1.0 - k)), 1.15 - k, &[st.body, st.light, h[4], h[1]], |g| js::sin(g) >= 0.0, k < 0.15);
         }
         // the eruption's white flash at the foot
-        let f = (t - ERUPT) / 0.08;
+        let f = (t - ERUPT) / FLASH_LIFE;
         if f > 0.0 && f < 1.0 {
-            p.ellipse(0.0, -2.0, 16.0 * (1.0 - f * 0.3), 6.0, h[2], 1.0);
-            p.ellipse(0.0, -3.0, 11.0 * (1.0 - f * 0.3), 4.0, if f < 0.5 { WHITE } else { h[1] }, 1.0);
+            p.ellipse(0.0, -2.0, FLASH_A.0 * (1.0 - f * 0.3), FLASH_A.1, h[2], 1.0);
+            p.ellipse(0.0, -3.0, FLASH_B.0 * (1.0 - f * 0.3), FLASH_B.1, if f < 0.5 { WHITE } else { h[1] }, 1.0);
         }
         self.lights.draw(p);
     }
