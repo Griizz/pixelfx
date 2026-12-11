@@ -30,17 +30,22 @@ pub static EFFECT: Effect = Effect {
         name: "Spark pop",
         desc: "...",
         tags: &["impact"],
-        canvas: fixed!(size: [96.0, 72.0], origin: [48.0, 56.0]),   // the canvas of the look
+        canvas: reach!(extent),                     // the canvas follows the drawing's reach
         duration: 1.2,
         bg: "ground",
         // actor: 2,                          // the stand-in character, for actor effects
-        options: r##"{ "palette": ["#4a1712", ...], "seed": 1 }"##,
+        options: r##"{ "palette": ["#4a1712", ...], "size": 1, "seed": 1 }"##,
         ..Meta::DEFAULT                       // fps 30, bg "dark", not a loop, duration 1
     },
     create: Some(create),                     // or draw: Some(draw), draw_back: Some(draw_back)
     // act: Some(act), actor_alpha: Some(actor_alpha),
     ..Effect::EMPTY
 };
+
+// how far the drawing reaches from the origin, for the resolved options
+fn extent(o: &Opts) -> Extent {
+    bounds::reach(0.0, -10.0, 40.0 * o.num("size"))
+}
 ```
 
 `meta.options` is a JSON object as a string: the defaults callers override. Keep everything `pub` that another effect
@@ -118,7 +123,7 @@ alone, so it loops with no seam. Particles that loop come from `cycle`, motion f
 ## The contract
 
 - **Scale.** The stock character is 24 x 38 px (`actor: 2`): every effect is drawn at that scale, detail at the
-  1 px level. Canvases are as big as the effect needs, often 96 to 320 px wide; transitions are 320 x 180.
+  1 px level. Canvases are as big as the effect needs, often 150 to 600 px wide with the fit; transitions are 320 x 180.
 - **Local coordinates.** (0, 0) is the anchor: the feet of the character, the point of impact, the base of a
   torch, the muzzle. x right, y down, 1 unit = 1 px, all `f64`. The painter places, mirrors (`flip`) and rotates
   (`angle`). Directional effects face right. Ground effects stand on y = 0, the floor; floor rings, cracks, scorch and

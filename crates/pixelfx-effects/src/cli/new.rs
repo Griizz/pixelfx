@@ -6,6 +6,11 @@ use pixelfx::core::color::pal;
 
 const ONE_SHOT: &str = "const D: f64 = 0.7;
 
+// how far the drawing reaches from the origin: sparks fly up to 54 px and fall, the glow is 24 px
+fn extent(_: &Opts) -> Extent {
+    bounds::reach(0.0, -8.0, 80.0)
+}
+
 pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
     // a one-shot: a hero frame, then everything falls away and is gone by t = duration
     let c = o.ramp(\"palette\");
@@ -28,6 +33,11 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
 ";
 
 const LOOP: &str = "const D: f64 = 1.2;
+
+// how far the drawing reaches from the origin: motes orbit out to 18 px, the glow is 20 px
+fn extent(_: &Opts) -> Extent {
+    bounds::reach(0.0, -8.0, 24.0)
+}
 
 pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
     // a loop: everything is a function of the phase, so t = 0 and t = duration match
@@ -75,7 +85,7 @@ pub static EFFECT: Effect = Effect {{
         name: \"{name}\",
         desc: \"One line: what it is, how it moves.\",
         tags: &[\"{cat}\"],
-        canvas: fixed!(size: [48.0, 48.0], origin: [24.0, 32.0]),
+        canvas: reach!(extent),
         duration: D,
         loop_: {lp},
         fps: 30.0,

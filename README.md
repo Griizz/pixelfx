@@ -212,13 +212,14 @@ or copy `skills/pixelfx` into `~/.claude/skills/`. Then ask for what you want:
 pixelfx new arcane/my-spell       # crates/pixelfx-effects/src/fx/arcane/my-spell.rs, registered (add --loop for a loop)
 cargo build --release -p pixelfx-effects  # effects are compiled in: rebuild after every change
 pixelfx render arcane/my-spell    # records/arcane/my-spell/contact.png: look at it
-pixelfx check arcane/my-spell     # spills, seams, unseeded randomness (slow frames: add --timing)
+pixelfx check arcane/my-spell     # errors: seams, unseeded randomness; warnings: drawing outside the canvas (--extremes: also each control at min and max; --timing: slow frames)
 pixelfx review                    # what your change moved (default look and seed 7), against main: records/review/index.html
 ```
 
 Then go round: edit, rebuild, look at the contact sheet, fix the worst thing, render again. `--gif` and `--mp4` show
 the motion, `--all` shows every frame. `pixelfx act arcane/my-spell` shows an act as consecutive 12 fps steps,
-because motion bugs don't show in samples. [docs/AUTHORING.md](docs/AUTHORING.md) has the contract, the drawing API
+because motion bugs don't show in samples. The canvas follows the options: `reach!(extent)` cuts it at what your
+drawing reaches times a fit plus 8 px; `fixed!` is for screen effects. [docs/AUTHORING.md](docs/AUTHORING.md) has the contract, the drawing API
 and the quality bar. `pixelfx build-gallery` then `pixelfx serve` runs the gallery locally, at
 `http://localhost:8080/gallery/`, with your effects in it.
 

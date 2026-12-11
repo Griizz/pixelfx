@@ -344,7 +344,7 @@ pub struct Meta {
     pub name: &'static str,
     pub desc: &'static str,
     pub tags: &'static [&'static str],
-    /// A full-screen effect (weather, transitions, an impact frame): its canvas is the screen, so it gets no edge fade.
+    /// A full-screen effect (weather, transitions, an impact frame): its canvas is the screen, so it is exempt from fitting.
     pub screen: bool,
     pub duration: f64,
     pub loop_: bool,

@@ -145,9 +145,9 @@ the toolkit, the painter API and the quality bar. Then:
    `docs/AUTHORING.md`), with a wind-up before t = 0, a pose change on the release frame, a freeze on contact and a
    recovery. `pixelfx act <id>` shows consecutive 12 fps steps: judge motion from those and from `--mp4`, not from a
    contact sheet's samples.
-6. **Check.** `pixelfx check <id>` catches drawing outside the canvas, one-shots that don't end empty,
+6. **Check.** `pixelfx check <id>` catches one-shots that don't end empty,
    loop seams, unseeded randomness (and, with `--timing`, slow frames), and in an act: keys out of order, unknown pose fields and hands
-   that teleport. Fix until it passes clean. Delete the draft files you didn't keep, then `pixelfx index` and rebuild.
+   that teleport; it warns about drawing outside the canvas (`--extremes` also tries every control at min and max): widen the `extent` fn (or the `fit` of `reach!`) until it passes clean. Give a non-screen effect `canvas: reach!(extent)`, with an `extent(&Opts) -> Extent` built from `pixelfx::core::bounds` helpers; `fixed!` is for screen effects. Delete the draft files you didn't keep, then `pixelfx index` and rebuild.
    After changing shared code (the engine or a `_lib.rs` helper), `pixelfx review [category]` lists every effect (default look and seed 7, flat, plus layered default and act sheets; not option extremes) whose
    pixels moved against `main` and writes old | new | diff sheets to `records/review/index.html`.
 
@@ -179,7 +179,7 @@ game's sprites, characters or logos.
 **Controls.** Every effect exposes its human parameters (counts, sizes, densities, speeds, palette) as
 `meta.options`, described by grouped `meta.controls` (`Control { key, label, group, help, kind }`; the group is the
 building block it shapes: Blast, Smoke, Rings, Debris). Read options once per frame or at create, not in hot loops.
-Keep each default equal to the literal it replaced, so default output is unchanged. Keep ranges inside the canvas.
+Keep each default equal to the literal it replaced, so default output is unchanged. Keep ranges inside what `extent` reaches: the canvas follows the options.
 Choose each `Num` step so the default lies on it (0.01, 0.05, 0.1, 0.25, 0.5, 1, ...): a control's step is also its
 bake rounding, so an off-grid default would bake a different look. `pixelfx check` validates controls against the
 defaults and tries each control's min, max and choices.
