@@ -1,5 +1,6 @@
 // The swirl's texture (streaks laid along a differentially wound flow, light on the brightest pixels) is adapted
 // from Sprite Fusion's open-source black hole (https://www.spritefusion.com/pixel-art-vfx/black-hole), MIT License, Copyright (c) 2026 Hugo Duprez.
+use pixelfx::core::bounds::{ellipse_reach, glow_reach, sweep};
 use pixelfx::core::fx::Step;
 use pixelfx::core::js;
 use pixelfx::core::*;
@@ -9,7 +10,7 @@ pub static EFFECT: Effect = Effect {
         name: "Whirlpool",
         desc: "Seen from above, dark water winds into a vortex: foam arms spiral in, darkening as they're drawn down into a deep eye with a lit far rim, flecks of foam circling in after them.",
         tags: &["water", "whirlpool", "vortex", "maelstrom", "swirl", "top-down", "loop"],
-        canvas: fixed!(size: [128.0, 84.0], origin: [64.0, 42.0]),
+        canvas: reach!(extent),
         duration: D,
         loop_: true,
         fps: 30.0,
@@ -45,6 +46,28 @@ pub static EFFECT: Effect = Effect {
 
 const D: f64 = 3.0;
 const SY: f64 = 0.6;
+
+/// where the glints sit (of the radius), and the lights (radius, strength): a glint's, the sheen's (per radius), the
+/// eye's (per radius times the eye, base) and the eye's rim's (per eye height, radius)
+const GLINT_RHO: [f64; 2] = [0.35, 0.8];
+const GLINT_LIGHT: (f64, f64) = (5.0, 0.4);
+const SHEEN: (f64, f64) = (0.9, 0.2);
+const EYE_LIGHT: (f64, f64, f64) = (1.6, 6.0, 0.28);
+const RIM_LIGHT: (f64, f64, f64) = (0.8, 14.0, 0.32);
+
+// the pool (an ellipse: the flecks and the foam stay inside it), the glints on the foam, and the lights, which go
+// farther down the page than the pool does
+fn extent(o: &Opts) -> Extent {
+    let (rad, eye, gl) = (o.num("size"), o.num("eye"), o.num("glow"));
+    let ry = rad * SY;
+    let mut e = ellipse_reach(0.0, 0.0, rad, ry);
+    if o.num("glints") > 0.0 {
+        e = e.union(sweep(glow_reach(0.0, 0.0, GLINT_LIGHT.0, GLINT_LIGHT.1), [-GLINT_RHO[1] * rad, GLINT_RHO[1] * rad], [-GLINT_RHO[1] * ry, GLINT_RHO[1] * ry]));
+    }
+    e.union(glow_reach(0.0, 0.0, rad * SHEEN.0, SHEEN.1 * gl))
+        .union(glow_reach(0.0, 0.0, rad * eye * EYE_LIGHT.0 + EYE_LIGHT.1, EYE_LIGHT.2 * gl))
+        .union(glow_reach(0.0, -ry * eye * RIM_LIGHT.0, RIM_LIGHT.1, RIM_LIGHT.2 * gl))
+}
 
 // the whirlpool's shape: eye size (0 to 1 of the radius), arm count, winding
 #[derive(Clone, Copy)]
@@ -188,7 +211,7 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
     });
     // glints winking on the foam
     cycle(t, D, o.num("glints") as usize, seed + 3.0, |g: &Rng| g.range(0.25, 0.45), |age, life, r, _| {
-        let rho = r.range(0.35, 0.8);
+        let rho = r.range(GLINT_RHO[0], GLINT_RHO[1]);
         let th = r.range(0.0, TAU) - age * 2.5;
         let k = js::sin((PI * age) / life);
         let x = js::cos(th) * rho * rad;
@@ -202,10 +225,10 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
                 p.px(x + dx, y + dy, c[6]);
             }
         }
-        p.glow(x, y, 5.0, c[5], 0.4 * k);
+        p.glow(x, y, GLINT_LIGHT.0, c[5], GLINT_LIGHT.1 * k);
     });
     // light: a cool sheen on the swirl, a glow off the eye's lit rim
-    p.glow(0.0, 0.0, rad * 0.9, c[4], 0.2 * gl);
-    p.glow(0.0, 0.0, rad * w.eye * 1.6 + 6.0, c[5], 0.28 * gl);
-    p.glow(0.0, -ry * w.eye * 0.8, 14.0, c[5], 0.32 * gl);
+    p.glow(0.0, 0.0, rad * SHEEN.0, c[4], SHEEN.1 * gl);
+    p.glow(0.0, 0.0, rad * w.eye * EYE_LIGHT.0 + EYE_LIGHT.1, c[5], EYE_LIGHT.2 * gl);
+    p.glow(0.0, -ry * w.eye * RIM_LIGHT.0, RIM_LIGHT.1, c[5], RIM_LIGHT.2 * gl);
 }

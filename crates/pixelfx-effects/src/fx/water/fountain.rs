@@ -1,6 +1,7 @@
 // The basin's caustic light (two warped sine nets, light where they cross zero) is adapted from Sprite Fusion's
 // open-source bubbles (https://www.spritefusion.com/pixel-art-vfx/bubbles), MIT License, Copyright (c) 2026 Hugo Duprez.
-use super::lib_::{bead, ring, rock, RingOpts};
+use super::lib_::{bead, bead_reach, ring, ring_reach, rock, RingOpts};
+use pixelfx::core::bounds::{box_reach, glow_reach, reach, rect, sweep};
 use pixelfx::core::fx::Step;
 use pixelfx::core::js;
 use pixelfx::core::*;
@@ -10,7 +11,7 @@ pub static EFFECT: Effect = Effect {
         name: "Fountain",
         desc: "A stone basin; a jet rises from its spout and blooms into glassy arcs that break into beads, fall back and plink into the water with rings.",
         tags: &["water", "fountain", "jet", "basin", "prop", "ambient", "loop"],
-        canvas: fixed!(size: [120.0, 104.0], origin: [60.0, 96.0]),
+        canvas: reach!(extent),
         duration: D,
         loop_: true,
         fps: 30.0,
@@ -56,6 +57,29 @@ const IN: f64 = 29.5;
 // the basin stands on the floor: its base ellipse touches y = 0 at the front
 const BY: f64 = -RX * SY;
 const LEVEL: f64 = RIM - 1.2;
+/// the arcs: how far round they are thrown (base, range of the speed across, as a share of `spread`), how high
+/// (base, range of the upward speed) and the wander of the angle off even spacing
+const ARC_VR: [f64; 2] = [38.0, 14.0];
+const ARC_VH: [f64; 2] = [30.0, 26.0];
+const ARC_JITTER: f64 = 0.25;
+/// where along an arc a glint sits (share of its flight), and the lights (radius, strength): sliding glint, glint
+const GLINT_AT: [f64; 2] = [0.1, 0.7];
+const SLIDE_LIGHT: (f64, f64) = (3.0, 0.3);
+const GLINT_LIGHT: (f64, f64) = (5.0, 0.4);
+/// where an arc comes down: the ring's radius (base, growth) and the light on the water
+const LANDING: [f64; 2] = [2.0, 8.0];
+const LAND_LIGHT: (f64, f64) = (6.0, 0.18);
+/// the bloom's glow (radius, base, swing) and flare, the column's light, and the basin's two lights
+const BLOOM_GLOW: (f64, f64, f64) = (22.0, 0.46, 0.06);
+const BLOOM_FLARE: (f64, f64) = (8.0, 0.3);
+const COLUMN_LIGHT: (f64, f64) = (10.0, 0.18);
+const BASIN_LIGHT: (f64, f64, f64) = (46.0, 0.26, 0.03);
+const BASIN_LIGHT2: (f64, f64) = (30.0, 0.12);
+/// the mist: its distance from the axis (base, per age), and its height round the bloom (base, rise per age)
+const MIST_R: [f64; 2] = [4.0, 20.0];
+const MIST_GROW: f64 = 6.0;
+const MIST_Y: [f64; 2] = [-4.0, 16.0];
+const MIST_RISE: f64 = 10.0;
 
 struct Arc {
     a: f64,
@@ -72,9 +96,9 @@ fn arcs(s: f64, o: &Opts) -> Vec<Arc> {
     let (top, spread, rise) = (o.num("jet"), o.num("spread"), o.num("arc_height"));
     (0..n)
         .map(|i| {
-            let a = ((i as f64 + 0.5) / n as f64) * TAU + rand!(i, s) * 0.25;
-            let vr = (38.0 + 14.0 * rand!(i, s + 1.0)) * spread;
-            let vh = (30.0 + 26.0 * rand!(i, s + 2.0)) * rise;
+            let a = ((i as f64 + 0.5) / n as f64) * TAU + rand!(i, s) * ARC_JITTER;
+            let vr = (ARC_VR[0] + ARC_VR[1] * rand!(i, s + 1.0)) * spread;
+            let vh = (ARC_VH[0] + ARC_VH[1] * rand!(i, s + 2.0)) * rise;
             let tl = (vh + (vh * vh + 2.0 * G * (top - LEVEL)).sqrt()) / G;
             Arc { a, vr, vh, tl, ca: js::cos(a), sa: js::sin(a), top }
         })
@@ -85,6 +109,50 @@ fn along(q: &Arc, tau: f64) -> [f64; 3] {
     let r = q.vr * tau;
     let h = q.top + q.vh * tau - 0.5 * G * tau * tau;
     [q.ca * r, BY + q.sa * r * SY - h, h]
+}
+
+// the basin and spout, the jet and the bloom's glows, the mist round it, the lights on the basin, and the arcs: the
+// box the fastest and highest one flies in (it falls to the water's level, `tl` s later), its beads, glints and
+// sliding light along it, and where it lands (a ring of up to `LANDING`, a fleck and a light)
+fn extent(o: &Opts) -> Extent {
+    let (jet, gl, spread, rise) = (o.num("jet"), o.num("glow"), o.num("spread"), o.num("arc_height"));
+    let (cy, ry) = (BY - RIM, RX * SY);
+    let mut e = box_reach(-RX - 1.0, cy - ry - 1.0, RX + 1.0, 1.0);
+    e = e.union(box_reach(-3.5, BY - 16.0, 3.5, BY - LEVEL + 0.5)).union(box_reach(-3.0, BY - jet - 1.0, 3.0, BY - 16.0));
+    e = e.union(reach(0.0, BY - jet - 1.0, 2.4));
+    e = e.union(glow_reach(0.0, BY - jet, BLOOM_GLOW.0, (BLOOM_GLOW.1 + BLOOM_GLOW.2) * gl));
+    e = e.union(glow_reach(0.0, BY - jet - 1.0, BLOOM_FLARE.0, BLOOM_FLARE.1 * gl));
+    e = e.union(sweep(glow_reach(0.0, 0.0, COLUMN_LIGHT.0, COLUMN_LIGHT.1 * gl), [0.0; 2], [BY - jet, BY - 16.0]));
+    e = e.union(glow_reach(0.0, BY - LEVEL - 2.0, BASIN_LIGHT.0, (BASIN_LIGHT.1 + BASIN_LIGHT.2) * gl));
+    e = e.union(glow_reach(0.0, BY - LEVEL - 20.0, BASIN_LIGHT2.0, BASIN_LIGHT2.1 * gl));
+    if o.num("mist") > 0.0 {
+        let wide = MIST_R[1] + MIST_GROW;
+        e = e.union(rect([-wide, wide], [BY - jet + MIST_Y[0], BY - jet + MIST_Y[1] + MIST_RISE]).grow(0.5));
+    }
+    // the arcs leave the top of the jet in every direction: at each moment they lie within `r` of the axis across and
+    // `r * SY` of it down the page, at height `h`
+    let (vr, vh) = ((ARC_VR[0] + ARC_VR[1]) * spread, (ARC_VH[0] + ARC_VH[1]) * rise);
+    let land = (vh * vh + 2.0 * G * (jet - LEVEL)).sqrt();
+    let tl = (vh + land) / G;
+    let mut arcs = Extent::point(0.0, BY - jet);
+    for i in 0..=64 {
+        let tau = tl * i as f64 / 64.0;
+        let (r, h) = (vr * tau, jet + vh * tau - 0.5 * G * tau * tau);
+        arcs = arcs.union(rect([-r, r], [BY - h - r * SY, BY - h + r * SY]));
+    }
+    let arcs = arcs.grow(1.0);
+    e = e.union(arcs).union(arcs.plus(glow_reach(0.0, 0.0, SLIDE_LIGHT.0, SLIDE_LIGHT.1)));
+    if o.num("beads") > 0.0 {
+        // a bead's speed: across at `vr`, down at the landing speed and the slope's share
+        e = e.union(arcs.plus(bead_reach(0.0, 0.0, js::hypot(vr, land + vr * SY))));
+    }
+    if o.num("glints") > 0.0 {
+        e = e.union(arcs.plus(glow_reach(0.0, 0.0, GLINT_LIGHT.0, GLINT_LIGHT.1)));
+    }
+    let across = vr * tl;
+    let down = [BY - LEVEL - across * SY, BY - LEVEL + across * SY];
+    e = e.union(sweep(ring_reach(0.0, 0.0, LANDING[0] + LANDING[1], SY, 0.0, 0.0), [-across, across], down));
+    e.union(sweep(glow_reach(0.0, 0.0, LAND_LIGHT.0, LAND_LIGHT.1), [-across, across], down)).union(sweep(rect([-1.0, 1.0], [-5.0, 0.0]).grow(1.0), [-across, across], down))
 }
 
 fn in_ell(x: f64, y: f64, rx: f64, cy: f64) -> bool {
@@ -261,7 +329,7 @@ fn arc(p: &mut Painter, c: &[u32], q: &Arc, ph: f64, back: bool, nb: usize) {
     let [gx, gy, _] = along(q, g * q.tl);
     p.px(gx, gy, WHITE);
     if !back {
-        p.glow(gx, gy, 3.0, c[5], 0.3);
+        p.glow(gx, gy, SLIDE_LIGHT.0, c[5], SLIDE_LIGHT.1);
     }
 }
 
@@ -316,12 +384,12 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
     // the bloom where it opens out at the top
     p.circle(0.0, BY - jet - 1.0, 2.4, c[6], 1.0);
     p.circle(-0.4, BY - jet - 1.5, 1.4, WHITE, 1.0);
-    p.glow(0.0, BY - jet, 22.0, c[5], (0.46 + 0.06 * js::sin(tt * 4.0)) * gl);
-    p.glow(0.0, BY - jet - 1.0, 8.0, WHITE, 0.3 * gl);
+    p.glow(0.0, BY - jet, BLOOM_GLOW.0, c[5], (BLOOM_GLOW.1 + BLOOM_GLOW.2 * js::sin(tt * 4.0)) * gl);
+    p.glow(0.0, BY - jet - 1.0, BLOOM_FLARE.0, WHITE, BLOOM_FLARE.1 * gl);
     // glints wink along the arcs
     cycle(t, D, o.num("glints") as usize, s + 30.0, |g: &Rng| g.range(0.2, 0.35), |age, life, r, _| {
         let a = &q[(r.next() * q.len() as f64).floor() as usize];
-        let [x, y, _] = along(a, r.range(0.1, 0.7) * a.tl);
+        let [x, y, _] = along(a, r.range(GLINT_AT[0], GLINT_AT[1]) * a.tl);
         let k = js::sin((PI * age) / life);
         if a.sa < -0.3 {
             return;
@@ -332,7 +400,7 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
                 p.px(x + dx, y + dy, c[6]);
             }
         }
-        p.glow(x, y, 5.0, c[5], 0.4 * k);
+        p.glow(x, y, GLINT_LIGHT.0, c[5], GLINT_LIGHT.1 * k);
     });
     // foam where the jet leaves the spout
     for i in 0..4 {
@@ -348,7 +416,7 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
     for (i, a) in q.iter().enumerate() {
         let f = (ph * 2.0 + rand!(i, s + 9.0)) % 1.0;
         let [x, y, _] = along(a, a.tl);
-        ring(p, x, y, 2.0 + f * 8.0, SY, 0.8 * js::pow(1.0 - f, 1.3), &c, &RingOpts { n: 1.0, half: 1.0, seed: i as f64, ..RingOpts::DEFAULT });
+        ring(p, x, y, LANDING[0] + f * LANDING[1], SY, 0.8 * js::pow(1.0 - f, 1.3), &c, &RingOpts { n: 1.0, half: 1.0, seed: i as f64, ..RingOpts::DEFAULT });
         let g = (ph * 6.0 + rand!(i, s + 10.0)) % 1.0;
         if g < 0.15 {
             p.px(x, y - 1.0, WHITE);
@@ -356,7 +424,7 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
         if g < 0.3 && a.sa > -0.2 {
             p.line(x, y - 1.0, x + (rand!(i, s + 11.0) - 0.5) * 2.0, y - 1.0 - 3.0 * (1.0 - g / 0.3), c[6], 1.0);
         }
-        p.glow(x, y, 6.0, c[5], 0.18 * (1.0 - g));
+        p.glow(x, y, LAND_LIGHT.0, c[5], LAND_LIGHT.1 * (1.0 - g));
     }
     basin(p, &st, 1.0);
     // a fine mist hangs round the bloom
@@ -364,17 +432,17 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
     cycle(t, D, o.num("mist") as usize, s + 20.0, |g: &Rng| g.range(0.8, 1.4), |age, life, r, _| {
         let k = age / life;
         let a = r.range(0.0, TAU);
-        let rr = r.range(4.0, 20.0) + k * 6.0;
+        let rr = r.range(MIST_R[0], MIST_R[1]) + k * MIST_GROW;
         let x = js::cos(a) * rr;
-        let y = BY - jet + r.range(-4.0, 16.0) + k * 10.0;
+        let y = BY - jet + r.range(MIST_Y[0], MIST_Y[1]) + k * MIST_RISE;
         if k > 0.75 && r.next() < (k - 0.75) * 4.0 {
             return;
         }
         p.px(x, y, if r.next() < 0.4 { WHITE } else { c[6] });
     });
     // light: the jet, and the basin water lit from above
-    p.glow_line(0.0, BY - 16.0, 0.0, BY - jet, 10.0, c[5], 0.18 * gl);
-    p.glow(0.0, BY - LEVEL - 2.0, 46.0, c[4], (0.26 + 0.03 * js::sin(tt * 2.0)) * gl);
-    p.glow(0.0, BY - LEVEL - 20.0, 30.0, c[5], 0.12 * gl);
+    p.glow_line(0.0, BY - 16.0, 0.0, BY - jet, COLUMN_LIGHT.0, c[5], COLUMN_LIGHT.1 * gl);
+    p.glow(0.0, BY - LEVEL - 2.0, BASIN_LIGHT.0, c[4], (BASIN_LIGHT.1 + BASIN_LIGHT.2 * js::sin(tt * 2.0)) * gl);
+    p.glow(0.0, BY - LEVEL - 20.0, BASIN_LIGHT2.0, c[5], BASIN_LIGHT2.1 * gl);
 }
 

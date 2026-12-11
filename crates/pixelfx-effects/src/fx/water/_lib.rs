@@ -6,6 +6,8 @@
 
 #![allow(dead_code)]
 
+use pixelfx::core::bounds::{drift, ellipse_reach, glow_radius, glow_reach, reach, sweep, Fly};
+use pixelfx::core::extent::SIM_STEP;
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -41,6 +43,71 @@ pub fn bead(p: &mut Painter, x: f64, y: f64, vx: f64, vy: f64, s: f64, c: &[u32]
     } else {
         p.dot(x, y, if sp > 160.0 { c[6] } else { c[5] }, a);
     }
+}
+
+/// How far `bead` reaches from (x, y) at a speed up to `sp`: its tail (at most 5 + 1 cells behind) or its 2x2 / bead.
+pub fn bead_reach(x: f64, y: f64, sp: f64) -> Extent {
+    reach(x, y, js::max(2.0, js::min(5.0, sp * 0.011) + 1.0))
+}
+
+/// The droplets `Drops` launches at once: where they start (`x`, `z`, `h`: across, along and above the surface), how
+/// they leave (`vx`, `vz`, `vh`), each a `[lo, hi]`, their size `s` and life.
+#[derive(Clone, Copy, Debug)]
+pub struct Launch {
+    pub x: [f64; 2],
+    pub z: [f64; 2],
+    pub h: [f64; 2],
+    pub vx: [f64; 2],
+    pub vz: [f64; 2],
+    pub vh: [f64; 2],
+    pub s: f64,
+    pub life: f64,
+}
+
+/// What `Drops` of `launch` reach: what they draw (a bead and its glow) while they fly, and where they land (the ends
+/// of `x` and of `z`). Both ends of every launch range are run through the sim at `SIM_STEP`; the path is monotone in
+/// each of them, so the ends are the extremes.
+pub fn drops_reach(sy: f64, g: f64, drag: f64, l: &Launch) -> (Extent, [f64; 2], [f64; 2]) {
+    let ends = |r: [f64; 2]| if r[0] == r[1] { vec![r[0]] } else { r.to_vec() };
+    let mut drops = Drops::new(sy, g, drag);
+    for x in ends(l.x) {
+        for z in ends(l.z) {
+            for h in ends(l.h) {
+                for vx in ends(l.vx) {
+                    for vz in ends(l.vz) {
+                        for vh in ends(l.vh) {
+                            drops.add(Drop { x, z, h, vx, vz, vh, s: l.s, life: l.life, ..Drop::DEFAULT });
+                        }
+                    }
+                }
+            }
+        }
+    }
+    // x, y (on screen), speed and z seen; z and x of the landings
+    let mut seen = [f64::MAX, f64::MAX, f64::MIN, f64::MIN];
+    let mut speed: f64 = 0.0;
+    let mut land = [[f64::MAX, f64::MIN], [f64::MAX, f64::MIN]];
+    let mut see = |x: f64, z: f64, h: f64, vx: f64, vz: f64, vh: f64| {
+        let y = z * sy - h;
+        seen = [seen[0].min(x), seen[1].min(y), seen[2].max(x), seen[3].max(y)];
+        speed = speed.max(js::hypot(vx, vz * sy - vh));
+    };
+    for d in &drops.list {
+        see(d.x, d.z, d.h, d.vx, d.vz, d.vh);
+    }
+    for _ in 0..(l.life / SIM_STEP).ceil() as usize + 1 {
+        let mut landed = Vec::new();
+        drops.update_with(SIM_STEP, |_, d| landed.push(*d));
+        for d in landed {
+            see(d.x, d.z, d.h, d.vx, d.vz, d.vh);
+            land = [[land[0][0].min(d.x), land[0][1].max(d.x)], [land[1][0].min(d.z), land[1][1].max(d.z)]];
+        }
+        for d in &drops.list {
+            see(d.x, d.z, d.h, d.vx, d.vz, d.vh);
+        }
+    }
+    let bead = bead_reach(0.0, 0.0, speed).union(glow_reach(0.0, 0.0, 2.5 + l.s, 0.1 + 0.05 * l.s));
+    (sweep(bead, [seen[0], seen[2]], [seen[1], seen[3]]), land[0], land[1])
 }
 
 /// A droplet of `Drops`: `{ x: 0, z: 0, h: 0, vx: 0, vz: 0, vh: 0, s: 1, delay: 0, ...d, life (d.life ?? 4), max }`.
@@ -206,6 +273,19 @@ pub fn ring(p: &mut Painter, cx: f64, cy: f64, r: f64, sy: f64, k: f64, c: &[u32
     }
 }
 
+/// How far `ring` reaches around (cx, cy) with its outer crest at up to `r`: dots on an ellipse that wanders by `wob`
+/// (noise in -1..1), a light on each, and the glint (up to `glint`) at 2.05 rad.
+pub fn ring_reach(cx: f64, cy: f64, r: f64, sy: f64, wob: f64, glint: f64) -> Extent {
+    let ra = r + wob.abs();
+    let mut e = ellipse_reach(cx, cy, ra, ra * sy);
+    if glint > 0.0 {
+        // the glint sits on a ray from the centre: its glow lies between those at the centre and at `r`
+        let g = glow_reach(cx, cy, 3.0 + glint * 2.0, 0.35 * glint);
+        e = e.union(g).union(glow_reach(cx + js::cos(2.05) * r, cy + js::sin(2.05) * r * sy, 3.0 + glint * 2.0, 0.35 * glint));
+    }
+    e
+}
+
 /// `Ripples.add` options: `{ delay = 0, k = 1, n = 2, gap = 3, hot = 0.1, glint = 0 }`.
 #[derive(Clone, Copy, Debug)]
 pub struct RippleOpts {
@@ -327,6 +407,63 @@ pub struct MistPuff {
     pub delay: f64,
 }
 
+/// Mist slows by `MIST_DRAG` a second and is lifted by `MIST_LIFT` px/s²; its haze is a glow of `HAZE.0` radii and
+/// strength up to `HAZE.1` (reached at a puff alpha of `1 / HAZE.2`).
+pub const MIST_DRAG: f64 = 2.4;
+pub const MIST_LIFT: f64 = 7.0;
+pub const HAZE: (f64, f64, f64) = (1.5, 0.16, 3.0);
+
+/// Where `Mist` puffs of alpha up to `a` that swell to `r1` go when they start in `fly`'s ranges: their disc and haze.
+pub fn mist_reach(fly: &Fly, r1: f64, a: f64) -> Extent {
+    let haze = glow_radius(r1 * HAZE.0, HAZE.1 * js::min(1.0, a * HAZE.2));
+    drift(fly, [0.0; 2], [-MIST_LIFT; 2], MIST_DRAG, MIST_DRAG).grow(js::max(r1, haze) + 0.5)
+}
+
+/// A kind of mist puff: where it starts (`x`, `y`), how hard it is pushed (`vx`, `vy`), how big it swells (`r1`), its
+/// life and its alpha. Where a range is a distance up the page or to either side, the use says so.
+pub struct Puff {
+    pub x: [f64; 2],
+    pub y: [f64; 2],
+    pub vx: [f64; 2],
+    pub vy: [f64; 2],
+    pub r1: [f64; 2],
+    pub life: [f64; 2],
+    pub a: f64,
+}
+/// A kind of spray particle: where it starts, how it leaves, its life and size.
+pub struct Spray {
+    pub x: [f64; 2],
+    pub y: [f64; 2],
+    pub vx: [f64; 2],
+    pub vy: [f64; 2],
+    pub life: [f64; 2],
+    pub size: [f64; 2],
+}
+
+/// What the puff `p` reaches from where it starts, in `x` and `y`, pushed by `vx` and `vy`.
+pub fn puff_reach(p: &Puff, x: [f64; 2], y: [f64; 2], vx: [f64; 2], vy: [f64; 2]) -> Extent {
+    mist_reach(&Fly::over(x, y, vx, vy, p.life[1]), p.r1[1], p.a)
+}
+
+/// A range's range as a pair `[-m, m]` of its largest end (to either side), and as `[-hi, -lo]` (up the page).
+pub fn both(r: [f64; 2]) -> [f64; 2] {
+    let m = r[0].abs().max(r[1].abs());
+    [-m, m]
+}
+pub fn up(r: [f64; 2]) -> [f64; 2] {
+    [-r[1], -r[0]]
+}
+
+/// `r.range(x[0], x[1])`.
+pub fn rg(r: &Rng, x: [f64; 2]) -> f64 {
+    r.range(x[0], x[1])
+}
+
+/// `Launch` of drops thrown at a speed `v` (to either side along both axes) and `vh` up from `x`, `z`, `h`.
+pub fn thrown(x: [f64; 2], z: [f64; 2], h: [f64; 2], v: [f64; 2], vh: [f64; 2], s: f64, life: f64) -> Launch {
+    Launch { x, z, h, vx: both(v), vz: both(v), vh, s, life }
+}
+
 /// Mist: soft puffs with no hard edge that swell, drift on a slowing push and thin away.
 #[derive(Default)]
 pub struct Mist {
@@ -358,8 +495,8 @@ impl Mist {
                 self.list.remove(i);
                 continue;
             }
-            m.vx -= m.vx * 2.4 * dt;
-            m.vy -= m.vy * 2.4 * dt + 7.0 * dt;
+            m.vx -= m.vx * MIST_DRAG * dt;
+            m.vy -= m.vy * MIST_DRAG * dt + MIST_LIFT * dt;
             m.x += m.vx * dt;
             m.y += m.vy * dt;
         }
@@ -381,7 +518,7 @@ impl Mist {
             p.disc(m.x, m.y, r, m.c, |d: f64, _: f64| a * (1.0 - d * d) * (1.0 - d * 0.5));
             p.disc(m.x - r * 0.2, m.y - r * 0.32, r * 0.55, WHITE, |d: f64, _: f64| a * 0.25 * (1.0 - d) * (1.0 - d));
             if haze != 0 {
-                p.glow(m.x, m.y, r * 1.5, haze, (0.16 * a) / m.a * js::min(1.0, m.a * 3.0));
+                p.glow(m.x, m.y, r * HAZE.0, haze, (HAZE.1 * a) / m.a * js::min(1.0, m.a * HAZE.2));
             }
         }
         p.on(was);

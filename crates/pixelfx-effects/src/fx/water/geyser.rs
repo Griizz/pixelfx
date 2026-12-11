@@ -1,7 +1,8 @@
 // The column (a banded white core, strands running through it, light down its length) and the slam with its
 // floor ring follow Sprite Fusion's open-source holy-light (https://www.spritefusion.com/pixel-art-vfx/holy-light),
 // MIT License, Copyright (c) 2026 Hugo Duprez.
-use super::lib_::{billow, lace, ring, Drop, Drops, Mist, RingOpts, RippleOpts, Ripples};
+use super::lib_::{billow, both, drops_reach, lace, puff_reach, rg, ring, ring_reach, thrown, up, Drop, Drops, Launch, Mist, Puff, RingOpts, RippleOpts, Ripples, Spray};
+use pixelfx::core::bounds::{box_reach, ellipse_reach, flake, glow_reach, rect, sweep, twinkle, Fly};
 use pixelfx::core::fx::Step;
 use pixelfx::core::js;
 use pixelfx::core::*;
@@ -11,7 +12,7 @@ pub static EFFECT: Effect = Effect {
         name: "Geyser",
         desc: "A pool heaves and burbles faster and faster, then blasts a white column of water skyward with a churning foam head; it rains back down in drops and steam, slumps and sputters out.",
         tags: &["water", "geyser", "eruption", "steam", "column", "nature", "one-shot"],
-        canvas: fixed!(size: [184.0, 168.0], origin: [92.0, 146.0]),
+        canvas: reach!(extent),
         duration: 5.0,
         loop_: false,
         fps: 30.0,
@@ -53,6 +54,164 @@ const GONE: f64 = 3.3;
 // small spurts while it builds, and the sputters after: [time, height]
 const SPURTS: [[f64; 2]; 6] = [[0.46, 7.0], [0.72, 12.0], [0.92, 9.0], [1.04, 15.0], [GONE + 0.15, 15.0], [GONE + 0.55, 8.0]];
 const DIRS5: [[f64; 2]; 5] = [[1.0, 0.0], [-1.0, 0.0], [0.7, -0.7], [-0.7, -0.7], [0.0, -1.0]];
+const DRAG: f64 = 0.35;
+
+// the column: its half-width, the rows above its top the shade covers, the lights down it (radius: base, per width;
+// strength per width) and beside it (radius, strength), and the head's light (above the top, radius, strength)
+const COLUMN_HALF: f64 = 22.0;
+const COLUMN_TOP: f64 = 2.0;
+const COLUMN_LIGHT: (f64, f64, f64) = (16.0, 8.0, 0.12);
+const SHEEN: (f64, f64) = (26.0, 0.2);
+const HEAD_LIGHT: (f64, f64, f64) = (2.0, 38.0, 0.34);
+// the lights on the vent (y, radius, strength) and the pool (y, radius, strength)
+const BASE_LIGHT: (f64, f64, f64) = (-2.0, 46.0, 0.24);
+const POOL_LIGHT: (f64, f64, f64) = (2.0, 60.0, 0.12);
+// the blast's flashes (y, radius, strength, life), its ring's reach and the ring thrown across the ground (start, growth)
+const FLASH: [(f64, f64, f64, f64); 2] = [(-26.0, 64.0, 0.85, 0.6), (-4.0, 28.0, 0.75, 0.1)];
+const BLAST_RING: f64 = 40.0;
+const WAVE: [f64; 2] = [6.0, 42.0];
+// the build-up: bubbles burst on the mound within `POP_R` of the vent, `POP_Y` up the page, of size `POP_SIZE`, their
+// dots flying `POP_OUT` out; each throws a ring (`POP_RING`) and drops (vx, vz, vh) from `POP_H` up, and a puff
+const POP_R: f64 = 7.0;
+const POP_Y: [f64; 2] = [1.0, 3.0];
+const POP_SIZE: [f64; 2] = [1.0, 2.0];
+const POP_OUT: f64 = 3.0;
+const POP_RING: [f64; 2] = [5.0, 9.0];
+const POP_DROP: [[f64; 2]; 3] = [[-25.0, 25.0], [-15.0, 15.0], [50.0, 120.0]];
+const POP_H: f64 = 2.0;
+const SMALL_LIFE: f64 = 1.0;
+/// puffs (x across, y up the page, vx across, vy up the page): off the mound
+const MOUND: Puff = Puff { x: [-8.0, 8.0], y: [1.0, 5.0], vx: [-10.0, 10.0], vy: [6.0, 18.0], r1: [5.0, 9.0], life: [0.9, 1.5], a: 0.22 };
+// the spurts: speed, speed up, and the height of the drop's start (of the spurt's)
+const SPURT_V: [f64; 2] = [10.0, 40.0];
+const SPURT_VH: [f64; 2] = [20.0, 90.0];
+const SPURT_H: f64 = 0.8;
+// the blast: how far from the vent the drops start, their speed, height and speed up
+const BLAST_AT: f64 = 3.0;
+const BLAST_V: [f64; 2] = [30.0, 120.0];
+const BLAST_H: [f64; 2] = [2.0, 10.0];
+const BLAST_VH: [f64; 2] = [180.0, 400.0];
+/// puffs (x and vx to either side, y and vy up the page): the blast's steam
+const BLAST_STEAM: Puff = Puff { x: [3.0, 9.0], y: [1.0, 6.0], vx: [30.0, 80.0], vy: [4.0, 18.0], r1: [9.0, 14.0], life: [1.2, 1.9], a: 0.3 };
+/// spray (y up the page): the blast's stars
+const BLAST_STAR: Spray = Spray { x: [-16.0, 16.0], y: [8.0, 80.0], vx: [-10.0, 10.0], vy: [-6.0, -6.0], life: [0.3, 0.7], size: [1.0, 2.6] };
+// holding: the head's drops (where they start across and along, above the head, their speed and speed up)
+const HOLD_AT: [[f64; 2]; 2] = [[-9.0, 9.0], [-4.0, 4.0]];
+const HOLD_H: [f64; 2] = [-8.0, 3.0];
+const HOLD_V: [f64; 2] = [10.0, 60.0];
+const HOLD_VH: [f64; 2] = [-40.0, 60.0];
+/// puffs (y from the head, vy up the page; x across, on the head; or x and vx to either side, y and vy up from the vent)
+const HEAD_STEAM: Puff = Puff { x: [-8.0, 8.0], y: [-6.0, 2.0], vx: [-34.0, 34.0], vy: [14.0, 34.0], r1: [8.0, 13.0], life: [0.9, 1.4], a: 0.2 };
+const EDGE_STEAM: Puff = Puff { x: [3.0, 9.0], y: [1.0, 6.0], vx: [20.0, 50.0], vy: [2.0, 10.0], r1: [8.0, 12.0], life: [1.0, 1.6], a: 0.22 };
+// flakes: how high up the column they start (from the bottom, of the height), across (base, spread), their speed
+// across (to either side) and up/down, life and size
+const FLAKE_H: [f64; 2] = [8.0, 0.95];
+const FLAKE_X: [f64; 2] = [3.0, 6.0];
+const FLAKE_VX: [f64; 2] = [10.0, 45.0];
+const FLAKE_VY: [f64; 2] = [-20.0, 10.0];
+const FLAKE_LIFE: [f64; 2] = [0.6, 1.2];
+const FLAKE_SIZE: [f64; 2] = [0.6, 1.3];
+/// rings the head sends across the pool (where from), and the stars on the column (y up the page; to `y.1` past the head)
+const HOLD_RING_AT: [f64; 2] = [-2.0, 2.0];
+const HEAD_STAR: Spray = Spray { x: [-14.0, 14.0], y: [10.0, 0.0], vx: [-6.0, 6.0], vy: [-4.0, -4.0], life: [0.25, 0.55], size: [0.8, 2.2] };
+const HEAD_STAR_UP: f64 = 8.0;
+// the collapse's rain (where it starts, from the head, its speed and speed up) and its steam (y from the top of the
+// column, x across)
+const RAIN_AT: [[f64; 2]; 2] = [[-6.0, 6.0], [-3.0, 3.0]];
+const RAIN_H: [f64; 2] = [-8.0, 4.0];
+const RAIN_V: [f64; 2] = [15.0, 80.0];
+const RAIN_VH: [f64; 2] = [-40.0, 60.0];
+const COLLAPSE_STEAM: Puff = Puff { x: [-8.0, 8.0], y: [-6.0, 6.0], vx: [-34.0, 34.0], vy: [10.0, 26.0], r1: [9.0, 13.0], life: [0.8, 1.2], a: 0.18 };
+// where a drop lands: the ring's radius (dry, in the pool) and its growth per size, the plink's light and height; and
+// the drops it splits into (speed, speed up, and the height they start at)
+const LAND_R: (f64, f64) = (1.5, 2.5);
+const LAND_S: f64 = 1.6;
+const SIZE_MAX: f64 = 3.0;
+const PLINK_LIGHT: (f64, f64) = (4.0, 0.25);
+const PLINK_H: f64 = 3.0;
+const SPLIT_V: [f64; 2] = [8.0, 28.0];
+const SPLIT_VH: [f64; 2] = [45.0, 95.0];
+const SPLIT_H: f64 = 0.5;
+
+// the pool and its lights, the column (to its full height: the head's light tops it) and its lights, the flash, the
+// rings, and everything thrown: drops (run through the sim, with the drops they split into and where they land),
+// mist, stars and flakes. What a setting switches off adds nothing.
+fn extent(o: &Opts) -> Extent {
+    let (hmax, wd) = (o.num("height"), o.num("width"));
+    let (spray, steam) = (o.num("spray"), o.num("steam"));
+    let (blast, blast_steam, rain) = (o.num("blast"), o.num("blast_steam"), o.num("rain"));
+    let pool = (0..=500).map(|i| pool_r(i as f64 / 100.0)).fold(0.0, f64::max);
+    let mut e = ellipse_reach(0.0, 0.0, pool, pool * SY);
+    for (y, r, k) in [BASE_LIGHT, POOL_LIGHT] {
+        e = e.union(glow_reach(0.0, y, r, k));
+    }
+    for (y, r, k, _) in FLASH {
+        e = e.union(glow_reach(0.0, y, r, k));
+    }
+    // the column and the lights down it and on its head
+    e = e.union(box_reach(-COLUMN_HALF, -hmax - COLUMN_TOP, COLUMN_HALF, 0.0));
+    let line = [-hmax, 0.0];
+    e = e.union(sweep(glow_reach(0.0, 0.0, COLUMN_LIGHT.0 + COLUMN_LIGHT.1 * wd, COLUMN_LIGHT.2 * wd), [0.0; 2], line));
+    e = e.union(sweep(glow_reach(0.0, 0.0, SHEEN.0, SHEEN.1 * wd), [0.0; 2], line));
+    e = e.union(sweep(glow_reach(0.0, 0.0, HEAD_LIGHT.1, HEAD_LIGHT.2), [0.0; 2], [-hmax - HEAD_LIGHT.0, -HEAD_LIGHT.0]));
+    // the rings: the blast's, the wave, the head's across the pool, the bubbles'
+    e = e.union(ring_reach(0.0, 0.0, BLAST_RING, SY, 0.0, 1.0));
+    e = e.union(ring_reach(0.0, 0.5, WAVE[0] + WAVE[1], SY, 0.0, 0.0));
+    e = e.union(sweep(ring_reach(0.0, 0.0, pool, SY, 0.0, 0.0), HOLD_RING_AT, [HOLD_RING_AT[0] * SY, HOLD_RING_AT[1] * SY]));
+    e = e.union(sweep(ring_reach(0.0, 0.0, POP_RING[1], SY, 0.0, 0.0), [-POP_R, POP_R], [-POP_R * SY, POP_R * SY]));
+    // the bubbles' dots, `POP_SIZE.1 + POP_OUT` out from where they burst
+    let out = POP_SIZE[1] + POP_OUT;
+    e = e.union(rect([-POP_R - out, POP_R + out], [-POP_R * SY - POP_Y[1] - out, POP_R * SY - POP_Y[0] + out]).grow(0.5));
+    // the drops
+    let long = Drop::DEFAULT.life;
+    let spurt_h = SPURTS.iter().fold(0.0, |m, s| js::max(m, s[1])) * SPURT_H;
+    let mut launches = vec![
+        Launch { x: [-POP_R, POP_R], z: [-POP_R, POP_R], h: [POP_H; 2], vx: POP_DROP[0], vz: POP_DROP[1], vh: POP_DROP[2], s: 1.0, life: SMALL_LIFE },
+        thrown([0.0; 2], [0.0; 2], [0.0, spurt_h], SPURT_V, SPURT_VH, 2.0, long),
+    ];
+    if blast > 0.0 {
+        launches.push(thrown([-BLAST_AT, BLAST_AT], [-BLAST_AT, BLAST_AT], BLAST_H, BLAST_V, BLAST_VH, SIZE_MAX, long));
+    }
+    if spray > 0.0 {
+        launches.push(thrown(HOLD_AT[0], HOLD_AT[1], [0.0, hmax + HOLD_H[1]], HOLD_V, HOLD_VH, SIZE_MAX, long));
+    }
+    if rain > 0.0 {
+        launches.push(thrown(RAIN_AT[0], RAIN_AT[1], [0.0, hmax + RAIN_H[1]], RAIN_V, RAIN_VH, SIZE_MAX, long));
+    }
+    let (mut lx, mut lz) = ([f64::MAX, f64::MIN], [f64::MAX, f64::MIN]);
+    let hull = |a: [f64; 2], b: [f64; 2]| [a[0].min(b[0]), a[1].max(b[1])];
+    for l in &launches {
+        let (fly, x, z) = drops_reach(SY, G, DRAG, l);
+        e = e.union(fly);
+        (lx, lz) = (hull(lx, x), hull(lz, z));
+    }
+    // the big ones split into small ones where they land
+    let split = thrown(lx, lz, [SPLIT_H; 2], SPLIT_V, SPLIT_VH, 1.0, SMALL_LIFE);
+    let (fly, x, z) = drops_reach(SY, G, DRAG, &split);
+    e = e.union(fly);
+    (lx, lz) = (hull(lx, x), hull(lz, z));
+    // and make a ring and a plink where they land
+    let land = ring_reach(0.0, 0.0, LAND_R.1 + LAND_S * SIZE_MAX, SY, 0.0, 0.0).union(glow_reach(0.0, 0.0, PLINK_LIGHT.0, PLINK_LIGHT.1)).union(rect([0.0; 2], [-PLINK_H - 1.0, 0.0]).grow(0.5));
+    e = e.union(sweep(land, lx, [lz[0] * SY, lz[1] * SY]));
+    // the mist
+    e = e.union(puff_reach(&MOUND, MOUND.x, up(MOUND.y), MOUND.vx, up(MOUND.vy)));
+    e = e.union(puff_reach(&COLLAPSE_STEAM, COLLAPSE_STEAM.x, [-hmax + COLLAPSE_STEAM.y[0], COLLAPSE_STEAM.y[1]], COLLAPSE_STEAM.vx, up(COLLAPSE_STEAM.vy)));
+    if blast_steam > 0.0 {
+        e = e.union(puff_reach(&BLAST_STEAM, both(BLAST_STEAM.x), up(BLAST_STEAM.y), both(BLAST_STEAM.vx), up(BLAST_STEAM.vy)));
+    }
+    if steam > 0.0 {
+        e = e.union(puff_reach(&HEAD_STEAM, HEAD_STEAM.x, [-hmax + HEAD_STEAM.y[0], HEAD_STEAM.y[1]], HEAD_STEAM.vx, up(HEAD_STEAM.vy)));
+        e = e.union(puff_reach(&EDGE_STEAM, both(EDGE_STEAM.x), up(EDGE_STEAM.y), both(EDGE_STEAM.vx), up(EDGE_STEAM.vy)));
+    }
+    // the stars and flakes
+    e = e.union(twinkle(&Fly::over(BLAST_STAR.x, up(BLAST_STAR.y), BLAST_STAR.vx, BLAST_STAR.vy, BLAST_STAR.life[1]), BLAST_STAR.size[1]));
+    if spray > 0.0 {
+        e = e.union(twinkle(&Fly::over(HEAD_STAR.x, [-hmax - HEAD_STAR_UP, -HEAD_STAR.y[0]], HEAD_STAR.vx, HEAD_STAR.vy, HEAD_STAR.life[1]), HEAD_STAR.size[1]));
+        let across = FLAKE_X[0] + FLAKE_X[1];
+        e = e.union(flake(&Fly::over([-across, across], [-hmax * FLAKE_H[1], -FLAKE_H[0]], both(FLAKE_VX), FLAKE_VY, FLAKE_LIFE[1])));
+    }
+    e
+}
 
 struct Pop {
     x: f64,
@@ -138,7 +297,7 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
         pops: Vec::new(),
         v0,
         t: 0.0,
-        drops: Drops::new(SY, G, 0.35),
+        drops: Drops::new(SY, G, DRAG),
         done_spurt: [false; 6],
         done_erupt: false,
         done_collapse: false,
@@ -172,7 +331,7 @@ impl Geyser {
         let c = &self.c;
         let tau = |h: f64| (v0 - js::max(0.0, v0 * v0 - 2.0 * G * js::min(h, hmax * 0.96)).sqrt()) / G;
         let lv = [WHITE, c[6], c[5], c[4], c[3]];
-        p.shade(-22.0, -hh - 2.0, 22.0, 0.0, |x, y, out| {
+        p.shade(-COLUMN_HALF, -hh - COLUMN_TOP, COLUMN_HALF, 0.0, |x, y, out| {
             let h = -y;
             let v = h / hh;
             let sway = noise(t * 1.6 + h * 0.025, s + 5.0) * 2.5 * v;
@@ -207,7 +366,7 @@ impl Geyser {
             out.c = lv[lvl.clamp(0, 4) as usize];
             0
         });
-        p.glow_line(0.0, 0.0, 0.0, -hh, 16.0 + 8.0 * thin, c[5], 0.12 * thin);
+        p.glow_line(0.0, 0.0, 0.0, -hh, COLUMN_LIGHT.0 + COLUMN_LIGHT.1 * thin, c[5], COLUMN_LIGHT.2 * thin);
     }
 
     // the head: water boiling over at the top and falling back round the column in an umbrella of streaks
@@ -269,7 +428,7 @@ impl Geyser {
             }
         }
         if !back {
-            p.glow(0.0, -hh - 2.0, 38.0, c[5], 0.34 * k);
+            p.glow(0.0, -hh - HEAD_LIGHT.0, HEAD_LIGHT.1, c[5], HEAD_LIGHT.2 * k);
         }
     }
 }
@@ -286,31 +445,31 @@ impl Sim for Geyser {
         // building: bubbles burst on the heaving mound, faster and faster, steam starts to lift
         if t < ERUPT && self.emit(1.5 + 9.0 * k * k, dt) {
             let a = r.range(0.0, TAU);
-            let rr = r.range(0.0, 7.0);
+            let rr = r.range(0.0, POP_R);
             let x = js::cos(a) * rr;
             let z = js::sin(a) * rr;
-            let py = z * SY - r.range(1.0, 3.0);
-            let pr = r.range(1.0, 2.0);
+            let py = z * SY - rg(&r, POP_Y);
+            let pr = rg(&r, POP_SIZE);
             self.pops.push(Pop { x, y: py, age: 0.0, r: pr });
-            let r1 = r.range(5.0, 9.0);
+            let r1 = rg(&r, POP_RING);
             self.rings.add(x, z, 1.0, r1, 0.55, &RippleOpts { n: 1.0, k: 0.85, ..RippleOpts::DEFAULT });
             let mut i = 0.0;
             while i < r.int(1.0, 3.0) {
-                let vx = r.range(-25.0, 25.0);
-                let vz = r.range(-15.0, 15.0);
-                let vh = r.range(50.0, 120.0);
-                self.drops.add(Drop { x, z, h: 2.0, vx, vz, vh, s: 1.0, small: true, life: 1.0, ..Drop::DEFAULT });
+                let vx = rg(&r, POP_DROP[0]);
+                let vz = rg(&r, POP_DROP[1]);
+                let vh = rg(&r, POP_DROP[2]);
+                self.drops.add(Drop { x, z, h: POP_H, vx, vz, vh, s: 1.0, small: true, life: SMALL_LIFE, ..Drop::DEFAULT });
                 i += 1.0;
             }
         }
         if t < ERUPT && self.emit(3.0 + 7.0 * k, dt) {
-            let x = r.range(-8.0, 8.0);
-            let y = -r.range(1.0, 5.0);
-            let vx = r.range(-10.0, 10.0);
-            let vy = -r.range(6.0, 18.0);
-            let r1 = r.range(5.0, 9.0);
-            let life = r.range(0.9, 1.5);
-            self.mist.add(x, y, vx, vy, 2.0, r1, life, c[6], 0.22, 0.0);
+            let x = rg(&r, MOUND.x);
+            let y = -rg(&r, MOUND.y);
+            let vx = rg(&r, MOUND.vx);
+            let vy = -rg(&r, MOUND.vy);
+            let r1 = rg(&r, MOUND.r1);
+            let life = rg(&r, MOUND.life);
+            self.mist.add(x, y, vx, vy, 2.0, r1, life, c[6], MOUND.a, 0.0);
         }
         for (si, [s0, hs]) in SPURTS.iter().copied().enumerate() {
             if once(&mut self.done_spurt[si], t, s0 + 0.08) {
@@ -318,24 +477,24 @@ impl Sim for Geyser {
                 let mut i = 0.0;
                 while i < n {
                     let a = r.range(0.0, TAU);
-                    let v = r.range(10.0, 40.0);
-                    let vh = r.range(20.0, 90.0);
+                    let v = rg(&r, SPURT_V);
+                    let vh = rg(&r, SPURT_VH);
                     let sz = if r.chance(0.3) { 2.0 } else { 1.0 };
-                    self.drops.add(Drop { x: 0.0, z: 0.0, h: hs * 0.8, vx: js::cos(a) * v, vz: js::sin(a) * v, vh, s: sz, ..Drop::DEFAULT });
+                    self.drops.add(Drop { x: 0.0, z: 0.0, h: hs * SPURT_H, vx: js::cos(a) * v, vz: js::sin(a) * v, vh, s: sz, ..Drop::DEFAULT });
                     i += 1.0;
                 }
             }
         }
         if once(&mut self.done_erupt, t, ERUPT) {
             // the blast: light, a ring thrown across the ground, water flung high, steam rolling out
-            self.lights.add(0.0, -26.0, 64.0, c[5], 0.85, 0.6);
-            self.lights.add(0.0, -4.0, 28.0, WHITE, 0.75, 0.1);
-            self.rings.add(0.0, 0.0, 6.0, 40.0, 1.2, &RippleOpts { n: 2.0, gap: 3.0, k: 1.2, hot: 0.12, glint: 1.0, ..RippleOpts::DEFAULT });
+            self.lights.add(0.0, FLASH[0].0, FLASH[0].1, c[5], FLASH[0].2, FLASH[0].3);
+            self.lights.add(0.0, FLASH[1].0, FLASH[1].1, WHITE, FLASH[1].2, FLASH[1].3);
+            self.rings.add(0.0, 0.0, 6.0, BLAST_RING, 1.2, &RippleOpts { n: 2.0, gap: 3.0, k: 1.2, hot: 0.12, glint: 1.0, ..RippleOpts::DEFAULT });
             for _ in 0..self.blast {
                 let a = r.range(0.0, TAU);
-                let v = r.range(30.0, 120.0);
-                let h = r.range(2.0, 10.0);
-                let vh = r.range(180.0, 400.0);
+                let v = rg(&r, BLAST_V);
+                let h = rg(&r, BLAST_H);
+                let vh = rg(&r, BLAST_VH);
                 let sz = if r.chance(0.15) {
                     3.0
                 } else if r.chance(0.35) {
@@ -344,40 +503,40 @@ impl Sim for Geyser {
                     1.0
                 };
                 let delay = r.range(0.0, 0.12);
-                self.drops.add(Drop { x: js::cos(a) * 3.0, z: js::sin(a) * 3.0, h, vx: js::cos(a) * v, vz: js::sin(a) * v, vh, s: sz, delay, ..Drop::DEFAULT });
+                self.drops.add(Drop { x: js::cos(a) * BLAST_AT, z: js::sin(a) * BLAST_AT, h, vx: js::cos(a) * v, vz: js::sin(a) * v, vh, s: sz, delay, ..Drop::DEFAULT });
             }
             for i in 0..self.blast_steam {
                 let sd = if i % 2 != 0 { 1.0 } else { -1.0 };
-                let x = sd * r.range(3.0, 9.0);
-                let y = -r.range(1.0, 6.0);
-                let vx = sd * r.range(30.0, 80.0);
-                let vy = -r.range(4.0, 18.0);
-                let r1 = r.range(9.0, 14.0);
-                let life = r.range(1.2, 1.9);
+                let x = sd * rg(&r, BLAST_STEAM.x);
+                let y = -rg(&r, BLAST_STEAM.y);
+                let vx = sd * rg(&r, BLAST_STEAM.vx);
+                let vy = -rg(&r, BLAST_STEAM.vy);
+                let r1 = rg(&r, BLAST_STEAM.r1);
+                let life = rg(&r, BLAST_STEAM.life);
                 let col = if r.chance(0.5) { c[6] } else { WHITE };
                 let delay = r.range(0.0, 0.15);
-                self.mist.add(x, y, vx, vy, 3.0, r1, life, col, 0.3, delay);
+                self.mist.add(x, y, vx, vy, 3.0, r1, life, col, BLAST_STEAM.a, delay);
             }
             for _ in 0..14 {
-                let x = r.range(-16.0, 16.0);
-                let y = -r.range(8.0, 80.0);
-                let vx = r.range(-10.0, 10.0);
-                let life = r.range(0.3, 0.7);
+                let x = rg(&r, BLAST_STAR.x);
+                let y = -rg(&r, BLAST_STAR.y);
+                let vx = rg(&r, BLAST_STAR.vx);
+                let life = rg(&r, BLAST_STAR.life);
                 let col = if r.chance(0.5) { WHITE } else { c[6] };
-                let size = r.range(1.0, 2.6);
+                let size = rg(&r, BLAST_STAR.size);
                 let delay = r.range(0.05, 0.5);
-                self.ps.spawn(P::STAR, x, y, vx, -6.0, life, col, size, delay, 0);
+                self.ps.spawn(P::STAR, x, y, vx, BLAST_STAR.vy[0], life, col, size, delay, 0);
             }
         }
         // holding: the head sheds drops that rain back down, spray hangs off the column, steam pours off the top
         if hk > 0.0 {
             if self.emit(60.0 * hk * self.spray, dt) {
                 let a = r.range(0.0, TAU);
-                let v = r.range(10.0, 60.0);
-                let x = r.range(-9.0, 9.0);
-                let z = r.range(-4.0, 4.0);
-                let h = hh + r.range(-8.0, 3.0);
-                let vh = r.range(-40.0, 60.0);
+                let v = rg(&r, HOLD_V);
+                let x = rg(&r, HOLD_AT[0]);
+                let z = rg(&r, HOLD_AT[1]);
+                let h = hh + rg(&r, HOLD_H);
+                let vh = rg(&r, HOLD_VH);
                 let sz = if r.chance(0.08) {
                     3.0
                 } else if r.chance(0.3) {
@@ -388,59 +547,59 @@ impl Sim for Geyser {
                 self.drops.add(Drop { x, z, h, vx: js::cos(a) * v, vz: js::sin(a) * v, vh, s: sz, ..Drop::DEFAULT });
             }
             if self.emit(9.0 * hk * self.steam, dt) {
-                let x = r.range(-8.0, 8.0);
-                let y = -hh + r.range(-6.0, 2.0);
-                let vx = r.range(-34.0, 34.0);
-                let vy = -r.range(14.0, 34.0);
-                let r1 = r.range(8.0, 13.0);
-                let life = r.range(0.9, 1.4);
+                let x = rg(&r, HEAD_STEAM.x);
+                let y = -hh + rg(&r, HEAD_STEAM.y);
+                let vx = rg(&r, HEAD_STEAM.vx);
+                let vy = -rg(&r, HEAD_STEAM.vy);
+                let r1 = rg(&r, HEAD_STEAM.r1);
+                let life = rg(&r, HEAD_STEAM.life);
                 let col = if r.chance(0.6) { c[6] } else { WHITE };
-                self.mist.add(x, y, vx, vy, 3.0, r1, life, col, 0.2, 0.0);
+                self.mist.add(x, y, vx, vy, 3.0, r1, life, col, HEAD_STEAM.a, 0.0);
             }
             if self.emit(5.0 * hk * self.steam, dt) {
-                let x = r.sign() * r.range(3.0, 9.0);
-                let y = -r.range(1.0, 6.0);
-                let vx = r.sign() * r.range(20.0, 50.0);
-                let vy = -r.range(2.0, 10.0);
-                let r1 = r.range(8.0, 12.0);
-                let life = r.range(1.0, 1.6);
-                self.mist.add(x, y, vx, vy, 3.0, r1, life, c[6], 0.22, 0.0);
+                let x = r.sign() * rg(&r, EDGE_STEAM.x);
+                let y = -rg(&r, EDGE_STEAM.y);
+                let vx = r.sign() * rg(&r, EDGE_STEAM.vx);
+                let vy = -rg(&r, EDGE_STEAM.vy);
+                let r1 = rg(&r, EDGE_STEAM.r1);
+                let life = rg(&r, EDGE_STEAM.life);
+                self.mist.add(x, y, vx, vy, 3.0, r1, life, c[6], EDGE_STEAM.a, 0.0);
             }
             if self.emit(40.0 * hk * self.spray, dt) {
                 let sd = r.sign();
-                let h2 = r.range(8.0, hh * 0.95);
-                let vx = sd * r.range(10.0, 45.0);
-                let vy = r.range(-20.0, 10.0);
-                let life = r.range(0.6, 1.2);
+                let h2 = r.range(FLAKE_H[0], hh * FLAKE_H[1]);
+                let vx = sd * rg(&r, FLAKE_VX);
+                let vy = rg(&r, FLAKE_VY);
+                let life = rg(&r, FLAKE_LIFE);
                 let col = if r.chance(0.5) { WHITE } else { c[6] };
-                let size = r.range(0.6, 1.3);
-                self.ps.spawn(P::FLAKE, sd * (3.0 + 6.0 * js::pow(h2 / hh, 1.8)), -h2, vx, vy, life, col, size, 0.0, 0);
+                let size = rg(&r, FLAKE_SIZE);
+                self.ps.spawn(P::FLAKE, sd * (FLAKE_X[0] + FLAKE_X[1] * js::pow(h2 / hh, 1.8)), -h2, vx, vy, life, col, size, 0.0, 0);
             }
             if self.emit(4.0 * hk, dt) {
-                let x = r.range(-2.0, 2.0);
-                let z = r.range(-2.0, 2.0);
+                let x = rg(&r, HOLD_RING_AT);
+                let z = rg(&r, HOLD_RING_AT);
                 let r1 = pool_r(t) * r.range(0.7, 1.0);
                 self.rings.add(x, z, 4.0, r1, 0.9, &RippleOpts { n: 1.0, k: 0.8, ..RippleOpts::DEFAULT });
             }
             if self.emit(7.0 * hk * self.spray, dt) {
-                let x = r.range(-14.0, 14.0);
-                let y = -r.range(10.0, hh + 8.0);
-                let vx = r.range(-6.0, 6.0);
-                let life = r.range(0.25, 0.55);
+                let x = rg(&r, HEAD_STAR.x);
+                let y = -r.range(HEAD_STAR.y[0], hh + HEAD_STAR_UP);
+                let vx = rg(&r, HEAD_STAR.vx);
+                let life = rg(&r, HEAD_STAR.life);
                 let col = if r.chance(0.4) { WHITE } else { c[6] };
-                let size = r.range(0.8, 2.2);
-                self.ps.spawn(P::STAR, x, y, vx, -4.0, life, col, size, 0.0, 0);
+                let size = rg(&r, HEAD_STAR.size);
+                self.ps.spawn(P::STAR, x, y, vx, HEAD_STAR.vy[0], life, col, size, 0.0, 0);
             }
         }
         if once(&mut self.done_collapse, t, FALL + 0.12) {
             // the head falls apart: a heavy rain of drops all at once
             for _ in 0..self.rain {
                 let a = r.range(0.0, TAU);
-                let v = r.range(15.0, 80.0);
-                let x = r.range(-6.0, 6.0);
-                let z = r.range(-3.0, 3.0);
-                let h = self.top(t) + r.range(-8.0, 4.0);
-                let vh = r.range(-40.0, 60.0);
+                let v = rg(&r, RAIN_V);
+                let x = rg(&r, RAIN_AT[0]);
+                let z = rg(&r, RAIN_AT[1]);
+                let h = self.top(t) + rg(&r, RAIN_H);
+                let vh = rg(&r, RAIN_VH);
                 let sz = if r.chance(0.12) {
                     3.0
                 } else if r.chance(0.35) {
@@ -452,13 +611,13 @@ impl Sim for Geyser {
                 self.drops.add(Drop { x, z, h, vx: js::cos(a) * v, vz: js::sin(a) * v, vh, s: sz, delay, ..Drop::DEFAULT });
             }
             for _ in 0..6 {
-                let x = r.range(-8.0, 8.0);
-                let y = -self.top(t) + r.range(-6.0, 6.0);
-                let vx = r.range(-34.0, 34.0);
-                let vy = -r.range(10.0, 26.0);
-                let r1 = r.range(9.0, 13.0);
-                let life = r.range(0.8, 1.2);
-                self.mist.add(x, y, vx, vy, 4.0, r1, life, c[6], 0.18, 0.0);
+                let x = rg(&r, COLLAPSE_STEAM.x);
+                let y = -self.top(t) + rg(&r, COLLAPSE_STEAM.y);
+                let vx = rg(&r, COLLAPSE_STEAM.vx);
+                let vy = -rg(&r, COLLAPSE_STEAM.vy);
+                let r1 = rg(&r, COLLAPSE_STEAM.r1);
+                let life = rg(&r, COLLAPSE_STEAM.life);
+                self.mist.add(x, y, vx, vy, 4.0, r1, life, c[6], COLLAPSE_STEAM.a, 0.0);
             }
         }
         let mut i = self.pops.len();
@@ -481,14 +640,14 @@ impl Sim for Geyser {
         let plinks = &mut self.plinks;
         self.drops.update_with(dt, |drops, d| {
             let in_pool = js::hypot(d.x, d.z) < pool_r(t);
-            rings.add(d.x, d.z, 0.6, (if in_pool { 2.5 } else { 1.5 }) + d.s * 1.6, 0.32 + d.s * 0.1, &RippleOpts { n: 1.0, k: if in_pool { 0.95 } else { 0.7 }, hot: 0.05, ..RippleOpts::DEFAULT });
+            rings.add(d.x, d.z, 0.6, (if in_pool { LAND_R.1 } else { LAND_R.0 }) + d.s * LAND_S, 0.32 + d.s * 0.1, &RippleOpts { n: 1.0, k: if in_pool { 0.95 } else { 0.7 }, hot: 0.05, ..RippleOpts::DEFAULT });
             plinks.push(Plink { x: d.x, y: d.z * SY, s: d.s, age: 0.0 });
             if d.s > 1.0 && !d.small {
                 for _ in 0..2 {
                     let a = r.range(0.0, TAU);
-                    let v = r.range(8.0, 28.0);
-                    let vh = r.range(45.0, 95.0);
-                    drops.add(Drop { x: d.x, z: d.z, h: 0.5, vx: js::cos(a) * v, vz: js::sin(a) * v, vh, s: 1.0, small: true, life: 1.0, ..Drop::DEFAULT });
+                    let v = rg(&r, SPLIT_V);
+                    let vh = rg(&r, SPLIT_VH);
+                    drops.add(Drop { x: d.x, z: d.z, h: SPLIT_H, vx: js::cos(a) * v, vz: js::sin(a) * v, vh, s: 1.0, small: true, life: SMALL_LIFE, ..Drop::DEFAULT });
                 }
             }
         });
@@ -523,7 +682,7 @@ impl Sim for Geyser {
         self.rings.draw(p, c, -1.0);
         let u = (t - ERUPT) / 0.4;
         if u > 0.0 && u < 1.0 {
-            ring(p, 0.0, 0.5, 6.0 + 42.0 * ease::out_cubic(u), SY, 1.5 * (1.0 - u), c, &RingOpts { n: 3.0, gap: 1.6 + 2.0 * u, half: -1.0, hot: u < 0.3, seed: 9.0, ..RingOpts::DEFAULT });
+            ring(p, 0.0, 0.5, WAVE[0] + WAVE[1] * ease::out_cubic(u), SY, 1.5 * (1.0 - u), c, &RingOpts { n: 3.0, gap: 1.6 + 2.0 * u, half: -1.0, hot: u < 0.3, seed: 9.0, ..RingOpts::DEFAULT });
         }
         p.on(Layer::Base);
         self.foam_head(p, self.top(t), head(t), true);
@@ -541,7 +700,7 @@ impl Sim for Geyser {
         self.rings.draw(p, c, 1.0);
         let u = (t - ERUPT) / 0.4;
         if u > 0.0 && u < 1.0 {
-            ring(p, 0.0, 0.5, 6.0 + 42.0 * ease::out_cubic(u), SY, 1.5 * (1.0 - u), c, &RingOpts { n: 3.0, gap: 1.6 + 2.0 * u, half: 1.0, hot: u < 0.3, seed: 9.0, ..RingOpts::DEFAULT });
+            ring(p, 0.0, 0.5, WAVE[0] + WAVE[1] * ease::out_cubic(u), SY, 1.5 * (1.0 - u), c, &RingOpts { n: 3.0, gap: 1.6 + 2.0 * u, half: 1.0, hot: u < 0.3, seed: 9.0, ..RingOpts::DEFAULT });
         }
         // foam rides the pool round the foot of the column
         let fk = smooth(ERUPT, ERUPT + 0.3, t) * (1.0 - smooth(GONE - 0.3, 4.4, t));
@@ -622,7 +781,7 @@ impl Sim for Geyser {
         for q in &self.pops {
             let g = q.age / 0.12;
             for [dx, dy] in DIRS5 {
-                p.dot(q.x + dx * (q.r + 3.0 * g), q.y + dy * (q.r + 3.0 * g), c[6], 1.0 - g);
+                p.dot(q.x + dx * (q.r + POP_OUT * g), q.y + dy * (q.r + POP_OUT * g), c[6], 1.0 - g);
             }
         }
         for q in &self.plinks {
@@ -650,9 +809,9 @@ impl Sim for Geyser {
         self.lights.draw(p);
         // light: the column and its head, the pool round its foot
         if hh > 1.0 {
-            p.glow_line(0.0, 0.0, 0.0, -hh, 26.0, c[4], 0.2 * thin);
+            p.glow_line(0.0, 0.0, 0.0, -hh, SHEEN.0, c[4], SHEEN.1 * thin);
         }
-        p.glow(0.0, -2.0, 46.0, c[4], 0.24 * js::max(hk, 0.3 * k * (if t < ERUPT { 1.0 } else { 0.0 })));
-        p.glow(0.0, 2.0, 60.0, c[3], 0.12 * pool_k(t));
+        p.glow(0.0, BASE_LIGHT.0, BASE_LIGHT.1, c[4], BASE_LIGHT.2 * js::max(hk, 0.3 * k * (if t < ERUPT { 1.0 } else { 0.0 })));
+        p.glow(0.0, POOL_LIGHT.0, POOL_LIGHT.1, c[3], POOL_LIGHT.2 * pool_k(t));
     }
 }

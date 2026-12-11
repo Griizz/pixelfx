@@ -1,7 +1,8 @@
 // The lip's crescent (a thick arc, white on its outer rim, cooling to deep blue underneath, with light along it)
 // follows Sprite Fusion's open-source slash (https://www.spritefusion.com/pixel-art-vfx/slash),
 // MIT License, Copyright (c) 2026 Hugo Duprez.
-use super::lib_::{billow, Drop, Drops, Mist, RippleOpts, Ripples};
+use super::lib_::{billow, drops_reach, mist_reach, rg, ring_reach, Drop, Drops, Launch, Mist, RippleOpts, Ripples};
+use pixelfx::core::bounds::{drift, flake, glow_reach, reach, rect, sweep, times, trig_range, twinkle, Fly};
 use pixelfx::core::fx::Step;
 use pixelfx::core::js;
 use pixelfx::core::*;
@@ -12,7 +13,7 @@ pub static EFFECT: Effect = Effect {
         name: "Wave crash",
         desc: "A swell rolls in and steepens, its lip throws forward and curls over a dark barrel, then crashes into a burst of white foam and spray that surges on and fades to lace.",
         tags: &["water", "wave", "crash", "surf", "foam", "spray", "one-shot"],
-        canvas: fixed!(size: [224.0, 104.0], origin: [112.0, 86.0]),
+        canvas: reach!(extent),
         duration: DUR,
         loop_: false,
         fps: 30.0,
@@ -56,6 +57,203 @@ const G: f64 = 820.0;
 const CRASH: f64 = 1.2;
 const LIP0: f64 = 0.62;
 const EDGE: f64 = 110.0;
+const DRAG: f64 = 0.35;
+// samples along the swell's time and along the lip for `extent`
+const STEPS: usize = 320;
+const LIP_STEPS: usize = 48;
+// the lip's lights (radius past its thickness, strength), the tip's star (arm, strength), the light under the barrel
+// (left, down, radius, strength) and where the burst's lights sit (y, radius, strength, fade)
+const LIP_LIGHT: (f64, f64) = (6.0, 0.24);
+const SPARKLE: (f64, f64) = (6.0, 0.5);
+const BARREL: (f64, f64, f64, f64) = (3.0, 8.0, 16.0, 0.25);
+const BANG_LIGHT: (f64, f64, f64, f64) = (-20.0, 56.0, 0.8, 0.55);
+const FLASH_LIGHT: (f64, f64, f64, f64) = (-4.0, 22.0, 0.6, 0.1);
+// the crest's light (right, down, radius, strength), the light along it (left, of its height, radius, strength) and
+// the whitewater's (y, radius, strength); a plink's (radius, strength)
+const CREST_LIGHT: (f64, f64, f64, f64) = (4.0, 2.0, 26.0, 0.22);
+const CREST_LINE: (f64, f64, f64, f64) = (26.0, 0.45, 10.0, 0.14);
+const WASH_LIGHT: (f64, f64, f64) = (-10.0, 34.0, 0.26);
+const PLINK_LIGHT: (f64, f64) = (4.0, 0.25);
+// spray torn off the crest while it stands taller than `TEAR_MIN_H`: from the crest (across, above) and its speed
+// back and up, life
+const TEAR_MIN_H: f64 = 14.0;
+const TEAR_X: [f64; 2] = [-4.0, 3.0];
+const TEAR_Y: [f64; 2] = [0.0, 2.0];
+const TEAR_VX: [f64; 2] = [20.0, 60.0];
+const TEAR_VY: [f64; 2] = [10.0, 40.0];
+const TEAR_LIFE: [f64; 2] = [0.5, 0.9];
+// drops shed by the lip's tip once its throw passes `TIP_AFTER` (along, speeds across, along, up)
+const TIP_AFTER: f64 = 0.3;
+const TIP_Z: [f64; 2] = [-3.0, 3.0];
+const TIP_VX: [f64; 2] = [30.0, 90.0];
+const TIP_VZ: [f64; 2] = [-10.0, 10.0];
+const TIP_VH: [f64; 2] = [-20.0, 40.0];
+// the burst drops: angle (of a half turn), speed, spread across, along, height, lift; across is `cos * v * scale +
+// push` and along `sin * v * scale`
+const BURST_A: [f64; 2] = [-0.9, 0.6];
+const BURST_V: [f64; 2] = [30.0, 120.0];
+const BURST_X: [f64; 2] = [-6.0, 6.0];
+const BURST_Z: [f64; 2] = [-4.0, 4.0];
+const BURST_H: [f64; 2] = [2.0, 8.0];
+const BURST_VH: [f64; 2] = [120.0, 320.0];
+const BURST_VX: (f64, f64) = (0.85, 18.0);
+const BURST_VZ: f64 = 0.5;
+const BURST_SIZE: f64 = 3.0;
+// the spit
+const SPIT_X: [f64; 2] = [-3.0, 3.0];
+const SPIT_Z: [f64; 2] = [-2.0, 2.0];
+const SPIT_H: [f64; 2] = [2.0, 6.0];
+const SPIT_VX: [f64; 2] = [-15.0, 25.0];
+const SPIT_VZ: [f64; 2] = [-8.0, 8.0];
+const SPIT_VH: [f64; 2] = [220.0, 300.0];
+// foam puffs thrown from the burst: they slow by `PUFF_DRAG`, fall at `PUFF_FALL` and rest on `PUFF_FLOOR`; a billow
+// is drawn out to `BILLOW` of its radius
+const FOAM_X: [f64; 2] = [-12.0, 10.0];
+const FOAM_Y: [f64; 2] = [2.0, 12.0];
+const FOAM_VX: [f64; 2] = [-40.0, 130.0];
+const FOAM_VY: [f64; 2] = [30.0, 150.0];
+const FOAM_R1: [f64; 2] = [1.8, 4.2];
+const FOAM_LIFE: [f64; 2] = [0.4, 0.95];
+const PUFF_DRAG: f64 = 2.5;
+const PUFF_FALL: f64 = 160.0;
+const PUFF_FLOOR: f64 = 1.0;
+const BILLOW: f64 = 1.2;
+// the fine spray (angle as a share of a half turn up, speed, start, life, push to the right)
+const FINE_A: [f64; 2] = [0.95, 0.05];
+const FINE_V: [f64; 2] = [40.0, 160.0];
+const FINE_X: [f64; 2] = [-8.0, 8.0];
+const FINE_Y: [f64; 2] = [4.0, 14.0];
+const FINE_LIFE: [f64; 2] = [0.6, 1.3];
+const FINE_PUSH: f64 = 25.0;
+// the burst's mist (start radius, alpha), the stars and the rings
+const MIST_R0: f64 = 3.0;
+const MIST_A: f64 = 0.26;
+const MIST_X: [f64; 2] = [-10.0, 14.0];
+const MIST_Y: [f64; 2] = [3.0, 16.0];
+const MIST_VX: [f64; 2] = [-20.0, 70.0];
+const MIST_VY: [f64; 2] = [6.0, 24.0];
+const MIST_R1: [f64; 2] = [9.0, 15.0];
+const MIST_LIFE: [f64; 2] = [1.1, 1.7];
+const STAR_X: [f64; 2] = [-20.0, 24.0];
+const STAR_Y: [f64; 2] = [6.0, 40.0];
+const STAR_LIFE: [f64; 2] = [0.3, 0.6];
+const STAR_SIZE: [f64; 2] = [1.0, 2.4];
+const STAR_VY: f64 = -5.0;
+// the ring the crash makes (start, end, life), and the one under each drop that lands (start, end base, end per size)
+const BURST_RING: (f64, f64, f64) = (6.0, 40.0, 1.2);
+const LAND_RING: (f64, f64, f64) = (0.6, 2.0, 1.8);
+// the surge: foam puffs for `SURGE_WINDOW` and mist for `SMIST_WINDOW` after the crash, from the crest
+const SURGE_WINDOW: f64 = 1.1;
+const SURGE_X: [f64; 2] = [-6.0, 14.0];
+const SURGE_Y: [f64; 2] = [1.0, 4.0];
+const SURGE_VX: [f64; 2] = [10.0, 40.0];
+const SURGE_VY: [f64; 2] = [10.0, 40.0];
+const SURGE_R1: [f64; 2] = [1.8, 3.6];
+const SURGE_LIFE: [f64; 2] = [0.4, 0.8];
+const SMIST_WINDOW: f64 = 0.8;
+const SMIST_A: f64 = 0.2;
+const SMIST_X: [f64; 2] = [-8.0, 8.0];
+const SMIST_Y: [f64; 2] = [2.0, 6.0];
+const SMIST_VX: [f64; 2] = [10.0, 40.0];
+const SMIST_VY: [f64; 2] = [3.0, 10.0];
+const SMIST_R1: [f64; 2] = [7.0, 11.0];
+const SMIST_LIFE: [f64; 2] = [0.8, 1.1];
+
+// the body and sea out to `EDGE`, the lip and its lights while it throws, the drops and where they land, the foam,
+// mist, spray and stars, and the lights
+fn extent(o: &Opts) -> Extent {
+    let (hs, rk, gl) = (o.num("height"), o.num("rings"), o.num("glow"));
+    let [drops, spit, foam, fine, mist, stars] = ["drops", "spit", "foam", "fine", "mist", "sparkles"].map(|k| o.num(k));
+    let ts: Vec<f64> = (0..=STEPS).map(|i| DUR * i as f64 / STEPS as f64).chain([CRASH - 1e-3, CRASH]).collect();
+    let span = |v: Vec<f64>| [v.iter().copied().fold(f64::MAX, f64::min), v.iter().copied().fold(f64::MIN, f64::max)];
+    let top = ts.iter().map(|&t| crest_h(t, hs)).fold(0.0, f64::max);
+    let mut e = rect([-EDGE, EDGE], [-top - 1.0, 3.0]);
+    // the lip, while it throws
+    let throwing: Vec<f64> = ts.iter().copied().filter(|&t| lip_k(t) > 0.0 && t < CRASH).collect();
+    let spark = glow_reach(0.0, 0.0, 4.0 + 2.0 * SPARKLE.0, SPARKLE.1);
+    for &t in &throwing {
+        for i in 0..=LIP_STEPS {
+            let [x, y, w] = lip(i as f64 / LIP_STEPS as f64, t, hs);
+            e = e.union(reach(x, y, 0.5 * w + 1.0)).union(glow_reach(x, y, LIP_LIGHT.0 + w, LIP_LIGHT.1));
+        }
+        let [tx, ty, _] = lip(1.0, t, hs);
+        e = e.union(spark.translate(tx, ty));
+        let [bx, by, _] = lip(0.6, t, hs);
+        e = e.union(glow_reach(bx - BARREL.0, by + BARREL.1, BARREL.2, BARREL.3));
+    }
+    // the crest's lights, then the whitewater's
+    for &t in &ts {
+        if t < CRASH {
+            let (xc, a) = (crest_x(t), crest_h(t, hs));
+            e = e.union(glow_reach(xc + CREST_LIGHT.0, -a + CREST_LIGHT.1, CREST_LIGHT.2, CREST_LIGHT.3 * gl));
+            e = e.union(glow_reach(xc - CREST_LINE.0, -a * CREST_LINE.1, CREST_LINE.2, CREST_LINE.3 * gl));
+            e = e.union(glow_reach(xc, -a, CREST_LINE.2, CREST_LINE.3 * gl));
+        } else {
+            e = e.union(glow_reach(crest_x(t), WASH_LIGHT.0, WASH_LIGHT.1, WASH_LIGHT.2 * gl));
+        }
+    }
+    // spray torn off the crest
+    let tearing: Vec<f64> = ts.iter().copied().filter(|&t| t < CRASH && crest_h(t, hs) > TEAR_MIN_H).collect();
+    if !tearing.is_empty() {
+        let xs = span(tearing.iter().map(|&t| crest_x(t)).collect());
+        let ys = span(tearing.iter().map(|&t| crest_h(t, hs)).collect());
+        let fly = Fly::over([xs[0] + TEAR_X[0], xs[1] + TEAR_X[1]], [-ys[1] - TEAR_Y[1], -ys[0] - TEAR_Y[0]], [-TEAR_VX[1], -TEAR_VX[0]], [-TEAR_VY[1], -TEAR_VY[0]], TEAR_LIFE[1]);
+        e = e.union(flake(&fly));
+    }
+    // the drops: from the lip's tip, then the burst and the spit; each lands in a ring and a plink
+    let x0 = lip(1.0, CRASH - 1e-3, hs)[0];
+    let life = Drop::DEFAULT.life;
+    let mut launches = Vec::new();
+    let tips: Vec<[f64; 3]> = throwing.iter().filter(|&&t| lip_k(t) > TIP_AFTER).map(|&t| lip(1.0, t, hs)).collect();
+    launches.push(Launch { x: span(tips.iter().map(|l| l[0]).collect()), z: TIP_Z, h: span(tips.iter().map(|l| -l[1]).collect()), vx: TIP_VX, vz: TIP_VZ, vh: TIP_VH, s: 2.0, life });
+    if drops > 0.0 {
+        let (cos, sin) = trig_range([BURST_A[0] * PI, BURST_A[1] * PI]);
+        let vx = times(cos, BURST_V).map(|v| v * BURST_VX.0 + BURST_VX.1);
+        let vz = times(sin, BURST_V).map(|v| v * BURST_VZ);
+        launches.push(Launch { x: [x0 + BURST_X[0], x0 + BURST_X[1]], z: BURST_Z, h: BURST_H, vx, vz, vh: BURST_VH, s: BURST_SIZE, life });
+    }
+    if spit > 0.0 {
+        launches.push(Launch { x: [x0 + SPIT_X[0], x0 + SPIT_X[1]], z: SPIT_Z, h: SPIT_H, vx: SPIT_VX, vz: SPIT_VZ, vh: SPIT_VH, s: 2.0, life });
+    }
+    let (mut lx, mut lz) = ([f64::MAX, f64::MIN], [f64::MAX, f64::MIN]);
+    for l in &launches {
+        let (fly, x, z) = drops_reach(SY, G, DRAG, l);
+        e = e.union(fly);
+        (lx, lz) = ([lx[0].min(x[0]), lx[1].max(x[1])], [lz[0].min(z[0]), lz[1].max(z[1])]);
+    }
+    let land = ring_reach(0.0, 0.0, LAND_RING.1 + LAND_RING.2 * BURST_SIZE, SY, 0.0, 0.0).union(glow_reach(0.0, 0.0, PLINK_LIGHT.0, PLINK_LIGHT.1)).union(reach(0.0, 0.0, 1.0));
+    e = e.union(sweep(land, lx, [lz[0] * SY, lz[1] * SY]));
+    // foam puffs: they fall and rest on the water
+    let rest = |f: Fly, r1: f64| {
+        let d = drift(&f, [0.0; 2], [PUFF_FALL; 2], PUFF_DRAG, PUFF_DRAG);
+        Extent { b: d.b.min(-PUFF_FLOOR), ..d }.grow(BILLOW * r1 + 0.5)
+    };
+    if foam > 0.0 {
+        e = e.union(rest(Fly::over([x0 + FOAM_X[0], x0 + FOAM_X[1]], [-FOAM_Y[1], -FOAM_Y[0]], [FOAM_VX[0], FOAM_VX[1]], [-FOAM_VY[1], -FOAM_VY[0]], FOAM_LIFE[1]), FOAM_R1[1]));
+    }
+    let surge = |w: f64| span(ts.iter().copied().filter(|&t| (CRASH..CRASH + w).contains(&t)).map(crest_x).collect());
+    let cx = surge(SURGE_WINDOW);
+    e = e.union(rest(Fly::over([cx[0] + SURGE_X[0], cx[1] + SURGE_X[1]], [-SURGE_Y[1], -SURGE_Y[0]], SURGE_VX, [-SURGE_VY[1], -SURGE_VY[0]], SURGE_LIFE[1]), SURGE_R1[1]));
+    // mist, from the burst and from the surge
+    if mist > 0.0 {
+        e = e.union(mist_reach(&Fly::over([x0 + MIST_X[0], x0 + MIST_X[1]], [-MIST_Y[1], -MIST_Y[0]], MIST_VX, [-MIST_VY[1], -MIST_VY[0]], MIST_LIFE[1]), MIST_R1[1], MIST_A));
+    }
+    let cm = surge(SMIST_WINDOW);
+    e = e.union(mist_reach(&Fly::over([cm[0] + SMIST_X[0], cm[1] + SMIST_X[1]], [-SMIST_Y[1], -SMIST_Y[0]], SMIST_VX, [-SMIST_VY[1], -SMIST_VY[0]], SMIST_LIFE[1]), SMIST_R1[1], SMIST_A));
+    // fine spray and stars over the burst
+    if fine > 0.0 {
+        let (cos, sin) = trig_range([-PI * FINE_A[0], -PI * FINE_A[1]]);
+        let vx = times(cos, FINE_V).map(|v| v + FINE_PUSH);
+        let fly = Fly::over([x0 + FINE_X[0], x0 + FINE_X[1]], [-FINE_Y[1], -FINE_Y[0]], vx, times(sin, FINE_V), FINE_LIFE[1]);
+        e = e.union(flake(&fly));
+    }
+    if stars > 0.0 {
+        e = e.union(twinkle(&Fly::over([x0 + STAR_X[0], x0 + STAR_X[1]], [-STAR_Y[1], -STAR_Y[0]], [0.0; 2], [STAR_VY; 2], STAR_LIFE[1]), STAR_SIZE[1]));
+    }
+    // the burst's lights and rings
+    e = e.union(glow_reach(x0, BANG_LIGHT.0, BANG_LIGHT.1, BANG_LIGHT.2)).union(glow_reach(x0, FLASH_LIGHT.0, FLASH_LIGHT.1, FLASH_LIGHT.2));
+    e.union(ring_reach(x0, 0.0, BURST_RING.1 * rk, SY, 0.0, 0.0))
+}
 
 // the swell: where its crest is, how tall, how steep its face, as it rolls in, crashes and runs on as whitewater
 fn crest_x(t: f64) -> f64 {
@@ -155,7 +353,7 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
         rings: Ripples::new(SY),
         puffs: Vec::new(),
         plinks: Vec::new(),
-        drops: Drops::new(SY, G, 0.35),
+        drops: Drops::new(SY, G, DRAG),
         t: 0.0,
         crashed: false,
         hs: o.num("height"),
@@ -178,7 +376,7 @@ impl WaveCrash {
         let c = &self.c;
         let xc = crest_x(t);
         let a0 = crest_h(t, hs);
-        for xi in -110..110 {
+        for xi in -(EDGE as i32)..EDGE as i32 {
             let xx = xi as f64;
             let x = xx + 0.5;
             let h = height(x, t, hs);
@@ -305,24 +503,24 @@ impl WaveCrash {
         let mut s = 0.0;
         while s <= 1.0 {
             let [x, y, w] = lip(s, t, hs);
-            p.glow(x, y, 6.0 + w, c[5], 0.24 * k);
+            p.glow(x, y, LIP_LIGHT.0 + w, c[5], LIP_LIGHT.1 * k);
             s += 0.125;
         }
         // the tip glints as it throws
         let [tx, ty, _] = lip(1.0, t, hs);
         let g = js::sin(PI * clamp01((k - 0.55) / 0.45));
         if g > 0.05 {
-            sparkle(p, tx, ty, 6.0 * g, c[6], c[5], 0.5 * g);
+            sparkle(p, tx, ty, SPARKLE.0 * g, c[6], c[5], SPARKLE.1 * g);
         }
         // light caught under the barrel
         let [bx, by, _] = lip(0.6, t, hs);
-        p.glow(bx - 3.0, by + 8.0, 16.0, c[4], 0.25 * k);
+        p.glow(bx - BARREL.0, by + BARREL.1, BARREL.2, c[4], BARREL.3 * k);
     }
 
     // the sea it rolls on: a lit line along the surface, dark water under it, glints sliding along
     fn sea(&self, p: &mut Painter, fade: f64) {
         let c = &self.c;
-        for xi in -110..110 {
+        for xi in -(EDGE as i32)..EDGE as i32 {
             let xx = xi as f64;
             let x = xx + 0.5;
             let edge = 1.0 - smooth(EDGE - 30.0, EDGE, x.abs());
@@ -346,39 +544,39 @@ impl Sim for WaveCrash {
         let r = self.r.clone();
         let c = self.c.clone();
         // wind tears spray off the crest; the lip's tip sheds drops as it throws
-        if t < CRASH && crest_h(t, hs) > 14.0 && r.chance(0.5) {
+        if t < CRASH && crest_h(t, hs) > TEAR_MIN_H && r.chance(0.5) {
             let xc = crest_x(t);
             let a = crest_h(t, hs);
-            let x = xc + r.range(-4.0, 3.0);
-            let y = -a - r.range(0.0, 2.0);
-            let vx = -r.range(20.0, 60.0);
-            let vy = -r.range(10.0, 40.0);
-            let life = r.range(0.5, 0.9);
+            let x = xc + rg(&r, TEAR_X);
+            let y = -a - rg(&r, TEAR_Y);
+            let vx = -rg(&r, TEAR_VX);
+            let vy = -rg(&r, TEAR_VY);
+            let life = rg(&r, TEAR_LIFE);
             let col = if r.chance(0.5) { WHITE } else { c[6] };
             let size = r.range(0.6, 1.3);
             self.ps.spawn(P::FLAKE, x, y, vx, vy, life, col, size, 0.0, 0);
         }
-        if k > 0.3 && t < CRASH && r.chance(0.35) {
+        if k > TIP_AFTER && t < CRASH && r.chance(0.35) {
             let [x, y, _] = lip(1.0, t, hs);
-            let z = r.range(-3.0, 3.0);
-            let vx = r.range(30.0, 90.0);
-            let vz = r.range(-10.0, 10.0);
-            let vh = r.range(-20.0, 40.0);
+            let z = rg(&r, TIP_Z);
+            let vx = rg(&r, TIP_VX);
+            let vz = rg(&r, TIP_VZ);
+            let vh = rg(&r, TIP_VH);
             let sz = if r.chance(0.3) { 2.0 } else { 1.0 };
             self.drops.add(Drop { x, z, h: -y, vx, vz, vh, s: sz, ..Drop::DEFAULT });
         }
         if !self.crashed && t >= CRASH {
             self.crashed = true;
             let [x0, _, _] = lip(1.0, CRASH - 1e-3, hs);
-            self.lights.add(x0, -20.0, 56.0, c[5], 0.8, 0.55);
-            self.lights.add(x0, -4.0, 22.0, WHITE, 0.6, 0.1);
+            self.lights.add(x0, BANG_LIGHT.0, BANG_LIGHT.1, c[5], BANG_LIGHT.2, BANG_LIGHT.3);
+            self.lights.add(x0, FLASH_LIGHT.0, FLASH_LIGHT.1, WHITE, FLASH_LIGHT.2, FLASH_LIGHT.3);
             for _ in 0..self.n[0] {
-                let a = r.range(-0.9, 0.6) * PI;
-                let v = r.range(30.0, 120.0);
-                let x = x0 + r.range(-6.0, 6.0);
-                let z = r.range(-4.0, 4.0);
-                let h = r.range(2.0, 8.0);
-                let vh = r.range(120.0, 320.0);
+                let a = rg(&r, BURST_A) * PI;
+                let v = rg(&r, BURST_V);
+                let x = x0 + rg(&r, BURST_X);
+                let z = rg(&r, BURST_Z);
+                let h = rg(&r, BURST_H);
+                let vh = rg(&r, BURST_VH);
                 let sz = if r.chance(0.15) {
                     3.0
                 } else if r.chance(0.35) {
@@ -387,83 +585,83 @@ impl Sim for WaveCrash {
                     1.0
                 };
                 let delay = r.range(0.0, 0.1);
-                self.drops.add(Drop { x, z, h, vx: js::cos(a) * v * 0.85 + 18.0, vz: js::sin(a) * v * 0.5, vh, s: sz, delay, ..Drop::DEFAULT });
+                self.drops.add(Drop { x, z, h, vx: js::cos(a) * v * BURST_VX.0 + BURST_VX.1, vz: js::sin(a) * v * BURST_VZ, vh, s: sz, delay, ..Drop::DEFAULT });
             }
             // the spit: a plume shot straight up where the lip lands
             for _ in 0..self.n[1] {
-                let x = x0 + r.range(-3.0, 3.0);
-                let z = r.range(-2.0, 2.0);
-                let h = r.range(2.0, 6.0);
-                let vx = r.range(-15.0, 25.0);
-                let vz = r.range(-8.0, 8.0);
-                let vh = r.range(220.0, 300.0);
+                let x = x0 + rg(&r, SPIT_X);
+                let z = rg(&r, SPIT_Z);
+                let h = rg(&r, SPIT_H);
+                let vx = rg(&r, SPIT_VX);
+                let vz = rg(&r, SPIT_VZ);
+                let vh = rg(&r, SPIT_VH);
                 let sz = if r.chance(0.3) { 2.0 } else { 1.0 };
                 let delay = r.range(0.04, 0.16);
                 self.drops.add(Drop { x, z, h, vx, vz, vh, s: sz, delay, ..Drop::DEFAULT });
             }
             for _ in 0..self.n[2] {
-                let x = x0 + r.range(-12.0, 10.0);
-                let y = -r.range(2.0, 12.0);
-                let vx = r.range(-40.0, 130.0);
-                let vy = -r.range(30.0, 150.0);
+                let x = x0 + rg(&r, FOAM_X);
+                let y = -rg(&r, FOAM_Y);
+                let vx = rg(&r, FOAM_VX);
+                let vy = -rg(&r, FOAM_VY);
                 let r0 = r.range(1.0, 2.0);
-                let r1 = r.range(1.8, 4.2);
-                let life = r.range(0.4, 0.95);
+                let r1 = rg(&r, FOAM_R1);
+                let life = rg(&r, FOAM_LIFE);
                 let delay = r.range(0.0, 0.14);
                 self.puff(x, y, vx, vy, r0, r1, life, delay);
             }
             // fine spray hangs in the air over the burst
             for _ in 0..self.n[3] {
-                let a = r.range(-PI * 0.95, -PI * 0.05);
-                let v = r.range(40.0, 160.0);
-                let x = x0 + r.range(-8.0, 8.0);
-                let y = -r.range(4.0, 14.0);
-                let life = r.range(0.6, 1.3);
+                let a = r.range(-PI * FINE_A[0], -PI * FINE_A[1]);
+                let v = rg(&r, FINE_V);
+                let x = x0 + rg(&r, FINE_X);
+                let y = -rg(&r, FINE_Y);
+                let life = rg(&r, FINE_LIFE);
                 let col = if r.chance(0.5) { WHITE } else { c[6] };
                 let size = r.range(0.6, 1.4);
                 let delay = r.range(0.0, 0.1);
-                self.ps.spawn(P::FLAKE, x, y, js::cos(a) * v + 25.0, js::sin(a) * v, life, col, size, delay, 0);
+                self.ps.spawn(P::FLAKE, x, y, js::cos(a) * v + FINE_PUSH, js::sin(a) * v, life, col, size, delay, 0);
             }
             for _ in 0..self.n[4] {
-                let x = x0 + r.range(-10.0, 14.0);
-                let y = -r.range(3.0, 16.0);
-                let vx = r.range(-20.0, 70.0);
-                let vy = -r.range(6.0, 24.0);
-                let r1 = r.range(9.0, 15.0);
-                let life = r.range(1.1, 1.7);
+                let x = x0 + rg(&r, MIST_X);
+                let y = -rg(&r, MIST_Y);
+                let vx = rg(&r, MIST_VX);
+                let vy = -rg(&r, MIST_VY);
+                let r1 = rg(&r, MIST_R1);
+                let life = rg(&r, MIST_LIFE);
                 let col = if r.chance(0.5) { c[6] } else { WHITE };
                 let delay = r.range(0.0, 0.2);
-                self.mist.add(x, y, vx, vy, 3.0, r1, life, col, 0.26, delay);
+                self.mist.add(x, y, vx, vy, MIST_R0, r1, life, col, MIST_A, delay);
             }
             for _ in 0..self.n[5] {
-                let x = x0 + r.range(-20.0, 24.0);
-                let y = -r.range(6.0, 40.0);
-                let life = r.range(0.3, 0.6);
-                let size = r.range(1.0, 2.4);
+                let x = x0 + rg(&r, STAR_X);
+                let y = -rg(&r, STAR_Y);
+                let life = rg(&r, STAR_LIFE);
+                let size = rg(&r, STAR_SIZE);
                 let delay = r.range(0.05, 0.4);
-                self.ps.spawn(P::STAR, x, y, 0.0, -5.0, life, c[6], size, delay, 0);
+                self.ps.spawn(P::STAR, x, y, 0.0, STAR_VY, life, c[6], size, delay, 0);
             }
-            self.rings.add(x0, 0.0, 6.0, 40.0 * self.rk, 1.2, &RippleOpts { n: 2.0, gap: 3.0, k: 1.1, hot: 0.12, ..RippleOpts::DEFAULT });
+            self.rings.add(x0, 0.0, BURST_RING.0, BURST_RING.1 * self.rk, BURST_RING.2, &RippleOpts { n: 2.0, gap: 3.0, k: 1.1, hot: 0.12, ..RippleOpts::DEFAULT });
         }
         // the whitewater surges on, boiling up foam at its front, then calms
-        if self.crashed && t < CRASH + 1.1 && r.chance(0.45 * (1.0 - (t - CRASH) / 1.1)) {
-            let x = crest_x(t) + r.range(-6.0, 14.0);
-            let y = -r.range(1.0, 4.0);
-            let vx = r.range(10.0, 40.0);
-            let vy = -r.range(10.0, 40.0);
+        if self.crashed && t < CRASH + SURGE_WINDOW && r.chance(0.45 * (1.0 - (t - CRASH) / SURGE_WINDOW)) {
+            let x = crest_x(t) + rg(&r, SURGE_X);
+            let y = -rg(&r, SURGE_Y);
+            let vx = rg(&r, SURGE_VX);
+            let vy = -rg(&r, SURGE_VY);
             let r0 = r.range(0.9, 1.8);
-            let r1 = r.range(1.8, 3.6);
-            let life = r.range(0.4, 0.8);
+            let r1 = rg(&r, SURGE_R1);
+            let life = rg(&r, SURGE_LIFE);
             self.puff(x, y, vx, vy, r0, r1, life, 0.0);
         }
-        if self.crashed && t < CRASH + 0.8 && r.chance(0.12) {
-            let x = crest_x(t) + r.range(-8.0, 8.0);
-            let y = -r.range(2.0, 6.0);
-            let vx = r.range(10.0, 40.0);
-            let vy = -r.range(3.0, 10.0);
-            let r1 = r.range(7.0, 11.0);
-            let life = r.range(0.8, 1.1);
-            self.mist.add(x, y, vx, vy, 3.0, r1, life, c[6], 0.2, 0.0);
+        if self.crashed && t < CRASH + SMIST_WINDOW && r.chance(0.12) {
+            let x = crest_x(t) + rg(&r, SMIST_X);
+            let y = -rg(&r, SMIST_Y);
+            let vx = rg(&r, SMIST_VX);
+            let vy = -rg(&r, SMIST_VY);
+            let r1 = rg(&r, SMIST_R1);
+            let life = rg(&r, SMIST_LIFE);
+            self.mist.add(x, y, vx, vy, MIST_R0, r1, life, c[6], SMIST_A, 0.0);
         }
         let mut i = self.puffs.len();
         while i > 0 {
@@ -478,10 +676,10 @@ impl Sim for WaveCrash {
                 self.puffs.remove(i);
                 continue;
             }
-            f.vx -= f.vx * 2.5 * dt;
-            f.vy += (160.0 - f.vy * 2.5) * dt;
+            f.vx -= f.vx * PUFF_DRAG * dt;
+            f.vy += (PUFF_FALL - f.vy * PUFF_DRAG) * dt;
             f.x += f.vx * dt;
-            f.y = js::min(f.y + f.vy * dt, -1.0);
+            f.y = js::min(f.y + f.vy * dt, -PUFF_FLOOR);
         }
         let mut i = self.plinks.len();
         while i > 0 {
@@ -494,7 +692,7 @@ impl Sim for WaveCrash {
         let rings = &mut self.rings;
         let plinks = &mut self.plinks;
         self.drops.update_with(dt, |_, d| {
-            rings.add(d.x, d.z, 0.6, 2.0 + d.s * 1.8, 0.3 + d.s * 0.1, &RippleOpts { n: 1.0, k: 0.9, hot: 0.05, ..RippleOpts::DEFAULT });
+            rings.add(d.x, d.z, LAND_RING.0, LAND_RING.1 + d.s * LAND_RING.2, 0.3 + d.s * 0.1, &RippleOpts { n: 1.0, k: 0.9, hot: 0.05, ..RippleOpts::DEFAULT });
             plinks.push(Plink { x: d.x, y: d.z * SY, age: 0.0 });
         });
         self.rings.update(dt);
@@ -556,7 +754,7 @@ impl Sim for WaveCrash {
             if q.age < 0.06 {
                 p.px(q.x, q.y, WHITE);
             }
-            p.glow(q.x, q.y, 4.0, c[5], 0.25 * (1.0 - q.age / 0.12));
+            p.glow(q.x, q.y, PLINK_LIGHT.0, c[5], PLINK_LIGHT.1 * (1.0 - q.age / 0.12));
         }
         self.drops.draw(p, c, Some(Pass::Front));
         // the crash: a white burst where the lip lands
@@ -574,10 +772,10 @@ impl Sim for WaveCrash {
         self.lights.draw(p);
         // light: the crest catches it while it stands, the whitewater after
         if t < CRASH {
-            p.glow(crest_x(t) + 4.0, -crest_h(t, hs) + 2.0, 26.0, c[4], 0.22 * smooth(0.2, CRASH, t) * gl);
-            p.glow_line(crest_x(t) - 26.0, -crest_h(t, hs) * 0.45, crest_x(t), -crest_h(t, hs), 10.0, c[5], 0.14 * smooth(0.2, CRASH, t) * gl);
+            p.glow(crest_x(t) + CREST_LIGHT.0, -crest_h(t, hs) + CREST_LIGHT.1, CREST_LIGHT.2, c[4], CREST_LIGHT.3 * smooth(0.2, CRASH, t) * gl);
+            p.glow_line(crest_x(t) - CREST_LINE.0, -crest_h(t, hs) * CREST_LINE.1, crest_x(t), -crest_h(t, hs), CREST_LINE.2, c[5], CREST_LINE.3 * smooth(0.2, CRASH, t) * gl);
         } else {
-            p.glow(crest_x(t), -10.0, 34.0, c[4], 0.26 * (1.0 - smooth(CRASH, DUR - 0.3, t)) * gl);
+            p.glow(crest_x(t), WASH_LIGHT.0, WASH_LIGHT.1, c[4], WASH_LIGHT.2 * (1.0 - smooth(CRASH, DUR - 0.3, t)) * gl);
         }
     }
 }

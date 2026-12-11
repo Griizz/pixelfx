@@ -1,4 +1,5 @@
-use super::lib_::{ring, RingOpts};
+use super::lib_::{ring, ring_reach, RingOpts};
+use pixelfx::core::bounds::{ellipse_reach, glow_radius, glow_reach, rect};
 use pixelfx::core::fx::Step;
 use pixelfx::core::js;
 use pixelfx::core::*;
@@ -8,7 +9,7 @@ pub static EFFECT: Effect = Effect {
         name: "Ripples",
         desc: "A drop plinks on still dark water and rings spread out across it at a low angle: the swell of each ring catches the light, crests glint, and they fade into the calm.",
         tags: &["water", "ripples", "rings", "surface", "pond", "ambient", "loop"],
-        canvas: fixed!(size: [136.0, 52.0], origin: [68.0, 30.0]),
+        canvas: reach!(extent),
         duration: D,
         loop_: true,
         fps: 30.0,
@@ -59,10 +60,35 @@ fn cfg(o: &Opts) -> Cfg {
 
 // one ring at age a: its radius (fast out, slowing) and strength
 fn radius(a: f64, rmax: f64) -> f64 {
-    2.0 + (rmax - 2.0) * ease::out_cubic(a / LIFE)
+    R0 + (rmax - R0) * ease::out_cubic(a / LIFE)
 }
 fn power(a: f64) -> f64 {
     js::pow(1.0 - a / LIFE, 1.5) * js::min(1.0, a / 0.08)
+}
+
+// the rings' gap (base, per age) and wander (base, per age), the first radius, the drop's rise (speed, gravity), and
+// the lights (radius, strength): the drop's flash, a glint, the cool light and the bright heart of it
+const GAP: [f64; 2] = [3.0, 1.4];
+const WOB: [f64; 2] = [0.4, 1.1];
+const R0: f64 = 2.0;
+const PLINK: (f64, f64) = (90.0, 700.0);
+const FLASH: (f64, f64) = (8.0, 0.5);
+const GLINT_LIGHT: (f64, f64) = (5.0, 0.4);
+const COOL: (f64, f64) = (40.0, 0.14);
+const HEART: (f64, f64) = (14.0, 0.12);
+
+// the patch of water, the outermost ring (`rmax`, its crest wandering by up to the last `WOB`, with its glint), the
+// glints that ride it, the drop's bead at the top of its throw, and the lights
+fn extent(o: &Opts) -> Extent {
+    let (rmax, gl) = (o.num("spread"), o.num("glow"));
+    let mut e = ellipse_reach(0.0, 0.0, PATCH, PATCH * SY);
+    e = e.union(ring_reach(0.0, 0.0, rmax, SY, WOB[0] + LIFE * WOB[1], 1.0));
+    if o.num("glints") > 0.0 {
+        e = e.union(ellipse_reach(0.0, 0.0, rmax, rmax * SY).grow(glow_radius(GLINT_LIGHT.0, GLINT_LIGHT.1)));
+    }
+    let top = PLINK.0 * PLINK.0 * o.num("plink") * o.num("plink") / (2.0 * PLINK.1);
+    e = e.union(rect([-1.0, 1.0], [-top - 1.0, 1.0]).grow(0.5));
+    e.union(glow_reach(0.0, 0.0, FLASH.0, FLASH.1)).union(glow_reach(0.0, 0.0, COOL.0, COOL.1 * gl)).union(glow_reach(0.0, 0.0, HEART.0, HEART.1 * gl))
 }
 
 // the rings alive at t, newest first: [age, index]
@@ -132,7 +158,7 @@ fn rings(p: &mut Painter, c: &[u32], t: f64, half: f64, cf: Cfg) {
             SY,
             0.85 * k,
             c,
-            &RingOpts { n: cf.lines, gap: 3.0 + a * 1.4, half, hot: a < 0.14, glint: if half > 0.0 && a > 0.1 { k } else { 0.0 }, seed: i + 1.0, wob: 0.4 + a * 1.1 },
+            &RingOpts { n: cf.lines, gap: GAP[0] + a * GAP[1], half, hot: a < 0.14, glint: if half > 0.0 && a > 0.1 { k } else { 0.0 }, seed: i + 1.0, wob: WOB[0] + a * WOB[1] },
         );
     }
 }
@@ -154,10 +180,10 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
             p.px(0.0, 0.0, WHITE);
             p.px(-1.0, 0.0, c[6]);
             p.px(1.0, 0.0, c[6]);
-            p.glow(0.0, 0.0, 8.0, c[5], 0.5 * (1.0 - a / 0.08));
+            p.glow(0.0, 0.0, FLASH.0, c[5], FLASH.1 * (1.0 - a / 0.08));
         }
         let b = a - 0.04;
-        let h = 90.0 * o.num("plink") * b - 0.5 * 700.0 * b * b;
+        let h = PLINK.0 * o.num("plink") * b - 0.5 * PLINK.1 * b * b;
         if b > 0.0 && h > 0.0 {
             p.px(0.0, -h, WHITE);
             p.px(0.0, -h + 1.0, c[5]);
@@ -182,9 +208,9 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
                 p.px(x + dx, y + dy, c[6]);
             }
         }
-        p.glow(x, y, 5.0, c[5], 0.4 * k);
+        p.glow(x, y, GLINT_LIGHT.0, c[5], GLINT_LIGHT.1 * k);
     });
     // a cool light on the water, brightest where the rings start
-    p.glow(0.0, 0.0, 40.0, c[4], 0.14 * gl);
-    p.glow(0.0, 0.0, 14.0, c[5], 0.12 * gl);
+    p.glow(0.0, 0.0, COOL.0, c[4], COOL.1 * gl);
+    p.glow(0.0, 0.0, HEART.0, c[5], HEART.1 * gl);
 }
