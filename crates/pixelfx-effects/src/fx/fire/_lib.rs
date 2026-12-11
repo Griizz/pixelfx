@@ -152,28 +152,39 @@ pub fn flame_blade(
     }
 }
 
-/// A solid disc drawn straight in screen space (fast; a disc looks the same mirrored or turned).
-pub fn solid(p: &mut Painter, x: f64, y: f64, r: f64, c: u32) {
-    if r < 0.6 {
-        return p.px(x, y, c);
-    }
-    let cx = p.to_x(x, y);
-    let cy = p.to_y(x, y);
+/// Calls `f(p, sx, sy)` for each screen pixel whose centre is in the disc of radius r round local (x, y), in screen
+/// space. The tests are measured from the placement, so a whole origin cannot flip a pixel at an exact tie; the
+/// screen rows and columns only pick the candidates, with a pixel to spare.
+fn disc_cells(p: &mut Painter, x: f64, y: f64, r: f64, mut f: impl FnMut(&mut Painter, f64, f64)) {
+    let (tx, ty) = (p.to_x(0.0, 0.0), p.to_y(0.0, 0.0));
+    let (ex, ey) = (p.offset_x(x, y), p.offset_y(x, y));
+    let (cx, cy) = (tx + ex, ty + ey);
     let r2 = r * r;
-    let mut sy = (cy - r).floor();
-    while sy <= (cy + r).ceil() {
-        let dy = sy + 0.5 - cy;
+    let mut sy = (cy - r).floor() - 1.0;
+    while sy <= (cy + r).ceil() + 1.0 {
+        let dy = (sy + 0.5 - ty) - ey;
         let s2 = r2 - dy * dy;
         if s2 >= 0.0 {
             let s = s2.sqrt();
-            let mut sx = (cx - s - 0.5).ceil();
-            while sx <= (cx + s - 0.5).floor() {
-                p.put(sx, sy, c, 1.0);
+            let mut sx = (cx - s - 0.5).ceil() - 1.0;
+            while sx <= (cx + s - 0.5).floor() + 1.0 {
+                let u = sx + 0.5 - tx;
+                if ex - s <= u && u <= ex + s {
+                    f(p, sx, sy);
+                }
                 sx += 1.0;
             }
         }
         sy += 1.0;
     }
+}
+
+/// A solid disc drawn straight in screen space (fast; a disc looks the same mirrored or turned).
+pub fn solid(p: &mut Painter, x: f64, y: f64, r: f64, c: u32) {
+    if r < 0.6 {
+        return p.px(x, y, c);
+    }
+    disc_cells(p, x, y, r, |p, sx, sy| p.put(sx, sy, c, 1.0));
 }
 
 /// A translucent disc in screen space: smoke and haze.
@@ -184,23 +195,7 @@ pub fn soft(p: &mut Painter, x: f64, y: f64, r: f64, c: u32, a: f64) {
     if r < 0.5 {
         return p.blend(x, y, c, a);
     }
-    let cx = p.to_x(x, y);
-    let cy = p.to_y(x, y);
-    let r2 = r * r;
-    let mut sy = (cy - r).floor();
-    while sy <= (cy + r).ceil() {
-        let dy = sy + 0.5 - cy;
-        let s2 = r2 - dy * dy;
-        if s2 >= 0.0 {
-            let s = s2.sqrt();
-            let mut sx = (cx - s - 0.5).ceil();
-            while sx <= (cx + s - 0.5).floor() {
-                p.blend_px(sx, sy, c, a);
-                sx += 1.0;
-            }
-        }
-        sy += 1.0;
-    }
+    disc_cells(p, x, y, r, |p, sx, sy| p.blend_px(sx, sy, c, a));
 }
 
 /// A flame puff's glow is `r * PUFF_GLOW.0 + PUFF_GLOW.1` wide, `r` at most its `size`.
@@ -988,4 +983,42 @@ pub fn fan(d: Span, speed: Span, n: usize) -> Vec<(Span, Span)> {
             (bounds::times(s, speed), neg(bounds::times(c, speed)))
         })
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    type Drawing = Box<dyn Fn(&mut Painter)>;
+
+    /// The colour cells of a disc drawn at origin `o`, relative to the origin.
+    fn cells(o: f64, draw: impl Fn(&mut Painter)) -> Vec<(i64, i64, u32)> {
+        let mut f = create_frame(400, 400, 0, 0);
+        {
+            let mut p = Painter::new(&mut f);
+            p.place(o, o, false, 0.0);
+            draw(&mut p);
+        }
+        (0..400 * 400).filter(|&i| f.color[i] != 0).map(|i| ((i % 400) as i64 - o as i64, (i / 400) as i64 - o as i64, f.color[i])).collect()
+    }
+
+    #[test]
+    fn solid_and_soft_do_not_depend_on_where_the_origin_sits() {
+        // A row's edge a few ulps either side of a pixel centre (the row through the disc's centre is half a pixel
+        // off it, so its half width is sqrt(r * r - 0.25)): the same pixels at every origin.
+        for r in [2.6, 3.7, 5.2] {
+            let s = (r * r - 0.25f64).sqrt();
+            for n in -8..=8 {
+                let x = 5.0 + 0.5 - s + n as f64 * 8.9e-16;
+                let discs: [(&str, Drawing); 2] = [("solid", Box::new(move |p| solid(p, x, 0.0, r, 0xffff_0000))), ("soft", Box::new(move |p| soft(p, x, 0.0, r, 0xffff_0000, 0.9)))];
+                for (name, draw) in &discs {
+                    let want = cells(13.0, draw);
+                    assert!(!want.is_empty());
+                    for o in [48.0, 70.0, 132.0, 300.0] {
+                        assert!(cells(o, draw) == want, "{name} r {r} x {x:.17}: origin {o} differs from origin 13");
+                    }
+                }
+            }
+        }
+    }
 }

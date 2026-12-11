@@ -595,9 +595,29 @@ mod tests {
     static TIED_SNUG: Effect = Effect { meta: TIED, draw: Some(tied), ..Effect::EMPTY };
     static TIED_LOOSE: Effect = Effect { meta: Meta { canvas: crate::reach!(tied_reach, fit: [2.0, 2.0]), ..TIED }, draw: Some(tied), ..Effect::EMPTY };
 
-    #[test]
-    fn a_larger_fit_leaves_every_layer_inside_the_smaller_box_as_it_was() {
-        let (mut snug, mut loose) = (Bake::new(&TIED_SNUG, &RenderOpts::default()), Bake::new(&TIED_LOOSE, &RenderOpts::default()));
+    /// Glows and rings on exact ties near the origin (small local x or y, so that adding an origin of 35 or 64 px
+    /// rounds): a glow's pixels two out and a ring's five out from the centre, a few ulps either side.
+    fn tied_near(p: &mut Painter<'_>, _t: f64, _o: &Opts) {
+        let e = |i: i32| i as f64 * 1.1e-15;
+        for (i, k) in [-3, -2, -1, 1, 2, 3].into_iter().enumerate() {
+            let at = 0.5 + 9.0 * k as f64;
+            p.glow(0.5 + e(i as i32 - 3), at, 4.0, 0xff80_8080, 1.0);
+            p.glow(at, 0.5 + e(3 - i as i32), 4.0, 0xff80_8080, 1.0);
+            p.glow(0.5 + e(i as i32 + 1), -at, 4.0, 0xffff_8040, 1.0);
+        }
+        for (i, at) in [-24.5, -9.5, 20.5].into_iter().enumerate() {
+            p.glow_ring(0.5 + e(5 * i as i32 - 6), at, 3.0, 4.0, 0xff80_8080, 1.0);
+            p.glow_ring(at, 0.5 + e(6 - 5 * i as i32), 3.0, 4.0, 0xff80_8080, 1.0);
+        }
+    }
+    const TIED_NEAR: Meta = Meta { name: "tied-near", ..TIED };
+    static TIED_NEAR_SNUG: Effect = Effect { meta: TIED_NEAR, draw: Some(tied_near), ..Effect::EMPTY };
+    static TIED_NEAR_LOOSE: Effect = Effect { meta: Meta { canvas: crate::reach!(tied_reach, fit: [2.0, 2.0]), ..TIED_NEAR }, draw: Some(tied_near), ..Effect::EMPTY };
+
+    /// The layers that carry something, after both fits drew a frame: inside the smaller box, every layer is the same
+    /// in both.
+    fn assert_same_inside_the_smaller_box(snug: &'static Effect, loose: &'static Effect) -> usize {
+        let (mut snug, mut loose) = (Bake::new(snug, &RenderOpts::default()), Bake::new(loose, &RenderOpts::default()));
         let ((sw, sh), (lw, _)) = (snug.size(), loose.size());
         let (so, lo) = (snug.origin(), loose.origin());
         assert!(lw > sw && lo[0] != so[0] && lo[1] != so[1]);
@@ -611,7 +631,14 @@ mod tests {
             }
             lit += s.iter().any(|&p| p != 0) as usize;
         }
-        assert_eq!(lit, 4);
+        lit
+    }
+
+    #[test]
+    fn a_larger_fit_leaves_every_layer_inside_the_smaller_box_as_it_was() {
+        assert_eq!(assert_same_inside_the_smaller_box(&TIED_SNUG, &TIED_LOOSE), 4);
+        // glow and glow_ring ties, which the line glows above do not reach
+        assert_eq!(assert_same_inside_the_smaller_box(&TIED_NEAR_SNUG, &TIED_NEAR_LOOSE), 1);
     }
 
     /// A big canvas with small drawings that move: Base two pixels (a 3 x 4 box) that walks right, Front one pixel from

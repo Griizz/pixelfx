@@ -399,6 +399,17 @@ impl<'a> Painter<'a> {
     pub fn to_y(&self, x: f64, y: f64) -> f64 {
         self.ty + x * self.fx * self.sn + y * self.cs
     }
+    /// Where local (x, y) sits from the placement's origin, in screen pixels: `to_x` without the origin, so it
+    /// does not depend on where the frame's origin is.
+    #[inline]
+    pub fn offset_x(&self, x: f64, y: f64) -> f64 {
+        x * self.fx * self.cs - y * self.sn
+    }
+    /// `offset_x` for y.
+    #[inline]
+    pub fn offset_y(&self, x: f64, y: f64) -> f64 {
+        x * self.fx * self.sn + y * self.cs
+    }
     #[inline]
     pub fn from_x(&self, sx: f64, sy: f64) -> f64 {
         self.xform().x(sx, sy)
@@ -541,8 +552,8 @@ impl<'a> Painter<'a> {
         for k in 0..4 {
             let x = if k & 1 != 0 { x1 } else { x0 };
             let y = if k & 2 != 0 { y1 } else { y0 };
-            let sx = self.to_x(x, y);
-            let sy = self.to_y(x, y);
+            let sx = self.offset_x(x, y);
+            let sy = self.offset_y(x, y);
             if sx < ax {
                 ax = sx;
             }
@@ -556,10 +567,13 @@ impl<'a> Painter<'a> {
                 by = sy;
             }
         }
-        let sx0 = js::max(ax.floor(), self.ox);
-        let sx1 = js::min(bx.ceil(), self.ox + self.w - 1.0);
-        let sy0 = js::max(ay.floor(), self.oy);
-        let sy1 = js::min(by.ceil(), self.oy + self.h - 1.0);
+        // Measured from the placement's whole pixel, so a whole origin cannot move an edge across a pixel.
+        let (wx, wy) = (self.tx.floor(), self.ty.floor());
+        let (fx, fy) = (self.tx - wx, self.ty - wy);
+        let sx0 = js::max(wx + (ax + fx).floor(), self.ox);
+        let sx1 = js::min(wx + (bx + fx).ceil(), self.ox + self.w - 1.0);
+        let sy0 = js::max(wy + (ay + fy).floor(), self.oy);
+        let sy1 = js::min(wy + (by + fy).ceil(), self.oy + self.h - 1.0);
         (sx0, sx1, sy0, sy1)
     }
     /// `grid` in whole numbers; None when it is empty.
@@ -2537,6 +2551,40 @@ mod tests {
                 let (lx, ly) = (sy as f64 + 0.5 - 6.0, 6.0 - (sx as f64 + 0.5));
                 if (1.0..=4.0).contains(&lx) && (0.0..=2.0).contains(&ly) {
                     assert!(visited.iter().any(|v| (v.2, v.3) == (sx, sy)), "pixel {sx},{sy} (local {lx},{ly}) not visited");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn each_and_shade_visit_the_same_cells_wherever_the_origin_sits() {
+        // A box edge a few ulps either side of a pixel centre's edge (x1 = 100 * 1.1 is 110.00000000000001) must give
+        // the same cells, relative to the origin, at every origin.
+        let ulp = |v: f64, n: i64| f64::from_bits((v.to_bits() as i64 + n * if v < 0.0 { -1 } else { 1 }) as u64);
+        for (slot, base) in [(0, -40.0), (0, -40.5), (2, 40.0), (2, 110.0), (1, -40.0), (1, -40.5), (3, 40.0), (3, 110.0)] {
+            for n in -8..=8 {
+                let v = ulp(base, n);
+                let mut b = [-3.0, -3.0, 40.0, 40.0];
+                b[slot] = v;
+                let cells = |origin: (f64, f64), shade: bool| {
+                    let mut f = create_frame(460, 340, 0, 0);
+                    {
+                        let mut p = Painter::new(&mut f);
+                        p.place(origin.0, origin.1, false, 0.0);
+                        if shade {
+                            p.shade(b[0], b[1], b[2], b[3], |_, _, _| RED);
+                        } else {
+                            p.each(b[0], b[1], b[2], b[3], |p, _, _, sx, sy| p.put(sx, sy, RED, 1.0));
+                        }
+                    }
+                    (0..460 * 340).filter(|&i| f.color[i] != 0).map(|i| ((i % 460) as i64 - origin.0 as i64, (i / 460) as i64 - origin.1 as i64)).collect::<Vec<_>>()
+                };
+                for shade in [false, true] {
+                    let want = cells((48.0, 61.0), shade);
+                    assert!(!want.is_empty());
+                    for origin in [(70.0, 97.0), (132.0, 140.0), (300.0, 200.0), (200.0, 45.0)] {
+                        assert!(cells(origin, shade) == want, "box {b:?} (shade {shade}) differs at origin {origin:?} from (48, 61)");
+                    }
                 }
             }
         }
