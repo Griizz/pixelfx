@@ -813,6 +813,7 @@ impl Demo {
 
     /// Releases everything first, so errors on shutdown are counted, then prints the counts and quits.
     fn finish(&mut self) {
+        let stats = self.fx.as_ref().map(|fx| fx.stats().baker);
         let total_short = self.fx.as_ref().map_or(0, |fx| fx.stats().skipped_short_frames);
         let skipped_short = total_short - self.skipped_short_at_burst;
         self.release();
@@ -824,6 +825,18 @@ impl Demo {
         godot_print!(
             "pixelfx-demo: errors={errors} warnings={warnings} skipped_short={skipped_short} skipped_short_total={total_short}"
         );
+        if let Some(b) = stats {
+            // The idle-machine gate for the drawn-rect upload cost: ms a (frame, layer) upload took on the render
+            // thread (RD) or the main thread (RS), and the most a single game frame admitted.
+            let per = if b.uploads == 0 { 0.0 } else { b.batch_ms_total / b.uploads as f64 };
+            godot_print!(
+                "pixelfx-demo: uploads={} batch_ms_total={:.3} ms_per_upload={per:.5} most_uploads_in_a_tick={} worst_batch_ms={:.3}",
+                b.uploads,
+                b.batch_ms_total,
+                b.most_uploads_in_a_tick,
+                b.worst_batch_ms
+            );
+        }
         let two_workers = self.args.as_ref().is_some_and(|a| a.workers == Some(2));
         let failed = errors > 0 || (two_workers && skipped_short > 0);
         self.base().get_tree().quit_ex().exit_code(i32::from(failed)).done();
@@ -859,6 +872,11 @@ fn columns(frame: u64, phase: &str, t: &Times, s: &FxStats) -> Vec<(&'static str
         ("render_gpu_ms", opt(t.render_gpu_ms)),
         ("draw_calls", t.draw_calls.map_or(String::new(), |v| v.to_string())),
         ("last_batch_ms", opt(s.last_batch_ms)),
+        ("last_uploads", s.last_uploads.to_string()),
+        ("uploads", b.uploads.to_string()),
+        ("batch_ms_total", format!("{:.4}", b.batch_ms_total)),
+        ("ms_per_upload", if b.uploads == 0 { String::new() } else { format!("{:.5}", b.batch_ms_total / b.uploads as f64) }),
+        ("most_uploads_in_a_tick", b.most_uploads_in_a_tick.to_string()),
         ("upload_cap_bytes", b.upload_cap_bytes.to_string()),
         ("attachments", s.attachments.to_string()),
         ("plays", s.plays.to_string()),

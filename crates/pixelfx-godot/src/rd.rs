@@ -25,6 +25,7 @@ use std::time::Instant;
 use godot::builtin::{Array, Callable, PackedByteArray, Rid, RustCallable, Variant, Vector3};
 use godot::classes::rendering_device::{DataFormat, Limit, TextureType, TextureUsageBits};
 use godot::classes::{RdTextureFormat, RdTextureView, RenderingDevice, RenderingServer};
+use godot::global::Error;
 use godot::obj::{Gd, NewGd, Singleton};
 use pixelfx::core::Layer;
 use pixelfx::core::math::Rect;
@@ -40,6 +41,12 @@ pub type Slot = Arc<AtomicU64>;
 
 /// What a [`Slot`] holds when the render thread could not make its texture. No RID has this value.
 pub const REFUSED: u64 = u64::MAX;
+
+/// What a [`Slot`] holds until the render thread ran its op.
+const PENDING: u64 = 0;
+
+/// What the `done` slot of a [`Op::Copy`] holds once the copy was made.
+const COPIED: u64 = 1;
 
 /// The RID in `slot`; invalid until it is made or when it was refused.
 fn rid(slot: &Slot) -> Rid {
@@ -84,8 +91,9 @@ pub enum Op {
     /// A [`Usage::Stage`] texture of `w`×`h` made with `bytes` as its pixels (RGBA8, `w * h * 4` bytes); its RID goes
     /// into `slot`.
     Stage { slot: Slot, w: u32, h: u32, bytes: Arc<[u8]> },
-    /// `rect` of `src` to `to` (top-left) in `dst`.
-    Copy { src: Slot, dst: Slot, rect: Rect, to: [i32; 2] },
+    /// `rect` of `src` to `to` (top-left) in `dst`; `done` gets [`COPIED`], or [`REFUSED`] if either texture was
+    /// refused or the device failed the copy.
+    Copy { src: Slot, dst: Slot, rect: Rect, to: [i32; 2], done: Slot },
     /// The RenderingServer texture in `drawable` (if any), then the device texture in `slot`.
     Free { slot: Slot, drawable: Option<Slot> },
 }
@@ -100,9 +108,10 @@ impl Op {
         }
     }
 
-    /// Runs the call; an `Update` copies its pixels through `upload`, one buffer the whole batch reuses, and hands
+    /// Runs the call; a `Stage` copies its pixels through `upload`, one buffer the whole batch reuses, and hands
     /// them back for the caller to free off this thread. A texture the device refused stores [`REFUSED`] in its slots
-    /// (the main thread reports its set failed), and ops on it are skipped.
+    /// (the main thread reports its set failed), and ops on it are skipped; a copy stores [`COPIED`] or, when a texture
+    /// is refused or the device fails it, [`REFUSED`] in its `done`.
     fn run(self, device: &mut Gd<RenderingDevice>, view: &Gd<RdTextureView>, upload: &mut PackedByteArray) -> Option<Arc<[u8]>> {
         match self {
             Op::Create { slot, drawable, w, h, usage } => {
@@ -134,14 +143,24 @@ impl Op {
                 slot.store(if created.is_valid() { created.to_u64() } else { REFUSED }, Ordering::Release);
                 return Some(bytes);
             }
-            Op::Copy { src, dst, rect, to } => {
+            Op::Copy { src, dst, rect, to, done } => {
                 let (src, dst) = (rid(&src), rid(&dst));
-                if src.is_valid() && dst.is_valid() {
-                    let from = Vector3::new(rect.x as f32, rect.y as f32, 0.0);
-                    let to = Vector3::new(to[0] as f32, to[1] as f32, 0.0);
-                    let size = Vector3::new(rect.w as f32, rect.h as f32, 1.0);
-                    device.texture_copy(src, dst, from, to, size, 0, 0, 0, 0);
-                }
+                let copied = src.is_valid()
+                    && dst.is_valid()
+                    && device
+                        .texture_copy(
+                            src,
+                            dst,
+                            Vector3::new(rect.x as f32, rect.y as f32, 0.0),
+                            Vector3::new(to[0] as f32, to[1] as f32, 0.0),
+                            Vector3::new(rect.w as f32, rect.h as f32, 1.0),
+                            0,
+                            0,
+                            0,
+                            0,
+                        )
+                        == Error::OK;
+                done.store(if copied { COPIED } else { REFUSED }, Ordering::Release);
             }
             Op::Free { slot, drawable } => {
                 if let Some(drawable) = drawable
@@ -291,8 +310,9 @@ struct Canvas {
 struct Set {
     size: [u32; 2],
     canvas: Option<Canvas>,
-    /// The stage textures of the frames sent, until the render thread made them (or refused one).
-    stages: Vec<Slot>,
+    /// The outcome of each copy queued and not yet seen to have run: [`PENDING`] until the render thread ran it, then
+    /// [`COPIED`] or [`REFUSED`] (dropped by `bind` once it has run).
+    copies: Vec<Slot>,
     /// Per frame that reached the canvas: its drawn rect per layer (indexed by `Layer as usize`).
     sent: Vec<Option<[Option<Rect>; 4]>>,
     sheet: Option<Arc<SheetLayout>>,
@@ -361,7 +381,7 @@ impl RdUploader {
 
     /// Binds what the render thread created; once every page of a completed set is bound, its canvas is rebound away
     /// and freed by the next flush. Returns whether `set` still waits for a binding; `None` once the device refused
-    /// one of its textures (the canvas, its scratch or a page).
+    /// a texture of it (a canvas, a stage or a page) or failed a copy.
     fn bind(set: &mut Set, retired: &mut Retired<Texture>) -> Option<bool> {
         let mut waiting = false;
         if let Some(canvas) = &mut set.canvas {
@@ -369,20 +389,21 @@ impl RdUploader {
                 waiting |= !texture.bind()?;
             }
         }
-        // A stage the device refused left a hole in its cell; one not made yet keeps the set waiting.
-        let mut refused = false;
-        set.stages.retain(|stage| match stage.load(Ordering::Acquire) {
+        // A copy that did not happen left a hole in a cell or a page; one not run yet keeps the set waiting. A copy
+        // that ran is forgotten, so a set holds only the copies of batches not yet seen.
+        let mut failed = false;
+        set.copies.retain(|copy| match copy.load(Ordering::Acquire) {
             REFUSED => {
-                refused = true;
+                failed = true;
                 false
             }
-            0 => true,
+            PENDING => true,
             _ => false,
         });
-        if refused {
+        if failed {
             return None;
         }
-        waiting |= !set.stages.is_empty();
+        waiting |= !set.copies.is_empty();
         for page in set.pages.iter_mut().flatten() {
             // Binds every texture that is ready, not just up to the first that is not.
             waiting |= !page.bind()?;
@@ -415,7 +436,7 @@ impl Uploader for RdUploader {
     /// else of a cell is ever read.
     fn create(&mut self, set: SetId, plan: &Plan) -> Result<(), UploadError> {
         let canvas = canvas_grid(plan.frames, plan.size, self.max_texture_size)?.map(|grid| Canvas { grid, textures: Default::default() });
-        let s = Set { size: plan.size, canvas, stages: Vec::new(), sent: vec![None; plan.frames], sheet: None, pages: Vec::new(), refused: false };
+        let s = Set { size: plan.size, canvas, copies: Vec::new(), sent: vec![None; plan.frames], sheet: None, pages: Vec::new(), refused: false };
         if let Some(old) = self.sets.insert(set, s) {
             self.release(old);
         }
@@ -425,32 +446,38 @@ impl Uploader for RdUploader {
 
     /// Per layer the frame draws on: a stage texture of the layer's drawn rect size made with its pixels, a copy of it
     /// to the rect's place in the frame's canvas cell, and its free; the first frame to draw on a layer queues that
-    /// layer's canvas texture before its copy. So no upload is larger than its rect. `layers` goes to `free_later`
-    /// whole, the `Vec` too: a worker allocated it, and a chunk of a worker's malloc arena freed here would come back
-    /// from this thread's cache for its own small allocations, which then wait on that arena's lock while the worker
-    /// trims the arena.
+    /// layer's canvas texture before its copy. So no upload is larger than its rect. The set is bound again whenever
+    /// the frame queued a copy: a stage the device refuses, or a copy it fails, leaves a hole in the cell that `bind`
+    /// must see before `region` serves it. `layers` goes to `free_later` whole, the `Vec` too: a worker allocated it,
+    /// and a chunk of a worker's malloc arena freed here would come back from this thread's cache for its own small
+    /// allocations, which then wait on that arena's lock while the worker trims the arena.
     fn frame(&mut self, set: SetId, index: usize, layers: Vec<LayerPixels>) {
         let Some(s) = self.sets.get_mut(&set).filter(|s| !s.refused) else { return free_later(layers) };
         let Some(canvas) = s.canvas.as_mut() else { return free_later(layers) };
         let cell = cell_rect(index, canvas.grid.cols, s.size);
         let canvas_size = canvas.grid.size(s.size);
         let mut boxes = [None; 4];
-        let mut created = false;
         for pixels in &layers {
             let r = pixels.rect;
             boxes[pixels.layer as usize] = Some(r);
             let ops = &mut self.ops;
-            created |= canvas.textures[pixels.layer as usize].is_none();
             let texture = canvas.textures[pixels.layer as usize].get_or_insert_with(|| Texture::new(ops, canvas_size, Usage::Canvas));
-            let stage = Slot::default();
+            let (stage, done) = (Slot::default(), Slot::default());
             self.ops.push(Op::Stage { slot: stage.clone(), w: r.w as u32, h: r.h as u32, bytes: Arc::clone(&pixels.bytes) });
-            self.ops.push(Op::Copy { src: stage.clone(), dst: texture.slot.clone(), rect: Rect { x: 0, y: 0, ..r }, to: [cell.x + r.x, cell.y + r.y] });
-            self.ops.push(Op::Free { slot: stage.clone(), drawable: None });
-            s.stages.push(stage);
+            self.ops.push(Op::Copy {
+                src: stage.clone(),
+                dst: texture.slot.clone(),
+                rect: Rect { x: 0, y: 0, ..r },
+                to: [cell.x + r.x, cell.y + r.y],
+                done: done.clone(),
+            });
+            self.ops.push(Op::Free { slot: stage, drawable: None });
+            s.copies.push(done);
         }
+        let copied = !layers.is_empty();
         free_later(layers);
         s.sent[index] = Some(boxes);
-        if created {
+        if copied {
             self.mark_binding(set);
         }
     }
@@ -468,7 +495,8 @@ impl Uploader for RdUploader {
         s.sheet = Some(sheet);
     }
 
-    /// The page texture, then a GPU copy of each of its cells' drawn boxes from the canvas.
+    /// The page texture, then a GPU copy of each of its cells' drawn boxes from the canvas; a copy that fails fails
+    /// the set (`bind`).
     fn page(&mut self, set: SetId, index: usize) -> Result<(), UploadError> {
         let Some(s) = self.sets.get_mut(&set).filter(|s| !s.refused) else { return Ok(()) };
         let (Some(sheet), Some(canvas)) = (&s.sheet, &s.canvas) else { return Ok(()) };
@@ -477,7 +505,9 @@ impl Uploader for RdUploader {
         let texture = Texture::new(&mut self.ops, page.size, Usage::Page);
         for (frame, c) in sheet.cells_on(index) {
             let rect = cropped(cell_rect(frame, canvas.grid.cols, s.size), c.rect);
-            self.ops.push(Op::Copy { src: source.slot.clone(), dst: texture.slot.clone(), rect, to: [c.at[0] as i32, c.at[1] as i32] });
+            let done = Slot::default();
+            self.ops.push(Op::Copy { src: source.slot.clone(), dst: texture.slot.clone(), rect, to: [c.at[0] as i32, c.at[1] as i32], done: done.clone() });
+            s.copies.push(done);
         }
         s.pages[index] = Some(texture);
         self.mark_binding(set);
@@ -567,12 +597,12 @@ mod tests {
     use super::*;
 
     #[test]
-    fn only_updates_count_as_uploaded_bytes() {
+    fn only_a_stage_counts_as_uploaded_bytes() {
         let slot = Slot::default;
         assert_eq!(Op::Stage { slot: slot(), w: 4, h: 4, bytes: vec![0; 64].into() }.uploaded(), 64);
         assert_eq!(Op::Create { slot: slot(), drawable: None, w: 10, h: 20, usage: Usage::Canvas }.uploaded(), 0);
         let rect = Rect { x: 5, y: 5, w: 3, h: 2 };
-        assert_eq!(Op::Copy { src: slot(), dst: slot(), rect, to: [0, 0] }.uploaded(), 0);
+        assert_eq!(Op::Copy { src: slot(), dst: slot(), rect, to: [0, 0], done: slot() }.uploaded(), 0);
     }
 
     #[test]
@@ -622,6 +652,8 @@ mod tests {
         log: Vec<Ev>,
         refuse_canvas: bool,
         refuse_stage: bool,
+        /// The device takes the copies and fails them.
+        fail_copy: bool,
     }
 
     impl Device {
@@ -658,11 +690,14 @@ mod tests {
                         slot.store(self.next, Ordering::Release);
                     }
                     // The real device skips ops on a texture it refused.
-                    Op::Copy { src: slot, .. } | Op::Copy { dst: slot, .. } | Op::Free { slot, .. }
-                        if slot.load(Ordering::Acquire) == REFUSED => {}
-                    Op::Copy { src, dst, rect, to } => {
+                    Op::Free { slot, .. } if slot.load(Ordering::Acquire) == REFUSED => {}
+                    Op::Copy { src, dst, done, .. } if [&src, &dst].iter().any(|s| s.load(Ordering::Acquire) == REFUSED) => {
+                        done.store(REFUSED, Ordering::Release);
+                    }
+                    Op::Copy { src, dst, rect, to, done } => {
                         let (from, to_usage) = (self.usage(&src), self.usage(&dst));
                         self.log.push(Ev::Copy { from, to: to_usage, rect, at: to });
+                        done.store(if self.fail_copy { REFUSED } else { COPIED }, Ordering::Release);
                     }
                     Op::Free { slot, .. } => {
                         let usage = self.made.remove(&slot.load(Ordering::Acquire)).expect("a texture freed once");
@@ -947,5 +982,145 @@ mod tests {
         r.flush_safe();
         assert_eq!(r.u.take_failed().len(), 1);
         assert_eq!(r.u.region(SET, 0, Layer::Base), None);
+    }
+
+    /// A stage the device refuses after its layer's canvas exists leaves a hole in a cell `region` would return.
+    #[test]
+    fn a_stage_refused_after_its_layers_first_frame_fails_the_set_in_the_same_flush_safe() {
+        let mut r = Rig::new();
+        r.u.create(SET, &plan()).unwrap();
+        r.u.frame(SET, 0, vec![on(Layer::Base, BOX)]);
+        r.flush_safe();
+        assert!(r.u.take_failed().is_empty());
+        assert!(r.u.region(SET, 0, Layer::Base).is_some());
+
+        r.dev.refuse_stage = true;
+        r.u.frame(SET, 1, vec![on(Layer::Base, BOX)]);
+        r.flush_safe();
+        r.dev.refuse_stage = false;
+        let failed = r.u.take_failed();
+        assert_eq!(failed.len(), 1, "reported before any page: region(1) = {:?}", r.u.region(SET, 1, Layer::Base));
+        assert_eq!(r.u.region(SET, 1, Layer::Base), None, "the hole is not drawn");
+    }
+
+    #[test]
+    fn a_stage_refused_after_its_layers_first_frame_fails_the_set_by_the_next_flush_separate() {
+        let mut r = Rig::new();
+        r.u.create(SET, &plan()).unwrap();
+        r.u.frame(SET, 0, vec![on(Layer::Base, BOX)]);
+        for _ in 0..3 {
+            r.flush_separate();
+        }
+        assert!(r.u.take_failed().is_empty());
+        assert!(r.u.region(SET, 0, Layer::Base).is_some());
+
+        r.dev.refuse_stage = true;
+        r.u.frame(SET, 1, vec![on(Layer::Base, BOX)]);
+        r.flush_separate();
+        r.dev.refuse_stage = false;
+        r.flush_separate();
+        assert_eq!(r.u.take_failed().len(), 1);
+        assert_eq!(r.u.region(SET, 1, Layer::Base), None);
+    }
+
+    /// A refused stage of a middle frame is caught while streaming, not when the pages are made.
+    #[test]
+    fn a_refused_stage_is_noticed_before_the_pages() {
+        let mut r = Rig::new();
+        r.u.create(SET, &plan()).unwrap();
+        for i in 0..4 {
+            r.dev.refuse_stage = i == 1;
+            r.u.frame(SET, i, vec![on(Layer::Base, BOX)]);
+            r.flush_safe();
+            assert_eq!(r.u.take_failed().len(), usize::from(i == 1), "after frame {i}");
+            if i >= 1 {
+                assert_eq!(r.u.region(SET, i, Layer::Base), None, "a failed set draws nothing (frame {i})");
+            }
+        }
+    }
+
+    /// Slots of finished stages must not pile up in a set that left `binding`.
+    #[test]
+    fn a_stages_slot_is_released_once_its_batch_ran() {
+        let mut r = Rig::new();
+        r.u.create(SET, &Plan { frames: 64, ..plan() }).unwrap();
+        for i in 0..64 {
+            r.u.frame(SET, i, vec![on(Layer::Base, BOX)]);
+            r.flush_safe();
+        }
+        for _ in 0..4 {
+            r.flush_safe();
+        }
+        assert_eq!(r.u.sets[&SET].copies.len(), 0, "copy outcomes kept after 64 frames and idle flushes");
+    }
+
+    /// `BOX` and `WIDE` start at x = y or at the origin and `WIDE` has w != h; a swapped axis in a copy, its source rect
+    /// or the region's offset shows only on a rect like this.
+    #[test]
+    fn a_rect_away_from_the_origin_lands_at_cell_plus_offset_and_is_served_from_there() {
+        let mut r = Rig::new();
+        r.u.create(SET, &plan()).unwrap();
+        let odd = Rect { x: 5, y: 2, w: 3, h: 1 };
+        r.u.frame(SET, 2, vec![on(Layer::Base, odd)]);
+        let log = r.flush_safe();
+        assert_eq!(log, seq(vec![vec![Ev::Create(Usage::Canvas, [32, 8])], staged(odd, [16, 0])]));
+        let g = r.u.region(SET, 2, Layer::Base).unwrap();
+        assert_eq!((g.rect, g.at), (Rect { x: 21, y: 2, w: 3, h: 1 }, [5, 2]), "the rect inside the canvas, its offset in the frame");
+    }
+
+    /// A copy the device fails (a stage that cannot be copied from, a canvas that cannot be copied to) writes nothing,
+    /// whatever the textures were made with.
+    #[test]
+    fn a_copy_the_device_fails_fails_the_set_while_streaming() {
+        let mut r = Rig::new();
+        r.u.create(SET, &plan()).unwrap();
+        r.u.frame(SET, 0, vec![on(Layer::Base, BOX)]);
+        r.flush_safe();
+        assert!(r.u.take_failed().is_empty());
+        r.dev.fail_copy = true;
+        r.u.frame(SET, 1, vec![on(Layer::Base, BOX)]);
+        r.flush_safe();
+        assert_eq!(r.u.take_failed().len(), 1);
+        assert_eq!(r.u.region(SET, 1, Layer::Base), None);
+    }
+
+    #[test]
+    fn a_page_copy_the_device_fails_fails_the_set_before_its_page_is_served() {
+        let mut r = Rig::new();
+        r.u.create(SET, &plan()).unwrap();
+        let mut boxes = Vec::new();
+        for i in 0..4 {
+            r.u.frame(SET, i, vec![on(Layer::Base, BOX)]);
+            let mut b = [None; 4];
+            b[Layer::Base as usize] = Some(BOX);
+            boxes.push(b);
+        }
+        r.flush_safe();
+        r.u.complete(SET, Arc::new(SheetLayout::pack(&boxes, 4096, MAX_PAGE_BYTES).unwrap()), None);
+        r.dev.fail_copy = true;
+        r.u.page(SET, 0).unwrap();
+        r.flush_safe();
+        assert_eq!(r.u.take_failed().len(), 1);
+        assert_eq!(r.u.region(SET, 2, Layer::Base), None, "no page of garbage, no canvas either");
+    }
+
+    #[test]
+    fn a_page_copy_that_succeeds_leaves_nothing_pending_once_its_page_is_bound() {
+        let mut r = Rig::new();
+        r.u.create(SET, &plan()).unwrap();
+        let mut boxes = Vec::new();
+        for i in 0..4 {
+            r.u.frame(SET, i, vec![on(Layer::Base, BOX)]);
+            let mut b = [None; 4];
+            b[Layer::Base as usize] = Some(BOX);
+            boxes.push(b);
+        }
+        r.flush_safe();
+        r.u.complete(SET, Arc::new(SheetLayout::pack(&boxes, 4096, MAX_PAGE_BYTES).unwrap()), None);
+        r.u.page(SET, 0).unwrap();
+        r.flush_safe();
+        assert!(r.u.take_failed().is_empty());
+        assert_eq!(r.u.sets[&SET].copies.len(), 0);
+        assert!(r.u.region(SET, 2, Layer::Base).is_some());
     }
 }

@@ -79,6 +79,9 @@ pub struct FxStats {
     /// The upload batch of the last tick, in ms (render-thread time on RD, main-thread time on RS); `None` when the
     /// tick uploaded nothing or the RD batch had not reported back yet.
     pub last_batch_ms: Option<f64>,
+    /// The (frame, layer) uploads admitted by the last tick (`TickReport::admitted_uploads`): with `last_batch_ms`, what
+    /// the batch cost per upload.
+    pub last_uploads: usize,
     /// Sheet frames that were due at some tick while their play ran but never resident while due. Plays on failed
     /// looks do not count.
     pub skipped_frames: u64,
@@ -93,6 +96,7 @@ pub struct FxServer {
     shapes: Shapes,
     last_tick_ms: f64,
     last_batch_ms: Option<f64>,
+    last_uploads: usize,
     _main_thread: PhantomData<*const ()>,
 }
 
@@ -121,6 +125,7 @@ impl FxServer {
             shapes: Shapes::default(),
             last_tick_ms: 0.0,
             last_batch_ms: None,
+            last_uploads: 0,
             _main_thread: PhantomData,
         }
     }
@@ -201,11 +206,12 @@ impl FxServer {
             godot_warn!("{warning}");
         }
         self.last_batch_ms = report.flush.batch_ms;
+        self.last_uploads = report.admitted_uploads;
         self.last_tick_ms = started.elapsed().as_secs_f64() * 1e3;
     }
 
     pub fn stats(&self) -> FxStats {
-        FxStats { last_tick_ms: self.last_tick_ms, last_batch_ms: self.last_batch_ms, ..self.core.stats() }
+        FxStats { last_tick_ms: self.last_tick_ms, last_batch_ms: self.last_batch_ms, last_uploads: self.last_uploads, ..self.core.stats() }
     }
 }
 

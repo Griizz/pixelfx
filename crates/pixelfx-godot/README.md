@@ -102,8 +102,9 @@ let fx = FxServer::new(FxConfig { vram_budget_bytes: 512 * 1024 * 1024, ..FxConf
 - `attachments`, `plays`: live counts.
 - `last_tick_ms`: main-thread time of the last `tick`.
 - `last_batch_ms`: the last upload batch (render thread on RD, main thread on Compatibility); `None` when nothing was uploaded or reported yet.
+- `last_uploads`: the (frame, layer) uploads the last `tick` admitted; the upload cap counts bytes, so with `baker.batch_ms_total / baker.uploads` (ms per upload) it shows what the cap does not bound.
 - `skipped_frames`, `skipped_short_frames`: sheet frames that were due but never baked in time (all plays, and plays of at most 20 frames).
-- `baker` (`pixelfx_baker::Stats`): `resident_bytes`, `pinned_bytes`, `in_flight_bytes`, `budget_bytes`, `cpu_atlas_bytes`, `open_bakes`, `queue_depth`, `hits`, `misses`, `evictions`, `rebakes_after_eviction`, `failed`, `upload_cap_bytes`, `worst_batch_ms`, `wasted_bakes`, `look_changes`, `route`.
+- `baker` (`pixelfx_baker::Stats`): `resident_bytes`, `pinned_bytes`, `in_flight_bytes`, `budget_bytes`, `cpu_atlas_bytes`, `batch_ms_total`, `uploads`, `most_uploads_in_a_tick`, `open_bakes`, `queue_depth`, `hits`, `misses`, `evictions`, `rebakes_after_eviction`, `failed`, `upload_cap_bytes`, `worst_batch_ms`, `wasted_bakes`, `look_changes`, `route`.
 
 ## Shutdown
 

@@ -560,6 +560,112 @@ fn post_paint_gets_the_rect_and_what_it_clears_shrinks_the_rect_or_drops_the_lay
     assert!(b.sheet(&k).unwrap().pages.is_empty());
 }
 
+/// Base: a 3 x 3 block of pixels, all different, in the first frame; a 2 x 2 block in the others. The colour of pixel
+/// (x, y) of frame i is `mosaic_rgba`.
+fn mosaic(p: &mut Painter<'_>, t: f64, _o: &Opts) {
+    let i = (t * 30.0).round() as u32;
+    let n = if i == 0 { 3 } else { 2 };
+    for y in 0..n {
+        for x in 0..n {
+            let [r, g, b, a] = mosaic_rgba(i, x, y);
+            p.px(x as f64, y as f64, u32::from_le_bytes([r, g, b, a]));
+        }
+    }
+}
+
+fn mosaic_rgba(i: u32, x: u32, y: u32) -> [u8; 4] {
+    [(80 + 40 * x) as u8, (50 + 60 * y) as u8, (40 + 30 * i) as u8, 255]
+}
+
+/// The rows of `mosaic` frame `i` from column `x0` and row `y0` on, `n` pixels square.
+fn mosaic_bytes(i: u32, x0: u32, y0: u32, n: u32) -> Vec<u8> {
+    (y0..y0 + n).flat_map(|y| (x0..x0 + n).flat_map(move |x| mosaic_rgba(i, x, y))).collect()
+}
+
+static MOSAIC: Effect = Effect {
+    meta: Meta { name: "test-mosaic", canvas: pixelfx::fixed!(size: [16.0, 8.0], origin: [4.0, 4.0]), ..DOT_META },
+    draw: Some(mosaic),
+    ..Effect::EMPTY
+};
+
+#[test]
+fn the_hook_on_a_rect_of_several_rows_gets_its_rows_and_the_recut_keeps_each_row() {
+    // Clears the first column and the first row of the rect it gets.
+    let hook = Arc::new(|_l: Layer, px: &mut [u8], w: u32, h: u32| {
+        assert!((w, h) == (3, 3) || (w, h) == (2, 2), "the rect of a 3 x 3 or a 2 x 2 block: {w} x {h}");
+        for y in 0..h as usize {
+            for x in 0..w as usize {
+                if x == 0 || y == 0 {
+                    px[(y * w as usize + x) * 4..][..4].fill(0);
+                }
+            }
+        }
+    });
+    let mut b = Baker::new(BakerConfig { post_paint: Some(hook), ..config(0) }, Fake::rd(), Route::Rd);
+    let k = attach(&mut b, &MOSAIC, "{}", 0);
+    run_steps(&mut b);
+    let s = set(&b, &k);
+    let frames = &b.uploader().frames;
+    let (cut, left) = (&frames[&(s, 0)][0], &frames[&(s, 1)][0]);
+    assert_eq!(cut.rect, rect(5, 5, 2, 2), "the block at (4, 4) less its first row and column");
+    assert_eq!(*cut.bytes, *mosaic_bytes(0, 1, 1, 2), "each row of what is left, not the first row twice");
+    assert_eq!(left.rect, rect(5, 5, 1, 1));
+    assert_eq!(*left.bytes, mosaic_rgba(1, 1, 1));
+}
+
+#[test]
+fn the_cpu_pages_hold_every_row_of_every_cell_and_nothing_between_them() {
+    let mut b = Baker::new(config(0), Fake::rs(), Route::Rs);
+    let k = attach(&mut b, &MOSAIC, "{}", 0);
+    run_steps(&mut b);
+    let s = set(&b, &k);
+    let sheet = &b.uploader().sheets[&s];
+    let page = &sheet.layout.pages[0];
+    assert_eq!(sheet.layout.pages.len(), 1);
+    let (pw, ph) = (page.size[0] as usize, page.size[1] as usize);
+    let mut want = vec![0u8; pw * ph * 4];
+    let mut covered = 0;
+    for f in 0..4u32 {
+        let cell = sheet.layout.cell(f as usize, Layer::Base).unwrap();
+        let n = if f == 0 { 3 } else { 2 };
+        assert_eq!((cell.rect.w, cell.rect.h), (n, n));
+        let bytes = mosaic_bytes(f, 0, 0, n as u32);
+        assert_eq!(*b.uploader().frames[&(s, f as usize)][0].bytes, *bytes, "frame {f} as painted");
+        for row in 0..n as usize {
+            let at = ((cell.at[1] as usize + row) * pw + cell.at[0] as usize) * 4;
+            want[at..at + n as usize * 4].copy_from_slice(&bytes[row * n as usize * 4..][..n as usize * 4]);
+        }
+        covered += (n * n) as usize;
+    }
+    assert!(covered < pw * ph, "a 3 x 3 cell next to 2 x 2 cells leaves gaps ({covered} of {})", pw * ph);
+    assert!(sheet.pages.as_ref().unwrap()[0] == want, "page bytes: rows of each cell at its place, zero in the gaps");
+}
+
+/// A lamp at the pivot of a 16 x 8 canvas and a lit but black pixel five to the right: the Light's painter box is 6
+/// wide, its shown pixels 1.
+fn lamp(p: &mut Painter<'_>, _t: f64, _o: &Opts) {
+    p.light(0.0, 0.0, 0xffff_ffff, 1.0);
+    p.light(5.0, 0.0, 0, 1.0);
+}
+
+static LAMP: Effect = Effect {
+    meta: Meta { name: "test-lamp", canvas: pixelfx::fixed!(size: [16.0, 8.0], origin: [4.0, 4.0]), ..DOT_META },
+    draw: Some(lamp),
+    ..Effect::EMPTY
+};
+
+#[test]
+fn a_lights_rect_is_found_by_its_colour_not_by_a_lit_black_pixel_at_its_edge() {
+    let mut bake = Bake::new(&LAMP, &RenderOpts::default());
+    assert!(bake.step());
+    assert_eq!(bake.frame().drawn_box(Layer::Light).map(|r| r.w), Some(6), "the painter's box reaches the black pixel");
+    let mut b = Baker::new(config(0), Fake::rd(), Route::Rd);
+    let k = attach(&mut b, &LAMP, "{}", 0);
+    run_steps(&mut b);
+    let layers = &b.uploader().frames[&(set(&b, &k), 0)];
+    assert_eq!(layers.iter().map(|l| (l.layer, l.rect)).collect::<Vec<_>>(), [(Layer::Light, rect(4, 4, 1, 1))]);
+}
+
 #[test]
 fn a_frame_larger_than_the_device_allows_fails_before_any_texture() {
     let mut b = Baker::new(config(0), Fake::rd(), Route::Rd);
@@ -644,6 +750,30 @@ fn a_frame_larger_than_the_cap_goes_alone_and_creating_a_set_is_free() {
     assert_eq!((painted_frames(&b).len(), first.admitted_bytes), (1, 2 * 256 * 256 * 4));
     run_steps(&mut b);
     assert!(resident(&b, &k));
+}
+
+/// Nothing in the first frame, a whole-canvas slab (512 KiB with the Light) in the others.
+fn late_slab(p: &mut Painter<'_>, t: f64, _o: &Opts) {
+    if (t * 30.0).round() >= 1.0 {
+        slab(p, 128.0);
+    }
+}
+
+static LATE_SLAB: Effect = Effect {
+    meta: Meta { name: "test-late-slab", canvas: pixelfx::fixed!(size: [256.0, 256.0], origin: [128.0, 128.0]), ..DOT_META },
+    draw: Some(late_slab),
+    ..Effect::EMPTY
+};
+
+#[test]
+fn a_blank_frame_costs_nothing_and_leaves_the_progress_exception_to_the_first_charged_frame() {
+    let budget = BudgetConfig { start: 64 << 10, floor: 64 << 10, ceiling: 64 << 10, target_ms: 1.0 };
+    let mut b = Baker::new(BakerConfig { budget: Some(budget), ..config(0) }, Fake::rd(), Route::Rd);
+    attach(&mut b, &LATE_SLAB, "{}", 0);
+    while b.step() {}
+    let first = b.tick();
+    assert_eq!(painted_frames(&b).len(), 2, "the blank frame and the first slab, which is over the cap on its own: {first:?}");
+    assert_eq!(first.admitted_bytes, 2 * 256 * 256 * 4);
 }
 
 #[test]
@@ -791,6 +921,21 @@ fn frames_of_a_cancelled_bake_give_their_room_back() {
     b.unpin(&full);
     let k = attach(&mut b, &DOT, "{}", 0);
     tick_until(&mut b, |b| resident(b, &k));
+}
+
+#[test]
+fn uploads_count_the_layers_of_each_frame_and_batch_ms_sums_the_reports() {
+    // ROVER draws on Back twice, Base four times, Front three times and the Light four times: 13 uploads in 4 frames.
+    let mut b = Baker::new(config(0), Fake::rd(), Route::Rd);
+    let k = attach(&mut b, &ROVER, "{}", 0);
+    let reports = run_steps(&mut b);
+    assert!(resident(&b, &k));
+    let per_tick: Vec<usize> = reports.iter().map(|r| r.admitted_uploads).collect();
+    assert_eq!(per_tick.iter().sum::<usize>(), 13);
+    let s = b.stats();
+    assert_eq!((s.uploads, s.most_uploads_in_a_tick), (13, per_tick.iter().copied().max().unwrap()));
+    let reported: f64 = reports.iter().filter_map(|r| r.flush.batch_ms).sum();
+    assert!(reported > 0.0 && (s.batch_ms_total - reported).abs() < 1e-9, "{} vs {reported}", s.batch_ms_total);
 }
 
 #[test]

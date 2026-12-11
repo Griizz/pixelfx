@@ -85,6 +85,9 @@ pub struct TickReport {
     /// Their bytes. Above `cap_bytes` only when the op admitted first was larger than the cap (the progress
     /// exception).
     pub admitted_bytes: usize,
+    /// The (frame, layer) uploads among them: what the uploader does one texture's work for (on the RenderingDevice
+    /// route a stage, a copy and a free). The upload cap is in bytes, so this is what it does not bound.
+    pub admitted_uploads: usize,
     /// The upload cap they were admitted under.
     pub cap_bytes: usize,
     pub flush: FlushReport,
@@ -474,18 +477,29 @@ impl<U: Uploader> Baker<U> {
         self.open_slots();
         let cap_bytes = self.budget.cap();
         self.budget.begin_frame();
-        let (admitted_ops, admitted_bytes) = self.admit();
+        let (admitted_ops, admitted_bytes, admitted_uploads) = self.admit();
         let flush = self.uploader.flush();
         if let Some(ms) = flush.batch_ms {
             self.budget.observe(ms, flush.bytes);
             self.stats.worst_batch_ms = self.stats.worst_batch_ms.max(ms);
+            self.stats.batch_ms_total += ms;
         }
+        self.stats.uploads += admitted_uploads as u64;
+        self.stats.most_uploads_in_a_tick = self.stats.most_uploads_in_a_tick.max(admitted_uploads);
         for (id, e) in self.uploader.take_failed() {
             self.fail(id, e.into());
         }
         let evicted = self.evict();
         self.open_slots();
-        TickReport { admitted_ops, admitted_bytes, cap_bytes, flush, evicted, warnings: std::mem::take(&mut self.warnings) }
+        TickReport {
+            admitted_ops,
+            admitted_bytes,
+            admitted_uploads,
+            cap_bytes,
+            flush,
+            evicted,
+            warnings: std::mem::take(&mut self.warnings),
+        }
     }
 
     /// Whether sheet frame `index` of `key` went to the uploader: every frame of a resident set, the uploaded
@@ -717,7 +731,7 @@ impl<U: Uploader> Baker<U> {
     /// the rest in request order), then what only finishes sheets, `complete` and pages, in the same set order: a
     /// frame is drawable from its canvas once uploaded, so a page larger than the cap never holds back a frame that is
     /// due.
-    fn admit(&mut self) -> (usize, usize) {
+    fn admit(&mut self) -> (usize, usize, usize) {
         let mut order: Vec<(bool, u64, SetId)> = self
             .sets
             .iter()
@@ -725,8 +739,9 @@ impl<U: Uploader> Baker<U> {
             .map(|(&id, s)| (s.playing.is_none(), s.playing.unwrap_or(s.requested), id))
             .collect();
         order.sort_unstable();
-        // `free`: the admitted ops that cost nothing; the progress exception is for the first op that is charged
-        let (mut ops, mut bytes, mut free) = (0, 0, 0);
+        // `free`: the admitted ops that cost nothing (a creation, a frame that drew nothing); the progress exception is
+        // for the first op that is charged
+        let (mut ops, mut bytes, mut free, mut uploads) = (0, 0, 0, 0);
         let mut done = Vec::new();
         let mut failed = Vec::new();
         'queue: for finishing in [false, true] {
@@ -757,12 +772,16 @@ impl<U: Uploader> Baker<U> {
                             }
                             let layers = o.received.remove(&i).expect("a painted frame");
                             self.shared.took(frame_bytes(&layers));
+                            uploads += layers.len();
                             self.uploader.frame(id, i, layers);
                             o.ready[i] = true;
                             o.uploaded += 1;
                             self.cache.progress(&s.key, o.painted, o.uploaded);
                             ops += 1;
                             bytes += n;
+                            if n == 0 {
+                                free += 1;
+                            }
                         }
                         Op::Complete => {
                             let sheet = Arc::clone(o.sheet.as_ref().expect("a painted sheet"));
@@ -797,7 +816,7 @@ impl<U: Uploader> Baker<U> {
         for (id, e) in failed {
             self.fail(id, e.into());
         }
-        (ops, bytes)
+        (ops, bytes, uploads)
     }
 
     fn make_resident(&mut self, id: SetId) {

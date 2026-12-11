@@ -34,6 +34,13 @@ pub struct Stats {
     pub upload_cap_bytes: u64,
     /// The slowest render-thread batch so far.
     pub worst_batch_ms: f64,
+    /// The sum of the batch times the uploader reported so far, in ms; per upload it is `batch_ms_total / uploads`
+    /// (on the RenderingDevice route over a whole run the two cover the same batches but for the last ones).
+    pub batch_ms_total: f64,
+    /// (Frame, layer) uploads admitted so far (`TickReport::admitted_uploads`).
+    pub uploads: u64,
+    /// The most uploads admitted in one game frame.
+    pub most_uploads_in_a_tick: usize,
     /// Bakes cancelled before any frame went to the uploader because a newer look replaced theirs
     /// (`Baker::unpin_replaced`).
     pub wasted_bakes: u64,
