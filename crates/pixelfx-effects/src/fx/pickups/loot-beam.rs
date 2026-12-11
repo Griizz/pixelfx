@@ -1,7 +1,9 @@
 // The column recipe (ramp bands out from a white core, drifting strands, dithered edges, light every few rows)
 // is adapted from Sprite Fusion's open-source holy light (https://www.spritefusion.com/pixel-art-vfx/holy-light),
 // MIT License, Copyright (c) 2026 Hugo Duprez.
-use super::lib_::{blob_shadow, glint, pool, Offscreen};
+use super::lib_::{blob_shadow, blob_shadow_reach, glint, glint_reach, pool, Offscreen};
+use pixelfx::core::bounds::{box_reach, ellipse_reach, glow_radius, glow_reach, reach, sweep};
+use pixelfx::core::fx::Geometry;
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -12,7 +14,7 @@ pub static EFFECT: Effect = Effect {
         name: "Loot beam",
         desc: "A dropped sword in a tall pillar of rarity light: a white core thinning to the sky, rings pulsing across the floor, motes streaming up, a glint racing up the shaft.",
         tags: &["pickup", "loot", "beam", "rarity", "drop", "item", "loop"],
-        geometry: fixed!(size: [96.0, 176.0], origin: [48.0, 162.0]),
+        geometry,
         duration: D,
         loop_: true,
         fps: 30.0,
@@ -48,6 +50,44 @@ pub static EFFECT: Effect = Effect {
 const STEEL: &[&str] = &["#151726", "#2c3149", "#4f5775", "#8a93b3", "#d6dcef", "#ffffff"];
 const GOLD: &[&str] = &["#3a2008", "#7a4a10", "#b8801c", "#e8b432", "#ffe27a", "#fff6cc"];
 const LEATHER: &[&str] = &["#1e0f0e", "#3e2016", "#633620"];
+// what reaches: the beat's peak, the sword's scratch layer (size, where it starts) and the glint on its blade (arm,
+// strength), the shadow's half-width, the floor's pool (half-width, half-height, strength) and the light in front
+// of it (half-width, half-height), the dots of the floor (half-width, rows), the rings (start radius, flattening,
+// thickness, glow radius and strength at their ends), the column (narrowing with height, width at the foot and
+// its fall-off, how far its edge goes out of its width, close glow: radius per width, extra, strength, swell with
+// the beat; haze: radius; fade from; near from and to), the glint racing up (arm, strength, glow radius and
+// strength), the flare at the foot (centre, radius, swell with the beat, wobble, strength, swell), the glow over
+// the foot (height, radius, strength, swell) and the motes (life, reach out of the column base and spread,
+// speed, sway, rise, glint arm and strength, glow radius and strength)
+const BEAT_MAX: f64 = 1.0;
+const SWORD_SIZE: [usize; 2] = [40, 24];
+const SWORD_AT: [f64; 2] = [-16.0, -12.0];
+const BLADE_GLINT: [f64; 2] = [2.6, 0.5];
+const SHADOW_RX: f64 = 12.5;
+const FLOOR_POOL: [f64; 3] = [34.0, 5.0, 0.14];
+const FRONT_POOL: [f64; 2] = [30.0, 6.0];
+const FLOOR_DOTS: [f64; 2] = [16.0, 2.0];
+const RING_R0: f64 = 3.0;
+const RING_SY: f64 = 0.2;
+const RING_TH: f64 = 3.2;
+const RING_GLOW: [f64; 2] = [8.0, 0.35];
+const TAPER: f64 = 0.45;
+const FOOT_W: [f64; 2] = [3.2, 7.0];
+const EDGE: f64 = 1.6;
+const CLOSE: [f64; 4] = [2.6, 6.0, 0.36, 0.4];
+const HAZE_R: f64 = 34.0;
+const FADE_FROM: f64 = 0.25;
+const NEAR: [f64; 2] = [8.0, 20.0];
+const RUN_GLINT: [f64; 4] = [3.5, 0.6, 14.0, 0.45];
+const FLARE: [f64; 6] = [-5.0, 8.0, 3.0, 0.8, 0.6, 0.4];
+const OVER_FOOT: [f64; 4] = [-16.0, 16.0, 0.12, 0.25];
+const MOTE_LIFE: [f64; 2] = [1.0, 2.2];
+const MOTE_OUT: [f64; 4] = [3.0, 4.0, 15.0, 1.6];
+const MOTE_SPEED: [f64; 2] = [22.0, 52.0];
+const MOTE_INNER: f64 = 1.5;
+const MOTE_UP: [f64; 2] = [1.0, 10.0];
+const MOTE_GLINT: [f64; 2] = [2.0, 0.4];
+const MOTE_GLOW: [f64; 2] = [3.5, 0.35];
 
 // the time since the last ring left the foot, in loop phase, for ring k of n
 fn since(ph: f64, k: usize, n: usize) -> f64 {
@@ -62,14 +102,57 @@ fn axis(x: f64) -> f64 {
     (-4.0 + (x + 4.0) / 7.0 + 0.5).floor()
 }
 
+// the column's rows, from the foot to `height`: its edge, the close glow and the haze, from the same numbers as the
+// drawing at the beat's peak; round it go the haze and glows at the top, the glint racing up with its glow, the flare
+// and the glow at its foot, the motes (out to their reach, up to the column's top), the rings across the floor (the
+// band, and the glows at its ends) and, on the floor, the dots, the pools, the sword and its shadow
+fn geometry(o: &Opts) -> Geometry {
+    let (hh, bw, swell, haze) = (o.num("height"), o.num("width"), o.num("swell"), o.num("haze"));
+    let mut e = Extent::ZERO;
+    let mut y = -1.0;
+    while y >= -hh {
+        let h = -y - 0.5;
+        let u = h / hh;
+        let fade = 1.0 - smooth(FADE_FROM, 1.0, u);
+        let w = (bw * (1.0 - TAPER * u) + FOOT_W[0] * js::exp(-h / FOOT_W[1])) * (1.0 + swell * BEAT_MAX);
+        let xmax = (w * EDGE).ceil();
+        e = e.union(Extent::new(xmax, -y, xmax + 1.0, 0.0));
+        let near = smooth(NEAR[0], NEAR[1], h);
+        if js::i32(y) & 3 == 0 {
+            e = e.union(glow_reach(0.5, y, w * CLOSE[0] + CLOSE[1], CLOSE[2] * near * (0.3 + 0.7 * fade) * (1.0 + CLOSE[3] * BEAT_MAX)));
+        }
+        if js::i32(y) & 15 == 0 {
+            e = e.union(glow_reach(0.5, y, HAZE_R, haze * near * (0.25 + 0.75 * fade)));
+        }
+        y -= 1.0;
+    }
+    e = e.union(sweep(glint_reach(RUN_GLINT[0], RUN_GLINT[1]), [0.0, 0.0], [-hh, -4.0]));
+    e = e.union(sweep(reach(0.5, 0.0, glow_radius(RUN_GLINT[2], RUN_GLINT[3])), [0.0, 0.0], [-hh, -4.0]));
+    e = e.union(reach(0.5, FLARE[0], FLARE[1] + FLARE[2] * BEAT_MAX + FLARE[3] + 1.0));
+    e = e.union(reach(0.5, OVER_FOOT[0], glow_radius(OVER_FOOT[1], OVER_FOOT[2] + OVER_FOOT[3] * BEAT_MAX)));
+    if o.num("motes") > 0.0 {
+        let x = MOTE_OUT[2] + MOTE_OUT[3];
+        let mote = glint_reach(MOTE_GLINT[0], MOTE_GLINT[1]).union(reach(0.5, 0.5, glow_radius(MOTE_GLOW[0], MOTE_GLOW[1])).plus(Extent::new(0.0, 0.0, 0.0, 3.0)));
+        e = e.union(sweep(mote, [-x, x], [-hh, -MOTE_UP[0]]));
+    }
+    let r = RING_R0 + o.num("reach");
+    let glow = glow_radius(RING_GLOW[0], RING_GLOW[1]);
+    e = e.union(ellipse_reach(0.5, 0.0, r + 0.5, r * RING_SY + 0.5)).union(reach(0.5 + r, -1.0, glow)).union(reach(0.5 - r, -1.0, glow));
+    e = e.union(box_reach(0.5 - FLOOR_POOL[0], -FLOOR_POOL[1], 0.5 + FLOOR_POOL[0], FLOOR_POOL[1]));
+    e = e.union(box_reach(-FRONT_POOL[0], -0.5, FRONT_POOL[0] + 1.0, FRONT_POOL[1]));
+    e = e.union(Extent::new(FLOOR_DOTS[0], 0.0, FLOOR_DOTS[0] + 1.0, FLOOR_DOTS[1] + 1.0));
+    e = e.union(Extent::new(-SWORD_AT[0], -SWORD_AT[1], SWORD_AT[0] + SWORD_SIZE[0] as f64, SWORD_AT[1] + SWORD_SIZE[1] as f64));
+    e = e.union(sweep(glint_reach(BLADE_GLINT[0], BLADE_GLINT[1]), [3.0, 12.0], [-6.0, -2.0]));
+    e.union(blob_shadow_reach([OX - 0.5, OX - 0.5], SHADOW_RX, 0.0)).slack().geometry()
+}
+
 fn sword(p: &mut Painter, c: &[u32], ph: f64) {
     let steel = ramp(STEEL);
     let gold = ramp(GOLD);
     let leather = ramp(LEATHER);
     let edge_lit = |x: f64| if (x + OX - 0.5).abs() < 6.0 { c[6] } else { mix(steel[4], c[6], 0.45) };
-    let mut l = Offscreen::new(40, 24);
-    l.begin(-16.0, -12.0);
-    // (JS swaps in a set() that shifts x by OX while the sword is built)
+    let mut l = Offscreen::new(SWORD_SIZE[0], SWORD_SIZE[1]);
+    l.begin(SWORD_AT[0], SWORD_AT[1]);
     let mut set = |x: f64, y: f64, col: u32| l.set(x + OX, y, col);
     for xi in -11..=10 {
         let x = xi as f64;
@@ -130,7 +213,7 @@ fn sword(p: &mut Painter, c: &[u32], ph: f64) {
     let g = (ph - 0.72) / 0.16;
     if g > 0.0 && g < 1.0 {
         let x = -1.0 + 9.0 * ease::in_out_sine(g);
-        glint(p, x + OX, axis(js::round(x)) - 1.0, 2.6 * js::sin(g * PI), WHITE, 0.5, scale(WHITE, 0.8));
+        glint(p, x + OX, axis(js::round(x)) - 1.0, BLADE_GLINT[0] * js::sin(g * PI), WHITE, BLADE_GLINT[1], scale(WHITE, 0.8));
     }
 }
 
@@ -138,11 +221,11 @@ pub fn draw_back(p: &mut Painter, t: f64, o: &Opts) {
     let c = fit(&o.ramp("palette"), 8);
     let ph = t / D;
     // the floor: a pool of rarity light, a bright spot right under the item
-    pool(p, 0.5, 0.0, 34.0, 5.0, c[4], 0.14);
+    pool(p, 0.5, 0.0, FLOOR_POOL[0], FLOOR_POOL[1], c[4], FLOOR_POOL[2]);
     // light thrown on the floor in front, kept off the item itself
-    p.shade(-30.0, -0.5, 31.0, 6.0, |x, y, out| {
-        let dx = (x - 0.5) / 30.0;
-        let dy = y / 6.0;
+    p.shade(-FRONT_POOL[0], -0.5, FRONT_POOL[0] + 1.0, FRONT_POOL[1], |x, y, out| {
+        let dx = (x - 0.5) / FRONT_POOL[0];
+        let dy = y / FRONT_POOL[1];
         let d = dx * dx + dy * dy;
         if d >= 1.0 {
             return 0;
@@ -178,7 +261,7 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
     let ph = t / D;
     // a soft shadow where it lies, dark in the middle of the lit floor
     p.on(Layer::Back);
-    blob_shadow(p, OX - 0.5, 12.5, 0.95, 0.0);
+    blob_shadow(p, OX - 0.5, SHADOW_RX, 0.95, 0.0);
     p.on(Layer::Base);
     sword(p, &c, ph);
     let n = o.num("rings") as usize;
@@ -196,12 +279,12 @@ fn ring(p: &mut Painter, c: &[u32], a: f64, back: bool, reach: f64) {
     if k >= 1.0 {
         return;
     }
-    let r = 3.0 + reach * ease::out_cubic(k);
-    let th = js::max(1.0, 3.2 * (1.0 - k));
-    band(p, 0.5, 0.0, r, 0.2, th, js::min(1.0, 1.25 * (1.0 - k)), &[c[2], c[4], c[5], c[6]], |g| (js::sin(g) < 0.0) == back, k < 0.12);
+    let r = RING_R0 + reach * ease::out_cubic(k);
+    let th = js::max(1.0, RING_TH * (1.0 - k));
+    band(p, 0.5, 0.0, r, RING_SY, th, js::min(1.0, 1.25 * (1.0 - k)), &[c[2], c[4], c[5], c[6]], |g| (js::sin(g) < 0.0) == back, k < 0.12);
     if !back {
         for s in [-1.0, 1.0] {
-            p.glow(0.5 + s * r, -1.0, 8.0, c[5], 0.35 * (1.0 - k));
+            p.glow(0.5 + s * r, -1.0, RING_GLOW[0], c[5], RING_GLOW[1] * (1.0 - k));
         }
     }
 }
@@ -224,9 +307,9 @@ fn column(p: &mut Painter, c: &[u32], t: f64, tt: f64, o: &Opts) {
     while y >= -hh {
         let h = -y - 0.5;
         let u = h / hh;
-        let fade = 1.0 - smooth(0.25, 1.0, u);
+        let fade = 1.0 - smooth(FADE_FROM, 1.0, u);
         // it narrows with height until only the core is left, and the core breaks into dashes near the top
-        let w = (bw * (1.0 - 0.45 * u) + 3.2 * js::exp(-h / 7.0)) * (1.0 + swell * beat);
+        let w = (bw * (1.0 - TAPER * u) + FOOT_W[0] * js::exp(-h / FOOT_W[1])) * (1.0 + swell * beat);
         // dashes of uneven length, flickering, as the column gives out
         let seg = (h / 3.0 + rand!((h / 9.0).floor(), 5) * 2.0).floor();
         let flick = (ph * 12.0).floor();
@@ -237,7 +320,7 @@ fn column(p: &mut Painter, c: &[u32], t: f64, tt: f64, o: &Opts) {
         let thread = u > 0.58 && rand!(seg, flick, 9) < (u - 0.58) * 3.0;
         let climb = if ((((h / 30.0 - ph * 3.0) % 1.0) + 1.0) % 1.0) < 0.1 { 1.0 } else { 0.0 };
         let trail = if gh - h > 0.0 && gh - h < 18.0 { 1.0 - (gh - h) / 18.0 } else { 0.0 };
-        let xmax = if thread { 0.0 } else { (w * 1.6).ceil() };
+        let xmax = if thread { 0.0 } else { (w * EDGE).ceil() };
         let mut x = -xmax;
         while x <= xmax {
             let q = x.abs() / w;
@@ -289,35 +372,35 @@ fn column(p: &mut Painter, c: &[u32], t: f64, tt: f64, o: &Opts) {
             x += 1.0;
         }
         // light all along it: a close glow, and a wide haze that fades with the column
-        let near = smooth(8.0, 20.0, h);
+        let near = smooth(NEAR[0], NEAR[1], h);
         if js::i32(y) & 3 == 0 {
-            p.glow(0.5, y, w * 2.6 + 6.0, c[5], 0.36 * near * (0.3 + 0.7 * fade) * (1.0 + 0.4 * beat));
+            p.glow(0.5, y, w * CLOSE[0] + CLOSE[1], c[5], CLOSE[2] * near * (0.3 + 0.7 * fade) * (1.0 + CLOSE[3] * beat));
         }
         if js::i32(y) & 15 == 0 {
-            p.glow(0.5, y, 34.0, c[4], haze * near * (0.25 + 0.75 * fade));
+            p.glow(0.5, y, HAZE_R, c[4], haze * near * (0.25 + 0.75 * fade));
         }
         y -= 1.0;
     }
     if gh > 0.0 {
-        glint(p, 0.0, -gh, 3.5 * (1.0 - gq * 0.5), c[6], 0.6, scale(c[6], 0.8));
-        p.glow(0.5, -gh, 14.0, c[5], 0.45);
+        glint(p, 0.0, -gh, RUN_GLINT[0] * (1.0 - gq * 0.5), c[6], RUN_GLINT[1], scale(c[6], 0.8));
+        p.glow(0.5, -gh, RUN_GLINT[2], c[5], RUN_GLINT[3]);
     }
     // the foot of the beam burns brightest: a small flare where it rises out of the item
-    flare(p, 0.5, -5.0, 8.0 + 3.0 * beat + js::sin(ph * TAU * 4.0) * 0.8, 0.6 + 0.4 * beat, c);
-    p.glow(0.5, -16.0, 16.0, c[4], 0.12 + 0.25 * beat);
+    flare(p, 0.5, FLARE[0], FLARE[1] + FLARE[2] * beat + js::sin(ph * TAU * 4.0) * FLARE[3], FLARE[4] + FLARE[5] * beat, c);
+    p.glow(0.5, OVER_FOOT[0], OVER_FOOT[1], c[4], OVER_FOOT[2] + OVER_FOOT[3] * beat);
 }
 
 // motes streaming up round the beam, a few twinkling
 fn motes(p: &mut Painter, c: &[u32], t: f64, tt: f64, o: &Opts) {
     let (seed, hh) = (o.num("seed"), o.num("height"));
-    cycle(t, tt, o.num("motes") as usize, seed, |g: &Rng| g.range(1.0, 2.2), |age, life, r, _| {
+    cycle(t, tt, o.num("motes") as usize, seed, |g: &Rng| g.range(MOTE_LIFE[0], MOTE_LIFE[1]), |age, life, r, _| {
         let inner = r.chance(0.3);
         let side = r.sign();
-        let x0 = if inner { r.range(-3.0, 3.0) } else { side * r.range(4.0, 15.0) };
-        let vy = r.range(22.0, 52.0) * (if inner { 1.5 } else { 1.0 });
+        let x0 = if inner { r.range(-MOTE_OUT[0], MOTE_OUT[0]) } else { side * r.range(MOTE_OUT[1], MOTE_OUT[2]) };
+        let vy = r.range(MOTE_SPEED[0], MOTE_SPEED[1]) * (if inner { MOTE_INNER } else { 1.0 });
         let fr = r.range(1.5, 3.5);
-        let x = x0 + js::sin(age * fr + r.range(0.0, TAU)) * 1.6;
-        let y = -r.range(1.0, 10.0) - vy * age;
+        let x = x0 + js::sin(age * fr + r.range(0.0, TAU)) * MOTE_OUT[3];
+        let y = -r.range(MOTE_UP[0], MOTE_UP[1]) - vy * age;
         let k = js::min_n(&[1.0, age / 0.25, (life - age) / 0.5]);
         if k <= 0.0 || y < -hh {
             return;
@@ -326,13 +409,13 @@ fn motes(p: &mut Painter, c: &[u32], t: f64, tt: f64, o: &Opts) {
             let fr = r.range(9.0, 14.0);
             let tw = 0.5 + 0.5 * js::sin(age * fr + r.range(0.0, TAU));
             if tw * k > 0.3 {
-                glint(p, x, y, if tw > 0.75 { 2.0 } else { 1.0 }, c[6], 0.4 * k, scale(c[6], 0.8));
+                glint(p, x, y, if tw > 0.75 { MOTE_GLINT[0] } else { 1.0 }, c[6], MOTE_GLINT[1] * k, scale(c[6], 0.8));
             }
             return;
         }
         p.dot(x, y, if inner { WHITE } else { c[6] }, k * 1.5);
         p.dot(x, y + 1.0, if inner { c[6] } else { c[4] }, k);
         p.dot(x, y + 2.0, c[3], k * 0.6);
-        p.glow(x + 0.5, y + 0.5, 3.5, c[5], 0.35 * k);
+        p.glow(x + 0.5, y + 0.5, MOTE_GLOW[0], c[5], MOTE_GLOW[1] * k);
     });
 }

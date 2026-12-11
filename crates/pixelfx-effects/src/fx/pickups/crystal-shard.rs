@@ -1,7 +1,9 @@
 // The crystal shading (a lit ridge, bright faces turned to the light, a dark rim) and the orbiting motes
 // follow Sprite Fusion's open-source ice crystals and pickup (https://www.spritefusion.com/pixel-art-vfx/ice),
 // MIT License, Copyright (c) 2026 Hugo Duprez.
-use super::lib_::{blob_shadow, draw_gem, glint, pool, Gem, GemOpts, Offscreen, Plane};
+use super::lib_::{blob_shadow, blob_shadow_reach, draw_gem, gem_reach, glint, glint_reach, pool, Gem, GemOpts, Offscreen, Plane};
+use pixelfx::core::bounds::{box_reach, glow_radius, reach, sweep, trace};
+use pixelfx::core::fx::Geometry;
 use pixelfx::core::js;
 use pixelfx::core::*;
 use std::sync::LazyLock;
@@ -13,7 +15,7 @@ pub static EFFECT: Effect = Effect {
         name: "Crystal shard",
         desc: "A broken amber shard hovers and sways: chipped uneven faces, its top sheared off, light pulsing up through glowing cracks and flaring out of the break; splinters orbit it.",
         tags: &["pickup", "crystal", "shard", "relic", "broken", "loop"],
-        geometry: fixed!(size: [64.0, 76.0], origin: [32.0, 68.0]),
+        geometry,
         duration: D,
         loop_: true,
         fps: 30.0,
@@ -49,6 +51,34 @@ pub static EFFECT: Effect = Effect {
 const HALF: f64 = 6.0;
 const TILT: f64 = 0.18;
 const LEAN: f64 = 0.2;
+// what reaches: how far the shard bobs, the halo (radius, width), the glow of its heart (radius, strength), the
+// cracks' glows (radius base and per brightness, strength per brightness, brightest), the flare at the break (its
+// place in the shard, the star's arm and strength, the glow's radius and strength), the embers (spread, sway, rise
+// base and spread, life base and spread, glow and its strength), the splinters (length base and per nearness, glow
+// radius base and per nearness, strength far and near, out of line down, rise with the orbit, glint arm and
+// strength) and the floor's shadow half-width and light pool (half-width, half-height, centre, strength)
+const BOB: f64 = 1.8;
+const RING: [f64; 2] = [7.0, 20.0];
+const HEART_GLOW: [f64; 2] = [10.0, 0.2];
+const CRACK_GLOW: [f64; 2] = [2.0, 3.0];
+const CRACK_K: f64 = 0.16;
+const CRACK_BRIGHT: f64 = 1.3;
+const FLARE_AT: [f64; 3] = [1.8, 8.4, 0.9];
+const FLARE_STAR: [f64; 2] = [3.5, 0.55];
+const FLARE_GLOW: [f64; 2] = [12.0, 0.4];
+const EMBER_SPREAD: f64 = 4.0;
+const EMBER_SWAY: f64 = 2.0;
+const EMBER_RISE: [f64; 2] = [14.0, 14.0];
+const EMBER_LIFE: [f64; 2] = [0.6, 0.45];
+const EMBER_GLOW: [f64; 2] = [3.0, 0.35];
+const SPLINTER_LEN: [f64; 2] = [3.0, 1.6];
+const SPLINTER_GLOW: [f64; 2] = [6.0, 3.0];
+const SPLINTER_K: [f64; 2] = [0.18, 0.32];
+const SPLINTER_DROP: f64 = 1.0;
+const SPLINTER_LIFT: f64 = 1.5;
+const SPLINTER_GLINT: [f64; 2] = [2.5, 0.4];
+const SHADOW_RX: f64 = 6.0;
+const POOL: [f64; 4] = [20.0, 3.5, 0.5, 0.3];
 
 fn roll([x, y, z]: [f64; 3]) -> [f64; 3] {
     [x * js::cos(LEAN) - y * js::sin(LEAN), x * js::sin(LEAN) + y * js::cos(LEAN), z]
@@ -96,7 +126,7 @@ const CRACKS: [&[[f64; 3]]; 4] = [
 ];
 
 fn pose(ph: f64, o: &Opts) -> (f64, f64) {
-    (-o.num("hover") - 1.8 * js::sin(ph * TAU), 0.3 + o.num("sway") * js::sin(ph * TAU))
+    (-o.num("hover") - BOB * js::sin(ph * TAU), 0.3 + o.num("sway") * js::sin(ph * TAU))
 }
 // a pulse of light climbing the cracks, twice a loop: where it is, from below the shard (-0.3) to past its top
 fn climb(ph: f64) -> f64 {
@@ -109,6 +139,37 @@ fn project(pt: [f64; 3], spin: f64, cy: f64) -> [f64; 2] {
     let xr = x * js::cos(spin) - z * js::sin(spin);
     let zr = x * js::sin(spin) + z * js::cos(spin);
     [xr, cy - (y * js::cos(TILT) - zr * js::sin(TILT))]
+}
+
+// the shard bobs by `BOB` about `hover`; round it go its box, the cracks' glows (inside the box), the halo and the
+// glow of its heart, the flare at the break (it turns about, so the point's whole circle) and the embers rising from
+// it for their life, the splinters on their ring (their body, glow and glint), and on the floor the shadow and pool
+fn geometry(o: &Opts) -> Geometry {
+    let hover = o.num("hover");
+    let crack = glow_radius(CRACK_GLOW[0] + CRACK_GLOW[1] * CRACK_BRIGHT, CRACK_K * CRACK_BRIGHT) + 0.5;
+    let mut e = gem_reach(&SOLID)
+        .grow(crack)
+        .union(reach(0.0, 0.0, RING[0] + glow_radius(RING[1], o.num("glow"))))
+        .union(reach(0.0, 0.0, glow_radius(HEART_GLOW[0], HEART_GLOW[1])));
+    let (fx, fy) = trace(TAU, |s| project(FLARE_AT, s, 0.0));
+    let flare = sweep(glint_reach(FLARE_STAR[0], FLARE_STAR[1]).union(reach(0.0, 0.0, glow_radius(FLARE_GLOW[0], FLARE_GLOW[1]))), fx, fy);
+    e = e.union(flare);
+    if o.num("embers") > 0.0 {
+        let x = EMBER_SPREAD / 2.0 + EMBER_SWAY;
+        let rise = (EMBER_RISE[0] + EMBER_RISE[1]) * (EMBER_LIFE[0] + EMBER_LIFE[1]);
+        let ember = reach(0.5, 0.5, glow_radius(EMBER_GLOW[0], EMBER_GLOW[1])).union(Extent::ZERO.grow(1.0));
+        e = e.union(sweep(ember, [fx[0] - x, fx[1] + x], [fy[0] - rise, fy[1]]));
+    }
+    let n = o.num("splinters");
+    if n > 0.0 {
+        let (rx, ry) = (o.num("orbit_w"), o.num("orbit_tilt"));
+        let body = reach(0.0, 0.0, SPLINTER_LEN[0] + SPLINTER_LEN[1] + 1.5);
+        let glow = reach(0.0, 0.0, glow_radius(SPLINTER_GLOW[0] + SPLINTER_GLOW[1], SPLINTER_K[1]));
+        let star = sweep(glint_reach(SPLINTER_GLINT[0], SPLINTER_GLINT[1]), [-1.0, -1.0], [-1.0, -1.0]);
+        e = e.union(sweep(body.union(glow).union(star), [-rx, rx], [SPLINTER_DROP - ry - SPLINTER_LIFT, SPLINTER_DROP + ry + SPLINTER_LIFT]));
+    }
+    let e = sweep(e, [0.0, 0.0], [-(hover + BOB), -(hover - BOB)]);
+    e.union(blob_shadow_reach([0.0, 0.0], SHADOW_RX, 0.0)).union(box_reach(-POOL[0], POOL[2] - POOL[1], POOL[0], POOL[2] + POOL[1])).slack().geometry()
 }
 
 fn cracks(p: &mut Painter, l: &Offscreen, c: &[u32], spin: f64, cy: f64, ph: f64) {
@@ -131,7 +192,7 @@ fn cracks(p: &mut Painter, l: &Offscreen, c: &[u32], spin: f64, cy: f64, ph: f64
                     let b = 0.3 + js::exp(-js::pow((((h + 9.0) / 22.0) - s0) / 0.14, 2.0));
                     p.px(x, y, if b > 0.9 { WHITE } else if b > 0.55 { c[6] } else { c[5] });
                     if j % 4.0 == 0.0 && b > 0.5 {
-                        p.glow(x + 0.5, y + 0.5, 2.0 + 3.0 * b, c[5], 0.16 * b);
+                        p.glow(x + 0.5, y + 0.5, CRACK_GLOW[0] + CRACK_GLOW[1] * b, c[5], CRACK_K * b);
                     }
                 }
                 j += 1.0;
@@ -187,12 +248,12 @@ fn splinters(p: &mut Painter, c: &[u32], ph: f64, cy: f64, back: bool, o: &Opts)
             continue;
         }
         let x = js::cos(a) * rx;
-        let y = cy + 1.0 + s * ry - js::cos(a) * 1.5;
+        let y = cy + SPLINTER_DROP + s * ry - js::cos(a) * SPLINTER_LIFT;
         let near = (s + 1.0) / 2.0;
-        splinter(p, c, x, y, 3.0 + 1.6 * near, a * 2.0 + fi * 1.7, back);
-        p.glow(x, y, 6.0 + 3.0 * near, c[5], (if back { 0.18 } else { 0.32 }) * (0.6 + 0.4 * near));
+        splinter(p, c, x, y, SPLINTER_LEN[0] + SPLINTER_LEN[1] * near, a * 2.0 + fi * 1.7, back);
+        p.glow(x, y, SPLINTER_GLOW[0] + SPLINTER_GLOW[1] * near, c[5], (if back { SPLINTER_K[0] } else { SPLINTER_K[1] }) * (0.6 + 0.4 * near));
         if !back && s > 0.92 {
-            glint(p, x - 1.0, y - 1.0, (2.5 * (s - 0.92)) / 0.08, WHITE, 0.4, scale(WHITE, 0.8));
+            glint(p, x - 1.0, y - 1.0, (SPLINTER_GLINT[0] * (s - 0.92)) / 0.08, WHITE, SPLINTER_GLINT[1], scale(WHITE, 0.8));
         }
     }
 }
@@ -201,9 +262,9 @@ pub fn draw_back(p: &mut Painter, t: f64, o: &Opts) {
     let c = fit(&o.ramp("palette"), 8);
     let ph = t / D;
     let (y, _) = pose(ph, o);
-    blob_shadow(p, 0.0, 6.0, 0.75, 0.0);
-    pool(p, 0.0, 0.5, 20.0, 3.5, c[4], 0.3);
-    p.glow_ring(0.0, y, 7.0, 20.0, c[4], o.num("glow"));
+    blob_shadow(p, 0.0, SHADOW_RX, 0.75, 0.0);
+    pool(p, 0.0, POOL[2], POOL[0], POOL[1], c[4], POOL[3]);
+    p.glow_ring(0.0, y, RING[0], RING[1], c[4], o.num("glow"));
     splinters(p, &c, ph, y, true, o);
 }
 
@@ -218,14 +279,14 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
     cracks(p, &l, &c, spin, y, ph);
     // lit from within, brighter while the pulse is inside it
     let inside = js::exp(-js::pow((s0 - 0.45) / 0.45, 2.0));
-    p.glow(0.0, y, 10.0, c[5], 0.2 * inside);
+    p.glow(0.0, y, HEART_GLOW[0], c[5], HEART_GLOW[1] * inside);
     splinters(p, &c, ph, y, false, o);
     // when the pulse reaches the break it flares out of the sheared face and throws up embers
-    let [fx, fy] = project([1.8, 8.4, 0.9], spin, y);
+    let [fx, fy] = project(FLARE_AT, spin, y);
     let out = clamp01(1.0 - (s0 - 1.05).abs() / 0.18);
     if out > 0.0 {
-        glint(p, fx, fy, 3.5 * out, WHITE, 0.55 * out, scale(WHITE, 0.8));
-        p.glow(fx, fy, 12.0, c[5], 0.4 * out);
+        glint(p, fx, fy, FLARE_STAR[0] * out, WHITE, FLARE_STAR[1] * out, scale(WHITE, 0.8));
+        p.glow(fx, fy, FLARE_GLOW[0], c[5], FLARE_GLOW[1] * out);
     }
     let p2 = D / 2.0;
     let burst = ((1.05 + 0.3) / 1.7) * p2;
@@ -233,14 +294,14 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
         let fi = i as f64;
         let born = burst + rand!(i, seed, 1) * 0.12;
         let at = (((t - born) % p2) + p2) % p2;
-        let life = 0.6 + rand!(i, seed, 2) * 0.45;
+        let life = EMBER_LIFE[0] + rand!(i, seed, 2) * EMBER_LIFE[1];
         if at > life {
             continue;
         }
         let k = 1.0 - at / life;
-        let x = fx + (rand!(i, seed, 3) - 0.5) * 4.0 + js::sin(at * 5.0 + fi) * 2.0 * (at / life);
-        let yy = fy - at * (14.0 + rand!(i, seed, 4) * 14.0);
+        let x = fx + (rand!(i, seed, 3) - 0.5) * EMBER_SPREAD + js::sin(at * 5.0 + fi) * EMBER_SWAY * (at / life);
+        let yy = fy - at * (EMBER_RISE[0] + rand!(i, seed, 4) * EMBER_RISE[1]);
         p.px(x, yy, if k > 0.6 { WHITE } else if k > 0.3 { c[6] } else { c[5] });
-        p.glow(x + 0.5, yy + 0.5, 3.0, c[5], 0.35 * k);
+        p.glow(x + 0.5, yy + 0.5, EMBER_GLOW[0], c[5], EMBER_GLOW[1] * k);
     }
 }

@@ -1,6 +1,8 @@
 // The collection pop (white squash, a ring snapping out, star sparks) and the glints follow Sprite Fusion's
 // open-source pickup (https://www.spritefusion.com/pixel-art-vfx/pickup), MIT License, Copyright (c) 2026 Hugo Duprez.
-use super::lib_::{blob_shadow, coin, gemlet, glint, pool, Offscreen};
+use super::lib_::{blob_shadow, blob_shadow_reach, coin, gemlet, glint, glint_reach, pool, Offscreen};
+use pixelfx::core::bounds::{box_reach, dust, ember, glow_radius, ray_reach, reach, spark, sweep, times, trig_range, twinkle, Fly};
+use pixelfx::core::fx::Geometry;
 use pixelfx::core::js;
 use pixelfx::core::*;
 use std::sync::LazyLock;
@@ -10,8 +12,8 @@ pub static EFFECT: Effect = Effect {
         name: "Chest open",
         desc: "A banded chest rattles with gold light leaking from its seam, the lid kicks open, rays fan up, and coins and gems arc out, bounce, glint and get collected.",
         tags: &["pickup", "chest", "treasure", "loot", "reward", "gold", "one-shot"],
-        geometry: fixed!(size: [176.0, 112.0], origin: [88.0, 96.0]),
-        duration: 4.6,
+        geometry,
+        duration: DURATION,
         loop_: false,
         fps: 30.0,
         bg: "ground",
@@ -73,6 +75,64 @@ const HB: f64 = FH as f64 / CS;
 const LA: f64 = 6.0;
 const LB: f64 = 5.5;
 const STRAPS: [i32; 2] = [-9, 7];
+// what reaches: the loot (where it starts, launch speed, fan angle, size, how far it skids, gravity, how high it
+// lifts as it is collected, how far above it the collecting light sits), its glow and glint (radius, strength with
+// it resting and in the air; arm, strength), its shadow; the rings (start, growth, glow radius, strength, glint arm,
+// strength); the rays (fan, length, narrowing, width, mouth, wobble, box padding); the lights (height, radius,
+// strength, life); the sparks and dust (every range they are thrown from, as pairs); the chest's scratch layer and
+// its shake; the pool and the glow round it; the seam's rays (base length, extra, x scale, fan)
+const DURATION: f64 = 4.6;
+const CLAMP: f64 = 74.0;
+const GRAVITY: f64 = 950.0;
+const LOOT_AT: [f64; 2] = [7.0, -12.0];
+const LOOT_SPEED: [f64; 2] = [190.0, 270.0];
+const LOOT_FAN: [f64; 2] = [0.1, 0.5];
+const LOOT_R: [f64; 2] = [3.0, 2.6];
+const LIFT: f64 = 6.0;
+const LIGHT_UP: f64 = 6.0;
+const LOOT_GLOW: [f64; 3] = [9.0, 0.26, 0.18];
+const LOOT_GLINT: [f64; 2] = [2.6, 0.5];
+const LOOT_SHADOW: f64 = 3.0;
+const SHADOW_RX: f64 = 15.0;
+const RING: [f64; 6] = [2.0, 5.0, 12.0, 0.45, 3.4, 0.55];
+const RAY_FAN: [f64; 2] = [1.05, 0.06];
+const RAY_LEN: [f64; 2] = [46.0, 64.0];
+const RAY_TAPER: [f64; 2] = [1.2, 0.4];
+const RAY_W: [f64; 2] = [0.035, 0.08];
+const RAY_AT: [f64; 2] = [7.0, -12.0];
+const RAY_WOB: [f64; 2] = [0.88, 0.12];
+const RAY_PAD: f64 = 8.0;
+const BURST_LIGHT: [f64; 4] = [-18.0, 64.0, 0.45, 0.7];
+const FLASH_LIGHT: [f64; 4] = [-16.0, 22.0, 0.35, 0.1];
+const POOF_LIGHT: [f64; 4] = [-12.0, 40.0, 0.5, 0.6];
+const PICK_LIGHT: [f64; 3] = [18.0, 0.65, 0.25];
+const LAND_LIGHT: [f64; 4] = [-2.0, 9.0, 0.5, 0.12];
+const FLARE: [f64; 2] = [-14.0, 22.0];
+const POOL: [f64; 5] = [30.0, 10.0, 4.0, 0.1, 0.18];
+const AURA: [f64; 5] = [-16.0, 24.0, 8.0, 0.1, 0.2];
+const CHEST_SIZE: [usize; 2] = [40, 44];
+const CHEST_AT: [f64; 2] = [-20.0, -32.0];
+// the rattles and the strain move the chest at most this far (rounded), the hop lifts it by 1
+const SHAKE_MAX: f64 = 4.0;
+const HOP: f64 = 1.0;
+const SEAM: [f64; 4] = [7.0, 12.0, 11.0, 1.25];
+const DUST_Y: f64 = -1.0;
+const RATTLE_DUST: [[f64; 2]; 5] = [[9.0, 13.0], [20.0, 50.0], [2.0, 8.0], [0.3, 0.5], [1.2, 2.2]];
+const ANTIC: [[f64; 2]; 4] = [[-11.0, 11.0], [8.0, 30.0], [0.3, 0.6], [0.4, 1.2]];
+const ANTIC_Y: f64 = -10.0;
+const ANTIC_VX: f64 = 1.5;
+const BURST: [[f64; 2]; 4] = [[-1.1, 1.1], [120.0, 260.0], [-8.0, 8.0], [0.12, 0.26]];
+const BURST_Y: f64 = -13.0;
+const OPEN_DUST: [[f64; 2]; 5] = [[10.0, 14.0], [30.0, 80.0], [2.0, 10.0], [0.4, 0.7], [1.6, 3.0]];
+const HOLD_EMBER: [[f64; 2]; 5] = [[-9.0, 9.0], [-12.0, 12.0], [25.0, 60.0], [0.8, 1.5], [0.8, 1.6]];
+const HOLD_EMBER_Y: f64 = -13.0;
+const HOLD_STAR: [[f64; 2]; 5] = [[-1.0, 1.0], [10.0, 40.0], [4.0, 12.0], [0.3, 0.7], [0.5, 2.0]];
+const HOLD_STAR_Y: f64 = -12.0;
+const PICK_SPARK: [[f64; 2]; 3] = [[25.0, 55.0], [0.3, 0.55], [0.6, 1.5]];
+const PICK_PUSH: [f64; 2] = [0.25, 20.0];
+const BOUNCE_DUST: [[f64; 2]; 4] = [[-20.0, 20.0], [4.0, 12.0], [0.25, 0.45], [1.0, 1.8]];
+const BOUNCE_SPARK: [[f64; 2]; 3] = [[-90.0, 90.0], [60.0, 140.0], [0.1, 0.22]];
+const POOF_EMBER: [[f64; 2]; 4] = [[-28.0, 28.0], [14.0, 50.0], [0.4, 0.8], [0.5, 1.1]];
 static IRON: LazyLock<Vec<u32>> = LazyLock::new(|| ramp(&["#0e0d16", "#1d1c28", "#2f2e3e", "#474658", "#6a6a7e", "#9898ac"]));
 
 struct LidRow {
@@ -431,9 +491,9 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
     let rays = (0..nr)
         .map(|i| {
             let u = (i as f64 / (nr - 1) as f64) * 2.0 - 1.0;
-            let a = u * 1.05 + r.range(-0.06, 0.06);
-            let len = r.range(46.0, 64.0) * rl * (1.2 - 0.4 * u.abs());
-            let w = r.range(0.035, 0.08);
+            let a = u * RAY_FAN[0] + r.range(-RAY_FAN[1], RAY_FAN[1]);
+            let len = r.range(RAY_LEN[0], RAY_LEN[1]) * rl * (RAY_TAPER[0] - RAY_TAPER[1] * u.abs());
+            let w = r.range(RAY_W[0], RAY_W[1]);
             let d = r.range(0.0, 0.06);
             let f = r.range(5.0, 10.0);
             let ph = r.range(0.0, TAU);
@@ -448,9 +508,9 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
     for i in 0..n + ng {
         let gem = i >= n;
         let s = if i % 2 != 0 { 1.0 } else { -1.0 };
-        let a = s * r.range(0.1, 0.5) * spread;
-        let sp = r.range(190.0, 270.0) * toss;
-        let x = r.range(-7.0, 7.0);
+        let a = s * r.range(LOOT_FAN[0], LOOT_FAN[1]) * spread;
+        let sp = r.range(LOOT_SPEED[0], LOOT_SPEED[1]) * toss;
+        let x = r.range(-LOOT_AT[0], LOOT_AT[0]);
         let t0 = T_OPEN + 0.03 + r.range(0.0, 0.2);
         let ax = r.range(-0.6, 0.6);
         let spin = r.range(0.0, TAU);
@@ -460,13 +520,13 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
             gem,
             g: if gem { (i - n) % GEMS.len() } else { 0 },
             x,
-            y: -12.0,
+            y: LOOT_AT[1],
             vx: js::sin(a) * sp,
             vy: -js::cos(a) * sp,
             t0,
             up: false,
             rest: false,
-            r: if gem { 2.6 } else { 3.0 },
+            r: if gem { LOOT_R[1] } else { LOOT_R[0] },
             ax,
             spin,
             vs,
@@ -501,6 +561,103 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
         light: o.num("glow"),
         sparks: o.num("pickup_sparks") as usize,
     })
+}
+
+// the light inside: it builds through the rattles, flares as the lid goes, then settles and fades
+fn inner_at(t: f64, tc: f64) -> f64 {
+    if t < T_OPEN {
+        let mut k = 0.1 + 0.45 * smooth(0.0, T_OPEN, t) + 0.5 * smooth(T_OPEN - 0.14, T_OPEN, t);
+        for [t0, s] in RATTLES {
+            if t > t0 {
+                k += 0.45 * s * js::exp(-(t - t0) * 9.0);
+            }
+        }
+        return k;
+    }
+    (0.62 + 0.3 * js::exp(-(t - T_OPEN) * 5.0)) * (1.0 - smooth(tc - 0.3, T_POOF, t)) + 0.05 * js::sin(t * 9.0)
+}
+
+// the chest's scratch layer, the shadow, the pool and the glow at their strongest (the light inside, scanned over
+// the whole run), the rays over every fan angle with its length, the lights, the flare, the sparks and dust, the
+// seam's rays, and the loot: x within the clamp, y from the top of its throw to the floor, with its glows,
+// glints, lights, rings and what it kicks up
+fn geometry(o: &Opts) -> Geometry {
+    let (toss, rl, glow, hold) = (o.num("toss"), o.num("ray_len"), o.num("glow"), o.num("hold"));
+    let mut g: f64 = 0.0;
+    let mut t = 0.0;
+    while t <= DURATION {
+        g = g.max(inner_at(t, hold) * glow);
+        t += 1.0 / 240.0;
+    }
+    let x = [-CLAMP, CLAMP];
+    let up = |p: [f64; 2]| [-p[1], -p[0]];
+    let sym = |p: [f64; 2]| [-p[1], p[1]];
+    let rx = POOL[0] + POOL[1] * g;
+    let mut e = Extent::new(-CHEST_AT[0] + SHAKE_MAX, -CHEST_AT[1] + HOP, CHEST_AT[0] + CHEST_SIZE[0] as f64 + SHAKE_MAX, CHEST_AT[1] + CHEST_SIZE[1] as f64);
+    e = e.union(blob_shadow_reach([0.0, 0.0], SHADOW_RX, 0.0));
+    e = e.union(box_reach(-rx, -POOL[2], rx, POOL[2]));
+    e = e.union(reach(0.0, AURA[0], glow_radius(AURA[1] + AURA[2] * g, (AURA[3] + AURA[4]) * g)));
+    for l in [BURST_LIGHT, FLASH_LIGHT, POOF_LIGHT] {
+        e = e.union(reach(0.0, l[0], glow_radius(l[1], l[2])));
+    }
+    e = e.union(reach(0.0, FLARE[0], FLARE[1]));
+    // the seam's rays, shot out of the crack from x up to the shake and the jitter off the strip
+    let sx = 10.5 + 0.75 + SHAKE_MAX;
+    let fan = SEAM[3] * sx / SEAM[2];
+    e = e.union(sweep(ray_reach(0.0, -10.0 - HOP, [-PI / 2.0 - fan, -PI / 2.0 + fan], SEAM[0] + SEAM[1], 4.0), [-sx, sx], [0.0, 0.0]));
+    // the rays: each slice of the fan with the length that goes with it
+    let a_max = RAY_FAN[0] + RAY_FAN[1];
+    let mouth = RAY_AT[0] * js::sin(a_max);
+    for sgn in [-1.0, 1.0] {
+        for i in 0..8 {
+            let (u0, u1) = (i as f64 / 8.0, (i + 1) as f64 / 8.0);
+            let (lo, hi) = (js::min(sgn * u0, sgn * u1), js::max(sgn * u0, sgn * u1));
+            let len = RAY_LEN[1] * rl * (RAY_TAPER[0] - RAY_TAPER[1] * u0) * (RAY_WOB[0] + RAY_WOB[1]);
+            let a = [lo * RAY_FAN[0] - RAY_FAN[1] - PI / 2.0, hi * RAY_FAN[0] + RAY_FAN[1] - PI / 2.0];
+            e = e.union(sweep(ray_reach(0.0, RAY_AT[1], a, len, RAY_PAD), [-mouth, mouth], [0.0, 0.0]));
+        }
+    }
+    // dust and sparks thrown by the chest
+    e = e.union(dust(&Fly::over(sym(RATTLE_DUST[0]), [DUST_Y; 2], sym(RATTLE_DUST[1]), up(RATTLE_DUST[2]), RATTLE_DUST[3][1]), RATTLE_DUST[4][1]));
+    e = e.union(dust(&Fly::over(sym(OPEN_DUST[0]), [DUST_Y; 2], sym(OPEN_DUST[1]), up(OPEN_DUST[2]), OPEN_DUST[3][1]), OPEN_DUST[4][1]));
+    e = e.union(spark(&Fly::over(BURST[2], [BURST_Y; 2], [0.0; 2], [0.0; 2], BURST[3][1]).polar([-PI / 2.0 + BURST[0][0], -PI / 2.0 + BURST[0][1]], BURST[1]), 0.0));
+    e = e.union(twinkle(&Fly::over(ANTIC[0], [ANTIC_Y; 2], [ANTIC[0][0] * ANTIC_VX, ANTIC[0][1] * ANTIC_VX], up(ANTIC[1]), ANTIC[2][1]), ANTIC[3][1]));
+    e = e.union(ember(&Fly::over(HOLD_EMBER[0], [HOLD_EMBER_Y; 2], HOLD_EMBER[1], up(HOLD_EMBER[2]), HOLD_EMBER[3][1]), HOLD_EMBER[4][1]));
+    let (cos, sin) = trig_range(HOLD_STAR[0]);
+    let (star_x, star_y) = (times(sin, HOLD_STAR[1]), times(cos, HOLD_STAR[1]));
+    e = e.union(twinkle(&Fly::over(star_x, [HOLD_STAR_Y - star_y[1], HOLD_STAR_Y - star_y[0]], [0.0; 2], up(HOLD_STAR[2]), HOLD_STAR[3][1]), HOLD_STAR[4][1]));
+    // the chest's pieces as it dissolves
+    e = e.union(ember(&Fly::over([CHEST_AT[0], CHEST_AT[0] + CHEST_SIZE[0] as f64], [CHEST_AT[1], CHEST_AT[1] + CHEST_SIZE[1] as f64], POOF_EMBER[0], up(POOF_EMBER[1]), POOF_EMBER[2][1]), POOF_EMBER[3][1]));
+    if o.num("coins") + o.num("gems") > 0.0 {
+        let top = sim_span(-LOOT_SPEED[1] * toss, GRAVITY, 0.0, 1.0)[0];
+        let fly = [LOOT_AT[1] + top, -1.5];
+        let air = [fly[0] - LIFT, fly[1]];
+        let boxr = js::max(LOOT_R[0].ceil() + 2.0, (LOOT_R[1] * 1.4).ceil() + 2.0) + 2.5;
+        e = e.union(sweep(Extent::ZERO.grow(boxr), x, air));
+        e = e.union(sweep(reach(0.0, 0.0, glow_radius(LOOT_GLOW[0], LOOT_GLOW[1])), x, air));
+        e = e.union(sweep(glint_reach(LOOT_GLINT[0], LOOT_GLINT[1]), [-CLAMP - 1.0, CLAMP - 1.0], [-4.5, -3.0]));
+        e = e.union(sweep(blob_shadow_reach(x, LOOT_SHADOW, 0.0), [0.0; 2], [0.0; 2]));
+        e = e.union(sweep(reach(0.0, LAND_LIGHT[0], glow_radius(LAND_LIGHT[1], LAND_LIGHT[2])), x, [0.0; 2]));
+        // collected: its light, ring and glint sit above where it lies
+        let pop = [fly[0] - LIGHT_UP, -3.1 - LIGHT_UP];
+        let ring = reach(0.0, 0.0, RING[0] + RING[1] + 1.5).union(reach(0.0, 0.0, glow_radius(RING[2], RING[3]))).union(glint_reach(RING[4], RING[5]));
+        e = e.union(sweep(reach(0.0, 0.0, glow_radius(PICK_LIGHT[0], PICK_LIGHT[1])).union(ring), x, pop));
+        if o.num("pickup_sparks") > 0.0 {
+            // the push is 25% of x towards the middle: in slices of x, each side with its own
+            for s in [-1.0, 1.0] {
+                for i in 0..8 {
+                    let xs = [CLAMP * i as f64 / 8.0, CLAMP * (i + 1) as f64 / 8.0].map(|v| v * s);
+                    let px = [js::min(xs[0], xs[1]) * -PICK_PUSH[0], js::max(xs[0], xs[1]) * -PICK_PUSH[0]];
+                    let (lo, hi) = (js::min(px[0], px[1]), js::max(px[0], px[1]));
+                    let from = [js::min(xs[0], xs[1]), js::max(xs[0], xs[1])];
+                    e = e.union(twinkle(&Fly::over(from, pop, [0.0; 2], [0.0; 2], PICK_SPARK[1][1]).polar([0.0, TAU], PICK_SPARK[0]).push([lo, hi], [-PICK_PUSH[1]; 2]), PICK_SPARK[2][1]));
+                }
+            }
+        }
+        e = e.union(dust(&Fly::over(x, [DUST_Y; 2], BOUNCE_DUST[0], up(BOUNCE_DUST[1]), BOUNCE_DUST[2][1]), BOUNCE_DUST[3][1]));
+        e = e.union(spark(&Fly::over(x, [DUST_Y; 2], BOUNCE_SPARK[0], up(BOUNCE_SPARK[1]), BOUNCE_SPARK[2][1]), 0.0));
+    }
+    e.slack().geometry()
 }
 
 impl ChestOpen {
@@ -543,19 +700,8 @@ impl ChestOpen {
         let wd = w * (1.0f64 - z * z).sqrt();
         1.98 * (1.0 - js::exp(-z * w * u) * (js::cos(wd * u) + ((z * w) / wd) * js::sin(wd * u)))
     }
-    // the light inside: it builds through the rattles, flares as the lid goes, then settles and fades
     fn inner(&self) -> f64 {
-        let t = self.t;
-        if t < T_OPEN {
-            let mut k = 0.1 + 0.45 * smooth(0.0, T_OPEN, t) + 0.5 * smooth(T_OPEN - 0.14, T_OPEN, t);
-            for [t0, s] in RATTLES {
-                if t > t0 {
-                    k += 0.45 * s * js::exp(-(t - t0) * 9.0);
-                }
-            }
-            return k;
-        }
-        (0.62 + 0.3 * js::exp(-(t - T_OPEN) * 5.0)) * (1.0 - smooth(self.t_collect - 0.3, T_POOF, t)) + 0.05 * js::sin(t * 9.0)
+        inner_at(self.t, self.t_collect)
     }
     fn ray_k(&self, r: &Ray) -> f64 {
         let t = self.t;
@@ -579,63 +725,63 @@ impl Sim for ChestOpen {
             if s > 0.5 && t - dt < t0 + 0.05 && t >= t0 + 0.05 {
                 for i in 0..4 {
                     let sd = if i % 2 != 0 { 1.0 } else { -1.0 };
-                    let x = sd * r.range(9.0, 13.0);
-                    let vx = sd * r.range(20.0, 50.0);
-                    let vy = -r.range(2.0, 8.0);
-                    let life = r.range(0.3, 0.5);
-                    let size = r.range(1.2, 2.2) * s;
-                    ps.spawn(P::DUST, x, -1.0, vx, vy, life, dc, size, 0.0, 0);
+                    let x = sd * r.range(RATTLE_DUST[0][0], RATTLE_DUST[0][1]);
+                    let vx = sd * r.range(RATTLE_DUST[1][0], RATTLE_DUST[1][1]);
+                    let vy = -r.range(RATTLE_DUST[2][0], RATTLE_DUST[2][1]);
+                    let life = r.range(RATTLE_DUST[3][0], RATTLE_DUST[3][1]);
+                    let size = r.range(RATTLE_DUST[4][0], RATTLE_DUST[4][1]) * s;
+                    ps.spawn(P::DUST, x, DUST_Y, vx, vy, life, dc, size, 0.0, 0);
                 }
             }
         }
         // anticipation: motes of light squeeze out of the seam and the keyhole
         if t < T_OPEN && r.chance(g * 0.08) {
-            let x = r.range(-11.0, 11.0);
-            let vy = -r.range(8.0, 30.0);
-            let life = r.range(0.3, 0.6);
+            let x = r.range(ANTIC[0][0], ANTIC[0][1]);
+            let vy = -r.range(ANTIC[1][0], ANTIC[1][1]);
+            let life = r.range(ANTIC[2][0], ANTIC[2][1]);
             let col = if r.chance(0.5) { c[6] } else { c[5] };
-            let size = r.range(0.4, 1.2);
-            ps.spawn(P::STAR, x, -10.0, x * 1.5, vy, life, col, size, 0.0, 0);
+            let size = r.range(ANTIC[3][0], ANTIC[3][1]);
+            ps.spawn(P::STAR, x, ANTIC_Y, x * ANTIC_VX, vy, life, col, size, 0.0, 0);
         }
         if !self.opened && t >= T_OPEN {
             self.opened = true;
-            lights.add(0.0, -18.0, 64.0, c[5], 0.45, 0.7);
-            lights.add(0.0, -16.0, 22.0, WHITE, 0.35, 0.1);
+            lights.add(0.0, BURST_LIGHT[0], BURST_LIGHT[1], c[5], BURST_LIGHT[2], BURST_LIGHT[3]);
+            lights.add(0.0, FLASH_LIGHT[0], FLASH_LIGHT[1], WHITE, FLASH_LIGHT[2], FLASH_LIGHT[3]);
             for _ in 0..7 {
-                let a = -PI / 2.0 + r.range(-1.1, 1.1);
-                let sp = r.range(120.0, 260.0);
-                let x = r.range(-8.0, 8.0);
-                let life = r.range(0.12, 0.26);
-                ps.spawn(P::SPARK, x, -13.0, js::cos(a) * sp, js::sin(a) * sp, life, WHITE, 1.0, 0.0, 0);
+                let a = -PI / 2.0 + r.range(BURST[0][0], BURST[0][1]);
+                let sp = r.range(BURST[1][0], BURST[1][1]);
+                let x = r.range(BURST[2][0], BURST[2][1]);
+                let life = r.range(BURST[3][0], BURST[3][1]);
+                ps.spawn(P::SPARK, x, BURST_Y, js::cos(a) * sp, js::sin(a) * sp, life, WHITE, 1.0, 0.0, 0);
             }
             for _ in 0..8 {
                 let s = r.sign();
-                let x = s * r.range(10.0, 14.0);
-                let vx = s * r.range(30.0, 80.0);
-                let vy = -r.range(2.0, 10.0);
-                let life = r.range(0.4, 0.7);
-                let size = r.range(1.6, 3.0);
-                ps.spawn(P::DUST, x, -1.0, vx, vy, life, dc, size, 0.0, 0);
+                let x = s * r.range(OPEN_DUST[0][0], OPEN_DUST[0][1]);
+                let vx = s * r.range(OPEN_DUST[1][0], OPEN_DUST[1][1]);
+                let vy = -r.range(OPEN_DUST[2][0], OPEN_DUST[2][1]);
+                let life = r.range(OPEN_DUST[3][0], OPEN_DUST[3][1]);
+                let size = r.range(OPEN_DUST[4][0], OPEN_DUST[4][1]);
+                ps.spawn(P::DUST, x, DUST_Y, vx, vy, life, dc, size, 0.0, 0);
             }
         }
         // the hold: gold dust rising out of the hoard, twinkles in the light
         if t > T_OPEN && t < self.t_collect {
             if r.chance(0.22) {
-                let x = r.range(-9.0, 9.0);
-                let vx = r.range(-12.0, 12.0);
-                let vy = -r.range(25.0, 60.0);
-                let life = r.range(0.8, 1.5);
-                let size = r.range(0.8, 1.6);
-                ps.spawn(P::EMBER, x, -13.0, vx, vy, life, c[5], size, 0.0, 0);
+                let x = r.range(HOLD_EMBER[0][0], HOLD_EMBER[0][1]);
+                let vx = r.range(HOLD_EMBER[1][0], HOLD_EMBER[1][1]);
+                let vy = -r.range(HOLD_EMBER[2][0], HOLD_EMBER[2][1]);
+                let life = r.range(HOLD_EMBER[3][0], HOLD_EMBER[3][1]);
+                let size = r.range(HOLD_EMBER[4][0], HOLD_EMBER[4][1]);
+                ps.spawn(P::EMBER, x, HOLD_EMBER_Y, vx, vy, life, c[5], size, 0.0, 0);
             }
             if r.chance(0.12) {
-                let a = r.range(-1.0, 1.0);
-                let d = r.range(10.0, 40.0);
-                let vy = -r.range(4.0, 12.0);
-                let life = r.range(0.3, 0.7);
+                let a = r.range(HOLD_STAR[0][0], HOLD_STAR[0][1]);
+                let d = r.range(HOLD_STAR[1][0], HOLD_STAR[1][1]);
+                let vy = -r.range(HOLD_STAR[2][0], HOLD_STAR[2][1]);
+                let life = r.range(HOLD_STAR[3][0], HOLD_STAR[3][1]);
                 let col = if r.chance(0.5) { WHITE } else { c[6] };
-                let size = r.range(0.5, 2.0);
-                ps.spawn(P::STAR, js::sin(a) * d, -12.0 - js::cos(a) * d, 0.0, vy, life, col, size, 0.0, 0);
+                let size = r.range(HOLD_STAR[4][0], HOLD_STAR[4][1]);
+                ps.spawn(P::STAR, js::sin(a) * d, HOLD_STAR_Y - js::cos(a) * d, 0.0, vy, life, col, size, 0.0, 0);
             }
         }
         // the loot flies, bounces and settles
@@ -646,16 +792,16 @@ impl Sim for ChestOpen {
             it.up = true;
             if t >= it.pop + 0.13 {
                 it.gone = true;
-                let y = it.y - 6.0;
+                let y = it.y - LIGHT_UP;
                 let gm = &GEMS[it.g];
                 if it.gem {
                     rings.push(Ring { x: it.x, y, t0: t });
                 }
-                lights.add(it.x, y, 18.0, if it.gem { gm[4] } else { c[5] }, 0.65, 0.25);
+                lights.add(it.x, y, PICK_LIGHT[0], if it.gem { gm[4] } else { c[5] }, PICK_LIGHT[1], PICK_LIGHT[2]);
                 for i in 0..self.sparks {
                     let a = r.range(0.0, TAU);
-                    let sp = r.range(25.0, 55.0);
-                    let life = r.range(0.3, 0.55);
+                    let sp = r.range(PICK_SPARK[0][0], PICK_SPARK[0][1]);
+                    let life = r.range(PICK_SPARK[1][0], PICK_SPARK[1][1]);
                     let col = if i != 0 {
                         if it.gem {
                             gm[5]
@@ -665,22 +811,22 @@ impl Sim for ChestOpen {
                     } else {
                         WHITE
                     };
-                    let size = r.range(0.6, 1.5);
-                    ps.spawn(P::STAR, it.x, y, js::cos(a) * sp - it.x * 0.25, js::sin(a) * sp - 20.0, life, col, size, 0.0, 0);
+                    let size = r.range(PICK_SPARK[2][0], PICK_SPARK[2][1]);
+                    ps.spawn(P::STAR, it.x, y, js::cos(a) * sp - it.x * PICK_PUSH[0], js::sin(a) * sp - PICK_PUSH[1], life, col, size, 0.0, 0);
                 }
                 continue;
             }
             if it.rest {
                 it.settle += dt;
                 it.vx -= it.vx * 9.0 * dt;
-                it.x = clamp(it.x + it.vx * dt, -74.0, 74.0);
+                it.x = clamp(it.x + it.vx * dt, -CLAMP, CLAMP);
                 continue;
             }
-            it.vy += 950.0 * dt;
+            it.vy += GRAVITY * dt;
             it.x += it.vx * dt;
             // keep the loot on the canvas: the far ones skid back off its edge
-            if it.x.abs() > 74.0 {
-                it.x = js::sign(it.x) * 74.0;
+            if it.x.abs() > CLAMP {
+                it.x = js::sign(it.x) * CLAMP;
                 it.vx *= -0.3;
             }
             it.y += it.vy * dt;
@@ -689,19 +835,19 @@ impl Sim for ChestOpen {
             if bottom >= -0.5 && it.vy > 0.0 {
                 it.y = -0.5 - it.r;
                 if it.vy > 110.0 {
-                    let vx = r.range(-20.0, 20.0);
-                    let vy = -r.range(4.0, 12.0);
-                    let life = r.range(0.25, 0.45);
-                    let size = r.range(1.0, 1.8);
-                    ps.spawn(P::DUST, it.x, -1.0, vx, vy, life, dc, size, 0.0, 0);
+                    let vx = r.range(BOUNCE_DUST[0][0], BOUNCE_DUST[0][1]);
+                    let vy = -r.range(BOUNCE_DUST[1][0], BOUNCE_DUST[1][1]);
+                    let life = r.range(BOUNCE_DUST[2][0], BOUNCE_DUST[2][1]);
+                    let size = r.range(BOUNCE_DUST[3][0], BOUNCE_DUST[3][1]);
+                    ps.spawn(P::DUST, it.x, DUST_Y, vx, vy, life, dc, size, 0.0, 0);
                     if it.vy > 220.0 {
                         for _ in 0..2 {
-                            let vx = r.range(-90.0, 90.0);
-                            let vy = -r.range(60.0, 140.0);
-                            let life = r.range(0.1, 0.22);
-                            ps.spawn(P::SPARK, it.x, -1.0, vx, vy, life, WHITE, 1.0, 0.0, 0);
+                            let vx = r.range(BOUNCE_SPARK[0][0], BOUNCE_SPARK[0][1]);
+                            let vy = -r.range(BOUNCE_SPARK[1][0], BOUNCE_SPARK[1][1]);
+                            let life = r.range(BOUNCE_SPARK[2][0], BOUNCE_SPARK[2][1]);
+                            ps.spawn(P::SPARK, it.x, DUST_Y, vx, vy, life, WHITE, 1.0, 0.0, 0);
                         }
-                        lights.add(it.x, -2.0, 9.0, c[5], 0.5, 0.12);
+                        lights.add(it.x, LAND_LIGHT[0], LAND_LIGHT[1], c[5], LAND_LIGHT[2], LAND_LIGHT[3]);
                     }
                     it.vy = -it.vy * 0.42;
                     it.vx *= 0.5;
@@ -716,9 +862,9 @@ impl Sim for ChestOpen {
         if !self.poofed && t >= T_POOF {
             // the empty chest dissolves from the lid down into rising gold dust
             self.poofed = true;
-            lights.add(0.0, -12.0, 40.0, c[5], 0.5, 0.6);
-            let mut l = Offscreen::new(40, 44);
-            l.begin(-20.0, -32.0);
+            lights.add(0.0, POOF_LIGHT[0], POOF_LIGHT[1], c[5], POOF_LIGHT[2], POOF_LIGHT[3]);
+            let mut l = Offscreen::new(CHEST_SIZE[0], CHEST_SIZE[1]);
+            l.begin(CHEST_AT[0], CHEST_AT[1]);
             paint_chest(&mut l, c, w, lid0, 0.3);
             l.outline(w[0], false);
             let f = &l.f;
@@ -742,10 +888,10 @@ impl Sim for ChestOpen {
             if !b.done && t >= b.td {
                 b.done = true;
                 if b.mote {
-                    let vx = r.range(-28.0, 28.0);
-                    let vy = -r.range(14.0, 50.0);
-                    let life = r.range(0.4, 0.8);
-                    let size = r.range(0.5, 1.1);
+                    let vx = r.range(POOF_EMBER[0][0], POOF_EMBER[0][1]);
+                    let vy = -r.range(POOF_EMBER[1][0], POOF_EMBER[1][1]);
+                    let life = r.range(POOF_EMBER[2][0], POOF_EMBER[2][1]);
+                    let size = r.range(POOF_EMBER[3][0], POOF_EMBER[3][1]);
                     dust.spawn(P::EMBER, b.x + 0.5, b.y + 0.5, vx, vy, life, c[5], size, 0.0, 0);
                 }
             }
@@ -762,7 +908,7 @@ impl Sim for ChestOpen {
     fn draw_back(&mut self, p: &mut Painter<'_>, _t: f64, _o: &Opts) {
         let t = self.t;
         if t < T_POOF + 0.2 {
-            blob_shadow(p, 0.0, 15.0, 1.0 - smooth(T_POOF, T_POOF + 0.2, t), 0.0);
+            blob_shadow(p, 0.0, SHADOW_RX, 1.0 - smooth(T_POOF, T_POOF + 0.2, t), 0.0);
         }
         p.on(Layer::Base);
         self.ps.draw(p, Some(pixelfx::core::Pass::Back));
@@ -775,11 +921,11 @@ impl Sim for ChestOpen {
         let th = self.lid_angle(sh.lid);
         // light on the floor and round the chest
         let open = if t >= T_OPEN { 1.0 } else { 0.0 };
-        pool(p, 0.0, 0.0, 30.0 + 10.0 * g, 4.0, c[4], (0.1 + 0.18 * open) * g);
-        p.glow(0.0, -16.0, 24.0 + 8.0 * g, c[4], (0.1 + 0.2 * open) * g);
+        pool(p, 0.0, 0.0, POOL[0] + POOL[1] * g, POOL[2], c[4], (POOL[3] + POOL[4] * open) * g);
+        p.glow(0.0, AURA[0], AURA[1] + AURA[2] * g, c[4], (AURA[3] + AURA[4] * open) * g);
         if t < T_POOF {
-            let mut l = Offscreen::new(40, 44);
-            l.begin(-20.0, -32.0);
+            let mut l = Offscreen::new(CHEST_SIZE[0], CHEST_SIZE[1]);
+            l.begin(CHEST_AT[0], CHEST_AT[1]);
             paint_chest(&mut l, c, w, th, js::min(1.2, g));
             l.outline(w[0], false);
             l.draw(p, sh.dx, -sh.hop, 1.0, None);
@@ -810,8 +956,8 @@ impl Sim for ChestOpen {
             if sh.lid > 0.015 {
                 for i in 0..8 {
                     let x = -10.5 + i as f64 * 3.0 + sh.dx + (rand!(i, 3) - 0.5) * 1.5;
-                    let a = -PI / 2.0 + (x / 11.0) * 1.25;
-                    let l = (7.0 + rand!(i, (t * 30.0).floor(), 1) * 12.0) * js::min(1.0, sh.lid / 0.05);
+                    let a = -PI / 2.0 + (x / SEAM[2]) * SEAM[3];
+                    let l = (SEAM[0] + rand!(i, (t * 30.0).floor(), 1) * SEAM[1]) * js::min(1.0, sh.lid / 0.05);
                     let y0 = -10.0 - sh.hop;
                     p.line(
                         x,
@@ -831,15 +977,15 @@ impl Sim for ChestOpen {
             if k <= 0.01 {
                 continue;
             }
-            let ox = js::sin(r.a) * 7.0;
-            let oy = -12.0;
+            let ox = js::sin(r.a) * RAY_AT[0];
+            let oy = RAY_AT[1];
             let dx = js::sin(r.a);
             let dy = -js::cos(r.a);
-            let len = r.len * (0.88 + 0.12 * js::sin(t * r.f * 0.7 + r.ph));
+            let len = r.len * (RAY_WOB[0] + RAY_WOB[1] * js::sin(t * r.f * 0.7 + r.ph));
             let tw = js::tan(r.w);
             let x1 = ox + dx * len;
             let y1 = oy + dy * len;
-            p.shade(js::min(ox, x1) - 8.0, js::min(oy, y1) - 8.0, js::max(ox, x1) + 8.0, js::max(oy, y1) + 8.0, |x, y, out| {
+            p.shade(js::min(ox, x1) - RAY_PAD, js::min(oy, y1) - RAY_PAD, js::max(ox, x1) + RAY_PAD, js::max(oy, y1) + RAY_PAD, |x, y, out| {
                 let rx = x - ox;
                 let ry = y - oy;
                 let d = rx * dx + ry * dy;
@@ -860,7 +1006,7 @@ impl Sim for ChestOpen {
         // the release: a flare out of the mouth
         if (T_OPEN..T_OPEN + 0.2).contains(&t) {
             let a = (t - T_OPEN) / 0.2;
-            flare(p, 0.0, -14.0, 22.0 * js::pow(1.0 - a, 1.4), 1.0 - a, c);
+            flare(p, 0.0, FLARE[0], FLARE[1] * js::pow(1.0 - a, 1.4), 1.0 - a, c);
         }
         // the loot
         let mut il = Offscreen::new(16, 16);
@@ -870,7 +1016,7 @@ impl Sim for ChestOpen {
             }
             let gm = &GEMS[it.g];
             let pu = t - it.pop;
-            let lift = if pu > 0.0 { 6.0 * ease::out_cubic(clamp01(pu / 0.1)) } else { 0.0 };
+            let lift = if pu > 0.0 { LIFT * ease::out_cubic(clamp01(pu / 0.1)) } else { 0.0 };
             let wh = pu > 0.095;
             let mut y = it.y - lift;
             let mut ax = it.ax;
@@ -886,7 +1032,7 @@ impl Sim for ChestOpen {
             }
             if it.y > -10.0 {
                 p.on(Layer::Back);
-                blob_shadow(p, it.x, 3.0, 0.7 * (1.0 - clamp01(-it.y / 30.0)), 0.0);
+                blob_shadow(p, it.x, LOOT_SHADOW, 0.7 * (1.0 - clamp01(-it.y / 30.0)), 0.0);
                 p.on(Layer::Base);
             }
             if it.gem {
@@ -894,24 +1040,24 @@ impl Sim for ChestOpen {
             } else {
                 coin(&mut il, p, if flat { js::round(it.x) + 0.5 } else { it.x }, y, it.r, ax, if flat { js::acos(0.5) } else { spin }, c, wh, 1.0, !flat);
             }
-            p.glow(it.x, y, 9.0, if it.gem { gm[4] } else { c[5] }, if it.rest { 0.26 } else { 0.18 });
+            p.glow(it.x, y, LOOT_GLOW[0], if it.gem { gm[4] } else { c[5] }, if it.rest { LOOT_GLOW[1] } else { LOOT_GLOW[2] });
             p.glow(it.x, y, 3.0, WHITE, 0.12);
             // resting loot glints in turn
             if it.rest && t < it.pop {
                 let u = (t * 0.9 + it.ph) % 1.0;
                 if u < 0.16 {
                     let col = if it.gem { gm[5] } else { c[6] };
-                    glint(p, it.x - 1.0, y - 1.5, 2.6 * js::sin((u / 0.16) * PI), col, 0.5, scale(col, 0.8));
+                    glint(p, it.x - 1.0, y - 1.5, LOOT_GLINT[0] * js::sin((u / 0.16) * PI), col, LOOT_GLINT[1], scale(col, 0.8));
                 }
             }
         }
         for r in &self.rings {
             let k = (t - r.t0) / 0.3;
             let e = ease::out_cubic(k);
-            p.ring(r.x, r.y, 2.0 + 5.0 * e, 1.0, if k < 0.3 { WHITE } else { c[6] }, 1.15 - k);
-            p.glow(r.x, r.y, 12.0, c[5], 0.45 * (1.0 - k));
+            p.ring(r.x, r.y, RING[0] + RING[1] * e, 1.0, if k < 0.3 { WHITE } else { c[6] }, 1.15 - k);
+            p.glow(r.x, r.y, RING[2], c[5], RING[3] * (1.0 - k));
             if k < 0.5 {
-                glint(p, r.x, r.y, 3.4 * (1.0 - k / 0.5), c[6], 0.55, scale(c[6], 0.8));
+                glint(p, r.x, r.y, RING[4] * (1.0 - k / 0.5), c[6], RING[5], scale(c[6], 0.8));
             }
         }
         self.ps.draw(p, Some(pixelfx::core::Pass::Front));

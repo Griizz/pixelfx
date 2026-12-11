@@ -1,6 +1,8 @@
 // The rays and the white-hearted glints follow Sprite Fusion's open-source sparkle
 // (https://www.spritefusion.com/pixel-art-vfx/sparkle), MIT License, Copyright (c) 2026 Hugo Duprez.
-use super::lib_::{blob_shadow, glint, Offscreen};
+use super::lib_::{blob_shadow, blob_shadow_reach, fan, glint, glint_reach, Offscreen};
+use pixelfx::core::bounds::{box_reach, glow_radius, reach, sweep};
+use pixelfx::core::fx::Geometry;
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -11,7 +13,7 @@ pub static EFFECT: Effect = Effect {
         name: "Power star",
         desc: "A fat bevelled star rocks side to side and swells on each beat, rays of light turning slowly behind it, sparks spinning off its points.",
         tags: &["pickup", "star", "power-up", "invincible", "bonus", "loop"],
-        geometry: fixed!(size: [88.0, 84.0], origin: [44.0, 76.0]),
+        geometry,
         duration: D,
         loop_: true,
         fps: 30.0,
@@ -53,6 +55,34 @@ pub static EFFECT: Effect = Effect {
 };
 
 const BEATS: [f64; 2] = [0.25, 0.75];
+// what reaches: the beat's peak (`swell` below), how far the star bobs, the halo (extra radius, width, extra
+// strength with the beat) and heart glow (radius, strength, extra), the shadow's half-width and the beat's share of
+// it, the rays (long and short length, swell with the beat), the beat sparks (speed base and spread, sideways speed,
+// gravity, drag, life, arm, strength), the specks (distance base and spread, squash), the twinkles (the same, arm,
+// strength, life) and the glint on the top arm (offset, rocking, arm, strength)
+const BEAT_MAX: f64 = 1.0;
+const BOB: f64 = 1.5;
+const HALO: [f64; 3] = [3.0, 13.0, 0.25];
+const HEART: [f64; 3] = [6.0, 0.12, 0.2];
+const SHADOW_RX: [f64; 2] = [9.0, 2.0];
+const RAY_LEN: [f64; 2] = [34.0, 22.0];
+const RAY_SWELL: f64 = 0.18;
+const SPARK_SPEED: [f64; 2] = [70.0, 30.0];
+const SPARK_TAN: f64 = 35.0;
+const SPARK_G: f64 = 60.0;
+const SPARK_DRAG: f64 = 4.0;
+const SPARK_LIFE: f64 = 0.45;
+const SPARK_ARM: f64 = 2.0;
+const SPARK_K: f64 = 0.45;
+const SPECK_D: [f64; 2] = [13.0, 20.0];
+const SPECK_SQUASH: f64 = 0.85;
+const TWINKLE_D: [f64; 2] = [15.0, 12.0];
+const TWINKLE_SQUASH: f64 = 0.85;
+const TWINKLE_ARM: f64 = 2.5;
+const TWINKLE_K: f64 = 0.4;
+const TWINKLE_LIFE: f64 = 0.3;
+const TOP_GLINT: [f64; 4] = [-2.0, -6.0, 3.0, 0.5];
+const ROCK: f64 = 0.22;
 
 fn la() -> f64 {
     js::atan2(-0.8, -0.6)
@@ -66,6 +96,35 @@ fn swell(ph: f64) -> f64 {
         s += js::exp(-u * 14.0) * (if 1.0 - u * 2.5 > 0.0 { 1.0 } else { 0.0 });
     }
     s
+}
+
+// the star bobs by `BOB` about `hover`, grows by `swell` on a beat (`BEAT_MAX`) and rocks by `ROCK`; round it go the
+// star (its radius, the outline and cell slop), the halo and heart glow, the rays behind it (each in a box of its
+// length + 2), the sparks (from each point, out and round by their speed in all directions for their life), the
+// specks and twinkles (above the floor, the specks only where they are drawn) and the glint on the top arm; on the
+// floor goes the shadow
+fn geometry(o: &Opts) -> Geometry {
+    let (hover, ro) = (o.num("hover"), o.num("outer"));
+    let sc = 1.0 + o.num("swell") * BEAT_MAX;
+    let above = Extent::new(1e9, 1e9, 1e9, -1.0);
+    let mut e = reach(0.0, 0.0, (ro + 0.5) * sc + 2.0)
+        .union(reach(0.0, 0.0, ro * sc + HALO[0] + glow_radius(HALO[1], o.num("halo") + HALO[2] * BEAT_MAX)))
+        .union(reach(0.0, 0.0, glow_radius(HEART[0], HEART[1] + HEART[2] * BEAT_MAX)))
+        .union(sweep(glint_reach(TOP_GLINT[2], TOP_GLINT[3]), [TOP_GLINT[0] - 4.0 * ROCK, TOP_GLINT[0] + 4.0 * ROCK], [TOP_GLINT[1], TOP_GLINT[1]]));
+    let len = RAY_LEN[0] * o.num("ray_len") * (1.0 + RAY_SWELL * BEAT_MAX) + 2.0;
+    e = e.union(box_reach(-len, -len, len, len));
+    let sparks = fan([0.0, 0.0], [0.0, 0.0], [0.0, TAU], [0.0, js::hypot((SPARK_SPEED[0] + SPARK_SPEED[1]) * o.num("spark_speed"), SPARK_TAN)], 0.0, SPARK_G, SPARK_DRAG, SPARK_LIFE);
+    e = e.union(sparks.plus(reach(0.0, 0.0, ro * sc)).plus(glint_reach(SPARK_ARM, SPARK_K)));
+    let (dx, dy) = (SPECK_D[0] + SPECK_D[1], TWINKLE_D[0] + TWINKLE_D[1]);
+    let ys = [-(hover + BOB), -(hover - BOB)];
+    let mut e = sweep(e, [0.0, 0.0], ys);
+    if o.num("specks") > 0.0 {
+        e = e.union(sweep(Extent::ZERO.grow(1.0), [-dx, dx], [ys[0] - dx * SPECK_SQUASH, ys[1] + dx * SPECK_SQUASH]).intersect(above));
+    }
+    if o.num("twinkles") > 0.0 {
+        e = e.union(sweep(glint_reach(TWINKLE_ARM, TWINKLE_K), [-dy, dy], [ys[0] - dy * TWINKLE_SQUASH, ys[1] + dy * TWINKLE_SQUASH]));
+    }
+    e.union(blob_shadow_reach([0.0, 0.0], SHADOW_RX[0] + SHADOW_RX[1] * BEAT_MAX, 0.0)).slack().geometry()
 }
 
 // the star: five arms, each with a ridge down its middle, the two halves catching the light differently
@@ -135,16 +194,16 @@ fn star(p: &mut Painter, c: &[u32], cx: f64, cy: f64, rot: f64, sc: f64, [ro, ri
 pub fn draw_back(p: &mut Painter, t: f64, o: &Opts) {
     let c = fit(&o.ramp("palette"), 8);
     let ph = t / D;
-    let y = -o.num("hover") - 1.5 * js::sin(ph * TAU * 2.0);
+    let y = -o.num("hover") - BOB * js::sin(ph * TAU * 2.0);
     let sw = swell(ph);
-    blob_shadow(p, 0.0, 9.0 + 2.0 * sw, 0.7, 0.0);
+    blob_shadow(p, 0.0, SHADOW_RX[0] + SHADOW_RX[1] * sw, 0.7, 0.0);
     p.on(Layer::Base);
     // rays turning behind it: long and short by turns, one ray's width a loop, swelling with the beat
     let (rays, ro, rl) = (o.num("rays") as usize, o.num("outer"), o.num("ray_len"));
     let spin = ph * ((TAU / rays as f64) * 2.0);
     for i in 0..rays {
         let a = spin + (i as f64 * TAU) / rays as f64;
-        let len = (if i % 2 != 0 { 22.0 } else { 34.0 }) * rl * (1.0 + 0.18 * sw);
+        let len = (if i % 2 != 0 { RAY_LEN[1] } else { RAY_LEN[0] }) * rl * (1.0 + RAY_SWELL * sw);
         let ca = js::cos(a);
         let sa = js::sin(a);
         let w = if i % 2 != 0 { 0.06 } else { 0.09 };
@@ -186,32 +245,32 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
     let c = fit(&o.ramp("palette"), 8);
     let seed = o.num("seed");
     let ph = t / D;
-    let y = -o.num("hover") - 1.5 * js::sin(ph * TAU * 2.0);
+    let y = -o.num("hover") - BOB * js::sin(ph * TAU * 2.0);
     let ro = o.num("outer");
     let sw = swell(ph);
-    let rot = 0.22 * js::sin(ph * TAU);
+    let rot = ROCK * js::sin(ph * TAU);
     let sc = 1.0 + o.num("swell") * sw;
-    p.glow_ring(0.0, y, ro * sc + 3.0, 13.0, c[4], o.num("halo") + 0.25 * sw);
-    p.glow(0.0, y, 6.0, c[6], 0.12 + 0.2 * sw);
+    p.glow_ring(0.0, y, ro * sc + HALO[0], HALO[1], c[4], o.num("halo") + HALO[2] * sw);
+    p.glow(0.0, y, HEART[0], c[6], HEART[1] + HEART[2] * sw);
     star(p, &c, 0.0, y, rot, sc, [ro, o.num("inner")]);
     // on each beat a spark spins off every point
     p.on(Layer::Front);
     let (ns, sspeed) = (o.num("sparks") as usize, o.num("spark_speed"));
     for b in BEATS {
         let age = ((((ph - b) % 1.0) + 1.0) % 1.0) * D;
-        if age > 0.45 {
+        if age > SPARK_LIFE {
             continue;
         }
         for i in 0..ns {
             let a = rot + (i as f64 * TAU) / ns as f64 - PI / 2.0;
-            let sp = (70.0 + rand!(i, b * 10.0, 3) * 30.0) * sspeed;
-            let tan = 35.0;
+            let sp = (SPARK_SPEED[0] + rand!(i, b * 10.0, 3) * SPARK_SPEED[1]) * sspeed;
+            let tan = SPARK_TAN;
             let vx = js::cos(a) * sp - js::sin(a) * tan;
             let vy = js::sin(a) * sp + js::cos(a) * tan;
-            let [x, yy] = fly(js::cos(a) * ro * sc, y + js::sin(a) * ro * sc, vx, vy, age, 60.0, 4.0);
-            let k = 1.0 - age / 0.45;
+            let [x, yy] = fly(js::cos(a) * ro * sc, y + js::sin(a) * ro * sc, vx, vy, age, SPARK_G, SPARK_DRAG);
+            let k = 1.0 - age / SPARK_LIFE;
             let col = if k > 0.5 { WHITE } else { c[6] };
-            glint(p, x, yy, js::round(2.0 * k), col, 0.45 * k, scale(col, 0.8));
+            glint(p, x, yy, js::round(SPARK_ARM * k), col, SPARK_K * k, scale(col, 0.8));
         }
     }
     // specks of light winking round it, and small stars popping one after another
@@ -223,8 +282,8 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
             continue;
         }
         let a = rand!(i, 1, seed) * TAU;
-        let d = 13.0 + rand!(i, 2, seed) * 20.0;
-        let sy = y + js::sin(a) * d * 0.85;
+        let d = SPECK_D[0] + rand!(i, 2, seed) * SPECK_D[1];
+        let sy = y + js::sin(a) * d * SPECK_SQUASH;
         if sy < -2.0 {
             p.px(js::cos(a) * d, sy, if rand!(f, i, 5) < 0.5 { WHITE } else { c[6] });
         }
@@ -232,20 +291,20 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
     let nt = o.num("twinkles") as usize;
     for i in 0..nt {
         let fi = i as f64;
-        let life = 0.3;
+        let life = TWINKLE_LIFE;
         let age = (((t - ((fi + 0.3) / nt as f64) * D) % D) + D) % D;
         if age > life {
             continue;
         }
         let a = rand!(i, 7, seed) * TAU;
-        let d = 15.0 + rand!(i, 8, seed) * 12.0;
+        let d = TWINKLE_D[0] + rand!(i, 8, seed) * TWINKLE_D[1];
         let k = js::sin((age / life) * PI);
         let col = if i % 2 != 0 { c[6] } else { WHITE };
-        glint(p, js::cos(a) * d, y + js::sin(a) * d * 0.85, js::round(2.5 * k), col, 0.4 * k, scale(col, 0.8));
+        glint(p, js::cos(a) * d, y + js::sin(a) * d * TWINKLE_SQUASH, js::round(TWINKLE_ARM * k), col, TWINKLE_K * k, scale(col, 0.8));
     }
     // a glint on the top arm now and then
     let g = ((ph + 0.1) % 0.5) / 0.5;
     if g < 0.14 {
-        glint(p, -2.0 + rot * 4.0, y - 6.0, 3.0 * js::sin((g / 0.14) * PI), WHITE, 0.5, scale(WHITE, 0.8));
+        glint(p, TOP_GLINT[0] + rot * 4.0, y + TOP_GLINT[1], TOP_GLINT[2] * js::sin((g / 0.14) * PI), WHITE, TOP_GLINT[3], scale(WHITE, 0.8));
     }
 }

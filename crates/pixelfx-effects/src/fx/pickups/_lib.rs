@@ -8,6 +8,54 @@ use pixelfx::core::js;
 use pixelfx::core::*;
 use std::collections::HashMap;
 use std::sync::LazyLock;
+use pixelfx::core::bounds::{flown, glow_radius, rect, times, trig_range};
+
+// ---- reach: the cells the helpers below cover, relative to the point they are drawn at, for `geometry`
+
+/// The cells a `glint` of arm up to `arm` and glow strength at most `k` covers round its point: the cross `arm` cells
+/// each way (the point is floored, so one more) and the glow of `3 + 2.5 arm`.
+pub fn glint_reach(arm: f64, k: f64) -> Extent {
+    let n = js::round(arm);
+    Extent::ZERO.grow(js::max(n + 1.0, glow_radius(3.0 + n * 2.5, k) + 1.0))
+}
+
+/// The cells a `blob_shadow` of half-width up to `rx` centred anywhere in `x` (`[lo, hi]`) on row `y` covers: that row
+/// and the next.
+pub fn blob_shadow_reach(x: [f64; 2], rx: f64, y: f64) -> Extent {
+    rect([x[0] - rx - 0.5, x[1] + rx + 0.5], [y, y + 2.0])
+}
+
+/// The cells a `draw_gem` of `g` at (`x`, `y`) covers, round that point: its scratch box, `ceil r + 2` to the sides,
+/// `top + 2` up and `bottom + 2` down, from the rounded centre.
+pub fn gem_reach(g: &Gem) -> Extent {
+    let (rr, top, bot) = (g.r.ceil() + 2.0, (g.top + 2.0).ceil(), (g.bottom + 2.0).ceil());
+    Extent::new(rr + 0.5, top + 0.5, rr + 1.5, bot + 1.5)
+}
+
+/// The cells a `coin3d` of radius `r` and thickness `th` at (`x`, `y`) covers: its scratch box of `ceil(r + th) + 2`.
+pub fn coin3d_reach(r: f64, th: f64) -> Extent {
+    let bb = (r + th).ceil() + 2.0;
+    Extent::new(bb + 0.5, bb + 0.5, bb + 1.5, bb + 1.5)
+}
+
+/// How many launch-angle slices `fan` bounds a fan of flights by.
+const FAN_SLICES: usize = 8;
+
+/// Where closed-form `fly(x, y, cos a * v, sin a * v + lift, t, g, drag)` bodies go, launched at an angle in `a`
+/// (`[lo, hi]`) and a speed in `v`, starting anywhere in `x` and `y`: the union of `flown` over `FAN_SLICES` slices of
+/// the angle, which follows a fan far tighter than the whole of it at once.
+#[allow(clippy::too_many_arguments)]
+pub fn fan(x: [f64; 2], y: [f64; 2], a: [f64; 2], v: [f64; 2], lift: f64, g: f64, drag: f64, t: f64) -> Extent {
+    let mut e: Option<Extent> = None;
+    for i in 0..FAN_SLICES {
+        let slice = [a[0] + (a[1] - a[0]) * i as f64 / FAN_SLICES as f64, a[0] + (a[1] - a[0]) * (i + 1) as f64 / FAN_SLICES as f64];
+        let (c, s) = trig_range(slice);
+        let (vx, vy) = (times(c, v), times(s, v));
+        let f = flown(x, y, vx, [vy[0] + lift, vy[1] + lift], g, drag, t);
+        e = Some(e.map_or(f, |e| e.union(f)));
+    }
+    e.unwrap()
+}
 
 /// `fit(palette, n = 8)` (the lib's own, not core's): the palette as at least n color steps, dark to bright.
 /// A ramp of n - 1 or more steps repeats its brightest step (and is returned whole if longer); a short one is

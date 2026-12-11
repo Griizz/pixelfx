@@ -1,17 +1,41 @@
 // The hover, floor shadow and glints follow Sprite Fusion's open-source pickup
 // (https://www.spritefusion.com/pixel-art-vfx/pickup), MIT License, Copyright (c) 2026 Hugo Duprez.
-use super::lib_::{blob_shadow, glint, heart_sdf, pillow, Offscreen, PillowOpts};
+use super::lib_::{blob_shadow, blob_shadow_reach, glint, glint_reach, heart_sdf, pillow, Offscreen, PillowOpts};
+use pixelfx::core::bounds::{box_reach, glow_radius, reach, sweep};
+use pixelfx::core::fx::Geometry;
 use pixelfx::core::js;
 use pixelfx::core::*;
 
 const D: f64 = 1.2;
+// what reaches: the heart's box (half-width, half-height), the beat's peak, the light swelling on a beat (radius and
+// extra, strength and extra), the ring's start radius, width of glow and strength, the glint's arm and strength, the
+// shadow's half-width and the beat's share of it, and the tiny hearts: life, start (up, out base and spread),
+// rise, sway, glow and its strength
+const BODY: [f64; 2] = [12.0, 11.0];
+const BEAT_MAX: f64 = 1.0;
+const SWELL: [f64; 2] = [22.0, 6.0];
+const SWELL_K: [f64; 2] = [0.26, 0.3];
+const RING_R0: f64 = 9.0;
+const RING_GLOW: f64 = 4.0;
+const RING_K: f64 = 0.25;
+const GLINT_ARM: f64 = 2.6;
+const GLINT_K: f64 = 0.45;
+const SHADOW_RX: [f64; 2] = [8.0, 1.5];
+const TINY_LIFE: f64 = 0.95;
+const TINY_UP: f64 = 5.0;
+const TINY_A0: [f64; 2] = [2.0, 5.0];
+const TINY_A1: [f64; 2] = [9.0, 15.0];
+const TINY_RISE: [f64; 2] = [14.0, 19.0];
+const TINY_SWAY: f64 = 1.5;
+const TINY_GLOW: f64 = 5.0;
+const TINY_K: f64 = 0.3;
 
 pub static EFFECT: Effect = Effect {
     meta: Meta {
         name: "Heart pickup",
         desc: "A plump glossy heart hovering over its shadow beats lub-dub: a big squash and stretch, a smaller echo, light and a thin ring pulsing out, tiny hearts drifting off.",
         tags: &["pickup", "heart", "health", "life", "loop"],
-        geometry: fixed!(size: [56.0, 60.0], origin: [28.0, 52.0]),
+        geometry,
         duration: D,
         loop_: true,
         fps: 30.0,
@@ -58,24 +82,44 @@ fn pulse(ph: f64) -> f64 {
     beat(ph, LUB, 1.0) + beat(ph, DUB, 0.55) + beat(ph + 1.0, LUB, 1.0)
 }
 
+// the heart hovers between `hover - bob` and `hover + bob` up; round it go its box, the light swelling on a beat,
+// the ring, the glint and the tiny hearts (out to `TINY_A0 + TINY_A1` and swaying, up to `TINY_RISE` a second for
+// their life), and on the floor the shadow
+fn geometry(o: &Opts) -> Geometry {
+    let (hover, bob) = (o.num("hover"), o.num("bob"));
+    let ring = RING_R0 + o.num("ring");
+    let mut e = box_reach(-BODY[0], -BODY[1], BODY[0], BODY[1])
+        .union(reach(0.0, 0.0, glow_radius(SWELL[0] + SWELL[1] * BEAT_MAX, SWELL_K[0] + SWELL_K[1] * BEAT_MAX)))
+        .union(reach(0.0, 0.0, ring + glow_radius(RING_GLOW, RING_K)))
+        .union(sweep(glint_reach(GLINT_ARM, GLINT_K), [-3.5, -3.5], [-4.0, -4.0]));
+    e = sweep(e, [0.0, 0.0], [-(hover + bob) - 0.5, -(hover - bob) + 0.5]);
+    if o.num("hearts") > 0.0 {
+        let x = TINY_A0[1] + TINY_A1[1] * TINY_LIFE + TINY_SWAY;
+        let up = TINY_UP + TINY_RISE[1] * TINY_LIFE;
+        let tiny = Extent::ZERO.grow(js::max(3.5, glow_radius(TINY_GLOW, TINY_K) + 0.5));
+        e = e.union(sweep(tiny, [-x, x], [-(hover + bob) - up, -(hover - bob) - TINY_UP]));
+    }
+    e.union(blob_shadow_reach([0.0, 0.0], SHADOW_RX[0] + SHADOW_RX[1] * BEAT_MAX, 0.0)).slack().geometry()
+}
+
 pub fn draw_back(p: &mut Painter, t: f64, o: &Opts) {
     let c = fit(&o.ramp("palette"), 8);
     let ph = t / D;
     let y = -o.num("hover") - o.num("bob") * js::sin(ph * TAU);
-    blob_shadow(p, 0.0, 8.0 + 1.5 * pulse(ph), 0.8, 0.0);
+    blob_shadow(p, 0.0, SHADOW_RX[0] + SHADOW_RX[1] * pulse(ph), 0.8, 0.0);
     // tiny hearts float off from behind it, wobbling, and fade
     p.on(Layer::Base);
-    cycle(t, D, o.num("hearts") as usize, o.num("seed"), 0.95, |age, life, r, i| {
+    cycle(t, D, o.num("hearts") as usize, o.num("seed"), TINY_LIFE, |age, life, r, i| {
         let side = if i % 2 != 0 { 1.0 } else { -1.0 };
         let k = age / life;
-        let a0 = r.range(2.0, 5.0);
-        let a1 = r.range(9.0, 15.0);
-        let x = side * (a0 + age * a1) + js::sin(age * 7.0 + r.range(0.0, TAU)) * 1.5;
-        let yy = y - 5.0 - age * r.range(14.0, 19.0);
+        let a0 = r.range(TINY_A0[0], TINY_A0[1]);
+        let a1 = r.range(TINY_A1[0], TINY_A1[1]);
+        let x = side * (a0 + age * a1) + js::sin(age * 7.0 + r.range(0.0, TAU)) * TINY_SWAY;
+        let yy = y - TINY_UP - age * r.range(TINY_RISE[0], TINY_RISE[1]);
         let a = js::min(1.0, age / 0.12) * (1.0 - k * k);
         let pal = [('a', if k < 0.5 { c[5] } else { c[4] }), ('b', if k < 0.3 { WHITE } else { c[6] })];
         p.sprite(MINI, &pal, js::round(x - 2.5), js::round(yy - 2.0), &SpriteOpts { a: a * 1.3, ..SpriteOpts::default() });
-        p.glow(x, yy, 5.0, c[4], 0.3 * a);
+        p.glow(x, yy, TINY_GLOW, c[4], TINY_K * a);
     });
 }
 
@@ -92,15 +136,15 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
     let ww = o.num("size");
     let cy = js::round(y);
     // light swells on each beat
-    p.glow(0.0, cy, 22.0 + 6.0 * js::max(0.0, b), c[4], 0.26 + 0.3 * js::max(0.0, b));
+    p.glow(0.0, cy, SWELL[0] + SWELL[1] * js::max(0.0, b), c[4], SWELL_K[0] + SWELL_K[1] * js::max(0.0, b));
     let mut l = Offscreen::new(40, 40);
     l.begin(-20.0, cy - 20.0);
     pillow(
         &mut l,
-        -12.0,
-        cy - 11.0,
-        12.0,
-        cy + 11.0,
+        -BODY[0],
+        cy - BODY[1],
+        BODY[0],
+        cy + BODY[1],
         |x, yy| heart_sdf(x, yy, 0.0, cy, ww * sx, ww * sy),
         |lt, e, _, _| {
             if lt > 0.92 && e > 1.2 {
@@ -125,13 +169,13 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
     let u = (((ph - LUB) % 1.0) + 1.0) % 1.0;
     if u < 0.28 {
         let k = u / 0.28;
-        let r = 9.0 + o.num("ring") * (1.0 - js::pow(1.0 - k, 3.0));
+        let r = RING_R0 + o.num("ring") * (1.0 - js::pow(1.0 - k, 3.0));
         p.ring(0.0, cy, r, 1.0, if k < 0.2 { c[6] } else { c[5] }, 0.85 * (1.0 - k));
-        p.glow_ring(0.0, cy, r, 4.0, c[4], 0.25 * (1.0 - k));
+        p.glow_ring(0.0, cy, r, RING_GLOW, c[4], RING_K * (1.0 - k));
     }
     // a glint on its shoulder after each beat
     let g = (((ph - LUB - 0.08) % 0.5) + 0.5) % 0.5;
     if g < 0.12 {
-        glint(p, -3.5, cy - 4.0, 2.6 * js::sin((g / 0.12) * PI), WHITE, 0.45, scale(WHITE, 0.8));
+        glint(p, -3.5, cy - 4.0, GLINT_ARM * js::sin((g / 0.12) * PI), WHITE, GLINT_K, scale(WHITE, 0.8));
     }
 }
