@@ -1,4 +1,5 @@
-use super::lib_::{halo, ring_fast};
+use super::lib_::{halo, lit, ring_fast};
+use pixelfx::core::bounds::{glow_reach, rect};
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -7,7 +8,7 @@ pub static EFFECT: Effect = Effect {
         name: "Soul drain",
         desc: "Pale souls are torn loose on the right and dragged down a funnel of streaks into a black crystal vessel, which flares violet as each one lands.",
         tags: &["shadow", "soul", "drain", "necromancy", "funnel", "directional", "magic", "loop"],
-        canvas: fixed!(size: [208.0, 120.0], origin: [40.0, 110.0]),
+        canvas: reach!(extent),
         duration: 3.2,
         loop_: true,
         fps: 30.0,
@@ -37,6 +38,59 @@ pub static EFFECT: Effect = Effect {
 const VY: f64 = -50.0;
 const D: f64 = 3.2;
 
+// the streamlines start in this box (x base and span, y base and span), bend by up to BEND, and end at the vessel
+const START_X: (f64, f64) = (96.0, 64.0);
+const START_Y: (f64, f64) = (-88.0, 72.0);
+const BEND: f64 = 50.0;
+// the vessel's half-width, height above and below its middle, and how far it bobs; a landing flares it to MAX_FLARE
+const VESSEL: (f64, f64, f64) = (9.0, 14.0, 12.0);
+const BOB: f64 = 1.5;
+const MAX_FLARE: f64 = 1.4;
+// the glows: the vessel's (radius, growth with the flare, strength, growth), its white core (radius, strength, growth),
+// the funnel's (x, radius, strength) and the halo off a landing (inner radius, outer, strength)
+const VESSEL_GLOW: (f64, f64, f64, f64) = (30.0, 14.0, 0.5, 0.5);
+const CORE_GLOW: (f64, f64, f64) = (8.0, 0.25, 0.6);
+const FUNNEL_GLOW: (f64, f64, f64) = (10.0, 40.0, 0.22);
+const HALO: (f64, f64, f64) = (4.0, 22.0, 0.25);
+// a landing's ring (radius, growth); a soul's glow (radius, strength); the ring where one is torn loose (radius, growth,
+// glow radius, glow strength)
+const LAND: (f64, f64) = (6.0, 18.0);
+const HEAD_GLOW: (f64, f64) = (10.0, 0.5);
+const SRC: (f64, f64, f64, f64) = (3.0, 9.0, 12.0, 0.5);
+// the motes' orbit (x radius, y radius, height) round the vessel
+const ORBIT: (f64, f64, f64) = (15.0, 5.0, 2.0);
+// the haze motes: x range, y range, how far they rise, and the longest life
+const HAZE: (f64, f64, f64, f64, f64, f64) = (100.0, 150.0, -80.0, -20.0, 18.0, 1.3);
+
+// every streamline's curve, the vessel and its glows, the souls' rings, tails and heads, the haze and the motes
+fn extent(o: &Opts) -> Extent {
+    let (vs, glow) = (o.num("vessel"), o.num("glow"));
+    let (fl, tail) = (Flow::from(o), o.num("tail"));
+    let mut curve = Extent::ZERO;
+    let mut start = Extent::ZERO;
+    for l in lines(fl.lines) {
+        start = start.union(Extent::point(l.sx, l.sy));
+        for k in 0..=100 {
+            let [x, y] = along(&l, k as f64 / 100.0);
+            curve = curve.union(Extent::point(x, y));
+        }
+    }
+    let curve = curve.grow(1.0);
+    // the souls: heads, and tails wavering by up to tail * 0.16 across
+    let souls = lit(curve.plus(rect([0.0; 2], [-tail * 0.16, tail * 0.16])), HEAD_GLOW.0, HEAD_GLOW.1);
+    let sources = lit(start, SRC.2, SRC.3).union(start.grow(SRC.0 + SRC.1 + 1.0));
+    let y = rect([0.0; 2], [VY - BOB, VY + BOB]);
+    let vessel = y.plus(rect([-VESSEL.0 * vs, VESSEL.0 * vs], [-VESSEL.1 * vs, VESSEL.2 * vs])).grow(2.0);
+    let glows = lit(y, VESSEL_GLOW.0 + VESSEL_GLOW.1 * MAX_FLARE, (VESSEL_GLOW.2 + VESSEL_GLOW.3 * MAX_FLARE) * glow)
+        .union(lit(y.plus(rect([0.0; 2], [1.0; 2])), CORE_GLOW.0, (CORE_GLOW.1 + CORE_GLOW.2 * MAX_FLARE) * glow))
+        .union(glow_reach(FUNNEL_GLOW.0, VY, FUNNEL_GLOW.1, FUNNEL_GLOW.2 * glow))
+        .union(y.grow(HALO.1 + 0.5))
+        .union(y.grow(LAND.0 + LAND.1 + 1.5));
+    let haze = lit(rect([HAZE.0, HAZE.1], [HAZE.2 - HAZE.5 * HAZE.4, HAZE.3]).grow(1.0), 4.0, 0.2);
+    let motes = lit(y.plus(rect([-ORBIT.0, ORBIT.0], [-ORBIT.1 - ORBIT.2, ORBIT.1 - ORBIT.2])).grow(1.0), 4.0, 0.35);
+    curve.union(souls).union(sources).union(vessel).union(glows).union(haze).union(motes)
+}
+
 /// how the souls flow: soul count, funnel lines, seconds to land
 #[derive(Clone, Copy)]
 struct Flow {
@@ -62,9 +116,9 @@ struct Line {
     c2y: f64,
 }
 fn line(i: usize) -> Line {
-    let sx = 96.0 + rand!(i, 1) * 64.0;
-    let sy = -88.0 + rand!(i, 2) * 72.0;
-    let bend = (rand!(i, 3) - 0.5) * 50.0;
+    let sx = START_X.0 + rand!(i, 1) * START_X.1;
+    let sy = START_Y.0 + rand!(i, 2) * START_Y.1;
+    let bend = (rand!(i, 3) - 0.5) * BEND;
     Line { sx, sy, c1x: sx * 0.55, c1y: sy + bend, c2x: 22.0 + rand!(i, 4) * 14.0, c2y: VY + (sy - VY) * 0.25 }
 }
 fn lines(n: usize) -> Vec<Line> {
@@ -92,15 +146,15 @@ fn landings(t: f64, fl: Flow) -> f64 {
         let since = wrap_d(t - soul(j, fl).born - fl.travel);
         f += js::exp(-since / 0.14) * (if since < 1.0 { 1.0 } else { 0.0 });
     }
-    js::min(1.4, f)
+    js::min(MAX_FLARE, f)
 }
 
 // the vessel: a black crystal, two facets lit violet from inside, a hard ridge, a heart of stolen light
 fn vessel(p: &mut Painter, c: &[u32], t: f64, f: f64, vs: f64, glow: f64) -> f64 {
-    let y0 = VY + js::sin((TAU * t) / D) * 1.5;
-    let w = 9.0 * vs;
-    let up = 14.0 * vs;
-    let dn = 12.0 * vs;
+    let y0 = VY + js::sin((TAU * t) / D) * BOB;
+    let w = VESSEL.0 * vs;
+    let up = VESSEL.1 * vs;
+    let dn = VESSEL.2 * vs;
     p.shade(-w - 1.0, y0 - up - 1.0, w + 1.0, y0 + dn + 1.0, |x, y, _| {
         let dy = y - y0;
         let half = if dy < 0.0 { w * (1.0 + dy / up) } else { w * (1.0 - dy / dn) };
@@ -135,8 +189,8 @@ fn vessel(p: &mut Painter, c: &[u32], t: f64, f: f64, vs: f64, glow: f64) -> f64
             c[1]
         }
     });
-    p.glow(0.0, y0, 30.0 + 14.0 * f, c[5], (0.5 + 0.5 * f) * glow);
-    p.glow(0.0, y0 + 1.0, 8.0, WHITE, (0.25 + 0.6 * f) * glow);
+    p.glow(0.0, y0, VESSEL_GLOW.0 + VESSEL_GLOW.1 * f, c[5], (VESSEL_GLOW.2 + VESSEL_GLOW.3 * f) * glow);
+    p.glow(0.0, y0 + 1.0, CORE_GLOW.0, WHITE, (CORE_GLOW.1 + CORE_GLOW.2 * f) * glow);
     y0
 }
 
@@ -162,7 +216,7 @@ pub fn draw_back(p: &mut Painter, t: f64, o: &Opts) {
             u += 0.01;
         }
     }
-    p.glow(10.0, VY, 40.0, c[4], 0.22 * o.num("glow"));
+    p.glow(FUNNEL_GLOW.0, VY, FUNNEL_GLOW.1, c[4], FUNNEL_GLOW.2 * o.num("glow"));
 }
 
 pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
@@ -174,9 +228,9 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
     let ln = lines(fl.lines);
     let (glow, tail, motes) = (o.num("glow"), o.num("tail") as usize, o.num("motes") as usize);
     // where the souls are torn from: a faint pale haze out on the right
-    cycle(t, D, o.num("haze") as usize, seed, |r: &Rng| r.range(0.8, 1.3), |age, lf, r, _| {
-        let x = r.range(100.0, 150.0);
-        let y = r.range(-80.0, -20.0) - age * 18.0;
+    cycle(t, D, o.num("haze") as usize, seed, |r: &Rng| r.range(0.8, HAZE.5), |age, lf, r, _| {
+        let x = r.range(HAZE.0, HAZE.1);
+        let y = r.range(HAZE.2, HAZE.3) - age * HAZE.4;
         let u = age / lf;
         p.dot(x, y, s[2], (1.0 - u) * 0.8);
         p.glow(x, y, 4.0, s[1], 0.2 * (1.0 - u));
@@ -197,8 +251,8 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
     // motes circling the vessel, in front and behind it
     for k in 0..motes {
         let a = (TAU * (2.0 * t)) / D + (k as f64 * TAU) / motes as f64;
-        let ex = js::cos(a) * 15.0;
-        let ey = js::sin(a) * 5.0 - 2.0;
+        let ex = js::cos(a) * ORBIT.0;
+        let ey = js::sin(a) * ORBIT.1 - ORBIT.2;
         let z = js::sin(a);
         p.px(ex, y0 + ey, if z > 0.0 { c[7] } else { c[4] });
         if z > 0.0 {
@@ -217,8 +271,8 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
         let [x, y] = along(l, u);
         if age < 0.18 {
             let k = 1.0 - age / 0.18;
-            ring_fast(p, l.sx, l.sy, 3.0 + 9.0 * (1.0 - k), 1.0, if k > 0.5 { s[2] } else { s[1] }, 1.0);
-            p.glow(l.sx, l.sy, 12.0, s[1], 0.5 * k);
+            ring_fast(p, l.sx, l.sy, SRC.0 + SRC.1 * (1.0 - k), 1.0, if k > 0.5 { s[2] } else { s[1] }, 1.0);
+            p.glow(l.sx, l.sy, SRC.2, s[1], SRC.3 * k);
         }
         // the tail: a wavering wisp, pale near the head, thinning to violet
         let mut k = tail;
@@ -244,15 +298,15 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
             p.px(x, y + 1.6, s[0]);
             p.px(x, y + 2.4, s[0]);
         }
-        p.glow(x, y, 10.0, s[1], 0.5);
+        p.glow(x, y, HEAD_GLOW.0, s[1], HEAD_GLOW.1);
     }
     // each landing: a flash in the heart, a ring off the crystal, a glint
     for j in 0..fl.souls {
         let since = wrap_d(t - soul(j, fl).born - fl.travel);
         if since < 0.3 {
             let k = since / 0.3;
-            ring_fast(p, 0.0, y0, 6.0 + 18.0 * ease::out_cubic(k), js::max(1.0, 2.0 * (1.0 - k)), if k < 0.4 { c[7] } else if k < 0.7 { c[5] } else { c[3] }, 1.0);
+            ring_fast(p, 0.0, y0, LAND.0 + LAND.1 * ease::out_cubic(k), js::max(1.0, 2.0 * (1.0 - k)), if k < 0.4 { c[7] } else if k < 0.7 { c[5] } else { c[3] }, 1.0);
         }
     }
-    halo(p, 0.0, y0, 4.0, 22.0, c[6], 0.25 * f * glow);
+    halo(p, 0.0, y0, HALO.0, HALO.1, c[6], HALO.2 * f * glow);
 }

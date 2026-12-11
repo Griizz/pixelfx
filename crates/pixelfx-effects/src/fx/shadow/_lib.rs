@@ -7,11 +7,17 @@
 #![allow(dead_code)]
 #![allow(clippy::too_many_arguments)]
 
+use pixelfx::core::bounds;
 use pixelfx::core::js;
 use pixelfx::core::*;
 
 /// Dark magic, dark to bright: void black, deep violet, a white-lilac edge.
 pub const VOID: [&str; 8] = ["#06040b", "#150c26", "#2a1150", "#461a84", "#6f2cc0", "#9d5cec", "#cfa6ff", "#f6eaff"];
+
+/// A glow of radius `r` and strength at most `k` centred anywhere on `e`.
+pub fn lit(e: Extent, r: f64, k: f64) -> Extent {
+    e.grow(bounds::glow_radius(r, k) + 0.5)
+}
 
 /// Take the light back off every pixel in a local box where dark(x, y) is true, keeping a share keep (0..1).
 /// JS default keep = 0.
@@ -364,15 +370,15 @@ impl Puffs {
                 continue;
             }
             if q.k == PK::FLAME {
-                q.vy -= 95.0 * dt;
-                q.vx += js::sin(t * 17.0 + q.seed) * 30.0 * dt;
-                q.vx -= q.vx * 5.0 * dt;
-                q.vy -= q.vy * 3.2 * dt;
+                q.vy -= FLAME_PUSH.0 * dt;
+                q.vx += js::sin(t * 17.0 + q.seed) * FLAME_PUSH.1 * dt;
+                q.vx -= q.vx * FLAME_PUSH.2 * dt;
+                q.vy -= q.vy * FLAME_PUSH.3 * dt;
             } else {
-                q.vy -= 18.0 * dt;
-                q.vx += js::sin(t * 1.3 + q.seed) * 8.0 * dt;
-                q.vx -= q.vx * 1.6 * dt;
-                q.vy -= q.vy * 1.3 * dt;
+                q.vy -= SOOT_PUSH.0 * dt;
+                q.vx += js::sin(t * 1.3 + q.seed) * SOOT_PUSH.1 * dt;
+                q.vx -= q.vx * SOOT_PUSH.2 * dt;
+                q.vy -= q.vy * SOOT_PUSH.3 * dt;
             }
             q.x += q.vx * dt;
             q.y += q.vy * dt;
@@ -538,7 +544,7 @@ impl Drops {
             i -= 1;
             let d = &mut self.list[i];
             d.vy += GRAVITY * self.g * dt;
-            d.vx -= d.vx * 0.4 * dt;
+            d.vx -= d.vx * DROP_DRAG * dt;
             d.x += d.vx * dt;
             d.y += d.vy * dt;
             let f = (self.floor)(d.x);
@@ -619,3 +625,36 @@ pub fn floor_pool(p: &mut Painter, c: &[u32], rx: f64, t: f64, ripples: &[Ripple
         }
     });
 }
+
+// what `Puffs::update` does to a puff: (a rise in px/s², a sway, drag along x, drag along y) of a flame and of soot
+pub const FLAME_PUSH: (f64, f64, f64, f64) = (95.0, 30.0, 5.0, 3.2);
+pub const SOOT_PUSH: (f64, f64, f64, f64) = (18.0, 8.0, 1.6, 1.3);
+// a soot puff is drawn as wide as this many of its `size` once it has aged; its discs sit up to 6% of a radius off
+const SOOT_GROW: f64 = 1.55;
+
+/// Where puffs of `kind` and `size` that start as `f` fly, with what they draw: a flame's disc and the tongue on it
+/// (0.9 radius up, 0.42 wide) and its glow, soot's discs.
+pub fn puff_reach(kind: u8, f: &bounds::Fly, size: f64) -> Extent {
+    let (rise, sway, kx, ky) = if kind == PK::FLAME { FLAME_PUSH } else { SOOT_PUSH };
+    let at = bounds::drift(f, [-sway, sway], [-rise; 2], kx, ky);
+    if kind == PK::FLAME {
+        at.grow(size * 1.32 + 0.5).union(lit(at, size * 2.4 + 2.0, 0.2))
+    } else {
+        at.grow(size * SOOT_GROW * 1.06 + 0.5)
+    }
+}
+
+/// Vapour (`P::VAPOUR`) of `size`: it drifts as dust does (drag 4, a rise of 5), drawn as a disc to 1.5 size with a
+/// glow to 1.8 times that when the system has a haze.
+pub fn vapour(f: &bounds::Fly, size: f64, haze: bool) -> Extent {
+    let at = bounds::drift(f, [0.0; 2], [-5.0; 2], 4.0, 4.0);
+    let r = size * 1.5;
+    if haze {
+        at.grow(r + 0.5).union(lit(at, r * 1.8, 0.16))
+    } else {
+        at.grow(r + 0.5)
+    }
+}
+
+/// How fast an ink drop's sideways speed fades (1/s).
+pub const DROP_DRAG: f64 = 0.4;

@@ -1,7 +1,8 @@
 // The pull that swirls motes into the core and the collapse burst are adapted from Sprite Fusion's open-source
 // black-hole (https://www.spritefusion.com/pixel-art-vfx/black-hole), the sparks, rings and smoke from his explosion,
 // MIT License, Copyright (c) 2026 Hugo Duprez.
-use super::lib_::{attract, black_star, halo, ring_fast, ring_light, shard, unlight, PuffLight, Puffs, PuffsOpts, PK};
+use super::lib_::{attract, black_star, halo, lit, puff_reach, ring_fast, ring_light, shard, unlight, PuffLight, Puffs, PuffsOpts, PK};
+use pixelfx::core::bounds::{self, glow_reach, reach, rect, Fly};
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -10,7 +11,7 @@ pub static EFFECT: Effect = Effect {
         name: "Dark explosion",
         desc: "Motes swirl into a pulsing core, a black star cuts across a violet-white flash, and a black sphere burns at the rim, throws lit shards and smoke, then collapses.",
         tags: &["shadow", "explosion", "void", "dark", "magic", "impact", "one-shot"],
-        canvas: fixed!(size: [280.0, 248.0], origin: [140.0, 206.0]),
+        canvas: reach!(extent),
         duration: 3.8,
         loop_: false,
         fps: 30.0,
@@ -41,13 +42,157 @@ const Y: f64 = -54.0;
 const REL: f64 = 0.52;
 const BURN: f64 = 1.62;
 const POP: f64 = 1.84;
+// how far past the shove a puff still drifts on its own speed
+const PUSH_OWN: f64 = 25.0;
+
+// the blast: the flash lights (radius, strength), the rings' reach, the shards (speeds big and small, lift, gravity,
+// drag big and small, bounce, life, sizes big and small), sparks, embers and smoke (speed, life, ...), the floor smoke,
+// the flames, and the pop's lights, ring, sparks, embers, puffs and the shove it gives what is near
+const FLARE: [f64; 2] = [100.0, 1.25];
+const FLARE_WHITE: [f64; 2] = [86.0, 1.3];
+const RING_R: [f64; 3] = [104.0, 62.0, 124.0];
+const RING_LIGHT_W: f64 = 4.0;
+const SHARD_BIG: [f64; 2] = [80.0, 170.0];
+const SHARD_SMALL: [f64; 2] = [130.0, 220.0];
+const SHARD_LIFT: [f64; 2] = [40.0, 110.0];
+const SHARD_G: f64 = 0.75;
+const SHARD_DRAG: [f64; 2] = [1.3, 1.7];
+const SHARD_BOUNCE: f64 = 0.35;
+const SHARD_LIFE: [f64; 2] = [1.6, 2.6];
+const SHARD_SIZE: [f64; 4] = [6.0, 11.0, 3.0, 4.5];
+const RIM_SHARD: f64 = 0.7;
+const RIM_SPARK: f64 = 0.8;
+const RIM_EMBER: f64 = 0.9;
+const RIM_SMOKE: f64 = 0.9;
+const SPARK: [f64; 5] = [120.0, 235.0, 0.2, 0.7, 50.0];
+const EMBER: [f64; 5] = [30.0, 130.0, 1.3, 2.5, 40.0];
+const SMOKE: [f64; 7] = [15.0, 70.0, 2.0, 2.8, 7.0, 12.0, 14.0];
+const FLOOR_SMOKE: [f64; 11] = [10.0, 40.0, 2.0, 5.0, 50.0, 120.0, 10.0, 1.6, 2.4, 5.0, 9.0];
+const FLAMES: [f64; 7] = [1.6, 30.0, 80.0, 0.3, 0.6, 2.0, 3.6];
+const FLAME_LIFT: f64 = 30.0;
+const POP_LIGHT_A: [f64; 2] = [56.0, 0.9];
+const POP_LIGHT_B: [f64; 2] = [120.0, 0.8];
+const POP_RING: f64 = 40.0;
+const POP_SPARK: [f64; 5] = [120.0, 250.0, 0.2, 0.6, 40.0];
+const POP_EMBER: [f64; 5] = [20.0, 90.0, 0.9, 1.6, 30.0];
+const POP_PUFF: [f64; 8] = [20.0, 70.0, 1.1, 1.7, 3.0, 6.0, 3.0, 15.0];
+const COLUMN: [f64; 10] = [6.0, -4.0, 6.0, 10.0, 20.0, 55.0, 1.3, 1.8, 7.0, 12.0];
+// the pop shoves what is within PUSH[1] of the core by up to PUSH[0] px/s, and a little up
+const PUSH: [f64; 2] = [90.0, 70.0];
+// the charge: motes (start distance, tangential and inward speed), streaks, the dark wisps (distance, size, speed), the
+// collapse's streaks, the contracting ring and the core's halo and glow
+const CHARGE_D: [f64; 2] = [36.0, 84.0];
+const CHARGE_VT: [f64; 2] = [50.0, 110.0];
+const CHARGE_VI: [f64; 2] = [10.0, 40.0];
+const STREAK_D: [f64; 2] = [28.0, 70.0];
+const WISP_D: [f64; 2] = [34.0, 60.0];
+const WISP_SIZE: [f64; 2] = [3.0, 6.0];
+const WISP_V: f64 = 40.0;
+const COLLAPSE_D: [f64; 2] = [26.0, 48.0];
+const CHARGE_RING: [f64; 2] = [3.0, 74.0];
+const CHARGE_HALO: [f64; 2] = [14.0, 30.0];
+const CHARGE_GLOW: [f64; 2] = [60.0, 30.0];
+const BACK_GLOW: f64 = 74.0;
+const FLASH: f64 = 36.0;
+const STAR_L: f64 = 60.0;
+const SPHERE_FLAME: f64 = 12.0;
+const HALO: f64 = 16.0;
+const CORONA: f64 = 54.0;
+// the burn: flames (speed, lift, life, size), soot (rise, life, size, sideways speed), sparks and embers (rise, life,
+// sideways speed), and the dust under the shock ring, and the wisps shards shed
+const BURN_FLAME: [f64; 8] = [10.0, 35.0, 10.0, 30.0, 0.25, 0.45, 1.2, 2.2];
+const BURN_SOOT: [f64; 7] = [15.0, 35.0, 1.2, 1.7, 5.0, 9.0, 20.0];
+const BURN_SPARK: [f64; 5] = [110.0, 200.0, 0.2, 0.5, 40.0];
+const BURN_EMBER: [f64; 5] = [20.0, 50.0, 0.9, 1.6, 30.0];
+const DUST_Y: [f64; 2] = [1.0, 3.0];
+const DUST_V: [f64; 2] = [20.0, 50.0];
+const DUST_VY: [f64; 2] = [4.0, 14.0];
+const DUST_LIFE: [f64; 2] = [0.4, 0.8];
+const DUST_SIZE: [f64; 2] = [1.5, 3.0];
+const WISP: [f64; 7] = [4.0, 8.0, 16.0, 0.6, 0.9, 1.4, 2.4];
+// the motes that gather drift this far past where they start (the pull outweighs the swirl)
+const GATHER_SLACK: f64 = 16.0;
+
+// how big the sphere gets: its pop-in overshoots (`out_back_s`) and it swells
+fn sphere_max(rs: f64) -> f64 {
+    let mut peak: f64 = 1.0;
+    for i in 0..=100 {
+        peak = peak.max(ease::out_back_s(i as f64 / 100.0, 2.4));
+    }
+    rs * peak.max(1.0) * 1.08
+}
+
+// the sphere with its flame, the star, the flash, the charge, the rings in the air and on the floor, every light, and
+// what the blast throws: shards, sparks, embers, smoke, flames, dust, the collapse's and the pop's
+fn extent(o: &Opts) -> Extent {
+    let (rs, wave) = (o.num("size"), o.num("wave"));
+    let big = sphere_max(rs);
+    let core = Extent::point(0.0, Y);
+    let body = reach(0.0, Y, big + SPHERE_FLAME * 1.5 + 2.0 + 1.0).union(reach(0.0, Y, STAR_L + 3.0)).union(reach(0.0, Y, FLASH + 1.5));
+    let charge = reach(0.0, Y, CHARGE_RING[0] + CHARGE_RING[1] + 1.5)
+        .union(reach(0.0, Y, (1.5 + 5.0) * 1.7 + CHARGE_HALO[0] + CHARGE_HALO[1] + 1.0))
+        .union(glow_reach(0.0, Y, CHARGE_GLOW[0] + CHARGE_GLOW[1], 0.12 + 0.3))
+        .union(glow_reach(0.0, -3.0, BACK_GLOW, 0.24));
+    let lights = glow_reach(0.0, Y, FLARE[0], FLARE[1])
+        .union(glow_reach(0.0, Y, FLARE_WHITE[0], FLARE_WHITE[1]))
+        .union(glow_reach(0.0, Y, POP_LIGHT_A[0], POP_LIGHT_A[1]))
+        .union(glow_reach(0.0, Y, POP_LIGHT_B[0], POP_LIGHT_B[1]))
+        .union(glow_reach(0.0, Y, big + CORONA, 0.5))
+        .union(reach(0.0, Y, big + HALO + 1.0))
+        .union(reach(0.0, Y, 13.0));
+    let r_air = RING_R.iter().fold(0.0f64, |m, r| m.max(r * wave)).max(rs) + RING_LIGHT_W + 1.0;
+    let rf = ((RING_R[0] * wave).powi(2) - Y * Y).max(0.0).sqrt();
+    let floor = if rf > 0.0 {
+        rect([-rf - 1.0, rf + 1.0], [0.5 - rf * 0.16 - 4.0, 0.5 + rf * 0.16 + 4.0]).union(lit(rect([-rf, rf], [-2.0, -2.0]), 16.0, 0.4))
+    } else {
+        core
+    };
+    // the rings in the air are cut off at the floor
+    let mut air = reach(0.0, Y, r_air);
+    air.b = air.b.min(2.0);
+    let rings = air.union(floor);
+    // what the charge pulls in
+    let motes = rect([-(CHARGE_D[1] + GATHER_SLACK + 20.0), CHARGE_D[1] + GATHER_SLACK + 20.0], [Y - (CHARGE_D[1] + GATHER_SLACK + 20.0), 1.0]);
+    let streaks = reach(0.0, Y, STREAK_D[1] + 4.0);
+    let wisps = reach(0.0, Y, WISP_D[1] + GATHER_SLACK + WISP_SIZE[1] * 1.7 + 1.0);
+    let fly = |k: f64, life: f64| Fly::over([-k, k], [Y - k, Y + k], [0.0; 2], [0.0; 2], life);
+    let spray = |k: f64, v: [f64; 2], lift: f64, life: f64| fly(k, life).polar([0.0, TAU], v).push([0.0; 2], [-lift; 2]);
+    let sparks = bounds::spark(&spray(rs * RIM_SPARK, [SPARK[0], SPARK[1]], SPARK[4], SPARK[3]), 0.0)
+        .union(bounds::spark(&spray(big, [BURN_SPARK[0], BURN_SPARK[1]], BURN_SPARK[4], BURN_SPARK[3]), 0.0))
+        .union(bounds::spark(&spray(0.0, [POP_SPARK[0], POP_SPARK[1]], POP_SPARK[4], POP_SPARK[3]), 0.0));
+    let embers = bounds::ember(&spray(rs * RIM_EMBER, [EMBER[0], EMBER[1]], EMBER[4], EMBER[3]), 1.0)
+        .union(bounds::ember(&spray(0.0, [POP_EMBER[0], POP_EMBER[1]], POP_EMBER[4] + PUSH[0] * 0.3, POP_EMBER[3]), 1.0))
+        .union(bounds::ember(&fly(big, BURN_EMBER[3]).push([-BURN_EMBER[4], BURN_EMBER[4]], [-BURN_EMBER[1], -BURN_EMBER[0]]), 1.0));
+    let shards = bounds::shard(&spray(rs * RIM_SHARD, SHARD_BIG, SHARD_LIFT[1], SHARD_LIFE[1]), SHARD_G, SHARD_DRAG[0], SHARD_BOUNCE, SHARD_SIZE[1])
+        .union(bounds::shard(&spray(rs * RIM_SHARD, SHARD_SMALL, SHARD_LIFT[1], SHARD_LIFE[1]), SHARD_G, SHARD_DRAG[1], SHARD_BOUNCE, SHARD_SIZE[3]))
+        .grow(0.5);
+    let wisp = puff_reach(PK::SOOT, &Fly::over([-shards.l, shards.r], [-shards.t, shards.b], [-WISP[0], WISP[0]], [-WISP[2], -WISP[1]], WISP[4]), WISP[6]);
+    let flames = puff_reach(PK::FLAME, &spray(rs, [FLAMES[1], FLAMES[2]], FLAME_LIFT, FLAMES[4]), FLAMES[6])
+        .union(puff_reach(PK::FLAME, &spray(big + 1.0, [BURN_FLAME[0], BURN_FLAME[1]], BURN_FLAME[3], BURN_FLAME[5]), BURN_FLAME[7]));
+    // a flame that smoulders ends as soot a quarter bigger that keeps half its speed
+    let ends = puff_reach(
+        PK::SOOT,
+        &Fly::over([-flames.l, flames.r], [-flames.t, flames.b], [-FLAMES[2] * 0.5, FLAMES[2] * 0.5], [-(FLAMES[2] + FLAME_LIFT) * 0.5 - 6.0, (FLAMES[2] + FLAME_LIFT) * 0.5], 1.6),
+        FLAMES[6] * 1.25,
+    );
+    let smoke = puff_reach(PK::SOOT, &spray(rs * RIM_SMOKE, [SMOKE[0], SMOKE[1]], SMOKE[6], SMOKE[3]), SMOKE[5])
+        .union(puff_reach(PK::SOOT, &Fly::over([-FLOOR_SMOKE[1], FLOOR_SMOKE[1]], [-FLOOR_SMOKE[3], -FLOOR_SMOKE[2]], [-FLOOR_SMOKE[5], FLOOR_SMOKE[5]], [-FLOOR_SMOKE[6], 0.0], FLOOR_SMOKE[8]), FLOOR_SMOKE[10]))
+        .union(puff_reach(PK::SOOT, &Fly::over([-big, big], [Y - big, Y + big], [-BURN_SOOT[6], BURN_SOOT[6]], [-BURN_SOOT[1], -BURN_SOOT[0]], BURN_SOOT[3]), BURN_SOOT[5]))
+        .union(puff_reach(PK::SOOT, &spray(POP_PUFF[6], [POP_PUFF[0], POP_PUFF[1]], POP_PUFF[7], POP_PUFF[3]), POP_PUFF[5]))
+        .union(puff_reach(PK::SOOT, &Fly::over([-COLUMN[0], COLUMN[0]], [Y + COLUMN[1], Y + COLUMN[2]], [-COLUMN[3], COLUMN[3]], [-COLUMN[5], -COLUMN[4]], COLUMN[7]), COLUMN[9]))
+        // what the pop shoves ends within PUSH[1] of the core (a puff at distance d is shoved by 90 (1 - d / 70) / drag,
+        // under 70 - d), plus the little speed it still has
+        .union(puff_reach(PK::SOOT, &Fly::over([-PUSH[1] - PUSH_OWN, PUSH[1] + PUSH_OWN], [Y - PUSH[1] - PUSH_OWN, Y + PUSH[1] + PUSH_OWN], [0.0; 2], [0.0; 2], 0.0), COLUMN[9]));
+    let dust = bounds::dust(&Fly::over([-rf - 2.0, rf + 2.0], [-DUST_Y[1], -DUST_Y[0]], [-DUST_V[1], DUST_V[1]], [-DUST_VY[1], -DUST_VY[0]], DUST_LIFE[1]), DUST_SIZE[1]);
+    body.union(charge).union(lights).union(rings).union(motes).union(streaks).union(wisps).union(sparks).union(embers).union(shards).union(wisp).union(flames).union(ends).union(smoke).union(dust)
+}
 
 // a black sphere with a white rim and pointed tongues of violet flame
 fn sphere(p: &mut Painter, c: &[u32], r: f64, t: f64, heat: f64) {
     if r < 0.6 {
         return;
     }
-    let e0 = r + 12.0 * heat + 2.0;
+    let e0 = r + SPHERE_FLAME * heat + 2.0;
     p.shade(-e0, Y - e0, e0, Y + e0, |x, y, out| {
         let dx = x;
         let dy = y - Y;
@@ -128,7 +273,7 @@ fn star_l(tt: f64) -> f64 {
     if tt < REL || tt > REL + 0.26 {
         0.0
     } else {
-        60.0 * (1.0 - ease::in_quad(clamp01((tt - REL - 0.05) / 0.21)))
+        STAR_L * (1.0 - ease::in_quad(clamp01((tt - REL - 0.05) / 0.21)))
     }
 }
 fn star_rot(tt: f64) -> f64 {
@@ -252,78 +397,78 @@ impl DarkExplosion {
         let c = self.c.clone();
         let r = self.r.clone();
         let (rs, wave) = (o.num("size"), o.num("wave"));
-        self.light(0.0, Y, 100.0, c[4], 1.25, 0.85);
-        self.light(0.0, Y, 86.0, mix(c[6], WHITE, 0.5), 1.3, 0.22);
-        self.rings.push(Ring { r0: rs, r1: 104.0 * wave, life: 0.46, max: 0.46, th: 3.6, hot: true, delay: 0.0 });
-        self.rings.push(Ring { r0: rs * 0.8, r1: 62.0 * wave, life: 0.3, max: 0.3, th: 1.6, hot: true, delay: 0.02 });
-        self.rings.push(Ring { r0: rs, r1: 124.0 * wave, life: 0.62, max: 0.62, th: 1.2, hot: false, delay: 0.07 });
+        self.light(0.0, Y, FLARE[0], c[4], FLARE[1], 0.85);
+        self.light(0.0, Y, FLARE_WHITE[0], mix(c[6], WHITE, 0.5), FLARE_WHITE[1], 0.22);
+        self.rings.push(Ring { r0: rs, r1: RING_R[0] * wave, life: 0.46, max: 0.46, th: 3.6, hot: true, delay: 0.0 });
+        self.rings.push(Ring { r0: rs * 0.8, r1: RING_R[1] * wave, life: 0.3, max: 0.3, th: 1.6, hot: true, delay: 0.02 });
+        self.rings.push(Ring { r0: rs, r1: RING_R[2] * wave, life: 0.62, max: 0.62, th: 1.2, hot: false, delay: 0.07 });
         // shards of the void: big slivers tumbling out and raining onto the floor, fine splinters faster
         let n_shards = o.num("shards") as usize;
         for i in 0..n_shards {
             let big = i < n_shards * 20 / 34;
             let a = r.range(0.0, TAU);
-            let [x, y] = rim(a, rs * 0.7);
-            let sp = if big { r.range(80.0, 170.0) } else { r.range(130.0, 220.0) };
+            let [x, y] = rim(a, rs * RIM_SHARD);
+            let sp = if big { r.range(SHARD_BIG[0], SHARD_BIG[1]) } else { r.range(SHARD_SMALL[0], SHARD_SMALL[1]) };
             self.bits.add(Bit {
                 kind: B::SHARD,
                 x,
                 y,
                 vx: js::cos(a) * sp,
-                vy: js::sin(a) * sp - r.range(40.0, 110.0),
-                g: 0.75,
-                drag: if big { 1.3 } else { 1.7 },
-                bounce: 0.35,
-                life: r.range(1.6, 2.6),
+                vy: js::sin(a) * sp - r.range(SHARD_LIFT[0], SHARD_LIFT[1]),
+                g: SHARD_G,
+                drag: if big { SHARD_DRAG[0] } else { SHARD_DRAG[1] },
+                bounce: SHARD_BOUNCE,
+                life: r.range(SHARD_LIFE[0], SHARD_LIFE[1]),
                 a: r.range(0.0, TAU),
                 va: r.range(-16.0, 16.0),
-                s: if big { r.range(6.0, 11.0) } else { r.range(3.0, 4.5) },
+                s: if big { r.range(SHARD_SIZE[0], SHARD_SIZE[1]) } else { r.range(SHARD_SIZE[2], SHARD_SIZE[3]) },
                 ..Bit::default()
             });
             self.flags.push((false, false));
         }
         for _ in 0..o.num("sparks") as usize {
             let a = r.range(0.0, TAU);
-            let [x, y] = rim(a, rs * 0.8);
-            let sp = r.range(120.0, 235.0);
-            let life = r.range(0.2, 0.7);
-            self.ps.spawn(P::SPARK, x, y, js::cos(a) * sp, js::sin(a) * sp - 50.0, life, WHITE, 1.0, 0.0, 0);
+            let [x, y] = rim(a, rs * RIM_SPARK);
+            let sp = r.range(SPARK[0], SPARK[1]);
+            let life = r.range(SPARK[2], SPARK[3]);
+            self.ps.spawn(P::SPARK, x, y, js::cos(a) * sp, js::sin(a) * sp - SPARK[4], life, WHITE, 1.0, 0.0, 0);
         }
         for _ in 0..o.num("embers") as usize {
             let a = r.range(0.0, TAU);
-            let [x, y] = rim(a, rs * 0.9);
-            let sp = r.range(30.0, 130.0);
-            let life = r.range(1.3, 2.5);
-            self.embers.spawn(P::EMBER, x, y, js::cos(a) * sp, js::sin(a) * sp - 40.0, life, WHITE, 1.0, 0.0, 0);
+            let [x, y] = rim(a, rs * RIM_EMBER);
+            let sp = r.range(EMBER[0], EMBER[1]);
+            let life = r.range(EMBER[2], EMBER[3]);
+            self.embers.spawn(P::EMBER, x, y, js::cos(a) * sp, js::sin(a) * sp - EMBER[4], life, WHITE, 1.0, 0.0, 0);
         }
         for _ in 0..o.num("smoke") as usize {
             let a = r.range(0.0, TAU);
-            let [x, y] = rim(a, rs * 0.9);
-            let sp = r.range(15.0, 70.0);
-            let life = r.range(2.0, 2.8);
-            let size = r.range(7.0, 12.0);
+            let [x, y] = rim(a, rs * RIM_SMOKE);
+            let sp = r.range(SMOKE[0], SMOKE[1]);
+            let life = r.range(SMOKE[2], SMOKE[3]);
+            let size = r.range(SMOKE[4], SMOKE[5]);
             let delay = r.range(0.02, 0.3);
-            self.puffs.spawn(PK::SOOT, x, y, js::cos(a) * sp, js::sin(a) * sp * 0.8 - 14.0, life, size, delay, false);
+            self.puffs.spawn(PK::SOOT, x, y, js::cos(a) * sp, js::sin(a) * sp * 0.8 - SMOKE[6], life, size, delay, false);
         }
         // the shock flattens on the floor and shoves smoke out along it
         for i in 0..o.num("floor_smoke") as usize {
             let s = if i % 2 != 0 { 1.0 } else { -1.0 };
-            let x = s * r.range(10.0, 40.0);
-            let y = -r.range(2.0, 5.0);
-            let vx = s * r.range(50.0, 120.0);
-            let vy = -r.range(0.0, 10.0);
-            let life = r.range(1.6, 2.4);
-            let size = r.range(5.0, 9.0);
+            let x = s * r.range(FLOOR_SMOKE[0], FLOOR_SMOKE[1]);
+            let y = -r.range(FLOOR_SMOKE[2], FLOOR_SMOKE[3]);
+            let vx = s * r.range(FLOOR_SMOKE[4], FLOOR_SMOKE[5]);
+            let vy = -r.range(0.0, FLOOR_SMOKE[6]);
+            let life = r.range(FLOOR_SMOKE[7], FLOOR_SMOKE[8]);
+            let size = r.range(FLOOR_SMOKE[9], FLOOR_SMOKE[10]);
             let delay = r.range(0.08, 0.2);
             self.puffs.spawn(PK::SOOT, x, y, vx, vy, life, size, delay, false);
         }
         for _ in 0..o.num("flames") as usize {
-            let a = -PI / 2.0 + r.range(-1.6, 1.6);
+            let a = -PI / 2.0 + r.range(-FLAMES[0], FLAMES[0]);
             let [x, y] = rim(a, rs);
-            let sp = r.range(30.0, 80.0);
-            let life = r.range(0.3, 0.6);
-            let size = r.range(2.0, 3.6);
+            let sp = r.range(FLAMES[1], FLAMES[2]);
+            let life = r.range(FLAMES[3], FLAMES[4]);
+            let size = r.range(FLAMES[5], FLAMES[6]);
             let smokes = r.chance(0.5);
-            self.puffs.spawn(PK::FLAME, x, y, js::cos(a) * sp, js::sin(a) * sp - 30.0, life, size, 0.0, smokes);
+            self.puffs.spawn(PK::FLAME, x, y, js::cos(a) * sp, js::sin(a) * sp - FLAME_LIFT, life, size, 0.0, smokes);
         }
         // what was still falling in is swallowed by the blast
         self.ps.list.clear();
@@ -333,35 +478,35 @@ impl DarkExplosion {
     fn pop(&mut self, o: &Opts) {
         let c = self.c.clone();
         let r = self.r.clone();
-        self.light(0.0, Y, 56.0, WHITE, 0.9, 0.18);
-        self.light(0.0, Y, 120.0, c[5], 0.8, 0.5);
-        self.rings.push(Ring { r0: 2.0, r1: 40.0, life: 0.28, max: 0.28, th: 2.0, hot: true, delay: 0.0 });
+        self.light(0.0, Y, POP_LIGHT_A[0], WHITE, POP_LIGHT_A[1], 0.18);
+        self.light(0.0, Y, POP_LIGHT_B[0], c[5], POP_LIGHT_B[1], 0.5);
+        self.rings.push(Ring { r0: 2.0, r1: POP_RING, life: 0.28, max: 0.28, th: 2.0, hot: true, delay: 0.0 });
         for _ in 0..o.num("pop_sparks") as usize {
             let a = r.range(0.0, TAU);
-            let sp = r.range(120.0, 250.0);
-            let life = r.range(0.2, 0.6);
-            self.ps.spawn(P::SPARK, 0.0, Y, js::cos(a) * sp, js::sin(a) * sp - 40.0, life, WHITE, 1.0, 0.0, 0);
+            let sp = r.range(POP_SPARK[0], POP_SPARK[1]);
+            let life = r.range(POP_SPARK[2], POP_SPARK[3]);
+            self.ps.spawn(P::SPARK, 0.0, Y, js::cos(a) * sp, js::sin(a) * sp - POP_SPARK[4], life, WHITE, 1.0, 0.0, 0);
         }
         for _ in 0..14 {
             let a = r.range(0.0, TAU);
-            let sp = r.range(20.0, 90.0);
-            let life = r.range(0.9, 1.6);
-            self.embers.spawn(P::EMBER, 0.0, Y, js::cos(a) * sp, js::sin(a) * sp - 30.0, life, WHITE, 1.0, 0.0, 0);
+            let sp = r.range(POP_EMBER[0], POP_EMBER[1]);
+            let life = r.range(POP_EMBER[2], POP_EMBER[3]);
+            self.embers.spawn(P::EMBER, 0.0, Y, js::cos(a) * sp, js::sin(a) * sp - POP_EMBER[4], life, WHITE, 1.0, 0.0, 0);
         }
         for _ in 0..10 {
             let a = r.range(0.0, TAU);
-            let sp = r.range(20.0, 70.0);
-            let life = r.range(1.1, 1.7);
-            let size = r.range(3.0, 6.0);
+            let sp = r.range(POP_PUFF[0], POP_PUFF[1]);
+            let life = r.range(POP_PUFF[2], POP_PUFF[3]);
+            let size = r.range(POP_PUFF[4], POP_PUFF[5]);
             let delay = r.range(0.0, 0.08);
-            self.puffs.spawn(PK::SOOT, js::cos(a) * 3.0, Y + js::sin(a) * 3.0, js::cos(a) * sp, js::sin(a) * sp - 15.0, life, size, delay, false);
+            self.puffs.spawn(PK::SOOT, js::cos(a) * POP_PUFF[6], Y + js::sin(a) * POP_PUFF[6], js::cos(a) * sp, js::sin(a) * sp - POP_PUFF[7], life, size, delay, false);
         }
         let push = |x: f64, y: f64, vx: &mut f64, vy: &mut f64| {
             let dx = x;
             let dy = y - Y;
             let d = js::hypot(dx, dy);
             let d = if d != 0.0 && !d.is_nan() { d } else { 1.0 };
-            let f = 90.0 * js::max(0.0, 1.0 - d / 70.0);
+            let f = PUSH[0] * js::max(0.0, 1.0 - d / PUSH[1]);
             *vx += (dx / d) * f;
             *vy += (dy / d) * f - f * 0.3;
         };
@@ -373,12 +518,12 @@ impl DarkExplosion {
         }
         // what's left of it climbs away as a column of smoke
         for _ in 0..12 {
-            let x = r.range(-6.0, 6.0);
-            let y = Y + r.range(-4.0, 6.0);
-            let vx = r.range(-10.0, 10.0);
-            let vy = -r.range(20.0, 55.0);
-            let life = r.range(1.3, 1.8);
-            let size = r.range(7.0, 12.0);
+            let x = r.range(-COLUMN[0], COLUMN[0]);
+            let y = Y + r.range(COLUMN[1], COLUMN[2]);
+            let vx = r.range(-COLUMN[3], COLUMN[3]);
+            let vy = -r.range(COLUMN[4], COLUMN[5]);
+            let life = r.range(COLUMN[6], COLUMN[7]);
+            let size = r.range(COLUMN[8], COLUMN[9]);
             let delay = r.range(0.02, 0.2);
             self.puffs.spawn(PK::SOOT, x, y, vx, vy, life, size, delay, false);
         }
@@ -398,11 +543,11 @@ impl Sim for DarkExplosion {
             self.acc += dt * (90.0 + 150.0 * k) * o.num("charge");
             while self.acc > 1.0 {
                 let a = r.range(0.0, TAU);
-                let d = r.range(36.0, 84.0);
+                let d = r.range(CHARGE_D[0], CHARGE_D[1]);
                 let x = js::cos(a) * d;
                 let y = js::min(-3.0, Y + js::sin(a) * d);
-                let vt = r.range(50.0, 110.0);
-                let vi = r.range(10.0, 40.0);
+                let vt = r.range(CHARGE_VT[0], CHARGE_VT[1]);
+                let vi = r.range(CHARGE_VI[0], CHARGE_VI[1]);
                 let col = r.pick(&[WHITE, c[6], c[6], c[5]]);
                 let size = r.range(0.7, 1.2);
                 self.ps.spawn(P::MOTE, x, y, -js::sin(a) * vt - js::cos(a) * vi, js::cos(a) * vt - js::sin(a) * vi, 0.9, col, size, 0.0, 0);
@@ -410,7 +555,7 @@ impl Sim for DarkExplosion {
             }
             if r.chance(0.75) {
                 let a = r.range(0.0, TAU);
-                let d = r.range(28.0, 70.0);
+                let d = r.range(STREAK_D[0], STREAK_D[1]);
                 let tt = r.range(0.18, 0.28);
                 let v = (d * 3.0) / (js::exp(3.0 * tt) - 1.0);
                 let col = if r.chance(0.5) { c[7] } else { c[6] };
@@ -418,10 +563,10 @@ impl Sim for DarkExplosion {
             }
             if t < REL - 0.2 && r.chance(0.16) {
                 let a = r.range(0.0, TAU);
-                let d = r.range(34.0, 60.0);
+                let d = r.range(WISP_D[0], WISP_D[1]);
                 let life = r.range(0.6, 0.9);
-                let size = r.range(3.0, 6.0);
-                self.puffs.spawn(PK::SOOT, js::cos(a) * d, Y + js::sin(a) * d, -js::sin(a) * 40.0, js::cos(a) * 40.0, life, size, 0.0, false);
+                let size = r.range(WISP_SIZE[0], WISP_SIZE[1]);
+                self.puffs.spawn(PK::SOOT, js::cos(a) * d, Y + js::sin(a) * d, -js::sin(a) * WISP_V, js::cos(a) * WISP_V, life, size, 0.0, false);
             }
             attract(&mut self.ps.list, 0.0, Y, 2.2e6 * (0.3 + k), 110.0, 0.55, 2.5, dt, |q| if q.k == P::MOTE { 1.0 } else { 0.0 }, 420.0);
             attract(&mut self.puffs.list, 0.0, Y, 1.2e6 * (0.3 + k), 90.0, 0.7, 4.0, dt, |_| 1.0, 160.0);
@@ -437,10 +582,10 @@ impl Sim for DarkExplosion {
             while self.acc > 1.0 {
                 let a = -PI / 2.0 + r.gauss() * 1.1;
                 let [x, y] = rim(a, sr + 1.0);
-                let sp = r.range(10.0, 35.0);
-                let vy = js::sin(a) * sp - r.range(10.0, 30.0);
-                let life = r.range(0.25, 0.45);
-                let size = r.range(1.2, 2.2);
+                let sp = r.range(BURN_FLAME[0], BURN_FLAME[1]);
+                let vy = js::sin(a) * sp - r.range(BURN_FLAME[2], BURN_FLAME[3]);
+                let life = r.range(BURN_FLAME[4], BURN_FLAME[5]);
+                let size = r.range(BURN_FLAME[6], BURN_FLAME[7]);
                 let smokes = r.chance(0.2);
                 self.puffs.spawn(PK::FLAME, x, y, js::cos(a) * sp, vy, life, size, 0.0, smokes);
                 self.acc -= 1.0;
@@ -448,24 +593,24 @@ impl Sim for DarkExplosion {
             if r.chance(dt * 10.0) {
                 let a = -PI / 2.0 + r.range(-1.4, 1.4);
                 let [x, y] = rim(a, sr * 0.9);
-                let vy = -r.range(15.0, 35.0);
-                let life = r.range(1.2, 1.7);
-                let size = r.range(5.0, 9.0);
-                self.puffs.spawn(PK::SOOT, x, y, js::cos(a) * 20.0, vy, life, size, 0.0, false);
+                let vy = -r.range(BURN_SOOT[0], BURN_SOOT[1]);
+                let life = r.range(BURN_SOOT[2], BURN_SOOT[3]);
+                let size = r.range(BURN_SOOT[4], BURN_SOOT[5]);
+                self.puffs.spawn(PK::SOOT, x, y, js::cos(a) * BURN_SOOT[6], vy, life, size, 0.0, false);
             }
             if r.chance(dt * 8.0) {
                 let a = r.range(0.0, TAU);
                 let [x, y] = rim(a, sr);
-                let sp = r.range(110.0, 200.0);
-                let life = r.range(0.2, 0.5);
-                self.ps.spawn(P::SPARK, x, y, js::cos(a) * sp, js::sin(a) * sp - 40.0, life, WHITE, 1.0, 0.0, 0);
+                let sp = r.range(BURN_SPARK[0], BURN_SPARK[1]);
+                let life = r.range(BURN_SPARK[2], BURN_SPARK[3]);
+                self.ps.spawn(P::SPARK, x, y, js::cos(a) * sp, js::sin(a) * sp - BURN_SPARK[4], life, WHITE, 1.0, 0.0, 0);
             }
             if r.chance(dt * 7.0) {
                 let a = -PI / 2.0 + r.range(-1.2, 1.2);
                 let [x, y] = rim(a, sr);
-                let vy = -r.range(20.0, 50.0);
-                let life = r.range(0.9, 1.6);
-                self.embers.spawn(P::EMBER, x, y, js::cos(a) * 30.0, vy, life, WHITE, 1.0, 0.0, 0);
+                let vy = -r.range(BURN_EMBER[0], BURN_EMBER[1]);
+                let life = r.range(BURN_EMBER[2], BURN_EMBER[3]);
+                self.embers.spawn(P::EMBER, x, y, js::cos(a) * BURN_EMBER[4], vy, life, WHITE, 1.0, 0.0, 0);
             }
         }
         // the collapse: the sphere draws its own flame back in, streaks race to the heart
@@ -473,7 +618,7 @@ impl Sim for DarkExplosion {
             self.collapsing = true;
             for _ in 0..14 {
                 let a = r.range(0.0, TAU);
-                let d = r.range(26.0, 48.0);
+                let d = r.range(COLLAPSE_D[0], COLLAPSE_D[1]);
                 let tt = r.range(0.14, 0.2);
                 let v = (d * 3.0) / (js::exp(3.0 * tt) - 1.0);
                 let col = if r.chance(0.5) { WHITE } else { c[6] };
@@ -499,12 +644,12 @@ impl Sim for DarkExplosion {
                 while self.dust_acc > 1.0 {
                     let s = r.sign();
                     let x = s * rf + r.range(-2.0, 2.0);
-                    let y = -r.range(1.0, 3.0);
-                    let vx = s * r.range(20.0, 50.0);
-                    let vy = -r.range(4.0, 14.0);
-                    let life = r.range(0.4, 0.8);
+                    let y = -r.range(DUST_Y[0], DUST_Y[1]);
+                    let vx = s * r.range(DUST_V[0], DUST_V[1]);
+                    let vy = -r.range(DUST_VY[0], DUST_VY[1]);
+                    let life = r.range(DUST_LIFE[0], DUST_LIFE[1]);
                     let col = mix(c[2], c[3], r.next());
-                    let size = r.range(1.5, 3.0);
+                    let size = r.range(DUST_SIZE[0], DUST_SIZE[1]);
                     self.ps.spawn(P::DUST, x, y, vx, vy, life, col, size, 0.0, 0);
                     self.dust_acc -= 1.0;
                 }
@@ -550,10 +695,10 @@ impl Sim for DarkExplosion {
             // and once it has lain a while, it dissolves into a wisp
             if b.life < 0.45 && !f.1 {
                 f.1 = true;
-                let vx = r.range(-4.0, 4.0);
-                let vy = -r.range(8.0, 16.0);
-                let life = r.range(0.6, 0.9);
-                let size = r.range(1.4, 2.4);
+                let vx = r.range(-WISP[0], WISP[0]);
+                let vy = -r.range(WISP[1], WISP[2]);
+                let life = r.range(WISP[3], WISP[4]);
+                let size = r.range(WISP[5], WISP[6]);
                 self.puffs.spawn(PK::SOOT, b.x, b.y - 1.0, vx, vy, life, size, 0.0, false);
             }
         }
@@ -575,7 +720,7 @@ impl Sim for DarkExplosion {
         self.puffs.draw(p, PK::SOOT, Some(PuffLight { x: 0.0, y: Y, k: k * flick, reach: 84.0 }));
         self.ps.draw(p, Some(Pass::Back));
         if k > 0.0 {
-            p.glow(0.0, -3.0, 74.0, c[4], 0.24 * js::min(1.0, k) * flick);
+            p.glow(0.0, -3.0, BACK_GLOW, c[4], 0.24 * js::min(1.0, k) * flick);
         }
     }
 
@@ -591,7 +736,7 @@ impl Sim for DarkExplosion {
         let mut cr = 0.0;
         if t < REL {
             let q = t / REL;
-            let ring = 3.0 + 74.0 * (1.0 - ease::in_quad(q));
+            let ring = CHARGE_RING[0] + CHARGE_RING[1] * (1.0 - ease::in_quad(q));
             let beat = 1.0 + 0.3 * js::exp(-js::pow(t - REL * 0.5, 2.0) / 0.0015) + 0.4 * js::exp(-js::pow(t - REL * 0.8, 2.0) / 0.0015);
             cr = core_r(t) * beat;
             ring_fast(p, 0.0, Y, ring, 1.0, if q > 0.7 { c[6] } else { c[5] }, 0.2 + 0.7 * q);
@@ -600,13 +745,13 @@ impl Sim for DarkExplosion {
             } else {
                 sphere(p, c, cr, t, 0.3 + 0.3 * q);
             }
-            halo(p, 0.0, Y, cr, cr + 14.0 + 30.0 * q, c[5], (0.45 + 0.7 * q) * beat);
-            p.glow(0.0, Y, 60.0 + 30.0 * q, c[4], 0.12 + 0.3 * q);
+            halo(p, 0.0, Y, cr, cr + CHARGE_HALO[0] + CHARGE_HALO[1] * q, c[5], (0.45 + 0.7 * q) * beat);
+            p.glow(0.0, Y, CHARGE_GLOW[0] + CHARGE_GLOW[1] * q, c[4], 0.12 + 0.3 * q);
         }
         // the release: a violet-white flash with a black star cut across it
         let fu = (t - REL) / 0.12;
         if (0.0..1.0).contains(&fu) {
-            let r = 36.0 * (1.0 - 0.3 * fu);
+            let r = FLASH * (1.0 - 0.3 * fu);
             p.circle(0.0, Y, r + 1.5, c[5], 1.2 - fu);
             p.circle(0.0, Y, r, if fu < 0.35 { WHITE } else { c[6] }, 1.1 - fu);
             if fu < 0.6 {
@@ -676,8 +821,8 @@ impl Sim for DarkExplosion {
             p.glow(l.x, l.y, l.r * (0.55 + 0.45 * q), l.c, l.k * q * q);
         }
         if sr > 1.0 {
-            halo(p, 0.0, Y, sr - 0.5, sr + 16.0, c[6], 0.5 * flick * js::min(1.0, k));
-            p.glow(0.0, Y, sr + 54.0, c[4], 0.5 * flick * js::min(1.0, k));
+            halo(p, 0.0, Y, sr - 0.5, sr + HALO, c[6], 0.5 * flick * js::min(1.0, k));
+            p.glow(0.0, Y, sr + CORONA, c[4], 0.5 * flick * js::min(1.0, k));
         }
         // black takes its light back: the sphere and the core, then the star's own cells
         let b0 = js::max(sr, cr) + 1.0;

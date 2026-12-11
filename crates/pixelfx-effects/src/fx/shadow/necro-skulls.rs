@@ -1,4 +1,5 @@
-use super::lib_::{halo};
+use super::lib_::{halo, lit};
+use pixelfx::core::bounds::{box_reach, glow_reach, reach, rect};
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -7,7 +8,7 @@ pub static EFFECT: Effect = Effect {
         name: "Necro skulls",
         desc: "Spectral skulls circle a cold green flame on a tilted orbit, passing behind and before it, eyes lit, trailing curls of ghost smoke.",
         tags: &["shadow", "necromancy", "skull", "orbit", "ghost", "spectral", "magic", "loop"],
-        canvas: fixed!(size: [136.0, 116.0], origin: [68.0, 108.0]),
+        canvas: reach!(extent),
         duration: 3.0,
         loop_: true,
         fps: 30.0,
@@ -61,6 +62,48 @@ impl Orbit {
         Orbit { n: o.num("skulls") as usize, rx: o.num("orbit"), tilt: o.num("tilt"), turns: o.num("turns") }
     }
 }
+
+// the orbit's depth: the skulls bob this much, and the ring is this fraction of its width tall
+const BOB: f64 = 2.0;
+fn ring_y(rx: f64) -> f64 {
+    (rx * 11.0) / 42.0
+}
+// a skull's sprite sits this far (x, y) up and left of its place; its glows (radius, strength) at the eyes and body
+const SPRITE_AT: (f64, f64) = (5.0, 6.0);
+const EYE_GLOW: (f64, f64) = (6.0, 0.45);
+const BODY_GLOW: (f64, f64) = (11.0, 0.18);
+// the smoke: the puffs' radius (start, growth), how far they rise over their life, and drop below the skull
+const TAIL: (f64, f64, f64, f64) = (2.0, 3.6, 7.0, 2.0);
+// the flame's margin round its shader box, its glows (height share / y, radius, strength), and the orbit's own
+const FLAME_PAD: f64 = 4.0;
+const FLAME_FOOT: f64 = 2.0;
+const FLAME_GLOW: (f64, f64, f64) = (0.35, 40.0, 0.45);
+const HEART_GLOW: (f64, f64, f64) = (5.0, 12.0, 0.25);
+const BASE_GLOW: (f64, f64, f64) = (-1.0, 40.0, 0.2);
+const HALO: (f64, f64) = (46.0, 0.12);
+// the rising motes: spread, sway, where they start above the flame's foot, how far they rise, their glow
+const MOTE_X: f64 = 6.0;
+const MOTE_SWAY: f64 = 3.0;
+const MOTE_FROM: f64 = 6.0;
+const MOTE_RISE: (f64, f64) = (36.0, 56.0);
+const MOTE_GLOW: (f64, f64) = (3.0, 0.3);
+
+// the orbit's ellipse, tilted, and what rides on it (the skulls, their eyes' light and glow, their smoke), the flame,
+// the motes rising off it, and the glows round it
+fn extent(o: &Opts) -> Extent {
+    let (ob, fh, w) = (Orbit::from(o), o.num("flame_h"), o.num("flame_w"));
+    let (ax, ay) = (ob.rx, ring_y(ob.rx));
+    let (hx, hy) = ((ax * js::cos(ob.tilt)).hypot(ay * js::sin(ob.tilt)), (ax * js::sin(ob.tilt)).hypot(ay * js::cos(ob.tilt)) + BOB);
+    let place = rect([-hx, hx], [CY - hy, CY + hy]);
+    let sprite = place.plus(rect([-SPRITE_AT.0 - 0.5, SKULL[0].len() as f64 - SPRITE_AT.0 + 0.5], [-SPRITE_AT.1 - 0.5, SKULL.len() as f64 - SPRITE_AT.1 + 0.5]));
+    let skulls = sprite.union(lit(sprite, EYE_GLOW.0, EYE_GLOW.1)).union(lit(place, BODY_GLOW.0, BODY_GLOW.1));
+    let smoke = place.plus(rect([0.0; 2], [-TAIL.2 + TAIL.3, TAIL.3])).grow(TAIL.0 + TAIL.1 + 0.5);
+    let flame = box_reach(-w - FLAME_PAD, FB - fh - FLAME_PAD, w + FLAME_PAD, FB + FLAME_FOOT).union(glow_reach(0.0, FB - fh * FLAME_GLOW.0, FLAME_GLOW.1, FLAME_GLOW.2)).union(glow_reach(0.0, FB - HEART_GLOW.0, HEART_GLOW.1, HEART_GLOW.2));
+    let motes = rect([-MOTE_X - MOTE_SWAY, MOTE_X + MOTE_SWAY], [FB - MOTE_FROM - MOTE_RISE.1, FB - MOTE_FROM]);
+    let motes = motes.grow(1.0).union(lit(motes, MOTE_GLOW.0, MOTE_GLOW.1));
+    let ring = glow_reach(0.0, BASE_GLOW.0, BASE_GLOW.1, BASE_GLOW.2).union(reach(0.0, CY, HALO.0));
+    skulls.union(smoke).union(flame).union(motes).union(ring)
+}
 const SKULL: &[&str] = &[
     "...kkkkk...",
     ".kkhhhllkk.",
@@ -87,8 +130,8 @@ struct SkullAt {
 fn skull_at(i: usize, t: f64, ob: Orbit) -> SkullAt {
     let a = (TAU * ob.turns * t) / D + (i as f64 * TAU) / ob.n as f64;
     let ex = js::cos(a) * ob.rx;
-    let ey = js::sin(a) * ((ob.rx * 11.0) / 42.0);
-    let bob = js::sin((TAU * 2.0 * t) / D + i as f64 * 1.7) * 2.0;
+    let ey = js::sin(a) * ring_y(ob.rx);
+    let bob = js::sin((TAU * 2.0 * t) / D + i as f64 * 1.7) * BOB;
     SkullAt { x: ex * js::cos(ob.tilt) - ey * js::sin(ob.tilt), y: CY + ex * js::sin(ob.tilt) + ey * js::cos(ob.tilt) + bob, z: js::sin(a) }
 }
 
@@ -99,9 +142,9 @@ fn tail(p: &mut Painter, c: &[u32], i: usize, t: f64, ob: Orbit, trail: usize) {
         let tt = t - k as f64 * 0.05;
         let s = skull_at(i, tt, ob);
         let age = k as f64 / trail as f64;
-        let r = 2.0 + age * 3.6;
+        let r = TAIL.0 + age * TAIL.1;
         let a = (1.0 - age) * 0.5 * (0.6 + 0.4 * (s.z + 1.0) / 2.0);
-        p.disc(s.x, s.y - age * 7.0 + 2.0, r, if age < 0.4 { c[5] } else if age < 0.7 { c[4] } else { c[3] }, a);
+        p.disc(s.x, s.y - age * TAIL.2 + TAIL.3, r, if age < 0.4 { c[5] } else if age < 0.7 { c[4] } else { c[3] }, a);
         k -= 1;
     }
 }
@@ -114,8 +157,8 @@ fn draw_skull(p: &mut Painter, c: &[u32], kk: &[u32], s: SkullAt, t: f64, i: usi
     } else {
         [('k', kk[0]), ('d', kk[0]), ('m', kk[1]), ('l', kk[2]), ('h', kk[3]), ('e', c[0]), ('n', c[0]), ('t', kk[2]), ('g', kk[0])]
     };
-    let x0 = js::round(s.x) - 5.0;
-    let y0 = js::round(s.y) - 6.0;
+    let x0 = js::round(s.x) - SPRITE_AT.0;
+    let y0 = js::round(s.y) - SPRITE_AT.1;
     p.sprite(SKULL, &pal, x0, y0, &SpriteOpts::default());
     // eyes: cold points of light in the dark, flaring as the skull swings toward us
     let k = (0.5 + 0.5 * js::sin((TAU * 3.0 * t) / D + i as f64 * 2.1)) * 0.5 + 0.5;
@@ -124,15 +167,15 @@ fn draw_skull(p: &mut Painter, c: &[u32], kk: &[u32], s: SkullAt, t: f64, i: usi
         if front {
             p.px(x0 + ex + 0.5, y0 + 4.5, c[5]);
         }
-        p.glow(x0 + ex + 1.0, y0 + 6.0, 6.0, c[5], 0.45 * depth * k);
+        p.glow(x0 + ex + 1.0, y0 + 6.0, EYE_GLOW.0, c[5], EYE_GLOW.1 * depth * k);
     }
-    p.glow(s.x, s.y, 11.0, c[4], 0.18 * depth);
+    p.glow(s.x, s.y, BODY_GLOW.0, c[4], BODY_GLOW.1 * depth);
 }
 
 // the cold flame
 fn flame(p: &mut Painter, c: &[u32], t: f64, fh: f64, w: f64) {
     let scroll = t / D;
-    p.shade(-w - 4.0, FB - fh - 4.0, w + 4.0, FB + 2.0, |x, y, out| {
+    p.shade(-w - FLAME_PAD, FB - fh - FLAME_PAD, w + FLAME_PAD, FB + FLAME_FOOT, |x, y, out| {
         let u = (FB - y) / fh;
         if u < -0.04 || u >= 1.0 {
             return 0;
@@ -164,8 +207,8 @@ fn flame(p: &mut Painter, c: &[u32], t: f64, fh: f64, w: f64) {
             c[3]
         }
     });
-    p.glow(0.0, FB - fh * 0.35, 40.0, c[5], 0.45);
-    p.glow(0.0, FB - 5.0, 12.0, c[7], 0.25);
+    p.glow(0.0, FB - fh * FLAME_GLOW.0, FLAME_GLOW.1, c[5], FLAME_GLOW.2);
+    p.glow(0.0, FB - HEART_GLOW.0, HEART_GLOW.1, c[7], HEART_GLOW.2);
 }
 
 fn order(t: f64, front: bool, ob: Orbit) -> Vec<(usize, SkullAt)> {
@@ -178,7 +221,7 @@ pub fn draw_back(p: &mut Painter, t: f64, o: &Opts) {
     let c = fit(&o.ramp("palette"), 8);
     let k = fit(&o.ramp("bone"), 5);
     let (ob, trail) = (Orbit::from(o), o.num("trail") as usize);
-    p.glow(0.0, -1.0, 40.0, c[4], 0.2);
+    p.glow(0.0, BASE_GLOW.0, BASE_GLOW.1, c[4], BASE_GLOW.2);
     // the far half of the orbit: tails and skulls behind the flame, back to front
     let ord = order(t, false, ob);
     for &(i, _) in &ord {
@@ -196,12 +239,12 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
     let (ob, trail) = (Orbit::from(o), o.num("trail") as usize);
     // motes and cold sparks rising off the flame
     cycle(t, D, o.num("sparks") as usize, s, |r: &Rng| r.range(0.8, 1.4), |age, l, r, _| {
-        let x0 = r.range(-6.0, 6.0);
+        let x0 = r.range(-MOTE_X, MOTE_X);
         let u = age / l;
-        let x = x0 + js::sin(u * 5.0 + r.range(0.0, 6.0)) * 3.0 * u;
-        let y = FB - 6.0 - u * r.range(36.0, 56.0);
+        let x = x0 + js::sin(u * 5.0 + r.range(0.0, 6.0)) * MOTE_SWAY * u;
+        let y = FB - MOTE_FROM - u * r.range(MOTE_RISE.0, MOTE_RISE.1);
         p.dot(x, y, if u < 0.5 { c[7] } else { c[6] }, if u < 0.7 { 1.0 } else { (1.0 - u) * 3.3 });
-        p.glow(x, y, 3.0, c[6], 0.3 * (1.0 - u));
+        p.glow(x, y, MOTE_GLOW.0, c[6], MOTE_GLOW.1 * (1.0 - u));
     });
     flame(p, &c, t, o.num("flame_h"), o.num("flame_w"));
     // the near half of the orbit, back to front
@@ -212,5 +255,5 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
     for &(i, s) in &ord {
         draw_skull(p, &c, &k, s, t, i);
     }
-    halo(p, 0.0, CY, 0.0, 46.0, c[4], 0.12);
+    halo(p, 0.0, CY, 0.0, HALO.0, c[4], HALO.1);
 }

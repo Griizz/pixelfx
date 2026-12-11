@@ -1,4 +1,5 @@
-use super::lib_::{ring_fast, Drops};
+use super::lib_::{lit, ring_fast, Drops, DROP_DRAG};
+use pixelfx::core::bounds::{self, box_reach, rect, Fly};
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -7,7 +8,7 @@ pub static EFFECT: Effect = Effect {
         name: "Life steal",
         desc: "A target on the right is struck and bleeds red orbs; they hang a moment, then whip home as comet streaks and flood the caster crimson.",
         tags: &["shadow", "life-steal", "drain", "blood", "heal", "directional", "magic", "one-shot"],
-        canvas: fixed!(size: [184.0, 100.0], origin: [36.0, 92.0]),
+        canvas: reach!(extent),
         duration: 2.2,
         loop_: false,
         fps: 30.0,
@@ -66,6 +67,119 @@ const TY: f64 = -24.0;
 const HX: f64 = 1.0;
 const HY: f64 = -20.0;
 
+// an orb launches at this speed with this sideways push and angle jitter, with a size from this range; it turns
+// toward home after a time of HOME.0 + HOME.1 an orb + up to HOME.2
+const LAUNCH: (f64, f64) = (100.0, 170.0);
+const PUSH_X: f64 = 10.0;
+const JITTER: f64 = 0.12;
+const SIZE: (f64, f64) = (1.6, 2.4);
+const HOME: (f64, f64, f64) = (0.36, 0.05, 0.04);
+// an orb slows at BURST_DRAG until it turns, then is pulled home, its pull building over RAMP seconds, and is home
+// within ARRIVE px
+const BURST_DRAG: f64 = 5.0;
+const HOME_DRAG: f64 = 2.2;
+const RAMP: f64 = 3.0;
+const ARRIVE: f64 = 6.0;
+// the hit: glow radius, how far the drops start from the target, their speed, the sparks' speed and life; the drops'
+// share of gravity
+const HIT_GLOW: (f64, f64) = (54.0, 1.0);
+const HIT_AT: f64 = 3.0;
+const DROP_VX: (f64, f64) = (-40.0, 90.0);
+const DROP_VY: (f64, f64) = (-140.0, -20.0);
+const DROP_G: f64 = 0.8;
+const HIT_V: (f64, f64) = (80.0, 170.0);
+const HIT_LIFE: (f64, f64) = (0.15, 0.35);
+// an arrival: glow (radius, strength), sparks (speed, life, lift) and the embers (spread, y range, sideways speed, rise, life)
+const ARRIVE_GLOW: (f64, f64) = (30.0, 0.8);
+const ARRIVE_V: (f64, f64) = (40.0, 100.0);
+const ARRIVE_LIFE: (f64, f64) = (0.12, 0.3);
+const ARRIVE_LIFT: f64 = 20.0;
+const EMBER_X: f64 = 8.0;
+const EMBER_Y: (f64, f64) = (-6.0, 14.0);
+const EMBER_VX: f64 = 10.0;
+const EMBER_VY: (f64, f64) = (15.0, 35.0);
+const EMBER_LIFE: (f64, f64) = (0.6, 1.1);
+
+// one step of an orb's flight: it bursts out slowing to a hover, then whips home, steering hard at the caster's heart,
+// faster and faster; true on the step it gets home
+fn steer(b: &mut Orb, t: f64, dt: f64, whip: f64) -> bool {
+    let mut home = false;
+    if t < b.home {
+        b.vx -= b.vx * BURST_DRAG * dt;
+        b.vy -= b.vy * BURST_DRAG * dt;
+    } else {
+        let dx = HX - b.x;
+        let dy = HY - b.y;
+        let d = js::hypot(dx, dy);
+        let d = if d != 0.0 && !d.is_nan() { d } else { 1.0 };
+        let pull = whip * js::min(1.0, (t - b.home) * RAMP);
+        b.vx += (dx / d) * pull * dt;
+        b.vy += (dy / d) * pull * dt;
+        b.vx -= b.vx * HOME_DRAG * dt;
+        b.vy -= b.vy * HOME_DRAG * dt;
+        home = d < ARRIVE;
+    }
+    b.x += b.vx * dt;
+    b.y += b.vy * dt;
+    home
+}
+
+// the box every orb's head passes through, flying each launch angle, speed and turn time of the fan to its end
+fn orbs_hull(o: &Opts) -> [[f64; 2]; 2] {
+    let (n, spread, burst, whip) = (o.num("orbs"), o.num("spread"), o.num("burst"), o.num("whip"));
+    let half = (n - 1.0) / 2.0 * spread + JITTER;
+    let last = HOME.0 + (n - 1.0) * HOME.1 + HOME.2;
+    let mut hull = [[TX, TX], [TY, TY]];
+    for ai in 0..=16 {
+        let an = -PI / 2.0 - half + 2.0 * half * ai as f64 / 16.0;
+        for si in 0..3 {
+            let sp = (LAUNCH.0 + (LAUNCH.1 - LAUNCH.0) * si as f64 / 2.0) * burst;
+            for hi in 0..5 {
+                let mut b = Orb { x: TX, y: TY, vx: js::cos(an) * sp + PUSH_X, vy: js::sin(an) * sp, home: HOME.0 + (last - HOME.0) * hi as f64 / 4.0, trail: Vec::new(), done: false, at: 0.0, size: 0.0 };
+                let mut t = 0.0;
+                loop {
+                    t += SIM_STEP;
+                    let done = steer(&mut b, t, SIM_STEP, whip);
+                    hull = [[hull[0][0].min(b.x), hull[0][1].max(b.x)], [hull[1][0].min(b.y), hull[1][1].max(b.y)]];
+                    if done || t > 3.0 {
+                        break;
+                    }
+                }
+            }
+        }
+    }
+    hull
+}
+
+// the orbs and their heads, the wound's drops, sparks and glows, the caster's flush, the arrival's sparks and embers
+fn extent(o: &Opts) -> Extent {
+    let hull = orbs_hull(o);
+    let big = SIZE.1 * o.num("orb_size");
+    let orbs = lit(rect(hull[0], hull[1]), 9.0, 0.5).union(rect(hull[0], hull[1]).grow(big + 1.5));
+    let target = Extent::point(TX, TY);
+    let wound = lit(target, HIT_GLOW.0, HIT_GLOW.1).union(target.grow(WOUND_DISC + 1.0)).union(lit(target, 30.0, 0.35)).union(target.grow(RING + 1.5)).union(target.grow(SPARKLE + 4.0));
+    // the drops thrown from the wound, flying until they land
+    let (xs, ys) = ([TX - HIT_AT, TX + HIT_AT], [TY - HIT_AT, TY + HIT_AT]);
+    let g = GRAVITY * DROP_G;
+    let fall = (-DROP_VY.0 + (DROP_VY.0 * DROP_VY.0 + 2.0 * g * -ys[0]).sqrt()) / g;
+    let (sx, sy) = ([fly_span(DROP_VX.0, 0.0, DROP_DRAG, fall)[0], fly_span(DROP_VX.1, 0.0, DROP_DRAG, fall)[1]], sim_span(DROP_VY.0, g, 0.0, fall));
+    let drops = Extent::new(-(xs[0] + sx[0]), -(ys[0] + sy[0]), xs[1] + sx[1], 0.0).grow(2.0);
+    let hit = Fly::over([TX; 2], [TY; 2], [0.0; 2], [0.0; 2], HIT_LIFE.1).polar([0.0, TAU], [HIT_V.0, HIT_V.1]);
+    let arrive = Fly::over([HX; 2], [HY; 2], [0.0; 2], [0.0; 2], ARRIVE_LIFE.1).polar([0.0, TAU], [ARRIVE_V.0, ARRIVE_V.1]).push([0.0; 2], [-ARRIVE_LIFT; 2]);
+    let embers = Fly::over([HX - EMBER_X, HX + EMBER_X], [HY + EMBER_Y.0, HY + EMBER_Y.1], [-EMBER_VX, EMBER_VX], [-EMBER_VY.1, -EMBER_VY.0], EMBER_LIFE.1);
+    let heart = Extent::point(HX, HY);
+    let arrival = lit(heart, ARRIVE_GLOW.0, ARRIVE_GLOW.1).union(lit(heart, 28.0, 0.45));
+    let flying = bounds::spark(&hit, 0.0).union(bounds::spark(&arrive, 0.0)).union(bounds::ember(&embers, 1.0));
+    let mut e = orbs.union(wound).union(drops).union(arrival).union(flying);
+    if let Some(a) = o.actor() {
+        e = e.union(box_reach(a.x, a.y, a.x + a.w, a.y + a.h).grow(1.0));
+    }
+    e
+}
+const WOUND_DISC: f64 = 16.0;
+const RING: f64 = 20.0;
+const SPARKLE: f64 = 10.0;
+
 struct Orb {
     x: f64,
     y: f64,
@@ -110,16 +224,16 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
     let r = Rng::new(o.num("seed"));
     let a = o.actor().cloned();
     let ps = Particles::new(ParticlesOpts { rng: Some(r.clone()), ground: Some(Box::new(|_| 0.0)), sparks: Some(vec![WHITE, c[7], c[6], c[5]]), ..Default::default() });
-    let drops = Drops::new(None, 0.8);
+    let drops = Drops::new(None, DROP_G);
     let n = o.num("orbs") as usize;
     let (spread, burst, osize) = (o.num("spread"), o.num("burst"), o.num("orb_size"));
     let mut orbs = Vec::new();
     for i in 0..n {
-        let an = -PI / 2.0 + (i as f64 - (n as f64 - 1.0) / 2.0) * spread + r.range(-0.12, 0.12);
-        let sp = r.range(100.0, 170.0) * burst;
-        let home = 0.36 + i as f64 * 0.05 + r.range(0.0, 0.04);
-        let size = r.range(1.6, 2.4) * osize;
-        orbs.push(Orb { x: TX, y: TY, vx: js::cos(an) * sp + 10.0, vy: js::sin(an) * sp, home, trail: Vec::new(), done: false, at: 0.0, size });
+        let an = -PI / 2.0 + (i as f64 - (n as f64 - 1.0) / 2.0) * spread + r.range(-JITTER, JITTER);
+        let sp = r.range(LAUNCH.0, LAUNCH.1) * burst;
+        let home = HOME.0 + i as f64 * HOME.1 + r.range(0.0, HOME.2);
+        let size = r.range(SIZE.0, SIZE.1) * osize;
+        orbs.push(Orb { x: TX, y: TY, vx: js::cos(an) * sp + PUSH_X, vy: js::sin(an) * sp, home, trail: Vec::new(), done: false, at: 0.0, size });
     }
     Box::new(LifeSteal { c, r, a, ps, drops, stains: Vec::new(), lights: Vec::new(), orbs, t: 0.0, hit: false, flush: 0.0 })
 }
@@ -139,20 +253,20 @@ impl Sim for LifeSteal {
         let (whip, tail) = (o.num("whip"), o.num("tail") as usize);
         if !self.hit {
             self.hit = true;
-            self.light(TX, TY, 54.0, c[5], 1.0, 0.35);
+            self.light(TX, TY, HIT_GLOW.0, c[5], 1.0, 0.35);
             self.light(TX, TY, 18.0, WHITE, 1.0, 0.08);
             for _ in 0..o.num("drops") as usize {
-                let x = TX + r.range(-3.0, 3.0);
-                let y = TY + r.range(-3.0, 3.0);
-                let vx = r.range(-40.0, 90.0);
-                let vy = r.range(-140.0, -20.0);
+                let x = TX + r.range(-HIT_AT, HIT_AT);
+                let y = TY + r.range(-HIT_AT, HIT_AT);
+                let vx = r.range(DROP_VX.0, DROP_VX.1);
+                let vy = r.range(DROP_VY.0, DROP_VY.1);
                 let s = if r.chance(0.4) { 2.0 } else { 1.0 };
                 self.drops.add(x, y, vx, vy, s);
             }
             for _ in 0..o.num("hit_sparks") as usize {
                 let a = r.range(0.0, TAU);
-                let sp = r.range(80.0, 170.0);
-                let life = r.range(0.15, 0.35);
+                let sp = r.range(HIT_V.0, HIT_V.1);
+                let life = r.range(HIT_LIFE.0, HIT_LIFE.1);
                 self.ps.spawn(P::SPARK, TX, TY, js::cos(a) * sp, js::sin(a) * sp, life, WHITE, 1.0, 0.0, 0);
             }
         }
@@ -160,47 +274,28 @@ impl Sim for LifeSteal {
             if self.orbs[bi].done {
                 continue;
             }
-            if t < self.orbs[bi].home {
-                // burst out, slowing to a hover
+            if steer(&mut self.orbs[bi], t, dt, whip) {
                 let b = &mut self.orbs[bi];
-                b.vx -= b.vx * 5.0 * dt;
-                b.vy -= b.vy * 5.0 * dt;
-            } else {
-                // whip home: steer hard at the caster's heart, faster and faster
-                let b = &mut self.orbs[bi];
-                let dx = HX - b.x;
-                let dy = HY - b.y;
-                let d = js::hypot(dx, dy);
-                let d = if d != 0.0 && !d.is_nan() { d } else { 1.0 };
-                let pull = whip * js::min(1.0, (t - b.home) * 3.0);
-                b.vx += (dx / d) * pull * dt;
-                b.vy += (dy / d) * pull * dt;
-                b.vx -= b.vx * 2.2 * dt;
-                b.vy -= b.vy * 2.2 * dt;
-                if d < 6.0 {
-                    b.done = true;
-                    b.at = t;
-                    self.flush = js::min(1.5, self.flush + 0.45);
-                    self.light(HX, HY, 30.0, c[5], 0.8, 0.25);
-                    for _ in 0..o.num("arrive_sparks") as usize {
-                        let a = r.range(0.0, TAU);
-                        let sp = r.range(40.0, 100.0);
-                        let life = r.range(0.12, 0.3);
-                        self.ps.spawn(P::SPARK, HX, HY, js::cos(a) * sp, js::sin(a) * sp - 20.0, life, WHITE, 1.0, 0.0, 0);
-                    }
-                    for _ in 0..3 {
-                        let x = HX + r.range(-8.0, 8.0);
-                        let y = HY + r.range(-6.0, 14.0);
-                        let vx = r.range(-10.0, 10.0);
-                        let vy = -r.range(15.0, 35.0);
-                        let life = r.range(0.6, 1.1);
-                        self.ps.spawn(P::EMBER, x, y, vx, vy, life, c[6], 1.0, 0.0, 0);
-                    }
+                b.done = true;
+                b.at = t;
+                self.flush = js::min(1.5, self.flush + 0.45);
+                self.light(HX, HY, ARRIVE_GLOW.0, c[5], ARRIVE_GLOW.1, 0.25);
+                for _ in 0..o.num("arrive_sparks") as usize {
+                    let a = r.range(0.0, TAU);
+                    let sp = r.range(ARRIVE_V.0, ARRIVE_V.1);
+                    let life = r.range(ARRIVE_LIFE.0, ARRIVE_LIFE.1);
+                    self.ps.spawn(P::SPARK, HX, HY, js::cos(a) * sp, js::sin(a) * sp - ARRIVE_LIFT, life, WHITE, 1.0, 0.0, 0);
+                }
+                for _ in 0..3 {
+                    let x = HX + r.range(-EMBER_X, EMBER_X);
+                    let y = HY + r.range(EMBER_Y.0, EMBER_Y.1);
+                    let vx = r.range(-EMBER_VX, EMBER_VX);
+                    let vy = -r.range(EMBER_VY.0, EMBER_VY.1);
+                    let life = r.range(EMBER_LIFE.0, EMBER_LIFE.1);
+                    self.ps.spawn(P::EMBER, x, y, vx, vy, life, c[6], 1.0, 0.0, 0);
                 }
             }
             let b = &mut self.orbs[bi];
-            b.x += b.vx * dt;
-            b.y += b.vy * dt;
             b.trail.insert(0, [b.x, b.y]);
             if b.trail.len() > tail {
                 b.trail.pop();

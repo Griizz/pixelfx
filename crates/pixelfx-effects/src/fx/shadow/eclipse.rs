@@ -1,4 +1,5 @@
-use super::lib_::{halo, unlight};
+use super::lib_::{halo, lit, unlight};
+use pixelfx::core::bounds::{box_reach, glow_reach, reach, rect};
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -7,7 +8,7 @@ pub static EFFECT: Effect = Effect {
         name: "Eclipse",
         desc: "A black moon over the sun: a breathing pearl corona with long streamers, a thin white rim, and one diamond bead blazing on its edge.",
         tags: &["shadow", "eclipse", "moon", "sun", "corona", "sky", "magic", "loop"],
-        canvas: fixed!(size: [160.0, 144.0], origin: [80.0, 72.0]),
+        canvas: reach!(extent),
         duration: 4.0,
         loop_: true,
         fps: 30.0,
@@ -35,6 +36,50 @@ pub static EFFECT: Effect = Effect {
 // the loop, where the bead blazes on the rim
 const D: f64 = 4.0;
 const BEAD: f64 = -0.72;
+// the sky's stars: how far from the middle they sit (x, y)
+const STARS: (f64, f64) = (78.0, 70.0);
+// the outer corona's blooms: (radius, strength); the share a streamer swells by; where it starts off the rim; the glow
+// along it (radius, strength)
+const CORONA: [(f64, f64); 2] = [(72.0, 0.38), (46.0, 0.34)];
+const STREAM_SWELL: f64 = 0.18;
+const STREAM_ROOT: f64 = 4.0;
+const STREAM_GLOW: (f64, f64) = (3.0, 0.12);
+// how far past the moon the collar's shader box reaches
+const COLLAR_BOX: f64 = 10.0;
+// the bead's rays (long, short, the two longer ones' boost, as shares of the flare), its glows (radius, strength), the
+// halo's width
+const RAYS: (f64, f64, f64) = (22.0, 7.0, 1.6);
+const BEAD_GLOW: [(f64, f64); 2] = [(46.0, 0.8), (14.0, 0.8)];
+const HALO: f64 = 16.0;
+
+// the corona, the stars, the streamers (they follow the option's count and length alone, not the seed), the collar,
+// the moon and the bead's rays and glow
+fn extent(o: &Opts) -> Extent {
+    let (rm, glow, breath, flare) = (o.num("moon"), o.num("glow"), o.num("breath"), o.num("flare"));
+    let b = 1.0 + breath;
+    let corona = CORONA.iter().map(|&(r, k)| glow_reach(0.0, 0.0, r * b, k * glow)).fold(Extent::ZERO, Extent::union);
+    let stars = rect([-STARS.0, STARS.0], [-STARS.1, STARS.1]).grow(2.0);
+    // each streamer's dots: out along its angle, turned by its curl
+    let mut streamers = Extent::ZERO;
+    for s in streams(o.num("streamers") as usize, o.num("length")) {
+        let l = s.len * (1.0 + STREAM_SWELL);
+        let mut d = STREAM_ROOT;
+        while d <= l {
+            let a = s.a + s.curl * d * d;
+            let r = rm + 1.0 + d;
+            streamers = streamers.union(Extent::point(js::cos(a) * r, js::sin(a) * r).grow(1.0));
+            d += 0.5;
+        }
+        let (ex, ey) = (js::cos(s.a) * (rm + l * 0.6), js::sin(s.a) * (rm + l * 0.6));
+        streamers = streamers.union(lit(Extent::point(ex, ey), STREAM_GLOW.0, STREAM_GLOW.1)).union(lit(Extent::point(js::cos(s.a) * (rm + STREAM_ROOT), js::sin(s.a) * (rm + STREAM_ROOT)), STREAM_GLOW.0, STREAM_GLOW.1));
+    }
+    let w = rm + COLLAR_BOX;
+    let collar = box_reach(-w, -w, w, w);
+    let bead = Extent::point(js::cos(BEAD) * (rm + 0.4), js::sin(BEAD) * (rm + 0.4));
+    let rays = bead.grow(RAYS.0 * flare + 1.0);
+    let glows = BEAD_GLOW.iter().map(|&(r, k)| lit(bead, r, k)).fold(Extent::ZERO, Extent::union);
+    corona.union(stars).union(streamers).union(collar).union(rays).union(glows).union(reach(0.0, 0.0, rm + HALO))
+}
 fn breathe(t: f64, k: f64, ph: f64) -> f64 {
     js::sin((TAU * k * t) / D + ph)
 }
@@ -72,8 +117,8 @@ pub fn draw_back(p: &mut Painter, t: f64, o: &Opts) {
     p.on(Layer::Base);
     // stars twinkling in the dark sky round it
     cycle(t, D, o.num("stars") as usize, s, |r: &Rng| r.range(1.2, 2.6), |age, l, r, _| {
-        let x = r.range(-78.0, 78.0);
-        let y = r.range(-70.0, 70.0);
+        let x = r.range(-STARS.0, STARS.0);
+        let y = r.range(-STARS.1, STARS.1);
         if js::hypot(x, y) < rm + 22.0 {
             return;
         }
@@ -86,12 +131,12 @@ pub fn draw_back(p: &mut Painter, t: f64, o: &Opts) {
     });
     // the outer corona's light: a wide pearly bloom, breathing
     let b = 1.0 + breath * breathe(t, 1.0, 0.0);
-    p.glow(0.0, 0.0, 72.0 * b, c[4], 0.38 * glow);
-    p.glow(0.0, 0.0, 46.0 * b, q[1], 0.34 * glow);
+    p.glow(0.0, 0.0, CORONA[0].0 * b, c[4], CORONA[0].1 * glow);
+    p.glow(0.0, 0.0, CORONA[1].0 * b, q[1], CORONA[1].1 * glow);
     // streamers: fine rays of pearl, white at the root, thinning to violet, curling as they go out
     for s in streams(o.num("streamers") as usize, o.num("length")) {
-        let l = s.len * (1.0 + 0.18 * breathe(t, s.k, s.ph));
-        let mut d = 4.0;
+        let l = s.len * (1.0 + STREAM_SWELL * breathe(t, s.k, s.ph));
+        let mut d = STREAM_ROOT;
         while d <= l {
             let u = d / l;
             let a = s.a + s.curl * d * d;
@@ -101,7 +146,7 @@ pub fn draw_back(p: &mut Painter, t: f64, o: &Opts) {
             p.dot(x, y, if u < 0.3 { q[2] } else if u < 0.65 { q[1] } else { c[5] }, if u < 0.75 { 1.0 } else { (1.0 - u) * 4.0 });
             d += 0.5;
         }
-        p.glow_line(js::cos(s.a) * (rm + 4.0), js::sin(s.a) * (rm + 4.0), js::cos(s.a) * (rm + l * 0.6), js::sin(s.a) * (rm + l * 0.6), 3.0, q[1], 0.12);
+        p.glow_line(js::cos(s.a) * (rm + STREAM_ROOT), js::sin(s.a) * (rm + STREAM_ROOT), js::cos(s.a) * (rm + l * 0.6), js::sin(s.a) * (rm + l * 0.6), STREAM_GLOW.0, q[1], STREAM_GLOW.1);
     }
 }
 
@@ -111,7 +156,7 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
     let (rm, breath, flare) = (o.num("moon"), o.num("breath"), o.num("flare"));
     let b = 1.0 + breath * breathe(t, 1.0, 0.0);
     // the inner corona: a bright collar hugging the moon, finely streaked, fading out through pearl to violet
-    let w = rm + 10.0;
+    let w = rm + COLLAR_BOX;
     p.shade(-w, -w, w, w, |x, y, out| {
         let r = (x * x + y * y).sqrt();
         if r < rm - 0.5 || r > rm + 9.0 * b {
@@ -158,7 +203,7 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
     let k = 0.75 + 0.25 * breathe(t, 2.0, 1.0);
     for i in 0..8 {
         let a = (i as f64 * PI) / 4.0 + 0.12;
-        let len = (if i % 2 != 0 { 7.0 } else { 22.0 }) * k * flare * (if i == 1 || i == 5 { 1.6 } else { 1.0 });
+        let len = (if i % 2 != 0 { RAYS.1 } else { RAYS.0 }) * k * flare * (if i == 1 || i == 5 { RAYS.2 } else { 1.0 });
         let mut d = 1.0;
         while d <= len {
             let u = d / len;
@@ -174,8 +219,8 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
     p.circle(bx, by, 3.0 * k, q[2], 1.0);
     p.circle(bx, by, 2.2 * k, q[3], 1.0);
     p.circle(bx, by, 1.4, WHITE, 1.0);
-    p.glow(bx, by, 46.0 * k, q[2], 0.8 * k);
-    p.glow(bx, by, 14.0, WHITE, 0.8);
-    halo(p, 0.0, 0.0, rm - 0.5, rm + 16.0, q[2], 0.35 * b);
+    p.glow(bx, by, BEAD_GLOW[0].0 * k, q[2], BEAD_GLOW[0].1 * k);
+    p.glow(bx, by, BEAD_GLOW[1].0, WHITE, BEAD_GLOW[1].1);
+    halo(p, 0.0, 0.0, rm - 0.5, rm + HALO, q[2], 0.35 * b);
     unlight(p, -rm, -rm, rm, rm, |x, y| x * x + y * y < js::pow(rm - 0.6, 2.0), 0.0);
 }

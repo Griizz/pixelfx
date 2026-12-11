@@ -1,4 +1,5 @@
-use super::lib_::{ring_fast, PuffLight, Puffs, PuffsOpts, PK};
+use super::lib_::{lit, puff_reach, ring_fast, PuffLight, Puffs, PuffsOpts, PK};
+use pixelfx::core::bounds::{self, glow_reach, reach, rect, Fly};
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -7,7 +8,7 @@ pub static EFFECT: Effect = Effect {
         name: "Hex sigil",
         desc: "A burning pen traces a cursed sigil in the air, its glyphs pop in one by one, then it flares white and crumbles into falling embers.",
         tags: &["shadow", "hex", "sigil", "rune", "curse", "magic", "circle", "one-shot"],
-        canvas: fixed!(size: [168.0, 128.0], origin: [84.0, 112.0]),
+        canvas: reach!(extent),
         duration: 4.2,
         loop_: false,
         fps: 30.0,
@@ -31,6 +32,8 @@ pub static EFFECT: Effect = Effect {
     ..Effect::EMPTY
 };
 
+// a range: low and high
+type Rg = (f64, f64);
 const CY: f64 = -50.0;
 const RO: f64 = 28.0;
 const RI: f64 = 22.0;
@@ -38,6 +41,56 @@ const RC: f64 = 6.0;
 const GLYPH: f64 = 1.62;
 const FLARE: f64 = 2.6;
 const BREAK: f64 = 2.74;
+
+// the pen's sparks and embers (sideways speed, vertical speed, life), the streaks' start distance, the glyphs' pop
+// (light radius and strength, sparks, glow, ring radius and growth), the flare (light, sparks: start radius, speed, life,
+// lift; sparkle, ring radius from the sigil and growth) and the pen's glow and sparkle
+const PEN_SPARK: (f64, Rg, Rg) = (70.0, (-100.0, 20.0), (0.12, 0.35));
+const PEN_EMBER: (f64, Rg, Rg) = (12.0, (5.0, 25.0), (0.5, 0.9));
+const STREAK_D: Rg = (40.0, 60.0);
+const GLYPH_LIGHT: Rg = (14.0, 0.7);
+const GLYPH_SPARK: (f64, Rg, Rg) = (60.0, (-70.0, 20.0), (0.1, 0.25));
+const GLYPH_GLOW: Rg = (6.0, 0.25);
+const GLYPH_RING: Rg = (2.0, 4.0);
+const FLARE_LIGHT: Rg = (96.0, 1.4);
+const FLARE_SPARK: (f64, Rg, Rg, f64) = (13.0, (60.0, 130.0), (0.2, 0.45), 30.0);
+const FLARE_SPARKLE: f64 = 18.0;
+const FLARE_RING: Rg = (3.0, 12.0);
+const PEN_GLOW: Rg = (16.0, 0.55);
+const PEN_SPARKLE: f64 = 3.0;
+const BACK_GLOW: f64 = 52.0;
+// the crumble: the shards (sideways speed, vertical speed, gravity, drag, bounce, size), the embers they drip
+// (sideways speed, rise, life), the glyphs' soot (sideways speed, rise, life, size) and the smoke (spread, sideways
+// speed, rise, life, size, delay)
+const SHARD: (f64, Rg, Rg, f64, f64, Rg) = (8.0, (-12.0, 6.0), (0.22, 0.45), 0.6, 0.25, (2.5, 3.5));
+const CRUMBLE_EMBER: (f64, Rg, Rg) = (10.0, (10.0, 40.0), (0.6, 1.1));
+const GLYPH_SOOT: (f64, Rg, Rg, Rg) = (6.0, (8.0, 18.0), (0.7, 1.1), (3.0, 5.0));
+const SMOKE: (f64, f64, Rg, Rg, Rg, f64) = (20.0, 8.0, (6.0, 16.0), (0.8, 1.2), (3.0, 6.0), 0.15);
+
+// the sigil's strokes (a box round the outer ring, which holds every point of them), its glyphs on the ring between
+// the two, the pen's sparks and embers, the streaks, the flare and its light, and the crumble
+fn extent(o: &Opts) -> Extent {
+    let (s, glow) = (o.num("size"), o.num("glow"));
+    let ring = rect([-RO * s, RO * s], [CY - RO * s, CY + RO * s]);
+    let rr = (RO + RI) / 2.0 * s + 3.0;
+    let glyphs = rect([-rr, rr], [CY - rr, CY + rr]);
+    let sigil = ring.grow(1.0).union(glyphs.grow(1.0)).union(lit(ring, PEN_GLOW.0, PEN_GLOW.1)).union(ring.grow(PEN_SPARKLE + 1.0 + 3.0));
+    let glyph = lit(glyphs, GLYPH_LIGHT.0, GLYPH_LIGHT.1).union(lit(glyphs, GLYPH_GLOW.0, GLYPH_GLOW.1)).union(glyphs.grow(GLYPH_RING.0 + GLYPH_RING.1 + 1.0));
+    let at = |b: Extent, vx: f64, vy: (f64, f64), life: f64| Fly::over([-b.l, b.r], [-b.t, b.b], [-vx, vx], [vy.0, vy.1], life);
+    let pen = bounds::spark(&at(ring, PEN_SPARK.0, PEN_SPARK.1, PEN_SPARK.2.1), 0.0).union(bounds::ember(&at(ring, PEN_EMBER.0, PEN_EMBER.1, PEN_EMBER.2.1), 1.0));
+    let glyph_sparks = bounds::spark(&at(glyphs, GLYPH_SPARK.0, GLYPH_SPARK.1, GLYPH_SPARK.2.1), 0.0);
+    let streaks = reach(0.0, CY, STREAK_D.1 + 4.0);
+    let flare = glow_reach(0.0, CY, FLARE_LIGHT.0, FLARE_LIGHT.1)
+        .union(Extent::point(0.0, CY).grow(FLARE_SPARKLE + 4.0))
+        .union(Extent::point(0.0, CY).grow(RO * s + FLARE_RING.0 + FLARE_RING.1 + 2.0))
+        .union(glow_reach(0.0, CY, BACK_GLOW, glow));
+    let spray = Fly::over([-FLARE_SPARK.0, FLARE_SPARK.0], [CY - FLARE_SPARK.0, CY + FLARE_SPARK.0], [0.0; 2], [0.0; 2], (FLARE_SPARK.2).1).polar([0.0, TAU], [(FLARE_SPARK.1).0, (FLARE_SPARK.1).1]).push([0.0; 2], [-FLARE_SPARK.3; 2]);
+    let shards = bounds::shard(&at(ring, SHARD.0, SHARD.1, 1.2), (SHARD.2).1, SHARD.3, SHARD.4, (SHARD.5).1);
+    let drips = bounds::ember(&at(ring, CRUMBLE_EMBER.0, (-(CRUMBLE_EMBER.1).1, -(CRUMBLE_EMBER.1).0), (CRUMBLE_EMBER.2).1), 1.0);
+    let soot = puff_reach(PK::SOOT, &at(glyphs, GLYPH_SOOT.0, (-(GLYPH_SOOT.1).1, -(GLYPH_SOOT.1).0), (GLYPH_SOOT.2).1), (GLYPH_SOOT.3).1);
+    let smoke = puff_reach(PK::SOOT, &Fly::over([-SMOKE.0, SMOKE.0], [CY - SMOKE.0, CY + SMOKE.0], [-SMOKE.1, SMOKE.1], [-(SMOKE.2).1, -(SMOKE.2).0], (SMOKE.3).1 + SMOKE.5), (SMOKE.4).1);
+    sigil.union(glyph).union(pen).union(glyph_sparks).union(streaks).union(flare).union(bounds::spark(&spray, 0.0)).union(shards).union(drips).union(soot).union(smoke)
+}
 
 #[derive(Clone, Copy)]
 struct SPt {
@@ -193,22 +246,22 @@ impl Sim for HexSigil {
         if t > 0.12 && t < self.end {
             let q = self.pen();
             if r.chance(dt * 70.0 * pen_sparks) {
-                let vx = r.range(-70.0, 70.0);
-                let vy = r.range(-100.0, 20.0);
-                let life = r.range(0.12, 0.35);
+                let vx = r.range(-PEN_SPARK.0, PEN_SPARK.0);
+                let vy = r.range(PEN_SPARK.1.0, PEN_SPARK.1.1);
+                let life = r.range(PEN_SPARK.2.0, PEN_SPARK.2.1);
                 self.ps.spawn(P::SPARK, q.x, q.y, vx, vy, life, WHITE, 1.0, 0.0, 0);
             }
             if r.chance(dt * 10.0 * pen_embers) {
-                let vx = r.range(-12.0, 12.0);
-                let vy = r.range(5.0, 25.0);
-                let life = r.range(0.5, 0.9);
+                let vx = r.range(-PEN_EMBER.0, PEN_EMBER.0);
+                let vy = r.range(PEN_EMBER.1.0, PEN_EMBER.1.1);
+                let life = r.range(PEN_EMBER.2.0, PEN_EMBER.2.1);
                 self.embers.spawn(P::EMBER, q.x, q.y, vx, vy, life, WHITE, 1.0, 0.0, 0);
             }
         }
         // power drawn into the sigil while it's written and held: streaks racing in to its heart
         if t > 0.2 && t < FLARE - 0.05 && r.chance(dt * (8.0 + 14.0 * smooth(0.2, FLARE, t)) * streaks) {
             let a = r.range(0.0, TAU);
-            let d0 = r.range(40.0, 60.0);
+            let d0 = r.range(STREAK_D.0, STREAK_D.1);
             let tt = r.range(0.22, 0.32);
             let v = (d0 * 3.0) / (js::exp(3.0 * tt) - 1.0);
             let col = if r.chance(0.5) { c[7] } else { c[6] };
@@ -217,24 +270,24 @@ impl Sim for HexSigil {
         for g in self.g.iter_mut() {
             if !g.popped && t >= g.t {
                 g.popped = true;
-                self.lights.push(Glow { x: g.x, y: g.y, r: 14.0, k: 0.7, life: 0.2, max: 0.2 });
+                self.lights.push(Glow { x: g.x, y: g.y, r: GLYPH_LIGHT.0, k: GLYPH_LIGHT.1, life: 0.2, max: 0.2 });
                 for _ in 0..o.num("glyph_sparks") as usize {
-                    let vx = r.range(-60.0, 60.0);
-                    let vy = r.range(-70.0, 20.0);
-                    let life = r.range(0.1, 0.25);
+                    let vx = r.range(-GLYPH_SPARK.0, GLYPH_SPARK.0);
+                    let vy = r.range(GLYPH_SPARK.1.0, GLYPH_SPARK.1.1);
+                    let life = r.range(GLYPH_SPARK.2.0, GLYPH_SPARK.2.1);
                     self.ps.spawn(P::SPARK, g.x, g.y, vx, vy, life, WHITE, 1.0, 0.0, 0);
                 }
             }
         }
         if t >= FLARE && !self.flared {
             self.flared = true;
-            self.lights.push(Glow { x: 0.0, y: CY, r: 96.0, k: 1.4, life: 0.45, max: 0.45 });
+            self.lights.push(Glow { x: 0.0, y: CY, r: FLARE_LIGHT.0, k: FLARE_LIGHT.1, life: 0.45, max: 0.45 });
             self.lights.push(Glow { x: 0.0, y: CY, r: 44.0, k: 1.0, life: 0.14, max: 0.14 });
             for _ in 0..o.num("flare_sparks") as usize {
                 let a = r.range(0.0, TAU);
-                let sp = r.range(60.0, 130.0);
-                let life = r.range(0.2, 0.45);
-                self.ps.spawn(P::SPARK, js::cos(a) * 13.0, CY + js::sin(a) * 13.0, js::cos(a) * sp, js::sin(a) * sp - 30.0, life, WHITE, 1.0, 0.0, 0);
+                let sp = r.range(FLARE_SPARK.1.0, FLARE_SPARK.1.1);
+                let life = r.range(FLARE_SPARK.2.0, FLARE_SPARK.2.1);
+                self.ps.spawn(P::SPARK, js::cos(a) * FLARE_SPARK.0, CY + js::sin(a) * FLARE_SPARK.0, js::cos(a) * sp, js::sin(a) * sp - FLARE_SPARK.3, life, WHITE, 1.0, 0.0, 0);
             }
         }
         if t >= BREAK && !self.broke {
@@ -249,41 +302,41 @@ impl Sim for HexSigil {
                     kind: B::SHARD,
                     x: q.x,
                     y: q.y,
-                    vx: r.range(-8.0, 8.0),
-                    vy: r.range(-12.0, 6.0),
-                    g: r.range(0.22, 0.45),
-                    drag: 0.6,
-                    bounce: 0.25,
+                    vx: r.range(-SHARD.0, SHARD.0),
+                    vy: r.range(SHARD.1.0, SHARD.1.1),
+                    g: r.range(SHARD.2.0, SHARD.2.1),
+                    drag: SHARD.3,
+                    bounce: SHARD.4,
                     life: r.range(0.8, 1.2),
                     a,
                     va: r.range(-3.0, 3.0),
-                    s: r.range(2.5, 3.5),
+                    s: r.range(SHARD.5.0, SHARD.5.1),
                     c: r.pick(&[c[7], c[6], c[6], c[5]]),
                     ..Bit::default()
                 });
                 if i % 27 == 0 {
-                    let vx = r.range(-10.0, 10.0);
-                    let vy = -r.range(10.0, 40.0);
-                    let life = r.range(0.6, 1.1);
+                    let vx = r.range(-CRUMBLE_EMBER.0, CRUMBLE_EMBER.0);
+                    let vy = -r.range(CRUMBLE_EMBER.1.0, CRUMBLE_EMBER.1.1);
+                    let life = r.range(CRUMBLE_EMBER.2.0, CRUMBLE_EMBER.2.1);
                     self.embers.spawn(P::EMBER, q.x, q.y, vx, vy, life, WHITE, 1.0, 0.0, 0);
                 }
                 i += 7;
             }
             for g in &self.g {
-                let vx = r.range(-6.0, 6.0);
-                let vy = -r.range(8.0, 18.0);
-                let life = r.range(0.7, 1.1);
-                let size = r.range(3.0, 5.0);
+                let vx = r.range(-GLYPH_SOOT.0, GLYPH_SOOT.0);
+                let vy = -r.range(GLYPH_SOOT.1.0, GLYPH_SOOT.1.1);
+                let life = r.range(GLYPH_SOOT.2.0, GLYPH_SOOT.2.1);
+                let size = r.range(GLYPH_SOOT.3.0, GLYPH_SOOT.3.1);
                 self.puffs.spawn(PK::SOOT, g.x, g.y, vx, vy, life, size, 0.0, false);
             }
             for _ in 0..o.num("smoke") as usize {
-                let x = r.range(-20.0, 20.0);
-                let y = CY + r.range(-20.0, 20.0);
-                let vx = r.range(-8.0, 8.0);
-                let vy = -r.range(6.0, 16.0);
-                let life = r.range(0.8, 1.2);
-                let size = r.range(3.0, 6.0);
-                let delay = r.range(0.0, 0.15);
+                let x = r.range(-SMOKE.0, SMOKE.0);
+                let y = CY + r.range(-SMOKE.0, SMOKE.0);
+                let vx = r.range(-SMOKE.1, SMOKE.1);
+                let vy = -r.range(SMOKE.2.0, SMOKE.2.1);
+                let life = r.range(SMOKE.3.0, SMOKE.3.1);
+                let size = r.range(SMOKE.4.0, SMOKE.4.1);
+                let delay = r.range(0.0, SMOKE.5);
                 self.puffs.spawn(PK::SOOT, x, y, vx, vy, life, size, delay, false);
             }
         }
@@ -310,7 +363,7 @@ impl Sim for HexSigil {
         self.puffs.draw(p, PK::SOOT, Some(PuffLight { x: 0.0, y: CY, k: if self.broke { 0.3 } else { 0.0 }, reach: 50.0 }));
         let k = if t < BREAK { smooth(0.1, 0.6, t) } else { 1.0 - smooth(BREAK, BREAK + 0.6, t) };
         if k > 0.0 {
-            p.glow(0.0, CY, 52.0, c[4], o.num("glow") * k);
+            p.glow(0.0, CY, BACK_GLOW, c[4], o.num("glow") * k);
         }
     }
 
@@ -363,25 +416,25 @@ impl Sim for HexSigil {
                     p.line(g.x - 2.0 + a[0] * 2.0, g.y - 2.0 + a[1] * 2.0, g.x - 2.0 + b[0] * 2.0, g.y - 2.0 + b[1] * 2.0, col, 1.0);
                 }
                 if age < 0.18 {
-                    ring_fast(p, g.x, g.y, 2.0 + 4.0 * (age / 0.18), 1.0, if age < 0.09 { c[7] } else { c[5] }, 1.0);
+                    ring_fast(p, g.x, g.y, GLYPH_RING.0 + GLYPH_RING.1 * (age / 0.18), 1.0, if age < 0.09 { c[7] } else { c[5] }, 1.0);
                 }
-                p.glow(g.x, g.y, 6.0, c[5], 0.25);
+                p.glow(g.x, g.y, GLYPH_GLOW.0, c[5], GLYPH_GLOW.1);
             }
             // the pen: a white-hot point with a little cross of light
             if t > 0.12 && t < self.end + 0.05 {
                 let q = self.pen();
-                sparkle(p, q.x, q.y, 3.0 + js::sin(t * 60.0), c[7], c[6], 0.6);
-                p.glow(q.x, q.y, 16.0, c[6], 0.55);
+                sparkle(p, q.x, q.y, PEN_SPARKLE + js::sin(t * 60.0), c[7], c[6], 0.6);
+                p.glow(q.x, q.y, PEN_GLOW.0, c[6], PEN_GLOW.1);
             }
         }
         // the flare: a burst ring as it goes white
         let fu = (t - FLARE) / 0.35;
         let bu = (t - FLARE) / 0.22;
         if bu > 0.0 && bu < 1.0 {
-            sparkle(p, 0.0, CY, 18.0 * (1.0 - bu), c[7], c[5], 0.9 * (1.0 - bu));
+            sparkle(p, 0.0, CY, FLARE_SPARKLE * (1.0 - bu), c[7], c[5], 0.9 * (1.0 - bu));
         }
         if fu > 0.0 && fu < 1.0 {
-            ring_fast(p, 0.0, CY, RO * o.num("size") + 3.0 + 12.0 * ease::out_cubic(fu), js::max(1.0, 3.0 * (1.0 - fu)), if fu < 0.4 { WHITE } else if fu < 0.7 { c[6] } else { c[4] }, 1.0);
+            ring_fast(p, 0.0, CY, RO * o.num("size") + FLARE_RING.0 + FLARE_RING.1 * ease::out_cubic(fu), js::max(1.0, 3.0 * (1.0 - fu)), if fu < 0.4 { WHITE } else if fu < 0.7 { c[6] } else { c[4] }, 1.0);
         }
         self.bits.draw(p);
         self.puffs.draw(p, PK::FLAME, None);

@@ -1,6 +1,7 @@
 // The tint that floods the character and the gas round it are adapted from Sprite Fusion's open-source poison
 // aura (https://www.spritefusion.com/pixel-art-vfx/poison), MIT License, Copyright (c) 2026 Hugo Duprez.
-use super::lib_::{attract, ring_fast, unlight, PuffLight, Puffs, PuffsOpts, PK};
+use super::lib_::{attract, lit, puff_reach, ring_fast, unlight, vapour, PuffLight, Puffs, PuffsOpts, PK};
+use pixelfx::core::bounds::{self, box_reach, glow_reach, rect, Fly};
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -9,7 +10,7 @@ pub static EFFECT: Effect = Effect {
         name: "Curse",
         desc: "Wisps gather over the head, a skull stamps down with a flash, its eyes burn as the curse floods the body violet, then it cracks and crumbles.",
         tags: &["shadow", "curse", "debuff", "skull", "status", "dark", "magic", "one-shot"],
-        canvas: fixed!(size: [112.0, 124.0], origin: [56.0, 108.0]),
+        canvas: reach!(extent),
         duration: 3.4,
         loop_: false,
         fps: 30.0,
@@ -59,10 +60,115 @@ pub fn act() -> Act {
 }
 
 // where the skull hangs, and the beats: it stamps in, burns, cracks, breaks
+// a range: low and high
+type Rg = (f64, f64);
 const SY: f64 = -60.0;
 const STAMP: f64 = 0.55;
 const CRACK: f64 = 1.72;
 const BREAK: f64 = 1.98;
+
+// the gathering: where the motes start (distance from the skull, squashed in y, speed round it) and the wisps
+// (distance, size); the light swirl (radius, growth, strength, growth) and its ring (radius, growth); the stamp's
+// lights (radius, white radius, then below the head: how far, radius, strength), sparks (speed from, to, life from,
+// to, lift) and soot (speed from, to, life from, to, size from, to, lift)
+const GATHER_D: Rg = (22.0, 44.0);
+const GATHER_FLAT: f64 = 0.8;
+const GATHER_V: f64 = 60.0;
+const WISP_D: Rg = (20.0, 34.0);
+const WISP_SIZE: Rg = (3.0, 5.5);
+const GATHER_GLOW: (f64, f64, f64, f64) = (14.0, 16.0, 0.2, 0.5);
+const GATHER_RING: Rg = (4.0, 30.0);
+// the pull inward outweighs the tangential speed, so what gathers stays within this much of where it starts
+const GATHER_SLACK: f64 = 12.0;
+const STAMP_LIGHT: Rg = (64.0, 30.0);
+const HEAD_LIGHT: (f64, f64, f64) = (12.0, 40.0, 0.6);
+const STAMP_SPARK: (f64, f64, f64, f64, f64) = (80.0, 160.0, 0.2, 0.5, 30.0);
+const STAMP_SOOT: (f64, f64, f64, f64, f64, f64, f64) = (20.0, 45.0, 0.6, 0.9, 2.5, 4.5, 10.0);
+// the burning: embers (sideways speed, rise, life, how far above the eye), the eyes' smoke (spread, sideways speed,
+// rise, life, size), the haze (x, y, sideways speed, vertical speed, life, size), the drip's motes (x, sideways speed,
+// speed, life) and soot (x, sideways speed, speed, life, size), where they start below the skull's middle, and the
+// stars on the head (box width and height with no actor, how far in from its edge, life, size, rise)
+const EMBERS: (f64, Rg, Rg, f64) = (10.0, (20.0, 45.0), (0.5, 0.9), 3.0);
+const EYE_SMOKE: (f64, f64, Rg, Rg, Rg) = (1.0, 5.0, (14.0, 26.0), (0.5, 0.8), (1.4, 2.4));
+const SMOKE_HAZE: (f64, f64, f64, Rg, Rg, Rg) = (7.0, 6.0, 12.0, (-12.0, 4.0), (0.5, 0.8), (5.0, 8.0));
+const DRIP: (f64, f64, Rg, Rg) = (4.0, 6.0, (40.0, 70.0), (0.25, 0.4));
+const DRIP_SOOT: (f64, f64, Rg, Rg, Rg) = (3.5, 3.0, (14.0, 26.0), (0.45, 0.7), (1.2, 2.2));
+const DRIP_AT: f64 = 9.0;
+const STAR_BOX: Rg = (20.0, 30.0);
+const STAR_INSET: f64 = 4.0;
+const STAR_LIFE: Rg = (0.3, 0.5);
+const STAR_SIZE: Rg = (1.0, 2.0);
+const STAR_RISE: f64 = -6.0;
+// the head's height when there's no actor
+const HEAD: f64 = -38.0;
+// the break: chunks (start x, y; push on the sideways speed by how far out, from, to, and a spread; vertical speed;
+// gravity, drag, bounce; life; size), grit (x, y, sideways speed, vertical speed, life), dust (x, y, sideways speed,
+// vertical speed, life, size, delay), what a landed chunk kicks up (sideways speed, rise, life, size), the eyes' last
+// fire (sideways speed, rise, life, size) and the break's light (radius, strength)
+const CHUNK_AT: Rg = (8.5, 9.0);
+const CHUNK_PUSH: (f64, f64, f64) = (2.5, 6.0, 12.0);
+const CHUNK_VY: Rg = (-70.0, 10.0);
+const CHUNK_G: (f64, f64, f64) = (0.85, 0.4, 0.35);
+const CHUNK_LIFE: Rg = (0.8, 1.2);
+const CHUNK_S: Rg = (1.0, 2.4);
+const FALL_GRIT: (f64, f64, f64, Rg, Rg) = (7.0, 8.0, 32.0, (-60.0, 20.0), (0.8, 1.3));
+const FALL_DUST: (f64, Rg, f64, Rg, Rg, Rg, f64) = (7.0, (-8.0, 6.0), 25.0, (-20.0, 5.0), (0.5, 0.8), (2.0, 4.0), 0.1);
+const LANDED: (f64, Rg, Rg, Rg) = (12.0, (4.0, 10.0), (0.35, 0.6), (1.5, 2.5));
+const FLAME_PUFF: (f64, f64, f64, f64) = (6.0, -30.0, 0.5, 2.6);
+const BREAK_LIGHT: Rg = (40.0, 0.5);
+// the skull's slam (the scale it falls from and sheds), squash, shake and bob, and the eyes' fire swelling as it
+// cracks; its sparkle's size and glow, the stamp's shock ring (radius, growth) and the tint's glow (radius, strength)
+const SLAM: Rg = (1.7, 0.7);
+const SQUASH: f64 = 0.16;
+const SHAKE: f64 = 4.0;
+const BOB: f64 = 1.2;
+const EYE_BURN: f64 = 0.4;
+const SPARKLE: f64 = 14.0;
+const SKULL_GLOW: f64 = 26.0;
+const SHOCK: Rg = (10.0, 26.0);
+const TINT_GLOW: Rg = (30.0, 0.3);
+
+// the skull and the light round it, the gathering and the stamp's sparks and soot, what burns off it, the break's
+// chunks, grit and dust, and the cursed body when there's an actor
+fn extent(o: &Opts) -> Extent {
+    let (head, body) = match o.actor() {
+        Some(a) => (a.y, Some((a.x, a.y, a.w, a.h))),
+        None => (HEAD, None),
+    };
+    let skull = Extent::point(0.0, SY);
+    let fly = |x: [f64; 2], y: [f64; 2], vx: [f64; 2], vy: [f64; 2], life: f64| Fly::over(x, y, vx, vy, life);
+    // the shaded box: scale up to SLAM.0, squash up to SQUASH, shaken by SHAKE * (BREAK - CRACK) and bobbing by BOB
+    let (hw, hh) = (SW / 2.0 * SLAM.0 + 1.0, SH / 2.0 * SLAM.0 * (1.0 + SQUASH) + 1.0);
+    let shake = SHAKE * (BREAK - CRACK) + 1.0;
+    let body_skull = rect([-hw - shake, hw + shake], [SY - hh - BOB - 1.0, SY + hh + BOB + 1.0]).union(skull.grow(SPARKLE + 4.0));
+    let eyes = rect([EYES[0][0] - 2.0 * shake, EYES[1][0] + 2.0 * shake], [SY + EYES[0][1] - 9.0, SY + EYES[0][1] + 1.0]);
+    let lights = lit(skull, STAMP_LIGHT.0, 1.0).union(lit(Extent::point(0.0, head + HEAD_LIGHT.0), HEAD_LIGHT.1, HEAD_LIGHT.2)).union(lit(eyes, 8.0, 0.7)).union(glow_reach(0.0, SY, SKULL_GLOW, o.num("skull_glow")));
+    let rings = skull.grow(GATHER_RING.0 + GATHER_RING.1 + 1.0).union(Extent::point(0.0, SY + 2.0).grow(SHOCK.0 + SHOCK.1 + 3.0));
+    let gather = rect([-GATHER_D.1, GATHER_D.1], [SY - GATHER_D.1 * GATHER_FLAT, SY + GATHER_D.1 * GATHER_FLAT]).grow(GATHER_SLACK + 4.0);
+    let stamp = fly([-6.0, 6.0], [SY - 6.0, SY + 6.0], [0.0; 2], [0.0; 2], STAMP_SPARK.3).polar([0.0, TAU], [STAMP_SPARK.0, STAMP_SPARK.1]).push([0.0; 2], [-STAMP_SPARK.4; 2]);
+    let soot = fly([-8.0, 8.0], [SY - 6.0, SY + 6.0], [-STAMP_SOOT.1, STAMP_SOOT.1], [-STAMP_SOOT.1 * 0.6 - STAMP_SOOT.6, STAMP_SOOT.1 * 0.6 - STAMP_SOOT.6], STAMP_SOOT.3);
+    let puffs = puff_reach(PK::SOOT, &soot, STAMP_SOOT.5);
+    let sparks = bounds::spark(&stamp, 0.0);
+    // burning: embers and smoke off the eyes, haze, and the drips down into the head
+    let eye_x = [EYES[0][0] - EYE_SMOKE.0, EYES[1][0] + EYE_SMOKE.0];
+    let embers = bounds::ember(&fly([EYES[0][0], EYES[1][0]], [SY + EYES[0][1] - EMBERS.3; 2], [-EMBERS.0, EMBERS.0], [-(EMBERS.1).1, -(EMBERS.1).0], (EMBERS.2).1), 1.0);
+    let smoke = puff_reach(PK::SOOT, &fly(eye_x, [SY + EYES[0][1] - EMBERS.3; 2], [-EYE_SMOKE.1, EYE_SMOKE.1], [-(EYE_SMOKE.2).1, -(EYE_SMOKE.2).0], (EYE_SMOKE.3).1), (EYE_SMOKE.4).1);
+    let haze = vapour(&fly([-SMOKE_HAZE.0, SMOKE_HAZE.0], [SY - SMOKE_HAZE.1, SY + SMOKE_HAZE.1], [-SMOKE_HAZE.2, SMOKE_HAZE.2], [(SMOKE_HAZE.3).0, (SMOKE_HAZE.3).1], (SMOKE_HAZE.4).1), (SMOKE_HAZE.5).1, true);
+    let drip = bounds::mote(&fly([-DRIP.0, DRIP.0], [SY + DRIP_AT; 2], [-DRIP.1, DRIP.1], [(DRIP.2).0, (DRIP.2).1], (DRIP.3).1), 0.8).union(puff_reach(PK::SOOT, &fly([-DRIP_SOOT.0, DRIP_SOOT.0], [SY + DRIP_AT; 2], [-DRIP_SOOT.1, DRIP_SOOT.1], [(DRIP_SOOT.2).0, (DRIP_SOOT.2).1], (DRIP_SOOT.3).1), (DRIP_SOOT.4).1));
+    let (sw, sh) = body.map_or((STAR_BOX.0, STAR_BOX.1 + head), |a| (a.2, a.3 - STAR_INSET + head));
+    let stars = bounds::twinkle(&fly([-sw / 2.0, sw / 2.0], [head + STAR_INSET, sh], [0.0; 2], [STAR_RISE; 2], STAR_LIFE.1), STAR_SIZE.1);
+    // the break
+    let push = CHUNK_AT.0 * CHUNK_PUSH.1 + CHUNK_PUSH.2;
+    let chunks = bounds::bits(B::CHUNK, &fly([-CHUNK_AT.0, CHUNK_AT.0], [SY - CHUNK_AT.1, SY + CHUNK_AT.1], [-push, push], [CHUNK_VY.0, CHUNK_VY.1], CHUNK_LIFE.1), CHUNK_G.0, CHUNK_G.1, CHUNK_G.2, CHUNK_S.1, CHUNK_S.1 + 1.0);
+    let grit = bounds::grit(&fly([-FALL_GRIT.0, FALL_GRIT.0], [SY - FALL_GRIT.1, SY + FALL_GRIT.1], [-FALL_GRIT.2, FALL_GRIT.2], [(FALL_GRIT.3).0, (FALL_GRIT.3).1], (FALL_GRIT.4).1), 0.0, 2.0);
+    let dust = puff_reach(PK::SOOT, &fly([-FALL_DUST.0, FALL_DUST.0], [SY + (FALL_DUST.1).0, SY + (FALL_DUST.1).1], [-FALL_DUST.2, FALL_DUST.2], [(FALL_DUST.3).0, (FALL_DUST.3).1], (FALL_DUST.4).1 + FALL_DUST.6), (FALL_DUST.5).1);
+    let landed = puff_reach(PK::SOOT, &fly([-chunks.l, chunks.r], [-1.5; 2], [-LANDED.0, LANDED.0], [-(LANDED.1).1, -(LANDED.1).0], (LANDED.2).1), (LANDED.3).1);
+    let flames = puff_reach(PK::FLAME, &fly([EYES[0][0], EYES[1][0]], [SY + EYES[0][1]; 2], [-FLAME_PUFF.0, FLAME_PUFF.0], [FLAME_PUFF.1; 2], FLAME_PUFF.2), FLAME_PUFF.3);
+    let light = lit(skull, BREAK_LIGHT.0, BREAK_LIGHT.1);
+    // the cursed body: its box, outlined, with a glow over its middle
+    let tint = body.map_or(Extent::ZERO, |(x, y, w, h)| box_reach(x - 1.0, y - 1.0, x + w + 1.0, y + h + 1.0).union(lit(Extent::point(0.0, y + h * 0.45), TINT_GLOW.0, TINT_GLOW.1)));
+    body_skull.union(eyes.grow(2.0)).union(lights).union(rings).union(gather).union(puffs).union(sparks).union(embers).union(smoke).union(haze).union(drip).union(stars).union(chunks).union(grit).union(dust).union(landed).union(flames).union(light).union(tint)
+}
 
 const SKULL: [&[u8]; 18] = [
     b"......kkkkk......",
@@ -252,17 +358,17 @@ impl Sim for Curse {
             self.acc += dt * (40.0 + 60.0 * kk) * gather;
             while self.acc > 1.0 {
                 let a = r.range(0.0, TAU);
-                let d = r.range(22.0, 44.0);
+                let d = r.range(GATHER_D.0, GATHER_D.1);
                 let col = r.pick(&[WHITE, c[7], c[6], c[5]]);
                 let size = r.range(0.6, 1.0);
-                self.ps.spawn(P::MOTE, js::cos(a) * d, SY + js::sin(a) * d * 0.8, -js::sin(a) * 60.0, js::cos(a) * 60.0, 0.8, col, size, 0.0, 0);
+                self.ps.spawn(P::MOTE, js::cos(a) * d, SY + js::sin(a) * d * GATHER_FLAT, -js::sin(a) * GATHER_V, js::cos(a) * GATHER_V, 0.8, col, size, 0.0, 0);
                 self.acc -= 1.0;
             }
             if r.chance(dt * 14.0) {
                 let a = r.range(0.0, TAU);
-                let d = r.range(20.0, 34.0);
+                let d = r.range(WISP_D.0, WISP_D.1);
                 let life = r.range(0.5, 0.7);
-                let size = r.range(3.0, 5.5);
+                let size = r.range(WISP_SIZE.0, WISP_SIZE.1);
                 self.puffs.spawn(PK::SOOT, js::cos(a) * d, SY + js::sin(a) * d * 0.7, -js::sin(a) * 40.0, js::cos(a) * 30.0, life, size, 0.0, false);
             }
             attract(&mut self.ps.list, 0.0, SY, 9e5 * (0.4 + kk), 70.0, 0.6, 2.5, dt, |q| if q.k == P::MOTE { 1.0 } else { 0.0 }, 300.0);
@@ -272,67 +378,67 @@ impl Sim for Curse {
             self.stamped = true;
             self.ps.list.clear();
             self.puffs.list.clear();
-            self.light(0.0, SY, 64.0, c[5], 1.0, 0.35);
-            self.light(0.0, SY, 30.0, WHITE, 1.0, 0.1);
-            self.light(0.0, self.head + 12.0, 40.0, c[4], 0.6, 0.5);
+            self.light(0.0, SY, STAMP_LIGHT.0, c[5], 1.0, 0.35);
+            self.light(0.0, SY, STAMP_LIGHT.1, WHITE, 1.0, 0.1);
+            self.light(0.0, self.head + HEAD_LIGHT.0, HEAD_LIGHT.1, c[4], HEAD_LIGHT.2, 0.5);
             for _ in 0..o.num("stamp_sparks") as usize {
                 let a = r.range(0.0, TAU);
-                let sp = r.range(80.0, 160.0);
-                let life = r.range(0.2, 0.5);
-                self.ps.spawn(P::SPARK, js::cos(a) * 6.0, SY + js::sin(a) * 6.0, js::cos(a) * sp, js::sin(a) * sp - 30.0, life, WHITE, 1.0, 0.0, 0);
+                let sp = r.range(STAMP_SPARK.0, STAMP_SPARK.1);
+                let life = r.range(STAMP_SPARK.2, STAMP_SPARK.3);
+                self.ps.spawn(P::SPARK, js::cos(a) * 6.0, SY + js::sin(a) * 6.0, js::cos(a) * sp, js::sin(a) * sp - STAMP_SPARK.4, life, WHITE, 1.0, 0.0, 0);
             }
             for _ in 0..6 {
                 let a = r.range(0.0, TAU);
-                let sp = r.range(20.0, 45.0);
-                let life = r.range(0.6, 0.9);
-                let size = r.range(2.5, 4.5);
-                self.puffs.spawn(PK::SOOT, js::cos(a) * 8.0, SY + js::sin(a) * 6.0, js::cos(a) * sp, js::sin(a) * sp * 0.6 - 10.0, life, size, 0.0, false);
+                let sp = r.range(STAMP_SOOT.0, STAMP_SOOT.1);
+                let life = r.range(STAMP_SOOT.2, STAMP_SOOT.3);
+                let size = r.range(STAMP_SOOT.4, STAMP_SOOT.5);
+                self.puffs.spawn(PK::SOOT, js::cos(a) * 8.0, SY + js::sin(a) * 6.0, js::cos(a) * sp, js::sin(a) * sp * 0.6 - STAMP_SOOT.6, life, size, 0.0, false);
             }
         }
         // it burns: embers and thin smoke off the eyes, a violet haze round it, the curse dripping onto the head
         if self.stamped && !self.broke {
             for [ex, ey] in EYES {
                 if r.chance(dt * 9.0 * embers) {
-                    let vx = r.range(-10.0, 10.0);
-                    let vy = -r.range(20.0, 45.0);
-                    let life = r.range(0.5, 0.9);
-                    self.ps.spawn(P::EMBER, ex, SY + ey - 3.0, vx, vy, life, c[6], 1.0, 0.0, 0);
+                    let vx = r.range(-EMBERS.0, EMBERS.0);
+                    let vy = -r.range(EMBERS.1.0, EMBERS.1.1);
+                    let life = r.range(EMBERS.2.0, EMBERS.2.1);
+                    self.ps.spawn(P::EMBER, ex, SY + ey - EMBERS.3, vx, vy, life, c[6], 1.0, 0.0, 0);
                 }
                 if r.chance(dt * 7.0) {
-                    let x = ex + r.range(-1.0, 1.0);
-                    let vx = r.range(-5.0, 5.0);
-                    let vy = -r.range(14.0, 26.0);
-                    let life = r.range(0.5, 0.8);
-                    let size = r.range(1.4, 2.4);
-                    self.puffs.spawn(PK::SOOT, x, SY + ey - 3.0, vx, vy, life, size, 0.0, false);
+                    let x = ex + r.range(-EYE_SMOKE.0, EYE_SMOKE.0);
+                    let vx = r.range(-EYE_SMOKE.1, EYE_SMOKE.1);
+                    let vy = -r.range(EYE_SMOKE.2.0, EYE_SMOKE.2.1);
+                    let life = r.range(EYE_SMOKE.3.0, EYE_SMOKE.3.1);
+                    let size = r.range(EYE_SMOKE.4.0, EYE_SMOKE.4.1);
+                    self.puffs.spawn(PK::SOOT, x, SY + ey - EMBERS.3, vx, vy, life, size, 0.0, false);
                 }
             }
             if r.chance(dt * 8.0 * haze) {
-                let x = r.range(-7.0, 7.0);
-                let y = SY + r.range(-6.0, 6.0);
-                let vx = r.range(-12.0, 12.0);
-                let vy = r.range(-12.0, 4.0);
-                let life = r.range(0.5, 0.8);
+                let x = r.range(-SMOKE_HAZE.0, SMOKE_HAZE.0);
+                let y = SY + r.range(-SMOKE_HAZE.1, SMOKE_HAZE.1);
+                let vx = r.range(-SMOKE_HAZE.2, SMOKE_HAZE.2);
+                let vy = r.range(SMOKE_HAZE.3.0, SMOKE_HAZE.3.1);
+                let life = r.range(SMOKE_HAZE.4.0, SMOKE_HAZE.4.1);
                 let col = if r.chance(0.5) { c[3] } else { c[4] };
-                let size = r.range(5.0, 8.0);
+                let size = r.range(SMOKE_HAZE.5.0, SMOKE_HAZE.5.1);
                 self.ps.spawn(P::VAPOUR, x, y, vx, vy, life, col, size, 0.0, 0);
             }
             // the curse runs down from the skull into the head
             if r.chance(dt * 12.0 * drip) {
-                let x = r.range(-4.0, 4.0);
-                let vx = r.range(-6.0, 6.0);
-                let vy = r.range(40.0, 70.0);
-                let life = r.range(0.25, 0.4);
+                let x = r.range(-DRIP.0, DRIP.0);
+                let vx = r.range(-DRIP.1, DRIP.1);
+                let vy = r.range(DRIP.2.0, DRIP.2.1);
+                let life = r.range(DRIP.3.0, DRIP.3.1);
                 let col = if r.chance(0.5) { c[6] } else { c[5] };
-                self.ps.spawn(P::MOTE, x, SY + 9.0, vx, vy, life, col, 0.8, 0.0, 0);
+                self.ps.spawn(P::MOTE, x, SY + DRIP_AT, vx, vy, life, col, 0.8, 0.0, 0);
             }
             if r.chance(dt * 10.0) {
-                let x = r.range(-3.5, 3.5);
-                let vx = r.range(-3.0, 3.0);
-                let vy = r.range(14.0, 26.0);
-                let life = r.range(0.45, 0.7);
-                let size = r.range(1.2, 2.2);
-                self.puffs.spawn(PK::SOOT, x, SY + 9.0, vx, vy, life, size, 0.0, false);
+                let x = r.range(-DRIP_SOOT.0, DRIP_SOOT.0);
+                let vx = r.range(-DRIP_SOOT.1, DRIP_SOOT.1);
+                let vy = r.range(DRIP_SOOT.2.0, DRIP_SOOT.2.1);
+                let life = r.range(DRIP_SOOT.3.0, DRIP_SOOT.3.1);
+                let size = r.range(DRIP_SOOT.4.0, DRIP_SOOT.4.1);
+                self.puffs.spawn(PK::SOOT, x, SY + DRIP_AT, vx, vy, life, size, 0.0, false);
             }
             if t > STAMP + 0.3 && r.chance(dt * 5.0) {
                 let (aw, ah) = match &self.a {
@@ -341,19 +447,19 @@ impl Sim for Curse {
                 };
                 let x = r.range(-1.0, 1.0) * (match aw {
                     Some(w) => w / 2.0,
-                    None => 10.0,
+                    None => STAR_BOX.0 / 2.0,
                 });
                 let y = self.head
                     + r.range(
-                        4.0,
+                        STAR_INSET,
                         match ah {
-                            Some(h) => h - 4.0,
-                            None => 30.0,
+                            Some(h) => h - STAR_INSET,
+                            None => STAR_BOX.1,
                         },
                     );
-                let life = r.range(0.3, 0.5);
-                let size = r.range(1.0, 2.0);
-                self.ps.spawn(P::STAR, x, y, 0.0, -6.0, life, c[6], size, 0.0, 0);
+                let life = r.range(STAR_LIFE.0, STAR_LIFE.1);
+                let size = r.range(STAR_SIZE.0, STAR_SIZE.1);
+                self.ps.spawn(P::STAR, x, y, 0.0, STAR_RISE, life, c[6], size, 0.0, 0);
             }
         }
         if t >= BREAK && !self.broke {
@@ -363,8 +469,8 @@ impl Sim for Curse {
                 let mut x;
                 let mut y;
                 loop {
-                    x = r.range(-8.5, 8.5);
-                    y = r.range(-9.0, 9.0);
+                    x = r.range(-CHUNK_AT.0, CHUNK_AT.0);
+                    y = r.range(-CHUNK_AT.1, CHUNK_AT.1);
                     if in_skull((x + SW / 2.0).floor(), (y + SH / 2.0).floor()) {
                         break;
                     }
@@ -373,44 +479,44 @@ impl Sim for Curse {
                     kind: B::CHUNK,
                     x,
                     y: SY + y,
-                    vx: x * r.range(2.5, 6.0) + r.range(-12.0, 12.0),
-                    vy: r.range(-70.0, 10.0),
-                    g: 0.85,
-                    drag: 0.4,
-                    bounce: 0.35,
-                    life: r.range(0.8, 1.2),
+                    vx: x * r.range(CHUNK_PUSH.0, CHUNK_PUSH.1) + r.range(-CHUNK_PUSH.2, CHUNK_PUSH.2),
+                    vy: r.range(CHUNK_VY.0, CHUNK_VY.1),
+                    g: CHUNK_G.0,
+                    drag: CHUNK_G.1,
+                    bounce: CHUNK_G.2,
+                    life: r.range(CHUNK_LIFE.0, CHUNK_LIFE.1),
                     a: r.range(0.0, TAU),
                     va: r.range(-14.0, 14.0),
-                    s: r.range(1.0, 2.4),
+                    s: r.range(CHUNK_S.0, CHUNK_S.1),
                     ramp: Some(vec![k[0], k[1], k[2], k[3], k[4]]),
                     ..Bit::default()
                 });
                 self.dusted.push(false);
             }
             for _ in 0..o.num("grit") as usize {
-                let x = r.range(-7.0, 7.0);
-                let y = SY + r.range(-8.0, 8.0);
-                let vx = r.range(-32.0, 32.0);
-                let vy = r.range(-60.0, 20.0);
-                let life = r.range(0.8, 1.3);
+                let x = r.range(-FALL_GRIT.0, FALL_GRIT.0);
+                let y = SY + r.range(-FALL_GRIT.1, FALL_GRIT.1);
+                let vx = r.range(-FALL_GRIT.2, FALL_GRIT.2);
+                let vy = r.range(FALL_GRIT.3.0, FALL_GRIT.3.1);
+                let life = r.range(FALL_GRIT.4.0, FALL_GRIT.4.1);
                 let col = r.pick(&[k[2], k[3], k[3], k[4]]);
                 let size = if r.chance(0.3) { 2.0 } else { 1.0 };
                 self.ps.spawn(P::GRIT, x, y, vx, vy, life, col, size, 0.0, 0);
             }
             for _ in 0..o.num("dust") as usize {
-                let x = r.range(-7.0, 7.0);
-                let y = SY + r.range(-8.0, 6.0);
-                let vx = r.range(-25.0, 25.0);
-                let vy = r.range(-20.0, 5.0);
-                let life = r.range(0.5, 0.8);
-                let size = r.range(2.0, 4.0);
-                let delay = r.range(0.0, 0.1);
+                let x = r.range(-FALL_DUST.0, FALL_DUST.0);
+                let y = SY + r.range(FALL_DUST.1.0, FALL_DUST.1.1);
+                let vx = r.range(-FALL_DUST.2, FALL_DUST.2);
+                let vy = r.range(FALL_DUST.3.0, FALL_DUST.3.1);
+                let life = r.range(FALL_DUST.4.0, FALL_DUST.4.1);
+                let size = r.range(FALL_DUST.5.0, FALL_DUST.5.1);
+                let delay = r.range(0.0, FALL_DUST.6);
                 self.dust.spawn(PK::SOOT, x, y, vx, vy, life, size, delay, false);
             }
             for [ex, ey] in EYES {
-                self.puffs.spawn(PK::FLAME, ex, SY + ey, js::sign(ex) * 6.0, -30.0, 0.5, 2.6, 0.0, false);
+                self.puffs.spawn(PK::FLAME, ex, SY + ey, js::sign(ex) * FLAME_PUFF.0, FLAME_PUFF.1, FLAME_PUFF.2, FLAME_PUFF.3, 0.0, false);
             }
-            self.light(0.0, SY, 40.0, c[5], 0.5, 0.25);
+            self.light(0.0, SY, BREAK_LIGHT.0, c[5], BREAK_LIGHT.1, 0.25);
         }
         let mut i = self.lights.len();
         while i > 0 {
@@ -432,10 +538,10 @@ impl Sim for Curse {
         for (i, b) in self.bits.list.iter().enumerate() {
             if b.rest && !self.dusted[i] {
                 self.dusted[i] = true;
-                let vx = r.range(-12.0, 12.0);
-                let vy = -r.range(4.0, 10.0);
-                let life = r.range(0.35, 0.6);
-                let size = r.range(1.5, 2.5);
+                let vx = r.range(-LANDED.0, LANDED.0);
+                let vy = -r.range(LANDED.1.0, LANDED.1.1);
+                let life = r.range(LANDED.2.0, LANDED.2.1);
+                let size = r.range(LANDED.3.0, LANDED.3.1);
                 self.dust.spawn(PK::SOOT, b.x, -1.5, vx, vy, life, size, 0.0, false);
             }
         }
@@ -507,43 +613,43 @@ impl Sim for Curse {
                     |mx: f64, my: f64| if js::sin(my * 0.7 - t * 14.0 + mx * 0.3) > 0.2 { c6 } else { c4 },
                     |_mx: f64, my: f64| if my / h <= flood { kk } else { 0.0 },
                 );
-                p.glow(0.0, a.y + a.h * 0.45, 30.0, c[4], 0.3 * kk * pulse);
+                p.glow(0.0, a.y + a.h * 0.45, TINT_GLOW.0, c[4], TINT_GLOW.1 * kk * pulse);
             }
         }
         // the gathering: a dim swirl of light where the skull will be
         if t < STAMP {
             let q = t / STAMP;
-            p.glow(0.0, SY, 14.0 + 16.0 * q, c[5], 0.2 + 0.5 * q);
+            p.glow(0.0, SY, GATHER_GLOW.0 + GATHER_GLOW.1 * q, c[5], GATHER_GLOW.2 + GATHER_GLOW.3 * q);
             if q > 0.15 {
-                ring_fast(p, 0.0, SY, 4.0 + 30.0 * (1.0 - ease::in_quad(q)), 1.0, if q > 0.7 { c[5] } else if q > 0.4 { c[4] } else { c[3] }, 1.0);
+                ring_fast(p, 0.0, SY, GATHER_RING.0 + GATHER_RING.1 * (1.0 - ease::in_quad(q)), 1.0, if q > 0.7 { c[5] } else if q > 0.4 { c[4] } else { c[3] }, 1.0);
             }
         }
         // the skull: it slams down from big and pale, squashes, bobs while it burns, shakes as it cracks
         if (STAMP..BREAK).contains(&t) {
             let u = (t - STAMP) / 0.1;
-            let s = if u < 1.0 { 1.7 - 0.7 * ease::in_quad(u) } else { 1.0 };
+            let s = if u < 1.0 { SLAM.0 - SLAM.1 * ease::in_quad(u) } else { 1.0 };
             let land = t - STAMP - 0.1;
-            let sq = if land > 0.0 { 1.0 - 0.16 * js::exp(-land * 18.0) * js::cos(land * 40.0) } else { 1.0 };
-            let shake = if t > CRACK { (t - CRACK) * 4.0 } else { 0.0 };
+            let sq = if land > 0.0 { 1.0 - SQUASH * js::exp(-land * 18.0) * js::cos(land * 40.0) } else { 1.0 };
+            let shake = if t > CRACK { (t - CRACK) * SHAKE } else { 0.0 };
             let ox = js::round(js::sin(t * 61.0) * shake);
-            let oy = if land > 0.0 { js::round(js::sin(t * 3.4) * 1.2) } else { 0.0 };
+            let oy = if land > 0.0 { js::round(js::sin(t * 3.4) * BOB) } else { 0.0 };
             skull(p, c, k, &self.cracks, s, sq, ox, oy, t < STAMP + 0.067, smooth(CRACK, BREAK, t));
             let burn = smooth(STAMP + 0.1, STAMP + 0.25, t);
             if u >= 1.0 {
                 for (i, [ex, ey]) in EYES.iter().enumerate() {
-                    eye_fire(p, c, ox + ex, SY + oy + ey, t, burn * (1.0 + 0.4 * smooth(CRACK, BREAK, t)), i);
+                    eye_fire(p, c, ox + ex, SY + oy + ey, t, burn * (1.0 + EYE_BURN * smooth(CRACK, BREAK, t)), i);
                 }
             }
             if u < 1.2 {
-                sparkle(p, 0.0, SY, 14.0 * (1.0 - u / 1.2), c[7], c[5], 0.6);
+                sparkle(p, 0.0, SY, SPARKLE * (1.0 - u / 1.2), c[7], c[5], 0.6);
             }
-            p.glow(0.0, SY, 26.0, c[4], o.num("skull_glow"));
+            p.glow(0.0, SY, SKULL_GLOW, c[4], o.num("skull_glow"));
         }
         // the stamp's shock ring
         let ru = (t - STAMP - 0.08) / 0.3;
         if ru > 0.0 && ru < 1.0 {
             let c6 = c[6];
-            ring_fast(p, 0.0, SY + 2.0, 10.0 + 26.0 * ease::out_cubic(ru), js::max(1.0, 2.5 * (1.0 - ru)), |v: f64, _: f64| if v > 0.5 { WHITE } else { c6 }, 1.2 - ru);
+            ring_fast(p, 0.0, SY + 2.0, SHOCK.0 + SHOCK.1 * ease::out_cubic(ru), js::max(1.0, 2.5 * (1.0 - ru)), |v: f64, _: f64| if v > 0.5 { WHITE } else { c6 }, 1.2 - ru);
         }
         self.bits.draw(p);
         self.puffs.draw(p, PK::FLAME, None);

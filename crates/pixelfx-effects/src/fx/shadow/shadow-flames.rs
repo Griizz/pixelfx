@@ -1,6 +1,8 @@
 // Tongues built from nested layers, each narrower and shorter than the last, are adapted from Sprite Fusion's
 // open-source fire (https://www.spritefusion.com/pixel-art-vfx/fire), MIT License, Copyright (c) 2026 Hugo Duprez.
 // Here the layers run the other way: a pale skin outside, violet within, a black heart at the core.
+use super::lib_::lit;
+use pixelfx::core::bounds::{ellipse_reach, glow_reach, rect};
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -9,7 +11,7 @@ pub static EFFECT: Effect = Effect {
         name: "Shadow flames",
         desc: "Inside-out fire on the floor: a black heart wrapped in violet flame with pale skin and tips, shedding embers and dark smoke.",
         tags: &["shadow", "fire", "flame", "ground", "dark", "magic", "loop"],
-        canvas: fixed!(size: [104.0, 112.0], origin: [52.0, 102.0]),
+        canvas: reach!(extent),
         duration: 2.4,
         loop_: true,
         fps: 30.0,
@@ -39,6 +41,49 @@ const GY: i64 = 60;
 const TONGUES: [[f64; 4]; 5] = [[-11.0, 20.0, 4.2, 1.0], [11.0, 22.0, 4.4, 2.0], [-6.0, 31.0, 5.4, 3.0], [6.0, 29.0, 5.2, 4.0], [0.0, 40.0, 6.6, 5.0]];
 // layers from the outside in: width share, height share, which tone (3 is the black heart)
 const LAYERS: [(f64, f64, i8); 4] = [(1.0, 1.0, 0), (0.8, 0.88, 1), (0.54, 0.68, 2), (0.32, 0.48, 3)];
+// the scorched floor (y, rx, ry) and the glow pooled on it (y, radius, strength)
+const FLOOR: (f64, f64, f64) = (0.5, 22.0, 3.2);
+const FLOOR_GLOW: (f64, f64, f64) = (-2.0, 46.0, 0.3);
+// smoke: how far it starts from the middle, the sway, where it starts, how far it climbs, its radius (young, old)
+const SMOKE_X: f64 = 6.0;
+const SMOKE_SWAY: f64 = 5.0;
+const SMOKE_BASE: f64 = -30.0;
+const SMOKE_RISE: (f64, f64) = (36.0, 52.0);
+const SMOKE_RAD: (f64, f64) = (3.0, 6.0);
+// licks: spread round a tongue, drift, the share of the tongue's height they start at, how far they rise, radius
+const LICK_X: f64 = 4.0;
+const LICK_DRIFT: f64 = 5.0;
+const LICK_UP: (f64, f64) = (0.45, 0.85);
+const LICK_RISE: (f64, f64) = (10.0, 20.0);
+const LICK_RAD: (f64, f64) = (1.0, 2.2);
+// embers: spread, sway, where they start, how far they climb, their glow (radius, strength)
+const EMBER_X: f64 = 12.0;
+const EMBER_SWAY: f64 = 5.0;
+const EMBER_BASE: f64 = -10.0;
+const EMBER_RISE: (f64, f64) = (40.0, 70.0);
+const EMBER_GLOW: (f64, f64) = (3.0, 0.35);
+// the bloom round the fire: (y, radius, strength), the flicker it never exceeds
+const BLOOM: [(f64, f64, f64); 2] = [(-16.0, 52.0, 0.5), (-12.0, 26.0, 0.34)];
+const FLICKER: f64 = 1.0;
+
+// the floor, its glow, the tongues' grid, and what drifts off them: smoke, licks, embers, the bloom
+fn extent(o: &Opts) -> Extent {
+    let g = o.num("glow");
+    let floor = ellipse_reach(0.0, FLOOR.0, FLOOR.1, FLOOR.2).union(glow_reach(0.0, FLOOR_GLOW.0, FLOOR_GLOW.1, FLOOR_GLOW.2 * g));
+    // the grid holds every pixel of the tongues: they are cut to it
+    let grid = rect([-GX as f64, GX as f64], [-GY as f64, 0.0]);
+    let smoke_x = SMOKE_X + SMOKE_SWAY;
+    let smoke = rect([-smoke_x, smoke_x], [SMOKE_BASE - SMOKE_RISE.1, SMOKE_BASE]).grow(SMOKE_RAD.0 + SMOKE_RAD.1 + 0.5);
+    let tallest = TONGUES.iter().fold(0.0f64, |m, t| m.max(t[1]));
+    let reach_x = TONGUES.iter().fold(0.0f64, |m, t| m.max(t[0].abs())) + LICK_X + LICK_DRIFT;
+    let lick_rad = LICK_RAD.1 + 0.3 + 0.6;
+    let licks = rect([-reach_x, reach_x], [-tallest * LICK_UP.1 - LICK_RISE.1, 0.0]).grow(lick_rad + 0.5);
+    let ember_x = EMBER_X + EMBER_SWAY;
+    let embers = rect([-ember_x, ember_x], [EMBER_BASE - EMBER_RISE.1, EMBER_BASE]);
+    let ember_glow = lit(embers, EMBER_GLOW.0, EMBER_GLOW.1);
+    let bloom = BLOOM.iter().map(|&(y, r, k)| glow_reach(0.0, y, r, k * FLICKER * g)).fold(Extent::ZERO, Extent::union);
+    floor.union(grid).union(smoke).union(licks).union(ember_glow).union(bloom)
+}
 
 // noise that comes back to where it started each loop. JS default speed = 5.
 fn lnoise(t: f64, v: f64, seed: f64, speed: f64) -> f64 {
@@ -50,15 +95,15 @@ pub fn draw_back(p: &mut Painter, t: f64, o: &Opts) {
     let s = o.num("seed");
     // the scorched floor: a dark burn, violet light pooled on it
     let (c0, c1) = (c[0], c[1]);
-    p.ellipse(0.0, 0.5, 22.0, 3.2, |d: f64, _: f64| if d < 0.6 { c0 } else { c1 }, |d: f64, _: f64| if d < 0.85 { 1.0 } else { (1.0 - d) * 6.0 });
-    p.glow(0.0, -2.0, 46.0, c[4], 0.3 * o.num("glow"));
+    p.ellipse(0.0, FLOOR.0, FLOOR.1, FLOOR.2, |d: f64, _: f64| if d < 0.6 { c0 } else { c1 }, |d: f64, _: f64| if d < 0.85 { 1.0 } else { (1.0 - d) * 6.0 });
+    p.glow(0.0, FLOOR_GLOW.0, FLOOR_GLOW.1, c[4], FLOOR_GLOW.2 * o.num("glow"));
     // dark smoke climbing off the tips, a lit rim on its underside
     p.on(Layer::Front);
     cycle(t, D, o.num("smoke") as usize, s + 1.0, |r: &Rng| r.range(1.2, 1.9), |age, l, r, _| {
         let u = age / l;
-        let x = r.range(-6.0, 6.0) + js::sin(u * 4.0 + r.range(0.0, 6.0)) * 5.0 * u;
-        let y = -30.0 - u * r.range(36.0, 52.0);
-        let rad = 3.0 + u * 6.0;
+        let x = r.range(-SMOKE_X, SMOKE_X) + js::sin(u * 4.0 + r.range(0.0, 6.0)) * SMOKE_SWAY * u;
+        let y = SMOKE_BASE - u * r.range(SMOKE_RISE.0, SMOKE_RISE.1);
+        let rad = SMOKE_RAD.0 + u * SMOKE_RAD.1;
         let a = js::min(1.0, u * 6.0) * (1.0 - u) * 0.7;
         p.disc(x, y, rad, mix(mix(c[3], c[2], 0.5), c[1], u), a);
         p.disc(x - rad * 0.2, y - rad * 0.3, rad * 0.5, c[3], a * 0.4);
@@ -134,9 +179,9 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
         let u = age / l;
         let k = r.int(0.0, 4.0);
         let [dx, h0, _, _] = TONGUES[k as usize];
-        let x = dx + r.range(-4.0, 4.0) + u * r.range(-5.0, 5.0);
-        let y = -h0 * r.range(0.45, 0.85) - u * r.range(10.0, 20.0);
-        let rad = r.range(1.0, 2.2) * (1.0 - u) + 0.3;
+        let x = dx + r.range(-LICK_X, LICK_X) + u * r.range(-LICK_DRIFT, LICK_DRIFT);
+        let y = -h0 * r.range(LICK_UP.0, LICK_UP.1) - u * r.range(LICK_RISE.0, LICK_RISE.1);
+        let rad = r.range(LICK_RAD.0, LICK_RAD.1) * (1.0 - u) + 0.3;
         p.circle(x, y, rad + 0.6, if u < 0.5 { c[6] } else { c[4] }, 1.0);
         if rad > 1.0 {
             p.circle(x, y + 0.4, rad * 0.5, if u < 0.3 { c[2] } else { c[4] }, 1.0);
@@ -145,18 +190,18 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
     // embers drifting up, flickering, cooling to violet
     cycle(t, D, o.num("embers") as usize, s + 2.0, |r: &Rng| r.range(1.0, 1.8), |age, l, r, _| {
         let u = age / l;
-        let x = r.range(-12.0, 12.0) + js::sin(u * 6.0 + r.range(0.0, 6.0)) * 5.0 * u;
-        let y = -10.0 - u * r.range(40.0, 70.0);
+        let x = r.range(-EMBER_X, EMBER_X) + js::sin(u * 6.0 + r.range(0.0, 6.0)) * EMBER_SWAY * u;
+        let y = EMBER_BASE - u * r.range(EMBER_RISE.0, EMBER_RISE.1);
         if u > 0.7 && js::sin(age * 40.0 + x) < 0.0 {
             return;
         }
         p.px(x, y, if u < 0.3 { WHITE } else if u < 0.6 { c[7] } else { c[6] });
-        p.glow(x, y, 3.0, c[6], 0.35 * (1.0 - u));
+        p.glow(x, y, EMBER_GLOW.0, c[6], EMBER_GLOW.1 * (1.0 - u));
     });
     // light: a violet bloom round it, but none on the black heart
     let fl = 0.85 + 0.15 * lnoise(t, 0.0, 77.0, 6.0);
-    p.glow(0.0, -16.0, 52.0, c[4], 0.5 * fl * o.num("glow"));
-    p.glow(0.0, -12.0, 26.0, c[6], 0.34 * fl * o.num("glow"));
+    p.glow(0.0, BLOOM[0].0, BLOOM[0].1, c[4], BLOOM[0].2 * fl * o.num("glow"));
+    p.glow(0.0, BLOOM[1].0, BLOOM[1].1, c[6], BLOOM[1].2 * fl * o.num("glow"));
     for j in 0..GY {
         for i in 0..GX * 2 {
             if grid[j as usize * gw + i as usize] == 3 {
