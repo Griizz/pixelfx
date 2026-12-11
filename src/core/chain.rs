@@ -3,9 +3,13 @@
 
 use super::act::{Hit, Key};
 use super::fx::{create_fx, Effect, FxInstance, Opts, Sim};
-use super::js::Json;
+use super::js::{self, Json};
 use super::painter::{Pass, Painter};
 use super::rig::{Pose, PV};
+
+/// A cue's offset is rounded to a multiple of 1/OFFSET_GRID px (a power of two, so the rounding and the sum with a
+/// whole-pixel origin are exact).
+const OFFSET_GRID: f64 = 1_073_741_824.0;
 
 /// A cue's x or y: a number, or a function of the move's time.
 pub enum CueNum {
@@ -13,11 +17,16 @@ pub enum CueNum {
     F(Box<dyn Fn(f64) -> f64 + Send>),
 }
 impl CueNum {
+    /// The offset at `t`, on a grid of 2^-30 px. `origin + offset` is then exact for any whole-pixel origin, so a
+    /// cue lands on the same cells (and its effect measures the same lengths) wherever the move's origin sits:
+    /// without the grid the sum rounds by an ulp that depends on the origin's size, and a line a hair under 120 px
+    /// long at one origin is 120 at another.
     fn at(&self, t: f64) -> f64 {
-        match self {
+        let v = match self {
             CueNum::N(v) => *v,
             CueNum::F(f) => f(t),
-        }
+        };
+        js::round(v * OFFSET_GRID) / OFFSET_GRID
     }
 }
 
@@ -333,6 +342,24 @@ mod tests {
         assert_eq!(cells(&RISING, &[], 0.4), [(O, 1, A), (O + 5, 6, B)]);
         let flip = [("flip", Json::Bool(true))];
         assert_eq!(cells(&RISING, &flip, 0.4), [(O - 1, 1, A), (O - 6, 6, B)]);
+    }
+
+    // a hair under a half pixel: the sum with a bigger origin rounds up to it, the sum with a smaller one does not
+    static HAIR: Effect = mover(|o| chain(vec![Cue::new(&DOT).x_fn(|_| 3.5 - 4e-15).y_fn(|_| 2.5 - 4e-15)], o));
+
+    #[test]
+    fn a_cue_lands_on_the_same_cells_wherever_the_moves_origin_is() {
+        let lit = |x: f64, y: f64| {
+            let mut o = Opts::new();
+            o.set("x", x).set("y", y);
+            let mut f = create_split_frame(W, 40, 0, 0);
+            let mut inst = create_fx(&HAIR, &o);
+            inst.update(DT);
+            inst.draw(&mut f, None);
+            f.pixels(Layer::Base).iter().enumerate().filter(|(_, &c)| c != 0).map(|(i, &c)| (i % W, i / W, c)).collect::<Vec<_>>()
+        };
+        assert_eq!(lit(ORIGIN, 4.0), [(O + 4, 7, A)]);
+        assert_eq!(lit(ORIGIN + 37.0, 4.0 + 23.0), [(O + 37 + 4, 7 + 23, A)]);
     }
 
     #[test]
