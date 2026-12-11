@@ -397,9 +397,9 @@ mod tests {
 
     #[test]
     fn a_reach_canvas_is_the_reach_times_the_fit_plus_8_px_a_side_rounded_out() {
-        // default fit 1.5: l 10 -> 23, r 20 -> 38, t 3 -> 12.5 -> 13, b 5 -> 15.5 -> 16
+        // default fit 1.0: l 10 -> 18, r 20 -> 28, t 3 -> 11, b 5 -> 13
         let g = canvas(&REACHING, &RenderOpts::default(), 30.0);
-        assert_eq!((g.size, g.origin), ([23.0 + 38.0, 13.0 + 16.0], [23.0, 13.0]));
+        assert_eq!((g.size, g.origin), ([18.0 + 28.0, 11.0 + 13.0], [18.0, 11.0]));
         // fit [1, 2]: l 18, r 28, t 14, b 18
         let g = canvas(&NARROW, &RenderOpts::default(), 30.0);
         assert_eq!((g.size, g.origin), ([46.0, 32.0], [18.0, 14.0]));

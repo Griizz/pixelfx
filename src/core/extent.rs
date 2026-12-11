@@ -7,7 +7,7 @@ use super::js;
 /// Pixels added to each side of a fitted reach: room for the variation a drawing's own numbers do not bound.
 pub const PAD: f64 = 8.0;
 /// The fit an effect gets unless it sets its own: the factors `[width, height]` that scale its reach (`reach!`).
-pub const FIT: [f64; 2] = [1.5, 1.5];
+pub const FIT: [f64; 2] = [1.0, 1.0];
 /// The longest sim step in seconds (`FxInstance::update` steps at 120 Hz or finer).
 pub const SIM_STEP: f64 = 1.0 / 120.0;
 
@@ -161,7 +161,7 @@ mod tests {
     fn fitted_scales_each_axis_by_its_factor_and_pads_every_side() {
         // horizontal factor on left and right, vertical on top and bottom, then 8 px
         assert_eq!(ext(40.0, 100.0, 20.0, 60.0).fitted([1.5, 1.0]), ext(68.0, 108.0, 38.0, 68.0));
-        assert_eq!(ext(40.0, 100.0, 20.0, 60.0).fitted(FIT), ext(68.0, 158.0, 38.0, 98.0));
+        assert_eq!(ext(40.0, 100.0, 20.0, 60.0).fitted(FIT), ext(48.0, 108.0, 28.0, 68.0));
     }
 
     #[test]
@@ -196,9 +196,9 @@ mod tests {
 
     #[test]
     fn fitted_then_geometry_of_a_small_drawing() {
-        // a 10x10 drawing around the origin at the default fit: 5 * 1.5 + 8 = 15.5, rounded out to 16 cells
+        // a 10x10 drawing around the origin at the default fit: 5 * 1.0 + 8 = 13 cells a side
         let g = Extent::ZERO.grow(5.0).fitted(FIT).geometry();
-        assert_eq!((g.origin, g.size), ([16.0, 16.0], [32.0, 32.0]));
+        assert_eq!((g.origin, g.size), ([13.0, 13.0], [26.0, 26.0]));
     }
 
     #[test]
