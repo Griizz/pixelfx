@@ -1,7 +1,9 @@
 // The arrival (bits converging, a line of light that opens into the silhouette, a ring on the floor, a burst of
 // stars) is adapted from Sprite Fusion's open-source blink (https://www.spritefusion.com/pixel-art-vfx/movement),
 // MIT License, Copyright (c) 2026 Hugo Duprez.
-use super::lib_::{shades, squeezed};
+use super::lib_::{glow_radius, glow_reach, rect, shades, squeezed};
+use pixelfx::core::bounds::{ellipse_reach, mote, reach, spark, twinkle, Fly};
+use pixelfx::core::fx::Geometry;
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -9,13 +11,38 @@ const LINE: f64 = 0.26;
 const GROW: f64 = 0.1;
 const OPEN: f64 = 0.12;
 const ARRIVE: f64 = LINE + GROW + OPEN;
+// what reaches: where the bits start (distance, flattening and lift of the vertical), their glow, the streaks (distance
+// and tail), the lights, the glows of the point, line, silhouette and floor, the ring (start radius, tilt), and what
+// is thrown on arrival: stars (speed, flattening, lift, life, size) and floor sparks (x, vx, vy, life)
+const BIT_D: [f64; 2] = [16.0, 46.0];
+const BIT_FLAT: f64 = 0.8;
+const BIT_LIFT: f64 = 6.0;
+const BIT_GLOW: (f64, f64) = (3.0, 0.3);
+const STREAK_D: [f64; 2] = [22.0, 44.0];
+const STREAK_TAIL: f64 = 7.0;
+const LIGHT: [(f64, f64, f64); 2] = [(56.0, 0.9, 6.0), (24.0, 0.8, 0.0)];
+const LINE_GLOW: (f64, f64) = (30.0, 0.9);
+const OPEN_GLOW: (f64, f64) = (36.0, 0.8);
+const COOL_GLOW: (f64, f64) = (34.0, 0.6);
+const FLOOR_GLOW: (f64, f64) = (26.0, 0.3);
+const RING_R0: f64 = 4.0;
+const RING_TILT: f64 = 0.2;
+const STAR_V: [f64; 2] = [35.0, 110.0];
+const STAR_FLAT: f64 = 0.7;
+const STAR_LIFT: f64 = 30.0;
+const STAR_LIFE: [f64; 2] = [0.4, 0.85];
+const STAR_SIZE: [f64; 2] = [0.6, 1.6];
+const FLOOR_X: [f64; 2] = [2.0, 8.0];
+const FLOOR_VX: [f64; 2] = [60.0, 180.0];
+const FLOOR_VY: [f64; 2] = [20.0, 110.0];
+const FLOOR_LIFE: [f64; 2] = [0.2, 0.45];
 
 pub static EFFECT: Effect = Effect {
     meta: Meta {
         name: "Blink in",
         desc: "Glittering bits spiral in to a point of light that opens into a line, then into a white silhouette that cools into the caster.",
         tags: &["arcane", "blink", "teleport", "appear", "movement", "magic", "one-shot"],
-        geometry: fixed!(size: [136.0, 96.0], origin: [68.0, 80.0]),
+        geometry,
         duration: 1.4,
         loop_: false,
         fps: 30.0,
@@ -120,9 +147,9 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
     let bits = (0..o.num("bits") as usize)
         .map(|_| {
             let an = r.range(0.0, TAU);
-            let d = r.range(16.0, 46.0) * scatter;
+            let d = r.range(BIT_D[0], BIT_D[1]) * scatter;
             let ty = a.y + r.range(3.0, a.h - 2.0);
-            let mut oy = js::sin(an) * d * 0.8 - 6.0;
+            let mut oy = js::sin(an) * d * BIT_FLAT - BIT_LIFT;
             if ty + oy > -2.0 {
                 oy = -oy.abs() - 2.0; // none start under the floor
             }
@@ -156,6 +183,45 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
     })
 }
 
+// the actor's box and the point the caster appears at; round it its silhouette; the bits' flights from anywhere in a
+// circle round a point on the line (its radius that of the longest start offset, which the spiral only turns, as the
+// floor flip may lengthen it), kept above the floor; the streaks, glows, flare, ring and lights, and the stars and
+// floor sparks thrown
+fn geometry(o: &Opts) -> Geometry {
+    let a = o.actor().unwrap();
+    let (mx, my) = (a.x + a.w / 2.0, a.y + a.h * 0.55);
+    let mut e = rect(a.x, a.y, a.x + a.w, a.y + a.h).grow(1.0);
+    if o.num("bits") > 0.0 {
+        let d = BIT_D[1] * o.num("scatter");
+        let far = (0..=72)
+            .flat_map(|i| [BIT_D[0], BIT_D[1]].map(|d| (i as f64 * TAU / 72.0, d * o.num("scatter"))))
+            .map(|(an, d)| js::hypot(d * js::cos(an), (d * js::sin(an) * BIT_FLAT - BIT_LIFT).abs() + 2.0))
+            .fold(d, f64::max);
+        e = e.union(rect(mx - 1.0 - far, a.y + 3.0 - far, mx + 1.0 + far, -1.0).grow(glow_radius(BIT_GLOW.0, BIT_GLOW.1)));
+    }
+    if o.num("streaks") > 0.0 {
+        e = e.union(reach(mx, my, STREAK_D[1] + STREAK_TAIL));
+    }
+    for (r, k, up) in LIGHT {
+        e = e.union(glow_reach(mx, my - up, r, k));
+    }
+    e = e.union(rect(mx - 1.0, my - (a.h / 2.0 + 5.0), mx + 1.0, my + (a.h / 2.0 + 5.0))).union(glow_reach(mx, my, 14.0, 0.6));
+    e = e.union(glow_reach(mx, my, LINE_GLOW.0, LINE_GLOW.1)).union(glow_reach(mx, my, OPEN_GLOW.0, OPEN_GLOW.1)).union(glow_reach(mx, my, COOL_GLOW.0, COOL_GLOW.1));
+    e = e.union(glow_reach(0.0, -1.0, FLOOR_GLOW.0, FLOOR_GLOW.1)).union(reach(mx, my - 4.0, o.num("flash") + 2.0));
+    let ring = RING_R0 + o.num("ring_radius");
+    e = e.union(ellipse_reach(0.0, 0.0, ring, ring * RING_TILT));
+    if o.num("stars") > 0.0 {
+        let v = STAR_V[1];
+        let f = Fly::at(mx, my, STAR_LIFE[1]).speed([-v, v], [-v * STAR_FLAT - STAR_LIFT, v * STAR_FLAT - STAR_LIFT]);
+        e = e.union(twinkle(&f, STAR_SIZE[1])).union(mote(&f, STAR_SIZE[1]));
+    }
+    if o.num("floor_sparks") > 0.0 {
+        let f = Fly::at(mx, -1.0, FLOOR_LIFE[1]).x(-FLOOR_X[1], FLOOR_X[1]).speed([-FLOOR_VX[1], FLOOR_VX[1]], [-FLOOR_VY[1], -FLOOR_VY[0]]);
+        e = e.union(spark(&f, 0.0));
+    }
+    e.slack().geometry()
+}
+
 fn bit_at(b: &BitIn, tt: f64) -> [f64; 3] {
     let k = clamp((tt - b.t0) / (b.t1 - b.t0), 0.0, 1.0);
     let e = ease::out_cubic(k);
@@ -180,7 +246,7 @@ impl Sim for BlinkIn {
         let (c, r, mx, my) = (&self.c, &self.r, self.mx, self.my);
         if t < LINE && r.chance(self.streaks) {
             let a = r.range(0.0, TAU);
-            let dd = r.range(22.0, 44.0);
+            let dd = r.range(STREAK_D[0], STREAK_D[1]);
             let tt = r.range(0.12, 0.18);
             let v = (dd * 3.0) / (js::exp(3.0 * tt) - 1.0);
             let x = mx + js::cos(a) * dd;
@@ -192,23 +258,23 @@ impl Sim for BlinkIn {
         }
         if !self.arrived && t >= ARRIVE {
             self.arrived = true;
-            self.lights.add(mx, my - 6.0, 56.0, c[5], 0.9, 0.35);
-            self.lights.add(mx, my, 24.0, WHITE, 0.8, 0.1);
+            self.lights.add(mx, my - LIGHT[0].2, LIGHT[0].0, c[5], LIGHT[0].1, 0.35);
+            self.lights.add(mx, my, LIGHT[1].0, WHITE, LIGHT[1].1, 0.1);
             for _ in 0..self.stars {
                 let a = r.range(0.0, TAU);
-                let sp = r.range(35.0, 110.0);
+                let sp = r.range(STAR_V[0], STAR_V[1]);
                 let k = if r.chance(0.6) { P::STAR } else { P::MOTE };
-                let life = r.range(0.4, 0.85);
+                let life = r.range(STAR_LIFE[0], STAR_LIFE[1]);
                 let col = r.pick(&self.cols);
-                let size = r.range(0.6, 1.6);
-                self.ps.spawn(k, mx, my, js::cos(a) * sp, js::sin(a) * sp * 0.7 - 30.0, life, col, size, 0.0, 0);
+                let size = r.range(STAR_SIZE[0], STAR_SIZE[1]);
+                self.ps.spawn(k, mx, my, js::cos(a) * sp, js::sin(a) * sp * STAR_FLAT - STAR_LIFT, life, col, size, 0.0, 0);
             }
             for _ in 0..self.floor_sparks {
                 let s = r.sign();
-                let x = mx + s * r.range(2.0, 8.0);
-                let vx = s * r.range(60.0, 180.0);
-                let vy = -r.range(20.0, 110.0);
-                let life = r.range(0.2, 0.45);
+                let x = mx + s * r.range(FLOOR_X[0], FLOOR_X[1]);
+                let vx = s * r.range(FLOOR_VX[0], FLOOR_VX[1]);
+                let vy = -r.range(FLOOR_VY[0], FLOOR_VY[1]);
+                let life = r.range(FLOOR_LIFE[0], FLOOR_LIFE[1]);
                 self.ps.spawn(P::SPARK, x, -1.0, vx, vy, life, WHITE, 1.0, 0.0, 0);
             }
         }
@@ -223,9 +289,9 @@ impl Sim for BlinkIn {
         let (c, t) = (&self.c, self.t);
         let k = (t - ARRIVE + 0.03) / 0.5;
         if (0.0..1.0).contains(&k) {
-            band(p, 0.0, 0.0, 4.0 + self.ring * ease::out_cubic(k), 0.2, js::max(1.0, self.ring_w * (1.0 - k)), 1.15 - k, &[c[3], c[5], c[6], WHITE], |g| js::sin(g) < 0.0, k < 0.25);
+            band(p, 0.0, 0.0, RING_R0 + self.ring * ease::out_cubic(k), RING_TILT, js::max(1.0, self.ring_w * (1.0 - k)), 1.15 - k, &[c[3], c[5], c[6], WHITE], |g| js::sin(g) < 0.0, k < 0.25);
         }
-        p.glow(0.0, -1.0, 26.0, c[5], 0.3 * (if t < ARRIVE { t / ARRIVE } else { 1.0 - clamp((t - ARRIVE) / 0.5, 0.0, 1.0) }));
+        p.glow(0.0, -1.0, FLOOR_GLOW.0, c[5], FLOOR_GLOW.1 * (if t < ARRIVE { t / ARRIVE } else { 1.0 - clamp((t - ARRIVE) / 0.5, 0.0, 1.0) }));
     }
 
     fn draw(&mut self, p: &mut Painter, _t: f64, _o: &Opts) {
@@ -243,7 +309,7 @@ impl Sim for BlinkIn {
                 p.dot((x + px) / 2.0, (y + py) / 2.0, c[5], 0.8);
             }
             if k > 0.8 {
-                p.glow(x, y, 3.0, c[6], 0.3);
+                p.glow(x, y, BIT_GLOW.0, c[6], BIT_GLOW.1);
             }
         }
         if (LINE - 0.04..LINE).contains(&t) {
@@ -265,13 +331,13 @@ impl Sim for BlinkIn {
                 p.dot(mx + 1.0, my + y, c[5], 0.6);
                 y += 1.0;
             }
-            p.glow(mx, my, 30.0, c[5], 0.9);
+            p.glow(mx, my, LINE_GLOW.0, c[5], LINE_GLOW.1);
             p.glow(mx, my, 8.0, WHITE, 0.5);
         } else if (LINE + GROW..ARRIVE).contains(&t) {
             // the line opens sideways into the silhouette, white hot
             let q = ease::out_cubic((t - LINE - GROW) / OPEN);
             squeezed(p, a, &self.sh, q, WHITE, c[6], 1.0, 0.0);
-            p.glow(mx, my, 36.0, c[5], 0.8);
+            p.glow(mx, my, OPEN_GLOW.0, c[5], OPEN_GLOW.1);
         } else if (ARRIVE..ARRIVE + 0.42).contains(&t) {
             // the caster cools out of the white: its body full of light, an outline crackling round it, both fading
             let k = 1.0 - (t - ARRIVE) / 0.42;
@@ -292,7 +358,7 @@ impl Sim for BlinkIn {
                 }
                 y += 1.0;
             }
-            p.glow(mx, my, 34.0, c[5], 0.6 * k);
+            p.glow(mx, my, COOL_GLOW.0, c[5], COOL_GLOW.1 * k);
         }
         if (ARRIVE..ARRIVE + 0.2).contains(&t) {
             let q = (t - ARRIVE) / 0.2;
@@ -300,7 +366,7 @@ impl Sim for BlinkIn {
         }
         let k = (t - ARRIVE + 0.03) / 0.5;
         if (0.0..1.0).contains(&k) {
-            band(p, 0.0, 0.0, 4.0 + self.ring * ease::out_cubic(k), 0.2, js::max(1.0, self.ring_w * (1.0 - k)), 1.15 - k, &[c[3], c[5], c[6], WHITE], |g| js::sin(g) >= 0.0, k < 0.25);
+            band(p, 0.0, 0.0, RING_R0 + self.ring * ease::out_cubic(k), RING_TILT, js::max(1.0, self.ring_w * (1.0 - k)), 1.15 - k, &[c[3], c[5], c[6], WHITE], |g| js::sin(g) >= 0.0, k < 0.25);
         }
         self.ps.draw(p, None);
         self.lights.draw(p);

@@ -1,7 +1,9 @@
 // The blink (a crackling outline as it gathers, a white flash, the silhouette squeezed into a line, a ring on the
 // floor, a fading afterimage) is adapted from Sprite Fusion's open-source blink
 // (https://www.spritefusion.com/pixel-art-vfx/movement), MIT License, Copyright (c) 2026 Hugo Duprez.
-use super::lib_::{shades, squeezed};
+use super::lib_::{drift, glow_radius, glow_reach, rect, shades, squeezed, EMBER};
+use pixelfx::core::bounds::{ellipse_reach, mote, reach, spark, twinkle, Fly};
+use pixelfx::core::fx::Geometry;
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -9,13 +11,39 @@ const OUT: f64 = 0.32;
 const SQUEEZE: f64 = 0.12;
 const COLLAPSE: f64 = 0.08;
 const POP: f64 = OUT + SQUEEZE + COLLAPSE;
+// what reaches: the streaks (distance and tail), the lights (radius, strength, height above the chest), the glows of
+// the gathering, flash, squeeze and line and on the floor, the ring (start radius, tilt), and what the pop throws:
+// fragments (x, vx, vy, life, size), sparks and stars (speed, flattening, lift, life, size)
+const STREAK_D: [f64; 2] = [22.0, 44.0];
+const STREAK_TAIL: f64 = 7.0;
+const LIGHT: [(f64, f64, f64); 4] = [(54.0, 0.9, 6.0), (26.0, 0.8, 0.0), (58.0, 0.9, 6.0), (24.0, 0.9, 0.0)];
+const GATHER_GLOW: (f64, f64) = (30.0, 0.5);
+const FLASH_GLOW: (f64, f64) = (40.0, 0.8);
+const SQUEEZE_GLOW: (f64, f64) = (34.0, 0.8);
+const LINE_GLOW: (f64, f64) = (30.0, 0.9);
+const FLOOR_GLOW: (f64, f64) = (26.0, 0.3);
+const RING_R0: f64 = 4.0;
+const RING_TILT: f64 = 0.2;
+const BIT_X: f64 = 1.0;
+const BIT_VX: [f64; 2] = [25.0, 105.0];
+const BIT_VY: [f64; 2] = [-70.0, 10.0];
+const BIT_LIFE: [f64; 2] = [0.5, 0.95];
+const BIT_BIG: f64 = 2.0;
+const SPARK_V: [f64; 2] = [80.0, 240.0];
+const SPARK_LIFT: f64 = 40.0;
+const SPARK_LIFE: [f64; 2] = [0.2, 0.5];
+const STAR_V: [f64; 2] = [20.0, 110.0];
+const STAR_FLAT: f64 = 0.8;
+const STAR_LIFT: f64 = 20.0;
+const STAR_LIFE: [f64; 2] = [0.4, 0.9];
+const STAR_SIZE: [f64; 2] = [0.8, 1.8];
 
 pub static EFFECT: Effect = Effect {
     meta: Meta {
         name: "Blink out",
         desc: "The caster crackles with gathering light, flashes white, squeezes into a line of light that collapses and pops away in sparks.",
         tags: &["arcane", "blink", "teleport", "vanish", "movement", "magic", "one-shot"],
-        geometry: fixed!(size: [136.0, 96.0], origin: [68.0, 80.0]),
+        geometry,
         duration: 1.6,
         loop_: false,
         fps: 30.0,
@@ -64,6 +92,40 @@ pub fn actor_alpha(t: f64, _o: &Opts) -> f64 {
     } else {
         0.0
     }
+}
+
+// the actor's box (it fades to a ghost and is lit in place) and the line it squeezes to; the streaks, glows, lights,
+// flare, ring and sparkle; the fragments (embers that start in the box and drift up), sparks and stars thrown
+fn geometry(o: &Opts) -> Geometry {
+    let a = o.actor().unwrap();
+    let (mx, my) = (a.x + a.w / 2.0, a.y + a.h * 0.55);
+    let mut e = rect(a.x, a.y, a.x + a.w, a.y + a.h).grow(1.0);
+    if o.num("streaks") > 0.0 {
+        e = e.union(reach(mx, my, STREAK_D[1] + STREAK_TAIL));
+    }
+    for (r, k, up) in LIGHT {
+        e = e.union(glow_reach(mx, my - up, r, k));
+    }
+    e = e.union(rect(mx - 1.0, my - (a.h / 2.0 + 5.0), mx + 1.0, my + (a.h / 2.0 + 5.0)));
+    for (r, k) in [GATHER_GLOW, FLASH_GLOW, SQUEEZE_GLOW, LINE_GLOW] {
+        e = e.union(glow_reach(mx, my, r, k));
+    }
+    e = e.union(glow_reach(0.0, -1.0, FLOOR_GLOW.0, FLOOR_GLOW.1)).union(reach(mx, my, o.num("flash") + 2.0)).union(glow_reach(mx, my - 1.0, 10.0, 0.3));
+    let ring = RING_R0 + o.num("ring_radius");
+    e = e.union(ellipse_reach(0.0, 0.0, ring, ring * RING_TILT));
+    if o.num("bits") > 0.0 {
+        let f = Fly::at(mx, a.y + 2.0, BIT_LIFE[1]).x(-BIT_X, BIT_X).y(0.0, a.h - 4.0).speed([-BIT_VX[1], BIT_VX[1]], BIT_VY);
+        e = e.union(drift(&f, EMBER.ax, EMBER.ay, EMBER.drag, EMBER.drag).grow(glow_radius(3.0 + BIT_BIG, 0.35) + 1.0));
+    }
+    if o.num("sparks") > 0.0 {
+        e = e.union(spark(&Fly::at(mx, my, SPARK_LIFE[1]).polar([0.0, TAU], SPARK_V).push([0.0; 2], [-SPARK_LIFT; 2]), 0.0));
+    }
+    if o.num("stars") > 0.0 {
+        let v = STAR_V[1];
+        let f = Fly::at(mx, my, STAR_LIFE[1]).speed([-v, v], [-v * STAR_FLAT - STAR_LIFT, v * STAR_FLAT - STAR_LIFT]);
+        e = e.union(twinkle(&f, STAR_SIZE[1])).union(mote(&f, STAR_SIZE[1]));
+    }
+    e.slack().geometry()
 }
 
 struct BlinkOut {
@@ -142,7 +204,7 @@ impl Sim for BlinkOut {
         // gathering: streaks rush in to the chest
         if t < OUT - 0.04 && r.chance(self.streaks) {
             let an = r.range(0.0, TAU);
-            let dd = r.range(22.0, 44.0);
+            let dd = r.range(STREAK_D[0], STREAK_D[1]);
             let tt = r.range(0.12, 0.18);
             let v = (dd * 3.0) / (js::exp(3.0 * tt) - 1.0);
             let x = mx + js::cos(an) * dd;
@@ -154,38 +216,38 @@ impl Sim for BlinkOut {
         }
         if !self.out && t >= OUT {
             self.out = true;
-            self.lights.add(mx, my - 6.0, 54.0, c[5], 0.9, 0.3);
-            self.lights.add(mx, my, 26.0, WHITE, 0.8, 0.1);
+            self.lights.add(mx, my - LIGHT[0].2, LIGHT[0].0, c[5], LIGHT[0].1, 0.3);
+            self.lights.add(mx, my - LIGHT[1].2, LIGHT[1].0, WHITE, LIGHT[1].1, 0.1);
         }
         if !self.popped && t >= POP {
             self.popped = true;
-            self.lights.add(mx, my - 6.0, 58.0, c[5], 0.9, 0.35);
-            self.lights.add(mx, my, 24.0, WHITE, 0.9, 0.08);
+            self.lights.add(mx, my - LIGHT[2].2, LIGHT[2].0, c[5], LIGHT[2].1, 0.35);
+            self.lights.add(mx, my - LIGHT[3].2, LIGHT[3].0, WHITE, LIGHT[3].1, 0.08);
             // the line bursts: bits of the character fly off and drift up, sparks and stars scatter
             for _ in 0..self.bits {
                 let y = a.y + r.range(2.0, a.h - 2.0);
                 let s = r.sign();
-                let x = mx + r.range(-1.0, 1.0);
-                let vx = s * r.range(25.0, 105.0);
-                let vy = r.range(-70.0, 10.0);
-                let life = r.range(0.5, 0.95);
+                let x = mx + r.range(-BIT_X, BIT_X);
+                let vx = s * r.range(BIT_VX[0], BIT_VX[1]);
+                let vy = r.range(BIT_VY[0], BIT_VY[1]);
+                let life = r.range(BIT_LIFE[0], BIT_LIFE[1]);
                 let col = r.pick(&self.cols);
-                let size = if r.chance(0.3) { 2.0 } else { 1.0 };
+                let size = if r.chance(0.3) { BIT_BIG } else { 1.0 };
                 self.ps.spawn(P::EMBER, x, y, vx, vy, life, col, size, 0.0, 0);
             }
             for _ in 0..self.sparks {
                 let an = r.range(0.0, TAU);
-                let sp = r.range(80.0, 240.0);
-                let life = r.range(0.2, 0.5);
-                self.ps.spawn(P::SPARK, mx, my, js::cos(an) * sp, js::sin(an) * sp - 40.0, life, WHITE, 1.0, 0.0, 0);
+                let sp = r.range(SPARK_V[0], SPARK_V[1]);
+                let life = r.range(SPARK_LIFE[0], SPARK_LIFE[1]);
+                self.ps.spawn(P::SPARK, mx, my, js::cos(an) * sp, js::sin(an) * sp - SPARK_LIFT, life, WHITE, 1.0, 0.0, 0);
             }
             for i in 0..self.stars {
                 let an = r.range(0.0, TAU);
-                let sp = r.range(20.0, 110.0);
-                let life = r.range(0.4, 0.9);
+                let sp = r.range(STAR_V[0], STAR_V[1]);
+                let life = r.range(STAR_LIFE[0], STAR_LIFE[1]);
                 let col = r.pick(&[WHITE, c[6], c[5]]);
-                let size = r.range(0.8, 1.8);
-                self.ps.spawn(if i % 2 != 0 { P::STAR } else { P::MOTE }, mx, my, js::cos(an) * sp, js::sin(an) * sp * 0.8 - 20.0, life, col, size, 0.0, 0);
+                let size = r.range(STAR_SIZE[0], STAR_SIZE[1]);
+                self.ps.spawn(if i % 2 != 0 { P::STAR } else { P::MOTE }, mx, my, js::cos(an) * sp, js::sin(an) * sp * STAR_FLAT - STAR_LIFT, life, col, size, 0.0, 0);
             }
         }
         self.ps.update(dt);
@@ -217,10 +279,10 @@ impl Sim for BlinkOut {
         p.on(Layer::Back);
         let k = (t - POP) / 0.5;
         if (0.0..1.0).contains(&k) {
-            band(p, 0.0, 0.0, 4.0 + self.ring * ease::out_cubic(k), 0.2, js::max(1.0, self.ring_w * (1.0 - k)), 1.15 - k, &[c[3], c[5], c[6], WHITE], |g| js::sin(g) < 0.0, k < 0.25);
+            band(p, 0.0, 0.0, RING_R0 + self.ring * ease::out_cubic(k), RING_TILT, js::max(1.0, self.ring_w * (1.0 - k)), 1.15 - k, &[c[3], c[5], c[6], WHITE], |g| js::sin(g) < 0.0, k < 0.25);
         }
         if t < POP + 0.3 {
-            p.glow(0.0, -1.0, 26.0, c[5], 0.3 * (if t < OUT { t / OUT } else { 1.0 - clamp((t - POP) / 0.3, 0.0, 1.0) }));
+            p.glow(0.0, -1.0, FLOOR_GLOW.0, c[5], FLOOR_GLOW.1 * (if t < OUT { t / OUT } else { 1.0 - clamp((t - POP) / 0.3, 0.0, 1.0) }));
         }
     }
 
@@ -244,15 +306,15 @@ impl Sim for BlinkOut {
                 }
                 y += 1.0;
             }
-            p.glow(mx, my, 30.0, c[5], 0.5 * k);
+            p.glow(mx, my, GATHER_GLOW.0, c[5], GATHER_GLOW.1 * k);
         } else if t < OUT + 0.05 {
             squeezed(p, a, &self.sh, 1.0, WHITE, c[6], 1.0, 0.0);
-            p.glow(mx, my, 40.0, c[5], 0.8);
+            p.glow(mx, my, FLASH_GLOW.0, c[5], FLASH_GLOW.1);
         } else if t < OUT + SQUEEZE {
             // squeezed into a line
             let q = ease::in_cubic((t - OUT - 0.05) / (SQUEEZE - 0.05));
             squeezed(p, a, &self.sh, 1.0 - q, WHITE, c[6], 1.0, 0.0);
-            p.glow(mx, my, 34.0, c[5], 0.8);
+            p.glow(mx, my, SQUEEZE_GLOW.0, c[5], SQUEEZE_GLOW.1);
         } else if t < POP {
             // the line shrinks to a point
             let q = (t - OUT - SQUEEZE) / COLLAPSE;
@@ -270,7 +332,7 @@ impl Sim for BlinkOut {
                     y += 1.0;
                 }
             }
-            p.glow(mx, my, 30.0, c[5], 0.9);
+            p.glow(mx, my, LINE_GLOW.0, c[5], LINE_GLOW.1);
             p.glow(mx, my, 8.0, WHITE, 0.5);
         }
         if (POP..POP + 0.22).contains(&t) {
@@ -282,7 +344,7 @@ impl Sim for BlinkOut {
         }
         let k = (t - POP) / 0.5;
         if (0.0..1.0).contains(&k) {
-            band(p, 0.0, 0.0, 4.0 + self.ring * ease::out_cubic(k), 0.2, js::max(1.0, self.ring_w * (1.0 - k)), 1.15 - k, &[c[3], c[5], c[6], WHITE], |g| js::sin(g) >= 0.0, k < 0.25);
+            band(p, 0.0, 0.0, RING_R0 + self.ring * ease::out_cubic(k), RING_TILT, js::max(1.0, self.ring_w * (1.0 - k)), 1.15 - k, &[c[3], c[5], c[6], WHITE], |g| js::sin(g) >= 0.0, k < 0.25);
         }
         if t > POP && t < POP + 0.3 {
             sparkle(p, mx, my - 1.0, 3.0, c[6], c[5], 0.3 * (1.0 - (t - POP) / 0.3));

@@ -1,19 +1,59 @@
 // The release (a white disc, a cross, two rings, a big light and a spray of motes and stars) is adapted from
 // Sprite Fusion's open-source energy charge (https://www.spritefusion.com/pixel-art-vfx/energy),
 // MIT License, Copyright (c) 2026 Hugo Duprez.
-use super::lib_::{sigil};
+use super::lib_::{drift, glow_radius, glow_reach, rect, sigil};
+use pixelfx::core::bounds::{mote, reach, spark, twinkle, Fly};
+use pixelfx::core::fx::Geometry;
 use pixelfx::core::js;
 use pixelfx::core::*;
 
 const CY: f64 = -28.0;
 const GATHER: f64 = 0.22;
+// what reaches: the gathering streaks (distance, flattening, tail), the lights (radius, strength, height) of the
+// release and of each pop, the glows of the release and the floor, the runes (speed, share thrown down and up, drag,
+// lift, when they pop: base, per rune, spread; glow, sigil radius), what each rune sheds and pops into, and the
+// release's spray (speed, share thrown down, life, size) and sparks
+const STREAK_D: [f64; 2] = [24.0, 52.0];
+const STREAK_FLAT: f64 = 0.85;
+const STREAK_TAIL: f64 = 7.0;
+const LIGHT: [(f64, f64, f64); 2] = [(96.0, 1.0, 12.0), (40.0, 0.9, 0.0)];
+const BURST_GLOW: (f64, f64) = (60.0, 0.9);
+const FLOOR_GLOW: (f64, f64) = (50.0, 0.3);
+const RUNE_V: [f64; 2] = [150.0, 210.0];
+const RUNE_DOWN: f64 = 0.42;
+const RUNE_UP: f64 = 0.85;
+const RUNE_DRAG: f64 = 4.2;
+const RUNE_LIFT: f64 = 8.0;
+const RUNE_POP: (f64, f64, f64) = (0.42, 0.065, 0.05);
+const RUNE_GLOW: (f64, f64) = (10.0, 0.7);
+const SIGIL_R: f64 = 5.0;
+const FLARE_ARM: f64 = 7.0;
+const SHED_V: f64 = 10.0;
+const SHED_BACK: f64 = 0.2;
+const SHED_UP: f64 = 25.0;
+const SHED_LIFE: f64 = 0.4;
+const POP_LIGHT: (f64, f64) = (34.0, 0.9);
+const POP_R: f64 = 13.0;
+const POP_SPARK_V: [f64; 2] = [70.0, 200.0];
+const POP_SPARK_LIFT: f64 = 40.0;
+const POP_SPARK_LIFE: f64 = 0.4;
+const POP_STAR_V: [f64; 2] = [20.0, 80.0];
+const POP_STAR_LIFT: f64 = 20.0;
+const POP_STAR_LIFE: f64 = 0.6;
+const POP_STAR_SIZE: f64 = 1.6;
+const SPRAY_V: [f64; 2] = [100.0, 250.0];
+const SPRAY_DOWN: f64 = 0.45;
+const SPRAY_LIFE: f64 = 0.55;
+const SPRAY_SIZE: f64 = 1.8;
+const SPARK_V: [f64; 2] = [130.0, 280.0];
+const SPARK_LIFE: f64 = 0.45;
 
 pub static EFFECT: Effect = Effect {
     meta: Meta {
         name: "Mana burst",
         desc: "Energy rushes into a point and blows out in a white flash and rings, flinging glowing runes that flare and pop into sparks one after another.",
         tags: &["arcane", "burst", "mana", "rune", "nova", "magic", "ground", "one-shot"],
-        geometry: fixed!(size: [208.0, 150.0], origin: [104.0, 124.0]),
+        geometry,
         duration: 1.8,
         loop_: false,
         fps: 30.0,
@@ -37,6 +77,46 @@ pub static EFFECT: Effect = Effect {
     create: Some(create),
     ..Effect::EMPTY
 };
+
+// the burst: the flash and flare, the rings (the bigger at `4 + ring`) and glows round the point; the runes' flights
+// (drag and a slight rise, from the point, until the last has popped), a pop's flare, ring and light round them
+// and what they shed and pop into; the streaks, the spray and the sparks of the release
+fn geometry(o: &Opts) -> Geometry {
+    let (throw, runes, ring) = (o.num("throw"), o.num("runes"), o.num("ring"));
+    let mut e = reach(0.0, CY, o.num("flash") + 4.0).union(reach(0.0, CY, 4.0 + ring)).union(reach(0.0, CY, 14.0));
+    e = e.union(glow_reach(0.0, CY, BURST_GLOW.0, BURST_GLOW.1)).union(glow_reach(0.0, CY, 30.0, 0.8)).union(glow_reach(0.0, -1.0, FLOOR_GLOW.0, FLOOR_GLOW.1));
+    for (r, k, up) in LIGHT {
+        e = e.union(glow_reach(0.0, CY - up, r, k));
+    }
+    if o.num("streaks") > 0.0 {
+        e = e.union(rect(-STREAK_D[1], CY - STREAK_D[1] * STREAK_FLAT, STREAK_D[1], -2.0).grow(STREAK_TAIL));
+    }
+    let v = RUNE_V[1] * throw;
+    let life = RUNE_POP.0 + RUNE_POP.1 * (runes - 1.0) + RUNE_POP.2;
+    let flight = drift(&Fly::at(0.0, CY, life).speed([-v, v], [-v * RUNE_UP, v * RUNE_DOWN]), [0.0; 2], [-RUNE_LIFT; 2], RUNE_DRAG, RUNE_DRAG);
+    let at = |life: f64| Fly::at(-flight.l, -flight.t, life).x(0.0, flight.l + flight.r).y(0.0, flight.t + flight.b);
+    let near = glow_radius(RUNE_GLOW.0, RUNE_GLOW.1).max(glow_radius(4.0 + 2.0 * FLARE_ARM, 0.5)).max(SIGIL_R).max(POP_R);
+    e = e.union(flight.grow(near + 0.5)).union(flight.grow(glow_radius(POP_LIGHT.0, POP_LIGHT.1) + 0.5));
+    let s = SHED_BACK * v + SHED_V;
+    e = e.union(mote(&at(SHED_LIFE).speed([-s, s], [-s - SHED_UP, s]), 0.5));
+    if o.num("pop_sparks") > 0.0 {
+        e = e.union(spark(&at(POP_SPARK_LIFE).polar([0.0, TAU], POP_SPARK_V).push([0.0; 2], [-POP_SPARK_LIFT; 2]), 0.0));
+    }
+    if o.num("pop_stars") > 0.0 {
+        let u = POP_STAR_V[1];
+        let f = at(POP_STAR_LIFE).speed([-u, u], [-u - POP_STAR_LIFT, u - POP_STAR_LIFT]);
+        e = e.union(twinkle(&f, POP_STAR_SIZE)).union(mote(&f, POP_STAR_SIZE));
+    }
+    if o.num("spray") > 0.0 {
+        let u = SPRAY_V[1];
+        let f = Fly::at(0.0, CY, SPRAY_LIFE).speed([-u, u], [-u, u * SPRAY_DOWN]);
+        e = e.union(twinkle(&f, SPRAY_SIZE)).union(mote(&f, SPRAY_SIZE));
+    }
+    if o.num("sparks") > 0.0 {
+        e = e.union(spark(&Fly::at(0.0, CY, SPARK_LIFE).polar([0.0, TAU], SPARK_V), 0.0));
+    }
+    e.slack().geometry()
+}
 
 struct Rune {
     g: f64,
@@ -88,11 +168,11 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
         .map(|i| {
             let fi = i as f64;
             let a = (fi / n as f64) * TAU + r.range(-0.25, 0.25) - PI / 2.0;
-            let sp = r.range(150.0, 210.0) * throw;
+            let sp = r.range(RUNE_V[0], RUNE_V[1]) * throw;
             // thrown less far downward, so the low ones stay clear of the floor
-            let pop = GATHER + 0.42 + fi * 0.065 + r.range(0.0, 0.05);
+            let pop = GATHER + RUNE_POP.0 + fi * RUNE_POP.1 + r.range(0.0, RUNE_POP.2);
             let ph = r.range(0.0, TAU);
-            Rune { g: fi, x: 0.0, y: CY, vx: js::cos(a) * sp, vy: js::sin(a) * sp * (if js::sin(a) > 0.0 { 0.42 } else { 0.85 }), pop, popped: false, ph }
+            Rune { g: fi, x: 0.0, y: CY, vx: js::cos(a) * sp, vy: js::sin(a) * sp * (if js::sin(a) > 0.0 { RUNE_DOWN } else { RUNE_UP }), pop, popped: false, ph }
         })
         .collect();
     Box::new(ManaBurst {
@@ -123,11 +203,11 @@ impl Sim for ManaBurst {
             // the gather: streaks rush in from all round
             for _ in 0..self.streaks {
                 let a = r.range(0.0, TAU);
-                let d = r.range(24.0, 52.0);
+                let d = r.range(STREAK_D[0], STREAK_D[1]);
                 let tt = r.range(0.12, 0.18);
                 let v = (d * 3.0) / (js::exp(3.0 * tt) - 1.0);
                 let x = js::cos(a) * d;
-                let y = js::min(-2.0, CY + js::sin(a) * d * 0.85);
+                let y = js::min(-2.0, CY + js::sin(a) * d * STREAK_FLAT);
                 let l = js::hypot(x, y - CY);
                 let l = if l == 0.0 { 1.0 } else { l };
                 let col = if r.chance(0.5) { c[6] } else { c[5] };
@@ -136,13 +216,13 @@ impl Sim for ManaBurst {
         }
         if t >= GATHER && !self.released {
             self.released = true;
-            self.lights.add(0.0, CY - 12.0, 96.0, c[5], 1.0, 0.5);
-            self.lights.add(0.0, CY, 40.0, WHITE, 0.9, 0.1);
+            self.lights.add(0.0, CY - LIGHT[0].2, LIGHT[0].0, c[5], LIGHT[0].1, 0.5);
+            self.lights.add(0.0, CY - LIGHT[1].2, LIGHT[1].0, WHITE, LIGHT[1].1, 0.1);
             // a spray of motes and stars, thrown less hard at the floor
             for _ in 0..self.spray {
                 let a = r.range(0.0, TAU);
-                let sp = r.range(100.0, 250.0);
-                let dn = if js::sin(a) > 0.0 { 0.45 } else { 1.0 };
+                let sp = r.range(SPRAY_V[0], SPRAY_V[1]);
+                let dn = if js::sin(a) > 0.0 { SPRAY_DOWN } else { 1.0 };
                 let k = if r.chance(0.65) { P::MOTE } else { P::STAR };
                 let life = r.range(0.25, 0.55);
                 let col = r.pick(&[WHITE, c[6], c[5]]);
@@ -151,7 +231,7 @@ impl Sim for ManaBurst {
             }
             for _ in 0..self.sparks {
                 let a = r.range(0.0, TAU);
-                let sp = r.range(130.0, 280.0);
+                let sp = r.range(SPARK_V[0], SPARK_V[1]);
                 let life = r.range(0.2, 0.45);
                 self.ps.spawn(P::SPARK, 0.0, CY, js::cos(a) * sp, js::sin(a) * sp, life, WHITE, 1.0, 0.0, 0);
             }
@@ -161,35 +241,35 @@ impl Sim for ManaBurst {
                 if ru.popped {
                     continue;
                 }
-                ru.vx -= ru.vx * 4.2 * dt;
-                ru.vy -= ru.vy * 4.2 * dt + 8.0 * dt;
+                ru.vx -= ru.vx * RUNE_DRAG * dt;
+                ru.vy -= ru.vy * RUNE_DRAG * dt + RUNE_LIFT * dt;
                 ru.x += ru.vx * dt;
                 ru.y += ru.vy * dt;
                 if r.chance(0.35) {
                     let x = ru.x + r.range(-1.5, 1.5);
-                    let vx = ru.vx * 0.2 + r.range(-10.0, 10.0);
-                    let vy = ru.vy * 0.2 - r.range(5.0, 25.0);
+                    let vx = ru.vx * SHED_BACK + r.range(-SHED_V, SHED_V);
+                    let vy = ru.vy * SHED_BACK - r.range(5.0, SHED_UP);
                     let life = r.range(0.2, 0.4);
                     self.ps.spawn(P::MOTE, x, ru.y, vx, vy, life, c[5], 0.5, 0.0, 0);
                 }
                 if t >= ru.pop {
                     ru.popped = true;
                     self.pops.push(Pop { t, x: ru.x, y: ru.y });
-                    self.lights.add(ru.x, ru.y, 34.0, c[5], 0.9, 0.22);
+                    self.lights.add(ru.x, ru.y, POP_LIGHT.0, c[5], POP_LIGHT.1, 0.22);
                     self.lights.add(ru.x, ru.y, 12.0, WHITE, 0.8, 0.06);
                     for _ in 0..self.pop_sparks {
                         let a = r.range(0.0, TAU);
-                        let sp = r.range(70.0, 200.0);
-                        let life = r.range(0.15, 0.4);
-                        self.ps.spawn(P::SPARK, ru.x, ru.y, js::cos(a) * sp, js::sin(a) * sp - 40.0, life, WHITE, 1.0, 0.0, 0);
+                        let sp = r.range(POP_SPARK_V[0], POP_SPARK_V[1]);
+                        let life = r.range(0.15, POP_SPARK_LIFE);
+                        self.ps.spawn(P::SPARK, ru.x, ru.y, js::cos(a) * sp, js::sin(a) * sp - POP_SPARK_LIFT, life, WHITE, 1.0, 0.0, 0);
                     }
                     for i in 0..self.pop_stars {
                         let a = r.range(0.0, TAU);
-                        let sp = r.range(20.0, 80.0);
-                        let life = r.range(0.3, 0.6);
+                        let sp = r.range(POP_STAR_V[0], POP_STAR_V[1]);
+                        let life = r.range(0.3, POP_STAR_LIFE);
                         let col = r.pick(&[WHITE, c[6]]);
-                        let size = r.range(0.8, 1.6);
-                        self.ps.spawn(if i % 2 != 0 { P::STAR } else { P::MOTE }, ru.x, ru.y, js::cos(a) * sp, js::sin(a) * sp - 20.0, life, col, size, 0.0, 0);
+                        let size = r.range(0.8, POP_STAR_SIZE);
+                        self.ps.spawn(if i % 2 != 0 { P::STAR } else { P::MOTE }, ru.x, ru.y, js::cos(a) * sp, js::sin(a) * sp - POP_STAR_LIFT, life, col, size, 0.0, 0);
                     }
                 }
             }
@@ -206,7 +286,7 @@ impl Sim for ManaBurst {
         let t = self.t;
         let k = if t < GATHER { 0.4 * (t / GATHER) } else { js::max(0.0, 1.0 - (t - GATHER) / 1.1) };
         if k > 0.0 {
-            p.glow(0.0, -1.0, 50.0, self.c[4], 0.3 * k);
+            p.glow(0.0, -1.0, FLOOR_GLOW.0, self.c[4], FLOOR_GLOW.1 * k);
         }
     }
 
@@ -251,7 +331,7 @@ impl Sim for ManaBurst {
                         1.0 - q
                     }
                 });
-                p.glow(0.0, CY, 60.0 * (0.4 + 0.6 * e), c[5], 0.9 * (1.0 - q));
+                p.glow(0.0, CY, BURST_GLOW.0 * (0.4 + 0.6 * e), c[5], BURST_GLOW.1 * (1.0 - q));
             }
         }
         // the runes: white as they fly, settling to lilac, flaring white just before they pop
@@ -263,9 +343,9 @@ impl Sim for ManaBurst {
             let hot = t - GATHER < 0.08 || left < 0.06;
             let bob = js::sin(t * 9.0 + ru.ph) * 0.6;
             sigil(p, ru.g, ru.x, ru.y + bob, if hot { WHITE } else { c[6] }, 1.0, if hot { c[4] } else { c[3] });
-            p.glow(ru.x, ru.y + bob, 10.0, c[5], if hot { 0.7 } else { 0.35 });
+            p.glow(ru.x, ru.y + bob, RUNE_GLOW.0, c[5], if hot { RUNE_GLOW.1 } else { 0.35 });
             if left < 0.06 {
-                sparkle(p, ru.x, ru.y + bob, 3.0 + 4.0 * (1.0 - left / 0.06), c[6], c[5], 0.5);
+                sparkle(p, ru.x, ru.y + bob, 3.0 + (FLARE_ARM - 3.0) * (1.0 - left / 0.06), c[6], c[5], 0.5);
             }
         }
         // each pop: a small flare and a ring

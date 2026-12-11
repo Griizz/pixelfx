@@ -1,19 +1,40 @@
 // The orb (a glassy bubble that thickens towards its rim, a hot core, a double rim, a highlight arc and spot,
 // motes orbiting in front and behind) is adapted from Sprite Fusion's open-source energy orb
 // (https://www.spritefusion.com/pixel-art-vfx/energy), MIT License, Copyright (c) 2026 Hugo Duprez.
-use super::lib_::{mote};
+use super::lib_::{glow_radius, glow_reach, glow_ring_reach, mote};
+use pixelfx::core::bounds::{ellipse_reach, reach};
+use pixelfx::core::fx::Geometry;
 use pixelfx::core::js;
 use pixelfx::core::*;
 
 const D: f64 = 2.4;
 const Y0: f64 = -52.0;
+// what reaches: the floor glow and the row of dots on it, the halo round the orb, the rings' sizes, the beads'
+// glows (near, far), the heart glow, the rim glow, the motes' orbits and glow, the sparks' drift
+const FLOOR_GLOW: f64 = 36.0;
+const FLOOR_K: f64 = 0.26;
+const FLOOR_HALF: f64 = 20.0;
+const HALO: f64 = 60.0;
+const HALO_K: f64 = 0.36;
+const RING_R: [f64; 2] = [31.0, 27.0];
+const BEAD_GLOW: [f64; 2] = [7.0, 5.0];
+const BEAD_K: [f64; 2] = [0.5, 0.25];
+const HEART_GLOW: f64 = 20.0;
+const HEART_K: f64 = 0.26;
+const RIM_GLOW: f64 = 6.0;
+const RIM_K: f64 = 0.25;
+const MOTE_ORBIT: [f64; 2] = [5.0, 12.0];
+const MOTE_GLOW: f64 = 5.0;
+const MOTE_K: f64 = 0.35;
+const SPARK_OUT: [f64; 2] = [8.0, 18.0];
+const SPARK_RISE: f64 = 10.0;
 
 pub static EFFECT: Effect = Effect {
     meta: Meta {
         name: "Arcane orb",
         desc: "A floating orb of smoky violet glass with a swirl turning round a white-hot heart, two tilted rings of light orbiting behind and in front.",
         tags: &["arcane", "orb", "sphere", "magic", "floating", "loop"],
-        geometry: fixed!(size: [136.0, 112.0], origin: [68.0, 104.0]),
+        geometry,
         duration: D,
         loop_: true,
         fps: 30.0,
@@ -52,8 +73,8 @@ struct Ring {
 fn rings(o: &Opts) -> [Ring; 2] {
     let (k, spin) = (o.num("ring_size"), o.num("ring_spin"));
     [
-        Ring { r: 31.0 * k, sy: 0.24, rot: 0.36, beads: o.num("outer_beads") as usize, turn: 2.0 * spin, c: 0.0 },
-        Ring { r: 27.0 * k, sy: 0.3, rot: -0.55, beads: o.num("inner_beads") as usize, turn: -3.0 * spin, c: 1.0 },
+        Ring { r: RING_R[0] * k, sy: 0.24, rot: 0.36, beads: o.num("outer_beads") as usize, turn: 2.0 * spin, c: 0.0 },
+        Ring { r: RING_R[1] * k, sy: 0.3, rot: -0.55, beads: o.num("inner_beads") as usize, turn: -3.0 * spin, c: 1.0 },
     ]
 }
 
@@ -116,7 +137,7 @@ fn ring(p: &mut Painter, c: &[u32], s: &Setup, rg: &Ring, near: bool) {
             let [x, y] = pos(gg);
             p.dot(x, y, if k == 0 { WHITE } else if k < 3 { c[6] } else { c[5] }, if k < 4 { 1.0 } else { 1.0 - (kf - 3.0) / 4.0 });
             if k == 0 {
-                p.glow(x, y, if near { 7.0 } else { 5.0 }, c[6], if near { 0.5 } else { 0.25 });
+                p.glow(x, y, if near { BEAD_GLOW[0] } else { BEAD_GLOW[1] }, c[6], if near { BEAD_K[0] } else { BEAD_K[1] });
             }
         }
     }
@@ -165,8 +186,8 @@ fn orb(p: &mut Painter, c: &[u32], s: &Setup) {
     }
     p.circle(cx - rad * 0.42, cy - rad * 0.5, 1.3, WHITE, 1.0);
     p.dot(cx + rad * 0.52, cy + rad * 0.55, c[6], 1.0);
-    p.glow(cx, cy, 20.0, c[6], 0.26 * pulse);
-    p.glow_ring(cx, cy, rad, 6.0, c[5], 0.25);
+    p.glow(cx, cy, HEART_GLOW, c[6], HEART_K * pulse);
+    p.glow_ring(cx, cy, rad, RIM_GLOW, c[5], RIM_K);
 }
 
 // motes orbiting on tilted paths, and sparks drifting off the orb
@@ -175,7 +196,7 @@ fn motes(p: &mut Painter, c: &[u32], s: &Setup, sd: f64, near: bool) {
     for i in 0..s.motes {
         let fi = i as f64;
         let a = ((fi * 2.4 + sd) % TAU) + ph * TAU * (if i % 2 != 0 { 1.0 } else { -1.0 }) * (1.0 + (i % 3) as f64);
-        let rr = rad + 5.0 + ((fi * 0.37) % 1.0) * 12.0;
+        let rr = rad + MOTE_ORBIT[0] + ((fi * 0.37) % 1.0) * MOTE_ORBIT[1];
         let tilt = (((fi * 0.71) % 1.0) - 0.5) * 1.4;
         let x0 = js::cos(a) * rr;
         let z = js::sin(a);
@@ -189,7 +210,7 @@ fn motes(p: &mut Painter, c: &[u32], s: &Setup, sd: f64, near: bool) {
         p.dot(x - dir, y, if near { c[6] } else { c[4] }, if near { 1.0 } else { 0.6 });
         if near {
             p.dot(x - 2.0 * dir, y, c[4], 0.6);
-            p.glow(x, y, 5.0, c[6], 0.35);
+            p.glow(x, y, MOTE_GLOW, c[6], MOTE_K);
         }
     }
     if !near {
@@ -198,11 +219,35 @@ fn motes(p: &mut Painter, c: &[u32], s: &Setup, sd: f64, near: bool) {
     cycle(ph * D, D, s.sparks, sd * 3.0 + 1.0, |g: &Rng| g.range(0.6, 1.0), |age, life, r, _| {
         let a = r.range(0.0, TAU);
         let q = age / life;
-        let d = rad + 1.0 + q * r.range(8.0, 18.0);
+        let d = rad + 1.0 + q * r.range(SPARK_OUT[0], SPARK_OUT[1]);
         let x = cx + js::cos(a) * d;
-        let y = cy + js::sin(a) * d - q * 10.0;
+        let y = cy + js::sin(a) * d - q * SPARK_RISE;
         mote(p, x, y, js::cos(a) * 25.0, js::sin(a) * 25.0 - 12.0, if r.chance(0.5) { c[6] } else { c[5] }, 0.6, 1.0 - q, 0.3);
     });
+}
+
+// the orb bobs between `Y0 - bob` and `Y0 + bob`; round it, at both ends, go its glow, rim and heart, the rings
+// (an ellipse that rolls by up to 0.12 more than its tilt) with their beads' glow, the motes' orbits and the sparks
+// (up to `SPARK_RISE` higher); the floor glow gets stronger as it bobs down
+fn geometry(o: &Opts) -> Geometry {
+    let (bob, rad) = (o.num("bob"), o.num("radius"));
+    let mut e = ellipse_reach(0.0, 0.0, FLOOR_HALF, 0.0).union(glow_reach(0.0, -1.0, FLOOR_GLOW, FLOOR_K + 0.02 * bob));
+    for cy in [Y0 - bob, Y0 + bob] {
+        e = e.union(glow_reach(0.0, cy, HALO, HALO_K)).union(reach(0.0, cy, rad + 1.3)).union(glow_reach(0.0, cy, HEART_GLOW, HEART_K)).union(glow_ring_reach(0.0, cy, rad, RIM_GLOW, RIM_K));
+        for rg in rings(o) {
+            let roll = js::min(rg.rot.abs() + 0.12, PI / 2.0);
+            let bead = if rg.beads > 0 { glow_radius(BEAD_GLOW[0], BEAD_K[0]) } else { 0.0 };
+            e = e.union(ellipse_reach(0.0, cy, rg.r, rg.r * js::hypot(js::sin(roll), rg.sy)).grow(bead));
+        }
+        if o.num("motes") > 0.0 {
+            e = e.union(reach(0.0, cy, rad + MOTE_ORBIT[0] + MOTE_ORBIT[1] + 2.0 + glow_radius(MOTE_GLOW, MOTE_K)));
+        }
+        if o.num("sparks") > 0.0 {
+            let far = rad + 1.0 + SPARK_OUT[1] + 4.0;
+            e = e.union(reach(0.0, cy, far)).union(reach(0.0, cy - SPARK_RISE, far));
+        }
+    }
+    e.slack().geometry()
 }
 
 pub fn draw_back(p: &mut Painter, t: f64, o: &Opts) {
@@ -210,13 +255,13 @@ pub fn draw_back(p: &mut Painter, t: f64, o: &Opts) {
     let s = setup(t, o);
     let lift = (s.cy - Y0) / 2.0;
     // the light it throws on the floor, stronger as it bobs down
-    p.glow(0.0, -1.0, 36.0, c[4], 0.26 - 0.04 * lift);
-    for x in -20..=20 {
+    p.glow(0.0, -1.0, FLOOR_GLOW, c[4], FLOOR_K - 0.04 * lift);
+    for x in -(FLOOR_HALF as i32)..=(FLOOR_HALF as i32) {
         let x = x as f64;
-        let u = (x + 0.5).abs() / 20.0;
+        let u = (x + 0.5).abs() / FLOOR_HALF;
         p.dot(x, 0.0, if u < 0.3 { c[6] } else { c[5] }, (1.1 - u) * (0.9 - 0.15 * lift));
     }
-    p.glow(s.cx, s.cy, 60.0, c[4], 0.36);
+    p.glow(s.cx, s.cy, HALO, c[4], HALO_K);
     for rg in &rings(o) {
         ring(p, &c, &s, rg, false);
     }

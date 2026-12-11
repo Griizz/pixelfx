@@ -2,6 +2,9 @@
 // are adapted from Sprite Fusion's open-source energy bolt (https://www.spritefusion.com/pixel-art-vfx/energy),
 // MIT License, Copyright (c) 2026 Hugo Duprez.
 
+use super::lib_::glow_radius;
+use pixelfx::core::bounds::{mote, reach, spark, twinkle, Fly};
+use pixelfx::core::fx::Geometry;
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -9,13 +12,39 @@ const HX: f64 = 15.0;
 const HY: f64 = -24.0;
 const TX: f64 = 152.0;
 const TY: f64 = -22.0;
+// what reaches: the heading of each bolt (fan angle, jitter, speed), its homing (launch speed, gain, steer base and
+// gain), the target's jitter, the glows of head, launch and pop, the motes at the hand and shed on the way (speed,
+// share of the bolt's, life), the pop's ring and the sparks and stars it throws, the lock's brackets
+const FAN: [f64; 8] = [-1.05, 0.7, -0.5, 1.1, -1.4, 0.2, -0.8, 1.4];
+const AIM_JIT: f64 = 0.12;
+const LAUNCH_V: [f64; 2] = [130.0, 165.0];
+const HOME: [f64; 4] = [150.0, 560.0, 1.4, 15.0];
+const TARGET_JIT: [f64; 2] = [3.0, 6.0];
+const HEAD_GLOW: (f64, f64) = (24.0, 0.6);
+const HAND_LIGHT: (f64, f64) = (28.0, 0.7);
+const POP_LIGHT: (f64, f64) = (70.0, 0.9);
+const POP_RING: f64 = 21.5;
+const HAND_V: [f64; 2] = [60.0, 140.0];
+const HAND_LIFE: [f64; 2] = [0.12, 0.25];
+const HAND_SPREAD: f64 = 0.6;
+const SHED_V: f64 = 25.0;
+const SHED_BACK: f64 = 0.08;
+const SHED_LIFE: [f64; 2] = [0.2, 0.4];
+const SPARK_V: [f64; 2] = [80.0, 230.0];
+const SPARK_LIFT: f64 = 40.0;
+const SPARK_LIFE: [f64; 2] = [0.15, 0.45];
+const STAR_A: [f64; 2] = [-PI, 0.3];
+const STAR_V: [f64; 2] = [40.0, 140.0];
+const STAR_LIFE: [f64; 2] = [0.25, 0.48];
+const STAR_SIZE: [f64; 2] = [0.8, 1.6];
+const LOCK_R: f64 = 22.0;
 
 pub static EFFECT: Effect = Effect {
     meta: Meta {
         name: "Arcane missiles",
         desc: "A volley of violet bolts fans out of the hand, curls round on twisting ribbons and pops on the target one after another.",
         tags: &["arcane", "missile", "projectile", "homing", "volley", "magic", "directional", "one-shot"],
-        geometry: fixed!(size: [240.0, 116.0], origin: [26.0, 88.0]),
+        geometry,
         duration: 1.75,
         loop_: false,
         fps: 30.0,
@@ -123,17 +152,17 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
         ..Default::default()
     });
     // each bolt leaves the hand on its own heading, then homes in harder and faster until it lands
-    let fan = [-1.05, 0.7, -0.5, 1.1, -1.4, 0.2, -0.8, 1.4];
+    let fan = FAN;
     let (spread, stagger) = (o.num("spread"), o.num("stagger"));
     let bolts = fan
         .iter()
         .take(o.num("missiles") as usize)
         .enumerate()
         .map(|(i, &a)| {
-            let a = a * spread + r.range(-0.12, 0.12);
-            let sp = r.range(130.0, 165.0);
-            let tx = TX + r.range(-3.0, 3.0);
-            let ty = TY + r.range(-6.0, 6.0);
+            let a = a * spread + r.range(-AIM_JIT, AIM_JIT);
+            let sp = r.range(LAUNCH_V[0], LAUNCH_V[1]);
+            let tx = TX + r.range(-TARGET_JIT[0], TARGET_JIT[0]);
+            let ty = TY + r.range(-TARGET_JIT[1], TARGET_JIT[1]);
             let tw = r.range(0.0, TAU);
             Bolt { t0: 0.05 + i as f64 * stagger, x: HX, y: HY, vx: js::cos(a) * sp, vy: js::sin(a) * sp, trail: Vec::new(), hit: -1.0, on: false, tx, ty, tw, acc: 0.0 }
         })
@@ -241,7 +270,7 @@ impl Missiles {
         p.circle(x, y, 3.0, c[5], 1.0);
         p.circle(x, y, 2.1, c[6], 1.0);
         p.circle(x, y, 1.2, WHITE, 1.0);
-        p.glow(x, y, 24.0, c[5], 0.6);
+        p.glow(x, y, HEAD_GLOW.0, c[5], HEAD_GLOW.1);
         p.glow(x, y, 7.0, WHITE, 0.4);
     }
 
@@ -298,6 +327,88 @@ impl Missiles {
     }
 }
 
+// one step of a bolt, `s` its x, y, vx, vy: it steers harder and faster the longer it flies; the distance it was from
+// its target before the step
+fn home(s: &mut [f64; 4], tx: f64, ty: f64, age: f64, dt: f64) -> f64 {
+    let dx = tx - s[0];
+    let dy = ty - s[1];
+    let d = js::hypot(dx, dy);
+    let d = if d == 0.0 { 1.0 } else { d };
+    let sp = HOME[0] + HOME[1] * age * age;
+    let steer = js::min(1.0, (HOME[2] + HOME[3] * age) * dt);
+    s[2] += ((dx / d) * sp - s[2]) * steer;
+    s[3] += ((dy / d) * sp - s[3]) * steer;
+    s[0] += s[2] * dt;
+    s[1] += s[3] * dt;
+    d
+}
+
+// the bolts' paths at the ends of what they start with and aim at (stepped as the sim does at its finest), where
+// they land and how fast they go; round the paths the head's glow, round the landings the pop and its light, the
+// motes, sparks and stars they throw, and the lock round the target
+fn geometry(o: &Opts) -> Geometry {
+    const STEP: f64 = 1.0 / 120.0;
+    let (n, spread) = (o.num("missiles") as usize, o.num("spread"));
+    let new = || [f64::MAX, f64::MAX, f64::MIN, f64::MIN];
+    let widen = |b: &mut [f64; 4], s: &[f64; 4]| *b = [b[0].min(s[0]), b[1].min(s[1]), b[2].max(s[0]), b[3].max(s[1])];
+    let (mut path, mut end) = (new(), new());
+    let mut sheds = Vec::new();
+    let aim = FAN.iter().take(n).fold(0.0_f64, |m, a| m.max(a.abs())) * spread + AIM_JIT;
+    for &a in FAN.iter().take(n) {
+        for da in [-AIM_JIT, 0.0, AIM_JIT] {
+            for sp in [LAUNCH_V[0], (LAUNCH_V[0] + LAUNCH_V[1]) / 2.0, LAUNCH_V[1]] {
+                for (jx, jy) in [(-1.0, -1.0), (-1.0, 1.0), (1.0, -1.0), (1.0, 1.0)] {
+                    let a = a * spread + da;
+                    let mut s = [HX, HY, js::cos(a) * sp, js::sin(a) * sp];
+                    widen(&mut path, &s);
+                    let mut age = 0.0;
+                    loop {
+                        let d = home(&mut s, TX + jx * TARGET_JIT[0], TY + jy * TARGET_JIT[1], age, STEP);
+                        widen(&mut path, &s);
+                        // the motes a bolt sheds fly back along its heading: kept for every few steps
+                        if ((age / STEP).round() as usize).is_multiple_of(6) {
+                            sheds.push(s);
+                        }
+                        if d < 3.0 || age > 1.3 {
+                            widen(&mut end, &s);
+                            break;
+                        }
+                        age += STEP;
+                    }
+                }
+            }
+        }
+    }
+    let boxed = |b: [f64; 4], r: f64| Extent::new(r + 0.5 - b[0], r + 0.5 - b[1], b[2] + r + 0.5, b[3] + r + 0.5);
+    let launch = |life: f64| Fly::at(end[0], end[1], life).x(0.0, end[2] - end[0]).y(0.0, end[3] - end[1]);
+    let mut e = boxed(path, glow_radius(HEAD_GLOW.0, HEAD_GLOW.1)).union(boxed(end, POP_RING)).union(boxed(end, glow_radius(POP_LIGHT.0, POP_LIGHT.1)));
+    e = e.union(reach(HX, HY, glow_radius(HAND_LIGHT.0, HAND_LIGHT.1)));
+    // the hand's motes leave along a bolt's heading, within 0.6 either side of it (x and y each from their own roll)
+    let ang = aim + HAND_SPREAD;
+    let (c, s) = (js::cos(ang), js::sin(ang).min(1.0));
+    let vx = [if c < 0.0 { c * HAND_V[1] } else { c * HAND_V[0] }, HAND_V[1]];
+    let vy = if ang >= PI / 2.0 { [-HAND_V[1], HAND_V[1]] } else { [-s * HAND_V[1], s * HAND_V[1]] };
+    e = e.union(mote(&Fly::at(HX, HY, HAND_LIFE[1]).speed(vx, vy), 0.6));
+    if o.num("trail_sparks") > 0.0 {
+        for s in &sheds {
+            let v = SHED_BACK;
+            let f = Fly::at(s[0], s[1], SHED_LIFE[1]).speed([-v * s[2] - SHED_V, -v * s[2] + SHED_V], [-v * s[3] - SHED_V, -v * s[3] + SHED_V]);
+            e = e.union(mote(&f, 0.55));
+        }
+    }
+    if o.num("impact_sparks") > 0.0 {
+        e = e.union(spark(&launch(SPARK_LIFE[1]).polar([0.0, TAU], SPARK_V).push([0.0; 2], [-SPARK_LIFT; 2]), 0.0));
+    }
+    if o.num("impact_stars") > 0.0 {
+        let stars = launch(STAR_LIFE[1]).polar(STAR_A, STAR_V);
+        e = e.union(twinkle(&stars, STAR_SIZE[1])).union(mote(&stars, STAR_SIZE[1]));
+    }
+    if o.flag("lock") {
+        e = e.union(reach(TX, TY, LOCK_R));
+    }
+    e.slack().geometry()
+}
+
 impl Sim for Missiles {
     fn update(&mut self, dt: f64, _o: &Opts) {
         self.t += dt;
@@ -311,25 +422,18 @@ impl Sim for Missiles {
             }
             if !b.on {
                 b.on = true;
-                self.lights.add(HX, HY, 28.0, c[5], 0.7, 0.14);
+                self.lights.add(HX, HY, HAND_LIGHT.0, c[5], HAND_LIGHT.1, 0.14);
                 for _ in 0..4 {
-                    let vx = js::cos(js::atan2(b.vy, b.vx) + r.range(-0.6, 0.6)) * r.range(60.0, 140.0);
-                    let vy = js::sin(js::atan2(b.vy, b.vx) + r.range(-0.6, 0.6)) * r.range(60.0, 140.0);
-                    let life = r.range(0.12, 0.25);
+                    let vx = js::cos(js::atan2(b.vy, b.vx) + r.range(-HAND_SPREAD, HAND_SPREAD)) * r.range(HAND_V[0], HAND_V[1]);
+                    let vy = js::sin(js::atan2(b.vy, b.vx) + r.range(-HAND_SPREAD, HAND_SPREAD)) * r.range(HAND_V[0], HAND_V[1]);
+                    let life = r.range(HAND_LIFE[0], HAND_LIFE[1]);
                     self.ps.spawn(P::MOTE, HX, HY, vx, vy, life, c[6], 0.6, 0.0, 0);
                 }
             }
             let age = t - b.t0;
-            let dx = b.tx - b.x;
-            let dy = b.ty - b.y;
-            let d = js::hypot(dx, dy);
-            let d = if d == 0.0 { 1.0 } else { d };
-            let sp = 150.0 + 560.0 * age * age;
-            let steer = js::min(1.0, (1.4 + 15.0 * age) * dt);
-            b.vx += ((dx / d) * sp - b.vx) * steer;
-            b.vy += ((dy / d) * sp - b.vy) * steer;
-            b.x += b.vx * dt;
-            b.y += b.vy * dt;
+            let mut s = [b.x, b.y, b.vx, b.vy];
+            let d = home(&mut s, b.tx, b.ty, age, dt);
+            [b.x, b.y, b.vx, b.vy] = s;
             b.trail.insert(0, [b.x, b.y]);
             if b.trail.len() > trail {
                 b.trail.pop();
@@ -338,9 +442,9 @@ impl Sim for Missiles {
             if b.acc > 0.012 {
                 b.acc = 0.0;
                 if r.chance(shed) {
-                    let vx = -b.vx * 0.08 + r.range(-25.0, 25.0);
-                    let vy = -b.vy * 0.08 + r.range(-25.0, 25.0);
-                    let life = r.range(0.2, 0.4);
+                    let vx = -b.vx * SHED_BACK + r.range(-SHED_V, SHED_V);
+                    let vy = -b.vy * SHED_BACK + r.range(-SHED_V, SHED_V);
+                    let life = r.range(SHED_LIFE[0], SHED_LIFE[1]);
                     let col = if r.chance(0.5) { c[6] } else { c[5] };
                     self.ps.spawn(P::MOTE, b.x, b.y, vx, vy, life, col, 0.55, 0.0, 0);
                 }
@@ -348,20 +452,20 @@ impl Sim for Missiles {
             if d < 3.0 || age > 1.3 {
                 b.hit = t;
                 self.pops.push(Pop { t, x: b.x, y: b.y });
-                self.lights.add(b.x, b.y, 70.0, c[5], 0.9, 0.3);
+                self.lights.add(b.x, b.y, POP_LIGHT.0, c[5], POP_LIGHT.1, 0.3);
                 self.lights.add(b.x, b.y, 24.0, WHITE, 0.85, 0.09);
                 for _ in 0..sparks {
                     let a = r.range(0.0, TAU);
-                    let v = r.range(80.0, 230.0);
-                    let life = r.range(0.15, 0.45);
-                    self.ps.spawn(P::SPARK, b.x, b.y, js::cos(a) * v, js::sin(a) * v - 40.0, life, WHITE, 1.0, 0.0, 0);
+                    let v = r.range(SPARK_V[0], SPARK_V[1]);
+                    let life = r.range(SPARK_LIFE[0], SPARK_LIFE[1]);
+                    self.ps.spawn(P::SPARK, b.x, b.y, js::cos(a) * v, js::sin(a) * v - SPARK_LIFT, life, WHITE, 1.0, 0.0, 0);
                 }
                 for i in 0..stars {
-                    let a = r.range(-PI, 0.3);
-                    let v = r.range(40.0, 140.0);
-                    let life = r.range(0.25, 0.48);
+                    let a = r.range(STAR_A[0], STAR_A[1]);
+                    let v = r.range(STAR_V[0], STAR_V[1]);
+                    let life = r.range(STAR_LIFE[0], STAR_LIFE[1]);
                     let col = r.pick(&[WHITE, c[6], c[5]]);
-                    let size = r.range(0.8, 1.6);
+                    let size = r.range(STAR_SIZE[0], STAR_SIZE[1]);
                     self.ps.spawn(if i % 2 != 0 { P::STAR } else { P::MOTE }, b.x, b.y, js::cos(a) * v, js::sin(a) * v, life, col, size, 0.0, 0);
                 }
             }

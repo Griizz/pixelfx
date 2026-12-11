@@ -1,7 +1,9 @@
 // The charge recipe (motes spiralling in, pulse rings collapsing onto a layered ball with flickering rays, short
 // crackling sparks) is adapted from Sprite Fusion's open-source energy charge
 // (https://www.spritefusion.com/pixel-art-vfx/energy), MIT License, Copyright (c) 2026 Hugo Duprez.
-use super::lib_::{arc, draw_arc, mote, streak, ArcCols, ArcOpts};
+use super::lib_::{arc, draw_arc, glow_radius, glow_reach, glow_ring_reach, mote, rect, streak, ArcCols, ArcOpts};
+use pixelfx::core::bounds::{ray_reach, reach};
+use pixelfx::core::fx::Geometry;
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -9,13 +11,39 @@ const D: f64 = 1.6;
 const HX: f64 = 15.0;
 const HY: f64 = -22.0;
 const RT: f64 = 0.5;
+// what reaches: the orb's wobble and swell (the swell peaks at 1.5), the rays' length, the streaks and motes spiralling
+// in (angles, distance, spin; the streaks' tail), the ring glows, the arcs (length, jag, share the swell adds), the
+// glints (distance, flattening) and the light (radius, strength; its peak is `PULSE.0 + PULSE.1 + PULSE.2 * 1.5`)
+const R_WOBBLE: f64 = 0.5;
+const R_SWELL: f64 = 1.4;
+const SWELL_MAX: f64 = 1.5;
+const RAY: f64 = 6.0;
+const STREAK_A: [f64; 2] = [2.8, 5.75];
+const STREAK_D: [f64; 2] = [20.0, 52.0];
+const STREAK_SPIN: [f64; 2] = [0.6, 1.3];
+const STREAK_FLAT: f64 = 0.92;
+const STREAK_TAIL: f64 = 7.0;
+const MOTE_A: [f64; 2] = [2.6, 5.2];
+const MOTE_D: [f64; 2] = [12.0, 32.0];
+const MOTE_SPIN: [f64; 2] = [1.0, 2.2];
+const MOTE_SIZE: [f64; 2] = [0.6, 1.0];
+const RING_GLOW: (f64, f64) = (5.0, 0.12);
+const ARC_L: [f64; 2] = [5.0, 10.0];
+const ARC_JAG: f64 = 0.35;
+const ARC_SWELL: f64 = 0.4;
+const GLINT_D: [f64; 2] = [5.0, 15.0];
+const GLINT_FLAT: f64 = 0.9;
+const PULSE: (f64, f64, f64) = (0.85, 0.15, 0.2);
+const LIGHT: (f64, f64) = (46.0, 0.26);
+const HALO: (f64, f64) = (8.0, 0.3);
+const FLOOR: (f64, f64) = (22.0, 0.16);
 
 pub static EFFECT: Effect = Effect {
     meta: Meta {
         name: "Spell charge",
         desc: "Energy gathers in the caster's hand: streaks and motes spiral in, rings collapse into a swelling orb that crackles with arcs, ready to fire.",
         tags: &["arcane", "charge", "spell", "orb", "cast", "magic", "loop"],
-        geometry: fixed!(size: [120.0, 86.0], origin: [44.0, 80.0]),
+        geometry,
         duration: D,
         loop_: true,
         fps: 30.0,
@@ -56,6 +84,37 @@ pub fn act() -> Act {
         ]),
         ..Act::DEFAULT
     }
+}
+
+// the orb at its biggest and shivering a pixel either way: its rays, rings (tilted every way, so a circle of the ring's
+// radius cut off at the floor, with a glow on it), arcs (their reach is `length * (1 + jag)` with a fork, the path
+// ending above the floor and straying about `jag * length` below it), glints and light; the streaks and motes
+// spiralling in
+fn geometry(o: &Opts) -> Geometry {
+    let r = o.num("orb") + R_WOBBLE + R_SWELL * SWELL_MAX;
+    let a = o.actor().unwrap();
+    let mut e = rect(a.x, a.y, a.x + a.w, a.y + a.h).grow(1.0).union(reach(HX, HY, r + 1.8).grow(1.0));
+    e = e.union(reach(HX, HY, r + 1.2 + RAY * o.num("rays")).grow(1.0));
+    let pulse = PULSE.0 + PULSE.1 + PULSE.2 * SWELL_MAX;
+    e = e.union(glow_reach(HX, HY, LIGHT.0, LIGHT.1 * pulse)).union(glow_ring_reach(HX, HY, r + 3.0, HALO.0, HALO.1 * pulse)).union(glow_reach(HX, -1.0, FLOOR.0, FLOOR.1 * pulse));
+    let ring = r + 1.5 + o.num("reach");
+    e = e.union(reach(HX, HY, ring).intersect(Extent::new(f64::MAX, f64::MAX, f64::MAX, -0.5)).grow(glow_radius(RING_GLOW.0, RING_GLOW.1)));
+    let long = ARC_L[1] * (1.0 + SWELL_MAX * ARC_SWELL);
+    let arcs = r + 0.5 + long * (1.0 + ARC_JAG) + 0.5 * long * (1.0 + 1.1 * ARC_JAG);
+    e = e.union(reach(HX, HY, arcs).intersect(Extent::new(f64::MAX, f64::MAX, f64::MAX, -2.0 + 1.5 * ARC_JAG * long)).grow(glow_radius(9.0, 0.3) + 1.5));
+    if o.num("glints") > 0.0 {
+        e = e.union(reach(HX, HY, r + GLINT_D[1] + glow_radius(12.0, 0.4)));
+    }
+    if o.num("streaks") > 0.0 {
+        e = e.union(ray_reach(HX, HY, STREAK_A, STREAK_D[1] + r, STREAK_TAIL + 0.5));
+    }
+    if o.num("motes") > 0.0 {
+        // a streak of at most 16 cells a size
+        let sp = (2.0 * MOTE_D[1] + MOTE_SPIN[1] * (MOTE_D[1] + r)) / 0.4;
+        let len = js::min(16.0, 0.5 + sp * 0.026) * MOTE_SIZE[1];
+        e = e.union(ray_reach(HX, HY, [MOTE_A[0], MOTE_A[1] + MOTE_SPIN[1]], MOTE_D[1] + r, len.max(glow_radius(2.5 + MOTE_SIZE[1], 0.3)) + 0.5));
+    }
+    e.slack().geometry()
 }
 
 // each ring is born at k * D / n and lands RT later; the times it lands, wrapped into the loop
@@ -119,7 +178,7 @@ fn ring_at(p: &mut Painter, c: &[u32], x: f64, y: f64, rr: f64, sy: f64, rot: f6
             // the floor hides the bottom of a big ring
             p.dot(px, py, col, a);
             if j % 10.0 == 0.0 {
-                p.glow(px, py, 5.0, c[5], 0.12 * a);
+                p.glow(px, py, RING_GLOW.0, c[5], RING_GLOW.1 * a);
             }
         }
         j += 1.0;
@@ -134,7 +193,7 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
     let nr = o.num("rings") as usize;
     let since = since_last(t, nr);
     let swell = js::exp(-js::pow(since / 0.07, 2.0)) + 0.5 * js::exp(-js::pow(since / 0.18, 2.0));
-    let r = o.num("orb") + 0.5 * js::sin(ph * TAU * 4.0) + 1.4 * swell;
+    let r = o.num("orb") + R_WOBBLE * js::sin(ph * TAU * 4.0) + R_SWELL * swell;
     // unstable: it shivers a pixel as each ring lands
     let jit = if swell > 0.4 {
         if f % 2.0 != 0.0 {
@@ -151,27 +210,27 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
     // streaks spiralling in from all round, faster as they near the hand
     cycle(t, D, o.num("streaks") as usize, s * 3.0 + 1.0, |g: &Rng| g.range(0.2, 0.34), |age, life, rr, _| {
         // they come from the left, above and the upper right
-        let a0 = rr.range(2.8, 5.75);
-        let d0 = rr.range(20.0, 52.0);
-        let spin = rr.range(0.6, 1.3);
+        let a0 = rr.range(STREAK_A[0], STREAK_A[1]);
+        let d0 = rr.range(STREAK_D[0], STREAK_D[1]);
+        let spin = rr.range(STREAK_SPIN[0], STREAK_SPIN[1]);
         let pos = |q: f64| {
             let a = a0 + spin * q * q;
             let d = d0 * (1.0 - q * q) + r;
-            [HX + js::cos(a) * d, HY + js::sin(a) * d * 0.92]
+            [HX + js::cos(a) * d, HY + js::sin(a) * d * STREAK_FLAT]
         };
         let q = age / life;
         let [px, py] = pos(q);
         let [qx, qy] = pos(js::min(1.0, q + 0.02));
         // their light dies as they reach the orb, so it isn't washed out by them
         let col = if rr.chance(0.55) { c[6] } else { c[5] };
-        streak(p, px, py, (qx - px) / (0.02 * life), (qy - py) / (0.02 * life), col, js::min(1.0, q * 4.0) * (1.0 - smooth(0.9, 1.0, q)), 7.0, 0.4 * (1.0 - smooth(0.6, 0.9, q)));
+        streak(p, px, py, (qx - px) / (0.02 * life), (qy - py) / (0.02 * life), col, js::min(1.0, q * 4.0) * (1.0 - smooth(0.9, 1.0, q)), STREAK_TAIL, 0.4 * (1.0 - smooth(0.6, 0.9, q)));
     });
     // slower motes, drifting in on the same swirl
     cycle(t, D, o.num("motes") as usize, s * 3.0 + 2.0, |g: &Rng| g.range(0.4, 0.7), |age, life, rr, _| {
-        let a0 = rr.range(2.6, 5.2);
-        let d0 = rr.range(12.0, 32.0);
-        let spin = rr.range(1.0, 2.2);
-        let size = rr.range(0.6, 1.0);
+        let a0 = rr.range(MOTE_A[0], MOTE_A[1]);
+        let d0 = rr.range(MOTE_D[0], MOTE_D[1]);
+        let spin = rr.range(MOTE_SPIN[0], MOTE_SPIN[1]);
+        let size = rr.range(MOTE_SIZE[0], MOTE_SIZE[1]);
         let pos = |q: f64| {
             let a = a0 + spin * q;
             let d = d0 * (1.0 - ease::in_quad(q)) + r;
@@ -206,31 +265,31 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
     let fresh = if f % 2.0 == 0.0 { 0.8 } else { 0.4 };
     for _ in 0..n {
         let a = rw.range(0.0, TAU);
-        let l = rw.range(5.0, 10.0) * (1.0 + swell * 0.4);
+        let l = rw.range(ARC_L[0], ARC_L[1]) * (1.0 + swell * ARC_SWELL);
         let a1 = a + rw.range(-0.5, 0.5);
         let x0 = x + js::cos(a) * (r + 0.5);
         let y0 = y + js::sin(a) * (r + 0.5);
         let x1 = x0 + js::cos(a1) * l;
         let y1 = js::min(-2.0, y0 + js::sin(a1) * l);
         let forks = if rw.next() < 0.5 { 1.0 } else { 0.0 };
-        let paths = arc(&rw, x0, y0, x1, y1, ArcOpts { jag: 0.35, forks, ..ArcOpts::default() });
+        let paths = arc(&rw, x0, y0, x1, y1, ArcOpts { jag: ARC_JAG, forks, ..ArcOpts::default() });
         draw_arc(p, &paths, ArcCols { core: WHITE, body: c[5], halo: c[3], glow: c[5] }, fresh, 0.3);
     }
     // glints winking round it
     cycle(t, D, o.num("glints") as usize, s * 3.0 + 4.0, 0.22, |age, life, rr, _| {
         let a = rr.range(0.0, TAU);
-        let d = rr.range(r + 5.0, r + 15.0);
+        let d = rr.range(r + GLINT_D[0], r + GLINT_D[1]);
         let k = js::sin((age / life) * PI);
-        sparkle(p, x + js::cos(a) * d, y + js::sin(a) * d * 0.9, 1.0 + 2.5 * k, c[6], c[4], 0.4 * k);
+        sparkle(p, x + js::cos(a) * d, y + js::sin(a) * d * GLINT_FLAT, 1.0 + 2.5 * k, c[6], c[4], 0.4 * k);
     });
     if since < 0.07 {
         sparkle(p, x, y, 4.0 + 6.0 * (1.0 - since / 0.07), c[6], c[5], 0.5);
     }
 
     // light: a wide pool that lights the caster, a hot heart, the floor beneath the hand
-    let pulse = 0.85 + 0.15 * js::sin(ph * TAU * 4.0) + 0.2 * swell;
-    p.glow(x, y, 46.0, c[4], 0.26 * pulse);
-    p.glow_ring(x, y, r + 3.0, 8.0, c[5], 0.3 * pulse);
+    let pulse = PULSE.0 + PULSE.1 * js::sin(ph * TAU * 4.0) + PULSE.2 * swell;
+    p.glow(x, y, LIGHT.0, c[4], LIGHT.1 * pulse);
+    p.glow_ring(x, y, r + 3.0, HALO.0, c[5], HALO.1 * pulse);
     p.glow(x, y, r, c[6], 0.12);
-    p.glow(HX, -1.0, 22.0, c[5], 0.16 * pulse);
+    p.glow(HX, -1.0, FLOOR.0, c[5], FLOOR.1 * pulse);
 }

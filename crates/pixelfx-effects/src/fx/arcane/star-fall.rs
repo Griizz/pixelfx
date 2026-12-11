@@ -1,14 +1,78 @@
 // The slanted streaks landing with a ring and a kick of bits follow Sprite Fusion's open-source rain
 // (https://www.spritefusion.com/pixel-art-vfx/rain), MIT License, Copyright (c) 2026 Hugo Duprez.
+use super::lib_::{glow_radius, glow_reach, rect};
+use pixelfx::core::bounds::{spark, twinkle, Fly};
+use pixelfx::core::fx::Geometry;
 use pixelfx::core::js;
 use pixelfx::core::*;
+
+// what reaches: where they land in y, the trail's glow (radius, strength) and the head's (flare, glow and its
+// strength, the head's sparkle), the glitter (jitter, speed, size), the landing's ring (start, growth, tilt,
+// thickness), glow on the mark, lights (height over the floor, radius, strength), flare, sparks (fan, speed) and
+// the kick of stars (spread, rise, speed, size), and the light on the floor (radius, strength) while they fall
+const LAND_Y: [f64; 2] = [-3.0, 2.0];
+const TRAIL_GLOW: (f64, f64) = (9.0, 0.3);
+const HEAD_FLARE: f64 = 8.5;
+const HEAD_GLOW: (f64, f64) = (18.0, 0.6);
+const HEAD_SPARKLE: f64 = 4.5;
+const GLITTER_JIT: f64 = 1.5;
+const GLITTER_VX: [f64; 2] = [-12.0, 12.0];
+const GLITTER_VY: [f64; 2] = [-8.0, 4.0];
+const GLITTER_LIFE: f64 = 0.7;
+const GLITTER_SIZE: f64 = 1.8;
+const RING: (f64, f64, f64, f64) = (3.0, 22.0, 0.26, 2.5);
+const MARK_GLOW: (f64, f64) = (10.0, 0.35);
+const LANDING_LIGHT: (f64, f64, f64) = (12.0, 46.0, 0.9);
+const LANDING_FLASH: (f64, f64, f64) = (3.0, 16.0, 0.8);
+const FLARE: f64 = 16.0;
+const SPARK_FAN: f64 = 1.35;
+const SPARK_V: [f64; 2] = [50.0, 150.0];
+const SPARK_LIFE: f64 = 0.5;
+const KICK_X: f64 = 4.0;
+const KICK_UP: [f64; 2] = [2.0, 8.0];
+const KICK_VX: f64 = 15.0;
+const KICK_VY: [f64; 2] = [10.0, 35.0];
+const KICK_LIFE: f64 = 0.8;
+const KICK_SIZE: f64 = 2.0;
+const FLOOR_LIGHT: (f64, f64) = (40.0, 0.14);
+
+// the area the stars fall through (slanted away from where they land), each star's trail, head and flare; where they
+// land and the ring, mark, flash and lights there; the glitter they shed, the sparks and the kick of stars; and the
+// light on the floor under the area
+fn geometry(o: &Opts) -> Geometry {
+    let (spread, height, slant) = (o.num("spread"), o.num("height"), o.num("slant"));
+    let (xl, xr) = (-spread - height * slant.max(0.0), spread + height * (-slant).max(0.0));
+    let path = rect(xl, -height + LAND_Y[0], xr, LAND_Y[1]);
+    let head = glow_radius(HEAD_GLOW.0, HEAD_GLOW.1).max(HEAD_FLARE).max(glow_radius(4.0 + 2.0 * js::round(HEAD_SPARKLE), 0.6)).max(glow_radius(TRAIL_GLOW.0, TRAIL_GLOW.1));
+    let mut e = path.grow(head + 1.5);
+    let land = rect(-spread, LAND_Y[0], spread, LAND_Y[1]);
+    let ring = RING.0 + RING.1 * o.num("ring");
+    e = e.union(rect(-spread - ring - RING.3, LAND_Y[0] - ring * RING.2 - RING.3, spread + ring + RING.3, LAND_Y[1] + ring * RING.2 + RING.3));
+    e = e.union(land.grow((FLARE + 2.0).max(glow_radius(MARK_GLOW.0, MARK_GLOW.1)) + 1.0));
+    for (up, r, k) in [LANDING_LIGHT, LANDING_FLASH] {
+        e = e.union(rect(-spread, LAND_Y[0] - up, spread, LAND_Y[1] - up).grow(glow_radius(r, k)));
+    }
+    for x in [-36.0, 0.0, 36.0] {
+        e = e.union(glow_reach(x, -1.0, FLOOR_LIGHT.0, FLOOR_LIGHT.1));
+    }
+    if o.num("glitter") > 0.0 {
+        let f = Fly::at(0.0, 0.0, GLITTER_LIFE).x(xl - GLITTER_JIT, xr + GLITTER_JIT).y(-height + LAND_Y[0] - GLITTER_JIT, LAND_Y[1] + GLITTER_JIT).speed(GLITTER_VX, GLITTER_VY);
+        e = e.union(twinkle(&f, GLITTER_SIZE));
+    }
+    if o.num("sparks") > 0.0 || o.num("big") > 0.0 {
+        let f = Fly::at(0.0, 0.0, SPARK_LIFE).x(-spread, spread).y(LAND_Y[0] - 1.0, -1.0).polar([-PI / 2.0 - SPARK_FAN, -PI / 2.0 + SPARK_FAN], SPARK_V);
+        e = e.union(spark(&f, 0.0));
+    }
+    let f = Fly::at(0.0, 0.0, KICK_LIFE).x(-spread - KICK_X, spread + KICK_X).y(LAND_Y[0] - KICK_UP[1], LAND_Y[1] - KICK_UP[0]).speed([-KICK_VX, KICK_VX], [-KICK_VY[1], -KICK_VY[0]]);
+    e.union(twinkle(&f, KICK_SIZE)).slack().geometry()
+}
 
 pub static EFFECT: Effect = Effect {
     meta: Meta {
         name: "Star fall",
         desc: "Stars streak down on long trails across an area, each landing with a white flash, a ring across the floor and a kick of sparks.",
         tags: &["arcane", "star", "meteor", "rain", "aoe", "magic", "ground", "one-shot"],
-        geometry: fixed!(size: [232.0, 172.0], origin: [124.0, 150.0]),
+        geometry,
         duration: 2.5,
         loop_: false,
         fps: 30.0,
@@ -88,7 +152,7 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
         .iter()
         .enumerate()
         .map(|(i, &x)| {
-            let y = r.range(-3.0, 2.0);
+            let y = r.range(LAND_Y[0], LAND_Y[1]);
             let h = height * r.range(0.85, 1.0);
             let t0 = 0.04 + i as f64 * 0.105 + r.range(0.0, 0.05);
             let tt = r.range(0.3, 0.4);
@@ -136,17 +200,17 @@ impl StarFall {
             }
             p.line(ax, ay, bx, by, col, 1.3 - u);
             if k % 3 == 0 {
-                p.glow(ax, ay, 7.0 * (1.0 - u) + 2.0, c[5], 0.3 * (1.0 - u));
+                p.glow(ax, ay, (TRAIL_GLOW.0 - 2.0) * (1.0 - u) + 2.0, c[5], TRAIL_GLOW.1 * (1.0 - u));
             }
         }
         // the head: a twinkling four-point star
         if s.big {
-            flare(p, x, y, 7.0 + 1.5 * js::sin(t * 40.0 + s.ph), 0.8, c);
+            flare(p, x, y, (HEAD_FLARE - 1.5) + 1.5 * js::sin(t * 40.0 + s.ph), 0.8, c);
         } else {
-            sparkle(p, x, y, 3.5 + js::sin(t * 40.0 + s.ph), c[6], c[5], 0.6);
+            sparkle(p, x, y, (HEAD_SPARKLE - 1.0) + js::sin(t * 40.0 + s.ph), c[6], c[5], 0.6);
         }
         p.circle(x, y, if s.big { 1.6 } else { 1.1 }, WHITE, 1.0);
-        p.glow(x, y, if s.big { 18.0 } else { 13.0 }, c[5], 0.6);
+        p.glow(x, y, if s.big { HEAD_GLOW.0 } else { 13.0 }, c[5], HEAD_GLOW.1);
         p.glow(x, y, 5.0, WHITE, 0.35);
     }
 
@@ -156,7 +220,7 @@ impl StarFall {
         if k < 0.0 || k >= 1.0 {
             return;
         }
-        band(p, h.x, h.y, 3.0 + (if h.big { 22.0 } else { 16.0 }) * self.ring * ease::out_cubic(k), 0.26, js::max(1.0, 2.5 * (1.0 - k)), 1.15 - k, &[c[3], c[5], c[6], WHITE], |g| (js::sin(g) < 0.0) == far, k < 0.2);
+        band(p, h.x, h.y, RING.0 + (if h.big { RING.1 } else { 16.0 }) * self.ring * ease::out_cubic(k), RING.2, js::max(1.0, RING.3 * (1.0 - k)), 1.15 - k, &[c[3], c[5], c[6], WHITE], |g| (js::sin(g) < 0.0) == far, k < 0.2);
     }
 }
 
@@ -171,34 +235,34 @@ impl Sim for StarFall {
             }
             let [x, y, q] = star_at(s, t);
             if r.chance(self.glitter) {
-                let px = x + r.range(-1.5, 1.5);
-                let py = y + r.range(-1.5, 1.5);
-                let vx = r.range(-12.0, 12.0);
-                let vy = r.range(-8.0, 4.0);
-                let life = r.range(0.35, 0.7);
+                let px = x + r.range(-GLITTER_JIT, GLITTER_JIT);
+                let py = y + r.range(-GLITTER_JIT, GLITTER_JIT);
+                let vx = r.range(GLITTER_VX[0], GLITTER_VX[1]);
+                let vy = r.range(GLITTER_VY[0], GLITTER_VY[1]);
+                let life = r.range(0.35, GLITTER_LIFE);
                 let col = r.pick(&[WHITE, c[6], c[5]]);
-                let size = if r.chance(0.7) { r.range(0.4, 0.9) } else { r.range(1.2, 1.8) };
+                let size = if r.chance(0.7) { r.range(0.4, 0.9) } else { r.range(1.2, GLITTER_SIZE) };
                 self.ps.spawn(P::STAR, px, py, vx, vy, life, col, size, 0.0, 0);
             }
             if q >= 1.0 {
                 s.landed = true;
                 self.hits.push(Landing { x: s.x, y: s.y, t, big: s.big });
-                self.lights.add(s.x, s.y - 12.0, if s.big { 46.0 } else { 38.0 }, c[5], 0.9, 0.32);
-                self.lights.add(s.x, s.y - 3.0, 16.0, WHITE, 0.8, 0.08);
+                self.lights.add(s.x, s.y - LANDING_LIGHT.0, if s.big { LANDING_LIGHT.1 } else { 38.0 }, c[5], LANDING_LIGHT.2, 0.32);
+                self.lights.add(s.x, s.y - LANDING_FLASH.0, LANDING_FLASH.1, WHITE, LANDING_FLASH.2, 0.08);
                 for _ in 0..(self.sparks + if s.big { 5 } else { 0 }) {
-                    let a = -PI / 2.0 + r.range(-1.35, 1.35);
-                    let sp = r.range(50.0, 150.0);
-                    let life = r.range(0.2, 0.5);
+                    let a = -PI / 2.0 + r.range(-SPARK_FAN, SPARK_FAN);
+                    let sp = r.range(SPARK_V[0], SPARK_V[1]);
+                    let life = r.range(0.2, SPARK_LIFE);
                     self.ps.spawn(P::SPARK, s.x, js::min(-1.0, s.y - 1.0), js::cos(a) * sp, js::sin(a) * sp, life, WHITE, 1.0, 0.0, 0);
                 }
                 for _ in 0..4 {
-                    let px = s.x + r.range(-4.0, 4.0);
-                    let py = s.y - r.range(2.0, 8.0);
-                    let vx = r.range(-15.0, 15.0);
-                    let vy = -r.range(10.0, 35.0);
-                    let life = r.range(0.4, 0.8);
+                    let px = s.x + r.range(-KICK_X, KICK_X);
+                    let py = s.y - r.range(KICK_UP[0], KICK_UP[1]);
+                    let vx = r.range(-KICK_VX, KICK_VX);
+                    let vy = -r.range(KICK_VY[0], KICK_VY[1]);
+                    let life = r.range(0.4, KICK_LIFE);
                     let col = r.pick(&[WHITE, c[6]]);
-                    let size = r.range(0.8, 2.0);
+                    let size = r.range(0.8, KICK_SIZE);
                     self.ps.spawn(P::STAR, px, py, vx, vy, life, col, size, 0.0, 0);
                 }
             }
@@ -216,7 +280,7 @@ impl Sim for StarFall {
         let k = clamp(t / 0.3, 0.0, 1.0) * (1.0 - clamp((t - 1.7) / 0.7, 0.0, 1.0));
         if k > 0.0 {
             for x in [-36.0, 0.0, 36.0] {
-                p.glow(x, -1.0, 40.0, c[4], 0.14 * k);
+                p.glow(x, -1.0, FLOOR_LIGHT.0, c[4], FLOOR_LIGHT.1 * k);
             }
         }
         for h in &self.hits {
@@ -232,7 +296,7 @@ impl Sim for StarFall {
             for dx in [-1.0, 1.0] {
                 p.dot(h.x + dx, h.y, c[5], k2 * 1.2);
             }
-            p.glow(h.x, h.y - 1.0, 10.0, c[5], 0.35 * k2);
+            p.glow(h.x, h.y - 1.0, MARK_GLOW.0, c[5], MARK_GLOW.1 * k2);
         }
         self.ps.draw(p, Some(Pass::Back));
     }
@@ -253,7 +317,7 @@ impl Sim for StarFall {
             if k < 0.35 {
                 p.circle(h.x, h.y - 2.0, 5.0 * (1.0 - k / 0.35) + 1.0, WHITE, 1.0);
             }
-            flare(p, h.x, h.y - 2.0, (if h.big { 16.0 } else { 12.0 }) * js::pow(1.0 - k, 1.5) + 2.0, 1.0 - k, c);
+            flare(p, h.x, h.y - 2.0, (if h.big { FLARE } else { 12.0 }) * js::pow(1.0 - k, 1.5) + 2.0, 1.0 - k, c);
         }
         self.ps.draw(p, Some(Pass::Front));
         self.lights.draw(p);

@@ -1,17 +1,36 @@
 // The dithered light ramp and the streaked, knotted disc texture are adapted from Sprite Fusion's open-source
 // black hole (https://www.spritefusion.com/pixel-art-vfx/black-hole), MIT License, Copyright (c) 2026 Hugo Duprez.
-use super::lib_::{mote, streak, tone};
+use super::lib_::{glow_radius, glow_reach, mote, rect, streak, tone};
+use pixelfx::core::bounds::ellipse_reach;
+use pixelfx::core::fx::Geometry;
 use pixelfx::core::js;
 use pixelfx::core::*;
 
 const D: f64 = 2.4;
+
+// what reaches: the rim's breath, how the field widens outside the rim (per unit of radius, across and up),
+// how far out the motes and streaks start (in rims) and the motes orbit, the skaters' start, the halos and the glows
+// on the rim and spots (radius, strength; the rim's glows sit on `RIM_GLOW.2` times the rim) and on the floor (spaced
+// `FLOOR_STEP` apart), the row of light on the floor
+const RIM_BREATH: f64 = 0.018;
+const FIELD: (f64, f64) = (21.0, 16.0);
+const INFALL_D: [f64; 2] = [1.8, 3.0];
+const STREAK_D: [f64; 2] = [2.3, 3.0];
+const ORBIT: (f64, f64) = (1.2, 0.35);
+const SKATE_X: [f64; 2] = [22.0, 50.0];
+const HALO: [(f64, f64); 2] = [(5.0, 0.17), (2.6, 0.1)];
+const RIM_GLOW: (f64, f64, f64) = (15.0, 0.15, 1.08);
+const SPOT_GLOW: (f64, f64) = (16.0, 0.42);
+const FLOOR_GLOW: (f64, f64) = (16.0, 0.12);
+const FLOOR_STEP: f64 = 7.0;
+const FLOOR_HALF: f64 = 36.0;
 
 pub static EFFECT: Effect = Effect {
     meta: Meta {
         name: "Portal",
         desc: "An upright rift: fibrous spiral arms wind down into the dark, a lit rim wobbles, motes and streaks are pulled in, the floor glows.",
         tags: &["arcane", "portal", "rift", "teleport", "magic", "ground", "loop"],
-        geometry: fixed!(size: [152.0, 116.0], origin: [76.0, 106.0]),
+        geometry,
         duration: D,
         loop_: true,
         fps: 30.0,
@@ -81,13 +100,13 @@ impl Setup {
     // the rim's radius (1 = the oval) at angle th: slow noise rolling round it, plus a three-lobed breath
     fn rim(&self, th: f64) -> f64 {
         let ph = self.ph;
-        1.0 + self.wobble * tile_noise((th / TAU) * 10.0 + ph * 10.0, ph * 4.0, 10.0, 4.0, self.s) + 0.018 * js::sin(th * 3.0 - ph * TAU * 2.0)
+        1.0 + self.wobble * tile_noise((th / TAU) * 10.0 + ph * 10.0, ph * 4.0, 10.0, 4.0, self.s) + RIM_BREATH * js::sin(th * 3.0 - ph * TAU * 2.0)
     }
     // where a point at angle th and radius rho (1 = the rim) sits; outside, the field widens
     fn at(&self, th: f64, rho: f64) -> [f64; 2] {
         let out = js::max(0.0, rho - 1.0);
         let k = js::min(1.0, rho);
-        [js::cos(th) * (k * self.rx + out * 21.0), js::min(-1.0, self.cy + js::sin(th) * (k * self.ry + out * 16.0))]
+        [js::cos(th) * (k * self.rx + out * FIELD.0), js::min(-1.0, self.cy + js::sin(th) * (k * self.ry + out * FIELD.1))]
     }
     fn hot(&self, th: f64) -> f64 {
         let s = &self.spots;
@@ -181,7 +200,7 @@ fn orbit(p: &mut Painter, s: &Setup) {
         let fi = i as f64;
         let k = (ph * 2.0 + fi / n as f64) % 1.0;
         let th = ((fi * 2.39 + s.s) % TAU) + ph * TAU * 2.0 + k * 2.5;
-        let rho = 1.2 + 0.35 * ((fi * 0.618) % 1.0) - 0.3 * ease::in_quad(k);
+        let rho = ORBIT.0 + ORBIT.1 * ((fi * 0.618) % 1.0) - 0.3 * ease::in_quad(k);
         let x = js::cos(th) * rho * rx;
         let y = cy + js::sin(th) * rho * ry;
         let a = js::min(1.0, js::sin(k * PI) * 2.2);
@@ -195,7 +214,7 @@ fn infall(p: &mut Painter, s: &Setup) {
     let t = ph * D;
     cycle(t, D, s.infall, s.s * 7.0 + 1.0, |g: &Rng| g.range(0.3, 0.5), |age, life, r, _| {
         let a0 = r.range(0.0, TAU);
-        let d0 = r.range(1.8, 3.0);
+        let d0 = r.range(INFALL_D[0], INFALL_D[1]);
         let spin = r.range(0.8, 1.8) * (if r.chance(0.8) { 1.0 } else { 0.35 });
         let size = r.range(0.8, 1.5);
         let hue = r.next();
@@ -225,7 +244,7 @@ fn infall(p: &mut Painter, s: &Setup) {
     });
     cycle(t, D, s.streaks, s.s * 7.0 + 2.0, |g: &Rng| g.range(0.36, 0.5), |age, life, r, _| {
         let a0 = r.range(0.0, TAU);
-        let d0 = r.range(2.3, 3.0);
+        let d0 = r.range(STREAK_D[0], STREAK_D[1]);
         let spin = r.range(0.2, 0.5);
         let qc = (1.0 - 1.05 / d0).sqrt();
         let q = age / life;
@@ -253,7 +272,7 @@ fn skaters(p: &mut Painter, s: &Setup) {
     let foot = cy + ry;
     cycle(t, D, s.skaters, s.s * 7.0 + 3.0, |g: &Rng| g.range(0.7, 1.1), |age, life, r, _| {
         let side = r.sign();
-        let x0 = side * r.range(22.0, 50.0);
+        let x0 = side * r.range(SKATE_X[0], SKATE_X[1]);
         let y0 = -1.0 - r.range(0.0, 1.5);
         let q = age / life;
         let e = ease::in_cubic(q);
@@ -269,15 +288,49 @@ fn skaters(p: &mut Painter, s: &Setup) {
 fn floor(p: &mut Painter, s: &Setup) {
     let c = &s.c;
     let pulse = 0.85 + 0.15 * js::sin(s.ph * TAU * 2.0);
-    for x in -36..=36 {
+    for x in -(FLOOR_HALF as i32)..=(FLOOR_HALF as i32) {
         let x = x as f64;
-        let u = (x + 0.5).abs() / 36.0;
+        let u = (x + 0.5).abs() / FLOOR_HALF;
         let a = (if u < 0.55 { 1.0 } else { 1.0 - (u - 0.55) / 0.45 }) * (0.8 + 0.2 * pulse);
         p.dot(x, 0.0, if u < 0.2 { WHITE } else if u < 0.5 { c[6] } else { c[5] }, a);
         if u < 0.3 {
             p.dot(x, 1.0, if u < 0.15 { c[5] } else { c[4] }, if u < 0.15 { 1.0 } else { 0.5 });
         }
     }
+}
+
+// the rift's box, the halos round it, the glows on its rim (`RIM_GLOW.2` of the way out, and at the spots) and on the
+// floor and the floor's row of light; the motes orbiting, falling and streaking in (the field widens outside the rim,
+// motes trail up to 16 cells a size, streaks 7) and the grit skating in along the floor
+fn geometry(o: &Opts) -> Geometry {
+    let (rx, ry) = (o.num("width"), o.num("height"));
+    let cy = -(ry + 5.0);
+    let rim = 1.0 + o.num("wobble") + RIM_BREATH;
+    let mut e = rect(-rx - 4.0, cy - ry - 4.0, rx + 4.0, cy + ry + 4.0);
+    for (r, k) in HALO {
+        e = e.union(glow_reach(0.0, cy, ry * r, k));
+    }
+    e = e.union(ellipse_reach(0.0, cy, rx * rim * RIM_GLOW.2, ry * rim * RIM_GLOW.2).grow(glow_radius(RIM_GLOW.0, RIM_GLOW.1)));
+    e = e.union(ellipse_reach(0.0, cy, rx * rim, ry * rim).grow(glow_radius(SPOT_GLOW.0, SPOT_GLOW.1)));
+    e = e.union(rect(-FLOOR_HALF, 0.0, FLOOR_HALF, 1.0));
+    for i in [-3.0, 3.0] {
+        e = e.union(glow_reach(i * FLOOR_STEP, -1.0, FLOOR_GLOW.0, FLOOR_GLOW.1));
+    }
+    if o.num("orbiters") > 0.0 {
+        e = e.union(ellipse_reach(0.0, cy, rx * (ORBIT.0 + ORBIT.1), ry * (ORBIT.0 + ORBIT.1)).grow(8.5));
+    }
+    let out = INFALL_D[1].max(STREAK_D[1]) - 1.0;
+    let field = ellipse_reach(0.0, cy, rx + out * FIELD.0, ry + out * FIELD.1).intersect(Extent::new(f64::MAX, f64::MAX, f64::MAX, -1.0));
+    if o.num("infall") > 0.0 {
+        e = e.union(field.grow(16.0 * 2.1 + 1.0));
+    }
+    if o.num("streaks") > 0.0 {
+        e = e.union(field.grow(8.0));
+    }
+    if o.num("skaters") > 0.0 {
+        e = e.union(rect(-SKATE_X[1], -5.5, SKATE_X[1], -1.0).grow(5.0));
+    }
+    e.slack().geometry()
 }
 
 pub fn draw_back(p: &mut Painter, t: f64, o: &Opts) {
@@ -294,17 +347,17 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
     infall(p, &s);
     skaters(p, &s);
     // light comes off the rim, not the void
-    p.glow(0.0, cy, ry * 5.0, c[4], 0.17 * pulse);
-    p.glow(0.0, cy, ry * 2.6, c[4], 0.1 * pulse);
+    p.glow(0.0, cy, ry * HALO[0].0, c[4], HALO[0].1 * pulse);
+    p.glow(0.0, cy, ry * HALO[1].0, c[4], HALO[1].1 * pulse);
     for i in 0..16 {
         let th = (i as f64 / 16.0) * TAU;
-        let r0 = s.rim(th) * 1.08;
-        p.glow(js::cos(th) * r0 * rx, cy + js::sin(th) * r0 * ry, 15.0, c[4], 0.15 * pulse);
+        let r0 = s.rim(th) * RIM_GLOW.2;
+        p.glow(js::cos(th) * r0 * rx, cy + js::sin(th) * r0 * ry, RIM_GLOW.0, c[4], RIM_GLOW.1 * pulse);
     }
     for th in s.spots {
-        p.glow(js::cos(th) * s.rim(th) * rx, cy + js::sin(th) * s.rim(th) * ry, 16.0, c[6], 0.42);
+        p.glow(js::cos(th) * s.rim(th) * rx, cy + js::sin(th) * s.rim(th) * ry, SPOT_GLOW.0, c[6], SPOT_GLOW.1);
     }
     for i in -3..=3 {
-        p.glow(i as f64 * 7.0, -1.0, 16.0, c[5], 0.12 * pulse);
+        p.glow(i as f64 * FLOOR_STEP, -1.0, FLOOR_GLOW.0, c[5], FLOOR_GLOW.1 * pulse);
     }
 }
