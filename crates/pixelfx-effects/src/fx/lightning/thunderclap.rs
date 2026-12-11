@@ -1,7 +1,9 @@
 //! The flash and flare, the bolts and their flicker, the plasma spray, the scorch where bolts land and the dust
 //! thrown along the floor follow Sprite Fusion's open-source lightning and explosion
 //! (https://www.spritefusion.com/pixel-art-vfx/lightning), MIT License, Copyright (c) 2026 Hugo Duprez.
-use super::lib_::{crackle, scorch, stroke, zigzag, StrokeOpts};
+use super::lib_::{crackle, crackle_margin, glow_reach, scorch, scorch_reach, stroke, stroke_margin, zigzag, zigzag_dev, zigzag_fan, StrokeOpts};
+use pixelfx::core::bounds::{ellipse_reach, grit, reach, smoke, spark, Fly};
+use pixelfx::core::fx::Geometry;
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -10,7 +12,7 @@ pub static EFFECT: Effect = Effect {
         name: "Thunderclap",
         desc: "A thunderclap round the caster: a white flash, forked bolts burst out and stab the floor, a heavy shock ring tears across the ground raising dust and grit, sparks streak away.",
         tags: &["lightning", "electric", "nova", "aoe", "spell", "shockwave", "one-shot"],
-        geometry: fixed!(size: [288.0, 156.0], origin: [144.0, 124.0]),
+        geometry,
         duration: 1.9,
         loop_: false,
         fps: 30.0,
@@ -66,6 +68,109 @@ pub fn act() -> Act {
 const CLAP: f64 = 0.12;
 const CY: f64 = -22.0;
 const BK: [f64; 6] = [1.0, 0.7, 0.95, 0.5, 0.8, 0.3];
+// the bolts that stab the floor leave at this angle off the ground (so land `-CY / tan` off the centre), the ones
+// that tear into the air this far up; those are this long (times the option); the strokes' look
+const DOWN_A: [f64; 2] = [0.35, 0.75];
+const UP_A: [f64; 2] = [0.15, 1.2];
+const BOLT_L: [f64; 2] = [40.0, 62.0];
+const BOLT_JAG: f64 = 0.25;
+// the breath before: where streaks start, how far their trail reaches; the lights (above the centre, radius, strength)
+// and the one where a bolt lands
+const STREAK_D: [f64; 2] = [16.0, 30.0];
+const STREAK_TRAIL: f64 = 7.0;
+const LIGHT_CLAP: [f64; 3] = [10.0, 100.0, 0.65];
+const LIGHT_FLASH: [f64; 2] = [26.0, 0.5];
+const LIGHT_HIT: [f64; 2] = [46.0, 0.7];
+// the clap's sparks (start ring, speed, slowed downward, lift, life) and smoke (spread, rise, life, delay, size)
+const SPRAY_R: f64 = 6.0;
+const SPRAY_V: [f64; 2] = [170.0, 380.0];
+const SPRAY_SLOW: f64 = 0.5;
+const SPRAY_LIFT: f64 = 40.0;
+const SPRAY_LIFE: [f64; 2] = [0.2, 0.55];
+const SMOKE_X: f64 = 8.0;
+const SMOKE_Y: f64 = 6.0;
+const SMOKE_VX: f64 = 25.0;
+const SMOKE_VY: [f64; 2] = [10.0, 30.0];
+const SMOKE_LIFE: [f64; 2] = [0.8, 1.3];
+const SMOKE_DELAY: [f64; 2] = [0.05, 0.2];
+const SMOKE_SIZE: [f64; 2] = [4.0, 7.0];
+// where a bolt lands: its sparks (spread, speed, life) and embers (spread, speed, rise, life)
+const STRIKE_SPREAD: f64 = 1.2;
+const STRIKE_V: [f64; 2] = [70.0, 240.0];
+const STRIKE_LIFE: [f64; 2] = [0.2, 0.5];
+const HOT_X: f64 = 2.0;
+const HOT_VX: f64 = 80.0;
+const HOT_VY: [f64; 2] = [60.0, 180.0];
+const HOT_LIFE: [f64; 2] = [0.4, 0.8];
+// the ring along the floor: it starts this far out, is this flat and thick; the dust and grit it throws
+const FRONT0: f64 = 8.0;
+const BAND_SY: f64 = 0.18;
+const BAND_TH: f64 = 16.0;
+const DUST_X: f64 = 3.0;
+const DUST_Y: [f64; 2] = [1.0, 4.0];
+const DUST_VX: [f64; 2] = [10.0, 40.0];
+const DUST_VY: [f64; 2] = [5.0, 20.0];
+const DUST_LIFE: [f64; 2] = [0.6, 1.1];
+const DUST_SIZE: [f64; 2] = [3.0, 6.0];
+const GRIT_VX: [f64; 2] = [10.0, 60.0];
+const GRIT_VY: [f64; 2] = [60.0, 180.0];
+const GRIT_LIFE: [f64; 2] = [0.8, 1.3];
+// the round ring (starts at, grows by), the glow on the shock, the hum after (spread, height, length)
+const RING_R: [f64; 2] = [8.0, 60.0];
+const FRONT_GLOW: [f64; 3] = [-3.0, 28.0, 0.45];
+const HUM_X: f64 = 14.0;
+const HUM_Y: [f64; 2] = [-34.0, -4.0];
+const HUM_L: [f64; 2] = [6.0, 13.0];
+
+// the character's mask, the flash, flare and lights, the bolts, the ring along the floor with its dust and grit,
+// the hum and the sparks and smoke
+fn geometry(o: &Opts) -> Geometry {
+    let a = o.actor().unwrap();
+    let (span, flash, bolt_k, dust_k, grit_k) = (o.num("reach"), o.num("flash"), o.num("bolt_reach"), o.num("dust"), o.num("grit"));
+    let sky = |e: Extent, bottom: f64| e.intersect(Extent::new(1e9, 1e9, 1e9, bottom));
+    let mut e = Extent::new(1.0 - a.x, 1.0 - a.y, a.x + a.w + 1.0, a.y + a.h + 1.0);
+    e = e.union(reach(0.0, CY, (STREAK_D[1] + STREAK_TRAIL + 4.0).max(flash + 1.0).max(RING_R[0] + RING_R[1] + 3.0)));
+    e = e.union(glow_reach(0.0, CY - LIGHT_CLAP[0], LIGHT_CLAP[1], LIGHT_CLAP[2])).union(glow_reach(0.0, CY, LIGHT_FLASH[0], LIGHT_FLASH[1]));
+    // the bolts leave the centre and reach the floor (or the air); the landing ones are at most this far out
+    let down = [-CY / js::tan(DOWN_A[1]), -CY / js::tan(DOWN_A[0])];
+    let len = (-CY / js::sin(DOWN_A[0])).max(BOLT_L[1] * bolt_k);
+    let bolts = zigzag_fan([-PI, PI], len, BOLT_JAG, true, 0.0).translate(0.0, CY).grow(stroke_margin(1.0, 0.5, 0.0));
+    e = e.union(sky(bolts, 2.0 * zigzag_dev(len, BOLT_JAG) + 4.0));
+    for x in [-down[1], down[1]] {
+        e = e.union(reach(x, -1.0, 4.5)).union(glow_reach(x, -3.0, 20.0, 0.5)).union(glow_reach(x, -4.0, LIGHT_HIT[0], LIGHT_HIT[1])).union(scorch_reach(x, 9.0));
+    }
+    // the shock along the floor
+    e = e.union(ellipse_reach(0.0, 0.5, span + 1.0, BAND_SY * span + 1.0)).union(glow_reach(span, FRONT_GLOW[0], FRONT_GLOW[1], FRONT_GLOW[2])).union(glow_reach(-span, FRONT_GLOW[0], FRONT_GLOW[1], FRONT_GLOW[2]));
+    let hum = zigzag_fan([-PI, PI], HUM_L[1], 0.4, true, 0.0).grow(crackle_margin(0.35));
+    e = e.union(Extent::new(HUM_X + hum.l, -HUM_Y[0] + hum.t, HUM_X + hum.r, (HUM_Y[1] + hum.b).max(0.0)));
+    let both = |d: Extent| d.union(Extent::new(d.r, d.t, d.l, d.b));
+    if o.num("spray") >= 1.0 {
+        e = e.union(spark(&Fly::at(0.0, CY, SPRAY_LIFE[1]).x(-SPRAY_R, SPRAY_R).y(-SPRAY_R, SPRAY_R).polar([-PI, PI], SPRAY_V).push([0.0; 2], [-SPRAY_LIFT; 2]), 0.0));
+    }
+    if o.num("smoke") >= 1.0 {
+        e = e.union(smoke(&Fly::at(0.0, CY, SMOKE_LIFE[1] + SMOKE_DELAY[1]).x(-SMOKE_X, SMOKE_X).y(-SMOKE_Y, SMOKE_Y).speed([-SMOKE_VX, SMOKE_VX], [-SMOKE_VY[1], -SMOKE_VY[0]]), SMOKE_SIZE[1], false));
+    }
+    // sparks and embers off the landing points
+    let (lo, hi) = (down[0], down[1]);
+    if o.num("strike_sparks") >= 1.0 {
+        let f = Fly::at(lo, -1.0, STRIKE_LIFE[1]).x(0.0, hi - lo).polar([-PI / 2.0 - STRIKE_SPREAD, -PI / 2.0 + STRIKE_SPREAD], STRIKE_V);
+        e = e.union(both(spark(&f, 0.0)));
+    }
+    if o.num("embers") >= 1.0 {
+        let f = Fly::at(lo - HOT_X, -1.0, HOT_LIFE[1]).x(0.0, hi - lo + 2.0 * HOT_X).speed([-HOT_VX, HOT_VX], [-HOT_VY[1], -HOT_VY[0]]);
+        e = e.union(both(spark(&f, 0.0)));
+    }
+    // the ring throws dust and grit out from where its front is
+    if dust_k > 0.0 {
+        let f = Fly::at(FRONT0 - DUST_X, -DUST_Y[1], DUST_LIFE[1]).x(0.0, span - FRONT0 + 2.0 * DUST_X).y(0.0, DUST_Y[1] - DUST_Y[0]).speed(DUST_VX, [-DUST_VY[1], -DUST_VY[0]]);
+        e = e.union(both(smoke(&f, DUST_SIZE[1], true)));
+    }
+    if grit_k > 0.0 {
+        let f = Fly::at(FRONT0, -1.0, GRIT_LIFE[1]).x(0.0, span - FRONT0).speed(GRIT_VX, [-GRIT_VY[1], -GRIT_VY[0]]);
+        e = e.union(both(grit(&f, 0.0, 2.0)));
+    }
+    e.slack().geometry()
+}
 
 struct BoltDef {
     down: bool,
@@ -109,16 +214,16 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
             let side = if i % 4 < 2 { -1.0 } else { 1.0 };
             let a = if down {
                 if side > 0.0 {
-                    r.range(0.35, 0.75)
+                    r.range(DOWN_A[0], DOWN_A[1])
                 } else {
-                    PI - r.range(0.35, 0.75)
+                    PI - r.range(DOWN_A[0], DOWN_A[1])
                 }
             } else if side > 0.0 {
-                -r.range(0.15, 1.2)
+                -r.range(UP_A[0], UP_A[1])
             } else {
-                PI + r.range(0.15, 1.2)
+                PI + r.range(UP_A[0], UP_A[1])
             };
-            let l = if down { -CY / js::sin(a) } else { r.range(40.0, 62.0) * bolt_k };
+            let l = if down { -CY / js::sin(a) } else { r.range(BOLT_L[0], BOLT_L[1]) * bolt_k };
             let x1 = js::cos(a) * l;
             let y1 = if down { 0.0 } else { CY + js::sin(a) * l };
             BoltDef { down, x1, y1, t0: CLAP + r.range(0.0, 0.06) }
@@ -169,7 +274,7 @@ impl Sim for Thunderclap {
         // the breath before
         if t < CLAP && r.chance(60.0 * dt) {
             let a = r.range(0.0, TAU);
-            let d = r.range(16.0, 30.0);
+            let d = r.range(STREAK_D[0], STREAK_D[1]);
             let tt = r.range(0.07, 0.1);
             let v = (d * 3.0) / (js::exp(3.0 * tt) - 1.0);
             let col = if r.chance(0.5) { c[6] } else { c[5] };
@@ -177,41 +282,41 @@ impl Sim for Thunderclap {
         }
         if t >= CLAP && !self.clapped {
             self.clapped = true;
-            self.lights.add(0.0, CY - 10.0, 100.0, c[4], 0.65, 0.45);
-            self.lights.add(0.0, CY, 26.0, WHITE, 0.5, 0.07);
+            self.lights.add(0.0, CY - LIGHT_CLAP[0], LIGHT_CLAP[1], c[4], LIGHT_CLAP[2], 0.45);
+            self.lights.add(0.0, CY, LIGHT_FLASH[0], WHITE, LIGHT_FLASH[1], 0.07);
             for _ in 0..n_spray {
                 let a = r.range(0.0, TAU);
-                let sp = r.range(170.0, 380.0) * if js::sin(a) > 0.4 { 0.5 } else { 1.0 };
-                let life = r.range(0.2, 0.55);
-                self.ps.spawn(P::SPARK, js::cos(a) * 6.0, CY + js::sin(a) * 6.0, js::cos(a) * sp, js::sin(a) * sp - 40.0, life, WHITE, 1.0, 0.0, 0);
+                let sp = r.range(SPRAY_V[0], SPRAY_V[1]) * if js::sin(a) > 0.4 { SPRAY_SLOW } else { 1.0 };
+                let life = r.range(SPRAY_LIFE[0], SPRAY_LIFE[1]);
+                self.ps.spawn(P::SPARK, js::cos(a) * SPRAY_R, CY + js::sin(a) * SPRAY_R, js::cos(a) * sp, js::sin(a) * sp - SPRAY_LIFT, life, WHITE, 1.0, 0.0, 0);
             }
             for _ in 0..n_smoke {
-                let x = r.range(-8.0, 8.0);
-                let y = CY + r.range(-6.0, 6.0);
-                let vx = r.range(-25.0, 25.0);
-                let vy = -r.range(10.0, 30.0);
-                let life = r.range(0.8, 1.3);
+                let x = r.range(-SMOKE_X, SMOKE_X);
+                let y = CY + r.range(-SMOKE_Y, SMOKE_Y);
+                let vx = r.range(-SMOKE_VX, SMOKE_VX);
+                let vy = -r.range(SMOKE_VY[0], SMOKE_VY[1]);
+                let life = r.range(SMOKE_LIFE[0], SMOKE_LIFE[1]);
                 let col = mix(ash, c[4], 0.3);
-                let size = r.range(4.0, 7.0);
-                let delay = r.range(0.05, 0.2);
+                let size = r.range(SMOKE_SIZE[0], SMOKE_SIZE[1]);
+                let delay = r.range(SMOKE_DELAY[0], SMOKE_DELAY[1]);
                 self.ps.spawn(P::SMOKE, x, y, vx, vy, life, col, size, delay, 0);
             }
         }
         for (i, b) in self.bolts.iter().enumerate() {
             if b.down && !self.landed[i] && t >= b.t0 {
                 self.landed[i] = true;
-                self.lights.add(b.x1, -4.0, 46.0, c[4], 0.7, 0.25);
+                self.lights.add(b.x1, -4.0, LIGHT_HIT[0], c[4], LIGHT_HIT[1], 0.25);
                 for _ in 0..n_strike {
-                    let a = -PI / 2.0 + r.range(-1.2, 1.2);
-                    let sp = r.range(70.0, 240.0);
-                    let life = r.range(0.2, 0.5);
+                    let a = -PI / 2.0 + r.range(-STRIKE_SPREAD, STRIKE_SPREAD);
+                    let sp = r.range(STRIKE_V[0], STRIKE_V[1]);
+                    let life = r.range(STRIKE_LIFE[0], STRIKE_LIFE[1]);
                     self.ps.spawn(P::SPARK, b.x1, -1.0, js::cos(a) * sp, js::sin(a) * sp, life, WHITE, 1.0, 0.0, 0);
                 }
                 for _ in 0..n_hot {
-                    let x = b.x1 + r.range(-2.0, 2.0);
-                    let vx = r.range(-80.0, 80.0);
-                    let vy = -r.range(60.0, 180.0);
-                    let life = r.range(0.4, 0.8);
+                    let x = b.x1 + r.range(-HOT_X, HOT_X);
+                    let vx = r.range(-HOT_VX, HOT_VX);
+                    let vy = -r.range(HOT_VY[0], HOT_VY[1]);
+                    let life = r.range(HOT_LIFE[0], HOT_LIFE[1]);
                     self.hot.spawn(P::SPARK, x, -1.0, vx, vy, life, WHITE, 1.0, 0.0, 0);
                 }
             }
@@ -220,18 +325,18 @@ impl Sim for Thunderclap {
         if t > CLAP && t < CLAP + 0.5 {
             for s in [-1.0, 1.0] {
                 if r.chance(70.0 * dt * dust_k) {
-                    let x = s * fr + r.range(-3.0, 3.0);
-                    let y = -r.range(1.0, 4.0);
-                    let vx = s * r.range(10.0, 40.0);
-                    let vy = -r.range(5.0, 20.0);
-                    let life = r.range(0.6, 1.1);
-                    let size = r.range(3.0, 6.0) * (1.0 - 0.4 * (fr / self.reach));
+                    let x = s * fr + r.range(-DUST_X, DUST_X);
+                    let y = -r.range(DUST_Y[0], DUST_Y[1]);
+                    let vx = s * r.range(DUST_VX[0], DUST_VX[1]);
+                    let vy = -r.range(DUST_VY[0], DUST_VY[1]);
+                    let life = r.range(DUST_LIFE[0], DUST_LIFE[1]);
+                    let size = r.range(DUST_SIZE[0], DUST_SIZE[1]) * (1.0 - 0.4 * (fr / self.reach));
                     self.ps.spawn(P::SMOKE, x, y, vx, vy, life, dust, size, 0.0, PF::BIG);
                 }
                 if r.chance(50.0 * dt * grit_k) {
-                    let vx = s * r.range(10.0, 60.0);
-                    let vy = -r.range(60.0, 180.0);
-                    let life = r.range(0.8, 1.3);
+                    let vx = s * r.range(GRIT_VX[0], GRIT_VX[1]);
+                    let vy = -r.range(GRIT_VY[0], GRIT_VY[1]);
+                    let life = r.range(GRIT_LIFE[0], GRIT_LIFE[1]);
                     let col = r.pick(&stone);
                     let size = if r.chance(0.3) { 2.0 } else { 1.0 };
                     self.ps.spawn(P::GRIT, s * fr, -1.0, vx, vy, life, col, size, 0.0, 0);
@@ -254,7 +359,7 @@ impl Sim for Thunderclap {
         }
         let u = (t - CLAP) / 0.5;
         if u > 0.0 && u < 1.0 {
-            band(p, 0.0, 0.5, self.front(t), 0.18, js::max(2.0, 16.0 * (1.0 - u)), 1.25 - u, &[c[1], c[2], c[4], c[6]], |g| js::sin(g) < 0.0, u < 0.15);
+            band(p, 0.0, 0.5, self.front(t), BAND_SY, js::max(2.0, BAND_TH * (1.0 - u)), 1.25 - u, &[c[1], c[2], c[4], c[6]], |g| js::sin(g) < 0.0, u < 0.15);
         }
         p.on(Layer::Base);
         self.ps.draw(p, Some(Pass::Back));
@@ -285,7 +390,7 @@ impl Sim for Thunderclap {
                 continue;
             }
             let r = rng!(seed, 3, i, js::i32(ba) >> 1);
-            let bolt = zigzag(&r, 0.0, CY, b.x1, b.y1, 0.25, if b.down { 0.5 } else { 0.8 }, 1.0, 0.0);
+            let bolt = zigzag(&r, 0.0, CY, b.x1, b.y1, BOLT_JAG, if b.down { 0.5 } else { 0.8 }, 1.0, 0.0);
             let bk = BK[ba as usize];
             stroke(p, &bolt, bk, c, if ba == 0.0 { 1.0 } else { 0.8 }, &StrokeOpts { hero: ba == 0.0, ..StrokeOpts::default() });
             if b.down {
@@ -299,12 +404,12 @@ impl Sim for Thunderclap {
         // the shock
         if u > 0.0 && u < 1.0 {
             let fr = self.front(t);
-            band(p, 0.0, 0.5, fr, 0.18, js::max(2.0, 16.0 * (1.0 - u)), 1.25 - u, &[c[1], c[2], c[4], c[6]], |g| js::sin(g) >= 0.0, u < 0.15);
+            band(p, 0.0, 0.5, fr, BAND_SY, js::max(2.0, BAND_TH * (1.0 - u)), 1.25 - u, &[c[1], c[2], c[4], c[6]], |g| js::sin(g) >= 0.0, u < 0.15);
             for s in [-1.0, 1.0] {
-                p.glow(s * self.front(t), -3.0, 28.0, c[4], 0.45 * (1.0 - u));
+                p.glow(s * self.front(t), FRONT_GLOW[0], FRONT_GLOW[1], c[4], FRONT_GLOW[2] * (1.0 - u));
             }
             let ua = (t - CLAP) / 0.26;
-            let ra = 8.0 + 60.0 * ease::out_cubic(ua);
+            let ra = RING_R[0] + RING_R[1] * ease::out_cubic(ua);
             if ua < 1.0 {
                 p.ring(
                     0.0,
@@ -327,10 +432,10 @@ impl Sim for Thunderclap {
             let r = rng!(seed, 9, f);
             let k = 1.0 - (a - 0.2) / 0.7;
             if r.next() < 0.8 {
-                let x0 = r.range(-14.0, 14.0);
-                let y0 = r.range(-34.0, -4.0);
+                let x0 = r.range(-HUM_X, HUM_X);
+                let y0 = r.range(HUM_Y[0], HUM_Y[1]);
                 let b = r.range(0.0, TAU);
-                let l = r.range(6.0, 13.0);
+                let l = r.range(HUM_L[0], HUM_L[1]);
                 let bolt = zigzag(&r, x0, y0, x0 + js::cos(b) * l, y0 + js::sin(b) * l, 0.4, 0.3, 1.0, 0.0);
                 crackle(p, &bolt, 0.85 * k + 0.1, c, 0.35, 1.0);
             }

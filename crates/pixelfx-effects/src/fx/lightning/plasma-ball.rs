@@ -1,5 +1,8 @@
 //! The re-struck filaments, the glass shell with its specular arc and the core follow Sprite Fusion's open-source
 //! energy orb (https://www.spritefusion.com/pixel-art-vfx/energy), MIT License, Copyright (c) 2026 Hugo Duprez.
+use super::lib_::glow_reach;
+use pixelfx::core::bounds::reach;
+use pixelfx::core::fx::Geometry;
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -8,7 +11,7 @@ pub static EFFECT: Effect = Effect {
         name: "Plasma ball",
         desc: "A glass globe on a dark pedestal: wandering plasma tendrils reach from the core to the glass and fan out in bright feet where they touch it, lighting the stand and floor.",
         tags: &["lightning", "electric", "plasma", "lamp", "prop", "loop"],
-        geometry: fixed!(size: [112.0, 104.0], origin: [56.0, 96.0]),
+        geometry,
         duration: 3.0,
         loop_: true,
         fps: 30.0,
@@ -35,6 +38,33 @@ const N: f64 = 90.0;
 const GX: f64 = 0.0;
 const GY: f64 = -55.0;
 const RG: f64 = 24.0;
+// the pulse (base, flicker), the glow on the floor (y, radius, strength), round the globe (past the glass, strength)
+// and the core (radius, strength), the glass ring's width, the stand's half width and height
+const PULSE: [f64; 2] = [0.85, 0.05];
+const FLOOR_GLOW: [f64; 3] = [-6.0, 52.0, 0.22];
+const GLOBE_GLOW: [f64; 2] = [14.0, 0.32];
+const CORE_GLOW: [f64; 2] = [16.0, 0.65];
+const RING_W: f64 = 5.0;
+const STAND: [f64; 2] = [18.0, 32.0];
+// a tendril's wander (smooth part, ripple, jitter), its foot fingers' length and the glow it carries
+const WANDER: [f64; 2] = [3.2, 1.6];
+const JITTER: f64 = 0.7;
+const FOOT_L: [f64; 2] = [2.5, 5.0];
+const FEET_GLOW: f64 = 9.0;
+
+// the stand, the globe with its glows and what runs inside it; tendrils wander off their chord by at most
+// `wobble` times the wander
+fn geometry(o: &Opts) -> Geometry {
+    let (wob, glow, core, depth) = (o.num("wobble"), o.num("glow"), o.num("core"), o.num("depth"));
+    let pulse = PULSE[0] + depth + PULSE[1];
+    let mut e = Extent::new(STAND[0] + 1.0, STAND[1] + 1.0, STAND[0] + 1.0, 1.0);
+    e = e.union(glow_reach(0.0, FLOOR_GLOW[0], FLOOR_GLOW[1], FLOOR_GLOW[2] * pulse * glow));
+    e = e.union(reach(GX, GY, RG + 1.6 + 1.0).union(reach(GX, GY, RG - 1.0 + RING_W + 1.0)));
+    e = e.union(glow_reach(GX, GY, RG + GLOBE_GLOW[0], GLOBE_GLOW[1] * pulse * glow)).union(glow_reach(GX, GY, CORE_GLOW[0], CORE_GLOW[1] * pulse * glow));
+    e = e.union(reach(GX, GY, core + 0.5 * pulse + 1.3 + 1.0));
+    let tendril = RG + (WANDER[0] + WANDER[1]) * wob + JITTER + FOOT_L[1] + 1.0;
+    e.union(reach(GX, GY, tendril.max(RG + FEET_GLOW))).slack().geometry()
+}
 
 struct Tendril {
     a: f64,
@@ -153,8 +183,8 @@ fn draw_tendril(p: &mut Painter, c: &[u32], seed: f64, f: f64, q: &Tendril, i: u
     let mut j = 0.0;
     while j <= m {
         let u = j / m;
-        let w = 3.2 * wob * q.w1 * js::sin(PI * u) + 1.6 * wob * q.w2 * js::sin(TAU * u + fi);
-        let jit = if j != 0.0 && j < m { r.range(-0.7, 0.7) } else { 0.0 };
+        let w = WANDER[0] * wob * q.w1 * js::sin(PI * u) + WANDER[1] * wob * q.w2 * js::sin(TAU * u + fi);
+        let jit = if j != 0.0 && j < m { r.range(-JITTER, JITTER) } else { 0.0 };
         pts.push([sx + dx * u + nx * (w + jit), sy + dy * u + ny * (w + jit)]);
         j += 1.0;
     }
@@ -163,7 +193,7 @@ fn draw_tendril(p: &mut Painter, c: &[u32], seed: f64, f: f64, q: &Tendril, i: u
     let mut paths = vec![Line { pts, w: 1.0 }];
     for k in 0..3 {
         let a = q.a + (k as f64 - 1.0) * r.range(0.25, 0.45);
-        let l = r.range(2.5, 5.0);
+        let l = r.range(FOOT_L[0], FOOT_L[1]);
         let mx = bx + js::cos(a) * l * 0.5 + r.range(-0.6, 0.6);
         let my = by + js::sin(a) * l * 0.5 + r.range(-0.6, 0.6);
         paths.push(Line { pts: vec![[bx, by], [mx, my], [bx + js::cos(a) * l, by + js::sin(a) * l]], w: 0.5 });
@@ -198,7 +228,7 @@ fn draw_tendril(p: &mut Painter, c: &[u32], seed: f64, f: f64, q: &Tendril, i: u
     if bright {
         p.circle(q.ex, q.ey, 1.6, c[6], 1.0);
         p.px(q.ex, q.ey, WHITE);
-        p.glow(q.ex, q.ey, 9.0, c[5], 0.55);
+        p.glow(q.ex, q.ey, FEET_GLOW, c[5], 0.55);
         if q.rim {
             let mut s = -1.0;
             while s <= 1.0 {
@@ -220,10 +250,10 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
     let n = o.num("tendrils");
     let (core, wob, hot_p, glow, beats, depth) = (o.num("core"), o.num("wobble"), o.num("hot"), o.num("glow"), o.num("beats"), o.num("depth"));
     let r = rng!(seed, 3, f);
-    let pulse = 0.85 + depth * js::sin(ph * TAU * beats) + 0.1 * (r.next() - 0.5);
+    let pulse = PULSE[0] + depth * js::sin(ph * TAU * beats) + 0.1 * (r.next() - 0.5);
     let ts: Vec<Tendril> = (0..n as usize).map(|i| tendril(i as f64, n, ph, seed)).collect();
     // light the floor and the stand, then the stand
-    p.glow(0.0, -6.0, 52.0, c[3], 0.22 * pulse * glow);
+    p.glow(0.0, FLOOR_GLOW[0], FLOOR_GLOW[1], c[3], FLOOR_GLOW[2] * pulse * glow);
     pedestal(p, &c, &base, pulse);
     // the glass: a faint tint over what's behind (JS shade whose callback blends and returns nothing)
     p.each(GX - RG, GY - RG, GX + RG, GY + RG, |p, x, y, _, _| {
@@ -232,8 +262,8 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
             p.blend(x, y, if d > RG - 4.0 { c[1] } else { c[0] }, 0.22 + 0.4 * js::pow(d / RG, 4.0));
         }
     });
-    p.glow(GX, GY, RG + 14.0, c[3], 0.32 * pulse * glow);
-    p.glow_ring(GX, GY, RG - 1.0, 5.0, c[3], 0.22 * pulse);
+    p.glow(GX, GY, RG + GLOBE_GLOW[0], c[3], GLOBE_GLOW[1] * pulse * glow);
+    p.glow_ring(GX, GY, RG - 1.0, RING_W, c[3], 0.22 * pulse);
     for (i, q) in ts.iter().enumerate() {
         if !q.front {
             draw_tendril(p, &c, seed, f, q, i, false, wob, hot_p);
@@ -245,7 +275,7 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
     p.circle(GX, GY, cr, c[5], 1.0);
     p.circle(GX - 0.6, GY - 0.6, cr * 0.55, c[6], 1.0);
     p.circle(GX - 0.8, GY - 0.8, cr * 0.25, WHITE, 1.0);
-    p.glow(GX, GY, 16.0, c[5], 0.65 * pulse * glow);
+    p.glow(GX, GY, CORE_GLOW[0], c[5], CORE_GLOW[1] * pulse * glow);
     for (i, q) in ts.iter().enumerate() {
         if q.front {
             draw_tendril(p, &c, seed, f, q, i, true, wob, hot_p);

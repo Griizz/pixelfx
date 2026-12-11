@@ -5,6 +5,7 @@
 
 #![allow(dead_code)]
 
+use pixelfx::core::bounds::{self, Fly};
 use pixelfx::core::js;
 use pixelfx::core::*;
 use std::cell::RefCell;
@@ -418,6 +419,201 @@ pub fn puff(p: &mut Painter, x: f64, y: f64, size: f64, u: f64, c: u32) {
 /// A seeded generator for frame f of a loop. JS default salt 0.
 pub fn frame_rng(seed: f64, f: f64, salt: f64) -> Rng {
     rng!(seed, salt, f)
+}
+
+// ---- reach: how far the drawing above goes, for each effect's `geometry`
+
+/// The light a glow of radius `r` and strength `k` adds: `Painter::glow` stops where `k * f * f` falls to 0.004,
+/// `1 - sqrt(0.004 / k)` of the way out.
+pub fn glow_reach(x: f64, y: f64, r: f64, k: f64) -> Extent {
+    if k <= 0.004 {
+        return Extent::point(x, y);
+    }
+    bounds::reach(x, y, r * (1.0 - (0.004 / k).sqrt()))
+}
+
+/// How far a `zigzag` of chord length `l` can lie from its chord at each `u = i / (len - 1)`. Each level adds a
+/// displacement of at most `l * jag` (shrinking by 0.52 per level, until the bolt has `2 + l / 3` points) to the
+/// midpoint of two points it already has, which moves the bolt at `u` by that times a tent (1 at the new point, 0 at
+/// the old ones). The tents of one level never overlap, so the sum of the levels' tents is the bound.
+fn zigzag_devs(l: f64, jag: f64) -> Vec<f64> {
+    let (mut off, mut n, mut offs) = (l * jag, 2.0, Vec::new());
+    while n < 2.0 + l / 3.0 {
+        offs.push(off);
+        off *= 0.52;
+        n = 2.0 * n - 1.0;
+    }
+    let m = 1usize << offs.len();
+    (0..=m)
+        .map(|i| {
+            let u = i as f64 / m as f64;
+            offs.iter().enumerate().map(|(k, o)| o * (1.0 - ((u * (2u64 << k) as f64) % 2.0 - 1.0).abs())).sum()
+        })
+        .collect()
+}
+
+/// The most of `devs` on `u0..=u1`.
+fn slice_dev(devs: &[f64], u0: f64, u1: f64) -> f64 {
+    let m = (devs.len() - 1) as f64;
+    let (a, b) = ((u0 * m).floor() as usize, ((u1 * m).ceil() as usize).min(devs.len() - 1));
+    devs[a..=b].iter().copied().fold(0.0, f64::max)
+}
+
+/// How far a bolt of `zigzag` and chord length `l` strays from its chord.
+pub fn zigzag_dev(l: f64, jag: f64) -> f64 {
+    slice_dev(&zigzag_devs(l, jag), 0.0, 1.0)
+}
+
+/// Slices a chord is cut in to follow how its straying varies along it.
+const SLICES: usize = 16;
+
+/// The farthest any point of a `zigzag` and its forks lies from its start: a point of the chord strays by `dev`, a
+/// fork leaves it at `u` (and is at most 0.55 of what is left of the chord) and strays on its own.
+fn zigzag_far(l: f64, jag: f64, forks: bool, depth: f64) -> f64 {
+    let devs = zigzag_devs(l, jag);
+    let mut far: f64 = 0.0;
+    for j in 0..SLICES {
+        let (u0, u1) = (j as f64 / SLICES as f64, (j + 1) as f64 / SLICES as f64);
+        let mut m = u1 * l + slice_dev(&devs, u0, u1);
+        if forks && depth < 2.0 {
+            m += zigzag_far(0.55 * (1.0 - u0) * l, jag * 1.1, forks, depth + 1.0);
+        }
+        far = far.max(m);
+    }
+    far
+}
+
+/// The least and greatest of `cos` and `sin` over the angles `a` (`[from, to]`): at the ends or a quarter turn.
+fn trig_range(a: [f64; 2]) -> ([f64; 2], [f64; 2]) {
+    let mut at = vec![a[0], a[1]];
+    let mut k = (a[0] / (PI / 2.0)).ceil();
+    while k * (PI / 2.0) < a[1] {
+        at.push(k * (PI / 2.0));
+        k += 1.0;
+    }
+    let span = |f: fn(f64) -> f64| at.iter().fold([f64::MAX, f64::MIN], |m, &x| [m[0].min(f(x)), m[1].max(f(x))]);
+    (span(js::cos), span(js::sin))
+}
+
+/// What `[a0, a1] * [b0, b1]` ranges over.
+fn times(a: [f64; 2], b: [f64; 2]) -> [f64; 2] {
+    let p = [a[0] * b[0], a[0] * b[1], a[1] * b[0], a[1] * b[1]];
+    [p.iter().copied().fold(f64::MAX, f64::min), p.iter().copied().fold(f64::MIN, f64::max)]
+}
+
+/// The box the paths of a `zigzag` fall in from its start, when its chord is `l` long at any angle in `a`: each slice
+/// of the chord grown by how far it strays there and, when it forks (`forks` is whether it can at all), by the forks
+/// that leave from it.
+pub fn zigzag_fan(a: [f64; 2], l: f64, jag: f64, forks: bool, depth: f64) -> Extent {
+    let devs = zigzag_devs(l, jag);
+    let (c, s) = trig_range(a);
+    let mut e = Extent::ZERO;
+    for j in 0..SLICES {
+        let (u0, u1) = (j as f64 / SLICES as f64, (j + 1) as f64 / SLICES as f64);
+        let mut m = slice_dev(&devs, u0, u1);
+        if forks && depth < 2.0 {
+            m += zigzag_far(0.55 * (1.0 - u0) * l, jag * 1.1, forks, depth + 1.0);
+        }
+        let d = [u0 * l, u1 * l];
+        let (x, y) = (times(c, d), times(s, d));
+        e = e.union(Extent::new(-x[0], -y[0], x[1], y[1]).grow(m));
+    }
+    e
+}
+
+/// The box of `zigzag(x0, y0, x1, y1, jag, forks, _, depth)`: each slice of the chord strays by `dev` either way, and
+/// its forks (which leave forward, within a quarter turn of the chord) reach `far` from where they leave it in the
+/// half plane ahead.
+pub fn zigzag_reach(x0: f64, y0: f64, x1: f64, y1: f64, jag: f64, forks: bool, depth: f64) -> Extent {
+    let l = js::hypot(x1 - x0, y1 - y0);
+    let a = js::atan2(y1 - y0, x1 - x0);
+    let (cx, sy) = trig_range([a - PI / 2.0, a + PI / 2.0]);
+    let devs = zigzag_devs(l, jag);
+    let at = |u: f64| [x0 + (x1 - x0) * u, y0 + (y1 - y0) * u];
+    let mut e = Extent::point(x0, y0).union(Extent::point(x1, y1));
+    for j in 0..SLICES {
+        let (u0, u1) = (j as f64 / SLICES as f64, (j + 1) as f64 / SLICES as f64);
+        let dev = slice_dev(&devs, u0, u1);
+        let (p, q) = (at(u0), at(u1));
+        e = e.union(Extent::new(-p[0].min(q[0]), -p[1].min(q[1]), p[0].max(q[0]), p[1].max(q[1])).grow(dev));
+        if forks && depth < 2.0 {
+            let far = zigzag_far(0.55 * (1.0 - u0) * l, jag * 1.1, forks, depth + 1.0);
+            for c in [p, q] {
+                e = e.union(Extent::new(-(c[0] + far * cx[0]), -(c[1] + far * sy[0]), c[0] + far * cx[1], c[1] + far * sy[1]).grow(dev));
+            }
+        }
+    }
+    e
+}
+
+/// The box of `bowed(x0, y0, x1, y1, bow, jag, forks)`: its middle sits `bow` off the chord and 2 px either side.
+#[allow(clippy::too_many_arguments)]
+pub fn bowed_reach(x0: f64, y0: f64, x1: f64, y1: f64, bow: f64, jag: f64, forks: bool) -> Extent {
+    let l = js::hypot(x1 - x0, y1 - y0).max(1.0);
+    let mx = (x0 + x1) / 2.0 - (y1 - y0) / l * bow;
+    let my = (y0 + y1) / 2.0 + (x1 - x0) / l * bow;
+    let mut e = Extent::point(x0, y0).union(Extent::point(x1, y1));
+    for dx in [-2.0, 2.0] {
+        e = e.union(zigzag_reach(x0, y0, mx + dx, my, jag, forks, 0.0)).union(zigzag_reach(mx + dx, my, x1, y1, jag, forks, 0.0));
+    }
+    e
+}
+
+/// How far `stroke` (scale `s`, glow strength `light`, thicker `core` radius or 0) paints from the bolt's points.
+pub fn stroke_margin(s: f64, light: f64, core: f64) -> f64 {
+    let glow = if light > 0.004 { 14.0 * s * (1.0 - (0.004 / light).sqrt()) } else { 0.0 };
+    (2.1 * s).max(core).max(glow) + 1.0
+}
+
+/// How far `crackle` with glow strength `glow_k` paints from the bolt's points: the halo marks, or its glow.
+pub fn crackle_margin(glow_k: f64) -> f64 {
+    let glow = if glow_k > 0.004 { 9.0 * (1.0 - (0.004 / glow_k).sqrt()) } else { 0.0 };
+    2.5f64.max(glow + 1.0)
+}
+
+/// How far `spark` (and a simulated spark) draws from its head: the line trails up to 9 behind it.
+pub const SPARK_TRAIL: f64 = 10.0;
+
+/// How far a puff of `size` reaches (its discs end at `1.5 size`, one sits 5% of a radius off).
+pub fn puff_margin(size: f64) -> f64 {
+    size * 1.5 * 1.05 + 0.5
+}
+
+/// The box `scorch(cx, 0, rx, ..)` paints: the ellipse (flat on the floor, `ry` at least 2.5) and its glows.
+pub fn scorch_reach(cx: f64, rx: f64) -> Extent {
+    let ry = js::max(2.5, rx * 0.12);
+    Extent::new(rx + 1.0 - cx, 1.0, rx + 1.0 + cx, ry + 1.0).grow(6.0 * (1.0 - (0.004f64 / 0.225).sqrt()))
+}
+
+/// The box bodies fly in under `ax`, `ay` (px/s², each a range) and drag `kx`, `ky` (1/s), by the sim's Euler steps
+/// (`bounds` keeps this to itself).
+pub fn drift(f: &Fly, ax: [f64; 2], ay: [f64; 2], kx: f64, ky: f64) -> Extent {
+    let axis = |x0: [f64; 2], v: [f64; 2], a: [f64; 2], k: f64| {
+        let mut m = [f64::MAX, f64::MIN];
+        for v0 in v {
+            for a0 in a {
+                let s = sim_span(v0, a0, k, f.life);
+                m = [m[0].min(s[0]), m[1].max(s[1])];
+            }
+        }
+        [x0[0] + m[0], x0[1] + m[1]]
+    };
+    let [x0, x1] = axis(f.x, f.vx, ax, kx);
+    let [y0, y1] = axis(f.y, f.vy, ay, ky);
+    Extent::new(-x0, -y0, x1, y1)
+}
+
+/// Embers (`P::EMBER`): drag 1.6, a rise of 10..50 and a sway of 45; a pixel and a glow of `3 + size`.
+pub fn ember(f: &Fly, size: f64) -> Extent {
+    drift(f, [-45.0, 45.0], [-50.0, -10.0], 1.6, 1.6).grow(3.0 + size + 0.5)
+}
+
+/// Where a `flight` launched anywhere in `f`'s start and speed ranges is within `f.life` seconds: free flight under
+/// the options' gravity and drag, which a floor can only shorten (it stops it at the floor, a bounce loses speed).
+pub fn flight_reach(f: &Fly, o: &FlightOpts) -> Extent {
+    let e = drift(f, [0.0; 2], [GRAVITY * o.g; 2], o.drag, o.drag);
+    let floor = js::max(f.y[1], o.floor);
+    Extent::new(e.l, e.t, e.r, e.b.min(floor))
 }
 
 #[cfg(test)]

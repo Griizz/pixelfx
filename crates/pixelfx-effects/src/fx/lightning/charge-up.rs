@@ -1,7 +1,9 @@
 //! The charge (streaks spiralling in, a core that swells with an accelerating pulse, little arcs spitting off
 //! it) and the release (flash, rings, a spray of motes and stars) follow Sprite Fusion's open-source energy charge
 //! (https://www.spritefusion.com/pixel-art-vfx/energy), MIT License, Copyright (c) 2026 Hugo Duprez.
-use super::lib_::{crackle, stroke, zigzag, StrokeOpts};
+use super::lib_::{crackle, crackle_margin, glow_reach, stroke, stroke_margin, zigzag, zigzag_dev, zigzag_fan, StrokeOpts};
+use pixelfx::core::bounds::{mote, reach, smoke, spark, twinkle, Fly};
+use pixelfx::core::fx::Geometry;
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -10,7 +12,7 @@ pub static EFFECT: Effect = Effect {
         name: "Charge up",
         desc: "Sparks streak and arcs whip in to a crackling core at the caster's hand that swells and pulses faster, then it flashes and bursts: bolts every way, a ring, a spray of sparks.",
         tags: &["lightning", "electric", "charge", "spell", "power-up", "actor", "one-shot"],
-        geometry: fixed!(size: [272.0, 184.0], origin: [124.0, 148.0]),
+        geometry,
         duration: 2.7,
         loop_: false,
         fps: 30.0,
@@ -64,6 +66,105 @@ pub fn act() -> Act {
 const CX: f64 = 15.0;
 const CY: f64 = -21.0;
 const BK: [f64; 6] = [1.0, 0.7, 0.95, 0.5, 0.8, 0.35];
+// the intake: where streaks start (they shrink with the charge), how far its trail reaches; where arcs start,
+// how they stray and fork; the stars that flicker round the core (spread, life, size, rise)
+const IN_D: [f64; 2] = [30.0, 72.0];
+const IN_SHRINK: f64 = 0.35;
+const IN_TRAIL: f64 = 16.0;
+const ARC_D: [f64; 2] = [20.0, 40.0];
+const ARC_JAG: f64 = 0.35;
+const ARC_FORKS: f64 = 0.4;
+const SPIT_X: f64 = 14.0;
+const SPIT_Y: [f64; 2] = [-14.0, 10.0];
+const SPIT_LIFE: [f64; 2] = [0.2, 0.35];
+const SPIT_SIZE: [f64; 2] = [1.0, 2.0];
+const SPIT_RISE: f64 = 4.0;
+// the core: its radius terms (base, pulse), its ring on a beat, its glows (radius base and swell, strength), its
+// arcs (length, how they stray and fork)
+const CORE_R: [f64; 3] = [1.2, 0.5, 1.2];
+const BEAT_R: [f64; 2] = [4.0, 20.0];
+const CORE_GLOW: [f64; 2] = [12.0, 30.0];
+const CORE_GLOW2: [f64; 2] = [6.0, 6.0];
+const SKIN_L: [f64; 2] = [3.0, 6.0];
+const SKIN_JAG: f64 = 0.4;
+const SKIN_FORKS: f64 = 0.3;
+const BACK_GLOW: f64 = 40.0;
+// the release: lights (radius, strength), flare, flash disc, the sparks (speed, slowed downward, life, size), the
+// stars, the smoke (spread, rise, life, delay, size)
+const LIGHT: [f64; 2] = [110.0, 0.8];
+const LIGHT2: [f64; 2] = [28.0, 0.6];
+const FLARE: f64 = 46.0;
+const FLASH_R: f64 = 12.0;
+const SPARK_V: [f64; 2] = [140.0, 330.0];
+const SPARK_SLOW: f64 = 0.55;
+const SPARK_LIFE: [f64; 2] = [0.25, 0.55];
+const SPARK_SIZE: [f64; 2] = [0.8, 1.4];
+const STAR_V: [f64; 2] = [60.0, 160.0];
+const STAR_LIFE: [f64; 2] = [0.4, 0.8];
+const STAR_SIZE: [f64; 2] = [1.2, 2.4];
+const SMOKE_X: f64 = 5.0;
+const SMOKE_Y: f64 = 4.0;
+const SMOKE_VX: f64 = 12.0;
+const SMOKE_VY: [f64; 2] = [8.0, 18.0];
+const SMOKE_LIFE: [f64; 2] = [0.6, 0.85];
+const SMOKE_DELAY: [f64; 2] = [0.05, 0.15];
+const SMOKE_SIZE: [f64; 2] = [3.0, 5.0];
+// the bolts: length (times the option), turn off even spacing, how they stray and fork, the glow where one lands
+const BOLT_L: [f64; 2] = [44.0, 72.0];
+const BOLT_TURN: f64 = 0.25;
+const BOLT_JAG: f64 = 0.25;
+const BOLT_FORKS: f64 = 0.75;
+const BOLT_GLOW: [f64; 2] = [18.0, 0.5];
+// the ring bursts to `RING_R + ring` (thick `RING_TH`), its glow; the last crackles (length)
+const RING_R: f64 = 8.0;
+const RING_TH: f64 = 3.0;
+const RING_GLOW: f64 = 46.0;
+const LAST_L: [f64; 2] = [5.0, 10.0];
+
+fn radius(e: Extent) -> f64 {
+    e.l.max(e.t).max(e.r).max(e.b)
+}
+
+// the character's mask (it flashes and its edge catches light), the core, intake, release and everything they spit
+fn geometry(o: &Opts) -> Geometry {
+    let a = o.actor().unwrap();
+    let (core, ring, reach_k) = (o.num("core"), o.num("ring"), o.num("bolt_reach"));
+    let sky = |e: Extent, bottom: f64| e.intersect(Extent::new(1e9, 1e9, 1e9, bottom));
+    let mut e = Extent::new(1.0 - a.x, 1.0 - a.y, a.x + a.w + 1.0, a.y + a.h + 1.0);
+    // the core (it jitters a pixel) with its beats, glows, skin arc and the last crackles
+    let r = CORE_R[0] + core + CORE_R[1] + CORE_R[2];
+    let skin = radius(zigzag_fan([-PI, PI], SKIN_L[1] * 1.5, SKIN_JAG, true, 0.0));
+    let last = radius(zigzag_fan([-PI, PI], LAST_L[1], 0.45, true, 0.0));
+    e = e.union(reach(CX, CY, (r + 1.3 + 1.0).max(BEAT_R[0] + BEAT_R[1] * 1.5 + 1.5).max(r + skin + crackle_margin(0.3)).max(last + crackle_margin(0.3)) + 1.0));
+    e = e.union(glow_reach(CX, CY, CORE_GLOW[0] + CORE_GLOW[1], 0.8).grow(1.0)).union(glow_reach(CX * 0.5, -3.0, BACK_GLOW, 0.3));
+    if o.num("arc_rate") > 0.0 {
+        let arc = zigzag_fan([-PI, PI], ARC_D[1], ARC_JAG, true, 0.0).translate(CX, CY).grow(crackle_margin(0.4) + 1.0);
+        e = e.union(sky(arc, 3.0 + 2.0 * zigzag_dev(ARC_D[1], ARC_JAG) + 4.0));
+    }
+    e = e.union(twinkle(&Fly::at(CX, CY, SPIT_LIFE[1]).x(-SPIT_X, SPIT_X).y(SPIT_Y[0], SPIT_Y[1]).speed([0.0; 2], [-SPIT_RISE; 2]), SPIT_SIZE[1]));
+    if o.num("intake") > 0.0 {
+        e = e.union(sky(reach(CX, CY, IN_D[1] + IN_TRAIL + 3.5), 6.0));
+    }
+    // the release
+    e = e.union(glow_reach(CX, CY, LIGHT[0], LIGHT[1])).union(glow_reach(CX, CY, LIGHT2[0], LIGHT2[1]));
+    e = e.union(reach(CX, CY, FLARE + 1.0).union(reach(CX, CY, FLASH_R + 2.0)));
+    let len = BOLT_L[1] * reach_k;
+    let bolts = zigzag_fan([-PI, PI], len, BOLT_JAG, true, 0.0).translate(CX, CY).grow(stroke_margin(0.95, 0.5, 0.0));
+    e = e.union(sky(bolts, 2.0 * zigzag_dev(len, BOLT_JAG) + 4.0));
+    e = e.union(glow_reach(CX - len, -3.0, BOLT_GLOW[0], BOLT_GLOW[1])).union(glow_reach(CX + len, -3.0, BOLT_GLOW[0], BOLT_GLOW[1]));
+    e = e.union(sky(reach(CX, CY, RING_R + ring + RING_TH + 1.0), 2.0)).union(glow_reach(CX, CY - 6.0, js::min(0.9 * (RING_R + ring), RING_GLOW), 0.42));
+    if o.num("burst_sparks") >= 1.0 {
+        let f = Fly::at(CX, CY, SPARK_LIFE[1]).polar([-PI, PI], SPARK_V);
+        e = e.union(spark(&f, 0.0)).union(mote(&f, SPARK_SIZE[1]));
+    }
+    if o.num("burst_stars") >= 1.0 {
+        e = e.union(twinkle(&Fly::at(CX, CY, STAR_LIFE[1]).polar([-PI, PI], STAR_V), STAR_SIZE[1]));
+    }
+    if o.num("smoke") >= 1.0 {
+        e = e.union(smoke(&Fly::at(CX, CY, SMOKE_LIFE[1] + SMOKE_DELAY[1]).x(-SMOKE_X, SMOKE_X).y(-SMOKE_Y, SMOKE_Y).speed([-SMOKE_VX, SMOKE_VX], [-SMOKE_VY[1], -SMOKE_VY[0]]), SMOKE_SIZE[1], false));
+    }
+    e.slack().geometry()
+}
 
 // the silhouette's edge pixels (JS caches it per mask)
 fn edge_of(a: &Actor) -> Vec<[f64; 2]> {
@@ -124,8 +225,8 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
     let reach_k = o.num("bolt_reach");
     let bolts = (0..nb)
         .map(|i| {
-            let a = (i as f64 / nb as f64) * TAU + r.range(-0.25, 0.25);
-            let l = r.range(44.0, 72.0) * reach_k;
+            let a = (i as f64 / nb as f64) * TAU + r.range(-BOLT_TURN, BOLT_TURN);
+            let l = r.range(BOLT_L[0], BOLT_L[1]) * reach_k;
             let x1 = CX + js::cos(a) * l;
             let y1 = js::min(0.0, CY + js::sin(a) * l);
             BoltDef { x1, y1, t0: rel + r.range(0.0, 0.05) }
@@ -176,7 +277,7 @@ impl Sim for ChargeUp {
                     break;
                 }
                 let a = r.range(0.0, TAU);
-                let d = r.range(30.0, 72.0) * (1.0 - 0.35 * k);
+                let d = r.range(IN_D[0], IN_D[1]) * (1.0 - IN_SHRINK * k);
                 let life = r.range(0.16, 0.26);
                 let sp = (d / life) * 0.95;
                 let col = r.pick(&[c[7], c[6], c[5]]);
@@ -197,7 +298,7 @@ impl Sim for ChargeUp {
             // arcs whip in from the air
             if k > 0.2 && r.chance((2.0 + 16.0 * e) * dt * arc_rate) {
                 let a = r.range(0.0, TAU);
-                let d = r.range(20.0, 40.0);
+                let d = r.range(ARC_D[0], ARC_D[1]);
                 let x = CX + js::cos(a) * d;
                 let y = js::min(-3.0, CY + js::sin(a) * d);
                 self.arcs.push(ArcIn { x, y, t, seed: r.int(0.0, 1e6) });
@@ -209,42 +310,42 @@ impl Sim for ChargeUp {
                 self.beats.push(t);
             }
             if r.chance(4.0 * e * dt) {
-                let x = CX + r.range(-14.0, 14.0);
-                let y = CY + r.range(-14.0, 10.0);
-                let life = r.range(0.2, 0.35);
-                let size = r.range(1.0, 2.0);
-                self.ps.spawn(P::STAR, x, y, 0.0, -4.0, life, c[6], size, 0.0, 0);
+                let x = CX + r.range(-SPIT_X, SPIT_X);
+                let y = CY + r.range(SPIT_Y[0], SPIT_Y[1]);
+                let life = r.range(SPIT_LIFE[0], SPIT_LIFE[1]);
+                let size = r.range(SPIT_SIZE[0], SPIT_SIZE[1]);
+                self.ps.spawn(P::STAR, x, y, 0.0, -SPIT_RISE, life, c[6], size, 0.0, 0);
             }
         } else if !self.released {
             self.released = true;
-            self.lights.add(CX, CY, 110.0, c[4], 0.8, 0.5);
-            self.lights.add(CX, CY, 28.0, WHITE, 0.6, 0.08);
+            self.lights.add(CX, CY, LIGHT[0], c[4], LIGHT[1], 0.5);
+            self.lights.add(CX, CY, LIGHT2[0], WHITE, LIGHT2[1], 0.08);
             for _ in 0..n_sparks {
                 let a = r.range(0.0, TAU);
-                let sp = r.range(140.0, 330.0) * if js::sin(a) > 0.4 { 0.55 } else { 1.0 };
+                let sp = r.range(SPARK_V[0], SPARK_V[1]) * if js::sin(a) > 0.4 { SPARK_SLOW } else { 1.0 };
                 let kind = if js::sin(a) < -0.2 && r.chance(0.35) { P::MOTE } else { P::SPARK };
-                let life = r.range(0.25, 0.55);
+                let life = r.range(SPARK_LIFE[0], SPARK_LIFE[1]);
                 let col = r.pick(&[c[7], c[6], c[5]]);
-                let size = r.range(0.8, 1.4);
+                let size = r.range(SPARK_SIZE[0], SPARK_SIZE[1]);
                 self.ps.spawn(kind, CX, CY, js::cos(a) * sp, js::sin(a) * sp, life, col, size, 0.0, 0);
             }
             for _ in 0..n_stars {
                 let a = r.range(0.0, TAU);
-                let sp = r.range(60.0, 160.0);
-                let life = r.range(0.4, 0.8);
+                let sp = r.range(STAR_V[0], STAR_V[1]);
+                let life = r.range(STAR_LIFE[0], STAR_LIFE[1]);
                 let col = if r.chance(0.5) { c[6] } else { c[5] };
-                let size = r.range(1.2, 2.4);
+                let size = r.range(STAR_SIZE[0], STAR_SIZE[1]);
                 self.ps.spawn(P::STAR, CX, CY, js::cos(a) * sp, js::sin(a) * sp, life, col, size, 0.0, 0);
             }
             for _ in 0..n_smoke {
-                let x = CX + r.range(-5.0, 5.0);
-                let y = CY + r.range(-4.0, 4.0);
-                let vx = r.range(-12.0, 12.0);
-                let vy = -r.range(8.0, 18.0);
-                let life = r.range(0.6, 0.85);
+                let x = CX + r.range(-SMOKE_X, SMOKE_X);
+                let y = CY + r.range(-SMOKE_Y, SMOKE_Y);
+                let vx = r.range(-SMOKE_VX, SMOKE_VX);
+                let vy = -r.range(SMOKE_VY[0], SMOKE_VY[1]);
+                let life = r.range(SMOKE_LIFE[0], SMOKE_LIFE[1]);
                 let col = mix(ash, c[4], 0.3);
-                let size = r.range(3.0, 5.0);
-                let delay = r.range(0.05, 0.15);
+                let size = r.range(SMOKE_SIZE[0], SMOKE_SIZE[1]);
+                let delay = r.range(SMOKE_DELAY[0], SMOKE_DELAY[1]);
                 self.ps.spawn(P::SMOKE, x, y, vx, vy, life, col, size, delay, 0);
             }
         }
@@ -265,7 +366,7 @@ impl Sim for ChargeUp {
     fn draw_back(&mut self, p: &mut Painter, _t: f64, _o: &Opts) {
         let k = self.level();
         if self.t < self.rel {
-            p.glow(CX * 0.5, -3.0, 40.0, self.c[3], 0.3 * k * k);
+            p.glow(CX * 0.5, -3.0, BACK_GLOW, self.c[3], 0.3 * k * k);
         }
         p.on(Layer::Base);
         self.ps.draw(p, Some(Pass::Back));
@@ -291,15 +392,15 @@ impl Sim for ChargeUp {
             // rings fall inward to the core on every beat
             for &b in &self.beats {
                 let q = (t - b) / 0.22;
-                p.ring(x, y, 4.0 + 20.0 * (1.0 - ease::in_quad(q)) * (0.5 + k), 1.0, if q > 0.6 { c[6] } else { c[4] }, 0.4 + 0.6 * q);
+                p.ring(x, y, BEAT_R[0] + BEAT_R[1] * (1.0 - ease::in_quad(q)) * (0.5 + k), 1.0, if q > 0.6 { c[6] } else { c[4] }, 0.4 + 0.6 * q);
             }
             // arcs whipping in to the core
             for a in &self.arcs {
-                let b = zigzag(&rng!(a.seed, f), a.x, a.y, x, y, 0.35, 0.4, 1.0, 0.0);
+                let b = zigzag(&rng!(a.seed, f), a.x, a.y, x, y, ARC_JAG, ARC_FORKS, 1.0, 0.0);
                 crackle(p, &b, 0.85, c, 0.4, 1.0);
             }
             // the core
-            let r = 1.2 + self.core * e + pr * (0.5 + 1.2 * k);
+            let r = CORE_R[0] + self.core * e + pr * (CORE_R[1] + CORE_R[2] * k);
             p.circle(x, y, r + 1.3, c[2], 1.0);
             p.circle(x, y, r, c[4], 1.0);
             p.circle(x - r * 0.12, y - r * 0.12, r * 0.7, c[5], 1.0);
@@ -318,12 +419,12 @@ impl Sim for ChargeUp {
             if k > 0.35 {
                 let q = rng!(seed, 5, f);
                 let a = q.range(0.0, TAU);
-                let l = q.range(3.0, 6.0) * (0.5 + k);
-                let b = zigzag(&q, x + js::cos(a) * r, y + js::sin(a) * r, x + js::cos(a) * (r + l), y + js::sin(a) * (r + l), 0.4, 0.3, 1.0, 0.0);
+                let l = q.range(SKIN_L[0], SKIN_L[1]) * (0.5 + k);
+                let b = zigzag(&q, x + js::cos(a) * r, y + js::sin(a) * r, x + js::cos(a) * (r + l), y + js::sin(a) * (r + l), SKIN_JAG, SKIN_FORKS, 1.0, 0.0);
                 crackle(p, &b, 0.7, c, 0.3, 1.0);
             }
-            p.glow(x, y, 12.0 + 30.0 * k, c[4], 0.35 + 0.45 * k);
-            p.glow(x, y, 6.0 + 6.0 * k, c[6], 0.25 + 0.3 * k);
+            p.glow(x, y, CORE_GLOW[0] + CORE_GLOW[1] * k, c[4], 0.35 + 0.45 * k);
+            p.glow(x, y, CORE_GLOW2[0] + CORE_GLOW2[1] * k, c[6], 0.25 + 0.3 * k);
         } else {
             let a = t - self.rel;
             // the release
@@ -332,9 +433,9 @@ impl Sim for ChargeUp {
             }
             if a < 0.22 {
                 let q = a / 0.22;
-                flare(p, CX, CY, 46.0 * js::pow(1.0 - q, 1.4), 1.0 - q, c);
+                flare(p, CX, CY, FLARE * js::pow(1.0 - q, 1.4), 1.0 - q, c);
                 if q < 0.3 {
-                    p.circle(CX, CY, 12.0 * (1.0 - q * 2.5) + 1.5, WHITE, 1.0);
+                    p.circle(CX, CY, FLASH_R * (1.0 - q * 2.5) + 1.5, WHITE, 1.0);
                 }
             }
             // bolts every way
@@ -343,27 +444,27 @@ impl Sim for ChargeUp {
                 if t < b.t0 || ba >= BK.len() as f64 {
                     continue;
                 }
-                let bolt = zigzag(&rng!(seed, 3, i, js::i32(ba) >> 1), CX, CY, b.x1, b.y1, 0.25, 0.75, 1.0, 0.0);
+                let bolt = zigzag(&rng!(seed, 3, i, js::i32(ba) >> 1), CX, CY, b.x1, b.y1, BOLT_JAG, BOLT_FORKS, 1.0, 0.0);
                 let bk = BK[ba as usize];
                 stroke(p, &bolt, bk, c, if ba == 0.0 { 0.95 } else { 0.75 }, &StrokeOpts { hero: ba == 0.0, ..StrokeOpts::default() });
                 if b.y1 > -1.0 {
-                    p.glow(b.x1, -3.0, 18.0, c[5], 0.5 * bk);
+                    p.glow(b.x1, -3.0, BOLT_GLOW[0], c[5], BOLT_GLOW[1] * bk);
                 }
             }
             // a ring bursting out with a fainter echo inside it
             let q = a / 0.45;
             if q < 1.0 {
-                let r = 8.0 + self.ring * ease::out_cubic(q);
-                p.ring(CX, CY, r, js::max(1.0, 3.0 * (1.0 - q)), if q < 0.25 { WHITE } else { c[5] }, |_v: f64, g: f64| if CY + js::sin(g) * r > -1.0 { 0.0 } else { 1.1 - q });
+                let r = RING_R + self.ring * ease::out_cubic(q);
+                p.ring(CX, CY, r, js::max(1.0, RING_TH * (1.0 - q)), if q < 0.25 { WHITE } else { c[5] }, |_v: f64, g: f64| if CY + js::sin(g) * r > -1.0 { 0.0 } else { 1.1 - q });
                 let r2 = 6.0 + 56.0 * (self.ring / 80.0) * ease::out_cubic(js::min(1.0, q * 1.3));
                 p.ring(CX, CY, r2, 1.0, c[4], |_v: f64, g: f64| if CY + js::sin(g) * r2 > -1.0 { 0.0 } else { 0.8 - q });
-                p.glow(CX, CY - 6.0, js::min(r * 0.9, 46.0), c[3], 0.42 * (1.0 - q) * (1.0 - q));
+                p.glow(CX, CY - 6.0, js::min(r * 0.9, RING_GLOW), c[3], 0.42 * (1.0 - q) * (1.0 - q));
             }
             // the charge bleeds off in a few last crackles at the hand
             if a > 0.15 && a < 0.5 {
                 let qq = rng!(seed, 8, f);
                 let ang = qq.range(0.0, TAU);
-                let l = qq.range(5.0, 10.0);
+                let l = qq.range(LAST_L[0], LAST_L[1]);
                 let b = zigzag(&qq, CX, CY, CX + js::cos(ang) * l, CY + js::sin(ang) * l, 0.45, 0.3, 1.0, 0.0);
                 crackle(p, &b, 0.8 * (1.0 - (a - 0.15) / 0.35) + 0.15, c, 0.3, 1.0);
             }

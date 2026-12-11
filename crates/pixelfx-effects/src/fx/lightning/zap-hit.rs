@@ -1,6 +1,8 @@
 //! The arc's halo-body-core inking, its flicker and the light that strobes as it dies follow Sprite Fusion's
 //! open-source lightning (https://www.spritefusion.com/pixel-art-vfx/lightning), MIT License, Copyright (c) 2026 Hugo Duprez.
-use super::lib_::{crackle, stroke, zigzag, Bolt, StrokeOpts};
+use super::lib_::{crackle, crackle_margin, glow_reach, stroke, stroke_margin, zigzag, zigzag_dev, zigzag_reach, Bolt, StrokeOpts};
+use pixelfx::core::bounds::{reach, smoke, Fly};
+use pixelfx::core::fx::Geometry;
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -9,7 +11,7 @@ pub static EFFECT: Effect = Effect {
         name: "Zap hit",
         desc: "A contact zap: an arc snaps in from the left, the hit point overloads into a knot of tiny crackling zigzags, a fern of burn marks glows outward, sparks jink away, ozone puffs.",
         tags: &["lightning", "electric", "hit", "impact", "combat", "directional", "one-shot"],
-        geometry: fixed!(size: [144.0, 112.0], origin: [76.0, 56.0]),
+        geometry,
         duration: 0.9,
         loop_: false,
         fps: 30.0,
@@ -35,6 +37,62 @@ pub static EFFECT: Effect = Effect {
 };
 
 const SNAP: f64 = 0.05;
+// the arc: how high it starts off the hit point, how it strays and forks; its head's glow (radius, strength)
+const ARC_Y: [f64; 2] = [-14.0, 6.0];
+const ARC_JAG: f64 = 0.22;
+const ARC_FORKS: f64 = 0.35;
+const HEAD_GLOW: [f64; 2] = [14.0, 0.6];
+// the knot: where its crackles start and end (shares of the knot radius), how they stray, the glows at the hit
+// point (radius, strength; the white one at the snap)
+const KNOT_IN: f64 = 0.5;
+const KNOT_OUT: f64 = 0.55;
+const KNOT_JAG: f64 = 0.5;
+const HIT_GLOW: f64 = 20.0;
+const SNAP_GLOW: [f64; 2] = [9.0, 0.4];
+const STROBE: [f64; 2] = [40.0, 0.45];
+const LIGHTS: [[f64; 2]; 2] = [[60.0, 0.7], [14.0, 0.5]];
+// the burn fern: how far its branches go, how far a step goes, the glow on a step (radius, strength)
+const FERN_LEN: [f64; 2] = [18.0, 32.0];
+const FERN_STEP: f64 = 1.4;
+const FERN_GLOW: [f64; 2] = [5.0, 0.35];
+// the sparks: speed (times the option), lift, life, drag, gravity; the smoke's start, rise, life, delay, size
+const SPARK_V: [f64; 2] = [130.0, 250.0];
+const SPARK_LIFT: f64 = 40.0;
+const SPARK_LIFE: [f64; 2] = [0.2, 0.36];
+const SPARK_DRAG: f64 = 3.0;
+const SPARK_G: f64 = 140.0;
+const SMOKE_X: [f64; 2] = [-3.0, 5.0];
+const SMOKE_Y: [f64; 2] = [-4.0, 2.0];
+const SMOKE_VX: [f64; 2] = [-5.0, 8.0];
+const SMOKE_VY: [f64; 2] = [8.0, 16.0];
+const SMOKE_LIFE: [f64; 2] = [0.55, 0.75];
+const SMOKE_DELAY: [f64; 2] = [0.08, 0.16];
+const SMOKE_SIZE: [f64; 2] = [2.5, 3.8];
+
+// the arc in from the left, the knot at the hit point with its glows and lights, the fern (every step is within the
+// branch's length of the hit point), the sparks (their kinks keep their speed, drag slows them) and the smoke
+fn geometry(o: &Opts) -> Geometry {
+    let (arc_len, knot, burn, speed, glow) = (o.num("arc_len"), o.num("knot"), o.num("burn"), o.num("spark_speed"), o.num("glow"));
+    let mut e = Extent::ZERO;
+    for y in ARC_Y {
+        e = e.union(zigzag_reach(-arc_len, y, 0.0, 0.0, ARC_JAG, true, 0.0).grow(stroke_margin(0.95, 0.5, 2.5).max(HEAD_GLOW[0])));
+    }
+    e = e.union(reach(0.0, 0.0, knot + zigzag_dev((KNOT_IN + 1.0) * knot, KNOT_JAG) + crackle_margin(0.25)));
+    e = e.union(glow_reach(0.0, 0.0, HIT_GLOW, glow)).union(glow_reach(0.0, 0.0, SNAP_GLOW[0], SNAP_GLOW[1])).union(glow_reach(0.0, 0.0, STROBE[0], STROBE[1]));
+    for l in LIGHTS {
+        e = e.union(glow_reach(0.0, 0.0, l[0], l[1]));
+    }
+    e = e.union(reach(0.0, 0.0, FERN_LEN[1] * burn + FERN_STEP + FERN_GLOW[0] + 1.0));
+    if o.num("sparks") >= 1.0 {
+        let v = (SPARK_V[1] * speed + SPARK_LIFT) * (1.0 - js::exp(-SPARK_DRAG * SPARK_LIFE[1])) / SPARK_DRAG * 1.1;
+        e = e.union(reach(0.0, 0.0, v + 0.5 * SPARK_G * SPARK_LIFE[1] * SPARK_LIFE[1] + 6.0));
+    }
+    if o.num("smoke") >= 1.0 {
+        let f = Fly::at(0.0, 0.0, SMOKE_LIFE[1] + SMOKE_DELAY[1]).x(SMOKE_X[0], SMOKE_X[1]).y(SMOKE_Y[0], SMOKE_Y[1]).speed(SMOKE_VX, [-SMOKE_VY[1], -SMOKE_VY[0]]);
+        e = e.union(smoke(&f, SMOKE_SIZE[1], false));
+    }
+    e.slack().geometry()
+}
 
 struct Branch {
     pts: Vec<[f64; 3]>,
@@ -48,9 +106,9 @@ fn grow(r: &Rng, out: &mut Vec<Branch>, mut x: f64, mut y: f64, mut a: f64, len:
     let mut s = 0.0;
     while s < len {
         a += r.range(-0.3, 0.3);
-        x += js::cos(a) * 1.4;
-        y += js::sin(a) * 1.4;
-        d += 1.4;
+        x += js::cos(a) * FERN_STEP;
+        y += js::sin(a) * FERN_STEP;
+        d += FERN_STEP;
         pts.push([x, y, d]);
         if depth < 2 && s > 2.0 && r.chance(0.24) {
             side = -side;
@@ -58,7 +116,7 @@ fn grow(r: &Rng, out: &mut Vec<Branch>, mut x: f64, mut y: f64, mut a: f64, len:
             let l2 = (len - s) * r.range(0.3, 0.55);
             grow(r, out, x, y, a2, l2, w * 0.6, d, depth + 1);
         }
-        s += 1.4;
+        s += FERN_STEP;
     }
     out.push(Branch { pts, w });
 }
@@ -68,7 +126,7 @@ fn fern(r: &Rng, n: usize, reach: f64) -> Vec<Branch> {
     let mut out = Vec::new();
     for i in 0..n {
         let a = (i as f64 / n as f64) * TAU + r.range(-0.35, 0.35);
-        let len = r.range(18.0, 32.0) * reach;
+        let len = r.range(FERN_LEN[0], FERN_LEN[1]) * reach;
         grow(r, &mut out, 0.0, 0.0, a, len, 1.0, 0.0, 0);
     }
     out
@@ -104,15 +162,15 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
     let ps = Particles::new(ParticlesOpts { rng: Some(r.clone()), ..Default::default() });
     let lights = Lights::new();
     let tree = fern(&r, o.num("branches") as usize, o.num("burn"));
-    let y0 = r.range(-14.0, 6.0);
+    let y0 = r.range(ARC_Y[0], ARC_Y[1]);
     let speed = o.num("spark_speed");
     let kinked = (0..o.num("sparks") as usize)
         .map(|_| {
             let a = r.range(-1.2, 1.2) + if r.chance(0.7) { 0.0 } else { PI };
-            let sp = r.range(130.0, 250.0) * speed;
-            let life = r.range(0.2, 0.36);
+            let sp = r.range(SPARK_V[0], SPARK_V[1]) * speed;
+            let life = r.range(SPARK_LIFE[0], SPARK_LIFE[1]);
             let next = r.range(0.02, 0.05);
-            Kinked { x: 0.0, y: 0.0, vx: js::cos(a) * sp, vy: js::sin(a) * sp - 40.0, life, age: -SNAP, next, trail: Vec::new() }
+            Kinked { x: 0.0, y: 0.0, vx: js::cos(a) * sp, vy: js::sin(a) * sp - SPARK_LIFT, life, age: -SNAP, next, trail: Vec::new() }
         })
         .collect();
     Box::new(ZapHit { c, r, ps, lights, tree, y0, kinked, t: 0.0, hit: false, seed: o.num("seed") })
@@ -124,18 +182,18 @@ impl Sim for ZapHit {
         let (c, r, t) = (&self.c, &self.r, self.t);
         if !self.hit && t >= SNAP {
             self.hit = true;
-            self.lights.add(0.0, 0.0, 60.0, c[4], 0.7, 0.3);
-            self.lights.add(0.0, 0.0, 14.0, WHITE, 0.5, 0.07);
+            self.lights.add(0.0, 0.0, LIGHTS[0][0], c[4], LIGHTS[0][1], 0.3);
+            self.lights.add(0.0, 0.0, LIGHTS[1][0], WHITE, LIGHTS[1][1], 0.07);
             let ash = hex("#6a6680");
             for _ in 0..o.num("smoke") as usize {
-                let x = r.range(-3.0, 5.0);
-                let y = r.range(-4.0, 2.0);
-                let vx = r.range(-5.0, 8.0);
-                let vy = -r.range(8.0, 16.0);
-                let life = r.range(0.55, 0.75);
+                let x = r.range(SMOKE_X[0], SMOKE_X[1]);
+                let y = r.range(SMOKE_Y[0], SMOKE_Y[1]);
+                let vx = r.range(SMOKE_VX[0], SMOKE_VX[1]);
+                let vy = -r.range(SMOKE_VY[0], SMOKE_VY[1]);
+                let life = r.range(SMOKE_LIFE[0], SMOKE_LIFE[1]);
                 let col = mix(ash, c[4], 0.3);
-                let size = r.range(2.5, 3.8);
-                let delay = r.range(0.08, 0.16);
+                let size = r.range(SMOKE_SIZE[0], SMOKE_SIZE[1]);
+                let delay = r.range(SMOKE_DELAY[0], SMOKE_DELAY[1]);
                 self.ps.spawn(P::SMOKE, x, y, vx, vy, life, col, size, delay, 0);
             }
         }
@@ -156,8 +214,8 @@ impl Sim for ZapHit {
                     s.trail.remove(0);
                 }
             }
-            s.vx -= s.vx * 3.0 * dt;
-            s.vy -= s.vy * 3.0 * dt - 140.0 * dt;
+            s.vx -= s.vx * SPARK_DRAG * dt;
+            s.vy -= s.vy * SPARK_DRAG * dt - SPARK_G * dt;
             s.x += s.vx * dt;
             s.y += s.vy * dt;
         }
@@ -201,7 +259,7 @@ impl Sim for ZapHit {
                     p.line(x0 + 1.0, y0, x + 1.0, y, if k > 0.45 { c[5] } else { c[2] }, fade);
                 }
                 if (i & 3) == 0 && k > 0.0 {
-                    p.glow(x, y, 5.0, c[5], 0.35 * k * fade);
+                    p.glow(x, y, FERN_GLOW[0], c[5], FERN_GLOW[1] * k * fade);
                 }
             }
         }
@@ -215,7 +273,7 @@ impl Sim for ZapHit {
         // the arc snaps in from the left in two frames, holds and flickers, then lets go
         if t < 0.32 {
             let r = rng!(seed, 2, f);
-            let b = zigzag(&r, -arc_len, self.y0, 0.0, 0.0, 0.22, 0.35, 1.0, 0.0);
+            let b = zigzag(&r, -arc_len, self.y0, 0.0, 0.0, ARC_JAG, ARC_FORKS, 1.0, 0.0);
             let u = clamp01(t / SNAP);
             let k = if t < SNAP {
                 1.0
@@ -235,7 +293,7 @@ impl Sim for ZapHit {
                 let tp = &b.paths[0].pts;
                 let [hx, hy] = tp[(u * (tp.len() as f64 - 1.0)).floor() as usize];
                 p.circle(hx, hy, 2.0, WHITE, 1.0);
-                p.glow(hx, hy, 14.0, c[5], 0.6);
+                p.glow(hx, hy, HEAD_GLOW[0], c[5], HEAD_GLOW[1]);
             } else {
                 stroke(p, &b, k, c, s, &opts);
             }
@@ -249,18 +307,18 @@ impl Sim for ZapHit {
             let mut i = 0.0;
             while i < m {
                 let ang = r.range(0.0, TAU);
-                let d0 = r.range(0.5, r0 * 0.5);
+                let d0 = r.range(0.5, r0 * KNOT_IN);
                 let ang2 = ang + r.range(-1.2, 1.2);
-                let d1 = r.range(r0 * 0.55, r0);
-                let bolt = zigzag(&r, js::cos(ang) * d0, js::sin(ang) * d0, js::cos(ang2) * d1, js::sin(ang2) * d1, 0.5, 0.0, 1.0, 0.0);
+                let d1 = r.range(r0 * KNOT_OUT, r0);
+                let bolt = zigzag(&r, js::cos(ang) * d0, js::sin(ang) * d0, js::cos(ang2) * d1, js::sin(ang2) * d1, KNOT_JAG, 0.0, 1.0, 0.0);
                 crackle(p, &bolt, 0.75 * (1.0 - a) + 0.25, c, 0.25, 1.0);
                 i += 1.0;
             }
             p.circle(0.0, 0.0, 3.0 * (1.0 - a) + 1.0, c[5], 1.0);
             p.circle(0.0, 0.0, 2.0 * (1.0 - a) + 0.5, WHITE, 1.0);
-            p.glow(0.0, 0.0, 20.0, c[4], hit_glow * (1.0 - a));
+            p.glow(0.0, 0.0, HIT_GLOW, c[4], hit_glow * (1.0 - a));
             if t < SNAP + 0.07 {
-                p.glow(0.0, 0.0, 9.0, WHITE, 0.4);
+                p.glow(0.0, 0.0, SNAP_GLOW[0], WHITE, SNAP_GLOW[1]);
             }
         }
         // the sparks: a bright head, the zigzag behind it cooling
@@ -293,7 +351,7 @@ impl Sim for ZapHit {
         p.on(Layer::Base);
         // the light strobes as it dies
         if t >= SNAP {
-            p.glow(0.0, 0.0, 40.0 * js::max(0.0, 1.0 - t / 0.85), c[3], 0.45 * js::exp(-(t - SNAP) * 5.0) * if odd { 0.7 } else { 1.0 });
+            p.glow(0.0, 0.0, STROBE[0] * js::max(0.0, 1.0 - t / 0.85), c[3], STROBE[1] * js::exp(-(t - SNAP) * 5.0) * if odd { 0.7 } else { 1.0 });
         }
         self.ps.draw(p, Some(Pass::Front));
         self.lights.draw(p);

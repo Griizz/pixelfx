@@ -1,7 +1,9 @@
 //! The hop timing, the link shapes that re-strike every other frame, the glowing nodes and the crawling arcs
 //! follow Sprite Fusion's open-source lightning (https://www.spritefusion.com/pixel-art-vfx/lightning),
 //! MIT License, Copyright (c) 2026 Hugo Duprez.
-use super::lib_::{bowed, crackle, scorch, stroke, trace, zigzag, Bolt, StrokeOpts};
+use super::lib_::{bowed, bowed_reach, crackle, crackle_margin, glow_reach, scorch, scorch_reach, stroke, stroke_margin, trace, zigzag, zigzag_dev, zigzag_fan, zigzag_reach, Bolt, StrokeOpts};
+use pixelfx::core::bounds::{reach, smoke, spark, twinkle, Fly};
+use pixelfx::core::fx::Geometry;
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -10,7 +12,7 @@ pub static EFFECT: Effect = Effect {
         name: "Chain lightning",
         desc: "A bolt leaps from the caster's hand through three targets in turn; each flashes, sparks and grounds itself to the floor while the arcs between them flicker, then the chain snaps.",
         tags: &["lightning", "electric", "chain", "spell", "combat", "directional", "one-shot"],
-        geometry: fixed!(size: [248.0, 104.0], origin: [40.0, 82.0]),
+        geometry,
         duration: 1.8,
         loop_: false,
         fps: 30.0,
@@ -74,6 +76,146 @@ const LEAP: f64 = 0.05;
 const GAP: f64 = 0.075;
 const HOLD: f64 = 0.78;
 const BREAK: f64 = 0.16;
+// a target grounds itself this far off its x (and arcs to a point this far off that), the floor scorch there
+const HOP_JIT: f64 = 5.0;
+const GROUND_JIT: f64 = 3.0;
+const SCORCH_R: f64 = 7.0;
+// the links: how far they bow (times the option), how they stray and fork, their scale; the leap's head
+const LINK_BOW: [f64; 2] = [0.05, 0.15];
+const LINK_JAG: f64 = 0.2;
+const LINK_FORKS: f64 = 0.08;
+const LINK_S: f64 = 0.75;
+const LEAP_GLOW: [f64; 2] = [16.0, 0.7];
+// the hand: its ball (radius terms), its glow, the crackle on it, the streaks that gather (start distance, trail)
+const HAND_R: [f64; 3] = [1.2, 1.6, 0.4];
+const HAND_GLOW: [f64; 2] = [18.0, 0.6];
+const HAND_ARC: [f64; 2] = [4.0, 8.0];
+const HAND_JAG: f64 = 0.4;
+const HAND_FORKS: f64 = 0.3;
+const CHARGE_D: [f64; 2] = [10.0, 24.0];
+const STREAK_TRAIL: f64 = 7.0;
+// a target: the ring of its pop and the arm of its sparkle, the sway of its node, its glows (radius, strength),
+// the crackles on it (start and end distance), the arc down to the floor and the glow where it lands
+const POP_R: f64 = 6.0;
+const POP_ARM: f64 = 10.0;
+const NODE_WOBBLE: f64 = 0.7;
+const NODE_GLOWS: [[f64; 2]; 2] = [[26.0, 0.6], [8.0, 0.5]];
+const NODE_D: [[f64; 2]; 2] = [[4.0, 6.0], [5.0, 8.0]];
+const NODE_JAG: f64 = 0.35;
+const DROP_X: f64 = 2.0;
+const DROP_DY: f64 = 3.0;
+const DROP_END: f64 = -0.5;
+const DROP_JAG: f64 = 0.3;
+const DROP_FORKS: f64 = 0.35;
+const DROP_GLOW: f64 = 12.0;
+// the lights (radius, strength): a hit, its flash, the hand's, the final pop's
+const LIGHT_HIT: [f64; 2] = [56.0, 0.85];
+const LIGHT_FLASH: [f64; 2] = [16.0, 0.7];
+const LIGHT_HAND: [f64; 2] = [40.0, 0.6];
+const LIGHT_POP: [f64; 2] = [30.0, 0.5];
+// sparks: a hit's (speed, lift, life), hot embers, the star and the smoke at a hit, loose sparks off the chain,
+// off the floor and hot ones while it holds, the final pop's sparks and smoke
+const HIT_V: [f64; 2] = [70.0, 230.0];
+const HIT_LIFT: f64 = 40.0;
+const HIT_LIFE: [f64; 2] = [0.15, 0.4];
+const HOT_X: f64 = 2.0;
+const HOT_VX: f64 = 50.0;
+const HOT_VY: [f64; 2] = [-60.0, 20.0];
+const HOT_LIFE: [f64; 2] = [0.5, 0.9];
+const HOT_DY: f64 = 2.0;
+const STAR_X: f64 = 4.0;
+const STAR_Y: [f64; 2] = [3.0, 7.0];
+const STAR_LIFE: [f64; 2] = [0.25, 0.4];
+const STAR_SIZE: [f64; 2] = [1.5, 2.5];
+const STAR_RISE: f64 = 6.0;
+const SMOKE_X: f64 = 4.0;
+const SMOKE_Y: [f64; 2] = [-2.0, 3.0];
+const SMOKE_VX: f64 = 6.0;
+const SMOKE_VY: [f64; 2] = [8.0, 16.0];
+const SMOKE_LIFE: [f64; 2] = [0.7, 1.0];
+const SMOKE_SIZE: [f64; 2] = [2.0, 3.5];
+const LOOSE_VX: f64 = 60.0;
+const LOOSE_VY: [f64; 2] = [-90.0, 20.0];
+const LOOSE_LIFE: [f64; 2] = [0.1, 0.25];
+const LOOSE_DY: f64 = 2.0;
+const FLOOR_VX: f64 = 70.0;
+const FLOOR_VY: [f64; 2] = [40.0, 140.0];
+const FLOOR_LIFE: [f64; 2] = [0.12, 0.3];
+const HOLD_X: f64 = 3.0;
+const HOLD_VX: f64 = 30.0;
+const HOLD_VY: [f64; 2] = [-30.0, 10.0];
+const HOLD_LIFE: [f64; 2] = [0.5, 0.8];
+const HOLD_DY: f64 = 3.0;
+const POP_V: [f64; 2] = [40.0, 140.0];
+const POP_LIFT: f64 = 30.0;
+const POP_LIFE: [f64; 2] = [0.12, 0.3];
+const POP_SMOKE_VX: f64 = 4.0;
+const POP_SMOKE_VY: [f64; 2] = [10.0, 16.0];
+const POP_SMOKE_LIFE: [f64; 2] = [0.55, 0.7];
+const POP_SMOKE_SIZE: [f64; 2] = [2.5, 3.5];
+
+// the links, the hand and its charge, each target with its sparks, smoke and the light it throws
+fn geometry(o: &Opts) -> Geometry {
+    let (bend, node) = (o.num("bend"), o.num("node"));
+    let mut links = Extent::ZERO;
+    for i in 0..3 {
+        let ([x0, y0], [x1, y1]) = (PTS[i], PTS[i + 1]);
+        let l = js::hypot(x1 - x0, y1 - y0);
+        for k in LINK_BOW {
+            links = links.union(bowed_reach(x0, y0, x1, y1, -l * k * bend, LINK_JAG, true));
+        }
+    }
+    let mut e = links.grow(stroke_margin(LINK_S, 0.5, 0.0).max(LEAP_GLOW[0]));
+    let [hx, hy] = HAND;
+    e = e.union(reach(hx, hy, HAND_R[0] + HAND_R[1] + HAND_R[2] + 1.2)).union(glow_reach(hx, hy, HAND_GLOW[0], HAND_GLOW[1])).union(glow_reach(hx, hy, LIGHT_HAND[0], LIGHT_HAND[1]));
+    e = e.union(zigzag_fan([-PI, PI], HAND_ARC[1], HAND_JAG, true, 0.0).translate(hx, hy).grow(crackle_margin(0.3)));
+    if o.num("charge") > 0.0 {
+        e = e.union(reach(hx, hy, CHARGE_D[1] + STREAK_TRAIL + 4.0));
+    }
+    let (hit, hot, pop, smoking, loose) = (o.num("hit_sparks") >= 1.0, o.num("embers") >= 1.0, o.num("pop_sparks") >= 1.0, o.num("smoke") >= 1.0, o.num("crackle") > 0.0);
+    for (i, &[x, y]) in HOPS.iter().enumerate() {
+        let ground = [x - HOP_JIT, x + HOP_JIT];
+        e = e.union(reach(x, y, (node + NODE_WOBBLE + 1.5).max(POP_R + 1.5).max(POP_ARM + 1.0)));
+        for g in NODE_GLOWS {
+            e = e.union(glow_reach(x, y, g[0], g[1]));
+        }
+        for l in [LIGHT_HIT, LIGHT_FLASH, LIGHT_POP] {
+            e = e.union(glow_reach(x, y, l[0], l[1]));
+        }
+        e = e.union(glow_reach(x, y, 4.0 + 2.0 * POP_ARM, 0.6));
+        e = e.union(reach(x, y, NODE_D[1][1] + zigzag_dev(NODE_D[0][1] + NODE_D[1][1], NODE_JAG)).grow(crackle_margin(0.25)));
+        for g in ground {
+            e = e.union(scorch_reach(g, SCORCH_R));
+            for gx in [g - GROUND_JIT, g + GROUND_JIT] {
+                for x0 in [x - DROP_X, x + DROP_X] {
+                    e = e.union(zigzag_reach(x0, y + DROP_DY, gx, DROP_END, DROP_JAG, true, 0.0).grow(crackle_margin(0.35).max(DROP_GLOW)));
+                }
+            }
+        }
+        if hit {
+            e = e.union(spark(&Fly::at(x, y, HIT_LIFE[1]).polar([-PI, PI], HIT_V).push([0.0; 2], [-HIT_LIFT; 2]), 0.0));
+        }
+        if hot {
+            e = e.union(spark(&Fly::at(x, y + HOT_DY, HOT_LIFE[1]).x(-HOT_X, HOT_X).speed([-HOT_VX, HOT_VX], HOT_VY), 0.0));
+        }
+        e = e.union(twinkle(&Fly::at(x, y, STAR_LIFE[1]).x(-STAR_X, STAR_X).y(-STAR_Y[1], -STAR_Y[0]).speed([0.0; 2], [-STAR_RISE; 2]), STAR_SIZE[1]));
+        if smoking {
+            e = e.union(smoke(&Fly::at(x, y, SMOKE_LIFE[1]).x(-SMOKE_X, SMOKE_X).y(SMOKE_Y[0], SMOKE_Y[1]).speed([-SMOKE_VX, SMOKE_VX], [-SMOKE_VY[1], -SMOKE_VY[0]]), SMOKE_SIZE[1], false));
+        }
+        if pop {
+            e = e.union(spark(&Fly::at(x, y, POP_LIFE[1]).polar([-PI, PI], POP_V).push([0.0; 2], [-POP_LIFT; 2]), 0.0));
+        }
+        e = e.union(smoke(&Fly::at(x, y, POP_SMOKE_LIFE[1]).speed([-POP_SMOKE_VX, POP_SMOKE_VX], [-POP_SMOKE_VY[1], -POP_SMOKE_VY[0]]), POP_SMOKE_SIZE[1], false));
+        if loose {
+            let ([x0, y0], [lx, ly]) = (PTS[i], [x, y]);
+            let from = Fly::at(x0.min(lx), y0.min(ly) - LOOSE_DY, LOOSE_LIFE[1]).x(0.0, (x0 - lx).abs()).y(0.0, (y0 - ly).abs());
+            e = e.union(spark(&from.speed([-LOOSE_VX, LOOSE_VX], LOOSE_VY), 0.0));
+            e = e.union(spark(&Fly::at(ground[0], -1.0, FLOOR_LIFE[1]).x(0.0, ground[1] - ground[0]).speed([-FLOOR_VX, FLOOR_VX], [-FLOOR_VY[1], -FLOOR_VY[0]]), 0.0));
+            e = e.union(spark(&Fly::at(x, y + HOLD_DY, HOLD_LIFE[1]).x(-HOLD_X, HOLD_X).speed([-HOLD_VX, HOLD_VX], HOLD_VY), 0.0));
+        }
+    }
+    e.slack().geometry()
+}
 // when link i lands on its target
 fn on(i: f64) -> f64 {
     WIND + i * GAP + LEAP
@@ -132,7 +274,7 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
     let hot = Particles::new(ParticlesOpts { rng: Some(r.clone()), ground: Some(Box::new(|_| 0.0)), ..Default::default() });
     let lights = Lights::new();
     // where each target grounds itself
-    let ground = HOPS.iter().map(|&[x, _]| x + r.range(-5.0, 5.0)).collect();
+    let ground = HOPS.iter().map(|&[x, _]| x + r.range(-HOP_JIT, HOP_JIT)).collect();
     Box::new(Chain {
         c,
         r,
@@ -162,8 +304,8 @@ impl Chain {
         let [x0, y0] = PTS[i];
         let [x1, y1] = PTS[i + 1];
         let l = js::hypot(x1 - x0, y1 - y0);
-        let bow = -l * r.range(0.05, 0.15) * self.bend;
-        bowed(&r, x0, y0, x1, y1, bow, 0.2, 0.08)
+        let bow = -l * r.range(LINK_BOW[0], LINK_BOW[1]) * self.bend;
+        bowed(&r, x0, y0, x1, y1, bow, LINK_JAG, LINK_FORKS)
     }
 }
 
@@ -176,7 +318,7 @@ impl Sim for Chain {
         // the charge gathers at the hand
         if t < WIND && r.chance(70.0 * dt * charge) {
             let a = r.range(0.0, TAU);
-            let d = r.range(10.0, 24.0);
+            let d = r.range(CHARGE_D[0], CHARGE_D[1]);
             let tt = r.range(0.06, 0.1);
             let v = (d * 3.0) / (js::exp(3.0 * tt) - 1.0);
             let col = if r.chance(0.5) { c[6] } else { c[5] };
@@ -188,37 +330,37 @@ impl Sim for Chain {
                 self.hit[i] = true;
                 let [px, py] = PTS[i];
                 let dir = js::atan2(y - py, x - px);
-                self.lights.add(x, y, 56.0, c[4], 0.85, 0.22);
-                self.lights.add(x, y, 16.0, WHITE, 0.7, 0.08);
+                self.lights.add(x, y, LIGHT_HIT[0], c[4], LIGHT_HIT[1], 0.22);
+                self.lights.add(x, y, LIGHT_FLASH[0], WHITE, LIGHT_FLASH[1], 0.08);
                 if i == 0 {
-                    self.lights.add(HAND[0], HAND[1], 40.0, c[4], 0.6, 0.15);
+                    self.lights.add(HAND[0], HAND[1], LIGHT_HAND[0], c[4], LIGHT_HAND[1], 0.15);
                 }
                 for _ in 0..n_hit {
                     let a = if r.chance(0.6) { dir + r.range(-1.1, 1.1) } else { r.range(0.0, TAU) };
-                    let sp = r.range(70.0, 230.0);
-                    let life = r.range(0.15, 0.4);
-                    self.ps.spawn(P::SPARK, x, y, js::cos(a) * sp, js::sin(a) * sp - 40.0, life, WHITE, 1.0, 0.0, 0);
+                    let sp = r.range(HIT_V[0], HIT_V[1]);
+                    let life = r.range(HIT_LIFE[0], HIT_LIFE[1]);
+                    self.ps.spawn(P::SPARK, x, y, js::cos(a) * sp, js::sin(a) * sp - HIT_LIFT, life, WHITE, 1.0, 0.0, 0);
                 }
                 for _ in 0..n_hot {
-                    let hx = x + r.range(-2.0, 2.0);
-                    let vx = r.range(-50.0, 50.0);
-                    let vy = r.range(-60.0, 20.0);
-                    let life = r.range(0.5, 0.9);
-                    self.hot.spawn(P::SPARK, hx, y + 2.0, vx, vy, life, WHITE, 1.0, 0.0, 0);
+                    let hx = x + r.range(-HOT_X, HOT_X);
+                    let vx = r.range(-HOT_VX, HOT_VX);
+                    let vy = r.range(HOT_VY[0], HOT_VY[1]);
+                    let life = r.range(HOT_LIFE[0], HOT_LIFE[1]);
+                    self.hot.spawn(P::SPARK, hx, y + HOT_DY, vx, vy, life, WHITE, 1.0, 0.0, 0);
                 }
-                let sx = x + r.range(-4.0, 4.0);
-                let sy = y - r.range(3.0, 7.0);
-                let life = r.range(0.25, 0.4);
-                let size = r.range(1.5, 2.5);
-                self.ps.spawn(P::STAR, sx, sy, 0.0, -6.0, life, c[6], size, 0.0, 0);
+                let sx = x + r.range(-STAR_X, STAR_X);
+                let sy = y - r.range(STAR_Y[0], STAR_Y[1]);
+                let life = r.range(STAR_LIFE[0], STAR_LIFE[1]);
+                let size = r.range(STAR_SIZE[0], STAR_SIZE[1]);
+                self.ps.spawn(P::STAR, sx, sy, 0.0, -STAR_RISE, life, c[6], size, 0.0, 0);
                 for _ in 0..n_smoke {
-                    let sx = x + r.range(-4.0, 4.0);
-                    let sy = y + r.range(-2.0, 3.0);
-                    let vx = r.range(-6.0, 6.0);
-                    let vy = -r.range(8.0, 16.0);
-                    let life = r.range(0.7, 1.0);
+                    let sx = x + r.range(-SMOKE_X, SMOKE_X);
+                    let sy = y + r.range(SMOKE_Y[0], SMOKE_Y[1]);
+                    let vx = r.range(-SMOKE_VX, SMOKE_VX);
+                    let vy = -r.range(SMOKE_VY[0], SMOKE_VY[1]);
+                    let life = r.range(SMOKE_LIFE[0], SMOKE_LIFE[1]);
                     let col = mix(ash, c[2], 0.35);
-                    let size = r.range(2.0, 3.5);
+                    let size = r.range(SMOKE_SIZE[0], SMOKE_SIZE[1]);
                     let delay = r.range(0.1, 0.25);
                     self.ps.spawn(P::SMOKE, sx, sy, vx, vy, life, col, size, delay, 0);
                 }
@@ -228,23 +370,23 @@ impl Sim for Chain {
                 if r.chance(9.0 * dt * rate) {
                     let u = r.next();
                     let [x0, y0] = PTS[i];
-                    let vx = r.range(-60.0, 60.0);
-                    let vy = r.range(-90.0, 20.0);
-                    let life = r.range(0.1, 0.25);
-                    self.ps.spawn(P::SPARK, lerp(x0, x, u), lerp(y0, y, u) - 2.0, vx, vy, life, WHITE, 1.0, 0.0, 0);
+                    let vx = r.range(-LOOSE_VX, LOOSE_VX);
+                    let vy = r.range(LOOSE_VY[0], LOOSE_VY[1]);
+                    let life = r.range(LOOSE_LIFE[0], LOOSE_LIFE[1]);
+                    self.ps.spawn(P::SPARK, lerp(x0, x, u), lerp(y0, y, u) - LOOSE_DY, vx, vy, life, WHITE, 1.0, 0.0, 0);
                 }
                 if r.chance(7.0 * dt * rate) {
-                    let vx = r.range(-70.0, 70.0);
-                    let vy = -r.range(40.0, 140.0);
-                    let life = r.range(0.12, 0.3);
+                    let vx = r.range(-FLOOR_VX, FLOOR_VX);
+                    let vy = -r.range(FLOOR_VY[0], FLOOR_VY[1]);
+                    let life = r.range(FLOOR_LIFE[0], FLOOR_LIFE[1]);
                     self.ps.spawn(P::SPARK, self.ground[i], -1.0, vx, vy, life, WHITE, 1.0, 0.0, 0);
                 }
                 if r.chance(2.0 * dt * rate) {
-                    let hx = x + r.range(-3.0, 3.0);
-                    let vx = r.range(-30.0, 30.0);
-                    let vy = r.range(-30.0, 10.0);
-                    let life = r.range(0.5, 0.8);
-                    self.hot.spawn(P::SPARK, hx, y + 3.0, vx, vy, life, WHITE, 1.0, 0.0, 0);
+                    let hx = x + r.range(-HOLD_X, HOLD_X);
+                    let vx = r.range(-HOLD_VX, HOLD_VX);
+                    let vy = r.range(HOLD_VY[0], HOLD_VY[1]);
+                    let life = r.range(HOLD_LIFE[0], HOLD_LIFE[1]);
+                    self.hot.spawn(P::SPARK, hx, y + HOLD_DY, vx, vy, life, WHITE, 1.0, 0.0, 0);
                 }
             }
             // when it gives out, the target pops once more and smokes
@@ -252,17 +394,17 @@ impl Sim for Chain {
                 self.popped[i] = true;
                 for _ in 0..n_pop {
                     let a = r.range(0.0, TAU);
-                    let sp = r.range(40.0, 140.0);
-                    let life = r.range(0.12, 0.3);
-                    self.ps.spawn(P::SPARK, x, y, js::cos(a) * sp, js::sin(a) * sp - 30.0, life, WHITE, 1.0, 0.0, 0);
+                    let sp = r.range(POP_V[0], POP_V[1]);
+                    let life = r.range(POP_LIFE[0], POP_LIFE[1]);
+                    self.ps.spawn(P::SPARK, x, y, js::cos(a) * sp, js::sin(a) * sp - POP_LIFT, life, WHITE, 1.0, 0.0, 0);
                 }
-                let vx = r.range(-4.0, 4.0);
-                let vy = -r.range(10.0, 16.0);
-                let life = r.range(0.55, 0.7);
+                let vx = r.range(-POP_SMOKE_VX, POP_SMOKE_VX);
+                let vy = -r.range(POP_SMOKE_VY[0], POP_SMOKE_VY[1]);
+                let life = r.range(POP_SMOKE_LIFE[0], POP_SMOKE_LIFE[1]);
                 let col = mix(ash, c[2], 0.35);
-                let size = r.range(2.5, 3.5);
+                let size = r.range(POP_SMOKE_SIZE[0], POP_SMOKE_SIZE[1]);
                 self.ps.spawn(P::SMOKE, x, y, vx, vy, life, col, size, 0.0, 0);
-                self.lights.add(x, y, 30.0, c[4], 0.5, 0.12);
+                self.lights.add(x, y, LIGHT_POP[0], c[4], LIGHT_POP[1], 0.12);
             }
         }
         self.ps.update(dt);
@@ -282,7 +424,7 @@ impl Sim for Chain {
                 continue;
             }
             let t0 = js::min(1.0, a / 0.2) * js::pow(clamp01(1.0 - (t - off(fi)) / 0.7), 1.3) * 0.9;
-            scorch(p, gx, 0.0, 7.0, t0, 1.0 - smooth(1.35, 1.75, t), None);
+            scorch(p, gx, 0.0, SCORCH_R, t0, 1.0 - smooth(1.35, 1.75, t), None);
         }
         p.on(Layer::Base);
         self.ps.draw(p, Some(Pass::Back));
@@ -295,16 +437,16 @@ impl Sim for Chain {
         // the hand
         let kh = if t < WIND { t / WIND } else { level(0.0, t) };
         if kh > 0.02 {
-            let r = (1.2 + 1.6 * kh + js::sin(t * 53.0) * 0.4) * js::min(1.0, kh * 1.5);
+            let r = (HAND_R[0] + HAND_R[1] * kh + js::sin(t * 53.0) * HAND_R[2]) * js::min(1.0, kh * 1.5);
             p.circle(HAND[0], HAND[1], r + 1.2, c[4], 1.0);
             p.circle(HAND[0], HAND[1], r, c[6], 1.0);
             p.circle(HAND[0], HAND[1], r * 0.5, WHITE, 1.0);
-            p.glow(HAND[0], HAND[1], 18.0, c[4], 0.6 * kh);
+            p.glow(HAND[0], HAND[1], HAND_GLOW[0], c[4], HAND_GLOW[1] * kh);
             if t > WIND * 0.5 {
                 let r2 = rng!(seed, 5, f);
                 let a = r2.range(0.0, TAU);
-                let d = r2.range(4.0, 8.0);
-                let b = zigzag(&r2, HAND[0], HAND[1], HAND[0] + js::cos(a) * d, HAND[1] + js::sin(a) * d, 0.4, 0.3, 1.0, 0.0);
+                let d = r2.range(HAND_ARC[0], HAND_ARC[1]);
+                let b = zigzag(&r2, HAND[0], HAND[1], HAND[0] + js::cos(a) * d, HAND[1] + js::sin(a) * d, HAND_JAG, HAND_FORKS, 1.0, 0.0);
                 crackle(p, &b, 0.6 * kh, c, 0.3, 1.0);
             }
         }
@@ -320,7 +462,7 @@ impl Sim for Chain {
                 let tp = &b.paths[0].pts;
                 let [hx, hy] = tp[js::min(tp.len() as f64 - 1.0, (u * (tp.len() as f64 - 1.0)).floor()) as usize];
                 p.circle(hx, hy, 2.0, WHITE, 1.0);
-                p.glow(hx, hy, 16.0, c[5], 0.7);
+                p.glow(hx, hy, LEAP_GLOW[0], c[5], LEAP_GLOW[1]);
             }
             let k = level(fi, t);
             if k > 0.0 {
@@ -336,34 +478,34 @@ impl Sim for Chain {
             let a = t - on(fi);
             if (0.0..0.09).contains(&a) {
                 let q = a / 0.09;
-                p.circle(x, y, 6.0 * (1.0 - q) + 1.5, c[5], 1.0);
+                p.circle(x, y, POP_R * (1.0 - q) + 1.5, c[5], 1.0);
                 p.circle(x, y, 5.0 * (1.0 - q), WHITE, 1.0);
-                sparkle(p, x, y, js::round(10.0 * (1.0 - q)), c[6], c[4], 0.6);
+                sparkle(p, x, y, js::round(POP_ARM * (1.0 - q)), c[6], c[4], 0.6);
             }
             if k > 0.05 {
-                let r = (self.node + js::sin(t * 47.0 + fi) * 0.7) * k;
+                let r = (self.node + js::sin(t * 47.0 + fi) * NODE_WOBBLE) * k;
                 p.circle(x, y, r + 1.5, c[2], 1.0);
                 p.circle(x, y, r + 0.7, c[5], 1.0);
                 p.circle(x, y, r * 0.6, WHITE, 1.0);
-                p.glow(x, y, 26.0, c[4], 0.6 * k);
-                p.glow(x, y, 8.0, c[6], 0.5 * k);
+                p.glow(x, y, NODE_GLOWS[0][0], c[4], NODE_GLOWS[0][1] * k);
+                p.glow(x, y, NODE_GLOWS[1][0], c[6], NODE_GLOWS[1][1] * k);
                 let r2 = rng!(seed, 11, i, f);
                 let n = if t - on(fi) < 0.12 { 2 } else { 1 };
                 for _ in 0..n {
                     let a0 = r2.range(0.0, TAU);
                     let a1 = a0 + r2.sign() * r2.range(0.5, 1.0);
-                    let d0 = r2.range(4.0, 6.0);
-                    let d1 = r2.range(5.0, 8.0);
-                    let b = zigzag(&r2, x + js::cos(a0) * d0, y + js::sin(a0) * d0, x + js::cos(a1) * d1, y + js::sin(a1) * d1, 0.35, 0.0, 1.0, 0.0);
+                    let d0 = r2.range(NODE_D[0][0], NODE_D[0][1]);
+                    let d1 = r2.range(NODE_D[1][0], NODE_D[1][1]);
+                    let b = zigzag(&r2, x + js::cos(a0) * d0, y + js::sin(a0) * d0, x + js::cos(a1) * d1, y + js::sin(a1) * d1, NODE_JAG, 0.0, 1.0, 0.0);
                     let kk = r2.range(0.45, 0.7) * k;
                     crackle(p, &b, kk, c, 0.25, 1.0);
                 }
                 if r2.next() < 0.3 * k {
-                    let gx = self.ground[i] + r2.range(-3.0, 3.0);
-                    let x0 = x + r2.range(-2.0, 2.0);
-                    let b = zigzag(&r2, x0, y + 3.0, gx, -0.5, 0.3, 0.35, 1.0, 0.0);
+                    let gx = self.ground[i] + r2.range(-GROUND_JIT, GROUND_JIT);
+                    let x0 = x + r2.range(-DROP_X, DROP_X);
+                    let b = zigzag(&r2, x0, y + DROP_DY, gx, DROP_END, DROP_JAG, DROP_FORKS, 1.0, 0.0);
                     crackle(p, &b, 0.75 * k, c, 0.35, 1.0);
-                    p.glow(gx, -1.0, 12.0, c[5], 0.5 * k);
+                    p.glow(gx, -1.0, DROP_GLOW, c[5], 0.5 * k);
                     p.px(gx, -1.0, WHITE);
                 }
             }

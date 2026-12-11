@@ -1,6 +1,8 @@
 //! The bolt's forked shape, its halo-body-core inking and its flicker follow Sprite Fusion's open-source
 //! lightning (https://www.spritefusion.com/pixel-art-vfx/lightning), MIT License, Copyright (c) 2026 Hugo Duprez.
-use super::lib_::{crackle, flight, spark, stroke, zigzag, StrokeOpts, FLOOR0};
+use super::lib_::{crackle, crackle_margin, flight, flight_reach, glow_reach, spark, stroke, stroke_margin, zigzag, zigzag_reach, StrokeOpts, FLOOR0, SPARK_TRAIL};
+use pixelfx::core::bounds::{reach, Fly};
+use pixelfx::core::fx::Geometry;
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -9,7 +11,7 @@ pub static EFFECT: Effect = Effect {
         name: "Storm cloud",
         desc: "A storm cloud boils overhead, billows lit from inside by flickering discharges, ragged scud under its flat dark base; rain slants down and once a loop a bolt cracks to the floor.",
         tags: &["lightning", "storm", "weather", "cloud", "rain", "ambient", "loop"],
-        geometry: fixed!(size: [168.0, 176.0], origin: [84.0, 164.0]),
+        geometry,
         duration: 3.0,
         loop_: true,
         fps: 30.0,
@@ -69,6 +71,101 @@ const W0: f64 = -84.0;
 const H0: f64 = TOP - 6.0;
 const GW: usize = 168;
 const GH: usize = (BASE + 8.0 - H0) as usize;
+// a billow wanders this much (sideways, extra sideways for the flat ones, up and down); the top ones boil from
+// `BOIL_BASE` (the rest breathe by `BREATH`) and rise as they do (`BOIL_LIFT` past `BOIL_REF`); their light spreads
+// `LIGHT_R` (round, flat) times their size
+const WOBBLE: [f64; 3] = [3.5, 4.0, 2.0];
+const BOIL_BASE: f64 = 0.82;
+const BOIL_REF: f64 = 0.97;
+const BOIL_LIFT: f64 = 4.0;
+const BREATH: f64 = 0.08;
+const LIGHT_R: [f64; 2] = [2.2, 1.6];
+// the sky glow (y, radius, base and flash strength), scud (spread, drift, length, height under the base, thickness),
+// rain (spread, speed, length, how far the tail trails)
+const SKY_GLOW: [f64; 4] = [-122.0, 80.0, 0.05, 0.22];
+const SCUD_X: f64 = 60.0;
+const SCUD_DRIFT: f64 = 16.0;
+const SCUD_RX: [f64; 2] = [10.0, 20.0];
+const SCUD_Y: [f64; 2] = [3.0, 9.0];
+const SCUD_RY: [f64; 2] = [1.3, 2.2];
+const RAIN_X: f64 = 62.0;
+const RAIN_V: [f64; 2] = [190.0, 240.0];
+const RAIN_L: [f64; 2] = [4.0, 6.5];
+const RAIN_TAIL: f64 = 0.018;
+// the discharge along the belly (how far off the billow it starts and ends, how high), how it strays and forks
+const BELLY_DX: [f64; 2] = [12.0, 22.0];
+const BELLY_Y0: [f64; 2] = [2.0, 6.0];
+const BELLY_Y1: [f64; 2] = [1.0, 5.0];
+const BELLY_JAG: f64 = 0.25;
+const BELLY_FORKS: f64 = 0.5;
+// the bolt: its start's jitter, where it lands, how it strays and forks, its glows (y, radius, strength) and the
+// glow at its root (radius, strength); the floor sparks (life, spread, speed)
+const BOLT_X0: f64 = 4.0;
+const BOLT_X1: f64 = 24.0;
+const BOLT_JAG: f64 = 0.22;
+const BOLT_FORKS: f64 = 0.7;
+const BOLT_GLOWS: [[f64; 3]; 2] = [[-22.0, 78.0, 0.5], [-3.0, 18.0, 0.45]];
+const ROOT_GLOW: [f64; 2] = [84.0, 0.3];
+const SPARK_LIFE: [f64; 2] = [0.25, 0.6];
+const SPARK_SPREAD: f64 = 1.3;
+const SPARK_V: [f64; 2] = [60.0, 200.0];
+
+// the cloud's grid (the field is drawn nowhere else), the glows of the billows that flash, the scud and rain (the
+// slant moves it sideways), the belly discharge, the bolt with its glows and the floor sparks
+fn geometry(o: &Opts) -> Geometry {
+    let (boil, slant, glow) = (o.num("boil"), o.num("slant").abs(), o.num("flash_glow"));
+    let mut e = Extent::new(-W0, -H0, W0 + GW as f64, 0.0).union(glow_reach(0.0, SKY_GLOW[0], SKY_GLOW[1], SKY_GLOW[2] + SKY_GLOW[3]));
+    // billows that flash light the cloud round them
+    let swing = BOIL_LIFT * (BOIL_REF - BOIL_BASE).max(BOIL_BASE + boil - BOIL_REF);
+    let lit = FLASHES.iter().map(|f| f.1).chain([BOLT_B]);
+    for b in lit {
+        let [x, y, v, sq] = BILLOWS[b];
+        let top = y < -112.0 && sq == 1.0;
+        let (wx, wy) = (WOBBLE[0] + if sq < 1.0 { WOBBLE[1] } else { 0.0 }, WOBBLE[2] + if top { swing } else { 0.0 });
+        let r = v * if top { BOIL_BASE + boil } else { 1.0 + BREATH } * if sq < 1.0 { LIGHT_R[1] } else { LIGHT_R[0] };
+        for (dx, dy) in [(-wx, -wy), (-wx, wy), (wx, -wy), (wx, wy)] {
+            e = e.union(glow_reach(x + dx, y + dy, r, glow));
+        }
+    }
+    if o.num("scud") >= 1.0 {
+        let (x, up) = (SCUD_X + SCUD_DRIFT / 2.0 + SCUD_RX[1] + 1.0, -(BASE + SCUD_Y[0] - SCUD_RY[1] - 1.0));
+        e = e.union(Extent::new(x, up, x, 0.0));
+    }
+    if o.num("drops") >= 1.0 {
+        let x = RAIN_X + slant * -(BASE + 4.0) + RAIN_V[1] * slant * RAIN_TAIL * RAIN_L[1] / 4.0 + 5.0;
+        e = e.union(Extent::new(x, -(BASE + 4.0) + RAIN_L[1] + 1.0, x, 1.0));
+    }
+    // the belly discharge runs from one side of a billow that flashes hard to the other (the longest chord, at either
+    // height at each end)
+    for &(_, b, k) in &FLASHES {
+        if k > 0.6 {
+            let [bx, _, _, sq] = BILLOWS[b];
+            let w = WOBBLE[0] + if sq < 1.0 { WOBBLE[1] } else { 0.0 } + BELLY_DX[1];
+            for y0 in BELLY_Y0 {
+                for y1 in BELLY_Y1 {
+                    e = e.union(zigzag_reach(bx - w, BASE - y0, bx + w, BASE - y1, BELLY_JAG, true, 0.0).grow(crackle_margin(0.4)));
+                }
+            }
+        }
+    }
+    for x0 in [BILLOWS[BOLT_B][0] - BOLT_X0, BILLOWS[BOLT_B][0] + BOLT_X0] {
+        for x1 in [-BOLT_X1, BOLT_X1] {
+            e = e.union(zigzag_reach(x0, BASE - 3.0, x1, 0.0, BOLT_JAG, true, 0.0).grow(stroke_margin(1.15, 0.5, 0.0)));
+        }
+        e = e.union(glow_reach(x0, BASE, ROOT_GLOW[0], ROOT_GLOW[1]));
+    }
+    for x1 in [-BOLT_X1, BOLT_X1] {
+        e = e.union(reach(x1, -1.0, 4.5 + 1.0));
+        for g in BOLT_GLOWS {
+            e = e.union(glow_reach(x1, g[0], g[1], g[2]));
+        }
+    }
+    if o.num("floor_sparks") >= 1.0 {
+        let f = Fly::at(-BOLT_X1, -1.0, SPARK_LIFE[1]).x(0.0, 2.0 * BOLT_X1).polar([-PI / 2.0 - SPARK_SPREAD, -PI / 2.0 + SPARK_SPREAD], SPARK_V);
+        e = e.union(flight_reach(&f, &FLOOR0).grow(SPARK_TRAIL));
+    }
+    e.slack().geometry()
+}
 
 fn vis() -> f64 {
     (1.0 - TH.sqrt()).sqrt()
@@ -90,12 +187,12 @@ fn billows(seed: f64, ph: f64, boil_amp: f64) -> Vec<Billow> {
         .map(|(i, &[x, y, v, sq])| {
             let fi = i as f64;
             let top = y < -112.0 && sq == 1.0;
-            let boil = 0.82 + boil_amp * js::pow(js::sin(PI * ((ph + fi * 0.37) % 1.0)), 2.0);
+            let boil = BOIL_BASE + boil_amp * js::pow(js::sin(PI * ((ph + fi * 0.37) % 1.0)), 2.0);
             Billow {
                 sq,
-                x: x + 3.5 * loop_noise(ph, 0.7, seed + fi) + if sq < 1.0 { 4.0 * loop_noise(ph, 0.5, seed + fi + 90.0) } else { 0.0 },
-                y: y + 2.0 * loop_noise(ph, 0.7, seed + fi + 30.0) - if top { 4.0 * (boil - 0.97) } else { 0.0 },
-                r: (v * if top { boil } else { 1.0 + 0.08 * loop_noise(ph, 0.6, seed + fi + 60.0) }) / vis,
+                x: x + WOBBLE[0] * loop_noise(ph, 0.7, seed + fi) + if sq < 1.0 { WOBBLE[1] * loop_noise(ph, 0.5, seed + fi + 90.0) } else { 0.0 },
+                y: y + WOBBLE[2] * loop_noise(ph, 0.7, seed + fi + 30.0) - if top { BOIL_LIFT * (boil - BOIL_REF) } else { 0.0 },
+                r: (v * if top { boil } else { 1.0 + BREATH * loop_noise(ph, 0.6, seed + fi + 60.0) }) / vis,
             }
         })
         .collect()
@@ -188,14 +285,14 @@ fn scud(p: &mut Painter, ph: f64, seed: f64, kr: &[u32], n: usize) {
     let r = rng!(seed, 13);
     for w in 0..n {
         let fw = w as f64;
-        let x0 = r.range(-60.0, 60.0);
-        let y0 = BASE + r.range(3.0, 9.0);
-        let rx = r.range(10.0, 20.0);
-        let ry = r.range(1.3, 2.2);
+        let x0 = r.range(-SCUD_X, SCUD_X);
+        let y0 = BASE + r.range(SCUD_Y[0], SCUD_Y[1]);
+        let rx = r.range(SCUD_RX[0], SCUD_RX[1]);
+        let ry = r.range(SCUD_RY[0], SCUD_RY[1]);
         let off = r.next();
         let u = (ph + off) % 1.0;
         let a = js::pow(js::sin(PI * u), 0.8);
-        let xc = x0 + 16.0 * (u - 0.5);
+        let xc = x0 + SCUD_DRIFT * (u - 0.5);
         let mut y = (y0 - ry - 1.0).floor();
         while y <= y0 + ry + 1.0 {
             let mut x = (xc - rx - 1.0).floor();
@@ -225,8 +322,8 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
     let bs = billows(seed, ph, o.num("boil"));
     let br = rng!(seed, 5, BOLT);
     let ba = f - BOLT;
-    let bx0 = BILLOWS[BOLT_B][0] + br.range(-4.0, 4.0);
-    let bx1 = br.range(-24.0, 24.0);
+    let bx0 = BILLOWS[BOLT_B][0] + br.range(-BOLT_X0, BOLT_X0);
+    let bx1 = br.range(-BOLT_X1, BOLT_X1);
     // what's lighting the cloud this frame (a JS Map: insertion order, set keeps the position)
     let mut flashes: Vec<(usize, f64)> = Vec::new();
     for &(ff, b, k) in &FLASHES {
@@ -246,22 +343,22 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
         }
     }
     let vis = vis();
-    let lights: Vec<[f64; 4]> = flashes.iter().map(|&(b, k)| [bs[b].x, bs[b].y, k, bs[b].r * vis * if bs[b].sq < 1.0 { 1.6 } else { 2.2 }]).collect();
+    let lights: Vec<[f64; 4]> = flashes.iter().map(|&(b, k)| [bs[b].x, bs[b].y, k, bs[b].r * vis * if bs[b].sq < 1.0 { LIGHT_R[1] } else { LIGHT_R[0] }]).collect();
     let flash = lights.iter().fold(0.0, |m, l| js::max(m, l[2]));
 
     // rain
     let slant = o.num("slant");
     cycle(t, P, o.num("drops") as usize, seed + 11.0, |g: &Rng| g.range(0.5, 0.62), |age, _life, r, _| {
-        let x0 = r.range(-62.0, 62.0);
-        let vy = r.range(190.0, 240.0);
+        let x0 = r.range(-RAIN_X, RAIN_X);
+        let vy = r.range(RAIN_V[0], RAIN_V[1]);
         let vx = -vy * slant;
         let tf = (0.0 - (BASE + 4.0)) / vy;
         if age < tf {
             let x = x0 + vx * age;
             let y = BASE + 4.0 + vy * age;
-            let l = r.range(4.0, 6.5);
+            let l = r.range(RAIN_L[0], RAIN_L[1]);
             p.line(
-                x - vx * 0.018 * (l / 4.0),
+                x - vx * RAIN_TAIL * (l / 4.0),
                 y - l,
                 x,
                 y,
@@ -296,41 +393,41 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
     for l in &lights {
         p.glow(l[0], l[1], l[3], c[4], o.num("flash_glow") * l[2]);
     }
-    p.glow(0.0, -122.0, 80.0, c[2], 0.05 + 0.22 * flash);
+    p.glow(0.0, SKY_GLOW[0], SKY_GLOW[1], c[2], SKY_GLOW[2] + SKY_GLOW[3] * flash);
     // a discharge crawls along the belly now and then
     for &(ff, b, k) in &FLASHES {
         if ff == f && k > 0.6 {
             let r = rng!(seed, 7, ff);
             let x = bs[b].x;
-            let x0 = x - r.range(12.0, 22.0);
-            let y0 = BASE - r.range(2.0, 6.0);
-            let x1 = x + r.range(12.0, 22.0);
-            let y1 = BASE - r.range(1.0, 5.0);
-            let bolt = zigzag(&r, x0, y0, x1, y1, 0.25, 0.5, 1.0, 0.0);
+            let x0 = x - r.range(BELLY_DX[0], BELLY_DX[1]);
+            let y0 = BASE - r.range(BELLY_Y0[0], BELLY_Y0[1]);
+            let x1 = x + r.range(BELLY_DX[0], BELLY_DX[1]);
+            let y1 = BASE - r.range(BELLY_Y1[0], BELLY_Y1[1]);
+            let bolt = zigzag(&r, x0, y0, x1, y1, BELLY_JAG, BELLY_FORKS, 1.0, 0.0);
             crackle(p, &bolt, 0.6, &c, 0.4, 1.0);
         }
     }
     // the bolt
     if bolt_on {
         let k = BK[ba as usize];
-        let bolt = zigzag(&rng!(seed, 9, BOLT), bx0, BASE - 3.0, bx1, 0.0, 0.22, 0.7, 1.0, 0.0);
+        let bolt = zigzag(&rng!(seed, 9, BOLT), bx0, BASE - 3.0, bx1, 0.0, BOLT_JAG, BOLT_FORKS, 1.0, 0.0);
         stroke(p, &bolt, k, &c, if ba == 0.0 { 1.15 } else { 1.0 }, &StrokeOpts { hero: ba == 0.0, ..StrokeOpts::default() });
         p.circle(bx1, -1.0, 3.0 * k + 1.5, c[2], 1.0);
         p.circle(bx1, -1.0, 3.0 * k + 0.5, c[5], 1.0);
         p.circle(bx1, -1.0, 2.0 * k, WHITE, 1.0);
-        p.glow(bx1, -22.0, 78.0, c[3], 0.5 * k);
-        p.glow(bx1, -3.0, 18.0, c[5], 0.45 * k);
-        p.glow(bx0, BASE, 84.0, c[4], 0.3 * k);
+        p.glow(bx1, BOLT_GLOWS[0][0], BOLT_GLOWS[0][1], c[3], BOLT_GLOWS[0][2] * k);
+        p.glow(bx1, BOLT_GLOWS[1][0], BOLT_GLOWS[1][1], c[5], BOLT_GLOWS[1][2] * k);
+        p.glow(bx0, BASE, ROOT_GLOW[0], c[4], ROOT_GLOW[1] * k);
     }
     let sa = (((t - BOLT / FPS) % P) + P) % P;
     for j in 0..o.num("floor_sparks") as usize {
         let q = rng!(seed, 31, j);
-        let life = q.range(0.25, 0.6);
+        let life = q.range(SPARK_LIFE[0], SPARK_LIFE[1]);
         if sa >= life {
             continue;
         }
-        let a = -PI / 2.0 + q.range(-1.3, 1.3);
-        let sp = q.range(60.0, 200.0);
+        let a = -PI / 2.0 + q.range(-SPARK_SPREAD, SPARK_SPREAD);
+        let sp = q.range(SPARK_V[0], SPARK_V[1]);
         let [x, y, vx, vy] = flight(bx1, -1.0, js::cos(a) * sp, js::sin(a) * sp, sa, &FLOOR0);
         spark(p, x, y, vx, vy, 1.0 - sa / life, &s);
     }
