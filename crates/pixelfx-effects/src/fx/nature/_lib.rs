@@ -6,8 +6,17 @@
 #![allow(dead_code)]
 #![allow(clippy::too_many_arguments)]
 
+use pixelfx::core::bounds::glow_reach;
 use pixelfx::core::js;
 use pixelfx::core::*;
+
+/// How far a stone's corners are from its centre, in units of its size.
+pub const STONE_R: [f64; 2] = [0.72, 1.12];
+
+/// How far a stone of size `s` reaches from its centre in `reach` terms (a cell past its corners).
+pub fn rock_r(s: f64) -> f64 {
+    STONE_R[1] * s + 1.0
+}
 
 /// Corners of an irregular stone, unit size, in angular order. JS default n = R.int(5, 7) (pass None).
 pub fn stone_shape(r: &Rng, n: Option<f64>) -> Vec<[f64; 2]> {
@@ -21,7 +30,7 @@ pub fn stone_shape(r: &Rng, n: Option<f64>) -> Vec<[f64; 2]> {
     let mut i = 0.0;
     while i < n {
         let a = a0 + ((i + r.range(-0.28, 0.28)) * TAU) / n;
-        let rr = r.range(0.72, 1.12);
+        let rr = r.range(STONE_R[0], STONE_R[1]);
         pts.push([js::cos(a) * rr, js::sin(a) * rr * squash]);
         i += 1.0;
     }
@@ -360,7 +369,7 @@ pub fn draw_spike(p: &mut Painter, x: f64, base: f64, h: f64, w: f64, lean: f64,
                             p.line(ax + 1.0, ay, bx + 1.0, by, st[0], a);
                             p.line(ax, ay, bx, by, if hot > 0.7 { gl[4] } else if hot > 0.4 { gl[3] } else if hot > 0.2 { gl[2] } else { gl[1] }, a);
                             if k.is_multiple_of(2) {
-                                p.glow(bx, by, 7.0, gl[2], 0.35 * hot);
+                                p.glow(bx, by, SPIKE_CRACK_GLOW[0], gl[2], SPIKE_CRACK_GLOW[1] * hot);
                             }
                         }
                         _ => {
@@ -415,13 +424,20 @@ pub fn spike_crack(r: &Rng, u0: f64, v0: f64, dir: f64) -> Vec<[f64; 2]> {
     pts
 }
 
+/// How far a floor crack steps along each time.
+pub const FLOOR_STEP: [f64; 2] = [2.0, 5.0];
+pub const FLOOR_DEPTH: f64 = 2.0;
+
+/// A lit crack in a spike: the radius and strength of the glow at each of its joints.
+pub const SPIKE_CRACK_GLOW: [f64; 2] = [7.0, 0.35];
+
 /// A jagged floor crack from x = 0 out to side * len: points [x, y], y 0..3 into the floor.
 pub fn floor_crack(r: &Rng, side: f64, len: f64) -> Vec<[f64; 2]> {
     let mut pts = vec![[0.0, 0.0]];
     let mut x: f64 = 0.0;
     while x.abs() < len {
-        x += side * r.range(2.0, 5.0);
-        pts.push([x, r.int(0.0, 2.0)]);
+        x += side * r.range(FLOOR_STEP[0], FLOOR_STEP[1]);
+        pts.push([x, r.int(0.0, FLOOR_DEPTH)]);
     }
     pts
 }
@@ -476,6 +492,11 @@ pub fn draw_leaf(p: &mut Painter, x: f64, y: f64, len: f64, wid: f64, ang: f64, 
     }
     // the stem trails off the base
     p.dot(xx - ca * (len / 2.0 + 1.0), yy - sa * (len / 2.0 + 1.0), pal[1], alpha);
+}
+
+/// How far `draw_leaf` of length `len` reaches from its centre, in any direction.
+pub fn leaf_reach(len: f64) -> f64 {
+    (len / 2.0 + 2.0).ceil() + 1.0
 }
 
 /// One droplet: `{ x, y, vx, vy, s, delay }`.
@@ -551,13 +572,68 @@ impl Drops {
     }
 }
 
+/// How far a drawn drop reaches from its centre: the glow of a size-2 drop (3 + 1.5 s, strength 0.3) or its
+/// 5-cell streak, whichever is more.
+pub const DROP_R: f64 = 6.5;
+
+/// The launches `[vx, vy]` of bodies that leave at an angle in `a` and a speed in `v`: the angles scanned at the
+/// ends and the middle of the speeds.
+pub fn polar_launches(a: [f64; 2], v: [f64; 2]) -> Vec<[f64; 2]> {
+    const STEPS: usize = 48;
+    let mut out = Vec::new();
+    for i in 0..=STEPS {
+        let g = a[0] + (a[1] - a[0]) * i as f64 / STEPS as f64;
+        for s in [v[0], (v[0] + v[1]) / 2.0, v[1]] {
+            out.push([js::cos(g) * s, js::sin(g) * s]);
+        }
+    }
+    out
+}
+
+/// The launches `[vx, vy]` over a box of speeds (`[lo, hi]` each): a 5 by 5 grid.
+pub fn grid_launches(vx: [f64; 2], vy: [f64; 2]) -> Vec<[f64; 2]> {
+    let at = |r: [f64; 2], i: usize| r[0] + (r[1] - r[0]) * i as f64 / 4.0;
+    (0..5).flat_map(|i| (0..5).map(move |j| (i, j))).map(|(i, j)| [at(vx, i), at(vy, j)]).collect()
+}
+
+/// Where `Drops` fly: each launch of `launches` from each corner of the start box (`x` and `y`, each `[lo, hi]`), at
+/// each of `sizes`, stepped at the sim's finest step until it lands on a floor at `floor`; the cells they and
+/// their glow cover.
+pub fn drops_reach(x: [f64; 2], y: [f64; 2], launches: &[[f64; 2]], sizes: &[f64], floor: f64) -> Extent {
+    let mut ds = Drops::new(Some(Box::new(move |_| floor)));
+    for sx in x {
+        for sy in y {
+            for &[vx, vy] in launches {
+                for &s in sizes {
+                    ds.add(sx, sy, vx, vy, s, 0.0);
+                }
+            }
+        }
+    }
+    let mut seen = [f64::MAX, f64::MAX, f64::MIN, f64::MIN];
+    let mut see = |x: f64, y: f64| seen = [seen[0].min(x), seen[1].min(y), seen[2].max(x), seen[3].max(y)];
+    for d in &ds.list {
+        see(d.x, d.y);
+    }
+    for _ in 0..4096 {
+        if ds.list.is_empty() {
+            break;
+        }
+        ds.update(SIM_STEP, |d, _| see(d.x, d.y));
+        for d in &ds.list {
+            see(d.x, d.y);
+        }
+    }
+    Extent::new(-seen[0], -seen[1], seen[2], seen[3]).grow(DROP_R)
+}
+
 /// A puff of gas: a darker belly hanging low, a body, a denser core, a lit cap up and to the left (hi: a rim).
 /// JS default hi = 0.
 pub fn gas_puff(p: &mut Painter, x: f64, y: f64, r: f64, a: f64, belly: u32, body: u32, cap: u32, hi: u32) {
     if a < 0.02 || r < 0.6 {
         return;
     }
-    p.disc(x + r * 0.06, y + r * 0.28, r * 0.9, belly, a * 0.55);
+    p.disc(x + r * GAS_BELLY[0], y + r * GAS_BELLY[1], r * GAS_BELLY[2], belly, a * 0.55);
     p.disc(x, y, r, body, a * 0.45);
     p.disc(x + r * 0.03, y - r * 0.02, r * 0.76, body, a * 0.5);
     p.disc(x - r * 0.2, y - r * 0.34, r * 0.52, cap, a * 0.45);
@@ -646,12 +722,12 @@ impl Gas {
     }
     pub fn at(&self, q: &GasPuff, t: f64) -> GasAt {
         let age = t - q.t0;
-        let e = 1.0 - js::exp(-age * 2.2);
+        let e = 1.0 - js::exp(-age * GAS_DRAG);
         let sw = js::min(1.0, age);
-        let x = q.x + (q.vx / 2.2) * e + js::sin(t * 1.7 + q.seed) * 2.5 * sw;
-        let y = q.y + (q.vy / 2.2) * e - q.rise * age + js::sin(t * 1.3 + q.seed * 2.0) * 1.5 * sw;
+        let x = q.x + (q.vx / GAS_DRAG) * e + js::sin(t * 1.7 + q.seed) * GAS_SWAY[0] * sw;
+        let y = q.y + (q.vy / GAS_DRAG) * e - q.rise * age + js::sin(t * 1.3 + q.seed * 2.0) * GAS_SWAY[1] * sw;
         let u = clamp01(age / js::max(0.01, q.end - q.t0));
-        let r = q.r0 + (q.r1 - q.r0) * (1.0 - js::pow(1.0 - js::min(1.0, age / 1.2), 3.0));
+        let r = q.r0 + (q.r1 - q.r0) * (1.0 - js::pow(1.0 - js::min(1.0, age / GAS_SWELL), 3.0));
         GasAt { x, y, r, a: clamp01(age / 0.15) * (1.0 - clamp01((u - 0.4) / 0.6)), u }
     }
     /// `draw(p, t, belly, body, cap, hi = 0, k = 1, glow = 0)`
@@ -667,4 +743,42 @@ impl Gas {
             }
         }
     }
+}
+
+/// How hard the air drags a gas puff's push (1/s), how far it sways sideways and up (px), and how long it takes to
+/// swell to its full radius (s): `Gas::at`.
+pub const GAS_DRAG: f64 = 2.2;
+pub const GAS_SWAY: [f64; 2] = [2.5, 1.5];
+pub const GAS_SWELL: f64 = 1.2;
+/// A puff's belly disc: how far it sits off the middle (across, down) and its radius, as a share of the puff's.
+pub const GAS_BELLY: [f64; 3] = [0.06, 0.28, 0.9];
+
+/// What puffs launched alike cover, drawn by `Gas::draw`: they start anywhere in `x` and `y` (each `[lo, hi]`), are
+/// pushed at `vx` and `vy` (px/s) and lifted by `rise` (px/s), live `life` seconds and never swell past radius `r`.
+/// `glow` is `Gas::draw`'s glow strength (the `k` passed), 0 without one.
+#[allow(clippy::too_many_arguments)]
+pub fn gas_reach(x: [f64; 2], y: [f64; 2], vx: [f64; 2], vy: [f64; 2], rise: [f64; 2], r: f64, life: f64, glow: f64) -> Extent {
+    // the push is spent as `1 - exp(-age drag)`, which only grows: its far end is that of the whole life
+    let far = (1.0 - js::exp(-life * GAS_DRAG)) / GAS_DRAG;
+    let cx = [x[0] + js::min(0.0, vx[0] * far) - GAS_SWAY[0], x[1] + js::max(0.0, vx[1] * far) + GAS_SWAY[0]];
+    // up and down the push and the rise pull on each other, so look along the whole life at the four corners
+    let mut cy = [f64::MAX, f64::MIN];
+    for i in 0..=400 {
+        let age = life * i as f64 / 400.0;
+        let s = (1.0 - js::exp(-age * GAS_DRAG)) / GAS_DRAG;
+        for v in vy {
+            for l in rise {
+                let d = v * s - l * age;
+                cy = [cy[0].min(y[0] + d - GAS_SWAY[1]), cy[1].max(y[1] + d + GAS_SWAY[1])];
+            }
+        }
+    }
+    let centre = Extent::new(-cx[0], -cy[0], cx[1], cy[1]);
+    // discs reach the radius and half a cell; the belly hangs lowest
+    let disc = Extent::new(r + 0.5, r + 0.5, r + 0.5, r * (GAS_BELLY[1] + GAS_BELLY[2]) + 0.5);
+    let mut e = centre.plus(disc);
+    if glow > 0.0 {
+        e = e.union(centre.plus(glow_reach(0.0, 0.0, r * 1.6, 0.07 * glow)));
+    }
+    e
 }

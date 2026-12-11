@@ -1,8 +1,9 @@
 // The hold-then-break (it closes round the character, holds with glints, cracks, then bursts into tumbling
 // pieces, mist and light) is adapted from Sprite Fusion's open-source ice freeze (https://www.spritefusion.com/pixel-art-vfx/ice),
 // MIT License, Copyright (c) 2026 Hugo Duprez.
-use super::lib_::{draw_leaf, draw_rock, floor_crack, stone_shape};
-use pixelfx::core::fx::Step;
+use super::lib_::{draw_leaf, draw_rock, floor_crack, leaf_reach, rock_r, stone_shape, FLOOR_DEPTH, FLOOR_STEP};
+use pixelfx::core::bounds::{box_reach, dust, glow_reach, grit, mote, rect, smoke, twinkle, Fly};
+use pixelfx::core::fx::{Geometry, Step};
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -13,7 +14,7 @@ pub static EFFECT: Effect = Effect {
         name: "Root snare",
         desc: "The floor cracks and roots burst up round the character, spiralling round its legs; they cinch tight with a snap, hold, then crack and crumble into bark and dust.",
         tags: &["nature", "roots", "plant", "snare", "root", "status", "actor", "one-shot"],
-        geometry: fixed!(size: [128.0, 96.0], origin: [64.0, 78.0]),
+        geometry,
         duration: DUR,
         loop_: false,
         fps: 30.0,
@@ -80,6 +81,151 @@ const SY: f64 = 0.34;
 const CINCH: f64 = 0.62;
 const BREAK: f64 = 1.75;
 const NP: usize = 48;
+// the roots: where they start and end out from the feet, how high they climb, how many turns, how far they cinch in,
+// their width (at the foot, what it thins by, the edge beyond it), their buds' leaves
+const R0: [f64; 2] = [14.0, 19.0];
+const LEG: [f64; 2] = [8.0, 10.0];
+const H: [f64; 2] = [13.0, 21.0];
+const TURNS: [f64; 2] = [1.1, 1.6];
+const CINCH_BY: f64 = 1.6;
+const ROOT_W: [f64; 2] = [1.4, 3.6];
+const ROOT_EDGE: f64 = 0.35;
+const LEAF: [f64; 2] = [5.0, 1.6];
+const LEAF_AT: [f64; 2] = [2.0, -2.0];
+// the cracks in the floor (length, glow radius and strength) and the glow it holds in (height, radius, strength)
+const CRACK_LEN: [f64; 2] = [18.0, 26.0];
+const CRACK_GLOW: [f64; 2] = [6.0, 0.3];
+const HOLD_A: [f64; 3] = [-12.0, 30.0, 0.3];
+const HOLD_B: [f64; 3] = [-1.0, 22.0, 0.16];
+// the glints as they cinch, and the lights when they burst, cinch and break (height, radius, strength)
+const SNAP_SPARKS: [[f64; 2]; 3] = [[-8.0, -6.0], [8.0, -10.0], [-7.0, -15.0]];
+const SNAP_ARM: f64 = 5.0;
+const SNAP_K: f64 = 0.4;
+const BURST_LIGHT: [f64; 3] = [-4.0, 20.0, 0.35];
+const CINCH_LIGHT_A: [f64; 3] = [-10.0, 40.0, 0.5];
+const CINCH_LIGHT_B: [f64; 3] = [-10.0, 16.0, 0.4];
+const BREAK_LIGHT: [f64; 3] = [-10.0, 36.0, 0.4];
+// grit as the floor opens (spread, sideways speed, rise, life)
+const OPEN_GRIT: [f64; 5] = [22.0, 20.0, 30.0, 90.0, 0.9];
+const OPEN_GRIT_FROM: f64 = 4.0;
+// chips thrown up as a root bursts: sideways speed, rise, size, life
+const BURST_VX: f64 = 60.0;
+const BURST_VY: [f64; 2] = [60.0, 160.0];
+const BURST_S: [f64; 2] = [1.2, 2.0];
+const BURST_LIFE: [f64; 2] = [0.6, 0.9];
+const BURST_DUST_VX: f64 = 25.0;
+const BURST_DUST_VY: [f64; 2] = [4.0, 18.0];
+const BURST_DUST_LIFE: [f64; 2] = [0.4, 0.8];
+const BURST_DUST_SIZE: [f64; 2] = [2.0, 3.5];
+// the dust and stars shaken out as they cinch, and the motes while they hold
+const SNAP_DUST_X: f64 = 12.0;
+const SNAP_DUST_Y: f64 = 4.0;
+const SNAP_DUST_VX: [f64; 2] = [20.0, 60.0];
+const SNAP_DUST_VY: [f64; 2] = [4.0, 14.0];
+const SNAP_DUST_LIFE: [f64; 2] = [0.5, 0.9];
+const SNAP_DUST_SIZE: [f64; 2] = [2.0, 3.5];
+const STAR_X: f64 = 9.0;
+const STAR_Y: [f64; 2] = [4.0, 20.0];
+const STAR_VY: f64 = -4.0;
+const STAR_LIFE: [f64; 2] = [0.25, 0.5];
+const STAR_SIZE: [f64; 2] = [0.8, 1.8];
+const MOTE_X: f64 = 9.0;
+const MOTE_Y: [f64; 2] = [3.0, 18.0];
+const MOTE_VX: f64 = 6.0;
+const MOTE_VY: [f64; 2] = [14.0, 30.0];
+const MOTE_LIFE: [f64; 2] = [0.5, 0.9];
+// the crumble: sideways speed (and how much more the farther out it is), rise, life, grit and mist
+const CRUMBLE_VX: [f64; 2] = [25.0, 85.0];
+const CRUMBLE_PULL: f64 = 3.0;
+const CRUMBLE_VY: [f64; 2] = [50.0, 150.0];
+const CRUMBLE_LIFE: [f64; 2] = [0.7, 0.95];
+const CRUMBLE_S: [f64; 2] = [1.5, 3.0];
+const CRUMBLE_GRIT_VX: f64 = 40.0;
+const CRUMBLE_GRIT_VY: [f64; 2] = [20.0, 80.0];
+const CRUMBLE_GRIT_LIFE: [f64; 2] = [0.6, 0.9];
+const MIST_X: f64 = 12.0;
+const MIST_Y: [f64; 2] = [2.0, 16.0];
+const MIST_VX: f64 = 25.0;
+const MIST_VY: [f64; 2] = [5.0, 20.0];
+const MIST_LIFE: [f64; 2] = [0.6, 0.9];
+const MIST_SIZE: [f64; 2] = [3.0, 5.0];
+// how chips fall: gravity, the speed past which they bounce, what they keep going up and sideways
+const CHIP_G: f64 = 950.0;
+const CHIP_BOUNCE: [f64; 3] = [110.0, 0.3, 0.5];
+
+// how far a chip thrown out to the right gets, falling and bouncing, from the corners of where it starts
+fn chip_reach(x: f64, y: [f64; 2], vx: f64, up: [f64; 2], life: f64, size: f64) -> Extent {
+    let dt = 1.0 / 240.0;
+    let mut e = Extent::ZERO;
+    for y in y {
+        for up in up {
+            let mut c = Chip { x, y, vx, vy: -up, a: 0.0, va: 0.0, s: size, pts: Vec::new(), life };
+            e = e.union(Extent::point(c.x, c.y));
+            for _ in 0..(life / dt) as usize {
+                c.fall(dt);
+                e = e.union(Extent::point(c.x, c.y));
+            }
+        }
+    }
+    let both = e.union(Extent::new(e.r, e.t, e.l, e.b));
+    both.grow(rock_r(size))
+}
+
+// the roots and what clings to them, the cracks and lights, the chips and dust thrown out
+fn geometry(o: &Opts) -> Geometry {
+    let (reach, length) = (o.num("reach"), o.num("length"));
+    let (r0, rad) = (R0[1] * reach, (R0[1] * reach).max(LEG[1]));
+    let rise = H[1] * length + rad * SY;
+    let w = (ROOT_W[0] + ROOT_W[1]) / 2.0 + ROOT_EDGE;
+    // roots, the flash along them, buds' leaves
+    let mut e = rect([-rad, rad], [-rise, 0.0]).grow(w + 2.0);
+    e = e.union(box_reach(-rad, -rise, rad, rad * SY));
+    e = e.union(rect([-rad + LEAF_AT[0], rad + LEAF_AT[0]], [-rise + LEAF_AT[1], rad * SY + LEAF_AT[1]]).grow(leaf_reach(LEAF[0])));
+    // cracks, lights and glows
+    let c = CRACK_LEN[1] + FLOOR_STEP[1];
+    e = e.union(box_reach(-c, 0.0, c, FLOOR_DEPTH + 1.0));
+    for side in [-1.0, 1.0] {
+        e = e.union(glow_reach(side * c, FLOOR_DEPTH, CRACK_GLOW[0], CRACK_GLOW[1]));
+        e = e.union(glow_reach(side * r0, BURST_LIGHT[0], BURST_LIGHT[1], BURST_LIGHT[2]));
+    }
+    for l in [CINCH_LIGHT_A, CINCH_LIGHT_B, BREAK_LIGHT, HOLD_A, HOLD_B] {
+        e = e.union(glow_reach(0.0, l[0], l[1], l[2]));
+    }
+    for [x, y] in SNAP_SPARKS {
+        e = e.union(glow_reach(x, y, 4.0 + 2.0 * js::round(SNAP_ARM), SNAP_K));
+    }
+    // grit as the floor opens, the dust at each burst, motes and stars while it holds
+    let g = OPEN_GRIT;
+    e = e.union(grit(&Fly::over([-g[0], g[0]], [-1.0; 2], [-g[1], g[1]], [-g[3], -g[2]], g[4]), 0.0, 1.0));
+    let f = Fly::over([-r0, r0], [-1.0; 2], [-BURST_DUST_VX, BURST_DUST_VX], [-BURST_DUST_VY[1], -BURST_DUST_VY[0]], BURST_DUST_LIFE[1]);
+    e = e.union(dust(&f, BURST_DUST_SIZE[1]));
+    let f = Fly::over([-MOTE_X, MOTE_X], [-MOTE_Y[1], -MOTE_Y[0]], [-MOTE_VX, MOTE_VX], [-MOTE_VY[1], -MOTE_VY[0]], MOTE_LIFE[1]);
+    e = e.union(mote(&f, 0.6));
+    let f = Fly::over([-STAR_X, STAR_X], [-STAR_Y[1], -STAR_Y[0]], [0.0; 2], [STAR_VY; 2], STAR_LIFE[1]);
+    e = e.union(twinkle(&f, STAR_SIZE[1]));
+    if o.num("snap_dust") > 0.0 {
+        let f = Fly::over([-SNAP_DUST_X, SNAP_DUST_X], [-SNAP_DUST_Y, 0.0], [-SNAP_DUST_VX[1], SNAP_DUST_VX[1]], [-SNAP_DUST_VY[1], -SNAP_DUST_VY[0]], SNAP_DUST_LIFE[1]);
+        e = e.union(dust(&f, SNAP_DUST_SIZE[1]));
+    }
+    if o.num("mist") > 0.0 {
+        let f = Fly::over([-MIST_X, MIST_X], [-MIST_Y[1], -MIST_Y[0]], [-MIST_VX, MIST_VX], [-MIST_VY[1], -MIST_VY[0]], MIST_LIFE[1]);
+        e = e.union(smoke(&f, MIST_SIZE[1], false));
+    }
+    // chips and grit the roots crumble into
+    let broke = js::min(CRUMBLE_LIFE[1], DUR - 0.05 - BREAK);
+    if o.num("chips") > 0.0 {
+        e = e.union(chip_reach(r0, [-1.0; 2], BURST_VX, BURST_VY, BURST_LIFE[1], BURST_S[1]));
+    }
+    for i in 2..NP {
+        let s = i as f64 / NP as f64;
+        let rs = lerp(r0, LEG[1] - CINCH_BY, ease::out_cubic(js::min(1.0, s * 3.5)));
+        let top = -(H[1] * length) * js::pow(s, 1.05) - rs * SY;
+        e = e.union(chip_reach(rs, [js::min(top, -1.0), -1.0], CRUMBLE_VX[1] + CRUMBLE_PULL * rs, CRUMBLE_VY, broke, CRUMBLE_S[1]));
+    }
+    let f = Fly::over([-rad, rad], [-rise, -1.0], [-CRUMBLE_GRIT_VX, CRUMBLE_GRIT_VX], [-CRUMBLE_GRIT_VY[1], -CRUMBLE_GRIT_VY[0]], js::min(CRUMBLE_GRIT_LIFE[1], DUR - 0.05 - BREAK));
+    e = e.union(grit(&f, 0.0, 2.0));
+    e.slack().geometry()
+}
 
 struct Root {
     th0: f64,
@@ -107,7 +253,7 @@ fn path(r: &Root, cinch: f64) -> Vec<Pt> {
     for i in 0..=NP {
         let s = i as f64 / NP as f64;
         let th = r.th0 + r.dir * TAU * r.turns * s;
-        let rad = lerp(r.r0, r.leg - cinch * 1.6, ease::out_cubic(js::min(1.0, s * 3.5)));
+        let rad = lerp(r.r0, r.leg - cinch * CINCH_BY, ease::out_cubic(js::min(1.0, s * 3.5)));
         pts.push(Pt { x: js::cos(th) * rad, y: -r.h * js::pow(s, 1.05) + js::sin(th) * rad * SY, z: js::sin(th), s });
     }
     pts
@@ -132,7 +278,7 @@ fn root(p: &mut Painter, pts: &[Pt], g: f64, c: &[u32], back: bool, a: f64) {
         let nx = -dy / l;
         let ny = dx / l;
         let up = if nx * -0.6 + ny * -0.8 > 0.0 { 1.0 } else { -1.0 };
-        let w = (1.4 + 3.6 * js::pow(1.0 - pa.s, 0.8)) / 2.0 + 0.35;
+        let w = (ROOT_W[0] + ROOT_W[1] * js::pow(1.0 - pa.s, 0.8)) / 2.0 + ROOT_EDGE;
         let dim = if back { 1 } else { 0 };
         let mut y = (js::min(pa.y, pb.y) - w - 1.0).floor();
         while y <= (js::max(pa.y, pb.y) + w + 1.0).ceil() {
@@ -201,6 +347,28 @@ struct Chip {
     life: f64,
 }
 
+impl Chip {
+    // gravity, then a bounce off the floor if it hits hard, or a stop if it lands soft
+    fn fall(&mut self, dt: f64) {
+        self.vy += CHIP_G * dt;
+        self.x += self.vx * dt;
+        self.y += self.vy * dt;
+        self.a += self.va * dt;
+        if self.y > 0.0 && self.vy > 0.0 {
+            if self.vy > CHIP_BOUNCE[0] {
+                self.y = 0.0;
+                self.vy *= -CHIP_BOUNCE[1];
+                self.vx *= CHIP_BOUNCE[2];
+            } else {
+                self.y = 0.0;
+                self.va = 0.0;
+                self.vx = 0.0;
+                self.vy = 0.0;
+            }
+        }
+    }
+}
+
 struct RootSnare {
     c: Vec<u32>,
     g: Vec<u32>,
@@ -231,19 +399,19 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
             let fi = i as f64;
             let th0 = (fi / n as f64) * TAU + r.range(-0.3, 0.3);
             let dir = if i % 2 != 0 { 1.0 } else { -1.0 };
-            let turns = r.range(1.1, 1.6) * turns;
-            let r0 = r.range(14.0, 19.0) * reach;
-            let leg = r.range(8.0, 10.0);
-            let h = r.range(13.0, 21.0) * length;
+            let turns = r.range(TURNS[0], TURNS[1]) * turns;
+            let r0 = r.range(R0[0], R0[1]) * reach;
+            let leg = r.range(LEG[0], LEG[1]);
+            let h = r.range(H[0], H[1]) * length;
             let at = 0.16 + fi * (0.07 * (5.0 / n as f64)) + r.range(0.0, 0.04);
             let b0 = r.range(0.35, 0.55);
             let b1 = r.range(0.6, 0.85);
             Root { th0, dir, turns, r0, leg, h, at, buds: [b0, b1], burst: false }
         })
         .collect();
-    let l0 = r.range(18.0, 26.0);
+    let l0 = r.range(CRACK_LEN[0], CRACK_LEN[1]);
     let c0 = floor_crack(&r, -1.0, l0);
-    let l1 = r.range(18.0, 26.0);
+    let l1 = r.range(CRACK_LEN[0], CRACK_LEN[1]);
     let c1 = floor_crack(&r, 1.0, l1);
     Box::new(RootSnare { c, g, r, ps, lights: Lights::new(), chips: Vec::new(), roots, cracks: vec![c0, c1], t: 0.0, cinched: false, broken: false, chips_n: o.num("chips") as usize, snap_dust: o.num("snap_dust") as usize, crumble: o.num("crumble") as usize, mist: o.num("mist") as usize })
 }
@@ -266,10 +434,10 @@ impl Sim for RootSnare {
         let f = js::min(1.0, dt * 120.0);
         if t < 0.4 && r.chance(0.3 * f) {
             let sd = r.sign();
-            let x = sd * r.range(4.0, 22.0);
-            let vx = r.range(-20.0, 20.0);
-            let vy = -r.range(30.0, 90.0);
-            let life = r.range(0.5, 0.9);
+            let x = sd * r.range(OPEN_GRIT_FROM, OPEN_GRIT[0]);
+            let vx = r.range(-OPEN_GRIT[1], OPEN_GRIT[1]);
+            let vy = -r.range(OPEN_GRIT[2], OPEN_GRIT[3]);
+            let life = r.range(0.5, OPEN_GRIT[4]);
             let col = r.pick(&[c[5], c[4]]);
             self.ps.spawn(P::GRIT, x, -1.0, vx, vy, life, col, 1.0, 0.0, 0);
         }
@@ -278,80 +446,80 @@ impl Sim for RootSnare {
                 self.roots[ri].burst = true;
                 let x = js::cos(self.roots[ri].th0) * self.roots[ri].r0;
                 for _ in 0..self.chips_n {
-                    let vx = r.range(-60.0, 60.0);
-                    let vy = -r.range(60.0, 160.0);
+                    let vx = r.range(-BURST_VX, BURST_VX);
+                    let vy = -r.range(BURST_VY[0], BURST_VY[1]);
                     let a = r.range(0.0, TAU);
                     let va = r.range(-15.0, 15.0);
-                    let s = r.range(1.2, 2.0);
+                    let s = r.range(BURST_S[0], BURST_S[1]);
                     let pts = stone_shape(&r, None);
-                    let life = r.range(0.6, 0.9);
+                    let life = r.range(BURST_LIFE[0], BURST_LIFE[1]);
                     self.chips.push(Chip { x, y: -1.0, vx, vy, a, va, s, pts, life });
                 }
                 for _ in 0..3 {
-                    let vx = r.range(-25.0, 25.0);
-                    let vy = -r.range(4.0, 18.0);
-                    let life = r.range(0.4, 0.8);
-                    let size = r.range(2.0, 3.5);
+                    let vx = r.range(-BURST_DUST_VX, BURST_DUST_VX);
+                    let vy = -r.range(BURST_DUST_VY[0], BURST_DUST_VY[1]);
+                    let life = r.range(BURST_DUST_LIFE[0], BURST_DUST_LIFE[1]);
+                    let size = r.range(BURST_DUST_SIZE[0], BURST_DUST_SIZE[1]);
                     self.ps.spawn(P::DUST, x, -1.0, vx, vy, life, c[5], size, 0.0, 0);
                 }
-                self.lights.add(x, -4.0, 20.0, g[2], 0.35, 0.3);
+                self.lights.add(x, BURST_LIGHT[0], BURST_LIGHT[1], g[2], BURST_LIGHT[2], 0.3);
             }
         }
         if !self.cinched && t >= CINCH {
             self.cinched = true;
-            self.lights.add(0.0, -10.0, 40.0, g[3], 0.5, 0.3);
-            self.lights.add(0.0, -10.0, 16.0, WHITE, 0.4, 0.06);
+            self.lights.add(0.0, CINCH_LIGHT_A[0], CINCH_LIGHT_A[1], g[3], CINCH_LIGHT_A[2], 0.3);
+            self.lights.add(0.0, CINCH_LIGHT_B[0], CINCH_LIGHT_B[1], WHITE, CINCH_LIGHT_B[2], 0.06);
             for _ in 0..self.snap_dust {
-                let x = r.range(-12.0, 12.0);
-                let y = -r.range(0.0, 4.0);
-                let vx = r.sign() * r.range(20.0, 60.0);
-                let vy = -r.range(4.0, 14.0);
-                let life = r.range(0.5, 0.9);
-                let size = r.range(2.0, 3.5);
+                let x = r.range(-SNAP_DUST_X, SNAP_DUST_X);
+                let y = -r.range(0.0, SNAP_DUST_Y);
+                let vx = r.sign() * r.range(SNAP_DUST_VX[0], SNAP_DUST_VX[1]);
+                let vy = -r.range(SNAP_DUST_VY[0], SNAP_DUST_VY[1]);
+                let life = r.range(SNAP_DUST_LIFE[0], SNAP_DUST_LIFE[1]);
+                let size = r.range(SNAP_DUST_SIZE[0], SNAP_DUST_SIZE[1]);
                 self.ps.spawn(P::DUST, x, y, vx, vy, life, c[5], size, 0.0, 0);
             }
             for _ in 0..6 {
-                let x = r.range(-9.0, 9.0);
-                let y = -r.range(4.0, 20.0);
-                let life = r.range(0.25, 0.5);
-                let size = r.range(0.8, 1.8);
+                let x = r.range(-STAR_X, STAR_X);
+                let y = -r.range(STAR_Y[0], STAR_Y[1]);
+                let life = r.range(STAR_LIFE[0], STAR_LIFE[1]);
+                let size = r.range(STAR_SIZE[0], STAR_SIZE[1]);
                 let delay = r.range(0.0, 0.1);
-                self.ps.spawn(P::STAR, x, y, 0.0, -4.0, life, g[3], size, delay, 0);
+                self.ps.spawn(P::STAR, x, y, 0.0, STAR_VY, life, g[3], size, delay, 0);
             }
         }
         // while it holds, motes of green rise off the roots
         if t > CINCH && t < BREAK && r.chance(0.06 * f) {
-            let x = r.range(-9.0, 9.0);
-            let y = -r.range(3.0, 18.0);
-            let vx = r.range(-6.0, 6.0);
-            let vy = -r.range(14.0, 30.0);
-            let life = r.range(0.5, 0.9);
+            let x = r.range(-MOTE_X, MOTE_X);
+            let y = -r.range(MOTE_Y[0], MOTE_Y[1]);
+            let vx = r.range(-MOTE_VX, MOTE_VX);
+            let vy = -r.range(MOTE_VY[0], MOTE_VY[1]);
+            let life = r.range(MOTE_LIFE[0], MOTE_LIFE[1]);
             self.ps.spawn(P::MOTE, x, y, vx, vy, life, g[3], 0.6, 0.0, 0);
         }
         if !self.broken && t >= BREAK {
             self.broken = true;
-            self.lights.add(0.0, -10.0, 36.0, g[2], 0.4, 0.25);
+            self.lights.add(0.0, BREAK_LIGHT[0], BREAK_LIGHT[1], g[2], BREAK_LIGHT[2], 0.25);
             // every root crumbles into bark chunks and splinters along its length
             for ri in 0..self.roots.len() {
                 let pts = path(&self.roots[ri], 1.0);
                 let mut i = 2;
                 while i < NP {
                     let q = pts[i];
-                    let w = 1.4 + 3.6 * js::pow(1.0 - q.s, 0.8);
+                    let w = ROOT_W[0] + ROOT_W[1] * js::pow(1.0 - q.s, 0.8);
                     let sg = js::sign(q.x);
                     let sg = if sg != 0.0 && !sg.is_nan() { sg } else { 1.0 };
-                    let vx = sg * r.range(25.0, 85.0) + q.x * 3.0;
-                    let vy = -r.range(50.0, 150.0);
+                    let vx = sg * r.range(CRUMBLE_VX[0], CRUMBLE_VX[1]) + q.x * CRUMBLE_PULL;
+                    let vy = -r.range(CRUMBLE_VY[0], CRUMBLE_VY[1]);
                     let a = r.range(0.0, TAU);
                     let va = r.range(-10.0, 10.0);
-                    let s = clamp(w * 0.75, 1.5, 3.0);
+                    let s = clamp(w * 0.75, CRUMBLE_S[0], CRUMBLE_S[1]);
                     let cpts = stone_shape(&r, None);
-                    let life = js::min(r.range(0.7, 0.95), DUR - 0.05 - t);
+                    let life = js::min(r.range(CRUMBLE_LIFE[0], CRUMBLE_LIFE[1]), DUR - 0.05 - t);
                     self.chips.push(Chip { x: q.x, y: js::min(q.y, -1.0), vx, vy, a, va, s, pts: cpts, life });
                     if i % 10 == 2 {
-                        let vx = r.range(-40.0, 40.0);
-                        let vy = -r.range(20.0, 80.0);
-                        let life = js::min(r.range(0.6, 0.9), DUR - 0.05 - t);
+                        let vx = r.range(-CRUMBLE_GRIT_VX, CRUMBLE_GRIT_VX);
+                        let vy = -r.range(CRUMBLE_GRIT_VY[0], CRUMBLE_GRIT_VY[1]);
+                        let life = js::min(r.range(CRUMBLE_GRIT_LIFE[0], CRUMBLE_GRIT_LIFE[1]), DUR - 0.05 - t);
                         let col = r.pick(&[c[4], c[3], c[2]]);
                         let size = if r.chance(0.3) { 2.0 } else { 1.0 };
                         self.ps.spawn(P::GRIT, q.x, js::min(q.y, -1.0), vx, vy, life, col, size, 0.0, 0);
@@ -360,12 +528,12 @@ impl Sim for RootSnare {
                 }
             }
             for _ in 0..self.mist {
-                let x = r.range(-12.0, 12.0);
-                let y = -r.range(2.0, 16.0);
-                let vx = r.range(-25.0, 25.0);
-                let vy = -r.range(5.0, 20.0);
-                let life = js::min(r.range(0.6, 0.9), DUR - 0.05 - t);
-                let size = r.range(3.0, 5.0);
+                let x = r.range(-MIST_X, MIST_X);
+                let y = -r.range(MIST_Y[0], MIST_Y[1]);
+                let vx = r.range(-MIST_VX, MIST_VX);
+                let vy = -r.range(MIST_VY[0], MIST_VY[1]);
+                let life = js::min(r.range(MIST_LIFE[0], MIST_LIFE[1]), DUR - 0.05 - t);
+                let size = r.range(MIST_SIZE[0], MIST_SIZE[1]);
                 self.ps.spawn(P::SMOKE, x, y, vx, vy, life, c[5], size, 0.0, 0);
             }
         }
@@ -378,22 +546,7 @@ impl Sim for RootSnare {
                 self.chips.remove(i);
                 continue;
             }
-            ch.vy += 950.0 * dt;
-            ch.x += ch.vx * dt;
-            ch.y += ch.vy * dt;
-            ch.a += ch.va * dt;
-            if ch.y > 0.0 && ch.vy > 0.0 {
-                if ch.vy > 110.0 {
-                    ch.y = 0.0;
-                    ch.vy *= -0.3;
-                    ch.vx *= 0.5;
-                } else {
-                    ch.y = 0.0;
-                    ch.va = 0.0;
-                    ch.vx = 0.0;
-                    ch.vy = 0.0;
-                }
-            }
+            ch.fall(dt);
         }
         self.ps.update(dt);
         self.lights.update(dt);
@@ -416,14 +569,14 @@ impl Sim for RootSnare {
                 p.line(x0, y0 + 1.0, x1, y1 + 1.0, c[0], fade);
                 p.line(x0, y0, x1, y1, if hot > 0.5 { g[3] } else if hot > 0.2 { g[2] } else { c[1] }, fade);
                 if k % 2 == 0 {
-                    p.glow(x1, y1, 6.0, g[2], 0.3 * hot);
+                    p.glow(x1, y1, CRACK_GLOW[0], g[2], CRACK_GLOW[1] * hot);
                 }
             }
         }
         let hold = smooth(0.3, CINCH, t) * (1.0 - smooth(BREAK, BREAK + 0.3, t)) * (0.8 + 0.2 * js::sin(t * 8.0));
         if hold > 0.0 {
-            p.glow(0.0, -12.0, 30.0, g[2], 0.3 * hold);
-            p.glow(0.0, -1.0, 22.0, g[3], 0.16 * hold);
+            p.glow(0.0, HOLD_A[0], HOLD_A[1], g[2], HOLD_A[2] * hold);
+            p.glow(0.0, HOLD_B[0], HOLD_B[1], g[3], HOLD_B[2] * hold);
         }
         if t < BREAK {
             for r in &self.roots {
@@ -452,14 +605,14 @@ impl Sim for RootSnare {
                     if b > gr || lk <= 0.0 || q.z < 0.0 {
                         continue;
                     }
-                    draw_leaf(p, q.x + 2.0, q.y - 2.0, 5.0 * lk, 1.6, -0.6 + js::sin(t * 5.0 + b * 9.0) * 0.2, 0.3, &[g[0], g[1], g[2], g[3]], 1.0);
+                    draw_leaf(p, q.x + LEAF_AT[0], q.y + LEAF_AT[1], LEAF[0] * lk, LEAF[1], -0.6 + js::sin(t * 5.0 + b * 9.0) * 0.2, 0.3, &[g[0], g[1], g[2], g[3]], 1.0);
                 }
             }
             // the snap as they cinch
             let e = t - CINCH;
             if e > 0.0 && e < 0.12 {
-                for [x, y] in [[-8.0, -6.0], [8.0, -10.0], [-7.0, -15.0]] {
-                    sparkle(p, x, y, 5.0 * (1.0 - e / 0.12), c[7], g[3], 0.4);
+                for [x, y] in SNAP_SPARKS {
+                    sparkle(p, x, y, SNAP_ARM * (1.0 - e / 0.12), c[7], g[3], SNAP_K);
                 }
             }
             // the white flash just before they go

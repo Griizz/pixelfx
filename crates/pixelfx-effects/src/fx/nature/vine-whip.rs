@@ -1,8 +1,9 @@
 // The smear that trails the lash (white at its leading edge, cooling down the ramp as it thins), the glint and
 // crack burst at the tip, are adapted from Sprite Fusion's open-source slash (https://www.spritefusion.com/pixel-art-vfx/slash),
 // MIT License, Copyright (c) 2026 Hugo Duprez.
-use super::lib_::{draw_leaf, draw_rock, stone_shape, Drops};
-use pixelfx::core::fx::Step;
+use super::lib_::{draw_leaf, draw_rock, drops_reach, leaf_reach, polar_launches, rock_r, stone_shape, Drops};
+use pixelfx::core::bounds::{box_reach, dust, glow_reach, grit, reach, rect, trig_range, twinkle, Fly};
+use pixelfx::core::fx::{Geometry, Step};
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -13,7 +14,7 @@ pub static EFFECT: Effect = Effect {
         name: "Vine whip",
         desc: "A thorny vine bursts from the floor, rears back coiled, then lashes out right in a whip crack that sprays sap and tears off leaves, before sliding back into the ground.",
         tags: &["nature", "vine", "plant", "whip", "melee", "directional", "one-shot"],
-        geometry: fixed!(size: [216.0, 128.0], origin: [60.0, 114.0]),
+        geometry,
         duration: DUR,
         loop_: false,
         fps: 30.0,
@@ -53,6 +54,183 @@ const LS: f64 = 3.3;
 const LASH: f64 = 0.36;
 const LAG: f64 = 0.0052;
 const TAU_S: f64 = 0.055;
+// the vine: how thick it is (at the root, and what it thins by), the edge past that, its thorns' length, the leaves on
+// short stalks (which joints, how far off them, size)
+const WIDTH: [f64; 2] = [1.2, 4.8];
+const VINE_EDGE: f64 = 0.35;
+const THORN_LEN: [f64; 2] = [1.8, 2.4];
+const LEAVES: [usize; 3] = [7, 13, 18];
+const LEAF_AT: f64 = 4.0;
+const LEAF: [f64; 2] = [7.0, 2.2];
+// the glow along it as it lashes (every how many joints, radius, strength), the glow trailing the smear, the lights at the crack
+const LASH_GLOW: [f64; 3] = [6.0, 12.0, 0.18];
+const SMEAR_GLOW: [f64; 2] = [14.0, 0.35];
+const CRACK_LIGHT_A: [f64; 2] = [22.0, 0.5];
+const CRACK_LIGHT_B: [f64; 2] = [50.0, 0.35];
+// the crack's burst: how long it shows, the rays (inner radius, how far it grows, how long they are), the sparkle
+const BURST: f64 = 0.12;
+const BURST_RAYS: [f64; 3] = [4.0, 10.0, 5.0];
+const BURST_RING: [f64; 2] = [3.0, 8.0];
+const SPARKLE: [f64; 2] = [7.0, 0.4];
+// the sim steps this often, so the crack is noticed at most this long after its time
+const CRACK_LAG: f64 = SIM_STEP;
+// the hole it tears in the floor (half width)
+const HOLE: f64 = 5.0;
+// dirt thrown up where it bursts (and again as it sinks, at half the speed): spread, speed, start, size, life; the grit; the dust
+const DIRT_A: f64 = 1.2;
+const DIRT_V: [f64; 2] = [60.0, 200.0];
+const DIRT_X: f64 = 3.0;
+const DIRT_S: [f64; 2] = [1.4, 2.6];
+const DIRT_LIFE: [f64; 2] = [0.6, 0.9];
+const DIRT_GRIT_A: f64 = 1.0;
+const DIRT_GRIT_V: [f64; 2] = [50.0, 200.0];
+const DIRT_GRIT_LIFE: [f64; 2] = [0.5, 0.9];
+const DIRT_DUST_X: f64 = 4.0;
+const DIRT_DUST_Y: f64 = 3.0;
+const DIRT_DUST_VX: [f64; 2] = [15.0, 60.0];
+const DIRT_DUST_VY: [f64; 2] = [4.0, 20.0];
+const DIRT_DUST_LIFE: [f64; 2] = [0.4, 0.8];
+const DIRT_DUST_SIZE: [f64; 2] = [2.0, 4.0];
+const SINK_AT: f64 = 1.08;
+const SINK_SP: f64 = 0.5;
+// how chips fall: gravity, what they keep going up and sideways when they hit the floor
+const CHIP_G: f64 = 950.0;
+const CHIP_BOUNCE: [f64; 2] = [0.3, 0.6];
+// sap sprayed at the crack: spread, speed, how much it is flung up; the leaves it tears off: speed along the lash,
+// scatter, rise, life; how they fall (gravity, drag across and up, flutter); the sparks: scatter, speed, life, size
+const SAP_A: f64 = 0.7;
+const SAP_V: [f64; 2] = [80.0, 260.0];
+const SAP_LIFT: f64 = 60.0;
+const TEAR_V: [f64; 2] = [40.0, 120.0];
+const TEAR_SIDE: f64 = 30.0;
+const TEAR_VY: [f64; 2] = [-90.0, -20.0];
+const TEAR_LIFE: [f64; 2] = [0.65, 0.8];
+const TEAR_LEAF: [f64; 2] = [6.0, 2.0];
+const TORN_G: f64 = 160.0;
+const TORN_DRAG: [f64; 2] = [2.5, 2.0];
+const FLUTTER: f64 = 20.0;
+const SPARK_AT: f64 = 6.0;
+const SPARK_V: f64 = 20.0;
+const SPARK_LIFE: [f64; 2] = [0.15, 0.35];
+const SPARK_SIZE: [f64; 2] = [0.6, 1.6];
+
+// how far a chip thrown with speed scale `sp` gets to the right, falling and bouncing, from the corners of its throw
+fn chip_reach() -> Extent {
+    let dt = 1.0 / 240.0;
+    let mut e = Extent::ZERO;
+    for j in 0..=16 {
+        let a = -PI / 2.0 + DIRT_A * (j as f64 / 8.0 - 1.0);
+        for v in DIRT_V {
+            let mut c = Chip { x: 0.0, y: -1.0, vx: js::cos(a) * v, vy: js::sin(a) * v, a: 0.0, va: 0.0, s: DIRT_S[1], pts: Vec::new(), life: DIRT_LIFE[1] };
+            e = e.union(Extent::point(c.x, c.y));
+            for _ in 0..(DIRT_LIFE[1] / dt) as usize {
+                c.fall(dt);
+                e = e.union(Extent::point(c.x, c.y));
+            }
+        }
+    }
+    let both = e.union(Extent::new(e.r, e.t, e.l, e.b));
+    both.plus(rect([-DIRT_X, DIRT_X], [0.0; 2])).grow(rock_r(DIRT_S[1]))
+}
+
+// how far a torn leaf flies from the tip, whichever way the lash is going (`dir` is the sweep of its direction's cosine)
+fn torn_reach(dir: [f64; 2]) -> Extent {
+    let dt = 1.0 / 240.0;
+    let mut e = Extent::ZERO;
+    for c in dir {
+        for s in TEAR_V {
+            for side in [-TEAR_SIDE, TEAR_SIDE] {
+                for vy in TEAR_VY {
+                    for fl in 0..8 {
+                        for vf in [8.0, 16.0] {
+                            let mut l = Torn { x: 0.0, y: 0.0, vx: c * s + side, vy, a: 0.0, va: 0.0, fl: TAU * fl as f64 / 8.0, vf, life: TEAR_LIFE[1] };
+                            e = e.union(Extent::point(l.x, l.y));
+                            for _ in 0..(TEAR_LIFE[1] / dt) as usize {
+                                l.step(dt);
+                                e = e.union(Extent::point(l.x, l.y));
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    e.grow(leaf_reach(TEAR_LEAF[0]))
+}
+
+// the vine in every pose, its thorns, leaves and glow, the smear and crack burst at its tip, and what it throws
+fn geometry(o: &Opts) -> Geometry {
+    let (ls, th) = (LS * o.num("length"), o.num("thickness"));
+    let crack = crack_t();
+    let dt = 1.0 / 240.0;
+    let thorn = THORN_LEN[0] + THORN_LEN[1];
+    let mut e = box_reach(-HOLE, 0.0, HOLE, 0.0);
+    for i in 0..=(DUR / dt) as usize {
+        let t = i as f64 * dt;
+        let pts = pose(t, ls);
+        for (j, &[x, y]) in pts.iter().enumerate() {
+            let w = width(j as f64 / N as f64, th) / 2.0 + VINE_EDGE;
+            if y - w > 0.0 {
+                continue;
+            }
+            e = e.union(box_reach(x - w, y - w, x + w, js::min(y + w, 0.0)));
+            if (2..N - 1).contains(&j) && j % 2 == 0 {
+                e = e.union(reach(x, y, w + 1.7 * thorn + 1.6));
+            }
+            if j >= LASH_GLOW[0] as usize && j % LASH_GLOW[0] as usize == 0 && t > LASH && t < crack + 0.35 {
+                e = e.union(glow_reach(x, y, LASH_GLOW[1], LASH_GLOW[2]));
+            }
+        }
+        for k in LEAVES {
+            if pts[k][1] <= -2.0 {
+                e = e.union(reach(pts[k][0], pts[k][1], LEAF_AT + leaf_reach(LEAF[0])));
+            }
+        }
+        let [x, y] = pts[N];
+        if t > LASH + 0.04 && t < crack + 0.1 {
+            e = e.union(glow_reach(x, y, SMEAR_GLOW[0], SMEAR_GLOW[1]));
+        }
+        if t >= crack && t < crack + BURST {
+            let rays = BURST_RAYS[0] + BURST_RAYS[1];
+            e = e.union(reach(x, y, rays.max(BURST_RING[0] + BURST_RING[1] + 1.0)));
+            e = e.union(glow_reach(x, y, 4.0 + 2.0 * js::round(SPARKLE[0]), SPARKLE[1]));
+        }
+    }
+    // at the crack: lights, sap, torn leaves, sparks, all from the tip a frame or so after it
+    let (mut tx, mut ty, mut ang) = ([f64::MAX, f64::MIN], [f64::MAX, f64::MIN], [f64::MAX, f64::MIN]);
+    for i in 0..=12 {
+        let tc = crack + CRACK_LAG * i as f64 / 12.0;
+        let [x, y] = pose(tc, ls)[N];
+        let b = pose(tc - 0.01, ls)[N];
+        let a = js::atan2(y - b[1], x - b[0]);
+        tx = [tx[0].min(x), tx[1].max(x)];
+        ty = [ty[0].min(y), ty[1].max(y)];
+        ang = [ang[0].min(a), ang[1].max(a)];
+        e = e.union(glow_reach(x, y, CRACK_LIGHT_A[0], CRACK_LIGHT_A[1])).union(glow_reach(x, y, CRACK_LIGHT_B[0], CRACK_LIGHT_B[1]));
+    }
+    if o.num("sap") > 0.0 {
+        let a = [ang[0] - SAP_A, ang[1] + SAP_A];
+        let launches: Vec<[f64; 2]> = [0.0, SAP_LIFT].iter().flat_map(|lift| polar_launches(a, SAP_V).into_iter().map(move |[vx, vy]| [vx, vy - lift])).collect();
+        e = e.union(drops_reach(tx, ty, &launches, &[1.0, 2.0], 0.0));
+    }
+    if o.num("leaves") > 0.0 {
+        let (c, _) = trig_range(ang);
+        e = e.union(torn_reach(c).plus(rect(tx, ty)));
+    }
+    if o.num("sparks") > 0.0 {
+        let f = Fly::over([tx[0] - SPARK_AT, tx[1] + SPARK_AT], [ty[0] - SPARK_AT, ty[1] + SPARK_AT], [-SPARK_V, SPARK_V], [-SPARK_V, SPARK_V], SPARK_LIFE[1]);
+        e = e.union(twinkle(&f, SPARK_SIZE[1]));
+    }
+    // dirt where it bursts and again as it sinks, the same at the root
+    if o.num("dirt") > 0.0 {
+        e = e.union(chip_reach());
+        let f = Fly::over([-DIRT_X, DIRT_X], [-1.0; 2], [0.0; 2], [0.0; 2], DIRT_GRIT_LIFE[1]).polar([-PI / 2.0 - DIRT_GRIT_A, -PI / 2.0 + DIRT_GRIT_A], DIRT_GRIT_V);
+        e = e.union(grit(&f, 0.0, 2.0));
+        let f = Fly::over([-DIRT_DUST_X, DIRT_DUST_X], [-DIRT_DUST_Y, 0.0], [-DIRT_DUST_VX[1], DIRT_DUST_VX[1]], [-DIRT_DUST_VY[1], -DIRT_DUST_VY[0]], DIRT_DUST_LIFE[1]);
+        e = e.union(dust(&f, DIRT_DUST_SIZE[1]));
+    }
+    e.slack().geometry()
+}
 #[derive(Clone, Copy)]
 struct Shape {
     ls: f64,
@@ -126,7 +304,7 @@ fn haze(p: &mut Painter, pts: &[[f64; 2]], c: u32, a: f64) {
 }
 
 fn width(s: f64, th: f64) -> f64 {
-    (1.2 + 4.8 * js::pow(1.0 - s, 0.7)) * th
+    (WIDTH[0] + WIDTH[1] * js::pow(1.0 - s, 0.7)) * th
 }
 
 // the vine itself: a thick stroke lit on its upper side with a bright edge, dark beneath, bark notches
@@ -163,7 +341,7 @@ fn vine(p: &mut Painter, pts: &[[f64; 2]], c: &[u32], sh: Shape) {
                     continue;
                 }
                 let d = px * nx + py * ny;
-                let w = lerp(w0, w1, clamp01(u)) + 0.35;
+                let w = lerp(w0, w1, clamp01(u)) + VINE_EDGE;
                 if d.abs() > w {
                     x += 1.0;
                     continue;
@@ -213,7 +391,7 @@ fn thorns(p: &mut Painter, pts: &[[f64; 2]], tc: &[u32], c: &[u32], t: f64, sh: 
         let nx = (-dy / l) * side;
         let ny = (dx / l) * side;
         let w = width(i as f64 / N as f64, sh.thick) / 2.0;
-        let len = 1.8 + 2.4 * (1.0 - i as f64 / N as f64);
+        let len = THORN_LEN[0] + THORN_LEN[1] * (1.0 - i as f64 / N as f64);
         let tx0 = dx / l;
         let ty0 = dy / l;
         let x0 = ax + nx * (w - 0.5);
@@ -230,7 +408,7 @@ fn thorns(p: &mut Painter, pts: &[[f64; 2]], tc: &[u32], c: &[u32], t: f64, sh: 
         p.px(tx, ty, tc[3]);
         i += 2;
     }
-    for k in [7usize, 13, 18] {
+    for k in LEAVES {
         let [ax, ay] = pts[k];
         let [bx, by] = pts[k + 1];
         let a = js::atan2(by - ay, bx - ax);
@@ -239,9 +417,9 @@ fn thorns(p: &mut Painter, pts: &[[f64; 2]], tc: &[u32], c: &[u32], t: f64, sh: 
             continue;
         }
         let la = a + side * 1.1 + js::sin(t * 9.0 + k as f64) * 0.2;
-        let lx = ax + js::cos(la) * 4.0;
-        let ly = ay + js::sin(la) * 4.0;
-        draw_leaf(p, lx, ly, 7.0, 2.2, la, 0.3 + js::sin(t * 5.0 + k as f64) * 0.4, &[c[1], c[3], c[5], c[6]], 1.0);
+        let lx = ax + js::cos(la) * LEAF_AT;
+        let ly = ay + js::sin(la) * LEAF_AT;
+        draw_leaf(p, lx, ly, LEAF[0], LEAF[1], la, 0.3 + js::sin(t * 5.0 + k as f64) * 0.4, &[c[1], c[3], c[5], c[6]], 1.0);
     }
 }
 
@@ -256,6 +434,21 @@ struct Chip {
     pts: Vec<[f64; 2]>,
     life: f64,
 }
+
+impl Chip {
+    // gravity, then a bounce off the floor
+    fn fall(&mut self, dt: f64) {
+        self.vy += CHIP_G * dt;
+        self.x += self.vx * dt;
+        self.y += self.vy * dt;
+        self.a += self.va * dt;
+        if self.y > 0.0 {
+            self.y = 0.0;
+            self.vy *= -CHIP_BOUNCE[0];
+            self.vx *= CHIP_BOUNCE[1];
+        }
+    }
+}
 struct Torn {
     x: f64,
     y: f64,
@@ -266,6 +459,19 @@ struct Torn {
     fl: f64,
     vf: f64,
     life: f64,
+}
+
+impl Torn {
+    // drifting down and across, slowing, fluttering as it turns
+    fn step(&mut self, dt: f64) {
+        self.vy += TORN_G * dt;
+        self.vx -= self.vx * TORN_DRAG[0] * dt;
+        self.vy -= self.vy * TORN_DRAG[1] * dt;
+        self.x += self.vx * dt + js::sin(self.fl) * FLUTTER * dt;
+        self.y += self.vy * dt;
+        self.a += self.va * dt;
+        self.fl += self.vf * dt;
+    }
 }
 struct Spot {
     x: f64,
@@ -333,32 +539,32 @@ impl VineWhip {
         let r = self.r.clone();
         let s = self.s.clone();
         for _ in 0..n {
-            let a = -PI / 2.0 + r.range(-1.2, 1.2);
-            let v = r.range(60.0, 200.0) * sp;
-            let x = r.range(-3.0, 3.0);
+            let a = -PI / 2.0 + r.range(-DIRT_A, DIRT_A);
+            let v = r.range(DIRT_V[0], DIRT_V[1]) * sp;
+            let x = r.range(-DIRT_X, DIRT_X);
             let ca = r.range(0.0, TAU);
             let va = r.range(-15.0, 15.0);
-            let sz = r.range(1.4, 2.6);
+            let sz = r.range(DIRT_S[0], DIRT_S[1]);
             let pts = stone_shape(&r, None);
-            let life = js::min(r.range(0.6, 0.9), DUR - 0.05 - t);
+            let life = js::min(r.range(DIRT_LIFE[0], DIRT_LIFE[1]), DUR - 0.05 - t);
             self.chips.push(Chip { x, y: -1.0, vx: js::cos(a) * v, vy: js::sin(a) * v, a: ca, va, s: sz, pts, life });
         }
         for _ in 0..n * 3 {
-            let a = -PI / 2.0 + r.range(-1.0, 1.0);
-            let v = r.range(50.0, 200.0) * sp;
-            let x = r.range(-3.0, 3.0);
-            let life = js::min(r.range(0.5, 0.9), DUR - 0.05 - t);
+            let a = -PI / 2.0 + r.range(-DIRT_GRIT_A, DIRT_GRIT_A);
+            let v = r.range(DIRT_GRIT_V[0], DIRT_GRIT_V[1]) * sp;
+            let x = r.range(-DIRT_X, DIRT_X);
+            let life = js::min(r.range(DIRT_GRIT_LIFE[0], DIRT_GRIT_LIFE[1]), DUR - 0.05 - t);
             let col = r.pick(&[s[5], s[4], s[3]]);
             let size = if r.chance(0.3) { 2.0 } else { 1.0 };
             self.ps.spawn(P::GRIT, x, -1.0, js::cos(a) * v, js::sin(a) * v, life, col, size, 0.0, 0);
         }
         for _ in 0..n {
-            let x = r.range(-4.0, 4.0);
-            let y = -r.range(0.0, 3.0);
-            let vx = r.sign() * r.range(15.0, 60.0);
-            let vy = -r.range(4.0, 20.0);
-            let life = js::min(r.range(0.4, 0.8), DUR - 0.05 - t);
-            let size = r.range(2.0, 4.0);
+            let x = r.range(-DIRT_DUST_X, DIRT_DUST_X);
+            let y = -r.range(0.0, DIRT_DUST_Y);
+            let vx = r.sign() * r.range(DIRT_DUST_VX[0], DIRT_DUST_VX[1]);
+            let vy = -r.range(DIRT_DUST_VY[0], DIRT_DUST_VY[1]);
+            let life = js::min(r.range(DIRT_DUST_LIFE[0], DIRT_DUST_LIFE[1]), DUR - 0.05 - t);
+            let size = r.range(DIRT_DUST_SIZE[0], DIRT_DUST_SIZE[1]);
             self.ps.spawn(P::DUST, x, y, vx, vy, life, s[5], size, 0.0, 0);
         }
     }
@@ -382,38 +588,38 @@ impl Sim for VineWhip {
             let vy = (y - b[N][1]) / 0.01;
             let sp = js::hypot(vx, vy);
             let sp = if sp != 0.0 && !sp.is_nan() { sp } else { 1.0 };
-            self.lights.add(x, y, 22.0, WHITE, 0.5, 0.08);
-            self.lights.add(x, y, 50.0, c[5], 0.35, 0.4);
+            self.lights.add(x, y, CRACK_LIGHT_A[0], WHITE, CRACK_LIGHT_A[1], 0.08);
+            self.lights.add(x, y, CRACK_LIGHT_B[0], c[5], CRACK_LIGHT_B[1], 0.4);
             for _ in 0..self.sap {
-                let ang = js::atan2(vy, vx) + r.range(-0.7, 0.7);
-                let v = r.range(80.0, 260.0);
-                let dvy = js::sin(ang) * v - r.range(0.0, 60.0);
+                let ang = js::atan2(vy, vx) + r.range(-SAP_A, SAP_A);
+                let v = r.range(SAP_V[0], SAP_V[1]);
+                let dvy = js::sin(ang) * v - r.range(0.0, SAP_LIFT);
                 let s = if r.chance(0.3) { 2.0 } else { 1.0 };
                 self.drops.add(x, y, js::cos(ang) * v, dvy, s, 0.0);
             }
             for _ in 0..self.leaves {
-                let lvx = (vx / sp) * r.range(40.0, 120.0) + r.range(-30.0, 30.0);
-                let lvy = r.range(-90.0, -20.0);
+                let lvx = (vx / sp) * r.range(TEAR_V[0], TEAR_V[1]) + r.range(-TEAR_SIDE, TEAR_SIDE);
+                let lvy = r.range(TEAR_VY[0], TEAR_VY[1]);
                 let la = r.range(0.0, TAU);
                 let va = r.range(-12.0, 12.0);
                 let fl = r.range(0.0, TAU);
                 let vf = r.range(8.0, 16.0);
-                let life = r.range(0.65, 0.8);
+                let life = r.range(TEAR_LIFE[0], TEAR_LIFE[1]);
                 self.torn.push(Torn { x, y, vx: lvx, vy: lvy, a: la, va, fl, vf, life });
             }
             for _ in 0..self.sparks {
-                let px = x + r.range(-6.0, 6.0);
-                let py = y + r.range(-6.0, 6.0);
-                let svx = r.range(-20.0, 20.0);
-                let svy = r.range(-20.0, 20.0);
-                let life = r.range(0.15, 0.35);
-                let size = r.range(0.6, 1.6);
+                let px = x + r.range(-SPARK_AT, SPARK_AT);
+                let py = y + r.range(-SPARK_AT, SPARK_AT);
+                let svx = r.range(-SPARK_V, SPARK_V);
+                let svy = r.range(-SPARK_V, SPARK_V);
+                let life = r.range(SPARK_LIFE[0], SPARK_LIFE[1]);
+                let size = r.range(SPARK_SIZE[0], SPARK_SIZE[1]);
                 self.ps.spawn(P::STAR, px, py, svx, svy, life, c[7], size, 0.0, 0);
             }
         }
-        if !self.sunk && t >= 1.08 {
+        if !self.sunk && t >= SINK_AT {
             self.sunk = true;
-            self.dirt(self.dirt_n / 2, 0.5);
+            self.dirt(self.dirt_n / 2, SINK_SP);
         }
         let spots = &mut self.spots;
         self.drops.update(dt, |d, _g| {
@@ -429,15 +635,7 @@ impl Sim for VineWhip {
                 self.chips.remove(i);
                 continue;
             }
-            ch.vy += 950.0 * dt;
-            ch.x += ch.vx * dt;
-            ch.y += ch.vy * dt;
-            ch.a += ch.va * dt;
-            if ch.y > 0.0 {
-                ch.y = 0.0;
-                ch.vy *= -0.3;
-                ch.vx *= 0.6;
-            }
+            ch.fall(dt);
         }
         let mut i = self.torn.len();
         while i > 0 {
@@ -448,13 +646,7 @@ impl Sim for VineWhip {
                 self.torn.remove(i);
                 continue;
             }
-            l.vy += 160.0 * dt;
-            l.vx -= l.vx * 2.5 * dt;
-            l.vy -= l.vy * 2.0 * dt;
-            l.x += l.vx * dt + js::sin(l.fl) * 20.0 * dt;
-            l.y += l.vy * dt;
-            l.a += l.va * dt;
-            l.fl += l.vf * dt;
+            l.step(dt);
         }
         self.ps.update(dt);
         self.lights.update(dt);
@@ -467,7 +659,7 @@ impl Sim for VineWhip {
         let (c, s, t) = (&self.c, &self.s, self.t);
         // a hole torn in the floor where it comes up, sap spots where it sprays
         let k = 1.0 - smooth(1.15, 1.35, t);
-        for xi in -5..=5 {
+        for xi in -(HOLE as i32)..=(HOLE as i32) {
             let x = xi as f64;
             p.dot(x, 0.0, if x.abs() < 3.0 { s[0] } else { s[1] }, k * (1.0 - x.abs() / 7.0));
         }
@@ -515,7 +707,7 @@ impl Sim for VineWhip {
                 }
                 i += 2;
             }
-            p.glow_line(hist[0][N][0], hist[0][N][1], hist[6][N][0], hist[6][N][1], 14.0, c[5], 0.35 * (1.0 - age));
+            p.glow_line(hist[0][N][0], hist[0][N][1], hist[6][N][0], hist[6][N][1], SMEAR_GLOW[0], c[5], SMEAR_GLOW[1] * (1.0 - age));
         }
         vine(p, &pts, c, sh);
         thorns(p, &pts, &self.tc, c, t, sh);
@@ -523,29 +715,29 @@ impl Sim for VineWhip {
         if lk > 0.0 {
             let mut i = 6;
             while i <= N {
-                p.glow(pts[i][0], pts[i][1], 12.0, c[5], 0.18 * lk);
-                i += 6;
+                p.glow(pts[i][0], pts[i][1], LASH_GLOW[1], c[5], LASH_GLOW[2] * lk);
+                i += LASH_GLOW[0] as usize;
             }
         }
         // the crack: a white burst of air lines and a glint at the tip
         let e = t - crack;
-        if (0.0..0.12).contains(&e) {
+        if (0.0..BURST).contains(&e) {
             let [x, y] = pts[N];
-            let k = 1.0 - e / 0.12;
+            let k = 1.0 - e / BURST;
             for j in 0..7 {
                 let a = (j as f64 / 7.0) * TAU + 0.3;
-                let r0 = 4.0 + 10.0 * (1.0 - k);
-                let r1 = r0 + 5.0 * k;
+                let r0 = BURST_RAYS[0] + BURST_RAYS[1] * (1.0 - k);
+                let r1 = r0 + BURST_RAYS[2] * k;
                 p.line(x + js::cos(a) * r0, y + js::sin(a) * r0, x + js::cos(a) * r1, y + js::sin(a) * r1, if k > 0.5 { WHITE } else { c[6] }, 1.0);
             }
-            p.ring(x, y, 3.0 + 8.0 * (1.0 - k), 1.0, c[7], k);
-            sparkle(p, x, y, 7.0 * k, c[7], c[5], 0.4);
+            p.ring(x, y, BURST_RING[0] + BURST_RING[1] * (1.0 - k), 1.0, c[7], k);
+            sparkle(p, x, y, SPARKLE[0] * k, c[7], c[5], SPARKLE[1]);
         }
         for ch in &self.chips {
             draw_rock(p, ch.x, ch.y, ch.s, ch.a, &ch.pts, s, js::min(1.0, ch.life / 0.25), false);
         }
         for l in &self.torn {
-            draw_leaf(p, l.x, l.y, 6.0, 2.0, l.a, l.fl, &[c[1], c[3], c[5], c[6]], js::min(1.0, l.life / 0.3));
+            draw_leaf(p, l.x, l.y, TEAR_LEAF[0], TEAR_LEAF[1], l.a, l.fl, &[c[1], c[3], c[5], c[6]], js::min(1.0, l.life / 0.3));
         }
         self.drops.draw(p, c);
         self.ps.draw(p, Some(Pass::Front));

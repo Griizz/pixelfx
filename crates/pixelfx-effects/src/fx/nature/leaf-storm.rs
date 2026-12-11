@@ -1,7 +1,9 @@
 // The leaves' tumble (turning as they go, flipping over through edge-on, palettes of autumn and green) is adapted
 // from Sprite Fusion's open-source falling leaves (https://www.spritefusion.com/pixel-art-vfx/falling-leaves),
 // MIT License, Copyright (c) 2026 Hugo Duprez.
-use super::lib_::draw_leaf;
+use super::lib_::{draw_leaf, leaf_reach};
+use pixelfx::core::bounds::{glow_radius, glow_reach, reach, rect};
+use pixelfx::core::fx::Geometry;
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -12,7 +14,7 @@ pub static EFFECT: Effect = Effect {
         name: "Leaf storm",
         desc: "Leaves tumble up a rising spiral round the character, passing behind and in front, turning and flipping, wrapped in bright bands of wind; litter swirls at their feet.",
         tags: &["nature", "wind", "leaves", "buff", "aura", "actor", "loop"],
-        geometry: fixed!(size: [112.0, 104.0], origin: [56.0, 92.0]),
+        geometry,
         duration: D,
         loop_: true,
         fps: 30.0,
@@ -60,6 +62,59 @@ pub fn act() -> Act {
 }
 
 const SY: f64 = 0.3;
+// the spiral widens by this much towards the top
+const WIDEN: f64 = 9.0;
+// a leaf: how far above its height it rides, its spread of the spiral, how far it is flung, its length, the glint
+const LEAF_UP: f64 = 6.0;
+const LEAF_R: [f64; 2] = [0.85, 1.15];
+const FLING: f64 = 22.0;
+const LEAF_LEN: [f64; 2] = [6.5, 9.0];
+const GLINT: [f64; 2] = [5.0, 0.35];
+// a wind band: its distance from the ends, its spread of the spiral, how long it is, how steeply it rises, its glow
+const WIND_EDGE: f64 = 4.0;
+const WIND_R: [f64; 2] = [1.0, 1.25];
+const WIND_SPAN: [f64; 2] = [1.1, 2.4];
+const WIND_RISE: f64 = 0.18;
+const WIND_TILT: f64 = 4.0;
+const WIND_GLOW: [f64; 2] = [5.0, 0.25];
+// the litter: how far out it swirls and spreads, how high it lifts, its size, its flatness; the streaks on the floor
+const LITTER_R: [f64; 2] = [10.0, 22.0];
+const LITTER_OUT: f64 = 8.0;
+const LITTER_LIFT: [f64; 2] = [2.0, 8.0];
+const LITTER_SIZE: [f64; 2] = [2.0, 3.5];
+const LITTER_FLAT: f64 = 0.25;
+const STREAK_R: [f64; 2] = [12.0, 24.0];
+const STREAK_FLAT: f64 = 0.2;
+// the soft glows: round the storm and at its feet (height, radius, strength)
+const HALO: [f64; 3] = [-30.0, 46.0, 0.12];
+const FEET: [f64; 3] = [-2.0, 26.0, 0.12];
+
+// the spiral's widest ring, the leaves flung off it, the wind round it and the litter at its feet
+fn geometry(o: &Opts) -> Geometry {
+    let st = storm(o);
+    let top = st.top;
+    let ring = st.rad + WIDEN;
+    let mut e = Extent::ZERO.union(glow_reach(0.0, HALO[0], HALO[1], HALO[2])).union(glow_reach(0.0, FEET[0], FEET[1], FEET[2]));
+    if st.leaves > 0 {
+        let rr = ring * LEAF_R[1] + FLING;
+        let r = leaf_reach(LEAF_LEN[1]).max(glow_radius(GLINT[0], GLINT[1]) + 0.5);
+        e = e.union(rect([-rr, rr], [-(top + LEAF_UP) - rr * SY, -1.0 + rr * SY]).plus(reach(0.0, 0.0, r)));
+    }
+    if st.wind > 0 {
+        let rad = ring * WIND_R[1];
+        let tilt = WIND_SPAN[1] * WIND_RISE * WIND_TILT;
+        e = e.union(rect([-rad, rad], [-(top - WIND_EDGE) - rad * SY - tilt, -WIND_EDGE + rad * SY + tilt]).plus(reach(0.0, 0.0, 1.0)));
+        e = e.union(rect([-rad, rad], [-(top - WIND_EDGE) - rad * SY, -WIND_EDGE + rad * SY]).plus(glow_reach(0.0, 0.0, WIND_GLOW[0], WIND_GLOW[1])));
+    }
+    if st.litter > 0 {
+        let rr = LITTER_R[1] + LITTER_OUT;
+        let s = LITTER_SIZE[1] * 1.6;
+        e = e.union(rect([-rr, rr], [-1.0 - LITTER_LIFT[1] - rr * LITTER_FLAT, -1.0 + rr * LITTER_FLAT]).plus(reach(0.0, 0.0, s)));
+    }
+    let rr = STREAK_R[1];
+    e = e.union(rect([-rr, rr], [0.5 - rr * STREAK_FLAT, 0.5 + rr * STREAK_FLAT]).plus(reach(0.0, 0.0, 1.0)));
+    e.slack().geometry()
+}
 struct Storm {
     top: f64,
     rad: f64,
@@ -71,7 +126,7 @@ fn storm(o: &Opts) -> Storm {
     Storm { top: o.num("height"), rad: o.num("radius"), leaves: o.num("leaves_n") as usize, wind: o.num("wind_bands") as usize, litter: o.num("litter") as usize }
 }
 fn ring_r(y: f64, s: &Storm) -> f64 {
-    s.rad + 9.0 * clamp01(-y / s.top)
+    s.rad + WIDEN * clamp01(-y / s.top)
 }
 
 // leaves riding the spiral: up from the floor, round two turns or so, flung out off the top
@@ -84,9 +139,9 @@ fn leaves(p: &mut Painter, l: &[u32], t: f64, seed: f64, back: bool, st: &Storm)
         if (sn > 0.0) == back {
             return;
         }
-        let y = -lerp(1.0, st.top, js::pow(k, 0.9)) - r.range(0.0, 6.0);
+        let y = -lerp(1.0, st.top, js::pow(k, 0.9)) - r.range(0.0, LEAF_UP);
         let fling = smooth(0.75, 1.0, k);
-        let rr = ring_r(y, st) * r.range(0.85, 1.15) + fling * 22.0;
+        let rr = ring_r(y, st) * r.range(LEAF_R[0], LEAF_R[1]) + fling * FLING;
         let x = js::cos(th) * rr;
         let yy = y + sn * rr * SY;
         let a = js::min(1.0, k * 7.0) * (1.0 - smooth(0.85, 1.0, k));
@@ -94,13 +149,13 @@ fn leaves(p: &mut Painter, l: &[u32], t: f64, seed: f64, back: bool, st: &Storm)
         let fl = age * r.range(5.0, 11.0);
         let o = (r.int(0.0, 2.0) * 4.0) as usize;
         let pal = if back { [l[o], l[o], l[o + 1], l[o + 2]] } else { [l[o], l[o + 1], l[o + 2], l[o + 3]] };
-        let len = r.range(6.5, 9.0);
+        let len = r.range(LEAF_LEN[0], LEAF_LEN[1]);
         let wid = r.range(2.4, 3.3);
         draw_leaf(p, x, yy, len, wid, spin, fl, &pal, a);
         // a glint as it turns face on to the light
         if !back && js::cos(fl).abs() > 0.97 {
             p.px(x, yy, WHITE);
-            p.glow(x, yy, 5.0, l[o + 3], 0.35 * a);
+            p.glow(x, yy, GLINT[0], l[o + 3], GLINT[1] * a);
         }
     });
 }
@@ -109,12 +164,12 @@ fn leaves(p: &mut Painter, l: &[u32], t: f64, seed: f64, back: bool, st: &Storm)
 fn wind(p: &mut Painter, c: &[u32], t: f64, seed: f64, back: bool, st: &Storm) {
     for j in 0..st.wind {
         let r = rng!(seed, j);
-        let y0 = -r.range(4.0, st.top - 4.0);
-        let rad = ring_r(y0, st) * r.range(1.0, 1.25);
+        let y0 = -r.range(WIND_EDGE, st.top - WIND_EDGE);
+        let rad = ring_r(y0, st) * r.range(WIND_R[0], WIND_R[1]);
         let k_ = r.int(2.0, 3.0);
-        let span = r.range(1.1, 2.4);
+        let span = r.range(WIND_SPAN[0], WIND_SPAN[1]);
         let head = r.range(0.0, TAU) + (TAU * k_ * t) / D;
-        let rise = r.range(-0.18, 0.18);
+        let rise = r.range(-WIND_RISE, WIND_RISE);
         let mut s = 0.0;
         while s <= span {
             let th = head - s;
@@ -125,7 +180,7 @@ fn wind(p: &mut Painter, c: &[u32], t: f64, seed: f64, back: bool, st: &Storm) {
             }
             let k = s / span;
             let x = js::cos(th) * rad;
-            let y = y0 + sn * rad * SY + (th - head) * rise * 4.0;
+            let y = y0 + sn * rad * SY + (th - head) * rise * WIND_TILT;
             let col = if back {
                 if k < 0.3 {
                     c[3]
@@ -149,7 +204,7 @@ fn wind(p: &mut Painter, c: &[u32], t: f64, seed: f64, back: bool, st: &Storm) {
             s += 0.45 / rad;
         }
         if !back && js::sin(head) > 0.0 {
-            p.glow(js::cos(head) * rad, y0 + js::sin(head) * rad * SY, 5.0, c[4], 0.25);
+            p.glow(js::cos(head) * rad, y0 + js::sin(head) * rad * SY, WIND_GLOW[0], c[4], WIND_GLOW[1]);
         }
     }
 }
@@ -163,22 +218,22 @@ fn swirl(p: &mut Painter, c: &[u32], t: f64, seed: f64, back: bool, st: &Storm) 
         if (sn > 0.0) == back {
             return;
         }
-        let rr = r.range(10.0, 22.0) + k * 8.0;
+        let rr = r.range(LITTER_R[0], LITTER_R[1]) + k * LITTER_OUT;
         let x = js::cos(th) * rr;
-        let y = -1.0 - k * r.range(2.0, 8.0) + sn * rr * 0.25;
-        let s = r.range(2.0, 3.5) * (0.6 + k);
+        let y = -1.0 - k * r.range(LITTER_LIFT[0], LITTER_LIFT[1]) + sn * rr * LITTER_FLAT;
+        let s = r.range(LITTER_SIZE[0], LITTER_SIZE[1]) * (0.6 + k);
         p.disc(x, y, s, if back { c[2] } else { c[3] }, (1.0 - k) * js::min(1.0, k * 6.0) * 0.3);
     });
     for j in 0..6 {
         let r = rng!(seed + 9.0, j);
-        let rr = r.range(12.0, 24.0);
+        let rr = r.range(STREAK_R[0], STREAK_R[1]);
         let th0 = r.range(0.0, TAU) + (TAU * 3.0 * t) / D;
         let span = r.range(0.5, 1.0);
         let mut s = 0.0;
         while s < span {
             let th = th0 - s;
             if (js::sin(th) > 0.0) != back {
-                p.dot(js::cos(th) * rr, 0.5 + rr * 0.2 * js::sin(th), if s < span * 0.4 { c[3] } else { c[2] }, 1.0 - s / span);
+                p.dot(js::cos(th) * rr, 0.5 + rr * STREAK_FLAT * js::sin(th), if s < span * 0.4 { c[3] } else { c[2] }, 1.0 - s / span);
             }
             s += 0.6 / rr;
         }
@@ -190,8 +245,8 @@ pub fn draw_back(p: &mut Painter, t: f64, o: &Opts) {
     let l = fit(&o.ramp("leaves"), 12);
     let seed = o.num("seed");
     let st = storm(o);
-    p.glow(0.0, -30.0, 46.0, c[4], 0.12);
-    p.glow(0.0, -2.0, 26.0, l[2], 0.12);
+    p.glow(0.0, HALO[0], HALO[1], c[4], HALO[2]);
+    p.glow(0.0, FEET[0], FEET[1], l[2], FEET[2]);
     swirl(p, &c, t, seed * 3.0 + 1.0, true, &st);
     wind(p, &c, t, seed * 5.0 + 2.0, true, &st);
     leaves(p, &l, t, seed * 7.0 + 3.0, true, &st);

@@ -1,8 +1,9 @@
 // The ground's part (grit thrown up that bounces and settles, stones that tumble and kick up dust where they land,
 // dust rolling out along the floor and climbing) is adapted from Sprite Fusion's open-source explosion
 // (https://www.spritefusion.com/pixel-art-vfx/explosion), MIT License, Copyright (c) 2026 Hugo Duprez.
-use super::lib_::{draw_rock, stone_shape};
-use pixelfx::core::fx::Step;
+use super::lib_::{draw_rock, rock_r, stone_shape};
+use pixelfx::core::bounds::{bits, box_reach, dust, ember, glow_reach, grit, rect, smoke, spark, Fly};
+use pixelfx::core::fx::{Geometry, Step};
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -13,7 +14,7 @@ pub static EFFECT: Effect = Effect {
         name: "Quake",
         desc: "The ground jolts three times: a rift tears out along the floor glowing deep inside, slabs of floor heave up and drop back askew, pebbles hop and dust bursts out of the split.",
         tags: &["nature", "earth", "quake", "rift", "aoe", "ground", "one-shot"],
-        geometry: fixed!(size: [288.0, 104.0], origin: [144.0, 88.0]),
+        geometry,
         duration: DUR,
         loop_: false,
         fps: 30.0,
@@ -52,6 +53,125 @@ pub static EFFECT: Effect = Effect {
 
 const JOLTS: [f64; 3] = [0.06, 0.5, 0.92];
 const CLOSE: f64 = 2.2;
+
+// how hard each jolt shakes (the first, and how much less each next one), the rift's depth into the floor and how
+// wide it gapes at the middle (at the ends it is a third of that), the glow along it (radius, strength)
+const SHAKE: [f64; 2] = [1.6, 0.3];
+const RIFT_DEPTH: f64 = 2.0;
+const RIFT_STEP: [f64; 2] = [2.5, 5.0];
+const GAP_MID: f64 = 2.6;
+const GAP_OPEN: [f64; 2] = [0.6, 0.4];
+const RIFT_GLOW: [f64; 2] = [9.0, 0.35];
+// how far past the rift's open end things are thrown from, the lights each jolt (height, radius and strength)
+const SPAN: f64 = 10.0;
+const LIGHT_Y: f64 = -2.0;
+const LIGHT_A: [f64; 2] = [60.0, 0.5];
+const LIGHT_B: [f64; 2] = [26.0, 0.4];
+// the slabs of floor: where they start and stop along the rift, how far they stray, their size, how fast they are
+// thrown up, gravity, how far they sit above the floor, how far they sink as the rift closes
+const SLAB_EDGE: [f64; 2] = [8.0, 6.0];
+const SLAB_STRAY: f64 = 2.0;
+const SLAB_GAP: [f64; 2] = [12.0, 17.0];
+const SLAB_S: [f64; 2] = [4.5, 6.0];
+const SLAB_VY: [f64; 2] = [70.0, 170.0];
+const SLAB_G: f64 = 950.0;
+const SLAB_LIFT: f64 = 1.5;
+const SLAB_SINK: f64 = 4.0;
+const SLAB_DUST_X: f64 = 5.0;
+const SLAB_DUST_VX: [f64; 2] = [10.0, 40.0];
+const SLAB_DUST_VY: [f64; 2] = [2.0, 12.0];
+const SLAB_DUST_LIFE: [f64; 2] = [0.4, 0.7];
+const SLAB_DUST_SIZE: [f64; 2] = [1.5, 3.0];
+// grit thrown up each jolt: spread, speed, life
+const GRIT_A: f64 = 0.6;
+const GRIT_SP: [f64; 2] = [40.0, 200.0];
+const GRIT_LIFE: [f64; 2] = [0.6, 1.2];
+// stones: share of the span they start in, their start height, spread, speed, how they fall (gravity, drag,
+// bounce), life, size, and the dust where they land
+const STONE_X: f64 = 0.8;
+const STONE_Y: f64 = -2.0;
+const STONE_A: f64 = 0.9;
+const STONE_SP: [f64; 2] = [100.0, 230.0];
+const STONE_PHYS: [f64; 3] = [1.0, 0.5, 0.3];
+const STONE_LIFE: [f64; 2] = [1.1, 1.6];
+const STONE_S: [f64; 2] = [1.6, 3.2];
+const LAND_VX: [f64; 2] = [8.0, 30.0];
+const LAND_VY: [f64; 2] = [2.0, 10.0];
+const LAND_LIFE: [f64; 2] = [0.3, 0.6];
+const LAND_SIZE: [f64; 2] = [1.3, 2.4];
+// the dust out of the split: share of the span, start height, sideways speed, rise, life, size
+const DUST_X: f64 = 0.9;
+const DUST_Y: [f64; 2] = [1.0, 4.0];
+const DUST_VX: f64 = 40.0;
+const DUST_VY: [f64; 2] = [15.0, 55.0];
+const DUST_LIFE: [f64; 2] = [1.0, 1.7];
+const DUST_SIZE: [f64; 2] = [4.0, 7.0];
+// sparks: share of the span, spread, speed, life
+const SPARK_X: f64 = 0.7;
+const SPARK_A: f64 = 1.0;
+const SPARK_SP: [f64; 2] = [120.0, 300.0];
+const SPARK_LIFE: [f64; 2] = [0.12, 0.3];
+// between jolts: grit (sideways speed, rise, life), embers, dust
+const BREATH_GRIT: [f64; 5] = [20.0, 20.0, 70.0, 0.5, 0.8];
+const BREATH_EMBER: [f64; 5] = [10.0, 20.0, 45.0, 0.6, 1.2];
+const BREATH_DUST: [f64; 7] = [15.0, 4.0, 14.0, 0.5, 0.8, 2.0, 3.5];
+
+// each jolt throws a bit less than the one before; the sim steps this often, so a jolt lands at most this long after its time
+const JOLT_FADE: f64 = 0.2;
+const JOLT_LAG: f64 = SIM_STEP;
+
+// how far the rift is open to each side at a time
+fn open_at(reach: f64, t: f64) -> f64 {
+    ease::out_cubic(clamp01((t - JOLTS[0]) / 0.45)) * reach * (0.55 + 0.45 * smooth(JOLTS[1], JOLTS[1] + 0.3, t))
+}
+
+// the rift and its glow, the slabs heaved up, and everything thrown out, with the jolts' shake either way
+fn geometry(o: &Opts) -> Geometry {
+    let (reach, width, shake) = (o.num("reach"), o.num("rift_width"), o.num("shake"));
+    let jx = shake * (0..JOLTS.len()).map(|i| SHAKE[0] - i as f64 * SHAKE[1]).sum::<f64>();
+    let gap = (1.0 + GAP_MID) * (GAP_OPEN[0] + GAP_OPEN[1]) * width;
+    let mut e = box_reach(-reach - jx, -1.0, reach + jx, RIFT_DEPTH + gap.ceil());
+    for side in [-1.0, 1.0] {
+        e = e.union(glow_reach(side * (reach + jx), RIFT_DEPTH + 1.0, RIFT_GLOW[0], RIFT_GLOW[1]));
+    }
+    e = e.union(glow_reach(0.0, LIGHT_Y, LIGHT_A[0], LIGHT_A[1])).union(glow_reach(0.0, LIGHT_Y, LIGHT_B[0], LIGHT_B[1]));
+    // slabs
+    let sx = reach - SLAB_EDGE[1] + SLAB_STRAY;
+    let apex = SLAB_VY[1] * SLAB_VY[1] / (2.0 * SLAB_G);
+    e = e.union(rect([-sx - jx, sx + jx], [-apex - SLAB_LIFT, SLAB_SINK - SLAB_LIFT]).grow(rock_r(SLAB_S[1])));
+    let f = Fly::over([-sx, sx], [-0.5; 2], [-SLAB_DUST_VX[1], SLAB_DUST_VX[1]], [-SLAB_DUST_VY[1], -SLAB_DUST_VY[0]], SLAB_DUST_LIFE[1]);
+    e = e.union(dust(&f, SLAB_DUST_SIZE[1]).plus(box_reach(-SLAB_DUST_X, 0.0, SLAB_DUST_X, 0.0)));
+    // thrown up on each jolt, from anywhere along the rift as far open as it is then
+    for (j, &tj) in JOLTS.iter().enumerate() {
+        let k = 1.0 - j as f64 * JOLT_FADE;
+        let l = open_at(reach, tj + JOLT_LAG) + SPAN;
+        if o.num("grit") > 0.0 {
+            let f = Fly::over([-l, l], [-1.0; 2], [0.0; 2], [0.0; 2], GRIT_LIFE[1]).polar([-PI / 2.0 - GRIT_A, -PI / 2.0 + GRIT_A], [GRIT_SP[0] * k, GRIT_SP[1] * k]);
+            e = e.union(grit(&f, 0.0, 2.0));
+        }
+        if o.num("stones") > 0.0 {
+            let f = Fly::over([-l * STONE_X, l * STONE_X], [STONE_Y; 2], [0.0; 2], [0.0; 2], STONE_LIFE[1]).polar([-PI / 2.0 - STONE_A, -PI / 2.0 + STONE_A], [STONE_SP[0] * k, STONE_SP[1] * k]);
+            let flung = bits(B::CHUNK, &f, STONE_PHYS[0], STONE_PHYS[1], STONE_PHYS[2], STONE_S[1], 0.0);
+            e = e.union(flung.grow(rock_r(STONE_S[1])));
+            let landed = Fly::over([-flung.l, flung.r], [-0.5; 2], [-LAND_VX[1], LAND_VX[1]], [-LAND_VY[1], -LAND_VY[0]], LAND_LIFE[1]);
+            e = e.union(dust(&landed, LAND_SIZE[1]));
+        }
+        if o.num("dust") > 0.0 {
+            let f = Fly::over([-l * DUST_X, l * DUST_X], [-DUST_Y[1], -DUST_Y[0]], [-DUST_VX, DUST_VX], [-DUST_VY[1] * k, -DUST_VY[0] * k], DUST_LIFE[1]);
+            e = e.union(smoke(&f, DUST_SIZE[1] * k, true));
+        }
+        if o.num("sparks") > 0.0 {
+            let f = Fly::over([-l * SPARK_X, l * SPARK_X], [-1.0; 2], [0.0; 2], [0.0; 2], SPARK_LIFE[1]).polar([-PI / 2.0 - SPARK_A, -PI / 2.0 + SPARK_A], SPARK_SP);
+            e = e.union(spark(&f, 0.0));
+        }
+    }
+    // the split's own breath, from anywhere along it
+    let (g, m, d) = (BREATH_GRIT, BREATH_EMBER, BREATH_DUST);
+    e = e.union(grit(&Fly::over([-reach, reach], [-1.0; 2], [-g[0], g[0]], [-g[2], -g[1]], g[4]), 0.0, 1.0));
+    e = e.union(ember(&Fly::over([-reach, reach], [-1.0; 2], [-m[0], m[0]], [-m[2], -m[1]], m[4]), 1.0));
+    e = e.union(dust(&Fly::over([-reach, reach], [-1.0; 2], [-d[0], d[0]], [-d[2], -d[1]], d[4]), d[6]));
+    e.slack().geometry()
+}
 
 struct Slab {
     x: f64,
@@ -102,17 +222,17 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
     let mut rift = Vec::new();
     let mut x = -reach;
     while x <= reach {
-        rift.push([x, r.int(0.0, 2.0)]);
-        x += r.range(2.5, 5.0);
+        rift.push([x, r.int(0.0, RIFT_DEPTH)]);
+        x += r.range(RIFT_STEP[0], RIFT_STEP[1]);
     }
     let mut slabs = Vec::new();
-    let mut x = -reach + 8.0;
-    while x < reach - 6.0 {
-        let sx = x + r.range(-2.0, 2.0);
-        let ss = r.range(4.5, 6.0);
+    let mut x = -reach + SLAB_EDGE[0];
+    while x < reach - SLAB_EDGE[1] {
+        let sx = x + r.range(-SLAB_STRAY, SLAB_STRAY);
+        let ss = r.range(SLAB_S[0], SLAB_S[1]);
         let side = r.sign();
         slabs.push(Slab { x: sx, y: 0.0, vy: 0.0, a: 0.0, va: 0.0, rest: true, s: ss, side });
-        x += r.range(12.0, 17.0) * o.num("slab_spacing");
+        x += r.range(SLAB_GAP[0], SLAB_GAP[1]) * o.num("slab_spacing");
     }
     let slab_pts = vec![[-1.0, -0.38], [1.0, -0.42], [1.02, 0.4], [-0.98, 0.38]];
     Box::new(Quake { s, g, r, reach, dust, dust2, ps, bits, extra: Vec::new(), lights: Lights::new(), rift, slabs, slab_pts, t: 0.0, j: 0, rift_w: o.num("rift_width"), shake_amp: o.num("shake"), grit: o.num("grit"), stones: o.num("stones"), dust_n: o.num("dust"), sparks: o.num("sparks") })
@@ -120,12 +240,11 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
 
 impl Quake {
     fn open(&self) -> f64 {
-        let t = self.t;
-        ease::out_cubic(clamp01((t - JOLTS[0]) / 0.45)) * self.reach * (0.55 + 0.45 * smooth(JOLTS[1], JOLTS[1] + 0.3, t))
+        open_at(self.reach, self.t)
     }
     fn gap(&self, x: f64) -> f64 {
         let t = self.t;
-        (1.0 - smooth(CLOSE, CLOSE + 0.5, t)) * (1.0 + 2.6 * (1.0 - x.abs() / self.reach)) * (0.6 + 0.4 * smooth(JOLTS[1], JOLTS[2] + 0.2, t)) * self.rift_w
+        (1.0 - smooth(CLOSE, CLOSE + 0.5, t)) * (1.0 + GAP_MID * (1.0 - x.abs() / self.reach)) * (GAP_OPEN[0] + GAP_OPEN[1] * smooth(JOLTS[1], JOLTS[2] + 0.2, t)) * self.rift_w
     }
     fn heat(&self) -> f64 {
         let t = self.t;
@@ -133,7 +252,7 @@ impl Quake {
     }
     fn shake(&self) -> f64 {
         let t = self.t;
-        JOLTS.iter().enumerate().fold(0.0, |s, (i, &tj)| if t > tj { s + js::exp(-(t - tj) * 9.0) * js::sin((t - tj) * 80.0) * (1.6 - i as f64 * 0.3) } else { s }) * self.shake_amp
+        JOLTS.iter().enumerate().fold(0.0, |s, (i, &tj)| if t > tj { s + js::exp(-(t - tj) * 9.0) * js::sin((t - tj) * 80.0) * (SHAKE[0] - i as f64 * SHAKE[1]) } else { s }) * self.shake_amp
     }
 }
 
@@ -147,11 +266,11 @@ impl Sim for Quake {
         let (dust, dust2, reach) = (self.dust, self.dust2, self.reach);
         let f = js::min(1.0, dt * 120.0);
         while self.j < JOLTS.len() && t >= JOLTS[self.j] {
-            let k = 1.0 - self.j as f64 * 0.2;
-            let l = self.open() + 10.0;
+            let k = 1.0 - self.j as f64 * JOLT_FADE;
+            let l = self.open() + SPAN;
             self.j += 1;
-            self.lights.add(0.0, -2.0, 60.0, g[2], 0.5 * k, 0.5);
-            self.lights.add(0.0, -2.0, 26.0, WHITE, 0.4 * k, 0.07);
+            self.lights.add(0.0, LIGHT_Y, LIGHT_A[0], g[2], LIGHT_A[1] * k, 0.5);
+            self.lights.add(0.0, LIGHT_Y, LIGHT_B[0], WHITE, LIGHT_B[1] * k, 0.07);
             // the floor heaves
             for sl in self.slabs.iter_mut() {
                 let d = sl.x.abs() / reach;
@@ -159,15 +278,15 @@ impl Sim for Quake {
                     continue;
                 }
                 sl.rest = false;
-                sl.vy = -r.range(70.0, 170.0) * k * (1.0 - d * 0.5);
+                sl.vy = -r.range(SLAB_VY[0], SLAB_VY[1]) * k * (1.0 - d * 0.5);
                 sl.va = sl.side * r.range(3.0, 8.0);
             }
             let mut i = 0.0;
             while i < self.grit * k {
                 let x = r.range(-l, l);
-                let a = -PI / 2.0 + r.range(-0.6, 0.6);
-                let sp = r.range(40.0, 200.0) * k;
-                let life = r.range(0.6, 1.2);
+                let a = -PI / 2.0 + r.range(-GRIT_A, GRIT_A);
+                let sp = r.range(GRIT_SP[0], GRIT_SP[1]) * k;
+                let life = r.range(GRIT_LIFE[0], GRIT_LIFE[1]);
                 let col = r.pick(&[s[7], s[6], s[5], s[4]]);
                 let size = if r.chance(0.35) { 2.0 } else { 1.0 };
                 self.ps.spawn(P::GRIT, x, -1.0, js::cos(a) * sp, js::sin(a) * sp, life, col, size, 0.0, 0);
@@ -175,22 +294,22 @@ impl Sim for Quake {
             }
             let mut i = 0.0;
             while i < self.stones * k {
-                let x = r.range(-l, l) * 0.8;
-                let a = -PI / 2.0 + r.range(-0.9, 0.9);
-                let sp = r.range(100.0, 230.0) * k;
+                let x = r.range(-l, l) * STONE_X;
+                let a = -PI / 2.0 + r.range(-STONE_A, STONE_A);
+                let sp = r.range(STONE_SP[0], STONE_SP[1]) * k;
                 let b = Bit {
                     kind: B::CHUNK,
                     x,
-                    y: -2.0,
+                    y: STONE_Y,
                     vx: js::cos(a) * sp,
                     vy: js::sin(a) * sp,
-                    g: 1.0,
-                    drag: 0.5,
-                    bounce: 0.3,
-                    life: js::min(r.range(1.1, 1.6), DUR - 0.1 - t),
+                    g: STONE_PHYS[0],
+                    drag: STONE_PHYS[1],
+                    bounce: STONE_PHYS[2],
+                    life: js::min(r.range(STONE_LIFE[0], STONE_LIFE[1]), DUR - 0.1 - t),
                     a: r.range(0.0, TAU),
                     va: r.range(-14.0, 14.0),
-                    s: r.range(1.6, 3.2),
+                    s: r.range(STONE_S[0], STONE_S[1]),
                     ..Bit::default()
                 };
                 let pts = stone_shape(&r, None);
@@ -200,23 +319,23 @@ impl Sim for Quake {
             }
             let mut i = 0.0;
             while i < self.dust_n * k {
-                let x = r.range(-l, l) * 0.9;
-                let y = -r.range(1.0, 4.0);
-                let vx = r.range(-40.0, 40.0);
-                let vy = -r.range(15.0, 55.0) * k;
-                let life = r.range(1.0, 1.7);
+                let x = r.range(-l, l) * DUST_X;
+                let y = -r.range(DUST_Y[0], DUST_Y[1]);
+                let vx = r.range(-DUST_VX, DUST_VX);
+                let vy = -r.range(DUST_VY[0], DUST_VY[1]) * k;
+                let life = r.range(DUST_LIFE[0], DUST_LIFE[1]);
                 let col = if r.chance(0.5) { dust } else { dust2 };
-                let size = r.range(4.0, 7.0) * k;
+                let size = r.range(DUST_SIZE[0], DUST_SIZE[1]) * k;
                 let delay = r.range(0.0, 0.15);
                 self.ps.spawn(P::SMOKE, x, y, vx, vy, life, col, size, delay, PF::BIG);
                 i += 1.0;
             }
             let mut i = 0.0;
             while i < self.sparks * k {
-                let x = r.range(-l, l) * 0.7;
-                let a = -PI / 2.0 + r.range(-1.0, 1.0);
-                let sp = r.range(120.0, 300.0);
-                let life = r.range(0.12, 0.3);
+                let x = r.range(-l, l) * SPARK_X;
+                let a = -PI / 2.0 + r.range(-SPARK_A, SPARK_A);
+                let sp = r.range(SPARK_SP[0], SPARK_SP[1]);
+                let life = r.range(SPARK_LIFE[0], SPARK_LIFE[1]);
                 self.ps.spawn(P::SPARK, x, -1.0, js::cos(a) * sp, js::sin(a) * sp, life, WHITE, 1.0, 0.0, 0);
                 i += 1.0;
             }
@@ -224,22 +343,22 @@ impl Sim for Quake {
         // between jolts the split keeps breathing grit and wisps of dust, embers float up out of it
         if t > JOLTS[0] && t < CLOSE && r.chance(0.3 * f) {
             let x = r.range(-1.0, 1.0) * self.open();
-            let vx = r.range(-20.0, 20.0);
-            let vy = -r.range(20.0, 70.0);
-            let life = r.range(0.5, 0.8);
+            let vx = r.range(-BREATH_GRIT[0], BREATH_GRIT[0]);
+            let vy = -r.range(BREATH_GRIT[1], BREATH_GRIT[2]);
+            let life = r.range(BREATH_GRIT[3], BREATH_GRIT[4]);
             let col = r.pick(&[s[6], s[5]]);
             self.ps.spawn(P::GRIT, x, -1.0, vx, vy, life, col, 1.0, 0.0, 0);
             if r.chance(0.3) {
-                let vx = r.range(-10.0, 10.0);
-                let vy = -r.range(20.0, 45.0);
-                let life = js::min(r.range(0.6, 1.2), DUR - 0.1 - t);
+                let vx = r.range(-BREATH_EMBER[0], BREATH_EMBER[0]);
+                let vy = -r.range(BREATH_EMBER[1], BREATH_EMBER[2]);
+                let life = js::min(r.range(BREATH_EMBER[3], BREATH_EMBER[4]), DUR - 0.1 - t);
                 self.ps.spawn(P::EMBER, x, -1.0, vx, vy, life, g[3], 1.0, 0.0, 0);
             }
             if r.chance(0.25) {
-                let vx = r.range(-15.0, 15.0);
-                let vy = -r.range(4.0, 14.0);
-                let life = r.range(0.5, 0.8);
-                let size = r.range(2.0, 3.5);
+                let vx = r.range(-BREATH_DUST[0], BREATH_DUST[0]);
+                let vy = -r.range(BREATH_DUST[1], BREATH_DUST[2]);
+                let life = r.range(BREATH_DUST[3], BREATH_DUST[4]);
+                let size = r.range(BREATH_DUST[5], BREATH_DUST[6]);
                 self.ps.spawn(P::DUST, x, -1.0, vx, vy, life, dust2, size, 0.0, 0);
             }
         }
@@ -247,7 +366,7 @@ impl Sim for Quake {
             if sl.rest {
                 continue;
             }
-            sl.vy += 950.0 * dt;
+            sl.vy += SLAB_G * dt;
             sl.y += sl.vy * dt;
             sl.a += sl.va * dt;
             if sl.y >= 0.0 && sl.vy > 0.0 {
@@ -259,11 +378,11 @@ impl Sim for Quake {
                 } else {
                     sl.rest = true;
                     for _ in 0..3 {
-                        let x = sl.x + r.range(-5.0, 5.0);
-                        let vx = r.sign() * r.range(10.0, 40.0);
-                        let vy = -r.range(2.0, 12.0);
-                        let life = r.range(0.4, 0.7);
-                        let size = r.range(1.5, 3.0);
+                        let x = sl.x + r.range(-SLAB_DUST_X, SLAB_DUST_X);
+                        let vx = r.sign() * r.range(SLAB_DUST_VX[0], SLAB_DUST_VX[1]);
+                        let vy = -r.range(SLAB_DUST_VY[0], SLAB_DUST_VY[1]);
+                        let life = r.range(SLAB_DUST_LIFE[0], SLAB_DUST_LIFE[1]);
+                        let size = r.range(SLAB_DUST_SIZE[0], SLAB_DUST_SIZE[1]);
                         self.ps.spawn(P::DUST, x, -0.5, vx, vy, life, dust2, size, 0.0, 0);
                     }
                 }
@@ -280,10 +399,10 @@ impl Sim for Quake {
         for (i, b) in self.bits.list.iter().enumerate() {
             if b.rest && !self.extra[i].1 {
                 self.extra[i].1 = true;
-                let vx = r.sign() * r.range(8.0, 30.0);
-                let vy = -r.range(2.0, 10.0);
-                let life = js::min(r.range(0.3, 0.6), DUR - 0.1 - t);
-                let size = r.range(1.3, 2.4);
+                let vx = r.sign() * r.range(LAND_VX[0], LAND_VX[1]);
+                let vy = -r.range(LAND_VY[0], LAND_VY[1]);
+                let life = js::min(r.range(LAND_LIFE[0], LAND_LIFE[1]), DUR - 0.1 - t);
+                let size = r.range(LAND_SIZE[0], LAND_SIZE[1]);
                 self.ps.spawn(P::DUST, b.x, -0.5, vx, vy, life, dust2, size, 0.0, 0);
             }
         }
@@ -342,7 +461,7 @@ impl Sim for Quake {
                     x += 1.0;
                 }
                 if i % 3 == 0 && hk > 0.0 {
-                    p.glow(x1 + jx, d1 + 1.0, 9.0, g[2], 0.35 * hk * (1.0 - x1.abs() / (self.reach * 1.2)));
+                    p.glow(x1 + jx, d1 + 1.0, RIFT_GLOW[0], g[2], RIFT_GLOW[1] * hk * (1.0 - x1.abs() / (self.reach * 1.2)));
                 }
             }
         }
@@ -356,7 +475,7 @@ impl Sim for Quake {
         let sink = smooth(CLOSE, CLOSE + 0.6, t);
         for sl in &self.slabs {
             if !(sl.rest && sl.a == 0.0 && sl.y == 0.0) && sink < 1.0 {
-                draw_rock(p, sl.x + jx, sl.y - 1.5 + sink * 4.0, sl.s, sl.a, &self.slab_pts, s, 1.0 - sink, false);
+                draw_rock(p, sl.x + jx, sl.y - SLAB_LIFT + sink * SLAB_SINK, sl.s, sl.a, &self.slab_pts, s, 1.0 - sink, false);
             }
         }
         for (i, b) in self.bits.list.iter().enumerate() {

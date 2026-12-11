@@ -1,5 +1,6 @@
-use super::lib_::{draw_leaf, draw_rock, stone_shape};
-use pixelfx::core::fx::Step;
+use super::lib_::{draw_leaf, draw_rock, leaf_reach, rock_r, stone_shape};
+use pixelfx::core::bounds::{glow_reach, rect};
+use pixelfx::core::fx::{Geometry, Step};
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -10,7 +11,7 @@ pub static EFFECT: Effect = Effect {
         name: "Tornado",
         desc: "A snaking funnel of spinning wind bands under a flared, churning top that flickers with lightning; leaves and debris whirl round it front and back, dust boils at its foot.",
         tags: &["nature", "wind", "tornado", "storm", "hazard", "ground", "loop"],
-        geometry: fixed!(size: [196.0, 168.0], origin: [98.0, 152.0]),
+        geometry,
         duration: DUR,
         loop_: true,
         fps: 30.0,
@@ -50,6 +51,156 @@ pub static EFFECT: Effect = Effect {
 
 const SY: f64 = 0.28;
 
+// the funnel's size and shape
+// the funnel's axis (the main wave: amplitude, wave number, base, gain; the second: amplitude, offset, wave number)
+// and its radius (base, body and curve, flare: size, where it starts, curve)
+const AX_MAIN: [f64; 4] = [8.5, 2.6, 0.2, 0.8];
+const AX_SIDE: [f64; 3] = [3.0, 1.3, 4.5];
+const RAD_BASE: f64 = 3.0;
+const RAD_BODY: [f64; 2] = [20.0, 1.5];
+const RAD_FLARE: [f64; 3] = [17.0, 0.78, 2.0];
+// the wind bands: how far past the funnel they run, how high they stop
+const BAND_RAD: [f64; 2] = [1.0, 1.1];
+const BAND_TOP: f64 = 0.97;
+// the crown: how far above the funnel, its two soft blobs (width, height, drop; then sideways, drop, width, height),
+// its strokes (radius, thickness, lift, how much shorter ones sink)
+const CROWN_Y: f64 = -3.0;
+const CROWN_A: [f64; 3] = [0.85, 6.0, 1.0];
+const CROWN_B: [f64; 4] = [-4.0, -3.0, 0.6, 3.5];
+const CROWN_RR: [f64; 2] = [0.4, 1.15];
+const CROWN_TH: [f64; 2] = [3.2, 6.0];
+const CROWN_LIFT: [f64; 2] = [-4.0, 3.0];
+const CROWN_SINK: f64 = 5.0;
+// the lightning's bolt, from and to either side of the crown, how jagged and how deep; the glow round the crown
+// (height, radius, strength) and the pale column and the pool at the foot
+const BOLT_FROM: [f64; 2] = [-18.0, -6.0];
+const BOLT_TO: [f64; 2] = [16.0, 2.0];
+const BOLT_JAG: f64 = 0.3;
+const BOLT_DEPTH: f64 = 3.0;
+const CROWN_GLOW: [f64; 3] = [-2.0, 70.0, 0.45];
+const COLUMN: [f64; 4] = [0.1, 0.9, 26.0, 0.08];
+const POOL: [f64; 3] = [-2.0, 30.0, 0.12];
+// the debris: where it starts and ends up the funnel, how far out it can be flung (as it spirals in, from the funnel
+// as it flares: base, fling, padding) and how far up it is flung, and the leaves, twigs and stones
+const DEB_U: [f64; 2] = [0.03, 0.98];
+const DEB_POW: f64 = 0.85;
+const DEB_CAP: f64 = 68.0;
+const DEB_OUT: [f64; 2] = [1.12, 1.1];
+const DEB_PAD: [f64; 2] = [2.0, 7.0];
+const DEB_FAR: [f64; 2] = [26.0, 44.0];
+const DEB_FLING: f64 = 8.0;
+const LEAF_LEN: [f64; 2] = [6.0, 9.0];
+const TWIG: f64 = 2.5;
+const ROCK: [f64; 2] = [1.6, 2.6];
+// the skirt: how far out the dust starts, how far it spreads, how far it lifts, how big it is (and how it grows),
+// how flat it is; the hopping grit (sideways speed, rise, gravity, sway), the scuffs swept round the floor
+const SKIRT_R: [f64; 3] = [4.0, 14.0, 28.0];
+const SKIRT_RISE: [f64; 2] = [4.0, 16.0];
+const SKIRT_S: [f64; 2] = [3.0, 6.0];
+const SKIRT_K: [f64; 2] = [0.6, 0.8];
+const SKIRT_Y: f64 = -1.5;
+const SKIRT_FLAT: f64 = 0.3;
+const GRIT_VX: [f64; 2] = [25.0, 55.0];
+const GRIT_VY: [f64; 2] = [40.0, 80.0];
+const GRIT_G: f64 = 260.0;
+const GRIT_SWAY: f64 = 2.0;
+const GRIT_LIFE: f64 = 0.6;
+const SCUFF_R: [f64; 2] = [12.0, 28.0];
+const SCUFF_FLAT: f64 = 0.18;
+
+// where the funnel's axis is at height u, in the phase of its snaking
+fn axis(ph: f64, u: f64, sway: f64) -> f64 {
+    (AX_MAIN[0] * js::sin(ph - AX_MAIN[1] * u) * (AX_MAIN[2] + AX_MAIN[3] * u) + AX_SIDE[0] * js::sin(2.0 * ph + AX_SIDE[1] - AX_SIDE[2] * u) * u) * sway
+}
+// how wide the funnel is at height u
+fn radius(u: f64, fat: f64) -> f64 {
+    (RAD_BASE + RAD_BODY[0] * js::pow(u, RAD_BODY[1]) + RAD_FLARE[0] * js::pow(smooth(RAD_FLARE[1], 1.0, u), RAD_FLARE[2])) * fat
+}
+// how far the axis strays either way, over the whole loop, at heights from `lo` to `hi`
+fn axis_range(sway: f64, lo: f64, hi: f64) -> [f64; 2] {
+    let (mut a, mut b) = (0.0f64, 0.0f64);
+    for i in 0..720 {
+        let ph = TAU * i as f64 / 720.0;
+        for j in 0..=20 {
+            let x = axis(ph, lo + (hi - lo) * j as f64 / 20.0, sway);
+            a = a.min(x);
+            b = b.max(x);
+        }
+    }
+    [a, b]
+}
+
+// the funnel, bands, crown and debris round it wherever its axis goes, the dust at its foot, its light
+fn geometry(o: &Opts) -> Geometry {
+    let (fh, fat, sway) = (o.num("height"), o.num("width"), o.num("sway"));
+    let (all, foot, top) = (axis_range(sway, 0.0, 1.0), axis_range(sway, 0.0, 0.0), axis_range(sway, 1.0, 1.0));
+    let wide = |a: [f64; 2], r: f64| [a[0] - r, a[1] + r];
+    let r1 = radius(1.0, fat);
+    let y0 = -fh + CROWN_Y;
+    let mut e = rect(wide(all, r1), [-fh.ceil() + 2.0, 0.0]).grow(1.0);
+    // wind bands
+    if o.num("bands") > 0.0 {
+        let (mut rb, mut up, mut down) = (0.0f64, 0.0f64, 0.0f64);
+        for i in 0..=100 {
+            let u = BAND_TOP * i as f64 / 100.0;
+            let r = radius(u, fat) * BAND_RAD[1];
+            rb = rb.max(r);
+            up = up.min(-u * fh - r * SY);
+            down = down.max(-u * fh + r * SY);
+        }
+        e = e.union(rect(wide(all, rb), [up, down]).grow(1.0).plus(glow_reach(0.0, 0.0, 5.0, 0.3)));
+    }
+    // the crown
+    let rr = r1 * CROWN_RR[1];
+    let lift = [CROWN_LIFT[0] - (1.0 - CROWN_RR[0] / CROWN_RR[1]) * CROWN_SINK, CROWN_LIFT[1]];
+    let tt = js::max(1.0, js::round(CROWN_TH[1])) / 2.0;
+    e = e.union(rect(wide(top, rr), [y0 + lift[0] - rr * SY - tt, y0 + lift[1] + rr * SY + tt]).grow(1.0));
+    e = e.union(rect(wide(top, r1 * CROWN_A[0]), [y0 + CROWN_A[2] - CROWN_A[1], y0 + CROWN_A[2] + CROWN_A[1]]).grow(1.0));
+    let b = wide([top[0] + CROWN_B[0], top[1] + CROWN_B[0]], r1 * CROWN_B[2]);
+    e = e.union(rect(b, [y0 + CROWN_B[1] - CROWN_B[3], y0 + CROWN_B[1] + CROWN_B[3]]).grow(1.0));
+    // debris, spiralling up and flung off the top
+    if o.num("debris") > 0.0 {
+        let (mut far, mut up) = (0.0f64, 0.0f64);
+        for i in 0..=100 {
+            let q = i as f64 / 100.0;
+            let u = lerp(DEB_U[0], DEB_U[1], js::pow(q, DEB_POW));
+            let fling = smooth(RAD_FLARE[1], 1.0, q);
+            let out = js::min(DEB_CAP, radius(u, fat) * (DEB_OUT[0] + fling * DEB_OUT[1]) + DEB_PAD[1]);
+            let reach = out.max(DEB_FAR[1]);
+            far = far.max(reach);
+            up = up.min(-u * fh - reach * SY - fling * DEB_FLING);
+        }
+        let bit = leaf_reach(LEAF_LEN[1]).max(TWIG + 1.5).max(rock_r(ROCK[1]));
+        e = e.union(rect(wide(all, far), [up, -1.0]).grow(bit));
+    }
+    // the skirt's dust, the grit, the scuffs
+    if o.num("dust_n") > 0.0 {
+        let (mut r, mut up, mut down) = (0.0f64, 0.0f64, 0.0f64);
+        for i in 0..=100 {
+            let k = i as f64 / 100.0;
+            let rk = SKIRT_R[0] + k * SKIRT_R[2];
+            let s = SKIRT_S[1] * (SKIRT_K[0] + SKIRT_K[1] * k);
+            r = r.max(rk + s);
+            up = up.min(SKIRT_Y - k * SKIRT_RISE[1] - rk * SKIRT_FLAT - s);
+            down = down.max(SKIRT_Y - k * SKIRT_RISE[0] + rk * SKIRT_FLAT + s * 1.2);
+        }
+        e = e.union(rect(wide(foot, r), [up, down]));
+    }
+    let hop = SKIRT_R[0] + GRIT_VX[1] * GRIT_LIFE;
+    e = e.union(rect(wide(foot, hop), [-GRIT_SWAY - GRIT_VY[1] * GRIT_VY[1] / (4.0 * GRIT_G), 0.0]).grow(0.5));
+    e = e.union(rect(wide(foot, SCUFF_R[1]), [0.5 - SCUFF_R[1] * SCUFF_FLAT, 0.5 + SCUFF_R[1] * SCUFF_FLAT]).grow(0.5));
+    // light: the pale column, the pool at its foot, the crown's lightning
+    e = e.union(rect(all, [-fh * COLUMN[1], -fh * COLUMN[0]]).plus(glow_reach(0.0, 0.0, COLUMN[2], COLUMN[3])));
+    e = e.union(rect(foot, [POOL[0]; 2]).plus(glow_reach(0.0, 0.0, POOL[1], POOL[2])));
+    let lightning = o.num("lightning");
+    if lightning > 0.0 {
+        let len = js::hypot(BOLT_TO[0] - BOLT_FROM[0], BOLT_TO[1] - BOLT_FROM[1]);
+        let dev = (0..BOLT_DEPTH as usize).map(|d| BOLT_JAG * len * js::pow(0.5 + BOLT_JAG, d as f64)).sum::<f64>();
+        e = e.union(rect([top[0] + BOLT_FROM[0] - dev, top[1] + BOLT_TO[0] + dev], [-fh + BOLT_FROM[1] - dev, -fh + BOLT_TO[1] + dev]).grow(1.0));
+        e = e.union(rect(top, [-fh + CROWN_GLOW[0]; 2]).plus(glow_reach(0.0, 0.0, CROWN_GLOW[1], CROWN_GLOW[2] * lightning)));
+    }
+    e.slack().geometry()
+}
 // the funnel at time t: its axis snakes (a wave running up it), its radius flares at the top
 #[derive(Clone, Copy)]
 struct Geo {
@@ -64,11 +215,10 @@ struct Geo {
 }
 impl Geo {
     fn ax(&self, u: f64) -> f64 {
-        let ph = self.ph;
-        (8.5 * js::sin(ph - 2.6 * u) * (0.2 + 0.8 * u) + 3.0 * js::sin(2.0 * ph + 1.3 - 4.5 * u) * u) * self.sway
+        axis(self.ph, u, self.sway)
     }
     fn rad(&self, u: f64) -> f64 {
-        (3.0 + 20.0 * js::pow(u, 1.5) + 17.0 * js::pow(smooth(0.78, 1.0, u), 2.0)) * self.fat
+        radius(u, self.fat)
     }
 }
 fn geo(o: &Opts, t: f64) -> Geo {
@@ -136,10 +286,10 @@ fn bands(p: &mut Painter, c: &[u32], g: Geo, t: f64, seed: f64, back: bool) {
         let span = r.range(0.7, 2.1);
         let lvl = r.next();
         let cx = g.ax(u);
-        let rad = g.rad(u) * r.range(1.0, 1.1);
+        let rad = g.rad(u) * r.range(BAND_RAD[0], BAND_RAD[1]);
         let y0 = -u * fh;
         let head = r.range(0.0, TAU) + (TAU * k_ * t) / DUR;
-        if u > 0.97 {
+        if u > BAND_TOP {
             continue;
         }
         let mut s = 0.0;
@@ -211,19 +361,19 @@ fn crown(p: &mut Painter, c: &[u32], g: Geo, t: f64, seed: f64, back: bool, flas
     let cx = g.ax(1.0);
     let r = g.rad(1.0);
     let l = |col: u32| mix(col, c[7], flash * 0.6);
-    let y0 = -fh - 3.0;
+    let y0 = -fh + CROWN_Y;
     if back {
-        blob(p, cx, y0 + 1.0, r * 0.85, 6.0, c[1], 0.6);
-        blob(p, cx - 4.0, y0 - 3.0, r * 0.6, 3.5, l(c[3]), 0.45);
+        blob(p, cx, y0 + CROWN_A[2], r * CROWN_A[0], CROWN_A[1], c[1], 0.6);
+        blob(p, cx + CROWN_B[0], y0 + CROWN_B[1], r * CROWN_B[2], CROWN_B[3], l(c[3]), 0.45);
     }
     for j in 0..16 {
         let rg = rng!(seed, j);
-        let rr = r * rg.range(0.4, 1.15);
+        let rr = r * rg.range(CROWN_RR[0], CROWN_RR[1]);
         let k_ = rg.int(1.0, 2.0);
         let span = rg.range(1.4, 2.8);
         let head = rg.range(0.0, TAU) + (TAU * k_ * t) / DUR;
-        let th0 = rg.range(3.2, 6.0);
-        let lift = rg.range(-4.0, 3.0) - (1.0 - rr / (r * 1.15)) * 5.0;
+        let th0 = rg.range(CROWN_TH[0], CROWN_TH[1]);
+        let lift = rg.range(CROWN_LIFT[0], CROWN_LIFT[1]) - (1.0 - rr / (r * CROWN_RR[1])) * CROWN_SINK;
         let mut s2 = 0.0;
         while s2 <= span {
             let th = head - s2;
@@ -262,18 +412,18 @@ fn debris(p: &mut Painter, l: &[u32], g: Geo, t: f64, seed: f64, back: bool, s: 
         let k = age / life;
         let sk = r.range(0.15, 0.3);
         let q = clamp01((k - sk) / (1.0 - sk));
-        let u = lerp(0.03, 0.98, js::pow(q, 0.85));
+        let u = lerp(DEB_U[0], DEB_U[1], js::pow(q, DEB_POW));
         let th = r.range(0.0, TAU) + r.range(2.0, 3.2) * TAU * k;
         let sn = js::sin(th);
         if (sn > 0.0) == back {
             return;
         }
-        let fling = smooth(0.78, 1.0, q);
+        let fling = smooth(RAD_FLARE[1], 1.0, q);
         let inward = 1.0 - smooth(0.0, sk, k);
-        let far = r.range(26.0, 44.0);
-        let rr = lerp(js::min(68.0, g.rad(u) * (1.12 + fling * 1.1) + r.range(2.0, 7.0)), far, inward);
+        let far = r.range(DEB_FAR[0], DEB_FAR[1]);
+        let rr = lerp(js::min(DEB_CAP, g.rad(u) * (DEB_OUT[0] + fling * DEB_OUT[1]) + r.range(DEB_PAD[0], DEB_PAD[1])), far, inward);
         let x = g.ax(u) + rr * js::cos(th);
-        let y = js::min(-1.0, -u * fh + rr * SY * sn - fling * 8.0);
+        let y = js::min(-1.0, -u * fh + rr * SY * sn - fling * DEB_FLING);
         let a = js::min(1.0, k * 8.0) * (1.0 - smooth(0.85, 1.0, k));
         let kind = r.next();
         let spin = r.range(-14.0, 14.0) * age;
@@ -281,17 +431,17 @@ fn debris(p: &mut Painter, l: &[u32], g: Geo, t: f64, seed: f64, back: bool, s: 
         if kind < 0.62 {
             let o = if r.next() < 0.5 { 0 } else { 4 };
             let pal = [l[o], l[o + 1], l[o + 2 - dk], l[o + 3 - dk]];
-            let len = r.range(6.0, 9.0);
+            let len = r.range(LEAF_LEN[0], LEAF_LEN[1]);
             let wid = r.range(1.8, 2.6);
             let fl = age * r.range(5.0, 10.0);
             draw_leaf(p, x, y, len, wid, spin, fl, &pal, a);
         } else if kind < 0.8 {
-            let ca = js::cos(spin) * 2.5;
-            let sa = js::sin(spin) * 2.5;
+            let ca = js::cos(spin) * TWIG;
+            let sa = js::sin(spin) * TWIG;
             p.line(x - ca, y - sa, x + ca, y + sa, if back { l[0] } else { l[1] }, a);
             p.dot(x + ca, y + sa, l[2], a);
         } else {
-            let sz = r.range(1.6, 2.6);
+            let sz = r.range(ROCK[0], ROCK[1]);
             let pts = stone_shape(r, Some(5.0));
             draw_rock(p, x, y, sz, spin, &pts, s, a, false);
         }
@@ -308,10 +458,10 @@ fn skirt(p: &mut Painter, d: &[u32], g: Geo, t: f64, seed: f64, back: bool) {
         if (sn > 0.0) == back {
             return;
         }
-        let rr = 4.0 + k * r.range(14.0, 28.0);
+        let rr = SKIRT_R[0] + k * r.range(SKIRT_R[1], SKIRT_R[2]);
         let x = cx0 + rr * js::cos(th);
-        let y = -1.5 - k * r.range(4.0, 16.0) + rr * 0.3 * sn;
-        let s = r.range(3.0, 6.0) * (0.6 + 0.8 * k);
+        let y = SKIRT_Y - k * r.range(SKIRT_RISE[0], SKIRT_RISE[1]) + rr * SKIRT_FLAT * sn;
+        let s = r.range(SKIRT_S[0], SKIRT_S[1]) * (SKIRT_K[0] + SKIRT_K[1] * k);
         let a = js::min(1.0, k * 6.0) * (1.0 - k) * 0.6;
         p.disc(x, y + s * 0.2, s, d[if back { 1 } else { 2 }], a);
         p.disc(x - s * 0.2, y - s * 0.3, s * 0.55, d[if back { 2 } else { 3 }], a * 0.8);
@@ -321,22 +471,22 @@ fn skirt(p: &mut Painter, d: &[u32], g: Geo, t: f64, seed: f64, back: bool) {
     }
     cycle(t, DUR, 16, seed + 7.0, |q: &Rng| q.range(0.35, 0.6), |age, life, r, _| {
         let th = r.range(0.0, TAU);
-        let v = r.range(25.0, 55.0);
-        let x = cx0 + js::cos(th) * (4.0 + v * age);
-        let y = js::sin(th) * 2.0 - r.range(40.0, 80.0) * age + 260.0 * age * age;
+        let v = r.range(GRIT_VX[0], GRIT_VX[1]);
+        let x = cx0 + js::cos(th) * (SKIRT_R[0] + v * age);
+        let y = js::sin(th) * GRIT_SWAY - r.range(GRIT_VY[0], GRIT_VY[1]) * age + GRIT_G * age * age;
         if y < 0.5 {
             p.dot(x, js::min(0.0, y), if r.next() < 0.5 { d[3] } else { d[4] }, 1.0 - age / life);
         }
     });
     for j in 0..7 {
         let r = rng!(seed + 3.0, j);
-        let rr = r.range(12.0, 28.0);
+        let rr = r.range(SCUFF_R[0], SCUFF_R[1]);
         let th0 = r.range(0.0, TAU) + (TAU * 3.0 * t) / DUR;
         let span = r.range(0.5, 1.1);
         let mut s = 0.0;
         while s < span {
             let th = th0 - s;
-            p.dot(cx0 + rr * js::cos(th), 0.5 + rr * 0.18 * js::sin(th), d[if s < span * 0.4 { 3 } else { 2 }], 1.0 - s / span);
+            p.dot(cx0 + rr * js::cos(th), 0.5 + rr * SCUFF_FLAT * js::sin(th), d[if s < span * 0.4 { 3 } else { 2 }], 1.0 - s / span);
             s += 0.6 / rr;
         }
     }
@@ -376,12 +526,12 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
     p.on(Layer::Base);
     debris(p, &fit(&o.ramp("leaves"), 8), g, t, seed * 11.0 + 3.0, false, &c);
     // light: a soft pale column, a cold pool at its foot, the crown's lightning
-    p.glow_line(g.ax(0.1), -g.fh * 0.1, cx, -g.fh * 0.9, 26.0, c[5], 0.08);
-    p.glow(g.ax(0.0), -2.0, 30.0, d[3], 0.12);
+    p.glow_line(g.ax(COLUMN[0]), -g.fh * COLUMN[0], cx, -g.fh * COLUMN[1], COLUMN[2], c[5], COLUMN[3]);
+    p.glow(g.ax(0.0), POOL[0], POOL[1], d[3], POOL[2]);
     if f > 0.05 {
         let r = rng!(seed, 99, (t / DUR * 7.0).floor());
-        let path = bolt(&r, cx - 18.0, -g.fh - 6.0, cx + 16.0, -g.fh + 2.0, 0.3, 3.0);
+        let path = bolt(&r, cx + BOLT_FROM[0], -g.fh + BOLT_FROM[1], cx + BOLT_TO[0], -g.fh + BOLT_TO[1], BOLT_JAG, BOLT_DEPTH);
         p.polyline(&path, if f > 0.6 { WHITE } else { c[7] }, js::min(1.0, f * 1.5));
-        p.glow(cx, -g.fh - 2.0, 70.0, c[7], 0.45 * f);
+        p.glow(cx, -g.fh + CROWN_GLOW[0], CROWN_GLOW[1], c[7], CROWN_GLOW[2] * f);
     }
 }

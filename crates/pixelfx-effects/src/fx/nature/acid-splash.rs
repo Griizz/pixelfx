@@ -1,7 +1,8 @@
 // The drops that splat where they land are adapted from Sprite Fusion's open-source blood
 // (https://www.spritefusion.com/pixel-art-vfx/blood), MIT License, Copyright (c) 2026 Hugo Duprez.
-use super::lib_::Drops;
-use pixelfx::core::fx::Step;
+use super::lib_::{drops_reach, grid_launches, polar_launches, Drops, DROP_R};
+use pixelfx::core::bounds::{box_reach, ellipse_reach, glow_reach, spark, Fly};
+use pixelfx::core::fx::{Geometry, Step};
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -12,7 +13,7 @@ pub static EFFECT: Effect = Effect {
         name: "Acid splash",
         desc: "A gob of acid bursts into a crown and spatters; it eats a glowing, smoking pit into the floor and boils down into it, spitting bright beads, pale steam curling off.",
         tags: &["nature", "acid", "poison", "splash", "liquid", "ground", "one-shot"],
-        geometry: fixed!(size: [184.0, 116.0], origin: [92.0, 100.0]),
+        geometry,
         duration: DUR,
         loop_: false,
         fps: 30.0,
@@ -52,6 +53,53 @@ const SPREAD: f64 = 0.4;
 const DRY: f64 = 0.7;
 const GONE: f64 = 2.2;
 
+// the gob, the crown, the hero flash and the lights
+const GOB_RX: f64 = 2.6;
+const GOB_RY: f64 = 2.8;
+const GOB_STRETCH: f64 = 0.0022;
+const GOB_GLOW: (f64, f64) = (10.0, 0.45);
+const CROWN_R: (f64, f64) = (4.0, 11.0);
+const CROWN_H: f64 = 5.0;
+const CROWN_RY: f64 = 0.3;
+const CROWN_SHED: f64 = 0.09;
+const SPIKE_JIT: f64 = 0.18;
+const SPIKE_H: (f64, f64) = (4.0, 10.0);
+const SPIKE_R: (f64, f64) = (0.85, 1.12);
+const HERO: (f64, f64) = (6.0, 6.0);
+const HERO_RY: f64 = 2.5;
+const HERO_ARM: f64 = 8.0;
+const POP_GLOW: (f64, f64) = (4.0, 0.4);
+const FLASH: [f64; 3] = [-4.0, 28.0, 0.6];
+const BLOOM: [f64; 3] = [-10.0, 56.0, 0.5];
+// the pit: how far its width and its glows reach
+const PIT_GROW: f64 = 1.02;
+const PIT_GLOW: (f64, f64, f64, f64) = (1.4, 10.0, 0.3, -6.0);
+const PIT_HEART: (f64, f64, f64) = (0.9, 0.2, 1.0);
+const PIT_RIM: (f64, f64) = (8.0, 0.45);
+const STAIN_GLOW: (f64, f64) = (5.0, 0.3);
+// what the burst throws: drops, sparks and beads off the crown, the sizzle's spit, and the steam
+const DROP_SPREAD: f64 = 1.35;
+const DROP_SPEED: (f64, f64) = (60.0, 250.0);
+const DROP_X: f64 = 3.0;
+const BURST_Y: f64 = -2.0;
+const SPARK_SPREAD: f64 = 1.2;
+const SPARK_SPEED: (f64, f64) = (120.0, 260.0);
+const SPARK_LIFE: (f64, f64) = (0.12, 0.3);
+const BEAD_VX: (f64, f64) = (30.0, 80.0);
+const BEAD_VY: (f64, f64) = (50.0, 130.0);
+const SIZZLE_X: f64 = 0.85;
+const SIZZLE_Y: (f64, f64) = (-3.6, -1.0);
+const SIZZLE_VX: f64 = 40.0;
+const SIZZLE_VY: (f64, f64) = (50.0, 110.0);
+const STEAM_LIFE: (f64, f64) = (0.5, 0.9);
+const STEAM_BIG: (f64, f64) = (1.3, 1.4);
+const STEAM_RISE: (f64, f64) = (22.0, 32.0);
+const STEAM_LEN: (f64, f64) = (5.0, 10.0);
+const STEAM_AMP: (f64, f64) = (1.0, 2.5);
+const STEAM_DRIFT: f64 = 4.0;
+const STEAM_X: f64 = 10.0;
+const STEAM_Y: (f64, f64) = (2.0, 6.0);
+
 struct Wisp {
     x: f64,
     y: f64,
@@ -85,13 +133,13 @@ fn wisp(p: &mut Painter, q: &Wisp, t: f64, col: u32) {
 }
 
 fn steam(wisps: &mut Vec<Wisp>, r: &Rng, t: f64, x: f64, y: f64, big: bool) {
-    let life = js::min(r.range(0.5, 0.9) * (if big { 1.3 } else { 1.0 }), DUR - 0.05 - t);
-    let rise = r.range(22.0, 32.0);
-    let len = r.range(5.0, 10.0) * (if big { 1.4 } else { 1.0 });
-    let amp = r.range(1.0, 2.5);
+    let life = js::min(r.range(STEAM_LIFE.0, STEAM_LIFE.1) * (if big { STEAM_BIG.0 } else { 1.0 }), DUR - 0.05 - t);
+    let rise = r.range(STEAM_RISE.0, STEAM_RISE.1);
+    let len = r.range(STEAM_LEN.0, STEAM_LEN.1) * (if big { STEAM_BIG.1 } else { 1.0 });
+    let amp = r.range(STEAM_AMP.0, STEAM_AMP.1);
     let k = r.range(0.35, 0.6);
     let ph = r.range(0.0, TAU);
-    let drift = r.range(-4.0, 4.0);
+    let drift = r.range(-STEAM_DRIFT, STEAM_DRIFT);
     wisps.push(Wisp { x, y, t0: t, life, rise, len, amp, k, ph, drift });
 }
 
@@ -146,9 +194,9 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
     let n_spikes = o.num("spikes") as usize;
     let spikes = (0..n_spikes)
         .map(|i| {
-            let a = (i as f64 / n_spikes as f64) * TAU + r.range(-0.18, 0.18);
-            let h = r.range(4.0, 10.0);
-            let rr = r.range(0.85, 1.12);
+            let a = (i as f64 / n_spikes as f64) * TAU + r.range(-SPIKE_JIT, SPIKE_JIT);
+            let h = r.range(SPIKE_H.0, SPIKE_H.1);
+            let rr = r.range(SPIKE_R.0, SPIKE_R.1);
             Spike { a, h, r: rr, shed: false }
         })
         .collect();
@@ -195,10 +243,10 @@ fn gob_y(t: f64) -> f64 {
     Y0 + V0 * t + 0.5 * 950.0 * t * t
 }
 fn crown_r(t: f64) -> f64 {
-    4.0 + 11.0 * ease::out_cubic(clamp01((t - HIT) / 0.16))
+    CROWN_R.0 + CROWN_R.1 * ease::out_cubic(clamp01((t - HIT) / 0.16))
 }
 fn crown_h(t: f64) -> f64 {
-    5.0 * js::sin(PI * clamp01((t - HIT) / 0.26))
+    CROWN_H * js::sin(PI * clamp01((t - HIT) / 0.26))
 }
 fn spike_k(t: f64) -> f64 {
     let u = clamp01((t - HIT - 0.015) / 0.26);
@@ -210,8 +258,82 @@ fn tip_of(s: &Spike, t: f64) -> [f64; 4] {
     let sn = js::sin(s.a);
     let sh = s.h * spike_k(t);
     let bx = js::cos(s.a) * r;
-    let by = sn * r * 0.3 - h * (0.75 + 0.25 * sn.abs());
+    let by = sn * r * CROWN_RY - h * (0.75 + 0.25 * sn.abs());
     [bx, by, bx + js::cos(s.a) * sh * 0.55, by - sh]
+}
+
+// where the crown's spikes have their bases and tips over `[t0, t1]`, whatever their angle, height and width: the
+// cells they and their bead cover, and the tips alone, as `[x0, y0, x1, y1]`
+fn tips(t0: f64, t1: f64) -> ([f64; 4], [f64; 4]) {
+    let (mut all, mut tip) = ([f64::MAX, f64::MAX, f64::MIN, f64::MIN], [f64::MAX, f64::MAX, f64::MIN, f64::MIN]);
+    let see = |b: &mut [f64; 4], x: f64, y: f64| *b = [b[0].min(x), b[1].min(y), b[2].max(x), b[3].max(y)];
+    for i in 0..=32 {
+        let t = t0 + (t1 - t0) * i as f64 / 32.0;
+        for k in 0..72 {
+            for h in [SPIKE_H.0, SPIKE_H.1] {
+                for r in [SPIKE_R.0, SPIKE_R.1] {
+                    let [bx, by, tx, ty] = tip_of(&Spike { a: TAU * k as f64 / 72.0, h, r, shed: false }, t);
+                    for [x, y] in [[bx, by], [bx + 1.0, by], [tx, ty - 1.0], [tx + 1.0, ty - 1.0]] {
+                        see(&mut all, x, y);
+                    }
+                    see(&mut tip, tx, ty - 1.0);
+                    see(&mut tip, tx + 1.0, ty - 1.0);
+                }
+            }
+        }
+    }
+    (all, tip)
+}
+
+// the gob falling in, the crown and its beads, the drops, sparks and steam, the pit and its glow, and the lights
+fn geometry(o: &Opts) -> Geometry {
+    let (w, depth) = (o.num("pit_width") * PIT_GROW, o.num("pit_depth"));
+    let gob = |t: f64| {
+        let st = 1.0 + (V0 + 950.0 * t) * GOB_STRETCH;
+        let (y, ry, rx) = (gob_y(t), GOB_RY * st, GOB_RX / st.sqrt());
+        box_reach(-rx - 1.0, y - ry - 14.0, rx + 1.0, y + ry + 1.0).union(glow_reach(0.0, y, GOB_GLOW.0, GOB_GLOW.1))
+    };
+    let crown = CROWN_R.0 + CROWN_R.1;
+    let mut e = gob(0.0).union(gob(HIT)).union(box_reach(-crown, -(CROWN_RY * crown + CROWN_H), crown, CROWN_RY * crown));
+    e = e.union(ellipse_reach(0.0, -2.0, HERO.0 + HERO.1, HERO_RY)).union(glow_reach(0.0, -4.0, 4.0 + HERO_ARM * 2.0, 0.6));
+    for [y, r, k] in [FLASH, BLOOM] {
+        e = e.union(glow_reach(0.0, y, r, k));
+    }
+    // the pit, its acid and its glows
+    e = e.union(box_reach(-(w + 2.0), -2.0, w + 2.0, depth + 2.5));
+    e = e.union(glow_reach(w, -1.0, PIT_RIM.0, PIT_RIM.1)).union(glow_reach(-w, -1.0, PIT_RIM.0, PIT_RIM.1));
+    e = e.union(glow_reach(0.0, PIT_GLOW.3, w * PIT_GLOW.0 + PIT_GLOW.1, PIT_GLOW.2));
+    e = e.union(glow_reach(0.0, 1.0, w * PIT_HEART.0, PIT_HEART.1));
+    // beads spitting off the surface, and the sparks of their pops
+    let pop = SIZZLE_X * w;
+    let mut thrown = Extent::ZERO;
+    if o.num("sizzle") > 0.0 {
+        e = e.union(box_reach(-pop, SIZZLE_Y.0, pop, depth).grow(3.5));
+        let spit = grid_launches([-SIZZLE_VX, SIZZLE_VX], [-SIZZLE_VY.1, -SIZZLE_VY.0]);
+        thrown = thrown.union(drops_reach([-pop, pop], [SIZZLE_Y.0, SIZZLE_Y.1], &spit, &[1.0], 0.0));
+    }
+    if o.num("drops") > 0.0 {
+        let burst = polar_launches([-PI / 2.0 - DROP_SPREAD, -PI / 2.0 + DROP_SPREAD], [DROP_SPEED.0, DROP_SPEED.1]);
+        thrown = thrown.union(drops_reach([-DROP_X, DROP_X], [BURST_Y; 2], &burst, &[1.0, 2.0], 0.0));
+    }
+    if o.num("spikes") > 0.0 {
+        let (all, _) = tips(HIT, HIT + 0.27);
+        e = e.union(box_reach(all[0], all[1], all[2], all[3]));
+        // a bead leaves a tip with the side it is on
+        let (_, shed) = tips(HIT + CROWN_SHED, HIT + CROWN_SHED + SIM_STEP);
+        let right = grid_launches([BEAD_VX.0, BEAD_VX.1], [-BEAD_VY.1, -BEAD_VY.0]);
+        let b = drops_reach([0.0, shed[2]], [shed[1], shed[3]], &right, &[1.0, 2.0], 0.0);
+        thrown = thrown.union(b).union(Extent::new(b.r, b.t, b.l, b.b));
+    }
+    e = e.union(thrown);
+    if o.num("sparks") > 0.0 {
+        e = e.union(spark(&Fly::at(0.0, BURST_Y, SPARK_LIFE.1).polar([-PI / 2.0 - SPARK_SPREAD, -PI / 2.0 + SPARK_SPREAD], [SPARK_SPEED.0, SPARK_SPEED.1]), 0.0));
+    }
+    // steam curls up off the burst, the landings and the pit
+    let life = STEAM_LIFE.1 * STEAM_BIG.0;
+    let sx = STEAM_X.max(thrown.l.max(thrown.r) - DROP_R).max(0.9 * w) + STEAM_AMP.1 * 1.2 + STEAM_DRIFT * life;
+    e = e.union(box_reach(-sx, -(STEAM_Y.1 + STEAM_RISE.1 * life), sx, 0.0));
+    e.slack().geometry()
 }
 
 impl AcidSplash {
@@ -235,7 +357,7 @@ impl AcidSplash {
         }
         let r = crown_r(t);
         let h = crown_h(t);
-        let ry = r * 0.3;
+        let ry = r * CROWN_RY;
         let mut x = (-r).floor();
         while x <= r.ceil() {
             let cc = (x + 0.5) / r;
@@ -283,35 +405,35 @@ impl Sim for AcidSplash {
         let f = js::min(1.0, dt * 120.0);
         if !self.hit && t >= HIT {
             self.hit = true;
-            self.lights.add(0.0, -4.0, 28.0, WHITE, 0.6, 0.08);
-            self.lights.add(0.0, -10.0, 56.0, c[5], 0.5, 0.6);
+            self.lights.add(0.0, FLASH[0], FLASH[1], WHITE, FLASH[2], 0.08);
+            self.lights.add(0.0, BLOOM[0], BLOOM[1], c[5], BLOOM[2], 0.6);
             for _ in 0..self.n_drops {
-                let a = -PI / 2.0 + r.range(-1.35, 1.35);
-                let sp = r.range(60.0, 250.0);
-                let x = r.range(-3.0, 3.0);
+                let a = -PI / 2.0 + r.range(-DROP_SPREAD, DROP_SPREAD);
+                let sp = r.range(DROP_SPEED.0, DROP_SPEED.1);
+                let x = r.range(-DROP_X, DROP_X);
                 let s = if r.chance(0.3) { 2.0 } else { 1.0 };
-                self.drops.add(x, -2.0, js::cos(a) * sp, js::sin(a) * sp, s, 0.0);
+                self.drops.add(x, BURST_Y, js::cos(a) * sp, js::sin(a) * sp, s, 0.0);
             }
             for _ in 0..self.n_sparks {
-                let a = -PI / 2.0 + r.range(-1.2, 1.2);
-                let sp = r.range(120.0, 260.0);
-                let life = r.range(0.12, 0.3);
-                self.ps.spawn(P::SPARK, 0.0, -2.0, js::cos(a) * sp, js::sin(a) * sp, life, WHITE, 1.0, 0.0, 0);
+                let a = -PI / 2.0 + r.range(-SPARK_SPREAD, SPARK_SPREAD);
+                let sp = r.range(SPARK_SPEED.0, SPARK_SPEED.1);
+                let life = r.range(SPARK_LIFE.0, SPARK_LIFE.1);
+                self.ps.spawn(P::SPARK, 0.0, BURST_Y, js::cos(a) * sp, js::sin(a) * sp, life, WHITE, 1.0, 0.0, 0);
             }
             for _ in 0..5 {
-                let x = r.range(-10.0, 10.0);
-                let y = -r.range(2.0, 6.0);
+                let x = r.range(-STEAM_X, STEAM_X);
+                let y = -r.range(STEAM_Y.0, STEAM_Y.1);
                 steam(&mut self.wisps, &r, t, x, y, true);
             }
         }
         // beads break off the crown's spikes as they peak
         if self.hit {
             for s in self.spikes.iter_mut() {
-                if !s.shed && t > HIT + 0.09 {
+                if !s.shed && t > HIT + CROWN_SHED {
                     s.shed = true;
                     let [_, _, tx, ty] = tip_of(s, t);
-                    let vx = js::cos(s.a) * r.range(30.0, 80.0);
-                    let vy = -r.range(50.0, 130.0);
+                    let vx = js::cos(s.a) * r.range(BEAD_VX.0, BEAD_VX.1);
+                    let vy = -r.range(BEAD_VY.0, BEAD_VY.1);
                     let sz = if r.chance(0.4) { 2.0 } else { 1.0 };
                     self.drops.add(tx, ty - 1.0, vx, vy, sz, 0.0);
                 }
@@ -335,7 +457,7 @@ impl Sim for AcidSplash {
         let w2 = pit.width(t);
         if t > HIT + 0.15 && t < GONE && w2 > 2.0 {
             if r.chance(self.sizzle * f) {
-                let x = r.range(-0.85, 0.85) * w2;
+                let x = r.range(-SIZZLE_X, SIZZLE_X) * w2;
                 let y = js::min(lv, self.depth(x)) - 1.0;
                 self.pops.push(Pop { x, y, t0: t });
                 let mut j = 0.0;
@@ -344,8 +466,8 @@ impl Sim for AcidSplash {
                     if !(j < lim) {
                         break;
                     }
-                    let vx = r.range(-40.0, 40.0);
-                    let vy = -r.range(50.0, 110.0);
+                    let vx = r.range(-SIZZLE_VX, SIZZLE_VX);
+                    let vy = -r.range(SIZZLE_VY.0, SIZZLE_VY.1);
                     self.drops.add(x, js::min(y - 1.0, -1.0), vx, vy, 1.0, 0.0);
                     j += 1.0;
                 }
@@ -395,7 +517,7 @@ impl Sim for AcidSplash {
                 x += 1.0;
             }
             if age < 0.5 {
-                p.glow(s.x, -1.0, 5.0, c[5], 0.3 * (1.0 - age / 0.5));
+                p.glow(s.x, -1.0, STAIN_GLOW.0, c[5], STAIN_GLOW.1 * (1.0 - age / 0.5));
             }
         }
         self.crown(p, true);
@@ -422,7 +544,7 @@ impl Sim for AcidSplash {
                 x += 1.0;
             }
             for sd in [-1.0, 1.0] {
-                p.glow(sd * w, -1.0, 8.0, c[6], 0.45 * hk);
+                p.glow(sd * w, -1.0, PIT_RIM.0, c[6], PIT_RIM.1 * hk);
             }
             // the acid in it: a bright skin shimmering on top, darker as it deepens, sinking as it boils off
             if t < GONE {
@@ -466,8 +588,8 @@ impl Sim for AcidSplash {
                     x += 1.0;
                 }
             }
-            p.glow(0.0, -6.0, w * 1.4 + 10.0, c[4], 0.3 * hk * (0.85 + 0.15 * js::sin(t * 9.0)));
-            p.glow(0.0, 1.0, w * 0.9, c[6], 0.2 * hk);
+            p.glow(0.0, PIT_GLOW.3, w * PIT_GLOW.0 + PIT_GLOW.1, c[4], PIT_GLOW.2 * hk * (0.85 + 0.15 * js::sin(t * 9.0)));
+            p.glow(0.0, 1.0, w * PIT_HEART.0, c[6], PIT_HEART.1 * hk);
         }
         self.ps.draw(p, Some(Pass::Back));
     }
@@ -478,9 +600,9 @@ impl Sim for AcidSplash {
         if t < HIT {
             let y = gob_y(t);
             let v = V0 + 950.0 * t;
-            let st = 1.0 + v * 0.0022;
-            let rx = 2.6 / st.sqrt();
-            let ry = 2.8 * st;
+            let st = 1.0 + v * GOB_STRETCH;
+            let rx = GOB_RX / st.sqrt();
+            let ry = GOB_RY * st;
             p.shade(-rx - 1.0, y - ry - 4.0, rx + 1.0, y + ry + 1.0, |x, yy, out| {
                 let dx = x / rx;
                 let dy = (yy - y) / ry;
@@ -505,15 +627,15 @@ impl Sim for AcidSplash {
                 let i = i as f64;
                 p.dot(0.0, y - ry - 2.0 - i * 4.0, c[5], 1.0 - i * 0.25);
             }
-            p.glow(0.0, y, 10.0, c[5], 0.45);
+            p.glow(0.0, y, GOB_GLOW.0, c[5], GOB_GLOW.1);
         }
         self.crown(p, false);
         // the hero frame: a white burst where it lands
         let e = t - HIT;
         if (0.0..0.07).contains(&e) {
             let k = 1.0 - e / 0.07;
-            p.ellipse(0.0, -2.0, 6.0 + 6.0 * (1.0 - k), 2.5, if k > 0.5 { WHITE } else { c[7] }, 1.0);
-            sparkle(p, 0.0, -4.0, 8.0 * k, c[7], c[6], 0.6);
+            p.ellipse(0.0, -2.0, HERO.0 + HERO.1 * (1.0 - k), HERO_RY, if k > 0.5 { WHITE } else { c[7] }, 1.0);
+            sparkle(p, 0.0, -4.0, HERO_ARM * k, c[7], c[6], 0.6);
         }
         // sizzle: tiny star flashes where beads spit off the surface
         for q in &self.pops {
@@ -522,7 +644,7 @@ impl Sim for AcidSplash {
             for [dx, dy] in [[1.0, 0.0], [-1.0, 0.0], [0.0, -1.0]] {
                 p.dot(q.x + dx * (1.0 + k * 2.0), q.y + dy * (1.0 + k * 2.0), c[7], 1.0 - k);
             }
-            p.glow(q.x, q.y, 4.0, c[6], 0.4 * (1.0 - k));
+            p.glow(q.x, q.y, POP_GLOW.0, c[6], POP_GLOW.1 * (1.0 - k));
         }
         p.on(Layer::Front);
         for q in &self.wisps {
