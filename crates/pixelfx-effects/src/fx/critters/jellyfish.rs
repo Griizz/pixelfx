@@ -1,6 +1,8 @@
 // The bubbles are adapted from Sprite Fusion's open-source bubbles (https://www.spritefusion.com/pixel-art-vfx/bubbles),
 // MIT License, Copyright (c) 2026 Hugo Duprez.
-use super::lib_::{bubble, shift, Grid};
+use super::lib_::{bubble, glow_radius, rect, shift, sweep, Cells};
+use pixelfx::core::bounds::reach;
+use pixelfx::core::fx::Geometry;
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -9,7 +11,7 @@ pub static EFFECT: Effect = Effect {
         name: "Jellyfish",
         desc: "A see-through jellyfish pulses: its bell squeezes to shove it up and relaxes as it sinks, frilled arms and long tentacles trailing, a glow inside, bubbles drifting by.",
         tags: &["critter", "jellyfish", "sea", "underwater", "glow", "swim", "loop"],
-        geometry: fixed!(size: [96.0, 120.0], origin: [48.0, 38.0]),
+        geometry,
         duration: D,
         loop_: true,
         fps: 30.0,
@@ -43,6 +45,86 @@ pub static EFFECT: Effect = Effect {
 
 const D: f64 = 3.2;
 const BEAT: f64 = D / 2.0;
+const BELL_CELLS: Cells = Cells::new(-22.0, -28.0, 44, 36);
+const ARM_CELLS: Cells = Cells::new(-40.0, -40.0, 80, 100);
+// the bell sways BELL_SWAY and each beat lifts it LIFT; squeezed it narrows by NARROW and grows TALL, flared out
+// (FLARE) it is the other way; the glow inside it is [height fraction up, radius, extra radius squeezed]; the cool
+// glow round all is [down, radius]
+const BELL_SWAY: f64 = 2.0;
+const LIFT: f64 = -6.0;
+const FLARE: f64 = -0.14;
+const NARROW: f64 = 0.3;
+const TALL: f64 = 0.24;
+const INNER: [f64; 3] = [0.45, 30.0, 6.0];
+const COOL: [f64; 2] = [6.0, 58.0];
+// a strand sways (STRAND_W.0 + length * sway) * (STRAND_W.1 + STRAND_W.2 * relaxed), spreads STRAND_SPREAD of its
+// offset per px, and hangs STRAND_FALL.0 + .1 * squeeze per px of its length
+const STRAND_W: [f64; 3] = [0.3, 0.55, 0.65];
+const STRAND_SPREAD: f64 = 0.009;
+const STRAND_FALL: [f64; 2] = [0.88, 0.05];
+// tentacles: length, root offset 0.5 below the rim, rows at +-TENT_Q across the bell jittered TENT_JIT, sway; arms:
+// length, the offsets across the bell, sway
+const TENT_LEN: [f64; 2] = [36.0, 50.0];
+const TENT_Q: f64 = 0.88;
+const TENT_JIT: f64 = 0.05;
+const TENT_SWAY: f64 = 0.065;
+const ARM_LEN: [f64; 2] = [20.0, 27.0];
+const ARM_Q: [f64; 4] = [-0.32, -0.1, 0.12, 0.3];
+const ARM_SWAY: f64 = 0.06;
+// specks of drift: x spread and sway, y spread, and the rise a second over the loop
+const SPECK_X: f64 = 42.0;
+const SPECK_SWAY: f64 = 3.0;
+const SPECK_Y: [f64; 2] = [-34.0, 66.0];
+const SPECK_RISE: [f64; 2] = [1.0, 4.0];
+// the swirl under the bell: it sinks RING_DROP + RING_FALL, its radii are [of the bell's width, px] and [px, px]
+// as it swells, its glows [base, growth]; the bubbles squeezed out of the margin: life, radius, x [of the bell's
+// width, spread, drift a second], and the top they are culled at
+const RING_DROP: f64 = 3.0;
+const RING_FALL: f64 = 14.0;
+const RING_RX: [f64; 2] = [0.32, 9.0];
+const RING_RY: [f64; 2] = [1.5, 2.5];
+const RING_GLOW: [f64; 2] = [5.0, 3.0];
+const SQ_LIFE: [f64; 2] = [1.4, 2.2];
+const SQ_RAD: [f64; 2] = [0.6, 1.5];
+const SQ_X: [f64; 3] = [0.4, 4.0, 10.0];
+const SQ_TOP: f64 = -33.0;
+// bubbles drifting up past: x spread, where they start, radius (largest), and the bottom they rise to
+const BUB_X: f64 = 30.0;
+const BUB_Y: [f64; 2] = [10.0, 70.0];
+const BUB_RAD: f64 = 2.6;
+const BUB_TOP: f64 = -30.0;
+
+// the bell and its glows, the tentacles and arms that trail it, the swirl and bubbles under it, the specks and the
+// bubbles drifting past
+fn geometry(o: &Opts) -> Geometry {
+    let (dim, gl) = ([o.num("width"), o.num("height")], o.num("shine"));
+    // widest flared out, tallest squeezed
+    let w = dim[0] * (1.0 - NARROW * FLARE);
+    let h = dim[1] * (1.0 + TALL);
+    let (x, y) = ([-BELL_SWAY, BELL_SWAY], [LIFT, 0.0]);
+    let (rx, ry) = ([-js::round(BELL_SWAY), js::round(BELL_SWAY)], [js::round(LIFT), 0.0]);
+    let mut e = sweep(BELL_CELLS.extent(), rx, ry);
+    // the glows reach as far as they add light: inside the bell (up to 0.22 + 0.12) and cool round all (0.14)
+    let inner = glow_radius(INNER[1] + INNER[2], (0.22 + 0.12) * gl);
+    e = e.union(sweep(reach(0.0, -h * INNER[0], inner), x, y)).union(sweep(reach(0.0, COOL[0], glow_radius(COOL[1], 0.14 * gl)), x, y));
+    // a strand's x: the bell's sway, the offset it hangs at (widening down its length) and its own sway
+    let strand_x = |q: f64, len: f64, sway: f64| BELL_SWAY + q * w / 2.0 * (1.0 + len * STRAND_SPREAD) + (STRAND_W[0] + len * sway) * (STRAND_W[1] + STRAND_W[2]);
+    let fall = |len: f64| len * (STRAND_FALL[0] + STRAND_FALL[1]);
+    // a tentacle is a line with glints in a glow of 3.5
+    let tx = strand_x(TENT_Q + TENT_JIT, TENT_LEN[1], TENT_SWAY);
+    e = e.union(rect([-tx, tx], [LIFT + 0.5, 0.5 + fall(TENT_LEN[1])]).grow(4.5));
+    // an arm is a ribbon of up to 3 either side with ruffles 1.2 past that
+    let ax = strand_x(ARM_Q.iter().fold(0.0f64, |m, q| m.max(q.abs())), ARM_LEN[1], ARM_SWAY) + 4.5;
+    e = e.union(rect([-ax, ax], [LIFT - 1.0, -1.0 + fall(ARM_LEN[1])]).grow(1.0).intersect(ARM_CELLS.extent()));
+    let ring = BELL_SWAY + (RING_RX[0] * w + RING_RX[1]) * 1.05;
+    let ry = (RING_RY[0] + RING_RY[1]) * 1.4 + 0.6;
+    e = e.union(rect([-ring, ring], [LIFT + RING_DROP - ry, RING_DROP + RING_FALL + ry]).grow(RING_GLOW[0] + RING_GLOW[1] + 0.5));
+    let sq = BELL_SWAY + SQ_X[0] * w + SQ_X[1] + SQ_X[2] * SQ_LIFE[1] + 0.8;
+    e = e.union(rect([-sq, sq], [SQ_TOP, 2.0 + 6.0]).grow(SQ_RAD[1] * 2.4 + 2.5));
+    e = e.union(rect([-SPECK_X - SPECK_SWAY, SPECK_X + SPECK_SWAY], [SPECK_Y[0], SPECK_Y[1] + SPECK_RISE[1] * D]).grow(1.0));
+    let bx = BUB_X + 0.6 + BUB_RAD * 0.8;
+    e.union(rect([-bx, bx], [BUB_TOP, BUB_Y[1]]).grow(BUB_RAD * 2.4 + 2.5)).slack().geometry()
+}
 
 // the bell's squeeze (1 squeezed, below 0 flared out past rest) and its height through one beat
 fn squeeze(u: f64) -> f64 {
@@ -59,9 +141,9 @@ fn squeeze(u: f64) -> f64 {
 }
 fn lift(u: f64) -> f64 {
     if u < 0.42 {
-        -6.0 * ease::out_cubic(seg(u, 0.04, 0.42))
+        LIFT * ease::out_cubic(seg(u, 0.04, 0.42))
     } else {
-        -6.0 + 6.0 * ease::in_out_sine((u - 0.42) / 0.58)
+        LIFT - LIFT * ease::in_out_sine((u - 0.42) / 0.58)
     }
 }
 #[derive(Clone, Copy)]
@@ -77,7 +159,7 @@ fn bell(t: f64, dim: [f64; 2]) -> Bell {
     let t = wrap(t, D);
     let u = (t % BEAT) / BEAT;
     let c = squeeze(u);
-    Bell { x: 2.0 * js::sin((t / D) * TAU), y: lift(u), c, w: dim[0] * (1.0 - 0.3 * c), h: dim[1] * (1.0 + 0.24 * c) }
+    Bell { x: BELL_SWAY * js::sin((t / D) * TAU), y: lift(u), c, w: dim[0] * (1.0 - NARROW * c), h: dim[1] * (1.0 + TALL * c) }
 }
 
 // the bell's half-width h px above its rim: a dome whose margin pulls in as it squeezes
@@ -97,7 +179,7 @@ fn scallop(dx: f64, b: &Bell) -> f64 {
 }
 
 fn draw_bell(p: &mut Painter, c: &[u32], gc: &[u32], b: &Bell, t: f64, gl: f64) {
-    let mut g = Grid::new(-22.0, -28.0, 44, 36);
+    let mut g = BELL_CELLS.grid();
     let bx = js::round(b.x);
     let by = js::round(b.y);
     let inside = |x: f64, y: f64| {
@@ -215,8 +297,8 @@ fn draw_bell(p: &mut Painter, c: &[u32], gc: &[u32], b: &Bell, t: f64, gl: f64) 
     g.outline(|_: f64, _: f64, _: f64, ny: f64| if ny > 0.0 { 0 } else { c[1] }, 0.9);
     g.draw(p, 1.0, bx, by);
     // the light inside, and the little lamps round the margin
-    p.glow(b.x, b.y - b.h * 0.45, 30.0 + 6.0 * b.c, c[4], (0.22 + 0.12 * pulse) * gl);
-    p.glow(b.x, b.y - b.h * 0.45, 11.0, c[6], (0.14 + 0.16 * pulse) * gl);
+    p.glow(b.x, b.y - b.h * INNER[0], INNER[1] + INNER[2] * b.c, c[4], (0.22 + 0.12 * pulse) * gl);
+    p.glow(b.x, b.y - b.h * INNER[0], 11.0, c[6], (0.14 + 0.16 * pulse) * gl);
     for s in [-1.0, 1.0] {
         for q in [0.14, 0.42, 0.78] {
             let x = b.x + s * half_w(0.5, b) * q;
@@ -239,8 +321,8 @@ fn strand(t: f64, dim: [f64; 2], off: impl Fn(&Bell) -> [f64; 2], len: f64, step
         let b = bell(t - s * lag, dim);
         let relax = 1.0 - clamp01(b.c);
         let ox = lerp(o1[0], off(&b)[0], 0.4);
-        let w = (0.3 + s * sway) * (0.55 + 0.65 * relax) * js::sin((t / D) * TAU * 2.0 - s * 0.11 + ph);
-        pts.push([b.x + ox + w + ox * s * (0.009 * relax - 0.005 * pull * b.c), b.y + o1[1] + s * (0.88 + 0.05 * b.c)]);
+        let w = (STRAND_W[0] + s * sway) * (STRAND_W[1] + STRAND_W[2] * relax) * js::sin((t / D) * TAU * 2.0 - s * 0.11 + ph);
+        pts.push([b.x + ox + w + ox * s * (STRAND_SPREAD * relax - 0.005 * pull * b.c), b.y + o1[1] + s * (STRAND_FALL[0] + STRAND_FALL[1] * b.c)]);
         s += step;
     }
     pts
@@ -296,7 +378,7 @@ struct Strand {
 
 // a frilled oral arm: a ribbon lit down its left edge, darker on its right, ruffled along both sides
 fn draw_arms(p: &mut Painter, c: &[u32], list: &[Strand], back: bool) {
-    let mut g = Grid::new(-40.0, -40.0, 80, 100);
+    let mut g = ARM_CELLS.grid();
     let a = if back { 0.6 } else { 0.88 };
     for arm in list {
         if arm.back != back {
@@ -354,8 +436,8 @@ pub fn draw(p: &mut Painter, time: f64, o: &Opts) {
     p.on(Layer::Front);
     // specks drifting in the water
     cycle(t, D, o.num("specks") as usize, seed * 5.0 + 1.0, D, |age, l, r, _| {
-        let x = r.range(-42.0, 42.0) + js::sin(age * 0.8 + r.next() * 6.0) * 3.0;
-        let y = r.range(-34.0, 66.0) + age * r.range(1.0, 4.0);
+        let x = r.range(-SPECK_X, SPECK_X) + js::sin(age * 0.8 + r.next() * 6.0) * SPECK_SWAY;
+        let y = r.range(SPECK_Y[0], SPECK_Y[1]) + age * r.range(SPECK_RISE[0], SPECK_RISE[1]);
         let tw = js::sin(age * 2.2 + r.next() * 6.0);
         let a = js::min_n(&[1.0, age * 2.0, (l - age) * 2.0]) * (0.35 + 0.35 * tw);
         p.dot(x, y, if tw > 0.8 { gc[2] } else { c[3] }, a);
@@ -366,19 +448,18 @@ pub fn draw(p: &mut Painter, time: f64, o: &Opts) {
     let nt = o.num("tentacles") as usize;
     for i in 0..nt {
         let r = rng!(seed, i, 4);
-        let q = -0.88 + (1.76 * i as f64) / (nt - 1) as f64 + r.range(-0.05, 0.05);
+        let q = -TENT_Q + (2.0 * TENT_Q * i as f64) / (nt - 1) as f64 + r.range(-TENT_JIT, TENT_JIT);
         let back = i % 2 == 1;
-        let len = r.range(36.0, 50.0);
+        let len = r.range(TENT_LEN[0], TENT_LEN[1]);
         let ph = r.range(0.0, TAU);
-        tents.push(Strand { back, i, pts: strand(t, dim, |bb: &Bell| [q * half_w(0.5, bb), 0.5], len, 1.5, 0.022, 0.065, ph, 1.0) });
+        tents.push(Strand { back, i, pts: strand(t, dim, |bb: &Bell| [q * half_w(0.5, bb), 0.5], len, 1.5, 0.022, TENT_SWAY, ph, 1.0) });
     }
-    for i in 0..4 {
+    for (i, &q) in ARM_Q.iter().enumerate() {
         let r = rng!(seed, i, 9);
-        let q = [-0.32, -0.1, 0.12, 0.3][i];
         let back = i == 1 || i == 2;
-        let len = r.range(20.0, 27.0);
+        let len = r.range(ARM_LEN[0], ARM_LEN[1]);
         let ph = r.range(0.0, TAU) + i as f64;
-        arms.push(Strand { back, i, pts: strand(t, dim, |bb: &Bell| [q * bb.w * 0.5, -1.0], len, 1.0, 0.03, 0.06, ph, 0.4) });
+        arms.push(Strand { back, i, pts: strand(t, dim, |bb: &Bell| [q * bb.w * 0.5, -1.0], len, 1.0, 0.03, ARM_SWAY, ph, 0.4) });
     }
     // each squeeze shoves a ring of water out under the bell: a soft swirl of light that swells and thins
     for bi in 0..2 {
@@ -391,12 +472,12 @@ pub fn draw(p: &mut Painter, time: f64, o: &Opts) {
         let e = ease::out_cubic(age / 0.9);
         let k = 1.0 - age / 0.9;
         let cx = b0.x;
-        let cy = b0.y + 3.0 + 14.0 * e;
-        let rx = b0.w * 0.32 + 9.0 * e;
-        let ry = 1.5 + 2.5 * e;
+        let cy = b0.y + RING_DROP + RING_FALL * e;
+        let rx = b0.w * RING_RX[0] + RING_RX[1] * e;
+        let ry = RING_RY[0] + RING_RY[1] * e;
         for j in 0..8 {
             let a = (j as f64 / 8.0) * TAU + e * 0.8;
-            p.glow(cx + js::cos(a) * rx, cy + js::sin(a) * ry, 5.0 + 3.0 * e, c[5], 0.14 * k);
+            p.glow(cx + js::cos(a) * rx, cy + js::sin(a) * ry, RING_GLOW[0] + RING_GLOW[1] * e, c[5], 0.14 * k);
         }
         // plankton caught in the swirl, glinting as it spins
         for j in 0..7 {
@@ -413,19 +494,19 @@ pub fn draw(p: &mut Painter, time: f64, o: &Opts) {
         for i in 0..4 {
             let fi = i as f64;
             let r = rng!(seed, bi, i, 13);
-            let l = r.range(1.4, 2.2);
+            let l = r.range(SQ_LIFE[0], SQ_LIFE[1]);
             let ag = wrap(t - fb * BEAT - 0.08 - fi * 0.04, D);
             if ag > l {
                 continue;
             }
-            let rad = r.range(0.6, 1.5);
+            let rad = r.range(SQ_RAD[0], SQ_RAD[1]);
             let sx = r.sign();
-            let x = b0.x + sx * (b0.w * 0.4 + r.range(0.0, 4.0) + ag * r.range(4.0, 10.0));
+            let x = b0.x + sx * (b0.w * SQ_X[0] + r.range(0.0, SQ_X[1]) + ag * r.range(4.0, SQ_X[2]));
             let y = b0.y + 2.0 - (14.0 + 10.0 * rad) * ag + 6.0 * js::exp(-ag * 4.0);
-            if y < -33.0 {
+            if y < SQ_TOP {
                 continue;
             }
-            bubble(p, x + js::sin(ag * 5.0 + fi) * 0.8, y, rad, [gc[3], gc[3], gc[2], gc[1]], js::min_n(&[1.0, ag * 6.0, (l - ag) * 3.0, (y + 33.0) / 6.0]), 0.0);
+            bubble(p, x + js::sin(ag * 5.0 + fi) * 0.8, y, rad, [gc[3], gc[3], gc[2], gc[1]], js::min_n(&[1.0, ag * 6.0, (l - ag) * 3.0, (y - SQ_TOP) / 6.0]), 0.0);
         }
     }
     for a in &tents {
@@ -443,11 +524,11 @@ pub fn draw(p: &mut Painter, time: f64, o: &Opts) {
     }
     // bubbles wobbling up past it
     cycle(t, D, o.num("bubbles") as usize, seed * 5.0 + 2.0, |r: &Rng| r.range(1.8, 3.0), |age, l, r, _| {
-        let rad = if r.chance(0.6) { r.range(0.6, 1.4) } else { r.range(1.6, 2.6) };
-        let x0 = r.range(-30.0, 30.0);
-        let y0 = r.range(10.0, 70.0);
+        let rad = if r.chance(0.6) { r.range(0.6, 1.4) } else { r.range(1.6, BUB_RAD) };
+        let x0 = r.range(-BUB_X, BUB_X);
+        let y0 = r.range(BUB_Y[0], BUB_Y[1]);
         let v = 20.0 + 13.0 * rad;
-        let end = js::min(l, (y0 + 30.0) / v);
+        let end = js::min(l, (y0 - BUB_TOP) / v);
         if age > end {
             return;
         }
@@ -457,5 +538,5 @@ pub fn draw(p: &mut Painter, time: f64, o: &Opts) {
         bubble(p, x, y, rad, [gc[3], gc[3], gc[2], gc[1]], js::min_n(&[1.0, age * 3.0, (end - age) * 3.0]), 0.1 * js::sin(age * 9.0 + ph));
     });
     // a soft cool glow all round
-    p.glow(b.x, b.y + 6.0, 58.0, c[3], 0.14 * gl);
+    p.glow(b.x, b.y + COOL[0], COOL[1], c[3], 0.14 * gl);
 }

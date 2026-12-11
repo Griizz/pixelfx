@@ -1,4 +1,6 @@
-use super::lib_::{shift, Grid};
+use super::lib_::{rect, shift, sweep, Cells, Grid};
+use pixelfx::core::bounds::reach;
+use pixelfx::core::fx::Geometry;
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -7,7 +9,7 @@ pub static EFFECT: Effect = Effect {
         name: "Bat",
         desc: "A bat flaps in four snappy wing frames along a figure-eight, its body lifting on each downbeat, moonlight on its wing bones, red eyes glowing and glinting.",
         tags: &["critter", "bat", "night", "flying", "spooky", "loop"],
-        geometry: fixed!(size: [112.0, 80.0], origin: [56.0, 40.0]),
+        geometry,
         duration: D,
         loop_: true,
         fps: 30.0,
@@ -30,8 +32,33 @@ pub static EFFECT: Effect = Effect {
 };
 
 const D: f64 = 2.4;
+const CELLS: Cells = Cells::new(-24.0, -22.0, 48, 40);
 fn grid() -> Grid {
-    Grid::new(-24.0, -22.0, 48, 40)
+    CELLS.grid()
+}
+// the eyes sit this far either side of the body; their trail is this wide
+const EYE_X: f64 = 1.5;
+const TRAIL_W: f64 = 2.6;
+// the body's glow; the dust spreads +-DUST in x and y, sways, drifts a px/s in DUST_DRIFT over its life, glows
+const BODY_GLOW: f64 = 22.0;
+const DUST: [f64; 2] = [50.0, 34.0];
+const DUST_SWAY: f64 = 3.0;
+const DUST_DRIFT: [f64; 2] = [-2.0, 3.0];
+const DUST_GLOW: f64 = 3.0;
+
+// the body and its glow wherever the flight takes it, the eyes' trail and the dust
+fn geometry(o: &Opts) -> Geometry {
+    let (sw, bob) = (o.num("sweep"), o.num("bob"));
+    // the echo on the downbeat sits a lift further than the body
+    let echo = 2.0 * FRAMES[2].lift - FRAMES[1].lift;
+    let (lo, hi) = FRAMES.iter().map(|f| f.lift).chain([echo]).fold((0.0f64, 0.0f64), |(a, b), l| (a.min(l), b.max(l)));
+    let (x, y) = ([-js::round(sw), js::round(sw)], [js::round(-bob + lo), js::round(bob + hi)]);
+    let mut e = sweep(CELLS.extent().union(reach(0.0, 0.0, BODY_GLOW)), x, y);
+    if o.num("trail") >= 2.0 {
+        e = e.union(rect([-sw - EYE_X, sw + EYE_X], [-bob - 0.5, bob - 0.5]).grow(TRAIL_W + 0.5));
+    }
+    let drift = [DUST_DRIFT[0] * D, DUST_DRIFT[1] * D];
+    e.union(rect([-DUST[0] - DUST_SWAY, DUST[0] + DUST_SWAY], [-DUST[1] + drift[0], DUST[1] + drift[1]]).grow(DUST_GLOW + 0.5)).slack().geometry()
 }
 // the four wing frames for the right wing: arm angle and length, three fingers' angles and lengths, the lift
 struct Frame {
@@ -171,20 +198,20 @@ pub fn draw(p: &mut Painter, time: f64, o: &Opts) {
         let a = at(t - (k - 1.0) * 0.022, sw, bob);
         let b2 = at(t - k * 0.022, sw, bob);
         let u = 1.0 - k / (trail + 1.0);
-        for ex in [-1.5, 1.5] {
-            p.glow_line(a.x + ex, a.y - 0.5, b2.x + ex, b2.y - 0.5, 2.6, e[1], 0.16 * u * gl);
+        for ex in [-EYE_X, EYE_X] {
+            p.glow_line(a.x + ex, a.y - 0.5, b2.x + ex, b2.y - 0.5, TRAIL_W, e[1], 0.16 * u * gl);
         }
     }
     p.on(Layer::Front);
     // moonlit dust drifting in the night air
     cycle(t, D, o.num("dust") as usize, seed * 11.0 + 1.0, D, |age, l, r, _| {
-        let x = r.range(-50.0, 50.0) + js::sin(age * 1.1 + r.next() * 6.0) * 3.0;
-        let y = r.range(-34.0, 34.0) + age * r.range(-2.0, 3.0);
+        let x = r.range(-DUST[0], DUST[0]) + js::sin(age * 1.1 + r.next() * 6.0) * DUST_SWAY;
+        let y = r.range(-DUST[1], DUST[1]) + age * r.range(DUST_DRIFT[0], DUST_DRIFT[1]);
         let tw = js::sin(age * 2.6 + r.next() * 6.0);
         let a = js::min_n(&[1.0, age * 2.0, (l - age) * 2.0]) * (0.4 + 0.5 * tw);
         p.dot(x, y, if tw > 0.7 { c[6] } else { c[5] }, a);
         if tw > 0.5 {
-            p.glow(x, y, 3.0, c[5], 0.2 * a);
+            p.glow(x, y, DUST_GLOW, c[5], 0.2 * a);
         }
     });
     p.on(Layer::Base);
@@ -201,11 +228,11 @@ pub fn draw(p: &mut Painter, time: f64, o: &Opts) {
     // moonlight catches the top of the head and wings
     p.glow(x - 3.0, y - 6.0, 10.0, c[5], 0.12);
     // the eyes glow, and glint now and then
-    for ex in [-1.5, 1.5] {
+    for ex in [-EYE_X, EYE_X] {
         p.glow(x + ex, y - 0.5, 7.0, e[1], 0.6 * gl);
         p.glow(x + ex, y - 0.5, 2.5, e[2], 0.5 * gl);
     }
-    p.glow(x, y, 22.0, e[0], 0.25 * gl);
+    p.glow(x, y, BODY_GLOW, e[0], 0.25 * gl);
     for g0 in [0.3, 1.5] {
         let k = (wrap(t - g0, D)) / 0.24;
         if k < 1.0 {

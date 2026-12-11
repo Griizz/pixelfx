@@ -1,4 +1,6 @@
-use super::lib_::{shadow, shift, Grid};
+use super::lib_::{glow_radius, rect, shadow, shift, sweep, Cells, Grid};
+use pixelfx::core::bounds::reach;
+use pixelfx::core::fx::Geometry;
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -7,7 +9,7 @@ pub static EFFECT: Effect = Effect {
         name: "Eyeball",
         desc: "A bloodshot eyeball floats in its fleshy lids: its glowing iris snaps from one look to the next, it blinks, and its nerve sways behind it as it bobs.",
         tags: &["critter", "eyeball", "eye", "monster", "spooky", "float", "loop"],
-        geometry: fixed!(size: [96.0, 108.0], origin: [48.0, 100.0]),
+        geometry,
         duration: D,
         loop_: true,
         fps: 30.0,
@@ -46,6 +48,32 @@ pub static EFFECT: Effect = Effect {
 
 const D: f64 = 3.2;
 const R: f64 = 13.0;
+const EYE_CELLS: Cells = Cells::new(-18.0, -18.0, 36, 38);
+const NERVE_CELLS: Cells = Cells::new(-20.0, -70.0, 40, 64);
+// the eye sways SWAY_X side to side; the nerve hangs NERVE_LEN from NERVE_DROP above the eye's bottom, swinging
+// NERVE_SWAY, NERVE_R thick at the root
+const SWAY_X: f64 = 1.5;
+const NERVE_LEN: f64 = 20.0;
+const NERVE_DROP: f64 = 2.0;
+const NERVE_SWAY: f64 = 2.6;
+const NERVE_R: f64 = 2.0;
+// the halo round the eye; the glows on the floor under it span +-BACK_SPAN
+const HALO: [f64; 2] = [50.0, 0.3];
+const BACK_GLOW: f64 = 18.0;
+const BACK_SPAN: f64 = 26.0;
+
+// the eye, its halo (which holds the iris glow and the circling motes) and the nerve along the bob; the glows on the
+// floor under it
+fn geometry(o: &Opts) -> Geometry {
+    let (hover, bob) = (o.num("hover"), o.num("bob"));
+    let y = [-hover - bob, -hover + bob];
+    let x = [-SWAY_X, SWAY_X];
+    let eye = sweep(EYE_CELLS.extent().union(reach(0.0, 0.0, glow_radius(HALO[0], HALO[1] * o.num("glow")))), x, y);
+    let sw = NERVE_SWAY + SWAY_X + 1.0;
+    let nerve = rect([-sw, sw], [y[0] + R - NERVE_DROP, y[1] + R - NERVE_DROP + NERVE_LEN]).grow(NERVE_R + 2.0).intersect(NERVE_CELLS.extent());
+    let back = rect([-BACK_SPAN - SWAY_X, BACK_SPAN + SWAY_X], [-1.0, -1.0]).grow(BACK_GLOW + 0.5);
+    eye.union(nerve).union(back).slack().geometry()
+}
 // where it looks: snaps between targets with a little overshoot, holds, snaps on
 const LOOKS: [[f64; 3]; 6] = [[0.0, 0.0, 0.0], [0.55, 4.2, -1.2], [1.15, -4.4, 0.8], [1.95, 1.2, 3.4], [2.5, -2.0, -3.4], [3.0, 0.0, 0.0]];
 fn look(t: f64) -> [f64; 2] {
@@ -73,7 +101,7 @@ struct At {
 }
 fn at(t: f64, hover: f64, bob: f64) -> At {
     let a = (t / D) * TAU;
-    At { x: 1.5 * js::sin(a), y: -hover - bob * js::sin(2.0 * a + 0.4) }
+    At { x: SWAY_X * js::sin(a), y: -hover - bob * js::sin(2.0 * a + 0.4) }
 }
 
 // veins: branching red threads creeping in from the rim, fixed to the eyeball's surface
@@ -212,14 +240,14 @@ pub fn draw(p: &mut Painter, time: f64, o: &Opts) {
     let (bob, gl, mn) = (o.num("bob"), o.num("glow"), o.num("motes") as usize);
     let s = at(t, hover, bob);
     // the optic nerve hangs from the back, trailing the bob a beat behind: one tube, lit down its left side
-    let mut ng = Grid::new(-20.0, -70.0, 40, 64);
+    let mut ng = NERVE_CELLS.grid();
     let mut sv = 0.0;
-    while sv <= 20.0 {
+    while sv <= NERVE_LEN {
         let b = at(t - sv * 0.035, hover, bob);
-        let sw = 2.6 * js::pow(sv / 20.0, 1.3) * js::sin((t / D) * TAU * 2.0 - sv * 0.16);
-        let r = lerp(2.0, 0.6, sv / 20.0);
+        let sw = NERVE_SWAY * js::pow(sv / NERVE_LEN, 1.3) * js::sin((t / D) * TAU * 2.0 - sv * 0.16);
+        let r = lerp(NERVE_R, 0.6, sv / NERVE_LEN);
         let cx = b.x + 1.0 + sw;
-        let cy = b.y + R - 2.0 + sv;
+        let cy = b.y + R - NERVE_DROP + sv;
         ng.shade(cx - r - 1.0, cy - 1.0, cx + r + 1.0, cy + 1.0, |x, y, _| {
             let v = (x - cx) / js::max(0.6, r);
             if v.abs() > 1.0 || (y - cy).abs() > 0.5 {
@@ -237,7 +265,7 @@ pub fn draw(p: &mut Painter, time: f64, o: &Opts) {
     }
     ng.outline(fl[0], 1.0);
     ng.draw(p, 1.0, 0.0, 0.0);
-    let mut g = Grid::new(-18.0, -18.0, 36, 38);
+    let mut g = EYE_CELLS.grid();
     eye(&mut g, &c, &fl, &ic, t, seed, o.num("irisSize"), o.num("pupil"), o.num("veins") as usize);
     g.draw(p, 1.0, s.x, s.y);
     // the iris glows, an eerie halo round the whole eye, motes circling it
@@ -247,7 +275,7 @@ pub fn draw(p: &mut Painter, time: f64, o: &Opts) {
     let open = 1.0 - lid(t);
     p.glow(s.x + lx, s.y + ly, 15.0, ic[3], (0.5 + 0.3 * snap) * open * gl);
     p.glow(s.x + lx, s.y + ly, 5.0, ic[4], 0.4 * open * gl);
-    p.glow(s.x, s.y, 50.0, ic[1], 0.3 * gl);
+    p.glow(s.x, s.y, HALO[0], ic[1], HALO[1] * gl);
     // motes of green light wheel round it on a tilted orbit, trailing short streaks
     for i in 0..mn {
         let sp = (if i % 2 != 0 { 1.0 } else { -1.0 }) * (if i % 3 != 0 { 1.0 } else { 2.0 });
@@ -283,9 +311,9 @@ pub fn draw_back(p: &mut Painter, time: f64, o: &Opts) {
     let ic = fit(&o.ramp("iris"), 5);
     let s = at(t, o.num("hover"), o.num("bob"));
     shadow(p, s.x, 0.0, 10.0, 1.5, hex("#0d0a12"), 0.5);
-    let mut x = -26.0;
-    while x <= 26.0 {
-        p.glow(s.x + x, -1.0, 18.0, ic[2], 0.15 * o.num("glow") * (1.0 - f64::abs(x) / 34.0));
+    let mut x = -BACK_SPAN;
+    while x <= BACK_SPAN {
+        p.glow(s.x + x, -1.0, BACK_GLOW, ic[2], 0.15 * o.num("glow") * (1.0 - f64::abs(x) / 34.0));
         x += 6.0;
     }
 }

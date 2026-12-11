@@ -1,6 +1,8 @@
 // The caustic light and the bubbles are adapted from Sprite Fusion's open-source bubbles
 // (https://www.spritefusion.com/pixel-art-vfx/bubbles), MIT License, Copyright (c) 2026 Hugo Duprez.
-use super::lib_::{bubble, shift, Grid};
+use super::lib_::{bubble, glow_radius, rect, shift, sweep, Cells, Grid};
+use pixelfx::core::bounds::reach;
+use pixelfx::core::fx::Geometry;
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -9,7 +11,7 @@ pub static EFFECT: Effect = Effect {
         name: "Fish school",
         desc: "A school of fish holds station in two depth rows: bodies wag into swinging tails, one darts ahead now and then, bubbles rise and caustic light ripples over them.",
         tags: &["critter", "fish", "school", "sea", "underwater", "swim", "loop"],
-        geometry: fixed!(size: [136.0, 80.0], origin: [68.0, 40.0]),
+        geometry,
         duration: D,
         loop_: true,
         fps: 30.0,
@@ -42,6 +44,49 @@ pub static EFFECT: Effect = Effect {
 };
 
 const D: f64 = 4.8;
+const CELLS: Cells = Cells::new(-28.0, -12.0, 34, 24);
+// the caustics cover this many cells either side of the origin in x and y; the shafts of light [x, width, phase]
+// slant from -SHAFT_Y to SHAFT_Y in y and lean SHAFT_LEAN in x, swaying SHAFT_SWAY
+const CAUSTIC: [i32; 2] = [66, 38];
+const SHAFTS: [[f64; 3]; 3] = [[-30.0, 10.0, 0.0], [14.0, 7.0, 2.1], [44.0, 12.0, 4.0]];
+const SHAFT_Y: f64 = 40.0;
+const SHAFT_LEAN: [f64; 2] = [-12.0, 8.0];
+const SHAFT_SWAY: f64 = 4.0;
+// the glows over the water: (x, y, radius, strength)
+const GLOWS: [[f64; 4]; 2] = [[0.0, -8.0, 74.0, 0.2], [-6.0, -18.0, 40.0, 0.1]];
+// a fish bobs FISH_BOB in y; bubbles leave a mouth (1, -1) away, as big as BUBBLE_R times the fish, wobble to
+// `BUBBLE_WOBBLE.0 + r * .1`, and are gone above BUBBLE_TOP
+const FISH_BOB: f64 = 1.8;
+const BUBBLE_R: [f64; 2] = [0.6, 1.6];
+const BUBBLE_WOBBLE: [f64; 2] = [0.5, 0.7];
+const BUBBLE_TOP: f64 = -38.0;
+
+// the caustics, shafts and glows over the water; the school with its sway and the lunge, and the bubbles that rise
+// from it
+fn geometry(o: &Opts) -> Geometry {
+    let (sway, lunge) = (o.num("sway"), o.num("dart"));
+    let mut e = rect([-CAUSTIC[0] as f64, CAUSTIC[0] as f64], [-CAUSTIC[1] as f64, CAUSTIC[1] as f64]);
+    for [x, y, r, k] in GLOWS {
+        e = e.union(reach(x, y, glow_radius(r, k)));
+    }
+    let (mut x, mut y) = ([f64::MAX, f64::MIN], [f64::MAX, f64::MIN]);
+    let mut size: f64 = 0.0;
+    for f in &SCHOOL {
+        x = [x[0].min(f.x - sway), x[1].max(f.x + sway + lunge)];
+        y = [y[0].min(f.y - FISH_BOB), y[1].max(f.y + FISH_BOB)];
+        size = size.max(f.s);
+    }
+    e = e.union(sweep(CELLS.extent(), [x[0], x[1]], [y[0], y[1]]).grow(0.5));
+    // a bubble's glow is `2.4 r + 2` wide; it sways `BUBBLE_WOBBLE` of its radius round the mouth
+    let r = BUBBLE_R[1] * size;
+    let sway = BUBBLE_WOBBLE[0] + r * BUBBLE_WOBBLE[1];
+    e = e.union(rect([x[0] + 1.0 - sway, x[1] + 1.0 + sway], [BUBBLE_TOP, y[1] - 1.0]).grow(r * 2.4 + 2.5));
+    for [x0, w, _] in SHAFTS {
+        let sw = x0 + SHAFT_SWAY;
+        e = e.union(rect([x0 - SHAFT_SWAY + SHAFT_LEAN[0], sw + SHAFT_LEAN[1]], [-SHAFT_Y, SHAFT_Y]).grow(w + 0.5));
+    }
+    e.slack().geometry()
+}
 // the school: [x, y, size, back row?, phase]
 struct Fish {
     x: f64,
@@ -156,7 +201,7 @@ fn place(f: &Fish, i: usize, t: f64, sway: f64, lunge: f64) -> Place {
     };
     Place {
         x: f.x + sway * js::sin(a + f.ph * TAU) + lunge * dart,
-        y: f.y + 1.8 * js::sin(2.0 * a + f.ph * 5.0),
+        y: f.y + FISH_BOB * js::sin(2.0 * a + f.ph * 5.0),
         dart: if i == 4 && dt < 0.6 { 1.0 - dt / 0.6 } else { 0.0 },
     }
 }
@@ -164,9 +209,9 @@ fn place(f: &Fish, i: usize, t: f64, sway: f64, lunge: f64) -> Place {
 // caustics: the light that comes down through rippling water, as bright crossing lines
 fn caustics(p: &mut Painter, c: &[u32], t: f64, k: f64) {
     let a = (t / D) * TAU;
-    for yi in -38..38 {
+    for yi in -CAUSTIC[1]..CAUSTIC[1] {
         let y = yi as f64;
-        for xi in -66..66 {
+        for xi in -CAUSTIC[0]..CAUSTIC[0] {
             let x = xi as f64;
             let fall = clamp01(1.0 - (js::pow(x / 64.0, 2.0) + js::pow(y / 40.0, 2.0))) * (0.6 + 0.4 * clamp01(-y / 40.0 + 0.6));
             if fall <= 0.0 {
@@ -191,12 +236,12 @@ pub fn draw(p: &mut Painter, time: f64, o: &Opts) {
     let t = shift(time, D, seed);
     let c = fit(&o.ramp("palette"), 7);
     let sp = fit(&o.ramp("stripe"), 3);
-    let mut g = Grid::new(-28.0, -12.0, 34, 24);
+    let mut g = CELLS.grid();
     let (base, sway, lunge) = (o.num("beats"), o.num("sway"), o.num("dart"));
     // shafts of light slanting down through the water
-    for [x0, w, ph] in [[-30.0, 10.0, 0.0], [14.0, 7.0, 2.1], [44.0, 12.0, 4.0]] {
-        let sw = js::sin((t / D) * TAU + ph) * 4.0;
-        p.glow_line(x0 + sw - 12.0, -40.0, x0 + sw + 8.0, 40.0, w, c[4], 0.05 * o.num("rays"));
+    for [x0, w, ph] in SHAFTS {
+        let sw = js::sin((t / D) * TAU + ph) * SHAFT_SWAY;
+        p.glow_line(x0 + sw + SHAFT_LEAN[0], -SHAFT_Y, x0 + sw + SHAFT_LEAN[1], SHAFT_Y, w, c[4], 0.05 * o.num("rays"));
     }
     // the back row first, dimmed into the water; then the front row
     for back in [true, false] {
@@ -216,16 +261,16 @@ pub fn draw(p: &mut Painter, time: f64, o: &Opts) {
     cycle(t, D, o.num("bubbles") as usize, seed * 13.0 + 1.0, |r: &Rng| r.range(1.6, 2.6), |age, l, r, i| {
         let f = &SCHOOL[i % SCHOOL.len()];
         let pl = place(f, i % SCHOOL.len(), wrap(t - age, D), sway, lunge);
-        let rad = r.range(0.6, 1.6) * f.s;
+        let rad = r.range(BUBBLE_R[0], BUBBLE_R[1]) * f.s;
         let ph = r.next() * TAU;
-        let x = pl.x + 1.0 + js::sin(age * (4.0 + 2.0 / rad) + ph) * (0.5 + rad * 0.7);
+        let x = pl.x + 1.0 + js::sin(age * (4.0 + 2.0 / rad) + ph) * (BUBBLE_WOBBLE[0] + rad * BUBBLE_WOBBLE[1]);
         let y = pl.y - 1.0 - (16.0 + 12.0 * rad) * age;
-        if y < -38.0 {
+        if y < BUBBLE_TOP {
             return;
         }
-        bubble(p, x, y, rad, [c[6], c[5], c[4], c[3]], js::min_n(&[1.0, age * 4.0, (l - age) * 3.0, (y + 38.0) / 4.0]), 0.0);
+        bubble(p, x, y, rad, [c[6], c[5], c[4], c[3]], js::min_n(&[1.0, age * 4.0, (l - age) * 3.0, (y - BUBBLE_TOP) / 4.0]), 0.0);
     });
     caustics(p, &c, t, o.num("caustics"));
-    p.glow(0.0, -8.0, 74.0, c[2], 0.2);
-    p.glow(-6.0, -18.0, 40.0, c[3], 0.1);
+    p.glow(GLOWS[0][0], GLOWS[0][1], GLOWS[0][2], c[2], GLOWS[0][3]);
+    p.glow(GLOWS[1][0], GLOWS[1][1], GLOWS[1][2], c[3], GLOWS[1][3]);
 }

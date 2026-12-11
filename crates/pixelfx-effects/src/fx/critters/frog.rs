@@ -1,4 +1,6 @@
-use super::lib_::{shadow, shift, spring, toss, Grid, Swarm};
+use super::lib_::{rect, shadow, shift, spring, sweep, toss, Cells, Grid, Swarm};
+use pixelfx::core::bounds::ellipse_reach;
+use pixelfx::core::fx::Geometry;
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -7,7 +9,7 @@ pub static EFFECT: Effect = Effect {
         name: "Frog",
         desc: "A frog puffs its throat, blinks, crouches and leaps to snap a buzzing fly out of the air, then lands with a squash and a puff of dust, gulps and settles.",
         tags: &["critter", "frog", "animal", "hop", "ground", "loop"],
-        geometry: fixed!(size: [112.0, 88.0], origin: [56.0, 80.0]),
+        geometry,
         duration: D,
         loop_: true,
         fps: 30.0,
@@ -47,6 +49,56 @@ const T_BACK: f64 = 1.95;
 const G: f64 = 1000.0;
 fn hop(k: f64) -> f64 {
     (G * js::pow(T_LAND - T_UP, 2.0)) / 8.0 * k
+}
+const CELLS: Cells = Cells::new(-22.0, -40.0, 44, 44);
+// the body is shaded inside this box (x0, y0, x1, y1); nothing else of it (legs, sac, outline) reaches higher
+const SHADE: [f64; 4] = [-15.0, -22.0, 15.0, 1.0];
+// the fly hovers over HOME = [x, x wander, y, y wander] and flies in from IN_FROM, wobbling IN_WOBBLE; the tongue
+// leaves the frog at (TONGUE_X, TONGUE_Y above its body)
+const HOME: [f64; 4] = [16.0, 6.0, -40.0, 3.0];
+const IN_FROM: [f64; 2] = [-52.0, -46.0];
+const IN_WOBBLE: f64 = 1.5;
+const TONGUE_X: f64 = 11.0;
+const TONGUE_Y: f64 = -8.0;
+// dust along the floor: it starts DUST_X0 out, spreads at a speed in DUST_V (slowing over 1/DUST_SLOW s), rises at a
+// rate in DUST_RISE from DUST_Y above the floor, lives DUST_LIFE, is DUST_SIZE big
+const DUST_X0: f64 = 7.0;
+const DUST_V: [f64; 2] = [24.0, 70.0];
+const DUST_SLOW: f64 = 3.5;
+const DUST_Y: f64 = 1.5;
+const DUST_RISE: [f64; 2] = [1.0, 5.0];
+const DUST_LIFE: [f64; 2] = [0.6, 1.1];
+const DUST_SIZE: [f64; 2] = [2.2, 4.2];
+// grit bouncing off the floor: x spread, speed, gravity, floor, life
+const GRIT_X: f64 = 8.0;
+const GRIT_VX: f64 = 40.0;
+const GRIT_VY: [f64; 2] = [30.0, 70.0];
+const GRIT_G: f64 = 700.0;
+const GRIT_FLOOR: f64 = -0.5;
+const GRIT_LIFE: f64 = 0.7;
+
+// the frog over its leap, the fly and the tongue that snaps it, the dust and grit it kicks up, the shadow
+fn geometry(o: &Opts) -> Geometry {
+    let (hk, buzz) = (o.num("hop"), o.num("buzz"));
+    let up = hop(hk);
+    let cells = CELLS.extent();
+    let body = sweep(Extent { t: cells.t.min(1.0 - SHADE[1]), ..cells }, [0.0; 2], [js::round(-up), 0.0]);
+    // the fly lives between where it flies in from and where it hovers
+    let home = [[HOME[0] - HOME[1] * buzz, HOME[0] + HOME[1] * buzz], [HOME[2] - HOME[3] * buzz, HOME[2] + HOME[3] * buzz]];
+    let fly = rect([IN_FROM[0].min(home[0][0]), home[0][1]], [IN_FROM[1].min(home[1][0]) - IN_WOBBLE, IN_FROM[1].max(home[1][1]) + IN_WOBBLE]);
+    let tongue = rect([TONGUE_X.min(home[0][0]), TONGUE_X.max(home[0][1])], [home[1][0].min(-up + TONGUE_Y), home[1][1].max(TONGUE_Y + 1.0)]);
+    // a fly is a pair of pixels and wings in a glow of 3; the tongue's tip a circle of 1.4
+    let flies = fly.grow(3.5).union(tongue.grow(2.5));
+    let reach = DUST_X0 + DUST_V[1] / DUST_SLOW;
+    let size = DUST_SIZE[1];
+    // a puff of dust is a disc of up to 1.6 its size (flag BIG), the second 5% of a radius off
+    let dust = rect([-reach, reach], [-DUST_Y - DUST_RISE[1] * DUST_LIFE[1], -DUST_Y]).grow(size * 1.6 * 1.05 + 0.5);
+    let mut e = body.union(flies).union(dust).union(ellipse_reach(0.0, -0.2, 13.0, 1.6));
+    if o.num("grit") >= 1.0 {
+        let grit = pixelfx::core::fly_box(0.0, -1.0, [-GRIT_VX, GRIT_VX], [-GRIT_VY[1], -GRIT_VY[0]], GRIT_G, 0.0, GRIT_LIFE);
+        e = e.union(Extent { b: grit.b.min(GRIT_FLOOR), l: grit.l + GRIT_X, r: grit.r + GRIT_X, ..grit }.grow(1.0));
+    }
+    e.slack().geometry()
 }
 
 struct Pose {
@@ -93,11 +145,11 @@ fn fly(t: f64, buzz: f64) -> Option<[f64; 2]> {
         return None;
     }
     let a = (t / D) * TAU * 3.0;
-    let home = [16.0 + 6.0 * buzz * js::sin(a), -40.0 + 3.0 * buzz * js::sin(2.0 * a)];
+    let home = [HOME[0] + HOME[1] * buzz * js::sin(a), HOME[2] + HOME[3] * buzz * js::sin(2.0 * a)];
     let inn = wrap(t - T_BACK, D);
     if inn < 0.45 {
         let u = ease::out_cubic(inn / 0.45);
-        return Some([lerp(-52.0, home[0], u), lerp(-46.0, home[1], u) + js::sin(inn * 30.0) * 1.5]);
+        return Some([lerp(IN_FROM[0], home[0], u), lerp(IN_FROM[1], home[1], u) + js::sin(inn * 30.0) * IN_WOBBLE]);
     }
     Some(home)
 }
@@ -124,7 +176,7 @@ fn frog(g: &mut Grid, c: &[u32], bl: &[u32], pz: &Pose) {
     };
     // the body and head: lit on top, a pale belly, dark spots on the back
     let lit = |x: f64, y: f64, k: f64| in_body(-4.0 + (x + 4.0) / k, -13.0 + (y + 13.0) / k);
-    g.shade(-15.0, -22.0, 15.0, 1.0, |x, y, _| {
+    g.shade(SHADE[0], SHADE[1], SHADE[2], SHADE[3], |x, y, _| {
         let [u, v] = local(x, y);
         if !in_body(u, v) && !in_eye(u, v) {
             return 0;
@@ -270,7 +322,7 @@ pub fn draw(p: &mut Painter, time: f64, o: &Opts) {
     let bl = fit(&o.ramp("belly"), 3);
     let (hk, buzz) = (o.num("hop"), o.num("buzz"));
     let pz = pose(t, hk, o.num("puff"));
-    let mut g = Grid::new(-22.0, -40.0, 44, 44);
+    let mut g = CELLS.grid();
     frog(&mut g, &c, &bl, &pz);
     g.draw(p, 1.0, 0.0, js::round(pz.by));
     // the tongue whips out to the fly and back
@@ -278,8 +330,8 @@ pub fn draw(p: &mut Painter, time: f64, o: &Opts) {
     if ts > 0.0 && ts < 1.0 {
         let f = fly(T_SNAP - 0.001, buzz).unwrap();
         let e = js::sin(PI * ts);
-        let mx = 11.0;
-        let my = pz.by - 8.0;
+        let mx = TONGUE_X;
+        let my = pz.by + TONGUE_Y;
         let x1 = lerp(mx, f[0], e);
         let y1 = lerp(my, f[1], e);
         p.line(mx, my, x1, y1, tongue_c, 1.0);
@@ -302,25 +354,25 @@ pub fn draw(p: &mut Painter, time: f64, o: &Opts) {
         let age = wrap(t - t0, D);
         for i in 0..n {
             let r = rng!(seed, i, t0 * 100.0);
-            let l = r.range(0.6, 1.1) * pow;
+            let l = r.range(DUST_LIFE[0], DUST_LIFE[1]) * pow;
             if age > l {
                 continue;
             }
             let s = r.sign();
-            let v = r.range(24.0, 70.0) * pow;
-            let x = s * (7.0 + (v / 3.5) * (1.0 - js::exp(-age * 3.5)));
-            let y = -1.5 - r.range(1.0, 5.0) * age;
-            let size = r.range(2.2, 4.2) * (0.65 + 0.35 * pow);
+            let v = r.range(DUST_V[0], DUST_V[1]) * pow;
+            let x = s * (DUST_X0 + (v / DUST_SLOW) * (1.0 - js::exp(-age * DUST_SLOW)));
+            let y = -DUST_Y - r.range(DUST_RISE[0], DUST_RISE[1]) * age;
+            let size = r.range(DUST_SIZE[0], DUST_SIZE[1]) * (0.65 + 0.35 * pow);
             sw.add(P::SMOKE, x, y, 0.0, 0.0, age, l, dust, size, 2, 0.0);
         }
         if pow == 1.0 {
             for i in 0..o.num("grit") as usize {
                 let r = rng!(seed, i, 909);
-                let bx = r.range(-8.0, 8.0);
-                let bvx = r.range(-40.0, 40.0);
-                let bvy = -r.range(30.0, 70.0);
-                let b = toss(bx, -1.0, bvx, bvy, age, 700.0, -0.5);
-                if age < 0.7 {
+                let bx = r.range(-GRIT_X, GRIT_X);
+                let bvx = r.range(-GRIT_VX, GRIT_VX);
+                let bvy = -r.range(GRIT_VY[0], GRIT_VY[1]);
+                let b = toss(bx, -1.0, bvx, bvy, age, GRIT_G, GRIT_FLOOR);
+                if age < GRIT_LIFE {
                     p.dot(b.x, b.y, if i % 2 != 0 { hex("#6a6074") } else { hex("#9a90a4") }, if b.landed { 1.4 - age * 2.0 } else { 1.0 });
                 }
             }

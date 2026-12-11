@@ -1,7 +1,9 @@
 // The puddle (a domed wet surface with glints sliding along it, bubbles that swell and pop) is adapted from
 // Sprite Fusion's open-source poison puddle (https://www.spritefusion.com/pixel-art-vfx/poison),
 // MIT License, Copyright (c) 2026 Hugo Duprez.
-use super::lib_::{curve, lnoise, shift, spring, toss, Grid};
+use super::lib_::{curve, flight, glow_radius, lnoise, rect, shift, spring, toss, Cells, Grid};
+use pixelfx::core::bounds::reach;
+use pixelfx::core::fx::Geometry;
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -10,7 +12,7 @@ pub static EFFECT: Effect = Effect {
         name: "Slime",
         desc: "A glossy slime hops in place: it squashes to wind up, stretches into the jump, rounds out in the air, splats down flinging droplets that creep back, then wobbles and blinks.",
         tags: &["critter", "slime", "monster", "hop", "goo", "loop"],
-        geometry: fixed!(size: [112.0, 88.0], origin: [56.0, 72.0]),
+        geometry,
         duration: D,
         loop_: true,
         fps: 30.0,
@@ -41,7 +43,84 @@ const T_LAND: f64 = 1.44;
 const SNAP: f64 = 0.965;
 const VC: f64 = 0.4;
 const G: f64 = 640.0;
+const CELLS: Cells = Cells::new(-30.0, -64.0, 60, 66);
+// the body: stretched up to STRETCH in the air, flattened by SPLAT on the splat and wobbling WOBBLE round it, leaning
+// at most LEAN of its height; the puddle sits PUDDLE_PAD past its edge and splashes SPLASH further, PUDDLE_HP high
+const STRETCH: f64 = 0.36;
+const SPLAT: f64 = 0.46;
+const WOBBLE: f64 = 0.02;
+const LEAN: f64 = 0.07;
+const PUDDLE_PAD: f64 = 3.0;
+const SPLASH: f64 = 9.0;
+const PUDDLE_HP: f64 = 2.4;
+// droplets: they leave an ellipse of (x, y) DROP_R at an angle off straight up of up to DROP_SPREAD, at a speed in
+// DROP_V (x scaled by DROP_FWD) and land on DROP_FLOOR
+const DROP_SPREAD: f64 = 1.2;
+const DROP_V: [f64; 2] = [60.0, 118.0];
+const DROP_FWD: f64 = 0.75;
+const DROP_R: [f64; 2] = [21.0, 12.5];
+const DROP_FLOOR: f64 = -1.0;
+// spores: x spread and sway, rise a second and fall (a second squared), life; puddle bubbles' largest radius; the
+// light: the pool [radius, y], the glow over the body [radius, of its width], the flash on the splat
+const SPORE_X: f64 = 24.0;
+const SPORE_SWAY: f64 = 3.0;
+const SPORE_RISE: [f64; 2] = [9.0, 17.0];
+const SPORE_FALL: f64 = 5.0;
+const SPORE_LIFE: [f64; 2] = [1.2, 1.8];
+const PUDDLE_BUBBLE: f64 = 2.6;
+const POOL: [f64; 3] = [64.0, -14.0, 0.3];
+const BODY_GLOW: [f64; 3] = [30.0, 0.3, 0.2];
+const FLASH: [f64; 2] = [40.0, 0.42];
 
+// the body in its grid, the pop on its top, the light round it, the puddle and what it sheds: droplets, spores, drips,
+// bubbles and the string of goo
+fn geometry(o: &Opts) -> Geometry {
+    let (hop, dim, gl) = (o.num("hop"), [o.num("width"), o.num("height")], o.num("shine"));
+    // the most it is ever stretched or flattened: tallest and widest
+    let s = STRETCH.max(SPLAT + WOBBLE);
+    let (tall, wide) = (dim[1] * (1.0 + s), dim[0] / (1.0 - (SPLAT + WOBBLE)).sqrt());
+    let rr = wide / 2.0 + PUDDLE_PAD + SPLASH;
+    let cx = LEAN * tall * 0.4;
+    let top = -(hop + 1.0) - tall * 0.45;
+    // the pop sits on the body's top at rest: a ring and flecks round it, in a glow of 6
+    let pop = rect([-LEAN * tall - 6.0, LEAN * tall + 6.0], [-1.0 - tall - 0.5; 2]).grow(6.5);
+    let mut e = CELLS.extent().union(pop);
+    e = e.union(rect([-cx * 0.5, cx * 0.5], [POOL[1]; 2]).grow(glow_radius(POOL[0], POOL[2] * gl) + 0.5));
+    e = e.union(rect([-cx, cx], [top, 0.0]).grow(glow_radius(BODY_GLOW[0] + BODY_GLOW[1] * wide, BODY_GLOW[2] * gl) + 0.5));
+    // the glow over the puddle adds up to 0.12 + 0.08
+    e = e.union(reach(0.0, -2.0, glow_radius(rr * 1.3 + 6.0, 0.2 * gl))).union(reach(0.0, -3.0, glow_radius(FLASH[0], FLASH[1] * gl)));
+    // the puddle, its bubbles (and their glow of `2 r + 3`), the string of goo
+    let puddle = rect([-rr - 1.0, rr + 1.0], [-1.0 - PUDDLE_HP - 1.0, 1.0]);
+    let bubbles = rect([-0.85 * rr, 0.85 * rr], [-1.0 - PUDDLE_HP - PUDDLE_BUBBLE; 2]).grow(PUDDLE_BUBBLE * 2.0 + 4.0);
+    e = e.union(puddle).union(bubbles).union(rect([-1.0, 1.0], [-(hop + 1.0), 1.0]).grow(1.0));
+    let life = SPORE_LIFE[1];
+    e = e.union(rect([-SPORE_X - SPORE_SWAY, SPORE_X + SPORE_SWAY], [-2.0 - (SPORE_RISE[1] + SPORE_FALL * life) * life, -2.0]).grow(10.5));
+    // drips fall from the underside at DRIPS x, and splash 4 either side
+    let dx = DRIPS.iter().fold(0.0f64, |m, d| m.max(d[1].abs())) + 4.0;
+    e = e.union(rect([-dx, dx], [-hop - 1.5, 0.0]).grow(4.5));
+    if o.num("droplets") >= 1.0 {
+        let (sn, cs) = (js::sin(DROP_SPREAD), js::cos(DROP_SPREAD));
+        let (up, y0) = (DROP_V[1], -1.0 - cs * DROP_R[1]);
+        // the longest flight: straight up fast, from the highest start, down to the floor
+        let t = (up + (up * up + 2.0 * G * (DROP_FLOOR - (-1.0 - DROP_R[1]))).sqrt()) / G;
+        let x0 = sn * DROP_R[0];
+        let fly = flight([-x0, x0], [-1.0 - DROP_R[1], y0], [-sn * DROP_V[1] * DROP_FWD, sn * DROP_V[1] * DROP_FWD], [-DROP_V[1], -cs * DROP_V[0]], G, 0.0, t);
+        // sideways it goes as far as it lands: the fastest, at the angle that trades height for distance
+        let mut xr = 0.0f64;
+        for i in 0..=120 {
+            let d = DROP_SPREAD * i as f64 / 120.0;
+            let (vy, y1) = (js::cos(d) * DROP_V[1], -1.0 - js::cos(d) * DROP_R[1]);
+            let tl = (vy + (vy * vy + 2.0 * G * (DROP_FLOOR - y1)).sqrt()) / G;
+            xr = xr.max(js::sin(d) * (DROP_R[0] + DROP_V[1] * DROP_FWD * tl));
+        }
+        // a droplet is a few pixels in a glow of `5 + size`, and it stops at the floor
+        e = e.union(Extent { l: xr, r: xr, b: fly.b.min(DROP_FLOOR), ..fly }.grow(8.5));
+        // landed, it creeps home to the body's edge
+        let home = xr.max(dim[0] / 2.0);
+        e = e.union(rect([-home, home], [-2.0, 1.0]).grow(5.5));
+    }
+    e.slack().geometry()
+}
 struct Pose {
     s: f64,
     by: f64,
@@ -60,19 +139,19 @@ fn pose(t: f64, hop: f64, dim: [f64; 2]) -> Pose {
     if (T_LIFT..T_LAND).contains(&t) {
         q = (t - T_LIFT) / (T_LAND - T_LIFT);
         by = -hop * 4.0 * q * (1.0 - q);
-        s = curve(q, &[[0.0, 0.36], [0.4, 0.02], [0.55, -0.05], [0.85, 0.08], [1.0, 0.16]]);
+        s = curve(q, &[[0.0, STRETCH], [0.4, 0.02], [0.55, -0.05], [0.85, 0.08], [1.0, 0.16]]);
         round = 0.1 + 0.8 * smooth(0.0, 0.16, q) * (1.0 - smooth(0.86, 1.0, q));
     } else if (T_UP..T_LIFT).contains(&t) {
-        s = lerp(-0.3, 0.36, ease::out_cubic(seg(t, T_UP, T_LIFT)));
+        s = lerp(-0.3, STRETCH, ease::out_cubic(seg(t, T_UP, T_LIFT)));
     } else if (T_SQ..T_UP).contains(&t) {
         let u = seg(t, T_SQ, T_UP);
         s = -0.3 * ease::in_out_sine(u) + 0.018 * js::sin(t * TAU * 16.0) * smooth(0.55, 1.0, u);
     } else {
         // the splat holds for a beat, then rings out into a wobble; the top sways a little as it settles
-        s = if age < 0.06 { -0.46 } else { -0.46 * spring(age - 0.06, 2.1, 4.6) };
-        lean = 0.07 * js::exp(-age * 4.0) * js::sin(age * TAU * 1.9);
+        s = if age < 0.06 { -SPLAT } else { -SPLAT * spring(age - 0.06, 2.1, 4.6) };
+        lean = LEAN * js::exp(-age * 4.0) * js::sin(age * TAU * 1.9);
         if t < T_SQ {
-            s += 0.02 * js::sin((t / T_SQ) * TAU);
+            s += WOBBLE * js::sin((t / T_SQ) * TAU);
         }
     }
     Pose { s, by, lean, round, q, age, w: dim[0] / (1.0 + s).sqrt(), h: dim[1] * (1.0 + s) }
@@ -254,8 +333,8 @@ struct Droplet {
 // droplets flung off the splat: they arc, land with a little splat, and creep back to the body to rejoin it
 fn droplet(i: usize, seed: f64, age: f64, w0: f64) -> Droplet {
     let r = rng!(seed, i, 7);
-    let a = -PI / 2.0 + r.range(-1.2, 1.2);
-    let sp = r.range(60.0, 118.0);
+    let a = -PI / 2.0 + r.range(-DROP_SPREAD, DROP_SPREAD);
+    let sp = r.range(DROP_V[0], DROP_V[1]);
     let size = if r.chance(0.35) {
         1.0
     } else if r.chance(0.7) {
@@ -264,9 +343,9 @@ fn droplet(i: usize, seed: f64, age: f64, w0: f64) -> Droplet {
         3.0
     };
     let fa = a + PI / 2.0;
-    let x0 = js::sin(fa) * 21.0;
-    let y0 = -1.0 - js::cos(fa) * 12.5;
-    let f = toss(x0, y0, js::cos(a) * sp * 0.75, js::sin(a) * sp, age, G, -1.0);
+    let x0 = js::sin(fa) * DROP_R[0];
+    let y0 = -1.0 - js::cos(fa) * DROP_R[1];
+    let f = toss(x0, y0, js::cos(a) * sp * DROP_FWD, js::sin(a) * sp, age, G, DROP_FLOOR);
     let mut d = Droplet { x: f.x, y: f.y, vx: f.vx, vy: f.vy, landed: f.landed, lx: f.lx, size, k: f64::NAN, gone: false, splat: f64::NAN };
     if f.landed {
         let lx = if f.lx != 0.0 && !f.lx.is_nan() { f.lx } else { 1.0 };
@@ -284,9 +363,9 @@ fn droplet(i: usize, seed: f64, age: f64, w0: f64) -> Droplet {
 // the wet patch it sits in: wider while squashed, splashed out on landing, left behind while it jumps
 fn puddle_r(t: f64, pz: &Pose, w0: f64) -> f64 {
     if pz.q >= 0.0 {
-        return (w0 / 1.36f64.sqrt() / 2.0 + 3.0) * (1.0 - 0.22 * pz.q);
+        return (w0 / 1.36f64.sqrt() / 2.0 + PUDDLE_PAD) * (1.0 - 0.22 * pz.q);
     }
-    pz.w / 2.0 + 3.0 + 9.0 * js::exp(-pz.age * 5.0) * (1.0 - js::exp(-pz.age * 40.0)) * (if t >= T_LAND || t < T_SQ { 1.0 } else { 0.0 })
+    pz.w / 2.0 + PUDDLE_PAD + SPLASH * js::exp(-pz.age * 5.0) * (1.0 - js::exp(-pz.age * 40.0)) * (if t >= T_LAND || t < T_SQ { 1.0 } else { 0.0 })
 }
 
 const DRIPS: [[f64; 2]; 2] = [[1.02, -4.0], [1.18, 3.0]];
@@ -301,7 +380,7 @@ pub fn draw(p: &mut Painter, time: f64, o: &Opts) {
     let pz = pose(t, hop, dim);
     let yb = pz.by - 1.0;
     let age = pz.age;
-    let mut g = Grid::new(-30.0, -64.0, 60, 66);
+    let mut g = CELLS.grid();
     body(&mut g, &c, &pz);
     face(&mut g, &c, &pz, t);
     bubble_in(&mut g, &c, &pz, t);
@@ -351,11 +430,11 @@ pub fn draw(p: &mut Painter, time: f64, o: &Opts) {
     }
     p.on(Layer::Front);
     // spores drifting up out of the puddle, glowing
-    cycle(t, D, o.num("spores") as usize, seed * 13.0 + 1.0, |r: &Rng| r.range(1.2, 1.8), |ag, l, r, i| {
+    cycle(t, D, o.num("spores") as usize, seed * 13.0 + 1.0, |r: &Rng| r.range(SPORE_LIFE[0], SPORE_LIFE[1]), |ag, l, r, i| {
         let fi = i as f64;
         let k = ag / l;
-        let x = r.range(-24.0, 24.0) + js::sin(ag * 2.1 + fi * 1.7) * 3.0;
-        let y = -2.0 - r.range(9.0, 17.0) * ag - 5.0 * ag * ag;
+        let x = r.range(-SPORE_X, SPORE_X) + js::sin(ag * 2.1 + fi * 1.7) * SPORE_SWAY;
+        let y = -2.0 - r.range(SPORE_RISE[0], SPORE_RISE[1]) * ag - SPORE_FALL * ag * ag;
         let a = js::min(1.0, k * 4.0) * js::min(1.0, (1.0 - k) * 2.5);
         let tw = 0.6 + 0.4 * js::sin(ag * 7.0 + fi * 2.3);
         let big = r.chance(0.35);
@@ -398,12 +477,12 @@ pub fn draw(p: &mut Painter, time: f64, o: &Opts) {
     let near = clamp01(1.0 + pz.by / (hop * 1.1));
     let rr = puddle_r(t, &pz, dim[0]);
     let br = 0.9 + 0.1 * js::sin((t / D) * TAU * 2.0);
-    p.glow(cx * 0.5, -14.0, 64.0, c[3], 0.3 * gl * br);
-    p.glow(cx, cy, 30.0 + pz.w * 0.3, c[4], 0.2 * gl);
+    p.glow(cx * 0.5, POOL[1], POOL[0], c[3], POOL[2] * gl * br);
+    p.glow(cx, cy, BODY_GLOW[0] + pz.w * BODY_GLOW[1], c[4], BODY_GLOW[2] * gl);
     p.glow(cx, cy + 3.0, 14.0, c[5], 0.16 * gl);
     p.glow(0.0, -2.0, rr * 1.3 + 6.0, c[4], (0.12 + 0.08 * near) * gl);
     if t >= T_LAND || t < T_SQ {
-        p.glow(0.0, -3.0, 40.0, c[5], 0.42 * gl * js::exp(-age * 9.0));
+        p.glow(0.0, -3.0, FLASH[0], c[5], FLASH[1] * gl * js::exp(-age * 9.0));
     }
 }
 
@@ -418,7 +497,7 @@ pub fn draw_back(p: &mut Painter, time: f64, o: &Opts) {
     let age = pz.age;
     // the puddle: a low dome of goo, lit along its top with glints sliding over it
     let rr = puddle_r(t, &pz, dim[0]);
-    let hp = js::min(2.4, 0.9 + rr * 0.06);
+    let hp = js::min(PUDDLE_HP, 0.9 + rr * 0.06);
     let mut x = (-rr).floor();
     while x <= rr.ceil() {
         let d = (x + 0.5).abs() / rr;
@@ -457,7 +536,7 @@ pub fn draw_back(p: &mut Painter, time: f64, o: &Opts) {
     cycle(t, D, o.num("bubbles") as usize, seed * 17.0 + 3.0, |r: &Rng| r.range(0.45, 0.75), |ag, l, r, _| {
         let x = r.range(-0.85, 0.85) * rr;
         let k = ag / l;
-        let rb = r.range(1.4, 2.6) * (0.3 + 0.7 * ease::out_cubic(js::min(1.0, k * 1.25)));
+        let rb = r.range(1.4, PUDDLE_BUBBLE) * (0.3 + 0.7 * ease::out_cubic(js::min(1.0, k * 1.25)));
         if x.abs() < pz.w / 2.0 + 1.0 && pz.q < 0.0 {
             return;
         }

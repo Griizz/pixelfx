@@ -1,4 +1,6 @@
-use super::lib_::{shift, Grid};
+use super::lib_::{rect, shift, sweep, trace, Cells, Grid};
+use pixelfx::core::bounds::reach;
+use pixelfx::core::fx::Geometry;
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -7,7 +9,7 @@ pub static EFFECT: Effect = Effect {
         name: "Butterfly",
         desc: "An iridescent butterfly wanders a loop in bursts of quick wingbeats and open-winged glides, its veined, spotted wings shedding a twinkling trail of glowing dust.",
         tags: &["critter", "butterfly", "insect", "flying", "magic", "glow", "loop"],
-        geometry: fixed!(size: [128.0, 88.0], origin: [64.0, 44.0]),
+        geometry,
         duration: D,
         loop_: true,
         fps: 30.0,
@@ -38,6 +40,19 @@ pub static EFFECT: Effect = Effect {
 };
 
 const D: f64 = 3.2;
+const CELLS: Cells = Cells::new(-22.0, -20.0, 44, 40);
+// the path: a second, faster sway of PATH_SWAY, and the lift of each burst
+const PATH_SWAY: f64 = 6.0;
+const BURST_LIFT: f64 = 3.0;
+// the glow round it
+const GLOWS: [f64; 2] = [38.0, 12.0];
+// the dust: x spread and sway, y spread, the fall (px/s, px/s²) over its life, the life, its glow
+const DUST_X: f64 = 9.0;
+const DUST_SWAY: f64 = 1.5;
+const DUST_Y: [f64; 2] = [-4.0, 8.0];
+const DUST_FALL: [f64; 2] = [7.0, 3.0];
+const DUST_LIFE: [f64; 2] = [1.0, 1.8];
+const DUST_GLOW: f64 = 6.0;
 // the right wings, unfolded, in px from the wing root (y forward is negative)
 const FORE: [[f64; 2]; 9] = [[0.0, -1.0], [3.0, -6.0], [8.0, -11.0], [13.0, -12.5], [16.5, -10.5], [16.5, -6.0], [13.0, -1.5], [7.0, 1.0], [2.0, 1.5]];
 const HIND: [[f64; 2]; 8] = [[0.0, 1.0], [6.0, 1.5], [11.0, 4.0], [12.5, 8.5], [10.5, 12.5], [6.5, 13.5], [3.0, 11.0], [0.5, 6.0]];
@@ -74,9 +89,22 @@ fn at(t: f64, sw: f64, bob: f64) -> At {
     // a lift while it beats, a sink while it glides, so the path bobs in steps
     let mut lift = 0.0;
     for [s, e] in BURSTS {
-        lift += -3.0 * js::sin(PI * clamp01((t - s) / (e - s)));
+        lift += -BURST_LIFT * js::sin(PI * clamp01((t - s) / (e - s)));
     }
-    At { x: sw * js::sin(a) + 6.0 * js::sin(3.0 * a), y: bob * js::sin(2.0 * a + 0.4) + lift }
+    At { x: sw * js::sin(a) + PATH_SWAY * js::sin(3.0 * a), y: bob * js::sin(2.0 * a + 0.4) + lift }
+}
+
+// the body and its glow along the path, and the dust it sheds from every point of it
+fn geometry(o: &Opts) -> Geometry {
+    let (sw, bob) = (o.num("sweep"), o.num("bob"));
+    let (x, y) = trace(D, |t| {
+        let a = at(t, sw, bob);
+        [a.x, a.y]
+    });
+    let near = sweep(CELLS.extent().union(reach(0.0, 0.0, GLOWS[0])), [js::round(x[0]), js::round(x[1])], [js::round(y[0]), js::round(y[1])]);
+    let life = DUST_LIFE[1];
+    let dust = rect([x[0] - DUST_X - DUST_SWAY, x[1] + DUST_X + DUST_SWAY], [y[0] + DUST_Y[0], y[1] + DUST_Y[1] + DUST_FALL[0] * life + DUST_FALL[1] * life * life]);
+    near.union(dust.grow(DUST_GLOW + 0.5)).slack().geometry()
 }
 
 fn in_poly(pts: &[[f64; 2]], x: f64, y: f64) -> bool {
@@ -216,7 +244,7 @@ pub fn draw(p: &mut Painter, time: f64, o: &Opts) {
     let w = fold(t, o.num("beat"));
     p.on(Layer::Front);
     // a trail of glowing dust shaken off the wings, drifting down and twinkling out
-    cycle(t, D, o.num("dust") as usize, seed * 7.0 + 1.0, |r: &Rng| r.range(1.0, 1.8), |age, l, r, i| {
+    cycle(t, D, o.num("dust") as usize, seed * 7.0 + 1.0, |r: &Rng| r.range(DUST_LIFE[0], DUST_LIFE[1]), |age, l, r, i| {
         let born = wrap(t - age, D);
         let b = at(born, sw, bob);
         let k = age / l;
@@ -224,8 +252,8 @@ pub fn draw(p: &mut Painter, time: f64, o: &Opts) {
             return;
         }
         let fi = i as f64;
-        let x = b.x + r.range(-9.0, 9.0) + js::sin(age * 3.0 + fi) * 1.5;
-        let y = b.y + r.range(-4.0, 8.0) + 7.0 * age + 3.0 * age * age;
+        let x = b.x + r.range(-DUST_X, DUST_X) + js::sin(age * 3.0 + fi) * DUST_SWAY;
+        let y = b.y + r.range(DUST_Y[0], DUST_Y[1]) + DUST_FALL[0] * age + DUST_FALL[1] * age * age;
         let tw = 0.5 + 0.5 * js::sin(age * 11.0 + fi * 2.1);
         let a = js::min(1.0, k * 8.0) * (1.0 - k);
         let col = if tw > 0.7 {
@@ -236,16 +264,16 @@ pub fn draw(p: &mut Painter, time: f64, o: &Opts) {
             c[5]
         };
         p.dot(x, y, col, a * 1.2);
-        p.glow(x, y, 6.0, c[4], 0.5 * a * tw);
+        p.glow(x, y, DUST_GLOW, c[4], 0.5 * a * tw);
         if i % 9 == 0 && tw > 0.85 && k < 0.5 {
             sparkle(p, x, y, 2.0, c[6], c[5], 0.3 * a);
         }
     });
     p.on(Layer::Base);
-    let mut g = Grid::new(-22.0, -20.0, 44, 40);
+    let mut g = CELLS.grid();
     butterfly(&mut g, &c, &sp, w);
     g.draw(p, 1.0, s.x, s.y);
     // the wings shine: a soft blue light round it, brighter when they open
-    p.glow(s.x, s.y, 38.0, c[4], (0.16 + 0.14 * w) * gl);
-    p.glow(s.x, s.y, 12.0, c[5], (0.12 + 0.1 * w) * gl);
+    p.glow(s.x, s.y, GLOWS[0], c[4], (0.16 + 0.14 * w) * gl);
+    p.glow(s.x, s.y, GLOWS[1], c[5], (0.12 + 0.1 * w) * gl);
 }

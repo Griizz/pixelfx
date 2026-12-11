@@ -1,6 +1,7 @@
 // The flame tail, puffs and embers are adapted from Sprite Fusion's open-source fire
 // (https://www.spritefusion.com/pixel-art-vfx/fire), MIT License, Copyright (c) 2026 Hugo Duprez.
-use super::lib_::{fire_puff, lnoise, shadow, shift, tongue, Swarm};
+use super::lib_::{fire_puff, flight, lnoise, rect, shadow, shift, sweep, tongue, tongue_reach, Swarm};
+use pixelfx::core::fx::Geometry;
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -9,7 +10,7 @@ pub static EFFECT: Effect = Effect {
         name: "Wisp",
         desc: "A will-o'-the-wisp loops a figure-eight over the floor: a little soul-flame with a face, its flame tail licking up and streaming behind, shedding puffs and sparks.",
         tags: &["critter", "wisp", "spirit", "flame", "magic", "flying", "loop"],
-        geometry: fixed!(size: [128.0, 104.0], origin: [64.0, 96.0]),
+        geometry,
         duration: D,
         loop_: true,
         fps: 30.0,
@@ -33,6 +34,53 @@ pub static EFFECT: Effect = Effect {
 };
 
 const D: f64 = 3.2;
+// it leans up to LEAN and stretches up to STRETCH (and down to -0.3) with its flight; its tail is three tongues
+// [x, height at tail length 1, half-width, noise seed] flickering by TAIL_FLICK of their height; a cold glow of
+// GLOW round it shifted up GLOW_UP and sideways GLOW_LEAN of its lean, the floor glow FLOOR_GLOW [radius, reach]
+const LEAN: f64 = 0.9;
+const STRETCH: f64 = 0.4;
+const TAILS: [[f64; 4]; 3] = [[-3.5, 13.0, 2.5, 3.0], [3.5, 14.0, 2.5, 7.0], [0.0, 20.0, 3.2, 11.0]];
+const TAIL_FLICK: f64 = 0.25;
+const GLOW: f64 = 46.0;
+const GLOW_UP: f64 = 6.0;
+const GLOW_LEAN: f64 = 3.0;
+const FLOOR_GLOW: [f64; 2] = [16.0, 24.0];
+// puffs: spread, rise above the path, sideways speed, rise speed, gravity, drag, life, size; sparks the same
+const PUFF_X: f64 = 3.0;
+const PUFF_UP: [f64; 2] = [0.0, 4.0];
+const PUFF_VX: f64 = 8.0;
+const PUFF_VY: [f64; 2] = [6.0, 16.0];
+const PUFF_G: f64 = -40.0;
+const PUFF_DRAG: f64 = 2.5;
+const PUFF_LIFE: [f64; 2] = [0.3, 0.6];
+const PUFF_SIZE: f64 = 2.6;
+const SPARK_X: f64 = 5.0;
+const SPARK_UP: [f64; 2] = [4.0, 12.0];
+const SPARK_VX: f64 = 20.0;
+const SPARK_VY: [f64; 2] = [20.0, 45.0];
+const SPARK_G: f64 = -15.0;
+const SPARK_DRAG: f64 = 1.6;
+const SPARK_LIFE: [f64; 2] = [0.8, 1.6];
+const SPARK_SWAY: f64 = 3.0;
+
+// the eight it flies, the tail and glows riding it, the puffs and sparks it sheds and the light on the floor
+fn geometry(o: &Opts) -> Geometry {
+    let (hover, sw, bob, fk) = (o.num("hover"), o.num("sweep"), o.num("bob"), o.num("flame"));
+    let (px, py) = ([-sw, sw], [-hover - bob, -hover + bob]);
+    let mut e = sweep(rect([0.0; 2], [0.0; 2]), px, py);
+    for [dx, h, w, _] in TAILS {
+        let hh = h * fk * (1.0 + TAIL_FLICK) * (1.0 + STRETCH);
+        e = e.union(sweep(tongue_reach(dx, -2.0, hh, w, 1.5 + LEAN * hh * 0.9), px, py));
+    }
+    e = e.union(sweep(rect([-LEAN * GLOW_LEAN, LEAN * GLOW_LEAN], [-GLOW_UP; 2]), px, py).grow(GLOW + 0.5));
+    let puffs = flight([px[0] - PUFF_X, px[1] + PUFF_X], [py[0] - PUFF_UP[1], py[1] - PUFF_UP[0]], [-PUFF_VX, PUFF_VX], [-PUFF_VY[1], -PUFF_VY[0]], PUFF_G, PUFF_DRAG, PUFF_LIFE[1]);
+    e = e.union(puffs.grow(PUFF_SIZE * 2.4 + 2.5));
+    let sparks = flight([px[0] - SPARK_X, px[1] + SPARK_X], [py[0] - SPARK_UP[1], py[1] - SPARK_UP[0]], [-SPARK_VX, SPARK_VX], [-SPARK_VY[1], -SPARK_VY[0]], SPARK_G, SPARK_DRAG, SPARK_LIFE[1]);
+    e = e.union(sparks.grow(SPARK_SWAY + 5.5));
+    // the floor: its shadow and glows from 24 either side
+    let fx = FLOOR_GLOW[1];
+    e.union(sweep(rect([-fx, fx], [-1.0; 2]), px, [0.0; 2]).grow(FLOOR_GLOW[0] + 0.5)).slack().geometry()
+}
 struct At {
     x: f64,
     y: f64,
@@ -52,28 +100,28 @@ pub fn draw(p: &mut Painter, time: f64, o: &Opts) {
     let (sw0, bob, gl) = (o.num("sweep"), o.num("bob"), o.num("glow"));
     let s = at(t, hover, sw0, bob);
     let heat = [c[6], c[6], c[5], c[5], c[4], c[4], c[3], c[3], c[3]];
-    let lean = clamp(-s.vx / 80.0, -0.9, 0.9);
-    let stretch = clamp(s.vy / 120.0, -0.3, 0.4);
+    let lean = clamp(-s.vx / 80.0, -LEAN, LEAN);
+    let stretch = clamp(s.vy / 120.0, -0.3, STRETCH);
     let x = s.x;
     let y = s.y;
     // flame puffs shed along its path, cooling down the ramp as they drift up
-    cycle(t, D, o.num("puffs") as usize, seed * 7.0 + 1.0, |r: &Rng| r.range(0.3, 0.6), |age, l, r, _| {
+    cycle(t, D, o.num("puffs") as usize, seed * 7.0 + 1.0, |r: &Rng| r.range(PUFF_LIFE[0], PUFF_LIFE[1]), |age, l, r, _| {
         let s0 = at(wrap(t - age, D), hover, sw0, bob);
-        let x0 = s0.x + r.range(-3.0, 3.0);
-        let y0 = s0.y - r.range(0.0, 4.0);
-        let vx = r.range(-8.0, 8.0);
-        let vy = -r.range(6.0, 16.0);
-        let [px, py] = fly(x0, y0, vx, vy, age, -40.0, 2.5);
+        let x0 = s0.x + r.range(-PUFF_X, PUFF_X);
+        let y0 = s0.y - r.range(PUFF_UP[0], PUFF_UP[1]);
+        let vx = r.range(-PUFF_VX, PUFF_VX);
+        let vy = -r.range(PUFF_VY[0], PUFF_VY[1]);
+        let [px, py] = fly(x0, y0, vx, vy, age, PUFF_G, PUFF_DRAG);
         let size = r.range(1.2, 2.6);
         let sd = r.next() * 100.0;
         fire_puff(p, px, py, 1.0 - age / l, size, sd, &heat);
     });
     // the tail: three tongues off the top of its head, streaming back as it flies
     let fk = o.num("flame");
-    let tails = [[-3.5, 13.0 * fk, 2.5, 3.0], [3.5, 14.0 * fk, 2.5, 7.0], [0.0, 20.0 * fk, 3.2, 11.0]];
+    let tails = TAILS.map(|[dx, h, w, n]| [dx, h * fk, w, n]);
     for li in 0..4 {
         for [dx, h, w, n] in tails {
-            let hh = (h + 0.25 * h * lnoise(t, D, 9.0, n, 5.0)) * (1.0 + stretch);
+            let hh = (h + TAIL_FLICK * h * lnoise(t, D, 9.0, n, 5.0)) * (1.0 + stretch);
             tongue(p, x + dx, y - 2.0, hh, w, lnoise(t, D, 6.0, n, 40.0) * 1.5 + lean * hh * 0.9, t, D, n, &heat, li as f64);
         }
     }
@@ -122,21 +170,21 @@ pub fn draw(p: &mut Painter, time: f64, o: &Opts) {
     let mut sw = Swarm::new();
     sw.begin(t);
     sw.ps.sparks = vec![c[6], c[5], c[4], c[3]];
-    cycle(t, D, o.num("sparks") as usize, seed * 7.0 + 2.0, |r: &Rng| r.range(0.8, 1.6), |age, l, r, _| {
+    cycle(t, D, o.num("sparks") as usize, seed * 7.0 + 2.0, |r: &Rng| r.range(SPARK_LIFE[0], SPARK_LIFE[1]), |age, l, r, _| {
         let s0 = at(wrap(t - age, D), hover, sw0, bob);
         let sd = r.next() * 100.0;
-        let x0 = s0.x + r.range(-5.0, 5.0);
-        let y0 = s0.y - r.range(4.0, 12.0);
-        let vx = r.range(-20.0, 20.0);
-        let vy = -r.range(20.0, 45.0);
-        let [px, py] = fly(x0, y0, vx, vy, age, -15.0, 1.6);
+        let x0 = s0.x + r.range(-SPARK_X, SPARK_X);
+        let y0 = s0.y - r.range(SPARK_UP[0], SPARK_UP[1]);
+        let vx = r.range(-SPARK_VX, SPARK_VX);
+        let vy = -r.range(SPARK_VY[0], SPARK_VY[1]);
+        let [px, py] = fly(x0, y0, vx, vy, age, SPARK_G, SPARK_DRAG);
         let size = if r.chance(0.3) { 2.0 } else { 1.0 };
         sw.add(P::EMBER, px + js::sin(age * 2.3 + sd) * 3.0 * js::min(1.0, age), py, 0.0, 0.0, age, l, c[4], size, 0, sd);
     });
     sw.draw(p, None);
     // light: a cold glow round it, a hot heart
     let fl = 0.85 + 0.15 * lnoise(t, D, 22.0, 0.0, 9.0);
-    p.glow(x + lean * 3.0, y - 6.0, 46.0 * fl, c[4], 0.38 * gl);
+    p.glow(x + lean * GLOW_LEAN, y - GLOW_UP, GLOW * fl, c[4], 0.38 * gl);
     p.glow(x, y - 1.0, 13.0, c[5], 0.35 * gl * fl);
 }
 
@@ -149,7 +197,7 @@ pub fn draw_back(p: &mut Painter, time: f64, o: &Opts) {
     shadow(p, s.x, 0.0, 7.0, 1.2, c[0], 0.4);
     let mut x = -24.0;
     while x <= 24.0 {
-        p.glow(s.x + x, -1.0, 16.0, c[4], (0.08 + 0.1 * near) * o.num("glow") * (1.0 - f64::abs(x) / 32.0));
+        p.glow(s.x + x, -1.0, FLOOR_GLOW[0], c[4], (0.08 + 0.1 * near) * o.num("glow") * (1.0 - f64::abs(x) / 32.0));
         x += 6.0;
     }
 }
