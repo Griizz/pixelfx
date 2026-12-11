@@ -1,7 +1,8 @@
 // The beads, drops, drying splats and crowns are
 // adapted from Sprite Fusion's open-source blood (https://www.spritefusion.com/pixel-art-vfx/blood),
 // MIT License, Copyright (c) 2026 Hugo Duprez.
-use super::lib_::{shape, travel};
+use super::lib_::{actor_box, shape, travel, travel_span};
+use pixelfx::core::bounds::{glow_reach, rect, sweep};
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -12,7 +13,7 @@ pub static EFFECT: Effect = Effect {
         name: "Bleeding",
         desc: "Bleeding out: beads swell at three wounds, run, let go and fall to spatter into a glossy pool that ripples; each heartbeat spurts a little and flashes the body red.",
         tags: &["status", "bleed", "blood", "dot", "debuff", "wound", "loop"],
-        canvas: fixed!(size: [60.0, 56.0], origin: [30.0, 46.0]),
+        canvas: reach!(extent),
         duration: D,
         loop_: true,
         fps: 30.0,
@@ -65,6 +66,57 @@ pub fn act() -> Act {
 
 const BEAT: f64 = D / 2.0;
 const G: f64 = 900.0;
+// the drop's tail, the splat's half-width (big, small) and its crown of droplets: launch speed 18 + 24 r across, 40 + 40 r up
+const DROP_TAIL: f64 = 5.0;
+const SPLAT_HW: (f64, f64) = (2.2, 1.4);
+const CROWN_AGE: f64 = 0.4;
+const CROWN_VX: (f64, f64) = (18.0, 24.0);
+const CROWN_VY: (f64, f64) = (40.0, 40.0);
+// the heartbeat's spurt: launch 18 + 42 r across, 15 + 50 r up, with its own gravity and drag per axis, for half a beat
+const SPURT_LIFE: f64 = 0.5;
+const SPURT_VX: (f64, f64) = (18.0, 42.0);
+const SPURT_VY: (f64, f64) = (15.0, 50.0);
+const SPURT_G: f64 = G * 0.8;
+const SPURT_DRAG: (f64, f64) = (1.2, 0.6);
+const SPURT_TAIL: f64 = 0.02;
+// the pool's glow (strength `.0 + .1 * beat`) and the glow at the first wound
+const POOL_GLOW: f64 = 8.0;
+const POOL_K: (f64, f64) = (0.06, 0.04);
+const WOUND_GLOW: f64 = 6.0;
+const WOUND_K: f64 = 0.25;
+// the arm wounds sit on these rows (parts of the body's height)
+const WOUND_ROWS: [f64; 2] = [0.57, 0.6];
+
+// the body (it flashes), the wounds on its arms and chest with their beads, drops, splats and spurt, and the pool
+// under them: the wounds sit across the body, from its middle down to 0.62 of its height
+fn extent(o: &Opts) -> Extent {
+    let a = o.actor().unwrap();
+    let rx = o.num("pool");
+    let wx = [a.x, a.x + a.w + 1.0];
+    let wy = [a.y + 0.5 * a.h - 1.0, a.y + 0.62 * a.h + 1.0];
+    let vy = CROWN_VY.0 + CROWN_VY.1;
+    // a crown droplet leaves the ground at `vx` and counts only while above it
+    let crown = (CROWN_VX.0 + CROWN_VX.1) * js::min(CROWN_AGE, 2.0 * vy / G);
+    let hang = (SPLAT_HW.0 + 2.0).max(crown + 1.0);
+    let apex = vy * vy / (2.0 * G) + 2.0;
+    // the spurt leaves the first wound (on the left arm's edge, so in the left half) to the left, and is drawn only
+    // while it is above the floor: as long as the highest launch stays up
+    let top = a.y + js::round(a.h * WOUND_ROWS[0]);
+    let v = -(SPURT_VY.0 + SPURT_VY.1);
+    let aloft = (0..=240).map(|i| SPURT_LIFE * i as f64 / 240.0).filter(|&t| top + travel(v, SPURT_G, SPURT_DRAG.1, t) < -1.0).fold(0.0, f64::max);
+    let sx = travel_span([-(SPURT_VX.0 + SPURT_VX.1), 0.0], 0.0, SPURT_DRAG.0, aloft);
+    let sy = travel_span([v, -SPURT_VY.0], SPURT_G, SPURT_DRAG.1, aloft);
+    // the pool is centred between the first and last wound
+    let px = [a.x + a.w / 4.0, a.x + a.w * 3.0 / 4.0];
+    let pool = (rx + 2.0).max(4.0);
+    actor_box(a)
+        .union(rect([wx[0] - 1.0, wx[1] + 2.0], [wy[0] - 1.0, 3.0]))
+        .union(rect([wx[0] - hang, wx[1] + hang], [-1.0 - apex, 1.0]))
+        .union(rect([wx[0] + sx[0] - 1.0, a.x + a.w / 2.0 + 1.0], [top + sy[0] - 1.0, 0.0]))
+        .union(rect([px[0] - 1.0 - pool, px[1] - 1.0 + pool], [-1.0, 2.0]))
+        .union(sweep(glow_reach(0.0, -1.0, POOL_GLOW, POOL_K.0 + POOL_K.1), [px[0] - 1.0, px[1] - 1.0], [0.0, 0.0]))
+        .union(sweep(glow_reach(0.0, 0.0, WOUND_GLOW, WOUND_K), wx, wy))
+}
 
 struct Wound {
     x: f64,
@@ -98,7 +150,7 @@ fn wounds(a: &Actor, d: [f64; 3]) -> Vec<Wound> {
         .find(|&&[x, y]| y > h * 0.5 && y < h * 0.62 && x > w * 0.55 && x < w * 0.75 && s.on(x, y + 3.0))
         .copied()
         .unwrap_or_else(|| edge(0.55, 1.0));
-    vec![make(edge(0.57, -1.0), d[0], 0.0), make(front, d[1], 0.35), make(edge(0.6, 1.0), d[2], 0.7)]
+    vec![make(edge(WOUND_ROWS[0], -1.0), d[0], 0.0), make(front, d[1], 0.35), make(edge(WOUND_ROWS[1], 1.0), d[2], 0.7)]
 }
 
 fn drips(o: &Opts) -> [f64; 3] {
@@ -107,7 +159,7 @@ fn drips(o: &Opts) -> [f64; 3] {
 
 // a drop in flight: a bead with a tail when it is fast (Hugo's drop)
 fn drop(p: &mut Painter, c: &[u32], x: f64, y: f64, v: f64, s: f64) {
-    let tail = js::min(5.0, v * 0.012);
+    let tail = js::min(DROP_TAIL, v * 0.012);
     if tail >= 1.0 {
         p.line(x, y - tail, x, y - 1.0, if s >= 2.0 { c[3] } else { c[2] }, 1.0);
     }
@@ -129,7 +181,7 @@ fn splat(p: &mut Painter, c: &[u32], x: f64, ground: f64, age: f64, big: bool, s
         return;
     }
     let spread = smooth(0.0, 0.1, age);
-    let hw = (if big { 2.2 } else { 1.4 }) * (0.5 + 0.5 * spread);
+    let hw = (if big { SPLAT_HW.0 } else { SPLAT_HW.1 }) * (0.5 + 0.5 * spread);
     let fade = 1.0 - smooth(life - 0.5, life, age);
     let dry: usize = if age < 0.35 {
         4
@@ -147,10 +199,10 @@ fn splat(p: &mut Painter, c: &[u32], x: f64, ground: f64, age: f64, big: bool, s
         p.px(x - 0.5, ground - 1.0, c[5]);
     }
     // the crown
-    if age < 0.4 {
+    if age < CROWN_AGE {
         for j in 0..(if big { 3 } else { 2 }) {
-            let vx = (if j % 2 != 0 { 1.0 } else { -1.0 }) * (18.0 + 24.0 * rand!(seed, j, 1));
-            let vy = -(40.0 + 40.0 * rand!(seed, j, 2));
+            let vx = (if j % 2 != 0 { 1.0 } else { -1.0 }) * (CROWN_VX.0 + CROWN_VX.1 * rand!(seed, j, 1));
+            let vy = -(CROWN_VY.0 + CROWN_VY.1 * rand!(seed, j, 2));
             let tt = age;
             let dx = vx * tt;
             let dy = vy * tt + 0.5 * G * tt * tt;
@@ -186,7 +238,7 @@ pub fn draw_back(p: &mut Painter, t: f64, o: &Opts) {
     p.px(px - 2.0, -1.0, c[4]);
     p.px(px - 1.0, -1.0, c[3]);
     p.px(px + 3.0, -1.0, c[3]);
-    p.glow(px, -1.0, 8.0, c[3], 0.06 + 0.04 * beat);
+    p.glow(px, -1.0, POOL_GLOW, c[3], POOL_K.0 + POOL_K.1 * beat);
 }
 
 pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
@@ -259,18 +311,18 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
     // the heartbeat squeezes a little spurt from the first wound: droplets streak out and fall
     let w = &ws[0];
     p.on(Layer::Base);
-    if ph < 0.5 {
+    if ph < SPURT_LIFE {
         for j in 0..o.num("spurt") as usize {
-            let vx = w.side * (18.0 + 42.0 * rand!(j, 7));
-            let vy = -(15.0 + 50.0 * rand!(j, 8));
+            let vx = w.side * (SPURT_VX.0 + SPURT_VX.1 * rand!(j, 7));
+            let vy = -(SPURT_VY.0 + SPURT_VY.1 * rand!(j, 8));
             let tt = ph - j as f64 * 0.012;
             if tt <= 0.0 {
                 continue;
             }
-            let x = w.x + travel(vx, 0.0, 1.2, tt);
-            let y = w.y0 + travel(vy, G * 0.8, 0.6, tt);
-            let x2 = w.x + travel(vx, 0.0, 1.2, tt - 0.02);
-            let y2 = w.y0 + travel(vy, G * 0.8, 0.6, tt - 0.02);
+            let x = w.x + travel(vx, 0.0, SPURT_DRAG.0, tt);
+            let y = w.y0 + travel(vy, SPURT_G, SPURT_DRAG.1, tt);
+            let x2 = w.x + travel(vx, 0.0, SPURT_DRAG.0, tt - SPURT_TAIL);
+            let y2 = w.y0 + travel(vy, SPURT_G, SPURT_DRAG.1, tt - SPURT_TAIL);
             if y >= -1.0 {
                 continue;
             }
@@ -278,5 +330,5 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
             p.px(x, y, if j % 2 != 0 { c[5] } else { c[4] });
         }
     }
-    p.glow(w.x, w.y0, 6.0, c[4], 0.25 * hurt);
+    p.glow(w.x, w.y0, WOUND_GLOW, c[4], WOUND_K * hurt);
 }

@@ -11,6 +11,7 @@
 
 use pixelfx::core::js;
 use pixelfx::core::*;
+use pixelfx::core::bounds::{box_reach, glow_reach, reach, rect};
 
 /// The character's shape in mask space (0, 0 = its top-left): `on(x, y)`, `body` ([x, y] of every pixel), `up`
 /// (pixels with nothing above them), `side` ([x, y, dir] of pixels open to the left (-1) or right (1)),
@@ -173,8 +174,29 @@ pub fn travel(v: f64, g: f64, d: f64, a: f64) -> f64 {
     }
 }
 
+/// `travel`'s least and greatest displacement over `[0, t]` for any launch speed in `v` (`[lo, hi]`): the reach is
+/// linear in the launch speed, so its ends decide.
+pub fn travel_span(v: [f64; 2], g: f64, d: f64, t: f64) -> [f64; 2] {
+    let (a, b) = (fly_span(v[0], g, d, t), fly_span(v[1], g, d, t));
+    [a[0].min(b[0]), a[1].max(b[1])]
+}
+
+/// The box of an actor's mask with a cell of outline round it.
+pub fn actor_box(a: &Actor) -> Extent {
+    box_reach(a.x, a.y, a.x + a.w, a.y + a.h)
+}
+
 /// A tongue's nested layers: [width, height, ramp step (0 brightest)].
 pub const LAYERS: [[f64; 3]; 4] = [[1.0, 1.0, 6.0], [0.76, 0.86, 4.0], [0.54, 0.68, 2.0], [0.3, 0.42, 0.0]];
+/// A tongue's half-width wobbles by up to this much; its tip by this much times its height along it.
+pub const TONGUE_HALF_NOISE: f64 = 0.5;
+pub const TONGUE_SHIFT_NOISE: f64 = 1.1;
+
+/// The cells a tongue of height `h`, width `w` and lean `sx` (at most) standing on the origin covers.
+pub fn tongue_reach(h: f64, w: f64, sx: f64) -> Extent {
+    let x = sx.abs() + TONGUE_SHIFT_NOISE + w + TONGUE_HALF_NOISE + 1.5;
+    rect([-x, x], [-(h + 1.0), 2.0])
+}
 
 /// A flame tongue standing on (x, y). (JS default layers = LAYERS.)
 #[allow(clippy::too_many_arguments)]
@@ -191,9 +213,9 @@ pub fn tongue(p: &mut Painter, x: f64, y: f64, h: f64, w: f64, sx: f64, f: &[u32
         let mut r = 0.0;
         while r <= hh {
             let u = r / js::max(1.0, hh);
-            let half = w * lw * js::pow(1.0 - u, 0.85) * js::min(1.0, (r + 1.5) / 3.5) + tnoise(t, d, 9.0, n, r * 0.45) * 0.5;
+            let half = w * lw * js::pow(1.0 - u, 0.85) * js::min(1.0, (r + 1.5) / 3.5) + tnoise(t, d, 9.0, n, r * 0.45) * TONGUE_HALF_NOISE;
             if half >= 0.3 {
-                let cx = x + sx * u * u * lh + tnoise(t, d, 4.0, n + 7.0, r * 0.2) * u * 1.1;
+                let cx = x + sx * u * u * lh + tnoise(t, d, 4.0, n + 7.0, r * 0.2) * u * TONGUE_SHIFT_NOISE;
                 let mut px = js::round(cx - half);
                 let end = js::round(cx + half);
                 while px <= end {
@@ -236,10 +258,18 @@ fn ramp_at(r: &[u32], t: f64) -> u32 {
     r[js::min(r.len() as f64 - 1.0, js::max(0.0, (t * r.len() as f64).floor())) as usize]
 }
 
+/// A puff of smoke's radius at age u (0..1) is `size * (SMOKE_R.0 + min(1, 2.5 u) * SMOKE_R.1 + u * SMOKE_R.2)`.
+pub const SMOKE_R: (f64, f64, f64) = (0.65, 0.45, 0.4);
+
+/// The cells a puff of smoke of `size` covers whatever its age: its discs sit within its radius.
+pub fn smoke_reach(x: f64, y: f64, size: f64) -> Extent {
+    reach(x, y, size * (SMOKE_R.0 + SMOKE_R.1 + SMOKE_R.2))
+}
+
 /// A puff of smoke at age u (0..1). (JS defaults k = 1, warm = 0.)
 #[allow(clippy::too_many_arguments)]
 pub fn smoke(p: &mut Painter, x: f64, y: f64, size: f64, u: f64, col: u32, k: f64, warm: u32) {
-    let r = size * (0.65 + js::min(1.0, u * 2.5) * 0.45 + u * 0.4);
+    let r = size * (SMOKE_R.0 + js::min(1.0, u * 2.5) * SMOKE_R.1 + u * SMOKE_R.2);
     let a = js::min(1.0, u * 12.0) * js::min(1.0, (1.0 - u) * 2.4) * 0.58 * k;
     if a <= 0.01 {
         return;
@@ -253,6 +283,14 @@ pub fn smoke(p: &mut Painter, x: f64, y: f64, size: f64, u: f64, col: u32, k: f6
     if u < 0.5 {
         p.disc(x - r * 0.22, y - r * 0.3, r * 0.5, mix(c, WHITE, 0.12), a * 0.4 * (1.0 - u * 2.0));
     }
+}
+
+/// An ember's glow: radius and strength (times its fade and `k`).
+pub const EMBER_GLOW: (f64, f64) = (3.0, 0.32);
+
+/// The cells an ember drawn with `k` covers.
+pub fn ember_reach(x: f64, y: f64, k: f64) -> Extent {
+    glow_reach(x, y, EMBER_GLOW.0, EMBER_GLOW.1 * k).union(reach(x, y, 1.0))
 }
 
 /// An ember at age u. E is [hot, warm, cool]. (JS default k = 1.)
@@ -274,7 +312,7 @@ pub fn ember(p: &mut Painter, x: f64, y: f64, u: f64, e: &[u32], ph: f64, k: f64
         e[2]
     };
     p.px(x, y, c);
-    p.glow(x, y, 3.0, c, 0.32 * left * k);
+    p.glow(x, y, EMBER_GLOW.0, c, EMBER_GLOW.1 * left * k);
 }
 
 /// A flat, translucent bank of haze centred on (x, y), rx by ry.
@@ -322,6 +360,11 @@ pub fn bitmap(rows: &'static [&'static str], k: f64, flip: bool) -> impl Fn(f64,
     }
 }
 
+/// The cells `icon` covers round (`x`, `y`): `ext` and an outline cell, whichever way `x` rounds.
+pub fn icon_reach(x: f64, y: f64, ext: f64) -> Extent {
+    reach(x, y, ext + 2.0)
+}
+
 /// A little shaded pixel icon at (x, y). R = [outline, shadow, body, light]; paint recolours characters.
 /// (JS defaults a = 1, paint = null.)
 #[allow(clippy::too_many_arguments)]
@@ -362,6 +405,15 @@ pub fn icon(p: &mut Painter, x: f64, y: f64, ext: f64, inside: impl Fn(f64, f64)
         }
         dy += 1.0;
     }
+}
+
+/// The cells a `sparkle` of `arm` and glow strength `k` covers: its arms, and the glow of `4 + 2 arm`.
+pub fn sparkle_reach(x: f64, y: f64, arm: f64, k: f64) -> Extent {
+    let n = js::round(arm);
+    if n < 1.0 {
+        return Extent::point(x, y);
+    }
+    reach(x, y, n + 1.0).union(glow_reach(x, y, 4.0 + n * 2.0, k))
 }
 
 /// inside(dx, dy) for a shape given in its own unit space by f(u, v), rotated by ang and scaled by s px.

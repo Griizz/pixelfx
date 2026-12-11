@@ -1,7 +1,8 @@
 // The flame tongues, embers and thin smoke are
 // adapted from Sprite Fusion's open-source fire (https://www.spritefusion.com/pixel-art-vfx/fire),
 // MIT License, Copyright (c) 2026 Hugo Duprez.
-use super::lib_::{color_at, ember, shape, smoke, tnoise, tongue, travel, LAYERS};
+use super::lib_::{actor_box, color_at, ember, ember_reach, shape, smoke, smoke_reach, tnoise, tongue, tongue_reach, travel, travel_span, LAYERS};
+use pixelfx::core::bounds::{ellipse_reach, glow_reach, rect, sweep, times, trig_range};
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -12,7 +13,7 @@ pub static EFFECT: Effect = Effect {
         name: "Burning",
         desc: "Burning over time: small flames lick from four hot spots, trailing sparks and thin smoke; every 0.6 s they flare, the body flashes white then orange, scorch marks spread.",
         tags: &["status", "fire", "burn", "dot", "debuff", "loop"],
-        canvas: fixed!(size: [72.0, 80.0], origin: [36.0, 70.0]),
+        canvas: reach!(extent),
         duration: D,
         loop_: true,
         fps: 30.0,
@@ -74,6 +75,83 @@ pub fn act() -> Act {
         ]),
         ..Act::DEFAULT
     }
+}
+
+// a tongue stands `TONGUE_H` tall (hair, shoulder, sides) times the flame height, 0.8 to 1.2 of it, licking
+// `TONGUE_LICK.0 +- .1` and flaring `FLARE_GROW` more on the tick; `TONGUE_W.0 + .1 * flare` wide, leaning with the wind
+const TONGUE_H: [f64; 3] = [4.5, 4.0, 3.5];
+const TONGUE_JITTER: (f64, f64) = (0.8, 1.2);
+const TONGUE_LICK: (f64, f64) = (0.85, 0.25);
+const FLARE_GROW: f64 = 1.6;
+const TONGUE_W: (f64, f64) = (1.1, 0.3);
+const TONGUE_GAP: f64 = 1.6;
+const TONGUE_SPREAD: f64 = 0.4;
+const LEAN: f64 = 0.08;
+const LEAN_WOBBLE: f64 = 0.8;
+// the glow at each spot: radius `.0 + .1 * flare`, strength `.2 + .3 * flare`, and at each scorch mark
+const SPOT_GLOW: [f64; 4] = [9.0, 6.0, 0.22, 0.35];
+const SCORCH_GLOW: (f64, f64) = (6.0, 0.3);
+// the floor's warm flicker: an ellipse of these radii at 0.5
+const FLOOR: (f64, f64, f64) = (26.0, 4.5, 0.5);
+// smoke puffs: life, size, drift (wind times `.0`, push `.1` times wind, drag `.2`), sway, rise (speed, push, drag), lift
+const PUFF_LIFE: (f64, f64) = (0.8, 1.2);
+const PUFF_SIZE: (f64, f64) = (1.1, 1.9);
+const PUFF_DRIFT: (f64, f64, f64) = (0.6, 0.5, 0.8);
+const PUFF_SWAY: f64 = 1.2;
+const PUFF_RISE: (f64, f64, f64) = (18.0, 6.0, 1.0);
+const PUFF_LIFT: f64 = 3.0;
+// embers: life, start spread, launch across (added to the wind), wind push and drag, sway, launch up, push, drag
+const EMBER_LIFE: (f64, f64) = (0.5, 0.9);
+const EMBER_X0: f64 = 1.5;
+const EMBER_VX: (f64, f64) = (-10.0, 6.0);
+const EMBER_WIND: (f64, f64) = (0.6, 1.2);
+const EMBER_SWAY: f64 = 1.2;
+const EMBER_VY: (f64, f64) = (25.0, 55.0);
+const EMBER_LIFT: (f64, f64) = (-18.0, 1.4);
+// the flare's spark burst: for `BURST_TIME`, fanned `BURST_FAN` about straight up, at 50 + 50 r with drag, falling
+const BURST_TIME: f64 = 0.3;
+const BURST_FAN: f64 = 2.2;
+const BURST_V: (f64, f64) = (50.0, 50.0);
+const BURST_DRAG: f64 = 3.0;
+const BURST_FALL: f64 = 60.0;
+
+// the body (it flashes and scorches), the floor flicker, the tongues, glow, smoke, embers and burst sparks at the
+// hot spots (across the body, from its top to 0.62 of its height)
+fn extent(o: &Opts) -> Extent {
+    let a = o.actor().unwrap();
+    let f = fire(o);
+    let wind = o.num("wind");
+    let spot_x = [a.x, a.x + a.w];
+    let spot_y = [a.y + 1.5, a.y + 0.62 * a.h + 2.0];
+    let spot = |e: Extent, x: [f64; 2], y: [f64; 2]| sweep(e, [spot_x[0] + x[0], spot_x[1] + x[1]], [spot_y[0] + y[0], spot_y[1] + y[1]]);
+    // tongues: the tallest, widest and most leaning, spread over the most of them
+    let tall = TONGUE_H.iter().cloned().fold(0.0, f64::max) * f.height * TONGUE_JITTER.1 * (TONGUE_LICK.0 + TONGUE_LICK.1) * (1.0 + FLARE_GROW);
+    let lean = wind.abs() * LEAN * tall / 4.0 + LEAN_WOBBLE;
+    let spread = (f.hair.max(f.shoulder).max(f.side) as f64 - 1.0) / 2.0 * TONGUE_GAP + TONGUE_SPREAD;
+    let tongues = spot(tongue_reach(tall, TONGUE_W.0 + TONGUE_W.1, lean), [-spread, spread], [0.0; 2]);
+    let glow = spot(glow_reach(0.0, -2.0, SPOT_GLOW[0] + SPOT_GLOW[1], SPOT_GLOW[2] + SPOT_GLOW[3]), [0.0; 2], [0.0; 2]);
+    let scorch = sweep(glow_reach(0.0, 0.0, SCORCH_GLOW.0, SCORCH_GLOW.1), [a.x, a.x + a.w], [a.y, a.y + a.h]);
+    // smoke: it drifts with the wind and rises, from `PUFF_LIFT` above the spot
+    let (px, py) = (travel_span([wind * PUFF_DRIFT.0; 2], wind * PUFF_DRIFT.1, PUFF_DRIFT.2, PUFF_LIFE.1), travel_span([PUFF_RISE.0; 2], PUFF_RISE.1, PUFF_RISE.2, PUFF_LIFE.1));
+    let puffs = spot(smoke_reach(0.0, 0.0, PUFF_SIZE.1), [px[0] - PUFF_SWAY, px[1] + PUFF_SWAY], [-PUFF_LIFT - py[1], -PUFF_LIFT - py[0]]);
+    // embers: up and away, swaying a little more as they age
+    let ex = travel_span([wind + EMBER_VX.0, wind + EMBER_VX.1], wind * EMBER_WIND.0, EMBER_WIND.1, EMBER_LIFE.1);
+    let ey = travel_span([-EMBER_VY.1, -EMBER_VY.0], EMBER_LIFT.0, EMBER_LIFT.1, EMBER_LIFE.1);
+    let sway = EMBER_X0 + EMBER_SWAY * EMBER_LIFE.1;
+    let embers = spot(ember_reach(0.0, 0.0, 1.0), [ex[0] - sway, ex[1] + sway], [-2.0 + ey[0], -2.0 + ey[1]]);
+    // sparks: fanned about straight up, falling `BURST_FALL` ph^2
+    let (c, s) = trig_range([-PI / 2.0 - BURST_FAN / 2.0, -PI / 2.0 + BURST_FAN / 2.0]);
+    let fan = travel_span([BURST_V.0, BURST_V.0 + BURST_V.1], 0.0, BURST_DRAG, BURST_TIME);
+    let (bx, by) = (times(c, fan), times(s, fan));
+    let burst = spot(rect([-1.0, 1.0], [-1.0, 1.0]), [bx[0], bx[1]], [-2.0 + by[0], -2.0 + by[1] + BURST_FALL * BURST_TIME * BURST_TIME + 1.0]);
+    actor_box(a)
+        .union(ellipse_reach(0.0, FLOOR.2, FLOOR.0, FLOOR.1))
+        .union(tongues)
+        .union(glow)
+        .union(scorch)
+        .union(puffs)
+        .union(embers)
+        .union(burst)
 }
 
 const TICK: f64 = 0.6;
@@ -139,7 +217,7 @@ fn spots(a: &Actor, seed: f64, f: &Fire) -> (Vec<Spot>, Vec<Vec<Scorch>>) {
     let mut sh: Vec<[f64; 2]> = s.up.iter().filter(|&&[x, y]| x > w / 2.0 && y > h * 0.4 && y < h * 0.62).copied().collect();
     sh.sort_by(|p, q| (p[1] - q[1]).partial_cmp(&0.0).unwrap());
     let shoulder = sh.first().copied().unwrap_or_else(|| at(0.5, 1.0));
-    let defs = [(hair, -1.0, f.hair, 4.5 * f.height), (shoulder, 1.0, f.shoulder, 4.0 * f.height), (at(0.62, -1.0), -1.0, f.side, 3.5 * f.height), (at(0.6, 1.0), 1.0, f.side, 3.5 * f.height)];
+    let defs = [(hair, -1.0, f.hair, TONGUE_H[0] * f.height), (shoulder, 1.0, f.shoulder, TONGUE_H[1] * f.height), (at(0.62, -1.0), -1.0, f.side, TONGUE_H[2] * f.height), (at(0.6, 1.0), 1.0, f.side, TONGUE_H[2] * f.height)];
     let list: Vec<Spot> = defs
         .iter()
         .enumerate()
@@ -148,8 +226,8 @@ fn spots(a: &Actor, seed: f64, f: &Fire) -> (Vec<Spot>, Vec<Vec<Scorch>>) {
             y: a.y + at[1] + 1.5,
             tongues: (0..n)
                 .map(|j| {
-                    let dx = (j as f64 - (n as f64 - 1.0) / 2.0) * 1.6 + r.range(-0.4, 0.4);
-                    let hh = sh * r.range(0.8, 1.2);
+                    let dx = (j as f64 - (n as f64 - 1.0) / 2.0) * TONGUE_GAP + r.range(-TONGUE_SPREAD, TONGUE_SPREAD);
+                    let hh = sh * r.range(TONGUE_JITTER.0, TONGUE_JITTER.1);
                     Tongue { dx, h: hh, n: (i * 17 + j * 5) as f64 + seed }
                 })
                 .collect(),
@@ -193,7 +271,7 @@ pub fn draw_back(p: &mut Painter, t: f64, o: &Opts) {
     // warm flicker on the floor
     let l = mix(f[3], f[4], 0.5);
     p.shade(-30.0, -3.0, 30.0, 7.0, |x, y, out| {
-        let d = js::hypot(x / 26.0, (y - 0.5) / 4.5);
+        let d = js::hypot(x / FLOOR.0, (y - FLOOR.2) / FLOOR.1);
         if d < 1.0 {
             out.l = l;
             out.k = (0.16 + 0.22 * fl) * flick * (1.0 - d) * (1.0 - d);
@@ -206,11 +284,11 @@ pub fn draw_back(p: &mut Painter, t: f64, o: &Opts) {
     let wind = o.num("wind");
     let (list, _) = spots(a, seed, &fire(o));
     p.on(Layer::Front);
-    cycle(t, D, o.num("puffs") as usize, seed + 4.0, |r: &Rng| r.range(0.8, 1.2), |age, life, r, i| {
+    cycle(t, D, o.num("puffs") as usize, seed + 4.0, |r: &Rng| r.range(PUFF_LIFE.0, PUFF_LIFE.1), |age, life, r, i| {
         let sp = &list[i % list.len()];
-        let x = sp.x + travel(wind * 0.6, wind * 0.5, 0.8, age) + js::sin(age * 4.0 + i as f64) * 1.2;
-        let y = sp.y - 3.0 - travel(18.0, 6.0, 1.0, age);
-        smoke(p, x, y, r.range(1.1, 1.9), age / life, smoke_c, 0.9, 0);
+        let x = sp.x + travel(wind * PUFF_DRIFT.0, wind * PUFF_DRIFT.1, PUFF_DRIFT.2, age) + js::sin(age * 4.0 + i as f64) * PUFF_SWAY;
+        let y = sp.y - PUFF_LIFT - travel(PUFF_RISE.0, PUFF_RISE.1, PUFF_RISE.2, age);
+        smoke(p, x, y, r.range(PUFF_SIZE.0, PUFF_SIZE.1), age / life, smoke_c, 0.9, 0);
     });
 }
 
@@ -258,35 +336,35 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
                 p.dot(x - 0.5, y - 0.5, if d < r * 0.5 { ch[0] } else { ch[1] }, fade * 1.1);
             }
         }
-        p.glow(sc.x, sc.y, 6.0, f[4], 0.3 * fade);
+        p.glow(sc.x, sc.y, SCORCH_GLOW.0, f[4], SCORCH_GLOW.1 * fade);
     }
     // the hot spots: little tongues licking up, flaring on the tick
     for sp in &list {
         for tg in &sp.tongues {
-            let h = tg.h * (0.85 + 0.25 * tnoise(t, D, 5.0, tg.n, 0.0)) * (1.0 + 1.6 * fl);
-            tongue(p, sp.x + tg.dx, sp.y, h, 1.1 + 0.3 * fl, wind * 0.08 * h / 4.0 + tnoise(t, D, 3.0, tg.n + 9.0, 0.0) * 0.8, &f, t, D, tg.n, &LAYERS);
+            let h = tg.h * (TONGUE_LICK.0 + TONGUE_LICK.1 * tnoise(t, D, 5.0, tg.n, 0.0)) * (1.0 + FLARE_GROW * fl);
+            tongue(p, sp.x + tg.dx, sp.y, h, TONGUE_W.0 + TONGUE_W.1 * fl, wind * LEAN * h / 4.0 + tnoise(t, D, 3.0, tg.n + 9.0, 0.0) * LEAN_WOBBLE, &f, t, D, tg.n, &LAYERS);
         }
-        p.glow(sp.x, sp.y - 2.0, 9.0 + 6.0 * fl, f[4], 0.22 + 0.35 * fl);
+        p.glow(sp.x, sp.y - 2.0, SPOT_GLOW[0] + SPOT_GLOW[1] * fl, f[4], SPOT_GLOW[2] + SPOT_GLOW[3] * fl);
     }
     // sparks streaming up and away
     p.on(Layer::Front);
-    cycle(t, D, o.num("embers") as usize, seed + 6.0, |r: &Rng| r.range(0.5, 0.9), |age, life, r, i| {
+    cycle(t, D, o.num("embers") as usize, seed + 6.0, |r: &Rng| r.range(EMBER_LIFE.0, EMBER_LIFE.1), |age, life, r, i| {
         let sp = &list[i % list.len()];
-        let x0 = sp.x + r.range(-1.5, 1.5);
-        let x = x0 + travel(wind + r.range(-10.0, 6.0), wind * 0.6, 1.2, age) + js::sin(age * 9.0 + i as f64) * 1.2 * age;
-        let y = sp.y - 2.0 + travel(-r.range(25.0, 55.0), -18.0, 1.4, age);
+        let x0 = sp.x + r.range(-EMBER_X0, EMBER_X0);
+        let x = x0 + travel(wind + r.range(EMBER_VX.0, EMBER_VX.1), wind * EMBER_WIND.0, EMBER_WIND.1, age) + js::sin(age * 9.0 + i as f64) * EMBER_SWAY * age;
+        let y = sp.y - 2.0 + travel(-r.range(EMBER_VY.0, EMBER_VY.1), EMBER_LIFT.0, EMBER_LIFT.1, age);
         ember(p, x, y, age / life, &[f[1], f[3], f[5]], age + i as f64, 1.0);
     });
     // the tick throws a burst of sparks off every spot
-    if ph < 0.3 {
+    if ph < BURST_TIME {
         for (k, sp) in list.iter().enumerate() {
             for j in 0..o.num("burst") as usize {
-                let an = -PI / 2.0 + (rand!(k, j, tick) - 0.5) * 2.2;
-                let v = 50.0 + 50.0 * rand!(k, j, 2);
-                let x = sp.x + js::cos(an) * travel(v, 0.0, 3.0, ph);
-                let y = sp.y - 2.0 + js::sin(an) * travel(v, 0.0, 3.0, ph) + 60.0 * ph * ph;
+                let an = -PI / 2.0 + (rand!(k, j, tick) - 0.5) * BURST_FAN;
+                let v = BURST_V.0 + BURST_V.1 * rand!(k, j, 2);
+                let x = sp.x + js::cos(an) * travel(v, 0.0, BURST_DRAG, ph);
+                let y = sp.y - 2.0 + js::sin(an) * travel(v, 0.0, BURST_DRAG, ph) + BURST_FALL * ph * ph;
                 p.px(x, y, if ph < 0.12 { f[1] } else { f[3] });
-                p.light(x, y, f[3], 0.4 * (1.0 - ph / 0.3));
+                p.light(x, y, f[3], 0.4 * (1.0 - ph / BURST_TIME));
             }
         }
     }

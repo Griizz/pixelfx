@@ -1,4 +1,5 @@
-use super::lib_::{color_at, eyes, shape, Shape};
+use super::lib_::{actor_box, color_at, eyes, shape, Shape};
+use pixelfx::core::bounds::{self, ellipse_reach, glow_reach, rect, sweep};
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -9,7 +10,7 @@ pub static EFFECT: Effect = Effect {
         name: "Poisoned",
         desc: "Sick to the bone: green rolls up the body in waves, dark veins creep from a wound, toxic sweat drips and hisses; every 0.8 s it wobbles, blisters pop and a ring pulses out.",
         tags: &["status", "poison", "toxic", "dot", "debuff", "sick", "loop"],
-        canvas: fixed!(size: [72.0, 64.0], origin: [36.0, 54.0]),
+        canvas: reach!(extent),
         duration: D,
         loop_: true,
         fps: 30.0,
@@ -68,6 +69,59 @@ const TICK: f64 = 0.8;
 const G: f64 = 760.0;
 fn since(t: f64) -> f64 {
     ((t % TICK) + TICK) % TICK
+}
+
+// the sway leans `LEAN` px at most and a wobble adds one; the floor shade is an ellipse (radii, height); the sick
+// light (radius, strength, surge, height as part of the body)
+const LEAN: f64 = 1.3;
+const FLOOR: (f64, f64, f64) = (24.0, 4.0, 0.5);
+const SICK_GLOW: (f64, f64, f64, f64) = (26.0, 0.14, 0.2, 0.45);
+// the ring: from `RING_R0` out by the `ring` option, flat to `RING_SY`, `RING_TH` thick at first
+const RING_R0: f64 = 5.0;
+const RING_SY: f64 = 0.18;
+const RING_TH: f64 = 2.5;
+// the wound's glow, a blister (size range, disc over its size, glow), its pop (glow, spray: gap past the blister, out, up)
+const WOUND_GLOW: (f64, f64) = (6.0, 0.3);
+const BLISTER_R: (f64, f64) = (1.1, 1.8);
+const BLISTER_RIM: f64 = 0.6;
+const BLISTER_GLOW: (f64, f64) = (4.0, 0.3);
+const POP_GLOW: (f64, f64) = (6.0, 0.4);
+const SPRAY: (f64, f64, f64) = (0.5, 3.5, 2.0);
+// sweat hissing on the floor: line (half-length, spread), dots (spread, spread out, height, lift, drop), vapour disc
+// (sway, height, rise, radius, swell), glow (radius, strength, height)
+const HISS_LINE: (f64, f64) = (1.0, 2.0);
+const HISS_DOT: (f64, f64, f64, f64, f64) = (2.0, 3.0, 2.0, 1.0, 5.0);
+const HISS_DISC: (f64, f64, f64, f64, f64) = (1.5, 3.0, 6.0, 1.0, 1.5);
+const HISS_GLOW: (f64, f64, f64) = (5.0, 0.35, -1.5);
+
+// the swaying body with its wound, veins and blisters (which pop into spray), sweat running down to hiss on the floor,
+// the ring on the floor and its shade, and the sick light
+fn extent(o: &Opts) -> Extent {
+    let a = o.actor().unwrap();
+    let sway = js::round(LEAN + 1.0);
+    let (x, y) = ([a.x - sway, a.x + a.w + sway], [a.y, a.y + a.h]);
+    let spray = BLISTER_R.1 + SPRAY.0 + SPRAY.1;
+    let blister = bounds::reach(0.0, 0.0, BLISTER_R.1 + BLISTER_RIM)
+        .union(glow_reach(0.0, 0.0, BLISTER_GLOW.0, BLISTER_GLOW.1))
+        .union(glow_reach(0.0, 0.0, POP_GLOW.0, POP_GLOW.1))
+        .union(bounds::reach(0.0, 0.0, spray).plus(rect([0.0; 2], [-SPRAY.2, 0.0])));
+    // sweat starts on the eyes and hands, runs down to the floor and hisses: a line, dots, vapour and a glow
+    let line = HISS_LINE.0 + HISS_LINE.1;
+    let dots = HISS_DOT.0 + HISS_DOT.1;
+    let hiss = rect([-line, line], [-1.0, -1.0])
+        .grow(1.0)
+        .union(rect([-dots, dots], [-(HISS_DOT.2 + HISS_DOT.3 + HISS_DOT.4 / 4.0), 0.0]).grow(1.0))
+        .union(sweep(bounds::reach(0.0, 0.0, HISS_DISC.3 + HISS_DISC.4), [-HISS_DISC.0, HISS_DISC.0], [-HISS_DISC.1 - HISS_DISC.2, -HISS_DISC.1]))
+        .union(glow_reach(0.0, HISS_GLOW.2, HISS_GLOW.0, HISS_GLOW.1));
+    let ring = RING_R0 + o.num("ring");
+    sweep(actor_box(a), [-sway, sway], [0.0; 2])
+        .union(sweep(glow_reach(0.0, 0.0, WOUND_GLOW.0, WOUND_GLOW.1), x, y))
+        .union(sweep(blister, x, [a.y + 4.0, a.y + a.h]))
+        .union(sweep(hiss, [x[0] - 1.0, x[1] + 1.0], [0.0; 2]))
+        .union(rect([x[0] - 1.0, x[1] + 1.0], [a.y - 2.0, 0.0]).grow(1.0))
+        .union(ellipse_reach(0.0, 0.0, ring, ring * RING_SY))
+        .union(ellipse_reach(0.0, FLOOR.2, FLOOR.0, FLOOR.1))
+        .union(glow_reach(0.0, a.y + a.h * SICK_GLOW.3, SICK_GLOW.0, SICK_GLOW.1 + SICK_GLOW.2))
 }
 /// The effect draws the whole (sick, swaying) body, so the stand-in is hidden throughout.
 pub fn actor_alpha(_t: f64, _o: &Opts) -> f64 {
@@ -131,7 +185,7 @@ fn body(a: &Actor, seed: f64, o: &Opts) -> Body {
                 .map(|_| {
                     let cand: Vec<[f64; 2]> = s.body.iter().filter(|&&[x, y]| y > 4.0 && s.on(x - 1.0, y) && s.on(x + 1.0, y) && s.on(x, y - 1.0)).copied().collect();
                     let [x, y] = pick(&cand);
-                    Blister { x, y, r: r.range(1.1, 1.8) }
+                    Blister { x, y, r: r.range(BLISTER_R.0, BLISTER_R.1) }
                 })
                 .collect()
         })
@@ -154,7 +208,7 @@ fn body(a: &Actor, seed: f64, o: &Opts) -> Body {
 
 // the sway: the body leans from the feet, the head moving most; on the tick, every row wobbles a pixel
 fn offsets(t: f64, h: f64) -> impl Fn(f64) -> f64 {
-    let lean = 1.3 * js::sin((t / D) * TAU);
+    let lean = LEAN * js::sin((t / D) * TAU);
     let ph = since(t);
     let wob = ph < 0.12;
     let w = if wob { js::sin((ph / 0.12) * PI) } else { 0.0 };
@@ -168,10 +222,10 @@ pub fn draw_back(p: &mut Painter, t: f64, o: &Opts) {
     // a green ring pulses out across the floor on the tick (far half), the floor glows sick
     let k = ph / 0.55;
     if k < 1.0 {
-        band(p, 0.0, 0.0, 5.0 + ring * k.sqrt(), 0.18, js::max(1.0, 2.5 * (1.0 - k)), 1.0 - k, &[pc[3], pc[4], pc[5], pc[6]], |g| js::sin(g) < 0.0, false);
+        band(p, 0.0, 0.0, RING_R0 + ring * k.sqrt(), RING_SY, js::max(1.0, RING_TH * (1.0 - k)), 1.0 - k, &[pc[3], pc[4], pc[5], pc[6]], |g| js::sin(g) < 0.0, false);
     }
     p.shade(-28.0, -3.0, 28.0, 6.0, |x, y, out| {
-        let d = js::hypot(x / 24.0, (y - 0.5) / 4.0);
+        let d = js::hypot(x / FLOOR.0, (y - FLOOR.2) / FLOOR.1);
         if d < 1.0 {
             out.l = pc[4];
             out.k = (0.14 + 0.2 * js::exp(-ph / 0.2)) * (1.0 - d) * (1.0 - d);
@@ -212,7 +266,7 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
     let [wx, wy] = b.wound;
     p.px(a.x + wx + off(wy), a.y + wy, pc[6]);
     p.px(a.x + wx + off(wy) - 1.0, a.y + wy, pc[3]);
-    p.glow(a.x + wx, a.y + wy, 6.0, pc[5], 0.3);
+    p.glow(a.x + wx, a.y + wy, WOUND_GLOW.0, pc[5], WOUND_GLOW.1);
     // blisters: on the tick they swell up out of the skin, shine, and pop
     for bl in &b.blisters[tick as usize] {
         let x = a.x + bl.x + off(bl.y);
@@ -221,20 +275,20 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
         let pop = ph > 0.38;
         if !pop {
             let r = bl.r * grow2;
-            p.circle(x, y, r + 0.6, pc[3], 1.0);
+            p.circle(x, y, r + BLISTER_RIM, pc[3], 1.0);
             p.circle(x - 0.2, y - 0.2, r, pc[5], 1.0);
             if r > 0.8 {
                 p.px(x - 0.5, y - 0.8, WHITE);
             }
-            p.glow(x, y, 4.0, pc[5], 0.3 * grow2);
+            p.glow(x, y, BLISTER_GLOW.0, pc[5], BLISTER_GLOW.1 * grow2);
         } else if ph < 0.56 {
             let k = (ph - 0.38) / 0.18;
             for j in 0..spray {
                 let an = (j as f64 / spray as f64) * TAU + bl.x;
-                let d = bl.r + 0.5 + k * 3.5;
-                p.dot(x + js::cos(an) * d, y + js::sin(an) * d - k * 2.0, if j % 2 != 0 { pc[6] } else { pc[5] }, 1.2 - k);
+                let d = bl.r + SPRAY.0 + k * SPRAY.1;
+                p.dot(x + js::cos(an) * d, y + js::sin(an) * d - k * SPRAY.2, if j % 2 != 0 { pc[6] } else { pc[5] }, 1.2 - k);
             }
-            p.glow(x, y, 6.0, pc[6], 0.4 * (1.0 - k));
+            p.glow(x, y, POP_GLOW.0, pc[6], POP_GLOW.1 * (1.0 - k));
         }
     }
     // toxic sweat: beads gather, run, fall and hiss on the floor
@@ -270,21 +324,21 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
         // the hiss: a green fleck spreads, a wisp of vapour curls up, sizzle sparks
         let k = hh / 0.4;
         p.on(Layer::Back);
-        p.line(x - 1.0 - k * 2.0, -1.0, x + 1.0 + k * 2.0, -1.0, pc[if k < 0.4 { 6 } else { 4 }], 1.2 - k);
+        p.line(x - HISS_LINE.0 - k * HISS_LINE.1, -1.0, x + HISS_LINE.0 + k * HISS_LINE.1, -1.0, pc[if k < 0.4 { 6 } else { 4 }], 1.2 - k);
         p.on(Layer::Front);
         for j in 0..3 {
             let jf = j as f64;
-            p.dot(x + (jf - 1.0) * (2.0 + 3.0 * k), -2.0 - jf % 2.0 - 5.0 * k * (1.0 - k), pc[6], 1.0 - k);
+            p.dot(x + (jf - 1.0) * (HISS_DOT.0 + HISS_DOT.1 * k), -HISS_DOT.2 - jf % 2.0 * HISS_DOT.3 - HISS_DOT.4 * k * (1.0 - k), pc[6], 1.0 - k);
         }
-        p.disc(x + js::sin(k * 6.0) * 1.5, -3.0 - k * 6.0, 1.0 + 1.5 * k, pc[5], 0.35 * (1.0 - k));
-        p.glow(x, -1.5, 5.0, pc[5], 0.35 * (1.0 - k));
+        p.disc(x + js::sin(k * 6.0) * HISS_DISC.0, -HISS_DISC.1 - k * HISS_DISC.2, HISS_DISC.3 + HISS_DISC.4 * k, pc[5], 0.35 * (1.0 - k));
+        p.glow(x, HISS_GLOW.2, HISS_GLOW.0, pc[5], HISS_GLOW.1 * (1.0 - k));
     }
     // the near half of the floor ring
     p.on(Layer::Back);
     let k = ph / 0.55;
     if k < 1.0 {
-        band(p, 0.0, 0.0, 5.0 + ring * k.sqrt(), 0.18, js::max(1.0, 2.5 * (1.0 - k)), 1.0 - k, &[pc[3], pc[4], pc[5], pc[6]], |g| js::sin(g) >= 0.0, false);
+        band(p, 0.0, 0.0, RING_R0 + ring * k.sqrt(), RING_SY, js::max(1.0, RING_TH * (1.0 - k)), 1.0 - k, &[pc[3], pc[4], pc[5], pc[6]], |g| js::sin(g) >= 0.0, false);
     }
     // a sick light on the body, surging with the tick
-    p.glow(0.0, a.y + h * 0.45, 26.0, pc[4], 0.14 + 0.2 * js::exp(-ph / 0.18));
+    p.glow(0.0, a.y + h * SICK_GLOW.3, SICK_GLOW.0, pc[4], SICK_GLOW.1 + SICK_GLOW.2 * js::exp(-ph / 0.18));
 }

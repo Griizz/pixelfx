@@ -1,4 +1,5 @@
-use super::lib_::{color_at, eyes, shape, travel, v8_sort};
+use super::lib_::{actor_box, color_at, eyes, shape, sparkle_reach, travel, travel_span, v8_sort};
+use pixelfx::core::bounds::{self, ellipse_reach, glow_reach, rect, sweep};
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -9,7 +10,7 @@ pub static EFFECT: Effect = Effect {
         name: "Frozen",
         desc: "Chilled to the bone: frost ferns creep over the body, icicles hang from chin and hands and drip, breath steams, snow settles, a shiver every second, frost spreads underfoot.",
         tags: &["status", "ice", "freeze", "frozen", "cold", "chill", "debuff", "loop"],
-        canvas: fixed!(size: [72.0, 64.0], origin: [36.0, 54.0]),
+        canvas: reach!(extent),
         duration: D,
         loop_: true,
         fps: 30.0,
@@ -83,6 +84,67 @@ fn shake(t: f64) -> f64 {
     } else {
         0.0
     }
+}
+
+// the floor frost sways `FROST_SWAY`; its shade is an ellipse of these radii at 0.5; the cold light round the body
+// (radius, strength) and at the feet
+const FROST_SWAY: f64 = 3.5;
+const FLOOR: (f64, f64, f64) = (24.0, 4.0, 0.5);
+const COLD_GLOW: [f64; 4] = [30.0, 0.2, 0.12, 0.45];
+const FEET_GLOW: (f64, f64) = (16.0, 0.1);
+// the icicles' glow, the snow above the head and shoulders, and the shiver's sparkle (arm, strength)
+const ICICLE_GLOW: (f64, f64) = (4.0, 0.18);
+const SNOW_LIFT: f64 = 2.0;
+const SHIVER_SPARK: (f64, f64) = (3.0, 0.4);
+// breath puffs start `BREATH_AT` into the shiver, `BREATH_STEP` apart, live `BREATH_LIFE`, drift (speed, drag), rise
+// (speed, push, drag), a puff `BREATH_STEP_Y` higher each, its radius `.0 + .1 * sqrt(age)`
+const BREATH_AT: f64 = 0.35;
+const BREATH_STEP: f64 = 0.05;
+const BREATH_LIFE: f64 = 0.65;
+const BREATH_DRIFT: (f64, f64) = (16.0, 2.2);
+const BREATH_RISE: (f64, f64, f64) = (6.0, 3.0, 1.0);
+const BREATH_STEP_Y: f64 = 0.5;
+const BREATH_R: (f64, f64) = (0.8, 2.4);
+// snow falls from `SNOW_FROM` over the feet's top by 14 a second, within `SNOW_X` across, `SNOW_SWAY` swaying, until
+// `SNOW_TO` over them; lives (min, max)
+const SNOW_LIFE: (f64, f64) = (1.2, 1.8);
+const SNOW_X: f64 = 14.0;
+const SNOW_SWAY: f64 = 1.5;
+const SNOW_FROM: f64 = 16.0;
+const SNOW_FALL: f64 = 14.0;
+const SNOW_TO: f64 = 2.0;
+// the shiver flings flakes for `FLAKE_TIME`: start (across, spread), speed (across, up), gravity, start height spread
+const FLAKE_TIME: f64 = 0.5;
+const FLAKE_X: (f64, f64) = (6.0, 6.0);
+const FLAKE_VX: (f64, f64) = (20.0, 30.0);
+const FLAKE_VY: (f64, f64) = (20.0, 30.0);
+const FLAKE_G: f64 = 300.0;
+const FLAKE_Y: f64 = 3.0;
+
+// the shivering body and what grows on it (ferns, snow, icicles, drops), the breath, falling snow and flung flakes,
+// the frost and its shade on the floor, and the cold light
+fn extent(o: &Opts) -> Extent {
+    let a = o.actor().unwrap();
+    let (shiver, frost) = (o.num("shiver"), o.num("frost") + FROST_SWAY + 2.0);
+    let body = sweep(actor_box(a).grow(SNOW_LIFT), [-shiver, shiver], [0.0; 2]);
+    let mouth = sweep(
+        bounds::reach(0.0, 0.0, BREATH_R.0 + BREATH_R.1),
+        [a.x - shiver + 1.0, a.x + a.w + shiver + 1.0 + travel_span([BREATH_DRIFT.0; 2], 0.0, BREATH_DRIFT.1, BREATH_LIFE)[1] + o.num("breath")],
+        [a.y - travel_span([BREATH_RISE.0; 2], BREATH_RISE.1, BREATH_RISE.2, BREATH_LIFE)[1] - o.num("breath") * BREATH_STEP_Y, a.y + a.h],
+    );
+    let snow = rect([-SNOW_X - SNOW_SWAY - 1.0, SNOW_X + SNOW_SWAY + 1.0], [a.y - SNOW_FROM - 1.0, a.y + SNOW_TO + 1.0]);
+    let (fx, fy) = (FLAKE_X.0 + FLAKE_X.1 + (FLAKE_VX.0 + FLAKE_VX.1) * FLAKE_TIME, FLAKE_VY.0 + FLAKE_VY.1);
+    let up = travel_span([-fy, -FLAKE_VY.0], FLAKE_G, 0.0, FLAKE_TIME);
+    let flakes = rect([-fx - 1.0, fx + 1.0], [a.y + up[0] - 1.0, a.y + FLAKE_Y + up[1] + 1.0]);
+    body.union(mouth)
+        .union(snow)
+        .union(flakes)
+        .union(sweep(glow_reach(0.0, 0.0, ICICLE_GLOW.0, ICICLE_GLOW.1), [a.x - shiver, a.x + a.w + shiver], [a.y, a.y + a.h]))
+        .union(sweep(sparkle_reach(0.0, 0.0, SHIVER_SPARK.0, SHIVER_SPARK.1), [a.x + js::round(a.w * 0.3) - shiver, a.x + js::round(a.w * 0.3) + shiver], [a.y + 4.0, a.y + 4.0]))
+        .union(ellipse_reach(0.0, FLOOR.2, FLOOR.0, FLOOR.1))
+        .union(rect([-frost, frost], [-2.0, 4.0]))
+        .union(glow_reach(0.0, a.y + a.h * COLD_GLOW[3], COLD_GLOW[0], COLD_GLOW[1] + COLD_GLOW[2]))
+        .union(glow_reach(0.0, a.y + 2.0, FEET_GLOW.0, FEET_GLOW.1))
 }
 
 struct Icicle {
@@ -214,9 +276,9 @@ fn frost(p: &mut Painter, c: &[u32], t: f64, reach: f64) {
 
 pub fn draw_back(p: &mut Painter, t: f64, o: &Opts) {
     let c = fit(&o.ramp("palette"), 8);
-    let reach = o.num("frost") + 3.5 * js::sin((t / D) * TAU);
+    let reach = o.num("frost") + FROST_SWAY * js::sin((t / D) * TAU);
     p.shade(-28.0, -3.0, 28.0, 6.0, |x, y, out| {
-        let d = js::hypot(x / 24.0, (y - 0.5) / 4.0);
+        let d = js::hypot(x / FLOOR.0, (y - FLOOR.2) / FLOOR.1);
         if d < 1.0 {
             out.l = c[4];
             out.k = 0.24 * (1.0 - d) * (1.0 - d);
@@ -298,49 +360,49 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
                 p.px(x, y - 1.0, c[5]);
             }
         }
-        p.glow(x, y0 + l * 0.6, 4.0, c[5], 0.18);
+        p.glow(x, y0 + l * 0.6, ICICLE_GLOW.0, c[5], ICICLE_GLOW.1);
     }
     // breath steaming from the mouth between shivers
     let [mx0, my0] = pl.mouth;
     p.on(Layer::Front);
     for i in 0..o.num("breath") as usize {
         let i = i as f64;
-        let age = ph - 0.35 - i * 0.05;
-        if age < 0.0 || age > 0.65 {
+        let age = ph - BREATH_AT - i * BREATH_STEP;
+        if age < 0.0 || age > BREATH_LIFE {
             continue;
         }
-        let u = age / 0.65;
-        let x = xx(mx0) + 1.0 + travel(16.0, 0.0, 2.2, age) + i;
-        let y = yy(my0) - travel(6.0, 3.0, 1.0, age) - i * 0.5;
-        let rad = 0.8 + 2.4 * u.sqrt();
+        let u = age / BREATH_LIFE;
+        let x = xx(mx0) + 1.0 + travel(BREATH_DRIFT.0, 0.0, BREATH_DRIFT.1, age) + i;
+        let y = yy(my0) - travel(BREATH_RISE.0, BREATH_RISE.1, BREATH_RISE.2, age) - i * BREATH_STEP_Y;
+        let rad = BREATH_R.0 + BREATH_R.1 * u.sqrt();
         p.disc(x, y, rad, c[7], 0.5 * (1.0 - u) * js::min(1.0, u * 8.0));
         p.disc(x - rad * 0.2, y - rad * 0.3, rad * 0.5, WHITE, 0.4 * (1.0 - u));
     }
     // snow falling and settling; flakes flung off by the shiver
     p.on(Layer::Base);
-    cycle(t, D, o.num("snow") as usize, seed + 2.0, |r: &Rng| r.range(1.2, 1.8), |age, _life, r, _| {
-        let x0 = r.range(-14.0, 14.0);
-        let x = x0 + js::sin(age * 3.0 + r.next() * TAU) * 1.5;
-        let y = a.y - 16.0 + age * 14.0;
-        if y > a.y + 2.0 {
+    cycle(t, D, o.num("snow") as usize, seed + 2.0, |r: &Rng| r.range(SNOW_LIFE.0, SNOW_LIFE.1), |age, _life, r, _| {
+        let x0 = r.range(-SNOW_X, SNOW_X);
+        let x = x0 + js::sin(age * 3.0 + r.next() * TAU) * SNOW_SWAY;
+        let y = a.y - SNOW_FROM + age * SNOW_FALL;
+        if y > a.y + SNOW_TO {
             return;
         }
         p.dot(x, y, if r.next() < 0.5 { WHITE } else { c[6] }, js::min(1.0, age * 4.0));
     });
-    if ph < 0.5 {
+    if ph < FLAKE_TIME {
         for i in 0..o.num("flakes") as usize {
             let side = if i % 2 != 0 { 1.0 } else { -1.0 };
-            let vx = side * (20.0 + 30.0 * rand!(i, 4));
-            let vy = -(20.0 + 30.0 * rand!(i, 5));
-            let x = side * (6.0 + 6.0 * rand!(i, 6)) + vx * ph;
-            let y = a.y + 3.0 * rand!(i, 7) + vy * ph + 0.5 * 300.0 * ph * ph;
+            let vx = side * (FLAKE_VX.0 + FLAKE_VX.1 * rand!(i, 4));
+            let vy = -(FLAKE_VY.0 + FLAKE_VY.1 * rand!(i, 5));
+            let x = side * (FLAKE_X.0 + FLAKE_X.1 * rand!(i, 6)) + vx * ph;
+            let y = a.y + FLAKE_Y * rand!(i, 7) + vy * ph + 0.5 * FLAKE_G * ph * ph;
             p.dot(x, y, if i % 3 != 0 { c[6] } else { WHITE }, 1.2 - ph * 2.0);
         }
     }
     if ph < 0.25 {
-        sparkle(p, xx(js::round(s.w * 0.3)), yy(4.0), js::round(3.0 * (1.0 - ph / 0.25)), c[6], c[5], 0.4);
+        sparkle(p, xx(js::round(s.w * 0.3)), yy(4.0), js::round(SHIVER_SPARK.0 * (1.0 - ph / 0.25)), c[6], c[5], SHIVER_SPARK.1);
     }
     // cold light: off the body, lifting with each shiver
-    p.glow(0.0, a.y + h * 0.45, 30.0, c[4], 0.2 + 0.12 * js::exp(-ph / 0.2));
-    p.glow(0.0, a.y + 2.0, 16.0, c[5], 0.1);
+    p.glow(0.0, a.y + h * COLD_GLOW[3], COLD_GLOW[0], c[4], COLD_GLOW[1] + COLD_GLOW[2] * js::exp(-ph / 0.2));
+    p.glow(0.0, a.y + 2.0, FEET_GLOW.0, c[5], FEET_GLOW.1);
 }

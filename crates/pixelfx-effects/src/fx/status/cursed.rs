@@ -1,7 +1,8 @@
 // The soft lit smoke puffs and the shaded, outlined skull are
 // adapted from Sprite Fusion's open-source poison (https://www.spritefusion.com/pixel-art-vfx/poison),
 // MIT License, Copyright (c) 2026 Hugo Duprez.
-use super::lib_::{bitmap, color_at, eyes, icon, shape, Shape};
+use super::lib_::{actor_box, bitmap, color_at, eyes, icon, icon_reach, shape, Shape};
+use pixelfx::core::bounds::{self, box_reach, glow_reach, rect, sweep};
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -12,7 +13,7 @@ pub static EFFECT: Effect = Effect {
         name: "Cursed",
         desc: "Hexed: violet smoke rises off the body in winding trails, a dark stain creeps up from the feet with a glowing edge, the eyes burn, a skull glitches in overhead.",
         tags: &["status", "curse", "hex", "dark", "debuff", "shadow", "loop"],
-        canvas: fixed!(size: [64.0, 84.0], origin: [32.0, 76.0]),
+        canvas: reach!(extent),
         duration: D,
         loop_: true,
         fps: 30.0,
@@ -78,10 +79,68 @@ const IN: f64 = 0.5;
 const HOLD: f64 = 0.75;
 const OUT: f64 = 1.85;
 const GONE: f64 = 2.1;
+// the stain's tide sways `TIDE_SWAY` about its height
+const TIDE_SWAY: f64 = 0.12;
+// the pool round the feet: wider than the feet by `POOL_PAD`, swaying `POOL_SWAY`, its shade `POOL_SHADE` further and
+// `POOL_H` high; the stain's edge glow and the eyes' glow radius
+const POOL_PAD: f64 = 7.0;
+const POOL_SWAY: f64 = 2.0;
+const POOL_SHADE: f64 = 6.0;
+const POOL_H: f64 = 4.0;
+const EDGE_GLOW: (f64, f64) = (4.0, 0.14);
+const EYE_GLOW: f64 = 5.0;
+// smoke trails: a puff lives `TRAIL_LIFE`, drifts `TRAIL_SIDE` out and `TRAIL_JITTER` about, lifts `TRAIL_LIFT` more as
+// it ages; its radius `(.0 + .1 swell) * (.2 + .3 r)`, its disc `TRAIL_DISC` of it, its glow `TRAIL_GLOW`, fade (front, back)
+const TRAIL_LIFE: f64 = 1.6;
+const TRAIL_SIDE: f64 = 7.0;
+const TRAIL_JITTER: f64 = 2.5;
+const TRAIL_LIFT: f64 = 5.0;
+const TRAIL_RAD: [f64; 4] = [1.3, 3.6, 0.7, 0.6];
+const TRAIL_DISC: f64 = 1.08;
+const TRAIL_GLOW: f64 = 1.6;
+const TRAIL_K: (f64, f64) = (0.5, 0.62);
+// the skull hangs `SKULL_DY` over the feet's top bobbing `SKULL_BOB`; its icon (ghosts, main) and glows: eyes (radius,
+// strength, sideways), halo (radius, strength, glitch)
+const SKULL_DY: f64 = 12.0;
+const SKULL_BOB: f64 = 1.2;
+const GHOST_DX: f64 = 2.0;
+const SKULL_ICON: (f64, f64) = (7.0, 8.0);
+const SKULL_EYES: (f64, f64, f64) = (5.0, 0.6, 3.0);
+const SKULL_HALO: (f64, f64, f64) = (16.0, 0.24, 0.3);
+// the glow at the stain's line, and the cold light round the body (radius, strength)
+const TIDE_GLOW: (f64, f64) = (24.0, 0.2);
+const BODY_GLOW: (f64, f64, f64) = (30.0, 0.12, 0.45);
+
+// the body (stain, eyes), the pool round the feet, the smoke trails off the arms and chest, the skull overhead and the
+// glows
+fn extent(o: &Opts) -> Extent {
+    let a = o.actor().unwrap();
+    let (x, y) = ([a.x, a.x + a.w], [a.y, a.y + a.h]);
+    // the pool sits on the feet's row, wider than it by `POOL_PAD` and a sway
+    let [fl, fr] = shape(a).rows[shape(a).rows.len() - 1];
+    let (cx, rx) = (a.x + (fl + fr + 1.0) / 2.0, (fr - fl) / 2.0 + POOL_PAD + POOL_SWAY);
+    let mut e = actor_box(a).union(box_reach(cx - rx - POOL_SHADE, -POOL_H, cx + rx + POOL_SHADE, POOL_H + 1.0)).union(rect([cx - rx - 1.0, cx + rx + 2.0], [-1.0, 3.0]));
+    // trails start at the body's edges down to its middle, and rise `rise` a second
+    let swell = TRAIL_RAD[0] + TRAIL_RAD[1];
+    let rad = swell * (TRAIL_RAD[2] + TRAIL_RAD[3]);
+    let puff = bounds::reach(0.0, 0.0, rad * TRAIL_DISC).union(glow_reach(0.0, 0.0, rad * TRAIL_GLOW, 0.08 * TRAIL_K.1));
+    let drift = TRAIL_SIDE + o.num("sway") + TRAIL_JITTER / 2.0;
+    e = e.union(sweep(puff, [a.x - drift, a.x + a.w + 1.0 + drift], [a.y - o.num("rise") * TRAIL_LIFE - TRAIL_LIFT, a.y + 0.5 * a.h + 1.0]));
+    e = e.union(sweep(glow_reach(0.0, 0.0, EDGE_GLOW.0, EDGE_GLOW.1), x, y));
+    e = e.union(sweep(glow_reach(0.0, 0.0, EYE_GLOW, o.num("eye_glow")), x, y));
+    if o.flag("skull") {
+        let (sy, halo) = (a.y - SKULL_DY, SKULL_HALO.1 + SKULL_HALO.2);
+        e = e.union(sweep(icon_reach(0.0, 0.0, SKULL_ICON.1).union(icon_reach(0.0, 0.0, SKULL_ICON.0).grow(GHOST_DX)), [0.0; 2], [sy - SKULL_BOB, sy + SKULL_BOB]));
+        e = e.union(sweep(glow_reach(0.0, 0.0, SKULL_HALO.0, halo).union(glow_reach(SKULL_EYES.2, -1.0, SKULL_EYES.0, SKULL_EYES.1)).union(glow_reach(-SKULL_EYES.2, -1.0, SKULL_EYES.0, SKULL_EYES.1)), [0.0; 2], [sy - SKULL_BOB, sy + SKULL_BOB]));
+    }
+    let tide = [o.num("stain") - TIDE_SWAY, o.num("stain") + TIDE_SWAY];
+    e = e.union(sweep(glow_reach(0.0, 0.0, TIDE_GLOW.0, TIDE_GLOW.1), [0.0; 2], [a.y + a.h * (1.0 - tide[1]), a.y + a.h * (1.0 - tide[0])]));
+    e.union(glow_reach(0.0, a.y + a.h * 0.45, BODY_GLOW.0, BODY_GLOW.1))
+}
 
 // how high the stain has crept at column x (0 at the feet, 1 at the head)
 fn tide(t: f64, base: f64) -> f64 {
-    base + 0.12 * js::sin((t / D) * TAU)
+    base + TIDE_SWAY * js::sin((t / D) * TAU)
 }
 fn reach(x: f64, t: f64, seed: f64, base: f64) -> f64 {
     tide(t, base) + 0.13 * tile_fbm(x * 0.35, (t / D) * 4.0, 0.0, 4.0, seed, 2.0)
@@ -99,7 +158,7 @@ fn trails(p: &mut Painter, c: &[u32], a: &Actor, s: &Shape, t: f64, _seed: f64, 
         let [l, r] = s.row(my).unwrap_or([0.0, 0.0]);
         let x0 = a.x + if side < 0.0 { l } else { r + 1.0 };
         let y0 = a.y + my;
-        let life = 1.6;
+        let life = TRAIL_LIFE;
         let n = o.num("puffs") as i32;
         let (rise, sway_amp) = (o.num("rise"), o.num("sway"));
         let jf = j as f64;
@@ -111,16 +170,16 @@ fn trails(p: &mut Painter, c: &[u32], a: &Actor, s: &Shape, t: f64, _seed: f64, 
                 continue;
             }
             let sway = js::sin((tb / D) * TAU * 2.0 + jf * 1.7) * sway_amp * js::min(1.0, u * 1.6);
-            let x = x0 + side * u * 7.0 + sway + (rand!(i, j, 71) - 0.5) * 2.5 * u;
-            let y = y0 - age * rise - 5.0 * u * u;
-            let rad = (1.3 + 3.6 * (1.0 - js::pow(1.0 - u, 3.0))) * (0.7 + 0.6 * rand!(i, j, 72));
-            let k = smooth(0.0, 0.12, u) * (1.0 - smooth(0.45, 1.0, u)) * (if front { 0.5 } else { 0.62 });
+            let x = x0 + side * u * TRAIL_SIDE + sway + (rand!(i, j, 71) - 0.5) * TRAIL_JITTER * u;
+            let y = y0 - age * rise - TRAIL_LIFT * u * u;
+            let rad = (TRAIL_RAD[0] + TRAIL_RAD[1] * (1.0 - js::pow(1.0 - u, 3.0))) * (TRAIL_RAD[2] + TRAIL_RAD[3] * rand!(i, j, 72));
+            let k = smooth(0.0, 0.12, u) * (1.0 - smooth(0.45, 1.0, u)) * (if front { TRAIL_K.0 } else { TRAIL_K.1 });
             let col = mix(if rand!(i, j, 70) < 0.5 { c[4] } else { mix(c[4], c[3], 0.4) }, c[1], u * 0.85);
-            p.disc(x, y, rad * 1.08, col, k * 0.4);
+            p.disc(x, y, rad * TRAIL_DISC, col, k * 0.4);
             p.disc(x + rad * 0.05, y + rad * 0.08, rad * 0.76, col, k * 0.55);
             p.disc(x - rad * 0.22, y - rad * 0.3, rad * 0.48, mix(col, c[6], 0.25), k * 0.38 * (1.0 - u * 0.6));
             if i % 3 == 0 {
-                p.glow(x, y, rad * 1.6, c[4], 0.08 * k);
+                p.glow(x, y, rad * TRAIL_GLOW, c[4], 0.08 * k);
             }
         }
     }
@@ -133,7 +192,7 @@ pub fn draw_back(p: &mut Painter, t: f64, o: &Opts) {
     // the stain pooling round the feet, its rim glowing
     let [fl, fr] = s.rows[s.rows.len() - 1];
     let cx = a.x + (fl + fr + 1.0) / 2.0;
-    let rx = (fr - fl) / 2.0 + 7.0 + 2.0 * js::sin((t / D) * TAU);
+    let rx = (fr - fl) / 2.0 + POOL_PAD + POOL_SWAY * js::sin((t / D) * TAU);
     let mut x = (cx - rx - 1.0).floor();
     while x <= cx + rx + 1.0 {
         let q = (x + 0.5 - cx).abs() / rx;
@@ -149,8 +208,8 @@ pub fn draw_back(p: &mut Painter, t: f64, o: &Opts) {
         }
         x += 1.0;
     }
-    p.shade(cx - rx - 6.0, -4.0, cx + rx + 6.0, 5.0, |x, y, out| {
-        let d = js::hypot((x - cx) / (rx + 6.0), y / 4.0);
+    p.shade(cx - rx - POOL_SHADE, -4.0, cx + rx + POOL_SHADE, 5.0, |x, y, out| {
+        let d = js::hypot((x - cx) / (rx + POOL_SHADE), y / POOL_H);
         if d < 1.0 {
             out.l = c[4];
             out.k = 0.2 * (1.0 - d) * (1.0 - d);
@@ -191,7 +250,7 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
         let lv = reach(mx, t, seed, base);
         let my = ((1.0 - lv) * h).floor();
         if s.on(mx, my) {
-            p.glow(a.x + mx, a.y + my, 4.0, c[5], 0.14);
+            p.glow(a.x + mx, a.y + my, EDGE_GLOW.0, c[5], EDGE_GLOW.1);
         }
         mx += 1.0;
     }
@@ -200,7 +259,7 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
         for &[x, y] in &e.px {
             p.px(a.x + x, a.y + y, if y == e.y0 { c[7] } else { c[5] });
         }
-        p.glow(a.x + (e.x0 + e.x1 + 1.0) / 2.0, a.y + (e.y0 + e.y1 + 1.0) / 2.0, 5.0, c[5], o.num("eye_glow"));
+        p.glow(a.x + (e.x0 + e.x1 + 1.0) / 2.0, a.y + (e.y0 + e.y1 + 1.0) / 2.0, EYE_GLOW, c[5], o.num("eye_glow"));
     }
     p.on(Layer::Front);
     trails(p, &c, a, &s, t, seed, true, o);
@@ -217,7 +276,7 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
         let f = (t * 30.0).floor();
         let on = glitch < 0.15 || rand!(f, 3) > glitch * 0.6;
         let x = 0.0;
-        let y = a.y - 12.0 + js::sin((t / D) * TAU * 2.0) * 1.2;
+        let y = a.y - SKULL_DY + js::sin((t / D) * TAU * 2.0) * SKULL_BOB;
         if on {
             let skull = bitmap(SKULL, 1.0, false);
             let tear = |dx: f64, dy: f64| {
@@ -230,13 +289,13 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
                 skull(dx - shift, dy)
             };
             if glitch > 0.0 {
-                icon(p, x - 2.0, y, 7.0, tear, &[0, c[2], c[2], c[3]], 0.7 * glitch, None);
-                icon(p, x + 2.0, y, 7.0, tear, &[0, c[6], c[6], c[6]], 0.5 * glitch, None);
+                icon(p, x - GHOST_DX, y, SKULL_ICON.0, tear, &[0, c[2], c[2], c[3]], 0.7 * glitch, None);
+                icon(p, x + GHOST_DX, y, SKULL_ICON.0, tear, &[0, c[6], c[6], c[6]], 0.5 * glitch, None);
             }
-            icon(p, x, y, 8.0, tear, &[c[0], c[4], c[6], c[7]], 1.0, Some(&[('e', c[0]), ('E', c[7])]));
-            p.glow(x - 3.0, y - 1.0, 5.0, c[5], 0.6);
-            p.glow(x + 3.0, y - 1.0, 5.0, c[5], 0.6);
-            p.glow(x, y, 16.0, c[4], 0.24 + 0.3 * glitch);
+            icon(p, x, y, SKULL_ICON.1, tear, &[c[0], c[4], c[6], c[7]], 1.0, Some(&[('e', c[0]), ('E', c[7])]));
+            p.glow(x - SKULL_EYES.2, y - 1.0, SKULL_EYES.0, c[5], SKULL_EYES.1);
+            p.glow(x + SKULL_EYES.2, y - 1.0, SKULL_EYES.0, c[5], SKULL_EYES.1);
+            p.glow(x, y, SKULL_HALO.0, c[4], SKULL_HALO.1 + SKULL_HALO.2 * glitch);
         }
         // scanlines fizzing as it comes and goes
         if glitch > 0.1 {
@@ -248,6 +307,6 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
             }
         }
     }
-    p.glow(0.0, a.y + h * (1.0 - tide(t, base)), 24.0, c[4], 0.2);
-    p.glow(0.0, a.y + h * 0.45, 30.0, c[3], 0.12);
+    p.glow(0.0, a.y + h * (1.0 - tide(t, base)), TIDE_GLOW.0, c[4], TIDE_GLOW.1);
+    p.glow(0.0, a.y + h * BODY_GLOW.2, BODY_GLOW.0, c[3], BODY_GLOW.1);
 }

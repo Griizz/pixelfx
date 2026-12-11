@@ -1,4 +1,5 @@
-use super::lib_::shape;
+use super::lib_::{actor_box, shape};
+use pixelfx::core::bounds::{self, glow_radius, glow_reach, rect, sweep};
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -9,7 +10,7 @@ pub static EFFECT: Effect = Effect {
         name: "Slowed",
         desc: "Dragged through time: a glassy clock dial behind the head ticks round in heavy steps, flashing with each, while drops sink in slow motion and spread slow rings.",
         tags: &["status", "slow", "time", "clock", "debuff", "loop"],
-        canvas: fixed!(size: [64.0, 76.0], origin: [32.0, 68.0]),
+        canvas: reach!(extent),
         duration: D,
         loop_: true,
         fps: 30.0,
@@ -46,6 +47,42 @@ pub fn act() -> Act {
     Act { on_body: true, poses: Some(vec![key(0.0, s1.clone()), key(1.2, s2), key(2.4, s1)]), ..Act::DEFAULT }
 }
 
+// the dial hangs `DIAL_Y` below the head's top; its face glow (over the radius, strength, flash swell), rim glow
+// (width, strength, flash swell), and the flash ring (out past the rim, out more as it fades; glow width, strength);
+// the after-image trails `LAG_X` behind the body
+const DIAL_Y: f64 = 3.0;
+const FACE_GLOW: (f64, f64, f64) = (8.0, 0.14, 0.2);
+const RIM_GLOW: (f64, f64, f64) = (3.0, 0.12, 0.35);
+const FLASH: (f64, f64) = (2.0, 10.0);
+const FLASH_GLOW: (f64, f64) = (3.0, 0.3);
+const LAG_X: f64 = 1.0;
+// drops: across, start height down from the head, glow (radius, strength); the ring they spread on the floor: radius
+// (start, spread) and glow (over the radius, strength)
+const DROP_X: (f64, f64) = (10.0, 17.0);
+const DROP_Y: (f64, f64) = (6.0, 22.0);
+const DROP_GLOW: (f64, f64) = (4.0, 0.3);
+const SPREAD: (f64, f64) = (1.0, 7.0);
+const SPREAD_GLOW: (f64, f64) = (4.0, 0.12);
+
+// the dial behind the head with its glows and flash ring, the body's after-image, and drops sinking by the body to
+// spread rings on the floor
+fn extent(o: &Opts) -> Extent {
+    let a = o.actor().unwrap();
+    let rad = o.num("dial");
+    let cy = a.y + DIAL_Y;
+    let flash = rad + FLASH.0 + FLASH.1 + glow_radius(FLASH_GLOW.0, FLASH_GLOW.1);
+    let dial = bounds::reach(0.0, cy, flash.max(rad + 1.0))
+        .union(glow_reach(0.0, cy, rad + FACE_GLOW.0, FACE_GLOW.1 + FACE_GLOW.2))
+        .union(bounds::reach(0.0, cy, rad + glow_radius(RIM_GLOW.0, RIM_GLOW.1 + RIM_GLOW.2)));
+    let x = [-DROP_X.1 - 1.0, DROP_X.1];
+    let ring = rect([-SPREAD.0 - SPREAD.1, SPREAD.0 + SPREAD.1], [-1.5, -0.5]).grow(1.0).union(glow_reach(0.0, -1.0, SPREAD_GLOW.0 + SPREAD.0 + SPREAD.1, SPREAD_GLOW.1));
+    actor_box(a)
+        .union(dial)
+        .union(sweep(actor_box(a), [-LAG_X - js::round(o.num("drag")), -LAG_X], [0.0; 2]))
+        .union(sweep(glow_reach(0.0, 0.0, DROP_GLOW.0, DROP_GLOW.1), x, [a.y + DROP_Y.0, 0.0]))
+        .union(rect(x, [a.y + DROP_Y.0 - 1.0, 0.0]).grow(1.0))
+        .union(sweep(ring, [-DROP_X.1, DROP_X.1], [0.0; 2]))
+}
 
 struct Hand {
     ang: f64,
@@ -134,13 +171,13 @@ fn dial(p: &mut Painter, c: &[u32], cx: f64, cy: f64, t: f64, rad: f64, ticks: f
     p.circle(cx, cy, 2.0, c[6], 1.0);
     p.px(cx, cy, c[1]);
     // light: the face glows, the rim flares as each tick lands, a ripple runs out from it
-    p.glow(cx, cy, rad + 8.0, c[4], 0.14 + 0.2 * fl);
-    p.glow_ring(cx, cy, rad, 3.0, c[5], 0.12 + 0.35 * fl);
+    p.glow(cx, cy, rad + FACE_GLOW.0, c[4], FACE_GLOW.1 + FACE_GLOW.2 * fl);
+    p.glow_ring(cx, cy, rad, RIM_GLOW.0, c[5], RIM_GLOW.1 + RIM_GLOW.2 * fl);
     p.glow(tx, ty, 5.0, c[6], 0.3 + 0.3 * h.flash);
     if h.flash > 0.02 {
         let s = 1.0 - h.flash;
-        p.ring(cx, cy, rad + 2.0 + 10.0 * s, 1.0, c[5], h.flash);
-        p.glow_ring(cx, cy, rad + 2.0 + 10.0 * s, 3.0, c[4], 0.3 * h.flash);
+        p.ring(cx, cy, rad + FLASH.0 + FLASH.1 * s, 1.0, c[5], h.flash);
+        p.glow_ring(cx, cy, rad + FLASH.0 + FLASH.1 * s, FLASH_GLOW.0, c[4], FLASH_GLOW.1 * h.flash);
     }
 }
 
@@ -149,11 +186,11 @@ pub fn draw_back(p: &mut Painter, t: f64, o: &Opts) {
     let a = o.actor().unwrap();
     p.on(Layer::Base);
     let ticks = o.num("ticks");
-    dial(p, &c, 0.0, a.y + 3.0, t, o.num("dial"), ticks);
+    dial(p, &c, 0.0, a.y + DIAL_Y, t, o.num("dial"), ticks);
     // the body lags behind itself: an after-image of its outline, dragged a step back after every tick
     let lag = afterglow(t, ticks);
     if lag > 0.05 {
-        p.outline(&a.mask, a.x - 1.0 - js::round(o.num("drag") * lag), a.y, c[5], 0.55 * lag);
+        p.outline(&a.mask, a.x - LAG_X - js::round(o.num("drag") * lag), a.y, c[5], 0.55 * lag);
     }
 }
 
@@ -171,8 +208,8 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
     // drops sinking in slow motion, ghosts trailing them, slow rings where they reach the floor
     cycle(t, D, o.num("drops") as usize, o.num("seed") + 3.0, |r: &Rng| r.range(1.6, 2.2), |age, life, r, _| {
         let side = if r.next() < 0.5 { -1.0 } else { 1.0 };
-        let x = side * r.range(10.0, 17.0);
-        let y0 = a.y + r.range(6.0, 22.0);
+        let x = side * r.range(DROP_X.0, DROP_X.1);
+        let y0 = a.y + r.range(DROP_Y.0, DROP_Y.1);
         let v0 = r.range(18.0, 30.0);
         let k = 1.1;
         let y_at = |g: f64| y0 + (v0 * (1.0 - js::exp(-k * g))) / k + 4.0 * g;
@@ -190,7 +227,7 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
             p.px(x, y + 1.0, c[5]);
             p.px(x - 1.0, y + 1.0, c[4]);
             p.px(x - 1.0, y, c[7]);
-            p.glow(x, y, 4.0, c[5], 0.3 * (1.0 - u));
+            p.glow(x, y, DROP_GLOW.0, c[5], DROP_GLOW.1 * (1.0 - u));
         } else {
             p.on(Layer::Back);
             // it reached the floor: a slow ring spreads and fades
@@ -201,7 +238,7 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
             let s = clamp((age - g) / 0.9, 0.0, 1.0);
             if s < 1.0 {
                 // two crests running apart along the floor, a faint far edge behind them
-                let rx = 1.0 + 7.0 * s.sqrt();
+                let rx = SPREAD.0 + SPREAD.1 * s.sqrt();
                 let col = if s < 0.3 { c[6] } else { c[5] };
                 for sd in [-1.0, 1.0] {
                     p.line(x + sd * rx, -0.5, x + sd * (rx - 1.5), -0.5, col, (1.0 - s) * 1.2);
@@ -211,7 +248,7 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
                     p.dot(x + dx, -1.5, c[4], (1.0 - s) * 0.5 * (1.0 - dx.abs() / rx));
                     dx += 1.0;
                 }
-                p.glow(x, -1.0, 4.0 + rx, c[4], 0.12 * (1.0 - s));
+                p.glow(x, -1.0, SPREAD_GLOW.0 + rx, c[4], SPREAD_GLOW.1 * (1.0 - s));
             }
         }
     });
