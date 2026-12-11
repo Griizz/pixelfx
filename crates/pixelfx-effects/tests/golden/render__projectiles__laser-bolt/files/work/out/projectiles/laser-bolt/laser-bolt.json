@@ -6,7 +6,7 @@
     "x": 0,
     "y": 0,
     "w": 115,
-    "h": 32
+    "h": 39
    },
    "rotated": false,
    "trimmed": false,
@@ -14,11 +14,11 @@
     "x": 0,
     "y": 0,
     "w": 115,
-    "h": 32
+    "h": 39
    },
    "sourceSize": {
     "w": 115,
-    "h": 32
+    "h": 39
    },
    "duration": 33
   },
@@ -28,7 +28,7 @@
     "x": 115,
     "y": 0,
     "w": 115,
-    "h": 32
+    "h": 39
    },
    "rotated": false,
    "trimmed": false,
@@ -36,11 +36,11 @@
     "x": 0,
     "y": 0,
     "w": 115,
-    "h": 32
+    "h": 39
    },
    "sourceSize": {
     "w": 115,
-    "h": 32
+    "h": 39
    },
    "duration": 33
   },
@@ -50,7 +50,7 @@
     "x": 230,
     "y": 0,
     "w": 115,
-    "h": 32
+    "h": 39
    },
    "rotated": false,
    "trimmed": false,
@@ -58,11 +58,11 @@
     "x": 0,
     "y": 0,
     "w": 115,
-    "h": 32
+    "h": 39
    },
    "sourceSize": {
     "w": 115,
-    "h": 32
+    "h": 39
    },
    "duration": 33
   },
@@ -70,9 +70,9 @@
    "filename": "laser-bolt 3",
    "frame": {
     "x": 0,
-    "y": 32,
+    "y": 39,
     "w": 115,
-    "h": 32
+    "h": 39
    },
    "rotated": false,
    "trimmed": false,
@@ -80,11 +80,11 @@
     "x": 0,
     "y": 0,
     "w": 115,
-    "h": 32
+    "h": 39
    },
    "sourceSize": {
     "w": 115,
-    "h": 32
+    "h": 39
    },
    "duration": 33
   },
@@ -92,9 +92,9 @@
    "filename": "laser-bolt 4",
    "frame": {
     "x": 115,
-    "y": 32,
+    "y": 39,
     "w": 115,
-    "h": 32
+    "h": 39
    },
    "rotated": false,
    "trimmed": false,
@@ -102,11 +102,11 @@
     "x": 0,
     "y": 0,
     "w": 115,
-    "h": 32
+    "h": 39
    },
    "sourceSize": {
     "w": 115,
-    "h": 32
+    "h": 39
    },
    "duration": 33
   },
@@ -114,9 +114,9 @@
    "filename": "laser-bolt 5",
    "frame": {
     "x": 230,
-    "y": 32,
+    "y": 39,
     "w": 115,
-    "h": 32
+    "h": 39
    },
    "rotated": false,
    "trimmed": false,
@@ -124,11 +124,11 @@
     "x": 0,
     "y": 0,
     "w": 115,
-    "h": 32
+    "h": 39
    },
    "sourceSize": {
     "w": 115,
-    "h": 32
+    "h": 39
    },
    "duration": 33
   },
@@ -136,9 +136,9 @@
    "filename": "laser-bolt 6",
    "frame": {
     "x": 0,
-    "y": 64,
+    "y": 78,
     "w": 115,
-    "h": 32
+    "h": 39
    },
    "rotated": false,
    "trimmed": false,
@@ -146,11 +146,11 @@
     "x": 0,
     "y": 0,
     "w": 115,
-    "h": 32
+    "h": 39
    },
    "sourceSize": {
     "w": 115,
-    "h": 32
+    "h": 39
    },
    "duration": 33
   },
@@ -158,9 +158,9 @@
    "filename": "laser-bolt 7",
    "frame": {
     "x": 115,
-    "y": 64,
+    "y": 78,
     "w": 115,
-    "h": 32
+    "h": 39
    },
    "rotated": false,
    "trimmed": false,
@@ -168,11 +168,11 @@
     "x": 0,
     "y": 0,
     "w": 115,
-    "h": 32
+    "h": 39
    },
    "sourceSize": {
     "w": 115,
-    "h": 32
+    "h": 39
    },
    "duration": 33
   },
@@ -180,9 +180,9 @@
    "filename": "laser-bolt 8",
    "frame": {
     "x": 230,
-    "y": 64,
+    "y": 78,
     "w": 115,
-    "h": 32
+    "h": 39
    },
    "rotated": false,
    "trimmed": false,
@@ -190,11 +190,11 @@
     "x": 0,
     "y": 0,
     "w": 115,
-    "h": 32
+    "h": 39
    },
    "sourceSize": {
     "w": 115,
-    "h": 32
+    "h": 39
    },
    "duration": 33
   },
@@ -202,9 +202,9 @@
    "filename": "laser-bolt 9",
    "frame": {
     "x": 0,
-    "y": 96,
+    "y": 117,
     "w": 115,
-    "h": 32
+    "h": 39
    },
    "rotated": false,
    "trimmed": false,
@@ -212,11 +212,11 @@
     "x": 0,
     "y": 0,
     "w": 115,
-    "h": 32
+    "h": 39
    },
    "sourceSize": {
     "w": 115,
-    "h": 32
+    "h": 39
    },
    "duration": 33
   },
@@ -224,9 +224,9 @@
    "filename": "laser-bolt 10",
    "frame": {
     "x": 115,
-    "y": 96,
+    "y": 117,
     "w": 115,
-    "h": 32
+    "h": 39
    },
    "rotated": false,
    "trimmed": false,
@@ -234,11 +234,11 @@
     "x": 0,
     "y": 0,
     "w": 115,
-    "h": 32
+    "h": 39
    },
    "sourceSize": {
     "w": 115,
-    "h": 32
+    "h": 39
    },
    "duration": 33
   },
@@ -246,9 +246,9 @@
    "filename": "laser-bolt 11",
    "frame": {
     "x": 230,
-    "y": 96,
+    "y": 117,
     "w": 115,
-    "h": 32
+    "h": 39
    },
    "rotated": false,
    "trimmed": false,
@@ -256,11 +256,11 @@
     "x": 0,
     "y": 0,
     "w": 115,
-    "h": 32
+    "h": 39
    },
    "sourceSize": {
     "w": 115,
-    "h": 32
+    "h": 39
    },
    "duration": 33
   },
@@ -268,9 +268,9 @@
    "filename": "laser-bolt 12",
    "frame": {
     "x": 0,
-    "y": 128,
+    "y": 156,
     "w": 115,
-    "h": 32
+    "h": 39
    },
    "rotated": false,
    "trimmed": false,
@@ -278,11 +278,11 @@
     "x": 0,
     "y": 0,
     "w": 115,
-    "h": 32
+    "h": 39
    },
    "sourceSize": {
     "w": 115,
-    "h": 32
+    "h": 39
    },
    "duration": 33
   },
@@ -290,9 +290,9 @@
    "filename": "laser-bolt 13",
    "frame": {
     "x": 115,
-    "y": 128,
+    "y": 156,
     "w": 115,
-    "h": 32
+    "h": 39
    },
    "rotated": false,
    "trimmed": false,
@@ -300,11 +300,11 @@
     "x": 0,
     "y": 0,
     "w": 115,
-    "h": 32
+    "h": 39
    },
    "sourceSize": {
     "w": 115,
-    "h": 32
+    "h": 39
    },
    "duration": 33
   },
@@ -312,9 +312,9 @@
    "filename": "laser-bolt 14",
    "frame": {
     "x": 230,
-    "y": 128,
+    "y": 156,
     "w": 115,
-    "h": 32
+    "h": 39
    },
    "rotated": false,
    "trimmed": false,
@@ -322,11 +322,11 @@
     "x": 0,
     "y": 0,
     "w": 115,
-    "h": 32
+    "h": 39
    },
    "sourceSize": {
     "w": 115,
-    "h": 32
+    "h": 39
    },
    "duration": 33
   }
@@ -338,7 +338,7 @@
   "format": "RGBA8888",
   "size": {
    "w": 345,
-   "h": 160
+   "h": 195
   },
   "scale": "1",
   "frameTags": [
@@ -357,11 +357,11 @@
    "frames": 15,
    "frameSize": [
     115,
-    32
+    39
    ],
    "pivot": [
     98,
-    16
+    19
    ],
    "columns": 3
   }

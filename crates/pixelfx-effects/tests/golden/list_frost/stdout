@@ -6,7 +6,7 @@ ice/ice-lance                  loop 0.8s   264x97          A faceted ice spear f
 ice/ice-spikes                 once 3s     528x247         A frost line races along the floor and clusters of jagged ice blades burst up behind it in a rising wave, glint, flash white together and shatter into toppling shards.
 ice/icicle-fall                once 2.6s   380x228         An icicle drips and trembles, snaps off its frosted root, drops, stabs the floor and bursts into skidding shards, splinters and rolling frost.
 ice/snowflake-burst            once 3.2s   218x218         A cold pop: frost gathers and flashes white in a ring, then crisp six-armed snowflakes spin out, slow, twinkle and drift down to settle and melt.
-moves/ice-lance-throw          once 4.34s  310x136  actor  Frost gathers into a spear in his hand, he throws it like a javelin, and the target ices over in a burst of snowflakes and shivers.
+moves/ice-lance-throw          once 4.34s  448x239  actor  Frost gathers into a spear in his hand, he throws it like a javelin, and the target ices over in a burst of snowflakes and shivers.
 spawn/shatter-death            once 3.3s   172x96   actor  Frost races up the body and seals it in faceted ice, a glint sweeps it, cracks spread from the chest, then it bursts into its own facets that tumble, bounce and melt.
 status/frozen                  loop 2s     72x64    actor  Chilled to the bone: frost ferns creep over the body, icicles hang from chin and hands and drip, breath steams, snow settles, a shiver every second, frost spreads underfoot.
 
