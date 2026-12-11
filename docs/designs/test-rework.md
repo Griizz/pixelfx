@@ -571,6 +571,7 @@ These already encode an extent in constants, so geometry equals the cull or fade
   - `check --extremes` varies one Num/Count control at a time at seed 1; flags, choices and combined extremes are not checked, nor the 8..1024 size rule at extremes; more than 256 px out reads `256+`.
   - `pixelfx render --sheet` keeps whole-canvas frames before cropping (nuke 3.5 GiB peak); scan the crop first or keep cropped rows.
   - `Bake::origin()` excludes the margin while `Crop` works on margin-included buffers; no caller mixes them yet.
+  - Act sheets: the act frame (`act_bounds`) does not cover the straw the dummy sheds; at fit 1.0 20 of 73 acts lose straw on the right at the default seed (effect, actor, dummy never cut). Owner accepted the cut (2026-12-12); a worst-case straw reach in `act_bounds` would fix it at +37% area on those acts.
   - Final proof owed to the owner and t3v: one `review --canvas --base e91ec7e` after drawn-rect frames (glow fix `f1ff574` may move Light LSBs; electrified's 1 px was the glow origin, not a cut light); f1ff574 also moved Light LSBs in moves/rocket-launcher (default frame 29, 3 px) and projectiles/rocket (seed 11 frame 17); ui/countdown at fuse=0 grew 174x185 -> 174x188 with the coarser extent, contact sheets, then one golden bless; Godot gates (burst, storm, smoke) on an idle machine at fit 1.0 with drawn rects.
 
 ## Changes made during implementation
