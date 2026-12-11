@@ -546,8 +546,8 @@ impl Studio {
         if let Some(z) = self.state.zoom {
             return z;
         }
-        match (&self.state.ready, self.avail.width > px(0.)) {
-            (Some(r), true) => fit_zoom(r.size[0] as usize, r.size[1] as usize, self.avail.width.into(), self.avail.height.into(), scale),
+        match (self.state.canvas(), self.avail.width > px(0.)) {
+            (Some([w, h]), true) => fit_zoom(w, h, self.avail.width.into(), self.avail.height.into(), scale),
             _ => 1,
         }
     }

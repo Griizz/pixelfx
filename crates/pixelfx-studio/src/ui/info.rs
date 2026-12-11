@@ -40,7 +40,7 @@ impl Render for InfoPanel {
                 .child(fact("name", r.name.clone()))
                 .child(fact("kind", format!("{}, {}", if r.loop_ { "loop" } else { "one-shot" }, if r.sim { "sim" } else { "draw-only" })))
                 .child(fact("length", format!("{:.2} s, {} frames at {} fps", r.duration, st.playback.frames(), r.fps)))
-                .child(fact("canvas", format!("{} x {} px", r.size[0], r.size[1])));
+                .child(fact("canvas", st.canvas().map_or_else(String::new, |[w, h]| format!("{w} x {h} px"))));
             if !st.layers.is_empty() {
                 col = col.child(fact("layers", st.layers.join(", ")));
             }

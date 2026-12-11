@@ -137,6 +137,14 @@ impl PreviewState {
         self.previous.as_ref()?.planes.get(&key).map(|p| Shown { plane: p.clone(), previous: true })
     }
 
+    /// The canvas size in pixels: that of the picture shown (it follows the options), else the default look's.
+    pub fn canvas(&self) -> Option<[usize; 2]> {
+        match self.shown() {
+            Some(s) => Some([s.plane.w as usize, s.plane.h as usize]),
+            None => self.ready.as_ref().map(|r| [r.size[0] as usize, r.size[1] as usize]),
+        }
+    }
+
     /// The render to ask for now, or `None` when no runner is up. Supersedes the one in flight.
     pub fn render_request(&mut self) -> Option<RenderRequest> {
         let ready = self.ready.as_ref()?;
@@ -367,6 +375,15 @@ mod tests {
         let mut s = PreviewState::default();
         let r = built(&mut s, ready(4, true));
         assert!(r.order.is_empty());
+    }
+
+    #[test]
+    fn the_canvas_is_that_of_the_shown_picture_so_an_option_that_grows_it_shows() {
+        let mut s = PreviewState::default();
+        built(&mut s, ready(3, false));
+        assert_eq!(s.canvas(), Some([8, 8]));
+        s.apply(Update::Runner(SupEvent::Plane(PlaneFrame { id: 1, frame: 0, plane: Plane::Composite, w: 20, h: 12, rgba: vec![0; 20 * 12 * 4] })));
+        assert_eq!(s.canvas(), Some([20, 12]));
     }
 
     #[test]

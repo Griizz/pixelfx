@@ -6,7 +6,7 @@ The static browser front end for pixelfx. `app.js` loads the Rust engine compile
 
 ## Interface
 
-- `[gallery/app.js:import]`: `import init, { catalog, Live, layer_frames, sheet_frames } from "../dist/gallery/pkg/pixelfx.js"`. These are the WASM exports of `src/wasm.rs`. `[src/cli/build_gallery.rs:DEV_IMPORT]` rewrites this path to `./pkg/pixelfx.js` in `dist/`.
+- `[gallery/app.js:import]`: `import init, { catalog, Live, layer_frames, sheet_frames } from "../dist/gallery/pkg/pixelfx.js"`. These are the WASM exports of `crates/pixelfx-effects/src/wasm.rs`. `[src/cli/build_gallery.rs:DEV_IMPORT]` rewrites this path to `./pkg/pixelfx.js` in `dist/`.
 - `[gallery/app.js:init]`: the top-level `const { memory } = await init();` keeps the WASM linear memory. Pixel data is read from it.
 - `[gallery/app.js:catalog]`: `JSON.parse(catalog())` gives `{effects, categories, pal, backdrops}`. `FX` is the effects list with `name` copied up from `meta.name`.
 - `[gallery/app.js:Player]`: the only class. `constructor(canvas, fx, aspect, pad)`, `layout`, `setBg`, `setView`, the getter `acted`, `restart`, `tick`, `seek`, `render`, `free`. Each Player wraps one WASM `Live`.
@@ -23,7 +23,7 @@ The static browser front end for pixelfx. `app.js` loads the Rust engine compile
 - `[gallery/app.js:Player.acted]`: an effect is acted only when `fx.act` exists, the actor toggle is on, and the view is `"sheet"` or `"layered"`.
 - `[gallery/app.js:build]`: a tile's Player is created lazily on its first intersection (IntersectionObserver `rootMargin: "200px"`).
 - `[gallery/app.js:setCat]`: an unknown category id falls back to `"all"`.
-- `[gallery/app.js:sheet]`: frame count is `max(1, round(duration*fps) + (loop ? 0 : 1))`, the same formula as `[src/wasm.rs:sheet_frames]`. The `"sheet"` view exports one flat sheet. Every other view exports one sheet per layer. Cells are sliced by the `w`/`h` the bake returns (cropped to the drawn pixels), not `meta.size`; the caption shows the returned pivot.
+- `[gallery/app.js:sheet]`: frame count is `max(1, round(duration*fps) + (loop ? 0 : 1))`, the same formula as `[crates/pixelfx-effects/src/wasm.rs:sheet_frames]`. The `"sheet"` view exports one flat sheet. Every other view exports one sheet per layer. Cells are sliced by the `w`/`h` the bake returns (cropped to the drawn pixels), not `meta.size`; the caption shows the returned pivot.
 - `[gallery/app.js:showLayers]`: the detail dialog's layers row and view buttons (`layered`, each layer, `one sheet`) come from `layer_frames`, the layers the effect drew on with the options as set, not from the catalog (which carries none). They are rebuilt when the dialog opens and when a re-rolled seed or another palette changes the look; a layer view that is no longer drawn falls back to `"layered"`.
 - `[gallery/app.js:wireDetail]`: a re-rolled seed is an integer from 1 to 9999.
 

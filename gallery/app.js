@@ -10,7 +10,7 @@ const REPO = "https://github.com/patch-gg/pixelfx";
 const FX = effects.map((fx) => ({ ...fx, name: fx.meta.name }));
 const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
 // full-screen effects (transitions, weather, impact frames) fill a 16:9 stage edge to edge instead of floating in it
-const isScreen = (fx) => fx.meta.size[0] >= 320 && Math.abs(fx.meta.size[0] / fx.meta.size[1] - 16 / 9) < 0.05;
+const isScreen = (fx) => fx.meta.screen;
 const $ = (s) => document.querySelector(s);
 function el(tag, props = {}, kids = []) {
   const e = Object.assign(document.createElement(tag), props);

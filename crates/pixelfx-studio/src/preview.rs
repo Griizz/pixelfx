@@ -401,11 +401,11 @@ mod tests {
 
     #[test]
     fn references_are_pointed_at_the_preview_crate_on_the_same_line() {
-        let src = "use super::lib_::{a, b};\nuse crate::fx::fire::fireball;\nuse crate::fx::explosions::small_explosion as blast;\nsize: [$crate::fx::transitions::lib_::W, $crate::fx::transitions::lib_::H],\nlet x = super::lib_::W; // not_super::lib_\n";
+        let src = "use super::lib_::{a, b};\nuse crate::fx::fire::fireball;\nuse crate::fx::explosions::small_explosion as blast;\nfixed!(size: [$crate::fx::transitions::lib_::W, $crate::fx::transitions::lib_::H]),\nlet x = super::lib_::W; // not_super::lib_\n";
         let out = rewritten(src);
         assert_eq!(
             out,
-            "use crate::lib_::{a, b};\nuse pixelfx_effects::fx::fire::fireball;\nuse pixelfx_effects::fx::explosions::small_explosion as blast;\nsize: [$crate::lib_::W, $crate::lib_::H],\nlet x = crate::lib_::W; // not_super::lib_\n"
+            "use crate::lib_::{a, b};\nuse pixelfx_effects::fx::fire::fireball;\nuse pixelfx_effects::fx::explosions::small_explosion as blast;\nfixed!(size: [$crate::lib_::W, $crate::lib_::H]),\nlet x = crate::lib_::W; // not_super::lib_\n"
         );
         assert_eq!(src.lines().count(), out.lines().count());
     }

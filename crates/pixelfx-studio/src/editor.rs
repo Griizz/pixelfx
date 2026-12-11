@@ -607,7 +607,6 @@ use pixelfx::core::*;
 pub static EFFECT: Effect = Effect {
     meta: Meta {
         name: "x",
-        size: [72.0, 120.0],
         duration: 2.0,
         loop_: true,
         fps: 30.0,
@@ -881,7 +880,6 @@ fn draw(p: &mut Painter, t: f64, o: &Opts) {
         fx.ed.set_control("n", &json!(20)).unwrap();
         fx.ed.set_palette("ramp", "fire").unwrap();
         fx.ed.set_meta("duration", &MetaInput::Number(1.5)).unwrap();
-        fx.ed.set_meta("size", &MetaInput::Size([64.0, 96.0])).unwrap();
         assert_eq!(disk(&fx), SRC, "nothing is written while editing");
         assert!(fx.ed.dirty());
         let c = fx.ed.save();
@@ -891,8 +889,7 @@ fn draw(p: &mut Painter, t: f64, o: &Opts) {
             .replace("\"f\": 0.5", "\"f\": 0.7")
             .replace("\"n\": 12", "\"n\": 20")
             .replace("[\"#000000\", \"#ffffff\"]", &format!("[{fire}]"))
-            .replace("duration: 2.0", "duration: 1.5")
-            .replace("[72.0, 120.0]", "[64.0, 96.0]");
+            .replace("duration: 2.0", "duration: 1.5");
         assert_eq!(disk(&fx), want);
         assert_eq!(fx.ed.history().entries().len(), 1, "one snapshot");
         assert_eq!(fx.ed.history().entry(n).unwrap().changes.len(), 1);

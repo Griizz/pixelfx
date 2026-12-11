@@ -60,6 +60,7 @@ fn describe(id: &str, e: &'static Effect) -> Json {
         ("fps", Json::Num(m.fps)),
         ("bg", Json::Str(m.bg.into())),
         ("actor", Json::Num(m.actor as f64)),
+        ("screen", Json::Bool(m.screen)),
     ]);
     // an act, in the few numbers the page reads: pose span, freezes, whether it hits a target, its box
     let act = match e.act.map(|f| f()) {

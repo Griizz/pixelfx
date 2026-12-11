@@ -5,7 +5,7 @@ use super::app::Studio;
 use super::dock_panel;
 use super::knob::{conflict_bar, save_bar, status_lines};
 use crate::editor::Blocked;
-use crate::knobs::{self, MetaInput, MetaRow};
+use crate::knobs::{MetaInput, MetaRow};
 use crate::model::MetaValue;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::switch::Switch;
@@ -17,7 +17,7 @@ pub struct MetaPanel {
     studio: Entity<Studio>,
     focus: FocusHandle,
     subs: Vec<Subscription>,
-    /// Text boxes by field (`size` has two: `size.0`, `size.1`).
+    /// Text boxes by field.
     inputs: HashMap<String, Entity<InputState>>,
     seen: (u64, u64),
 }
@@ -74,21 +74,6 @@ impl MetaPanel {
                 .into_any_element()
             }
             MetaValue::Bool(b) => Switch::new(format!("meta-{key}")).checked(*b).on_click(move |v, _, cx: &mut App| studio.update(cx, |s, cx| s.set_meta(key, &MetaInput::Bool(*v), cx))).into_any_element(),
-            MetaValue::Array(a) if key == "size" && a.len() == 2 => {
-                let texts: Vec<String> = a.iter().map(|x| match x { MetaValue::Int(i) => i.to_string(), MetaValue::Float(f) => knobs::number_text(*f, false), _ => String::new() }).collect();
-                let both = [texts[0].clone(), texts[1].clone()];
-                let mut line = div().flex().flex_row().gap_2().items_center();
-                for i in 0..2 {
-                    let other = both[1 - i].clone();
-                    let el = self.input(format!("size.{i}"), both[i].clone(), window, cx, move |s, t, cx| {
-                        if let (Ok(v), Ok(o)) = (t.trim().parse::<f64>(), other.trim().parse::<f64>()) {
-                            s.set_meta("size", &MetaInput::Size(if i == 0 { [v, o] } else { [o, v] }), cx);
-                        }
-                    });
-                    line = line.child(div().w(px(90.)).child(el));
-                }
-                line.into_any_element()
-            }
             _ => div().text_xs().text_color(muted).child(row.text.clone()).into_any_element(),
         }
     }

@@ -401,10 +401,10 @@ mod tests {
         assert_eq!(m.controls[0].key, "density");
     }
 
-    /// A file in the registry's struct-form shape: constants in `size`, a `create` sim, options with a ramp.
+    /// A file in the registry's struct-form shape: constants in `fps`, a `create` sim, options with a ramp.
     fn constants_file(controls: &str) -> String {
         format!(
-            "{HEAD}const W: f64 = 64.0;\nconst H: f64 = 32.0;\npub static EFFECT: Effect = Effect {{\n    meta: Meta {{\n        name: \"Impact frame\",\n        size: [W, H],\n        duration: 0.3,\n        loop_: false,\n        {controls}\n        options: r##\"{{ \"palette\": [\"#000000\", \"#ffffff\"], \"lines\": 64, \"seed\": 19 }}\"##,\n        ..Meta::DEFAULT\n    }},\n    create: Some(create),\n    ..Effect::EMPTY\n}};\nfn create(o: &Opts) -> Box<dyn Sim> {{ todo!() }}\n"
+            "{HEAD}const FPS: f64 = 30.0;\npub static EFFECT: Effect = Effect {{\n    meta: Meta {{\n        name: \"Impact frame\",\n        duration: 0.3,\n        fps: FPS,\n        loop_: false,\n        {controls}\n        options: r##\"{{ \"palette\": [\"#000000\", \"#ffffff\"], \"lines\": 64, \"seed\": 19 }}\"##,\n        ..Meta::DEFAULT\n    }},\n    create: Some(create),\n    ..Effect::EMPTY\n}};\nfn create(o: &Opts) -> Box<dyn Sim> {{ todo!() }}\n"
         )
     }
 
@@ -422,8 +422,8 @@ mod tests {
         let src = constants_file("");
         let m = parse(&src).unwrap();
         assert!(m.has_create && !m.has_draw && !m.meta_macro);
-        assert_eq!(m.meta_field("size").unwrap().value, MetaValue::Array(vec![MetaValue::Path("W".into()), MetaValue::Path("H".into())]));
-        assert!(!m.meta_field("size").unwrap().value.is_literal());
+        assert_eq!(m.meta_field("fps").unwrap().value, MetaValue::Path("FPS".into()));
+        assert!(!m.meta_field("fps").unwrap().value.is_literal());
         assert_eq!(m.meta_field("duration").unwrap().value, MetaValue::Float(0.3));
         assert!(m.meta_field("duration").unwrap().value.is_literal());
         assert_eq!(m.meta_field("loop_").unwrap().value, MetaValue::Bool(false));
