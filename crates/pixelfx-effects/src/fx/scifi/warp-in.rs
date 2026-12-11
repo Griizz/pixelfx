@@ -1,6 +1,7 @@
 // The column (bands of the ramp across it, strands, pulses scrolling along it, a guide thread before it lands,
 // rings riding it) is adapted from Sprite Fusion's open-source holy light
 // (https://www.spritefusion.com/pixel-art-vfx/holy-light), MIT License, Copyright (c) 2026 Hugo Duprez.
+use pixelfx::core::bounds::{drift, glow_radius, glow_reach, mote, rect, spark, twinkle, Fly};
 use pixelfx::core::fx::Step;
 use pixelfx::core::js;
 use pixelfx::core::*;
@@ -13,7 +14,7 @@ pub static EFFECT: Effect = Effect {
         name: "Warp in",
         desc: "A beam slams down, rings run down it and a scanline paints the hero in from head to toe, white-hot pixels cooling to their own colors; the beam pinches shut in sparks.",
         tags: &["scifi", "teleport", "warp", "beam", "spawn", "arrive", "one-shot"],
-        canvas: fixed!(size: [192.0, 168.0], origin: ORIGIN),
+        canvas: reach!(extent),
         duration: 3.0,
         loop_: false,
         fps: 30.0,
@@ -80,6 +81,155 @@ const CLOSE: f64 = 1.9;
 const SNAP: f64 = 2.16;
 const TOP: f64 = -ORIGIN[1];
 
+// how the beam overshoots as it lands (decaying, hum), how far past its half width the column is drawn, the glow
+// down the column (radius per half width, past it; strength hollow, strength tube), the glow on its sides (offset,
+// radius past, strength), a ring (rise below the sky, per half width, past it, depth, light past, strength), the
+// floor pool (per half width, wobble, light offset, light radius per pool, strength) and its rows, the rings
+// spreading on the floor, the slam's wave, the snap's ring, how flat they lie, the scanline (past the beam, light,
+// arm), the guide's light and the target ring, the slam's flash
+const OVER: [f64; 2] = [0.45, 0.03];
+const HALO: f64 = 1.35;
+const COL_GLOW: [f64; 4] = [2.6, 6.0, 0.55, 0.32];
+const SIDE_GLOW: [f64; 3] = [3.0, 8.0, 0.24];
+const RING: [f64; 6] = [6.0, 1.18, 1.0, 2.6, 6.0, 0.25];
+const POOL: [f64; 5] = [1.9, 2.0, 0.6, 1.3, 0.3];
+const POOL_ROWS: i32 = 4;
+const FLOOR_RING: [f64; 2] = [1.2, 1.3];
+const SHOCK: f64 = 92.0;
+const SNAP_RING: [f64; 2] = [10.0, 26.0];
+const FLAT: f64 = 0.16;
+const SCAN_W: f64 = 1.5;
+const SCAN_GLOW: [f64; 2] = [5.0, 0.5];
+const SCAN_ARM: f64 = 2.0;
+const GUIDE_GLOW: f64 = 10.0;
+const TARGET: [f64; 2] = [34.0, 12.0];
+const SLAM_ARM: f64 = 12.0;
+// the lights the slam and the snap flare (y, radius, strength)
+const SLAM_LIGHTS: [[f64; 3]; 2] = [[-40.0, 120.0, 1.0], [-10.0, 44.0, 0.9]];
+const SNAP_LIGHTS: [[f64; 3]; 2] = [[-1.0, 32.0, 0.5], [-1.0, 10.0, 0.5]];
+
+// what is spawned: ranges of start x and y (up), vx, vy (up), life and size
+struct Burst {
+    x: [f64; 2],
+    y: [f64; 2],
+    vx: [f64; 2],
+    vy: [f64; 2],
+    life: [f64; 2],
+    size: [f64; 2],
+}
+// energy streaks in (angle off the floor as shares of pi, distance, life; flatten, where they aim)
+const GATHER_ANG: [f64; 2] = [0.95, 0.05];
+const GATHER_D: [f64; 2] = [30.0, 64.0];
+const GATHER_T: [f64; 2] = [0.18, 0.28];
+const GATHER_SQ: f64 = 0.8;
+const AIM: f64 = -2.0;
+const FLOOR_MIST: Burst = Burst { x: [30.0, 56.0], y: [0.0, 2.0], vx: [40.0, 70.0], vy: [0.0, 4.0], life: [0.3, 0.45], size: [2.0, 3.0] };
+// the slam's sparks (angle off straight up, speed, share of the beam's width, life), vapour and stars (their x is a
+// share of the width)
+const SLAM_SPARK: ([f64; 2], [f64; 2], f64, [f64; 2]) = ([0.35, 1.45], [110.0, 270.0], 0.6, [0.25, 0.75]);
+const SLAM_DUST: Burst = Burst { x: [4.0, 18.0], y: [0.0, 4.0], vx: [40.0, 150.0], vy: [2.0, 18.0], life: [0.5, 0.95], size: [3.0, 6.0] };
+const SLAM_STAR_X: f64 = 1.3;
+const SLAM_STARS: Burst = Burst { x: [0.0, 0.0], y: [2.0, 40.0], vx: [-20.0, 20.0], vy: [10.0, 40.0], life: [0.4, 0.8], size: [1.0, 2.2] };
+// the beam sheds streaks (x a share of its width) and glints, and the floor puffs
+const BEAM_STREAK_X: f64 = 0.8;
+const BEAM_STREAK: Burst = Burst { x: [0.0, 0.0], y: [9.0, 36.0], vx: [0.0, 0.0], vy: [60.0, 110.0], life: [0.3, 0.45], size: [1.0, 1.0] };
+const GLINT_X: [f64; 2] = [0.8, 1.3];
+const GLINT: Burst = Burst { x: [0.0, 0.0], y: [4.0, 70.0], vx: [0.0, 0.0], vy: [5.0, 20.0], life: [0.3, 0.6], size: [0.6, 1.8] };
+const PUFF: Burst = Burst { x: [8.0, 16.0], y: [0.0, 3.0], vx: [20.0, 50.0], vy: [2.0, 8.0], life: [0.5, 0.8], size: [2.5, 4.0] };
+// bits off the body's edges as the scanline crosses, glints once it is set
+const SCAN_BIT: Burst = Burst { x: [0.0, 0.0], y: [0.0, 0.0], vx: [40.0, 90.0], vy: [-20.0, 10.0], life: [0.15, 0.3], size: [0.6, 0.6] };
+const SET_STAR: Burst = Burst { x: [0.0, 0.0], y: [0.0, 0.0], vx: [-6.0, 6.0], vy: [6.0, 20.0], life: [0.4, 0.8], size: [1.0, 2.0] };
+// the snap's sparks (angle either side of straight up, speed, x, life), stars and motes
+const SNAP_SPARK: (f64, [f64; 2], f64, [f64; 2]) = (1.4, [90.0, 260.0], 2.0, [0.2, 0.6]);
+const SNAP_STAR: Burst = Burst { x: [-16.0, 16.0], y: [0.0, 46.0], vx: [-10.0, 10.0], vy: [8.0, 26.0], life: [0.5, 0.9], size: [0.6, 1.8] };
+const SNAP_MOTE: Burst = Burst { x: [-6.0, 6.0], y: [10.0, 100.0], vx: [-6.0, 6.0], vy: [14.0, 40.0], life: [0.5, 0.75], size: [0.5, 1.4] };
+// a streak's trail (it is clamped at 7 long) and glow, a spark's trail
+const STREAK_REACH: f64 = 8.0;
+
+// vapour (the engine's `P::VAPOUR`): drag 4 and a rise of 5, a disc of 1.5 size and a haze of 1.8 that
+fn vapour(f: &Fly, size: f64) -> Extent {
+    drift(f, [0.0; 2], [-5.0; 2], 4.0, 4.0).grow((1.5 * size + 1.0).max(glow_radius(1.5 * size * 1.8, 0.16) + 0.5))
+}
+// a streak (`P::STREAK`) speeds up as it flies
+fn streak(f: &Fly) -> Extent {
+    drift(f, [0.0; 2], [0.0; 2], -3.0, -3.0).grow(STREAK_REACH)
+}
+
+// the beam at its widest, its light and the rings and floor round it, the scanline and the body it builds, and what
+// is thrown up at the slam and the snap
+fn extent(o: &Opts) -> Extent {
+    let a = o.actor().expect("warp-in needs an actor");
+    let (ww, gw) = (o.num("width"), o.num("glow"));
+    let wm = ww * (1.0 + OVER[0] + OVER[1]);
+    let big = 1e6;
+    // the glows down the column are cut at the sky by their own radius
+    let sky = Extent::new(big, 2.0 + 0.5 - TOP, big, big);
+    let mut e = rect([-wm * HALO - 1.0, wm * HALO + 1.0], [TOP - 1.0, 0.0]).grow(1.0);
+    e = e.union(rect([0.0, 0.0], [TOP, -8.0]).grow(glow_radius(wm * COL_GLOW[0] + COL_GLOW[1], COL_GLOW[2] * gw) + 0.5).intersect(sky));
+    e = e.union(rect([-wm - SIDE_GLOW[0], wm + SIDE_GLOW[0]], [TOP, -8.0]).grow(glow_radius(wm + SIDE_GLOW[1], SIDE_GLOW[2] * gw) + 0.5).intersect(sky));
+    // rings riding down it, ripples on the floor, the slam's wave, the snap's ring
+    let rx = wm * RING[1] + RING[2];
+    e = e.union(rect([-rx, rx], [TOP + RING[0] - RING[3], -1.0 + RING[3]]).grow(1.0));
+    e = e.union(rect([0.0, 0.0], [TOP + RING[0], -1.0]).grow(glow_radius(rx + RING[4], RING[5]) + 0.5));
+    let pool = ww * POOL[0] + POOL[1];
+    e = e.union(rect([-pool - 1.0, pool + 1.0], [-(POOL_ROWS as f64) - 1.0, POOL_ROWS as f64 + 1.0]));
+    e = e.union(rect([-pool * POOL[2], pool * POOL[2]], [-1.0, -1.0]).grow(glow_radius(pool * POOL[3], POOL[4]) + 0.5));
+    let floor_ring = ww * (FLOOR_RING[0] + FLOOR_RING[1]);
+    for r in [floor_ring, SHOCK, SNAP_RING[0] + SNAP_RING[1]] {
+        e = e.union(rect([-r, r], [0.5 - FLAT * r, 0.5 + FLAT * r]).grow(1.0));
+    }
+    // the guide thread and its target, the scanline and the body it builds
+    e = e.union(rect([0.0, 0.0], [TOP, 0.0]).grow(glow_radius(GUIDE_GLOW, 0.5 * 0.8) + 0.5));
+    e = e.union(rect([-TARGET[0], TARGET[0]], [-FLAT * TARGET[0], FLAT * TARGET[0]]).grow(1.0));
+    let sw = wm * SCAN_W;
+    e = e.union(rect([-sw - 1.0, sw + 1.0], [a.y - 2.0, 1.0]).grow(1.0));
+    e = e.union(rect([-sw, sw], [a.y - 2.0, 1.0]).grow(glow_radius(SCAN_GLOW[0], SCAN_GLOW[1]) + 0.5));
+    let body = rect([a.x - 1.0, a.x + a.w + 1.0], [a.y - 1.0, a.y + a.h + 1.0]);
+    e = e.union(body.grow(SCAN_ARM + 1.0)).union(rect([0.0, 0.0], [-2.0, -2.0]).grow(SLAM_ARM + 1.0));
+    // the lights
+    for l in SLAM_LIGHTS.iter().chain(SNAP_LIGHTS.iter()) {
+        e = e.union(glow_reach(0.0, l[0], l[1], l[2]));
+    }
+    // what is thrown up
+    let at = |b: &Burst, x: f64| Fly::over([-x, x], [-b.y[1], -b.y[0]], b.vx, [-b.vy[1], -b.vy[0]], b.life[1]);
+    let mut ex = Extent::ZERO;
+    if o.num("gather") > 0.0 {
+        ex = ex.union(rect([-GATHER_D[1], GATHER_D[1]], [-GATHER_D[1] * GATHER_SQ + AIM, AIM]).grow(STREAK_REACH));
+        let m = [-FLOOR_MIST.vx[1], FLOOR_MIST.vx[1]];
+        let f = Fly::over([-FLOOR_MIST.x[1], FLOOR_MIST.x[1]], [-FLOOR_MIST.y[1], 0.0], m, [-FLOOR_MIST.vy[1], 0.0], FLOOR_MIST.life[1]);
+        ex = ex.union(vapour(&f, FLOOR_MIST.size[1]));
+    }
+    if o.num("slam_sparks") > 0.0 {
+        let f = Fly::over([-ww * SLAM_SPARK.2, ww * SLAM_SPARK.2], [-1.0, -1.0], [0.0; 2], [0.0; 2], SLAM_SPARK.3[1]).polar([-PI / 2.0 - SLAM_SPARK.0[1], -PI / 2.0 + SLAM_SPARK.0[1]], SLAM_SPARK.1);
+        ex = ex.union(spark(&f, 0.0));
+    }
+    if o.num("slam_dust") > 0.0 {
+        let f = Fly::over([-SLAM_DUST.x[1], SLAM_DUST.x[1]], [-SLAM_DUST.y[1], 0.0], [-SLAM_DUST.vx[1], SLAM_DUST.vx[1]], [-SLAM_DUST.vy[1], -SLAM_DUST.vy[0]], SLAM_DUST.life[1]);
+        ex = ex.union(vapour(&f, SLAM_DUST.size[1]));
+    }
+    ex = ex.union(twinkle(&at(&SLAM_STARS, ww * SLAM_STAR_X), SLAM_STARS.size[1]));
+    ex = ex.union(streak(&Fly::over([-wm * BEAM_STREAK_X, wm * BEAM_STREAK_X], [TOP + BEAM_STREAK.y[0], TOP + BEAM_STREAK.y[1]], [0.0; 2], BEAM_STREAK.vy, BEAM_STREAK.life[1])));
+    ex = ex.union(twinkle(&at(&GLINT, wm * GLINT_X[1]), GLINT.size[1]));
+    ex = ex.union(vapour(&Fly::over([-PUFF.x[1], PUFF.x[1]], [-PUFF.y[1], 0.0], [-PUFF.vx[1], PUFF.vx[1]], [-PUFF.vy[1], -PUFF.vy[0]], PUFF.life[1]), PUFF.size[1]));
+    {
+        // bits off the body's edges, glints on the set body
+        let rows = Fly::over([a.x, a.x + a.w + 1.0], [a.y, 0.0], [-SCAN_BIT.vx[1], SCAN_BIT.vx[1]], SCAN_BIT.vy, SCAN_BIT.life[1]);
+        ex = ex.union(mote(&rows, SCAN_BIT.size[0]));
+        let set = Fly::over([a.x, a.x + a.w + 1.0], [a.y, a.y + a.h + 1.0], SET_STAR.vx, [-SET_STAR.vy[1], -SET_STAR.vy[0]], SET_STAR.life[1]);
+        ex = ex.union(twinkle(&set, SET_STAR.size[1]));
+    }
+    if o.num("snap_sparks") > 0.0 {
+        let f = Fly::over([-SNAP_SPARK.2, SNAP_SPARK.2], [-1.0, -1.0], [0.0; 2], [0.0; 2], SNAP_SPARK.3[1]).polar([-PI / 2.0 - SNAP_SPARK.0, -PI / 2.0 + SNAP_SPARK.0], SNAP_SPARK.1);
+        ex = ex.union(spark(&f, 0.0));
+    }
+    ex = ex.union(twinkle(&at(&SNAP_STAR, 0.0).x(SNAP_STAR.x[0], SNAP_STAR.x[1]), SNAP_STAR.size[1]));
+    if o.num("motes") > 0.0 {
+        let f = Fly::over(SNAP_MOTE.x, [-SNAP_MOTE.y[1], -SNAP_MOTE.y[0]], SNAP_MOTE.vx, [-SNAP_MOTE.vy[1], -SNAP_MOTE.vy[0]], SNAP_MOTE.life[1]);
+        ex = ex.union(twinkle(&f, SNAP_MOTE.size[1])).union(mote(&f, SNAP_MOTE.size[1]));
+    }
+    e.union(ex)
+}
+
 pub fn actor_alpha(t: f64, _o: &Opts) -> f64 {
     if t >= DONE { 1.0 } else { 0.0 }
 }
@@ -98,7 +248,7 @@ fn width_at(t: f64, w: f64) -> f64 {
         return 0.0;
     }
     if t < CLOSE {
-        return w * (1.0 + 0.45 * js::exp(-(t - SLAM) * 14.0) + 0.03 * js::sin(t * 31.0));
+        return w * (1.0 + OVER[0] * js::exp(-(t - SLAM) * 14.0) + OVER[1] * js::sin(t * 31.0));
     }
     lerp(w, 0.7, ease::out_cubic(clamp01((t - CLOSE) / (SNAP - CLOSE))))
 }
@@ -222,8 +372,8 @@ impl WarpIn {
         let mut y = TOP.floor();
         while y < bottom {
             let pulse = if ((((y - TOP) * 0.028 - t * 2.6) % 1.0) + 1.0) % 1.0 < 0.09 { 1.0 } else { 0.0 };
-            let mut x = (-w * 1.35).floor();
-            while x <= (w * 1.35).ceil() {
+            let mut x = (-w * HALO).floor();
+            while x <= (w * HALO).ceil() {
                 let q = (x + 0.5).abs() / w;
                 if q > 1.35 {
                     x += 1.0;
@@ -274,12 +424,12 @@ impl WarpIn {
             }
             // light rides the walls, not the middle, so the body being built inside stays readable
             if (js::i32(y) & 7) == 0 {
-                let r = js::min(w + 8.0, y - TOP + 2.0);
+                let r = js::min(w + SIDE_GLOW[1], y - TOP + 2.0);
                 if hollow < 0.4 {
-                    p.glow(0.0, y, js::min(w * 2.6 + 6.0, y - TOP + 2.0), c[4], (if hero { 0.55 } else { 0.32 }) * self.glow);
+                    p.glow(0.0, y, js::min(w * COL_GLOW[0] + COL_GLOW[1], y - TOP + 2.0), c[4], (if hero { COL_GLOW[2] } else { COL_GLOW[3] }) * self.glow);
                 } else {
                     for s in [-1.0, 1.0] {
-                        p.glow(s * (w + 3.0), y, r, c[4], 0.24 * self.glow);
+                        p.glow(s * (w + SIDE_GLOW[0]), y, r, c[4], SIDE_GLOW[2] * self.glow);
                     }
                 }
             }
@@ -296,12 +446,12 @@ impl WarpIn {
             if !(0.0..1.0).contains(&k) {
                 continue;
             }
-            let y = lerp(TOP + 6.0, -1.0, ease::in_quad(k));
-            let rx = w * 1.18 + 1.0;
+            let y = lerp(TOP + RING[0], -1.0, ease::in_quad(k));
+            let rx = w * RING[1] + RING[2];
             let cc = if k < 0.25 { WHITE } else { c[6] };
-            band(p, 0.0, y, rx, 2.6 / rx, 1.5, 1.0, &[c[3], c[5], cc, WHITE], |g| (js::sin(g) >= 0.0) == near, false);
+            band(p, 0.0, y, rx, RING[3] / rx, 1.5, 1.0, &[c[3], c[5], cc, WHITE], |g| (js::sin(g) >= 0.0) == near, false);
             if near {
-                p.glow(0.0, y, rx + 6.0, c[5], 0.25);
+                p.glow(0.0, y, rx + RING[4], c[5], RING[5]);
             }
         }
     }
@@ -311,9 +461,9 @@ impl WarpIn {
         let (t, c, ww) = (self.t, &self.c, self.w);
         let on = if t < SLAM { smooth(0.0, SLAM, t) * 0.5 } else { 1.0 - smooth(SNAP, SNAP + 0.5, t) };
         if !near && on > 0.01 {
-            let rx = ww * 1.9 + if t < SLAM { 0.0 } else { 2.0 * js::sin(t * 6.0) };
-            let ry = 4.0;
-            for y in -4..=4 {
+            let rx = ww * POOL[0] + if t < SLAM { 0.0 } else { POOL[1] * js::sin(t * 6.0) };
+            let ry = POOL_ROWS as f64;
+            for y in -POOL_ROWS..=POOL_ROWS {
                 let y = y as f64;
                 let mut x = (-rx).floor();
                 while x <= rx.ceil() {
@@ -337,26 +487,26 @@ impl WarpIn {
                     x += 1.0;
                 }
             }
-            for x in [-rx * 0.6, 0.0, rx * 0.6] {
-                p.glow(x, -1.0, rx * 1.3, c[4], 0.3 * on);
+            for x in [-rx * POOL[2], 0.0, rx * POOL[2]] {
+                p.glow(x, -1.0, rx * POOL[3], c[4], POOL[4] * on);
             }
         }
         let keep = |g: f64| (js::sin(g) >= 0.0) == near;
         for &t0 in &self.rings {
             let k = (t - t0 - 0.5) / 0.35;
             if (0.0..1.0).contains(&k) {
-                band(p, 0.0, 0.0, ww * (1.2 + 1.3 * ease::out_cubic(k)), 0.16, 1.5, 1.0 - k, &[c[3], c[4], c[5], c[6]], keep, false);
+                band(p, 0.0, 0.0, ww * (FLOOR_RING[0] + FLOOR_RING[1] * ease::out_cubic(k)), FLAT, 1.5, 1.0 - k, &[c[3], c[4], c[5], c[6]], keep, false);
             }
         }
         for [d, s] in [[0.0, 1.0], [0.08, 0.65]] {
             let k = (t - SLAM - d) / 0.55;
             if (0.0..1.0).contains(&k) {
-                band(p, 0.0, 0.5, 92.0 * s * ease::out_cubic(k), 0.16, js::max(1.0, 5.0 * (1.0 - k)), 1.15 - k, &[c[3], c[5], c[6], WHITE], keep, k < 0.25);
+                band(p, 0.0, 0.5, SHOCK * s * ease::out_cubic(k), FLAT, js::max(1.0, 5.0 * (1.0 - k)), 1.15 - k, &[c[3], c[5], c[6], WHITE], keep, k < 0.25);
             }
         }
         let k = (t - SNAP) / 0.45;
         if (0.0..1.0).contains(&k) {
-            band(p, 0.0, 0.0, 10.0 + 26.0 * ease::out_cubic(k), 0.16, 2.0 * (1.0 - k) + 0.5, 1.1 - k, &[c[4], c[5], c[6], WHITE], keep, k < 0.3);
+            band(p, 0.0, 0.0, SNAP_RING[0] + SNAP_RING[1] * ease::out_cubic(k), FLAT, 2.0 * (1.0 - k) + 0.5, 1.1 - k, &[c[4], c[5], c[6], WHITE], keep, k < 0.3);
         }
     }
 
@@ -405,7 +555,7 @@ impl WarpIn {
             return;
         }
         let y = scan_y(t, self.ay).floor();
-        let w = width_at(t, self.w) * 1.5;
+        let w = width_at(t, self.w) * SCAN_W;
         let r = self.rows.get(&(y as i64)).copied();
         let mut x = (-w).floor();
         while x <= w.ceil() {
@@ -413,10 +563,10 @@ impl WarpIn {
             p.dot(x, y, if inside { WHITE } else { c[6] }, if inside { 1.0 } else { 1.0 - (x + 0.5).abs() / (w + 1.0) });
             x += 1.0;
         }
-        p.glow_line(-w, y, w, y, 5.0, c[5], 0.5);
+        p.glow_line(-w, y, w, y, SCAN_GLOW[0], c[5], SCAN_GLOW[1]);
         if let Some(r) = r {
             for x in r {
-                sparkle(p, x + 0.5, y, 2.0, c[6], c[5], 0.3);
+                sparkle(p, x + 0.5, y, SCAN_ARM, c[6], c[5], 0.3);
             }
         }
     }
@@ -431,58 +581,58 @@ impl Sim for WarpIn {
         // gathering: energy streaks in toward the spot, vapour slides along the floor
         if t < SLAM - 0.04 {
             if r.chance(self.gather) {
-                let a = r.range(-PI * 0.95, -PI * 0.05);
-                let d = r.range(30.0, 64.0);
-                let tt = r.range(0.18, 0.28);
+                let a = r.range(-PI * GATHER_ANG[0], -PI * GATHER_ANG[1]);
+                let d = r.range(GATHER_D[0], GATHER_D[1]);
+                let tt = r.range(GATHER_T[0], GATHER_T[1]);
                 let v = (d * 3.0) / (js::exp(3.0 * tt) - 1.0);
                 let x = js::cos(a) * d;
-                let y = js::sin(a) * d * 0.8 - 2.0;
-                let h = js::hypot(x, y + 2.0);
+                let y = js::sin(a) * d * GATHER_SQ + AIM;
+                let h = js::hypot(x, y - AIM);
                 let l = if h == 0.0 || h.is_nan() { 1.0 } else { h };
                 let col = if r.chance(0.5) { c[6] } else { c[5] };
-                ps.spawn(P::STREAK, x, y, (-x / l) * v, (-(y + 2.0) / l) * v, tt, col, 1.0, 0.0, 0);
+                ps.spawn(P::STREAK, x, y, (-x / l) * v, (-(y - AIM) / l) * v, tt, col, 1.0, 0.0, 0);
             }
             if r.chance(0.12) {
                 let s = r.sign();
-                let x = s * r.range(30.0, 56.0);
-                let y = -r.range(0.0, 2.0);
-                let vx = -s * r.range(40.0, 70.0);
-                let vy = -r.range(0.0, 4.0);
-                let life = r.range(0.3, 0.45);
-                let sz = r.range(2.0, 3.0);
+                let x = s * r.range(FLOOR_MIST.x[0], FLOOR_MIST.x[1]);
+                let y = -r.range(FLOOR_MIST.y[0], FLOOR_MIST.y[1]);
+                let vx = -s * r.range(FLOOR_MIST.vx[0], FLOOR_MIST.vx[1]);
+                let vy = -r.range(FLOOR_MIST.vy[0], FLOOR_MIST.vy[1]);
+                let life = r.range(FLOOR_MIST.life[0], FLOOR_MIST.life[1]);
+                let sz = r.range(FLOOR_MIST.size[0], FLOOR_MIST.size[1]);
                 ps.spawn(P::VAPOUR, x, y, vx, vy, life, c[5], sz, 0.0, 0);
             }
         }
         if t >= SLAM && !self.slammed {
             self.slammed = true;
-            self.lights.add(0.0, -40.0, 120.0, c[4], 1.0, 0.55);
-            self.lights.add(0.0, -10.0, 44.0, WHITE, 0.9, 0.14);
+            self.lights.add(0.0, SLAM_LIGHTS[0][0], SLAM_LIGHTS[0][1], c[4], SLAM_LIGHTS[0][2], 0.55);
+            self.lights.add(0.0, SLAM_LIGHTS[1][0], SLAM_LIGHTS[1][1], WHITE, SLAM_LIGHTS[1][2], 0.14);
             for _ in 0..self.n_slam {
-                let a = -PI / 2.0 + r.sign() * r.range(0.35, 1.45);
-                let sp = r.range(110.0, 270.0);
-                let x = r.range(-ww, ww) * 0.6;
-                let life = r.range(0.25, 0.75);
+                let a = -PI / 2.0 + r.sign() * r.range(SLAM_SPARK.0[0], SLAM_SPARK.0[1]);
+                let sp = r.range(SLAM_SPARK.1[0], SLAM_SPARK.1[1]);
+                let x = r.range(-ww, ww) * SLAM_SPARK.2;
+                let life = r.range(SLAM_SPARK.3[0], SLAM_SPARK.3[1]);
                 ps.spawn(P::SPARK, x, -1.0, js::cos(a) * sp, js::sin(a) * sp, life, WHITE, 1.0, 0.0, 0);
             }
             for _ in 0..self.n_dust {
                 let s = r.sign();
-                let x = s * r.range(4.0, 18.0);
-                let y = -r.range(0.0, 4.0);
-                let vx = s * r.range(40.0, 150.0);
-                let vy = -r.range(2.0, 18.0);
-                let life = r.range(0.5, 0.95);
+                let x = s * r.range(SLAM_DUST.x[0], SLAM_DUST.x[1]);
+                let y = -r.range(SLAM_DUST.y[0], SLAM_DUST.y[1]);
+                let vx = s * r.range(SLAM_DUST.vx[0], SLAM_DUST.vx[1]);
+                let vy = -r.range(SLAM_DUST.vy[0], SLAM_DUST.vy[1]);
+                let life = r.range(SLAM_DUST.life[0], SLAM_DUST.life[1]);
                 let col = if r.chance(0.6) { c[6] } else { c[5] };
-                let sz = r.range(3.0, 6.0);
+                let sz = r.range(SLAM_DUST.size[0], SLAM_DUST.size[1]);
                 ps.spawn(P::VAPOUR, x, y, vx, vy, life, col, sz, 0.0, 0);
             }
             for _ in 0..10 {
-                let x = r.range(-ww, ww) * 1.3;
-                let y = -r.range(2.0, 40.0);
-                let vx = r.range(-20.0, 20.0);
-                let vy = -r.range(10.0, 40.0);
-                let life = r.range(0.4, 0.8);
+                let x = r.range(-ww, ww) * SLAM_STAR_X;
+                let y = -r.range(SLAM_STARS.y[0], SLAM_STARS.y[1]);
+                let vx = r.range(SLAM_STARS.vx[0], SLAM_STARS.vx[1]);
+                let vy = -r.range(SLAM_STARS.vy[0], SLAM_STARS.vy[1]);
+                let life = r.range(SLAM_STARS.life[0], SLAM_STARS.life[1]);
                 let col = if r.chance(0.5) { WHITE } else { c[6] };
-                let sz = r.range(1.0, 2.2);
+                let sz = r.range(SLAM_STARS.size[0], SLAM_STARS.size[1]);
                 ps.spawn(P::STAR, x, y, vx, vy, life, col, sz, 0.0, 0);
             }
         }
@@ -494,29 +644,29 @@ impl Sim for WarpIn {
             }
             let w = width_at(t, ww);
             if r.chance(0.5) {
-                let x = r.range(-0.8, 0.8) * w;
-                let y = TOP + r.range(9.0, 36.0);
-                let vy = r.range(60.0, 110.0);
-                let life = r.range(0.3, 0.45);
+                let x = r.range(-BEAM_STREAK_X, BEAM_STREAK_X) * w;
+                let y = TOP + r.range(BEAM_STREAK.y[0], BEAM_STREAK.y[1]);
+                let vy = r.range(BEAM_STREAK.vy[0], BEAM_STREAK.vy[1]);
+                let life = r.range(BEAM_STREAK.life[0], BEAM_STREAK.life[1]);
                 let col = if r.chance(0.5) { WHITE } else { c[6] };
                 ps.spawn(P::STREAK, x, y, 0.0, vy, life, col, 1.0, 0.0, 0);
             }
             if r.chance(0.18) {
-                let x = r.sign() * w * r.range(0.8, 1.3);
-                let y = -r.range(4.0, 70.0);
-                let vy = -r.range(5.0, 20.0);
-                let life = r.range(0.3, 0.6);
-                let sz = r.range(0.6, 1.8);
+                let x = r.sign() * w * r.range(GLINT_X[0], GLINT_X[1]);
+                let y = -r.range(GLINT.y[0], GLINT.y[1]);
+                let vy = -r.range(GLINT.vy[0], GLINT.vy[1]);
+                let life = r.range(GLINT.life[0], GLINT.life[1]);
+                let sz = r.range(GLINT.size[0], GLINT.size[1]);
                 ps.spawn(P::STAR, x, y, 0.0, vy, life, c[6], sz, 0.0, 0);
             }
             if r.chance(0.1) {
                 let s = r.sign();
-                let x = s * r.range(8.0, 16.0);
-                let y = -r.range(0.0, 3.0);
-                let vx = s * r.range(20.0, 50.0);
-                let vy = -r.range(2.0, 8.0);
-                let life = r.range(0.5, 0.8);
-                let sz = r.range(2.5, 4.0);
+                let x = s * r.range(PUFF.x[0], PUFF.x[1]);
+                let y = -r.range(PUFF.y[0], PUFF.y[1]);
+                let vx = s * r.range(PUFF.vx[0], PUFF.vx[1]);
+                let vy = -r.range(PUFF.vy[0], PUFF.vy[1]);
+                let life = r.range(PUFF.life[0], PUFF.life[1]);
+                let sz = r.range(PUFF.size[0], PUFF.size[1]);
                 ps.spawn(P::VAPOUR, x, y, vx, vy, life, c[5], sz, 0.0, 0);
             }
         }
@@ -529,11 +679,11 @@ impl Sim for WarpIn {
                     if r.chance(0.7) {
                         for (x, s) in [(rw[0], -1.0), (rw[1] + 1.0, 1.0)] {
                             if r.chance(0.6) {
-                                let vx = s * r.range(40.0, 90.0);
-                                let vy = r.range(-20.0, 10.0);
-                                let life = r.range(0.15, 0.3);
+                                let vx = s * r.range(SCAN_BIT.vx[0], SCAN_BIT.vx[1]);
+                                let vy = r.range(SCAN_BIT.vy[0], SCAN_BIT.vy[1]);
+                                let life = r.range(SCAN_BIT.life[0], SCAN_BIT.life[1]);
                                 let col = if r.chance(0.5) { WHITE } else { c[6] };
-                                ps.spawn(P::MOTE, x, y, vx, vy, life, col, 0.6, 0.0, 0);
+                                ps.spawn(P::MOTE, x, y, vx, vy, life, col, SCAN_BIT.size[0], 0.0, 0);
                             }
                         }
                     }
@@ -544,43 +694,43 @@ impl Sim for WarpIn {
             // set: a glint or two on the new body
             for _ in 0..6 {
                 let b = &self.body[(r.next() * self.body.len() as f64).floor() as usize];
-                let vx = r.range(-6.0, 6.0);
-                let vy = -r.range(6.0, 20.0);
-                let life = r.range(0.4, 0.8);
+                let vx = r.range(SET_STAR.vx[0], SET_STAR.vx[1]);
+                let vy = -r.range(SET_STAR.vy[0], SET_STAR.vy[1]);
+                let life = r.range(SET_STAR.life[0], SET_STAR.life[1]);
                 let col = if r.chance(0.5) { WHITE } else { c[6] };
-                let sz = r.range(1.0, 2.0);
+                let sz = r.range(SET_STAR.size[0], SET_STAR.size[1]);
                 ps.spawn(P::STAR, b.x + 0.5, b.y + 0.5, vx, vy, life, col, sz, 0.0, 0);
             }
         }
         if t >= SNAP && !self.snapped {
             self.snapped = true;
-            self.lights.add(0.0, -1.0, 32.0, c[4], 0.5, 0.25);
-            self.lights.add(0.0, -1.0, 10.0, WHITE, 0.5, 0.08);
+            self.lights.add(0.0, SNAP_LIGHTS[0][0], SNAP_LIGHTS[0][1], c[4], SNAP_LIGHTS[0][2], 0.25);
+            self.lights.add(0.0, SNAP_LIGHTS[1][0], SNAP_LIGHTS[1][1], WHITE, SNAP_LIGHTS[1][2], 0.08);
             for _ in 0..self.n_snap {
-                let a = -PI / 2.0 + r.range(-1.4, 1.4);
-                let sp = r.range(90.0, 260.0);
-                let x = r.range(-2.0, 2.0);
-                let life = r.range(0.2, 0.6);
+                let a = -PI / 2.0 + r.range(-SNAP_SPARK.0, SNAP_SPARK.0);
+                let sp = r.range(SNAP_SPARK.1[0], SNAP_SPARK.1[1]);
+                let x = r.range(-SNAP_SPARK.2, SNAP_SPARK.2);
+                let life = r.range(SNAP_SPARK.3[0], SNAP_SPARK.3[1]);
                 ps.spawn(P::SPARK, x, -1.0, js::cos(a) * sp, js::sin(a) * sp, life, WHITE, 1.0, 0.0, 0);
             }
             for _ in 0..12 {
-                let x = r.range(-16.0, 16.0);
-                let y = -r.range(0.0, 46.0);
-                let vx = r.range(-10.0, 10.0);
-                let vy = -r.range(8.0, 26.0);
-                let life = r.range(0.5, 0.9);
+                let x = r.range(SNAP_STAR.x[0], SNAP_STAR.x[1]);
+                let y = -r.range(SNAP_STAR.y[0], SNAP_STAR.y[1]);
+                let vx = r.range(SNAP_STAR.vx[0], SNAP_STAR.vx[1]);
+                let vy = -r.range(SNAP_STAR.vy[0], SNAP_STAR.vy[1]);
+                let life = r.range(SNAP_STAR.life[0], SNAP_STAR.life[1]);
                 let col = if r.chance(0.5) { WHITE } else { c[6] };
-                let sz = r.range(0.6, 1.8);
+                let sz = r.range(SNAP_STAR.size[0], SNAP_STAR.size[1]);
                 ps.spawn(P::STAR, x, y, vx, vy, life, col, sz, 0.0, 0);
             }
             // where the beam stood, motes keep rising for a while
             for _ in 0..self.n_motes {
                 let k = if r.chance(0.6) { P::STAR } else { P::MOTE };
-                let x = r.range(-6.0, 6.0);
-                let y = -r.range(10.0, 100.0);
-                let vx = r.range(-6.0, 6.0);
-                let vy = -r.range(14.0, 40.0);
-                let life = r.range(0.5, 0.75);
+                let x = r.range(SNAP_MOTE.x[0], SNAP_MOTE.x[1]);
+                let y = -r.range(SNAP_MOTE.y[0], SNAP_MOTE.y[1]);
+                let vx = r.range(SNAP_MOTE.vx[0], SNAP_MOTE.vx[1]);
+                let vy = -r.range(SNAP_MOTE.vy[0], SNAP_MOTE.vy[1]);
+                let life = r.range(SNAP_MOTE.life[0], SNAP_MOTE.life[1]);
                 let col = if r.chance(0.4) {
                     WHITE
                 } else if r.chance(0.5) {
@@ -588,7 +738,7 @@ impl Sim for WarpIn {
                 } else {
                     c[5]
                 };
-                let sz = r.range(0.5, 1.4);
+                let sz = r.range(SNAP_MOTE.size[0], SNAP_MOTE.size[1]);
                 let dl = r.range(0.0, 0.25);
                 ps.spawn(k, x, y, vx, vy, life, col, sz, dl, 0);
             }
@@ -614,10 +764,10 @@ impl Sim for WarpIn {
                 p.dot(0.0, y, if (js::i32(y) & 1) == 0 { c[6] } else { c[5] }, a * (0.35 + 0.65 * ((y - TOP) / -TOP)));
                 y += 1.0;
             }
-            p.glow(0.0, head, 10.0, c[5], 0.5 * a);
+            p.glow(0.0, head, GUIDE_GLOW, c[5], 0.5 * a);
             p.on(Layer::Back);
             // a target on the floor, closing in
-            let rx = lerp(34.0, 12.0, ease::out_cubic(t / SLAM));
+            let rx = lerp(TARGET[0], TARGET[1], ease::out_cubic(t / SLAM));
             let k = smooth(0.0, 0.15, t);
             for i in 0..48 {
                 let g = (i as f64 / 48.0) * TAU + t * 3.0;
@@ -642,7 +792,7 @@ impl Sim for WarpIn {
             p.outline(&a.mask, a.x, a.y, c[6], 1.0 - (t - DONE) / 0.3);
         }
         if t > SLAM && t < SLAM + 0.16 {
-            sparkle(p, 0.0, -2.0, 12.0 * (1.0 - (t - SLAM) / 0.16), c[6], c[5], 0.6);
+            sparkle(p, 0.0, -2.0, SLAM_ARM * (1.0 - (t - SLAM) / 0.16), c[6], c[5], 0.6);
         }
         self.ps.draw(p, Some(Pass::Front));
         self.lights.draw(p);

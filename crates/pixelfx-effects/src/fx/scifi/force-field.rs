@@ -2,6 +2,7 @@
 // latitude, sparks glancing off) is adapted from Sprite Fusion's open-source shield
 // (https://www.spritefusion.com/pixel-art-vfx/shield), MIT License, Copyright (c) 2026 Hugo Duprez.
 use super::lib_::{flash, since, Ghosts, GhostsOpts};
+use pixelfx::core::bounds::{ellipse_reach, glow_radius, glow_reach, mote, reach, rect, smoke, spark, Fly};
 use pixelfx::core::fx::Step;
 use pixelfx::core::js;
 use pixelfx::core::*;
@@ -9,15 +10,15 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 const D: f64 = 2.4;
-const SIZE: [f64; 2] = [184.0, 104.0];
-const ORIGIN: [f64; 2] = [76.0, 84.0];
+// where the tracers come in from, and the right edge of the box the sparks are kept in (the old canvas' right edge)
+const W: f64 = 108.0;
 
 pub static EFFECT: Effect = Effect {
     meta: Meta {
         name: "Force field",
         desc: "A glassy dome of hex plates over the hero: plates glint, tracers from the right slam into it, a ripple and cracks of light race across, sparks glance off.",
         tags: &["scifi", "shield", "barrier", "dome", "hex", "hit", "defense", "loop"],
-        canvas: fixed!(size: SIZE, origin: ORIGIN),
+        canvas: reach!(extent),
         duration: D,
         loop_: true,
         fps: 30.0,
@@ -88,6 +89,98 @@ fn ca() -> f64 {
     (1.0 - SA * SA).sqrt()
 }
 const KY: f64 = 1.12; // the plates' stretch in latitude
+
+// the sparks' and motes' box (a spark trails `TRAIL` behind its head), how many each shot throws (the draw's share and
+// the ghosts'), the sparks (aim per shot, spread, speed, life, kick up), the motes, the stars at a hit, the smoke
+const GHOST_BOX: [f64; 4] = [-70.0, -80.0, W - 6.0, 14.0];
+const TRAIL: f64 = 9.5;
+const SHOT_N: [f64; 2] = [1.0, 0.55];
+const FLASH_N: [f64; 2] = [1.0, 0.6];
+const SPARK_A: [f64; 2] = [-0.9, -0.55];
+const SPARK_SPREAD: [f64; 2] = [-0.7, 0.65];
+const SPARK_V: [f64; 2] = [100.0, 280.0];
+const SPARK_LIFE: [f64; 2] = [0.25, 0.75];
+const SPARK_KICK: f64 = 30.0;
+const MOTE_A: f64 = -0.9;
+const MOTE_SPREAD: f64 = 1.2;
+const MOTE_V: [f64; 2] = [30.0, 90.0];
+const MOTE_LIFE: [f64; 2] = [0.3, 0.6];
+const MOTE_KICK: f64 = 15.0;
+const MOTE_SIZE: f64 = 0.7;
+const HIT_STAR: [f64; 2] = [6.0, 5.0];
+const HIT_STAR_RISE: f64 = 4.0;
+const STAR_SIZE: [f64; 2] = [1.0, 2.0];
+const GLINT_SIZE: f64 = 1.4;
+const PUFF_X: [f64; 2] = [2.0, 2.0];
+const PUFF_V: [f64; 2] = [8.0, 22.0];
+const PUFF_RISE: [f64; 2] = [4.0, 14.0];
+const PUFF_LIFE: [f64; 2] = [0.9, 1.3];
+const PUFF_SIZE: [f64; 2] = [2.2, 3.4];
+// the tracer (in from `TRACER_IN` short of the right edge, `TRACER_UP` above the hit, a glow on its head), the
+// impact (a star, three lights: radius times n, strength; the third sits `WARM_DX` right of the hit), the cracks' glow
+const TRACER_IN: f64 = 3.0;
+const TRACER_UP: f64 = 12.0;
+const TRACER_GLOW: [f64; 2] = [9.0, 0.55];
+const SPARKLE: [f64; 2] = [7.0, 1.0];
+const SPARKLE_K: f64 = 0.4;
+const FLASH: [f64; 2] = [56.0, 0.45];
+const PIN: [f64; 2] = [12.0, 0.5];
+const WARM: [f64; 3] = [22.0, 0.4, 3.0];
+const CRACK_GLOW: [f64; 2] = [6.0, 0.35];
+// the dome's light (centre, radius, strength at rest and when hit), the foot's lights (reach, strength) and the emitters'
+const DOME_LIGHT: [f64; 4] = [0.45, 1.3, 0.11, 0.1];
+const FOOT_GLOW: [f64; 2] = [22.0, 0.1];
+const EMIT_GLOW: [f64; 2] = [6.0, 4.0];
+const EMIT_K: [f64; 2] = [0.25, 0.15];
+// the star of a glint (arm, from `GLINT_SIZE + 1`) spreads light 4 + 2 arms at half strength
+const STAR_GLOW: [f64; 2] = [4.0, 2.0];
+const STAR_K: f64 = 0.5;
+
+// the dome (its silhouette, with what lies on it: cracks and glints' stars), its foot and the lights along it, the
+// dome's light, each shot's tracer, impact and light, and what the hits throw, which the ghost box keeps in
+fn extent(o: &Opts) -> Extent {
+    let big_r = o.num("radius");
+    let flat = rect([-big_r, big_r], [-big_r, big_r * SA]);
+    let star_arm = js::round(GLINT_SIZE + 1.0);
+    let star = glow_radius(STAR_GLOW[0] + STAR_GLOW[1] * star_arm, STAR_K) + 0.5;
+    let ghost = Extent::new(-GHOST_BOX[0], -GHOST_BOX[1], GHOST_BOX[2], GHOST_BOX[3]).grow(TRAIL);
+    let mut e = flat.grow(2.0 + star);
+    if o.num("cracks") > 0.0 {
+        e = e.union(flat.grow(glow_radius(CRACK_GLOW[0], CRACK_GLOW[1]) + 1.0));
+    }
+    e = e.union(ellipse_reach(0.0, 0.0, big_r + 1.0, (big_r + 1.0) * SA).grow(1.0));
+    if o.num("emitters") > 0.0 {
+        e = e.union(ellipse_reach(0.0, 0.0, big_r, big_r * SA).grow(glow_radius(EMIT_GLOW[0] + EMIT_GLOW[1], EMIT_K[0] * (0.4 + 1.0)) + 1.0));
+    }
+    e = e.union(rect([-big_r, big_r], [-1.0, -1.0]).grow(glow_radius(FOOT_GLOW[0], FOOT_GLOW[1]) + 0.5));
+    e = e.union(glow_reach(0.0, -big_r * DOME_LIGHT[0], big_r * DOME_LIGHT[1], DOME_LIGHT[2] + DOME_LIGHT[3]));
+    let (glance, motes, puffs) = (o.num("glance") > 0.0, o.num("motes") > 0.0, o.num("smoke") > 0.0);
+    for (i, s) in shots().iter().enumerate() {
+        let [hx, hy, _] = project(big_r, s.lon, s.lat);
+        let (n, m) = (SHOT_N[if s.big { 0 } else { 1 }], FLASH_N[if s.big { 0 } else { 1 }]);
+        let sx = W - TRACER_IN;
+        e = e.union(rect([hx.min(sx), hx.max(sx)], [(hy - TRACER_UP).min(hy), (hy - TRACER_UP).max(hy)]).grow(glow_radius(TRACER_GLOW[0], TRACER_GLOW[1]) + 1.0));
+        let arm = (SPARKLE[0] + SPARKLE[1]) * m;
+        e = e.union(reach(hx, hy, arm)).union(glow_reach(hx, hy, STAR_GLOW[0] + STAR_GLOW[1] * js::round(arm), SPARKLE_K));
+        e = e.union(glow_reach(hx, hy, FLASH[0] * m, FLASH[1])).union(glow_reach(hx, hy, PIN[0], PIN[1] * m)).union(glow_reach(hx + WARM[2], hy, WARM[0], WARM[1] * m));
+        e = e.union(rect([hx - HIT_STAR[0], hx + HIT_STAR[0]], [hy - HIT_STAR[1] - HIT_STAR_RISE, hy + HIT_STAR[1]]).grow(star));
+        let a = SPARK_A[i];
+        let v = [SPARK_V[0] * (0.7 + 0.3 * n), SPARK_V[1] * (0.7 + 0.3 * n)];
+        if glance {
+            let f = Fly::at(hx, hy, SPARK_LIFE[1]).polar([a + SPARK_SPREAD[0], a + SPARK_SPREAD[1]], v).push([0.0; 2], [-SPARK_KICK; 2]);
+            e = e.union(spark(&f, 0.0).intersect(ghost));
+        }
+        if motes {
+            let f = Fly::at(hx, hy, MOTE_LIFE[1]).polar([MOTE_A - MOTE_SPREAD, MOTE_A + MOTE_SPREAD], MOTE_V).push([0.0; 2], [-MOTE_KICK; 2]);
+            e = e.union(mote(&f, MOTE_SIZE).intersect(ghost));
+        }
+        if puffs {
+            let f = Fly::over([hx + PUFF_X[0] - PUFF_X[1], hx + PUFF_X[0] + PUFF_X[1]], [hy - 1.0; 2], PUFF_V, [-PUFF_RISE[1], -PUFF_RISE[0]], PUFF_LIFE[1]);
+            e = e.union(smoke(&f, PUFF_SIZE[1], false).intersect(ghost));
+        }
+    }
+    e
+}
 
 // the shots, once a loop: a heavy one that cracks the shell, a lighter one lower down that it shrugs off
 #[derive(Clone, Copy)]
@@ -265,50 +358,49 @@ fn glint_at(s: f64, q: f64, r: f64) -> f64 {
 
 // what the shots throw off and the glints on the plates, born once a loop (JS caches them)
 fn ghosts(o: &Opts, c: &[u32], big_r: f64) -> Ghosts {
-    let w = SIZE[0] - ORIGIN[0];
     let seed = o.num("seed");
     let rn = Rng::new(seed);
     let (glance, motes, smoke, pl, rate) = (o.num("glance"), o.num("motes"), o.num("smoke"), o.num("plates"), o.num("glints"));
-    let mut g = Ghosts::new(D, GhostsOpts { ground: Some(Arc::new(|_| 0.0)), sparks: Some(o.ramp("sparks")), box_: Some([-70.0, -80.0, w - 6.0, 14.0]), ..Default::default() });
+    let mut g = Ghosts::new(D, GhostsOpts { ground: Some(Arc::new(|_| 0.0)), sparks: Some(o.ramp("sparks")), box_: Some(GHOST_BOX), ..Default::default() });
     for s in shots() {
         let [hx, hy, _] = project(big_r, s.lon, s.lat);
-        let n = if s.big { 1.0 } else { 0.55 };
+        let n = if s.big { SHOT_N[0] } else { SHOT_N[1] };
         // glancing off the curve: up and away to the right, the way the shot was going when it was turned
         let mut i = 0.0;
         while i < glance * n {
-            let a = (if s.big { -0.9 } else { -0.55 }) + rn.range(-0.7, 0.65);
-            let sp = rn.range(100.0, 280.0) * (0.7 + 0.3 * n);
+            let a = (if s.big { SPARK_A[0] } else { SPARK_A[1] }) + rn.range(SPARK_SPREAD[0], SPARK_SPREAD[1]);
+            let sp = rn.range(SPARK_V[0], SPARK_V[1]) * (0.7 + 0.3 * n);
             let born = s.t + rn.range(0.0, 0.02);
-            let life = rn.range(0.25, 0.75);
-            g.add(born, P::SPARK, hx, hy, js::cos(a) * sp, js::sin(a) * sp - 30.0, life, WHITE, 1.0, 0);
+            let life = rn.range(SPARK_LIFE[0], SPARK_LIFE[1]);
+            g.add(born, P::SPARK, hx, hy, js::cos(a) * sp, js::sin(a) * sp - SPARK_KICK, life, WHITE, 1.0, 0);
             i += 1.0;
         }
         let mut i = 0.0;
         while i < motes * n {
-            let a = -0.9 + rn.range(-1.2, 1.2);
-            let sp = rn.range(30.0, 90.0);
+            let a = MOTE_A + rn.range(-MOTE_SPREAD, MOTE_SPREAD);
+            let sp = rn.range(MOTE_V[0], MOTE_V[1]);
             let born = s.t + rn.range(0.0, 0.05);
-            let life = rn.range(0.3, 0.6);
+            let life = rn.range(MOTE_LIFE[0], MOTE_LIFE[1]);
             let col = rn.pick(&[c[5], c[6], c[4]]);
-            g.add(born, P::MOTE, hx, hy, js::cos(a) * sp, js::sin(a) * sp - 15.0, life, col, 0.7, 0);
+            g.add(born, P::MOTE, hx, hy, js::cos(a) * sp, js::sin(a) * sp - MOTE_KICK, life, col, MOTE_SIZE, 0);
             i += 1.0;
         }
         let mut i = 0.0;
         while i < 3.0 * n {
-            let x = hx + rn.range(-6.0, 6.0);
-            let y = hy + rn.range(-5.0, 5.0);
+            let x = hx + rn.range(-HIT_STAR[0], HIT_STAR[0]);
+            let y = hy + rn.range(-HIT_STAR[1], HIT_STAR[1]);
             let life = rn.range(0.3, 0.5);
-            let size = rn.range(1.0, 2.0);
-            g.add(s.t + 0.04 + i * 0.07, P::STAR, x, y, 0.0, -4.0, life, c[6], size, 0);
+            let size = rn.range(STAR_SIZE[0], STAR_SIZE[1]);
+            g.add(s.t + 0.04 + i * 0.07, P::STAR, x, y, 0.0, -HIT_STAR_RISE, life, c[6], size, 0);
             i += 1.0;
         }
         let mut i = 0.0;
         while i < smoke * n {
-            let x = hx + 2.0 + rn.range(-2.0, 2.0);
-            let vx = rn.range(8.0, 22.0);
-            let vy = rn.range(-14.0, -4.0);
-            let life = rn.range(0.9, 1.3);
-            let size = rn.range(2.2, 3.4);
+            let x = hx + PUFF_X[0] + rn.range(-PUFF_X[1], PUFF_X[1]);
+            let vx = rn.range(PUFF_V[0], PUFF_V[1]);
+            let vy = rn.range(-PUFF_RISE[1], -PUFF_RISE[0]);
+            let life = rn.range(PUFF_LIFE[0], PUFF_LIFE[1]);
+            let size = rn.range(PUFF_SIZE[0], PUFF_SIZE[1]);
             g.add(s.t + 0.03 + i * 0.04, P::SMOKE, x, hy - 1.0, vx, vy, life, hex("#5b5f78"), size, 0);
             i += 1.0;
         }
@@ -328,7 +420,7 @@ fn ghosts(o: &Opts, c: &[u32], big_r: f64) -> Ghosts {
             if f < 0.25 || lat < 0.15 || lat > 1.45 || lon.abs() > 1.3 {
                 continue;
             }
-            g.add(glint_at(seed, q, r) + 0.03, P::STAR, x, y, 0.0, -3.0, 0.4, c[6], 1.4 + rand!(q, r, 9), 0);
+            g.add(glint_at(seed, q, r) + 0.03, P::STAR, x, y, 0.0, -3.0, 0.4, c[6], GLINT_SIZE + rand!(q, r, 9), 0);
         }
     }
     g
@@ -467,7 +559,7 @@ fn draw_foot(p: &mut Painter, t: f64, c: &[u32], big_r: f64, near: bool, n: usiz
         p.px(x - 1.0, y, c[2]);
         p.px(x + 1.0, y, c[2]);
         p.px(x, y, if k > 0.6 { WHITE } else { c[5] });
-        p.glow(x, y, 6.0 + 4.0 * k, c[4], (if near { 0.25 } else { 0.15 }) * (0.4 + k));
+        p.glow(x, y, EMIT_GLOW[0] + EMIT_GLOW[1] * k, c[4], (if near { EMIT_K[0] } else { EMIT_K[1] }) * (0.4 + k));
     }
 }
 
@@ -476,7 +568,7 @@ pub fn draw_back(p: &mut Painter, t: f64, o: &Opts) {
     let big_r = o.num("radius");
     let mut x = -big_r;
     while x <= big_r {
-        p.glow(x, -1.0, 22.0, c[3], 0.1);
+        p.glow(x, -1.0, FOOT_GLOW[0], c[3], FOOT_GLOW[1]);
         x += big_r / 3.0;
     }
     draw_foot(p, t, &c, big_r, false, o.num("emitters") as usize);
@@ -488,14 +580,13 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
     let sp = fit(&o.ramp("sparks"), 4);
     let big_r = o.num("radius");
     let seed = o.num("seed");
-    let w = SIZE[0] - ORIGIN[0];
     draw_shell(p, t, o, &c, true);
     draw_foot(p, t, &c, big_r, true, o.num("emitters") as usize);
     let shots = shots();
     for s in &shots {
         let age = since(t, s.t, D);
         let [hx, hy, _] = project(big_r, s.lon, s.lat);
-        let n = if s.big { 1.0 } else { 0.6 };
+        let n = if s.big { FLASH_N[0] } else { FLASH_N[1] };
         // the fractures: race out from the hit white-hot, then cool down the ramp and fade
         if s.big && age < 0.9 {
             let fade = 1.0 - smooth(0.35, 0.9, age);
@@ -520,7 +611,7 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
                         }
                         p.line(x0, y0, x1, y1, if age < 0.12 + u * 0.08 { WHITE } else if age < 0.3 + u * 0.1 { c[6] } else { c[5] }, k);
                         if i % 3 == 0 {
-                            p.glow(x1, y1, 6.0, c[4], 0.35 * fade * (1.0 - u * 0.5));
+                            p.glow(x1, y1, CRACK_GLOW[0], c[4], CRACK_GLOW[1] * fade * (1.0 - u * 0.5));
                         }
                     }
                 }
@@ -529,8 +620,8 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
         // the tracer, in from the right: a streak that comes out of the edge, its tail never past where it entered
         let tk = (t - (s.t - 0.1)) / 0.1;
         if (0.0..1.0).contains(&tk) {
-            let sx = w - 3.0;
-            let sy = hy - 12.0;
+            let sx = W - TRACER_IN;
+            let sy = hy - TRACER_UP;
             let l = js::hypot(sx - hx, sy - hy);
             let at = |d: f64| [sx + ((hx - sx) * js::max(0.0, d)) / l, sy + ((hy - sy) * js::max(0.0, d)) / l];
             let h = l * tk;
@@ -542,18 +633,18 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
             p.line(x7, y7, x2, y2, sp[1], 1.0);
             p.line(x2, y2, x, y, sp[0], 1.0);
             p.px(x, y, WHITE);
-            p.glow(x, y, 9.0, sp[1], 0.55);
+            p.glow(x, y, TRACER_GLOW[0], sp[1], TRACER_GLOW[1]);
         }
         // the impact: a white star, light that flares and dies
         if age < 0.14 {
-            sparkle(p, hx, hy, (7.0 * (1.0 - age / 0.14) + 1.0) * n, c[6], c[5], 0.4);
+            sparkle(p, hx, hy, (SPARKLE[0] * (1.0 - age / 0.14) + SPARKLE[1]) * n, c[6], c[5], SPARKLE_K);
         }
-        flash(p, t, s.t, hx, hy, 56.0 * n, c[4], 0.45, 0.45);
-        flash(p, t, s.t, hx, hy, 12.0, WHITE, 0.5 * n, 0.08);
-        flash(p, t, s.t, hx + 3.0, hy, 22.0, sp[1], 0.4 * n, 0.15);
+        flash(p, t, s.t, hx, hy, FLASH[0] * n, c[4], FLASH[1], 0.45);
+        flash(p, t, s.t, hx, hy, PIN[0], WHITE, PIN[1] * n, 0.08);
+        flash(p, t, s.t, hx + WARM[2], hy, WARM[0], sp[1], WARM[1] * n, 0.15);
     }
     // the dome's own light, and what glances off
     let a0 = since(t, shots[0].t, D);
-    p.glow(0.0, -big_r * 0.45, big_r * 1.3, c[3], 0.11 + 0.1 * js::max(0.0, 1.0 - a0 * 2.0));
+    p.glow(0.0, -big_r * DOME_LIGHT[0], big_r * DOME_LIGHT[1], c[3], DOME_LIGHT[2] + DOME_LIGHT[3] * js::max(0.0, 1.0 - a0 * 2.0));
     ghosts(o, &c, big_r).at(t).draw(p, None);
 }

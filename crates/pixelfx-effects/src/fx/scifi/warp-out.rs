@@ -1,6 +1,7 @@
 // The breakup (the outline flickering on, a white hero frame, the body bursting into bits of light) follows
 // Sprite Fusion's open-source blink (https://www.spritefusion.com/pixel-art-vfx/movement), MIT License,
 // Copyright (c) 2026 Hugo Duprez.
+use pixelfx::core::bounds::{glow_radius, glow_reach, rect, spark, twinkle, Fly};
 use pixelfx::core::fx::Step;
 use pixelfx::core::js;
 use pixelfx::core::*;
@@ -12,7 +13,7 @@ pub static EFFECT: Effect = Effect {
         name: "Warp out",
         desc: "The hero's outline flickers on, they flash white and break into light from the head down, streaming up a beam that lifts off the floor and pinches shut.",
         tags: &["scifi", "teleport", "warp", "beam", "despawn", "leave", "one-shot"],
-        canvas: fixed!(size: [128.0, 168.0], origin: ORIGIN),
+        canvas: reach!(extent),
         duration: 2.6,
         loop_: false,
         fps: 30.0,
@@ -49,6 +50,82 @@ pub static EFFECT: Effect = Effect {
     actor_alpha: Some(actor_alpha),
     ..Effect::EMPTY
 };
+
+// what is spawned: ranges of start x and y (up), vx, vy (up), life and size
+struct Burst {
+    x: [f64; 2],
+    y: [f64; 2],
+    vx: [f64; 2],
+    vy: [f64; 2],
+    life: [f64; 2],
+    size: [f64; 2],
+}
+// charging streaks (distance, life, where they aim, flattening), the flash's stars, the body's break-up (x speed per
+// px from the middle, y speed per px from the waist, jitter, lift, where the waist is), its spring to the middle
+// (pull, drag), where it is let go at the sky, the lift-off's sparks (angle either side of straight up, speed, x, life)
+// and stars
+const CHARGE: ([f64; 2], [f64; 2], f64, f64) = ([26.0, 48.0], [0.16, 0.26], -19.0, 0.8);
+const FLASH_STARS: Burst = Burst { x: [-14.0, 14.0], y: [2.0, 40.0], vx: [-20.0, 20.0], vy: [10.0, 40.0], life: [0.3, 0.6], size: [0.8, 1.8] };
+const BREAK: ([f64; 2], [f64; 2], f64, [f64; 2], f64) = ([1.5, 4.0], [0.5, 1.5], 10.0, [10.0, 40.0], 19.0);
+const SPRING: [f64; 2] = [14.0, 3.0];
+const END: f64 = 2.0;
+const LIFT_SPARK: (f64, [f64; 2], f64, [f64; 2]) = (1.4, [80.0, 220.0], 3.0, [0.2, 0.55]);
+const LIFT_STARS: Burst = Burst { x: [-10.0, 10.0], y: [4.0, 70.0], vx: [-6.0, 6.0], vy: [10.0, 30.0], life: [0.5, 0.95], size: [0.6, 1.6] };
+// the lights (y, radius, strength) of the flash and the lift-off, the foot ring (from, to, how flat), the beam's
+// glow (radius per half width, past it, strength), the charge glow (y, radius, strength), the flash's glint, the
+// longest a bit's streak gets, a streak's trail and glow
+const LIGHTS: [[f64; 3]; 3] = [[-20.0, 80.0, 0.9], [-20.0, 30.0, 0.8], [-2.0, 40.0, 0.7]];
+const FOOT_RING: [f64; 2] = [30.0, 14.0];
+const FLAT: f64 = 0.16;
+const BEAM_GLOW: [f64; 3] = [2.5, 6.0, 0.28];
+const CHARGE_GLOW: [f64; 3] = [-20.0, 26.0, 0.4];
+const FLASH_ARM: f64 = 10.0;
+const STREAK_MAX: f64 = 8.0;
+const STREAK_REACH: f64 = 8.0;
+
+// the beam and the light along it, the foot ring, the body and its outline, the charge, the bits of the body (they let
+// go to a burst, which a spring draws back to the middle while the beam hauls them up, and are gone at the sky),
+// and what the flash and the lift-off throw
+fn extent(o: &Opts) -> Extent {
+    let a = o.actor().expect("warp-out needs an actor");
+    let (wmax, gw, pull, burst) = (o.num("width"), o.num("glow"), o.num("pull"), o.num("burst"));
+    let big = 1e6;
+    let sky = Extent::new(big, 2.0 + 0.5 - TOP, big, big);
+    let mut e = rect([-wmax - 2.0, wmax + 2.0], [TOP - 1.0, 0.0]).grow(1.0);
+    e = e.union(rect([0.0, 0.0], [TOP, -8.0]).grow(glow_radius(wmax * BEAM_GLOW[0] + BEAM_GLOW[1], BEAM_GLOW[2] * gw) + 0.5).intersect(sky));
+    e = e.union(rect([-FOOT_RING[0], FOOT_RING[0]], [-FLAT * FOOT_RING[0], FLAT * FOOT_RING[0]]).grow(1.0));
+    e = e.union(glow_reach(0.0, CHARGE_GLOW[0], CHARGE_GLOW[1], CHARGE_GLOW[2])).union(rect([0.0, 0.0], [-20.0, -20.0]).grow(FLASH_ARM + 1.0));
+    e = e.union(rect([a.x - 1.0, a.x + a.w + 1.0], [a.y - 1.0, a.y + a.h + 1.0]).grow(1.0));
+    for l in LIGHTS {
+        e = e.union(glow_reach(0.0, l[0], l[1], l[2]));
+    }
+    let mut ex = Extent::ZERO;
+    if o.num("gather") > 0.0 {
+        let (rx, ry) = (CHARGE.0[1], CHARGE.0[1] * CHARGE.3);
+        ex = ex.union(rect([-rx, rx], [CHARGE.2 - ry, CHARGE.2 + ry]).grow(STREAK_REACH));
+    }
+    if o.num("flash_stars") > 0.0 {
+        let f = Fly::over(FLASH_STARS.x, [-FLASH_STARS.y[1], -FLASH_STARS.y[0]], FLASH_STARS.vx, [-FLASH_STARS.vy[1], -FLASH_STARS.vy[0]], FLASH_STARS.life[1]);
+        ex = ex.union(twinkle(&f, FLASH_STARS.size[1]));
+    }
+    if o.num("sparks") > 0.0 {
+        let f = Fly::over([-LIFT_SPARK.2, LIFT_SPARK.2], [-1.0, -1.0], [0.0; 2], [0.0; 2], LIFT_SPARK.3[1]).polar([-PI / 2.0 - LIFT_SPARK.0, -PI / 2.0 + LIFT_SPARK.0], LIFT_SPARK.1);
+        ex = ex.union(spark(&f, 0.0));
+    }
+    if o.num("stars") > 0.0 {
+        let f = Fly::over(LIFT_STARS.x, [-LIFT_STARS.y[1], -LIFT_STARS.y[0]], LIFT_STARS.vx, [-LIFT_STARS.vy[1], -LIFT_STARS.vy[0]], LIFT_STARS.life[1]);
+        ex = ex.union(twinkle(&f, LIFT_STARS.size[1]));
+    }
+    // a bit starts in the body, flies off at most `v0` out and `vy0` down; the spring's energy (14 x² + vx²) only falls
+    // (10% for the sim's steps), the beam's pull stops a fall, and a bit that reaches the sky is gone
+    let (xo, yo) = ((a.x.abs()).max((a.x + a.w).abs()) + 0.5, a.y + a.h);
+    let vx0 = xo * BREAK.0[1] * burst + BREAK.2;
+    let reach = (xo * xo + vx0 * vx0 / SPRING[0]).sqrt() * 1.1;
+    let vy0 = ((yo + BREAK.4) * BREAK.1[1] * burst - BREAK.3[0]).max(0.0);
+    let fall = yo + vy0 * vy0 / (2.0 * pull) + 1.0;
+    ex = ex.union(rect([-reach - 1.0, reach + 1.0], [TOP + END, fall + STREAK_MAX]).grow(1.0));
+    e.union(ex)
+}
 
 pub fn act() -> Act {
     let set = pose! { turn: 1, crouch: 3, fx: -9, fy: -15, bx: 10, by: -15, ffx: -3, fbx: 4 };
@@ -184,25 +261,25 @@ impl Sim for WarpOut {
         // charging: motes gather to the body, the floor target closes in
         if t < FLASH - 0.05 && r.chance(self.gather) {
             let a = r.range(0.0, TAU);
-            let d = r.range(26.0, 48.0);
-            let tt = r.range(0.16, 0.26);
+            let d = r.range(CHARGE.0[0], CHARGE.0[1]);
+            let tt = r.range(CHARGE.1[0], CHARGE.1[1]);
             let v = (d * 3.0) / (js::exp(3.0 * tt) - 1.0);
-            let cy = -19.0;
+            let cy = CHARGE.2;
             let col = if r.chance(0.5) { c[6] } else { c[5] };
-            self.ps.spawn(P::STREAK, js::cos(a) * d, cy + js::sin(a) * d * 0.8, -js::cos(a) * v, -js::sin(a) * v * 0.8, tt, col, 1.0, 0.0, 0);
+            self.ps.spawn(P::STREAK, js::cos(a) * d, cy + js::sin(a) * d * CHARGE.3, -js::cos(a) * v, -js::sin(a) * v * CHARGE.3, tt, col, 1.0, 0.0, 0);
         }
         if t >= FLASH && !self.flashed {
             self.flashed = true;
-            self.lights.add(0.0, -20.0, 80.0, c[4], 0.9, 0.5);
-            self.lights.add(0.0, -20.0, 30.0, WHITE, 0.8, 0.12);
+            self.lights.add(0.0, LIGHTS[0][0], LIGHTS[0][1], c[4], LIGHTS[0][2], 0.5);
+            self.lights.add(0.0, LIGHTS[1][0], LIGHTS[1][1], WHITE, LIGHTS[1][2], 0.12);
             for _ in 0..self.n_flash {
-                let x = r.range(-14.0, 14.0);
-                let y = -r.range(2.0, 40.0);
-                let vx = r.range(-20.0, 20.0);
-                let vy = -r.range(10.0, 40.0);
-                let life = r.range(0.3, 0.6);
+                let x = r.range(FLASH_STARS.x[0], FLASH_STARS.x[1]);
+                let y = -r.range(FLASH_STARS.y[0], FLASH_STARS.y[1]);
+                let vx = r.range(FLASH_STARS.vx[0], FLASH_STARS.vx[1]);
+                let vy = -r.range(FLASH_STARS.vy[0], FLASH_STARS.vy[1]);
+                let life = r.range(FLASH_STARS.life[0], FLASH_STARS.life[1]);
                 let col = if r.chance(0.5) { WHITE } else { c[6] };
-                let sz = r.range(0.8, 1.8);
+                let sz = r.range(FLASH_STARS.size[0], FLASH_STARS.size[1]);
                 self.ps.spawn(P::STAR, x, y, vx, vy, life, col, sz, 0.0, 0);
             }
         }
@@ -217,36 +294,36 @@ impl Sim for WarpOut {
             if !b.free {
                 b.free = true;
                 let ox = b.x + 0.5;
-                let oy = b.y + 19.0;
-                b.vx = ox * r.range(1.5, 4.0) * self.burst + r.range(-10.0, 10.0);
-                b.vy = oy * r.range(0.5, 1.5) * self.burst - r.range(10.0, 40.0);
+                let oy = b.y + BREAK.4;
+                b.vx = ox * r.range(BREAK.0[0], BREAK.0[1]) * self.burst + r.range(-BREAK.2, BREAK.2);
+                b.vy = oy * r.range(BREAK.1[0], BREAK.1[1]) * self.burst - r.range(BREAK.3[0], BREAK.3[1]);
             }
             b.vy -= self.pull * dt;
-            b.vx += (-(b.x + 0.5) * 14.0 - b.vx * 3.0) * dt;
+            b.vx += (-(b.x + 0.5) * SPRING[0] - b.vx * SPRING[1]) * dt;
             b.x += b.vx * dt;
             b.y += b.vy * dt;
-            if b.y < TOP + 2.0 {
+            if b.y < TOP + END {
                 self.bits.remove(i);
             }
         }
         if t >= LIFT && !self.lifted {
             self.lifted = true;
-            self.lights.add(0.0, -2.0, 40.0, c[4], 0.7, 0.3);
+            self.lights.add(0.0, LIGHTS[2][0], LIGHTS[2][1], c[4], LIGHTS[2][2], 0.3);
             for _ in 0..self.n_spark {
-                let a = -PI / 2.0 + r.range(-1.4, 1.4);
-                let sp = r.range(80.0, 220.0);
-                let x = r.range(-3.0, 3.0);
-                let life = r.range(0.2, 0.55);
+                let a = -PI / 2.0 + r.range(-LIFT_SPARK.0, LIFT_SPARK.0);
+                let sp = r.range(LIFT_SPARK.1[0], LIFT_SPARK.1[1]);
+                let x = r.range(-LIFT_SPARK.2, LIFT_SPARK.2);
+                let life = r.range(LIFT_SPARK.3[0], LIFT_SPARK.3[1]);
                 self.ps.spawn(P::SPARK, x, -1.0, js::cos(a) * sp, js::sin(a) * sp, life, WHITE, 1.0, 0.0, 0);
             }
             for _ in 0..self.n_star {
-                let x = r.range(-10.0, 10.0);
-                let y = -r.range(4.0, 70.0);
-                let vx = r.range(-6.0, 6.0);
-                let vy = -r.range(10.0, 30.0);
-                let life = r.range(0.5, 0.95);
+                let x = r.range(LIFT_STARS.x[0], LIFT_STARS.x[1]);
+                let y = -r.range(LIFT_STARS.y[0], LIFT_STARS.y[1]);
+                let vx = r.range(LIFT_STARS.vx[0], LIFT_STARS.vx[1]);
+                let vy = -r.range(LIFT_STARS.vy[0], LIFT_STARS.vy[1]);
+                let life = r.range(LIFT_STARS.life[0], LIFT_STARS.life[1]);
                 let col = if r.chance(0.4) { WHITE } else { c[6] };
-                let sz = r.range(0.6, 1.6);
+                let sz = r.range(LIFT_STARS.size[0], LIFT_STARS.size[1]);
                 let dl = r.range(0.0, 0.3);
                 self.ps.spawn(P::STAR, x, y, vx, vy, life, col, sz, dl, 0);
             }
@@ -263,7 +340,7 @@ impl Sim for WarpOut {
         let k = clamp01(t / FLASH);
         let fade = 1.0 - smooth(LIFT, LIFT + 0.6, t);
         if fade > 0.0 {
-            band(p, 0.0, 0.0, lerp(30.0, 14.0, ease::out_cubic(k)), 0.16, 1.5, (0.4 + 0.6 * k) * fade, &[c[3], c[4], c[5], c[6]], |g| js::sin(g) < 0.0, false);
+            band(p, 0.0, 0.0, lerp(FOOT_RING[0], FOOT_RING[1], ease::out_cubic(k)), FLAT, 1.5, (0.4 + 0.6 * k) * fade, &[c[3], c[4], c[5], c[6]], |g| js::sin(g) < 0.0, false);
         }
         p.on(Layer::Base);
         // the beam: thin bright walls, a glassy inside, from its foot to the sky
@@ -292,7 +369,7 @@ impl Sim for WarpOut {
                     x += 1.0;
                 }
                 if (js::i32(y) & 7) == 0 {
-                    p.glow(0.0, y, js::min(w * 2.5 + 6.0, y - TOP + 2.0), c[4], 0.28 * self.glow);
+                    p.glow(0.0, y, js::min(w * BEAM_GLOW[0] + BEAM_GLOW[1], y - TOP + 2.0), c[4], BEAM_GLOW[2] * self.glow);
                 }
                 y += 1.0;
             }
@@ -304,7 +381,7 @@ impl Sim for WarpOut {
         let k = clamp01(t / FLASH);
         let fade = 1.0 - smooth(LIFT, LIFT + 0.6, t);
         if fade > 0.0 {
-            band(p, 0.0, 0.0, lerp(30.0, 14.0, ease::out_cubic(k)), 0.16, 1.5, (0.4 + 0.6 * k) * fade, &[c[3], c[5], c[6], WHITE], |g| js::sin(g) >= 0.0, false);
+            band(p, 0.0, 0.0, lerp(FOOT_RING[0], FOOT_RING[1], ease::out_cubic(k)), FLAT, 1.5, (0.4 + 0.6 * k) * fade, &[c[3], c[5], c[6], WHITE], |g| js::sin(g) >= 0.0, false);
         }
         // charging: the outline flickers on round the hero, denser as it builds
         if t < FLASH {
@@ -314,7 +391,7 @@ impl Sim for WarpOut {
                     p.px(x, y, if k > 0.7 && rand!(x, y, fr, 1) < 0.5 { WHITE } else { c[5] });
                 }
             }
-            p.glow(0.0, -20.0, 26.0, c[4], 0.4 * k);
+            p.glow(0.0, CHARGE_GLOW[0], CHARGE_GLOW[1], c[4], CHARGE_GLOW[2] * k);
         }
         // the body, still held together: white in the flash, then cooling to the beam's color as it waits its turn
         for b in &self.bits {
@@ -339,7 +416,7 @@ impl Sim for WarpOut {
                 continue;
             }
             let sp = b.vy.abs();
-            let l = js::min(8.0, sp * 0.02);
+            let l = js::min(STREAK_MAX, sp * 0.02);
             let u = clamp01((b.y - TOP) / (b.y0 - TOP));
             let head = if u > 0.75 {
                 WHITE
@@ -356,7 +433,7 @@ impl Sim for WarpOut {
             }
         }
         if (FLASH..FLASH + 0.12).contains(&t) {
-            sparkle(p, 0.0, -20.0, 10.0 * (1.0 - (t - FLASH) / 0.12), c[6], c[5], 0.6);
+            sparkle(p, 0.0, -20.0, FLASH_ARM * (1.0 - (t - FLASH) / 0.12), c[6], c[5], 0.6);
         }
         self.ps.draw(p, Some(Pass::Front));
         self.lights.draw(p);

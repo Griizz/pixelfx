@@ -6,6 +6,7 @@
 
 #![allow(dead_code)]
 
+use pixelfx::core::bounds::{glow_radius, reach};
 use pixelfx::core::js;
 use pixelfx::core::*;
 use std::sync::Arc;
@@ -177,14 +178,14 @@ impl Ghosts {
                     return None;
                 }
                 let big = q.flag & PF::BIG != 0;
-                let l = if big { 1.3 + rand!(s.seed * 7.0, 1) } else { 0.8 + rand!(s.seed * 7.0, 1) * 0.6 };
+                let l = if big { SPENT_LIFE[0][0] + rand!(s.seed * 7.0, 1) * SPENT_LIFE[0][1] } else { SPENT_LIFE[1][0] + rand!(s.seed * 7.0, 1) * SPENT_LIFE[1][1] };
                 q.k = P::SMOKE;
-                q.vx *= 0.6;
-                q.vy = q.vy * 0.6 - 6.0;
+                q.vx *= SPENT_SLOW;
+                q.vy = q.vy * SPENT_SLOW - SPENT_LIFT;
                 q.life = l;
                 q.max = l;
                 q.col = 0;
-                q.size *= if big { 0.85 } else { 0.7 };
+                q.size *= if big { SPENT_SIZE[0] } else { SPENT_SIZE[1] };
                 q.flag = if big { PF::BIG } else { 0 };
             }
         }
@@ -246,7 +247,7 @@ pub fn stroke_arc(p: &mut Painter, pts: &[[f64; 2]], c: &[u32], k: f64, w: f64) 
                 let x = ax + ((bx - ax) * d) / l;
                 let y = ay + ((by - ay) * d) / l;
                 if pass == 0 {
-                    p.circle(x, y, (if k > 0.6 { 1.6 } else { 1.1 }) * w, halo, 1.0);
+                    p.circle(x, y, (if k > 0.6 { ARC_HALO } else { 1.1 }) * w, halo, 1.0);
                 } else if pass == 1 {
                     p.circle(x, y, (if k > 0.6 { 0.9 } else { 0.6 }) * w, body, 1.0);
                 } else if k > 0.3 {
@@ -255,8 +256,43 @@ pub fn stroke_arc(p: &mut Painter, pts: &[[f64; 2]], c: &[u32], k: f64, w: f64) 
                 d += 0.5;
             }
             if pass == 0 && i % 3 == 0 {
-                p.glow(ax, ay, 9.0 * w, glow, 0.45 * k);
+                p.glow(ax, ay, ARC_GLOW * w, glow, ARC_GLOW_K * k);
             }
         }
     }
 }
+
+/// The cells `glow_ring` round a circle of radius `big_r` with a falloff of width `r` covers.
+pub fn glow_ring_reach(x: f64, y: f64, big_r: f64, r: f64, k: f64) -> Extent {
+    reach(x, y, big_r + glow_radius(r, k))
+}
+
+/// What `stroke_arc` draws round a path: a halo of radius `ARC_HALO * w` when fresh, a glow of `ARC_GLOW * w` at `ARC_GLOW_K * k`.
+const ARC_HALO: f64 = 1.6;
+const ARC_GLOW: f64 = 9.0;
+const ARC_GLOW_K: f64 = 0.45;
+
+/// How far `stroke_arc` of weight `w` and freshness at most `k` reaches past its path's points.
+pub fn arc_grow(w: f64, k: f64) -> f64 {
+    js::max(ARC_HALO * w, glow_radius(ARC_GLOW * w, ARC_GLOW_K * k)) + 0.5
+}
+
+/// How far a `bolt` of chord `l` strays from its straight line: the offset of a midpoint is at most `jag` of its
+/// segment, and a segment is at most `sqrt(1/4 + jag^2)` of the one above it.
+pub fn bolt_dev(l: f64, jag: f64, depth: f64) -> f64 {
+    let q = (0.25 + jag * jag).sqrt();
+    let (mut seg, mut dev, mut d) = (l, 0.0, 0.0);
+    while d < depth {
+        dev += jag * seg;
+        seg *= q;
+        d += 1.0;
+    }
+    dev
+}
+/// What a fire puff with `PF::SMOKES` turns into when it dies: smoke that lives `[base, spread]` seconds (big, small),
+/// at `SPENT_SLOW` of its speed less a lift of `SPENT_LIFT`, and `SPENT_SIZE` of its size (big, small).
+pub const SPENT_LIFE: [[f64; 2]; 2] = [[1.3, 1.0], [0.8, 0.6]];
+pub const SPENT_SIZE: [f64; 2] = [0.85, 0.7];
+pub const SPENT_SLOW: f64 = 0.6;
+pub const SPENT_LIFT: f64 = 6.0;
+

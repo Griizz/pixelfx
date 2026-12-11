@@ -1,3 +1,4 @@
+use pixelfx::core::bounds::{glow_radius, glow_reach, rect};
 use pixelfx::core::fx::Step;
 use pixelfx::core::js;
 use pixelfx::core::*;
@@ -9,7 +10,7 @@ pub static EFFECT: Effect = Effect {
         name: "Glitch",
         desc: "The hero's signal breaks up in bursts: an RGB split, slices torn sideways, rows smeared out, junk blocks and dead pixels, then snaps back clean.",
         tags: &["scifi", "glitch", "digital", "corrupt", "hologram", "status", "loop"],
-        canvas: fixed!(size: [88.0, 64.0], origin: [44.0, 54.0]),
+        canvas: reach!(extent),
         duration: D,
         loop_: true,
         fps: 30.0,
@@ -85,6 +86,48 @@ pub fn actor_alpha(_t: f64, _o: &Opts) -> f64 {
     0.0
 }
 
+// how far a torn row smears (least, and what chance adds), the rolled picture (least, and what chance adds), the junk
+// blocks (pad round the body, width, height, each: least and what chance adds), the dead pixels (life, speed, rise),
+// the lights (first frame: radius, strength; the split's: radius, strength, reach per split pixel) and the scan bar
+// (how far off the body it starts, how near the body it shows, its glow's width and strength)
+const SMEAR: [f64; 2] = [4.0, 10.0];
+const ROLL: [f64; 2] = [2.0, 2.0];
+const JUNK_PAD: f64 = 6.0;
+const JUNK_W: [f64; 2] = [2.0, 9.0];
+const JUNK_H: [f64; 2] = [1.0, 3.0];
+const DEAD_LIFE: [f64; 2] = [4.0, 6.0];
+const DEAD_V: [f64; 2] = [1.0, 2.0];
+const DEAD_RISE: f64 = 0.5;
+const BURST_GLOW: [f64; 2] = [26.0, 0.4];
+const SPLIT_GLOW: [f64; 3] = [18.0, 0.18, 4.0];
+const SCAN_PAD: f64 = 6.0;
+const SCAN_NEAR: f64 = 3.0;
+const SCAN_GLOW: [f64; 2] = [4.0, 0.12];
+
+// the body, torn sideways and split into ghosts (rounded up), a torn row's smear, the rolled picture (up), the junk
+// blocks round it, the dead pixels it throws and the lights, at the hardest burst
+fn extent(o: &Opts) -> Extent {
+    let a = o.actor().expect("glitch needs an actor");
+    let k = BURSTS.iter().fold(0.0, |m, b| js::max(m, b[2])) * o.num("intensity");
+    let split = js::round(1.0 + o.num("split") * k);
+    let dx = js::round(0.5 * o.num("shift") * k) + 1.0;
+    let (cx, cy) = (a.x + a.w / 2.0, a.y + a.h / 2.0);
+    let body = rect([a.x, a.x + a.w], [a.y, a.y + a.h]);
+    let mut e = body.plus(rect([-(dx + split), dx + split], [-(ROLL[0] + ROLL[1]), 0.0]));
+    if o.num("tears") > 0.0 || o.num("slips") > 0.0 {
+        e = e.union(body.plus(rect([-(dx + SMEAR[0] + SMEAR[1]), dx + SMEAR[0] + SMEAR[1]], [0.0; 2])).grow(1.0));
+    }
+    e = e.union(rect([a.x - JUNK_PAD, a.x + a.w + JUNK_PAD + JUNK_W[0] + JUNK_W[1]], [a.y, a.y + a.h + JUNK_H[0] + JUNK_H[1]]));
+    if o.num("dead") > 0.0 {
+        let life = DEAD_LIFE[0] + DEAD_LIFE[1];
+        e = e.union(body.plus(rect([-life * (DEAD_V[0] + DEAD_V[1]), life * (DEAD_V[0] + DEAD_V[1])], [-life * DEAD_RISE, 0.0])).grow(1.0));
+    }
+    e.union(glow_reach(cx, cy, BURST_GLOW[0], BURST_GLOW[1]))
+        .union(glow_reach(cx - split * SPLIT_GLOW[2], cy, SPLIT_GLOW[0], SPLIT_GLOW[1] * k))
+        .union(glow_reach(cx + split * SPLIT_GLOW[2], cy, SPLIT_GLOW[0], SPLIT_GLOW[1] * k))
+        .union(rect([a.x - 2.0, a.x + a.w + 2.0], [a.y - SCAN_NEAR, a.y + a.h + SCAN_NEAR]).grow(glow_radius(SCAN_GLOW[0], SCAN_GLOW[1]) + 1.0))
+}
+
 pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
     let nf = js::round(D * FPS);
     let c = fit(&o.ramp("palette"), 7);
@@ -114,7 +157,7 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
         tears.push([a.y + (rand!(s, f, 9) * a.h).floor(), 1.0, if rand!(s, f, 10) < 0.5 { -2.0 } else { 2.0 }, 1.0]);
     }
     let interlace = burst.is_some() && rand!(s, f, 11) < o.num("interlace");
-    let roll = if burst.is_some() && rand!(s, f, 12) < o.num("roll") { -2.0 - (rand!(s, f, 13) * 2.0).floor() } else { 0.0 };
+    let roll = if burst.is_some() && rand!(s, f, 12) < o.num("roll") { -ROLL[0] - (rand!(s, f, 13) * ROLL[1]).floor() } else { 0.0 };
     let poster = burst.is_some() && rand!(s, f, 14) < 0.15 * k;
     let tear_at = |y: f64| -> Option<(f64, f64)> {
         for tr in &tears {
@@ -125,7 +168,7 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
         None
     };
     // the calm signal: a faint bar rolling down the body
-    let bar = a.y + ((t / D) * o.num("scan") * (a.h + 12.0)) % (a.h + 12.0) - 6.0;
+    let bar = a.y + ((t / D) * o.num("scan") * (a.h + 2.0 * SCAN_PAD)) % (a.h + 2.0 * SCAN_PAD) - SCAN_PAD;
 
     // the split: the red and cyan ghosts first, offset either side
     if split != 0.0 {
@@ -182,7 +225,7 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
             if let Some(idx) = found {
                 let mx = if right { aw - 1 - idx } else { idx };
                 let cc = pixels[my * aw + mx];
-                let l = 4.0 + (rand!(s, f, ry, 1) * 10.0).floor();
+                let l = SMEAR[0] + (rand!(s, f, ry, 1) * SMEAR[1]).floor();
                 let mut i = 1.0;
                 while i <= l {
                     p.dot(a.x + mx as f64 + dx + if right { i } else { -i }, y, cc, 1.0 - i / (l + 1.0));
@@ -208,9 +251,9 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
     if burst.is_some() {
         let mut i = 0.0;
         while i < 2.0 + (rand!(s, f, 20) * junk_n * k).floor() {
-            let w = 2.0 + (rand!(s, f, 21, i) * 9.0).floor();
-            let h = 1.0 + (rand!(s, f, 22, i) * 3.0).floor();
-            let x = a.x - 6.0 + (rand!(s, f, 23, i) * (a.w + 12.0)).floor();
+            let w = JUNK_W[0] + (rand!(s, f, 21, i) * JUNK_W[1]).floor();
+            let h = JUNK_H[0] + (rand!(s, f, 22, i) * JUNK_H[1]).floor();
+            let x = a.x - JUNK_PAD + (rand!(s, f, 23, i) * (a.w + 2.0 * JUNK_PAD)).floor();
             let y = a.y + (rand!(s, f, 24, i) * a.h).floor();
             let cc = [WHITE, red, cyan, c[5], c[3]][(rand!(s, f, 25, i) * 5.0).floor() as usize];
             if rand!(s, f, 26, i) < 0.4 {
@@ -237,14 +280,14 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
         }
         let mut i = 0.0;
         while i < dead_n * kk * intensity {
-            let life = 4.0 + (rand!(s, ba, i) * 6.0).floor();
+            let life = DEAD_LIFE[0] + (rand!(s, ba, i) * DEAD_LIFE[1]).floor();
             let at = (rand!(s, ba, i, 1) * (bb - ba + 1.0)).floor();
             let q = age - at;
             if !(q < 0.0 || q > life || (q > life / 2.0 && (js::i32(q) & 1) != 0)) {
                 let x0 = a.x + rand!(s, ba, i, 2) * a.w;
                 let y0 = a.y + rand!(s, ba, i, 3) * a.h;
                 let side = if rand!(s, ba, i, 4) < 0.5 { -1.0 } else { 1.0 };
-                p.px(x0 + side * q * (1.0 + rand!(s, ba, i, 5) * 2.0), y0 - q * 0.5, [WHITE, red, cyan][(i as usize) % 3]);
+                p.px(x0 + side * q * (DEAD_V[0] + rand!(s, ba, i, 5) * DEAD_V[1]), y0 - q * DEAD_RISE, [WHITE, red, cyan][(i as usize) % 3]);
             }
             i += 1.0;
         }
@@ -252,12 +295,12 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
     // light: a cold flicker in the bursts, the split's colors glowing at its edges
     if let Some(b) = burst {
         if f == b[0] {
-            p.glow(a.x + a.w / 2.0, a.y + a.h / 2.0, 26.0, c[5], 0.4);
+            p.glow(a.x + a.w / 2.0, a.y + a.h / 2.0, BURST_GLOW[0], c[5], BURST_GLOW[1]);
         }
-        p.glow(a.x + a.w / 2.0 - split * 4.0, a.y + a.h / 2.0, 18.0, red, 0.18 * k);
-        p.glow(a.x + a.w / 2.0 + split * 4.0, a.y + a.h / 2.0, 18.0, cyan, 0.18 * k);
+        p.glow(a.x + a.w / 2.0 - split * SPLIT_GLOW[2], a.y + a.h / 2.0, SPLIT_GLOW[0], red, SPLIT_GLOW[1] * k);
+        p.glow(a.x + a.w / 2.0 + split * SPLIT_GLOW[2], a.y + a.h / 2.0, SPLIT_GLOW[0], cyan, SPLIT_GLOW[1] * k);
     }
-    if (bar - (a.y + a.h / 2.0)).abs() < a.h / 2.0 + 3.0 {
-        p.glow_line(a.x - 2.0, bar, a.x + a.w + 2.0, bar, 4.0, c[4], 0.12);
+    if (bar - (a.y + a.h / 2.0)).abs() < a.h / 2.0 + SCAN_NEAR {
+        p.glow_line(a.x - 2.0, bar, a.x + a.w + 2.0, bar, SCAN_GLOW[0], c[4], SCAN_GLOW[1]);
     }
 }

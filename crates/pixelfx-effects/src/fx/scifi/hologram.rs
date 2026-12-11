@@ -1,3 +1,4 @@
+use pixelfx::core::bounds::{box_reach, ellipse_reach, glow_radius, glow_reach, rect, sweep};
 use pixelfx::core::fx::Step;
 use pixelfx::core::js;
 use pixelfx::core::*;
@@ -9,7 +10,7 @@ pub static EFFECT: Effect = Effect {
         name: "Hologram",
         desc: "A floor projector throws a cone of light holding a turning wireframe model: scanlines roll through it, a data ring circles it, and it flickers, tears and jitters.",
         tags: &["scifi", "hologram", "projector", "wireframe", "display", "glitch", "ground", "loop"],
-        canvas: fixed!(size: [112.0, 104.0], origin: [56.0, 92.0]),
+        canvas: reach!(extent),
         duration: D,
         loop_: true,
         fps: 30.0,
@@ -53,12 +54,59 @@ const LENS: f64 = -6.0;
 // when it glitches: [start, length, how hard]
 const GLITCHES: [[f64; 3]; 3] = [[0.92, 0.12, 1.0], [2.55, 0.2, 1.4], [3.42, 0.06, 0.7]];
 
+// the model's crystal (apex height, waist height, waist radius), how far it bobs and jolts, the sideways knock of a
+// torn row, the projector's box, its lens (radii), the cone (height of the model's foot below its centre in radii,
+// width at the lens), the stage ring (beyond the model's radius, its tilt), the data ring (beyond, tilt, drop below the
+// centre), the scan (how far above and below the centre it starts, how far it shows) and the lights
+const APEX: f64 = 1.45;
+const WAIST: [f64; 2] = [0.12, 0.9];
+const BOB: f64 = 1.5;
+const JOLT: f64 = 2.0;
+const TEAR_W: f64 = 10.0;
+const PROJECTOR: [f64; 4] = [-16.0, -8.0, 16.0, 2.0];
+const LENS_R: [f64; 2] = [5.5, 1.6];
+const CONE_H: f64 = 1.3;
+const CONE_W: f64 = 4.0;
+const STAGE: [f64; 2] = [4.0, 3.0];
+const DATA_RING: [f64; 3] = [9.0, 4.0, 3.0];
+const SCAN_SPAN: f64 = 1.5;
+const SCAN_SHOW: f64 = 1.4;
+const LENS_GLOW: [f64; 2] = [12.0, 0.6];
+const STAGE_GLOW: [f64; 2] = [4.0, 0.2];
+const VERT_GLOW: [f64; 2] = [4.0, 0.3];
+const MODEL_GLOW: [f64; 2] = [2.2, 0.36];
+const HEAD_GLOW: [f64; 3] = [0.6, 1.0, 0.15];
+const SCAN_GLOW: [f64; 2] = [5.0, 0.3];
+const FLOOR_GLOW: [f64; 2] = [22.0, 0.2];
+
+// the projector with its lens and light, the cone up to the stage ring (the model bobs, so its top does), the model
+// at the tilt it is drawn at, its data ring, the scan's light and the model's lights, each swept over the bob and the
+// jolt of a glitch and widened by a torn row's knock
+fn extent(o: &Opts) -> Extent {
+    let (rad, gw, tilt) = (o.num("size"), o.num("glow"), o.num("tilt"));
+    let hard = GLITCHES.iter().fold(0.0, |m, g| js::max(m, g[2])) * o.num("glitch");
+    let jolt = if hard > 0.0 { JOLT * hard } else { 0.0 };
+    let tear = if hard > 0.0 && o.num("tears") > 0.0 { js::round(TEAR_W / 2.0 * hard) + 2.0 } else { 0.0 };
+    let around = |e: Extent| sweep(e, [-jolt, jolt], [OY - BOB, OY + BOB]);
+    let high = js::max(APEX * js::cos(tilt), WAIST[0] * js::cos(tilt) + WAIST[1] * js::sin(tilt));
+    let model = rect([-WAIST[1] * rad - tear, WAIST[1] * rad + tear], [-high * rad, high * rad]).grow(1.0 + glow_radius(VERT_GLOW[0], VERT_GLOW[1]) + 0.5);
+    let ring = rect([-(rad + DATA_RING[0]) - tear, rad + DATA_RING[0] + tear], [DATA_RING[2] - DATA_RING[1], DATA_RING[2] + DATA_RING[1]]).grow(1.0);
+    let scan = rect([-rad, rad], [-SCAN_SHOW * rad, SCAN_SHOW * rad]).grow(glow_radius(SCAN_GLOW[0], SCAN_GLOW[1] * gw) + 1.0);
+    let glows = glow_reach(0.0, 0.0, MODEL_GLOW[0] * rad, MODEL_GLOW[1] * gw).union(glow_reach(0.0, -HEAD_GLOW[0] * rad, HEAD_GLOW[1] * rad, HEAD_GLOW[2] * gw));
+    let wide = rad + CONE_W + 1.0 + tear;
+    let stage = rect([-(rad + STAGE[0]) - tear, rad + STAGE[0] + tear], [CONE_H * rad - STAGE[1], CONE_H * rad + STAGE[1]]).grow(1.0 + glow_radius(STAGE_GLOW[0], STAGE_GLOW[1]) + 0.5);
+    let mut e = around(model.union(ring).union(scan).union(glows).union(stage).union(rect([-wide, wide], [CONE_H * rad, 0.0])));
+    e = e.union(box_reach(PROJECTOR[0], PROJECTOR[1], PROJECTOR[2], PROJECTOR[3]));
+    e = e.union(ellipse_reach(0.0, LENS + 0.5, LENS_R[0], LENS_R[1])).union(glow_reach(0.0, LENS, LENS_GLOW[0], LENS_GLOW[1]));
+    e.union(glow_reach(0.0, -2.0, FLOOR_GLOW[0], FLOOR_GLOW[1] * gw))
+}
+
 // the model: a tall six-sided crystal, a point at each end and a ring of six round its waist
 fn verts() -> Vec<[f64; 3]> {
-    let mut v = vec![[0.0, 1.45, 0.0], [0.0, -1.45, 0.0]];
+    let mut v = vec![[0.0, APEX, 0.0], [0.0, -APEX, 0.0]];
     for i in 0..6 {
         let a = (i as f64 / 6.0) * TAU;
-        v.push([js::cos(a) * 0.9, 0.12, js::sin(a) * 0.9]);
+        v.push([js::cos(a) * WAIST[1], WAIST[0], js::sin(a) * WAIST[1]]);
     }
     v
 }
@@ -121,20 +169,20 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
     let gl = GLITCHES.iter().fold(0.0, |m, &[g0, len, k]| if t >= g0 && t < g0 + len { js::max(m, k) } else { m }) * o.num("glitch");
     let flick = gl > 0.0 && rand!(s, frame) < 0.5;
     // where it sits: a slow bob, a jolt when it glitches
-    let cx = if gl != 0.0 { (if rand!(s, frame, 2) < 0.5 { -2.0 } else { 2.0 }) * gl } else { 0.0 };
-    let cy = OY + 1.5 * js::sin(TAU * ph * 2.0);
+    let cx = if gl != 0.0 { (if rand!(s, frame, 2) < 0.5 { -JOLT } else { JOLT }) * gl } else { 0.0 };
+    let cy = OY + BOB * js::sin(TAU * ph * 2.0);
     // the tears this frame: bands of rows knocked sideways
     let mut tears = Vec::new();
     if gl != 0.0 {
         for i in 0..o.num("tears") as usize {
             let i = i as f64;
-            tears.push([(cy - rad + rand!(s, frame, i) * rad * 2.0).floor(), 2.0 + (rand!(s, frame, i, 1) * 4.0).floor(), js::round((rand!(s, frame, i, 2) - 0.5) * 10.0 * gl)]);
+            tears.push([(cy - rad + rand!(s, frame, i) * rad * 2.0).floor(), 2.0 + (rand!(s, frame, i, 1) * 4.0).floor(), js::round((rand!(s, frame, i, 2) - 0.5) * TEAR_W * gl)]);
         }
     }
     let pu = Put { flick, tears, split: o.color("split") };
 
     // the projector: a steel drum on the floor with a lens on top and lights round it
-    p.shade(-16.0, -8.0, 16.0, 2.0, |x, y, out| {
+    p.shade(PROJECTOR[0], PROJECTOR[1], PROJECTOR[2], PROJECTOR[3], |x, y, out| {
         let top = js::pow(x / 15.0, 2.0) + js::pow((y + 5.0) / 3.0, 2.0) <= 1.0;
         let side = x.abs() <= 15.0 && y > -5.0 && y <= 0.0;
         if !top && !side {
@@ -163,18 +211,18 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
         }
         0
     });
-    p.ellipse(0.0, LENS + 0.5, 5.5, 1.6, |d: f64, _: f64| if d < 0.4 { WHITE } else if d < 0.8 { c[6] } else { c[4] }, 1.0);
+    p.ellipse(0.0, LENS + 0.5, LENS_R[0], LENS_R[1], |d: f64, _: f64| if d < 0.4 { WHITE } else if d < 0.8 { c[6] } else { c[4] }, 1.0);
     for i in 0..4 {
         let fi = i as f64;
         let k = 0.5 + 0.5 * js::cos(TAU * (2.0 * ph - fi / 4.0));
         p.px(-9.0 + fi * 6.0, -2.0, if k > 0.7 { c[6] } else { c[3] });
     }
     // the cone of light up to the model: thin, fading as it rises, scanlines climbing it
-    let top = cy + rad * 1.3;
+    let top = cy + rad * CONE_H;
     let mut y = top.ceil();
     while y < LENS {
         let v = (y - LENS) / (top - LENS);
-        let w = lerp(4.0, rad + 4.0, v);
+        let w = lerp(CONE_W, rad + CONE_W, v);
         let line_on = (((y + t * 24.0) % 5.0) + 5.0) % 5.0 < 1.0;
         let mut x = (-w).floor();
         while x <= w.ceil() {
@@ -190,17 +238,17 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
         }
         y += 1.0;
     }
-    p.glow(0.0, LENS, 12.0, c[5], 0.6);
+    p.glow(0.0, LENS, LENS_GLOW[0], c[5], LENS_GLOW[1]);
     // the stage the model stands on: a thin ring where the cone ends
     for i in 0..56 {
         let a = (i as f64 / 56.0) * TAU - ph * TAU;
-        let x = js::cos(a) * (rad + 4.0);
-        let y = top + js::sin(a) * 3.0;
+        let x = js::cos(a) * (rad + STAGE[0]);
+        let y = top + js::sin(a) * STAGE[1];
         if i % 7 < 5 {
             pu.put(p, x, y, if js::sin(a) > 0.0 { c[6] } else { c[4] }, if js::sin(a) > 0.0 { 1.0 } else { 0.7 });
         }
     }
-    p.glow_line(-rad - 4.0, top, rad + 4.0, top, 4.0, c[4], 0.2);
+    p.glow_line(-rad - STAGE[0], top, rad + STAGE[0], top, STAGE_GLOW[0], c[4], STAGE_GLOW[1]);
     // data bits rising through the cone
     cycle(t, D, o.num("bits") as usize, s + 1.0, |r: &Rng| r.range(0.8, 1.4), |age, life, r, _| {
         let k = age / life;
@@ -225,7 +273,7 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
         })
         .collect();
     // a scan bar climbing through it, twice a loop
-    let scan_y = lerp(cy + rad * 1.5, cy - rad * 1.5, ((ph * o.num("scans")) % 1.0) / 0.8);
+    let scan_y = lerp(cy + rad * SCAN_SPAN, cy - rad * SCAN_SPAN, ((ph * o.num("scans")) % 1.0) / 0.8);
     // the faces that face us, filled with scanlines
     for fc in faces() {
         let (a, b, cc) = (p3[fc[0]], p3[fc[1]], p3[fc[2]]);
@@ -270,13 +318,13 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
             continue;
         }
         pu.put(p, x, y, WHITE, 1.0);
-        p.glow(x, y, 4.0, c[5], 0.3);
+        p.glow(x, y, VERT_GLOW[0], c[5], VERT_GLOW[1]);
     }
     // a dashed data ring round its waist, its far half behind
     for i in 0..64 {
         let a = (i as f64 / 64.0) * TAU + ph * TAU * 2.0;
-        let x = cx + js::cos(a) * (rad + 9.0);
-        let y = cy + 3.0 + js::sin(a) * 4.0;
+        let x = cx + js::cos(a) * (rad + DATA_RING[0]);
+        let y = cy + DATA_RING[2] + js::sin(a) * DATA_RING[1];
         if (i / 3) % 3 == 2 {
             continue;
         }
@@ -284,10 +332,10 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
     }
     // light: the model glows, the scan bar glows, a flicker drops the light too
     let lk = if flick { 0.5 } else { 1.0 };
-    p.glow(cx, cy, rad * 2.2, c[4], 0.36 * lk * gw);
-    p.glow(cx, cy - rad * 0.6, rad, c[5], 0.15 * lk * gw);
-    if (scan_y - cy).abs() < rad * 1.4 {
-        p.glow_line(cx - rad, scan_y, cx + rad, scan_y, 5.0, c[5], 0.3 * lk * gw);
+    p.glow(cx, cy, rad * MODEL_GLOW[0], c[4], MODEL_GLOW[1] * lk * gw);
+    p.glow(cx, cy - rad * HEAD_GLOW[0], rad * HEAD_GLOW[1], c[5], HEAD_GLOW[2] * lk * gw);
+    if (scan_y - cy).abs() < rad * SCAN_SHOW {
+        p.glow_line(cx - rad, scan_y, cx + rad, scan_y, SCAN_GLOW[0], c[5], SCAN_GLOW[1] * lk * gw);
     }
-    p.glow(0.0, -2.0, 22.0, c[4], 0.2 * gw);
+    p.glow(0.0, -2.0, FLOOR_GLOW[0], c[4], FLOOR_GLOW[1] * gw);
 }

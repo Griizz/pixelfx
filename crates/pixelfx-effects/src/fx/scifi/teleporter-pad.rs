@@ -1,6 +1,7 @@
 // The rising band and the column of light it rides in follow Sprite Fusion's open-source heal
 // (https://www.spritefusion.com/pixel-art-vfx/heal), MIT License, Copyright (c) 2026 Hugo Duprez.
 use super::lib_::{since, Ghosts, GhostsOpts};
+use pixelfx::core::bounds::{box_reach, glow_radius, glow_reach, mote, rect, twinkle, Fly};
 use pixelfx::core::fx::Step;
 use pixelfx::core::js;
 use pixelfx::core::*;
@@ -12,7 +13,7 @@ pub static EFFECT: Effect = Effect {
         name: "Teleporter pad",
         desc: "A steel pad glows on the floor, its rings rippling outward; a soft column of light rises off it and rings of light lift away, sparkles drifting up through them.",
         tags: &["scifi", "teleporter", "pad", "portal", "beam", "spawn", "ground", "loop"],
-        canvas: fixed!(size: [96.0, 104.0], origin: [48.0, 92.0]),
+        canvas: reach!(extent),
         duration: D,
         loop_: true,
         fps: 30.0,
@@ -50,6 +51,61 @@ pub static EFFECT: Effect = Effect {
 
 const PY: f64 = -3.0;
 const IN: f64 = 0.78;
+// the pad's depth (a ratio to its radius), how far out the rim lights sit and the motes start (of the well), how a
+// lifting ring climbs (height cleared at the top, growth, its sampled steps), the lights (rim; ring: radius past the
+// ring, strength; band: drop, last, step, radius past, strength; floor: spread, radius, strength; heart)
+const RY: [f64; 2] = [7.0, 31.0];
+const EMIT_AT: f64 = 0.885;
+const MOTE_AT: f64 = 0.9;
+const LIFT: [f64; 3] = [12.0, 0.08, 64.0];
+const EMIT_GLOW: [f64; 2] = [4.0, 0.35];
+const RING_GLOW: [f64; 2] = [8.0, 0.22];
+const BAND: [f64; 5] = [6.0, 20.0, 12.0, 8.0, 0.16];
+const FLOOR: [f64; 3] = [0.6, 20.0, 0.25];
+const HEART: [f64; 2] = [10.0, 0.3];
+const STREAK: [f64; 4] = [0.9, 10.0, 3.0, 7.0];
+// the motes' box, their drift (vx, vy, life) and sizes (mote, star)
+const GHOST_BOX: [f64; 4] = [-46.0, -90.0, 46.0, 10.0];
+const MOTES: (f64, [f64; 2], f64, f64, f64) = (4.0, [30.0, 75.0], 1.3, 1.2, 3.4);
+
+// the pad and its rim lights, the rings lifting off it, the column, its light and the motes drifting up the column
+fn extent(o: &Opts) -> Extent {
+    let k = knobs(o);
+    let gw = k.glow;
+    let w = k.rx * IN;
+    let mut e = box_reach(-k.rx - 1.0, PY - k.ry - 1.0, k.rx + 1.0, 2.0);
+    if k.emitters > 0 {
+        e = e.union(rect([-k.rx * EMIT_AT, k.rx * EMIT_AT], [PY - k.ry * EMIT_AT, PY + k.ry * EMIT_AT]).grow(1.0 + glow_radius(EMIT_GLOW[0], EMIT_GLOW[1]) + 0.5));
+    }
+    if k.rings > 0 {
+        // a ring's width and height grow as it climbs, its light fades; the lowest and highest it gets
+        let top = k.high + LIFT[0];
+        let (rx1, ry1) = (w * (1.0 + LIFT[1]), w * (1.0 + LIFT[1]) * (k.ry / k.rx));
+        e = e.union(box_reach(-rx1, top - ry1, rx1, PY + w * (k.ry / k.rx) + 1.0));
+        let n = LIFT[2] as usize;
+        for i in 0..=n {
+            let u = i as f64 / n as f64;
+            let rx = w * (1.0 + LIFT[1] * u);
+            let lo = lerp(PY, top, js::pow(u, 0.85)) + rx * (k.ry / k.rx) * 0.5;
+            e = e.union(glow_reach(0.0, lo, rx + RING_GLOW[0], RING_GLOW[1] * (1.0 - u) * gw));
+        }
+    }
+    e = e.union(box_reach(-w - 1.0, k.high, w + 1.0, PY));
+    e = e.union(box_reach(-STREAK[0] * w, k.high + STREAK[1], STREAK[0] * w, PY - 2.0 + STREAK[2] + STREAK[3]));
+    e = e.union(rect([0.0, 0.0], [k.high + BAND[1], PY - BAND[0]]).grow(glow_radius(w + BAND[3], BAND[4] * gw) + 0.5));
+    e = e.union(rect([-k.rx * FLOOR[0], k.rx * FLOOR[0]], [PY, PY]).grow(glow_radius(FLOOR[1], FLOOR[2] * gw) + 0.5));
+    e = e.union(glow_reach(0.0, PY, HEART[0], HEART[1] * gw));
+    if o.num("motes") > 0.0 {
+        let (rr, ry) = (w * MOTE_AT, w * MOTE_AT * (k.ry / k.rx));
+        let f = Fly::over([-rr, rr], [PY - ry, PY + ry], [-MOTES.0, MOTES.0], [-MOTES.1[1], -MOTES.1[0]], MOTES.2);
+        let ghost = Extent::new(-GHOST_BOX[0], -GHOST_BOX[1], GHOST_BOX[2], GHOST_BOX[3]);
+        let star = twinkle(&f, MOTES.4);
+        e = e.union(star.intersect(ghost.grow(4.0 + 2.0 * js::round(MOTES.4) + 0.5)));
+        let len = js::min(16.0, 0.5 + 0.026 * js::hypot(MOTES.0, MOTES.1[1])) * MOTES.3;
+        e = e.union(mote(&f, MOTES.3).intersect(ghost.grow(len.max(2.5 + MOTES.3) + 0.5)));
+    }
+    e
+}
 
 // the pad's size, the column's height, and the counts of its parts
 struct K {
@@ -62,21 +118,21 @@ struct K {
 }
 fn knobs(o: &Opts) -> K {
     let rx = o.num("radius");
-    K { rx, ry: 7.0 * rx / 31.0, high: -o.num("height"), rings: o.num("rings") as usize, emitters: o.num("emitters") as usize, glow: o.num("glow") }
+    K { rx, ry: RY[0] * rx / RY[1], high: -o.num("height"), rings: o.num("rings") as usize, emitters: o.num("emitters") as usize, glow: o.num("glow") }
 }
 // motes and sparkles drifting up through the column (JS caches them per seed and palette)
 fn ghosts(o: &Opts, c: &[u32]) -> Ghosts {
     let rn = Rng::new(o.num("seed"));
-    let mut g = Ghosts::new(D, GhostsOpts { box_: Some([-46.0, -90.0, 46.0, 10.0]), ..Default::default() });
+    let mut g = Ghosts::new(D, GhostsOpts { box_: Some(GHOST_BOX), ..Default::default() });
     let kn = knobs(o);
     for i in 0..o.num("motes") as usize {
         let a = rn.range(0.0, TAU);
-        let r = rn.next().sqrt() * kn.rx * IN * 0.9;
+        let r = rn.next().sqrt() * kn.rx * IN * MOTE_AT;
         let star = i % 3 == 0;
         let born = rn.range(0.0, D);
-        let vx = rn.range(-4.0, 4.0);
-        let vy = -rn.range(30.0, 75.0);
-        let life = rn.range(0.7, 1.3);
+        let vx = rn.range(-MOTES.0, MOTES.0);
+        let vy = -rn.range(MOTES.1[0], MOTES.1[1]);
+        let life = rn.range(0.7, MOTES.2);
         let col = rn.pick(&[WHITE, c[6], c[5]]);
         let size = if star { rn.range(1.8, 3.4) } else { rn.range(0.6, 1.2) };
         g.add(born, if star { P::STAR } else { P::MOTE }, js::cos(a) * r, PY + js::sin(a) * r * (kn.ry / kn.rx), vx, vy, life, col, size, 0);
@@ -147,12 +203,12 @@ fn pad(p: &mut Painter, t: f64, c: &[u32], h: &[u32], kn: &K) {
     for i in 0..kn.emitters {
         let fi = i as f64;
         let a = (fi / kn.emitters as f64) * TAU + 0.15;
-        let x = js::cos(a) * kn.rx * 0.885;
-        let y = PY + js::sin(a) * kn.ry * 0.885;
+        let x = js::cos(a) * kn.rx * EMIT_AT;
+        let y = PY + js::sin(a) * kn.ry * EMIT_AT;
         let k = 0.5 + 0.5 * js::cos(TAU * (2.0 * ph - fi / 10.0));
         p.px(x, y, if k > 0.7 { WHITE } else if k > 0.4 { c[5] } else { c[2] });
         if k > 0.5 {
-            p.glow(x, y, 4.0, c[4], 0.35 * k);
+            p.glow(x, y, EMIT_GLOW[0], c[4], EMIT_GLOW[1] * k);
         }
     }
 }
@@ -166,8 +222,8 @@ fn lift(p: &mut Painter, t: f64, c: &[u32], near: bool, kn: &K) {
         if k >= 1.0 {
             continue;
         }
-        let y = lerp(PY, kn.high + 12.0, js::pow(k, 0.85));
-        let rx = kn.rx * IN * (1.0 + 0.08 * k);
+        let y = lerp(PY, kn.high + LIFT[0], js::pow(k, 0.85));
+        let rx = kn.rx * IN * (1.0 + LIFT[1] * k);
         let ry = rx * (kn.ry / kn.rx);
         let col = if k < 0.12 {
             WHITE
@@ -200,7 +256,7 @@ fn lift(p: &mut Painter, t: f64, c: &[u32], near: bool, kn: &K) {
             j += 1.0;
         }
         if near {
-            p.glow(0.0, y + ry * 0.5, rx + 8.0, c[4], 0.22 * (1.0 - k) * kn.glow);
+            p.glow(0.0, y + ry * 0.5, rx + RING_GLOW[0], c[4], RING_GLOW[1] * (1.0 - k) * kn.glow);
         }
     }
 }
@@ -229,17 +285,17 @@ pub fn draw_back(p: &mut Painter, t: f64, o: &Opts) {
     }
     cycle(t, D, o.num("streaks") as usize, o.num("seed") + 3.0, |r: &Rng| r.range(0.6, 1.1), |age, life, r, _| {
         let k = age / life;
-        let x = r.range(-0.9, 0.9) * w;
-        let y = lerp(PY - 2.0, kn.high + 10.0, k);
-        let l = 3.0 + 7.0 * k;
+        let x = r.range(-STREAK[0], STREAK[0]) * w;
+        let y = lerp(PY - 2.0, kn.high + STREAK[1], k);
+        let l = STREAK[2] + STREAK[3] * k;
         p.line(x, y, x, y + l, |u: f64| if u < 0.3 { c[6] } else { c[4] }, (1.0 - k) * 1.2);
     });
     p.on(Layer::Back);
     lift(p, t, &c, false, &kn);
-    let mut y = PY - 6.0;
-    while y > kn.high + 20.0 {
-        p.glow(0.0, y, w + 8.0, c[4], 0.16 * (1.0 - (y - PY) / (kn.high - PY)) * kn.glow);
-        y -= 12.0;
+    let mut y = PY - BAND[0];
+    while y > kn.high + BAND[1] {
+        p.glow(0.0, y, w + BAND[3], c[4], BAND[4] * (1.0 - (y - PY) / (kn.high - PY)) * kn.glow);
+        y -= BAND[2];
     }
 }
 
@@ -251,8 +307,8 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
     ghosts(o, &c).at(t).draw(p, None);
     // the light: a pool on the floor, a hot heart to the well, pulsing
     let k = 0.85 + 0.15 * js::sin(TAU * 2.0 * ph);
-    for x in [-kn.rx * 0.6, 0.0, kn.rx * 0.6] {
-        p.glow(x, PY, 20.0, c[4], 0.25 * k * kn.glow);
+    for x in [-kn.rx * FLOOR[0], 0.0, kn.rx * FLOOR[0]] {
+        p.glow(x, PY, FLOOR[1], c[4], FLOOR[2] * k * kn.glow);
     }
-    p.glow(0.0, PY, 10.0, WHITE, 0.3 * k * kn.glow);
+    p.glow(0.0, PY, HEART[0], WHITE, HEART[1] * k * kn.glow);
 }

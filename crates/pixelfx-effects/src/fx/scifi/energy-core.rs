@@ -1,7 +1,8 @@
 // The plasma ball (a lit rim, filaments from a white-hot heart, motes riding round it, zaps that spark where
 // they land) follows Sprite Fusion's open-source energy orb (https://www.spritefusion.com/pixel-art-vfx/energy),
 // MIT License, Copyright (c) 2026 Hugo Duprez.
-use super::lib_::{since, stroke_arc, Ghosts, GhostsOpts};
+use super::lib_::{arc_grow, bolt_dev, glow_ring_reach, since, stroke_arc, Ghosts, GhostsOpts};
+use pixelfx::core::bounds::{box_reach, glow_radius, glow_reach, mote, reach, rect, spark, Fly};
 use pixelfx::core::fx::Step;
 use pixelfx::core::js;
 use pixelfx::core::*;
@@ -14,7 +15,7 @@ pub static EFFECT: Effect = Effect {
         name: "Energy core",
         desc: "A plasma core beating in a steel cage: it swells and throws a shock ring on each beat, two tilted rings orbit it, and arcs jump to the bars and spark.",
         tags: &["scifi", "reactor", "core", "power", "plasma", "machine", "prop", "ground", "loop"],
-        canvas: fixed!(size: [112.0, 100.0], origin: [56.0, 88.0]),
+        canvas: reach!(extent),
         duration: D,
         loop_: true,
         fps: 30.0,
@@ -59,6 +60,74 @@ const BOTY: f64 = -9.0;
 const SLOT: f64 = 0.1;
 // two heartbeats a loop, each a strong thump and a softer echo
 const BEATS: [(f64, f64, bool); 4] = [(0.05, 1.0, true), (0.25, 0.5, false), (1.25, 1.0, true), (1.45, 0.5, false)];
+
+// what the beat swells the core by, and the box the sparks and motes are kept in (a spark trails `TRAIL` behind)
+const SWELL_K: f64 = 0.14;
+const GHOST_BOX: [f64; 4] = [-54.0, -98.0, 54.0, 11.0];
+const TRAIL: f64 = 9.5;
+// the arcs: where on a bar they land, jag, depth, how far inside the bar, weight; their forks; the glow where they land
+const ARC_TY: [f64; 2] = [TOPY + 8.0, BOTY - 6.0];
+const ARC_JAG: f64 = 0.3;
+const ARC_DEPTH: f64 = 4.0;
+const ARC_END: f64 = 1.5;
+const ARC_W: f64 = 1.0;
+const FORK_LEN: f64 = 7.0;
+const FORK_JAG: f64 = 0.35;
+const FORK_DEPTH: f64 = 3.0;
+const FORK_W: f64 = 0.6;
+const END_GLOW: [f64; 2] = [8.0, 0.6];
+// the sparks where an arc lands (spread, speed, life, kick up) and the motes of a thump (speed, life, size)
+const ARC_SPARK_SPREAD: f64 = 1.2;
+const ARC_SPARK_V: [f64; 2] = [60.0, 170.0];
+const ARC_SPARK_LIFE: [f64; 2] = [0.2, 0.5];
+const ARC_SPARK_KICK: f64 = 40.0;
+const MOTE_V: [f64; 2] = [40.0, 110.0];
+const MOTE_LIFE: [f64; 2] = [0.25, 0.5];
+const MOTE_SIZE: f64 = 0.7;
+// the plinth (box, light's y, radius, strength at rest and per pulse), the cage hoops' depth, the cap (half width,
+// height, glow radius, strength at rest and per pulse), a ring's bead glow
+const PLINTH: [f64; 4] = [-30.0, -10.0, 30.0, 2.0];
+const PLINTH_Y: f64 = -8.0;
+const PLINTH_GLOW: [f64; 3] = [26.0, 0.25, 0.3];
+const HOOP_DEPTH: f64 = 4.0;
+const CAP: [f64; 2] = [15.0, 7.0];
+const CAP_GLOW: [f64; 3] = [5.0, 0.4, 0.4];
+const BEAD_GLOW: [f64; 2] = [6.0, 0.5];
+// a thump's shock ring (reach past the core, thickness, light width and strength) and the core's lights (radius,
+// strength at rest and per pulse), the heart's
+const SHOCK: [f64; 4] = [34.0, 3.0, 6.0, 0.35];
+const CORE_GLOW: [f64; 3] = [46.0, 0.2, 0.3];
+const HEART_GLOW: [f64; 3] = [9.0, 0.35, 0.4];
+
+// the plinth and its light, the cage (hoops, with the bars inside them), the cap, the core at its biggest beat and its
+// shock ring and lights, the rings with their beads' glow, the arcs (a bolt strays `bolt_dev` from its chord, a fork
+// starts anywhere on one) and the sparks and motes, which the ghost box keeps in
+fn extent(o: &Opts) -> Extent {
+    let (r0, gl) = (o.num("core"), o.num("glow"));
+    let rb = r0 * (1.0 + SWELL_K * o.num("swell"));
+    let ghost = Extent::new(-GHOST_BOX[0], -GHOST_BOX[1], GHOST_BOX[2], GHOST_BOX[3]).grow(TRAIL);
+    let chord = js::max(0.0, js::hypot(RC, js::max((ARC_TY[0] - CY).abs(), (ARC_TY[1] - CY).abs())) - r0);
+    let fork = FORK_LEN + bolt_dev(FORK_LEN, FORK_JAG, FORK_DEPTH) + arc_grow(FORK_W, 1.0);
+    let land = glow_radius(END_GLOW[0], END_GLOW[1]) + 0.5;
+    let arcs = rect([-RC, RC], ARC_TY).grow(bolt_dev(chord, ARC_JAG, ARC_DEPTH) + js::max(js::max(arc_grow(ARC_W, 1.0), fork), land));
+    let mut e = box_reach(PLINTH[0], PLINTH[1], PLINTH[2], PLINTH[3])
+        .union(glow_reach(0.0, PLINTH_Y, PLINTH_GLOW[0], PLINTH_GLOW[1] + PLINTH_GLOW[2]))
+        .union(rect([-RC, RC], [TOPY - HOOP_DEPTH - 1.0, BOTY + HOOP_DEPTH + 1.0]).grow(2.0))
+        .union(box_reach(-CAP[0], TOPY - CAP[1], CAP[0], TOPY))
+        .union(glow_reach(0.0, TOPY - CAP[1], CAP_GLOW[0], CAP_GLOW[1] + CAP_GLOW[2]))
+        .union(box_reach(-rb - 2.0, CY - rb - 2.0, rb + 2.0, CY + rb + 2.0))
+        .union(reach(0.0, CY, r0 + SHOCK[0] + 1.0))
+        .union(glow_ring_reach(0.0, CY, r0 + SHOCK[0], SHOCK[2], SHOCK[3] * gl))
+        .union(glow_reach(0.0, CY, CORE_GLOW[0], (CORE_GLOW[1] + CORE_GLOW[2]) * gl))
+        .union(glow_reach(0.0, CY, HEART_GLOW[0], (HEART_GLOW[1] + HEART_GLOW[2]) * gl))
+        .union(arcs);
+    for rg in RINGS.iter().take(o.num("rings") as usize) {
+        e = e.union(reach(0.0, CY, rg.r + glow_radius(BEAD_GLOW[0], BEAD_GLOW[1]) + 1.0));
+    }
+    let sparks = spark(&Fly::over([-RC, RC], ARC_TY, [0.0; 2], [0.0; 2], ARC_SPARK_LIFE[1]).polar([-PI, PI], ARC_SPARK_V).push([0.0; 2], [-ARC_SPARK_KICK; 2]), 0.0);
+    let motes = mote(&Fly::over([-r0, r0], [CY - r0, CY + r0], [0.0; 2], [0.0; 2], MOTE_LIFE[1]).polar([0.0, TAU], MOTE_V), MOTE_SIZE);
+    e.union(sparks.intersect(ghost)).union(motes.intersect(ghost))
+}
 
 fn ns() -> f64 {
     js::round(D / SLOT)
@@ -113,7 +182,7 @@ struct ArcDef {
 // the arcs and the ghosts, worked out from the seed (JS caches them per seed and palette)
 fn setup(o: &Opts, c: &[u32]) -> (Vec<ArcDef>, Ghosts) {
     let rn = Rng::new(o.num("seed"));
-    let mut g = Ghosts::new(D, GhostsOpts { ground: Some(Arc::new(|_| 0.0)), sparks: Some(vec![WHITE, c[6], c[5], c[4]]), haze: Some(c[5]), box_: Some([-54.0, -98.0, 54.0, 11.0]) });
+    let mut g = Ghosts::new(D, GhostsOpts { ground: Some(Arc::new(|_| 0.0)), sparks: Some(vec![WHITE, c[6], c[5], c[4]]), haze: Some(c[5]), box_: Some(GHOST_BOX) });
     let r0 = o.num("core");
     let front: Vec<Bar> = bars(o.num("bars") as usize).into_iter().filter(|b| b.z > -0.2).collect();
     // arcs: each slot of the loop may fire one or two, more just after a thump
@@ -127,19 +196,19 @@ fn setup(o: &Opts, c: &[u32]) -> (Vec<ArcDef>, Ghosts) {
                 continue;
             }
             let bar = rn.pick(&front);
-            let ty = rn.range(TOPY + 8.0, BOTY - 6.0);
+            let ty = rn.range(ARC_TY[0], ARC_TY[1]);
             let ang = js::atan2(ty - CY, bar.x);
             let sx = js::cos(ang) * r0;
             let sy = CY + js::sin(ang) * r0;
-            let path = bolt(&rn, sx, sy, bar.x - js::sign(bar.x) * 1.5, ty, 0.3, 4.0);
+            let path = bolt(&rn, sx, sy, bar.x - js::sign(bar.x) * ARC_END, ty, ARC_JAG, ARC_DEPTH);
             let count = rn.int(0.0, 1.0);
-            let fk = forks(&rn, &path, ForkOpts { count, len: 7.0, jag: 0.35, ..ForkOpts::default() });
+            let fk = forks(&rn, &path, ForkOpts { count, len: FORK_LEN, jag: FORK_JAG, ..ForkOpts::default() });
             arcs.push(ArcDef { s, path, fk });
             for _ in 0..o.num("sparks") as usize {
-                let a = js::atan2(ty - sy, bar.x - sx) + PI + rn.range(-1.2, 1.2);
-                let sp = rn.range(60.0, 170.0);
-                let life = rn.range(0.2, 0.5);
-                g.add(ts, P::SPARK, bar.x, ty, js::cos(a) * sp, js::sin(a) * sp - 40.0, life, WHITE, 1.0, 0);
+                let a = js::atan2(ty - sy, bar.x - sx) + PI + rn.range(-ARC_SPARK_SPREAD, ARC_SPARK_SPREAD);
+                let sp = rn.range(ARC_SPARK_V[0], ARC_SPARK_V[1]);
+                let life = rn.range(ARC_SPARK_LIFE[0], ARC_SPARK_LIFE[1]);
+                g.add(ts, P::SPARK, bar.x, ty, js::cos(a) * sp, js::sin(a) * sp - ARC_SPARK_KICK, life, WHITE, 1.0, 0);
             }
         }
         s += 1.0;
@@ -151,10 +220,10 @@ fn setup(o: &Opts, c: &[u32]) -> (Vec<ArcDef>, Ghosts) {
         }
         for _ in 0..o.num("motes") as usize {
             let a = rn.range(0.0, TAU);
-            let sp = rn.range(40.0, 110.0);
-            let life = rn.range(0.25, 0.5);
+            let sp = rn.range(MOTE_V[0], MOTE_V[1]);
+            let life = rn.range(MOTE_LIFE[0], MOTE_LIFE[1]);
             let col = rn.pick(&[WHITE, c[6], c[5]]);
-            g.add(b + 0.02, P::MOTE, js::cos(a) * r0, CY + js::sin(a) * r0, js::cos(a) * sp, js::sin(a) * sp, life, col, 0.7, 0);
+            g.add(b + 0.02, P::MOTE, js::cos(a) * r0, CY + js::sin(a) * r0, js::cos(a) * sp, js::sin(a) * sp, life, col, MOTE_SIZE, 0);
         }
     }
     (arcs, g)
@@ -162,7 +231,7 @@ fn setup(o: &Opts, c: &[u32]) -> (Vec<ArcDef>, Ghosts) {
 
 // the plinth on the floor: a steel drum with a lit top and a row of status lights
 fn plinth(p: &mut Painter, c: &[u32], h: &[u32], t: f64, pulse: f64) {
-    p.shade(-30.0, -10.0, 30.0, 2.0, |x, y, out| {
+    p.shade(PLINTH[0], PLINTH[1], PLINTH[2], PLINTH[3], |x, y, out| {
         let top = js::pow(x / 29.0, 2.0) + js::pow((y + 7.0) / 4.0, 2.0) <= 1.0;
         let side = x.abs() <= 29.0 && y > -7.0 && y <= 0.0;
         if !top && !side {
@@ -202,7 +271,7 @@ fn plinth(p: &mut Painter, c: &[u32], h: &[u32], t: f64, pulse: f64) {
             p.glow(x, -3.0, 4.0, c[4], 0.3 * k);
         }
     }
-    p.glow(0.0, -8.0, 26.0, c[4], 0.25 + 0.3 * pulse);
+    p.glow(0.0, PLINTH_Y, PLINTH_GLOW[0], c[4], PLINTH_GLOW[1] + PLINTH_GLOW[2] * pulse);
 }
 
 // a cage bar: steel, lit on the face toward the core
@@ -248,7 +317,7 @@ fn hoop(p: &mut Painter, y: f64, rx: f64, h: &[u32], c: &[u32], near: bool, puls
         let s = js::sin(g);
         if (s >= 0.0) == near {
             let x = js::cos(g) * rx;
-            let yy = y + s * 4.0;
+            let yy = y + s * HOOP_DEPTH;
             p.px(x, yy, if near { if s > 0.6 { h[4] } else { h[3] } } else { h[1] });
             p.px(x, yy + 1.0, if near { h[1] } else { h[0] });
             if near && s < 0.3 {
@@ -336,7 +405,7 @@ fn ring(p: &mut Painter, t: f64, rg: &RingDef, c: &[u32], front: bool, pulse: f6
     }
     if front {
         let [x, y, _] = ring_pt(rg.r, rg.tilt, spin, bead);
-        p.glow(x, y, 6.0, c[5], 0.5);
+        p.glow(x, y, BEAD_GLOW[0], c[5], BEAD_GLOW[1]);
     }
 }
 
@@ -363,7 +432,7 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
     let h = fit(&o.ramp("metal"), 6);
     let pulse = pulse_at(t);
     let (r0, gl, nb, nr) = (o.num("core"), o.num("glow"), o.num("bars") as usize, o.num("rings") as usize);
-    let r = r0 * (1.0 + 0.14 * o.num("swell") * pulse);
+    let r = r0 * (1.0 + SWELL_K * o.num("swell") * pulse);
     plinth(p, &c, &h, t, pulse);
     core(p, t, &c, r, pulse, o.num("seed"));
     for rg in RINGS.iter().take(nr) {
@@ -377,7 +446,7 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
     hoop(p, BOTY, RC, &h, &c, true, pulse);
     hoop(p, TOPY, RC, &h, &c, true, pulse);
     // the cap: a steel dome with an emitter on top
-    p.shade(-15.0, TOPY - 7.0, 15.0, TOPY, |x, y, out| {
+    p.shade(-CAP[0], TOPY - CAP[1], CAP[0], TOPY, |x, y, out| {
         let d = js::pow(x / 14.5, 2.0) + js::pow((y - TOPY) / 6.5, 2.0);
         if d > 1.0 {
             return 0;
@@ -394,8 +463,8 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
         };
         0
     });
-    p.px(0.0, TOPY - 7.0, if pulse > 0.4 { WHITE } else { c[5] });
-    p.glow(0.0, TOPY - 7.0, 5.0, c[4], 0.4 + 0.4 * pulse);
+    p.px(0.0, TOPY - CAP[1], if pulse > 0.4 { WHITE } else { c[5] });
+    p.glow(0.0, TOPY - CAP[1], CAP_GLOW[0], c[4], CAP_GLOW[1] + CAP_GLOW[2] * pulse);
     // the arcs firing now
     let s = (t / SLOT).floor() % ns();
     let k = 1.0 - (t - (t / SLOT).floor() * SLOT) / SLOT;
@@ -403,12 +472,12 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
         if a.s != s {
             continue;
         }
-        stroke_arc(p, &a.path, &[c[2], c[5], c[4]], k, 1.0);
+        stroke_arc(p, &a.path, &[c[2], c[5], c[4]], k, ARC_W);
         for f in &a.fk {
-            stroke_arc(p, f, &[c[2], c[5], c[4]], k, 0.6);
+            stroke_arc(p, f, &[c[2], c[5], c[4]], k, FORK_W);
         }
         let [ex, ey] = a.path[a.path.len() - 1];
-        p.glow(ex, ey, 8.0, c[5], 0.6 * k);
+        p.glow(ex, ey, END_GLOW[0], c[5], END_GLOW[1] * k);
     }
     // each thump: a shock ring rolls out from the core
     for &(b, _, strong) in &BEATS {
@@ -417,13 +486,13 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
             continue;
         }
         let q = a / 0.45;
-        let rr = r0 + 34.0 * ease::out_cubic(q);
-        p.ring(0.0, CY, rr, js::max(1.0, 3.0 * (1.0 - q)), if q < 0.25 { WHITE } else if q < 0.5 { c[6] } else { c[5] }, 1.1 - q);
-        p.glow_ring(0.0, CY, rr, 6.0, c[4], 0.35 * (1.0 - q) * gl);
+        let rr = r0 + SHOCK[0] * ease::out_cubic(q);
+        p.ring(0.0, CY, rr, js::max(1.0, SHOCK[1] * (1.0 - q)), if q < 0.25 { WHITE } else if q < 0.5 { c[6] } else { c[5] }, 1.1 - q);
+        p.glow_ring(0.0, CY, rr, SHOCK[2], c[4], SHOCK[3] * (1.0 - q) * gl);
     }
     g.at(t).draw(p, None);
     // light: the core's heat, its white heart, the steel lit round it
-    p.glow(0.0, CY, 46.0, c[4], (0.2 + 0.3 * pulse) * gl);
-    p.glow(0.0, CY, 9.0, WHITE, (0.35 + 0.4 * pulse) * gl);
+    p.glow(0.0, CY, CORE_GLOW[0], c[4], (CORE_GLOW[1] + CORE_GLOW[2] * pulse) * gl);
+    p.glow(0.0, CY, HEART_GLOW[0], WHITE, (HEART_GLOW[1] + HEART_GLOW[2] * pulse) * gl);
 }
 
