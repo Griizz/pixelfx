@@ -8,6 +8,7 @@
 
 use pixelfx::core::js;
 use pixelfx::core::*;
+use pixelfx::core::bounds::{glow_radius, ray_reach, rect, trig_range};
 
 /// Like cycle(), but particle i is born exactly at i * period / n: an emitter with a steady beat.
 /// `f(age, life, r, i)`, r the same rng every period.
@@ -133,7 +134,7 @@ pub fn cloud(p: &mut Painter, list: &[CloudPuff], r: &[u32], wr: &[u32], o: Clou
         }
         let i = (cy * wi + cx) as usize;
         let d = dd[i] as f64;
-        if d < 0.05 || o.clip.is_some_and(|c| !c(lx, ly)) {
+        if d < CLOUD_MIN || o.clip.is_some_and(|c| !c(lx, ly)) {
             return;
         }
         let a = js::min(o.max, ((1.0 - js::exp(-d * o.dens)) * 6.0).ceil() / 6.0);
@@ -231,19 +232,7 @@ impl Smoke {
                 self.list.remove(i);
                 continue;
             }
-            if q.curl != 0.0 && !q.curl.is_nan() {
-                let c = js::cos(q.curl * dt);
-                let sn = js::sin(q.curl * dt);
-                let vx = q.vx;
-                q.vx = vx * c - q.vy * sn;
-                q.vy = vx * sn + q.vy * c;
-            }
-            q.vy -= q.rise * dt;
-            q.vx += js::sin(self.t * 1.3 + s.seed) * 8.0 * dt;
-            q.vx -= q.vx * q.drag * dt;
-            q.vy -= q.vy * q.drag * dt;
-            q.x += q.vx * dt;
-            q.y += q.vy * dt;
+            advance(q, dt, js::sin(self.t * 1.3 + s.seed));
         }
     }
     /// The live puffs, for cloud().
@@ -259,7 +248,7 @@ impl Smoke {
                 x: q.x,
                 y: q.y,
                 r: q.r0 + (q.r1 - q.r0) * (1.0 - js::exp(-q.grow * s.age)),
-                a: q.a * js::min(1.0, s.age * 30.0) * js::pow(1.0 - k, 1.3),
+                a: q.a * js::min(1.0, s.age * 30.0) * js::pow(1.0 - k, PUFF_FADE),
                 b: q.b * (1.0 - k * 0.5),
                 w: q.warm * js::exp(-s.age * 5.0),
             });
@@ -346,30 +335,46 @@ pub fn flash_shape(r: &Rng, f: f64, o: FlashShapeOpts) -> Vec<Lobe> {
     let w = if f == 1.0 { 1.0 } else { 0.72 };
     let s = o.size;
     let mut l = Vec::new();
-    let a = r.range(-0.08, 0.08);
-    let len = r.range(5.5, 8.0) * s * k;
-    let wid = r.range(2.1, 2.6) * s * w;
-    l.push(Lobe { off: 0.5, a, len, wid, core: 0.5 * o.core });
-    let a = r.range(-0.07, 0.07);
+    let a = r.range(-MAIN_TILT, MAIN_TILT);
+    let len = r.range(MAIN_LEN[0], MAIN_LEN[1]) * s * k;
+    let wid = r.range(MAIN_WID[0], MAIN_WID[1]) * s * w;
+    l.push(Lobe { off: MAIN_OFF, a, len, wid, core: 0.5 * o.core });
+    let a = r.range(-SPIKE_TILT, SPIKE_TILT);
     let len = r.range(o.spike[0], o.spike[1]) * s * k;
-    let wid = r.range(1.0, 1.3) * s * w;
-    l.push(Lobe { off: 2.0, a, len, wid, core: 0.35 * o.core });
+    let wid = r.range(SPIKE_WID[0], SPIKE_WID[1]) * s * w;
+    l.push(Lobe { off: SPIKE_OFF, a, len, wid, core: 0.35 * o.core });
     let ray = |l: &mut Vec<Lobe>, a: f64, len: f64, wid: f64, on: bool| {
         if on {
-            let off = r.range(0.5, 2.0);
+            let off = r.range(RAY_OFF[0], RAY_OFF[1]);
             l.push(Lobe { off, a, len: len * s * k, wid: wid * s * w, core: 0.25 * o.core });
         }
     };
     for sg in [-1.0, 1.0] {
-        let (a, len, wid, on) = (sg * r.range(0.3, 0.8), r.range(o.diag[0], o.diag[1]), r.range(1.1, 1.5), r.chance(0.85));
+        let (a, len, wid, on) = (sg * r.range(DIAG_A[0], DIAG_A[1]), r.range(o.diag[0], o.diag[1]), r.range(DIAG_WID[0], DIAG_WID[1]), r.chance(0.85));
         ray(&mut l, a, len, wid, on);
-        let (a, len, wid, on) = (sg * r.range(1.15, 1.7), r.range(o.cross[0], o.cross[1]), r.range(1.0, 1.3), r.chance(0.6));
+        let (a, len, wid, on) = (sg * r.range(CROSS_A[0], CROSS_A[1]), r.range(o.cross[0], o.cross[1]), r.range(CROSS_WID[0], CROSS_WID[1]), r.chance(0.6));
         ray(&mut l, a, len, wid, on);
-        let (a, len, on) = (sg * r.range(2.0, 2.7), r.range(o.back[0], o.back[1]), r.chance(0.7) && f == 1.0);
-        ray(&mut l, a, len, 1.0, on);
+        let (a, len, on) = (sg * r.range(BACK_A[0], BACK_A[1]), r.range(o.back[0], o.back[1]), r.chance(0.7) && f == 1.0);
+        ray(&mut l, a, len, BACK_WID, on);
     }
     l
 }
+
+// what `flash_shape` draws from: each lobe's offset along the flash, tilt, width, and where the rays point
+const MAIN_OFF: f64 = 0.5;
+const MAIN_TILT: f64 = 0.08;
+const MAIN_LEN: [f64; 2] = [5.5, 8.0];
+const MAIN_WID: [f64; 2] = [2.1, 2.6];
+const SPIKE_OFF: f64 = 2.0;
+const SPIKE_TILT: f64 = 0.07;
+const SPIKE_WID: [f64; 2] = [1.0, 1.3];
+const RAY_OFF: [f64; 2] = [0.5, 2.0];
+const DIAG_A: [f64; 2] = [0.3, 0.8];
+const DIAG_WID: [f64; 2] = [1.1, 1.5];
+const CROSS_A: [f64; 2] = [1.15, 1.7];
+const CROSS_WID: [f64; 2] = [1.0, 1.3];
+const BACK_A: [f64; 2] = [2.0, 2.7];
+const BACK_WID: f64 = 1.0;
 fn profile(l: &Lobe, u: f64) -> f64 {
     let k = u / l.len;
     l.wid * js::pow(js::max(0.0, 1.0 - k), 0.8) * js::min(1.0, 0.45 + k * 3.0)
@@ -560,4 +565,171 @@ pub fn pixel_shape(x0: f64, y0: f64, w: usize, h: usize, build: impl FnOnce(&mut
         }
     }
     PixelShape { rows: g.iter().map(|r| r.iter().collect()).collect(), x0, y0 }
+}
+
+/// One step of a puff, as `Smoke::update` takes it: `sway` is the sine that pushes it sideways.
+pub fn advance(q: &mut SmokeAdd, dt: f64, sway: f64) {
+    if q.curl != 0.0 && !q.curl.is_nan() {
+        let c = js::cos(q.curl * dt);
+        let sn = js::sin(q.curl * dt);
+        let vx = q.vx;
+        q.vx = vx * c - q.vy * sn;
+        q.vy = vx * sn + q.vy * c;
+    }
+    q.vy -= q.rise * dt;
+    q.vx += sway * 8.0 * dt;
+    q.vx -= q.vx * q.drag * dt;
+    q.vy -= q.vy * q.drag * dt;
+    q.x += q.vx * dt;
+    q.y += q.vy * dt;
+}
+
+// ---- how far these helpers draw ----
+
+/// How far past its head a `spark` with streak `max` and glow strength `glow` draws: the streak, or the point of light.
+pub fn spark_r(max: f64, glow: f64) -> f64 {
+    max.max(glow_radius(3.0, glow)) + 1.0
+}
+
+/// Where `wake` bodies are over `[0, life]`: they start anywhere in `x` and `y` (each `[lo, hi]`), leave at a speed in
+/// `vx` and `vy`, the projectile flying at `v`, drag `k` and gravity `g`. (Before the body's own size.)
+#[allow(clippy::too_many_arguments)]
+pub fn wake_reach(x: [f64; 2], y: [f64; 2], vx: [f64; 2], vy: [f64; 2], life: f64, v: f64, k: f64, g: f64) -> Extent {
+    const N: usize = 256;
+    let mut m = [f64::MAX, f64::MAX, f64::MIN, f64::MIN];
+    for i in 0..=N {
+        let age = life * i as f64 / N as f64;
+        for x0 in x {
+            for y0 in y {
+                for a in vx {
+                    for b in vy {
+                        let [px, py, _, _] = wake(x0, y0, a, b, age, v, k, g);
+                        m = [m[0].min(px), m[1].min(py), m[2].max(px), m[3].max(py)];
+                    }
+                }
+            }
+        }
+    }
+    Extent::new(-m[0], -m[1], m[2], m[3])
+}
+
+/// Launch velocities for puffs sent off at an angle in `a` and a speed in `v`: the ends and middle of both.
+pub fn fan(a: [f64; 2], v: [f64; 2]) -> Vec<[f64; 2]> {
+    let mut out = Vec::new();
+    for i in 0..=8 {
+        let g = a[0] + (a[1] - a[0]) * i as f64 / 8.0;
+        for s in v {
+            out.push([js::cos(g) * s, js::sin(g) * s]);
+        }
+    }
+    out
+}
+
+/// Launch velocities for puffs sent off at a horizontal speed in `vx` and a vertical one in `vy`: the corners.
+pub fn corners(vx: [f64; 2], vy: [f64; 2]) -> Vec<[f64; 2]> {
+    vx.iter().flat_map(|&x| vy.iter().map(move |&y| [x, y])).collect()
+}
+
+/// A group of `Smoke` puffs launched alike: where they start (`x`, `y`), their launch velocities, the ranges of
+/// `rise`, `drag` and `curl`, how long they live, their peak alpha `a` (fading out with `PUFF_FADE`) and their size:
+/// `r0` growing to `r1` at the fastest `grow`.
+pub struct Puffs {
+    pub x: [f64; 2],
+    pub y: [f64; 2],
+    pub launch: Vec<[f64; 2]>,
+    pub rise: [f64; 2],
+    pub drag: [f64; 2],
+    pub curl: [f64; 2],
+    pub life: f64,
+    pub a: f64,
+    pub r: [f64; 3],
+}
+
+/// Where the puffs go and how far they cover: `advance` run over the ends of every range at the sim's step, with the
+/// sideways push at its most either way (`Smoke` sways by up to 8 px/s²), and at each step the part of the disc `cloud`
+/// draws: where a puff's density `a * sqrt(1 - d²)` is at least `CLOUD_MIN`, while the puff is that dense.
+pub fn puffs_reach(p: &Puffs) -> Extent {
+    let ends = |r: [f64; 2]| if r[0] == r[1] { vec![r[0]] } else { vec![r[0], (r[0] + r[1]) / 2.0, r[1]] };
+    let [r0, r1, grow] = p.r;
+    let mut m = [-(r0 + 1.0), -(r0 + 1.0), r0 + 1.0, r0 + 1.0];
+    let steps = (p.life / SIM_STEP).ceil() as usize;
+    for l in &p.launch {
+        for rise in [p.rise[0], p.rise[1]] {
+            for drag in [p.drag[0], p.drag[1]] {
+                for curl in ends(p.curl) {
+                    for sway in [-1.0, 0.0, 1.0] {
+                        let mut q = SmokeAdd { x: 0.0, y: 0.0, vx: l[0], vy: l[1], rise, drag, curl, ..SmokeAdd::DEFAULT };
+                        for step in 1..=steps {
+                            advance(&mut q, SIM_STEP, sway);
+                            let age = step as f64 * SIM_STEP;
+                            let a = p.a * (1.0 - age / p.life).max(0.0).powf(PUFF_FADE);
+                            if a < CLOUD_MIN {
+                                break;
+                            }
+                            let r = (r0 + (r1 - r0) * (1.0 - (-grow * age).exp())) * (1.0 - (CLOUD_MIN / a).powi(2)).sqrt() + 1.0;
+                            m = [m[0].min(q.x - r), m[1].min(q.y - r), m[2].max(q.x + r), m[3].max(q.y + r)];
+                        }
+                    }
+                }
+            }
+        }
+    }
+    Extent::new(-(p.x[0] + m[0]), -(p.y[0] + m[1]), p.x[1] + m[2], p.y[1] + m[3])
+}
+
+/// The least density `cloud` draws anything at: a puff fainter than this alone leaves no pixel.
+pub const CLOUD_MIN: f64 = 0.05;
+/// The power a `Smoke` puff's alpha fades out with over its life.
+pub const PUFF_FADE: f64 = 1.3;
+
+/// How long of its `life` a puff of peak alpha `a`, fading out as `(1 - age / life).powf(fade)`, is dense enough for
+/// `cloud` to draw. Where it is too faint it only adds to puffs that are already drawn where it lies.
+pub fn visible(life: f64, a: f64, fade: f64) -> f64 {
+    life * (1.0 - (CLOUD_MIN / a).powf(1.0 / fade)).max(0.0)
+}
+
+/// What one lobe of a flash at (`x`, `y`) pointing along an angle in `af` covers: it starts `off` along the flash,
+/// points at an angle in `a` from the flash's, and is `len` long and `wid` wide.
+pub fn lobe_reach(x: f64, y: f64, af: [f64; 2], off: f64, a: [f64; 2], len: f64, wid: f64) -> Extent {
+    let (c, sn) = trig_range(af);
+    let start = rect([off * c[0], off * c[1]], [off * sn[0], off * sn[1]]);
+    Extent::point(x, y).plus(start).plus(ray_reach(0.0, 0.0, [af[0] + a[0], af[1] + a[1]], len + 1.0, wid + 1.1))
+}
+
+/// What a flash of `FlashShapeOpts` `o` at (`x`, `y`) pointing along an angle in `af` covers in its hero frame, at the
+/// widest `o.size`: every lobe from the offset it sits at along the flash, out along its own angle, plus the core.
+pub fn flash_reach(x: f64, y: f64, af: [f64; 2], o: &FlashShapeOpts) -> Extent {
+    let s = o.size;
+    let lobe = |off: f64, a: [f64; 2], len: f64, wid: f64| lobe_reach(x, y, af, off, a, len, wid);
+    let mut e = lobe(MAIN_OFF, [-MAIN_TILT, MAIN_TILT], MAIN_LEN[1] * s, MAIN_WID[1] * s);
+    e = e.union(lobe(SPIKE_OFF, [-SPIKE_TILT, SPIKE_TILT], o.spike[1] * s, SPIKE_WID[1] * s));
+    for sg in [-1.0, 1.0] {
+        let a = |r: [f64; 2]| if sg < 0.0 { [-r[1], -r[0]] } else { r };
+        e = e.union(lobe(RAY_OFF[1], a(DIAG_A), o.diag[1] * s, DIAG_WID[1] * s));
+        e = e.union(lobe(RAY_OFF[1], a(CROSS_A), o.cross[1] * s, CROSS_WID[1] * s));
+        e = e.union(lobe(RAY_OFF[1], a(BACK_A), o.back[1] * s, BACK_WID * s));
+    }
+    // the core disc, 1.6 wide and a little over, a half cell along the flash
+    e.union(Extent::point(x, y).grow(3.0))
+}
+
+/// How far a casing draws past where `casing` puts it: its cells, and the glint where it hits the floor.
+pub fn casing_r() -> f64 {
+    glow_radius(5.0, 0.55) + 1.0
+}
+
+/// Where `casing` puts a casing thrown from (`x`, `y`) at a speed in `vx` and `vy` (ranges), under `g`, off a floor
+/// at `floor`, over `[0, life]`, with its own draw radius `casing_r`.
+#[allow(clippy::too_many_arguments)]
+pub fn casing_reach(x: f64, y: f64, vx: [f64; 2], vy: [f64; 2], g: f64, floor: f64, bounce: f64, life: f64) -> Extent {
+    let mut m = [f64::MAX, f64::MAX, f64::MIN, f64::MIN];
+    for l in corners(vx, vy) {
+        let mut age = 0.0;
+        while age <= life {
+            let k = casing(x, y, l[0], l[1], 0.0, age, g, floor, bounce, 0.0);
+            m = [m[0].min(k.x), m[1].min(k.y), m[2].max(k.x), m[3].max(k.y)];
+            age += SIM_STEP;
+        }
+    }
+    Extent::new(-m[0], -m[1], m[2], m[3]).grow(casing_r())
 }

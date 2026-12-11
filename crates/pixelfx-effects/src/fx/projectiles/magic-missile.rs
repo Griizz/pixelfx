@@ -1,6 +1,7 @@
 // The gathering motes, star particles and burst flare follow Sprite Fusion's open-source energy bolt
 // (https://www.spritefusion.com/pixel-art-vfx/energy), MIT License, Copyright (c) 2026 Hugo Duprez.
-use pixelfx::core::fx::Step;
+use pixelfx::core::bounds::{self, glow_reach, reach, sweep, trace, Fly};
+use pixelfx::core::fx::{Geometry, Step};
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -9,7 +10,7 @@ pub static EFFECT: Effect = Effect {
         name: "Magic missile",
         desc: "Motes gather into an arcane orb at a hand `height` px above the floor (the origin); it weaves to its target trailing a twisting ribbon and bursts into a star of light.",
         tags: &["projectile", "magic", "arcane", "missile", "spell", "directional", "one-shot"],
-        geometry: fixed!(size: [208.0, 112.0], origin: [24.0, 104.0]),
+        geometry,
         duration: 1.9,
         loop_: false,
         fps: 30.0,
@@ -51,6 +52,106 @@ pub static EFFECT: Effect = Effect {
 };
 
 const CHARGE: f64 = 0.2;
+// what reaches: the orb on its path (its size at most what it overshoots to, a ring of light, its glows), the ribbon
+// it trails, the motes that spiral in at the hand and the motes and stars it sheds on the way, then the burst at the
+// end of the path (lights, motes, stars, sparks, lingering stars, flare, ring, sparkle)
+const SWING: f64 = 6.0;
+const GATHER: [f64; 2] = [12.0, 26.0];
+const GATHER_TIME: f64 = 0.14;
+const GATHER_SIZE: f64 = 0.8;
+const SHED_V: f64 = 50.0;
+const SHED_LIFE: [f64; 2] = [0.2, 0.4];
+const SHED_SIZE: f64 = 0.7;
+const STAR_JIT: f64 = 3.0;
+const STAR_V: f64 = 10.0;
+const STAR_LIFE: [f64; 2] = [0.25, 0.5];
+const STAR_SIZE: [f64; 2] = [0.6, 1.6];
+const BURST_LIGHTS: [[f64; 2]; 2] = [[52.0, 0.95], [22.0, 0.8]];
+const BURST_MOTE_V: [f64; 2] = [60.0, 150.0];
+const BURST_MOTE_EDGE: f64 = 0.65;
+const BURST_MOTE_LIFE: [f64; 2] = [0.25, 0.45];
+const BURST_MOTE_SIZE: [f64; 2] = [0.8, 1.8];
+const BURST_SPARK_V: [f64; 2] = [110.0, 240.0];
+const BURST_SPARK_EDGE: f64 = 0.5;
+const BURST_SPARK_LIFE: [f64; 2] = [0.12, 0.3];
+const BURST_SPARK_LIFT: f64 = 30.0;
+const LINGER_D: [f64; 2] = [4.0, 22.0];
+const LINGER_FLAT: f64 = 0.8;
+const LINGER_VY: [f64; 2] = [2.0, 8.0];
+const LINGER_LIFE: [f64; 2] = [0.5, 1.1];
+const LINGER_SIZE: [f64; 2] = [0.8, 2.6];
+const RIBBON_MIN: f64 = 0.4;
+const RIBBON_GLOW: [f64; 2] = [6.0, 0.25];
+const ORB_RIM: f64 = 1.4;
+const ORB_RING: f64 = 3.0;
+const ORB_GLOWS: [[f64; 2]; 2] = [[20.0, 0.65], [7.0, 0.5]];
+const BURST_FLARE: [f64; 2] = [26.0, 2.0];
+const BURST_RING: [f64; 3] = [4.0, 20.0, 2.5];
+const BURST_DISC: f64 = 6.0;
+const SPARKLE: [f64; 2] = [7.0, 0.6];
+
+// the path: out of the hand, weaving up and down twice, homing in on the target at the same height
+fn path(h: f64, x1: f64, weave: f64, turns: f64, u: f64) -> [f64; 2] {
+    [x1 * ease::in_out_sine(u) + js::sin(u * PI) * SWING, -h + js::sin(u * TAU * turns) * weave * js::sin(u * PI)]
+}
+
+// the velocities of what the burst throws at up to `hi`, slowed by `edge` of it on the way down (`sin a > 0`)
+fn thrown(hi: f64, edge: f64) -> ([f64; 2], [f64; 2]) {
+    let (mut vx, mut vy) = ([0.0_f64; 2], [0.0_f64; 2]);
+    for i in 0..256 {
+        let a = TAU * i as f64 / 256.0;
+        let v = hi * (1.0 - edge * js::max(0.0, js::sin(a)));
+        let (x, y) = (js::cos(a) * v, js::sin(a) * v);
+        vx = [vx[0].min(x), vx[1].max(x)];
+        vy = [vy[0].min(y), vy[1].max(y)];
+    }
+    (vx, vy)
+}
+
+fn geometry(o: &Opts) -> Geometry {
+    let n = |k: &str| o.num(k);
+    let (h, x1, orb, ribbon) = (n("height"), n("reach"), n("orb"), n("ribbon"));
+    let (px, py) = trace(1.0, |u| path(h, x1, n("weave"), n("turns"), u));
+    // `out_back` overshoots; the orb is that big at most
+    let grown = (0..=64).map(|i| ease::out_back(i as f64 / 64.0)).fold(0.0, js::max);
+    let r = 1.0 + orb * grown;
+    let mut moving = reach(0.0, 0.0, r + ORB_RING + 0.5).union(reach(0.0, 0.0, r + ORB_RIM)).union(reach(0.0, 0.0, ribbon + RIBBON_MIN + 0.5));
+    for [rad, k] in ORB_GLOWS {
+        moving = moving.union(glow_reach(0.0, 0.0, rad, k));
+    }
+    moving = moving.union(glow_reach(0.0, 0.0, RIBBON_GLOW[0], RIBBON_GLOW[1]));
+    let mut e = sweep(moving, px, py);
+    // motes spiral in from within `GATHER` of the hand, never further from it than where they began
+    e = e.union(bounds::mote(&Fly::at(0.0, -h, 0.0), GATHER_SIZE).grow(GATHER[1]));
+    let shed = Fly::over(px, py, [-SHED_V, SHED_V], [-SHED_V, SHED_V], SHED_LIFE[1]);
+    e = e.union(bounds::mote(&shed, SHED_SIZE));
+    let stars = Fly::over([px[0] - STAR_JIT, px[1] + STAR_JIT], [py[0] - STAR_JIT, py[1] + STAR_JIT], [-STAR_V, STAR_V], [-STAR_V, STAR_V], STAR_LIFE[1]);
+    e = e.union(bounds::twinkle(&stars, STAR_SIZE[1]));
+    let y = -h;
+    for [rad, k] in BURST_LIGHTS {
+        e = e.union(glow_reach(x1, y, rad, k));
+    }
+    if n("burst_motes") > 0.0 {
+        let (vx, vy) = thrown(BURST_MOTE_V[1], BURST_MOTE_EDGE);
+        let f = Fly::over([x1; 2], [y; 2], vx, vy, BURST_MOTE_LIFE[1]);
+        e = e.union(bounds::mote(&f, BURST_MOTE_SIZE[1])).union(bounds::twinkle(&f, BURST_MOTE_SIZE[1]));
+    }
+    if n("burst_sparks") > 0.0 {
+        let (vx, vy) = thrown(BURST_SPARK_V[1], BURST_SPARK_EDGE);
+        let f = Fly::over([x1; 2], [y; 2], vx, [vy[0] - BURST_SPARK_LIFT, vy[1] - BURST_SPARK_LIFT], BURST_SPARK_LIFE[1]);
+        e = e.union(bounds::spark(&f, 0.0));
+    }
+    if n("burst_stars") > 0.0 {
+        let d = LINGER_D[1];
+        let f = Fly::over([x1 - d, x1 + d], [y - d * LINGER_FLAT, y + d * LINGER_FLAT], [0.0; 2], [-LINGER_VY[1], -LINGER_VY[0]], LINGER_LIFE[1]);
+        e = e.union(bounds::twinkle(&f, LINGER_SIZE[1]));
+    }
+    e = e.union(reach(x1, y, BURST_FLARE[0] + BURST_FLARE[1]));
+    e = e.union(reach(x1, y, BURST_RING[0] + BURST_RING[1] + BURST_RING[2] / 2.0 + 1.0));
+    e = e.union(reach(x1, y, BURST_DISC + 1.0));
+    e = e.union(glow_reach(x1, y, 4.0 + 2.0 * SPARKLE[0], SPARKLE[1]));
+    e.slack().geometry()
+}
 
 #[derive(Clone, Copy)]
 struct TrailPt {
@@ -83,7 +184,7 @@ struct MagicMissile {
 impl MagicMissile {
     // the path: out of the hand, weaving up and down twice, homing in on the target at the same height
     fn pos(&self, u: f64) -> [f64; 2] {
-        [self.x1 * ease::in_out_sine(u) + js::sin(u * PI) * 6.0, -self.h + js::sin(u * TAU * self.turns) * self.weave * js::sin(u * PI)]
+        path(self.h, self.x1, self.weave, self.turns, u)
     }
 }
 
@@ -109,59 +210,59 @@ impl Sim for MagicMissile {
             // motes spiral in to the hand
             if r.chance(0.8) {
                 let a = r.range(0.0, TAU);
-                let d = r.range(12.0, 26.0);
-                let sp = d / 0.14;
+                let d = r.range(GATHER[0], GATHER[1]);
+                let sp = d / GATHER_TIME;
                 let col = r.pick(&[c[5], c[6], WHITE]);
-                self.ps.spawn(P::MOTE, js::cos(a) * d, -h + js::sin(a) * d, -js::cos(a) * sp - js::sin(a) * sp * 0.5, -js::sin(a) * sp + js::cos(a) * sp * 0.5, 0.14, col, 0.8, 0.0, 0);
+                self.ps.spawn(P::MOTE, js::cos(a) * d, -h + js::sin(a) * d, -js::cos(a) * sp - js::sin(a) * sp * 0.5, -js::sin(a) * sp + js::cos(a) * sp * 0.5, GATHER_TIME, col, GATHER_SIZE, 0.0, 0);
             }
         } else if t < CHARGE + self.fly {
             let u = (t - CHARGE) / self.fly;
             let [x, y] = self.pos(u);
             self.trail.push(TrailPt { x, y, t });
             if r.chance(0.6) {
-                let vx = r.range(-50.0, 50.0);
-                let vy = r.range(-50.0, 50.0);
-                let life = r.range(0.2, 0.4);
+                let vx = r.range(-SHED_V, SHED_V);
+                let vy = r.range(-SHED_V, SHED_V);
+                let life = r.range(SHED_LIFE[0], SHED_LIFE[1]);
                 let col = r.pick(&[c[4], c[5], c[6]]);
-                self.ps.spawn(P::MOTE, x, y, vx, vy, life, col, 0.7, 0.0, 0);
+                self.ps.spawn(P::MOTE, x, y, vx, vy, life, col, SHED_SIZE, 0.0, 0);
             }
             if r.chance(0.25) {
-                let px = x + r.range(-3.0, 3.0);
-                let py = y + r.range(-3.0, 3.0);
-                let vx = r.range(-10.0, 10.0);
-                let vy = r.range(-10.0, 10.0);
-                let life = r.range(0.25, 0.5);
-                let size = r.range(0.6, 1.6);
+                let px = x + r.range(-STAR_JIT, STAR_JIT);
+                let py = y + r.range(-STAR_JIT, STAR_JIT);
+                let vx = r.range(-STAR_V, STAR_V);
+                let vy = r.range(-STAR_V, STAR_V);
+                let life = r.range(STAR_LIFE[0], STAR_LIFE[1]);
+                let size = r.range(STAR_SIZE[0], STAR_SIZE[1]);
                 self.ps.spawn(P::STAR, px, py, vx, vy, life, c[6], size, 0.0, 0);
             }
         } else if !self.burst {
             self.burst = true;
             let y = -h;
-            self.lights.add(x1, y, 52.0, c[4], 0.95, 0.55);
-            self.lights.add(x1, y, 22.0, WHITE, 0.8, 0.12);
+            self.lights.add(x1, y, BURST_LIGHTS[0][0], c[4], BURST_LIGHTS[0][1], 0.55);
+            self.lights.add(x1, y, BURST_LIGHTS[1][0], WHITE, BURST_LIGHTS[1][1], 0.12);
             for i in 0..self.n_motes {
                 let a = r.range(0.0, TAU);
-                let sp = r.range(60.0, 150.0) * (1.0 - 0.65 * js::max(0.0, js::sin(a)));
-                let life = r.range(0.25, 0.45);
+                let sp = r.range(BURST_MOTE_V[0], BURST_MOTE_V[1]) * (1.0 - BURST_MOTE_EDGE * js::max(0.0, js::sin(a)));
+                let life = r.range(BURST_MOTE_LIFE[0], BURST_MOTE_LIFE[1]);
                 let col = r.pick(&[c[5], c[6], WHITE]);
-                let size = r.range(0.8, 1.8);
+                let size = r.range(BURST_MOTE_SIZE[0], BURST_MOTE_SIZE[1]);
                 self.ps.spawn(if i % 3 != 0 { P::MOTE } else { P::STAR }, x1, y, js::cos(a) * sp, js::sin(a) * sp, life, col, size, 0.0, 0);
             }
             for _ in 0..self.n_sparks {
                 let a = r.range(0.0, TAU);
-                let sp = r.range(110.0, 240.0) * (1.0 - 0.5 * js::max(0.0, js::sin(a)));
-                let life = r.range(0.12, 0.3);
-                self.ps.spawn(P::SPARK, x1, y, js::cos(a) * sp, js::sin(a) * sp - 30.0, life, WHITE, 1.0, 0.0, 0);
+                let sp = r.range(BURST_SPARK_V[0], BURST_SPARK_V[1]) * (1.0 - BURST_SPARK_EDGE * js::max(0.0, js::sin(a)));
+                let life = r.range(BURST_SPARK_LIFE[0], BURST_SPARK_LIFE[1]);
+                self.ps.spawn(P::SPARK, x1, y, js::cos(a) * sp, js::sin(a) * sp - BURST_SPARK_LIFT, life, WHITE, 1.0, 0.0, 0);
             }
             for _ in 0..self.n_stars {
                 let a = r.range(0.0, TAU);
-                let d = r.range(4.0, 22.0);
-                let vy = -r.range(2.0, 8.0);
-                let life = r.range(0.5, 1.1);
+                let d = r.range(LINGER_D[0], LINGER_D[1]);
+                let vy = -r.range(LINGER_VY[0], LINGER_VY[1]);
+                let life = r.range(LINGER_LIFE[0], LINGER_LIFE[1]);
                 let col = r.pick(&[c[6], WHITE, c[5]]);
-                let size = r.range(0.8, 2.6);
+                let size = r.range(LINGER_SIZE[0], LINGER_SIZE[1]);
                 let delay = r.range(0.05, 0.45);
-                self.ps.spawn(P::STAR, x1 + js::cos(a) * d, y + js::sin(a) * d * 0.8, 0.0, vy, life, col, size, delay, 0);
+                self.ps.spawn(P::STAR, x1 + js::cos(a) * d, y + js::sin(a) * d * LINGER_FLAT, 0.0, vy, life, col, size, delay, 0);
             }
         }
         self.ps.update(dt);
@@ -187,7 +288,7 @@ impl Sim for MagicMissile {
                 let tt = a.t + (b.t - a.t) * f;
                 let k = 1.0 - (now - tt) / tl;
                 let tw = js::sin(tt * 26.0);
-                let w = self.ribbon * k * tw.abs() + 0.4;
+                let w = self.ribbon * k * tw.abs() + RIBBON_MIN;
                 let face = tw > 0.0;
                 let x = a.x + dx * f;
                 let y = a.y + dy * f;
@@ -213,7 +314,7 @@ impl Sim for MagicMissile {
                 f += 0.5 / l;
             }
             if i % 3 == 0 {
-                p.glow(b.x, b.y, 6.0, c[4], 0.25 * (1.0 - (now - b.t) / tl));
+                p.glow(b.x, b.y, RIBBON_GLOW[0], c[4], RIBBON_GLOW[1] * (1.0 - (now - b.t) / tl));
             }
         }
         self.ps.draw(p, None);
@@ -222,29 +323,29 @@ impl Sim for MagicMissile {
             let k = if t < CHARGE { t / CHARGE } else { 1.0 };
             let [x, y] = if t < CHARGE { [0.0, -h] } else { self.pos((t - CHARGE) / self.fly) };
             let r = 1.0 + self.orb * ease::out_back(k);
-            p.circle(x, y, r + 1.4, c[3], 1.0);
+            p.circle(x, y, r + ORB_RIM, c[3], 1.0);
             p.circle(x, y, r + 0.4, c[5], 1.0);
             p.circle(x - 0.4, y - 0.4, r * 0.55, WHITE, 1.0);
             for i in 0..3 {
                 let a = t * 14.0 + (i as f64 * TAU) / 3.0;
-                p.px(x + js::cos(a) * (r + 3.0), y + js::sin(a) * (r + 3.0) * 0.6, if i != 0 { c[6] } else { WHITE });
+                p.px(x + js::cos(a) * (r + ORB_RING), y + js::sin(a) * (r + ORB_RING) * 0.6, if i != 0 { c[6] } else { WHITE });
             }
-            p.glow(x, y, 20.0, c[4], 0.65 * k);
-            p.glow(x, y, 7.0, c[6], 0.5 * k);
+            p.glow(x, y, ORB_GLOWS[0][0], c[4], ORB_GLOWS[0][1] * k);
+            p.glow(x, y, ORB_GLOWS[1][0], c[6], ORB_GLOWS[1][1] * k);
         }
         // the burst: a star flare and a ring that open out and fade
         let q = t - CHARGE - self.fly;
         if (0.0..0.5).contains(&q) {
             let e = q / 0.5;
             if e < 0.5 {
-                flare(p, x1, -h, 26.0 * js::pow(1.0 - e * 2.0, 1.2) + 2.0, 1.0 - e * 2.0, c);
+                flare(p, x1, -h, (BURST_FLARE[0]) * js::pow(1.0 - e * 2.0, 1.2) + BURST_FLARE[1], 1.0 - e * 2.0, c);
             }
             if e < 0.12 {
-                p.circle(x1, -h, 6.0 * (1.0 - e / 0.12) + 1.0, WHITE, 1.0);
+                p.circle(x1, -h, BURST_DISC * (1.0 - e / 0.12) + 1.0, WHITE, 1.0);
             }
-            p.ring(x1, -h, 4.0 + 20.0 * ease::out_cubic(e), js::max(1.0, 2.5 * (1.0 - e)), if e < 0.3 { c[6] } else { c[5] }, js::min(1.0, (1.0 - e) * 1.5));
+            p.ring(x1, -h, BURST_RING[0] + BURST_RING[1] * ease::out_cubic(e), js::max(1.0, BURST_RING[2] * (1.0 - e)), if e < 0.3 { c[6] } else { c[5] }, js::min(1.0, (1.0 - e) * 1.5));
             if e < 0.4 {
-                sparkle(p, x1, -h, 7.0 * (1.0 - e / 0.4), c[6], c[4], 0.6 * (1.0 - e / 0.4));
+                sparkle(p, x1, -h, SPARKLE[0] * (1.0 - e / 0.4), c[6], c[4], SPARKLE[1] * (1.0 - e / 0.4));
             }
         }
         self.lights.draw(p);

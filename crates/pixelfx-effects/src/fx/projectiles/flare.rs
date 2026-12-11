@@ -1,7 +1,8 @@
 // The spark, star and light recipes are adapted from Sprite Fusion's open-source explosion and sparkle
 // (https://www.spritefusion.com/pixel-art-vfx/explosion), MIT License, Copyright (c) 2026 Hugo Duprez.
-use super::lib_::{cloud, CloudOpts, Smoke, SmokeAdd};
-use pixelfx::core::fx::Step;
+use super::lib_::{cloud, corners, puffs_reach, CloudOpts, Puffs, Smoke, SmokeAdd};
+use pixelfx::core::bounds::{self, glow_reach, reach, rect, sweep, trace, Fly};
+use pixelfx::core::fx::{Geometry, Step};
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -10,7 +11,7 @@ pub static EFFECT: Effect = Effect {
         name: "Signal flare",
         desc: "A signal flare streaks up off the ground trailing sparks and smoke, bursts, and hangs as a pulsing red star that drips sparks under its own red-lit smoke, then gutters out.",
         tags: &["projectile", "flare", "signal", "fire", "smoke", "light", "one-shot"],
-        geometry: fixed!(size: [152.0, 232.0], origin: [76.0, 226.0]),
+        geometry,
         duration: 5.0,
         loop_: false,
         fps: 30.0,
@@ -51,6 +52,134 @@ pub static EFFECT: Effect = Effect {
 
 const RISE: f64 = 0.85;
 
+// what reaches (spread of `x` is a ± around the path): the rising head (the flame under it, its lights), the trail
+// it leaves (spread, how far below, drift, size, life, rise, drag, growth) and the sparks it sheds, the first puffs, the
+// burst (its lights, sparks, smoke), the star (its size and how much it flickers, the light round it, the flare
+// of the burst), the sparks it drips and the plume
+const HEAD_TAIL: f64 = 5.0;
+const HEAD_GLOWS: [[f64; 2]; 2] = [[14.0, 0.6], [4.0, 0.4]];
+const TRAIL: [f64; 3] = [0.6, 4.0, 6.0];
+const TRAIL_VY: [f64; 2] = [0.0, 8.0];
+const TRAIL_R: [f64; 3] = [1.3, 3.0, 4.8];
+const TRAIL_LIFE: [f64; 2] = [1.4, 2.1];
+const TRAIL_A: f64 = 0.5;
+const TRAIL_RISE: f64 = 3.0;
+const TRAIL_DRAG: f64 = 2.0;
+const TRAIL_GROW: f64 = 1.4;
+const TRAIL_SPARK: [f64; 4] = [3.0, 40.0, 20.0, 90.0];
+const TRAIL_SPARK_LIFE: [f64; 2] = [0.2, 0.45];
+const FIRST_LIGHT: [f64; 3] = [0.0, -3.0, 26.0];
+const FIRST_LIGHT_K: f64 = 0.8;
+const FIRST: [f64; 3] = [3.0, -2.0, 25.0];
+const FIRST_VY: [f64; 2] = [5.0, 20.0];
+const FIRST_R: [f64; 3] = [2.0, 4.0, 6.0];
+const FIRST_LIFE: [f64; 2] = [1.0, 1.6];
+const FIRST_A: f64 = 0.5;
+const FIRST_RISE: f64 = 6.0;
+const BURST_LIGHTS: [[f64; 2]; 2] = [[64.0, 0.9], [24.0, 0.8]];
+const BURST_SPARK_V: [f64; 2] = [70.0, 190.0];
+const BURST_SPARK_PUSH: f64 = -30.0;
+const BURST_SPARK_LIFE: [f64; 2] = [0.25, 0.7];
+const BURST_SMOKE: [f64; 2] = [3.0, 40.0];
+const BURST_SMOKE_VY: [f64; 2] = [-40.0, 10.0];
+const BURST_SMOKE_R: [f64; 3] = [2.5, 6.0, 9.0];
+const BURST_SMOKE_LIFE: [f64; 2] = [1.6, 2.4];
+const BURST_SMOKE_A: f64 = 0.55;
+const BURST_SMOKE_RISE: f64 = 10.0;
+const STAR_R: [f64; 2] = [2.0, 0.6];
+const STAR_RING: f64 = 1.2;
+const FLICKER: [f64; 3] = [0.8, 0.2, 0.08];
+const SPARKLE: [f64; 3] = [5.0, 3.0, 0.5];
+const SPARKLE_DIE: f64 = 0.15;
+const BURST_TIME: f64 = 0.25;
+const STAR_STEPS: usize = 512;
+// (radius, strength): the big glow shrinks with the star's life, then the others
+const STAR_GLOWS: [[f64; 2]; 3] = [[70.0, 0.55], [22.0, 0.5], [6.0, 0.35]];
+const BURST_FLARE: [f64; 2] = [22.0, 3.0];
+const DRIP: [f64; 4] = [1.5, 2.0, 30.0, 0.0];
+const DRIP_VY: [f64; 2] = [10.0, 60.0];
+const DRIP_LIFE: [f64; 2] = [0.35, 0.8];
+const PLUME: [f64; 3] = [1.5, -2.0, 8.0];
+const PLUME_VY: [f64; 2] = [15.0, 30.0];
+const PLUME_R: [f64; 3] = [2.0, 6.0, 10.0];
+const PLUME_LIFE: [f64; 2] = [1.6, 2.4];
+const PLUME_A: f64 = 0.5;
+const PLUME_RISE: f64 = 14.0;
+const PLUME_DRAG: f64 = 1.6;
+const PLUME_GROW: f64 = 1.2;
+
+// where the flare is `t` s after it left the ground: fast off it, slowing to the top; then the star hangs, sways and sinks
+fn rise_at(h: f64, t: f64) -> [f64; 2] {
+    [js::sin(t * 3.0) * 2.0 * (t / RISE), -h * ease::out_cubic(clamp01(t / RISE))]
+}
+fn star_at(h: f64, t: f64) -> [f64; 2] {
+    let u = t - RISE;
+    [js::sin(u * 1.6) * 3.0 + rise_at(h, RISE)[0], -h + u * 9.0 + js::sin(u * 2.3) * 1.5]
+}
+
+// the head's path and what it leaves, the burst where the star is born, the star's path while it burns and what it
+// sheds and lights
+fn geometry(o: &Opts) -> Geometry {
+    let (h, burn, gl) = (o.num("height"), o.num("burn"), o.num("glow"));
+    let (rx, ry) = trace(RISE, |t| rise_at(h, t));
+    let (bx, by) = trace(SIM_STEP, |u| star_at(h, RISE + u));
+    let (sx, sy) = trace(burn, |u| star_at(h, RISE + u));
+    let around = |e: Extent, x: [f64; 2], y: [f64; 2]| sweep(e, x, y);
+    let mut e = rect(rx, [ry[0] - 1.0, ry[1] + HEAD_TAIL]).grow(1.0);
+    for [r, k] in HEAD_GLOWS {
+        e = e.union(around(glow_reach(0.0, 0.0, r, k * gl), rx, ry));
+    }
+    let puffs = |e: Extent, x: [f64; 2], y: [f64; 2], p: Puffs| e.union(puffs_reach(&Puffs { x, y, ..p }));
+    let trail = Puffs { x: [0.0; 2], y: [0.0; 2], launch: corners([-TRAIL[2], TRAIL[2]], TRAIL_VY), rise: [TRAIL_RISE; 2], drag: [TRAIL_DRAG; 2], curl: [0.0; 2], life: TRAIL_LIFE[1], a: TRAIL_A, r: [TRAIL_R[0], TRAIL_R[2], TRAIL_GROW] };
+    e = puffs(e, [rx[0] - TRAIL[0], rx[1] + TRAIL[0]], [ry[0] + TRAIL[1], ry[1] + TRAIL[1]], trail);
+    let first_y = rise_at(h, SIM_STEP)[1];
+    // the first step is already off the ground
+    let drop = bounds::spark(&Fly::over(rx, [ry[0] + TRAIL_SPARK[0], first_y + TRAIL_SPARK[0]], [-TRAIL_SPARK[1], TRAIL_SPARK[1]], [TRAIL_SPARK[2], TRAIL_SPARK[3]], TRAIL_SPARK_LIFE[1]), 0.0);
+    e = e.union(drop).union(glow_reach(FIRST_LIGHT[0], FIRST_LIGHT[1], FIRST_LIGHT[2], FIRST_LIGHT_K));
+    let first = Puffs { x: [-FIRST[0], FIRST[0]], y: [FIRST[1]; 2], launch: corners([-FIRST[2], FIRST[2]], [-FIRST_VY[1], -FIRST_VY[0]]), rise: [FIRST_RISE; 2], drag: [SmokeAdd::DEFAULT.drag; 2], curl: [0.0; 2], life: FIRST_LIFE[1], a: FIRST_A, r: [FIRST_R[0], FIRST_R[2], SmokeAdd::DEFAULT.grow] };
+    e = e.union(puffs_reach(&first));
+    for [r, k] in BURST_LIGHTS {
+        e = e.union(around(glow_reach(0.0, 0.0, r, k), bx, by));
+    }
+    if o.num("burst_sparks") > 0.0 {
+        let burst = Fly::over(bx, by, [0.0; 2], [0.0; 2], BURST_SPARK_LIFE[1]).polar([0.0, TAU], BURST_SPARK_V).push([0.0; 2], [BURST_SPARK_PUSH; 2]);
+        e = e.union(bounds::spark(&burst, 0.0));
+    }
+    if o.num("burst_smoke") > 0.0 {
+        let smoke = Puffs { x: [0.0; 2], y: [0.0; 2], launch: corners([-BURST_SMOKE[1], BURST_SMOKE[1]], BURST_SMOKE_VY), rise: [BURST_SMOKE_RISE; 2], drag: [SmokeAdd::DEFAULT.drag; 2], curl: [0.0; 2], life: BURST_SMOKE_LIFE[1], a: BURST_SMOKE_A, r: [BURST_SMOKE_R[0], BURST_SMOKE_R[2], SmokeAdd::DEFAULT.grow] };
+        e = puffs(e, [bx[0] - BURST_SMOKE[0], bx[1] + BURST_SMOKE[0]], [by[0] - BURST_SMOKE[0], by[1] + BURST_SMOKE[0]], smoke);
+    }
+    // the star over its life: it sinks as it dies, so its light is only wide while it is high
+    let fl = FLICKER[0] + FLICKER[1] + FLICKER[2];
+    let steps = if burn > 0.0 { STAR_STEPS } else { 0 };
+    let mut star = Extent::ZERO;
+    for i in 0..=steps {
+        let u = burn * i as f64 / STAR_STEPS as f64;
+        let die = 1.0 - smooth(0.78, 1.0, u / burn);
+        let [x, y] = star_at(h, RISE + u);
+        star = star.union(reach(x, y, (STAR_R[0] + STAR_R[1] * fl) * (0.4 + 0.6 * die) * o.num("star_size") + STAR_RING));
+        if die > SPARKLE_DIE {
+            star = star.union(glow_reach(x, y, 4.0 + 2.0 * js::round((SPARKLE[0] + SPARKLE[1] * fl) * die), SPARKLE[2] * die));
+        }
+        if u < BURST_TIME {
+            star = star.union(reach(x, y, BURST_FLARE[0] + BURST_FLARE[1]));
+        }
+        star = star.union(glow_reach(x, y, STAR_GLOWS[0][0] * (0.6 + 0.4 * die), STAR_GLOWS[0][1] * fl * die * gl));
+        star = star.union(glow_reach(x, y, STAR_GLOWS[1][0], STAR_GLOWS[1][1] * fl * die * gl));
+        star = star.union(glow_reach(x, y, STAR_GLOWS[2][0], STAR_GLOWS[2][1] * die * gl));
+    }
+    e = e.union(star.grow(0.5));
+    if o.num("drip") > 0.0 {
+        let drip = Fly::over([sx[0] - DRIP[0], sx[1] + DRIP[0]], [sy[0] + DRIP[1], sy[1] + DRIP[1]], [-DRIP[2], DRIP[2]], DRIP_VY, DRIP_LIFE[1]);
+        e = e.union(bounds::spark(&drip, 0.0));
+    }
+    if o.num("plume") > 0.0 {
+        let plume = Puffs { x: [0.0; 2], y: [0.0; 2], launch: corners([-PLUME[2], PLUME[2]], [-PLUME_VY[1], -PLUME_VY[0]]), rise: [PLUME_RISE; 2], drag: [PLUME_DRAG; 2], curl: [0.0; 2], life: PLUME_LIFE[1], a: PLUME_A, r: [PLUME_R[0], PLUME_R[2], PLUME_GROW] };
+        e = puffs(e, [sx[0] - PLUME[0], sx[1] + PLUME[0]], [sy[0] + PLUME[1], sy[1] + PLUME[1]], plume);
+    }
+    e.slack().geometry()
+}
+
 struct Flare {
     c: Vec<u32>,
     sm: Vec<u32>,
@@ -77,11 +206,10 @@ struct Flare {
 impl Flare {
     // the rise: fast off the ground, slowing to the top; then the star hangs, sways and sinks slowly
     fn rise(&self, t: f64) -> [f64; 2] {
-        [js::sin(t * 3.0) * 2.0 * (t / RISE), -self.h * ease::out_cubic(clamp01(t / RISE))]
+        rise_at(self.h, t)
     }
     fn star(&self, t: f64) -> [f64; 2] {
-        let u = t - RISE;
-        [js::sin(u * 1.6) * 3.0 + self.rise(RISE)[0], -self.h + u * 9.0 + js::sin(u * 2.3) * 1.5]
+        star_at(self.h, t)
     }
 }
 
@@ -96,19 +224,19 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
     let mut smoke = Smoke::new(r.clone());
     let mut lights = Lights::new();
     let wr = vec![c[0], c[1], mix(c[2], sm[2], 0.45), mix(c[3], sm[3], 0.35), c[4], c[5], c[6]];
-    lights.add(0.0, -3.0, 26.0, c[4], 0.8, 0.25);
+    lights.add(FIRST_LIGHT[0], FIRST_LIGHT[1], FIRST_LIGHT[2], c[4], FIRST_LIGHT_K, 0.25);
     for _ in 0..5 {
         smoke.add(SmokeAdd {
-            x: r.range(-3.0, 3.0),
-            y: -2.0,
-            vx: r.range(-25.0, 25.0),
-            vy: -r.range(5.0, 20.0),
-            r0: 2.0,
-            r1: r.range(4.0, 6.0),
-            life: r.range(1.0, 1.6),
-            a: 0.5,
+            x: r.range(-FIRST[0], FIRST[0]),
+            y: FIRST[1],
+            vx: r.range(-FIRST[2], FIRST[2]),
+            vy: -r.range(FIRST_VY[0], FIRST_VY[1]),
+            r0: FIRST_R[0],
+            r1: r.range(FIRST_R[1], FIRST_R[2]),
+            life: r.range(FIRST_LIFE[0], FIRST_LIFE[1]),
+            a: FIRST_A,
             warm: 0.8,
-            rise: 6.0,
+            rise: FIRST_RISE,
             ..SmokeAdd::DEFAULT
         });
     }
@@ -127,52 +255,52 @@ impl Sim for Flare {
             self.emit += js::hypot(x - px, y - py) / self.trail_gap;
             while self.emit > 1.0 {
                 self.smoke.add(SmokeAdd {
-                    x: x + r.range(-0.6, 0.6),
-                    y: y + 4.0,
-                    vx: r.range(-6.0, 6.0),
-                    vy: r.range(0.0, 8.0),
-                    r0: 1.3,
-                    r1: r.range(3.0, 4.8),
-                    life: r.range(1.4, 2.1),
-                    a: 0.5,
+                    x: x + r.range(-TRAIL[0], TRAIL[0]),
+                    y: y + TRAIL[1],
+                    vx: r.range(-TRAIL[2], TRAIL[2]),
+                    vy: r.range(TRAIL_VY[0], TRAIL_VY[1]),
+                    r0: TRAIL_R[0],
+                    r1: r.range(TRAIL_R[1], TRAIL_R[2]),
+                    life: r.range(TRAIL_LIFE[0], TRAIL_LIFE[1]),
+                    a: TRAIL_A,
                     b: 0.95,
                     warm: 0.9,
-                    rise: 3.0,
-                    drag: 2.0,
-                    grow: 1.4,
+                    rise: TRAIL_RISE,
+                    drag: TRAIL_DRAG,
+                    grow: TRAIL_GROW,
                     ..SmokeAdd::DEFAULT
                 });
                 self.emit -= 1.0;
             }
             if r.chance(0.5) {
-                let vx = r.range(-40.0, 40.0);
-                let vy = r.range(20.0, 90.0);
-                let life = r.range(0.2, 0.45);
-                self.ps.spawn(P::SPARK, x, y + 3.0, vx, vy, life, WHITE, 1.0, 0.0, 0);
+                let vx = r.range(-TRAIL_SPARK[1], TRAIL_SPARK[1]);
+                let vy = r.range(TRAIL_SPARK[2], TRAIL_SPARK[3]);
+                let life = r.range(TRAIL_SPARK_LIFE[0], TRAIL_SPARK_LIFE[1]);
+                self.ps.spawn(P::SPARK, x, y + TRAIL_SPARK[0], vx, vy, life, WHITE, 1.0, 0.0, 0);
             }
         } else if !self.burst {
             self.burst = true;
             let [x, y] = self.star(t);
-            self.lights.add(x, y, 64.0, c[4], 0.9, 0.5);
-            self.lights.add(x, y, 24.0, WHITE, 0.8, 0.12);
+            self.lights.add(x, y, BURST_LIGHTS[0][0], c[4], BURST_LIGHTS[0][1], 0.5);
+            self.lights.add(x, y, BURST_LIGHTS[1][0], WHITE, BURST_LIGHTS[1][1], 0.12);
             for _ in 0..self.burst_sparks {
                 let a = r.range(0.0, TAU);
-                let sp = r.range(70.0, 190.0);
-                let life = r.range(0.25, 0.7);
-                self.ps.spawn(P::SPARK, x, y, js::cos(a) * sp, js::sin(a) * sp - 30.0, life, WHITE, 1.0, 0.0, 0);
+                let sp = r.range(BURST_SPARK_V[0], BURST_SPARK_V[1]);
+                let life = r.range(BURST_SPARK_LIFE[0], BURST_SPARK_LIFE[1]);
+                self.ps.spawn(P::SPARK, x, y, js::cos(a) * sp, js::sin(a) * sp + BURST_SPARK_PUSH, life, WHITE, 1.0, 0.0, 0);
             }
             for _ in 0..self.burst_smoke {
                 self.smoke.add(SmokeAdd {
-                    x: x + r.range(-3.0, 3.0),
-                    y: y + r.range(-3.0, 3.0),
-                    vx: r.range(-40.0, 40.0),
-                    vy: r.range(-40.0, 10.0),
-                    r0: 2.5,
-                    r1: r.range(6.0, 9.0),
-                    life: r.range(1.6, 2.4),
-                    a: 0.55,
+                    x: x + r.range(-BURST_SMOKE[0], BURST_SMOKE[0]),
+                    y: y + r.range(-BURST_SMOKE[0], BURST_SMOKE[0]),
+                    vx: r.range(-BURST_SMOKE[1], BURST_SMOKE[1]),
+                    vy: r.range(BURST_SMOKE_VY[0], BURST_SMOKE_VY[1]),
+                    r0: BURST_SMOKE_R[0],
+                    r1: r.range(BURST_SMOKE_R[1], BURST_SMOKE_R[2]),
+                    life: r.range(BURST_SMOKE_LIFE[0], BURST_SMOKE_LIFE[1]),
+                    a: BURST_SMOKE_A,
                     warm: 1.0,
-                    rise: 10.0,
+                    rise: BURST_SMOKE_RISE,
                     drag: 2.5,
                     ..SmokeAdd::DEFAULT
                 });
@@ -184,28 +312,28 @@ impl Sim for Flare {
             let power = 1.0 - smooth(0.75, 1.0, k);
             self.drip += dt * self.drip_rate * power;
             while self.drip > 1.0 {
-                let px = x + r.range(-1.5, 1.5);
-                let vx = r.range(-30.0, 30.0);
-                let vy = r.range(10.0, 60.0);
-                let life = r.range(0.35, 0.8);
-                self.ps.spawn(P::SPARK, px, y + 2.0, vx, vy, life, WHITE, 1.0, 0.0, 0);
+                let px = x + r.range(-DRIP[0], DRIP[0]);
+                let vx = r.range(-DRIP[2], DRIP[2]);
+                let vy = r.range(DRIP_VY[0], DRIP_VY[1]);
+                let life = r.range(DRIP_LIFE[0], DRIP_LIFE[1]);
+                self.ps.spawn(P::SPARK, px, y + DRIP[1], vx, vy, life, WHITE, 1.0, 0.0, 0);
                 self.drip -= 1.0;
             }
             if r.chance(dt * self.plume * power) {
                 self.smoke.add(SmokeAdd {
-                    x: x + r.range(-1.5, 1.5),
-                    y: y - 2.0,
-                    vx: r.range(-8.0, 8.0),
-                    vy: -r.range(15.0, 30.0),
-                    r0: 2.0,
-                    r1: r.range(6.0, 10.0),
-                    life: r.range(1.6, 2.4) * (1.0 - 0.4 * k),
-                    a: 0.5,
+                    x: x + r.range(-PLUME[0], PLUME[0]),
+                    y: y + PLUME[1],
+                    vx: r.range(-PLUME[2], PLUME[2]),
+                    vy: -r.range(PLUME_VY[0], PLUME_VY[1]),
+                    r0: PLUME_R[0],
+                    r1: r.range(PLUME_R[1], PLUME_R[2]),
+                    life: r.range(PLUME_LIFE[0], PLUME_LIFE[1]) * (1.0 - 0.4 * k),
+                    a: PLUME_A,
                     b: 0.85,
                     warm: 1.0,
-                    rise: 14.0,
-                    drag: 1.6,
-                    grow: 1.2,
+                    rise: PLUME_RISE,
+                    drag: PLUME_DRAG,
+                    grow: PLUME_GROW,
                     ..SmokeAdd::DEFAULT
                 });
             }
@@ -230,39 +358,39 @@ impl Sim for Flare {
         if t < RISE {
             // the rising flare: a white-hot head, a short red flame under it
             let [x, y] = self.rise(t);
-            p.line(x, y + 1.0, x, y + 5.0, |u: f64| if u < 0.3 { c[6] } else if u < 0.7 { c[4] } else { c[3] }, 1.0);
+            p.line(x, y + 1.0, x, y + HEAD_TAIL, |u: f64| if u < 0.3 { c[6] } else if u < 0.7 { c[4] } else { c[3] }, 1.0);
             p.px(x, y, WHITE);
             p.px(x, y - 1.0, c[6]);
-            p.glow(x, y, 14.0, c[4], 0.6 * gl);
-            p.glow(x, y, 4.0, WHITE, 0.4 * gl);
+            p.glow(x, y, HEAD_GLOWS[0][0], c[4], HEAD_GLOWS[0][1] * gl);
+            p.glow(x, y, HEAD_GLOWS[1][0], WHITE, HEAD_GLOWS[1][1] * gl);
         } else if t < RISE + burn {
             let [x, y] = self.star(t);
             let u = t - RISE;
             let k = u / burn;
             let fr = (t * 30.0).floor();
-            let fl = 0.8 + 0.2 * rand!(fr, 3) + 0.08 * js::sin(u * 19.0);
+            let fl = FLICKER[0] + FLICKER[1] * rand!(fr, 3) + FLICKER[2] * js::sin(u * 19.0);
             let die = 1.0 - smooth(0.78, 1.0, k);
             // the burst: a flash of white and rays for a moment
-            if u < 0.25 {
-                let e = u / 0.25;
-                flare(p, x, y, 22.0 * (1.0 - e) + 3.0, 1.0 - e, c);
+            if u < BURST_TIME {
+                let e = u / BURST_TIME;
+                flare(p, x, y, BURST_FLARE[0] * (1.0 - e) + BURST_FLARE[1], 1.0 - e, c);
                 if e < 0.25 {
                     p.circle(x, y, 5.0 * (1.0 - e * 3.0) + 1.0, WHITE, 1.0);
                 }
             }
             // the star: a hot ball with a long cross of light that pulses, guttering at the end
-            let r = (2.0 + 0.6 * fl) * (0.4 + 0.6 * die) * self.star_size;
-            p.circle(x, y, r + 1.2, c[3], 1.0);
+            let r = (STAR_R[0] + STAR_R[1] * fl) * (0.4 + 0.6 * die) * self.star_size;
+            p.circle(x, y, r + STAR_RING, c[3], 1.0);
             p.circle(x, y, r, if die > 0.4 { c[5] } else { c[4] }, 1.0);
             if die > 0.25 {
                 p.circle(x - 0.3, y - 0.3, r * 0.55, if die > 0.6 { WHITE } else { c[6] }, 1.0);
             }
-            if die > 0.15 && rand!(fr, 9) > 0.15 {
-                sparkle(p, x, y, js::round((5.0 + 3.0 * fl) * die), c[6], c[4], 0.5 * die);
+            if die > SPARKLE_DIE && rand!(fr, 9) > 0.15 {
+                sparkle(p, x, y, js::round((SPARKLE[0] + SPARKLE[1] * fl) * die), c[6], c[4], SPARKLE[2] * die);
             }
-            p.glow(x, y, 70.0 * (0.6 + 0.4 * die), c[3], 0.55 * fl * die * gl);
-            p.glow(x, y, 22.0, c[4], 0.5 * fl * die * gl);
-            p.glow(x, y, 6.0, WHITE, 0.35 * die * gl);
+            p.glow(x, y, STAR_GLOWS[0][0] * (0.6 + 0.4 * die), c[3], STAR_GLOWS[0][1] * fl * die * gl);
+            p.glow(x, y, STAR_GLOWS[1][0], c[4], STAR_GLOWS[1][1] * fl * die * gl);
+            p.glow(x, y, STAR_GLOWS[2][0], WHITE, STAR_GLOWS[2][1] * die * gl);
         }
         self.lights.draw(p);
     }

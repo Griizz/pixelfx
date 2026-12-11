@@ -1,7 +1,8 @@
 // The flash lobes, spark, smoke wisp and casing recipes are adapted from Sprite Fusion's open-source
 // muzzle-flash (https://www.spritefusion.com/pixel-art-vfx/muzzle-flash), MIT License, Copyright (c) 2026 Hugo Duprez.
-use super::lib_::{casing, cloud, draw_casing, flash, flash_shape, spark, CloudOpts, CloudPuff, FlashShapeOpts};
-use pixelfx::core::fx::Step;
+use super::lib_::{casing, casing_reach, cloud, draw_casing, flash, flash_reach, flash_shape, spark, spark_r, visible, CloudOpts, CloudPuff, FlashShapeOpts};
+use pixelfx::core::bounds::{flight, glow_reach, Fly};
+use pixelfx::core::fx::{Geometry, Step};
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -10,7 +11,7 @@ pub static EFFECT: Effect = Effect {
         name: "SMG burst",
         desc: "Sustained fire at twelve rounds a second: each shot a different spiky flash with a white core, sparks, smoke wisps piling up and drifting, brass casings bouncing on the floor.",
         tags: &["projectile", "muzzle", "gun", "automatic", "flash", "smoke", "casing", "directional", "loop"],
-        geometry: fixed!(size: [112.0, 72.0], origin: [56.0, ORIGIN_Y]),
+        geometry,
         duration: D,
         loop_: true,
         fps: 30.0,
@@ -64,6 +65,105 @@ fn shots(t: f64, d: f64, n: usize, life: f64, mut f: impl FnMut(usize, f64)) {
     }
 }
 
+// what reaches: the haze each shot leaves (the wisps' speed, drag, drift, lift and size; the one out of the port
+// starts behind), the flash (its tilt and size, the lobes' lengths), the sparks and grains (angle, speed, life; the
+// grains are slower and live longer), the casing and the lights (their pop fades from `exp(-LIGHT_AT / LIGHT_TAU)`)
+const HAZE_LIFE: [f64; 2] = [1.5, 2.2];
+const HAZE_VX: [f64; 2] = [45.0, 100.0];
+const PORT_VX: [f64; 2] = [-12.0, 6.0];
+const HAZE_VY: [f64; 2] = [4.0, 16.0];
+const PORT_VY: [f64; 2] = [14.0, 26.0];
+const HAZE_DRAG: [f64; 2] = [3.2, 2.4];
+const HAZE_DRIFT: [f64; 2] = [3.0, 7.0];
+const HAZE_SWAY: f64 = 2.5;
+const HAZE_LIFT: [f64; 2] = [9.0, 16.0];
+const HAZE_R: [f64; 2] = [2.0, 4.5];
+const HAZE_R0: [f64; 2] = [1.2, 1.0];
+// how dense a wisp gets (the others', then the port's) and the power it fades out with
+const HAZE_A: [f64; 2] = [0.34, 0.24];
+const HAZE_FADE: f64 = 1.6;
+const HAZE_AT: [f64; 3] = [3.0, -7.0, -2.0];
+const TILT: [f64; 2] = [-0.06, 0.06];
+const FLASH_SIZE: [f64; 2] = [0.95, 1.2];
+const SPIKE: [f64; 2] = [12.0, 21.0];
+const DIAG: [f64; 2] = [6.0, 11.0];
+const CROSS: [f64; 2] = [4.0, 7.5];
+const BACK: [f64; 2] = [2.5, 5.0];
+const SPARK_AT: f64 = 2.0;
+const SPARK_LIFE: [f64; 2] = [0.05, 0.16];
+const SPARK_A: [f64; 2] = [-0.3, 0.3];
+const SPARK_V: [f64; 2] = [170.0, 380.0];
+const GRAIN_LIFE: f64 = 1.8;
+const GRAIN_V: f64 = 0.5;
+const SPARK_G: f64 = 420.0;
+const SPARK_DRAG: f64 = 2.2;
+const SPARK_GLOW: f64 = 0.45;
+const SPARK_LEN: f64 = 9.0;
+const SHELL_AT: [f64; 2] = [-7.0, -1.0];
+const SHELL_VX: [f64; 2] = [18.0, 48.0];
+const SHELL_VY: [f64; 2] = [85.0, 135.0];
+const SHELL_G: f64 = 850.0;
+const SHELL_FLOOR: f64 = -0.5;
+const SHELL_BOUNCE: f64 = 0.42;
+const LIGHT_AT: f64 = 0.008;
+const LIGHT_TAU: f64 = 0.03;
+// (x, radius, strength): at the muzzle (twice), then the floor
+const GLOWS: [[f64; 3]; 3] = [[4.0, 26.0, 0.8], [2.0, 7.0, 0.45], [2.0, 12.0, 0.16]];
+
+// where a wisp is `a` seconds after it left: pushed forward by its launch, which the drag eats, pulled back by
+// `drift`, swayed by `sway` (a sine, -1 to 1) and lifted by `lift`
+#[allow(clippy::too_many_arguments)]
+fn wisp_at(my: f64, port: bool, a: f64, vx: f64, vy: f64, drift: f64, sway: f64, lift: f64) -> [f64; 2] {
+    let x = (if port { HAZE_AT[1] } else { 0.0 + HAZE_AT[0] }) + (vx * (1.0 - js::exp(-HAZE_DRAG[0] * a))) / HAZE_DRAG[0] - drift * a * a + sway * a * HAZE_SWAY;
+    let y = (if port { my + HAZE_AT[2] } else { my }) + (vy * (1.0 - js::exp(-HAZE_DRAG[1] * a))) / HAZE_DRAG[1] - 0.5 * lift * a * a;
+    [x, y]
+}
+
+// the haze (the wisps' ends, scanned over their life, held to the old canvas's top), the flash, the sparks, the
+// casing and the lights
+fn geometry(o: &Opts) -> Geometry {
+    let my = -o.num("height");
+    let top = -ORIGIN_Y + 1.0;
+    let mut m = [f64::MAX, f64::MAX, f64::MIN, f64::MIN];
+    for (port, vx, vy) in [(false, HAZE_VX, [HAZE_VY[0], HAZE_VY[1]]), (true, PORT_VX, PORT_VY)] {
+        // a wisp is only drawn while it is dense enough
+        let seen = visible(HAZE_LIFE[1], HAZE_A[usize::from(port)] * o.num("smoke_density"), HAZE_FADE);
+        for vx in [vx[0] * if port { 1.0 } else { 0.6 }, vx[1]] {
+            for vy in [-vy[0], -vy[1]] {
+                for drift in HAZE_DRIFT {
+                    for lift in HAZE_LIFT {
+                        for sway in [-1.0, 1.0] {
+                            for i in 0..=256 {
+                                let [x, y] = wisp_at(my, port, seen * i as f64 / 256.0, vx, vy, drift, sway, lift);
+                                m = [m[0].min(x), m[1].min(y), m[2].max(x), m[3].max(y)];
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    // a puff whose top edge is past the old canvas's is not drawn
+    let mut e = Extent::new(-m[0], -m[1], m[2], m[3]).intersect(Extent::new(f64::INFINITY, -(top + 1.0 + HAZE_R0[1]), f64::INFINITY, f64::INFINITY)).grow(HAZE_R0[0] + HAZE_R[1] + 1.0);
+    let size = FLASH_SIZE[1] * o.num("flash_size");
+    e = e.union(flash_reach(0.0, my, TILT, &FlashShapeOpts { size, spike: SPIKE, diag: DIAG, cross: CROSS, back: BACK, ..Default::default() }));
+    let spat = |life: f64, v: f64| Fly::at(SPARK_AT, my, life).polar(SPARK_A, [SPARK_V[0] * v, SPARK_V[1] * v]);
+    if o.num("sparks") > 0.0 {
+        e = e.union(flight(&spat(SPARK_LIFE[1], 1.0), SPARK_G, SPARK_DRAG).grow(spark_r(SPARK_LEN, SPARK_GLOW)));
+    }
+    if o.num("grains") > 0.0 {
+        e = e.union(flight(&spat(SPARK_LIFE[1] * GRAIN_LIFE, GRAIN_V), SPARK_G, SPARK_DRAG).grow(1.0));
+    }
+    if o.flag("casing") {
+        e = e.union(casing_reach(SHELL_AT[0], my + SHELL_AT[1], [-SHELL_VX[1], -SHELL_VX[0]], [-SHELL_VY[1], -SHELL_VY[0]], SHELL_G, SHELL_FLOOR, SHELL_BOUNCE, D));
+    }
+    let pop = js::exp(-LIGHT_AT / LIGHT_TAU);
+    for (i, [x, r, k]) in GLOWS.into_iter().enumerate() {
+        e = e.union(glow_reach(x, if i < 2 { my } else { 0.0 }, r, k * pop * o.num("glow")));
+    }
+    e.slack().geometry()
+}
+
 pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
     let f = fit(&o.ramp("palette"), 9);
     let b = fit(&o.ramp("brass"), 4);
@@ -85,7 +185,7 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
     shots(t, D, n, 2.2, |s, age| {
         for j in 0..3 {
             let r = rng!(s_, s, j, 3);
-            let life = r.range(1.5, 2.2);
+            let life = r.range(HAZE_LIFE[0], HAZE_LIFE[1]);
             let dl = j as f64 * 0.03;
             if age < dl || age - dl >= life {
                 continue;
@@ -94,11 +194,13 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
             let k = a / life;
             let port = j == 2;
             // a push forward that dies fast, then the warm gas lifts it and the air drifts it back over the gun
-            let vx = if port { r.range(-12.0, 6.0) } else { r.range(45.0, 100.0) * (1.0 - j as f64 * 0.4) };
-            let vy = if port { -r.range(14.0, 26.0) } else { -r.range(4.0, 16.0) };
-            let x = (if port { -7.0 } else { mx + 3.0 }) + (vx * (1.0 - js::exp(-3.2 * a))) / 3.2 - r.range(3.0, 7.0) * a * a + js::sin(a * 2.1 + r.range(0.0, TAU)) * a * 2.5;
-            let y = (if port { my - 2.0 } else { my }) + (vy * (1.0 - js::exp(-2.4 * a))) / 2.4 - 0.5 * r.range(9.0, 16.0) * a * a;
-            let rad = (if port { 1.0 } else { 1.2 }) + r.range(2.0, 4.5) * (1.0 - js::exp(-1.4 * a));
+            let vx = if port { r.range(PORT_VX[0], PORT_VX[1]) } else { r.range(HAZE_VX[0], HAZE_VX[1]) * (1.0 - j as f64 * 0.4) };
+            let vy = if port { -r.range(PORT_VY[0], PORT_VY[1]) } else { -r.range(HAZE_VY[0], HAZE_VY[1]) };
+            let drift = r.range(HAZE_DRIFT[0], HAZE_DRIFT[1]);
+            let phase = r.range(0.0, TAU);
+            let lift = r.range(HAZE_LIFT[0], HAZE_LIFT[1]);
+            let [x, y] = wisp_at(my, port, a, vx, vy, drift, js::sin(a * 2.1 + phase), lift);
+            let rad = (if port { HAZE_R0[1] } else { HAZE_R0[0] }) + r.range(HAZE_R[0], HAZE_R[1]) * (1.0 - js::exp(-1.4 * a));
             if y - rad < top + 1.0 {
                 continue;
             }
@@ -107,7 +209,7 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
                 x,
                 y,
                 r: rad,
-                a: js::min(1.0, a * 10.0) * js::pow(1.0 - k, 1.6) * (if port { 0.24 } else { 0.34 }) * edge * haze,
+                a: js::min(1.0, a * 10.0) * js::pow(1.0 - k, HAZE_FADE) * (if port { HAZE_A[1] } else { HAZE_A[0] }) * edge * haze,
                 b: clamp01(0.92 - k * 0.6),
                 w: pop * js::exp(-js::hypot(x - mx, y - my) / 9.0),
             });
@@ -122,11 +224,11 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
             return;
         }
         let r = rng!(s_, s, 7);
-        let vx = -r.range(18.0, 48.0);
-        let vy = -r.range(85.0, 135.0);
+        let vx = -r.range(SHELL_VX[0], SHELL_VX[1]);
+        let vy = -r.range(SHELL_VY[0], SHELL_VY[1]);
         let va = r.sign() * r.range(20.0, 32.0);
         let a0 = r.range(0.0, TAU);
-        let k = casing(-7.0, my - 1.0, vx, vy, va, age, 850.0, -0.5, 0.42, a0);
+        let k = casing(SHELL_AT[0], my + SHELL_AT[1], vx, vy, va, age, SHELL_G, SHELL_FLOOR, SHELL_BOUNCE, a0);
         draw_casing(p, &k, &b, clamp01((D - age) / 0.25));
     });
 
@@ -134,8 +236,8 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
     shots(t, D, n, 2.0 * F1, |s, age| {
         let r = rng!(s_, s);
         let fr = if age < F1 { 1.0 } else { 2.0 };
-        let tilt = r.range(-0.06, 0.06);
-        let opts = FlashShapeOpts { size: r.range(0.95, 1.2) * flash_size, spike: [12.0, 21.0], diag: [6.0, 11.0], cross: [4.0, 7.5], back: [2.5, 5.0], ..Default::default() };
+        let tilt = r.range(TILT[0], TILT[1]);
+        let opts = FlashShapeOpts { size: r.range(FLASH_SIZE[0], FLASH_SIZE[1]) * flash_size, spike: SPIKE, diag: DIAG, cross: CROSS, back: BACK, ..Default::default() };
         let l = flash_shape(&r, fr, opts);
         let c = if fr == 1.0 { [WHITE, f[7], f[6], f[3]] } else { [f[7], f[6], f[4], f[2]] };
         flash(p, mx, my, tilt, &l, &c, s as f64 * 7.0 + fr);
@@ -148,27 +250,27 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
                 continue;
             }
             let r = rng!(s_, s, j, 11);
-            let life = r.range(0.05, 0.16) * (if j > 2 { 1.8 } else { 1.0 });
+            let life = r.range(SPARK_LIFE[0], SPARK_LIFE[1]) * (if j > 2 { GRAIN_LIFE } else { 1.0 });
             if age >= life {
                 continue;
             }
-            let a = r.range(-0.3, 0.3);
-            let sp = r.range(170.0, 380.0) * (if j > 2 { 0.5 } else { 1.0 });
-            let [x, y] = fly(mx + 2.0, my, js::cos(a) * sp, js::sin(a) * sp, age, 420.0, 2.2);
-            let [vx, vy] = fly_v(js::cos(a) * sp, js::sin(a) * sp, age, 420.0, 2.2);
+            let a = r.range(SPARK_A[0], SPARK_A[1]);
+            let sp = r.range(SPARK_V[0], SPARK_V[1]) * (if j > 2 { GRAIN_V } else { 1.0 });
+            let [x, y] = fly(mx + SPARK_AT, my, js::cos(a) * sp, js::sin(a) * sp, age, SPARK_G, SPARK_DRAG);
+            let [vx, vy] = fly_v(js::cos(a) * sp, js::sin(a) * sp, age, SPARK_G, SPARK_DRAG);
             if j > 2 {
                 p.px(x, y, if age / life < 0.5 { f[6] } else { f[4] });
             } else {
-                spark(p, x, y, vx, vy, 1.0 - age / life, &sp_cols, 0.45, 0.011, 9.0);
+                spark(p, x, y, vx, vy, 1.0 - age / life, &sp_cols, SPARK_GLOW, 0.011, SPARK_LEN);
             }
         }
     });
 
     // light: a hot pop at the muzzle on every shot, the floor and smoke catching it
     shots(t, D, n, 0.15, |_, age| {
-        let k = js::exp(-(age + 0.008) / 0.03);
-        p.glow(mx + 4.0, my, 26.0, f[4], 0.8 * k * glow);
-        p.glow(mx + 2.0, my, 7.0, WHITE, 0.45 * k * glow);
-        p.glow(mx + 2.0, 0.0, 12.0, f[4], 0.16 * k * glow);
+        let k = js::exp(-(age + LIGHT_AT) / LIGHT_TAU);
+        p.glow(mx + GLOWS[0][0], my, GLOWS[0][1], f[4], GLOWS[0][2] * k * glow);
+        p.glow(mx + GLOWS[1][0], my, GLOWS[1][1], WHITE, GLOWS[1][2] * k * glow);
+        p.glow(mx + GLOWS[2][0], 0.0, GLOWS[2][1], f[4], GLOWS[2][2] * k * glow);
     });
 }

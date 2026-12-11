@@ -1,5 +1,6 @@
 use super::lib_::beat;
-use pixelfx::core::fx::Step;
+use pixelfx::core::bounds::{glow_reach, rect, sweep};
+use pixelfx::core::fx::{Geometry, Step};
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -8,7 +9,7 @@ pub static EFFECT: Effect = Effect {
         name: "Arrow",
         desc: "An arrow in flight: a steel broadhead catching the light, a wooden shaft, fletching fluttering in the wind, streaks of air peeling off its head and swirling off its feathers.",
         tags: &["projectile", "arrow", "bow", "medieval", "directional", "loop"],
-        geometry: fixed!(size: [112.0, 32.0], origin: [ORIGIN_X, 16.0]),
+        geometry,
         duration: D,
         loop_: true,
         fps: 30.0,
@@ -42,7 +43,27 @@ pub static EFFECT: Effect = Effect {
 };
 
 const D: f64 = 0.6;
+// the old canvas reached this far behind the tip; what lies past it is not drawn
 const ORIGIN_X: f64 = 92.0;
+
+// what reaches: the shaft's length, the air streaks (where they leave, speed, life, length, row), the eddies (speed,
+// life, row, radius) and the glint (where it runs, arm)
+const SHAFT: f64 = 36.0;
+const STREAK_AT: [f64; 2] = [-3.0, 6.0];
+const STREAK_V: [f64; 2] = [160.0, 240.0];
+const STREAK_LIFE: [f64; 2] = [0.14, 0.26];
+const STREAK_LEN: [f64; 2] = [8.0, 16.0];
+const STREAK_STRETCH: [f64; 2] = [0.5, 1.0];
+const STREAK_Y: [f64; 2] = [3.0, 5.0];
+const STREAK_Y_RISE: [f64; 2] = [1.0, 2.5];
+const EDDY_V: [f64; 2] = [100.0, 150.0];
+const EDDY_LIFE: [f64; 2] = [0.15, 0.25];
+const EDDY_Y: [f64; 2] = [2.0, 4.0];
+const EDDY_R: [f64; 2] = [1.2, 1.5];
+const GLINT_RUN: [f64; 2] = [-5.0, 16.0];
+const GLINT_ARM: [f64; 2] = [1.0, 2.0];
+const GLINT_SPAN: f64 = 0.25;
+const GLINT_K: f64 = 0.25;
 
 // the arrow, nose right, tip at (0, 0): fletching (three poses for the flutter), shaft, binding, broadhead
 const HEAD: &[&str] = &["..LL....", "..sLLL..", "bbsSSSSW", "..dDDD..", "..DD...."];
@@ -51,6 +72,28 @@ const FLETCH: [&[&str]; 3] = [
     &[".AAa........", "..aAAa......", "..aaAAAa....", "nkkkkkkkkkkk", "..cCCCc.....", "..cCCc......", ".CCc........"],
     &["AAAa........", "aAAa........", ".aaAAa......", "nkkkkkkkkkkk", "..ccCc......", "cCCc........", "CCc........."],
 ];
+
+// the shaft, the feathers and the head, the air streaks (held to the old canvas's left edge) and eddies, the glint
+fn geometry(o: &Opts) -> Geometry {
+    let left = -ORIGIN_X + 2.0;
+    let mut e = rect([-SHAFT + 11.0, -7.0], [0.0, 1.0]).union(rect([-SHAFT, -SHAFT + 12.0], [-3.0, 4.0])).union(rect([-7.0, 1.0], [-2.0, 3.0]));
+    if o.num("streaks") > 0.0 {
+        let row = STREAK_Y[1] + STREAK_Y_RISE[1];
+        let far = -SHAFT + STREAK_AT[1] - STREAK_V[1] * STREAK_LIFE[1] - STREAK_LEN[1] * (STREAK_STRETCH[0] + STREAK_STRETCH[1]) * o.num("streak_len");
+        e = e.union(rect([far.max(left), STREAK_AT[0]], [0.5 - row, 0.5 + row]).grow(1.0));
+    }
+    if o.num("eddies") > 0.0 {
+        let r = EDDY_R[0] + EDDY_R[1];
+        let row = EDDY_Y[1] + r;
+        let at = -SHAFT - 2.0;
+        e = e.union(rect([(at - EDDY_V[1] * EDDY_LIFE[1] - r).max(left + 4.0), at + r], [0.5 - row, 0.5 + row]).grow(1.0));
+    }
+    if o.flag("glint") {
+        let n = GLINT_ARM[0] + GLINT_ARM[1];
+        e = e.union(sweep(glow_reach(0.0, -1.0, 4.0 + 2.0 * n, GLINT_K), [GLINT_RUN[0], GLINT_RUN[0] + GLINT_SPAN * GLINT_RUN[1]], [0.0, 0.0]));
+    }
+    e.slack().geometry()
+}
 
 pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
     let pl = fit(&o.ramp("palette"), 4);
@@ -61,17 +104,17 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
     let fr = (t * 30.0 + 1e-6).floor();
     let ph = t / D;
     let left = -ORIGIN_X + 2.0;
-    let len_: f64 = 36.0;
+    let len_: f64 = SHAFT;
     let streak_len = o.num("streak_len");
 
     // streaks of air peeling off the head and the fletching, stretching back and thinning
-    beat(t, D, o.num("streaks") as usize, s, |r: &Rng| r.range(0.14, 0.26), |age, life, r, _| {
+    beat(t, D, o.num("streaks") as usize, s, |r: &Rng| r.range(STREAK_LIFE[0], STREAK_LIFE[1]), |age, life, r, _| {
         let k = age / life;
         let top = if r.chance(0.5) { -1.0 } else { 1.0 };
-        let from = if r.chance(0.6) { -3.0 } else { -len_ + 6.0 };
-        let x0 = from - age * r.range(160.0, 240.0);
-        let len = r.range(8.0, 16.0) * (0.5 + k) * streak_len;
-        let y = 0.5 + top * (r.range(3.0, 5.0) + k * r.range(1.0, 2.5));
+        let from = if r.chance(0.6) { STREAK_AT[0] } else { -len_ + STREAK_AT[1] };
+        let x0 = from - age * r.range(STREAK_V[0], STREAK_V[1]);
+        let len = r.range(STREAK_LEN[0], STREAK_LEN[1]) * (STREAK_STRETCH[0] + k) * streak_len;
+        let y = 0.5 + top * (r.range(STREAK_Y[0], STREAK_Y[1]) + k * r.range(STREAK_Y_RISE[0], STREAK_Y_RISE[1]));
         if x0 - len < left {
             return;
         }
@@ -79,12 +122,12 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
         p.line(x0, y, x0 - len, y, |u: f64| if u < 0.25 && k < 0.4 { mix(wind, WHITE, 0.5) } else { c }, |u: f64| if u < 0.65 { 1.0 } else { (1.0 - u) / 0.35 });
     });
     // little eddies spinning off the feathers
-    beat(t, D, o.num("eddies") as usize, s + 3.0, |r: &Rng| r.range(0.15, 0.25), |age, life, r, _| {
+    beat(t, D, o.num("eddies") as usize, s + 3.0, |r: &Rng| r.range(EDDY_LIFE[0], EDDY_LIFE[1]), |age, life, r, _| {
         let k = age / life;
-        let cx = -len_ - 2.0 - age * r.range(100.0, 150.0);
-        let cy = 0.5 + r.sign() * r.range(2.0, 4.0);
+        let cx = -len_ - 2.0 - age * r.range(EDDY_V[0], EDDY_V[1]);
+        let cy = 0.5 + r.sign() * r.range(EDDY_Y[0], EDDY_Y[1]);
         let a = age * 30.0 + r.range(0.0, TAU);
-        let rr = 1.2 + k * 1.5;
+        let rr = EDDY_R[0] + k * EDDY_R[1];
         if cx < left + 4.0 {
             return;
         }
@@ -108,8 +151,8 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
     p.sprite(HEAD, &[('L', st[3]), ('s', st[2]), ('S', st[2]), ('d', st[0]), ('D', st[1]), ('b', w[0]), ('W', WHITE)], -7.0, -2.0, &SpriteOpts::default());
     // a glint runs down the blade now and then
     let g = (ph * 2.0) % 1.0;
-    if g < 0.25 && o.flag("glint") {
-        sparkle(p, -5.0 + g * 16.0, -1.0, 1.0 + js::round(2.0 * js::sin((g / 0.25) * PI)), WHITE, st[3], 0.25);
+    if g < GLINT_SPAN && o.flag("glint") {
+        sparkle(p, GLINT_RUN[0] + g * GLINT_RUN[1], -1.0, GLINT_ARM[0] + js::round(GLINT_ARM[1] * js::sin((g / GLINT_SPAN) * PI)), WHITE, st[3], GLINT_K);
     }
 }
 
