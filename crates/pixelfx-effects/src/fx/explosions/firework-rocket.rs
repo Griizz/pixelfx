@@ -1,6 +1,8 @@
 // The flare, the twinkling glitter and the crackle are adapted from Sprite Fusion's open-source sparkle
 // (https://www.spritefusion.com/pixel-art-vfx/sparkle), MIT License, Copyright (c) 2026 Hugo Duprez.
-use super::lib_::cull;
+use super::lib_::{cull, fan, slices, Pen, Roll, SPARK_R};
+use pixelfx::core::bounds::{self, box_reach, drift, glow_radius, glow_reach, reach, sweep, Fly};
+use pixelfx::core::fx::Geometry;
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -12,7 +14,7 @@ pub static EFFECT: Effect = Effect {
         name: "Firework rocket",
         desc: "A rocket fizzes off the ground on a sparkling gold trail, coasts, and bursts into a palm: heavy gold fronds arc out, droop on glittering trails and crackle at the tips.",
         tags: &["firework", "rocket", "celebration", "sparkle", "sky", "one-shot"],
-        geometry: fixed!(size: SIZE, origin: ORIGIN),
+        geometry,
         duration: 3.8,
         loop_: false,
         fps: 30.0,
@@ -49,9 +51,136 @@ pub static EFFECT: Effect = Effect {
 const FLY: f64 = 1.05;
 const HIGH: f64 = 192.0;
 const DRAG: f64 = 1.35;
+const X0: f64 = -ORIGIN[0] + 2.0;
+const Y0: f64 = -ORIGIN[1] + 2.0;
+const X1: f64 = SIZE[0] - ORIGIN[0] - 2.0;
+const Y1: f64 = SIZE[1] - ORIGIN[1] - 2.0;
+
+// what reaches, as drawn and rolled: the climb (a sway and a height), the rocket and its tail, the sparks, glitter and
+// smoke it sheds, the ignition, the burst (flare, smoke, sparks), the fronds and what they shed
+const AT_SWAY: [f64; 2] = [8.0, 1.6];
+const AT_Y: f64 = -8.0;
+const BODY: [f64; 4] = [-1.0, -3.0, 3.0, 7.0];
+const STICK: [f64; 2] = [4.0, 12.0];
+const CAP: f64 = -4.0;
+const FLAME: f64 = 3.0;
+const TAIL_GLOW: [f64; 3] = [5.0, 9.0, 0.6];
+const IGNITE_FAN: f64 = 1.2;
+const IGNITE_SP: [f64; 2] = [60.0, 180.0];
+const IGNITE_FLAT: f64 = 0.6;
+const IGNITE_LIFE: [f64; 2] = [0.15, 0.4];
+const SMOKE_X: [f64; 2] = [-3.0, 3.0];
+const SMOKE_VX: [f64; 2] = [-20.0, 20.0];
+const SMOKE_VY: [f64; 2] = [2.0, 10.0];
+const SMOKE_LIFE: [f64; 2] = [0.6, 1.0];
+const SMOKE_SIZE: [f64; 2] = [3.0, 5.0];
+const TAIL_FAN: f64 = 0.45;
+const TAIL_SP: [f64; 2] = [30.0, 110.0];
+const TAIL_LIFE: [f64; 2] = [0.15, 0.4];
+const TAIL_Y: f64 = 4.0;
+const TAIL_PUSH: [f64; 2] = [0.2, 0.15];
+const TAIL_STAR_X: [f64; 2] = [-1.5, 1.5];
+const TAIL_STAR_Y: [f64; 2] = [2.0, 6.0];
+const TAIL_STAR_VX: [f64; 2] = [-6.0, 6.0];
+const TAIL_STAR_VY: [f64; 2] = [5.0, 20.0];
+const TAIL_STAR_LIFE: [f64; 2] = [0.4, 0.9];
+const TAIL_STAR_SIZE: f64 = 1.2;
+const TAIL_VAP_VX: [f64; 2] = [-4.0, 4.0];
+const TAIL_VAP_VY: [f64; 2] = [4.0, 12.0];
+const TAIL_VAP_LIFE: [f64; 2] = [0.6, 1.1];
+const TAIL_VAP_SIZE: [f64; 2] = [1.2, 2.2];
+const TAIL_VAP_Y: f64 = 5.0;
+const BURST_AT: [f64; 2] = [-4.0, 4.0];
+const BURST_VX: [f64; 2] = [-20.0, 20.0];
+const BURST_VY: [f64; 2] = [-15.0, 15.0];
+const BURST_LIFE: [f64; 2] = [1.8, 2.6];
+const BURST_SIZE: [f64; 2] = [6.0, 10.0];
+const CRACK_SP: [f64; 2] = [40.0, 160.0];
+const CRACK_LIFE: [f64; 2] = [0.15, 0.35];
+const FROND_FAN: f64 = 1.4;
+const FROND_JITTER: f64 = 0.1;
+const FROND_SP: [f64; 2] = [180.0, 210.0];
+const FROND_SLOW: f64 = 0.12;
+const FROND_LIFE: [f64; 2] = [1.8, 2.15];
+const FROND_GLOW: [f64; 2] = [10.0, 0.6];
+const FROND_PAD: f64 = 3.5;
+const POP_AT: [f64; 2] = [-5.0, 5.0];
+const POP_ARM: f64 = 2.8;
+const GLITTER_AT: [f64; 2] = [-1.0, 1.0];
+const GLITTER_V: f64 = 0.1;
+const GLITTER_VX: [f64; 2] = [-5.0, 5.0];
+const GLITTER_VY: [f64; 2] = [0.0, 14.0];
+const GLITTER_LIFE: [f64; 2] = [0.5, 1.1];
+const GLITTER_SIZE: [f64; 2] = [1.0, 1.5];
+const FLARE_L: f64 = 30.0;
+const HEART_R: f64 = 2.5;
+const PAD_LIGHT: [f64; 3] = [-14.0, 24.0, 0.7];
+const BURST_LIGHT: [[f64; 2]; 2] = [[82.0, 0.8], [40.0, 0.6]];
 
 fn at(t: f64) -> [f64; 2] {
-    [js::sin(t * 8.0) * 1.6 * (t / FLY), -8.0 - HIGH * ease::out_quad(clamp01(t / FLY))]
+    [js::sin(t * AT_SWAY[0]) * AT_SWAY[1] * (t / FLY), AT_Y - HIGH * ease::out_quad(clamp01(t / FLY))]
+}
+
+fn geometry(o: &Opts) -> Geometry {
+    let pen = Pen::cull(X0, Y0, X1, Y1);
+    let droop = o.num("droop");
+    // the climb: where the rocket is and how fast it goes (as the sim takes it, over 0.02 s)
+    let (px, py) = bounds::trace(FLY, at);
+    let (mut vx, mut vy) = ([0.0_f64, 0.0_f64], [0.0_f64, 0.0_f64]);
+    for i in 0..1024 {
+        let t = FLY * i as f64 / 1024.0;
+        let [x, y] = at(t);
+        let [x2, y2] = at(js::max(0.0, t - 0.02));
+        vx = [js::min(vx[0], (x - x2) / 0.02), js::max(vx[1], (x - x2) / 0.02)];
+        vy = [js::min(vy[0], (y - y2) / 0.02), js::max(vy[1], (y - y2) / 0.02)];
+    }
+    let mut e = sweep(box_reach(BODY[0] - 0.5, CAP - 1.0, BODY[0] + BODY[2] + 0.5, STICK[1] + 0.5), px, py);
+    e = e.union(sweep(box_reach(-1.0, -1.0, 1.0, STICK[0] + FLAME + 1.0), px, py));
+    e = e.union(sweep(glow_reach(0.0, TAIL_GLOW[0], TAIL_GLOW[1], TAIL_GLOW[2]), px, py));
+    // the tail's sparks, glitter and smoke
+    let a = [PI / 2.0 - TAIL_FAN, PI / 2.0 + TAIL_FAN];
+    let (c, s) = bounds::trig_range(a);
+    let (tx, ty) = (bounds::times(c, TAIL_SP), bounds::times(s, TAIL_SP));
+    if o.num("tail") > 0.0 {
+        let f = Fly::over(px, [py[0] + TAIL_Y, py[1] + TAIL_Y], [tx[0] + TAIL_PUSH[0] * vx[0], tx[1] + TAIL_PUSH[0] * vx[1]], [ty[0] + TAIL_PUSH[1] * vy[0], ty[1] + TAIL_PUSH[1] * vy[1]], TAIL_LIFE[1]);
+        e = e.union(pen.clip(bounds::spark(&f, 1.0e6), SPARK_R));
+        let star = Fly::over([px[0] + TAIL_STAR_X[0], px[1] + TAIL_STAR_X[1]], [py[0] + TAIL_STAR_Y[0], py[1] + TAIL_STAR_Y[1]], TAIL_STAR_VX, TAIL_STAR_VY, TAIL_STAR_LIFE[1]);
+        e = e.union(pen.clip(bounds::twinkle(&star, TAIL_STAR_SIZE), 4.0 + 2.0 * js::round(TAIL_STAR_SIZE) + 0.5));
+        let vap = Fly::over(px, [py[0] + TAIL_VAP_Y, py[1] + TAIL_VAP_Y], TAIL_VAP_VX, TAIL_VAP_VY, TAIL_VAP_LIFE[1]);
+        e = e.union(pen.clip_soft(bounds::dust(&vap, TAIL_VAP_SIZE[1]), TAIL_VAP_SIZE[1], 1.5 * TAIL_VAP_SIZE[1] + 0.5));
+    }
+    // the ignition, off the ground
+    let ignite = fan([0.0, -2.0], [-PI / 2.0 - IGNITE_FAN, -PI / 2.0 + IGNITE_FAN], [0.0; 2], IGNITE_SP, IGNITE_FLAT, 0.0, IGNITE_LIFE[1]);
+    e = e.union(pen.clip(bounds::spark(&ignite, 1.0e6), SPARK_R));
+    let puff = Fly::over(SMOKE_X, [-2.0; 2], SMOKE_VX, [-SMOKE_VY[1], -SMOKE_VY[0]], SMOKE_LIFE[1]);
+    e = e.union(pen.clip_soft(bounds::dust(&puff, SMOKE_SIZE[1]), SMOKE_SIZE[1], 1.5 * SMOKE_SIZE[1] + 0.5));
+    // the burst: where the rocket ends, the flare, its smoke and its sparks, and the lights
+    let [bx, by] = at(FLY);
+    e = e.union(reach(bx, by, FLARE_L + 1.0)).union(glow_reach(bx, by, 4.0 + FLARE_L * 1.2, 0.35)).union(reach(bx, by, HEART_R));
+    let cloud = Fly::over([bx + BURST_AT[0], bx + BURST_AT[1]], [by + BURST_AT[0], by + BURST_AT[1]], BURST_VX, BURST_VY, BURST_LIFE[1]);
+    e = e.union(pen.clip_soft(bounds::dust(&cloud, BURST_SIZE[1]), BURST_SIZE[1], 1.5 * BURST_SIZE[1] + 0.5));
+    e = e.union(pen.clip(bounds::spark(&Fly::at(bx, by, CRACK_LIFE[1]).polar([0.0, TAU], CRACK_SP), 1.0e6), SPARK_R));
+    e = e.union(glow_reach(0.0, PAD_LIGHT[0], PAD_LIGHT[1], PAD_LIGHT[2]));
+    for [r, k] in BURST_LIGHT {
+        e = e.union(glow_reach(bx, by, r, k));
+    }
+    // the fronds: a fan that slows to the sides, dragged and drooping; a pop and glitter where each ends up
+    let over = js::max(FROND_PAD, glow_radius(FROND_GLOW[0], FROND_GLOW[1]) + 0.5);
+    let speed = o.num("speed");
+    e = e.union(slices([0.0, 1.0], 8, |u| {
+        let edge = [u[0], u[1]];
+        let a = [-PI / 2.0 - FROND_FAN * edge[1] - FROND_JITTER, -PI / 2.0 + FROND_FAN * edge[1] + FROND_JITTER];
+        let (lo, hi) = (FROND_SP[0] * speed * (1.0 - FROND_SLOW * edge[1]), FROND_SP[1] * speed * (1.0 - FROND_SLOW * edge[0]));
+        let path = drift(&Fly::at(bx, by, FROND_LIFE[1]).polar(a, [lo, hi]), [0.0; 2], [droop; 2], DRAG, DRAG);
+        let mut e = path.grow(over).union(path.grow(POP_AT[1] + POP_ARM + 1.5));
+        if o.num("glitter") > 0.0 {
+            let (gx, gy) = ([-path.l, path.r], [-path.t, path.b]);
+            let f = Fly::over([gx[0] + GLITTER_AT[0], gx[1] + GLITTER_AT[1]], [gy[0] + GLITTER_AT[0], gy[1] + GLITTER_AT[1]], [-GLITTER_V * hi + GLITTER_VX[0], GLITTER_V * hi + GLITTER_VX[1]], GLITTER_VY, GLITTER_LIFE[1]);
+            e = e.union(pen.clip(bounds::twinkle(&f, GLITTER_SIZE[1]), 4.0 + 2.0 * js::round(GLITTER_SIZE[1]) + 0.5));
+        }
+        e
+    }));
+    e.slack().geometry()
 }
 
 struct Frond {
@@ -94,20 +223,20 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
     let r = Rng::new(o.num("seed"));
     let mut ps = Particles::new(ParticlesOpts { rng: Some(r.clone()), sparks: Some(vec![c[6], c[5], c[4], c[3]]), ..Default::default() });
     let mut lights = Lights::new();
-    lights.add(0.0, -14.0, 24.0, c[4], 0.7, 0.35);
+    lights.add(0.0, PAD_LIGHT[0], PAD_LIGHT[1], c[4], PAD_LIGHT[2], 0.35);
     // ignition: a puff of smoke and a spray of sparks off the ground
     for _ in 0..18 {
-        let a = -PI / 2.0 + r.range(-1.2, 1.2);
-        let sp = r.range(60.0, 180.0);
-        let life = r.range(0.15, 0.4);
-        ps.spawn(P::SPARK, 0.0, -2.0, js::cos(a) * sp, js::sin(a) * sp * 0.6, life, WHITE, 1.0, 0.0, 0);
+        let a = -PI / 2.0 + r.range(-IGNITE_FAN, IGNITE_FAN);
+        let sp = r.roll(IGNITE_SP);
+        let life = r.roll(IGNITE_LIFE);
+        ps.spawn(P::SPARK, 0.0, -2.0, js::cos(a) * sp, js::sin(a) * sp * IGNITE_FLAT, life, WHITE, 1.0, 0.0, 0);
     }
     for _ in 0..5 {
-        let x = r.range(-3.0, 3.0);
-        let vx = r.range(-20.0, 20.0);
-        let vy = -r.range(2.0, 10.0);
-        let life = r.range(0.6, 1.0);
-        let sz = r.range(3.0, 5.0);
+        let x = r.roll(SMOKE_X);
+        let vx = r.roll(SMOKE_VX);
+        let vy = -r.roll(SMOKE_VY);
+        let life = r.roll(SMOKE_LIFE);
+        let sz = r.roll(SMOKE_SIZE);
         ps.spawn(P::VAPOUR, x, -2.0, vx, vy, life, hex("#5a5468"), sz, 0.0, 0);
     }
     Box::new(Rocket { c, tt, r, ps, lights, fronds: Vec::new(), pops: Vec::new(), t: 0.0, burst: false, bx: 0.0, by: 0.0, acc: 0.0 })
@@ -127,26 +256,26 @@ impl Sim for Rocket {
             let vx = (x - x2) / 0.02;
             self.acc += dt * 90.0 * tail;
             while self.acc > 1.0 {
-                let a = PI / 2.0 + r.range(-0.45, 0.45);
-                let sp = r.range(30.0, 110.0);
-                let life = r.range(0.15, 0.4);
-                self.ps.spawn(P::SPARK, x, y + 4.0, js::cos(a) * sp + vx * 0.2, js::sin(a) * sp + vy * 0.15, life, WHITE, 1.0, 0.0, 0);
+                let a = PI / 2.0 + r.range(-TAIL_FAN, TAIL_FAN);
+                let sp = r.roll(TAIL_SP);
+                let life = r.roll(TAIL_LIFE);
+                self.ps.spawn(P::SPARK, x, y + TAIL_Y, js::cos(a) * sp + vx * TAIL_PUSH[0], js::sin(a) * sp + vy * TAIL_PUSH[1], life, WHITE, 1.0, 0.0, 0);
                 if r.chance(0.25) {
-                    let sx = x + r.range(-1.5, 1.5);
-                    let sy = y + r.range(2.0, 6.0);
-                    let svx = r.range(-6.0, 6.0);
-                    let svy = r.range(5.0, 20.0);
-                    let life = r.range(0.4, 0.9);
+                    let sx = x + r.roll(TAIL_STAR_X);
+                    let sy = y + r.roll(TAIL_STAR_Y);
+                    let svx = r.roll(TAIL_STAR_VX);
+                    let svy = r.roll(TAIL_STAR_VY);
+                    let life = r.roll(TAIL_STAR_LIFE);
                     let col = if r.chance(0.5) { c[5] } else { WHITE };
-                    let sz = if r.chance(0.15) { 1.2 } else { 0.5 };
+                    let sz = if r.chance(0.15) { TAIL_STAR_SIZE } else { 0.5 };
                     self.ps.spawn(P::STAR, sx, sy, svx, svy, life, col, sz, 0.0, 0);
                 }
                 if r.chance(0.18) {
-                    let svx = r.range(-4.0, 4.0);
-                    let svy = r.range(4.0, 12.0);
-                    let life = r.range(0.6, 1.1);
-                    let sz = r.range(1.2, 2.2);
-                    self.ps.spawn(P::VAPOUR, x, y + 5.0, svx, svy, life, hex("#4a4458"), sz, 0.0, 0);
+                    let svx = r.roll(TAIL_VAP_VX);
+                    let svy = r.roll(TAIL_VAP_VY);
+                    let life = r.roll(TAIL_VAP_LIFE);
+                    let sz = r.roll(TAIL_VAP_SIZE);
+                    self.ps.spawn(P::VAPOUR, x, y + TAIL_VAP_Y, svx, svy, life, hex("#4a4458"), sz, 0.0, 0);
                 }
                 self.acc -= 1.0;
             }
@@ -155,33 +284,33 @@ impl Sim for Rocket {
             let [bx, by] = at(FLY);
             self.bx = bx;
             self.by = by;
-            self.lights.add(bx, by, 82.0, c[4], 0.8, 1.6);
-            self.lights.add(bx, by, 40.0, WHITE, 0.6, 0.08);
+            self.lights.add(bx, by, BURST_LIGHT[0][0], c[4], BURST_LIGHT[0][1], 1.6);
+            self.lights.add(bx, by, BURST_LIGHT[1][0], WHITE, BURST_LIGHT[1][1], 0.08);
             // the palm: heavy comets thrown up and out, a few low ones to the sides
             let n = o.num("fronds");
             let half = (n - 1.0) / 2.0;
             for i in 0..n as i64 {
                 let fi = i as f64;
-                let a = -PI / 2.0 + ((fi - half) / half) * 1.4 + r.range(-0.1, 0.1);
-                let sp = r.range(180.0, 210.0) * o.num("speed") * (1.0 - 0.12 * (fi - half).abs() / half);
-                let life = r.range(1.8, 2.15);
+                let a = -PI / 2.0 + ((fi - half) / half) * FROND_FAN + r.range(-FROND_JITTER, FROND_JITTER);
+                let sp = r.roll(FROND_SP) * o.num("speed") * (1.0 - FROND_SLOW * (fi - half).abs() / half);
+                let life = r.roll(FROND_LIFE);
                 let acc = r.next();
                 let seed = r.range(0.0, 100.0);
                 self.fronds.push(Frond { x: bx, y: by, vx: js::cos(a) * sp, vy: js::sin(a) * sp, age: 0.0, life, pts: Vec::new(), acc, seed });
             }
             for _ in 0..6 {
-                let x = bx + r.range(-4.0, 4.0);
-                let y = by + r.range(-4.0, 4.0);
-                let vx = r.range(-20.0, 20.0);
-                let vy = r.range(-15.0, 15.0);
-                let life = r.range(1.8, 2.6);
-                let sz = r.range(6.0, 10.0);
+                let x = bx + r.roll(BURST_AT);
+                let y = by + r.roll(BURST_AT);
+                let vx = r.roll(BURST_VX);
+                let vy = r.roll(BURST_VY);
+                let life = r.roll(BURST_LIFE);
+                let sz = r.roll(BURST_SIZE);
                 self.ps.spawn(P::VAPOUR, x, y, vx, vy, life, hex("#4a4458"), sz, 0.0, 0);
             }
             for _ in 0..30 {
                 let a = r.range(0.0, TAU);
-                let sp = r.range(40.0, 160.0);
-                let life = r.range(0.15, 0.35);
+                let sp = r.roll(CRACK_SP);
+                let life = r.roll(CRACK_LIFE);
                 self.ps.spawn(P::SPARK, bx, by, js::cos(a) * sp, js::sin(a) * sp, life, WHITE, 1.0, 0.0, 0);
             }
         }
@@ -193,8 +322,8 @@ impl Sim for Rocket {
             let k = f.age / f.life;
             if k >= 1.0 {
                 for _ in 0..pops {
-                    let x = f.x + r.range(-5.0, 5.0);
-                    let y = f.y + r.range(-5.0, 5.0);
+                    let x = f.x + r.range(POP_AT[0], POP_AT[1]);
+                    let y = f.y + r.range(POP_AT[0], POP_AT[1]);
                     let t0 = t + r.range(0.0, 0.2);
                     let life = r.range(0.06, 0.12);
                     let col = if r.chance(0.5) { WHITE } else { tt[3] };
@@ -214,13 +343,13 @@ impl Sim for Rocket {
             // glitter shed all along: specks that hang, twinkle and drift down
             f.acc += dt * 34.0 * glitter;
             while f.acc > 1.0 {
-                let x = f.x + r.range(-1.0, 1.0);
-                let y = f.y + r.range(-1.0, 1.0);
-                let vx = f.vx * 0.1 + r.range(-5.0, 5.0);
-                let vy = r.range(0.0, 14.0);
-                let life = r.range(0.5, 1.1);
+                let x = f.x + r.range(GLITTER_AT[0], GLITTER_AT[1]);
+                let y = f.y + r.range(GLITTER_AT[0], GLITTER_AT[1]);
+                let vx = f.vx * GLITTER_V + r.roll(GLITTER_VX);
+                let vy = r.roll(GLITTER_VY);
+                let life = r.roll(GLITTER_LIFE);
                 let col = if r.chance(0.6) { c[5] } else { WHITE };
-                let sz = if r.chance(0.12) { r.range(1.0, 1.5) } else { 0.5 };
+                let sz = if r.chance(0.12) { r.roll(GLITTER_SIZE) } else { 0.5 };
                 self.ps.spawn(P::STAR, x, y, vx, vy, life, col, sz, 0.0, 0);
                 f.acc -= 1.0;
             }
@@ -233,7 +362,7 @@ impl Sim for Rocket {
             }
         }
         self.ps.update(dt);
-        cull(&mut self.ps, -ORIGIN[0] + 2.0, -ORIGIN[1] + 2.0, SIZE[0] - ORIGIN[0] - 2.0, SIZE[1] - ORIGIN[1] - 2.0);
+        cull(&mut self.ps, X0, Y0, X1, Y1);
         self.lights.update(dt);
     }
     fn has_draw_back(&self) -> bool {
@@ -248,13 +377,13 @@ impl Sim for Rocket {
         if t < FLY {
             // the rocket: a little tube on a stick, a white-hot tail flickering under it
             let [x, y] = at(t);
-            p.line(x, y + 4.0, x, y + 12.0, hex("#5a4030"), 1.0);
-            p.rect(x - 1.0, y - 3.0, 3.0, 7.0, hex("#b8303a"), 1.0);
+            p.line(x, y + STICK[0], x, y + STICK[1], hex("#5a4030"), 1.0);
+            p.rect(x + BODY[0], y + BODY[1], BODY[2], BODY[3], hex("#b8303a"), 1.0);
             p.px(x - 1.0, y - 3.0, hex("#e86070"));
-            p.px(x, y - 4.0, hex("#d8d0c0"));
+            p.px(x, y + CAP, hex("#d8d0c0"));
             let fl = 2.0 + if js::sin(t * 70.0) > 0.0 { 1.0 } else { 0.0 };
-            p.line(x, y + 4.0, x, y + 4.0 + fl, |u: f64| if u < 0.4 { WHITE } else { c[5] }, 1.0);
-            p.glow(x, y + 5.0, 9.0, c[4], 0.6);
+            p.line(x, y + STICK[0], x, y + STICK[0] + fl, |u: f64| if u < 0.4 { WHITE } else { c[5] }, 1.0);
+            p.glow(x, y + TAIL_GLOW[0], TAIL_GLOW[1], c[4], TAIL_GLOW[2]);
         }
         for f in &self.fronds {
             let k = f.age / f.life;
@@ -299,20 +428,20 @@ impl Sim for Rocket {
                     p.px(f.x + dx, f.y + dy, c[5]);
                 }
             }
-            p.glow(f.x, f.y, 10.0, c[4], 0.6 * (1.0 - k * 0.5));
+            p.glow(f.x, f.y, FROND_GLOW[0], c[4], FROND_GLOW[1] * (1.0 - k * 0.5));
         }
         for q in &self.pops {
             let u = (t - q.t0) / q.life;
             if !(0.0..=1.0).contains(&u) {
                 continue;
             }
-            sparkle(p, q.x, q.y, 2.8 * js::sin(PI * u), q.c, tt[2], 0.5);
+            sparkle(p, q.x, q.y, POP_ARM * js::sin(PI * u), q.c, tt[2], 0.5);
         }
         // the burst: a white heart for two frames, a flare turning
         let b = t - FLY;
         if (0.0..0.26).contains(&b) {
             let u = b / 0.26;
-            let l = 30.0 * js::pow(1.0 - u, 1.3);
+            let l = FLARE_L * js::pow(1.0 - u, 1.3);
             for i in 0..8 {
                 let diag = i % 2 == 1;
                 let an = u * 0.5 + (i as f64 * TAU) / 8.0;
@@ -327,7 +456,7 @@ impl Sim for Rocket {
                 }
             }
             if b < 0.07 {
-                p.circle(bx, by, 2.5, WHITE, 1.0);
+                p.circle(bx, by, HEART_R, WHITE, 1.0);
             }
             p.glow(bx, by, 4.0 + l * 1.2, c[4], 0.35);
         }

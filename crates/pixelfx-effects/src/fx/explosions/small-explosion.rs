@@ -1,9 +1,10 @@
 // The particle recipe (fire puffs that cool into smoke, sparks, embers, burning brands, grit, rocks, scorch) is
 // adapted from Sprite Fusion's open-source explosion (https://www.spritefusion.com/pixel-art-vfx/explosion),
 // MIT License, Copyright (c) 2026 Hugo Duprez.
-use super::lib_::{stone, Rock, Rocks, Stone};
-use pixelfx::core::js;
+use super::lib_::{brands_fan, fan, fire_group, scorch_reach, slices, smoke_over, stone, Pen, Rock, Rocks, Roll, Stone};
+use pixelfx::core::bounds::{self, ellipse_reach, glow_reach, reach, Fly};
 use pixelfx::core::fx::{Geometry, Step};
+use pixelfx::core::js;
 use pixelfx::core::*;
 
 const D: f64 = 5.4;
@@ -37,11 +38,156 @@ pub static EFFECT: Effect = Effect {
     ..Effect::EMPTY
 };
 
-// the canvas at size 1, scaled up with a bigger blast; a smaller one still throws sparks and smoke about as far
+// what reaches, as drawn and rolled: everything scales with the blast's radius (`RAD * size`) and its power; the flash,
+// rings, band, scorch and lights, the fireball's fire and smoke, sparks, embers, brands, the ground's dust, rocks,
+// grit and the dust column
+const RAD: f64 = 18.0;
+const POWER: [f64; 2] = [0.9, 0.8];
+const EARTH: f64 = 1.6;
+const BLAST_Y: f64 = -0.3;
+const FLASH: [f64; 3] = [1.05, 0.06, 1.2];
+const RING1: [f64; 4] = [0.45, 2.7, 0.34, 3.0];
+const RING2: [f64; 4] = [0.3, 1.6, 0.22, 1.8];
+const LIGHTS: [[f64; 2]; 2] = [[3.4, 0.6], [1.6, 0.6]];
+const BAND: [f64; 2] = [80.0, 0.16];
+const SCORCH: f64 = 22.0;
+const ROCK_R: [f64; 2] = [0.6, 0.75];
+const PUFF_AT: f64 = 2.5;
+const PUFF_VX: [f64; 2] = [-20.0, 20.0];
+const PUFF_VY: [f64; 2] = [-40.0, -10.0];
+const PUFF_LIFE: [f64; 2] = [0.18, 0.3];
+const PUFF_SIZE: [f64; 2] = [0.4, 0.55];
+const FIRE_D: [f64; 2] = [0.0, 0.55];
+const FIRE_SP: [f64; 2] = [40.0, 210.0];
+const FIRE_LIFE: [f64; 2] = [0.55, 1.15];
+const FIRE_SIZE: [f64; 2] = [0.22, 0.46];
+const FIRE_FLAT: f64 = 0.8;
+const FIRE_LIFT: f64 = -40.0;
+const SOOT_D: [f64; 2] = [0.1, 0.5];
+const SOOT_V: [f64; 2] = [30.0, 20.0];
+const SOOT_LIFT: f64 = -30.0;
+const SOOT_LIFE: [f64; 2] = [0.9, 1.5];
+const SOOT_SIZE: [f64; 2] = [0.15, 0.26];
+const JET_X: [f64; 2] = [-0.25, 0.25];
+const JET_VX: [f64; 2] = [-12.0, 12.0];
+const JET_VY: [f64; 2] = [-180.0, -100.0];
+const JET_LIFE: [f64; 2] = [0.8, 1.3];
+const JET_SIZE: [f64; 2] = [0.24, 0.36];
+const SMOKE_D: [f64; 2] = [0.0, 0.7];
+const SMOKE_SP: [f64; 2] = [15.0, 100.0];
+const SMOKE_FLAT: f64 = 0.6;
+const SMOKE_LIFT: f64 = -35.0;
+const SMOKE_LIFE: [f64; 2] = [1.8, 2.8];
+const SMOKE_SIZE: [f64; 2] = [0.26, 0.44];
+const SPARK_SP: [f64; 2] = [140.0, 380.0];
+const SPARK_LIFT: f64 = -70.0;
+const SPARK_LIFE: [f64; 2] = [0.18, 0.6];
+const EMBER_D: f64 = 0.4;
+const EMBER_SP: [f64; 2] = [30.0, 150.0];
+const EMBER_LIFT: f64 = -75.0;
+const EMBER_LIFE: [f64; 2] = [1.2, 2.6];
+const BRAND_MIN: f64 = 0.55;
+const BRAND_FAN: f64 = 1.35;
+const BRAND_SP: [f64; 2] = [170.0, 330.0];
+const BRAND_LIFE: [f64; 2] = [0.7, 1.3];
+const BLAZE_POWER: [f64; 2] = [0.55, 0.85];
+const SKIRT_X: f64 = 0.6;
+const SKIRT_Y: [f64; 2] = [1.0, 5.0];
+const SKIRT_Y_RAD: f64 = 0.04;
+const SKIRT_VX: [f64; 2] = [3.0, 9.5];
+const SKIRT_VY: [f64; 2] = [2.0, 15.0];
+const SKIRT_LIFE: [f64; 2] = [1.1, 2.0];
+const SKIRT_SIZE: [f64; 2] = [4.0, 7.0];
+const SKIRT_RAD: f64 = 1.0 / 6.0;
+const ROCK_X: [f64; 2] = [-0.4, 0.4];
+const ROCK_VX: [f64; 2] = [-9.0, 9.0];
+const ROCK_VX_K: f64 = 0.25;
+const ROCK_VY: [f64; 2] = [7.0, 16.0];
+const ROCK_VY_K: f64 = 0.9;
+const ROCK_LIFE: [f64; 2] = [1.8, 2.6];
+const ROCK_Y: f64 = -3.0;
+const ROCK_S: [f64; 2] = [1.0, 3.0];
+const ROCK_PHYS: [f64; 3] = [1.0, 0.4, 0.3];
+const KICK_AT: f64 = 1.5;
+const KICK_VX: [f64; 2] = [10.0, 55.0];
+const KICK_VX_K: f64 = 0.6;
+const KICK_VY: [f64; 2] = [2.0, 22.0];
+const KICK_LIFE: [f64; 2] = [0.3, 0.65];
+const KICK_SIZE: [f64; 2] = [1.3, 2.8];
+const GRIT_AT: f64 = 0.25;
+const GRIT_FAN: f64 = 0.5;
+const GRIT_SP: [f64; 2] = [5.0, 15.0];
+const GRIT_SLOW: f64 = 0.45;
+const GRIT_LIFE: [f64; 2] = [1.2, 2.2];
+const COLUMN_X: [f64; 2] = [-0.3, 0.3];
+const COLUMN_Y: [f64; 2] = [2.0, 0.6];
+const COLUMN_VX: [f64; 2] = [-15.0, 15.0];
+const COLUMN_VY: [f64; 2] = [60.0, 190.0];
+const COLUMN_K: f64 = 0.6;
+const COLUMN_LIFE: [f64; 2] = [1.6, 2.6];
+const COLUMN_SIZE: [f64; 2] = [5.0, 9.0];
+const COLUMN_RAD: f64 = 1.0 / 7.0;
+
+// `v` scaled by `k`
+fn sc(v: [f64; 2], k: f64) -> [f64; 2] {
+    [v[0] * k, v[1] * k]
+}
+
+// what reaches at `size`: the canvas grows with the blast
 fn geometry(o: &Opts) -> Geometry {
-    let g = js::max(1.0, o.num("size"));
-    let (ox, oy, below) = ((150.0 * g).round(), (196.0 * g).round(), (44.0 * g).round());
-    Geometry { size: [ox * 2.0, oy + below], origin: [ox, oy] }
+    let size = o.num("size");
+    let (rad, power, y) = (RAD * size, POWER[0] * js::pow(size, POWER[1]), BLAST_Y * RAD * size);
+    let pen = Pen::cull(f64::MIN, f64::MIN, f64::MAX, f64::MAX);
+    let on = |k: &str| o.num(k) > 0.0;
+    let soft = |f: &Fly, s: f64| pen.clip_soft(bounds::smoke(f, s, true), s, smoke_over(s, true));
+    let mut e = scorch_reach(SCORCH * size, 3.0).union(ellipse_reach(0.0, 0.5, BAND[0] * size, BAND[0] * size * BAND[1]));
+    e = e.union(reach(0.0, y, rad * FLASH[0] + FLASH[2])).union(reach(0.0, y, rad * RING1[1] + RING1[3] + 1.0)).union(reach(0.0, y, rad * RING2[1] + RING2[3] + 1.0));
+    e = e.union(glow_reach(0.0, y, rad * LIGHTS[0][0], LIGHTS[0][1] * power)).union(glow_reach(0.0, y, rad * LIGHTS[1][0], LIGHTS[1][1]));
+    // the fireball: a first puff, the fire thrown out, a ring of soot, the jets that rise and the smoke
+    let puff = Fly::over([-PUFF_AT, PUFF_AT], [y - PUFF_AT, y + PUFF_AT], PUFF_VX, PUFF_VY, PUFF_LIFE[1]);
+    e = e.union(fire_group(&pen, &puff, rad * PUFF_SIZE[1], 0.0, None));
+    let fire = fan([0.0, y], [0.0, TAU], sc(FIRE_D, rad), sc(FIRE_SP, power), FIRE_FLAT, FIRE_LIFT, FIRE_LIFE[1]);
+    e = e.union(fire_group(&pen, &fire, rad * FIRE_SIZE[1], 0.0, Some(true)));
+    let (c, s) = bounds::trig_range([0.0, TAU]);
+    let (sx, sy) = (bounds::times(c, sc(SOOT_D, rad)), bounds::times(s, sc(SOOT_D, rad)));
+    let soot = Fly::over([sx[0], sx[1]], [y + sy[0], y + sy[1]], [c[0] * SOOT_V[0], c[1] * SOOT_V[0]], [s[0] * SOOT_V[1] + SOOT_LIFT, s[1] * SOOT_V[1] + SOOT_LIFT], SOOT_LIFE[1]);
+    e = e.union(soft(&soot, rad * SOOT_SIZE[1]));
+    let jet = Fly::over(sc(JET_X, rad), [y; 2], JET_VX, JET_VY, JET_LIFE[1]);
+    e = e.union(fire_group(&pen, &jet, rad * JET_SIZE[1], 0.0, Some(true)));
+    if on("smoke") {
+        let f = fan([0.0, y], [0.0, TAU], sc(SMOKE_D, rad), SMOKE_SP, SMOKE_FLAT, SMOKE_LIFT, SMOKE_LIFE[1]);
+        e = e.union(soft(&f, rad * SMOKE_SIZE[1]));
+    }
+    if on("sparks") {
+        let f = fan([0.0, y], [0.0, TAU], [0.0; 2], sc(SPARK_SP, power), 1.0, SPARK_LIFT, SPARK_LIFE[1]);
+        e = e.union(pen.clip(bounds::spark(&f, 0.0), super::lib_::SPARK_R));
+    }
+    if on("embers") {
+        let f = fan([0.0, y], [0.0, TAU], [EMBER_D * rad; 2], EMBER_SP, 1.0, EMBER_LIFT, EMBER_LIFE[1]);
+        e = e.union(pen.clip(bounds::ember(&f, 1.0), 4.5));
+    }
+    if on("brands") && power > BRAND_MIN {
+        e = e.union(brands_fan(&pen, y, [-PI / 2.0 - BRAND_FAN, -PI / 2.0 + BRAND_FAN], BRAND_SP, BRAND_LIFE[1], 1.0 / 30.0, BLAZE_POWER[1]));
+    }
+    // the ground's part: dust rolling out, rocks (and the dust they kick up), grit and the dust column
+    let skirt = Fly::over([-SKIRT_X * rad, SKIRT_X * rad], [-SKIRT_Y[1] - SKIRT_Y_RAD * rad, -SKIRT_Y[0]], sc([-SKIRT_VX[1], SKIRT_VX[1]], rad), [-SKIRT_VY[1], -SKIRT_VY[0]], SKIRT_LIFE[1]);
+    e = e.union(soft(&skirt, SKIRT_SIZE[1] + rad * SKIRT_RAD));
+    if on("rocks") {
+        let s = ROCK_S[1];
+        let f = Fly::at(0.0, ROCK_Y, ROCK_LIFE[1]).x(ROCK_X[0] * rad, ROCK_X[1] * rad).speed(sc(ROCK_VX, rad * ROCK_VX_K), [-ROCK_VY[1] * rad * ROCK_VY_K, -ROCK_VY[0] * rad * ROCK_VY_K]);
+        let over = ROCK_R[0] + s * ROCK_R[1] + 1.0 + 0.5;
+        e = e.union(pen.clip(bounds::bits(B::CHUNK, &f, ROCK_PHYS[0], ROCK_PHYS[1], ROCK_PHYS[2], s, over), over));
+        let at = pen.keep(bounds::bits(B::CHUNK, &f, ROCK_PHYS[0], ROCK_PHYS[1], ROCK_PHYS[2], s, 0.0), 0.0);
+        let kick = Fly::over([-at.l - KICK_AT, at.r + KICK_AT], [-0.5; 2], [-KICK_VX[1] * KICK_VX_K, KICK_VX[1] * KICK_VX_K], [-KICK_VY[1], -KICK_VY[0]], KICK_LIFE[1]);
+        e = e.union(pen.clip_soft(bounds::dust(&kick, KICK_SIZE[1]), KICK_SIZE[1], 1.5 * KICK_SIZE[1] + 0.5));
+    }
+    e = e.union(slices([0.0, 1.0], 6, |u| {
+        let f = Fly::at(0.0, -1.0, GRIT_LIFE[1]).x(-GRIT_AT * rad * u[1], GRIT_AT * rad * u[1]).polar([-PI / 2.0 - GRIT_FAN * u[1], -PI / 2.0 + GRIT_FAN * u[1]], sc([GRIT_SP[0] * (1.0 - GRIT_SLOW * u[1]), GRIT_SP[1] * (1.0 - GRIT_SLOW * u[0])], rad));
+        pen.keep(bounds::grit(&f, 0.0, 2.0).grow(-2.0), 5.5)
+    }));
+    let column = Fly::over(sc(COLUMN_X, rad), [-COLUMN_Y[1] * rad, -COLUMN_Y[0]], COLUMN_VX, [-COLUMN_VY[1] * EARTH * COLUMN_K, -COLUMN_VY[0] * EARTH * COLUMN_K], COLUMN_LIFE[1]);
+    e = e.union(soft(&column, COLUMN_SIZE[1] * size.sqrt() + rad * COLUMN_RAD));
+    e.slack().geometry()
 }
 
 // the floor under the blast: white-hot, cooling through the fire ramp to soot
@@ -83,7 +229,7 @@ fn scorch(p: &mut Painter, f: &[u32], t: f64, rx0: f64, cool: f64, fade: f64) {
 // a rock: a lit side, a shaded side, an outline, spinning
 fn rock(p: &mut Painter, b: &Bit, st: &Stone) {
     let ol = hex("#1a1422");
-    let r = 0.6 + b.s * 0.75;
+    let r = ROCK_R[0] + b.s * ROCK_R[1];
     let fade = js::min(1.0, b.life / 0.5);
     let lx = js::cos(b.a) * r * 0.4;
     let ly = js::sin(b.a) * r * 0.4;
@@ -145,9 +291,9 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
     let s = o.num("seed");
     let size = o.num("size");
     let (k_fire, k_smoke, k_sparks, k_embers, k_brands, k_rocks) = (o.num("fire"), o.num("smoke"), o.num("sparks"), o.num("embers"), o.num("brands"), o.num("rocks"));
-    let rad = 18.0 * size;
-    let power = 0.9 * js::pow(size, 0.8);
-    let earth = 1.6;
+    let rad = RAD * size;
+    let power = POWER[0] * js::pow(size, POWER[1]);
+    let earth = EARTH;
     let st = stone(o.color("stone"));
     let r = Rng::new(s);
     let mut ps = Particles::new(ParticlesOpts { rng: Some(r.clone()), ground: Some(Box::new(|_| 0.0)), sparks: Some(vec![f[6], f[5], f[3], f[2]]), ..Default::default() });
@@ -156,120 +302,120 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
     let mut lights = Lights::new();
     let mut flashes = Vec::new();
     let mut rings = Vec::new();
-    let y = -rad * 0.3;
+    let y = BLAST_Y * rad;
 
     // the fireball
-    flashes.push(Flash { r: rad * 1.05, life: 0.06, max: 0.06 });
-    rings.push(Ring { r0: rad * 0.45, r1: rad * 2.7, life: 0.34, max: 0.34, thick: 3.0, c: f[5] });
-    rings.push(Ring { r0: rad * 0.3, r1: rad * 1.6, life: 0.22, max: 0.22, thick: 1.8, c: f[3] });
-    lights.add(0.0, y, rad * 3.4, rgb(255.0, 176.0, 96.0), 0.6 * power, 0.7);
-    lights.add(0.0, y, rad * 1.6, WHITE, 0.6, 0.08);
+    flashes.push(Flash { r: rad * FLASH[0], life: FLASH[1], max: FLASH[1] });
+    rings.push(Ring { r0: rad * RING1[0], r1: rad * RING1[1], life: RING1[2], max: RING1[2], thick: RING1[3], c: f[5] });
+    rings.push(Ring { r0: rad * RING2[0], r1: rad * RING2[1], life: RING2[2], max: RING2[2], thick: RING2[3], c: f[3] });
+    lights.add(0.0, y, rad * LIGHTS[0][0], rgb(255.0, 176.0, 96.0), LIGHTS[0][1] * power, 0.7);
+    lights.add(0.0, y, rad * LIGHTS[1][0], WHITE, LIGHTS[1][1], 0.08);
     for _ in 0..5 {
-        let x = r.range(-2.5, 2.5);
-        let yy = y + r.range(-2.5, 2.5);
-        let vx = r.range(-20.0, 20.0);
-        let vy = r.range(-40.0, -10.0);
-        let life = r.range(0.18, 0.3);
-        let sz = r.range(rad * 0.4, rad * 0.55);
+        let x = r.range(-PUFF_AT, PUFF_AT);
+        let yy = y + r.range(-PUFF_AT, PUFF_AT);
+        let vx = r.roll(PUFF_VX);
+        let vy = r.roll(PUFF_VY);
+        let life = r.roll(PUFF_LIFE);
+        let sz = r.roll(sc(PUFF_SIZE, rad));
         ps.spawn(P::FIRE, x, yy, vx, vy, life, 0, sz, 0.0, 0);
     }
     for _ in 0..js::round(28.0 * power * k_fire) as i64 {
         let a = r.range(0.0, TAU);
-        let d = r.range(0.0, rad * 0.55);
-        let sp = r.range(40.0, 210.0) * power;
-        let life = r.range(0.55, 1.15);
-        let sz = r.range(rad * 0.22, rad * 0.46);
+        let d = r.roll(sc(FIRE_D, rad));
+        let sp = r.roll(FIRE_SP) * power;
+        let life = r.roll(FIRE_LIFE);
+        let sz = r.roll(sc(FIRE_SIZE, rad));
         let fl = if r.chance(0.45) { PF::SMOKES | PF::BIG } else { 0 };
-        ps.spawn(P::FIRE, js::cos(a) * d, y + js::sin(a) * d, js::cos(a) * sp, js::sin(a) * sp * 0.8 - 40.0, life, 0, sz, 0.0, fl);
+        ps.spawn(P::FIRE, js::cos(a) * d, y + js::sin(a) * d, js::cos(a) * sp, js::sin(a) * sp * FIRE_FLAT + FIRE_LIFT, life, 0, sz, 0.0, fl);
     }
     for _ in 0..5 {
         let a = r.range(0.0, TAU);
-        let d = r.range(rad * 0.1, rad * 0.5);
-        let life = r.range(0.9, 1.5);
-        let sz = r.range(rad * 0.15, rad * 0.26);
+        let d = r.roll(sc(SOOT_D, rad));
+        let life = r.roll(SOOT_LIFE);
+        let sz = r.roll(sc(SOOT_SIZE, rad));
         let dl = r.range(0.06, 0.2);
-        ps.spawn(P::SMOKE, js::cos(a) * d, y + js::sin(a) * d, js::cos(a) * 30.0, js::sin(a) * 20.0 - 30.0, life, rgb(34.0, 29.0, 38.0), sz, dl, PF::BIG);
+        ps.spawn(P::SMOKE, js::cos(a) * d, y + js::sin(a) * d, js::cos(a) * SOOT_V[0], js::sin(a) * SOOT_V[1] + SOOT_LIFT, life, rgb(34.0, 29.0, 38.0), sz, dl, PF::BIG);
     }
     for _ in 0..5 {
-        let x = r.range(-rad * 0.25, rad * 0.25);
-        let vx = r.range(-12.0, 12.0);
-        let vy = r.range(-180.0, -100.0);
-        let life = r.range(0.8, 1.3);
-        let sz = r.range(rad * 0.24, rad * 0.36);
+        let x = r.roll(sc(JET_X, rad));
+        let vx = r.roll(JET_VX);
+        let vy = r.roll(JET_VY);
+        let life = r.roll(JET_LIFE);
+        let sz = r.roll(sc(JET_SIZE, rad));
         let dl = r.range(0.0, 0.1);
         let fl = if r.chance(0.6) { PF::SMOKES | PF::BIG } else { 0 };
         ps.spawn(P::FIRE, x, y, vx, vy, life, 0, sz, dl, fl);
     }
     for _ in 0..js::round(10.0 * power * k_smoke) as i64 {
         let a = r.range(0.0, TAU);
-        let d = r.range(0.0, rad * 0.7);
-        let sp = r.range(15.0, 100.0);
-        let life = r.range(1.8, 2.8);
-        let sz = r.range(rad * 0.26, rad * 0.44);
+        let d = r.roll(sc(SMOKE_D, rad));
+        let sp = r.roll(SMOKE_SP);
+        let life = r.roll(SMOKE_LIFE);
+        let sz = r.roll(sc(SMOKE_SIZE, rad));
         let dl = r.range(0.12, 0.45);
-        ps.spawn(P::SMOKE, js::cos(a) * d, y + js::sin(a) * d, js::cos(a) * sp, js::sin(a) * sp * 0.6 - 35.0, life, 0, sz, dl, PF::BIG);
+        ps.spawn(P::SMOKE, js::cos(a) * d, y + js::sin(a) * d, js::cos(a) * sp, js::sin(a) * sp * SMOKE_FLAT + SMOKE_LIFT, life, 0, sz, dl, PF::BIG);
     }
     for _ in 0..js::round(80.0 * power * k_sparks) as i64 {
         let a = r.range(0.0, TAU);
-        let sp = r.range(140.0, 380.0) * power;
-        let life = r.range(0.18, 0.6);
-        ps.spawn(P::SPARK, 0.0, y, js::cos(a) * sp, js::sin(a) * sp - 70.0, life, WHITE, 1.0, 0.0, 0);
+        let sp = r.roll(SPARK_SP) * power;
+        let life = r.roll(SPARK_LIFE);
+        ps.spawn(P::SPARK, 0.0, y, js::cos(a) * sp, js::sin(a) * sp + SPARK_LIFT, life, WHITE, 1.0, 0.0, 0);
     }
     for _ in 0..js::round(40.0 * power * k_embers) as i64 {
         let a = r.range(0.0, TAU);
-        let sp = r.range(30.0, 150.0);
-        let life = r.range(1.2, 2.6);
-        ps.spawn(P::EMBER, js::cos(a) * rad * 0.4, y + js::sin(a) * rad * 0.4, js::cos(a) * sp, js::sin(a) * sp - 75.0, life, f[3], 1.0, 0.0, 0);
+        let sp = r.roll(EMBER_SP);
+        let life = r.roll(EMBER_LIFE);
+        ps.spawn(P::EMBER, js::cos(a) * rad * EMBER_D, y + js::sin(a) * rad * EMBER_D, js::cos(a) * sp, js::sin(a) * sp + EMBER_LIFT, life, f[3], 1.0, 0.0, 0);
     }
     // the bound is re-rolled on every pass, as in JS
     let mut i = 0.0;
-    while i < js::round(r.range(9.0, 14.0) * js::max(0.0, power - 0.55) * k_brands) {
-        let a = -PI / 2.0 + r.range(-1.35, 1.35);
-        let sp = r.range(170.0, 330.0);
-        let life = r.range(0.7, 1.3);
+    while i < js::round(r.range(9.0, 14.0) * js::max(0.0, power - BRAND_MIN) * k_brands) {
+        let a = -PI / 2.0 + r.range(-BRAND_FAN, BRAND_FAN);
+        let sp = r.roll(BRAND_SP);
+        let life = r.roll(BRAND_LIFE);
         ps.spawn(P::BRAND, 0.0, y, js::cos(a) * sp, js::sin(a) * sp, life, WHITE, 1.0, 0.0, 0);
         i += 1.0;
     }
     // the ground's part: dust rolling out along the floor, rocks and grit thrown up, a dust column
     for _ in 0..js::round(rad * 0.5) as i64 {
         let sg = r.sign();
-        let x = sg * r.range(0.0, rad * 0.6);
-        let yy = -r.range(1.0, 5.0 + rad * 0.04);
-        let vx = sg * r.range(3.0, 9.5) * rad;
-        let vy = -r.range(2.0, 15.0);
-        let life = r.range(1.1, 2.0);
-        let sz = r.range(4.0, 7.0) + rad / 6.0;
+        let x = sg * r.range(0.0, rad * SKIRT_X);
+        let yy = -r.range(SKIRT_Y[0], SKIRT_Y[1] + rad * SKIRT_Y_RAD);
+        let vx = sg * r.roll(SKIRT_VX) * rad;
+        let vy = -r.roll(SKIRT_VY);
+        let life = r.roll(SKIRT_LIFE);
+        let sz = r.roll(SKIRT_SIZE) + rad * SKIRT_RAD;
         let dl = r.range(0.0, 0.06);
         ps.spawn(P::SMOKE, x, yy, vx, vy, life, st.dust, sz, dl, PF::BIG);
     }
     let mut i = 0.0;
     while i < 26.0 * js::min(1.5, size) * k_rocks {
-        let x = r.range(-0.4, 0.4) * rad;
-        let vx = r.range(-9.0, 9.0) * rad * 0.25;
-        let vy = -r.range(7.0, 16.0) * rad * 0.9;
-        let life = r.range(1.8, 2.6);
+        let x = r.roll(ROCK_X) * rad;
+        let vx = r.roll(ROCK_VX) * rad * ROCK_VX_K;
+        let vy = -r.roll(ROCK_VY) * rad * ROCK_VY_K;
+        let life = r.roll(ROCK_LIFE);
         let a = r.range(0.0, TAU);
         let va = r.range(-16.0, 16.0);
-        let s = r.int(1.0, 3.0);
-        rocks.add(Rock::new(Bit { kind: B::CHUNK, x, y: -3.0, vx, vy, g: 1.0, drag: 0.4, bounce: 0.3, life, a, va, s, ..Bit::default() }, 0.0));
+        let s = r.int(ROCK_S[0], ROCK_S[1]);
+        rocks.add(Rock::new(Bit { kind: B::CHUNK, x, y: ROCK_Y, vx, vy, g: ROCK_PHYS[0], drag: ROCK_PHYS[1], bounce: ROCK_PHYS[2], life, a, va, s, ..Bit::default() }, 0.0));
         i += 1.0;
     }
     for _ in 0..js::round(earth * rad * 4.0) as i64 {
         let u = r.range(-1.0, 1.0);
-        let a = -PI / 2.0 + u * 0.5;
-        let sp = r.range(5.0, 15.0) * rad * (1.0 - 0.45 * u.abs());
-        let life = r.range(1.2, 2.2);
+        let a = -PI / 2.0 + u * GRIT_FAN;
+        let sp = r.roll(GRIT_SP) * rad * (1.0 - GRIT_SLOW * u.abs());
+        let life = r.roll(GRIT_LIFE);
         let col = r.pick(&[st.light, st.body, st.body, st.shade]);
         let sz = if r.chance(0.45) { 2.0 } else { 1.0 };
-        ps.spawn(P::GRIT, u * 0.25 * rad, -1.0, js::cos(a) * sp, js::sin(a) * sp, life, col, sz, 0.0, 0);
+        ps.spawn(P::GRIT, u * GRIT_AT * rad, -1.0, js::cos(a) * sp, js::sin(a) * sp, life, col, sz, 0.0, 0);
     }
     for _ in 0..js::round(earth * 12.0) as i64 {
-        let x = r.range(-0.3, 0.3) * rad;
-        let yy = -r.range(2.0, rad * 0.6);
-        let vx = r.range(-15.0, 15.0);
-        let vy = -r.range(60.0, 190.0) * earth * 0.6;
-        let life = r.range(1.6, 2.6);
-        let sz = r.range(5.0, 9.0) * size.sqrt() + rad / 7.0;
+        let x = r.roll(COLUMN_X) * rad;
+        let yy = -r.range(COLUMN_Y[0], rad * COLUMN_Y[1]);
+        let vx = r.roll(COLUMN_VX);
+        let vy = -r.roll(COLUMN_VY) * earth * COLUMN_K;
+        let life = r.roll(COLUMN_LIFE);
+        let sz = r.roll(COLUMN_SIZE) * size.sqrt() + rad * COLUMN_RAD;
         let dl = r.range(0.0, 0.15);
         ps.spawn(P::SMOKE, x, yy, vx, vy, life, st.dust, sz, dl, PF::BIG);
     }
@@ -302,11 +448,11 @@ impl Sim for SmallExplosion {
             if b.b.rest && !b.dusted {
                 b.dusted = true;
                 for _ in 0..3 {
-                    let x = b.b.x + r.range(-1.5, 1.5);
-                    let vx = r.sign() * r.range(10.0, 55.0) * 0.6;
-                    let vy = -r.range(2.0, 22.0);
-                    let life = r.range(0.3, 0.65);
-                    let sz = r.range(1.3, 2.8);
+                    let x = b.b.x + r.range(-KICK_AT, KICK_AT);
+                    let vx = r.sign() * r.roll(KICK_VX) * KICK_VX_K;
+                    let vy = -r.roll(KICK_VY);
+                    let life = r.roll(KICK_LIFE);
+                    let sz = r.roll(KICK_SIZE);
                     self.ps.spawn(P::DUST, x, -0.5, vx, vy, life, self.st.dust, sz, 0.0, 0);
                 }
             }
@@ -325,21 +471,21 @@ impl Sim for SmallExplosion {
     }
     fn draw_back(&mut self, p: &mut Painter, _t: f64, _o: &Opts) {
         let (f, t, st, rad, s) = (&self.f, self.t, &self.st, self.rad, self.s);
-        scorch(p, f, t, 22.0 * s, 1.2 + rad / 14.0, 1.0 - smooth(D - 1.2, D - 0.2, t));
+        scorch(p, f, t, SCORCH * s, 1.2 + rad / 14.0, 1.0 - smooth(D - 1.2, D - 0.2, t));
         p.on(Layer::Base);
         self.ps.draw(p, Some(Pass::Back));
         self.blazes.draw_back(p);
         p.on(Layer::Back);
         let k = t / 0.5;
         if k < 1.0 {
-            band(p, 0.0, 0.5, 80.0 * s * ease::out_cubic(k), 0.16, js::max(1.0, (2.0 + rad / 9.0) * (1.0 - k)), 1.15 - k, &[st.body, st.light, f[3], f[6]], |g| js::sin(g) < 0.0, false);
+            band(p, 0.0, 0.5, BAND[0] * s * ease::out_cubic(k), BAND[1], js::max(1.0, (2.0 + rad / 9.0) * (1.0 - k)), 1.15 - k, &[st.body, st.light, f[3], f[6]], |g| js::sin(g) < 0.0, false);
         }
     }
     fn draw(&mut self, p: &mut Painter, _t: f64, _o: &Opts) {
         let (f, t, st, rad, s, y) = (&self.f, self.t, &self.st, self.rad, self.s, self.y);
         let k = t / 0.5;
         if k < 1.0 {
-            band(p, 0.0, 0.5, 80.0 * s * ease::out_cubic(k), 0.16, js::max(1.0, (2.0 + rad / 9.0) * (1.0 - k)), 1.15 - k, &[st.body, st.light, f[3], f[6]], |g| js::sin(g) >= 0.0, false);
+            band(p, 0.0, 0.5, BAND[0] * s * ease::out_cubic(k), BAND[1], js::max(1.0, (2.0 + rad / 9.0) * (1.0 - k)), 1.15 - k, &[st.body, st.light, f[3], f[6]], |g| js::sin(g) >= 0.0, false);
         }
         for b in &self.rocks.list {
             rock(p, &b.b, st);

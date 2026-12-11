@@ -4,6 +4,7 @@
 
 #![allow(dead_code)]
 
+use pixelfx::core::bounds::{self, drift, glow_radius, sweep, Fly};
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -161,7 +162,7 @@ pub fn fade_edges(ps: &mut Particles, x0: f64, x1: f64, w: f64, y1: f64) {
         if !soft(q.k) {
             continue;
         }
-        let r = q.size * 1.65;
+        let r = q.size * FADE_R;
         let e = js::min((js::min(q.x - x0, x1 - q.x) - r) / w, (y1 - q.y - r) / 6.0);
         if e <= 0.0 {
             l.remove(i);
@@ -788,11 +789,11 @@ impl Plume {
                 let i = i as f64;
                 let th = TAU * ((i * 0.618034 + r.range(-0.08, 0.08)) % 1.0);
                 let ph = (TAU * (i + r.range(-0.35, 0.35))) / o.n;
-                let j = r.range(-0.55, 0.12);
+                let j = r.range(PLUME_J[0], PLUME_J[1]);
                 let s = r.range(o.size[0], o.size[1]);
                 let h = r.range(-0.22, 0.08);
-                let dx = r.range(-1.0, 1.0);
-                let dy = r.range(-1.0, 0.4);
+                let dx = r.range(PLUME_DX[0], PLUME_DX[1]);
+                let dy = r.range(PLUME_DY[0], PLUME_DY[1]);
                 let f = r.range(-0.9, 0.5);
                 let gv = r.range(0.55, 1.15);
                 PlumeLobe { th, ph, j, s, h, dx, dy, f, gv }
@@ -853,7 +854,7 @@ impl Plume {
             let zz = rho * js::sin(q.ph);
             // the outside cools first; the underside keeps its heat, fed from below
             let heat = base + q.h - 0.18 * js::max(0.0, js::cos(th)) * clamp01(t * 2.0) + o.under * js::max(0.0, -up) * clamp01(base + 0.6);
-            let r = q.s * (0.5 + 0.5 * s.g) * (1.0 + o.swell * clamp01(1.0 - heat)) * (1.0 + 0.35 * (1.0 - fade));
+            let r = q.s * (0.5 + 0.5 * s.g) * (1.0 + o.swell * clamp01(1.0 - heat)) * (1.0 + PLUME_RAGGED * (1.0 - fade));
             list.push(LobeAt {
                 x: s.x + xx + q.dx * loose,
                 y: s.y - rt * up * o.squash + zz * o.tilt + q.dy * loose,
@@ -927,7 +928,7 @@ impl Plume {
             let dark = (if age > 0.72 { 1.0 } else { 0.0 }) + (if o.hollow && e.up < -0.35 { 1.0 } else { 0.0 });
             lobe(p, e.x, e.y, e.r, fr, sm, fire, glow, fade * (0.82 + 0.18 * fire), e.z, dark, o.style);
             if fire > 0.25 {
-                p.glow(e.x, e.y, e.r * 1.25 + 2.0, fr[2], 0.07 * fire);
+                p.glow(e.x, e.y, e.r * PLUME_LOBE_GLOW[0] + PLUME_LOBE_GLOW[1], fr[2], PLUME_LOBE_GLOW[2] * fire);
             }
         }
         if !drawn {
@@ -937,10 +938,10 @@ impl Plume {
         }
         let hot = self.hot_at(t);
         if hot > 0.0 {
-            p.glow(s.x, s.y, span * 1.8 + 14.0, fr[3], 0.32 * hot * o.glow);
+            p.glow(s.x, s.y, span * PLUME_HEAT_GLOW[0] + PLUME_HEAT_GLOW[1], fr[3], PLUME_HEAT_GLOW[2] * hot * o.glow);
         }
         if o.inner && ee > 0.05 {
-            p.glow(s.x, s.y + s.tube * 0.3, span * (0.5 + 0.7 * ee) + 8.0, fr[4], 0.22 * ee * ee);
+            p.glow(s.x, s.y + s.tube * PLUME_INNER_DROP, span * (PLUME_INNER_GLOW[0] + PLUME_INNER_GLOW[1] * ee) + PLUME_INNER_GLOW[2], fr[4], PLUME_INNER_GLOW[3] * ee * ee);
         }
     }
 }
@@ -986,7 +987,7 @@ impl Column {
     pub fn spawn(&mut self, y: f64) {
         let r = &self.r;
         let o = &self.o;
-        let x = r.range(-1.0, 1.0);
+        let x = r.range(COLUMN_X[0], COLUMN_X[1]);
         let s = r.range(o.size[0], o.size[1]);
         let ph = r.range(0.0, TAU);
         let v = r.range(0.8, 1.2);
@@ -1029,8 +1030,8 @@ impl Column {
             let u = clamp01(-b.y / l);
             let foot = js::pow(1.0 - u, 4.0);
             let w = o.w + o.foot * foot;
-            let x = b.x * w * 0.45 + js::sin(self.t * 1.7 + b.ph + u * 3.0) * o.sway * u;
-            let r = b.s * (0.75 + 0.5 * foot + 0.35 * u) * js::min(1.0, b.a * 1.5);
+            let x = b.x * w * COLUMN_FILL + js::sin(self.t * 1.7 + b.ph + u * 3.0) * o.sway * u;
+            let r = b.s * (COLUMN_R[0] + COLUMN_R[1] * foot + COLUMN_R[2] * u) * js::min(1.0, b.a * 1.5);
             let end = 1.0 - smooth(0.85, 1.0, u);
             lobe(
                 p,
@@ -1048,4 +1049,297 @@ impl Column {
             );
         }
     }
+}
+
+// ---- reach: how far what the helpers above draw can go, for the effects' `geometry` fns. The numbers mirror the
+// engine's (`Particles::update_with`, `Particles::draw`) and the drawing's own.
+
+/// A disc of `FADE_R` times a soft particle's size must fit inside the edges `fade_edges` clears.
+pub const FADE_R: f64 = 1.65;
+/// What `Particles::update_with` does to a FIRE puff: a sway of up to 30 px/s², a rise of 95, drag 5 and 3.2.
+pub const FIRE_SWAY: f64 = 30.0;
+pub const FIRE_RISE: f64 = 95.0;
+pub const FIRE_DRAG: [f64; 2] = [5.0, 3.2];
+/// A SMOKES puff burns out into smoke at this share of its speed, rising 6, at this share of its size.
+pub const FIRE_SMOKE_SPEED: f64 = 0.6;
+pub const FIRE_SMOKE_RISE: f64 = 6.0;
+pub const FIRE_SMOKE_SIZE: [f64; 2] = [0.7, 0.85];
+/// Its life, plain and big.
+pub const FIRE_SMOKE_LIFE: [[f64; 2]; 2] = [[0.8, 1.4], [1.3, 2.3]];
+/// `Particles::draw` of a SPARK: a line 9 cells behind its head and a glow of 3.
+pub const SPARK_R: f64 = 9.5;
+/// A BRAND: a ring of 1.6 and a glow of 7 at 0.45; it falls at 0.8 of gravity with drag 0.9 along x.
+pub const BRAND_R: f64 = 1.6;
+pub const BRAND_GLOW: [f64; 2] = [7.0, 0.45];
+pub const BRAND_FALL: f64 = 0.8;
+pub const BRAND_DRAG: f64 = 0.9;
+/// A BRAND sheds FIRE puffs (size up to 1.7 * 1.1) that leave at a tenth of its speed, rising 10 and sideways 7;
+/// they live 0.32 s, and 40% of them burn out into smoke.
+pub const BRAND_TRAIL: [f64; 2] = [0.1, 10.0];
+pub const BRAND_TRAIL_SIDE: f64 = 7.0;
+pub const BRAND_TRAIL_LIFE: f64 = 0.32;
+pub const BRAND_TRAIL_SIZE: f64 = 1.7 * 1.1;
+/// A `Blazes` fire: its puffs (size up to 2.8 of its power, 30% smoke, one in 17 an ember) rise off the floor.
+pub const BLAZE_GLOW: [f64; 3] = [6.0, 5.0, 0.3];
+pub const BLAZE_PUFF: f64 = 2.8;
+pub const BLAZE_PUFF_V: [[f64; 2]; 2] = [[-6.0, 6.0], [-30.0, -12.0]];
+pub const BLAZE_PUFF_LIFE: f64 = 0.6;
+pub const BLAZE_EMBER_V: [[f64; 2]; 2] = [[-15.0, 15.0], [-45.0, -15.0]];
+pub const BLAZE_EMBER_LIFE: f64 = 1.4;
+/// A rock (`rock`): a box of its radius `0.6 + 0.75 s` and a cell, a glow of `2r + 3` at 0.32 when molten.
+pub const ROCK_R: [f64; 2] = [0.6, 0.75];
+pub const ROCK_GLOW: [f64; 3] = [2.0, 3.0, 0.32];
+/// How far a rock's own drawing reaches past its centre: the box of radius `r + 1` and its glow.
+pub fn rock_over(s: f64, molten: bool) -> f64 {
+    let r = ROCK_R[0] + ROCK_R[1] * s;
+    let body = r + 1.5;
+    if molten { js::max(body, glow_radius(ROCK_GLOW[0] * r + ROCK_GLOW[1], ROCK_GLOW[2]) + 0.5) } else { body }
+}
+
+/// What `cull` (and then `fade_edges`) keeps of a particle system: the box of the cull, as an `Extent`.
+#[derive(Clone, Copy, Debug)]
+pub struct Pen {
+    bx: Extent,
+    fade: bool,
+}
+impl Pen {
+    /// `cull(ps, x0, y0, x1, y1)`.
+    pub fn cull(x0: f64, y0: f64, x1: f64, y1: f64) -> Pen {
+        Pen { bx: Extent::new(-x0, -y0, x1, y1), fade: false }
+    }
+    /// `cull` and then `fade_edges(ps, x0, x1, _, y1)`: soft particles go before they reach the sides or the bottom.
+    pub fn fade(x0: f64, y0: f64, x1: f64, y1: f64) -> Pen {
+        Pen { bx: Extent::new(-x0, -y0, x1, y1), fade: true }
+    }
+    /// A loop that drops bodies whose x is within `m` of `x0` or `x1` (nothing is cut above or below).
+    pub fn sides(self, m: f64) -> Pen {
+        Pen { bx: Extent::new(self.bx.l - m, f64::INFINITY, self.bx.r - m, f64::INFINITY), fade: false }
+    }
+    /// What bodies whose centres reach `e` draw, each reaching `over` past its centre.
+    pub fn keep(&self, e: Extent, over: f64) -> Extent {
+        e.intersect(self.bx).grow(over)
+    }
+    /// The same for soft bodies (smoke, dust, vapour) of `size`: with `fade_edges`, a disc of `FADE_R * size` fits.
+    pub fn soft(&self, e: Extent, size: f64, over: f64) -> Extent {
+        if !self.fade {
+            return self.keep(e, over);
+        }
+        let r = FADE_R * size;
+        e.intersect(Extent::new(self.bx.l - r, self.bx.t, self.bx.r - r, self.bx.b - r)).grow(over)
+    }
+    /// `keep` for the box a `bounds` helper returned already grown by `over`.
+    pub fn clip(&self, drawn: Extent, over: f64) -> Extent {
+        self.keep(drawn.grow(-over), over)
+    }
+    /// `soft` for such a box.
+    pub fn clip_soft(&self, drawn: Extent, size: f64, over: f64) -> Extent {
+        self.soft(drawn.grow(-over), size, over)
+    }
+}
+
+/// FIRE puff centres: `lift` is what a `draft` adds to the rise.
+pub fn fire(f: &Fly, lift: f64) -> Extent {
+    drift(f, [-FIRE_SWAY, FIRE_SWAY], [-FIRE_RISE - lift, -FIRE_RISE], FIRE_DRAG[0], FIRE_DRAG[1])
+}
+/// How far a FIRE puff of `size` draws past its centre: its tongue (1.32 r) or its glow (`2.4 r + 2` at 0.18).
+pub fn fire_over(size: f64) -> f64 {
+    js::max(1.32 * size + 0.5, glow_radius(2.4 * size + 2.0, 0.18) + 0.5)
+}
+/// Where the SMOKES puffs of `f` (FIRE puff centres `fire`) leave smoke, bounded by their speed, and where it goes
+/// in `life`: its centres. `lift` as for `fire`.
+pub fn fire_smoke(f: &Fly, fire: Extent, lift: f64, big: bool) -> Extent {
+    let vx = [js::min(f.vx[0], -FIRE_SWAY / FIRE_DRAG[0]), js::max(f.vx[1], FIRE_SWAY / FIRE_DRAG[0])];
+    let vy = [js::min(f.vy[0], -(FIRE_RISE + lift) / FIRE_DRAG[1]), js::max(f.vy[1], -FIRE_RISE / FIRE_DRAG[1])];
+    let life = FIRE_SMOKE_LIFE[big as usize][1];
+    let s = Fly::over(
+        [-fire.l, fire.r],
+        [-fire.t, fire.b],
+        [FIRE_SMOKE_SPEED * vx[0], FIRE_SMOKE_SPEED * vx[1]],
+        [FIRE_SMOKE_SPEED * vy[0] - FIRE_SMOKE_RISE, FIRE_SMOKE_SPEED * vy[1] - FIRE_SMOKE_RISE],
+        life,
+    );
+    drift(&s, [-8.0, 8.0], [-(if big { 23.0 } else { 16.0 }); 2], 1.6, 1.2)
+}
+/// How far smoke of `size` draws past its centre.
+pub fn smoke_over(size: f64, big: bool) -> f64 {
+    size * (if big { 1.6 } else { 1.5 }) * 1.05 + 0.5
+}
+/// The size of the smoke a SMOKES puff of `size` leaves.
+pub fn fire_smoke_size(size: f64, big: bool) -> f64 {
+    size * FIRE_SMOKE_SIZE[big as usize]
+}
+/// What a group of FIRE puffs of up to `size` (the `f` flight; `smoky` the share that burns out into smoke, as
+/// plain or big smoke) draws inside `pen`.
+pub fn fire_group(pen: &Pen, f: &Fly, size: f64, lift: f64, smoky: Option<bool>) -> Extent {
+    let c = fire(f, lift);
+    let mut e = pen.keep(c, fire_over(size));
+    if let Some(big) = smoky {
+        let s = fire_smoke_size(size, big);
+        e = e.union(pen.soft(fire_smoke(f, c, lift, big), s, smoke_over(s, big)));
+    }
+    e
+}
+
+/// BRAND centres: it falls at 0.8 of gravity with drag 0.9 along x only, and is gone when it reaches the floor.
+pub fn brand(f: &Fly, floor: f64) -> Extent {
+    let e = drift(f, [0.0; 2], [BRAND_FALL * GRAVITY; 2], BRAND_DRAG, 0.0);
+    Extent::new(e.l, e.t, e.r, js::min(e.b, floor))
+}
+/// How far a BRAND's own drawing reaches past its centre.
+pub fn brand_over() -> f64 {
+    js::max(BRAND_R + 1.5, glow_radius(BRAND_GLOW[0], BRAND_GLOW[1]) + 0.5)
+}
+/// The fire and smoke a BRAND sheds, as the box they stray from it, for a brand that leaves at `vx` and `vy`.
+pub fn brand_trail(vx: [f64; 2], vy: [f64; 2]) -> (Extent, Extent) {
+    let k = BRAND_TRAIL[0];
+    let f = Fly::at(0.0, 0.0, BRAND_TRAIL_LIFE).speed([k * vx[0] - BRAND_TRAIL_SIDE, k * vx[1] + BRAND_TRAIL_SIDE], [k * vy[0] - BRAND_TRAIL[1], k * vy[1] - BRAND_TRAIL[1]]);
+    let fire_box = fire(&f, 0.0);
+    (fire_box, fire_smoke(&f, fire_box, 0.0, false))
+}
+/// What BRANDs launched as `f` draw inside `pen`, trail of fire and smoke and the fires they start on landing
+/// (`power` the strongest of those).
+pub fn brands(pen: &Pen, f: &Fly, power: f64) -> Extent {
+    let c = brand(f, 0.0);
+    let (fire_pad, smoke_pad) = brand_trail(f.vx, f.vy);
+    let s = BRAND_TRAIL_SIZE;
+    let ss = fire_smoke_size(s, false);
+    let landed = pen.keep(c, 0.0);
+    pen.keep(c, brand_over())
+        .union(pen.keep(c.plus(fire_pad), fire_over(s)))
+        .union(pen.soft(c.plus(smoke_pad), ss, smoke_over(ss, false)))
+        .union(blazes(pen, [-landed.l, landed.r], power))
+}
+/// BRANDs thrown from (0, `y`) along a polar angle in `a` at a speed in `sp`, for at most `life`: a slice of the fan
+/// that is thrown up less lands sooner (it is gone on the floor, at most one frame of `dt` late), so each slice flies
+/// only until it lands.
+pub fn brands_fan(pen: &Pen, y: f64, a: [f64; 2], sp: [f64; 2], life: f64, dt: f64, power: f64) -> Extent {
+    let g = BRAND_FALL * GRAVITY;
+    slices(a, 16, |a| {
+        let (_, s) = bounds::trig_range(a);
+        let up = js::max(0.0, -s[0]) * sp[1];
+        let h = js::max(0.0, -y);
+        let land = (up + (up * up + 2.0 * g * h).sqrt()) / g + dt;
+        brands(pen, &Fly::at(0.0, y, js::min(life, land)).polar(a, sp), power)
+    })
+}
+/// The little fires a landing starts at x in `xs` (at most `power`): their glow and the puffs, smoke and embers they feed.
+pub fn blazes(pen: &Pen, xs: [f64; 2], power: f64) -> Extent {
+    let y = -0.25;
+    let glow = bounds::glow_reach(0.0, y, BLAZE_GLOW[0] + BLAZE_GLOW[1] * power, BLAZE_GLOW[2] * power);
+    let size = BLAZE_PUFF * power;
+    let puffs = Fly::over([xs[0] - 1.5, xs[1] + 1.5], [y - 0.6 * size, y], BLAZE_PUFF_V[0], BLAZE_PUFF_V[1], BLAZE_PUFF_LIFE);
+    let ember = Fly::over(xs, [y - 1.5; 2], BLAZE_EMBER_V[0], BLAZE_EMBER_V[1], BLAZE_EMBER_LIFE);
+    sweep(glow, xs, [0.0; 2])
+        .union(fire_group(pen, &puffs, size, 0.0, Some(false)))
+        .union(pen.clip(bounds::ember(&ember, 1.0), 4.5))
+}
+
+/// Where the floor under a blast burns (`scorch`): rows of cells out to `rx0`, a glow of 6 at up to 0.18 * 1.25.
+pub fn scorch_reach(rx0: f64, rows: f64) -> Extent {
+    sweep(bounds::glow_reach(0.0, 0.0, 6.0, 0.18 * 1.25), [-rx0 - 1.0, rx0 + 1.0], [0.0, rows - 1.0])
+}
+/// A `crater` of radius `r` (rim to rim: `r`, lip and loose earth to 2.45 of it).
+pub fn crater_reach(r: f64) -> Extent {
+    let w = 2.45 * r + 1.0;
+    Extent::new(w, 3.5, w, js::max(1.5, 0.17 * r).ceil() + 2.0)
+}
+/// A `dome` of radius `r` on the floor at x.
+pub fn dome_reach(r: f64) -> Extent {
+    bounds::box_reach(-r - 1.5, -r - 1.5, r + 1.5, 0.5)
+}
+
+/// The shape of a `Plume` the lobes sit on: they roll between 0.55 below and 0.12 over the tube, jitter about
+/// `spread` by `dx`, `dy` and grow by a third when ragged.
+pub const PLUME_J: [f64; 2] = [-0.55, 0.12];
+pub const PLUME_DX: [f64; 2] = [-1.0, 1.0];
+pub const PLUME_DY: [f64; 2] = [-1.0, 0.4];
+pub const PLUME_RAGGED: f64 = 0.35;
+/// Glows: round each lobe (`1.25 r + 2` at 0.07), over the whole (`1.8 span + 14` at 0.32) and inside (up to
+/// `1.2 span + 8` at 0.22, from 0.3 tube down).
+pub const PLUME_LOBE_GLOW: [f64; 3] = [1.25, 2.0, 0.07];
+pub const PLUME_HEAT_GLOW: [f64; 3] = [1.8, 14.0, 0.32];
+pub const PLUME_INNER_GLOW: [f64; 4] = [0.5, 0.7, 8.0, 0.22];
+pub const PLUME_INNER_DROP: f64 = 0.3;
+
+/// The box of a `Plume` drawn from 0 to `tmax` s: where its lobes can be at any time (they sit within the ring
+/// and the tube round the shape, loosening by `spread`), with their radius and glows, and the glows of the whole.
+pub fn plume_reach(o: &PlumeOpts, tmax: f64) -> Extent {
+    let probe = Plume::new(Rng::new(1.0), PlumeOpts { n: 0.0, ..*o });
+    let t1 = js::min(o.fade[1] + 0.5, tmax);
+    let mut e = Extent::ZERO;
+    for i in 0..=1024 {
+        let s = probe.shape_at(t1 * i as f64 / 1024.0);
+        let rho = s.ring + (1.0 + PLUME_J[1]) * s.tube;
+        let r = o.size[1] * (0.5 + 0.5 * s.g) * (1.0 + o.swell) * (1.0 + PLUME_RAGGED);
+        let over = js::max(r + 0.5, glow_radius(PLUME_LOBE_GLOW[0] * r + PLUME_LOBE_GLOW[1], PLUME_LOBE_GLOW[2]) + 0.5);
+        let (dx, dy) = (rho + o.spread * PLUME_DX[1] + over, (1.0 + PLUME_J[1]) * s.tube * o.squash + rho * o.tilt.abs() + over);
+        e = e.union(Extent::new(dx - s.x, dy - o.spread * PLUME_DY[0] - s.y, dx + s.x, dy + o.spread * PLUME_DY[1] + s.y));
+        let span = s.ring + s.tube;
+        e = e.union(bounds::glow_reach(s.x, s.y, PLUME_HEAT_GLOW[0] * span + PLUME_HEAT_GLOW[1], PLUME_HEAT_GLOW[2] * o.glow));
+        if o.inner {
+            e = e.union(bounds::glow_reach(s.x, s.y + s.tube * PLUME_INNER_DROP, span * (PLUME_INNER_GLOW[0] + PLUME_INNER_GLOW[1]) + PLUME_INNER_GLOW[2], PLUME_INNER_GLOW[3]));
+        }
+    }
+    e.grow(1.0)
+}
+/// The highest `s.y + s.tube * k` a `Plume` reaches over `tmax` s (the stem and the draft stop below it), as a y.
+pub fn plume_top(o: &PlumeOpts, tmax: f64, k: f64) -> f64 {
+    let probe = Plume::new(Rng::new(1.0), PlumeOpts { n: 0.0, ..*o });
+    let mut y = 0.0;
+    for i in 0..=1024 {
+        let s = probe.shape_at(js::min(o.fade[1] + 0.5, tmax) * i as f64 / 1024.0);
+        y = js::min(y, s.y + s.tube * k);
+    }
+    y
+}
+
+/// A `Column`'s lobes: spread by `COLUMN_FILL` of the width, a radius of `COLUMN_R` (foot, taper) of their size.
+pub const COLUMN_FILL: f64 = 0.45;
+pub const COLUMN_X: [f64; 2] = [-1.0, 1.0];
+pub const COLUMN_R: [f64; 3] = [0.75, 0.5, 0.35];
+/// A lobe rises at up to `1.2 * speed`; it is gone once above the top.
+pub const COLUMN_RISE: f64 = 1.2;
+/// Where a `Column` draws: its lobes from the floor up to `top` (a y).
+pub fn column_reach(o: &ColumnOpts, top: f64) -> Extent {
+    let r = o.size[1] * js::max(COLUMN_R[0] + COLUMN_R[1], COLUMN_R[0] + COLUMN_R[2]) + 0.5;
+    let x = COLUMN_X[1] * COLUMN_FILL * (o.w + o.foot) + o.sway + r;
+    Extent::new(x, -top + r + COLUMN_RISE * o.speed * SIM_STEP, x, r - 1.0)
+}
+
+/// `r.roll([lo, hi])` is `r.range(lo, hi)`: the ranges the effects roll are named consts their `geometry` reads too.
+pub trait Roll {
+    fn roll(&self, v: [f64; 2]) -> f64;
+}
+impl Roll for Rng {
+    fn roll(&self, v: [f64; 2]) -> f64 {
+        self.range(v[0], v[1])
+    }
+}
+
+/// What `f` reaches over `u` (a range) cut into `n` equal slices, for a launch whose angle and speed both follow
+/// `u` (a fan thrown at `-PI / 2 + u * k` slower to the sides): the union of what each slice reaches.
+pub fn slices(u: [f64; 2], n: usize, f: impl Fn([f64; 2]) -> Extent) -> Extent {
+    (0..n).fold(Extent::ZERO, |e, i| e.union(f([u[0] + (u[1] - u[0]) * i as f64 / n as f64, u[0] + (u[1] - u[0]) * (i + 1) as f64 / n as f64])))
+}
+
+/// Bodies thrown from (`at`) plus up to `d` along an angle in `a`, that leave along it at a speed in `sp`: the run
+/// along y scaled by `flat` and moved by `lift`. Ranges only (no scan of the launches).
+pub fn fan(at: [f64; 2], a: [f64; 2], d: [f64; 2], sp: [f64; 2], flat: f64, lift: f64, life: f64) -> Fly {
+    let (c, s) = bounds::trig_range(a);
+    let (x, y, vx, vy) = (bounds::times(c, d), bounds::times(s, d), bounds::times(c, sp), bounds::times(s, sp));
+    Fly::over([at[0] + x[0], at[0] + x[1]], [at[1] + y[0], at[1] + y[1]], vx, [vy[0] * flat + lift, vy[1] * flat + lift], life)
+}
+
+/// The box the heart of a `Plume` fills over `tmax` s (its centre, the ring and the tube round it): where embers and
+/// flakes it sheds start.
+pub fn plume_core(o: &PlumeOpts, tmax: f64) -> Extent {
+    let probe = Plume::new(Rng::new(1.0), PlumeOpts { n: 0.0, ..*o });
+    let t1 = js::min(o.fade[1] + 0.5, tmax);
+    let mut e = Extent::ZERO;
+    for i in 0..=1024 {
+        let s = probe.shape_at(t1 * i as f64 / 1024.0);
+        let span = s.ring + s.tube;
+        e = e.union(bounds::box_reach(s.x - span, s.y - s.tube, s.x + span, s.y + s.tube));
+    }
+    e
 }

@@ -1,6 +1,11 @@
 // The fire puffs, sparks and embers are adapted from Sprite Fusion's open-source explosion
 // (https://www.spritefusion.com/pixel-art-vfx/explosion), MIT License, Copyright (c) 2026 Hugo Duprez.
-use super::lib_::{cull, draft, draw_ps, fade_edges, fire_ramp, glow_dome, haze, pool, Column, ColumnOpts, DraftOpts, Plume, PlumeOpts, PlumeShape};
+use super::lib_::{
+    column_reach, cull, draft, draw_ps, fade_edges, fan, fire_group, fire_ramp, glow_dome, haze, plume_core, plume_reach, plume_top, pool, slices, smoke_over, Column, ColumnOpts, DraftOpts, Pen, Plume, PlumeOpts, PlumeShape, Roll, PLUME_RAGGED,
+    SPARK_R,
+};
+use pixelfx::core::bounds::{self, box_reach, ellipse_reach, glow_reach, reach, Fly};
+use pixelfx::core::fx::Geometry;
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -12,8 +17,8 @@ pub static EFFECT: Effect = Effect {
         name: "Nuke",
         desc: "A blinding white frame, then a fireball lifts on a thin stem into a wide rolling cap that glows from inside; a white skirt flashes and a dust surge sweeps the floor.",
         tags: &["explosion", "nuke", "mushroom", "cloud", "big", "ground", "one-shot"],
-        geometry: fixed!(size: SIZE, origin: ORIGIN),
-        duration: 9.0,
+        geometry,
+        duration: D,
         loop_: false,
         fps: 30.0,
         bg: "ground",
@@ -48,6 +53,214 @@ const X0: f64 = -OX + 3.0;
 const X1: f64 = W - OX - 3.0;
 const Y0: f64 = -OY + 3.0;
 const Y1: f64 = H - OY - 3.0;
+
+const D: f64 = 9.0;
+const TOP_K: f64 = 0.3;
+// what reaches, as drawn and rolled: the cloud (the plume and the column, and what they shed), the skirt (a veil and
+// a bell of white discs), the blast's particles (fire, sparks, embers, the surge along the floor, grit), the wind
+// drawn in, the shock (a ring, a dome of light and a band on the floor), the wash and the flash, the floor's pool and
+// the lights
+const CORE_Y: f64 = -26.0;
+const BOOM_LIGHT: [f64; 3] = [-60.0, 150.0, 0.7];
+const FIRE_A: [f64; 2] = [-PI, 0.0];
+const FIRE_D: [f64; 2] = [4.0, 22.0];
+const FIRE_SP: [f64; 2] = [40.0, 160.0];
+const FIRE_FLAT: f64 = 0.7;
+const FIRE_LIFT: f64 = -30.0;
+const FIRE_LIFE: [f64; 2] = [0.6, 1.1];
+const FIRE_SIZE: [f64; 2] = [7.0, 12.0];
+const SPARK_A: [f64; 2] = [-PI - 0.3, 0.3];
+const SPARK_D: f64 = 18.0;
+const SPARK_SP: [f64; 2] = [200.0, 420.0];
+const SPARK_LIFT: f64 = -60.0;
+const SPARK_LIFE: [f64; 2] = [0.3, 0.8];
+const EMBER_A: [f64; 2] = [-PI, 0.0];
+const EMBER_D: f64 = 20.0;
+const EMBER_SP: [f64; 2] = [30.0, 140.0];
+const EMBER_LIFT: f64 = -60.0;
+const EMBER_LIFE: [f64; 2] = [1.6, 3.4];
+const SURGE_R: f64 = 14.0;
+const SURGE_FLAT: f64 = 0.16;
+const SURGE_SLOWS: i64 = 28;
+const SURGE_SP: [[f64; 2]; 2] = [[240.0, 440.0], [110.0, 200.0]];
+const SURGE_Y: [f64; 2] = [1.0, 3.0];
+const SURGE_VY: [f64; 2] = [0.06, 0.14];
+const SURGE_LAG: [f64; 2] = [3.0, 6.0];
+const SURGE_LIFE: [f64; 2] = [1.8, 3.0];
+const SURGE_SIZE: [[f64; 2]; 2] = [[5.0, 9.0], [8.0, 11.0]];
+const GRIT_FAN: f64 = 0.7;
+const GRIT_SP: [f64; 2] = [150.0, 380.0];
+const GRIT_SLOW: f64 = 0.4;
+const GRIT_AT: f64 = 12.0;
+const GRIT_LIFE: [f64; 2] = [1.2, 2.0];
+const FRAY_VX: [f64; 2] = [10.0, 26.0];
+const FRAY_VY: [f64; 2] = [4.0, 12.0];
+const FRAY_RISE: [f64; 2] = [2.0, 8.0];
+const FRAY_LIFE: [f64; 2] = [1.0, 1.7];
+const FRAY_SIZE: [f64; 2] = [0.3, 0.45];
+const HEAT_VX: [f64; 2] = [30.0, 80.0];
+const HEAT_VY: [f64; 2] = [10.0, 50.0];
+const HEAT_LIFE: [f64; 2] = [1.4, 2.6];
+const HEAT_Y: f64 = 0.5;
+const WIND_X: [f64; 2] = [50.0, 160.0];
+const WIND_Y: [f64; 2] = [2.0, 6.0];
+const WIND_VX: [f64; 2] = [20.0, 45.0];
+const WIND_VY: [f64; 2] = [0.0, 6.0];
+const WIND_LIFE: [f64; 2] = [1.2, 1.8];
+const WIND_SIZE: [f64; 2] = [5.0, 8.0];
+const BAND: [f64; 3] = [196.0, 0.16, 5.0];
+const POOL: [f64; 2] = [140.0, 16.0];
+const SHOCK: [f64; 2] = [30.0, 250.0];
+const SHOCK_W: f64 = 2.5;
+const SHOCK_GLOW: f64 = 7.0;
+const WASH_AT: [f64; 2] = [0.0, -40.0];
+const FLASH_R: f64 = 64.0;
+const BALL: [f64; 2] = [22.0, 8.0];
+const CAP_K: f64 = 1.1;
+const VEIL_S: [f64; 2] = [6.0, 10.0];
+const VEIL_W: [f64; 2] = [0.97, 1.06];
+const VEIL_E: [f64; 2] = [0.6, 1.3];
+const VEIL_DX: [f64; 2] = [-1.0, 1.0];
+const VEIL_DY: [f64; 2] = [-1.0, 0.2];
+const VEIL_SWELL: f64 = 0.2;
+const VEIL_MOVE: [f64; 2] = [10.0, 8.0];
+const VEIL_ARC: [f64; 2] = [1.15, 6.0];
+const SKIRT_S: [f64; 2] = [5.0, 9.0];
+const SKIRT_W: [f64; 2] = [0.9, 1.06];
+const SKIRT_E: [f64; 2] = [0.6, 1.3];
+const SKIRT_DX: [f64; 2] = [-1.0, 1.0];
+const SKIRT_DY: [f64; 2] = [-1.0, 0.4];
+const SKIRT_SWELL: f64 = 0.25;
+const SKIRT_BELL: [f64; 2] = [0.82, 13.0];
+const SKIRT_TILT: f64 = 0.18;
+const RIM: [f64; 5] = [13.0, 1.25, 0.6, 2.0, 0.22];
+const SKIRT_SHRINK: [f64; 2] = [0.5, 0.55];
+
+// the cap: a wide flat torus of lobes; `n` its puff count
+fn plume_opts(n: f64) -> PlumeOpts {
+    PlumeOpts {
+        x: 0.0,
+        y: CORE_Y,
+        rise: 152.0,
+        tau: 1.7,
+        drift: 3.0,
+        tube: [14.0, 26.0],
+        ring: [4.0, 46.0],
+        grow: 1.6,
+        n,
+        size: [9.5, 14.5],
+        swell: 0.45,
+        spin: 2.4,
+        spin_tau: 2.4,
+        heat: 1.25,
+        cool: 0.42,
+        under: 0.6,
+        tilt: 0.16,
+        squash: 0.48,
+        fade: [6.0, 8.3],
+        spread: 26.0,
+        style: 1.0,
+        inner: true,
+        hollow: true,
+        fray: Some([4.0, 1.6, 6.4]),
+        ..PlumeOpts::DEFAULT
+    }
+}
+
+// a thin stem that keeps feeding the cap, then breaks up from the bottom
+fn column_opts(n: f64) -> ColumnOpts {
+    ColumnOpts { w: 3.5, foot: 22.0, speed: 125.0, size: [5.5, 7.0], n, sway: 1.4, style: 1.0, ..ColumnOpts::DEFAULT }
+}
+
+// the white discs of the veil and the bell while the skirt lasts, and the bell's rim: where the cap is then
+fn skirt_reach(plume: &PlumeOpts, veil: bool, bell: bool) -> Extent {
+    let probe = Plume::new(Rng::new(1.0), PlumeOpts { n: 0.0, ..*plume });
+    let mut e = Extent::ZERO;
+    for i in 0..=256 {
+        let t = SKIRT[0] + (SKIRT[1] - SKIRT[0]) * i as f64 / 256.0;
+        let u = (t - SKIRT[0]) / (SKIRT[1] - SKIRT[0]);
+        let s = probe.shape_at(t);
+        let cap_r = (s.ring + s.tube) * CAP_K;
+        let (y0, y1) = (s.y + s.tube * TOP_K, s.y * 0.55);
+        if veil {
+            let ev = u * u * VEIL_E[1];
+            let r = cap_r * VEIL_W[1] * (1.0 + ev * VEIL_SWELL);
+            let x = r + VEIL_DX[1] * ev * VEIL_MOVE[0] + VEIL_S[1];
+            let up = (s.tube * VEIL_ARC[0] + VEIL_ARC[1]) * VEIL_W[1] - VEIL_DY[0] * ev * VEIL_MOVE[1] + VEIL_S[1];
+            e = e.union(box_reach(-x, s.y - up, x, s.y + VEIL_DY[1] * ev * VEIL_MOVE[1] + VEIL_S[1]).grow(1.0));
+        }
+        if bell {
+            let ev = u * u * SKIRT_E[1];
+            let r = js::max(cap_r * SKIRT_BELL[0], SKIRT_BELL[1]) * SKIRT_W[1];
+            let x = r * (1.0 + ev * SKIRT_SWELL) + SKIRT_DX[1] * ev * VEIL_MOVE[0] + SKIRT_S[1];
+            let lean = r * SKIRT_TILT - SKIRT_DY[0] * ev * VEIL_MOVE[1] + SKIRT_S[1];
+            e = e.union(box_reach(-x, js::min(y0, y1) - lean, x, js::max(y0, y1) + r * SKIRT_TILT + SKIRT_DY[1] * ev * VEIL_MOVE[1] + SKIRT_S[1]).grow(1.0));
+            let rim = RIM[0] * RIM[1] * (1.0 + u * RIM[2]);
+            e = e.union(box_reach(-rim, y1 + RIM[3] - rim * RIM[4], rim, y1 + RIM[3] + rim * RIM[4]).grow(1.0));
+        }
+    }
+    e
+}
+
+fn geometry(o: &Opts) -> Geometry {
+    let pen = Pen::fade(X0, Y0, X1, Y1);
+    let on = |k: &str| o.num(k) > 0.0;
+    let soft = |f: &Fly, size: f64, big: bool| pen.clip_soft(bounds::smoke(f, size, big), size, smoke_over(size, big));
+    let (plume, column) = (plume_opts(o.num("cap")), column_opts(o.num("stem")));
+    let t_end = D - LIFT;
+    // the cap and the stem, and the skirt round them
+    let cap = plume_reach(&plume, t_end);
+    let mut e = cap.union(column_reach(&column, plume_top(&plume, t_end, TOP_K)));
+    e = e.union(skirt_reach(&plume, on("veil"), on("skirt")));
+    // what the cap sheds: smoke off its edge, embers off its heart; the wind drawn in along the floor
+    let lobe = plume.size[1] * (1.0 + plume.swell) * (1.0 + PLUME_RAGGED) * FRAY_SIZE[1];
+    let fray = Fly::over([-cap.l, cap.r], [-cap.t, cap.b], [-FRAY_VX[1], FRAY_VX[1]], [-FRAY_VY[1] - FRAY_RISE[1], FRAY_VY[1] - FRAY_RISE[0]], FRAY_LIFE[1]);
+    e = e.union(soft(&fray, lobe, false));
+    let core = plume_core(&plume, t_end);
+    let heat = Fly::over([-core.l, core.r], [-core.t, core.b], [-HEAT_VX[1], HEAT_VX[1]], [-HEAT_VY[1], -HEAT_VY[0]], HEAT_LIFE[1]);
+    e = e.union(pen.clip(bounds::ember(&heat, 1.0), 4.5));
+    let wind = Fly::over([-WIND_X[1], WIND_X[1]], [-WIND_Y[1], -WIND_Y[0]], [-WIND_VX[1], WIND_VX[1]], [-WIND_VY[1], -WIND_VY[0]], WIND_LIFE[1]);
+    e = e.union(pen.clip_soft(bounds::dust(&wind, WIND_SIZE[1]), WIND_SIZE[1], 1.5 * WIND_SIZE[1] + 0.5));
+    // the blast: the first fire, sparks and embers, the surge along the floor (a fast front and a slow ring) and grit
+    e = e.union(glow_reach(0.0, BOOM_LIGHT[0], BOOM_LIGHT[1], BOOM_LIGHT[2]));
+    if on("fire") {
+        let f = fan([0.0, CORE_Y], FIRE_A, FIRE_D, FIRE_SP, FIRE_FLAT, FIRE_LIFT, FIRE_LIFE[1]);
+        e = e.union(fire_group(&pen, &f, FIRE_SIZE[1], 0.0, Some(true)));
+    }
+    if on("sparks") {
+        let f = fan([0.0, CORE_Y], SPARK_A, [SPARK_D; 2], SPARK_SP, 1.0, SPARK_LIFT, SPARK_LIFE[1]);
+        e = e.union(pen.clip(bounds::spark(&f, 0.0), SPARK_R));
+    }
+    if on("embers") {
+        let f = fan([0.0, CORE_Y], EMBER_A, [EMBER_D; 2], EMBER_SP, 1.0, EMBER_LIFT, EMBER_LIFE[1]);
+        e = e.union(pen.clip(bounds::ember(&f, 1.0), 4.5));
+    }
+    for k in 0..2 {
+        let sp = SURGE_SP[k];
+        let (up, down) = (SURGE_VY[1] * sp[1] + SURGE_LAG[k], SURGE_VY[0] * sp[1]);
+        let f = Fly::over([-SURGE_R, SURGE_R], [-SURGE_R * SURGE_FLAT - SURGE_Y[1], SURGE_R * SURGE_FLAT - SURGE_Y[0]], [-sp[1], sp[1]], [-up, down], SURGE_LIFE[1]);
+        e = e.union(soft(&f, SURGE_SIZE[k][1], false));
+    }
+    if on("grit") {
+        e = e.union(slices([0.0, 1.0], 6, |u| {
+            let f = Fly::at(0.0, -1.0, GRIT_LIFE[1]).x(-GRIT_AT * u[1], GRIT_AT * u[1]).polar([-PI / 2.0 - GRIT_FAN * u[1], -PI / 2.0 + GRIT_FAN * u[1]], [GRIT_SP[0] * (1.0 - GRIT_SLOW * u[1]), GRIT_SP[1] * (1.0 - GRIT_SLOW * u[0])]);
+            pen.keep(bounds::grit(&f, 0.0, 2.0).grow(-2.0), 5.5)
+        }));
+    }
+    // the shock: a ring cut off by the floor and the canvas, a dome of light inside the same box, a band on the floor,
+    // the floor's pool
+    let out = Extent::new(OX - 3.0, OY - 3.0, OX - 3.0, 0.0);
+    let big = SHOCK[0] + SHOCK[1];
+    e = e.union(box_reach(-big, CORE_Y - big, big, CORE_Y + big).grow(SHOCK_W + 0.5).intersect(out.grow(SHOCK_W + 0.5)));
+    e = e.union(Extent::new(OX - 3.0, OY - 3.0, OX - 4.0, 0.0).grow(1.0));
+    e = e.union(ellipse_reach(0.0, 0.5, BAND[0], BAND[0] * BAND[1]));
+    e = e.union(box_reach(-POOL[0], 1.0 - POOL[1], POOL[0], 1.0 + POOL[1]));
+    // the blinding frame: a wash over most of the canvas, a white sphere and the fireball
+    let (rx, up, down) = (js::min(OX + WASH_AT[0], W - OX - WASH_AT[0]) - 4.0, OY + WASH_AT[1] - 4.0, H - OY - WASH_AT[1] - 4.0);
+    e = e.union(box_reach(WASH_AT[0] - rx, WASH_AT[1] - up, WASH_AT[0] + rx, WASH_AT[1] + down));
+    e = e.union(reach(0.0, WASH_AT[1], FLASH_R)).union(reach(0.0, CORE_Y, BALL[0] + BALL[1] + 1.5));
+    e.slack().geometry()
+}
 
 struct Veil {
     a: f64,
@@ -94,48 +307,19 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
     let cap = ramp(&["#a0918c", "#7c6f6e", "#5f5458", "#40373f", "#271f27"]);
     let ps = Particles::new(ParticlesOpts { rng: Some(r.clone()), ground: Some(Box::new(|_| 0.0)), sparks: Some(vec![f[6], f[5], f[3], f[2]]), ..Default::default() });
     // a wide, flat cap rolling like a torus: lobes go up the middle, out over the top and curl under at the rim
-    let plume = Plume::new(
-        r.clone(),
-        PlumeOpts {
-            x: 0.0,
-            y: -26.0,
-            rise: 152.0,
-            tau: 1.7,
-            drift: 3.0,
-            tube: [14.0, 26.0],
-            ring: [4.0, 46.0],
-            grow: 1.6,
-            n: o.num("cap"),
-            size: [9.5, 14.5],
-            swell: 0.45,
-            spin: 2.4,
-            spin_tau: 2.4,
-            heat: 1.25,
-            cool: 0.42,
-            under: 0.6,
-            tilt: 0.16,
-            squash: 0.48,
-            fade: [6.0, 8.3],
-            spread: 26.0,
-            style: 1.0,
-            inner: true,
-            hollow: true,
-            fray: Some([4.0, 1.6, 6.4]),
-            ..PlumeOpts::DEFAULT
-        },
-    );
+    let plume = Plume::new(r.clone(), plume_opts(o.num("cap")));
     // a thin stem that keeps feeding the cap, then breaks up from the bottom
-    let column = Column::new(r.clone(), ColumnOpts { w: 3.5, foot: 22.0, speed: 125.0, size: [5.5, 7.0], n: o.num("stem"), sway: 1.4, style: 1.0, ..ColumnOpts::DEFAULT });
+    let column = Column::new(r.clone(), column_opts(o.num("stem")));
     // the condensation skirt: a veil arching over the cap and a bell flaring round the stem
     let n_veil = o.num("veil") as i64;
     let veil = (0..n_veil)
         .map(|i| {
             let a = -PI * ((i as f64 + r.range(0.2, 0.8)) / n_veil as f64);
-            let s = r.range(6.0, 10.0);
-            let w = r.range(0.97, 1.06);
-            let e = r.range(0.6, 1.3);
-            let dx = r.range(-1.0, 1.0);
-            let dy = r.range(-1.0, 0.2);
+            let s = r.roll(VEIL_S);
+            let w = r.roll(VEIL_W);
+            let e = r.roll(VEIL_E);
+            let dx = r.roll(VEIL_DX);
+            let dy = r.roll(VEIL_DY);
             Veil { a, s, w, e, dx, dy }
         })
         .collect();
@@ -143,11 +327,11 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
         .map(|_| {
             let ph = r.range(0.0, TAU);
             let v = r.range(0.0, 1.0);
-            let s = r.range(5.0, 9.0);
-            let w = r.range(0.9, 1.06);
-            let e = r.range(0.6, 1.3);
-            let dx = r.range(-1.0, 1.0);
-            let dy = r.range(-1.0, 0.4);
+            let s = r.roll(SKIRT_S);
+            let w = r.roll(SKIRT_W);
+            let e = r.roll(SKIRT_E);
+            let dx = r.roll(SKIRT_DX);
+            let dy = r.roll(SKIRT_DY);
             Skirt { ph, v, s, w, e, dx, dy }
         })
         .collect();
@@ -163,52 +347,52 @@ impl Nuke {
         let n = |k: &str| o.num(k) as i64;
         let (r, f, dust) = (&self.r, &self.f, self.dust);
         let ps = &mut self.ps;
-        self.lights.add(0.0, -60.0, 150.0, f[4], 0.7, 1.6);
+        self.lights.add(0.0, BOOM_LIGHT[0], BOOM_LIGHT[1], f[4], BOOM_LIGHT[2], 1.6);
         // the fireball's first fire, sparks and embers
         for _ in 0..n("fire") {
-            let a = r.range(-PI, 0.0);
-            let d = r.range(4.0, 22.0);
-            let sp = r.range(40.0, 160.0);
-            let life = r.range(0.6, 1.1);
-            let sz = r.range(7.0, 12.0);
+            let a = r.roll(FIRE_A);
+            let d = r.roll(FIRE_D);
+            let sp = r.roll(FIRE_SP);
+            let life = r.roll(FIRE_LIFE);
+            let sz = r.roll(FIRE_SIZE);
             let fl = if r.chance(0.5) { PF::SMOKES | PF::BIG } else { 0 };
-            ps.spawn(P::FIRE, js::cos(a) * d, -26.0 + js::sin(a) * d, js::cos(a) * sp, js::sin(a) * sp * 0.7 - 30.0, life, 0, sz, 0.0, fl);
+            ps.spawn(P::FIRE, js::cos(a) * d, CORE_Y + js::sin(a) * d, js::cos(a) * sp, js::sin(a) * sp * FIRE_FLAT + FIRE_LIFT, life, 0, sz, 0.0, fl);
         }
         for _ in 0..n("sparks") {
-            let a = r.range(-PI - 0.3, 0.3);
-            let sp = r.range(200.0, 420.0);
-            let life = r.range(0.3, 0.8);
-            ps.spawn(P::SPARK, js::cos(a) * 18.0, -26.0 + js::sin(a) * 18.0, js::cos(a) * sp, js::sin(a) * sp - 60.0, life, WHITE, 1.0, 0.0, 0);
+            let a = r.roll(SPARK_A);
+            let sp = r.roll(SPARK_SP);
+            let life = r.roll(SPARK_LIFE);
+            ps.spawn(P::SPARK, js::cos(a) * SPARK_D, CORE_Y + js::sin(a) * SPARK_D, js::cos(a) * sp, js::sin(a) * sp + SPARK_LIFT, life, WHITE, 1.0, 0.0, 0);
         }
         for _ in 0..n("embers") {
-            let a = r.range(-PI, 0.0);
-            let sp = r.range(30.0, 140.0);
-            let life = r.range(1.6, 3.4);
-            ps.spawn(P::EMBER, js::cos(a) * 20.0, -26.0 + js::sin(a) * 20.0, js::cos(a) * sp, js::sin(a) * sp - 60.0, life, f[3], 1.0, 0.0, 0);
+            let a = r.roll(EMBER_A);
+            let sp = r.roll(EMBER_SP);
+            let life = r.roll(EMBER_LIFE);
+            ps.spawn(P::EMBER, js::cos(a) * EMBER_D, CORE_Y + js::sin(a) * EMBER_D, js::cos(a) * sp, js::sin(a) * sp + EMBER_LIFT, life, f[3], 1.0, 0.0, 0);
         }
         // the base surge: dust thrown out along the floor in every direction, racing to the edges; a slower ring behind
         let surge = n("surge");
         for i in 0..surge {
-            let slow = i >= surge - 28;
+            let slow = i >= surge - SURGE_SLOWS;
             let a = r.range(0.0, TAU);
             let c = js::cos(a);
             let s = js::sin(a);
-            let sp = if slow { r.range(110.0, 200.0) } else { r.range(240.0, 440.0) };
-            let y = s * 14.0 * 0.16 - r.range(1.0, 3.0);
-            let vy = s * sp * (if s > 0.0 { 0.06 } else { 0.14 }) - r.range(0.0, if slow { 6.0 } else { 3.0 });
-            let life = r.range(1.8, 3.0);
-            let sz = if slow { r.range(8.0, 11.0) } else { r.range(5.0, 9.0) };
+            let sp = r.roll(SURGE_SP[slow as usize]);
+            let y = s * SURGE_R * SURGE_FLAT - r.roll(SURGE_Y);
+            let vy = s * sp * (if s > 0.0 { SURGE_VY[0] } else { SURGE_VY[1] }) - r.range(0.0, SURGE_LAG[slow as usize]);
+            let life = r.roll(SURGE_LIFE);
+            let sz = r.roll(SURGE_SIZE[slow as usize]);
             let dl = r.range(0.05, 0.2);
-            ps.spawn(P::SMOKE, c * 14.0, y, c * sp, vy, life, dust, sz, dl, 0);
+            ps.spawn(P::SMOKE, c * SURGE_R, y, c * sp, vy, life, dust, sz, dl, 0);
         }
         for _ in 0..n("grit") {
             let u = r.range(-1.0, 1.0);
-            let a = -PI / 2.0 + u * 0.7;
-            let sp = r.range(150.0, 380.0) * (1.0 - 0.4 * u.abs());
-            let life = r.range(1.2, 2.0);
+            let a = -PI / 2.0 + u * GRIT_FAN;
+            let sp = r.roll(GRIT_SP) * (1.0 - GRIT_SLOW * u.abs());
+            let life = r.roll(GRIT_LIFE);
             let col = r.pick(&self.dusts[..3]);
             let sz = if r.chance(0.4) { 2.0 } else { 1.0 };
-            ps.spawn(P::GRIT, u * 12.0, -1.0, js::cos(a) * sp, js::sin(a) * sp, life, col, sz, 0.0, 0);
+            ps.spawn(P::GRIT, u * GRIT_AT, -1.0, js::cos(a) * sp, js::sin(a) * sp, life, col, sz, 0.0, 0);
         }
     }
 }
@@ -225,11 +409,11 @@ impl Sim for Nuke {
             let (r, cap) = (&self.r, &self.cap);
             let ps = &mut self.ps;
             let mut on_fray = |x: f64, y: f64, rr: f64, ux: f64, uy: f64| {
-                let vx = ux * r.range(10.0, 26.0);
-                let vy = uy * r.range(4.0, 12.0) - r.range(2.0, 8.0);
-                let life = r.range(1.0, 1.7);
+                let vx = ux * r.roll(FRAY_VX);
+                let vy = uy * r.roll(FRAY_VY) - r.roll(FRAY_RISE);
+                let life = r.roll(FRAY_LIFE);
                 let col = cap[r.int(0.0, 1.0) as usize];
-                let sz = rr * r.range(0.3, 0.45);
+                let sz = rr * r.roll(FRAY_SIZE);
                 ps.spawn(P::SMOKE, x, y, vx, vy, life, col, sz, 0.0, 0);
             };
             self.plume.update(dt, Some(&mut on_fray));
@@ -242,20 +426,20 @@ impl Sim for Nuke {
         // afterwinds: dust drawn in along the floor and up the stem
         if t > 0.9 && t < 4.6 && r.chance(9.0 * dt) {
             let sg = r.sign();
-            let x = sg * r.range(50.0, 160.0);
-            let y = -r.range(2.0, 6.0);
-            let vx = -sg * r.range(20.0, 45.0);
-            let vy = -r.range(0.0, 6.0);
-            let life = r.range(1.2, 1.8);
-            let sz = r.range(5.0, 8.0);
+            let x = sg * r.roll(WIND_X);
+            let y = -r.roll(WIND_Y);
+            let vx = -sg * r.roll(WIND_VX);
+            let vy = -r.roll(WIND_VY);
+            let life = r.roll(WIND_LIFE);
+            let sz = r.roll(WIND_SIZE);
             self.ps.spawn(P::VAPOUR, x, y, vx, vy, life, self.dusts[1], sz, 0.0, 0);
         }
         if t > 0.3 && t < 3.4 && r.chance(14.0 * hot * dt) {
             let a = r.range(0.0, TAU);
-            let vx = js::cos(a) * r.range(30.0, 80.0);
-            let vy = -r.range(10.0, 50.0);
-            let life = r.range(1.4, 2.6);
-            self.ps.spawn(P::EMBER, s.x + js::cos(a) * (s.ring + s.tube), s.y + js::sin(a) * s.tube * 0.5, vx, vy, life, f[3], 1.0, 0.0, 0);
+            let vx = js::cos(a) * r.roll(HEAT_VX);
+            let vy = -r.roll(HEAT_VY);
+            let life = r.roll(HEAT_LIFE);
+            self.ps.spawn(P::EMBER, s.x + js::cos(a) * (s.ring + s.tube), s.y + js::sin(a) * s.tube * HEAT_Y, vx, vy, life, f[3], 1.0, 0.0, 0);
         }
         draft(&mut self.ps, dt, DraftOpts { x: 0.0, top: s.y + s.tube * 0.3, w: 9.0, up: 160.0, pull: 120.0, low: 14.0, reach: 170.0, k: 1.0 - smooth(4.4, 5.4, t), ..DraftOpts::DEFAULT });
         self.ps.update(dt);
@@ -277,7 +461,7 @@ impl Sim for Nuke {
         let k = (t - LIFT) / 0.8;
         if k > 0.0 && k < 1.0 {
             p.on(Layer::Back);
-            band(p, 0.0, 0.5, 196.0 * ease::out_cubic(k), 0.16, js::max(1.0, 5.0 * (1.0 - k)), 1.15 - k, &[dusts[2], dusts[0], f[5], f[7]], |g| js::sin(g) < 0.0, false);
+            band(p, 0.0, 0.5, BAND[0] * ease::out_cubic(k), BAND[1], js::max(1.0, BAND[2] * (1.0 - k)), 1.15 - k, &[dusts[2], dusts[0], f[5], f[7]], |g| js::sin(g) < 0.0, false);
         }
         draw_ps(p, &mut self.ps, Pass::Back, fr);
         p.on(Layer::Back);
@@ -305,43 +489,43 @@ impl Sim for Nuke {
         self.column.draw(p, top, fr, dusts, clamp01(1.0 - t / 1.8), e * 0.8);
         p.on(Layer::Front);
         skirt_draw(p, t, &s, &self.veil, &self.skirt, false);
-        pool(p, 0.0, 1.0, 140.0, 16.0, f[3], 0.3 * self.plume.hot());
+        pool(p, 0.0, 1.0, POOL[0], POOL[1], f[3], 0.3 * self.plume.hot());
     }
     fn draw(&mut self, p: &mut Painter, _t: f64, _o: &Opts) {
         let t = self.t;
         let (f, dusts) = (&self.f, &self.dusts);
         // the blinding frame: a white-hot core in a wash of white light that fades out before the canvas edges
         if t < FLASH {
-            wash(p, 0.0, -40.0, WHITE, 1.6);
-            p.circle(0.0, -40.0, 64.0, WHITE, 1.0);
+            wash(p, WASH_AT[0], WASH_AT[1], WHITE, 1.6);
+            p.circle(WASH_AT[0], WASH_AT[1], FLASH_R, WHITE, 1.0);
             return;
         }
         let k = (t - LIFT) / 0.8;
         if k > 0.0 && k < 1.0 {
-            band(p, 0.0, 0.5, 196.0 * ease::out_cubic(k), 0.16, js::max(1.0, 5.0 * (1.0 - k)), 1.15 - k, &[dusts[2], dusts[0], f[5], f[7]], |g| js::sin(g) >= 0.0, false);
+            band(p, 0.0, 0.5, BAND[0] * ease::out_cubic(k), BAND[1], js::max(1.0, BAND[2] * (1.0 - k)), 1.15 - k, &[dusts[2], dusts[0], f[5], f[7]], |g| js::sin(g) >= 0.0, false);
         }
         // out of the white: a crisp white-hot sphere, cooling into the fireball
         let fk = (t - FLASH) / 0.13;
         if fk < 1.0 {
-            let r = 22.0 + 8.0 * fk;
-            p.circle(0.0, -26.0, r + 1.5, f[2], 1.0);
-            p.circle(0.0, -26.0, r, if fk < 0.5 { f[6] } else { f[5] }, 1.0);
-            p.circle(0.0, -26.0, r * 0.62, if fk < 0.5 { WHITE } else { f[6] }, 1.0);
+            let r = BALL[0] + BALL[1] * fk;
+            p.circle(0.0, CORE_Y, r + 1.5, f[2], 1.0);
+            p.circle(0.0, CORE_Y, r, if fk < 0.5 { f[6] } else { f[5] }, 1.0);
+            p.circle(0.0, CORE_Y, r * 0.62, if fk < 0.5 { WHITE } else { f[6] }, 1.0);
         }
         draw_ps(p, &mut self.ps, Pass::Front, &self.fr);
         // the shock in the air: a thin bright shell racing out from the fireball, cut off by the floor and the canvas
         let u = (t - FLASH) / 0.7;
         if u < 1.0 {
-            let r = 30.0 + 250.0 * ease::out_cubic(u);
-            let cy = -26.0;
+            let r = SHOCK[0] + SHOCK[1] * ease::out_cubic(u);
+            let cy = CORE_Y;
             let out = |a: f64| cy + js::sin(a) * r > 0.0 || (js::cos(a) * r).abs() > OX - 3.0 || cy + js::sin(a) * r < 3.0 - OY;
-            p.ring(0.0, cy, r, js::max(1.0, 2.5 * (1.0 - u)), if u < 0.3 { WHITE } else { f[6] }, |_v: f64, a: f64| if out(a) { 0.0 } else { 1.1 - u });
-            glow_dome(p, 0.0, cy, r, 7.0, f[5], 0.3 * (1.0 - u), [3.0 - OX, 3.0 - OY, W - OX - 4.0, 0.0]);
+            p.ring(0.0, cy, r, js::max(1.0, SHOCK_W * (1.0 - u)), if u < 0.3 { WHITE } else { f[6] }, |_v: f64, a: f64| if out(a) { 0.0 } else { 1.1 - u });
+            glow_dome(p, 0.0, cy, r, SHOCK_GLOW, f[5], 0.3 * (1.0 - u), [3.0 - OX, 3.0 - OY, W - OX - 4.0, 0.0]);
         }
         // the light of it: everything washed white, falling away fast, then the fireball's own warm light
         let w = js::exp(-(t - FLASH) / 0.13);
         if w > 0.02 {
-            wash(p, 0.0, -40.0, WHITE, 0.9 * w);
+            wash(p, WASH_AT[0], WASH_AT[1], WHITE, 0.9 * w);
         }
         self.lights.draw(p);
     }
@@ -369,14 +553,14 @@ fn skirt_draw(p: &mut Painter, t: f64, s: &PlumeShape, veil: &[Veil], skirt: &[S
         return;
     }
     let a = js::min(1.0, u / 0.06) * js::pow(1.0 - u, 1.5) * 0.6;
-    let cap_r = (s.ring + s.tube) * 1.1;
-    let y0 = s.y + s.tube * 0.3;
+    let cap_r = (s.ring + s.tube) * CAP_K;
+    let y0 = s.y + s.tube * TOP_K;
     let y1 = s.y * 0.55;
     if !back {
         for q in veil {
             let ev = u * u * q.e;
-            let r = cap_r * q.w * (1.0 + ev * 0.2);
-            p.disc(js::cos(q.a) * r + q.dx * ev * 10.0, s.y + js::sin(q.a) * (s.tube * 1.15 + 6.0) * q.w + q.dy * ev * 8.0, q.s * (1.0 - 0.5 * u), WHITE, a * 0.38);
+            let r = cap_r * q.w * (1.0 + ev * VEIL_SWELL);
+            p.disc(js::cos(q.a) * r + q.dx * ev * VEIL_MOVE[0], s.y + js::sin(q.a) * (s.tube * VEIL_ARC[0] + VEIL_ARC[1]) * q.w + q.dy * ev * VEIL_MOVE[1], q.s * (1.0 - SKIRT_SHRINK[0] * u), WHITE, a * 0.38);
         }
     }
     for q in skirt {
@@ -384,15 +568,15 @@ fn skirt_draw(p: &mut Painter, t: f64, s: &PlumeShape, veil: &[Veil], skirt: &[S
         if (z < 0.0) != back {
             continue;
         }
-        let r = lerp(cap_r * 0.82, 13.0, js::pow(q.v, 0.6)) * q.w;
+        let r = lerp(cap_r * SKIRT_BELL[0], SKIRT_BELL[1], js::pow(q.v, 0.6)) * q.w;
         let ev = u * u * q.e;
-        let x = js::cos(q.ph) * r * (1.0 + ev * 0.25) + q.dx * ev * 10.0;
-        let y = lerp(y0, y1, q.v) + z * r * 0.18 + q.dy * ev * 8.0;
-        p.disc(x, y, q.s * (1.0 - 0.55 * u), WHITE, a * (if back { 0.3 } else { 0.55 }) * (1.0 - q.v * 0.3));
+        let x = js::cos(q.ph) * r * (1.0 + ev * SKIRT_SWELL) + q.dx * ev * VEIL_MOVE[0];
+        let y = lerp(y0, y1, q.v) + z * r * SKIRT_TILT + q.dy * ev * VEIL_MOVE[1];
+        p.disc(x, y, q.s * (1.0 - SKIRT_SHRINK[1] * u), WHITE, a * (if back { 0.3 } else { 0.55 }) * (1.0 - q.v * 0.3));
     }
     // the bell's crisp lower edge, dithering away as it evaporates
     if u < 0.7 {
-        let r = 13.0 * 1.25;
+        let r = RIM[0] * RIM[1];
         let k = 1.0 - u / 0.7;
         for i in 0..64 {
             let g = (i as f64 / 64.0) * TAU;
@@ -400,7 +584,7 @@ fn skirt_draw(p: &mut Painter, t: f64, s: &PlumeShape, veil: &[Veil], skirt: &[S
             if (z < 0.0) != back {
                 continue;
             }
-            p.dot(js::cos(g) * r * (1.0 + u * 0.6), y1 + 2.0 + z * r * 0.22, WHITE, k * (if back { 0.6 } else { 1.0 }));
+            p.dot(js::cos(g) * r * (1.0 + u * RIM[2]), y1 + RIM[3] + z * r * RIM[4], WHITE, k * (if back { 0.6 } else { 1.0 }));
         }
     }
 }
