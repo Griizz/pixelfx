@@ -1,5 +1,8 @@
 // The speed lines are adapted from Sprite Fusion's open-source dash and the ray star from his sparkle
 // (https://www.spritefusion.com/pixel-art-vfx), MIT License, Copyright (c) 2026 Hugo Duprez.
+use super::lib_::{between, lit, sparkle_reach, Span};
+use pixelfx::core::bounds::{self, rect, Fly};
+use pixelfx::core::fx::Geometry;
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -8,7 +11,7 @@ pub static EFFECT: Effect = Effect {
         name: "Thrust",
         desc: "A piercing stab: a bundle of streaks shoots out from the hand to a point, a long four-point star flares at the tip with a pierce ring, sparks and speed lines.",
         tags: &["melee", "thrust", "stab", "spear", "rapier", "pierce", "combat", "directional", "one-shot"],
-        geometry: fixed!(size: [196.0, 76.0], origin: [34.0, 62.0]),
+        geometry,
         duration: 0.75,
         loop_: false,
         fps: 30.0,
@@ -79,7 +82,7 @@ fn long_star(p: &mut Painter, x: f64, y: f64, l: f64, k: f64, c: &[u32]) {
     if l < 1.0 {
         return;
     }
-    for [dx, dy, len] in [[1.0, 0.0, l], [-1.0, 0.0, l * 0.7], [0.0, -1.0, l * 0.42], [0.0, 1.0, l * 0.42]] {
+    for [dx, dy, len] in [[1.0, 0.0, l], [-1.0, 0.0, l * STAR_ARMS.0], [0.0, -1.0, l * STAR_ARMS.1], [0.0, 1.0, l * STAR_ARMS.1]] {
         let mut d = 1.0;
         while d <= len {
             let u = d / len;
@@ -100,8 +103,8 @@ fn long_star(p: &mut Painter, x: f64, y: f64, l: f64, k: f64, c: &[u32]) {
         }
     }
     p.px(x, y, WHITE);
-    p.glow(x, y, 6.0 + l * 1.3, c[4], 0.35 * k);
-    p.glow(x, y, 3.0 + l * 0.4, WHITE, 0.3 * k);
+    p.glow(x, y, STAR_GLOWS[0].0 + l * STAR_GLOWS[0].1, c[4], STAR_GLOWS[0].2 * k);
+    p.glow(x, y, STAR_GLOWS[1].0 + l * STAR_GLOWS[1].1, WHITE, STAR_GLOWS[1].2 * k);
 }
 
 struct Streak {
@@ -122,6 +125,90 @@ struct Line {
 
 const HX: f64 = 9.0;
 const HY: f64 = -20.0;
+// the bundle: where its streaks start (across, how far each of the six off the middle drops back), their offsets across at
+// the hand (a spread of 1) and how much of the way to the point the outer ones stop short
+const STREAK_X0: (f64, f64) = (5.0, 0.6);
+const STREAK_OFF: [f64; 7] = [-7.0, -4.0, -2.0, 0.0, 2.0, 4.0, 7.0];
+const STREAK_SHORT: Span = [0.75, 1.0];
+// the speed lines: how far along the reach they start, how far off the middle, length, speed, how long they live
+const LINE_X: f64 = 0.6;
+const LINE_Y: Span = [7.0, 17.0];
+const LINE_LEN: Span = [18.0, 42.0];
+const LINE_V: Span = [200.0, 340.0];
+const LINE_LIFE: f64 = 0.24;
+// the tip's lights (radius, strength), its sparks (aim, speed, lift, life), the flecks drifting round it (aim spread,
+// speed, how far across and up, life) and the twinkles (how far across, up, life, size, rise)
+const TIP_LIGHT: [(f64, f64); 2] = [(44.0, 0.45), (14.0, 0.6)];
+const SPARK_AIM: Span = [-0.55, 0.45];
+const SPARK_V: Span = [150.0, 330.0];
+const SPARK_LIFT: f64 = 30.0;
+const SPARK_LIFE: Span = [0.12, 0.35];
+const FLECK_AIM: f64 = 0.9;
+const FLECK_V: Span = [40.0, 120.0];
+const FLECK_X: Span = [-6.0, 2.0];
+const FLECK_Y: Span = [-2.0, 2.0];
+const FLECK_LIFE: Span = [0.25, 0.5];
+const TWINKLE_X: Span = [-10.0, 8.0];
+const TWINKLE_Y: Span = [-9.0, 9.0];
+const TWINKLE_LIFE: Span = [0.2, 0.4];
+const TWINKLE_SIZE: Span = [1.0, 2.0];
+const TWINKLE_RISE: f64 = 3.0;
+// the long star at the tip peaks at this many times the `star` option (`out_back_s` at 2.4 overshoots by 1.1771, the
+// flicker by 1.12); its back and up/down arms as shares of the front arm, and its two glows (radius, per length, strength);
+// the glints at the hand (arm and strength); the pierce ring's start and drift across, and its width and height (at the
+// start, then grown)
+const STAR_PEAK: f64 = 1.32;
+const STAR_ARMS: (f64, f64) = (0.7, 0.42);
+const STAR_GLOWS: [(f64, f64, f64); 2] = [(6.0, 1.3, 0.35), (3.0, 0.4, 0.3)];
+const HAND_GLINT: (f64, f64) = (6.0, 0.4);
+const RING_AT: (f64, f64) = (4.0, 10.0);
+const RING_RX: (f64, f64) = (2.0, 7.0);
+const RING_RY: (f64, f64) = (4.0, 12.0);
+
+// what the thrust's point is placed at and how far out the hand is
+fn tip(o: &Opts) -> (f64, f64) {
+    (HX + o.num("reach"), HY)
+}
+
+// the bundle from the hand to the point, its glow, the speed lines beside it, the long star and ring at the tip, and
+// the sparks, flecks and twinkles thrown off it
+fn geometry(o: &Opts) -> Geometry {
+    let on = |key: &str| o.num(key) > 0.0;
+    let (tx, ty) = tip(o);
+    let spread = o.num("spread");
+    let mut e = sparkle_reach(HX + 2.0, HY, HAND_GLINT.0, HAND_GLINT.1);
+    let bundle = STREAK_OFF.iter().fold(0.0_f64, |m, off| m.max(off.abs())) * spread;
+    e = e.union(rect([HX + 1.0, tx], [HY - bundle, HY + bundle + 1.0]).grow(1.0));
+    e = e.union(lit(rect([HX, tx], [HY, ty]), 6.0, o.num("glow")));
+    if on("lines") {
+        let (long, far) = (LINE_LEN[1] * o.num("line_len"), LINE_V[1] * LINE_LIFE);
+        e = e.union(rect([HX - long, HX + o.num("reach") * LINE_X + far], [HY - LINE_Y[1], HY + LINE_Y[1]]).grow(1.0));
+    }
+    for (r, k) in TIP_LIGHT {
+        e = e.union(lit(Extent::point(tx, ty), r, k));
+    }
+    let l = o.num("star") * STAR_PEAK;
+    e = e.union(Extent::point(tx, ty).plus(Extent::new(STAR_ARMS.0 * l + 1.0, STAR_ARMS.1 * l + 1.0, l + 1.0, STAR_ARMS.1 * l + 1.0)));
+    for (r, per, k) in STAR_GLOWS {
+        e = e.union(lit(Extent::point(tx, ty), r + l * per, k));
+    }
+    let (ring_x, ring_y) = ([RING_AT.0 - RING_RX.0, RING_AT.0 + RING_AT.1 + RING_RX.0 + RING_RX.1], RING_RY.0 + RING_RY.1);
+    e = e.union(Extent::point(tx, ty).plus(rect(ring_x, [-ring_y, ring_y]).grow(1.0)));
+    if on("tip_sparks") {
+        e = e.union(super::lib_::spark_reach([tx; 2], [ty; 2], SPARK_AIM, SPARK_V, [SPARK_LIFT; 2], SPARK_LIFE[1]));
+    }
+    if on("flecks") {
+        for a in [[-FLECK_AIM, FLECK_AIM], [PI - FLECK_AIM, PI + FLECK_AIM]] {
+            let f = Fly::over([tx + FLECK_X[0], tx + FLECK_X[1]], [ty + FLECK_Y[0], ty + FLECK_Y[1]], [0.0; 2], [0.0; 2], FLECK_LIFE[1]).polar(a, FLECK_V);
+            e = e.union(bounds::mote(&f, 0.6));
+        }
+    }
+    if on("twinkles") {
+        let f = Fly::over([tx + TWINKLE_X[0], tx + TWINKLE_X[1]], [ty + TWINKLE_Y[0], ty + TWINKLE_Y[1]], [0.0; 2], [-TWINKLE_RISE; 2], TWINKLE_LIFE[1]);
+        e = e.union(bounds::twinkle(&f, TWINKLE_SIZE[1]));
+    }
+    e.slack().geometry()
+}
 
 #[derive(Clone, Copy)]
 struct Knobs {
@@ -154,15 +241,15 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
     let rg = Rng::new(o.num("seed"));
     let ps = Particles::new(ParticlesOpts { rng: Some(rg.clone()), ground: Some(Box::new(|_| 0.0)), sparks: Some(o.ramp("sparks")), ..Default::default() });
     let reach = o.num("reach");
-    let (tx, ty) = (HX + reach, HY);
+    let (tx, ty) = tip(o);
     let spread = o.num("spread");
     // the bundle: streaks fanned at the hand, meeting at the point; the middle one hottest
-    let streaks = [-7.0, -4.0, -2.0, 0.0, 2.0, 4.0, 7.0]
+    let streaks = STREAK_OFF
         .iter()
         .map(|&off: &f64| {
-            let x0 = HX + 1.0 + rg.range(0.0, 5.0) + off.abs() * 0.6;
+            let x0 = HX + 1.0 + rg.range(0.0, STREAK_X0.0) + off.abs() * STREAK_X0.1;
             let t0 = rg.range(0.0, 0.02) + off.abs() * 0.003;
-            Streak { off: off * spread, x0, t0, w: if off == 0.0 { 2.0 } else { 1.0 }, hot: off == 0.0, len: rg.range(0.75, 1.0) }
+            Streak { off: off * spread, x0, t0, w: if off == 0.0 { 2.0 } else { 1.0 }, hot: off == 0.0, len: between(&rg, STREAK_SHORT) }
         })
         .collect();
     let k = Knobs {
@@ -184,38 +271,38 @@ impl Sim for Thrust {
         // speed lines race forward beside the bundle while it shoots out and just after
         if t < OUT + 0.08 && rg.chance(self.k.lines) {
             let s = rg.sign();
-            let x = HX + rg.range(0.0, self.reach * 0.6);
-            let y = HY + s * rg.range(7.0, 17.0);
-            let l = rg.range(18.0, 42.0) * self.k.line_len;
-            let v = rg.range(200.0, 340.0);
+            let x = HX + rg.range(0.0, self.reach * LINE_X);
+            let y = HY + s * between(rg, LINE_Y);
+            let l = between(rg, LINE_LEN) * self.k.line_len;
+            let v = between(rg, LINE_V);
             self.lines.push(Line { x, y, l, v, t });
         }
-        self.lines.retain(|l| t - l.t <= 0.24);
+        self.lines.retain(|l| t - l.t <= LINE_LIFE);
         for l in self.lines.iter_mut() {
             l.x += l.v * dt;
         }
         if !self.struck && t >= OUT {
             self.struck = true;
-            self.lights.add(tx, ty, 44.0, c[4], 0.45, 0.3);
-            self.lights.add(tx, ty, 14.0, WHITE, 0.6, 0.06);
+            self.lights.add(tx, ty, TIP_LIGHT[0].0, c[4], TIP_LIGHT[0].1, 0.3);
+            self.lights.add(tx, ty, TIP_LIGHT[1].0, WHITE, TIP_LIGHT[1].1, 0.06);
             for _ in 0..self.k.sparks {
-                let a = rg.range(-0.55, 0.45);
-                let sp = rg.range(150.0, 330.0);
-                let life = rg.range(0.12, 0.35);
-                self.ps.spawn(P::SPARK, tx, ty, js::cos(a) * sp, js::sin(a) * sp - 30.0, life, WHITE, 1.0, 0.0, 0);
+                let a = between(rg, SPARK_AIM);
+                let sp = between(rg, SPARK_V);
+                let life = between(rg, SPARK_LIFE);
+                self.ps.spawn(P::SPARK, tx, ty, js::cos(a) * sp, js::sin(a) * sp - SPARK_LIFT, life, WHITE, 1.0, 0.0, 0);
             }
             for _ in 0..self.k.flecks {
-                let a = rg.range(-0.9, 0.9) + (if rg.chance(0.3) { PI } else { 0.0 });
-                let sp = rg.range(40.0, 120.0);
-                let (x, y, life) = (tx + rg.range(-6.0, 2.0), ty + rg.range(-2.0, 2.0), rg.range(0.25, 0.5));
+                let a = rg.range(-FLECK_AIM, FLECK_AIM) + (if rg.chance(0.3) { PI } else { 0.0 });
+                let sp = between(rg, FLECK_V);
+                let (x, y, life) = (tx + between(rg, FLECK_X), ty + between(rg, FLECK_Y), between(rg, FLECK_LIFE));
                 let col = if rg.chance(0.5) { c[5] } else { c[4] };
                 self.ps.spawn(P::MOTE, x, y, js::cos(a) * sp, js::sin(a) * sp, life, col, 0.6, 0.0, 0);
             }
             for _ in 0..self.k.stars {
-                let (x, y, life) = (tx + rg.range(-10.0, 8.0), ty + rg.range(-9.0, 9.0), rg.range(0.2, 0.4));
+                let (x, y, life) = (tx + between(rg, TWINKLE_X), ty + between(rg, TWINKLE_Y), between(rg, TWINKLE_LIFE));
                 let col = if rg.chance(0.5) { c[5] } else { WHITE };
-                let (size, delay) = (rg.range(1.0, 2.0), rg.range(0.06, 0.2));
-                self.ps.spawn(P::STAR, x, y, 0.0, -3.0, life, col, size, delay, 0);
+                let (size, delay) = (between(rg, TWINKLE_SIZE), rg.range(0.06, 0.2));
+                self.ps.spawn(P::STAR, x, y, 0.0, -TWINKLE_RISE, life, col, size, delay, 0);
             }
         }
         self.ps.update(dt);
@@ -225,11 +312,11 @@ impl Sim for Thrust {
         let (c, t, tx, ty) = (&self.c, self.t, self.tx, self.ty);
         // the point catches the light before it goes
         if t < 0.05 {
-            sparkle(p, HX + 2.0, HY, 5.0 * (1.0 - t / 0.05) + 1.0, c[5], c[3], 0.4);
+            sparkle(p, HX + 2.0, HY, 5.0 * (1.0 - t / 0.05) + 1.0, c[5], c[3], HAND_GLINT.1);
         }
         // speed lines: dotted, white at the head, dimming back along their length
         for l in &self.lines {
-            let k = (t - l.t) / 0.24;
+            let k = (t - l.t) / LINE_LIFE;
             let mut d = 0.0;
             while d < l.l * (1.0 - k * 0.6) {
                 p.dot(l.x - d, l.y, if d < 3.0 { WHITE } else if d < l.l * 0.4 { c[5] } else { c[3] }, (1.0 - d / l.l) * (1.0 - k));
@@ -286,11 +373,11 @@ impl Sim for Thrust {
         }
         if (0.0..0.2).contains(&q) {
             let k = q / 0.2;
-            let rx = 2.0 + 7.0 * ease::out_cubic(k);
-            let ry = 4.0 + 12.0 * ease::out_cubic(k);
+            let rx = RING_RX.0 + RING_RX.1 * ease::out_cubic(k);
+            let ry = RING_RY.0 + RING_RY.1 * ease::out_cubic(k);
             let mut a = 0.0;
             while a < TAU {
-                p.dot(tx + 4.0 + 10.0 * k + js::cos(a) * rx, ty + js::sin(a) * ry, if k < 0.3 { WHITE } else { c[5] }, 1.15 - k);
+                p.dot(tx + RING_AT.0 + RING_AT.1 * k + js::cos(a) * rx, ty + js::sin(a) * ry, if k < 0.3 { WHITE } else { c[5] }, 1.15 - k);
                 a += 0.05;
             }
         }

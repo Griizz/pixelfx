@@ -1,6 +1,8 @@
 // The pop's star and slivers follow Sprite Fusion's open-source impact, and the sparks his slash
 // (https://www.spritefusion.com/pixel-art-vfx), MIT License, Copyright (c) 2026 Hugo Duprez.
-use super::lib_::{sliver, star, Spike};
+use super::lib_::{between, lit, neg, sliver, star, Span, Spike};
+use pixelfx::core::bounds::{self, ellipse_reach, ray_reach, rect, Fly};
+use pixelfx::core::fx::Geometry;
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -9,7 +11,7 @@ pub static EFFECT: Effect = Effect {
         name: "Whip crack",
         desc: "A whip rolls out to the right as a loop running down its length, faster and faster, until the tip flips over and cracks: a white pop, a ring of air, sparks and a puff of smoke.",
         tags: &["melee", "whip", "crack", "lash", "combat", "directional", "one-shot"],
-        geometry: fixed!(size: [192.0, 80.0], origin: [30.0, 68.0]),
+        geometry,
         duration: 0.85,
         loop_: false,
         fps: 30.0,
@@ -121,43 +123,154 @@ struct WhipCrack {
     k: Knobs,
 }
 
-impl WhipCrack {
-    // how far down the whip the loop has run: it starts a third of the way out, cocked, and accelerates
-    fn lam(&self, t: f64) -> f64 {
-        self.l * (0.34 + 0.66 * ease::in_quad(clamp01((t - ROLL0) / ROLL)))
-    }
-    // the whip as points, handle to tip: straight out to the loop, round the loop, folded back under it
-    fn shape(&self, t: f64) -> Vec<[f64; 2]> {
-        let big_l = self.l;
-        let l = self.lam(t);
-        let r = self.k.loop_r - 3.5 * (l / big_l);
-        let mut pts = Vec::new();
-        let recoil = smooth(CRACK + 0.04, CRACK + 0.04 + RECOIL, t);
-        let len = big_l * (1.0 - recoil * 0.85);
-        let mut s = 0.0;
-        while s <= len {
-            let x;
-            let mut y;
-            if s <= l {
-                x = HX + s;
-                y = HY - js::sin((PI * s) / js::max(l, 1.0)) * 2.5 * (1.0 - l / big_l);
-            } else if s <= l + PI * r {
-                let th = (s - l) / r;
-                x = HX + l + js::sin(th) * r;
-                y = HY + r - js::cos(th) * r;
-            } else {
-                x = HX + l - (s - l - PI * r);
-                y = HY + 2.0 * r;
-            }
-            // after the crack it sags as it's pulled back in
-            if recoil > 0.0 {
-                y += js::sin((PI * s) / big_l) * self.k.sag * recoil;
-            }
-            pts.push([x, y]);
-            s += 1.0;
+// how far down the whip the loop has run: it starts a third of the way out, cocked, and accelerates
+fn run(l: f64, t: f64) -> f64 {
+    l * (0.34 + 0.66 * ease::in_quad(clamp01((t - ROLL0) / ROLL)))
+}
+
+// the whip of length `big_l` at time `t` as points, handle to tip: straight out to the loop, round the loop, folded back
+// under it
+fn pose(big_l: f64, loop_r: f64, sag: f64, t: f64) -> Vec<[f64; 2]> {
+    let l = run(big_l, t);
+    let r = loop_r - 3.5 * (l / big_l);
+    let mut pts = Vec::new();
+    let recoil = smooth(CRACK + 0.04, CRACK + 0.04 + RECOIL, t);
+    let len = big_l * (1.0 - recoil * 0.85);
+    let mut s = 0.0;
+    while s <= len {
+        let x;
+        let mut y;
+        if s <= l {
+            x = HX + s;
+            y = HY - js::sin((PI * s) / js::max(l, 1.0)) * 2.5 * (1.0 - l / big_l);
+        } else if s <= l + PI * r {
+            let th = (s - l) / r;
+            x = HX + l + js::sin(th) * r;
+            y = HY + r - js::cos(th) * r;
+        } else {
+            x = HX + l - (s - l - PI * r);
+            y = HY + 2.0 * r;
         }
-        pts
+        // after the crack it sags as it's pulled back in
+        if recoil > 0.0 {
+            y += js::sin((PI * s) / big_l) * sag * recoil;
+        }
+        pts.push([x, y]);
+        s += 1.0;
     }
+    pts
+}
+
+impl WhipCrack {
+    fn lam(&self, t: f64) -> f64 {
+        run(self.l, t)
+    }
+    fn shape(&self, t: f64) -> Vec<[f64; 2]> {
+        pose(self.l, self.k.loop_r, self.k.sag, t)
+    }
+}
+
+// the pop's points (first one's length, odd and even ones, how much longer they grow, width and its growth), its angles and
+// how far each turns off its place; the two sizes it pops at (scale, thickness)
+const SPIKE_AT: [f64; 8] = [0.0, 0.8, 1.6, 2.4, 3.14, 3.9, 4.7, 5.5];
+const SPIKE_TURN: f64 = 0.15;
+const SPIKE_LEN: (f64, f64, f64) = (13.0, 6.0, 9.0);
+const SPIKE_GROW: Span = [0.0, 3.0];
+const SPIKE_W: (f64, f64) = (1.4, 0.5);
+const POP: [(f64, f64); 2] = [(1.0, 1.0), (1.3, 0.5)];
+// the slivers: their angles, how far each turns off its place, radius, speed, arc, and how long they fly
+const SLIVER_AT: [f64; 4] = [-1.2, -0.3, 0.5, 1.3];
+const SLIVER_TURN: f64 = 0.2;
+const SLIVER_R: Span = [4.0, 6.0];
+const SLIVER_V: Span = [80.0, 120.0];
+const SLIVER_ARC: Span = [0.4, 0.7];
+const SLIVER_FLY: f64 = 0.12;
+// the ring of air (where it starts, how flat it is, how far its glow reaches past it and its strength) and the pop's glow
+const RING_AT: f64 = 4.0;
+const RING_SY: f64 = 0.8;
+const RING_GLOW: (f64, f64) = (6.0, 0.25);
+const POP_GLOW: f64 = 26.0;
+const LOOP_GLOW: f64 = 12.0;
+// the lights at the tip (radius, strength), the sparks (aim, speed, lift, life), the smoke (across, up, speed, rise, life,
+// size), the twinkles (across, up, rise, life, size)
+const TIP_LIGHT: [(f64, f64); 2] = [(46.0, 0.6), (14.0, 0.8)];
+const SPARK_AIM: Span = [-1.3, 1.2];
+const SPARK_V: Span = [130.0, 300.0];
+const SPARK_LIFT: f64 = 40.0;
+const SPARK_LIFE: Span = [0.12, 0.36];
+const SMOKE_X: Span = [-2.0, 3.0];
+const SMOKE_Y: Span = [-2.0, 2.0];
+const SMOKE_VX: Span = [10.0, 40.0];
+const SMOKE_RISE: Span = [6.0, 18.0];
+const SMOKE_LIFE: Span = [0.5, 0.8];
+const SMOKE_SIZE: Span = [2.5, 4.0];
+const TWINKLE_X: Span = [-8.0, 10.0];
+const TWINKLE_Y: Span = [-8.0, 8.0];
+const TWINKLE_RISE: f64 = 3.0;
+const TWINKLE_LIFE: Span = [0.2, 0.4];
+const TWINKLE_SIZE: Span = [0.8, 1.8];
+
+// where the whip's tip is
+fn tip_at(o: &Opts) -> [f64; 2] {
+    [HX + o.num("length"), HY - 1.0]
+}
+
+// every place the whip is drawn over its life (sampled finely), the running loop's glow, the pop with its ring, glow and
+// slivers, and what flies off the tip
+fn geometry(o: &Opts) -> Geometry {
+    let on = |key: &str| o.num(key) > 0.0;
+    let (l, loop_r, glow) = (o.num("length"), o.num("loop"), o.num("loop_glow"));
+    let none = [f64::INFINITY, f64::NEG_INFINITY];
+    let (mut x, mut y, mut gx, mut gy) = (none, none, none, none);
+    let widen = |v: &mut [f64; 2], p: f64| *v = [v[0].min(p), v[1].max(p)];
+    let end = CRACK + 0.04 + RECOIL;
+    let steps = (end / 0.0005).ceil() as usize;
+    for i in 0..=steps {
+        let t = end * i as f64 / steps as f64;
+        for [px, py] in pose(l, loop_r, o.num("sag"), t) {
+            widen(&mut x, px);
+            widen(&mut y, py);
+        }
+        if t < CRACK {
+            let lam = run(l, t);
+            let r = loop_r - 3.5 * (lam / l);
+            widen(&mut gx, HX + lam + r);
+            widen(&mut gy, HY + r);
+        }
+    }
+    let mut e = rect(x, y).grow(1.0).plus(rect([0.0; 2], [0.0, 1.0]));
+    e = e.union(lit(rect(gx, gy), LOOP_GLOW, glow));
+    let tip = tip_at(o);
+    let (px, py) = (Extent::point(tip[0], tip[1]), o.num("pop"));
+    let len = SPIKE_LEN.0.max(SPIKE_LEN.1).max(SPIKE_LEN.2) + SPIKE_GROW[1];
+    let w = SPIKE_W.0 + SPIKE_W.1;
+    for (sc, th) in POP {
+        e = e.union(px.grow(sc * py * len + w * th + 1.3));
+    }
+    let ring = RING_AT + o.num("ring");
+    e = e.union(ellipse_reach(tip[0], tip[1], ring, ring * RING_SY).grow(1.0));
+    e = e.union(lit(px, ring + RING_GLOW.0, RING_GLOW.1));
+    for a in SLIVER_AT {
+        let reach = SLIVER_R[1] + SLIVER_V[1] * SLIVER_FLY;
+        let turn = SLIVER_TURN + SLIVER_ARC[1] / 2.0;
+        e = e.union(ray_reach(tip[0], tip[1], [a - turn, a + turn], reach, 1.2));
+    }
+    e = e.union(lit(px, POP_GLOW, o.num("glow")));
+    for (r, k) in TIP_LIGHT {
+        e = e.union(lit(px, r, k));
+    }
+    if on("sparks_n") {
+        e = e.union(super::lib_::spark_reach([tip[0]; 2], [tip[1]; 2], SPARK_AIM, SPARK_V, [SPARK_LIFT; 2], SPARK_LIFE[1]));
+    }
+    if on("smoke") {
+        let f = Fly::over([tip[0] + SMOKE_X[0], tip[0] + SMOKE_X[1]], [tip[1] + SMOKE_Y[0], tip[1] + SMOKE_Y[1]], SMOKE_VX, neg(SMOKE_RISE), SMOKE_LIFE[1]);
+        e = e.union(bounds::smoke(&f, SMOKE_SIZE[1], false));
+    }
+    if on("twinkles") {
+        let f = Fly::over([tip[0] + TWINKLE_X[0], tip[0] + TWINKLE_X[1]], [tip[1] + TWINKLE_Y[0], tip[1] + TWINKLE_Y[1]], [0.0; 2], [-TWINKLE_RISE; 2], TWINKLE_LIFE[1]);
+        e = e.union(bounds::twinkle(&f, TWINKLE_SIZE[1]));
+    }
+    e.slack().geometry()
 }
 
 pub fn create(o: &Opts) -> Box<dyn Sim> {
@@ -165,30 +278,30 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
     let rg = Rng::new(o.num("seed"));
     let ps = Particles::new(ParticlesOpts { rng: Some(rg.clone()), ground: Some(Box::new(|_| 0.0)), sparks: Some(o.ramp("sparks")), ..Default::default() });
     let l = o.num("length");
-    let tip = [HX + l, HY - 1.0];
-    let spikes = [0.0, 0.8, 1.6, 2.4, 3.14, 3.9, 4.7, 5.5]
+    let tip = tip_at(o);
+    let spikes = SPIKE_AT
         .iter()
         .enumerate()
         .map(|(i, &a)| {
-            let a = a + rg.range(-0.15, 0.15);
+            let a = a + rg.range(-SPIKE_TURN, SPIKE_TURN);
             let len = (if i == 0 {
-                13.0
+                SPIKE_LEN.0
             } else if i % 2 != 0 {
-                6.0
+                SPIKE_LEN.1
             } else {
-                9.0
-            }) + rg.range(0.0, 3.0);
-            let w = 1.4 + rg.range(0.0, 0.5);
+                SPIKE_LEN.2
+            }) + between(&rg, SPIKE_GROW);
+            let w = SPIKE_W.0 + rg.range(0.0, SPIKE_W.1);
             Spike { a, len, w }
         })
         .collect();
-    let slivers = [-1.2, -0.3, 0.5, 1.3]
+    let slivers = SLIVER_AT
         .iter()
         .map(|&a| {
-            let a = a + rg.range(-0.2, 0.2);
-            let r = rg.range(4.0, 6.0);
-            let v = rg.range(80.0, 120.0);
-            let arc = rg.range(0.4, 0.7);
+            let a = a + rg.range(-SLIVER_TURN, SLIVER_TURN);
+            let r = between(&rg, SLIVER_R);
+            let v = between(&rg, SLIVER_V);
+            let arc = between(&rg, SLIVER_ARC);
             SliverDef { a, r, v, arc }
         })
         .collect();
@@ -218,32 +331,32 @@ impl Sim for WhipCrack {
         let (rg, c, tip, k) = (&self.rg, &self.c, self.tip, self.k);
         if !self.cracked && t >= CRACK {
             self.cracked = true;
-            self.lights.add(tip[0], tip[1], 46.0, c[4], 0.6, 0.3);
-            self.lights.add(tip[0], tip[1], 14.0, WHITE, 0.8, 0.07);
+            self.lights.add(tip[0], tip[1], TIP_LIGHT[0].0, c[4], TIP_LIGHT[0].1, 0.3);
+            self.lights.add(tip[0], tip[1], TIP_LIGHT[1].0, WHITE, TIP_LIGHT[1].1, 0.07);
             for _ in 0..k.sparks {
-                let a = rg.range(-1.3, 1.2);
-                let sp = rg.range(130.0, 300.0);
-                let life = rg.range(0.12, 0.36);
-                self.ps.spawn(P::SPARK, tip[0], tip[1], js::cos(a) * sp, js::sin(a) * sp - 40.0, life, WHITE, 1.0, 0.0, 0);
+                let a = between(rg, SPARK_AIM);
+                let sp = between(rg, SPARK_V);
+                let life = between(rg, SPARK_LIFE);
+                self.ps.spawn(P::SPARK, tip[0], tip[1], js::cos(a) * sp, js::sin(a) * sp - SPARK_LIFT, life, WHITE, 1.0, 0.0, 0);
             }
             for _ in 0..k.smoke {
-                let x = tip[0] + rg.range(-2.0, 3.0);
-                let y = tip[1] + rg.range(-2.0, 2.0);
-                let vx = rg.range(10.0, 40.0);
-                let vy = -rg.range(6.0, 18.0);
-                let life = rg.range(0.5, 0.8);
-                let size = rg.range(2.5, 4.0);
+                let x = tip[0] + between(rg, SMOKE_X);
+                let y = tip[1] + between(rg, SMOKE_Y);
+                let vx = between(rg, SMOKE_VX);
+                let vy = -between(rg, SMOKE_RISE);
+                let life = between(rg, SMOKE_LIFE);
+                let size = between(rg, SMOKE_SIZE);
                 let delay = rg.range(0.02, 0.06);
                 self.ps.spawn(P::SMOKE, x, y, vx, vy, life, c[2], size, delay, 0);
             }
             for _ in 0..k.twinkles {
-                let x = tip[0] + rg.range(-8.0, 10.0);
-                let y = tip[1] + rg.range(-8.0, 8.0);
-                let life = rg.range(0.2, 0.4);
+                let x = tip[0] + between(rg, TWINKLE_X);
+                let y = tip[1] + between(rg, TWINKLE_Y);
+                let life = between(rg, TWINKLE_LIFE);
                 let col = if rg.chance(0.5) { c[5] } else { WHITE };
-                let size = rg.range(0.8, 1.8);
+                let size = between(rg, TWINKLE_SIZE);
                 let delay = rg.range(0.05, 0.2);
-                self.ps.spawn(P::STAR, x, y, 0.0, -3.0, life, col, size, delay, 0);
+                self.ps.spawn(P::STAR, x, y, 0.0, -TWINKLE_RISE, life, col, size, delay, 0);
             }
         }
         self.ps.update(dt);
@@ -287,7 +400,7 @@ impl Sim for WhipCrack {
             if t < CRACK {
                 let l = self.lam(t);
                 let r = kn.loop_r - 3.5 * (l / big_l);
-                p.glow(HX + l + r, HY + r, 12.0, c[4], kn.loop_glow);
+                p.glow(HX + l + r, HY + r, LOOP_GLOW, c[4], kn.loop_glow);
             }
         }
         // the tip's path just before the crack: a white-hot streak
@@ -299,13 +412,13 @@ impl Sim for WhipCrack {
         // the crack: a white pop, a ring of air, slivers
         let q = t - CRACK;
         if (0.0..0.035).contains(&q) {
-            star(p, tip[0], tip[1], &self.spikes, 1.0 * kn.pop, 1.0, WHITE, c[5], c[6], c[4]);
+            star(p, tip[0], tip[1], &self.spikes, POP[0].0 * kn.pop, POP[0].1, WHITE, c[5], c[6], c[4]);
         } else if (0.035..0.07).contains(&q) {
-            star(p, tip[0], tip[1], &self.spikes, 1.3 * kn.pop, 0.5, c[6], c[5], c[5], c[3]);
+            star(p, tip[0], tip[1], &self.spikes, POP[1].0 * kn.pop, POP[1].1, c[6], c[5], c[5], c[3]);
         }
         if (0.02..0.2).contains(&q) {
             let k = (q - 0.02) / 0.18;
-            let r = 4.0 + kn.ring * ease::out_cubic(k);
+            let r = RING_AT + kn.ring * ease::out_cubic(k);
             let th = js::max(1.0, 2.2 * (1.0 - k));
             let col = if k < 0.25 {
                 WHITE
@@ -320,12 +433,12 @@ impl Sim for WhipCrack {
             while a < TAU {
                 let mut o = 0.0;
                 while o < th {
-                    p.dot(tip[0] + js::cos(a) * (r - o), tip[1] + js::sin(a) * (r - o) * 0.8, col, 1.15 - k);
+                    p.dot(tip[0] + js::cos(a) * (r - o), tip[1] + js::sin(a) * (r - o) * RING_SY, col, 1.15 - k);
                     o += 0.5;
                 }
                 a += 0.6 / r;
             }
-            p.glow(tip[0], tip[1], r + 6.0, c[4], 0.25 * (1.0 - k));
+            p.glow(tip[0], tip[1], r + RING_GLOW.0, c[4], RING_GLOW.1 * (1.0 - k));
         }
         if (0.04..0.16).contains(&q) {
             let k = (q - 0.04) / 0.12;
@@ -334,7 +447,7 @@ impl Sim for WhipCrack {
             }
         }
         if (0.0..0.15).contains(&q) {
-            p.glow(tip[0], tip[1], 26.0, c[5], kn.glow * js::exp(-q / 0.04));
+            p.glow(tip[0], tip[1], POP_GLOW, c[5], kn.glow * js::exp(-q / 0.04));
         }
         self.ps.draw(p, None);
         self.lights.draw(p);

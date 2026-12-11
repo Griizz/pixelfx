@@ -1,6 +1,8 @@
 // The shaded smear, its light and the dotted trace follow Sprite Fusion's open-source slash
 // (https://www.spritefusion.com/pixel-art-vfx/slash), MIT License, Copyright (c) 2026 Hugo Duprez.
-use super::lib_::{glow_along, on_swing, smear, through, trace, travel, Swing, Travel};
+use super::lib_::{between, band, glow_along, lit, on_swing, smear, sparkle_reach, through, trace, travel, Span, Swing, Travel, OUT_BACK_PEAK};
+use pixelfx::core::bounds::{self, Fly};
+use pixelfx::core::fx::Geometry;
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -9,7 +11,7 @@ pub static EFFECT: Effect = Effect {
         name: "Claw swipe",
         desc: "Three claw marks rake down one after another, white-hot, cooling through orange to red, then close up from both ends and leave a dotted scar, with hot flecks and drips.",
         tags: &["melee", "claw", "swipe", "beast", "scratch", "combat", "directional", "one-shot"],
-        geometry: fixed!(size: [128.0, 96.0], origin: [36.0, 84.0]),
+        geometry,
         duration: 0.9,
         loop_: false,
         fps: 30.0,
@@ -78,6 +80,37 @@ const RAKE: f64 = 0.05; // each mark tears open
 const STAGGER: f64 = 0.04;
 const CLOSE0: f64 = 0.16; // then closes up from both ends
 const CLOSE: f64 = 0.3;
+// the first mark: where it starts, how much lower each next one is, the way it rakes, its radius, its span (and how much
+// less each next one spans) and how far along its span that start sits; each next one is thinner by `THINNER`
+const CLAW_AT: [f64; 2] = [31.0, -23.0];
+const CLAW_DROP: f64 = 2.0;
+const CLAW_TURN: f64 = 1.84;
+const CLAW_R: f64 = 40.0;
+const CLAW_SPAN: f64 = 0.84;
+const CLAW_SHORTER: f64 = 0.05;
+const CLAW_FROM: f64 = 0.5;
+const THINNER: f64 = 0.4;
+// the glow riding a mark (radius), the tip's glint (arm, strength, how long it lasts), the light where a mark opens
+// (up, radius, strength)
+const MARK_GLOW: f64 = 11.0;
+const GLINT: (f64, f64, f64) = (5.0, 0.4, 0.16);
+const OPEN_LIGHT: (f64, f64, f64) = (-6.0, 34.0, 0.45);
+// the flecks thrown along the rake (aim spread, speed, life), the embers off the wound (where along it, sideways and
+// up speed, life, size) and the drips (where along it, how far in, sideways and down speed, gravity, life)
+const FLECK_AIM: f64 = 0.5;
+const FLECK_V: Span = [110.0, 260.0];
+const FLECK_LIFE: Span = [0.12, 0.32];
+const HOT_AT: Span = [0.15, 0.9];
+const HOT_VX: Span = [-60.0, -10.0];
+const HOT_VY: Span = [-30.0, 30.0];
+const HOT_LIFE: Span = [0.2, 0.4];
+const HOT_SIZE: f64 = 0.5;
+const DRIP_AT: Span = [0.35, 0.75];
+const DRIP_IN: f64 = 1.0;
+const DRIP_VX: Span = [-8.0, 8.0];
+const DRIP_VY: Span = [10.0, 40.0];
+const DRIP_G: f64 = 0.55;
+const DRIP_LIFE: f64 = 1.2;
 
 #[derive(Clone, Copy)]
 struct Knobs {
@@ -96,6 +129,51 @@ struct Mark {
     end: Travel,
 }
 
+// three marks raking down and back, each a little lower and further out than the last
+fn marks(o: &Opts) -> Vec<Mark> {
+    let n = o.num("claws") as usize;
+    let (len, width, gap) = (o.num("length"), o.num("width"), o.num("gap"));
+    (0..n)
+        .map(|i| {
+            let fi = i as f64;
+            let s = through(CLAW_AT[0] + fi * gap, CLAW_AT[1] + fi * CLAW_DROP, CLAW_TURN, 1.0, CLAW_R, (CLAW_SPAN - fi * CLAW_SHORTER) * len, CLAW_FROM);
+            let end = travel(&s, s.span);
+            Mark { s, t0: fi * STAGGER, w: width - fi * THINNER, open: false, end }
+        })
+        .collect()
+}
+
+// each mark's lens, its glow, its scar, the glint at its tip, and what it throws off
+fn geometry(o: &Opts) -> Geometry {
+    let on = |key: &str| o.num(key) > 0.0;
+    let mut e = Extent::ZERO;
+    for m in marks(o) {
+        let (s, end) = (&m.s, &m.end);
+        let span = [0.0, s.span];
+        e = e.union(band(s, span, [s.r - m.w, s.r]).grow(0.5));
+        let mid = band(s, span, [s.r - m.w / 2.0; 2]);
+        e = e.union(lit(mid, MARK_GLOW, o.num("glow")));
+        e = e.union(mid.grow(1.0));
+        e = e.union(sparkle_reach(end.x, end.y, GLINT.0 * OUT_BACK_PEAK, GLINT.1));
+        e = e.union(lit(Extent::point(end.x, end.y + OPEN_LIGHT.0), OPEN_LIGHT.1, OPEN_LIGHT.2));
+        if on("flecks") {
+            let a = js::atan2(end.dy, end.dx);
+            e = e.union(super::lib_::spark_reach([end.x; 2], [end.y; 2], [a - FLECK_AIM, a + FLECK_AIM], FLECK_V, [0.0; 2], FLECK_LIFE[1]));
+        }
+        if on("hot_bits") {
+            let at = band(s, [s.span * HOT_AT[0], s.span * HOT_AT[1]], [s.r; 2]);
+            let f = Fly::over([-at.l, at.r], [-at.t, at.b], HOT_VX, HOT_VY, HOT_LIFE[1]);
+            e = e.union(bounds::mote(&f, HOT_SIZE));
+        }
+        if on("drips") {
+            let at = band(s, [s.span * DRIP_AT[0], s.span * DRIP_AT[1]], [s.r - DRIP_IN; 2]);
+            let f = Fly::over([-at.l, at.r], [-at.t, at.b], DRIP_VX, DRIP_VY, DRIP_LIFE);
+            e = e.union(bounds::bits(B::DRIP, &f, DRIP_G, 0.0, 0.0, 1.0, 1.5));
+        }
+    }
+    e.slack().geometry()
+}
+
 struct ClawSwipe {
     c: Vec<u32>,
     rg: Rng,
@@ -112,17 +190,7 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
     let rg = Rng::new(o.num("seed"));
     let ps = Particles::new(ParticlesOpts { rng: Some(rg.clone()), ground: Some(Box::new(|_| 0.0)), sparks: Some(o.ramp("sparks")), ..Default::default() });
     let drips = Bits::new(BitsOpts { ground: Some(Box::new(|_| 0.0)) });
-    // three marks raking down and back, each a little lower and further out than the last
-    let n = o.num("claws") as usize;
-    let (len, width, gap) = (o.num("length"), o.num("width"), o.num("gap"));
-    let marks = (0..n)
-        .map(|i| {
-            let fi = i as f64;
-            let s = through(31.0 + fi * gap, -23.0 + fi * 2.0, 1.84, 1.0, 40.0, (0.84 - fi * 0.05) * len, 0.5);
-            let end = travel(&s, s.span);
-            Mark { s, t0: fi * STAGGER, w: width - fi * 0.4, open: false, end }
-        })
-        .collect();
+    let marks = marks(o);
     let k = Knobs { flecks: o.num("flecks") as usize, hot_bits: o.num("hot_bits") as usize, drips: o.num("drips") as usize, glow: o.num("glow"), scar: o.num("scar") };
     Box::new(ClawSwipe { c, rg, ps, drips, lights: Lights::new(), marks, t: 0.0, k })
 }
@@ -134,27 +202,27 @@ impl Sim for ClawSwipe {
         for m in self.marks.iter_mut() {
             if !m.open && t >= m.t0 + RAKE * 0.7 {
                 m.open = true;
-                self.lights.add(m.end.x, m.end.y - 6.0, 34.0, c[4], 0.45, 0.3);
+                self.lights.add(m.end.x, m.end.y + OPEN_LIGHT.0, OPEN_LIGHT.1, c[4], OPEN_LIGHT.2, 0.3);
                 // hot flecks thrown on along the rake, and drips running off the wound
                 for _ in 0..self.k.flecks {
-                    let a = js::atan2(m.end.dy, m.end.dx) + rg.range(-0.5, 0.5);
-                    let sp = rg.range(110.0, 260.0);
-                    let life = rg.range(0.12, 0.32);
+                    let a = js::atan2(m.end.dy, m.end.dx) + rg.range(-FLECK_AIM, FLECK_AIM);
+                    let sp = between(rg, FLECK_V);
+                    let life = between(rg, FLECK_LIFE);
                     self.ps.spawn(P::SPARK, m.end.x, m.end.y, js::cos(a) * sp, js::sin(a) * sp, life, WHITE, 1.0, 0.0, 0);
                 }
                 for _ in 0..self.k.hot_bits {
-                    let [x, y] = on_swing(&m.s, m.s.r, m.s.span * rg.range(0.15, 0.9));
-                    let vx = rg.range(-60.0, -10.0);
-                    let vy = rg.range(-30.0, 30.0);
-                    let life = rg.range(0.2, 0.4);
+                    let [x, y] = on_swing(&m.s, m.s.r, m.s.span * between(rg, HOT_AT));
+                    let vx = between(rg, HOT_VX);
+                    let vy = between(rg, HOT_VY);
+                    let life = between(rg, HOT_LIFE);
                     let col = if rg.chance(0.5) { c[5] } else { c[4] };
-                    self.ps.spawn(P::MOTE, x, y, vx, vy, life, col, 0.5, 0.0, 0);
+                    self.ps.spawn(P::MOTE, x, y, vx, vy, life, col, HOT_SIZE, 0.0, 0);
                 }
                 for _ in 0..self.k.drips {
-                    let [x, y] = on_swing(&m.s, m.s.r - 1.0, m.s.span * rg.range(0.35, 0.75));
-                    let vx = rg.range(-8.0, 8.0);
-                    let vy = rg.range(10.0, 40.0);
-                    self.drips.add(Bit { kind: B::DRIP, x, y, vx, vy, g: 0.55, life: 1.2, c: c[3], ..Bit::default() });
+                    let [x, y] = on_swing(&m.s, m.s.r - DRIP_IN, m.s.span * between(rg, DRIP_AT));
+                    let vx = between(rg, DRIP_VX);
+                    let vy = between(rg, DRIP_VY);
+                    self.drips.add(Bit { kind: B::DRIP, x, y, vx, vy, g: DRIP_G, life: DRIP_LIFE, c: c[3], ..Bit::default() });
                 }
             }
         }
@@ -199,7 +267,7 @@ impl Sim for ClawSwipe {
                     0.0,
                     2.0,
                 );
-                glow_along(p, &m.s, m.s.r - m.w / 2.0, lo, hi, 11.0, c[4], self.k.glow * heat * heat, 0.0, 0.2);
+                glow_along(p, &m.s, m.s.r - m.w / 2.0, lo, hi, MARK_GLOW, c[4], self.k.glow * heat * heat, 0.0, 0.2);
             }
             // where it has closed, a dotted red scar lingers and fades
             let k = self.k.scar * (1.0 - clamp01((u - CLOSE0 - CLOSE * 0.5) / 0.4));
@@ -209,8 +277,8 @@ impl Sim for ClawSwipe {
             }
             // the claw tip glints as it tears in
             let g = u - RAKE * 0.4;
-            if g > 0.0 && g < 0.16 {
-                sparkle(p, m.end.x, m.end.y, 5.0 * ease::out_back(js::min(1.0, g / 0.04)) * (1.0 - g / 0.16), c[6], c[4], 0.4);
+            if g > 0.0 && g < GLINT.2 {
+                sparkle(p, m.end.x, m.end.y, GLINT.0 * ease::out_back(js::min(1.0, g / 0.04)) * (1.0 - g / GLINT.2), c[6], c[4], GLINT.1);
             }
         }
         self.drips.draw(p);

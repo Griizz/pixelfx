@@ -1,6 +1,8 @@
 // The crescent and trace recipe is adapted from Sprite Fusion's open-source slash, and the vapour from his
 // ice and poison (https://www.spritefusion.com/pixel-art-vfx), MIT License, Copyright (c) 2026 Hugo Duprez.
-use super::lib_::{glow_along, on_swing, smear, travel, Swing};
+use super::lib_::{band, between, glow_along, lit, neg, on_swing, smear, sparkle_over, travel, xs, ys, Span, Swing, OUT_BACK_PEAK};
+use pixelfx::core::bounds::{self, drift, Fly};
+use pixelfx::core::fx::Geometry;
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -9,7 +11,7 @@ pub static EFFECT: Effect = Effect {
         name: "Scythe reap",
         desc: "A slow, huge dark crescent reaps round the front with a pale ghostly edge; it hangs, then tears away from the tail into curling wisps and cold vapour.",
         tags: &["melee", "scythe", "reap", "dark", "ghost", "death", "slash", "combat", "one-shot"],
-        geometry: fixed!(size: [184.0, 116.0], origin: [84.0, 98.0]),
+        geometry,
         duration: 2.1,
         loop_: false,
         fps: 30.0,
@@ -83,6 +85,96 @@ fn head(t: f64) -> f64 {
     ease::in_out_sine(clamp01((t - T0) / SWEEP))
 }
 
+// the reap: its middle, how flat it is, how far it lifts into a cone, its turn and where it starts; the light along the
+// blade (how far in, radius); the glints at the blade's point (how far in, strength, arm at the start and strength)
+const AT: [f64; 2] = [8.0, -33.0];
+const SY: f64 = 0.6;
+const K: f64 = 0.1;
+const ROT: f64 = 0.08;
+const A0: f64 = -0.5;
+const RIDE: (f64, f64) = (2.0, 14.0);
+const TIP_IN: f64 = 3.0;
+const START_GLINT: (f64, f64) = (6.0, 0.45);
+const END_GLINT_K: f64 = 0.55;
+// the cold gathering on the blade before it moves: how far off its point, speed, life, size
+const WIND_IN: f64 = 4.0;
+const WIND_X: Span = [-14.0, 14.0];
+const WIND_Y: Span = [-8.0, 8.0];
+const WIND_VX: Span = [-10.0, 10.0];
+const WIND_VY: Span = [-6.0, 6.0];
+const WIND_LIFE: Span = [0.3, 0.5];
+const WIND_SIZE: Span = [1.5, 2.5];
+// the vapour off the edge: how far along its sweep it starts, how fast it goes along it, how fast it rises, life, size
+const MIST_AT: Span = [0.75, 1.0];
+const MIST_ALONG: f64 = 20.0;
+const MIST_RISE: Span = [4.0, 14.0];
+const MIST_LIFE: Span = [0.5, 0.9];
+const MIST_SIZE: Span = [2.0, 3.5];
+// the wisps peeling off the tail: how far in from the edge they start, speed across and up, life, and how they move (lift,
+// sway, drag across and up, their glow)
+const WISP_IN: Span = [0.0, 8.0];
+const WISP_VX: Span = [-12.0, 12.0];
+const WISP_VY: Span = [8.0, 26.0];
+const WISP_LIFE: Span = [0.5, 0.9];
+const WISP_LIFT: f64 = 30.0;
+const WISP_SWAY: f64 = 120.0;
+const WISP_DRAG: (f64, f64) = (2.0, 1.2);
+const WISP_GLOW: (f64, f64) = (5.0, 0.25);
+// the puffs that leave with a wisp (speed across and up, life, size) and the twinkles (how far off, life, size, rise)
+const PUFF_VX: Span = [-10.0, 10.0];
+const PUFF_VY: Span = [6.0, 18.0];
+const PUFF_LIFE: Span = [0.55, 0.85];
+const PUFF_SIZE: Span = [2.5, 4.5];
+const TWINKLE_AT: Span = [-3.0, 3.0];
+const TWINKLE_LIFE: Span = [0.25, 0.5];
+const TWINKLE_SIZE: Span = [0.6, 1.6];
+const TWINKLE_RISE: f64 = 6.0;
+
+// a wide reap from out on the right, round the front of the fighter, to the left
+fn reap(o: &Opts) -> Swing {
+    Swing { cx: AT[0], cy: AT[1], r: o.num("radius"), sy: SY, k: K, rot: ROT, a0: A0, dir: 1.0, span: o.num("arc"), ..Swing::DEFAULT }
+}
+
+// vapour (it glows with a haze round it, up to a tenth of its size more than a plain dust puff)
+fn vapour(f: &Fly, size: f64) -> Extent {
+    bounds::dust(f, size).grow(0.1 * size)
+}
+
+// the blade and its glow, the glints at its point, and the vapour, wisps, puffs and twinkles off its tail and edge
+fn geometry(o: &Opts) -> Geometry {
+    let on = |key: &str| o.num(key) > 0.0;
+    let a = reap(o);
+    let w = o.num("width");
+    let path = band(&a, [0.0, a.span], [a.r; 2]);
+    let mut e = band(&a, [0.0, a.span], [a.r - w, a.r]).grow(0.5);
+    e = e.union(lit(band(&a, [0.0, a.span], [a.r - RIDE.0; 2]), RIDE.1, o.num("glow")));
+    let start = band(&a, [0.0; 2], [a.r - TIP_IN; 2]);
+    e = e.union(sparkle_over(start, START_GLINT.0, START_GLINT.1));
+    let end = band(&a, [a.span; 2], [a.r - TIP_IN; 2]);
+    e = e.union(sparkle_over(end, o.num("glint") * OUT_BACK_PEAK, END_GLINT_K));
+    let from = band(&a, [0.0; 2], [a.r - WIND_IN; 2]);
+    let wind = Fly::over([xs(from)[0] + WIND_X[0], xs(from)[1] + WIND_X[1]], [ys(from)[0] + WIND_Y[0], ys(from)[1] + WIND_Y[1]], WIND_VX, WIND_VY, WIND_LIFE[1]);
+    e = e.union(vapour(&wind, WIND_SIZE[1]));
+    if on("mist") {
+        let f = Fly::over(xs(path), ys(path), [-MIST_ALONG, MIST_ALONG], neg(MIST_RISE), MIST_LIFE[1]);
+        e = e.union(vapour(&f, MIST_SIZE[1]));
+    }
+    let tail = band(&a, [0.0, a.span], [a.r - WISP_IN[1], a.r]);
+    let wisps = Fly::over(xs(tail), ys(tail), WISP_VX, neg(WISP_VY), WISP_LIFE[1]);
+    let thread = drift(&wisps, [-WISP_SWAY, WISP_SWAY], [-WISP_LIFT; 2], WISP_DRAG.0, WISP_DRAG.1);
+    e = e.union(thread.grow(1.0));
+    e = e.union(lit(thread, WISP_GLOW.0, WISP_GLOW.1));
+    if on("puffs") {
+        let f = Fly::over(xs(tail), ys(tail), PUFF_VX, neg(PUFF_VY), PUFF_LIFE[1]);
+        e = e.union(vapour(&f, PUFF_SIZE[1]));
+    }
+    if on("twinkles") {
+        let f = Fly::over([xs(tail)[0] + TWINKLE_AT[0], xs(tail)[1] + TWINKLE_AT[1]], [ys(tail)[0] + TWINKLE_AT[0], ys(tail)[1] + TWINKLE_AT[1]], [0.0; 2], [-TWINKLE_RISE; 2], TWINKLE_LIFE[1]);
+        e = e.union(bounds::twinkle(&f, TWINKLE_SIZE[1]));
+    }
+    e.slack().geometry()
+}
+
 #[derive(Clone, Copy)]
 struct Knobs {
     w: f64,
@@ -123,7 +215,7 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
     let rg = Rng::new(o.num("seed"));
     let ps = Particles::new(ParticlesOpts { rng: Some(rg.clone()), ground: Some(Box::new(|_| 0.0)), haze: Some(c[5]), ..Default::default() });
     // a wide reap from out on the right, round the front of the fighter, to the left
-    let a = Swing { cx: 8.0, cy: -33.0, r: o.num("radius"), sy: 0.6, k: 0.1, rot: 0.08, a0: -0.5, dir: 1.0, span: o.num("arc"), ..Swing::DEFAULT };
+    let a = reap(o);
     let k = Knobs { w: o.num("width"), glow: o.num("glow"), glint: o.num("glint"), mist: o.num("mist"), gap: o.num("wisp_gap"), puffs: o.num("puffs"), twinkles: o.num("twinkles") };
     Box::new(ScytheReap { c, rg, ps, lights: Lights::new(), a, wisps: Vec::new(), t: 0.0, last_tear: 0.0, k })
 }
@@ -183,7 +275,7 @@ impl ScytheReap {
             half,
             1.0,
         );
-        glow_along(p, a, a.r - 2.0, js::max(0.0, k * 1.2 * a.span - 0.3), uu, 14.0, c[5], |u: f64| glow * (u / uu), half, 0.25);
+        glow_along(p, a, a.r - RIDE.0, js::max(0.0, k * 1.2 * a.span - 0.3), uu, RIDE.1, c[5], |u: f64| glow * (u / uu), half, 0.25);
     }
     fn threads(&self, p: &mut Painter, back: bool) {
         let c = &self.c;
@@ -198,7 +290,7 @@ impl ScytheReap {
                 p.line(w.pts[i - 1][0], w.pts[i - 1][1], w.pts[i][0], w.pts[i][1], if f > 0.75 { c[6] } else if f > 0.4 { c[5] } else { c[3] }, life * (0.3 + 0.7 * f));
             }
             if life > 0.5 {
-                p.glow(w.x, w.y, 5.0, c[5], 0.25 * life);
+                p.glow(w.x, w.y, WISP_GLOW.0, c[5], WISP_GLOW.1 * life);
             }
         }
     }
@@ -211,50 +303,50 @@ impl Sim for ScytheReap {
         let (rg, c, t, a, kn) = (&self.rg, &self.c, self.t, &self.a, self.k);
         // the cold gathers on the blade before it moves
         if t < WIND && rg.chance(0.5) {
-            let [x, y] = on_swing(a, a.r - 4.0, 0.0);
-            let px = x + rg.range(-14.0, 14.0);
-            let py = y + rg.range(-8.0, 8.0);
-            let vx = rg.range(-10.0, 10.0);
-            let vy = rg.range(-6.0, 6.0);
-            let life = rg.range(0.3, 0.5);
-            let size = rg.range(1.5, 2.5);
+            let [x, y] = on_swing(a, a.r - WIND_IN, 0.0);
+            let px = x + between(rg, WIND_X);
+            let py = y + between(rg, WIND_Y);
+            let vx = between(rg, WIND_VX);
+            let vy = between(rg, WIND_VY);
+            let life = between(rg, WIND_LIFE);
+            let size = between(rg, WIND_SIZE);
             self.ps.spawn(P::VAPOUR, px, py, vx, vy, life, c[5], size, 0.0, 0);
         }
         // the edge sheds a little vapour as it goes
         if t > T0 && t < T1 && rg.chance(kn.mist) {
-            let tr = travel(a, a.span * head(t) * rg.range(0.75, 1.0));
-            let vy = -rg.range(4.0, 14.0);
-            let life = rg.range(0.5, 0.9);
-            let size = rg.range(2.0, 3.5);
-            self.ps.spawn(P::VAPOUR, tr.x, tr.y, tr.dx * 20.0, vy, life, c[6], size, 0.0, if js::sin(tr.a) < 0.0 { PF::BACK } else { 0 });
+            let tr = travel(a, a.span * head(t) * between(rg, MIST_AT));
+            let vy = -between(rg, MIST_RISE);
+            let life = between(rg, MIST_LIFE);
+            let size = between(rg, MIST_SIZE);
+            self.ps.spawn(P::VAPOUR, tr.x, tr.y, tr.dx * MIST_ALONG, vy, life, c[6], size, 0.0, if js::sin(tr.a) < 0.0 { PF::BACK } else { 0 });
         }
         // tearing away: wisps peel off where the crescent is coming apart
         let mut u = self.last_tear;
         while u < k * 1.15 {
             let uu = js::min(1.0, u) * a.span;
-            let ar = Swing { r: a.r - rg.range(0.0, 8.0), ..a.clone() };
+            let ar = Swing { r: a.r - between(rg, WISP_IN), ..a.clone() };
             let tr = travel(&ar, uu);
             let far = js::sin(tr.a) < 0.0;
-            let vx = rg.range(-12.0, 12.0);
-            let vy = -rg.range(8.0, 26.0);
-            let life = rg.range(0.5, 0.9);
+            let vx = between(rg, WISP_VX);
+            let vy = -between(rg, WISP_VY);
+            let life = between(rg, WISP_LIFE);
             let seed = rg.range(0.0, 100.0);
             self.wisps.push(Wisp { x: tr.x, y: tr.y, vx, vy, life, max: 0.0, seed, pts: Vec::new(), far });
             if rg.chance(kn.puffs) {
-                let vx = rg.range(-10.0, 10.0);
-                let vy = -rg.range(6.0, 18.0);
-                let life = rg.range(0.55, 0.85);
+                let vx = between(rg, PUFF_VX);
+                let vy = -between(rg, PUFF_VY);
+                let life = between(rg, PUFF_LIFE);
                 let col = if rg.chance(0.5) { c[5] } else { c[4] };
-                let size = rg.range(2.5, 4.5);
+                let size = between(rg, PUFF_SIZE);
                 self.ps.spawn(P::VAPOUR, tr.x, tr.y, vx, vy, life, col, size, 0.0, if far { PF::BACK } else { 0 });
             }
             if rg.chance(kn.twinkles) {
-                let px = tr.x + rg.range(-3.0, 3.0);
-                let py = tr.y + rg.range(-3.0, 3.0);
-                let life = rg.range(0.25, 0.5);
+                let px = tr.x + between(rg, TWINKLE_AT);
+                let py = tr.y + between(rg, TWINKLE_AT);
+                let life = between(rg, TWINKLE_LIFE);
                 let col = if rg.chance(0.5) { c[6] } else { WHITE };
-                let size = rg.range(0.6, 1.6);
-                self.ps.spawn(P::STAR, px, py, 0.0, -6.0, life, col, size, 0.0, if far { PF::BACK } else { 0 });
+                let size = between(rg, TWINKLE_SIZE);
+                self.ps.spawn(P::STAR, px, py, 0.0, -TWINKLE_RISE, life, col, size, 0.0, if far { PF::BACK } else { 0 });
             }
             u += kn.gap;
         }
@@ -265,10 +357,10 @@ impl Sim for ScytheReap {
             if w.max > w.life {
                 return false;
             }
-            w.vy -= 30.0 * dt;
-            w.vx += js::sin(w.max * 9.0 + w.seed) * 120.0 * dt;
-            w.vx -= w.vx * 2.0 * dt;
-            w.vy -= w.vy * 1.2 * dt;
+            w.vy -= WISP_LIFT * dt;
+            w.vx += js::sin(w.max * 9.0 + w.seed) * WISP_SWAY * dt;
+            w.vx -= w.vx * WISP_DRAG.0 * dt;
+            w.vy -= w.vy * WISP_DRAG.1 * dt;
             w.x += w.vx * dt;
             w.y += w.vy * dt;
             w.pts.push([w.x, w.y]);
@@ -293,13 +385,13 @@ impl Sim for ScytheReap {
         let (c, t, a, kn) = (&self.c, self.t, &self.a, self.k);
         // the blade's point glints cold as it sets off and where it stops
         if t < WIND + 0.05 {
-            let [x, y] = on_swing(a, a.r - 3.0, 0.0);
-            sparkle(p, x, y, 6.0 * js::min(1.0, t / 0.04) * (1.0 - smooth(WIND - 0.02, WIND + 0.05, t)), c[6], c[5], 0.45);
+            let [x, y] = on_swing(a, a.r - TIP_IN, 0.0);
+            sparkle(p, x, y, START_GLINT.0 * js::min(1.0, t / 0.04) * (1.0 - smooth(WIND - 0.02, WIND + 0.05, t)), c[6], c[5], START_GLINT.1);
         }
         let g = t - T1 + 0.06;
         if g > 0.0 && g < 0.3 {
-            let [x, y] = on_swing(a, a.r - 3.0, a.span);
-            sparkle(p, x, y, kn.glint * ease::out_back(js::min(1.0, g / 0.06)) * (1.0 - g / 0.3), c[6], c[5], 0.55);
+            let [x, y] = on_swing(a, a.r - TIP_IN, a.span);
+            sparkle(p, x, y, kn.glint * ease::out_back(js::min(1.0, g / 0.06)) * (1.0 - g / 0.3), c[6], c[5], END_GLINT_K);
         }
         self.ps.draw(p, Some(Pass::Front));
         self.threads(p, false);

@@ -5,9 +5,37 @@
 
 #![allow(dead_code)]
 
+use pixelfx::core::bounds::{self, glow_radius, Fly};
 use pixelfx::core::js;
 use pixelfx::core::*;
 use std::sync::LazyLock;
+
+/// A `[lo, hi]` range of a number the drawing picks at random.
+pub type Span = [f64; 2];
+/// `r.range` over a span.
+pub fn between(r: &Rng, s: Span) -> f64 {
+    r.range(s[0], s[1])
+}
+/// Every value of `-a`.
+pub fn neg(a: Span) -> Span {
+    [-a[1], -a[0]]
+}
+
+// what a slash draws beyond its crescent: the glow riding its edge (radius past the width, strength, extra strength
+// per `hot`, how far in from the outer edge as a share of the width), the dotted trace's offset from the edge, how
+// much narrower the crescent grows as it fades, and how far in from the outer edge its end point sits
+pub const SLASH_GLOW: (f64, f64, f64, f64) = (5.0, 0.22, 0.3, 0.4);
+pub const SLASH_TRACE: f64 = 0.5;
+pub const SLASH_THIN: f64 = 0.55;
+pub const SLASH_END_IN: f64 = 0.3;
+// a shaving: speed, life, how far it is lifted, the cap on its downward speed, its size
+pub const SHAVE_V: Span = [30.0, 100.0];
+pub const SHAVE_LIFE: Span = [0.25, 0.55];
+pub const SHAVE_LIFT: f64 = 10.0;
+pub const SHAVE_DOWN: f64 = 25.0;
+pub const SHAVE_SIZE: f64 = 0.6;
+// `ease::out_back` overshoots by at most this
+pub const OUT_BACK_PEAK: f64 = 1.1;
 
 /// A swing: a circle of radius R around (cx, cy), squashed to sy across its plane and turned by rot, swept from
 /// angle a0 in direction dir; k lifts the band into a shallow cone. The slash fields (span, W, t0, sweep, hold,
@@ -207,7 +235,7 @@ pub fn slash(p: &mut Painter, s: &Swing, t: f64, half: f64) {
     let age = clamp01(u / life);
     let uu_ = s.span * head;
     let tt_ = s.span * tail;
-    let w_ = s.w * (1.0 - tail * 0.55);
+    let w_ = s.w * (1.0 - tail * SLASH_THIN);
     if tail < 1.0 && uu_ - tt_ > 0.01 {
         smear(
             p,
@@ -237,18 +265,18 @@ pub fn slash(p: &mut Painter, s: &Swing, t: f64, half: f64) {
             half,
             1.0,
         );
-        glow_along(p, s, s.r - w_ * 0.4, tt_, uu_, 5.0 + w_, rr[n - 3], |uu: f64| (0.22 + hot * 0.3) * (1.0 - age) * ((uu - tt_) / (uu_ - tt_)), half, 0.3);
+        glow_along(p, s, s.r - w_ * SLASH_GLOW.3, tt_, uu_, SLASH_GLOW.0 + w_, rr[n - 3], |uu: f64| (SLASH_GLOW.1 + hot * SLASH_GLOW.2) * (1.0 - age) * ((uu - tt_) / (uu_ - tt_)), half, 0.3);
     }
     let th = 0.7 * (1.0 - clamp01((u - s.sweep - s.hold) / (s.trail + 0.2)));
     if tail > 0.02 && th > 0.0 {
-        trace(p, s, s.r - 0.5, 0.0, tt_, rr[2], |uu: f64| th * (0.4 + 0.6 * uu / s.span), half, 0.6);
+        trace(p, s, s.r - SLASH_TRACE, 0.0, tt_, rr[2], |uu: f64| th * (0.4 + 0.6 * uu / s.span), half, 0.6);
     }
 }
 
 /// Where a slash's edge ends up, and which way it's travelling there.
 pub fn slash_end(s: &Swing) -> Travel {
     let mut e = s.clone();
-    e.r = s.r - s.w * 0.3;
+    e.r = s.r - s.w * SLASH_END_IN;
     travel(&e, s.span)
 }
 
@@ -260,10 +288,10 @@ pub fn shavings(ps: &mut Particles, r: &Rng, s: &Swing, n: usize, colors: &[u32]
         let oy = y - s.cy;
         let h = js::hypot(ox, oy);
         let l = if h == 0.0 || h.is_nan() { 1.0 } else { h };
-        let sp = r.range(30.0, 100.0);
-        let life = r.range(0.25, 0.55);
+        let sp = between(r, SHAVE_V);
+        let life = between(r, SHAVE_LIFE);
         let col = r.pick(colors);
-        ps.spawn(P::MOTE, x, y, (ox / l) * sp, js::min(25.0, (oy / l) * sp) - 10.0, life, col, 0.6, 0.0, 0);
+        ps.spawn(P::MOTE, x, y, (ox / l) * sp, js::min(SHAVE_DOWN, (oy / l) * sp) - SHAVE_LIFT, life, col, SHAVE_SIZE, 0.0, 0);
     }
 }
 
@@ -431,4 +459,158 @@ pub fn along(pts: &[[f64; 2]], len: f64, mut f: impl FnMut(f64, f64, f64, f64, f
         d += l;
         i += 1;
     }
+}
+
+/// The cells a swing's band covers between plane radii `r` over `u` radians along it, as the points of its edge (the
+/// sector's boundary decides: the map is linear in the radius). Not grown by the cell or glow reaching round a point.
+pub fn band(s: &Swing, u: Span, r: Span) -> Extent {
+    const N: usize = 256;
+    let (mut x, mut y) = ([f64::INFINITY, f64::NEG_INFINITY], [f64::INFINITY, f64::NEG_INFINITY]);
+    let mut see = |[px, py]: [f64; 2]| {
+        x = [x[0].min(px), x[1].max(px)];
+        y = [y[0].min(py), y[1].max(py)];
+    };
+    for i in 0..=N {
+        let f = i as f64 / N as f64;
+        for e in r {
+            see(on_swing(s, e, u[0] + (u[1] - u[0]) * f));
+        }
+        for e in u {
+            see(on_swing(s, r[0] + (r[1] - r[0]) * f, e));
+        }
+    }
+    Extent::new(-x[0], -y[0], x[1], y[1])
+}
+
+/// A glow of radius `rad` and strength `k` centred anywhere on `e`.
+pub fn lit(e: Extent, rad: f64, k: f64) -> Extent {
+    e.grow(glow_radius(rad, k) + 0.5)
+}
+
+/// The x and y a box of points spans.
+pub fn xs(e: Extent) -> Span {
+    [-e.l, e.r]
+}
+pub fn ys(e: Extent) -> Span {
+    [-e.t, e.b]
+}
+
+/// What a slash draws over its whole life: the crescent, the glow riding its edge and the dotted trace.
+pub fn slash_reach(s: &Swing) -> Extent {
+    slash_over(s, s.r, s.w)
+}
+
+/// `slash_reach` of any slash whose radius lies in `[r_lo, s.r]` and width in `[w_lo, s.w]`.
+pub fn slash_over(s: &Swing, r_lo: f64, w_lo: f64) -> Extent {
+    let span = [0.0, s.span];
+    let crescent = band(s, span, [r_lo - s.w, s.r]).grow(0.5);
+    let (inner, outer) = (r_lo - s.w * SLASH_GLOW.3, s.r - w_lo * (1.0 - SLASH_THIN) * SLASH_GLOW.3);
+    let glow = lit(band(s, span, [inner, outer]), SLASH_GLOW.0 + s.w, SLASH_GLOW.1 + s.hot * SLASH_GLOW.2);
+    let dots = band(s, span, [r_lo - SLASH_TRACE, s.r - SLASH_TRACE]).grow(1.0);
+    crescent.union(glow).union(dots)
+}
+
+/// The angles a swing travels at over `u` (along it), as one range.
+pub fn heading(s: &Swing, u: Span) -> Span {
+    let mut out = [f64::INFINITY, f64::NEG_INFINITY];
+    let mut first = None;
+    for i in 0..=16 {
+        let t = travel(s, u[0] + (u[1] - u[0]) * i as f64 / 16.0);
+        let mut a = js::atan2(t.dy, t.dx);
+        let at = *first.get_or_insert(a);
+        a += TAU * js::round((at - a) / TAU);
+        out = [out[0].min(a), out[1].max(a)];
+    }
+    out
+}
+
+/// A sparkle of arm `arm` (at most) and light `k` anywhere on `e`: arms of whole cells, the glow round it.
+pub fn sparkle_over(e: Extent, arm: f64, k: f64) -> Extent {
+    let n = js::round(arm);
+    if n < 1.0 {
+        return Extent::ZERO;
+    }
+    e.grow(n + 1.0).union(lit(e, 4.0 + n * 2.0, k))
+}
+
+/// `sparkle_over` at the point (x, y).
+pub fn sparkle_reach(x: f64, y: f64, arm: f64, k: f64) -> Extent {
+    sparkle_over(Extent::point(x, y), arm, k)
+}
+
+/// The angles of the points of a swing's band as seen from its centre (the way a shaving flies), as one range.
+pub fn outward(s: &Swing, u: Span, r: Span) -> Span {
+    let mut out = [f64::INFINITY, f64::NEG_INFINITY];
+    let mut first = None;
+    for i in 0..=16 {
+        for e in r {
+            let [x, y] = on_swing(s, e, u[0] + (u[1] - u[0]) * i as f64 / 16.0);
+            let mut a = js::atan2(y - s.cy, x - s.cx);
+            let at = *first.get_or_insert(a);
+            a += TAU * js::round((at - a) / TAU);
+            out = [out[0].min(a), out[1].max(a)];
+        }
+    }
+    out
+}
+
+/// Shavings flung off a slash's edge from `from` of its span on, off a circle of radius `[r_lo, s.r]`, before the cap on
+/// how fast they may fall.
+pub fn shave_fly(s: &Swing, r_lo: f64, from: f64) -> Fly {
+    let u = [s.span * from, s.span];
+    let at = band(s, u, [r_lo, s.r]);
+    let a = outward(s, u, [r_lo, s.r]);
+    Fly::over(xs(at), ys(at), [0.0; 2], [0.0; 2], SHAVE_LIFE[1]).polar(a, SHAVE_V).push([0.0; 2], [-SHAVE_LIFT; 2])
+}
+
+/// `shave_fly` of `shavings`, which cap how fast they fall.
+pub fn shavings_reach(s: &Swing, r_lo: f64, from: f64) -> Extent {
+    let mut f = shave_fly(s, r_lo, from);
+    f.vy[1] = f.vy[1].min(SHAVE_DOWN - SHAVE_LIFT);
+    bounds::mote(&f, SHAVE_SIZE)
+}
+
+/// Where `cracks(.., x0, .., reach, depth, ..)` run, their lines drawn `drop` lower: a last step of 3.5 past `reach`, a fork
+/// of three steps of 3 past that, a row deeper for the fork, a point rounded half a cell.
+pub fn cracks_reach(x0: f64, reach: f64, depth: f64, drop: f64) -> Extent {
+    let w = reach + 3.5 + 3.0 * 3.0 + 0.5;
+    bounds::rect([x0 - w, x0 + w], [0.0, depth + 1.0 + drop]).grow(1.0)
+}
+
+/// Sparks (`P::SPARK`) launched from `x` by `y` at an angle in `aim` and a speed in `v`, pushed up by `lift` (a range) and
+/// living `life`, over the floor at 0: the engine's own sim stepped, each spark's head with its glow and its line, which
+/// trails `min(9, 1 + 0.022 speed)` behind the heading and so shortens as drag slows it.
+pub fn spark_reach(x: Span, y: Span, aim: Span, v: Span, lift: Span, life: f64) -> Extent {
+    const STEPS: usize = 24;
+    let ends = |s: Span| if s[0] == s[1] { vec![s[0]] } else { s.to_vec() };
+    let mut ps = Particles::new(ParticlesOpts { rng: Some(Rng::new(1.0)), ground: Some(Box::new(|_| 0.0)), ..Default::default() });
+    let mut seen = [f64::MAX, f64::MAX, f64::MIN, f64::MIN];
+    let mut see = |x: f64, y: f64, r: f64| {
+        seen = [seen[0].min(x - r), seen[1].min(y - r), seen[2].max(x + r), seen[3].max(y + r)];
+    };
+    for sx in ends(x) {
+        for sy in ends(y) {
+            for up in ends(lift) {
+                for i in 0..=STEPS {
+                    let g = aim[0] + (aim[1] - aim[0]) * i as f64 / STEPS as f64;
+                    for s in [v[0], (v[0] + v[1]) / 2.0, v[1]] {
+                        ps.spawn(P::SPARK, sx, sy, js::cos(g) * s, js::sin(g) * s - up, life, WHITE, 1.0, 0.0, 0);
+                        see(sx, sy, 0.5);
+                    }
+                }
+            }
+        }
+    }
+    let glow = glow_radius(3.0, 0.45) + 0.5;
+    for _ in 0..(life / SIM_STEP).ceil() as usize + 1 {
+        ps.update(SIM_STEP);
+        for q in &ps.list {
+            let h = js::hypot(q.vx, q.vy);
+            let len = js::min(9.0, 1.0 + h * 0.022);
+            let (ux, uy) = if h == 0.0 { (0.0, 0.0) } else { (q.vx / h, q.vy / h) };
+            see(q.x, q.y, glow);
+            see(q.x - ux * len, q.y - uy * len, 0.5);
+        }
+    }
+    Extent::new(-seen[0], -seen[1], seen[2], seen[3])
 }

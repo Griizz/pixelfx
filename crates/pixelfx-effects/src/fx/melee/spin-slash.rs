@@ -1,6 +1,8 @@
 // The crescent shading, cooling ramp, dotted trace, glint and spark recipe is adapted from Sprite Fusion's
 // open-source slash (https://www.spritefusion.com/pixel-art-vfx/slash), MIT License, Copyright (c) 2026 Hugo Duprez.
-use super::lib_::{glow_along, on_swing, smear, trace, travel, Swing};
+use super::lib_::{band, between, glow_along, heading, lit, neg, on_swing, smear, sparkle_over, trace, travel, xs, ys, Span, Swing, OUT_BACK_PEAK};
+use pixelfx::core::bounds::{self, Fly};
+use pixelfx::core::fx::Geometry;
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -9,7 +11,7 @@ pub static EFFECT: Effect = Effect {
         name: "Spin slash",
         desc: "The blade whirls once round the waist on a tilted plane, behind the body and back in front; the closed ring flares white, dissolves into a dotted trace and throws sparks.",
         tags: &["melee", "slash", "spin", "sword", "aoe", "combat", "one-shot"],
-        geometry: fixed!(size: [208.0, 104.0], origin: [104.0, 84.0]),
+        geometry,
         duration: 0.8,
         loop_: false,
         fps: 30.0,
@@ -88,6 +90,94 @@ fn passed_at(f: f64) -> f64 {
 }
 
 const WE: f64 = 5.0;
+// the whirl: its middle, its turn, where it starts, how far its plane lifts, the echo's share of the radius and lift; the
+// light along the edge (how far in, radius, strength near and far); the ring that closes (its thickest, its light's
+// strength, how far in its trace and glow sit)
+const AT: [f64; 2] = [0.0, -17.0];
+const ROT: f64 = -0.1;
+const A0: f64 = 0.5;
+const K: f64 = 0.15;
+const ECHO: (f64, f64) = (0.8, 0.1);
+const EDGE_GLOW: (f64, f64, f64, f64) = (5.0, 14.0, 0.3, 0.2);
+const RING_TH: f64 = 9.0;
+const RING_GLOW: f64 = 0.32;
+const RING_IN: (f64, f64) = (2.0, 0.5);
+// the shavings off the edge (speed, how much of the radial push, how much of the tangent's rise, lift, life, size)
+const SHAVE_V: Span = [40.0, 120.0];
+const SHAVE_RADIAL: f64 = 0.35;
+const SHAVE_DY: f64 = 0.6;
+const SHAVE_LIFT: Span = [5.0, 30.0];
+const SHAVE_LIFE: Span = [0.22, 0.45];
+const SHAVE_SIZE: f64 = 0.55;
+// the light where it closes (down, radius, strength); the sparks off the closing edge (aim, speed, lift, life) and round the
+// ring (speed, lift, life); the twinkles (how far in and out of the edge, rise, life, size)
+const LIGHT: (f64, f64, f64) = (4.0, 90.0, 0.4);
+const EDGE_AIM: Span = [-0.45, 0.35];
+const EDGE_V: Span = [160.0, 360.0];
+const EDGE_LIFT: Span = [20.0, 70.0];
+const EDGE_LIFE: Span = [0.14, 0.36];
+const RING_V: Span = [110.0, 260.0];
+const RING_LIFT: Span = [20.0, 80.0];
+const RING_LIFE: Span = [0.12, 0.32];
+const TWINKLE_R: Span = [-1.0, 3.0];
+const TWINKLE_RISE: Span = [2.0, 8.0];
+const TWINKLE_LIFE: Span = [0.25, 0.5];
+const TWINKLE_SIZE: Span = [1.2, 2.6];
+// the glints (how far in off the edge, strength at the start with its arm, strength where it closes) and the light on the
+// head (how far in, radius and strength near and far)
+const GLINT_IN: f64 = 3.0;
+const START_GLINT: (f64, f64) = (7.0, 0.5);
+const END_GLINT_K: f64 = 0.6;
+const HEAD_GLOW: (f64, f64, f64, f64, f64) = (5.0, 38.0, 0.5, 26.0, 0.3);
+
+// the spin starts front-right, goes up the right side, behind the body, down the left and back across the front, with a
+// thinner echo just inside, a beat behind
+fn rings(o: &Opts) -> (Swing, Swing) {
+    let a = Swing { cx: AT[0], cy: AT[1], r: o.num("radius"), sy: o.num("squash"), rot: ROT, a0: A0, dir: -1.0, k: K, ..Swing::DEFAULT };
+    let e = Swing { r: a.r * ECHO.0, k: ECHO.1, ..a.clone() };
+    (a, e)
+}
+
+// the whirling edge and its echo, the ring that closes, and the shavings, sparks and twinkles it throws off
+fn geometry(o: &Opts) -> Geometry {
+    let on = |key: &str| o.num(key) > 0.0;
+    let (a, echo) = rings(o);
+    let all = [0.0, TAU];
+    let path = band(&a, all, [a.r; 2]);
+    let mut e = band(&a, all, [a.r - o.num("width"), a.r]).grow(0.5);
+    e = e.union(band(&echo, all, [echo.r - WE, echo.r]).grow(0.5));
+    let glow = o.num("glow");
+    e = e.union(lit(band(&a, all, [a.r - EDGE_GLOW.0; 2]), EDGE_GLOW.1, EDGE_GLOW.2 * glow));
+    let swell = o.num("swell");
+    e = e.union(band(&a, all, [a.r - RING_TH, a.r + swell]).grow(0.5));
+    e = e.union(lit(band(&a, all, [a.r - RING_IN.0, a.r + swell - RING_IN.0]), EDGE_GLOW.1, RING_GLOW * glow));
+    e = e.union(band(&a, all, [a.r - RING_IN.1; 2]).grow(1.0));
+    let push = SHAVE_V[1] * (1.0 + SHAVE_RADIAL);
+    let f = Fly::over(xs(path), ys(path), [-push, push], [-SHAVE_V[1] * SHAVE_DY - SHAVE_LIFT[1], SHAVE_V[1] * SHAVE_DY - SHAVE_LIFT[0]], SHAVE_LIFE[1]);
+    e = e.union(bounds::mote(&f, SHAVE_SIZE));
+    e = e.union(lit(Extent::point(AT[0], AT[1] + LIGHT.0), LIGHT.1, LIGHT.2));
+    if on("edge_sparks") {
+        let end = band(&a, [TAU; 2], [a.r; 2]);
+        let aim = heading(&a, [TAU; 2]);
+        e = e.union(super::lib_::spark_reach(xs(end), ys(end), [aim[0] + EDGE_AIM[0], aim[1] + EDGE_AIM[1]], EDGE_V, EDGE_LIFT, EDGE_LIFE[1]));
+    }
+    if on("ring_sparks") {
+        e = e.union(super::lib_::spark_reach(xs(path), ys(path), [0.0, TAU], RING_V, RING_LIFT, RING_LIFE[1]));
+    }
+    if on("twinkles") {
+        let at = band(&a, all, [a.r + TWINKLE_R[0], a.r + TWINKLE_R[1]]);
+        let f = Fly::over(xs(at), ys(at), [0.0; 2], neg(TWINKLE_RISE), TWINKLE_LIFE[1]);
+        e = e.union(bounds::twinkle(&f, TWINKLE_SIZE[1]));
+    }
+    let start = band(&a, [0.0; 2], [a.r - GLINT_IN; 2]);
+    e = e.union(sparkle_over(start, START_GLINT.0, START_GLINT.1));
+    let end = band(&a, [TAU; 2], [a.r - GLINT_IN; 2]);
+    e = e.union(sparkle_over(end, o.num("glint") * OUT_BACK_PEAK, END_GLINT_K));
+    let head = band(&a, all, [a.r - HEAD_GLOW.0; 2]);
+    e = e.union(lit(head, HEAD_GLOW.1, HEAD_GLOW.2 * glow));
+    e = e.union(lit(head, HEAD_GLOW.3, HEAD_GLOW.4 * glow));
+    e.slack().geometry()
+}
 
 #[derive(Clone, Copy)]
 struct Knobs {
@@ -118,12 +208,8 @@ struct SpinSlash {
 pub fn create(o: &Opts) -> Box<dyn Sim> {
     let c = fit(&o.ramp("palette"), 7);
     let rg = Rng::new(o.num("seed"));
-    let r0 = o.num("radius");
     let ps = Particles::new(ParticlesOpts { rng: Some(rg.clone()), ground: Some(Box::new(|_| 0.0)), sparks: Some(o.ramp("sparks")), ..Default::default() });
-    // the spin starts front-right, goes up the right side, behind the body, down the left and back across the front
-    let a = Swing { cx: 0.0, cy: -17.0, r: r0, sy: o.num("squash"), rot: -0.1, a0: 0.5, dir: -1.0, k: 0.15, ..Swing::DEFAULT };
-    // a thinner echo just inside, a beat behind
-    let e = Swing { r: r0 * 0.8, k: 0.1, ..a.clone() };
+    let (a, e) = rings(o);
     // the far half sits deeper in the ramp
     let dim = vec![c[0], c[0], c[1], c[2], c[3], c[4], c[5]];
     let k = Knobs {
@@ -185,7 +271,7 @@ impl SpinSlash {
         self.body(p, &self.e, WE, 0.025, half, false);
         self.body(p, a, self.k.w, 0.0, half, true);
         if t < SW + 0.04 {
-            glow_along(p, a, a.r - 5.0, 0.0, TAU * turn(t), 14.0, c[3], |u: f64| (if half < 0.0 { 0.2 } else { 0.3 }) * glow * js::exp(-(t - passed_at(u / TAU)) / 0.08), half, 0.35);
+            glow_along(p, a, a.r - EDGE_GLOW.0, 0.0, TAU * turn(t), EDGE_GLOW.1, c[3], |u: f64| (if half < 0.0 { EDGE_GLOW.3 } else { EDGE_GLOW.2 }) * glow * js::exp(-(t - passed_at(u / TAU)) / 0.08), half, 0.35);
         }
         if t < SW {
             return;
@@ -195,7 +281,7 @@ impl SpinSlash {
         let ramp = if half < 0.0 { &self.dim } else { &self.c };
         if f < 1.0 {
             let rr = a.r + self.k.swell * ease::out_cubic(f);
-            let th = if f < 0.13 { 9.0 } else { js::max(1.0, 6.0 * js::pow(1.0 - f, 1.5) + 0.5) };
+            let th = if f < 0.13 { RING_TH } else { js::max(1.0, 6.0 * js::pow(1.0 - f, 1.5) + 0.5) };
             let s = Swing { r: rr, ..a.clone() };
             let step: usize = if f < 0.13 {
                 6
@@ -234,12 +320,12 @@ impl SpinSlash {
                 half,
                 1.0,
             );
-            glow_along(p, &s, rr - 2.0, 0.0, TAU, 14.0, c[4], 0.32 * glow * (1.0 - f) * (1.0 - f), half, 0.35);
+            glow_along(p, &s, rr - RING_IN.0, 0.0, TAU, EDGE_GLOW.1, c[4], RING_GLOW * glow * (1.0 - f) * (1.0 - f), half, 0.35);
         }
         // a dotted trace of the blade's path lingers where the ring was, fading
         let k = 1.0 - clamp01((t - SW - 0.06) / 0.4);
         if k > 0.0 {
-            trace(p, a, a.r - 0.5, 0.0, TAU, ramp[4], |u: f64| clamp01(k * 1.5 - rand!((u * 30.0).floor(), 5) * 0.8) * 0.95, half, 0.6);
+            trace(p, a, a.r - RING_IN.1, 0.0, TAU, ramp[4], |u: f64| clamp01(k * 1.5 - rand!((u * 30.0).floor(), 5) * 0.8) * 0.95, half, 0.6);
         }
     }
 }
@@ -258,43 +344,43 @@ impl Sim for SpinSlash {
                 let oy = tr.y - a.cy;
                 let h = js::hypot(ox, oy);
                 let l = if h == 0.0 || h.is_nan() { 1.0 } else { h };
-                let sp = rg.range(40.0, 120.0);
-                let vy = tr.dy * sp * 0.6 - rg.range(5.0, 30.0);
-                let life = rg.range(0.22, 0.45);
+                let sp = between(rg, SHAVE_V);
+                let vy = tr.dy * sp * SHAVE_DY - between(rg, SHAVE_LIFT);
+                let life = between(rg, SHAVE_LIFE);
                 let col = c[4 + rg.int(0.0, 1.0) as usize];
-                self.ps.spawn(P::MOTE, tr.x, tr.y, tr.dx * sp + (ox / l) * sp * 0.35, vy, life, col, 0.55, 0.0, if js::sin(tr.a) < 0.0 { PF::BACK } else { 0 });
+                self.ps.spawn(P::MOTE, tr.x, tr.y, tr.dx * sp + (ox / l) * sp * SHAVE_RADIAL, vy, life, col, SHAVE_SIZE, 0.0, if js::sin(tr.a) < 0.0 { PF::BACK } else { 0 });
                 u += k.gap;
             }
             self.last_u = uu;
         }
         if !self.closed && t >= SW {
             self.closed = true;
-            self.lights.add(a.cx, a.cy + 4.0, 90.0, c[3], 0.4, 0.4);
+            self.lights.add(a.cx, a.cy + LIGHT.0, LIGHT.1, c[3], LIGHT.2, 0.4);
             // sparks off the edge where it closes, and all round the ring along its turn
             let end = travel(a, TAU);
             for _ in 0..k.edge_sparks {
-                let an = js::atan2(end.dy, end.dx) + rg.range(-0.45, 0.35);
-                let sp = rg.range(160.0, 360.0);
-                let vy = js::sin(an) * sp - rg.range(20.0, 70.0);
-                let life = rg.range(0.14, 0.36);
+                let an = js::atan2(end.dy, end.dx) + between(rg, EDGE_AIM);
+                let sp = between(rg, EDGE_V);
+                let vy = js::sin(an) * sp - between(rg, EDGE_LIFT);
+                let life = between(rg, EDGE_LIFE);
                 self.ps.spawn(P::SPARK, end.x, end.y, js::cos(an) * sp, vy, life, WHITE, 1.0, 0.0, 0);
             }
             for _ in 0..k.ring_sparks {
                 let u = rg.range(0.0, TAU);
                 let tr = travel(a, u);
-                let sp = rg.range(110.0, 260.0);
-                let vy = tr.dy * sp - rg.range(20.0, 80.0);
-                let life = rg.range(0.12, 0.32);
+                let sp = between(rg, RING_V);
+                let vy = tr.dy * sp - between(rg, RING_LIFT);
+                let life = between(rg, RING_LIFE);
                 self.ps.spawn(P::SPARK, tr.x, tr.y, tr.dx * sp, vy, life, 0, 1.0, 0.0, if js::sin(tr.a) < 0.0 { PF::BACK } else { 0 });
             }
             // and twinkles left hanging on the ring
             for _ in 0..k.twinkles {
                 let u = rg.range(0.0, TAU);
-                let [x, y] = on_swing(a, a.r + rg.range(-1.0, 3.0), u);
-                let vy = -rg.range(2.0, 8.0);
-                let life = rg.range(0.25, 0.5);
+                let [x, y] = on_swing(a, a.r + between(rg, TWINKLE_R), u);
+                let vy = -between(rg, TWINKLE_RISE);
+                let life = between(rg, TWINKLE_LIFE);
                 let col = if rg.chance(0.5) { c[5] } else { WHITE };
-                let size = rg.range(1.2, 2.6);
+                let size = between(rg, TWINKLE_SIZE);
                 let delay = rg.range(0.04, 0.16);
                 self.ps.spawn(P::STAR, x, y, 0.0, vy, life, col, size, delay, if js::sin(a.a0 + a.dir * u) < 0.0 { PF::BACK } else { 0 });
             }
@@ -314,20 +400,20 @@ impl Sim for SpinSlash {
         let (c, t, a, k) = (&self.c, self.t, &self.a, self.k);
         // the blade catches the light as it sets off, and glints again where the ring closes
         if t < 0.06 {
-            let [x, y] = on_swing(a, a.r - 3.0, 0.0);
-            sparkle(p, x, y, 7.0 * (1.0 - t / 0.06), c[5], c[3], 0.5);
+            let [x, y] = on_swing(a, a.r - GLINT_IN, 0.0);
+            sparkle(p, x, y, START_GLINT.0 * (1.0 - t / 0.06), c[5], c[3], START_GLINT.1);
         }
         let g = t - SW * 0.85;
-        let tip = on_swing(a, a.r - 3.0, TAU);
+        let tip = on_swing(a, a.r - GLINT_IN, TAU);
         if g > 0.0 && g < 0.24 {
-            sparkle(p, tip[0], tip[1], k.glint * ease::out_back(js::min(1.0, g / 0.05)) * (1.0 - g / 0.24), c[5], c[3], 0.6);
+            sparkle(p, tip[0], tip[1], k.glint * ease::out_back(js::min(1.0, g / 0.05)) * (1.0 - g / 0.24), c[5], c[3], END_GLINT_K);
         }
         // light rides the edge
         if t < SW + 0.05 {
             let uu = TAU * turn(t);
-            let [x, y] = on_swing(a, a.r - 5.0, uu);
+            let [x, y] = on_swing(a, a.r - HEAD_GLOW.0, uu);
             let far = js::sin(a.a0 + a.dir * uu) < 0.0;
-            p.glow(x, y, if far { 26.0 } else { 38.0 }, c[3], (if far { 0.3 } else { 0.5 }) * k.glow * (1.0 - smooth(SW - 0.04, SW + 0.05, t)));
+            p.glow(x, y, if far { HEAD_GLOW.3 } else { HEAD_GLOW.1 }, c[3], (if far { HEAD_GLOW.4 } else { HEAD_GLOW.2 }) * k.glow * (1.0 - smooth(SW - 0.04, SW + 0.05, t)));
         }
         self.ps.draw(p, Some(Pass::Front));
         self.lights.draw(p);

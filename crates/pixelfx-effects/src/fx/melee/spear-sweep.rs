@@ -1,6 +1,8 @@
 // The crescent, trace and glint recipe is adapted from Sprite Fusion's open-source slash, and the rolling dust and
 // grit from his explosion (https://www.spritefusion.com/pixel-art-vfx), MIT License, Copyright (c) 2026 Hugo Duprez.
-use super::lib_::{on_swing, slash, slash_end, stone, travel, Stone, Swing, Travel};
+use super::lib_::{band, between, heading, lit, neg, on_swing, slash, slash_end, slash_reach, sparkle_over, stone, travel, xs, ys, Span, Stone, Swing, Travel, OUT_BACK_PEAK, SLASH_END_IN};
+use pixelfx::core::bounds::{self, Fly};
+use pixelfx::core::fx::Geometry;
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -9,7 +11,7 @@ pub static EFFECT: Effect = Effect {
         name: "Spear sweep",
         desc: "A wide low sweep at shin height: a long flat crescent swings from behind the legs round the front, and the wind of it kicks a wake of dust and grit along the floor.",
         tags: &["melee", "sweep", "spear", "polearm", "low", "aoe", "ground", "dust", "combat", "one-shot"],
-        geometry: fixed!(size: [216.0, 84.0], origin: [104.0, 70.0]),
+        geometry,
         duration: 1.5,
         loop_: false,
         fps: 30.0,
@@ -74,6 +76,87 @@ pub fn act() -> Act {
     }
 }
 
+// the sweep: its middle, how flat it is, how far it lifts into a cone, its turn, where it starts, which way and how far it goes
+const AT: [f64; 2] = [2.0, -12.0];
+const SY: f64 = 0.2;
+const K: f64 = 0.19;
+const ROT: f64 = -0.04;
+const A0: f64 = PI + 0.55;
+const SPAN: f64 = PI + 0.35;
+// the dust: how high it starts on the near and the far side, how far above that it is spread, speed along the sweep, rise,
+// life, size; the grit: speed along, sideways spread, rise, life, its largest size
+const DUST_AT: [f64; 2] = [-1.0, -3.0];
+const DUST_UP: Span = [0.0, 2.0];
+const DUST_V: Span = [30.0, 90.0];
+const DUST_RISE: Span = [4.0, 16.0];
+const DUST_LIFE: Span = [0.7, 1.15];
+const DUST_SIZE: Span = [3.0, 5.5];
+const GRIT_V: Span = [40.0, 120.0];
+const GRIT_SIDE: Span = [-20.0, 20.0];
+const GRIT_RISE: Span = [40.0, 130.0];
+const GRIT_LIFE: Span = [0.6, 1.0];
+const GRIT_SIZE: f64 = 2.0;
+// the glints off the blade: speed along the sweep, how much of the sweep's own heading they keep up and down, lift, life,
+// size
+const GLINT_V: Span = [40.0, 100.0];
+const GLINT_DY: f64 = 40.0;
+const GLINT_LIFT: Span = [5.0, 20.0];
+const GLINT_LIFE: Span = [0.2, 0.4];
+const GLINT_SIZE: f64 = 0.6;
+// the tip's sparks (aim off the heading, speed, lift, life) and light (up, radius, strength), the sparkle's strength, the
+// light riding the edge (how far in, radius)
+const TIP_AIM: Span = [-0.5, 0.3];
+const TIP_V: Span = [120.0, 260.0];
+const TIP_LIFT: f64 = 40.0;
+const TIP_LIFE: Span = [0.12, 0.3];
+const TIP_LIGHT: (f64, f64, f64) = (-4.0, 50.0, 0.5);
+const SPARKLE_K: f64 = 0.55;
+const RIDE: (f64, f64) = (5.0, 36.0);
+// the wake past the tip: across from it, height, speed, rise, life, size
+const WAKE_X: Span = [-6.0, 4.0];
+const WAKE_Y: Span = [1.0, 4.0];
+const WAKE_V: Span = [30.0, 90.0];
+const WAKE_RISE: Span = [4.0, 14.0];
+const WAKE_LIFE: Span = [0.9, 1.25];
+const WAKE_SIZE: Span = [4.5, 7.0];
+
+// from behind the left leg, round the front, out to the right; the far part is behind the fighter
+fn sweep(o: &Opts) -> Swing {
+    Swing { cx: AT[0], cy: AT[1], r: o.num("radius"), sy: SY, k: K, rot: ROT, a0: A0, dir: -1.0, span: SPAN, w: o.num("width"), t0: 0.0, sweep: 0.13, hold: 0.05, trail: 0.3, ..Swing::DEFAULT }
+}
+
+// the crescent, its light, the dust and grit it kicks along its way, the glints off it and what the tip throws and piles up
+fn geometry(o: &Opts) -> Geometry {
+    let on = |key: &str| o.num(key) > 0.0;
+    let a = sweep(o);
+    let mut e = slash_reach(&a);
+    let path = band(&a, [0.0, a.span], [a.r; 2]);
+    let end = Swing { r: a.r - SLASH_END_IN * a.w, ..a.clone() };
+    let tip = band(&end, [a.span; 2], [end.r; 2]);
+    e = e.union(lit(band(&a, [0.0, a.span], [a.r - RIDE.0; 2]), RIDE.1, o.num("glow")));
+    e = e.union(sparkle_over(tip, o.num("glint") * OUT_BACK_PEAK, SPARKLE_K));
+    let dust = Fly::over(xs(path), [DUST_AT[1] - DUST_UP[1], DUST_AT[0] - DUST_UP[0]], [-DUST_V[1], DUST_V[1]], neg(DUST_RISE), DUST_LIFE[1]);
+    e = e.union(bounds::smoke(&dust, DUST_SIZE[1], false));
+    if on("grit") {
+        let f = Fly::over(xs(path), [DUST_AT[1], DUST_AT[0]], [-GRIT_V[1] + GRIT_SIDE[0], GRIT_V[1] + GRIT_SIDE[1]], neg(GRIT_RISE), GRIT_LIFE[1]);
+        e = e.union(bounds::grit(&f, 0.0, GRIT_SIZE));
+    }
+    if on("glints") {
+        let f = Fly::over(xs(path), ys(path), [-GLINT_V[1], GLINT_V[1]], [-GLINT_DY - GLINT_LIFT[1], GLINT_DY - GLINT_LIFT[0]], GLINT_LIFE[1]);
+        e = e.union(bounds::mote(&f, GLINT_SIZE));
+    }
+    e = e.union(lit(Extent::point(-tip.l, -tip.t + TIP_LIGHT.0).union(Extent::point(tip.r, tip.b + TIP_LIGHT.0)), TIP_LIGHT.1, TIP_LIGHT.2));
+    if on("tip_sparks") {
+        let aim = heading(&end, [a.span; 2]);
+        e = e.union(super::lib_::spark_reach(xs(tip), ys(tip), [aim[0] + TIP_AIM[0], aim[1] + TIP_AIM[1]], TIP_V, [TIP_LIFT; 2], TIP_LIFE[1]));
+    }
+    if on("wake") {
+        let f = Fly::over([-tip.l + WAKE_X[0], tip.r + WAKE_X[1]], neg(WAKE_Y), WAKE_V, neg(WAKE_RISE), WAKE_LIFE[1]);
+        e = e.union(bounds::smoke(&f, WAKE_SIZE[1], true));
+    }
+    e.slack().geometry()
+}
+
 #[derive(Clone, Copy)]
 struct Knobs {
     grit: f64,
@@ -103,25 +186,7 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
     let rg = Rng::new(o.num("seed"));
     let st = stone(o.color("stone"));
     let ps = Particles::new(ParticlesOpts { rng: Some(rg.clone()), ground: Some(Box::new(|_| 0.0)), sparks: Some(o.ramp("sparks")), ..Default::default() });
-    // from behind the left leg, round the front, out to the right; the far part is behind the fighter
-    let a = Swing {
-        cx: 2.0,
-        cy: -12.0,
-        r: o.num("radius"),
-        sy: 0.2,
-        k: 0.19,
-        rot: -0.04,
-        a0: PI + 0.55,
-        dir: -1.0,
-        span: PI + 0.35,
-        w: o.num("width"),
-        t0: 0.0,
-        sweep: 0.13,
-        hold: 0.05,
-        trail: 0.3,
-        ramp: c.clone(),
-        ..Swing::DEFAULT
-    };
+    let a = Swing { ramp: c.clone(), ..sweep(o) };
     let end = slash_end(&a);
     let k = Knobs { grit: o.num("grit"), glints: o.num("glints"), tip_sparks: o.num("tip_sparks") as usize, wake: o.num("wake") as usize, glint: o.num("glint"), glow: o.num("glow") };
     Box::new(SpearSweep { c, rg, st, ps, lights: Lights::new(), a, end, t: 0.0, last_u: 0.0, done: false, k })
@@ -137,49 +202,49 @@ impl Sim for SpearSweep {
         while u < uu {
             let tr = travel(a, u);
             let near = js::sin(tr.a) >= 0.0;
-            let fy = if near { -1.0 } else { -3.0 };
-            let sp = rg.range(30.0, 90.0);
-            let y = fy - rg.range(0.0, 2.0);
-            let vy = -rg.range(4.0, 16.0);
-            let life = rg.range(0.7, 1.15);
-            let size = rg.range(3.0, 5.5);
+            let fy = if near { DUST_AT[0] } else { DUST_AT[1] };
+            let sp = between(rg, DUST_V);
+            let y = fy - between(rg, DUST_UP);
+            let vy = -between(rg, DUST_RISE);
+            let life = between(rg, DUST_LIFE);
+            let size = between(rg, DUST_SIZE);
             let delay = rg.range(0.0, 0.05);
             self.ps.spawn(P::SMOKE, tr.x, y, tr.dx * sp, vy, life, st.dust, size, delay, 0);
             if rg.chance(self.k.grit) {
-                let vx = tr.dx * rg.range(40.0, 120.0) + rg.range(-20.0, 20.0);
-                let vy = -rg.range(40.0, 130.0);
-                let life = rg.range(0.6, 1.0);
+                let vx = tr.dx * between(rg, GRIT_V) + between(rg, GRIT_SIDE);
+                let vy = -between(rg, GRIT_RISE);
+                let life = between(rg, GRIT_LIFE);
                 let col = rg.pick(&[st.light, st.body, st.shade]);
-                let size = if rg.chance(0.3) { 2.0 } else { 1.0 };
+                let size = if rg.chance(0.3) { GRIT_SIZE } else { 1.0 };
                 self.ps.spawn(P::GRIT, tr.x, fy, vx, vy, life, col, size, 0.0, 0);
             }
             if rg.chance(self.k.glints) {
-                let vx = tr.dx * rg.range(40.0, 100.0);
-                let vy = tr.dy * 40.0 - rg.range(5.0, 20.0);
-                let life = rg.range(0.2, 0.4);
+                let vx = tr.dx * between(rg, GLINT_V);
+                let vy = tr.dy * GLINT_DY - between(rg, GLINT_LIFT);
+                let life = between(rg, GLINT_LIFE);
                 let col = if rg.chance(0.5) { c[4] } else { c[5] };
-                self.ps.spawn(P::MOTE, tr.x, tr.y, vx, vy, life, col, 0.6, 0.0, if near { 0 } else { PF::BACK });
+                self.ps.spawn(P::MOTE, tr.x, tr.y, vx, vy, life, col, GLINT_SIZE, 0.0, if near { 0 } else { PF::BACK });
             }
             u += 0.09;
         }
         self.last_u = uu;
         if !self.done && t >= a.sweep {
             self.done = true;
-            self.lights.add(end.x, end.y - 4.0, 50.0, c[3], 0.5, 0.35);
+            self.lights.add(end.x, end.y + TIP_LIGHT.0, TIP_LIGHT.1, c[3], TIP_LIGHT.2, 0.35);
             for _ in 0..self.k.tip_sparks {
-                let an = js::atan2(end.dy, end.dx) + rg.range(-0.5, 0.3);
-                let sp = rg.range(120.0, 260.0);
-                let life = rg.range(0.12, 0.3);
-                self.ps.spawn(P::SPARK, end.x, end.y, js::cos(an) * sp, js::sin(an) * sp - 40.0, life, WHITE, 1.0, 0.0, 0);
+                let an = js::atan2(end.dy, end.dx) + between(rg, TIP_AIM);
+                let sp = between(rg, TIP_V);
+                let life = between(rg, TIP_LIFE);
+                self.ps.spawn(P::SPARK, end.x, end.y, js::cos(an) * sp, js::sin(an) * sp - TIP_LIFT, life, WHITE, 1.0, 0.0, 0);
             }
             // the wake piles up and rolls on past the tip
             for _ in 0..self.k.wake {
-                let x = end.x + rg.range(-6.0, 4.0);
-                let y = -rg.range(1.0, 4.0);
-                let vx = rg.range(30.0, 90.0);
-                let vy = -rg.range(4.0, 14.0);
-                let life = rg.range(0.9, 1.25);
-                let size = rg.range(4.5, 7.0);
+                let x = end.x + between(rg, WAKE_X);
+                let y = -between(rg, WAKE_Y);
+                let vx = between(rg, WAKE_V);
+                let vy = -between(rg, WAKE_RISE);
+                let life = between(rg, WAKE_LIFE);
+                let size = between(rg, WAKE_SIZE);
                 let delay = rg.range(0.0, 0.08);
                 self.ps.spawn(P::SMOKE, x, y, vx, vy, life, st.dust, size, delay, PF::BIG);
             }
@@ -199,12 +264,12 @@ impl Sim for SpearSweep {
         slash(p, a, t, 1.0);
         let g = t - a.sweep * 0.6;
         if g > 0.0 && g < 0.24 {
-            sparkle(p, end.x, end.y, self.k.glint * ease::out_back(js::min(1.0, g / 0.05)) * (1.0 - g / 0.24), c[5], c[3], 0.55);
+            sparkle(p, end.x, end.y, self.k.glint * ease::out_back(js::min(1.0, g / 0.05)) * (1.0 - g / 0.24), c[5], c[3], SPARKLE_K);
         }
         // light rides the edge
         if t < a.sweep + 0.12 {
-            let [x, y] = on_swing(a, a.r - 5.0, a.span * ease::out_expo(clamp01(t / a.sweep)));
-            p.glow(x, y, 36.0, c[3], self.k.glow * (1.0 - t / (a.sweep + 0.12)));
+            let [x, y] = on_swing(a, a.r - RIDE.0, a.span * ease::out_expo(clamp01(t / a.sweep)));
+            p.glow(x, y, RIDE.1, c[3], self.k.glow * (1.0 - t / (a.sweep + 0.12)));
         }
         self.ps.draw(p, Some(Pass::Front));
         self.lights.draw(p);
