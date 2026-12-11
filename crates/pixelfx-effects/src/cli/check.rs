@@ -1,10 +1,11 @@
-//! Check effects for the mistakes eyes miss (port of tools/check.mjs): missing meta, drawing outside the canvas,
+//! Check effects for the mistakes eyes miss (port of tools/check.mjs): missing meta, drawing outside the geometry,
 //! one-shots that don't end clean, loops with a seam, randomness that isn't seeded, controls that change nothing.
 //! Slow frames are noted only with `--timing`: they depend on the machine's load.
 //!
 //!   pixelfx check              every effect
 //!   pixelfx check fire ui/level-up
 //!   pixelfx check --timing fire
+//!   pixelfx check --extremes fire   also bake every Num and Count control at its min and max
 
 use super::fxlib::*;
 use pixelfx::core::act::{create_act, pose_at, ActDraw, Key};
@@ -23,8 +24,11 @@ use std::time::Instant;
 use std::collections::hash_map::DefaultHasher;
 use std::hash::{Hash, Hasher};
 
-/// margin around the canvas, to catch pixels drawn outside it
-const M: usize = 24;
+/// How far past its geometry a look is baked to measure the overshoot; a drawing that reaches it is clipped there.
+const REACH: usize = 256;
+
+/// The seeds the default look is baked at to find how far it draws: other seeds throw particles elsewhere.
+const SEEDS: [f64; 4] = [1.0, 2.0, 3.0, 7.0];
 
 /// stack of a check worker: effects draw in deep recursion on some paths, and a spawned thread gets less than main
 const WORKER_STACK: usize = 16 << 20;
@@ -150,47 +154,22 @@ fn check_act(fx: &'static Effect, errs: &mut Vec<String>, notes: &mut Vec<String
 
 /// What the frames of one effect showed.
 struct Scan {
-    inside: Vec<bool>,
-    fw: usize,
     max_px: usize,
-    spill: usize,
-    spill_light: usize,
     ms: Vec<f64>,
-    b: [f64; 4],
+}
+
+fn color_px(f: &Frame) -> usize {
+    f.color.iter().filter(|c| **c >> 24 != 0).count()
+}
+
+fn light_px(f: &Frame) -> usize {
+    f.light.iter().filter(|c| **c & 0xffffff != 0).count()
 }
 
 impl Scan {
-    fn color_in(&self, f: &Frame) -> usize {
-        f.color.iter().zip(&self.inside).filter(|(c, i)| **c >> 24 != 0 && **i).count()
-    }
-    fn color_out(&self, f: &Frame) -> usize {
-        f.color.iter().zip(&self.inside).filter(|(c, i)| **c >> 24 != 0 && !**i).count()
-    }
-    fn light_in(&self, f: &Frame) -> usize {
-        f.light.iter().zip(&self.inside).filter(|(c, i)| **c & 0xffffff != 0 && **i).count()
-    }
-    fn light_out(&self, f: &Frame) -> usize {
-        f.light.iter().zip(&self.inside).filter(|(c, i)| (**c & 255) + ((**c >> 8) & 255) + ((**c >> 16) & 255) > 90 && !**i).count()
-    }
-    fn bounds(&mut self, f: &Frame) {
-        for (j, c) in f.color.iter().enumerate() {
-            if c >> 24 == 0 {
-                continue;
-            }
-            let x = (j % self.fw) as f64 - M as f64;
-            let y = (j / self.fw) as f64 - M as f64;
-            self.b = [js::min(self.b[0], x), js::min(self.b[1], y), js::max(self.b[2], x), js::max(self.b[3], y)];
-        }
-    }
-    /// maxPx, spill (with bounds when it grows) and spillLight of the frame just drawn.
+    /// maxPx of the frame just drawn.
     fn see(&mut self, f: &Frame) {
-        self.max_px = self.max_px.max(self.color_in(f)).max(self.light_in(f));
-        let sp = self.color_out(f);
-        if sp > self.spill {
-            self.spill = sp;
-            self.bounds(f);
-        }
-        self.spill_light = self.spill_light.max(self.light_out(f));
+        self.max_px = self.max_px.max(color_px(f)).max(light_px(f));
     }
 }
 
@@ -205,12 +184,11 @@ fn median_note(ms: &mut [f64], timing: bool, notes: &mut Vec<String>) {
     }
 }
 
-fn check(id: &str, timing: bool, errs: &mut Vec<String>, notes: &mut Vec<String>) -> Result<(), String> {
+fn check(id: &str, timing: bool, extremes: bool, errs: &mut Vec<String>, notes: &mut Vec<String>) -> Result<(), String> {
     let fx = load_effect(id)?;
     let meta = &fx.meta;
     let file = pjoin(&[&fx_dir(), &format!("{id}.rs")]);
     let src = std::fs::read_to_string(&file).map_err(|_| format!("ENOENT: no such file or directory, open '{file}'"))?;
-    let ns = js::num_to_string;
     // the canvas of the default look
     let Canvas { size, origin, .. } = canvas(fx, &RenderOpts::default(), meta.fps);
     // meta
@@ -253,14 +231,7 @@ fn check(id: &str, timing: bool, errs: &mut Vec<String>, notes: &mut Vec<String>
     }
 
     let (w, h) = (size[0] as usize, size[1] as usize);
-    let mut frame = create_frame(w + M * 2, h + M * 2, -(M as i32), -(M as i32));
-    let fw = frame.w;
-    let inside: Vec<bool> = (0..frame.color.len())
-        .map(|i| {
-            let (x, y) = ((i % fw) as i64 - M as i64, (i / fw) as i64 - M as i64);
-            x >= 0 && y >= 0 && x < w as i64 && y < h as i64
-        })
-        .collect();
+    let mut frame = create_frame(w, h, 0, 0);
     let mut opts = Opts::from_json(defaults.clone());
     if matches!(opts.get("seed"), None | Some(Json::Null)) {
         opts.set("seed", 1.0);
@@ -271,58 +242,22 @@ fn check(id: &str, timing: bool, errs: &mut Vec<String>, notes: &mut Vec<String>
     let d = meta.duration;
     let n = js::max(2.0, js::round(d * meta.fps)) as usize;
     let nf = n as f64;
-    let mut s = Scan { inside, fw, max_px: 0, spill: 0, spill_light: 0, ms: Vec::new(), b: [f64::INFINITY, f64::INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY] };
-    let spill_notes = |s: &Scan, notes: &mut Vec<String>| {
-        if s.spill > 0 {
-            notes.push(format!(
-                "{} px drawn outside the {}x{} canvas (drawing spans x {}..{}, y {}..{}): grow size or move origin",
-                s.spill,
-                ns(size[0]),
-                ns(size[1]),
-                ns(s.b[0]),
-                ns(s.b[2]),
-                ns(s.b[1]),
-                ns(s.b[3])
-            ));
-        }
-        if s.spill_light > 60 {
-            notes.push(format!("glow spills {} px past the canvas", s.spill_light));
-        }
-    };
+    let mut s = Scan { max_px: 0, ms: Vec::new() };
     if fx.create.is_none() {
         let at = |i: usize| if meta.loop_ { ((i % n) as f64 / nf) * d } else { (i as f64 / nf) * d };
         for i in 0..=n {
             let t0 = Instant::now();
             draw_at(fx, origin, at(i), &mut frame, &opts);
             s.ms.push(t0.elapsed().as_secs_f64() * 1000.0);
-            s.max_px = s.max_px.max(s.color_in(&frame)).max(s.light_in(&frame));
-            s.spill = s.spill.max(s.color_out(&frame));
-            s.bounds(&frame);
-            s.spill_light = s.spill_light.max(s.light_out(&frame));
-        }
-        // other seeds can throw particles further: look for spills with a few more
-        for seed in [2.0, 3.0, 7.0] {
-            let mut o2 = opts.clone();
-            o2.set("seed", seed);
-            let mut i = 0;
-            while i <= n {
-                draw_at(fx, origin, at(i), &mut frame, &o2);
-                let sp = s.color_out(&frame);
-                if sp > s.spill {
-                    s.spill = sp;
-                    s.bounds(&frame);
-                }
-                i += 2;
-            }
+            s.see(&frame);
         }
         if s.max_px == 0 {
             errs.push("draws nothing".into());
         }
-        spill_notes(&s, notes);
         // one-shots end clean
         if !meta.loop_ {
             draw_at(fx, origin, d, &mut frame, &opts);
-            let left = s.color_in(&frame);
+            let left = color_px(&frame);
             if left > 0 {
                 notes.push(format!("{left} px still drawn at t = duration: one-shots should end empty"));
             }
@@ -400,30 +335,118 @@ fn check(id: &str, timing: bool, errs: &mut Vec<String>, notes: &mut Vec<String>
         let seed = opts.get("seed").cloned().unwrap_or(Json::Null);
         let a = run(seed.clone(), &mut s);
         let b = run(seed, &mut s);
-        for seed in [2.0, 3.0, 7.0] {
-            run(Json::Num(seed), &mut s);
-        }
         if s.max_px == 0 {
             errs.push("draws nothing".into());
         }
-        spill_notes(&s, notes);
         if a != b {
             errs.push("not deterministic: two runs with the same seed differ".into());
         }
         if !meta.loop_ {
             let last = &a[a.len() - 1];
-            let left = last.iter().zip(&s.inside).filter(|(c, i)| **c >> 24 != 0 && **i).count();
+            let left = last.iter().filter(|c| **c >> 24 != 0).count();
             if left > 0 {
                 notes.push(format!("{left} px still drawn at t = duration: one-shots should end empty"));
             }
         }
         median_note(&mut s.ms, timing, notes);
     }
+    errs.extend(spill_errors(fx, &opts, &defaults, extremes));
     check_controls(fx, &opts, &defaults, errs);
     if fx.create.is_none() {
         check_paint_order(fx, &opts, errs);
     }
     Ok(())
+}
+
+/// How far a frame holds pixels past a `w` x `h` canvas it was baked into with `m` px around it, per side (left, top,
+/// right, bottom), over every layer: a colour pixel with any alpha, or any light. Only the drawn box of each layer is
+/// read, and in it only the cells outside the canvas.
+fn overshoot(f: &Frame, w: usize, h: usize, m: usize) -> [usize; 4] {
+    let (x1, y1) = (m + w, m + h);
+    let mut over = [0; 4];
+    for layer in Layer::ALL {
+        let Some(r) = f.drawn_box(layer) else { continue };
+        let px = f.pixels(layer);
+        let lit = |c: u32| if layer == Layer::Light { c & 0xffffff != 0 } else { c >> 24 != 0 };
+        let (bx0, bx1) = (r.x as usize, (r.x + r.w) as usize);
+        for y in r.y as usize..(r.y + r.h) as usize {
+            // rows of the canvas: the cells left and right of it; the rows above and below: all of them
+            let spans = if (m..y1).contains(&y) { [(bx0, bx1.min(m)), (bx0.max(x1), bx1)] } else { [(bx0, bx1), (0, 0)] };
+            for (a, b) in spans {
+                for x in a..b {
+                    if lit(px[y * f.w + x]) {
+                        let d = [m.saturating_sub(x), m.saturating_sub(y), (x + 1).saturating_sub(x1), (y + 1).saturating_sub(y1)];
+                        for (o, d) in over.iter_mut().zip(d) {
+                            *o = (*o).max(d);
+                        }
+                    }
+                }
+            }
+        }
+    }
+    over
+}
+
+/// The look of `opts` baked with `REACH` px around its geometry: its size, and per side how far any frame draws past it.
+fn look_overshoot(fx: &'static Effect, opts: &Opts) -> ([usize; 2], [usize; 4]) {
+    let mut bake = Bake::new(fx, &RenderOpts { options: Some(opts.clone()), margin: Some(REACH), ..Default::default() });
+    let size = [bake.size().0 - REACH * 2, bake.size().1 - REACH * 2];
+    let mut over = [0; 4];
+    while bake.step() {
+        for (o, d) in over.iter_mut().zip(overshoot(bake.frame(), size[0], size[1], REACH)) {
+            *o = (*o).max(d);
+        }
+    }
+    (size, over)
+}
+
+/// `what` drew past the geometry: the sides and how far, or None when it stays inside.
+fn spill_message(what: &str, size: [usize; 2], over: [usize; 4]) -> Option<String> {
+    let sides: Vec<String> = ["left", "top", "right", "bottom"]
+        .iter()
+        .zip(over)
+        .filter(|(_, n)| *n > 0)
+        .map(|(side, n)| if n >= REACH { format!("{REACH}+ px past the {side}") } else { format!("{n} px past the {side}") })
+        .collect();
+    (!sides.is_empty()).then(|| format!("{what}: {} of the {}x{} geometry", sides.join(", "), size[0], size[1]))
+}
+
+/// The looks `--extremes` bakes: each Num and Count control at its min and max.
+fn extreme_looks(defaults: &Json, controls: &[Control]) -> Vec<(String, f64)> {
+    let nums: Vec<Control> = controls.iter().filter(|c| matches!(c.kind, ControlKind::Num { .. } | ControlKind::Count { .. })).copied().collect();
+    option_looks(defaults, &nums).into_iter().filter_map(|(k, v)| if let Json::Num(x) = v { Some((k, x)) } else { None }).collect()
+}
+
+/// A drawing stays inside its geometry: the default look at seeds 1, 2, 3 and 7 and, with `extremes`, each Num and
+/// Count control at its min and max (other options default, seed 1), each baked with a margin so the overshoot
+/// shows. A pixel on any layer past the geometry is an error naming the seed, side and distance. Screen effects
+/// draw to a screen that clips by design and are exempt.
+fn spill_errors(fx: &'static Effect, opts: &Opts, defaults: &Json, extremes: bool) -> Vec<String> {
+    if fx.meta.screen {
+        return Vec::new();
+    }
+    let at = |seed: f64| {
+        let mut o = opts.clone();
+        o.set("seed", seed);
+        o
+    };
+    let mut errs = Vec::new();
+    for seed in SEEDS {
+        let (size, over) = look_overshoot(fx, &at(seed));
+        errs.extend(spill_message(&format!("seed {}", js::num_to_string(seed)), size, over));
+    }
+    if extremes {
+        for (k, x) in extreme_looks(defaults, fx.meta.controls) {
+            let mut o = at(1.0);
+            o.set(&k, x);
+            let what = format!("{k} = {} (seed 1)", js::num_to_string(x));
+            match catch_unwind(AssertUnwindSafe(|| look_overshoot(fx, &o))) {
+                Ok((size, over)) => errs.extend(spill_message(&what, size, over)),
+                Err(e) => errs.push(format!("{what}: panics: {}", panic_text(&*e).split('\n').next().unwrap_or(""))),
+            }
+        }
+    }
+    errs
 }
 
 /// A control whose varied looks all bake exactly the default look's frames changes nothing: an error. One bake per
@@ -588,9 +611,9 @@ fn control_errors(defaults: &Json, controls: &[Control]) -> Vec<String> {
 /// One effect's errors and notes.
 type Checked = (Vec<String>, Vec<String>);
 
-fn check_one(id: &str, timing: bool) -> Checked {
+fn check_one(id: &str, timing: bool, extremes: bool) -> Checked {
     let (mut errs, mut notes) = (Vec::new(), Vec::new());
-    let res = catch_unwind(AssertUnwindSafe(|| check(id, timing, &mut errs, &mut notes)));
+    let res = catch_unwind(AssertUnwindSafe(|| check(id, timing, extremes, &mut errs, &mut notes)));
     let msg = match res {
         Ok(Ok(())) => None,
         Ok(Err(e)) => Some(e),
@@ -604,7 +627,8 @@ fn check_one(id: &str, timing: bool) -> Checked {
 
 pub fn run(args: &[String]) -> i32 {
     let timing = args.iter().any(|a| a == "--timing");
-    let args: Vec<String> = args.iter().filter(|a| *a != "--timing").cloned().collect();
+    let extremes = args.iter().any(|a| a == "--extremes");
+    let args: Vec<String> = args.iter().filter(|a| *a != "--timing" && *a != "--extremes").cloned().collect();
     let ids = if !args.is_empty() { resolve_ids(&args) } else { all_ids() };
     // each effect's check is independent: workers take the next id, results are printed in id order
     let next = AtomicUsize::new(0);
@@ -619,7 +643,7 @@ pub fn run(args: &[String]) -> i32 {
                     if i >= ids.len() {
                         break;
                     }
-                    *results[i].lock().unwrap() = Some(check_one(&ids[i], timing));
+                    *results[i].lock().unwrap() = Some(check_one(&ids[i], timing, extremes));
                 })
                 .expect("spawn a check worker");
         }
@@ -841,5 +865,126 @@ mod tests {
         let mut errs = Vec::new();
         check_paint_order(&STATELESS_FX, &Opts::from_json(STATELESS_FX.meta.options()), &mut errs);
         assert!(errs.is_empty(), "{errs:?}");
+    }
+
+    use pixelfx::core::fx::Meta;
+    use pixelfx::core::painter::Painter;
+
+    /// An 8x8 canvas with the origin at its centre: local x -4..=3 is inside.
+    const fn boxed(name: &'static str, options: &'static str, controls: &'static [Control], draw: pixelfx::core::fx::DrawFn) -> Effect {
+        Effect {
+            meta: Meta { name, geometry: pixelfx::fixed!(size: [8.0, 8.0], origin: [4.0, 4.0]), duration: 0.1, options, controls, ..Meta::DEFAULT },
+            draw: Some(draw),
+            ..Effect::EMPTY
+        }
+    }
+
+    /// One cell past the right edge on Front, but only at seed 3.
+    fn late(p: &mut Painter<'_>, _t: f64, o: &Opts) {
+        p.px(3.0, 0.0, 0xff00_00ff);
+        if o.num("seed") == 3.0 {
+            p.on(Layer::Front);
+            p.px(4.0, 0.0, 0xff00_ff00);
+        }
+    }
+    static LATE: Effect = boxed("test-late", r#"{ "seed": 1 }"#, &[], late);
+
+    /// Cells in the corners of the canvas and light on its edge row.
+    fn inside(p: &mut Painter<'_>, _t: f64, _o: &Opts) {
+        p.px(-4.0, -4.0, 0xff00_00ff);
+        p.px(3.0, 3.0, 0xff00_00ff);
+        p.light(3.0, -4.0, 0xff00_00ff, 1.0);
+    }
+    static INSIDE: Effect = boxed("test-inside", r#"{ "seed": 1 }"#, &[], inside);
+
+    /// Cells past every side by different distances, and light past the left.
+    fn all_sides(p: &mut Painter<'_>, _t: f64, _o: &Opts) {
+        p.px(-7.0, 0.0, 0xff00_00ff);
+        p.px(0.0, -6.0, 0xff00_00ff);
+        p.px(8.0, 0.0, 0xff00_00ff);
+        p.px(0.0, 9.0, 0xff00_00ff);
+    }
+    static ALL_SIDES: Effect = boxed("test-all-sides", r#"{ "seed": 1 }"#, &[], all_sides);
+
+    fn glow_left(p: &mut Painter<'_>, _t: f64, _o: &Opts) {
+        p.light(-5.0, 0.0, 0xff00_00ff, 1.0);
+    }
+    static GLOW_LEFT: Effect = boxed("test-glow-left", r#"{ "seed": 1 }"#, &[], glow_left);
+
+    /// Reaches `reach` cells right of the origin: inside at the default 1, 3 past the edge at the control's max 6.
+    fn reach(p: &mut Painter<'_>, _t: f64, o: &Opts) {
+        p.px(o.num("reach"), 0.0, 0xff00_00ff);
+    }
+    static REACHING: Effect = boxed(
+        "test-reaching",
+        r#"{ "reach": 1, "seed": 1 }"#,
+        &[Control { key: "reach", label: "Reach", group: "G", help: "", kind: ControlKind::Num { min: 0.0, max: 6.0, step: 1.0 } }],
+        reach,
+    );
+
+    /// Far off its canvas, as a screen effect's is.
+    fn off_screen(p: &mut Painter<'_>, _t: f64, _o: &Opts) {
+        p.px(100.0, 0.0, 0xff00_00ff);
+    }
+    static SCREEN: Effect = Effect {
+        meta: Meta { name: "test-screen", geometry: pixelfx::fixed!(size: [8.0, 8.0], origin: [4.0, 4.0]), duration: 0.1, options: r#"{ "seed": 1 }"#, screen: true, ..Meta::DEFAULT },
+        draw: Some(off_screen),
+        ..Effect::EMPTY
+    };
+
+    fn spill(fx: &'static Effect, extremes: bool) -> Vec<String> {
+        let defaults = fx.meta.options();
+        spill_errors(fx, &Opts::from_json(defaults.clone()), &defaults, extremes)
+    }
+
+    #[test]
+    fn a_pixel_past_the_geometry_at_one_seed_only_fails_that_seed() {
+        assert_eq!(spill(&LATE, false), ["seed 3: 1 px past the right of the 8x8 geometry"]);
+    }
+
+    #[test]
+    fn a_drawing_inside_its_geometry_passes() {
+        assert!(spill(&INSIDE, true).is_empty());
+    }
+
+    #[test]
+    fn every_side_names_how_far_it_overshoots() {
+        assert_eq!(
+            spill(&ALL_SIDES, false).iter().filter(|e| e.starts_with("seed 1:")).collect::<Vec<_>>(),
+            ["seed 1: 3 px past the left, 2 px past the top, 5 px past the right, 6 px past the bottom of the 8x8 geometry"]
+        );
+    }
+
+    #[test]
+    fn light_past_the_geometry_fails() {
+        assert_eq!(spill(&GLOW_LEFT, false).len(), SEEDS.len());
+        assert!(spill(&GLOW_LEFT, false)[0].contains("1 px past the left"));
+    }
+
+    #[test]
+    fn a_drawing_that_reaches_the_probe_margin_says_so() {
+        // local x 259 is the last column of the frame: REACH cells past the edge, and the drawing may go on
+        fn edge(p: &mut Painter<'_>, _t: f64, _o: &Opts) {
+            p.px(REACH as f64 + 3.0, 0.0, 0xff00_00ff);
+        }
+        static EDGE: Effect = boxed("test-edge", r#"{ "seed": 1 }"#, &[], edge);
+        assert_eq!(spill(&EDGE, false)[0], format!("seed 1: {REACH}+ px past the right of the 8x8 geometry"));
+    }
+
+    #[test]
+    fn extremes_find_an_overshoot_the_default_look_misses() {
+        assert!(spill(&REACHING, false).is_empty());
+        assert_eq!(spill(&REACHING, true), ["reach = 6 (seed 1): 3 px past the right of the 8x8 geometry"]);
+    }
+
+    #[test]
+    fn extremes_cover_only_num_and_count_controls() {
+        let looks = extreme_looks(&defaults(), &good());
+        assert_eq!(looks, [("n".to_string(), 0.0), ("n".to_string(), 2.0), ("k".to_string(), 1.0), ("k".to_string(), 5.0)]);
+    }
+
+    #[test]
+    fn screen_effects_may_draw_past_their_geometry() {
+        assert!(spill(&SCREEN, true).is_empty());
     }
 }

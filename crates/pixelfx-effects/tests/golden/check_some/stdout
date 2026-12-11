@@ -1,16 +1,44 @@
 ok    status/bleeding
 ok    status/burning
-ok    status/charmed
-ok    status/confused
-ok    status/cursed
+FAIL  status/charmed
+      seed 1: 8 px past the top of the 60x76 geometry
+      seed 2: 8 px past the top of the 60x76 geometry
+      seed 3: 8 px past the top of the 60x76 geometry
+      seed 7: 8 px past the top of the 60x76 geometry
+FAIL  status/confused
+      seed 1: 1 px past the top of the 60x78 geometry
+      seed 2: 1 px past the top of the 60x78 geometry
+      seed 3: 1 px past the top of the 60x78 geometry
+      seed 7: 1 px past the top of the 60x78 geometry
+FAIL  status/cursed
+      seed 1: 5 px past the bottom of the 64x84 geometry
+      seed 2: 5 px past the bottom of the 64x84 geometry
+      seed 3: 5 px past the bottom of the 64x84 geometry
+      seed 7: 5 px past the bottom of the 64x84 geometry
 ok    status/frozen
 ok    status/haste
-ok    status/petrified
+FAIL  status/petrified
+      seed 1: 10 px past the bottom of the 120x74 geometry
+      seed 2: 10 px past the bottom of the 120x74 geometry
+      seed 3: 10 px past the bottom of the 120x74 geometry
+      seed 7: 10 px past the bottom of the 120x74 geometry
 ok    status/poisoned
-ok    status/rage
+FAIL  status/rage
+      seed 1: 3 px past the bottom of the 80x80 geometry
+      seed 2: 3 px past the bottom of the 80x80 geometry
+      seed 3: 3 px past the bottom of the 80x80 geometry
+      seed 7: 3 px past the bottom of the 80x80 geometry
 ok    status/sleep
 ok    status/slowed
-ok    status/stunned
-ok    ui/level-up
+FAIL  status/stunned
+      seed 1: 2 px past the top of the 60x64 geometry
+      seed 2: 2 px past the top of the 60x64 geometry
+      seed 3: 2 px past the top of the 60x64 geometry
+      seed 7: 2 px past the top of the 60x64 geometry
+FAIL  ui/level-up
+      seed 1: 10 px past the top, 33 px past the bottom of the 176x138 geometry
+      seed 2: 10 px past the top, 33 px past the bottom of the 176x138 geometry
+      seed 3: 10 px past the top, 33 px past the bottom of the 176x138 geometry
+      seed 7: 10 px past the top, 33 px past the bottom of the 176x138 geometry
 
-14 effects: 14 pass, 0 fail, 0 with warnings
+14 effects: 7 pass, 7 fail, 0 with warnings

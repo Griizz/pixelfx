@@ -1,0 +1,297 @@
+//! How far a drawing reaches from an effect's origin: the box a look's canvas (`Geometry`) is derived from, and the
+//! closed-form flight reach it is built out of.
+
+use super::fx::Geometry;
+use super::js;
+
+/// Smallest slack on each side of a geometry box, in pixels.
+pub const MIN_SLACK: f64 = 16.0;
+/// Slack on each side as a fraction of the extent along that axis.
+pub const SLACK: f64 = 0.25;
+/// The longest sim step in seconds (`FxInstance::update` steps at 120 Hz or finer).
+pub const SIM_STEP: f64 = 1.0 / 120.0;
+
+/// What a drawing reaches from the origin, in cells: `l` left, `t` up, `r` right, `b` down. Signed: a box that
+/// lies right of the origin has a negative `l`. A cell `x` fills `[x, x + 1)`, so a disc of radius `r` centred at
+/// `x` reaches `r + 0.5` past it (`Extent::point(x, y).grow(r + 0.5)`).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Extent {
+    pub l: f64,
+    pub t: f64,
+    pub r: f64,
+    pub b: f64,
+}
+
+impl Extent {
+    /// Just the origin.
+    pub const ZERO: Extent = Extent { l: 0.0, t: 0.0, r: 0.0, b: 0.0 };
+
+    pub const fn new(l: f64, t: f64, r: f64, b: f64) -> Extent {
+        Extent { l, t, r, b }
+    }
+    /// The point (`x`, `y`) relative to the origin.
+    pub fn point(x: f64, y: f64) -> Extent {
+        Extent { l: -x, t: -y, r: x, b: y }
+    }
+    /// The box that holds both.
+    pub fn union(self, o: Extent) -> Extent {
+        Extent { l: self.l.max(o.l), t: self.t.max(o.t), r: self.r.max(o.r), b: self.b.max(o.b) }
+    }
+    /// The part both hold; a negative side means they do not meet along that axis.
+    pub fn intersect(self, o: Extent) -> Extent {
+        Extent { l: self.l.min(o.l), t: self.t.min(o.t), r: self.r.min(o.r), b: self.b.min(o.b) }
+    }
+    /// Moved by (`dx`, `dy`).
+    pub fn translate(self, dx: f64, dy: f64) -> Extent {
+        Extent { l: self.l - dx, t: self.t - dy, r: self.r + dx, b: self.b + dy }
+    }
+    /// Each side `m` further out.
+    pub fn grow(self, m: f64) -> Extent {
+        Extent { l: self.l + m, t: self.t + m, r: self.r + m, b: self.b + m }
+    }
+    /// Width and height.
+    pub fn size(self) -> [f64; 2] {
+        [self.l + self.r, self.t + self.b]
+    }
+    /// Room for variation: each side grows by `max(25% of the extent along that axis, 16 px)`.
+    pub fn slack(self) -> Extent {
+        let [w, h] = self.size();
+        let mx = (SLACK * w).max(MIN_SLACK);
+        let my = (SLACK * h).max(MIN_SLACK);
+        Extent { l: self.l + mx, t: self.t + my, r: self.r + mx, b: self.b + my }
+    }
+    /// The canvas that holds it, rounded outward to whole pixels: the origin sits at (`ceil l`, `ceil t`) and the
+    /// size is `ceil l + ceil r` by `ceil t + ceil b`. A side that does not reach the origin counts as 0: a canvas
+    /// always holds its origin. Float noise below 1e-9 does not cost a pixel.
+    pub fn geometry(self) -> Geometry {
+        let up = |v: f64| (v.max(0.0) - 1e-9).ceil().max(0.0);
+        let (l, t, r, b) = (up(self.l), up(self.t), up(self.r), up(self.b));
+        Geometry { size: [l + r, t + b], origin: [l, t] }
+    }
+}
+
+/// How far a point moves along one axis during `[0, t]` seconds of constant acceleration `a` and linear drag
+/// `drag` (`v' = a - drag v`, the closed form `fly` and `fly_v` use), launched at speed `v0`: the least and the
+/// greatest displacement (the start, 0, included). With `a = 0` and `t` infinite it is the terminal reach
+/// `v0 / drag`; without drag and `v0 * a < 0` the far end of the turn is the apex `v0² / 2a`. A negative `drag`
+/// (growth) works the same.
+pub fn fly_span(v0: f64, a: f64, drag: f64, t: f64) -> [f64; 2] {
+    let at = |t: f64| {
+        if drag == 0.0 {
+            v0 * t + 0.5 * a * t * t
+        } else if a == 0.0 {
+            v0 * (1.0 - js::exp(-drag * t)) / drag
+        } else {
+            let vt = a / drag;
+            vt * t + (v0 - vt) * (1.0 - js::exp(-drag * t)) / drag
+        }
+    };
+    let end = at(t);
+    let (mut lo, mut hi) = (end.min(0.0), end.max(0.0));
+    if v0 * a < 0.0 {
+        // the instant the velocity is 0
+        let turn = if drag == 0.0 { -v0 / a } else { js::log(1.0 - drag * v0 / a) / drag };
+        if turn.is_finite() && turn > 0.0 && turn <= t {
+            let p = at(turn);
+            lo = lo.min(p);
+            hi = hi.max(p);
+        }
+    }
+    [lo, hi]
+}
+
+/// `fly_span` of a sim, which steps semi-implicit Euler at up to `SIM_STEP`: without drag a sim overshoots the
+/// closed form by `a * SIM_STEP * t / 2` on the side `a` pushes towards. (With drag the closed form is a bound.)
+pub fn sim_span(v0: f64, a: f64, drag: f64, t: f64) -> [f64; 2] {
+    let [mut lo, mut hi] = fly_span(v0, a, drag, t);
+    if drag == 0.0 {
+        let m = a.abs() * SIM_STEP * t / 2.0;
+        if a > 0.0 {
+            hi += m;
+        } else {
+            lo -= m;
+        }
+    }
+    [lo, hi]
+}
+
+/// The box of `fly(x, y, vx, vy, t, g, drag)` over `[0, t]` for any launch speed in `vx` and `vy` (each `[lo, hi]`):
+/// the reach is linear in the launch speed, so its ends decide. The axes are bounded one at a time, so it can be
+/// loose for shots that land.
+#[allow(clippy::too_many_arguments)]
+pub fn fly_box(x: f64, y: f64, vx: [f64; 2], vy: [f64; 2], g: f64, drag: f64, t: f64) -> Extent {
+    let drag = drag.max(0.0);
+    let axis = |v: [f64; 2], a: f64| {
+        let [l0, h0] = fly_span(v[0], a, drag, t);
+        let [l1, h1] = fly_span(v[1], a, drag, t);
+        [l0.min(l1), h0.max(h1)]
+    };
+    let [x0, x1] = axis(vx, 0.0);
+    let [y0, y1] = axis(vy, g);
+    Extent { l: -(x + x0), t: -(y + y0), r: x + x1, b: y + y1 }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn near(a: f64, b: f64) {
+        assert!((a - b).abs() < 1e-9, "{a} vs {b}");
+    }
+    fn ext(l: f64, t: f64, r: f64, b: f64) -> Extent {
+        Extent::new(l, t, r, b)
+    }
+
+    #[test]
+    fn union_takes_the_larger_reach_per_side() {
+        assert_eq!(ext(1.0, 5.0, 3.0, 2.0).union(ext(4.0, 1.0, 2.0, 2.0)), ext(4.0, 5.0, 3.0, 2.0));
+    }
+
+    #[test]
+    fn intersect_takes_the_smaller_reach_per_side() {
+        assert_eq!(ext(1.0, 5.0, 3.0, 2.0).intersect(ext(4.0, 1.0, 2.0, 2.0)), ext(1.0, 1.0, 2.0, 2.0));
+    }
+
+    #[test]
+    fn translate_moves_the_box_and_grow_widens_every_side() {
+        assert_eq!(ext(2.0, 3.0, 4.0, 5.0).translate(10.0, -1.0), ext(-8.0, 4.0, 14.0, 4.0));
+        assert_eq!(ext(2.0, 3.0, 4.0, 5.0).grow(0.5), ext(2.5, 3.5, 4.5, 5.5));
+        assert_eq!(Extent::point(3.0, -2.0), ext(-3.0, 2.0, 3.0, -2.0));
+    }
+
+    #[test]
+    fn slack_grows_each_side_by_a_quarter_of_its_axis() {
+        // width 80 -> 20, height 160 -> 40
+        assert_eq!(ext(40.0, 100.0, 40.0, 60.0).slack(), ext(60.0, 140.0, 60.0, 100.0));
+        // an uneven split: the quarter is of the whole axis, not of the side
+        assert_eq!(ext(0.0, 0.0, 200.0, 100.0).slack(), ext(50.0, 25.0, 250.0, 125.0));
+    }
+
+    #[test]
+    fn slack_is_at_least_16_px_and_the_quarter_takes_over_from_64() {
+        assert_eq!(ext(10.0, 20.0, 10.0, 20.0).slack(), ext(26.0, 36.0, 26.0, 36.0));
+        assert_eq!(Extent::ZERO.slack(), ext(16.0, 16.0, 16.0, 16.0));
+        // exactly 64 wide is 16; 68 wide is 17
+        assert_eq!(ext(32.0, 0.0, 32.0, 0.0).slack().l, 48.0);
+        assert_eq!(ext(34.0, 0.0, 34.0, 0.0).slack().l, 51.0);
+    }
+
+    #[test]
+    fn geometry_rounds_outward_to_whole_pixels() {
+        let g = ext(2.2, 0.5, 3.1, 4.0).geometry();
+        assert_eq!(g.origin, [3.0, 1.0]);
+        assert_eq!(g.size, [3.0 + 4.0, 1.0 + 4.0]);
+        // whole numbers stay as they are, whatever the float noise below a pixel
+        let g = ext(16.0, 16.000000000001, 24.0, 8.0).geometry();
+        assert_eq!((g.origin, g.size), ([16.0, 16.0], [40.0, 24.0]));
+    }
+
+    #[test]
+    fn a_canvas_always_holds_its_origin() {
+        // a box wholly right of and below the origin
+        let g = Extent::point(5.0, 3.0).geometry();
+        assert_eq!((g.origin, g.size), ([0.0, 0.0], [5.0, 3.0]));
+    }
+
+    #[test]
+    fn slack_then_geometry_of_a_small_drawing() {
+        // a 10x10 drawing around the origin: 16 px of room each side, 5 + 16 = 21 cells
+        let g = Extent::ZERO.grow(5.0).slack().geometry();
+        assert_eq!((g.origin, g.size), ([21.0, 21.0], [42.0, 42.0]));
+    }
+
+    #[test]
+    fn without_drag_a_lob_peaks_at_v_squared_over_2g() {
+        // up at 100 under 1000: apex 100^2 / 2000 = 5, back at the start after 0.2 s, 400 px below it at 1 s
+        let [lo, hi] = fly_span(-100.0, 1000.0, 0.0, 1.0);
+        near(lo, -5.0);
+        near(hi, 400.0);
+    }
+
+    #[test]
+    fn a_flight_shorter_than_its_apex_is_clipped_by_t() {
+        // the apex is at 0.1 s: at 0.05 s it has climbed 100 * 0.05 - 0.5 * 1000 * 0.0025 = 3.75
+        let [lo, hi] = fly_span(-100.0, 1000.0, 0.0, 0.05);
+        near(lo, -3.75);
+        near(hi, 0.0);
+    }
+
+    #[test]
+    fn launching_with_the_pull_never_turns() {
+        let [lo, hi] = fly_span(50.0, 1000.0, 0.0, 0.2);
+        near(lo, 0.0);
+        near(hi, 50.0 * 0.2 + 500.0 * 0.04);
+    }
+
+    #[test]
+    fn drag_alone_reaches_v_over_k() {
+        near(fly_span(60.0, 0.0, 3.0, f64::INFINITY)[1], 20.0);
+        near(fly_span(-60.0, 0.0, 3.0, f64::INFINITY)[0], -20.0);
+        // after ln2 / 3 s half of the speed is gone: 60 * (1 - 1/2) / 3
+        near(fly_span(60.0, 0.0, 3.0, js::log(2.0) / 3.0)[1], 10.0);
+    }
+
+    #[test]
+    fn drag_and_a_pull_peak_below_the_dragless_apex() {
+        // k = 1, a = 10, v0 = -10: apex = (10 - 10 ln 2) = 3.0685 against 5 without drag
+        let [lo, hi] = fly_span(-10.0, 10.0, 1.0, 10.0);
+        near(lo, -(10.0 - 10.0 * js::log(2.0)));
+        near(hi, 10.0 * 10.0 - 20.0 * (1.0 - js::exp(-10.0)));
+    }
+
+    #[test]
+    fn a_span_holds_where_fly_ends_and_reaches_it_on_a_straight_run() {
+        for (vx, vy, g, k, t) in [(30.0, -90.0, 400.0, 0.0, 0.7), (-45.0, 20.0, 150.0, 1.6, 1.3), (10.0, -60.0, 0.0, 2.2, 0.5)] {
+            let [x, y] = crate::core::particles::fly(0.0, 0.0, vx, vy, t, g, k);
+            let (sx, sy) = (fly_span(vx, 0.0, k, t), fly_span(vy, g, k, t));
+            assert!(sy[0] - 1e-9 <= y && y <= sy[1] + 1e-9, "y {y} in {sy:?}");
+            // x has no pull: it runs one way, so its end is the far end
+            near(x, if vx > 0.0 { sx[1] } else { sx[0] });
+        }
+    }
+
+    #[test]
+    fn a_sim_without_drag_overshoots_by_a_h_t_over_2_on_the_side_of_the_pull() {
+        // g 950, 2 s, 1/120 s steps: 950 * 2 / 240
+        let m = 950.0 * 2.0 / 240.0;
+        let [lo, hi] = sim_span(0.0, 950.0, 0.0, 2.0);
+        near(lo, 0.0);
+        near(hi, 0.5 * 950.0 * 4.0 + m);
+        let [lo, hi] = sim_span(0.0, -950.0, 0.0, 2.0);
+        near(lo, -(0.5 * 950.0 * 4.0 + m));
+        near(hi, 0.0);
+        // with drag the closed form already bounds the Euler flight
+        assert_eq!(sim_span(30.0, 400.0, 0.8, 1.0), fly_span(30.0, 400.0, 0.8, 1.0));
+    }
+
+    #[test]
+    fn the_sim_bound_holds_for_a_semi_implicit_euler_run() {
+        // what `Particles` does: v += g h, then y += v h, 240 steps
+        let (g, v0, t, h) = (950.0, -300.0, 2.0, SIM_STEP);
+        let (mut y, mut v) = (0.0, v0);
+        for _ in 0..240 {
+            v += g * h;
+            y += v * h;
+        }
+        let closed = v0 * t + 0.5 * g * t * t;
+        near(y, closed + g * h * t / 2.0);
+        assert!(y <= sim_span(v0, g, 0.0, t)[1] + 1e-9);
+        assert!(y > fly_span(v0, g, 0.0, t)[1], "the closed form alone would miss it");
+    }
+
+    #[test]
+    fn a_box_of_launch_speeds_is_the_union_of_its_ends_around_the_start() {
+        // x: 30..50 px/s for 0.3 s from x 10 reaches 19..25; y: -100..-60 px/s under 1000 from y -4
+        let b = fly_box(10.0, -4.0, [30.0, 50.0], [-100.0, -60.0], 1000.0, 0.0, 0.3);
+        near(b.l, -10.0);
+        near(b.r, 25.0);
+        // the faster launch peaks 5 above the start; at 0.3 s the slower one is lowest: -60 * 0.3 + 45 = 27 below it
+        near(b.t, 4.0 + 5.0);
+        near(b.b, -4.0 + 27.0);
+    }
+
+    #[test]
+    fn fly_box_treats_a_negative_drag_as_none_like_fly() {
+        assert_eq!(fly_box(0.0, 0.0, [10.0, 10.0], [0.0, 0.0], 0.0, -3.0, 1.0), fly_box(0.0, 0.0, [10.0, 10.0], [0.0, 0.0], 0.0, 0.0, 1.0));
+    }
+}
