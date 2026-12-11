@@ -1,8 +1,18 @@
 //! Baking an effect into a sprite sheet per layer, one frame at a time.
 
-use super::fx::{clear_frame, create_split_frame, layer_rgba, Effect, Frame, FxInstance};
+use super::fx::{clear_frame, create_split_frame, layer_rgba, layer_rgba_in, shows, Effect, Frame, FxInstance};
+use super::math::Rect;
 use super::painter::Layer;
 use super::render::{canvas, instance, RenderOpts};
+
+/// One layer of a baked frame cut to its drawn rect: the box of the layer's pixels with alpha above 0 (the light: any
+/// colour), in frame pixels and always inside the frame. `rgba` is `rect.w * rect.h * 4` bytes of straight alpha.
+#[derive(Clone, Debug)]
+pub struct DrawnLayer {
+    pub layer: Layer,
+    pub rect: Rect,
+    pub rgba: Vec<u8>,
+}
 
 /// An effect being baked into a sprite sheet per layer: its frames come in the order they play (`step`), or in any
 /// order for a draw-only effect (`frame_at`).
@@ -89,16 +99,42 @@ impl Bake {
     pub fn rgba(&self) -> Vec<(Layer, Vec<u8>)> {
         Layer::ALL.into_iter().filter(|&l| holds(&self.frame, l)).map(|l| (l, layer_rgba(&self.frame, l))).collect()
     }
+    /// Each layer of `frame()` that holds pixels cut to its drawn rect, in `Layer::ALL` order. The painter keeps a box
+    /// per layer while it paints, so this scans only that box for the pixels that show and converts only the rect
+    /// they span: no canvas-sized buffer is made or read.
+    pub fn drawn(&self) -> Vec<DrawnLayer> {
+        let f = &self.frame;
+        Layer::ALL
+            .into_iter()
+            .filter_map(|layer| {
+                let rect = shown_box(f, layer)?;
+                Some(DrawnLayer { layer, rect, rgba: layer_rgba_in(f, layer, rect) })
+            })
+            .collect()
+    }
+}
+
+/// The box of the pixels of `layer` that show, found inside the box the painter wrote; `None` when none does.
+fn shown_box(f: &Frame, layer: Layer) -> Option<Rect> {
+    let within = f.drawn_box(layer)?;
+    let px = f.pixels(layer);
+    let (x0, x1) = (within.x as usize, (within.x + within.w) as usize);
+    let (mut left, mut right, mut top, mut bottom) = (usize::MAX, 0, usize::MAX, 0);
+    for y in within.y as usize..(within.y + within.h) as usize {
+        let row = &px[y * f.w + x0..y * f.w + x1];
+        let Some(first) = row.iter().position(|&c| shows(layer, c)) else { continue };
+        let last = row.iter().rposition(|&c| shows(layer, c)).expect("a row with a pixel");
+        left = left.min(x0 + first);
+        right = right.max(x0 + last);
+        top = top.min(y);
+        bottom = y;
+    }
+    (left != usize::MAX).then(|| Rect { x: left as i32, y: top as i32, w: (right - left + 1) as i32, h: (bottom - top + 1) as i32 })
 }
 
 /// Whether a layer of a split frame holds anything: a colour layer any alpha, the light any colour.
 pub fn holds(f: &Frame, layer: Layer) -> bool {
-    let px = f.pixels(layer);
-    if layer == Layer::Light {
-        px.iter().any(|c| c & 0xffffff != 0)
-    } else {
-        px.iter().any(|c| c >> 24 != 0)
-    }
+    f.pixels(layer).iter().any(|&c| shows(layer, c))
 }
 
 /// Each frame's layers as RGBA (`rgba`): those that hold pixels, in `Layer::ALL` order.
@@ -576,5 +612,94 @@ mod tests {
             lit += s.iter().any(|&p| p != 0) as usize;
         }
         assert_eq!(lit, 4);
+    }
+
+    /// A big canvas with small drawings that move: Base two pixels (a 3 x 4 box) that walks right, Front one pixel from
+    /// the third frame on, the Light one pixel at the origin, and Base drawing far outside the canvas.
+    fn wander(p: &mut Painter<'_>, t: f64, _o: &Opts) {
+        let i = (t * 30.0).round();
+        p.px(i, -20.0, RED);
+        p.px(i + 2.0, -17.0, GREEN);
+        p.px(-500.0, 0.0, RED);
+        if i >= 2.0 {
+            p.on(Layer::Front);
+            p.px(-40.0, 90.0, GREEN);
+        }
+        p.light(0.0, 0.0, 0xffff_ffff, 1.0);
+    }
+    static WANDER: Effect = Effect {
+        meta: Meta { name: "wander", canvas: crate::fixed!(size: [200.0, 160.0], origin: [50.0, 50.0]), duration: 0.2, ..Meta::DEFAULT },
+        draw: Some(wander),
+        ..Effect::EMPTY
+    };
+
+    fn rect(x: i32, y: i32, w: i32, h: i32) -> Rect {
+        Rect { x, y, w, h }
+    }
+
+    #[test]
+    fn drawn_gives_each_layer_the_box_of_its_pixels_and_exactly_those_bytes() {
+        let mut bake = Bake::new(&WANDER, &RenderOpts::default());
+        let mut i = 0;
+        while bake.step() {
+            let layers = bake.drawn();
+            let want_front = i >= 2;
+            assert_eq!(
+                layers.iter().map(|l| l.layer).collect::<Vec<_>>(),
+                if want_front { vec![Layer::Base, Layer::Front, Layer::Light] } else { vec![Layer::Base, Layer::Light] },
+                "frame {i}: a layer nothing drew on has no entry"
+            );
+            let of = |l: Layer| layers.iter().find(|d| d.layer == l).unwrap();
+            assert_eq!(of(Layer::Base).rect, rect(50 + i, 30, 3, 4), "frame {i}");
+            assert_eq!(of(Layer::Light).rect, rect(50, 50, 1, 1));
+            if want_front {
+                assert_eq!(of(Layer::Front).rect, rect(10, 140, 1, 1));
+            }
+            for d in &layers {
+                assert_eq!(d.rgba.len(), d.rect.w as usize * d.rect.h as usize * 4, "frame {i} {}", d.layer.name());
+            }
+            i += 1;
+        }
+        assert_eq!(i, 7);
+    }
+
+    #[test]
+    fn the_rects_put_back_at_their_offsets_rebuild_every_layer_of_the_frame() {
+        let mut bake = Bake::new(&WANDER, &RenderOpts::default());
+        let (w, h) = bake.size();
+        while bake.step() {
+            let layers = bake.drawn();
+            for l in Layer::ALL {
+                let mut rebuilt = vec![0u8; w * h * 4];
+                for d in layers.iter().filter(|d| d.layer == l) {
+                    for row in 0..d.rect.h as usize {
+                        let at = ((d.rect.y as usize + row) * w + d.rect.x as usize) * 4;
+                        let n = d.rect.w as usize * 4;
+                        rebuilt[at..at + n].copy_from_slice(&d.rgba[row * n..(row + 1) * n]);
+                    }
+                }
+                assert!(rebuilt == layer_rgba(bake.frame(), l), "{}", l.name());
+            }
+        }
+    }
+
+    #[test]
+    fn the_rect_is_cut_to_the_pixels_a_loose_painter_box_overshoots() {
+        let mut bake = Bake::new(&WANDER, &RenderOpts::default());
+        assert!(bake.step());
+        bake.frame.mark_all();
+        let layers = bake.drawn();
+        let base = layers.iter().find(|d| d.layer == Layer::Base).unwrap();
+        assert_eq!(base.rect, rect(50, 30, 3, 4));
+        assert_eq!(base.rgba.len(), 3 * 4 * 4);
+    }
+
+    #[test]
+    fn a_frame_that_draws_nothing_has_no_layers() {
+        fn nothing(_p: &mut Painter<'_>, _t: f64, _o: &Opts) {}
+        static NOTHING: Effect = Effect { meta: timed(0.0, false), draw: Some(nothing), ..Effect::EMPTY };
+        let mut bake = Bake::new(&NOTHING, &RenderOpts::default());
+        assert!(bake.step());
+        assert!(bake.drawn().is_empty());
     }
 }

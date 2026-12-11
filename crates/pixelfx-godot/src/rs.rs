@@ -57,6 +57,12 @@ pub struct RsUploader {
     failed: Vec<(SetId, UploadError)>,
 }
 
+/// Where a frame's layer is in the texture of its drawn rect `rect` (canvas coordinates): all of it, `rect` being its
+/// offset from the canvas origin.
+fn frame_region(texture: TextureRef, rect: Rect) -> Region {
+    Region { texture, rect: Rect { x: 0, y: 0, ..rect }, at: [rect.x, rect.y] }
+}
+
 /// One RGBA8 texture of `w`×`h` from `bytes`; `None` if Godot refused it (it logs why).
 fn texture(w: u32, h: u32, bytes: &[u8]) -> Option<Rid> {
     let image = Image::create_from_data(w as i32, h as i32, false, Format::RGBA8, &PackedByteArray::from(bytes))?;
@@ -99,11 +105,6 @@ impl Uploader for RsUploader {
         MAX_PAGE_BYTES
     }
 
-    /// `create` makes no texture.
-    fn create_bytes(&self, _plan: &Plan) -> usize {
-        0
-    }
-
     /// Creates nothing: frames become textures as they arrive.
     fn create(&mut self, set: SetId, plan: &Plan) -> Result<(), UploadError> {
         if plan.size[0] > MAX_TEXTURE_SIZE || plan.size[1] > MAX_TEXTURE_SIZE {
@@ -123,9 +124,9 @@ impl Uploader for RsUploader {
         Ok(())
     }
 
-    /// One `Image::create_from_data` + `texture_2d_create` per layer with a drawn box. The pixels go to `free_later`:
-    /// once the page assembly let go of them this is their last reference, and freeing it here costs up to
-    /// milliseconds.
+    /// One `Image::create_from_data` + `texture_2d_create` per layer the frame draws on, of its drawn rect's size. The
+    /// pixels go to `free_later`: once the page assembly let go of them this is their last reference, and freeing it
+    /// here costs up to milliseconds.
     fn frame(&mut self, set: SetId, index: usize, layers: Vec<LayerPixels>) {
         let Some(s) = self.sets.get_mut(&set).filter(|s| !s.refused) else { return free_later(layers) };
         let started = Instant::now();
@@ -133,9 +134,9 @@ impl Uploader for RsUploader {
         let mut boxes = [None; 4];
         let mut bytes = 0;
         let mut refused = false;
-        for pixels in layers.iter().filter(|p| p.drawn.is_some()) {
-            boxes[pixels.layer as usize] = pixels.drawn;
-            match texture(pixels.w, pixels.h, &pixels.bytes) {
+        for pixels in &layers {
+            boxes[pixels.layer as usize] = Some(pixels.rect);
+            match texture(pixels.rect.w as u32, pixels.rect.h as u32, &pixels.bytes) {
                 Some(rid) => textures[pixels.layer as usize] = Some(rid),
                 None => refused = true,
             }
@@ -195,8 +196,8 @@ impl Uploader for RsUploader {
         Ok(())
     }
 
-    /// The sheet cell once its page exists; before that the drawn box of the frame's own texture. Empty for a layer
-    /// the frame draws nothing on.
+    /// The sheet cell once its page exists; before that the frame's own texture, which holds just its drawn rect. Empty
+    /// for a layer the frame draws nothing on.
     fn region(&self, set: SetId, index: usize, layer: Layer) -> Option<Region> {
         let s = self.sets.get(&set).filter(|s| !s.refused)?;
         if let Some(sheet) = &s.sheet {
@@ -208,7 +209,7 @@ impl Uploader for RsUploader {
         }
         let Some(b) = s.boxes.get(index)?.as_ref()?[layer as usize] else { return Some(Region::EMPTY) };
         let rid = s.frames[index][layer as usize]?;
-        Some(Region { texture: TextureRef(rid.to_u64()), rect: b, at: [b.x, b.y] })
+        Some(frame_region(TextureRef(rid.to_u64()), b))
     }
 
     fn free(&mut self, set: SetId) {
@@ -248,5 +249,18 @@ impl Drop for RsUploader {
         let sets = self.sets.drain().map(|(_, s)| s);
         let textures = sets.flat_map(|s| s.frames.into_iter().flat_map(rids).chain(s.pages.into_iter().flatten()));
         textures.chain(self.retired.drain()).for_each(|rid| server.free_rid(rid));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_frame_texture_holds_only_its_rect_and_the_region_puts_it_back_at_the_rects_offset() {
+        let rect = Rect { x: 40, y: 25, w: 3, h: 2 };
+        let region = frame_region(TextureRef(9), rect);
+        assert_eq!(region, Region { texture: TextureRef(9), rect: Rect { x: 0, y: 0, w: 3, h: 2 }, at: [40, 25] });
+        assert!(!region.is_empty());
     }
 }

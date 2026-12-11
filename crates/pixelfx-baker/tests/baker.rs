@@ -4,9 +4,11 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
+use pixelfx::core::bake::Bake;
 use pixelfx::core::fx::{Effect, Meta, Opts, Sim};
 use pixelfx::core::js::json_parse;
 use pixelfx::core::math::Rect;
+use pixelfx::core::render::RenderOpts;
 use pixelfx::core::{Layer, Painter};
 use pixelfx_baker::{
     BakeError, Baker, BakerConfig, BudgetConfig, CacheKey, EffectLook, FlushReport, LayerPixels, Plan, Region, Route,
@@ -33,7 +35,7 @@ struct Sheet {
 }
 
 /// Records every call. A flush reports `ms_per_mib` for the bytes sent since the last one: every byte charged, or with
-/// `uploaded_only` the frame bytes alone (canvas creation and pages are GPU work, as on the RenderingDevice route).
+/// `uploaded_only` the frame bytes alone (pages are GPU work, as on the RenderingDevice route).
 struct Fake {
     cpu_atlas: bool,
     ms_per_mib: f64,
@@ -88,13 +90,7 @@ impl Uploader for Fake {
     fn max_page_bytes(&self) -> usize {
         8 << 20
     }
-    fn create_bytes(&self, plan: &Plan) -> usize {
-        (plan.frame_bytes() * plan.frames as u64) as usize
-    }
     fn create(&mut self, set: SetId, plan: &Plan) -> Result<(), UploadError> {
-        if !self.uploaded_only {
-            self.batch += self.create_bytes(plan);
-        }
         self.plans.insert(set, plan.clone());
         self.canvases.insert(set);
         self.most_canvases = self.most_canvases.max(self.canvases.len());
@@ -102,8 +98,7 @@ impl Uploader for Fake {
         Ok(())
     }
     fn frame(&mut self, set: SetId, index: usize, layers: Vec<LayerPixels>) {
-        // like both routes, a layer without a drawn box is not uploaded
-        self.batch += layers.iter().filter(|l| l.drawn.is_some()).map(|l| l.bytes.len()).sum::<usize>();
+        self.batch += layers.iter().map(|l| l.bytes.len()).sum::<usize>();
         self.frames.insert((set, index), layers);
         self.ops.push(Op::Frame(set, index));
     }
@@ -154,12 +149,34 @@ const DOT_META: Meta = Meta {
     ..Meta::DEFAULT
 };
 static DOT: Effect = Effect { meta: DOT_META, draw: Some(dot), ..Effect::EMPTY };
+/// Fills the square of side `2 * half` round the origin on Base and lights its two opposite corners, so the rects of
+/// both layers span the whole square: a frame of `2 * half` squared pixels twice over.
+fn slab(p: &mut Painter<'_>, half: f64) {
+    p.rect(-half, -half, 2.0 * half, 2.0 * half, RED, 1.0);
+    p.light(-half, -half, 0xffff_ffff, 1.0);
+    p.light(half - 1.0, half - 1.0, 0xffff_ffff, 1.0);
+}
+
+fn big(p: &mut Painter<'_>, _t: f64, _o: &Opts) {
+    slab(p, 32.0);
+}
+
+fn huge(p: &mut Painter<'_>, _t: f64, _o: &Opts) {
+    slab(p, 128.0);
+}
+
 /// 32 KiB sheet frames.
 static BIG: Effect =
-    Effect { meta: Meta { name: "test-big", canvas: pixelfx::fixed!(size: [64.0, 64.0], origin: [32.0, 32.0]), ..DOT_META }, draw: Some(dot), ..Effect::EMPTY };
+    Effect { meta: Meta { name: "test-big", canvas: pixelfx::fixed!(size: [64.0, 64.0], origin: [32.0, 32.0]), ..DOT_META }, draw: Some(big), ..Effect::EMPTY };
 /// 512 KiB sheet frames.
 static HUGE: Effect = Effect {
     meta: Meta { name: "test-huge", canvas: pixelfx::fixed!(size: [256.0, 256.0], origin: [128.0, 128.0]), ..DOT_META },
+    draw: Some(huge),
+    ..Effect::EMPTY
+};
+/// A 256 x 256 canvas (512 KiB with Base and Light) holding one pixel on each of them.
+static SPECK: Effect = Effect {
+    meta: Meta { name: "test-speck", canvas: pixelfx::fixed!(size: [256.0, 256.0], origin: [128.0, 128.0]), ..DOT_META },
     draw: Some(dot),
     ..Effect::EMPTY
 };
@@ -400,6 +417,149 @@ fn a_layer_only_some_frames_draw_on_is_in_the_sheet_for_those_frames() {
     assert_eq!(frames[&(s, 1)].iter().map(|l| l.layer).collect::<Vec<_>>(), [Layer::Base, Layer::Front]);
 }
 
+/// Small drawings that move on all four layers of a 256 x 256 canvas: Base two pixels walking right (a 3 x 4 box),
+/// Front one pixel from the second frame on, Back one pixel in the even frames, the Light one pixel at the origin.
+fn rover(p: &mut Painter<'_>, t: f64, _o: &Opts) {
+    let i = (t * 30.0).round();
+    p.px(i, -20.0, RED);
+    p.px(i + 2.0, -17.0, 0xff00_ff00);
+    if i >= 1.0 {
+        p.on(Layer::Front);
+        p.px(-100.0, 90.0, 0xff00_ff00);
+    }
+    if i % 2.0 == 0.0 {
+        p.on(Layer::Back);
+        p.px(60.0, -100.0, RED);
+    }
+    p.light(0.0, 0.0, 0xffff_ffff, 1.0);
+}
+
+static ROVER: Effect = Effect {
+    meta: Meta { name: "test-rover", canvas: pixelfx::fixed!(size: [256.0, 256.0], origin: [128.0, 128.0]), ..DOT_META },
+    draw: Some(rover),
+    ..Effect::EMPTY
+};
+
+fn rect(x: i32, y: i32, w: i32, h: i32) -> Rect {
+    Rect { x, y, w, h }
+}
+
+/// What the baker handed over for each frame of a finished `ROVER` bake.
+fn rover_frames(b: &Baker<Fake>, k: &CacheKey) -> Vec<Vec<LayerPixels>> {
+    let s = set(b, k);
+    (0..4).map(|i| b.uploader().frames[&(s, i)].clone()).collect()
+}
+
+#[test]
+fn a_frames_layers_carry_only_their_drawn_rects() {
+    let mut b = Baker::new(config(0), Fake::rd(), Route::Rd);
+    let k = attach(&mut b, &ROVER, "{}", 0);
+    run_steps(&mut b);
+    let mut sent = 0;
+    for (i, layers) in rover_frames(&b, &k).iter().enumerate() {
+        let i = i as i32;
+        let mut want = Vec::new();
+        if i % 2 == 0 {
+            want.push((Layer::Back, rect(188, 28, 1, 1)));
+        }
+        want.push((Layer::Base, rect(128 + i, 108, 3, 4)));
+        if i >= 1 {
+            want.push((Layer::Front, rect(28, 218, 1, 1)));
+        }
+        want.push((Layer::Light, rect(128, 128, 1, 1)));
+        assert_eq!(layers.iter().map(|l| (l.layer, l.rect)).collect::<Vec<_>>(), want, "frame {i}");
+        for l in layers {
+            assert_eq!(l.bytes.len(), l.rect.w as usize * l.rect.h as usize * 4, "frame {i} {}", l.layer.name());
+            sent += l.bytes.len();
+        }
+    }
+    // pixels: Back twice, Front three times, Light four times, Base four boxes of 3 x 4 (a canvas frame is 256 KiB a layer)
+    assert_eq!(sent, (2 + 3 + 4 + 4 * 12) * 4);
+}
+
+/// The layers of a frame put back at their offsets into canvas-sized RGBA buffers, indexed by `Layer as usize`.
+fn rebuilt(layers: &[LayerPixels]) -> Vec<Vec<u8>> {
+    let mut out = vec![vec![0u8; 256 * 256 * 4]; 4];
+    for l in layers {
+        let w = l.rect.w as usize * 4;
+        for row in 0..l.rect.h as usize {
+            let at = ((l.rect.y as usize + row) * 256 + l.rect.x as usize) * 4;
+            out[l.layer as usize][at..at + w].copy_from_slice(&l.bytes[row * w..(row + 1) * w]);
+        }
+    }
+    out
+}
+
+/// Opaque pixels of Back, Base, Front in draw order, each over the one below, the Light's lit pixels over them all.
+fn stacked(layers: &[Vec<u8>]) -> Vec<u8> {
+    let mut out = vec![0u8; 256 * 256 * 4];
+    for l in [Layer::Back, Layer::Base, Layer::Front, Layer::Light] {
+        for (o, p) in out.as_chunks_mut::<4>().0.iter_mut().zip(layers[l as usize].as_chunks::<4>().0) {
+            if p[3] != 0 {
+                o.copy_from_slice(p);
+            }
+        }
+    }
+    out
+}
+
+#[test]
+fn the_rects_at_their_offsets_rebuild_the_whole_canvas_frames() {
+    let mut b = Baker::new(config(0), Fake::rd(), Route::Rd);
+    let k = attach(&mut b, &ROVER, "{}", 0);
+    run_steps(&mut b);
+    let mut whole = Bake::new(&ROVER, &RenderOpts::default());
+    for (i, layers) in rover_frames(&b, &k).iter().enumerate() {
+        assert!(whole.step());
+        let mut full = vec![vec![0u8; 256 * 256 * 4]; 4];
+        for (l, px) in whole.rgba() {
+            full[l as usize] = px;
+        }
+        let got = rebuilt(layers);
+        for l in Layer::ALL {
+            assert!(got[l as usize] == full[l as usize], "frame {i} {}", l.name());
+        }
+        assert!(stacked(&got) == stacked(&full), "frame {i} flat");
+    }
+}
+
+fn pair(p: &mut Painter<'_>, _t: f64, _o: &Opts) {
+    p.px(0.0, 0.0, RED);
+    p.px(5.0, 0.0, RED);
+}
+
+/// Two Base pixels five apart: a 6 x 1 rect.
+static PAIR: Effect = Effect {
+    meta: Meta { name: "test-pair", canvas: pixelfx::fixed!(size: [16.0, 8.0], origin: [4.0, 4.0]), ..DOT_META },
+    draw: Some(pair),
+    ..Effect::EMPTY
+};
+
+#[test]
+fn post_paint_gets_the_rect_and_what_it_clears_shrinks_the_rect_or_drops_the_layer() {
+    let hook = |clear: usize| {
+        Arc::new(move |_l: Layer, px: &mut [u8], w: u32, h: u32| {
+            assert_eq!((w, h, px.len()), (6, 1, 24), "the hook sees the rect, not the canvas");
+            px[..clear].fill(0);
+        })
+    };
+    // the leftmost pixel goes: the rect is cut again to the one that is left
+    let mut b = Baker::new(BakerConfig { post_paint: Some(hook(4)), ..config(0) }, Fake::rd(), Route::Rd);
+    let k = attach(&mut b, &PAIR, "{}", 0);
+    run_steps(&mut b);
+    let layers = &b.uploader().frames[&(set(&b, &k), 0)];
+    assert_eq!(layers.len(), 1);
+    assert_eq!(layers[0].rect, rect(9, 4, 1, 1));
+    assert_eq!(&*layers[0].bytes, &[255, 0, 0, 255]);
+    // everything goes: the layer is not in the frame, and the sheet has no cell for it
+    let mut b = Baker::new(BakerConfig { post_paint: Some(hook(24)), ..config(0) }, Fake::rd(), Route::Rd);
+    let k = attach(&mut b, &PAIR, "{}", 0);
+    run_steps(&mut b);
+    assert!(resident(&b, &k));
+    assert!(b.uploader().frames[&(set(&b, &k), 0)].is_empty());
+    assert!(b.sheet(&k).unwrap().pages.is_empty());
+}
+
 #[test]
 fn a_frame_larger_than_the_device_allows_fails_before_any_texture() {
     let mut b = Baker::new(config(0), Fake::rd(), Route::Rd);
@@ -442,15 +602,16 @@ fn open_bakes_never_hold_more_canvases_than_their_slots() {
 }
 
 #[test]
-fn in_flight_canvases_never_evict_a_released_set() {
+fn in_flight_frames_never_evict_a_released_set() {
     let mut b = Baker::new(BakerConfig { vram_budget_bytes: 100, ..config(0) }, Fake::rd(), Route::Rd);
     let x = attach(&mut b, &DOT, "{}", 0);
     run_steps(&mut b);
     assert!(resident(&b, &x));
     assert!(b.stats().resident_bytes <= 100);
     b.unpin(&x);
-    attach(&mut b, &DOT, "{}", 1);
-    attach(&mut b, &DOT, "{}", 2);
+    attach(&mut b, &HUGE, "{}", 1);
+    attach(&mut b, &HUGE, "{}", 2);
+    assert!(b.step());
     b.tick();
     assert!(b.stats().in_flight_bytes > 100);
     assert!(b.entry(&x).is_some());
@@ -472,23 +633,41 @@ fn admitted_bytes_stay_within_the_cap_but_for_the_progress_exception() {
 }
 
 #[test]
-fn a_canvas_is_charged_its_bytes_and_created_alone_when_larger_than_the_cap() {
+fn a_frame_larger_than_the_cap_goes_alone_and_creating_a_set_is_free() {
     let budget = BudgetConfig { start: 64 << 10, floor: 64 << 10, ceiling: 64 << 10, target_ms: 1.0 };
     let mut b = Baker::new(BakerConfig { budget: Some(budget), ..config(0) }, Fake::rd(), Route::Rd);
-    let keys: Vec<CacheKey> = (0..2).map(|v| attach(&mut b, &HUGE, "{}", v)).collect();
-    let canvas = b.uploader().create_bytes(b.plan(&keys[0]).unwrap());
-    assert!(canvas > 64 << 10);
+    let k = attach(&mut b, &HUGE, "{}", 0);
+    while b.step() {}
     let first = b.tick();
-    assert_eq!((first.admitted_ops, first.admitted_bytes), (1, canvas));
+    // the set is created and one 512 KiB frame (the progress exception) goes in this game frame; the rest wait
     assert_eq!(b.uploader().count(|o| matches!(o, Op::Create(_))), 1);
+    assert_eq!((painted_frames(&b).len(), first.admitted_bytes), (1, 2 * 256 * 256 * 4));
     run_steps(&mut b);
-    assert!(keys.iter().all(|k| resident(&b, k)));
+    assert!(resident(&b, &k));
 }
 
 #[test]
-fn the_cap_learns_from_uploaded_bytes_while_canvases_are_charged() {
-    // Frames upload at 0.2 ms/MiB, so a 1 ms target settles near 5 MiB; canvases and pages are charged but cost the
-    // batch nothing and are not reported, so they must not pull the cap off that.
+fn a_frame_is_charged_its_drawn_rects_not_its_canvas() {
+    // One whole-canvas frame (Base and Light, 512 KiB) is far above the 64 KiB cap; the rects are 8 bytes a frame.
+    let budget = BudgetConfig { start: 64 << 10, floor: 64 << 10, ceiling: 64 << 10, target_ms: 1.0 };
+    let mut b = Baker::new(BakerConfig { budget: Some(budget), ..config(0) }, Fake::rd(), Route::Rd);
+    let k = attach(&mut b, &SPECK, "{}", 0);
+    while b.step() {}
+    let first = b.tick();
+    assert_eq!(painted_frames(&b).len(), 4, "every frame went in one game frame under the cap: {first:?}");
+    let sent: usize = b.uploader().frames.values().flatten().map(|l| l.bytes.len()).sum();
+    assert_eq!(sent, 4 * 8, "a Base pixel and a Light pixel a frame");
+    // the frames, then the two packed pages (a 4 x 1 page of each layer), all inside the cap
+    assert_eq!(first.admitted_bytes, sent + 2 * 4 * 4);
+    assert!(first.admitted_bytes <= first.cap_bytes);
+    run_steps(&mut b);
+    assert!(resident(&b, &k));
+}
+
+#[test]
+fn the_cap_learns_from_uploaded_bytes_while_pages_are_charged() {
+    // Frames upload at 0.2 ms/MiB, so a 1 ms target settles near 5 MiB; pages are charged but cost the batch nothing
+    // and are not reported, so they must not pull the cap off that.
     let budget = BudgetConfig { start: 1 << 20, floor: 64 << 10, ceiling: 64 << 20, target_ms: 1.0 };
     let fake = Fake { uploaded_only: true, ..Fake::rd() };
     let mut b = Baker::new(BakerConfig { budget: Some(budget), max_open_bakes: Some(8), ..config(0) }, fake, Route::Rd);
@@ -558,14 +737,14 @@ static AHEAD_DRAWS: AtomicUsize = AtomicUsize::new(0);
 
 fn ahead(p: &mut Painter<'_>, t: f64, o: &Opts) {
     AHEAD_DRAWS.fetch_add(1, Ordering::SeqCst);
-    dot(p, t, o);
+    huge(p, t, o);
 }
 
 static FILL_DRAWS: AtomicUsize = AtomicUsize::new(0);
 
 fn fill(p: &mut Painter<'_>, t: f64, o: &Opts) {
     FILL_DRAWS.fetch_add(1, Ordering::SeqCst);
-    dot(p, t, o);
+    huge(p, t, o);
 }
 
 /// Draw-only, 512 KiB sheet frames (two 256 × 256 layers), 16 of them.
@@ -620,7 +799,10 @@ fn stats_counters_move_on_their_events() {
     let a = attach(&mut b, &DOT, "{}", 0);
     let s = b.stats();
     assert_eq!((s.misses, s.hits), (1, 0));
-    assert!(s.in_flight_bytes > 0);
+    assert_eq!(s.in_flight_bytes, 0, "nothing painted yet");
+    assert!(b.step());
+    b.tick();
+    assert_eq!(b.stats().in_flight_bytes, 2 * 4, "one frame: a Base pixel and a Light pixel");
     b.request(&DOT, look(&DOT, "{}"), 0);
     assert_eq!(b.stats().hits, 1);
     run_steps(&mut b);

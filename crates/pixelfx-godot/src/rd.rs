@@ -8,11 +8,12 @@
 //! took up to 5.5 ms each under `--render-thread separate`, because fetching its RID synchronises with the render
 //! thread.
 //!
-//! A set streams into a canvas: one texture per layer holding every frame uncropped, made when the first frame
-//! draws on that layer, filled through a scratch texture of one frame (`texture_update` into the scratch,
-//! `texture_copy` into the frame's cell), so no upload is larger than a frame; a layer a frame draws nothing on is
-//! not uploaded. Once complete, each page of the packed sheet is a new texture filled by GPU copies of the frames'
-//! drawn boxes from the canvas; when every page is bound the canvas is freed.
+//! A set streams into a canvas: one texture per layer holding every frame in cells of the canvas's size, made when the
+//! first frame draws on that layer. A frame's layer reaches its cell as only its drawn rect: a texture of the rect's
+//! size is made with its pixels (`texture_create` with data; `texture_update` takes whole textures only), copied to the
+//! rect's place in the cell and freed, so no upload is larger than the rect; a layer a frame draws nothing on is not
+//! uploaded. Once complete, each page of the packed sheet is a new texture filled by GPU copies of the frames' drawn
+//! rects from the canvas; when every page is bound the canvas is freed.
 
 use std::collections::HashMap;
 use std::fmt;
@@ -21,7 +22,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
-use godot::builtin::{Callable, PackedByteArray, Rid, RustCallable, Variant, Vector3};
+use godot::builtin::{Array, Callable, PackedByteArray, Rid, RustCallable, Variant, Vector3};
 use godot::classes::rendering_device::{DataFormat, Limit, TextureType, TextureUsageBits};
 use godot::classes::{RdTextureFormat, RdTextureView, RenderingDevice, RenderingServer};
 use godot::obj::{Gd, NewGd, Singleton};
@@ -56,8 +57,8 @@ pub const MAX_PAGE_BYTES: usize = 8 * 1024 * 1024;
 pub enum Usage {
     /// Streams every frame of a layer: copied into, sampled while streaming, copied from into pages.
     Canvas,
-    /// One frame on its way into the canvas: updated from the CPU, copied from.
-    Scratch,
+    /// One drawn rect on its way into the canvas: made with its pixels, copied from, freed.
+    Stage,
     /// A finished-sheet page: copied into, sampled.
     Page,
 }
@@ -68,7 +69,7 @@ impl Usage {
             Usage::Canvas => {
                 TextureUsageBits::SAMPLING_BIT | TextureUsageBits::CAN_COPY_TO_BIT | TextureUsageBits::CAN_COPY_FROM_BIT
             }
-            Usage::Scratch => TextureUsageBits::CAN_UPDATE_BIT | TextureUsageBits::CAN_COPY_FROM_BIT,
+            Usage::Stage => TextureUsageBits::CAN_UPDATE_BIT | TextureUsageBits::CAN_COPY_FROM_BIT,
             Usage::Page => TextureUsageBits::SAMPLING_BIT | TextureUsageBits::CAN_COPY_TO_BIT,
         }
     }
@@ -80,8 +81,9 @@ pub enum Op {
     /// An RGBA8 texture of `w`×`h`; its RID goes into `slot`. With `drawable`, a RenderingServer texture over it too
     /// (`texture_rd_create`), its RID into `drawable`.
     Create { slot: Slot, drawable: Option<Slot>, w: u32, h: u32, usage: Usage },
-    /// The whole texture's pixels (RGBA8, `w * h * 4` bytes).
-    Update { slot: Slot, bytes: Arc<[u8]> },
+    /// A [`Usage::Stage`] texture of `w`×`h` made with `bytes` as its pixels (RGBA8, `w * h * 4` bytes); its RID goes
+    /// into `slot`.
+    Stage { slot: Slot, w: u32, h: u32, bytes: Arc<[u8]> },
     /// `rect` of `src` to `to` (top-left) in `dst`.
     Copy { src: Slot, dst: Slot, rect: Rect, to: [i32; 2] },
     /// The RenderingServer texture in `drawable` (if any), then the device texture in `slot`.
@@ -89,11 +91,11 @@ pub enum Op {
 }
 
 impl Op {
-    /// The bytes it copies from CPU memory, the only work the batch timer sees grow with size: an `Update`'s pixel
-    /// bytes; 0 for the rest (texture creation without data and GPU copies cost the render thread next to nothing).
+    /// The bytes it copies from CPU memory, the only work the batch timer sees grow with size: a `Stage`'s pixel bytes;
+    /// 0 for the rest (texture creation without data and GPU copies cost the render thread next to nothing).
     pub fn uploaded(&self) -> usize {
         match self {
-            Op::Update { bytes, .. } => bytes.len(),
+            Op::Stage { bytes, .. } => bytes.len(),
             Op::Create { .. } | Op::Copy { .. } | Op::Free { .. } => 0,
         }
     }
@@ -118,13 +120,18 @@ impl Op {
                 }
                 slot.store(raw(created), Ordering::Release);
             }
-            Op::Update { slot, bytes } => {
-                let texture = rid(&slot);
-                if texture.is_valid() {
-                    upload.resize(bytes.len());
-                    upload.as_mut_slice().copy_from_slice(&bytes);
-                    device.texture_update(texture, 0, upload);
-                }
+            Op::Stage { slot, w, h, bytes } => {
+                let mut format = RdTextureFormat::new_gd();
+                format.set_format(DataFormat::R8G8B8A8_UNORM);
+                format.set_texture_type(TextureType::TYPE_2D);
+                format.set_width(w);
+                format.set_height(h);
+                format.set_usage_bits(Usage::Stage.bits());
+                upload.resize(bytes.len());
+                upload.as_mut_slice().copy_from_slice(&bytes);
+                let data = Array::from(std::slice::from_ref(&*upload));
+                let created = device.texture_create_ex(&format, view).data(&data).done();
+                slot.store(if created.is_valid() { created.to_u64() } else { REFUSED }, Ordering::Release);
                 return Some(bytes);
             }
             Op::Copy { src, dst, rect, to } => {
@@ -274,18 +281,19 @@ impl Texture {
 /// The textures of one layer set, indexed by `Layer as usize`.
 type Layers = [Option<Texture>; 4];
 
-/// The uncropped streaming textures of a set, one per layer a frame has drawn on so far, and the scratch its frames
-/// pass through.
+/// The uncropped streaming textures of a set, one per layer a frame has drawn on so far. A frame is written into a
+/// cell of `grid` through a stage texture of its drawn rect.
 struct Canvas {
     grid: PageLayout,
     textures: Layers,
-    scratch: Option<Slot>,
 }
 
 struct Set {
     size: [u32; 2],
     canvas: Option<Canvas>,
-    /// Per frame that reached the canvas: its drawn box per layer (indexed by `Layer as usize`).
+    /// The stage textures of the frames sent, until the render thread made them (or refused one).
+    stages: Vec<Slot>,
+    /// Per frame that reached the canvas: its drawn rect per layer (indexed by `Layer as usize`).
     sent: Vec<Option<[Option<Rect>; 4]>>,
     sheet: Option<Arc<SheetLayout>>,
     /// Per sheet page, once `page` created it.
@@ -360,13 +368,21 @@ impl RdUploader {
             for texture in canvas.textures.iter_mut().flatten() {
                 waiting |= !texture.bind()?;
             }
-            // The scratch is made in `create`'s batch, before any canvas texture; frames reach the canvas only through it.
-            match canvas.scratch.as_ref().map(|s| s.load(Ordering::Acquire)) {
-                Some(REFUSED) => return None,
-                Some(0) => waiting = true,
-                _ => {}
-            }
         }
+        // A stage the device refused left a hole in its cell; one not made yet keeps the set waiting.
+        let mut refused = false;
+        set.stages.retain(|stage| match stage.load(Ordering::Acquire) {
+            REFUSED => {
+                refused = true;
+                false
+            }
+            0 => true,
+            _ => false,
+        });
+        if refused {
+            return None;
+        }
+        waiting |= !set.stages.is_empty();
         for page in set.pages.iter_mut().flatten() {
             // Binds every texture that is ready, not just up to the first that is not.
             waiting |= !page.bind()?;
@@ -394,29 +410,12 @@ impl Uploader for RdUploader {
         MAX_PAGE_BYTES
     }
 
-    /// The scratch, the one texture `create` makes. The canvas's layer textures are made later by `frame`, only for the
-    /// layers a frame draws on, and charge nothing: creating a texture without data costs the render thread next to
-    /// nothing (Stage 5 §4.2).
-    fn create_bytes(&self, plan: &Plan) -> usize {
-        match canvas_grid(plan.frames, plan.size, self.max_texture_size) {
-            Ok(Some(_)) => plan.size[0] as usize * plan.size[1] as usize * 4,
-            Ok(None) | Err(_) => 0,
-        }
-    }
-
-    /// Queues the scratch; the canvas's layer textures come with the frames that first draw on them (`frame`). The
-    /// canvas is not cleared: `frame` writes a cell whole before `region` returns it or `page` copies from it, and no
-    /// other cell is ever read.
+    /// Makes nothing: a layer's canvas texture comes with the first frame that draws on it (`frame`). The canvas is
+    /// not cleared: `frame` writes a rect of a cell before `region` returns it or `page` copies from it, and nothing
+    /// else of a cell is ever read.
     fn create(&mut self, set: SetId, plan: &Plan) -> Result<(), UploadError> {
-        let canvas = match canvas_grid(plan.frames, plan.size, self.max_texture_size)? {
-            None => None,
-            Some(grid) => {
-                let scratch = Slot::default();
-                self.ops.push(Op::Create { slot: scratch.clone(), drawable: None, w: plan.size[0], h: plan.size[1], usage: Usage::Scratch });
-                Some(Canvas { grid, textures: Default::default(), scratch: Some(scratch) })
-            }
-        };
-        let s = Set { size: plan.size, canvas, sent: vec![None; plan.frames], sheet: None, pages: Vec::new(), refused: false };
+        let canvas = canvas_grid(plan.frames, plan.size, self.max_texture_size)?.map(|grid| Canvas { grid, textures: Default::default() });
+        let s = Set { size: plan.size, canvas, stages: Vec::new(), sent: vec![None; plan.frames], sheet: None, pages: Vec::new(), refused: false };
         if let Some(old) = self.sets.insert(set, s) {
             self.release(old);
         }
@@ -424,28 +423,30 @@ impl Uploader for RdUploader {
         Ok(())
     }
 
-    /// Per layer with a drawn box: the frame into the scratch, then the scratch into the frame's canvas cell; the
-    /// first frame to draw on a layer queues that layer's canvas texture before its copy. `layers` goes to
-    /// `free_later` whole, the `Vec` too: a worker allocated it, and a chunk of a worker's malloc arena freed here
-    /// would come back from this thread's cache for its own small allocations, which then wait on that arena's lock
-    /// while the worker trims the arena.
+    /// Per layer the frame draws on: a stage texture of the layer's drawn rect size made with its pixels, a copy of it
+    /// to the rect's place in the frame's canvas cell, and its free; the first frame to draw on a layer queues that
+    /// layer's canvas texture before its copy. So no upload is larger than its rect. `layers` goes to `free_later`
+    /// whole, the `Vec` too: a worker allocated it, and a chunk of a worker's malloc arena freed here would come back
+    /// from this thread's cache for its own small allocations, which then wait on that arena's lock while the worker
+    /// trims the arena.
     fn frame(&mut self, set: SetId, index: usize, layers: Vec<LayerPixels>) {
         let Some(s) = self.sets.get_mut(&set).filter(|s| !s.refused) else { return free_later(layers) };
         let Some(canvas) = s.canvas.as_mut() else { return free_later(layers) };
-        let Some(scratch) = canvas.scratch.clone() else { return free_later(layers) };
         let cell = cell_rect(index, canvas.grid.cols, s.size);
         let canvas_size = canvas.grid.size(s.size);
         let mut boxes = [None; 4];
         let mut created = false;
         for pixels in &layers {
-            let Some(drawn) = pixels.drawn else { continue };
-            boxes[pixels.layer as usize] = Some(drawn);
+            let r = pixels.rect;
+            boxes[pixels.layer as usize] = Some(r);
             let ops = &mut self.ops;
             created |= canvas.textures[pixels.layer as usize].is_none();
             let texture = canvas.textures[pixels.layer as usize].get_or_insert_with(|| Texture::new(ops, canvas_size, Usage::Canvas));
-            let rect = Rect { x: 0, y: 0, w: pixels.w as i32, h: pixels.h as i32 };
-            self.ops.push(Op::Update { slot: scratch.clone(), bytes: Arc::clone(&pixels.bytes) });
-            self.ops.push(Op::Copy { src: scratch.clone(), dst: texture.slot.clone(), rect, to: [cell.x, cell.y] });
+            let stage = Slot::default();
+            self.ops.push(Op::Stage { slot: stage.clone(), w: r.w as u32, h: r.h as u32, bytes: Arc::clone(&pixels.bytes) });
+            self.ops.push(Op::Copy { src: stage.clone(), dst: texture.slot.clone(), rect: Rect { x: 0, y: 0, ..r }, to: [cell.x + r.x, cell.y + r.y] });
+            self.ops.push(Op::Free { slot: stage.clone(), drawable: None });
+            s.stages.push(stage);
         }
         free_later(layers);
         s.sent[index] = Some(boxes);
@@ -454,13 +455,10 @@ impl Uploader for RdUploader {
         }
     }
 
-    /// Keeps the packed layout and frees the scratch (a `Free`, charged 0); queues no texture work.
+    /// Keeps the packed layout; queues no texture work.
     fn complete(&mut self, set: SetId, sheet: Arc<SheetLayout>, _pages: Option<Vec<Vec<u8>>>) {
         let Some(s) = self.sets.get_mut(&set) else { return };
         s.pages = sheet.pages.iter().map(|_| None).collect();
-        if let Some(slot) = s.canvas.as_mut().and_then(|c| c.scratch.take()) {
-            self.ops.push(Op::Free { slot, drawable: None });
-        }
         // Nothing drawn: no page will replace the canvas.
         if sheet.pages.is_empty()
             && let Some(canvas) = s.canvas.take()
@@ -536,12 +534,10 @@ impl Uploader for RdUploader {
 }
 
 impl RdUploader {
-    /// Retires a removed set's drawable textures and frees its scratch.
+    /// Retires a removed set's drawable textures; the stage textures it still holds were queued for freeing with the
+    /// frames that made them.
     fn release(&mut self, s: Set) {
-        if let Some(mut canvas) = s.canvas {
-            if let Some(slot) = canvas.scratch.take() {
-                self.ops.push(Op::Free { slot, drawable: None });
-            }
+        if let Some(canvas) = s.canvas {
             canvas.textures.into_iter().flatten().for_each(|t| self.retired.retire(t));
         }
         s.pages.into_iter().flatten().for_each(|t| self.retired.retire(t));
@@ -573,7 +569,7 @@ mod tests {
     #[test]
     fn only_updates_count_as_uploaded_bytes() {
         let slot = Slot::default;
-        assert_eq!(Op::Update { slot: slot(), bytes: vec![0; 64].into() }.uploaded(), 64);
+        assert_eq!(Op::Stage { slot: slot(), w: 4, h: 4, bytes: vec![0; 64].into() }.uploaded(), 64);
         assert_eq!(Op::Create { slot: slot(), drawable: None, w: 10, h: 20, usage: Usage::Canvas }.uploaded(), 0);
         let rect = Rect { x: 5, y: 5, w: 3, h: 2 };
         assert_eq!(Op::Copy { src: slot(), dst: slot(), rect, to: [0, 0] }.uploaded(), 0);
@@ -609,7 +605,7 @@ mod tests {
     #[derive(Debug, PartialEq)]
     enum Ev {
         Create(Usage, [u32; 2]),
-        Update(usize),
+        Stage { size: [u32; 2], bytes: usize },
         Copy { from: Usage, to: Usage, rect: Rect, at: [i32; 2] },
         Free(Usage),
     }
@@ -625,6 +621,7 @@ mod tests {
         refs: Vec<(Usage, TextureRef)>,
         log: Vec<Ev>,
         refuse_canvas: bool,
+        refuse_stage: bool,
     }
 
     impl Device {
@@ -649,12 +646,20 @@ mod tests {
                         drawable.iter().for_each(|d| d.store(shown, Ordering::Release));
                         self.refs.push((usage, TextureRef(shown)));
                     }
-                    // The real device skips ops on a texture it refused.
-                    Op::Update { slot, .. } | Op::Copy { dst: slot, .. } if slot.load(Ordering::Acquire) == REFUSED => {}
-                    Op::Update { slot, bytes } => {
-                        self.usage(&slot);
-                        self.log.push(Ev::Update(bytes.len()));
+                    Op::Stage { slot, w, h, bytes } => {
+                        assert_eq!(bytes.len(), w as usize * h as usize * 4, "a stage holds exactly its rect");
+                        self.log.push(Ev::Stage { size: [w, h], bytes: bytes.len() });
+                        if self.refuse_stage {
+                            slot.store(REFUSED, Ordering::Release);
+                            continue;
+                        }
+                        self.next += 1;
+                        self.made.insert(self.next, Usage::Stage);
+                        slot.store(self.next, Ordering::Release);
                     }
+                    // The real device skips ops on a texture it refused.
+                    Op::Copy { src: slot, .. } | Op::Copy { dst: slot, .. } | Op::Free { slot, .. }
+                        if slot.load(Ordering::Acquire) == REFUSED => {}
                     Op::Copy { src, dst, rect, to } => {
                         let (from, to_usage) = (self.usage(&src), self.usage(&dst));
                         self.log.push(Ev::Copy { from, to: to_usage, rect, at: to });
@@ -714,49 +719,60 @@ mod tests {
     const SET: SetId = SetId(1);
     const BOX: Rect = Rect { x: 1, y: 1, w: 2, h: 2 };
     const WIDE: Rect = Rect { x: 0, y: 0, w: 3, h: 1 };
-    const CELL: Rect = Rect { x: 0, y: 0, w: 8, h: 8 };
 
     /// Four 8×8 frames: the canvas is one row of four cells, 32×8.
     fn plan() -> Plan {
         Plan { size: [8, 8], origin: [4, 4], frames: 4, fps: 30.0, looping: false }
     }
 
-    fn on(layer: Layer, drawn: Option<Rect>) -> LayerPixels {
-        LayerPixels { layer, bytes: vec![255; 8 * 8 * 4].into(), w: 8, h: 8, drawn }
+    /// A layer drawn in `rect`: the rect's own bytes, as the baker hands them.
+    fn on(layer: Layer, rect: Rect) -> LayerPixels {
+        LayerPixels { layer, rect, bytes: vec![255; rect.w as usize * rect.h as usize * 4].into() }
     }
 
-    fn into_scratch(at: [i32; 2]) -> Ev {
-        Ev::Copy { from: Usage::Scratch, to: Usage::Canvas, rect: CELL, at }
+    /// What one layer's `rect` of a frame whose canvas cell starts at `cell` does on the device: a stage of the rect's
+    /// size and bytes, its copy to the rect's place in the cell, its free.
+    fn staged(rect: Rect, cell: [i32; 2]) -> Vec<Ev> {
+        vec![
+            Ev::Stage { size: [rect.w as u32, rect.h as u32], bytes: rect.w as usize * rect.h as usize * 4 },
+            Ev::Copy { from: Usage::Stage, to: Usage::Canvas, rect: Rect { x: 0, y: 0, ..rect }, at: [cell[0] + rect.x, cell[1] + rect.y] },
+            Ev::Free(Usage::Stage),
+        ]
+    }
+
+    fn seq(parts: Vec<Vec<Ev>>) -> Vec<Ev> {
+        parts.into_iter().flatten().collect()
     }
 
     #[test]
-    fn create_charges_the_scratch_only() {
-        let r = Rig::new();
-        assert_eq!(r.u.create_bytes(&plan()), 8 * 8 * 4, "the canvas textures come later, with the frames");
-        assert_eq!(r.u.create_bytes(&Plan { frames: 0, ..plan() }), 0, "nothing to hold");
-        assert_eq!(r.u.create_bytes(&Plan { size: [5000, 8], ..plan() }), 0, "too large to create at all");
+    fn a_frame_uploads_its_rects_bytes_and_not_its_canvas_cell() {
+        let mut r = Rig::new();
+        r.u.create(SET, &plan()).unwrap();
+        assert!(r.u.ops.is_empty(), "create makes nothing");
+        r.u.frame(SET, 0, vec![on(Layer::Base, BOX), on(Layer::Front, WIDE)]);
+        let uploaded: usize = r.u.ops.iter().map(Op::uploaded).sum();
+        assert_eq!(uploaded, 2 * 2 * 4 + 3 * 4, "a 2 x 2 and a 3 x 1 rect, not two 8 x 8 cells of 256 bytes");
     }
 
     #[test]
     fn a_layers_canvas_is_made_by_the_first_frame_drawing_on_it_before_its_first_copy() {
         let mut r = Rig::new();
         r.u.create(SET, &plan()).unwrap();
-        assert_eq!(r.flush_safe(), [Ev::Create(Usage::Scratch, [8, 8])], "create makes only the scratch");
+        assert_eq!(r.flush_safe(), [], "create makes nothing");
 
-        // A layer entry without pixels draws nothing and makes no canvas.
-        r.u.frame(SET, 0, vec![on(Layer::Back, None), on(Layer::Base, Some(BOX))]);
-        assert_eq!(r.flush_safe(), [Ev::Create(Usage::Canvas, [32, 8]), Ev::Update(256), into_scratch([0, 0])]);
+        // Only Base is drawn on: only Base gets a canvas.
+        r.u.frame(SET, 0, vec![on(Layer::Base, BOX)]);
+        assert_eq!(r.flush_safe(), seq(vec![vec![Ev::Create(Usage::Canvas, [32, 8])], staged(BOX, [0, 0])]));
 
-        r.u.frame(SET, 1, vec![on(Layer::Base, Some(BOX)), on(Layer::Front, Some(BOX))]);
-        let log = r.flush_safe();
+        r.u.frame(SET, 1, vec![on(Layer::Base, BOX), on(Layer::Front, BOX)]);
         assert_eq!(
-            log,
-            [Ev::Update(256), into_scratch([8, 0]), Ev::Create(Usage::Canvas, [32, 8]), Ev::Update(256), into_scratch([8, 0])],
+            r.flush_safe(),
+            seq(vec![staged(BOX, [8, 0]), vec![Ev::Create(Usage::Canvas, [32, 8])], staged(BOX, [8, 0])]),
             "Front gets its canvas when frame 1 first draws on it, Base keeps its own"
         );
 
-        r.u.frame(SET, 2, vec![on(Layer::Base, Some(BOX)), on(Layer::Front, Some(BOX))]);
-        assert_eq!(r.flush_safe(), [Ev::Update(256), into_scratch([16, 0]), Ev::Update(256), into_scratch([16, 0])]);
+        r.u.frame(SET, 2, vec![on(Layer::Base, BOX), on(Layer::Front, BOX)]);
+        assert_eq!(r.flush_safe(), seq(vec![staged(BOX, [16, 0]), staged(BOX, [16, 0])]));
         let canvases = r.dev.refs.iter().filter(|(u, _)| *u == Usage::Canvas).count();
         assert_eq!(canvases, 2, "never one for Back or Light");
     }
@@ -766,7 +782,7 @@ mod tests {
         let mut r = Rig::new();
         r.u.create(SET, &plan()).unwrap();
         r.flush_separate();
-        r.u.frame(SET, 0, vec![on(Layer::Base, Some(BOX))]);
+        r.u.frame(SET, 0, vec![on(Layer::Base, BOX)]);
         r.flush_separate();
         assert_eq!(r.u.region(SET, 0, Layer::Base), None, "its batch ran after the flush that would bind the texture");
         for layer in [Layer::Back, Layer::Front, Layer::Light] {
@@ -774,41 +790,41 @@ mod tests {
         }
         assert_eq!(r.u.region(SET, 1, Layer::Back), None, "frame 1 was not sent");
         r.flush_separate();
-        let base = Region { texture: r.dev.texture(1), rect: BOX, at: [1, 1] };
+        let base = Region { texture: r.dev.texture(0), rect: BOX, at: [1, 1] };
         assert_eq!(r.u.region(SET, 0, Layer::Base), Some(base));
 
         // The first frame on a layer waits one more game frame for that layer's texture; the layers already bound do not.
-        r.u.frame(SET, 1, vec![on(Layer::Base, Some(BOX)), on(Layer::Front, Some(BOX))]);
+        r.u.frame(SET, 1, vec![on(Layer::Base, BOX), on(Layer::Front, BOX)]);
         r.flush_separate();
         let cell = Rect { x: 9, y: 1, w: 2, h: 2 };
-        assert_eq!(r.u.region(SET, 1, Layer::Base), Some(Region { texture: r.dev.texture(1), rect: cell, at: [1, 1] }));
+        assert_eq!(r.u.region(SET, 1, Layer::Base), Some(Region { texture: r.dev.texture(0), rect: cell, at: [1, 1] }));
         assert_eq!(r.u.region(SET, 1, Layer::Front), None);
         assert_eq!(r.u.region(SET, 1, Layer::Light), Some(Region::EMPTY));
         r.flush_separate();
-        assert_eq!(r.u.region(SET, 1, Layer::Front), Some(Region { texture: r.dev.texture(2), rect: cell, at: [1, 1] }));
+        assert_eq!(r.u.region(SET, 1, Layer::Front), Some(Region { texture: r.dev.texture(1), rect: cell, at: [1, 1] }));
     }
 
     #[test]
     fn a_safe_render_thread_binds_a_new_layers_texture_in_the_flush_that_sent_the_frame() {
         let mut r = Rig::new();
         r.u.create(SET, &plan()).unwrap();
-        r.u.frame(SET, 0, vec![on(Layer::Front, Some(BOX))]);
+        r.u.frame(SET, 0, vec![on(Layer::Front, BOX)]);
         assert_eq!(r.u.region(SET, 0, Layer::Front), None, "queued, not run");
         r.flush_safe();
-        assert_eq!(r.u.region(SET, 0, Layer::Front).map(|g| g.texture), Some(r.dev.texture(1)));
+        assert_eq!(r.u.region(SET, 0, Layer::Front).map(|g| g.texture), Some(r.dev.texture(0)));
     }
 
     #[test]
-    fn a_finished_set_moves_to_pages_and_frees_its_scratch_and_only_the_canvases_it_made() {
+    fn a_finished_set_moves_to_pages_and_frees_only_the_canvases_it_made() {
         let mut r = Rig::new();
         r.u.create(SET, &plan()).unwrap();
         let mut boxes = Vec::new();
         for i in 0..4 {
-            let mut layers = vec![on(Layer::Base, Some(BOX))];
+            let mut layers = vec![on(Layer::Base, BOX)];
             let mut b = [None; 4];
             b[Layer::Base as usize] = Some(BOX);
             if i >= 2 {
-                layers.push(on(Layer::Front, Some(WIDE)));
+                layers.push(on(Layer::Front, WIDE));
                 b[Layer::Front as usize] = Some(WIDE);
             }
             boxes.push(b);
@@ -818,9 +834,9 @@ mod tests {
         let sheet = Arc::new(SheetLayout::pack(&boxes, 4096, MAX_PAGE_BYTES).unwrap());
         assert_eq!(sheet.pages.len(), 2, "Base and Front");
         r.u.complete(SET, sheet, None);
-        assert_eq!(r.flush_separate(), [Ev::Free(Usage::Scratch)]);
+        assert_eq!(r.flush_separate(), [], "complete queues no texture work");
         let canvas = |frame, layer| r.u.region(SET, frame, layer).map(|g| g.texture);
-        assert_eq!(canvas(2, Layer::Base), Some(r.dev.texture(1)));
+        assert_eq!(canvas(2, Layer::Base), Some(r.dev.texture(0)));
 
         r.u.page(SET, 0).unwrap();
         r.u.page(SET, 1).unwrap();
@@ -843,11 +859,11 @@ mod tests {
                 from_canvas(3, WIDE, [3, 0]),
             ]
         );
-        assert_eq!(r.u.region(SET, 2, Layer::Base).map(|g| g.texture), Some(r.dev.texture(1)), "pages not bound yet");
+        assert_eq!(r.u.region(SET, 2, Layer::Base).map(|g| g.texture), Some(r.dev.texture(0)), "pages not bound yet");
         r.flush_separate();
-        let on_page = Region { texture: r.dev.texture(3), rect: Rect { x: 4, y: 0, w: 2, h: 2 }, at: [1, 1] };
+        let on_page = Region { texture: r.dev.texture(2), rect: Rect { x: 4, y: 0, w: 2, h: 2 }, at: [1, 1] };
         assert_eq!(r.u.region(SET, 2, Layer::Base), Some(on_page));
-        let front = Region { texture: r.dev.texture(4), rect: Rect { x: 0, y: 0, w: 3, h: 1 }, at: [0, 0] };
+        let front = Region { texture: r.dev.texture(3), rect: Rect { x: 0, y: 0, w: 3, h: 1 }, at: [0, 0] };
         assert_eq!(r.u.region(SET, 2, Layer::Front), Some(front));
         assert_eq!(r.u.region(SET, 0, Layer::Front), Some(Region::EMPTY));
 
@@ -876,7 +892,7 @@ mod tests {
         for _ in 0..3 {
             log.extend(r.flush_safe());
         }
-        assert_eq!(log, [Ev::Create(Usage::Scratch, [8, 8]), Ev::Free(Usage::Scratch)], "no canvas, no page");
+        assert_eq!(log, [], "no canvas, no stage, no page");
         for layer in Layer::ALL {
             assert_eq!(r.u.region(SET, 3, layer), Some(Region::EMPTY));
             assert_eq!(r.u.region(SET, 4, layer), None, "past the last frame");
@@ -885,11 +901,11 @@ mod tests {
     }
 
     #[test]
-    fn freeing_a_half_made_set_frees_its_scratch_and_every_canvas_texture_once() {
+    fn freeing_a_half_made_set_frees_every_canvas_texture_and_stage_once() {
         let mut r = Rig::new();
         r.u.create(SET, &plan()).unwrap();
-        r.u.frame(SET, 0, vec![on(Layer::Base, Some(BOX))]);
-        r.u.frame(SET, 1, vec![on(Layer::Front, Some(BOX))]);
+        r.u.frame(SET, 0, vec![on(Layer::Base, BOX)]);
+        r.u.frame(SET, 1, vec![on(Layer::Front, BOX)]);
         r.u.free(SET);
         assert_eq!(r.u.region(SET, 0, Layer::Base), None);
         let mut log = Vec::new();
@@ -897,7 +913,7 @@ mod tests {
             log.extend(r.flush_safe());
         }
         assert_eq!(log.iter().filter(|e| **e == Ev::Free(Usage::Canvas)).count(), 2);
-        assert_eq!(log.iter().filter(|e| **e == Ev::Free(Usage::Scratch)).count(), 1);
+        assert_eq!(log.iter().filter(|e| **e == Ev::Free(Usage::Stage)).count(), 2);
         assert!(r.dev.made.is_empty(), "nothing leaks, nothing is freed twice");
     }
 
@@ -905,20 +921,31 @@ mod tests {
     fn a_refused_late_layer_fails_the_set_and_queues_no_more_work() {
         let mut r = Rig::new();
         r.u.create(SET, &plan()).unwrap();
-        r.u.frame(SET, 0, vec![on(Layer::Base, Some(BOX))]);
+        r.u.frame(SET, 0, vec![on(Layer::Base, BOX)]);
         r.flush_safe();
         assert!(r.u.take_failed().is_empty());
         assert!(r.u.region(SET, 0, Layer::Base).is_some());
 
         r.dev.refuse_canvas = true;
-        r.u.frame(SET, 1, vec![on(Layer::Base, Some(BOX)), on(Layer::Front, Some(BOX))]);
+        r.u.frame(SET, 1, vec![on(Layer::Base, BOX), on(Layer::Front, BOX)]);
         r.flush_safe();
         let failed = r.u.take_failed();
         assert_eq!(failed.len(), 1);
         assert_eq!(failed[0].0, SET);
         assert!(matches!(failed[0].1, UploadError::Device(_)));
         assert_eq!(r.u.region(SET, 0, Layer::Base), None, "a refused set draws nothing, even what it drew before");
-        r.u.frame(SET, 2, vec![on(Layer::Base, Some(BOX))]);
+        r.u.frame(SET, 2, vec![on(Layer::Base, BOX)]);
         assert!(r.u.ops.is_empty());
+    }
+
+    #[test]
+    fn a_refused_stage_fails_the_set_it_would_have_left_a_hole_in() {
+        let mut r = Rig::new();
+        r.u.create(SET, &plan()).unwrap();
+        r.dev.refuse_stage = true;
+        r.u.frame(SET, 0, vec![on(Layer::Base, BOX)]);
+        r.flush_safe();
+        assert_eq!(r.u.take_failed().len(), 1);
+        assert_eq!(r.u.region(SET, 0, Layer::Base), None);
     }
 }

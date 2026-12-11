@@ -93,7 +93,7 @@ Finished sheets are kept under `FxConfig::vram_budget_bytes`, default 512 MiB. R
 let fx = FxServer::new(FxConfig { vram_budget_bytes: 512 * 1024 * 1024, ..FxConfig::default() });
 ```
 
-`FxConfig::baker` (`BakerConfig`) sets the worker count (`workers`, default `max(2, cores / 4)`), `max_open_bakes`, the upload byte cap (`budget`) and an optional `post_paint` hook. Its own `vram_budget_bytes` is replaced by `FxConfig::vram_budget_bytes`.
+`FxConfig::baker` (`BakerConfig`) sets the worker count (`workers`, default `max(2, cores / 4)`), `max_open_bakes`, the upload byte cap (`budget`) and an optional `post_paint` hook (it gets a layer's drawn rect, not the canvas: the bytes, and the rect's width and height). Its own `vram_budget_bytes` is replaced by `FxConfig::vram_budget_bytes`.
 
 ## Stats
 

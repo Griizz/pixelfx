@@ -23,15 +23,14 @@ pub struct SetId(pub u64);
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct TextureRef(pub u64);
 
-/// One layer of one sheet frame: RGBA8, straight alpha, `w * h * 4` bytes. `drawn` is the box (frame coordinates)
-/// holding every pixel with alpha > 0, `None` when there is none: the finished sheet keeps only that box.
+/// One layer of one sheet frame, cut to its drawn rect: `rect` (canvas coordinates, so its `x`, `y` are the offset
+/// from the canvas origin) is the box of the pixels with alpha > 0, and `bytes` are its RGBA8 pixels, straight alpha,
+/// `rect.w * rect.h * 4` of them. A layer a frame draws nothing on has no `LayerPixels`.
 #[derive(Clone, Debug)]
 pub struct LayerPixels {
     pub layer: Layer,
+    pub rect: Rect,
     pub bytes: Arc<[u8]>,
-    pub w: u32,
-    pub h: u32,
-    pub drawn: Option<Rect>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -207,15 +206,11 @@ pub trait Uploader {
     fn max_texture_size(&self) -> u32;
     /// The largest finished-sheet texture one call may create.
     fn max_page_bytes(&self) -> usize;
-    /// The bytes `create` would charge the byte budget for `plan`: the textures it makes at once (the scratch on the
-    /// RenderingDevice route); 0 when it makes none. Textures `frame` makes later, such as a layer's canvas, are not
-    /// charged.
-    fn create_bytes(&self, plan: &Plan) -> usize;
-    /// A bake of `set` begins; `plan` gives its canvas size and frame count. The baker admits it as the bake's first
-    /// op under the byte budget, charged `create_bytes(plan)`.
+    /// A bake of `set` begins; `plan` gives its canvas size and frame count. It is an op of the bake under the byte
+    /// budget that costs nothing: textures are made by the frames that need them.
     fn create(&mut self, set: SetId, plan: &Plan) -> Result<(), UploadError>;
     /// Sheet frame `index` of `set`, one entry per layer that holds pixels in the frame (none for a blank frame), each
-    /// with its drawn box. An uploader makes a layer's textures when a frame first has an entry for it.
+    /// cut to its drawn rect. An uploader makes a layer's textures when a frame first has an entry for it.
     fn frame(&mut self, set: SetId, index: usize, layers: Vec<LayerPixels>);
     /// Every frame of `set` was sent; `sheet` is its packed layout, from the drawn boxes the frames carried and
     /// `max_texture_size()`/`max_page_bytes()`. `pages` is `Some` iff `needs_cpu_atlas()`: the RGBA8 bytes of each of

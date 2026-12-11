@@ -9,7 +9,8 @@ use super::math::{clamp01, Rect};
 use super::painter::{Layer, Pass, Painter};
 
 /// An optional hook run on each finished colour layer of a baked frame: the layer, its RGBA8 bytes, width,
-/// height. A game uses it to snap colours to its palette; the baker never runs it on Light.
+/// height. The bytes are the layer's drawn rect (`Bake::drawn`), so width and height are the rect's, not the
+/// canvas's. A game uses it to snap colours to its palette; the baker never runs it on Light.
 pub type PostPaint = std::sync::Arc<dyn Fn(Layer, &mut [u8], u32, u32) + Send + Sync>;
 
 /// The id of an actor shape the game registered; looks that wrap a body hash the shape by this id.
@@ -804,20 +805,39 @@ pub fn composite_layers<'o>(f: &Frame, out: &'o mut [u8], bg: Bg, show: &[Layer]
     out
 }
 
+/// Whether pixel `c` of `layer` shows in `layer_rgba`: a colour layer's alpha above 0, the light's any colour.
+#[inline]
+pub(crate) fn shows(layer: Layer, c: u32) -> bool {
+    if layer == Layer::Light {
+        c & 0xffffff != 0
+    } else {
+        c >> 24 != 0
+    }
+}
+
 /// One layer of a frame as straight-alpha RGBA bytes (w * h * 4); light comes out opaque where it's lit.
 pub fn layer_rgba(f: &Frame, layer: Layer) -> Vec<u8> {
+    layer_rgba_in(f, layer, Rect { x: 0, y: 0, w: f.w as i32, h: f.h as i32 })
+}
+
+/// The part `r` (inside the frame) of `layer_rgba`: `r.w * r.h * 4` bytes, rows of `r.w` pixels.
+pub fn layer_rgba_in(f: &Frame, layer: Layer, r: Rect) -> Vec<u8> {
+    let (w, h) = (r.w as usize, r.h as usize);
+    let mut out = vec![0; w * h * 4];
     let px = f.pixels(layer);
-    let mut out = vec![0; f.w * f.h * 4];
-    if px.is_empty() {
+    if px.is_empty() || out.is_empty() {
         return out;
     }
-    for (o, &c) in out.as_chunks_mut::<4>().0.iter_mut().zip(px) {
-        if layer == Layer::Light {
-            if c & 0xffffff != 0 {
-                o.copy_from_slice(&[c as u8, (c >> 8) as u8, (c >> 16) as u8, 255]);
+    for (row, out) in out.chunks_exact_mut(w * 4).enumerate() {
+        let at = (r.y as usize + row) * f.w + r.x as usize;
+        for (o, &c) in out.as_chunks_mut::<4>().0.iter_mut().zip(&px[at..at + w]) {
+            if shows(layer, c) {
+                if layer == Layer::Light {
+                    o.copy_from_slice(&[c as u8, (c >> 8) as u8, (c >> 16) as u8, 255]);
+                } else {
+                    o.copy_from_slice(&c.to_le_bytes());
+                }
             }
-        } else if c >> 24 != 0 {
-            o.copy_from_slice(&c.to_le_bytes());
         }
     }
     out

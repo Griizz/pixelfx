@@ -5,7 +5,6 @@ use std::any::Any;
 use std::fmt;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 
-use pixelfx::core::Layer;
 use pixelfx::core::bake::Bake;
 use pixelfx::core::fx::{Effect, Opts};
 use pixelfx::core::render::{RenderOpts, canvas};
@@ -32,14 +31,6 @@ pub struct Plan {
     pub frames: usize,
     pub fps: f64,
     pub looping: bool,
-}
-
-impl Plan {
-    /// RGBA8 bytes of one sheet frame with all four layers: what a bake may need, since the layers drawn on show only
-    /// in the frames.
-    pub fn frame_bytes(&self) -> u64 {
-        u64::from(self.size[0]) * u64::from(self.size[1]) * 4 * Layer::ALL.len() as u64
-    }
 }
 
 /// Why a (look, variant) failed. A failed entry is a tombstone: never retried, since a bake depends only on
