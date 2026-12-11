@@ -1,4 +1,6 @@
 use pixelfx::core::*;
+use pixelfx::core::fx::Geometry;
+use crate::fx::moves::lib_::cue_reach;
 use crate::fx::lightning::lightning_strike as strike;
 
 const BOLT: f64 = 0.76;
@@ -9,7 +11,7 @@ pub static EFFECT: Effect = Effect {
         name: "Lightning call",
         desc: "An arm goes up, a sigil lights under the target, and on the downswing a thick bolt comes down on it; the target jolts through the aftershocks.",
         tags: &["move", "lightning", "spell", "strike", "one-shot"],
-        geometry: fixed!(size: [290.0, 266.0], origin: [42.0, 231.0]),
+        geometry,
         duration: 3.0,
         loop_: false,
         fps: 30.0,
@@ -57,6 +59,14 @@ pub fn act() -> Act {
 }
 
 pub fn create(o: &Opts) -> Box<dyn Sim> {
+    chain(cues(o), o)
+}
+
+fn cues(o: &Opts) -> Vec<Cue> {
     let get = |k: &str| o.get(k).expect("option").clone();
-    chain(vec![Cue::new(&strike::EFFECT).t(0.0).x(TX).opt("palette", get("bolt_palette")).opt("sparks", get("bolt_sparks"))], o)
+    vec![Cue::new(&strike::EFFECT).t(0.0).x(TX).opt("palette", get("bolt_palette")).opt("sparks", get("bolt_sparks"))]
+}
+
+fn geometry(o: &Opts) -> Geometry {
+    cue_reach(&cues(o)[0], [TX; 2], [0.0; 2]).geometry()
 }

@@ -1,4 +1,6 @@
 use pixelfx::core::*;
+use pixelfx::core::fx::Geometry;
+use crate::fx::moves::lib_::cue_reach;
 use crate::fx::arcane::spell_charge as charge;
 use crate::fx::explosions::small_explosion as blast;
 use crate::fx::fire::fireball;
@@ -6,6 +8,7 @@ use crate::fx::fire::fireball;
 const THROW: f64 = 0.95;
 const FLY: f64 = 0.46;
 const HIT: f64 = THROW + FLY;
+const FROM: f64 = 28.0;
 const SPEED: f64 = 340.0;
 const TX: f64 = 190.0;
 
@@ -14,7 +17,7 @@ pub static EFFECT: Effect = Effect {
         name: "Fireball throw",
         desc: "He gathers fire in his hand, leans back and hurls it: the ball flies, the target takes it in a blast and comes out charred.",
         tags: &["move", "fire", "spell", "projectile", "explosion", "one-shot"],
-        geometry: fixed!(size: [356.0, 244.0], origin: [64.0, 198.0]),
+        geometry,
         duration: HIT + 5.4,
         loop_: false,
         fps: 30.0,
@@ -73,19 +76,28 @@ pub fn act() -> Act {
 }
 
 pub fn create(o: &Opts) -> Box<dyn Sim> {
+    chain(cues(o), o)
+}
+
+fn cues(o: &Opts) -> Vec<Cue> {
     let get = |k: &str| o.get(k).expect("option").clone();
-    chain(
-        vec![
-            Cue::new(&charge::EFFECT).t(0.08).until(THROW).opt("palette", get("charge_palette")),
-            Cue::new(&fireball::EFFECT)
-                .t(THROW)
-                .until(HIT)
-                .x_fn(|t| 28.0 + (t - THROW) * SPEED)
-                .y(-22.0)
-                .opt("radius", o.num("ball_radius"))
-                .opt("palette", get("ball_palette")),
-            Cue::new(&blast::EFFECT).t(HIT).x(TX).opt("size", o.num("blast_size")).opt("palette", get("blast_palette")).opt("stone", get("blast_stone")),
-        ],
-        o,
-    )
+    vec![
+        Cue::new(&charge::EFFECT).t(0.08).until(THROW).opt("palette", get("charge_palette")),
+        Cue::new(&fireball::EFFECT)
+            .t(THROW)
+            .until(HIT)
+            .x_fn(|t| FROM + (t - THROW) * SPEED)
+            .y(-22.0)
+            .opt("radius", o.num("ball_radius"))
+            .opt("palette", get("ball_palette")),
+        Cue::new(&blast::EFFECT).t(HIT).x(TX).opt("size", o.num("blast_size")).opt("palette", get("blast_palette")).opt("stone", get("blast_stone")),
+    ]
+}
+
+fn geometry(o: &Opts) -> Geometry {
+    let c = cues(o);
+    cue_reach(&c[0], [0.0; 2], [0.0; 2])
+        .union(cue_reach(&c[1], [FROM, FROM + FLY * SPEED], [-22.0; 2]))
+        .union(cue_reach(&c[2], [TX; 2], [0.0; 2]))
+        .geometry()
 }

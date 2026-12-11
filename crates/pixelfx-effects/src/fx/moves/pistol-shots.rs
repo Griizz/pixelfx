@@ -1,4 +1,6 @@
 use pixelfx::core::*;
+use pixelfx::core::fx::Geometry;
+use crate::fx::moves::lib_::cue_reach;
 use crate::fx::impacts::hit_spark;
 use crate::fx::projectiles::{bullet_tracer as tracer, muzzle_pistol as muzzle};
 
@@ -7,13 +9,14 @@ const FLY: f64 = 0.12;
 const TX: f64 = 180.0;
 const BY: f64 = -32.0;
 const MX: f64 = 28.0;
+const RUN: f64 = TX - MX - 14.0;
 
 pub static EFFECT: Effect = Effect {
     meta: Meta {
         name: "Pistol shots",
         desc: "Three aimed shots: the gun kicks up each time and settles, tracers cross the floor, and the target staggers under each hit.",
         tags: &["move", "gun", "pistol", "projectile", "ranged", "one-shot"],
-        geometry: fixed!(size: [378.0, 76.0], origin: [111.0, 72.0]),
+        geometry,
         duration: 2.6,
         loop_: false,
         fps: 30.0,
@@ -78,6 +81,10 @@ pub fn act() -> Act {
 }
 
 pub fn create(o: &Opts) -> Box<dyn Sim> {
+    chain(cues(o), o)
+}
+
+fn cues(o: &Opts) -> Vec<Cue> {
     let get = |k: &str| o.get(k).expect("option").clone();
     let mut cues = Vec::new();
     for t in SHOTS {
@@ -86,12 +93,21 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
             Cue::new(&tracer::EFFECT)
                 .t(t)
                 .until(t + FLY)
-                .x_fn(move |u| MX + 4.0 + (u - t) * ((TX - MX - 14.0) / FLY))
+                .x_fn(move |u| MX + 4.0 + (u - t) * (RUN / FLY))
                 .y(BY)
                 .opt("palette", get("tracer_palette"))
                 .opt("length", o.num("tracer_length")),
         );
         cues.push(Cue::new(&hit_spark::EFFECT).t(t + FLY).x(TX - 10.0).opt("height", o.num("impact_height")).opt("palette", get("spark_palette")));
     }
-    chain(cues, o)
+    cues
+}
+
+fn geometry(o: &Opts) -> Geometry {
+    // the three shots differ only in time
+    let c = cues(o);
+    cue_reach(&c[0], [MX; 2], [0.0; 2])
+        .union(cue_reach(&c[1], [MX + 4.0, MX + 4.0 + RUN], [BY; 2]))
+        .union(cue_reach(&c[2], [TX - 10.0; 2], [0.0; 2]))
+        .geometry()
 }

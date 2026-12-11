@@ -1,4 +1,6 @@
 use pixelfx::core::*;
+use pixelfx::core::fx::Geometry;
+use crate::fx::moves::lib_::cue_reach;
 use crate::fx::nature::earth_spike as spike;
 
 const STOMP: f64 = 0.06;
@@ -10,7 +12,7 @@ pub static EFFECT: Effect = Effect {
         name: "Earth stomp",
         desc: "A knee comes up, the boot slams down, the floor heaves under the target and a stone spike rams up through it.",
         tags: &["move", "earth", "spell", "stomp", "one-shot"],
-        geometry: fixed!(size: [290.0, 142.0], origin: [50.0, 128.0]),
+        geometry,
         duration: STOMP + 3.4,
         loop_: false,
         fps: 30.0,
@@ -58,9 +60,14 @@ pub fn act() -> Act {
 }
 
 pub fn create(o: &Opts) -> Box<dyn Sim> {
+    chain(cues(o), o)
+}
+
+fn cues(o: &Opts) -> Vec<Cue> {
     let get = |k: &str| o.get(k).expect("option").clone();
-    chain(
-        vec![Cue::new(&spike::EFFECT).t(STOMP).x(TX).opt("height", o.num("spike_height")).opt("palette", get("spike_palette")).opt("glow", get("spike_glow"))],
-        o,
-    )
+    vec![Cue::new(&spike::EFFECT).t(STOMP).x(TX).opt("height", o.num("spike_height")).opt("palette", get("spike_palette")).opt("glow", get("spike_glow"))]
+}
+
+fn geometry(o: &Opts) -> Geometry {
+    cue_reach(&cues(o)[0], [TX; 2], [0.0; 2]).geometry()
 }

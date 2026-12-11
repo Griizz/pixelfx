@@ -1,4 +1,6 @@
 use pixelfx::core::*;
+use pixelfx::core::fx::Geometry;
+use crate::fx::moves::lib_::cue_reach;
 use crate::fx::arcane::spell_charge as charge;
 use crate::fx::ice::{ice_lance as lance, snowflake_burst as burst};
 
@@ -6,14 +8,15 @@ const THROW: f64 = 0.8;
 const FLY: f64 = 0.34;
 const HIT: f64 = THROW + FLY;
 const TX: f64 = 170.0;
-const SPEED: f64 = (TX - 34.0) / FLY;
+const FROM: f64 = 34.0;
+const SPEED: f64 = (TX - FROM) / FLY;
 
 pub static EFFECT: Effect = Effect {
     meta: Meta {
         name: "Ice lance throw",
         desc: "Frost gathers into a spear in his hand, he throws it like a javelin, and the target ices over in a burst of snowflakes and shivers.",
         tags: &["move", "ice", "spell", "projectile", "one-shot"],
-        geometry: fixed!(size: [310.0, 136.0], origin: [86.0, 134.0]),
+        geometry,
         duration: HIT + 3.2,
         loop_: false,
         fps: 30.0,
@@ -66,19 +69,28 @@ pub fn act() -> Act {
 }
 
 pub fn create(o: &Opts) -> Box<dyn Sim> {
+    chain(cues(o), o)
+}
+
+fn cues(o: &Opts) -> Vec<Cue> {
     let get = |k: &str| o.get(k).expect("option").clone();
-    chain(
-        vec![
-            Cue::new(&charge::EFFECT).t(0.06).until(THROW).opt("palette", get("charge_palette")),
-            Cue::new(&lance::EFFECT)
-                .t(THROW)
-                .until(HIT)
-                .x_fn(|t| 34.0 + (t - THROW) * SPEED)
-                .y(-24.0)
-                .opt("length", o.num("lance_length"))
-                .opt("palette", get("lance_palette")),
-            Cue::new(&burst::EFFECT).t(HIT).x(TX).y(-26.0).opt("count", o.num("burst_count")).opt("palette", get("burst_palette")),
-        ],
-        o,
-    )
+    vec![
+        Cue::new(&charge::EFFECT).t(0.06).until(THROW).opt("palette", get("charge_palette")),
+        Cue::new(&lance::EFFECT)
+            .t(THROW)
+            .until(HIT)
+            .x_fn(|t| FROM + (t - THROW) * SPEED)
+            .y(-24.0)
+            .opt("length", o.num("lance_length"))
+            .opt("palette", get("lance_palette")),
+        Cue::new(&burst::EFFECT).t(HIT).x(TX).y(-26.0).opt("count", o.num("burst_count")).opt("palette", get("burst_palette")),
+    ]
+}
+
+fn geometry(o: &Opts) -> Geometry {
+    let c = cues(o);
+    cue_reach(&c[0], [0.0; 2], [0.0; 2])
+        .union(cue_reach(&c[1], [FROM, TX], [-24.0; 2]))
+        .union(cue_reach(&c[2], [TX; 2], [-26.0; 2]))
+        .geometry()
 }

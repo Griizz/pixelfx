@@ -1,4 +1,6 @@
 use pixelfx::core::*;
+use pixelfx::core::fx::Geometry;
+use crate::fx::moves::lib_::cue_reach;
 use crate::fx::impacts::hit_spark as spark;
 use crate::fx::projectiles::arrow;
 
@@ -6,14 +8,15 @@ const LOOSE: f64 = 0.56;
 const FLY: f64 = 0.24;
 const HIT: f64 = LOOSE + FLY;
 const TX: f64 = 180.0;
-const SPEED: f64 = (TX - 30.0) / FLY;
+const FROM: f64 = 30.0;
+const SPEED: f64 = (TX - FROM) / FLY;
 
 pub static EFFECT: Effect = Effect {
     meta: Meta {
         name: "Arrow shot",
         desc: "He raises the bow, draws to his cheek, holds his breath and looses: the string snaps forward, the arrow crosses the floor and thuds home.",
         tags: &["move", "bow", "arrow", "projectile", "ranged", "one-shot"],
-        geometry: fixed!(size: [300.0, 74.0], origin: [38.0, 66.0]),
+        geometry,
         duration: 1.9,
         loop_: false,
         fps: 30.0,
@@ -66,20 +69,26 @@ pub fn act() -> Act {
 }
 
 pub fn create(o: &Opts) -> Box<dyn Sim> {
+    chain(cues(o), o)
+}
+
+fn cues(o: &Opts) -> Vec<Cue> {
     let get = |k: &str| o.get(k).expect("option").clone();
-    chain(
-        vec![
-            Cue::new(&arrow::EFFECT)
-                .t(LOOSE)
-                .until(HIT)
-                .x_fn(|t| 30.0 + (t - LOOSE) * SPEED)
-                .y(-28.0)
-                .opt("palette", get("fletching"))
-                .opt("wood", get("wood"))
-                .opt("steel", get("steel"))
-                .opt("wind", get("wind")),
-            Cue::new(&spark::EFFECT).t(HIT).x(TX - 10.0).opt("height", o.num("impact_height")).opt("palette", get("spark")),
-        ],
-        o,
-    )
+    vec![
+        Cue::new(&arrow::EFFECT)
+            .t(LOOSE)
+            .until(HIT)
+            .x_fn(|t| FROM + (t - LOOSE) * SPEED)
+            .y(-28.0)
+            .opt("palette", get("fletching"))
+            .opt("wood", get("wood"))
+            .opt("steel", get("steel"))
+            .opt("wind", get("wind")),
+        Cue::new(&spark::EFFECT).t(HIT).x(TX - 10.0).opt("height", o.num("impact_height")).opt("palette", get("spark")),
+    ]
+}
+
+fn geometry(o: &Opts) -> Geometry {
+    let c = cues(o);
+    cue_reach(&c[0], [FROM, TX], [-28.0, -28.0]).union(cue_reach(&c[1], [TX - 10.0; 2], [0.0; 2])).geometry()
 }

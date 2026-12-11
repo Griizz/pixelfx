@@ -1,4 +1,6 @@
 use pixelfx::core::*;
+use pixelfx::core::fx::Geometry;
+use crate::fx::moves::lib_::cue_reach;
 use crate::fx::impacts::crit_hit as crit;
 use crate::fx::melee::sword_slash as slash;
 
@@ -12,7 +14,7 @@ pub static EFFECT: Effect = Effect {
         name: "Dash strike",
         desc: "A crouch, then he's across the floor in a blur of after-images and already cutting: a critical hit, a beat, and he hops back to where he started.",
         tags: &["move", "melee", "sword", "dash", "crit", "one-shot"],
-        geometry: fixed!(size: [372.0, 156.0], origin: [66.0, 136.0]),
+        geometry,
         duration: 2.3,
         loop_: false,
         fps: 30.0,
@@ -81,19 +83,25 @@ pub fn act() -> Act {
 }
 
 pub fn create(o: &Opts) -> Box<dyn Sim> {
+    chain(cues(o), o)
+}
+
+fn cues(o: &Opts) -> Vec<Cue> {
     let get = |k: &str| o.get(k).expect("option").clone();
-    chain(
-        vec![
-            Cue::new(&slash::EFFECT)
-                .t(CUT)
-                .x(AT)
-                .opt("radius", o.num("slash_radius"))
-                .opt("thick", o.num("slash_thick"))
-                .opt("glow", o.num("slash_glow"))
-                .opt("palette", get("slash_palette"))
-                .opt("sparks", get("slash_sparks")),
-            Cue::new(&crit::EFFECT).t(HIT).x(TX - 10.0).opt("height", o.num("crit_height")).opt("palette", get("crit_palette")),
-        ],
-        o,
-    )
+    vec![
+        Cue::new(&slash::EFFECT)
+            .t(CUT)
+            .x(AT)
+            .opt("radius", o.num("slash_radius"))
+            .opt("thick", o.num("slash_thick"))
+            .opt("glow", o.num("slash_glow"))
+            .opt("palette", get("slash_palette"))
+            .opt("sparks", get("slash_sparks")),
+        Cue::new(&crit::EFFECT).t(HIT).x(TX - 10.0).opt("height", o.num("crit_height")).opt("palette", get("crit_palette")),
+    ]
+}
+
+fn geometry(o: &Opts) -> Geometry {
+    let c = cues(o);
+    cue_reach(&c[0], [AT; 2], [0.0; 2]).union(cue_reach(&c[1], [TX - 10.0; 2], [0.0; 2])).geometry()
 }

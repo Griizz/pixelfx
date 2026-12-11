@@ -1,4 +1,6 @@
 use pixelfx::core::*;
+use pixelfx::core::fx::Geometry;
+use crate::fx::moves::lib_::cue_reach;
 use crate::fx::arcane::magic_circle_cast as circle;
 use crate::fx::fire::meteor;
 
@@ -11,7 +13,7 @@ pub static EFFECT: Effect = Effect {
         name: "Meteor call",
         desc: "A long chant: a circle draws itself round him, it flares, he points, and a burning rock comes down on the target and flattens the scene.",
         tags: &["move", "fire", "spell", "meteor", "ultimate", "one-shot"],
-        geometry: fixed!(size: [380.0, 240.0], origin: [92.0, 212.0]),
+        geometry,
         duration: HIT - 0.62 + 5.0,
         loop_: false,
         fps: 30.0,
@@ -67,17 +69,23 @@ pub fn act() -> Act {
 }
 
 pub fn create(o: &Opts) -> Box<dyn Sim> {
+    chain(cues(o), o)
+}
+
+fn cues(o: &Opts) -> Vec<Cue> {
     let get = |k: &str| o.get(k).expect("option").clone();
-    chain(
-        vec![
-            Cue::new(&circle::EFFECT).t(0.0).opt("palette", get("circle_palette")),
-            Cue::new(&meteor::EFFECT)
-                .t(HIT - 0.62)
-                .x(TX)
-                .opt("palette", get("meteor_palette"))
-                .opt("rock", get("meteor_rock"))
-                .opt("stone", get("meteor_stone")),
-        ],
-        o,
-    )
+    vec![
+        Cue::new(&circle::EFFECT).t(0.0).opt("palette", get("circle_palette")),
+        Cue::new(&meteor::EFFECT)
+            .t(HIT - 0.62)
+            .x(TX)
+            .opt("palette", get("meteor_palette"))
+            .opt("rock", get("meteor_rock"))
+            .opt("stone", get("meteor_stone")),
+    ]
+}
+
+fn geometry(o: &Opts) -> Geometry {
+    let c = cues(o);
+    cue_reach(&c[0], [0.0; 2], [0.0; 2]).union(cue_reach(&c[1], [TX; 2], [0.0; 2])).geometry()
 }

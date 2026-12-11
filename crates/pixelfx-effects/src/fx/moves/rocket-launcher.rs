@@ -1,4 +1,6 @@
 use pixelfx::core::*;
+use pixelfx::core::fx::Geometry;
+use crate::fx::moves::lib_::cue_reach;
 use crate::fx::explosions::small_explosion as blast;
 use crate::fx::projectiles::{muzzle_shotgun as muzzle, rocket};
 
@@ -8,13 +10,14 @@ const HIT: f64 = FIRE + FLY;
 const TX: f64 = 200.0;
 const MY: f64 = -21.0;
 const MX: f64 = 34.0;
+const RUN: f64 = TX - MX - 16.0;
 
 pub static EFFECT: Effect = Effect {
     meta: Meta {
         name: "Rocket launcher",
         desc: "He drops to one knee, shoulders the tube and fires: the kick shoves him back along the floor, the rocket crawls out on its jet and the target goes up.",
         tags: &["move", "gun", "rocket", "projectile", "explosion", "one-shot"],
-        geometry: fixed!(size: [480.0, 244.0], origin: [178.0, 198.0]),
+        geometry,
         duration: HIT + 5.4,
         loop_: false,
         fps: 30.0,
@@ -74,20 +77,29 @@ pub fn act() -> Act {
 }
 
 pub fn create(o: &Opts) -> Box<dyn Sim> {
+    chain(cues(o), o)
+}
+
+fn cues(o: &Opts) -> Vec<Cue> {
     let get = |k: &str| o.get(k).expect("option").clone();
-    chain(
-        vec![
-            Cue::new(&muzzle::EFFECT).t(FIRE).x(MX).opt("height", -MY).opt("palette", get("muzzle_palette")),
-            Cue::new(&rocket::EFFECT)
-                .t(FIRE)
-                .until(HIT)
-                .x_fn(|t| MX + 10.0 + js::pow(t - FIRE, 1.5) * ((TX - MX - 16.0) / js::pow(FLY, 1.5)))
-                .y(MY)
-                .opt("palette", get("rocket_palette"))
-                .opt("metal", get("metal"))
-                .opt("paint", get("paint")),
-            Cue::new(&blast::EFFECT).t(HIT).x(TX).opt("size", o.num("blast_size")).opt("palette", get("blast_palette")).opt("stone", get("blast_stone")),
-        ],
-        o,
-    )
+    vec![
+        Cue::new(&muzzle::EFFECT).t(FIRE).x(MX).opt("height", -MY).opt("palette", get("muzzle_palette")),
+        Cue::new(&rocket::EFFECT)
+            .t(FIRE)
+            .until(HIT)
+            .x_fn(|t| MX + 10.0 + js::pow(t - FIRE, 1.5) * (RUN / js::pow(FLY, 1.5)))
+            .y(MY)
+            .opt("palette", get("rocket_palette"))
+            .opt("metal", get("metal"))
+            .opt("paint", get("paint")),
+        Cue::new(&blast::EFFECT).t(HIT).x(TX).opt("size", o.num("blast_size")).opt("palette", get("blast_palette")).opt("stone", get("blast_stone")),
+    ]
+}
+
+fn geometry(o: &Opts) -> Geometry {
+    let c = cues(o);
+    cue_reach(&c[0], [MX; 2], [0.0; 2])
+        .union(cue_reach(&c[1], [MX + 10.0, MX + 10.0 + RUN], [MY; 2]))
+        .union(cue_reach(&c[2], [TX; 2], [0.0; 2]))
+        .geometry()
 }

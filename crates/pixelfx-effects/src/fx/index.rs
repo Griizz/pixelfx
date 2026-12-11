@@ -260,6 +260,8 @@ pub mod melee {
 }
 
 pub mod moves {
+    #[path = "_lib.rs"]
+    pub mod lib_;
     #[path = "arrow-shot.rs"]
     pub mod arrow_shot;
     #[path = "dash-strike.rs"]
