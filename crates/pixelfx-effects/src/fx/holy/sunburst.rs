@@ -1,4 +1,6 @@
-
+use super::lib_::sparkle_reach;
+use pixelfx::core::bounds::{ray_reach, reach};
+use pixelfx::core::fx::Geometry;
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -7,7 +9,7 @@ pub static EFFECT: Effect = Effect {
         name: "Sunburst",
         desc: "A white-hot core in a gold corona; long and short rays turn slowly round it, breathing, with glints running out along them that wink at the tips.",
         tags: &["holy", "sun", "radiant", "rays", "light", "glow", "loop"],
-        geometry: fixed!(size: [128.0, 128.0], origin: [64.0, 64.0]),
+        geometry,
         duration: D,
         loop_: true,
         fps: 30.0,
@@ -35,6 +37,29 @@ const D: f64 = 4.0;
 const CORE: f64 = 4.5;
 const RING: f64 = 7.5;
 const R0: f64 = 9.0;
+// the corona's glow; the fine threads (`THREAD.0` + `THREAD.1` sin) and the long and short rays' base widths; the
+// glint that winks at a long ray's tip (`TIP_ARM.0 + TIP_ARM.1` sin); the twinkles `TWINKLE_D` out
+const CORONA: f64 = 62.0;
+const THREAD: [f64; 2] = [14.0, 6.0];
+const RAY_W: [f64; 2] = [4.0, 2.6];
+const TIP_ARM: [f64; 2] = [1.0, 3.0];
+const TWINKLE_D: [f64; 2] = [16.0, 44.0];
+const TWINKLE_ARM: [f64; 2] = [1.0, 2.4];
+
+// the corona, the rays (to the longer of the two, a glint at the long ones' tips), the threads, the core and the
+// twinkles, all round the origin; the ray lengths, width, threads and core size move them
+fn geometry(o: &Opts) -> Geometry {
+    let (long, short, wk, th, ck) = (o.num("long_len"), o.num("short_len"), o.num("ray_width"), o.num("threads"), o.num("core"));
+    let tip = sparkle_reach(0.0, 0.0, TIP_ARM[0] + TIP_ARM[1]).r - 0.5;
+    let twinkle = sparkle_reach(0.0, 0.0, TWINKLE_ARM[0] + TWINKLE_ARM[1]).r - 0.5;
+    let e = reach(0.0, 0.0, CORONA)
+        .union(ray_reach(0.0, 0.0, [-PI, PI], R0 + js::max(long, short), js::max(RAY_W[0], RAY_W[1]) * wk / 2.0 + 0.25))
+        .union(reach(0.0, 0.0, R0 + long + tip))
+        .union(reach(0.0, 0.0, R0 + th * (THREAD[0] + THREAD[1])))
+        .union(reach(0.0, 0.0, RING * ck))
+        .union(reach(0.0, 0.0, TWINKLE_D[1] + twinkle));
+    e.slack().geometry()
+}
 fn frac(x: f64) -> f64 {
     x - x.floor()
 }
@@ -88,12 +113,12 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
     let (long_len, short_len, wk, ck, th) = (o.num("long_len"), o.num("short_len"), o.num("ray_width"), o.num("core"), o.num("threads"));
     let (core, ring) = (CORE * ck, RING * ck);
     let rot = (t / D) * ((2.0 * TAU) / n);
-    p.glow(0.0, 0.0, 62.0, c[4], o.num("corona") + 0.06 * js::sin((t / D) * TAU * 2.0));
+    p.glow(0.0, 0.0, CORONA, c[4], o.num("corona") + 0.06 * js::sin((t / D) * TAU * 2.0));
     // fine threads of light between the rays
     let mut i = 0.0;
     while i < n {
         let a = rot + ((i + 0.5) * TAU) / n;
-        let l = (14.0 + 6.0 * js::sin(a * 3.0 + (t / D) * TAU)) * th;
+        let l = (THREAD[0] + THREAD[1] * js::sin(a * 3.0 + (t / D) * TAU)) * th;
         p.line(
             js::cos(a) * (R0 + 1.0),
             js::sin(a) * (R0 + 1.0),
@@ -111,7 +136,7 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
         let long = i % 2.0 == 0.0;
         let breathe = 0.86 + 0.14 * js::sin(a * 3.0 - (t / D) * TAU * 2.0);
         let l = (if long { long_len } else { short_len }) * breathe;
-        ray(p, &c, a, l, if long { 4.0 * wk } else { 2.6 * wk }, 1.0);
+        ray(p, &c, a, l, if long { RAY_W[0] * wk } else { RAY_W[1] * wk }, 1.0);
         if long {
             let g = frac((t / D) * 2.0 + (a * 3.0) / TAU);
             let r = R0 + g * l;
@@ -119,7 +144,7 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
                 p.px(js::cos(a) * r, js::sin(a) * r, WHITE);
                 p.glow(js::cos(a) * r, js::sin(a) * r, 5.0, c[6], 0.45 * (1.0 - g));
             } else {
-                sparkle(p, js::cos(a) * (R0 + l), js::sin(a) * (R0 + l), 1.0 + 3.0 * js::sin(((g - 0.9) / 0.1) * PI), WHITE, c[6], 0.5);
+                sparkle(p, js::cos(a) * (R0 + l), js::sin(a) * (R0 + l), TIP_ARM[0] + TIP_ARM[1] * js::sin(((g - 0.9) / 0.1) * PI), WHITE, c[6], 0.5);
             }
         }
         i += 1.0;
@@ -149,9 +174,9 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
     // twinkles round it
     cycle(t, D, o.num("twinkles") as usize, o.num("seed"), |g: &Rng| g.range(0.35, 0.7), |age, life, r, _| {
         let a = r.range(0.0, TAU);
-        let d = r.range(16.0, 44.0);
+        let d = r.range(TWINKLE_D[0], TWINKLE_D[1]);
         let k = js::sin((age / life) * PI);
-        let arm = 1.0 + 2.4 * k * r.range(0.5, 1.0);
+        let arm = TWINKLE_ARM[0] + TWINKLE_ARM[1] * k * r.range(0.5, 1.0);
         sparkle(p, js::cos(a) * d, js::sin(a) * d, arm, WHITE, c[5], 0.4 * k);
     });
 }

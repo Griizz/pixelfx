@@ -1,4 +1,6 @@
-use super::lib_::{oval, FeatherAdd, Feathers};
+use super::lib_::{back_peak, ember, loose_feather, oval, sparkle_reach, FeatherAdd, Feathers, FEATHER_AMP};
+use pixelfx::core::bounds::{ellipse_reach, reach, spark, twinkle, Fly};
+use pixelfx::core::fx::Geometry;
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -7,7 +9,7 @@ pub static EFFECT: Effect = Effect {
         name: "Holy pillar",
         desc: "Light breaks through from above: a sun opens at the top and a fan of shafts converges on the mark, pulsing, while a sigil burns on the floor; then the fan folds shut.",
         tags: &["holy", "pillar", "light", "rays", "aoe", "sigil", "ground", "one-shot"],
-        geometry: fixed!(size: [192.0, 232.0], origin: [96.0, 204.0]),
+        geometry,
         duration: 3.5,
         loop_: false,
         fps: 30.0,
@@ -41,6 +43,96 @@ const FOLD: f64 = 2.05;
 const SHUT: f64 = 2.45;
 const LIFT: f64 = 2.75;
 const DMAX: f64 = PY - TOP;
+// the fan is drawn into rows `FAN_HALF` wide to either side; shafts tilt up to `JITTER` more than the `fan` option,
+// open to `OPEN_S`'s overshoot, are `WIDTH0` wide at the mark and widen by `SPREAD` a px; a glow of `FOOT_GLOW` sits
+// where they land
+const FAN_HALF: f64 = 96.0;
+const JITTER: f64 = 0.02;
+const SPREAD: [f64; 2] = [0.05, 0.085];
+const WIDTH0: f64 = 1.4;
+const OPEN_S: f64 = 1.5;
+const FOOT_GLOW: f64 = 20.0;
+// the sun: its overshoot `SUN_S` opening and `FOLD_S` closing, glows (cap, per radius, per radius) and rays that stand
+// `RAY_GAP` off it and are `RAY_L` long, the sparkle as it lifts and its light; light gathers to it from `GATHER`
+const SUN_S: f64 = 1.8;
+const FOLD_S: f64 = 1.5;
+const SUN_GLOW: [f64; 3] = [32.0, 3.0, 1.4];
+const RAY_GAP: f64 = 2.0;
+const RAY_L: [f64; 2] = [3.0, 6.0];
+const SUN_ARM: f64 = 10.0;
+const GATHER: [f64; 2] = [22.0, 34.0];
+// the sigil: glows of `SIGIL_GLOW` every `SIGIL_STEP` of its radius, two steps out at y `SIGIL_Y`, a white one of
+// `FLOOR_GLOW` at y -1; the sparkles where the light lands and where the fan shuts
+const SIGIL_GLOW: f64 = 16.0;
+const SIGIL_STEP: f64 = 0.45;
+const SIGIL_Y: f64 = -2.0;
+const FLOOR_GLOW: f64 = 10.0;
+const MARK_ARM: [f64; 2] = [12.0, 8.0];
+// lights (y, radius) as it lands and shuts, and at the lift
+const HIT_LIGHT: [[f64; 2]; 2] = [[-30.0, 64.0], [-6.0, 30.0]];
+const SHUT_LIGHT: [f64; 2] = [-60.0, 70.0];
+// sparks thrown up (spread about straight up, speed, life, x), embers off the sigil (rings, vx, vy, life), stars
+// drifting in the fan (x, y, vy, life, size) and stars as it snaps shut (x, y, vx, vy, life, size), motes (x, sway),
+// feathers (x, y, vx, vy, length, life, sink)
+const SPARK_SPREAD: f64 = 1.2;
+const SPARK_V: [f64; 2] = [70.0, 190.0];
+const SPARK_X: f64 = 3.0;
+const SPARK_LIFE: [f64; 2] = [0.25, 0.6];
+const EMBER_RING: f64 = 0.72;
+const EMBER_VX: f64 = 6.0;
+const EMBER_VY: [f64; 2] = [12.0, 30.0];
+const EMBER_LIFE: [f64; 2] = [0.5, 0.8];
+const DRIFT_X: f64 = 40.0;
+const DRIFT_Y: [f64; 2] = [20.0, 160.0];
+const DRIFT_VY: [f64; 2] = [2.0, 8.0];
+const DRIFT_LIFE: [f64; 2] = [0.3, 0.6];
+const DRIFT_SIZE: [f64; 2] = [0.8, 1.8];
+const SNAP_X: f64 = 4.0;
+const SNAP_Y: [f64; 2] = [10.0, 170.0];
+const SNAP_VX: f64 = 25.0;
+const SNAP_VY: f64 = 10.0;
+const SNAP_LIFE: [f64; 2] = [0.4, 0.8];
+const SNAP_SIZE: [f64; 2] = [0.8, 2.0];
+const MOTE_X: f64 = 80.0;
+const MOTE_AMP: [f64; 2] = [0.5, 2.5];
+const FEATHER_X: f64 = 46.0;
+const FEATHER_Y: [f64; 2] = [-150.0, -100.0];
+const FEATHER_VX: f64 = 8.0;
+const FEATHER_VY: [f64; 2] = [0.0, 8.0];
+const FEATHER_LEN: [f64; 2] = [7.0, 9.0];
+const FEATHER_LIFE: [f64; 2] = [1.4, 1.7];
+const FEATHER_SINK: [f64; 2] = [26.0, 36.0];
+
+// the fan (as wide as its tilt and width reach, and no more than its rows), the glow where it lands, the sun with its
+// rays, sparkle and light, the gathering streaks, the sigil and its glows, the sparks, embers and stars, the motes and
+// the feathers (stopped by the floor), the lights; the fan, shaft width, sun and sigil size move them
+fn geometry(o: &Opts) -> Geometry {
+    let (fan, width, sun, rx) = (o.num("fan"), o.num("shaft_width"), o.num("sun"), o.num("sigil"));
+    let tilt = (fan + JITTER) * back_peak(OPEN_S);
+    let hw = (WIDTH0 + DMAX * SPREAD[1] * width) / 2.0 / js::cos(tilt);
+    let side = js::min(FAN_HALF, js::tan(tilt) * DMAX + hw + 1.0);
+    let mut e = Extent::new(side, -TOP, side, 0.0).union(reach(0.0, PY - 3.0, FOOT_GLOW));
+    let r = sun * back_peak(SUN_S);
+    e = e.union(reach(0.0, SUN, js::max(js::min(SUN_GLOW[0], r * SUN_GLOW[1]), js::max(r * SUN_GLOW[2], r + RAY_GAP + RAY_L[1]))));
+    e = e.union(sparkle_reach(0.0, SUN, SUN_ARM)).union(reach(0.0, SUN, 40.0));
+    e = e.union(Extent::new(GATHER[1], -SUN + GATHER[1], GATHER[1], SUN + GATHER[1]).grow(7.5));
+    e = e.union(ellipse_reach(0.0, 0.0, rx, rx * SY));
+    let step = 2.0 * SIGIL_STEP * rx;
+    e = e.union(reach(step, SIGIL_Y, SIGIL_GLOW)).union(reach(-step, SIGIL_Y, SIGIL_GLOW)).union(reach(0.0, -1.0, FLOOR_GLOW));
+    e = e.union(sparkle_reach(0.0, PY - 2.0, MARK_ARM[0]));
+    for [y, rad] in HIT_LIGHT.into_iter().chain([SHUT_LIGHT]) {
+        e = e.union(reach(0.0, y, rad));
+    }
+    let sparks = Fly::at(0.0, -2.0, SPARK_LIFE[1]).x(-SPARK_X, SPARK_X).speed([-SPARK_V[1] * js::sin(SPARK_SPREAD), SPARK_V[1] * js::sin(SPARK_SPREAD)], [-SPARK_V[1], -SPARK_V[0] * js::cos(SPARK_SPREAD)]);
+    let embers = Fly::at(0.0, -1.0, EMBER_LIFE[1]).x(-rx, rx).y(-rx * SY, rx * SY).speed([-EMBER_VX, EMBER_VX], [-EMBER_VY[1], -EMBER_VY[0]]);
+    let drift = Fly::at(0.0, 0.0, DRIFT_LIFE[1]).x(-DRIFT_X, DRIFT_X).y(-DRIFT_Y[1], -DRIFT_Y[0]).speed([0.0, 0.0], [DRIFT_VY[0], DRIFT_VY[1]]);
+    let snap = Fly::at(0.0, 0.0, SNAP_LIFE[1]).x(-SNAP_X, SNAP_X).y(-SNAP_Y[1], -SNAP_Y[0]).speed([-SNAP_VX, SNAP_VX], [-SNAP_VY, SNAP_VY]);
+    e = e.union(spark(&sparks, 0.0)).union(ember(&embers, 1.0)).union(twinkle(&drift, DRIFT_SIZE[1])).union(twinkle(&snap, SNAP_SIZE[1]));
+    e = e.union(Extent::new(MOTE_X + MOTE_AMP[1] + 0.5, -TOP, MOTE_X + MOTE_AMP[1] + 0.5, 0.0));
+    let fall = Fly::at(0.0, 0.0, FEATHER_LIFE[1]).x(-FEATHER_X, FEATHER_X).y(FEATHER_Y[0], FEATHER_Y[1]).speed([-FEATHER_VX, FEATHER_VX], [FEATHER_VY[0], FEATHER_VY[1]]);
+    let f = loose_feather(&fall, FEATHER_SINK, FEATHER_AMP, FEATHER_LEN[1]);
+    e.union(Extent::new(f.l, f.t, f.r, js::min(f.b, 4.0 + FEATHER_LEN[1] / 2.0 + 0.5))).slack().geometry()
+}
 fn frac(x: f64) -> f64 {
     x - x.floor()
 }
@@ -93,8 +185,8 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
         .map(|i| {
             let off = i as f64 - mid;
             let far = off.abs() / mid;
-            let th = off * (fan / mid) + r.range(-0.02, 0.02);
-            let spread = r.range(0.05, 0.085) * (1.0 - far * 0.25) * width;
+            let th = off * (fan / mid) + r.range(-JITTER, JITTER);
+            let spread = r.range(SPREAD[0], SPREAD[1]) * (1.0 - far * 0.25) * width;
             let b = (1.0 - far * 0.35) * r.range(0.8, 1.0);
             let ph = r.range(0.0, 1.0);
             Shaft { th, spread, b, ph, far }
@@ -102,25 +194,25 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
         .collect();
     let motes = (0..o.num("motes") as usize)
         .map(|_| {
-            let x = r.range(-80.0, 80.0);
+            let x = r.range(-MOTE_X, MOTE_X);
             let y = r.range(0.0, 1.0);
             let v = r.range(7.0, 18.0);
-            let amp = r.range(0.5, 2.5);
+            let amp = r.range(MOTE_AMP[0], MOTE_AMP[1]);
             let f = r.range(0.6, 1.5);
             let ph = r.range(0.0, TAU);
             Mote { x, y, v, amp, f, ph }
         })
         .collect();
     for i in 0..o.num("feathers") as usize {
-        let x = r.range(-46.0, 46.0);
-        let y = r.range(-150.0, -100.0);
-        let vx = r.range(-8.0, 8.0);
-        let vy = r.range(0.0, 8.0);
+        let x = r.range(-FEATHER_X, FEATHER_X);
+        let y = r.range(FEATHER_Y[0], FEATHER_Y[1]);
+        let vx = r.range(-FEATHER_VX, FEATHER_VX);
+        let vy = r.range(FEATHER_VY[0], FEATHER_VY[1]);
         let a = r.range(-0.4, 0.4);
-        let len = r.range(7.0, 9.0);
+        let len = r.range(FEATHER_LEN[0], FEATHER_LEN[1]);
         let wid = r.range(1.9, 2.3);
-        let life = r.range(1.4, 1.7);
-        let sink = r.range(26.0, 36.0);
+        let life = r.range(FEATHER_LIFE[0], FEATHER_LIFE[1]);
+        let sink = r.range(FEATHER_SINK[0], FEATHER_SINK[1]);
         let delay = HIT + 0.1 + i as f64 * 0.16 + r.range(0.0, 0.08);
         feathers.add(FeatherAdd {
             x,
@@ -143,7 +235,7 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
 // each shaft's angle now
 fn angle(s: &Shaft, tt: f64) -> f64 {
     let st = s.far * 0.1;
-    let open = ease::out_back_s(seg(tt, OPEN + st, OPEN + st + 0.42), 1.5);
+    let open = ease::out_back_s(seg(tt, OPEN + st, OPEN + st + 0.42), OPEN_S);
     let fold = ease::in_out_cubic(seg(tt, FOLD - s.far * 0.1, SHUT));
     s.th * open * (1.0 - fold)
 }
@@ -157,7 +249,7 @@ fn fade(tt: f64) -> f64 {
     smooth(OPEN, OPEN + 0.1, tt) * (1.0 - smooth(LIFT - 0.05, LIFT + 0.05, tt))
 }
 fn width(s: &Shaft, d: f64, tt: f64) -> f64 {
-    (1.4 + d * s.spread) * lerp(1.0, 0.25, smooth(SHUT, LIFT, tt))
+    (WIDTH0 + d * s.spread) * lerp(1.0, 0.25, smooth(SHUT, LIFT, tt))
 }
 // brightness along a shaft: a pulse of light runs down each one
 fn pulse(s: &Shaft, d: f64, tt: f64) -> f64 {
@@ -256,36 +348,36 @@ impl Pillar {
             y += 1.0;
         }
         if t > HIT - 0.05 {
-            p.glow(0.0, PY - 3.0, 20.0, c[5], 0.5 * k);
+            p.glow(0.0, PY - 3.0, FOOT_GLOW, c[5], 0.5 * k);
         }
     }
 
     // the sun
     fn sun(&self, p: &mut Painter) {
         let (c, t) = (&self.c, self.t);
-        let r = self.sun * ease::out_back_s(seg(t, 0.02, 0.45), 1.8) * (1.0 - ease::in_back_s(seg(t, SHUT, LIFT + 0.1), 1.5));
+        let r = self.sun * ease::out_back_s(seg(t, 0.02, 0.45), SUN_S) * (1.0 - ease::in_back_s(seg(t, SHUT, LIFT + 0.1), FOLD_S));
         if r > 0.5 {
             let spin = t * 0.6;
-            p.glow(0.0, SUN, js::min(32.0, r * 3.0), c[4], 0.5);
-            p.glow(0.0, SUN, r * 1.4, WHITE, 0.35);
+            p.glow(0.0, SUN, js::min(SUN_GLOW[0], r * SUN_GLOW[1]), c[4], 0.5);
+            p.glow(0.0, SUN, r * SUN_GLOW[2], WHITE, 0.35);
             p.circle(0.0, SUN, r * 0.45, WHITE, 1.0);
             oval(p, 0.0, SUN, r * 0.62, r * 0.62, c[6], 1.0, None);
             oval(p, 0.0, SUN, r, r, |g: f64| if js::sin(g * 6.0 + spin * 4.0) > 0.5 { WHITE } else { c[5] }, 1.0, None);
             for j in 0..16 {
                 let g = spin + (j as f64 * TAU) / 16.0;
-                let l = if j % 2 != 0 { 3.0 } else { 6.0 };
+                let l = if j % 2 != 0 { RAY_L[0] } else { RAY_L[1] };
                 p.line(
-                    js::cos(g) * (r + 2.0),
-                    SUN + js::sin(g) * (r + 2.0),
-                    js::cos(g) * (r + 2.0 + l),
-                    SUN + js::sin(g) * (r + 2.0 + l),
+                    js::cos(g) * (r + RAY_GAP),
+                    SUN + js::sin(g) * (r + RAY_GAP),
+                    js::cos(g) * (r + RAY_GAP + l),
+                    SUN + js::sin(g) * (r + RAY_GAP + l),
                     |u: f64| if u < 0.4 { c[6] } else { c[4] },
                     |u: f64| 1.1 - u,
                 );
             }
         }
         if t > LIFT && t < LIFT + 0.3 {
-            sparkle(p, 0.0, SUN, 10.0 * (1.0 - (t - LIFT) / 0.3), WHITE, c[5], 0.6);
+            sparkle(p, 0.0, SUN, SUN_ARM * (1.0 - (t - LIFT) / 0.3), WHITE, c[5], 0.6);
         }
     }
 
@@ -343,9 +435,9 @@ impl Pillar {
         if !back {
             for i in -2..=2 {
                 let fi = i as f64;
-                p.glow(fi * rx * 0.45, -2.0, 16.0, c[4], (0.34 - fi.abs() * 0.05) * out * (0.5 + 0.5 * heat));
+                p.glow(fi * rx * SIGIL_STEP, SIGIL_Y, SIGIL_GLOW, c[4], (0.34 - fi.abs() * 0.05) * out * (0.5 + 0.5 * heat));
             }
-            p.glow(0.0, -1.0, 10.0, WHITE, 0.3 * heat * out);
+            p.glow(0.0, -1.0, FLOOR_GLOW, WHITE, 0.3 * heat * out);
         }
     }
 }
@@ -357,7 +449,7 @@ impl Sim for Pillar {
         // light gathers to the sun as it opens
         if t < OPEN + 0.1 && r.chance(0.5) {
             let a = r.range(0.0, TAU);
-            let d = r.range(22.0, 34.0);
+            let d = r.range(GATHER[0], GATHER[1]);
             let x = js::cos(a) * d;
             let y = SUN + js::sin(a) * d;
             let tt = r.range(0.18, 0.28);
@@ -367,46 +459,46 @@ impl Sim for Pillar {
         }
         if !self.hit && t >= HIT {
             self.hit = true;
-            self.lights.add(0.0, -30.0, 64.0, c[5], 0.85, 0.5);
-            self.lights.add(0.0, -6.0, 30.0, WHITE, 0.8, 0.12);
+            self.lights.add(0.0, HIT_LIGHT[0][0], HIT_LIGHT[0][1], c[5], 0.85, 0.5);
+            self.lights.add(0.0, HIT_LIGHT[1][0], HIT_LIGHT[1][1], WHITE, 0.8, 0.12);
             for _ in 0..self.sparks {
-                let a = -PI / 2.0 + r.range(-1.2, 1.2);
-                let sp = r.range(70.0, 190.0);
-                let x = r.range(-3.0, 3.0);
-                let life = r.range(0.25, 0.6);
+                let a = -PI / 2.0 + r.range(-SPARK_SPREAD, SPARK_SPREAD);
+                let sp = r.range(SPARK_V[0], SPARK_V[1]);
+                let x = r.range(-SPARK_X, SPARK_X);
+                let life = r.range(SPARK_LIFE[0], SPARK_LIFE[1]);
                 self.ps.spawn(P::SPARK, x, -2.0, js::cos(a) * sp, js::sin(a) * sp, life, WHITE, 1.0, 0.0, 0);
             }
         }
         // while it holds
         if t > HIT && t < SHUT + 0.1 && r.chance(0.35) {
             let g = r.range(0.0, TAU);
-            let rr = self.rx * if r.chance(0.5) { 1.0 } else { 0.72 };
-            let vx = r.range(-6.0, 6.0);
-            let vy = -r.range(12.0, 30.0);
-            let life = r.range(0.5, 0.8);
+            let rr = self.rx * if r.chance(0.5) { 1.0 } else { EMBER_RING };
+            let vx = r.range(-EMBER_VX, EMBER_VX);
+            let vy = -r.range(EMBER_VY[0], EMBER_VY[1]);
+            let life = r.range(EMBER_LIFE[0], EMBER_LIFE[1]);
             self.ps.spawn(P::EMBER, js::cos(g) * rr, js::sin(g) * rr * SY - 1.0, vx, vy, life, c[5], 1.0, 0.0, if js::sin(g) < 0.0 { 4 } else { 0 });
         }
         if t > HIT && t < FOLD && r.chance(0.05) {
-            let x = r.range(-1.0, 1.0) * 40.0;
-            let y = -r.range(20.0, 160.0);
-            let vy = r.range(2.0, 8.0);
-            let life = r.range(0.3, 0.6);
+            let x = r.range(-1.0, 1.0) * DRIFT_X;
+            let y = -r.range(DRIFT_Y[0], DRIFT_Y[1]);
+            let vy = r.range(DRIFT_VY[0], DRIFT_VY[1]);
+            let life = r.range(DRIFT_LIFE[0], DRIFT_LIFE[1]);
             let col = if r.chance(0.5) { WHITE } else { c[6] };
-            let size = r.range(0.8, 1.8);
+            let size = r.range(DRIFT_SIZE[0], DRIFT_SIZE[1]);
             self.ps.spawn(P::STAR, x, y, 0.0, vy, life, col, size, 0.0, 0);
         }
         // the fan snaps shut on the mark
         if !self.shut && t >= SHUT {
             self.shut = true;
-            self.lights.add(0.0, -60.0, 70.0, c[5], 0.7, 0.35);
+            self.lights.add(0.0, SHUT_LIGHT[0], SHUT_LIGHT[1], c[5], 0.7, 0.35);
             for _ in 0..12 {
-                let x = r.range(-4.0, 4.0);
-                let y = -r.range(10.0, 170.0);
-                let vx = r.range(-25.0, 25.0);
-                let vy = r.range(-10.0, 10.0);
-                let life = r.range(0.4, 0.8);
+                let x = r.range(-SNAP_X, SNAP_X);
+                let y = -r.range(SNAP_Y[0], SNAP_Y[1]);
+                let vx = r.range(-SNAP_VX, SNAP_VX);
+                let vy = r.range(-SNAP_VY, SNAP_VY);
+                let life = r.range(SNAP_LIFE[0], SNAP_LIFE[1]);
                 let col = if r.chance(0.5) { WHITE } else { c[6] };
-                let size = r.range(0.8, 2.0);
+                let size = r.range(SNAP_SIZE[0], SNAP_SIZE[1]);
                 self.ps.spawn(P::STAR, x, y, vx, vy, life, col, size, 0.0, 0);
             }
         }
@@ -449,10 +541,10 @@ impl Sim for Pillar {
         p.on(Layer::Base);
         self.sun(p);
         if t > HIT - 0.02 && t < HIT + 0.25 {
-            sparkle(p, 0.0, PY - 2.0, 12.0 * (1.0 - (t - HIT) / 0.25), WHITE, c[5], 0.7);
+            sparkle(p, 0.0, PY - 2.0, MARK_ARM[0] * (1.0 - (t - HIT) / 0.25), WHITE, c[5], 0.7);
         }
         if t > SHUT && t < SHUT + 0.2 {
-            sparkle(p, 0.0, PY - 2.0, 8.0 * (1.0 - (t - SHUT) / 0.2), WHITE, c[5], 0.5);
+            sparkle(p, 0.0, PY - 2.0, MARK_ARM[1] * (1.0 - (t - SHUT) / 0.2), WHITE, c[5], 0.5);
         }
         self.feathers.draw(p, &self.wing, Some(Pass::Front));
         self.ps.draw(p, Some(Pass::Front));

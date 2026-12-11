@@ -1,4 +1,6 @@
-
+use super::lib_::{actor_box, sparkle_reach};
+use pixelfx::core::bounds::{ellipse_reach, reach};
+use pixelfx::core::fx::Geometry;
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -7,7 +9,7 @@ pub static EFFECT: Effect = Effect {
         name: "Halo",
         desc: "A ring of gold light floats over the head with a glint running round it; fine dust sifts down from it and the head catches its light.",
         tags: &["holy", "halo", "saint", "buff", "glow", "character", "loop"],
-        geometry: fixed!(size: [56.0, 80.0], origin: [28.0, 70.0]),
+        geometry,
         duration: D,
         loop_: true,
         fps: 30.0,
@@ -49,6 +51,36 @@ pub fn act() -> Act {
 
 const D: f64 = 2.0;
 const HY: f64 = -46.0;
+// the ring bobs up `BOB` at the top of each beat; `RING_N` dots round it; its glow, and the glints and stars
+const BOB: f64 = 1.0;
+const RING_N: f64 = 92.0;
+const GLOW: f64 = 20.0;
+const GLINT_ARM: (f64, f64) = (1.5, 2.5);
+const STAR_D: [f64; 2] = [1.1, 1.5];
+const STAR_LIFT: [f64; 2] = [1.0, 4.0];
+const STAR_ARM: (f64, f64) = (1.0, 2.0);
+// dust sifts down `DUST_FALL` off the ring, swaying `DUST_SWAY`
+const DUST_X: [f64; 2] = [0.8, 1.0];
+const DUST_FALL: [f64; 2] = [7.0, 14.0];
+const DUST_SWAY: f64 = 1.2;
+
+// the ring (two cells thick on its near side), its glow, the glint and stars about it, the dust under it and the
+// character's head it lights; the radius and tilt move them
+fn geometry(o: &Opts) -> Geometry {
+    let (rx, ry) = (o.num("radius"), o.num("tilt"));
+    let mut e = ellipse_reach(0.0, HY - BOB, rx, ry).union(ellipse_reach(0.0, HY + 1.0, rx, ry));
+    e = e.union(reach(0.0, HY - BOB, GLOW)).union(reach(0.0, HY, GLOW));
+    e = e.union(ellipse_reach(0.0, HY - BOB, rx, ry + 0.5).grow(sparkle_reach(0.0, 0.0, GLINT_ARM.0 + GLINT_ARM.1).r - 0.5));
+    let star = sparkle_reach(0.0, 0.0, STAR_ARM.0 + STAR_ARM.1).r - 0.5;
+    e = e.union(ellipse_reach(0.0, HY - BOB - STAR_LIFT[1], rx * STAR_D[1], ry * STAR_D[1]).grow(star));
+    e = e.union(ellipse_reach(0.0, HY - STAR_LIFT[0], rx * STAR_D[1], ry * STAR_D[1]).grow(star));
+    e = e.union(ellipse_reach(0.0, HY + 1.0 + DUST_FALL[1], rx * DUST_X[1] + DUST_SWAY, ry));
+    if let Some(a) = o.actor() {
+        e = e.union(actor_box(a));
+    }
+    e.slack().geometry()
+}
+
 // how far apart two angles are (0..π)
 fn apart(a: f64, b: f64) -> f64 {
     ((((a - b + PI) % TAU) + TAU) % TAU - PI).abs()
@@ -59,7 +91,7 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
     let ph = (t / D) * TAU;
     let seed = o.num("seed");
     let (rx, ry, hl) = (o.num("radius"), o.num("tilt"), o.num("head_light"));
-    let y0 = HY + if js::sin(ph) > 0.55 { -1.0 } else { 0.0 };
+    let y0 = HY + if js::sin(ph) > 0.55 { -BOB } else { 0.0 };
     let gl = PI / 2.0 + ph * o.num("glint_laps");
     // the hair under it catches the light
     if let Some(a) = o.actor() {
@@ -87,7 +119,7 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
         }
     }
     // the ring
-    let n = 92.0;
+    let n = RING_N;
     let mut j = 0.0;
     while j < n {
         let g = (j / n) * TAU;
@@ -106,13 +138,13 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
         }
         j += 1.0;
     }
-    p.glow(0.0, y0, 20.0, c[4], o.num("glow"));
+    p.glow(0.0, y0, GLOW, c[4], o.num("glow"));
     p.glow(0.0, y0 + 1.0, 9.0, WHITE, 0.16);
     p.on(Layer::Base);
     let gx = js::cos(gl) * rx;
     let gy = y0 + js::sin(gl) * ry;
     if js::sin(gl) > -0.2 {
-        sparkle(p, gx, gy + 0.5, 1.5 + 2.5 * js::max(0.0, js::sin(gl)), WHITE, c[6], 0.45);
+        sparkle(p, gx, gy + 0.5, GLINT_ARM.0 + GLINT_ARM.1 * js::max(0.0, js::sin(gl)), WHITE, c[6], 0.45);
     } else {
         p.glow(gx, gy, 5.0, c[6], 0.3);
     }
@@ -121,18 +153,18 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
     // little stars wink on and off about the ring
     cycle(t, D, o.num("stars") as usize, seed + 3.0, |g: &Rng| g.range(0.3, 0.5), |age, life, r, _| {
         let g = r.range(0.0, TAU);
-        let d = r.range(1.1, 1.5);
+        let d = r.range(STAR_D[0], STAR_D[1]);
         let k = js::sin((age / life) * PI);
-        let y = y0 + js::sin(g) * ry * d - r.range(1.0, 4.0);
-        sparkle(p, js::cos(g) * rx * d, y, 1.0 + 2.0 * k, WHITE, c[6], 0.4 * k);
+        let y = y0 + js::sin(g) * ry * d - r.range(STAR_LIFT[0], STAR_LIFT[1]);
+        sparkle(p, js::cos(g) * rx * d, y, STAR_ARM.0 + STAR_ARM.1 * k, WHITE, c[6], 0.4 * k);
     });
     // dust sifting down off the ring
     p.on(Layer::Front);
     cycle(t, D, o.num("dust") as usize, seed, |g: &Rng| g.range(0.8, 1.5), |age, life, r, _| {
         let g = r.range(0.0, TAU);
         let u = age / life;
-        let x = js::cos(g) * rx * r.range(0.8, 1.0) + js::sin(u * 5.0 + g) * 1.2;
-        let y = y0 + js::sin(g) * ry + 1.0 + u * r.range(7.0, 14.0);
+        let x = js::cos(g) * rx * r.range(DUST_X[0], DUST_X[1]) + js::sin(u * 5.0 + g) * DUST_SWAY;
+        let y = y0 + js::sin(g) * ry + 1.0 + u * r.range(DUST_FALL[0], DUST_FALL[1]);
         let tw = 0.6 + 0.4 * js::sin(age * 18.0 + g * 7.0);
         let k = js::sin(u * PI) * tw;
         p.dot(x, y, if tw > 0.85 { WHITE } else { c[6] }, js::min(1.0, k * 1.5));

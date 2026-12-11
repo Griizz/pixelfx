@@ -1,4 +1,6 @@
-use super::lib_::{shape_of, Shape};
+use super::lib_::{actor_box, shape_of, sparkle_reach, Shape};
+use pixelfx::core::bounds::reach;
+use pixelfx::core::fx::Geometry;
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -7,7 +9,7 @@ pub static EFFECT: Effect = Effect {
         name: "Blessing",
         desc: "A soft cone of light rests on the character from above; sparkles drift down through it, twinkling, and wink out where they land on the head and shoulders.",
         tags: &["holy", "blessing", "buff", "light", "sparkle", "character", "loop"],
-        geometry: fixed!(size: [80.0, 128.0], origin: [40.0, 108.0]),
+        geometry,
         duration: 3.0,
         loop_: true,
         fps: 30.0,
@@ -53,8 +55,49 @@ const T: f64 = 3.0;
 fn half_w(y: f64, w: f64) -> f64 {
     lerp(5.0, w, (y - TOP) / -TOP)
 }
+// the cone is drawn `CONE_X` to each side, with a glow `CONE_GLOW` (y, radius); the pool on the floor is `POOL_X`
+// wide and `POOL_ROWS` + 1 deep; the head's glow
+const CONE_X: f64 = 24.0;
+const CONE_GLOW: [f64; 2] = [-4.0, 30.0];
+const POOL_X: f64 = 24.0;
+const POOL_ROWS: i32 = 3;
+const HEAD_GLOW: [f64; 2] = [-30.0, 20.0];
+// sparkles fall from `FALL_TOP` below the cone's tip at `FALL_V`, swaying `FALL_SWAY`, `FALL_SIZE` big, at `FALL_Q` of
+// the cone's half-width; the loop in `landings` steps `LAND_STEP` and stops once below `LAND_Y`; they wink out as
+// a sparkle of `LAND_ARM`
+const FALL_TOP: f64 = TOP + 6.0;
+const FALL_V: [f64; 2] = [22.0, 34.0];
+const FALL_SWAY: [f64; 2] = [1.0, 3.0];
+const FALL_SIZE: [f64; 2] = [0.8, 2.4];
+const FALL_Q: f64 = 0.9;
+const LAND_STEP: f64 = 0.02;
+const LAND_Y: f64 = -1.0;
+const LAND_ARM: (f64, f64) = (3.0, 1.0);
+// motes hang `MOTE_TOP` under the tip, spread over `MOTE_SPAN` and drift `MOTE_DROP` down, `MOTE_SWAY` across
+const MOTE_TOP: f64 = TOP + 10.0;
+const MOTE_SPAN: f64 = 90.0;
+const MOTE_DROP: [f64; 2] = [6.0, 14.0];
+const MOTE_LIFE: [f64; 2] = [1.2, 2.4];
+const MOTE_SWAY: f64 = 1.5;
 // the rays in the cone, each shimmering a whole number of times a loop so it closes
 const RAYS: [[f64; 4]; 4] = [[-0.62, 0.16, 1.0, 0.3], [-0.2, 0.2, 2.0, 1.7], [0.22, 0.14, 1.0, 4.1], [0.6, 0.18, 2.0, 2.6]];
+
+// the cone, its glow, the pool, the sparkles falling through it (down to where they land) and the motes, the head's
+// glow and the character's outline; the cone's width, the sparkle size and fall speed move them
+fn geometry(o: &Opts) -> Geometry {
+    let (w, speed, big) = (o.num("width"), o.num("fall_speed"), o.num("sparkle_size"));
+    let mut e = Extent::new(CONE_X, -TOP, CONE_X, 1.0).union(reach(0.0, CONE_GLOW[0], CONE_GLOW[1])).union(Extent::new(POOL_X, 0.0, POOL_X + 1.0, POOL_ROWS as f64 + 1.0));
+    let spark = sparkle_reach(0.0, 0.0, js::max(FALL_SIZE[1] * big, LAND_ARM.0 + LAND_ARM.1)).r - 0.5;
+    let y_end = LAND_Y + LAND_STEP * FALL_V[1] * speed;
+    let x = FALL_Q * half_w(y_end, w) + FALL_SWAY[1] + spark + 0.5;
+    e = e.union(Extent::new(x, -FALL_TOP + spark + 0.5, x, y_end + spark + 0.5));
+    let (m_end, m_x) = (MOTE_TOP + MOTE_SPAN + MOTE_DROP[1], half_w(MOTE_TOP + MOTE_SPAN + MOTE_DROP[1], w) + MOTE_SWAY + 0.5);
+    e = e.union(Extent::new(m_x, -MOTE_TOP + 0.5, m_x, m_end + 0.5));
+    if let Some(a) = o.actor() {
+        e = e.union(actor_box(a)).union(reach(0.0, HEAD_GLOW[0], HEAD_GLOW[1]));
+    }
+    e.slack().geometry()
+}
 fn ray(q: f64, t: f64) -> f64 {
     let mut i = 0.3 * js::max(0.0, 1.0 - q * q);
     for [o, w, k, ph] in RAYS {
@@ -77,21 +120,21 @@ fn landings(seed: f64, s: &Shape, o: &Opts) -> Vec<Landing> {
     (0..o.num("sparkles") as usize)
         .map(|i| {
             let r = rng!(seed, i);
-            let q = r.range(-0.9, 0.9);
-            let v = r.range(22.0, 34.0) * speed;
-            let sway = r.range(1.0, 3.0);
+            let q = r.range(-FALL_Q, FALL_Q);
+            let v = r.range(FALL_V[0], FALL_V[1]) * speed;
+            let sway = r.range(FALL_SWAY[0], FALL_SWAY[1]);
             let ph = r.range(0.0, TAU);
-            let size = r.range(0.8, 2.4) * big;
+            let size = r.range(FALL_SIZE[0], FALL_SIZE[1]) * big;
             let mut land = f64::INFINITY;
             let mut a = 0.0;
             while a < 6.0 {
-                let y = TOP + 6.0 + v * a;
+                let y = FALL_TOP + v * a;
                 let x = q * half_w(y, w) + js::sin(a * 2.2 + ph) * sway;
-                if y >= -1.0 || s.at(x, y) {
+                if y >= LAND_Y || s.at(x, y) {
                     land = a;
                     break;
                 }
-                a += 0.02;
+                a += LAND_STEP;
             }
             Landing { q, v, sway, ph, size, land }
         })
@@ -103,7 +146,7 @@ pub fn draw_back(p: &mut Painter, t: f64, o: &Opts) {
     let (w, bright) = (o.num("width"), o.num("brightness"));
     p.on(Layer::Base);
     // the cone: soft light with a faint gold haze in it
-    p.each(-24.0, TOP, 24.0, 0.5, |p, x, y, sx, sy| {
+    p.each(-CONE_X, TOP, CONE_X, 0.5, |p, x, y, sx, sy| {
         let i = ray(x / half_w(y, w), t) * (0.6 + 0.4 * smooth(TOP, 0.0, y));
         if i < 0.02 {
             return;
@@ -125,7 +168,7 @@ pub fn draw_back(p: &mut Painter, t: f64, o: &Opts) {
             y += 1.0;
         }
     }
-    p.glow(0.0, -4.0, 30.0, c[4], 0.22);
+    p.glow(0.0, CONE_GLOW[0], CONE_GLOW[1], c[4], 0.22);
 }
 
 pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
@@ -148,15 +191,15 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
                 break;
             }
         }
-        p.glow(0.0, -30.0, 20.0, c[5], o.num("head_glow"));
+        p.glow(0.0, HEAD_GLOW[0], HEAD_GLOW[1], c[5], o.num("head_glow"));
     }
     // the floor catches it: a lit line and a pool fading out into the stone
     p.on(Layer::Back);
-    for y in 0..=3 {
+    for y in 0..=POOL_ROWS {
         let y = y as f64;
-        let mut x = -24.0;
-        while x <= 24.0 {
-            let u = js::hypot(x / 24.0, y / 4.0);
+        let mut x = -POOL_X;
+        while x <= POOL_X {
+            let u = js::hypot(x / POOL_X, y / (POOL_ROWS as f64 + 1.0));
             if u < 1.0 {
                 let col = if u < 0.3 {
                     if y != 0.0 {
@@ -183,15 +226,15 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
         let l = landings(seed, s, o);
         cycle(t, T, l.len(), seed, |_: &Rng| 3.0, |age, _life, _r, i| {
             let s = &l[i];
-            let y = TOP + 6.0 + s.v * age;
+            let y = FALL_TOP + s.v * age;
             let x = s.q * half_w(y, cone) + js::sin(age * 2.2 + s.ph) * s.sway;
             let fade = js::min(1.0, age / 0.3);
             if age > s.land {
                 let w = (age - s.land) / 0.14;
                 if w < 1.0 {
-                    let ly = TOP + 6.0 + s.v * s.land;
+                    let ly = FALL_TOP + s.v * s.land;
                     let lx = s.q * half_w(ly, cone) + js::sin(s.land * 2.2 + s.ph) * s.sway;
-                    sparkle(p, lx, ly, 3.0 * (1.0 - w) + 1.0, WHITE, c[6], 0.5 * (1.0 - w));
+                    sparkle(p, lx, ly, LAND_ARM.0 * (1.0 - w) + LAND_ARM.1, WHITE, c[6], 0.5 * (1.0 - w));
                 }
                 return;
             }
@@ -206,11 +249,11 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
     }
     // fine motes hanging in the light
     p.on(Layer::Front);
-    cycle(t, T, o.num("motes") as usize, seed + 9.0, |g: &Rng| g.range(1.2, 2.4), |age, life, r, _| {
+    cycle(t, T, o.num("motes") as usize, seed + 9.0, |g: &Rng| g.range(MOTE_LIFE[0], MOTE_LIFE[1]), |age, life, r, _| {
         let u = age / life;
-        let y = TOP + 10.0 + r.range(0.0, 90.0) + u * r.range(6.0, 14.0);
+        let y = MOTE_TOP + r.range(0.0, MOTE_SPAN) + u * r.range(MOTE_DROP[0], MOTE_DROP[1]);
         let q = r.range(-1.0, 1.0);
-        let x = q * half_w(y, cone) + js::sin(age * 1.7 + q * 5.0) * 1.5;
+        let x = q * half_w(y, cone) + js::sin(age * 1.7 + q * 5.0) * MOTE_SWAY;
         let k = js::sin(u * PI) * ray(q, t);
         if k > 0.12 {
             p.dot(x, y, if k > 0.45 { WHITE } else { c[6] }, js::min(1.0, k * 2.2));

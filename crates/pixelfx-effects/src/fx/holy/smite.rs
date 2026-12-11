@@ -1,4 +1,6 @@
-use super::lib_::{oval};
+use super::lib_::{back_peak, bolt_dev, ember, oval, sparkle_reach};
+use pixelfx::core::bounds::{bits, ellipse_reach, grit, mote, reach, smoke, spark, twinkle, Fly};
+use pixelfx::core::fx::Geometry;
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -7,7 +9,7 @@ pub static EFFECT: Effect = Effect {
         name: "Smite",
         desc: "A glint marks the spot, then a bolt of light drops like a hammer: a white flash, a shockwave over the floor, stone chips flying and cracks that glow and cool.",
         tags: &["holy", "smite", "strike", "impact", "light", "ground", "one-shot"],
-        geometry: fixed!(size: [224.0, 176.0], origin: [112.0, 148.0]),
+        geometry,
         duration: 2.8,
         loop_: false,
         fps: 30.0,
@@ -38,6 +40,131 @@ const SY: f64 = 0.38;
 const MARK: f64 = 0.42;
 const HIT: f64 = 0.54;
 const LEN: f64 = 44.0;
+// the hammer: the shaft `HAMMER_BEAM` and head `HAMMER_HEAD` wide (times the option), its glow line `GLOW_LINE` wide
+// from `HAMMER_G0` below the top of the shaft that stands `HAMMER_Y0` under `TOP`, the head's glow `HEAD_GLOW` at most,
+// speed lines `SPEED_DX` to either side
+const HAMMER_Y0: f64 = 5.0;
+const HAMMER_G0: f64 = 10.0;
+const HAMMER_BEAM: f64 = 9.0;
+const HAMMER_HEAD: f64 = 13.0;
+const GLOW_LINE: f64 = 16.0;
+const HEAD_GLOW: f64 = 22.0;
+const SPEED_DX: f64 = 5.0;
+// the mark: a ring of `MARK_RING`, blades of `MARK_L.0 + MARK_L.1 back_peak(MARK_L.2)` and `MARK_L.3` more as it falls,
+// a glow of `MARK_GLOW.0 + MARK_GLOW.1`, at y -2
+const MARK_RING: f64 = 26.0;
+const MARK_L: [f64; 4] = [3.0, 8.0, 2.0, 0.6];
+const MARK_GLOW: [f64; 2] = [14.0, 10.0];
+// the shockwave's band starts `BAND.0` out, is `BAND.1` thick and `BAND.2` as flat as the floor; the dome of air grows
+// from `DOME.0` by `DOME.1`, glowing `DOME.2`; the hero frame's circles; the sparkle's arm
+const BAND: [f64; 3] = [6.0, 5.0, 0.8];
+const DOME: [f64; 3] = [8.0, 40.0, 8.0];
+const HERO: [f64; 2] = [16.0, 19.0];
+const FLASH_ARM: f64 = 16.0;
+// a crack runs `CRACK_L` long (times `CRACK_STEEP.0` where it points at `CRACK_STEEP.1` of the way to the viewer or
+// more) and strays by `CRACK_JAG` (jag, depth); its fork is `FORK.0` of it with jag `FORK.1` and depth `FORK.2`; its
+// glow; the crater (rx, ry, glow)
+const CRACK_L: [f64; 2] = [30.0, 54.0];
+const CRACK_STEEP: [f64; 2] = [0.6, 0.7];
+const CRACK_JAG: [f64; 2] = [0.28, 4.0];
+const FORK: [f64; 3] = [0.35, 0.3, 3.0];
+const CRACK_GLOW: f64 = 10.0;
+const CRATER: [f64; 3] = [5.0, 1.6, 18.0];
+// lights (y, radius)
+const LIGHT: [[f64; 2]; 2] = [[-24.0, 92.0], [-8.0, 40.0]];
+// the glints at the mark (x, y, vy, life, size), the sparks off the falling hammer (x, y behind the tip, vx, vy, life,
+// size; only while the tip is `SHED_TIP` under the top), the impact's sparks (spread, speed, x, life), its stars,
+// chips (also size, g, drag, bounce), grit, dust (x, y, vx, vy, life, delay) and crater smoke, and the embers and
+// stars off the cracks (vx, vy, life; vy, life, size)
+const GLINT: [f64; 4] = [10.0, 18.0, 0.4, 1.2];
+const SHED_TIP: f64 = 50.0;
+const SHED_X: [f64; 2] = [4.0, 7.0];
+const SHED_Y: [f64; 2] = [4.0, 30.0];
+const SHED_V: [f64; 3] = [20.0, 10.0, 40.0];
+const SHED_LIFE: f64 = 0.3;
+const SHED_SIZE: f64 = 0.7;
+const SPARK_SPREAD: f64 = 1.25;
+const SPARK_V: [f64; 2] = [110.0, 280.0];
+const SPARK_X: f64 = 3.0;
+const SPARK_LIFE: [f64; 2] = [0.25, 0.75];
+const STAR_SPREAD: f64 = 1.0;
+const STAR_V: [f64; 2] = [60.0, 160.0];
+const STAR_X: f64 = 4.0;
+const STAR_LIFE: [f64; 2] = [0.4, 0.9];
+const STAR_SIZE: [f64; 2] = [0.8, 2.4];
+const CHIP_SPREAD: f64 = 1.2;
+const CHIP_V: [f64; 2] = [90.0, 230.0];
+const CHIP_X: f64 = 5.0;
+const CHIP_LIFE: [f64; 2] = [1.2, 1.8];
+const CHIP_SIZE: [f64; 2] = [1.0, 3.0];
+const CHIP_PHYS: [f64; 3] = [1.0, 0.4, 0.35];
+const GRIT_V: [f64; 2] = [60.0, 220.0];
+const GRIT_LIFE: [f64; 2] = [0.9, 1.5];
+const DUST_X: [f64; 2] = [2.0, 10.0];
+const DUST_Y: [f64; 2] = [1.0, 4.0];
+const DUST_VX: [f64; 2] = [50.0, 130.0];
+const DUST_VY: [f64; 2] = [2.0, 12.0];
+const DUST_LIFE: [f64; 2] = [0.7, 1.2];
+const DUST_SIZE: [f64; 2] = [3.5, 6.0];
+const DUST_DELAY: f64 = 0.06;
+const PLUME_X: f64 = 4.0;
+const PLUME_Y: [f64; 2] = [2.0, 8.0];
+const PLUME_VX: f64 = 8.0;
+const PLUME_VY: [f64; 2] = [20.0, 45.0];
+const PLUME_LIFE: [f64; 2] = [1.2, 1.8];
+const PLUME_SIZE: [f64; 2] = [4.0, 6.0];
+const PLUME_DELAY: f64 = 0.3;
+const SPIT_VX: f64 = 8.0;
+const SPIT_VY: [f64; 2] = [15.0, 35.0];
+const SPIT_LIFE: [f64; 2] = [0.5, 0.9];
+const SPIT_STAR: [f64; 4] = [4.0, 12.0, 0.6, 1.8];
+
+// the hammer's column and its glows, the mark, the shockwave band, the dome of air and the hero frame with its
+// sparkle, the cracks (and what they glow and spit), the crater, the lights, and the particles thrown from the hit;
+// the hammer's width, the wave's reach, the cracks' length and the particle counts move them
+fn geometry(o: &Opts) -> Geometry {
+    let (hammer, wave, crack_len) = (o.num("hammer"), o.num("wave"), o.num("crack_len"));
+    let head = HAMMER_HEAD * hammer / 2.0 + 1.0;
+    let mut e = reach(0.0, TOP + HAMMER_Y0 + HAMMER_G0, GLOW_LINE).union(reach(0.0, 0.0, GLOW_LINE)).union(Extent::new(js::max(head, SPEED_DX + 1.0), -TOP, js::max(head, SPEED_DX + 1.0), 0.0));
+    e = e.union(reach(0.0, -4.0, HEAD_GLOW));
+    let blade = (MARK_L[0] + MARK_L[1] * back_peak(MARK_L[2])) * (1.0 + MARK_L[3]);
+    e = e.union(ellipse_reach(0.0, 1.0, MARK_RING, MARK_RING * SY)).union(reach(0.0, -2.0, js::max(blade, MARK_GLOW[0] + MARK_GLOW[1])));
+    let band = wave + BAND[0] + BAND[1] + 1.0;
+    e = e.union(ellipse_reach(0.0, 0.0, band, band * SY * BAND[2]));
+    e = e.union(Extent::new(DOME[0] + DOME[1] + DOME[2] + 0.5, DOME[0] + DOME[1] + DOME[2] + 0.5, DOME[0] + DOME[1] + DOME[2] + 0.5, 0.5));
+    e = e.union(reach(0.0, -6.0, HERO[1])).union(sparkle_reach(0.0, -8.0, FLASH_ARM));
+    // a crack's chord strays by `dev` to either side, so a point of it is at most `hypot(len, dev)` out; its fork starts
+    // halfway along (on the screen, so its stray is not flattened)
+    let (len, fork) = (CRACK_L[1] * crack_len, FORK[0] * CRACK_L[1] * crack_len);
+    let dev = bolt_dev(len, CRACK_JAG[0], CRACK_JAG[1]);
+    let fork_dev = bolt_dev(fork, FORK[1], FORK[2]);
+    let span = js::hypot(len, dev);
+    let (cx, up, down) = (js::max(span, 0.5 * span + fork + fork_dev), (dev + fork) * SY + fork_dev, js::max(span * SY, 0.5 * span * SY + fork * SY + fork_dev));
+    let g = CRACK_GLOW + 0.5;
+    e = e.union(Extent::new(cx + g, up + g, cx + g, down + g));
+    e = e.union(reach(0.0, 0.0, CRATER[2]));
+    for [y, r] in LIGHT {
+        e = e.union(reach(0.0, y, r));
+    }
+    let glint = Fly::at(0.0, 0.0, GLINT[2]).x(-GLINT[0], GLINT[0]).y(-GLINT[1], 0.0).speed([0.0, 0.0], [-12.0, -4.0]);
+    e = e.union(twinkle(&glint, GLINT[3]));
+    let shed = Fly::at(0.0, 0.0, SHED_LIFE).x(-SHED_X[1], SHED_X[1]).y(TOP + SHED_TIP - SHED_Y[1], -SHED_Y[0]).speed([-SHED_V[0], SHED_V[0]], [-SHED_V[2], -SHED_V[1]]);
+    e = e.union(mote(&shed, SHED_SIZE));
+    // thrown up at a speed within a fan about the vertical: the speed and the angle go together
+    let fan = |spread: f64| [-PI / 2.0 - spread, -PI / 2.0 + spread];
+    let sparks = Fly::at(0.0, -2.0, SPARK_LIFE[1]).x(-SPARK_X, SPARK_X).polar(fan(SPARK_SPREAD), SPARK_V);
+    let stars = Fly::at(0.0, -4.0, STAR_LIFE[1]).x(-STAR_X, STAR_X).polar(fan(STAR_SPREAD), STAR_V);
+    let chips = Fly::at(0.0, -2.0, CHIP_LIFE[1]).x(-CHIP_X, CHIP_X).polar(fan(CHIP_SPREAD), CHIP_V);
+    let grits = Fly::at(0.0, -1.0, GRIT_LIFE[1]).x(-STAR_X, STAR_X).polar(fan(STAR_SPREAD), GRIT_V);
+    let dust = Fly::at(0.0, 0.0, DUST_LIFE[1] + DUST_DELAY).x(-DUST_X[1], DUST_X[1]).y(-DUST_Y[1], -DUST_Y[0]).speed([-DUST_VX[1], DUST_VX[1]], [-DUST_VY[1], -DUST_VY[0]]);
+    let plume = Fly::at(0.0, 0.0, PLUME_LIFE[1] + PLUME_DELAY).x(-PLUME_X, PLUME_X).y(-PLUME_Y[1], -PLUME_Y[0]).speed([-PLUME_VX, PLUME_VX], [-PLUME_VY[1], -PLUME_VY[0]]);
+    let draw_r = 0.6 + 0.7 * CHIP_SIZE[1] + 1.5;
+    e = e.union(spark(&sparks, 0.0)).union(twinkle(&stars, STAR_SIZE[1])).union(bits(B::CHUNK, &chips, CHIP_PHYS[0], CHIP_PHYS[1], CHIP_PHYS[2], CHIP_SIZE[1], draw_r));
+    e = e.union(grit(&grits, 0.0, 2.0)).union(smoke(&dust, DUST_SIZE[1], true)).union(smoke(&plume, PLUME_SIZE[1], false));
+    let rim = Fly::at(0.0, 0.0, SPIT_LIFE[1]).x(-cx, cx).y(-up, down).speed([-SPIT_VX, SPIT_VX], [-SPIT_VY[1], -SPIT_VY[0]]);
+    let flick = Fly::at(0.0, 0.0, SPIT_STAR[2]).x(-cx, cx).y(-up - 2.0, down - 2.0).speed([0.0, 0.0], [-SPIT_STAR[1], -SPIT_STAR[0]]);
+    e.union(ember(&rim, 1.0)).union(twinkle(&flick, SPIT_STAR[3])).slack().geometry()
+}
 
 // a chip of stone: lit side, shaded side, outline
 fn chip(p: &mut Painter, b: &Bit, st: &[u32; 4]) {
@@ -110,13 +237,13 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
     let cracks = (0..ncr)
         .map(|i| {
             let a = 0.12 + (i as f64 / (ncr - 1) as f64) * (PI - 0.24) + r.range(-0.12, 0.12);
-            let l = r.range(30.0, 54.0) * if js::sin(a).abs() > 0.7 { 0.6 } else { 1.0 } * crack_len;
-            let pts: Vec<[f64; 2]> = bolt(&r, 0.0, 0.0, js::cos(a) * l, js::sin(a) * l, 0.28, 4.0).into_iter().map(|[x, z]| [x, z * SY]).collect();
+            let l = r.range(CRACK_L[0], CRACK_L[1]) * if js::sin(a).abs() > CRACK_STEEP[1] { CRACK_STEEP[0] } else { 1.0 } * crack_len;
+            let pts: Vec<[f64; 2]> = bolt(&r, 0.0, 0.0, js::cos(a) * l, js::sin(a) * l, CRACK_JAG[0], CRACK_JAG[1]).into_iter().map(|[x, z]| [x, z * SY]).collect();
             let fork = if pts.len() > 6 {
                 let [mx, my] = pts[(pts.len() as f64 * 0.5).floor() as usize];
-                let x1 = mx + js::cos(a + r.sign() * 0.7) * l * 0.35;
-                let y1 = my + js::sin(a + r.sign() * 0.7) * l * 0.35 * SY;
-                Some(bolt(&r, mx, my, x1, y1, 0.3, 3.0))
+                let x1 = mx + js::cos(a + r.sign() * 0.7) * l * FORK[0];
+                let y1 = my + js::sin(a + r.sign() * 0.7) * l * FORK[0] * SY;
+                Some(bolt(&r, mx, my, x1, y1, FORK[1], FORK[2]))
             } else {
                 None
             };
@@ -138,24 +265,24 @@ impl Smite {
             return;
         }
         let y1 = if t >= HIT { 0.0 } else { tip_y(t) };
-        let y0 = js::max(TOP + 5.0, y1 - LEN * if t >= HIT { 1.0 - (t - HIT) / 0.06 } else { 1.0 });
+        let y0 = js::max(TOP + HAMMER_Y0, y1 - LEN * if t >= HIT { 1.0 - (t - HIT) / 0.06 } else { 1.0 });
         let white = t >= HIT;
         if y1 < TOP + 12.0 {
             return;
         }
         // speed lines above it
-        for [dx, k] in [[-5.0, 0.6], [-2.0, 0.9], [2.0, 0.8], [5.0, 0.5]] {
+        for [dx, k] in [[-SPEED_DX, 0.6], [-2.0, 0.9], [2.0, 0.8], [SPEED_DX, 0.5]] {
             if y0 > TOP + 2.0 {
                 p.line(dx, js::max(TOP, y0 - 70.0), dx, y0, |u: f64| if u > 0.7 { c[6] } else { c[4] }, |u: f64| u * k);
             }
         }
         if y1 - 3.0 > y0 {
-            p.beam(0.0, y0, 0.0, y1 - 3.0, 9.0 * self.hammer, |_u: f64, v: f64| if white || v < 0.35 { WHITE } else if v < 0.7 { c[6] } else { c[5] }, 1.0);
+            p.beam(0.0, y0, 0.0, y1 - 3.0, HAMMER_BEAM * self.hammer, |_u: f64, v: f64| if white || v < 0.35 { WHITE } else if v < 0.7 { c[6] } else { c[5] }, 1.0);
         }
         // the head: wider, white hot
-        p.beam(0.0, y1 - 6.0, 0.0, y1 - 1.0, 13.0 * self.hammer, |_u: f64, v: f64| if v < 0.6 || white { WHITE } else { c[6] }, 1.0);
-        p.glow_line(0.0, y0 + 10.0, 0.0, y1, 16.0, c[5], 0.6);
-        p.glow(0.0, y1 - 4.0, js::min(22.0, y1 - TOP - 6.0), WHITE, 0.5);
+        p.beam(0.0, y1 - 6.0, 0.0, y1 - 1.0, HAMMER_HEAD * self.hammer, |_u: f64, v: f64| if v < 0.6 || white { WHITE } else { c[6] }, 1.0);
+        p.glow_line(0.0, y0 + HAMMER_G0, 0.0, y1, GLOW_LINE, c[5], 0.6);
+        p.glow(0.0, y1 - 4.0, js::min(HEAD_GLOW, y1 - TOP - 6.0), WHITE, 0.5);
     }
 
     fn crack(&self, p: &mut Painter) {
@@ -199,7 +326,7 @@ impl Smite {
                         p.line(x0, y0 + 1.0, x1, y1 + 1.0, if heat > 0.5 { c[4] } else { c[2] }, a);
                     }
                     if i % 2 == 0 {
-                        p.glow(x0, y0, 10.0, c[4], 0.45 * heat);
+                        p.glow(x0, y0, CRACK_GLOW, c[4], 0.45 * heat);
                     }
                 }
             }
@@ -207,8 +334,8 @@ impl Smite {
         // the crater glows at the heart and cools
         let h = clamp01(1.0 - (t - HIT) / 1.6);
         if h > 0.0 {
-            oval(p, 0.0, 0.0, 5.0, 1.6, if h > 0.6 { WHITE } else if h > 0.3 { c[5] } else { c[3] }, js::min(1.0, h * 3.0), None);
-            p.glow(0.0, 0.0, 18.0, c[4], 0.45 * h);
+            oval(p, 0.0, 0.0, CRATER[0], CRATER[1], if h > 0.6 { WHITE } else if h > 0.3 { c[5] } else { c[3] }, js::min(1.0, h * 3.0), None);
+            p.glow(0.0, 0.0, CRATER[2], c[4], 0.45 * h);
         }
     }
 }
@@ -218,58 +345,58 @@ impl Sim for Smite {
         self.t += dt;
         let (c, r, t, st, dust) = (&self.c, &self.r, self.t, self.st, self.dust);
         if t < MARK && r.chance(0.25) {
-            let x = r.range(-10.0, 10.0);
-            let y = -r.range(0.0, 18.0);
+            let x = r.range(-GLINT[0], GLINT[0]);
+            let y = -r.range(0.0, GLINT[1]);
             let vy = -r.range(4.0, 12.0);
-            let life = r.range(0.2, 0.4);
+            let life = r.range(0.2, GLINT[2]);
             let col = if r.chance(0.5) { WHITE } else { c[6] };
-            let size = r.range(0.5, 1.2);
+            let size = r.range(0.5, GLINT[3]);
             self.ps.spawn(P::STAR, x, y, 0.0, vy, life, col, size, 0.0, 0);
         }
         // sparks shed off the sides of the falling hammer
-        if t > MARK && t < HIT && tip_y(t) > TOP + 50.0 && r.chance(0.6) {
-            let x = r.sign() * r.range(4.0, 7.0);
-            let y = tip_y(t) - r.range(4.0, 30.0);
-            let vx = r.range(-20.0, 20.0);
-            let vy = -r.range(10.0, 40.0);
-            let life = r.range(0.15, 0.3);
-            self.ps.spawn(P::MOTE, x, y, vx, vy, life, c[6], 0.7, 0.0, 0);
+        if t > MARK && t < HIT && tip_y(t) > TOP + SHED_TIP && r.chance(0.6) {
+            let x = r.sign() * r.range(SHED_X[0], SHED_X[1]);
+            let y = tip_y(t) - r.range(SHED_Y[0], SHED_Y[1]);
+            let vx = r.range(-SHED_V[0], SHED_V[0]);
+            let vy = -r.range(SHED_V[1], SHED_V[2]);
+            let life = r.range(0.15, SHED_LIFE);
+            self.ps.spawn(P::MOTE, x, y, vx, vy, life, c[6], SHED_SIZE, 0.0, 0);
         }
         if !self.hit && t >= HIT {
             self.hit = true;
-            self.lights.add(0.0, -24.0, 92.0, c[5], 1.0, 0.6);
-            self.lights.add(0.0, -8.0, 40.0, WHITE, 0.9, 0.12);
+            self.lights.add(0.0, LIGHT[0][0], LIGHT[0][1], c[5], 1.0, 0.6);
+            self.lights.add(0.0, LIGHT[1][0], LIGHT[1][1], WHITE, 0.9, 0.12);
             for _ in 0..self.sparks {
-                let a = -PI / 2.0 + r.range(-1.25, 1.25);
-                let sp = r.range(110.0, 280.0);
-                let x = r.range(-3.0, 3.0);
-                let life = r.range(0.25, 0.75);
+                let a = -PI / 2.0 + r.range(-SPARK_SPREAD, SPARK_SPREAD);
+                let sp = r.range(SPARK_V[0], SPARK_V[1]);
+                let x = r.range(-SPARK_X, SPARK_X);
+                let life = r.range(SPARK_LIFE[0], SPARK_LIFE[1]);
                 self.ps.spawn(P::SPARK, x, -2.0, js::cos(a) * sp, js::sin(a) * sp, life, WHITE, 1.0, 0.0, 0);
             }
             for _ in 0..16 {
-                let a = -PI / 2.0 + r.range(-1.0, 1.0);
-                let sp = r.range(60.0, 160.0);
-                let x = r.range(-4.0, 4.0);
-                let life = r.range(0.4, 0.9);
+                let a = -PI / 2.0 + r.range(-STAR_SPREAD, STAR_SPREAD);
+                let sp = r.range(STAR_V[0], STAR_V[1]);
+                let x = r.range(-STAR_X, STAR_X);
+                let life = r.range(STAR_LIFE[0], STAR_LIFE[1]);
                 let col = if r.chance(0.5) { WHITE } else { c[6] };
-                let size = r.range(0.8, 2.4);
+                let size = r.range(STAR_SIZE[0], STAR_SIZE[1]);
                 self.ps.spawn(P::STAR, x, -4.0, js::cos(a) * sp, js::sin(a) * sp, life, col, size, 0.0, 0);
             }
             for _ in 0..self.chips_n {
-                let a = -PI / 2.0 + r.range(-1.2, 1.2);
-                let sp = r.range(90.0, 230.0);
-                let x = r.range(-5.0, 5.0);
-                let life = r.range(1.2, 1.8);
+                let a = -PI / 2.0 + r.range(-CHIP_SPREAD, CHIP_SPREAD);
+                let sp = r.range(CHIP_V[0], CHIP_V[1]);
+                let x = r.range(-CHIP_X, CHIP_X);
+                let life = r.range(CHIP_LIFE[0], CHIP_LIFE[1]);
                 let ba = r.range(0.0, TAU);
                 let va = r.range(-14.0, 14.0);
-                let s = r.int(1.0, 3.0);
-                self.chips.add(Bit { kind: B::CHUNK, x, y: -2.0, vx: js::cos(a) * sp, vy: js::sin(a) * sp, g: 1.0, drag: 0.4, bounce: 0.35, life, a: ba, va, s, ..Bit::default() });
+                let s = r.int(CHIP_SIZE[0], CHIP_SIZE[1]);
+                self.chips.add(Bit { kind: B::CHUNK, x, y: -2.0, vx: js::cos(a) * sp, vy: js::sin(a) * sp, g: CHIP_PHYS[0], drag: CHIP_PHYS[1], bounce: CHIP_PHYS[2], life, a: ba, va, s, ..Bit::default() });
             }
             for _ in 0..self.grit {
                 let a = -PI / 2.0 + r.range(-1.0, 1.0);
-                let sp = r.range(60.0, 220.0);
-                let x = r.range(-4.0, 4.0);
-                let life = r.range(0.9, 1.5);
+                let sp = r.range(GRIT_V[0], GRIT_V[1]);
+                let x = r.range(-STAR_X, STAR_X);
+                let life = r.range(GRIT_LIFE[0], GRIT_LIFE[1]);
                 let col = r.pick(&st[1..]);
                 let size = if r.chance(0.4) { 2.0 } else { 1.0 };
                 self.ps.spawn(P::GRIT, x, -1.0, js::cos(a) * sp, js::sin(a) * sp, life, col, size, 0.0, 0);
@@ -277,25 +404,25 @@ impl Sim for Smite {
             // dust rolls out along the floor, a little smoke lifts off the crater
             for _ in 0..self.dust_n {
                 let s = r.sign();
-                let x = s * r.range(2.0, 10.0);
-                let y = -r.range(1.0, 4.0);
-                let vx = s * r.range(50.0, 130.0);
-                let vy = -r.range(2.0, 12.0);
-                let life = r.range(0.7, 1.2);
+                let x = s * r.range(DUST_X[0], DUST_X[1]);
+                let y = -r.range(DUST_Y[0], DUST_Y[1]);
+                let vx = s * r.range(DUST_VX[0], DUST_VX[1]);
+                let vy = -r.range(DUST_VY[0], DUST_VY[1]);
+                let life = r.range(DUST_LIFE[0], DUST_LIFE[1]);
                 let col = mix(dust, c[4], 0.18);
-                let size = r.range(3.5, 6.0);
-                let delay = r.range(0.0, 0.06);
+                let size = r.range(DUST_SIZE[0], DUST_SIZE[1]);
+                let delay = r.range(0.0, DUST_DELAY);
                 self.ps.spawn(P::SMOKE, x, y, vx, vy, life, col, size, delay, PF::BIG);
             }
             for _ in 0..self.smoke {
-                let x = r.range(-4.0, 4.0);
-                let y = -r.range(2.0, 8.0);
-                let vx = r.range(-8.0, 8.0);
-                let vy = -r.range(20.0, 45.0);
-                let life = r.range(1.2, 1.8);
+                let x = r.range(-PLUME_X, PLUME_X);
+                let y = -r.range(PLUME_Y[0], PLUME_Y[1]);
+                let vx = r.range(-PLUME_VX, PLUME_VX);
+                let vy = -r.range(PLUME_VY[0], PLUME_VY[1]);
+                let life = r.range(PLUME_LIFE[0], PLUME_LIFE[1]);
                 let col = mix(dust, c[5], 0.25);
-                let size = r.range(4.0, 6.0);
-                let delay = r.range(0.05, 0.3);
+                let size = r.range(PLUME_SIZE[0], PLUME_SIZE[1]);
+                let delay = r.range(0.05, PLUME_DELAY);
                 self.ps.spawn(P::SMOKE, x, y, vx, vy, life, col, size, delay, 0);
             }
         }
@@ -304,15 +431,15 @@ impl Sim for Smite {
             let ck = &self.cracks[r.pick_index(self.cracks.len())];
             let q = r.pick(&ck.pts);
             if r.chance(0.75) {
-                let vx = r.range(-8.0, 8.0);
-                let vy = -r.range(15.0, 35.0);
-                let life = r.range(0.5, 0.9);
+                let vx = r.range(-SPIT_VX, SPIT_VX);
+                let vy = -r.range(SPIT_VY[0], SPIT_VY[1]);
+                let life = r.range(SPIT_LIFE[0], SPIT_LIFE[1]);
                 self.ps.spawn(P::EMBER, q[0], q[1] - 1.0, vx, vy, life, c[5], 1.0, 0.0, 0);
             } else {
-                let vy = -r.range(4.0, 12.0);
-                let life = r.range(0.3, 0.6);
+                let vy = -r.range(SPIT_STAR[0], SPIT_STAR[1]);
+                let life = r.range(0.3, SPIT_STAR[2]);
                 let col = if r.chance(0.5) { WHITE } else { c[6] };
-                let size = r.range(0.8, 1.8);
+                let size = r.range(0.8, SPIT_STAR[3]);
                 self.ps.spawn(P::STAR, q[0], q[1] - 2.0, 0.0, vy, life, col, size, 0.0, 0);
             }
         }
@@ -331,7 +458,7 @@ impl Sim for Smite {
         let k = seg(t, HIT, HIT + 0.42);
         p.on(Layer::Back);
         if t >= HIT && k < 1.0 {
-            band(p, 0.0, 0.0, 6.0 + self.wave * ease::out_cubic(k), SY * 0.8, js::max(1.0, 5.0 * (1.0 - k)), 1.15 - k, &c[3..], |g| js::sin(g) < 0.0, k < 0.12);
+            band(p, 0.0, 0.0, BAND[0] + self.wave * ease::out_cubic(k), SY * BAND[2], js::max(1.0, BAND[1] * (1.0 - k)), 1.15 - k, &c[3..], |g| js::sin(g) < 0.0, k < 0.12);
         }
     }
     fn draw(&mut self, p: &mut Painter, _t: f64, _o: &Opts) {
@@ -341,19 +468,19 @@ impl Sim for Smite {
             let u = seg(t, 0.0, MARK);
             let k = smooth(0.0, 0.08, t);
             let spin = t * 3.0;
-            let rr = lerp(26.0, 8.0, ease::in_out_cubic(u));
+            let rr = lerp(MARK_RING, 8.0, ease::in_out_cubic(u));
             p.on(Layer::Back);
             oval(p, 0.0, 0.0, rr, rr * SY, |g: f64| if js::sin(g * 4.0 + spin) > 0.0 { WHITE } else { c[5] }, k * (0.65 + 0.35 * js::sin(t * 40.0)), None);
             oval(p, 0.0, 1.0, rr, rr * SY, c[3], k * 0.6, Some(&|g: f64| js::sin(g) > 0.0));
             p.on(Layer::Base);
-            let l = (3.0 + 8.0 * ease::out_back_s(clamp01(t / 0.2), 2.0)) * if t > MARK { 1.0 + 0.6 * seg(t, MARK, HIT) } else { 1.0 };
+            let l = (MARK_L[0] + MARK_L[1] * ease::out_back_s(clamp01(t / 0.2), MARK_L[2])) * if t > MARK { 1.0 + MARK_L[3] * seg(t, MARK, HIT) } else { 1.0 };
             for i in 0..4 {
                 let a = spin * 0.3 + (i as f64 * PI) / 2.0;
                 let len = if i % 2 != 0 { l * 0.6 } else { l };
                 p.line(0.0, -2.0, js::cos(a) * len, -2.0 + js::sin(a) * len, |v: f64| if v < 0.4 { WHITE } else { c[5] }, |v: f64| 1.2 - v);
             }
             p.px(0.0, -2.0, WHITE);
-            p.glow(0.0, -2.0, 14.0 + 10.0 * u, c[5], 0.5 * k);
+            p.glow(0.0, -2.0, MARK_GLOW[0] + MARK_GLOW[1] * u, c[5], 0.5 * k);
             p.glow_line(0.0, TOP + 6.0, 0.0, -2.0, 5.0, c[4], 0.12 * u);
         }
         self.hammer(p);
@@ -366,30 +493,30 @@ impl Sim for Smite {
         }
         let k = seg(t, HIT, HIT + 0.42);
         if t >= HIT && k < 1.0 {
-            band(p, 0.0, 0.0, 6.0 + self.wave * ease::out_cubic(k), SY * 0.8, js::max(1.0, 5.0 * (1.0 - k)), 1.15 - k, &c[3..], |g| js::sin(g) >= 0.0, k < 0.12);
+            band(p, 0.0, 0.0, BAND[0] + self.wave * ease::out_cubic(k), SY * BAND[2], js::max(1.0, BAND[1] * (1.0 - k)), 1.15 - k, &c[3..], |g| js::sin(g) >= 0.0, k < 0.12);
         }
         // the air shock: a dome of light thrown up over the hit
         let d = seg(t, HIT, HIT + 0.28);
         if t >= HIT && d < 1.0 {
-            let r = 8.0 + 40.0 * ease::out_cubic(d);
+            let r = DOME[0] + DOME[1] * ease::out_cubic(d);
             p.arc(0.0, 0.0, r, js::max(1.0, 3.0 * (1.0 - d)), PI, TAU, |_u: f64, v: f64| if d < 0.2 || v > 0.6 { WHITE } else { c[5] }, 1.1 - d);
             let mut g = PI * 1.1;
             while g < TAU - 0.2 {
-                p.glow(js::cos(g) * r, js::sin(g) * r, 8.0, c[5], 0.3 * (1.0 - d));
+                p.glow(js::cos(g) * r, js::sin(g) * r, DOME[2], c[5], 0.3 * (1.0 - d));
                 g += 0.5;
             }
         }
         // the white hero frame
         if (HIT..HIT + 0.07).contains(&t) {
-            p.circle(0.0, -6.0, 16.0, WHITE, 1.0);
-            p.circle(0.0, -6.0, 19.0, c[6], 0.6);
+            p.circle(0.0, -6.0, HERO[0], WHITE, 1.0);
+            p.circle(0.0, -6.0, HERO[1], c[6], 0.6);
         }
         for b in &self.chips.list {
             chip(p, b, &self.st);
         }
         self.ps.draw(p, Some(Pass::Front));
         if (HIT..HIT + 0.25).contains(&t) {
-            sparkle(p, 0.0, -8.0, 16.0 * (1.0 - (t - HIT) / 0.25), WHITE, c[5], 0.7);
+            sparkle(p, 0.0, -8.0, FLASH_ARM * (1.0 - (t - HIT) / 0.25), WHITE, c[5], 0.7);
         }
         self.lights.draw(p);
     }

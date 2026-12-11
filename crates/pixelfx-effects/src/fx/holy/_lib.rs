@@ -5,6 +5,7 @@
 
 #![allow(dead_code)]
 
+use pixelfx::core::bounds::{reach, Fly};
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -225,9 +226,9 @@ impl Feathers {
         let r = &self.r;
         let side = r.sign();
         let ph = r.range(0.0, TAU);
-        let w = r.range(3.2, 4.6);
-        let amp = r.range(6.0, 11.0);
-        let sink = r.range(14.0, 24.0);
+        let w = r.range(FEATHER_W[0], FEATHER_W[1]);
+        let amp = r.range(FEATHER_AMP[0], FEATHER_AMP[1]);
+        let sink = r.range(FEATHER_SINK[0], FEATHER_SINK[1]);
         let va = r.range(-9.0, 9.0);
         let tilt = r.range(-0.35, 0.35);
         self.list.push(Feather {
@@ -276,13 +277,13 @@ impl Feathers {
                 continue;
             }
             // the throw: drag kills it fast while it spins
-            f.vx -= f.vx * 3.4 * dt;
-            f.vy -= f.vy * 3.4 * dt;
+            f.vx -= f.vx * FEATHER_DRAG * dt;
+            f.vy -= f.vy * FEATHER_DRAG * dt;
             let s = smooth(0.1, 0.6, f.age);
             let ph = f.age * f.w + f.ph;
             let c = js::cos(ph);
             // the flutter: a swing across, a sink that's fastest through the bottom of each swing
-            f.x += (f.vx + js::sin(ph) * f.amp * s * 0.9) * dt;
+            f.x += (f.vx + js::sin(ph) * f.amp * s * FLUTTER) * dt;
             f.y += (f.vy + f.sink * s * (c * c * 1.5 - 0.2)) * dt;
             // it lies along its swing, tipping up at each end
             let rest = js::round(f.a / PI) * PI + f.tilt + js::sin(ph) * 0.6;
@@ -365,4 +366,113 @@ pub fn plus(p: &mut Painter, x: f64, y: f64, l: f64, th: f64, r: &[u32], a: f64,
         }
         j += 1.0;
     }
+}
+
+// ---- geometry: how far the holy effects reach from their origin. The generic bounds live in `pixelfx::core::bounds`.
+
+/// A thrown feather brakes at `FEATHER_DRAG`, rocks across at `FLUTTER` of its swing `amp` and sinks.
+pub const FEATHER_DRAG: f64 = 3.4;
+pub const FLUTTER: f64 = 0.9;
+/// The rocking rate, swing and sink a feather draws when the caller sets none.
+pub const FEATHER_W: [f64; 2] = [3.2, 4.6];
+pub const FEATHER_AMP: [f64; 2] = [6.0, 11.0];
+pub const FEATHER_SINK: [f64; 2] = [14.0, 24.0];
+
+/// The box of an actor's mask with a cell of outline round it.
+pub fn actor_box(a: &Actor) -> Extent {
+    Extent::new(1.0 - a.x, 1.0 - a.y, a.x + a.w + 1.0, a.y + a.h + 1.0)
+}
+
+/// The cells a sparkle of `arm` reaches: its glow of `4 + 2 round(arm)`.
+pub fn sparkle_reach(x: f64, y: f64, arm: f64) -> Extent {
+    reach(x, y, 4.0 + 2.0 * js::round(arm))
+}
+
+/// The box a body flies in under `ax`, `ay` (px/s², each a range) and drag `kx`, `ky` (1/s): `sim_span` axis by axis,
+/// the start ranges of `f` added. Generic (`bounds` keeps its own copy private).
+pub fn drift(f: &Fly, ax: [f64; 2], ay: [f64; 2], kx: f64, ky: f64) -> Extent {
+    let axis = |x0: [f64; 2], v: [f64; 2], a: [f64; 2], k: f64| {
+        let mut m = [f64::MAX, f64::MIN];
+        for v0 in v {
+            for a0 in a {
+                let s = sim_span(v0, a0, k, f.life);
+                m = [m[0].min(s[0]), m[1].max(s[1])];
+            }
+        }
+        [x0[0] + m[0], x0[1] + m[1]]
+    };
+    let [x0, x1] = axis(f.x, f.vx, ax, kx);
+    let [y0, y1] = axis(f.y, f.vy, ay, ky);
+    Extent::new(-x0, -y0, x1, y1)
+}
+
+/// Embers (`P::EMBER`) of `size`: drag 1.6, a rise of 10 to 50 and a sway of 45, a glow of `3 + size`.
+pub fn ember(f: &Fly, size: f64) -> Extent {
+    drift(f, [-45.0, 45.0], [-50.0, -10.0], 1.6, 1.6).grow(3.0 + size + 0.5)
+}
+
+/// A streak (`P::STREAK`) that runs from (`x0`, `y0`) to (`x1`, `y1`): its trail is up to 7 long, its glow 4.
+pub fn streak(x0: f64, y0: f64, x1: f64, y1: f64) -> Extent {
+    reach(x0, y0, 7.5).union(reach(x1, y1, 7.5))
+}
+
+/// Where the centre of a loose feather (`Feathers`) goes when thrown as `f` says, with a sink in `sink` and a swing in
+/// `amp`: the throw brakes at `FEATHER_DRAG` while the rocking and the sink add up in step with it. The rocking
+/// phase and rate are scanned and the box is the one the whole path stays in, a pixel more.
+pub fn feather_path(f: &Fly, sink: [f64; 2], amp: [f64; 2]) -> Extent {
+    const DT: f64 = 0.004;
+    let steps = (f.life / DT) as usize;
+    let carry: Vec<f64> = (1..=steps).map(|n| (1.0 - js::exp(-FEATHER_DRAG * n as f64 * DT)) / FEATHER_DRAG).collect();
+    let mut m = [0.0f64; 4];
+    for wi in 0..=8 {
+        let w = FEATHER_W[0] + (FEATHER_W[1] - FEATHER_W[0]) * wi as f64 / 8.0;
+        for pi in 0..32 {
+            let ph0 = TAU * pi as f64 / 32.0;
+            let (mut swing, mut fall) = (0.0, 0.0);
+            for (n, lv) in carry.iter().enumerate() {
+                let age = (n + 1) as f64 * DT;
+                let (s, ph) = (smooth(0.1, 0.6, age), age * w + ph0);
+                let c = js::cos(ph);
+                swing += js::sin(ph) * s * FLUTTER * DT;
+                fall += s * (c * c * 1.5 - 0.2) * DT;
+                for v in f.vx {
+                    for a in amp {
+                        let x = v * lv + a * swing;
+                        m[0] = m[0].min(x);
+                        m[1] = m[1].max(x);
+                    }
+                }
+                for v in f.vy {
+                    for k in sink {
+                        let y = v * lv + k * fall;
+                        m[2] = m[2].min(y);
+                        m[3] = m[3].max(y);
+                    }
+                }
+            }
+        }
+    }
+    Extent::new(-(f.x[0] + m[0]) + 1.0, -(f.y[0] + m[2]) + 1.0, f.x[1] + m[1] + 1.0, f.y[1] + m[3] + 1.0)
+}
+
+/// A loose feather of length `len` over its path: its glow of `4 + len / 2` is wider than the vane.
+pub fn loose_feather(f: &Fly, sink: [f64; 2], amp: [f64; 2], len: f64) -> Extent {
+    feather_path(f, sink, amp).grow(4.0 + len / 2.0 + 0.5)
+}
+
+/// What `a` reaches when every point of it is the start of `b`.
+pub fn plus_box(a: Extent, b: Extent) -> Extent {
+    Extent::new(a.l + b.l, a.t + b.t, a.r + b.r, a.b + b.b)
+}
+
+/// How far the least and greatest `ease::out_back_s(_, s)` overshoots 1.
+pub fn back_peak(s: f64) -> f64 {
+    1.0 + 4.0 * s * s * s / (27.0 * (s + 1.0) * (s + 1.0))
+}
+
+/// How far a `bolt` of `jag` and `depth` from a chord `l` long strays from it: each level shifts its new points by
+/// at most `jag` of the segment it halves, and a segment is at most `hypot(1/2, jag)` of the one before.
+pub fn bolt_dev(l: f64, jag: f64, depth: f64) -> f64 {
+    let q = js::hypot(0.5, jag);
+    (0..depth as usize).map(|k| jag * l * js::pow(q, k as f64)).sum()
 }

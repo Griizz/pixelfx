@@ -1,4 +1,6 @@
-use super::lib_::{oval, recolor, shape_of};
+use super::lib_::{actor_box, back_peak, oval, recolor, shape_of, sparkle_reach};
+use pixelfx::core::bounds::{ellipse_reach, reach, twinkle, Fly};
+use pixelfx::core::fx::Geometry;
 use pixelfx::core::js;
 use pixelfx::core::*;
 use std::collections::HashMap;
@@ -8,7 +10,7 @@ pub static EFFECT: Effect = Effect {
         name: "Heal",
         desc: "Petals of light bloom under the feet, a hoop of light rises up the body restoring its colour and leaving sparkles, and motes spiral up and pop into tiny hearts.",
         tags: &["holy", "heal", "restore", "buff", "petals", "hearts", "character", "one-shot"],
-        geometry: fixed!(size: [80.0, 104.0], origin: [40.0, 92.0]),
+        geometry,
         duration: 1.9,
         loop_: false,
         fps: 30.0,
@@ -54,6 +56,69 @@ const LIFT0: f64 = 0.16;
 const LIFT1: f64 = 0.74;
 const TOPY: f64 = -43.0;
 const HEART: [&[u8]; 4] = [b".#.#.", b"#####", b".###.", b"..#.."];
+// a heart's glow; petals stand `PETAL_RB` from the feet, reach `PETAL_BLOOM` of their length at most, up to `PETAL_H`
+// tall and `PETAL_W` wide, their tips glowing `PETAL_GLOW`; the warm pool under them (y, radius)
+const HEART_GLOW: f64 = 6.0;
+const PETAL_RB: f64 = 6.0;
+const PETAL_BLOOM: f64 = 1.2;
+const PETAL_H: [f64; 2] = [7.0, 9.0];
+const PETAL_W: [f64; 2] = [4.2, 5.2];
+const PETAL_GLOW: f64 = 5.0;
+const POOL: [f64; 2] = [-2.0, 30.0];
+// the hoop ends `HOOP_R1` wide; its glows sit every `HOOP_STEP` of its radius, two steps out, `HOOP_GLOW` wide; the
+// glow that rides with it, and the flash at the top (two lights and a sparkle of `TOP_ARM`)
+const HOOP_R1: f64 = 12.0;
+const HOOP_STEP: f64 = 0.45;
+const HOOP_GLOW: f64 = 8.0;
+const RIDE_GLOW: f64 = 18.0;
+const TOP_LIGHT: [f64; 2] = [26.0, 10.0];
+const TOP_ARM: f64 = 8.0;
+// the petals' motes spiral up at `RIDE_V` for `RIDE_LIFE` at `RIDE_R0` of the hoop's radius from y -1; the hearts' from
+// `HEART_R0` out and `HEART_Y` about the top, at `HEART_V` for `HEART_LIFE`; each pops into a heart or a sparkle that
+// rises `POP_RISE` (heart, sparkle) and glows `POP_GLOW`
+const RIDE_V: [f64; 2] = [46.0, 58.0];
+const RIDE_LIFE: [f64; 2] = [0.75, 0.95];
+const RIDE_R0: f64 = 0.9;
+const RIDE_Y0: f64 = -1.0;
+const HEART_R0: [f64; 2] = [12.0, 18.0];
+const HEART_Y: [f64; 2] = [-2.0, 4.0];
+const HEART_V: [f64; 2] = [14.0, 34.0];
+const HEART_LIFE: [f64; 2] = [0.35, 0.6];
+const POP_RISE: [f64; 2] = [6.0, 5.0];
+const POP_GLOW: f64 = 10.0;
+// the hoop leaves stars on the body's rim: sideways `SPARK_X` off it, `SPARK_VX`, `SPARK_VY`, `SPARK_LIFE`, `SPARK_SIZE`
+const SPARK_X: f64 = 2.0;
+const SPARK_VX: f64 = 4.0;
+const SPARK_VY: [f64; 2] = [4.0, 12.0];
+const SPARK_LIFE: [f64; 2] = [0.3, 0.55];
+const SPARK_SIZE: [f64; 2] = [0.6, 1.6];
+
+// the character and its outline, the pool, the petals, the hoop and its glows, the motes with the hearts and
+// sparkles they pop into, the stars the hoop leaves on the body and the flash at the top; the hoop's radius and the
+// petals' length and height move them
+fn geometry(o: &Opts) -> Geometry {
+    let a = o.actor().unwrap();
+    let (pr, len, height) = (o.num("hoop"), o.num("petal_length"), o.num("petal_height"));
+    let mut e = actor_box(a).union(reach(0.0, POOL[0], POOL[1])).union(reach(0.0, 1.0, RIDE_GLOW)).union(reach(0.0, TOPY, RIDE_GLOW));
+    // `bloom` swells to `back_peak(1.8)` and shrinks to `back_peak(1.4)` (as `1 - in_back`)
+    let b = back_peak(1.8) * back_peak(1.4);
+    let rt = PETAL_RB + len * js::min(PETAL_BLOOM, b);
+    let pad = PETAL_W[1] + 1.0 + 0.5;
+    e = e.union(Extent::new(rt + pad, rt * SY + PETAL_H[1] * b * height + pad, rt + pad, rt * SY + pad));
+    let hr = js::max(pr, HOOP_R1);
+    e = e.union(ellipse_reach(0.0, 0.0, hr, hr * SY)).union(ellipse_reach(0.0, TOPY, hr, hr * SY));
+    let step = 2.0 * HOOP_STEP * hr;
+    e = e.union(reach(step, 0.0, HOOP_GLOW)).union(reach(-step, 0.0, HOOP_GLOW)).union(reach(step, TOPY, HOOP_GLOW)).union(reach(-step, TOPY, HOOP_GLOW));
+    let pop = POP_GLOW + 0.5;
+    let ride = pr * RIDE_R0 + pop;
+    let climb = RIDE_V[1] * RIDE_LIFE[1] + POP_RISE[0].max(POP_RISE[1]);
+    e = e.union(Extent::new(ride, -RIDE_Y0 + climb + pop, ride, RIDE_Y0 + pop));
+    let top = -(TOPY + HEART_Y[0]) + HEART_V[1] * HEART_LIFE[1] + POP_RISE[0].max(POP_RISE[1]) + pop;
+    e = e.union(Extent::new(HEART_R0[1] + pop, top, HEART_R0[1] + pop, TOPY + HEART_Y[1] + pop));
+    e = e.union(reach(0.0, TOPY, TOP_LIGHT[0])).union(sparkle_reach(0.0, TOPY, TOP_ARM));
+    let stars = Fly::at(0.0, 0.0, SPARK_LIFE[1]).x(a.x - SPARK_X, a.x + a.w + SPARK_X).y(a.y, a.y + a.h).speed([-SPARK_VX, SPARK_VX], [-SPARK_VY[1], -SPARK_VY[0]]);
+    e.union(twinkle(&stars, SPARK_SIZE[1])).slack().geometry()
+}
 
 // a tiny heart of light: cream body, a white glint, a warm rim
 fn heart(p: &mut Painter, x: f64, y: f64, c: &[u32], a: f64) {
@@ -69,7 +134,7 @@ fn heart(p: &mut Painter, x: f64, y: f64, c: &[u32], a: f64) {
             }
         }
     }
-    p.glow(x, y, 6.0, c[5], 0.4 * a);
+    p.glow(x, y, HEART_GLOW, c[5], 0.4 * a);
 }
 
 struct Petal {
@@ -117,7 +182,7 @@ fn hoop_y(tt: f64) -> f64 {
     lerp(0.0, TOPY, ease::in_out_sine(seg(tt, LIFT0, LIFT1)))
 }
 fn hoop_r(tt: f64, pr: f64) -> f64 {
-    lerp(pr, 12.0, seg(tt, LIFT0, LIFT1))
+    lerp(pr, HOOP_R1, seg(tt, LIFT0, LIFT1))
 }
 
 pub fn create(o: &Opts) -> Box<dyn Sim> {
@@ -133,21 +198,21 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
     // petals, each blooming on its own beat round the ring
     let (np, pr) = (o.num("petals") as usize, o.num("hoop"));
     let stride = if np % 3 == 0 { 1 } else { 3 };
-    let petals: Vec<Petal> = (0..np).map(|k| Petal { a: (k as f64 / np as f64) * TAU + 0.2, t0: 0.02 + ((k * stride) % np) as f64 * 0.035, w: r.range(4.2, 5.2) }).collect();
+    let petals: Vec<Petal> = (0..np).map(|k| Petal { a: (k as f64 / np as f64) * TAU + 0.2, t0: 0.02 + ((k * stride) % np) as f64 * 0.035, w: r.range(PETAL_W[0], PETAL_W[1]) }).collect();
     // motes riding a spiral up round the body
     let mut motes = Vec::new();
     for (k, pe) in petals.iter().enumerate() {
-        let v = r.range(46.0, 58.0);
-        let life = r.range(0.75, 0.95);
-        motes.push(Mote { t0: 0.2 + k as f64 * 0.05, th0: pe.a, r0: pr * 0.9, y0: -1.0, w: 4.2 * if k % 2 != 0 { 1.0 } else { -1.0 }, v, life, kind: k % 2 != 0 });
+        let v = r.range(RIDE_V[0], RIDE_V[1]);
+        let life = r.range(RIDE_LIFE[0], RIDE_LIFE[1]);
+        motes.push(Mote { t0: 0.2 + k as f64 * 0.05, th0: pe.a, r0: pr * RIDE_R0, y0: RIDE_Y0, w: 4.2 * if k % 2 != 0 { 1.0 } else { -1.0 }, v, life, kind: k % 2 != 0 });
     }
     let hearts = o.num("hearts") as usize;
     for k in 0..hearts {
         let t0 = LIFT1 + r.range(0.0, 0.06);
-        let r0 = r.range(12.0, 18.0);
-        let y0 = TOPY + r.range(-2.0, 4.0);
-        let v = r.range(14.0, 34.0);
-        let life = r.range(0.35, 0.6);
+        let r0 = r.range(HEART_R0[0], HEART_R0[1]);
+        let y0 = TOPY + r.range(HEART_Y[0], HEART_Y[1]);
+        let v = r.range(HEART_V[0], HEART_V[1]);
+        let life = r.range(HEART_LIFE[0], HEART_LIFE[1]);
         motes.push(Mote { t0, th0: (k as f64 / hearts as f64) * TAU, r0, y0, w: 3.6 * if k % 2 != 0 { 1.0 } else { -1.0 }, v, life, kind: (k + 1) % 2 != 0 });
     }
     Box::new(Heal { c, r, ps, lights, rows, petals, motes, t: 0.0, burst: false, last_row: 1.0, pr, len: o.num("petal_length"), height: o.num("petal_height"), sparkle: o.num("sparkles"), drain: o.num("drain") })
@@ -172,9 +237,9 @@ impl Heal {
         }
         let ca = js::cos(g);
         let sa = js::sin(g);
-        let rb = 6.0;
-        let rt = rb + self.len * js::min(1.2, b);
-        let h = (if !k.is_multiple_of(2) { 7.0 } else { 9.0 }) * b * self.height;
+        let rb = PETAL_RB;
+        let rt = rb + self.len * js::min(PETAL_BLOOM, b);
+        let h = (if !k.is_multiple_of(2) { PETAL_H[0] } else { PETAL_H[1] }) * b * self.height;
         let bx = ca * rb;
         let by = sa * rb * SY;
         let tx = ca * rt;
@@ -210,7 +275,7 @@ impl Heal {
             }
             p.blend_px(sx, sy, if u < 0.45 { c[3] } else { c[4] }, if back { 0.6 } else { 0.45 });
         });
-        p.glow(tx, ty, 5.0, c[5], 0.35 * js::min(1.0, b));
+        p.glow(tx, ty, PETAL_GLOW, c[5], 0.35 * js::min(1.0, b));
     }
 
     // the hoop of light rising up the body
@@ -228,7 +293,7 @@ impl Heal {
         if !back {
             oval(p, 0.0, y + 1.0, r - 0.5, r * SY, c[4], 1.0, Some(keep));
             for i in -2..=2 {
-                p.glow(i as f64 * r * 0.45, y, 8.0, c[5], 0.32);
+                p.glow(i as f64 * r * HOOP_STEP, y, HOOP_GLOW, c[5], 0.32);
             }
         }
     }
@@ -270,9 +335,9 @@ impl Heal {
             if u < 0.12 {
                 sparkle(p, x, y, 3.0, WHITE, c[6], 0.5);
             } else if m.kind {
-                heart(p, x, y - u * 6.0, c, k);
+                heart(p, x, y - u * POP_RISE[0], c, k);
             } else {
-                sparkle(p, x, y - u * 5.0, 1.0 + 2.0 * k * (0.7 + 0.3 * js::sin(a * 30.0)), WHITE, c[5], 0.45 * k);
+                sparkle(p, x, y - u * POP_RISE[1], 1.0 + 2.0 * k * (0.7 + 0.3 * js::sin(a * 30.0)), WHITE, c[5], 0.45 * k);
             }
         }
     }
@@ -289,12 +354,12 @@ impl Sim for Heal {
             while y > yy {
                 if let Some(xs) = self.rows.get(&(y as i64)) {
                     if r.chance(self.sparkle) {
-                        let x = r.pick(xs) + r.range(-1.0, 1.0) * 2.0;
-                        let vx = r.range(-4.0, 4.0);
-                        let vy = -r.range(4.0, 12.0);
-                        let life = r.range(0.3, 0.55);
+                        let x = r.pick(xs) + r.range(-1.0, 1.0) * SPARK_X;
+                        let vx = r.range(-SPARK_VX, SPARK_VX);
+                        let vy = -r.range(SPARK_VY[0], SPARK_VY[1]);
+                        let life = r.range(SPARK_LIFE[0], SPARK_LIFE[1]);
                         let col = if r.chance(0.5) { WHITE } else { c[6] };
-                        let size = r.range(0.6, 1.6);
+                        let size = r.range(SPARK_SIZE[0], SPARK_SIZE[1]);
                         self.ps.spawn(P::STAR, x, y, vx, vy, life, col, size, 0.0, 0);
                     }
                 }
@@ -304,8 +369,8 @@ impl Sim for Heal {
         }
         if !self.burst && t >= LIFT1 {
             self.burst = true;
-            self.lights.add(0.0, TOPY, 26.0, c[5], 0.55, 0.3);
-            self.lights.add(0.0, TOPY, 10.0, WHITE, 0.45, 0.08);
+            self.lights.add(0.0, TOPY, TOP_LIGHT[0], c[5], 0.55, 0.3);
+            self.lights.add(0.0, TOPY, TOP_LIGHT[1], WHITE, 0.45, 0.08);
         }
         self.ps.update(dt);
         self.lights.update(dt);
@@ -318,7 +383,7 @@ impl Sim for Heal {
         // a warm pool under the flower
         let pool = smooth(0.0, 0.2, t) * (1.0 - smooth(1.3, 1.75, t));
         if pool > 0.0 {
-            p.glow(0.0, -2.0, 30.0, self.c[4], 0.3 * pool);
+            p.glow(0.0, POOL[0], POOL[1], self.c[4], 0.3 * pool);
         }
         p.on(Layer::Back);
         for k in 0..self.petals.len() {
@@ -364,7 +429,7 @@ impl Sim for Heal {
                 1.0,
             );
             if t > LIFT0 && !done {
-                p.glow(0.0, yy, 18.0, c[5], 0.35);
+                p.glow(0.0, yy, RIDE_GLOW, c[5], 0.35);
             }
         }
         for k in 0..self.petals.len() {
@@ -372,7 +437,7 @@ impl Sim for Heal {
         }
         self.hoop(p, false);
         if (LIFT1..LIFT1 + 0.25).contains(&t) {
-            sparkle(p, 0.0, TOPY, 8.0 * (1.0 - (t - LIFT1) / 0.25), WHITE, c[5], 0.6);
+            sparkle(p, 0.0, TOPY, TOP_ARM * (1.0 - (t - LIFT1) / 0.25), WHITE, c[5], 0.6);
         }
         self.riders(p, false);
         self.ps.draw(p, Some(Pass::Front));

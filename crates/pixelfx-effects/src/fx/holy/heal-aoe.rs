@@ -1,4 +1,6 @@
-use super::lib_::{oval, plus};
+use super::lib_::{back_peak, ember, oval, plus, sparkle_reach};
+use pixelfx::core::bounds::{ellipse_reach, mote, reach, twinkle, Fly};
+use pixelfx::core::fx::Geometry;
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -7,7 +9,7 @@ pub static EFFECT: Effect = Effect {
         name: "Healing ring",
         desc: "A seed of green light sinks into the floor and a soft ring rolls out from it; the floor glows where it passes and plus signs sprout and float up.",
         tags: &["holy", "heal", "aoe", "ring", "plus", "ground", "one-shot"],
-        geometry: fixed!(size: [256.0, 136.0], origin: [128.0, 104.0]),
+        geometry,
         duration: 2.9,
         loop_: false,
         fps: 30.0,
@@ -34,6 +36,79 @@ pub static EFFECT: Effect = Effect {
 
 const SY: f64 = 0.2;
 const SEED: f64 = 0.3;
+// plus signs rise `RISE`, sway `SWAY`, are up to `PLUS_L` long (before the pop's overshoot and the plus size) and glow
+// `SPROUT_GLOW.0 + SPROUT_GLOW.1 l`; the ring's lights glow `RING_GLOW` at eight points and its crest blades stand
+// `CREST.0 + CREST.1` high
+const RISE: [f64; 2] = [18.0, 34.0];
+const SWAY: f64 = 1.5;
+const PLUS_L: f64 = 4.0;
+const POP_S: f64 = 2.6;
+const SPROUT_GLOW: [f64; 2] = [7.0, 2.0];
+const SPROUT_ARM: f64 = 3.0;
+const RING_GLOW: f64 = 16.0;
+const CREST: [f64; 2] = [1.0, 4.0];
+const RIDER_ARM: f64 = 3.0;
+// the seed: sparkle arm `SEED_ARM.0 + SEED_ARM.1`, glow `SEED_GLOW.0 + SEED_GLOW.1`, flare `FLARE`, at y -3; the gather
+// of streaks from `GATHER` out and `GATHER_LIFT` up; the jet rises `JET` (floor, rise, drift), glows `JET_GLOW` round
+// its line, `JET_W` wide, ends in a sparkle of `JET_ARM`
+const SEED_ARM: [f64; 2] = [2.0, 4.0];
+const SEED_GLOW: [f64; 2] = [10.0, 16.0];
+const FLARE: f64 = 22.0;
+const GATHER: [f64; 2] = [24.0, 48.0];
+const GATHER_LIFT: [f64; 2] = [1.0, 8.0];
+const JET: [f64; 3] = [4.0, 46.0, 10.0];
+const JET_GLOW: f64 = 12.0;
+const JET_W: f64 = 3.4;
+const JET_ARM: [f64; 2] = [1.0, 4.0];
+// the lights (y, radius), the jet of motes (x, y, vx, vy, life, size), the stars thrown up (speed, life, size), the dew
+// where plus signs break the floor (x, vx, vy, life, size) and rising off it (vx, vy, life)
+const LIGHT: [[f64; 2]; 2] = [[-16.0, 76.0], [-6.0, 28.0]];
+const SPURT_X: f64 = 2.0;
+const SPURT_Y: [f64; 2] = [2.0, 10.0];
+const SPURT_VX: f64 = 25.0;
+const SPURT_VY: [f64; 2] = [80.0, 170.0];
+const SPURT_LIFE: [f64; 2] = [0.3, 0.6];
+const SPURT_SIZE: [f64; 2] = [0.6, 1.0];
+const STAR_V: [f64; 2] = [40.0, 120.0];
+const STAR_LIFE: [f64; 2] = [0.4, 0.8];
+const STAR_SIZE: [f64; 2] = [0.6, 2.0];
+const DEW_X: f64 = 3.0;
+const DEW_VX: f64 = 10.0;
+const DEW_VY: [f64; 2] = [15.0, 40.0];
+const DEW_LIFE: [f64; 2] = [0.3, 0.6];
+const DEW_SIZE: [f64; 2] = [0.5, 1.2];
+const MIST_VX: f64 = 5.0;
+const MIST_VY: [f64; 2] = [10.0, 30.0];
+const MIST_LIFE: [f64; 2] = [0.5, 1.0];
+
+// the ring at its widest (its band, crest, riders and glows), the plus signs sprouting anywhere within it and the dew
+// they splash, the mist off the floor, the seed with its gather, flare and jet, the stars and the lights; the reach and
+// the ring's width, the rise and the plus size move them
+fn geometry(o: &Opts) -> Geometry {
+    let (reach_o, ring_w, rise_k, plus_size) = (o.num("reach"), o.num("ring_width"), o.num("rise"), o.num("plus_size"));
+    let ring = ellipse_reach(0.0, 0.0, reach_o + ring_w, (reach_o + ring_w) * SY);
+    let glows = Extent::new(RING_GLOW + 0.5, RING_GLOW + 2.0 + 0.5, RING_GLOW + 0.5, RING_GLOW - 2.0 + 0.5);
+    let crest = Extent::new(0.0, CREST[0] + CREST[1], 0.0, 0.0);
+    let rim = |e: Extent, m: Extent| Extent::new(e.l + m.l, e.t + m.t, e.r + m.r, e.b + m.b);
+    let mut e = rim(ellipse_reach(0.0, 0.0, reach_o + ring_w, (reach_o + ring_w) * SY), glows.union(crest)).union(ring);
+    e = e.union(rim(ellipse_reach(0.0, 0.0, reach_o, reach_o * SY), reach(0.0, 0.0, RIDER_ARM * 2.0 + 4.0)));
+    let l = js::round(PLUS_L * back_peak(POP_S) * plus_size);
+    let g = js::max(SPROUT_GLOW[0] + SPROUT_GLOW[1] * l, 4.0 + 2.0 * js::round(SPROUT_ARM)) + 0.5;
+    let (sx, sy) = (reach_o + SWAY + g, reach_o * SY);
+    e = e.union(Extent::new(sx, sy + 2.0 + RISE[1] * rise_k + g, sx, sy - 2.0 + g));
+    let dew = Fly::at(0.0, -1.0, DEW_LIFE[1]).x(-reach_o - DEW_X, reach_o + DEW_X).y(-reach_o * SY, reach_o * SY).speed([-DEW_VX, DEW_VX], [-DEW_VY[1], -DEW_VY[0]]);
+    e = e.union(twinkle(&dew, DEW_SIZE[1]));
+    let mist = Fly::at(0.0, -1.0, MIST_LIFE[1]).x(-reach_o, reach_o).y(-reach_o * SY, reach_o * SY).speed([-MIST_VX, MIST_VX], [-MIST_VY[1], -MIST_VY[0]]);
+    e = e.union(ember(&mist, 1.0));
+    e = e.union(sparkle_reach(0.0, -3.0, SEED_ARM[0] + SEED_ARM[1])).union(reach(0.0, -3.0, js::max(SEED_GLOW[0] + SEED_GLOW[1], FLARE)));
+    let gather = Extent::new(GATHER[1], GATHER[1] * SY + GATHER_LIFT[1], GATHER[1], GATHER[1] * SY).grow(7.5);
+    let jet = Extent::new(JET_W + JET_GLOW + 0.5, JET[0] + JET[1] + JET[2] + js::max(JET_GLOW, 4.0 + 2.0 * JET_ARM[0] + 2.0 * JET_ARM[1]) + 0.5, JET_W + JET_GLOW + 0.5, 2.0 + JET_GLOW + 0.5);
+    e = e.union(gather).union(jet);
+    let spurt = Fly::at(0.0, 0.0, SPURT_LIFE[1]).x(-SPURT_X, SPURT_X).y(-SPURT_Y[1], -SPURT_Y[0]).speed([-SPURT_VX, SPURT_VX], [-SPURT_VY[1], -SPURT_VY[0]]);
+    let stars = Fly::at(0.0, -3.0, STAR_LIFE[1]).speed([-STAR_V[1], STAR_V[1]], [-STAR_V[1], 0.0]);
+    e = e.union(mote(&spurt, SPURT_SIZE[1])).union(twinkle(&stars, STAR_SIZE[1]));
+    e.union(reach(0.0, LIGHT[0][0], LIGHT[0][1])).union(reach(0.0, LIGHT[1][0], LIGHT[1][1])).slack().geometry()
+}
 
 struct Site {
     x: f64,
@@ -87,7 +162,7 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
             let d = reach * r.range(0.04, 0.92).sqrt();
             let big = i % 5 < 2;
             let t0 = passed(d, reach, roll) + r.range(0.0, 0.06);
-            let rise = r.range(18.0, 34.0) * rise_k;
+            let rise = r.range(RISE[0], RISE[1]) * rise_k;
             let life = r.range(0.9, 1.3);
             let sway = r.range(0.0, TAU);
             Site {
@@ -204,7 +279,7 @@ impl HealAoe {
         if !back {
             for i in 0..8 {
                 let g = (i as f64 / 8.0) * TAU;
-                p.glow(js::cos(g) * fr, js::sin(g) * fr * SY - 2.0, 16.0, c[4], 0.22 * k);
+                p.glow(js::cos(g) * fr, js::sin(g) * fr * SY - 2.0, RING_GLOW, c[4], 0.22 * k);
             }
         }
     }
@@ -218,7 +293,7 @@ impl HealAoe {
             }
             let u = a / s.life;
             let h = s.rise * ease::out_cubic(u);
-            let x = s.x + js::sin(a * 4.0 + s.sway) * 1.5 * u;
+            let x = s.x + js::sin(a * 4.0 + s.sway) * SWAY * u;
             let y = s.z * SY - 2.0 - h;
             let pop = ease::out_back_s(clamp01(a / 0.12), 2.6);
             let end = s.life - 0.15;
@@ -250,7 +325,7 @@ impl HealAoe {
                     j += 1.5;
                 }
             }
-            p.glow(x, y, 7.0 + l * 2.0, c[5], (if back { 0.2 } else { 0.34 }) * if a < end { 1.0 } else { 1.0 - (a - end) / 0.15 });
+            p.glow(x, y, SPROUT_GLOW[0] + l * SPROUT_GLOW[1], c[5], (if back { 0.2 } else { 0.34 }) * if a < end { 1.0 } else { 1.0 - (a - end) / 0.15 });
         }
     }
 }
@@ -263,9 +338,9 @@ impl Sim for HealAoe {
         // the seed gathers
         if t < SEED - 0.04 && r.chance(0.7) {
             let a = r.range(0.0, TAU);
-            let d = r.range(24.0, 48.0);
+            let d = r.range(GATHER[0], GATHER[1]);
             let x = js::cos(a) * d;
-            let y = js::sin(a) * d * SY - r.range(1.0, 8.0);
+            let y = js::sin(a) * d * SY - r.range(GATHER_LIFT[0], GATHER_LIFT[1]);
             let tt = r.range(0.16, 0.24);
             let mut l = js::hypot(x, y + 3.0);
             if l == 0.0 || l.is_nan() {
@@ -277,24 +352,24 @@ impl Sim for HealAoe {
         }
         if !self.released && t >= SEED {
             self.released = true;
-            self.lights.add(0.0, -16.0, 76.0, c[5], 0.85, 0.55);
-            self.lights.add(0.0, -6.0, 28.0, WHITE, 0.8, 0.12);
+            self.lights.add(0.0, LIGHT[0][0], LIGHT[0][1], c[5], 0.85, 0.55);
+            self.lights.add(0.0, LIGHT[1][0], LIGHT[1][1], WHITE, 0.8, 0.12);
             for _ in 0..10 {
-                let x = r.range(-2.0, 2.0);
-                let y = -r.range(2.0, 10.0);
-                let vx = r.range(-25.0, 25.0);
-                let vy = -r.range(80.0, 170.0);
-                let life = r.range(0.3, 0.6);
+                let x = r.range(-SPURT_X, SPURT_X);
+                let y = -r.range(SPURT_Y[0], SPURT_Y[1]);
+                let vx = r.range(-SPURT_VX, SPURT_VX);
+                let vy = -r.range(SPURT_VY[0], SPURT_VY[1]);
+                let life = r.range(SPURT_LIFE[0], SPURT_LIFE[1]);
                 let col = if r.chance(0.5) { WHITE } else { c[6] };
-                let size = r.range(0.6, 1.0);
+                let size = r.range(SPURT_SIZE[0], SPURT_SIZE[1]);
                 self.ps.spawn(P::MOTE, x, y, vx, vy, life, col, size, 0.0, 0);
             }
             for _ in 0..self.burst {
                 let a = r.range(PI * 1.05, PI * 1.95);
-                let sp = r.range(40.0, 120.0);
-                let life = r.range(0.4, 0.8);
+                let sp = r.range(STAR_V[0], STAR_V[1]);
+                let life = r.range(STAR_LIFE[0], STAR_LIFE[1]);
                 let col = if r.chance(0.5) { WHITE } else { c[6] };
-                let size = r.range(0.6, 2.0);
+                let size = r.range(STAR_SIZE[0], STAR_SIZE[1]);
                 self.ps.spawn(P::STAR, 0.0, -3.0, js::cos(a) * sp, js::sin(a) * sp, life, col, size, 0.0, 0);
             }
         }
@@ -303,12 +378,12 @@ impl Sim for HealAoe {
                 s.popped = true;
                 // a splash of dew where each one breaks the floor
                 for _ in 0..3 {
-                    let x = s.x + r.range(-3.0, 3.0);
-                    let vx = r.range(-10.0, 10.0);
-                    let vy = -r.range(15.0, 40.0);
-                    let life = r.range(0.3, 0.6);
+                    let x = s.x + r.range(-DEW_X, DEW_X);
+                    let vx = r.range(-DEW_VX, DEW_VX);
+                    let vy = -r.range(DEW_VY[0], DEW_VY[1]);
+                    let life = r.range(DEW_LIFE[0], DEW_LIFE[1]);
                     let col = if r.chance(0.5) { WHITE } else { c[6] };
-                    let size = r.range(0.5, 1.2);
+                    let size = r.range(DEW_SIZE[0], DEW_SIZE[1]);
                     self.ps.spawn(P::STAR, x, s.z * SY - 1.0, vx, vy, life, col, size, 0.0, if s.z < 0.0 { 4 } else { 0 });
                 }
             }
@@ -317,9 +392,9 @@ impl Sim for HealAoe {
         if t > SEED + 0.1 && t < 1.9 && r.chance(0.35) {
             let a = r.range(0.0, TAU);
             let d = fr * r.next().sqrt();
-            let vx = r.range(-5.0, 5.0);
-            let vy = -r.range(10.0, 30.0);
-            let life = r.range(0.5, 1.0);
+            let vx = r.range(-MIST_VX, MIST_VX);
+            let vy = -r.range(MIST_VY[0], MIST_VY[1]);
+            let life = r.range(MIST_LIFE[0], MIST_LIFE[1]);
             self.ps.spawn(P::EMBER, js::cos(a) * d, js::sin(a) * d * SY - 1.0, vx, vy, life, c[5], 1.0, 0.0, if js::sin(a) < 0.0 { 4 } else { 0 });
         }
         self.ps.update(dt);
@@ -342,21 +417,21 @@ impl Sim for HealAoe {
         // the seed
         if t < SEED {
             let k = t / SEED;
-            sparkle(p, 0.0, -3.0, 2.0 + 4.0 * k * k, WHITE, c[6], 0.3 + 0.4 * k);
-            p.glow(0.0, -3.0, 10.0 + 16.0 * k, c[4], 0.5 * k);
+            sparkle(p, 0.0, -3.0, SEED_ARM[0] + SEED_ARM[1] * k * k, WHITE, c[6], 0.3 + 0.4 * k);
+            p.glow(0.0, -3.0, SEED_GLOW[0] + SEED_GLOW[1] * k, c[4], 0.5 * k);
         } else if t < SEED + 0.2 {
-            flare(p, 0.0, -3.0, 22.0 * js::pow(1.0 - (t - SEED) / 0.2, 1.5), 1.0 - (t - SEED) / 0.2, &c[3..]);
+            flare(p, 0.0, -3.0, FLARE * js::pow(1.0 - (t - SEED) / 0.2, 1.5), 1.0 - (t - SEED) / 0.2, &c[3..]);
         }
         // as it lets go, a jet of light leaps out of the floor
         let g = seg(t, SEED, SEED + 0.5);
         if g > 0.0 && g < 1.0 {
-            let top = -4.0 - 46.0 * ease::out_cubic(js::min(1.0, g * 2.2)) - 10.0 * g;
+            let top = -JET[0] - JET[1] * ease::out_cubic(js::min(1.0, g * 2.2)) - JET[2] * g;
             let bot = -2.0 - 50.0 * ease::in_quad(seg(g, 0.35, 1.0));
             let w = 1.0 + 2.4 * (1.0 - g);
             if bot - top > 2.0 {
                 p.beam(0.0, bot, 0.0, top, w * 2.0, |u: f64, v: f64| if v < 0.45 { WHITE } else if u > 0.8 { c[5] } else { c[6] }, 1.0);
-                p.glow_line(0.0, bot, 0.0, top, 12.0, c[5], 0.55 * (1.0 - g));
-                sparkle(p, 0.0, top, 4.0 * (1.0 - g) + 1.0, WHITE, c[6], 0.5 * (1.0 - g));
+                p.glow_line(0.0, bot, 0.0, top, JET_GLOW, c[5], 0.55 * (1.0 - g));
+                sparkle(p, 0.0, top, JET_ARM[1] * (1.0 - g) + JET_ARM[0], WHITE, c[6], 0.5 * (1.0 - g));
             }
         }
         self.sprouts(p, false);
