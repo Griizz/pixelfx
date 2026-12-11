@@ -35,7 +35,7 @@ pub fn run(args: &[String]) -> i32 {
             (json, fps, n, ("layers", layers_json(id, &layers)))
         } else {
             let r = render_frames(fx, &RenderOpts { bg: Some("none".into()), ..RenderOpts::default() });
-            let (png, json) = sprite_sheet(id, fx, &r, name);
+            let (png, json) = sprite_sheet(id, fx, &r, name, true);
             save(&pjoin(&[&out, &format!("{id}.png")]), &png);
             save(&pjoin(&[&out, &format!("{id}.json")]), js::json_stringify(&json, 1).as_bytes());
             (json, Json::Num(r.fps), Json::Num(r.n as f64), ("image", Json::Str(format!("{id}.png"))))

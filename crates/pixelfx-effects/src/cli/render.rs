@@ -96,7 +96,7 @@ pub fn run(args: &[String]) -> i32 {
             if flags.on("sheet") {
                 let name = id.split('/').nth(1).unwrap_or("");
                 let json = if flat_only {
-                    let (png, json) = sprite_sheet(&id, fx, &r, name);
+                    let (png, json) = sprite_sheet(&id, fx, &r, name, true);
                     made.push(save(&pjoin(&[&dir, &format!("{name}.png")]), &png));
                     json
                 } else {

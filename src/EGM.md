@@ -19,8 +19,8 @@ Crate wiring. The root `pixelfx` crate is `src/lib.rs`: the engine (`core`) and 
   - `update(dt)`, `t()`, `done()`, `shake_x()`, `shake_y()`
   - `render(actor)`
   - `pixels_ptr() -> *const u8`
-- `[src/wasm.rs:sheet_frames]`: `sheet_frames(id, options) -> Result<Vec<u8>, JsError>`. Every frame of a flat sprite sheet, concatenated as RGBA.
-- `[src/wasm.rs:layer_frames]`: `layer_frames(id, options) -> Result<LayerFrames, JsError>`. `[src/wasm.rs:LayerFrames]` exposes the getter `layers() -> Vec<String>`, the names of the layers the effect drew on, and `take_pixels() -> Vec<u8>`. The catalog's `meta` carries no layers: they exist only after a bake.
+- `[src/wasm.rs:sheet_frames]`: `sheet_frames(id, options) -> Result<SheetFrames, JsError>`. Every frame of a flat sprite sheet, concatenated as RGBA, each cropped to the cell `w` × `h` (see `layer_frames`). `[src/wasm.rs:SheetFrames]` has the getters `w`, `h`, `pivot_x`, `pivot_y` and `take_pixels()`.
+- `[src/wasm.rs:layer_frames]`: `layer_frames(id, options) -> Result<LayerFrames, JsError>`. `[src/wasm.rs:LayerFrames]` exposes the getter `layers() -> Vec<String>`, the names of the layers the effect drew on, the cell (`w`, `h`, `pivot_x`, `pivot_y`) and `take_pixels() -> Vec<u8>`. The cell is the union of the drawn pixels of all frames and layers plus 1 px, clamped to the canvas (`render::Crop::fit`); the pivot is the effect's origin in it. The catalog's `meta` carries no layers: they exist only after a bake.
 
 ## Invariants
 

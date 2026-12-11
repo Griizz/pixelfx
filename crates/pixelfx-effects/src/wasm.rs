@@ -19,7 +19,7 @@ use pixelfx::core::color::pal;
 use pixelfx::core::fx::{clear_frame, composite, composite_layers, create_frame, create_fx, create_split_frame, painter_for, Bg, Effect, Frame, FxInstance, Opts};
 use pixelfx::core::js::{self, Json};
 use pixelfx::core::painter::{Layer, Pass};
-use pixelfx::core::render::{canvas, RenderOpts};
+use pixelfx::core::render::{canvas, Crop, RenderOpts};
 use pixelfx::core::scene::{backdrop, BACKDROPS};
 use crate::fx::categories::CATEGORIES;
 use wasm_bindgen::prelude::*;
@@ -204,34 +204,70 @@ impl Live {
     }
 }
 
-/// The frames of a sprite sheet: the effect alone on transparency at its own size, `round(duration * fps)` frames
-/// (+1 for a one-shot), back to back as RGBA.
+/// The cell of a sheet: its size and the effect's origin in it, as the gallery slices the sheet's pixels.
+/// `layer_frames` and `sheet_frames` crop to the union of the drawn pixels of all frames (and layers) plus 1 px.
 #[wasm_bindgen]
-pub fn sheet_frames(id: &str, options: &str) -> Result<Vec<u8>, JsError> {
+pub struct SheetFrames {
+    w: usize,
+    h: usize,
+    pivot: [f64; 2],
+    pixels: Vec<u8>,
+}
+
+#[wasm_bindgen]
+impl SheetFrames {
+    #[wasm_bindgen(getter)]
+    pub fn w(&self) -> usize {
+        self.w
+    }
+    #[wasm_bindgen(getter)]
+    pub fn h(&self) -> usize {
+        self.h
+    }
+    #[wasm_bindgen(getter)]
+    pub fn pivot_x(&self) -> f64 {
+        self.pivot[0]
+    }
+    #[wasm_bindgen(getter)]
+    pub fn pivot_y(&self) -> f64 {
+        self.pivot[1]
+    }
+    pub fn take_pixels(&mut self) -> Vec<u8> {
+        std::mem::take(&mut self.pixels)
+    }
+}
+
+/// The frames of a sprite sheet: the effect alone on transparency, `round(duration * fps)` frames (+1 for a
+/// one-shot), back to back as RGBA, each cropped to the cell `w` × `h` with the origin at `pivot`.
+#[wasm_bindgen]
+pub fn sheet_frames(id: &str, options: &str) -> Result<SheetFrames, JsError> {
     let e = effect(id)?;
     let m = &e.meta;
-    let size = canvas(e, &RenderOpts { options: Some(opts(options)?), ..RenderOpts::default() }, m.fps).size;
-    let (w, h) = (size[0] as usize, size[1] as usize);
+    let c = canvas(e, &RenderOpts { options: Some(opts(options)?), ..RenderOpts::default() }, m.fps);
+    let (w, h) = (c.size[0] as usize, c.size[1] as usize);
     let n = js::max(1.0, js::round(m.duration * m.fps) + if m.loop_ { 0.0 } else { 1.0 }) as usize;
     let mut inst = create_fx(e, &opts(options)?);
     let mut frame = create_frame(w, h, 0, 0);
-    let mut out = vec![0u8; n * w * h * 4];
-    for (i, px) in out.chunks_exact_mut(w * h * 4).enumerate() {
+    let mut full = vec![0u8; n * w * h * 4];
+    for (i, px) in full.chunks_exact_mut(w * h * 4).enumerate() {
         if i > 0 {
             inst.update(1.0 / m.fps);
         }
         inst.draw(clear_frame(&mut frame), None);
         composite(&frame, px, Bg::None, 1.0);
     }
-    Ok(out)
+    let crop = Crop::fit(w, h, c.origin, full.chunks_exact(w * h * 4));
+    let pixels = full.chunks_exact(w * h * 4).flat_map(|f| crop.rgba(f, w)).collect();
+    Ok(SheetFrames { w: crop.w, h: crop.h, pivot: crop.pivot(c.origin), pixels })
 }
 
-/// The sheets of `layer_frames`: `layers`, their names, and the pixels (`take_pixels()`, which moves them out), for
-/// each layer in turn its `n` frames back to back as straight-alpha RGBA (light opaque where lit).
+/// The sheets of `layer_frames`: `layers`, their names, the cell (`w`, `h`, `pivot_x`, `pivot_y`) and the pixels
+/// (`take_pixels()`, which moves them out), for each layer in turn its `n` frames back to back as straight-alpha RGBA
+/// (light opaque where lit).
 #[wasm_bindgen]
 pub struct LayerFrames {
     layers: Vec<String>,
-    pixels: Vec<u8>,
+    sheet: SheetFrames,
 }
 
 #[wasm_bindgen]
@@ -240,29 +276,48 @@ impl LayerFrames {
     pub fn layers(&self) -> Vec<String> {
         self.layers.clone()
     }
+    #[wasm_bindgen(getter)]
+    pub fn w(&self) -> usize {
+        self.sheet.w
+    }
+    #[wasm_bindgen(getter)]
+    pub fn h(&self) -> usize {
+        self.sheet.h
+    }
+    #[wasm_bindgen(getter)]
+    pub fn pivot_x(&self) -> f64 {
+        self.sheet.pivot[0]
+    }
+    #[wasm_bindgen(getter)]
+    pub fn pivot_y(&self) -> f64 {
+        self.sheet.pivot[1]
+    }
     pub fn take_pixels(&mut self) -> Vec<u8> {
-        std::mem::take(&mut self.pixels)
+        self.sheet.take_pixels()
     }
 }
 
 /// The frames of a sprite sheet per layer, the way `pixelfx render --sheet` bakes them: the layers the effect drew
 /// on, in `Layer::ALL` order, empty layers left out. A layer first drawn at frame `i` starts with `i` empty frames.
+/// Every cell is the union of the drawn pixels of all frames and layers plus 1 px.
 #[wasm_bindgen]
 pub fn layer_frames(id: &str, options: &str) -> Result<LayerFrames, JsError> {
     let mut bake = Bake::new(effect(id)?, &RenderOpts { options: Some(opts(options)?), ..RenderOpts::default() });
-    let ((w, h), n) = (bake.size(), bake.frames());
-    let sz = w * h * 4;
+    let ((bw, bh), n, origin) = (bake.size(), bake.frames(), bake.origin());
+    let frames: Vec<_> = bake.by_ref().collect();
+    let crop = Crop::fit(bw, bh, origin, frames.iter().flatten().map(|(_, rgba)| rgba.as_slice()));
+    let sz = crop.w * crop.h * 4;
     // a layer's n frames back to back, allocated when it is first drawn on
     let mut sheets: [Vec<u8>; 4] = Default::default();
-    for (i, frame) in bake.by_ref().enumerate() {
+    for (i, frame) in frames.iter().enumerate() {
         for (l, rgba) in frame {
-            let k = Layer::ALL.iter().position(|a| *a == l).unwrap();
+            let k = Layer::ALL.iter().position(|a| a == l).unwrap();
             if sheets[k].is_empty() {
                 sheets[k] = vec![0u8; n * sz];
             }
-            sheets[k][i * sz..(i + 1) * sz].copy_from_slice(&rgba);
+            sheets[k][i * sz..(i + 1) * sz].copy_from_slice(&crop.rgba(rgba, bw));
         }
     }
     let layers = Layer::ALL.iter().zip(&sheets).filter(|(_, s)| !s.is_empty()).map(|(l, _)| l.name().into()).collect();
-    Ok(LayerFrames { layers, pixels: sheets.concat() })
+    Ok(LayerFrames { layers, sheet: SheetFrames { w: crop.w, h: crop.h, pivot: crop.pivot(origin), pixels: sheets.concat() } })
 }

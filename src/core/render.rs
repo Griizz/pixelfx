@@ -63,6 +63,56 @@ pub struct Canvas {
     pub frames: usize,
 }
 
+/// The rectangle of a canvas a sprite sheet keeps: every cell of a sheet is this part of the canvas.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Crop {
+    pub x: usize,
+    pub y: usize,
+    pub w: usize,
+    pub h: usize,
+}
+
+impl Crop {
+    /// The whole `w` x `h` canvas.
+    pub fn whole(w: usize, h: usize) -> Crop {
+        Crop { x: 0, y: 0, w, h }
+    }
+    /// The union of the drawn pixels (alpha above 0) of every RGBA buffer in `bufs`, all `w` x `h`, grown by 1 px and
+    /// clamped to the canvas. Pass every frame of every layer of a bake, so one crop serves a whole sheet. When
+    /// nothing is drawn it is the 1 x 1 cell of `origin` (clamped into the canvas), so a sheet never has an empty cell.
+    pub fn fit<'a>(w: usize, h: usize, origin: [f64; 2], bufs: impl IntoIterator<Item = &'a [u8]>) -> Crop {
+        let (mut x0, mut y0, mut x1, mut y1) = (w, h, 0, 0);
+        for buf in bufs {
+            for (y, row) in buf.chunks_exact(w * 4).enumerate() {
+                let mut px = row.as_chunks::<4>().0.iter().enumerate().filter(|(_, p)| p[3] != 0).map(|(x, _)| x);
+                if let Some(first) = px.next() {
+                    let last = px.next_back().unwrap_or(first);
+                    (x0, x1) = (x0.min(first), x1.max(last + 1));
+                    (y0, y1) = (y0.min(y), y1.max(y + 1));
+                }
+            }
+        }
+        if x0 >= x1 {
+            let at = |o: f64, n: usize| (o.floor().max(0.0) as usize).min(n.saturating_sub(1));
+            return Crop { x: at(origin[0], w), y: at(origin[1], h), w: w.min(1), h: h.min(1) };
+        }
+        let (x0, y0, x1, y1) = (x0.saturating_sub(1), y0.saturating_sub(1), (x1 + 1).min(w), (y1 + 1).min(h));
+        Crop { x: x0, y: y0, w: x1 - x0, h: y1 - y0 }
+    }
+    /// The part of a `sw`-wide RGBA buffer this crop keeps.
+    pub fn rgba(&self, src: &[u8], sw: usize) -> Vec<u8> {
+        let mut out = Vec::with_capacity(self.w * self.h * 4);
+        for y in self.y..self.y + self.h {
+            out.extend_from_slice(&src[(y * sw + self.x) * 4..(y * sw + self.x + self.w) * 4]);
+        }
+        out
+    }
+    /// The effect's origin `origin` (in the canvas) in the cropped cell.
+    pub fn pivot(&self, origin: [f64; 2]) -> [f64; 2] {
+        [origin[0] - self.x as f64, origin[1] - self.y as f64]
+    }
+}
+
 /// Ease the light out over the last e pixels of the canvas, in place. (JS default e = 8.)
 pub fn edge_fade(f: &mut Frame, e: usize) {
     let (w, h) = (f.w as i64, f.h as i64);
@@ -290,6 +340,48 @@ mod tests {
         assert_eq!(frame_count(&meta(0.0, false), 30.0), 1);
         assert_eq!(frame_count(&meta(0.0, true), 30.0), 1);
         assert_eq!(frame_count(&meta(0.01, true), 30.0), 1);
+    }
+
+    /// A `w` x `h` RGBA buffer with these cells opaque.
+    fn cells(w: usize, h: usize, set: &[(usize, usize)]) -> Vec<u8> {
+        let mut b = vec![0u8; w * h * 4];
+        for &(x, y) in set {
+            b[(y * w + x) * 4..(y * w + x) * 4 + 4].copy_from_slice(&[9, 8, 7, 255]);
+        }
+        b
+    }
+
+    #[test]
+    fn crop_is_the_union_over_every_buffer_plus_one_pixel() {
+        let (a, b) = (cells(10, 8, &[(3, 3)]), cells(10, 8, &[(5, 4), (6, 2)]));
+        assert_eq!(Crop::fit(10, 8, [0.0, 0.0], [a.as_slice(), b.as_slice()]), Crop { x: 2, y: 1, w: 6, h: 5 });
+        assert_eq!(Crop::fit(10, 8, [0.0, 0.0], [a.as_slice()]), Crop { x: 2, y: 2, w: 3, h: 3 });
+    }
+
+    #[test]
+    fn crop_margin_is_clamped_to_the_canvas() {
+        let a = cells(10, 8, &[(0, 0), (9, 7)]);
+        assert_eq!(Crop::fit(10, 8, [0.0, 0.0], [a.as_slice()]), Crop::whole(10, 8));
+    }
+
+    #[test]
+    fn crop_of_nothing_drawn_is_the_origin_cell_inside_the_canvas() {
+        let a = cells(10, 8, &[]);
+        assert_eq!(Crop::fit(10, 8, [4.5, 3.0], [a.as_slice()]), Crop { x: 4, y: 3, w: 1, h: 1 });
+        assert_eq!(Crop::fit(10, 8, [40.0, -3.0], [a.as_slice()]), Crop { x: 9, y: 0, w: 1, h: 1 });
+        assert_eq!(Crop::fit(10, 8, [4.0, 3.0], []), Crop { x: 4, y: 3, w: 1, h: 1 });
+    }
+
+    #[test]
+    fn crop_keeps_the_pixels_and_moves_the_pivot_into_the_cell() {
+        let w = 6;
+        let src: Vec<u8> = (0..w * 5 * 4).map(|i| i as u8).collect();
+        let c = Crop { x: 2, y: 1, w: 3, h: 2 };
+        let out = c.rgba(&src, w);
+        assert_eq!(out.len(), 3 * 2 * 4);
+        assert_eq!(&out[..4], &src[(w + 2) * 4..(w + 2) * 4 + 4]);
+        assert_eq!(&out[3 * 4..3 * 4 + 4], &src[(2 * w + 2) * 4..(2 * w + 2) * 4 + 4]);
+        assert_eq!(c.pivot([4.0, 3.0]), [2.0, 2.0]);
     }
 
     fn geo(o: &Opts) -> Geometry {

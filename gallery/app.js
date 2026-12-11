@@ -267,19 +267,16 @@ function showLayers() {
   $("#d-view").replaceChildren(...["layered", ...layers, "sheet"].map((v) => btn(v === "sheet" ? "one sheet" : v, () => detail.setView(v), v === detail.view, "view")));
 }
 function sheet() {
-  const fx = detail.fx, m = fx.meta, [w, h] = m.size, n = Math.max(1, Math.round(m.duration * m.fps) + (m.loop ? 0 : 1));
-  const cols = Math.min(n, Math.max(1, Math.ceil(Math.sqrt((n * h) / w)))), rows = Math.ceil(n / cols);
+  const fx = detail.fx, m = fx.meta, n = Math.max(1, Math.round(m.duration * m.fps) + (m.loop ? 0 : 1));
   const opts = bakeOpts();
-  // the one-sheet view exports one sheet; every other view a sheet per layer it drew on
+  // the one-sheet view exports one sheet; every other view a sheet per layer it drew on. Cells are cropped to the
+  // drawn pixels: w, h and the pivot come back with them.
   const flat = detail.view === "sheet";
-  let sheets = [null], px;
-  if (flat) px = sheet_frames(fx.id, opts);
-  else {
-    const baked = layer_frames(fx.id, opts);
-    sheets = baked.layers;
-    px = baked.take_pixels();
-    baked.free();
-  }
+  const baked = flat ? sheet_frames(fx.id, opts) : layer_frames(fx.id, opts);
+  const sheets = flat ? [null] : baked.layers, px = baked.take_pixels();
+  const [w, h, px0, py0] = [baked.w, baked.h, baked.pivot_x, baked.pivot_y];
+  baked.free();
+  const cols = Math.min(n, Math.max(1, Math.ceil(Math.sqrt((n * h) / w)))), rows = Math.ceil(n / cols);
   const k = Math.max(1, Math.min(4, Math.floor(1100 / (cols * w))));
   const pics = sheets.map((layer, j) => {
     const cv = el("canvas", { width: cols * w, height: rows * h }), ctx = cv.getContext("2d"), img = ctx.createImageData(w, h);
@@ -292,7 +289,7 @@ function sheet() {
     return layer ? [el("p", { textContent: `${layer}${layer === "light" ? " (draw additive)" : ""}` }), pic] : [pic];
   });
   const how = flat ? `pixelfx render ${fx.id} --sheet --flat` : `pixelfx render ${fx.id} --sheet`;
-  $("#d-sheet").replaceChildren(...pics.flat(), el("p", { textContent: `${n} frames of ${w} × ${h} px, ${cols} across, ${m.fps} fps, ${m.loop ? "loops" : "plays once"}. Save the images, or run: ${how}` }));
+  $("#d-sheet").replaceChildren(...pics.flat(), el("p", { textContent: `${n} frames of ${w} × ${h} px, pivot ${px0}, ${py0}, ${cols} across, ${m.fps} fps, ${m.loop ? "loops" : "plays once"}. Save the images, or run: ${how}` }));
 }
 function wireDetail() {
   const d = $("#detail");

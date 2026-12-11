@@ -7,7 +7,7 @@ use pixelfx::core::bake::{holds, Bake};
 use pixelfx::core::fx::{clamp_u8, composite_layers, Bg, Effect, Frame};
 use pixelfx::core::js::{self, Json};
 use pixelfx::core::painter::Layer;
-use pixelfx::core::render::{canvas, RenderOpts, Rendered};
+use pixelfx::core::render::{canvas, Crop, RenderOpts, Rendered};
 use std::collections::HashMap;
 use std::io::Write;
 use std::path::Path;
@@ -472,15 +472,19 @@ pub fn sheet_grid(n: usize, w: usize, h: usize) -> (usize, usize) {
     (cols, n.div_ceil(cols.max(1)))
 }
 
-/// A sprite sheet (transparent frames in a grid) plus Aseprite-style JSON that most engines import.
-pub fn sprite_sheet(id: &str, fx: &Effect, r: &Rendered, name: &str) -> (Vec<u8>, Json) {
-    let (w, h, fps, n) = (r.w, r.h, r.fps, r.frames.len());
+/// A sprite sheet (transparent frames in a grid) plus Aseprite-style JSON that most engines import. With `fit` every
+/// cell is the union of the drawn pixels of all frames plus 1 px (`Crop::fit`), the pivot moving with it; without, the
+/// whole canvas.
+pub fn sprite_sheet(id: &str, fx: &Effect, r: &Rendered, name: &str, fit: bool) -> (Vec<u8>, Json) {
+    let (fps, n) = (r.fps, r.frames.len());
+    let crop = if fit { Crop::fit(r.w, r.h, r.pivot, r.frames.iter().map(|f| f.clear.as_slice())) } else { Crop::whole(r.w, r.h) };
+    let (w, h) = (crop.w, crop.h);
     let (cols, rows) = sheet_grid(n, w, h);
     let mut img = Canvas::new(cols * w, rows * h, [0, 0, 0, 0]);
     for (i, f) in r.frames.iter().enumerate() {
-        img.paste(&f.clear, w, h, ((i % cols) * w) as i64, ((i / cols) * h) as i64);
+        img.paste(&crop.rgba(&f.clear, r.w), w, h, ((i % cols) * w) as i64, ((i / cols) * h) as i64);
     }
-    (img.png(), sheet_json(id, fx, w, h, fps, n, name, &format!("{name}.png"), r.pivot, None))
+    (img.png(), sheet_json(id, fx, w, h, fps, n, name, &format!("{name}.png"), crop.pivot(r.pivot), None))
 }
 
 /// The JSON of a sprite sheet whose image is `image`; `layers` goes in as `meta.pixelfx.layers`.
@@ -544,21 +548,25 @@ pub fn layers_json(prefix: &str, layers: &[Layer]) -> Json {
 pub type LayerImages = Vec<(Layer, Vec<u8>)>;
 
 /// A sprite sheet per layer, all on the same frame grid, plus the JSON of the set (its image: the Base sheet). The
-/// layers are the ones the bake drew on, in `Layer::ALL` order; a layer drawn in no frame has no sheet.
+/// layers are the ones the bake drew on, in `Layer::ALL` order; a layer drawn in no frame has no sheet. Every cell is
+/// the union of the drawn pixels of all frames and layers plus 1 px (`Crop::fit`), the pivot moving with it.
 pub fn layer_sheets(id: &str, fx: &Effect, mut bake: Bake, name: &str) -> (LayerImages, Json) {
-    let ((w, h), fps, n, origin) = (bake.size(), bake.fps(), bake.frames(), bake.origin());
+    let ((bw, bh), fps, n, origin) = (bake.size(), bake.fps(), bake.frames(), bake.origin());
+    let frames: Vec<_> = bake.by_ref().collect();
+    let crop = Crop::fit(bw, bh, origin, frames.iter().flatten().map(|(_, rgba)| rgba.as_slice()));
+    let (w, h) = (crop.w, crop.h);
     let (cols, rows) = sheet_grid(n, w, h);
     let mut imgs: [Option<Canvas>; 4] = Default::default();
-    for (i, frame) in bake.by_ref().enumerate() {
-        for (l, rgba) in &frame {
+    for (i, frame) in frames.iter().enumerate() {
+        for (l, rgba) in frame {
             let k = Layer::ALL.iter().position(|a| a == l).unwrap();
-            imgs[k].get_or_insert_with(|| Canvas::new(cols * w, rows * h, [0, 0, 0, 0])).put(rgba, w, h, (i % cols) * w, (i / cols) * h);
+            imgs[k].get_or_insert_with(|| Canvas::new(cols * w, rows * h, [0, 0, 0, 0])).put(&crop.rgba(rgba, bw), w, h, (i % cols) * w, (i / cols) * h);
         }
     }
     let sheets: Vec<(Layer, Canvas)> = Layer::ALL.into_iter().zip(imgs).filter_map(|(l, img)| img.map(|img| (l, img))).collect();
     let layers: Vec<Layer> = sheets.iter().map(|(l, _)| *l).collect();
     let main = layers.iter().find(|&&l| l == Layer::Base).or(layers.first()).map_or("", |l| l.name());
-    let json = sheet_json(id, fx, w, h, fps, n, name, &format!("{name}.{main}.png"), origin, Some(layers_json(name, &layers)));
+    let json = sheet_json(id, fx, w, h, fps, n, name, &format!("{name}.{main}.png"), crop.pivot(origin), Some(layers_json(name, &layers)));
     (sheets.into_iter().map(|(l, img)| (l, img.png())).collect(), json)
 }
 

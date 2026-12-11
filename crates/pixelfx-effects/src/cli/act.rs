@@ -33,7 +33,7 @@ pub fn run(args: &[String]) -> i32 {
         if flags.on("sheet") {
             let r = render_act(fx, &RenderOpts { fps: Some(fx.meta.fps), bg: Some("none".into()), no_target: flags.on("no-target"), hold: Some(0.0), ..RenderOpts::default() });
             let name = id.split('/').nth(1).unwrap_or("");
-            let (png, mut json) = sprite_sheet(&id, fx, &r, name);
+            let (png, mut json) = sprite_sheet(&id, fx, &r, name, false);
             if let Some(Json::Obj(px)) = json.get_mut("meta").and_then(|m| m.get_mut("pixelfx")) {
                 if let Some(slot) = px.iter_mut().find(|(k, _)| k == "pivot") {
                     slot.1 = Json::Arr(vec![Json::Num(r.pivot[0]), Json::Num(r.pivot[1])]);

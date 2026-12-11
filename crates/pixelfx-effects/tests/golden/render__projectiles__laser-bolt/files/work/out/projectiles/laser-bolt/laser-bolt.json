@@ -5,7 +5,7 @@
    "frame": {
     "x": 0,
     "y": 0,
-    "w": 128,
+    "w": 115,
     "h": 32
    },
    "rotated": false,
@@ -13,11 +13,11 @@
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 128,
+    "w": 115,
     "h": 32
    },
    "sourceSize": {
-    "w": 128,
+    "w": 115,
     "h": 32
    },
    "duration": 33
@@ -25,9 +25,9 @@
   {
    "filename": "laser-bolt 1",
    "frame": {
-    "x": 128,
+    "x": 115,
     "y": 0,
-    "w": 128,
+    "w": 115,
     "h": 32
    },
    "rotated": false,
@@ -35,11 +35,11 @@
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 128,
+    "w": 115,
     "h": 32
    },
    "sourceSize": {
-    "w": 128,
+    "w": 115,
     "h": 32
    },
    "duration": 33
@@ -47,9 +47,9 @@
   {
    "filename": "laser-bolt 2",
    "frame": {
-    "x": 0,
-    "y": 32,
-    "w": 128,
+    "x": 230,
+    "y": 0,
+    "w": 115,
     "h": 32
    },
    "rotated": false,
@@ -57,11 +57,11 @@
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 128,
+    "w": 115,
     "h": 32
    },
    "sourceSize": {
-    "w": 128,
+    "w": 115,
     "h": 32
    },
    "duration": 33
@@ -69,9 +69,9 @@
   {
    "filename": "laser-bolt 3",
    "frame": {
-    "x": 128,
+    "x": 0,
     "y": 32,
-    "w": 128,
+    "w": 115,
     "h": 32
    },
    "rotated": false,
@@ -79,11 +79,11 @@
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 128,
+    "w": 115,
     "h": 32
    },
    "sourceSize": {
-    "w": 128,
+    "w": 115,
     "h": 32
    },
    "duration": 33
@@ -91,9 +91,9 @@
   {
    "filename": "laser-bolt 4",
    "frame": {
-    "x": 0,
-    "y": 64,
-    "w": 128,
+    "x": 115,
+    "y": 32,
+    "w": 115,
     "h": 32
    },
    "rotated": false,
@@ -101,11 +101,11 @@
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 128,
+    "w": 115,
     "h": 32
    },
    "sourceSize": {
-    "w": 128,
+    "w": 115,
     "h": 32
    },
    "duration": 33
@@ -113,9 +113,9 @@
   {
    "filename": "laser-bolt 5",
    "frame": {
-    "x": 128,
-    "y": 64,
-    "w": 128,
+    "x": 230,
+    "y": 32,
+    "w": 115,
     "h": 32
    },
    "rotated": false,
@@ -123,11 +123,11 @@
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 128,
+    "w": 115,
     "h": 32
    },
    "sourceSize": {
-    "w": 128,
+    "w": 115,
     "h": 32
    },
    "duration": 33
@@ -136,8 +136,8 @@
    "filename": "laser-bolt 6",
    "frame": {
     "x": 0,
-    "y": 96,
-    "w": 128,
+    "y": 64,
+    "w": 115,
     "h": 32
    },
    "rotated": false,
@@ -145,11 +145,11 @@
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 128,
+    "w": 115,
     "h": 32
    },
    "sourceSize": {
-    "w": 128,
+    "w": 115,
     "h": 32
    },
    "duration": 33
@@ -157,9 +157,9 @@
   {
    "filename": "laser-bolt 7",
    "frame": {
-    "x": 128,
-    "y": 96,
-    "w": 128,
+    "x": 115,
+    "y": 64,
+    "w": 115,
     "h": 32
    },
    "rotated": false,
@@ -167,11 +167,11 @@
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 128,
+    "w": 115,
     "h": 32
    },
    "sourceSize": {
-    "w": 128,
+    "w": 115,
     "h": 32
    },
    "duration": 33
@@ -179,9 +179,9 @@
   {
    "filename": "laser-bolt 8",
    "frame": {
-    "x": 0,
-    "y": 128,
-    "w": 128,
+    "x": 230,
+    "y": 64,
+    "w": 115,
     "h": 32
    },
    "rotated": false,
@@ -189,11 +189,11 @@
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 128,
+    "w": 115,
     "h": 32
    },
    "sourceSize": {
-    "w": 128,
+    "w": 115,
     "h": 32
    },
    "duration": 33
@@ -201,9 +201,9 @@
   {
    "filename": "laser-bolt 9",
    "frame": {
-    "x": 128,
-    "y": 128,
-    "w": 128,
+    "x": 0,
+    "y": 96,
+    "w": 115,
     "h": 32
    },
    "rotated": false,
@@ -211,11 +211,11 @@
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 128,
+    "w": 115,
     "h": 32
    },
    "sourceSize": {
-    "w": 128,
+    "w": 115,
     "h": 32
    },
    "duration": 33
@@ -223,9 +223,9 @@
   {
    "filename": "laser-bolt 10",
    "frame": {
-    "x": 0,
-    "y": 160,
-    "w": 128,
+    "x": 115,
+    "y": 96,
+    "w": 115,
     "h": 32
    },
    "rotated": false,
@@ -233,11 +233,11 @@
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 128,
+    "w": 115,
     "h": 32
    },
    "sourceSize": {
-    "w": 128,
+    "w": 115,
     "h": 32
    },
    "duration": 33
@@ -245,9 +245,9 @@
   {
    "filename": "laser-bolt 11",
    "frame": {
-    "x": 128,
-    "y": 160,
-    "w": 128,
+    "x": 230,
+    "y": 96,
+    "w": 115,
     "h": 32
    },
    "rotated": false,
@@ -255,11 +255,11 @@
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 128,
+    "w": 115,
     "h": 32
    },
    "sourceSize": {
-    "w": 128,
+    "w": 115,
     "h": 32
    },
    "duration": 33
@@ -268,8 +268,8 @@
    "filename": "laser-bolt 12",
    "frame": {
     "x": 0,
-    "y": 192,
-    "w": 128,
+    "y": 128,
+    "w": 115,
     "h": 32
    },
    "rotated": false,
@@ -277,11 +277,11 @@
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 128,
+    "w": 115,
     "h": 32
    },
    "sourceSize": {
-    "w": 128,
+    "w": 115,
     "h": 32
    },
    "duration": 33
@@ -289,9 +289,9 @@
   {
    "filename": "laser-bolt 13",
    "frame": {
-    "x": 128,
-    "y": 192,
-    "w": 128,
+    "x": 115,
+    "y": 128,
+    "w": 115,
     "h": 32
    },
    "rotated": false,
@@ -299,11 +299,11 @@
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 128,
+    "w": 115,
     "h": 32
    },
    "sourceSize": {
-    "w": 128,
+    "w": 115,
     "h": 32
    },
    "duration": 33
@@ -311,9 +311,9 @@
   {
    "filename": "laser-bolt 14",
    "frame": {
-    "x": 0,
-    "y": 224,
-    "w": 128,
+    "x": 230,
+    "y": 128,
+    "w": 115,
     "h": 32
    },
    "rotated": false,
@@ -321,11 +321,11 @@
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 128,
+    "w": 115,
     "h": 32
    },
    "sourceSize": {
-    "w": 128,
+    "w": 115,
     "h": 32
    },
    "duration": 33
@@ -337,8 +337,8 @@
   "image": "laser-bolt.png",
   "format": "RGBA8888",
   "size": {
-   "w": 256,
-   "h": 256
+   "w": 345,
+   "h": 160
   },
   "scale": "1",
   "frameTags": [
@@ -356,14 +356,14 @@
    "loop": true,
    "frames": 15,
    "frameSize": [
-    128,
+    115,
     32
    ],
    "pivot": [
-    108,
+    98,
     16
    ],
-   "columns": 2
+   "columns": 3
   }
  }
 }
