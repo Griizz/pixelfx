@@ -401,15 +401,16 @@ impl<'a> Painter<'a> {
     }
     #[inline]
     pub fn from_x(&self, sx: f64, sy: f64) -> f64 {
-        let dx = sx - self.tx;
-        let dy = sy - self.ty;
-        (dx * self.cs + dy * self.sn) * self.fx
+        self.xform().x(sx, sy)
     }
     #[inline]
     pub fn from_y(&self, sx: f64, sy: f64) -> f64 {
-        let dx = sx - self.tx;
-        let dy = sy - self.ty;
-        -dx * self.sn + dy * self.cs
+        self.xform().y(sx, sy)
+    }
+    /// The placement as a value, for closures that cannot borrow the painter.
+    #[inline]
+    fn xform(&self) -> Xform {
+        Xform { tx: self.tx, ty: self.ty, fx: self.fx, cs: self.cs, sn: self.sn }
     }
     /// The screen pixel of the local pixel cell holding (x, y).
     #[inline]
@@ -1123,7 +1124,7 @@ impl<'a> Painter<'a> {
         let y1 = (cy + r).ceil();
         let fl = self.fade * self.light_k;
         if cx.is_finite() && cy.is_finite() && r.is_finite() && k.is_finite() && fl.is_finite() {
-            return self.glow_runs(cx, cy, r, c, k, fl, (x0, x1, y0, y1));
+            return self.glow_runs((x, y), (cx, cy), r, c, k, fl, (x0, x1, y0, y1));
         }
         let mut sy = y0;
         while sy <= y1 {
@@ -1153,16 +1154,16 @@ impl<'a> Painter<'a> {
         let by = self.to_y(x1, y1);
         let dx = bx - ax;
         let dy = by - ay;
-        let l2 = dx * dx + dy * dy;
-        let l2 = if l2 == 0.0 || l2.is_nan() { 1e-9 } else { l2 };
         let xa = (js::min(ax, bx) - r).floor();
         let xb = (js::max(ax, bx) + r).ceil();
         let ya = (js::min(ay, by) - r).floor();
         let yb = (js::max(ay, by) + r).ceil();
         let fl = self.fade * self.light_k;
         if [ax, ay, bx, by, r, k, fl].iter().all(|v| v.is_finite()) {
-            return self.glow_line_runs([ax, ay, dx, dy, l2], r, c, k, fl, (xa, xb, ya, yb));
+            return self.glow_line_runs([x0, y0, x1, y1], [ax, ay, dx, dy], r, c, k, fl, (xa, xb, ya, yb));
         }
+        let l2 = dx * dx + dy * dy;
+        let l2 = if l2 == 0.0 || l2.is_nan() { 1e-9 } else { l2 };
         let mut sy = ya;
         while sy <= yb {
             let mut sx = xa;
@@ -1194,7 +1195,7 @@ impl<'a> Painter<'a> {
         let fl = self.fade * self.light_k;
         if [cx, cy, big_r, r, k, fl].iter().all(|v| v.is_finite()) && big_r >= 0.0 {
             let bounds = ((cx - e).floor(), (cx + e).ceil(), (cy - e).floor(), (cy + e).ceil());
-            return self.glow_ring_runs(cx, cy, big_r, r, c, k, fl, bounds);
+            return self.glow_ring_runs((x, y), (cx, cy), big_r, r, c, k, fl, bounds);
         }
         let mut sy = (cy - e).floor();
         while sy <= (cy + e).ceil() {
@@ -1231,11 +1232,14 @@ impl<'a> Painter<'a> {
         }
         self.frame.mark_light(r.fx0, r.y, r.fx0 + r.n as i32, r.y);
     }
-    /// `glow` with finite numbers: only the rows and columns bright enough to add light.
+    /// `glow` with finite numbers: only the rows and columns bright enough to add light. `at` is the centre in local
+    /// space, `(cx, cy)` on screen: the screen one only picks the rows and columns to visit, the distances are
+    /// measured in local space, so the light does not depend on where the origin sits in the frame.
     #[allow(clippy::too_many_arguments)]
-    fn glow_runs(&mut self, cx: f64, cy: f64, r: f64, c: u32, k: f64, fl: f64, (x0, x1, y0, y1): (f64, f64, f64, f64)) {
+    fn glow_runs(&mut self, at: (f64, f64), (cx, cy): (f64, f64), r: f64, c: u32, k: f64, fl: f64, (x0, x1, y0, y1): (f64, f64, f64, f64)) {
         let Some(reach) = Self::glow_reach(k, fl) else { return };
         let Some((c0, c1, r0, r1)) = self.in_frame(x0, x1, y0, y1) else { return };
+        let xf = self.xform();
         for sy in r0..=r1 {
             let dy = (sy as f64 + 0.5 - cy) / r;
             if dy.abs() > reach + 1e-6 {
@@ -1244,8 +1248,9 @@ impl<'a> Painter<'a> {
             let half = (reach * reach - dy * dy).max(0.0).sqrt() * r;
             let (lo, hi) = cols(cx - half, cx + half, c0, c1);
             let s_at = |sx: i64| {
-                let dx = (sx as f64 + 0.5 - cx) / r;
-                let d = dx * dx + dy * dy;
+                let (px, py) = (sx as f64 + 0.5, sy as f64 + 0.5);
+                let (lx, ly) = ((xf.x(px, py) - at.0) / r, (xf.y(px, py) - at.1) / r);
+                let d = lx * lx + ly * ly;
                 if d < 1.0 {
                     let f = 1.0 - d.sqrt();
                     f * f * k * fl
@@ -1256,11 +1261,17 @@ impl<'a> Painter<'a> {
             self.light_run(sy, lo, hi, c, s_at, |_| true);
         }
     }
-    /// `glow_line` with finite numbers (`seg` = ax, ay, dx, dy, l2 in screen space): per row, only the columns near
-    /// enough to the segment to add light.
+    /// `glow_line` with finite numbers: per row, only the columns near enough to the segment to add light. `local` is
+    /// the segment's ends in local space, `seg` = ax, ay, dx, dy on screen: the screen one only picks the rows and
+    /// columns to visit, the distances are measured in local space.
     #[allow(clippy::too_many_arguments)]
-    fn glow_line_runs(&mut self, seg: [f64; 5], r: f64, c: u32, k: f64, fl: f64, (x0, x1, y0, y1): (f64, f64, f64, f64)) {
-        let [ax, ay, dx, dy, l2] = seg;
+    fn glow_line_runs(&mut self, local: [f64; 4], seg: [f64; 4], r: f64, c: u32, k: f64, fl: f64, (x0, x1, y0, y1): (f64, f64, f64, f64)) {
+        let [ax, ay, dx, dy] = seg;
+        let [lax, lay, lbx, lby] = local;
+        let (ldx, ldy) = (lbx - lax, lby - lay);
+        let l2 = ldx * ldx + ldy * ldy;
+        let l2 = if l2 == 0.0 || l2.is_nan() { 1e-9 } else { l2 };
+        let xf = self.xform();
         let Some(reach) = Self::glow_reach(k, fl) else { return };
         let Some((c0, c1, r0, r1)) = self.in_frame(x0, x1, y0, y1) else { return };
         // Light reaches less than reach * r from the segment; a pixel's nearest point of it is then within that
@@ -1286,9 +1297,10 @@ impl<'a> Painter<'a> {
             let (lo, hi) = cols(xa.min(xb) - rho, xa.max(xb) + rho, c0, c1);
             let s_at = |sx: i64| {
                 let px = sx as f64 + 0.5;
-                let u = clamp01(((px - ax) * dx + (py - ay) * dy) / l2);
-                let ex = ax + dx * u - px;
-                let ey = ay + dy * u - py;
+                let (lx, ly) = (xf.x(px, py), xf.y(px, py));
+                let u = clamp01(((lx - lax) * ldx + (ly - lay) * ldy) / l2);
+                let ex = lax + ldx * u - lx;
+                let ey = lay + ldy * u - ly;
                 let d = (ex * ex + ey * ey).sqrt() / r;
                 if d < 1.0 {
                     let f = 1.0 - d;
@@ -1301,11 +1313,13 @@ impl<'a> Painter<'a> {
         }
     }
     /// `glow_ring` with finite numbers and big_r >= 0: per row, only the columns of the band bright enough to add
-    /// light, left of the center and right of it.
+    /// light, left of the center and right of it. `at` is the centre in local space, `(cx, cy)` on screen: the screen
+    /// one only picks the rows and columns to visit, the distances are measured in local space.
     #[allow(clippy::too_many_arguments)]
-    fn glow_ring_runs(&mut self, cx: f64, cy: f64, big_r: f64, r: f64, c: u32, k: f64, fl: f64, (x0, x1, y0, y1): (f64, f64, f64, f64)) {
+    fn glow_ring_runs(&mut self, at: (f64, f64), (cx, cy): (f64, f64), big_r: f64, r: f64, c: u32, k: f64, fl: f64, (x0, x1, y0, y1): (f64, f64, f64, f64)) {
         let Some(reach) = Self::glow_reach(k, fl) else { return };
         let Some((c0, c1, r0, r1)) = self.in_frame(x0, x1, y0, y1) else { return };
+        let xf = self.xform();
         let band = reach * r;
         let (outer, inner) = (big_r + band, big_r - band);
         for sy in r0..=r1 {
@@ -1316,7 +1330,8 @@ impl<'a> Painter<'a> {
             let ho = (outer * outer - dy * dy).max(0.0).sqrt();
             let hi = if inner > 0.0 { (inner * inner - dy * dy).max(0.0).sqrt() } else { 0.0 };
             let s_at = |sx: i64| {
-                let d = (js::hypot(sx as f64 + 0.5 - cx, dy) - big_r).abs() / r;
+                let (px, py) = (sx as f64 + 0.5, sy as f64 + 0.5);
+                let d = (js::hypot(xf.x(px, py) - at.0, xf.y(px, py) - at.1) - big_r).abs() / r;
                 if d < 1.0 {
                     let f = 1.0 - d;
                     f * f * k * fl
@@ -1408,6 +1423,33 @@ impl<'a> Painter<'a> {
                 }
             }
         }
+    }
+}
+
+/// A placement: where local space sits in the frame (`Painter::place`).
+#[derive(Clone, Copy)]
+struct Xform {
+    tx: f64,
+    ty: f64,
+    fx: f64,
+    cs: f64,
+    sn: f64,
+}
+
+impl Xform {
+    /// The local x of screen point (sx, sy): `Painter::from_x`.
+    #[inline]
+    fn x(&self, sx: f64, sy: f64) -> f64 {
+        let dx = sx - self.tx;
+        let dy = sy - self.ty;
+        (dx * self.cs + dy * self.sn) * self.fx
+    }
+    /// The local y of screen point (sx, sy): `Painter::from_y`.
+    #[inline]
+    fn y(&self, sx: f64, sy: f64) -> f64 {
+        let dx = sx - self.tx;
+        let dy = sy - self.ty;
+        -dx * self.sn + dy * self.cs
     }
 }
 
@@ -2040,6 +2082,42 @@ mod tests {
         assert!(at(Some((4.0, 2.0, false, 0.0)), 2.0, 3.0) == want, "moved");
         assert!(at(Some((8.0, 5.0, true, 0.0)), 2.0, 0.0) == want, "mirrored");
         assert!(at(Some((8.0, 4.0, false, PI / 2.0)), 1.0, 2.0) == want, "turned");
+    }
+
+    /// The light of a glow drawn with its origin at `origin` in a 360 x 260 frame, read in the 40 x 40 cells around
+    /// the origin.
+    fn glow_cells(origin: (f64, f64), draw: impl Fn(&mut Painter)) -> Vec<u32> {
+        let mut f = create_frame(360, 260, 0, 0);
+        {
+            let mut p = Painter::new(&mut f);
+            p.place(origin.0, origin.1, false, 0.0);
+            draw(&mut p);
+        }
+        let (ox, oy) = (origin.0 as usize - 20, origin.1 as usize - 20);
+        (0..40).flat_map(|y| (0..40).map(move |x| (x, y))).map(|(x, y)| f.light[(oy + y) * 360 + ox + x]).collect()
+    }
+
+    type Drawing = Box<dyn Fn(&mut Painter)>;
+
+    #[test]
+    fn glow_does_not_depend_on_where_the_origin_sits_in_the_frame() {
+        // Each glow has pixels exactly half way out (falloff 0.5, so 32 of 128), where a centre off by 1e-14 either
+        // side decides between 32 and 31: the same light wherever the origin is.
+        for e in [-1e-13, -3e-14, -1e-14, 0.0, 1e-14, 3e-14, 1e-13] {
+            let glows: [(&str, Drawing); 3] = [
+                ("glow", Box::new(move |p| p.glow(-10.5 + e, 0.5, 4.0, 0xff80_8080, 1.0))),
+                ("glow_line", Box::new(move |p| p.glow_line(-12.0, 6.5 + e, 12.0, 6.5 + e, 4.0, 0xff80_8080, 1.0))),
+                ("glow_ring", Box::new(move |p| p.glow_ring(0.5 + e, -10.5, 3.0, 4.0, 0xff80_8080, 1.0))),
+            ];
+            for (name, draw) in &glows {
+                let at = |origin| glow_cells(origin, draw);
+                let want = at((101.0, 97.0));
+                assert!(want.iter().any(|&c| c != 0), "{name} at {e:e} lit nothing");
+                for origin in [(132.0, 97.0), (300.0, 200.0), (37.0, 61.0)] {
+                    assert!(at(origin) == want, "{name} off by {e:e}: the light at origin {origin:?} differs from origin (101, 97)");
+                }
+            }
+        }
     }
 
     #[test]

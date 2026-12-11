@@ -536,4 +536,45 @@ mod tests {
         }
         assert_eq!(halves.iter().map(Vec::len).sum::<usize>(), alone.len());
     }
+
+    /// Glows whose light sits on an exact tie (pixels half way out: 32 of 128, or 31 off by 1e-14), on all four layers.
+    fn tied(p: &mut Painter<'_>, _t: f64, _o: &Opts) {
+        for i in 0..40 {
+            let e = (i as f64 - 20.0) * 4.3e-15;
+            let (col, row) = ((i % 8) as f64, (i / 8) as f64);
+            let x = -24.5 + 7.0 * col + e;
+            p.glow(x, -28.5 + 4.0 * row, 4.0, 0xff80_8080, 1.0);
+            p.glow_line(-30.0, -28.5 + i as f64 + e, 30.0, -28.5 + i as f64 + e, 4.0, 0xff80_8080, 1.0);
+            p.glow_ring(x, 12.5 + 3.0 * row, 3.0, 4.0, 0xff80_8080, 1.0);
+        }
+        for l in [Layer::Back, Layer::Base, Layer::Front] {
+            p.on(l);
+            p.px(-2.0, -2.0, RED);
+        }
+    }
+    fn tied_reach(_: &Opts) -> crate::core::extent::Extent {
+        crate::core::extent::Extent::new(32.0, 32.0, 32.0, 32.0)
+    }
+    const TIED: Meta = Meta { name: "tied", duration: 0.0, canvas: crate::reach!(tied_reach, fit: [1.1, 1.1]), ..Meta::DEFAULT };
+    static TIED_SNUG: Effect = Effect { meta: TIED, draw: Some(tied), ..Effect::EMPTY };
+    static TIED_LOOSE: Effect = Effect { meta: Meta { canvas: crate::reach!(tied_reach, fit: [2.0, 2.0]), ..TIED }, draw: Some(tied), ..Effect::EMPTY };
+
+    #[test]
+    fn a_larger_fit_leaves_every_layer_inside_the_smaller_box_as_it_was() {
+        let (mut snug, mut loose) = (Bake::new(&TIED_SNUG, &RenderOpts::default()), Bake::new(&TIED_LOOSE, &RenderOpts::default()));
+        let ((sw, sh), (lw, _)) = (snug.size(), loose.size());
+        let (so, lo) = (snug.origin(), loose.origin());
+        assert!(lw > sw && lo[0] != so[0] && lo[1] != so[1]);
+        let (dx, dy) = ((lo[0] - so[0]) as usize, (lo[1] - so[1]) as usize);
+        assert!(snug.step() && loose.step());
+        let mut lit = 0;
+        for l in Layer::ALL {
+            let (s, b) = (snug.frame().pixels(l), loose.frame().pixels(l));
+            for y in 0..sh {
+                assert!(s[y * sw..(y + 1) * sw] == b[(y + dy) * lw + dx..(y + dy) * lw + dx + sw], "{} row {y}", l.name());
+            }
+            lit += s.iter().any(|&p| p != 0) as usize;
+        }
+        assert_eq!(lit, 4);
+    }
 }
