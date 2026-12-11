@@ -1,4 +1,5 @@
-use super::lib_::{draw_word, shake, spell, Word, WordItem, WordStyle};
+use super::lib_::{capped_sparks, draw_word, shake, shake_reach, skewed, spark_cap, spell, word_reach, Word, WordItem, WordStyle};
+use pixelfx::core::bounds::{box_reach, ember, glow_radius, glow_reach, rect, reach as disc, spark, trig_range, twinkle, Fly};
 use pixelfx::core::*;
 
 pub static EFFECT: Effect = Effect {
@@ -6,7 +7,7 @@ pub static EFFECT: Effect = Effect {
         name: "Countdown",
         desc: "3, 2, 1 slam into a timer ring that drains like a burning fuse, throwing sparks; then GO! bursts out as the ring blows into a shockwave with rays.",
         tags: &["ui", "countdown", "start", "timer", "text", "one-shot"],
-        canvas: fixed!(size: [152.0, 136.0], origin: [76.0, 68.0]),
+        canvas: reach!(extent),
         duration: DUR,
         loop_: false,
         fps: 30.0,
@@ -48,11 +49,44 @@ pub static EFFECT: Effect = Effect {
 const DUR: f64 = 3.1;
 const R: f64 = 30.0;
 const TOP: f64 = -PI / 2.0;
+// what reaches: the timer (track, tick ends, head glow, sparkle), the slam (shake, ring, glow, halo, light, sparks:
+// top speed, cap, life), the digit and GO sizes (base, spring), the burn (sparks: top speed, radial, life,
+// tangent, lift, cinder speed, cinder life), GO (shake, shockwave: start, growth, width, glow, inner ring, rays:
+// ellipse, push, lengths, scale, glow, lights, sparks, stars, twinkles, pop stars, pop ring, pop light)
+const TRACK: f64 = 4.0;
+const TICKS: [f64; 2] = [6.0, 8.0];
+const HEAD_GLOW: [f64; 2] = [14.0, 0.5];
+const TIMER_SPARKLE: [f64; 2] = [2.0, 1.5];
+const SLAM_SHAKE: f64 = 3.0;
+const SHOCK: [f64; 2] = [6.0, 22.0];
+const DIGIT_GLOW: [f64; 3] = [30.0, 0.22, 0.6];
+const HALO: [f64; 3] = [8.0, 0.2, 0.08];
+const SLAM_LIGHT: [f64; 2] = [54.0, 0.6];
+const SLAM_SPARKS: [f64; 3] = [200.0, 26.0, 0.3];
+const DIGIT: [f64; 2] = [5.0, 2.0];
+const FUSE: [f64; 7] = [150.0, 1.0, 0.28, 0.8, 20.0, 20.0, 0.8];
+const GO_SHAKE: f64 = 4.0;
+const GO_RING: [f64; 5] = [4.0, 30.0, 7.0, 8.0, 0.5];
+const GO_INNER: f64 = 22.0;
+const ELL: [f64; 2] = [40.0, 23.0];
+const RAY_PUSH: f64 = 3.0;
+const RAY_LEN: [[f64; 2]; 2] = [[10.0, 16.0], [22.0, 30.0]];
+const RAY_K: f64 = 0.7;
+const GO_SIZE: [f64; 2] = [5.0, 3.5];
+const GO_POP: f64 = 0.25;
+const GO_GLOW: [f64; 4] = [46.0, 0.25, 0.15, 0.7];
+const GO_LIGHTS: [[f64; 2]; 2] = [[70.0, 0.9], [64.0, 0.7]];
+const GO_SPARKS: [f64; 4] = [300.0, 24.0, 0.36, 40.0];
+const GO_STARS: [f64; 5] = [80.0, 28.0, 1.0, 2.5, 10.0];
+const TWINKLES: [f64; 5] = [46.0, 12.0, 0.6, 1.6, 0.8];
+const POP: [f64; 7] = [130.0, 0.45, 2.0, 12.0, 8.0, 0.8, 10.0];
+const POP_RING: [f64; 2] = [8.0, 26.0];
+const POP_LIGHT: [f64; 2] = [40.0, 0.6];
 
 // the timer: a dark socket, ticks round it, and the lit arc from the burning head round to the top
 #[allow(clippy::too_many_arguments)]
 fn timer(p: &mut Painter, c: &[u32], x: f64, y: f64, f: f64, flash: bool, t: f64) -> f64 {
-    p.ring(x, y, R + 4.0, 8.0, |v: f64, _: f64| if v < 0.13 || v > 0.87 { c[0] } else { c[1] }, 1.0);
+    p.ring(x, y, R + TRACK, 8.0, |v: f64, _: f64| if v < 0.13 || v > 0.87 { c[0] } else { c[1] }, 1.0);
     // a fine dotted dial inside the track, turning
     for j in 0..40 {
         let an = (j as f64 / 40.0) * TAU + t * 0.6;
@@ -65,7 +99,7 @@ fn timer(p: &mut Painter, c: &[u32], x: f64, y: f64, f: f64, flash: bool, t: f64
         let near = (an - head).abs() < 0.2 && f < 0.999;
         let ca = js::cos(an);
         let sa = js::sin(an);
-        p.line(x + ca * (R + 6.0), y + sa * (R + 6.0), x + ca * (R + 8.0), y + sa * (R + 8.0), if flash || near { WHITE } else if lit { c[5] } else { c[2] }, 1.0);
+        p.line(x + ca * (R + TICKS[0]), y + sa * (R + TICKS[0]), x + ca * (R + TICKS[1]), y + sa * (R + TICKS[1]), if flash || near { WHITE } else if lit { c[5] } else { c[2] }, 1.0);
     }
     if f <= 0.002 {
         return head;
@@ -105,9 +139,9 @@ fn timer(p: &mut Painter, c: &[u32], x: f64, y: f64, f: f64, flash: bool, t: f64
     }
     let hx = x + js::cos(head) * (R - 0.5);
     let hy = y + js::sin(head) * (R - 0.5);
-    p.glow(hx, hy, 14.0, c[5], 0.5);
+    p.glow(hx, hy, HEAD_GLOW[0], c[5], HEAD_GLOW[1]);
     if !flash {
-        sparkle(p, hx, hy, 2.0 + 1.5 * (0.5 + 0.5 * js::sin(t * 40.0)), c[6], c[5], 0.4);
+        sparkle(p, hx, hy, TIMER_SPARKLE[0] + TIMER_SPARKLE[1] * (0.5 + 0.5 * js::sin(t * 40.0)), c[6], c[5], 0.4);
     }
     head
 }
@@ -147,12 +181,75 @@ const END: f64 = DUR - 0.05;
 fn size_at(u: f64, base: f64, big: f64) -> f64 {
     base + big * js::exp(-u * 26.0) * js::cos(u * 38.0)
 }
-fn reach(v: f64, d: f64) -> f64 {
-    if v <= d * 2.2 {
-        9.0
-    } else {
-        -js::log(1.0 - (d * 2.2) / v) / 2.2
+
+// bodies from a ring of `radius` flung outward (angle `a` of each slice of it) that `each` bounds from a launch
+fn ringed(radius: f64, life: f64, each: impl Fn(Fly, [f64; 2]) -> Extent) -> Extent {
+    const SLICES: usize = 24;
+    (0..SLICES).fold(Extent::ZERO, |e, i| {
+        let a = [i as f64 * TAU / SLICES as f64, (i + 1) as f64 * TAU / SLICES as f64];
+        let (c, s) = trig_range(a);
+        let (x, y) = ([(radius * c[0]).min(0.0), (radius * c[1]).max(0.0)], [(radius * s[0]).min(0.0), (radius * s[1]).max(0.0)]);
+        e.union(each(Fly::over(x, y, [0.0; 2], [0.0; 2], life), a))
+    })
+}
+
+// the timer, shockwave, glows and number at their largest (shaken); the rays by scanning their angles; the GO word
+// at its biggest spring; every light; and what the sparks, cinders and stars throw
+fn extent(o: &Opts) -> Extent {
+    let n = clamp(js::round(o.num("from")), 1.0, 3.0) as usize;
+    let go_word = spell(&o.text("word"), "big");
+    let digit_w = (0..n).map(|i| spell(&js::num_to_string((i + 1) as f64), "big").w).fold(0.0, f64::max);
+    let size = |base: f64, big: f64| (0..1024).map(|i| size_at(i as f64 * 0.5 / 1024.0, base, big)).fold(0.0, f64::max);
+    let (ds, gs) = (size(DIGIT[0], DIGIT[1]), size(GO_SIZE[0], GO_SIZE[1]).max(GO_SIZE[0] * (1.0 + GO_POP)));
+    let head = (R - 0.5) + glow_radius(HEAD_GLOW[0], HEAD_GLOW[1]).max(4.0 + 2.0 * (TIMER_SPARKLE[0] + TIMER_SPARKLE[1]).ceil());
+    let timer = disc(0.0, 0.0, (R + TICKS[1]).max(head)).union(box_reach(-R - TRACK, -R - TRACK, R + TRACK, R + TRACK));
+    let shock = disc(0.0, 0.0, R + SHOCK[0] + SHOCK[1]);
+    let digit = word_reach([-digit_w * ds / 2.0, digit_w * ds / 2.0], [-3.5 * ds, 3.5 * ds], 2.0, 0.0);
+    let glows = glow_reach(0.0, 0.0, DIGIT_GLOW[0], DIGIT_GLOW[1] + DIGIT_GLOW[2]).union(glow_reach(0.0, 0.0, R + HALO[0], HALO[1] + HALO[2]));
+    let slam = timer.union(shock).union(digit).union(glows).plus(shake_reach(SLAM_SHAKE * o.num("shake")));
+    let go = word_reach([-go_word.w * gs / 2.0, go_word.w * gs / 2.0], [-3.5 * gs, 3.5 * gs], 2.0, go_word.h)
+        .union(glow_reach(0.0, 0.0, GO_GLOW[0], GO_GLOW[1] + GO_GLOW[2] + GO_GLOW[3]))
+        .plus(shake_reach(GO_SHAKE * o.num("shake")));
+    let mut e = slam.union(go);
+    // the shockwave: the ring and its glow ring over its growth
+    let wave = (0..1024).map(|i| i as f64 / 1024.0).fold(0.0, |m: f64, bk| {
+        let r = R + GO_RING[0] + GO_RING[1] * ease::out_cubic(bk);
+        let w = js::max(1.0, GO_RING[2] * (1.0 - bk));
+        m.max(r).max(r - w / 2.0 + glow_radius(GO_RING[3], GO_RING[4] * (1.0 - bk)))
+    });
+    e = e.union(disc(0.0, 0.0, wave)).union(disc(0.0, 0.0, R + GO_INNER));
+    let lmax = RAY_LEN[1][1] * RAY_K * o.num("ray_len");
+    if o.num("rays") > 0.0 {
+        let (mut rx, mut ry) = (0.0_f64, 0.0_f64);
+        for i in 0..720 {
+            let an = i as f64 * TAU / 720.0;
+            let (ca, sa) = (js::cos(an), js::sin(an));
+            let far = 1.0 / (js::pow(ca / ELL[0], 2.0) + js::pow(sa / ELL[1], 2.0)).sqrt() + RAY_PUSH + lmax;
+            rx = rx.max((ca * far).abs());
+            ry = ry.max((sa * far).abs());
+        }
+        e = e.union(rect([-rx, rx], [-ry, ry]).grow(2.0));
     }
+    e = e.union(disc(0.0, 0.0, POP_RING[0] + POP_RING[1]));
+    for [lr, lk] in [SLAM_LIGHT, GO_LIGHTS[0], GO_LIGHTS[1], POP_LIGHT] {
+        e = e.union(glow_reach(0.0, 0.0, lr, lk));
+    }
+    if o.num("sparks") > 0.0 {
+        e = e.union(ringed(R + 2.0, SLAM_SPARKS[2], |f, a| capped_sparks(f, a, [90.0, SLAM_SPARKS[0]], 1.0, 1.0, 0.0, SLAM_SPARKS[1], f64::INFINITY)));
+    }
+    if o.num("fuse") > 0.0 {
+        e = e.union(ringed(R, FUSE[2], |f, _| skewed(f, [0.0, TAU], [0.0, FUSE[0] * js::hypot(FUSE[3], FUSE[1])], 1.0, 1.0, FUSE[4], |f| spark(f, f64::INFINITY))));
+        e = e.union(ringed(R, FUSE[6], |f, a| ember(&f.polar(a, [5.0, FUSE[5]]), 1.0)));
+    }
+    if o.num("go_sparks") > 0.0 {
+        e = e.union(ringed(R, GO_SPARKS[2], |f, a| capped_sparks(f, a, [120.0, GO_SPARKS[0]], 1.0, 1.0, GO_SPARKS[3], GO_SPARKS[1], f64::INFINITY)));
+    }
+    if o.num("stars") > 0.0 {
+        e = e.union(ringed(GO_STARS[1], GO_STARS[2], |f, a| twinkle(&f.polar(a, [30.0, GO_STARS[0]]).push([0.0; 2], [-GO_STARS[4]; 2]), GO_STARS[3])));
+    }
+    e = e.union(twinkle(&Fly::over([-TWINKLES[0], TWINKLES[0]], [-TWINKLES[0] * TWINKLES[4], TWINKLES[0] * TWINKLES[4]], [0.0; 2], [-TWINKLES[1], -4.0], TWINKLES[2]), TWINKLES[3]));
+    let pop = Fly::at(0.0, 0.0, POP[1]).x(-POP[3], POP[3]).y(-POP[4], POP[4]);
+    e.union(skewed(pop, [0.0, TAU], [60.0, POP[0]], 1.0, POP[5], POP[6], |f| twinkle(f, POP[2])))
 }
 
 pub fn create(o: &Opts) -> Box<dyn Sim> {
@@ -170,7 +267,7 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
     let rays = (0..nr)
         .map(|i| {
             let a = (i as f64 / nr as f64) * TAU + rg.range(-0.06, 0.06);
-            let l = if i % 2 != 0 { rg.range(10.0, 16.0) } else { rg.range(22.0, 30.0) };
+            let l = if i % 2 != 0 { rg.range(RAY_LEN[0][0], RAY_LEN[0][1]) } else { rg.range(RAY_LEN[1][0], RAY_LEN[1][1]) };
             Ray { a, l }
         })
         .collect();
@@ -211,11 +308,11 @@ impl Sim for Countdown {
         // each number slams in: the ring refills white and throws a ring of sparks
         if t < go && i != self.beat {
             self.beat = i;
-            self.lights.add(0.0, 0.0, 54.0, c[5], 0.6, 0.35);
+            self.lights.add(0.0, 0.0, SLAM_LIGHT[0], c[5], SLAM_LIGHT[1], 0.35);
             for j in 0..self.sparks {
                 let an = (j as f64 / self.sparks as f64) * TAU + r.range(-0.1, 0.1);
-                let sp = r.range(90.0, 200.0);
-                let life = js::min(r.range(0.12, 0.3), reach(sp, 26.0));
+                let sp = r.range(90.0, SLAM_SPARKS[0]);
+                let life = js::min(r.range(0.12, SLAM_SPARKS[2]), spark_cap(sp, SLAM_SPARKS[1]));
                 self.ps.spawn(P::SPARK, js::cos(an) * (R + 2.0), js::sin(an) * (R + 2.0), js::cos(an) * sp, js::sin(an) * sp, life, WHITE, 1.0, 0.0, 0);
             }
         }
@@ -229,15 +326,15 @@ impl Sim for Countdown {
                 let hy = js::sin(head) * R;
                 let tx = -js::sin(head);
                 let ty = js::cos(head);
-                let o_ = r.range(-0.4, 1.0);
-                let sp = r.range(60.0, 150.0);
-                let life = r.range(0.12, 0.28);
-                self.ps.spawn(P::SPARK, hx, hy, (-tx * 0.8 + js::cos(head) * o_) * sp, (-ty * 0.8 + js::sin(head) * o_) * sp - 20.0, life, WHITE, 1.0, 0.0, 0);
+                let o_ = r.range(-0.4, FUSE[1]);
+                let sp = r.range(60.0, FUSE[0]);
+                let life = r.range(0.12, FUSE[2]);
+                self.ps.spawn(P::SPARK, hx, hy, (-tx * FUSE[3] + js::cos(head) * o_) * sp, (-ty * FUSE[3] + js::sin(head) * o_) * sp - FUSE[4], life, WHITE, 1.0, 0.0, 0);
                 // and leaves cinders drifting off the burnt-out track behind it
                 if r.chance(0.15) {
-                    let vx = js::cos(head) * r.range(5.0, 20.0);
-                    let vy = js::sin(head) * r.range(5.0, 20.0);
-                    let life = r.range(0.4, 0.8);
+                    let vx = js::cos(head) * r.range(5.0, FUSE[5]);
+                    let vy = js::sin(head) * r.range(5.0, FUSE[5]);
+                    let life = r.range(0.4, FUSE[6]);
                     self.ps.spawn(P::EMBER, hx, hy, vx, vy, life, c[5], 1.0, 0.0, 0);
                 }
             }
@@ -245,44 +342,44 @@ impl Sim for Countdown {
         // GO!: the ring blows out, sparks and stars everywhere
         if !self.went && t >= go {
             self.went = true;
-            self.lights.add(0.0, 0.0, 70.0, WHITE, 0.9, 0.18);
-            self.lights.add(0.0, 0.0, 64.0, g[5], 0.7, 0.8);
+            self.lights.add(0.0, 0.0, GO_LIGHTS[0][0], WHITE, GO_LIGHTS[0][1], 0.18);
+            self.lights.add(0.0, 0.0, GO_LIGHTS[1][0], g[5], GO_LIGHTS[1][1], 0.8);
             for _ in 0..self.go_sparks {
                 let an = r.range(0.0, TAU);
-                let sp = r.range(120.0, 300.0);
-                let life = js::min(r.range(0.18, 0.36), reach(sp, 24.0));
-                self.gs.spawn(P::SPARK, js::cos(an) * R, js::sin(an) * R, js::cos(an) * sp, js::sin(an) * sp - 40.0, life, WHITE, 1.0, 0.0, 0);
+                let sp = r.range(120.0, GO_SPARKS[0]);
+                let life = js::min(r.range(0.18, GO_SPARKS[2]), spark_cap(sp, GO_SPARKS[1]));
+                self.gs.spawn(P::SPARK, js::cos(an) * R, js::sin(an) * R, js::cos(an) * sp, js::sin(an) * sp - GO_SPARKS[3], life, WHITE, 1.0, 0.0, 0);
             }
             for _ in 0..self.stars {
                 let an = r.range(0.0, TAU);
-                let sp = r.range(30.0, 80.0);
-                let rr = r.range(10.0, 28.0);
-                let life = r.range(0.5, 1.0);
+                let sp = r.range(30.0, GO_STARS[0]);
+                let rr = r.range(10.0, GO_STARS[1]);
+                let life = r.range(0.5, GO_STARS[2]);
                 let col = r.pick(&[g[7], g[6], g[5]]);
-                let size = if r.chance(0.4) { r.range(1.5, 2.5) } else { 0.6 };
-                self.gs.spawn(P::STAR, js::cos(an) * rr, js::sin(an) * rr, js::cos(an) * sp, js::sin(an) * sp - 10.0, life, col, size, 0.0, 0);
+                let size = if r.chance(0.4) { r.range(1.5, GO_STARS[3]) } else { 0.6 };
+                self.gs.spawn(P::STAR, js::cos(an) * rr, js::sin(an) * rr, js::cos(an) * sp, js::sin(an) * sp - GO_STARS[4], life, col, size, 0.0, 0);
             }
         }
         // it twinkles while it holds
         if t > go + 0.2 && t < out - 0.1 && r.chance(0.12) {
             let an = r.range(0.0, TAU);
-            let rr = r.range(30.0, 46.0);
-            let vy = -r.range(4.0, 12.0);
-            let life = r.range(0.3, 0.6);
+            let rr = r.range(30.0, TWINKLES[0]);
+            let vy = -r.range(4.0, TWINKLES[1]);
+            let life = r.range(0.3, TWINKLES[2]);
             let col = r.pick(&[g[7], g[6]]);
-            let size = if r.chance(0.3) { 1.6 } else { 0.6 };
-            self.gs.spawn(P::STAR, js::cos(an) * rr, js::sin(an) * rr * 0.8, 0.0, vy, life, col, size, 0.0, 0);
+            let size = if r.chance(0.3) { TWINKLES[3] } else { 0.6 };
+            self.gs.spawn(P::STAR, js::cos(an) * rr, js::sin(an) * rr * TWINKLES[4], 0.0, vy, life, col, size, 0.0, 0);
         }
         if !self.popped && t >= out + 0.05 {
             self.popped = true;
-            self.lights.add(0.0, 0.0, 40.0, g[6], 0.6, 0.25);
+            self.lights.add(0.0, 0.0, POP_LIGHT[0], g[6], POP_LIGHT[1], 0.25);
             for j in 0..14 {
                 let an = (j as f64 / 14.0) * TAU + r.range(-0.15, 0.15);
-                let sp = r.range(60.0, 130.0);
-                let life = js::min(r.range(0.3, 0.45), END - t);
+                let sp = r.range(60.0, POP[0]);
+                let life = js::min(r.range(0.3, POP[1]), END - t);
                 let col = r.pick(&[g[7], g[6], g[5]]);
-                let size = if j % 3 != 0 { 0.6 } else { r.range(1.3, 2.0) };
-                self.gs.spawn(P::STAR, js::cos(an) * 12.0, js::sin(an) * 8.0, js::cos(an) * sp, js::sin(an) * sp * 0.8 - 10.0, life, col, size, 0.0, 0);
+                let size = if j % 3 != 0 { 0.6 } else { r.range(1.3, POP[2]) };
+                self.gs.spawn(P::STAR, js::cos(an) * POP[3], js::sin(an) * POP[4], js::cos(an) * sp, js::sin(an) * sp * POP[5] - POP[6], life, col, size, 0.0, 0);
             }
         }
         self.ps.update(dt);
@@ -298,13 +395,13 @@ impl Sim for Countdown {
             let i = (t / step).floor();
             let u = t - i * step;
             let k = u / step;
-            let [sx, sy] = shake(t, 3.0 * self.shake, i * step, 0.22, self.seed + i, 32.0);
+            let [sx, sy] = shake(t, SLAM_SHAKE * self.shake, i * step, 0.22, self.seed + i, 32.0);
             let f = 1.0 - seg(k, 0.06, 0.97);
             let flash = u < 0.07;
             // a shock ring off each slam
             let rk = u / 0.3;
             if rk < 1.0 {
-                p.ring(sx, sy, R + 6.0 + 22.0 * ease::out_cubic(rk), 1.5 * (1.0 - rk) + 1.0, if rk < 0.3 { WHITE } else { c[5] }, 1.3 * (1.0 - rk));
+                p.ring(sx, sy, R + SHOCK[0] + SHOCK[1] * ease::out_cubic(rk), 1.5 * (1.0 - rk) + 1.0, if rk < 0.3 { WHITE } else { c[5] }, 1.3 * (1.0 - rk));
             }
             timer(p, c, sx, sy, f, flash, t);
             // the slam's white-hot frame fills the ring
@@ -314,7 +411,7 @@ impl Sim for Countdown {
                 p.ring(sx, sy, R - 3.0, 3.0, c[6], 1.0);
             }
             // the number: huge and white for a frame, then a stiff spring down to size
-            let s = size_at(u, 5.0, 2.0);
+            let s = size_at(u, DIGIT[0], DIGIT[1]);
             let d = &self.digits[i as usize];
             let w = d.w * s;
             let h = 7.0 * s;
@@ -327,22 +424,22 @@ impl Sim for Countdown {
                 &items,
                 &WordStyle { fill: vec![c[4], c[5], c[6], c[7]], edge: Some(WHITE), under: Some(c[3]), outline: c[0], ow: 2.0, shadow: scale(c[0], 0.5), ..WordStyle::default() },
             );
-            p.glow(sx, sy, 30.0, c[4], 0.22 + (if u < 0.12 { 0.6 * (1.0 - u / 0.12) } else { 0.0 }));
-            p.glow(sx, sy, R + 8.0, c[3], 0.2 * (1.0 - k) + 0.08);
+            p.glow(sx, sy, DIGIT_GLOW[0], c[4], DIGIT_GLOW[1] + (if u < 0.12 { DIGIT_GLOW[2] * (1.0 - u / 0.12) } else { 0.0 }));
+            p.glow(sx, sy, R + HALO[0], c[3], HALO[1] * (1.0 - k) + HALO[2]);
         } else {
             let u = t - go;
-            let [sx, sy] = shake(t, 4.0 * self.shake, go, 0.3, self.seed + 9.0, 32.0);
+            let [sx, sy] = shake(t, GO_SHAKE * self.shake, go, 0.3, self.seed + 9.0, 32.0);
             // the ring blows out into a shockwave
             let bk = u / 0.4;
             if bk < 1.0 {
-                let r = R + 4.0 + 30.0 * ease::out_cubic(bk);
-                let w = js::max(1.0, 7.0 * (1.0 - bk));
+                let r = R + GO_RING[0] + GO_RING[1] * ease::out_cubic(bk);
+                let w = js::max(1.0, GO_RING[2] * (1.0 - bk));
                 p.ring(0.0, 0.0, r, w, |v: f64, _: f64| if bk < 0.2 || v > 0.6 { WHITE } else { g[6] }, 1.4 * (1.0 - bk));
-                p.glow_ring(0.0, 0.0, r - w / 2.0, 8.0, g[5], 0.5 * (1.0 - bk));
+                p.glow_ring(0.0, 0.0, r - w / 2.0, GO_RING[3], g[5], GO_RING[4] * (1.0 - bk));
             }
             let ik = (u - 0.05) / 0.3;
             if ik > 0.0 && ik < 1.0 {
-                p.ring(0.0, 0.0, R + 22.0 * ease::out_cubic(ik), 1.0, g[5], 1.2 * (1.0 - ik));
+                p.ring(0.0, 0.0, R + GO_INNER * ease::out_cubic(ik), 1.0, g[5], 1.2 * (1.0 - ik));
             }
             // rays: shoot out from just outside the word, turn slowly, draw back in
             let rk = ease::out_expo(clamp01(u / 0.18)) * (1.0 - ease::in_quad(seg(t, out - 0.25, out + 0.05)));
@@ -353,8 +450,8 @@ impl Sim for Countdown {
                 let an = ry.a + u * 0.35;
                 let ca = js::cos(an);
                 let sa = js::sin(an);
-                let r0 = 1.0 / (js::pow(ca / 40.0, 2.0) + js::pow(sa / 23.0, 2.0)).sqrt() + 3.0 * rk;
-                let r1 = r0 + ry.l * 0.7 * rk * self.ray_len;
+                let r0 = 1.0 / (js::pow(ca / ELL[0], 2.0) + js::pow(sa / ELL[1], 2.0)).sqrt() + RAY_PUSH * rk;
+                let r1 = r0 + ry.l * RAY_K * rk * self.ray_len;
                 p.line(
                     ca * r0,
                     sa * r0,
@@ -367,11 +464,11 @@ impl Sim for Countdown {
             // GO!: slams in bigger than the numbers, throbs while it holds, then pops
             let pu = (t - out) / 0.06;
             if pu < 1.0 {
-                let mut s = size_at(u, 5.0, 3.5);
+                let mut s = size_at(u, GO_SIZE[0], GO_SIZE[1]);
                 let mut flash = if u < 0.035 { 1.0 } else if u < 0.07 { 0.4 } else { 0.0 };
                 let throb = js::max(0.0, js::sin((u - 0.25) * 9.0)) * smooth(0.25, 0.35, u);
                 if pu > 0.0 {
-                    s = 5.0 * (1.0 + 0.25 * pu);
+                    s = GO_SIZE[0] * (1.0 + GO_POP * pu);
                     flash = 1.0;
                 }
                 let w = self.word.w * s;
@@ -396,11 +493,11 @@ impl Sim for Countdown {
                         glint: Some(g[6]),
                     },
                 );
-                p.glow(sx, sy, 46.0, g[5], 0.25 + 0.15 * throb + (if u < 0.12 { 0.7 * (1.0 - u / 0.12) } else { 0.0 }));
+                p.glow(sx, sy, GO_GLOW[0], g[5], GO_GLOW[1] + GO_GLOW[2] * throb + (if u < 0.12 { GO_GLOW[3] * (1.0 - u / 0.12) } else { 0.0 }));
             } else {
                 let k = (t - out - 0.06) / 0.22;
                 if k > 0.0 && k < 1.0 {
-                    p.ring(0.0, 0.0, 8.0 + 26.0 * ease::out_cubic(k), 1.0, if k < 0.4 { WHITE } else { g[6] }, 1.3 * (1.0 - k));
+                    p.ring(0.0, 0.0, POP_RING[0] + POP_RING[1] * ease::out_cubic(k), 1.0, if k < 0.4 { WHITE } else { g[6] }, 1.3 * (1.0 - k));
                 }
             }
         }

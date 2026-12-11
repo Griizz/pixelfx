@@ -1,6 +1,7 @@
 // The coin's pop (a white disc, then a ring and stars) and the trails of flying coins adapt Sprite Fusion's
 // open-source pickup (https://www.spritefusion.com/pixel-art-vfx/pickup), MIT License, Copyright (c) 2026 Hugo Duprez.
-use super::lib_::{draw_word, panel, spell, PanelCol, PanelOpts, WordItem, WordStyle};
+use super::lib_::{draw_word, panel, skewed, spell, word_reach, PanelCol, PanelOpts, WordItem, WordStyle};
+use pixelfx::core::bounds::{box_reach, dust, ellipse_reach, glow_reach, reach, rect, spark, sweep, twinkle, Fly};
 use pixelfx::core::*;
 
 pub static EFFECT: Effect = Effect {
@@ -8,7 +9,7 @@ pub static EFFECT: Effect = Effect {
         name: "Coin collect",
         desc: "A coin bursts into a fountain of spinning coins that hang, then zip one by one into a HUD counter that pops and ticks up, glints and folds away.",
         tags: &["ui", "coins", "pickup", "reward", "hud", "counter", "one-shot"],
-        canvas: fixed!(size: [176.0, 116.0], origin: [60.0, 102.0]),
+        canvas: reach!(extent),
         duration: DUR,
         loop_: false,
         fps: 30.0,
@@ -55,6 +56,41 @@ const HW: f64 = 60.0;
 const HH: f64 = 22.0;
 const IX: f64 = HX + 12.0;
 const IY: f64 = HY + 11.0;
+// what reaches: the fountain (launch speed x, speed y, jitter x; gravity, drag up, drag hanging x, drag hanging y; the
+// bob while hanging), the flight arc, the coins (radius, glow, sparkle), the big coin (radius, bob, glow, sparkle,
+// motes, shadow), its flash, flare and ring, the floor ring, the pop lights and the pop's bits (sparks, dust, stars)
+// and what lands (light, stars, the counter's coin, glow, ring and word)
+const VX: [f64; 3] = [55.0, 90.0, 12.0];
+const VY: [f64; 2] = [170.0, 285.0];
+const PHYS: [f64; 4] = [640.0, 2.2, 7.0, 4.0];
+const BOB: f64 = 1.5;
+const FLY_ARC: f64 = 26.0;
+const COIN_R: f64 = 5.0;
+const COIN_GLOW: [f64; 2] = [10.0, 0.5];
+const COIN_SPARKLE: [f64; 3] = [-1.0, -2.0, 3.0];
+const BIG_R: f64 = 7.0;
+const BIG_BOB: f64 = 1.5;
+const BIG_GLOW: [f64; 3] = [20.0, 0.45, 0.4];
+const BIG_SPARKLE: [f64; 2] = [-3.0, 3.5];
+const MOTE: [f64; 4] = [11.0, 3.0, 4.0, 0.4];
+const SHADOW: [f64; 2] = [6.0, 1.3];
+const PK_R: f64 = 13.0;
+const FLARE: f64 = 26.0;
+const RING: [f64; 3] = [6.0, 22.0, 2.0];
+const BAND: [f64; 4] = [4.0, 34.0, 3.0, 0.22];
+const POP_LIGHTS: [[f64; 2]; 2] = [[46.0, 0.8], [48.0, 0.6]];
+const BURST_SPARK: [f64; 4] = [3.0, 170.0, -30.0, 0.35];
+const DUST: [f64; 6] = [6.0, 40.0, 8.0, 0.5, 2.5, -1.0];
+const POP_STARS: [f64; 5] = [6.0, 130.0, 0.25, 0.6, 2.0];
+const SHED: [f64; 5] = [2.0, 8.0, 10.0, 0.4, 0.6];
+const LAND_LIGHT: [f64; 2] = [26.0, 0.6];
+const LAND_STARS: [f64; 4] = [5.0, 40.0, 0.45, 1.8];
+const HUD_COIN: [f64; 2] = [5.5, 0.3];
+const HUD_GLOW: [f64; 3] = [14.0, 0.25, 0.4];
+const HUD_RING: [f64; 2] = [7.0, 8.0];
+const HUD_WORD: [f64; 2] = [2.0, 0.22];
+const WORD_AT: f64 = 9.0;
+const WORD_GLOW: [f64; 2] = [16.0, 0.3];
 fn ink() -> PanelCol {
     PanelCol { outline: hex("#0d0a14"), rim: hex("#4a4060"), top: hex("#2a2338"), body: hex("#1e1929"), low: hex("#141019") }
 }
@@ -137,6 +173,97 @@ struct CoinCollect {
 
 const END: f64 = DUR - 0.05;
 
+// the fountain by replaying each coin's flight (its row of the fan, the fastest and slowest launches) until it leaves,
+// then the flight arcs from there to the counter; every coin cell on them; the big coin and its flashes; the counter
+// with its coin and word at their largest, the lights and what the pop and the landings throw
+fn extent(o: &Opts) -> Extent {
+    let (fan, toss, gap) = (o.num("fan"), o.num("toss"), o.num("gap"));
+    let n = clamp(js::round(o.num("count")), 1.0, 12.0);
+    let dt = SIM_STEP;
+    let (mut x, mut y) = ([0.0_f64; 2], [CY; 2]);
+    for i in 0..n as usize {
+        let s = (i as f64 / js::max(1.0, n - 1.0)) * 2.0 - 1.0;
+        let steps = ((FLY0 + i as f64 * gap - POP) / dt).ceil() as usize;
+        for (sp, jit) in [(VX[0], -VX[2]), (VX[0], VX[2]), (VX[1], -VX[2]), (VX[1], VX[2])] {
+            for up in VY {
+                let (mut px, mut py, mut vx, mut vy, mut rising) = (0.0, CY, s * sp * fan + jit, -up * toss, true);
+                for _ in 0..steps {
+                    if rising {
+                        vy += PHYS[0] * dt;
+                        vx -= vx * PHYS[1] * dt;
+                        rising = vy <= 0.0;
+                    } else {
+                        vy -= vy * PHYS[2] * dt;
+                        vx -= vx * PHYS[3] * dt;
+                    }
+                    px += vx * dt;
+                    py += vy * dt;
+                    x = [x[0].min(px), x[1].max(px)];
+                    y = [y[0].min(py), y[1].max(py)];
+                }
+            }
+        }
+    }
+    let (fy0, fy1) = (y[0] - BOB, y[1] + BOB);
+    let mut top = f64::INFINITY;
+    for i in 0..=16 {
+        let fy = fy0 + (fy1 - fy0) * i as f64 / 16.0;
+        let my = fy.min(IY) - FLY_ARC;
+        for j in 0..=64 {
+            let e = j as f64 / 64.0;
+            top = top.min((1.0 - e) * (1.0 - e) * fy + 2.0 * (1.0 - e) * e * my + e * e * IY);
+        }
+    }
+    let (lo, hi) = ([x[0].min(IX), x[1].max(IX)], [top.min(fy0), fy1.max(IY)]);
+    let cell = box_reach(-COIN_R - 1.0, -COIN_R - 1.0, COIN_R + 1.0, COIN_R + 1.0)
+        .union(glow_reach(0.0, 0.0, COIN_GLOW[0], COIN_GLOW[1]))
+        .union(glow_reach(COIN_SPARKLE[0], COIN_SPARKLE[1], 4.0 + 2.0 * COIN_SPARKLE[2], 0.4));
+    let mut e = sweep(cell, lo, hi);
+    if o.num("shed") > 0.0 {
+        e = e.union(twinkle(&Fly::over([lo[0] - SHED[0], lo[1] + SHED[0]], [hi[0] - SHED[0], hi[1] + SHED[0]], [-SHED[1], SHED[1]], [-4.0, SHED[2]], SHED[3]), SHED[4]));
+    }
+    let r = BIG_R + 1.0;
+    let big = box_reach(-r, -r, r, r)
+        .union(glow_reach(0.0, 0.0, BIG_GLOW[0], BIG_GLOW[1] + BIG_GLOW[2]))
+        .union(glow_reach(BIG_SPARKLE[0], BIG_SPARKLE[0], 4.0 + 2.0 * BIG_SPARKLE[1].ceil(), 0.4))
+        .union(sweep(glow_reach(0.0, 0.0, MOTE[2], MOTE[3]), [-MOTE[0], MOTE[0]], [-MOTE[1], MOTE[1]]));
+    e = e
+        .union(sweep(big, [0.0; 2], [CY - BIG_BOB, CY + BIG_BOB]))
+        .union(ellipse_reach(0.0, 0.5, SHADOW[0] + 0.5, SHADOW[1]))
+        .union(reach(0.0, CY, PK_R + 1.0))
+        .union(reach(0.0, CY, FLARE))
+        .union(reach(0.0, CY, RING[0] + RING[1] + RING[2]))
+        .union(ellipse_reach(0.0, 0.0, BAND[0] + BAND[1], (BAND[0] + BAND[1]) * BAND[3]))
+        .union(glow_reach(0.0, CY, POP_LIGHTS[0][0], POP_LIGHTS[0][1]))
+        .union(glow_reach(0.0, CY, POP_LIGHTS[1][0], POP_LIGHTS[1][1]))
+        .union(glow_reach(IX, IY, LAND_LIGHT[0], LAND_LIGHT[1]));
+    if o.num("burst") > 0.0 {
+        let f = Fly::at(0.0, CY, BURST_SPARK[3]).x(-BURST_SPARK[0], BURST_SPARK[0]).y(-BURST_SPARK[0], BURST_SPARK[0]).polar([0.0, TAU], [80.0, BURST_SPARK[1]]).push([0.0; 2], [BURST_SPARK[2]; 2]);
+        e = e.union(spark(&f, 0.0));
+    }
+    e = e.union(dust(&Fly::over([-DUST[0], DUST[0]], [DUST[5]; 2], [-DUST[1], DUST[1]], [-DUST[2], -2.0], DUST[3]), DUST[4]));
+    if o.num("stars") > 0.0 {
+        let f = Fly::at(0.0, CY, POP_STARS[3]).x(-POP_STARS[0], POP_STARS[0]).y(-POP_STARS[0], POP_STARS[0]);
+        let (up, down) = (skewed(f, [0.0, TAU], [70.0, POP_STARS[1]], 1.0, 1.0, 0.0, |f| twinkle(f, POP_STARS[4])), skewed(f, [0.0, TAU], [70.0, POP_STARS[1]], 1.0, POP_STARS[2], 0.0, |f| twinkle(f, POP_STARS[4])));
+        e = e.union(Extent::new(up.l, up.t, up.r, down.b));
+    }
+    let land = Fly::at(IX, IY, LAND_STARS[2]).x(-LAND_STARS[0], LAND_STARS[0]).y(-LAND_STARS[0], LAND_STARS[0]).polar([0.0, TAU], [18.0, LAND_STARS[1]]);
+    e = e.union(twinkle(&land, LAND_STARS[3]));
+    let open = (0..=256).map(|i| ease::out_back_s(i as f64 / 256.0, 2.2)).fold(0.0, f64::max);
+    let h = HH * open;
+    let ic = HUD_COIN[0] * (1.0 + HUD_COIN[1]) + 1.0;
+    let s = HUD_WORD[0] * (1.0 + HUD_WORD[1]);
+    let from = js::round(o.num("from"));
+    let w = (0..=n as usize).map(|k| spell(&format!("x{}", js::num_to_string(from + k as f64)), "big").w).fold(0.0, f64::max) * s;
+    let x0 = IX + WORD_AT;
+    e.union(rect([HX, HX + HW], [HY + (HH - h) / 2.0, HY + (HH + h) / 2.0]))
+        .union(box_reach(IX - ic, IY - ic, IX + ic, IY + ic))
+        .union(glow_reach(IX, IY, HUD_GLOW[0], HUD_GLOW[1] + HUD_GLOW[2]))
+        .union(reach(IX, IY, HUD_RING[0] + HUD_RING[1] + 1.0))
+        .union(word_reach([x0, x0 + w], [IY - 3.5 * s, IY + 3.5 * s], 1.0, 0.0))
+        .union(glow_reach(x0 + w / 2.0, IY, WORD_GLOW[0], WORD_GLOW[1]))
+}
+
 pub fn create(o: &Opts) -> Box<dyn Sim> {
     let c = fit(&o.ramp("palette"), 8);
     let r = Rng::new(o.num("seed"));
@@ -152,8 +279,8 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
     let coins = (0..n)
         .map(|i| {
             let s = (i as f64 / js::max(1.0, n as f64 - 1.0)) * 2.0 - 1.0;
-            let vx = s * r.range(55.0, 90.0) * fan + r.range(-12.0, 12.0);
-            let vy = -r.range(170.0, 285.0) * toss;
+            let vx = s * r.range(VX[0], VX[1]) * fan + r.range(-VX[2], VX[2]);
+            let vy = -r.range(VY[0], VY[1]) * toss;
             let ph = r.range(0.0, TAU);
             let spin = r.range(9.0, 14.0) * r.sign();
             Coin { x: 0.0, y: CY, vx, vy, ph, spin, state: 0, t0: FLY0 + i as f64 * gap, fx: 0.0, fy: 0.0, trail: Vec::new(), bob: r.range(0.0, TAU) }
@@ -169,31 +296,31 @@ impl Sim for CoinCollect {
         let t = self.t;
         if !self.popped && t >= POP {
             self.popped = true;
-            self.lights.add(0.0, CY, 46.0, WHITE, 0.8, 0.14);
-            self.lights.add(0.0, CY, 48.0, c[5], 0.6, 0.5);
+            self.lights.add(0.0, CY, POP_LIGHTS[0][0], WHITE, POP_LIGHTS[0][1], 0.14);
+            self.lights.add(0.0, CY, POP_LIGHTS[1][0], c[5], POP_LIGHTS[1][1], 0.5);
             for i in 0..self.burst {
                 let an = (i as f64 / self.burst as f64) * TAU + r.range(-0.2, 0.2);
-                let sp = r.range(80.0, 170.0);
-                let life = r.range(0.15, 0.35);
-                self.ps.spawn(P::SPARK, js::cos(an) * 3.0, CY + js::sin(an) * 3.0, js::cos(an) * sp, js::sin(an) * sp - 30.0, life, WHITE, 1.0, 0.0, 0);
+                let sp = r.range(80.0, BURST_SPARK[1]);
+                let life = r.range(0.15, BURST_SPARK[3]);
+                self.ps.spawn(P::SPARK, js::cos(an) * BURST_SPARK[0], CY + js::sin(an) * BURST_SPARK[0], js::cos(an) * sp, js::sin(an) * sp + BURST_SPARK[2], life, WHITE, 1.0, 0.0, 0);
             }
             for _ in 0..4 {
-                let x = r.range(-6.0, 6.0);
-                let vx = r.sign() * r.range(15.0, 40.0);
-                let vy = -r.range(2.0, 8.0);
-                let life = r.range(0.3, 0.5);
-                let size = r.range(1.5, 2.5);
-                self.ps.spawn(P::DUST, x, -1.0, vx, vy, life, hex("#5a4f6e"), size, 0.0, 0);
+                let x = r.range(-DUST[0], DUST[0]);
+                let vx = r.sign() * r.range(15.0, DUST[1]);
+                let vy = -r.range(2.0, DUST[2]);
+                let life = r.range(0.3, DUST[3]);
+                let size = r.range(1.5, DUST[4]);
+                self.ps.spawn(P::DUST, x, DUST[5], vx, vy, life, hex("#5a4f6e"), size, 0.0, 0);
             }
             // a ring of stars flung out of the burst
             for i in 0..self.stars {
                 let an = (i as f64 / self.stars as f64) * TAU + r.range(-0.2, 0.2);
-                let sp = r.range(70.0, 130.0);
-                let down = if js::sin(an) > 0.0 { 0.25 } else { 1.0 };
-                let life = r.range(0.35, 0.6);
+                let sp = r.range(70.0, POP_STARS[1]);
+                let down = if js::sin(an) > 0.0 { POP_STARS[2] } else { 1.0 };
+                let life = r.range(0.35, POP_STARS[3]);
                 let col = r.pick(&[c[7], c[6], c[5]]);
-                let size = if i % 3 != 0 { 0.6 } else { r.range(1.2, 2.0) };
-                self.ps.spawn(P::STAR, js::cos(an) * 6.0, CY + js::sin(an) * 6.0, js::cos(an) * sp, js::sin(an) * sp * down, life, col, size, 0.0, 0);
+                let size = if i % 3 != 0 { 0.6 } else { r.range(1.2, POP_STARS[4]) };
+                self.ps.spawn(P::STAR, js::cos(an) * POP_STARS[0], CY + js::sin(an) * POP_STARS[0], js::cos(an) * sp, js::sin(an) * sp * down, life, col, size, 0.0, 0);
             }
         }
         for cn in self.coins.iter_mut() {
@@ -204,21 +331,21 @@ impl Sim for CoinCollect {
             if cn.state < 2 {
                 // the fountain: thrown up, slowed by the air, then they hang and bob
                 if cn.state == 0 {
-                    cn.vy += 640.0 * dt;
-                    cn.vx -= cn.vx * 2.2 * dt;
+                    cn.vy += PHYS[0] * dt;
+                    cn.vx -= cn.vx * PHYS[1] * dt;
                     if cn.vy > 0.0 {
                         cn.state = 1;
                     }
                 } else {
-                    cn.vy -= cn.vy * 7.0 * dt;
-                    cn.vx -= cn.vx * 4.0 * dt;
+                    cn.vy -= cn.vy * PHYS[2] * dt;
+                    cn.vx -= cn.vx * PHYS[3] * dt;
                 }
                 cn.x += cn.vx * dt;
                 cn.y += cn.vy * dt;
                 if t >= cn.t0 {
                     cn.state = 2;
                     cn.fx = cn.x;
-                    cn.fy = cn.y + js::sin(t * 6.0 + cn.bob) * 1.5;
+                    cn.fy = cn.y + js::sin(t * 6.0 + cn.bob) * BOB;
                 }
             }
             if cn.state == 2 {
@@ -226,7 +353,7 @@ impl Sim for CoinCollect {
                 let u = clamp01((t - cn.t0) / FLY);
                 let e = u * u;
                 let mx = cn.fx + (IX - cn.fx) * 0.35;
-                let my = js::min(cn.fy, IY) - 26.0;
+                let my = js::min(cn.fy, IY) - FLY_ARC;
                 cn.x = (1.0 - e) * (1.0 - e) * cn.fx + 2.0 * (1.0 - e) * e * mx + e * e * IX;
                 cn.y = (1.0 - e) * (1.0 - e) * cn.fy + 2.0 * (1.0 - e) * e * my + e * e * IY;
                 cn.trail.insert(0, [cn.x, cn.y]);
@@ -235,27 +362,27 @@ impl Sim for CoinCollect {
                 }
                 // it sheds sparkles as it goes
                 if r.chance(self.shed) {
-                    let x = cn.x + r.range(-2.0, 2.0);
-                    let y = cn.y + r.range(-2.0, 2.0);
-                    let vx = r.range(-8.0, 8.0);
-                    let vy = r.range(-4.0, 10.0);
-                    let life = r.range(0.2, 0.4);
+                    let x = cn.x + r.range(-SHED[0], SHED[0]);
+                    let y = cn.y + r.range(-SHED[0], SHED[0]);
+                    let vx = r.range(-SHED[1], SHED[1]);
+                    let vy = r.range(-4.0, SHED[2]);
+                    let life = r.range(0.2, SHED[3]);
                     let col = r.pick(&[c[7], c[6]]);
-                    self.ps.spawn(P::STAR, x, y, vx, vy, life, col, 0.6, 0.0, 0);
+                    self.ps.spawn(P::STAR, x, y, vx, vy, life, col, SHED[4], 0.0, 0);
                 }
                 if u >= 1.0 {
                     cn.state = 3;
                     self.count += 1.0;
                     self.bump = 1.0;
                     self.flash = 1.0;
-                    self.lights.add(IX, IY, 26.0, c[5], 0.6, 0.25);
+                    self.lights.add(IX, IY, LAND_LIGHT[0], c[5], LAND_LIGHT[1], 0.25);
                     for i in 0..3 {
                         let an = r.range(0.0, TAU);
-                        let sp = r.range(18.0, 40.0);
-                        let life = js::min(r.range(0.25, 0.45), END - t);
+                        let sp = r.range(18.0, LAND_STARS[1]);
+                        let life = js::min(r.range(0.25, LAND_STARS[2]), END - t);
                         let col = r.pick(&[c[7], c[6]]);
-                        let size = if i != 0 { 0.6 } else { r.range(1.2, 1.8) };
-                        self.ps.spawn(P::STAR, IX + js::cos(an) * 5.0, IY + js::sin(an) * 5.0, js::cos(an) * sp, js::sin(an) * sp, life, col, size, 0.0, 0);
+                        let size = if i != 0 { 0.6 } else { r.range(1.2, LAND_STARS[3]) };
+                        self.ps.spawn(P::STAR, IX + js::cos(an) * LAND_STARS[0], IY + js::sin(an) * LAND_STARS[0], js::cos(an) * sp, js::sin(an) * sp, life, col, size, 0.0, 0);
                     }
                 }
             }
@@ -275,7 +402,7 @@ impl Sim for CoinCollect {
         // a ring on the floor where the coin bursts
         let k = (t - POP) / 0.45;
         if k > 0.0 && k < 1.0 {
-            band(p, 0.0, 0.0, 4.0 + 34.0 * ease::out_cubic(k), 0.22, js::max(1.0, 3.0 * (1.0 - k)), 1.15 - k, c, |g| js::sin(g) < 0.0, false);
+            band(p, 0.0, 0.0, BAND[0] + BAND[1] * ease::out_cubic(k), BAND[3], js::max(1.0, BAND[2] * (1.0 - k)), 1.15 - k, c, |g| js::sin(g) < 0.0, false);
         }
         self.ps.draw(p, Some(Pass::Back));
     }
@@ -284,50 +411,50 @@ impl Sim for CoinCollect {
         let (c, t) = (&self.c, self.t);
         let k = (t - POP) / 0.45;
         if k > 0.0 && k < 1.0 {
-            band(p, 0.0, 0.0, 4.0 + 34.0 * ease::out_cubic(k), 0.22, js::max(1.0, 3.0 * (1.0 - k)), 1.15 - k, c, |g| js::sin(g) >= 0.0, false);
+            band(p, 0.0, 0.0, BAND[0] + BAND[1] * ease::out_cubic(k), BAND[3], js::max(1.0, BAND[2] * (1.0 - k)), 1.15 - k, c, |g| js::sin(g) >= 0.0, false);
         }
         // the big coin: bobbing and turning above its shadow, then it bursts in a white disc
         if t < POP + 0.02 {
-            let y = CY + js::sin(t * 9.0) * 1.5;
+            let y = CY + js::sin(t * 9.0) * BIG_BOB;
             let w = js::cos(t * 7.0).abs();
             p.on(Layer::Back);
-            p.ellipse(0.0, 0.5, 6.0 - 0.5 * js::sin(t * 9.0), 1.3, hex("#0d0a14"), 0.6);
+            p.ellipse(0.0, 0.5, SHADOW[0] - 0.5 * js::sin(t * 9.0), SHADOW[1], hex("#0d0a14"), 0.6);
             p.on(Layer::Base);
             // two motes circle it, passing behind and in front
             for i in 0..2 {
                 let an = t * 7.0 + i as f64 * PI;
-                let ox = js::cos(an) * 11.0;
-                let oy = js::sin(an) * 3.0;
+                let ox = js::cos(an) * MOTE[0];
+                let oy = js::sin(an) * MOTE[1];
                 if js::sin(an) < 0.0 {
                     p.px(ox, y + oy, c[4]);
                 }
             }
-            coin(p, c, 0.0, y, 7.0, js::max(0.12, w), t > POP - 0.04);
+            coin(p, c, 0.0, y, BIG_R, js::max(0.12, w), t > POP - 0.04);
             for i in 0..2 {
                 let an = t * 7.0 + i as f64 * PI;
-                let ox = js::cos(an) * 11.0;
-                let oy = js::sin(an) * 3.0;
+                let ox = js::cos(an) * MOTE[0];
+                let oy = js::sin(an) * MOTE[1];
                 if js::sin(an) >= 0.0 {
                     p.px(ox, y + oy, c[7]);
-                    p.glow(ox, y + oy, 4.0, c[5], 0.4);
+                    p.glow(ox, y + oy, MOTE[2], c[5], MOTE[3]);
                 }
             }
-            p.glow(0.0, y, 20.0, c[5], 0.45 + 0.4 * seg(t, POP - 0.15, POP));
+            p.glow(0.0, y, BIG_GLOW[0], c[5], BIG_GLOW[1] + BIG_GLOW[2] * seg(t, POP - 0.15, POP));
             if t > 0.06 && t < 0.2 {
-                sparkle(p, -3.0, y - 3.0, 3.5 * js::sin(((t - 0.06) / 0.14) * PI), c[7], c[6], 0.4);
+                sparkle(p, BIG_SPARKLE[0], y + BIG_SPARKLE[0], BIG_SPARKLE[1] * js::sin(((t - 0.06) / 0.14) * PI), c[7], c[6], 0.4);
             }
         }
         let pk = (t - POP) / 0.1;
         if pk > 0.0 && pk < 1.0 {
-            p.circle(0.0, CY, 13.0 * (1.0 - pk) + 1.0, if pk < 0.5 { WHITE } else { c[6] }, 1.0);
+            p.circle(0.0, CY, PK_R * (1.0 - pk) + 1.0, if pk < 0.5 { WHITE } else { c[6] }, 1.0);
         }
         let fk = (t - POP) / 0.2;
         if fk > 0.0 && fk < 1.0 {
-            flare(p, 0.0, CY, 26.0 * js::pow(1.0 - fk, 1.5), 1.0 - fk, c);
+            flare(p, 0.0, CY, FLARE * js::pow(1.0 - fk, 1.5), 1.0 - fk, c);
         }
         let rk = (t - POP - 0.03) / 0.35;
         if rk > 0.0 && rk < 1.0 {
-            p.ring(0.0, CY, 6.0 + 22.0 * ease::out_cubic(rk), js::max(1.0, 2.0 * (1.0 - rk)), if rk < 0.3 { WHITE } else { c[6] }, 1.2 - rk);
+            p.ring(0.0, CY, RING[0] + RING[1] * ease::out_cubic(rk), js::max(1.0, RING[2] * (1.0 - rk)), if rk < 0.3 { WHITE } else { c[6] }, 1.2 - rk);
         }
         // the coins and their trails
         for cn in &self.coins {
@@ -338,14 +465,14 @@ impl Sim for CoinCollect {
                 let [x, y] = cn.trail[i];
                 p.line(cn.trail[i - 1][0], cn.trail[i - 1][1], x, y, if i < 3 { c[6] } else { c[4] }, 1.2 - i as f64 / 7.0);
             }
-            let hover = if cn.state == 1 { js::sin(t * 6.0 + cn.bob) * 1.5 } else { 0.0 };
+            let hover = if cn.state == 1 { js::sin(t * 6.0 + cn.bob) * BOB } else { 0.0 };
             let w = js::cos(cn.ph).abs();
-            coin(p, c, cn.x, cn.y + hover, 5.0, js::max(0.15, w), false);
-            p.glow(cn.x, cn.y + hover, 10.0, c[5], if cn.state == 2 { 0.5 } else { 0.32 });
+            coin(p, c, cn.x, cn.y + hover, COIN_R, js::max(0.15, w), false);
+            p.glow(cn.x, cn.y + hover, COIN_GLOW[0], c[5], if cn.state == 2 { COIN_GLOW[1] } else { 0.32 });
             // light catches each hanging coin now and then
             let gl = (t * 1.7 + cn.bob) % 1.0;
             if cn.state == 1 && gl < 0.12 && w > 0.5 {
-                sparkle(p, cn.x - 1.0, cn.y + hover - 2.0, 3.0 * js::sin((gl / 0.12) * PI), c[7], c[6], 0.4);
+                sparkle(p, cn.x + COIN_SPARKLE[0], cn.y + hover + COIN_SPARKLE[1], COIN_SPARKLE[2] * js::sin((gl / 0.12) * PI), c[7], c[6], 0.4);
             }
         }
         // the HUD: unfolds, counts up with a pop on every coin, glints, folds away
@@ -358,23 +485,23 @@ impl Sim for CoinCollect {
             panel(p, HX, y0, HW, h, ink, PanelOpts { r: js::min(4.0, h / 2.0), shine: if sh > 0.0 && sh < 1.0 { Some(HX - 6.0 + (HW + 16.0) * sh) } else { None }, ..PanelOpts::default() });
             if open > 0.7 {
                 let (bump, flash) = (self.bump, self.flash);
-                coin(p, c, IX, IY, 5.5 * (1.0 + 0.3 * bump), 1.0, flash > 0.5);
-                p.glow(IX, IY, 14.0, c[5], 0.25 + 0.4 * bump);
+                coin(p, c, IX, IY, HUD_COIN[0] * (1.0 + HUD_COIN[1] * bump), 1.0, flash > 0.5);
+                p.glow(IX, IY, HUD_GLOW[0], c[5], HUD_GLOW[1] + HUD_GLOW[2] * bump);
                 if bump > 0.0 {
-                    p.ring(IX, IY, 7.0 + 8.0 * (1.0 - bump), 1.0, if bump > 0.6 { WHITE } else { c[6] }, bump * 1.3);
+                    p.ring(IX, IY, HUD_RING[0] + HUD_RING[1] * (1.0 - bump), 1.0, if bump > 0.6 { WHITE } else { c[6] }, bump * 1.3);
                 }
-                let s = 2.0 * (1.0 + 0.22 * bump);
+                let s = HUD_WORD[0] * (1.0 + HUD_WORD[1] * bump);
                 let word = spell(&format!("x{}", js::num_to_string(self.count)), "big");
                 let w = word.w * s;
                 let hh = 7.0 * s;
-                let x0 = IX + 9.0;
+                let x0 = IX + WORD_AT;
                 let ty = IY - hh / 2.0;
                 let fl = if flash > 0.5 { 1.0 } else { 0.0 };
                 let items: Vec<WordItem> =
                     word.letters.iter().filter_map(|l| l.g.map(|g| WordItem { g, x: x0 + l.x * s, y: ty, sx: s, sy: s, a: 1.0, flash: fl, slant: 0.0 })).collect();
                 draw_word(p, &items, &WordStyle { fill: vec![c[4], c[5], c[6], c[7]], edge: Some(WHITE), under: Some(c[3]), outline: ink.outline, shadow: 0, ..WordStyle::default() });
                 if bump > 0.0 {
-                    p.glow(x0 + w / 2.0, IY, 16.0, c[5], 0.3 * bump);
+                    p.glow(x0 + w / 2.0, IY, WORD_GLOW[0], c[5], WORD_GLOW[1] * bump);
                 }
             }
         }

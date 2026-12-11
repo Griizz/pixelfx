@@ -1,4 +1,5 @@
-use super::lib_::{draw_word, panel, spell, PanelCol, PanelOpts, Word, WordItem, WordStyle};
+use super::lib_::{draw_word, panel, skewed, spell, word_reach, PanelCol, PanelOpts, Word, WordItem, WordStyle};
+use pixelfx::core::bounds::{box_reach, glow_reach, rect, sweep, trace, twinkle, Fly};
 use pixelfx::core::*;
 
 pub static EFFECT: Effect = Effect {
@@ -6,7 +7,7 @@ pub static EFFECT: Effect = Effect {
         name: "Achievement",
         desc: "A toast slides in on speed lines and settles; a gold medal pops onto it in a burst of sparkles, a shine sweeps the whole toast, then it slides away.",
         tags: &["ui", "achievement", "toast", "medal", "reward", "text", "one-shot"],
-        canvas: fixed!(size: [220.0, 72.0], origin: [110.0, 36.0]),
+        canvas: reach!(extent),
         duration: DUR,
         loop_: false,
         fps: 30.0,
@@ -49,6 +50,18 @@ const IN: f64 = 0.2;
 const MEDAL: f64 = 0.26;
 const MX: f64 = PX + 17.0;
 const MY: f64 = 2.0;
+// what reaches: the speed lines (y pad, length, start past the plate, start spread, cut x), the words' size and
+// rows, the medal (radius, largest size, strap reach), its glow and sparkle, its pop light, its burst stars (ring,
+// speed, y squash, size), the twinkles (box, rise, size)
+const LINES: [f64; 6] = [3.0, 26.0, 2.0, 6.0, 106.0, 10.0];
+const WORD_SIZE: f64 = 2.0;
+const MEDAL_R: f64 = 10.0;
+const MEDAL_MAX: f64 = 1.5;
+const MEDAL_GLOW: [f64; 3] = [20.0, 0.3, 0.5];
+const MEDAL_SPARKLE: [f64; 2] = [-4.0, 4.0];
+const POP_LIGHT: [f64; 2] = [36.0, 0.7];
+const BURST: [f64; 5] = [9.0, 40.0, 90.0, 0.6, 1.8];
+const TWINKLE: [f64; 5] = [11.0, 9.0, 10.0, 4.0, 1.4];
 fn ink() -> PanelCol {
     PanelCol { outline: hex("#0d0a14"), rim: hex("#5a4f74"), top: hex("#2a2338"), body: hex("#211b2d"), low: hex("#15111c") }
 }
@@ -56,7 +69,7 @@ fn ink() -> PanelCol {
 // the medal: ribbon straps behind it, a scalloped-free gold disc with a lit rim and a raised star
 #[allow(clippy::too_many_arguments)]
 fn medal(p: &mut Painter, g: &[u32], b: &[u32], x: f64, y: f64, s: f64, white: bool, shine: Option<f64>) {
-    let r = 10.0 * s;
+    let r = MEDAL_R * s;
     for sd in [-1.0, 1.0] {
         // a strap from the medal up to the toast's top edge
         p.poly(
@@ -142,6 +155,29 @@ struct Achievement {
 }
 
 const TX: f64 = PX + 34.0;
+
+// the toast over every place it slides to; the words by their text; the medal at its largest with its glow, sparkle
+// and strap; the speed lines out to the cut; the burst and twinkles of the medal and its light
+fn extent(o: &Opts) -> Extent {
+    let (x, _) = trace(DUR, |t| [x_at(t, o.num("hold"), o.num("bounce")), 0.0]);
+    let words = spell(&o.text("title"), "mini").w.max(spell(&o.text("text"), "mini").w);
+    let rows = spell(&o.text("title"), "mini").h;
+    let r = MEDAL_R * MEDAL_MAX;
+    let medal = box_reach(-r - 1.0, -r - 1.0, r + 1.0, r + 1.0).union(glow_reach(0.0, 0.0, MEDAL_GLOW[0], MEDAL_GLOW[1] + MEDAL_GLOW[2])).union(sweep(glow_reach(0.0, 0.0, 4.0 + 2.0 * MEDAL_SPARKLE[1], 0.5), [MEDAL_SPARKLE[0]; 2], [MEDAL_SPARKLE[0]; 2]));
+    let plate = rect([PX, PX + PW], [PY, PY + PH]).union(word_reach([TX, TX + words * WORD_SIZE], [PY + 5.0, PY + 19.0 + rows * WORD_SIZE], 1.0, 0.0)).union(sweep(medal, [MX; 2], [MY; 2])).union(rect([MX - 9.0 * MEDAL_MAX - 1.0, MX + 9.0 * MEDAL_MAX + 1.0], [PY, MY]));
+    let mut e = sweep(plate, x, [0.0; 2]).union(glow_reach(MX, MY, POP_LIGHT[0], POP_LIGHT[1]));
+    if o.num("lines") > 0.0 {
+        e = e.union(rect([x[0] + PW / 2.0 + LINES[2], LINES[4]], [PY + LINES[0], PY + PH - LINES[0]]).grow(1.0));
+    }
+    if o.num("burst") > 0.0 {
+        let f = Fly::at(MX, MY, 0.45).x(-BURST[0], BURST[0]).y(-BURST[0], BURST[0]);
+        e = e.union(skewed(f, [0.0, TAU], [BURST[1], BURST[2]], 1.0, BURST[3], 0.0, |f| twinkle(f, BURST[4])));
+    }
+    if o.num("twinkle") > 0.0 {
+        e = e.union(twinkle(&Fly::over([MX - TWINKLE[0], MX + TWINKLE[0]], [MY - TWINKLE[0], MY + TWINKLE[1]], [0.0; 2], [-TWINKLE[2], -TWINKLE[3]], 0.5), TWINKLE[4]));
+    }
+    e
+}
 const END: f64 = DUR - 0.05;
 
 pub fn create(o: &Opts) -> Box<dyn Sim> {
@@ -179,20 +215,20 @@ impl Sim for Achievement {
         let t = self.t;
         if !self.popped && t >= MEDAL + 0.06 {
             self.popped = true;
-            self.lights.add(MX, MY, 36.0, g[5], 0.7, 0.4);
+            self.lights.add(MX, MY, POP_LIGHT[0], g[5], POP_LIGHT[1], 0.4);
             for i in 0..self.burst {
                 let an = (i as f64 / self.burst as f64) * TAU + r.range(-0.2, 0.2);
-                let sp = r.range(40.0, 90.0);
+                let sp = r.range(BURST[1], BURST[2]);
                 let life = r.range(0.25, 0.45);
                 let col = r.pick(&[g[7], g[6], g[5]]);
                 let size = if i % 3 != 0 { 0.6 } else { r.range(1.2, 1.8) };
-                self.ps.spawn(P::STAR, MX + js::cos(an) * 9.0, MY + js::sin(an) * 9.0, js::cos(an) * sp, js::sin(an) * sp * 0.6, life, col, size, 0.0, 0);
+                self.ps.spawn(P::STAR, MX + js::cos(an) * BURST[0], MY + js::sin(an) * BURST[0], js::cos(an) * sp, js::sin(an) * sp * BURST[3], life, col, size, 0.0, 0);
             }
         }
         if t > 0.5 && t < self.out && r.chance(self.twinkle) {
-            let x = MX + r.range(-11.0, 11.0);
-            let y = MY + r.range(-11.0, 9.0);
-            let vy = -r.range(4.0, 10.0);
+            let x = MX + r.range(-TWINKLE[0], TWINKLE[0]);
+            let y = MY + r.range(-TWINKLE[0], TWINKLE[1]);
+            let vy = -r.range(TWINKLE[3], TWINKLE[2]);
             let life = js::min(r.range(0.3, 0.5), END - t);
             let size = if r.chance(0.3) { 1.4 } else { 0.6 };
             self.ps.spawn(P::STAR, x, y, 0.0, vy, life, g[6], size, 0.0, 0);
@@ -214,10 +250,10 @@ impl Sim for Achievement {
         if moving {
             for i in 0..self.lines {
                 let fr = (t * 30.0).floor();
-                let y = PY + 3.0 + rand!(fr, i, 1) * (PH - 6.0);
-                let l = 10.0 + rand!(fr, i, 2) * 26.0;
-                let x0 = x + PW / 2.0 + 2.0 + rand!(i, 3) * 6.0;
-                p.line(x0, y, js::min(106.0, x0 + l), y, |u: f64| if u < 0.3 { WHITE } else if u < 0.6 { g[6] } else { g[4] }, |u: f64| a * (1.1 - u));
+                let y = PY + LINES[0] + rand!(fr, i, 1) * (PH - 2.0 * LINES[0]);
+                let l = LINES[5] + rand!(fr, i, 2) * LINES[1];
+                let x0 = x + PW / 2.0 + LINES[2] + rand!(i, 3) * LINES[3];
+                p.line(x0, y, js::min(LINES[4], x0 + l), y, |u: f64| if u < 0.3 { WHITE } else if u < 0.6 { g[6] } else { g[4] }, |u: f64| a * (1.1 - u));
             }
         }
         // the plate and its gold edge; a shine sweeps the whole toast
@@ -264,10 +300,10 @@ impl Sim for Achievement {
         if mk > 0.0 {
             let s = if mk < 0.035 { 1.5 } else { 1.0 + 0.35 * js::exp(-mk * 16.0) * js::cos(mk * 28.0) };
             medal(p, g, b, MX + x, MY, s, mk < 0.07, shine.map(|s| s - MX + 4.0));
-            p.glow(MX + x, MY, 20.0, g[5], 0.3 * a + (if mk < 0.15 { 0.5 * (1.0 - mk / 0.15) } else { 0.0 }));
+            p.glow(MX + x, MY, MEDAL_GLOW[0], g[5], MEDAL_GLOW[1] * a + (if mk < 0.15 { MEDAL_GLOW[2] * (1.0 - mk / 0.15) } else { 0.0 }));
             let gg = ((t - 1.5) % 0.9) / 0.9;
             if t > 1.5 && gg < 0.25 {
-                sparkle(p, MX + x - 4.0, MY - 4.0, 4.0 * js::sin((gg / 0.25) * PI), g[7], g[6], 0.5);
+                sparkle(p, MX + x + MEDAL_SPARKLE[0], MY + MEDAL_SPARKLE[0], MEDAL_SPARKLE[1] * js::sin((gg / 0.25) * PI), g[7], g[6], 0.5);
             }
         }
         self.ps.draw(p, None);

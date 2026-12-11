@@ -1,7 +1,8 @@
 // The pillar's strands of light and the rings climbing it adapt Sprite Fusion's open-source holy light
 // (https://www.spritefusion.com/pixel-art-vfx/holy-light), and the streaks rushing in its power-up
 // (https://www.spritefusion.com/pixel-art-vfx/power-up), MIT License, Copyright (c) 2026 Hugo Duprez.
-use super::lib_::{draw_word, halo_actor, light_actor, spell, tint_actor, WordItem, WordStyle};
+use super::lib_::{actor_box, draw_word, halo_actor, light_actor, skewed, spell, tint_actor, word_reach, WordItem, WordStyle};
+use pixelfx::core::bounds::{ellipse_reach, ember, glow_radius, glow_reach, mote, reach, rect, spark, twinkle, Fly};
 use pixelfx::core::font::Glyph;
 use pixelfx::core::*;
 use std::sync::LazyLock;
@@ -11,7 +12,7 @@ pub static EFFECT: Effect = Effect {
         name: "Level up",
         desc: "Gold gathers at the feet and bursts up as a pillar of light round the hero; rings climb it, LEVEL UP! drops in letter by letter, a shine sweeps it, sparkles twinkle.",
         tags: &["ui", "level", "reward", "text", "light", "one-shot"],
-        canvas: fixed!(size: [176.0, 138.0], origin: [88.0, 114.0]),
+        canvas: reach!(extent),
         duration: DUR,
         loop_: false,
         fps: 30.0,
@@ -89,6 +90,43 @@ const LANDED: f64 = 1.06;
 const SHINE: f64 = 1.24;
 const EXIT: f64 = 2.3;
 const BASE: f64 = TY + 14.0;
+// what reaches: the pillar (overshoot, noise, glow width per half and pad; glow strength; core glow), the plate
+// (size, spread, thickness, glow size and strength and y), the ring squash, the gather ring (start, growth), the halo
+// rings (y, rise, width factor, pad, shrink, squash), the title's letters (size, fall stretch, squash, hop stretch,
+// pop, hop lift; drop from; mid height), the rays (ellipse, push, lengths), the gathering streaks, the burst's
+// lights, speed lines, sparks and stars, the streaks beside the pillar, the embers, the hero's motes, the twinkles,
+// a landing letter's light and stars and the burst of a popping one, the feet's sparkle, the release flare, the
+// shine's glow, the title's glow, the glint and the sparkles round the title
+const PILLAR: [f64; 4] = [0.4, 0.9, 1.6, 6.0];
+const GLOW_K: [f64; 2] = [0.2, 0.06];
+const PILLAR_CORE: [f64; 2] = [5.0, 0.18];
+const PLATE: [f64; 6] = [9.0, 9.0, 2.2, 2.2, 0.35, -1.0];
+const RING_Y: f64 = 0.2;
+const GATHER_RING: [f64; 3] = [4.0, 52.0, 1.5];
+const HALO: [f64; 6] = [-2.0, 72.0, 1.45, 4.0, 0.4, 0.3];
+const LET: [f64; 6] = [2.0, 2.3, 0.22, 0.15, 0.3, 3.0];
+const LET_DROP: f64 = 18.0;
+const LET_MID: f64 = 7.0;
+const RAYS: [f64; 7] = [52.0, 12.0, 2.0, 15.0, 7.0, 7.0, 4.0];
+const RUSH: [f64; 8] = [70.0, 0.1, 64.0, 0.85, 20.0, 9.0, 44.0, 9.0];
+const RUSH_GLOW: [f64; 2] = [4.0, 0.25];
+const GATHER_STARS: [f64; 5] = [30.0, 3.0, 30.0, 0.5, 0.6];
+const BURST_LIGHTS: [[f64; 3]; 2] = [[-24.0, 90.0, 0.6], [-8.0, 40.0, 0.6]];
+const LINES: [f64; 8] = [460.0, 6.0, -18.0, 8.0, 0.8, 0.2, 104.0, 78.0];
+const SPARKS: [f64; 5] = [1.3, 290.0, 5.0, 0.8, -2.0];
+const STARS: [f64; 6] = [10.0, 36.0, 30.0, 60.0, 1.3, 2.6];
+const STREAKS: [f64; 5] = [60.0, 260.0, 1.6, 0.32, 96.0];
+const EMBERS: [f64; 6] = [20.0, 30.0, 15.0, 55.0, 1.6, 2.0];
+const HERO: [f64; 4] = [8.0, 34.0, 1.1, 1.5];
+const TWINKLES: [f64; 9] = [58.0, 16.0, 20.0, 44.0, 6.0, 6.0, 14.0, 0.8, 2.4];
+const LAND: [f64; 6] = [18.0, 0.55, 40.0, 25.0, 0.45, 1.2];
+const LET_BURST: [f64; 6] = [55.0, 4.0, 3.0, 0.6, 2.0, 15.0];
+const FEET: [f64; 3] = [-2.0, 4.0, 0.4];
+const FLARE: [f64; 5] = [-4.0, 28.0, -16.0, 48.0, 0.3];
+const SHINE_GLOW: [f64; 3] = [8.4, 9.0, 0.3];
+const TITLE_GLOW: [f64; 3] = [50.0, 0.22, 0.3];
+const GLINT: [f64; 3] = [-2.0, 1.0, 7.0];
+const SATS: [f64; 4] = [60.0, 18.0, 14.0, 6.0];
 
 // strands of light streaming up the pillar in dashes: where across it, how fast, dash period and length
 struct Strand {
@@ -119,7 +157,7 @@ fn width_at(t: f64, w0: f64) -> f64 {
     if t < REL {
         0.0
     } else {
-        w0 * (1.0 + 0.4 * js::exp(-(t - REL) * 10.0)) * (1.0 - 0.82 * smooth(RET - 0.12, RET + 0.16, t))
+        w0 * (1.0 + PILLAR[0] * js::exp(-(t - REL) * 10.0)) * (1.0 - 0.82 * smooth(RET - 0.12, RET + 0.16, t))
     }
 }
 
@@ -133,8 +171,8 @@ fn column(p: &mut Painter, c: &[u32], t: f64, height: f64, w0: f64) {
     let bot = -height * ease::in_cubic(seg(t, RET, GONE));
     let w = width_at(t, w0);
     let k = 1.0 - smooth(RET, GONE, t);
-    p.glow_line(0.0, top, 0.0, js::min(bot, -34.0), w * 1.6 + 6.0, c[5], 0.2 * k + 0.06);
-    p.glow_line(0.0, top, 0.0, js::min(bot, -40.0), 5.0, WHITE, 0.18 * k);
+    p.glow_line(0.0, top, 0.0, js::min(bot, -34.0), w * PILLAR[2] + PILLAR[3], c[5], GLOW_K[0] * k + GLOW_K[1]);
+    p.glow_line(0.0, top, 0.0, js::min(bot, -40.0), PILLAR_CORE[0], WHITE, PILLAR_CORE[1] * k);
     if a < 0.04 {
         let mut y = top.floor();
         while y < bot {
@@ -153,7 +191,7 @@ fn column(p: &mut Painter, c: &[u32], t: f64, height: f64, w0: f64) {
         let h = -y / height;
         let fade = clamp01((y + height) / 16.0) * (if t < RET { 1.0 } else { clamp01((bot - y) / 10.0) });
         let head = y - top < 3.0 && a < 0.16;
-        let wr = w * (1.0 - 0.3 * h) + 0.9 * noise2(y * 0.2, t * 12.0, 3.0);
+        let wr = w * (1.0 - 0.3 * h) + PILLAR[1] * noise2(y * 0.2, t * 12.0, 3.0);
         for s in [-1.0, 1.0] {
             let run = fract(y * 0.06 + t * 3.4 + (if s > 0.0 { 0.5 } else { 0.0 })) < 0.78;
             let xw = s * wr;
@@ -188,8 +226,8 @@ fn plate(p: &mut Painter, c: &[u32], t: f64, k: f64) {
     if k <= 0.02 {
         return;
     }
-    let rx = 9.0 + 9.0 * k + js::sin(t * 9.0);
-    let ry = 2.2;
+    let rx = PLATE[0] + PLATE[1] * k + js::sin(t * 9.0);
+    let ry = PLATE[2];
     p.shade(-rx, -ry, rx, ry, |x, y, o| {
         let dx = x / rx;
         let dy = y / ry;
@@ -202,7 +240,7 @@ fn plate(p: &mut Painter, c: &[u32], t: f64, k: f64) {
         o.a = if d < 0.6 * k { 1.0 } else { k * (1.0 - d) * 2.2 };
         0
     });
-    p.glow(0.0, -1.0, rx * 2.2, c[4], 0.35 * k);
+    p.glow(0.0, PLATE[5], rx * PLATE[3], c[4], PLATE[4] * k);
 }
 
 // a burst of rays above and below the title
@@ -218,8 +256,8 @@ fn rays(p: &mut Painter, c: &[u32], t: f64, k: f64, cx: f64, cy: f64) {
         if sa.abs() < 0.4 {
             continue;
         }
-        let r0 = 1.0 / (js::pow(ca / 52.0, 2.0) + js::pow(sa / 12.0, 2.0)).sqrt() + 2.0 * k;
-        let len = (if long { 15.0 + 7.0 * rand!(i, 9) } else { 7.0 + 4.0 * rand!(i, 8) }) * k;
+        let r0 = 1.0 / (js::pow(ca / RAYS[0], 2.0) + js::pow(sa / RAYS[1], 2.0)).sqrt() + RAYS[2] * k;
+        let len = (if long { RAYS[3] + RAYS[4] * rand!(i, 9) } else { RAYS[5] + RAYS[6] * rand!(i, 8) }) * k;
         if len < 1.0 {
             continue;
         }
@@ -299,6 +337,88 @@ struct LevelUp {
     twinkle: f64,
 }
 
+// the pillar and its glow, plate and rings; the title by its text; the rays (which are fixed); the gathering
+// streaks, speed lines and every particle group at their widest; every light and flare; the hero's box
+fn extent(o: &Opts) -> Extent {
+    let (w0, height) = (o.num("width"), o.num("height"));
+    let word = spell(&o.text("text"), "big");
+    let (x0, right) = (-word.w, -word.w + word.w * LET[0]);
+    let wmax = w0 * (1.0 + PILLAR[0]);
+    let half = wmax + PILLAR[1] + 1.0;
+    let glow = glow_radius(wmax * PILLAR[2] + PILLAR[3], GLOW_K[0] + GLOW_K[1]);
+    let mut e = rect([-half, half], [-height, 0.0]).grow(1.0).union(rect([0.0; 2], [-height, -34.0]).plus(reach(0.0, 0.0, glow)));
+    let plate = PLATE[0] + PLATE[1] + 1.0;
+    e = e.union(rect([-plate, plate], [-PLATE[2], PLATE[2]]).grow(1.0)).union(glow_reach(0.0, PLATE[5], plate * PLATE[3], PLATE[4]));
+    let ring = |r: f64| ellipse_reach(0.0, 0.0, r, r * RING_Y);
+    e = e.union(ring(GATHER_RING[0] + GATHER_RING[1]));
+    for (_, r1, _) in HALF_RINGS {
+        e = e.union(ring(5.0 + r1));
+    }
+    let mut h0 = REL + 0.03;
+    while h0 < RET - 0.1 {
+        for j in 0..=64 {
+            let k = j as f64 / 64.0;
+            let r = (width_at(h0 + k * 0.6, w0) * HALO[2] + HALO[3]) * (1.0 - HALO[4] * k);
+            e = e.union(ellipse_reach(0.0, HALO[0] - HALO[1] * ease::out_quad(k), r, r * HALO[5]));
+        }
+        h0 += o.num("ring_gap");
+    }
+    // the title: every letter at its biggest, dropped from its highest, hopped and squashed; the shine's glow and the sparkles
+    let letter = word.letters.iter().map(|l| l.w).fold(0.0, f64::max);
+    let (mw, sy) = (letter * LET[4], LET[1].max(LET[0] * (1.0 + LET[3])).max(LET[0] * (1.0 + LET[4])));
+    let lo = BASE - LET_DROP - 7.0 * sy - LET[5];
+    e = e.union(word_reach([x0 - mw, right + mw], [lo, BASE], 1.0, 0.0));
+    e = e.union(rect([x0, right + SHINE_GLOW[0]], [TY, BASE]).plus(reach(0.0, 0.0, glow_radius(SHINE_GLOW[1], SHINE_GLOW[2]))));
+    e = e.union(glow_reach(0.0, TY + LET_MID, TITLE_GLOW[0], TITLE_GLOW[1] + TITLE_GLOW[2]));
+    let arm = |a: f64, k: f64| glow_radius(4.0 + 2.0 * a.round(), k);
+    e = e.union(rect([x0, right], [BASE - LET_MID; 2]).plus(reach(0.0, 0.0, arm(6.0, 0.5))));
+    e = e.union(reach(right + GLINT[0], TY + GLINT[1], arm(GLINT[2], 0.6)));
+    e = e.union(rect([-SATS[0], SATS[0]], [TY + LET_MID - SATS[1], TY + LET_MID + SATS[1]]).plus(reach(0.0, 0.0, arm(SATS[3], 0.5))));
+    // the rays: twenty fixed lines at full length
+    for i in 0..20 {
+        let an = (i as f64 / 20.0) * TAU + 0.08;
+        let (ca, sa) = (js::cos(an), js::sin(an));
+        if sa.abs() < 0.4 {
+            continue;
+        }
+        let r0 = 1.0 / (js::pow(ca / RAYS[0], 2.0) + js::pow(sa / RAYS[1], 2.0)).sqrt() + RAYS[2];
+        let len = if i % 2 == 0 { RAYS[3] + RAYS[4] * rand!(i, 9) } else { RAYS[5] + RAYS[6] * rand!(i, 8) };
+        for d in [r0, r0 + len] {
+            e = e.union(Extent::point(ca * d, TY + LET_MID + sa * d).grow(2.0));
+        }
+    }
+    // the gathering streaks: from the floor, round the body and up the hero, a tail of up to RUSH[5] behind
+    let drop = RUSH[4] + RUSH[2] * RUSH[3];
+    e = e.union(rect([-RUSH[0], RUSH[0]], [-drop, -1.0]).grow(RUSH[5] + 1.0 + glow_radius(RUSH_GLOW[0], RUSH_GLOW[1])));
+    let up = [-RUSH[6], -1.0];
+    e = e.union(rect([-RUSH[7], RUSH[7]], up).grow(RUSH[5] + 1.0));
+    e = e.union(twinkle(&Fly::over([-GATHER_STARS[0], GATHER_STARS[0]], [-GATHER_STARS[1], 0.0], [0.0; 2], [-GATHER_STARS[2], -10.0], GATHER_STARS[3]), GATHER_STARS[4]));
+    for [ly, lr, lk] in BURST_LIGHTS {
+        e = e.union(glow_reach(0.0, ly, lr, lk));
+    }
+    e = e.union(mote(&Fly::over([-(LINES[1] + LINES[7]), LINES[1] + LINES[7]], [-LINES[6], 0.0], [-LINES[0], LINES[0]], [-LINES[0], LINES[0]], 0.0), 1.0));
+    let mid = -PI / 2.0;
+    e = e.union(spark(&Fly::over([-SPARKS[2], SPARKS[2]], [SPARKS[4]; 2], [0.0; 2], [0.0; 2], SPARKS[3]).polar([mid - SPARKS[0], mid + SPARKS[0]], [120.0, SPARKS[1]]), 0.0));
+    e = e.union(twinkle(&Fly::over([-STARS[0], STARS[0]], [-STARS[1], -4.0], [-STARS[2], STARS[2]], [-STARS[3], -15.0], STARS[4]), STARS[5]));
+    let beside = wmax * STREAKS[2];
+    e = e.union(mote(&Fly::over([-beside, beside], [-STREAKS[4], -4.0], [0.0; 2], [-STREAKS[1]; 2], 0.0), 1.0));
+    e = e.union(ember(&Fly::over([-EMBERS[0], EMBERS[0]], [-EMBERS[1], -1.0], [-EMBERS[2], EMBERS[2]], [-EMBERS[3], -20.0], EMBERS[4]), EMBERS[5]));
+    if let Some(a) = o.actor() {
+        let b = actor_box(a);
+        e = e.union(b).union(twinkle(&Fly::over([a.x, a.x + a.w], [a.y, a.y + a.h], [-HERO[0], HERO[0]], [-HERO[1], -14.0], HERO[2]), HERO[3]));
+    }
+    e = e.union(twinkle(&Fly::over([-TWINKLES[0], TWINKLES[0]], [TY + LET_MID - TWINKLES[1], TY + LET_MID + TWINKLES[1]], [-TWINKLES[5], TWINKLES[5]], [-TWINKLES[6], -4.0], TWINKLES[7]), TWINKLES[8]));
+    e = e.union(twinkle(&Fly::over([-TWINKLES[2], TWINKLES[2]], [-TWINKLES[3], -TWINKLES[4]], [-TWINKLES[5], TWINKLES[5]], [-TWINKLES[6], -4.0], TWINKLES[7]), TWINKLES[8]));
+    e = e.union(rect([x0, right], [BASE - LET_MID; 2]).plus(reach(0.0, 0.0, glow_radius(LAND[0], LAND[1]))));
+    let pop = Fly::over([x0, right], [BASE - 3.0, BASE], [-LAND[2], LAND[2]], [-LAND[3], -5.0], LAND[4]);
+    e = e.union(twinkle(&pop, LAND[5]));
+    let burst = Fly::over([x0 - LET_BURST[2], right + LET_BURST[2]], [BASE - LET_MID - LET_BURST[1]; 2], [0.0; 2], [0.0; 2], LET_BURST[3]).y(0.0, 2.0 * LET_BURST[1]);
+    e = e.union(skewed(burst, [0.0, TAU], [20.0, LET_BURST[0]], 1.0, 1.0, LET_BURST[5], |f| twinkle(f, LET_BURST[4])));
+    let beat = 1.0 + FEET[2];
+    e = e.union(reach(0.0, FEET[0], 4.0 + 2.0 * ((1.0 + FEET[1]) * beat).round() + 0.5));
+    e.union(reach(0.0, FLARE[0], FLARE[1] + 1.0)).union(glow_reach(0.0, FLARE[2], FLARE[3], FLARE[4]))
+}
+
 // every particle is gone by the end
 #[allow(clippy::too_many_arguments)]
 fn spawn(ps: &mut Particles, t: f64, k: u8, x: f64, y: f64, vx: f64, vy: f64, life: f64, col: u32, size: f64, delay: f64, flag: u32) {
@@ -325,10 +445,10 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
         .map(|(i, (g, l))| Let {
             g,
             w: l.w,
-            cx: x0 + (l.x + l.w / 2.0) * 2.0,
+            cx: x0 + (l.x + l.w / 2.0) * LET[0],
             born: DROP + i as f64 * STAG,
             pop: EXIT + i as f64 * 0.04,
-            off: -18.0,
+            off: -LET_DROP,
             v: 60.0,
             sq: 0.0,
             flash: 0.0,
@@ -338,16 +458,16 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
             burst: false,
         })
         .collect();
-    let right = x0 + word.w * 2.0;
+    let right = x0 + word.w * LET[0];
     // sparkles that pop round the title one after another
     let sats = (0..o.num("sats") as usize)
         .map(|i| {
             let s = if i % 2 != 0 { 1.0 } else { -1.0 };
-            let x = s * r.range(20.0, 60.0);
-            let y = TY + 7.0 + (if x.abs() < 50.0 { r.sign() * r.range(11.0, 18.0) } else { r.range(-14.0, 14.0) });
+            let x = s * r.range(20.0, SATS[0]);
+            let y = TY + 7.0 + (if x.abs() < 50.0 { r.sign() * r.range(11.0, SATS[1]) } else { r.range(-SATS[2], SATS[2]) });
             let t0 = SHINE - 0.1 + i as f64 * 0.13 + r.range(0.0, 0.05);
             let dur = r.range(0.32, 0.5);
-            Sat { x, y, t0, dur, l: r.range(3.0, 6.0) }
+            Sat { x, y, t0, dur, l: r.range(3.0, SATS[3]) }
         })
         .collect();
     Box::new(LevelUp {
@@ -392,7 +512,7 @@ impl LevelUp {
             let l = m.len;
             p.line(m.x - ux * l, m.y - uy * l, m.x - ux * l * 0.4, m.y - uy * l * 0.4, m.c, 1.0);
             p.line(m.x - ux * l * 0.35, m.y - uy * l * 0.35, m.x, m.y, WHITE, 1.0);
-            p.glow(m.x, m.y, 4.0, c[5], 0.25);
+            p.glow(m.x, m.y, RUSH_GLOW[0], c[5], RUSH_GLOW[1]);
         }
     }
 }
@@ -414,33 +534,33 @@ impl Sim for LevelUp {
             let (x, y, tx, ty);
             if kind < 0.42 {
                 let an = r.range(0.0, TAU);
-                let d = r.range(22.0, 70.0);
+                let d = r.range(22.0, RUSH[0]);
                 x = js::cos(an) * d;
-                y = -1.0 - js::sin(an).abs() * d * 0.1;
+                y = -1.0 - js::sin(an).abs() * d * RUSH[1];
                 tx = js::cos(an) * 3.0;
                 ty = -1.0;
             } else if kind < 0.84 {
                 let an = r.range(0.0, TAU);
-                let d = r.range(34.0, 64.0);
+                let d = r.range(34.0, RUSH[2]);
                 x = js::cos(an) * d;
-                y = js::min(-3.0, -20.0 + js::sin(an) * d * 0.85);
+                y = js::min(-3.0, -RUSH[4] + js::sin(an) * d * RUSH[3]);
                 tx = js::cos(an) * 11.0;
-                ty = -20.0 + js::sin(an) * 14.0;
+                ty = -RUSH[4] + js::sin(an) * 14.0;
             } else {
                 if t < REL * 0.4 {
                     continue;
                 }
-                x = r.range(-9.0, 9.0);
+                x = r.range(-RUSH[7], RUSH[7]);
                 y = -1.0;
                 tx = x * 0.7;
-                ty = -r.range(26.0, 44.0);
+                ty = -r.range(26.0, RUSH[6]);
             }
             let dx = tx - x;
             let dy = ty - y;
             let hl = js::hypot(dx, dy);
             let l = if hl == 0.0 || hl.is_nan() { 1.0 } else { hl };
             let life = js::min(l / sp, REL + 0.06 - t);
-            let len = r.range(5.0, 9.0);
+            let len = r.range(5.0, RUSH[5]);
             let col = if r.chance(0.45) { c[6] } else { c[5] };
             let back = kind > 0.84 && r.chance(0.5);
             self.rush.push(Rush { x, y, vx: (dx / l) * sp, vy: (dy / l) * sp, life, len, c: col, back });
@@ -459,51 +579,51 @@ impl Sim for LevelUp {
         }
         let ps = &mut self.ps;
         if t < REL && r.chance(0.12) {
-            let x = r.range(-30.0, 30.0);
-            let y = -r.range(0.0, 3.0);
-            let vy = -r.range(10.0, 30.0);
-            let life = r.range(0.3, 0.5);
-            spawn(ps, t, P::STAR, x, y, 0.0, vy, life, c[6], 0.6, 0.0, 0);
+            let x = r.range(-GATHER_STARS[0], GATHER_STARS[0]);
+            let y = -r.range(0.0, GATHER_STARS[1]);
+            let vy = -r.range(10.0, GATHER_STARS[2]);
+            let life = r.range(0.3, GATHER_STARS[3]);
+            spawn(ps, t, P::STAR, x, y, 0.0, vy, life, c[6], GATHER_STARS[4], 0.0, 0);
         }
         if !self.released && t >= REL {
             self.released = true;
-            self.lights.add(0.0, -24.0, 90.0, c[5], 0.6, 0.7);
-            self.lights.add(0.0, -8.0, 40.0, WHITE, 0.6, 0.12);
+            self.lights.add(0.0, BURST_LIGHTS[0][0], BURST_LIGHTS[0][1], c[5], BURST_LIGHTS[0][2], 0.7);
+            self.lights.add(0.0, BURST_LIGHTS[1][0], BURST_LIGHTS[1][1], WHITE, BURST_LIGHTS[1][2], 0.12);
             // speed lines flung out from the hero
             for i in 0..self.lines {
                 let an = (i as f64 / self.lines as f64) * TAU + r.range(-0.12, 0.12);
-                let sp = r.range(260.0, 460.0);
-                let y0 = -18.0 + js::sin(an) * 8.0;
-                let vy = js::sin(an) * sp * 0.8;
+                let sp = r.range(260.0, LINES[0]);
+                let y0 = LINES[2] + js::sin(an) * LINES[3];
+                let vy = js::sin(an) * sp * LINES[4];
                 let life = js::min_n(&[
-                    r.range(0.1, 0.2),
+                    r.range(0.1, LINES[5]),
                     if vy > 0.0 {
                         -y0 / vy
                     } else if vy < 0.0 {
-                        (y0 + 104.0) / -vy
+                        (y0 + LINES[6]) / -vy
                     } else {
                         1.0
                     },
-                    78.0 / (js::cos(an) * sp).abs(),
+                    LINES[7] / (js::cos(an) * sp).abs(),
                 ]);
                 let col = if r.chance(0.4) { c[7] } else { c[6] };
-                spawn(ps, t, P::MOTE, js::cos(an) * 6.0, y0, js::cos(an) * sp, vy, life, col, 1.0, 0.0, if an > 0.3 && an < PI - 0.3 { PF::BACK } else { 0 });
+                spawn(ps, t, P::MOTE, js::cos(an) * LINES[1], y0, js::cos(an) * sp, vy, life, col, 1.0, 0.0, if an > 0.3 && an < PI - 0.3 { PF::BACK } else { 0 });
             }
             for _ in 0..self.sparks {
-                let an = -PI / 2.0 + r.range(-1.3, 1.3);
-                let sp = r.range(120.0, 290.0);
-                let x = r.range(-5.0, 5.0);
-                let life = r.range(0.35, 0.8);
-                spawn(ps, t, P::SPARK, x, -2.0, js::cos(an) * sp, js::sin(an) * sp, life, WHITE, 1.0, 0.0, 0);
+                let an = -PI / 2.0 + r.range(-SPARKS[0], SPARKS[0]);
+                let sp = r.range(120.0, SPARKS[1]);
+                let x = r.range(-SPARKS[2], SPARKS[2]);
+                let life = r.range(0.35, SPARKS[3]);
+                spawn(ps, t, P::SPARK, x, SPARKS[4], js::cos(an) * sp, js::sin(an) * sp, life, WHITE, 1.0, 0.0, 0);
             }
             for _ in 0..self.stars {
-                let x = r.range(-10.0, 10.0);
-                let y = r.range(-36.0, -4.0);
-                let vx = r.range(-30.0, 30.0);
-                let vy = -r.range(15.0, 60.0);
-                let life = r.range(0.6, 1.3);
+                let x = r.range(-STARS[0], STARS[0]);
+                let y = r.range(-STARS[1], -4.0);
+                let vx = r.range(-STARS[2], STARS[2]);
+                let vy = -r.range(15.0, STARS[3]);
+                let life = r.range(0.6, STARS[4]);
                 let col = r.pick(&[c[7], c[6], c[5]]);
-                let size = if r.chance(0.35) { r.range(1.5, 2.6) } else { r.range(0.4, 0.9) };
+                let size = if r.chance(0.35) { r.range(1.5, STARS[5]) } else { r.range(0.4, 0.9) };
                 let flag = if r.chance(0.4) { PF::BACK } else { 0 };
                 spawn(ps, t, P::STAR, x, y, vx, vy, life, col, size, 0.0, flag);
             }
@@ -516,10 +636,10 @@ impl Sim for LevelUp {
         // streaks race up beside the pillar
         if t > REL && t < RET + 0.1 && r.chance(0.5) {
             let s = r.sign();
-            let y = r.range(-4.0, -60.0);
-            let vy = -r.range(140.0, 260.0);
-            let x = s * r.range(0.75, 1.6) * w;
-            let life = js::min(r.range(0.16, 0.32), (y + 96.0) / -vy);
+            let y = r.range(-4.0, -STREAKS[0]);
+            let vy = -r.range(140.0, STREAKS[1]);
+            let x = s * r.range(0.75, STREAKS[2]) * w;
+            let life = js::min(r.range(0.16, STREAKS[3]), (y + STREAKS[4]) / -vy);
             let col = if r.chance(0.5) { c[7] } else { c[6] };
             let size = r.range(0.6, 1.0);
             let flag = if r.chance(0.5) { PF::BACK } else { 0 };
@@ -527,12 +647,12 @@ impl Sim for LevelUp {
         }
         // motes rise from the floor while the light lasts
         if t > REL && t < 2.4 && r.chance(0.14 * (1.0 - seg(t, 1.6, 2.4))) {
-            let x = r.range(-20.0, 20.0);
-            let y = -r.range(1.0, 30.0);
-            let vx = r.range(-15.0, 15.0);
-            let vy = -r.range(20.0, 55.0);
-            let life = r.range(0.8, 1.6);
-            let size = r.range(1.0, 2.0);
+            let x = r.range(-EMBERS[0], EMBERS[0]);
+            let y = -r.range(1.0, EMBERS[1]);
+            let vx = r.range(-EMBERS[2], EMBERS[2]);
+            let vy = -r.range(20.0, EMBERS[3]);
+            let life = r.range(0.8, EMBERS[4]);
+            let size = r.range(1.0, EMBERS[5]);
             let flag = if r.chance(0.4) { PF::BACK } else { 0 };
             spawn(ps, t, P::EMBER, x, y, vx, vy, life, c[5], size, 0.0, flag);
         }
@@ -546,11 +666,11 @@ impl Sim for LevelUp {
                     if m.data[j as usize * m.w + i as usize] == 0 {
                         continue;
                     }
-                    let vx = r.range(-8.0, 8.0);
-                    let vy = -r.range(14.0, 34.0);
-                    let life = r.range(0.6, 1.1);
+                    let vx = r.range(-HERO[0], HERO[0]);
+                    let vy = -r.range(14.0, HERO[1]);
+                    let life = r.range(0.6, HERO[2]);
                     let col = r.pick(&[c[7], c[6], c[5]]);
-                    let size = if r.chance(0.2) { 1.5 } else { 0.6 };
+                    let size = if r.chance(0.2) { HERO[3] } else { 0.6 };
                     let flag = if r.chance(0.5) { PF::BACK } else { 0 };
                     spawn(ps, t, P::STAR, a.x + i + 0.5, a.y + j + 0.5, vx, vy, life, col, size, 0.0, flag);
                     break;
@@ -560,13 +680,13 @@ impl Sim for LevelUp {
         // twinkles round the title and the hero while it holds
         if t > 1.0 && t < 2.5 && r.chance(self.twinkle) {
             let up = r.chance(0.6);
-            let x = if up { r.range(-58.0, 58.0) } else { r.range(-20.0, 20.0) };
-            let y = if up { TY + 7.0 + r.range(-16.0, 16.0) } else { r.range(-44.0, -6.0) };
-            let vx = r.range(-6.0, 6.0);
-            let vy = -r.range(4.0, 14.0);
-            let life = r.range(0.4, 0.8);
+            let x = if up { r.range(-TWINKLES[0], TWINKLES[0]) } else { r.range(-TWINKLES[2], TWINKLES[2]) };
+            let y = if up { TY + 7.0 + r.range(-TWINKLES[1], TWINKLES[1]) } else { r.range(-TWINKLES[3], -TWINKLES[4]) };
+            let vx = r.range(-TWINKLES[5], TWINKLES[5]);
+            let vy = -r.range(4.0, TWINKLES[6]);
+            let life = r.range(0.4, TWINKLES[7]);
             let col = r.pick(&[c[7], c[6], c[6], c[5]]);
-            let size = if r.chance(0.3) { r.range(1.5, 2.4) } else { 0.6 };
+            let size = if r.chance(0.3) { r.range(1.5, TWINKLES[8]) } else { 0.6 };
             let flag = if r.chance(0.3) { PF::BACK } else { 0 };
             spawn(ps, t, P::STAR, x, y, vx, vy, life, col, size, 0.0, flag);
         }
@@ -586,13 +706,13 @@ impl Sim for LevelUp {
                         if !l.landed {
                             l.landed = true;
                             l.flash = 1.0;
-                            self.lights.add(l.cx, BASE - 7.0, 18.0, c[5], 0.55, 0.25);
+                            self.lights.add(l.cx, BASE - LET_MID, LAND[0], c[5], LAND[1], 0.25);
                             for s in [-1.0, 1.0] {
                                 let y = BASE - r.range(0.0, 3.0);
-                                let vx = s * r.range(15.0, 40.0);
-                                let vy = -r.range(5.0, 25.0);
-                                let life = r.range(0.25, 0.45);
-                                let size = r.range(0.5, 1.2);
+                                let vx = s * r.range(15.0, LAND[2]);
+                                let vy = -r.range(5.0, LAND[3]);
+                                let life = r.range(0.25, LAND[4]);
+                                let size = r.range(0.5, LAND[5]);
                                 spawn(ps, t, P::STAR, l.cx + s * l.w, y, vx, vy, life, c[6], size, 0.0, 0);
                             }
                         }
@@ -609,13 +729,13 @@ impl Sim for LevelUp {
                 l.burst = true;
                 for i in 0..3 {
                     let an = r.range(0.0, TAU);
-                    let sp = r.range(20.0, 55.0);
-                    let x = l.cx + r.range(-3.0, 3.0);
-                    let y = BASE - 7.0 + r.range(-4.0, 4.0);
-                    let life = r.range(0.3, 0.6);
+                    let sp = r.range(20.0, LET_BURST[0]);
+                    let x = l.cx + r.range(-LET_BURST[2], LET_BURST[2]);
+                    let y = BASE - LET_MID + r.range(-LET_BURST[1], LET_BURST[1]);
+                    let life = r.range(0.3, LET_BURST[3]);
                     let col = r.pick(&[c[7], c[6]]);
-                    let size = if i != 0 { 0.6 } else { r.range(1.2, 2.0) };
-                    spawn(ps, t, P::STAR, x, y, js::cos(an) * sp, js::sin(an) * sp - 15.0, life, col, size, 0.0, 0);
+                    let size = if i != 0 { 0.6 } else { r.range(1.2, LET_BURST[4]) };
+                    spawn(ps, t, P::STAR, x, y, js::cos(an) * sp, js::sin(an) * sp - LET_BURST[5], life, col, size, 0.0, 0);
                 }
             }
         }
@@ -634,18 +754,18 @@ impl Sim for LevelUp {
         p.on(Layer::Back);
         if t < REL {
             let k = seg(t, 0.02, REL);
-            band(p, 0.0, 0.0, 4.0 + 52.0 * (1.0 - ease::in_quad(k)), 0.2, 1.5, k * 1.1, c, |g| js::sin(g) < 0.0, false);
+            band(p, 0.0, 0.0, GATHER_RING[0] + GATHER_RING[1] * (1.0 - ease::in_quad(k)), RING_Y, GATHER_RING[2], k * 1.1, c, |g| js::sin(g) < 0.0, false);
         }
         for (d, r1, th) in HALF_RINGS {
             let k = (t - REL - d) / 0.55;
             if k > 0.0 && k < 1.0 {
-                band(p, 0.0, 0.0, 5.0 + r1 * ease::out_cubic(k), 0.2, js::max(1.0, th * (1.0 - k)), 1.15 - k, c, |g| js::sin(g) < 0.0, k < 0.15);
+                band(p, 0.0, 0.0, 5.0 + r1 * ease::out_cubic(k), RING_Y, js::max(1.0, th * (1.0 - k)), 1.15 - k, c, |g| js::sin(g) < 0.0, k < 0.15);
             }
         }
         for &h0 in &self.halos {
             let k = (t - h0) / 0.6;
             if k > 0.0 && k < 1.0 {
-                band(p, 0.0, -2.0 - 72.0 * ease::out_quad(k), (width_at(t, self.width) * 1.45 + 4.0) * (1.0 - 0.4 * k), 0.3, 1.5, (1.0 - k) * 1.4, c, |g| js::sin(g) < 0.0, k < 0.12);
+                band(p, 0.0, HALO[0] - HALO[1] * ease::out_quad(k), (width_at(t, self.width) * HALO[2] + HALO[3]) * (1.0 - HALO[4] * k), HALO[5], 1.5, (1.0 - k) * 1.4, c, |g| js::sin(g) < 0.0, k < 0.12);
             }
         }
         p.on(Layer::Base);
@@ -661,18 +781,18 @@ impl Sim for LevelUp {
         // near halves of the rings, in front of the hero
         if t < REL {
             let k = seg(t, 0.02, REL);
-            band(p, 0.0, 0.0, 4.0 + 52.0 * (1.0 - ease::in_quad(k)), 0.2, 1.5, k * 1.1, c, |g| js::sin(g) >= 0.0, false);
+            band(p, 0.0, 0.0, GATHER_RING[0] + GATHER_RING[1] * (1.0 - ease::in_quad(k)), RING_Y, GATHER_RING[2], k * 1.1, c, |g| js::sin(g) >= 0.0, false);
         }
         for (d, r1, th) in HALF_RINGS {
             let k = (t - REL - d) / 0.55;
             if k > 0.0 && k < 1.0 {
-                band(p, 0.0, 0.0, 5.0 + r1 * ease::out_cubic(k), 0.2, js::max(1.0, th * (1.0 - k)), 1.15 - k, c, |g| js::sin(g) >= 0.0, k < 0.15);
+                band(p, 0.0, 0.0, 5.0 + r1 * ease::out_cubic(k), RING_Y, js::max(1.0, th * (1.0 - k)), 1.15 - k, c, |g| js::sin(g) >= 0.0, k < 0.15);
             }
         }
         for &h0 in &self.halos {
             let k = (t - h0) / 0.6;
             if k > 0.0 && k < 1.0 {
-                band(p, 0.0, -2.0 - 72.0 * ease::out_quad(k), (width_at(t, self.width) * 1.45 + 4.0) * (1.0 - 0.4 * k), 0.3, 1.5, (1.0 - k) * 1.4, c, |g| js::sin(g) >= 0.0, k < 0.12);
+                band(p, 0.0, HALO[0] - HALO[1] * ease::out_quad(k), (width_at(t, self.width) * HALO[2] + HALO[3]) * (1.0 - HALO[4] * k), HALO[5], 1.5, (1.0 - k) * 1.4, c, |g| js::sin(g) >= 0.0, k < 0.12);
             }
         }
         // the hero: warming as it gathers, flashed white on the release, then lit gold with a glowing edge
@@ -684,12 +804,12 @@ impl Sim for LevelUp {
         // the spark gathering at the feet, then the flare of the release
         if t < REL {
             let k = seg(t, 0.05, REL);
-            let beat = 1.0 + 0.4 * js::exp(-js::pow(t - REL * 0.6, 2.0) / 0.001);
-            sparkle(p, 0.0, -2.0, (1.0 + 4.0 * k * k) * beat, c[6], c[5], 0.3 + 0.4 * k);
+            let beat = 1.0 + FEET[2] * js::exp(-js::pow(t - REL * 0.6, 2.0) / 0.001);
+            sparkle(p, 0.0, FEET[0], (1.0 + FEET[1] * k * k) * beat, c[6], c[5], 0.3 + 0.4 * k);
         } else if t < REL + 0.22 {
             let a = (t - REL) / 0.22;
-            flare(p, 0.0, -4.0, 28.0 * js::pow(1.0 - a, 1.5), 1.0 - a, c);
-            p.glow(0.0, -16.0, 48.0, WHITE, 0.3 * (1.0 - a));
+            flare(p, 0.0, FLARE[0], FLARE[1] * js::pow(1.0 - a, 1.5), 1.0 - a, c);
+            p.glow(0.0, FLARE[2], FLARE[3], WHITE, FLARE[4] * (1.0 - a));
         }
         self.ps.draw(p, Some(Pass::Front));
         self.draw_rush(p, false);
@@ -701,14 +821,14 @@ impl Sim for LevelUp {
             if !l.on {
                 continue;
             }
-            let (mut sx, mut sy, mut flash) = (2.0, 2.0, l.flash);
+            let (mut sx, mut sy, mut flash) = (LET[0], LET[0], l.flash);
             if !l.landed && l.v > 150.0 {
                 sx = 1.8;
-                sy = 2.3;
+                sy = LET[1];
             }
             if l.sq > 0.0 {
-                sx = 2.0 * (1.0 + 0.22 * l.sq);
-                sy = 2.0 * (1.0 - 0.22 * l.sq);
+                sx = LET[0] * (1.0 + LET[2] * l.sq);
+                sy = LET[0] * (1.0 - LET[2] * l.sq);
             }
             let pu = (t - l.pop) / 0.07;
             let hop = seg(t, l.pop - 0.1, l.pop);
@@ -716,18 +836,18 @@ impl Sim for LevelUp {
                 continue;
             }
             if hop > 0.0 && pu <= 0.0 {
-                sx = 2.0 * (1.0 - 0.1 * hop);
-                sy = 2.0 * (1.0 + 0.15 * hop);
+                sx = LET[0] * (1.0 - 0.1 * hop);
+                sy = LET[0] * (1.0 + LET[3] * hop);
             }
             if pu > 0.0 {
-                sx = 2.0 * (1.0 + 0.3 * pu);
+                sx = LET[0] * (1.0 + LET[4] * pu);
                 sy = sx;
                 flash = 1.0;
             }
             flash = js::max(flash, if done > 0.0 && done < 1.0 { 1.0 - done } else { 0.0 });
             let h = 7.0 * sy;
             let w = l.w * sx;
-            items.push(WordItem { g: l.g, x: l.cx - w / 2.0, y: BASE + l.off - h - 3.0 * ease::out_quad(hop), sx, sy, a: clamp01((t - l.born) / 0.05), flash, slant: 0.0 });
+            items.push(WordItem { g: l.g, x: l.cx - w / 2.0, y: BASE + l.off - h - LET[5] * ease::out_quad(hop), sx, sy, a: clamp01((t - l.born) / 0.05), flash, slant: 0.0 });
         }
         let sh = seg(t, SHINE, SHINE + 0.34);
         let shine = if sh > 0.0 && sh < 1.0 { Some(x0 - 14.0 + (right - x0 + 30.0) * ease::in_out_sine(sh)) } else { None };
@@ -748,24 +868,24 @@ impl Sim for LevelUp {
         );
         if let Some(shine) = shine {
             if shine > x0 && shine < right {
-                p.glow_line(shine, TY, shine + 8.4, BASE, 9.0, c[6], 0.3);
+                p.glow_line(shine, TY, shine + SHINE_GLOW[0], BASE, SHINE_GLOW[1], c[6], SHINE_GLOW[2]);
             }
         }
         let hold = smooth(0.9, 1.2, t) * (1.0 - smooth(EXIT, EXIT + 0.4, t));
         if hold > 0.0 {
-            p.glow(0.0, TY + 7.0, 50.0, c[5], 0.22 * hold + (if done > 0.0 && done < 1.0 { 0.3 * (1.0 - done) } else { 0.0 }));
+            p.glow(0.0, TY + 7.0, TITLE_GLOW[0], c[5], TITLE_GLOW[1] * hold + (if done > 0.0 && done < 1.0 { TITLE_GLOW[2] * (1.0 - done) } else { 0.0 }));
         }
         // each letter twinkles out where it popped
         for l in &self.lets {
             let u = (t - l.pop - 0.07) / 0.16;
             if u > 0.0 && u < 1.0 {
-                sparkle(p, l.cx, BASE - 7.0, 6.0 * (1.0 - u) * (1.0 - u), c[6], c[5], 0.5);
+                sparkle(p, l.cx, BASE - LET_MID, 6.0 * (1.0 - u) * (1.0 - u), c[6], c[5], 0.5);
             }
         }
         // the glint where the shine leaves the word, and sparkles popping round it
         let g = (t - SHINE - 0.3) / 0.26;
         if g > 0.0 && g < 1.0 {
-            sparkle(p, right - 2.0, TY + 1.0, 7.0 * js::sin(g * PI), c[6], c[5], 0.6);
+            sparkle(p, right + GLINT[0], TY + GLINT[1], GLINT[2] * js::sin(g * PI), c[6], c[5], 0.6);
         }
         for s in &self.sats {
             let u = (t - s.t0) / s.dur;

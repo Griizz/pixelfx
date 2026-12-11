@@ -1,4 +1,5 @@
-use super::lib_::{draw_word, shake, spell, Letter, WordItem, WordStyle};
+use super::lib_::{draw_word, shake, shake_reach, skewed, spell, word_reach, Letter, WordItem, WordStyle};
+use pixelfx::core::bounds::{ellipse_reach, glow_radius, glow_reach, rect, sweep, twinkle, Fly};
 use pixelfx::core::*;
 
 pub static EFFECT: Effect = Effect {
@@ -6,7 +7,7 @@ pub static EFFECT: Effect = Effect {
         name: "Quest complete",
         desc: "A stitched ribbon unrolls from the middle, QUEST COMPLETE types on letter by letter, a gold seal stamps down and ticks, stars pop; then it all rolls away.",
         tags: &["ui", "quest", "banner", "reward", "text", "one-shot"],
-        canvas: fixed!(size: [204.0, 92.0], origin: [102.0, 46.0]),
+        canvas: reach!(extent),
         duration: DUR,
         loop_: false,
         fps: 30.0,
@@ -49,6 +50,21 @@ const SX: f64 = 64.0;
 const SY: f64 = 4.0;
 const POPSEAL: f64 = 2.0;
 const ROLL: f64 = 2.08;
+// what reaches: the tails (reach, drop, inset), the seal (radius, scallop, drop size, drop distance, squash, pop) with
+// its shadow, glow and ring, the typed letters' pop size, the sparkles, the stamp's stars (ring, top speed, slow side,
+// y squash, life, size), the motes, the exit stars and the lights
+const TAILS: [f64; 3] = [16.0, 6.0, 8.0];
+const SEAL: [f64; 6] = [11.0, 0.09, 0.8, 14.0, 0.2, 0.3];
+const SHADOW: [f64; 3] = [12.0, 10.0, 2.0];
+const SEAL_GLOW: [f64; 3] = [22.0, 0.3, 0.4];
+const RING: [f64; 3] = [12.0, 13.0, 1.15];
+const TEXT_POP: f64 = 2.6;
+const SATS: [f64; 4] = [140.0, 6.0, 22.0, 6.0];
+const STAMP_STARS: [f64; 6] = [11.0, 80.0, 0.6, 0.7, 0.45, 1.8];
+const MOTES: [f64; 3] = [5.0, 20.0, 0.8];
+const POP_STARS: [f64; 4] = [6.0, 90.0, 0.4, 1.5];
+const LIGHTS: [[f64; 2]; 3] = [[40.0, 0.7], [18.0, 0.7], [30.0, 0.6]];
+const BIG_GLOW: [f64; 2] = [76.0, 0.2];
 
 // the ribbon: two notched tails behind, dark folds, then the band with a lit top, stitching and rolled ends
 fn ribbon(p: &mut Painter, rb: &[u32], g: &[u32], l: f64, tails: f64, _t: f64) {
@@ -57,9 +73,9 @@ fn ribbon(p: &mut Painter, rb: &[u32], g: &[u32], l: f64, tails: f64, _t: f64) {
     }
     if tails > 0.02 {
         for s in [-1.0, 1.0] {
-            let drop = 6.0 * tails;
-            let x0 = s * (l - 8.0);
-            let x1 = s * (l + 16.0 * tails);
+            let drop = TAILS[1] * tails;
+            let x0 = s * (l - TAILS[2]);
+            let x1 = s * (l + TAILS[0] * tails);
             p.shade(js::min(x0, x1) - 1.0, -BH + drop - 1.0, js::max(x0, x1) + 1.0, BH + drop + 1.0, |x, y, _o| {
                 let u = (x - x0) / (x1 - x0);
                 let v = y - drop;
@@ -83,7 +99,7 @@ fn ribbon(p: &mut Painter, rb: &[u32], g: &[u32], l: f64, tails: f64, _t: f64) {
                 }
             });
             // the fold where the tail tucks under the band
-            p.tri(s * (l - 8.0), BH, s * (l - 1.0), BH, s * (l - 8.0), BH + drop, rb[0], 1.0);
+            p.tri(s * (l - TAILS[2]), BH, s * (l - 1.0), BH, s * (l - TAILS[2]), BH + drop, rb[0], 1.0);
         }
     }
     p.shade(-l - 1.0, -BH - 1.0, l + 1.0, BH + 1.0, |x, y, _o| {
@@ -133,7 +149,7 @@ fn seal(p: &mut Painter, g: &[u32], x: f64, y: f64, r: f64, sx: f64, sy: f64, wh
         let dy = (py - y) / sy;
         let d = js::hypot(dx, dy);
         let an = js::atan2(dy, dx);
-        let edge = r * (1.0 + 0.09 * js::cos(an * 14.0));
+        let edge = r * (1.0 + SEAL[1] * js::cos(an * 14.0));
         if d > edge {
             return 0;
         }
@@ -223,11 +239,11 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
     let sats = (0..ns)
         .map(|i| {
             let fi = i as f64;
-            let x = (fi / (ns as f64 - 1.0) - 0.5) * 140.0 + r.range(-6.0, 6.0);
-            let y = (if i % 2 != 0 { 1.0 } else { -1.0 }) * r.range(15.0, 22.0);
+            let x = (fi / (ns as f64 - 1.0) - 0.5) * SATS[0] + r.range(-SATS[1], SATS[1]);
+            let y = (if i % 2 != 0 { 1.0 } else { -1.0 }) * r.range(15.0, SATS[2]);
             let t0 = STAMP + 0.12 + fi * 0.12 + r.range(0.0, 0.04);
             let dur = r.range(0.3, 0.45);
-            Sat { x, y, t0, dur, l: r.range(3.0, 6.0) }
+            Sat { x, y, t0, dur, l: r.range(3.0, SATS[3]) }
         })
         .collect();
     Box::new(QuestComplete {
@@ -251,6 +267,48 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
     })
 }
 
+// the ribbon at its longest with the tails at their overshoot; the typed words by their text; the seal at its biggest
+// on its drop, shaken, with its glow and ring; the sparkles round the banner; the stamp's and exit stars and the lights
+fn extent(o: &Opts) -> Extent {
+    let word = spell(&o.text("text"), "mini");
+    let shake = shake_reach(o.num("shake"));
+    let tmax = (0..=256).map(|i| ease::out_back_s(i as f64 / 256.0, 2.0)).fold(0.0, f64::max);
+    let (tail, drop) = (L + TAILS[0] * tmax, TAILS[1] * tmax);
+    let mut e = rect([-tail, tail], [-BH, BH + drop]).union(rect([-(L + 2.0), L + 2.0], [-BH - 2.0, BH + 2.0])).grow(1.0);
+    // the letters, popped to TEXT_POP and clipped by the ribbon
+    let widest = word.letters.iter().filter_map(|l| l.g.map(|_| l.w)).fold(0.0, f64::max);
+    let m = (TEXT_POP - TS) * widest / 2.0;
+    let tx = -word.w * TS / 2.0 - 4.0;
+    let lift = (TEXT_POP - TS) * word.h / 2.0;
+    let text = word_reach([(tx - m).max(-(L - 3.0) - widest - m), (tx + word.w * TS + m).min(L - 3.0 + m)], [TY - lift, TY - lift + word.h * TEXT_POP], 1.0, 0.0);
+    e = e.union(text.plus(shake));
+    let smax = 1.0 + SEAL[2];
+    let seal = ellipse_reach(0.0, 0.0, SEAL[0] * (1.0 + SEAL[1]) * smax, SEAL[0] * (1.0 + SEAL[1]) * smax);
+    e = e.union(sweep(seal, [SX; 2], [SY - SEAL[3], SY]).plus(shake));
+    e = e.union(ellipse_reach(SX, SY + SHADOW[0], SHADOW[1], SHADOW[2]));
+    e = e.union(glow_reach(SX, SY, SEAL_GLOW[0], SEAL_GLOW[1] + SEAL_GLOW[2]));
+    e = e.union(ellipse_reach(SX, SY, (RING[0] + RING[1]) * RING[2], RING[0] + RING[1]));
+    let spread = SATS[0] / 2.0 + SATS[1];
+    e = e.union(rect([-spread, spread], [-SATS[2], SATS[2]]).grow(glow_radius(4.0 + 2.0 * SATS[3], 0.5)));
+    for [lr, lk] in LIGHTS {
+        e = e.union(glow_reach(SX, SY, lr, lk));
+    }
+    e = e.union(glow_reach(0.0, 0.0, BIG_GLOW[0], BIG_GLOW[1]));
+    if o.num("stamp_stars") > 0.0 {
+        let f = Fly::at(SX, SY, STAMP_STARS[4]).x(-STAMP_STARS[0], STAMP_STARS[0]).y(-STAMP_STARS[0], STAMP_STARS[0]);
+        let (left, right) = (skewed(f, [PI / 2.0, 3.0 * PI / 2.0], [40.0, STAMP_STARS[1]], 1.0, STAMP_STARS[3], 0.0, |f| twinkle(f, STAMP_STARS[5])), skewed(f, [-PI / 2.0, PI / 2.0], [40.0 * STAMP_STARS[2], STAMP_STARS[1] * STAMP_STARS[2]], 1.0, STAMP_STARS[3], 0.0, |f| twinkle(f, STAMP_STARS[5])));
+        e = e.union(left.union(right));
+    }
+    if o.num("motes") > 0.0 {
+        e = e.union(twinkle(&Fly::over([-L, L], [-BH, BH], [-MOTES[0], MOTES[0]], [-MOTES[1], -8.0], MOTES[2]), 0.6));
+    }
+    if o.num("pop_stars") > 0.0 {
+        let f = Fly::at(SX, SY, POP_STARS[2]).x(-POP_STARS[0], POP_STARS[0]).y(-POP_STARS[0], POP_STARS[0]);
+        e = e.union(skewed(f, [0.0, TAU], [40.0, POP_STARS[1]], 1.0, 1.0, 0.0, |f| twinkle(f, POP_STARS[3])));
+    }
+    e
+}
+
 impl Sim for QuestComplete {
     fn update(&mut self, dt: f64, _o: &Opts) {
         let (g, r) = (&self.g, &self.r);
@@ -258,36 +316,36 @@ impl Sim for QuestComplete {
         let t = self.t;
         if !self.stamped && t >= STAMP {
             self.stamped = true;
-            self.lights.add(SX, SY, 40.0, g[5], 0.7, 0.35);
-            self.lights.add(SX, SY, 18.0, WHITE, 0.7, 0.1);
+            self.lights.add(SX, SY, LIGHTS[0][0], g[5], LIGHTS[0][1], 0.35);
+            self.lights.add(SX, SY, LIGHTS[1][0], WHITE, LIGHTS[1][1], 0.1);
             for i in 0..self.stamp_stars {
                 let an = (i as f64 / self.stamp_stars as f64) * TAU + r.range(-0.2, 0.2);
-                let sp = r.range(40.0, 80.0) * (if js::cos(an) > 0.0 { 0.6 } else { 1.0 });
-                let life = r.range(0.25, 0.45);
+                let sp = r.range(40.0, STAMP_STARS[1]) * (if js::cos(an) > 0.0 { STAMP_STARS[2] } else { 1.0 });
+                let life = r.range(0.25, STAMP_STARS[4]);
                 let col = r.pick(&[g[7], g[6], g[5]]);
-                let size = if i % 3 != 0 { 0.6 } else { r.range(1.2, 1.8) };
-                self.ps.spawn(P::STAR, SX + js::cos(an) * 11.0, SY + js::sin(an) * 11.0, js::cos(an) * sp, js::sin(an) * sp * 0.7, life, col, size, 0.0, 0);
+                let size = if i % 3 != 0 { 0.6 } else { r.range(1.2, STAMP_STARS[5]) };
+                self.ps.spawn(P::STAR, SX + js::cos(an) * STAMP_STARS[0], SY + js::sin(an) * STAMP_STARS[0], js::cos(an) * sp, js::sin(an) * sp * STAMP_STARS[3], life, col, size, 0.0, 0);
             }
         }
         // gold motes drift up off the banner while it holds
         if t > STAMP && t < POPSEAL && r.chance(self.motes) {
             let x = r.range(-L, L);
             let y = r.range(-BH, BH);
-            let vx = r.range(-5.0, 5.0);
-            let vy = -r.range(8.0, 20.0);
-            let life = js::min(r.range(0.4, 0.8), END - t);
+            let vx = r.range(-MOTES[0], MOTES[0]);
+            let vy = -r.range(8.0, MOTES[1]);
+            let life = js::min(r.range(0.4, MOTES[2]), END - t);
             let col = r.pick(&[g[6], g[5]]);
             self.ps.spawn(P::STAR, x, y, vx, vy, life, col, 0.6, 0.0, 0);
         }
         if !self.popped && t >= POPSEAL + 0.05 {
             self.popped = true;
-            self.lights.add(SX, SY, 30.0, g[6], 0.6, 0.2);
+            self.lights.add(SX, SY, LIGHTS[2][0], g[6], LIGHTS[2][1], 0.2);
             for i in 0..self.pop_stars {
                 let an = r.range(0.0, TAU);
-                let sp = r.range(40.0, 90.0);
-                let life = js::min(r.range(0.25, 0.4), END - t);
+                let sp = r.range(40.0, POP_STARS[1]);
+                let life = js::min(r.range(0.25, POP_STARS[2]), END - t);
                 let col = r.pick(&[g[7], g[6]]);
-                self.ps.spawn(P::STAR, SX + js::cos(an) * 6.0, SY + js::sin(an) * 6.0, js::cos(an) * sp, js::sin(an) * sp, life, col, if i % 2 != 0 { 0.6 } else { 1.5 }, 0.0, 0);
+                self.ps.spawn(P::STAR, SX + js::cos(an) * POP_STARS[0], SY + js::sin(an) * POP_STARS[0], js::cos(an) * sp, js::sin(an) * sp, life, col, if i % 2 != 0 { 0.6 } else { POP_STARS[3] }, 0.0, 0);
             }
         }
         self.ps.update(dt);
@@ -322,7 +380,7 @@ impl Sim for QuestComplete {
             if u < 0.0 || (x + lt.w).abs() > l - 3.0 {
                 continue;
             }
-            let s = if u < 0.035 { 2.6 } else { TS };
+            let s = if u < 0.035 { TEXT_POP } else { TS };
             items.push(WordItem {
                 g: lt.g.unwrap(),
                 x: x - ((s - TS) * lt.w) / 2.0,
@@ -341,24 +399,24 @@ impl Sim for QuestComplete {
         if dk > 0.0 && pk < 0.08 {
             let fall = 1.0 - ease::in_quad(dk);
             let sq = js::exp(-(t - STAMP) * 30.0) * (if t >= STAMP { 1.0 } else { 0.0 });
-            let s = 1.0 + 0.8 * fall;
-            let mut sx = s * (1.0 + 0.2 * sq);
-            let mut sy = s * (1.0 - 0.2 * sq);
+            let s = 1.0 + SEAL[2] * fall;
+            let mut sx = s * (1.0 + SEAL[4] * sq);
+            let mut sy = s * (1.0 - SEAL[4] * sq);
             if pk > 0.0 {
-                sx = 1.0 + 0.3 * (pk / 0.08);
+                sx = 1.0 + SEAL[5] * (pk / 0.08);
                 sy = sx;
             }
             let white = (STAMP..STAMP + 0.05).contains(&t) || pk > 0.0;
             if dk < 1.0 {
-                p.ellipse(SX, SY + 12.0, 10.0 * (1.0 - 0.3 * fall), 2.0, rb[0], 0.5 * dk);
+                p.ellipse(SX, SY + SHADOW[0], SHADOW[1] * (1.0 - 0.3 * fall), SHADOW[2], rb[0], 0.5 * dk);
             }
-            seal(p, g, SX + jx, SY - 14.0 * fall + jy, 11.0, sx, sy, white, seg(t, STAMP + 0.08, STAMP + 0.24));
-            p.glow(SX, SY, 22.0, g[5], 0.3 + (if white { 0.4 } else { 0.0 }));
+            seal(p, g, SX + jx, SY - SEAL[3] * fall + jy, SEAL[0], sx, sy, white, seg(t, STAMP + 0.08, STAMP + 0.24));
+            p.glow(SX, SY, SEAL_GLOW[0], g[5], SEAL_GLOW[1] + (if white { SEAL_GLOW[2] } else { 0.0 }));
         }
         let rk = (t - STAMP) / 0.3;
-        let rr = 12.0 + 13.0 * ease::out_cubic(rk);
+        let rr = RING[0] + RING[1] * ease::out_cubic(rk);
         if rk > 0.0 && rk < 1.0 {
-            p.ellipse(SX, SY, rr * 1.15, rr, if rk < 0.3 { WHITE } else { g[5] }, |d: f64, _: f64| if d > 1.0 - 1.4 / rr { 1.2 - rk } else { 0.0 });
+            p.ellipse(SX, SY, rr * RING[2], rr, if rk < 0.3 { WHITE } else { g[5] }, |d: f64, _: f64| if d > 1.0 - 1.4 / rr { 1.2 - rk } else { 0.0 });
         }
         // stars pop round the banner one after another
         for s in &self.sats {
@@ -368,7 +426,7 @@ impl Sim for QuestComplete {
             }
         }
         self.ps.draw(p, None);
-        p.glow(0.0, 0.0, 76.0, g[4], 0.2 * seg(t, 0.2, 0.5) * (1.0 - seg(t, ROLL, ROLL + 0.2)));
+        p.glow(0.0, 0.0, BIG_GLOW[0], g[4], BIG_GLOW[1] * seg(t, 0.2, 0.5) * (1.0 - seg(t, ROLL, ROLL + 0.2)));
         self.lights.draw(p);
     }
 }

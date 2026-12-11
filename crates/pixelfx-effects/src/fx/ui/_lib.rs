@@ -396,11 +396,60 @@ pub fn heart_pal(c: &[u32]) -> Vec<(char, u32)> {
     vec![('k', c[0]), ('w', WHITE), ('h', c[5]), ('o', c[4]), ('m', c[3]), ('d', c[2])]
 }
 
+/// How far `shake` pushes along x and y at full amplitude (times `amp`).
+pub const SHAKE: [f64; 2] = [1.7, 1.3];
+/// How far `shake(.., amp, ..)` moves a drawing in whole pixels, per side.
+pub fn shake_reach(amp: f64) -> Extent {
+    Extent::new(amp * SHAKE[0] + 0.5, amp * SHAKE[1] + 0.5, amp * SHAKE[0] + 0.5, amp * SHAKE[1] + 0.5)
+}
 /// A whole-pixel shake that dies away (`shake(t, amp, t0 = 0, len = 0.3, seed = 1, hz = 32)`): [dx, dy].
 pub fn shake(t: f64, amp: f64, t0: f64, len: f64, seed: f64, hz: f64) -> [f64; 2] {
     if t < t0 || t > t0 + len {
         return [0.0, 0.0];
     }
     let k = 1.0 - (t - t0) / len;
-    [js::round(noise(t * hz, seed) * amp * k * 1.7), js::round(noise(t * hz, seed + 7.0) * amp * k * 1.3)]
+    [js::round(noise(t * hz, seed) * amp * k * SHAKE[0]), js::round(noise(t * hz, seed + 7.0) * amp * k * SHAKE[1])]
+}
+
+/// The cells `draw_word` writes round letters that span `x` and `y` (each `[lo, hi]`, local px): its scratch box
+/// runs `1 + ow` before to `2 + ow` after them horizontally and `1 + ow` above to `3 + ow` below, a cell more each
+/// side for the floor or ceil of the edge; a slanted letter leans `slant` px (its per-row lean times its rows) more.
+pub fn word_reach(x: [f64; 2], y: [f64; 2], ow: f64, slant: f64) -> Extent {
+    pixelfx::core::bounds::rect(x, y).plus(Extent::new(ow + 2.0 + slant, ow + 2.0, ow + 3.0 + slant, ow + 4.0))
+}
+
+/// The box of an actor's mask with a cell of outline round it.
+pub fn actor_box(a: &Actor) -> Extent {
+    pixelfx::core::bounds::box_reach(a.x, a.y, a.x + a.w, a.y + a.h)
+}
+
+/// Bodies thrown from `f` (where they start and how long they live) in any direction `a` at `speed`, their x part
+/// scaled by `kx`, their y part by `ky` and lifted `lift` up, that `scan` bounds from a launch: the sides come from
+/// the launch at `kx`, the top and bottom from the one at `ky`.
+pub fn skewed(f: pixelfx::core::bounds::Fly, a: [f64; 2], speed: [f64; 2], kx: f64, ky: f64, lift: f64, scan: impl Fn(&pixelfx::core::bounds::Fly) -> Extent) -> Extent {
+    let at = |k: f64| scan(&f.polar(a, [speed[0] * k, speed[1] * k]).push([0.0; 2], [-lift; 2]));
+    let (sides, ends) = (at(kx), at(ky));
+    Extent::new(sides.l, ends.t, sides.r, ends.b)
+}
+
+/// How long a spark launched at `v` px/s may live before its drag carries it `d` px (so none leaves the canvas).
+pub fn spark_cap(v: f64, d: f64) -> f64 {
+    if v <= d * 2.2 {
+        9.0
+    } else {
+        -js::log(1.0 - (d * 2.2) / v) / 2.2
+    }
+}
+
+/// Sparks of `skewed` launches whose life `spark_cap` cuts to `cap` px of drag: sliced by launch speed, each slice
+/// at the longest life its slowest spark gets (a faster spark lives less). They bounce off `floor`.
+#[allow(clippy::too_many_arguments)]
+pub fn capped_sparks(f: pixelfx::core::bounds::Fly, a: [f64; 2], v: [f64; 2], kx: f64, ky: f64, lift: f64, cap: f64, floor: f64) -> Extent {
+    const SLICES: usize = 12;
+    let at = |i: usize| v[0] + (v[1] - v[0]) * i as f64 / SLICES as f64;
+    (0..SLICES).fold(Extent::ZERO, |e, i| {
+        let mut f = f;
+        f.life = f.life.min(spark_cap(at(i) * kx.max(ky), cap));
+        e.union(skewed(f, a, [at(i), at(i + 1)], kx, ky, lift, |f| pixelfx::core::bounds::spark(f, floor)))
+    })
 }

@@ -1,4 +1,5 @@
-use super::lib_::{heart_pal, panel, shake, PanelCol, PanelOpts, HEART};
+use super::lib_::{heart_pal, panel, shake, shake_reach, PanelCol, PanelOpts, HEART};
+use pixelfx::core::bounds::{glow_reach, rect, shard, spark, sweep, Fly};
 use pixelfx::core::*;
 
 pub static EFFECT: Effect = Effect {
@@ -6,7 +7,7 @@ pub static EFFECT: Effect = Effect {
         name: "Health bar hit",
         desc: "A segmented health bar takes a hit: it jolts and dips, the lost chunk flashes white and sheds chips, holds, then drains away behind a sparking edge.",
         tags: &["ui", "health", "hud", "damage", "bar", "one-shot"],
-        canvas: fixed!(size: [160.0, 64.0], origin: [80.0, 30.0]),
+        canvas: reach!(extent),
         duration: 2.0,
         loop_: false,
         fps: 30.0,
@@ -47,6 +48,66 @@ const BX: f64 = -48.0;
 const BW: f64 = 104.0;
 const BY: f64 = -4.0;
 const BH: f64 = 8.0;
+// what reaches: the frame round the bar (left pad, extra width, height), how far the hit dips the bar and hops the
+// heart, the heart (x, y), the glows (bar: fraction of its width and strength; heart; drain edge) and the sparkle,
+// the hit's lights (radius, strength), the chips (spread, speed, gravity, drag, life, size), the sparks (speed, life,
+// lift) and the drain's sparks
+const PANEL: [f64; 3] = [22.0, 26.0, 18.0];
+const DIP: f64 = 3.0;
+const HOP: f64 = 3.0;
+const HEART_AT: [f64; 2] = [-17.0, -6.0];
+const BAR_GLOW: [f64; 2] = [0.4, 0.12];
+const HEART_GLOW: [f64; 4] = [-11.0, 10.0, 0.25, 0.4];
+const DRAIN_GLOW: [f64; 2] = [10.0, 0.6];
+const SPARKLE: [f64; 4] = [-14.0, -3.0, 2.0, 0.3];
+const HIT_LIGHTS: [[f64; 2]; 2] = [[50.0, 0.7], [24.0, 0.6]];
+const CHIPS: [f64; 6] = [1.2, 50.0, 130.0, 0.45, 1.2, 3.0];
+const CHIP_LIFE: f64 = 0.6;
+const SPARKS: [f64; 3] = [60.0, 160.0, 0.6];
+const SPARK_LIFT: f64 = 30.0;
+const SPARK_LIFE: f64 = 0.26;
+const EDGE_SPARK: [[f64; 2]; 2] = [[-20.0, 60.0], [-70.0, -20.0]];
+const EDGE_LIFE: f64 = 0.22;
+
+// how far the frame has opened: it springs out, then folds away
+fn open_at(t: f64) -> f64 {
+    ease::out_back_s(seg(t, 0.0, 0.14), 2.0) * (1.0 - ease::in_back_s(seg(t, FOLD, FOLD + 0.18), 2.0))
+}
+
+// the frame at its most open, the bar, the heart and the glows over the jolt of the shake and the dip; the hit's
+// lights and the chips, sparks and drain sparks along the part of the bar that is lost
+fn extent(o: &Opts) -> Extent {
+    let from = clamp01(o.num("from"));
+    let to = clamp01(js::min(o.num("to"), from));
+    let (lost0, lost1) = (BX + BW * to, BX + BW * from);
+    let open = (0..=256).map(|i| open_at(FOLD * 1.2 * i as f64 / 256.0)).fold(0.0, f64::max);
+    let h = PANEL[2] * open;
+    let y0 = -9.0 + (PANEL[2] - h) / 2.0;
+    let hearts = rect([BX + HEART_AT[0], BX + HEART_AT[0] + 13.0], [HEART_AT[1] - HOP, HEART_AT[1] + 12.0]);
+    let glows = sweep(glow_reach(0.0, BY + 4.0, BW * BAR_GLOW[0], BAR_GLOW[1]), [BX + BW * to * 0.5, BX + BW * from * 0.5], [0.0, 0.0])
+        .union(glow_reach(BX + HEART_GLOW[0], 0.0, HEART_GLOW[1], HEART_GLOW[2] + HEART_GLOW[3]))
+        .union(glow_reach(BX + SPARKLE[0], SPARKLE[1], 4.0 + 2.0 * SPARKLE[2], SPARKLE[3]))
+        .union(sweep(glow_reach(0.0, BY + 4.0, DRAIN_GLOW[0], DRAIN_GLOW[1]), [lost0, lost1], [0.0, 0.0]));
+    let bar = rect([BX - PANEL[0], BX + BW + 4.0], [y0, y0 + h]).union(rect([BX, BX + BW], [BY, BY + BH])).union(hearts).union(glows);
+    let mut e = bar.plus(shake_reach(o.num("shake")).plus(Extent::new(0.0, DIP, 0.0, DIP)));
+    for [r, k] in HIT_LIGHTS {
+        e = e.union(glow_reach((lost0 + lost1) / 2.0, BY + 4.0, r, k));
+    }
+    let at = |y: [f64; 2], vx: [f64; 2], vy: [f64; 2], life: f64| Fly::over([lost0, lost1], y, vx, vy, life);
+    if o.num("chips") > 0.0 {
+        let f = Fly::over([lost0, lost1], [BY + 1.0, BY + 7.0], [0.0; 2], [0.0; 2], CHIP_LIFE).polar([-PI / 2.0 - CHIPS[0], -PI / 2.0 + CHIPS[0]], [CHIPS[1], CHIPS[2]]);
+        e = e.union(shard(&f, CHIPS[3], CHIPS[4], Bit::default().bounce, CHIPS[5]));
+    }
+    if o.num("sparks") > 0.0 {
+        let a = spark(&at([BY + 4.0; 2], [0.0; 2], [0.0; 2], SPARK_LIFE).polar([0.0, TAU], [SPARKS[0], SPARKS[1]]), f64::INFINITY);
+        let b = spark(&at([BY + 4.0; 2], [0.0; 2], [0.0; 2], SPARK_LIFE).polar([0.0, TAU], [SPARKS[0] * SPARKS[2], SPARKS[1] * SPARKS[2]]).push([0.0; 2], [-SPARK_LIFT; 2]), f64::INFINITY);
+        e = e.union(Extent::new(a.l, b.t, a.r, b.b));
+    }
+    if o.num("edge") > 0.0 {
+        e = e.union(spark(&at([BY + 1.0, BY + 7.0], EDGE_SPARK[0], EDGE_SPARK[1], EDGE_LIFE), f64::INFINITY));
+    }
+    e
+}
 fn ink() -> PanelCol {
     PanelCol { outline: hex("#0d0a14"), rim: hex("#4a4060"), top: hex("#2a2338"), body: hex("#1e1929"), low: hex("#141019") }
 }
@@ -124,44 +185,44 @@ impl Sim for HealthBarHit {
         let c = &self.c;
         if !self.hit && t >= HIT {
             self.hit = true;
-            self.lights.add(BX + BW * (to + from) / 2.0, BY + 4.0, 50.0, c[5], 0.7, 0.3);
-            self.lights.add(BX + BW * (to + from) / 2.0, BY + 4.0, 24.0, WHITE, 0.6, 0.08);
+            self.lights.add(BX + BW * (to + from) / 2.0, BY + 4.0, HIT_LIGHTS[0][0], c[5], HIT_LIGHTS[0][1], 0.3);
+            self.lights.add(BX + BW * (to + from) / 2.0, BY + 4.0, HIT_LIGHTS[1][0], WHITE, HIT_LIGHTS[1][1], 0.08);
             // chips break off the lost chunk
             for _ in 0..self.chips {
                 let x = BX + BW * r.range(to, from);
-                let an = -PI / 2.0 + r.range(-1.2, 1.2);
-                let sp = r.range(50.0, 130.0);
+                let an = -PI / 2.0 + r.range(-CHIPS[0], CHIPS[0]);
+                let sp = r.range(CHIPS[1], CHIPS[2]);
                 self.bits.add(Bit {
                     kind: B::SHARD,
                     x,
                     y: BY + r.range(1.0, 7.0),
                     vx: js::cos(an) * sp,
                     vy: js::sin(an) * sp,
-                    g: 0.45,
-                    drag: 1.2,
-                    life: r.range(0.35, 0.6),
+                    g: CHIPS[3],
+                    drag: CHIPS[4],
+                    life: r.range(0.35, CHIP_LIFE),
                     a: r.range(0.0, TAU),
                     va: r.range(-20.0, 20.0),
-                    s: r.range(1.5, 3.0),
+                    s: r.range(1.5, CHIPS[5]),
                     c: r.pick(&[c[7], c[6], c[5], c[4]]),
                     ..Bit::default()
                 });
             }
             for _ in 0..self.sparks {
                 let an = r.range(0.0, TAU);
-                let sp = r.range(60.0, 160.0);
+                let sp = r.range(SPARKS[0], SPARKS[1]);
                 let x = BX + BW * r.range(to, from);
-                let life = r.range(0.12, 0.26);
-                self.ps.spawn(P::SPARK, x, BY + 4.0, js::cos(an) * sp, js::sin(an) * sp * 0.6 - 30.0, life, WHITE, 1.0, 0.0, 0);
+                let life = r.range(0.12, SPARK_LIFE);
+                self.ps.spawn(P::SPARK, x, BY + 4.0, js::cos(an) * sp, js::sin(an) * sp * SPARKS[2] - SPARK_LIFT, life, WHITE, 1.0, 0.0, 0);
             }
         }
         // the draining edge sparks as it runs back
         if t > self.drain && t < DRAINED && r.chance(self.edge) {
             let x = BX + BW * self.ghost_at(t);
             let y = BY + r.range(1.0, 7.0);
-            let vx = r.range(-20.0, 60.0);
-            let vy = -r.range(20.0, 70.0);
-            let life = r.range(0.1, 0.22);
+            let vx = r.range(EDGE_SPARK[0][0], EDGE_SPARK[0][1]);
+            let vy = -r.range(-EDGE_SPARK[1][1], -EDGE_SPARK[1][0]);
+            let life = r.range(0.1, EDGE_LIFE);
             self.ps.spawn(P::SPARK, x, y, vx, vy, life, WHITE, 1.0, 0.0, 0);
         }
         self.bits.update(dt);
@@ -172,17 +233,17 @@ impl Sim for HealthBarHit {
     fn draw(&mut self, p: &mut Painter, _t: f64, _o: &Opts) {
         let (c, t) = (&self.c, self.t);
         let [jx, jy] = shake(t, self.shake, HIT, 0.28, self.seed, 32.0);
-        let dip = if t > HIT { js::round(3.0 * js::exp(-(t - HIT) * 10.0) * js::cos((t - HIT) * 24.0)) } else { 0.0 };
-        let open = ease::out_back_s(seg(t, 0.0, 0.14), 2.0) * (1.0 - ease::in_back_s(seg(t, FOLD, FOLD + 0.18), 2.0));
+        let dip = if t > HIT { js::round(DIP * js::exp(-(t - HIT) * 10.0) * js::cos((t - HIT) * 24.0)) } else { 0.0 };
+        let open = open_at(t);
         if open > 0.04 {
             let ox = jx;
             let oy = jy + dip;
-            let h = 18.0 * open;
-            let y0 = -9.0 + (18.0 - h) / 2.0;
+            let h = PANEL[2] * open;
+            let y0 = -9.0 + (PANEL[2] - h) / 2.0;
             // the frame flashes red on the hit
             let red = (HIT..HIT + 0.07).contains(&t);
             let ink = ink();
-            panel(p, BX - 22.0 + ox, y0 + oy, BW + 26.0, h, if red { PanelCol { outline: c[4], rim: c[6], ..ink } } else { ink }, PanelOpts { r: js::min(5.0, h / 2.0), ..PanelOpts::default() });
+            panel(p, BX - PANEL[0] + ox, y0 + oy, BW + PANEL[1], h, if red { PanelCol { outline: c[4], rim: c[6], ..ink } } else { ink }, PanelOpts { r: js::min(5.0, h / 2.0), ..PanelOpts::default() });
             if open > 0.75 {
                 // the track, then the fill (red, lit on top, dark below), the white chunk, and the cell dividers
                 let val = if t < HIT { self.from } else { self.to };
@@ -215,20 +276,20 @@ impl Sim for HealthBarHit {
                 if t > self.drain && t < DRAINED {
                     let gx = BX + ox + BW * ghost;
                     p.rect(gx - 1.0, BY + oy - 1.0, 2.0, BH + 2.0, WHITE, 1.0);
-                    p.glow(gx, BY + oy + 4.0, 10.0, c[5], 0.6);
+                    p.glow(gx, BY + oy + 4.0, DRAIN_GLOW[0], c[5], DRAIN_GLOW[1]);
                 }
-                p.glow(BX + ox + BW * val * 0.5, BY + oy + 4.0, BW * 0.4, c[3], 0.12);
+                p.glow(BX + ox + BW * val * 0.5, BY + oy + 4.0, BW * BAR_GLOW[0], c[3], BAR_GLOW[1]);
                 // the heart: jumps and flashes white on the hit, glints before it
                 let hk = t - HIT;
-                let hop = if hk > 0.0 { js::round(-3.0 * js::exp(-hk * 12.0) * js::cos(hk * 22.0).abs()) } else { 0.0 };
-                p.sprite(HEART, &self.pal, BX - 17.0 + ox, oy - 6.0 + hop, &SpriteOpts::default());
+                let hop = if hk > 0.0 { js::round(-HOP * js::exp(-hk * 12.0) * js::cos(hk * 22.0).abs()) } else { 0.0 };
+                p.sprite(HEART, &self.pal, BX + HEART_AT[0] + ox, oy + HEART_AT[1] + hop, &SpriteOpts::default());
                 if hk > 0.0 && hk < 0.07 {
                     let wp = [('k', 0), ('w', WHITE), ('h', WHITE), ('o', WHITE), ('m', WHITE), ('d', c[6])];
-                    p.sprite(HEART, &wp, BX - 17.0 + ox, oy - 6.0 + hop, &SpriteOpts::default());
+                    p.sprite(HEART, &wp, BX + HEART_AT[0] + ox, oy + HEART_AT[1] + hop, &SpriteOpts::default());
                 }
-                p.glow(BX - 11.0 + ox, oy, 10.0, c[4], 0.25 + (if hk > 0.0 && hk < 0.2 { 0.4 } else { 0.0 }));
+                p.glow(BX + HEART_GLOW[0] + ox, oy, HEART_GLOW[1], c[4], HEART_GLOW[2] + (if hk > 0.0 && hk < 0.2 { HEART_GLOW[3] } else { 0.0 }));
                 if t < HIT && (t * 2.5) % 1.0 < 0.3 {
-                    sparkle(p, BX - 14.0 + ox, oy - 3.0, 2.0, c[7], c[6], 0.3);
+                    sparkle(p, BX + SPARKLE[0] + ox, oy + SPARKLE[1], SPARKLE[2], c[7], c[6], SPARKLE[3]);
                 }
             }
         }
