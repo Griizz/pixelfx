@@ -6,6 +6,7 @@
 
 #![allow(dead_code)]
 
+use pixelfx::core::bounds::{bits, ellipse_reach, Fly};
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -372,17 +373,24 @@ pub fn rock_shape(r: &Rng, n: usize) -> Vec<f64> {
     (0..n).map(|_| r.range(0.7, 1.12)).collect()
 }
 
+/// How far a rock of size `s` reaches from its centre, before `ROCK_PAD`.
+pub fn rock_r(s: f64) -> f64 {
+    0.75 + s * 0.8
+}
+/// The shade box of a rock is this much wider than `rock_r`.
+pub const ROCK_PAD: f64 = 2.0;
+
 /// A faceted rock tumbling at angle b.a: b is the debris (x, y, a, s, life), pts its `rockShape`, st: stone().
 pub fn rock(p: &mut Painter, b: &Bit, pts: &[f64], st: &Stone) {
     let light = js::atan2(-1.0, -1.0); // light comes from the top left
-    let r = 0.75 + b.s * 0.8;
+    let r = rock_r(b.s);
     let n = pts.len();
     let nf = n as f64;
     let fade = js::min(1.0, b.life / 0.5);
     let ca = js::cos(b.a);
     let sa = js::sin(b.a);
     let (bx, by, ba) = (b.x, b.y, b.a);
-    p.shade(bx - r - 2.0, by - r - 2.0, bx + r + 2.0, by + r + 2.0, |x, y, out| {
+    p.shade(bx - r - ROCK_PAD, by - r - ROCK_PAD, bx + r + ROCK_PAD, by + r + ROCK_PAD, |x, y, out| {
         let dx = x - bx;
         let dy = y - by;
         let u = dx * ca + dy * sa;
@@ -438,4 +446,43 @@ pub fn bits_update(bits: &mut Bits, extra: &mut Vec<RockExtra>, dt: f64) {
         keep
     });
     bits.update(dt);
+}
+
+// ---- Geometry: how far the parts of an impact reach from its origin. The generic bounds (`Fly`, `spark`, `dust`,
+// `reach`, ...) live in `pixelfx::core::bounds`; what follows knows the impacts' own shapes.
+
+/// Rocks (`B::CHUNK`) of size `s` that start moving as `f` says, under gravity `g`, drag, `bounce`.
+pub fn chunk(f: &Fly, g: f64, drag: f64, bounce: f64, s: f64) -> Extent {
+    bits(B::CHUNK, f, g, drag, bounce, s, rock_r(s) + ROCK_PAD + 1.0)
+}
+
+/// The longest spike `spikes` makes: the longest `len`, stretched forward or back, and jagged-long on odd ones.
+pub fn spike_len(o: &SpikeOpts) -> f64 {
+    o.len[1] * (1.0 + js::max(o.fwd, o.back)) * js::max(1.0, o.jag)
+}
+
+/// How far a `star` of spikes up to `len` long and `w` wide reaches at scale `sc` and thickness `th`: every dot
+/// lies within `hypot(len, half-width)` of the heart; the heart itself is `heart * sc * sqrt(th) + 0.8`.
+pub fn star_r(len: f64, w: f64, sc: f64, th: f64, heart: f64) -> f64 {
+    let l = len * sc;
+    let hw = w * th + 0.8;
+    js::max(js::hypot(l, hw), heart * sc * th.sqrt() + 0.8) + 0.5
+}
+
+/// How far `broken_ring` reaches: a ring of radius `r` that spreads by `dr`, `th` thick over a segment of `w`.
+pub fn ring_r(r: f64, dr: f64, th: f64, w: f64) -> f64 {
+    r * (1.0 + dr) + th * w / 2.0 + 0.5
+}
+
+/// How far `dust_ring` reaches along the floor: radius `r` and the widest lump, `w * 1.45`; and up, that times `sy`.
+pub fn dust_ring_reach(cx: f64, cy: f64, r: f64, w: f64, sy: f64) -> Extent {
+    let out = r + w * 1.45;
+    ellipse_reach(cx, cy, out, out * sy)
+}
+
+/// How far `make_cracks` and `draw_cracks` reach under (0, 0): the start `x0`, a path of at most `len` and a fork
+/// of at most 9 more, down to `max_y` and a cell of lip under it, with a glow of `glow` where the cracks are hot.
+pub fn crack_reach(len: f64, x0: f64, max_y: f64, glow: f64) -> Extent {
+    let x = x0 + len + 9.0 + glow + 0.5;
+    Extent::new(x, glow + 0.5, x, max_y + 1.0 + glow + 0.5)
 }

@@ -6,7 +6,7 @@
     "x": 0,
     "y": 0,
     "w": 93,
-    "h": 83
+    "h": 97
    },
    "rotated": false,
    "trimmed": false,
@@ -14,11 +14,11 @@
     "x": 0,
     "y": 0,
     "w": 93,
-    "h": 83
+    "h": 97
    },
    "sourceSize": {
     "w": 93,
-    "h": 83
+    "h": 97
    },
    "duration": 33
   },
@@ -28,7 +28,7 @@
     "x": 93,
     "y": 0,
     "w": 93,
-    "h": 83
+    "h": 97
    },
    "rotated": false,
    "trimmed": false,
@@ -36,11 +36,11 @@
     "x": 0,
     "y": 0,
     "w": 93,
-    "h": 83
+    "h": 97
    },
    "sourceSize": {
     "w": 93,
-    "h": 83
+    "h": 97
    },
    "duration": 33
   },
@@ -50,7 +50,7 @@
     "x": 186,
     "y": 0,
     "w": 93,
-    "h": 83
+    "h": 97
    },
    "rotated": false,
    "trimmed": false,
@@ -58,11 +58,11 @@
     "x": 0,
     "y": 0,
     "w": 93,
-    "h": 83
+    "h": 97
    },
    "sourceSize": {
     "w": 93,
-    "h": 83
+    "h": 97
    },
    "duration": 33
   },
@@ -72,7 +72,7 @@
     "x": 279,
     "y": 0,
     "w": 93,
-    "h": 83
+    "h": 97
    },
    "rotated": false,
    "trimmed": false,
@@ -80,11 +80,11 @@
     "x": 0,
     "y": 0,
     "w": 93,
-    "h": 83
+    "h": 97
    },
    "sourceSize": {
     "w": 93,
-    "h": 83
+    "h": 97
    },
    "duration": 33
   },
@@ -94,7 +94,7 @@
     "x": 372,
     "y": 0,
     "w": 93,
-    "h": 83
+    "h": 97
    },
    "rotated": false,
    "trimmed": false,
@@ -102,21 +102,21 @@
     "x": 0,
     "y": 0,
     "w": 93,
-    "h": 83
+    "h": 97
    },
    "sourceSize": {
     "w": 93,
-    "h": 83
+    "h": 97
    },
    "duration": 33
   },
   {
    "filename": "blunt-hit 5",
    "frame": {
-    "x": 0,
-    "y": 83,
+    "x": 465,
+    "y": 0,
     "w": 93,
-    "h": 83
+    "h": 97
    },
    "rotated": false,
    "trimmed": false,
@@ -124,21 +124,21 @@
     "x": 0,
     "y": 0,
     "w": 93,
-    "h": 83
+    "h": 97
    },
    "sourceSize": {
     "w": 93,
-    "h": 83
+    "h": 97
    },
    "duration": 33
   },
   {
    "filename": "blunt-hit 6",
    "frame": {
-    "x": 93,
-    "y": 83,
+    "x": 0,
+    "y": 97,
     "w": 93,
-    "h": 83
+    "h": 97
    },
    "rotated": false,
    "trimmed": false,
@@ -146,21 +146,21 @@
     "x": 0,
     "y": 0,
     "w": 93,
-    "h": 83
+    "h": 97
    },
    "sourceSize": {
     "w": 93,
-    "h": 83
+    "h": 97
    },
    "duration": 33
   },
   {
    "filename": "blunt-hit 7",
    "frame": {
-    "x": 186,
-    "y": 83,
+    "x": 93,
+    "y": 97,
     "w": 93,
-    "h": 83
+    "h": 97
    },
    "rotated": false,
    "trimmed": false,
@@ -168,21 +168,21 @@
     "x": 0,
     "y": 0,
     "w": 93,
-    "h": 83
+    "h": 97
    },
    "sourceSize": {
     "w": 93,
-    "h": 83
+    "h": 97
    },
    "duration": 33
   },
   {
    "filename": "blunt-hit 8",
    "frame": {
-    "x": 279,
-    "y": 83,
+    "x": 186,
+    "y": 97,
     "w": 93,
-    "h": 83
+    "h": 97
    },
    "rotated": false,
    "trimmed": false,
@@ -190,21 +190,21 @@
     "x": 0,
     "y": 0,
     "w": 93,
-    "h": 83
+    "h": 97
    },
    "sourceSize": {
     "w": 93,
-    "h": 83
+    "h": 97
    },
    "duration": 33
   },
   {
    "filename": "blunt-hit 9",
    "frame": {
-    "x": 372,
-    "y": 83,
+    "x": 279,
+    "y": 97,
     "w": 93,
-    "h": 83
+    "h": 97
    },
    "rotated": false,
    "trimmed": false,
@@ -212,21 +212,21 @@
     "x": 0,
     "y": 0,
     "w": 93,
-    "h": 83
+    "h": 97
    },
    "sourceSize": {
     "w": 93,
-    "h": 83
+    "h": 97
    },
    "duration": 33
   },
   {
    "filename": "blunt-hit 10",
    "frame": {
-    "x": 0,
-    "y": 166,
+    "x": 372,
+    "y": 97,
     "w": 93,
-    "h": 83
+    "h": 97
    },
    "rotated": false,
    "trimmed": false,
@@ -234,21 +234,21 @@
     "x": 0,
     "y": 0,
     "w": 93,
-    "h": 83
+    "h": 97
    },
    "sourceSize": {
     "w": 93,
-    "h": 83
+    "h": 97
    },
    "duration": 33
   },
   {
    "filename": "blunt-hit 11",
    "frame": {
-    "x": 93,
-    "y": 166,
+    "x": 465,
+    "y": 97,
     "w": 93,
-    "h": 83
+    "h": 97
    },
    "rotated": false,
    "trimmed": false,
@@ -256,21 +256,21 @@
     "x": 0,
     "y": 0,
     "w": 93,
-    "h": 83
+    "h": 97
    },
    "sourceSize": {
     "w": 93,
-    "h": 83
+    "h": 97
    },
    "duration": 33
   },
   {
    "filename": "blunt-hit 12",
    "frame": {
-    "x": 186,
-    "y": 166,
+    "x": 0,
+    "y": 194,
     "w": 93,
-    "h": 83
+    "h": 97
    },
    "rotated": false,
    "trimmed": false,
@@ -278,21 +278,21 @@
     "x": 0,
     "y": 0,
     "w": 93,
-    "h": 83
+    "h": 97
    },
    "sourceSize": {
     "w": 93,
-    "h": 83
+    "h": 97
    },
    "duration": 33
   },
   {
    "filename": "blunt-hit 13",
    "frame": {
-    "x": 279,
-    "y": 166,
+    "x": 93,
+    "y": 194,
     "w": 93,
-    "h": 83
+    "h": 97
    },
    "rotated": false,
    "trimmed": false,
@@ -300,21 +300,21 @@
     "x": 0,
     "y": 0,
     "w": 93,
-    "h": 83
+    "h": 97
    },
    "sourceSize": {
     "w": 93,
-    "h": 83
+    "h": 97
    },
    "duration": 33
   },
   {
    "filename": "blunt-hit 14",
    "frame": {
-    "x": 372,
-    "y": 166,
+    "x": 186,
+    "y": 194,
     "w": 93,
-    "h": 83
+    "h": 97
    },
    "rotated": false,
    "trimmed": false,
@@ -322,21 +322,21 @@
     "x": 0,
     "y": 0,
     "w": 93,
-    "h": 83
+    "h": 97
    },
    "sourceSize": {
     "w": 93,
-    "h": 83
+    "h": 97
    },
    "duration": 33
   },
   {
    "filename": "blunt-hit 15",
    "frame": {
-    "x": 0,
-    "y": 249,
+    "x": 279,
+    "y": 194,
     "w": 93,
-    "h": 83
+    "h": 97
    },
    "rotated": false,
    "trimmed": false,
@@ -344,21 +344,21 @@
     "x": 0,
     "y": 0,
     "w": 93,
-    "h": 83
+    "h": 97
    },
    "sourceSize": {
     "w": 93,
-    "h": 83
+    "h": 97
    },
    "duration": 33
   },
   {
    "filename": "blunt-hit 16",
    "frame": {
-    "x": 93,
-    "y": 249,
+    "x": 372,
+    "y": 194,
     "w": 93,
-    "h": 83
+    "h": 97
    },
    "rotated": false,
    "trimmed": false,
@@ -366,21 +366,21 @@
     "x": 0,
     "y": 0,
     "w": 93,
-    "h": 83
+    "h": 97
    },
    "sourceSize": {
     "w": 93,
-    "h": 83
+    "h": 97
    },
    "duration": 33
   },
   {
    "filename": "blunt-hit 17",
    "frame": {
-    "x": 186,
-    "y": 249,
+    "x": 465,
+    "y": 194,
     "w": 93,
-    "h": 83
+    "h": 97
    },
    "rotated": false,
    "trimmed": false,
@@ -388,21 +388,21 @@
     "x": 0,
     "y": 0,
     "w": 93,
-    "h": 83
+    "h": 97
    },
    "sourceSize": {
     "w": 93,
-    "h": 83
+    "h": 97
    },
    "duration": 33
   },
   {
    "filename": "blunt-hit 18",
    "frame": {
-    "x": 279,
-    "y": 249,
+    "x": 0,
+    "y": 291,
     "w": 93,
-    "h": 83
+    "h": 97
    },
    "rotated": false,
    "trimmed": false,
@@ -410,21 +410,21 @@
     "x": 0,
     "y": 0,
     "w": 93,
-    "h": 83
+    "h": 97
    },
    "sourceSize": {
     "w": 93,
-    "h": 83
+    "h": 97
    },
    "duration": 33
   },
   {
    "filename": "blunt-hit 19",
    "frame": {
-    "x": 372,
-    "y": 249,
+    "x": 93,
+    "y": 291,
     "w": 93,
-    "h": 83
+    "h": 97
    },
    "rotated": false,
    "trimmed": false,
@@ -432,21 +432,21 @@
     "x": 0,
     "y": 0,
     "w": 93,
-    "h": 83
+    "h": 97
    },
    "sourceSize": {
     "w": 93,
-    "h": 83
+    "h": 97
    },
    "duration": 33
   },
   {
    "filename": "blunt-hit 20",
    "frame": {
-    "x": 0,
-    "y": 332,
+    "x": 186,
+    "y": 291,
     "w": 93,
-    "h": 83
+    "h": 97
    },
    "rotated": false,
    "trimmed": false,
@@ -454,21 +454,21 @@
     "x": 0,
     "y": 0,
     "w": 93,
-    "h": 83
+    "h": 97
    },
    "sourceSize": {
     "w": 93,
-    "h": 83
+    "h": 97
    },
    "duration": 33
   },
   {
    "filename": "blunt-hit 21",
    "frame": {
-    "x": 93,
-    "y": 332,
+    "x": 279,
+    "y": 291,
     "w": 93,
-    "h": 83
+    "h": 97
    },
    "rotated": false,
    "trimmed": false,
@@ -476,21 +476,21 @@
     "x": 0,
     "y": 0,
     "w": 93,
-    "h": 83
+    "h": 97
    },
    "sourceSize": {
     "w": 93,
-    "h": 83
+    "h": 97
    },
    "duration": 33
   },
   {
    "filename": "blunt-hit 22",
    "frame": {
-    "x": 186,
-    "y": 332,
+    "x": 372,
+    "y": 291,
     "w": 93,
-    "h": 83
+    "h": 97
    },
    "rotated": false,
    "trimmed": false,
@@ -498,21 +498,21 @@
     "x": 0,
     "y": 0,
     "w": 93,
-    "h": 83
+    "h": 97
    },
    "sourceSize": {
     "w": 93,
-    "h": 83
+    "h": 97
    },
    "duration": 33
   },
   {
    "filename": "blunt-hit 23",
    "frame": {
-    "x": 279,
-    "y": 332,
+    "x": 465,
+    "y": 291,
     "w": 93,
-    "h": 83
+    "h": 97
    },
    "rotated": false,
    "trimmed": false,
@@ -520,21 +520,21 @@
     "x": 0,
     "y": 0,
     "w": 93,
-    "h": 83
+    "h": 97
    },
    "sourceSize": {
     "w": 93,
-    "h": 83
+    "h": 97
    },
    "duration": 33
   },
   {
    "filename": "blunt-hit 24",
    "frame": {
-    "x": 372,
-    "y": 332,
+    "x": 0,
+    "y": 388,
     "w": 93,
-    "h": 83
+    "h": 97
    },
    "rotated": false,
    "trimmed": false,
@@ -542,21 +542,21 @@
     "x": 0,
     "y": 0,
     "w": 93,
-    "h": 83
+    "h": 97
    },
    "sourceSize": {
     "w": 93,
-    "h": 83
+    "h": 97
    },
    "duration": 33
   },
   {
    "filename": "blunt-hit 25",
    "frame": {
-    "x": 0,
-    "y": 415,
+    "x": 93,
+    "y": 388,
     "w": 93,
-    "h": 83
+    "h": 97
    },
    "rotated": false,
    "trimmed": false,
@@ -564,21 +564,21 @@
     "x": 0,
     "y": 0,
     "w": 93,
-    "h": 83
+    "h": 97
    },
    "sourceSize": {
     "w": 93,
-    "h": 83
+    "h": 97
    },
    "duration": 33
   },
   {
    "filename": "blunt-hit 26",
    "frame": {
-    "x": 93,
-    "y": 415,
+    "x": 186,
+    "y": 388,
     "w": 93,
-    "h": 83
+    "h": 97
    },
    "rotated": false,
    "trimmed": false,
@@ -586,21 +586,21 @@
     "x": 0,
     "y": 0,
     "w": 93,
-    "h": 83
+    "h": 97
    },
    "sourceSize": {
     "w": 93,
-    "h": 83
+    "h": 97
    },
    "duration": 33
   },
   {
    "filename": "blunt-hit 27",
    "frame": {
-    "x": 186,
-    "y": 415,
+    "x": 279,
+    "y": 388,
     "w": 93,
-    "h": 83
+    "h": 97
    },
    "rotated": false,
    "trimmed": false,
@@ -608,11 +608,11 @@
     "x": 0,
     "y": 0,
     "w": 93,
-    "h": 83
+    "h": 97
    },
    "sourceSize": {
     "w": 93,
-    "h": 83
+    "h": 97
    },
    "duration": 33
   }
@@ -623,8 +623,8 @@
   "image": "blunt-hit.png",
   "format": "RGBA8888",
   "size": {
-   "w": 465,
-   "h": 498
+   "w": 558,
+   "h": 485
   },
   "scale": "1",
   "frameTags": [
@@ -643,13 +643,13 @@
    "frames": 28,
    "frameSize": [
     93,
-    83
+    97
    ],
    "pivot": [
     48,
     67
    ],
-   "columns": 5
+   "columns": 6
   }
  }
 }

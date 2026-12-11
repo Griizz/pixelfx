@@ -2,6 +2,7 @@
 
 pub mod act;
 pub mod actor;
+pub mod bounds;
 pub mod bake;
 pub mod chain;
 pub mod extent;

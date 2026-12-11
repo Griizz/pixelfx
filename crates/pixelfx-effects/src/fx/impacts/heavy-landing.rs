@@ -1,6 +1,8 @@
 // The rocks, grit and dust are adapted from Sprite Fusion's open-source explosion
 // (https://www.spritefusion.com/pixel-art-vfx/explosion), MIT License, Copyright (c) 2026 Hugo Duprez.
-use super::lib_::{bits_update, draw_cracks, dust_ring, make_cracks, rock, rock_shape, stone, Crack, CrackOpts, DustRingOpts, RockExtra, Stone, SOOT};
+use super::lib_::{bits_update, chunk, crack_reach, draw_cracks, dust_ring, dust_ring_reach, make_cracks, rock, rock_shape, stone, Crack, CrackOpts, DustRingOpts, RockExtra, Stone, SOOT};
+use pixelfx::core::bounds::{dust, ellipse_reach, grit, Fly};
+use pixelfx::core::fx::Geometry;
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -9,7 +11,7 @@ pub static EFFECT: Effect = Effect {
         name: "Heavy landing",
         desc: "A character lands hard: the floor dents and cracks under their feet, two rings of dust roll out along the floor one after the other, and pebbles hop away.",
         tags: &["impact", "landing", "ground", "stomp", "dust", "rocks", "actor", "one-shot"],
-        geometry: fixed!(size: [176.0, 80.0], origin: [88.0, 60.0]),
+        geometry,
         duration: D,
         loop_: false,
         fps: 30.0,
@@ -35,6 +37,76 @@ pub static EFFECT: Effect = Effect {
 };
 
 const D: f64 = 1.6;
+// the dent, `DENT_X` cells across and `DENT_DEEP` deep; the cracks; the flash on the floor, its streak (half length in
+// cells) and the glow along it
+const DENT_X: (i32, i32) = (-10, 9);
+const DENT_DEEP: f64 = 1.8;
+const CRACKS: CrackOpts = CrackOpts { len: [8.0, 20.0], dive: 0.7, max_y: 12.0, forks: 0.4, x0: [2.0, 6.0] };
+const FLASH: (f64, f64) = (15.0, 2.5);
+const STREAK: i32 = 22;
+const STREAK_GLOW: (f64, f64) = (20.0, 8.0);
+// the dust rings: their radius starts at `RING_R0` and grows by `RING_REACH` (times the `reach` option), `RING_W` wide
+// and flattened to `RING_SY`
+const RING_R0: f64 = 6.0;
+const RING_REACH: [f64; 2] = [58.0, 42.0];
+const RING_W: [f64; 2] = [4.5, 6.0];
+const RING_SY: f64 = 0.2;
+// the puffs riding them start `PUFF_AT` round the feet and fly at `RING_V` (times `reach`), flattened by `PUFF_VY`
+// and lifted by `PUFF_RISE`
+const PUFF_AT: (f64, f64) = (4.0, 0.7);
+const RING_V: [[f64; 2]; 2] = [[140.0, 190.0], [70.0, 110.0]];
+const RING_SIZE: [[f64; 2]; 2] = [[2.2, 3.4], [3.4, 5.4]];
+const PUFF_VY: f64 = 0.16;
+const PUFF_RISE: [f64; 2] = [2.0, 10.0];
+const PUFF_LIFE: [f64; 2] = [0.45, 0.8];
+// the foot cloud: `CLOUD_X` out, `CLOUD_Y` up, at `CLOUD_VX` (`CLOUD_SLOW` of it for the first few) and up `CLOUD_VY`
+const CLOUD_X: [f64; 2] = [2.0, 10.0];
+const CLOUD_Y: [f64; 2] = [1.0, 4.0];
+const CLOUD_VX: [f64; 2] = [10.0, 35.0];
+const CLOUD_SLOW: f64 = 0.6;
+const CLOUD_UP: [f64; 2] = [25.0, 60.0];
+const CLOUD_LOW: [f64; 2] = [4.0, 12.0];
+const CLOUD_LIFE: [f64; 2] = [0.55, 0.9];
+const CLOUD_SIZE: [f64; 2] = [3.0, 5.0];
+// pebbles hop off `PEBBLE_X` out at `PEBBLE_VX` and `PEBBLE_VY` up, and kick dust where they land
+const PEBBLE_X: [f64; 2] = [3.0, 8.0];
+const PEBBLE_VX: [f64; 2] = [50.0, 130.0];
+const PEBBLE_VY: [f64; 2] = [140.0, 230.0];
+const PEBBLE_LIFE: [f64; 2] = [1.0, 1.45];
+const PEBBLE_S: f64 = 2.0;
+const PEBBLE_G: f64 = 1.0;
+const PEBBLE_DRAG: f64 = 0.5;
+const PEBBLE_BOUNCE: f64 = 0.55;
+const LAND_VX: [f64; 2] = [6.0, 20.0];
+const LAND_VY: [f64; 2] = [2.0, 10.0];
+const LAND_LIFE: [f64; 2] = [0.25, 0.45];
+const LAND_SIZE: [f64; 2] = [1.0, 1.8];
+// grit leaves `GRIT_X` out at `-PI / 2 ± GRIT_FAN` and `GRIT_V`
+const GRIT_X: [f64; 2] = [2.0, 7.0];
+const GRIT_FAN: [f64; 2] = [0.3, 1.2];
+const GRIT_V: [f64; 2] = [60.0, 170.0];
+const GRIT_LIFE: [f64; 2] = [0.6, 1.1];
+
+// the dent, cracks and flash under the feet, the two dust rings and the puffs riding them, the foot cloud, pebbles and
+// grit; how far the rings roll out (`reach`) moves the rings and their puffs
+fn geometry(o: &Opts) -> Geometry {
+    let reach_o = o.num("reach");
+    let mut e = Extent::new(-DENT_X.0 as f64 + 0.5, DENT_DEEP + 0.5, DENT_X.1 as f64 + 0.5, js::round(DENT_DEEP) + 0.5);
+    e = e.union(crack_reach(CRACKS.len[1], CRACKS.x0[1], CRACKS.max_y, 0.0)).union(ellipse_reach(0.0, 0.0, FLASH.0, FLASH.1));
+    e = e.union(Extent::new(STREAK as f64 + 0.5, 0.5, STREAK as f64 + 0.5, 0.5)).union(Extent::new(STREAK_GLOW.0 + STREAK_GLOW.1 + 0.5, STREAK_GLOW.1 + 0.5, STREAK_GLOW.0 + STREAK_GLOW.1 + 0.5, STREAK_GLOW.1 + 0.5));
+    for i in 0..2 {
+        e = e.union(dust_ring_reach(0.0, 0.0, RING_R0 + RING_REACH[i] * reach_o, RING_W[i] * 2.0, RING_SY));
+        let v = RING_V[i][1] * reach_o;
+        let puffs = Fly::at(0.0, -1.0, PUFF_LIFE[1]).x(-PUFF_AT.0, PUFF_AT.0).y(-PUFF_AT.1, PUFF_AT.1).speed([-v, v], [-v * PUFF_VY - PUFF_RISE[1], v * PUFF_VY - PUFF_RISE[0]]);
+        e = e.union(dust(&puffs, RING_SIZE[i][1]));
+    }
+    let cloud = Fly::at(0.0, 0.0, CLOUD_LIFE[1]).x(-CLOUD_X[1], CLOUD_X[1]).y(-CLOUD_Y[1], -CLOUD_Y[0]).speed([-CLOUD_VX[1], CLOUD_VX[1]], [-CLOUD_UP[1], -CLOUD_LOW[0]]);
+    let pebbles = Fly::at(0.0, -1.0, PEBBLE_LIFE[1]).x(-PEBBLE_X[1], PEBBLE_X[1]).speed([-PEBBLE_VX[1], PEBBLE_VX[1]], [-PEBBLE_VY[1], -PEBBLE_VY[0]]);
+    let landed = chunk(&pebbles, PEBBLE_G, PEBBLE_DRAG, PEBBLE_BOUNCE, PEBBLE_S);
+    let kicks = Fly::at(0.0, -0.5, LAND_LIFE[1]).x(-landed.l, landed.r).speed([-LAND_VX[1], LAND_VX[1]], [-LAND_VY[1], -LAND_VY[0]]);
+    let flung = Fly::at(0.0, -1.0, GRIT_LIFE[1]).x(-GRIT_X[1], GRIT_X[1]).polar([-PI / 2.0 - GRIT_FAN[1], -PI / 2.0 + GRIT_FAN[1]], GRIT_V);
+    e.union(dust(&cloud, CLOUD_SIZE[1])).union(landed).union(dust(&kicks, LAND_SIZE[1])).union(grit(&flung, 0.0, 2.0)).slack().geometry()
+}
 
 pub fn act() -> Act {
     let fall = pose! { turn: 0.8, y: -46, crouch: -1, lean: -1, fx: -9, fy: -42, bx: 10, by: -42, ffx: 6, ffy: -8, fbx: -3, fby: -3, toeB: true, ghost: 1 };
@@ -56,10 +128,10 @@ pub fn act() -> Act {
 
 // the dent: the floor's edge pressed into a shallow dish, scuffed lips either side
 fn dent(p: &mut Painter, st: &Stone, k: f64) {
-    for xi in -10..=9 {
+    for xi in DENT_X.0..=DENT_X.1 {
         let x = xi as f64;
         let q = (x + 0.5).abs() / 10.0;
-        let dep = js::round(1.8 * (1.0 - q * q));
+        let dep = js::round(DENT_DEEP * (1.0 - q * q));
         if q < 0.82 {
             let mut y = 0.0;
             while y < dep {
@@ -95,12 +167,12 @@ fn ring(r: &Rng, back: &mut Particles, front: &mut Particles, lit: u32, dust: u3
         let g = (i as f64 / n as f64) * TAU + r.range(-0.1, 0.1);
         let v = r.range(v0, v1);
         let far = js::sin(g) < 0.0;
-        let vy = js::sin(g) * v * 0.16 - r.range(2.0, 10.0);
-        let life = r.range(0.45, 0.8);
+        let vy = js::sin(g) * v * PUFF_VY - r.range(PUFF_RISE[0], PUFF_RISE[1]);
+        let life = r.range(PUFF_LIFE[0], PUFF_LIFE[1]);
         let col = if r.chance(0.45) { lit } else { dust };
         let sz = r.range(size[0], size[1]);
         let dl = delay + r.range(0.0, 0.03);
-        (if far { &mut *back } else { &mut *front }).spawn(P::DUST, js::cos(g) * 4.0, js::sin(g) * 0.7 - 1.0, js::cos(g) * v, vy, life, col, sz, dl, 0);
+        (if far { &mut *back } else { &mut *front }).spawn(P::DUST, js::cos(g) * PUFF_AT.0, js::sin(g) * PUFF_AT.1 - 1.0, js::cos(g) * v, vy, life, col, sz, dl, 0);
     }
 }
 
@@ -112,25 +184,25 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
     let mut back = Particles::new(ParticlesOpts { rng: Some(r.clone()), ground: Some(Box::new(|_| 0.0)), ..Default::default() });
     let mut front = Particles::new(ParticlesOpts { rng: Some(r.clone()), ground: Some(Box::new(|_| 0.0)), ..Default::default() });
     let mut bits = Bits::new(BitsOpts { ground: Some(Box::new(|_| 0.0)) });
-    let cracks = make_cracks(&r, o.num("cracks") as usize, CrackOpts { len: [8.0, 20.0], dive: 0.7, max_y: 12.0, forks: 0.4, x0: [2.0, 6.0] });
+    let cracks = make_cracks(&r, o.num("cracks") as usize, CRACKS);
     let dust = mix(st.dust, c[5], 0.4);
     let lit = mix(dust, WHITE, 0.3);
     let ph = r.range(0.0, TAU);
     // puffs riding each ring out along the floor
     let reach = o.num("reach");
-    ring(&r, &mut back, &mut front, lit, dust, o.num("ring1") as usize, 140.0 * reach, 190.0 * reach, [2.2, 3.4], 0.01);
-    ring(&r, &mut back, &mut front, lit, dust, o.num("ring2") as usize, 70.0 * reach, 110.0 * reach, [3.4, 5.4], 0.12);
+    ring(&r, &mut back, &mut front, lit, dust, o.num("ring1") as usize, RING_V[0][0] * reach, RING_V[0][1] * reach, RING_SIZE[0], 0.01);
+    ring(&r, &mut back, &mut front, lit, dust, o.num("ring2") as usize, RING_V[1][0] * reach, RING_V[1][1] * reach, RING_SIZE[1], 0.12);
     // and a low cloud at the feet that rises a little and hangs
     for i in 0..o.num("cloud") as usize {
         let s = r.sign();
         let up = i < 6;
-        let x = s * r.range(2.0, 10.0);
-        let y = -r.range(1.0, 4.0);
-        let vx = s * r.range(10.0, 35.0) * (if up { 0.6 } else { 1.0 });
-        let vy = -(if up { r.range(25.0, 60.0) } else { r.range(4.0, 12.0) });
-        let life = r.range(0.55, 0.9);
+        let x = s * r.range(CLOUD_X[0], CLOUD_X[1]);
+        let y = -r.range(CLOUD_Y[0], CLOUD_Y[1]);
+        let vx = s * r.range(CLOUD_VX[0], CLOUD_VX[1]) * (if up { CLOUD_SLOW } else { 1.0 });
+        let vy = -(if up { r.range(CLOUD_UP[0], CLOUD_UP[1]) } else { r.range(CLOUD_LOW[0], CLOUD_LOW[1]) });
+        let life = r.range(CLOUD_LIFE[0], CLOUD_LIFE[1]);
         let col = if r.chance(0.5) { lit } else { dust };
-        let size = r.range(3.0, 5.0);
+        let size = r.range(CLOUD_SIZE[0], CLOUD_SIZE[1]);
         let delay = r.range(0.02, 0.1);
         (if i % 2 == 1 { &mut front } else { &mut back }).spawn(P::DUST, x, y, vx, vy, life, col, size, delay, 0);
     }
@@ -138,23 +210,23 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
     let mut extra = Vec::new();
     for _ in 0..o.num("pebbles") as usize {
         let s = r.sign();
-        let v = r.range(50.0, 130.0);
-        let x = s * r.range(3.0, 8.0);
-        let vy = -r.range(140.0, 230.0);
-        let life = r.range(1.0, 1.45);
+        let v = r.range(PEBBLE_VX[0], PEBBLE_VX[1]);
+        let x = s * r.range(PEBBLE_X[0], PEBBLE_X[1]);
+        let vy = -r.range(PEBBLE_VY[0], PEBBLE_VY[1]);
+        let life = r.range(PEBBLE_LIFE[0], PEBBLE_LIFE[1]);
         let a = r.range(0.0, TAU);
         let va = s * r.range(8.0, 16.0);
-        let bs = if r.chance(0.3) { 2.0 } else { 1.0 };
+        let bs = if r.chance(0.3) { PEBBLE_S } else { 1.0 };
         let pts = rock_shape(&r, 6);
-        bits.add(Bit { kind: B::CHUNK, x, y: -1.0, vx: s * v, vy, g: 1.0, drag: 0.5, bounce: 0.55, life, a, va, s: bs, ..Bit::default() });
+        bits.add(Bit { kind: B::CHUNK, x, y: -1.0, vx: s * v, vy, g: PEBBLE_G, drag: PEBBLE_DRAG, bounce: PEBBLE_BOUNCE, life, a, va, s: bs, ..Bit::default() });
         extra.push(RockExtra { pts, pvy: 0.0 });
     }
     for _ in 0..o.num("grit") as usize {
         let s = r.sign();
-        let a = -PI / 2.0 + s * r.range(0.3, 1.2);
-        let v = r.range(60.0, 170.0);
-        let x = s * r.range(2.0, 7.0);
-        let life = r.range(0.6, 1.1);
+        let a = -PI / 2.0 + s * r.range(GRIT_FAN[0], GRIT_FAN[1]);
+        let v = r.range(GRIT_V[0], GRIT_V[1]);
+        let x = s * r.range(GRIT_X[0], GRIT_X[1]);
+        let life = r.range(GRIT_LIFE[0], GRIT_LIFE[1]);
         let col = r.pick(&[st.light, st.body, st.lip]);
         let size = if r.chance(0.3) { 2.0 } else { 1.0 };
         front.spawn(P::GRIT, x, -1.0, js::cos(a) * v, js::sin(a) * v, life, col, size, 0.0, 0);
@@ -166,12 +238,12 @@ impl HeavyLanding {
     // the two dust rings themselves: soft bands on the floor, the second slower, lumpier and later
     fn rings(&self, p: &mut Painter, far: bool) {
         let (st, t) = (&self.st, self.t);
-        for [t0, dur, r1, w, k0, edge] in [[0.01, 0.45, 58.0, 4.5, 0.75, 1.0], [0.12, 0.85, 42.0, 6.0, 0.8, 0.0]] {
+        for [t0, dur, r1, w, k0, edge] in [[0.01, 0.45, RING_REACH[0], RING_W[0], 0.75, 1.0], [0.12, 0.85, RING_REACH[1], RING_W[1], 0.8, 0.0]] {
             let g = (t - t0) / dur;
             if g <= 0.0 || g >= 1.0 {
                 continue;
             }
-            let r = 6.0 + r1 * self.reach * ease::out_cubic(g);
+            let r = RING_R0 + r1 * self.reach * ease::out_cubic(g);
             p.on(if far { Layer::Back } else { Layer::Front });
             dust_ring(
                 p,
@@ -181,7 +253,7 @@ impl HeavyLanding {
                 w * (1.0 + g),
                 k0 * js::pow(1.0 - g, 1.2) * js::min(1.0, g / 0.06),
                 self.dust,
-                DustRingOpts { sy: 0.2, ph: self.ph + t0 * 10.0, brk: g * 0.8, half: if far { -1.0 } else { 1.0 }, ..DustRingOpts::default() },
+                DustRingOpts { sy: RING_SY, ph: self.ph + t0 * 10.0, brk: g * 0.8, half: if far { -1.0 } else { 1.0 }, ..DustRingOpts::default() },
             );
             // the fast ring's leading edge: a crisp lit band on the floor
             if edge != 0.0 && g < 0.75 {
@@ -199,10 +271,10 @@ impl Sim for HeavyLanding {
         let r = &self.r;
         for (b, e) in self.bits.list.iter().zip(self.extra.iter_mut()) {
             if e.pvy > 80.0 && b.vy <= 0.0 {
-                let vx = r.sign() * r.range(6.0, 20.0);
-                let vy = -r.range(2.0, 10.0);
-                let life = r.range(0.25, 0.45);
-                let size = r.range(1.0, 1.8);
+                let vx = r.sign() * r.range(LAND_VX[0], LAND_VX[1]);
+                let vy = -r.range(LAND_VY[0], LAND_VY[1]);
+                let life = r.range(LAND_LIFE[0], LAND_LIFE[1]);
+                let size = r.range(LAND_SIZE[0], LAND_SIZE[1]);
                 self.front.spawn(P::DUST, b.x, -0.5, vx, vy, life, self.dust, size, 0.0, 0);
                 e.pvy = 0.0;
             }
@@ -231,15 +303,15 @@ impl Sim for HeavyLanding {
         }
         // the thud: a flat streak of light along the floor for a frame or two
         if t < 0.035 {
-            p.ellipse(0.0, 0.0, 15.0, 2.5, |d: f64, _: f64| if d < 0.55 { WHITE } else { c[6] }, 1.0);
+            p.ellipse(0.0, 0.0, FLASH.0, FLASH.1, |d: f64, _: f64| if d < 0.55 { WHITE } else { c[6] }, 1.0);
         } else if t < 0.07 {
-            for xi in -22..=22 {
+            for xi in -STREAK..=STREAK {
                 let x = xi as f64;
                 p.dot(x, 0.0, if x.abs() < 10.0 { WHITE } else { c[5] }, 1.0 - x.abs() / 24.0);
             }
         }
         if t < 0.12 {
-            p.glow_line(-20.0, 0.0, 20.0, 0.0, 8.0, c[6], 0.45 * (1.0 - t / 0.12));
+            p.glow_line(-STREAK_GLOW.0, 0.0, STREAK_GLOW.0, 0.0, STREAK_GLOW.1, c[6], 0.45 * (1.0 - t / 0.12));
         }
     }
 }

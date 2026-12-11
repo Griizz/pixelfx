@@ -1,6 +1,8 @@
 // The star's key frames and the spark spray are adapted from Sprite Fusion's open-source impact
 // (https://www.spritefusion.com/pixel-art-vfx/impact), MIT License, Copyright (c) 2026 Hugo Duprez.
-use super::lib_::{broken_ring, star, RingSeg, Spike};
+use super::lib_::{broken_ring, ring_r, star, star_r, RingSeg, Spike};
+use pixelfx::core::bounds::{mote, ray_reach, reach, spark, twinkle, Fly};
+use pixelfx::core::fx::Geometry;
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -9,7 +11,7 @@ pub static EFFECT: Effect = Effect {
         name: "Parry",
         desc: "Two blades clash: their edges flash in an X, a white four-point star rings out, a ring breaks into arcs and a fan of gold sparks sprays up and rains down.",
         tags: &["impact", "parry", "block", "clash", "sword", "metal", "sparks", "one-shot"],
-        geometry: fixed!(size: [200.0, 112.0], origin: [100.0, 96.0]),
+        geometry,
         duration: 1.0,
         loop_: false,
         fps: 30.0,
@@ -29,6 +31,66 @@ pub static EFFECT: Effect = Effect {
     create: Some(create),
     ..Effect::EMPTY
 };
+
+// the star: eight arms, length ranges (long on the axes, short between) and half-widths; it is drawn in three beats
+// of (scale, thickness, heart radius)
+fn arm(i: usize) -> ([f64; 2], f64) {
+    if i % 2 == 1 {
+        ([6.0, 8.0], 1.2)
+    } else if i.is_multiple_of(4) {
+        ([19.0, 22.0], 2.2)
+    } else {
+        ([14.0, 17.0], 2.2)
+    }
+}
+const ARM_TILT: f64 = 0.04;
+const STAR_BEATS: [(f64, f64, f64); 3] = [(1.0, 1.0, 2.6), (1.25, 0.65, 2.6), (1.4, 0.3, 2.0)];
+// the ring swells from RING.0 by RING.1, its arcs spread by up to `ARC_DR`, thickest `RING_TH`; a glow of `RING_GLOW` hugs it
+const RING: (f64, f64) = (8.0, 24.0);
+const ARC_DR: [f64; 2] = [0.1, 0.35];
+const RING_TH: f64 = 2.6;
+const RING_GLOW: f64 = 5.0;
+// the two edges that met, as an angle and its jitter; they flash this long, then this long
+const EDGES: [f64; 2] = [-0.62, PI + 0.62];
+const EDGE_JIT: f64 = 0.08;
+const EDGE_L: [f64; 2] = [26.0, 32.0];
+const POP: [f64; 2] = [30.0, 10.0];
+const LIGHTS: [f64; 2] = [60.0, 22.0];
+// sparks fan up from `x ± SPARK_X`, motes spray all round, glints pop round the star
+const SPARK_FAN: [f64; 2] = [0.3, 1.3];
+const SPARK_V: [f64; 2] = [130.0, 290.0];
+const SPARK_X: [f64; 2] = [1.0, 3.0];
+const SPARK_LIFE: [f64; 2] = [0.45, 0.85];
+const MOTE_V: [f64; 2] = [40.0, 110.0];
+const MOTE_LIFT: f64 = 20.0;
+const MOTE_LIFE: [f64; 2] = [0.3, 0.55];
+const GLINT_D: [f64; 2] = [12.0, 26.0];
+const GLINT_LIFE: [f64; 2] = [0.22, 0.34];
+const GLINT_SIZE: [f64; 2] = [1.6, 2.6];
+
+// the star, ring, edges and light round the clash, and the sparks, motes and glints it throws
+fn geometry(o: &Opts) -> Geometry {
+    let (c, sz) = (-o.num("height"), o.num("star"));
+    let mut e = reach(0.0, c, POP[0]).union(reach(0.0, c, LIGHTS[0]));
+    for &(sc, th, heart) in &STAR_BEATS {
+        e = e.union(Extent::point(0.0, c).grow(star_r(0.0, 0.0, sc, th, heart)));
+        for i in 0..8 {
+            let (len, w) = arm(i);
+            let a = i as f64 * PI / 4.0;
+            e = e.union(ray_reach(0.0, c, [a - ARM_TILT, a + ARM_TILT], len[1] * sz * sc, w * th + 0.8));
+        }
+    }
+    e = e.union(Extent::point(0.0, c).grow(ring_r(RING.0 + RING.1, ARC_DR[1], RING_TH, 1.0))).union(reach(0.0, c, RING.0 + RING.1 + RING_GLOW));
+    for a in EDGES {
+        for turn in [0.0, PI] {
+            e = e.union(ray_reach(0.0, c, [a + turn - EDGE_JIT, a + turn + EDGE_JIT], EDGE_L[1], 4.0));
+        }
+    }
+    let fan = Fly::at(0.0, c, SPARK_LIFE[1]).x(-SPARK_X[1], SPARK_X[1]).polar([-PI / 2.0 - SPARK_FAN[1], -PI / 2.0 + SPARK_FAN[1]], SPARK_V);
+    let motes = Fly::at(0.0, c, MOTE_LIFE[1]).polar([0.0, TAU], MOTE_V).push([0.0; 2], [-MOTE_LIFT; 2]);
+    let glints = Fly::at(0.0, c, GLINT_LIFE[1]).x(-GLINT_D[1], GLINT_D[1]).y(-GLINT_D[1], GLINT_D[1]).speed([0.0; 2], [-3.0; 2]);
+    e.union(spark(&fan, 0.0)).union(mote(&motes, 0.6)).union(twinkle(&glints, GLINT_SIZE[1])).slack().geometry()
+}
 
 struct Parry {
     c: Vec<u32>,
@@ -52,54 +114,49 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
     let mut sp = Vec::new();
     let sz = o.num("star");
     for i in 0..8 {
-        let a = (i as f64 * PI) / 4.0 + r.range(-0.04, 0.04);
-        let len = if i % 2 == 1 {
-            r.range(6.0, 8.0)
-        } else if i % 4 == 0 {
-            r.range(19.0, 22.0)
-        } else {
-            r.range(14.0, 17.0)
-        };
-        sp.push(Spike { a, len: len * sz, w: if i % 2 == 1 { 1.2 } else { 2.2 } });
+        let a = (i as f64 * PI) / 4.0 + r.range(-ARM_TILT, ARM_TILT);
+        let (len, w) = arm(i);
+        let len = r.range(len[0], len[1]);
+        sp.push(Spike { a, len: len * sz, w });
     }
     let n_arcs = o.num("arcs") as usize;
     let segs: Vec<RingSeg> = (0..n_arcs)
         .map(|i| {
             let a = (i as f64 / n_arcs as f64) * TAU + r.range(-0.1, 0.1);
             let gap = r.range(0.55, 0.8);
-            let dr = r.range(0.1, 0.35);
+            let dr = r.range(ARC_DR[0], ARC_DR[1]);
             RingSeg { a, gap, dr, w: 1.0 }
         })
         .collect();
     // the two edges that met: lines crossing in an X
-    let e0 = -0.62 + r.range(-0.08, 0.08);
-    let e1 = PI + 0.62 + r.range(-0.08, 0.08);
+    let e0 = EDGES[0] + r.range(-EDGE_JIT, EDGE_JIT);
+    let e1 = EDGES[1] + r.range(-EDGE_JIT, EDGE_JIT);
 
-    lights.add(x, y, 60.0, c[4], 0.65, 0.4);
-    lights.add(x, y, 22.0, WHITE, 0.8, 0.08);
+    lights.add(x, y, LIGHTS[0], c[4], 0.65, 0.4);
+    lights.add(x, y, LIGHTS[1], WHITE, 0.8, 0.08);
     // the fan: sparks thrown up and out to both sides, arcing over and raining down to bounce on the floor
     for i in 0..o.num("sparks") as usize {
         let s = if i % 2 == 1 { 1.0 } else { -1.0 };
-        let a = -PI / 2.0 + s * r.range(0.3, 1.3);
-        let v = r.range(130.0, 290.0);
-        let px = x + s * r.range(1.0, 3.0);
-        let life = r.range(0.45, 0.85);
+        let a = -PI / 2.0 + s * r.range(SPARK_FAN[0], SPARK_FAN[1]);
+        let v = r.range(SPARK_V[0], SPARK_V[1]);
+        let px = x + s * r.range(SPARK_X[0], SPARK_X[1]);
+        let life = r.range(SPARK_LIFE[0], SPARK_LIFE[1]);
         let delay = if i > 17 { r.range(0.02, 0.07) } else { 0.0 };
         ps.spawn(P::SPARK, px, y, js::cos(a) * v, js::sin(a) * v, life, WHITE, 1.0, delay, 0);
     }
     for _ in 0..o.num("motes") as usize {
         let a = r.range(0.0, TAU);
-        let v = r.range(40.0, 110.0);
-        let life = r.range(0.3, 0.55);
+        let v = r.range(MOTE_V[0], MOTE_V[1]);
+        let life = r.range(MOTE_LIFE[0], MOTE_LIFE[1]);
         let col = r.pick(&[c[5], c[6]]);
         let delay = r.range(0.0, 0.04);
-        ps.spawn(P::MOTE, x, y, js::cos(a) * v, js::sin(a) * v - 20.0, life, col, 0.6, delay, 0);
+        ps.spawn(P::MOTE, x, y, js::cos(a) * v, js::sin(a) * v - MOTE_LIFT, life, col, 0.6, delay, 0);
     }
     for _ in 0..o.num("glints") as usize {
         let a = r.range(0.0, TAU);
-        let d = r.range(12.0, 26.0);
-        let life = r.range(0.22, 0.34);
-        let size = r.range(1.6, 2.6);
+        let d = r.range(GLINT_D[0], GLINT_D[1]);
+        let life = r.range(GLINT_LIFE[0], GLINT_LIFE[1]);
+        let size = r.range(GLINT_SIZE[0], GLINT_SIZE[1]);
         let delay = r.range(0.1, 0.3);
         ps.spawn(P::STAR, x + js::cos(a) * d, y + js::sin(a) * d, 0.0, -3.0, life, WHITE, size, delay, 0);
     }
@@ -117,7 +174,7 @@ impl Sim for Parry {
         // the ring: rings out off the star and breaks into arcs that fly on and cool
         let u = (t - 0.03) / 0.36;
         if (0.0..1.0).contains(&u) {
-            let r = 8.0 + 24.0 * ease::out_cubic(u);
+            let r = RING.0 + RING.1 * ease::out_cubic(u);
             let brk = smooth(0.15, 0.6, u);
             let i: usize = if u < 0.15 {
                 6
@@ -128,9 +185,9 @@ impl Sim for Parry {
             } else {
                 3
             };
-            broken_ring(p, x, y, r, js::max(1.0, 2.6 * js::pow(1.0 - u, 1.2)), &self.segs, brk, c[i], c[js::max(2.0, i as f64 - 2.0) as usize], if u < 0.6 { 1.0 } else { (1.0 - u) / 0.4 }, 1.0, 0.0);
+            broken_ring(p, x, y, r, js::max(1.0, RING_TH * js::pow(1.0 - u, 1.2)), &self.segs, brk, c[i], c[js::max(2.0, i as f64 - 2.0) as usize], if u < 0.6 { 1.0 } else { (1.0 - u) / 0.4 }, 1.0, 0.0);
             if u < 0.5 {
-                p.glow_ring(x, y, r, 5.0, c[4], 0.3 * (1.0 - u / 0.5));
+                p.glow_ring(x, y, r, RING_GLOW, c[4], 0.3 * (1.0 - u / 0.5));
             }
         }
         self.ps.draw(p, None);
@@ -139,7 +196,7 @@ impl Sim for Parry {
             for &a in &self.edges {
                 let ca = js::cos(a);
                 let sa = js::sin(a);
-                let l: f64 = if t < 0.025 { 26.0 } else { 32.0 };
+                let l: f64 = if t < 0.025 { EDGE_L[0] } else { EDGE_L[1] };
                 let k = if t < 0.025 { 1.0 } else { 0.6 };
                 let mut d = -l;
                 while d <= l {
@@ -152,16 +209,16 @@ impl Sim for Parry {
         }
         // the star: white, then bigger and gold as it thins, then just a glint
         if t < 0.025 {
-            star(p, x, y, &self.sp, 1.0, 1.0, [c[4], WHITE, WHITE, WHITE], 1.0, 2.6);
+            star(p, x, y, &self.sp, STAR_BEATS[0].0, STAR_BEATS[0].1, [c[4], WHITE, WHITE, WHITE], 1.0, STAR_BEATS[0].2);
         } else if t < 0.058 {
-            star(p, x, y, &self.sp, 1.25, 0.65, [c[2], c[5], c[6], WHITE], 1.0, 2.6);
+            star(p, x, y, &self.sp, STAR_BEATS[1].0, STAR_BEATS[1].1, [c[2], c[5], c[6], WHITE], 1.0, STAR_BEATS[1].2);
         } else if t < 0.092 {
-            star(p, x, y, &self.sp, 1.4, 0.3, [c[2], c[4], c[5], c[6]], 1.0, 2.0);
+            star(p, x, y, &self.sp, STAR_BEATS[2].0, STAR_BEATS[2].1, [c[2], c[4], c[5], c[6]], 1.0, STAR_BEATS[2].2);
         }
         let pop = js::exp(-t / 0.05);
         if pop > 0.02 {
-            p.glow(x, y, 30.0, c[4], 0.5 * pop);
-            p.glow(x, y, 10.0, WHITE, 0.4 * pop);
+            p.glow(x, y, POP[0], c[4], 0.5 * pop);
+            p.glow(x, y, POP[1], WHITE, 0.4 * pop);
         }
         self.lights.draw(p);
     }

@@ -1,6 +1,8 @@
 // The star, its key frames and the spark spray are adapted from Sprite Fusion's open-source impact
 // (https://www.spritefusion.com/pixel-art-vfx/impact), MIT License, Copyright (c) 2026 Hugo Duprez.
-use super::lib_::{broken_ring, spikes, star, RingSeg, Spike, SpikeOpts};
+use super::lib_::{broken_ring, ring_r, spike_len, spikes, star, star_r, RingSeg, Spike, SpikeOpts};
+use pixelfx::core::bounds::{mote, ray_reach, reach, shard, spark, twinkle, Fly};
+use pixelfx::core::fx::Geometry;
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -9,7 +11,7 @@ pub static EFFECT: Effect = Effect {
         name: "Critical hit",
         desc: "A critical hit: a jagged starburst slams in white and overshoots, a ring breaks into flying arcs, sparks streak off, shards tumble to the floor under a big flare.",
         tags: &["impact", "hit", "crit", "critical", "combat", "directional", "one-shot"],
-        geometry: fixed!(size: [216.0, 136.0], origin: [84.0, 106.0]),
+        geometry,
         duration: 0.9,
         loop_: false,
         fps: 30.0,
@@ -47,10 +49,77 @@ const KEYS: [KeyF; 4] = [
     KeyF { t: 0.092, sc: 1.22, th: 0.3, a: 1.0, cols: [1, 2, 3, 4] },
 ];
 const KEY_END: f64 = 0.125;
+// the star's spikes, the two longest grown by `TOP_SCALE`, round a heart of `STAR_HEART`
+const SPIKES: SpikeOpts = SpikeOpts { len: [11.0, 15.0], w: [1.8, 2.5], fwd: 1.4, back: 0.6, jag: 0.5, jit: 0.18 };
+const TOP_SCALE: f64 = 1.3;
+const STAR_HEART: f64 = 2.6;
+// the ring swells from `RING.0` by `RING.1`, thickest `RING_TH`, its arcs spread by `ARC_DR` (and `ARC_DR_FWD` along
+// the blow) and are `ARC_W.0 + ARC_W.1` wide along it; a glow of `RING_GLOW` hugs it
+const RING: (f64, f64) = (10.0, 30.0);
+const RING_TH: f64 = 3.6;
+const RING_GLOW: f64 = 6.0;
+const ARC_DR: [f64; 2] = [0.08, 0.4];
+const ARC_DR_FWD: f64 = 0.15;
+const ARC_W: (f64, f64) = (0.7, 0.5);
+// the flare: a level streak `FLARE_L` long and an upright one `FLARE_V` of that, their glows' radii, a bed of light
+const FLARE_L: f64 = 64.0;
+const FLARE_V: f64 = 0.45;
+const FLARE_GLOW: (f64, f64) = (6.0, 4.0);
+const FLARE_BED: f64 = 56.0;
+const POP: [f64; 2] = [44.0, 12.0];
+const LIGHTS: [f64; 3] = [84.0, 30.0, 44.0];
+// sparks fan along the blow (or back, `BACK_V` as fast) at `aim ± spread`, pushed up `SPARK_LIFT`
+const SPARK_V: [f64; 2] = [170.0, 430.0];
+const SPARK_SPREAD: f64 = 0.8;
+const BACK_SPREAD: f64 = 0.6;
+const BACK_V: f64 = 0.6;
+const SPARK_LIFT: f64 = 50.0;
+const SPARK_LIFE: [f64; 2] = [0.15, 0.5];
+// shards leave at `aim ± SHARD_FAN - SHARD_TURN`, pushed up; motes at `aim - PI / 2 ± MOTE_FAN` from `MOTE_R` out; glints sit
+// `GLINT_D` out round the star, squashed to `GLINT_SQUASH`
+const SHARD_FAN: f64 = 1.1;
+const SHARD_TURN: f64 = 0.35;
+const SHARD_V: [f64; 2] = [110.0, 280.0];
+const SHARD_LIFT: f64 = 40.0;
+const SHARD_LIFE: [f64; 2] = [0.55, 0.85];
+const SHARD_S: [f64; 2] = [2.0, 4.5];
+const SHARD_G: f64 = 0.8;
+const SHARD_DRAG: f64 = 0.7;
+const SHARD_BOUNCE: f64 = 0.35;
+const MOTE_FAN: f64 = 1.4;
+const MOTE_R: f64 = 4.0;
+const MOTE_V: [f64; 2] = [35.0, 110.0];
+const MOTE_LIFT: f64 = 15.0;
+const MOTE_LIFE: [f64; 2] = [0.35, 0.7];
+const GLINT_D: [f64; 2] = [14.0, 34.0];
+const GLINT_SQUASH: f64 = 0.8;
+const GLINT_RISE: f64 = 4.0;
+const GLINT_LIFE: [f64; 2] = [0.22, 0.38];
+const GLINT_SIZE: [f64; 2] = [1.6, 3.0];
+
+// the star, the ring and its glow, the flare, the pops and lights, and what the blow throws: sparks, shards, motes and
+// glints; the height of the blow and its angle move them
+fn geometry(o: &Opts) -> Geometry {
+    let (c, aim) = (-o.num("height"), o.num("aim"));
+    let mut e = reach(0.0, c, FLARE_BED).union(reach(0.0, c, POP[0])).union(reach(0.0, c, LIGHTS[0])).union(reach(0.0, -4.0, LIGHTS[2]));
+    for k in &KEYS {
+        e = e.union(Extent::point(0.0, c).grow(star_r(spike_len(&SPIKES) * TOP_SCALE, SPIKES.w[1], k.sc, k.th, STAR_HEART)));
+    }
+    e = e.union(Extent::point(0.0, c).grow(ring_r(RING.0 + RING.1, ARC_DR[1] + ARC_DR_FWD, RING_TH, ARC_W.0 + ARC_W.1))).union(reach(0.0, c, RING.0 + RING.1 + RING_GLOW));
+    for turn in [0.0, PI] {
+        e = e.union(ray_reach(0.0, c, [turn; 2], FLARE_L, FLARE_GLOW.0)).union(ray_reach(0.0, c, [turn + PI / 2.0; 2], FLARE_L * FLARE_V, FLARE_GLOW.1));
+    }
+    let fwd = Fly::at(0.0, c, SPARK_LIFE[1]).polar([aim - SPARK_SPREAD, aim + SPARK_SPREAD], SPARK_V).push([0.0; 2], [-SPARK_LIFT; 2]);
+    let back = Fly::at(0.0, c, SPARK_LIFE[1]).polar([aim + PI - BACK_SPREAD, aim + PI + BACK_SPREAD], [SPARK_V[0] * BACK_V, SPARK_V[1] * BACK_V]).push([0.0; 2], [-SPARK_LIFT; 2]);
+    let shards = Fly::at(0.0, c, SHARD_LIFE[1]).polar([aim - SHARD_FAN - SHARD_TURN, aim + SHARD_FAN - SHARD_TURN], SHARD_V).push([0.0; 2], [-SHARD_LIFT; 2]);
+    let motes = Fly::at(0.0, c, MOTE_LIFE[1]).x(-MOTE_R, MOTE_R).y(-MOTE_R, MOTE_R).polar([aim - PI / 2.0 - MOTE_FAN, aim - PI / 2.0 + MOTE_FAN], MOTE_V).push([0.0; 2], [-MOTE_LIFT; 2]);
+    let glints = Fly::at(0.0, c, GLINT_LIFE[1]).x(-GLINT_D[1], GLINT_D[1]).y(-GLINT_D[1] * GLINT_SQUASH, GLINT_D[1] * GLINT_SQUASH).speed([0.0; 2], [-GLINT_RISE; 2]);
+    e.union(spark(&fwd, 0.0)).union(spark(&back, 0.0)).union(shard(&shards, SHARD_G, SHARD_DRAG, SHARD_BOUNCE, SHARD_S[1])).union(mote(&motes, 0.6)).union(twinkle(&glints, GLINT_SIZE[1])).slack().geometry()
+}
 
 // a lens flare: a long level streak, thick and white at the heart, a shorter upright one, on a bed of light
 fn flare(p: &mut Painter, x: f64, y: f64, l: f64, k: f64, c: &[u32]) {
-    for [dx, dy, len] in [[1.0, 0.0, l], [0.0, 1.0, l * 0.45], [0.7, 0.7, l * 0.16], [0.7, -0.7, l * 0.16]] {
+    for [dx, dy, len] in [[1.0, 0.0, l], [0.0, 1.0, l * FLARE_V], [0.7, 0.7, l * 0.16], [0.7, -0.7, l * 0.16]] {
         for s in [-1.0, 1.0] {
             let mut d = 1.0;
             while d <= len {
@@ -66,8 +135,8 @@ fn flare(p: &mut Painter, x: f64, y: f64, l: f64, k: f64, c: &[u32]) {
             }
         }
     }
-    p.glow_line(x - l, y, x + l, y, 6.0, c[6], 0.5 * k);
-    p.glow_line(x, y - l * 0.45, x, y + l * 0.45, 4.0, c[6], 0.3 * k);
+    p.glow_line(x - l, y, x + l, y, FLARE_GLOW.0, c[6], 0.5 * k);
+    p.glow_line(x, y - l * FLARE_V, x, y + l * FLARE_V, FLARE_GLOW.1, c[6], 0.3 * k);
 }
 
 struct CritHit {
@@ -89,60 +158,60 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
     let mut ps = Particles::new(ParticlesOpts { rng: Some(r.clone()), ground: Some(Box::new(|_| 0.0)), sparks: Some(vec![c[7], c[6], c[5], c[3]]), ..Default::default() });
     let mut bits = Bits::new(BitsOpts { ground: Some(Box::new(|_| 0.0)) });
     let mut lights = Lights::new();
-    let mut sp = spikes(&r, o.num("spikes") as usize, aim, SpikeOpts { len: [11.0, 15.0], w: [1.8, 2.5], fwd: 1.4, back: 0.6, jag: 0.5, ..SpikeOpts::default() });
+    let mut sp = spikes(&r, o.num("spikes") as usize, aim, SPIKES);
     let mut order: Vec<usize> = (0..sp.len()).collect();
     order.sort_by(|&a, &b| (sp[b].len - sp[a].len).partial_cmp(&0.0).unwrap());
     for &i in order.iter().take(2) {
-        sp[i].len *= 1.3;
+        sp[i].len *= TOP_SCALE;
     }
     let n_arcs = o.num("arcs") as usize;
     let segs: Vec<RingSeg> = (0..n_arcs)
         .map(|i| {
             let a = aim + (i as f64 / n_arcs as f64) * TAU;
             let gap = r.range(0.55, 0.85);
-            let dr = r.range(0.08, 0.4) + 0.15 * js::max(0.0, js::cos(a - aim));
-            RingSeg { a, gap, dr, w: 0.7 + 0.5 * js::max(0.0, js::cos(a - aim)) }
+            let dr = r.range(ARC_DR[0], ARC_DR[1]) + ARC_DR_FWD * js::max(0.0, js::cos(a - aim));
+            RingSeg { a, gap, dr, w: ARC_W.0 + ARC_W.1 * js::max(0.0, js::cos(a - aim)) }
         })
         .collect();
 
-    lights.add(x, y, 84.0, c[5], 0.6, 0.5);
-    lights.add(x, y, 30.0, WHITE, 0.7, 0.1);
-    lights.add(x, -4.0, 44.0, c[4], 0.3, 0.45);
+    lights.add(x, y, LIGHTS[0], c[5], 0.6, 0.5);
+    lights.add(x, y, LIGHTS[1], WHITE, 0.7, 0.1);
+    lights.add(x, -4.0, LIGHTS[2], c[4], 0.3, 0.45);
     // sparks: most sprayed on along the blow, a few kicked back
     for _ in 0..o.num("sparks") as usize {
         let back = r.chance(0.22);
-        let a = (if back { aim + PI } else { aim }) + r.range(-1.0, 1.0) * (if back { 0.6 } else { 0.8 });
-        let v = r.range(170.0, 430.0) * (if back { 0.6 } else { 1.0 });
-        let life = r.range(0.15, 0.5);
+        let a = (if back { aim + PI } else { aim }) + r.range(-1.0, 1.0) * (if back { BACK_SPREAD } else { SPARK_SPREAD });
+        let v = r.range(SPARK_V[0], SPARK_V[1]) * (if back { BACK_V } else { 1.0 });
+        let life = r.range(SPARK_LIFE[0], SPARK_LIFE[1]);
         let delay = if r.chance(0.3) { r.range(0.0, 0.04) } else { 0.0 };
-        ps.spawn(P::SPARK, x, y, js::cos(a) * v, js::sin(a) * v - 50.0, life, WHITE, 1.0, delay, 0);
+        ps.spawn(P::SPARK, x, y, js::cos(a) * v, js::sin(a) * v - SPARK_LIFT, life, WHITE, 1.0, delay, 0);
     }
     // shards: bright splinters that tumble down, bounce and settle
     for _ in 0..o.num("shards") as usize {
-        let a = aim + r.range(-1.0, 1.0) * 1.1 - 0.35;
-        let v = r.range(110.0, 280.0);
-        let life = r.range(0.55, 0.85);
+        let a = aim + r.range(-1.0, 1.0) * SHARD_FAN - SHARD_TURN;
+        let v = r.range(SHARD_V[0], SHARD_V[1]);
+        let life = r.range(SHARD_LIFE[0], SHARD_LIFE[1]);
         let ba = r.range(0.0, TAU);
         let va = r.range(-25.0, 25.0);
-        let s = r.range(2.0, 4.5);
+        let s = r.range(SHARD_S[0], SHARD_S[1]);
         let col = r.pick(&[c[7], c[6], c[6], c[5]]);
-        bits.add(Bit { kind: B::SHARD, x, y, vx: js::cos(a) * v, vy: js::sin(a) * v - 40.0, g: 0.8, drag: 0.7, bounce: 0.35, life, a: ba, va, s, c: col, ..Bit::default() });
+        bits.add(Bit { kind: B::SHARD, x, y, vx: js::cos(a) * v, vy: js::sin(a) * v - SHARD_LIFT, g: SHARD_G, drag: SHARD_DRAG, bounce: SHARD_BOUNCE, life, a: ba, va, s, c: col, ..Bit::default() });
     }
     // embers of light drifting up and off, and glints that pop round the ring after the hit
     for _ in 0..o.num("motes") as usize {
-        let a = aim - PI / 2.0 + r.range(-1.4, 1.4);
-        let v = r.range(35.0, 110.0);
-        let life = r.range(0.35, 0.7);
+        let a = aim - PI / 2.0 + r.range(-MOTE_FAN, MOTE_FAN);
+        let v = r.range(MOTE_V[0], MOTE_V[1]);
+        let life = r.range(MOTE_LIFE[0], MOTE_LIFE[1]);
         let col = r.pick(&[c[6], c[5], c[5]]);
         let delay = r.range(0.0, 0.05);
-        ps.spawn(P::MOTE, x + js::cos(a) * 4.0, y + js::sin(a) * 4.0, js::cos(a) * v, js::sin(a) * v - 15.0, life, col, 0.6, delay, 0);
+        ps.spawn(P::MOTE, x + js::cos(a) * MOTE_R, y + js::sin(a) * MOTE_R, js::cos(a) * v, js::sin(a) * v - MOTE_LIFT, life, col, 0.6, delay, 0);
     }
     for _ in 0..o.num("glints") as usize {
         let a = r.range(0.0, TAU);
-        let d = r.range(14.0, 34.0);
-        let life = r.range(0.22, 0.38);
+        let d = r.range(GLINT_D[0], GLINT_D[1]);
+        let life = r.range(GLINT_LIFE[0], GLINT_LIFE[1]);
         let col = if r.chance(0.5) { c[6] } else { WHITE };
-        let size = r.range(1.6, 3.0);
+        let size = r.range(GLINT_SIZE[0], GLINT_SIZE[1]);
         let delay = r.range(0.08, 0.32);
         ps.spawn(P::STAR, x + js::cos(a) * d, y + js::sin(a) * d * 0.8, 0.0, -4.0, life, col, size, delay, 0);
     }
@@ -161,9 +230,9 @@ impl Sim for CritHit {
         // the ring: it swells off the star, then breaks into arcs that fly on and cool
         let u = clamp01((t - 0.03) / 0.37);
         if t >= 0.03 && u < 1.0 {
-            let r = 10.0 + 30.0 * ease::out_cubic(u);
+            let r = RING.0 + RING.1 * ease::out_cubic(u);
             let brk = smooth(0.12, 0.6, u);
-            let th = js::max(1.0, 3.6 * js::pow(1.0 - u, 1.2));
+            let th = js::max(1.0, RING_TH * js::pow(1.0 - u, 1.2));
             let i: usize = if u < 0.12 {
                 7
             } else if u < 0.3 {
@@ -177,7 +246,7 @@ impl Sim for CritHit {
             };
             broken_ring(p, x, y, r, th, &self.segs, brk, c[i], c[js::max(2.0, i as f64 - 2.0) as usize], if u < 0.6 { 1.0 } else { (1.0 - u) / 0.4 }, 1.0, 0.0);
             if u < 0.6 {
-                p.glow_ring(x, y, r, 6.0, c[5], 0.35 * js::pow(1.0 - u / 0.6, 2.0));
+                p.glow_ring(x, y, r, RING_GLOW, c[5], 0.35 * js::pow(1.0 - u / 0.6, 2.0));
             }
         }
         self.bits.draw(p);
@@ -185,8 +254,8 @@ impl Sim for CritHit {
         // the flare blooms as the star collapses
         let f = (t - 0.04) / 0.28;
         if f > 0.0 && f < 1.0 {
-            flare(p, x, y, 64.0 * js::pow(1.0 - f, 1.3), 1.0 - f, c);
-            p.glow(x, y, 56.0, c[5], 0.4 * (1.0 - f));
+            flare(p, x, y, FLARE_L * js::pow(1.0 - f, 1.3), 1.0 - f, c);
+            p.glow(x, y, FLARE_BED, c[5], 0.4 * (1.0 - f));
         }
         // the starburst slams in: a white frame, an overshoot, a settle, then it breaks up
         for i in 0..KEYS.len() {
@@ -194,13 +263,13 @@ impl Sim for CritHit {
             if t >= KEYS[i].t && t < next {
                 let k = &KEYS[i];
                 let cols = [c[k.cols[0]], c[k.cols[1]], c[k.cols[2]], c[k.cols[3]]];
-                star(p, x, y, &self.sp, k.sc, k.th, cols, k.a, 2.6);
+                star(p, x, y, &self.sp, k.sc, k.th, cols, k.a, STAR_HEART);
             }
         }
         let pop = js::exp(-t / 0.05);
         if pop > 0.02 {
-            p.glow(x, y, 44.0, c[5], 0.4 * pop);
-            p.glow(x, y, 12.0, WHITE, 0.6 * pop);
+            p.glow(x, y, POP[0], c[5], 0.4 * pop);
+            p.glow(x, y, POP[1], WHITE, 0.6 * pop);
         }
         self.lights.draw(p);
     }

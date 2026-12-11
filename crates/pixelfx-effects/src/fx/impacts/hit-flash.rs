@@ -1,3 +1,5 @@
+use pixelfx::core::bounds::{ray_reach, reach};
+use pixelfx::core::fx::Geometry;
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -6,7 +8,7 @@ pub static EFFECT: Effect = Effect {
         name: "Hit flash",
         desc: "The character takes damage: a white frame, then their own colors flushed red and blinking white, cooling off, while comic hit lines jab in at them.",
         tags: &["impact", "hit", "damage", "hurt", "flash", "blink", "actor", "comic", "one-shot"],
-        geometry: fixed!(size: [80.0, 64.0], origin: [40.0, 54.0]),
+        geometry,
         duration: 0.5,
         loop_: false,
         fps: 30.0,
@@ -52,6 +54,34 @@ enum Beat {
     Cool,
 }
 const BEATS: [(f64, Beat); 5] = [(0.025, Beat::White), (0.058, Beat::White2), (0.125, Beat::Red), (0.158, Beat::Rim), (0.36, Beat::Cool)];
+// the blow lands `BLOW` off the chest (x towards the `side` option); its lights, burst (rays of `BURST` px, grown by
+// `BURST_BIG`) and glow; the light and the glow on the chest
+const BLOW: (f64, f64) = (12.0, -5.0);
+const LIGHTS: [f64; 2] = [34.0, 30.0];
+const BURST: [f64; 2] = [4.0, 9.0];
+const BURST_BIG: f64 = 1.3;
+const BURST_GLOW: f64 = 14.0;
+const CHEST_GLOW: f64 = 26.0;
+// hit lines at angles over `LINE_ARC` (from, span), `LINE_D` out from the chest (jabbing in by `LINE_JAB`), `LINE_LEN`
+// long, `LINE_W` wide at the fat end, drawn `LINE_SQUASH` taller
+const LINE_ARC: (f64, f64) = (-PI - 0.3, PI + 0.6);
+const LINE_D: [f64; 2] = [15.0, 19.0];
+const LINE_JAB: f64 = 6.0;
+const LINE_LEN: [f64; 2] = [6.0, 9.0];
+const LINE_W: f64 = 2.8;
+const LINE_SQUASH: f64 = 1.15;
+
+// the character's mask and its outline, the burst, glows and lights, and the hit lines round the chest; the blow's
+// side and the character move them
+fn geometry(o: &Opts) -> Geometry {
+    let a = o.actor().unwrap();
+    let [cx, cy] = a.chest;
+    let (hx, hy) = (cx + o.num("side") * BLOW.0, cy + BLOW.1);
+    let mut e = Extent::new(1.0 - a.x, 1.0 - a.y, a.x + a.w + 1.0, a.y + a.h + 1.0);
+    e = e.union(reach(hx, hy, js::max(LIGHTS[0], js::max(BURST_GLOW, BURST[1] * BURST_BIG)))).union(reach(cx, cy, js::max(LIGHTS[1], CHEST_GLOW)));
+    let line = (LINE_D[1] + LINE_LEN[1]) * LINE_SQUASH;
+    e.union(ray_reach(cx, cy, [LINE_ARC.0, LINE_ARC.0 + LINE_ARC.1], line, LINE_W / 2.0 * 1.5 * LINE_SQUASH + 1.0)).slack().geometry()
+}
 
 struct Line {
     a: f64,
@@ -84,11 +114,11 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
     let px = a.pixels.as_deref().unwrap();
     let s = o.num("side");
     let [cx, cy] = a.chest;
-    let hx = cx + s * 12.0;
-    let hy = cy - 5.0; // where the blow lands: the character's front, chest high
+    let hx = cx + s * BLOW.0;
+    let hy = cy + BLOW.1; // where the blow lands: the character's front, chest high
     let mut lights = Lights::new();
-    lights.add(hx, hy, 34.0, WHITE, 0.6, 0.1);
-    lights.add(cx, cy, 30.0, c[4], 0.5, 0.35);
+    lights.add(hx, hy, LIGHTS[0], WHITE, 0.6, 0.1);
+    lights.add(cx, cy, LIGHTS[1], c[4], 0.5, 0.35);
     // the hurt colors: each pixel's own light and shade carried into the red ramp
     let mut reds = vec![0u32; px.len()];
     let mut tints = vec![0u32; px.len()];
@@ -104,8 +134,8 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
     let n = o.num("lines");
     let lines: Vec<Line> = (0..n as usize)
         .map(|i| {
-            let a = -PI - 0.3 + ((i as f64 + r.range(0.25, 0.75)) / n) * (PI + 0.6);
-            Line { a, d: r.range(15.0, 19.0), len: r.range(6.0, 9.0), t0: r.range(0.0, 0.04) }
+            let a = LINE_ARC.0 + ((i as f64 + r.range(0.25, 0.75)) / n) * LINE_ARC.1;
+            Line { a, d: r.range(LINE_D[0], LINE_D[1]), len: r.range(LINE_LEN[0], LINE_LEN[1]), t0: r.range(0.0, 0.04) }
         })
         .collect();
     Box::new(HitFlash { c, m: a.mask.clone(), px: a.pixels.clone().unwrap(), ax: a.x, ay: a.y, cx, cy, hx, hy, lights, reds, tints, lines, t: 0.0 })
@@ -152,12 +182,12 @@ impl Sim for HitFlash {
         }
         // the blow: a small hot burst on the side it came from
         if t < 0.07 {
-            let big = if t < 0.035 { 1.0 } else { 1.3 };
+            let big = if t < 0.035 { 1.0 } else { BURST_BIG };
             let k = if t < 0.035 { 0.0 } else { 1.0 };
             let n_rays = o.num("rays") as usize;
             for i in 0..n_rays {
                 let a = (i as f64 / n_rays as f64) * TAU + 0.2;
-                let l = (if i % 2 == 1 { 4.0 } else { 9.0 }) * big;
+                let l = (if i % 2 == 1 { BURST[0] } else { BURST[1] }) * big;
                 p.line(
                     hx + js::cos(a) * l * 0.45 * k,
                     hy + js::sin(a) * l * 0.45 * k,
@@ -172,7 +202,7 @@ impl Sim for HitFlash {
                     p.px(hx + dx, hy + dy, WHITE);
                 }
             }
-            p.glow(hx, hy, 14.0, c[6], 0.5 * (1.0 - t / 0.07));
+            p.glow(hx, hy, BURST_GLOW, c[6], 0.5 * (1.0 - t / 0.07));
         }
         // comic hit lines jab in toward the body, then are gone
         for l in &self.lines {
@@ -180,15 +210,15 @@ impl Sim for HitFlash {
             if !(0.0..1.0).contains(&u) {
                 continue;
             }
-            let d0 = l.d - 6.0 * ease::out_cubic(u);
+            let d0 = l.d - LINE_JAB * ease::out_cubic(u);
             let ll = l.len * (1.0 - u);
             let ca = js::cos(l.a);
-            let sa = js::sin(l.a) * 1.15;
+            let sa = js::sin(l.a) * LINE_SQUASH;
             if ll < 1.0 {
                 continue;
             }
             // a wedge, its point at the body and its fat end out, white with a red edge
-            let w = (2.8 - 1.6 * u) / 2.0;
+            let w = (LINE_W - 1.6 * u) / 2.0;
             let nx = -sa * w;
             let ny = ca * w;
             let ex = cx + ca * (d0 + ll);
@@ -200,7 +230,7 @@ impl Sim for HitFlash {
         }
         let k = js::exp(-t / 0.08);
         if k > 0.02 {
-            p.glow(cx, cy, 26.0, if b == Some(Beat::White) || b == Some(Beat::White2) { WHITE } else { c[5] }, 0.35 * k);
+            p.glow(cx, cy, CHEST_GLOW, if b == Some(Beat::White) || b == Some(Beat::White2) { WHITE } else { c[5] }, 0.35 * k);
         }
         self.lights.draw(p);
     }

@@ -205,8 +205,8 @@ fn check(id: &str, timing: bool, extremes: bool, errs: &mut Vec<String>, notes: 
     if meta.tags.is_empty() {
         errs.push("meta.tags missing".into());
     }
-    if size.iter().any(|v| v.fract() != 0.0 || !v.is_finite() || *v < 8.0 || *v > 480.0) {
-        errs.push("geometry size must be [w, h], whole pixels 8..480".into());
+    if size.iter().any(|v| v.fract() != 0.0 || !v.is_finite() || *v < 8.0 || *v > 1024.0) {
+        errs.push("geometry size must be [w, h], whole pixels 8..1024".into());
     }
     if !(meta.duration > 0.0 && meta.duration <= 12.0) {
         errs.push("meta.duration must be 0..12 s".into());

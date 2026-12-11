@@ -1,6 +1,8 @@
 // The clods and the dust they kick up are adapted from Sprite Fusion's open-source explosion
 // (https://www.spritefusion.com/pixel-art-vfx/explosion), MIT License, Copyright (c) 2026 Hugo Duprez.
-use super::lib_::{bits_update, rock, rock_shape, stone, RockExtra, Stone};
+use super::lib_::{bits_update, chunk, rock, rock_shape, stone, RockExtra, Stone};
+use pixelfx::core::bounds::{puff, reach, Fly, PUFF_SWELL};
+use pixelfx::core::fx::Geometry;
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -9,7 +11,7 @@ pub static EFFECT: Effect = Effect {
         name: "Blunt hit",
         desc: "A heavy, soft thud: a white-hot lumpy blob cools to cream in a warm pool of light, inked wedges jab out and snap back, a squashed ring of dust puffs swells and drifts, clods drop.",
         tags: &["impact", "hit", "blunt", "punch", "club", "thump", "dust", "comic", "one-shot"],
-        geometry: fixed!(size: [128.0, 88.0], origin: [64.0, 72.0]),
+        geometry,
         duration: 0.9,
         loop_: false,
         fps: 30.0,
@@ -31,6 +33,72 @@ pub static EFFECT: Effect = Effect {
     create: Some(create),
     ..Effect::EMPTY
 };
+
+// lights (radius), the pop's glow, the blob (radius when it settles, and the box it is shaded in as a multiple)
+const LIGHTS: [f64; 3] = [48.0, 16.0, 36.0];
+const POP: f64 = 28.0;
+const BLOB: (f64, f64) = (13.5, 1.4);
+// wedges start `WEDGE_R0` out (and grow `WEDGE_PUSH` more) and are `WEDGE_LEN` long and `WEDGE_W` wide
+const WEDGE_LEN: [f64; 2] = [6.0, 15.0];
+const WEDGE_W: [f64; 2] = [3.2, 5.0];
+const WEDGE_R0: [f64; 2] = [13.0, 16.0];
+const WEDGE_PUSH: f64 = 2.0;
+// ring puffs start `RING_AT` out round the blob, fly at `RING_V` (faster to the sides by `RING_SIDE`), a half as fast
+// up and down, slow by `PUFF_DRAG` and rise by `RING_RISE`
+const RING_AT: (f64, f64) = (9.0, 6.0);
+const RING_V: [f64; 2] = [40.0, 140.0];
+const RING_SIDE: (f64, f64) = (0.6, 0.5);
+const RING_VY: f64 = 0.5;
+const RING_R: [f64; 2] = [2.4, 6.2];
+const RING_R_SIDE: (f64, f64) = (0.75, 0.35);
+const RING_LIFE: [f64; 2] = [0.35, 0.85];
+const RING_RISE: [f64; 2] = [4.0, 16.0];
+const PUFF_DRAG: f64 = 4.5;
+// billows start `BILLOW_X` across and `BILLOW_Y` above the blob
+const BILLOW_X: f64 = 6.0;
+const BILLOW_Y: [f64; 2] = [3.0, 6.0];
+const BILLOW_VX: f64 = 30.0;
+const BILLOW_VY: [f64; 2] = [20.0, 45.0];
+const BILLOW_R: [f64; 2] = [3.5, 5.5];
+const BILLOW_LIFE: [f64; 2] = [0.6, 0.85];
+const BILLOW_RISE: [f64; 2] = [14.0, 24.0];
+// clods leave `CLOD_AT` out and `CLOD_DY` off the blob at `-PI / 2 ± CLOD_FAN`; their dust kicks slow by `KICK_DRAG`
+const CLOD_AT: [f64; 2] = [4.0, 8.0];
+const CLOD_DY: f64 = 3.0;
+const CLOD_FAN: [f64; 2] = [0.5, 1.3];
+const CLOD_V: [f64; 2] = [70.0, 140.0];
+const CLOD_LIFE: [f64; 2] = [0.65, 0.85];
+const CLOD_S: f64 = 2.0;
+const CLOD_G: f64 = 1.0;
+const CLOD_DRAG: f64 = 0.6;
+const CLOD_BOUNCE: f64 = 0.28;
+const KICK_VX: [f64; 2] = [8.0, 22.0];
+const KICK_VY: [f64; 2] = [3.0, 10.0];
+const KICK_R: [f64; 2] = [1.2, 2.0];
+const KICK_LIFE: f64 = 0.4;
+const KICK_DRAG: f64 = 4.0;
+
+// the blob, the wedges, the lights and pop, the dust ring and billows, the clods and the dust they kick up; the height
+// of the blow moves them
+fn geometry(o: &Opts) -> Geometry {
+    let c = -o.num("height");
+    let wedge = WEDGE_R0[1] + WEDGE_PUSH + WEDGE_LEN[1] + 1.0 + WEDGE_W[1] / 2.0 * 1.45 + 0.5;
+    let mut e = Extent::point(0.0, c).grow(BLOB.0 * BLOB.1).union(Extent::point(0.0, c).grow(wedge));
+    e = e.union(reach(0.0, c, LIGHTS[0])).union(reach(0.0, -2.0, LIGHTS[2])).union(reach(0.0, c, POP));
+    let side = RING_SIDE.0 + RING_SIDE.1;
+    let vmax = RING_V[1] * side;
+    let ring = Fly::at(0.0, c, RING_LIFE[1]).x(-RING_AT.0, RING_AT.0).y(-RING_AT.1, RING_AT.1).speed([-vmax, vmax], [-vmax * RING_VY, vmax * RING_VY]);
+    let billow = Fly::at(0.0, c, BILLOW_LIFE[1]).x(-BILLOW_X, BILLOW_X).y(-BILLOW_Y[1], -BILLOW_Y[0]).speed([-BILLOW_VX, BILLOW_VX], [-BILLOW_VY[1], -BILLOW_VY[0]]);
+    let clods = Fly::at(0.0, c, CLOD_LIFE[1]).x(-CLOD_AT[1], CLOD_AT[1]).y(-CLOD_DY, CLOD_DY).polar([-PI / 2.0 - CLOD_FAN[1], -PI / 2.0 + CLOD_FAN[1]], CLOD_V);
+    let landed = chunk(&clods, CLOD_G, CLOD_DRAG, CLOD_BOUNCE, CLOD_S);
+    let kicks = Fly::at(0.0, -1.0, KICK_LIFE).x(-landed.l, landed.r).speed([-KICK_VX[1], KICK_VX[1]], [-KICK_VY[1], -KICK_VY[0]]);
+    e.union(puff(&ring, RING_RISE, PUFF_DRAG, RING_R[1] * (RING_R_SIDE.0 + RING_R_SIDE.1)))
+        .union(puff(&billow, BILLOW_RISE, PUFF_DRAG, BILLOW_R[1]))
+        .union(landed)
+        .union(puff(&kicks, [0.0; 2], KICK_DRAG, KICK_R[1]))
+        .slack()
+        .geometry()
+}
 
 // a lumpy outline: radius at angle a for a blob of radius r
 fn lump(r: f64, a: f64, ph: f64) -> f64 {
@@ -89,17 +157,17 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
     let mut lights = Lights::new();
     let mut bits = Bits::new(BitsOpts { ground: Some(Box::new(|_| 0.0)) });
     // a warm pool of light, a white-hot heart, and a glow on the floor below
-    lights.add(x, y, 48.0, warm, 0.6, 0.4);
-    lights.add(x, y, 16.0, WHITE, 0.6, 0.07);
-    lights.add(x, -2.0, 36.0, warm, 0.25, 0.4);
+    lights.add(x, y, LIGHTS[0], warm, 0.6, 0.4);
+    lights.add(x, y, LIGHTS[1], WHITE, 0.6, 0.07);
+    lights.add(x, -2.0, LIGHTS[2], warm, 0.25, 0.4);
     // inked wedges: each jabs out at its own length and pace, then snaps back
     let (nw, np) = (o.num("wedges") as usize, o.num("puffs") as usize);
     let wedges: Vec<Wedge> = (0..nw)
         .map(|i| Wedge {
             a: (i as f64 / nw as f64) * TAU + r.range(-0.2, 0.2),
-            len: r.range(6.0, 15.0),
-            w: r.range(3.2, 5.0),
-            r0: r.range(13.0, 16.0),
+            len: r.range(WEDGE_LEN[0], WEDGE_LEN[1]),
+            w: r.range(WEDGE_W[0], WEDGE_W[1]),
+            r0: r.range(WEDGE_R0[0], WEDGE_R0[1]),
             t0: r.range(0.015, 0.04),
             out: r.range(0.04, 0.06),
             back: r.range(0.09, 0.14),
@@ -110,32 +178,32 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
         .map(|i| {
             let a = (i as f64 / np as f64) * TAU + r.range(-0.12, 0.12);
             let side = js::cos(a).abs();
-            let v = r.range(40.0, 140.0) * (0.6 + 0.5 * side);
+            let v = r.range(RING_V[0], RING_V[1]) * (RING_SIDE.0 + RING_SIDE.1 * side);
             Puff {
-                x: x + js::cos(a) * 9.0,
-                y: y + js::sin(a) * 6.0,
+                x: x + js::cos(a) * RING_AT.0,
+                y: y + js::sin(a) * RING_AT.1,
                 vx: js::cos(a) * v,
-                vy: js::sin(a) * v * 0.5,
-                r: r.range(2.4, 6.2) * (0.75 + 0.35 * side),
-                life: r.range(0.35, 0.85),
+                vy: js::sin(a) * v * RING_VY,
+                r: r.range(RING_R[0], RING_R[1]) * (RING_R_SIDE.0 + RING_R_SIDE.1 * side),
+                life: r.range(RING_LIFE[0], RING_LIFE[1]),
                 max: 0.0,
                 t0: r.range(0.03, 0.1),
-                lift: r.range(4.0, 16.0),
+                lift: r.range(RING_RISE[0], RING_RISE[1]),
             }
         })
         .collect();
     // and a few that billow up off the top and hang longer
     for _ in 0..o.num("billow") as usize {
         puffs.push(Puff {
-            x: x + r.range(-6.0, 6.0),
-            y: y - r.range(3.0, 6.0),
-            vx: r.range(-30.0, 30.0),
-            vy: -r.range(20.0, 45.0),
-            r: r.range(3.5, 5.5),
-            life: r.range(0.6, 0.85),
+            x: x + r.range(-BILLOW_X, BILLOW_X),
+            y: y - r.range(BILLOW_Y[0], BILLOW_Y[1]),
+            vx: r.range(-BILLOW_VX, BILLOW_VX),
+            vy: -r.range(BILLOW_VY[0], BILLOW_VY[1]),
+            r: r.range(BILLOW_R[0], BILLOW_R[1]),
+            life: r.range(BILLOW_LIFE[0], BILLOW_LIFE[1]),
             max: 0.0,
             t0: r.range(0.05, 0.1),
-            lift: r.range(14.0, 24.0),
+            lift: r.range(BILLOW_RISE[0], BILLOW_RISE[1]),
         });
     }
     for q in puffs.iter_mut() {
@@ -145,16 +213,16 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
     let mut extra = Vec::new();
     for _ in 0..o.num("clods") as usize {
         let s = r.sign();
-        let a = -PI / 2.0 + s * r.range(0.5, 1.3);
-        let v = r.range(70.0, 140.0);
-        let bx = x + s * r.range(4.0, 8.0);
-        let by = y + r.range(-3.0, 3.0);
-        let life = r.range(0.65, 0.85);
+        let a = -PI / 2.0 + s * r.range(CLOD_FAN[0], CLOD_FAN[1]);
+        let v = r.range(CLOD_V[0], CLOD_V[1]);
+        let bx = x + s * r.range(CLOD_AT[0], CLOD_AT[1]);
+        let by = y + r.range(-CLOD_DY, CLOD_DY);
+        let life = r.range(CLOD_LIFE[0], CLOD_LIFE[1]);
         let ba = r.range(0.0, TAU);
         let va = s * r.range(8.0, 16.0);
-        let bs = if r.chance(0.4) { 2.0 } else { 1.0 };
+        let bs = if r.chance(0.4) { CLOD_S } else { 1.0 };
         let pts = rock_shape(&r, 6);
-        bits.add(Bit { kind: B::CHUNK, x: bx, y: by, vx: js::cos(a) * v, vy: js::sin(a) * v, g: 1.0, drag: 0.6, bounce: 0.28, life, a: ba, va, s: bs, ..Bit::default() });
+        bits.add(Bit { kind: B::CHUNK, x: bx, y: by, vx: js::cos(a) * v, vy: js::sin(a) * v, g: CLOD_G, drag: CLOD_DRAG, bounce: CLOD_BOUNCE, life, a: ba, va, s: bs, ..Bit::default() });
         extra.push(RockExtra { pts, pvy: 0.0 });
     }
     Box::new(BluntHit { c, r, x, y, ph, warm, dust, st, lights, bits, extra, wedges, puffs, kicks: Vec::new(), t: 0.0 })
@@ -169,8 +237,8 @@ impl Sim for BluntHit {
                 continue;
             }
             q.life -= dt;
-            q.vx -= q.vx * 4.5 * dt;
-            q.vy -= q.vy * 4.5 * dt + q.lift * dt; // they slow, and lift a little as they thin
+            q.vx -= q.vx * PUFF_DRAG * dt;
+            q.vy -= q.vy * PUFF_DRAG * dt + q.lift * dt; // they slow, and lift a little as they thin
             q.x += q.vx * dt;
             q.y += q.vy * dt;
         }
@@ -180,18 +248,18 @@ impl Sim for BluntHit {
         for (b, e) in self.bits.list.iter().zip(self.extra.iter_mut()) {
             if e.pvy > 60.0 && b.vy <= 0.0 {
                 for _ in 0..2 {
-                    let vx = r.sign() * r.range(8.0, 22.0);
-                    let vy = -r.range(3.0, 10.0);
-                    let rr = r.range(1.2, 2.0);
-                    self.kicks.push(Puff { x: b.x, y: -1.0, vx, vy, r: rr, life: 0.4, max: 0.4, t0: 0.0, lift: 6.0 });
+                    let vx = r.sign() * r.range(KICK_VX[0], KICK_VX[1]);
+                    let vy = -r.range(KICK_VY[0], KICK_VY[1]);
+                    let rr = r.range(KICK_R[0], KICK_R[1]);
+                    self.kicks.push(Puff { x: b.x, y: -1.0, vx, vy, r: rr, life: KICK_LIFE, max: KICK_LIFE, t0: 0.0, lift: 6.0 });
                 }
                 e.pvy = 0.0;
             }
         }
         for q in self.kicks.iter_mut() {
             q.life -= dt;
-            q.vx -= q.vx * 4.0 * dt;
-            q.vy -= q.vy * 4.0 * dt;
+            q.vx -= q.vx * KICK_DRAG * dt;
+            q.vy -= q.vy * KICK_DRAG * dt;
             q.x += q.vx * dt;
             q.y += q.vy * dt;
         }
@@ -206,7 +274,7 @@ impl Sim for BluntHit {
             if t < q.t0 || k <= 0.0 {
                 continue;
             }
-            let r = q.r * (0.7 + (1.0 - k) * 0.85);
+            let r = q.r * (PUFF_SWELL.0 + (1.0 - k) * PUFF_SWELL.1);
             let a = js::pow(k, 1.25) * js::min(1.0, (t - q.t0) / 0.03);
             let col = mix(self.dust, self.warm, clamp01(1.0 - (t - 0.03) / 0.25) * 0.55);
             p.disc(q.x, q.y, r, col, |d: f64, _: f64| 0.58 * a * (1.0 - d * d * 0.75));
@@ -219,9 +287,9 @@ impl Sim for BluntHit {
         // the blob: white-hot and lumpy for a frame, then cream and a little bigger, then gone into the dust
         if t < 0.058 {
             let f = if t < 0.025 { 0.0 } else { 1.0 };
-            let r0 = if f != 0.0 { 13.5 } else { 11.5 };
+            let r0 = if f != 0.0 { BLOB.0 } else { 11.5 };
             let ph = self.ph;
-            p.shade(x - r0 * 1.4, y - r0 * 1.4, x + r0 * 1.4, y + r0 * 1.4, |px, py, _| {
+            p.shade(x - r0 * BLOB.1, y - r0 * BLOB.1, x + r0 * BLOB.1, y + r0 * BLOB.1, |px, py, _| {
                 let dx = px - x;
                 let dy = (py - y) * (if f != 0.0 { 1.25 } else { 1.1 });
                 let d = js::hypot(dx, dy);
@@ -262,7 +330,7 @@ impl Sim for BluntHit {
             }
             let ca = js::cos(w.a);
             let sa = js::sin(w.a);
-            let r0 = w.r0 + 2.0 * s;
+            let r0 = w.r0 + WEDGE_PUSH * s;
             let hw = (w.w * (0.6 + 0.4 * s)) / 2.0;
             let tip = [x + ca * r0, y + sa * r0];
             let end = [x + ca * (r0 + l), y + sa * (r0 + l)];
@@ -279,7 +347,7 @@ impl Sim for BluntHit {
         }
         let pop = js::exp(-t / 0.06);
         if pop > 0.02 {
-            p.glow(x, y, 28.0, self.warm, 0.5 * pop);
+            p.glow(x, y, POP, self.warm, 0.5 * pop);
         }
         self.lights.draw(p);
     }

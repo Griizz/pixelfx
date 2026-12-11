@@ -1,6 +1,8 @@
 // The open-sided star, the spark cone off the surface, the chips, dust and smoke are adapted from Sprite Fusion's
 // open-source impact (https://www.spritefusion.com/pixel-art-vfx/impact), MIT License, Copyright (c) 2026 Hugo Duprez.
-use super::lib_::{spikes, star, stone, Spike, SpikeOpts, Stone, SOOT};
+use super::lib_::{spike_len, spikes, star, star_r, stone, Spike, SpikeOpts, Stone, SOOT};
+use pixelfx::core::bounds::{dust, grit, reach, smoke, spark, Fly};
+use pixelfx::core::fx::Geometry;
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -9,7 +11,7 @@ pub static EFFECT: Effect = Effect {
         name: "Bullet impact",
         desc: "A bullet hits a wall on the right: a hot half-star, sparks sprayed back in a cone, a puff of grit, chips that fall and bounce, a pock mark cooling to soot.",
         tags: &["impact", "bullet", "gun", "wall", "sparks", "debris", "directional", "one-shot"],
-        geometry: fixed!(size: [152.0, 100.0], origin: [116.0, 84.0]),
+        geometry,
         duration: D,
         loop_: false,
         fps: 30.0,
@@ -35,6 +37,56 @@ const D: f64 = 1.4;
 // the wall's face looks left (N); the bullet came in level, a touch downward
 const N: f64 = PI;
 const IN: f64 = 0.08;
+// the star's spikes, drawn in two beats of (scale, thickness) round a heart of `STAR_HEART`
+const SPIKES: SpikeOpts = SpikeOpts { len: [7.0, 10.5], w: [1.6, 2.1], fwd: 1.8, back: 0.4, jag: 1.0, jit: 0.18 };
+const STAR_BEATS: [(f64, f64); 2] = [(1.0, 1.0), (1.25, 0.55)];
+const STAR_HEART: f64 = 2.2;
+// lights (x offset, radius), the pop's glows and its line along the wall (half length, radius), the half ring
+const LIGHTS: [(f64, f64); 2] = [(-4.0, 40.0), (-2.0, 14.0)];
+const POP: [(f64, f64); 2] = [(-2.0, 22.0), (-1.0, 8.0)];
+const POP_LINE: (f64, f64) = (16.0, 4.0);
+const RING: (f64, f64) = (5.0, 12.0);
+// the pock mark glows to `6 + 6` and holds its rim and cracks (at most 2.2 + 4.5 + 1 out) inside that
+const POCK_GLOW: (f64, f64) = (6.0, 6.0);
+// sparks leave at `b ± SPARK_SPREAD`; chips at `N + CHIP_FAN` with a push up; grit puffs at `N ± GRIT_FAN`
+const SPARK_V: [f64; 2] = [170.0, 450.0];
+const SPARK_SPREAD: f64 = 0.8;
+const SPARK_LIFT: f64 = 30.0;
+const SPARK_LIFE: [f64; 2] = [0.12, 0.4];
+const CHIP_FAN: [f64; 2] = [-0.8, 0.6];
+const CHIP_V: [f64; 2] = [60.0, 190.0];
+const CHIP_LIFT: [f64; 2] = [20.0, 70.0];
+const CHIP_LIFE: [f64; 2] = [0.9, 1.3];
+const CHIP_SPREAD: f64 = 1.0;
+const GRIT_FAN: f64 = 1.1;
+const GRIT_V: [f64; 2] = [15.0, 60.0];
+const GRIT_SPREAD: f64 = 1.5;
+const GRIT_LIFE: [f64; 2] = [0.3, 0.55];
+const GRIT_SIZE: [f64; 2] = [1.2, 2.3];
+const WISP_VX: [f64; 2] = [-10.0, -4.0];
+const WISP_VY: [f64; 2] = [-16.0, -8.0];
+const WISP_LIFE: [f64; 2] = [0.8, 1.2];
+const WISP_SIZE: [f64; 2] = [1.8, 2.4];
+
+// the star, the glows and lights where it hits, the half ring and the pock mark, and the sparks, chips, grit and
+// smoke it throws; only the height of the hit moves them
+fn geometry(o: &Opts) -> Geometry {
+    let c = -o.num("height");
+    let b = PI - IN;
+    let mut e = reach(0.0, c, POCK_GLOW.0 + POCK_GLOW.1).union(reach(0.0, c, RING.0 + RING.1));
+    for (sc, th) in STAR_BEATS {
+        e = e.union(Extent::point(0.0, c).grow(star_r(spike_len(&SPIKES), SPIKES.w[1], sc, th, STAR_HEART)));
+    }
+    for (dx, r) in LIGHTS.iter().chain(POP.iter()) {
+        e = e.union(reach(*dx, c, *r));
+    }
+    e = e.union(Extent::new(POP_LINE.1 + 0.5 - 1.0, POP_LINE.0 + POP_LINE.1 + 0.5 - c, POP_LINE.1 + 0.5 + 1.0, POP_LINE.0 + POP_LINE.1 + 0.5 + c));
+    let sparks = Fly::at(-1.0, c, SPARK_LIFE[1]).polar([b - SPARK_SPREAD, b + SPARK_SPREAD], SPARK_V).push([0.0; 2], [-SPARK_LIFT; 2]);
+    let chips = Fly::at(-1.0, c, CHIP_LIFE[1]).y(-CHIP_SPREAD, CHIP_SPREAD).polar([N + CHIP_FAN[0], N + CHIP_FAN[1]], CHIP_V).push([0.0; 2], [-CHIP_LIFT[1], -CHIP_LIFT[0]]);
+    let puff = Fly::at(-2.0, c, GRIT_LIFE[1]).y(-GRIT_SPREAD, GRIT_SPREAD).polar([N - GRIT_FAN, N + GRIT_FAN], GRIT_V);
+    let wisp = Fly::at(-4.0, c, WISP_LIFE[1]).speed(WISP_VX, WISP_VY);
+    e.union(spark(&sparks, 0.0)).union(grit(&chips, 0.0, 2.0)).union(dust(&puff, GRIT_SIZE[1])).union(smoke(&wisp, WISP_SIZE[1], false)).slack().geometry()
+}
 
 fn open(a: f64) -> bool {
     js::cos(a - N) > -0.25
@@ -61,7 +113,7 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
     let mut ps = Particles::new(ParticlesOpts { rng: Some(r.clone()), ground: Some(Box::new(|_| 0.0)), sparks: Some(vec![c[6], c[5], c[4], c[2]]), ..Default::default() });
     let mut lights = Lights::new();
     let b = PI - IN;
-    let mut sp = spikes(&r, o.num("spikes") as usize, b, SpikeOpts { len: [7.0, 10.5], w: [1.6, 2.1], fwd: 1.8, back: 0.4, ..SpikeOpts::default() });
+    let mut sp = spikes(&r, o.num("spikes") as usize, b, SPIKES);
     for s in sp.iter_mut() {
         if js::cos(s.a - N) < -0.2 {
             s.len *= 0.3;
@@ -89,40 +141,40 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
         })
         .collect();
 
-    lights.add(x - 4.0, y, 40.0, c[4], 0.6, 0.22);
-    lights.add(x - 2.0, y, 14.0, WHITE, 0.6, 0.06);
+    lights.add(x + LIGHTS[0].0, y, LIGHTS[0].1, c[4], 0.6, 0.22);
+    lights.add(x + LIGHTS[1].0, y, LIGHTS[1].1, WHITE, 0.6, 0.06);
     // sparks bounce back off the wall in a cone
     for i in 0..o.num("sparks") as usize {
-        let a = b + r.range(-1.0, 1.0) * 0.8;
-        let v = r.range(170.0, 450.0);
-        let life = r.range(0.12, 0.4);
+        let a = b + r.range(-1.0, 1.0) * SPARK_SPREAD;
+        let v = r.range(SPARK_V[0], SPARK_V[1]);
+        let life = r.range(SPARK_LIFE[0], SPARK_LIFE[1]);
         let delay = if i > 13 { r.range(0.01, 0.04) } else { 0.0 };
-        ps.spawn(P::SPARK, x - 1.0, y, js::cos(a) * v, js::sin(a) * v - 30.0, life, WHITE, 1.0, delay, 0);
+        ps.spawn(P::SPARK, x - 1.0, y, js::cos(a) * v, js::sin(a) * v - SPARK_LIFT, life, WHITE, 1.0, delay, 0);
     }
     // chips of the wall: flung out, falling, bouncing once and settling
     for i in 0..o.num("chips") as usize {
-        let a = N + r.range(-0.8, 0.6);
-        let v = r.range(60.0, 190.0);
-        let py = y + r.range(-1.0, 1.0);
-        let vy = js::sin(a) * v - r.range(20.0, 70.0);
-        let life = r.range(0.9, 1.3);
+        let a = N + r.range(CHIP_FAN[0], CHIP_FAN[1]);
+        let v = r.range(CHIP_V[0], CHIP_V[1]);
+        let py = y + r.range(-CHIP_SPREAD, CHIP_SPREAD);
+        let vy = js::sin(a) * v - r.range(CHIP_LIFT[0], CHIP_LIFT[1]);
+        let life = r.range(CHIP_LIFE[0], CHIP_LIFE[1]);
         let col = r.pick(&[st.light, st.body, st.body, st.lip]);
         ps.spawn(P::GRIT, x - 1.0, py, js::cos(a) * v, vy, life, col, if i < 3 { 2.0 } else { 1.0 }, 0.0, 0);
     }
     // a puff of grit dust and a wisp of smoke drifting off
     for _ in 0..o.num("grit") as usize {
-        let a = N + r.range(-1.1, 1.1);
-        let v = r.range(15.0, 60.0);
-        let py = y + r.range(-1.5, 1.5);
-        let life = r.range(0.3, 0.55);
+        let a = N + r.range(-GRIT_FAN, GRIT_FAN);
+        let v = r.range(GRIT_V[0], GRIT_V[1]);
+        let py = y + r.range(-GRIT_SPREAD, GRIT_SPREAD);
+        let life = r.range(GRIT_LIFE[0], GRIT_LIFE[1]);
         let col = if r.chance(0.5) { st.dust } else { mix(st.dust, WHITE, 0.25) };
-        let size = r.range(1.2, 2.3);
+        let size = r.range(GRIT_SIZE[0], GRIT_SIZE[1]);
         ps.spawn(P::DUST, x - 2.0, py, js::cos(a) * v, js::sin(a) * v, life, col, size, 0.0, 0);
     }
-    let vx = r.range(-10.0, -4.0);
-    let vy = r.range(-16.0, -8.0);
-    let life = r.range(0.8, 1.2);
-    let size = r.range(1.8, 2.4);
+    let vx = r.range(WISP_VX[0], WISP_VX[1]);
+    let vy = r.range(WISP_VY[0], WISP_VY[1]);
+    let life = r.range(WISP_LIFE[0], WISP_LIFE[1]);
+    let size = r.range(WISP_SIZE[0], WISP_SIZE[1]);
     ps.spawn(P::SMOKE, x - 4.0, y, vx, vy, life, st.dust, size, 0.05, 0);
     Box::new(BulletImpact { c, st, x, y, ps, lights, sp, rim, cracks, t: 0.0 })
 }
@@ -170,14 +222,14 @@ impl Sim for BulletImpact {
                 p.dot(x + rx, y + ry, col, fade);
             }
             if heat > 0.0 {
-                p.glow(x + 1.0, y, 6.0 + 6.0 * heat, c[3], 0.5 * heat);
+                p.glow(x + 1.0, y, POCK_GLOW.0 + POCK_GLOW.1 * heat, c[3], 0.5 * heat);
             }
         }
         p.on(Layer::Base);
         // a half ring opening away from the wall
         let u = (t - 0.03) / 0.18;
         if (0.0..1.0).contains(&u) {
-            let r = 5.0 + 12.0 * ease::out_cubic(u);
+            let r = RING.0 + RING.1 * ease::out_cubic(u);
             let col = if u < 0.3 { c[5] } else if u < 0.6 { c[4] } else { c[3] };
             let n = (r * TAU * 1.3).ceil();
             let mut j = 0.0;
@@ -191,15 +243,15 @@ impl Sim for BulletImpact {
         }
         self.ps.draw(p, Some(Pass::Front));
         if t < 0.03 {
-            star(p, x, y, &self.sp, 1.0, 1.0, [c[2], c[5], c[4], WHITE], 1.0, 2.2);
+            star(p, x, y, &self.sp, STAR_BEATS[0].0, STAR_BEATS[0].1, [c[2], c[5], c[4], WHITE], 1.0, STAR_HEART);
         } else if t < 0.06 {
-            star(p, x, y, &self.sp, 1.25, 0.55, [c[1], c[4], c[3], c[5]], 1.0, 2.2);
+            star(p, x, y, &self.sp, STAR_BEATS[1].0, STAR_BEATS[1].1, [c[1], c[4], c[3], c[5]], 1.0, STAR_HEART);
         }
         let pop = js::exp(-t / 0.045);
         if pop > 0.02 {
-            p.glow(x - 2.0, y, 22.0, c[3], 0.6 * pop);
-            p.glow(x - 1.0, y, 8.0, WHITE, 0.5 * pop);
-            p.glow_line(x + 1.0, y - 16.0, x + 1.0, y + 16.0, 4.0, c[4], 0.4 * pop); // light grazing the wall's face
+            p.glow(x + POP[0].0, y, POP[0].1, c[3], 0.6 * pop);
+            p.glow(x + POP[1].0, y, POP[1].1, WHITE, 0.5 * pop);
+            p.glow_line(x + 1.0, y - POP_LINE.0, x + 1.0, y + POP_LINE.0, POP_LINE.1, c[4], 0.4 * pop); // light grazing the wall's face
         }
         self.lights.draw(p);
     }

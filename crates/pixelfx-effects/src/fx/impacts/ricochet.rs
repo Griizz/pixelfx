@@ -1,7 +1,9 @@
 // The glancing star, the tracer that streaks off, the skid on the surface and the spark spray are adapted from
 // Sprite Fusion's open-source impact (https://www.spritefusion.com/pixel-art-vfx/impact), MIT License,
 // Copyright (c) 2026 Hugo Duprez.
-use super::lib_::{spikes, star, stone, Spike, SpikeOpts, Stone, SOOT};
+use super::lib_::{spike_len, spikes, star, star_r, stone, Spike, SpikeOpts, Stone, SOOT};
+use pixelfx::core::bounds::{dust, grit, ray_reach, reach, spark, Fly};
+use pixelfx::core::fx::Geometry;
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -10,7 +12,7 @@ pub static EFFECT: Effect = Effect {
         name: "Ricochet",
         desc: "A tracer streaks down onto the floor, glances off with a white-hot star and skips away at an angle, leaving a glowing skid while sparks skitter along the ground.",
         tags: &["impact", "ricochet", "bullet", "tracer", "sparks", "ground", "directional", "one-shot"],
-        geometry: fixed!(size: [232.0, 84.0], origin: [64.0, 60.0]),
+        geometry,
         duration: D,
         loop_: false,
         fps: 30.0,
@@ -36,6 +38,64 @@ const HIT: f64 = 0.05;
 const SPEED: f64 = 760.0;
 const IN: f64 = 0.32;
 const OUT: f64 = -0.21;
+// the tracer's tail coming in; its head glow; the tail going out is `OUT_TAIL.0 + u * OUT_TAIL.1` for `OUT_SPAN` s
+const IN_TAIL: f64 = 22.0;
+const TRACER_GLOW: f64 = 9.0;
+const OUT_HEAD: f64 = 4.0;
+const OUT_SPAN: f64 = 0.2;
+const OUT_TAIL: (f64, f64) = (18.0, 200.0);
+// the star's spikes, drawn in two beats of (scale, thickness); downward ones are cut to `STAR_DOWN`, those off the way out to `STAR_OFF`
+const SPIKES: SpikeOpts = SpikeOpts { len: [6.0, 9.0], w: [1.4, 1.9], fwd: 2.6, back: 0.6, jag: 1.0, jit: 0.18 };
+const STAR_BEATS: [(f64, f64); 2] = [(1.0, 1.0), (1.25, 0.55)];
+const STAR_HEART: f64 = 2.0;
+const STAR_DOWN: f64 = 0.3;
+const STAR_OFF: f64 = 0.65;
+// the half ring swells from `RING.0` by `RING.1`; the pop; the lights; the skid and the glow along it
+const RING: (f64, f64) = (5.0, 12.0);
+const POP: [f64; 2] = [22.0, 8.0];
+const LIGHTS: [f64; 2] = [44.0, 14.0];
+const SKID: (f64, f64, f64) = (-3.0, 12.0, 5.0);
+// sparks: `LOW_SPARKS` skitter low, the rest spray; both leave `OUT + spread`
+const LOW_SPARKS: usize = 12;
+const LOW_SPREAD: [f64; 2] = [-0.22, 0.12];
+const HIGH_SPREAD: [f64; 2] = [-0.7, 0.25];
+const SPARK_V: [f64; 2] = [260.0, 520.0];
+const HIGH_V: f64 = 0.7;
+const SPARK_X: [f64; 2] = [-1.0, 2.0];
+const SPARK_LIFE: [f64; 2] = [0.15, 0.42];
+const LOW_LIFE: f64 = 1.3;
+// grit and dust scuffed up at the hit
+const GRIT_FAN: [f64; 2] = [-0.2, 0.9];
+const GRIT_V: [f64; 2] = [60.0, 170.0];
+const GRIT_X: [f64; 2] = [0.0, 4.0];
+const GRIT_LIFE: [f64; 2] = [0.6, 0.95];
+const DUST_X: [f64; 2] = [0.0, 8.0];
+const DUST_VX: [f64; 2] = [20.0, 70.0];
+const DUST_RISE: [f64; 2] = [4.0, 16.0];
+const DUST_LIFE: [f64; 2] = [0.25, 0.45];
+const DUST_SIZE: [f64; 2] = [1.2, 2.0];
+
+// the tracer in and out, the star, ring, pop and lights at the hit, the skid and the sparks, grit and dust it
+// throws; none of the options moves any of it
+fn geometry(_: &Opts) -> Geometry {
+    let tail_in = HIT * SPEED + IN_TAIL;
+    let head_in = HIT * SPEED;
+    let head_out = OUT_HEAD + OUT_SPAN * SPEED;
+    let mut e = ray_reach(0.0, 0.0, [IN + PI, IN + PI], tail_in, 0.0).union(reach(-js::cos(IN) * head_in, -js::sin(IN) * head_in, TRACER_GLOW));
+    e = e.union(ray_reach(0.0, -1.0, [OUT, OUT], head_out, TRACER_GLOW));
+    for (sc, th) in STAR_BEATS {
+        let r = star_r(spike_len(&SPIKES), SPIKES.w[1], sc, th, STAR_HEART);
+        let down = star_r(spike_len(&SPIKES) * STAR_DOWN, SPIKES.w[1], sc, th, STAR_HEART);
+        e = e.union(Extent::new(r, r + 1.0, r, down - 1.0));
+    }
+    e = e.union(reach(0.0, -1.0, RING.0 + RING.1)).union(reach(0.0, -2.0, POP[0])).union(reach(0.0, -2.0, LIGHTS[0])).union(reach(0.0, -1.0, LIGHTS[1]));
+    e = e.union(Extent::new(-SKID.0 + SKID.2 + 0.5, SKID.2 + 0.5, SKID.1 + SKID.2 + 0.5, 1.0 + SKID.2 + 0.5));
+    let low = Fly::at(0.0, -1.0, SPARK_LIFE[1] * LOW_LIFE).x(SPARK_X[0], SPARK_X[1]).polar([OUT + LOW_SPREAD[0], OUT + LOW_SPREAD[1]], SPARK_V);
+    let high = Fly::at(0.0, -1.0, SPARK_LIFE[1]).x(SPARK_X[0], SPARK_X[1]).polar([OUT + HIGH_SPREAD[0], OUT + HIGH_SPREAD[1]], [SPARK_V[0] * HIGH_V, SPARK_V[1] * HIGH_V]);
+    let kick = Fly::at(0.0, -1.0, GRIT_LIFE[1]).x(GRIT_X[0], GRIT_X[1]).polar([-PI / 2.0 + GRIT_FAN[0], -PI / 2.0 + GRIT_FAN[1]], GRIT_V);
+    let scuff = Fly::at(0.0, -1.0, DUST_LIFE[1]).x(DUST_X[0], DUST_X[1]).speed(DUST_VX, [-DUST_RISE[1], -DUST_RISE[0]]);
+    e.union(spark(&low, 0.0)).union(spark(&high, 0.0)).union(grit(&kick, 0.0, 2.0)).union(dust(&scuff, DUST_SIZE[1])).slack().geometry()
+}
 
 // a tracer: a white head, a hot body cooling to a dim tail, from (hx, hy) back along angle a for L px
 // JS default k = 1.
@@ -49,7 +109,7 @@ fn tracer(p: &mut Painter, hx: f64, hy: f64, a: f64, l: f64, c: &[u32], k: f64) 
         p.dot(hx - co * d, hy - s * d, if u < 0.12 { WHITE } else if u < 0.45 { c[5] } else if u < 0.75 { c[4] } else { c[2] }, if u < 0.45 { 1.0 } else { k * (1.25 - u) });
         d += 0.5;
     }
-    p.glow(hx, hy, 9.0, c[4], 0.6 * k);
+    p.glow(hx, hy, TRACER_GLOW, c[4], 0.6 * k);
 }
 
 struct Ricochet {
@@ -70,13 +130,13 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
     let ps = Particles::new(ParticlesOpts { rng: Some(r.clone()), ground: Some(Box::new(|_| 0.0)), sparks: Some(vec![c[6], c[5], c[4], c[2]]), ..Default::default() });
     let lights = Lights::new();
     // the star leans hard along the way out, and barely digs into the floor
-    let mut sp = spikes(&r, o.num("spikes") as usize, OUT, SpikeOpts { len: [6.0, 9.0], w: [1.4, 1.9], fwd: 2.6, back: 0.6, ..SpikeOpts::default() });
+    let mut sp = spikes(&r, o.num("spikes") as usize, OUT, SPIKES);
     for s in sp.iter_mut() {
         if js::sin(s.a) > 0.2 {
-            s.len *= 0.3;
+            s.len *= STAR_DOWN;
         }
         if js::sin(s.a - OUT).abs() > 0.6 {
-            s.len *= 0.65;
+            s.len *= STAR_OFF;
         }
     }
     Box::new(Ricochet { c, st, r, ps, lights, sp, t: 0.0, hit: false })
@@ -88,34 +148,34 @@ impl Sim for Ricochet {
         if !self.hit && self.t >= HIT {
             self.hit = true;
             let (c, st, r) = (&self.c, &self.st, &self.r);
-            self.lights.add(0.0, -2.0, 44.0, c[4], 0.65, 0.25);
-            self.lights.add(0.0, -1.0, 14.0, WHITE, 0.6, 0.06);
+            self.lights.add(0.0, -2.0, LIGHTS[0], c[4], 0.65, 0.25);
+            self.lights.add(0.0, -1.0, LIGHTS[1], WHITE, 0.6, 0.06);
             // sparks skitter on along the floor, skipping, and a few spray higher
             for i in 0..o.num("sparks") as usize {
-                let low = i < 12;
-                let a = OUT + (if low { r.range(-0.22, 0.12) } else { r.range(-0.7, 0.25) });
-                let v = r.range(260.0, 520.0) * (if low { 1.0 } else { 0.7 });
-                let x = r.range(-1.0, 2.0);
-                let life = r.range(0.15, 0.42) * (if low { 1.3 } else { 1.0 });
+                let low = i < LOW_SPARKS;
+                let a = OUT + (if low { r.range(LOW_SPREAD[0], LOW_SPREAD[1]) } else { r.range(HIGH_SPREAD[0], HIGH_SPREAD[1]) });
+                let v = r.range(SPARK_V[0], SPARK_V[1]) * (if low { 1.0 } else { HIGH_V });
+                let x = r.range(SPARK_X[0], SPARK_X[1]);
+                let life = r.range(SPARK_LIFE[0], SPARK_LIFE[1]) * (if low { LOW_LIFE } else { 1.0 });
                 let delay = if low { r.range(0.0, 0.05) } else { 0.0 };
                 self.ps.spawn(P::SPARK, x, -1.0, js::cos(a) * v, js::sin(a) * v, life, WHITE, 1.0, delay, 0);
             }
             // grit kicked up and a scuff of dust
             for i in 0..o.num("grit") as usize {
-                let a = -PI / 2.0 + r.range(-0.2, 0.9);
-                let v = r.range(60.0, 170.0);
-                let x = r.range(0.0, 4.0);
-                let life = r.range(0.6, 0.95);
+                let a = -PI / 2.0 + r.range(GRIT_FAN[0], GRIT_FAN[1]);
+                let v = r.range(GRIT_V[0], GRIT_V[1]);
+                let x = r.range(GRIT_X[0], GRIT_X[1]);
+                let life = r.range(GRIT_LIFE[0], GRIT_LIFE[1]);
                 let col = r.pick(&[st.light, st.body, st.lip]);
                 self.ps.spawn(P::GRIT, x, -1.0, js::cos(a) * v, js::sin(a) * v, life, col, if i < 2 { 2.0 } else { 1.0 }, 0.0, 0);
             }
             for _ in 0..o.num("dust") as usize {
-                let x = r.range(0.0, 8.0);
-                let vx = r.range(20.0, 70.0);
-                let vy = -r.range(4.0, 16.0);
-                let life = r.range(0.25, 0.45);
+                let x = r.range(DUST_X[0], DUST_X[1]);
+                let vx = r.range(DUST_VX[0], DUST_VX[1]);
+                let vy = -r.range(DUST_RISE[0], DUST_RISE[1]);
+                let life = r.range(DUST_LIFE[0], DUST_LIFE[1]);
                 let col = mix(st.dust, WHITE, r.range(0.1, 0.3));
-                let size = r.range(1.2, 2.0);
+                let size = r.range(DUST_SIZE[0], DUST_SIZE[1]);
                 self.ps.spawn(P::DUST, x, -1.0, vx, vy, life, col, size, 0.0, 0);
             }
         }
@@ -132,8 +192,8 @@ impl Sim for Ricochet {
         if u >= 0.0 {
             let heat = js::pow(clamp01(1.0 - u / 0.85), 1.2);
             let fade = 1.0 - smooth(D - 0.4, D - 0.05, t);
-            let l = 12.0 * js::min(1.0, u / 0.03);
-            let mut x = -3.0;
+            let l = SKID.1 * js::min(1.0, u / 0.03);
+            let mut x = SKID.0;
             while x <= l {
                 let q = (x + 3.0) / 15.0;
                 let h = heat * (1.15 - q * 0.6);
@@ -157,7 +217,7 @@ impl Sim for Ricochet {
                 x += 1.0;
             }
             if heat > 0.0 {
-                p.glow_line(-3.0, 0.0, l, 0.0, 5.0, c[3], 0.45 * heat);
+                p.glow_line(SKID.0, 0.0, l, 0.0, SKID.2, c[3], 0.45 * heat);
             }
         }
         p.on(Layer::Base);
@@ -169,24 +229,24 @@ impl Sim for Ricochet {
         if t < HIT {
             // incoming: the tracer races down to the floor
             let d = (HIT - t) * SPEED;
-            tracer(p, -js::cos(IN) * d, -js::sin(IN) * d, IN, 22.0, c, 1.0);
+            tracer(p, -js::cos(IN) * d, -js::sin(IN) * d, IN, IN_TAIL, c, 1.0);
         } else {
             let u = t - HIT;
             // glancing off: a stretched star, then the round skips away, its tail stretching out behind it
             if u < 0.03 {
-                star(p, 0.0, -1.0, &self.sp, 1.0, 1.0, [c[2], c[5], c[4], WHITE], 1.0, 2.0);
+                star(p, 0.0, -1.0, &self.sp, STAR_BEATS[0].0, STAR_BEATS[0].1, [c[2], c[5], c[4], WHITE], 1.0, STAR_HEART);
             } else if u < 0.06 {
-                star(p, 0.0, -1.0, &self.sp, 1.25, 0.55, [c[1], c[4], c[3], c[5]], 1.0, 2.0);
+                star(p, 0.0, -1.0, &self.sp, STAR_BEATS[1].0, STAR_BEATS[1].1, [c[1], c[4], c[3], c[5]], 1.0, STAR_HEART);
             }
-            if u < 0.2 {
-                let head = 4.0 + u * SPEED;
-                let k = 1.0 - u / 0.2;
-                tracer(p, js::cos(OUT) * head, -1.0 + js::sin(OUT) * head, OUT, js::min(head - 2.0, 18.0 + u * 200.0), c, k);
+            if u < OUT_SPAN {
+                let head = OUT_HEAD + u * SPEED;
+                let k = 1.0 - u / OUT_SPAN;
+                tracer(p, js::cos(OUT) * head, -1.0 + js::sin(OUT) * head, OUT, js::min(head - 2.0, OUT_TAIL.0 + u * OUT_TAIL.1), c, k);
             }
             // a thin half ring hugging the floor, swelling and cooling
             let g = (u - 0.02) / 0.2;
             if (0.0..1.0).contains(&g) {
-                let r = 5.0 + 12.0 * (1.0 - js::pow(1.0 - g, 3.0));
+                let r = RING.0 + RING.1 * (1.0 - js::pow(1.0 - g, 3.0));
                 let col = if g < 0.3 { c[5] } else if g < 0.6 { c[4] } else { c[3] };
                 let n = (r * PI * 1.3).ceil();
                 let mut j = 0.0;
@@ -198,8 +258,8 @@ impl Sim for Ricochet {
             }
             let pop = js::exp(-u / 0.045);
             if pop > 0.02 {
-                p.glow(0.0, -2.0, 22.0, c[3], 0.75 * pop);
-                p.glow(0.0, -1.0, 8.0, WHITE, 0.5 * pop);
+                p.glow(0.0, -2.0, POP[0], c[3], 0.75 * pop);
+                p.glow(0.0, -1.0, POP[1], WHITE, 0.5 * pop);
             }
         }
         self.lights.draw(p);

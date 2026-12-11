@@ -1,7 +1,9 @@
 // Mapping a lattice onto a dome by longitude and latitude, the ripple measured over its surface, the rim light
 // and the glancing sparks are adapted from Sprite Fusion's open-source shield
 // (https://www.spritefusion.com/pixel-art-vfx/shield), MIT License, Copyright (c) 2026 Hugo Duprez.
-use super::lib_::{spikes, star, Spike, SpikeOpts};
+use super::lib_::{spike_len, spikes, star, star_r, Spike, SpikeOpts};
+use pixelfx::core::bounds::{reach, spark, twinkle, Fly};
+use pixelfx::core::fx::Geometry;
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -10,7 +12,7 @@ pub static EFFECT: Effect = Effect {
         name: "Shield block",
         desc: "A blow is caught on a half-dome of energy in front of the character: its diamond lattice flashes, a ripple runs over it, sparks glance off, then it blinks out cell by cell.",
         tags: &["impact", "block", "shield", "barrier", "energy", "ripple", "actor", "one-shot"],
-        geometry: fixed!(size: [148.0, 104.0], origin: [40.0, 88.0]),
+        geometry,
         duration: 1.1,
         loop_: false,
         fps: 30.0,
@@ -65,6 +67,43 @@ const RY: f64 = 44.0;
 const HIT_LON: f64 = 1.18;
 const HIT_LAT: f64 = 0.5;
 const GONE: f64 = 0.5;
+// the hit star's spikes, drawn in two beats of (scale, thickness); lights round the hit; the glow over the dome
+const SPIKES: SpikeOpts = SpikeOpts { len: [5.0, 8.0], w: [1.4, 1.9], fwd: 1.2, back: 0.3, jag: 1.0, jit: 0.18 };
+const STAR_BEATS: [(f64, f64); 2] = [(1.0, 1.0), (1.25, 0.55)];
+const STAR_HEART: f64 = 2.0;
+const LIGHTS: [f64; 2] = [40.0, 12.0];
+const DOME_GLOW: f64 = RY * 0.9;
+// glancing sparks leave the hit at `normal + spread`; motes lift off the dome between these longitudes and latitudes
+const SPRAY_SPREAD: [f64; 2] = [-1.2, 0.9];
+const SPRAY_V: [f64; 2] = [130.0, 300.0];
+const SPRAY_LIFT: f64 = 30.0;
+const SPRAY_LIFE: [f64; 2] = [0.15, 0.42];
+const MOTE_LON: [f64; 2] = [0.0, PI / 2.0];
+const MOTE_LAT: [f64; 2] = [0.05, 1.4];
+const MOTE_VX: [f64; 2] = [-10.0, 10.0];
+const MOTE_RISE: [f64; 2] = [10.0, 40.0];
+const MOTE_LIFE: [f64; 2] = [0.2, 0.36];
+const MOTE_SIZE: [f64; 2] = [0.6, 1.4];
+
+// the dome and what leaves it: the cells of its lattice, its floor line, the star where the blow lands, the glow
+// over it and the sparks and motes it throws; none of the options moves any of it
+fn geometry(_: &Opts) -> Geometry {
+    let [hx, hy] = on_dome(HIT_LON, HIT_LAT);
+    let mut e = Extent::new(-CX, RY + 1.0, CX + RX + 2.0, 1.0).union(reach(CX + RX * 0.5, -RY * 0.45, DOME_GLOW));
+    for (sc, th) in STAR_BEATS {
+        e = e.union(Extent::point(hx, hy).grow(star_r(spike_len(&SPIKES), SPIKES.w[1], sc, th, STAR_HEART)));
+    }
+    e = e.union(reach(hx, hy, LIGHTS[0]));
+    let na = normal();
+    let spray = Fly::at(hx + 1.0, hy, SPRAY_LIFE[1]).polar([na + SPRAY_SPREAD[0], na + SPRAY_SPREAD[1]], SPRAY_V).push([0.0; 2], [-SPRAY_LIFT; 2]);
+    let motes = Fly::at(CX, 0.0, MOTE_LIFE[1]).x(0.0, RX).y(-RY, 0.0).speed(MOTE_VX, [-MOTE_RISE[1], -MOTE_RISE[0]]);
+    e.union(spark(&spray, 0.0)).union(twinkle(&motes, MOTE_SIZE[1])).slack().geometry()
+}
+
+// the outward normal of the dome where the blow lands, roughly
+fn normal() -> f64 {
+    js::atan2(-js::sin(HIT_LAT) / RY, (js::cos(HIT_LAT) * js::sin(HIT_LON)) / RX)
+}
 
 // a point on the dome's surface (lon round from facing us, lat up from the floor) to local space
 fn on_dome(lon: f64, lat: f64) -> [f64; 2] {
@@ -91,18 +130,18 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
     let mut ps = Particles::new(ParticlesOpts { rng: Some(r.clone()), ground: Some(Box::new(|_| 0.0)), sparks: Some(s.clone()), ..Default::default() });
     let mut lights = Lights::new();
     let [hx, hy] = on_dome(HIT_LON, HIT_LAT);
-    let sp = spikes(&r, o.num("spikes") as usize, 0.2, SpikeOpts { len: [5.0, 8.0], w: [1.4, 1.9], fwd: 1.2, back: 0.3, ..SpikeOpts::default() });
+    let sp = spikes(&r, o.num("spikes") as usize, 0.2, SPIKES);
 
-    lights.add(hx, hy, 40.0, s[1], 0.7, 0.2);
-    lights.add(hx, hy, 12.0, WHITE, 0.7, 0.06);
+    lights.add(hx, hy, LIGHTS[0], s[1], 0.7, 0.2);
+    lights.add(hx, hy, LIGHTS[1], WHITE, 0.7, 0.06);
     // sparks glance off the dome: out and along its surface, mostly upward
-    let na = js::atan2(-js::sin(HIT_LAT) / RY, (js::cos(HIT_LAT) * js::sin(HIT_LON)) / RX); // the outward normal, roughly
+    let na = normal();
     for i in 0..o.num("spray") as usize {
-        let a = na + r.range(-1.2, 0.9);
-        let v = r.range(130.0, 300.0);
-        let life = r.range(0.15, 0.42);
+        let a = na + r.range(SPRAY_SPREAD[0], SPRAY_SPREAD[1]);
+        let v = r.range(SPRAY_V[0], SPRAY_V[1]);
+        let life = r.range(SPRAY_LIFE[0], SPRAY_LIFE[1]);
         let delay = if i > 10 { r.range(0.01, 0.04) } else { 0.0 };
-        ps.spawn(P::SPARK, hx + 1.0, hy, js::cos(a) * v, js::sin(a) * v - 30.0, life, WHITE, 1.0, delay, 0);
+        ps.spawn(P::SPARK, hx + 1.0, hy, js::cos(a) * v, js::sin(a) * v - SPRAY_LIFT, life, WHITE, 1.0, delay, 0);
     }
     Box::new(ShieldBlock { c, s, r, ps, lights, hx, hy, sp, grid: o.num("grid"), t: 0.0 })
 }
@@ -203,14 +242,14 @@ impl Sim for ShieldBlock {
         let r = &self.r;
         // as cells blink out, little motes of light lift off
         if t > GONE && t < GONE + 0.38 && r.chance(0.5 * o.num("motes")) {
-            let lon = r.range(0.0, PI / 2.0);
-            let lat = r.range(0.05, 1.4);
+            let lon = r.range(MOTE_LON[0], MOTE_LON[1]);
+            let lat = r.range(MOTE_LAT[0], MOTE_LAT[1]);
             let [x, y] = on_dome(lon, lat);
-            let vx = r.range(-10.0, 10.0);
-            let vy = -r.range(10.0, 40.0);
-            let life = r.range(0.2, 0.36);
+            let vx = r.range(MOTE_VX[0], MOTE_VX[1]);
+            let vy = -r.range(MOTE_RISE[0], MOTE_RISE[1]);
+            let life = r.range(MOTE_LIFE[0], MOTE_LIFE[1]);
             let col = if r.chance(0.5) { self.c[6] } else { self.c[5] };
-            let size = r.range(0.6, 1.4);
+            let size = r.range(MOTE_SIZE[0], MOTE_SIZE[1]);
             self.ps.spawn(P::STAR, x, y, vx, vy, life, col, size, 0.0, 0);
         }
         self.ps.update(dt);
@@ -236,12 +275,12 @@ impl Sim for ShieldBlock {
         }
         // the blow: a hot star where it lands, then the sparks glancing off
         if t < 0.03 {
-            star(p, self.hx, self.hy, &self.sp, 1.0, 1.0, [s[3], s[0], s[1], WHITE], 1.0, 2.0);
+            star(p, self.hx, self.hy, &self.sp, STAR_BEATS[0].0, STAR_BEATS[0].1, [s[3], s[0], s[1], WHITE], 1.0, STAR_HEART);
         } else if t < 0.06 {
-            star(p, self.hx, self.hy, &self.sp, 1.25, 0.55, [s[3], s[1], s[2], s[0]], 1.0, 2.0);
+            star(p, self.hx, self.hy, &self.sp, STAR_BEATS[1].0, STAR_BEATS[1].1, [s[3], s[1], s[2], s[0]], 1.0, STAR_HEART);
         }
         self.ps.draw(p, None);
-        p.glow(CX + RX * 0.5, -RY * 0.45, RY * 0.9, c[4], 0.2 * (1.0 - smooth(GONE, GONE + 0.55, t)) + 0.35 * js::exp(-t / 0.08));
+        p.glow(CX + RX * 0.5, -RY * 0.45, DOME_GLOW, c[4], 0.2 * (1.0 - smooth(GONE, GONE + 0.55, t)) + 0.35 * js::exp(-t / 0.08));
         self.lights.draw(p);
     }
 }
