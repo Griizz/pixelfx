@@ -1,4 +1,4 @@
-use super::lib_::{capped_sparks, draw_word, shake, shake_reach, skewed, spark_cap, spell, word_reach, Word, WordItem, WordStyle};
+use super::lib_::{draw_word, shake, shake_reach, skewed, spark_cap, spell, word_reach, Word, WordItem, WordStyle};
 use pixelfx::core::bounds::{box_reach, ember, glow_radius, glow_reach, rect, reach as disc, spark, trig_range, twinkle, Fly};
 use pixelfx::core::*;
 
@@ -182,14 +182,32 @@ fn size_at(u: f64, base: f64, big: f64) -> f64 {
     base + big * js::exp(-u * 26.0) * js::cos(u * 38.0)
 }
 
+// the arcs a ring is cut into, and the speed bands a spark's life is capped over: bounds scan a sim per piece, so
+// few and coarse (a wider piece only widens the box)
+const ARCS: usize = 4;
+const SPEED_BANDS: usize = 3;
+
 // bodies from a ring of `radius` flung outward (angle `a` of each slice of it) that `each` bounds from a launch
 fn ringed(radius: f64, life: f64, each: impl Fn(Fly, [f64; 2]) -> Extent) -> Extent {
-    const SLICES: usize = 24;
+    const SLICES: usize = ARCS;
     (0..SLICES).fold(Extent::ZERO, |e, i| {
         let a = [i as f64 * TAU / SLICES as f64, (i + 1) as f64 * TAU / SLICES as f64];
         let (c, s) = trig_range(a);
         let (x, y) = ([(radius * c[0]).min(0.0), (radius * c[1]).max(0.0)], [(radius * s[0]).min(0.0), (radius * s[1]).max(0.0)]);
         e.union(each(Fly::over(x, y, [0.0; 2], [0.0; 2], life), a))
+    })
+}
+
+// sparks launched from a ring at `v` px/s, their life cut to `cap` px of drag (`spark_cap`) by the slowest of each
+// speed band
+fn ring_sparks(radius: f64, life: f64, v: [f64; 2], lift: f64, cap: f64) -> Extent {
+    ringed(radius, life, |f, a| {
+        let at = |i: usize| v[0] + (v[1] - v[0]) * i as f64 / SPEED_BANDS as f64;
+        (0..SPEED_BANDS).fold(Extent::ZERO, |e, i| {
+            let mut f = f;
+            f.life = f.life.min(spark_cap(at(i), cap));
+            e.union(spark(&f.polar(a, [at(i), at(i + 1)]).push([0.0; 2], [-lift; 2]), f64::INFINITY))
+        })
     })
 }
 
@@ -235,14 +253,14 @@ fn extent(o: &Opts) -> Extent {
         e = e.union(glow_reach(0.0, 0.0, lr, lk));
     }
     if o.num("sparks") > 0.0 {
-        e = e.union(ringed(R + 2.0, SLAM_SPARKS[2], |f, a| capped_sparks(f, a, [90.0, SLAM_SPARKS[0]], 1.0, 1.0, 0.0, SLAM_SPARKS[1], f64::INFINITY)));
+        e = e.union(ring_sparks(R + 2.0, SLAM_SPARKS[2], [90.0, SLAM_SPARKS[0]], 0.0, SLAM_SPARKS[1]));
     }
     if o.num("fuse") > 0.0 {
         e = e.union(ringed(R, FUSE[2], |f, _| skewed(f, [0.0, TAU], [0.0, FUSE[0] * js::hypot(FUSE[3], FUSE[1])], 1.0, 1.0, FUSE[4], |f| spark(f, f64::INFINITY))));
         e = e.union(ringed(R, FUSE[6], |f, a| ember(&f.polar(a, [5.0, FUSE[5]]), 1.0)));
     }
     if o.num("go_sparks") > 0.0 {
-        e = e.union(ringed(R, GO_SPARKS[2], |f, a| capped_sparks(f, a, [120.0, GO_SPARKS[0]], 1.0, 1.0, GO_SPARKS[3], GO_SPARKS[1], f64::INFINITY)));
+        e = e.union(ring_sparks(R, GO_SPARKS[2], [120.0, GO_SPARKS[0]], GO_SPARKS[3], GO_SPARKS[1]));
     }
     if o.num("stars") > 0.0 {
         e = e.union(ringed(GO_STARS[1], GO_STARS[2], |f, a| twinkle(&f.polar(a, [30.0, GO_STARS[0]]).push([0.0; 2], [-GO_STARS[4]; 2]), GO_STARS[3])));

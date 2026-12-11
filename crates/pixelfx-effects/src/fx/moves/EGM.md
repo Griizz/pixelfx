@@ -1,7 +1,7 @@
 # moves
 
 ## Overview
-Composite character moves that chain effects from other categories (melee, projectiles, fire, ice, lightning, …) with an actor `Act`. No `_lib.rs`. Each effect is a `pub static EFFECT: Effect` registered in `src/fx/index.rs`.
+Composite character moves that chain effects from other categories (melee, projectiles, fire, ice, lightning, …) with an actor `Act`. `_lib.rs` holds `cue_reach`, the reach of a cue's child (mirrored when the cue is flipped). Each effect is a `pub static EFFECT: Effect` registered in `src/fx/index.rs`.
 
 ## Interface
 - `arrow-shot.rs` "Arrow shot": `EFFECT` + `act`, `create`; reuses `crate::fx::impacts::hit_spark as spark`, `crate::fx::projectiles::arrow` [arrow-shot.rs:EFFECT]

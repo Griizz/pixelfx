@@ -98,7 +98,7 @@ const SKIRT_VX: [f64; 2] = [3.0, 9.5];
 const SKIRT_VY: [f64; 2] = [2.0, 15.0];
 const SKIRT_LIFE: [f64; 2] = [1.1, 2.0];
 const SKIRT_SIZE: [f64; 2] = [4.0, 7.0];
-const SKIRT_RAD: f64 = 1.0 / 6.0;
+const SKIRT_DIV: f64 = 6.0;
 const ROCK_X: [f64; 2] = [-0.4, 0.4];
 const ROCK_VX: [f64; 2] = [-9.0, 9.0];
 const ROCK_VX_K: f64 = 0.25;
@@ -126,7 +126,7 @@ const COLUMN_VY: [f64; 2] = [60.0, 190.0];
 const COLUMN_K: f64 = 0.6;
 const COLUMN_LIFE: [f64; 2] = [1.6, 2.6];
 const COLUMN_SIZE: [f64; 2] = [5.0, 9.0];
-const COLUMN_RAD: f64 = 1.0 / 7.0;
+const COLUMN_DIV: f64 = 7.0;
 
 // `v` scaled by `k`
 fn sc(v: [f64; 2], k: f64) -> [f64; 2] {
@@ -171,7 +171,7 @@ fn extent(o: &Opts) -> Extent {
     }
     // the ground's part: dust rolling out, rocks (and the dust they kick up), grit and the dust column
     let skirt = Fly::over([-SKIRT_X * rad, SKIRT_X * rad], [-SKIRT_Y[1] - SKIRT_Y_RAD * rad, -SKIRT_Y[0]], sc([-SKIRT_VX[1], SKIRT_VX[1]], rad), [-SKIRT_VY[1], -SKIRT_VY[0]], SKIRT_LIFE[1]);
-    e = e.union(soft(&skirt, SKIRT_SIZE[1] + rad * SKIRT_RAD));
+    e = e.union(soft(&skirt, SKIRT_SIZE[1] + rad / SKIRT_DIV));
     if on("rocks") {
         let s = ROCK_S[1];
         let f = Fly::at(0.0, ROCK_Y, ROCK_LIFE[1]).x(ROCK_X[0] * rad, ROCK_X[1] * rad).speed(sc(ROCK_VX, rad * ROCK_VX_K), [-ROCK_VY[1] * rad * ROCK_VY_K, -ROCK_VY[0] * rad * ROCK_VY_K]);
@@ -186,7 +186,7 @@ fn extent(o: &Opts) -> Extent {
         pen.keep(bounds::grit(&f, 0.0, 2.0).grow(-2.0), 5.5)
     }));
     let column = Fly::over(sc(COLUMN_X, rad), [-COLUMN_Y[1] * rad, -COLUMN_Y[0]], COLUMN_VX, [-COLUMN_VY[1] * EARTH * COLUMN_K, -COLUMN_VY[0] * EARTH * COLUMN_K], COLUMN_LIFE[1]);
-    e = e.union(soft(&column, COLUMN_SIZE[1] * size.sqrt() + rad * COLUMN_RAD));
+    e = e.union(soft(&column, COLUMN_SIZE[1] * size.sqrt() + rad / COLUMN_DIV));
     e
 }
 
@@ -384,7 +384,7 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
         let vx = sg * r.roll(SKIRT_VX) * rad;
         let vy = -r.roll(SKIRT_VY);
         let life = r.roll(SKIRT_LIFE);
-        let sz = r.roll(SKIRT_SIZE) + rad * SKIRT_RAD;
+        let sz = r.roll(SKIRT_SIZE) + rad / SKIRT_DIV;
         let dl = r.range(0.0, 0.06);
         ps.spawn(P::SMOKE, x, yy, vx, vy, life, st.dust, sz, dl, PF::BIG);
     }
@@ -415,7 +415,7 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
         let vx = r.roll(COLUMN_VX);
         let vy = -r.roll(COLUMN_VY) * earth * COLUMN_K;
         let life = r.roll(COLUMN_LIFE);
-        let sz = r.roll(COLUMN_SIZE) * size.sqrt() + rad * COLUMN_RAD;
+        let sz = r.roll(COLUMN_SIZE) * size.sqrt() + rad / COLUMN_DIV;
         let dl = r.range(0.0, 0.15);
         ps.spawn(P::SMOKE, x, yy, vx, vy, life, st.dust, sz, dl, PF::BIG);
     }

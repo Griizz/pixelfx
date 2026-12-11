@@ -363,6 +363,17 @@ mod tests {
     }
 
     #[test]
+    fn the_offset_grid_is_a_power_of_two_so_a_whole_origin_plus_an_offset_is_exact() {
+        assert_eq!(OFFSET_GRID.log2().fract(), 0.0);
+        for v in [3.5 - 4e-15, 0.1, 1.0 / 3.0, 119.999_999_999_999_99, -7.7] {
+            let g = CueNum::N(v).at(0.0);
+            for origin in [1.0, 37.0, 300.0, 4096.0] {
+                assert_eq!((origin + g) - origin, g, "{origin} + {g}");
+            }
+        }
+    }
+
+    #[test]
     fn a_looping_cue_goes_on_past_its_effects_length_until_its_until() {
         assert_eq!(base(&LOOPING_CUE, &[], 0.1), [(O, A)]);
         assert_eq!(base(&LOOPING_CUE, &[], 0.3), [(O, A)], "the effect is 0.2 s long, but it loops");

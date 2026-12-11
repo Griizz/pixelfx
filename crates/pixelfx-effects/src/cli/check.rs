@@ -184,11 +184,25 @@ fn median_note(ms: &mut [f64], timing: bool, notes: &mut Vec<String>) {
     }
 }
 
-fn check(id: &str, timing: bool, extremes: bool, errs: &mut Vec<String>, notes: &mut Vec<String>) -> Result<(), String> {
+/// An effect of this binary and its source text.
+type Loaded = (&'static Effect, String);
+type Load = fn(&str) -> Result<Loaded, String>;
+
+fn load_source(id: &str) -> Result<Loaded, String> {
     let fx = load_effect(id)?;
-    let meta = &fx.meta;
     let file = pjoin(&[&fx_dir(), &format!("{id}.rs")]);
     let src = std::fs::read_to_string(&file).map_err(|_| format!("ENOENT: no such file or directory, open '{file}'"))?;
+    Ok((fx, src))
+}
+
+fn check(id: &str, load: Load, timing: bool, extremes: bool, errs: &mut Vec<String>, notes: &mut Vec<String>) -> Result<(), String> {
+    let (fx, src) = load(id)?;
+    check_fx(fx, &src, timing, extremes, errs, notes)
+}
+
+/// Everything `check` finds in one effect whose source is `src`.
+fn check_fx(fx: &'static Effect, src: &str, timing: bool, extremes: bool, errs: &mut Vec<String>, notes: &mut Vec<String>) -> Result<(), String> {
+    let meta = &fx.meta;
     // the canvas of the default look
     let Canvas { size, origin, .. } = canvas(fx, &RenderOpts::default(), meta.fps);
     // meta
@@ -417,9 +431,9 @@ fn extreme_looks(defaults: &Json, controls: &[Control]) -> Vec<(String, f64)> {
     option_looks(defaults, &nums).into_iter().filter_map(|(k, v)| if let Json::Num(x) = v { Some((k, x)) } else { None }).collect()
 }
 
-/// A drawing outside its canvas: the default look at seeds 1, 2, 3 and 7 and, with `extremes`, each Num and
-/// Count control at its min and max (other options default, seed 1), each baked with a margin so the overshoot
-/// shows. A pixel on any layer past the canvas is a warning naming the seed, side and distance: the canvas is a
+/// A drawing outside its canvas: the default look at seeds 1, 2, 3 and 7 and at its own default seed and, with
+/// `extremes`, each Num and Count control at its min and max (other options default, seed 1), each baked with a
+/// margin so the overshoot shows. A pixel on any layer past the canvas is a warning naming the seed, side and distance: the canvas is a
 /// fit of the effect's reach, and what lies outside is cut off. Screen effects draw to a screen that clips by
 /// design and are exempt. A look that panics is an error.
 fn spill_warnings(fx: &'static Effect, opts: &Opts, defaults: &Json, extremes: bool, errs: &mut Vec<String>, warns: &mut Vec<String>) {
@@ -431,7 +445,12 @@ fn spill_warnings(fx: &'static Effect, opts: &Opts, defaults: &Json, extremes: b
         o.set("seed", seed);
         o
     };
-    for seed in SEEDS {
+    // the look the effect ships with is baked too, whatever its seed
+    let own = match opts.get("seed") {
+        Some(Json::Num(x)) if !SEEDS.contains(x) => Some(*x),
+        _ => None,
+    };
+    for seed in SEEDS.into_iter().chain(own) {
         let (size, over) = look_overshoot(fx, &at(seed));
         warns.extend(spill_message(&format!("seed {}", js::num_to_string(seed)), size, over));
     }
@@ -475,7 +494,8 @@ fn check_controls(fx: &'static Effect, opts: &Opts, defaults: &Json, errs: &mut 
 
 /// A draw-only effect paints a frame from its time alone: the default look baked in order (`step`) and baked in
 /// reverse on another thread (`frame_at`, so no thread-local cache carries over) gives the same pixels. A hash of
-/// each frame's layers is compared.
+/// each frame's layers is compared. This sees state kept per thread (`thread_local!`); state shared by the whole
+/// process (a `static` cache) is the same on both threads and goes unseen.
 fn check_paint_order(fx: &'static Effect, opts: &Opts, errs: &mut Vec<String>) {
     let ro = RenderOpts { options: Some(opts.clone()), ..Default::default() };
     let hash = |bake: &Bake| {
@@ -610,9 +630,9 @@ fn control_errors(defaults: &Json, controls: &[Control]) -> Vec<String> {
 /// One effect's errors and notes.
 type Checked = (Vec<String>, Vec<String>);
 
-fn check_one(id: &str, timing: bool, extremes: bool) -> Checked {
+fn check_one(id: &str, load: Load, timing: bool, extremes: bool) -> Checked {
     let (mut errs, mut notes) = (Vec::new(), Vec::new());
-    let res = catch_unwind(AssertUnwindSafe(|| check(id, timing, extremes, &mut errs, &mut notes)));
+    let res = catch_unwind(AssertUnwindSafe(|| check(id, load, timing, extremes, &mut errs, &mut notes)));
     let msg = match res {
         Ok(Ok(())) => None,
         Ok(Err(e)) => Some(e),
@@ -625,10 +645,18 @@ fn check_one(id: &str, timing: bool, extremes: bool) -> Checked {
 }
 
 pub fn run(args: &[String]) -> i32 {
+    let (code, out) = run_with(args, |a| if a.is_empty() { all_ids() } else { resolve_ids(a) }, load_source);
+    print!("{out}");
+    code
+}
+
+/// `run` over the ids `ids` picks for the arguments (what is left of them once the flags are taken) and the effects
+/// `load` finds: the exit code and what it prints.
+fn run_with(args: &[String], ids: fn(&[String]) -> Vec<String>, load: Load) -> (i32, String) {
     let timing = args.iter().any(|a| a == "--timing");
     let extremes = args.iter().any(|a| a == "--extremes");
     let args: Vec<String> = args.iter().filter(|a| *a != "--timing" && *a != "--extremes").cloned().collect();
-    let ids = if !args.is_empty() { resolve_ids(&args) } else { all_ids() };
+    let ids = ids(&args);
     // each effect's check is independent: workers take the next id, results are printed in id order
     let next = AtomicUsize::new(0);
     let results: Vec<Mutex<Option<Checked>>> = ids.iter().map(|_| Mutex::new(None)).collect();
@@ -642,12 +670,13 @@ pub fn run(args: &[String]) -> i32 {
                     if i >= ids.len() {
                         break;
                     }
-                    *results[i].lock().unwrap() = Some(check_one(&ids[i], timing, extremes));
+                    *results[i].lock().unwrap() = Some(check_one(&ids[i], load, timing, extremes));
                 })
                 .expect("spawn a check worker");
         }
     });
     let (mut fails, mut warns) = (0, 0);
+    let mut out = String::new();
     for (id, slot) in ids.iter().zip(results) {
         let (errs, notes) = slot.into_inner().unwrap().expect("every id is checked");
         if !errs.is_empty() {
@@ -665,15 +694,11 @@ pub fn run(args: &[String]) -> i32 {
         };
         if !errs.is_empty() || !notes.is_empty() || ids.len() < 40 {
             let lines: String = errs.iter().chain(&notes).map(|s| format!("\n      {s}")).collect();
-            println!("{tag}  {id}{lines}");
+            out.push_str(&format!("{tag}  {id}{lines}\n"));
         }
     }
-    println!("\n{} effects: {} pass, {fails} fail, {warns} with warnings", ids.len(), ids.len() - fails);
-    if fails > 0 {
-        1
-    } else {
-        0
-    }
+    out.push_str(&format!("\n{} effects: {} pass, {fails} fail, {warns} with warnings\n", ids.len(), ids.len() - fails));
+    (if fails > 0 { 1 } else { 0 }, out)
 }
 
 #[cfg(test)]
@@ -843,7 +868,7 @@ mod tests {
     }
     const fn timed(name: &'static str, draw: pixelfx::core::fx::DrawFn) -> Effect {
         Effect {
-            meta: pixelfx::core::fx::Meta { name, canvas: pixelfx::fixed!(size: [64.0, 64.0], origin: [32.0, 32.0]), duration: 0.5, ..pixelfx::core::fx::Meta::DEFAULT },
+            meta: pixelfx::core::fx::Meta { name, desc: "a fixture that paints from a cache", tags: &["test"], canvas: pixelfx::fixed!(size: [64.0, 64.0], origin: [32.0, 32.0]), duration: 0.5, ..pixelfx::core::fx::Meta::DEFAULT },
             draw: Some(draw),
             ..Effect::EMPTY
         }
@@ -872,7 +897,7 @@ mod tests {
     /// An 8x8 canvas with the origin at its centre: local x -4..=3 is inside.
     const fn boxed(name: &'static str, options: &'static str, controls: &'static [Control], draw: pixelfx::core::fx::DrawFn) -> Effect {
         Effect {
-            meta: Meta { name, canvas: pixelfx::fixed!(size: [8.0, 8.0], origin: [4.0, 4.0]), duration: 0.1, options, controls, ..Meta::DEFAULT },
+            meta: Meta { name, desc: "a fixture that draws a few cells", tags: &["test"], canvas: pixelfx::fixed!(size: [8.0, 8.0], origin: [4.0, 4.0]), duration: 0.1, options, controls, ..Meta::DEFAULT },
             draw: Some(draw),
             ..Effect::EMPTY
         }
@@ -989,5 +1014,121 @@ mod tests {
     #[test]
     fn screen_effects_may_draw_past_their_canvas() {
         assert!(spill(&SCREEN, true).is_empty());
+    }
+
+    /// Two cells past the right edge, on every frame at every seed.
+    fn outside(p: &mut Painter<'_>, _t: f64, _o: &Opts) {
+        p.px(0.0, 0.0, 0xff00_00ff);
+        p.px(5.0, 0.0, 0xff00_00ff);
+    }
+    static OUTSIDE: Effect = boxed("test-outside", r#"{ "seed": 1 }"#, &[], outside);
+
+    /// Inside on the first frames, one cell past the bottom once a third of the effect has played.
+    fn drifting(p: &mut Painter<'_>, t: f64, _o: &Opts) {
+        p.px(0.0, if t > 0.05 { 4.0 } else { 0.0 }, 0xff00_00ff);
+    }
+    static DRIFTING: Effect = boxed("test-drifting", r#"{ "seed": 1 }"#, &[], drifting);
+
+    /// Past the right edge at the effect's own seed 5 only.
+    fn seeded(p: &mut Painter<'_>, _t: f64, o: &Opts) {
+        p.px(0.0, 0.0, 0xff00_00ff);
+        if o.num("seed") == 5.0 {
+            p.px(4.0, 0.0, 0xff00_00ff);
+        }
+    }
+    static SEED_FIVE: Effect = boxed("test-seed-five", r#"{ "seed": 5 }"#, &[], seeded);
+
+    /// What `check_fx` finds in `fx`: its errors and notes.
+    fn checked(fx: &'static Effect, extremes: bool) -> Checked {
+        let (mut errs, mut notes) = (Vec::new(), Vec::new());
+        check_fx(fx, "", false, extremes, &mut errs, &mut notes).unwrap_or_else(|e| errs.push(e));
+        (errs, notes)
+    }
+    fn past(notes: Vec<String>) -> Vec<String> {
+        notes.into_iter().filter(|n| n.contains("px past")).collect()
+    }
+
+    #[test]
+    fn check_warns_about_a_drawing_outside_its_canvas_and_does_not_fail_it() {
+        let (errs, notes) = checked(&OUTSIDE, false);
+        assert!(errs.is_empty(), "{errs:?}");
+        let past = past(notes);
+        assert_eq!(past.len(), SEEDS.len(), "{past:?}");
+        assert_eq!(past[0], "seed 1: 2 px past the right of the 8x8 canvas");
+    }
+
+    #[test]
+    fn check_sees_a_frame_that_strays_only_after_the_first() {
+        let (errs, notes) = checked(&DRIFTING, false);
+        assert!(errs.is_empty(), "{errs:?}");
+        assert_eq!(past(notes)[0], "seed 1: 1 px past the bottom of the 8x8 canvas");
+    }
+
+    #[test]
+    fn check_bakes_the_look_at_the_effects_own_seed_too() {
+        let (errs, notes) = checked(&SEED_FIVE, false);
+        assert!(errs.is_empty(), "{errs:?}");
+        assert_eq!(past(notes), ["seed 5: 1 px past the right of the 8x8 canvas"]);
+    }
+
+    #[test]
+    fn check_leaves_a_drawing_that_stays_inside_without_a_warning() {
+        let (errs, notes) = checked(&INSIDE, true);
+        assert!(errs.is_empty() && past(notes).is_empty(), "{errs:?}");
+    }
+
+    #[test]
+    fn check_finds_a_stale_cache_by_painting_out_of_order() {
+        let (errs, _) = checked(&STALE_FX, false);
+        assert_eq!(errs.len(), 1, "{errs:?}");
+        assert!(errs[0].ends_with("differs when painted out of order"), "{errs:?}");
+        assert!(checked(&STATELESS_FX, false).0.is_empty());
+    }
+
+    #[test]
+    fn check_needs_extremes_to_see_a_control_that_spills_only_at_its_max() {
+        assert!(past(checked(&REACHING, false).1).is_empty());
+        assert_eq!(past(checked(&REACHING, true).1), ["reach = 6 (seed 1): 3 px past the right of the 8x8 canvas"]);
+    }
+
+    fn ids(_: &[String]) -> Vec<String> {
+        ["test/inside", "test/outside", "test/reaching", "test/stale"].map(String::from).to_vec()
+    }
+    fn warned(_: &[String]) -> Vec<String> {
+        ["test/inside", "test/outside"].map(String::from).to_vec()
+    }
+    fn load(id: &str) -> Result<Loaded, String> {
+        let fx = match id {
+            "test/inside" => &INSIDE,
+            "test/outside" => &OUTSIDE,
+            "test/reaching" => &REACHING,
+            "test/stale" => &STALE_FX,
+            _ => return Err(format!("no effect {id}")),
+        };
+        Ok((fx, String::new()))
+    }
+    fn run(args: &[&str], ids: fn(&[String]) -> Vec<String>) -> (i32, String) {
+        run_with(&args.iter().map(|a| a.to_string()).collect::<Vec<_>>(), ids, load)
+    }
+
+    #[test]
+    fn a_warning_is_listed_but_does_not_change_the_exit_code() {
+        let (code, out) = run(&[], warned);
+        assert_eq!(code, 0, "{out}");
+        assert!(out.contains("warn  test/outside\n") && out.contains("      seed 1: 2 px past the right of the 8x8 canvas\n"), "{out}");
+    }
+
+    #[test]
+    fn an_error_from_the_paint_order_check_fails_the_run() {
+        let (code, out) = run(&[], ids);
+        assert_eq!(code, 1, "{out}");
+        assert!(out.contains("FAIL  test/stale\n      frame 0 differs when painted out of order"), "{out}");
+    }
+
+    #[test]
+    fn the_extremes_flag_reaches_the_bakes() {
+        let spill = "reach = 6 (seed 1): 3 px past the right of the 8x8 canvas";
+        assert!(!run(&[], ids).1.contains(spill));
+        assert!(run(&["--extremes"], ids).1.contains(spill));
     }
 }

@@ -53,10 +53,6 @@ impl Extent {
     pub fn grow(self, m: f64) -> Extent {
         Extent { l: self.l + m, t: self.t + m, r: self.r + m, b: self.b + m }
     }
-    /// Width and height.
-    pub fn size(self) -> [f64; 2] {
-        [self.l + self.r, self.t + self.b]
-    }
     /// The reach a canvas is cut to: each side times its axis' factor in `fit` (`[width, height]`: the horizontal
     /// factor scales left and right, the vertical top and bottom), plus `PAD` px.
     pub fn fitted(self, fit: [f64; 2]) -> Extent {

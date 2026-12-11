@@ -7,7 +7,7 @@ use pixelfx::core::bake::{holds, Bake};
 use pixelfx::core::fx::{clamp_u8, composite_layers, Bg, Effect, Frame};
 use pixelfx::core::js::{self, Json};
 use pixelfx::core::painter::Layer;
-use pixelfx::core::render::{canvas, Crop, RenderOpts, Rendered};
+use pixelfx::core::render::{Crop, Rendered};
 use std::collections::HashMap;
 use std::io::Write;
 use std::path::Path;
@@ -424,10 +424,24 @@ pub fn pick_frames(n: usize, max: f64) -> Vec<usize> {
     (0..len).map(|i| js::round((i as f64 * (n as f64 - 1.0)) / (max - 1.0)) as usize).collect()
 }
 
+/// The heading of a contact sheet: the id, the size of the frames drawn (the look's, whatever its options), length, frame count and kind.
+fn contact_title(id: &str, fx: &Effect, r: &Rendered) -> String {
+    let m = &fx.meta;
+    format!(
+        "{id}  {}x{}  {}S  {}F @{}  {}",
+        r.w,
+        r.h,
+        js::num_to_string(m.duration),
+        r.frames.len(),
+        js::num_to_string(r.fps),
+        if m.loop_ { "LOOP" } else { "ONE-SHOT" }
+    )
+}
+
 /// A contact sheet: frames in a grid, labelled, scaled to stay readable. Returns a PNG.
 pub fn contact_sheet(id: &str, fx: &'static Effect, r: &Rendered, max: f64, zoom: Option<f64>) -> Vec<u8> {
     let width = 1600.0;
-    let (w, h, fps) = (r.w as f64, r.h as f64, r.fps);
+    let (w, h) = (r.w as f64, r.h as f64);
     let idx = pick_frames(r.frames.len(), max);
     let n = idx.len() as f64;
     let k = zoom.unwrap_or_else(|| js::max(1.0, js::min(6.0, ((width - 16.0) / js::min(n, 6.0) / (w + 6.0)).floor())));
@@ -436,17 +450,7 @@ pub fn contact_sheet(id: &str, fx: &'static Effect, r: &Rendered, max: f64, zoom
     let rows = (n / cols).ceil();
     let head = 30.0;
     let mut img = Canvas::new(size(pad + cols * (cw + pad)), size(head + rows * (ch + label + pad) + pad), [12, 11, 16, 255]);
-    let m = &fx.meta;
-    let size_of_look = canvas(fx, &RenderOpts::default(), m.fps).size;
-    let title = format!(
-        "{id}  {}x{}  {}S  {}F @{}  {}",
-        js::num_to_string(size_of_look[0]),
-        js::num_to_string(size_of_look[1]),
-        js::num_to_string(m.duration),
-        r.frames.len(),
-        js::num_to_string(fps),
-        if m.loop_ { "LOOP" } else { "ONE-SHOT" }
-    );
+    let title = contact_title(id, fx, r);
     img.text(&title, pad as i64, 8, 3, LABEL);
     let (k, cols) = (size(k), size(cols));
     let (cw, ch) = (r.w * k, r.h * k);
@@ -683,4 +687,18 @@ pub fn save(file: &str, buf: &[u8]) -> String {
     mkdir_for(file);
     std::fs::write(file, buf).unwrap_or_else(|e| panic!("{e}: {file}"));
     file.to_string()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_contact_sheet_is_titled_with_the_size_of_the_frames_it_shows_not_the_default_looks() {
+        let fx = load_effect("fire/torch").unwrap();
+        let r = Rendered { w: 7, h: 5, fps: 12.0, n: 0, frames: Vec::new(), margin: 0, pivot: [0.0, 0.0] };
+        let title = contact_title("fire/torch", fx, &r);
+        assert!(title.starts_with("fire/torch  7x5  "), "{title}");
+        assert!(title.contains("0F @12"), "{title}");
+    }
 }

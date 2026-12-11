@@ -19,7 +19,7 @@ use pixelfx::core::color::pal;
 use pixelfx::core::fx::{clear_frame, composite, composite_layers, create_frame, create_fx, create_split_frame, painter_for, Bg, Effect, Frame, FxInstance, Opts};
 use pixelfx::core::js::{self, Json};
 use pixelfx::core::painter::{Layer, Pass};
-use pixelfx::core::render::{canvas, Crop, RenderOpts};
+use pixelfx::core::render::{canvas, instance, Crop, RenderOpts};
 use pixelfx::core::scene::{backdrop, BACKDROPS};
 use crate::fx::categories::CATEGORIES;
 use wasm_bindgen::prelude::*;
@@ -244,10 +244,11 @@ impl SheetFrames {
 pub fn sheet_frames(id: &str, options: &str) -> Result<SheetFrames, JsError> {
     let e = effect(id)?;
     let m = &e.meta;
-    let c = canvas(e, &RenderOpts { options: Some(opts(options)?), ..RenderOpts::default() }, m.fps);
+    let ro = RenderOpts { options: Some(opts(options)?), ..RenderOpts::default() };
+    let c = canvas(e, &ro, m.fps);
     let (w, h) = (c.size[0] as usize, c.size[1] as usize);
     let n = js::max(1.0, js::round(m.duration * m.fps) + if m.loop_ { 0.0 } else { 1.0 }) as usize;
-    let mut inst = create_fx(e, &opts(options)?);
+    let mut inst = instance(e, &ro);
     let mut frame = create_frame(w, h, 0, 0);
     let mut full = vec![0u8; n * w * h * 4];
     for (i, px) in full.chunks_exact_mut(w * h * 4).enumerate() {

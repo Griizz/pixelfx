@@ -79,8 +79,12 @@ impl Crop {
     }
     /// The union of the drawn pixels (alpha above 0) of every RGBA buffer in `bufs`, all `w` x `h`, grown by 1 px and
     /// clamped to the canvas. Pass every frame of every layer of a bake, so one crop serves a whole sheet. When
-    /// nothing is drawn it is the 1 x 1 cell of `origin` (clamped into the canvas), so a sheet never has an empty cell.
+    /// nothing is drawn it is the 1 x 1 cell of `origin` (clamped into the canvas), so a sheet never has an empty cell
+    /// (a canvas without width or height has none to give: its crop is empty).
     pub fn fit<'a>(w: usize, h: usize, origin: [f64; 2], bufs: impl IntoIterator<Item = &'a [u8]>) -> Crop {
+        if w == 0 || h == 0 {
+            return Crop { x: 0, y: 0, w: 0, h: 0 };
+        }
         let (mut x0, mut y0, mut x1, mut y1) = (w, h, 0, 0);
         for buf in bufs {
             for (y, row) in buf.chunks_exact(w * 4).enumerate() {
@@ -352,6 +356,14 @@ mod tests {
         assert_eq!(c.pivot([4.0, 3.0]), [2.0, 2.0]);
     }
 
+    #[test]
+    fn crop_of_a_canvas_without_width_or_height_is_empty() {
+        let empty = Crop { x: 0, y: 0, w: 0, h: 0 };
+        assert_eq!(Crop::fit(0, 5, [0.0, 0.0], [&[][..]]), empty);
+        assert_eq!(Crop::fit(0, 0, [3.0, 2.0], []), empty);
+        assert_eq!(Crop::fit(4, 0, [1.0, 0.0], [&[][..]]), empty);
+    }
+
     fn geo(o: &Opts) -> Geometry {
         let w = o.num("w");
         Geometry { size: [w, 6.0], origin: [w / 2.0, 5.0] }
@@ -406,6 +418,26 @@ mod tests {
         // NARROW (fit [1, 2]): l 18, t 14, r 28, b 18
         assert_eq!(NARROW.meta.canvas.extent(&Opts::from_json(NARROW.meta.options())), Extent::new(18.0, 14.0, 28.0, 18.0));
         assert_eq!(FIXED.meta.canvas.extent(&Opts::new()), Extent::new(3.0, 4.0, 13.0, 5.0));
+    }
+
+    fn at_origin(p: &mut Painter<'_>, _t: f64, _o: &Opts) {
+        p.px(0.0, 0.0, RED);
+    }
+    static ORIGIN_DOT: Effect = Effect { meta: REACH_META, draw: Some(at_origin), ..Effect::EMPTY };
+
+    #[test]
+    fn an_instance_draws_at_the_origin_of_the_canvas_of_its_own_options() {
+        // l = 10 puts the origin at 23 px, l = 40 at 68: the instance follows the look it is given
+        for l in [10.0, 40.0] {
+            let mut o = Opts::new();
+            o.set("l", l);
+            let ro = RenderOpts { options: Some(o), ..RenderOpts::default() };
+            let Canvas { size: [w, h], origin: [ox, oy], .. } = canvas(&ORIGIN_DOT, &ro, 30.0);
+            let mut frame = create_frame(w as usize, h as usize, 0, 0);
+            instance(&ORIGIN_DOT, &ro).draw(&mut frame, None);
+            let lit: Vec<usize> = (0..frame.color.len()).filter(|&i| frame.color[i] >> 24 != 0).collect();
+            assert_eq!(lit, [oy as usize * w as usize + ox as usize], "l = {l}");
+        }
     }
 
     fn tick(p: &mut Painter<'_>, t: f64, _o: &Opts) {
