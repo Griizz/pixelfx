@@ -2,6 +2,7 @@
 // adapted from Sprite Fusion's open-source movement (https://www.spritefusion.com/pixel-art-vfx/movement),
 // MIT License, Copyright (c) 2026 Hugo Duprez.
 use super::lib_::{body_of, rim_of, Body, RimPx};
+use pixelfx::core::bounds::{cell_box, drift, ellipse_reach, glow_radius, glow_reach, ray_reach, reach, sweep, times, twinkle, Fly};
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -10,7 +11,7 @@ pub static EFFECT: Effect = Effect {
         name: "Disintegrate",
         desc: "The character crackles with light, flashes white, then peels away from the head down: each pixel flares white-hot and streams off on the wind as a cooling mote of light.",
         tags: &["spawn", "death", "disintegrate", "dissolve", "pixels", "energy", "light", "one-shot"],
-        canvas: fixed!(size: [176.0, 100.0], origin: [48.0, 86.0]),
+        canvas: reach!(extent),
         duration: 3.4,
         loop_: false,
         fps: 30.0,
@@ -65,6 +66,52 @@ const FLASH: f64 = 0.42;
 const WHITE_T: f64 = 0.07;
 const P0: f64 = FLASH + WHITE_T;
 const CORE_Y: f64 = -20.0;
+
+// what reaches: the charge (the rim's glows, the streaks pulled in: start distance and flattening), the flash (white
+// glow, sparkle, lights, the ring), the peel's line and glow, the pool of light on the floor; the motes (outward
+// speed share of the start x and its push, the lift, life, how the gust and the noise push, the drag, how far a
+// trail and a glow reach) and the stars thrown at the flash and by the peel
+const RIM_GLOW: [(f64, f64); 2] = [(26.0, 0.42), (12.0, 0.25)];
+const STREAK_D: [f64; 2] = [22.0, 44.0];
+const STREAK_FLAT: f64 = 0.9;
+const STREAK_REACH: f64 = 7.0;
+const STREAK_FLOOR: f64 = -3.0;
+const ASH_LIFE: [f64; 2] = [0.7, 1.2];
+const ASH_PUSH: f64 = 30.0;
+const ASH_DRAG: f64 = 1.2;
+const WHITE_GLOW: (f64, f64) = (34.0, 0.7);
+const WHITE_SPARKLE: (f64, f64, f64) = (-3.0, 9.0, 0.5);
+const LIGHT: [(f64, f64); 2] = [(64.0, 0.85), (30.0, 0.8)];
+const RING: [f64; 3] = [6.0, 30.0, 0.18];
+const PEEL_LINE: (f64, f64, f64, f64) = (10.0, 8.0, 0.32, 0.2);
+const PEEL_GLOW: (f64, f64) = (22.0, 0.2);
+const POOL: (f64, f64) = (30.0, 0.22);
+const BURST_AT: [f64; 2] = [6.0, 10.0];
+const BURST_V: [f64; 2] = [50.0, 150.0];
+const BURST_FLAT: f64 = 0.7;
+const BURST_LIFT: f64 = 25.0;
+const BURST_LIFE: [f64; 2] = [0.35, 0.8];
+const BURST_SIZE: [f64; 2] = [0.6, 1.8];
+const STAR_VX: [f64; 2] = [-6.0, 14.0];
+const STAR_VY: [f64; 2] = [-26.0, -8.0];
+const STAR_LIFE: [f64; 2] = [0.6, 1.1];
+const STAR_SIZE: [f64; 2] = [1.0, 2.2];
+const OUT: [f64; 2] = [2.0, 6.0];
+const OUT_PUSH: [f64; 2] = [-6.0, 16.0];
+const ASH_OUT: f64 = 0.4;
+const MOTE_LIFE: [f64; 2] = [0.9, 1.7];
+const MOTE_VY: [f64; 2] = [-46.0, -8.0];
+const MOTE_LIFT: [f64; 2] = [0.4, 1.4];
+const GUST: [f64; 2] = [0.7, 0.5];
+const GUST_FADE: f64 = 0.55;
+const WIND_PUSH: f64 = 100.0;
+const WIND_NOISE: f64 = 30.0;
+const UP_PUSH: f64 = 30.0;
+const UP_NOISE: f64 = 42.0;
+const MOTE_DRAG: f64 = 1.5;
+const TRAIL: f64 = 2.4;
+const MOTE_GLOW: (f64, f64) = (2.5, 0.16);
+const ASH_GLOW: (f64, f64) = (3.0, 0.3);
 
 pub fn actor_alpha(t: f64, _o: &Opts) -> f64 {
     if t < FLASH - 0.1 {
@@ -131,7 +178,50 @@ fn front(t: f64, peel: f64) -> f64 {
     -0.06 + 1.14 * ease::in_out_sine(clamp01((t - P0) / peel))
 }
 fn gust(t: f64) -> f64 {
-    0.7 + 0.5 * (noise(t * 1.6, 11.0) * 0.5 + 0.5)
+    GUST[0] + GUST[1] * (noise(t * 1.6, 11.0) * 0.5 + 0.5)
+}
+
+// the body's box (its rim a cell more); the charge: its glows, the streaks pulled in from round the core (the
+// farthest start and the trail behind, not below the floor); the flash: lights, white glow, sparkle, ring; the peel's
+// line and glow along the body's height; the pool of light; the motes (start in the body, outward speed by start x,
+// forces of the gust and noise, kept inside the ranges the noise and fade allow; the ash only on the floor) and the
+// stars thrown at the flash and by the peel
+fn extent(o: &Opts) -> Extent {
+    let a = o.actor().unwrap();
+    let (w, rise) = (o.num("wind"), o.num("rise"));
+    let at = |r: f64| reach(0.0, CORE_Y, r);
+    let mut e = cell_box(a.x, a.y, a.x + a.w, a.y + a.h).grow(1.0);
+    for (r, k) in RIM_GLOW.into_iter().chain(LIGHT).chain([WHITE_GLOW]) {
+        e = e.union(glow_reach(0.0, CORE_Y, r, k));
+    }
+    e = e.union(glow_reach(0.0, CORE_Y + WHITE_SPARKLE.0, 4.0 + 2.0 * WHITE_SPARKLE.1, WHITE_SPARKLE.2)).union(at(WHITE_SPARKLE.1 + 3.0));
+    if o.num("crackle") > 0.0 {
+        e = e.union(at(STREAK_D[1] + STREAK_REACH).intersect(Extent::new(1e9, 1e9, 1e9, -STREAK_FLOOR + STREAK_REACH + 0.5)));
+    }
+    let ring = RING[0] + RING[1];
+    e = e.union(ellipse_reach(0.0, 0.0, ring, ring * RING[2]));
+    e = e.union(sweep(ray_reach(0.0, 0.0, [0.0; 2], PEEL_LINE.0, glow_radius(PEEL_LINE.1, PEEL_LINE.2)), [0.0; 2], [a.y, a.y + a.h]));
+    e = e.union(sweep(glow_reach(0.0, 0.0, PEEL_GLOW.0, PEEL_GLOW.1), [0.0; 2], [a.y, a.y + a.h]));
+    e = e.union(glow_reach(0.0, -1.0, POOL.0, POOL.1));
+    // a mote leaves a body cell outwards from the middle: speed by its x, drag, and what the wind (the gust between
+    // its least and greatest, fading out), the updraft and the noise push it with
+    let (x, y) = ([a.x + 0.5, a.x + a.w - 0.5], [a.y + 0.5, a.y + a.h - 0.5]);
+    let vx = times(x, OUT);
+    let gust = [GUST[0] * (1.0 - GUST_FADE), GUST[0] + GUST[1]];
+    let ax = [js::min(0.0, w * (WIND_PUSH * gust[0] - WIND_NOISE)), js::max(0.0, w * (WIND_PUSH * gust[1] + WIND_NOISE))];
+    let ay = [js::min(0.0, -UP_PUSH * MOTE_LIFT[1] * rise - UP_NOISE), js::max(0.0, -UP_PUSH * MOTE_LIFT[0] * rise + UP_NOISE)];
+    let f = Fly::over(x, y, [vx[0] + OUT_PUSH[0], vx[1] + OUT_PUSH[1]], MOTE_VY, MOTE_LIFE[1]);
+    e = e.union(drift(&f, ax, ay, MOTE_DRAG, MOTE_DRAG).grow(TRAIL + 1.0));
+    // the ash drifts along the floor
+    let f = Fly::over(x, [-0.5, -0.5], [(vx[0] + OUT_PUSH[0]) * ASH_OUT, (vx[1] + OUT_PUSH[1]) * ASH_OUT], [0.0; 2], ASH_LIFE[1]);
+    e = e.union(drift(&f, [0.0, js::max(0.0, w * ASH_PUSH * gust[1])], [0.0; 2], ASH_DRAG, ASH_DRAG).grow(glow_radius(ASH_GLOW.0, ASH_GLOW.1) + 0.5));
+    if o.num("burst") > 0.0 {
+        let v = BURST_V[1];
+        let f = Fly::over([-BURST_AT[0], BURST_AT[0]], [CORE_Y - BURST_AT[1], CORE_Y + BURST_AT[1]], [-v, v], [-v * BURST_FLAT - BURST_LIFT, v * BURST_FLAT - BURST_LIFT], BURST_LIFE[1]);
+        e = e.union(twinkle(&f, BURST_SIZE[1]));
+    }
+    let f = Fly::over(x, y, [STAR_VX[0] * w, STAR_VX[1] * w], STAR_VY, STAR_LIFE[1]);
+    e.union(twinkle(&f, STAR_SIZE[1]))
 }
 
 impl Disintegrate {
@@ -150,27 +240,27 @@ impl Disintegrate {
             0
         };
         if kind == 3 {
-            self.ps.spawn(P::STAR, b.x, b.y, r.range(-6.0, 14.0) * w, r.range(-26.0, -8.0), r.range(0.6, 1.1), if r.chance(0.5) { c[6] } else { WHITE }, r.range(1.0, 2.2), 0.0, 0);
+            self.ps.spawn(P::STAR, b.x, b.y, r.range(STAR_VX[0], STAR_VX[1]) * w, r.range(STAR_VY[0], STAR_VY[1]), r.range(STAR_LIFE[0], STAR_LIFE[1]), if r.chance(0.5) { c[6] } else { WHITE }, r.range(STAR_SIZE[0], STAR_SIZE[1]), 0.0, 0);
             return;
         }
         let life = if kind == 2 {
-            r.range(0.7, 1.2)
+            r.range(ASH_LIFE[0], ASH_LIFE[1])
         } else if kind == 1 {
             r.range(0.25, 0.5)
         } else {
-            r.range(0.9, 1.7)
+            r.range(MOTE_LIFE[0], MOTE_LIFE[1])
         };
-        let out = (b.x + 0.5) * r.range(2.0, 6.0);
+        let out = (b.x + 0.5) * r.range(OUT[0], OUT[1]);
         self.motes.push(Mote {
             x: b.x + 0.5,
             y: b.y + 0.5,
-            vx: (out + r.range(-6.0, 16.0)) * (if kind == 2 { 0.4 } else { 1.0 }),
-            vy: if kind == 2 { r.range(-30.0, -8.0) } else { r.range(-46.0, -8.0) },
+            vx: (out + r.range(OUT_PUSH[0], OUT_PUSH[1])) * (if kind == 2 { ASH_OUT } else { 1.0 }),
+            vy: if kind == 2 { r.range(-30.0, -8.0) } else { r.range(MOTE_VY[0], MOTE_VY[1]) },
             life,
             max: life,
             c: b.c,
             kind,
-            lift: r.range(0.4, 1.4),
+            lift: r.range(MOTE_LIFT[0], MOTE_LIFT[1]),
             cool: if r.chance(0.3) {
                 1
             } else if r.chance(0.3) {
@@ -193,23 +283,23 @@ impl Sim for Disintegrate {
             let (c, r) = (&self.c, &self.r);
             if t < FLASH - 0.05 && r.chance(self.crackle) {
                 let a = r.range(0.0, TAU);
-                let d = r.range(22.0, 44.0);
+                let d = r.range(STREAK_D[0], STREAK_D[1]);
                 let tt = r.range(0.16, 0.26);
                 let v = (d * 3.0) / (js::exp(3.0 * tt) - 1.0);
                 let x = js::cos(a) * d;
-                let y = js::min(CORE_Y + js::sin(a) * d * 0.9, -3.0);
+                let y = js::min(CORE_Y + js::sin(a) * d * STREAK_FLAT, STREAK_FLOOR);
                 let h = js::hypot(x, y - CORE_Y);
                 let l = if h != 0.0 && !h.is_nan() { h } else { 1.0 };
                 self.ps.spawn(P::STREAK, x, y, (-x / l) * v, ((CORE_Y - y) / l) * v, tt, if r.chance(0.5) { c[6] } else { c[5] }, 1.0, 0.0, 0);
             }
             if !self.flashed && t >= FLASH {
                 self.flashed = true;
-                self.lights.add(0.0, CORE_Y, 64.0, c[4], 0.85, 0.6);
-                self.lights.add(0.0, CORE_Y, 30.0, WHITE, 0.8, 0.14);
+                self.lights.add(0.0, CORE_Y, LIGHT[0].0, c[4], LIGHT[0].1, 0.6);
+                self.lights.add(0.0, CORE_Y, LIGHT[1].0, WHITE, LIGHT[1].1, 0.14);
                 for _ in 0..self.burst {
                     let a = r.range(0.0, TAU);
-                    let sp = r.range(50.0, 150.0);
-                    self.ps.spawn(P::STAR, r.range(-6.0, 6.0), CORE_Y + r.range(-10.0, 10.0), js::cos(a) * sp, js::sin(a) * sp * 0.7 - 25.0, r.range(0.35, 0.8), r.pick(&[WHITE, c[6], c[5]]), r.range(0.6, 1.8), 0.0, 0);
+                    let sp = r.range(BURST_V[0], BURST_V[1]);
+                    self.ps.spawn(P::STAR, r.range(-BURST_AT[0], BURST_AT[0]), CORE_Y + r.range(-BURST_AT[1], BURST_AT[1]), js::cos(a) * sp, js::sin(a) * sp * BURST_FLAT - BURST_LIFT, r.range(BURST_LIFE[0], BURST_LIFE[1]), r.pick(&[WHITE, c[6], c[5]]), r.range(BURST_SIZE[0], BURST_SIZE[1]), 0.0, 0);
                 }
             }
         }
@@ -223,7 +313,7 @@ impl Sim for Disintegrate {
             }
         }
         let (w, peel) = (self.wind, self.peel);
-        let g = gust(t) * (1.0 - 0.55 * smooth(P0 + peel, P0 + peel + 1.2, t));
+        let g = gust(t) * (1.0 - GUST_FADE * smooth(P0 + peel, P0 + peel + 1.2, t));
         let mut i = self.motes.len();
         while i > 0 {
             i -= 1;
@@ -237,8 +327,8 @@ impl Sim for Disintegrate {
                 if m.rest {
                     continue;
                 }
-                m.vx += (w * 30.0 * g - m.vx * 1.2) * dt;
-                m.vy += 260.0 * dt - m.vy * 1.2 * dt;
+                m.vx += (w * ASH_PUSH * g - m.vx * ASH_DRAG) * dt;
+                m.vy += 260.0 * dt - m.vy * ASH_DRAG * dt;
                 m.x += m.vx * dt;
                 let ny = m.y + m.vy * dt;
                 if m.vy > 0.0 && ny >= -0.5 {
@@ -257,9 +347,9 @@ impl Sim for Disintegrate {
             }
             let age = m.max - m.life;
             let k = js::min(1.0, age / 0.15);
-            let fx = w * (100.0 * g + 30.0 * noise2(m.x * 0.07, m.y * 0.07 - t * 0.8, 3.0)) * k;
-            let fy = (-30.0 * m.lift * self.rise + 42.0 * noise2(m.x * 0.06 + 40.0, m.y * 0.06 - t * 1.1, 5.0)) * k;
-            let drag = if m.kind == 1 { 3.0 } else { 1.5 };
+            let fx = w * (WIND_PUSH * g + WIND_NOISE * noise2(m.x * 0.07, m.y * 0.07 - t * 0.8, 3.0)) * k;
+            let fy = (-UP_PUSH * m.lift * self.rise + UP_NOISE * noise2(m.x * 0.06 + 40.0, m.y * 0.06 - t * 1.1, 5.0)) * k;
+            let drag = if m.kind == 1 { 3.0 } else { MOTE_DRAG };
             m.vx += (fx - m.vx * drag) * dt;
             m.vy += (fy - m.vy * drag) * dt;
             m.x += m.vx * dt;
@@ -275,11 +365,11 @@ impl Sim for Disintegrate {
         let (t, c) = (self.t, &self.c);
         let k = (t - FLASH) / 0.5;
         if k > 0.0 && k < 1.0 {
-            band(p, 0.0, 0.0, 6.0 + 30.0 * ease::out_cubic(k), 0.18, js::max(1.0, 3.5 * (1.0 - k)), 1.15 - k, c, |g| js::sin(g) < 0.0, k < 0.12);
+            band(p, 0.0, 0.0, RING[0] + RING[1] * ease::out_cubic(k), RING[2], js::max(1.0, 3.5 * (1.0 - k)), 1.15 - k, c, |g| js::sin(g) < 0.0, k < 0.12);
         }
         let pool = smooth(0.1, FLASH, t) * (1.0 - smooth(P0 + self.peel * 0.8, P0 + self.peel + 0.6, t));
         if pool > 0.0 {
-            p.glow(0.0, -1.0, 30.0, c[4], 0.22 * pool);
+            p.glow(0.0, -1.0, POOL.0, c[4], POOL.1 * pool);
         }
     }
     fn draw(&mut self, p: &mut Painter, _t: f64, _o: &Opts) {
@@ -295,8 +385,8 @@ impl Sim for Disintegrate {
                     p.px(q.x, q.y, if k > 0.72 && rand!(q.mx, q.my, fr) < 0.5 { WHITE } else if h < 0.2 { c[6] } else { c[5] });
                 }
             }
-            p.glow(0.0, CORE_Y, 26.0, c[4], 0.42 * k);
-            p.glow(0.0, CORE_Y, 12.0, c[6], 0.25 * k * k);
+            p.glow(0.0, CORE_Y, RIM_GLOW[0].0, c[4], RIM_GLOW[0].1 * k);
+            p.glow(0.0, CORE_Y, RIM_GLOW[1].0, c[6], RIM_GLOW[1].1 * k * k);
         }
         if t >= FLASH - 0.1 {
             let shake = if t < FLASH { (if (t * 60.0).floor() % 2.0 != 0.0 { 1.0 } else { -1.0 }) * 0.6 } else { 0.0 };
@@ -327,19 +417,19 @@ impl Sim for Disintegrate {
                 p.px(b.x + shake, b.y, col);
             }
             if white {
-                p.glow(0.0, CORE_Y, 34.0, c[5], 0.7);
-                sparkle(p, 0.0, CORE_Y - 3.0, 9.0, c[6], c[4], 0.5);
+                p.glow(0.0, CORE_Y, WHITE_GLOW.0, c[5], WHITE_GLOW.1);
+                sparkle(p, 0.0, CORE_Y + WHITE_SPARKLE.0, WHITE_SPARKLE.1, c[6], c[4], WHITE_SPARKLE.2);
             }
         }
         if t >= P0 && f < 1.05 {
             let fy = body.y + clamp01(f) * body.h;
             let k = 1.0 - smooth(0.85, 1.05, f);
-            p.glow_line(-10.0, fy, 10.0, fy, 8.0, c[5], 0.32 * k);
-            p.glow(0.0, fy, 22.0, c[4], 0.2 * k);
+            p.glow_line(-PEEL_LINE.0, fy, PEEL_LINE.0, fy, PEEL_LINE.1, c[5], PEEL_LINE.2 * k);
+            p.glow(0.0, fy, PEEL_GLOW.0, c[4], PEEL_GLOW.1 * k);
         }
         let k = (t - FLASH) / 0.5;
         if k > 0.0 && k < 1.0 {
-            band(p, 0.0, 0.0, 6.0 + 30.0 * ease::out_cubic(k), 0.18, js::max(1.0, 3.5 * (1.0 - k)), 1.15 - k, c, |g| js::sin(g) >= 0.0, k < 0.12);
+            band(p, 0.0, 0.0, RING[0] + RING[1] * ease::out_cubic(k), RING[2], js::max(1.0, 3.5 * (1.0 - k)), 1.15 - k, c, |g| js::sin(g) >= 0.0, k < 0.12);
         }
         for m in &self.motes {
             let cool = &self.cool[m.cool];
@@ -363,7 +453,7 @@ impl Sim for Disintegrate {
             };
             if m.kind == 2 {
                 p.dot(m.x, m.y, col, a);
-                p.glow(m.x, m.y, 3.0, c[5], 0.3 * k2);
+                p.glow(m.x, m.y, ASH_GLOW.0, c[5], ASH_GLOW.1 * k2);
                 continue;
             }
             let sp = js::hypot(m.vx, m.vy);
@@ -374,11 +464,11 @@ impl Sim for Disintegrate {
                 p.dot(m.x - ux * 1.2, m.y - uy * 1.2, scale(col, 0.6), a * 0.85);
             }
             if sp > 85.0 && m.kind == 0 {
-                p.dot(m.x - ux * 2.4, m.y - uy * 2.4, scale(col, 0.4), a * 0.6);
+                p.dot(m.x - ux * TRAIL, m.y - uy * TRAIL, scale(col, 0.4), a * 0.6);
             }
             p.dot(m.x, m.y, col, a);
             if k2 > 0.15 {
-                p.glow(m.x, m.y, 2.5, col, (if m.kind == 1 { 0.16 } else { 0.11 }) * k2);
+                p.glow(m.x, m.y, MOTE_GLOW.0, col, (if m.kind == 1 { MOTE_GLOW.1 } else { 0.11 }) * k2);
             }
         }
         self.ps.draw(p, None);

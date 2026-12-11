@@ -1,6 +1,7 @@
 // The pale ghost of the body and the motes it sheds follow Sprite Fusion's open-source movement and heal
 // (https://www.spritefusion.com/pixel-art-vfx/movement), MIT License, Copyright (c) 2026 Hugo Duprez.
 use super::lib_::{body_of, rim_of, Body, RimPx};
+use pixelfx::core::bounds::{cell_box, ellipse_reach, glow_reach, mote, sweep, twinkle, Fly};
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -11,7 +12,7 @@ pub static EFFECT: Effect = Effect {
         name: "Soul rise",
         desc: "The body's outline flares and dims, then a pale glowing copy of it lifts out, stretching as its legs melt into a rippling wisp, shedding motes until it thins into light.",
         tags: &["spawn", "death", "soul", "ghost", "spirit", "rise", "light", "one-shot"],
-        canvas: fixed!(size: [96.0, 140.0], origin: [48.0, 126.0]),
+        canvas: reach!(extent),
         duration: DUR,
         loop_: false,
         fps: 30.0,
@@ -70,6 +71,26 @@ const LEAVE: f64 = 0.35;
 const TOP: f64 = 2.05;
 const GONE: f64 = 2.55;
 
+// what reaches: the ghost (the body stretched and lifted, a tail below, swaying, its rim a cell wider), its glows,
+// the release ring, glow and lights, the stars off the rim, and the motes shed on the way up
+const STRETCH: f64 = 0.22;
+const RING_BASE: f64 = 6.0;
+const RING_FLAT: f64 = 0.18;
+const LIGHTS: [(f64, f64, f64); 2] = [(-20.0, 50.0, 0.85), (-20.0, 24.0, 0.8)];
+const BACK_GLOW: (f64, f64) = (26.0, 0.3);
+const RELEASE_GLOW: (f64, f64, f64) = (-19.0, 26.0, 0.45);
+const SOUL_GLOW: (f64, f64) = (30.0, 0.42);
+const SOUL_CORE: (f64, f64, f64) = (6.0, 14.0, 0.3);
+const FLARE_VX: f64 = 20.0;
+const FLARE_UP: [f64; 2] = [20.0, 60.0];
+const FLARE_LIFE: f64 = 0.8;
+const FLARE_SIZE: f64 = 1.8;
+const MOTE_VX: f64 = 12.0;
+const MOTE_UP: [f64; 2] = [25.0, 60.0];
+const MOTE_LIFE: f64 = 1.1;
+const MOTE_SIZE: f64 = 1.0;
+const MOTE_CEIL: f64 = 120.0;
+
 struct Soul {
     c: Vec<u32>,
     r: Rng,
@@ -106,12 +127,46 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
     Box::new(Soul { c, r, height: o.num("height"), body, rim, waist, tone_at, shadow: hex("#0c0f1e"), ps, lights: Lights::new(), t: 0.0, left: false, tail: o.num("tail"), swing: o.num("swing"), motes: o.num("motes"), flare: o.num("flare") as usize, reach: o.num("reach") })
 }
 
+// the ghost is the body stretched and lifted together (`rise` of a height in the body: the least and greatest it gets
+// to, both at an end of the climb), swaying a little and with the tail below; the motes it sheds start on it and are
+// not made to rise past `MOTE_CEIL` (their life is cut to that)
+fn extent(o: &Opts) -> Extent {
+    let a = o.actor().unwrap();
+    let (height, tail, swing) = (o.num("height"), o.num("tail"), o.num("swing"));
+    let rise = |v: f64| {
+        let up = v * (1.0 + STRETCH) - height;
+        [js::min(v, up), js::max(v, up)]
+    };
+    let sway = [a.x - swing, a.x + a.w + swing];
+    let mut e = cell_box(sway[0] - 2.0, rise(a.y)[0], sway[1] + 2.0, rise(a.y + a.h + tail)[1]).grow(1.0);
+    let ring = RING_BASE + o.num("reach");
+    e = e.union(ellipse_reach(0.0, 0.0, ring, ring * RING_FLAT)).union(glow_reach(0.0, -1.0, BACK_GLOW.0, BACK_GLOW.1)).union(glow_reach(0.0, RELEASE_GLOW.0, RELEASE_GLOW.1, RELEASE_GLOW.2));
+    for l in LIGHTS {
+        e = e.union(glow_reach(0.0, l.0, l.1, l.2));
+    }
+    let cy = rise(a.y + a.h * 0.45);
+    e = e.union(sweep(glow_reach(0.0, 0.0, SOUL_GLOW.0, SOUL_GLOW.1), [-swing, swing], cy));
+    e = e.union(sweep(glow_reach(0.0, 0.0, SOUL_CORE.1, SOUL_CORE.2), [-swing, swing], [cy[0] - SOUL_CORE.0, cy[1] - SOUL_CORE.0]));
+    if o.num("flare") > 0.0 {
+        let f = Fly::over([a.x, a.x + a.w], [a.y, a.y + a.h], [-FLARE_VX, FLARE_VX], [-FLARE_UP[1], -FLARE_UP[0]], FLARE_LIFE);
+        e = e.union(twinkle(&f, FLARE_SIZE));
+    }
+    if o.num("motes") > 0.0 {
+        let (top, low) = (rise(a.y)[0], rise(a.y + a.h)[1]);
+        let f = Fly::over(sway, [top, low], [-MOTE_VX, MOTE_VX], [-MOTE_UP[1], -MOTE_UP[0]], MOTE_LIFE);
+        let mut m = mote(&f, MOTE_SIZE).union(twinkle(&f, MOTE_SIZE));
+        m.t = js::min(m.t, MOTE_CEIL + 2.5 * MOTE_LIFE * MOTE_LIFE + 7.0);
+        e = e.union(m);
+    }
+    e
+}
+
 impl Soul {
     fn lift(&self) -> f64 {
         self.height * ease::in_out_sine(clamp01((self.t - LEAVE) / (TOP - LEAVE)))
     }
     fn stretch(&self) -> f64 {
-        1.0 + 0.22 * ease::in_out_sine(clamp01((self.t - LEAVE) / (TOP - LEAVE)))
+        1.0 + STRETCH * ease::in_out_sine(clamp01((self.t - LEAVE) / (TOP - LEAVE)))
     }
     fn sway(&self, row: f64) -> f64 {
         js::sin(self.t * 3.0 - row * 0.12) * self.swing * smooth(LEAVE, LEAVE + 0.5, self.t)
@@ -125,7 +180,7 @@ impl Soul {
     fn ring(&self, p: &mut Painter, near: bool) {
         let k = (self.t - LEAVE) / 0.5;
         if k > 0.0 && k < 1.0 {
-            band(p, 0.0, 0.0, 6.0 + self.reach * ease::out_cubic(k), 0.18, js::max(1.0, 3.0 * (1.0 - k)), 1.15 - k, &self.c, |g| (js::sin(g) >= 0.0) == near, k < 0.12);
+            band(p, 0.0, 0.0, RING_BASE + self.reach * ease::out_cubic(k), RING_FLAT, js::max(1.0, 3.0 * (1.0 - k)), 1.15 - k, &self.c, |g| (js::sin(g) >= 0.0) == near, k < 0.12);
         }
     }
 }
@@ -137,11 +192,11 @@ impl Sim for Soul {
         let (c, r) = (&self.c, &self.r);
         if !self.left && t >= LEAVE {
             self.left = true;
-            self.lights.add(0.0, -20.0, 50.0, c[4], 0.85, 0.55);
-            self.lights.add(0.0, -20.0, 24.0, WHITE, 0.8, 0.12);
+            self.lights.add(0.0, LIGHTS[0].0, LIGHTS[0].1, c[4], LIGHTS[0].2, 0.55);
+            self.lights.add(0.0, LIGHTS[1].0, LIGHTS[1].1, WHITE, LIGHTS[1].2, 0.12);
             for _ in 0..self.flare {
                 let q = self.rim[r.pick_index(self.rim.len())];
-                self.ps.spawn(P::STAR, q.x, q.y, r.range(-20.0, 20.0), -r.range(20.0, 60.0), r.range(0.4, 0.8), r.pick(&[WHITE, c[5]]), r.range(0.8, 1.8), 0.0, 0);
+                self.ps.spawn(P::STAR, q.x, q.y, r.range(-FLARE_VX, FLARE_VX), -r.range(FLARE_UP[0], FLARE_UP[1]), r.range(0.4, FLARE_LIFE), r.pick(&[WHITE, c[5]]), r.range(0.8, FLARE_SIZE), 0.0, 0);
             }
         }
         if t > LEAVE && t < GONE {
@@ -161,10 +216,10 @@ impl Sim for Soul {
                 }
                 let x = q.x * (1.0 - 0.12 * (s - 1.0) * 4.0) + self.sway(row);
                 let y = y0 + q.my * s;
-                let life = js::min_n(&[r.range(0.5, 1.1), DUR - 0.1 - t, (y + 120.0) / 60.0]);
+                let life = js::min_n(&[r.range(0.5, MOTE_LIFE), DUR - 0.1 - t, (y + MOTE_CEIL) / MOTE_UP[1]]);
                 if life > 0.1 {
                     let k = if r.chance(0.7) { P::MOTE } else { P::STAR };
-                    self.ps.spawn(k, x, y, r.range(-12.0, 12.0), -r.range(25.0, 60.0), life, r.pick(&[WHITE, c[5], c[5], c[4]]), r.range(0.5, 1.0), 0.0, 0);
+                    self.ps.spawn(k, x, y, r.range(-MOTE_VX, MOTE_VX), -r.range(MOTE_UP[0], MOTE_UP[1]), life, r.pick(&[WHITE, c[5], c[5], c[4]]), r.range(0.5, MOTE_SIZE), 0.0, 0);
                 }
             }
         }
@@ -178,7 +233,7 @@ impl Sim for Soul {
         let t = self.t;
         let k = smooth(0.0, LEAVE, t) * (1.0 - smooth(LEAVE + 0.4, TOP, t));
         if k > 0.0 {
-            p.glow(0.0, -1.0, 26.0, self.c[4], 0.3 * k);
+            p.glow(0.0, -1.0, BACK_GLOW.0, self.c[4], BACK_GLOW.1 * k);
         }
         self.ring(p, false);
     }
@@ -191,7 +246,7 @@ impl Sim for Soul {
                     p.px(q.x, q.y, if k > 0.7 { WHITE } else { c[5] });
                 }
             }
-            p.glow(0.0, -19.0, 26.0, c[4], 0.45 * k);
+            p.glow(0.0, RELEASE_GLOW.0, RELEASE_GLOW.1, c[4], RELEASE_GLOW.2 * k);
         }
         let dim = smooth(LEAVE, LEAVE + 0.6, t) * (1.0 - smooth(GONE, DUR - 0.1, t));
         if dim > 0.0 {
@@ -270,8 +325,8 @@ impl Sim for Soul {
             y += 1.0;
         }
         let cy = top + hh * s * 0.45;
-        p.glow(self.sway(10.0), cy, 30.0, c[4], 0.42 * fade_in * (1.0 - th));
-        p.glow(self.sway(10.0), cy - 6.0, 14.0, c[5], 0.3 * fade_in * (1.0 - th));
+        p.glow(self.sway(10.0), cy, SOUL_GLOW.0, c[4], SOUL_GLOW.1 * fade_in * (1.0 - th));
+        p.glow(self.sway(10.0), cy - SOUL_CORE.0, SOUL_CORE.1, c[5], SOUL_CORE.2 * fade_in * (1.0 - th));
         self.ps.draw(p, None);
         self.lights.draw(p);
     }

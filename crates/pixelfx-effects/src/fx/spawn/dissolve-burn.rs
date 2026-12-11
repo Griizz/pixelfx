@@ -1,6 +1,7 @@
 // The flames that cool into smoke, the embers and the smouldering glow are adapted from Sprite Fusion's
 // open-source fire (https://www.spritefusion.com/pixel-art-vfx/fire), MIT License, Copyright (c) 2026 Hugo Duprez.
-use super::lib_::{body_of, Body};
+use super::lib_::{body_of, flames, Body};
+use pixelfx::core::bounds::{cell_box, ember, flake, glow_radius, glow_reach, grit, reach, smoke, spark, sweep, Fly};
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -11,7 +12,7 @@ pub static EFFECT: Effect = Effect {
         name: "Dissolve burn",
         desc: "An ember seam lights at the feet and climbs the body: above it the body scorches and smoulders, at it flames lick up, below it there's only falling ash, embers and smoke.",
         tags: &["spawn", "death", "burn", "fire", "ash", "dissolve", "embers", "one-shot"],
-        canvas: fixed!(size: [96.0, 112.0], origin: [48.0, 100.0]),
+        canvas: reach!(extent),
         duration: DUR,
         loop_: false,
         fps: 30.0,
@@ -83,6 +84,111 @@ struct Tongue {
     s: f64,
 }
 
+// what reaches: the back glow, the tongues (spread along the seam, each as tall as grown), the seam's line and
+// glows, the light at the ignition and its sparks, and what the burnt body sheds: grit and flakes, embers, flames
+// (that may cool into smoke) and smoke, and the same from the seam
+const BACK_GLOW: (f64, f64) = (30.0, 0.3);
+const TONGUE_X0: f64 = -9.0;
+const TONGUE_DX: f64 = 3.6;
+const TONGUE_JIT: f64 = 1.5;
+const TONGUE_H0: f64 = 6.0;
+const TONGUE_HV: f64 = 6.0;
+const TONGUE_HALF: f64 = 1.8;
+const TONGUE_WOBBLE: f64 = 0.4;
+const TONGUE_SWAY: f64 = 1.6;
+const TONGUE_GROW: [f64; 2] = [0.6, 0.6];
+const SEAM_LINE: (f64, f64, f64) = (11.0, 9.0, 0.45);
+const SEAM_GLOW: (f64, f64, f64) = (6.0, 56.0, 0.38);
+const SEAM_CORE: (f64, f64, f64) = (2.0, 18.0, 0.28);
+const LIGHT: (f64, f64, f64) = (-4.0, 34.0, 0.8);
+const IGNITE_X: f64 = 8.0;
+const IGNITE_VX: f64 = 80.0;
+const IGNITE_UP: [f64; 2] = [40.0, 150.0];
+const IGNITE_LIFE: f64 = 0.5;
+const GRIT_VX: f64 = 12.0;
+const GRIT_VY: [f64; 2] = [-20.0, 0.0];
+const GRIT_LIFE: [f64; 2] = [0.6, 1.2];
+const FLAKE_VX: f64 = 10.0;
+const FLAKE_VY: [f64; 2] = [-8.0, 4.0];
+const FLAKE_LIFE: f64 = 1.5;
+const EMBER_VX: f64 = 12.0;
+const EMBER_UP: [f64; 2] = [15.0, 45.0];
+const EMBER_LIFE: f64 = 1.4;
+const EMBER_SIZE: [f64; 2] = [1.0, 1.6];
+const FIRE_VX: f64 = 6.0;
+const FIRE_UP: [f64; 2] = [14.0, 30.0];
+const FIRE_LIFE: f64 = 0.42;
+const FIRE_SIZE: f64 = 2.2;
+const SMOKE_VX: f64 = 5.0;
+const SMOKE_UP: [f64; 2] = [14.0, 26.0];
+const SMOKE_LIFE: f64 = 2.0;
+const SMOKE_SIZE: f64 = 3.4;
+const SEAM_SMOKE_X: f64 = 7.0;
+const SEAM_SMOKE_VX: f64 = 6.0;
+const SEAM_SMOKE_UP: [f64; 2] = [16.0, 30.0];
+const SEAM_SMOKE_LIFE: f64 = 2.4;
+const SEAM_SMOKE_SIZE: f64 = 4.2;
+const SEAM_FIRE_X: f64 = 9.0;
+const SEAM_FIRE_VX: f64 = 6.0;
+const SEAM_FIRE_UP: [f64; 2] = [18.0, 34.0];
+const SEAM_FIRE_LIFE: f64 = 0.36;
+const SEAM_FIRE_SIZE: f64 = 2.4;
+const SEAM_EMBER_X: f64 = 9.0;
+const SEAM_EMBER_VX: f64 = 15.0;
+const SEAM_EMBER_UP: [f64; 2] = [30.0, 70.0];
+const SEAM_EMBER_LIFE: f64 = 1.6;
+
+fn extent(o: &Opts) -> Extent {
+    let a = o.actor().unwrap();
+    let (x, y, low) = ([a.x, a.x + a.w], [a.y, a.y + a.h], a.y + a.h);
+    let mut e = cell_box(a.x, a.y, a.x + a.w, low).union(glow_reach(0.0, -1.0, BACK_GLOW.0, BACK_GLOW.1)).union(glow_reach(0.0, LIGHT.0, LIGHT.1, LIGHT.2));
+    // the seam stays on the body's height
+    e = e.union(sweep(reach(0.0, 0.0, glow_radius(SEAM_LINE.1, SEAM_LINE.2)), [-SEAM_LINE.0, SEAM_LINE.0], y));
+    e = e.union(sweep(glow_reach(0.0, 0.0, SEAM_GLOW.1, SEAM_GLOW.2), [0.0; 2], [a.y - SEAM_GLOW.0, low - SEAM_GLOW.0]));
+    e = e.union(sweep(glow_reach(0.0, 0.0, SEAM_CORE.1, SEAM_CORE.2), [0.0; 2], [a.y - SEAM_CORE.0, low - SEAM_CORE.0]));
+    // tongues stand in the body, as tall as the tallest grown
+    let n = o.num("tongues");
+    let (lo, hi) = (js::max(TONGUE_X0, a.x), js::min(TONGUE_X0 + (n - 1.0) * TONGUE_DX + TONGUE_JIT, a.x + a.w));
+    if n > 0.0 && lo <= hi {
+        let tall = (TONGUE_H0 + TONGUE_HV) * (TONGUE_GROW[0] + TONGUE_GROW[1]);
+        e = e.union(sweep(Extent::ZERO.grow(TONGUE_HALF + TONGUE_WOBBLE + TONGUE_SWAY + 1.0), [lo, hi], [a.y + 1.0 - tall, low + 1.0]));
+    }
+    if o.num("ignite_sparks") > 0.0 {
+        e = e.union(spark(&Fly::over([-IGNITE_X, IGNITE_X], [-1.0; 2], [-IGNITE_VX, IGNITE_VX], [-IGNITE_UP[1], -IGNITE_UP[0]], IGNITE_LIFE), 0.0));
+    }
+    // what the burnt body sheds, from any of its cells
+    let up = |u: [f64; 2]| [-u[1], -u[0]];
+    if o.num("ashfall") > 0.0 {
+        if low > -7.0 {
+            e = e.union(grit(&Fly::over(x, [js::max(a.y, -7.0), low], [-GRIT_VX, GRIT_VX], GRIT_VY, GRIT_LIFE[1]), 0.0, 1.0));
+        }
+        if a.y <= -7.0 {
+            e = e.union(flake(&Fly::over(x, [a.y, js::min(low, -7.0)], [-FLAKE_VX, FLAKE_VX], FLAKE_VY, FLAKE_LIFE)));
+        }
+    }
+    if o.num("embers") > 0.0 {
+        e = e.union(ember(&Fly::over(x, y, [-EMBER_VX, EMBER_VX], up(EMBER_UP), EMBER_LIFE), EMBER_SIZE[1]));
+    }
+    if o.num("flames") > 0.0 {
+        e = e.union(flames(Fly::over(x, y, [-FIRE_VX, FIRE_VX], up(FIRE_UP), FIRE_LIFE), FIRE_SIZE));
+    }
+    if o.num("smoke") > 0.0 {
+        e = e.union(smoke(&Fly::over(x, [a.y - 2.0, low - 2.0], [-SMOKE_VX, SMOKE_VX], up(SMOKE_UP), SMOKE_LIFE), SMOKE_SIZE, false));
+    }
+    // and the seam, which climbs the body
+    let seam = [a.y, low];
+    if o.num("seam_smoke") > 0.0 {
+        e = e.union(smoke(&Fly::over([-SEAM_SMOKE_X, SEAM_SMOKE_X], [a.y - 5.0, low - 5.0], [-SEAM_SMOKE_VX, SEAM_SMOKE_VX], up(SEAM_SMOKE_UP), SEAM_SMOKE_LIFE), SEAM_SMOKE_SIZE, false));
+    }
+    if o.num("seam_flames") > 0.0 {
+        e = e.union(flames(Fly::over([-SEAM_FIRE_X, SEAM_FIRE_X], seam, [-SEAM_FIRE_VX, SEAM_FIRE_VX], up(SEAM_FIRE_UP), SEAM_FIRE_LIFE), SEAM_FIRE_SIZE));
+    }
+    if o.num("seam_embers") > 0.0 {
+        e = e.union(ember(&Fly::over([-SEAM_EMBER_X, SEAM_EMBER_X], seam, [-SEAM_EMBER_VX, SEAM_EMBER_VX], up(SEAM_EMBER_UP), SEAM_EMBER_LIFE), 1.4));
+    }
+    e
+}
+
 struct Burn {
     c: Vec<u32>,
     a: Vec<u32>,
@@ -113,7 +219,7 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
     let tongues = (0..o.num("tongues") as usize)
         .map(|i| {
             let i = i as f64;
-            Tongue { x: -9.0 + i * 3.6 + rand!(i, 1) * 1.5, h: 6.0 + rand!(i, 2) * 6.0, s: i * 13.0 }
+            Tongue { x: TONGUE_X0 + i * TONGUE_DX + rand!(i, 1) * TONGUE_JIT, h: TONGUE_H0 + rand!(i, 2) * TONGUE_HV, s: i * 13.0 }
         })
         .collect();
     let share = [o.num("ashfall"), o.num("embers"), o.num("flames"), o.num("smoke")];
@@ -132,8 +238,8 @@ fn tongue(p: &mut Painter, c: &[u32], t: f64, x: f64, y: f64, h: f64, n: f64) {
         let mut r = 0.0;
         while r <= hh {
             let u = r / js::max(1.0, hh);
-            let half = 1.8 * lw * js::pow(1.0 - u, 0.9) + noise(t * 9.0 + r * 0.5, n) * 0.4;
-            let cxr = x + noise(t * 4.0 + r * 0.25, n + 7.0) * u * 1.6;
+            let half = TONGUE_HALF * lw * js::pow(1.0 - u, 0.9) + noise(t * 9.0 + r * 0.5, n) * TONGUE_WOBBLE;
+            let cxr = x + noise(t * 4.0 + r * 0.25, n + 7.0) * u * TONGUE_SWAY;
             if half < 0.3 {
                 r += 1.0;
                 continue;
@@ -165,34 +271,34 @@ impl Sim for Burn {
             let rv = r.next();
             if rv < share[0] {
                 if b.y > -7.0 {
-                    ps.spawn(P::GRIT, b.x, b.y, r.range(-12.0, 12.0), r.range(-20.0, 0.0), left(0.6, 1.2), r.pick(a), 1.0, 0.0, 0);
+                    ps.spawn(P::GRIT, b.x, b.y, r.range(-GRIT_VX, GRIT_VX), r.range(GRIT_VY[0], GRIT_VY[1]), left(GRIT_LIFE[0], GRIT_LIFE[1]), r.pick(a), 1.0, 0.0, 0);
                 } else {
-                    ps.spawn(P::FLAKE, b.x, b.y, r.range(-10.0, 10.0), r.range(-8.0, 4.0), left(0.5, js::min(1.5, -b.y / 18.0)), r.pick(a), if r.chance(0.2) { 1.4 } else { 1.0 }, 0.0, 0);
+                    ps.spawn(P::FLAKE, b.x, b.y, r.range(-FLAKE_VX, FLAKE_VX), r.range(FLAKE_VY[0], FLAKE_VY[1]), left(0.5, js::min(FLAKE_LIFE, -b.y / 18.0)), r.pick(a), if r.chance(0.2) { 1.4 } else { 1.0 }, 0.0, 0);
                 }
             } else if rv < share[1] {
-                ps.spawn(P::EMBER, b.x, b.y, r.range(-12.0, 12.0), -r.range(15.0, 45.0), left(0.6, 1.4), c[5], r.range(1.0, 1.6), 0.0, 0);
+                ps.spawn(P::EMBER, b.x, b.y, r.range(-EMBER_VX, EMBER_VX), -r.range(EMBER_UP[0], EMBER_UP[1]), left(0.6, EMBER_LIFE), c[5], r.range(EMBER_SIZE[0], EMBER_SIZE[1]), 0.0, 0);
             } else if rv < share[2] {
-                ps.spawn(P::FIRE, b.x, b.y, r.range(-6.0, 6.0), -r.range(14.0, 30.0), r.range(0.2, 0.42), 0, r.range(1.2, 2.2), 0.0, if r.chance(0.5) { PF::SMOKES } else { 0 });
+                ps.spawn(P::FIRE, b.x, b.y, r.range(-FIRE_VX, FIRE_VX), -r.range(FIRE_UP[0], FIRE_UP[1]), r.range(0.2, FIRE_LIFE), 0, r.range(1.2, FIRE_SIZE), 0.0, if r.chance(0.5) { PF::SMOKES } else { 0 });
             } else if rv < share[3] {
-                ps.spawn(P::SMOKE, b.x, b.y - 2.0, r.range(-5.0, 5.0), -r.range(14.0, 26.0), left(1.2, 2.0), mix(a[1], c[1], 0.3), r.range(2.0, 3.4), 0.0, 0);
+                ps.spawn(P::SMOKE, b.x, b.y - 2.0, r.range(-SMOKE_VX, SMOKE_VX), -r.range(SMOKE_UP[0], SMOKE_UP[1]), left(1.2, SMOKE_LIFE), mix(a[1], c[1], 0.3), r.range(2.0, SMOKE_SIZE), 0.0, 0);
             }
         }
         if t >= IGNITE && t - dt < IGNITE {
-            self.lights.add(0.0, -4.0, 34.0, c[4], 0.8, 0.4);
+            self.lights.add(0.0, LIGHT.0, LIGHT.1, c[4], LIGHT.2, 0.4);
             for _ in 0..self.sparks {
-                ps.spawn(P::SPARK, r.range(-8.0, 8.0), -1.0, r.range(-80.0, 80.0), -r.range(40.0, 150.0), r.range(0.2, 0.5), WHITE, 1.0, 0.0, 0);
+                ps.spawn(P::SPARK, r.range(-IGNITE_X, IGNITE_X), -1.0, r.range(-IGNITE_VX, IGNITE_VX), -r.range(IGNITE_UP[0], IGNITE_UP[1]), r.range(0.2, IGNITE_LIFE), WHITE, 1.0, 0.0, 0);
             }
         }
         if f > 0.0 && f < 1.02 {
             let fy = self.body.y + (1.0 - clamp01(f)) * self.body.h;
             if r.chance(seam[1]) {
-                ps.spawn(P::SMOKE, r.range(-7.0, 7.0), fy - 5.0, r.range(-6.0, 6.0), -r.range(16.0, 30.0), left(1.4, 2.4), mix(a[1], c[3], 0.35), r.range(2.6, 4.2), 0.0, 0);
+                ps.spawn(P::SMOKE, r.range(-SEAM_SMOKE_X, SEAM_SMOKE_X), fy - 5.0, r.range(-SEAM_SMOKE_VX, SEAM_SMOKE_VX), -r.range(SEAM_SMOKE_UP[0], SEAM_SMOKE_UP[1]), left(1.4, SEAM_SMOKE_LIFE), mix(a[1], c[3], 0.35), r.range(2.6, SEAM_SMOKE_SIZE), 0.0, 0);
             }
             if r.chance(seam[0]) {
-                ps.spawn(P::FIRE, r.range(-9.0, 9.0), fy, r.range(-6.0, 6.0), -r.range(18.0, 34.0), r.range(0.18, 0.36), 0, r.range(1.2, 2.4), 0.0, if r.chance(0.35) { PF::SMOKES } else { 0 });
+                ps.spawn(P::FIRE, r.range(-SEAM_FIRE_X, SEAM_FIRE_X), fy, r.range(-SEAM_FIRE_VX, SEAM_FIRE_VX), -r.range(SEAM_FIRE_UP[0], SEAM_FIRE_UP[1]), r.range(0.18, SEAM_FIRE_LIFE), 0, r.range(1.2, SEAM_FIRE_SIZE), 0.0, if r.chance(0.35) { PF::SMOKES } else { 0 });
             }
             if r.chance(seam[2]) {
-                ps.spawn(P::EMBER, r.range(-9.0, 9.0), fy, r.range(-15.0, 15.0), -r.range(30.0, 70.0), left(0.8, 1.6), c[5], 1.4, 0.0, 0);
+                ps.spawn(P::EMBER, r.range(-SEAM_EMBER_X, SEAM_EMBER_X), fy, r.range(-SEAM_EMBER_VX, SEAM_EMBER_VX), -r.range(SEAM_EMBER_UP[0], SEAM_EMBER_UP[1]), left(0.8, SEAM_EMBER_LIFE), c[5], 1.4, 0.0, 0);
             }
         }
         ps.update(dt);
@@ -205,7 +311,7 @@ impl Sim for Burn {
         let t = self.t;
         let k = smooth(0.0, IGNITE + 0.2, t) * (1.0 - smooth(IGNITE + self.burn * 0.6, IGNITE + self.burn + 0.4, t));
         if k > 0.0 {
-            p.glow(0.0, -1.0, 30.0, self.c[4], 0.3 * k);
+            p.glow(0.0, -1.0, BACK_GLOW.0, self.c[4], BACK_GLOW.1 * k);
         }
         self.ps.draw(p, Some(Pass::Back));
     }
@@ -248,15 +354,15 @@ impl Sim for Burn {
                 if !body.on(mx, js::min(hh - 1.0, js::max(0.0, row))) {
                     continue;
                 }
-                let h = g.h * k * (0.6 + 0.6 * (noise(t * 2.6 + g.s, g.s) * 0.5 + 0.5)) * smooth(-0.02, 0.06, f);
+                let h = g.h * k * (TONGUE_GROW[0] + TONGUE_GROW[1] * (noise(t * 2.6 + g.s, g.s) * 0.5 + 0.5)) * smooth(-0.02, 0.06, f);
                 if h >= 1.0 {
                     tongue(p, c, t, g.x, fy + 1.0, h, g.s);
                 }
             }
             let fl = 0.85 + 0.15 * noise(t * 11.0, 9.0);
-            p.glow_line(-11.0, fy, 11.0, fy, 9.0, c[4], 0.45 * k);
-            p.glow(0.0, fy - 6.0, 56.0, c[4], 0.38 * k * fl);
-            p.glow(0.0, fy - 2.0, 18.0, c[5], 0.28 * k * fl);
+            p.glow_line(-SEAM_LINE.0, fy, SEAM_LINE.0, fy, SEAM_LINE.1, c[4], SEAM_LINE.2 * k);
+            p.glow(0.0, fy - SEAM_GLOW.0, SEAM_GLOW.1, c[4], SEAM_GLOW.2 * k * fl);
+            p.glow(0.0, fy - SEAM_CORE.0, SEAM_CORE.1, c[5], SEAM_CORE.2 * k * fl);
         }
         self.ps.draw(p, Some(Pass::Front));
         self.lights.draw(p);

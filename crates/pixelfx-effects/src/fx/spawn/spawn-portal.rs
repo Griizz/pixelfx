@@ -1,6 +1,8 @@
 // The streaks pulled in, the rings and lights at the burst and the collapse pop are adapted from Sprite
 // Fusion's open-source black-hole (https://www.spritefusion.com/pixel-art-vfx/black-hole),
 // MIT License, Copyright (c) 2026 Hugo Duprez.
+use super::lib_::back_peak;
+use pixelfx::core::bounds::{bits, box_reach, dust, ellipse_reach, glow_radius, glow_reach, mote, reach, rect, smoke, spark, sweep, twinkle, Fly};
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -9,7 +11,7 @@ pub static EFFECT: Effect = Effect {
         name: "Spawn portal",
         desc: "A rift tears open on the floor and swirls, belches violet smoke and sparks, spits a fountain of wisps up out of itself, then twists shut with a pop.",
         tags: &["spawn", "portal", "summon", "rift", "arcane", "smoke", "ground", "one-shot"],
-        canvas: fixed!(size: [208.0, 150.0], origin: [104.0, 122.0]),
+        canvas: reach!(extent),
         duration: 3.8,
         loop_: false,
         fps: 30.0,
@@ -51,21 +53,129 @@ const POP: f64 = 2.22;
 const SY: f64 = 0.34;
 const STONE: [&str; 5] = ["#1a1424", "#2b2639", "#4a4263", "#6c6488", "#9a91b4"];
 
+// what reaches: the rift (its radius at the most), the lip, glows and rings round it, the swirls and the streaks
+// pulled in, the smoke belched and sparks thrown, the pillar of the burst with its flare, the fountain of wisps (and
+// what they shed when they end), the rocks and the pop
+const RADIUS_BACK: f64 = 2.2;
+const RADIUS_WOBBLE: f64 = 0.035;
+const RADIUS_SURGE: f64 = 0.1;
+const RADIUS_SWELL: f64 = 0.1;
+const RADIUS_SHUT: f64 = 1.1;
+const LIP_WOBBLE: [f64; 2] = [0.05, 0.035];
+const HOLE_GLOW: (f64, f64) = (0.45, 0.35);
+const LIP_OUT: (f64, f64) = (1.2, 1.0);
+const LIP_GLOW: (f64, f64, f64, f64) = (7.0, 0.3, 0.2, 1.4);
+const RING_FLAT: f64 = 0.62;
+const SWIRL_GLOW: (f64, f64) = (3.0, 0.35);
+const SWIRL_R: f64 = 1.5;
+const GLOW: (f64, f64, f64) = (1.8, 10.0, 0.32);
+const GLOW_LINE: (f64, f64, f64, f64) = (44.0, 0.7, 6.0, 0.16);
+const SLIT: (f64, f64, f64) = (1.1, 7.0, 0.6);
+const PULL_A: [f64; 2] = [1.03, 1.97];
+const PULL_D: [f64; 2] = [40.0, 86.0];
+const PULL_T: [f64; 2] = [0.24, 0.42];
+const PULL_SQUASH: [f64; 2] = [1.08, 0.85];
+const PULL_SIZE: [f64; 2] = [1.0, 1.7];
+const PUFF_AT: f64 = 0.55;
+const PUFF_Y: f64 = 2.0;
+const PUFF_SIDE: f64 = 0.6;
+const PUFF_RISE: [f64; 2] = [0.4, 1.0];
+const PUFF_LIFE: [f64; 2] = [1.2, 2.2];
+const PUFF_LIFE_K: (f64, f64) = (1.15, 0.8);
+const PUFF_SIZE: [f64; 2] = [2.8, 4.6];
+const PUFF_SIZE_K: (f64, f64) = (1.15, 0.9);
+const BELCH_PUFF: [f64; 2] = [34.0, 40.0];
+const BURST_PUFF: f64 = 70.0;
+const DRIFT_PUFF: f64 = 22.0;
+const SPARK_SP: [f64; 2] = [0.5, 1.0];
+const SPARK_X: f64 = 0.5;
+const SPARK_LIFE: [f64; 2] = [0.35, 0.8];
+const BELCH_SPARKS: [(f64, f64); 2] = [(210.0, 0.55), (240.0, 0.6)];
+const BURST_SPARKS: (f64, f64) = (400.0, 0.8);
+const IDLE_SPARK: (f64, f64) = (160.0, 0.4);
+const STREAK_D: [f64; 2] = [1.3, 2.4];
+const STREAK_Y: f64 = 3.0;
+const STREAK_VY: f64 = 2.0;
+const STREAK_REACH: f64 = 7.5;
+const LIGHTS: [(f64, f64, f64); 7] = [(-8.0, 50.0, 0.75), (-6.0, 44.0, 0.6), (-6.0, 48.0, 0.65), (-26.0, 74.0, 1.0), (-10.0, 40.0, 0.85), (-4.0, 50.0, 0.95), (-2.0, 28.0, 0.9)];
+const RINGS: [(f64, f64, f64); 4] = [(0.8, 1.9, 2.5), (1.0, 2.5, 3.5), (0.8, 1.8, 2.0), (0.0, 1.9, 2.5)];
+const OPEN_DUST_X: [f64; 2] = [0.7, 1.1];
+const OPEN_DUST_VX: [f64; 2] = [10.0, 45.0];
+const OPEN_DUST_VY: [f64; 2] = [4.0, 14.0];
+const OPEN_DUST_LIFE: f64 = 0.7;
+const OPEN_DUST_SIZE: f64 = 3.0;
+const WISP_STEP: f64 = 0.27;
+const WISP_JIT: f64 = 0.08;
+const WISP_SP: [f64; 2] = [185.0, 235.0];
+const WISP_X: f64 = 4.0;
+const WISP_LIFE: f64 = 1.0;
+const WISP_G: f64 = 360.0;
+const WISP_SWAY: f64 = 160.0;
+const WISP_DRAG: f64 = 1.1;
+const WISP_SMOKE: (f64, f64, f64) = (0.05, 4.0, 2.4);
+const WISP_MOTE: (f64, f64, f64) = (0.2, 15.0, 0.4);
+const WISP_END_SP: [f64; 2] = [30.0, 120.0];
+const WISP_END_KEEP: f64 = 0.2;
+const WISP_END_LIFE: f64 = 0.5;
+const WISP_END_STAR: f64 = 2.4;
+const WISP_END_LIGHT: (f64, f64) = (24.0, 0.65);
+const WISP_DRAW: (f64, f64, f64) = (2.0, 12.0, 0.5);
+const ROCK_X: [f64; 2] = [0.75, 1.05];
+const ROCK_VX: f64 = 100.0;
+const ROCK_VY: [f64; 2] = [150.0, 280.0];
+const ROCK_LIFE: f64 = 1.9;
+const ROCK_BITS: (f64, f64, f64, f64) = (1.0, 0.4, 0.3, 2.4);
+const ROCK_DUST_X: f64 = 1.5;
+const ROCK_DUST_VX: [f64; 2] = [6.0, 30.0];
+const ROCK_DUST_VY: [f64; 2] = [2.0, 12.0];
+const ROCK_DUST_LIFE: f64 = 0.6;
+const ROCK_DUST_SIZE: f64 = 2.4;
+const BURST_STAR_X: f64 = 0.8;
+const BURST_STAR_Y: [f64; 2] = [4.0, 34.0];
+const BURST_STAR_VX: f64 = 30.0;
+const BURST_STAR_VY: [f64; 2] = [10.0, 60.0];
+const BURST_STAR_LIFE: f64 = 1.1;
+const BURST_STAR_SIZE: f64 = 2.0;
+const PILLAR: (f64, f64, f64, f64) = (84.0, 60.0, 0.55, 12.0);
+const PILLAR_GLOW: f64 = 0.55;
+const FLARE: f64 = 36.0;
+const POP_ARM: (f64, f64, f64) = (4.0, 12.0, 0.7);
+const POP_SPARK_SP: [f64; 2] = [90.0, 270.0];
+const POP_SPARK_FLAT: f64 = 0.8;
+const POP_SPARK_LIFE: f64 = 0.6;
+const POP_STAR_SP: [f64; 2] = [30.0, 95.0];
+const POP_STAR_FLAT: f64 = 0.5;
+const POP_STAR_LIFT: f64 = 20.0;
+const POP_STAR_LIFE: f64 = 0.9;
+const POP_STAR_SIZE: f64 = 1.8;
+const POP_SMOKE_X: f64 = 6.0;
+const POP_SMOKE_Y: f64 = 4.0;
+const POP_SMOKE_VX: f64 = 34.0;
+const POP_SMOKE_VY: f64 = 30.0;
+const POP_SMOKE_LIFE: f64 = 1.3;
+const POP_SMOKE_SIZE: f64 = 4.5;
+const POP_DOT_X: f64 = 0.9;
+const POP_DOT_Y: f64 = 2.0;
+const POP_DOT_VX: f64 = 4.0;
+const POP_DOT_VY: f64 = 4.0;
+const POP_DOT_LIFE: f64 = 1.4;
+const POP_DOT_SIZE: f64 = 0.9;
+
 fn radius(t: f64, rx: f64) -> f64 {
     if t < OPEN {
-        return rx * ease::out_back_s(clamp01(t / OPEN), 2.2);
+        return rx * ease::out_back_s(clamp01(t / OPEN), RADIUS_BACK);
     }
     if t < SHUT {
-        return rx * (1.0 + 0.035 * js::sin(t * 9.0) + 0.1 * js::exp(-js::pow(t - BURST - 0.05, 2.0) / 0.006));
+        return rx * (1.0 + RADIUS_WOBBLE * js::sin(t * 9.0) + RADIUS_SURGE * js::exp(-js::pow(t - BURST - 0.05, 2.0) / 0.006));
     }
     let k = clamp01((t - SHUT) / (POP - SHUT));
-    rx * (if k < 0.35 { 1.0 + 0.1 * js::sin((k / 0.35) * PI * 0.5) } else { 1.1 * (1.0 - js::pow((k - 0.35) / 0.65, 1.6)) })
+    rx * (if k < 0.35 { 1.0 + RADIUS_SWELL * js::sin((k / 0.35) * PI * 0.5) } else { RADIUS_SHUT * (1.0 - js::pow((k - 0.35) / 0.65, 1.6)) })
 }
 fn spin_at(t: f64) -> f64 {
     t * 2.4 + 1.5 * smooth(BURST - 0.1, BURST + 0.3, t) + 10.0 * js::pow(clamp01((t - SHUT) / (POP - SHUT)), 2.2)
 }
 fn lip_at(th: f64, spin: f64) -> f64 {
-    1.0 + 0.05 * noise(th * 3.0 + spin * 0.6, 5.0) + 0.035 * noise(th * 8.0 - spin * 1.3, 9.0)
+    1.0 + LIP_WOBBLE[0] * noise(th * 3.0 + spin * 0.6, 5.0) + LIP_WOBBLE[1] * noise(th * 8.0 - spin * 1.3, 9.0)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -121,7 +231,7 @@ fn hole(p: &mut Painter, c: &[u32], void: u32, rx: f64, spin: f64, heat: f64, wi
             j += 1.0;
         }
     }
-    p.glow(0.0, 0.0, rx * 0.45, c[3], 0.35 * heat);
+    p.glow(0.0, 0.0, rx * HOLE_GLOW.0, c[3], HOLE_GLOW.1 * heat);
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -143,10 +253,10 @@ fn lip(p: &mut Painter, c: &[u32], rx: f64, spin: f64, heat: f64, near: bool) {
         let x = js::cos(th) * rx * l;
         let y = s * ry * l;
         let f = noise(th * 9.0 + spin * 3.0, 13.0);
-        p.dot(js::cos(th) * (rx * l + 1.2), s * (ry * l + 1.0), c[1], 1.0);
+        p.dot(js::cos(th) * (rx * l + LIP_OUT.0), s * (ry * l + LIP_OUT.1), c[1], 1.0);
         p.dot(x, y, if near { if f > -0.3 || heat > 1.1 { WHITE } else { c[6] } } else if f > 0.2 { c[6] } else { c[5] }, 1.0);
         if j % 6.0 == 0.0 {
-            p.glow(x, y, 7.0, c[5], (if near { 0.3 } else { 0.2 }) * js::min(1.4, heat));
+            p.glow(x, y, LIP_GLOW.0, c[5], (if near { LIP_GLOW.1 } else { LIP_GLOW.2 }) * js::min(LIP_GLOW.3, heat));
         }
         j += 1.0;
     }
@@ -184,7 +294,7 @@ fn ring(p: &mut Painter, c: &[u32], r: &Ring, t: f64, near: bool) {
     if !(0.0..1.0).contains(&k) {
         return;
     }
-    band(p, 0.0, 0.0, r.r0 + (r.r1 - r.r0) * ease::out_cubic(k), SY * 0.62, js::max(1.0, r.th * (1.0 - k)), 1.15 - k, c, |g| (js::sin(g) >= 0.0) == near, r.hot && k < 0.15);
+    band(p, 0.0, 0.0, r.r0 + (r.r1 - r.r0) * ease::out_cubic(k), SY * RING_FLAT, js::max(1.0, r.th * (1.0 - k)), 1.15 - k, c, |g| (js::sin(g) >= 0.0) == near, r.hot && k < 0.15);
 }
 
 struct Knobs {
@@ -253,6 +363,135 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
     })
 }
 
+// a wisp's centre over the fountain: it leaves `x` at an angle in `a` and a speed in `sp`, with the sway's phase
+// anywhere, and steps the way `update` does until its life or its landing ends it
+fn wisp_span(a: [f64; 2], x: [f64; 2]) -> ([f64; 2], [f64; 2], [f64; 2]) {
+    let (mut sx, mut sy, mut sv) = ([f64::MAX, f64::MIN], [f64::MAX, f64::MIN], [0.0f64; 2]);
+    const STEPS: usize = 6;
+    for i in 0..=STEPS {
+        let ang = a[0] + (a[1] - a[0]) * i as f64 / STEPS as f64;
+        for sp in WISP_SP {
+            for x0 in x {
+                for k in 0..12 {
+                    let ph = TAU * k as f64 / 12.0;
+                    let (mut px, mut py) = (x0, -2.0);
+                    let (mut vx, mut vy) = (js::cos(ang) * sp, js::sin(ang) * sp);
+                    let mut age = 0.0;
+                    while age < WISP_LIFE {
+                        age += SIM_STEP;
+                        if vy > 0.0 && py > -2.0 {
+                            break;
+                        }
+                        vy += WISP_G * SIM_STEP;
+                        vx += js::sin(age * 16.0 + ph) * WISP_SWAY * SIM_STEP;
+                        vx -= vx * WISP_DRAG * SIM_STEP;
+                        vy -= vy * WISP_DRAG * SIM_STEP;
+                        px += vx * SIM_STEP;
+                        py += vy * SIM_STEP;
+                        sx = [sx[0].min(px), sx[1].max(px)];
+                        sy = [sy[0].min(py), sy[1].max(py)];
+                        sv = [sv[0].max(vx.abs()), sv[1].max(vy.abs())];
+                    }
+                }
+            }
+        }
+    }
+    (sx, sy, sv)
+}
+
+fn extent(o: &Opts) -> Extent {
+    let w = o.num("width");
+    let rm = w * back_peak(RADIUS_BACK).max(1.0 + RADIUS_WOBBLE + RADIUS_SURGE).max(1.0 + RADIUS_SWELL).max(RADIUS_SHUT);
+    let lip = 1.0 + LIP_WOBBLE[0] + LIP_WOBBLE[1];
+    let (lrx, lry) = (rm * lip + LIP_OUT.0, rm * SY * lip + LIP_OUT.1);
+    let mut e = box_reach(-rm - 2.0, -rm * SY - 2.0, rm + 2.0, rm * SY + 2.0).union(ellipse_reach(0.0, 0.0, lrx, lry));
+    let lg = glow_radius(LIP_GLOW.0, LIP_GLOW.1 * LIP_GLOW.3);
+    e = e.union(ellipse_reach(0.0, 0.0, lrx, lry).grow(lg)).union(glow_reach(0.0, 0.0, rm * HOLE_GLOW.0, HOLE_GLOW.1 * 2.0));
+    e = e.union(glow_reach(0.0, -4.0, rm * GLOW.0 + GLOW.1, GLOW.2));
+    e = e.union(sweep(reach(0.0, 0.0, glow_radius(rm * GLOW_LINE.1 + GLOW_LINE.2, GLOW_LINE.3)), [0.0; 2], [-GLOW_LINE.0, -2.0]));
+    e = e.union(sweep(reach(0.0, 0.0, glow_radius(SLIT.1, SLIT.2)), [-w * SLIT.0, w * SLIT.0], [0.0; 2]));
+    for r in RINGS {
+        e = e.union(ellipse_reach(0.0, 0.0, w * r.1, w * r.1 * SY * RING_FLAT));
+    }
+    e = e.union(ellipse_reach(0.0, 0.0, SWIRL_R * rm, SWIRL_R * rm * SY).grow(glow_radius(SWIRL_GLOW.0, SWIRL_GLOW.1) + 1.0));
+    for l in LIGHTS {
+        e = e.union(glow_reach(0.0, l.0, l.1, l.2));
+    }
+    // streaks fall in from either side, motes from the upper half-plane (they end at the rift, so only their start
+    // and the streak they trail count)
+    e = e.union(sweep(Extent::ZERO.grow(STREAK_REACH), [-w * STREAK_D[1], w * STREAK_D[1]], [-STREAK_Y - STREAK_VY, STREAK_VY]));
+    let (px, py) = (PULL_D[1] * PULL_SQUASH[0], PULL_D[1] * PULL_SQUASH[1]);
+    let speed = 0.6 * js::hypot(px, py) / (1.0 - js::exp(-0.6 * PULL_T[0]));
+    let trail = js::min(16.0, 0.5 + speed * 0.026) * PULL_SIZE[1];
+    e = e.union(rect([-px, px], [-py, 0.0]).grow(trail.max(2.5 + PULL_SIZE[1]) + 0.5));
+    // smoke and sparks: the belches, the burst, the drift and the idle spark
+    let puff = |sp: f64, big: bool| {
+        let k = if big { 0 } else { 1 };
+        let (life, size) = (PUFF_LIFE[1] * [PUFF_LIFE_K.0, PUFF_LIFE_K.1][k], PUFF_SIZE[1] * [PUFF_SIZE_K.0, PUFF_SIZE_K.1][k]);
+        let at = PUFF_AT * w;
+        smoke(&Fly::over([-at, at], [-at * SY - PUFF_Y, at * SY - PUFF_Y], [-sp * PUFF_SIDE, sp * PUFF_SIDE], [-sp * PUFF_RISE[1], -sp * PUFF_RISE[0]], life + 0.3), size, big)
+    };
+    if o.num("belch") > 0.0 {
+        e = e.union(puff(BELCH_PUFF[1], false));
+    }
+    if o.num("drift") > 0.0 {
+        e = e.union(puff(DRIFT_PUFF, false));
+    }
+    if o.num("burst_smoke") > 0.0 {
+        e = e.union(puff(BURST_PUFF, true));
+    }
+    let sparks = |n: (f64, f64)| {
+        let x = SPARK_X * w;
+        spark(&Fly::at(0.0, -1.0, SPARK_LIFE[1]).x(-x, x).polar([-PI / 2.0 - n.1, -PI / 2.0 + n.1], [SPARK_SP[0] * n.0, SPARK_SP[1] * n.0]), 0.0)
+    };
+    for n in BELCH_SPARKS.into_iter().chain([IDLE_SPARK]) {
+        e = e.union(sparks(n));
+    }
+    if o.num("burst_sparks") > 0.0 {
+        e = e.union(sparks(BURST_SPARKS));
+    }
+    e = e.union(dust(&Fly::over([-w * OPEN_DUST_X[1], w * OPEN_DUST_X[1]], [-1.0; 2], [-OPEN_DUST_VX[1], OPEN_DUST_VX[1]], [-OPEN_DUST_VY[1], -OPEN_DUST_VY[0]], OPEN_DUST_LIFE), OPEN_DUST_SIZE));
+    if o.num("stars") > 0.0 {
+        e = e.union(twinkle(&Fly::over([-BURST_STAR_X * w, BURST_STAR_X * w], [-BURST_STAR_Y[1], -BURST_STAR_Y[0]], [-BURST_STAR_VX, BURST_STAR_VX], [-BURST_STAR_VY[1], -BURST_STAR_VY[0]], BURST_STAR_LIFE), BURST_STAR_SIZE));
+    }
+    // the pillar: its width, height and glow, the flare and the pop's glint
+    let w0 = w * PILLAR.2;
+    e = e.union(box_reach(-w0 - 1.0, -PILLAR.0, w0 + 1.0, -1.0));
+    e = e.union(sweep(reach(0.0, 0.0, glow_radius(w0 + PILLAR.3, PILLAR_GLOW)), [0.0; 2], [-PILLAR.0, -1.0 - PILLAR.1]));
+    e = e.union(reach(0.0, -4.0, FLARE)).union(reach(0.0, -1.0, POP_ARM.1)).union(glow_reach(0.0, -1.0, 4.0 + 2.0 * POP_ARM.1, POP_ARM.2));
+    // the pop: sparks, stars, smoke and the dots along the floor
+    e = e.union(spark(&Fly::over([0.0; 2], [-1.0; 2], [-POP_SPARK_SP[1], POP_SPARK_SP[1]], [-POP_SPARK_SP[1] * POP_SPARK_FLAT, 0.0], POP_SPARK_LIFE), 0.0));
+    let sv = POP_STAR_SP[1];
+    e = e.union(twinkle(&Fly::over([0.0; 2], [-2.0; 2], [-sv, sv], [-sv * POP_STAR_FLAT - POP_STAR_LIFT, sv * POP_STAR_FLAT - POP_STAR_LIFT], POP_STAR_LIFE), POP_STAR_SIZE));
+    e = e.union(smoke(&Fly::over([-POP_SMOKE_X, POP_SMOKE_X], [-POP_SMOKE_Y, -1.0], [-POP_SMOKE_VX, POP_SMOKE_VX], [-POP_SMOKE_VY, -10.0], POP_SMOKE_LIFE), POP_SMOKE_SIZE, false));
+    e = e.union(twinkle(&Fly::over([-w * POP_DOT_X, w * POP_DOT_X], [-POP_DOT_Y, -0.5], [-POP_DOT_VX, POP_DOT_VX], [-POP_DOT_VY, 0.0], POP_DOT_LIFE + 0.25), POP_DOT_SIZE));
+    // the rocks the burst throws, and the dust where they land
+    if o.num("rocks") > 0.0 {
+        let f = Fly::over([-w * ROCK_X[1], w * ROCK_X[1]], [-1.0; 2], [-ROCK_VX, ROCK_VX], [-ROCK_VY[1], -ROCK_VY[0]], ROCK_LIFE);
+        let rocks = bits(B::CHUNK, &f, ROCK_BITS.0, ROCK_BITS.1, ROCK_BITS.2, ROCK_BITS.3, 1.3 * ROCK_BITS.3 + 1.0);
+        e = e.union(rocks);
+        let xs = [-(rocks.l), rocks.r];
+        e = e.union(dust(&Fly::over([xs[0] - ROCK_DUST_X, xs[1] + ROCK_DUST_X], [-0.5; 2], [-ROCK_DUST_VX[1], ROCK_DUST_VX[1]], [-ROCK_DUST_VY[1], -ROCK_DUST_VY[0]], ROCK_DUST_LIFE), ROCK_DUST_SIZE));
+    }
+    // the wisps: their centres (the angle fanned by their number), the glow and discs, and what they shed
+    let wn = o.num("wisps");
+    if wn > 0.0 {
+        let spread = (wn - 1.0) / 2.0 * WISP_STEP + WISP_JIT;
+        let (cx, cy, v) = wisp_span([-PI / 2.0 - spread, -PI / 2.0 + spread], [-WISP_X, WISP_X]);
+        let body = rect(cx, cy);
+        e = e.union(body.grow(glow_radius(WISP_DRAW.1, WISP_DRAW.2 + 0.2).max(WISP_DRAW.0 + 1.0) + 1.0));
+        e = e.union(sweep(glow_reach(0.0, 0.0, WISP_END_LIGHT.0, WISP_END_LIGHT.1), cx, cy));
+        let (kx, ky) = (WISP_END_SP[1] + WISP_END_KEEP * v[0], WISP_END_SP[1] + WISP_END_KEEP * v[1]);
+        e = e.union(spark(&Fly::over(cx, cy, [-kx, kx], [-ky, ky], WISP_END_LIFE), 0.0));
+        e = e.union(twinkle(&Fly::over(cx, cy, [0.0; 2], [-6.0; 2], 0.45), WISP_END_STAR));
+        let sm = Fly::over(cx, cy, [-v[0] * WISP_SMOKE.0, v[0] * WISP_SMOKE.0], [-v[1] * WISP_SMOKE.0 - WISP_SMOKE.1, v[1] * WISP_SMOKE.0 - WISP_SMOKE.1], 1.0);
+        e = e.union(smoke(&sm, WISP_SMOKE.2, false));
+        let mt = Fly::over(cx, cy, [-v[0] * WISP_MOTE.0 - WISP_MOTE.1, v[0] * WISP_MOTE.0 + WISP_MOTE.1], [-v[1] * WISP_MOTE.0 - WISP_MOTE.1, v[1] * WISP_MOTE.0 + WISP_MOTE.1], WISP_MOTE.2);
+        e = e.union(mote(&mt, 0.6));
+    }
+    e
+}
+
 impl Portal {
     fn once(&mut self, k: usize, at: f64) -> bool {
         if !self.done[k] && self.t >= at {
@@ -272,30 +511,30 @@ impl Portal {
     }
     fn pull(&mut self) {
         let (c, r) = (&self.c, &self.r);
-        let a = r.range(PI * 1.03, PI * 1.97);
-        let d = r.range(40.0, 86.0);
-        let tt = r.range(0.24, 0.42);
-        let x = js::cos(a) * d * 1.08;
-        let y = js::sin(a) * d * 0.85;
+        let a = r.range(PI * PULL_A[0], PI * PULL_A[1]);
+        let d = r.range(PULL_D[0], PULL_D[1]);
+        let tt = r.range(PULL_T[0], PULL_T[1]);
+        let x = js::cos(a) * d * PULL_SQUASH[0];
+        let y = js::sin(a) * d * PULL_SQUASH[1];
         let l = js::hypot(x, y);
         let v = (0.6 * l) / (1.0 - js::exp(-0.6 * tt));
-        self.ps.spawn(P::MOTE, x, y, (-x / l) * v, (-y / l) * v, tt, r.pick(&[WHITE, c[6], c[5], c[5], c[4]]), r.range(1.0, 1.7), 0.0, 0);
+        self.ps.spawn(P::MOTE, x, y, (-x / l) * v, (-y / l) * v, tt, r.pick(&[WHITE, c[6], c[5], c[5], c[4]]), r.range(PULL_SIZE[0], PULL_SIZE[1]), 0.0, 0);
     }
     fn puff(&mut self, n: usize, big: bool, sp: f64) {
         let r = &self.r;
         let rx = self.rxw;
         for _ in 0..n {
             let a = r.range(0.0, TAU);
-            let d = r.range(0.0, 0.55) * rx;
+            let d = r.range(0.0, PUFF_AT) * rx;
             self.ps.spawn(
                 P::SMOKE,
                 js::cos(a) * d,
-                js::sin(a) * d * SY - 2.0,
-                r.range(-1.0, 1.0) * sp * 0.6,
-                -r.range(0.4, 1.0) * sp,
-                r.range(1.2, 2.2) * (if big { 1.15 } else { 0.8 }),
+                js::sin(a) * d * SY - PUFF_Y,
+                r.range(-1.0, 1.0) * sp * PUFF_SIDE,
+                -r.range(PUFF_RISE[0], PUFF_RISE[1]) * sp,
+                r.range(PUFF_LIFE[0], PUFF_LIFE[1]) * (if big { PUFF_LIFE_K.0 } else { PUFF_LIFE_K.1 }),
                 r.pick(&self.sm),
-                r.range(2.8, 4.6) * (if big { 1.15 } else { 0.9 }),
+                r.range(PUFF_SIZE[0], PUFF_SIZE[1]) * (if big { PUFF_SIZE_K.0 } else { PUFF_SIZE_K.1 }),
                 if big { r.range(0.0, 0.3) } else { r.range(0.0, 0.1) },
                 if big { PF::BIG } else { 0 },
             );
@@ -305,8 +544,8 @@ impl Portal {
         let r = &self.r;
         for _ in 0..n {
             let a = -PI / 2.0 + r.range(-spread, spread);
-            let sp = r.range(0.5, 1.0) * up;
-            self.ps.spawn(P::SPARK, r.range(-0.5, 0.5) * self.rxw, -1.0, js::cos(a) * sp, js::sin(a) * sp, r.range(0.35, 0.8), WHITE, 1.0, 0.0, 0);
+            let sp = r.range(SPARK_SP[0], SPARK_SP[1]) * up;
+            self.ps.spawn(P::SPARK, r.range(-SPARK_X, SPARK_X) * self.rxw, -1.0, js::cos(a) * sp, js::sin(a) * sp, r.range(SPARK_LIFE[0], SPARK_LIFE[1]), WHITE, 1.0, 0.0, 0);
         }
     }
     fn draw_swirl(&self, p: &mut Painter, near: bool) {
@@ -323,7 +562,7 @@ impl Portal {
                 }
                 p.dot(x, y - 0.5, if j != 0 { c[5] } else { s.c }, if j != 0 { 0.9 - fj * 0.3 } else { 1.0 });
                 if j == 0 {
-                    p.glow(x, y, 3.0, c[5], 0.35);
+                    p.glow(x, y, SWIRL_GLOW.0, c[5], SWIRL_GLOW.1);
                 }
             }
         }
@@ -339,10 +578,10 @@ impl Sim for Portal {
         if (t < OPEN + 0.15 || shutting) && self.r.chance(0.55) {
             let (c, r) = (&self.c, &self.r);
             let s = r.sign();
-            let d = r.range(rxw * 1.3, rxw * 2.4);
+            let d = r.range(rxw * STREAK_D[0], rxw * STREAK_D[1]);
             let tt = r.range(0.18, 0.3);
             let v = (d * 3.0) / (js::exp(3.0 * tt) - 1.0);
-            self.ps.spawn(P::STREAK, s * d, -r.range(0.0, 3.0), -s * v, r.range(-2.0, 2.0), tt, if r.chance(0.5) { c[6] } else { c[5] }, 1.0, 0.0, 0);
+            self.ps.spawn(P::STREAK, s * d, -r.range(0.0, STREAK_Y), -s * v, r.range(-STREAK_VY, STREAK_VY), tt, if r.chance(0.5) { c[6] } else { c[5] }, 1.0, 0.0, 0);
         }
         if t > 0.1 && t < POP - 0.1 && self.r.chance(if shutting { 0.85 } else if t < BURST { 0.55 } else { 0.1 }) {
             self.pull();
@@ -353,88 +592,88 @@ impl Sim for Portal {
         }
         if self.once(0, OPEN * 0.7) {
             let (c, r) = (&self.c, &self.r);
-            self.lights.add(0.0, -8.0, 50.0, c[4], 0.75, 0.45);
-            self.rings.push(Ring { t0: t, life: 0.42, r0: rxw * 0.8, r1: rxw * 1.9, th: 2.5, hot: true });
+            self.lights.add(0.0, LIGHTS[0].0, LIGHTS[0].1, c[4], LIGHTS[0].2, 0.45);
+            self.rings.push(Ring { t0: t, life: 0.42, r0: rxw * RINGS[0].0, r1: rxw * RINGS[0].1, th: RINGS[0].2, hot: true });
             for _ in 0..8 {
-                self.ps.spawn(P::DUST, r.sign() * r.range(0.7, 1.1) * rxw, -1.0, r.sign() * r.range(10.0, 45.0), -r.range(4.0, 14.0), r.range(0.4, 0.7), self.dust, r.range(1.5, 3.0), 0.0, 0);
+                self.ps.spawn(P::DUST, r.sign() * r.range(OPEN_DUST_X[0], OPEN_DUST_X[1]) * rxw, -1.0, r.sign() * r.range(OPEN_DUST_VX[0], OPEN_DUST_VX[1]), -r.range(OPEN_DUST_VY[0], OPEN_DUST_VY[1]), r.range(0.4, OPEN_DUST_LIFE), self.dust, r.range(1.5, OPEN_DUST_SIZE), 0.0, 0);
             }
         }
         if self.once(1, BELCH[0]) {
-            self.puff(self.k.belch, false, 34.0);
-            self.sparks(8, 210.0, 0.55);
-            self.lights.add(0.0, -6.0, 44.0, self.c[4], 0.6, 0.3);
+            self.puff(self.k.belch, false, BELCH_PUFF[0]);
+            self.sparks(8, BELCH_SPARKS[0].0, BELCH_SPARKS[0].1);
+            self.lights.add(0.0, LIGHTS[1].0, LIGHTS[1].1, self.c[4], LIGHTS[1].2, 0.3);
         }
         if self.once(2, BELCH[1]) {
-            self.puff(self.k.belch + 2, false, 40.0);
-            self.sparks(12, 240.0, 0.6);
-            self.lights.add(0.0, -6.0, 48.0, self.c[4], 0.65, 0.3);
+            self.puff(self.k.belch + 2, false, BELCH_PUFF[1]);
+            self.sparks(12, BELCH_SPARKS[1].0, BELCH_SPARKS[1].1);
+            self.lights.add(0.0, LIGHTS[2].0, LIGHTS[2].1, self.c[4], LIGHTS[2].2, 0.3);
         }
         if self.once(3, BURST) {
-            self.lights.add(0.0, -26.0, 74.0, self.c[4], 1.0, 0.75);
-            self.lights.add(0.0, -10.0, 40.0, WHITE, 0.85, 0.14);
-            self.rings.push(Ring { t0: t, life: 0.55, r0: rxw * 1.0, r1: rxw * 2.5, th: 3.5, hot: true });
-            self.rings.push(Ring { t0: t + 0.06, life: 0.45, r0: rxw * 0.8, r1: rxw * 1.8, th: 2.0, hot: false });
-            self.puff(self.k.burst_smoke, true, 70.0);
-            self.sparks(self.k.burst_sparks, 400.0, 0.8);
+            self.lights.add(0.0, LIGHTS[3].0, LIGHTS[3].1, self.c[4], LIGHTS[3].2, 0.75);
+            self.lights.add(0.0, LIGHTS[4].0, LIGHTS[4].1, WHITE, LIGHTS[4].2, 0.14);
+            self.rings.push(Ring { t0: t, life: 0.55, r0: rxw * RINGS[1].0, r1: rxw * RINGS[1].1, th: RINGS[1].2, hot: true });
+            self.rings.push(Ring { t0: t + 0.06, life: 0.45, r0: rxw * RINGS[2].0, r1: rxw * RINGS[2].1, th: RINGS[2].2, hot: false });
+            self.puff(self.k.burst_smoke, true, BURST_PUFF);
+            self.sparks(self.k.burst_sparks, BURST_SPARKS.0, BURST_SPARKS.1);
             let (c, r) = (&self.c, &self.r);
             let nw = self.k.wisps;
             for i in 0..nw {
-                let a = -PI / 2.0 + (i as f64 - (nw as f64 - 1.0) / 2.0) * 0.27 + r.range(-0.08, 0.08);
-                let sp = r.range(185.0, 235.0);
-                let x = r.range(-4.0, 4.0);
-                let life = r.range(0.75, 1.0);
+                let a = -PI / 2.0 + (i as f64 - (nw as f64 - 1.0) / 2.0) * WISP_STEP + r.range(-WISP_JIT, WISP_JIT);
+                let sp = r.range(WISP_SP[0], WISP_SP[1]);
+                let x = r.range(-WISP_X, WISP_X);
+                let life = r.range(0.75, WISP_LIFE);
                 let ph = r.range(0.0, TAU);
                 self.wisps.push(Wisp { x, y: -2.0, vx: js::cos(a) * sp, vy: js::sin(a) * sp, life, max: 1.0, tr: Vec::new(), acc: 0.0, ph });
             }
             for _ in 0..self.k.rocks {
                 self.rocks.add(Bit {
                     kind: B::CHUNK,
-                    x: r.sign() * r.range(0.75, 1.05) * rxw,
+                    x: r.sign() * r.range(ROCK_X[0], ROCK_X[1]) * rxw,
                     y: -1.0,
-                    vx: r.range(-100.0, 100.0),
-                    vy: -r.range(150.0, 280.0),
-                    g: 1.0,
-                    drag: 0.4,
-                    bounce: 0.3,
-                    life: r.range(1.3, 1.9),
+                    vx: r.range(-ROCK_VX, ROCK_VX),
+                    vy: -r.range(ROCK_VY[0], ROCK_VY[1]),
+                    g: ROCK_BITS.0,
+                    drag: ROCK_BITS.1,
+                    bounce: ROCK_BITS.2,
+                    life: r.range(1.3, ROCK_LIFE),
                     a: r.range(0.0, TAU),
                     va: r.range(-14.0, 14.0),
-                    s: r.range(1.0, 2.4),
+                    s: r.range(1.0, ROCK_BITS.3),
                     ramp: Some(self.stone.clone()),
                     ..Bit::default()
                 });
                 self.dusted.push(false);
             }
             for _ in 0..self.k.stars {
-                self.ps.spawn(P::STAR, r.range(-0.8, 0.8) * rxw, -r.range(4.0, 34.0), r.range(-30.0, 30.0), -r.range(10.0, 60.0), r.range(0.5, 1.1), r.pick(&[WHITE, c[6], c[5]]), r.range(0.8, 2.0), 0.0, 0);
+                self.ps.spawn(P::STAR, r.range(-BURST_STAR_X, BURST_STAR_X) * rxw, -r.range(BURST_STAR_Y[0], BURST_STAR_Y[1]), r.range(-BURST_STAR_VX, BURST_STAR_VX), -r.range(BURST_STAR_VY[0], BURST_STAR_VY[1]), r.range(0.5, BURST_STAR_LIFE), r.pick(&[WHITE, c[6], c[5]]), r.range(0.8, BURST_STAR_SIZE), 0.0, 0);
             }
         }
         if t > OPEN && t < SHUT && self.r.chance(self.k.drift) {
-            self.puff(1, false, 22.0);
+            self.puff(1, false, DRIFT_PUFF);
         }
         if t > OPEN && t < SHUT + 0.1 && self.r.chance(0.06) {
-            self.sparks(1, 160.0, 0.4);
+            self.sparks(1, IDLE_SPARK.0, IDLE_SPARK.1);
         }
         if self.once(4, POP) {
             let (c, r) = (&self.c, &self.r);
-            self.lights.add(0.0, -4.0, 50.0, c[4], 0.95, 0.5);
-            self.lights.add(0.0, -2.0, 28.0, WHITE, 0.9, 0.12);
-            self.rings.push(Ring { t0: t, life: 0.35, r0: 2.0, r1: rxw * 1.9, th: 2.5, hot: true });
+            self.lights.add(0.0, LIGHTS[5].0, LIGHTS[5].1, c[4], LIGHTS[5].2, 0.5);
+            self.lights.add(0.0, LIGHTS[6].0, LIGHTS[6].1, WHITE, LIGHTS[6].2, 0.12);
+            self.rings.push(Ring { t0: t, life: 0.35, r0: 2.0, r1: rxw * RINGS[3].1, th: RINGS[3].2, hot: true });
             for _ in 0..18 {
                 let a = r.range(-PI, 0.0);
-                let sp = r.range(90.0, 270.0);
-                self.ps.spawn(P::SPARK, 0.0, -1.0, js::cos(a) * sp, js::sin(a) * sp * 0.8, r.range(0.25, 0.6), WHITE, 1.0, 0.0, 0);
+                let sp = r.range(POP_SPARK_SP[0], POP_SPARK_SP[1]);
+                self.ps.spawn(P::SPARK, 0.0, -1.0, js::cos(a) * sp, js::sin(a) * sp * POP_SPARK_FLAT, r.range(0.25, POP_SPARK_LIFE), WHITE, 1.0, 0.0, 0);
             }
             for _ in 0..9 {
                 let a = r.range(0.0, TAU);
-                let sp = r.range(30.0, 95.0);
-                self.ps.spawn(P::STAR, 0.0, -2.0, js::cos(a) * sp, js::sin(a) * sp * 0.5 - 20.0, r.range(0.4, 0.9), r.pick(&[WHITE, c[6]]), r.range(0.8, 1.8), 0.0, 0);
+                let sp = r.range(POP_STAR_SP[0], POP_STAR_SP[1]);
+                self.ps.spawn(P::STAR, 0.0, -2.0, js::cos(a) * sp, js::sin(a) * sp * POP_STAR_FLAT - POP_STAR_LIFT, r.range(0.4, POP_STAR_LIFE), r.pick(&[WHITE, c[6]]), r.range(0.8, POP_STAR_SIZE), 0.0, 0);
             }
             for _ in 0..6 {
-                self.ps.spawn(P::SMOKE, r.range(-6.0, 6.0), -r.range(1.0, 4.0), r.range(-34.0, 34.0), -r.range(10.0, 30.0), r.range(0.8, 1.3), self.sm[2], r.range(2.5, 4.5), 0.0, 0);
+                self.ps.spawn(P::SMOKE, r.range(-POP_SMOKE_X, POP_SMOKE_X), -r.range(1.0, POP_SMOKE_Y), r.range(-POP_SMOKE_VX, POP_SMOKE_VX), -r.range(10.0, POP_SMOKE_VY), r.range(0.8, POP_SMOKE_LIFE), self.sm[2], r.range(2.5, POP_SMOKE_SIZE), 0.0, 0);
             }
             for _ in 0..14 {
-                self.ps.spawn(P::STAR, r.range(-1.0, 1.0) * rxw * 0.9, -r.range(0.5, 2.0), r.range(-4.0, 4.0), -r.range(0.0, 4.0), r.range(0.6, 1.4), r.pick(&[c[6], c[5], c[5]]), r.range(0.4, 0.9), r.range(0.0, 0.25), 0);
+                self.ps.spawn(P::STAR, r.range(-1.0, 1.0) * rxw * POP_DOT_X, -r.range(0.5, POP_DOT_Y), r.range(-POP_DOT_VX, POP_DOT_VX), -r.range(0.0, POP_DOT_VY), r.range(0.6, POP_DOT_LIFE), r.pick(&[c[6], c[5], c[5]]), r.range(0.4, POP_DOT_SIZE), r.range(0.0, 0.25), 0);
             }
         }
         let mut i = self.swirl.len();
@@ -462,27 +701,27 @@ impl Sim for Portal {
             if w.life <= 0.0 || (w.vy > 0.0 && w.y > -2.0) {
                 for _ in 0..8 {
                     let a = r.range(0.0, TAU);
-                    let sp = r.range(30.0, 120.0);
-                    ps.spawn(P::SPARK, w.x, w.y, js::cos(a) * sp + w.vx * 0.2, js::sin(a) * sp + w.vy * 0.2, r.range(0.2, 0.5), WHITE, 1.0, 0.0, 0);
+                    let sp = r.range(WISP_END_SP[0], WISP_END_SP[1]);
+                    ps.spawn(P::SPARK, w.x, w.y, js::cos(a) * sp + w.vx * WISP_END_KEEP, js::sin(a) * sp + w.vy * WISP_END_KEEP, r.range(0.2, WISP_END_LIFE), WHITE, 1.0, 0.0, 0);
                 }
-                ps.spawn(P::STAR, w.x, w.y, 0.0, -6.0, 0.45, WHITE, 2.4, 0.0, 0);
-                self.lights.add(w.x, w.y, 24.0, c[5], 0.65, 0.25);
+                ps.spawn(P::STAR, w.x, w.y, 0.0, -6.0, 0.45, WHITE, WISP_END_STAR, 0.0, 0);
+                self.lights.add(w.x, w.y, WISP_END_LIGHT.0, c[5], WISP_END_LIGHT.1, 0.25);
                 self.wisps.remove(i);
                 continue;
             }
-            w.vy += 360.0 * dt;
-            w.vx += js::sin((w.max - w.life) * 16.0 + w.ph) * 160.0 * dt;
-            w.vx -= w.vx * 1.1 * dt;
-            w.vy -= w.vy * 1.1 * dt;
+            w.vy += WISP_G * dt;
+            w.vx += js::sin((w.max - w.life) * 16.0 + w.ph) * WISP_SWAY * dt;
+            w.vx -= w.vx * WISP_DRAG * dt;
+            w.vy -= w.vy * WISP_DRAG * dt;
             w.x += w.vx * dt;
             w.y += w.vy * dt;
             w.acc += dt;
             while w.acc > 0.03 {
-                ps.spawn(P::SMOKE, w.x, w.y, w.vx * 0.05, w.vy * 0.05 - 4.0, r.range(0.6, 1.0), sm[0], r.range(1.5, 2.4), 0.0, 0);
+                ps.spawn(P::SMOKE, w.x, w.y, w.vx * WISP_SMOKE.0, w.vy * WISP_SMOKE.0 - WISP_SMOKE.1, r.range(0.6, 1.0), sm[0], r.range(1.5, WISP_SMOKE.2), 0.0, 0);
                 w.acc -= 0.03;
             }
             if r.chance(0.3) {
-                ps.spawn(P::MOTE, w.x, w.y, -w.vx * 0.2 + r.range(-15.0, 15.0), -w.vy * 0.2 + r.range(-15.0, 15.0), r.range(0.2, 0.4), c[6], 0.6, 0.0, 0);
+                ps.spawn(P::MOTE, w.x, w.y, -w.vx * WISP_MOTE.0 + r.range(-WISP_MOTE.1, WISP_MOTE.1), -w.vy * WISP_MOTE.0 + r.range(-WISP_MOTE.1, WISP_MOTE.1), r.range(0.2, WISP_MOTE.2), c[6], 0.6, 0.0, 0);
             }
         }
         let mut i = self.rings.len();
@@ -504,7 +743,7 @@ impl Sim for Portal {
             if b.rest && !*d {
                 *d = true;
                 for _ in 0..2 {
-                    ps.spawn(P::DUST, b.x + r.range(-1.5, 1.5), -0.5, r.sign() * r.range(6.0, 30.0), -r.range(2.0, 12.0), r.range(0.3, 0.6), self.dust, r.range(1.2, 2.4), 0.0, 0);
+                    ps.spawn(P::DUST, b.x + r.range(-ROCK_DUST_X, ROCK_DUST_X), -0.5, r.sign() * r.range(ROCK_DUST_VX[0], ROCK_DUST_VX[1]), -r.range(ROCK_DUST_VY[0], ROCK_DUST_VY[1]), r.range(0.3, ROCK_DUST_LIFE), self.dust, r.range(1.2, ROCK_DUST_SIZE), 0.0, 0);
                 }
             }
         }
@@ -520,14 +759,14 @@ impl Sim for Portal {
         let spin = spin_at(t);
         let heat = 0.85 + 0.15 * js::sin(t * 7.0) + 0.6 * js::exp(-js::pow(t - BURST, 2.0) / 0.01);
         if t < POP {
-            p.glow(0.0, -4.0, rx * 1.8 + 10.0, c[4], 0.32 * clamp01(rx / rxw));
-            p.glow_line(0.0, -2.0, 0.0, -44.0, rx * 0.7 + 6.0, c[4], 0.16 * clamp01(rx / rxw));
+            p.glow(0.0, -4.0, rx * GLOW.0 + GLOW.1, c[4], GLOW.2 * clamp01(rx / rxw));
+            p.glow_line(0.0, -2.0, 0.0, -GLOW_LINE.0, rx * GLOW_LINE.1 + GLOW_LINE.2, c[4], GLOW_LINE.3 * clamp01(rx / rxw));
         }
         if t < OPEN * 0.6 {
             let k = t / (OPEN * 0.6);
-            let l = rxw * 1.1 * ease::out_cubic(k);
+            let l = rxw * SLIT.0 * ease::out_cubic(k);
             p.line(-l, 0.0, l, 0.0, |u: f64| if (u - 0.5).abs() < 0.3 { WHITE } else { c[6] }, 1.0);
-            p.glow_line(-l, 0.0, l, 0.0, 7.0, c[5], 0.6);
+            p.glow_line(-l, 0.0, l, 0.0, SLIT.1, c[5], SLIT.2);
         }
         if t > OPEN * 0.35 && t < POP {
             hole(p, c, self.void, rx, spin, heat + 0.4 * smooth(SHUT, POP, t), 2.3 + 2.6 * smooth(SHUT, POP - 0.05, t));
@@ -554,9 +793,9 @@ impl Sim for Portal {
         let b = t - BURST;
         if b > 0.0 && b < 0.45 {
             let k = b / 0.45;
-            let top = -84.0 * ease::out_expo(clamp01(b / 0.14));
-            let bot = -1.0 - 60.0 * ease::in_quad(k);
-            let w0 = rxw * 0.55 * (1.0 - k * 0.8);
+            let top = -PILLAR.0 * ease::out_expo(clamp01(b / 0.14));
+            let bot = -1.0 - PILLAR.1 * ease::in_quad(k);
+            let w0 = rxw * PILLAR.2 * (1.0 - k * 0.8);
             p.shade(-w0 - 1.0, top, w0 + 1.0, bot, |x, y, out| {
                 let u = (y - bot) / (top - bot);
                 let half = w0 * js::pow(1.0 - u, 0.8) * (0.85 + 0.15 * js::sin(y * 0.7 + t * 40.0));
@@ -573,14 +812,14 @@ impl Sim for Portal {
                 };
                 0
             });
-            p.glow_line(0.0, bot, 0.0, top, w0 + 12.0, c[5], 0.55 * (1.0 - k));
+            p.glow_line(0.0, bot, 0.0, top, w0 + PILLAR.3, c[5], PILLAR_GLOW * (1.0 - k));
             if b < 0.14 {
-                flare(p, 0.0, -4.0, 36.0 * (1.0 - b / 0.14), 1.0 - b / 0.14, c);
+                flare(p, 0.0, -4.0, FLARE * (1.0 - b / 0.14), 1.0 - b / 0.14, c);
             }
         }
         let q = t - POP;
         if q > -0.08 && q < 0.25 {
-            sparkle(p, 0.0, -1.0, js::round((if q < 0.0 { 4.0 } else { 12.0 }) * (1.0 - clamp01(q / 0.25))), WHITE, c[5], 0.7 * (1.0 - clamp01(q / 0.25)));
+            sparkle(p, 0.0, -1.0, js::round((if q < 0.0 { POP_ARM.0 } else { POP_ARM.1 }) * (1.0 - clamp01(q / 0.25))), WHITE, c[5], POP_ARM.2 * (1.0 - clamp01(q / 0.25)));
         }
         self.rocks.draw(p);
         for w in &self.wisps {
@@ -595,10 +834,10 @@ impl Sim for Portal {
                     p.line(x0 + 1.0, y0, x1 + 1.0, y1, c[5], 1.0);
                 }
             }
-            p.circle(w.x, w.y, 2.0, c[5], 1.0);
+            p.circle(w.x, w.y, WISP_DRAW.0, c[5], 1.0);
             p.circle(w.x, w.y, 1.2, c[6], 1.0);
             p.px(w.x, w.y, WHITE);
-            p.glow(w.x, w.y, 12.0, c[5], 0.5 * k + 0.2);
+            p.glow(w.x, w.y, WISP_DRAW.1, c[5], WISP_DRAW.2 * k + 0.2);
         }
         self.ps.draw(p, Some(Pass::Front));
         self.lights.draw(p);

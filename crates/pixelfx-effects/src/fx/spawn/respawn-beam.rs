@@ -1,6 +1,7 @@
 // The beam's slam, strands, rings and the sparks thrown along the floor are adapted from Sprite Fusion's
 // open-source holy-light (https://www.spritefusion.com/pixel-art-vfx/holy-light), MIT License, Copyright (c) 2026 Hugo Duprez.
 use super::lib_::{body_of, rim_of, Body, RimPx};
+use pixelfx::core::bounds::{box_reach, cell_box, dust, ellipse_reach, glow_radius, glow_reach, reach, spark, sweep, twinkle, Fly};
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -9,7 +10,7 @@ pub static EFFECT: Effect = Effect {
         name: "Respawn beam",
         desc: "A guide line drops, a pillar of light slams onto the spot, and a scan bar climbs from the feet writing the character back in row by row, white-hot lines cooling to its colors.",
         tags: &["spawn", "respawn", "beam", "teleport", "scanline", "light", "one-shot"],
-        canvas: fixed!(size: [128.0, 150.0], origin: [64.0, 136.0]),
+        canvas: reach!(extent),
         duration: 2.5,
         loop_: false,
         fps: 30.0,
@@ -66,6 +67,58 @@ const SLAM: f64 = 0.32;
 const WRITE0: f64 = SLAM + 0.08;
 const DROP: f64 = 0.07;
 const TOPY: f64 = -136.0;
+
+// what reaches: the beam's width (flare at the slam, shimmer), its side glows and the glow round it, the guide's
+// glow and ring, the slam's ring, glow and flash, the bands, the scan line's glow, the finish's glint, the lights; the
+// particles: streaks pulled in (start distance), sparks, stars and dust thrown at the slam, scan sparks, rising
+// stars, and the stars off the rim at the finish
+const FLARE: f64 = 0.4;
+const SHIMMER: [f64; 2] = [0.92, 0.08];
+const SIDE_GLOW: (f64, f64, f64) = (24.0, 6.0, 0.3);
+const BEAM_GLOW: (f64, f64, f64) = (1.5, 6.0, 0.45);
+const GUIDE_GLOW: (f64, f64) = (16.0, 0.4);
+const SLAM_RING: [f64; 2] = [14.0, 18.0];
+const SLAM_RING_FLAT: [f64; 2] = [3.0, 1.5];
+const SLAM_GLOW: (f64, f64) = (1.3, 0.5);
+const BANDS: [f64; 3] = [8.0, 22.0, 34.0];
+const BAND_FLAT: f64 = 0.2;
+const FLASH: (f64, f64, f64) = (-30.0, 56.0, 0.6);
+const SCAN_GLOW: (f64, f64) = (6.0, 0.6);
+const GLINT: (f64, f64, f64) = (6.0, 6.0, 0.5);
+const LIGHTS: [(f64, f64, f64); 4] = [(-28.0, 64.0, 1.0), (-52.0, 80.0, 1.1), (-9.0, 24.0, 0.9), (0.0, 40.0, 0.7)];
+const STREAK_D: [f64; 2] = [18.0, 40.0];
+const STREAK_Y: f64 = 3.0;
+const STREAK_REACH: f64 = 7.0;
+const SLAM_SPARK_X: f64 = 6.0;
+const SLAM_SPARK_V: [f64; 2] = [60.0, 135.0];
+const SLAM_SPARK_UP: [f64; 2] = [20.0, 140.0];
+const SLAM_SPARK_LIFE: [f64; 2] = [0.25, 0.7];
+const SLAM_STAR_Y: [f64; 2] = [2.0, 40.0];
+const SLAM_STAR_VX: f64 = 20.0;
+const SLAM_STAR_UP: [f64; 2] = [20.0, 70.0];
+const SLAM_STAR_LIFE: [f64; 2] = [0.5, 1.0];
+const SLAM_STAR_SIZE: [f64; 2] = [0.8, 1.8];
+const DUST_X: [f64; 2] = [4.0, 10.0];
+const DUST_V: [f64; 2] = [30.0, 80.0];
+const DUST_UP: [f64; 2] = [3.0, 10.0];
+const DUST_LIFE: [f64; 2] = [0.4, 0.7];
+const DUST_SIZE: [f64; 2] = [1.5, 3.0];
+const SCAN_SPARK_X: [f64; 2] = [6.0, 11.0];
+const SCAN_SPARK_V: [f64; 2] = [40.0, 140.0];
+const SCAN_SPARK_VY: [f64; 2] = [-60.0, 10.0];
+const SCAN_SPARK_LIFE: [f64; 2] = [0.15, 0.35];
+const RISE_X: f64 = 1.3;
+const RISE_Y: [f64; 2] = [0.0, 90.0];
+const RISE_VX: f64 = 6.0;
+const RISE_UP: [f64; 2] = [30.0, 90.0];
+const RISE_LIFE: [f64; 2] = [0.4, 0.9];
+const RISE_SIZE: [f64; 2] = [1.0, 1.8];
+const FINISH_VX: f64 = 25.0;
+const FINISH_UP: [f64; 2] = [10.0, 50.0];
+const FINISH_LIFE: [f64; 2] = [0.4, 0.9];
+const FINISH_SIZE: [f64; 2] = [0.8, 1.8];
+const GLITCH: f64 = 2.0;
+const GLINT_ARM: f64 = 6.0;
 
 pub fn actor_alpha(t: f64, o: &Opts) -> f64 {
     if t < WRITE0 + o.num("scan") + 0.04 {
@@ -152,7 +205,7 @@ impl Beam {
         } else if t < SLAM {
             bw * 0.6
         } else if t < self.lift {
-            bw * (1.0 + 0.4 * js::exp(-(t - SLAM) * 10.0)) * (0.92 + 0.08 * js::sin(t * 40.0))
+            bw * (1.0 + FLARE * js::exp(-(t - SLAM) * 10.0)) * (SHIMMER[0] + SHIMMER[1] * js::sin(t * 40.0))
         } else {
             bw * (1.0 - ease::out_cubic(clamp01((t - self.lift) / 0.3)))
         }
@@ -166,6 +219,58 @@ impl Beam {
     }
 }
 
+// the widest the beam gets (the flare at the slam, at the top of the shimmer) and its column down from the top; its
+// side glows and the glow round it; the guide's glow, the slam's ring and glow, the bands and the flash; the scan
+// line across the beam over the body's height, and the body written in (a glitch of a cell or two sideways) with its
+// rim; the glint and lights; the streaks, sparks, stars and dust thrown at the slam, the scan's sparks, the stars
+// rising along the beam and off the rim at the finish
+fn extent(o: &Opts) -> Extent {
+    let a = o.actor().unwrap();
+    let bw = o.num("width");
+    let wm = bw * (1.0 + FLARE) * (SHIMMER[0] + SHIMMER[1]);
+    let mut e = cell_box(-wm - 1.0, TOPY, wm + 1.0, -1.0);
+    e = e.union(sweep(reach(0.0, 0.0, glow_radius(SIDE_GLOW.1, SIDE_GLOW.2)), [-wm, wm], [TOPY + SIDE_GLOW.0, -1.0]));
+    e = e.union(glow_reach(0.0, -5.0, wm * BEAM_GLOW.0 + BEAM_GLOW.1, BEAM_GLOW.2)).union(glow_reach(0.0, -2.0, GUIDE_GLOW.0, GUIDE_GLOW.1));
+    for i in 0..=64 {
+        let sk = i as f64 / 64.0;
+        let (rx, ry) = (SLAM_RING[0] + SLAM_RING[1] * ease::out_cubic(sk), SLAM_RING_FLAT[0] + SLAM_RING_FLAT[1] * sk);
+        e = e.union(ellipse_reach(0.0, 0.5, rx, ry)).union(glow_reach(0.0, -2.0, rx * SLAM_GLOW.0, SLAM_GLOW.1 * (1.0 - sk)));
+    }
+    let band = BANDS[0] + BANDS[2];
+    e = e.union(ellipse_reach(0.0, 0.0, band, band * BAND_FLAT)).union(glow_reach(0.0, FLASH.0, FLASH.1, FLASH.2));
+    let scan = a.h + 2.0;
+    e = e.union(box_reach(-wm - 2.0, -scan, wm + 2.0, 1.0)).union(sweep(reach(0.0, 0.0, glow_radius(SCAN_GLOW.0, SCAN_GLOW.1)), [-wm, wm], [-scan, 0.0]));
+    e = e.union(cell_box(a.x - GLITCH, a.y, a.x + a.w + GLITCH, a.y + a.h).grow(1.0));
+    e = e.union(reach(GLINT.0, a.y + GLINT.1, GLINT_ARM)).union(glow_reach(GLINT.0, a.y + GLINT.1, 4.0 + 2.0 * GLINT_ARM, GLINT.2));
+    for l in &LIGHTS[..3] {
+        e = e.union(glow_reach(0.0, l.0, l.1, l.2));
+    }
+    e = e.union(glow_reach(0.0, a.y + a.h / 2.0, LIGHTS[3].1, LIGHTS[3].2));
+    e = e.union(sweep(Extent::ZERO.grow(STREAK_REACH + 0.5), [-STREAK_D[1], STREAK_D[1]], [-STREAK_Y, 0.0]));
+    if o.num("slam_sparks") > 0.0 {
+        let f = Fly::over([-SLAM_SPARK_X, SLAM_SPARK_X], [-1.0, -1.0], [-SLAM_SPARK_V[1], SLAM_SPARK_V[1]], [-SLAM_SPARK_UP[1], -SLAM_SPARK_UP[0]], SLAM_SPARK_LIFE[1]);
+        e = e.union(spark(&f, 0.0));
+    }
+    if o.num("slam_stars") > 0.0 {
+        let f = Fly::over([-bw, bw], [-SLAM_STAR_Y[1], -SLAM_STAR_Y[0]], [-SLAM_STAR_VX, SLAM_STAR_VX], [-SLAM_STAR_UP[1], -SLAM_STAR_UP[0]], SLAM_STAR_LIFE[1]);
+        e = e.union(twinkle(&f, SLAM_STAR_SIZE[1]));
+    }
+    if o.num("dust") > 0.0 {
+        let f = Fly::over([-DUST_X[1], DUST_X[1]], [-1.0, -1.0], [-DUST_V[1], DUST_V[1]], [-DUST_UP[1], -DUST_UP[0]], DUST_LIFE[1]);
+        e = e.union(dust(&f, DUST_SIZE[1]));
+    }
+    if o.num("scan_sparks") > 0.0 {
+        let f = Fly::over([-SCAN_SPARK_X[1], SCAN_SPARK_X[1]], [-scan, 0.0], [-SCAN_SPARK_V[1], SCAN_SPARK_V[1]], SCAN_SPARK_VY, SCAN_SPARK_LIFE[1]);
+        e = e.union(spark(&f, 0.0));
+    }
+    if o.num("rising") > 0.0 {
+        let f = Fly::over([-RISE_X * bw, RISE_X * bw], [-RISE_Y[1], -RISE_Y[0]], [-RISE_VX, RISE_VX], [-RISE_UP[1], -RISE_UP[0]], RISE_LIFE[1]);
+        e = e.union(twinkle(&f, RISE_SIZE[1]));
+    }
+    let f = Fly::over([a.x - 1.0, a.x + a.w], [a.y - 1.0, a.y + a.h], [-FINISH_VX, FINISH_VX], [-FINISH_UP[1], -FINISH_UP[0]], FINISH_LIFE[1]);
+    e.union(twinkle(&f, FINISH_SIZE[1]))
+}
+
 impl Sim for Beam {
     fn update(&mut self, dt: f64, _o: &Opts) {
         self.t += dt;
@@ -173,43 +278,43 @@ impl Sim for Beam {
         let (c, r, bw) = (&self.c, &self.r, self.bw);
         if t < SLAM && r.chance(0.5) {
             let s = r.sign();
-            let d = r.range(18.0, 40.0);
+            let d = r.range(STREAK_D[0], STREAK_D[1]);
             let tt = r.range(0.15, 0.25);
             let v = (d * 3.0) / (js::exp(3.0 * tt) - 1.0);
-            self.ps.spawn(P::STREAK, s * d, -r.range(0.0, 3.0), -s * v, 0.0, tt, if r.chance(0.5) { c[5] } else { c[4] }, 1.0, 0.0, 0);
+            self.ps.spawn(P::STREAK, s * d, -r.range(0.0, STREAK_Y), -s * v, 0.0, tt, if r.chance(0.5) { c[5] } else { c[4] }, 1.0, 0.0, 0);
         }
         if !self.slammed && t >= SLAM {
             self.slammed = true;
-            self.lights.add(0.0, -28.0, 64.0, c[4], 1.0, 0.5);
-            self.lights.add(0.0, -52.0, 80.0, c[5], 1.1, 0.4);
-            self.lights.add(0.0, -9.0, 24.0, WHITE, 0.9, 0.12);
+            self.lights.add(0.0, LIGHTS[0].0, LIGHTS[0].1, c[4], LIGHTS[0].2, 0.5);
+            self.lights.add(0.0, LIGHTS[1].0, LIGHTS[1].1, c[5], LIGHTS[1].2, 0.4);
+            self.lights.add(0.0, LIGHTS[2].0, LIGHTS[2].1, WHITE, LIGHTS[2].2, 0.12);
             for _ in 0..self.sparks[0] {
                 let s = r.sign();
-                let sp = r.range(60.0, 135.0);
-                self.ps.spawn(P::SPARK, s * r.range(0.0, 6.0), -1.0, s * sp, -r.range(20.0, 140.0), r.range(0.25, 0.7), WHITE, 1.0, 0.0, 0);
+                let sp = r.range(SLAM_SPARK_V[0], SLAM_SPARK_V[1]);
+                self.ps.spawn(P::SPARK, s * r.range(0.0, SLAM_SPARK_X), -1.0, s * sp, -r.range(SLAM_SPARK_UP[0], SLAM_SPARK_UP[1]), r.range(SLAM_SPARK_LIFE[0], SLAM_SPARK_LIFE[1]), WHITE, 1.0, 0.0, 0);
             }
             for _ in 0..self.sparks[1] {
-                self.ps.spawn(P::STAR, r.range(-bw, bw), -r.range(2.0, 40.0), r.range(-20.0, 20.0), -r.range(20.0, 70.0), r.range(0.5, 1.0), r.pick(&[WHITE, c[5]]), r.range(0.8, 1.8), 0.0, 0);
+                self.ps.spawn(P::STAR, r.range(-bw, bw), -r.range(SLAM_STAR_Y[0], SLAM_STAR_Y[1]), r.range(-SLAM_STAR_VX, SLAM_STAR_VX), -r.range(SLAM_STAR_UP[0], SLAM_STAR_UP[1]), r.range(SLAM_STAR_LIFE[0], SLAM_STAR_LIFE[1]), r.pick(&[WHITE, c[5]]), r.range(SLAM_STAR_SIZE[0], SLAM_STAR_SIZE[1]), 0.0, 0);
             }
             for _ in 0..self.sparks[2] {
                 let s = r.sign();
-                self.ps.spawn(P::DUST, s * r.range(4.0, 10.0), -1.0, s * r.range(30.0, 80.0), -r.range(3.0, 10.0), r.range(0.4, 0.7), c[2], r.range(1.5, 3.0), 0.0, 0);
+                self.ps.spawn(P::DUST, s * r.range(DUST_X[0], DUST_X[1]), -1.0, s * r.range(DUST_V[0], DUST_V[1]), -r.range(DUST_UP[0], DUST_UP[1]), r.range(DUST_LIFE[0], DUST_LIFE[1]), c[2], r.range(DUST_SIZE[0], DUST_SIZE[1]), 0.0, 0);
             }
         }
         if t > WRITE0 && t < self.done && r.chance(self.scan_sparks) {
             let y = self.scan_y(t);
             let s = r.sign();
-            self.ps.spawn(P::SPARK, s * r.range(6.0, 11.0), y, s * r.range(40.0, 140.0), r.range(-60.0, 10.0), r.range(0.15, 0.35), WHITE, 1.0, 0.0, 0);
+            self.ps.spawn(P::SPARK, s * r.range(SCAN_SPARK_X[0], SCAN_SPARK_X[1]), y, s * r.range(SCAN_SPARK_V[0], SCAN_SPARK_V[1]), r.range(SCAN_SPARK_VY[0], SCAN_SPARK_VY[1]), r.range(SCAN_SPARK_LIFE[0], SCAN_SPARK_LIFE[1]), WHITE, 1.0, 0.0, 0);
         }
         if t > SLAM && t < self.lift + 0.2 && r.chance(self.rising) {
-            self.ps.spawn(P::STAR, r.range(-1.3, 1.3) * bw, -r.range(0.0, 90.0), r.range(-6.0, 6.0), -r.range(30.0, 90.0), r.range(0.4, 0.9), r.pick(&[WHITE, c[5], c[5], c[4]]), if r.chance(0.3) { r.range(1.0, 1.8) } else { 0.6 }, 0.0, 0);
+            self.ps.spawn(P::STAR, r.range(-RISE_X, RISE_X) * bw, -r.range(RISE_Y[0], RISE_Y[1]), r.range(-RISE_VX, RISE_VX), -r.range(RISE_UP[0], RISE_UP[1]), r.range(RISE_LIFE[0], RISE_LIFE[1]), r.pick(&[WHITE, c[5], c[5], c[4]]), if r.chance(0.3) { r.range(RISE_SIZE[0], RISE_SIZE[1]) } else { 0.6 }, 0.0, 0);
         }
         if !self.finished && t >= self.done {
             self.finished = true;
-            self.lights.add(0.0, self.body.y + self.body.h / 2.0, 40.0, c[5], 0.7, 0.3);
+            self.lights.add(0.0, self.body.y + self.body.h / 2.0, LIGHTS[3].1, c[5], LIGHTS[3].2, 0.3);
             for _ in 0..14 {
                 let q = self.rim[r.pick_index(self.rim.len())];
-                self.ps.spawn(P::STAR, q.x, q.y, r.range(-25.0, 25.0), -r.range(10.0, 50.0), r.range(0.4, 0.9), r.pick(&[WHITE, c[5]]), r.range(0.8, 1.8), 0.0, 0);
+                self.ps.spawn(P::STAR, q.x, q.y, r.range(-FINISH_VX, FINISH_VX), -r.range(FINISH_UP[0], FINISH_UP[1]), r.range(FINISH_LIFE[0], FINISH_LIFE[1]), r.pick(&[WHITE, c[5]]), r.range(FINISH_SIZE[0], FINISH_SIZE[1]), 0.0, 0);
             }
         }
         self.ps.update(dt);
@@ -232,7 +337,7 @@ impl Sim for Beam {
             }
             p.on(Layer::Back);
             band(p, 0.0, 0.0, 10.0 - 4.0 * k, 0.2, 1.0, k, c, |g| js::sin(g) < 0.0, false);
-            p.glow(0.0, -2.0, 16.0, c[4], 0.4 * k);
+            p.glow(0.0, -2.0, GUIDE_GLOW.0, c[4], GUIDE_GLOW.1 * k);
         }
         if w <= 0.2 {
             return;
@@ -283,10 +388,10 @@ impl Sim for Beam {
         }
         if y_end > TOPY + 24.0 {
             for s in [-1.0, 1.0] {
-                p.glow_line(s * w, TOPY + 24.0, s * w, y_end, 6.0, c[4], 0.3);
+                p.glow_line(s * w, TOPY + SIDE_GLOW.0, s * w, y_end, SIDE_GLOW.1, c[4], SIDE_GLOW.2);
             }
         }
-        p.glow(0.0, -5.0, w * 1.5 + 6.0, c[5], 0.45);
+        p.glow(0.0, -5.0, w * BEAM_GLOW.0 + BEAM_GLOW.1, c[5], BEAM_GLOW.2);
     }
     fn draw(&mut self, p: &mut Painter, _t: f64, _o: &Opts) {
         let (t, c) = (self.t, &self.c);
@@ -294,16 +399,16 @@ impl Sim for Beam {
         let sk = (t - SLAM) / 0.45;
         p.on(Layer::Back);
         if sk > 0.0 && sk < 1.0 {
-            let rx = 14.0 + 18.0 * ease::out_cubic(sk);
-            let ry = 3.0 + 1.5 * sk;
+            let rx = SLAM_RING[0] + SLAM_RING[1] * ease::out_cubic(sk);
+            let ry = SLAM_RING_FLAT[0] + SLAM_RING_FLAT[1] * sk;
             p.ellipse(0.0, 0.5, rx, ry, |d: f64, _: f64| if d < 0.4 { WHITE } else if d < 0.7 { c[6] } else { c[5] }, |d: f64, _: f64| (1.0 - sk) * 1.4 * (1.0 - d * d));
-            p.glow(0.0, -2.0, rx * 1.3, c[5], 0.5 * (1.0 - sk));
+            p.glow(0.0, -2.0, rx * SLAM_GLOW.0, c[5], SLAM_GLOW.1 * (1.0 - sk));
         }
         p.on(Layer::Base);
         for i in 0..2 {
             let k = (t - SLAM - 0.08 * i as f64) / 0.5;
             if k > 0.0 && k < 1.0 {
-                band(p, 0.0, 0.0, 8.0 + (if i != 0 { 22.0 } else { 34.0 }) * ease::out_cubic(k), 0.2, js::max(1.0, 3.0 * (1.0 - k)), 1.15 - k, c, |_| true, k < 0.15);
+                band(p, 0.0, 0.0, BANDS[0] + (if i != 0 { BANDS[1] } else { BANDS[2] }) * ease::out_cubic(k), BAND_FLAT, js::max(1.0, 3.0 * (1.0 - k)), 1.15 - k, c, |_| true, k < 0.15);
             }
         }
         if (WRITE0..self.done + 0.05).contains(&t) {
@@ -315,7 +420,7 @@ impl Sim for Beam {
                 if age < 0.0 {
                     continue;
                 }
-                let glitch = if age < 0.12 && rand!(b.my, fr, 9) < 0.3 { if rand!(b.my, fr, 4) < 0.5 { -2.0 } else { 2.0 } } else { 0.0 };
+                let glitch = if age < 0.12 && rand!(b.my, fr, 9) < 0.3 { if rand!(b.my, fr, 4) < 0.5 { -GLITCH } else { GLITCH } } else { 0.0 };
                 let col = if age < 0.05 {
                     WHITE
                 } else if age < 0.14 {
@@ -330,7 +435,7 @@ impl Sim for Beam {
             if t < self.done {
                 p.line(-w - 2.0, sy, w + 2.0, sy, |u: f64| if (u - 0.5).abs() < 0.35 { WHITE } else { c[5] }, 1.0);
                 p.line(-w, sy + 1.0, w, sy + 1.0, c[4], 0.6);
-                p.glow_line(-w, sy, w, sy, 6.0, c[5], 0.6);
+                p.glow_line(-w, sy, w, sy, SCAN_GLOW.0, c[5], SCAN_GLOW.1);
             }
         }
         let fk = (t - self.done) / 0.25;
@@ -338,10 +443,10 @@ impl Sim for Beam {
             for q in &self.rim {
                 p.dot(q.x, q.y, if fk < 0.4 { WHITE } else { c[5] }, 1.2 - fk);
             }
-            sparkle(p, 6.0, self.body.y + 6.0, js::round(6.0 * (1.0 - fk)), WHITE, c[5], 0.5);
+            sparkle(p, GLINT.0, self.body.y + GLINT.1, js::round(GLINT_ARM * (1.0 - fk)), WHITE, c[5], GLINT.2);
         }
         if w > 0.2 && t >= SLAM && t - SLAM < 0.1 {
-            p.glow(0.0, -30.0, 56.0, WHITE, 0.6 * (1.0 - (t - SLAM) / 0.1));
+            p.glow(0.0, FLASH.0, FLASH.1, WHITE, FLASH.2 * (1.0 - (t - SLAM) / 0.1));
         }
         self.ps.draw(p, None);
         self.lights.draw(p);

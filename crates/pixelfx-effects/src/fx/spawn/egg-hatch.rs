@@ -1,5 +1,7 @@
+#![allow(clippy::type_complexity)]
 // The cracks that open in stages and the burst into tumbling pieces follow Sprite Fusion's open-source ice
 // shatter (https://www.spritefusion.com/pixel-art-vfx/ice), MIT License, Copyright (c) 2026 Hugo Duprez.
+use pixelfx::core::bounds::{box_reach, dust, glow_radius, glow_reach, mote, ray_reach, shard, spark, sweep, twinkle, Fly};
 use pixelfx::core::js;
 use pixelfx::core::*;
 use std::collections::{HashMap, HashSet};
@@ -11,7 +13,7 @@ pub static EFFECT: Effect = Effect {
         name: "Egg hatch",
         desc: "A speckled egg rocks three times, each rock cracking it further with warm light leaking out, then pops: light pours out of the opening and lit shell halves tumble away.",
         tags: &["spawn", "egg", "hatch", "birth", "crack", "shell", "light", "ground", "one-shot"],
-        canvas: fixed!(size: [120.0, 96.0], origin: [60.0, 84.0]),
+        canvas: reach!(extent),
         duration: DUR,
         loop_: false,
         fps: 30.0,
@@ -58,6 +60,76 @@ const EH: f64 = 20.0;
 const ZY: f64 = 11.0;
 const LIGHT: [f64; 3] = [-0.72, 0.5, 0.48];
 const CRUMBLE: f64 = DUR - 0.55;
+
+// what reaches: the box the egg is drawn in (half width, above, below), its glow behind (and the least of how far it
+// rocks), the opening's glow, flash and beam at the pop, the rays (fan step, wobble, glow), the glow of the unpopped
+// egg and the glint; the shell pieces (their pop and crumble throws, the fall, the drag, the floor, the bounce, the
+// least speed that bounces, the glow of a hot one); the shards, stars, sparks, dust and motes thrown at the pop, the
+// rocks and the crumble, and the lights
+const SHADE: [f64; 3] = [12.0, 4.0, 1.0];
+const BACK_GLOW: (f64, f64) = (22.0, 0.18);
+const BACK_GLOW_MAX: f64 = 1.2;
+const INNER_POP: f64 = 1.6;
+const OPEN_GLOW: (f64, f64) = (16.0, 0.6);
+const FLASH_GLOW: (f64, f64, f64) = (-4.0, 30.0, 0.6);
+const BEAM: (f64, f64, f64) = (26.0, 8.0, 0.25);
+const RAY_STEP: f64 = 0.24;
+const RAY_WOBBLE: f64 = 0.05;
+const RAY_GLOW: (f64, f64) = (5.0, 0.35);
+const EGG_GLOW: (f64, f64, f64) = (7.0, 2.0, 0.05);
+const EGG_GLOW_AT: f64 = 0.55;
+const INNER_RISE: f64 = 0.25;
+const GLINT: (f64, f64, f64, f64) = (-3.0, -6.0, 4.0, 0.4);
+const LIGHT_POP: [(f64, f64, f64); 2] = [(40.0, 0.9, -10.0), (18.0, 0.9, -2.0)];
+const LIGHT_ROCK: (f64, f64, f64, f64, f64) = (8.0, 2.0, 0.25, 0.08, -14.0);
+const PIECE_G: f64 = 900.0;
+const PIECE_DRAG: f64 = 0.6;
+const PIECE_FLOOR: f64 = 0.45;
+const PIECE_BOUNCE: f64 = 0.35;
+const PIECE_KEEP: f64 = 0.6;
+const PIECE_REST_V: f64 = 80.0;
+const PIECE_GLOW: (f64, f64) = (6.0, 0.3);
+const POP_PUSH: [f64; 2] = [8.0, 13.0];
+const POP_JIT: f64 = 14.0;
+const POP_VY: [f64; 2] = [140.0, 210.0];
+const POP_LIFE: [f64; 2] = [0.95, 1.15];
+const CRUMBLE_PUSH: [f64; 2] = [4.0, 8.0];
+const CRUMBLE_VY: [f64; 2] = [40.0, 80.0];
+const CRUMBLE_LIFE: [f64; 2] = [0.38, 0.48];
+const SHARD_POP: (f64, f64, f64, f64) = (0.9, 0.6, 0.3, 2.4);
+const SHARD_X: f64 = 5.0;
+const SHARD_UP: f64 = 4.0;
+const SHARD_A: f64 = 1.2;
+const SHARD_V: [f64; 2] = [70.0, 170.0];
+const SHARD_LIFE: [f64; 2] = [0.55, 0.85];
+const SHARD_ROCK: (f64, f64, f64, f64) = (0.9, 0.5, 0.3, 1.6);
+const ROCK_SHARD_X: f64 = 4.0;
+const ROCK_SHARD_Y: [f64; 2] = [10.0, 16.0];
+const ROCK_SHARD_VX: f64 = 50.0;
+const ROCK_SHARD_VY: [f64; 2] = [40.0, 90.0];
+const ROCK_SHARD_LIFE: [f64; 2] = [0.5, 0.8];
+const STAR_X: f64 = 3.0;
+const STAR_A: f64 = 1.1;
+const STAR_V: [f64; 2] = [50.0, 110.0];
+const STAR_LIFE: [f64; 2] = [0.4, 0.9];
+const STAR_SIZE: [f64; 2] = [1.0, 2.2];
+const SPARK_A: f64 = 1.0;
+const SPARK_V: [f64; 2] = [100.0, 200.0];
+const SPARK_LIFE: [f64; 2] = [0.2, 0.45];
+const POP_DUST: ([f64; 2], [f64; 2], [f64; 2], [f64; 2], [f64; 2]) = ([5.0, 8.0], [25.0, 50.0], [2.0, 6.0], [0.15, 0.25], [1.0, 1.8]);
+const ROCK_DUST: ([f64; 2], [f64; 2], [f64; 2], [f64; 2], [f64; 2]) = ([5.0, 7.0], [8.0, 18.0], [1.0, 3.0], [0.15, 0.25], [0.8, 1.4]);
+const CRUMBLE_DUST_X: f64 = 6.0;
+const CRUMBLE_DUST: ([f64; 2], [f64; 2], [f64; 2], [f64; 2]) = ([10.0, 25.0], [2.0, 6.0], [0.15, 0.25], [1.0, 1.6]);
+const ROCK_STAR_X: f64 = 5.0;
+const ROCK_STAR_Y: [f64; 2] = [8.0, 17.0];
+const ROCK_STAR_VX: f64 = 20.0;
+const ROCK_STAR_VY: [f64; 2] = [10.0, 30.0];
+const ROCK_STAR_LIFE: [f64; 2] = [0.25, 0.5];
+const ROCK_STAR_SIZE: [f64; 2] = [0.6, 1.4];
+const MOTE_X: f64 = 4.0;
+const MOTE_VX: f64 = 8.0;
+const MOTE_VY: [f64; 2] = [40.0, 80.0];
+const MOTE_LIFE: [f64; 2] = [0.4, 0.8];
 
 struct Egg {
     x: f64,
@@ -295,9 +367,9 @@ fn angle(t: f64, rock: f64) -> f64 {
 }
 fn inner(t: f64) -> f64 {
     if t < POP {
-        stage(t) / 3.0 + 0.25 * js::max(0.0, js::sin(t * 9.0)) * (stage(t) / 3.0)
+        stage(t) / 3.0 + INNER_RISE * js::max(0.0, js::sin(t * 9.0)) * (stage(t) / 3.0)
     } else {
-        1.6 * js::exp(-(t - POP) * 2.6)
+        INNER_POP * js::exp(-(t - POP) * 2.6)
     }
 }
 
@@ -362,13 +434,13 @@ impl Hatch {
             }
             let rr = js::max_n(&px.iter().map(|&ei| js::hypot(self.egg[ei].x + 0.5 - cx, self.egg[ei].y + 0.5 - cy)).collect::<Vec<_>>()) + 1.0;
             let (vx, vy) = if pop {
-                let vx = cx * r.range(8.0, 13.0) + r.range(-14.0, 14.0);
-                (vx, -r.range(140.0, 210.0) * self.k.launch)
+                let vx = cx * r.range(POP_PUSH[0], POP_PUSH[1]) + r.range(-POP_JIT, POP_JIT);
+                (vx, -r.range(POP_VY[0], POP_VY[1]) * self.k.launch)
             } else {
-                let vx = cx * r.range(4.0, 8.0);
-                (vx, -r.range(40.0, 80.0))
+                let vx = cx * r.range(CRUMBLE_PUSH[0], CRUMBLE_PUSH[1]);
+                (vx, -r.range(CRUMBLE_VY[0], CRUMBLE_VY[1]))
             };
-            let l = if pop { r.range(0.95, 1.15) } else { r.range(0.38, 0.48) };
+            let l = if pop { r.range(POP_LIFE[0], POP_LIFE[1]) } else { r.range(CRUMBLE_LIFE[0], CRUMBLE_LIFE[1]) };
             let va = r.range(-10.0, 10.0);
             let id = self.pieces.len() as f64 + 1.0;
             self.pieces.push(Piece { id, x: cx, y: -cy, vx, vy, a: 0.0, va, r: rr, map, life: l, rest: false, born: self.t });
@@ -379,43 +451,140 @@ impl Hatch {
         self.break_up(self.k.pieces, true);
         let (c, g, r) = (&self.c, &self.g, &self.r);
         for _ in 0..self.k.shards {
-            let a = -PI / 2.0 + r.range(-1.2, 1.2);
-            let sp = r.range(70.0, 170.0);
+            let a = -PI / 2.0 + r.range(-SHARD_A, SHARD_A);
+            let sp = r.range(SHARD_V[0], SHARD_V[1]);
             self.bits.add(Bit {
                 kind: B::SHARD,
-                x: r.range(-5.0, 5.0),
-                y: -ZY - r.range(0.0, 4.0),
+                x: r.range(-SHARD_X, SHARD_X),
+                y: -ZY - r.range(0.0, SHARD_UP),
                 vx: js::cos(a) * sp,
                 vy: js::sin(a) * sp,
-                g: 0.9,
-                drag: 0.6,
-                bounce: 0.3,
-                life: r.range(0.55, 0.85),
+                g: SHARD_POP.0,
+                drag: SHARD_POP.1,
+                bounce: SHARD_POP.2,
+                life: r.range(SHARD_LIFE[0], SHARD_LIFE[1]),
                 a: r.range(0.0, TAU),
                 va: r.range(-20.0, 20.0),
-                s: r.range(1.2, 2.4),
+                s: r.range(1.2, SHARD_POP.3),
                 c: r.pick(&[c[5], c[5], c[4], g[2]]),
                 ..Bit::default()
             });
         }
         for _ in 0..self.k.stars {
-            let a = -PI / 2.0 + r.range(-1.1, 1.1);
-            let sp = r.range(50.0, 110.0);
-            self.ps.spawn(P::STAR, r.range(-3.0, 3.0), -ZY - 2.0, js::cos(a) * sp, js::sin(a) * sp, r.range(0.4, 0.9), r.pick(&[WHITE, g[2], g[1]]), r.range(1.0, 2.2), 0.0, 0);
+            let a = -PI / 2.0 + r.range(-STAR_A, STAR_A);
+            let sp = r.range(STAR_V[0], STAR_V[1]);
+            self.ps.spawn(P::STAR, r.range(-STAR_X, STAR_X), -ZY - 2.0, js::cos(a) * sp, js::sin(a) * sp, r.range(STAR_LIFE[0], STAR_LIFE[1]), r.pick(&[WHITE, g[2], g[1]]), r.range(STAR_SIZE[0], STAR_SIZE[1]), 0.0, 0);
         }
         for _ in 0..self.k.sparks {
-            let a = -PI / 2.0 + r.range(-1.0, 1.0);
-            let sp = r.range(100.0, 200.0);
-            self.ps.spawn(P::SPARK, r.range(-3.0, 3.0), -ZY - 1.0, js::cos(a) * sp, js::sin(a) * sp, r.range(0.2, 0.45), WHITE, 1.0, 0.0, 0);
+            let a = -PI / 2.0 + r.range(-SPARK_A, SPARK_A);
+            let sp = r.range(SPARK_V[0], SPARK_V[1]);
+            self.ps.spawn(P::SPARK, r.range(-STAR_X, STAR_X), -ZY - 1.0, js::cos(a) * sp, js::sin(a) * sp, r.range(SPARK_LIFE[0], SPARK_LIFE[1]), WHITE, 1.0, 0.0, 0);
         }
         for _ in 0..4 {
             let s = r.sign();
-            self.ps.spawn(P::DUST, s * r.range(5.0, 8.0), -1.0, s * r.range(25.0, 50.0), -r.range(2.0, 6.0), r.range(0.15, 0.25), c[5], r.range(1.0, 1.8), 0.0, 0);
+            self.ps.spawn(P::DUST, s * r.range(POP_DUST.0[0], POP_DUST.0[1]), -1.0, s * r.range(POP_DUST.1[0], POP_DUST.1[1]), -r.range(POP_DUST.2[0], POP_DUST.2[1]), r.range(POP_DUST.3[0], POP_DUST.3[1]), c[5], r.range(POP_DUST.4[0], POP_DUST.4[1]), 0.0, 0);
         }
-        self.lights.add(0.0, -ZY - 10.0, 40.0, g[1], 0.9, 0.55);
-        self.lights.add(0.0, -ZY - 2.0, 18.0, WHITE, 0.9, 0.12);
+        self.lights.add(0.0, -ZY + LIGHT_POP[0].2, LIGHT_POP[0].0, g[1], LIGHT_POP[0].1, 0.55);
+        self.lights.add(0.0, -ZY + LIGHT_POP[1].2, LIGHT_POP[1].0, WHITE, LIGHT_POP[1].1, 0.12);
         self.cup_v = r.sign() * 3.0;
     }
+}
+
+// where a shell piece's centre goes: it starts anywhere in `x` and `y`, leaves at a vertical speed in `vy` and a
+// sideways one of `cx * push + jitter` (the centre `cx` is its start), and steps the way `update` does for `life`
+// seconds; the floor is taken at the lowest, a piece of radius 1
+fn piece_span(x: [f64; 2], y: [f64; 2], push: [f64; 2], jit: f64, vy: [f64; 2], life: f64) -> ([f64; 2], [f64; 2]) {
+    let (mut sx, mut sy) = ([f64::MAX, f64::MIN], [f64::MAX, f64::MIN]);
+    const STEPS: usize = 8;
+    for i in 0..=STEPS {
+        let cx = x[0] + (x[1] - x[0]) * i as f64 / STEPS as f64;
+        for k in push {
+            for j in [-jit, jit] {
+                for v in vy {
+                    for y0 in y {
+                        let (mut px, mut py, mut vx, mut vy) = (cx, y0, cx * k + j, v);
+                        let mut t = 0.0;
+                        while t < life {
+                            t += SIM_STEP;
+                            vy += PIECE_G * SIM_STEP;
+                            vx -= vx * PIECE_DRAG * SIM_STEP;
+                            px += vx * SIM_STEP;
+                            py += vy * SIM_STEP;
+                            sx = [sx[0].min(px), sx[1].max(px)];
+                            sy = [sy[0].min(py), sy[1].max(py)];
+                            let floor = -PIECE_FLOOR;
+                            if py > floor && vy > 0.0 {
+                                py = floor;
+                                if vy > PIECE_REST_V {
+                                    vy *= -PIECE_BOUNCE;
+                                    vx *= PIECE_KEEP;
+                                } else {
+                                    break;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    (sx, sy)
+}
+
+// the egg's own box and glow behind it; at the pop the opening's glow, flash, beam and rays (a fan round straight up)
+// and the glint; the glow of the unpopped egg; the lights; the shell pieces thrown at the pop and by the crumble (their
+// centres, and a radius as long as the egg's half is across); the shards, stars, sparks, dust and motes
+fn extent(o: &Opts) -> Extent {
+    let (launch, ray_len, rays) = (o.num("launch"), o.num("ray_len"), o.num("rays"));
+    let oy = -ZY + 0.5;
+    let mut e = box_reach(-SHADE[0], -EH - SHADE[1], SHADE[0], SHADE[2]).union(glow_reach(0.0, -3.0, BACK_GLOW.0, BACK_GLOW.1 * BACK_GLOW_MAX));
+    e = e.union(glow_reach(0.0, oy, OPEN_GLOW.0, OPEN_GLOW.1 * INNER_POP)).union(glow_reach(0.0, oy + FLASH_GLOW.0, FLASH_GLOW.1, FLASH_GLOW.2));
+    e = e.union(ray_reach(0.0, oy, [-PI / 2.0; 2], BEAM.0, glow_radius(BEAM.1, BEAM.2 * INNER_POP)));
+    if rays > 0.0 {
+        let half = (rays - 1.0) / 2.0 * RAY_STEP + RAY_WOBBLE;
+        e = e.union(ray_reach(0.0, oy, [-PI / 2.0 - half, -PI / 2.0 + half], ray_len, glow_radius(RAY_GLOW.0, RAY_GLOW.1)));
+    }
+    e = e.union(glow_reach(0.0, -EH * EGG_GLOW_AT, EGG_GLOW.0 + EGG_GLOW.1 * 3.0, EGG_GLOW.2 * (1.0 + INNER_RISE)));
+    e = e.union(glow_reach(GLINT.0, -ZY + GLINT.1, 4.0 + 2.0 * GLINT.2, GLINT.3));
+    for l in LIGHT_POP {
+        e = e.union(glow_reach(0.0, -ZY + l.2, l.0, l.1));
+    }
+    for i in 0..3 {
+        let fi = i as f64;
+        for x in [-3.0, 2.0] {
+            e = e.union(glow_reach(x, LIGHT_ROCK.4 + fi, LIGHT_ROCK.0 + fi * LIGHT_ROCK.1, LIGHT_ROCK.2 + fi * LIGHT_ROCK.3));
+        }
+    }
+    // the pieces: the farthest a cell of a piece lies from its centre is two thirds of the egg half's diagonal, and one more
+    let half = |h: f64| (2.0 / 3.0 * js::hypot(EW, h) + 1.0).ceil() + 1.0;
+    let pop = piece_span([-EW / 2.0, EW / 2.0], [-EH, -(ZY - 1.0)], POP_PUSH, POP_JIT, [-POP_VY[1] * launch, -POP_VY[0] * launch], POP_LIFE[1]);
+    let crumble = piece_span([-EW / 2.0, EW / 2.0], [-(ZY + 1.0), 0.0], CRUMBLE_PUSH, 0.0, [-CRUMBLE_VY[1], -CRUMBLE_VY[0]], CRUMBLE_LIFE[1]);
+    e = e.union(sweep(Extent::ZERO.grow(half(EH - ZY + 1.0)), pop.0, pop.1));
+    e = e.union(sweep(Extent::ZERO.grow(half(ZY + 1.0)), crumble.0, crumble.1));
+    e = e.union(sweep(glow_reach(0.0, 0.0, PIECE_GLOW.0, PIECE_GLOW.1), pop.0, pop.1));
+    if o.num("shards") > 0.0 {
+        let f = Fly::at(0.0, 0.0, SHARD_LIFE[1]).x(-SHARD_X, SHARD_X).y(-ZY - SHARD_UP, -ZY).polar([-PI / 2.0 - SHARD_A, -PI / 2.0 + SHARD_A], SHARD_V);
+        e = e.union(shard(&f, SHARD_POP.0, SHARD_POP.1, SHARD_POP.2, SHARD_POP.3));
+    }
+    let f = Fly::over([-ROCK_SHARD_X, ROCK_SHARD_X], [-ROCK_SHARD_Y[1], -ROCK_SHARD_Y[0]], [-ROCK_SHARD_VX, ROCK_SHARD_VX], [-ROCK_SHARD_VY[1], -ROCK_SHARD_VY[0]], ROCK_SHARD_LIFE[1]);
+    e = e.union(shard(&f, SHARD_ROCK.0, SHARD_ROCK.1, SHARD_ROCK.2, SHARD_ROCK.3));
+    if o.num("stars") > 0.0 {
+        let f = Fly::at(0.0, -ZY - 2.0, STAR_LIFE[1]).x(-STAR_X, STAR_X).polar([-PI / 2.0 - STAR_A, -PI / 2.0 + STAR_A], STAR_V);
+        e = e.union(twinkle(&f, STAR_SIZE[1]));
+    }
+    if o.num("sparks") > 0.0 {
+        let f = Fly::at(0.0, -ZY - 1.0, SPARK_LIFE[1]).x(-STAR_X, STAR_X).polar([-PI / 2.0 - SPARK_A, -PI / 2.0 + SPARK_A], SPARK_V);
+        e = e.union(spark(&f, 0.0));
+    }
+    let f = Fly::over([-ROCK_STAR_X, ROCK_STAR_X], [-ROCK_STAR_Y[1], -ROCK_STAR_Y[0]], [-ROCK_STAR_VX, ROCK_STAR_VX], [-ROCK_STAR_VY[1], -ROCK_STAR_VY[0]], ROCK_STAR_LIFE[1]);
+    e = e.union(twinkle(&f, ROCK_STAR_SIZE[1]));
+    let d = POP_DUST;
+    e = e.union(dust(&Fly::over([-d.0[1], d.0[1]], [-1.0, -1.0], [-d.1[1], d.1[1]], [-d.2[1], -d.2[0]], d.3[1]), d.4[1]));
+    let d = ROCK_DUST;
+    e = e.union(dust(&Fly::over([-d.0[1], d.0[1]], [-0.5, -0.5], [-d.1[1], d.1[1]], [-d.2[1], -d.2[0]], d.3[1]), d.4[1]));
+    let d = CRUMBLE_DUST;
+    e = e.union(dust(&Fly::over([-CRUMBLE_DUST_X, CRUMBLE_DUST_X], [-1.0, -1.0], [-d.0[1], d.0[1]], [-d.1[1], -d.1[0]], d.2[1]), d.3[1]));
+    e.union(mote(&Fly::over([-MOTE_X, MOTE_X], [-ZY - 1.0, -ZY - 1.0], [-MOTE_VX, MOTE_VX], [-MOTE_VY[1], -MOTE_VY[0]], MOTE_LIFE[1]), 0.7))
 }
 
 impl Sim for Hatch {
@@ -427,29 +596,29 @@ impl Sim for Hatch {
                 self.done[i] = true;
                 let (c, g, r) = (&self.c, &self.g, &self.r);
                 let fi = i as f64;
-                self.lights.add(if i == 1 { -3.0 } else { 2.0 }, -14.0 + fi, 8.0 + fi * 2.0, g[1], 0.25 + fi * 0.08, 0.18);
+                self.lights.add(if i == 1 { -3.0 } else { 2.0 }, LIGHT_ROCK.4 + fi, LIGHT_ROCK.0 + fi * LIGHT_ROCK.1, g[1], LIGHT_ROCK.2 + fi * LIGHT_ROCK.3, 0.18);
                 for _ in 0..2 + i * 2 {
-                    self.ps.spawn(P::STAR, r.range(-5.0, 5.0), -r.range(8.0, 17.0), r.range(-20.0, 20.0), -r.range(10.0, 30.0), r.range(0.25, 0.5), r.pick(&[WHITE, g[2]]), r.range(0.6, 1.4), 0.0, 0);
+                    self.ps.spawn(P::STAR, r.range(-ROCK_STAR_X, ROCK_STAR_X), -r.range(ROCK_STAR_Y[0], ROCK_STAR_Y[1]), r.range(-ROCK_STAR_VX, ROCK_STAR_VX), -r.range(ROCK_STAR_VY[0], ROCK_STAR_VY[1]), r.range(ROCK_STAR_LIFE[0], ROCK_STAR_LIFE[1]), r.pick(&[WHITE, g[2]]), r.range(ROCK_STAR_SIZE[0], ROCK_STAR_SIZE[1]), 0.0, 0);
                 }
                 for _ in 0..i + 1 {
                     self.bits.add(Bit {
                         kind: B::SHARD,
-                        x: r.range(-4.0, 4.0),
-                        y: -r.range(10.0, 16.0),
-                        vx: r.range(-50.0, 50.0),
-                        vy: -r.range(40.0, 90.0),
-                        g: 0.9,
-                        drag: 0.5,
-                        bounce: 0.3,
-                        life: r.range(0.5, 0.8),
+                        x: r.range(-ROCK_SHARD_X, ROCK_SHARD_X),
+                        y: -r.range(ROCK_SHARD_Y[0], ROCK_SHARD_Y[1]),
+                        vx: r.range(-ROCK_SHARD_VX, ROCK_SHARD_VX),
+                        vy: -r.range(ROCK_SHARD_VY[0], ROCK_SHARD_VY[1]),
+                        g: SHARD_ROCK.0,
+                        drag: SHARD_ROCK.1,
+                        bounce: SHARD_ROCK.2,
+                        life: r.range(ROCK_SHARD_LIFE[0], ROCK_SHARD_LIFE[1]),
                         a: r.range(0.0, TAU),
                         va: r.range(-20.0, 20.0),
-                        s: r.range(1.0, 1.6),
+                        s: r.range(1.0, SHARD_ROCK.3),
                         c: c[4],
                         ..Bit::default()
                     });
                 }
-                self.ps.spawn(P::DUST, r.sign() * r.range(5.0, 7.0), -0.5, r.sign() * r.range(8.0, 18.0), -r.range(1.0, 3.0), r.range(0.15, 0.25), c[5], r.range(0.8, 1.4), 0.0, 0);
+                self.ps.spawn(P::DUST, r.sign() * r.range(ROCK_DUST.0[0], ROCK_DUST.0[1]), -0.5, r.sign() * r.range(ROCK_DUST.1[0], ROCK_DUST.1[1]), -r.range(ROCK_DUST.2[0], ROCK_DUST.2[1]), r.range(ROCK_DUST.3[0], ROCK_DUST.3[1]), c[5], r.range(ROCK_DUST.4[0], ROCK_DUST.4[1]), 0.0, 0);
             }
         }
         if !self.popped && t >= POP {
@@ -457,14 +626,14 @@ impl Sim for Hatch {
         }
         if self.popped && t < POP + 0.6 && self.r.chance(0.35) {
             let (g, r) = (&self.g, &self.r);
-            self.ps.spawn(P::MOTE, r.range(-4.0, 4.0), -ZY - 1.0, r.range(-8.0, 8.0), -r.range(40.0, 80.0), js::min(r.range(0.4, 0.8), DUR - 0.1 - t), r.pick(&[g[2], g[1], WHITE]), 0.7, 0.0, 0);
+            self.ps.spawn(P::MOTE, r.range(-MOTE_X, MOTE_X), -ZY - 1.0, r.range(-MOTE_VX, MOTE_VX), -r.range(MOTE_VY[0], MOTE_VY[1]), js::min(r.range(MOTE_LIFE[0], MOTE_LIFE[1]), DUR - 0.1 - t), r.pick(&[g[2], g[1], WHITE]), 0.7, 0.0, 0);
         }
         if self.popped && !self.crumbled && t >= CRUMBLE {
             self.crumbled = true;
             self.break_up(self.k.crumble, false);
             let (c, r) = (&self.c, &self.r);
             for _ in 0..3 {
-                self.ps.spawn(P::DUST, r.range(-6.0, 6.0), -1.0, r.sign() * r.range(10.0, 25.0), -r.range(2.0, 6.0), r.range(0.15, 0.25), c[5], r.range(1.0, 1.6), 0.0, 0);
+                self.ps.spawn(P::DUST, r.range(-CRUMBLE_DUST_X, CRUMBLE_DUST_X), -1.0, r.sign() * r.range(CRUMBLE_DUST.0[0], CRUMBLE_DUST.0[1]), -r.range(CRUMBLE_DUST.1[0], CRUMBLE_DUST.1[1]), r.range(CRUMBLE_DUST.2[0], CRUMBLE_DUST.2[1]), c[5], r.range(CRUMBLE_DUST.3[0], CRUMBLE_DUST.3[1]), 0.0, 0);
             }
         }
         if self.popped {
@@ -483,17 +652,17 @@ impl Sim for Hatch {
             if q.rest {
                 continue;
             }
-            q.vy += 900.0 * dt;
-            q.vx -= q.vx * 0.6 * dt;
+            q.vy += PIECE_G * dt;
+            q.vx -= q.vx * PIECE_DRAG * dt;
             q.x += q.vx * dt;
             q.y += q.vy * dt;
             q.a += q.va * dt;
-            let g = -q.r * 0.45;
+            let g = -q.r * PIECE_FLOOR;
             if q.y > g && q.vy > 0.0 {
                 q.y = g;
-                if q.vy > 80.0 {
-                    q.vy *= -0.35;
-                    q.vx *= 0.6;
+                if q.vy > PIECE_REST_V {
+                    q.vy *= -PIECE_BOUNCE;
+                    q.vx *= PIECE_KEEP;
                     q.va *= 0.5;
                 } else {
                     q.rest = true;
@@ -527,7 +696,7 @@ impl Sim for Hatch {
         }
         let gi = inner(t);
         if gi > 0.05 {
-            p.glow(0.0, -3.0, 22.0, g[0], 0.18 * js::min(1.2, gi));
+            p.glow(0.0, -3.0, BACK_GLOW.0, g[0], BACK_GLOW.1 * js::min(BACK_GLOW_MAX, gi));
         }
         self.ps.draw(p, Some(Pass::Back));
     }
@@ -543,7 +712,7 @@ impl Sim for Hatch {
         if !self.crumbled {
             let this = &*self;
             let inside_cell = |ux: f64, uy: f64| this.at.get(&key(ux, uy)).is_some_and(|_| !(popped && uy >= this.zig_at(ux)));
-            p.shade(-12.0, -EH - 4.0, 12.0, 1.0, |x, y, out| {
+            p.shade(-SHADE[0], -EH - SHADE[1], SHADE[0], SHADE[2], |x, y, out| {
                 let ux = (x * ca + y * sa).floor();
                 let uy = (-(-x * sa + y * ca)).floor();
                 let e = this.at.get(&key(ux, uy)).map(|&i| &this.egg[i]);
@@ -643,13 +812,13 @@ impl Sim for Hatch {
                     );
                 }
             }
-            p.glow(0.0, oy, 16.0, gg[1], 0.6 * g);
+            p.glow(0.0, oy, OPEN_GLOW.0, gg[1], OPEN_GLOW.1 * g);
             if q < 0.65 {
                 let rk = q / 0.65;
                 let l = self.k.ray_len * ease::out_cubic(clamp01(q / 0.1)) * (1.0 - rk * 0.6);
                 for i in 0..self.k.rays {
                     let fi = i as f64;
-                    let an = -PI / 2.0 + (fi - (self.k.rays as f64 - 1.0) / 2.0) * 0.24 + 0.05 * js::sin(t * 6.0 + fi);
+                    let an = -PI / 2.0 + (fi - (self.k.rays as f64 - 1.0) / 2.0) * RAY_STEP + RAY_WOBBLE * js::sin(t * 6.0 + fi);
                     let len = l * (if i % 2 != 0 { 0.65 } else { 1.0 });
                     let w = if i % 2 != 0 { 1 } else { 2 };
                     let x1 = js::cos(an) * len;
@@ -658,16 +827,16 @@ impl Sim for Hatch {
                         let fj = j as f64;
                         p.line(fj * 0.8 - 0.4, oy - 1.0, x1 + fj * 0.8 - 0.4, y1, |u: f64| if u < 0.3 { WHITE } else if u < 0.65 { gg[2] } else { gg[1] }, |u: f64| (1.0 - u * u) * (1.1 - rk));
                     }
-                    p.glow_line(0.0, oy, x1, y1, 5.0, gg[1], 0.35 * (1.0 - rk));
+                    p.glow_line(0.0, oy, x1, y1, RAY_GLOW.0, gg[1], RAY_GLOW.1 * (1.0 - rk));
                 }
             }
             if q < 0.1 {
-                p.glow(0.0, oy - 4.0, 30.0, WHITE, 0.6 * (1.0 - q / 0.1));
+                p.glow(0.0, oy + FLASH_GLOW.0, FLASH_GLOW.1, WHITE, FLASH_GLOW.2 * (1.0 - q / 0.1));
             }
-            p.glow_line(0.0, oy, 0.0, oy - 26.0, 8.0, gg[1], 0.25 * g);
+            p.glow_line(0.0, oy, 0.0, oy - BEAM.0, BEAM.1, gg[1], BEAM.2 * g);
         }
         if !popped && g > 0.0 {
-            p.glow(0.0, -EH * 0.55, 7.0 + 2.0 * st, gg[1], 0.05 * g);
+            p.glow(0.0, -EH * EGG_GLOW_AT, EGG_GLOW.0 + EGG_GLOW.1 * st, gg[1], EGG_GLOW.2 * g);
         }
         for s in &self.pieces {
             let c2 = js::cos(s.a);
@@ -691,12 +860,12 @@ impl Sim for Hatch {
                 py += 1.0;
             }
             if hot {
-                p.glow(s.x, s.y, 6.0, gg[1], 0.3);
+                p.glow(s.x, s.y, PIECE_GLOW.0, gg[1], PIECE_GLOW.1);
             }
         }
         self.bits.draw(p);
         if popped && q < 0.9 {
-            sparkle(p, -3.0, -ZY - 6.0, js::round(4.0 * (1.0 - q / 0.9)), WHITE, gg[1], 0.4);
+            sparkle(p, GLINT.0, -ZY + GLINT.1, js::round(GLINT.2 * (1.0 - q / 0.9)), WHITE, gg[1], GLINT.3);
         }
         self.ps.draw(p, Some(Pass::Front));
         self.lights.draw(p);

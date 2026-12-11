@@ -1,6 +1,7 @@
 // The faceted ice shell, the cracks, and the shards, mist and glints of the burst are adapted from Sprite
 // Fusion's open-source ice (https://www.spritefusion.com/pixel-art-vfx/ice), MIT License, Copyright (c) 2026 Hugo Duprez.
-use super::lib_::body_of;
+use super::lib_::{back_peak, body_of};
+use pixelfx::core::bounds::{cell_box, dust, glow_reach, reach, rect, shard, sweep, twinkle, Fly};
 use pixelfx::core::js;
 use pixelfx::core::*;
 use std::collections::HashMap;
@@ -12,7 +13,7 @@ pub static EFFECT: Effect = Effect {
         name: "Shatter death",
         desc: "Frost races up the body and seals it in faceted ice, a glint sweeps it, cracks spread from the chest, then it bursts into its own facets that tumble, bounce and melt.",
         tags: &["spawn", "death", "ice", "freeze", "shatter", "shards", "one-shot"],
-        canvas: fixed!(size: [172.0, 96.0], origin: [84.0, 84.0]),
+        canvas: reach!(extent),
         duration: DUR,
         loop_: false,
         fps: 30.0,
@@ -71,6 +72,94 @@ pub fn act() -> Act {
 const LOCK: f64 = 0.5;
 const CRACK: f64 = 1.05;
 const BURST: f64 = 1.4;
+
+// what reaches: the ice (the body's box, a cell more, shaking a cell), the spikes it grows, the frost line, glow and
+// sparkle, the burst's flash, glow, lights and the pieces it throws (their centres, a radius as large as a piece can
+// get, the rime they leave), splinters, mist, glints, and the frost's own stars and chill
+const IX: f64 = 0.48;
+const IY: f64 = 0.42;
+const SPIKE_H: [f64; 2] = [3.0, 6.0];
+const SPIKE_W: [f64; 2] = [2.5, 3.5];
+const SPIKE_LEAN: f64 = 2.5;
+const SPIKE_BACK: f64 = 2.4;
+const SIDE_H: [[f64; 2]; 2] = [[8.0, 11.0], [5.0, 7.0]];
+const SIDE_X: [[f64; 2]; 2] = [[7.0, 9.0], [11.0, 13.0]];
+const SIDE_LEAN: [f64; 2] = [0.25, 0.45];
+const SIDE_W: [f64; 2] = [4.5, 3.5];
+const PIECE_SP: [f64; 2] = [55.0, 115.0];
+const PIECE_LIFE: [f64; 2] = [1.3, 1.85];
+const PIECE_JIT: f64 = 18.0;
+const PIECE_FLAT: f64 = 0.6;
+const PIECE_UP: [f64; 2] = [110.0, 220.0];
+const PIECE_G: f64 = 900.0;
+const PIECE_DRAG: f64 = 0.5;
+const PIECE_FLOOR: f64 = 0.55;
+const PIECE_REST_V: f64 = 90.0;
+const PIECE_BOUNCE: f64 = 0.32;
+const PIECE_KEEP: f64 = 0.65;
+const PIECE_SLIDE_V: f64 = 12.0;
+const PIECE_SLIDE: f64 = 0.9;
+const PIECE_GLOW: (f64, f64) = (6.0, 0.2);
+const RIME_W: (f64, f64) = (2.0, 0.6);
+const SPLINTER_A: f64 = 1.45;
+const SPLINTER_V: [f64; 2] = [60.0, 180.0];
+const SPLINTER_X: f64 = 6.0;
+const SPLINTER_Y: f64 = 8.0;
+const SPLINTER_LIFE: [f64; 2] = [0.9, 1.6];
+const SPLINTER_BITS: (f64, f64, f64, f64) = (0.85, 0.6, 0.3, 3.2);
+const MIST_X: f64 = 10.0;
+const MIST_Y: [f64; 2] = [1.0, 20.0];
+const MIST_VX: [f64; 2] = [20.0, 80.0];
+const MIST_VY: [f64; 2] = [4.0, 20.0];
+const MIST_LIFE: f64 = 1.1;
+const MIST_SIZE: f64 = 4.5;
+const GLINT_X: f64 = 16.0;
+const GLINT_Y: [f64; 2] = [4.0, 38.0];
+const GLINT_VX: f64 = 40.0;
+const GLINT_VY: [f64; 2] = [10.0, 60.0];
+const GLINT_LIFE: f64 = 1.0;
+const GLINT_SIZE: f64 = 2.4;
+const BURST_LIGHTS: [(f64, f64); 2] = [(46.0, 0.75), (70.0, 0.6)];
+const LOCK_LIGHT: (f64, f64, f64) = (-20.0, 54.0, 0.6);
+const CRACK_LIGHT: (f64, f64) = (24.0, 0.7);
+const FROST_X: f64 = 10.0;
+const FROST_VX: f64 = 12.0;
+const FROST_UP: f64 = 18.0;
+const FROST_LIFE: f64 = 0.5;
+const FROST_SIZE: f64 = 1.8;
+const CHILL_X: f64 = 8.0;
+const CHILL_VX: [f64; 2] = [15.0, 50.0];
+const CHILL_VY: f64 = 10.0;
+const CHILL_LIFE: f64 = 1.0;
+const CHILL_SIZE: f64 = 3.5;
+const LOCK_STAR_X: f64 = 12.0;
+const LOCK_STAR_Y: f64 = 36.0;
+const LOCK_STAR_LIFE: f64 = 0.7;
+const LOCK_STAR_SIZE: f64 = 2.4;
+const GLEAM_X: f64 = 11.0;
+const GLEAM_Y: f64 = 36.0;
+const GLEAM_LIFE: f64 = 0.6;
+const GLEAM_SIZE: f64 = 2.0;
+const CRACK_BIT_V: [f64; 2] = [60.0, 150.0];
+const CRACK_BIT_LIFT: f64 = 60.0;
+const CRACK_BIT_LIFE: f64 = 0.9;
+const CRACK_BITS: (f64, f64, f64, f64) = (0.8, 0.6, 0.3, 2.0);
+const REST_PUFF_VX: f64 = 4.0;
+const REST_PUFF_VY: [f64; 2] = [4.0, 10.0];
+const REST_PUFF_LIFE: f64 = 0.8;
+const REST_PUFF_SIZE: f64 = 2.5;
+const LAND_DUST_X: f64 = 2.0;
+const LAND_DUST_VX: [f64; 2] = [10.0, 30.0];
+const LAND_DUST_VY: [f64; 2] = [2.0, 8.0];
+const LAND_DUST_LIFE: f64 = 0.5;
+const LAND_DUST_SIZE: f64 = 2.0;
+const FROST_LINE: [f64; 2] = [6.0, 12.0];
+const BACK_GLOW: (f64, f64) = (26.0, 0.25);
+const SHELL_GLOW: (f64, f64, f64) = (-18.0, 30.0, 0.18);
+const GLEAM_AT: (f64, f64) = (-4.0, 8.0);
+const GLEAM_ARM: f64 = 8.0;
+const FLASH: (f64, f64) = (10.0, 3.0);
+const HAZE: f64 = 1.8;
 
 pub fn actor_alpha(t: f64, _o: &Opts) -> f64 {
     if t < BURST {
@@ -263,24 +352,25 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
             y -= 1.0;
         }
         if grid.at(x, y) {
-            let sh = r.range(3.0, 6.0);
-            let sw = r.range(2.5, 3.5);
-            let lean = r.range(-2.5, 2.5);
+            let sh = r.range(SPIKE_H[0], SPIKE_H[1]);
+            let sw = r.range(SPIKE_W[0], SPIKE_W[1]);
+            let lean = r.range(-SPIKE_LEAN, SPIKE_LEAN);
             let at = LOCK + r.range(-0.02, 0.08);
             spikes.push(Spike { x: x0 + x + 0.5, base: y0 + y + 1.0, h: sh, w: sw, lean, at });
         }
     }
     for sd in [-1.0, 1.0] {
         for i in 0..2 {
-            let sh = if i != 0 { r.range(5.0, 7.0) } else { r.range(8.0, 11.0) };
-            let x = sd * (if i != 0 { r.range(11.0, 13.0) } else { r.range(7.0, 9.0) });
-            let lean = sd * sh * r.range(0.25, 0.45);
+            let k = (i != 0) as usize;
+            let sh = r.range(SIDE_H[k][0], SIDE_H[k][1]);
+            let x = sd * r.range(SIDE_X[k][0], SIDE_X[k][1]);
+            let lean = sd * sh * r.range(SIDE_LEAN[0], SIDE_LEAN[1]);
             let at = r.range(0.08, 0.2);
-            spikes.push(Spike { x, base: 0.0, h: sh, w: if i != 0 { 3.5 } else { 4.5 }, lean, at });
+            spikes.push(Spike { x, base: 0.0, h: sh, w: SIDE_W[k], lean, at });
         }
     }
-    let ix = js::round(wf * 0.48);
-    let iy = js::round(hf * 0.42);
+    let ix = js::round(wf * IX);
+    let iy = js::round(hf * IY);
     let mut cracks = Vec::new();
     let nc = o.num("cracks") as usize;
     for i in 0..nc {
@@ -317,6 +407,121 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
         force: o.num("force"),
         frost: o.num("frost"),
     })
+}
+
+// no piece can be bounded by a seed-free rule (a cell can be as big as the shell), so its radius is taken as this many
+// times the mean cell's, which random cells of `facets` seeds do not pass
+const CELL_SPREAD: f64 = 2.5;
+
+// where the pieces' centres go: each starts in the shell (grid cells `x` by `y`, from `x0`, `y0`), is thrown from the
+// chest (`ix`, `iy`) at a speed and angle by where it starts, and steps the way `update` does for its life; a piece
+// of radius `rr` bounces off a floor `PIECE_FLOOR` of its radius up, so the lowest and the highest floor are taken
+#[allow(clippy::too_many_arguments)]
+fn piece_span(o: &Opts, x0: f64, y0: f64, w: f64, h: f64, ix: f64, iy: f64, rr: f64) -> ([f64; 2], [f64; 2]) {
+    let (mut sx, mut sy) = ([f64::MAX, f64::MIN], [f64::MAX, f64::MIN]);
+    const STEPS: usize = 8;
+    let force = o.num("force");
+    for i in 0..=STEPS {
+        for j in 0..=STEPS {
+            let (cx, cy) = (w * i as f64 / STEPS as f64, h * j as f64 / STEPS as f64);
+            let (dx, dy) = (cx - ix, cy - iy);
+            let hy = js::hypot(dx, dy);
+            let d = if hy != 0.0 && !hy.is_nan() { hy } else { 1.0 };
+            for sp in PIECE_SP {
+                for jit in [-PIECE_JIT, PIECE_JIT] {
+                    for up in PIECE_UP {
+                        for rad in [1.0, rr] {
+                            let (mut px, mut py) = (x0 + cx, y0 + cy);
+                            let (mut vx, mut vy) = ((dx / d) * sp * force + jit, (dy / d) * sp * force * PIECE_FLAT - up * force);
+                            let mut t = 0.0;
+                            while t < PIECE_LIFE[1] {
+                                t += SIM_STEP;
+                                vy += PIECE_G * SIM_STEP;
+                                vx -= vx * PIECE_DRAG * SIM_STEP;
+                                px += vx * SIM_STEP;
+                                py += vy * SIM_STEP;
+                                sx = [sx[0].min(px), sx[1].max(px)];
+                                sy = [sy[0].min(py), sy[1].max(py)];
+                                let floor = -rad * PIECE_FLOOR;
+                                if py > floor && vy > 0.0 {
+                                    py = floor;
+                                    if vy > PIECE_REST_V {
+                                        vy *= -PIECE_BOUNCE;
+                                        vx *= PIECE_KEEP;
+                                    } else if vx.abs() > PIECE_SLIDE_V {
+                                        vy = 0.0;
+                                        vx *= PIECE_SLIDE;
+                                    } else {
+                                        break;
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    (sx, sy)
+}
+
+fn extent(o: &Opts) -> Extent {
+    let a = o.actor().unwrap();
+    let (x0, y0, w, h) = (a.x - 1.0, a.y - 1.0, a.w + 2.0, a.h + 1.0);
+    let (ix, iy) = (js::round(w * IX), js::round(h * IY));
+    let chest = (x0 + ix, y0 + iy);
+    // the ice, shaking a cell, and its outline a cell out
+    let mut e = cell_box(x0 - 1.0 - 1.0, y0, x0 + w + 1.0, y0 + h - 1.0);
+    // the spikes: grown from the shell, and the pairs at the sides, overshooting as they rise
+    let peak = back_peak(SPIKE_BACK);
+    let spike = |x: [f64; 2], base: [f64; 2], hh: f64, ww: f64, lean: f64| {
+        let m = ww / 2.0 + lean * peak + 2.0 + 1.0;
+        cell_box(x[0] - m, base[0] - hh * peak - 1.0, x[1] + m, base[1]).grow(1.0)
+    };
+    if o.num("spikes") > 0.0 {
+        e = e.union(spike([x0 + 1.5, x0 + w - 1.5], [y0 + 1.0, y0 + h], SPIKE_H[1], SPIKE_W[1], SPIKE_LEAN));
+    }
+    for k in 0..2 {
+        let hh = SIDE_H[k][1];
+        e = e.union(spike([-SIDE_X[k][1], SIDE_X[k][1]], [0.0; 2], hh, SIDE_W[k], hh * SIDE_LEAN[1]));
+    }
+    let line = FROST_LINE[0] + FROST_LINE[1];
+    e = e.union(cell_box(-line - 1.0, -1.0, line + 1.0, 1.0)).union(glow_reach(0.0, -2.0, BACK_GLOW.0, BACK_GLOW.1)).union(glow_reach(0.0, SHELL_GLOW.0, SHELL_GLOW.1, SHELL_GLOW.2));
+    e = e.union(reach(GLEAM_AT.0, y0 + GLEAM_AT.1, GLEAM_ARM)).union(glow_reach(GLEAM_AT.0, y0 + GLEAM_AT.1, 4.0 + 2.0 * GLEAM_ARM, 0.6));
+    e = e.union(reach(chest.0, chest.1, FLASH.0 + FLASH.1));
+    for l in BURST_LIGHTS {
+        e = e.union(glow_reach(0.0, chest.1, l.0, l.1));
+    }
+    e = e.union(glow_reach(0.0, LOCK_LIGHT.0, LOCK_LIGHT.1, LOCK_LIGHT.2)).union(glow_reach(0.0, chest.1, CRACK_LIGHT.0, CRACK_LIGHT.1));
+    // the pieces: centres, and the cells of a piece's disc round them
+    let rr = CELL_SPREAD * (w * h / (o.num("facets") * PI)).sqrt() + 1.0;
+    let (px, py) = piece_span(o, x0, y0, w, h, ix, iy, rr);
+    let disc = rr.ceil() + 1.0;
+    e = e.union(rect(px, py).grow(disc));
+    e = e.union(sweep(Extent::ZERO.grow(RIME_W.0 + RIME_W.1 * rr + 1.5), px, [0.0, 1.0]));
+    e = e.union(dust(&Fly::over([px[0] - LAND_DUST_X, px[1] + LAND_DUST_X], [-0.5; 2], [-LAND_DUST_VX[1], LAND_DUST_VX[1]], [-LAND_DUST_VY[1], -LAND_DUST_VY[0]], LAND_DUST_LIFE), LAND_DUST_SIZE));
+    e = e.union(dust(&Fly::over(px, [py[0] - 1.0, py[1] - 1.0], [-REST_PUFF_VX, REST_PUFF_VX], [-REST_PUFF_VY[1], -REST_PUFF_VY[0]], REST_PUFF_LIFE), REST_PUFF_SIZE * HAZE));
+    e = e.union(twinkle(&Fly::over(px, py, [0.0; 2], [-6.0; 2], 0.3), 1.2));
+    // the frost, chill, lock and gleam stars, the cracking shards, then the burst's splinters, mist and glints
+    if o.num("frost") > 0.0 {
+        e = e.union(twinkle(&Fly::over([-FROST_X, FROST_X], [y0, y0 + h], [-FROST_VX, FROST_VX], [-FROST_UP, 0.0], FROST_LIFE), FROST_SIZE));
+    }
+    e = e.union(dust(&Fly::over([-CHILL_X, CHILL_X], [-1.0; 2], [-CHILL_VX[1], CHILL_VX[1]], [-CHILL_VY, -2.0], CHILL_LIFE), CHILL_SIZE * HAZE));
+    e = e.union(twinkle(&Fly::over([-LOCK_STAR_X, LOCK_STAR_X], [-LOCK_STAR_Y, -4.0], [0.0; 2], [-4.0; 2], LOCK_STAR_LIFE), LOCK_STAR_SIZE));
+    e = e.union(twinkle(&Fly::over([-GLEAM_X, GLEAM_X], [-GLEAM_Y, -2.0], [0.0; 2], [-3.0; 2], GLEAM_LIFE), GLEAM_SIZE));
+    let bits = Fly::at(chest.0, chest.1, CRACK_BIT_LIFE).polar([0.0, TAU], CRACK_BIT_V).push([0.0; 2], [-CRACK_BIT_LIFT; 2]);
+    e = e.union(shard(&bits, CRACK_BITS.0, CRACK_BITS.1, CRACK_BITS.2, CRACK_BITS.3));
+    if o.num("splinters") > 0.0 {
+        let f = Fly::at(chest.0, chest.1, SPLINTER_LIFE[1]).x(-SPLINTER_X, SPLINTER_X).y(-SPLINTER_Y, SPLINTER_Y).polar([-PI / 2.0 - SPLINTER_A, -PI / 2.0 + SPLINTER_A], SPLINTER_V);
+        e = e.union(shard(&f, SPLINTER_BITS.0, SPLINTER_BITS.1, SPLINTER_BITS.2, SPLINTER_BITS.3));
+    }
+    if o.num("mist") > 0.0 {
+        e = e.union(dust(&Fly::over([-MIST_X, MIST_X], [-MIST_Y[1], -MIST_Y[0]], [-MIST_VX[1], MIST_VX[1]], [-MIST_VY[1], -MIST_VY[0]], MIST_LIFE), MIST_SIZE * HAZE));
+    }
+    if o.num("glints") > 0.0 {
+        e = e.union(twinkle(&Fly::over([-GLINT_X, GLINT_X], [-GLINT_Y[1], -GLINT_Y[0]], [-GLINT_VX, GLINT_VX], [-GLINT_VY[1], -GLINT_VY[0]], GLINT_LIFE), GLINT_SIZE));
+    }
+    e
 }
 
 impl ShatterDeath {
@@ -363,43 +568,43 @@ impl ShatterDeath {
             let dy = cy - self.iy;
             let hy = js::hypot(dx, dy);
             let d = if hy != 0.0 && !hy.is_nan() { hy } else { 1.0 };
-            let sp = r.range(55.0, 115.0) * self.force;
-            let life = r.range(1.3, 1.85);
-            let vx = (dx / d) * sp + r.range(-18.0, 18.0);
-            let vy = (dy / d) * sp * 0.6 - r.range(110.0, 220.0) * self.force;
+            let sp = r.range(PIECE_SP[0], PIECE_SP[1]) * self.force;
+            let life = r.range(PIECE_LIFE[0], PIECE_LIFE[1]);
+            let vx = (dx / d) * sp + r.range(-PIECE_JIT, PIECE_JIT);
+            let vy = (dy / d) * sp * PIECE_FLAT - r.range(PIECE_UP[0], PIECE_UP[1]) * self.force;
             let va = r.range(-9.0, 9.0);
             let id = self.pieces.len() as f64 + 1.0;
             self.pieces.push(Piece { id, x: self.x0 + cx, y: self.y0 + cy, vx, vy, a: 0.0, va, r: rr, map, life, max: life, rest: false, n: px.len() });
         }
         let (ix, iy, x0, y0) = (self.ix, self.iy, self.x0, self.y0);
         for _ in 0..self.splinters {
-            let a = -PI / 2.0 + r.range(-1.45, 1.45);
-            let sp = r.range(60.0, 180.0);
+            let a = -PI / 2.0 + r.range(-SPLINTER_A, SPLINTER_A);
+            let sp = r.range(SPLINTER_V[0], SPLINTER_V[1]);
             self.bits.add(Bit {
                 kind: B::SHARD,
-                x: x0 + ix + r.range(-6.0, 6.0),
-                y: y0 + iy + r.range(-8.0, 8.0),
+                x: x0 + ix + r.range(-SPLINTER_X, SPLINTER_X),
+                y: y0 + iy + r.range(-SPLINTER_Y, SPLINTER_Y),
                 vx: js::cos(a) * sp,
                 vy: js::sin(a) * sp,
-                g: 0.85,
-                drag: 0.6,
-                bounce: 0.3,
-                life: r.range(0.9, 1.6),
+                g: SPLINTER_BITS.0,
+                drag: SPLINTER_BITS.1,
+                bounce: SPLINTER_BITS.2,
+                life: r.range(SPLINTER_LIFE[0], SPLINTER_LIFE[1]),
                 a: r.range(0.0, TAU),
                 va: r.range(-20.0, 20.0),
-                s: r.range(1.5, 3.2),
+                s: r.range(1.5, SPLINTER_BITS.3),
                 c: r.pick(&[c[7], c[6], c[5]]),
                 ..Bit::default()
             });
         }
         for _ in 0..self.mist {
-            self.ps.spawn(P::VAPOUR, r.range(-10.0, 10.0), -r.range(1.0, 20.0), r.sign() * r.range(20.0, 80.0), -r.range(4.0, 20.0), r.range(0.6, 1.1), if r.chance(0.5) { c[6] } else { c[5] }, r.range(2.5, 4.5), 0.0, 0);
+            self.ps.spawn(P::VAPOUR, r.range(-MIST_X, MIST_X), -r.range(MIST_Y[0], MIST_Y[1]), r.sign() * r.range(MIST_VX[0], MIST_VX[1]), -r.range(MIST_VY[0], MIST_VY[1]), r.range(0.6, MIST_LIFE), if r.chance(0.5) { c[6] } else { c[5] }, r.range(2.5, MIST_SIZE), 0.0, 0);
         }
         for _ in 0..self.glints {
-            self.ps.spawn(P::STAR, r.range(-16.0, 16.0), -r.range(4.0, 38.0), r.range(-40.0, 40.0), -r.range(10.0, 60.0), r.range(0.4, 1.0), r.pick(&[WHITE, c[6]]), r.range(1.0, 2.4), 0.0, 0);
+            self.ps.spawn(P::STAR, r.range(-GLINT_X, GLINT_X), -r.range(GLINT_Y[0], GLINT_Y[1]), r.range(-GLINT_VX, GLINT_VX), -r.range(GLINT_VY[0], GLINT_VY[1]), r.range(0.4, GLINT_LIFE), r.pick(&[WHITE, c[6]]), r.range(1.0, GLINT_SIZE), 0.0, 0);
         }
-        self.lights.add(0.0, y0 + iy, 46.0, WHITE, 0.75, 0.14);
-        self.lights.add(0.0, y0 + iy, 70.0, c[4], 0.6, 0.5);
+        self.lights.add(0.0, y0 + iy, BURST_LIGHTS[0].0, WHITE, BURST_LIGHTS[0].1, 0.14);
+        self.lights.add(0.0, y0 + iy, BURST_LIGHTS[1].0, c[4], BURST_LIGHTS[1].1, 0.5);
     }
 }
 
@@ -413,45 +618,45 @@ impl Sim for ShatterDeath {
             if t < LOCK {
                 let y = self.y0 + self.grid.h as f64 * (1.0 - ease::out_cubic(clamp01(t / LOCK)));
                 if r.chance(self.frost) {
-                    ps.spawn(P::STAR, r.range(-10.0, 10.0), y, r.range(-12.0, 12.0), -r.range(0.0, 18.0), r.range(0.25, 0.5), if r.chance(0.5) { WHITE } else { c[6] }, r.range(0.8, 1.8), 0.0, 0);
+                    ps.spawn(P::STAR, r.range(-FROST_X, FROST_X), y, r.range(-FROST_VX, FROST_VX), -r.range(0.0, FROST_UP), r.range(0.25, FROST_LIFE), if r.chance(0.5) { WHITE } else { c[6] }, r.range(0.8, FROST_SIZE), 0.0, 0);
                 }
                 if r.chance(0.25) {
-                    ps.spawn(P::VAPOUR, r.range(-8.0, 8.0), -1.0, r.sign() * r.range(15.0, 50.0), -r.range(2.0, 10.0), r.range(0.6, 1.0), c[6], r.range(2.0, 3.5), 0.0, 0);
+                    ps.spawn(P::VAPOUR, r.range(-CHILL_X, CHILL_X), -1.0, r.sign() * r.range(CHILL_VX[0], CHILL_VX[1]), -r.range(2.0, CHILL_VY), r.range(0.6, CHILL_LIFE), c[6], r.range(2.0, CHILL_SIZE), 0.0, 0);
                 }
             }
             if !self.locked && t >= LOCK {
                 self.locked = true;
-                self.lights.add(0.0, -20.0, 54.0, c[4], 0.6, 0.3);
+                self.lights.add(0.0, LOCK_LIGHT.0, LOCK_LIGHT.1, c[4], LOCK_LIGHT.2, 0.3);
                 for _ in 0..6 {
-                    ps.spawn(P::STAR, r.range(-12.0, 12.0), -r.range(4.0, 36.0), 0.0, -4.0, r.range(0.35, 0.7), r.pick(&[WHITE, c[6]]), r.range(1.2, 2.4), 0.0, 0);
+                    ps.spawn(P::STAR, r.range(-LOCK_STAR_X, LOCK_STAR_X), -r.range(4.0, LOCK_STAR_Y), 0.0, -4.0, r.range(0.35, LOCK_STAR_LIFE), r.pick(&[WHITE, c[6]]), r.range(1.2, LOCK_STAR_SIZE), 0.0, 0);
                 }
             }
             if self.locked && t < CRACK && r.chance(0.08) {
-                ps.spawn(P::STAR, r.range(-11.0, 11.0), -r.range(2.0, 36.0), 0.0, -3.0, r.range(0.3, 0.6), r.pick(&[WHITE, c[6]]), r.range(0.8, 2.0), 0.0, 0);
+                ps.spawn(P::STAR, r.range(-GLEAM_X, GLEAM_X), -r.range(2.0, GLEAM_Y), 0.0, -3.0, r.range(0.3, GLEAM_LIFE), r.pick(&[WHITE, c[6]]), r.range(0.8, GLEAM_SIZE), 0.0, 0);
             }
             if !self.cracked && t >= CRACK {
                 self.cracked = true;
                 for _ in 0..5 {
                     let a = r.range(0.0, TAU);
-                    let sp = r.range(60.0, 150.0);
+                    let sp = r.range(CRACK_BIT_V[0], CRACK_BIT_V[1]);
                     self.bits.add(Bit {
                         kind: B::SHARD,
                         x: self.x0 + self.ix,
                         y: self.y0 + self.iy,
                         vx: js::cos(a) * sp,
-                        vy: js::sin(a) * sp - 60.0,
-                        g: 0.8,
-                        drag: 0.6,
-                        bounce: 0.3,
-                        life: r.range(0.5, 0.9),
+                        vy: js::sin(a) * sp - CRACK_BIT_LIFT,
+                        g: CRACK_BITS.0,
+                        drag: CRACK_BITS.1,
+                        bounce: CRACK_BITS.2,
+                        life: r.range(0.5, CRACK_BIT_LIFE),
                         a: r.range(0.0, TAU),
                         va: r.range(-20.0, 20.0),
-                        s: r.range(1.0, 2.0),
+                        s: r.range(1.0, CRACK_BITS.3),
                         c: c[6],
                         ..Bit::default()
                     });
                 }
-                self.lights.add(0.0, self.y0 + self.iy, 24.0, WHITE, 0.7, 0.1);
+                self.lights.add(0.0, self.y0 + self.iy, CRACK_LIGHT.0, WHITE, CRACK_LIGHT.1, 0.1);
             }
         }
         if !self.burst && t >= BURST {
@@ -471,32 +676,32 @@ impl Sim for ShatterDeath {
             }
             if q.rest {
                 if t < DUR - 0.9 && r.chance(0.02) {
-                    ps.spawn(P::VAPOUR, q.x, q.y - 1.0, r.range(-4.0, 4.0), -r.range(4.0, 10.0), r.range(0.5, 0.8), c[5], r.range(1.5, 2.5), 0.0, 0);
+                    ps.spawn(P::VAPOUR, q.x, q.y - 1.0, r.range(-REST_PUFF_VX, REST_PUFF_VX), -r.range(REST_PUFF_VY[0], REST_PUFF_VY[1]), r.range(0.5, REST_PUFF_LIFE), c[5], r.range(1.5, REST_PUFF_SIZE), 0.0, 0);
                 }
                 continue;
             }
-            q.vy += 900.0 * dt;
-            q.vx -= q.vx * 0.5 * dt;
+            q.vy += PIECE_G * dt;
+            q.vx -= q.vx * PIECE_DRAG * dt;
             q.x += q.vx * dt;
             q.y += q.vy * dt;
             q.a += q.va * dt;
-            let g = -q.r * 0.55;
+            let g = -q.r * PIECE_FLOOR;
             if q.y > g && q.vy > 0.0 {
                 q.y = g;
-                if q.vy > 90.0 {
-                    self.rime.push(Rime { x: q.x, w: 2.0 + q.r * 0.6, t0: t });
-                    q.vy *= -0.32;
-                    q.vx *= 0.65;
+                if q.vy > PIECE_REST_V {
+                    self.rime.push(Rime { x: q.x, w: RIME_W.0 + q.r * RIME_W.1, t0: t });
+                    q.vy *= -PIECE_BOUNCE;
+                    q.vx *= PIECE_KEEP;
                     q.va = q.va * 0.5 + r.range(-4.0, 4.0);
                     if q.n > 8 {
                         ps.spawn(P::STAR, q.x, q.y, 0.0, -6.0, 0.3, WHITE, 1.2, 0.0, 0);
                     }
                     for _ in 0..2 {
-                        ps.spawn(P::DUST, q.x + r.range(-2.0, 2.0), -0.5, r.sign() * r.range(10.0, 30.0), -r.range(2.0, 8.0), r.range(0.3, 0.5), c[5], r.range(1.2, 2.0), 0.0, 0);
+                        ps.spawn(P::DUST, q.x + r.range(-LAND_DUST_X, LAND_DUST_X), -0.5, r.sign() * r.range(LAND_DUST_VX[0], LAND_DUST_VX[1]), -r.range(LAND_DUST_VY[0], LAND_DUST_VY[1]), r.range(0.3, LAND_DUST_LIFE), c[5], r.range(1.2, LAND_DUST_SIZE), 0.0, 0);
                     }
-                } else if q.vx.abs() > 12.0 {
+                } else if q.vx.abs() > PIECE_SLIDE_V {
                     q.vy = 0.0;
-                    q.vx *= 0.9;
+                    q.vx *= PIECE_SLIDE;
                     q.va *= 0.85;
                 } else {
                     q.rest = true;
@@ -515,7 +720,7 @@ impl Sim for ShatterDeath {
     fn draw_back(&mut self, p: &mut Painter, _t: f64, _o: &Opts) {
         let (t, c) = (self.t, &self.c);
         let k = smooth(0.1, LOCK, t) * (1.0 - smooth(BURST + 0.6, BURST + 1.6, t));
-        let reach = 6.0 + 12.0 * smooth(0.0, LOCK + 0.3, t);
+        let reach = FROST_LINE[0] + FROST_LINE[1] * smooth(0.0, LOCK + 0.3, t);
         if k > 0.0 {
             let mut x = (-reach).floor();
             while x <= reach.ceil() {
@@ -532,7 +737,7 @@ impl Sim for ShatterDeath {
             }
         }
         if k > 0.0 {
-            p.glow(0.0, -2.0, 26.0, c[4], 0.25 * k);
+            p.glow(0.0, -2.0, BACK_GLOW.0, c[4], BACK_GLOW.1 * k);
         }
         for rm in &self.rime {
             let a = clamp01((t - rm.t0) / 0.08) * (1.0 - smooth(DUR - 1.0, DUR - 0.15, t));
@@ -607,7 +812,7 @@ impl Sim for ShatterDeath {
                 y += 1.0;
             }
             for s in &self.spikes {
-                let g = ease::out_back_s(clamp01((t - s.at) / 0.12), 2.4);
+                let g = ease::out_back_s(clamp01((t - s.at) / 0.12), SPIKE_BACK);
                 if g > 0.0 {
                     crystal(p, s.x + shake, s.base, s.h * g, s.w, s.lean * g, c, &CrystalOpts { white: t < s.at + 0.04, ..CrystalOpts::default() });
                 }
@@ -625,13 +830,13 @@ impl Sim for ShatterDeath {
                     }
                 }
             }
-            p.glow(0.0, -18.0, 30.0, c[4], 0.18 * smooth(0.0, LOCK, t));
+            p.glow(0.0, SHELL_GLOW.0, SHELL_GLOW.1, c[4], SHELL_GLOW.2 * smooth(0.0, LOCK, t));
             if t > LOCK && t < LOCK + 0.18 {
-                sparkle(p, -4.0, y0 + 8.0, js::round(8.0 * (1.0 - (t - LOCK) / 0.18)), WHITE, c[5], 0.6);
+                sparkle(p, GLEAM_AT.0, y0 + GLEAM_AT.1, js::round(GLEAM_ARM * (1.0 - (t - LOCK) / 0.18)), WHITE, c[5], 0.6);
             }
         } else if t < BURST + 0.08 {
             let k = (t - BURST) / 0.08;
-            p.circle(x0 + self.ix, y0 + self.iy, 10.0 * (1.0 - k) + 3.0, WHITE, 1.0);
+            p.circle(x0 + self.ix, y0 + self.iy, FLASH.0 * (1.0 - k) + FLASH.1, WHITE, 1.0);
         }
         for q in &self.pieces {
             let ca = js::cos(q.a);
@@ -654,7 +859,7 @@ impl Sim for ShatterDeath {
                 py += 1.0;
             }
             if q.n > 6 {
-                p.glow(q.x, q.y, 6.0, c[5], 0.2 * fade);
+                p.glow(q.x, q.y, PIECE_GLOW.0, c[5], PIECE_GLOW.1 * fade);
             }
         }
         self.bits.draw(p);

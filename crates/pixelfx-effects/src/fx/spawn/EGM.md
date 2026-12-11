@@ -4,7 +4,7 @@
 Category `spawn` of the pixelfx effect library: 10 effect modules, each exporting a static `Effect` (meta + draw/create/act hooks) registered in `src/fx/index.rs`, plus category helpers in `_lib.rs`.
 
 ## Interface
-- Shared helpers (mounted as `lib_`): `BodyPx`, `Body`, `body_of`, `RimPx`, `rim_of` [_lib.rs]
+- Shared helpers (mounted as `lib_`): `BodyPx`, `Body`, `body_of`, `RimPx`, `rim_of`, `back_peak`, `back_dip`, `flames` [_lib.rs]
 - `coin-drop` "Coin drop": `pub static EFFECT: Effect` hooks create; pub fns create; duration `3.0`, loop false [coin-drop.rs:EFFECT]
 - `disintegrate` "Disintegrate": `pub static EFFECT: Effect` hooks create/act/actor_alpha; pub fns act, actor_alpha, create; duration `3.4`, loop false [disintegrate.rs:EFFECT]
 - `dissolve-burn` "Dissolve burn": `pub static EFFECT: Effect` hooks create/act/actor_alpha; pub fns act, actor_alpha, create; duration `DUR`, loop false [dissolve-burn.rs:EFFECT]

@@ -1,5 +1,8 @@
+#![allow(clippy::type_complexity)]
 // The rubble, dust, grit, embers and smoke recipe is adapted from Sprite Fusion's open-source explosion
 // (https://www.spritefusion.com/pixel-art-vfx/explosion), MIT License, Copyright (c) 2026 Hugo Duprez.
+use super::lib_::flames;
+use pixelfx::core::bounds::{bits, cell_box, dust, ellipse_reach, ember, glow_radius, glow_reach, grit, box_reach, smoke, spark, sweep, Fly};
 use pixelfx::core::js;
 use pixelfx::core::*;
 use std::sync::LazyLock;
@@ -11,7 +14,7 @@ pub static EFFECT: Effect = Effect {
         name: "Summon rise",
         desc: "A rune circle burns into the floor, the ground bursts, and a horned brute heaves up out of it through dust and rubble, lit from below, until its eyes flare.",
         tags: &["spawn", "summon", "demon", "rise", "runes", "dust", "rubble", "ground", "one-shot"],
-        canvas: fixed!(size: [176.0, 116.0], origin: [88.0, 94.0]),
+        canvas: reach!(extent),
         duration: DUR,
         loop_: false,
         fps: 30.0,
@@ -58,6 +61,46 @@ const EYES: f64 = 2.3;
 const FADE: f64 = 3.4;
 const SY: f64 = 0.3;
 const R0: f64 = 36.0;
+
+// what reaches: the beast (its sprite, as high as it heaves), the rune circle (its ring and the runes inside it),
+// cracks, the hole, the glows of the fire (the heat at its peak), the lights, and the particles: the circle's sparks,
+// embers, flames and smoke, the grit and dust of the cracking, the rubble, grit, clouds and sparks of the burst,
+// the grit and smoke heaving up the beast's edge, the eyes' sparks and dust, and what burns off the beast
+const BEAST_W: usize = 46;
+const BEAST_H: usize = 46;
+const CRACK_STEP: [f64; 2] = [2.0, 4.0];
+const CRACK_LEN: [f64; 2] = [0.6, 1.05];
+const HEAT: [f64; 4] = [0.85, 0.15, 0.5, 0.3];
+const BACK_GLOWS: [(f64, f64, f64); 3] = [(-2.0, 52.0, 0.28), (-22.0, 72.0, 0.1), (-1.0, 22.0, 0.2)];
+const RING_OUT: f64 = 2.2;
+const RING_GLOW: (f64, f64) = (9.0, 0.22);
+const HOLE: (f64, f64, f64) = (15.0, 24.0, 0.3);
+const EYE_GLOW: (f64, f64) = (6.0, 0.5);
+const EYE_FLASH: f64 = 9.0;
+const BEAST_GLOW: (f64, f64, f64) = (-6.0, 30.0, 0.25);
+const LIGHTS: [(f64, f64, f64); 5] = [(-4.0, 60.0, 0.55), (-4.0, 50.0, 0.5), (-18.0, 64.0, 0.9), (-8.0, 26.0, 0.8), (-10.0, 56.0, 0.6)];
+const EYE_LIGHT: (f64, f64) = (14.0, 0.7);
+const IGN_SPARK: (f64, [f64; 2], f64) = (40.0, [40.0, 130.0], 0.45);
+const IGN_EMBER: (f64, [f64; 2], f64, f64) = (20.0, [30.0, 70.0], 0.6, 1.4);
+const RING_EMBER: (f64, [f64; 2], f64, f64) = (10.0, [20.0, 50.0], 1.6, 1.8);
+const FLAME: (f64, [f64; 2], f64, f64) = (4.0, [6.0, 16.0], 0.4, 1.6);
+const FLAME_LIFT: f64 = 0.5;
+const RING_SMOKE: (f64, f64, [f64; 2], f64, f64) = (0.9, 4.0, [12.0, 24.0], 2.2, 3.4);
+const CRACK_GRIT: (f64, [f64; 2], f64) = (20.0, [40.0, 120.0], 0.9);
+const CRACK_DUST: (f64, [f64; 2], f64, f64) = (12.0, [4.0, 12.0], 0.7, 2.5);
+const RUBBLE: (f64, f64, [f64; 2], f64, f64, f64, f64, f64) = (14.0, 75.0, [170.0, 320.0], 1.0, 0.7, 0.32, 2.4, 3.0);
+const BURST_GRIT: (f64, [f64; 2], f64, f64, f64) = (0.7, [80.0, 230.0], 0.4, 10.0, 1.8);
+const CLOUD: ([f64; 2], [f64; 2], [f64; 2], [f64; 2], f64, f64) = ([2.0, 14.0], [1.0, 5.0], [35.0, 100.0], [4.0, 24.0], 2.0, 6.0);
+const PLUME: ([f64; 2], [f64; 2], [f64; 2], [f64; 2], f64, f64) = ([10.0, 18.0], [2.0, 8.0], [10.0, 30.0], [40.0, 90.0], 2.2, 6.5);
+const BURST_SPARK: (f64, [f64; 2], f64, f64) = (1.1, [150.0, 360.0], 6.0, 0.65);
+const EDGE_GRIT: (f64, [f64; 2], f64) = (25.0, [10.0, 60.0], 1.4);
+const HEAVE: ([f64; 2], [f64; 2], [f64; 2], [f64; 2], f64, f64) = ([10.0, 22.0], [1.0, 4.0], [30.0, 80.0], [2.0, 12.0], 1.8, 5.5);
+const SIDE_ROCK: ([f64; 2], [f64; 2], [f64; 2], f64, f64, f64, f64, f64) = ([10.0, 22.0], [25.0, 70.0], [90.0, 180.0], 1.0, 0.7, 0.3, 1.8, 2.4);
+const EYE_SPARK: (f64, [f64; 2], f64) = (90.0, [-90.0, 20.0], 0.35);
+const EYE_DUST: ([f64; 2], [f64; 2], [f64; 2], f64, f64) = ([8.0, 20.0], [30.0, 80.0], [3.0, 10.0], 0.8, 3.0);
+const BURNT: (f64, [f64; 2], f64, f64) = (6.0, [10.0, 26.0], 1.5, 3.4);
+const BURNT_EMBER: (f64, [f64; 2], f64) = (10.0, [15.0, 40.0], 1.2);
+const ROCK_DUST: (f64, [f64; 2], [f64; 2], f64, f64) = (1.5, [6.0, 30.0], [2.0, 12.0], 0.6, 2.4);
 const R1: f64 = 27.0;
 
 struct Beast {
@@ -125,8 +168,8 @@ impl Raster {
 }
 
 fn beast() -> Beast {
-    const W: usize = 46;
-    const H: usize = 46;
+    const W: usize = BEAST_W;
+    const H: usize = BEAST_H;
     const N: usize = W * H;
     const C: f64 = 22.5;
     let rs = Raster { w: W, h: H };
@@ -267,6 +310,107 @@ fn beast() -> Beast {
 }
 static BEAST: LazyLock<Beast> = LazyLock::new(beast);
 
+// the beast stands as high as it heaves (`rise` at its peak, found by scanning the heave)
+fn heave_peak() -> f64 {
+    (0..=1400).map(|i| rise(BREAK + i as f64 * 0.001)).fold(0.0, js::max)
+}
+
+// the grit of the burst fans out at `-PI / 2 + u * BURST_GRIT.0`, slower to the sides: its launch speeds over `u`
+fn burst_grit_launch() -> ([f64; 2], [f64; 2]) {
+    let (mut vx, mut vy) = (0.0, [f64::MAX, 0.0]);
+    for i in 0..=64 {
+        let u = i as f64 / 64.0;
+        let a = u * BURST_GRIT.0;
+        for sp in BURST_GRIT.1 {
+            let s = sp * (1.0 - BURST_GRIT.2 * u);
+            vx = js::max(vx, s * js::sin(a));
+            vy = [js::min(vy[0], s * js::cos(a)), js::max(vy[1], s * js::cos(a))];
+        }
+    }
+    ([-vx, vx], [-vy[1], -vy[0]])
+}
+
+fn extent(o: &Opts) -> Extent {
+    let peak = heave_peak();
+    let heat = HEAT[0] + HEAT[1] + js::max(HEAT[2], HEAT[3]);
+    let (bw, bh) = (BEAST_W as f64, BEAST_H as f64);
+    let up = |u: [f64; 2]| [-u[1], -u[0]];
+    // the beast, its glints, the glows and lights
+    let mut e = cell_box(-bw / 2.0 - 1.0, -bh * peak - 1.0, bw / 2.0, 0.0);
+    for (y, r, k) in BACK_GLOWS {
+        e = e.union(glow_reach(0.0, y, r, k * heat));
+    }
+    e = e.union(glow_reach(0.0, BEAST_GLOW.0, BEAST_GLOW.1, BEAST_GLOW.2 * heat * peak));
+    e = e.union(glow_reach(0.0, 0.0, HOLE.1, HOLE.2 * heat));
+    e = e.union(box_reach(-HOLE.0 - 1.0, -1.0, HOLE.0 + 1.0, 4.0));
+    for (y, r, k) in LIGHTS {
+        e = e.union(glow_reach(0.0, y, r, k));
+    }
+    // the rune circle: its ring, the glows along it, the cracks (ending at most one step past their length)
+    let out = R0 + RING_OUT;
+    e = e.union(ellipse_reach(0.0, 0.0, out, out * SY)).union(ellipse_reach(0.0, 0.0, R0, R0 * SY).grow(glow_radius(RING_GLOW.0, RING_GLOW.1 * heat * 1.2)));
+    if o.num("cracks") > 0.0 {
+        let rr = R1 * CRACK_LEN[1] + CRACK_STEP[1];
+        e = e.union(ellipse_reach(0.0, 0.0, rr, rr * SY));
+    }
+    // the eyes
+    for [ex, ey] in BEAST.glints {
+        // a glint rides up from the ground to its place in the face
+        e = e.union(glow_reach(ex, ey, EYE_LIGHT.0, EYE_LIGHT.1)).union(sweep(glow_reach(ex + 0.5, 0.0, EYE_GLOW.0, EYE_GLOW.1), [0.0; 2], [ey, 0.0]));
+        e = e.union(spark(&Fly::over([ex; 2], [ey; 2], [-EYE_SPARK.0, EYE_SPARK.0], EYE_SPARK.1, EYE_SPARK.2), 0.0));
+        e = e.union(cell_box(ex - EYE_FLASH, ey - 2.0, ex + EYE_FLASH, 0.0));
+    }
+    e = e.union(dust(&Fly::over([-EYE_DUST.0[1], EYE_DUST.0[1]], [-1.0; 2], [-EYE_DUST.1[1], EYE_DUST.1[1]], up(EYE_DUST.2), EYE_DUST.3), EYE_DUST.4));
+    // sparks and embers of the lighting ring
+    let ring = [-R0, R0];
+    e = e.union(spark(&Fly::over(ring, [-R0 * SY, -0.5], [-IGN_SPARK.0, IGN_SPARK.0], up(IGN_SPARK.1), IGN_SPARK.2), 0.0));
+    e = e.union(ember(&Fly::over(ring, [-0.5, R0 * SY], [-IGN_EMBER.0, IGN_EMBER.0], up(IGN_EMBER.1), IGN_EMBER.2), IGN_EMBER.3));
+    e = e.union(smoke(&Fly::over([-R0 * RING_SMOKE.0, R0 * RING_SMOKE.0], [-R0 * SY * RING_SMOKE.0 - 1.0, R0 * SY * RING_SMOKE.0 - 1.0], [-RING_SMOKE.1, RING_SMOKE.1], up(RING_SMOKE.2), RING_SMOKE.3), RING_SMOKE.4, false));
+    e = e.union(grit(&Fly::over([-R1, R1], [-0.5; 2], [-CRACK_GRIT.0, CRACK_GRIT.0], up(CRACK_GRIT.1), CRACK_GRIT.2), 0.0, 1.0));
+    e = e.union(dust(&Fly::over([-R1, R1], [-1.0; 2], [-CRACK_DUST.0, CRACK_DUST.0], up(CRACK_DUST.1), CRACK_DUST.2), CRACK_DUST.3));
+    if o.num("embers") > 0.0 {
+        e = e.union(ember(&Fly::over(ring, [-R0 * SY, R0 * SY], [-RING_EMBER.0, RING_EMBER.0], up(RING_EMBER.1), RING_EMBER.2), RING_EMBER.3));
+    }
+    if o.num("flames") > 0.0 {
+        e = e.union(flames(Fly::over(ring, [-R0 * SY - FLAME_LIFT, R0 * SY - FLAME_LIFT], [-FLAME.0, FLAME.0], up(FLAME.1), FLAME.2), FLAME.3));
+    }
+    // the burst
+    let mut rocks = Extent::ZERO;
+    if o.num("rubble") > 0.0 {
+        let f = Fly::over([-RUBBLE.0, RUBBLE.0], [-2.0; 2], [-RUBBLE.1, RUBBLE.1], up(RUBBLE.2), RUBBLE.6);
+        rocks = bits(B::CHUNK, &f, RUBBLE.3, RUBBLE.4, RUBBLE.5, RUBBLE.7, 1.3 * RUBBLE.7 + 1.0);
+    }
+    let f = Fly::over([-SIDE_ROCK.0[1], SIDE_ROCK.0[1]], [-2.0; 2], [-SIDE_ROCK.1[1], SIDE_ROCK.1[1]], up(SIDE_ROCK.2), SIDE_ROCK.6);
+    rocks = rocks.union(bits(B::CHUNK, &f, SIDE_ROCK.3, SIDE_ROCK.4, SIDE_ROCK.5, SIDE_ROCK.7, 1.3 * SIDE_ROCK.7 + 1.0));
+    e = e.union(rocks);
+    // a rock coming to rest raises dust where it lies
+    e = e.union(dust(&Fly::over([-rocks.l, rocks.r], [-0.5; 2], [-ROCK_DUST.1[1], ROCK_DUST.1[1]], up(ROCK_DUST.2), ROCK_DUST.3), ROCK_DUST.4).grow(ROCK_DUST.0));
+    if o.num("grit") > 0.0 {
+        let (vx, vy) = burst_grit_launch();
+        e = e.union(grit(&Fly::over([-BURST_GRIT.3, BURST_GRIT.3], [-1.0; 2], vx, vy, BURST_GRIT.4), 0.0, 2.0));
+    }
+    if o.num("clouds") > 0.0 {
+        let s = [-CLOUD.0[1], CLOUD.0[1]];
+        e = e.union(smoke(&Fly::over(s, [-CLOUD.1[1], -CLOUD.1[0]], [-CLOUD.2[1], CLOUD.2[1]], up(CLOUD.3), CLOUD.4 + 0.1), CLOUD.5, true));
+    }
+    let s = [-PLUME.0[1], PLUME.0[1]];
+    e = e.union(smoke(&Fly::over(s, [-PLUME.1[1], -PLUME.1[0]], [-PLUME.2[1], PLUME.2[1]], up(PLUME.3), PLUME.4 + 0.12), PLUME.5, true));
+    if o.num("sparks") > 0.0 {
+        let f = Fly::at(0.0, -2.0, BURST_SPARK.3).x(-BURST_SPARK.2, BURST_SPARK.2).polar([-PI / 2.0 - BURST_SPARK.0, -PI / 2.0 + BURST_SPARK.0], BURST_SPARK.1);
+        e = e.union(spark(&f, 0.0));
+    }
+    // what the beast sheds as it heaves, and burns off
+    let s = [-bw / 2.0, bw / 2.0];
+    let edge = Fly::over(s, [-bh * peak, -1.0], [-EDGE_GRIT.0, EDGE_GRIT.0], up(EDGE_GRIT.1), EDGE_GRIT.2);
+    e = e.union(grit(&edge, 0.0, 2.0));
+    let s = [-HEAVE.0[1], HEAVE.0[1]];
+    e = e.union(smoke(&Fly::over(s, [-HEAVE.1[1], -HEAVE.1[0]], [-HEAVE.2[1], HEAVE.2[1]], up(HEAVE.3), HEAVE.4), HEAVE.5, true));
+    let body = [-bw / 2.0, bw / 2.0];
+    let on = [-bh, 0.0];
+    e = e.union(smoke(&Fly::over(body, on, [-BURNT.0, BURNT.0], up(BURNT.1), BURNT.2), BURNT.3, false));
+    e.union(ember(&Fly::over(body, on, [-BURNT_EMBER.0, BURNT_EMBER.0], up(BURNT_EMBER.1), BURNT_EMBER.2), 1.0))
+}
+
 type Glyph = &'static [&'static [[f64; 2]]];
 const GLYPHS: [Glyph; 6] = [
     &[&[[0.0, -2.0], [0.0, 2.0]], &[[-1.5, -1.0], [1.5, 1.0]]],
@@ -329,9 +473,9 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
         let mut a = (i as f64 / nk as f64) * TAU + r.range(-0.25, 0.25);
         let mut rr = 3.0;
         let mut pts = vec![[0.0, 0.0]];
-        let len = r.range(R1 * 0.6, R1 * 1.05);
+        let len = r.range(R1 * CRACK_LEN[0], R1 * CRACK_LEN[1]);
         while rr < len {
-            rr += r.range(2.0, 4.0);
+            rr += r.range(CRACK_STEP[0], CRACK_STEP[1]);
             a += r.range(-0.3, 0.3);
             pts.push([js::cos(a) * rr, js::sin(a) * rr * SY]);
         }
@@ -354,7 +498,7 @@ fn heat(t: f64) -> f64 {
     smooth(0.0, IGN, t)
         * (1.0 - smooth(FADE, FADE + 0.8, t))
         * (1.0 - 0.25 * smooth(EYES + 0.2, EYES + 0.9, t))
-        * (0.85 + 0.15 * noise(t * 9.0, 3.0) + 0.5 * js::exp(-js::pow(t - BREAK, 2.0) / 0.02) + 0.3 * js::exp(-js::pow(t - EYES, 2.0) / 0.01))
+        * (HEAT[0] + HEAT[1] * noise(t * 9.0, 3.0) + HEAT[2] * js::exp(-js::pow(t - BREAK, 2.0) / 0.02) + HEAT[3] * js::exp(-js::pow(t - EYES, 2.0) / 0.01))
 }
 
 impl Summon {
@@ -403,9 +547,9 @@ impl Sim for Summon {
                     let y = js::sin(a) * R0 * SY;
                     if r.chance(0.5) {
                         if y < -0.5 {
-                            ps.spawn(P::SPARK, js::cos(a) * R0, y, r.range(-40.0, 40.0), -r.range(40.0, 130.0), r.range(0.2, 0.45), WHITE, 1.0, 0.0, 0);
+                            ps.spawn(P::SPARK, js::cos(a) * R0, y, r.range(-IGN_SPARK.0, IGN_SPARK.0), -r.range(IGN_SPARK.1[0], IGN_SPARK.1[1]), r.range(0.2, IGN_SPARK.2), WHITE, 1.0, 0.0, 0);
                         } else {
-                            ps.spawn(P::EMBER, js::cos(a) * R0, y, r.range(-20.0, 20.0), -r.range(30.0, 70.0), r.range(0.3, 0.6), c[6], 1.4, 0.0, 0);
+                            ps.spawn(P::EMBER, js::cos(a) * R0, y, r.range(-IGN_EMBER.0, IGN_EMBER.0), -r.range(IGN_EMBER.1[0], IGN_EMBER.1[1]), r.range(0.3, IGN_EMBER.2), c[6], IGN_EMBER.3, 0.0, 0);
                         }
                     }
                 }
@@ -413,52 +557,52 @@ impl Sim for Summon {
             if t > 0.2 && t < FADE + 0.6 && r.chance(self.k.embers * h) {
                 let a = r.range(0.0, TAU);
                 let rr = r.pick(&[R0, R1, R0]);
-                ps.spawn(P::EMBER, js::cos(a) * rr, js::sin(a) * rr * SY, r.range(-10.0, 10.0), -r.range(20.0, 50.0), left(0.8, 1.6), c[5], r.range(1.0, 1.8), 0.0, 0);
+                ps.spawn(P::EMBER, js::cos(a) * rr, js::sin(a) * rr * SY, r.range(-RING_EMBER.0, RING_EMBER.0), -r.range(RING_EMBER.1[0], RING_EMBER.1[1]), left(0.8, RING_EMBER.2), c[5], r.range(1.0, RING_EMBER.3), 0.0, 0);
             }
             if t > 0.15 && r.chance(self.k.flames * js::min(1.0, h)) {
                 let a = r.range(0.0, TAU);
                 let rr = if r.chance(0.7) { R0 } else { R1 };
                 if if t < IGN { (((a - PI / 2.0 + PI * 3.0) % TAU) - PI).abs() < (t / IGN) * PI } else { true } {
-                    ps.spawn(P::FIRE, js::cos(a) * rr, js::sin(a) * rr * SY - 0.5, r.range(-4.0, 4.0), -r.range(6.0, 16.0), r.range(0.18, 0.4), 0, r.range(0.8, 1.6) * js::min(1.0, h), 0.0, if r.chance(0.25) { PF::SMOKES } else { 0 });
+                    ps.spawn(P::FIRE, js::cos(a) * rr, js::sin(a) * rr * SY - FLAME_LIFT, r.range(-FLAME.0, FLAME.0), -r.range(FLAME.1[0], FLAME.1[1]), r.range(0.18, FLAME.2), 0, r.range(0.8, FLAME.3) * js::min(1.0, h), 0.0, if r.chance(0.25) { PF::SMOKES } else { 0 });
                 }
             }
             if t > 0.3 && t < FADE + 0.4 && r.chance(0.05 * h) {
                 let a = r.range(0.0, TAU);
-                ps.spawn(P::SMOKE, js::cos(a) * R0 * 0.9, js::sin(a) * R0 * SY - 1.0, r.range(-4.0, 4.0), -r.range(12.0, 24.0), left(1.4, 2.2), 0, r.range(2.2, 3.4), 0.0, 0);
+                ps.spawn(P::SMOKE, js::cos(a) * R0 * RING_SMOKE.0, js::sin(a) * R0 * SY - 1.0, r.range(-RING_SMOKE.1, RING_SMOKE.1), -r.range(RING_SMOKE.2[0], RING_SMOKE.2[1]), left(1.4, RING_SMOKE.3), 0, r.range(2.2, RING_SMOKE.4), 0.0, 0);
             }
             if !self.done[0] && t >= IGN {
                 self.done[0] = true;
-                self.lights.add(0.0, -4.0, 60.0, c[4], 0.55, 0.5);
+                self.lights.add(0.0, LIGHTS[0].0, LIGHTS[0].1, c[4], LIGHTS[0].2, 0.5);
             }
             if !self.done[1] && t >= RUNES {
                 self.done[1] = true;
-                self.lights.add(0.0, -4.0, 50.0, c[5], 0.5, 0.35);
+                self.lights.add(0.0, LIGHTS[1].0, LIGHTS[1].1, c[5], LIGHTS[1].2, 0.35);
             }
             if t > RUNES && t < BREAK && r.chance(0.35) {
-                ps.spawn(P::GRIT, r.range(-R1, R1), -0.5, r.range(-20.0, 20.0), -r.range(40.0, 120.0), r.range(0.5, 0.9), r.pick(&[st[2], st[3], st[4]]), 1.0, 0.0, 0);
+                ps.spawn(P::GRIT, r.range(-R1, R1), -0.5, r.range(-CRACK_GRIT.0, CRACK_GRIT.0), -r.range(CRACK_GRIT.1[0], CRACK_GRIT.1[1]), r.range(0.5, CRACK_GRIT.2), r.pick(&[st[2], st[3], st[4]]), 1.0, 0.0, 0);
             }
             if t > RUNES && t < BREAK && r.chance(0.1) {
-                ps.spawn(P::DUST, r.range(-R1, R1), -1.0, r.range(-12.0, 12.0), -r.range(4.0, 12.0), r.range(0.4, 0.7), dust, r.range(1.5, 2.5), 0.0, 0);
+                ps.spawn(P::DUST, r.range(-R1, R1), -1.0, r.range(-CRACK_DUST.0, CRACK_DUST.0), -r.range(CRACK_DUST.1[0], CRACK_DUST.1[1]), r.range(0.4, CRACK_DUST.2), dust, r.range(1.5, CRACK_DUST.3), 0.0, 0);
             }
         }
         if self.once(2, BREAK) {
             let (c, st, r, dust) = (&self.c, &self.st, &self.r, self.dust);
-            self.lights.add(0.0, -18.0, 64.0, c[4], 0.9, 0.6);
-            self.lights.add(0.0, -8.0, 26.0, c[6], 0.8, 0.14);
+            self.lights.add(0.0, LIGHTS[2].0, LIGHTS[2].1, c[4], LIGHTS[2].2, 0.6);
+            self.lights.add(0.0, LIGHTS[3].0, LIGHTS[3].1, c[6], LIGHTS[3].2, 0.14);
             for _ in 0..self.k.rubble {
                 self.rocks.add(Bit {
                     kind: B::CHUNK,
-                    x: r.range(-14.0, 14.0),
+                    x: r.range(-RUBBLE.0, RUBBLE.0),
                     y: -2.0,
-                    vx: r.range(-75.0, 75.0),
-                    vy: -r.range(170.0, 320.0),
-                    g: 1.0,
-                    drag: 0.7,
-                    bounce: 0.32,
-                    life: r.range(1.6, 2.4),
+                    vx: r.range(-RUBBLE.1, RUBBLE.1),
+                    vy: -r.range(RUBBLE.2[0], RUBBLE.2[1]),
+                    g: RUBBLE.3,
+                    drag: RUBBLE.4,
+                    bounce: RUBBLE.5,
+                    life: r.range(1.6, RUBBLE.6),
                     a: r.range(0.0, TAU),
                     va: r.range(-14.0, 14.0),
-                    s: r.range(1.3, 3.0),
+                    s: r.range(1.3, RUBBLE.7),
                     ramp: Some(self.rub.clone()),
                     ..Bit::default()
                 });
@@ -466,22 +610,22 @@ impl Sim for Summon {
             }
             for _ in 0..self.k.grit {
                 let u = r.range(-1.0, 1.0);
-                let a = -PI / 2.0 + u * 0.7;
-                let sp = r.range(80.0, 230.0) * (1.0 - 0.4 * u.abs());
-                self.ps.spawn(P::GRIT, u * 10.0, -1.0, js::cos(a) * sp, js::sin(a) * sp, r.range(1.0, 1.8), r.pick(&[st[2], st[3], st[3], st[4]]), if r.chance(0.4) { 2.0 } else { 1.0 }, 0.0, 0);
+                let a = -PI / 2.0 + u * BURST_GRIT.0;
+                let sp = r.range(BURST_GRIT.1[0], BURST_GRIT.1[1]) * (1.0 - BURST_GRIT.2 * u.abs());
+                self.ps.spawn(P::GRIT, u * BURST_GRIT.3, -1.0, js::cos(a) * sp, js::sin(a) * sp, r.range(1.0, BURST_GRIT.4), r.pick(&[st[2], st[3], st[3], st[4]]), if r.chance(0.4) { 2.0 } else { 1.0 }, 0.0, 0);
             }
             for _ in 0..self.k.clouds {
                 let s = r.sign();
-                self.ps.spawn(P::SMOKE, s * r.range(2.0, 14.0), -r.range(1.0, 5.0), s * r.range(35.0, 100.0), -r.range(4.0, 24.0), r.range(1.2, 2.0), dust, r.range(3.5, 6.0), r.range(0.0, 0.1), PF::BIG);
+                self.ps.spawn(P::SMOKE, s * r.range(CLOUD.0[0], CLOUD.0[1]), -r.range(CLOUD.1[0], CLOUD.1[1]), s * r.range(CLOUD.2[0], CLOUD.2[1]), -r.range(CLOUD.3[0], CLOUD.3[1]), r.range(1.2, CLOUD.4), dust, r.range(3.5, CLOUD.5), r.range(0.0, 0.1), PF::BIG);
             }
             for _ in 0..4 {
                 let s = r.sign();
-                self.ps.spawn(P::SMOKE, s * r.range(10.0, 18.0), -r.range(2.0, 8.0), s * r.range(10.0, 30.0), -r.range(40.0, 90.0), r.range(1.4, 2.2), dust, r.range(4.0, 6.5), r.range(0.0, 0.12), PF::BIG);
+                self.ps.spawn(P::SMOKE, s * r.range(PLUME.0[0], PLUME.0[1]), -r.range(PLUME.1[0], PLUME.1[1]), s * r.range(PLUME.2[0], PLUME.2[1]), -r.range(PLUME.3[0], PLUME.3[1]), r.range(1.4, PLUME.4), dust, r.range(4.0, PLUME.5), r.range(0.0, 0.12), PF::BIG);
             }
             for _ in 0..self.k.sparks {
-                let a = -PI / 2.0 + r.range(-1.1, 1.1);
-                let sp = r.range(150.0, 360.0);
-                self.ps.spawn(P::SPARK, r.range(-6.0, 6.0), -2.0, js::cos(a) * sp, js::sin(a) * sp, r.range(0.25, 0.65), WHITE, 1.0, 0.0, 0);
+                let a = -PI / 2.0 + r.range(-BURST_SPARK.0, BURST_SPARK.0);
+                let sp = r.range(BURST_SPARK.1[0], BURST_SPARK.1[1]);
+                self.ps.spawn(P::SPARK, r.range(-BURST_SPARK.2, BURST_SPARK.2), -2.0, js::cos(a) * sp, js::sin(a) * sp, r.range(0.25, BURST_SPARK.3), WHITE, 1.0, 0.0, 0);
             }
         }
         let rv = rise(t) - rise(t - dt);
@@ -491,32 +635,32 @@ impl Sim for Summon {
                 if !e.is_empty() {
                     let (st, r) = (&self.st, &self.r);
                     let [x, y] = r.pick(&e);
-                    self.ps.spawn(P::GRIT, x, y, r.range(-25.0, 25.0), -r.range(10.0, 60.0), r.range(0.8, 1.4), r.pick(&[st[2], st[3], st[4]]), if r.chance(0.3) { 2.0 } else { 1.0 }, 0.0, 0);
+                    self.ps.spawn(P::GRIT, x, y, r.range(-EDGE_GRIT.0, EDGE_GRIT.0), -r.range(EDGE_GRIT.1[0], EDGE_GRIT.1[1]), r.range(0.8, EDGE_GRIT.2), r.pick(&[st[2], st[3], st[4]]), if r.chance(0.3) { 2.0 } else { 1.0 }, 0.0, 0);
                 }
             }
             let r = &self.r;
             if r.chance(js::min(0.8, rv * 70.0)) {
                 let s = r.sign();
-                self.ps.spawn(P::SMOKE, s * r.range(10.0, 22.0), -r.range(1.0, 4.0), s * r.range(30.0, 80.0), -r.range(2.0, 12.0), r.range(1.0, 1.8), self.dust, r.range(3.0, 5.5), 0.0, PF::BIG);
+                self.ps.spawn(P::SMOKE, s * r.range(HEAVE.0[0], HEAVE.0[1]), -r.range(HEAVE.1[0], HEAVE.1[1]), s * r.range(HEAVE.2[0], HEAVE.2[1]), -r.range(HEAVE.3[0], HEAVE.3[1]), r.range(1.0, HEAVE.4), self.dust, r.range(3.0, HEAVE.5), 0.0, PF::BIG);
             }
         }
         if self.once(3, BREAK + 0.64) {
             let (c, r) = (&self.c, &self.r);
-            self.lights.add(0.0, -10.0, 56.0, c[4], 0.6, 0.4);
+            self.lights.add(0.0, LIGHTS[4].0, LIGHTS[4].1, c[4], LIGHTS[4].2, 0.4);
             for _ in 0..8 {
                 self.rocks.add(Bit {
                     kind: B::CHUNK,
-                    x: r.sign() * r.range(10.0, 22.0),
+                    x: r.sign() * r.range(SIDE_ROCK.0[0], SIDE_ROCK.0[1]),
                     y: -2.0,
-                    vx: r.sign() * r.range(25.0, 70.0),
-                    vy: -r.range(90.0, 180.0),
-                    g: 1.0,
-                    drag: 0.7,
-                    bounce: 0.3,
-                    life: r.range(1.2, 1.8),
+                    vx: r.sign() * r.range(SIDE_ROCK.1[0], SIDE_ROCK.1[1]),
+                    vy: -r.range(SIDE_ROCK.2[0], SIDE_ROCK.2[1]),
+                    g: SIDE_ROCK.3,
+                    drag: SIDE_ROCK.4,
+                    bounce: SIDE_ROCK.5,
+                    life: r.range(1.2, SIDE_ROCK.6),
                     a: r.range(0.0, TAU),
                     va: r.range(-12.0, 12.0),
-                    s: r.range(1.2, 2.4),
+                    s: r.range(1.2, SIDE_ROCK.7),
                     ramp: Some(self.rub.clone()),
                     ..Bit::default()
                 });
@@ -526,14 +670,14 @@ impl Sim for Summon {
         if self.once(4, EYES) {
             let (c, r) = (&self.c, &self.r);
             for [ex, ey] in bs.glints {
-                self.lights.add(ex, ey, 14.0, c[6], 0.7, 0.3);
+                self.lights.add(ex, ey, EYE_LIGHT.0, c[6], EYE_LIGHT.1, 0.3);
                 for _ in 0..5 {
-                    self.ps.spawn(P::SPARK, ex, ey, r.range(-90.0, 90.0), r.range(-90.0, 20.0), r.range(0.15, 0.35), WHITE, 1.0, 0.0, 0);
+                    self.ps.spawn(P::SPARK, ex, ey, r.range(-EYE_SPARK.0, EYE_SPARK.0), r.range(EYE_SPARK.1[0], EYE_SPARK.1[1]), r.range(0.15, EYE_SPARK.2), WHITE, 1.0, 0.0, 0);
                 }
             }
             for _ in 0..10 {
                 let s = r.sign();
-                self.ps.spawn(P::DUST, s * r.range(8.0, 20.0), -1.0, s * r.range(30.0, 80.0), -r.range(3.0, 10.0), r.range(0.4, 0.8), self.dust, r.range(1.5, 3.0), 0.0, 0);
+                self.ps.spawn(P::DUST, s * r.range(EYE_DUST.0[0], EYE_DUST.0[1]), -1.0, s * r.range(EYE_DUST.1[0], EYE_DUST.1[1]), -r.range(EYE_DUST.2[0], EYE_DUST.2[1]), r.range(0.4, EYE_DUST.3), self.dust, r.range(1.5, EYE_DUST.4), 0.0, 0);
             }
         }
         let (c, r) = (&self.c, &self.r);
@@ -545,9 +689,9 @@ impl Sim for Summon {
                 let left = |a: f64, b: f64| js::max(0.05, js::min(r.range(a, b), DUR - 0.1 - t));
                 let lx = x - bs.w as f64 / 2.0;
                 let ly = y - bs.h as f64;
-                ps.spawn(P::SMOKE, lx, ly, r.range(-6.0, 6.0), -r.range(10.0, 26.0), left(0.9, 1.5), self.soot, r.range(2.0, 3.4), 0.0, 0);
+                ps.spawn(P::SMOKE, lx, ly, r.range(-BURNT.0, BURNT.0), -r.range(BURNT.1[0], BURNT.1[1]), left(0.9, BURNT.2), self.soot, r.range(2.0, BURNT.3), 0.0, 0);
                 if r.chance(0.3) {
-                    ps.spawn(P::EMBER, lx, ly, r.range(-10.0, 10.0), -r.range(15.0, 40.0), left(0.6, 1.2), c[4], 1.0, 0.0, 0);
+                    ps.spawn(P::EMBER, lx, ly, r.range(-BURNT_EMBER.0, BURNT_EMBER.0), -r.range(BURNT_EMBER.1[0], BURNT_EMBER.1[1]), left(0.6, BURNT_EMBER.2), c[4], 1.0, 0.0, 0);
                 }
             }
         }
@@ -563,7 +707,7 @@ impl Sim for Summon {
             if b.rest && !*d {
                 *d = true;
                 for _ in 0..2 {
-                    ps.spawn(P::DUST, b.x + r.range(-1.5, 1.5), -0.5, r.sign() * r.range(6.0, 30.0), -r.range(2.0, 12.0), r.range(0.3, 0.6), self.dust, r.range(1.2, 2.4), 0.0, 0);
+                    ps.spawn(P::DUST, b.x + r.range(-ROCK_DUST.0, ROCK_DUST.0), -0.5, r.sign() * r.range(ROCK_DUST.1[0], ROCK_DUST.1[1]), -r.range(ROCK_DUST.2[0], ROCK_DUST.2[1]), r.range(0.3, ROCK_DUST.3), self.dust, r.range(1.2, ROCK_DUST.4), 0.0, 0);
                 }
             }
         }
@@ -579,9 +723,9 @@ impl Sim for Summon {
         if h <= 0.01 {
             return;
         }
-        p.glow(0.0, -2.0, 52.0, c[4], 0.28 * h);
-        p.glow(0.0, -22.0, 72.0, c[4], 0.1 * h);
-        p.glow(0.0, -1.0, 22.0, c[5], 0.2 * h);
+        p.glow(0.0, BACK_GLOWS[0].0, BACK_GLOWS[0].1, c[4], BACK_GLOWS[0].2 * h);
+        p.glow(0.0, BACK_GLOWS[1].0, BACK_GLOWS[1].1, c[4], BACK_GLOWS[1].2 * h);
+        p.glow(0.0, BACK_GLOWS[2].0, BACK_GLOWS[2].1, c[5], BACK_GLOWS[2].2 * h);
         let ck = smooth(RUNES, BREAK, t) * (1.0 - smooth(FADE, FADE + 0.7, t));
         if ck > 0.0 {
             for pts in &self.cracks {
@@ -611,12 +755,12 @@ impl Sim for Summon {
             let ca = js::cos(a);
             let sa = js::sin(a);
             p.dot(ca * R0, sa * R0 * SY, if fresh { WHITE } else if k > 0.95 { c[6] } else if k > 0.6 { c[5] } else if k > 0.35 { c[4] } else { c[3] }, 1.0);
-            p.dot(ca * (R0 + 2.2), sa * (R0 + 2.2) * SY, if k > 0.8 { c[4] } else { c[3] }, 0.9);
+            p.dot(ca * (R0 + RING_OUT), sa * (R0 + RING_OUT) * SY, if k > 0.8 { c[4] } else { c[3] }, 0.9);
             if t > RUNES - 0.15 {
                 p.dot(ca * R1, sa * R1 * SY, if k > 0.9 { c[5] } else if k > 0.5 { c[4] } else { c[3] }, smooth(RUNES - 0.15, RUNES + 0.05, t));
             }
             if j % 11 == 0 {
-                p.glow(ca * R0, sa * R0 * SY, 9.0, c[4], 0.22 * k);
+                p.glow(ca * R0, sa * R0 * SY, RING_GLOW.0, c[4], RING_GLOW.1 * k);
             }
         }
         let rk = smooth(RUNES - 0.1, RUNES + 0.15, t);
@@ -638,7 +782,7 @@ impl Sim for Summon {
         }
         let hole = smooth(BREAK - 0.05, BREAK + 0.15, t) * (1.0 - smooth(BREAK + 0.95, BREAK + 1.5, t));
         if hole > 0.0 {
-            let hw = 15.0 * hole;
+            let hw = HOLE.0 * hole;
             p.shade(-hw - 1.0, -1.0, hw + 1.0, 4.0, |x, y, out| {
                 let d = js::hypot(x / hw, (y - 0.5) / 3.2);
                 if d > 1.0 {
@@ -653,7 +797,7 @@ impl Sim for Summon {
                 };
                 0
             });
-            p.glow(0.0, 0.0, 24.0, c[5], 0.3 * hole * h);
+            p.glow(0.0, 0.0, HOLE.1, c[5], HOLE.2 * hole * h);
         }
         self.ps.draw(p, Some(Pass::Back));
     }
@@ -741,10 +885,10 @@ impl Sim for Summon {
                     if ey >= 0.0 {
                         continue;
                     }
-                    p.glow(ex + 0.5, ey, 6.0, c[5], 0.5 * k);
+                    p.glow(ex + 0.5, ey, EYE_GLOW.0, c[5], EYE_GLOW.1 * k);
                     let g = (t - EYES) / 0.3;
                     if g > 0.0 && g < 1.0 {
-                        let l = 9.0 * js::pow(1.0 - g, 1.5);
+                        let l = EYE_FLASH * js::pow(1.0 - g, 1.5);
                         p.line(ex - l, ey, ex + l, ey, |u: f64| if (u - 0.5).abs() < 0.18 { WHITE } else if (u - 0.5).abs() < 0.35 { c[6] } else { c[5] }, 1.0);
                         if g < 0.4 {
                             p.line(ex, ey - 2.0 * (1.0 - g), ex, ey + 2.0 * (1.0 - g), c[6], 1.0);
@@ -754,7 +898,7 @@ impl Sim for Summon {
                     }
                 }
             }
-            p.glow(0.0, -6.0, 30.0, c[4], 0.25 * h * r);
+            p.glow(0.0, BEAST_GLOW.0, BEAST_GLOW.1, c[4], BEAST_GLOW.2 * h * r);
         }
         self.rocks.draw(p);
         self.ps.draw(p, Some(Pass::Front));
