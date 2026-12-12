@@ -403,12 +403,21 @@ impl<'a> Painter<'a> {
     /// does not depend on where the frame's origin is.
     #[inline]
     pub fn offset_x(&self, x: f64, y: f64) -> f64 {
-        x * self.fx * self.cs - y * self.sn
+        let (cs, sn) = self.snapped();
+        x * self.fx * cs - y * sn
     }
     /// `offset_x` for y.
     #[inline]
     pub fn offset_y(&self, x: f64, y: f64) -> f64 {
-        x * self.fx * self.sn + y * self.cs
+        let (cs, sn) = self.snapped();
+        x * self.fx * sn + y * cs
+    }
+    /// The placement's cosine and sine with the rounding noise of a quarter or half turn (cos(PI / 2) is 6e-17, not
+    /// 0) taken out: left in, it would push a box edge lying on a pixel line a whole pixel out of its cell.
+    #[inline]
+    fn snapped(&self) -> (f64, f64) {
+        let snap = |v: f64| if v.abs() < 1e-15 { 0.0 } else { v };
+        (snap(self.cs), snap(self.sn))
     }
     #[inline]
     pub fn from_x(&self, sx: f64, sy: f64) -> f64 {
@@ -2551,6 +2560,40 @@ mod tests {
                 let (lx, ly) = (sy as f64 + 0.5 - 6.0, 6.0 - (sx as f64 + 0.5));
                 if (1.0..=4.0).contains(&lx) && (0.0..=2.0).contains(&ly) {
                     assert!(visited.iter().any(|v| (v.2, v.3) == (sx, sy)), "pixel {sx},{sy} (local {lx},{ly}) not visited");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_quarter_or_half_turn_visits_exactly_the_box_wherever_the_origin_sits() {
+        // cos(PI / 2) is 6e-17, not 0: it must not push a box edge a pixel out. The box [-3, -1, 3, 4] turned by a
+        // multiple of a quarter turn spans whole pixels, so it has as many cells as the unturned box.
+        let (x0, y0, x1, y1) = (-3.0, -1.0, 3.0, 4.0);
+        let cells = |origin: (f64, f64), angle: f64, shade: bool| {
+            let mut f = create_frame(460, 340, 0, 0);
+            {
+                let mut p = Painter::new(&mut f);
+                p.place(origin.0, origin.1, false, angle);
+                if shade {
+                    p.shade(x0, y0, x1, y1, |_, _, _| RED);
+                } else {
+                    p.each(x0, y0, x1, y1, |p, _, _, sx, sy| p.put(sx, sy, RED, 1.0));
+                }
+            }
+            (0..460 * 340).filter(|&i| f.color[i] != 0).map(|i| ((i % 460) as i64 - origin.0 as i64, (i / 460) as i64 - origin.1 as i64)).collect::<Vec<_>>()
+        };
+        for shade in [false, true] {
+            let unturned = cells((48.0, 61.0), 0.0, shade).len();
+            assert_eq!(unturned, 7 * 6, "the box's cells: its pixel centres and the row and column its edges touch");
+            for turn in 1..4 {
+                let angle = turn as f64 * PI / 2.0;
+                let want = cells((48.0, 61.0), angle, shade);
+                assert_eq!(want.len(), unturned, "turn {turn} (shade {shade}) has the box's cells and no more: {want:?}");
+                let (min, max) = (want.iter().map(|c| c.0.min(c.1)).min().unwrap(), want.iter().map(|c| c.0.max(c.1)).max().unwrap());
+                assert!(min >= -5 && max <= 5, "turn {turn} (shade {shade}) strays: {min}..{max}");
+                for origin in [(70.0, 97.0), (132.0, 140.0), (300.0, 200.0), (200.0, 45.0)] {
+                    assert!(cells(origin, angle, shade) == want, "turn {turn} (shade {shade}) differs at origin {origin:?}");
                 }
             }
         }

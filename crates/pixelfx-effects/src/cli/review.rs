@@ -371,7 +371,7 @@ impl Change {
             What::Pixels(n) => format!("{f} {n} px"),
             What::Bytes => format!("{f} differs"),
             What::Inside { outside, old, new, margins: [l, t, r, b] } => {
-                format!("{f} identical inside old rect (frame {}x{} -> {}x{}, margins l{l} t{t} r{r} b{b}; {outside} new px outside, beyond cut edges)", old.0, old.1, new.0, new.1)
+                format!("{f} identical inside old rect (frame {}x{} -> {}x{}, margins l{l} t{t} r{r} b{b}; {outside} new px outside the old canvas or beyond cut edges)", old.0, old.1, new.0, new.1)
             }
             What::InsidePixels { px, frame, delta, bbox: [l, t, r, b] } => {
                 format!("{f} pixels differ inside old rect ({px} px, first in frame {frame}, max channel delta {delta}, x{l}..{r} y{t}..{b})")
@@ -942,6 +942,9 @@ pub struct OldRect {
     dy: i64,
     ow: usize,
     oh: usize,
+    /// In `Mode::Canvas`: the old canvas in the old frame rect's own coordinates (see `CanvasRect`). A new pixel
+    /// outside it where the old frame was transparent is growth, not a change.
+    canvas: Option<CanvasRect>,
 }
 
 impl OldRect {
@@ -950,8 +953,13 @@ impl OldRect {
         let (lx, ly) = ((x % self.w) as i64 - self.dx, (y % self.h) as i64 - self.dy);
         (lx >= 0 && ly >= 0 && (lx as usize) < self.ow && (ly as usize) < self.oh).then_some((lx as usize, ly as usize))
     }
-    fn inside(&self, x: usize, y: usize) -> bool {
-        self.local(x, y).is_some()
+    /// Whether a changed pixel (x, y), the old one being `was`, is growth: beyond the old rect, or outside the old
+    /// canvas where the old frame was transparent. Anything else is a change.
+    fn is_growth(&self, x: usize, y: usize, was: [u8; 4]) -> bool {
+        match self.local(x, y) {
+            None => true,
+            Some((lx, ly)) => was[3] == 0 && self.canvas.is_some_and(|c| lx < c[0] || ly < c[1] || lx >= c[2] || ly >= c[3]),
+        }
     }
     fn on_outline(&self, x: usize, y: usize) -> bool {
         self.local(x, y).is_some_and(|(lx, ly)| lx == 0 || ly == 0 || lx + 1 == self.ow || ly + 1 == self.oh)
@@ -992,8 +1000,13 @@ fn lay_on_union(old: &Image, og: &Grid, new: &Image, ng: &Grid) -> Option<(Image
             }
         }
     }
-    let rect = OldRect { w, h, dx: dx - cx, dy: dy - cy, ow: og.w, oh: og.h };
+    let rect = OldRect { w, h, dx: dx - cx, dy: dy - cy, ow: og.w, oh: og.h, canvas: None };
     Some((Image { w: cols * w, h: rows * h, rgba: a }, Image { w: cols * w, h: rows * h, rgba: b }, rect))
+}
+
+/// `lay_on_union` of the old sheet as `on_canvas` laid it, the rect knowing the old canvas.
+fn lay_on_canvas(old: &Image, og: &Grid, canvas: CanvasRect, new: &Image, ng: &Grid) -> Option<(Image, Image, OldRect)> {
+    lay_on_union(old, og, new, ng).map(|(a, b, rect)| (a, b, OldRect { canvas: Some(canvas), ..rect }))
 }
 
 /// The old | new | diff sheet of two versions of one image (either may be missing): panels padded to the larger
@@ -1003,7 +1016,8 @@ pub fn contact_sheet(old: Option<&Image>, new: Option<&Image>, old_title: &str, 
 }
 
 /// `contact_sheet`; with `rect` the images are one grid (old laid on new by pivot, see `lay_on_union`): a changed
-/// pixel inside the old rect is magenta, one outside it cyan, and the rect is outlined in the diff panel.
+/// pixel inside the old rect is magenta, one outside it (or outside its canvas, where the old frame was empty: growth)
+/// cyan, and the rect is outlined in the diff panel.
 pub fn contact_sheet_in(old: Option<&Image>, new: Option<&Image>, old_title: &str, new_title: &str, rect: Option<&OldRect>) -> (Canvas, Layout) {
     let size = |i: Option<&Image>| i.map_or((0, 0), |i| (i.w, i.h));
     let l = layout(size(old), size(new));
@@ -1012,7 +1026,7 @@ pub fn contact_sheet_in(old: Option<&Image>, new: Option<&Image>, old_title: &st
     let n = changed_pixels(old, new);
     let diff_title = match rect {
         Some(r) => {
-            let outside = (0..l.ph).flat_map(|y| (0..l.pw).map(move |x| (x, y))).filter(|&(x, y)| changed(x, y) && !r.inside(x, y)).count();
+            let outside = (0..l.ph).flat_map(|y| (0..l.pw).map(move |x| (x, y))).filter(|&(x, y)| changed(x, y) && r.is_growth(x, y, at(old, x, y))).count();
             format!("diff {} px in old rect, {outside} outside", n - outside)
         }
         None => format!("diff {n} px"),
@@ -1024,7 +1038,7 @@ pub fn contact_sheet_in(old: Option<&Image>, new: Option<&Image>, old_title: &st
         &l,
         |x, y| {
             if changed(x, y) {
-                return Some(if rect.is_some_and(|r| !r.inside(x, y)) { OUTSIDE } else { HIGHLIGHT });
+                return Some(if rect.is_some_and(|r| r.is_growth(x, y, at(old, x, y))) { OUTSIDE } else { HIGHLIGHT });
             }
             let near = (y.saturating_sub(ring)..=y + ring).any(|yy| (x.saturating_sub(ring)..=x + ring).any(|xx| changed(xx, yy)));
             if near && ring > 0 {
@@ -1246,7 +1260,7 @@ fn review_case(s: &Sides, case: &Case, canvas: Option<CanvasRel>) -> Result<Case
             _ => None,
         };
         let laid = match (&a, &ga, &b, &gb) {
-            (_, _, Some(b), Some(gb)) if on_old_canvas.is_some() => on_old_canvas.as_ref().and_then(|(ca, cg, _)| lay_on_union(ca, cg, b, gb)),
+            (_, _, Some(b), Some(gb)) if on_old_canvas.is_some() => on_old_canvas.as_ref().and_then(|(ca, cg, c)| lay_on_canvas(ca, cg, *c, b, gb)),
             (Some(a), Some(ga), Some(b), Some(gb)) if (ga.w, ga.h) != (gb.w, gb.h) || ga.pivot != gb.pivot => lay_on_union(a, ga, b, gb),
             _ => None,
         };
@@ -2192,6 +2206,47 @@ mod tests {
     }
 
     #[test]
+    fn the_canvas_edge_is_the_line_between_a_difference_and_growth_to_the_pixel() {
+        // canvas [-3, 3) of a 10 x 10 frame about (5, 5): pixels 2..=7 in both directions
+        let canvas = Some([-3.0, -3.0, 3.0, 3.0]);
+        let (old, oj) = sheet(10, 10, (5.0, 5.0), 1, 1, &[(0, 4, 4, RED)]);
+        let o = run_with(&[("a.png", &old), ("a.json", &oj)]);
+        let judged = |x: usize, y: usize| {
+            let (new, nj) = sheet(10, 10, (5.0, 5.0), 1, 1, &[(0, 4, 4, RED), (0, x, y, GREEN)]);
+            judge(&o, &run_with(&[("a.png", &new), ("a.json", &nj)]), Mode::Canvas, canvas)
+        };
+        for (x, y) in [(2, 5), (7, 5), (5, 2), (5, 7)] {
+            let v = judged(x, y);
+            assert!(v.notes.iter().any(|n| n.starts_with("a.png pixels differ inside old rect (1 px")), "({x}, {y}) is on the canvas: {:?}", v.notes);
+        }
+        for (x, y) in [(1, 5), (8, 5), (5, 1), (5, 8)] {
+            let v = judged(x, y);
+            assert!(v.notes.is_empty() && v.aligned.grown == 1, "({x}, {y}) is off the canvas: {:?} {}", v.notes, v.aligned.grown);
+        }
+    }
+
+    #[test]
+    fn the_contact_sheet_paints_growth_beyond_the_old_canvas_apart_from_changes() {
+        // old frame 10 x 10 about (5, 5), canvas pixels 2..=7; a red pixel on it and a dummy pixel outside it
+        let canvas = [-3.0, -3.0, 3.0, 3.0];
+        let (old, oj) = sheet(10, 10, (5.0, 5.0), 1, 1, &[(0, 4, 4, RED), (0, 0, 9, RED)]);
+        // new: the canvas pixel recoloured, the dummy pixel recoloured, a new one in the old frame beyond the canvas
+        let (new, nj) = sheet(10, 10, (5.0, 5.0), 1, 1, &[(0, 4, 4, GREEN), (0, 0, 9, GREEN), (0, 0, 1, GREEN)]);
+        let (a, b) = (Image::decode(&old).unwrap(), Image::decode(&new).unwrap());
+        let (ga, gb) = (grid_of(&oj).unwrap(), grid_of(&nj).unwrap());
+        let (ca, cg, on) = on_canvas(&a, &ga, canvas).unwrap();
+        let (laid, b, rect) = lay_on_canvas(&ca, &cg, on, &b, &gb).unwrap();
+        let (composed, l) = contact_sheet_in(Some(&laid), Some(&b), "old", "new", Some(&rect));
+        let diff = |x: usize, y: usize| {
+            let i = ((l.y + y * l.k) * composed.w + l.xs[2] + x * l.k) * 4;
+            composed.data[i..i + 3].to_vec()
+        };
+        assert_eq!(diff(4, 4), HIGHLIGHT.to_vec(), "a recoloured pixel on the canvas is a change");
+        assert_eq!(diff(0, 9), HIGHLIGHT.to_vec(), "a recoloured dummy pixel outside the canvas is a change");
+        assert_eq!(diff(0, 1), OUTSIDE.to_vec(), "a new pixel outside the canvas, inside the old frame, is growth");
+    }
+
+    #[test]
     fn an_act_sheet_is_compared_whole_what_the_old_frame_shows_outside_the_canvas_is_not_dropped() {
         // the actor, the dummy and debris of an act lie outside the effect canvas and the old canvas never clipped them
         let canvas = Some([-3.0, -3.0, 3.0, 3.0]);
@@ -2268,7 +2323,13 @@ mod tests {
         let second = lock_run(&dir);
         assert!(second.as_ref().is_err_and(|e| e.contains("another review")), "{:?}", second.err());
         drop(first);
-        assert!(lock_run(&dir).is_ok(), "released with the first");
+        // Dropping the file releases the lock, but a process another test forks in that instant holds a copy of the
+        // descriptor (and so the lock) until its exec closes it: the release is seen within a few milliseconds.
+        let released = (0..500).any(|_| lock_run(&dir).is_ok() || {
+            std::thread::sleep(std::time::Duration::from_millis(2));
+            false
+        });
+        assert!(released, "released with the first");
         let _ = fs::remove_dir_all(&dir);
     }
 

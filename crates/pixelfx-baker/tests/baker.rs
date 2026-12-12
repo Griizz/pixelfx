@@ -641,11 +641,14 @@ fn the_cpu_pages_hold_every_row_of_every_cell_and_nothing_between_them() {
     assert!(sheet.pages.as_ref().unwrap()[0] == want, "page bytes: rows of each cell at its place, zero in the gaps");
 }
 
-/// A lamp at the pivot of a 16 x 8 canvas and a lit but black pixel five to the right: the Light's painter box is 6
-/// wide, its shown pixels 1.
+/// A lamp at the pivot of a 16 x 8 canvas and lit but black pixels beyond it on all four sides: the Light's painter
+/// box is 9 x 6, its shown pixels 1 x 1.
 fn lamp(p: &mut Painter<'_>, _t: f64, _o: &Opts) {
     p.light(0.0, 0.0, 0xffff_ffff, 1.0);
     p.light(5.0, 0.0, 0, 1.0);
+    p.light(-3.0, 0.0, 0, 1.0);
+    p.light(0.0, -3.0, 0, 1.0);
+    p.light(0.0, 2.0, 0, 1.0);
 }
 
 static LAMP: Effect = Effect {
@@ -658,7 +661,7 @@ static LAMP: Effect = Effect {
 fn a_lights_rect_is_found_by_its_colour_not_by_a_lit_black_pixel_at_its_edge() {
     let mut bake = Bake::new(&LAMP, &RenderOpts::default());
     assert!(bake.step());
-    assert_eq!(bake.frame().drawn_box(Layer::Light).map(|r| r.w), Some(6), "the painter's box reaches the black pixel");
+    assert_eq!(bake.frame().drawn_box(Layer::Light).map(|r| (r.w, r.h)), Some((9, 6)), "the painter's box reaches the black pixels");
     let mut b = Baker::new(config(0), Fake::rd(), Route::Rd);
     let k = attach(&mut b, &LAMP, "{}", 0);
     run_steps(&mut b);

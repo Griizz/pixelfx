@@ -412,7 +412,7 @@ impl RdUploader {
             if let Some(canvas) = set.canvas.take() {
                 canvas.textures.into_iter().flatten().for_each(|t| retired.rebound(t));
             }
-            waiting = false;
+            waiting = !set.copies.is_empty();
         }
         Some(waiting)
     }
@@ -1120,6 +1120,71 @@ mod tests {
         r.u.page(SET, 0).unwrap();
         r.flush_safe();
         assert!(r.u.take_failed().is_empty());
+        assert_eq!(r.u.sets[&SET].copies.len(), 0);
+        assert!(r.u.region(SET, 2, Layer::Base).is_some());
+    }
+
+    /// With the page bound before its copies ran, a copy that then fails still fails the set.
+    #[test]
+    fn a_page_bound_mid_batch_still_reports_its_failed_copy() {
+        let mut r = Rig::new();
+        r.u.create(SET, &plan()).unwrap();
+        let mut boxes = Vec::new();
+        for i in 0..4 {
+            r.u.frame(SET, i, vec![on(Layer::Base, BOX)]);
+            let mut b = [None; 4];
+            b[Layer::Base as usize] = Some(BOX);
+            boxes.push(b);
+        }
+        r.flush_safe();
+        r.u.complete(SET, Arc::new(SheetLayout::pack(&boxes, 4096, MAX_PAGE_BYTES).unwrap()), None);
+        r.dev.fail_copy = true;
+        r.u.page(SET, 0).unwrap();
+        // The batch is [Create(page), copies]; the main thread flushes after the render thread ran the Create only.
+        let mut ops = r.u.next_batch();
+        let at = ops.iter().position(|o| matches!(o, Op::Create { usage: Usage::Page, .. })).unwrap() + 1;
+        let rest = ops.split_off(at);
+        r.dev.run(ops);
+        r.u.bind_created();
+        r.dev.run(rest);
+        let mut failed = Vec::new();
+        for _ in 0..6 {
+            r.flush_separate();
+            failed.extend(r.u.take_failed());
+        }
+        assert_eq!(failed.len(), 1, "the failed page copy was never reported");
+        assert_eq!(r.u.region(SET, 2, Layer::Base), None);
+    }
+
+    /// With the page bound before its copies ran, the slots are released once every copy is done.
+    #[test]
+    fn a_page_bound_mid_batch_releases_its_copy_slots_once_they_ran() {
+        let mut r = Rig::new();
+        r.u.create(SET, &plan()).unwrap();
+        let mut boxes = Vec::new();
+        for i in 0..4 {
+            r.u.frame(SET, i, vec![on(Layer::Base, BOX)]);
+            let mut b = [None; 4];
+            b[Layer::Base as usize] = Some(BOX);
+            boxes.push(b);
+        }
+        r.flush_safe();
+        r.u.complete(SET, Arc::new(SheetLayout::pack(&boxes, 4096, MAX_PAGE_BYTES).unwrap()), None);
+        r.dev.fail_copy = false;
+        r.u.page(SET, 0).unwrap();
+        // The batch is [Create(page), copies]; the main thread flushes after the render thread ran the Create only.
+        let mut ops = r.u.next_batch();
+        let at = ops.iter().position(|o| matches!(o, Op::Create { usage: Usage::Page, .. })).unwrap() + 1;
+        let rest = ops.split_off(at);
+        r.dev.run(ops);
+        r.u.bind_created();
+        r.dev.run(rest);
+        let mut failed = Vec::new();
+        for _ in 0..6 {
+            r.flush_separate();
+            failed.extend(r.u.take_failed());
+        }
+        assert!(failed.is_empty());
         assert_eq!(r.u.sets[&SET].copies.len(), 0);
         assert!(r.u.region(SET, 2, Layer::Base).is_some());
     }

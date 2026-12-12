@@ -1021,4 +1021,62 @@ mod tests {
             }
         }
     }
+
+    /// The colour cells of a disc drawn at a whole origin of a small frame, relative to the origin.
+    fn small_cells(o: f64, draw: &dyn Fn(&mut Painter)) -> Vec<(i64, i64, u32)> {
+        let mut f = create_frame(64, 64, 0, 0);
+        {
+            let mut p = Painter::new(&mut f);
+            p.place(o, o, false, 0.0);
+            draw(&mut p);
+        }
+        (0..64 * 64).filter(|&i| f.color[i] != 0).map(|i| ((i % 64) as i64 - o as i64, (i / 64) as i64 - o as i64, f.color[i])).collect()
+    }
+
+    /// Every drawing is the same at the other origins as at the first.
+    fn same_at_every_origin(what: &str, draw: &dyn Fn(&mut Painter)) {
+        let want = small_cells(16.0, draw);
+        assert!(!want.is_empty(), "{what}: nothing drawn");
+        for o in [21.0, 30.0, 44.0] {
+            assert!(small_cells(o, draw) == want, "{what}: origin {o} differs from origin 16");
+        }
+    }
+
+    #[test]
+    fn discs_with_ties_on_either_side_or_at_the_top_do_not_depend_on_where_the_origin_sits() {
+        let ulp = |v: f64, n: i64| f64::from_bits((v.to_bits() as i64 + n * if v < 0.0 { -1 } else { 1 }) as u64);
+        // Row ties on both sides of a row through the disc, at a centre y that is exact or not.
+        for r in [1.5f64, 2.6, 3.7, 5.2] {
+            for y in [0.0f64, 0.3, -1.7, 0.1 + 0.2] {
+                for k in [-1.0, 0.0, 2.0] {
+                    let dy = (y + k).floor() + 0.5 - y;
+                    if r * r <= dy * dy {
+                        continue;
+                    }
+                    let s = (r * r - dy * dy).sqrt();
+                    for px in [-3.5, 0.5, 4.5] {
+                        for side in [-1.0, 1.0] {
+                            for n in -3..=3 {
+                                let x = ulp(px - side * s, n);
+                                same_at_every_origin("solid", &|p| solid(p, x, y, r, 0xffff_0000));
+                                same_at_every_origin("soft", &|p| soft(p, x, y, r, 0xffff_0000, 0.9));
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        // The top and bottom pixel: the centre exactly r from a pixel centre.
+        for r in [1.3, 2.6, 3.7, 5.2] {
+            for sign in [-1.0, 1.0] {
+                for x in [0.5, 0.3, -1.2] {
+                    for n in -4..=4 {
+                        let y = ulp(0.5 + sign * r, n);
+                        same_at_every_origin("solid", &|p| solid(p, x, y, r, 0xffff_0000));
+                        same_at_every_origin("soft", &|p| soft(p, x, y, r, 0xffff_0000, 0.9));
+                    }
+                }
+            }
+        }
+    }
 }
