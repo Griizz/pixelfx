@@ -1,6 +1,7 @@
 //! The application: the `Studio` model (everything the panels share), the window's root view with its dock, and the
 //! entry point.
 
+use super::chat::ChatPanel;
 use super::effects::EffectsPanel;
 use super::history::HistoryPanel;
 use super::info::{InfoPanel, OutputPanel};
@@ -9,6 +10,11 @@ use super::fx_controls::ControlsPanel;
 use super::preview::PreviewPanel;
 use super::source::SourcePanel;
 use crate::catalog::rank;
+use crate::chat::{png_attachment, Chat, Connection, Launch, Turn};
+use crate::host_bridge::{self, Bridge, Call, CaptureQueue, Envelope, Reply};
+use crate::host_tools::{Limits, StudioState, AGENT_PROMPT};
+use crate::rpc::SpawnConfig;
+use crate::turn::TurnTracker;
 use crate::editor::{Commit, Editor};
 use crate::knobs::MetaInput;
 use crate::layout_file;
@@ -29,12 +35,15 @@ use gpui_kit::{
 };
 use gpui_kit::base::dock::{register_panel, DockArea, DockAreaState, DockLayout, DockPlacement};
 use std::collections::HashMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+use std::sync::mpsc::Receiver;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-/// The version of the saved layout; a file with another one is ignored.
-const LAYOUT_VERSION: usize = 3;
+/// The version of the saved layout; a file with another one is ignored. 4: the Chat panel under the right dock's tabs.
+const LAYOUT_VERSION: usize = 4;
+/// How long `omp` has to exit when Studio quits before it is killed.
+const OMP_GRACE: Duration = Duration::from_secs(2);
 const TICK: Duration = Duration::from_millis(8);
 /// Decoded pictures kept; the playing clip's frames fit, a long clip does not and decodes again.
 const IMAGE_CACHE: usize = 96;
@@ -95,6 +104,22 @@ pub struct Studio {
     /// `PIXELFX_STUDIO_SCRIPT`: what is left of the script, and when its next command may run.
     script: std::collections::VecDeque<String>,
     script_until: Instant,
+    /// `chat-wait`: the script holds until the agent's turn ends, or this time.
+    script_chat_until: Option<Instant>,
+    /// The conversation with `omp`: shared with the threads that talk to it.
+    pub chat: Chat,
+    /// What the agent's tool calls reach Studio through, and what they have sent that the tick has not served yet.
+    host: Arc<dyn StudioState>,
+    bridge_rx: Receiver<Envelope>,
+    captures: CaptureQueue,
+    /// The agent turn that has the editors locked, and the history entry of the last one.
+    turn: TurnTracker,
+    /// The chat's revision as of the last tick: the panels redraw when it moves.
+    chat_rev: u64,
+    /// The chat's "attach the shown frame" switch.
+    pub attach_frame: bool,
+    /// Why the last message did not go, shown under the input.
+    pub chat_hint: Option<String>,
 }
 
 impl Studio {
@@ -107,6 +132,7 @@ impl Studio {
         let watcher = Watcher::start(&fx_dir(&repo), editor.own_writes(), DEBOUNCE)
             .map_err(|e| eprintln!("pixelfx-studio: not watching {}: {e}", fx_dir(&repo).display()))
             .ok();
+        let (bridge, bridge_rx) = Bridge::new();
         let studio = Studio {
             entries,
             state: PreviewState::default(),
@@ -125,6 +151,15 @@ impl Studio {
             leave: None,
             script: std::env::var_os("PIXELFX_STUDIO_SCRIPT").and_then(|p| std::fs::read_to_string(p).ok()).map(|t| t.lines().map(str::to_string).collect()).unwrap_or_default(),
             script_until: Instant::now(),
+            script_chat_until: None,
+            chat: Chat::new(),
+            host: Arc::new(bridge),
+            bridge_rx,
+            captures: CaptureQueue::default(),
+            turn: TurnTracker::default(),
+            chat_rev: 0,
+            attach_frame: false,
+            chat_hint: None,
         };
         cx.spawn(async move |this, cx| loop {
             cx.background_executor().timer(TICK).await;
@@ -245,8 +280,14 @@ impl Studio {
         let dt = now.duration_since(self.last_tick).as_secs_f64();
         self.last_tick = now;
         let mut changed = false;
+        while let Ok(env) = self.bridge_rx.try_recv() {
+            self.serve(env, cx);
+            changed = true;
+        }
         while let Some(u) = self.session.try_recv() {
             changed = true;
+            // the frames of a capture are the agent's, not the preview's
+            let Some(u) = self.captures.route(u) else { continue };
             if let Update::Built { id, .. } = &u {
                 self.build_gen += 1;
                 if self.editor.id() == Some(id.as_str()) {
@@ -260,8 +301,17 @@ impl Studio {
                 self.session.send(Request::Render(r));
             }
         }
+        if let Some(r) = self.captures.poll(now, self.state.is_rendering(), self.state.seed, &self.state.backdrop) {
+            self.session.send(Request::Render(r));
+        }
         while let Some(batch) = self.watcher.as_ref().and_then(Watcher::try_recv) {
             self.on_disk(&batch, cx);
+        }
+        self.sync_turn();
+        let rev = self.chat.read(|s| s.rev());
+        if rev != self.chat_rev {
+            self.chat_rev = rev;
+            changed = true;
         }
         if self.run_script(now, cx) {
             changed = true;
@@ -347,6 +397,11 @@ impl Studio {
     /// Discard: every pending change is dropped and the preview shows the file's values again. Over a conflict
     /// that is the banner's "Reload".
     pub fn discard(&mut self, cx: &mut Context<Self>) {
+        if let Some(why) = self.editor.locked() {
+            self.notice = Some(why.to_string());
+            cx.notify();
+            return;
+        }
         if self.editor.conflict() {
             self.reload_source(cx);
             return;
@@ -483,8 +538,23 @@ impl Studio {
         while matches!(self.script.front().map(|l| parse(l)), Some(Ok(None))) {
             self.script.pop_front();
         }
+        // `chat-wait` holds the script while the agent works (its edits rebuild the preview meanwhile)
+        if let Some(deadline) = self.script_chat_until {
+            if now < deadline && self.chat.read(|s| s.turn != Turn::Idle || s.connection == Connection::Connecting) {
+                return false;
+            }
+            self.script_chat_until = None;
+        }
+        // `chat` starts omp and waits for it to be connected
+        if matches!(self.script.front().map(|l| parse(l)), Some(Ok(Some(Cmd::Chat(_))))) {
+            match self.chat.read(|s| s.connection.clone()) {
+                Connection::Idle => self.chat_connect(cx),
+                Connection::Connecting => return false,
+                _ => {}
+            }
+        }
         let idle = self.state.ready.is_some() && self.state.banner.is_none() && !self.editor.building();
-        let may_open = matches!(self.script.front().map(|l| parse(l)), Some(Err(_) | Ok(Some(Cmd::Open(_) | Cmd::Sleep(_) | Cmd::Status | Cmd::Quit))));
+        let may_open = matches!(self.script.front().map(|l| parse(l)), Some(Err(_) | Ok(Some(Cmd::Open(_) | Cmd::Sleep(_) | Cmd::Status | Cmd::Quit | Cmd::ChatWait(_) | Cmd::ChatAbort))));
         if self.script.is_empty() || now < self.script_until || !(idle || may_open) {
             return false;
         }
@@ -526,7 +596,15 @@ impl Studio {
                 Err(e) => eprintln!("studio-script: {file}: {e}"),
             },
             Cmd::Sleep(ms) => self.script_until = now + Duration::from_millis(ms),
+            Cmd::Chat(text) => {
+                if !self.chat_send(&text, cx) {
+                    eprintln!("studio-script: chat: not sent: {}", self.chat_hint.as_deref().unwrap_or("?"));
+                }
+            }
+            Cmd::ChatWait(secs) => self.script_chat_until = Some(now + Duration::from_secs(secs)),
+            Cmd::ChatAbort => self.chat_abort(cx),
             Cmd::Status => {
+                eprintln!("studio-script: status: chat: {}; editors locked {:?}; last turn entry {:?}", self.chat.read(|s| s.status_line()), self.editor.locked(), self.turn.last());
                 let h = self.editor.history();
                 eprintln!("studio-script: status: effect {:?}, builds {}, source loads {}, file {:?} bytes, history {:?}, notice {:?}, blocked {:?}, changed options {:?}, pending meta {:?}, dirty {}, fit {:?} (file {:?}, pending {}), box {}, margin {}, overflow {:?}", self.editor.id(), self.build_gen, self.source_gen, self.editor.text().map(str::len), h.entries().iter().map(|e| format!("#{} {} {:?}", e.n, e.label, h.status(e.n))).collect::<Vec<_>>(), self.notice, self.editor.blocked(), self.editor.changed_options(), self.editor.meta_pending(), self.editor.dirty(), self.editor.fit(), self.editor.file_fit(), self.editor.fit_pending(), self.state.fit_box, self.state.margin, self.state.fit_view().map(|v| v.overflow));
             }
@@ -543,9 +621,184 @@ impl Studio {
         true
     }
 
-    /// The app is quitting: the snapshots go with the session.
+    /// The app is quitting: `omp` is stopped, and the snapshots go with the session.
     pub fn end_session(&mut self) {
+        self.chat.close(OMP_GRACE);
         self.editor.end_session();
+    }
+
+    // -------------------------------------------------------------------------------------------------
+    // The agent: its tool calls, its turns, the chat
+
+    /// Answers a tool call of the agent (it arrives from the thread that serves the call).
+    fn serve(&mut self, env: Envelope, cx: &mut Context<Self>) {
+        let Envelope { call, reply } = env;
+        let answer = match call {
+            Call::Snapshot => Reply::Snapshot(Box::new(host_bridge::snapshot(&self.editor, &self.state, &self.repo))),
+            Call::Capture { req, deadline, cancel } => {
+                self.captures.push(req, deadline, cancel, reply);
+                return;
+            }
+            Call::Set(req) => {
+                let applied = host_bridge::apply_set(&mut self.editor, &req);
+                let moved = applied.opts.is_some();
+                if let Some(o) = applied.opts {
+                    self.session.send(o);
+                }
+                let render = match applied.seed {
+                    Some(seed) => self.state.set_seed(seed),
+                    None if moved => self.state.render_request(),
+                    None => None,
+                };
+                self.issue(render, cx);
+                if let Some(c) = applied.commit {
+                    self.after_commit(c, cx);
+                }
+                match applied.result {
+                    Ok(o) => Reply::Set(o),
+                    Err(why) => Reply::Failed(why),
+                }
+            }
+            Call::Open(id) => match self.open_for_agent(&id, cx) {
+                Ok(()) => Reply::Done,
+                Err(why) => Reply::Failed(why),
+            },
+            Call::EffectIds => {
+                // the agent may have just made an effect with `pixelfx new`: the list is read again
+                self.entries = scan(&fx_dir(&self.repo));
+                Reply::Ids(self.entries.iter().map(|e| e.id.clone()).collect())
+            }
+            Call::Seek(frame) => {
+                self.state.playback.playing = false;
+                self.state.playback.scrub(frame);
+                cx.notify();
+                Reply::Done
+            }
+            Call::Play(req) => {
+                if let Some(p) = req.playing {
+                    self.state.playback.playing = p;
+                }
+                if let Some(s) = req.speed {
+                    self.state.playback.speed = s;
+                }
+                if let Some(r) = req.repeat {
+                    self.state.playback.repeat = r;
+                }
+                cx.notify();
+                Reply::Done
+            }
+        };
+        let _ = reply.send(answer);
+    }
+
+    /// `studio_open`: the agent switches the preview to another effect, unless unsaved edits of the author's stand in
+    /// the way (it does not get to discard them).
+    fn open_for_agent(&mut self, id: &str, cx: &mut Context<Self>) -> Result<(), String> {
+        if !self.entries.iter().any(|e| e.id == id) {
+            self.entries = scan(&fx_dir(&self.repo));
+        }
+        if !self.entries.iter().any(|e| e.id == id) {
+            return Err(format!("There is no effect `{id}`."));
+        }
+        if self.editor.dirty() && self.editor.id() != Some(id) {
+            return Err(format!("{} has unsaved changes (options, meta or source). Write them with `studio_set` and `persist: true`, drop them with `studio_set` and `reset: \"all\"`, or ask the author, before opening another effect.", self.editor.id().unwrap_or("The open effect")));
+        }
+        self.open_now(id, cx);
+        Ok(())
+    }
+
+    /// The editors lock while an agent turn runs (also one `omp` starts by itself) and unlock when it ends; the files
+    /// the turn changed become one history entry.
+    fn sync_turn(&mut self) {
+        let running = self.chat.read(|s| s.turn != Turn::Idle);
+        if running && !self.turn.is_active() {
+            if let Err(e) = self.turn.begin(&mut self.editor, "Agent turn (started by omp)") {
+                self.chat_hint = Some(e);
+            }
+        } else if !running && self.turn.is_active() {
+            self.turn.end(&mut self.editor);
+        }
+    }
+
+    /// Starts `omp` the first time the chat is shown.
+    pub fn chat_start(&mut self, cx: &mut Context<Self>) {
+        if self.chat.read(|s| s.connection == Connection::Idle) {
+            self.chat_connect(cx);
+        }
+    }
+
+    /// The panel's "Retry" / "Reconnect".
+    pub fn chat_connect(&mut self, cx: &mut Context<Self>) {
+        self.chat.connect(omp_launch(&self.repo), Arc::clone(&self.host), Limits::default());
+        cx.notify();
+    }
+
+    /// Sends the author's message. False (and a hint under the input, the text kept) when it cannot go now.
+    pub fn chat_send(&mut self, text: &str, cx: &mut Context<Self>) -> bool {
+        let text = text.trim();
+        let refusal = match self.chat.read(|s| s.can_send(text)) {
+            Err(e) => Some(e.to_string()),
+            Ok(()) if self.editor.buffer_dirty() || self.editor.conflict() => Some("The source has unsaved edits or differs from the file on disk: save or resolve that first. The agent edits the file itself.".to_string()),
+            Ok(()) => None,
+        };
+        if refusal.is_some() {
+            self.chat_hint = refusal;
+            cx.notify();
+            return false;
+        }
+        let context = host_bridge::snapshot(&self.editor, &self.state, &self.repo).context_header();
+        let image = if self.attach_frame { self.shown_png().map(|p| png_attachment(&p)) } else { None };
+        let label: String = format!("Agent: {}", text.lines().next().unwrap_or_default().chars().take(60).collect::<String>());
+        self.chat_hint = self.turn.begin(&mut self.editor, &label).err();
+        if self.attach_frame && image.is_none() {
+            self.chat_hint = Some("There is no frame to attach yet: the message went without one.".to_string());
+        }
+        if let Err(e) = self.chat.send(text, Some(context), image) {
+            self.turn.end(&mut self.editor);
+            self.chat_hint = Some(e.to_string());
+            cx.notify();
+            return false;
+        }
+        cx.notify();
+        true
+    }
+
+    /// The shown plane as a PNG for a prompt: upscaled to about 384 px, at most 8 times.
+    fn shown_png(&self) -> Option<Vec<u8>> {
+        let shown = self.state.shown()?;
+        let p = &shown.plane;
+        let (w, h) = (p.w as usize, p.h as usize);
+        let zoom = (384 / w.max(h).max(1)).clamp(1, 8);
+        png_from_pnm(&upscale_pnm(&p.rgba, w, h, zoom))
+    }
+
+    pub fn chat_abort(&mut self, cx: &mut Context<Self>) {
+        self.chat.abort();
+        cx.notify();
+    }
+
+    pub fn chat_new_session(&mut self, cx: &mut Context<Self>) {
+        self.chat.new_session();
+        cx.notify();
+    }
+
+    pub fn chat_set_model(&mut self, provider: &str, id: &str, cx: &mut Context<Self>) {
+        self.chat.set_model(provider, id);
+        cx.notify();
+    }
+
+    /// The history entry of the last agent turn that changed files, while nothing has replaced it.
+    pub fn last_turn(&self) -> Option<u32> {
+        self.turn.last()
+    }
+
+    /// "Revert this turn": the files the last turn changed go back as they were before it.
+    pub fn revert_turn(&mut self, force: bool, cx: &mut Context<Self>) {
+        let Some(n) = self.turn.last() else { return };
+        self.revert(n, force, cx);
+        if self.editor.history().status(n) == Some(crate::history::Status::Reverted) {
+            self.turn.forget();
+        }
     }
 
     pub fn toggle_play(&mut self, cx: &mut Context<Self>) {
@@ -837,9 +1090,12 @@ fn register_panels(studio: &Entity<Studio>, cx: &mut App) {
     register_panel(cx, SourcePanel::NAME, move |_, window, cx| panel_handle(SourcePanel::new(&s, window, cx)));
     let s = studio.clone();
     register_panel(cx, HistoryPanel::NAME, move |_, window, cx| panel_handle(HistoryPanel::new(&s, window, cx)));
+    let s = studio.clone();
+    register_panel(cx, ChatPanel::NAME, move |_, window, cx| panel_handle(ChatPanel::new(&s, window, cx)));
 }
 
-/// Left: effects; centre: preview; right: the effect's facts and its editors; bottom: source, build output, history.
+/// Left: effects; centre: preview; right: the effect's facts and its editors over the chat with the agent; bottom:
+/// source, build output, history.
 fn default_layout(dock: &Entity<DockArea>, studio: &Entity<Studio>, window: &mut Window, cx: &mut Context<Workspace>) {
     let effects = panel_handle(EffectsPanel::new(studio, window, cx));
     let preview = panel_handle(PreviewPanel::new(studio, window, cx));
@@ -849,15 +1105,32 @@ fn default_layout(dock: &Entity<DockArea>, studio: &Entity<Studio>, window: &mut
     let source = panel_handle(SourcePanel::new(studio, window, cx));
     let output = panel_handle(OutputPanel::new(studio, window, cx));
     let history = panel_handle(HistoryPanel::new(studio, window, cx));
+    let chat = panel_handle(ChatPanel::new(studio, window, cx));
     dock.update(cx, |d, cx| {
         d.set_center(DockLayout::h_split().child(DockLayout::tabs().panel_view(preview, cx), None), window, cx);
         d.set_dock(DockPlacement::Left, DockLayout::tabs().panel_view(effects, cx), window, cx);
-        d.set_dock(DockPlacement::Right, DockLayout::tabs().panel_view(info, cx).panel_view(controls, cx).panel_view(meta, cx).active_index(1), window, cx);
+        let editors = DockLayout::tabs().panel_view(info, cx).panel_view(controls, cx).panel_view(meta, cx).active_index(1);
+        d.set_dock(DockPlacement::Right, DockLayout::v_split().child(editors, None).child(DockLayout::tabs().panel_view(chat, cx), Some(px(360.))), window, cx);
         d.set_dock(DockPlacement::Bottom, DockLayout::tabs().panel_view(source, cx).panel_view(output, cx).panel_view(history, cx), window, cx);
         d.set_dock_size(DockPlacement::Left, px(260.), window, cx);
         d.set_dock_size(DockPlacement::Right, px(380.), window, cx);
         d.set_dock_size(DockPlacement::Bottom, px(320.), window, cx);
     });
+}
+
+/// How Studio starts `omp`: in the repository root, with Studio's addition to the system prompt. `PIXELFX_STUDIO_OMP`
+/// names another binary and `PIXELFX_STUDIO_OMP_ARGS` adds arguments (split at whitespace), for trials and tests.
+fn omp_launch(repo: &Path) -> Launch {
+    let mut config = SpawnConfig::omp(repo, Some(AGENT_PROMPT)).cwd(repo);
+    if let Some(program) = std::env::var_os("PIXELFX_STUDIO_OMP") {
+        config.program = program;
+    }
+    if let Ok(extra) = std::env::var("PIXELFX_STUDIO_OMP_ARGS") {
+        for arg in extra.split_whitespace() {
+            config = config.arg(arg);
+        }
+    }
+    Launch { config, probe_version: true }
 }
 
 /// The repository root: `PIXELFX_ROOT`, else the nearest directory upward from the working directory that holds the

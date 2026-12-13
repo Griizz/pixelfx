@@ -3,6 +3,7 @@
 
 mod app;
 mod banner;
+mod chat;
 mod controls;
 mod effects;
 mod fitbox;

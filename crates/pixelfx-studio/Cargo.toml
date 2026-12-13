@@ -23,6 +23,11 @@ name = "rpc_client"
 path = "tests/rpc_client.rs"
 harness = false
 
+[[test]]
+name = "chat"
+path = "tests/chat.rs"
+harness = false
+
 [dependencies]
 pixelfx = { path = "../.." }
 syn = { version = "3", features = ["full", "visit-mut"] }

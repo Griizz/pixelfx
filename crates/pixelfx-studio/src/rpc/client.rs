@@ -10,9 +10,9 @@
 use std::collections::HashMap;
 use std::ffi::OsString;
 use std::fmt;
-use std::io::{self, BufReader, Write};
+use std::io::{self, BufReader, Read, Write};
 use std::path::PathBuf;
-use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
+use std::process::{Child, ChildStderr, ChildStdin, ChildStdout, Command, Stdio};
 use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
@@ -29,6 +29,8 @@ use super::types::{
 };
 
 const NEGOTIATE_ID: &str = "protocol-1";
+/// How much of the child's stderr is kept: the end of it, where the reason for an exit is.
+pub const STDERR_TAIL: usize = 8 * 1024;
 
 #[derive(Debug)]
 pub enum RpcError {
@@ -39,8 +41,9 @@ pub enum RpcError {
     Closed,
     /// No answer within the time limit (`what` names the command or the ready frame).
     Timeout { what: String },
-    /// The process exited without a `ready` frame; `notices` are the `notice` messages it wrote first.
-    ExitedBeforeReady { code: Option<i32>, notices: Vec<String> },
+    /// The process exited without a `ready` frame; `notices` are the `notice` messages it wrote first and `stderr`
+    /// the end of its error output (`omp` explains a missing login there, not in a frame).
+    ExitedBeforeReady { code: Option<i32>, notices: Vec<String>, stderr: String },
     /// The server answered `success: false`.
     Command { command: String, message: String, code: Option<String> },
     /// The response data does not have the expected shape.
@@ -56,13 +59,16 @@ impl fmt::Display for RpcError {
             Self::Io(e) => write!(f, "i/o error talking to omp: {e}"),
             Self::Closed => f.write_str("omp is not running"),
             Self::Timeout { what } => write!(f, "timed out waiting for {what}"),
-            Self::ExitedBeforeReady { code, notices } => {
+            Self::ExitedBeforeReady { code, notices, stderr } => {
                 write!(f, "omp exited before it was ready")?;
                 if let Some(c) = code {
                     write!(f, " (exit code {c})")?;
                 }
                 if !notices.is_empty() {
                     write!(f, ": {}", notices.join("; "))?;
+                }
+                if !stderr.trim().is_empty() {
+                    write!(f, ": {}", stderr.trim())?;
                 }
                 Ok(())
             }
@@ -96,7 +102,8 @@ pub struct SpawnConfig {
     pub args: Vec<OsString>,
     pub cwd: Option<PathBuf>,
     pub env: Vec<(OsString, OsString)>,
-    /// Pass the child's stderr through; by default it is discarded.
+    /// Pass the child's stderr through; by default its last [`STDERR_TAIL`] bytes are kept for [`Client::stderr_tail`]
+    /// and [`RpcError::ExitedBeforeReady`].
     pub inherit_stderr: bool,
     /// How long to wait for the `ready` frame.
     pub startup_timeout: Duration,
@@ -161,6 +168,8 @@ struct SharedState {
 
 struct Inner {
     shared: Arc<Mutex<SharedState>>,
+    stderr: Arc<Mutex<Vec<u8>>>,
+    stderr_thread: Mutex<Option<thread::JoinHandle<()>>>,
     stdin: Mutex<Option<ChildStdin>>,
     child: Mutex<Child>,
     next_id: AtomicU64,
@@ -221,7 +230,7 @@ impl Client {
             .envs(config.env.iter().map(|(k, v)| (k, v)))
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
-            .stderr(if config.inherit_stderr { Stdio::inherit() } else { Stdio::null() });
+            .stderr(if config.inherit_stderr { Stdio::inherit() } else { Stdio::piped() });
         if let Some(cwd) = &config.cwd {
             cmd.current_dir(cwd);
         }
@@ -231,6 +240,12 @@ impl Client {
         })?;
         let stdin = child.stdin.take().expect("stdin is piped");
         let stdout = child.stdout.take().expect("stdout is piped");
+        let stderr = Arc::new(Mutex::new(Vec::new()));
+        // drained for the whole life of the process: a full pipe would stop it
+        let stderr_thread = child.stderr.take().and_then(|err| {
+            let tail = Arc::clone(&stderr);
+            thread::Builder::new().name("omp-rpc-stderr".into()).spawn(move || drain_stderr(err, &tail)).ok()
+        });
 
         let shared = Arc::new(Mutex::new(SharedState::default()));
         let (ev_tx, ev_rx) = mpsc::channel();
@@ -250,6 +265,8 @@ impl Client {
         let client = Client {
             inner: Arc::new(Inner {
                 shared,
+                stderr,
+                stderr_thread: Mutex::new(stderr_thread),
                 stdin: Mutex::new(Some(stdin)),
                 child: Mutex::new(child),
                 next_id: AtomicU64::new(1),
@@ -268,7 +285,8 @@ impl Client {
                     .try_iter()
                     .filter_map(|e| if let Event::Notice(n) = e { Some(n.message) } else { None })
                     .collect();
-                return Err(RpcError::ExitedBeforeReady { code: exit.code, notices });
+                client.finish_stderr();
+                return Err(RpcError::ExitedBeforeReady { code: exit.code, notices, stderr: client.stderr_tail() });
             }
         };
         let offers_v2 = ready.supports_v2();
@@ -305,6 +323,24 @@ impl Client {
     /// stdout reached EOF.
     pub fn is_closed(&self) -> bool {
         lock(&self.inner.shared).closed
+    }
+
+    /// The end of what the process wrote to stderr (empty when it is passed through).
+    pub fn stderr_tail(&self) -> String {
+        String::from_utf8_lossy(&lock(&self.inner.stderr)).into_owned()
+    }
+
+    /// Waits (briefly) for the stderr drain to reach the end of the pipe, so the tail holds the last words of an
+    /// exited process.
+    fn finish_stderr(&self) {
+        let Some(handle) = lock(&self.inner.stderr_thread).take() else { return };
+        for _ in 0..100 {
+            if handle.is_finished() {
+                let _ = handle.join();
+                return;
+            }
+            thread::sleep(Duration::from_millis(5));
+        }
     }
 
     /// Closes stdin so `omp` drains and exits, waits up to `grace`, then kills it.
@@ -495,6 +531,22 @@ impl Client {
             "id": call_id,
             "partialResult": { "content": partial },
         }))
+    }
+}
+
+/// Keeps the last [`STDERR_TAIL`] bytes of `err` in `tail` until EOF.
+fn drain_stderr(mut err: ChildStderr, tail: &Mutex<Vec<u8>>) {
+    let mut buf = [0u8; 4096];
+    while let Ok(n) = err.read(&mut buf) {
+        if n == 0 {
+            break;
+        }
+        let mut t = lock(tail);
+        t.extend_from_slice(&buf[..n]);
+        if t.len() > STDERR_TAIL {
+            let cut = t.len() - STDERR_TAIL;
+            t.drain(..cut);
+        }
     }
 }
 

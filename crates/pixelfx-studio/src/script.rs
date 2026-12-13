@@ -36,6 +36,12 @@ pub enum Cmd {
     Source(String),
     /// Wait this many milliseconds.
     Sleep(u64),
+    /// Start `omp` if needed and send the rest of the line to the agent as the author's message.
+    Chat(String),
+    /// Hold the script until the agent's turn ends, or this many seconds pass.
+    ChatWait(u64),
+    /// Press Stop.
+    ChatAbort,
     /// Print the editor's state to stderr.
     Status,
     Quit,
@@ -85,6 +91,10 @@ pub fn parse(line: &str) -> Result<Option<Cmd>, String> {
         "revert" => Cmd::Revert(rest.parse().map_err(|_| format!("`{rest}` is not an entry number in `{line}`"))?),
         "source" => Cmd::Source(rest.to_string()),
         "sleep" => Cmd::Sleep(rest.parse().map_err(|_| format!("`{rest}` is not milliseconds in `{line}`"))?),
+        "chat" if rest.is_empty() => return Err(format!("`chat` needs a message: `{line}`")),
+        "chat" => Cmd::Chat(rest.to_string()),
+        "chat-wait" => Cmd::ChatWait(rest.parse().map_err(|_| format!("`{rest}` is not seconds in `{line}`"))?),
+        "chat-abort" => Cmd::ChatAbort,
         "status" => Cmd::Status,
         "quit" => Cmd::Quit,
         other => return Err(format!("unknown command `{other}`")),
@@ -111,6 +121,7 @@ mod tests {
         assert_eq!((p("box on"), p("box off"), p("fit 1.2 1.0"), p("fit  2   0.85")), (Cmd::Box(true), Cmd::Box(false), Cmd::Fit(1.2, 1.0), Cmd::Fit(2.0, 0.85)));
         assert_eq!((p("revert 2"), p("revert last")), (Cmd::Revert(2), Cmd::RevertLast));
         assert_eq!(p("sleep 250"), Cmd::Sleep(250));
+        assert_eq!((p("chat  Make it bluer, please. "), p("chat-wait 90"), p("chat-abort")), (Cmd::Chat("Make it bluer, please.".into()), Cmd::ChatWait(90), Cmd::ChatAbort));
         assert_eq!((p("status"), p("quit")), (Cmd::Status, Cmd::Quit));
         assert!(parse("defaults").unwrap_err().contains("unknown command") && parse("default n").unwrap_err().contains("unknown command"), "the auto-write defaults are gone: `save` writes");
     }
@@ -126,6 +137,8 @@ mod tests {
         assert!(parse("box maybe").unwrap_err().contains("on` or `off"));
         assert!(parse("fit 1.2").unwrap_err().contains("two arguments"));
         assert!(parse("fit wide 1").unwrap_err().contains("not a number"));
+        assert!(parse("chat").unwrap_err().contains("needs a message"));
+        assert!(parse("chat-wait soon").unwrap_err().contains("not seconds"));
         assert!(parse("jump").unwrap_err().contains("unknown command"));
     }
 }

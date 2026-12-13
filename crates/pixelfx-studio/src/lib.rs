@@ -2,11 +2,14 @@
 
 pub mod rpc;
 pub mod catalog;
+pub mod chat;
 pub mod edit;
 pub mod editor;
 pub mod fitbox;
 pub mod controls;
 pub mod history;
+pub mod host_bridge;
+pub mod host_tools;
 pub mod jsonspan;
 pub mod knobs;
 pub mod layout_file;
@@ -23,6 +26,7 @@ pub mod supervisor;
 #[cfg(test)]
 mod testutil;
 pub mod textdiff;
+pub mod turn;
 pub mod view;
 pub mod watch;
 

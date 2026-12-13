@@ -1,260 +1,17 @@
 //! The `omp` RPC client against a scripted fake process.
 //!
 //! This test target has no libtest harness: the binary re-executes itself as the
-//! fake `omp` (selected by an environment variable) and the harness would print to
-//! the protocol's stdout. `main` below is a small runner with the usual filters.
-//!
-//! The fake plays a JSON script, one step per element:
-//!
-//! * `{"op":"send","frame":{..},"id_from":"name"?}`: write a frame; `id_from` copies the `id`
-//!   of a request captured earlier.
-//! * `{"op":"send_raw","line":".."}`: write a raw line.
-//! * `{"op":"send_chunked","frame":{..},"id_from"?,"size":n,"mode":"ok|interleaved|interrupted"}`:
-//!   write a frame as `rpc_chunk` frames, optionally corrupted.
-//! * `{"op":"read","match":{..}?,"as":"name"?}`: read one request; every field of `match` must be
-//!   present in it (`{"$absent":true}` means the field must be missing). The request is captured
-//!   under `as`, else under its `type`.
-//! * `{"op":"flood","count":n}`: write n notices.
-//! * `{"op":"eof"}`: read until stdin closes. `{"op":"sleep","ms":n}`. `{"op":"exit","code":n}`.
-//!
-//! A mismatch makes the fake exit with code 3; every test ends by checking for a clean exit.
+//! fake `omp` (see `fake_omp`, which documents the script format) and the harness would
+//! print to the protocol's stdout. `run_main` is a small runner with the usual filters.
 
-use std::collections::HashMap;
-use std::io::{self, BufRead, Write};
-use std::panic::{self, AssertUnwindSafe};
-use std::process;
-use std::sync::mpsc::Receiver;
+mod fake_omp;
+
 use std::thread;
 use std::time::{Duration, Instant};
 
-use base64::engine::general_purpose::STANDARD;
-use base64::Engine as _;
+use fake_omp::*;
 use pixelfx_studio::rpc::*;
 use serde_json::{json, Value};
-
-const FAKE_ENV: &str = "PIXELFX_FAKE_OMP_SCRIPT";
-
-// ---------------------------------------------------------------- the fake process
-
-fn subset(expected: &Value, actual: Option<&Value>) -> bool {
-    match expected {
-        Value::Object(m) if m.len() == 1 && m.contains_key("$absent") => actual.is_none(),
-        Value::Object(m) => match actual {
-            Some(Value::Object(a)) => m.iter().all(|(k, v)| subset(v, a.get(k))),
-            _ => false,
-        },
-        Value::Array(e) => match actual {
-            Some(Value::Array(a)) => e.len() == a.len() && e.iter().zip(a).all(|(e, a)| subset(e, Some(a))),
-            _ => false,
-        },
-        other => actual == Some(other),
-    }
-}
-
-fn chunk_frames(chunk_id: &str, frame: &Value, size: usize) -> Vec<Value> {
-    let bytes = serde_json::to_vec(frame).unwrap();
-    let parts: Vec<&[u8]> = bytes.chunks(size).collect();
-    parts
-        .iter()
-        .enumerate()
-        .map(|(i, part)| {
-            json!({
-                "type": "rpc_chunk", "chunkId": chunk_id, "index": i, "count": parts.len(),
-                "byteLength": bytes.len(), "data": STANDARD.encode(part),
-            })
-        })
-        .collect()
-}
-
-fn run_fake(script: &str) -> ! {
-    let steps: Vec<Value> = serde_json::from_str(script).expect("script is a JSON array");
-    let mut input = io::stdin().lock();
-    let mut out = io::stdout().lock();
-    let mut captured: HashMap<String, Value> = HashMap::new();
-    let mut write = |line: &str| {
-        out.write_all(line.as_bytes()).unwrap();
-        out.write_all(b"\n").unwrap();
-        out.flush().unwrap();
-    };
-    for (n, step) in steps.iter().enumerate() {
-        let fail = |msg: String| -> ! {
-            eprintln!("fake omp: step {n} {step}: {msg}");
-            process::exit(3)
-        };
-        let with_id = |captured: &HashMap<String, Value>, step: &Value| {
-            let mut frame = step["frame"].clone();
-            if let Some(name) = step["id_from"].as_str() {
-                let Some(id) = captured.get(name).and_then(|c| c.get("id")) else {
-                    fail(format!("no captured request {name:?} with an id"))
-                };
-                frame["id"] = id.clone();
-            }
-            frame
-        };
-        match step["op"].as_str().unwrap() {
-            "send" => write(&with_id(&captured, step).to_string()),
-            "send_raw" => write(step["line"].as_str().unwrap()),
-            "send_chunked" => {
-                let frame = with_id(&captured, step);
-                let size = step["size"].as_u64().unwrap() as usize;
-                let a = chunk_frames("rpc-1", &frame, size);
-                assert!(a.len() > 1, "payload must need several chunks");
-                let lines: Vec<Value> = match step["mode"].as_str().unwrap() {
-                    "ok" => a,
-                    "interleaved" => {
-                        let b = chunk_frames("rpc-2", &json!({"type":"agent_start","pad":"y".repeat(200)}), size);
-                        let (mut a, mut b) = (a.into_iter(), b.into_iter());
-                        let mut v = vec![a.next().unwrap(), b.next().unwrap()];
-                        v.extend(a);
-                        v.extend(b);
-                        v
-                    }
-                    "interrupted" => {
-                        let mut a = a.into_iter();
-                        let mut v = vec![a.next().unwrap(), json!({"type":"agent_start"})];
-                        v.extend(a);
-                        v
-                    }
-                    m => fail(format!("unknown mode {m}")),
-                };
-                for l in lines {
-                    write(&l.to_string());
-                }
-            }
-            "read" => {
-                let mut line = String::new();
-                if input.read_line(&mut line).unwrap() == 0 {
-                    fail("stdin closed while a request was expected".into());
-                }
-                let req: Value = serde_json::from_str(&line).unwrap_or_else(|e| fail(format!("bad JSON {line:?}: {e}")));
-                if let Some(m) = step.get("match") {
-                    if !subset(m, Some(&req)) {
-                        fail(format!("request {req} does not match {m}"));
-                    }
-                }
-                let key = step["as"].as_str().or(req["type"].as_str()).unwrap_or("?").to_owned();
-                captured.insert(key, req);
-            }
-            "eof" => {
-                let mut line = String::new();
-                while input.read_line(&mut line).unwrap() != 0 {
-                    line.clear();
-                }
-            }
-            "sleep" => thread::sleep(Duration::from_millis(step["ms"].as_u64().unwrap())),
-            "flood" => {
-                for i in 0..step["count"].as_u64().unwrap() {
-                    write(&json!({"type":"notice","level":"info","message":format!("n{i}")}).to_string());
-                }
-            }
-            "exit" => process::exit(step["code"].as_i64().unwrap() as i32),
-            op => fail(format!("unknown op {op}")),
-        }
-    }
-    process::exit(0)
-}
-
-// ---------------------------------------------------------------- script builders
-
-fn send(frame: Value) -> Value {
-    json!({"op":"send","frame":frame})
-}
-
-/// Sends `frame` with the `id` of the captured request `name`.
-fn reply(name: &str, frame: Value) -> Value {
-    json!({"op":"send","frame":frame,"id_from":name})
-}
-
-fn chunked(name: &str, frame: Value, size: usize, mode: &str) -> Value {
-    json!({"op":"send_chunked","frame":frame,"id_from":name,"size":size,"mode":mode})
-}
-
-fn read(m: Value) -> Value {
-    json!({"op":"read","match":m})
-}
-
-fn read_any() -> Value {
-    json!({"op":"read"})
-}
-
-fn eof() -> Value {
-    json!({"op":"eof"})
-}
-
-fn ok(command: &str, data: Value) -> Value {
-    json!({"type":"response","command":command,"success":true,"data":data})
-}
-
-fn ready_frame(supported: Value) -> Value {
-    let mut f = json!({
-        "type":"ready","protocolVersion":1,"maxFrameBytes":1048576,
-        "maxReassembledFrameBytes":67108864,"supportsBashExcludeFromContext":true,
-    });
-    if !supported.is_null() {
-        f["supportedProtocolVersions"] = supported;
-    }
-    f
-}
-
-/// ready (v1, offers 2) and a successful negotiation.
-fn v2() -> Vec<Value> {
-    vec![
-        send(ready_frame(json!([1, 2]))),
-        read(json!({"id":"protocol-1","type":"negotiate_protocol","protocolVersion":2})),
-        send(json!({"id":"protocol-1","type":"response","command":"negotiate_protocol","success":true,"data":{"protocolVersion":2}})),
-    ]
-}
-
-fn script(parts: impl IntoIterator<Item = Vec<Value>>) -> Vec<Value> {
-    parts.into_iter().flatten().collect()
-}
-
-// ---------------------------------------------------------------- helpers
-
-fn config(script: &[Value]) -> SpawnConfig {
-    let mut c = SpawnConfig::new(std::env::current_exe().unwrap()).env(FAKE_ENV, Value::from(script.to_vec()).to_string());
-    c.inherit_stderr = true;
-    c.startup_timeout = Duration::from_secs(10);
-    c.request_timeout = Duration::from_secs(10);
-    c
-}
-
-fn start(script: &[Value]) -> (Client, Receiver<Event>) {
-    Client::spawn(config(script)).unwrap_or_else(|e| panic!("spawn failed: {e}"))
-}
-
-fn recv(rx: &Receiver<Event>) -> Event {
-    rx.recv_timeout(Duration::from_secs(10)).expect("an event within 10 s")
-}
-
-fn until<T>(rx: &Receiver<Event>, mut f: impl FnMut(Event) -> Option<T>) -> T {
-    loop {
-        if let Some(t) = f(recv(rx)) {
-            return t;
-        }
-    }
-}
-
-/// The fake ran its whole script and exited 0 once stdin closed.
-fn finish(client: &Client) {
-    assert_eq!(client.close(Duration::from_secs(10)), ExitInfo { code: Some(0), killed: false });
-}
-
-fn tag(e: &Event) -> String {
-    match e {
-        Event::AgentStart => "agent_start".into(),
-        Event::AgentEnd(a) => format!("agent_end:{}", a.yielded_turn()),
-        Event::MessageStart(_) => "message_start".into(),
-        Event::MessageUpdate(m) => format!("delta:{}", m.text_delta().unwrap_or("")),
-        Event::MessageEnd(_) => "message_end".into(),
-        Event::ToolExecutionStart(t) => format!("tool_start:{}", t.tool_name.as_deref().unwrap_or("")),
-        Event::ToolExecutionEnd(t) => format!("tool_end:{}", t.tool_name.as_deref().unwrap_or("")),
-        Event::QueueUpdate(q) => format!("queue:{}", q.follow_up.join(",")),
-        Event::PromptResult(p) => format!("prompt_result:{:?}:{}", p.status, p.session_settled),
-        Event::SessionSettled => "settled".into(),
-        other => format!("{other:?}"),
-    }
-}
 
 // ---------------------------------------------------------------- tests: startup
 
@@ -311,12 +68,31 @@ fn exit_before_ready_reports_the_notice() {
     ];
     let Err(err) = Client::spawn(config(&s)) else { panic!("spawned") };
     match err {
-        RpcError::ExitedBeforeReady { code, notices } => {
+        RpcError::ExitedBeforeReady { code, notices, .. } => {
             assert_eq!(code, Some(1));
             assert_eq!(notices, ["Could not restore model a/b"]);
         }
         other => panic!("unexpected error: {other}"),
     }
+}
+
+/// `omp` without a login or a default model exits with code 1 and says why on stderr, not in a frame.
+fn exit_before_ready_reports_what_omp_wrote_to_stderr() {
+    let s = vec![
+        json!({"op":"stderr","text":"No default model selected. Use /login, set an API key environment variable, or select a local model with /model or --model."}),
+        json!({"op":"exit","code":1}),
+    ];
+    let mut c = config(&s);
+    c.inherit_stderr = false;
+    let Err(err) = Client::spawn(c) else { panic!("spawned") };
+    match &err {
+        RpcError::ExitedBeforeReady { code, notices, stderr } => {
+            assert_eq!((*code, notices.is_empty()), (Some(1), true));
+            assert!(stderr.starts_with("No default model selected. Use /login"), "{stderr:?}");
+        }
+        other => panic!("unexpected error: {other}"),
+    }
+    assert!(err.to_string().contains("No default model selected"), "{err}");
 }
 
 fn omp_config_builds_the_command_line() {
@@ -788,6 +564,7 @@ const TESTS: &[(&str, fn(), bool)] = &[
     ("refused_negotiation_falls_back_to_v1", refused_negotiation_falls_back_to_v1, false),
     ("missing_binary_reports_a_spawn_error", missing_binary_reports_a_spawn_error, false),
     ("exit_before_ready_reports_the_notice", exit_before_ready_reports_the_notice, false),
+    ("exit_before_ready_reports_what_omp_wrote_to_stderr", exit_before_ready_reports_what_omp_wrote_to_stderr, false),
     ("omp_config_builds_the_command_line", omp_config_builds_the_command_line, false),
     ("chunked_response_of_several_chunks", chunked_response_of_several_chunks, false),
     ("interleaved_chunk_sequence_is_rejected", interleaved_chunk_sequence_is_rejected, false),
@@ -810,37 +587,5 @@ const TESTS: &[(&str, fn(), bool)] = &[
 ];
 
 fn main() {
-    if let Ok(script) = std::env::var(FAKE_ENV) {
-        run_fake(&script);
-    }
-    let args: Vec<String> = std::env::args().skip(1).collect();
-    let include_ignored = args.iter().any(|a| a == "--ignored" || a == "--include-ignored");
-    let only_ignored = args.iter().any(|a| a == "--ignored");
-    let exact = args.iter().any(|a| a == "--exact");
-    let filters: Vec<&str> = args.iter().filter(|a| !a.starts_with('-')).map(String::as_str).collect();
-    let selected = |name: &str| {
-        filters.is_empty() || filters.iter().any(|f| if exact { name == *f } else { name.contains(f) })
-    };
-
-    // Failures are reported below; keep the default hook's message for the log.
-    let mut failed = Vec::new();
-    let mut ran = 0;
-    for &(name, test, ignored) in TESTS {
-        if !selected(name) || (ignored && !include_ignored) || (!ignored && only_ignored) {
-            continue;
-        }
-        ran += 1;
-        match panic::catch_unwind(AssertUnwindSafe(test)) {
-            Ok(()) => println!("test {name} ... ok"),
-            Err(_) => {
-                println!("test {name} ... FAILED");
-                failed.push(name);
-            }
-        }
-    }
-    println!("\ntest result: {}. {} passed; {} failed", if failed.is_empty() { "ok" } else { "FAILED" }, ran - failed.len(), failed.len());
-    if !failed.is_empty() {
-        println!("failures: {}", failed.join(", "));
-        process::exit(101);
-    }
+    run_main(TESTS);
 }

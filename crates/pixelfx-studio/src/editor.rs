@@ -180,6 +180,22 @@ impl Editor {
         self.locked.as_deref()
     }
 
+    /// Runs `f` as one of the agent's own host tools: the lock of an agent turn refuses the author's edits, not the
+    /// agent's, so the turn keeps one writer at a time and the tools it calls still work.
+    pub fn as_agent<R>(&mut self, f: impl FnOnce(&mut Editor) -> R) -> R {
+        let held = self.locked.take();
+        let r = f(self);
+        self.locked = held;
+        r
+    }
+
+    /// The file on disk holds something the editor has not read: someone wrote it and the watcher has not reported it
+    /// yet (so a rebuild is on its way). False when nothing is open, and over a conflict, which waits for the author.
+    pub fn disk_ahead(&self) -> bool {
+        let Some(o) = &self.open else { return false };
+        !o.conflict && std::fs::read(&o.entry.path).is_ok_and(|b| crate::edit::hash(&b) != o.doc.hash())
+    }
+
     /// A rebuild of the preview started: the running build may not be the file's any more.
     pub fn rebuild_started(&mut self) {
         if let Some(o) = &mut self.open {
@@ -401,6 +417,9 @@ impl Editor {
     /// Drop every pending edit: the options go back to the file's values (the returned request shows them in the
     /// preview), the `Meta` edits are forgotten and the source buffer is the file again.
     pub fn discard(&mut self) -> Option<Request> {
+        if self.locked.is_some() {
+            return None;
+        }
         let o = self.open.as_mut()?;
         let had = Self::options_pending(o);
         o.current.clear();
@@ -1099,6 +1118,42 @@ fn draw(p: &mut Painter, t: f64, o: &Opts) {
         assert!(fx.ed.revert(1, false).is_err());
         fx.ed.lock(None);
         assert!(fx.ed.set_option("n", None, json!(3)).is_some());
+    }
+
+    #[test]
+    fn the_agents_own_tools_work_through_the_turn_lock_and_the_lock_comes_back() {
+        let mut fx = setup("ed-agent");
+        fx.ed.lock(Some("The agent is working.".into()));
+        // what the author moved before the turn is not dropped by a Discard during it
+        assert!(fx.ed.as_agent(|e| e.set_control("n", &json!(7))).is_some());
+        assert!(fx.ed.discard().is_none(), "the author's Discard is refused during the turn");
+        assert_eq!(fx.ed.option_value("n"), Some(json!(7)));
+        let c = fx.ed.as_agent(|e| e.save());
+        assert!(matches!(c, Commit::Written { entry: Some(_), rebuild: false }), "{c:?}");
+        assert_eq!(disk(&fx), SRC.replace("\"n\": 12", "\"n\": 7"));
+        // the author is still locked out afterwards
+        assert_eq!(fx.ed.locked(), Some("The agent is working."));
+        assert!(fx.ed.set_option("n", None, json!(3)).is_none());
+    }
+
+    #[test]
+    fn a_file_written_by_someone_else_is_ahead_of_the_editor_until_it_is_read() {
+        let mut fx = setup("ed-ahead");
+        assert!(!fx.ed.disk_ahead());
+        std::fs::write(&fx.path, SRC.replace("\"n\": 12", "\"n\": 13")).unwrap();
+        assert!(fx.ed.disk_ahead(), "the watcher has not reported it yet");
+        let h = crate::edit::hash(disk(&fx).as_bytes());
+        let fxd = fx.ed.on_disk_changes(&[Change { path: fx.path.clone(), hash: Some(h) }]);
+        assert!(fxd.rebuild);
+        assert!(!fx.ed.disk_ahead());
+        // a file that changed under pending edits waits for the author, so nothing is "on its way"
+        fx.ed.set_option("f", None, json!(0.9));
+        std::fs::write(&fx.path, SRC.replace("\"n\": 12", "\"n\": 14")).unwrap();
+        let h = crate::edit::hash(disk(&fx).as_bytes());
+        assert!(fx.ed.on_disk_changes(&[Change { path: fx.path.clone(), hash: Some(h) }]).conflict);
+        assert!(!fx.ed.disk_ahead());
+        fx.ed.close();
+        assert!(!fx.ed.disk_ahead());
     }
 
     #[test]

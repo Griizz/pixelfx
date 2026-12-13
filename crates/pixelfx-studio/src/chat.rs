@@ -1,0 +1,1099 @@
+//! The Chat panel without a window: the transcript and connection state ([`ChatState`]) that the panel draws, and the
+//! driver ([`Chat`]) that talks to `omp --mode rpc` on its own threads and keeps the state current. The panel only
+//! reads the state and calls the driver; nothing here blocks the UI thread.
+//!
+//! One turn at a time: while the agent works, sending is refused (the panel keeps the text in the box). The turn
+//! ends with the `prompt_result` of the prompt that started it, whatever else the agent did.
+
+use crate::host_tools::{self, Limits, StudioState};
+use crate::rpc::{CancelToken, Client, Event, HostToolCall, ImageContent, MessageEvent, PromptStatus, RpcError, SpawnConfig};
+use base64::engine::general_purpose::STANDARD;
+use base64::Engine as _;
+use serde_json::Value;
+use std::collections::HashMap;
+use std::ffi::OsStr;
+use std::sync::{Arc, Condvar, Mutex, MutexGuard};
+use std::thread;
+use std::time::{Duration, Instant};
+
+/// A tool result is kept (for the expanded row) up to this many characters.
+const RESULT_CHARS: usize = 6000;
+/// The collapsed tool row shows this much of the arguments.
+const SUMMARY_CHARS: usize = 90;
+/// Models of the picker the panel offers.
+const PICKER_ROWS: u32 = 60;
+
+// ---------------------------------------------------------------------------------------------------------
+// The state
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum Connection {
+    /// `omp` has not been started: it starts when the panel is first shown.
+    Idle,
+    Connecting,
+    Ready {
+        /// `omp --version`, when it could be read.
+        version: Option<String>,
+    },
+    Unavailable(Unavailable),
+    /// The process ended: a crash, or Studio closed it.
+    Exited { code: Option<i32>, detail: String },
+}
+
+/// Why the chat cannot start, with what the author does about it.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Unavailable {
+    MissingBinary { program: String },
+    /// `omp` has no login, API key or default model.
+    NoLogin { detail: String },
+    Failed { detail: String },
+}
+
+impl Unavailable {
+    pub fn title(&self) -> String {
+        match self {
+            Unavailable::MissingBinary { program } => format!("`{program}` was not found."),
+            Unavailable::NoLogin { .. } => "omp has no login.".to_string(),
+            Unavailable::Failed { .. } => "omp did not start.".to_string(),
+        }
+    }
+
+    pub fn hint(&self) -> String {
+        match self {
+            Unavailable::MissingBinary { program } => format!("Install omp so that `{program}` is on the PATH, then choose Retry. Studio works without it."),
+            Unavailable::NoLogin { detail } => format!("Run `omp` in a terminal and use /login (or set an API key), then choose Retry.\n{detail}"),
+            Unavailable::Failed { detail } => detail.clone(),
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Turn {
+    Idle,
+    Running,
+    /// Stop was pressed; the turn ends when `omp` says so.
+    Aborting,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TurnEnd {
+    Completed,
+    Aborted,
+    Failed,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ToolStatus {
+    Running,
+    Done,
+    Error,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct ToolItem {
+    pub id: String,
+    pub name: String,
+    pub args: Value,
+    pub status: ToolStatus,
+    /// The text of the result (pictures as `[image]`), cut at [`RESULT_CHARS`].
+    pub result: Option<String>,
+    pub expanded: bool,
+}
+
+impl ToolItem {
+    /// The collapsed row's text: the one string an argument object holds, else the compact JSON, shortened.
+    pub fn summary(&self) -> String {
+        let text = match self.args.as_object().filter(|o| o.len() == 1).and_then(|o| o.values().next()).and_then(Value::as_str) {
+            Some(s) => s.to_string(),
+            None if self.args.as_object().is_some_and(|o| o.is_empty()) || self.args.is_null() => String::new(),
+            None => self.args.to_string(),
+        };
+        shorten(&text.replace('\n', " "), SUMMARY_CHARS)
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum Item {
+    /// What the author typed, the Studio context line sent with it (shown muted) and whether a frame went along.
+    User { text: String, context: Option<String>, image: bool },
+    Assistant { id: String, text: String, done: bool },
+    Tool(ToolItem),
+    Notice(String),
+    Error(String),
+}
+
+/// A model the picker offers.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ModelChoice {
+    pub provider: String,
+    pub id: String,
+    /// `provider/id`, what the picker shows.
+    pub label: String,
+    pub current: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SendError {
+    /// The text is empty.
+    Empty,
+    NotReady,
+    /// A turn is running.
+    Busy,
+}
+
+impl std::fmt::Display for SendError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            SendError::Empty => "Type a message first.",
+            SendError::NotReady => "The agent is not connected.",
+            SendError::Busy => "The agent is still working: wait for it, or press Stop.",
+        })
+    }
+}
+
+/// Everything the panel draws.
+pub struct ChatState {
+    pub connection: Connection,
+    pub turn: Turn,
+    items: Vec<Item>,
+    by_message: HashMap<String, usize>,
+    by_tool: HashMap<String, usize>,
+    /// The assistant message being streamed.
+    open_assistant: Option<usize>,
+    /// The turn was started by a prompt of ours (its `prompt_result` ends it), as against `omp` waking on its own.
+    prompted: bool,
+    pub models: Vec<ModelChoice>,
+    /// Changes with every change of the state.
+    rev: u64,
+    /// Changes when the transcript is cleared: rows the panel measured are not the rows now.
+    epoch: u64,
+    /// The first row changed since [`ChatState::take_dirty`].
+    dirty_from: Option<usize>,
+    /// Counts the turns that ended, and how the last one did.
+    turns_ended: u64,
+    last_end: Option<TurnEnd>,
+    /// The tools of the current or last turn, in order.
+    turn_tools: Vec<String>,
+    /// The next connection replaces one that was used: say the conversation starts over.
+    reconnecting: bool,
+}
+
+impl Default for ChatState {
+    fn default() -> Self {
+        ChatState {
+            connection: Connection::Idle,
+            turn: Turn::Idle,
+            items: Vec::new(),
+            by_message: HashMap::new(),
+            by_tool: HashMap::new(),
+            open_assistant: None,
+            prompted: false,
+            models: Vec::new(),
+            rev: 0,
+            epoch: 0,
+            dirty_from: None,
+            turns_ended: 0,
+            last_end: None,
+            turn_tools: Vec::new(),
+            reconnecting: false,
+        }
+    }
+}
+
+fn shorten(s: &str, max: usize) -> String {
+    if s.chars().count() <= max {
+        return s.to_string();
+    }
+    let mut out: String = s.chars().take(max.saturating_sub(1)).collect();
+    out.push('…');
+    out
+}
+
+/// The text of a tool result's content blocks, pictures as `[image]`.
+fn result_text(result: Option<&Value>) -> String {
+    let Some(blocks) = result.and_then(|r| r.get("content")).and_then(Value::as_array) else { return String::new() };
+    let parts: Vec<String> = blocks
+        .iter()
+        .map(|b| match b.get("type").and_then(Value::as_str) {
+            Some("text") => b.get("text").and_then(Value::as_str).unwrap_or("").to_string(),
+            Some("image") => "[image]".to_string(),
+            _ => String::new(),
+        })
+        .filter(|s| !s.is_empty())
+        .collect();
+    shorten(&parts.join("\n"), RESULT_CHARS)
+}
+
+/// The text blocks of a finished assistant message.
+fn message_text(message: &Value) -> String {
+    let Some(blocks) = message.get("content").and_then(Value::as_array) else { return String::new() };
+    blocks.iter().filter(|b| b.get("type").and_then(Value::as_str) == Some("text")).filter_map(|b| b.get("text").and_then(Value::as_str)).collect::<Vec<_>>().join("\n\n")
+}
+
+fn role(m: &MessageEvent) -> Option<&str> {
+    m.message.get("role").and_then(Value::as_str)
+}
+
+/// A failure that says the login is what is missing.
+pub fn looks_like_no_login(text: &str) -> bool {
+    text.contains("No default model selected") || text.contains("No API key") || text.contains("/login")
+}
+
+impl ChatState {
+    pub fn items(&self) -> &[Item] {
+        &self.items
+    }
+
+    pub fn rev(&self) -> u64 {
+        self.rev
+    }
+
+    pub fn epoch(&self) -> u64 {
+        self.epoch
+    }
+
+    /// The first row that changed since the last call (rows from there on are to be drawn again).
+    pub fn take_dirty(&mut self) -> Option<usize> {
+        self.dirty_from.take()
+    }
+
+    pub fn turns_ended(&self) -> u64 {
+        self.turns_ended
+    }
+
+    pub fn last_end(&self) -> Option<TurnEnd> {
+        self.last_end
+    }
+
+    /// The tools called in the current or the last turn, in order.
+    pub fn turn_tools(&self) -> &[String] {
+        &self.turn_tools
+    }
+
+    pub fn current_model(&self) -> Option<&ModelChoice> {
+        self.models.iter().find(|m| m.current)
+    }
+
+    /// The text of the last assistant message.
+    pub fn last_assistant_text(&self) -> Option<&str> {
+        self.items.iter().rev().find_map(|i| match i {
+            Item::Assistant { text, .. } if !text.is_empty() => Some(text.as_str()),
+            _ => None,
+        })
+    }
+
+    fn touch(&mut self, i: usize) {
+        self.rev += 1;
+        self.dirty_from = Some(self.dirty_from.map_or(i, |d| d.min(i)));
+    }
+
+    fn push(&mut self, item: Item) -> usize {
+        self.items.push(item);
+        let i = self.items.len() - 1;
+        self.touch(i);
+        i
+    }
+
+    pub fn set_connection(&mut self, c: Connection) {
+        self.connection = c;
+        self.rev += 1;
+    }
+
+    pub fn notice(&mut self, text: impl Into<String>) {
+        self.push(Item::Notice(text.into()));
+    }
+
+    pub fn error(&mut self, text: impl Into<String>) {
+        self.push(Item::Error(text.into()));
+    }
+
+    /// Whether a message could be sent now: the panel asks before it does anything else for a turn.
+    pub fn can_send(&self, text: &str) -> Result<(), SendError> {
+        if !matches!(self.connection, Connection::Ready { .. }) {
+            return Err(SendError::NotReady);
+        }
+        if self.turn != Turn::Idle {
+            return Err(SendError::Busy);
+        }
+        if text.trim().is_empty() {
+            return Err(SendError::Empty);
+        }
+        Ok(())
+    }
+
+    /// Starts a turn with the author's message; refused while one runs.
+    pub fn send(&mut self, text: &str, context: Option<String>, image: bool) -> Result<(), SendError> {
+        self.can_send(text)?;
+        self.push(Item::User { text: text.to_string(), context, image });
+        self.turn = Turn::Running;
+        self.prompted = true;
+        self.turn_tools.clear();
+        Ok(())
+    }
+
+    /// Stop was pressed.
+    pub fn abort(&mut self) {
+        if self.turn == Turn::Running {
+            self.turn = Turn::Aborting;
+            self.rev += 1;
+        }
+    }
+
+    /// The transcript starts over (a new session).
+    pub fn clear(&mut self) {
+        self.items.clear();
+        self.by_message.clear();
+        self.by_tool.clear();
+        self.open_assistant = None;
+        self.epoch += 1;
+        self.rev += 1;
+        self.dirty_from = Some(0);
+    }
+
+    pub fn toggle_tool(&mut self, i: usize) {
+        if let Some(Item::Tool(t)) = self.items.get_mut(i) {
+            t.expanded = !t.expanded;
+            self.touch(i);
+        }
+    }
+
+    fn assistant(&mut self, id: Option<&str>) -> usize {
+        let found = match id {
+            Some(id) => self.by_message.get(id).copied(),
+            None => self.open_assistant,
+        };
+        if let Some(i) = found {
+            return i;
+        }
+        let i = self.push(Item::Assistant { id: id.unwrap_or("").to_string(), text: String::new(), done: false });
+        if let Some(id) = id {
+            self.by_message.insert(id.to_string(), i);
+        }
+        self.open_assistant = Some(i);
+        i
+    }
+
+    /// Ends the turn: whatever was still streaming or running is over.
+    fn finish_turn(&mut self, end: TurnEnd) -> TurnEnd {
+        self.turn = Turn::Idle;
+        self.prompted = false;
+        self.open_assistant = None;
+        for i in 0..self.items.len() {
+            let stop = match &mut self.items[i] {
+                Item::Assistant { done, .. } if !*done => {
+                    *done = true;
+                    true
+                }
+                Item::Tool(t) if t.status == ToolStatus::Running => {
+                    t.status = ToolStatus::Error;
+                    t.result = Some("Interrupted.".into());
+                    true
+                }
+                _ => false,
+            };
+            if stop {
+                self.touch(i);
+            }
+        }
+        self.turns_ended += 1;
+        self.last_end = Some(end);
+        self.rev += 1;
+        end
+    }
+
+    /// `omp` could not take the prompt at all.
+    pub fn prompt_failed(&mut self, why: &str) -> Option<TurnEnd> {
+        if self.turn == Turn::Idle {
+            return None;
+        }
+        self.error(why);
+        Some(self.finish_turn(TurnEnd::Failed))
+    }
+
+    /// The prompt was a command `omp` ran itself (a slash command): no agent turn, no `prompt_result`.
+    pub fn prompt_completed_locally(&mut self) -> Option<TurnEnd> {
+        (self.turn != Turn::Idle).then(|| self.finish_turn(TurnEnd::Completed))
+    }
+
+    /// Takes in one event of `omp`. Returns how the turn ended, when this event ended it.
+    pub fn on_event(&mut self, ev: &Event) -> Option<TurnEnd> {
+        match ev {
+            Event::AgentStart => {
+                if self.turn == Turn::Idle {
+                    self.turn = Turn::Running;
+                    self.prompted = false;
+                    self.turn_tools.clear();
+                    self.rev += 1;
+                }
+                None
+            }
+            // a turn that omp started by itself (background work) ends with the agent; ours with its prompt_result
+            Event::AgentEnd(a) if !self.prompted && self.turn != Turn::Idle && a.yielded_turn() => Some(self.finish_turn(TurnEnd::Completed)),
+            Event::MessageStart(m) if role(m) == Some("assistant") => {
+                self.assistant(m.message_id.as_deref());
+                None
+            }
+            Event::MessageUpdate(m) => {
+                if let Some(d) = m.text_delta().filter(|d| !d.is_empty()) {
+                    if role(m).is_none_or(|r| r == "assistant") {
+                        let i = self.assistant(m.message_id.as_deref());
+                        if let Item::Assistant { text, .. } = &mut self.items[i] {
+                            text.push_str(d);
+                        }
+                        self.touch(i);
+                    }
+                }
+                None
+            }
+            Event::MessageEnd(m) if role(m) == Some("assistant") => {
+                let i = self.assistant(m.message_id.as_deref());
+                let full = message_text(&m.message);
+                if let Item::Assistant { text, done, .. } = &mut self.items[i] {
+                    // the finished message is the authority over the deltas that built it
+                    if !full.is_empty() && *text != full {
+                        *text = full;
+                    }
+                    *done = true;
+                }
+                self.open_assistant = None;
+                self.touch(i);
+                None
+            }
+            Event::ToolExecutionStart(t) => {
+                let (Some(id), Some(name)) = (t.tool_call_id.as_deref(), t.tool_name.as_deref()) else { return None };
+                self.turn_tools.push(name.to_string());
+                let i = self.push(Item::Tool(ToolItem { id: id.to_string(), name: name.to_string(), args: t.extra.get("args").cloned().unwrap_or(Value::Null), status: ToolStatus::Running, result: None, expanded: false }));
+                self.by_tool.insert(id.to_string(), i);
+                None
+            }
+            Event::ToolExecutionEnd(t) => {
+                let &i = t.tool_call_id.as_deref().and_then(|id| self.by_tool.get(id))?;
+                if let Item::Tool(tool) = &mut self.items[i] {
+                    tool.status = if t.is_error == Some(true) { ToolStatus::Error } else { ToolStatus::Done };
+                    tool.result = Some(result_text(t.extra.get("result"))).filter(|r| !r.is_empty());
+                }
+                self.touch(i);
+                None
+            }
+            Event::Notice(n) => {
+                if n.level == "error" {
+                    self.error(n.message.clone());
+                } else {
+                    self.notice(n.message.clone());
+                }
+                None
+            }
+            Event::FrameError(e) => {
+                self.notice(format!("omp sent something Studio could not read: {e}"));
+                None
+            }
+            Event::PromptResult(p) if self.turn != Turn::Idle && self.prompted => {
+                match p.status {
+                    PromptStatus::Aborted => self.notice("Stopped."),
+                    PromptStatus::Error => {
+                        let msg = p.error.as_ref().map_or("The agent failed.", |e| e.message.as_str()).trim().to_string();
+                        let hint = if looks_like_no_login(&msg) { "\nRun `omp` in a terminal and use /login (or set an API key), then try again." } else { "" };
+                        self.error(format!("{msg}{hint}"));
+                    }
+                    PromptStatus::Completed | PromptStatus::Unknown => {}
+                }
+                Some(self.finish_turn(match p.status {
+                    PromptStatus::Aborted => TurnEnd::Aborted,
+                    PromptStatus::Error => TurnEnd::Failed,
+                    PromptStatus::Completed | PromptStatus::Unknown => TurnEnd::Completed,
+                }))
+            }
+            Event::Closed if self.turn != Turn::Idle => {
+                self.error("omp stopped while the agent was working.");
+                Some(self.finish_turn(TurnEnd::Failed))
+            }
+            _ => None,
+        }
+    }
+
+    /// One line on the chat, for the script's `status`.
+    pub fn status_line(&self) -> String {
+        let last = self.last_assistant_text().map(|t| shorten(&t.replace('\n', " "), 120));
+        format!("connection {:?}, turn {:?}, {} items, {} turns ended (last {:?}), tools of the last turn {:?}, last assistant text {:?}", self.connection, self.turn, self.items.len(), self.turns_ended, self.last_end, self.turn_tools, last)
+    }
+}
+
+// ---------------------------------------------------------------------------------------------------------
+// The driver
+
+/// What the panel shares with the threads that talk to `omp`.
+struct Shared {
+    state: Mutex<ChatState>,
+    changed: Condvar,
+    client: Mutex<Option<Client>>,
+}
+
+impl Shared {
+    fn lock(&self) -> MutexGuard<'_, ChatState> {
+        self.state.lock().unwrap_or_else(|p| p.into_inner())
+    }
+
+    fn update<R>(&self, f: impl FnOnce(&mut ChatState) -> R) -> R {
+        let r = f(&mut self.lock());
+        self.changed.notify_all();
+        r
+    }
+
+    fn client(&self) -> Option<Client> {
+        self.client.lock().unwrap_or_else(|p| p.into_inner()).clone()
+    }
+}
+
+/// How to start `omp`.
+pub struct Launch {
+    pub config: SpawnConfig,
+    /// Run `<program> --version` to show the version.
+    pub probe_version: bool,
+}
+
+/// The chat: its state, and the threads behind it.
+#[derive(Clone)]
+pub struct Chat {
+    shared: Arc<Shared>,
+}
+
+impl Default for Chat {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+fn omp_version(program: &OsStr) -> Option<String> {
+    let out = std::process::Command::new(program).arg("--version").output().ok().filter(|o| o.status.success())?;
+    let text = String::from_utf8_lossy(&out.stdout).trim().to_string();
+    Some(text.strip_prefix("omp/").map_or(text.clone(), str::to_string)).filter(|t| !t.is_empty())
+}
+
+enum SetupError {
+    NoLogin(String),
+    Failed(String),
+}
+
+impl From<RpcError> for SetupError {
+    fn from(e: RpcError) -> Self {
+        SetupError::Failed(e.to_string())
+    }
+}
+
+/// What a connection learned: the models the picker offers.
+fn setup(client: &Client) -> Result<Vec<ModelChoice>, SetupError> {
+    // the compact message updates: a stream of deltas, not the whole message every time. An old omp ignores it.
+    let _ = client.set_event_filter(None, true);
+    client.set_host_tools(&host_tools::definitions())?;
+    let available = client.get_available_models()?;
+    if available.is_empty() {
+        return Err(SetupError::NoLogin("omp has no model it can use: no login and no API key.".into()));
+    }
+    let picker = client.get_model_picker(None, Some(PICKER_ROWS)).unwrap_or_default();
+    let choice = |provider: &str, id: &str, current: bool| ModelChoice { provider: provider.to_string(), id: id.to_string(), label: format!("{provider}/{id}"), current };
+    let mut models: Vec<ModelChoice> = Vec::new();
+    // the Recent block repeats models of the list below it
+    for r in picker.rows.iter().filter(|r| r.role.is_none()) {
+        match models.iter_mut().find(|m| m.provider == r.provider && m.id == r.id) {
+            Some(m) => m.current |= r.current,
+            None => models.push(choice(&r.provider, &r.id, r.current)),
+        }
+    }
+    if models.is_empty() {
+        models = available.iter().map(|m| choice(&m.provider, &m.id, false)).collect();
+    }
+    Ok(models)
+}
+
+fn start_failure(program: &str, e: &RpcError) -> Unavailable {
+    if e.is_missing_binary() {
+        return Unavailable::MissingBinary { program: program.to_string() };
+    }
+    match e {
+        RpcError::ExitedBeforeReady { stderr, notices, .. } if looks_like_no_login(stderr) || notices.iter().any(|n| looks_like_no_login(n)) => {
+            let text = if stderr.trim().is_empty() { notices.join(" ") } else { stderr.trim().to_string() };
+            Unavailable::NoLogin { detail: shorten(text.lines().next().unwrap_or(""), 300) }
+        }
+        other => Unavailable::Failed { detail: other.to_string() },
+    }
+}
+
+impl Chat {
+    pub fn new() -> Chat {
+        Chat { shared: Arc::new(Shared { state: Mutex::new(ChatState::default()), changed: Condvar::new(), client: Mutex::new(None) }) }
+    }
+
+    pub fn read<R>(&self, f: impl FnOnce(&ChatState) -> R) -> R {
+        f(&self.shared.lock())
+    }
+
+    /// Changes the state from the panel (a tool row toggled, the model chosen).
+    pub fn update<R>(&self, f: impl FnOnce(&mut ChatState) -> R) -> R {
+        self.shared.update(f)
+    }
+
+    /// Waits until `pred` holds of the state; false at the timeout. For scripts and tests.
+    pub fn wait_for(&self, timeout: Duration, mut pred: impl FnMut(&ChatState) -> bool) -> bool {
+        let deadline = Instant::now() + timeout;
+        let mut g = self.shared.lock();
+        loop {
+            if pred(&g) {
+                return true;
+            }
+            let Some(left) = deadline.checked_duration_since(Instant::now()) else { return false };
+            g = self.shared.changed.wait_timeout(g, left).unwrap_or_else(|p| p.into_inner()).0;
+        }
+    }
+
+    /// Starts `omp` on its own thread (nothing when it is starting or running). The state says how it went.
+    pub fn connect(&self, launch: Launch, host: Arc<dyn StudioState>, limits: Limits) {
+        {
+            let mut s = self.shared.lock();
+            if matches!(s.connection, Connection::Connecting | Connection::Ready { .. }) {
+                return;
+            }
+            s.reconnecting = !s.items.is_empty();
+            s.set_connection(Connection::Connecting);
+        }
+        self.shared.changed.notify_all();
+        let shared = Arc::clone(&self.shared);
+        let spawned = thread::Builder::new().name("omp-chat".into()).spawn(move || run(&shared, launch, host, limits));
+        if let Err(e) = spawned {
+            self.shared.update(|s| s.set_connection(Connection::Unavailable(Unavailable::Failed { detail: format!("could not start a thread: {e}") })));
+        }
+    }
+
+    /// Sends the author's message with the Studio context line (and a picture). The text goes into the transcript at
+    /// once; the turn follows from `omp`'s events.
+    pub fn send(&self, text: &str, context: Option<String>, image: Option<ImageContent>) -> Result<(), SendError> {
+        let Some(client) = self.shared.client() else { return Err(SendError::NotReady) };
+        self.shared.lock().send(text, context.clone(), image.is_some())?;
+        self.shared.changed.notify_all();
+        let message = match &context {
+            Some(c) => format!("{c}\n\n{text}"),
+            None => text.to_string(),
+        };
+        let shared = Arc::clone(&self.shared);
+        thread::Builder::new()
+            .name("omp-prompt".into())
+            .spawn(move || {
+                let images: Vec<ImageContent> = image.into_iter().collect();
+                match client.prompt(&message, &images, None) {
+                    Ok(ack) if ack.completed_locally() => drop(shared.update(|s| s.prompt_completed_locally())),
+                    Ok(_) => {}
+                    Err(e) => drop(shared.update(|s| s.prompt_failed(&e.to_string()))),
+                }
+            })
+            .expect("spawn the prompt thread");
+        Ok(())
+    }
+
+    /// Stops the turn.
+    pub fn abort(&self) {
+        let Some(client) = self.shared.client() else { return };
+        self.shared.update(ChatState::abort);
+        let shared = Arc::clone(&self.shared);
+        thread::Builder::new()
+            .name("omp-abort".into())
+            .spawn(move || {
+                if let Err(e) = client.abort() {
+                    shared.update(|s| s.notice(format!("Could not stop the agent: {e}")));
+                }
+            })
+            .expect("spawn the abort thread");
+    }
+
+    /// Starts a new `omp` session (between turns): the agent forgets the conversation and the transcript clears.
+    pub fn new_session(&self) {
+        let Some(client) = self.shared.client() else { return };
+        if self.read(|s| s.turn != Turn::Idle) {
+            return;
+        }
+        let shared = Arc::clone(&self.shared);
+        thread::Builder::new()
+            .name("omp-session".into())
+            .spawn(move || match client.new_session() {
+                Ok(()) => {
+                    // a new session may start with its own tools
+                    let _ = client.set_host_tools(&host_tools::definitions());
+                    shared.update(|s| {
+                        s.clear();
+                        s.notice("New session: the agent does not remember the conversation before it.");
+                    });
+                }
+                Err(e) => shared.update(|s| s.error(format!("Could not start a new session: {e}"))),
+            })
+            .expect("spawn the session thread");
+    }
+
+    /// Chooses the model for the next turns.
+    pub fn set_model(&self, provider: &str, id: &str) {
+        let Some(client) = self.shared.client() else { return };
+        let (provider, id) = (provider.to_string(), id.to_string());
+        let shared = Arc::clone(&self.shared);
+        thread::Builder::new()
+            .name("omp-model".into())
+            .spawn(move || match client.set_model(&provider, &id, None) {
+                Ok(_) => shared.update(|s| {
+                    for m in &mut s.models {
+                        m.current = m.provider == provider && m.id == id;
+                    }
+                    s.rev += 1;
+                }),
+                Err(e) => shared.update(|s| s.error(format!("Could not select {provider}/{id}: {e}"))),
+            })
+            .expect("spawn the model thread");
+    }
+
+    /// Closes `omp` (the app is quitting, or the author chose to): the running turn is stopped, then the process is
+    /// given `grace` to exit before it is killed. Blocks up to `grace`.
+    pub fn close(&self, grace: Duration) {
+        let client = self.shared.client.lock().unwrap_or_else(|p| p.into_inner()).take();
+        if let Some(c) = client {
+            if self.read(|s| s.turn != Turn::Idle) {
+                let _ = c.abort();
+            }
+            c.close(grace);
+        }
+    }
+}
+
+/// The thread of one `omp` process: start it, set it up, then serve its events until it ends.
+fn run(shared: &Arc<Shared>, launch: Launch, host: Arc<dyn StudioState>, limits: Limits) {
+    let program = launch.config.program.to_string_lossy().into_owned();
+    let version = launch.probe_version.then(|| omp_version(&launch.config.program)).flatten();
+    let (client, events) = match Client::spawn(launch.config) {
+        Ok(p) => p,
+        Err(e) => {
+            shared.update(|s| s.set_connection(Connection::Unavailable(start_failure(&program, &e))));
+            return;
+        }
+    };
+    let models = match setup(&client) {
+        Ok(m) => m,
+        Err(e) => {
+            let unavailable = match e {
+                SetupError::NoLogin(detail) => Unavailable::NoLogin { detail },
+                SetupError::Failed(detail) => Unavailable::Failed { detail },
+            };
+            client.close(Duration::from_secs(2));
+            shared.update(|s| s.set_connection(Connection::Unavailable(unavailable)));
+            return;
+        }
+    };
+    *shared.client.lock().unwrap_or_else(|p| p.into_inner()) = Some(client.clone());
+    shared.update(|s| {
+        s.models = models;
+        if std::mem::take(&mut s.reconnecting) {
+            s.notice("Connected again: this is a new omp session, the agent does not remember the conversation above.");
+        }
+        s.set_connection(Connection::Ready { version });
+    });
+
+    for ev in events {
+        match ev {
+            Event::HostToolCall(call) => serve_host_call(&client, &host, &limits, call),
+            other => {
+                shared.update(|s| s.on_event(&other));
+            }
+        }
+    }
+
+    let exit = client.close(Duration::from_secs(2));
+    *shared.client.lock().unwrap_or_else(|p| p.into_inner()) = None;
+    let detail = client.stderr_tail().lines().rev().find(|l| !l.trim().is_empty()).unwrap_or("").trim().to_string();
+    shared.update(|s| s.set_connection(Connection::Exited { code: exit.code, detail }));
+}
+
+/// Runs a host tool call on its own thread: it may wait for a build, and `omp` may cancel it.
+fn serve_host_call(client: &Client, host: &Arc<dyn StudioState>, limits: &Limits, call: HostToolCall) {
+    let (client, host, limits) = (client.clone(), Arc::clone(host), limits.clone());
+    let spawned = thread::Builder::new().name("studio-host-tool".into()).spawn(move || {
+        let cancel: CancelToken = call.cancel_token();
+        let result = host_tools::handle(&*host, &limits, &call.tool_name, &call.arguments, &cancel);
+        // a cancelled call is answered too: omp ignores a result it no longer waits for
+        let _ = client.host_tool_result(&call.id, &result);
+    });
+    if let Err(e) = spawned {
+        eprintln!("pixelfx-studio: could not serve a host tool call: {e}");
+    }
+}
+
+/// The picture of the shown frame as an attachment for the prompt.
+pub fn png_attachment(png: &[u8]) -> ImageContent {
+    ImageContent { mime_type: "image/png".into(), data: STANDARD.encode(png) }
+}
+
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    /// An event from the frame `omp` writes. (The client's own decoder is exercised by the fake-omp tests.)
+    fn ev(v: Value) -> Event {
+        fn de<T: serde::de::DeserializeOwned>(v: Value) -> T {
+            serde_json::from_value(v).unwrap()
+        }
+        match v["type"].as_str().unwrap() {
+            "agent_start" => Event::AgentStart,
+            "agent_end" => Event::AgentEnd(de(v)),
+            "message_start" => Event::MessageStart(de(v)),
+            "message_update" => Event::MessageUpdate(de(v)),
+            "message_end" => Event::MessageEnd(de(v)),
+            "tool_execution_start" => Event::ToolExecutionStart(de(v)),
+            "tool_execution_end" => Event::ToolExecutionEnd(de(v)),
+            "prompt_result" => Event::PromptResult(de(v)),
+            "notice" => Event::Notice(de(v)),
+            other => panic!("not an event of the test: {other}"),
+        }
+    }
+
+    fn ready() -> ChatState {
+        ChatState { connection: Connection::Ready { version: None }, ..ChatState::default() }
+    }
+
+    fn start_msg(id: &str) -> Event {
+        ev(json!({"type":"message_start","messageId":id,"message":{"role":"assistant","content":[]}}))
+    }
+
+    fn delta(id: &str, d: &str) -> Event {
+        ev(json!({"type":"message_update","messageId":id,"message":{"role":"assistant"},"assistantMessageEvent":{"type":"text_delta","contentIndex":0,"delta":d}}))
+    }
+
+    fn end_msg(id: &str, blocks: Value) -> Event {
+        ev(json!({"type":"message_end","messageId":id,"message":{"role":"assistant","content":blocks}}))
+    }
+
+    fn result(status: &str) -> Event {
+        ev(json!({"type":"prompt_result","agentInvoked":true,"status":status,"sessionSettled":true}))
+    }
+
+    fn tool_start(id: &str, name: &str, args: Value) -> Event {
+        ev(json!({"type":"tool_execution_start","toolCallId":id,"toolName":name,"args":args}))
+    }
+
+    fn tool_end(id: &str, name: &str, is_error: bool, content: Value) -> Event {
+        ev(json!({"type":"tool_execution_end","toolCallId":id,"toolName":name,"isError":is_error,"result":{"content":content}}))
+    }
+
+    fn texts(s: &ChatState) -> Vec<String> {
+        s.items()
+            .iter()
+            .map(|i| match i {
+                Item::User { text, .. } => format!("user: {text}"),
+                Item::Assistant { text, done, .. } => format!("assistant{}: {text}", if *done { "" } else { " (streaming)" }),
+                Item::Tool(t) => format!("tool {} {:?}", t.name, t.status),
+                Item::Notice(t) => format!("notice: {t}"),
+                Item::Error(t) => format!("error: {t}"),
+            })
+            .collect()
+    }
+
+    #[test]
+    fn a_reply_streams_in_order_and_the_finished_message_has_the_last_word() {
+        let mut s = ready();
+        s.send("hello", Some("Studio context: none.".into()), false).unwrap();
+        assert_eq!(s.turn, Turn::Running);
+        s.on_event(&ev(json!({"type":"agent_start"})));
+        s.on_event(&ev(json!({"type":"message_start","messageId":"u1","message":{"role":"user"}})));
+        s.on_event(&start_msg("a1"));
+        s.on_event(&delta("a1", "Hel"));
+        s.on_event(&delta("a1", "lo "));
+        assert_eq!(texts(&s), ["user: hello", "assistant (streaming): Hello "], "the author's own message is not added twice");
+        s.on_event(&tool_start("t1", "studio_state", json!({})));
+        s.on_event(&end_msg("a1", json!([{"type":"text","text":"Hello there"},{"type":"toolCall","id":"t1","name":"studio_state","arguments":{}}])));
+        s.on_event(&tool_end("t1", "studio_state", false, json!([{"type":"text","text":"{}"}])));
+        s.on_event(&start_msg("a2"));
+        s.on_event(&delta("a2", "Done."));
+        s.on_event(&end_msg("a2", json!([{"type":"text","text":"Done."}])));
+        assert_eq!(texts(&s), ["user: hello", "assistant: Hello there", "tool studio_state Done", "assistant: Done."]);
+        assert_eq!(s.turn, Turn::Running, "the agent ending is not the turn ending: the prompt_result is");
+        s.on_event(&ev(json!({"type":"agent_end","messages":[],"yielded":true})));
+        assert_eq!(s.turn, Turn::Running);
+        assert_eq!(s.on_event(&result("completed")), Some(TurnEnd::Completed));
+        assert_eq!((s.turn, s.turns_ended(), s.last_end()), (Turn::Idle, 1, Some(TurnEnd::Completed)));
+        assert_eq!(s.turn_tools(), ["studio_state"]);
+        assert_eq!(s.last_assistant_text(), Some("Done."));
+    }
+
+    #[test]
+    fn a_message_of_only_tool_calls_leaves_an_empty_finished_row_for_the_panel_to_skip() {
+        let mut s = ready();
+        s.send("go", None, false).unwrap();
+        s.on_event(&start_msg("a1"));
+        s.on_event(&end_msg("a1", json!([{"type":"toolCall","id":"t1","name":"read","arguments":{"path":"x"}}])));
+        assert_eq!(s.items()[1], Item::Assistant { id: "a1".into(), text: String::new(), done: true });
+        assert_eq!(s.last_assistant_text(), None);
+    }
+
+    #[test]
+    fn tool_rows_show_running_then_done_or_error_with_the_result_text_and_toggle_open() {
+        let mut s = ready();
+        s.send("go", None, false).unwrap();
+        s.on_event(&tool_start("t1", "read", json!({"path":"skills/pixelfx/SKILL.md"})));
+        s.on_event(&tool_start("t2", "studio_frames", json!({"spread":4,"zoom":2})));
+        let Item::Tool(t) = &s.items()[1] else { panic!() };
+        assert_eq!((t.status, t.summary().as_str()), (ToolStatus::Running, "skills/pixelfx/SKILL.md"));
+        let Item::Tool(t2) = &s.items()[2] else { panic!() };
+        assert_eq!(t2.summary(), r#"{"spread":4,"zoom":2}"#);
+        s.on_event(&tool_end("t2", "studio_frames", true, json!([{"type":"text","text":"No effect is open."},{"type":"image","mimeType":"image/png","data":"AAAA"}])));
+        s.on_event(&tool_end("t1", "read", false, json!([{"type":"text","text":"# pixelfx"}])));
+        let Item::Tool(t) = &s.items()[1] else { panic!() };
+        assert_eq!((t.status, t.result.as_deref(), t.expanded), (ToolStatus::Done, Some("# pixelfx"), false));
+        let Item::Tool(t2) = &s.items()[2] else { panic!() };
+        assert_eq!((t2.status, t2.result.as_deref()), (ToolStatus::Error, Some("No effect is open.\n[image]")));
+        s.take_dirty();
+        s.toggle_tool(1);
+        let Item::Tool(t) = &s.items()[1] else { panic!() };
+        assert!(t.expanded);
+        assert_eq!(s.take_dirty(), Some(1), "only the row that was opened is drawn again");
+    }
+
+    #[test]
+    fn only_the_rows_that_changed_are_reported_dirty() {
+        let mut s = ready();
+        s.send("go", None, false).unwrap();
+        s.on_event(&start_msg("a1"));
+        assert_eq!(s.take_dirty(), Some(0), "the user row and the new row are new");
+        assert_eq!(s.take_dirty(), None);
+        s.on_event(&delta("a1", "x"));
+        assert_eq!(s.take_dirty(), Some(1));
+        s.on_event(&tool_start("t1", "read", json!({})));
+        s.on_event(&delta("a1", "y"));
+        assert_eq!(s.take_dirty(), Some(1), "the lowest of the rows that changed");
+    }
+
+    #[test]
+    fn streaming_appends_in_place_instead_of_copying_the_text_each_time() {
+        let mut s = ready();
+        s.send("go", None, false).unwrap();
+        s.on_event(&start_msg("a1"));
+        let mut grown = 0;
+        let mut cap = 0;
+        for _ in 0..5000 {
+            s.on_event(&delta("a1", "word "));
+            let Item::Assistant { text, .. } = &s.items()[1] else { panic!() };
+            if text.capacity() != cap {
+                cap = text.capacity();
+                grown += 1;
+            }
+        }
+        assert!(grown < 40, "the buffer reallocated {grown} times for 5000 deltas");
+        let Item::Assistant { text, .. } = &s.items()[1] else { panic!() };
+        assert_eq!(text.len(), 25_000);
+    }
+
+    #[test]
+    fn a_failed_prompt_shows_the_error_once_and_ends_the_turn_and_a_missing_login_says_what_to_do() {
+        let mut s = ready();
+        s.send("go", None, false).unwrap();
+        let e = ev(json!({"type":"prompt_result","agentInvoked":false,"status":"error","error":{"message":"No API key found for anthropic.\n\nUse /login, set an API key environment variable","retryable":false},"sessionSettled":true}));
+        assert_eq!(s.on_event(&e), Some(TurnEnd::Failed));
+        assert_eq!(s.turn, Turn::Idle);
+        let Item::Error(t) = &s.items()[1] else { panic!("{:?}", s.items()) };
+        assert!(t.starts_with("No API key found for anthropic.") && t.contains("Run `omp` in a terminal and use /login"), "{t}");
+        // the legacy error response and a repeated result are not a second error or a second end
+        assert_eq!(s.on_event(&e), None);
+        assert_eq!(s.items().len(), 2);
+        s.send("again", None, false).unwrap();
+        assert_eq!(s.turn, Turn::Running);
+    }
+
+    #[test]
+    fn stop_ends_with_a_notice_and_only_the_prompt_result_returns_to_idle() {
+        let mut s = ready();
+        s.send("go", None, false).unwrap();
+        s.on_event(&start_msg("a1"));
+        s.on_event(&delta("a1", "Wor"));
+        s.on_event(&tool_start("t1", "bash", json!({"command":"sleep 100"})));
+        s.abort();
+        assert_eq!(s.turn, Turn::Aborting);
+        assert_eq!(s.send("more", None, false), Err(SendError::Busy), "still busy until omp says it stopped");
+        assert_eq!(s.on_event(&result("aborted")), Some(TurnEnd::Aborted));
+        assert_eq!(texts(&s), ["user: go", "assistant: Wor", "tool bash Error", "notice: Stopped."]);
+        let Item::Tool(t) = &s.items()[2] else { panic!() };
+        assert_eq!(t.result.as_deref(), Some("Interrupted."));
+        assert_eq!(s.turn, Turn::Idle);
+    }
+
+    #[test]
+    fn sending_while_a_turn_runs_is_refused_and_changes_nothing() {
+        let mut s = ready();
+        s.send("first", None, false).unwrap();
+        s.on_event(&start_msg("a1"));
+        let (items, rev) = (s.items().to_vec(), s.rev());
+        assert_eq!(s.send("second", None, false), Err(SendError::Busy));
+        assert_eq!((s.items(), s.rev(), s.turn), (items.as_slice(), rev, Turn::Running));
+        assert_eq!(ready().send("  \n", None, false), Err(SendError::Empty));
+        assert_eq!(ChatState::default().send("x", None, false), Err(SendError::NotReady));
+    }
+
+    #[test]
+    fn a_turn_omp_starts_by_itself_ends_with_the_agent() {
+        let mut s = ready();
+        s.on_event(&ev(json!({"type":"agent_start"})));
+        assert_eq!(s.turn, Turn::Running);
+        s.on_event(&start_msg("a1"));
+        s.on_event(&end_msg("a1", json!([{"type":"text","text":"A background job finished."}])));
+        assert_eq!(s.on_event(&ev(json!({"type":"agent_end","messages":[],"yielded":true}))), Some(TurnEnd::Completed));
+        assert_eq!(s.turn, Turn::Idle);
+    }
+
+    #[test]
+    fn the_process_ending_mid_turn_is_an_error_turn_and_nothing_else_is_reported() {
+        let mut s = ready();
+        s.send("go", None, false).unwrap();
+        s.on_event(&start_msg("a1"));
+        s.on_event(&delta("a1", "Part"));
+        assert_eq!(s.on_event(&Event::Closed), Some(TurnEnd::Failed));
+        assert_eq!(texts(&s), ["user: go", "assistant: Part", "error: omp stopped while the agent was working."]);
+        assert_eq!(s.on_event(&Event::Closed), None, "no turn, no second error");
+    }
+
+    #[test]
+    fn a_new_session_clears_the_transcript_and_tells_the_panel_to_start_over() {
+        let mut s = ready();
+        s.send("go", None, false).unwrap();
+        s.on_event(&start_msg("a1"));
+        s.on_event(&result("completed"));
+        let epoch = s.epoch();
+        s.clear();
+        assert!(s.items().is_empty());
+        assert_eq!((s.epoch(), s.take_dirty()), (epoch + 1, Some(0)));
+        // ids from the old session do not find rows in the new one
+        s.on_event(&delta("a1", "late"));
+        assert_eq!(texts(&s), ["assistant (streaming): late"]);
+    }
+
+    #[test]
+    fn notices_of_omp_are_rows_and_errors_are_error_rows() {
+        let mut s = ready();
+        s.on_event(&ev(json!({"type":"notice","level":"warning","message":"Context is 90% full"})));
+        s.on_event(&ev(json!({"type":"notice","level":"error","message":"Could not restore model a/b"})));
+        assert_eq!(texts(&s), ["notice: Context is 90% full", "error: Could not restore model a/b"]);
+    }
+
+    #[test]
+    fn long_tool_arguments_and_results_are_shortened() {
+        let t = ToolItem { id: "t".into(), name: "bash".into(), args: json!({"command": "x".repeat(300)}), status: ToolStatus::Done, result: None, expanded: false };
+        let s = t.summary();
+        assert_eq!(s.chars().count(), SUMMARY_CHARS);
+        assert!(s.ends_with('…'));
+        let big = json!({"content":[{"type":"text","text":"y".repeat(20_000)}]});
+        assert_eq!(result_text(Some(&big)).chars().count(), RESULT_CHARS);
+    }
+
+    #[test]
+    fn a_start_failure_names_what_the_author_does() {
+        let missing = RpcError::Spawn { program: "omp".into(), source: std::io::Error::from(std::io::ErrorKind::NotFound) };
+        assert_eq!(start_failure("omp", &missing), Unavailable::MissingBinary { program: "omp".into() });
+        assert!(Unavailable::MissingBinary { program: "omp".into() }.hint().contains("Install omp"));
+        let nologin = RpcError::ExitedBeforeReady { code: Some(1), notices: vec![], stderr: "No default model selected. Use /login, set an API key environment variable.\nmore".into() };
+        let u = start_failure("omp", &nologin);
+        assert_eq!(u, Unavailable::NoLogin { detail: "No default model selected. Use /login, set an API key environment variable.".into() });
+        assert!(u.hint().contains("/login"));
+        let other = RpcError::ExitedBeforeReady { code: Some(2), notices: vec![], stderr: "panic: whatever".into() };
+        assert!(matches!(start_failure("omp", &other), Unavailable::Failed { detail } if detail.contains("panic: whatever")));
+    }
+}

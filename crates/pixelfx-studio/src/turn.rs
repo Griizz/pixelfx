@@ -1,0 +1,162 @@
+//! What an agent turn does to the editors, without a window: it locks them (one writer at a time) and takes a snapshot
+//! of the effects tree when it starts, so that what the agent's own tools wrote can be reverted as one history entry.
+
+use crate::editor::Editor;
+use crate::history::{Pending, Scope};
+
+/// The reason the editors give while the agent works (the read-only banner, the Source panel).
+pub const LOCK_REASON: &str = "The agent is working: editing is paused until it is done.";
+
+/// The turn that is running, and the history entry of the last one that changed files.
+#[derive(Default)]
+pub struct TurnTracker {
+    active: Option<Option<Pending>>,
+    last: Option<u32>,
+}
+
+impl TurnTracker {
+    pub fn is_active(&self) -> bool {
+        self.active.is_some()
+    }
+
+    /// The history entry of the last turn that changed files, until the next turn starts.
+    pub fn last(&self) -> Option<u32> {
+        self.last
+    }
+
+    /// A turn starts: the editors lock, and the tree is snapshotted (the label is the author's message). A snapshot
+    /// that cannot be taken leaves the turn without a revert, and says so in the error.
+    pub fn begin(&mut self, editor: &mut Editor, label: &str) -> Result<(), String> {
+        if self.active.is_some() {
+            return Ok(());
+        }
+        self.last = None;
+        editor.lock(Some(LOCK_REASON.to_string()));
+        let snapshot = editor.history_mut().begin(label, &Scope::tree());
+        match snapshot {
+            Ok(p) => {
+                self.active = Some(Some(p));
+                Ok(())
+            }
+            Err(e) => {
+                self.active = Some(None);
+                Err(format!("The turn cannot be reverted: the history snapshot failed: {e}"))
+            }
+        }
+    }
+
+    /// The turn ended: the editors unlock, and the files it changed become a history entry. Returns its number.
+    pub fn end(&mut self, editor: &mut Editor) -> Option<u32> {
+        let pending = self.active.take()?;
+        editor.lock(None);
+        let n = editor.history_mut().finish(pending?).ok().flatten();
+        self.last = n;
+        n
+    }
+
+    /// The entry was reverted (or the author no longer wants the button).
+    pub fn forget(&mut self) {
+        self.last = None;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::history::Status;
+    use crate::scan::{EffectEntry, FX_DIR};
+    use crate::testutil::Tmp;
+    use serde_json::json;
+
+    const SRC: &str = "use pixelfx::core::*;\npub static EFFECT: Effect = Effect { meta: Meta { name: \"x\", options: r##\"{ \"n\": 12 }\"##, ..Meta::DEFAULT }, ..Effect::EMPTY };\n";
+
+    fn setup(name: &str) -> (Tmp, Editor) {
+        let tmp = Tmp::new(name);
+        for (id, text) in [("fire/torch", SRC), ("ice/frost", SRC)] {
+            tmp.put(&format!("{FX_DIR}/{id}.rs"), text);
+        }
+        tmp.put(&format!("{FX_DIR}/index.rs"), "// index\n");
+        let mut ed = Editor::new(tmp.path()).unwrap();
+        ed.open(&EffectEntry { id: "fire/torch".into(), path: tmp.join(format!("{FX_DIR}/fire/torch.rs")), lib_path: None }).unwrap();
+        ed.built();
+        (tmp, ed)
+    }
+
+    #[test]
+    fn a_turn_locks_the_editors_and_what_the_agent_wrote_is_one_entry_that_reverts_whole() {
+        let (tmp, mut ed) = setup("turn-basic");
+        let mut t = TurnTracker::default();
+        t.begin(&mut ed, "Make it bluer").unwrap();
+        assert!(t.is_active());
+        assert_eq!(ed.locked(), Some(LOCK_REASON));
+        assert!(ed.set_option("n", None, json!(3)).is_none(), "the author is locked out");
+        // the agent's own edit tools write two files, one of them new
+        tmp.put(&format!("{FX_DIR}/fire/torch.rs"), &SRC.replace("12", "13"));
+        tmp.put(&format!("{FX_DIR}/fire/ember.rs"), SRC);
+        let n = t.end(&mut ed).expect("the turn changed files");
+        assert_eq!((t.is_active(), t.last(), ed.locked()), (false, Some(n), None));
+        let e = ed.history().entry(n).unwrap();
+        assert_eq!((e.label.as_str(), e.changes.len()), ("Make it bluer", 2));
+        assert_eq!(ed.history().status(n), Some(Status::Revertable));
+        let r = ed.revert(n, false).unwrap();
+        assert_eq!((r.restored.len(), r.removed.len()), (1, 1));
+        assert_eq!(tmp.read(&format!("{FX_DIR}/fire/torch.rs")), SRC);
+        assert!(!tmp.join(format!("{FX_DIR}/fire/ember.rs")).exists());
+        t.forget();
+        assert_eq!(t.last(), None);
+    }
+
+    #[test]
+    fn a_turn_that_changed_nothing_leaves_no_entry_and_no_revert() {
+        let (_tmp, mut ed) = setup("turn-none");
+        let mut t = TurnTracker::default();
+        t.begin(&mut ed, "Explain").unwrap();
+        assert_eq!(t.end(&mut ed), None);
+        assert_eq!((t.last(), ed.history().entries().len(), ed.locked()), (None, 0, None));
+        assert_eq!(t.end(&mut ed), None, "ending twice does nothing");
+    }
+
+    #[test]
+    fn the_entry_is_by_number_over_the_whole_tree_so_switching_effects_mid_turn_is_safe() {
+        let (tmp, mut ed) = setup("turn-switch");
+        let mut t = TurnTracker::default();
+        t.begin(&mut ed, "Edit two effects").unwrap();
+        tmp.put(&format!("{FX_DIR}/fire/torch.rs"), &SRC.replace("12", "14"));
+        // the agent opens another effect (studio_open) and edits that one too
+        ed.open(&EffectEntry { id: "ice/frost".into(), path: tmp.join(format!("{FX_DIR}/ice/frost.rs")), lib_path: None }).unwrap();
+        ed.built();
+        tmp.put(&format!("{FX_DIR}/ice/frost.rs"), &SRC.replace("12", "15"));
+        let n = t.end(&mut ed).unwrap();
+        assert_eq!(ed.history().entry(n).unwrap().changes.len(), 2);
+        ed.revert(n, false).unwrap();
+        assert_eq!(tmp.read(&format!("{FX_DIR}/fire/torch.rs")), SRC);
+        assert_eq!(tmp.read(&format!("{FX_DIR}/ice/frost.rs")), SRC, "the effect that is open now was restored too");
+    }
+
+    #[test]
+    fn editing_after_the_turn_makes_the_revert_ask_first() {
+        let (tmp, mut ed) = setup("turn-edited");
+        let mut t = TurnTracker::default();
+        t.begin(&mut ed, "x").unwrap();
+        tmp.put(&format!("{FX_DIR}/fire/torch.rs"), &SRC.replace("12", "13"));
+        let n = t.end(&mut ed).unwrap();
+        tmp.put(&format!("{FX_DIR}/fire/torch.rs"), &SRC.replace("12", "99"));
+        assert!(matches!(ed.history().status(n), Some(Status::EditedSince(_))));
+        assert!(ed.revert(n, false).is_err());
+        assert!(ed.revert(n, true).is_ok());
+    }
+
+    #[test]
+    fn a_turn_that_begins_twice_is_one_turn_and_a_new_turn_forgets_the_last_entry() {
+        let (tmp, mut ed) = setup("turn-twice");
+        let mut t = TurnTracker::default();
+        t.begin(&mut ed, "first").unwrap();
+        t.begin(&mut ed, "again").unwrap();
+        tmp.put(&format!("{FX_DIR}/fire/torch.rs"), &SRC.replace("12", "13"));
+        assert!(t.end(&mut ed).is_some());
+        assert!(t.last().is_some());
+        t.begin(&mut ed, "second").unwrap();
+        assert_eq!(t.last(), None);
+        t.end(&mut ed);
+    }
+}
