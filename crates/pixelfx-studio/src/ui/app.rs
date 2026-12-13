@@ -46,6 +46,9 @@ pub struct Pic {
     pub width: f32,
     pub height: f32,
     pub zoom: u32,
+    /// Device pixels per picture pixel and the window's scale: what positions over the picture are scaled by.
+    pub device_zoom: usize,
+    pub scale: f32,
 }
 
 #[derive(PartialEq, Eq, Hash)]
@@ -263,6 +266,7 @@ impl Studio {
         if self.run_script(now, cx) {
             changed = true;
         }
+        self.sync_fit(cx);
         // a dump wants a frame with something in it: the middle of the clip, held
         if self.dump.is_some() && !self.dumped_frame && self.state.ready.is_some() && !self.state.is_rendering() {
             self.dumped_frame = true;
@@ -377,6 +381,54 @@ impl Studio {
         cx.notify();
     }
 
+    /// The box's edge is dragged to `along` (picture pixels): the fit moves live, pending, and the picture is not
+    /// rendered again until the pointer is released.
+    pub fn drag_fit_edge(&mut self, edge: crate::fitbox::Edge, along: f64, cx: &mut Context<Self>) {
+        let Some(v) = self.state.fit_view() else { return };
+        if let Some(fit) = crate::fitbox::drag_fit(v.reach, v.fit, v.origin, edge, along).filter(|f| *f != v.fit) {
+            self.set_fit(fit, cx);
+        }
+    }
+
+    /// The effect's fit changes: pending until a save, like a `Meta` field.
+    pub fn set_fit(&mut self, fit: [f64; 2], cx: &mut Context<Self>) {
+        self.notice = self.editor.set_fit(fit).err().map(|b| b.to_string());
+        self.state.fit = self.editor.fit();
+        cx.notify();
+    }
+
+    /// The pointer is up: a fit that needs more margin than the picture has is rendered again.
+    pub fn fit_released(&mut self, cx: &mut Context<Self>) {
+        if self.state.grown() {
+            let r = self.state.render_request();
+            self.issue(r, cx);
+        }
+    }
+
+    /// "Reset fit": the file's fit again.
+    pub fn reset_fit(&mut self, cx: &mut Context<Self>) {
+        if let Some(f) = self.editor.file_fit() {
+            self.set_fit(f, cx);
+        }
+    }
+
+    pub fn set_fit_box(&mut self, on: bool, cx: &mut Context<Self>) {
+        let r = self.state.set_fit_box(on);
+        self.issue(r, cx);
+    }
+
+    /// The preview shows the editor's fit (pending or the file's), whatever changed it.
+    fn sync_fit(&mut self, cx: &mut Context<Self>) {
+        if self.editor.id() != self.state.id.as_deref() {
+            return;
+        }
+        let fit = self.editor.fit();
+        if fit != self.state.fit {
+            let r = self.state.set_fit(fit);
+            self.issue(r, cx);
+        }
+    }
+
     /// The conflict banner's "Reload": take the file on disk, drop the edits.
     pub fn reload_source(&mut self, cx: &mut Context<Self>) {
         match self.editor.reload_from_disk() {
@@ -456,6 +508,11 @@ impl Studio {
             Cmd::Reset(k) => self.reset_option(&k, cx),
             Cmd::ResetAll => self.reset_options(cx),
             Cmd::Meta(k, v) => self.set_meta(&k, &MetaInput::Number(v), cx),
+            Cmd::Box(on) => self.set_fit_box(on, cx),
+            Cmd::Fit(w, h) => {
+                self.set_fit([w, h], cx);
+                self.fit_released(cx);
+            }
             Cmd::Revert(n) => self.revert(n, false, cx),
             Cmd::RevertLast => match self.editor.history().entries().last().map(|e| e.n) {
                 Some(n) => self.revert(n, false, cx),
@@ -471,7 +528,7 @@ impl Studio {
             Cmd::Sleep(ms) => self.script_until = now + Duration::from_millis(ms),
             Cmd::Status => {
                 let h = self.editor.history();
-                eprintln!("studio-script: status: effect {:?}, builds {}, source loads {}, file {:?} bytes, history {:?}, notice {:?}, blocked {:?}, changed options {:?}, pending meta {:?}, dirty {}", self.editor.id(), self.build_gen, self.source_gen, self.editor.text().map(str::len), h.entries().iter().map(|e| format!("#{} {} {:?}", e.n, e.label, h.status(e.n))).collect::<Vec<_>>(), self.notice, self.editor.blocked(), self.editor.changed_options(), self.editor.meta_pending(), self.editor.dirty());
+                eprintln!("studio-script: status: effect {:?}, builds {}, source loads {}, file {:?} bytes, history {:?}, notice {:?}, blocked {:?}, changed options {:?}, pending meta {:?}, dirty {}, fit {:?} (file {:?}, pending {}), box {}, margin {}, overflow {:?}", self.editor.id(), self.build_gen, self.source_gen, self.editor.text().map(str::len), h.entries().iter().map(|e| format!("#{} {} {:?}", e.n, e.label, h.status(e.n))).collect::<Vec<_>>(), self.notice, self.editor.blocked(), self.editor.changed_options(), self.editor.meta_pending(), self.editor.dirty(), self.editor.fit(), self.editor.file_fit(), self.editor.fit_pending(), self.state.fit_box, self.state.margin, self.state.fit_view().map(|v| v.overflow));
             }
             Cmd::Quit => {
                 self.end_session();
@@ -592,7 +649,7 @@ impl Studio {
             }
         };
         let (width, height) = logical_size(p.w as usize, p.h as usize, dz, scale);
-        Some(Pic { image, width, height, zoom })
+        Some(Pic { image, width, height, zoom, device_zoom: dz, scale })
     }
 }
 

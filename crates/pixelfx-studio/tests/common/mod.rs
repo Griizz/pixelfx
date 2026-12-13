@@ -40,7 +40,7 @@ pub fn build(entry: &EffectEntry) -> (PreviewBuild, PathBuf) {
 }
 
 pub fn request(id: u32, order: &[usize], planes: &[Plane]) -> RenderRequest {
-    RenderRequest { id, fps: None, seed: None, bg: "none".into(), order: order.to_vec(), planes: planes.to_vec() }
+    RenderRequest { id, fps: None, seed: None, bg: "none".into(), order: order.to_vec(), planes: planes.to_vec(), margin: 0 }
 }
 
 /// The alpha-visible pixels of a plane as (x, y).

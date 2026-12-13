@@ -4,6 +4,7 @@ pub mod rpc;
 pub mod catalog;
 pub mod edit;
 pub mod editor;
+pub mod fitbox;
 pub mod controls;
 pub mod history;
 pub mod jsonspan;

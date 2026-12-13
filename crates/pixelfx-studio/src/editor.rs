@@ -325,6 +325,34 @@ impl Editor {
         o.meta_view.as_ref().or(o.model.as_ref()).map_or_else(Vec::new, knobs::meta_rows)
     }
 
+    /// The fit of the file's `canvas: reach!(..)`; `None` when the effect has no `reach!` canvas the editor can rewrite
+    /// (a `fixed!` one, a fit that is not two literals, a file that does not parse).
+    pub fn file_fit(&self) -> Option<[f64; 2]> {
+        let f = self.open.as_ref()?.model.as_ref()?.meta_field("canvas")?;
+        crate::fitbox::parse_canvas(&f.text).map(|s| s.fit)
+    }
+
+    /// The fit the preview's box shows: the pending one, else the file's. `None` when `file_fit` is.
+    pub fn fit(&self) -> Option<[f64; 2]> {
+        let file = self.file_fit()?;
+        let pending = self.open.as_ref()?.meta_pending.iter().find_map(|(k, i)| match i {
+            MetaInput::Fit(f) if k == "canvas" => Some(*f),
+            _ => None,
+        });
+        Some(pending.unwrap_or(file))
+    }
+
+    /// Whether a fit is waiting for a save.
+    pub fn fit_pending(&self) -> bool {
+        self.open.as_ref().is_some_and(|o| o.meta_pending.iter().any(|(k, _)| k == "canvas"))
+    }
+
+    /// Set the effect's fit: pending until a save like any `Meta` edit (a rebuild shows it). The file's own value takes
+    /// it back to the file's; an effect whose `canvas` the editor cannot rewrite takes nothing (`file_fit` is `None`).
+    pub fn set_fit(&mut self, fit: [f64; 2]) -> Result<(), Blocked> {
+        self.set_meta("canvas", &MetaInput::Fit(fit))
+    }
+
     /// Set a `Meta` field. The edit is pending until a save: a rebuild is needed to show it, and the file is not
     /// written. A value the field already has takes the field back to the file's.
     pub fn set_meta(&mut self, key: &str, input: &MetaInput) -> Result<(), Blocked> {
@@ -636,8 +664,12 @@ fn draw(p: &mut Painter, t: f64, o: &Opts) {
     }
 
     fn setup(name: &str) -> Fx {
+        setup_src(name, SRC)
+    }
+
+    fn setup_src(name: &str, src: &str) -> Fx {
         let tmp = Tmp::new(name);
-        let path = tmp.put(&format!("{FX_DIR}/{REL}"), SRC);
+        let path = tmp.put(&format!("{FX_DIR}/{REL}"), src);
         tmp.put(&format!("{FX_DIR}/fire/_lib.rs"), "pub fn helper() {}\n");
         tmp.put(&format!("{FX_DIR}/index.rs"), "// index\n");
         let mut ed = Editor::new(tmp.path()).unwrap();
@@ -1088,6 +1120,129 @@ fn draw(p: &mut Painter, t: f64, o: &Opts) {
         assert_eq!(fx.ed.history().status(n), Some(Status::Reverted));
         // the revert was Studio's own write: the watcher drops it
         assert!(fx.ed.own_writes().consume(&fx.path, Some(crate::edit::hash(SRC.as_bytes()))));
+    }
+
+    /// `SRC` with a `canvas` field.
+    fn with_canvas(canvas: &str) -> String {
+        SRC.replace("        name: \"x\",\n", &format!("        name: \"x\",\n        canvas: {canvas},\n"))
+    }
+
+    #[test]
+    fn a_dragged_fit_is_pending_until_save_which_writes_only_the_canvas_field() {
+        let src = with_canvas("reach!(extent)");
+        let mut fx = setup_src("ed-fit", &src);
+        assert_eq!((fx.ed.file_fit(), fx.ed.fit(), fx.ed.fit_pending()), (Some([1.0, 1.0]), Some([1.0, 1.0]), false));
+        fx.ed.set_fit([1.2, 1.0]).unwrap();
+        assert_eq!(disk(&fx), src, "nothing is written while the box is dragged");
+        assert_eq!((fx.ed.fit(), fx.ed.file_fit(), fx.ed.fit_pending(), fx.ed.dirty()), (Some([1.2, 1.0]), Some([1.0, 1.0]), true, true));
+        // the Meta panel keeps working with the fit pending
+        assert!(fx.ed.meta_rows().iter().any(|r| r.key == "duration"));
+        let c = fx.ed.save();
+        assert!(matches!(c, Commit::Written { rebuild: true, entry: Some(_) }), "{c:?}");
+        assert_eq!(disk(&fx), src.replace("reach!(extent)", "reach!(extent, fit: [1.2, 1.0])"));
+        assert_eq!((fx.ed.file_fit(), fx.ed.fit_pending(), fx.ed.dirty()), (Some([1.2, 1.0]), false, false));
+        assert_eq!(fx.ed.history().entries().len(), 1);
+
+        // back at the default fit the field is written short again
+        fx.ed.set_fit([1.0, 1.0]).unwrap();
+        assert!(fx.ed.fit_pending());
+        fx.ed.save();
+        assert_eq!(disk(&fx), src);
+    }
+
+    #[test]
+    fn a_fit_goes_into_the_same_write_as_the_other_pending_edits() {
+        let src = with_canvas("reach!(|o: &Opts| Extent::new(1.0, 2.0, 3.0, 4.0), fit: [1.5, 0.5],)");
+        let mut fx = setup_src("ed-fit-all", &src);
+        fx.ed.set_fit([2.0, 0.85]).unwrap();
+        fx.ed.set_meta("duration", &MetaInput::Number(1.5)).unwrap();
+        fx.ed.set_option("f", None, json!(0.7));
+        let c = fx.ed.save();
+        assert!(matches!(c, Commit::Written { rebuild: true, entry: Some(_) }), "{c:?}");
+        let want = src.replace("fit: [1.5, 0.5],)", "fit: [2.0, 0.85])").replace("duration: 2.0", "duration: 1.5").replace("\"f\": 0.5", "\"f\": 0.7");
+        assert_eq!(disk(&fx), want, "the closure keeps its bytes");
+        assert_eq!(fx.ed.history().entries().len(), 1, "one write, one entry");
+    }
+
+    #[test]
+    fn setting_the_files_own_fit_is_no_edit_and_discard_restores_it() {
+        let src = with_canvas("reach!(extent, fit: [1.2, 1.0])");
+        let mut fx = setup_src("ed-fit-discard", &src);
+        fx.ed.set_fit([1.2, 1.0]).unwrap();
+        assert!(!fx.ed.fit_pending() && !fx.ed.dirty());
+        // moving away and back leaves nothing pending
+        fx.ed.set_fit([2.0, 1.0]).unwrap();
+        assert_eq!(fx.ed.fit(), Some([2.0, 1.0]));
+        fx.ed.set_fit([1.2, 1.0]).unwrap();
+        assert!(!fx.ed.dirty());
+        fx.ed.set_fit([3.0, 3.0]).unwrap();
+        assert!(fx.ed.dirty());
+        fx.ed.discard();
+        assert_eq!((fx.ed.fit(), fx.ed.dirty()), (Some([1.2, 1.0]), false));
+        assert_eq!(disk(&fx), src);
+        assert_eq!(fx.ed.save(), Commit::Nothing);
+    }
+
+    #[test]
+    fn an_effect_whose_canvas_the_editor_cannot_rewrite_has_no_fit_to_edit() {
+        // no canvas field at all, a fixed one, a fit that is not two literals
+        for (i, src) in [SRC.to_string(), with_canvas("fixed!(size: [32.0, 24.0], origin: [16.0, 12.0])"), with_canvas("reach!(extent, fit: SOME_FIT)")].into_iter().enumerate() {
+            let mut fx = setup_src(&format!("ed-nofit-{i}"), &src);
+            assert_eq!(fx.ed.fit(), None, "case {i}");
+            fx.ed.set_fit([2.0, 2.0]).unwrap();
+            assert!(!fx.ed.dirty() && fx.ed.save() == Commit::Nothing, "case {i}");
+            assert_eq!(disk(&fx), src);
+        }
+    }
+
+    #[test]
+    fn a_pending_fit_is_refused_next_to_source_edits_and_not_written_over_a_changed_file() {
+        let src = with_canvas("reach!(extent)");
+        let mut fx = setup_src("ed-fit-source", &src);
+        fx.ed.set_fit([1.2, 1.0]).unwrap();
+        fx.ed.set_buffer(&src.replace("0.35", "0.36"));
+        assert_eq!(fx.ed.save(), Commit::Blocked(Blocked::MetaAndSource));
+        assert_eq!(disk(&fx), src);
+        fx.ed.discard();
+        fx.ed.set_buffer(&src.replace("0.35", "0.36"));
+        assert_eq!(fx.ed.set_fit([1.3, 1.0]), Err(Blocked::DirtyBuffer));
+
+        // another writer changed the file: nothing is written and the fit stays pending (a conflict)
+        let mut fx = setup_src("ed-fit-stale", &src);
+        fx.ed.set_fit([1.2, 1.0]).unwrap();
+        let theirs = src.replace("duration: 2.0", "duration: 3.0");
+        std::fs::write(&fx.path, &theirs).unwrap();
+        assert_eq!(fx.ed.save(), Commit::Stale);
+        assert_eq!(disk(&fx), theirs);
+        assert_eq!(fx.ed.fit(), Some([1.2, 1.0]));
+    }
+
+    #[test]
+    fn a_pending_fit_survives_an_unrelated_change_on_disk_and_goes_when_the_canvas_changed_under_it() {
+        let src = with_canvas("reach!(extent)");
+        let mut fx = setup_src("ed-fit-disk", &src);
+        fx.ed.set_fit([1.2, 1.0]).unwrap();
+        let theirs = src.replace("duration: 2.0", "duration: 3.0");
+        std::fs::write(&fx.path, &theirs).unwrap();
+        fx.ed.on_disk_changes(&[Change { path: fx.path.clone(), hash: Some(crate::edit::hash(theirs.as_bytes())) }]);
+        assert!(fx.ed.conflict());
+        fx.ed.keep_mine().unwrap();
+        assert_eq!(fx.ed.fit(), Some([1.2, 1.0]), "kept");
+        fx.ed.save();
+        assert_eq!(disk(&fx), theirs.replace("reach!(extent)", "reach!(extent, fit: [1.2, 1.0])"));
+
+        let mut fx = setup_src("ed-fit-fixed", &src);
+        fx.ed.set_fit([1.2, 1.0]).unwrap();
+        let theirs = src.replace("reach!(extent)", "fixed!(size: [32.0, 24.0], origin: [16.0, 12.0])");
+        std::fs::write(&fx.path, &theirs).unwrap();
+        fx.ed.on_disk_changes(&[Change { path: fx.path.clone(), hash: Some(crate::edit::hash(theirs.as_bytes())) }]);
+        fx.ed.keep_mine().unwrap();
+        assert_eq!((fx.ed.fit(), fx.ed.dirty()), (None, false), "the field is no reach! any more: nothing to write");
+        // another disk change drops it the same way a reload does
+        let mut fx = setup_src("ed-fit-reload", &src);
+        fx.ed.set_fit([1.2, 1.0]).unwrap();
+        fx.ed.reload_from_disk().unwrap();
+        assert!(!fx.ed.fit_pending());
     }
 }
 

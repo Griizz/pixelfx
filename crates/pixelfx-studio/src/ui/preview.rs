@@ -3,6 +3,7 @@
 use super::app::Studio;
 use super::banner::banner;
 use super::controls::controls;
+use super::fitbox::fit_overlay;
 use super::dock_panel;
 use gpui_kit::component::slider::{Slider, SliderEvent, SliderState};
 use gpui_kit::component::{ActiveTheme as _, ElementExt as _};
@@ -83,14 +84,17 @@ impl Render for PreviewPanel {
                 }
             });
         stage = match pic {
-            Some(p) => stage.child(img(ImageSource::Render(p.image)).w(px(p.width)).h(px(p.height)).flex_none().object_fit(ObjectFit::Fill).opacity(if dim { 0.4 } else { 1.0 })),
+            Some(p) => {
+                let overlay = (!dim).then(|| st.fit_view().map(|v| fit_overlay(&studio_entity, &v, &p, cx))).flatten();
+                stage.child(div().relative().flex_none().w(px(p.width)).h(px(p.height)).child(img(ImageSource::Render(p.image.clone())).w(px(p.width)).h(px(p.height)).flex_none().object_fit(ObjectFit::Fill).opacity(if dim { 0.4 } else { 1.0 })).children(overlay))
+            }
             None if st.id.is_none() => stage.child(div().text_sm().text_color(cx.theme().colors.muted_foreground).child("Pick an effect in the list.")),
             None => stage,
         };
 
         let mut col = div().size_full().flex().flex_col();
         if st.id.is_some() {
-            col = col.child(controls(&studio_entity, st, scale, zoom));
+            col = col.child(controls(&studio_entity, st, scale, zoom, cx));
         }
         if let Some(b) = &st.banner {
             col = col.child(banner(b, cx));

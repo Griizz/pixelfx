@@ -1,6 +1,7 @@
 //! What the editor panels show and write, decided without a window: slider ranges and steps, the option rows, the
 //! meta rows, colours, and the source text each edit becomes.
 
+use crate::fitbox;
 use crate::jsonspan::Kind;
 use crate::model::{EffectModel, MetaField, MetaValue, OptionsModel};
 use crate::rewrite::TextEdit;
@@ -197,10 +198,15 @@ pub fn meta_rows(m: &EffectModel) -> Vec<MetaRow> {
 pub enum MetaInput {
     Number(f64),
     Bool(bool),
+    /// The fit `[width, height]` of the `canvas` field's `reach!`.
+    Fit([f64; 2]),
 }
 
 /// The edit that sets a `Meta` field, keeping an integer field integer.
 pub fn meta_edit(f: &MetaField, input: &MetaInput) -> Option<TextEdit> {
+    if let MetaInput::Fit(fit) = input {
+        return fit_edit(f, *fit);
+    }
     if !f.value.is_literal() {
         return None;
     }
@@ -210,6 +216,16 @@ pub fn meta_edit(f: &MetaField, input: &MetaInput) -> Option<TextEdit> {
         _ => return None,
     };
     (text != f.text).then_some(TextEdit { span: f.span.start..f.span.end, text })
+}
+
+/// The edit that gives the `canvas` field's `reach!` the fit; none when the field is not one the editor can rewrite
+/// or already has it. Only the field's own bytes change, the reach expression keeps its text.
+fn fit_edit(f: &MetaField, fit: [f64; 2]) -> Option<TextEdit> {
+    if f.key != "canvas" {
+        return None;
+    }
+    let src = fitbox::parse_canvas(&f.text)?;
+    (src.fit != fit).then(|| TextEdit { span: f.span.start..f.span.end, text: fitbox::canvas_text(&src.head, &src.reach, fit) })
 }
 
 // ---------------------------------------------------------------------------------------------------------

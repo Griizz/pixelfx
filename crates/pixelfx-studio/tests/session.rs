@@ -110,3 +110,42 @@ fn a_file_that_does_not_compile_is_a_build_banner_and_opening_another_effect_rep
     assert_eq!(state.banner, None);
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn the_fit_box_shows_the_canvas_inside_a_margin_and_a_wider_fit_renders_with_more() {
+    if !have_cargo() {
+        return;
+    }
+    let session = Session::start(repo());
+    let mut state = PreviewState::default();
+    open(&session, &mut state, &fixture("fx_reach"));
+    pump(&session, &mut state, |s| s.ready.is_some() && !s.is_rendering());
+    assert!(state.box_available() && state.fit_view().is_none(), "known to have a reach, the box is off");
+    assert_eq!(state.shown().map(|s| (s.plane.w, s.plane.h, s.margin)), Some((40, 36, 0)));
+
+    // on: the picture grows by the margin on every side and the box is the canvas in it
+    let r = state.set_fit_box(true).unwrap();
+    session.send(Request::Render(r));
+    pump(&session, &mut state, |s| !s.is_rendering());
+    let m = state.margin as u32;
+    assert_eq!(state.shown().map(|s| (s.plane.w, s.plane.h)), Some((40 + 2 * m, 36 + 2 * m)));
+    state.set_fit(Some([1.2, 1.0]));
+    let v = state.fit_view().unwrap();
+    assert_eq!((v.rect.x, v.rect.y, v.rect.w, v.rect.h), (m as i32, m as i32, 40, 36));
+    assert_eq!(v.overflow, [0, 0, 0, 0]);
+
+    // a satellite past the box: this look draws outside it, and a fit that takes it in removes the overflow
+    session.send(Request::Opts(json!({"wide": 14.0})));
+    let r = state.render_request().unwrap();
+    session.send(Request::Render(r));
+    pump(&session, &mut state, |s| !s.is_rendering());
+    let v = state.fit_view().unwrap();
+    assert!(v.overflow[2] > 0 && v.overflow[0] == 0, "{:?}", v.overflow);
+    let more = state.set_fit(Some([2.0, 1.0])).expect("a wider box needs more margin");
+    assert!(more.margin > m as usize);
+    session.send(Request::Render(more));
+    pump(&session, &mut state, |s| !s.is_rendering());
+    let v = state.fit_view().unwrap();
+    assert_eq!(v.overflow, [0, 0, 0, 0]);
+    assert_eq!(v.built.x, state.margin as i32, "the built box is still the canvas");
+}

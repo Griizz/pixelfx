@@ -7,7 +7,7 @@ use crate::protocol::Plane;
 use crate::state::PreviewState;
 use crate::view::backdrops;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::{Selectable as _, Sizable as _};
+use gpui_kit::component::{ActiveTheme as _, Disableable as _, Selectable as _, Sizable as _};
 use gpui_kit::{div, App, Entity, IntoElement, ParentElement as _, Styled as _, Window};
 
 fn row() -> gpui_kit::Div {
@@ -26,7 +26,7 @@ fn speed_label(s: f64) -> String {
 }
 
 /// Two rows of buttons: transport and playback on the first, what to look at on the second.
-pub fn controls(studio: &Entity<Studio>, st: &PreviewState, scale: f32, zoom: u32) -> impl IntoElement {
+pub fn controls(studio: &Entity<Studio>, st: &PreviewState, scale: f32, zoom: u32, cx: &App) -> impl IntoElement {
     let pb = &st.playback;
     let play = {
         let s = studio.clone();
@@ -73,6 +73,27 @@ pub fn controls(studio: &Entity<Studio>, st: &PreviewState, scale: f32, zoom: u3
             .child(Button::new("zoom-fit").small().selected(st.zoom.is_none()).label("Fit").on_click(move |_, _, cx: &mut App| c.update(cx, |s, cx| s.zoom_fit(cx))))
     };
 
+    let fit_box = {
+        let s = studio.clone();
+        let on = st.fit_box;
+        Button::new("fit-box").small().selected(on).disabled(!on && !st.box_available()).label("Box").tooltip("Show the effect's canvas over the picture and what is drawn outside it; drag its edges to change the fit").on_click(move |_, _, cx: &mut App| s.update(cx, |s, cx| s.set_fit_box(!on, cx)))
+    };
+
+    // the fit being edited: its factors and size, what this look draws past it, and the way back
+    let mut fit_row = None;
+    if let Some(v) = st.fit_view() {
+        let c = &cx.theme().colors;
+        let mut r = row().gap_3().text_xs().child(div().text_color(c.muted_foreground).child(v.readout()));
+        if let Some(t) = v.overflow_text() {
+            r = r.child(div().text_color(c.warning).child(t));
+        }
+        if v.changed && v.editable {
+            let s = studio.clone();
+            r = r.child(Button::new("fit-reset").small().label("Reset fit").tooltip("Back to the fit in the file").on_click(move |_, _, cx: &mut App| s.update(cx, |s, cx| s.reset_fit(cx))));
+        }
+        fit_row = Some(r);
+    }
+
     div()
         .w_full()
         .p_2()
@@ -80,5 +101,6 @@ pub fn controls(studio: &Entity<Studio>, st: &PreviewState, scale: f32, zoom: u3
         .flex_col()
         .gap_1()
         .child(row().gap_3().child(row().child(play).child(step("prev", "-1", -1)).child(step("next", "+1", 1)).child(again).child(repeat)).child(speeds).child(seed))
-        .child(row().gap_3().child(views).child(backs).child(zoom_row))
+        .child(row().gap_3().child(views).child(backs).child(zoom_row).child(fit_box))
+        .children(fit_row)
 }

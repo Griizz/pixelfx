@@ -1,6 +1,7 @@
 mod common;
 
 use common::*;
+use pixelfx_studio::fitbox::box_rect;
 use pixelfx_studio::protocol::{Plane, RunnerError};
 use pixelfx_studio::supervisor::{Outcome, SupEvent, Supervisor};
 use serde_json::json;
@@ -184,4 +185,88 @@ fn a_newer_render_supersedes_a_running_one() {
     let d1 = done1.expect("render 1 ended before render 2");
     assert!(d1.superseded && frames1 < 6, "{d1:?} {frames1}");
     assert!(!done2.unwrap().superseded);
+}
+
+/// The pixels of a plane inside the canvas of a render with `margin` px round it.
+fn inside(p: &pixelfx_studio::protocol::PlaneFrame, margin: usize) -> Vec<u8> {
+    let (w, h) = (p.w as usize, p.h as usize);
+    (margin..h - margin).flat_map(|y| p.rgba[(y * w + margin) * 4..(y * w + w - margin) * 4].to_vec()).collect()
+}
+
+#[test]
+fn a_reach_effect_reports_its_canvas_and_the_box_of_its_fit_is_the_canvas() {
+    if !have_cargo() {
+        return;
+    }
+    let (mut sup, _) = start("fx_reach", Duration::from_secs(30));
+    for (opts, reach) in [(json!({}), [10.0; 4]), (json!({ "radius": 20.0 }), [20.0; 4])] {
+        sup.opts(opts).unwrap();
+        let (d, planes) = done(sup.render_blocking(request(1, &[], &[Plane::Base])).unwrap());
+        // the reach is that of the options of this render, before the fit; the fit is the effect's own
+        assert_eq!((d.reach, d.fit), (Some(reach), Some([1.2, 1.0])));
+        let (w, h) = (planes[0].w as usize, planes[0].h as usize);
+        let b = box_rect(reach, [1.2, 1.0], d.origin, 0);
+        assert_eq!((b.x, b.y, b.w as usize, b.h as usize), (0, 0, w, h), "the box of the built fit is the canvas");
+        // and a larger fit grows it around the same origin without moving the origin
+        let big = box_rect(reach, [2.0, 1.0], d.origin, 0);
+        assert!(big.x < 0 && big.w as usize > w && big.h as usize == h);
+    }
+}
+
+#[test]
+fn the_box_a_render_reports_holds_every_pixel_drawn_and_a_fixed_canvas_has_no_reach() {
+    if !have_cargo() {
+        return;
+    }
+    let (mut sup, _) = start("fx_reach", Duration::from_secs(30));
+    let (d, planes) = done(sup.render_blocking(request(1, &[], &[Plane::Base])).unwrap());
+    let [x, y, w, h] = d.drawn.expect("something was drawn");
+    let (xs, ys): (Vec<usize>, Vec<usize>) = planes.iter().flat_map(lit).unzip();
+    assert_eq!((x as usize, y as usize), (*xs.iter().min().unwrap(), *ys.iter().min().unwrap()));
+    assert_eq!(((x + w) as usize - 1, (y + h) as usize - 1), (*xs.iter().max().unwrap(), *ys.iter().max().unwrap()), "the box is as tight as the pixels");
+    // a satellite far out of the canvas is cut off by it, and lands in the margin of a render that has one
+    sup.opts(json!({ "wide": 30.0 })).unwrap();
+    let mut req = request(2, &[], &[Plane::Base]);
+    req.margin = 40;
+    let (d, planes) = done(sup.render_blocking(req).unwrap());
+    let [x, _, w, _] = d.drawn.unwrap();
+    assert_eq!((planes[0].w, planes[0].h), (40 + 80, 36 + 80));
+    assert!(x + w > 40 + 40, "drawn passes the right of the canvas: {:?}", d.drawn);
+
+    let (mut sup, _) = start("fx_draw", Duration::from_secs(30));
+    let (d, _) = done(sup.render_blocking(request(1, &[], &[Plane::Base])).unwrap());
+    assert_eq!((d.reach, d.fit, d.origin), (None, None, [16.0, 12.0]));
+}
+
+#[test]
+fn a_render_with_a_margin_is_the_same_canvas_with_room_round_it() {
+    if !have_cargo() {
+        return;
+    }
+    let (mut sup, _) = start("fx_reach", Duration::from_secs(30));
+    let planes = [Plane::Base, Plane::Light, Plane::Composite];
+    let (_, plain) = done(sup.render_blocking(request(1, &[], &planes)).unwrap());
+    let mut req = request(2, &[], &planes);
+    req.margin = 7;
+    let (d, with) = done(sup.render_blocking(req).unwrap());
+    assert_eq!(with.len(), plain.len());
+    for (a, b) in plain.iter().zip(&with) {
+        assert_eq!((a.frame, a.plane), (b.frame, b.plane));
+        assert_eq!((b.w, b.h), (a.w + 14, a.h + 14));
+        assert_eq!(inside(b, 7), a.rgba, "frame {} {}: the canvas is what it was without the margin", a.frame, a.plane.name());
+    }
+    // the drawing is placed with the margin included
+    let [x, y, _, _] = d.drawn.unwrap();
+    assert!(x >= 7 && y >= 7, "{:?}", d.drawn);
+
+    // the backdrop's ground stays at the effect's origin: the floor's first row is there, in a column nothing reaches
+    let mut req = request(3, &[0], &[Plane::Composite]);
+    req.bg = "ground".into();
+    req.margin = 7;
+    let (d, p) = done(sup.render_blocking(req).unwrap());
+    let w = p[0].w as usize;
+    let at = |y: usize| &p[0].rgba[(y * w) * 4..(y * w) * 4 + 4];
+    let ground = 7 + d.origin[1] as usize;
+    assert_eq!(at(ground), [0x4a, 0x42, 0x63, 0xff], "the floor's edge");
+    assert_eq!(at(ground - 1), [0x15, 0x13, 0x1d, 0xff], "sky above it");
 }

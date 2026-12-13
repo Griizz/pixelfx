@@ -57,6 +57,9 @@ pub struct RenderRequest {
     /// paints every frame in order whatever this says, and sends the listed ones.
     pub order: Vec<usize>,
     pub planes: Vec<Plane>,
+    /// Pixels added around the canvas (`RenderOpts::margin`): what the effect draws outside its canvas lands there. The
+    /// planes are `canvas + 2 * margin` large. 0: the canvas alone.
+    pub margin: usize,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -76,6 +79,9 @@ impl Command {
                     "cmd": "render", "id": r.id, "bg": r.bg, "order": r.order,
                     "planes": r.planes.iter().map(|p| p.name()).collect::<Vec<_>>(),
                 });
+                if r.margin > 0 {
+                    o["margin"] = json!(r.margin);
+                }
                 if let Some(f) = r.fps {
                     o["fps"] = json!(f);
                 }
@@ -115,6 +121,7 @@ impl Command {
                     bg: v.get("bg").and_then(Value::as_str).unwrap_or("none").to_string(),
                     order,
                     planes,
+                    margin: v.get("margin").and_then(Value::as_u64).unwrap_or(0) as usize,
                 }))
             }
             Some("quit") => Ok(Command::Quit),
@@ -136,7 +143,7 @@ pub struct Ready {
     pub sim: bool,
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Done {
     pub id: u32,
     pub ms: f64,
@@ -146,6 +153,16 @@ pub struct Done {
     pub frames: usize,
     /// A newer command arrived and the render stopped early.
     pub superseded: bool,
+    /// The effect's reach for the options of this render, before its fit (`l`, `t`, `r`, `b`, from the origin): `None`
+    /// for an effect with a fixed canvas.
+    pub reach: Option<[f64; 4]>,
+    /// The fit the effect is built with (`[width, height]`): `None` for a fixed canvas.
+    pub fit: Option<[f64; 2]>,
+    /// The effect's origin in the canvas of this render, margin not included.
+    pub origin: [f64; 2],
+    /// The box (`x`, `y`, `w`, `h`, in plane pixels, margin included) around everything the frames sent drew, over all
+    /// layers: `None` when nothing showed.
+    pub drawn: Option<[u32; 4]>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -170,7 +187,10 @@ impl Event {
                 "event": "ready", "name": r.name, "size": r.size, "origin": r.origin, "fps": r.fps, "duration": r.duration,
                 "loop": r.loop_, "frames": r.frames, "sim": r.sim,
             }),
-            Event::Done(d) => json!({ "event": "done", "id": d.id, "ms": d.ms, "layers": d.layers, "frames": d.frames, "superseded": d.superseded }),
+            Event::Done(d) => json!({
+                "event": "done", "id": d.id, "ms": d.ms, "layers": d.layers, "frames": d.frames, "superseded": d.superseded,
+                "reach": d.reach, "fit": d.fit, "origin": d.origin, "drawn": d.drawn,
+            }),
             Event::Error(e) => json!({ "event": "error", "id": e.id, "message": e.message, "location": e.location }),
         }
     }
@@ -182,6 +202,11 @@ impl Event {
             Ok([a.first().and_then(Value::as_f64).unwrap_or(0.0), a.get(1).and_then(Value::as_f64).unwrap_or(0.0)])
         };
         let s = |k: &str| v.get(k).and_then(Value::as_str).map(str::to_string);
+        // an array of `N` numbers, or None when absent or null
+        let nums = |k: &str, n: usize| -> Option<Vec<f64>> {
+            let a = v.get(k)?.as_array()?;
+            (a.len() == n).then(|| a.iter().map(|x| x.as_f64().unwrap_or(0.0)).collect())
+        };
         match v.get("event").and_then(Value::as_str) {
             Some("ready") => Ok(Event::Ready(Ready {
                 name: s("name").unwrap_or_default(),
@@ -199,6 +224,10 @@ impl Event {
                 layers: v.get("layers").and_then(Value::as_array).map(|a| a.iter().filter_map(|x| x.as_str().map(str::to_string)).collect()).unwrap_or_default(),
                 frames: f("frames")? as usize,
                 superseded: v.get("superseded").and_then(Value::as_bool).unwrap_or(false),
+                reach: nums("reach", 4).map(|a| [a[0], a[1], a[2], a[3]]),
+                fit: nums("fit", 2).map(|a| [a[0], a[1]]),
+                origin: nums("origin", 2).map_or([0.0; 2], |a| [a[0], a[1]]),
+                drawn: nums("drawn", 4).map(|a| [a[0] as u32, a[1] as u32, a[2] as u32, a[3] as u32]),
             })),
             Some("error") => Ok(Event::Error(RunnerError { id: v.get("id").and_then(Value::as_u64).map(|n| n as u32), message: s("message").unwrap_or_default(), location: s("location") })),
             other => Err(format!("unknown event {other:?}")),
@@ -302,13 +331,18 @@ mod tests {
     fn commands_round_trip() {
         let cmds = [
             Command::Opts(json!({ "seed": 3, "palette": ["#fff"] })),
-            Command::Render(RenderRequest { id: 9, fps: Some(24.0), seed: None, bg: "dark".into(), order: vec![3, 0, 1], planes: vec![Plane::Composite, Plane::Light] }),
-            Command::Render(RenderRequest { id: 1, fps: None, seed: Some(5.0), bg: "none".into(), order: vec![], planes: vec![] }),
+            Command::Render(RenderRequest { id: 9, fps: Some(24.0), seed: None, bg: "dark".into(), order: vec![3, 0, 1], planes: vec![Plane::Composite, Plane::Light], margin: 0 }),
+            Command::Render(RenderRequest { id: 1, fps: None, seed: Some(5.0), bg: "none".into(), order: vec![], planes: vec![], margin: 0 }),
+            Command::Render(RenderRequest { id: 2, fps: None, seed: None, bg: "none".into(), order: vec![], planes: vec![Plane::Base], margin: 40 }),
             Command::Quit,
         ];
         for c in cmds {
             assert_eq!(Command::parse(&c.to_line()).unwrap(), c);
         }
+        // a request from before the margin existed has none
+        let Command::Render(old) = Command::parse(r#"{"cmd":"render","id":4}"#).unwrap() else { panic!() };
+        assert_eq!(old.margin, 0);
+        assert!(!Command::Render(old).to_line().contains("margin"));
         assert!(Command::parse("{").is_err());
         assert!(Command::parse(r#"{"cmd":"nope"}"#).is_err());
         assert!(Command::parse(r#"{"cmd":"render","id":1,"planes":["sideways"]}"#).is_err());
@@ -317,22 +351,36 @@ mod tests {
     #[test]
     fn frames_round_trip_and_truncation_is_an_error() {
         let ready = Event::Ready(Ready { name: "x".into(), size: [8.0, 4.0], origin: [1.0, 2.0], fps: 30.0, duration: 0.5, loop_: true, frames: 16, sim: false });
-        let done = Event::Done(Done { id: 2, ms: 1.5, layers: vec!["base".into(), "front".into()], frames: 16, superseded: true });
+        let done = Event::Done(Done {
+            id: 2,
+            ms: 1.5,
+            layers: vec!["base".into(), "front".into()],
+            frames: 16,
+            superseded: true,
+            reach: Some([10.5, 4.0, -2.0, 30.0]),
+            fit: Some([1.2, 1.0]),
+            origin: [19.0, 12.0],
+            drawn: Some([3, 4, 20, 9]),
+        });
+        // a fixed canvas has no reach, and an empty render drew nothing
+        let fixed = Event::Done(Done { id: 3, origin: [16.0, 12.0], ..Done::default() });
         let err = Event::Error(RunnerError { id: None, message: "boom".into(), location: Some("src/effect.rs:3:1".into()) });
         let mut buf = Vec::new();
         write_event(&mut buf, &ready).unwrap();
         write_plane(&mut buf, 2, 5, Plane::Base, 2, 1, &[1, 2, 3, 4, 5, 6, 7, 8]).unwrap();
         write_event(&mut buf, &done).unwrap();
+        write_event(&mut buf, &fixed).unwrap();
         write_event(&mut buf, &err).unwrap();
         let mut r = &buf[..];
         assert_eq!(read_message(&mut r).unwrap(), Some(Message::Event(ready)));
         assert_eq!(read_message(&mut r).unwrap(), Some(Message::Plane(PlaneFrame { id: 2, frame: 5, plane: Plane::Base, w: 2, h: 1, rgba: vec![1, 2, 3, 4, 5, 6, 7, 8] })));
         assert_eq!(read_message(&mut r).unwrap(), Some(Message::Event(done)));
+        assert_eq!(read_message(&mut r).unwrap(), Some(Message::Event(fixed)));
         assert_eq!(read_message(&mut r).unwrap(), Some(Message::Event(err)));
         assert_eq!(read_message(&mut r).unwrap(), None);
         let mut cut = &buf[..buf.len() - 3];
         let mut last = Ok(None);
-        for _ in 0..4 {
+        for _ in 0..5 {
             last = read_message(&mut cut);
         }
         assert!(last.is_err());

@@ -1,11 +1,13 @@
 //! The preview's state, independent of any window: which effect is open, its clip and planes, the view settings and
 //! the banner. The front end feeds it [`Update`]s and asks it which render to request; it draws what the state says.
 
+use crate::fitbox::{self, Edge};
 use crate::playback::{outward_order, Playback};
 use crate::protocol::{Done, Plane, PlaneFrame, Ready, RenderRequest, RunnerError};
 use crate::session::{BuildError, Update};
 use crate::supervisor::SupEvent;
 use crate::view::{backdrops, planes_for};
+use pixelfx::core::math::Rect;
 use std::collections::HashMap;
 use std::sync::Arc;
 
@@ -50,14 +52,74 @@ impl Banner {
 #[derive(Default)]
 struct Store {
     id: u32,
+    /// The margin around the canvas in these planes.
+    margin: usize,
     planes: HashMap<(u32, Plane), Arc<PlaneFrame>>,
 }
 
 /// A plane to draw, with the render it came from.
 pub struct Shown {
     pub plane: Arc<PlaneFrame>,
+    /// The margin around the canvas in this plane.
+    pub margin: usize,
     /// Comes from the render before the current one, which has not delivered this frame yet.
     pub previous: bool,
+}
+
+/// What the last finished render said about the canvas (`Done`), with the margin it was rendered with.
+#[derive(Clone, Debug, PartialEq)]
+pub struct CanvasInfo {
+    /// The reach before the fit; `None` for an effect with a fixed canvas.
+    pub reach: Option<[f64; 4]>,
+    /// The fit the effect is built with.
+    pub fit: Option<[f64; 2]>,
+    /// The effect's origin in the canvas, margin not included.
+    pub origin: [f64; 2],
+    /// Everything the frames drew, in picture pixels of the render's own margin.
+    pub drawn: Option<[u32; 4]>,
+    pub margin: usize,
+}
+
+/// The fit box over the picture shown, in its picture pixels.
+#[derive(Clone, Debug, PartialEq)]
+pub struct FitView {
+    /// The box of the fit being edited (pending or the file's).
+    pub rect: Rect,
+    /// The box of the fit the effect is built with.
+    pub built: Rect,
+    pub fit: [f64; 2],
+    pub built_fit: [f64; 2],
+    /// The fit differs from the one the effect is built with.
+    pub changed: bool,
+    /// The editor can rewrite the fit, so the edges can be dragged.
+    pub editable: bool,
+    pub reach: [f64; 4],
+    /// The effect's origin in the picture.
+    pub origin: [f64; 2],
+    /// How far the drawing passes the box: left, top, right, bottom.
+    pub overflow: [u32; 4],
+}
+
+impl FitView {
+    /// The edges that can be dragged.
+    pub fn handles(&self) -> Vec<Edge> {
+        if !self.editable {
+            return Vec::new();
+        }
+        Edge::ALL.into_iter().filter(|&e| fitbox::draggable(self.reach, e)).collect()
+    }
+
+    /// `fit 1.20 x 1.00` and the box's size.
+    pub fn readout(&self) -> String {
+        format!("fit {:.2} x {:.2}   box {} x {} px", self.fit[0], self.fit[1], self.rect.w, self.rect.h)
+    }
+
+    /// Where the drawing passes the box, for this look: `None` when it stays inside.
+    pub fn overflow_text(&self) -> Option<String> {
+        let names = ["left", "top", "right", "bottom"];
+        let parts: Vec<String> = self.overflow.iter().zip(names).filter(|(n, _)| **n > 0).map(|(n, name)| format!("{name} {n} px")).collect();
+        (!parts.is_empty()).then(|| format!("drawn passes: {} (this look only)", parts.join(", ")))
+    }
 }
 
 pub struct PreviewState {
@@ -71,6 +133,15 @@ pub struct PreviewState {
     /// `None`: the largest zoom that fits.
     pub zoom: Option<u32>,
     pub seed: Option<u32>,
+    /// Draw the effect's canvas over the picture and show what is drawn outside it. Kept across effects.
+    pub fit_box: bool,
+    /// The margin around the canvas of the last render asked for. It only grows while the box is on and the effect
+    /// stays open, so the picture does not jump.
+    pub margin: usize,
+    /// The fit the box shows: the pending one, else the file's (the editor's); `None` when it cannot be edited.
+    pub fit: Option<[f64; 2]>,
+    /// What the last finished render said about the canvas.
+    pub info: Option<CanvasInfo>,
     pub banner: Option<Banner>,
     pub build_ms: Option<f64>,
     pub render_ms: Option<f64>,
@@ -95,6 +166,10 @@ impl Default for PreviewState {
             backdrop: "dark".into(),
             zoom: None,
             seed: None,
+            fit_box: false,
+            margin: 0,
+            fit: None,
+            info: None,
             banner: None,
             build_ms: None,
             render_ms: None,
@@ -112,7 +187,7 @@ impl PreviewState {
     /// The effect being left: nothing of it stays, not even a layer view; its layers are not known yet.
     pub fn open(&mut self, id: &str) {
         let keep = (Plane::Composite, self.backdrop.clone(), self.zoom, self.playback.speed, self.playback.playing, self.playback.repeat);
-        *self = PreviewState { id: Some(id.to_string()), plane: keep.0, backdrop: keep.1, zoom: keep.2, ..PreviewState::default() };
+        *self = PreviewState { id: Some(id.to_string()), plane: keep.0, backdrop: keep.1, zoom: keep.2, fit_box: self.fit_box, ..PreviewState::default() };
         self.playback.speed = keep.3;
         self.playback.playing = keep.4;
         self.playback.repeat = keep.5;
@@ -132,9 +207,10 @@ impl PreviewState {
     pub fn shown(&self) -> Option<Shown> {
         let key = (self.playback.frame() as u32, self.plane);
         if let Some(p) = self.current.planes.get(&key) {
-            return Some(Shown { plane: p.clone(), previous: false });
+            return Some(Shown { plane: p.clone(), margin: self.current.margin, previous: false });
         }
-        self.previous.as_ref()?.planes.get(&key).map(|p| Shown { plane: p.clone(), previous: true })
+        let old = self.previous.as_ref()?;
+        old.planes.get(&key).map(|p| Shown { plane: p.clone(), margin: old.margin, previous: true })
     }
 
     /// The canvas size in pixels: that of the picture shown (it follows the options), else the default look's.
@@ -147,12 +223,13 @@ impl PreviewState {
 
     /// The render to ask for now, or `None` when no runner is up. Supersedes the one in flight.
     pub fn render_request(&mut self) -> Option<RenderRequest> {
-        let ready = self.ready.as_ref()?;
+        let sim = self.ready.as_ref()?.sim;
         self.render_id += 1;
         if !self.current.planes.is_empty() {
             self.previous = Some(std::mem::take(&mut self.current));
         }
-        self.current = Store { id: self.render_id, planes: HashMap::new() };
+        self.margin = self.wanted_margin();
+        self.current = Store { id: self.render_id, margin: self.margin, planes: HashMap::new() };
         self.rendering = true;
         let frames = self.playback.frames();
         Some(RenderRequest {
@@ -161,8 +238,74 @@ impl PreviewState {
             seed: self.seed.map(f64::from),
             bg: self.backdrop.clone(),
             // a sim paints in order whatever this says, and sends what is listed
-            order: if ready.sim { Vec::new() } else { outward_order(self.playback.frame(), frames) },
+            order: if sim { Vec::new() } else { outward_order(self.playback.frame(), frames) },
             planes: vec![self.plane],
+            margin: self.margin,
+        })
+    }
+
+    /// Whether the effect has a canvas that follows its reach, so a fit box can be shown (known after its first render).
+    pub fn box_available(&self) -> bool {
+        self.info.as_ref().is_some_and(|i| i.reach.is_some() && i.fit.is_some())
+    }
+
+    /// The margin the next render wants: none without the box; with it, what the fit being edited needs, and never
+    /// less than the render before had. An effect not known to have a reach is rendered plain until it is.
+    fn wanted_margin(&self) -> usize {
+        match (&self.info, self.fit_box) {
+            (Some(CanvasInfo { reach: Some(reach), fit: Some(built), .. }), true) => self.margin.max(fitbox::needed_margin(*reach, *built, self.fit.unwrap_or(*built))),
+            _ => 0,
+        }
+    }
+
+    /// Turn the box on or off. Off renders without a margin again; on renders with one (the render that follows).
+    pub fn set_fit_box(&mut self, on: bool) -> Option<RenderRequest> {
+        if self.fit_box == on {
+            return None;
+        }
+        self.fit_box = on;
+        if !on {
+            self.margin = 0;
+        }
+        (self.box_available() || !on).then(|| self.render_request()).flatten()
+    }
+
+    /// The fit the box shows changed (a drag, a reset, a save, a revert). A render when the picture needs more margin
+    /// to show it.
+    pub fn set_fit(&mut self, fit: Option<[f64; 2]>) -> Option<RenderRequest> {
+        if self.fit == fit {
+            return None;
+        }
+        self.fit = fit;
+        self.grown().then(|| self.render_request()).flatten()
+    }
+
+    /// Whether the fit being edited needs more margin than the last render had.
+    pub fn grown(&self) -> bool {
+        self.box_available() && self.fit_box && self.wanted_margin() > self.margin
+    }
+
+    /// The box over the picture shown: `None` unless the box is on and the effect has a reach.
+    pub fn fit_view(&self) -> Option<FitView> {
+        let info = self.info.as_ref().filter(|_| self.fit_box)?;
+        let (reach, built_fit) = (info.reach?, info.fit?);
+        let margin = self.shown()?.margin;
+        let fit = self.fit.unwrap_or(built_fit);
+        let rect = fitbox::box_rect(reach, fit, info.origin, margin);
+        let drawn = info.drawn.map(|[x, y, w, h]| {
+            let shift = |v: u32| (i64::from(v) + margin as i64 - info.margin as i64).max(0) as u32;
+            [shift(x), shift(y), w, h]
+        });
+        Some(FitView {
+            rect,
+            built: fitbox::box_rect(reach, built_fit, info.origin, margin),
+            fit,
+            built_fit,
+            changed: fit != built_fit,
+            editable: self.fit.is_some(),
+            reach,
+            origin: [margin as f64 + info.origin[0], margin as f64 + info.origin[1]],
+            overflow: drawn.map_or([0; 4], |d| fitbox::overflow(d, rect)),
         })
     }
 
@@ -278,6 +421,11 @@ impl PreviewState {
         // a render that finished clears the failure of the one before
         self.banner = None;
         self.layers = d.layers;
+        self.info = Some(CanvasInfo { reach: d.reach, fit: d.fit, origin: d.origin, drawn: d.drawn, margin: self.current.margin });
+        // an effect found to have a reach, with the box on, is shown again with its margin
+        if self.grown() {
+            return self.render_request();
+        }
         if planes_for(&self.layers).contains(&self.plane) {
             return None;
         }
@@ -317,7 +465,7 @@ mod tests {
     }
 
     fn done_on(id: u32, frames: usize, layers: &[&str]) -> SupEvent {
-        SupEvent::Done(Done { id, ms: 2.0, layers: layers.iter().map(|l| (*l).to_string()).collect(), frames, superseded: false })
+        SupEvent::Done(Done { id, ms: 2.0, layers: layers.iter().map(|l| (*l).to_string()).collect(), frames, superseded: false, ..Done::default() })
     }
 
     #[test]
@@ -411,7 +559,7 @@ mod tests {
         let mut s = PreviewState::default();
         built(&mut s, ready(3, false));
         s.render_request();
-        s.apply(Update::Runner(SupEvent::Done(Done { id: 1, ms: 1.0, layers: Vec::new(), frames: 3, superseded: true })));
+        s.apply(Update::Runner(SupEvent::Done(Done { id: 1, ms: 1.0, frames: 3, superseded: true, ..Done::default() })));
         assert!(s.is_rendering());
         s.apply(Update::Runner(done(2, 3)));
         assert!(!s.is_rendering());
@@ -520,5 +668,190 @@ mod tests {
         s.render_request();
         s.apply(Update::Runner(done(2, 4)));
         assert_eq!((s.playback.frames(), s.playback.frame()), (4, 3));
+    }
+
+    // an effect reaching 40 left, 30 up, 50 right and 20 down of its origin
+    const REACH: [f64; 4] = [40.0, 30.0, 50.0, 20.0];
+
+    /// The `Done` of a render of the effect built with `fit`.
+    fn reach_done(id: u32, fit: [f64; 2], drawn: Option<[u32; 4]>) -> SupEvent {
+        let g = pixelfx::core::extent::Extent::new(REACH[0], REACH[1], REACH[2], REACH[3]).fitted(fit).geometry();
+        SupEvent::Done(Done { id, ms: 1.0, frames: 3, reach: Some(REACH), fit: Some(fit), origin: g.origin, drawn, layers: vec!["base".into()], ..Done::default() })
+    }
+
+    /// An effect built at `fit`, rendered once with the box off.
+    fn reached(fit: [f64; 2]) -> PreviewState {
+        let mut s = PreviewState::default();
+        built(&mut s, ready(3, false));
+        s.apply(Update::Runner(plane(1, 0, Plane::Composite, 1)));
+        s.apply(Update::Runner(reach_done(1, fit, None)));
+        s
+    }
+
+    /// Deliver the render in flight: a plane of the canvas plus margin, then its `Done`.
+    fn finish(s: &mut PreviewState, req: &RenderRequest, fit: [f64; 2], drawn: Option<[u32; 4]>) -> Option<RenderRequest> {
+        let g = pixelfx::core::extent::Extent::new(REACH[0], REACH[1], REACH[2], REACH[3]).fitted(fit).geometry();
+        let (w, h) = (g.size[0] as u32 + 2 * req.margin as u32, g.size[1] as u32 + 2 * req.margin as u32);
+        s.apply(Update::Runner(SupEvent::Plane(PlaneFrame { id: req.id, frame: 0, plane: Plane::Composite, w, h, rgba: vec![0; (w * h * 4) as usize] })));
+        s.apply(Update::Runner(reach_done(req.id, fit, drawn)))
+    }
+
+    #[test]
+    fn with_the_box_off_a_render_has_no_margin() {
+        let mut s = reached([1.0, 1.0]);
+        assert_eq!((s.render_request().unwrap().margin, s.margin), (0, 0));
+        s.set_fit(Some([3.0, 3.0]));
+        assert_eq!(s.render_request().unwrap().margin, 0, "a pending fit alone adds no margin");
+        assert!(s.fit_view().is_none());
+    }
+
+    #[test]
+    fn turning_the_box_on_renders_with_a_margin_and_off_renders_without() {
+        let mut s = reached([1.0, 1.0]);
+        let on = s.set_fit_box(true).expect("a render");
+        assert_eq!(on.margin, fitbox::SLACK);
+        assert!(s.set_fit_box(true).is_none(), "already on");
+        let off = s.set_fit_box(false).expect("a render");
+        assert_eq!((off.margin, s.margin), (0, 0));
+    }
+
+    #[test]
+    fn an_effect_not_known_to_have_a_reach_is_rendered_plain_and_again_with_its_margin_when_it_does() {
+        let mut s = PreviewState { fit_box: true, ..PreviewState::default() };
+        let first = built(&mut s, ready(3, false));
+        assert_eq!(first.margin, 0, "nothing is known about its canvas yet");
+        let again = finish(&mut s, &first, [1.0, 1.0], None).expect("the render with the box's margin");
+        assert_eq!(again.margin, fitbox::SLACK);
+        assert!(finish(&mut s, &again, [1.0, 1.0], None).is_none(), "and that is enough");
+
+        // a fixed canvas has no box, and no margin
+        let mut s = PreviewState { fit_box: true, ..PreviewState::default() };
+        let first = built(&mut s, ready(3, false));
+        s.apply(Update::Runner(plane(first.id, 0, Plane::Composite, 1)));
+        assert!(s.apply(Update::Runner(done(first.id, 3))).is_none());
+        assert!(!s.box_available() && s.fit_view().is_none());
+        assert_eq!(s.render_request().unwrap().margin, 0);
+    }
+
+    #[test]
+    fn a_pending_fit_that_needs_more_margin_asks_for_a_render_and_one_that_does_not_does_not() {
+        let mut s = reached([1.0, 1.0]);
+        let on = s.set_fit_box(true).unwrap();
+        finish(&mut s, &on, [1.0, 1.0], None);
+        assert_eq!(s.margin, fitbox::SLACK);
+        // 50 px more to the right than the built box: 32 of slack is not enough for a margin of 50 + 32
+        let r = s.set_fit(Some([2.0, 1.0])).expect("more margin");
+        assert_eq!(r.margin, 50 + fitbox::SLACK);
+        finish(&mut s, &r, [1.0, 1.0], None);
+        // a smaller box, or a larger one that fits: no render
+        assert!(s.set_fit(Some([1.5, 1.0])).is_none());
+        assert!(s.set_fit(Some([1.9, 1.0])).is_none());
+        assert_eq!(s.margin, 50 + fitbox::SLACK);
+    }
+
+    #[test]
+    fn the_margin_only_grows_until_the_effect_is_opened_again_or_the_box_goes_off() {
+        let mut s = reached([1.0, 1.0]);
+        let on = s.set_fit_box(true).unwrap();
+        finish(&mut s, &on, [1.0, 1.0], None);
+        let big = s.set_fit(Some([3.0, 1.0])).unwrap();
+        finish(&mut s, &big, [1.0, 1.0], None);
+        let m = big.margin;
+        // the fit comes back down: the picture keeps its margin, whatever asks for a render
+        s.set_fit(Some([1.0, 1.0]));
+        assert_eq!(s.render_request().unwrap().margin, m);
+        assert_eq!(s.render_request().unwrap().margin, m);
+        // off and on again starts from what the fit needs
+        s.set_fit_box(false);
+        assert_eq!(s.set_fit_box(true).unwrap().margin, fitbox::SLACK);
+        // another effect starts from nothing, with the box still on
+        s.apply(Update::Building { id: "c/d".into() });
+        assert!(s.fit_box && s.margin == 0 && s.info.is_none() && s.fit.is_none());
+    }
+
+    #[test]
+    fn the_box_of_the_built_fit_is_the_canvas_inside_the_margin_for_any_built_fit() {
+        for fit in [[1.0, 1.0], [1.2, 1.0], [0.6, 2.5]] {
+            let mut s = reached(fit);
+            s.set_fit(Some(fit));
+            let on = s.set_fit_box(true).unwrap();
+            finish(&mut s, &on, fit, None);
+            let v = s.fit_view().expect("the box");
+            let g = pixelfx::core::extent::Extent::new(REACH[0], REACH[1], REACH[2], REACH[3]).fitted(fit).geometry();
+            let m = on.margin as i32;
+            assert_eq!((v.rect.x, v.rect.y, v.rect.w, v.rect.h), (m, m, g.size[0] as i32, g.size[1] as i32), "fit {fit:?}");
+            assert_eq!((v.rect, v.changed, v.fit), (v.built, false, fit));
+            assert_eq!(v.origin, [f64::from(m) + g.origin[0], f64::from(m) + g.origin[1]]);
+            // the picture is the canvas and the margin round it
+            assert_eq!(s.shown().map(|x| (x.plane.w as i32, x.plane.h as i32)), Some((g.size[0] as i32 + 2 * m, g.size[1] as i32 + 2 * m)));
+        }
+    }
+
+    #[test]
+    fn a_pending_fit_moves_the_box_and_keeps_the_built_one_for_comparison() {
+        let mut s = reached([1.2, 1.0]);
+        s.set_fit(Some([1.2, 1.0]));
+        let on = s.set_fit_box(true).unwrap();
+        finish(&mut s, &on, [1.2, 1.0], None);
+        let built = s.fit_view().unwrap().built;
+        let r = s.set_fit(Some([2.0, 1.0])).unwrap();
+        // the picture shown is the render before until the new one delivers
+        let v = s.fit_view().unwrap();
+        assert_eq!((v.built, v.changed, v.editable), (built, true, true));
+        assert!(v.rect.w > built.w && v.rect.h == built.h);
+        assert!(v.rect.x < built.x && v.rect.x + v.rect.w > built.x + built.w, "both sides of the axis moved");
+        finish(&mut s, &r, [1.2, 1.0], None);
+        let v = s.fit_view().unwrap();
+        assert_eq!(v.built.x, r.margin as i32, "the built box is inside the new margin");
+        assert!(v.rect.x >= 0 && v.rect.y >= 0);
+    }
+
+    #[test]
+    fn after_a_save_the_new_build_is_the_built_fit_and_the_box_still_lines_up() {
+        let mut s = reached([1.0, 1.0]);
+        s.set_fit(Some([1.0, 1.0]));
+        let on = s.set_fit_box(true).unwrap();
+        finish(&mut s, &on, [1.0, 1.0], None);
+        let m = s.margin;
+        s.set_fit(Some([1.4, 1.0]));
+        // the save rewrote the file: the editor's fit is the file's now, the effect builds again with it
+        s.apply(Update::Building { id: "a/b".into() });
+        let r = s.apply(Update::Built { id: "a/b".into(), ready: ready(3, false), build_ms: 1.0, log: String::new() }).expect("a render");
+        assert!(r.margin >= m, "the picture does not shrink");
+        finish(&mut s, &r, [1.4, 1.0], None);
+        let v = s.fit_view().unwrap();
+        let g = pixelfx::core::extent::Extent::new(REACH[0], REACH[1], REACH[2], REACH[3]).fitted([1.4, 1.0]).geometry();
+        assert_eq!((v.changed, v.built_fit, v.rect), (false, [1.4, 1.0], Rect { x: r.margin as i32, y: r.margin as i32, w: g.size[0] as i32, h: g.size[1] as i32 }));
+        assert_eq!(v.rect, v.built);
+    }
+
+    #[test]
+    fn the_overflow_is_that_of_the_drawing_in_the_picture_shown_against_the_box_being_edited() {
+        let mut s = reached([1.0, 1.0]);
+        s.set_fit(Some([1.0, 1.0]));
+        let on = s.set_fit_box(true).unwrap();
+        // the drawing reaches 6 px past the right and 2 past the bottom of the canvas, which lies at the margin
+        let g = pixelfx::core::extent::Extent::new(REACH[0], REACH[1], REACH[2], REACH[3]).fitted([1.0, 1.0]).geometry();
+        let m = on.margin as u32;
+        finish(&mut s, &on, [1.0, 1.0], Some([m + 10, m + 10, g.size[0] as u32 - 10 + 6, g.size[1] as u32 - 10 + 2]));
+        let v = s.fit_view().unwrap();
+        assert_eq!(v.overflow, [0, 0, 6, 2]);
+        assert_eq!(v.overflow_text().as_deref(), Some("drawn passes: right 6 px, bottom 2 px (this look only)"));
+        // a bigger box takes it in
+        s.set_fit(Some([1.2, 1.2]));
+        assert_eq!(s.fit_view().unwrap().overflow, [0, 0, 0, 0]);
+        assert_eq!(s.fit_view().unwrap().overflow_text(), None);
+        assert!(s.fit_view().unwrap().readout().starts_with("fit 1.20 x 1.20"));
+    }
+
+    #[test]
+    fn an_edge_can_be_dragged_only_when_the_fit_is_editable_and_the_side_has_reach() {
+        let mut s = reached([1.0, 1.0]);
+        let on = s.set_fit_box(true).unwrap();
+        finish(&mut s, &on, [1.0, 1.0], None);
+        let v = s.fit_view().unwrap();
+        assert!(!v.editable && v.handles().is_empty(), "a fit the editor cannot rewrite has no handles");
+        s.set_fit(Some([1.0, 1.0]));
+        assert_eq!(s.fit_view().unwrap().handles().len(), 4);
     }
 }

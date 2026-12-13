@@ -24,6 +24,10 @@ pub enum Cmd {
     ResetAll,
     /// Set a `Meta` number (`meta duration 1.5`).
     Meta(String, f64),
+    /// Show or hide the fit box over the preview (`box on`, `box off`).
+    Box(bool),
+    /// Set the pending fit of the canvas, as dragging the box does (`fit 1.2 1.0`).
+    Fit(f64, f64),
     /// Revert a history entry by number.
     Revert(u32),
     /// Revert the newest history entry.
@@ -68,6 +72,15 @@ pub fn parse(line: &str) -> Result<Option<Cmd>, String> {
             let (k, v) = two()?;
             Cmd::Meta(k.to_string(), num(v)?)
         }
+        "box" => match rest {
+            "on" => Cmd::Box(true),
+            "off" => Cmd::Box(false),
+            _ => return Err(format!("`box` takes `on` or `off`: `{line}`")),
+        },
+        "fit" => {
+            let (w, h) = two()?;
+            Cmd::Fit(num(w)?, num(h)?)
+        }
         "revert" if rest == "last" => Cmd::RevertLast,
         "revert" => Cmd::Revert(rest.parse().map_err(|_| format!("`{rest}` is not an entry number in `{line}`"))?),
         "source" => Cmd::Source(rest.to_string()),
@@ -95,6 +108,7 @@ mod tests {
         assert_eq!(p("option tint \"#ff0000\""), Cmd::Option("tint".into(), json!("#ff0000")));
         assert_eq!(p("option n 20"), Cmd::Option("n".into(), json!(20)));
         assert_eq!(p("meta duration 1.5"), Cmd::Meta("duration".into(), 1.5));
+        assert_eq!((p("box on"), p("box off"), p("fit 1.2 1.0"), p("fit  2   0.85")), (Cmd::Box(true), Cmd::Box(false), Cmd::Fit(1.2, 1.0), Cmd::Fit(2.0, 0.85)));
         assert_eq!((p("revert 2"), p("revert last")), (Cmd::Revert(2), Cmd::RevertLast));
         assert_eq!(p("sleep 250"), Cmd::Sleep(250));
         assert_eq!((p("status"), p("quit")), (Cmd::Status, Cmd::Quit));
@@ -108,6 +122,10 @@ mod tests {
         assert!(parse("control n").unwrap_err().contains("two arguments"));
         assert!(parse("control n {").unwrap_err().contains("not JSON"));
         assert!(parse("option a {").unwrap_err().contains("not JSON"));
+        assert!(parse("box").unwrap_err().contains("on` or `off"));
+        assert!(parse("box maybe").unwrap_err().contains("on` or `off"));
+        assert!(parse("fit 1.2").unwrap_err().contains("two arguments"));
+        assert!(parse("fit wide 1").unwrap_err().contains("not a number"));
         assert!(parse("jump").unwrap_err().contains("unknown command"));
     }
 }
