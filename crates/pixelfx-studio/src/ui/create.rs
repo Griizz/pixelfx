@@ -159,6 +159,6 @@ impl Render for CreateView {
                     .child(Button::new("create-cancel").small().label("Cancel").disabled(busy).on_click(move |_, _, cx: &mut App| e.update(cx, |s, cx| s.close_create_dialog(cx))))
                     .children(creating.map(|id| div().flex().flex_row().items_center().gap_2().text_xs().text_color(c.muted_foreground).child(Spinner::new().small()).child(format!("Creating {id}...")))),
             );
-        div().id("create-dialog").absolute().top_0().left_0().size_full().flex().justify_center().items_center().bg(gpui_kit::black().opacity(0.5)).child(card).into_any_element()
+        div().id("create-dialog").occlude().absolute().top_0().left_0().size_full().flex().justify_center().items_center().bg(gpui_kit::black().opacity(0.5)).child(card).into_any_element()
     }
 }

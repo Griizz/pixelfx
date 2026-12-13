@@ -1140,7 +1140,7 @@ impl Workspace {
                 this_c.update(cx, |w, cx| w.toggle_palette(window, cx));
             })
             .on_cancel(move |window, cx| this_x.update(cx, |w, cx| w.toggle_palette(window, cx)));
-        Some(div().absolute().top_0().left_0().size_full().flex().justify_center().pt(px(80.)).child(div().w(px(560.)).h(px(420.)).child(list)))
+        Some(div().occlude().absolute().top_0().left_0().size_full().flex().justify_center().pt(px(80.)).child(div().w(px(560.)).h(px(420.)).child(list)))
     }
 }
 
@@ -1216,7 +1216,7 @@ impl Workspace {
                     .child(Button::new("leave-discard").small().label("Discard").on_click(move |_, _, cx: &mut App| b.update(cx, |s, cx| s.leave_discard(cx))))
                     .child(Button::new("leave-cancel").small().label("Cancel").on_click(move |_, _, cx: &mut App| d.update(cx, |s, cx| s.leave_cancel(cx)))),
             );
-        div().absolute().top_0().left_0().size_full().flex().justify_center().items_center().bg(gpui_kit::black().opacity(0.5)).child(card)
+        div().occlude().absolute().top_0().left_0().size_full().flex().justify_center().items_center().bg(gpui_kit::black().opacity(0.5)).child(card)
     }
 }
 
