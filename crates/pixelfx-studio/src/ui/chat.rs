@@ -164,8 +164,7 @@ fn tool_row(i: usize, t: &ToolItem, scroller: &Entity<MessageScrollerState>, cha
         .text_color(c.muted_foreground)
         .cursor_pointer()
         .child(div().flex_none().child(if t.expanded { "v" } else { ">" }))
-        .child(div().flex_none().font_family("monospace").child(t.name.clone()))
-        .child(div().flex_1().min_w(px(0.)).overflow_hidden().whitespace_nowrap().text_ellipsis().child(t.summary()))
+        .child(div().flex_1().min_w(px(0.)).overflow_hidden().whitespace_nowrap().text_ellipsis().child(t.headline()))
         .child(div().flex_none().text_color(color).child(state))
         .on_click(move |_, _, cx: &mut App| {
             chat.update(|s| s.toggle_tool(i));
@@ -177,8 +176,8 @@ fn tool_row(i: usize, t: &ToolItem, scroller: &Entity<MessageScrollerState>, cha
     if t.expanded {
         let args = serde_json::to_string_pretty(&t.args).unwrap_or_default();
         let body = match &t.result {
-            Some(r) => format!("{args}\n\n{r}"),
-            None => args,
+            Some(r) => format!("{}\n{args}\n\n{r}", t.name),
+            None => format!("{}\n{args}", t.name),
         };
         col = col.child(div().px_2().py_1().rounded_sm().bg(c.secondary).text_color(c.secondary_foreground).font_family("monospace").text_xs().child(body));
     }

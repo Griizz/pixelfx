@@ -11,6 +11,7 @@ use super::preview::PreviewPanel;
 use super::source::SourcePanel;
 use crate::catalog::rank;
 use crate::chat::{png_attachment, Chat, Connection, Launch, Turn};
+use crate::describe::Describe;
 use crate::host_bridge::{self, Bridge, Call, CaptureQueue, Envelope, Reply};
 use crate::host_tools::{Limits, StudioState, AGENT_PROMPT};
 use crate::rpc::SpawnConfig;
@@ -106,6 +107,7 @@ pub struct Studio {
     script_until: Instant,
     /// `chat-wait`: the script holds until the agent's turn ends, or this time.
     script_chat_until: Option<Instant>,
+    script_describe_until: Option<Instant>,
     /// The conversation with `omp`: shared with the threads that talk to it.
     pub chat: Chat,
     /// What the agent's tool calls reach Studio through, and what they have sent that the tick has not served yet.
@@ -152,6 +154,7 @@ impl Studio {
             script: std::env::var_os("PIXELFX_STUDIO_SCRIPT").and_then(|p| std::fs::read_to_string(p).ok()).map(|t| t.lines().map(str::to_string).collect()).unwrap_or_default(),
             script_until: Instant::now(),
             script_chat_until: None,
+            script_describe_until: None,
             chat: Chat::new(),
             host: Arc::new(bridge),
             bridge_rx,
@@ -543,7 +546,12 @@ impl Studio {
             if now < deadline && self.chat.read(|s| s.turn != Turn::Idle || s.connection == Connection::Connecting) {
                 return false;
             }
-            self.script_chat_until = None;
+            // the sentences of the tool rows come a little after the turn
+            let grace = *self.script_describe_until.get_or_insert(now + Duration::from_secs(30));
+            if now < grace && self.chat.read(|s| s.undescribed_tools() > 0) {
+                return false;
+            }
+            (self.script_chat_until, self.script_describe_until) = (None, None);
         }
         // `chat` starts omp and waits for it to be connected
         if matches!(self.script.front().map(|l| parse(l)), Some(Ok(Some(Cmd::Chat(_))))) {
@@ -605,6 +613,7 @@ impl Studio {
             Cmd::ChatAbort => self.chat_abort(cx),
             Cmd::Status => {
                 eprintln!("studio-script: status: chat: {}; editors locked {:?}; last turn entry {:?}", self.chat.read(|s| s.status_line()), self.editor.locked(), self.turn.last());
+                eprintln!("studio-script: status: describer model {:?}; tool rows of the last turn {:?}", self.chat.read(|s| s.describer_model.clone()), self.chat.read(|s| s.last_turn_tools().iter().map(|t| (t.name.clone(), t.intent.clone(), t.description.clone())).collect::<Vec<_>>()));
                 let h = self.editor.history();
                 eprintln!("studio-script: status: effect {:?}, builds {}, source loads {}, file {:?} bytes, history {:?}, notice {:?}, blocked {:?}, changed options {:?}, pending meta {:?}, dirty {}, fit {:?} (file {:?}, pending {}), box {}, margin {}, overflow {:?}", self.editor.id(), self.build_gen, self.source_gen, self.editor.text().map(str::len), h.entries().iter().map(|e| format!("#{} {} {:?}", e.n, e.label, h.status(e.n))).collect::<Vec<_>>(), self.notice, self.editor.blocked(), self.editor.changed_options(), self.editor.meta_pending(), self.editor.dirty(), self.editor.fit(), self.editor.file_fit(), self.editor.fit_pending(), self.state.fit_box, self.state.margin, self.state.fit_view().map(|v| v.overflow));
             }
@@ -1130,7 +1139,25 @@ fn omp_launch(repo: &Path) -> Launch {
             config = config.arg(arg);
         }
     }
-    Launch { config, probe_version: true }
+    Launch { config, probe_version: true, describe: describe_launch() }
+}
+
+/// How the describer of the tool rows starts: `None` with `PIXELFX_STUDIO_DESCRIBE=off`. `PIXELFX_STUDIO_DESCRIBE_OMP`
+/// names another binary and `PIXELFX_STUDIO_DESCRIBE_OMP_ARGS` adds arguments (split at whitespace), for tests.
+fn describe_launch() -> Option<Describe> {
+    if std::env::var("PIXELFX_STUDIO_DESCRIBE").is_ok_and(|v| matches!(v.as_str(), "off" | "0" | "no" | "false")) {
+        return None;
+    }
+    let mut d = Describe::omp(std::env::temp_dir());
+    if let Some(program) = std::env::var_os("PIXELFX_STUDIO_DESCRIBE_OMP") {
+        d.config.program = program;
+    }
+    if let Ok(extra) = std::env::var("PIXELFX_STUDIO_DESCRIBE_OMP_ARGS") {
+        for arg in extra.split_whitespace() {
+            d.config = d.config.arg(arg);
+        }
+    }
+    Some(d)
 }
 
 /// The repository root: `PIXELFX_ROOT`, else the nearest directory upward from the working directory that holds the

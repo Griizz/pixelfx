@@ -7,6 +7,7 @@ pub mod edit;
 pub mod editor;
 pub mod fitbox;
 pub mod controls;
+pub mod describe;
 pub mod history;
 pub mod host_bridge;
 pub mod host_tools;

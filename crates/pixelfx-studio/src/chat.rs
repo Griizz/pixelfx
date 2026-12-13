@@ -5,6 +5,7 @@
 //! One turn at a time: while the agent works, sending is refused (the panel keeps the text in the box). The turn
 //! ends with the `prompt_result` of the prompt that started it, whatever else the agent did.
 
+use crate::describe::{Describe, Described, Describer, Request as DescribeRequest};
 use crate::host_tools::{self, Limits, StudioState};
 use crate::rpc::{CancelToken, Client, Event, HostToolCall, ImageContent, MessageEvent, PromptStatus, RpcError, SpawnConfig};
 use base64::engine::general_purpose::STANDARD;
@@ -98,9 +99,36 @@ pub struct ToolItem {
     /// The text of the result (pictures as `[image]`), cut at [`RESULT_CHARS`].
     pub result: Option<String>,
     pub expanded: bool,
+    /// What the call says it is for (the `i` argument of `omp`'s tools), shown until the sentence arrives.
+    pub intent: Option<String>,
+    /// The one sentence the describer wrote for the row.
+    pub description: Option<String>,
 }
 
 impl ToolItem {
+    /// A call that has just started.
+    pub fn started(id: &str, name: &str, args: Value) -> ToolItem {
+        let intent = args.get("i").and_then(Value::as_str).map(|i| shorten(i.trim(), SUMMARY_CHARS)).filter(|i| !i.is_empty());
+        ToolItem { id: id.to_string(), name: name.to_string(), args, status: ToolStatus::Running, result: None, expanded: false, intent, description: None }
+    }
+
+    /// The collapsed row's line: the described sentence; until it arrives the call's own intent, else its name and
+    /// summary.
+    pub fn headline(&self) -> String {
+        if let Some(d) = &self.description {
+            return d.clone();
+        }
+        if let Some(i) = &self.intent {
+            return i.clone();
+        }
+        let s = self.summary();
+        if s.is_empty() {
+            self.name.clone()
+        } else {
+            format!("{} {s}", self.name)
+        }
+    }
+
     /// The collapsed row's text: the one string an argument object holds, else the compact JSON, shortened.
     pub fn summary(&self) -> String {
         let text = match self.args.as_object().filter(|o| o.len() == 1).and_then(|o| o.values().next()).and_then(Value::as_str) {
@@ -176,6 +204,8 @@ pub struct ChatState {
     turn_tools: Vec<String>,
     /// The next connection replaces one that was used: say the conversation starts over.
     reconnecting: bool,
+    /// The model the describer writes the tool rows' sentences with.
+    pub describer_model: Option<String>,
 }
 
 impl Default for ChatState {
@@ -196,6 +226,7 @@ impl Default for ChatState {
             last_end: None,
             turn_tools: Vec::new(),
             reconnecting: false,
+            describer_model: None,
         }
     }
 }
@@ -225,12 +256,12 @@ fn result_text(result: Option<&Value>) -> String {
 }
 
 /// The text blocks of a finished assistant message.
-fn message_text(message: &Value) -> String {
+pub(crate) fn message_text(message: &Value) -> String {
     let Some(blocks) = message.get("content").and_then(Value::as_array) else { return String::new() };
     blocks.iter().filter(|b| b.get("type").and_then(Value::as_str) == Some("text")).filter_map(|b| b.get("text").and_then(Value::as_str)).collect::<Vec<_>>().join("\n\n")
 }
 
-fn role(m: &MessageEvent) -> Option<&str> {
+pub(crate) fn role(m: &MessageEvent) -> Option<&str> {
     m.message.get("role").and_then(Value::as_str)
 }
 
@@ -350,6 +381,29 @@ impl ChatState {
         self.dirty_from = Some(0);
     }
 
+    /// The sentence for the tool call `id`. A call the transcript no longer holds (a new session cleared it) is
+    /// ignored.
+    pub fn describe(&mut self, id: &str, text: &str) -> bool {
+        let Some(&i) = self.by_tool.get(id) else { return false };
+        match self.items.get_mut(i) {
+            Some(Item::Tool(t)) if t.description.as_deref() != Some(text) => t.description = Some(text.to_string()),
+            _ => return false,
+        }
+        self.touch(i);
+        true
+    }
+
+    /// The tool calls of the current or last turn, in order.
+    pub fn last_turn_tools(&self) -> Vec<&ToolItem> {
+        let from = self.items.iter().rposition(|i| matches!(i, Item::User { .. })).map_or(0, |p| p + 1);
+        self.items[from..].iter().filter_map(|i| if let Item::Tool(t) = i { Some(t) } else { None }).collect()
+    }
+
+    /// How many calls of the last turn have no sentence yet.
+    pub fn undescribed_tools(&self) -> usize {
+        self.last_turn_tools().iter().filter(|t| t.description.is_none()).count()
+    }
+
     pub fn toggle_tool(&mut self, i: usize) {
         if let Some(Item::Tool(t)) = self.items.get_mut(i) {
             t.expanded = !t.expanded;
@@ -462,7 +516,7 @@ impl ChatState {
             Event::ToolExecutionStart(t) => {
                 let (Some(id), Some(name)) = (t.tool_call_id.as_deref(), t.tool_name.as_deref()) else { return None };
                 self.turn_tools.push(name.to_string());
-                let i = self.push(Item::Tool(ToolItem { id: id.to_string(), name: name.to_string(), args: t.extra.get("args").cloned().unwrap_or(Value::Null), status: ToolStatus::Running, result: None, expanded: false }));
+                let i = self.push(Item::Tool(ToolItem::started(id, name, t.extra.get("args").cloned().unwrap_or(Value::Null))));
                 self.by_tool.insert(id.to_string(), i);
                 None
             }
@@ -526,6 +580,7 @@ struct Shared {
     state: Mutex<ChatState>,
     changed: Condvar,
     client: Mutex<Option<Client>>,
+    describer: Mutex<Option<Arc<Describer>>>,
 }
 
 impl Shared {
@@ -542,6 +597,13 @@ impl Shared {
     fn client(&self) -> Option<Client> {
         self.client.lock().unwrap_or_else(|p| p.into_inner()).clone()
     }
+
+    fn close_describer(&self, grace: Duration) {
+        let d = self.describer.lock().unwrap_or_else(|p| p.into_inner()).take();
+        if let Some(d) = d {
+            d.close(grace);
+        }
+    }
 }
 
 /// How to start `omp`.
@@ -549,6 +611,8 @@ pub struct Launch {
     pub config: SpawnConfig,
     /// Run `<program> --version` to show the version.
     pub probe_version: bool,
+    /// Writes a sentence for each tool call; `None`: the rows keep their placeholders.
+    pub describe: Option<Describe>,
 }
 
 /// The chat: its state, and the threads behind it.
@@ -620,7 +684,7 @@ fn start_failure(program: &str, e: &RpcError) -> Unavailable {
 
 impl Chat {
     pub fn new() -> Chat {
-        Chat { shared: Arc::new(Shared { state: Mutex::new(ChatState::default()), changed: Condvar::new(), client: Mutex::new(None) }) }
+        Chat { shared: Arc::new(Shared { state: Mutex::new(ChatState::default()), changed: Condvar::new(), client: Mutex::new(None), describer: Mutex::new(None) }) }
     }
 
     pub fn read<R>(&self, f: impl FnOnce(&ChatState) -> R) -> R {
@@ -755,12 +819,14 @@ impl Chat {
             }
             c.close(grace);
         }
+        self.shared.close_describer(grace);
     }
 }
 
 /// The thread of one `omp` process: start it, set it up, then serve its events until it ends.
 fn run(shared: &Arc<Shared>, launch: Launch, host: Arc<dyn StudioState>, limits: Limits) {
     let program = launch.config.program.to_string_lossy().into_owned();
+    let launch_describe = launch.describe;
     let version = launch.probe_version.then(|| omp_version(&launch.config.program)).flatten();
     let (client, events) = match Client::spawn(launch.config) {
         Ok(p) => p,
@@ -790,14 +856,38 @@ fn run(shared: &Arc<Shared>, launch: Launch, host: Arc<dyn StudioState>, limits:
         s.set_connection(Connection::Ready { version });
     });
 
+    // the describer reports through a weak handle: the state owns it, not the other way round
+    let describer = launch_describe.map(|cfg| {
+        let weak = Arc::downgrade(shared);
+        let sink: crate::describe::Sink = Arc::new(move |d| {
+            let Some(shared) = weak.upgrade() else { return };
+            match d {
+                Described::Model(m) => shared.update(|s| s.describer_model = Some(m)),
+                Described::Sentence { id, text } => {
+                    shared.update(|s| s.describe(&id, &text));
+                }
+            }
+        });
+        let d = Arc::new(Describer::new(cfg, sink));
+        *shared.describer.lock().unwrap_or_else(|p| p.into_inner()) = Some(Arc::clone(&d));
+        d
+    });
+
     for ev in events {
         match ev {
             Event::HostToolCall(call) => serve_host_call(&client, &host, &limits, call),
             other => {
+                if let (Event::ToolExecutionStart(t), Some(d)) = (&other, &describer) {
+                    if let (Some(id), Some(name)) = (t.tool_call_id.as_deref(), t.tool_name.as_deref()) {
+                        d.request(DescribeRequest { id: id.to_string(), name: name.to_string(), args: t.extra.get("args").cloned().unwrap_or(Value::Null) });
+                    }
+                }
                 shared.update(|s| s.on_event(&other));
             }
         }
     }
+    drop(describer);
+    shared.close_describer(Duration::from_secs(2));
 
     let exit = client.close(Duration::from_secs(2));
     *shared.client.lock().unwrap_or_else(|p| p.into_inner()) = None;
@@ -1076,7 +1166,7 @@ mod tests {
 
     #[test]
     fn long_tool_arguments_and_results_are_shortened() {
-        let t = ToolItem { id: "t".into(), name: "bash".into(), args: json!({"command": "x".repeat(300)}), status: ToolStatus::Done, result: None, expanded: false };
+        let t = ToolItem { status: ToolStatus::Done, ..ToolItem::started("t", "bash", json!({"command": "x".repeat(300)})) };
         let s = t.summary();
         assert_eq!(s.chars().count(), SUMMARY_CHARS);
         assert!(s.ends_with('…'));

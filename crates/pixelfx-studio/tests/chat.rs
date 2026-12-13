@@ -13,6 +13,7 @@ use std::time::{Duration, Instant};
 
 use fake_omp::*;
 use pixelfx_studio::chat::{png_attachment, Chat, Connection, Item, Launch, SendError, ToolStatus, Turn, TurnEnd, Unavailable};
+use pixelfx_studio::describe::Describe;
 use pixelfx_studio::host_tools::{Build, BuildStatus, CaptureRequest, EffectInfo, Limits, PlayRequest, SetOutcome, SetRequest, Shot, Snapshot, StudioState, View};
 use pixelfx_studio::rpc::*;
 use serde_json::{json, Value};
@@ -141,7 +142,7 @@ fn host_call(id: &str, name: &str, args: Value) -> Value {
 // ---------------------------------------------------------------- helpers
 
 fn launch(script: &[Value]) -> Launch {
-    Launch { config: config(script), probe_version: false }
+    Launch { config: config(script), probe_version: false, describe: None }
 }
 
 fn connect(script: &[Value]) -> (Chat, Arc<Host>) {
@@ -423,7 +424,7 @@ fn choosing_a_model_switches_it_and_a_refused_model_says_why() {
 fn a_missing_omp_makes_the_chat_unavailable_with_an_install_hint() {
     let chat = Chat::new();
     let config = SpawnConfig::new(PathBuf::from("/nonexistent/dir/omp-for-the-test"));
-    chat.connect(Launch { config, probe_version: false }, Arc::new(Host::default()), quick());
+    chat.connect(Launch { config, probe_version: false, describe: None }, Arc::new(Host::default()), quick());
     assert!(chat.wait_for(T, |s| matches!(s.connection, Connection::Unavailable(_))));
     let Connection::Unavailable(u) = chat.read(|s| s.connection.clone()) else { unreachable!() };
     assert!(matches!(&u, Unavailable::MissingBinary { program } if program.contains("omp-for-the-test")), "{u:?}");
@@ -437,7 +438,7 @@ fn omp_without_a_login_exits_before_ready_and_the_chat_says_to_log_in() {
     let mut config = config(&s);
     config.inherit_stderr = false;
     let chat = Chat::new();
-    chat.connect(Launch { config, probe_version: false }, Arc::new(Host::default()), quick());
+    chat.connect(Launch { config, probe_version: false, describe: None }, Arc::new(Host::default()), quick());
     assert!(chat.wait_for(T, |s| matches!(s.connection, Connection::Unavailable(_))));
     let Connection::Unavailable(u) = chat.read(|s| s.connection.clone()) else { unreachable!() };
     assert!(matches!(&u, Unavailable::NoLogin { detail } if detail.starts_with("No default model selected")), "{u:?}");
@@ -489,6 +490,172 @@ fn closing_while_the_agent_works_stops_it_and_omp_exits_cleanly() {
     assert_eq!(chat.read(|s| s.turn), Turn::Idle, "the stopped turn is over, not stuck running");
 }
 
+// ---------------------------------------------------------------- tests: the sentences of the tool rows
+
+/// The describer's `omp` up to its model: it lists a Haiku (twice, one dated) among others and gets the plain one.
+fn describer_startup() -> Vec<Value> {
+    script([
+        v2(),
+        vec![
+            read(json!({"type":"get_available_models"})),
+            reply("get_available_models", ok("get_available_models", json!({"models":[model("anthropic", "claude-sonnet-4-5"), model("anthropic", "claude-haiku-4-5-20251001"), model("anthropic", "claude-3-5-haiku-20241022"), model("anthropic", "claude-haiku-4-5")]}))),
+            read(json!({"type":"set_model","provider":"anthropic","modelId":"claude-haiku-4-5","thinkingLevel":"off"})),
+            reply("set_model", ok("set_model", model("anthropic", "claude-haiku-4-5"))),
+        ],
+    ])
+}
+
+/// One request of the describer, answered with `text` after `delay_ms`.
+fn describer_answer(delay_ms: u64, text: &str) -> Vec<Value> {
+    vec![
+        read(json!({"type":"prompt"})),
+        reply("prompt", ok("prompt", json!({"agentInvoked":true}))),
+        json!({"op":"sleep","ms":delay_ms}),
+        send(json!({"type":"message_end","messageId":"d1","message":{"role":"assistant","content":[{"type":"text","text":text}]}})),
+        reply("prompt", json!({"type":"prompt_result","agentInvoked":true,"status":"completed","sessionSettled":true})),
+    ]
+}
+
+fn connect_described(main: &[Value], describer: Option<Describe>) -> Chat {
+    let chat = Chat::new();
+    chat.connect(Launch { config: config(main), probe_version: false, describe: describer }, Arc::new(Host::default()), quick());
+    assert!(chat.wait_for(T, |s| matches!(s.connection, Connection::Ready { .. })), "not connected: {:?}", chat.read(|s| s.connection.clone()));
+    chat
+}
+
+fn described_by(script: &[Value], timeout_ms: u64) -> Option<Describe> {
+    let mut d = Describe::new(config(script));
+    d.timeout = Duration::from_millis(timeout_ms);
+    Some(d)
+}
+
+/// The description and the placeholder of each tool row, in order.
+fn tool_rows(chat: &Chat) -> Vec<(String, Option<String>)> {
+    chat.read(|s| s.items().iter().filter_map(|i| if let Item::Tool(t) = i { Some((t.headline(), t.description.clone())) } else { None }).collect())
+}
+
+fn a_tool_row_shows_its_placeholder_then_the_sentence_in_place() {
+    let main = script([standard_startup(), turn_start(json!({"message":"go"})), assistant("a1", "Let me ", "look."), tool("t1", "read", json!({"path":"a/b.rs"}), "# x"), assistant("a2", "Done", "."), turn_end("completed"), vec![eof()]]);
+    let describer = script([describer_startup(), describer_answer(500, "\"Reading the torch effect's source.\""), vec![eof()]]);
+    let chat = connect_described(&main, described_by(&describer, 5000));
+    chat.send("go", None, None).unwrap();
+    assert!(chat.wait_for(T, |s| s.items().iter().any(|i| matches!(i, Item::Tool(_)))));
+    let order = ["user: go", "assistant: Let me look.", "tool read Done", "assistant: Done."];
+    assert_eq!(tool_rows(&chat), [("read a/b.rs".to_string(), None)], "until the sentence comes the row shows the call");
+    turn_over(&chat, 1);
+    assert!(chat.wait_for(T, |s| s.undescribed_tools() == 0), "{:?}", tool_rows(&chat));
+    assert_eq!(tool_rows(&chat), [("Reading the torch effect's source.".to_string(), Some("Reading the torch effect's source.".to_string()))], "quotes of the model are dropped");
+    assert_eq!(rows(&chat), order, "the rows are where they were");
+    assert_eq!(chat.read(|s| s.describer_model.clone()), Some("anthropic/claude-haiku-4-5".into()));
+    close_clean(&chat);
+}
+
+fn the_intent_of_the_call_is_its_placeholder_when_it_has_one() {
+    let main = script([standard_startup(), turn_start(json!({"message":"go"})), tool("t1", "read", json!({"path":"a/b.rs","i":"Reading model role settings"}), "# x"), turn_end("completed"), vec![eof()]]);
+    let describer = script([describer_startup(), describer_answer(500, "Reading the role settings."), vec![eof()]]);
+    let chat = connect_described(&main, described_by(&describer, 5000));
+    chat.send("go", None, None).unwrap();
+    turn_over(&chat, 1);
+    assert_eq!(tool_rows(&chat), [("Reading model role settings".to_string(), None)]);
+    assert!(chat.wait_for(T, |s| s.undescribed_tools() == 0));
+    assert_eq!(tool_rows(&chat)[0].0, "Reading the role settings.");
+    chat.read(|s| {
+        let Item::Tool(t) = &s.items()[1] else { panic!() };
+        assert_eq!((t.name.as_str(), t.args["path"].as_str()), ("read", Some("a/b.rs")), "expanding still shows the call itself");
+    });
+    close_clean(&chat);
+}
+
+/// A turn whose one tool call stays at its placeholder, and ends as any turn does.
+fn placeholder_stays_and_the_turn_is_unaffected(chat: &Chat) {
+    chat.send("go", None, None).unwrap();
+    turn_over(chat, 1);
+    std::thread::sleep(Duration::from_millis(1500));
+    assert_eq!(tool_rows(chat), [("read a/b.rs".to_string(), None)]);
+    assert_eq!(rows(chat), ["user: go", "tool read Done"], "no error or notice rows");
+    assert_eq!(chat.read(|s| s.last_end()), Some(TurnEnd::Completed));
+    close_clean(chat);
+}
+
+fn one_tool_turn() -> Vec<Value> {
+    script([standard_startup(), turn_start(json!({"message":"go"})), tool("t1", "read", json!({"path":"a/b.rs"}), "# x"), turn_end("completed"), vec![eof()]])
+}
+
+fn a_missing_describer_leaves_the_placeholder_and_the_turn_unaffected() {
+    let chat = connect_described(&one_tool_turn(), Some(Describe::new(SpawnConfig::new("/nonexistent/omp-for-the-describer"))));
+    placeholder_stays_and_the_turn_is_unaffected(&chat);
+}
+
+fn a_describer_without_a_haiku_model_leaves_the_placeholder() {
+    let describer = script([v2(), vec![read(json!({"type":"get_available_models"})), reply("get_available_models", ok("get_available_models", json!({"models":[model("anthropic", "claude-sonnet-4-5")]}))), eof()]]);
+    let chat = connect_described(&one_tool_turn(), described_by(&describer, 5000));
+    placeholder_stays_and_the_turn_is_unaffected(&chat);
+    assert_eq!(chat.read(|s| s.describer_model.clone()), None);
+}
+
+fn a_slow_describer_times_out_and_the_placeholder_stays() {
+    let describer = script([describer_startup(), describer_answer(5000, "Reading the file."), vec![eof()]]);
+    let chat = connect_described(&one_tool_turn(), described_by(&describer, 300));
+    let started = Instant::now();
+    placeholder_stays_and_the_turn_is_unaffected(&chat);
+    assert!(started.elapsed() < Duration::from_secs(6), "closing does not wait for the slow describer");
+}
+
+fn a_sentence_that_comes_after_a_new_session_is_dropped() {
+    let main = script([
+        standard_startup(),
+        turn_start(json!({"message":"go"})),
+        tool("t1", "read", json!({"path":"a/b.rs"}), "# x"),
+        turn_end("completed"),
+        vec![read(json!({"type":"new_session"})), reply("new_session", ok("new_session", json!({"cancelled":false}))), read(json!({"type":"set_host_tools"})), reply("set_host_tools", ok("set_host_tools", json!({"toolNames":[]}))), eof()],
+    ]);
+    let describer = script([describer_startup(), describer_answer(1000, "Reading the file."), vec![eof()]]);
+    let chat = connect_described(&main, described_by(&describer, 5000));
+    chat.send("go", None, None).unwrap();
+    turn_over(&chat, 1);
+    assert!(chat.wait_for(T, |s| s.describer_model.is_some()), "the describer is working on it");
+    let epoch = chat.read(|s| s.epoch());
+    chat.new_session();
+    assert!(chat.wait_for(T, |s| s.epoch() > epoch && s.items().len() == 1));
+    std::thread::sleep(Duration::from_millis(2000));
+    let rows = rows(&chat);
+    assert!(rows.len() == 1 && rows[0].starts_with("notice: New session"), "the late sentence made no row and no change: {rows:?}");
+    close_clean(&chat);
+}
+
+fn a_long_answer_of_several_lines_is_cut_to_one_short_line() {
+    let answer = "\n**Reading the torch effect's source file and thinking about how the flame is built up from many small parts.**\nA second line that must not show.";
+    let describer = script([describer_startup(), describer_answer(0, answer), vec![eof()]]);
+    let chat = connect_described(&one_tool_turn(), described_by(&describer, 5000));
+    chat.send("go", None, None).unwrap();
+    turn_over(&chat, 1);
+    assert!(chat.wait_for(T, |s| s.undescribed_tools() == 0));
+    let sentence = tool_rows(&chat)[0].1.clone().unwrap();
+    assert!(sentence.starts_with("Reading the torch effect's source file") && sentence.chars().count() <= 90 && !sentence.contains('\n') && !sentence.contains('*') && !sentence.contains("second"), "{sentence}");
+    close_clean(&chat);
+}
+
+fn calls_that_wait_together_are_described_in_one_request() {
+    let main = script([
+        standard_startup(),
+        turn_start(json!({"message":"go"})),
+        tool("t1", "read", json!({"path":"a.rs"}), "x"),
+        tool("t2", "studio_set", json!({"options":{"puffs":12}}), "ok"),
+        tool("t3", "studio_frames", json!({}), "pictures"),
+        turn_end("completed"),
+        vec![eof()],
+    ]);
+    // one prompt for all three: a second request would find the fake with nothing left to read, and it would exit
+    let describer = script([describer_startup(), describer_answer(0, "1. Reading a source file.\n2. Setting puffs to 12.\n3. Looking at the frames."), vec![eof()]]);
+    let chat = connect_described(&main, described_by(&describer, 5000));
+    chat.send("go", None, None).unwrap();
+    turn_over(&chat, 1);
+    assert!(chat.wait_for(T, |s| s.undescribed_tools() == 0), "{:?}", tool_rows(&chat));
+    let sentences: Vec<String> = tool_rows(&chat).into_iter().map(|r| r.0).collect();
+    assert_eq!(sentences, ["Reading a source file.", "Setting puffs to 12.", "Looking at the frames."]);
+    close_clean(&chat);
+}
+
 const TESTS: Tests = &[
     ("a_reply_streams_in_order_and_the_turn_ends_with_the_prompt_result", a_reply_streams_in_order_and_the_turn_ends_with_the_prompt_result, false),
     ("the_shown_frame_goes_with_the_prompt", the_shown_frame_goes_with_the_prompt, false),
@@ -506,6 +673,14 @@ const TESTS: Tests = &[
     ("a_model_without_credentials_is_a_missing_login_too", a_model_without_credentials_is_a_missing_login_too, false),
     ("omp_dying_mid_turn_ends_the_turn_with_an_error_and_a_reconnect_starts_a_new_session", omp_dying_mid_turn_ends_the_turn_with_an_error_and_a_reconnect_starts_a_new_session, false),
     ("closing_while_the_agent_works_stops_it_and_omp_exits_cleanly", closing_while_the_agent_works_stops_it_and_omp_exits_cleanly, false),
+    ("a_tool_row_shows_its_placeholder_then_the_sentence_in_place", a_tool_row_shows_its_placeholder_then_the_sentence_in_place, false),
+    ("the_intent_of_the_call_is_its_placeholder_when_it_has_one", the_intent_of_the_call_is_its_placeholder_when_it_has_one, false),
+    ("a_missing_describer_leaves_the_placeholder_and_the_turn_unaffected", a_missing_describer_leaves_the_placeholder_and_the_turn_unaffected, false),
+    ("a_describer_without_a_haiku_model_leaves_the_placeholder", a_describer_without_a_haiku_model_leaves_the_placeholder, false),
+    ("a_slow_describer_times_out_and_the_placeholder_stays", a_slow_describer_times_out_and_the_placeholder_stays, false),
+    ("a_sentence_that_comes_after_a_new_session_is_dropped", a_sentence_that_comes_after_a_new_session_is_dropped, false),
+    ("a_long_answer_of_several_lines_is_cut_to_one_short_line", a_long_answer_of_several_lines_is_cut_to_one_short_line, false),
+    ("calls_that_wait_together_are_described_in_one_request", calls_that_wait_together_are_described_in_one_request, false),
 ];
 
 fn main() {
