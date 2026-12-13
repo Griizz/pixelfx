@@ -5,8 +5,7 @@ use super::chat::ChatPanel;
 use super::create::CreateView;
 use super::effects::EffectsPanel;
 use super::history::HistoryPanel;
-use super::info::{InfoPanel, OutputPanel};
-use super::meta::MetaPanel;
+use super::output::OutputPanel;
 use super::fx_controls::ControlsPanel;
 use super::preview::PreviewPanel;
 use super::source::SourcePanel;
@@ -46,8 +45,8 @@ use std::sync::mpsc::Receiver;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-/// The version of the saved layout; a file with another one is ignored. 4: the Chat panel under the right dock's tabs.
-const LAYOUT_VERSION: usize = 4;
+/// The version of the saved layout; a file with another one is ignored. 5: one Effect tab (header and controls) over the Chat panel in the right dock.
+const LAYOUT_VERSION: usize = 5;
 /// How long `omp` has to exit when Studio quits before it is killed.
 const OMP_GRACE: Duration = Duration::from_secs(2);
 const TICK: Duration = Duration::from_millis(8);
@@ -1045,6 +1044,12 @@ impl Studio {
         self.issue(r, cx);
     }
 
+    /// Back to the effect's default seed.
+    pub fn default_seed(&mut self, cx: &mut Context<Self>) {
+        let r = self.state.clear_seed();
+        self.issue(r, cx);
+    }
+
     /// The zoom in effect: the chosen one, or the largest that fits the preview area.
     pub fn zoom(&self, scale: f32) -> u32 {
         if let Some(z) = self.state.zoom {
@@ -1286,13 +1291,9 @@ fn register_panels(studio: &Entity<Studio>, cx: &mut App) {
     let s = studio.clone();
     register_panel(cx, PreviewPanel::NAME, move |_, window, cx| panel_handle(PreviewPanel::new(&s, window, cx)));
     let s = studio.clone();
-    register_panel(cx, InfoPanel::NAME, move |_, _, cx| panel_handle(InfoPanel::new(&s, cx)));
-    let s = studio.clone();
     register_panel(cx, OutputPanel::NAME, move |_, window, cx| panel_handle(OutputPanel::new(&s, window, cx)));
     let s = studio.clone();
     register_panel(cx, ControlsPanel::NAME, move |_, window, cx| panel_handle(ControlsPanel::new(&s, window, cx)));
-    let s = studio.clone();
-    register_panel(cx, MetaPanel::NAME, move |_, window, cx| panel_handle(MetaPanel::new(&s, window, cx)));
     let s = studio.clone();
     register_panel(cx, SourcePanel::NAME, move |_, window, cx| panel_handle(SourcePanel::new(&s, window, cx)));
     let s = studio.clone();
@@ -1301,14 +1302,12 @@ fn register_panels(studio: &Entity<Studio>, cx: &mut App) {
     register_panel(cx, ChatPanel::NAME, move |_, window, cx| panel_handle(ChatPanel::new(&s, window, cx)));
 }
 
-/// Left: effects; centre: preview; right: the effect's facts and its editors over the chat with the agent; bottom:
+/// Left: effects; centre: preview; right: the Effect panel (summary, clip, controls) over the chat with the agent; bottom:
 /// source, build output, history.
 fn default_layout(dock: &Entity<DockArea>, studio: &Entity<Studio>, window: &mut Window, cx: &mut Context<Workspace>) {
     let effects = panel_handle(EffectsPanel::new(studio, window, cx));
     let preview = panel_handle(PreviewPanel::new(studio, window, cx));
-    let info = panel_handle(InfoPanel::new(studio, cx));
-    let controls = panel_handle(ControlsPanel::new(studio, window, cx));
-    let meta = panel_handle(MetaPanel::new(studio, window, cx));
+    let effect = panel_handle(ControlsPanel::new(studio, window, cx));
     let source = panel_handle(SourcePanel::new(studio, window, cx));
     let output = panel_handle(OutputPanel::new(studio, window, cx));
     let history = panel_handle(HistoryPanel::new(studio, window, cx));
@@ -1316,7 +1315,7 @@ fn default_layout(dock: &Entity<DockArea>, studio: &Entity<Studio>, window: &mut
     dock.update(cx, |d, cx| {
         d.set_center(DockLayout::h_split().child(DockLayout::tabs().panel_view(preview, cx), None), window, cx);
         d.set_dock(DockPlacement::Left, DockLayout::tabs().panel_view(effects, cx), window, cx);
-        let editors = DockLayout::tabs().panel_view(info, cx).panel_view(controls, cx).panel_view(meta, cx).active_index(1);
+        let editors = DockLayout::tabs().panel_view(effect, cx);
         d.set_dock(DockPlacement::Right, DockLayout::v_split().child(editors, None).child(DockLayout::tabs().panel_view(chat, cx), Some(px(360.))), window, cx);
         d.set_dock(DockPlacement::Bottom, DockLayout::tabs().panel_view(source, cx).panel_view(output, cx).panel_view(history, cx), window, cx);
         d.set_dock_size(DockPlacement::Left, px(260.), window, cx);

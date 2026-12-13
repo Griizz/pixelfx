@@ -10,9 +10,8 @@ mod effects;
 mod fitbox;
 mod fx_controls;
 mod history;
-mod info;
 mod knob;
-mod meta;
+mod output;
 mod preview;
 mod source;
 

@@ -14,7 +14,7 @@ A desktop app (GPUI through `gpui-kit`, behind the cargo feature `gui`) to build
 - Create: `[src/create.rs]`: `NewEffect`, `validate`, `cli_status`/`CliStatus`, `CliBuild`, `NewRun`, `Creation`, `Dialog`.
 - Script mode: `[src/script.rs:parse]`, run by `Studio::run_script` in `[src/ui/app.rs]`.
 - Layout: `[src/layout_file.rs]`.
-- UI (feature `gui`): `[src/ui/app.rs]` (`Studio`, the shared model; `Workspace`, the dock and palette), one file per panel (`effects`, `preview`, `controls`, `fx_controls`, `meta`, `source`, `info` (Effect and Build output), `history`, `chat`), `create` (the New effect dialog), `fitbox`, `knob`, `banner`.
+- UI (feature `gui`): `[src/ui/app.rs]` (`Studio`, the shared model; `Workspace`, the dock and palette), one file per panel (`effects`, `preview`, `controls` (the preview toolbar), `fx_controls` (the Effect panel: summary card with the clip fields, then the controls), `source`, `output` (Build output), `history`, `chat`), `create` (the New effect dialog), `fitbox`, `knob`, `banner`.
 - Tests: unit tests next to the code; `tests/` holds `identity.rs`, `preview.rs`, `runner.rs`, `session.rs`, `create.rs`, `chat.rs`, `sessions.rs`, `rpc_client.rs`, with `tests/common`, `tests/fixtures` (fixture effects) and `tests/fake_omp`.
 
 ## Invariants

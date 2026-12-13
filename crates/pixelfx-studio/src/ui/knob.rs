@@ -1,4 +1,4 @@
-//! The widgets the Controls panel builds on: a number as a slider with a box to type in, and a colour. Each
+//! The widgets the Effect panel's controls build on: a number as a slider with a box to type in, and a colour. Each
 //! keeps its own state entity and reports through the panel that made it.
 
 use super::app::Studio;

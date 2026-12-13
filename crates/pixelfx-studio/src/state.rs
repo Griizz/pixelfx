@@ -331,6 +331,12 @@ impl PreviewState {
         self.render_request()
     }
 
+    /// The effect's own seed again, not a rolled one.
+    pub fn clear_seed(&mut self) -> Option<RenderRequest> {
+        self.seed.take()?;
+        self.render_request()
+    }
+
     /// Take in one update. Returns a render to start, when the update calls for one.
     pub fn apply(&mut self, u: Update) -> Option<RenderRequest> {
         match u {

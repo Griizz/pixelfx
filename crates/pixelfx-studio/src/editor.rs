@@ -86,7 +86,7 @@ struct Open {
     /// `Meta` edits waiting for a save, by field: the last input of each. They need a rebuild, so the preview shows
     /// them after the save.
     meta_pending: Vec<(String, MetaInput)>,
-    /// The model of the file as it will read once the pending `Meta` edits are saved (what the Meta panel shows).
+    /// The model of the file as it will read once the pending `Meta` edits are saved (what the Effect panel's clip fields show).
     meta_view: Option<EffectModel>,
     /// The source view's text.
     buffer: String,
@@ -619,7 +619,7 @@ fn meta_edits(o: &Open) -> Vec<TextEdit> {
     o.meta_pending.iter().filter_map(|(k, input)| m.meta_field(k).and_then(|f| knobs::meta_edit(f, input))).collect()
 }
 
-/// The model of the file with the pending `Meta` edits applied, for the Meta panel.
+/// The model of the file with the pending `Meta` edits applied, for the Effect panel's clip fields.
 fn refresh_meta_view(o: &mut Open) {
     o.meta_view = if o.meta_pending.is_empty() { None } else { crate::rewrite::apply_edits(o.doc.text(), &meta_edits(o)).ok().and_then(|t| parse(&t).ok()) };
 }
@@ -1203,7 +1203,7 @@ fn draw(p: &mut Painter, t: f64, o: &Opts) {
         fx.ed.set_fit([1.2, 1.0]).unwrap();
         assert_eq!(disk(&fx), src, "nothing is written while the box is dragged");
         assert_eq!((fx.ed.fit(), fx.ed.file_fit(), fx.ed.fit_pending(), fx.ed.dirty()), (Some([1.2, 1.0]), Some([1.0, 1.0]), true, true));
-        // the Meta panel keeps working with the fit pending
+        // the clip fields keep working with the fit pending
         assert!(fx.ed.meta_rows().iter().any(|r| r.key == "duration"));
         let c = fx.ed.save();
         assert!(matches!(c, Commit::Written { rebuild: true, entry: Some(_) }), "{c:?}");

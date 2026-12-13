@@ -1,19 +1,23 @@
-//! The Controls panel: the effect's `meta.controls` grouped by building block, in declared order. Moving a control
-//! drives the preview at once (no rebuild) and is a pending edit: it goes into the file's `meta.options` when the
-//! author saves. "Reset" goes back to the file's value. An effect without controls shows its raw options and a hint.
+//! The Effect panel: a summary card of the open effect (name, id, badges, the clip's duration, frame rate and loop as
+//! editable fields, build and render times), then its `meta.controls` grouped by building block, in declared order.
+//! Moving a control drives the preview at once (no rebuild) and is a pending edit: it goes into the file's
+//! `meta.options` when the author saves. A clip field is pending too, and needs the rebuild a save brings. "Reset"
+//! goes back to the file's value. An effect without controls shows its raw options and a hint.
 
 use super::app::Studio;
 use super::dock_panel;
 use super::knob::{conflict_bar, hsla_of, save_bar, status_lines, ColorKnob, NumberKnob};
 use crate::controls::{self, ControlDef, ControlKind};
 use crate::editor::Blocked;
-use crate::knobs::{self, OptKind, OptionRow, Range};
+use crate::knobs::{self, MetaInput, MetaRow, OptKind, OptionRow, Range};
+use crate::model::MetaValue;
 use gpui_kit::component::button::Button;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::select::{SearchableVec, Select, SelectEvent, SelectState};
 use gpui_kit::component::switch::Switch;
-use gpui_kit::component::{ActiveTheme as _, Disableable as _, IndexPath, Sizable as _};
-use gpui_kit::{div, px, AnyElement, App, AppContext as _, Context, Entity, FocusHandle, InteractiveElement as _, IntoElement, ParentElement as _, Render, StatefulInteractiveElement as _, Styled as _, Subscription, Window};
+use gpui_kit::component::tooltip::Tooltip;
+use gpui_kit::component::{ActiveTheme as _, Disableable as _, IndexPath, Sizable as _, StyledExt as _};
+use gpui_kit::{div, px, AnyElement, Focusable as _, App, AppContext as _, Context, Entity, FocusHandle, InteractiveElement as _, IntoElement, ParentElement as _, Render, StatefulInteractiveElement as _, Styled as _, Subscription, Window};
 use serde_json::{json, Value};
 use std::collections::HashMap;
 
@@ -53,7 +57,7 @@ pub struct ControlsPanel {
 }
 
 impl ControlsPanel {
-    pub const NAME: &'static str = "Controls";
+    pub const NAME: &'static str = "Effect";
 
     pub fn new(studio: &Entity<Studio>, _: &mut Window, cx: &mut App) -> Entity<ControlsPanel> {
         cx.new(|cx| {
@@ -70,6 +74,121 @@ impl ControlsPanel {
                 seen: (u64::MAX, u64::MAX),
             }
         })
+    }
+
+    /// A text box that sets a `Meta` field from what is typed when Enter is pressed or the box loses focus. `name` keys
+    /// the box among the panel's text boxes.
+    fn clip_input(&mut self, name: String, shown: String, window: &mut Window, cx: &mut Context<Self>, on: impl Fn(&mut Studio, &str, &mut Context<Studio>) + 'static) -> Input {
+        let studio = self.studio.clone();
+        let input = self
+            .texts
+            .entry(name)
+            .or_insert_with(|| {
+                let input = cx.new(|cx| InputState::new(window, cx).default_value(shown.clone()));
+                self.subs.push(cx.subscribe_in(&input, window, move |_: &mut ControlsPanel, st, ev: &InputEvent, _, cx| {
+                    if matches!(ev, InputEvent::PressEnter { .. } | InputEvent::Blur) {
+                        let text = st.read(cx).value().to_string();
+                        studio.update(cx, |s, cx| on(s, &text, cx));
+                    }
+                }));
+                input
+            })
+            .clone();
+        // a field written by someone else shows its new text, unless it is being typed in
+        if !input.read(cx).focus_handle(cx).is_focused(window) && input.read(cx).value().as_ref() != shown {
+            input.update(cx, |i, cx| i.set_value(shown, window, cx));
+        }
+        Input::new(&input).small()
+    }
+
+    /// One clip field: its label (marked when pending), the control, and the unit. A value that is not a literal is
+    /// shown as muted text.
+    fn clip_field(&mut self, row: &MetaRow, pending: bool, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+        let studio = self.studio.clone();
+        let key = row.key;
+        let c = &cx.theme().colors;
+        let (muted, foreground) = (c.muted_foreground, c.foreground);
+        let (label, unit) = match key {
+            "duration" => ("Duration", "s"),
+            "fps" => ("Frame rate", "fps"),
+            _ => ("Loops", ""),
+        };
+        let mark = if pending { " *" } else { "" };
+        let control: AnyElement = match (&row.value, row.editable) {
+            (MetaValue::Float(_) | MetaValue::Int(_), true) => {
+                let input = self.clip_input(format!("meta:{key}"), row.text.clone(), window, cx, move |s, t, cx| {
+                    if let Ok(v) = t.trim().parse::<f64>() {
+                        s.set_meta(key, &MetaInput::Number(v), cx);
+                    }
+                });
+                div().w(px(64.)).child(input).into_any_element()
+            }
+            (MetaValue::Bool(b), true) => Switch::new(format!("meta-{key}")).checked(*b).on_click(move |v, _, cx: &mut App| studio.update(cx, |s, cx| s.set_meta(key, &MetaInput::Bool(*v), cx))).into_any_element(),
+            _ => div().id(format!("meta-computed-{key}")).text_sm().text_color(muted).child(row.text.clone()).tooltip(|window, cx| Tooltip::new("computed: edit it in the source").build(window, cx)).into_any_element(),
+        };
+        let mut field = div().flex().flex_none().flex_row().items_center().gap_1().text_color(foreground).child(div().text_sm().child(format!("{label}{mark}"))).child(control);
+        if !unit.is_empty() && row.editable {
+            field = field.child(div().text_xs().text_color(muted).child(unit));
+        }
+        field.into_any_element()
+    }
+
+    /// The summary card: the effect's name and id, badges for what is known of it, its clip fields, the build and
+    /// render times. Nothing in it is shown twice.
+    fn header(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+        let studio = self.studio.clone();
+        let (id, name, sim, canvas, frames, layers, build_ms, render_ms, rows, pending) = {
+            let s = studio.read(cx);
+            let st = &s.state;
+            let id = st.id.clone().unwrap_or_default();
+            let name = st.ready.as_ref().map_or_else(|| id.rsplit('/').next().unwrap_or(&id).to_string(), |r| r.name.clone());
+            (id, name, st.ready.as_ref().map(|r| r.sim), st.canvas(), st.ready.as_ref().map(|_| st.playback.frames()), st.layers.clone(), st.build_ms, st.render_ms, s.editor.meta_rows(), s.editor.meta_pending().into_iter().map(str::to_string).collect::<Vec<_>>())
+        };
+        let c = &cx.theme().colors;
+        let (muted, muted_bg, secondary, secondary_fg, border) = (c.muted_foreground, c.muted, c.secondary, c.secondary_foreground, c.border);
+        let pill = |text: String| div().px_2().py_0p5().rounded_md().bg(muted_bg).text_color(muted).text_xs().child(text);
+        let mut badges = div().flex().flex_row().flex_wrap().items_center().gap_1().min_h(px(22.));
+        if let Some(sim) = sim {
+            badges = badges.child(pill(if sim { "Simulated" } else { "Draw-only" }.to_string()));
+        }
+        if let Some([w, h]) = canvas {
+            badges = badges.child(pill(format!("{w} x {h} px")));
+        }
+        if let Some(n) = frames {
+            badges = badges.child(pill(format!("{n} frames")));
+        }
+        for l in layers {
+            badges = badges.child(pill(l));
+        }
+        let mut clip = div().flex().flex_row().flex_wrap().items_center().gap_x_3().gap_y_1();
+        let any = !rows.is_empty();
+        for row in &rows {
+            let field = self.clip_field(row, pending.iter().any(|k| k == row.key), window, cx);
+            clip = clip.child(field);
+        }
+        let mut card = div()
+            .flex_none()
+            .w_full()
+            .overflow_hidden()
+            .p_3()
+            .rounded_md()
+            .bg(secondary)
+            .text_color(secondary_fg)
+            .border_1()
+            .border_color(border)
+            .flex()
+            .flex_col()
+            .gap_2()
+            .child(div().flex().flex_col().child(div().text_lg().font_semibold().child(name)).child(div().text_xs().text_color(muted).child(id)))
+            .child(badges);
+        if any {
+            card = card.child(clip).child(div().text_xs().text_color(muted).child("A change is pending until you save it; the save writes it to the file and builds the preview again."));
+        }
+        let times: Vec<String> = build_ms.map(|ms| format!("Built in {ms:.0} ms")).into_iter().chain(render_ms.map(|ms| format!("rendered in {ms:.1} ms"))).collect();
+        if !times.is_empty() {
+            card = card.child(div().text_xs().text_color(muted).child(times.join(" \u{b7} ")));
+        }
+        card.into_any_element()
     }
 
     /// A slider with a value field; `on` gets each new value.
@@ -316,7 +435,7 @@ impl<T: gpui_kit::Styled> WhenOn for T {
     }
 }
 
-dock_panel!(ControlsPanel, ControlsPanel::NAME, "Controls");
+dock_panel!(ControlsPanel, ControlsPanel::NAME, "Effect");
 
 impl Render for ControlsPanel {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
@@ -335,7 +454,7 @@ impl Render for ControlsPanel {
             self.palette_open = None;
         }
         let muted = cx.theme().colors.muted_foreground;
-        let mut col = div().id("controls").size_full().overflow_y_scroll().p_3().flex().flex_col().gap_2().min_h(px(0.));
+        let mut col = div().id("effect").size_full().overflow_y_scroll().p_3().flex().flex_col().gap_2().min_h(px(0.));
         let shown = blocked.clone().filter(|b| !matches!(b, Blocked::NoEffect));
         if !matches!(blocked, Some(Blocked::NoEffect)) {
             col = col.child(save_bar(&studio, cx)).children(conflict_bar(&studio, cx));
@@ -344,6 +463,7 @@ impl Render for ControlsPanel {
         if matches!(blocked, Some(Blocked::NoEffect)) {
             return col.child(div().text_sm().text_color(muted).child("No effect open."));
         }
+        col = col.child(self.header(window, cx)).child(div().pt_2().pb_1().border_b_1().border_color(cx.theme().colors.border).text_xs().font_semibold().text_color(muted).child("CONTROLS"));
         let usable = controls::usable(&defs, &rows);
         if usable.is_empty() {
             col = col.child(div().text_sm().text_color(muted).child(NO_CONTROLS_HINT));
