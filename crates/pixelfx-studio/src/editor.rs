@@ -27,6 +27,9 @@ pub enum Blocked {
     NoModel,
     /// `Meta` edits are pending and the source view has edits too: a save writes one or the other.
     MetaAndSource,
+    /// The open effect has edits (options, `Meta` or source) that are not saved, and the operation would change files
+    /// under it (see `Editor::tree_blocked`).
+    Unsaved,
 }
 
 impl std::fmt::Display for Blocked {
@@ -37,6 +40,7 @@ impl std::fmt::Display for Blocked {
             Blocked::DirtyBuffer => f.write_str("The source has unsaved edits: save or discard them first."),
             Blocked::NoModel => f.write_str("The file does not parse, so its values cannot be edited here."),
             Blocked::MetaAndSource => f.write_str("Meta edits are pending and the source has unsaved edits: discard one of them first."),
+            Blocked::Unsaved => f.write_str("The open effect has unsaved changes: save or discard them first."),
         }
     }
 }
@@ -170,6 +174,15 @@ impl Editor {
             return Some(Blocked::DirtyBuffer);
         }
         o.model.is_none().then_some(Blocked::NoModel)
+    }
+
+    /// Why the effects tree may not be changed from outside the editors now (creating an effect): an agent turn runs, or
+    /// the open effect has unsaved edits. Unlike `blocked`, no open effect is needed.
+    pub fn tree_blocked(&self) -> Option<Blocked> {
+        if let Some(why) = &self.locked {
+            return Some(Blocked::Locked(why.clone()));
+        }
+        self.dirty().then_some(Blocked::Unsaved)
     }
 
     /// An agent turn runs (`Some(reason)`) or ended: the option and source editors are read-only meanwhile.

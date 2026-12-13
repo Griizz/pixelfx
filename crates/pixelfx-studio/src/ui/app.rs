@@ -2,6 +2,7 @@
 //! entry point.
 
 use super::chat::ChatPanel;
+use super::create::CreateView;
 use super::effects::EffectsPanel;
 use super::history::HistoryPanel;
 use super::info::{InfoPanel, OutputPanel};
@@ -9,8 +10,9 @@ use super::meta::MetaPanel;
 use super::fx_controls::ControlsPanel;
 use super::preview::PreviewPanel;
 use super::source::SourcePanel;
-use crate::catalog::rank;
+use crate::catalog::{matches as id_matches, rank};
 use crate::chat::{png_attachment, Chat, Connection, Launch, Turn};
+use crate::create::{self, Creation, Dialog, NewEffect};
 use crate::describe::Describe;
 use crate::host_bridge::{self, Bridge, Call, CaptureQueue, Envelope, Reply};
 use crate::host_tools::{Limits, StudioState, AGENT_PROMPT};
@@ -49,6 +51,8 @@ const TICK: Duration = Duration::from_millis(8);
 /// Decoded pictures kept; the playing clip's frames fit, a long clip does not and decodes again.
 const IMAGE_CACHE: usize = 96;
 const PALETTE_ROWS: usize = 12;
+/// The palette's command row, and the Effects panel's button.
+pub(super) const NEW_EFFECT: &str = "New effect";
 
 /// A picture ready to draw: GPUI's image and the logical size it must be shown at.
 pub struct Pic {
@@ -122,6 +126,12 @@ pub struct Studio {
     pub attach_frame: bool,
     /// Why the last message did not go, shown under the input.
     pub chat_hint: Option<String>,
+    /// The "New effect" dialog, while it is open.
+    pub dialog: Option<Dialog>,
+    /// The creation under way: the CLI runs and the editors are locked.
+    creation: Option<Creation>,
+    /// How the last creation ended (the script's `status` prints it).
+    last_creation: Option<String>,
 }
 
 impl Studio {
@@ -163,6 +173,9 @@ impl Studio {
             chat_rev: 0,
             attach_frame: false,
             chat_hint: None,
+            dialog: None,
+            creation: None,
+            last_creation: None,
         };
         cx.spawn(async move |this, cx| loop {
             cx.background_executor().timer(TICK).await;
@@ -311,6 +324,9 @@ impl Studio {
             self.on_disk(&batch, cx);
         }
         self.sync_turn();
+        if self.creation_tick(cx) | self.dialog.as_mut().is_some_and(|d| d.tick(&self.repo)) {
+            changed = true;
+        }
         let rev = self.chat.read(|s| s.rev());
         if rev != self.chat_rev {
             self.chat_rev = rev;
@@ -561,8 +577,12 @@ impl Studio {
                 _ => {}
             }
         }
+        // `new` holds the script until the CLI has ended
+        if self.creation.is_some() {
+            return false;
+        }
         let idle = self.state.ready.is_some() && self.state.banner.is_none() && !self.editor.building();
-        let may_open = matches!(self.script.front().map(|l| parse(l)), Some(Err(_) | Ok(Some(Cmd::Open(_) | Cmd::Sleep(_) | Cmd::Status | Cmd::Quit | Cmd::ChatWait(_) | Cmd::ChatAbort))));
+        let may_open = matches!(self.script.front().map(|l| parse(l)), Some(Err(_) | Ok(Some(Cmd::Open(_) | Cmd::New(..) | Cmd::Sleep(_) | Cmd::Status | Cmd::Quit | Cmd::ChatWait(_) | Cmd::ChatAbort))));
         if self.script.is_empty() || now < self.script_until || !(idle || may_open) {
             return false;
         }
@@ -578,6 +598,13 @@ impl Studio {
         eprintln!("studio-script: {line}");
         match cmd {
             Cmd::Open(id) => self.open(&id, cx),
+            Cmd::New(id, looping) => match NewEffect::from_id(&id, looping).map_err(create::StartError::Invalid).and_then(|req| self.create_effect(req)) {
+                Ok(()) => {}
+                Err(e) => {
+                    self.last_creation = Some(format!("refused: {e}"));
+                    self.notice = Some(e.to_string());
+                }
+            },
             Cmd::Option(k, v) => self.set_option(&k, None, v, cx),
             Cmd::Control(k, v) => self.set_control(&k, &v, cx),
             Cmd::Palette(k, n) => self.set_palette(&k, &n, cx),
@@ -614,6 +641,7 @@ impl Studio {
             Cmd::Status => {
                 eprintln!("studio-script: status: chat: {}; editors locked {:?}; last turn entry {:?}", self.chat.read(|s| s.status_line()), self.editor.locked(), self.turn.last());
                 eprintln!("studio-script: status: describer model {:?}; tool rows of the last turn {:?}", self.chat.read(|s| s.describer_model.clone()), self.chat.read(|s| s.last_turn_tools().iter().map(|t| (t.name.clone(), t.intent.clone(), t.description.clone())).collect::<Vec<_>>()));
+                eprintln!("studio-script: status: creating {}, last creation {:?}", self.creation.as_ref().map_or_else(|| "nothing".to_string(), |c| c.request().id()), self.last_creation);
                 let h = self.editor.history();
                 eprintln!("studio-script: status: effect {:?}, builds {}, source loads {}, file {:?} bytes, history {:?}, notice {:?}, blocked {:?}, changed options {:?}, pending meta {:?}, dirty {}, fit {:?} (file {:?}, pending {}), box {}, margin {}, overflow {:?}", self.editor.id(), self.build_gen, self.source_gen, self.editor.text().map(str::len), h.entries().iter().map(|e| format!("#{} {} {:?}", e.n, e.label, h.status(e.n))).collect::<Vec<_>>(), self.notice, self.editor.blocked(), self.editor.changed_options(), self.editor.meta_pending(), self.editor.dirty(), self.editor.fit(), self.editor.file_fit(), self.editor.fit_pending(), self.state.fit_box, self.state.margin, self.state.fit_view().map(|v| v.overflow));
             }
@@ -627,6 +655,102 @@ impl Studio {
         }
         // a command that changes the preview is given time to take effect
         self.script_until = self.script_until.max(now + Duration::from_millis(300));
+        true
+    }
+
+    // -------------------------------------------------------------------------------------------------
+    // New effect
+
+    /// Open the "New effect" dialog (the list is read again first: an agent may have added effects).
+    pub fn open_create_dialog(&mut self, cx: &mut Context<Self>) {
+        if self.dialog.is_none() {
+            self.entries = scan(&fx_dir(&self.repo));
+            self.dialog = Some(Dialog::new(&self.repo, &self.entries, self.state.id.as_deref()));
+            cx.notify();
+        }
+    }
+
+    /// Close the dialog: a running build is stopped. Nothing happens while the CLI runs (it ends in a moment).
+    pub fn close_create_dialog(&mut self, cx: &mut Context<Self>) {
+        if self.creation.is_some() {
+            return;
+        }
+        if let Some(d) = self.dialog.take() {
+            d.cancel_build();
+        }
+        cx.notify();
+    }
+
+    /// The author changed something in the dialog.
+    pub fn create_edit(&mut self, f: impl FnOnce(&mut Dialog), cx: &mut Context<Self>) {
+        if let Some(d) = &mut self.dialog {
+            f(d);
+            d.error = None;
+            cx.notify();
+        }
+    }
+
+    /// The dialog's "Create": the request goes to the CLI; the dialog stays until it succeeded.
+    pub fn create_submit(&mut self, cx: &mut Context<Self>) {
+        let Some(req) = self.dialog.as_ref().map(Dialog::request) else { return };
+        let result = self.create_effect(req);
+        if let Some(d) = &mut self.dialog {
+            d.error = result.err().map(|e| e.to_string());
+            d.cli = create::cli_status(&self.repo);
+        }
+        cx.notify();
+    }
+
+    /// The dialog's "Build the CLI".
+    pub fn create_build_cli(&mut self, cx: &mut Context<Self>) {
+        if let Some(d) = &mut self.dialog {
+            d.error = d.start_build(&self.repo).err().map(|e| format!("Could not start cargo: {e}"));
+        }
+        cx.notify();
+    }
+
+    pub fn create_cancel_build(&mut self, cx: &mut Context<Self>) {
+        if let Some(d) = &self.dialog {
+            d.cancel_build();
+        }
+        cx.notify();
+    }
+
+    /// The CLI runs for a creation.
+    pub fn creating(&self) -> Option<String> {
+        self.creation.as_ref().map(|c| c.request().id())
+    }
+
+    /// Whether "Create" may be pressed: a valid request, a usable CLI, nothing running, nothing in the way.
+    pub fn can_create(&self) -> bool {
+        self.dialog.as_ref().is_some_and(|d| d.problem(&self.entries).is_none() && d.cli.is_ready() && !d.building()) && self.creation.is_none() && self.editor.tree_blocked().is_none()
+    }
+
+    /// Start a creation: the checks, the snapshot and the CLI (see `Creation::start`).
+    fn create_effect(&mut self, req: NewEffect) -> Result<(), create::StartError> {
+        self.creation = Some(Creation::start(&mut self.editor, &self.repo, req)?);
+        Ok(())
+    }
+
+    /// The CLI ended: the list is read again and the new effect opens, or the dialog keeps the CLI's message.
+    fn creation_tick(&mut self, cx: &mut Context<Self>) -> bool {
+        let Some(done) = self.creation.as_mut().and_then(|c| c.poll(&mut self.editor)) else { return false };
+        self.creation = None;
+        self.entries = scan(&fx_dir(&self.repo));
+        let summary = done.summary();
+        self.last_creation = Some(summary.clone());
+        self.notice = Some(summary.clone());
+        match done {
+            create::Finished::Created { id, .. } => {
+                self.dialog = None;
+                self.open(&id, cx);
+            }
+            create::Finished::Failed { .. } => {
+                if let Some(d) = &mut self.dialog {
+                    d.error = Some(summary);
+                }
+            }
+        }
         true
     }
 
@@ -747,6 +871,7 @@ impl Studio {
         let text = text.trim();
         let refusal = match self.chat.read(|s| s.can_send(text)) {
             Err(e) => Some(e.to_string()),
+            Ok(()) if self.creation.is_some() => Some("An effect is being created: try again in a moment.".to_string()),
             Ok(()) if self.editor.buffer_dirty() || self.editor.conflict() => Some("The source has unsaved edits or differs from the file on disk: save or resolve that first. The agent edits the file itself.".to_string()),
             Ok(()) => None,
         };
@@ -932,6 +1057,8 @@ struct Workspace {
     saved: Option<DockAreaState>,
     /// The window title as last set (it carries the effect and its unsaved marker).
     title: String,
+    /// The "New effect" dialog's view, while `Studio::dialog` is set.
+    create: Option<Entity<CreateView>>,
 }
 
 impl Workspace {
@@ -944,7 +1071,7 @@ impl Workspace {
         if !loaded {
             default_layout(&dock, studio, window, cx);
         }
-        let this = Workspace { dock, studio: studio.clone(), palette: None, focus: cx.focus_handle(), layout_path, saved: if loaded { restored } else { None }, title: String::new() };
+        let this = Workspace { dock, studio: studio.clone(), palette: None, focus: cx.focus_handle(), layout_path, saved: if loaded { restored } else { None }, title: String::new(), create: None };
         cx.spawn(async move |this, cx| loop {
             cx.background_executor().timer(Duration::from_millis(500)).await;
             if this.update(cx, |w, cx| w.save_layout(cx)).is_err() {
@@ -983,15 +1110,17 @@ impl Workspace {
         let p = self.palette.as_ref()?;
         let entries = &self.studio.read(cx).entries;
         let ranked = rank(entries, &p.query, PALETTE_ROWS);
-        let ids: Vec<String> = ranked.iter().map(|e| e.id.clone()).collect();
+        // the first row is the command, shown for an empty query and for what matches its label
+        let command = id_matches(NEW_EFFECT, &p.query);
+        let ids: Vec<Option<String>> = command.then_some(None).into_iter().chain(ranked.iter().map(|e| Some(e.id.clone()))).collect();
         let open = self.studio.read(cx).state.id.clone();
-        let items = ranked.iter().map(|e| CommandItem::new().label(e.id.clone()).checked(open.as_deref() == Some(e.id.as_str())));
+        let items = command.then(|| CommandItem::new().label(NEW_EFFECT)).into_iter().chain(ranked.iter().map(|e| CommandItem::new().label(e.id.clone()).checked(open.as_deref() == Some(e.id.as_str()))));
         let this = cx.entity();
         let (this_q, this_c, this_x) = (this.clone(), this.clone(), this);
         let studio = self.studio.clone();
         let list = Command::new(&p.list)
             .filterable(false)
-            .placeholder("Open an effect")
+            .placeholder("Open an effect, or type `new`")
             .items(items)
             .on_query(move |q, _, cx| {
                 let q = q.to_string();
@@ -1003,8 +1132,10 @@ impl Workspace {
                 });
             })
             .on_confirm(move |ix, window, cx| {
-                if let Some(id) = ids.get(ix.row) {
-                    studio.update(cx, |s, cx| s.open(id, cx));
+                match ids.get(ix.row) {
+                    Some(Some(id)) => studio.update(cx, |s, cx| s.open(id, cx)),
+                    Some(None) => studio.update(cx, |s, cx| s.open_create_dialog(cx)),
+                    None => {}
                 }
                 this_c.update(cx, |w, cx| w.toggle_palette(window, cx));
             })
@@ -1027,6 +1158,12 @@ impl Render for Workspace {
             window.set_window_title(&title);
             self.title = title;
         }
+        let dialog_open = self.studio.read(cx).dialog.is_some();
+        if dialog_open && self.create.is_none() {
+            self.create = Some(CreateView::new(&self.studio, window, cx));
+        } else if !dialog_open {
+            self.create = None;
+        }
         let palette = self.palette_element(cx);
         let prompt = leave.map(|l| self.leave_prompt(&l, id.as_deref().unwrap_or_default(), cx));
         div()
@@ -1046,6 +1183,7 @@ impl Render for Workspace {
             .child(self.dock.clone())
             .children(palette)
             .children(prompt)
+            .children(self.create.clone())
     }
 }
 

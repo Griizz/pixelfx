@@ -5,6 +5,7 @@ mod app;
 mod banner;
 mod chat;
 mod controls;
+mod create;
 mod effects;
 mod fitbox;
 mod fx_controls;
