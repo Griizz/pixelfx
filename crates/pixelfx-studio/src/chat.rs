@@ -142,8 +142,9 @@ impl ToolItem {
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Item {
-    /// What the author typed, the Studio context line sent with it (shown muted) and whether a frame went along.
-    User { text: String, context: Option<String>, image: bool },
+    /// What the author typed, the Studio context line sent with it (shown muted) and the number of the frame that
+    /// went along as a picture.
+    User { text: String, context: Option<String>, frame: Option<usize> },
     Assistant { id: String, text: String, done: bool },
     Tool(ToolItem),
     Notice(String),
@@ -204,6 +205,8 @@ pub struct ChatState {
     turn_tools: Vec<String>,
     /// The next connection replaces one that was used: say the conversation starts over.
     reconnecting: bool,
+    /// When the running turn began.
+    turn_started: Option<Instant>,
     /// The model the describer writes the tool rows' sentences with.
     pub describer_model: Option<String>,
 }
@@ -226,6 +229,7 @@ impl Default for ChatState {
             last_end: None,
             turn_tools: Vec::new(),
             reconnecting: false,
+            turn_started: None,
             describer_model: None,
         }
     }
@@ -353,13 +357,37 @@ impl ChatState {
     }
 
     /// Starts a turn with the author's message; refused while one runs.
-    pub fn send(&mut self, text: &str, context: Option<String>, image: bool) -> Result<(), SendError> {
+    /// `frame` is the number (as the preview shows it, from 1) of the frame that goes with the message as a picture.
+    pub fn send(&mut self, text: &str, context: Option<String>, frame: Option<usize>) -> Result<(), SendError> {
         self.can_send(text)?;
-        self.push(Item::User { text: text.to_string(), context, image });
+        self.push(Item::User { text: text.to_string(), context, frame });
         self.turn = Turn::Running;
+        self.turn_started = Some(Instant::now());
         self.prompted = true;
         self.turn_tools.clear();
         Ok(())
+    }
+
+    /// What the agent is doing, for the line under the transcript while a turn runs: the running tool call's line, else
+    /// "Writing..." while a message streams, else "Thinking...". `None` when no turn runs.
+    pub fn activity(&self) -> Option<String> {
+        match self.turn {
+            Turn::Idle => None,
+            Turn::Aborting => Some("Stopping...".into()),
+            Turn::Running => {
+                let running = self.items.iter().rev().find_map(|i| match i {
+                    Item::Tool(t) if t.status == ToolStatus::Running => Some(t.headline()),
+                    _ => None,
+                });
+                let writing = self.open_assistant.is_some_and(|i| matches!(self.items.get(i), Some(Item::Assistant { text, .. }) if !text.is_empty()));
+                Some(running.unwrap_or_else(|| if writing { "Writing...".into() } else { "Thinking...".into() }))
+            }
+        }
+    }
+
+    /// How long the running turn has gone on at `now`.
+    pub fn turn_elapsed(&self, now: Instant) -> Option<Duration> {
+        self.turn_started.filter(|_| self.turn != Turn::Idle).map(|t| now.saturating_duration_since(t))
     }
 
     /// Stop was pressed.
@@ -430,6 +458,7 @@ impl ChatState {
     /// Ends the turn: whatever was still streaming or running is over.
     fn finish_turn(&mut self, end: TurnEnd) -> TurnEnd {
         self.turn = Turn::Idle;
+        self.turn_started = None;
         self.prompted = false;
         self.open_assistant = None;
         for i in 0..self.items.len() {
@@ -475,6 +504,7 @@ impl ChatState {
             Event::AgentStart => {
                 if self.turn == Turn::Idle {
                     self.turn = Turn::Running;
+                    self.turn_started = Some(Instant::now());
                     self.prompted = false;
                     self.turn_tools.clear();
                     self.rev += 1;
@@ -729,9 +759,9 @@ impl Chat {
 
     /// Sends the author's message with the Studio context line (and a picture). The text goes into the transcript at
     /// once; the turn follows from `omp`'s events.
-    pub fn send(&self, text: &str, context: Option<String>, image: Option<ImageContent>) -> Result<(), SendError> {
+    pub fn send(&self, text: &str, context: Option<String>, attachment: Option<Attachment>) -> Result<(), SendError> {
         let Some(client) = self.shared.client() else { return Err(SendError::NotReady) };
-        self.shared.lock().send(text, context.clone(), image.is_some())?;
+        self.shared.lock().send(text, context.clone(), attachment.as_ref().map(|a| a.frame))?;
         self.shared.changed.notify_all();
         let message = match &context {
             Some(c) => format!("{c}\n\n{text}"),
@@ -741,7 +771,7 @@ impl Chat {
         thread::Builder::new()
             .name("omp-prompt".into())
             .spawn(move || {
-                let images: Vec<ImageContent> = image.into_iter().collect();
+                let images: Vec<ImageContent> = attachment.into_iter().map(|a| a.image).collect();
                 match client.prompt(&message, &images, None) {
                     Ok(ack) if ack.completed_locally() => drop(shared.update(|s| s.prompt_completed_locally())),
                     Ok(_) => {}
@@ -909,9 +939,26 @@ fn serve_host_call(client: &Client, host: &Arc<dyn StudioState>, limits: &Limits
     }
 }
 
-/// The picture of the shown frame as an attachment for the prompt.
-pub fn png_attachment(png: &[u8]) -> ImageContent {
-    ImageContent { mime_type: "image/png".into(), data: STANDARD.encode(png) }
+/// A picture of one frame that goes with the prompt.
+pub struct Attachment {
+    pub image: ImageContent,
+    /// The frame's number as the preview shows it (from 1).
+    pub frame: usize,
+}
+
+/// The picture of the shown frame (number `frame`, from 1) as an attachment for the prompt.
+pub fn png_attachment(png: &[u8], frame: usize) -> Attachment {
+    Attachment { image: ImageContent { mime_type: "image/png".into(), data: STANDARD.encode(png) }, frame }
+}
+
+/// A duration for the working line: `7 s`, `1 min 05 s`.
+pub fn format_elapsed(d: Duration) -> String {
+    let s = d.as_secs();
+    if s < 60 {
+        format!("{s} s")
+    } else {
+        format!("{} min {:02} s", s / 60, s % 60)
+    }
 }
 
 
@@ -983,7 +1030,7 @@ mod tests {
     #[test]
     fn a_reply_streams_in_order_and_the_finished_message_has_the_last_word() {
         let mut s = ready();
-        s.send("hello", Some("Studio context: none.".into()), false).unwrap();
+        s.send("hello", Some("Studio context: none.".into()), None).unwrap();
         assert_eq!(s.turn, Turn::Running);
         s.on_event(&ev(json!({"type":"agent_start"})));
         s.on_event(&ev(json!({"type":"message_start","messageId":"u1","message":{"role":"user"}})));
@@ -1010,7 +1057,7 @@ mod tests {
     #[test]
     fn a_message_of_only_tool_calls_leaves_an_empty_finished_row_for_the_panel_to_skip() {
         let mut s = ready();
-        s.send("go", None, false).unwrap();
+        s.send("go", None, None).unwrap();
         s.on_event(&start_msg("a1"));
         s.on_event(&end_msg("a1", json!([{"type":"toolCall","id":"t1","name":"read","arguments":{"path":"x"}}])));
         assert_eq!(s.items()[1], Item::Assistant { id: "a1".into(), text: String::new(), done: true });
@@ -1020,7 +1067,7 @@ mod tests {
     #[test]
     fn tool_rows_show_running_then_done_or_error_with_the_result_text_and_toggle_open() {
         let mut s = ready();
-        s.send("go", None, false).unwrap();
+        s.send("go", None, None).unwrap();
         s.on_event(&tool_start("t1", "read", json!({"path":"skills/pixelfx/SKILL.md"})));
         s.on_event(&tool_start("t2", "studio_frames", json!({"spread":4,"zoom":2})));
         let Item::Tool(t) = &s.items()[1] else { panic!() };
@@ -1043,7 +1090,7 @@ mod tests {
     #[test]
     fn only_the_rows_that_changed_are_reported_dirty() {
         let mut s = ready();
-        s.send("go", None, false).unwrap();
+        s.send("go", None, None).unwrap();
         s.on_event(&start_msg("a1"));
         assert_eq!(s.take_dirty(), Some(0), "the user row and the new row are new");
         assert_eq!(s.take_dirty(), None);
@@ -1057,7 +1104,7 @@ mod tests {
     #[test]
     fn streaming_appends_in_place_instead_of_copying_the_text_each_time() {
         let mut s = ready();
-        s.send("go", None, false).unwrap();
+        s.send("go", None, None).unwrap();
         s.on_event(&start_msg("a1"));
         let mut grown = 0;
         let mut cap = 0;
@@ -1077,7 +1124,7 @@ mod tests {
     #[test]
     fn a_failed_prompt_shows_the_error_once_and_ends_the_turn_and_a_missing_login_says_what_to_do() {
         let mut s = ready();
-        s.send("go", None, false).unwrap();
+        s.send("go", None, None).unwrap();
         let e = ev(json!({"type":"prompt_result","agentInvoked":false,"status":"error","error":{"message":"No API key found for anthropic.\n\nUse /login, set an API key environment variable","retryable":false},"sessionSettled":true}));
         assert_eq!(s.on_event(&e), Some(TurnEnd::Failed));
         assert_eq!(s.turn, Turn::Idle);
@@ -1086,20 +1133,20 @@ mod tests {
         // the legacy error response and a repeated result are not a second error or a second end
         assert_eq!(s.on_event(&e), None);
         assert_eq!(s.items().len(), 2);
-        s.send("again", None, false).unwrap();
+        s.send("again", None, None).unwrap();
         assert_eq!(s.turn, Turn::Running);
     }
 
     #[test]
     fn stop_ends_with_a_notice_and_only_the_prompt_result_returns_to_idle() {
         let mut s = ready();
-        s.send("go", None, false).unwrap();
+        s.send("go", None, None).unwrap();
         s.on_event(&start_msg("a1"));
         s.on_event(&delta("a1", "Wor"));
         s.on_event(&tool_start("t1", "bash", json!({"command":"sleep 100"})));
         s.abort();
         assert_eq!(s.turn, Turn::Aborting);
-        assert_eq!(s.send("more", None, false), Err(SendError::Busy), "still busy until omp says it stopped");
+        assert_eq!(s.send("more", None, None), Err(SendError::Busy), "still busy until omp says it stopped");
         assert_eq!(s.on_event(&result("aborted")), Some(TurnEnd::Aborted));
         assert_eq!(texts(&s), ["user: go", "assistant: Wor", "tool bash Error", "notice: Stopped."]);
         let Item::Tool(t) = &s.items()[2] else { panic!() };
@@ -1110,13 +1157,13 @@ mod tests {
     #[test]
     fn sending_while_a_turn_runs_is_refused_and_changes_nothing() {
         let mut s = ready();
-        s.send("first", None, false).unwrap();
+        s.send("first", None, None).unwrap();
         s.on_event(&start_msg("a1"));
         let (items, rev) = (s.items().to_vec(), s.rev());
-        assert_eq!(s.send("second", None, false), Err(SendError::Busy));
+        assert_eq!(s.send("second", None, None), Err(SendError::Busy));
         assert_eq!((s.items(), s.rev(), s.turn), (items.as_slice(), rev, Turn::Running));
-        assert_eq!(ready().send("  \n", None, false), Err(SendError::Empty));
-        assert_eq!(ChatState::default().send("x", None, false), Err(SendError::NotReady));
+        assert_eq!(ready().send("  \n", None, None), Err(SendError::Empty));
+        assert_eq!(ChatState::default().send("x", None, None), Err(SendError::NotReady));
     }
 
     #[test]
@@ -1133,7 +1180,7 @@ mod tests {
     #[test]
     fn the_process_ending_mid_turn_is_an_error_turn_and_nothing_else_is_reported() {
         let mut s = ready();
-        s.send("go", None, false).unwrap();
+        s.send("go", None, None).unwrap();
         s.on_event(&start_msg("a1"));
         s.on_event(&delta("a1", "Part"));
         assert_eq!(s.on_event(&Event::Closed), Some(TurnEnd::Failed));
@@ -1144,7 +1191,7 @@ mod tests {
     #[test]
     fn a_new_session_clears_the_transcript_and_tells_the_panel_to_start_over() {
         let mut s = ready();
-        s.send("go", None, false).unwrap();
+        s.send("go", None, None).unwrap();
         s.on_event(&start_msg("a1"));
         s.on_event(&result("completed"));
         let epoch = s.epoch();
@@ -1172,6 +1219,60 @@ mod tests {
         assert!(s.ends_with('…'));
         let big = json!({"content":[{"type":"text","text":"y".repeat(20_000)}]});
         assert_eq!(result_text(Some(&big)).chars().count(), RESULT_CHARS);
+    }
+
+    #[test]
+    fn the_line_under_the_transcript_says_what_the_agent_is_doing() {
+        let mut s = ready();
+        assert_eq!(s.activity(), None, "nothing to show between turns");
+        s.send("go", None, None).unwrap();
+        assert_eq!(s.activity().as_deref(), Some("Thinking..."));
+        s.on_event(&start_msg("a1"));
+        assert_eq!(s.activity().as_deref(), Some("Thinking..."), "a message that has no text yet is still thinking");
+        s.on_event(&delta("a1", "Let me"));
+        assert_eq!(s.activity().as_deref(), Some("Writing..."));
+        s.on_event(&end_msg("a1", json!([{"type":"text","text":"Let me look."}])));
+        assert_eq!(s.activity().as_deref(), Some("Thinking..."), "the message is finished");
+        s.on_event(&tool_start("t1", "read", json!({"path":"a/b.rs"})));
+        assert_eq!(s.activity().as_deref(), Some("read a/b.rs"), "a running call: its row's line");
+        s.describe("t1", "Reading the torch source.");
+        assert_eq!(s.activity().as_deref(), Some("Reading the torch source."), "and the sentence once it is there");
+        s.on_event(&tool_start("t2", "grep", json!({"pattern":"x","i":"Searching the effects"})));
+        assert_eq!(s.activity().as_deref(), Some("Searching the effects"), "the latest running call");
+        s.on_event(&start_msg("a2"));
+        s.on_event(&delta("a2", "x"));
+        assert_eq!(s.activity().as_deref(), Some("Searching the effects"), "a call that runs wins over the text");
+        s.on_event(&tool_end("t2", "grep", false, json!([{"type":"text","text":"ok"}])));
+        s.on_event(&tool_end("t1", "read", false, json!([{"type":"text","text":"ok"}])));
+        assert_eq!(s.activity().as_deref(), Some("Writing..."));
+        s.abort();
+        assert_eq!(s.activity().as_deref(), Some("Stopping..."));
+        s.on_event(&result("aborted"));
+        assert_eq!(s.activity(), None, "it goes with the turn");
+    }
+
+    #[test]
+    fn the_turn_clock_runs_from_the_send_and_a_turn_omp_starts_has_one_too() {
+        let mut s = ready();
+        assert_eq!(s.turn_elapsed(Instant::now()), None);
+        s.send("go", None, None).unwrap();
+        let later = Instant::now() + Duration::from_secs(12);
+        assert!(s.turn_elapsed(later).is_some_and(|d| d >= Duration::from_secs(11) && d <= Duration::from_secs(13)));
+        s.on_event(&result("completed"));
+        assert_eq!(s.turn_elapsed(later), None, "stopped with the turn");
+        s.on_event(&ev(json!({"type":"agent_start"})));
+        assert!(s.turn_elapsed(Instant::now()).is_some());
+        assert_eq!((format_elapsed(Duration::from_millis(12_900)), format_elapsed(Duration::from_secs(65)), format_elapsed(Duration::from_secs(600))), ("12 s".to_string(), "1 min 05 s".to_string(), "10 min 00 s".to_string()));
+    }
+
+    #[test]
+    fn the_message_keeps_the_number_of_the_frame_that_was_sent_with_it() {
+        let mut s = ready();
+        s.send("look", None, Some(7)).unwrap();
+        s.on_event(&result("completed"));
+        s.send("again", None, None).unwrap();
+        assert!(matches!(&s.items()[0], Item::User { frame: Some(7), .. }));
+        assert!(matches!(&s.items()[1], Item::User { frame: None, .. }));
     }
 
     #[test]

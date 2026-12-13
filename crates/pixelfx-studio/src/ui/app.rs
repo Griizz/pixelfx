@@ -756,7 +756,8 @@ impl Studio {
             return false;
         }
         let context = host_bridge::snapshot(&self.editor, &self.state, &self.repo).context_header();
-        let image = if self.attach_frame { self.shown_png().map(|p| png_attachment(&p)) } else { None };
+        let frame = self.state.playback.frame() + 1;
+        let image = if self.attach_frame { self.shown_png().map(|p| png_attachment(&p, frame)) } else { None };
         let label: String = format!("Agent: {}", text.lines().next().unwrap_or_default().chars().take(60).collect::<String>());
         self.chat_hint = self.turn.begin(&mut self.editor, &label).err();
         if self.attach_frame && image.is_none() {

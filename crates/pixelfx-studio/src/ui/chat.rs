@@ -5,16 +5,19 @@
 use super::app::Studio;
 use super::dock_panel;
 use super::knob::status_lines;
-use crate::chat::{Chat, Connection, Item, ModelChoice, ToolItem, ToolStatus, Turn};
+use crate::chat::{format_elapsed, Chat, Connection, Item, ModelChoice, ToolItem, ToolStatus, Turn};
 use crate::history::{Entry, Status};
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::{InputEvent, Textarea, TextareaState};
 use gpui_kit::component::message_scroller::{MessageScroller, MessageScrollerState};
 use gpui_kit::component::select::{SearchableVec, Select, SelectEvent, SelectState};
+use gpui_kit::component::shimmer::ShimmerText;
+use gpui_kit::component::spinner::Spinner;
 use gpui_kit::component::switch::Switch;
 use gpui_kit::component::text::TextView;
 use gpui_kit::component::{ActiveTheme as _, Disableable as _, IndexPath, Sizable as _};
-use gpui_kit::{div, px, AnyElement, App, AppContext as _, Context, Entity, FocusHandle, InteractiveElement as _, IntoElement, ParentElement as _, Render, StatefulInteractiveElement as _, Styled as _, Subscription, Window};
+use gpui_kit::{div, px, AnyElement, App, AppContext as _, Context, Entity, FocusHandle, InteractiveElement as _, IntoElement, ParentElement as _, Render, StatefulInteractiveElement as _, Styled as _, Subscription, Task, Window};
+use std::time::{Duration, Instant};
 
 pub struct ChatPanel {
     studio: Entity<Studio>,
@@ -31,6 +34,8 @@ pub struct ChatPanel {
     started: bool,
     _subs: Vec<Subscription>,
     model_sub: Option<Subscription>,
+    /// Redraws once a second for the clock of the working line: it exists only while a turn runs.
+    ticker: Option<Task<()>>,
 }
 
 impl ChatPanel {
@@ -56,7 +61,7 @@ impl ChatPanel {
                 }),
                 _ => {}
             }));
-            ChatPanel { studio: studio.clone(), chat, focus: cx.focus_handle(), scroller, input, models: None, choices: Vec::new(), epoch, rows, started: false, _subs: subs, model_sub: None }
+            ChatPanel { studio: studio.clone(), chat, focus: cx.focus_handle(), scroller, input, models: None, choices: Vec::new(), epoch, rows, started: false, _subs: subs, model_sub: None, ticker: None }
         })
     }
 
@@ -130,10 +135,13 @@ fn changed(e: &Entry) -> String {
 fn row(i: usize, item: Item, scroller: &Entity<MessageScrollerState>, chat: &Chat, cx: &App) -> AnyElement {
     let c = cx.theme().colors;
     match item {
-        Item::User { text, context, image } => {
+        Item::User { text, context, frame } => {
             let mut card = div().p_2().rounded_md().bg(c.secondary).text_color(c.secondary_foreground).flex().flex_col().gap_1().child(div().text_sm().child(text));
             if let Some(ctx) = context {
-                card = card.child(div().text_xs().text_color(c.muted_foreground).child(if image { format!("{ctx} (the shown frame is attached)") } else { ctx }));
+                card = card.child(div().text_xs().text_color(c.muted_foreground).child(match frame {
+                    Some(n) => format!("{ctx} (frame {n} attached)"),
+                    None => ctx,
+                }));
             }
             card.into_any_element()
         }
@@ -197,10 +205,34 @@ impl Render for ChatPanel {
         let ready = matches!(connection, Connection::Ready { .. });
         self.sync_models(&models, window, cx);
         let studio = self.studio.clone();
-        let (notice, hint, attach, last) = {
+        let (notice, hint, attach, last, frame) = {
             let s = studio.read(cx);
-            (s.notice.clone(), s.chat_hint.clone(), s.attach_frame, s.last_turn())
+            (s.notice.clone(), s.chat_hint.clone(), s.attach_frame, s.last_turn(), s.state.playback.frame() + 1)
         };
+
+        // the clock of the working line ticks while a turn runs, and not otherwise
+        if turn == Turn::Idle {
+            self.ticker = None;
+        } else if self.ticker.is_none() {
+            self.ticker = Some(cx.spawn(async move |this, cx| loop {
+                cx.background_executor().timer(Duration::from_secs(1)).await;
+                if this.update(cx, |_, cx| cx.notify()).is_err() {
+                    break;
+                }
+            }));
+        }
+        let working = self.chat.read(|s| s.activity().map(|a| (a, s.turn_elapsed(Instant::now()).map_or_else(String::new, format_elapsed))));
+        let working = working.map(|(what, elapsed)| {
+            div()
+                .flex()
+                .flex_row()
+                .items_center()
+                .gap_2()
+                .text_xs()
+                .child(Spinner::new().small())
+                .child(div().flex_1().min_w(px(0.)).overflow_hidden().whitespace_nowrap().child(ShimmerText::new(what).id("chat-working")))
+                .child(div().flex_none().text_color(c.muted_foreground).child(elapsed))
+        });
 
         // the header: the model, and a new session
         let mut header = div().flex().flex_row().items_center().gap_2();
@@ -287,7 +319,7 @@ impl Render for ChatPanel {
                     .flex_row()
                     .items_center()
                     .gap_2()
-                    .child(div().flex_1().child(Switch::new("chat-attach").checked(attach).label("Attach the shown frame").on_click(move |v, _, cx: &mut App| s5.update(cx, |s, _| s.attach_frame = *v))))
+                    .child(div().flex_1().child(Switch::new("chat-attach").checked(attach).label("Attach current frame").tooltip(format!("Sends only the single frame shown in the preview (frame {frame}) as an image with your message, not the whole animation. The agent can fetch other frames itself.")).on_click(move |v, _, cx: &mut App| s5.update(cx, |s, _| s.attach_frame = *v))))
                     .child(send),
             );
 
@@ -302,6 +334,7 @@ impl Render for ChatPanel {
             .child(header)
             .children(banner)
             .child(div().flex_1().min_h(px(0.)).child(transcript))
+            .children(working)
             .children(revert)
             .child(status_lines(None, notice, cx))
             .child(composer)

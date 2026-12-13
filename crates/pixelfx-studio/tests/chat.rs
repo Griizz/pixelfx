@@ -194,7 +194,7 @@ fn a_reply_streams_in_order_and_the_turn_ends_with_the_prompt_result() {
     assert_eq!(rows(&chat), ["user: hello", "assistant: Hello there"]);
     chat.read(|s| {
         assert_eq!((s.turn, s.last_end()), (Turn::Idle, Some(TurnEnd::Completed)));
-        assert!(matches!(&s.items()[0], Item::User { context: Some(c), image: false, .. } if c == "Studio: fire/torch."));
+        assert!(matches!(&s.items()[0], Item::User { context: Some(c), frame: None, .. } if c == "Studio: fire/torch."));
     });
     close_clean(&chat);
 }
@@ -203,9 +203,9 @@ fn the_shown_frame_goes_with_the_prompt() {
     let png = [0u8, 0, 0];
     let s = script([standard_startup(), turn_start(json!({"message":"look","images":[{"type":"image","mimeType":"image/png","data":"AAAA"}]})), turn_end("completed"), vec![eof()]]);
     let (chat, _host) = connect(&s);
-    chat.send("look", None, Some(png_attachment(&png))).unwrap();
+    chat.send("look", None, Some(png_attachment(&png, 3))).unwrap();
     turn_over(&chat, 1);
-    assert!(chat.read(|s| matches!(&s.items()[0], Item::User { image: true, .. })));
+    assert!(chat.read(|s| matches!(&s.items()[0], Item::User { frame: Some(3), .. })), "the row remembers which frame went along");
     close_clean(&chat);
 }
 
