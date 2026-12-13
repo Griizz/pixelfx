@@ -186,10 +186,12 @@ impl Default for PreviewState {
 impl PreviewState {
     /// The effect being left: nothing of it stays, not even a layer view; its layers are not known yet. The render
     /// numbers go on counting: the window keeps its pictures by render number and frame, so a number used again
-    /// would show the frames of the effect before.
+    /// would show the frames of the effect before. One number is skipped, so what the runner of the effect being
+    /// left still says about its last render is not taken for a render of this one.
     pub fn open(&mut self, id: &str) {
         let keep = (Plane::Composite, self.backdrop.clone(), self.zoom, self.playback.speed, self.playback.playing, self.playback.repeat);
-        *self = PreviewState { id: Some(id.to_string()), plane: keep.0, backdrop: keep.1, zoom: keep.2, fit_box: self.fit_box, render_id: self.render_id, ..PreviewState::default() };
+        let render_id = self.render_id + u32::from(self.id.is_some());
+        *self = PreviewState { id: Some(id.to_string()), plane: keep.0, backdrop: keep.1, zoom: keep.2, fit_box: self.fit_box, render_id, ..PreviewState::default() };
         self.playback.speed = keep.3;
         self.playback.playing = keep.4;
         self.playback.repeat = keep.5;
@@ -496,6 +498,18 @@ mod tests {
         s.apply(Update::Runner(plane(second.id, 0, Plane::Composite, 20)));
         let new = s.shown().map(|x| (x.plane.id, x.plane.frame)).unwrap();
         assert_ne!(old, new, "the same frame of two effects must not look like one picture");
+    }
+
+    #[test]
+    fn the_end_of_a_render_of_the_effect_before_does_not_touch_the_one_opened() {
+        let mut s = PreviewState::default();
+        let first = built(&mut s, ready(5, false));
+        s.open("c/d");
+        // the old runner's last words arrive after the switch
+        s.apply(Update::Runner(done_on(first.id, 5, &["base"])));
+        assert_eq!((s.banner.clone(), s.layers.len()), (Some(Banner::Building("c/d".into())), 0));
+        s.apply(Update::Runner(SupEvent::TimedOut { id: first.id }));
+        assert_eq!(s.banner, Some(Banner::Building("c/d".into())));
     }
 
     #[test]
