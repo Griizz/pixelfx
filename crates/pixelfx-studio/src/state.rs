@@ -184,10 +184,12 @@ impl Default for PreviewState {
 }
 
 impl PreviewState {
-    /// The effect being left: nothing of it stays, not even a layer view; its layers are not known yet.
+    /// The effect being left: nothing of it stays, not even a layer view; its layers are not known yet. The render
+    /// numbers go on counting: the window keeps its pictures by render number and frame, so a number used again
+    /// would show the frames of the effect before.
     pub fn open(&mut self, id: &str) {
         let keep = (Plane::Composite, self.backdrop.clone(), self.zoom, self.playback.speed, self.playback.playing, self.playback.repeat);
-        *self = PreviewState { id: Some(id.to_string()), plane: keep.0, backdrop: keep.1, zoom: keep.2, fit_box: self.fit_box, ..PreviewState::default() };
+        *self = PreviewState { id: Some(id.to_string()), plane: keep.0, backdrop: keep.1, zoom: keep.2, fit_box: self.fit_box, render_id: self.render_id, ..PreviewState::default() };
         self.playback.speed = keep.3;
         self.playback.playing = keep.4;
         self.playback.repeat = keep.5;
@@ -478,6 +480,22 @@ mod tests {
         let r = s.render_request().unwrap();
         assert_eq!(r.order, [3, 4, 2, 1, 0]);
         assert_eq!(r.id, 2);
+    }
+
+    #[test]
+    fn a_frame_of_another_effect_is_never_taken_for_one_of_the_effect_before() {
+        // a plane's render number and frame are what the window keeps its pictures by
+        let mut s = PreviewState::default();
+        let first = built(&mut s, ready(5, false));
+        s.apply(Update::Runner(plane(first.id, 0, Plane::Composite, 10)));
+        let old = s.shown().map(|x| (x.plane.id, x.plane.frame)).unwrap();
+
+        s.open("c/d");
+        s.apply(Update::Building { id: "c/d".into() });
+        let second = s.apply(Update::Built { id: "c/d".into(), ready: ready(5, false), build_ms: 1.0, log: String::new() }).expect("a render");
+        s.apply(Update::Runner(plane(second.id, 0, Plane::Composite, 20)));
+        let new = s.shown().map(|x| (x.plane.id, x.plane.frame)).unwrap();
+        assert_ne!(old, new, "the same frame of two effects must not look like one picture");
     }
 
     #[test]

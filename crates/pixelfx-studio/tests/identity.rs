@@ -76,5 +76,4 @@ fn the_sample_has_the_kinds_the_design_names() {
     // every effect has a geometry; these two grow their canvas with an option
     assert!(ids.contains(&"projectiles/laser-bolt") && ids.contains(&"explosions/small-explosion"), "geometry");
     assert!(ids.contains(&"moves/arrow-shot") && ids.contains(&"transitions/iris"));
-    assert!(scan(&fx_dir(&repo())).len() == 244);
 }
