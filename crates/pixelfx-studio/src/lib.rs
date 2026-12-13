@@ -4,6 +4,7 @@ pub mod rpc;
 pub mod catalog;
 pub mod chat;
 pub mod edit;
+pub mod effects_list;
 pub mod editor;
 pub mod fitbox;
 pub mod controls;
@@ -23,7 +24,9 @@ pub mod rewrite;
 pub mod scan;
 pub mod script;
 pub mod session;
+pub mod sessions;
 pub mod state;
+pub mod store;
 pub mod supervisor;
 #[cfg(test)]
 mod testutil;

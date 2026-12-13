@@ -33,6 +33,8 @@ pub const SYSTEM_PROMPT: &str = "You write one-line captions for the tool calls 
 /// A tool call to describe.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Request {
+    /// Whose call it is (the effect of the chat); comes back with the sentence.
+    pub scope: String,
     pub id: String,
     pub name: String,
     pub args: Value,
@@ -43,7 +45,7 @@ pub struct Request {
 pub enum Described {
     /// The model it chose (`provider/id`).
     Model(String),
-    Sentence { id: String, text: String },
+    Sentence { scope: String, id: String, text: String },
 }
 
 pub type Sink = Arc<dyn Fn(Described) + Send + Sync>;
@@ -352,7 +354,7 @@ fn work(cfg: &Describe, sink: &Sink, rx: &Receiver<Msg>, stop: &AtomicBool) {
                 failures = 0;
                 for (r, text) in batch.iter().zip(sentences) {
                     if let Some(text) = text.filter(|_| !stop.load(Ordering::SeqCst)) {
-                        sink(Described::Sentence { id: r.id.clone(), text });
+                        sink(Described::Sentence { scope: r.scope.clone(), id: r.id.clone(), text });
                     }
                 }
             }
@@ -385,7 +387,7 @@ mod tests {
     }
 
     fn req(n: usize) -> Request {
-        Request { id: format!("t{n}"), name: "read".into(), args: json!({"path": format!("f{n}")}) }
+        Request { scope: "fire/torch".into(), id: format!("t{n}"), name: "read".into(), args: json!({"path": format!("f{n}")}) }
     }
 
     #[test]
@@ -402,7 +404,7 @@ mod tests {
     #[test]
     fn arguments_over_the_cap_are_cut_in_the_request_and_the_result_is_not_part_of_it() {
         let big = "x".repeat(10_000);
-        let batch = [Request { id: "t1".into(), name: "write".into(), args: json!({"path": "a.rs", "content": big}) }];
+        let batch = [Request { scope: "fire/torch".into(), id: "t1".into(), name: "write".into(), args: json!({"path": "a.rs", "content": big}) }];
         let prompt = build_prompt(&batch);
         assert!(prompt.len() < MAX_ARGS_BYTES + 800, "the request stays small: {} bytes", prompt.len());
         assert!(prompt.contains("write {\"content\":\"xxx") && prompt.ends_with("...(cut)\n") && !prompt.contains(&"x".repeat(MAX_ARGS_BYTES)));

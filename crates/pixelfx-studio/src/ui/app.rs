@@ -11,13 +11,16 @@ use super::fx_controls::ControlsPanel;
 use super::preview::PreviewPanel;
 use super::source::SourcePanel;
 use crate::catalog::{matches as id_matches, rank};
-use crate::chat::{png_attachment, Chat, Connection, Launch, Turn};
+use crate::chat::{png_attachment, Chat, Launch};
+use crate::effects_list::Folds;
+use crate::sessions::{Env, Sessions, Spec};
+use crate::store::{self, Store};
 use crate::create::{self, Creation, Dialog, NewEffect};
 use crate::describe::Describe;
 use crate::host_bridge::{self, Bridge, Call, CaptureQueue, Envelope, Reply};
-use crate::host_tools::{Limits, StudioState, AGENT_PROMPT};
+use crate::host_tools::{Limits, AGENT_PROMPT};
 use crate::rpc::SpawnConfig;
-use crate::turn::TurnTracker;
+use crate::turn;
 use crate::editor::{Commit, Editor};
 use crate::knobs::MetaInput;
 use crate::layout_file;
@@ -112,16 +115,16 @@ pub struct Studio {
     /// `chat-wait`: the script holds until the agent's turn ends, or this time.
     script_chat_until: Option<Instant>,
     script_describe_until: Option<Instant>,
-    /// The conversation with `omp`: shared with the threads that talk to it.
-    pub chat: Chat,
-    /// What the agent's tool calls reach Studio through, and what they have sent that the tick has not served yet.
-    host: Arc<dyn StudioState>,
+    /// The chats, one session per effect: each has its own `omp`, its own turn and its stored record.
+    pub sessions: Sessions,
+    /// What the agents' tool calls have sent that the tick has not served yet.
     bridge_rx: Receiver<Envelope>,
     captures: CaptureQueue,
-    /// The agent turn that has the editors locked, and the history entry of the last one.
-    turn: TurnTracker,
-    /// The chat's revision as of the last tick: the panels redraw when it moves.
-    chat_rev: u64,
+    /// The open effect's chat and the sessions as of the last tick: the panels redraw when either moves.
+    chat_rev: (u64, u64),
+    /// The effects list: the categories that are folded, and how often an effect was opened (the list scrolls to it).
+    pub folds: Folds,
+    pub reveal_gen: u64,
     /// The chat's "attach the shown frame" switch.
     pub attach_frame: bool,
     /// Why the last message did not go, shown under the input.
@@ -145,6 +148,8 @@ impl Studio {
             .map_err(|e| eprintln!("pixelfx-studio: not watching {}: {e}", fx_dir(&repo).display()))
             .ok();
         let (bridge, bridge_rx) = Bridge::new();
+        let sessions = Sessions::new(Store::open(&store::data_dir(&repo), store::now()), session_env(&repo, bridge));
+        let folds = Folds::load(&repo);
         let studio = Studio {
             entries,
             state: PreviewState::default(),
@@ -165,12 +170,12 @@ impl Studio {
             script_until: Instant::now(),
             script_chat_until: None,
             script_describe_until: None,
-            chat: Chat::new(),
-            host: Arc::new(bridge),
+            sessions,
             bridge_rx,
             captures: CaptureQueue::default(),
-            turn: TurnTracker::default(),
-            chat_rev: 0,
+            chat_rev: (0, 0),
+            folds,
+            reveal_gen: 0,
             attach_frame: false,
             chat_hint: None,
             dialog: None,
@@ -201,6 +206,12 @@ impl Studio {
         let Some(entry) = self.entries.iter().find(|e| e.id == id).cloned() else { return };
         self.leave = None;
         self.state.open(id);
+        // the effect's chat (stored or new) is the panel's now, its result is seen, and the list shows the effect
+        self.sessions.open(id);
+        if self.folds.reveal(id) {
+            self.save_folds();
+        }
+        self.reveal_gen += 1;
         if let Err(e) = self.editor.open(&entry) {
             self.notice = Some(format!("Could not read {}: {e}", entry.path.display()));
         }
@@ -323,11 +334,11 @@ impl Studio {
         while let Some(batch) = self.watcher.as_ref().and_then(Watcher::try_recv) {
             self.on_disk(&batch, cx);
         }
-        self.sync_turn();
+        self.sync_sessions();
         if self.creation_tick(cx) | self.dialog.as_mut().is_some_and(|d| d.tick(&self.repo)) {
             changed = true;
         }
-        let rev = self.chat.read(|s| s.rev());
+        let rev = (self.chat().map_or(0, |c| c.read(|s| s.rev())), self.sessions.rev());
         if rev != self.chat_rev {
             self.chat_rev = rev;
             changed = true;
@@ -559,30 +570,22 @@ impl Studio {
         }
         // `chat-wait` holds the script while the agent works (its edits rebuild the preview meanwhile)
         if let Some(deadline) = self.script_chat_until {
-            if now < deadline && self.chat.read(|s| s.turn != Turn::Idle || s.connection == Connection::Connecting) {
+            if now < deadline && self.sessions.busy() {
                 return false;
             }
             // the sentences of the tool rows come a little after the turn
             let grace = *self.script_describe_until.get_or_insert(now + Duration::from_secs(30));
-            if now < grace && self.chat.read(|s| s.undescribed_tools() > 0) {
+            if now < grace && self.chat().is_some_and(|c| c.read(|s| s.undescribed_tools() > 0)) {
                 return false;
             }
             (self.script_chat_until, self.script_describe_until) = (None, None);
-        }
-        // `chat` starts omp and waits for it to be connected
-        if matches!(self.script.front().map(|l| parse(l)), Some(Ok(Some(Cmd::Chat(_))))) {
-            match self.chat.read(|s| s.connection.clone()) {
-                Connection::Idle => self.chat_connect(cx),
-                Connection::Connecting => return false,
-                _ => {}
-            }
         }
         // `new` holds the script until the CLI has ended
         if self.creation.is_some() {
             return false;
         }
         let idle = self.state.ready.is_some() && self.state.banner.is_none() && !self.editor.building();
-        let may_open = matches!(self.script.front().map(|l| parse(l)), Some(Err(_) | Ok(Some(Cmd::Open(_) | Cmd::New(..) | Cmd::Sleep(_) | Cmd::Status | Cmd::Quit | Cmd::ChatWait(_) | Cmd::ChatAbort))));
+        let may_open = matches!(self.script.front().map(|l| parse(l)), Some(Err(_) | Ok(Some(Cmd::Open(_) | Cmd::New(..) | Cmd::Sleep(_) | Cmd::Status | Cmd::Quit | Cmd::ChatWait(_) | Cmd::ChatAbort | Cmd::Fold(_) | Cmd::Unfold(_)))));
         if self.script.is_empty() || now < self.script_until || !(idle || may_open) {
             return false;
         }
@@ -638,9 +641,15 @@ impl Studio {
             }
             Cmd::ChatWait(secs) => self.script_chat_until = Some(now + Duration::from_secs(secs)),
             Cmd::ChatAbort => self.chat_abort(cx),
+            Cmd::Fold(c) => self.set_fold(&c, true, cx),
+            Cmd::Unfold(c) => self.set_fold(&c, false, cx),
             Cmd::Status => {
-                eprintln!("studio-script: status: chat: {}; editors locked {:?}; last turn entry {:?}", self.chat.read(|s| s.status_line()), self.editor.locked(), self.turn.last());
-                eprintln!("studio-script: status: describer model {:?}; tool rows of the last turn {:?}", self.chat.read(|s| s.describer_model.clone()), self.chat.read(|s| s.last_turn_tools().iter().map(|t| (t.name.clone(), t.intent.clone(), t.description.clone())).collect::<Vec<_>>()));
+                let chat = self.chat();
+                let open_id = self.state.id.clone();
+                eprintln!("studio-script: status: chat of {:?}: {}; editors locked {:?}; last turn entry {:?}", open_id, chat.as_ref().map_or_else(|| "none".to_string(), |c| c.read(|s| s.status_line())), self.editor.locked(), self.last_turn());
+                eprintln!("studio-script: status: transcript {:?}", chat.as_ref().map(|c| c.read(|s| s.transcript_lines())));
+                eprintln!("studio-script: status: stored session {:?}; {}; folded {:?}", open_id.as_deref().and_then(|id| self.sessions.session_id(id)), self.sessions.status_line(), self.folds.collapsed().collect::<Vec<_>>());
+                eprintln!("studio-script: status: describer model {:?}; tool rows of the last turn {:?}", chat.as_ref().and_then(|c| c.read(|s| s.describer_model.clone())), chat.as_ref().map(|c| c.read(|s| s.last_turn_tools().iter().map(|t| (t.name.clone(), t.intent.clone(), t.description.clone())).collect::<Vec<_>>())));
                 eprintln!("studio-script: status: creating {}, last creation {:?}", self.creation.as_ref().map_or_else(|| "nothing".to_string(), |c| c.request().id()), self.last_creation);
                 let h = self.editor.history();
                 eprintln!("studio-script: status: effect {:?}, builds {}, source loads {}, file {:?} bytes, history {:?}, notice {:?}, blocked {:?}, changed options {:?}, pending meta {:?}, dirty {}, fit {:?} (file {:?}, pending {}), box {}, margin {}, overflow {:?}", self.editor.id(), self.build_gen, self.source_gen, self.editor.text().map(str::len), h.entries().iter().map(|e| format!("#{} {} {:?}", e.n, e.label, h.status(e.n))).collect::<Vec<_>>(), self.notice, self.editor.blocked(), self.editor.changed_options(), self.editor.meta_pending(), self.editor.dirty(), self.editor.fit(), self.editor.file_fit(), self.editor.fit_pending(), self.state.fit_box, self.state.margin, self.state.fit_view().map(|v| v.overflow));
@@ -756,7 +765,7 @@ impl Studio {
 
     /// The app is quitting: `omp` is stopped, and the snapshots go with the session.
     pub fn end_session(&mut self) {
-        self.chat.close(OMP_GRACE);
+        self.sessions.close(OMP_GRACE);
         self.editor.end_session();
     }
 
@@ -765,7 +774,13 @@ impl Studio {
 
     /// Answers a tool call of the agent (it arrives from the thread that serves the call).
     fn serve(&mut self, env: Envelope, cx: &mut Context<Self>) {
-        let Envelope { call, reply } = env;
+        let Envelope { effect, call, reply } = env;
+        // a chat whose effect is not the one shown never changes what the author sees
+        let path_of = |id: &str| self.entries.iter().find(|e| e.id == id).map(|e| e.path.strip_prefix(&self.repo).unwrap_or(&e.path).display().to_string());
+        if let Some(r) = host_bridge::refuse(effect.as_deref(), self.state.id.as_deref(), &call, path_of) {
+            let _ = reply.send(r);
+            return;
+        }
         let answer = match call {
             Call::Snapshot => Reply::Snapshot(Box::new(host_bridge::snapshot(&self.editor, &self.state, &self.repo))),
             Call::Capture { req, deadline, cancel } => {
@@ -840,40 +855,53 @@ impl Studio {
         Ok(())
     }
 
-    /// The editors lock while an agent turn runs (also one `omp` starts by itself) and unlock when it ends; the files
-    /// the turn changed become one history entry.
-    fn sync_turn(&mut self) {
-        let running = self.chat.read(|s| s.turn != Turn::Idle);
-        if running && !self.turn.is_active() {
-            if let Err(e) = self.turn.begin(&mut self.editor, "Agent turn (started by omp)") {
-                self.chat_hint = Some(e);
-            }
-        } else if !running && self.turn.is_active() {
-            self.turn.end(&mut self.editor);
+    /// The chat of the open effect (`None` with no effect open): the Chat panel always shows this one.
+    pub fn chat(&self) -> Option<Chat> {
+        self.sessions.chat(self.state.id.as_deref()?)
+    }
+
+    /// The file of an effect, relative to the repository (what the agent is told).
+    fn rel_path(&self, id: &str) -> String {
+        self.entries.iter().find(|e| e.id == id).map(|e| e.path.strip_prefix(&self.repo).unwrap_or(&e.path).display().to_string()).unwrap_or_default()
+    }
+
+    /// What the chats did since the last tick: the turns that began or ended (snapshots, the index, unseen results),
+    /// the processes of effects that are not open let go, and the editors locked while the open effect's turn runs.
+    fn sync_sessions(&mut self) {
+        let open = self.state.id.clone();
+        let report = self.sessions.sync(open.as_deref(), self.editor.history_mut());
+        if let Some(w) = report.warnings.into_iter().next() {
+            self.chat_hint = Some(w);
+        }
+        turn::sync_lock(&mut self.editor, open.as_deref().is_some_and(|id| self.sessions.turn_active(id)));
+        if let Some(p) = self.sessions.take_problem() {
+            self.notice = Some(p);
         }
     }
 
-    /// Starts `omp` the first time the chat is shown.
-    pub fn chat_start(&mut self, cx: &mut Context<Self>) {
-        if self.chat.read(|s| s.connection == Connection::Idle) {
-            self.chat_connect(cx);
-        }
-    }
-
-    /// The panel's "Retry" / "Reconnect".
+    /// The panel's "Retry" / "Reconnect": the open effect's `omp` starts again, and its stored session is resumed.
     pub fn chat_connect(&mut self, cx: &mut Context<Self>) {
-        self.chat.connect(omp_launch(&self.repo), Arc::clone(&self.host), Limits::default());
+        if let Some(id) = self.state.id.clone() {
+            let path = self.rel_path(&id);
+            self.sessions.connect(&id, &path);
+        }
         cx.notify();
     }
 
-    /// Sends the author's message. False (and a hint under the input, the text kept) when it cannot go now.
+    /// Sends the author's message in the open effect's chat. False (and a hint under the input, the text kept) when it
+    /// cannot go now.
     pub fn chat_send(&mut self, text: &str, cx: &mut Context<Self>) -> bool {
         let text = text.trim();
-        let refusal = match self.chat.read(|s| s.can_send(text)) {
-            Err(e) => Some(e.to_string()),
-            Ok(()) if self.creation.is_some() => Some("An effect is being created: try again in a moment.".to_string()),
-            Ok(()) if self.editor.buffer_dirty() || self.editor.conflict() => Some("The source has unsaved edits or differs from the file on disk: save or resolve that first. The agent edits the file itself.".to_string()),
-            Ok(()) => None,
+        let Some(id) = self.state.id.clone() else {
+            self.chat_hint = Some("Open an effect first: each effect has its own chat.".to_string());
+            cx.notify();
+            return false;
+        };
+        let refusal = match self.chat().map(|c| c.read(|s| s.can_send(text))) {
+            Some(Err(e)) => Some(e.to_string()),
+            _ if self.creation.is_some() => Some("An effect is being created: try again in a moment.".to_string()),
+            _ if self.editor.buffer_dirty() || self.editor.conflict() => Some("The source has unsaved edits or differs from the file on disk: save or resolve that first. The agent edits the file itself.".to_string()),
+            _ => None,
         };
         if refusal.is_some() {
             self.chat_hint = refusal;
@@ -884,18 +912,22 @@ impl Studio {
         let frame = self.state.playback.frame() + 1;
         let image = if self.attach_frame { self.shown_png().map(|p| png_attachment(&p, frame)) } else { None };
         let label: String = format!("Agent: {}", text.lines().next().unwrap_or_default().chars().take(60).collect::<String>());
-        self.chat_hint = self.turn.begin(&mut self.editor, &label).err();
-        if self.attach_frame && image.is_none() {
-            self.chat_hint = Some("There is no frame to attach yet: the message went without one.".to_string());
+        let no_frame = self.attach_frame && image.is_none();
+        let path = self.rel_path(&id);
+        match self.sessions.send(&id, &path, text, Some(context), image, self.editor.history_mut(), &label) {
+            Ok(warning) => {
+                self.chat_hint = warning.or_else(|| no_frame.then(|| "There is no frame to attach yet: the message went without one.".to_string()));
+                // the editors are read-only from the moment the turn starts, not from the next tick
+                turn::sync_lock(&mut self.editor, true);
+                cx.notify();
+                true
+            }
+            Err(e) => {
+                self.chat_hint = Some(e);
+                cx.notify();
+                false
+            }
         }
-        if let Err(e) = self.chat.send(text, Some(context), image) {
-            self.turn.end(&mut self.editor);
-            self.chat_hint = Some(e.to_string());
-            cx.notify();
-            return false;
-        }
-        cx.notify();
-        true
     }
 
     /// The shown plane as a PNG for a prompt: upscaled to about 384 px, at most 8 times.
@@ -908,31 +940,58 @@ impl Studio {
     }
 
     pub fn chat_abort(&mut self, cx: &mut Context<Self>) {
-        self.chat.abort();
+        if let Some(id) = &self.state.id {
+            self.sessions.abort(id);
+        }
         cx.notify();
     }
 
+    /// The panel's "New session": the open effect's chat starts over (the other effects' chats are not touched).
     pub fn chat_new_session(&mut self, cx: &mut Context<Self>) {
-        self.chat.new_session();
+        if let Some(id) = self.state.id.clone() {
+            self.chat_hint = self.sessions.new_session(&id).err();
+        }
         cx.notify();
     }
 
     pub fn chat_set_model(&mut self, provider: &str, id: &str, cx: &mut Context<Self>) {
-        self.chat.set_model(provider, id);
+        if let Some(effect) = &self.state.id {
+            self.sessions.set_model(effect, provider, id);
+        }
         cx.notify();
     }
 
-    /// The history entry of the last agent turn that changed files, while nothing has replaced it.
+    /// The history entry of the open effect's last agent turn that changed files, while nothing has replaced it.
     pub fn last_turn(&self) -> Option<u32> {
-        self.turn.last()
+        self.sessions.last_turn(self.state.id.as_deref()?)
     }
 
-    /// "Revert this turn": the files the last turn changed go back as they were before it.
+    /// "Revert this turn": the files the open effect's last turn changed go back as they were before it.
     pub fn revert_turn(&mut self, force: bool, cx: &mut Context<Self>) {
-        let Some(n) = self.turn.last() else { return };
+        let (Some(id), Some(n)) = (self.state.id.clone(), self.last_turn()) else { return };
         self.revert(n, force, cx);
         if self.editor.history().status(n) == Some(crate::history::Status::Reverted) {
-            self.turn.forget();
+            self.sessions.forget_turn(&id);
+        }
+    }
+
+    /// Fold or unfold a category of the effects list (kept with the layout).
+    pub fn toggle_fold(&mut self, category: &str, cx: &mut Context<Self>) {
+        self.folds.toggle(category);
+        self.save_folds();
+        cx.notify();
+    }
+
+    pub fn set_fold(&mut self, category: &str, collapsed: bool, cx: &mut Context<Self>) {
+        if self.folds.set(category, collapsed) {
+            self.save_folds();
+            cx.notify();
+        }
+    }
+
+    fn save_folds(&self) {
+        if let Err(e) = self.folds.save(&self.repo) {
+            eprintln!("pixelfx-studio: could not save the folds of the effects list: {e}");
         }
     }
 
@@ -1266,19 +1325,36 @@ fn default_layout(dock: &Entity<DockArea>, studio: &Entity<Studio>, window: &mut
     });
 }
 
-/// How Studio starts `omp`: in the repository root, with Studio's addition to the system prompt. `PIXELFX_STUDIO_OMP`
-/// names another binary and `PIXELFX_STUDIO_OMP_ARGS` adds arguments (split at whitespace), for trials and tests.
-fn omp_launch(repo: &Path) -> Launch {
-    let mut config = SpawnConfig::omp(repo, Some(AGENT_PROMPT)).cwd(repo);
+/// How Studio starts the `omp` of an effect's session: in the repository root, with Studio's addition to the system
+/// prompt (naming the effect) and the session's directory and id, so that `omp` keeps the conversation there and
+/// continues it. `PIXELFX_STUDIO_OMP` names another binary and `PIXELFX_STUDIO_OMP_ARGS` adds arguments (split at
+/// whitespace), for trials and tests.
+fn omp_launch(repo: &Path, spec: &Spec) -> Launch {
+    let prompt = format!("{AGENT_PROMPT}\n\n## This chat\n\nThis chat belongs to the effect `{}` ({}). Work on that effect; Studio's tools act on it only while the author has it open.\n", spec.effect, spec.path);
+    let mut config = SpawnConfig::omp(repo, Some(&prompt)).cwd(repo);
     if let Some(program) = std::env::var_os("PIXELFX_STUDIO_OMP") {
         config.program = program;
+    }
+    for arg in spec.args() {
+        config = config.arg(arg);
     }
     if let Ok(extra) = std::env::var("PIXELFX_STUDIO_OMP_ARGS") {
         for arg in extra.split_whitespace() {
             config = config.arg(arg);
         }
     }
-    Launch { config, probe_version: true, describe: describe_launch() }
+    Launch { config, probe_version: true, describer: None, scope: String::new() }
+}
+
+/// What the sessions start `omp` with, reach Studio through and describe their tool rows with.
+fn session_env(repo: &Path, bridge: Bridge) -> Env {
+    let repo = repo.to_path_buf();
+    Env {
+        launch: Box::new(move |spec| omp_launch(&repo, spec)),
+        host: Box::new(move |effect| Arc::new(bridge.scoped(effect))),
+        limits: Limits::default(),
+        describe: describe_launch(),
+    }
 }
 
 /// How the describer of the tool rows starts: `None` with `PIXELFX_STUDIO_DESCRIBE=off`. `PIXELFX_STUDIO_DESCRIBE_OMP`

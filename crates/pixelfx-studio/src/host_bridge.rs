@@ -78,6 +78,7 @@ pub fn snapshot(editor: &Editor, state: &PreviewState, repo: &Path) -> Snapshot 
         meta: editor.meta_rows().into_iter().map(|m| (m.key.to_string(), Value::from(m.text))).collect(),
         build: build_of(editor, state, repo),
         unsaved: Unsaved { options: editor.changed_options(), meta: editor.meta_pending().into_iter().map(str::to_string).collect(), source: editor.buffer_dirty() },
+        elsewhere: None,
     }
 }
 
@@ -373,8 +374,30 @@ pub enum Reply {
 
 #[derive(Debug)]
 pub struct Envelope {
+    /// The effect of the chat that asks (`None`: whatever is open).
+    pub effect: Option<String>,
     pub call: Call,
     pub reply: Sender<Reply>,
+}
+
+/// The answer to a call of a chat whose effect is not the one shown, or `None` when the call is the shown effect's to
+/// answer. A chat that is not looking at its effect never changes what the author sees: `studio_state` says where the
+/// author is, `studio_open` stays with the chat's own effect, and the others are refused (file edits still work).
+/// `path_of` gives an effect's file (for the note).
+pub fn refuse(effect: Option<&str>, shown: Option<&str>, call: &Call, path_of: impl Fn(&str) -> Option<String>) -> Option<Reply> {
+    let effect = effect?;
+    if shown == Some(effect) {
+        return match call {
+            Call::Open(id) if id != effect => Some(Reply::Failed(format!("This chat belongs to `{effect}`: Studio's tools stay with it. The author opens `{id}` from the effects list, and it has its own chat."))),
+            _ => None,
+        };
+    }
+    let note = Elsewhere::new(effect, &path_of(effect).unwrap_or_default(), shown);
+    match call {
+        Call::EffectIds => None,
+        Call::Snapshot => Some(Reply::Snapshot(Box::new(Snapshot { effect: Some(EffectInfo { id: effect.to_string(), path: path_of(effect).unwrap_or_default() }), elsewhere: Some(note), ..Snapshot::default() }))),
+        _ => Some(Reply::Failed(note.note)),
+    }
 }
 
 /// How long the UI thread may take to answer a call that is not a capture.
@@ -384,18 +407,25 @@ const WATCH: Duration = Duration::from_millis(25);
 /// The handlers' view of Studio: each [`StudioState`] call goes to the UI thread and waits for its answer.
 pub struct Bridge {
     tx: Sender<Envelope>,
+    effect: Option<String>,
 }
 
 impl Bridge {
     /// The bridge, and the receiver the UI thread drains.
     pub fn new() -> (Bridge, Receiver<Envelope>) {
         let (tx, rx) = mpsc::channel();
-        (Bridge { tx }, rx)
+        (Bridge { tx, effect: None }, rx)
+    }
+
+    /// A bridge for the chat of `effect`: its calls say whose they are, so the UI thread can tell the chat of the shown
+    /// effect from the others.
+    pub fn scoped(&self, effect: &str) -> Bridge {
+        Bridge { tx: self.tx.clone(), effect: Some(effect.to_string()) }
     }
 
     fn ask(&self, call: Call, deadline: Instant, cancel: &CancelToken) -> Result<Reply, String> {
         let (reply, rx) = mpsc::channel();
-        self.tx.send(Envelope { call, reply }).map_err(|_| "Studio is closing.".to_string())?;
+        self.tx.send(Envelope { effect: self.effect.clone(), call, reply }).map_err(|_| "Studio is closing.".to_string())?;
         loop {
             match rx.recv_timeout(WATCH) {
                 Ok(Reply::Failed(why)) => return Err(why),
@@ -845,5 +875,71 @@ fn draw(p: &mut Painter, t: f64, o: &Opts) {
         assert!(start.elapsed() < Duration::from_secs(5));
         drop(rx);
         assert_eq!(bridge.snapshot().unwrap_err(), "Studio is closing.");
+    }
+
+    fn path_of(id: &str) -> Option<String> {
+        Some(format!("fx/{id}.rs"))
+    }
+
+    fn effect_call(c: Call) -> Call {
+        c
+    }
+
+    #[test]
+    fn a_chat_whose_effect_is_not_shown_gets_a_note_from_state_and_a_refusal_from_everything_else() {
+        let (a, b) = (Some("fire/torch"), Some("ice/frost"));
+        // state: its own effect and where the author is
+        let Some(Reply::Snapshot(snap)) = refuse(a, b, &Call::Snapshot, path_of) else { panic!("state is answered with a note") };
+        assert_eq!(snap.effect.as_ref().map(|e| e.id.as_str()), Some("fire/torch"));
+        let note = snap.elsewhere.unwrap();
+        assert!(note.note.contains("fire/torch") && note.note.contains("fx/fire/torch.rs") && note.note.contains("ice/frost") && note.note.contains("file edits still work"), "{}", note.note);
+        let Some(Reply::Snapshot(snap)) = refuse(a, None, &Call::Snapshot, path_of) else { panic!() };
+        assert!(snap.elsewhere.unwrap().note.contains("no effect is open"));
+        // frames, set, open, seek and play do not reach Studio
+        for call in [Call::Set(SetRequest::default()), Call::Open("ice/frost".into()), Call::Seek(3), Call::Play(PlayRequest::default()), Call::Capture { req: CaptureRequest { frames: vec![0], planes: vec![Plane::Composite], backdrop: None }, deadline: Instant::now(), cancel: CancelToken::default() }] {
+            let Some(Reply::Failed(why)) = refuse(a, b, &call, path_of) else { panic!("{call:?} is refused") };
+            assert!(why.contains("not shown in Studio") && why.contains("file edits still work"), "{why}");
+        }
+        // the list of effects is no one's state
+        assert!(refuse(a, b, &Call::EffectIds, path_of).is_none());
+    }
+
+    #[test]
+    fn the_chat_of_the_shown_effect_is_served_except_for_opening_another_effect() {
+        let a = Some("fire/torch");
+        for call in [Call::Snapshot, Call::Seek(1), Call::Set(SetRequest::default()), Call::Open("fire/torch".into()), Call::EffectIds] {
+            assert!(refuse(a, a, &call, path_of).is_none(), "{call:?}");
+        }
+        let Some(Reply::Failed(why)) = refuse(a, a, &Call::Open("ice/frost".into()), path_of) else { panic!("a chat stays with its effect") };
+        assert!(why.contains("fire/torch") && why.contains("ice/frost"), "{why}");
+        // a call with no effect (a plain bridge) is the shown effect's
+        assert!(refuse(None, a, &effect_call(Call::Seek(1)), path_of).is_none());
+    }
+
+    #[test]
+    fn a_scoped_bridge_tells_the_ui_whose_call_it_is_and_a_refusal_changes_nothing() {
+        let (bridge, rx) = Bridge::new();
+        let background = bridge.scoped("fire/torch");
+        let ui = std::thread::spawn(move || {
+            // what the application does with each call: refuse, else apply (here: count what was applied)
+            let mut applied = Vec::new();
+            while let Ok(env) = rx.recv() {
+                match refuse(env.effect.as_deref(), Some("ice/frost"), &env.call, path_of) {
+                    Some(r) => env.reply.send(r).unwrap(),
+                    None => {
+                        applied.push(format!("{:?}", env.call));
+                        env.reply.send(Reply::Done).unwrap();
+                    }
+                }
+            }
+            applied
+        });
+        assert!(background.seek(4).unwrap_err().contains("not shown in Studio"));
+        assert!(background.open("ice/frost").unwrap_err().contains("not shown in Studio"));
+        assert!(background.set(&SetRequest::default()).unwrap_err().contains("not shown in Studio"));
+        assert!(background.snapshot().unwrap().elsewhere.is_some());
+        bridge.seek(2).unwrap();
+        drop((bridge, background));
+        assert_eq!(ui.join().unwrap(), ["Seek(2)"], "only the shown effect's own call was applied");
     }
 }

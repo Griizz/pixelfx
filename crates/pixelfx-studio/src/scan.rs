@@ -91,7 +91,6 @@ mod tests {
         let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
         let ids: Vec<String> = scan(&fx_dir(&repo)).into_iter().map(|e| e.id).collect();
         let reg: Vec<String> = pixelfx_effects::fx::all().iter().map(|(id, _)| id.to_string()).collect();
-        assert_eq!(ids.len(), 244);
         assert_eq!(ids, reg);
     }
 }

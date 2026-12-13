@@ -12,8 +12,8 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use fake_omp::*;
-use pixelfx_studio::chat::{png_attachment, Chat, Connection, Item, Launch, SendError, ToolStatus, Turn, TurnEnd, Unavailable};
-use pixelfx_studio::describe::Describe;
+use pixelfx_studio::chat::{png_attachment, Chat, Connection, Item, Launch, SendError, Start, ToolStatus, Turn, TurnEnd, Unavailable};
+use pixelfx_studio::describe::{Described, Describer, Describe};
 use pixelfx_studio::host_tools::{Build, BuildStatus, CaptureRequest, EffectInfo, Limits, PlayRequest, SetOutcome, SetRequest, Shot, Snapshot, StudioState, View};
 use pixelfx_studio::rpc::*;
 use serde_json::{json, Value};
@@ -72,83 +72,20 @@ fn quick() -> Limits {
     Limits { poll: Duration::from_millis(5), settle: Duration::from_secs(30), capture: Duration::from_secs(5) }
 }
 
-// ---------------------------------------------------------------- script pieces
-
-/// What the driver asks of `omp` while it connects, in this order.
-fn startup(models: Value, picker_rows: Value) -> Vec<Value> {
-    let total = picker_rows.as_array().map_or(0, Vec::len);
-    script([
-        v2(),
-        vec![
-            read(json!({"type":"set_event_filter","events":null,"messageUpdates":"delta"})),
-            reply("set_event_filter", ok("set_event_filter", json!({"events":null,"messageUpdates":"delta"}))),
-            read(json!({"type":"set_host_tools"})),
-            reply("set_host_tools", ok("set_host_tools", json!({"toolNames":[]}))),
-            read(json!({"type":"get_available_models"})),
-            reply("get_available_models", ok("get_available_models", json!({"models":models}))),
-            read(json!({"type":"get_model_picker"})),
-            reply("get_model_picker", ok("get_model_picker", json!({"rows":picker_rows,"recent":0,"total":total}))),
-        ],
-    ])
-}
-
-fn model(provider: &str, id: &str) -> Value {
-    json!({"provider":provider,"id":id,"name":id})
-}
-
-fn row(provider: &str, id: &str, current: bool) -> Value {
-    json!({"provider":provider,"id":id,"name":id,"roles":[],"thinking":[],"overContext":false,"current":current})
-}
-
-fn standard_startup() -> Vec<Value> {
-    startup(json!([model("anthropic", "claude-sonnet-4-5")]), json!([row("anthropic", "claude-sonnet-4-5", true), row("anthropic", "claude-opus-5-5", false)]))
-}
-
-/// `omp` takes the prompt and the agent starts.
-fn turn_start(prompt: Value) -> Vec<Value> {
-    let mut m = json!({"type":"prompt"});
-    for (k, v) in prompt.as_object().unwrap() {
-        m[k] = v.clone();
-    }
-    vec![read(m), reply("prompt", ok("prompt", json!({"agentInvoked":true}))), send(json!({"type":"agent_start"}))]
-}
-
-/// An assistant message that streams in two deltas.
-fn assistant(id: &str, first: &str, second: &str) -> Vec<Value> {
-    let delta = |d: &str| send(json!({"type":"message_update","messageId":id,"message":{"role":"assistant"},"assistantMessageEvent":{"type":"text_delta","delta":d,"contentIndex":0}}));
-    vec![
-        send(json!({"type":"message_start","messageId":id,"message":{"role":"assistant","content":[]}})),
-        delta(first),
-        delta(second),
-        send(json!({"type":"message_end","messageId":id,"message":{"role":"assistant","content":[{"type":"text","text":format!("{first}{second}")}]}})),
-    ]
-}
-
-fn tool(id: &str, name: &str, args: Value, result: &str) -> Vec<Value> {
-    vec![
-        send(json!({"type":"tool_execution_start","toolCallId":id,"toolName":name,"args":args})),
-        send(json!({"type":"tool_execution_end","toolCallId":id,"toolName":name,"isError":false,"result":{"content":[{"type":"text","text":result}]}})),
-    ]
-}
-
-fn turn_end(status: &str) -> Vec<Value> {
-    vec![send(json!({"type":"agent_end","messages":[],"isTerminal":true,"yielded":true})), reply("prompt", json!({"type":"prompt_result","agentInvoked":true,"status":status,"sessionSettled":true}))]
-}
-
-fn host_call(id: &str, name: &str, args: Value) -> Value {
-    send(json!({"type":"host_tool_call","id":id,"toolCallId":format!("tc-{id}"),"toolName":name,"arguments":args}))
-}
-
 // ---------------------------------------------------------------- helpers
 
 fn launch(script: &[Value]) -> Launch {
-    Launch { config: config(script), probe_version: false, describe: None }
+    Launch { config: config(script), probe_version: false, describer: None, scope: String::new() }
+}
+
+fn start_of(launch: Launch, host: Arc<Host>) -> Start {
+    Start { launch, host, limits: quick() }
 }
 
 fn connect(script: &[Value]) -> (Chat, Arc<Host>) {
     let host = Arc::new(Host::default());
     let chat = Chat::new();
-    chat.connect(launch(script), host.clone(), quick());
+    chat.connect(start_of(launch(script), host.clone()));
     let settled = chat.wait_for(T, |s| !matches!(s.connection, Connection::Idle | Connection::Connecting));
     assert!(settled && chat.read(|s| matches!(s.connection, Connection::Ready { .. })), "not connected: {:?}", chat.read(|s| s.connection.clone()));
     (chat, host)
@@ -176,6 +113,7 @@ fn turn_over(chat: &Chat, n: u64) {
 /// Closes `omp` and checks the script ran to its end: the fake exits 0 only then.
 fn close_clean(chat: &Chat) {
     chat.close(T);
+    DESCRIBERS.with(|v| v.borrow_mut().drain(..).for_each(|d| d.close(T)));
     assert!(chat.wait_for(T, |s| matches!(s.connection, Connection::Exited { .. })));
     let c = chat.read(|s| s.connection.clone());
     assert!(matches!(c, Connection::Exited { code: Some(0), .. }), "the fake did not finish its script: {c:?}");
@@ -188,7 +126,7 @@ fn a_reply_streams_in_order_and_the_turn_ends_with_the_prompt_result() {
     let (chat, _host) = connect(&s);
     assert_eq!(chat.read(|s| s.current_model().map(|m| m.label.clone())), Some("anthropic/claude-sonnet-4-5".into()), "the model comes from the picker's current row");
     assert_eq!(chat.read(|s| s.models.len()), 2);
-    chat.send("hello", Some("Studio: fire/torch.".into()), None).unwrap();
+    chat.send("hello", Some("Studio: fire/torch.".into()), None, None).unwrap();
     assert_eq!(chat.read(|s| s.turn), Turn::Running);
     turn_over(&chat, 1);
     assert_eq!(rows(&chat), ["user: hello", "assistant: Hello there"]);
@@ -203,7 +141,7 @@ fn the_shown_frame_goes_with_the_prompt() {
     let png = [0u8, 0, 0];
     let s = script([standard_startup(), turn_start(json!({"message":"look","images":[{"type":"image","mimeType":"image/png","data":"AAAA"}]})), turn_end("completed"), vec![eof()]]);
     let (chat, _host) = connect(&s);
-    chat.send("look", None, Some(png_attachment(&png, 3))).unwrap();
+    chat.send("look", None, Some(png_attachment(&png, 3)), None).unwrap();
     turn_over(&chat, 1);
     assert!(chat.read(|s| matches!(&s.items()[0], Item::User { frame: Some(3), .. })), "the row remembers which frame went along");
     close_clean(&chat);
@@ -220,7 +158,7 @@ fn tool_calls_between_two_messages_keep_their_place() {
         vec![eof()],
     ]);
     let (chat, _host) = connect(&s);
-    chat.send("go", None, None).unwrap();
+    chat.send("go", None, None, None).unwrap();
     turn_over(&chat, 1);
     assert_eq!(rows(&chat), ["user: go", "assistant: Let me look.", "tool read Done", "assistant: It is a skill."]);
     chat.read(|s| {
@@ -250,13 +188,13 @@ fn a_prompt_that_fails_shows_one_error_and_the_turn_returns_to_idle() {
         vec![eof()],
     ]);
     let (chat, _host) = connect(&s);
-    chat.send("go", None, None).unwrap();
+    chat.send("go", None, None, None).unwrap();
     turn_over(&chat, 1);
     let r = rows(&chat);
     assert_eq!(r.len(), 2, "{r:?}");
     assert!(r[1].starts_with("error: No API key found for anthropic.") && r[1].contains("/login"), "{r:?}");
     assert_eq!(chat.read(|s| (s.turn, s.last_end())), (Turn::Idle, Some(TurnEnd::Failed)));
-    chat.send("again", None, None).unwrap();
+    chat.send("again", None, None, None).unwrap();
     turn_over(&chat, 2);
     assert_eq!(chat.read(|s| s.last_end()), Some(TurnEnd::Completed));
     close_clean(&chat);
@@ -271,10 +209,10 @@ fn sending_while_the_agent_works_is_refused_and_changes_nothing() {
         vec![eof()],
     ]);
     let (chat, _host) = connect(&s);
-    chat.send("one", None, None).unwrap();
+    chat.send("one", None, None, None).unwrap();
     assert!(chat.wait_for(T, |s| s.items().len() == 2), "the agent's message did not start");
     let before = chat.read(|s| (s.items().to_vec(), s.turn));
-    assert_eq!(chat.send("two", None, None), Err(SendError::Busy));
+    assert_eq!(chat.send("two", None, None, None), Err(SendError::Busy));
     assert_eq!(chat.read(|s| (s.items().to_vec(), s.turn)), before, "nothing of the refused message is in the transcript");
     chat.abort();
     turn_over(&chat, 1);
@@ -295,7 +233,7 @@ fn stop_ends_the_turn_and_keeps_what_was_said() {
         vec![eof()],
     ]);
     let (chat, _host) = connect(&s);
-    chat.send("go", None, None).unwrap();
+    chat.send("go", None, None, None).unwrap();
     assert!(chat.wait_for(T, |s| s.last_assistant_text() == Some("Wor")), "{:?}", rows(&chat));
     chat.abort();
     assert!(matches!(chat.read(|s| s.turn), Turn::Aborting | Turn::Idle));
@@ -324,7 +262,7 @@ fn a_host_tool_call_is_served_from_the_studio_state_while_the_turn_runs() {
         vec![eof()],
     ]);
     let (chat, host) = connect(&s);
-    chat.send("what is open?", None, None).unwrap();
+    chat.send("what is open?", None, None, None).unwrap();
     turn_over(&chat, 1);
     assert_eq!(rows(&chat), ["user: what is open?", "tool studio_state Done"]);
     assert!(host.snapshots.load(Ordering::SeqCst) >= 1);
@@ -344,7 +282,7 @@ fn studio_frames_answers_with_the_picture_as_an_image_block() {
         vec![eof()],
     ]);
     let (chat, _host) = connect(&s);
-    chat.send("show", None, None).unwrap();
+    chat.send("show", None, None, None).unwrap();
     turn_over(&chat, 1);
     close_clean(&chat);
 }
@@ -366,7 +304,7 @@ fn omp_cancelling_a_host_call_ends_its_wait() {
     let (chat, host) = connect(&s);
     host.building.store(true, Ordering::SeqCst);
     let started = Instant::now();
-    chat.send("check", None, None).unwrap();
+    chat.send("check", None, None, None).unwrap();
     turn_over(&chat, 1);
     assert!(started.elapsed() < Duration::from_secs(8), "the wait outlived the cancel: {:?}", started.elapsed());
     close_clean(&chat);
@@ -375,26 +313,16 @@ fn omp_cancelling_a_host_call_ends_its_wait() {
 // ---------------------------------------------------------------- tests: sessions and models
 
 fn a_new_session_starts_over_and_says_so() {
-    let s = script([
-        standard_startup(),
-        turn_start(json!({"message":"hi"})),
-        turn_end("completed"),
-        vec![
-            read(json!({"type":"new_session"})),
-            reply("new_session", ok("new_session", json!({"cancelled":false}))),
-            read(json!({"type":"set_host_tools"})),
-            reply("set_host_tools", ok("set_host_tools", json!({"toolNames":[]}))),
-            eof(),
-        ],
-    ]);
+    let s = script([standard_startup(), turn_start(json!({"message":"hi"})), turn_end("completed"), vec![eof()]]);
     let (chat, _host) = connect(&s);
-    chat.send("hi", None, None).unwrap();
+    chat.send("hi", None, None, None).unwrap();
     turn_over(&chat, 1);
     let epoch = chat.read(|s| s.epoch());
-    chat.new_session();
+    chat.start_over();
     assert!(chat.wait_for(T, |s| s.epoch() > epoch), "{:?}", rows(&chat));
     assert!(chat.wait_for(T, |s| s.items().len() == 1));
     assert!(rows(&chat)[0].starts_with("notice: New session"), "{:?}", rows(&chat));
+    assert_eq!(chat.read(|s| s.last_end()), None, "the old session's outcome is not the new one's");
     close_clean(&chat);
 }
 
@@ -424,12 +352,12 @@ fn choosing_a_model_switches_it_and_a_refused_model_says_why() {
 fn a_missing_omp_makes_the_chat_unavailable_with_an_install_hint() {
     let chat = Chat::new();
     let config = SpawnConfig::new(PathBuf::from("/nonexistent/dir/omp-for-the-test"));
-    chat.connect(Launch { config, probe_version: false, describe: None }, Arc::new(Host::default()), quick());
+    chat.connect(start_of(Launch { config, probe_version: false, describer: None, scope: String::new() }, Arc::new(Host::default())));
     assert!(chat.wait_for(T, |s| matches!(s.connection, Connection::Unavailable(_))));
     let Connection::Unavailable(u) = chat.read(|s| s.connection.clone()) else { unreachable!() };
     assert!(matches!(&u, Unavailable::MissingBinary { program } if program.contains("omp-for-the-test")), "{u:?}");
     assert!(u.hint().contains("Install omp"));
-    assert_eq!(chat.send("hi", None, None), Err(SendError::NotReady));
+    assert_eq!(chat.send("hi", None, None, None), Err(SendError::NotReady), "nothing to start and nothing running");
 }
 
 fn omp_without_a_login_exits_before_ready_and_the_chat_says_to_log_in() {
@@ -438,7 +366,7 @@ fn omp_without_a_login_exits_before_ready_and_the_chat_says_to_log_in() {
     let mut config = config(&s);
     config.inherit_stderr = false;
     let chat = Chat::new();
-    chat.connect(Launch { config, probe_version: false, describe: None }, Arc::new(Host::default()), quick());
+    chat.connect(start_of(Launch { config, probe_version: false, describer: None, scope: String::new() }, Arc::new(Host::default())));
     assert!(chat.wait_for(T, |s| matches!(s.connection, Connection::Unavailable(_))));
     let Connection::Unavailable(u) = chat.read(|s| s.connection.clone()) else { unreachable!() };
     assert!(matches!(&u, Unavailable::NoLogin { detail } if detail.starts_with("No default model selected")), "{u:?}");
@@ -451,27 +379,26 @@ fn a_model_without_credentials_is_a_missing_login_too() {
     setup.truncate(setup.len() - 2); // it never asks for the picker
     let s = script([setup, vec![eof()]]);
     let chat = Chat::new();
-    chat.connect(launch(&s), Arc::new(Host::default()), quick());
+    chat.connect(start_of(launch(&s), Arc::new(Host::default())));
     assert!(chat.wait_for(T, |s| matches!(s.connection, Connection::Unavailable(_))));
     assert!(matches!(chat.read(|s| s.connection.clone()), Connection::Unavailable(Unavailable::NoLogin { .. })));
 }
 
-fn omp_dying_mid_turn_ends_the_turn_with_an_error_and_a_reconnect_starts_a_new_session() {
+fn omp_dying_mid_turn_ends_the_turn_with_an_error_and_a_reconnect_goes_on_in_the_same_transcript() {
     let first = script([standard_startup(), turn_start(json!({"message":"go"})), assistant("a1", "Par", "t"), vec![json!({"op":"exit","code":1})]]);
     let (chat, host) = connect(&first);
-    chat.send("go", None, None).unwrap();
+    chat.send("go", None, None, None).unwrap();
     assert!(chat.wait_for(T, |s| matches!(s.connection, Connection::Exited { .. })), "{:?}", rows(&chat));
     assert_eq!(chat.read(|s| (s.turn, s.last_end(), matches!(s.connection, Connection::Exited { code: Some(1), .. }))), (Turn::Idle, Some(TurnEnd::Failed), true));
     assert_eq!(rows(&chat), ["user: go", "assistant: Part", "error: omp stopped while the agent was working."]);
-    assert_eq!(chat.send("more", None, None), Err(SendError::NotReady));
+    assert_eq!(chat.send("more", None, None, None), Err(SendError::NotReady));
 
     let second = script([standard_startup(), turn_start(json!({"message":"again"})), assistant("b1", "Back.", ""), turn_end("completed"), vec![eof()]]);
-    chat.connect(launch(&second), host, quick());
+    chat.connect(start_of(launch(&second), host));
     assert!(chat.wait_for(T, |s| matches!(s.connection, Connection::Ready { .. })));
-    assert!(rows(&chat)[3].starts_with("notice: Connected again"), "{:?}", rows(&chat));
-    chat.send("again", None, None).unwrap();
+    chat.send("again", None, None, None).unwrap();
     turn_over(&chat, 2);
-    assert_eq!(rows(&chat)[4..], ["user: again", "assistant: Back."]);
+    assert_eq!(rows(&chat)[3..], ["user: again", "assistant: Back."], "the transcript goes on where it was");
     close_clean(&chat);
 }
 
@@ -484,7 +411,7 @@ fn closing_while_the_agent_works_stops_it_and_omp_exits_cleanly() {
         vec![eof()],
     ]);
     let (chat, _host) = connect(&s);
-    chat.send("go", None, None).unwrap();
+    chat.send("go", None, None, None).unwrap();
     assert!(chat.wait_for(T, |s| s.items().len() == 2), "the agent's message did not start");
     close_clean(&chat);
     assert_eq!(chat.read(|s| s.turn), Turn::Idle, "the stopped turn is over, not stuck running");
@@ -516,9 +443,26 @@ fn describer_answer(delay_ms: u64, text: &str) -> Vec<Value> {
     ]
 }
 
+thread_local! {
+    static DESCRIBERS: std::cell::RefCell<Vec<Arc<Describer>>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// A chat with a describer of its own the way `Sessions` wires one: sentences and the model go to the chat.
 fn connect_described(main: &[Value], describer: Option<Describe>) -> Chat {
     let chat = Chat::new();
-    chat.connect(Launch { config: config(main), probe_version: false, describe: describer }, Arc::new(Host::default()), quick());
+    let describer = describer.map(|d| {
+        let c = chat.clone();
+        let sink: pixelfx_studio::describe::Sink = Arc::new(move |m| match m {
+            Described::Model(m) => c.update(|s| s.describer_model = Some(m)),
+            Described::Sentence { id, text, .. } => c.update(|s| {
+                s.describe(&id, &text);
+            }),
+        });
+        let d = Arc::new(Describer::new(d, sink));
+        DESCRIBERS.with(|v| v.borrow_mut().push(d.clone()));
+        d
+    });
+    chat.connect(start_of(Launch { config: config(main), probe_version: false, describer, scope: "fire/torch".into() }, Arc::new(Host::default())));
     assert!(chat.wait_for(T, |s| matches!(s.connection, Connection::Ready { .. })), "not connected: {:?}", chat.read(|s| s.connection.clone()));
     chat
 }
@@ -538,7 +482,7 @@ fn a_tool_row_shows_its_placeholder_then_the_sentence_in_place() {
     let main = script([standard_startup(), turn_start(json!({"message":"go"})), assistant("a1", "Let me ", "look."), tool("t1", "read", json!({"path":"a/b.rs"}), "# x"), assistant("a2", "Done", "."), turn_end("completed"), vec![eof()]]);
     let describer = script([describer_startup(), describer_answer(500, "\"Reading the torch effect's source.\""), vec![eof()]]);
     let chat = connect_described(&main, described_by(&describer, 5000));
-    chat.send("go", None, None).unwrap();
+    chat.send("go", None, None, None).unwrap();
     assert!(chat.wait_for(T, |s| s.items().iter().any(|i| matches!(i, Item::Tool(_)))));
     let order = ["user: go", "assistant: Let me look.", "tool read Done", "assistant: Done."];
     assert_eq!(tool_rows(&chat), [("read a/b.rs".to_string(), None)], "until the sentence comes the row shows the call");
@@ -554,7 +498,7 @@ fn the_intent_of_the_call_is_its_placeholder_when_it_has_one() {
     let main = script([standard_startup(), turn_start(json!({"message":"go"})), tool("t1", "read", json!({"path":"a/b.rs","i":"Reading model role settings"}), "# x"), turn_end("completed"), vec![eof()]]);
     let describer = script([describer_startup(), describer_answer(500, "Reading the role settings."), vec![eof()]]);
     let chat = connect_described(&main, described_by(&describer, 5000));
-    chat.send("go", None, None).unwrap();
+    chat.send("go", None, None, None).unwrap();
     turn_over(&chat, 1);
     assert_eq!(tool_rows(&chat), [("Reading model role settings".to_string(), None)]);
     assert!(chat.wait_for(T, |s| s.undescribed_tools() == 0));
@@ -568,7 +512,7 @@ fn the_intent_of_the_call_is_its_placeholder_when_it_has_one() {
 
 /// A turn whose one tool call stays at its placeholder, and ends as any turn does.
 fn placeholder_stays_and_the_turn_is_unaffected(chat: &Chat) {
-    chat.send("go", None, None).unwrap();
+    chat.send("go", None, None, None).unwrap();
     turn_over(chat, 1);
     std::thread::sleep(Duration::from_millis(1500));
     assert_eq!(tool_rows(chat), [("read a/b.rs".to_string(), None)]);
@@ -607,15 +551,15 @@ fn a_sentence_that_comes_after_a_new_session_is_dropped() {
         turn_start(json!({"message":"go"})),
         tool("t1", "read", json!({"path":"a/b.rs"}), "# x"),
         turn_end("completed"),
-        vec![read(json!({"type":"new_session"})), reply("new_session", ok("new_session", json!({"cancelled":false}))), read(json!({"type":"set_host_tools"})), reply("set_host_tools", ok("set_host_tools", json!({"toolNames":[]}))), eof()],
+        vec![eof()],
     ]);
     let describer = script([describer_startup(), describer_answer(1000, "Reading the file."), vec![eof()]]);
     let chat = connect_described(&main, described_by(&describer, 5000));
-    chat.send("go", None, None).unwrap();
+    chat.send("go", None, None, None).unwrap();
     turn_over(&chat, 1);
     assert!(chat.wait_for(T, |s| s.describer_model.is_some()), "the describer is working on it");
     let epoch = chat.read(|s| s.epoch());
-    chat.new_session();
+    chat.start_over();
     assert!(chat.wait_for(T, |s| s.epoch() > epoch && s.items().len() == 1));
     std::thread::sleep(Duration::from_millis(2000));
     let rows = rows(&chat);
@@ -627,7 +571,7 @@ fn a_long_answer_of_several_lines_is_cut_to_one_short_line() {
     let answer = "\n**Reading the torch effect's source file and thinking about how the flame is built up from many small parts.**\nA second line that must not show.";
     let describer = script([describer_startup(), describer_answer(0, answer), vec![eof()]]);
     let chat = connect_described(&one_tool_turn(), described_by(&describer, 5000));
-    chat.send("go", None, None).unwrap();
+    chat.send("go", None, None, None).unwrap();
     turn_over(&chat, 1);
     assert!(chat.wait_for(T, |s| s.undescribed_tools() == 0));
     let sentence = tool_rows(&chat)[0].1.clone().unwrap();
@@ -648,7 +592,7 @@ fn calls_that_wait_together_are_described_in_one_request() {
     // one prompt for all three: a second request would find the fake with nothing left to read, and it would exit
     let describer = script([describer_startup(), describer_answer(0, "1. Reading a source file.\n2. Setting puffs to 12.\n3. Looking at the frames."), vec![eof()]]);
     let chat = connect_described(&main, described_by(&describer, 5000));
-    chat.send("go", None, None).unwrap();
+    chat.send("go", None, None, None).unwrap();
     turn_over(&chat, 1);
     assert!(chat.wait_for(T, |s| s.undescribed_tools() == 0), "{:?}", tool_rows(&chat));
     let sentences: Vec<String> = tool_rows(&chat).into_iter().map(|r| r.0).collect();
@@ -671,7 +615,7 @@ const TESTS: Tests = &[
     ("a_missing_omp_makes_the_chat_unavailable_with_an_install_hint", a_missing_omp_makes_the_chat_unavailable_with_an_install_hint, false),
     ("omp_without_a_login_exits_before_ready_and_the_chat_says_to_log_in", omp_without_a_login_exits_before_ready_and_the_chat_says_to_log_in, false),
     ("a_model_without_credentials_is_a_missing_login_too", a_model_without_credentials_is_a_missing_login_too, false),
-    ("omp_dying_mid_turn_ends_the_turn_with_an_error_and_a_reconnect_starts_a_new_session", omp_dying_mid_turn_ends_the_turn_with_an_error_and_a_reconnect_starts_a_new_session, false),
+    ("omp_dying_mid_turn_ends_the_turn_with_an_error_and_a_reconnect_goes_on_in_the_same_transcript", omp_dying_mid_turn_ends_the_turn_with_an_error_and_a_reconnect_goes_on_in_the_same_transcript, false),
     ("closing_while_the_agent_works_stops_it_and_omp_exits_cleanly", closing_while_the_agent_works_stops_it_and_omp_exits_cleanly, false),
     ("a_tool_row_shows_its_placeholder_then_the_sentence_in_place", a_tool_row_shows_its_placeholder_then_the_sentence_in_place, false),
     ("the_intent_of_the_call_is_its_placeholder_when_it_has_one", the_intent_of_the_call_is_its_placeholder_when_it_has_one, false),

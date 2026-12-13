@@ -13,6 +13,8 @@
 //!   under `as`, else under its `type`.
 //! * `{"op":"flood","count":n}`: write n notices.
 //! * `{"op":"stderr","text":".."}`: write a line to stderr.
+//! * `{"op":"args","has":[..]}`: every string of `has` must be among the arguments the fake was started with
+//!   (a session's `--session-id`, for instance).
 //! * `{"op":"eof"}`: read until stdin closes. `{"op":"sleep","ms":n}`. `{"op":"exit","code":n}`.
 //!
 //! A mismatch makes the fake exit with code 3; every test ends by checking for a clean exit.
@@ -94,6 +96,14 @@ pub fn run_fake(script: &str) -> ! {
         match step["op"].as_str().unwrap() {
             "send" => write(&with_id(&captured, step).to_string()),
             "send_raw" => write(step["line"].as_str().unwrap()),
+            "args" => {
+                let args: Vec<String> = std::env::args().collect();
+                for want in step["has"].as_array().unwrap() {
+                    if !args.iter().any(|a| Some(a.as_str()) == want.as_str()) {
+                        fail(format!("started without {want}: {args:?}"));
+                    }
+                }
+            }
             "send_chunked" => {
                 let frame = with_id(&captured, step);
                 let size = step["size"].as_u64().unwrap() as usize;
@@ -220,6 +230,11 @@ pub fn config(script: &[Value]) -> SpawnConfig {
     c
 }
 
+/// An `args` step.
+pub fn has_args(has: &[&str]) -> Value {
+    json!({"op":"args","has":has})
+}
+
 pub fn start(script: &[Value]) -> (Client, Receiver<Event>) {
     Client::spawn(config(script)).unwrap_or_else(|e| panic!("spawn failed: {e}"))
 }
@@ -295,4 +310,71 @@ pub fn run_main(tests: Tests) {
         println!("failures: {}", failed.join(", "));
         process::exit(101);
     }
+}
+
+// ---------------------------------------------------------------- script pieces of an omp chat
+
+/// What the driver asks of `omp` while it connects, in this order.
+pub fn startup(models: Value, picker_rows: Value) -> Vec<Value> {
+    let total = picker_rows.as_array().map_or(0, Vec::len);
+    script([
+        v2(),
+        vec![
+            read(json!({"type":"set_event_filter","events":null,"messageUpdates":"delta"})),
+            reply("set_event_filter", ok("set_event_filter", json!({"events":null,"messageUpdates":"delta"}))),
+            read(json!({"type":"set_host_tools"})),
+            reply("set_host_tools", ok("set_host_tools", json!({"toolNames":[]}))),
+            read(json!({"type":"get_available_models"})),
+            reply("get_available_models", ok("get_available_models", json!({"models":models}))),
+            read(json!({"type":"get_model_picker"})),
+            reply("get_model_picker", ok("get_model_picker", json!({"rows":picker_rows,"recent":0,"total":total}))),
+        ],
+    ])
+}
+
+pub fn model(provider: &str, id: &str) -> Value {
+    json!({"provider":provider,"id":id,"name":id})
+}
+
+pub fn row(provider: &str, id: &str, current: bool) -> Value {
+    json!({"provider":provider,"id":id,"name":id,"roles":[],"thinking":[],"overContext":false,"current":current})
+}
+
+pub fn standard_startup() -> Vec<Value> {
+    startup(json!([model("anthropic", "claude-sonnet-4-5")]), json!([row("anthropic", "claude-sonnet-4-5", true), row("anthropic", "claude-opus-5-5", false)]))
+}
+
+/// `omp` takes the prompt and the agent starts.
+pub fn turn_start(prompt: Value) -> Vec<Value> {
+    let mut m = json!({"type":"prompt"});
+    for (k, v) in prompt.as_object().unwrap() {
+        m[k] = v.clone();
+    }
+    vec![read(m), reply("prompt", ok("prompt", json!({"agentInvoked":true}))), send(json!({"type":"agent_start"}))]
+}
+
+/// An assistant message that streams in two deltas.
+pub fn assistant(id: &str, first: &str, second: &str) -> Vec<Value> {
+    let delta = |d: &str| send(json!({"type":"message_update","messageId":id,"message":{"role":"assistant"},"assistantMessageEvent":{"type":"text_delta","delta":d,"contentIndex":0}}));
+    vec![
+        send(json!({"type":"message_start","messageId":id,"message":{"role":"assistant","content":[]}})),
+        delta(first),
+        delta(second),
+        send(json!({"type":"message_end","messageId":id,"message":{"role":"assistant","content":[{"type":"text","text":format!("{first}{second}")}]}})),
+    ]
+}
+
+pub fn tool(id: &str, name: &str, args: Value, result: &str) -> Vec<Value> {
+    vec![
+        send(json!({"type":"tool_execution_start","toolCallId":id,"toolName":name,"args":args})),
+        send(json!({"type":"tool_execution_end","toolCallId":id,"toolName":name,"isError":false,"result":{"content":[{"type":"text","text":result}]}})),
+    ]
+}
+
+pub fn turn_end(status: &str) -> Vec<Value> {
+    vec![send(json!({"type":"agent_end","messages":[],"isTerminal":true,"yielded":true})), reply("prompt", json!({"type":"prompt_result","agentInvoked":true,"status":status,"sessionSettled":true}))]
+}
+
+pub fn host_call(id: &str, name: &str, args: Value) -> Value {
+    send(json!({"type":"host_tool_call","id":id,"toolCallId":format!("tc-{id}"),"toolName":name,"arguments":args}))
 }

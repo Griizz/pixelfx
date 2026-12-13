@@ -17,11 +17,16 @@ use gpui_kit::component::switch::Switch;
 use gpui_kit::component::text::TextView;
 use gpui_kit::component::{ActiveTheme as _, Disableable as _, IndexPath, Sizable as _};
 use gpui_kit::{div, px, AnyElement, App, AppContext as _, Context, Entity, FocusHandle, InteractiveElement as _, IntoElement, ParentElement as _, Render, StatefulInteractiveElement as _, Styled as _, Subscription, Task, Window};
+use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
 pub struct ChatPanel {
     studio: Entity<Studio>,
+    /// The effect whose chat the panel shows (always the open one), and that chat.
+    effect: Option<String>,
     chat: Chat,
+    /// What was typed in the box of an effect the author has left, by effect id.
+    drafts: HashMap<String, String>,
     focus: FocusHandle,
     scroller: Entity<MessageScrollerState>,
     input: Entity<TextareaState>,
@@ -31,7 +36,6 @@ pub struct ChatPanel {
     /// The transcript the scroller counts rows of: its epoch and length.
     epoch: u64,
     rows: usize,
-    started: bool,
     _subs: Vec<Subscription>,
     model_sub: Option<Subscription>,
     /// Redraws once a second for the clock of the working line: it exists only while a turn runs.
@@ -42,13 +46,17 @@ impl ChatPanel {
     pub const NAME: &'static str = "Chat";
 
     pub fn new(studio: &Entity<Studio>, window: &mut Window, cx: &mut App) -> Entity<ChatPanel> {
-        let chat = studio.read(cx).chat.clone();
+        let (effect, chat) = {
+            let s = studio.read(cx);
+            (s.state.id.clone(), s.chat().unwrap_or_default())
+        };
         cx.new(|cx| {
             let (epoch, rows) = chat.read(|s| (s.epoch(), s.items().len()));
             let scroller = cx.new(|cx| MessageScrollerState::new(rows, cx));
             let input = cx.new(|cx| TextareaState::new(window, cx).placeholder("Ask the agent. Enter sends, Shift+Enter starts a new line.").submit_on_enter(true).auto_grow(1, 6));
             let mut subs = Vec::new();
-            subs.push(cx.observe(studio, |this: &mut ChatPanel, _, cx| {
+            subs.push(cx.observe_in(studio, window, |this: &mut ChatPanel, _, window, cx| {
+                this.follow(window, cx);
                 this.sync_rows(cx);
                 cx.notify();
             }));
@@ -61,8 +69,42 @@ impl ChatPanel {
                 }),
                 _ => {}
             }));
-            ChatPanel { studio: studio.clone(), chat, focus: cx.focus_handle(), scroller, input, models: None, choices: Vec::new(), epoch, rows, started: false, _subs: subs, model_sub: None, ticker: None }
+            ChatPanel { studio: studio.clone(), effect, chat, drafts: HashMap::new(), focus: cx.focus_handle(), scroller, input, models: None, choices: Vec::new(), epoch, rows, _subs: subs, model_sub: None, ticker: None }
         })
+    }
+
+    /// The panel shows the chat of the open effect: when another effect opens it swaps to that effect's chat (its
+    /// transcript, its turn, its model) and its draft, and keeps the draft of the one it leaves.
+    fn follow(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let (now, chat) = {
+            let s = self.studio.read(cx);
+            (s.state.id.clone(), s.chat())
+        };
+        let same = now == self.effect && chat.as_ref().is_none_or(|c| c.same_as(&self.chat));
+        if same {
+            return;
+        }
+        if let Some(old) = self.effect.take() {
+            let typed = self.input.read(cx).value().to_string();
+            if typed.is_empty() {
+                self.drafts.remove(&old);
+            } else {
+                self.drafts.insert(old, typed);
+            }
+        }
+        self.chat = chat.unwrap_or_default();
+        let draft = now.as_ref().and_then(|id| self.drafts.remove(id)).unwrap_or_default();
+        self.input.update(cx, |t, cx| t.set_value(draft, window, cx));
+        self.effect = now;
+        // the model picker, the clock and the rows are the new chat's
+        (self.models, self.model_sub, self.ticker) = (None, None, None);
+        self.choices.clear();
+        let (epoch, len) = self.chat.update(|s| {
+            s.take_dirty();
+            (s.epoch(), s.items().len())
+        });
+        (self.epoch, self.rows) = (epoch, len);
+        self.scroller.update(cx, |sc, cx| sc.reset(len, cx));
     }
 
     /// Tells the scroller which rows are new and which changed, so that only those are measured again.
@@ -194,15 +236,13 @@ fn tool_row(i: usize, t: &ToolItem, scroller: &Entity<MessageScrollerState>, cha
 
 impl Render for ChatPanel {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        if !self.started {
-            // omp starts the first time the chat is shown, not with the window
-            self.started = true;
-            let studio = self.studio.clone();
-            window.defer(cx, move |_, cx| studio.update(cx, |s, cx| s.chat_start(cx)));
-        }
+        self.follow(window, cx);
         let c = cx.theme().colors;
-        let (connection, turn, models, empty) = self.chat.read(|s| (s.connection.clone(), s.turn, s.models.clone(), s.items().is_empty()));
+        let (connection, turn, models, empty, broken) = self.chat.read(|s| (s.connection.clone(), s.turn, s.models.clone(), s.items().is_empty(), s.broken.clone()));
+        let has_effect = self.effect.is_some();
         let ready = matches!(connection, Connection::Ready { .. });
+        // a message can go when there is an effect, its stored conversation can be continued, and omp is running or can be started
+        let sendable = has_effect && broken.is_none() && matches!(connection, Connection::Idle | Connection::Ready { .. } | Connection::Exited { .. });
         self.sync_models(&models, window, cx);
         let studio = self.studio.clone();
         let (notice, hint, attach, last, frame) = {
@@ -239,14 +279,16 @@ impl Render for ChatPanel {
         if let (Some(state), true) = (&self.models, ready) {
             header = header.child(div().flex_1().min_w(px(0.)).child(Select::new(state).small()));
         } else {
-            header = header.child(div().flex_1().text_xs().text_color(c.muted_foreground).child(match &connection {
-                Connection::Idle | Connection::Connecting => "Connecting to omp...",
-                Connection::Ready { .. } => "",
-                Connection::Unavailable(_) | Connection::Exited { .. } => "Not connected",
+            header = header.child(div().flex_1().text_xs().text_color(c.muted_foreground).child(match (&connection, &self.effect) {
+                (_, None) => "No effect open",
+                (Connection::Idle, _) => "omp starts with your first message",
+                (Connection::Connecting, _) => "Connecting to omp...",
+                (Connection::Ready { .. }, _) => "",
+                (Connection::Unavailable(_) | Connection::Exited { .. }, _) => "Not connected",
             }));
         }
         let s2 = studio.clone();
-        header = header.child(Button::new("chat-new").small().label("New session").tooltip("The agent forgets the conversation so far").disabled(!ready || turn != Turn::Idle).on_click(move |_, _, cx: &mut App| s2.update(cx, |s, cx| s.chat_new_session(cx))));
+        header = header.child(Button::new("chat-new").small().label("New session").tooltip("Start a new conversation for this effect: the agent forgets the one so far. Other effects keep theirs.").disabled(!has_effect || turn != Turn::Idle || connection == Connection::Connecting).on_click(move |_, _, cx: &mut App| s2.update(cx, |s, cx| s.chat_new_session(cx))));
 
         // why it is not connected
         let banner = match &connection {
@@ -254,6 +296,20 @@ impl Render for ChatPanel {
             Connection::Exited { code, detail } => Some((format!("omp stopped{}.", code.map_or(String::new(), |c| format!(" (exit code {c})"))), detail.clone())),
             _ => None,
         };
+        // the stored conversation of this effect cannot be continued
+        let stored = broken.map(|why| {
+            let s3 = studio.clone();
+            div()
+                .p_2()
+                .rounded_md()
+                .bg(c.secondary)
+                .text_color(c.secondary_foreground)
+                .flex()
+                .flex_col()
+                .gap_1()
+                .child(div().text_sm().child(why))
+                .child(div().flex().flex_row().child(Button::new("chat-fresh").small().primary().label("Start a new session").on_click(move |_, _, cx: &mut App| s3.update(cx, |s, cx| s.chat_new_session(cx)))))
+        });
         let banner = banner.map(|(title, hint)| {
             let s3 = studio.clone();
             let label = if matches!(connection, Connection::Exited { .. }) { "Reconnect" } else { "Retry" };
@@ -271,7 +327,9 @@ impl Render for ChatPanel {
         });
 
         // the transcript
-        let transcript = if empty && ready {
+        let transcript = if !has_effect {
+            div().p_2().text_xs().text_color(c.muted_foreground).child("Open an effect to talk to the agent about it: each effect has its own chat, and the agent keeps working on an effect while you look at another.").into_any_element()
+        } else if empty && sendable {
             div().p_2().text_xs().text_color(c.muted_foreground).child("Ask the agent to change this effect or to make a new one. It sees the open effect and can look at its frames. While it works the editors are read-only, and afterwards the turn can be reverted here.").into_any_element()
         } else {
             let (chat, scroller) = (self.chat.clone(), self.scroller.clone());
@@ -305,13 +363,13 @@ impl Render for ChatPanel {
             Button::new("chat-stop").small().label(if turn == Turn::Aborting { "Stopping..." } else { "Stop" }).disabled(turn == Turn::Aborting).on_click(move |_, _, cx: &mut App| s4.update(cx, |s, cx| s.chat_abort(cx)))
         } else {
             let this = cx.entity();
-            Button::new("chat-send").small().primary().label("Send").disabled(!ready).on_click(move |_, window, cx: &mut App| this.update(cx, |p, cx| p.submit(window, cx)))
+            Button::new("chat-send").small().primary().label("Send").disabled(!sendable).on_click(move |_, window, cx: &mut App| this.update(cx, |p, cx| p.submit(window, cx)))
         };
         let composer = div()
             .flex()
             .flex_col()
             .gap_1()
-            .child(Textarea::new(&self.input).disabled(!ready))
+            .child(Textarea::new(&self.input).disabled(!sendable))
             .children(hint.map(|h| div().text_xs().text_color(c.warning).child(h)))
             .child(
                 div()
@@ -332,6 +390,7 @@ impl Render for ChatPanel {
             .min_h(px(0.))
             .text_color(c.foreground)
             .child(header)
+            .children(stored)
             .children(banner)
             .child(div().flex_1().min_h(px(0.)).child(transcript))
             .children(working)

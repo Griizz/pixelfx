@@ -51,6 +51,28 @@ pub struct Snapshot {
     pub meta: Map<String, Value>,
     pub build: Build,
     pub unsaved: Unsaved,
+    /// Set when the chat that asks belongs to an effect Studio does not show now: nothing else here is that effect's.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub elsewhere: Option<Elsewhere>,
+}
+
+/// What a chat is told when its effect is not the one the author looks at.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct Elsewhere {
+    /// The effect Studio shows instead (`None`: none).
+    pub shown: Option<String>,
+    pub note: String,
+}
+
+impl Elsewhere {
+    /// `id` (in the file `path`) is this chat's effect; `shown` is what the author has open.
+    pub fn new(id: &str, path: &str, shown: Option<&str>) -> Elsewhere {
+        let looking = match shown {
+            Some(s) => format!("the author is looking at `{s}`"),
+            None => "no effect is open".to_string(),
+        };
+        Elsewhere { shown: shown.map(str::to_string), note: format!("This chat's effect `{id}` ({path}) is not shown in Studio right now ({looking}), so Studio's tools cannot act on it. Your file edits still work: edit {path} directly; Studio shows the result when the author opens `{id}` again.") }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -504,7 +526,12 @@ fn json_text(v: &impl Serialize) -> String {
 }
 
 fn state_tool(state: &dyn StudioState) -> Out {
-    Ok(vec![Content::text(json_text(&state.snapshot()?))])
+    let snap = state.snapshot()?;
+    if let Some(e) = &snap.elsewhere {
+        // nothing of the shown effect is this chat's: its effect and the note are all there is
+        return Ok(vec![Content::text(json_text(&json!({"effect": snap.effect, "elsewhere": e})))]);
+    }
+    Ok(vec![Content::text(json_text(&snap))])
 }
 
 /// The state once nothing is in flight (the file read, the effect built, the frames rendered). An effect that is
@@ -513,6 +540,9 @@ fn settle(state: &dyn StudioState, limits: &Limits, cancel: &CancelToken) -> Res
     let deadline = Instant::now() + limits.settle;
     loop {
         let snap = state.snapshot()?;
+        if let Some(e) = &snap.elsewhere {
+            return Err(e.note.clone());
+        }
         if snap.build.settled() {
             return Ok(snap);
         }

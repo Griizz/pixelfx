@@ -45,6 +45,10 @@ pub enum Cmd {
     ChatWait(u64),
     /// Press Stop.
     ChatAbort,
+    /// Fold a category of the effects list (`fold fire`).
+    Fold(String),
+    /// Unfold it.
+    Unfold(String),
     /// Print the editor's state to stderr.
     Status,
     Quit,
@@ -111,6 +115,9 @@ pub fn parse(line: &str) -> Result<Option<Cmd>, String> {
         "chat" => Cmd::Chat(rest.to_string()),
         "chat-wait" => Cmd::ChatWait(rest.parse().map_err(|_| format!("`{rest}` is not seconds in `{line}`"))?),
         "chat-abort" => Cmd::ChatAbort,
+        "fold" | "unfold" if rest.is_empty() || rest.contains(char::is_whitespace) => return Err(format!("`{word}` takes one category: `{line}`")),
+        "fold" => Cmd::Fold(rest.to_string()),
+        "unfold" => Cmd::Unfold(rest.to_string()),
         "status" => Cmd::Status,
         "quit" => Cmd::Quit,
         other => return Err(format!("unknown command `{other}`")),
@@ -139,6 +146,7 @@ mod tests {
         assert_eq!((p("new impacts/test-ping"), p("new  arcane/frost-ring  loop")), (Cmd::New("impacts/test-ping".into(), false), Cmd::New("arcane/frost-ring".into(), true)));
         assert_eq!(p("sleep 250"), Cmd::Sleep(250));
         assert_eq!((p("chat  Make it bluer, please. "), p("chat-wait 90"), p("chat-abort")), (Cmd::Chat("Make it bluer, please.".into()), Cmd::ChatWait(90), Cmd::ChatAbort));
+        assert_eq!((p("fold fire"), p("unfold fire")), (Cmd::Fold("fire".into()), Cmd::Unfold("fire".into())));
         assert_eq!((p("status"), p("quit")), (Cmd::Status, Cmd::Quit));
         assert!(parse("defaults").unwrap_err().contains("unknown command") && parse("default n").unwrap_err().contains("unknown command"), "the auto-write defaults are gone: `save` writes");
     }
@@ -155,6 +163,7 @@ mod tests {
         assert!(parse("fit 1.2").unwrap_err().contains("two arguments"));
         assert!(parse("fit wide 1").unwrap_err().contains("not a number"));
         assert!(parse("chat").unwrap_err().contains("needs a message"));
+        assert!(parse("fold").unwrap_err().contains("one category") && parse("unfold a b").unwrap_err().contains("one category"));
         assert!(parse("chat-wait soon").unwrap_err().contains("not seconds"));
         assert!(parse("new").unwrap_err().contains("needs `category/name`"));
         assert!(parse("new a/b looping").unwrap_err().contains("takes `loop`"));

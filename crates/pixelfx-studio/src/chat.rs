@@ -5,14 +5,16 @@
 //! One turn at a time: while the agent works, sending is refused (the panel keeps the text in the box). The turn
 //! ends with the `prompt_result` of the prompt that started it, whatever else the agent did.
 
-use crate::describe::{Describe, Described, Describer, Request as DescribeRequest};
+use crate::describe::{Describer, Request as DescribeRequest};
 use crate::host_tools::{self, Limits, StudioState};
 use crate::rpc::{CancelToken, Client, Event, HostToolCall, ImageContent, MessageEvent, PromptStatus, RpcError, SpawnConfig};
 use base64::engine::general_purpose::STANDARD;
 use base64::Engine as _;
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::HashMap;
 use std::ffi::OsStr;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -29,7 +31,8 @@ const PICKER_ROWS: u32 = 60;
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Connection {
-    /// `omp` has not been started: it starts when the panel is first shown.
+    /// No `omp` runs for this chat: it starts with the first message (and again with the next one after Studio closed
+    /// an idle process of an effect the author left).
     Idle,
     Connecting,
     Ready {
@@ -76,7 +79,7 @@ pub enum Turn {
     Aborting,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum TurnEnd {
     Completed,
     Aborted,
@@ -168,6 +171,8 @@ pub enum SendError {
     NotReady,
     /// A turn is running.
     Busy,
+    /// The stored conversation cannot be continued: the author starts a new session.
+    Broken,
 }
 
 impl std::fmt::Display for SendError {
@@ -176,6 +181,7 @@ impl std::fmt::Display for SendError {
             SendError::Empty => "Type a message first.",
             SendError::NotReady => "The agent is not connected.",
             SendError::Busy => "The agent is still working: wait for it, or press Stop.",
+            SendError::Broken => "The stored conversation cannot be continued: start a new session.",
         })
     }
 }
@@ -203,12 +209,12 @@ pub struct ChatState {
     last_end: Option<TurnEnd>,
     /// The tools of the current or last turn, in order.
     turn_tools: Vec<String>,
-    /// The next connection replaces one that was used: say the conversation starts over.
-    reconnecting: bool,
     /// When the running turn began.
     turn_started: Option<Instant>,
     /// The model the describer writes the tool rows' sentences with.
     pub describer_model: Option<String>,
+    /// Why the stored conversation of this chat cannot be shown or continued (the panel offers a new session).
+    pub broken: Option<String>,
 }
 
 impl Default for ChatState {
@@ -228,9 +234,9 @@ impl Default for ChatState {
             turns_ended: 0,
             last_end: None,
             turn_tools: Vec::new(),
-            reconnecting: false,
             turn_started: None,
             describer_model: None,
+            broken: None,
         }
     }
 }
@@ -245,7 +251,7 @@ fn shorten(s: &str, max: usize) -> String {
 }
 
 /// The text of a tool result's content blocks, pictures as `[image]`.
-fn result_text(result: Option<&Value>) -> String {
+pub(crate) fn result_text(result: Option<&Value>) -> String {
     let Some(blocks) = result.and_then(|r| r.get("content")).and_then(Value::as_array) else { return String::new() };
     let parts: Vec<String> = blocks
         .iter()
@@ -344,7 +350,11 @@ impl ChatState {
 
     /// Whether a message could be sent now: the panel asks before it does anything else for a turn.
     pub fn can_send(&self, text: &str) -> Result<(), SendError> {
-        if !matches!(self.connection, Connection::Ready { .. }) {
+        if self.broken.is_some() {
+            return Err(SendError::Broken);
+        }
+        // not started (or closed while idle) is fine: the message starts omp
+        if matches!(self.connection, Connection::Connecting | Connection::Unavailable(_)) {
             return Err(SendError::NotReady);
         }
         if self.turn != Turn::Idle {
@@ -404,8 +414,24 @@ impl ChatState {
         self.by_message.clear();
         self.by_tool.clear();
         self.open_assistant = None;
+        self.turn_tools.clear();
+        self.last_end = None;
+        self.broken = None;
         self.epoch += 1;
         self.rev += 1;
+        self.dirty_from = Some(0);
+    }
+
+    /// The transcript of a stored session, in place of whatever the chat held; `last_end` is how its last turn ended.
+    pub fn load(&mut self, items: Vec<Item>, last_end: Option<TurnEnd>) {
+        self.clear();
+        for (i, item) in items.iter().enumerate() {
+            if let Item::Tool(t) = item {
+                self.by_tool.insert(t.id.clone(), i);
+            }
+        }
+        self.items = items;
+        self.last_end = last_end;
         self.dirty_from = Some(0);
     }
 
@@ -595,6 +621,20 @@ impl ChatState {
         }
     }
 
+    /// The transcript as short lines, for the script's `status`.
+    pub fn transcript_lines(&self) -> Vec<String> {
+        self.items
+            .iter()
+            .map(|i| match i {
+                Item::User { text, .. } => format!("user: {}", shorten(&text.replace('\n', " "), 80)),
+                Item::Assistant { text, .. } => format!("assistant: {}", shorten(&text.replace('\n', " "), 80)),
+                Item::Tool(t) => format!("tool {} {:?}", t.name, t.status),
+                Item::Notice(t) => format!("notice: {}", shorten(&t.replace('\n', " "), 80)),
+                Item::Error(t) => format!("error: {}", shorten(&t.replace('\n', " "), 80)),
+            })
+            .collect()
+    }
+
     /// One line on the chat, for the script's `status`.
     pub fn status_line(&self) -> String {
         let last = self.last_assistant_text().map(|t| shorten(&t.replace('\n', " "), 120));
@@ -610,7 +650,15 @@ struct Shared {
     state: Mutex<ChatState>,
     changed: Condvar,
     client: Mutex<Option<Client>>,
-    describer: Mutex<Option<Arc<Describer>>>,
+    /// A message that waits for the process that is starting to be ready.
+    pending: Mutex<Option<Pending>>,
+    /// Counts the processes Studio let go on purpose: the thread of a released process leaves the state alone.
+    generation: AtomicU64,
+}
+
+struct Pending {
+    message: String,
+    images: Vec<ImageContent>,
 }
 
 impl Shared {
@@ -628,11 +676,19 @@ impl Shared {
         self.client.lock().unwrap_or_else(|p| p.into_inner()).clone()
     }
 
-    fn close_describer(&self, grace: Duration) {
-        let d = self.describer.lock().unwrap_or_else(|p| p.into_inner()).take();
-        if let Some(d) = d {
-            d.close(grace);
-        }
+    fn take_pending(&self) -> Option<Pending> {
+        self.pending.lock().unwrap_or_else(|p| p.into_inner()).take()
+    }
+
+    /// The process could not be started: a message that waited for it fails with it.
+    fn unavailable(&self, u: Unavailable) {
+        let waiting = self.take_pending().is_some();
+        self.update(|s| {
+            if waiting {
+                s.prompt_failed(&u.title());
+            }
+            s.set_connection(Connection::Unavailable(u));
+        });
     }
 }
 
@@ -641,8 +697,17 @@ pub struct Launch {
     pub config: SpawnConfig,
     /// Run `<program> --version` to show the version.
     pub probe_version: bool,
-    /// Writes a sentence for each tool call; `None`: the rows keep their placeholders.
-    pub describe: Option<Describe>,
+    /// Writes a sentence for each tool call (one for all the chats); `None`: the rows keep their placeholders.
+    pub describer: Option<Arc<Describer>>,
+    /// What the describer is told this chat is called (the effect), to bring a sentence back to its row.
+    pub scope: String,
+}
+
+/// Everything a chat needs to start its `omp`.
+pub struct Start {
+    pub launch: Launch,
+    pub host: Arc<dyn StudioState>,
+    pub limits: Limits,
 }
 
 /// The chat: its state, and the threads behind it.
@@ -714,7 +779,7 @@ fn start_failure(program: &str, e: &RpcError) -> Unavailable {
 
 impl Chat {
     pub fn new() -> Chat {
-        Chat { shared: Arc::new(Shared { state: Mutex::new(ChatState::default()), changed: Condvar::new(), client: Mutex::new(None), describer: Mutex::new(None) }) }
+        Chat { shared: Arc::new(Shared { state: Mutex::new(ChatState::default()), changed: Condvar::new(), client: Mutex::new(None), pending: Mutex::new(None), generation: AtomicU64::new(0) }) }
     }
 
     pub fn read<R>(&self, f: impl FnOnce(&ChatState) -> R) -> R {
@@ -739,46 +804,54 @@ impl Chat {
         }
     }
 
+    /// Whether both handles are the same chat.
+    pub fn same_as(&self, other: &Chat) -> bool {
+        Arc::ptr_eq(&self.shared, &other.shared)
+    }
+
+    /// Whether an `omp` process is attached (running, or starting).
+    pub fn is_live(&self) -> bool {
+        self.read(|s| matches!(s.connection, Connection::Connecting | Connection::Ready { .. }))
+    }
+
     /// Starts `omp` on its own thread (nothing when it is starting or running). The state says how it went.
-    pub fn connect(&self, launch: Launch, host: Arc<dyn StudioState>, limits: Limits) {
-        {
-            let mut s = self.shared.lock();
-            if matches!(s.connection, Connection::Connecting | Connection::Ready { .. }) {
-                return;
-            }
-            s.reconnecting = !s.items.is_empty();
-            s.set_connection(Connection::Connecting);
+    pub fn connect(&self, start: Start) {
+        if self.is_live() {
+            return;
         }
-        self.shared.changed.notify_all();
+        self.start(start, None);
+    }
+
+    /// Starts the thread of an `omp` process; `pending` is the message that goes as soon as it is ready.
+    fn start(&self, start: Start, pending: Option<Pending>) {
+        *self.shared.pending.lock().unwrap_or_else(|p| p.into_inner()) = pending;
+        self.shared.update(|s| s.set_connection(Connection::Connecting));
+        let generation = self.shared.generation.load(Ordering::SeqCst);
         let shared = Arc::clone(&self.shared);
-        let spawned = thread::Builder::new().name("omp-chat".into()).spawn(move || run(&shared, launch, host, limits));
+        let spawned = thread::Builder::new().name("omp-chat".into()).spawn(move || run(&shared, generation, start));
         if let Err(e) = spawned {
-            self.shared.update(|s| s.set_connection(Connection::Unavailable(Unavailable::Failed { detail: format!("could not start a thread: {e}") })));
+            self.shared.unavailable(Unavailable::Failed { detail: format!("could not start a thread: {e}") });
         }
     }
 
     /// Sends the author's message with the Studio context line (and a picture). The text goes into the transcript at
-    /// once; the turn follows from `omp`'s events.
-    pub fn send(&self, text: &str, context: Option<String>, attachment: Option<Attachment>) -> Result<(), SendError> {
-        let Some(client) = self.shared.client() else { return Err(SendError::NotReady) };
-        self.shared.lock().send(text, context.clone(), attachment.as_ref().map(|a| a.frame))?;
+    /// once; the turn follows from `omp`'s events. Without a running `omp` the message starts one (`start`) and goes
+    /// when it is ready.
+    pub fn send(&self, text: &str, context: Option<String>, attachment: Option<Attachment>, start: Option<Start>) -> Result<(), SendError> {
+        let client = self.shared.client();
+        if client.is_none() && start.is_none() {
+            return Err(SendError::NotReady);
+        }
+        let frame = attachment.as_ref().map(|a| a.frame);
+        self.shared.lock().send(text, context.clone(), frame)?;
         self.shared.changed.notify_all();
-        let message = match &context {
-            Some(c) => format!("{c}\n\n{text}"),
-            None => text.to_string(),
-        };
-        let shared = Arc::clone(&self.shared);
-        thread::Builder::new()
-            .name("omp-prompt".into())
-            .spawn(move || {
-                let images: Vec<ImageContent> = attachment.into_iter().map(|a| a.image).collect();
-                match client.prompt(&message, &images, None) {
-                    Ok(ack) if ack.completed_locally() => drop(shared.update(|s| s.prompt_completed_locally())),
-                    Ok(_) => {}
-                    Err(e) => drop(shared.update(|s| s.prompt_failed(&e.to_string()))),
-                }
-            })
-            .expect("spawn the prompt thread");
+        let message = prompt_text(text, context.as_deref(), frame);
+        let images: Vec<ImageContent> = attachment.into_iter().map(|a| a.image).collect();
+        match (client, start) {
+            (Some(client), _) => send_prompt(&self.shared, client, message, images),
+            (None, Some(start)) => self.start(start, Some(Pending { message, images })),
+            (None, None) => unreachable!("checked above"),
+        }
         Ok(())
     }
 
@@ -797,27 +870,12 @@ impl Chat {
             .expect("spawn the abort thread");
     }
 
-    /// Starts a new `omp` session (between turns): the agent forgets the conversation and the transcript clears.
-    pub fn new_session(&self) {
-        let Some(client) = self.shared.client() else { return };
-        if self.read(|s| s.turn != Turn::Idle) {
-            return;
-        }
-        let shared = Arc::clone(&self.shared);
-        thread::Builder::new()
-            .name("omp-session".into())
-            .spawn(move || match client.new_session() {
-                Ok(()) => {
-                    // a new session may start with its own tools
-                    let _ = client.set_host_tools(&host_tools::definitions());
-                    shared.update(|s| {
-                        s.clear();
-                        s.notice("New session: the agent does not remember the conversation before it.");
-                    });
-                }
-                Err(e) => shared.update(|s| s.error(format!("Could not start a new session: {e}"))),
-            })
-            .expect("spawn the session thread");
+    /// The transcript starts over with a note (a new session: the caller has let go of the old one).
+    pub fn start_over(&self) {
+        self.shared.update(|s| {
+            s.clear();
+            s.notice("New session: the agent does not remember the conversation before it.");
+        });
     }
 
     /// Chooses the model for the next turns.
@@ -839,6 +897,20 @@ impl Chat {
             .expect("spawn the model thread");
     }
 
+    /// Lets go of an idle `omp` process (the author left the effect, or began a new session): it is closed gracefully on
+    /// its own thread, the chat goes back to not started, and the next message starts a process again.
+    pub fn release(&self) {
+        let Some(client) = self.shared.client.lock().unwrap_or_else(|p| p.into_inner()).take() else { return };
+        self.shared.generation.fetch_add(1, Ordering::SeqCst);
+        self.shared.update(|s| s.set_connection(Connection::Idle));
+        let spawned = thread::Builder::new().name("omp-release".into()).spawn(move || {
+            let _ = client.close(Duration::from_secs(5));
+        });
+        if let Err(e) = spawned {
+            eprintln!("pixelfx-studio: could not close omp on a thread: {e}");
+        }
+    }
+
     /// Closes `omp` (the app is quitting, or the author chose to): the running turn is stopped, then the process is
     /// given `grace` to exit before it is killed. Blocks up to `grace`.
     pub fn close(&self, grace: Duration) {
@@ -849,77 +921,71 @@ impl Chat {
             }
             c.close(grace);
         }
-        self.shared.close_describer(grace);
     }
 }
 
+/// Sends a prompt on its own thread: the answer to it comes as events.
+fn send_prompt(shared: &Arc<Shared>, client: Client, message: String, images: Vec<ImageContent>) {
+    let shared = Arc::clone(shared);
+    thread::Builder::new()
+        .name("omp-prompt".into())
+        .spawn(move || match client.prompt(&message, &images, None) {
+            Ok(ack) if ack.completed_locally() => drop(shared.update(|s| s.prompt_completed_locally())),
+            Ok(_) => {}
+            Err(e) => drop(shared.update(|s| s.prompt_failed(&e.to_string()))),
+        })
+        .expect("spawn the prompt thread");
+}
+
 /// The thread of one `omp` process: start it, set it up, then serve its events until it ends.
-fn run(shared: &Arc<Shared>, launch: Launch, host: Arc<dyn StudioState>, limits: Limits) {
+fn run(shared: &Arc<Shared>, generation: u64, start: Start) {
+    let Start { launch, host, limits } = start;
     let program = launch.config.program.to_string_lossy().into_owned();
-    let launch_describe = launch.describe;
+    let (describer, scope) = (launch.describer, launch.scope);
     let version = launch.probe_version.then(|| omp_version(&launch.config.program)).flatten();
     let (client, events) = match Client::spawn(launch.config) {
         Ok(p) => p,
-        Err(e) => {
-            shared.update(|s| s.set_connection(Connection::Unavailable(start_failure(&program, &e))));
-            return;
-        }
+        Err(e) => return shared.unavailable(start_failure(&program, &e)),
     };
     let models = match setup(&client) {
         Ok(m) => m,
         Err(e) => {
-            let unavailable = match e {
+            client.close(Duration::from_secs(2));
+            return shared.unavailable(match e {
                 SetupError::NoLogin(detail) => Unavailable::NoLogin { detail },
                 SetupError::Failed(detail) => Unavailable::Failed { detail },
-            };
-            client.close(Duration::from_secs(2));
-            shared.update(|s| s.set_connection(Connection::Unavailable(unavailable)));
-            return;
+            });
         }
     };
     *shared.client.lock().unwrap_or_else(|p| p.into_inner()) = Some(client.clone());
     shared.update(|s| {
         s.models = models;
-        if std::mem::take(&mut s.reconnecting) {
-            s.notice("Connected again: this is a new omp session, the agent does not remember the conversation above.");
-        }
         s.set_connection(Connection::Ready { version });
     });
+    if let Some(p) = shared.take_pending() {
+        send_prompt(shared, client.clone(), p.message, p.images);
+    }
 
-    // the describer reports through a weak handle: the state owns it, not the other way round
-    let describer = launch_describe.map(|cfg| {
-        let weak = Arc::downgrade(shared);
-        let sink: crate::describe::Sink = Arc::new(move |d| {
-            let Some(shared) = weak.upgrade() else { return };
-            match d {
-                Described::Model(m) => shared.update(|s| s.describer_model = Some(m)),
-                Described::Sentence { id, text } => {
-                    shared.update(|s| s.describe(&id, &text));
-                }
-            }
-        });
-        let d = Arc::new(Describer::new(cfg, sink));
-        *shared.describer.lock().unwrap_or_else(|p| p.into_inner()) = Some(Arc::clone(&d));
-        d
-    });
-
+    let current = || shared.generation.load(Ordering::SeqCst) == generation;
     for ev in events {
         match ev {
             Event::HostToolCall(call) => serve_host_call(&client, &host, &limits, call),
+            _ if !current() => {}
             other => {
                 if let (Event::ToolExecutionStart(t), Some(d)) = (&other, &describer) {
                     if let (Some(id), Some(name)) = (t.tool_call_id.as_deref(), t.tool_name.as_deref()) {
-                        d.request(DescribeRequest { id: id.to_string(), name: name.to_string(), args: t.extra.get("args").cloned().unwrap_or(Value::Null) });
+                        d.request(DescribeRequest { scope: scope.clone(), id: id.to_string(), name: name.to_string(), args: t.extra.get("args").cloned().unwrap_or(Value::Null) });
                     }
                 }
                 shared.update(|s| s.on_event(&other));
             }
         }
     }
-    drop(describer);
-    shared.close_describer(Duration::from_secs(2));
 
     let exit = client.close(Duration::from_secs(2));
+    if !current() {
+        return;
+    }
     *shared.client.lock().unwrap_or_else(|p| p.into_inner()) = None;
     let detail = client.stderr_tail().lines().rev().find(|l| !l.trim().is_empty()).unwrap_or("").trim().to_string();
     shared.update(|s| s.set_connection(Connection::Exited { code: exit.code, detail }));
@@ -949,6 +1015,30 @@ pub struct Attachment {
 /// The picture of the shown frame (number `frame`, from 1) as an attachment for the prompt.
 pub fn png_attachment(png: &[u8], frame: usize) -> Attachment {
     Attachment { image: ImageContent { mime_type: "image/png".into(), data: STANDARD.encode(png) }, frame }
+}
+
+/// What `omp` is sent for a message: the Studio context line (and the note that a frame's picture goes with it), then
+/// what the author typed. [`split_prompt`] takes it apart again when a stored session is shown.
+pub fn prompt_text(text: &str, context: Option<&str>, frame: Option<usize>) -> String {
+    let Some(context) = context else { return text.to_string() };
+    match frame {
+        Some(n) => format!("{context} A picture of frame {n} is attached.\n\n{text}"),
+        None => format!("{context}\n\n{text}"),
+    }
+}
+
+/// The context line, the author's text and the frame number of a message as [`prompt_text`] made it.
+pub fn split_prompt(message: &str) -> (Option<String>, String, Option<usize>) {
+    if message.starts_with("Studio context:") {
+        if let Some((head, text)) = message.split_once("\n\n") {
+            let attached = head.rsplit_once(" A picture of frame ").and_then(|(c, rest)| Some((c, rest.strip_suffix(" is attached.")?.parse::<usize>().ok()?)));
+            return match attached {
+                Some((context, n)) => (Some(context.to_string()), text.to_string(), Some(n)),
+                None => (Some(head.to_string()), text.to_string(), None),
+            };
+        }
+    }
+    (None, message.to_string(), None)
 }
 
 /// A duration for the working line: `7 s`, `1 min 05 s`.
@@ -1163,7 +1253,8 @@ mod tests {
         assert_eq!(s.send("second", None, None), Err(SendError::Busy));
         assert_eq!((s.items(), s.rev(), s.turn), (items.as_slice(), rev, Turn::Running));
         assert_eq!(ready().send("  \n", None, None), Err(SendError::Empty));
-        assert_eq!(ChatState::default().send("x", None, None), Err(SendError::NotReady));
+        let mut starting = ChatState { connection: Connection::Connecting, ..ChatState::default() };
+        assert_eq!(starting.send("x", None, None), Err(SendError::NotReady), "omp is still starting");
     }
 
     #[test]
