@@ -1,7 +1,7 @@
 // The star, its key frames and the spark spray are adapted from Sprite Fusion's open-source impact
 // (https://www.spritefusion.com/pixel-art-vfx/impact), MIT License, Copyright (c) 2026 Hugo Duprez.
 use super::lib_::{broken_ring, ring_r, spike_len, spikes, star, star_r, RingSeg, Spike, SpikeOpts};
-use pixelfx::core::bounds::{mote, ray_reach, reach, shard, spark, twinkle, Fly};
+use pixelfx::core::bounds::{halo_reach, mote, ray_reach, reach, shard, spark, twinkle, Fly};
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -15,15 +15,18 @@ pub static EFFECT: Effect = Effect {
         loop_: false,
         fps: 30.0,
         bg: "ground",
-        options: r##"{ "palette": ["#2a0510", "#5c0a1c", "#a3142a", "#e0302c", "#ff7a2a", "#ffc23d", "#fff09a", "#ffffff"], "height": 26, "aim": 0.12, "spikes": 14, "arcs": 7, "sparks": 36, "shards": 10, "motes": 12, "glints": 5, "seed": 3 }"##,
+        options: r##"{ "palette": ["#2a0510", "#5c0a1c", "#a3142a", "#e0302c", "#ff7a2a", "#ffc23d", "#fff09a", "#ffffff"], "height": 26, "aim": 0.12, "spikes": 14, "arcs": 7, "sparks": 36, "shards": 10, "motes": 12, "glints": 5, "starburst_glow": 1, "ring_glow": 1, "sparks_glow": 1, "seed": 3 }"##,
         controls: &[
             Control { key: "height", label: "Impact height", group: "Starburst", help: "How high above the floor the blow lands.", kind: ControlKind::Num { min: 10.0, max: 60.0, step: 1.0 } },
             Control { key: "aim", label: "Blow angle", group: "Starburst", help: "Direction of the blow in radians; 0 flies right.", kind: ControlKind::Num { min: -0.6, max: 0.6, step: 0.02 } },
             Control { key: "spikes", label: "Star points", group: "Starburst", help: "Spikes of the starburst.", kind: ControlKind::Count { min: 6, max: 24 } },
+            Control::glow("starburst_glow", "Starburst"),
             Control { key: "arcs", label: "Ring arcs", group: "Ring", help: "Arcs the shock ring breaks into.", kind: ControlKind::Count { min: 3, max: 12 } },
+            Control::glow("ring_glow", "Ring"),
             Control { key: "sparks", label: "Sparks", group: "Sparks", help: "Sparks sprayed along the blow.", kind: ControlKind::Count { min: 1, max: 80 } },
             Control { key: "motes", label: "Light motes", group: "Sparks", help: "Embers of light drifting up and off.", kind: ControlKind::Count { min: 0, max: 30 } },
             Control { key: "glints", label: "Glints", group: "Sparks", help: "Glints that pop round the ring after the hit.", kind: ControlKind::Count { min: 0, max: 14 } },
+            Control::glow("sparks_glow", "Sparks"),
             Control { key: "shards", label: "Shards", group: "Debris", help: "Bright splinters tumbling to the floor.", kind: ControlKind::Count { min: 0, max: 24 } },
             Control { key: "palette", label: "Burst palette", group: "Colour", help: "Starburst colours, dark to bright.", kind: ControlKind::Palette },
         ],
@@ -53,20 +56,22 @@ const SPIKES: SpikeOpts = SpikeOpts { len: [11.0, 15.0], w: [1.8, 2.5], fwd: 1.4
 const TOP_SCALE: f64 = 1.3;
 const STAR_HEART: f64 = 2.6;
 // the ring swells from `RING.0` by `RING.1`, thickest `RING_TH`, its arcs spread by `ARC_DR` (and `ARC_DR_FWD` along
-// the blow) and are `ARC_W.0 + ARC_W.1` wide along it; a glow of `RING_GLOW` hugs it
+// the blow) and are `ARC_W.0 + ARC_W.1` wide along it
 const RING: (f64, f64) = (10.0, 30.0);
 const RING_TH: f64 = 3.6;
-const RING_GLOW: f64 = 6.0;
 const ARC_DR: [f64; 2] = [0.08, 0.4];
 const ARC_DR_FWD: f64 = 0.15;
 const ARC_W: (f64, f64) = (0.7, 0.5);
-// the flare: a level streak `FLARE_L` long and an upright one `FLARE_V` of that, their glows' radii, a bed of light
+// the flare: a level streak `FLARE_L` long and an upright one `FLARE_V` of that, and its width
 const FLARE_L: f64 = 64.0;
 const FLARE_V: f64 = 0.45;
-const FLARE_GLOW: (f64, f64) = (6.0, 4.0);
-const FLARE_BED: f64 = 56.0;
-const POP: [f64; 2] = [44.0, 12.0];
-const LIGHTS: [f64; 3] = [84.0, 30.0, 44.0];
+const FLARE_W: f64 = 1.0;
+// the lights that outlast the star: a warm pool and the floor's (radius)
+const LIGHTS: [f64; 2] = [84.0, 44.0];
+// the pixels the star with its flare, the ring and a spark, mote or glint can put inside one block of the halo's cells
+const BURST_PX: f64 = 400.0;
+const RING_PX: f64 = 150.0;
+const SPARK_PX: f64 = 3.0;
 // sparks fan along the blow (or back, `BACK_V` as fast) at `aim ± spread`, pushed up `SPARK_LIFT`
 const SPARK_V: [f64; 2] = [170.0, 430.0];
 const SPARK_SPREAD: f64 = 0.8;
@@ -96,24 +101,29 @@ const GLINT_RISE: f64 = 4.0;
 const GLINT_LIFE: [f64; 2] = [0.22, 0.38];
 const GLINT_SIZE: [f64; 2] = [1.6, 3.0];
 
-// the star, the ring and its glow, the flare, the pops and lights, and what the blow throws: sparks, shards, motes and
-// glints; the height of the blow and its angle move them
+// the star with its flare, the ring, the lights, and what the blow throws: sparks, shards, motes and glints; the
+// height of the blow and its angle move them
 fn extent(o: &Opts) -> Extent {
     let (c, aim) = (-o.num("height"), o.num("aim"));
-    let mut e = reach(0.0, c, FLARE_BED).union(reach(0.0, c, POP[0])).union(reach(0.0, c, LIGHTS[0])).union(reach(0.0, -4.0, LIGHTS[2]));
+    let (bg, rg, sg) = (o.num("starburst_glow"), o.num("ring_glow"), o.num("sparks_glow"));
+    let mut e = reach(0.0, c, LIGHTS[0]).union(reach(0.0, -4.0, LIGHTS[1]));
+    let mut burst = Extent::ZERO;
     for k in &KEYS {
-        e = e.union(Extent::point(0.0, c).grow(star_r(spike_len(&SPIKES) * TOP_SCALE, SPIKES.w[1], k.sc, k.th, STAR_HEART)));
+        burst = burst.union(Extent::point(0.0, c).grow(star_r(spike_len(&SPIKES) * TOP_SCALE, SPIKES.w[1], k.sc, k.th, STAR_HEART)));
     }
-    e = e.union(Extent::point(0.0, c).grow(ring_r(RING.0 + RING.1, ARC_DR[1] + ARC_DR_FWD, RING_TH, ARC_W.0 + ARC_W.1))).union(reach(0.0, c, RING.0 + RING.1 + RING_GLOW));
     for turn in [0.0, PI] {
-        e = e.union(ray_reach(0.0, c, [turn; 2], FLARE_L, FLARE_GLOW.0)).union(ray_reach(0.0, c, [turn + PI / 2.0; 2], FLARE_L * FLARE_V, FLARE_GLOW.1));
+        burst = burst.union(ray_reach(0.0, c, [turn; 2], FLARE_L, FLARE_W)).union(ray_reach(0.0, c, [turn + PI / 2.0; 2], FLARE_L * FLARE_V, FLARE_W));
     }
+    e = e.union(burst).union(halo_reach(burst, BURST_PX, bg));
+    let ring = Extent::point(0.0, c).grow(ring_r(RING.0 + RING.1, ARC_DR[1] + ARC_DR_FWD, RING_TH, ARC_W.0 + ARC_W.1));
+    e = e.union(ring).union(halo_reach(ring, RING_PX, rg));
     let fwd = Fly::at(0.0, c, SPARK_LIFE[1]).polar([aim - SPARK_SPREAD, aim + SPARK_SPREAD], SPARK_V).push([0.0; 2], [-SPARK_LIFT; 2]);
     let back = Fly::at(0.0, c, SPARK_LIFE[1]).polar([aim + PI - BACK_SPREAD, aim + PI + BACK_SPREAD], [SPARK_V[0] * BACK_V, SPARK_V[1] * BACK_V]).push([0.0; 2], [-SPARK_LIFT; 2]);
     let shards = Fly::at(0.0, c, SHARD_LIFE[1]).polar([aim - SHARD_FAN - SHARD_TURN, aim + SHARD_FAN - SHARD_TURN], SHARD_V).push([0.0; 2], [-SHARD_LIFT; 2]);
     let motes = Fly::at(0.0, c, MOTE_LIFE[1]).x(-MOTE_R, MOTE_R).y(-MOTE_R, MOTE_R).polar([aim - PI / 2.0 - MOTE_FAN, aim - PI / 2.0 + MOTE_FAN], MOTE_V).push([0.0; 2], [-MOTE_LIFT; 2]);
     let glints = Fly::at(0.0, c, GLINT_LIFE[1]).x(-GLINT_D[1], GLINT_D[1]).y(-GLINT_D[1] * GLINT_SQUASH, GLINT_D[1] * GLINT_SQUASH).speed([0.0; 2], [-GLINT_RISE; 2]);
-    e.union(spark(&fwd, 0.0)).union(spark(&back, 0.0)).union(shard(&shards, SHARD_G, SHARD_DRAG, SHARD_BOUNCE, SHARD_S[1])).union(mote(&motes, 0.6)).union(twinkle(&glints, GLINT_SIZE[1]))
+    let lit = spark(&fwd, 0.0).union(spark(&back, 0.0)).union(mote(&motes, 0.6)).union(twinkle(&glints, GLINT_SIZE[1]));
+    e.union(lit).union(halo_reach(lit, SPARK_PX, sg)).union(shard(&shards, SHARD_G, SHARD_DRAG, SHARD_BOUNCE, SHARD_S[1]))
 }
 
 // a lens flare: a long level streak, thick and white at the heart, a shorter upright one, on a bed of light
@@ -134,8 +144,6 @@ fn flare(p: &mut Painter, x: f64, y: f64, l: f64, k: f64, c: &[u32]) {
             }
         }
     }
-    p.glow_line(x - l, y, x + l, y, FLARE_GLOW.0, c[6], 0.5 * k);
-    p.glow_line(x, y - l * FLARE_V, x, y + l * FLARE_V, FLARE_GLOW.1, c[6], 0.3 * k);
 }
 
 struct CritHit {
@@ -145,6 +153,8 @@ struct CritHit {
     ps: Particles,
     bits: Bits,
     lights: Lights,
+    bg: f64,
+    rg: f64,
     sp: Vec<Spike>,
     segs: Vec<RingSeg>,
     t: f64,
@@ -173,9 +183,13 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
         })
         .collect();
 
-    lights.add(x, y, LIGHTS[0], c[5], 0.6, 0.5);
-    lights.add(x, y, LIGHTS[1], WHITE, 0.7, 0.1);
-    lights.add(x, -4.0, LIGHTS[2], c[4], 0.3, 0.45);
+    // the warm pool and the floor's light outlast the star that lit them
+    let bg = o.num("starburst_glow");
+    lights.add(x, y, LIGHTS[0], c[5], 0.6 * bg, 0.5);
+    lights.add(x, -4.0, LIGHTS[1], c[4], 0.3 * bg, 0.45);
+    for k in [P::SPARK, P::MOTE, P::STAR] {
+        ps.glow[k as usize] = o.num("sparks_glow");
+    }
     // sparks: most sprayed on along the blow, a few kicked back
     for _ in 0..o.num("sparks") as usize {
         let back = r.chance(0.22);
@@ -214,7 +228,7 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
         let delay = r.range(0.08, 0.32);
         ps.spawn(P::STAR, x + js::cos(a) * d, y + js::sin(a) * d * 0.8, 0.0, -4.0, life, col, size, delay, 0);
     }
-    Box::new(CritHit { c, x, y, ps, bits, lights, sp, segs, t: 0.0 })
+    Box::new(CritHit { c, x, y, ps, bits, lights, bg, rg: o.num("ring_glow"), sp, segs, t: 0.0 })
 }
 
 impl Sim for CritHit {
@@ -243,18 +257,14 @@ impl Sim for CritHit {
             } else {
                 3
             };
-            broken_ring(p, x, y, r, th, &self.segs, brk, c[i], c[js::max(2.0, i as f64 - 2.0) as usize], if u < 0.6 { 1.0 } else { (1.0 - u) / 0.4 }, 1.0, 0.0);
-            if u < 0.6 {
-                p.glow_ring(x, y, r, RING_GLOW, c[5], 0.35 * js::pow(1.0 - u / 0.6, 2.0));
-            }
+            p.glowing(self.rg * (1.0 - u), |p| broken_ring(p, x, y, r, th, &self.segs, brk, c[i], c[js::max(2.0, i as f64 - 2.0) as usize], if u < 0.6 { 1.0 } else { (1.0 - u) / 0.4 }, 1.0, 0.0));
         }
         self.bits.draw(p);
-        self.ps.draw(p, None);
+        p.glowing(1.0, |p| self.ps.draw(p, None));
         // the flare blooms as the star collapses
         let f = (t - 0.04) / 0.28;
         if f > 0.0 && f < 1.0 {
-            flare(p, x, y, FLARE_L * js::pow(1.0 - f, 1.3), 1.0 - f, c);
-            p.glow(x, y, FLARE_BED, c[5], 0.4 * (1.0 - f));
+            p.glowing(self.bg * (1.0 - f), |p| flare(p, x, y, FLARE_L * js::pow(1.0 - f, 1.3), 1.0 - f, c));
         }
         // the starburst slams in: a white frame, an overshoot, a settle, then it breaks up
         for i in 0..KEYS.len() {
@@ -262,13 +272,8 @@ impl Sim for CritHit {
             if t >= KEYS[i].t && t < next {
                 let k = &KEYS[i];
                 let cols = [c[k.cols[0]], c[k.cols[1]], c[k.cols[2]], c[k.cols[3]]];
-                star(p, x, y, &self.sp, k.sc, k.th, cols, k.a, STAR_HEART);
+                p.glowing(self.bg, |p| star(p, x, y, &self.sp, k.sc, k.th, cols, k.a, STAR_HEART));
             }
-        }
-        let pop = js::exp(-t / 0.05);
-        if pop > 0.02 {
-            p.glow(x, y, POP[0], c[5], 0.4 * pop);
-            p.glow(x, y, POP[1], WHITE, 0.6 * pop);
         }
         self.lights.draw(p);
     }

@@ -1,4 +1,4 @@
-use pixelfx::core::bounds::{ray_reach, reach};
+use pixelfx::core::bounds::{halo_reach, ray_reach, reach};
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -13,11 +13,12 @@ pub static EFFECT: Effect = Effect {
         fps: 30.0,
         bg: "ground",
         actor: 2,
-        options: r##"{ "palette": ["#14040a", "#3a0a14", "#6a101c", "#a01824", "#d42a30", "#ff5a50", "#ff9a8a"], "lines": 7, "side": 1, "rays": 8, "seed": 17 }"##,
+        options: r##"{ "palette": ["#14040a", "#3a0a14", "#6a101c", "#a01824", "#d42a30", "#ff5a50", "#ff9a8a"], "lines": 7, "side": 1, "rays": 8, "blow_glow": 1, "seed": 17 }"##,
         controls: &[
             Control { key: "lines", label: "Hit lines", group: "Blow", help: "Comic lines jabbing in at the body.", kind: ControlKind::Count { min: 0, max: 14 } },
             Control { key: "rays", label: "Burst rays", group: "Blow", help: "Rays of the small hot burst where the blow lands.", kind: ControlKind::Count { min: 2, max: 16 } },
             Control { key: "side", label: "Blow side", group: "Blow", help: "Which side the blow lands on: 1 front, -1 back.", kind: ControlKind::Num { min: -1.0, max: 1.0, step: 1.0 } },
+            Control::glow("blow_glow", "Blow"),
             Control { key: "palette", label: "Flush palette", group: "Colour", help: "Colours the character flushes through, dark to bright.", kind: ControlKind::Palette },
         ],
         ..Meta::DEFAULT
@@ -53,14 +54,12 @@ enum Beat {
     Cool,
 }
 const BEATS: [(f64, Beat); 5] = [(0.025, Beat::White), (0.058, Beat::White2), (0.125, Beat::Red), (0.158, Beat::Rim), (0.36, Beat::Cool)];
-// the blow lands `BLOW` off the chest (x towards the `side` option); its lights, burst (rays of `BURST` px, grown by
-// `BURST_BIG`) and glow; the light and the glow on the chest
+// the blow lands `BLOW` off the chest (x towards the `side` option); its burst (rays of `BURST` px, grown by
+// `BURST_BIG`) and the pixels it can put inside one block of the halo's cells
 const BLOW: (f64, f64) = (12.0, -5.0);
-const LIGHTS: [f64; 2] = [34.0, 30.0];
 const BURST: [f64; 2] = [4.0, 9.0];
 const BURST_BIG: f64 = 1.3;
-const BURST_GLOW: f64 = 14.0;
-const CHEST_GLOW: f64 = 26.0;
+const BURST_PX: f64 = 150.0;
 // hit lines at angles over `LINE_ARC` (from, span), `LINE_D` out from the chest (jabbing in by `LINE_JAB`), `LINE_LEN`
 // long, `LINE_W` wide at the fat end, drawn `LINE_SQUASH` taller
 const LINE_ARC: (f64, f64) = (-PI - 0.3, PI + 0.6);
@@ -70,14 +69,17 @@ const LINE_LEN: [f64; 2] = [6.0, 9.0];
 const LINE_W: f64 = 2.8;
 const LINE_SQUASH: f64 = 1.15;
 
-// the character's mask and its outline, the burst, glows and lights, and the hit lines round the chest; the blow's
-// side and the character move them
+// the character's mask and its outline with the light it throws, the burst, and the hit lines round the chest; the
+// blow's side and the character move them
 fn extent(o: &Opts) -> Extent {
     let a = o.actor().unwrap();
     let [cx, cy] = a.chest;
     let (hx, hy) = (cx + o.num("side") * BLOW.0, cy + BLOW.1);
-    let mut e = Extent::new(1.0 - a.x, 1.0 - a.y, a.x + a.w + 1.0, a.y + a.h + 1.0);
-    e = e.union(reach(hx, hy, js::max(LIGHTS[0], js::max(BURST_GLOW, BURST[1] * BURST_BIG)))).union(reach(cx, cy, js::max(LIGHTS[1], CHEST_GLOW)));
+    let bg = o.num("blow_glow");
+    let body = Extent::new(1.0 - a.x, 1.0 - a.y, a.x + a.w + 1.0, a.y + a.h + 1.0);
+    let lit = a.pixels.as_deref().map_or(0, |px| px.iter().filter(|&&v| v != 0).count());
+    let burst = reach(hx, hy, BURST[1] * BURST_BIG + 1.0);
+    let e = body.union(halo_reach(body, lit as f64, bg)).union(burst).union(halo_reach(burst, BURST_PX, bg));
     let line = (LINE_D[1] + LINE_LEN[1]) * LINE_SQUASH;
     e.union(ray_reach(cx, cy, [LINE_ARC.0, LINE_ARC.0 + LINE_ARC.1], line, LINE_W / 2.0 * 1.5 * LINE_SQUASH + 1.0))
 }
@@ -99,7 +101,7 @@ struct HitFlash {
     cy: f64,
     hx: f64,
     hy: f64,
-    lights: Lights,
+    bg: f64,
     reds: Vec<u32>,
     tints: Vec<u32>,
     lines: Vec<Line>,
@@ -115,9 +117,6 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
     let [cx, cy] = a.chest;
     let hx = cx + s * BLOW.0;
     let hy = cy + BLOW.1; // where the blow lands: the character's front, chest high
-    let mut lights = Lights::new();
-    lights.add(hx, hy, LIGHTS[0], WHITE, 0.6, 0.1);
-    lights.add(cx, cy, LIGHTS[1], c[4], 0.5, 0.35);
     // the hurt colors: each pixel's own light and shade carried into the red ramp
     let mut reds = vec![0u32; px.len()];
     let mut tints = vec![0u32; px.len()];
@@ -137,7 +136,7 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
             Line { a, d: r.range(LINE_D[0], LINE_D[1]), len: r.range(LINE_LEN[0], LINE_LEN[1]), t0: r.range(0.0, 0.04) }
         })
         .collect();
-    Box::new(HitFlash { c, m: a.mask.clone(), px: a.pixels.clone().unwrap(), ax: a.x, ay: a.y, cx, cy, hx, hy, lights, reds, tints, lines, t: 0.0 })
+    Box::new(HitFlash { c, m: a.mask.clone(), px: a.pixels.clone().unwrap(), ax: a.x, ay: a.y, cx, cy, hx, hy, bg: o.num("blow_glow"), reds, tints, lines, t: 0.0 })
 }
 
 impl HitFlash {
@@ -154,13 +153,13 @@ fn body(p: &mut Painter, m: &Mask, x: f64, y: f64, color: impl Fn(usize) -> u32)
 impl Sim for HitFlash {
     fn update(&mut self, dt: f64, _o: &Opts) {
         self.t += dt;
-        self.lights.update(dt);
     }
     fn draw(&mut self, p: &mut Painter, _t: f64, o: &Opts) {
         let (c, m, ax, ay, t) = (&self.c, &*self.m, self.ax, self.ay, self.t);
         let (cx, cy, hx, hy) = (self.cx, self.cy, self.hx, self.hy);
         let b = self.beat();
-        match b {
+        // the flushed body lights up and cools off
+        p.glowing(self.bg * js::exp(-t / 0.08), |p| match b {
             Some(Beat::White) | Some(Beat::White2) => {
                 body(p, m, ax, ay, |_| WHITE);
                 p.outline(m, ax, ay, if b == Some(Beat::White) { c[6] } else { c[5] }, 1.0);
@@ -178,9 +177,10 @@ impl Sim for HitFlash {
                 }
             }
             None => {}
-        }
+        });
         // the blow: a small hot burst on the side it came from
         if t < 0.07 {
+            p.glowing(self.bg * (1.0 - t / 0.07), |p| {
             let big = if t < 0.035 { 1.0 } else { BURST_BIG };
             let k = if t < 0.035 { 0.0 } else { 1.0 };
             let n_rays = o.num("rays") as usize;
@@ -201,7 +201,7 @@ impl Sim for HitFlash {
                     p.px(hx + dx, hy + dy, WHITE);
                 }
             }
-            p.glow(hx, hy, BURST_GLOW, c[6], 0.5 * (1.0 - t / 0.07));
+            });
         }
         // comic hit lines jab in toward the body, then are gone
         for l in &self.lines {
@@ -227,10 +227,5 @@ impl Sim for HitFlash {
             p.poly(&[[px0 - ca, py0 - sa], [ex + nx * 1.5 + ca, ey + ny * 1.5 + sa], [ex - nx * 1.5 + ca, ey - ny * 1.5 + sa]], c[3], 1.0);
             p.poly(&[[px0, py0], [ex + nx, ey + ny], [ex - nx, ey - ny]], if u < 0.5 { WHITE } else { c[6] }, 1.0);
         }
-        let k = js::exp(-t / 0.08);
-        if k > 0.02 {
-            p.glow(cx, cy, CHEST_GLOW, if b == Some(Beat::White) || b == Some(Beat::White2) { WHITE } else { c[5] }, 0.35 * k);
-        }
-        self.lights.draw(p);
     }
 }

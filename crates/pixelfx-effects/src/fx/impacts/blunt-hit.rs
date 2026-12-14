@@ -1,7 +1,7 @@
 // The clods and the dust they kick up are adapted from Sprite Fusion's open-source explosion
 // (https://www.spritefusion.com/pixel-art-vfx/explosion), MIT License, Copyright (c) 2026 Hugo Duprez.
 use super::lib_::{bits_update, chunk, rock, rock_shape, stone, RockExtra, Stone};
-use pixelfx::core::bounds::{puff, reach, Fly, PUFF_SWELL};
+use pixelfx::core::bounds::{halo_reach, puff, reach, Fly, PUFF_SWELL};
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -15,10 +15,11 @@ pub static EFFECT: Effect = Effect {
         loop_: false,
         fps: 30.0,
         bg: "ground",
-        options: r##"{ "palette": ["#1d1620", "#4a3a3c", "#7d6a66", "#b09c90", "#dccab4", "#f6ead2", "#ffffff"], "warm": "#ffc98a", "dust": "#b7a8a6", "clod": "#6e5a5a", "height": 22, "wedges": 9, "puffs": 30, "billow": 5, "clods": 5, "seed": 9 }"##,
+        options: r##"{ "palette": ["#1d1620", "#4a3a3c", "#7d6a66", "#b09c90", "#dccab4", "#f6ead2", "#ffffff"], "warm": "#ffc98a", "dust": "#b7a8a6", "clod": "#6e5a5a", "height": 22, "wedges": 9, "puffs": 30, "billow": 5, "clods": 5, "blow_glow": 1, "seed": 9 }"##,
         controls: &[
             Control { key: "height", label: "Impact height", group: "Blow", help: "How high above the floor the blow lands.", kind: ControlKind::Num { min: 8.0, max: 40.0, step: 1.0 } },
             Control { key: "wedges", label: "Wedges", group: "Blow", help: "Inked wedges that jab out and snap back.", kind: ControlKind::Count { min: 0, max: 16 } },
+            Control::glow("blow_glow", "Blow"),
             Control { key: "puffs", label: "Dust ring puffs", group: "Dust", help: "Soft puffs flung out in a squashed ring.", kind: ControlKind::Count { min: 0, max: 60 } },
             Control { key: "billow", label: "Billowing puffs", group: "Dust", help: "Puffs that rise off the top and hang longer.", kind: ControlKind::Count { min: 0, max: 12 } },
             Control { key: "clods", label: "Clods", group: "Debris", help: "Heavy clods knocked loose.", kind: ControlKind::Count { min: 0, max: 12 } },
@@ -33,10 +34,11 @@ pub static EFFECT: Effect = Effect {
     ..Effect::EMPTY
 };
 
-// lights (radius), the pop's glow, the blob (radius when it settles, and the box it is shaded in as a multiple)
-const LIGHTS: [f64; 3] = [48.0, 16.0, 36.0];
-const POP: f64 = 28.0;
+// the warm pool and the floor's light (radius) that outlast the blob, the blob (radius when it settles, and the box
+// it is shaded in as a multiple) and the pixels it can put inside one block of the halo's cells
+const LIGHTS: [f64; 2] = [48.0, 36.0];
 const BLOB: (f64, f64) = (13.5, 1.4);
+const BLOB_PX: f64 = 600.0;
 // wedges start `WEDGE_R0` out (and grow `WEDGE_PUSH` more) and are `WEDGE_LEN` long and `WEDGE_W` wide
 const WEDGE_LEN: [f64; 2] = [6.0, 15.0];
 const WEDGE_W: [f64; 2] = [3.2, 5.0];
@@ -77,13 +79,15 @@ const KICK_R: [f64; 2] = [1.2, 2.0];
 const KICK_LIFE: f64 = 0.4;
 const KICK_DRAG: f64 = 4.0;
 
-// the blob, the wedges, the lights and pop, the dust ring and billows, the clods and the dust they kick up; the height
-// of the blow moves them
+// the blob and its halo, the wedges, the lights, the dust ring and billows, the clods and the dust they kick up; the
+// height of the blow moves them
 fn extent(o: &Opts) -> Extent {
     let c = -o.num("height");
+    let bg = o.num("blow_glow");
     let wedge = WEDGE_R0[1] + WEDGE_PUSH + WEDGE_LEN[1] + 1.0 + WEDGE_W[1] / 2.0 * 1.45 + 0.5;
     let mut e = Extent::point(0.0, c).grow(BLOB.0 * BLOB.1).union(Extent::point(0.0, c).grow(wedge));
-    e = e.union(reach(0.0, c, LIGHTS[0])).union(reach(0.0, -2.0, LIGHTS[2])).union(reach(0.0, c, POP));
+    e = e.union(reach(0.0, c, LIGHTS[0])).union(reach(0.0, -2.0, LIGHTS[1]));
+    e = e.union(halo_reach(Extent::point(0.0, c).grow(BLOB.0 * 1.25), BLOB_PX, bg));
     let side = RING_SIDE.0 + RING_SIDE.1;
     let vmax = RING_V[1] * side;
     let ring = Fly::at(0.0, c, RING_LIFE[1]).x(-RING_AT.0, RING_AT.0).y(-RING_AT.1, RING_AT.1).speed([-vmax, vmax], [-vmax * RING_VY, vmax * RING_VY]);
@@ -134,6 +138,7 @@ struct BluntHit {
     warm: u32,
     dust: u32,
     st: Stone,
+    bg: f64,
     lights: Lights,
     bits: Bits,
     extra: Vec<RockExtra>,
@@ -151,12 +156,12 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
     let warm = o.color("warm");
     let dust = o.color("dust");
     let st = stone(o.color("clod"));
+    let bg = o.num("blow_glow");
     let mut lights = Lights::new();
     let mut bits = Bits::new(BitsOpts { ground: Some(Box::new(|_| 0.0)) });
-    // a warm pool of light, a white-hot heart, and a glow on the floor below
-    lights.add(x, y, LIGHTS[0], warm, 0.6, 0.4);
-    lights.add(x, y, LIGHTS[1], WHITE, 0.6, 0.07);
-    lights.add(x, -2.0, LIGHTS[2], warm, 0.25, 0.4);
+    // a warm pool of light and a glow on the floor below, which outlast the blob that lit them
+    lights.add(x, y, LIGHTS[0], warm, 0.6 * bg, 0.4);
+    lights.add(x, -2.0, LIGHTS[1], warm, 0.25 * bg, 0.4);
     // inked wedges: each jabs out at its own length and pace, then snaps back
     let (nw, np) = (o.num("wedges") as usize, o.num("puffs") as usize);
     let wedges: Vec<Wedge> = (0..nw)
@@ -222,7 +227,7 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
         bits.add(Bit { kind: B::CHUNK, x: bx, y: by, vx: js::cos(a) * v, vy: js::sin(a) * v, g: CLOD_G, drag: CLOD_DRAG, bounce: CLOD_BOUNCE, life, a: ba, va, s: bs, ..Bit::default() });
         extra.push(RockExtra { pts, pvy: 0.0 });
     }
-    Box::new(BluntHit { c, r, x, y, ph, warm, dust, st, lights, bits, extra, wedges, puffs, kicks: Vec::new(), t: 0.0 })
+    Box::new(BluntHit { c, r, x, y, ph, warm, dust, st, bg, lights, bits, extra, wedges, puffs, kicks: Vec::new(), t: 0.0 })
 }
 
 impl Sim for BluntHit {
@@ -286,7 +291,7 @@ impl Sim for BluntHit {
             let f = if t < 0.025 { 0.0 } else { 1.0 };
             let r0 = if f != 0.0 { BLOB.0 } else { 11.5 };
             let ph = self.ph;
-            p.shade(x - r0 * BLOB.1, y - r0 * BLOB.1, x + r0 * BLOB.1, y + r0 * BLOB.1, |px, py, _| {
+            p.glowing(self.bg, |p| p.shade(x - r0 * BLOB.1, y - r0 * BLOB.1, x + r0 * BLOB.1, y + r0 * BLOB.1, |px, py, _| {
                 let dx = px - x;
                 let dy = (py - y) * (if f != 0.0 { 1.25 } else { 1.1 });
                 let d = js::hypot(dx, dy);
@@ -312,7 +317,7 @@ impl Sim for BluntHit {
                 } else {
                     c[3]
                 }
-            });
+            }));
         }
         // inked wedges jab out from the blob and snap back
         for w in &self.wedges {
@@ -341,10 +346,6 @@ impl Sim for BluntHit {
             };
             p.poly(&wedge(1.0), c[1], 1.0);
             p.poly(&wedge(0.0), if u < w.out + 0.02 { WHITE } else { c[5] }, 1.0);
-        }
-        let pop = js::exp(-t / 0.06);
-        if pop > 0.02 {
-            p.glow(x, y, POP, self.warm, 0.5 * pop);
         }
         self.lights.draw(p);
     }

@@ -2,7 +2,7 @@
 // and the glancing sparks are adapted from Sprite Fusion's open-source shield
 // (https://www.spritefusion.com/pixel-art-vfx/shield), MIT License, Copyright (c) 2026 Hugo Duprez.
 use super::lib_::{spike_len, spikes, star, star_r, Spike, SpikeOpts};
-use pixelfx::core::bounds::{reach, spark, twinkle, Fly};
+use pixelfx::core::bounds::{halo_reach, reach, spark, twinkle, Fly};
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -24,13 +24,17 @@ pub static EFFECT: Effect = Effect {
             "spikes": 8,
             "spray": 14,
             "motes": 1,
+            "dome_glow": 1,
+            "impact_glow": 1,
             "seed": 12
         }"##,
         controls: &[
             Control { key: "grid", label: "Lattice density", group: "Dome", help: "How fine the diamond lattice is.", kind: ControlKind::Num { min: 2.0, max: 6.0, step: 0.1 } },
             Control { key: "motes", label: "Motes", group: "Dome", help: "Motes of light lifting off as the cells blink out.", kind: ControlKind::Num { min: 0.0, max: 2.0, step: 0.1 } },
+            Control::glow("dome_glow", "Dome"),
             Control { key: "spikes", label: "Impact star points", group: "Impact", help: "Points of the hot star where the blow lands.", kind: ControlKind::Count { min: 3, max: 16 } },
             Control { key: "spray", label: "Glancing sparks", group: "Impact", help: "Sparks glancing off the dome.", kind: ControlKind::Count { min: 1, max: 40 } },
+            Control::glow("impact_glow", "Impact"),
             Control { key: "palette", label: "Dome palette", group: "Colour", help: "Dome colours, dark to bright.", kind: ControlKind::Palette },
             Control { key: "sparks", label: "Spark palette", group: "Colour", help: "Colours of the spark and star, hot to cool.", kind: ControlKind::Palette },
         ],
@@ -66,12 +70,15 @@ const RY: f64 = 44.0;
 const HIT_LON: f64 = 1.18;
 const HIT_LAT: f64 = 0.5;
 const GONE: f64 = 0.5;
-// the hit star's spikes, drawn in two beats of (scale, thickness); lights round the hit; the glow over the dome
+// the hit star's spikes, drawn in two beats of (scale, thickness); the light round the hit that outlasts the star; the
+// pixels the dome, the star and a spark can put inside one block of the halo's cells
 const SPIKES: SpikeOpts = SpikeOpts { len: [5.0, 8.0], w: [1.4, 1.9], fwd: 1.2, back: 0.3, jag: 1.0, jit: 0.18 };
 const STAR_BEATS: [(f64, f64); 2] = [(1.0, 1.0), (1.25, 0.55)];
 const STAR_HEART: f64 = 2.0;
-const LIGHTS: [f64; 2] = [40.0, 12.0];
-const DOME_GLOW: f64 = RY * 0.9;
+const LIGHT: f64 = 40.0;
+const DOME_PX: f64 = 1200.0;
+const STAR_PX: f64 = 100.0;
+const SPARK_PX: f64 = 3.0;
 // glancing sparks leave the hit at `normal + spread`; motes lift off the dome between these longitudes and latitudes
 const SPRAY_SPREAD: [f64; 2] = [-1.2, 0.9];
 const SPRAY_V: [f64; 2] = [130.0, 300.0];
@@ -84,19 +91,22 @@ const MOTE_RISE: [f64; 2] = [10.0, 40.0];
 const MOTE_LIFE: [f64; 2] = [0.2, 0.36];
 const MOTE_SIZE: [f64; 2] = [0.6, 1.4];
 
-// the dome and what leaves it: the cells of its lattice, its floor line, the star where the blow lands, the glow
-// over it and the sparks and motes it throws; none of the options moves any of it
-fn extent(_: &Opts) -> Extent {
+// the dome and what leaves it: the cells of its lattice, its floor line, the star where the blow lands, the light
+// round it and the sparks and motes it throws; the glows move what they light
+fn extent(o: &Opts) -> Extent {
+    let (dg, ig) = (o.num("dome_glow"), o.num("impact_glow"));
     let [hx, hy] = on_dome(HIT_LON, HIT_LAT);
-    let mut e = Extent::new(-CX, RY + 1.0, CX + RX + 2.0, 1.0).union(reach(CX + RX * 0.5, -RY * 0.45, DOME_GLOW));
+    let dome = Extent::new(-CX, RY + 1.0, CX + RX + 2.0, 1.0);
+    let mut star = Extent::ZERO;
     for (sc, th) in STAR_BEATS {
-        e = e.union(Extent::point(hx, hy).grow(star_r(spike_len(&SPIKES), SPIKES.w[1], sc, th, STAR_HEART)));
+        star = star.union(Extent::point(hx, hy).grow(star_r(spike_len(&SPIKES), SPIKES.w[1], sc, th, STAR_HEART)));
     }
-    e = e.union(reach(hx, hy, LIGHTS[0]));
+    let mut e = dome.union(halo_reach(dome, DOME_PX, dg)).union(star).union(halo_reach(star, STAR_PX, ig)).union(reach(hx, hy, LIGHT));
     let na = normal();
-    let spray = Fly::at(hx + 1.0, hy, SPRAY_LIFE[1]).polar([na + SPRAY_SPREAD[0], na + SPRAY_SPREAD[1]], SPRAY_V).push([0.0; 2], [-SPRAY_LIFT; 2]);
-    let motes = Fly::at(CX, 0.0, MOTE_LIFE[1]).x(0.0, RX).y(-RY, 0.0).speed(MOTE_VX, [-MOTE_RISE[1], -MOTE_RISE[0]]);
-    e.union(spark(&spray, 0.0)).union(twinkle(&motes, MOTE_SIZE[1]))
+    let spray = spark(&Fly::at(hx + 1.0, hy, SPRAY_LIFE[1]).polar([na + SPRAY_SPREAD[0], na + SPRAY_SPREAD[1]], SPRAY_V).push([0.0; 2], [-SPRAY_LIFT; 2]), 0.0);
+    let motes = twinkle(&Fly::at(CX, 0.0, MOTE_LIFE[1]).x(0.0, RX).y(-RY, 0.0).speed(MOTE_VX, [-MOTE_RISE[1], -MOTE_RISE[0]]), MOTE_SIZE[1]);
+    e = e.union(spray).union(halo_reach(spray, SPARK_PX, ig)).union(motes);
+    e.union(halo_reach(motes, SPARK_PX, dg))
 }
 
 // the outward normal of the dome where the blow lands, roughly
@@ -119,6 +129,8 @@ struct ShieldBlock {
     hy: f64,
     sp: Vec<Spike>,
     grid: f64,
+    dg: f64,
+    ig: f64,
     t: f64,
 }
 
@@ -131,8 +143,11 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
     let [hx, hy] = on_dome(HIT_LON, HIT_LAT);
     let sp = spikes(&r, o.num("spikes") as usize, 0.2, SPIKES);
 
-    lights.add(hx, hy, LIGHTS[0], s[1], 0.7, 0.2);
-    lights.add(hx, hy, LIGHTS[1], WHITE, 0.7, 0.06);
+    // the light round the hit outlasts the star that lit it
+    let (dg, ig) = (o.num("dome_glow"), o.num("impact_glow"));
+    lights.add(hx, hy, LIGHT, s[1], 0.7 * ig, 0.2);
+    ps.glow[P::SPARK as usize] = ig;
+    ps.glow[P::STAR as usize] = dg;
     // sparks glance off the dome: out and along its surface, mostly upward
     let na = normal();
     for i in 0..o.num("spray") as usize {
@@ -142,7 +157,7 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
         let delay = if i > 10 { r.range(0.01, 0.04) } else { 0.0 };
         ps.spawn(P::SPARK, hx + 1.0, hy, js::cos(a) * v, js::sin(a) * v - SPRAY_LIFT, life, WHITE, 1.0, delay, 0);
     }
-    Box::new(ShieldBlock { c, s, r, ps, lights, hx, hy, sp, grid: o.num("grid"), t: 0.0 })
+    Box::new(ShieldBlock { c, s, r, ps, lights, hx, hy, sp, grid: o.num("grid"), dg, ig, t: 0.0 })
 }
 
 impl ShieldBlock {
@@ -153,15 +168,17 @@ impl ShieldBlock {
         if fade <= 0.0 {
             return;
         }
-        let mut y = -RY - 1.0;
-        while y < 0.0 {
-            let mut x = CX;
-            while x <= CX + RX + 1.0 {
-                self.dome_px(p, back, x, y, fade, c, t);
-                x += 1.0;
+        p.glowing(1.0, |p| {
+            let mut y = -RY - 1.0;
+            while y < 0.0 {
+                let mut x = CX;
+                while x <= CX + RX + 1.0 {
+                    self.dome_px(p, back, x, y, fade, c, t);
+                    x += 1.0;
+                }
+                y += 1.0;
             }
-            y += 1.0;
-        }
+        });
     }
     #[allow(clippy::too_many_arguments)]
     fn dome_px(&self, p: &mut Painter, back: bool, x: f64, y: f64, fade: f64, c: &[u32], t: f64) {
@@ -210,6 +227,8 @@ impl ShieldBlock {
             }
             return;
         }
+        // the lattice lights up where the blow lands, and the whole dome with the flash
+        p.glowing(self.dg * (0.2 + 0.5 * hit + 0.35 * js::exp(-t / 0.08)), |p| {
         if q > 0.9 {
             p.dot(x, y, if flash || hit > 0.5 { WHITE } else { c[6] }, fade);
         } else if line {
@@ -228,9 +247,7 @@ impl ShieldBlock {
         } else {
             p.blend(x, y, if flash || hit > 0.35 { c[6] } else { c[3] }, fade * js::min(0.85, (if flash { 0.35 } else { 0.1 + 0.25 * rim * rim }) + hit * 0.65));
         }
-        if (js::i32(x * 7.0 + y * 3.0) & 15) == 0 {
-            p.light(x, y, c[4], 0.15 + 0.5 * hit);
-        }
+        });
     }
 }
 
@@ -273,13 +290,14 @@ impl Sim for ShieldBlock {
             }
         }
         // the blow: a hot star where it lands, then the sparks glancing off
-        if t < 0.03 {
-            star(p, self.hx, self.hy, &self.sp, STAR_BEATS[0].0, STAR_BEATS[0].1, [s[3], s[0], s[1], WHITE], 1.0, STAR_HEART);
-        } else if t < 0.06 {
-            star(p, self.hx, self.hy, &self.sp, STAR_BEATS[1].0, STAR_BEATS[1].1, [s[3], s[1], s[2], s[0]], 1.0, STAR_HEART);
-        }
-        self.ps.draw(p, None);
-        p.glow(CX + RX * 0.5, -RY * 0.45, DOME_GLOW, c[4], 0.2 * (1.0 - smooth(GONE, GONE + 0.55, t)) + 0.35 * js::exp(-t / 0.08));
+        p.glowing(self.ig, |p| {
+            if t < 0.03 {
+                star(p, self.hx, self.hy, &self.sp, STAR_BEATS[0].0, STAR_BEATS[0].1, [s[3], s[0], s[1], WHITE], 1.0, STAR_HEART);
+            } else if t < 0.06 {
+                star(p, self.hx, self.hy, &self.sp, STAR_BEATS[1].0, STAR_BEATS[1].1, [s[3], s[1], s[2], s[0]], 1.0, STAR_HEART);
+            }
+        });
+        p.glowing(1.0, |p| self.ps.draw(p, None));
         self.lights.draw(p);
     }
 }

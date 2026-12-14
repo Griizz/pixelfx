@@ -1,7 +1,7 @@
 // The open-sided star, the spark cone off the surface, the chips, dust and smoke are adapted from Sprite Fusion's
 // open-source impact (https://www.spritefusion.com/pixel-art-vfx/impact), MIT License, Copyright (c) 2026 Hugo Duprez.
 use super::lib_::{spike_len, spikes, star, star_r, stone, Spike, SpikeOpts, Stone, SOOT};
-use pixelfx::core::bounds::{dust, grit, reach, smoke, spark, Fly};
+use pixelfx::core::bounds::{dust, grit, halo_reach, reach, smoke, spark, Fly};
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -15,14 +15,17 @@ pub static EFFECT: Effect = Effect {
         loop_: false,
         fps: 30.0,
         bg: "ground",
-        options: r##"{ "palette": ["#4a1712", "#c9281f", "#f2561d", "#ff8a2a", "#ffe26b", "#fff3a6", "#ffffff"], "stone": "#5b5079", "height": 24, "spikes": 9, "sparks": 18, "chips": 8, "grit": 9, "cracks": 3, "seed": 6 }"##,
+        options: r##"{ "palette": ["#4a1712", "#c9281f", "#f2561d", "#ff8a2a", "#ffe26b", "#fff3a6", "#ffffff"], "stone": "#5b5079", "height": 24, "spikes": 9, "sparks": 18, "chips": 8, "grit": 9, "cracks": 3, "flash_glow": 1, "sparks_glow": 1, "debris_glow": 1, "seed": 6 }"##,
         controls: &[
             Control { key: "height", label: "Impact height", group: "Flash", help: "How high up the wall the bullet lands.", kind: ControlKind::Num { min: 10.0, max: 50.0, step: 1.0 } },
             Control { key: "spikes", label: "Star points", group: "Flash", help: "Points of the hot half-star.", kind: ControlKind::Count { min: 3, max: 16 } },
+            Control::glow("flash_glow", "Flash"),
             Control { key: "sparks", label: "Sparks", group: "Sparks", help: "Sparks sprayed back off the wall in a cone.", kind: ControlKind::Count { min: 0, max: 40 } },
+            Control::glow("sparks_glow", "Sparks"),
             Control { key: "chips", label: "Wall chips", group: "Debris", help: "Chips knocked off the wall that fall and bounce.", kind: ControlKind::Count { min: 0, max: 20 } },
             Control { key: "grit", label: "Grit puff", group: "Debris", help: "Specks of grit dust puffed off.", kind: ControlKind::Count { min: 0, max: 24 } },
             Control { key: "cracks", label: "Pock cracks", group: "Debris", help: "Hairline cracks round the pock mark.", kind: ControlKind::Count { min: 0, max: 8 } },
+            Control::glow("debris_glow", "Debris"),
             Control { key: "palette", label: "Spark palette", group: "Colour", help: "Spark and flare colours, dark to bright.", kind: ControlKind::Palette },
             Control { key: "stone", label: "Wall colour", group: "Colour", help: "Colour of the wall chips and dust.", kind: ControlKind::Color },
         ],
@@ -40,13 +43,16 @@ const IN: f64 = 0.08;
 const SPIKES: SpikeOpts = SpikeOpts { len: [7.0, 10.5], w: [1.6, 2.1], fwd: 1.8, back: 0.4, jag: 1.0, jit: 0.18 };
 const STAR_BEATS: [(f64, f64); 2] = [(1.0, 1.0), (1.25, 0.55)];
 const STAR_HEART: f64 = 2.2;
-// lights (x offset, radius), the pop's glows and its line along the wall (half length, radius), the half ring
-const LIGHTS: [(f64, f64); 2] = [(-4.0, 40.0), (-2.0, 14.0)];
-const POP: [(f64, f64); 2] = [(-2.0, 22.0), (-1.0, 8.0)];
+// the light on the wall that outlasts the star (x offset, radius), the light grazing the wall's face (half length,
+// radius), the half ring
+const LIGHT: (f64, f64) = (-4.0, 40.0);
 const POP_LINE: (f64, f64) = (16.0, 4.0);
 const RING: (f64, f64) = (5.0, 12.0);
-// the pock mark glows to `6 + 6` and holds its rim and cracks (at most 2.2 + 4.5 + 1 out) inside that
-const POCK_GLOW: (f64, f64) = (6.0, 6.0);
+// the pock mark holds its rim and cracks (at most 2.2 + 4.5 + 1 out); the pixels the star with its ring and the pock
+// mark can put inside one block of the halo's cells
+const POCK_R: f64 = 8.0;
+const STAR_PX: f64 = 150.0;
+const POCK_PX: f64 = 30.0;
 // sparks leave at `b ± SPARK_SPREAD`; chips at `N + CHIP_FAN` with a push up; grit puffs at `N ± GRIT_FAN`
 const SPARK_V: [f64; 2] = [170.0, 450.0];
 const SPARK_SPREAD: f64 = 0.8;
@@ -72,19 +78,21 @@ const WISP_SIZE: [f64; 2] = [1.8, 2.4];
 fn extent(o: &Opts) -> Extent {
     let c = -o.num("height");
     let b = PI - IN;
-    let mut e = reach(0.0, c, POCK_GLOW.0 + POCK_GLOW.1).union(reach(0.0, c, RING.0 + RING.1));
+    let (fg, sg, dg) = (o.num("flash_glow"), o.num("sparks_glow"), o.num("debris_glow"));
+    let pock = reach(0.0, c, POCK_R);
+    let mut flash = reach(0.0, c, RING.0 + RING.1);
     for (sc, th) in STAR_BEATS {
-        e = e.union(Extent::point(0.0, c).grow(star_r(spike_len(&SPIKES), SPIKES.w[1], sc, th, STAR_HEART)));
+        flash = flash.union(Extent::point(0.0, c).grow(star_r(spike_len(&SPIKES), SPIKES.w[1], sc, th, STAR_HEART)));
     }
-    for (dx, r) in LIGHTS.iter().chain(POP.iter()) {
-        e = e.union(reach(*dx, c, *r));
-    }
+    let mut e = pock.union(halo_reach(pock, POCK_PX, dg)).union(flash).union(halo_reach(flash, STAR_PX, fg));
+    e = e.union(reach(LIGHT.0, c, LIGHT.1));
     e = e.union(Extent::new(POP_LINE.1 + 0.5 - 1.0, POP_LINE.0 + POP_LINE.1 + 0.5 - c, POP_LINE.1 + 0.5 + 1.0, POP_LINE.0 + POP_LINE.1 + 0.5 + c));
     let sparks = Fly::at(-1.0, c, SPARK_LIFE[1]).polar([b - SPARK_SPREAD, b + SPARK_SPREAD], SPARK_V).push([0.0; 2], [-SPARK_LIFT; 2]);
     let chips = Fly::at(-1.0, c, CHIP_LIFE[1]).y(-CHIP_SPREAD, CHIP_SPREAD).polar([N + CHIP_FAN[0], N + CHIP_FAN[1]], CHIP_V).push([0.0; 2], [-CHIP_LIFT[1], -CHIP_LIFT[0]]);
     let puff = Fly::at(-2.0, c, GRIT_LIFE[1]).y(-GRIT_SPREAD, GRIT_SPREAD).polar([N - GRIT_FAN, N + GRIT_FAN], GRIT_V);
     let wisp = Fly::at(-4.0, c, WISP_LIFE[1]).speed(WISP_VX, WISP_VY);
-    e.union(spark(&sparks, 0.0)).union(grit(&chips, 0.0, 2.0)).union(dust(&puff, GRIT_SIZE[1])).union(smoke(&wisp, WISP_SIZE[1], false))
+    let sparks = spark(&sparks, 0.0);
+    e.union(sparks).union(halo_reach(sparks, 3.0, sg)).union(grit(&chips, 0.0, 2.0)).union(dust(&puff, GRIT_SIZE[1])).union(smoke(&wisp, WISP_SIZE[1], false))
 }
 
 fn open(a: f64) -> bool {
@@ -98,6 +106,8 @@ struct BulletImpact {
     y: f64,
     ps: Particles,
     lights: Lights,
+    fg: f64,
+    dg: f64,
     sp: Vec<Spike>,
     rim: Vec<[f64; 3]>,
     cracks: Vec<[f64; 4]>,
@@ -140,8 +150,10 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
         })
         .collect();
 
-    lights.add(x + LIGHTS[0].0, y, LIGHTS[0].1, c[4], 0.6, 0.22);
-    lights.add(x + LIGHTS[1].0, y, LIGHTS[1].1, WHITE, 0.6, 0.06);
+    // the light on the wall outlasts the star that lit it
+    let fg = o.num("flash_glow");
+    lights.add(x + LIGHT.0, y, LIGHT.1, c[4], 0.6 * fg, 0.22);
+    ps.glow[P::SPARK as usize] = o.num("sparks_glow");
     // sparks bounce back off the wall in a cone
     for i in 0..o.num("sparks") as usize {
         let a = b + r.range(-1.0, 1.0) * SPARK_SPREAD;
@@ -175,7 +187,7 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
     let life = r.range(WISP_LIFE[0], WISP_LIFE[1]);
     let size = r.range(WISP_SIZE[0], WISP_SIZE[1]);
     ps.spawn(P::SMOKE, x - 4.0, y, vx, vy, life, st.dust, size, 0.05, 0);
-    Box::new(BulletImpact { c, st, x, y, ps, lights, sp, rim, cracks, t: 0.0 })
+    Box::new(BulletImpact { c, st, x, y, ps, lights, fg, dg: o.num("debris_glow"), sp, rim, cracks, t: 0.0 })
 }
 
 impl Sim for BulletImpact {
@@ -189,7 +201,7 @@ impl Sim for BulletImpact {
     }
     fn draw_back(&mut self, p: &mut Painter, _t: f64, _o: &Opts) {
         p.on(Layer::Base);
-        self.ps.draw(p, Some(Pass::Back));
+        p.glowing(1.0, |p| self.ps.draw(p, Some(Pass::Back)));
     }
     fn draw(&mut self, p: &mut Painter, _t: f64, _o: &Opts) {
         let (c, st, x, y, t) = (&self.c, &self.st, self.x, self.y, self.t);
@@ -198,6 +210,7 @@ impl Sim for BulletImpact {
         let heat = js::pow(clamp01(1.0 - t / 0.9), 1.3);
         let fade = 1.0 - smooth(D - 0.45, D - 0.1, t);
         if fade > 0.0 {
+            p.glowing(self.dg * heat, |p| {
             for &[x0, y0, x1, y1] in &self.cracks {
                 p.line(x + x0, y + y0, x + x1, y + y1, if heat > 0.5 { c[3] } else { st.shade }, fade * (if heat > 0.5 { 1.0 } else { 0.85 }));
             }
@@ -220,9 +233,7 @@ impl Sim for BulletImpact {
                 };
                 p.dot(x + rx, y + ry, col, fade);
             }
-            if heat > 0.0 {
-                p.glow(x + 1.0, y, POCK_GLOW.0 + POCK_GLOW.1 * heat, c[3], 0.5 * heat);
-            }
+            });
         }
         p.on(Layer::Base);
         // a half ring opening away from the wall
@@ -232,25 +243,27 @@ impl Sim for BulletImpact {
             let col = if u < 0.3 { c[5] } else if u < 0.6 { c[4] } else { c[3] };
             let n = (r * TAU * 1.3).ceil();
             let mut j = 0.0;
-            while j < n {
-                let g = (j / n) * TAU;
-                if open(g) {
-                    p.dot(x + js::cos(g) * r, y + js::sin(g) * r, col, 1.15 - u);
+            p.glowing(self.fg, |p| {
+                while j < n {
+                    let g = (j / n) * TAU;
+                    if open(g) {
+                        p.dot(x + js::cos(g) * r, y + js::sin(g) * r, col, 1.15 - u);
+                    }
+                    j += 1.0;
                 }
-                j += 1.0;
+            });
+        }
+        p.glowing(1.0, |p| self.ps.draw(p, Some(Pass::Front)));
+        p.glowing(self.fg, |p| {
+            if t < 0.03 {
+                star(p, x, y, &self.sp, STAR_BEATS[0].0, STAR_BEATS[0].1, [c[2], c[5], c[4], WHITE], 1.0, STAR_HEART);
+            } else if t < 0.06 {
+                star(p, x, y, &self.sp, STAR_BEATS[1].0, STAR_BEATS[1].1, [c[1], c[4], c[3], c[5]], 1.0, STAR_HEART);
             }
-        }
-        self.ps.draw(p, Some(Pass::Front));
-        if t < 0.03 {
-            star(p, x, y, &self.sp, STAR_BEATS[0].0, STAR_BEATS[0].1, [c[2], c[5], c[4], WHITE], 1.0, STAR_HEART);
-        } else if t < 0.06 {
-            star(p, x, y, &self.sp, STAR_BEATS[1].0, STAR_BEATS[1].1, [c[1], c[4], c[3], c[5]], 1.0, STAR_HEART);
-        }
+        });
         let pop = js::exp(-t / 0.045);
         if pop > 0.02 {
-            p.glow(x + POP[0].0, y, POP[0].1, c[3], 0.6 * pop);
-            p.glow(x + POP[1].0, y, POP[1].1, WHITE, 0.5 * pop);
-            p.glow_line(x + 1.0, y - POP_LINE.0, x + 1.0, y + POP_LINE.0, POP_LINE.1, c[4], 0.4 * pop); // light grazing the wall's face
+            p.glow_line(x + 1.0, y - POP_LINE.0, x + 1.0, y + POP_LINE.0, POP_LINE.1, c[4], 0.4 * pop * self.fg); // light grazing the wall's face
         }
         self.lights.draw(p);
     }

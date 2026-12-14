@@ -1,6 +1,6 @@
 // The two-tone spark spray and the light pop are adapted from Sprite Fusion's open-source impact
 // (https://www.spritefusion.com/pixel-art-vfx/impact), MIT License, Copyright (c) 2026 Hugo Duprez.
-use pixelfx::core::bounds::{grit, ray_reach, reach, spark, Fly};
+use pixelfx::core::bounds::{grit, halo_reach, ray_reach, reach, spark, Fly};
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -14,13 +14,15 @@ pub static EFFECT: Effect = Effect {
         loop_: false,
         fps: 30.0,
         bg: "ground",
-        options: r##"{ "palette": ["#4a1712", "#c9281f", "#f2561d", "#ff8a2a", "#ffe26b", "#fff3a6", "#ffffff"], "height": 20, "aim": 0.1, "reach": 1, "sparks": 9, "chips": 6, "seed": 4 }"##,
+        options: r##"{ "palette": ["#4a1712", "#c9281f", "#f2561d", "#ff8a2a", "#ffe26b", "#fff3a6", "#ffffff"], "height": 20, "aim": 0.1, "reach": 1, "sparks": 9, "chips": 6, "flare_glow": 1, "sparks_glow": 1, "seed": 4 }"##,
         controls: &[
             Control { key: "height", label: "Impact height", group: "Flare", help: "How high above the floor the blow lands.", kind: ControlKind::Num { min: 8.0, max: 50.0, step: 1.0 } },
             Control { key: "aim", label: "Blow angle", group: "Flare", help: "Direction of the blow in radians; 0 flies right.", kind: ControlKind::Num { min: -0.8, max: 0.8, step: 0.02 } },
             Control { key: "reach", label: "Ray length", group: "Flare", help: "How far the flare's rays reach.", kind: ControlKind::Num { min: 0.4, max: 1.5, step: 0.05 } },
+            Control::glow("flare_glow", "Flare"),
             Control { key: "sparks", label: "Sparks", group: "Sparks", help: "Sparks sprayed along the blow.", kind: ControlKind::Count { min: 1, max: 24 } },
             Control { key: "chips", label: "Hot chips", group: "Sparks", help: "Hot chips that tumble and tick off the floor.", kind: ControlKind::Count { min: 0, max: 16 } },
+            Control::glow("sparks_glow", "Sparks"),
             Control { key: "palette", label: "Spark palette", group: "Colour", help: "Spark and flare colours, dark to bright.", kind: ControlKind::Palette },
         ],
         ..Meta::DEFAULT
@@ -36,12 +38,11 @@ const TILT: f64 = 0.08;
 const BEAT2: f64 = 1.2;
 const BEAT3: f64 = 1.3;
 const DIAMOND: f64 = 4.0;
-// the pop: a glow, and a glow along the blow for this far
-const POP_GLOW: f64 = 22.0;
-const POP_LINE: f64 = 26.0;
-// lights: [round the hit, ahead of it, on the floor]; the second sits this far along the blow
-const LIGHTS: [f64; 3] = [38.0, 22.0, 26.0];
-const LIGHT_AHEAD: f64 = 10.0;
+// the lights that outlast the flare: [round the hit, on the floor]; the pixels the cross can put inside one block of
+// the halo's cells, and a spark
+const LIGHTS: [f64; 2] = [38.0, 26.0];
+const FLARE_PX: f64 = 200.0;
+const SPARK_PX: f64 = 3.0;
 // sparks and chips leave `x + 1` at an angle `aim + spread - turn`, a push up of `lift` and live `life` seconds
 const SPARK_V: [f64; 2] = [170.0, 360.0];
 const SPARK_SPREAD: [f64; 2] = [-0.6, 0.6];
@@ -54,18 +55,20 @@ const CHIP_TURN: f64 = 0.3;
 const CHIP_LIFT: [f64; 2] = [30.0, 80.0];
 const CHIP_LIFE: [f64; 2] = [0.35, 0.45];
 
-// the flare, the light and what the blow throws, from the options that move them
+// the flare, the lights and what the blow throws, from the options that move them
 fn extent(o: &Opts) -> Extent {
     let (h, a, rl) = (o.num("height"), o.num("aim"), o.num("reach"));
+    let (fg, sg) = (o.num("flare_glow"), o.num("sparks_glow"));
     let c = -h;
-    let mut e = reach(0.0, c, DIAMOND + 1.0).union(reach(0.0, c, POP_GLOW)).union(ray_reach(0.0, c, [a, a], POP_LINE, 4.0));
+    let mut flare = reach(0.0, c, DIAMOND + 1.0);
     for (i, &(da, l, w)) in RAYS.iter().enumerate() {
         let beat = if i == 0 { BEAT3 } else { BEAT2 };
-        e = e.union(ray_reach(0.0, c, [a + da - TILT, a + da + TILT], l[1] * rl * beat, w));
+        flare = flare.union(ray_reach(0.0, c, [a + da - TILT, a + da + TILT], l[1] * rl * beat, w));
     }
-    e = e.union(reach(0.0, c, LIGHTS[0])).union(reach(js::cos(a) * LIGHT_AHEAD, c + js::sin(a) * LIGHT_AHEAD, LIGHTS[1])).union(reach(0.0, -2.0, LIGHTS[2]));
+    let mut e = flare.union(halo_reach(flare, FLARE_PX, fg)).union(reach(0.0, c, LIGHTS[0])).union(reach(0.0, -2.0, LIGHTS[1]));
     let blow = Fly::at(1.0, c, SPARK_LIFE[1]).polar([a + SPARK_SPREAD[0] - SPARK_TURN, a + SPARK_SPREAD[1] - SPARK_TURN], SPARK_V).push([0.0; 2], [-SPARK_LIFT; 2]);
-    e = e.union(spark(&blow, 0.0));
+    let blow = spark(&blow, 0.0);
+    e = e.union(blow).union(halo_reach(blow, SPARK_PX, sg));
     let chip = Fly::at(1.0, c, CHIP_LIFE[1]).polar([a + CHIP_SPREAD[0] - CHIP_TURN, a + CHIP_SPREAD[1] - CHIP_TURN], CHIP_V).push([0.0; 2], [-CHIP_LIFT[1], -CHIP_LIFT[0]]);
     e.union(grit(&chip, 0.0, 1.0))
 }
@@ -122,9 +125,9 @@ struct HitSpark {
     c: Vec<u32>,
     x: f64,
     y: f64,
-    aim: f64,
     ps: Particles,
     lights: Lights,
+    fg: f64,
     rays: Vec<Ray>,
     t: f64,
 }
@@ -140,9 +143,11 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
     let rl = o.num("reach");
     let rays: Vec<Ray> = RAYS.iter().map(|&(da, l, w)| Ray { a: a + da + tilt, l: r.range(l[0], l[1]) * rl, w }).collect();
 
-    lights.add(x, y, LIGHTS[0], c[4], 0.35, 0.18);
-    lights.add(x + js::cos(a) * LIGHT_AHEAD, y + js::sin(a) * LIGHT_AHEAD, LIGHTS[1], c[5], 0.45, 0.1);
-    lights.add(x, -2.0, LIGHTS[2], c[3], 0.22, 0.22);
+    // the light round the hit and on the floor outlasts the flare that lit it
+    let fg = o.num("flare_glow");
+    lights.add(x, y, LIGHTS[0], c[4], 0.35 * fg, 0.18);
+    lights.add(x, -2.0, LIGHTS[1], c[3], 0.22 * fg, 0.22);
+    ps.glow[P::SPARK as usize] = o.num("sparks_glow");
     // a cone of sparks sprayed on along the blow: they fall, bounce off the floor and die
     for i in 0..o.num("sparks") as usize {
         let an = a + r.range(SPARK_SPREAD[0], SPARK_SPREAD[1]) - SPARK_TURN;
@@ -160,7 +165,7 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
         let col = r.pick(&[c[5], c[4], c[4], c[3]]);
         ps.spawn(P::GRIT, x + 1.0, y, js::cos(an) * v, vy, life, col, 1.0, 0.0, 0);
     }
-    Box::new(HitSpark { c, x, y, aim: a, ps, lights, rays, t: 0.0 })
+    Box::new(HitSpark { c, x, y, ps, lights, fg, rays, t: 0.0 })
 }
 
 impl Sim for HitSpark {
@@ -170,31 +175,27 @@ impl Sim for HitSpark {
         self.lights.update(dt);
     }
     fn draw(&mut self, p: &mut Painter, _t: f64, _o: &Opts) {
-        let (c, x, y, a, t) = (&self.c, self.x, self.y, self.aim, self.t);
-        self.ps.draw(p, None);
-        if t < 0.025 {
-            // the flash: the whole cross round the diamond
-            for r in &self.rays {
-                ray(p, x, y, r.a, r.l, r.w, c, 0.0);
+        let (c, x, y, t) = (&self.c, self.x, self.y, self.t);
+        p.glowing(1.0, |p| self.ps.draw(p, None));
+        p.glowing(self.fg, |p| {
+            if t < 0.025 {
+                // the flash: the whole cross round the diamond
+                for r in &self.rays {
+                    ray(p, x, y, r.a, r.l, r.w, c, 0.0);
+                }
+                diamond(p, x, y, DIAMOND, c);
+            } else if t < 0.058 {
+                // reaching further and thinning, the diamond still crisp
+                for r in &self.rays {
+                    ray(p, x, y, r.a, r.l * BEAT2, r.w * 0.55, c, 0.12);
+                }
+                diamond(p, x, y, 3.0, c);
+            } else if t < 0.092 {
+                // only the long ray lingers, its root burning away
+                let r = &self.rays[0];
+                ray(p, x, y, r.a, r.l * BEAT3, 0.6, &[c[0], c[1], c[2], c[3], c[3], c[4]], 0.4);
             }
-            diamond(p, x, y, DIAMOND, c);
-        } else if t < 0.058 {
-            // reaching further and thinning, the diamond still crisp
-            for r in &self.rays {
-                ray(p, x, y, r.a, r.l * BEAT2, r.w * 0.55, c, 0.12);
-            }
-            diamond(p, x, y, 3.0, c);
-        } else if t < 0.092 {
-            // only the long ray lingers, its root burning away
-            let r = &self.rays[0];
-            ray(p, x, y, r.a, r.l * BEAT3, 0.6, &[c[0], c[1], c[2], c[3], c[3], c[4]], 0.4);
-        }
-        let pop = js::exp(-t / 0.045);
-        if pop > 0.02 {
-            p.glow(x, y, POP_GLOW, c[4], 0.3 * pop);
-            p.glow(x, y, 7.0, WHITE, 0.15 * pop);
-            p.glow_line(x, y, x + js::cos(a) * POP_LINE, y + js::sin(a) * POP_LINE, 4.0, c[5], 0.25 * pop);
-        }
+        });
         self.lights.draw(p);
     }
 }
