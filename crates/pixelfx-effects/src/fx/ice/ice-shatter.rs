@@ -2,7 +2,7 @@
 // as shards with ice dust and glints) is adapted from Sprite Fusion's open-source ice
 // (https://www.spritefusion.com/pixel-art-vfx/ice), MIT License, Copyright (c) 2026 Hugo Duprez.
 use super::lib_::{centroid, centroid_reach, draw_fractures, end_by, fractures, in_poly, pane_centres, sparkle_r, split_poly, DrawFracOpts, FracOpts, Pane, PaneEv, Panes};
-use pixelfx::core::bounds::{bits, dust, flake, reach, shard, spark, twinkle, Fly};
+use pixelfx::core::bounds::{bits, dust, flake, halo_reach, reach, shard, spark, twinkle, Fly};
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -18,18 +18,22 @@ pub static EFFECT: Effect = Effect {
         loop_: false,
         fps: 30.0,
         bg: "ground",
-        options: r##"{ "palette": ["#151a3d", "#212f6b", "#2c58aa", "#3a8bd8", "#62c8f4", "#a6ecff", "#dcfbff", "#ffffff"], "chunk_size": 1, "force": 1, "shards": 46, "dust": 9, "flurry": 16, "glints": 7, "hit_sparks": 12, "cracks": 4, "long_cracks": 6, "bubbles": 5, "seed": 6 }"##,
+        options: r##"{ "palette": ["#151a3d", "#212f6b", "#2c58aa", "#3a8bd8", "#62c8f4", "#a6ecff", "#dcfbff", "#ffffff"], "chunk_size": 1, "force": 1, "shards": 46, "dust": 9, "flurry": 16, "glints": 7, "hit_sparks": 12, "cracks": 4, "long_cracks": 6, "bubbles": 5, "block_glow": 1, "cracks_glow": 1, "sparks_glow": 1, "debris_glow": 1, "seed": 6 }"##,
         controls: &[
             Control { key: "chunk_size", label: "Chunk size", group: "Block", help: "How big the large chunks are when the block bursts (bigger means fewer).", kind: ControlKind::Num { min: 0.4, max: 2.0, step: 0.05 } },
             Control { key: "force", label: "Burst force", group: "Block", help: "How hard the chunks and shards are flung.", kind: ControlKind::Num { min: 0.5, max: 1.2, step: 0.05 } },
+            Control::glow("block_glow", "Block"),
             Control { key: "cracks", label: "Impact cracks", group: "Cracks", help: "Short cracks around the point of impact.", kind: ControlKind::Count { min: 1, max: 8 } },
             Control { key: "long_cracks", label: "Long cracks", group: "Cracks", help: "Long cracks racing across the faces.", kind: ControlKind::Count { min: 1, max: 10 } },
             Control { key: "bubbles", label: "Air bubbles", group: "Cracks", help: "Bubbles trapped in the ice.", kind: ControlKind::Count { min: 0, max: 12 } },
+            Control::glow("cracks_glow", "Cracks"),
             Control { key: "hit_sparks", label: "Hit sparks", group: "Sparks", help: "Sparks thrown off at the moment of impact.", kind: ControlKind::Count { min: 0, max: 30 } },
+            Control::glow("sparks_glow", "Sparks"),
             Control { key: "shards", label: "Ice shards", group: "Debris", help: "Small shards flung out of the block.", kind: ControlKind::Count { min: 0, max: 100 } },
             Control { key: "dust", label: "Ice dust", group: "Debris", help: "Puffs of ice dust rolling out.", kind: ControlKind::Count { min: 0, max: 20 } },
             Control { key: "flurry", label: "Snow flurry", group: "Debris", help: "Flakes of snow thrown up by the burst.", kind: ControlKind::Count { min: 0, max: 40 } },
             Control { key: "glints", label: "Glints", group: "Debris", help: "Glints that wink in the burst.", kind: ControlKind::Count { min: 0, max: 20 } },
+            Control::glow("debris_glow", "Debris"),
             Control { key: "palette", label: "Palette", group: "Colour", help: "Colours from dark to bright.", kind: ControlKind::Palette },
         ],
         ..Meta::DEFAULT
@@ -154,16 +158,20 @@ const CRUMBLE_SIZE: [f64; 2] = [1.2, 2.0];
 // a twinkle off a landing piece (up, life, size) and off any bit (rise, life, size)
 const LAND_WINK: (f64, [f64; 2], [f64; 2]) = (3.0, [0.2, 0.4], [0.8, 1.6]);
 const WINK: (f64, [f64; 2], [f64; 2]) = (3.0, [0.2, 0.4], [0.6, 1.5]);
-// the lights (x, y, r), the sparkle's arm and the flare's radius at the hit and at the white flash
-const LIGHTS: [[f64; 3]; 6] = [[-16.0, -15.0, 24.0], [-10.0, -15.0, 40.0], [0.0, -16.0, 36.0], [2.0, -17.0, 44.0], [2.0, -17.0, 64.0], [16.0, -18.0, 86.0]];
+// the sparkle's arm and the flare's radius at the hit and at the white flash
 const HIT_SPARKLE: f64 = 9.0;
 const OVERSHOOT: f64 = 1.2;
 const HIT_FLARE: f64 = 14.0;
 const FLASH_FLARE: f64 = 26.0;
-const BODY_GLOWS: [[f64; 3]; 2] = [[2.0, -17.0, 34.0], [2.0, -2.0, 30.0]];
+// the pixels of each light source that can sit within one block of the halo's cells: the block and its pieces, the
+// cracks, the hit's sparkle and sparks, the glints
+const BLOCK_PX: f64 = 600.0;
+const CRACKS_PX: f64 = 150.0;
+const SPARKS_PX: f64 = 60.0;
+const DEBRIS_PX: f64 = 20.0;
 
-// the block (jolted), its floor frost and the scuffs, the hit's sparkle, flare, sparks and shards, the lights and
-// glows, the second wave's shards, and what the burst throws: the pieces (centres flown by the engine; a piece reaches
+// the block (jolted), its floor frost and the scuffs, the hit's sparkle, flare, sparks and shards, the light they
+// throw, the second wave's shards, and what the burst throws: the pieces (centres flown by the engine; a piece reaches
 // at most a face's diameter from its centre) with what they shed where they land and crumble, the shards and chunks,
 // the dust, flurry and glints, and the twinkles off every bit; force and chunk size... only force moves them
 fn extent(o: &Opts) -> Extent {
@@ -173,20 +181,18 @@ fn extent(o: &Opts) -> Extent {
         e = e.union(reach(p[0] + JOLT, p[1], 0.0)).union(reach(p[0], p[1], 0.0));
     }
     e = e.grow(1.0);
+    let block = e;
     e = e.union(Extent::new(-FROST_X[0] as f64 + 1.0, 2.0, FROST_X[1] as f64 + 1.0, 2.0 + js::round(FROST_H) + 1.0));
-    for [x, y, r] in LIGHTS {
-        e = e.union(reach(x, y, r));
-    }
-    for [x, y, r] in BODY_GLOWS {
-        e = e.union(reach(x, y, r));
-    }
-    e = e.union(reach(HIT_AT[0] - 1.0, HIT_AT[1], sparkle_r(HIT_SPARKLE * OVERSHOOT))).union(reach(HIT_AT[0] - 1.0, HIT_AT[1], HIT_FLARE + 1.5)).union(reach(2.0, -17.0, FLASH_FLARE + 1.5));
+    let hit_flash = reach(HIT_AT[0] - 1.0, HIT_AT[1], sparkle_r(HIT_SPARKLE * OVERSHOOT)).union(reach(HIT_AT[0] - 1.0, HIT_AT[1], HIT_FLARE + 1.5));
+    let flash = reach(2.0, -17.0, FLASH_FLARE + 1.5);
+    e = e.union(hit_flash).union(flash);
     // the hit
     let sparks = Fly::at(HIT_AT[0] - 1.0, HIT_AT[1], HIT_SPARK_LIFE[1]).polar([PI - HIT_SPARK_FAN, PI + HIT_SPARK_FAN], HIT_SPARK_V).push([0.0; 2], [-HIT_SPARK_LIFT; 2]);
     let hit = Fly::at(HIT_AT[0] - 1.0, HIT_AT[1], HIT_SHARD_LIFE[1]).y(-HIT_SHARD_Y, HIT_SHARD_Y).polar([PI + HIT_SHARD_FAN[0], PI + HIT_SHARD_FAN[1]], HIT_SHARD_V).push([0.0; 2], [-HIT_SHARD_LIFT; 2]);
     let wave = Fly::at(0.0, 0.0, WAVE_LIFE[1]).x(WAVE_X[0], WAVE_X[1]).y(-WAVE_Y[1], -WAVE_Y[0]).speed([-WAVE_VX, WAVE_VX], [-WAVE_VY[1], -WAVE_VY[0]]);
     let mut debris = shard(&hit, HIT_SHARD_PHYS.0, HIT_SHARD_PHYS.1, HIT_SHARD_PHYS.2, HIT_SHARD_S[1]).union(shard(&wave, WAVE_PHYS.0, WAVE_PHYS.1, WAVE_PHYS.2, WAVE_S[1]));
-    e = e.union(spark(&sparks, 0.0));
+    let sparks = spark(&sparks, 0.0);
+    e = e.union(sparks);
     // the burst's shards and chunks
     let sp = SHARD_SP[1] * force;
     // everything starts right of the hit, so the aim never points left of the push
@@ -204,7 +210,8 @@ fn extent(o: &Opts) -> Extent {
     };
     let (centres, events, sheds) = pane_centres(&launch, PANE_PHYS, 0.0, Some(PANE_CRUMBLE[1]), PANE_BRITTLE, shed);
     let diameter = [&FRONT[..], &TOP[..], &SIDE[..]].iter().map(|f| f.iter().flat_map(|a| f.iter().map(move |b| js::hypot(a[0] - b[0], a[1] - b[1]))).fold(0.0, f64::max)).fold(0.0, f64::max);
-    e = e.union(centres.grow(centroid_reach(diameter) + PANE_GLOW + 1.0)).union(Extent::new(centres.l + 1.0, 0.0, centres.r + 1.0, 2.0));
+    let pieces = centres.grow(centroid_reach(diameter) + 1.0);
+    e = e.union(pieces).union(Extent::new(centres.l + 1.0, 0.0, centres.r + 1.0, 2.0));
     debris = debris.union(sheds);
     let crumble = Fly::at(0.0, -1.0, CRUMBLE_LIFE[1]).speed(CRUMBLE_VX, [-CRUMBLE_VY[1], -CRUMBLE_VY[0]]);
     e = e.union(events.plus(dust(&crumble, CRUMBLE_SIZE[1] * HAZE)));
@@ -215,15 +222,19 @@ fn extent(o: &Opts) -> Extent {
     e = e.union(dust(&Fly::at(0.0, 0.0, GROUND_LIFE[1]).x(GROUND_X[0], GROUND_X[1]).y(-GROUND_Y[1], -GROUND_Y[0]).speed(GROUND_VX, [-GROUND_VY[1], -GROUND_VY[0]]), GROUND_SIZE[1]));
     e = e.union(dust(&Fly::at(0.0, 0.0, HIGH_LIFE[1]).x(HIGH_X[0], HIGH_X[1]).y(-HIGH_Y[1], -HIGH_Y[0]).speed(HIGH_VX, [-HIGH_VY[1], -HIGH_VY[0]]), HIGH_SIZE[1] * HAZE));
     e = e.union(flake(&Fly::at(0.0, 0.0, FLURRY_LIFE[1]).x(FLURRY_X[0], FLURRY_X[1]).y(-FLURRY_Y[1], -FLURRY_Y[0]).polar(FLURRY_FAN, FLURRY_V).push([FLURRY_PUSH; 2], [0.0; 2])));
-    e = e.union(twinkle(&Fly::at(0.0, 0.0, GLINT_LIFE[1]).x(GLINT_X[0], GLINT_X[1]).y(-GLINT_Y[1], -GLINT_Y[0]).speed(GLINT_VX, [-GLINT_VY[1], -GLINT_VY[0]]), GLINT_SIZE[1]));
+    let glints = twinkle(&Fly::at(0.0, 0.0, GLINT_LIFE[1]).x(GLINT_X[0], GLINT_X[1]).y(-GLINT_Y[1], -GLINT_Y[0]).speed(GLINT_VX, [-GLINT_VY[1], -GLINT_VY[0]]), GLINT_SIZE[1]);
+    e = e.union(glints);
     e = e.union(debris);
     let wink = Fly::at(0.0, -1.0, WINK.1[1]).speed([0.0; 2], [-WINK.0; 2]);
-    e.union(debris.plus(twinkle(&wink, WINK.2[1])))
+    let winks = debris.plus(twinkle(&wink, WINK.2[1]));
+    e = e.union(winks);
+    e = e.union(halo_reach(block.union(pieces).union(flash), BLOCK_PX, o.num("block_glow")));
+    e = e.union(halo_reach(block, CRACKS_PX, o.num("cracks_glow")));
+    e = e.union(halo_reach(hit_flash.union(sparks), SPARKS_PX, o.num("sparks_glow")));
+    e.union(halo_reach(glints.union(winks), DEBRIS_PX, o.num("debris_glow")))
 }
 /// The haze of a vapour puff reaches `1.8 r` (`Particles::draw`): `dust` of a size grown by it.
 const HAZE: f64 = 1.8;
-/// What a pane draws beyond its corners: the glow of `glint` at its centre.
-const PANE_GLOW: f64 = 5.0;
 
 #[allow(clippy::too_many_arguments)]
 fn splinter(bits: &mut Bits, r: &Rng, c: &[u32], x: f64, y: f64, vx: f64, n: usize) {
@@ -268,7 +279,7 @@ struct Shatter {
     r: Rng,
     ps: Particles,
     bits: Bits,
-    lights: Lights,
+    glow: [f64; 4],
     panes: Panes,
     scuffs: Vec<Scuff>,
     veins: Vec<[f64; 2]>,
@@ -292,7 +303,12 @@ struct Shatter {
 pub fn create(o: &Opts) -> Box<dyn Sim> {
     let c = fit(&o.ramp("palette"), 8);
     let r = Rng::new(o.num("seed"));
-    let ps = Particles::new(ParticlesOpts { rng: Some(r.clone()), ground: Some(Box::new(|_| 0.0)), sparks: Some(vec![c[7], c[6], c[5], c[4]]), haze: Some(c[5]), ..Default::default() });
+    let mut ps = Particles::new(ParticlesOpts { rng: Some(r.clone()), ground: Some(Box::new(|_| 0.0)), sparks: Some(vec![c[7], c[6], c[5], c[4]]), haze: Some(c[5]), ..Default::default() });
+    let glow = [o.num("block_glow"), o.num("cracks_glow"), o.num("sparks_glow"), o.num("debris_glow")];
+    // the hit's sparks are the sparks', the glints and the haze the debris'
+    ps.glow[P::SPARK as usize] = glow[2];
+    ps.glow[P::STAR as usize] = glow[3];
+    ps.glow[P::VAPOUR as usize] = glow[3];
     let bits = Bits::new(BitsOpts { ground: Some(Box::new(|_| 0.0)) });
     let panes = Panes::new(Some(Box::new(|_| 0.0)));
     let mut veins = Vec::new();
@@ -319,7 +335,7 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
     }
     let cracks = fractures(&r, &inside, HIT_AT[0] + 1.0, HIT_AT[1], o.num("cracks") as usize, FracOpts { len: 8.0, a0: Some(-0.9), spread: 1.9, ..FracOpts::default() });
     let cracks2 = fractures(&r, &inside, HIT_AT[0] + 1.0, HIT_AT[1], o.num("long_cracks") as usize, FracOpts { len: 18.0, a0: Some(-1.3), spread: 2.7, fork: 0.16, ..FracOpts::default() });
-    Box::new(Shatter { c, r, ps, bits, lights: Lights::new(), panes, scuffs: Vec::new(), veins, bubbles, cracks, cracks2, t: 0.0, struck: false, burst: false, wave2: false, white: false, chunk: o.num("chunk_size"), force: o.num("force"), shards: o.num("shards") as usize, dust: o.num("dust") as usize, flurry: o.num("flurry") as usize, glints: o.num("glints") as usize, sparks: o.num("hit_sparks") as usize })
+    Box::new(Shatter { c, r, ps, bits, glow, panes, scuffs: Vec::new(), veins, bubbles, cracks, cracks2, t: 0.0, struck: false, burst: false, wave2: false, white: false, chunk: o.num("chunk_size"), force: o.num("force"), shards: o.num("shards") as usize, dust: o.num("dust") as usize, flurry: o.num("flurry") as usize, glints: o.num("glints") as usize, sparks: o.num("hit_sparks") as usize })
 }
 
 impl Shatter {
@@ -415,12 +431,22 @@ impl Shatter {
         e([12.0, -1.0], [12.0, -28.0], c[6]);
         e([20.0, -6.0], [20.0, -34.0], c[3]);
         e([13.0, -1.0], [20.0, -6.0], c[1]);
-        if t >= HIT {
-            draw_fractures(p, &self.cracks, (t - HIT) * 170.0, c, &DrawFracOpts { ox: jx, ..DrawFracOpts::default() });
+    }
+    /// The cracks racing over the block: they light themselves.
+    fn draw_cracks(&self, p: &mut Painter) {
+        let (t, c) = (self.t, &self.c);
+        if t >= BURST {
+            return;
         }
-        if t >= CRACK2 {
-            draw_fractures(p, &self.cracks2, (t - CRACK2) * 200.0, c, &DrawFracOpts { ox: jx, ..DrawFracOpts::default() });
-        }
+        let jx = self.jolt();
+        p.glowing(self.glow[1], |p| {
+            if t >= HIT {
+                draw_fractures(p, &self.cracks, (t - HIT) * 170.0, c, &DrawFracOpts { ox: jx, ..DrawFracOpts::default() });
+            }
+            if t >= CRACK2 {
+                draw_fractures(p, &self.cracks2, (t - CRACK2) * 200.0, c, &DrawFracOpts { ox: jx, ..DrawFracOpts::default() });
+            }
+        });
     }
     fn draw_floor(&self, p: &mut Painter) {
         let (t, c) = (self.t, &self.c);
@@ -533,8 +559,6 @@ impl Shatter {
         for _ in 0..self.glints {
             ps.spawn(P::STAR, r.range(GLINT_X[0], GLINT_X[1]), -r.range(GLINT_Y[0], GLINT_Y[1]), r.range(GLINT_VX[0], GLINT_VX[1]), -r.range(GLINT_VY[0], GLINT_VY[1]), r.range(GLINT_LIFE[0], GLINT_LIFE[1]), if r.chance(0.5) { WHITE } else { c[6] }, r.range(GLINT_SIZE[0], GLINT_SIZE[1]), 0.0, 0);
         }
-        self.lights.add(LIGHTS[4][0], LIGHTS[4][1], LIGHTS[4][2], WHITE, 0.85, 0.14);
-        self.lights.add(LIGHTS[5][0], LIGHTS[5][1], LIGHTS[5][2], c[4], 0.5, 0.55);
     }
 }
 
@@ -545,8 +569,6 @@ impl Sim for Shatter {
         if !self.struck && t >= HIT {
             self.struck = true;
             let (c, r) = (&self.c, &self.r);
-            self.lights.add(LIGHTS[0][0], LIGHTS[0][1], LIGHTS[0][2], WHITE, 0.6, 0.08);
-            self.lights.add(LIGHTS[1][0], LIGHTS[1][1], LIGHTS[1][2], c[5], 0.4, 0.3);
             for _ in 0..self.sparks {
                 let a = PI + r.range(-HIT_SPARK_FAN, HIT_SPARK_FAN);
                 let sp = r.range(HIT_SPARK_V[0], HIT_SPARK_V[1]);
@@ -576,7 +598,6 @@ impl Sim for Shatter {
         if !self.wave2 && t >= CRACK2 {
             self.wave2 = true;
             let (c, r) = (&self.c, &self.r);
-            self.lights.add(LIGHTS[2][0], LIGHTS[2][1], LIGHTS[2][2], c[6], 0.35, 0.15);
             for _ in 0..3 {
                 self.bits.add(Bit {
                     kind: B::SHARD,
@@ -598,7 +619,6 @@ impl Sim for Shatter {
         }
         if !self.white && t >= FLASH {
             self.white = true;
-            self.lights.add(LIGHTS[3][0], LIGHTS[3][1], LIGHTS[3][2], WHITE, 0.7, 0.08);
         }
         if !self.burst && t >= BURST {
             self.burst = true;
@@ -644,7 +664,6 @@ impl Sim for Shatter {
                 ps.spawn(P::VAPOUR, q.x, -1.0, r.range(CRUMBLE_VX[0], CRUMBLE_VX[1]), -r.range(CRUMBLE_VY[0], CRUMBLE_VY[1]), r.range(CRUMBLE_LIFE[0], CRUMBLE_LIFE[1]), c[6], r.range(CRUMBLE_SIZE[0], CRUMBLE_SIZE[1]), 0.0, 0);
             }
         });
-        self.lights.update(dt);
         end_by(t, D, &mut [ps, bits, &mut self.panes]);
     }
     fn has_draw_back(&self) -> bool {
@@ -653,30 +672,28 @@ impl Sim for Shatter {
     fn draw_back(&mut self, p: &mut Painter, _t: f64, _o: &Opts) {
         self.draw_floor(p);
         p.on(Layer::Base);
-        self.ps.draw(p, Some(Pass::Back));
+        p.glowing(1.0, |p| self.ps.draw(p, Some(Pass::Back)));
     }
     fn draw(&mut self, p: &mut Painter, _t: f64, _o: &Opts) {
         let (t, c) = (self.t, &self.c);
-        self.draw_block(p);
+        p.glowing(self.glow[0], |p| self.draw_block(p));
+        self.draw_cracks(p);
         let h = t - HIT;
         if (0.0..0.2).contains(&h) {
-            sparkle(p, HIT_AT[0] - 1.0, HIT_AT[1], HIT_SPARKLE * ease::out_back(js::min(1.0, h / 0.04)) * (1.0 - h / 0.2), c[6], c[4], 0.7);
-            if h < 0.08 {
-                flare(p, HIT_AT[0] - 1.0, HIT_AT[1], HIT_FLARE * (1.0 - h / 0.08), 1.0 - h / 0.08, c);
+            p.glowing(self.glow[2], |p| {
+                sparkle(p, HIT_AT[0] - 1.0, HIT_AT[1], HIT_SPARKLE * ease::out_back(js::min(1.0, h / 0.04)) * (1.0 - h / 0.2), c[6], c[4], 0.0);
+                if h < 0.08 {
+                    flare(p, HIT_AT[0] - 1.0, HIT_AT[1], HIT_FLARE * (1.0 - h / 0.08), 1.0 - h / 0.08, c);
+                }
+            });
+        }
+        p.glowing(self.glow[0], |p| {
+            if (FLASH..BURST + 0.12).contains(&t) {
+                flare(p, 2.0, -17.0, FLASH_FLARE * (1.0 - clamp01((t - FLASH) / 0.18)), 1.0 - clamp01((t - FLASH) / 0.18), c);
             }
-        }
-        let k = 1.0 - smooth(BURST, BURST + 0.4, t);
-        let crk = smooth(HIT, FLASH, t);
-        if k > 0.0 {
-            p.glow(BODY_GLOWS[0][0], BODY_GLOWS[0][1], BODY_GLOWS[0][2], c[4], (0.16 + 0.22 * crk) * k);
-            p.glow(BODY_GLOWS[1][0], BODY_GLOWS[1][1], BODY_GLOWS[1][2], c[4], 0.14 * k);
-        }
-        if (FLASH..BURST + 0.12).contains(&t) {
-            flare(p, 2.0, -17.0, FLASH_FLARE * (1.0 - clamp01((t - FLASH) / 0.18)), 1.0 - clamp01((t - FLASH) / 0.18), c);
-        }
-        self.panes.draw(p, c);
+            self.panes.draw(p, c);
+        });
         self.bits.draw(p);
-        self.ps.draw(p, Some(Pass::Front));
-        self.lights.draw(p);
+        p.glowing(1.0, |p| self.ps.draw(p, Some(Pass::Front)));
     }
 }

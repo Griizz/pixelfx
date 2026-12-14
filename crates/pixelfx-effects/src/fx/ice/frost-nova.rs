@@ -1,4 +1,4 @@
-use pixelfx::core::bounds::{box_reach, dust, ellipse_reach, flake, reach, shard, twinkle, Fly};
+use pixelfx::core::bounds::{box_reach, dust, ellipse_reach, flake, halo_reach, reach, shard, twinkle, Fly};
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -13,13 +13,15 @@ pub static EFFECT: Effect = Effect {
         fps: 30.0,
         bg: "ground",
         actor: 2,
-        options: r##"{ "palette": ["#151a3d", "#212f6b", "#2c58aa", "#3a8bd8", "#62c8f4", "#a6ecff", "#dcfbff", "#ffffff"], "reach": 104, "density": 1, "crystal_height": 1, "wave": 10, "flake_size": 5.5, "shards": 22, "flurry": 14, "seed": 4 }"##,
+        options: r##"{ "palette": ["#151a3d", "#212f6b", "#2c58aa", "#3a8bd8", "#62c8f4", "#a6ecff", "#dcfbff", "#ffffff"], "reach": 104, "density": 1, "crystal_height": 1, "wave": 10, "flake_size": 5.5, "shards": 22, "flurry": 14, "nova_glow": 1, "crystals_glow": 1, "seed": 4 }"##,
         controls: &[
             Control { key: "reach", label: "Nova reach", group: "Nova", help: "How far the frost wave spreads.", kind: ControlKind::Num { min: 50.0, max: 130.0, step: 1.0 } },
             Control { key: "wave", label: "Wave thickness", group: "Nova", help: "Thickness of the freezing wave as it passes.", kind: ControlKind::Num { min: 4.0, max: 16.0, step: 0.5 } },
             Control { key: "flake_size", label: "Snowflake size", group: "Nova", help: "Size of the spinning snowflake the nova charges up as.", kind: ControlKind::Num { min: 3.0, max: 9.0, step: 0.25 } },
+            Control::glow("nova_glow", "Nova"),
             Control { key: "density", label: "Crystal density", group: "Crystals", help: "How many ice crystals each ring grows.", kind: ControlKind::Num { min: 0.5, max: 2.0, step: 0.1 } },
             Control { key: "crystal_height", label: "Crystal height", group: "Crystals", help: "How tall the crystals grow.", kind: ControlKind::Num { min: 0.5, max: 1.5, step: 0.05 } },
+            Control::glow("crystals_glow", "Crystals"),
             Control { key: "shards", label: "Ice shards", group: "Debris", help: "Shards of ice thrown out when the nova bursts.", kind: ControlKind::Count { min: 0, max: 50 } },
             Control { key: "flurry", label: "Snow flurry", group: "Debris", help: "Snowflakes thrown up when the nova bursts.", kind: ControlKind::Count { min: 0, max: 40 } },
             Control { key: "palette", label: "Palette", group: "Colour", help: "Colours from dark to bright.", kind: ControlKind::Palette },
@@ -86,16 +88,16 @@ const KID_LEAN: [f64; 2] = [0.35, 0.6];
 const KID_W: f64 = 0.62;
 const MAIN_LEAN: [f64; 2] = [0.1, 0.28];
 const GROW_MAX: f64 = 1.21;
-// the snowflake (beat at most), the flare and glow at the burst, the lights
+// the snowflake (beat at most), the flare at the burst
 const BEAT_MAX: f64 = 1.55;
 const FLARE: f64 = 36.0;
-const BURST_GLOW: f64 = 46.0;
-const LIGHTS: [f64; 2] = [84.0, 45.0];
-// the frost along the floor (tuft and root heights), the wave's glow on each side, the glows along the floor
+// the frost along the floor (tuft and root heights)
 const FROST_TUFT: (f64, f64) = (1.0, 3.0);
 const FROST_ROOT: (f64, f64) = (4.0, 4.0);
-const SIDE_GLOW: f64 = 22.0;
-const FLOOR_GLOW: (f64, f64, f64) = (3.0, -4.0, 26.0);
+// the pixels of each light source that can sit within one block of the halo's cells: the snowflake, flare, ring and
+// frost of the nova, the glints of the crystals
+const NOVA_PX: f64 = 500.0;
+const CRYSTALS_PX: f64 = 20.0;
 // the charge: streaks fall in from `STREAK_D` away (life `STREAK_LIFE`), vapour from `PUFF_D`
 const STREAK_D: [f64; 2] = [26.0, 58.0];
 const STREAK_LIFE: [f64; 2] = [0.2, 0.3];
@@ -150,21 +152,17 @@ const MELT_LIFE: [f64; 2] = [0.6, 1.0];
 const MELT_SIZE: [f64; 2] = [3.0, 5.0];
 const HAZE: f64 = 1.8;
 
-// the snowflake (largest when it beats) with its glow, the burst's flare, glow and lights, the ring and its glows, the
-// frost along the floor, the crystals of every ring at their tallest and overshooting as they grow, the glows along the
-// floor, and what flies: the charge's streaks and vapour, the burst's shards and flurry, the wave's vapour and flakes,
-// each crystal's shards, puff and glints, the drifting snow and the melt's vapour; reach, flake size and crystal
-// height move them
+// the snowflake (largest when it beats), the burst's flare, the ring, the frost along the floor, the crystals of
+// every ring at their tallest and overshooting as they grow, the light of the nova and the glints, and what flies: the
+// charge's streaks and vapour, the burst's shards and flurry, the wave's vapour and flakes, each crystal's shards,
+// puff and glints, the drifting snow and the melt's vapour; reach, flake size and crystal height move them
 fn extent(o: &Opts) -> Extent {
     let (rch, fs, hk) = (o.num("reach"), o.num("flake_size"), o.num("crystal_height"));
     let l = (2.0 + fs) * BEAT_MAX;
-    let mut e = reach(0.0, CORE_Y, js::max(10.0 + 3.0 * l, js::max(FLARE + 1.5, BURST_GLOW)));
-    e = e.union(reach(0.0, CORE_Y, js::max(LIGHTS[0], LIGHTS[1])));
+    let mut e = reach(0.0, CORE_Y, js::max(l + 1.5, FLARE + 1.5));
     e = e.union(ellipse_reach(0.0, 0.0, rch + 2.0, (rch + 2.0) * 0.16).grow(1.0));
-    e = e.union(reach(rch + 2.0, -2.0, SIDE_GLOW)).union(reach(-rch - 2.0, -2.0, SIDE_GLOW));
     e = e.union(Extent::new(rch + 2.0, js::round(FROST_TUFT.0 + FROST_TUFT.1) + 1.0, rch + 2.0, FROST_ROOT.0 + FROST_ROOT.1 + 1.0));
-    let fx = FLOOR_GLOW.0 / (FLOOR_GLOW.0 + 0.5) * rch;
-    e = e.union(reach(fx, FLOOR_GLOW.1, FLOOR_GLOW.2)).union(reach(-fx, FLOOR_GLOW.1, FLOOR_GLOW.2));
+    let mut nova = e;
     // the crystals
     let mut hmax: f64 = 0.0;
     for ring in &RINGS {
@@ -176,7 +174,9 @@ fn extent(o: &Opts) -> Extent {
     }
     let xs = RINGS[2].q[1] * rch;
     // the charge
-    e = e.union(reach(0.0, CORE_Y, STREAK_D[1] + 12.0));
+    let streaks = reach(0.0, CORE_Y, STREAK_D[1] + 12.0);
+    e = e.union(streaks);
+    nova = nova.union(streaks);
     let charge = Fly::at(0.0, 0.0, PUFF_LIFE[1]).x(-PUFF_D[1], PUFF_D[1]).y(-PUFF_Y, 0.0).speed([-PUFF_VX[1], PUFF_VX[1]], [-PUFF_VY[1], 0.0]);
     e = e.union(dust(&charge, PUFF_SIZE[1] * HAZE));
     // the burst
@@ -197,13 +197,16 @@ fn extent(o: &Opts) -> Extent {
     let puff = site(UP_PUFF_LIFE[1], 0.0).y(-1.0, -1.0).speed([-UP_PUFF_VX, UP_PUFF_VX], [-UP_PUFF_VY[1], -UP_PUFF_VY[0]]);
     e = e.union(dust(&puff, UP_PUFF_SIZE[1] * HAZE));
     let glint = site(GLINT.1[1], UP_X).y(-hmax * 0.9, -2.0).speed([0.0; 2], [-GLINT.0; 2]);
-    e = e.union(twinkle(&glint, js::max(GLINT.2[1], GLINT2.2[1])));
+    let glints = twinkle(&glint, js::max(GLINT.2[1], GLINT2.2[1]));
+    e = e.union(glints);
     // the drifting snow and the melt
     let drift = Fly::at(0.0, 0.0, DRIFT_LIFE[1]).x(-rch, rch).y(-DRIFT_Y[1], -DRIFT_Y[0]).speed([-DRIFT_VX, DRIFT_VX], DRIFT_VY);
     e = e.union(flake(&drift));
     let melt = Fly::at(0.0, 0.0, MELT_LIFE[1]).x(-rch * MELT_X, rch * MELT_X).y(-MELT_Y, 0.0).speed([-MELT_VX, MELT_VX], [-MELT_VY[1], -MELT_VY[0]]);
     e = e.union(dust(&melt, MELT_SIZE[1] * HAZE));
-    e.union(debris)
+    e = e.union(debris);
+    e = e.union(halo_reach(nova, NOVA_PX, o.num("nova_glow")));
+    e.union(halo_reach(glints, CRYSTALS_PX, o.num("crystals_glow")))
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -268,7 +271,6 @@ fn snowflake(p: &mut Painter, c: &[u32], x: f64, y: f64, l: f64, spin: f64, k: f
         }
     }
     p.px(x, y, WHITE);
-    p.glow(x, y, 10.0 + l * 3.0, c[5], 0.35 + 0.5 * k);
 }
 
 struct Part {
@@ -294,10 +296,10 @@ struct FrostNova {
     r: Rng,
     ps: Particles,
     bits: Bits,
-    lights: Lights,
     sites: Vec<Site>,
     t: f64,
     released: bool,
+    glow: f64,
     wave: f64,
     flake_size: f64,
     shards: usize,
@@ -314,7 +316,11 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
     let reach = o.num("reach");
     let (dens, hk) = (o.num("density"), o.num("crystal_height"));
     let r = Rng::new(o.num("seed"));
-    let ps = Particles::new(ParticlesOpts { rng: Some(r.clone()), ground: Some(Box::new(|_| 0.0)), sparks: Some(vec![c[7], c[6], c[5], c[4]]), haze: Some(c[5]), ..Default::default() });
+    let mut ps = Particles::new(ParticlesOpts { rng: Some(r.clone()), ground: Some(Box::new(|_| 0.0)), sparks: Some(vec![c[7], c[6], c[5], c[4]]), haze: Some(c[5]), ..Default::default() });
+    // the charge's streaks and the haze are the nova's, the glints the crystals'
+    ps.glow[P::STREAK as usize] = o.num("nova_glow");
+    ps.glow[P::VAPOUR as usize] = o.num("nova_glow");
+    ps.glow[P::STAR as usize] = o.num("crystals_glow");
     let bits = Bits::new(BitsOpts { ground: Some(Box::new(|_| 0.0)) });
     let reached_at = |d: f64| CHARGE + SPREAD * (1.0 - js::cbrt(1.0 - js::min(1.0, d / reach)));
     let mut sites = Vec::new();
@@ -339,7 +345,7 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
             }
         }
     }
-    Box::new(FrostNova { c, dim, reach, r, ps, bits, lights: Lights::new(), sites, t: 0.0, released: false, wave: o.num("wave"), flake_size: o.num("flake_size"), shards: o.num("shards") as usize, flurry: o.num("flurry") as usize })
+    Box::new(FrostNova { c, dim, reach, r, ps, bits, sites, t: 0.0, released: false, glow: o.num("nova_glow"), wave: o.num("wave"), flake_size: o.num("flake_size"), shards: o.num("shards") as usize, flurry: o.num("flurry") as usize })
 }
 
 impl FrostNova {
@@ -384,12 +390,7 @@ impl FrostNova {
             return;
         }
         let c = &self.c;
-        band(p, 0.0, 0.0, self.front(t) + 2.0, 0.16, js::max(2.0, self.wave * js::pow(1.0 - u, 0.7)), if u < 0.75 { 1.0 } else { (1.0 - u) / 0.25 }, c, |g| (js::sin(g) < 0.0) == back, t - CHARGE < 0.1);
-        if !back {
-            for s in [-1.0, 1.0] {
-                p.glow(s * (self.front(t) + 2.0), -2.0, SIDE_GLOW, c[5], 0.55 * (1.0 - u));
-            }
-        }
+        p.glowing(self.glow, |p| band(p, 0.0, 0.0, self.front(t) + 2.0, 0.16, js::max(2.0, self.wave * js::pow(1.0 - u, 0.7)), if u < 0.75 { 1.0 } else { (1.0 - u) / 0.25 }, c, |g| (js::sin(g) < 0.0) == back, t - CHARGE < 0.1));
     }
 }
 
@@ -419,8 +420,6 @@ impl Sim for FrostNova {
         }
         if t >= CHARGE && !self.released {
             self.released = true;
-            self.lights.add(0.0, CORE_Y, LIGHTS[0], c[4], 0.8, 0.55);
-            self.lights.add(0.0, CORE_Y, LIGHTS[1], WHITE, 0.7, 0.12);
             for _ in 0..self.shards {
                 let a = r.range(SHARD_FAN[0], SHARD_FAN[1]);
                 let sp = r.range(SHARD_V[0], SHARD_V[1]);
@@ -510,7 +509,6 @@ impl Sim for FrostNova {
         }
         ps.update(dt);
         bits.update(dt);
-        self.lights.update(dt);
     }
     fn has_draw_back(&self) -> bool {
         true
@@ -521,12 +519,12 @@ impl Sim for FrostNova {
         let fr = self.front(t);
         p.on(Layer::Back);
         if out > 0.0 && t > CHARGE {
-            frost(p, &self.c, -js::max(12.0, fr + 1.0), js::max(12.0, fr + 1.0), self.reach, out, fr);
+            p.glowing(self.glow, |p| frost(p, &self.c, -js::max(12.0, fr + 1.0), js::max(12.0, fr + 1.0), self.reach, out, fr));
         }
         self.ring(p, true);
         self.draw_crystals(p, true);
         p.on(Layer::Base);
-        self.ps.draw(p, Some(Pass::Back));
+        p.glowing(1.0, |p| self.ps.draw(p, Some(Pass::Back)));
     }
     fn draw(&mut self, p: &mut Painter, _t: f64, _o: &Opts) {
         let t = self.t;
@@ -536,21 +534,12 @@ impl Sim for FrostNova {
         if t < CHARGE {
             let k = t / CHARGE;
             let beat = 1.0 + 0.25 * js::exp(-js::pow(t - CHARGE * 0.55, 2.0) / 0.002) + 0.3 * js::exp(-js::pow(t - CHARGE * 0.85, 2.0) / 0.002);
-            snowflake(p, c, 0.0, CORE_Y, (2.0 + self.flake_size * k * k) * beat, t * 4.0, k);
+            p.glowing(self.glow, |p| snowflake(p, c, 0.0, CORE_Y, (2.0 + self.flake_size * k * k) * beat, t * 4.0, k));
         } else if t < CHARGE + 0.22 {
             let a = (t - CHARGE) / 0.22;
-            flare(p, 0.0, CORE_Y, FLARE * js::pow(1.0 - a, 1.5), 1.0 - a, c);
-            p.glow(0.0, CORE_Y, BURST_GLOW, WHITE, 0.6 * (1.0 - a));
-        }
-        if t > CHARGE {
-            let k = (1.0 - smooth(HOLD, HOLD + MELT + 0.3, t)) * (0.85 + 0.15 * js::sin(t * 2.4));
-            let fr = self.front(t);
-            for i in -3..=3 {
-                p.glow((i as f64 / (FLOOR_GLOW.0 + 0.5)) * fr, FLOOR_GLOW.1, FLOOR_GLOW.2, c[4], 0.16 * k);
-            }
+            p.glowing(self.glow, |p| flare(p, 0.0, CORE_Y, FLARE * js::pow(1.0 - a, 1.5), 1.0 - a, c));
         }
         self.bits.draw(p);
-        self.ps.draw(p, Some(Pass::Front));
-        self.lights.draw(p);
+        p.glowing(1.0, |p| self.ps.draw(p, Some(Pass::Front)));
     }
 }

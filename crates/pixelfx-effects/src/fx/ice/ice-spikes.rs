@@ -2,7 +2,7 @@
 // and a glint, the floor frosting behind) is adapted from Sprite Fusion's open-source ice
 // (https://www.spritefusion.com/pixel-art-vfx/ice), MIT License, Copyright (c) 2026 Hugo Duprez.
 use super::lib_::{blade, blade_reach, centroid_reach, end_by, pane_centres, sparkle_r, split_poly, BladeOpts, Pane, PaneEv, Panes};
-use pixelfx::core::bounds::{bits, dust, flake, flight, reach, shard, twinkle, Fly};
+use pixelfx::core::bounds::{bits, dust, flake, flight, halo_reach, reach, shard, twinkle, Fly};
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -18,15 +18,18 @@ pub static EFFECT: Effect = Effect {
         loop_: false,
         fps: 30.0,
         bg: "ground",
-        options: r##"{ "palette": ["#151a3d", "#212f6b", "#2c58aa", "#3a8bd8", "#62c8f4", "#a6ecff", "#dcfbff", "#ffffff"], "reach": 172, "height": 56, "spacing": 1, "width": 1, "lean": 1, "spray": 1, "break_shards": 1, "seed": 3 }"##,
+        options: r##"{ "palette": ["#151a3d", "#212f6b", "#2c58aa", "#3a8bd8", "#62c8f4", "#a6ecff", "#dcfbff", "#ffffff"], "reach": 172, "height": 56, "spacing": 1, "width": 1, "lean": 1, "spray": 1, "break_shards": 1, "wave_glow": 1, "spikes_glow": 1, "debris_glow": 1, "seed": 3 }"##,
         controls: &[
             Control { key: "reach", label: "Wave reach", group: "Wave", help: "How far the frost line runs.", kind: ControlKind::Num { min: 40.0, max: 200.0, step: 1.0 } },
+            Control::glow("wave_glow", "Wave"),
             Control { key: "height", label: "Spike height", group: "Spikes", help: "How tall the tallest spikes grow.", kind: ControlKind::Num { min: 20.0, max: 84.0, step: 1.0 } },
             Control { key: "width", label: "Spike width", group: "Spikes", help: "How thick the ice blades are.", kind: ControlKind::Num { min: 0.5, max: 1.5, step: 0.05 } },
             Control { key: "spacing", label: "Spike spacing", group: "Spikes", help: "How far apart the clusters of spikes stand.", kind: ControlKind::Num { min: 0.6, max: 1.6, step: 0.05 } },
             Control { key: "lean", label: "Spike lean", group: "Spikes", help: "How far the blades lean (0 is upright).", kind: ControlKind::Num { min: 0.0, max: 1.6, step: 0.05 } },
+            Control::glow("spikes_glow", "Spikes"),
             Control { key: "spray", label: "Eruption spray", group: "Debris", help: "How many shards spray out as each cluster bursts up.", kind: ControlKind::Num { min: 0.0, max: 2.0, step: 0.1 } },
             Control { key: "break_shards", label: "Shatter shards", group: "Debris", help: "How many shards fly when the blades shatter.", kind: ControlKind::Num { min: 0.0, max: 2.0, step: 0.1 } },
+            Control::glow("debris_glow", "Debris"),
             Control { key: "palette", label: "Palette", group: "Colour", help: "Colours from dark to bright.", kind: ControlKind::Palette },
         ],
         ..Meta::DEFAULT
@@ -62,11 +65,14 @@ const SIDE_LEAN: [f64; 2] = [0.0, 0.12];
 const SIDE_W: f64 = 0.55;
 // `out_back_s(.., 2.2)` overshoots its end by this much on the way
 const GROW_MAX: f64 = 1.16;
-// the frost: dots up to `FROST_UP` and down `FROST_DOWN` (scale; least), the floor glows
+// the frost: dots up to `FROST_UP` and down `FROST_DOWN` (scale; least)
 const FROST_UP: f64 = 2.6;
 const FROST_DOWN: [f64; 2] = [2.0, 4.0];
-const FROST_GLOWS: [(f64, f64); 2] = [(-2.0, 16.0), (-1.0, 7.0)];
-const FLOOR_GLOW: (f64, f64) = (-3.0, 26.0);
+// the pixels of each light source that can sit within one block of the halo's cells: the frost line, the blades, the
+// pieces and glints of the shatter
+const WAVE_PX: f64 = 200.0;
+const SPIKES_PX: f64 = 800.0;
+const DEBRIS_PX: f64 = 200.0;
 // the start puff, the streaks and flakes at the head, the vapour at the head: (start across, up, speed, life, size)
 type Ranges6 = ([f64; 2], [f64; 2], [f64; 2], [f64; 2], [f64; 2], [f64; 2]);
 const START_PUFF: Ranges6 = ([0.0, 6.0], [0.0, 3.0], [10.0, 60.0], [2.0, 12.0], [0.4, 0.7], [2.0, 3.2]);
@@ -129,7 +135,6 @@ const PANE_PHYS: (f64, f64, f64) = (0.9, 0.6, 0.3);
 const PANE_CRUMBLE: [f64; 2] = [0.12, 0.4];
 const PANE_BRITTLE: f64 = 2.0;
 const PANE_LIFE: [f64; 2] = [1.0, 1.4];
-const PANE_GLOW: f64 = 5.0;
 const CHIP_X: f64 = 1.5;
 const CHIP_VX: [f64; 2] = [-60.0, 90.0];
 const CHIP_VY: [f64; 2] = [60.0, 230.0];
@@ -179,39 +184,37 @@ fn envelope(q: f64) -> f64 {
 // tallest cluster
 const BANDS: usize = 10;
 
-// the blades of every cluster at their tallest, leaning furthest and overshooting as they grow, the glows around them,
-// the frost and floor glows along the reach, the lights, the sparkles on the tips, and what flies: the head's streaks,
-// flakes and puffs, each cluster's shards, puff, flakes and glints, the tremble's shards, the shatter's pieces (their
+// the blades of every cluster at their tallest, leaning furthest and overshooting as they grow, the frost along the
+// reach, the washes of light over the field, the sparkles on the tips, the light the frost, blades and pieces throw,
+// and what flies: the head's streaks, flakes and puffs, each cluster's shards, puff, flakes and glints, the tremble's shards, the shatter's pieces (their
 // centres flown by the engine, plus a piece's longest reach from its centre) with their splinters, chips, puffs and
 // glints, and the twinkles off every bit; the clusters in slices of the reach, as tall as the envelope lets them be
 // there; reach, height, width and lean move them
 fn extent(o: &Opts) -> Extent {
     let (rch, height, wk, lk) = (o.num("reach"), o.num("height"), o.num("width"), o.num("lean"));
     let (x0, x1) = (CLUSTER_X, rch - CLUSTER_END);
-    let mut e = Extent::ZERO;
-    for fx in [0.0, rch] {
-        for (y, r) in FROST_GLOWS {
-            e = e.union(reach(fx, y, r));
+    let frost = Extent::new(4.0, js::round(FROST_UP * 1.0 + 1.0) + 1.0, rch + 2.0, FROST_DOWN[0] + FROST_DOWN[1] + 1.0);
+    let mut e = frost;
+    // the washes of light the shatter throws over the field have no source drawn there: raw lights at the spikes' strength
+    if o.num("spikes_glow") > 0.0 {
+        for i in 0..5 {
+            e = e.union(reach(rch * (i as f64 + 0.5) / 5.0, -18.0, 40.0));
         }
-        e = e.union(reach(fx, FLOOR_GLOW.0, FLOOR_GLOW.1));
     }
-    e = e.union(Extent::new(4.0, js::round(FROST_UP * 1.0 + 1.0) + 1.0, rch + 2.0, FROST_DOWN[0] + FROST_DOWN[1] + 1.0));
-    for i in 0..5 {
-        e = e.union(reach(rch * (i as f64 + 0.5) / 5.0, -18.0, 40.0));
-    }
-    e = e.union(reach(4.0, -4.0, 26.0));
     // the head
     let sx = START_PUFF;
     let start = Fly::at(0.0, 0.0, sx.4[1]).x(sx.0[0], sx.0[1]).y(-sx.1[1], -sx.1[0]).speed(sx.2, [-sx.3[1], -sx.3[0]]);
     e = e.union(dust(&start, sx.5[1] * HAZE));
     let streak = Fly::at(0.0, 0.0, STREAK_LIFE[1]).x(-STREAK_BACK[1], rch - 1.0 - STREAK_BACK[0]).y(-STREAK_Y[1], -STREAK_Y[0]).speed(STREAK_VX, [-STREAK_VY[1], -STREAK_VY[0]]);
-    e = e.union(flight(&streak, 0.0, -3.0).grow(8.0));
+    let streaks = flight(&streak, 0.0, -3.0).grow(8.0);
+    e = e.union(streaks);
     let head = |life: f64| Fly::at(0.0, 0.0, life).x(0.0, rch - 1.0);
     let hf = head(HEAD_FLAKE_LIFE[1]).y(-1.0, -1.0).speed(HEAD_FLAKE_VX, [-HEAD_FLAKE_VY[1], -HEAD_FLAKE_VY[0]]);
     e = e.union(flake(&hf));
     let hp = head(HEAD_PUFF_LIFE[1]).y(-HEAD_PUFF_Y[1], -HEAD_PUFF_Y[0]).speed(HEAD_PUFF_VX, [-HEAD_PUFF_VY[1], -HEAD_PUFF_VY[0]]);
     e = e.union(dust(&hp, HEAD_PUFF_SIZE[1] * HAZE));
     let mut debris = Extent::ZERO;
+    let (mut spikes, mut pieces_lit) = (Extent::ZERO, Extent::ZERO);
     for band in 0..BANDS {
         let (xa, xb) = (x0 + (x1 - x0) * band as f64 / BANDS as f64, x0 + (x1 - x0) * (band + 1) as f64 / BANDS as f64);
         let (qa, qb) = (xa / rch, xb / rch);
@@ -224,10 +227,12 @@ fn extent(o: &Opts) -> Extent {
         let (bx0, bx1) = (xa - SIDE_DX[1] * w, xb + BACK_DX[1] * w);
         let blades = blade_reach(bx0 + lean_lo - 1.0, 0.0, bx1 + lean_hi + 1.0, -hmax * GROW_MAX, w);
         e = e.union(blades);
+        spikes = spikes.union(blades);
         let (lx0, lx1) = (xa, xb + MAIN_LEAN[1] * hmax * lk);
         for lx in [lx0, lx1] {
-            e = e.union(reach(lx, -0.45 * hmax, 0.9 * hmax + 10.0)).union(reach(lx, -2.0, 14.0)).union(reach(lx, -0.4 * hmax, 16.0 + 0.6 * hmax));
-            e = e.union(reach(lx, -0.5 * hmax, 54.0)).union(reach(lx, -0.5 * hmax, 22.0 + hmax)).union(reach(lx, -hmax, sparkle_r(6.0)));
+            let tip = reach(lx, -hmax, sparkle_r(6.0));
+            e = e.union(tip);
+            spikes = spikes.union(tip);
         }
         // each cluster's burst
         let k = 0.45 + hmax / 44.0;
@@ -240,7 +245,9 @@ fn extent(o: &Opts) -> Extent {
         let flakes = cl(BURST_FLAKE_LIFE[1], BURST_FLAKE_X).y(-hmax * 0.5, -2.0).speed(BURST_FLAKE_VX, [-BURST_FLAKE_VY[1], -BURST_FLAKE_VY[0]]);
         e = e.union(flake(&flakes));
         let glint = Fly::at(0.0, 0.0, BURST_GLINT_LIFE[1]).x(lx0, lx1).y(-hmax * 0.96, -hmax * 0.96).speed([0.0; 2], [-BURST_GLINT_VY; 2]);
-        e = e.union(twinkle(&glint, BURST_GLINT_SIZE[1]));
+        let wink = twinkle(&glint, BURST_GLINT_SIZE[1]);
+        e = e.union(wink);
+        pieces_lit = pieces_lit.union(wink);
         let big = cl(BIG_PUFF_LIFE[1], BIG_PUFF_X).y(-BIG_PUFF_Y[1], -BIG_PUFF_Y[0]).speed(BIG_PUFF_VX, [-BIG_PUFF_VY[1], -BIG_PUFF_VY[0]]);
         e = e.union(dust(&big, BIG_PUFF_SIZE[1] * HAZE));
         let shake = cl(SHAKE_LIFE[1], SHAKE_X).y(-hmax * SHAKE_DOWN, -4.0).speed([-SHAKE_VX, SHAKE_VX], [-SHAKE_VY, 0.0]);
@@ -252,7 +259,9 @@ fn extent(o: &Opts) -> Extent {
         let bp = flung.speed(BREAK_PUFF_VX, [-BREAK_PUFF_VY[1], -BREAK_PUFF_VY[0]]);
         e = e.union(dust(&bp, BREAK_PUFF_SIZE[1] * (0.7 + hmax / 60.0) * HAZE));
         let bg = cl(BREAK_GLINT_LIFE[1], BREAK_PUFF_X).y(-hmax, -4.0).speed([-BREAK_GLINT_VX, BREAK_GLINT_VX], [-BREAK_GLINT_VY[1], -BREAK_GLINT_VY[0]]);
-        e = e.union(twinkle(&bg, BREAK_GLINT_SIZE[1]));
+        let wink = twinkle(&bg, BREAK_GLINT_SIZE[1]);
+        e = e.union(wink);
+        pieces_lit = pieces_lit.union(wink);
         let bf = cl(BREAK_FLAKE_LIFE[1], BREAK_PUFF_X).y(-hmax, -4.0).speed(BREAK_FLAKE_VX, [-BREAK_FLAKE_VY[1], -BREAK_FLAKE_VY[0]]);
         e = e.union(flake(&bf));
         let chip = Fly::at(0.0, 0.0, CHIP_LIFE[1]).x(bx0 - CHIP_X, bx1 + lean_hi + CHIP_X).y(-hmax, 0.0).speed(CHIP_VX, [-CHIP_VY[1], -CHIP_VY[0]]);
@@ -267,18 +276,26 @@ fn extent(o: &Opts) -> Extent {
             shard(&Fly::at(0.0, -1.0, SPLINTER_LIFE[1]).x(-SPLINTER_X, SPLINTER_X).speed([k - SPLINTER_VX, k + SPLINTER_VX], [-SPLINTER_VY[1], -SPLINTER_VY[0]]), SPLINTER_PHYS.0, SPLINTER_PHYS.1, SPLINTER_PHYS.2, SPLINTER_S[1])
         };
         let (centres, events, splinters) = pane_centres(&launch, PANE_PHYS, 0.0, Some(PANE_CRUMBLE[1]), PANE_BRITTLE, shed);
-        e = e.union(centres.grow(centroid_reach(js::hypot(piece, w)) + PANE_GLOW + 1.0));
+        let lit = centres.grow(centroid_reach(js::hypot(piece, w)) + 1.0);
+        e = e.union(lit);
+        pieces_lit = pieces_lit.union(lit);
         debris = debris.union(splinters);
         let crumble = Fly::at(0.0, -1.0, CRUMBLE_LIFE[1]).speed([-CRUMBLE_VX, CRUMBLE_VX], [-CRUMBLE_VY[1], -CRUMBLE_VY[0]]);
         e = e.union(events.plus(dust(&crumble, CRUMBLE_SIZE[1] * HAZE)));
         let land = Fly::at(0.0, -1.0, LAND_LIFE[1]).speed([-LAND_VX, LAND_VX], [-LAND_VY[1], -LAND_VY[0]]);
         e = e.union(events.plus(dust(&land, LAND_SIZE[1] * HAZE)));
         let lg = Fly::at(0.0, -LAND_GLINT.0, LAND_GLINT.1[1]).speed([0.0; 2], [-5.0; 2]);
-        e = e.union(events.plus(twinkle(&lg, LAND_GLINT.2[1])));
+        let wink = events.plus(twinkle(&lg, LAND_GLINT.2[1]));
+        e = e.union(wink);
+        pieces_lit = pieces_lit.union(wink);
     }
     e = e.union(debris);
     let wink = Fly::at(0.0, -1.0, WINK.1[1]).speed([0.0; 2], [-WINK.0; 2]);
-    e.union(debris.plus(twinkle(&wink, WINK.2[1])))
+    let winks = debris.plus(twinkle(&wink, WINK.2[1]));
+    e = e.union(winks);
+    e = e.union(halo_reach(frost.union(streaks), WAVE_PX, o.num("wave_glow")));
+    e = e.union(halo_reach(spikes, SPIKES_PX, o.num("spikes_glow")));
+    e.union(halo_reach(pieces_lit.union(winks), DEBRIS_PX, o.num("debris_glow")))
 }
 
 struct BladeDef {
@@ -341,6 +358,7 @@ struct Spikes {
     ps: Particles,
     bits: Bits,
     lights: Lights,
+    glow: [f64; 3],
     panes: Panes,
     clusters: Vec<Cluster>,
     crest: usize,
@@ -355,7 +373,12 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
     let c = fit(&o.ramp("palette"), 8);
     let r = Rng::new(o.num("seed"));
     let reach = o.num("reach");
-    let ps = Particles::new(ParticlesOpts { rng: Some(r.clone()), ground: Some(Box::new(|_| 0.0)), sparks: Some(vec![c[7], c[6], c[5], c[4]]), haze: Some(c[5]), ..Default::default() });
+    let mut ps = Particles::new(ParticlesOpts { rng: Some(r.clone()), ground: Some(Box::new(|_| 0.0)), sparks: Some(vec![c[7], c[6], c[5], c[4]]), haze: Some(c[5]), ..Default::default() });
+    let glow = [o.num("wave_glow"), o.num("spikes_glow"), o.num("debris_glow")];
+    // the head's streaks are the wave's, the glints and the haze the debris'
+    ps.glow[P::STREAK as usize] = glow[0];
+    ps.glow[P::STAR as usize] = glow[2];
+    ps.glow[P::VAPOUR as usize] = glow[2];
     let bits = Bits::new(BitsOpts { ground: Some(Box::new(|_| 0.0)) });
     let panes = Panes::new(Some(Box::new(|_| 0.0)));
     let env = envelope;
@@ -402,7 +425,7 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
             crest = i;
         }
     }
-    Box::new(Spikes { c, r, reach, ps, bits, lights: Lights::new(), panes, clusters, crest, t: 0.0, broke: false, trembled: false, spray: o.num("spray"), debris: o.num("break_shards") })
+    Box::new(Spikes { c, r, reach, ps, bits, lights: Lights::new(), glow, panes, clusters, crest, t: 0.0, broke: false, trembled: false, spray: o.num("spray"), debris: o.num("break_shards") })
 }
 
 fn pose(t: f64, c: &Cluster, b: &BladeDef) -> BladePose {
@@ -438,15 +461,7 @@ impl Spikes {
                         continue;
                     }
                     let gl = (t - SHIMMER - cl.q * 0.34) / 0.2;
-                    blade(p, s.x + jx, 0.0, s.tx + jx, s.ty, b.w, c, &BladeOpts { white: s.white, jag: b.jag, dim: if b.back { 1.0 } else { 0.0 }, glint: if (0.0..=1.0).contains(&gl) { gl } else { -1.0 }, ..BladeOpts::default() });
-                }
-                if pass == 2 {
-                    let pop = clamp01(1.0 - (t - cl.t0) / 0.15);
-                    let wh = t >= FLASH;
-                    p.glow(cl.x + cl.main().lean * 0.4, -cl.h * 0.45, cl.h * 0.9 + 10.0, c[4], (0.16 + 0.42 * pop + if wh { 0.4 } else { 0.0 }) * (0.85 + 0.15 * js::sin(t * 3.0 + cl.x)));
-                    if pop > 0.0 {
-                        p.glow(cl.x, -2.0, 14.0, WHITE, 0.55 * pop);
-                    }
+                    p.glowing(self.glow[1], |p| blade(p, s.x + jx, 0.0, s.tx + jx, s.ty, b.w, c, &BladeOpts { white: s.white, jag: b.jag, dim: if b.back { 1.0 } else { 0.0 }, glint: if (0.0..=1.0).contains(&gl) { gl } else { -1.0 }, ..BladeOpts::default() }));
                 }
             }
         }
@@ -486,10 +501,6 @@ impl Spikes {
                 p.dot(x, -1.0, WHITE, 1.0);
             }
             x += 1.0;
-        }
-        if fr < reach && t > START {
-            p.glow(fr, FROST_GLOWS[0].0, FROST_GLOWS[0].1, c[6], 0.6);
-            p.glow(fr, FROST_GLOWS[1].0, FROST_GLOWS[1].1, WHITE, 0.6);
         }
     }
     fn break_blade(&mut self, ci: usize, bi: usize) {
@@ -587,7 +598,6 @@ impl Sim for Spikes {
                 for _ in 0..4 {
                     ps.spawn(P::VAPOUR, r.range(START_PUFF.0[0], START_PUFF.0[1]), -r.range(START_PUFF.1[0], START_PUFF.1[1]), r.range(START_PUFF.2[0], START_PUFF.2[1]), -r.range(START_PUFF.3[0], START_PUFF.3[1]), r.range(START_PUFF.4[0], START_PUFF.4[1]), c[6], r.range(START_PUFF.5[0], START_PUFF.5[1]), 0.0, 0);
                 }
-                self.lights.add(4.0, -4.0, 26.0, c[5], 0.6, 0.25);
             }
             let fr = reach * (1.0 - js::pow(1.0 - seg(t, START, START + RUN), 1.7));
             if t > START && fr < reach - 1.0 {
@@ -637,9 +647,7 @@ impl Sim for Spikes {
                 if cl.h > 16.0 {
                     ps.spawn(P::STAR, cl.x + cl.main().lean, -cl.h * 0.96, 0.0, -BURST_GLINT_VY, r.range(BURST_GLINT_LIFE[0], BURST_GLINT_LIFE[1]), WHITE, r.range(BURST_GLINT_SIZE[0], BURST_GLINT_SIZE[1]), 0.08, 0);
                 }
-                self.lights.add(cl.x, -cl.h * 0.4, 16.0 + cl.h * 0.6, c[5], 0.5, 0.18);
                 if big {
-                    self.lights.add(cl.x, -cl.h * 0.5, 54.0, WHITE, 0.5, 0.14);
                     for _ in 0..4 {
                         ps.spawn(P::VAPOUR, cl.x + r.range(-BIG_PUFF_X, BIG_PUFF_X), -r.range(BIG_PUFF_Y[0], BIG_PUFF_Y[1]), r.range(BIG_PUFF_VX[0], BIG_PUFF_VX[1]), -r.range(BIG_PUFF_VY[0], BIG_PUFF_VY[1]), r.range(BIG_PUFF_LIFE[0], BIG_PUFF_LIFE[1]), c[6], r.range(BIG_PUFF_SIZE[0], BIG_PUFF_SIZE[1]), 0.0, 0);
                     }
@@ -694,10 +702,9 @@ impl Sim for Spikes {
                 for _ in 0..2 {
                     ps.spawn(P::FLAKE, cl.x + r.range(-BREAK_PUFF_X, BREAK_PUFF_X), -r.range(4.0, cl.h), r.range(BREAK_FLAKE_VX[0], BREAK_FLAKE_VX[1]), -r.range(BREAK_FLAKE_VY[0], BREAK_FLAKE_VY[1]), r.range(BREAK_FLAKE_LIFE[0], BREAK_FLAKE_LIFE[1]), if r.chance(0.6) { WHITE } else { c[6] }, r.range(0.5, 1.5), 0.0, 0);
                 }
-                self.lights.add(cl.x, -cl.h * 0.5, 22.0 + cl.h, WHITE, 0.45, 0.12);
             }
             for i in 0..5 {
-                self.lights.add((reach * (i as f64 + 0.5)) / 5.0, -18.0, 40.0, self.c[4], 0.4, 0.5);
+                self.lights.add((reach * (i as f64 + 0.5)) / 5.0, -18.0, 40.0, self.c[4], 0.4 * self.glow[1], 0.5);
             }
         }
         let (c, r) = (&self.c, &self.r);
@@ -734,26 +741,23 @@ impl Sim for Spikes {
         true
     }
     fn draw_back(&mut self, p: &mut Painter, _t: f64, _o: &Opts) {
-        self.draw_frost(p);
+        p.glowing(self.glow[0], |p| self.draw_frost(p));
         p.on(Layer::Base);
-        self.ps.draw(p, Some(Pass::Back));
+        p.glowing(1.0, |p| self.ps.draw(p, Some(Pass::Back)));
     }
     fn draw(&mut self, p: &mut Painter, _t: f64, _o: &Opts) {
         let (t, c) = (self.t, &self.c);
         self.draw_clusters(p);
-        let k = (1.0 - smooth(MELT, MELT + 0.9, t)) * smooth(START, START + 0.3, t);
-        let fr = self.front(t);
-        for i in 0..6 {
-            p.glow((fr * (i as f64 + 0.5)) / 6.0, FLOOR_GLOW.0, FLOOR_GLOW.1, c[4], 0.15 * k);
-        }
         if (FLASH..SHATTER + 0.1).contains(&t) {
-            for cl in &self.clusters {
-                sparkle(p, cl.x + cl.main().lean, -cl.h, 6.0 * (1.0 - clamp01((t - FLASH) / 0.16)), c[6], c[4], 0.4);
-            }
+            p.glowing(self.glow[1], |p| {
+                for cl in &self.clusters {
+                    sparkle(p, cl.x + cl.main().lean, -cl.h, 6.0 * (1.0 - clamp01((t - FLASH) / 0.16)), c[6], c[4], 0.0);
+                }
+            });
         }
-        self.panes.draw(p, c);
+        p.glowing(self.glow[2], |p| self.panes.draw(p, c));
         self.bits.draw(p);
-        self.ps.draw(p, Some(Pass::Front));
+        p.glowing(1.0, |p| self.ps.draw(p, Some(Pass::Front)));
         self.lights.draw(p);
     }
 }

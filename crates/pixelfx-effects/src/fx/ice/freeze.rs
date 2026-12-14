@@ -2,7 +2,7 @@
 // with ice dust and glints) is adapted from Sprite Fusion's open-source ice
 // (https://www.spritefusion.com/pixel-art-vfx/ice), MIT License, Copyright (c) 2026 Hugo Duprez.
 use super::lib_::{centroid, draw_fractures, end_by, fractures, ice_of, in_poly, pane_centres, piece_reach, sparkle_r, split_poly, Centroid, DrawFracOpts, FracOpts, Pane, PaneEv, Panes};
-use pixelfx::core::bounds::{box_reach, dust, flake, flight, reach, shard, twinkle, Fly};
+use pixelfx::core::bounds::{box_reach, dust, flake, flight, halo_reach, reach, shard, twinkle, Fly};
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -19,19 +19,21 @@ pub static EFFECT: Effect = Effect {
         fps: 30.0,
         bg: "ground",
         actor: 2,
-        options: r##"{ "palette": ["#151a3d", "#212f6b", "#2c58aa", "#3a8bd8", "#62c8f4", "#a6ecff", "#dcfbff", "#ffffff"], "frost": 38, "tufts": 0.42, "glow": 0.22, "cracks": 3, "long_cracks": 6, "chunk_size": 1, "force": 1, "shards": 50, "dust": 12, "flurry": 18, "glints": 7, "seed": 5 }"##,
+        options: r##"{ "palette": ["#151a3d", "#212f6b", "#2c58aa", "#3a8bd8", "#62c8f4", "#a6ecff", "#dcfbff", "#ffffff"], "frost": 38, "tufts": 0.42, "cracks": 3, "long_cracks": 6, "chunk_size": 1, "force": 1, "shards": 50, "dust": 12, "flurry": 18, "glints": 7, "frost_glow": 1, "cracks_glow": 1, "burst_glow": 1, "seed": 5 }"##,
         controls: &[
             Control { key: "frost", label: "Frost reach", group: "Frost", help: "How far the frost races out along the floor.", kind: ControlKind::Num { min: 20.0, max: 75.0, step: 1.0 } },
             Control { key: "tufts", label: "Frost tufts", group: "Frost", help: "How many of the character's edge pixels grow frost tufts.", kind: ControlKind::Num { min: 0.0, max: 1.0, step: 0.02 } },
-            Control { key: "glow", label: "Cold glow", group: "Frost", help: "Strength of the cold light round the frozen block.", kind: ControlKind::Num { min: 0.0, max: 0.5, step: 0.02 } },
+            Control::glow("frost_glow", "Frost"),
             Control { key: "cracks", label: "Impact cracks", group: "Cracks", help: "Short cracks that first appear in the block.", kind: ControlKind::Count { min: 1, max: 8 } },
             Control { key: "long_cracks", label: "Long cracks", group: "Cracks", help: "Long cracks racing across the block before it bursts.", kind: ControlKind::Count { min: 1, max: 10 } },
+            Control::glow("cracks_glow", "Cracks"),
             Control { key: "chunk_size", label: "Chunk size", group: "Burst", help: "How big the pieces are when the block bursts (bigger means fewer).", kind: ControlKind::Num { min: 0.5, max: 2.0, step: 0.05 } },
             Control { key: "force", label: "Burst force", group: "Burst", help: "How hard the pieces are flung.", kind: ControlKind::Num { min: 0.5, max: 1.3, step: 0.05 } },
             Control { key: "shards", label: "Ice shards", group: "Burst", help: "Small shards flung out of the block.", kind: ControlKind::Count { min: 0, max: 120 } },
             Control { key: "dust", label: "Ice dust", group: "Burst", help: "Puffs of ice dust rolling out.", kind: ControlKind::Count { min: 0, max: 24 } },
             Control { key: "flurry", label: "Snow flurry", group: "Burst", help: "Flakes of snow thrown up by the burst.", kind: ControlKind::Count { min: 0, max: 40 } },
             Control { key: "glints", label: "Glints", group: "Burst", help: "Glints that wink in the burst.", kind: ControlKind::Count { min: 0, max: 20 } },
+            Control::glow("burst_glow", "Burst"),
             Control { key: "palette", label: "Palette", group: "Colour", help: "Colours from dark to bright.", kind: ControlKind::Palette },
         ],
         ..Meta::DEFAULT
@@ -79,10 +81,13 @@ const BURST: f64 = 2.52;
 const THAW: f64 = 0.36;
 const MELT: [f64; 2] = [2.95, 3.7];
 const CORE: [f64; 2] = [0.0, -21.0];
-// the jolt of the cracking block, the glow along its edges and at the end of a drawn facet edge
+// the jolt of the cracking block
 const JOLT: f64 = 1.0;
-const GLOW_LINE: f64 = 5.0;
-const FACET_GLOW: f64 = 6.0;
+// the pixels of each light source that can sit within one block of the halo's cells: the block and the character,
+// the cracks, the pieces and glints of the burst
+const FROST_PX: f64 = 1000.0;
+const CRACK_PX: f64 = 300.0;
+const BURST_PX: f64 = 600.0;
 // the floor frost (tuft and root heights as scale, least) and the character's frost feathers (at most `FEATHER_L` long)
 const FROST_TUFT: f64 = 3.4;
 const FROST_ROOT: [f64; 2] = [2.0, 4.0];
@@ -149,7 +154,6 @@ const PANE_AIM: f64 = 0.6;
 const PANE_PHYS: (f64, f64, f64) = (0.85, 0.7, 0.35);
 const PANE_BRITTLE: f64 = 1.0;
 const PANE_LIFE: [f64; 2] = [1.0, 1.45];
-const PANE_GLOW: f64 = 5.0;
 const SHARD_SP: [f64; 2] = [50.0, 130.0];
 const SHARD_AIM: f64 = 0.7;
 const SHARD_LIFT: [f64; 2] = [60.0, 170.0];
@@ -198,10 +202,6 @@ const LAND_PUFF_VY: [f64; 2] = [2.0, 10.0];
 const LAND_PUFF_LIFE: [f64; 2] = [0.4, 0.7];
 const LAND_PUFF_SIZE: [f64; 2] = [1.4, 2.4];
 const LAND_STAR: (f64, f64, [f64; 2], [f64; 2]) = (2.0, 6.0, [0.2, 0.4], [0.8, 1.6]);
-// lights (x, y, r): a facet's, the sealed block's, the crack's, the second wave's, the flash's, the burst's two
-const LIGHTS: [[f64; 3]; 8] = [[0.0, -26.0, 70.0], [CORE[0], CORE[1], 26.0], [CORE[0], CORE[1], 40.0], [CORE[0], CORE[1], 60.0], [CORE[0], CORE[1], 64.0], [CORE[0], CORE[1] - 4.0, 72.0], [0.0, -2.0, 34.0], [CORE[0], CORE[1] - 4.0, 40.0]];
-const FACET_LIGHT: f64 = 16.0;
-const CLIMB_GLOW: (f64, f64) = (38.0, 18.0);
 const TOP_SPARKLE: f64 = 8.0;
 const OVERSHOOT: f64 = 1.2;
 const FLARE: f64 = 34.0;
@@ -246,8 +246,8 @@ const FACET_DEFS: [(&str, f64, f64); 13] = [
     ("n1 p2 i7", 1.0, 0.31),
 ];
 
-// the character (its mask, a frost feather's length on each side), the block with the glow along its edges and the
-// jolt, the floor frost, the lights, glows, sparkle and flare, and what flies: the frost's vapour and streaks, the
+// the character (its mask, a frost feather's length on each side), the block with the jolt, the floor frost, the
+// sparkle and flare, the light the block, the cracks and the burst throw, and what flies: the frost's vapour and streaks, the
 // climb's glints and flakes, each facet's shards, vapour and glint, the sealed block's glints, vapour and flakes, the
 // cracks' shards and glints, and the burst's pieces (centres flown by the engine, plus the longest a facet reaches
 // across) with their splinters, vapour and glints, shards, feather shards, dust, clouds, flurry and glints; the frost's
@@ -259,22 +259,18 @@ fn extent(o: &Opts) -> Extent {
     let pad = FEATHER_L.floor() + 1.0;
     let body = Extent::new(pad - a.x, pad - a.y, a.x + aw + pad, a.y + ah + pad);
     let mut e = body.union(box_reach(-DRIP_X - 1.0, -ah, DRIP_X + 1.0, 1.0));
-    for [x, y] in V {
-        e = e.union(reach(x + JOLT, y, GLOW_LINE)).union(reach(x - JOLT, y, GLOW_LINE)).union(reach(x + JOLT, y, FACET_GLOW)).union(reach(x - JOLT, y, FACET_GLOW));
-    }
-    e = e.union(box_reach(f64::from(X0) - JOLT, f64::from(Y0), f64::from(X1) + JOLT, f64::from(Y1)));
+    let block_box = box_reach(f64::from(X0) - JOLT, f64::from(Y0), f64::from(X1) + JOLT, f64::from(Y1));
+    e = e.union(block_box);
     e = e.union(Extent::new(frost + 2.0, js::round(1.0 + FROST_TUFT) + 1.0, frost + 2.0, FROST_ROOT[0] + FROST_ROOT[1] + 1.0));
-    for [x, y, r] in LIGHTS {
-        e = e.union(reach(x, y, r));
-    }
-    e = e.union(reach(V[5][0], V[5][1], FACET_LIGHT)).union(box_reach(f64::from(X0) - FACET_LIGHT, f64::from(Y0) - FACET_LIGHT, f64::from(X1) + FACET_LIGHT, FACET_LIGHT));
-    e = e.union(reach(0.0, 0.0, CLIMB_GLOW.1 + CLIMB_GLOW.0)).union(reach(0.0, -CLIMB_GLOW.0, CLIMB_GLOW.1));
-    e = e.union(reach(V[5][0], V[5][1], sparkle_r(TOP_SPARKLE * OVERSHOOT))).union(reach(CORE[0], CORE[1], FLARE + 1.5));
+    let sparkle = reach(V[5][0], V[5][1], sparkle_r(TOP_SPARKLE * OVERSHOOT));
+    let flare = reach(CORE[0], CORE[1], FLARE + 1.5);
+    e = e.union(sparkle).union(flare);
     // the frost racing in
     let puff = Fly::at(0.0, 0.0, SNAP_PUFF_LIFE[1]).x(-frost, frost).y(-SNAP_PUFF_Y, 0.0).speed([-SNAP_PUFF_VX[1], SNAP_PUFF_VX[1]], [-SNAP_PUFF_VY, 0.0]);
     e = e.union(dust(&puff, SNAP_PUFF_SIZE[1] * HAZE));
     let streak = Fly::at(0.0, 0.0, SNAP_STREAK_LIFE[1]).x(-frost - SNAP_STREAK_X, frost + SNAP_STREAK_X).y(-SNAP_STREAK_Y[1], -SNAP_STREAK_Y[0]).speed([-SNAP_STREAK_VX[1], SNAP_STREAK_VX[1]], [0.0; 2]);
-    e = e.union(flight(&streak, 0.0, -3.0).grow(8.0));
+    let streaks = flight(&streak, 0.0, -3.0).grow(8.0);
+    e = e.union(streaks);
     // the climb
     let on_body = |life: f64| Fly::at(0.0, 0.0, life).x(a.x, a.x + aw + 1.0).y(a.y, a.y + ah);
     let star = on_body(CLIMB_STAR_LIFE[1]).speed([-CLIMB_STAR_VX, CLIMB_STAR_VX], [-CLIMB_STAR_VY, 0.0]);
@@ -322,7 +318,8 @@ fn extent(o: &Opts) -> Extent {
         shard(&Fly::at(0.0, -1.0, LAND_LIFE[1]).x(-LAND_X, LAND_X).speed([k - LAND_SPREAD, k + LAND_SPREAD], [-LAND_VY[1], -LAND_VY[0]]), LAND_PHYS.0, LAND_PHYS.1, LAND_PHYS.2, LAND_S[1])
     };
     let (centres, events, splinters) = pane_centres(&launch, PANE_PHYS, 0.0, None, PANE_BRITTLE, shed);
-    e = e.union(centres.grow(diameter + PANE_GLOW + 1.0));
+    let pieces = centres.grow(diameter + 1.0);
+    e = e.union(pieces);
     debris = debris.union(splinters);
     let land_puff = Fly::at(0.0, -1.0, LAND_PUFF_LIFE[1]).speed([-LAND_PUFF_VX, LAND_PUFF_VX], [-LAND_PUFF_VY[1], -LAND_PUFF_VY[0]]);
     e = e.union(events.plus(dust(&land_puff, LAND_PUFF_SIZE[1] * HAZE)));
@@ -330,7 +327,14 @@ fn extent(o: &Opts) -> Extent {
     e = e.union(events.plus(twinkle(&land_star, LAND_STAR.3[1])));
     e = e.union(debris);
     let wink = Fly::at(0.0, -1.0, WINK.1[1]).speed([0.0; 2], [-WINK.0; 2]);
-    e.union(debris.plus(twinkle(&wink, WINK.2[1])))
+    let glints = debris.plus(twinkle(&wink, WINK.2[1]));
+    e = e.union(glints);
+    // the light: the block, character and frost's streaks, the cracks (over the block), the burst's pieces, shards,
+    // glints and flare
+    let frost_src = body.union(block_box).union(streaks).union(sparkle);
+    e = e.union(halo_reach(frost_src, FROST_PX, o.num("frost_glow")));
+    e = e.union(halo_reach(block_box, CRACK_PX, o.num("cracks_glow")));
+    e.union(halo_reach(pieces.union(glints).union(flare), BURST_PX, o.num("burst_glow")))
 }
 const OUTLINE: [&str; 11] = ["l0", "l1", "l2", "p1", "n1", "p2", "n2", "p3", "r2", "r1", "r0"];
 const X0: i32 = -18;
@@ -439,7 +443,6 @@ struct Freeze {
     h: usize,
     ps: Particles,
     bits: Bits,
-    lights: Lights,
     panes: Panes,
     ice: Vec<u32>,
     reach: Vec<f32>,
@@ -457,7 +460,7 @@ struct Freeze {
     burst: bool,
     white: bool,
     frost: f64,
-    glow: f64,
+    glow: [f64; 3],
     chunk: f64,
     force: f64,
     shards: usize,
@@ -470,7 +473,11 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
     let c = fit(&o.ramp("palette"), 8);
     let r = Rng::new(o.num("seed"));
     let a = o.actor().unwrap();
-    let ps = Particles::new(ParticlesOpts { rng: Some(r.clone()), ground: Some(Box::new(|_| 0.0)), sparks: Some(vec![c[7], c[6], c[5], c[4]]), haze: Some(c[5]), ..Default::default() });
+    let mut ps = Particles::new(ParticlesOpts { rng: Some(r.clone()), ground: Some(Box::new(|_| 0.0)), sparks: Some(vec![c[7], c[6], c[5], c[4]]), haze: Some(c[5]), ..Default::default() });
+    // the racing frost and its haze are the frost's, the glints the burst's
+    ps.glow[P::STREAK as usize] = o.num("frost_glow");
+    ps.glow[P::VAPOUR as usize] = o.num("frost_glow");
+    ps.glow[P::STAR as usize] = o.num("burst_glow");
     let bits = Bits::new(BitsOpts { ground: Some(Box::new(|_| 0.0)) });
     let panes = Panes::new(Some(Box::new(|_| 0.0)));
 
@@ -652,7 +659,6 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
         h,
         ps,
         bits,
-        lights: Lights::new(),
         panes,
         ice,
         reach,
@@ -670,7 +676,7 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
         burst: false,
         white: false,
         frost: o.num("frost"),
-        glow: o.num("glow"),
+        glow: [o.num("frost_glow"), o.num("cracks_glow"), o.num("burst_glow")],
         chunk: o.num("chunk_size"),
         force: o.num("force"),
         shards: o.num("shards") as usize,
@@ -713,10 +719,8 @@ impl Freeze {
             if y < thaw {
                 continue;
             }
-            p.px(self.ax + x, self.ay + y, if y < thaw + 1.2 && t >= BURST { c[7] } else if age < 0.016 { WHITE } else if age < 0.045 { c[6] } else { self.ice[i] });
-            if age < 0.03 {
-                p.light(self.ax + x, self.ay + y, c[6], 0.3);
-            }
+            // only the pixels the frost has just reached throw light
+            p.glowing(if age < 0.03 { 1.0 } else { 0.0 }, |p| p.px(self.ax + x, self.ay + y, if y < thaw + 1.2 && t >= BURST { c[7] } else if age < 0.016 { WHITE } else if age < 0.045 { c[6] } else { self.ice[i] }));
         }
         if t >= BURST {
             return;
@@ -769,9 +773,6 @@ impl Freeze {
                 let fresh = 1.0 - clamp01((age - 0.03) / 0.1);
                 let g = fg[f as usize];
                 p.blend(fx + jx, fy, if fresh > 0.5 || g > 0.5 { c[6] } else { ff.tint }, ff.alpha + 0.25 * fresh + 0.15 * g);
-                if g > 0.05 {
-                    p.light(fx + jx, fy, c[5], 0.42 * g);
-                }
             }
         }
         for e in &self.edges {
@@ -782,10 +783,8 @@ impl Freeze {
             let [x1, y1] = V[e.b];
             let fresh = e.fs.iter().any(|&f| t - self.facets[f].at < 0.1 || fg[f] > 0.6);
             if e.outer && e.lit < 0.0 && !wh {
-                p.line(x0 + jx + 1.0, y0, x1 + jx + 1.0, y1, c[1], 1.0);
-            }
-            if e.outer {
-                p.glow_line(x0 + jx, y0, x1 + jx, y1, GLOW_LINE, c[4], 0.1);
+                // the dark underline throws no light
+                p.glowing(0.0, |p| p.line(x0 + jx + 1.0, y0, x1 + jx + 1.0, y1, c[1], 1.0));
             }
             let col = if wh {
                 c[6]
@@ -821,18 +820,26 @@ impl Freeze {
                 let v = js::min(1.0, left / l);
                 left -= l;
                 p.line(x0 + jx, y0, x0 + jx + (x1 - x0) * v, y0 + (y1 - y0) * v, WHITE, 1.0);
-                if v < 1.0 {
-                    p.glow(x0 + jx + (x1 - x0) * v, y0 + (y1 - y0) * v, FACET_GLOW, c[6], 0.6);
-                }
                 k += 1;
             }
         }
-        if t >= CRACK && !wh {
-            draw_fractures(p, &self.cracks, (t - CRACK) * 150.0, c, &DrawFracOpts { ox: jx, ..DrawFracOpts::default() });
+    }
+    /// The cracks racing through the block: they light themselves.
+    fn draw_cracks(&self, p: &mut Painter) {
+        let (t, c) = (self.t, &self.c);
+        if t >= BURST || t < SEAL - 0.08 {
+            return;
         }
-        if t >= CRACK2 && !wh {
-            draw_fractures(p, &self.cracks2, (t - CRACK2) * 190.0, c, &DrawFracOpts { ox: jx, ..DrawFracOpts::default() });
-        }
+        let jx = self.jolt();
+        let wh = t >= FLASH;
+        p.glowing(self.glow[1], |p| {
+            if t >= CRACK && !wh {
+                draw_fractures(p, &self.cracks, (t - CRACK) * 150.0, c, &DrawFracOpts { ox: jx, ..DrawFracOpts::default() });
+            }
+            if t >= CRACK2 && !wh {
+                draw_fractures(p, &self.cracks2, (t - CRACK2) * 190.0, c, &DrawFracOpts { ox: jx, ..DrawFracOpts::default() });
+            }
+        });
     }
 }
 
@@ -846,7 +853,6 @@ impl Sim for Freeze {
         let (frost, chunk, force, shards, dust, flurry, glints) = (self.frost, self.chunk, self.force, self.shards, self.dust, self.flurry, self.glints);
         let ps = &mut self.ps;
         let bits = &mut self.bits;
-        let lights = &mut self.lights;
         if t < SNAP {
             for s in [-1.0, 1.0] {
                 let x = s * frost * (1.0 - t / SNAP);
@@ -907,11 +913,9 @@ impl Sim for Freeze {
                 ps.spawn(P::VAPOUR, cc.x, -1.0, js::sign(sx) * r.range(FORM_PUFF_VX[0], FORM_PUFF_VX[1]), -r.range(FORM_PUFF_VY[0], FORM_PUFF_VY[1]), r.range(FORM_PUFF_LIFE[0], FORM_PUFF_LIFE[1]), c[6], r.range(FORM_PUFF_SIZE[0], FORM_PUFF_SIZE[1]), 0.0, 0);
             }
             ps.spawn(P::STAR, cc.x + r.range(-FORM_STAR.0, FORM_STAR.0), cc.y + r.range(-FORM_STAR.0, FORM_STAR.0), 0.0, -FORM_STAR.1, r.range(FORM_STAR.2[0], FORM_STAR.2[1]), WHITE, r.range(FORM_STAR.3[0], FORM_STAR.3[1]), 0.0, 0);
-            lights.add(cc.x, cc.y, FACET_LIGHT, c[6], 0.4, 0.12);
         }
         if !self.sealed && self.formed == self.facets.len() {
             self.sealed = true;
-            lights.add(LIGHTS[0][0], LIGHTS[0][1], LIGHTS[0][2], c[5], 0.6, 0.4);
             for _ in 0..5 {
                 ps.spawn(P::STAR, r.range(-SEAL_STAR.0, SEAL_STAR.0), -r.range(SEAL_STAR.1[0], SEAL_STAR.1[1]), r.range(-SEAL_STAR.2, SEAL_STAR.2), -r.range(0.0, SEAL_STAR.3), r.range(SEAL_STAR.4[0], SEAL_STAR.4[1]), if r.chance(0.5) { WHITE } else { c[6] }, r.range(SEAL_STAR.5[0], SEAL_STAR.5[1]), 0.0, 0);
             }
@@ -931,7 +935,6 @@ impl Sim for Freeze {
         }
         if self.struck == 0 && t >= CRACK {
             self.struck = 1;
-            lights.add(LIGHTS[1][0], LIGHTS[1][1], LIGHTS[1][2], WHITE, 0.4, 0.1);
             for _ in 0..4 {
                 bits.add(Bit {
                     kind: B::SHARD,
@@ -953,19 +956,15 @@ impl Sim for Freeze {
         }
         if self.struck == 1 && t >= CRACK2 {
             self.struck = 2;
-            lights.add(LIGHTS[2][0], LIGHTS[2][1], LIGHTS[2][2], c[6], 0.35, 0.16);
             for _ in 0..3 {
                 ps.spawn(P::STAR, r.range(-CRACK_STAR.0, CRACK_STAR.0), -r.range(CRACK_STAR.1[0], CRACK_STAR.1[1]), 0.0, -CRACK_STAR.2, r.range(CRACK_STAR.3[0], CRACK_STAR.3[1]), WHITE, r.range(CRACK_STAR.4[0], CRACK_STAR.4[1]), 0.0, 0);
             }
         }
         if !self.white && t >= FLASH {
             self.white = true;
-            lights.add(LIGHTS[3][0], LIGHTS[3][1], LIGHTS[3][2], WHITE, 0.9, 0.1);
         }
         if !self.burst && t >= BURST {
             self.burst = true;
-            lights.add(LIGHTS[4][0], LIGHTS[4][1], LIGHTS[4][2], WHITE, 0.85, 0.14);
-            lights.add(LIGHTS[5][0], LIGHTS[5][1], LIGHTS[5][2], c[4], 0.55, 0.6);
             for ff in &self.facets {
                 for part in chop(r, ff.pts.clone(), 0, 20.0 * chunk) {
                     let m = centroid(&part);
@@ -1101,7 +1100,6 @@ impl Sim for Freeze {
                 }
             }
         });
-        lights.update(dt);
         end_by(t, DUR, &mut [ps, bits, &mut self.panes]);
     }
     fn has_draw_back(&self) -> bool {
@@ -1114,34 +1112,30 @@ impl Sim for Freeze {
             floor_frost(p, &self.c, t, out, self.frost);
         }
         p.on(Layer::Base);
-        self.ps.draw(p, Some(Pass::Back));
+        p.glowing(1.0, |p| self.ps.draw(p, Some(Pass::Back)));
     }
     fn draw(&mut self, p: &mut Painter, _t: f64, _o: &Opts) {
         let (t, c) = (self.t, &self.c);
-        self.draw_character(p);
-        self.draw_block(p);
-        let hold = smooth(CLIMB[0], SEAL, t) * (1.0 - smooth(BURST, BURST + 0.6, t));
-        let crk = smooth(CRACK, FLASH, t);
-        if hold > 0.0 {
-            p.glow(LIGHTS[6][0], LIGHTS[6][1], LIGHTS[6][2], c[4], self.glow * hold * (0.85 + 0.15 * js::sin(t * 3.0)));
-            p.glow(LIGHTS[7][0], LIGHTS[7][1], LIGHTS[7][2], c[3], (self.glow + 0.1 * crk) * hold);
-        }
-        if t > CLIMB[0] && t < CLIMB[1] {
-            p.glow(0.0, -CLIMB_GLOW.0 * ease::out_quad(seg(t, CLIMB[0], CLIMB[1])), CLIMB_GLOW.1, c[5], 0.28);
-        }
-        let top = self.facets[self.facets.len() - 1].at;
-        let g = t - top;
-        if g > 0.0 && g < 0.3 {
-            let p2 = V[vi("p2")];
-            sparkle(p, p2[0], p2[1], TOP_SPARKLE * ease::out_back(js::min(1.0, g / 0.06)) * (1.0 - g / 0.3), c[6], c[4], 0.6);
-        }
-        if (FLASH..BURST + 0.16).contains(&t) {
-            let a = clamp01((t - FLASH) / 0.22);
-            flare(p, CORE[0], CORE[1], FLARE * js::pow(1.0 - a, 1.4), 1.0 - a, c);
-        }
-        self.panes.draw(p, c);
-        self.bits.draw(p);
-        self.ps.draw(p, Some(Pass::Front));
-        self.lights.draw(p);
+        // the character and the block, the cold light round them
+        p.glowing(self.glow[0], |p| {
+            self.draw_character(p);
+            self.draw_block(p);
+            let top = self.facets[self.facets.len() - 1].at;
+            let g = t - top;
+            if g > 0.0 && g < 0.3 {
+                let p2 = V[vi("p2")];
+                sparkle(p, p2[0], p2[1], TOP_SPARKLE * ease::out_back(js::min(1.0, g / 0.06)) * (1.0 - g / 0.3), c[6], c[4], 0.0);
+            }
+        });
+        self.draw_cracks(p);
+        p.glowing(self.glow[2], |p| {
+            if (FLASH..BURST + 0.16).contains(&t) {
+                let a = clamp01((t - FLASH) / 0.22);
+                flare(p, CORE[0], CORE[1], FLARE * js::pow(1.0 - a, 1.4), 1.0 - a, c);
+            }
+            self.panes.draw(p, c);
+            self.bits.draw(p);
+        });
+        p.glowing(1.0, |p| self.ps.draw(p, Some(Pass::Front)));
     }
 }
