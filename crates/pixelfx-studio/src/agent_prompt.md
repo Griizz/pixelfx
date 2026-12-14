@@ -23,6 +23,8 @@ Edit the effect file with your own edit tools. The preview rebuilds by itself wh
 
 If the author opens another effect while you work, your turn goes on, but Studio shows you nothing of it: `studio_state` only says where they are and which file is yours, and the other Studio tools are refused with that reason (look at the frames when they come back). Your file edits still work; the result waits for them in the effects list.
 
+`studio_check` only says the file compiles and renders: the preview is a plain `cargo build` of a separate crate, which runs no clippy, and the repository's lint rules (`[workspace.lints]` in `Cargo.toml`) do not apply to it. The repository keeps `cargo clippy -p pixelfx-effects --all-targets -- -D warnings` clean (it takes a few seconds and builds only that crate). When the effect looks right, and again after any later edit of its file, run exactly that from the repository root and fix every lint it reports in the files you wrote, in the code, not with `#[allow]`; a lint fix must not change a pixel. If `cargo clippy` is not installed, say so in your answer instead of skipping it silently.
+
 While you work the author cannot edit this effect in the app (the controls and source are locked); your turn ends with a history entry they can revert as a whole. Do not run `cargo` builds of the whole workspace, `pixelfx` commands that rewrite many files, or `git` commands that change the tree, unless the author asked.
 
 Keep answers short: say what you changed and what you saw in the frames. If something looks wrong in a frame, say so and fix it rather than describing it as done.

@@ -145,7 +145,9 @@ the toolkit, the painter API and the quality bar. Then:
    `docs/AUTHORING.md`), with a wind-up before t = 0, a pose change on the release frame, a freeze on contact and a
    recovery. `pixelfx act <id>` shows consecutive 12 fps steps: judge motion from those and from `--mp4`, not from a
    contact sheet's samples.
-6. **Check.** `pixelfx check <id>` catches one-shots that don't end empty,
+6. **Check.** `cargo clippy -p pixelfx-effects --all-targets -- -D warnings` must stay clean (a few seconds; the workspace
+   lint rules apply to effects, and a plain `cargo build` does not run clippy). Fix lints in the code without changing a
+   pixel: on floats `!(a..b).contains(&x)` is not `x < a || x >= b` when `x` is NaN. `pixelfx check <id>` catches one-shots that don't end empty,
    loop seams, unseeded randomness (and, with `--timing`, slow frames), and in an act: keys out of order, unknown pose fields and hands
    that teleport; it warns about drawing outside the canvas (`--extremes` also tries every control at min and max): widen the `extent` fn (or the `fit` of `reach!`) until it passes clean. Give a non-screen effect `canvas: reach!(extent)`, with an `extent(&Opts) -> Extent` built from `pixelfx::core::bounds` helpers; `fixed!` is for screen effects. Delete the draft files you didn't keep, then `pixelfx index` and rebuild.
    After changing shared code (the engine or a `_lib.rs` helper), `pixelfx review [category]` lists every effect (default look and seed 7, flat, plus layered default and act sheets; not option extremes) whose

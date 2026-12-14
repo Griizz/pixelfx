@@ -45,6 +45,6 @@ A desktop app (GPUI through `gpui-kit`, behind the cargo feature `gui`) to build
 ## Verification
 - Run: `cargo run --release -p pixelfx-studio --features gui` from the repository root (`PIXELFX_ROOT` otherwise). Needs a Wayland or X11 display.
 - Test (headless): `cargo test -p pixelfx-studio`. `rpc_client` and `chat` have `harness = false`: the test binary re-executes itself as a scripted fake `omp`. `identity`, `preview`, `runner` and `session` build preview crates with `cargo` (slow on a cold `target/studio/target`; they skip without cargo). `create` runs the real `target/release/pixelfx` in a scratch repository and says SKIPPED when it is not built; the stand-in-CLI tests of creation are unit tests in `src/create.rs`.
-- Lint: `cargo clippy -p pixelfx-studio --features gui --all-targets -- -D warnings`; compile check of the front end: `cargo check -p pixelfx-studio --features gui`.
+- Lint: `cargo clippy -p pixelfx-studio --features gui --all-targets -- -D warnings`; effects written in a chat are linted by the agent (`src/agent_prompt.md` names `cargo clippy -p pixelfx-effects --all-targets -- -D warnings`), not by `studio_check` or the preview build, which run no clippy; compile check of the front end: `cargo check -p pixelfx-studio --features gui`.
 - Without the `gui` feature `cargo build/test/clippy --workspace` does not build GPUI.
 - Window-free end-to-end: `PIXELFX_ROOT=<copy of the repository> PIXELFX_STUDIO_SCRIPT=<file> pixelfx-studio`, with `target/release/pixelfx` copied into the copy; never run `new` against the real repository.

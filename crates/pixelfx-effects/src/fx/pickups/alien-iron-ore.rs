@@ -103,7 +103,7 @@ struct Rock {
 
 impl Rock {
     fn at(i: i32, j: i32) -> Option<usize> {
-        if i < -GW || i >= GW || j < -GH || j >= GH {
+        if !(-GW..GW).contains(&i) || !(-GH..GH).contains(&j) {
             None
         } else {
             Some(((j + GH) * (2 * GW) + (i + GW)) as usize)
