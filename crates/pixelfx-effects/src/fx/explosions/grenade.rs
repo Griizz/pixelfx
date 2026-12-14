@@ -12,7 +12,12 @@ const ORIGIN: [f64; 2] = [160.0, 170.0];
 // what reaches, as drawn and rolled: the lob (a fixed throw, followed in `extent`), the grenade and its fuse, what
 // the fuse and the clink shed, the blast (shrapnel, sparks, fire, smoke, embers, shards, grit, dust), the flash,
 // flare, ring, band, pool and scorch, and the lights
-const LOB: Gren = Gren { x: -140.0, y: -70.0, vx: 168.0, vy: -150.0, a: 0.0, va: -9.0, rest: false };
+const LOB: Gren = Gren { x: -140.0, y: -70.0, vx: 168.0, vy: -150.0, a: 1.55, va: 9.0, rest: false, s: 0.0, ground: false, lie: 0.0, yaw: 0.0 };
+const YAW: f64 = 8.0; // rad/s of the turn that points its long axis at us
+const GRIP: f64 = 0.5; // how much of the rolling spin a bounce gives it
+const TIP: [f64; 3] = [300.0, 20.0, 0.3]; // spring, damping, spin kept on landing, of the tip onto its side
+const SETTLE: f64 = 20.0; // how fast it sinks onto what it rests on
+const BODY: [f64; 3] = [5.1, 6.4, 0.6]; // the body's half width, half length and offset down its axis
 const LOB_G: f64 = 900.0;
 const CLINK_V: f64 = 90.0;
 const BOUNCE: [f64; 2] = [0.36, 0.8];
@@ -152,6 +157,10 @@ struct Gren {
     a: f64,
     va: f64,
     rest: bool,
+    s: f64,
+    ground: bool,
+    lie: f64,
+    yaw: f64,
 }
 
 struct Grenade {
@@ -200,37 +209,63 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
 }
 
 // where the fuse's tip is: on top of the grenade, turning with it
-fn fuse(x: f64, y: f64, a: f64) -> [f64; 2] {
+fn fuse(x: f64, y: f64, a: f64, yaw: f64) -> [f64; 2] {
     let ca = js::cos(a);
     let sa = js::sin(a);
-    [x + sa * 10.4, y - ca * 10.4]
+    let l = 10.4 * js::cos(yaw);
+    [x + sa * l, y - ca * l]
 }
 
-// one step of the lob: it falls, bounces (a clink when it lands hard), rolls and stops; true on a clink
+// how high its centre stands over the floor at angle a: the outlined body (an offset ellipse) or the cap, whichever reaches lower
+fn stand(a: f64) -> f64 {
+    let (sa, ca) = (js::sin(a), js::cos(a));
+    let k = 1.2f64.sqrt();
+    let (bu, bv) = (BODY[0] * k * sa, BODY[1] * k * ca);
+    let body = BODY[2] * ca + (bu * bu + bv * bv).sqrt();
+    let cap = -10.2 * ca + 2.4 * sa.abs();
+    js::max(body, cap)
+}
+
+// one step of the lob: it falls, bounces (a clink when it lands hard), tips onto its side, rolls and stops; true on a clink
 fn roll(g: &mut Gren, dt: f64) -> bool {
     if g.rest {
         return false;
     }
     let mut clink = false;
-    g.vy += LOB_G * dt;
-    g.x += g.vx * dt;
-    g.y += g.vy * dt;
-    if g.y >= -RB && g.vy > 0.0 {
-        g.y = -RB;
-        if g.vy > CLINK_V {
-            clink = true;
-            g.vy = -g.vy * BOUNCE[0];
-            g.vx *= BOUNCE[1];
-        } else {
-            g.vy = 0.0;
+    if !g.ground {
+        g.vy += LOB_G * dt;
+        g.x += g.vx * dt;
+        g.y += g.vy * dt;
+        if g.y >= -RB && g.vy > 0.0 {
+            g.y = -RB;
+            if g.vy > CLINK_V {
+                clink = true;
+                g.vy = -g.vy * BOUNCE[0];
+                g.vx *= BOUNCE[1];
+                g.va += (g.vx / RB - g.va) * GRIP;
+            } else {
+                // down for good: it will tip forward onto its side
+                g.vy = 0.0;
+                g.ground = true;
+                g.va *= TIP[2];
+                g.lie = PI / 2.0 + PI * ((g.a - PI / 2.0) / PI).ceil();
+            }
         }
-    }
-    if g.y >= -RB - 0.01 && g.vy == 0.0 {
+    } else {
+        // it tips over onto its side, rocks, and rolls on about its long axis as it slows
         g.vx -= g.vx * ROLL_DRAG * dt;
-        g.va = -g.vx / RB;
-        if g.vx.abs() < STOP_V {
+        g.x += g.vx * dt;
+        g.va += (TIP[0] * (g.lie - g.a) - TIP[1] * g.va) * dt;
+        if (g.a - g.lie).abs() < 0.15 {
+            g.yaw = js::min(PI / 2.0, g.yaw + YAW * dt);
+        }
+        let k = js::sin(g.yaw);
+        g.s += k * k * g.vx / BODY[0] * dt;
+        g.y += (-stand(g.a) - g.y) * js::min(1.0, SETTLE * dt);
+        if g.vx.abs() < STOP_V && (g.a - g.lie).abs() < 0.01 && g.va.abs() < 0.1 && g.yaw >= PI / 2.0 {
             g.rest = true;
             g.vx = 0.0;
+            g.va = 0.0;
         }
     }
     g.a += g.va * dt;
@@ -443,7 +478,7 @@ impl Sim for Grenade {
                 }
             }
             // the fuse: sparks spitting off its tip, a thread of smoke, faster as it runs down
-            let tip = fuse(g.x, g.y, g.a);
+            let tip = fuse(g.x, g.y, g.a, g.yaw);
             let hurry = smooth(BLOW - 0.5, BLOW, t);
             if r.chance((24.0 + 50.0 * hurry) * dt) {
                 let vx = r.range(-50.0, 50.0);
@@ -498,8 +533,8 @@ impl Sim for Grenade {
             // the grenade, shuddering in its last half second, the fuse glowing
             let shake = smooth(BLOW - 0.45, BLOW, t);
             let jx = shake * js::sin(t * 90.0) * SHAKE;
-            draw_grenade(p, &self.gc, g.x + jx, g.y, g.a);
-            let tip = fuse(g.x + jx, g.y, g.a);
+            draw_grenade(p, &self.gc, g.x + jx, g.y, g.a, g.s, g.yaw);
+            let tip = fuse(g.x + jx, g.y, g.a, g.yaw);
             p.px(tip[0], tip[1], if js::sin(t * 50.0) > 0.0 { f[6] } else { f[5] });
             p.glow(tip[0], tip[1], TIP_GLOW[0] + TIP_GLOW[1] * shake, f[4], TIP_GLOW[2] + TIP_GLOW[3] * js::sin(t * 37.0));
         } else {
@@ -537,39 +572,61 @@ impl Sim for Grenade {
 }
 
 // a pineapple grenade turned by a (about 11 x 15 px): an oval body with grooves, lit from the top left, an
-// outline, a metal cap with a ring pin, a lever down its side
-fn draw_grenade(p: &mut Painter, gc: &[u32], x: f64, y: f64, a: f64) {
+// outline, a metal cap with a ring pin, a lever down its side; s rolls it about its long axis (lever, pin, grooves),
+// yaw turns that axis from across the screen (0) to at us (pi/2); each pixel marches a ray through the solids
+fn draw_grenade(p: &mut Painter, gc: &[u32], x: f64, y: f64, a: f64, s: f64, yaw: f64) {
     let ca = js::cos(a);
     let sa = js::sin(a);
+    let (cs, ss) = (js::cos(s), js::sin(s));
+    let (cy, sy) = (js::cos(yaw), js::sin(yaw));
     let m = [hex("#2a2c36"), hex("#5e6270"), hex("#9a9eac"), hex("#d0d4de")];
     let ol = outline();
+    let step = TAU / 9.0;
     p.shade(x - 13.0, y - 13.0, x + 13.0, y + 13.0, |px, py, _| {
         let dx = px - x;
         let dy = py - y;
         let u = dx * ca + dy * sa;
-        let v = -dx * sa + dy * ca; // u across, v along (cap at v < 0)
-        // the cap, its ring, and the lever pressed down the side
-        if v < -5.0 && v > -10.2 && u.abs() < 2.4 {
-            return if v < -9.4 || u.abs() > 1.7 { m[0] } else if u < -0.6 { m[3] } else { m[2] };
+        let q = -dx * sa + dy * ca;
+        let mut near = f64::MAX; // how close the ray came to the body
+        let mut n = 0;
+        while n < 49 {
+            let z = 12.0 - 0.5 * n as f64;
+            n += 1;
+            // u across, v along the axis (cap at v < 0), d depth round the axis
+            let v = q * cy - z * sy;
+            let d = q * sy + z * cy;
+            let r = js::hypot(u, d);
+            let rad = u * cs + d * ss; // along the lever's side of the axis
+            let tan = -u * ss + d * cs;
+            // the cap
+            if v < -5.0 && v > -10.2 && r < 2.4 {
+                return if v < -9.4 || r > 1.7 { m[0] } else if u < -0.6 { m[3] } else { m[2] };
+            }
+            // the ring pin, opposite the lever
+            if tan.abs() < 0.5 {
+                let dist = js::hypot(rad + 3.4, v + 8.0);
+                if dist < 1.9 && dist > 0.9 {
+                    return m[2];
+                }
+            }
+            // the lever
+            if tan.abs() < 0.7 && rad > 2.2 && rad < 3.6 && v > -8.6 && v < 2.0 {
+                return if rad > 3.0 { m[0] } else { m[1] };
+            }
+            let e = (u * u + d * d) / (BODY[0] * BODY[0]) + js::pow((v - BODY[2]) / BODY[1], 2.0);
+            if e <= 1.0 {
+                // grooves cut the body into knobbly segments; light from the top left in world space
+                let e2 = js::pow(u / BODY[0], 2.0) + js::pow((q - BODY[2]) / BODY[1], 2.0);
+                let lit = -(dx * 0.6 + dy * 0.8) / 6.0;
+                let gv = (((v + 30.0) % 3.1) - 1.55).abs() < 0.45;
+                let w = js::atan2(d, u) - s;
+                let th = PI / 9.0 + js::round((w - PI / 9.0) / step) * step; // nearest groove, round the axis
+                let gu = (w - th).abs() * r < 0.45;
+                let i = js::max(0.0, js::min(4.0, js::round(2.0 + lit * 1.7 - (if gv || gu { 1.0 } else { 0.0 }) + (if e2 < 0.3 && lit > 0.3 { 1.0 } else { 0.0 }))));
+                return gc[i as usize];
+            }
+            near = js::min(near, e);
         }
-        if js::hypot(u + 3.4, v + 8.0) < 1.9 && js::hypot(u + 3.4, v + 8.0) > 0.9 {
-            return m[2];
-        }
-        if u > 2.2 && u < 3.6 && v > -8.6 && v < 2.0 {
-            return if u > 3.0 { m[0] } else { m[1] };
-        }
-        let e = js::pow(u / 5.1, 2.0) + js::pow((v - 0.6) / 6.4, 2.0);
-        if e > 1.2 {
-            return 0;
-        }
-        if e > 1.0 {
-            return ol;
-        }
-        // grooves cut the body into knobbly segments; light from the top left in world space
-        let lit = -(dx * 0.6 + dy * 0.8) / 6.0;
-        let gv = (((v + 30.0) % 3.1) - 1.55).abs() < 0.45;
-        let gu = (((u + 30.0) % 3.4) - 1.7).abs() < 0.45;
-        let i = js::max(0.0, js::min(4.0, js::round(2.0 + lit * 1.7 - (if gv || gu { 1.0 } else { 0.0 }) + (if e < 0.3 && lit > 0.3 { 1.0 } else { 0.0 }))));
-        gc[i as usize]
+        if near <= 1.2 { ol } else { 0 }
     });
 }

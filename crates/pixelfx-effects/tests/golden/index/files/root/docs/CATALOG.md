@@ -383,7 +383,7 @@ slimes, bats, ghosts, frogs.
 |---|---|---|---|---|
 | Bat | `critters/bat` | loop 2.4s | 130×104 | A bat flaps in four snappy wing frames along a figure-eight, its body lifting on each downbeat, moonlight on its wing bones, red eyes glowing and glinting. |
 | Bird | `critters/bird` | loop 2.4s | 73×67 | A songbird flies in place: bursts of wingbeats that lift its body on each downstroke, a glide on spread wings, its tail fanning, a loose feather drifting away. |
-| Butterfly | `critters/butterfly` | loop 3.2s | 148×116 | An iridescent butterfly wanders a loop in bursts of quick wingbeats and open-winged glides, its veined, spotted wings shedding a twinkling trail of glowing dust. |
+| Butterfly | `critters/butterfly` | loop 3.2s | 148×116 | An iridescent butterfly wanders a loop in bursts of quick wingbeats and slower, lazy glides, its veined, spotted wings shedding a twinkling trail of glowing dust. |
 | Eyeball | `critters/eyeball` | loop 3.2s | 110×130 | A bloodshot eyeball floats in its fleshy lids: its glowing iris snaps from one look to the next, it blinks, and its nerve sways behind it as it bobs. |
 | Fish school | `critters/fish-school` | loop 4.8s | 157×146 | A school of fish holds station in two depth rows: bodies wag into swinging tails, one darts ahead now and then, bubbles rise and caustic light ripples over them. |
 | Flying skull | `critters/flying-skull` | loop 2.4s | 174×179 | A cracked bone skull bobs in the air, jaw chattering, eyes burning, a fire roaring off its crown that sheds flame puffs, embers and smoke and throws warm light. |

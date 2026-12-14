@@ -6,7 +6,7 @@ use pixelfx::core::*;
 pub static EFFECT: Effect = Effect {
     meta: Meta {
         name: "Butterfly",
-        desc: "An iridescent butterfly wanders a loop in bursts of quick wingbeats and open-winged glides, its veined, spotted wings shedding a twinkling trail of glowing dust.",
+        desc: "An iridescent butterfly wanders a loop in bursts of quick wingbeats and slower, lazy glides, its veined, spotted wings shedding a twinkling trail of glowing dust.",
         tags: &["critter", "butterfly", "insect", "flying", "magic", "glow", "loop"],
         canvas: reach!(extent),
         duration: D,
@@ -26,7 +26,7 @@ pub static EFFECT: Effect = Effect {
         controls: &[
             Control { key: "sweep", label: "Flight width", group: "Flight", help: "How far it wanders sideways round the loop.", kind: ControlKind::Num { min: 0.0, max: 40.0, step: 1.0 } },
             Control { key: "bob", label: "Flight height", group: "Flight", help: "How far it wanders up and down.", kind: ControlKind::Num { min: 0.0, max: 18.0, step: 0.5 } },
-            Control { key: "beat", label: "Wingbeat rate", group: "Flight", help: "Wingbeats per second while it flutters.", kind: ControlKind::Num { min: 3.0, max: 10.0, step: 0.1 } },
+            Control { key: "beat", label: "Wingbeat rate", group: "Flight", help: "Wingbeats per second in its bursts; it beats at under half that while it glides.", kind: ControlKind::Num { min: 3.0, max: 10.0, step: 0.1 } },
             Control { key: "dust", label: "Wing dust", group: "Dust", help: "Glowing dust shaken off the wings.", kind: ControlKind::Count { min: 1, max: 120 } },
             Control { key: "glow", label: "Wing glow", group: "Dust", help: "Strength of the light round the wings.", kind: ControlKind::Num { min: 0.0, max: 2.5, step: 0.1 } },
             Control { key: "palette", label: "Wing palette", group: "Colour", help: "Wing colours, dark to bright.", kind: ControlKind::Palette },
@@ -56,7 +56,7 @@ const DUST_GLOW: f64 = 6.0;
 const FORE: [[f64; 2]; 9] = [[0.0, -1.0], [3.0, -6.0], [8.0, -11.0], [13.0, -12.5], [16.5, -10.5], [16.5, -6.0], [13.0, -1.5], [7.0, 1.0], [2.0, 1.5]];
 const HIND: [[f64; 2]; 8] = [[0.0, 1.0], [6.0, 1.5], [11.0, 4.0], [12.5, 8.5], [10.5, 12.5], [6.5, 13.5], [3.0, 11.0], [0.5, 6.0]];
 
-// flight: bursts of wingbeats (rising) and glides (sinking), wandering round a loop
+// flight: bursts of quick wingbeats (rising) and lazy glides (sinking), wandering round a loop
 const BURSTS: [[f64; 2]; 2] = [[0.0, 0.95], [1.5, 2.55]];
 fn flapping(t: f64) -> bool {
     for [a, b] in BURSTS {
@@ -66,15 +66,23 @@ fn flapping(t: f64) -> bool {
     }
     false
 }
-// the wing's fold, 1 flat open .. 0 edge-on: quick beats while flapping, held open while gliding
+// the wing's fold, 1 flat open .. 0 edge-on: quick deep beats while flapping, slower shallow
+// beats while gliding; each stretch holds whole beats, so the wings are open at every switch
+const GLIDE_RATE: f64 = 0.45;
+const GLIDE_DEPTH: f64 = 0.6;
 fn fold(t: f64, beat: f64) -> f64 {
     let t = wrap(t, D);
-    for [a, b] in BURSTS {
-        if t >= a && t < b {
-            let n = js::round((b - a) * beat);
-            let ph = ((t - a) / (b - a)) * n;
-            return 0.14 + 0.86 * (0.5 + 0.5 * js::cos(ph * TAU));
+    let mut a = 0.0;
+    for [s, e] in BURSTS.into_iter().chain([[D, D]]) {
+        // the glide before this burst, then the burst
+        for (lo, hi, rate, depth) in [(a, s, beat * GLIDE_RATE, GLIDE_DEPTH), (s, e, beat, 0.86)] {
+            if t >= lo && t < hi {
+                let n = js::max(1.0, js::round((hi - lo) * rate));
+                let ph = ((t - lo) / (hi - lo)) * n;
+                return 1.0 - depth * (0.5 - 0.5 * js::cos(ph * TAU));
+            }
         }
+        a = e;
     }
     1.0
 }

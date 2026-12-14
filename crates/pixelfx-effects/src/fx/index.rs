@@ -322,6 +322,8 @@ pub mod nature {
 pub mod pickups {
     #[path = "_lib.rs"]
     pub mod lib_;
+    #[path = "alien-iron-ore.rs"]
+    pub mod alien_iron_ore;
     #[path = "chest-open.rs"]
     pub mod chest_open;
     #[path = "coin-spin.rs"]
@@ -744,6 +746,7 @@ static REGISTRY: &[(&str, &Effect)] = &[
     ("nature/toxic-puddle", &nature::toxic_puddle::EFFECT),
     ("nature/vine-whip", &nature::vine_whip::EFFECT),
     // pickups
+    ("pickups/alien-iron-ore", &pickups::alien_iron_ore::EFFECT),
     ("pickups/chest-open", &pickups::chest_open::EFFECT),
     ("pickups/coin-spin", &pickups::coin_spin::EFFECT),
     ("pickups/collect-burst", &pickups::collect_burst::EFFECT),
