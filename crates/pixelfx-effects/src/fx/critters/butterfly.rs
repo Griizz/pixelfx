@@ -1,5 +1,5 @@
 use super::lib_::{shift, Cells, Grid};
-use pixelfx::core::bounds::{reach, rect, sweep, trace};
+use pixelfx::core::bounds::{halo_reach, rect, sweep, trace};
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -20,7 +20,8 @@ pub static EFFECT: Effect = Effect {
             "bob": 12,
             "beat": 6.3,
             "dust": 56,
-            "glow": 1,
+            "wings_glow": 1,
+            "dust_glow": 1,
             "seed": 1
         }"##,
         controls: &[
@@ -28,7 +29,8 @@ pub static EFFECT: Effect = Effect {
             Control { key: "bob", label: "Flight height", group: "Flight", help: "How far it wanders up and down.", kind: ControlKind::Num { min: 0.0, max: 18.0, step: 0.5 } },
             Control { key: "beat", label: "Wingbeat rate", group: "Flight", help: "Wingbeats per second in its bursts; it beats at under half that while it glides.", kind: ControlKind::Num { min: 3.0, max: 10.0, step: 0.1 } },
             Control { key: "dust", label: "Wing dust", group: "Dust", help: "Glowing dust shaken off the wings.", kind: ControlKind::Count { min: 1, max: 120 } },
-            Control { key: "glow", label: "Wing glow", group: "Dust", help: "Strength of the light round the wings.", kind: ControlKind::Num { min: 0.0, max: 2.5, step: 0.1 } },
+            Control::glow("dust_glow", "Dust"),
+            Control::glow("wings_glow", "Wings"),
             Control { key: "palette", label: "Wing palette", group: "Colour", help: "Wing colours, dark to bright.", kind: ControlKind::Palette },
             Control { key: "spots", label: "Spot colours", group: "Colour", help: "Colours of the spots and dust.", kind: ControlKind::Palette },
         ],
@@ -43,15 +45,15 @@ const CELLS: Cells = Cells::new(-22.0, -20.0, 44, 40);
 // the path: a second, faster sway of PATH_SWAY, and the lift of each burst
 const PATH_SWAY: f64 = 6.0;
 const BURST_LIFT: f64 = 3.0;
-// the glow round it
-const GLOWS: [f64; 2] = [38.0, 12.0];
-// the dust: x spread and sway, y spread, the fall (px/s, px/s²) over its life, the life, its glow
+// the wings' pixels that can sit in one block of the halo's cells, and the share of the dust alive at once
+const WINGS_PX: f64 = 450.0;
+const DUST_ALIVE: f64 = 0.45;
+// the dust: x spread and sway, y spread, the fall (px/s, px/s²) over its life, the life
 const DUST_X: f64 = 9.0;
 const DUST_SWAY: f64 = 1.5;
 const DUST_Y: [f64; 2] = [-4.0, 8.0];
 const DUST_FALL: [f64; 2] = [7.0, 3.0];
 const DUST_LIFE: [f64; 2] = [1.0, 1.8];
-const DUST_GLOW: f64 = 6.0;
 // the right wings, unfolded, in px from the wing root (y forward is negative)
 const FORE: [[f64; 2]; 9] = [[0.0, -1.0], [3.0, -6.0], [8.0, -11.0], [13.0, -12.5], [16.5, -10.5], [16.5, -6.0], [13.0, -1.5], [7.0, 1.0], [2.0, 1.5]];
 const HIND: [[f64; 2]; 8] = [[0.0, 1.0], [6.0, 1.5], [11.0, 4.0], [12.5, 8.5], [10.5, 12.5], [6.5, 13.5], [3.0, 11.0], [0.5, 6.0]];
@@ -101,17 +103,18 @@ fn at(t: f64, sw: f64, bob: f64) -> At {
     At { x: sw * js::sin(a) + PATH_SWAY * js::sin(3.0 * a), y: bob * js::sin(2.0 * a + 0.4) + lift }
 }
 
-// the body and its glow along the path, and the dust it sheds from every point of it
+// the body along the path, the dust it sheds from every point of it, and the light both throw
 fn extent(o: &Opts) -> Extent {
     let (sw, bob) = (o.num("sweep"), o.num("bob"));
     let (x, y) = trace(D, |t| {
         let a = at(t, sw, bob);
         [a.x, a.y]
     });
-    let near = sweep(CELLS.extent().union(reach(0.0, 0.0, GLOWS[0])), [js::round(x[0]), js::round(x[1])], [js::round(y[0]), js::round(y[1])]);
+    let body = sweep(CELLS.extent(), [js::round(x[0]), js::round(x[1])], [js::round(y[0]), js::round(y[1])]);
     let life = DUST_LIFE[1];
     let dust = rect([x[0] - DUST_X - DUST_SWAY, x[1] + DUST_X + DUST_SWAY], [y[0] + DUST_Y[0], y[1] + DUST_Y[1] + DUST_FALL[0] * life + DUST_FALL[1] * life * life]);
-    near.union(dust.grow(DUST_GLOW + 0.5))
+    let dust = dust.grow(0.5);
+    body.union(halo_reach(body, WINGS_PX, o.num("wings_glow"))).union(dust).union(halo_reach(dust, o.num("dust") * DUST_ALIVE, o.num("dust_glow")))
 }
 
 fn in_poly(pts: &[[f64; 2]], x: f64, y: f64) -> bool {
@@ -246,7 +249,8 @@ pub fn draw(p: &mut Painter, time: f64, o: &Opts) {
     let t = shift(time, D, seed);
     let c = fit(&o.ramp("palette"), 7);
     let sp = fit(&o.ramp("spots"), 4);
-    let (sw, bob, gl) = (o.num("sweep"), o.num("bob"), o.num("glow"));
+    let (sw, bob, gl) = (o.num("sweep"), o.num("bob"), o.num("wings_glow"));
+    let dg = o.num("dust_glow");
     let s = at(t, sw, bob);
     let w = fold(t, o.num("beat"));
     p.on(Layer::Front);
@@ -270,17 +274,16 @@ pub fn draw(p: &mut Painter, time: f64, o: &Opts) {
         } else {
             c[5]
         };
-        p.dot(x, y, col, a * 1.2);
-        p.glow(x, y, DUST_GLOW, c[4], 0.5 * a * tw);
-        if i % 9 == 0 && tw > 0.85 && k < 0.5 {
-            sparkle(p, x, y, 2.0, c[6], c[5], 0.3 * a);
-        }
+        p.glowing(dg * tw, |p| {
+            p.dot(x, y, col, a * 1.2);
+            if i % 9 == 0 && tw > 0.85 && k < 0.5 {
+                sparkle(p, x, y, 2.0, c[6], c[5], 0.0);
+            }
+        });
     });
     p.on(Layer::Base);
     let mut g = CELLS.grid();
     butterfly(&mut g, &c, &sp, w);
-    g.draw(p, 1.0, s.x, s.y);
-    // the wings shine: a soft blue light round it, brighter when they open
-    p.glow(s.x, s.y, GLOWS[0], c[4], (0.16 + 0.14 * w) * gl);
-    p.glow(s.x, s.y, GLOWS[1], c[5], (0.12 + 0.1 * w) * gl);
+    // the wings shine, brighter when they open
+    p.glowing(gl * (0.55 + 0.45 * w), |p| g.draw(p, 1.0, s.x, s.y));
 }

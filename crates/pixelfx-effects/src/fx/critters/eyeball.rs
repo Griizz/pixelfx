@@ -1,5 +1,5 @@
 use super::lib_::{shadow, shift, Cells, Grid};
-use pixelfx::core::bounds::{glow_radius, reach, rect, sweep};
+use pixelfx::core::bounds::{halo_reach, rect, sweep};
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -23,7 +23,8 @@ pub static EFFECT: Effect = Effect {
             "pupil": 2,
             "veins": 7,
             "motes": 8,
-            "glow": 1,
+            "iris_glow": 1,
+            "motes_glow": 1,
             "seed": 1
         }"##,
         controls: &[
@@ -32,8 +33,9 @@ pub static EFFECT: Effect = Effect {
             Control { key: "veins", label: "Veins", group: "Body", help: "Bloodshot threads creeping in from the rim.", kind: ControlKind::Count { min: 0, max: 14 } },
             Control { key: "irisSize", label: "Iris size", group: "Iris", help: "Radius of the iris.", kind: ControlKind::Num { min: 4.0, max: 9.0, step: 0.2 } },
             Control { key: "pupil", label: "Pupil size", group: "Iris", help: "Radius of the pupil.", kind: ControlKind::Num { min: 1.0, max: 4.0, step: 0.1 } },
-            Control { key: "motes", label: "Orbiting motes", group: "Light", help: "Green motes wheeling round the eye.", kind: ControlKind::Count { min: 0, max: 16 } },
-            Control { key: "glow", label: "Glow strength", group: "Light", help: "Strength of the eerie halo.", kind: ControlKind::Num { min: 0.1, max: 2.5, step: 0.1 } },
+            Control::glow("iris_glow", "Iris"),
+            Control { key: "motes", label: "Orbiting motes", group: "Motes", help: "Green motes wheeling round the eye.", kind: ControlKind::Count { min: 0, max: 16 } },
+            Control::glow("motes_glow", "Motes"),
             Control { key: "palette", label: "Eyeball palette", group: "Colour", help: "Eyeball colours, dark to bright.", kind: ControlKind::Palette },
             Control { key: "flesh", label: "Flesh palette", group: "Colour", help: "Eyelid and nerve colours, dark to bright.", kind: ControlKind::Palette },
             Control { key: "iris", label: "Iris palette", group: "Colour", help: "Iris and glow colours, dark to bright.", kind: ControlKind::Palette },
@@ -56,18 +58,24 @@ const NERVE_LEN: f64 = 20.0;
 const NERVE_DROP: f64 = 2.0;
 const NERVE_SWAY: f64 = 2.6;
 const NERVE_R: f64 = 2.0;
-// the halo round the eye; the glows on the floor under it span +-BACK_SPAN
-const HALO: [f64; 2] = [50.0, 0.3];
+// the motes orbit up to MOTE_ORBIT across and MOTE_RISE up and down of the eye, and put up to MOTE_PX pixels each in one
+// block of the halo's cells; the glows on the floor under it span +-BACK_SPAN
+const MOTE_ORBIT: f64 = 25.0;
+const MOTE_RISE: f64 = 8.5;
+const MOTE_PX: f64 = 8.0;
 const BACK_GLOW: f64 = 18.0;
 const BACK_SPAN: f64 = 26.0;
 
-// the eye, its halo (which holds the iris glow and the circling motes) and the nerve along the bob; the glows on the
-// floor under it
+// the eye, the light of its iris and the circling motes, and the nerve along the bob; the glows on the floor under it
 fn extent(o: &Opts) -> Extent {
     let (hover, bob) = (o.num("hover"), o.num("bob"));
     let y = [-hover - bob, -hover + bob];
     let x = [-SWAY_X, SWAY_X];
-    let eye = sweep(EYE_CELLS.extent().union(reach(0.0, 0.0, glow_radius(HALO[0], HALO[1] * o.num("glow")))), x, y);
+    let iris = o.num("irisSize");
+    let eye = sweep(EYE_CELLS.extent(), x, y);
+    let eye = eye.union(halo_reach(eye, PI * iris * iris, o.num("iris_glow")));
+    let motes = sweep(rect([MOTE_ORBIT, MOTE_ORBIT], [MOTE_RISE, MOTE_RISE]).grow(1.0), x, y);
+    let eye = eye.union(motes).union(halo_reach(motes, MOTE_PX * o.num("motes"), o.num("motes_glow")));
     let sw = NERVE_SWAY + SWAY_X + 1.0;
     let nerve = rect([-sw, sw], [y[0] + R - NERVE_DROP, y[1] + R - NERVE_DROP + NERVE_LEN]).grow(NERVE_R + 2.0).intersect(NERVE_CELLS.extent());
     let back = rect([-BACK_SPAN - SWAY_X, BACK_SPAN + SWAY_X], [-1.0, -1.0]).grow(BACK_GLOW + 0.5);
@@ -157,7 +165,7 @@ fn eye(g: &mut Grid, c: &[u32], fl: &[u32], ir_c: &[u32], t: f64, seed: f64, ir:
     let fx = 1.0 - 0.32 * js::pow(lx.abs() / R, 1.4) * 3.0;
     let fy = 1.0 - 0.32 * js::pow(ly.abs() / R, 1.4) * 3.0;
     let pr = pupil + 0.4 * js::sin((t / D) * TAU * 2.0);
-    g.shade(lx - ir - 1.0, ly - ir - 1.0, lx + ir + 1.0, ly + ir + 1.0, |x, y, _| {
+    g.shade(lx - ir - 1.0, ly - ir - 1.0, lx + ir + 1.0, ly + ir + 1.0, |x, y, o| {
         let dx = (x - lx) / (ir * fx);
         let dy = (y - ly) / (ir * fy);
         let d = js::hypot(dx, dy);
@@ -168,6 +176,7 @@ fn eye(g: &mut Grid, c: &[u32], fl: &[u32], ir_c: &[u32], t: f64, seed: f64, ir:
         if pd < pr {
             return c[0];
         }
+        o.t = 1.0;
         if d > 0.86 {
             return ir_c[0];
         }
@@ -236,7 +245,7 @@ pub fn draw(p: &mut Painter, time: f64, o: &Opts) {
     let c = fit(&o.ramp("palette"), 6);
     let fl = fit(&o.ramp("flesh"), 5);
     let ic = fit(&o.ramp("iris"), 5);
-    let (bob, gl, mn) = (o.num("bob"), o.num("glow"), o.num("motes") as usize);
+    let (bob, ig, mg, mn) = (o.num("bob"), o.num("iris_glow"), o.num("motes_glow"), o.num("motes") as usize);
     let s = at(t, hover, bob);
     // the optic nerve hangs from the back, trailing the bob a beat behind: one tube, lit down its left side
     let mut ng = NERVE_CELLS.grid();
@@ -266,16 +275,12 @@ pub fn draw(p: &mut Painter, time: f64, o: &Opts) {
     ng.draw(p, 1.0, 0.0, 0.0);
     let mut g = EYE_CELLS.grid();
     eye(&mut g, &c, &fl, &ic, t, seed, o.num("irisSize"), o.num("pupil"), o.num("veins") as usize);
-    g.draw(p, 1.0, s.x, s.y);
-    // the iris glows, an eerie halo round the whole eye, motes circling it
-    let [lx, ly] = look(t);
+    // the iris glows, flaring as it snaps to a new look: an eerie halo round the whole eye
     let snaps: Vec<f64> = LOOKS.iter().map(|&[t0, _, _]| js::max(0.0, 1.0 - (wrap(t - t0 + D / 2.0, D) - D / 2.0).abs() / 0.2)).collect();
     let snap = js::max_n(&snaps);
-    let open = 1.0 - lid(t);
-    p.glow(s.x + lx, s.y + ly, 15.0, ic[3], (0.5 + 0.3 * snap) * open * gl);
-    p.glow(s.x + lx, s.y + ly, 5.0, ic[4], 0.4 * open * gl);
-    p.glow(s.x, s.y, HALO[0], ic[1], HALO[1] * gl);
+    g.draw_lit(p, 1.0, s.x, s.y, ig * (0.7 + 0.3 * snap), |tag| tag == 1);
     // motes of green light wheel round it on a tilted orbit, trailing short streaks
+    p.glowing(mg, |p| {
     for i in 0..mn {
         let sp = (if i % 2 != 0 { 1.0 } else { -1.0 }) * (if i % 3 != 0 { 1.0 } else { 2.0 });
         let a0 = (i as f64 * TAU) / mn as f64;
@@ -298,11 +303,11 @@ pub fn draw(p: &mut Painter, time: f64, o: &Opts) {
             }
             if k == 0 {
                 p.px(x, y, if z > 0.0 { ic[4] } else { ic[3] });
-                p.glow(x, y, 5.0, ic[3], 0.45 * gl);
             }
             prev = Some([x, y]);
         }
     }
+    });
 }
 
 pub fn draw_back(p: &mut Painter, time: f64, o: &Opts) {
@@ -312,7 +317,7 @@ pub fn draw_back(p: &mut Painter, time: f64, o: &Opts) {
     shadow(p, s.x, 0.0, 10.0, 1.5, hex("#0d0a12"), 0.5);
     let mut x = -BACK_SPAN;
     while x <= BACK_SPAN {
-        p.glow(s.x + x, -1.0, BACK_GLOW, ic[2], 0.15 * o.num("glow") * (1.0 - f64::abs(x) / 34.0));
+        p.glow(s.x + x, -1.0, BACK_GLOW, ic[2], 0.15 * o.num("iris_glow") * (1.0 - f64::abs(x) / 34.0));
         x += 6.0;
     }
 }

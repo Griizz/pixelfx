@@ -419,6 +419,31 @@ impl Grid {
             }
         }
     }
+    /// `draw`, with the cells `lit` accepts (by tag) throwing light at strength `glow`; the rest stay dark.
+    pub fn draw_lit(&self, p: &mut Painter, fade: f64, dx: f64, dy: f64, glow: f64, lit: impl Fn(u8) -> bool) {
+        let bx = self.x0 + js::round(dx);
+        let by = self.y0 + js::round(dy);
+        p.glowing(glow, |p| {
+            for y in 0..self.h {
+                for x in 0..self.w {
+                    let i = y * self.w + x;
+                    let c = self.c[i];
+                    if c == 0 {
+                        continue;
+                    }
+                    let a = self.a[i] as f64;
+                    let k = if lit(self.tag[i]) { 1.0 } else { 0.0 };
+                    p.glowing(k, |p| {
+                        if a >= 0.999 {
+                            p.dot(bx + x as f64, by + y as f64, c, fade);
+                        } else {
+                            p.blend(bx + x as f64, by + y as f64, c, a * fade);
+                        }
+                    });
+                }
+            }
+        });
+    }
     pub fn clear(&mut self) -> &mut Self {
         self.c.fill(0);
         self.tag.fill(0);
@@ -515,9 +540,6 @@ pub fn fire_puff(p: &mut Painter, x: f64, y: f64, k: f64, size: f64, seed: f64, 
     if idx <= 3.0 && r > 1.8 {
         p.circle(x - r * 0.28, y - r * 0.34, r * 0.36, heat[js::max(0.0, idx - 1.0) as usize], 1.0);
     }
-    if idx < 6.0 {
-        p.glow(x, y, r * 2.4 + 2.0, c, 0.18 * k);
-    }
 }
 
 /// A bubble of radius r; cols: [highlight, lit, rim, shade]. JS defaults: a 1, wob 0.
@@ -534,7 +556,6 @@ pub fn bubble(p: &mut Painter, cx: f64, cy: f64, r: f64, cols: [u32; 4], a: f64,
         p.dot(px + 1.0, py, lit, a);
         p.dot(px, py + 1.0, rim, a);
         p.dot(px + 1.0, py + 1.0, shade, a);
-        p.glow(cx + 0.5, cy + 0.5, 3.0, lit, 0.12 * a);
         return;
     }
     let rx = r * (1.0 + wob);
@@ -570,7 +591,6 @@ pub fn bubble(p: &mut Painter, cx: f64, cy: f64, r: f64, cols: [u32; 4], a: f64,
     if r >= 2.0 {
         p.dot(js::round(cx + rx * 0.5), js::round(cy + ry * 0.5), lit, a);
     }
-    p.glow(cx, cy, r * 2.4 + 2.0, rim, 0.14 * a);
 }
 
 /// A soft shadow: an ellipse blended over what's there, a alpha at the center fading to nothing at the rim.

@@ -1,5 +1,5 @@
 use super::lib_::{shift, Cells, Grid};
-use pixelfx::core::bounds::{reach, rect, sweep};
+use pixelfx::core::bounds::{halo_reach, rect, sweep};
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -13,14 +13,15 @@ pub static EFFECT: Effect = Effect {
         loop_: true,
         fps: 30.0,
         bg: "sky",
-        options: r##"{ "palette": ["#0c0912", "#1f1629", "#382645", "#5b3f66", "#866089", "#b88fb0", "#e8cfe0"], "eyes": ["#8a1020", "#ff3b30", "#ffb04a", "#fff0c0"], "flaps": 6, "sweep": 22, "bob": 7, "trail": 16, "dust": 9, "glow": 1, "seed": 1 }"##,
+        options: r##"{ "palette": ["#0c0912", "#1f1629", "#382645", "#5b3f66", "#866089", "#b88fb0", "#e8cfe0"], "eyes": ["#8a1020", "#ff3b30", "#ffb04a", "#fff0c0"], "flaps": 6, "sweep": 22, "bob": 7, "trail": 16, "dust": 9, "eyes_glow": 1, "dust_glow": 1, "seed": 1 }"##,
         controls: &[
             Control { key: "flaps", label: "Wingbeats", group: "Flight", help: "Wingbeats in one loop; more is a faster flutter.", kind: ControlKind::Count { min: 2, max: 12 } },
             Control { key: "sweep", label: "Flight width", group: "Flight", help: "How wide the figure-eight swings.", kind: ControlKind::Num { min: 0.0, max: 34.0, step: 1.0 } },
             Control { key: "bob", label: "Flight height", group: "Flight", help: "How far it rises and dips along the eight.", kind: ControlKind::Num { min: 0.0, max: 16.0, step: 0.5 } },
             Control { key: "trail", label: "Eye trail", group: "Eyes", help: "Length of the red light streak behind its eyes.", kind: ControlKind::Count { min: 0, max: 24 } },
-            Control { key: "glow", label: "Eye glow", group: "Eyes", help: "Strength of the red glow.", kind: ControlKind::Num { min: 0.0, max: 2.5, step: 0.1 } },
+            Control::glow("eyes_glow", "Eyes"),
             Control { key: "dust", label: "Moon dust", group: "Air", help: "Specks of moonlit dust in the air.", kind: ControlKind::Count { min: 1, max: 30 } },
+            Control::glow("dust_glow", "Air"),
             Control { key: "palette", label: "Fur palette", group: "Colour", help: "Fur and wing colours, dark to bright.", kind: ControlKind::Palette },
             Control { key: "eyes", label: "Eye colours", group: "Colour", help: "Eye colours, dim to bright.", kind: ControlKind::Palette },
         ],
@@ -38,26 +39,28 @@ fn grid() -> Grid {
 // the eyes sit this far either side of the body; their trail is this wide
 const EYE_X: f64 = 1.5;
 const TRAIL_W: f64 = 2.6;
-// the body's glow; the dust spreads +-DUST in x and y, sways, drifts a px/s in DUST_DRIFT over its life, glows
-const BODY_GLOW: f64 = 22.0;
+// the eyes' pixels and the glint round them (the most that can sit in one block of the halo's cells); the dust spreads
+// +-DUST in x and y, sways and drifts a px/s in DUST_DRIFT over its life
+const EYES_PX: f64 = 14.0;
 const DUST: [f64; 2] = [50.0, 34.0];
 const DUST_SWAY: f64 = 3.0;
 const DUST_DRIFT: [f64; 2] = [-2.0, 3.0];
-const DUST_GLOW: f64 = 3.0;
 
-// the body and its glow wherever the flight takes it, the eyes' trail and the dust
+// the body wherever the flight takes it, the light the eyes throw, their trail and the dust
 fn extent(o: &Opts) -> Extent {
     let (sw, bob) = (o.num("sweep"), o.num("bob"));
     // the echo on the downbeat sits a lift further than the body
     let echo = 2.0 * FRAMES[2].lift - FRAMES[1].lift;
     let (lo, hi) = FRAMES.iter().map(|f| f.lift).chain([echo]).fold((0.0f64, 0.0f64), |(a, b), l| (a.min(l), b.max(l)));
     let (x, y) = ([-js::round(sw), js::round(sw)], [js::round(-bob + lo), js::round(bob + hi)]);
-    let mut e = sweep(CELLS.extent().union(reach(0.0, 0.0, BODY_GLOW)), x, y);
+    let mut e = sweep(CELLS.extent(), x, y);
+    e = e.union(halo_reach(sweep(rect([6.0, 5.0], [5.5, 3.5]), x, y), EYES_PX, o.num("eyes_glow")));
     if o.num("trail") >= 2.0 {
         e = e.union(rect([-sw - EYE_X, sw + EYE_X], [-bob - 0.5, bob - 0.5]).grow(TRAIL_W + 0.5));
     }
     let drift = [DUST_DRIFT[0] * D, DUST_DRIFT[1] * D];
-    e.union(rect([-DUST[0] - DUST_SWAY, DUST[0] + DUST_SWAY], [-DUST[1] + drift[0], DUST[1] + drift[1]]).grow(DUST_GLOW + 0.5))
+    let dust = rect([-DUST[0] - DUST_SWAY, DUST[0] + DUST_SWAY], [-DUST[1] + drift[0], DUST[1] + drift[1]]).grow(0.5);
+    e.union(dust).union(halo_reach(dust, o.num("dust"), o.num("dust_glow")))
 }
 // the four wing frames for the right wing: arm angle and length, three fingers' angles and lengths, the lift
 struct Frame {
@@ -185,7 +188,8 @@ pub fn draw(p: &mut Painter, time: f64, o: &Opts) {
     let t = shift(time, D, seed);
     let c = fit(&o.ramp("palette"), 7);
     let e = fit(&o.ramp("eyes"), 4);
-    let (sw, bob, flaps, trail, gl) = (o.num("sweep"), o.num("bob"), o.num("flaps"), o.num("trail"), o.num("glow"));
+    let (sw, bob, flaps, trail, gl) = (o.num("sweep"), o.num("bob"), o.num("flaps"), o.num("trail"), o.num("eyes_glow"));
+    let dg = o.num("dust_glow");
     let s = at(t, sw, bob);
     let fi = frame_at(t, flaps);
     let f = &FRAMES[fi];
@@ -208,10 +212,7 @@ pub fn draw(p: &mut Painter, time: f64, o: &Opts) {
         let y = r.range(-DUST[1], DUST[1]) + age * r.range(DUST_DRIFT[0], DUST_DRIFT[1]);
         let tw = js::sin(age * 2.6 + r.next() * 6.0);
         let a = js::min_n(&[1.0, age * 2.0, (l - age) * 2.0]) * (0.4 + 0.5 * tw);
-        p.dot(x, y, if tw > 0.7 { c[6] } else { c[5] }, a);
-        if tw > 0.5 {
-            p.glow(x, y, DUST_GLOW, c[5], 0.2 * a);
-        }
+        p.glowing(if tw > 0.5 { dg } else { 0.0 }, |p| p.dot(x, y, if tw > 0.7 { c[6] } else { c[5] }, a));
     });
     p.on(Layer::Base);
     let mut g = grid();
@@ -227,15 +228,14 @@ pub fn draw(p: &mut Painter, time: f64, o: &Opts) {
     // moonlight catches the top of the head and wings
     p.glow(x - 3.0, y - 6.0, 10.0, c[5], 0.12);
     // the eyes glow, and glint now and then
-    for ex in [-EYE_X, EYE_X] {
-        p.glow(x + ex, y - 0.5, 7.0, e[1], 0.6 * gl);
-        p.glow(x + ex, y - 0.5, 2.5, e[2], 0.5 * gl);
-    }
-    p.glow(x, y, BODY_GLOW, e[0], 0.25 * gl);
-    for g0 in [0.3, 1.5] {
-        let k = (wrap(t - g0, D)) / 0.24;
-        if k < 1.0 {
-            sparkle(p, x - 2.0, y - 1.0, 1.0 + 2.5 * js::sin(PI * k), e[3], e[2], 0.4 * js::sin(PI * k));
+    p.glowing(gl, |p| {
+        p.dot(x - 2.0, y - 1.0, e[1], 1.0);
+        p.dot(x + 1.0, y - 1.0, e[1], 1.0);
+        for g0 in [0.3, 1.5] {
+            let k = (wrap(t - g0, D)) / 0.24;
+            if k < 1.0 {
+                sparkle(p, x - 2.0, y - 1.0, 1.0 + 2.5 * js::sin(PI * k), e[3], e[2], 0.0);
+            }
         }
-    }
+    });
 }

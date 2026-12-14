@@ -1,7 +1,7 @@
 // The bubbles are adapted from Sprite Fusion's open-source bubbles (https://www.spritefusion.com/pixel-art-vfx/bubbles),
 // MIT License, Copyright (c) 2026 Hugo Duprez.
 use super::lib_::{bubble, shift, Cells};
-use pixelfx::core::bounds::{glow_radius, reach, rect, sweep};
+use pixelfx::core::bounds::{glow_radius, halo_reach, reach, rect, sweep};
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -23,16 +23,20 @@ pub static EFFECT: Effect = Effect {
             "tentacles": 9,
             "specks": 16,
             "bubbles": 7,
-            "shine": 1,
+            "bell_glow": 1,
+            "tentacles_glow": 1,
+            "water_glow": 1,
             "seed": 1
         }"##,
         controls: &[
             Control { key: "width", label: "Bell width", group: "Bell", help: "Width of the bell when relaxed.", kind: ControlKind::Num { min: 22.0, max: 44.0, step: 1.0 } },
             Control { key: "height", label: "Bell height", group: "Bell", help: "Height of the bell when relaxed.", kind: ControlKind::Num { min: 12.0, max: 26.0, step: 1.0 } },
-            Control { key: "shine", label: "Inner glow", group: "Bell", help: "Strength of the light inside and round the bell.", kind: ControlKind::Num { min: 0.0, max: 2.5, step: 0.1 } },
+            Control::glow("bell_glow", "Bell"),
             Control { key: "tentacles", label: "Tentacles", group: "Tentacles", help: "Long stinging tentacles hanging below.", kind: ControlKind::Count { min: 2, max: 14 } },
+            Control::glow("tentacles_glow", "Tentacles"),
             Control { key: "specks", label: "Water specks", group: "Water", help: "Specks drifting in the water.", kind: ControlKind::Count { min: 1, max: 40 } },
             Control { key: "bubbles", label: "Bubbles", group: "Water", help: "Bubbles wobbling up past it.", kind: ControlKind::Count { min: 0, max: 20 } },
+            Control::glow("water_glow", "Water"),
             Control { key: "palette", label: "Bell palette", group: "Colour", help: "Bell colours, dark to bright.", kind: ControlKind::Palette },
             Control { key: "glow", label: "Glow colours", group: "Colour", help: "Colours of the little lamps, cells and bubbles.", kind: ControlKind::Palette },
         ],
@@ -47,14 +51,14 @@ const BEAT: f64 = D / 2.0;
 const BELL_CELLS: Cells = Cells::new(-22.0, -28.0, 44, 36);
 const ARM_CELLS: Cells = Cells::new(-40.0, -40.0, 80, 100);
 // the bell sways BELL_SWAY and each beat lifts it LIFT; squeezed it narrows by NARROW and grows TALL, flared out
-// (FLARE) it is the other way; the glow inside it is [height fraction up, radius, extra radius squeezed]; the cool
-// glow round all is [down, radius]
+// (FLARE) it is the other way; the glowing mass inside it is [height fraction up, its half-width and half-height as a
+// share of the bell's]; the cool glow round all is [down, radius]
 const BELL_SWAY: f64 = 2.0;
 const LIFT: f64 = -6.0;
 const FLARE: f64 = -0.14;
 const NARROW: f64 = 0.3;
 const TALL: f64 = 0.24;
-const INNER: [f64; 3] = [0.45, 30.0, 6.0];
+const INNER: [f64; 3] = [0.42, 0.2, 0.2];
 const COOL: [f64; 2] = [6.0, 58.0];
 // a strand sways (STRAND_W.0 + length * sway) * (STRAND_W.1 + STRAND_W.2 * relaxed), spreads STRAND_SPREAD of its
 // offset per px, and hangs STRAND_FALL.0 + .1 * squeeze per px of its length
@@ -76,13 +80,21 @@ const SPECK_SWAY: f64 = 3.0;
 const SPECK_Y: [f64; 2] = [-34.0, 66.0];
 const SPECK_RISE: [f64; 2] = [1.0, 4.0];
 // the swirl under the bell: it sinks RING_DROP + RING_FALL, its radii are [of the bell's width, px] and [px, px]
-// as it swells, its glows [base, growth]; the bubbles squeezed out of the margin: life, radius, x [of the bell's
+// as it swells, its glows [base, growth]; the pixels of the bell's light that can sit in one block of the halo's cells
+// (the mass, the lamps, the swirl's plankton and the bubbles squeezed out), a tentacle's glints, a drifting bubble's, and
+// the share of those alive at once; the bubbles squeezed out of the margin: life, radius, x [of the bell's
 // width, spread, drift a second], and the top they are culled at
 const RING_DROP: f64 = 3.0;
 const RING_FALL: f64 = 14.0;
 const RING_RX: [f64; 2] = [0.32, 9.0];
 const RING_RY: [f64; 2] = [1.5, 2.5];
 const RING_GLOW: [f64; 2] = [5.0, 3.0];
+const BELL_PX: f64 = 140.0;
+const TENT_PX: f64 = 6.0;
+const BUB_PX: f64 = 10.0;
+const BUB_ALIVE: f64 = 0.6;
+// the tag of the glowing mass in the bell
+const MASS: f64 = 3.0;
 const SQ_LIFE: [f64; 2] = [1.4, 2.2];
 const SQ_RAD: [f64; 2] = [0.6, 1.5];
 const SQ_X: [f64; 3] = [0.4, 4.0, 10.0];
@@ -93,36 +105,46 @@ const BUB_Y: [f64; 2] = [10.0, 70.0];
 const BUB_RAD: f64 = 2.6;
 const BUB_TOP: f64 = -30.0;
 
-// the bell and its glows, the tentacles and arms that trail it, the swirl and bubbles under it, the specks and the
+// the bell and its light, the tentacles and arms that trail it, the swirl and bubbles under it, the specks and the
 // bubbles drifting past
 fn extent(o: &Opts) -> Extent {
-    let (dim, gl) = ([o.num("width"), o.num("height")], o.num("shine"));
+    let (dim, gl) = ([o.num("width"), o.num("height")], o.num("bell_glow"));
     // widest flared out, tallest squeezed
     let w = dim[0] * (1.0 - NARROW * FLARE);
     let h = dim[1] * (1.0 + TALL);
     let (x, y) = ([-BELL_SWAY, BELL_SWAY], [LIFT, 0.0]);
     let (rx, ry) = ([-js::round(BELL_SWAY), js::round(BELL_SWAY)], [js::round(LIFT), 0.0]);
     let mut e = sweep(BELL_CELLS.extent(), rx, ry);
-    // the glows reach as far as they add light: inside the bell (up to 0.22 + 0.12) and cool round all (0.14)
-    let inner = glow_radius(INNER[1] + INNER[2], (0.22 + 0.12) * gl);
-    e = e.union(sweep(reach(0.0, -h * INNER[0], inner), x, y)).union(sweep(reach(0.0, COOL[0], glow_radius(COOL[1], 0.14 * gl)), x, y));
+    // the mass inside the bell and the lamps round its margin; cool light round all (0.14) reaches as far as it adds light
+    let mass = sweep(rect([-w * INNER[1], w * INNER[1]], [-h * (INNER[0] + INNER[2]), -h * (INNER[0] - INNER[2])]).grow(1.0), x, y);
+    let lamps = sweep(rect([-w / 2.0, w / 2.0], [0.5, 1.5]).grow(1.0), x, y);
+    e = e.union(mass).union(lamps).union(sweep(reach(0.0, COOL[0], glow_radius(COOL[1], 0.14 * gl)), x, y));
+    let mut lit = mass.union(lamps);
     // a strand's x: the bell's sway, the offset it hangs at (widening down its length) and its own sway
     let strand_x = |q: f64, len: f64, sway: f64| BELL_SWAY + q * w / 2.0 * (1.0 + len * STRAND_SPREAD) + (STRAND_W[0] + len * sway) * (STRAND_W[1] + STRAND_W[2]);
     let fall = |len: f64| len * (STRAND_FALL[0] + STRAND_FALL[1]);
-    // a tentacle is a line with glints in a glow of 3.5
+    // a tentacle is a line with glints
     let tx = strand_x(TENT_Q + TENT_JIT, TENT_LEN[1], TENT_SWAY);
-    e = e.union(rect([-tx, tx], [LIFT + 0.5, 0.5 + fall(TENT_LEN[1])]).grow(4.5));
+    let tents = rect([-tx, tx], [LIFT + 0.5, 0.5 + fall(TENT_LEN[1])]).grow(1.5);
+    e = e.union(tents).union(halo_reach(tents, TENT_PX * o.num("tentacles"), o.num("tentacles_glow")));
     // an arm is a ribbon of up to 3 either side with ruffles 1.2 past that
     let ax = strand_x(ARM_Q.iter().fold(0.0f64, |m, q| m.max(q.abs())), ARM_LEN[1], ARM_SWAY) + 4.5;
     e = e.union(rect([-ax, ax], [LIFT - 1.0, -1.0 + fall(ARM_LEN[1])]).grow(1.0).intersect(ARM_CELLS.extent()));
     let ring = BELL_SWAY + (RING_RX[0] * w + RING_RX[1]) * 1.05;
     let ry = (RING_RY[0] + RING_RY[1]) * 1.4 + 0.6;
-    e = e.union(rect([-ring, ring], [LIFT + RING_DROP - ry, RING_DROP + RING_FALL + ry]).grow(RING_GLOW[0] + RING_GLOW[1] + 0.5));
+    let swirl = rect([-ring, ring], [LIFT + RING_DROP - ry, RING_DROP + RING_FALL + ry]);
+    // the swirl's light has no pixels of its own: eight soft glows, 0.14 at most
+    e = e.union(swirl.grow(1.5)).union(swirl.grow(glow_radius(RING_GLOW[0] + RING_GLOW[1], 0.14 * gl) + 0.5));
+    lit = lit.union(swirl.grow(1.5));
     let sq = BELL_SWAY + SQ_X[0] * w + SQ_X[1] + SQ_X[2] * SQ_LIFE[1] + 0.8;
-    e = e.union(rect([-sq, sq], [SQ_TOP, 2.0 + 6.0]).grow(SQ_RAD[1] * 2.4 + 2.5));
+    let squeezed = rect([-sq, sq], [SQ_TOP, 2.0 + 6.0]).grow(SQ_RAD[1] * 1.1 + 1.5);
+    e = e.union(squeezed);
+    lit = lit.union(squeezed);
+    e = e.union(halo_reach(lit, BELL_PX, gl));
     e = e.union(rect([-SPECK_X - SPECK_SWAY, SPECK_X + SPECK_SWAY], [SPECK_Y[0], SPECK_Y[1] + SPECK_RISE[1] * D]).grow(1.0));
     let bx = BUB_X + 0.6 + BUB_RAD * 0.8;
-    e.union(rect([-bx, bx], [BUB_TOP, BUB_Y[1]]).grow(BUB_RAD * 2.4 + 2.5))
+    let drift = rect([-bx, bx], [BUB_TOP, BUB_Y[1]]).grow(BUB_RAD * 1.1 + 1.5);
+    e.union(drift).union(halo_reach(drift, BUB_PX * BUB_ALIVE * o.num("bubbles"), o.num("water_glow")))
 }
 
 // the bell's squeeze (1 squeezed, below 0 flared out past rest) and its height through one beat
@@ -286,7 +308,7 @@ fn draw_bell(p: &mut Painter, c: &[u32], gc: &[u32], b: &Bell, t: f64, gl: f64) 
                         c[4]
                     },
                     if d < 0.3 { 0.9 } else { 0.6 },
-                    0.0,
+                    MASS,
                 );
             }
             x += 1.0;
@@ -294,17 +316,14 @@ fn draw_bell(p: &mut Painter, c: &[u32], gc: &[u32], b: &Bell, t: f64, gl: f64) 
         y += 1.0;
     }
     g.outline(|_: f64, _: f64, _: f64, ny: f64| if ny > 0.0 { 0 } else { c[1] }, 0.9);
-    g.draw(p, 1.0, bx, by);
-    // the light inside, and the little lamps round the margin
-    p.glow(b.x, b.y - b.h * INNER[0], INNER[1] + INNER[2] * b.c, c[4], (0.22 + 0.12 * pulse) * gl);
-    p.glow(b.x, b.y - b.h * INNER[0], 11.0, c[6], (0.14 + 0.16 * pulse) * gl);
+    // the mass glows, brighter as it squeezes, and so do the little lamps round the margin
+    g.draw_lit(p, 1.0, bx, by, gl * (0.6 + 0.4 * pulse), |tag| tag == MASS as u8);
     for s in [-1.0, 1.0] {
         for q in [0.14, 0.42, 0.78] {
             let x = b.x + s * half_w(0.5, b) * q;
             let y = b.y + 1.0;
             let tw = 0.6 + 0.4 * js::sin((t / D) * TAU * 3.0 + q * 9.0 + s);
-            p.px(x, y, if tw > 0.85 { gc[3] } else { gc[2] });
-            p.glow(x, y, 4.0, gc[2], 0.4 * tw);
+            p.glowing(gl * tw, |p| p.px(x, y, if tw > 0.85 { gc[3] } else { gc[2] }));
         }
     }
 }
@@ -328,7 +347,7 @@ fn strand(t: f64, dim: [f64; 2], off: impl Fn(&Bell) -> [f64; 2], len: f64, step
 }
 
 #[allow(clippy::too_many_arguments)]
-fn draw_tentacle(p: &mut Painter, c: &[u32], gc: &[u32], pts: &[[f64; 2]], back: bool, t: f64, i: usize) {
+fn draw_tentacle(p: &mut Painter, c: &[u32], gc: &[u32], pts: &[[f64; 2]], back: bool, t: f64, i: usize, glow: f64) {
     let n = pts.len();
     for k in 1..n {
         let u = k as f64 / (n - 1) as f64;
@@ -362,8 +381,7 @@ fn draw_tentacle(p: &mut Painter, c: &[u32], gc: &[u32], pts: &[[f64; 2]], back:
         let tw = js::sin((t / D) * TAU * 2.0 - k as f64 * 0.5 + i as f64 * 1.7);
         if tw >= 0.3 {
             let [x, y] = pts[k];
-            p.px(x, y, if tw > 0.8 { gc[3] } else { gc[2] });
-            p.glow(x, y, 3.5, gc[2], 0.35 * tw);
+            p.glowing(glow * tw, |p| p.px(x, y, if tw > 0.8 { gc[3] } else { gc[2] }));
         }
         k += 4;
     }
@@ -430,7 +448,7 @@ pub fn draw(p: &mut Painter, time: f64, o: &Opts) {
     let c = fit(&o.ramp("palette"), 8);
     let gc = fit(&o.ramp("glow"), 4);
     let dim = [o.num("width"), o.num("height")];
-    let gl = o.num("shine");
+    let (gl, tg, wg) = (o.num("bell_glow"), o.num("tentacles_glow"), o.num("water_glow"));
     let b = bell(t, dim);
     p.on(Layer::Front);
     // specks drifting in the water
@@ -476,7 +494,7 @@ pub fn draw(p: &mut Painter, time: f64, o: &Opts) {
         let ry = RING_RY[0] + RING_RY[1] * e;
         for j in 0..8 {
             let a = (j as f64 / 8.0) * TAU + e * 0.8;
-            p.glow(cx + js::cos(a) * rx, cy + js::sin(a) * ry, RING_GLOW[0] + RING_GLOW[1] * e, c[5], 0.14 * k);
+            p.glow(cx + js::cos(a) * rx, cy + js::sin(a) * ry, RING_GLOW[0] + RING_GLOW[1] * e, c[5], 0.14 * k * gl);
         }
         // plankton caught in the swirl, glinting as it spins
         for j in 0..7 {
@@ -486,8 +504,7 @@ pub fn draw(p: &mut Painter, time: f64, o: &Opts) {
             if k < 0.15 && j % 2 != 0 {
                 continue;
             }
-            p.dot(x, y, if js::sin(a) > 0.0 { gc[3] } else { gc[2] }, js::min(1.0, k * 2.5));
-            p.glow(x, y, 3.0, gc[2], 0.3 * k);
+            p.glowing(gl * k, |p| p.dot(x, y, if js::sin(a) > 0.0 { gc[3] } else { gc[2] }, js::min(1.0, k * 2.5)));
         }
         // and a few bubbles squeezed out of the margin
         for i in 0..4 {
@@ -505,12 +522,12 @@ pub fn draw(p: &mut Painter, time: f64, o: &Opts) {
             if y < SQ_TOP {
                 continue;
             }
-            bubble(p, x + js::sin(ag * 5.0 + fi) * 0.8, y, rad, [gc[3], gc[3], gc[2], gc[1]], js::min_n(&[1.0, ag * 6.0, (l - ag) * 3.0, (y - SQ_TOP) / 6.0]), 0.0);
+            p.glowing(gl, |p| bubble(p, x + js::sin(ag * 5.0 + fi) * 0.8, y, rad, [gc[3], gc[3], gc[2], gc[1]], js::min_n(&[1.0, ag * 6.0, (l - ag) * 3.0, (y - SQ_TOP) / 6.0]), 0.0));
         }
     }
     for a in &tents {
         if a.back {
-            draw_tentacle(p, &c, &gc, &a.pts, true, t, a.i);
+            draw_tentacle(p, &c, &gc, &a.pts, true, t, a.i, tg);
         }
     }
     draw_arms(p, &c, &arms, true);
@@ -518,7 +535,7 @@ pub fn draw(p: &mut Painter, time: f64, o: &Opts) {
     draw_arms(p, &c, &arms, false);
     for a in &tents {
         if !a.back {
-            draw_tentacle(p, &c, &gc, &a.pts, false, t, a.i);
+            draw_tentacle(p, &c, &gc, &a.pts, false, t, a.i, tg);
         }
     }
     // bubbles wobbling up past it
@@ -534,7 +551,7 @@ pub fn draw(p: &mut Painter, time: f64, o: &Opts) {
         let ph = r.next() * TAU;
         let x = x0 + js::sin(age * (4.0 + 2.0 / rad) + ph) * (0.6 + rad * 0.8);
         let y = y0 - v * age;
-        bubble(p, x, y, rad, [gc[3], gc[3], gc[2], gc[1]], js::min_n(&[1.0, age * 3.0, (end - age) * 3.0]), 0.1 * js::sin(age * 9.0 + ph));
+        p.glowing(wg, |p| bubble(p, x, y, rad, [gc[3], gc[3], gc[2], gc[1]], js::min_n(&[1.0, age * 3.0, (end - age) * 3.0]), 0.1 * js::sin(age * 9.0 + ph)));
     });
     // a soft cool glow all round
     p.glow(b.x, b.y + COOL[0], COOL[1], c[3], 0.14 * gl);

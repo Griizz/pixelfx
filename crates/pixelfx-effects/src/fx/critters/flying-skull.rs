@@ -2,7 +2,7 @@
 // layered warm light) is adapted from Sprite Fusion's open-source fire
 // (https://www.spritefusion.com/pixel-art-vfx/fire), MIT License, Copyright (c) 2026 Hugo Duprez.
 use super::lib_::{bounce, fire_puff, lnoise, shadow, shift, tongue, tongue_reach, Cells, Grid, Swarm};
-use pixelfx::core::bounds::{flown, reach, rect, sweep};
+use pixelfx::core::bounds::{flown, halo_reach, rect, sweep};
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -26,18 +26,22 @@ pub static EFFECT: Effect = Effect {
             "embers": 24,
             "smoke": 15,
             "breath": 9,
-            "glow": 1,
+            "skull_glow": 1,
+            "fire_glow": 1,
+            "sparks_glow": 1,
             "seed": 1
         }"##,
         controls: &[
             Control { key: "hover", label: "Hover height", group: "Skull", help: "How high the skull floats above the floor.", kind: ControlKind::Num { min: 24.0, max: 60.0, step: 1.0 } },
             Control { key: "floor", label: "Floor shadow", group: "Skull", help: "Draw its shadow and the lit floor below.", kind: ControlKind::Flag },
+            Control::glow("skull_glow", "Skull"),
             Control { key: "puffs", label: "Flame puffs", group: "Fire", help: "Bright puffs shed off the flame tips.", kind: ControlKind::Count { min: 0, max: 100 } },
             Control { key: "licks", label: "Flame licks", group: "Fire", help: "Little blobs of flame breaking away.", kind: ControlKind::Count { min: 0, max: 40 } },
             Control { key: "breath", label: "Fire breath", group: "Fire", help: "Puffs of flame breathed out when the jaw gapes.", kind: ControlKind::Count { min: 0, max: 20 } },
+            Control::glow("fire_glow", "Fire"),
             Control { key: "smoke", label: "Smoke puffs", group: "Smoke", help: "Smoke rising off the fire.", kind: ControlKind::Count { min: 0, max: 40 } },
             Control { key: "embers", label: "Embers", group: "Sparks", help: "Embers wandering up and cooling.", kind: ControlKind::Count { min: 0, max: 60 } },
-            Control { key: "glow", label: "Glow strength", group: "Light", help: "Strength of the warm light it throws.", kind: ControlKind::Num { min: 0.0, max: 2.5, step: 0.1 } },
+            Control::glow("sparks_glow", "Sparks"),
             Control { key: "palette", label: "Fire palette", group: "Colour", help: "Fire colours, dark to bright.", kind: ControlKind::Palette },
             Control { key: "bone", label: "Bone palette", group: "Colour", help: "Bone colours, dark to bright.", kind: ControlKind::Palette },
         ],
@@ -60,8 +64,12 @@ const FLICK: [f64; 3] = [0.74, 0.16, 0.1];
 const LEAP: [f64; 2] = [0.55, 1.6];
 const WOBBLE: f64 = 0.25;
 const LICK: [f64; 3] = [2.0, 0.9, 2.0];
-// the big warm glow: [lean, y, radius]; the glows on the floor span FLOOR_SPAN, FLOOR_GLOW wide
-const GLOW: [f64; 3] = [4.0, -20.0, 74.0];
+// the emitting pixels that can sit in one block of the halo's cells: the eyes', the flames' (tongues, puffs, licks), an
+// ember's and a skipping spark's; the glows on the floor span FLOOR_SPAN, FLOOR_GLOW wide
+const EYES_PX: f64 = 12.0;
+const FIRE_PX: f64 = 350.0;
+const EMBER_PX: f64 = 1.4;
+const SPARK_PX: f64 = 9.0;
 const FLOOR_SPAN: f64 = 30.0;
 const FLOOR_GLOW: f64 = 20.0;
 // the breath: x spread, drop below the skull, speed, life, gravity, drag, size
@@ -122,8 +130,8 @@ const SPARK_LIFE: [f64; 2] = [0.9, 1.4];
 const SPARK_G: f64 = 430.0;
 const SPARK_FLOOR: f64 = -0.5;
 
-// the skull with the fire on its crown and the light round it where its sway takes them; the particles it sheds from
-// anywhere on that sway; the floor glows
+// the skull with the fire on its crown where its sway takes them, and the light of its eyes and flames; the particles it
+// sheds from anywhere on that sway; the floor glows
 fn extent(o: &Opts) -> Extent {
     let (hover, seed) = (o.num("hover"), o.num("seed"));
     let (px, py) = ([-SWAY[0], SWAY[0]], [-hover - SWAY[1], -hover + SWAY[1]]);
@@ -132,41 +140,46 @@ fn extent(o: &Opts) -> Extent {
     let lean = clamp(SWAY[0] * TAU / D / LEAN_PER, 0.0, 0.8);
     let stretch = clamp(2.0 * SWAY[1] * TAU / D / STRETCH_PER, 0.0, 0.45);
     let tall = (1.0 + WOBBLE + (1.0 - LEAP[0]) * LEAP[1]) * (0.9 + 0.1 * (FLICK[0] + FLICK[1] + FLICK[2]));
-    let mut skull = CELLS.extent();
+    let skull = CELLS.extent();
+    let mut flames = Extent::ZERO;
     for q in crown(seed) {
         let h = q.h * tall;
         // back tongues sit on the crown, front ones a little lower; the lick bends the tip (front ones by 0.6)
         let (base, bend) = if q.front { (top_y(q.x) + 1.5, 0.6) } else { (q.y.unwrap_or_else(|| top_y(q.x) + 3.0), 1.0) };
         let sx = (LICK[0] + lean * h * LICK[1] + LICK[2]) * bend;
-        skull = skull.union(tongue_reach(q.x, base, h * (1.0 + stretch), q.w, sx));
+        flames = flames.union(tongue_reach(q.x, base, h * (1.0 + stretch), q.w, sx));
     }
-    let mut e = sweep(skull, rx, ry).union(sweep(reach(0.0, GLOW[1], GLOW[2]).grow(lean * GLOW[0] + 0.5), px, py));
+    let (sg, fg, kg) = (o.num("skull_glow"), o.num("fire_glow"), o.num("sparks_glow"));
+    let mut e = sweep(skull, rx, ry).union(halo_reach(sweep(skull, rx, ry), EYES_PX, sg));
+    flames = sweep(flames, rx, ry);
     if o.flag("floor") {
         e = e.union(rect([-FLOOR_SPAN - SWAY[0], FLOOR_SPAN + SWAY[0]], [-1.0, -1.0]).grow(FLOOR_GLOW + 0.5));
         let sparks = flown([px[0] - SPARK_X, px[1] + SPARK_X], [py[0] - SPARK_UP[1], py[1] - SPARK_UP[0]], [-SPARK_VX, SPARK_VX], [-SPARK_VY[1], -SPARK_VY[0]], SPARK_G, 0.0, SPARK_LIFE[1]);
         // they stop at the floor; a spark's line trails 9 behind its head
-        e = e.union(Extent { b: sparks.b.min(SPARK_FLOOR), ..sparks }.grow(9.5));
+        let skip = Extent { b: sparks.b.min(SPARK_FLOOR), ..sparks }.grow(9.5);
+        e = e.union(skip).union(halo_reach(skip, SPARK_PX * 5.0, kg));
     }
     let smoke = flown([px[0] - SMOKE_X, px[1] + SMOKE_X], [py[0] - SMOKE_UP[0] - SMOKE_UP[1], py[1] - SMOKE_UP[0]], [-SMOKE_VX, SMOKE_VX], [-SMOKE_VY[1], -SMOKE_VY[0]], SMOKE_G, SMOKE_DRAG, SMOKE_LIFE[1]);
     e = e.union(smoke.grow(SMOKE_SWAY * SMOKE_LIFE[1] + SMOKE_SIZE[1] * 1.6 * 1.05 + 0.5));
     let (side, fwd) = (js::sin(PUFF_SIDE[1]), js::cos(PUFF_SIDE[1]));
     let vx = PUFF_VX[0] + PUFF_VX[1] * side;
     let puffs = flown([px[0] - side * PUFF_R[0], px[1] + side * PUFF_R[0]], [py[0] - PUFF_UP - PUFF_R[1] - PUFF_LIFT[1], py[1] - PUFF_UP - fwd * PUFF_R[1]], [-vx, vx], [-PUFF_VY[1], -PUFF_VY[0]], PUFF_G, PUFF_DRAG, PUFF_LIFE[1]);
-    // a puff's glow is `2.4 size + 2` wide
-    e = e.union(puffs.grow(PUFF_WIGGLE + PUFF_SIZE[1] * 2.4 + 2.5));
+    // a puff's discs reach about twice its size
+    flames = flames.union(puffs.grow(PUFF_WIGGLE + PUFF_SIZE[1] * 1.9 + 1.5));
     let licks = rect(
         [px[0] - LICK_X - LICK_DRIFT * LICK_LIFE, px[1] + LICK_X + LICK_DRIFT * LICK_LIFE],
         [py[0] + top_y(0.0) - LICK_UP[1] - LICK_RISE[1] * LICK_LIFE, py[1] + top_y(LICK_X)],
     );
-    e = e.union(licks.grow(LICK_R[1] + 1.1));
+    flames = flames.union(licks.grow(LICK_R[1] + 1.1));
     let embers = flown([px[0] - EMBER_X, px[1] + EMBER_X], [py[0] - EMBER_UP[1], py[1] - EMBER_UP[0]], [-EMBER_VX, EMBER_VX], [-EMBER_VY[1], -EMBER_VY[0]], EMBER_G, EMBER_DRAG, EMBER_LIFE[1]);
-    // an ember is a pixel (or two) in a glow of `3 + size`
-    e = e.union(embers.grow(EMBER_SWAY + 3.0 + 2.0 + 1.5));
+    // an ember is a pixel (or two)
+    let embers = embers.grow(EMBER_SWAY + 2.5);
+    e = e.union(embers).union(halo_reach(embers, EMBER_PX * o.num("embers"), kg));
     if o.num("breath") >= 1.0 {
         let breath = flown([px[0] - BREATH_X, px[1] + BREATH_X], [py[0] + BREATH_DROP, py[1] + BREATH_DROP], [-BREATH_VX, BREATH_VX], BREATH_VY, BREATH_G, BREATH_DRAG, BREATH_LIFE[1]);
-        e = e.union(breath.grow(BREATH_SIZE[1] * 2.4 + 2.5));
+        flames = flames.union(breath.grow(BREATH_SIZE[1] * 1.9 + 1.5));
     }
-    e
+    e.union(flames).union(halo_reach(flames, FIRE_PX, fg))
 }
 
 struct At {
@@ -420,7 +433,9 @@ pub fn draw(p: &mut Painter, time: f64, o: &Opts) {
     let x = js::round(s.x);
     let y = js::round(s.y);
     let lick = |q: &Tongue| lnoise(t, D, 5.0, q.n, 40.0) * LICK[0] + lean * height(q, t, k) * LICK[1] - clamp(q.x * 0.25, -LICK[2], LICK[2]);
+    let (sg, fg) = (o.num("skull_glow"), o.num("fire_glow"));
     // the fire behind: tall tongues off the back of the crown
+    p.glowing(fg, |p| {
     for li in 0..4 {
         for q in &tongues {
             if !q.front {
@@ -429,6 +444,7 @@ pub fn draw(p: &mut Painter, time: f64, o: &Opts) {
             }
         }
     }
+    });
     // embers and flame puffs behind it
     particles(p, t, o, &heat, &f, true);
     let mut g = CELLS.grid();
@@ -439,22 +455,23 @@ pub fn draw(p: &mut Painter, time: f64, o: &Opts) {
         let ex = x + sd * 5.1 - 0.5;
         let ey = y - 2.4;
         let fl = 0.75 + 0.25 * lnoise(t, D, 30.0, sd * 9.0, 12.0);
-        p.px(ex, ey, heat[0]);
-        p.px(ex + 1.0, ey, heat[1]);
-        p.px(ex, ey + 1.0, heat[2]);
-        p.px(ex + 1.0, ey + 1.0, heat[3]);
-        if fl > 0.8 {
-            p.px(ex, ey - 1.0, heat[3]);
-            p.px(ex + 1.0, ey - 1.0, heat[5]);
-        }
-        p.glow(ex + 1.0, ey + 1.0, 6.0, f[5], 0.45 * fl);
-        p.glow(ex + 1.0, ey + 0.5, 3.0, f[7], 0.5 * fl);
+        p.glowing(sg * fl, |p| {
+            p.px(ex, ey, heat[0]);
+            p.px(ex + 1.0, ey, heat[1]);
+            p.px(ex, ey + 1.0, heat[2]);
+            p.px(ex + 1.0, ey + 1.0, heat[3]);
+            if fl > 0.8 {
+                p.px(ex, ey - 1.0, heat[3]);
+                p.px(ex + 1.0, ey - 1.0, heat[5]);
+            }
+        });
     }
     // fire in the mouth when it gapes, and a gout of flame breathed out
     let open = jaw(t);
     if open > 0.0 {
-        p.glow(x, y + 8.0 + open * 0.5, 4.0 + open * 2.0, f[5], 0.25 * open);
+        p.glow(x, y + 8.0 + open * 0.5, 4.0 + open * 2.0, f[5], 0.25 * open * fg);
     }
+    p.glowing(fg, |p| {
     for i in 0..o.num("breath") as usize {
         let r = rng!(seed, i, 21);
         let born = 1.98 + i as f64 * 0.03;
@@ -480,13 +497,8 @@ pub fn draw(p: &mut Painter, time: f64, o: &Opts) {
             }
         }
     }
+    });
     particles(p, t, o, &heat, &f, false);
-    // light: a big warm pool, a hot core over the crown, the eyes
-    let br = 0.92 + 0.08 * js::sin((t / D) * TAU * 2.0);
-    let gl = o.num("glow");
-    p.glow(x + lean * GLOW[0], y + GLOW[1], GLOW[2] * br * (0.9 + 0.1 * k), mix(f[4], f[5], 0.5), 0.48 * gl * k);
-    p.glow(x, y - 21.0, 24.0, f[6], 0.3 * gl * k);
-    p.glow(x, y - 15.0, 9.0, f[8], 0.16 * gl * k);
 }
 
 // flame puffs off the tongue tips that cool into smoke, licks of flame breaking away, embers wandering up
@@ -512,8 +524,11 @@ fn particles(p: &mut Painter, t: f64, o: &Opts, heat: &[u32], f: &[u32], back: b
         sw.draw(p, None);
         return;
     }
+    let fg = o.num("fire_glow");
+    sw.ps.glow[P::EMBER as usize] = o.num("sparks_glow");
+    sw.ps.glow[P::SPARK as usize] = o.num("sparks_glow");
     // flame puffs: bright, fast, cooling down the ramp as they rise
-    cycle(t, D, o.num("puffs") as usize, seed * 7.0 + 2.0, |r: &Rng| r.range(PUFF_LIFE[0], PUFF_LIFE[1]), |age, l, r, _| {
+    p.glowing(fg, |p| cycle(t, D, o.num("puffs") as usize, seed * 7.0 + 2.0, |r: &Rng| r.range(PUFF_LIFE[0], PUFF_LIFE[1]), |age, l, r, _| {
         let s0 = at(wrap(t - age, D), hover);
         let side = r.chance(0.3);
         let a = if side { r.sign() * r.range(PUFF_SIDE[0], PUFF_SIDE[1]) } else { r.range(-PUFF_FWD, PUFF_FWD) };
@@ -526,9 +541,9 @@ fn particles(p: &mut Painter, t: f64, o: &Opts, heat: &[u32], f: &[u32], back: b
         let size = r.range(PUFF_SIZE[0], PUFF_SIZE[1]);
         let sd = r.next() * 100.0;
         fire_puff(p, xs, y, 1.0 - age / l, size, sd, heat);
-    });
+    }));
     // licks: little blobs of flame breaking off the tips
-    cycle(t, D, o.num("licks") as usize, seed * 7.0 + 3.0, LICK_LIFE, |age, l, r, _| {
+    p.glowing(fg, |p| cycle(t, D, o.num("licks") as usize, seed * 7.0 + 3.0, LICK_LIFE, |age, l, r, _| {
         let s0 = at(wrap(t - age, D), hover);
         let fx = r.range(-LICK_X, LICK_X);
         let x0 = s0.x + fx;
@@ -541,7 +556,7 @@ fn particles(p: &mut Painter, t: f64, o: &Opts, heat: &[u32], f: &[u32], back: b
         if kk > 0.35 {
             p.circle(x, y - 0.3, rr * 0.6, if kk > 0.7 { heat[2] } else { heat[4] }, 1.0);
         }
-    });
+    }));
     // embers wander up and cool
     cycle(t, D, o.num("embers") as usize, seed * 7.0 + 4.0, |r: &Rng| r.range(EMBER_LIFE[0], EMBER_LIFE[1]), |age, l, r, _| {
         let s0 = at(wrap(t - age, D), hover);
@@ -567,7 +582,7 @@ fn particles(p: &mut Painter, t: f64, o: &Opts, heat: &[u32], f: &[u32], back: b
             sw.add(P::SPARK, b.x, b.y, if b.rest { 0.1 } else { b.vx }, if b.rest { 0.0 } else { b.vy }, age, l, 0, 1.0, 0, sd);
         });
     }
-    sw.draw(p, None);
+    p.glowing(1.0, |p| sw.draw(p, None));
 }
 
 pub fn draw_back(p: &mut Painter, time: f64, o: &Opts) {
@@ -582,7 +597,7 @@ pub fn draw_back(p: &mut Painter, time: f64, o: &Opts) {
     shadow(p, s.x, 0.0, 9.0, 1.6, hex("#0d0a12"), 0.6);
     let mut x = -FLOOR_SPAN;
     while x <= FLOOR_SPAN {
-        p.glow(s.x + x, -1.0, FLOOR_GLOW, mix(f[4], f[5], 0.5), 0.15 * o.num("glow") * k * (1.0 - f64::abs(x) / 40.0));
+        p.glow(s.x + x, -1.0, FLOOR_GLOW, mix(f[4], f[5], 0.5), 0.15 * o.num("fire_glow") * k * (1.0 - f64::abs(x) / 40.0));
         x += 6.0;
     }
 }
