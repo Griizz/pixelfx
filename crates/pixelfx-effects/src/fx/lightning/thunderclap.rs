@@ -1,8 +1,8 @@
 //! The flash and flare, the bolts and their flicker, the plasma spray, the scorch where bolts land and the dust
 //! thrown along the floor follow Sprite Fusion's open-source lightning and explosion
 //! (https://www.spritefusion.com/pixel-art-vfx/lightning), MIT License, Copyright (c) 2026 Hugo Duprez.
-use super::lib_::{crackle, crackle_margin, scorch, scorch_reach, stroke, stroke_margin, zigzag, zigzag_dev, zigzag_fan, StrokeOpts};
-use pixelfx::core::bounds::{ellipse_reach, glow_reach, grit, reach, smoke, spark, Fly};
+use super::lib_::{crackle, CRACKLE_MARGIN, scorch, scorch_reach, stroke, stroke_margin, zigzag, zigzag_dev, zigzag_fan, StrokeOpts};
+use pixelfx::core::bounds::{ellipse_reach, grit, halo_reach, reach, smoke, spark, Fly};
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -18,17 +18,20 @@ pub static EFFECT: Effect = Effect {
         bg: "ground",
         actor: 2,
         // palette: VOLT, sparks: PLASMA
-        options: r##"{ "palette": ["#120a33", "#2a1b78", "#4630c0", "#5a62f0", "#58a6ff", "#9ed8ff", "#e4f6ff", "#ffffff"], "sparks": ["#ffffff", "#c8f8ff", "#7ff3ff", "#1ab8e6"], "reach": 104, "flash": 44, "bolt_reach": 1, "spray": 64, "strike_sparks": 12, "embers": 5, "smoke": 8, "dust": 1, "grit": 1, "seed": 6 }"##,
+        options: r##"{ "palette": ["#120a33", "#2a1b78", "#4630c0", "#5a62f0", "#58a6ff", "#9ed8ff", "#e4f6ff", "#ffffff"], "sparks": ["#ffffff", "#c8f8ff", "#7ff3ff", "#1ab8e6"], "reach": 104, "flash": 44, "bolt_reach": 1, "spray": 64, "strike_sparks": 12, "embers": 5, "smoke": 8, "dust": 1, "grit": 1, "flash_glow": 1, "bolts_glow": 1, "shockwave_glow": 1, "seed": 6 }"##,
         controls: &[
             Control { key: "flash", label: "Flash size", group: "Flash", help: "Radius of the white flash at the clap.", kind: ControlKind::Num { min: 20.0, max: 70.0, step: 1.0 } },
             Control { key: "spray", label: "Spark spray", group: "Flash", help: "Sparks sprayed out by the clap.", kind: ControlKind::Count { min: 0, max: 140 } },
             Control { key: "smoke", label: "Smoke puffs", group: "Flash", help: "Smoke rising from the clap.", kind: ControlKind::Count { min: 0, max: 16 } },
+            Control::glow("flash_glow", "Flash"),
             Control { key: "bolt_reach", label: "Bolt reach", group: "Bolts", help: "How far the bolts that tear into the air reach.", kind: ControlKind::Num { min: 0.5, max: 1.5, step: 0.05 } },
             Control { key: "strike_sparks", label: "Strike sparks", group: "Bolts", help: "Sparks thrown up where a bolt stabs the floor.", kind: ControlKind::Count { min: 0, max: 30 } },
             Control { key: "embers", label: "Embers", group: "Bolts", help: "Hot embers thrown up where a bolt stabs the floor.", kind: ControlKind::Count { min: 0, max: 12 } },
+            Control::glow("bolts_glow", "Bolts"),
             Control { key: "reach", label: "Shockwave reach", group: "Shockwave", help: "How far the shock ring tears across the ground.", kind: ControlKind::Num { min: 50.0, max: 130.0, step: 1.0 } },
             Control { key: "dust", label: "Dust", group: "Shockwave", help: "How much dust the ring throws up.", kind: ControlKind::Num { min: 0.0, max: 2.0, step: 0.1 } },
             Control { key: "grit", label: "Grit", group: "Shockwave", help: "How much grit the ring throws up.", kind: ControlKind::Num { min: 0.0, max: 2.0, step: 0.1 } },
+            Control::glow("shockwave_glow", "Shockwave"),
             Control { key: "palette", label: "Palette", group: "Colour", help: "Colours from dark to bright.", kind: ControlKind::Palette },
             Control { key: "sparks", label: "Spark colours", group: "Colour", help: "Colours of the sparks, bright to dark.", kind: ControlKind::Palette },
         ],
@@ -73,13 +76,15 @@ const DOWN_A: [f64; 2] = [0.35, 0.75];
 const UP_A: [f64; 2] = [0.15, 1.2];
 const BOLT_L: [f64; 2] = [40.0, 62.0];
 const BOLT_JAG: f64 = 0.25;
-// the breath before: where streaks start, how far their trail reaches; the lights (above the centre, radius, strength)
-// and the one where a bolt lands
+// the breath before: where streaks start, how far their trail reaches
 const STREAK_D: [f64; 2] = [16.0, 30.0];
 const STREAK_TRAIL: f64 = 7.0;
-const LIGHT_CLAP: [f64; 3] = [10.0, 100.0, 0.65];
-const LIGHT_FLASH: [f64; 2] = [26.0, 0.5];
-const LIGHT_HIT: [f64; 2] = [46.0, 0.7];
+// the pixels each group can put inside one block of the halo's cells: the flash with its flare and spray, the bolts
+// with what they throw up, the ring and the band along the floor; a spark's line
+const FLASH_PX: f64 = 700.0;
+const BOLTS_PX: f64 = 1000.0;
+const SHOCK_PX: f64 = 800.0;
+const SPARK_PX: f64 = 8.0;
 // the clap's sparks (start ring, speed, slowed downward, lift, life) and smoke (spread, rise, life, delay, size)
 const SPRAY_R: f64 = 6.0;
 const SPRAY_V: [f64; 2] = [170.0, 380.0];
@@ -114,37 +119,38 @@ const DUST_SIZE: [f64; 2] = [3.0, 6.0];
 const GRIT_VX: [f64; 2] = [10.0, 60.0];
 const GRIT_VY: [f64; 2] = [60.0, 180.0];
 const GRIT_LIFE: [f64; 2] = [0.8, 1.3];
-// the round ring (starts at, grows by), the glow on the shock, the hum after (spread, height, length)
+// the round ring (starts at, grows by), the hum after (spread, height, length)
 const RING_R: [f64; 2] = [8.0, 60.0];
-const FRONT_GLOW: [f64; 3] = [-3.0, 28.0, 0.45];
 const HUM_X: f64 = 14.0;
 const HUM_Y: [f64; 2] = [-34.0, -4.0];
 const HUM_L: [f64; 2] = [6.0, 13.0];
 
-// the character's mask, the flash, flare and lights, the bolts, the ring along the floor with its dust and grit,
+// the character's mask, the flash and flare, the bolts, the ring along the floor with its dust and grit,
 // the hum and the sparks and smoke
 fn extent(o: &Opts) -> Extent {
     let a = o.actor().unwrap();
     let (span, flash, bolt_k, dust_k, grit_k) = (o.num("reach"), o.num("flash"), o.num("bolt_reach"), o.num("dust"), o.num("grit"));
     let sky = |e: Extent, bottom: f64| e.intersect(Extent::new(1e9, 1e9, 1e9, bottom));
+    let (flash_k, bolts_k, shock_k) = (o.num("flash_glow"), o.num("bolts_glow"), o.num("shockwave_glow"));
     let mut e = Extent::new(1.0 - a.x, 1.0 - a.y, a.x + a.w + 1.0, a.y + a.h + 1.0);
-    e = e.union(reach(0.0, CY, (STREAK_D[1] + STREAK_TRAIL + 4.0).max(flash + 1.0).max(RING_R[0] + RING_R[1] + 3.0)));
-    e = e.union(glow_reach(0.0, CY - LIGHT_CLAP[0], LIGHT_CLAP[1], LIGHT_CLAP[2])).union(glow_reach(0.0, CY, LIGHT_FLASH[0], LIGHT_FLASH[1]));
+    let mut flash_src = reach(0.0, CY, (STREAK_D[1] + STREAK_TRAIL + 4.0).max(flash + 1.0));
+    let mut shock = reach(0.0, CY, RING_R[0] + RING_R[1] + 3.0);
+    let mut bolts_src = Extent::ZERO;
     // the bolts leave the centre and reach the floor (or the air); the landing ones are at most this far out
     let down = [-CY / js::tan(DOWN_A[1]), -CY / js::tan(DOWN_A[0])];
     let len = (-CY / js::sin(DOWN_A[0])).max(BOLT_L[1] * bolt_k);
-    let bolts = zigzag_fan([-PI, PI], len, BOLT_JAG, true, 0.0).translate(0.0, CY).grow(stroke_margin(1.0, 0.5, 0.0));
-    e = e.union(sky(bolts, 2.0 * zigzag_dev(len, BOLT_JAG) + 4.0));
+    let bolts = zigzag_fan([-PI, PI], len, BOLT_JAG, true, 0.0).translate(0.0, CY).grow(stroke_margin(1.0, 0.0));
+    bolts_src = bolts_src.union(sky(bolts, 2.0 * zigzag_dev(len, BOLT_JAG) + 4.0));
     for x in [-down[1], down[1]] {
-        e = e.union(reach(x, -1.0, 4.5)).union(glow_reach(x, -3.0, 20.0, 0.5)).union(glow_reach(x, -4.0, LIGHT_HIT[0], LIGHT_HIT[1])).union(scorch_reach(x, 9.0));
+        bolts_src = bolts_src.union(reach(x, -1.0, 4.5)).union(scorch_reach(x, 9.0));
     }
     // the shock along the floor
-    e = e.union(ellipse_reach(0.0, 0.5, span + 1.0, BAND_SY * span + 1.0)).union(glow_reach(span, FRONT_GLOW[0], FRONT_GLOW[1], FRONT_GLOW[2])).union(glow_reach(-span, FRONT_GLOW[0], FRONT_GLOW[1], FRONT_GLOW[2]));
-    let hum = zigzag_fan([-PI, PI], HUM_L[1], 0.4, true, 0.0).grow(crackle_margin(0.35));
-    e = e.union(Extent::new(HUM_X + hum.l, -HUM_Y[0] + hum.t, HUM_X + hum.r, (HUM_Y[1] + hum.b).max(0.0)));
+    shock = shock.union(ellipse_reach(0.0, 0.5, span + 1.0, BAND_SY * span + 1.0));
+    let hum = zigzag_fan([-PI, PI], HUM_L[1], 0.4, true, 0.0).grow(CRACKLE_MARGIN);
+    flash_src = flash_src.union(Extent::new(HUM_X + hum.l, -HUM_Y[0] + hum.t, HUM_X + hum.r, (HUM_Y[1] + hum.b).max(0.0)));
     let both = |d: Extent| d.union(Extent::new(d.r, d.t, d.l, d.b));
     if o.num("spray") >= 1.0 {
-        e = e.union(spark(&Fly::at(0.0, CY, SPRAY_LIFE[1]).x(-SPRAY_R, SPRAY_R).y(-SPRAY_R, SPRAY_R).polar([-PI, PI], SPRAY_V).push([0.0; 2], [-SPRAY_LIFT; 2]), 0.0));
+        flash_src = flash_src.union(spark(&Fly::at(0.0, CY, SPRAY_LIFE[1]).x(-SPRAY_R, SPRAY_R).y(-SPRAY_R, SPRAY_R).polar([-PI, PI], SPRAY_V).push([0.0; 2], [-SPRAY_LIFT; 2]), 0.0));
     }
     if o.num("smoke") >= 1.0 {
         e = e.union(smoke(&Fly::at(0.0, CY, SMOKE_LIFE[1] + SMOKE_DELAY[1]).x(-SMOKE_X, SMOKE_X).y(-SMOKE_Y, SMOKE_Y).speed([-SMOKE_VX, SMOKE_VX], [-SMOKE_VY[1], -SMOKE_VY[0]]), SMOKE_SIZE[1], false));
@@ -153,11 +159,11 @@ fn extent(o: &Opts) -> Extent {
     let (lo, hi) = (down[0], down[1]);
     if o.num("strike_sparks") >= 1.0 {
         let f = Fly::at(lo, -1.0, STRIKE_LIFE[1]).x(0.0, hi - lo).polar([-PI / 2.0 - STRIKE_SPREAD, -PI / 2.0 + STRIKE_SPREAD], STRIKE_V);
-        e = e.union(both(spark(&f, 0.0)));
+        bolts_src = bolts_src.union(both(spark(&f, 0.0)));
     }
     if o.num("embers") >= 1.0 {
         let f = Fly::at(lo - HOT_X, -1.0, HOT_LIFE[1]).x(0.0, hi - lo + 2.0 * HOT_X).speed([-HOT_VX, HOT_VX], [-HOT_VY[1], -HOT_VY[0]]);
-        e = e.union(both(spark(&f, 0.0)));
+        bolts_src = bolts_src.union(both(spark(&f, 0.0)));
     }
     // the ring throws dust and grit out from where its front is
     if dust_k > 0.0 {
@@ -168,7 +174,10 @@ fn extent(o: &Opts) -> Extent {
         let f = Fly::at(FRONT0, -1.0, GRIT_LIFE[1]).x(0.0, span - FRONT0).speed(GRIT_VX, [-GRIT_VY[1], -GRIT_VY[0]]);
         e = e.union(both(grit(&f, 0.0, 2.0)));
     }
-    e
+    let n_bolts = o.num("strike_sparks") + o.num("embers");
+    e = e.union(flash_src).union(shock).union(bolts_src);
+    e = e.union(halo_reach(flash_src, FLASH_PX + SPARK_PX * o.num("spray"), flash_k)).union(halo_reach(shock, SHOCK_PX, shock_k));
+    e.union(halo_reach(bolts_src, BOLTS_PX + SPARK_PX * n_bolts, bolts_k))
 }
 
 struct BoltDef {
@@ -184,7 +193,7 @@ struct Thunderclap {
     reach: f64,
     ps: Particles,
     hot: Particles,
-    lights: Lights,
+    strike: Particles,
     bolts: Vec<BoltDef>,
     t: f64,
     clapped: bool,
@@ -196,6 +205,7 @@ struct Thunderclap {
     n_hot: usize,
     dust: f64,
     grit: f64,
+    glow: [f64; 3],
 }
 
 pub fn create(o: &Opts) -> Box<dyn Sim> {
@@ -203,9 +213,14 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
     let r = Rng::new(o.num("seed"));
     let reach = o.num("reach");
     let bolt_k = o.num("bolt_reach");
-    let ps = Particles::new(ParticlesOpts { rng: Some(r.clone()), ground: Some(Box::new(|_| 0.0)), sparks: Some(o.ramp("sparks")), ..Default::default() });
-    let hot = Particles::new(ParticlesOpts { rng: Some(r.clone()), ground: Some(Box::new(|_| 0.0)), ..Default::default() });
-    let lights = Lights::new();
+    let mut ps = Particles::new(ParticlesOpts { rng: Some(r.clone()), ground: Some(Box::new(|_| 0.0)), sparks: Some(o.ramp("sparks")), ..Default::default() });
+    let mut hot = Particles::new(ParticlesOpts { rng: Some(r.clone()), ground: Some(Box::new(|_| 0.0)), ..Default::default() });
+    // the sparks where the bolts land are the bolts', apart from the clap's spray
+    let mut strike = Particles::new(ParticlesOpts { rng: Some(r.clone()), ground: Some(Box::new(|_| 0.0)), sparks: Some(o.ramp("sparks")), ..Default::default() });
+    ps.glow[P::STREAK as usize] = o.num("flash_glow");
+    ps.glow[P::SPARK as usize] = o.num("flash_glow");
+    strike.glow[P::SPARK as usize] = o.num("bolts_glow");
+    hot.glow[P::SPARK as usize] = o.num("bolts_glow");
     // eight bolts: the lower ones stab the floor, the upper ones tear into the air
     let bolts: Vec<BoltDef> = (0..8)
         .map(|i| {
@@ -235,7 +250,7 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
         reach,
         ps,
         hot,
-        lights,
+        strike,
         bolts,
         t: 0.0,
         clapped: false,
@@ -247,6 +262,7 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
         n_hot: o.num("embers") as usize,
         dust: o.num("dust"),
         grit: o.num("grit"),
+        glow: [o.num("flash_glow"), o.num("bolts_glow"), o.num("shockwave_glow")],
     })
 }
 
@@ -281,8 +297,6 @@ impl Sim for Thunderclap {
         }
         if t >= CLAP && !self.clapped {
             self.clapped = true;
-            self.lights.add(0.0, CY - LIGHT_CLAP[0], LIGHT_CLAP[1], c[4], LIGHT_CLAP[2], 0.45);
-            self.lights.add(0.0, CY, LIGHT_FLASH[0], WHITE, LIGHT_FLASH[1], 0.07);
             for _ in 0..n_spray {
                 let a = r.range(0.0, TAU);
                 let sp = r.range(SPRAY_V[0], SPRAY_V[1]) * if js::sin(a) > 0.4 { SPRAY_SLOW } else { 1.0 };
@@ -304,12 +318,11 @@ impl Sim for Thunderclap {
         for (i, b) in self.bolts.iter().enumerate() {
             if b.down && !self.landed[i] && t >= b.t0 {
                 self.landed[i] = true;
-                self.lights.add(b.x1, -4.0, LIGHT_HIT[0], c[4], LIGHT_HIT[1], 0.25);
                 for _ in 0..n_strike {
                     let a = -PI / 2.0 + r.range(-STRIKE_SPREAD, STRIKE_SPREAD);
                     let sp = r.range(STRIKE_V[0], STRIKE_V[1]);
                     let life = r.range(STRIKE_LIFE[0], STRIKE_LIFE[1]);
-                    self.ps.spawn(P::SPARK, b.x1, -1.0, js::cos(a) * sp, js::sin(a) * sp, life, WHITE, 1.0, 0.0, 0);
+                    self.strike.spawn(P::SPARK, b.x1, -1.0, js::cos(a) * sp, js::sin(a) * sp, life, WHITE, 1.0, 0.0, 0);
                 }
                 for _ in 0..n_hot {
                     let x = b.x1 + r.range(-HOT_X, HOT_X);
@@ -344,45 +357,52 @@ impl Sim for Thunderclap {
         }
         self.ps.update(dt);
         self.hot.update(dt);
-        self.lights.update(dt);
+        self.strike.update(dt);
     }
     fn has_draw_back(&self) -> bool {
         true
     }
     fn draw_back(&mut self, p: &mut Painter, _t: f64, _o: &Opts) {
         let (c, t) = (&self.c, self.t);
+        let glow = self.glow;
         for b in &self.bolts {
             if b.down && t >= b.t0 {
-                scorch(p, b.x1, 0.0, 9.0, js::pow(clamp01(1.0 - (t - b.t0) / 1.1), 1.3), 1.0 - smooth(1.4, 1.85, t), None);
+                p.glowing(glow[1], |p| scorch(p, b.x1, 0.0, 9.0, js::pow(clamp01(1.0 - (t - b.t0) / 1.1), 1.3), 1.0 - smooth(1.4, 1.85, t), None));
             }
         }
         let u = (t - CLAP) / 0.5;
         if u > 0.0 && u < 1.0 {
-            band(p, 0.0, 0.5, self.front(t), BAND_SY, js::max(2.0, BAND_TH * (1.0 - u)), 1.25 - u, &[c[1], c[2], c[4], c[6]], |g| js::sin(g) < 0.0, u < 0.15);
+            p.glowing(glow[2], |p| band(p, 0.0, 0.5, self.front(t), BAND_SY, js::max(2.0, BAND_TH * (1.0 - u)), 1.25 - u, &[c[1], c[2], c[4], c[6]], |g| js::sin(g) < 0.0, u < 0.15));
         }
         p.on(Layer::Base);
-        self.ps.draw(p, Some(Pass::Back));
-        self.hot.draw(p, Some(Pass::Back));
+        p.glowing(1.0, |p| {
+            self.ps.draw(p, Some(Pass::Back));
+            self.hot.draw(p, Some(Pass::Back));
+            self.strike.draw(p, Some(Pass::Back));
+        });
     }
     fn draw(&mut self, p: &mut Painter, _t: f64, o: &Opts) {
         let (c, t, seed) = (&self.c, self.t, self.seed);
         let f = (t * 30.0 + 1e-4).floor();
         let u = (t - CLAP) / 0.5;
         let a_ = o.actor().unwrap();
+        let glow = self.glow;
         // the flash
         let a = t - CLAP;
         if (0.0..0.07).contains(&a) {
-            p.mask(&a_.mask, a_.x, a_.y, if a < 0.035 { WHITE } else { c[6] }, 1.0);
+            p.glowing(0.0, |p| p.mask(&a_.mask, a_.x, a_.y, if a < 0.035 { WHITE } else { c[6] }, 1.0));
         }
+        p.glowing(glow[0], |p| {
         if (0.0..0.2).contains(&a) {
             let q = a / 0.2;
             flare(p, 0.0, CY, o.num("flash") * js::pow(1.0 - q, 1.4), 1.0 - q, c);
             if q < 0.35 {
                 p.circle(0.0, CY, 10.0 * (1.0 - q * 2.0) + 2.0, WHITE, 1.0);
             }
-            p.glow(0.0, CY, 44.0, c[5], 0.32 * (1.0 - q));
         }
+        });
         // the bolts
+        p.glowing(glow[1], |p| {
         for (i, b) in self.bolts.iter().enumerate() {
             let ba = ((t - b.t0) * 30.0 + 1e-4).floor();
             if t < b.t0 || ba >= BK.len() as f64 {
@@ -395,18 +415,16 @@ impl Sim for Thunderclap {
             if b.down {
                 p.circle(b.x1, -1.0, 3.0 * bk + 1.0, c[5], 1.0);
                 p.px(b.x1, -1.0, WHITE);
-                p.glow(b.x1, -3.0, 20.0, c[5], 0.5 * bk);
             } else if ba < 2.0 {
-                sparkle(p, b.x1, b.y1, 4.0, c[6], c[4], 0.4);
+                sparkle(p, b.x1, b.y1, 4.0, c[6], c[4], 0.0);
             }
         }
+        });
         // the shock
+        p.glowing(glow[2], |p| {
         if u > 0.0 && u < 1.0 {
             let fr = self.front(t);
             band(p, 0.0, 0.5, fr, BAND_SY, js::max(2.0, BAND_TH * (1.0 - u)), 1.25 - u, &[c[1], c[2], c[4], c[6]], |g| js::sin(g) >= 0.0, u < 0.15);
-            for s in [-1.0, 1.0] {
-                p.glow(s * self.front(t), FRONT_GLOW[0], FRONT_GLOW[1], c[4], FRONT_GLOW[2] * (1.0 - u));
-            }
             let ua = (t - CLAP) / 0.26;
             let ra = RING_R[0] + RING_R[1] * ease::out_cubic(ua);
             if ua < 1.0 {
@@ -426,6 +444,7 @@ impl Sim for Thunderclap {
                 );
             }
         }
+        });
         // the hum after
         if a > 0.2 && a < 0.9 {
             let r = rng!(seed, 9, f);
@@ -436,11 +455,13 @@ impl Sim for Thunderclap {
                 let b = r.range(0.0, TAU);
                 let l = r.range(HUM_L[0], HUM_L[1]);
                 let bolt = zigzag(&r, x0, y0, x0 + js::cos(b) * l, y0 + js::sin(b) * l, 0.4, 0.3, 1.0, 0.0);
-                crackle(p, &bolt, 0.85 * k + 0.1, c, 0.35, 1.0);
+                p.glowing(glow[0], |p| crackle(p, &bolt, 0.85 * k + 0.1, c, 1.0));
             }
         }
-        self.ps.draw(p, Some(Pass::Front));
-        self.hot.draw(p, Some(Pass::Front));
-        self.lights.draw(p);
+        p.glowing(1.0, |p| {
+            self.ps.draw(p, Some(Pass::Front));
+            self.hot.draw(p, Some(Pass::Front));
+            self.strike.draw(p, Some(Pass::Front));
+        });
     }
 }

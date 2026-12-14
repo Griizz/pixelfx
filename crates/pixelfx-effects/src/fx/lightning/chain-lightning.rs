@@ -1,8 +1,8 @@
 //! The hop timing, the link shapes that re-strike every other frame, the glowing nodes and the crawling arcs
 //! follow Sprite Fusion's open-source lightning (https://www.spritefusion.com/pixel-art-vfx/lightning),
 //! MIT License, Copyright (c) 2026 Hugo Duprez.
-use super::lib_::{bowed, bowed_reach, crackle, crackle_margin, scorch, scorch_reach, stroke, stroke_margin, trace, zigzag, zigzag_dev, zigzag_fan, zigzag_reach, Bolt, StrokeOpts};
-use pixelfx::core::bounds::{glow_reach, reach, smoke, spark, twinkle, Fly};
+use super::lib_::{bowed, bowed_reach, crackle, scorch, scorch_reach, stroke, stroke_margin, trace, zigzag, zigzag_dev, zigzag_fan, zigzag_reach, Bolt, StrokeOpts, CRACKLE_MARGIN};
+use pixelfx::core::bounds::{glow_reach, halo_reach, reach, smoke, spark, twinkle, Fly};
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -18,15 +18,17 @@ pub static EFFECT: Effect = Effect {
         bg: "ground",
         actor: 2,
         // palette: VOLT, sparks: PLASMA
-        options: r##"{ "palette": ["#120a33", "#2a1b78", "#4630c0", "#5a62f0", "#58a6ff", "#9ed8ff", "#e4f6ff", "#ffffff"], "sparks": ["#ffffff", "#c8f8ff", "#7ff3ff", "#1ab8e6"], "bend": 1, "node": 2.6, "charge": 1, "hit_sparks": 18, "embers": 5, "smoke": 2, "crackle": 1, "pop_sparks": 7, "seed": 3 }"##,
+        options: r##"{ "palette": ["#120a33", "#2a1b78", "#4630c0", "#5a62f0", "#58a6ff", "#9ed8ff", "#e4f6ff", "#ffffff"], "sparks": ["#ffffff", "#c8f8ff", "#7ff3ff", "#1ab8e6"], "bend": 1, "node": 2.6, "charge": 1, "hit_sparks": 18, "embers": 5, "smoke": 2, "crackle": 1, "pop_sparks": 7, "arcs_glow": 1, "sparks_glow": 1, "seed": 3 }"##,
         controls: &[
             Control { key: "bend", label: "Arc bend", group: "Arcs", help: "How much the arcs between targets bow.", kind: ControlKind::Num { min: 0.0, max: 2.0, step: 0.05 } },
             Control { key: "node", label: "Node size", group: "Arcs", help: "Size of the glowing ball on each target.", kind: ControlKind::Num { min: 1.5, max: 4.5, step: 0.1 } },
             Control { key: "charge", label: "Charge streaks", group: "Arcs", help: "How many streaks gather at the caster's hand.", kind: ControlKind::Num { min: 0.0, max: 2.5, step: 0.1 } },
+            Control::glow("arcs_glow", "Arcs"),
             Control { key: "hit_sparks", label: "Hit sparks", group: "Sparks", help: "Sparks thrown off when the chain lands on a target.", kind: ControlKind::Count { min: 0, max: 40 } },
             Control { key: "embers", label: "Hot embers", group: "Sparks", help: "Hot embers that drop from each target.", kind: ControlKind::Count { min: 0, max: 12 } },
             Control { key: "pop_sparks", label: "Final pop sparks", group: "Sparks", help: "Sparks when the chain gives out on a target.", kind: ControlKind::Count { min: 0, max: 20 } },
             Control { key: "crackle", label: "Crackle rate", group: "Sparks", help: "How often loose sparks fly off the held chain.", kind: ControlKind::Num { min: 0.0, max: 3.0, step: 0.1 } },
+            Control::glow("sparks_glow", "Sparks"),
             Control { key: "smoke", label: "Smoke puffs", group: "Smoke", help: "Puffs of smoke rising from each target.", kind: ControlKind::Count { min: 0, max: 6 } },
             Control { key: "palette", label: "Palette", group: "Colour", help: "Colours from dark to bright.", kind: ControlKind::Palette },
             Control { key: "sparks", label: "Spark colours", group: "Colour", help: "Colours of the sparks, bright to dark.", kind: ControlKind::Palette },
@@ -84,21 +86,18 @@ const LINK_BOW: [f64; 2] = [0.05, 0.15];
 const LINK_JAG: f64 = 0.2;
 const LINK_FORKS: f64 = 0.08;
 const LINK_S: f64 = 0.75;
-const LEAP_GLOW: [f64; 2] = [16.0, 0.7];
-// the hand: its ball (radius terms), its glow, the crackle on it, the streaks that gather (start distance, trail)
+// the hand: its ball (radius terms), the crackle on it, the streaks that gather (start distance, trail)
 const HAND_R: [f64; 3] = [1.2, 1.6, 0.4];
-const HAND_GLOW: [f64; 2] = [18.0, 0.6];
 const HAND_ARC: [f64; 2] = [4.0, 8.0];
 const HAND_JAG: f64 = 0.4;
 const HAND_FORKS: f64 = 0.3;
 const CHARGE_D: [f64; 2] = [10.0, 24.0];
 const STREAK_TRAIL: f64 = 7.0;
-// a target: the ring of its pop and the arm of its sparkle, the sway of its node, its glows (radius, strength),
-// the crackles on it (start and end distance), the arc down to the floor and the glow where it lands
+// a target: the ring of its pop and the arm of its sparkle, the sway of its node,
+// the crackles on it (start and end distance) and the arc down to the floor
 const POP_R: f64 = 6.0;
 const POP_ARM: f64 = 10.0;
 const NODE_WOBBLE: f64 = 0.7;
-const NODE_GLOWS: [[f64; 2]; 2] = [[26.0, 0.6], [8.0, 0.5]];
 const NODE_D: [[f64; 2]; 2] = [[4.0, 6.0], [5.0, 8.0]];
 const NODE_JAG: f64 = 0.35;
 const DROP_X: f64 = 2.0;
@@ -106,12 +105,11 @@ const DROP_DY: f64 = 3.0;
 const DROP_END: f64 = -0.5;
 const DROP_JAG: f64 = 0.3;
 const DROP_FORKS: f64 = 0.35;
-const DROP_GLOW: f64 = 12.0;
-// the lights (radius, strength): a hit, its flash, the hand's, the final pop's
-const LIGHT_HIT: [f64; 2] = [56.0, 0.85];
-const LIGHT_FLASH: [f64; 2] = [16.0, 0.7];
-const LIGHT_HAND: [f64; 2] = [40.0, 0.6];
+// the light of the final pop (radius, strength): the spent target has nothing drawn left to light, so it stays raw
 const LIGHT_POP: [f64; 2] = [30.0, 0.5];
+// the pixels each group can put inside one block of the halo's cells: the links, hand and targets; a spark's line
+const ARCS_PX: f64 = 350.0;
+const SPARK_PX: f64 = 8.0;
 // sparks: a hit's (speed, lift, life), hot embers, the star and the smoke at a hit, loose sparks off the chain,
 // off the floor and hot ones while it holds, the final pop's sparks and smoke
 const HIT_V: [f64; 2] = [70.0, 230.0];
@@ -164,56 +162,55 @@ fn extent(o: &Opts) -> Extent {
             links = links.union(bowed_reach(x0, y0, x1, y1, -l * k * bend, LINK_JAG, true));
         }
     }
-    let mut e = links.grow(stroke_margin(LINK_S, 0.5, 0.0).max(LEAP_GLOW[0]));
+    // the arcs light themselves (links, hand, charge, targets, floor heat), the sparks too; the smoke throws none
+    let (arcs_k, sparks_k) = (o.num("arcs_glow"), o.num("sparks_glow"));
+    let mut e = Extent::ZERO;
+    let mut arcs = links.grow(stroke_margin(LINK_S, 0.0));
+    let mut sparks = Extent::ZERO;
     let [hx, hy] = HAND;
-    e = e.union(reach(hx, hy, HAND_R[0] + HAND_R[1] + HAND_R[2] + 1.2)).union(glow_reach(hx, hy, HAND_GLOW[0], HAND_GLOW[1])).union(glow_reach(hx, hy, LIGHT_HAND[0], LIGHT_HAND[1]));
-    e = e.union(zigzag_fan([-PI, PI], HAND_ARC[1], HAND_JAG, true, 0.0).translate(hx, hy).grow(crackle_margin(0.3)));
+    arcs = arcs.union(reach(hx, hy, HAND_R[0] + HAND_R[1] + HAND_R[2] + 1.2));
+    arcs = arcs.union(zigzag_fan([-PI, PI], HAND_ARC[1], HAND_JAG, true, 0.0).translate(hx, hy).grow(CRACKLE_MARGIN));
     if o.num("charge") > 0.0 {
-        e = e.union(reach(hx, hy, CHARGE_D[1] + STREAK_TRAIL + 4.0));
+        arcs = arcs.union(reach(hx, hy, CHARGE_D[1] + STREAK_TRAIL + 4.0));
     }
     let (hit, hot, pop, smoking, loose) = (o.num("hit_sparks") >= 1.0, o.num("embers") >= 1.0, o.num("pop_sparks") >= 1.0, o.num("smoke") >= 1.0, o.num("crackle") > 0.0);
     for (i, &[x, y]) in HOPS.iter().enumerate() {
         let ground = [x - HOP_JIT, x + HOP_JIT];
-        e = e.union(reach(x, y, (node + NODE_WOBBLE + 1.5).max(POP_R + 1.5).max(POP_ARM + 1.0)));
-        for g in NODE_GLOWS {
-            e = e.union(glow_reach(x, y, g[0], g[1]));
-        }
-        for l in [LIGHT_HIT, LIGHT_FLASH, LIGHT_POP] {
-            e = e.union(glow_reach(x, y, l[0], l[1]));
-        }
-        e = e.union(glow_reach(x, y, 4.0 + 2.0 * POP_ARM, 0.6));
-        e = e.union(reach(x, y, NODE_D[1][1] + zigzag_dev(NODE_D[0][1] + NODE_D[1][1], NODE_JAG)).grow(crackle_margin(0.25)));
+        arcs = arcs.union(reach(x, y, (node + NODE_WOBBLE + 1.5).max(POP_R + 1.5).max(POP_ARM + 1.0)));
+        e = e.union(glow_reach(x, y, LIGHT_POP[0], LIGHT_POP[1] * sparks_k));
+        arcs = arcs.union(reach(x, y, NODE_D[1][1] + zigzag_dev(NODE_D[0][1] + NODE_D[1][1], NODE_JAG)).grow(CRACKLE_MARGIN));
         for g in ground {
-            e = e.union(scorch_reach(g, SCORCH_R));
+            arcs = arcs.union(scorch_reach(g, SCORCH_R));
             for gx in [g - GROUND_JIT, g + GROUND_JIT] {
                 for x0 in [x - DROP_X, x + DROP_X] {
-                    e = e.union(zigzag_reach(x0, y + DROP_DY, gx, DROP_END, DROP_JAG, true, 0.0).grow(crackle_margin(0.35).max(DROP_GLOW)));
+                    arcs = arcs.union(zigzag_reach(x0, y + DROP_DY, gx, DROP_END, DROP_JAG, true, 0.0).grow(CRACKLE_MARGIN));
                 }
             }
         }
         if hit {
-            e = e.union(spark(&Fly::at(x, y, HIT_LIFE[1]).polar([-PI, PI], HIT_V).push([0.0; 2], [-HIT_LIFT; 2]), 0.0));
+            sparks = sparks.union(spark(&Fly::at(x, y, HIT_LIFE[1]).polar([-PI, PI], HIT_V).push([0.0; 2], [-HIT_LIFT; 2]), 0.0));
         }
         if hot {
-            e = e.union(spark(&Fly::at(x, y + HOT_DY, HOT_LIFE[1]).x(-HOT_X, HOT_X).speed([-HOT_VX, HOT_VX], HOT_VY), 0.0));
+            sparks = sparks.union(spark(&Fly::at(x, y + HOT_DY, HOT_LIFE[1]).x(-HOT_X, HOT_X).speed([-HOT_VX, HOT_VX], HOT_VY), 0.0));
         }
-        e = e.union(twinkle(&Fly::at(x, y, STAR_LIFE[1]).x(-STAR_X, STAR_X).y(-STAR_Y[1], -STAR_Y[0]).speed([0.0; 2], [-STAR_RISE; 2]), STAR_SIZE[1]));
+        arcs = arcs.union(twinkle(&Fly::at(x, y, STAR_LIFE[1]).x(-STAR_X, STAR_X).y(-STAR_Y[1], -STAR_Y[0]).speed([0.0; 2], [-STAR_RISE; 2]), STAR_SIZE[1]));
         if smoking {
             e = e.union(smoke(&Fly::at(x, y, SMOKE_LIFE[1]).x(-SMOKE_X, SMOKE_X).y(SMOKE_Y[0], SMOKE_Y[1]).speed([-SMOKE_VX, SMOKE_VX], [-SMOKE_VY[1], -SMOKE_VY[0]]), SMOKE_SIZE[1], false));
         }
         if pop {
-            e = e.union(spark(&Fly::at(x, y, POP_LIFE[1]).polar([-PI, PI], POP_V).push([0.0; 2], [-POP_LIFT; 2]), 0.0));
+            sparks = sparks.union(spark(&Fly::at(x, y, POP_LIFE[1]).polar([-PI, PI], POP_V).push([0.0; 2], [-POP_LIFT; 2]), 0.0));
         }
         e = e.union(smoke(&Fly::at(x, y, POP_SMOKE_LIFE[1]).speed([-POP_SMOKE_VX, POP_SMOKE_VX], [-POP_SMOKE_VY[1], -POP_SMOKE_VY[0]]), POP_SMOKE_SIZE[1], false));
         if loose {
             let ([x0, y0], [lx, ly]) = (PTS[i], [x, y]);
             let from = Fly::at(x0.min(lx), y0.min(ly) - LOOSE_DY, LOOSE_LIFE[1]).x(0.0, (x0 - lx).abs()).y(0.0, (y0 - ly).abs());
-            e = e.union(spark(&from.speed([-LOOSE_VX, LOOSE_VX], LOOSE_VY), 0.0));
-            e = e.union(spark(&Fly::at(ground[0], -1.0, FLOOR_LIFE[1]).x(0.0, ground[1] - ground[0]).speed([-FLOOR_VX, FLOOR_VX], [-FLOOR_VY[1], -FLOOR_VY[0]]), 0.0));
-            e = e.union(spark(&Fly::at(x, y + HOLD_DY, HOLD_LIFE[1]).x(-HOLD_X, HOLD_X).speed([-HOLD_VX, HOLD_VX], HOLD_VY), 0.0));
+            sparks = sparks.union(spark(&from.speed([-LOOSE_VX, LOOSE_VX], LOOSE_VY), 0.0));
+            sparks = sparks.union(spark(&Fly::at(ground[0], -1.0, FLOOR_LIFE[1]).x(0.0, ground[1] - ground[0]).speed([-FLOOR_VX, FLOOR_VX], [-FLOOR_VY[1], -FLOOR_VY[0]]), 0.0));
+            sparks = sparks.union(spark(&Fly::at(x, y + HOLD_DY, HOLD_LIFE[1]).x(-HOLD_X, HOLD_X).speed([-HOLD_VX, HOLD_VX], HOLD_VY), 0.0));
         }
     }
-    e
+    let n_sparks = o.num("hit_sparks") + o.num("embers") + o.num("pop_sparks");
+    e.union(halo_reach(arcs, ARCS_PX, arcs_k)).union(halo_reach(sparks, SPARK_PX * n_sparks.max(1.0), sparks_k))
 }
 // when link i lands on its target
 fn on(i: f64) -> f64 {
@@ -251,6 +248,8 @@ struct Chain {
     ps: Particles,
     hot: Particles,
     lights: Lights,
+    arcs_glow: f64,
+    sparks_glow: f64,
     hit: [bool; 3],
     popped: [bool; 3],
     ground: Vec<f64>,
@@ -269,8 +268,13 @@ struct Chain {
 pub fn create(o: &Opts) -> Box<dyn Sim> {
     let c = fit(&o.ramp("palette"), 8);
     let r = Rng::new(o.num("seed"));
-    let ps = Particles::new(ParticlesOpts { rng: Some(r.clone()), ground: Some(Box::new(|_| 0.0)), sparks: Some(o.ramp("sparks")), ..Default::default() });
-    let hot = Particles::new(ParticlesOpts { rng: Some(r.clone()), ground: Some(Box::new(|_| 0.0)), ..Default::default() });
+    let mut ps = Particles::new(ParticlesOpts { rng: Some(r.clone()), ground: Some(Box::new(|_| 0.0)), sparks: Some(o.ramp("sparks")), ..Default::default() });
+    let mut hot = Particles::new(ParticlesOpts { rng: Some(r.clone()), ground: Some(Box::new(|_| 0.0)), ..Default::default() });
+    let (arcs_glow, sparks_glow) = (o.num("arcs_glow"), o.num("sparks_glow"));
+    ps.glow[P::STREAK as usize] = arcs_glow;
+    ps.glow[P::STAR as usize] = arcs_glow;
+    ps.glow[P::SPARK as usize] = sparks_glow;
+    hot.glow[P::SPARK as usize] = sparks_glow;
     let lights = Lights::new();
     // where each target grounds itself
     let ground = HOPS.iter().map(|&[x, _]| x + r.range(-HOP_JIT, HOP_JIT)).collect();
@@ -280,6 +284,8 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
         ps,
         hot,
         lights,
+        arcs_glow,
+        sparks_glow,
         hit: [false; 3],
         popped: [false; 3],
         ground,
@@ -329,11 +335,6 @@ impl Sim for Chain {
                 self.hit[i] = true;
                 let [px, py] = PTS[i];
                 let dir = js::atan2(y - py, x - px);
-                self.lights.add(x, y, LIGHT_HIT[0], c[4], LIGHT_HIT[1], 0.22);
-                self.lights.add(x, y, LIGHT_FLASH[0], WHITE, LIGHT_FLASH[1], 0.08);
-                if i == 0 {
-                    self.lights.add(HAND[0], HAND[1], LIGHT_HAND[0], c[4], LIGHT_HAND[1], 0.15);
-                }
                 for _ in 0..n_hit {
                     let a = if r.chance(0.6) { dir + r.range(-1.1, 1.1) } else { r.range(0.0, TAU) };
                     let sp = r.range(HIT_V[0], HIT_V[1]);
@@ -403,7 +404,7 @@ impl Sim for Chain {
                 let col = mix(ash, c[2], 0.35);
                 let size = r.range(POP_SMOKE_SIZE[0], POP_SMOKE_SIZE[1]);
                 self.ps.spawn(P::SMOKE, x, y, vx, vy, life, col, size, 0.0, 0);
-                self.lights.add(x, y, LIGHT_POP[0], c[4], LIGHT_POP[1], 0.12);
+                self.lights.add(x, y, LIGHT_POP[0], c[4], LIGHT_POP[1] * self.sparks_glow, 0.12);
             }
         }
         self.ps.update(dt);
@@ -423,16 +424,20 @@ impl Sim for Chain {
                 continue;
             }
             let t0 = js::min(1.0, a / 0.2) * js::pow(clamp01(1.0 - (t - off(fi)) / 0.7), 1.3) * 0.9;
-            scorch(p, gx, 0.0, SCORCH_R, t0, 1.0 - smooth(1.35, 1.75, t), None);
+            p.glowing(self.arcs_glow, |p| scorch(p, gx, 0.0, SCORCH_R, t0, 1.0 - smooth(1.35, 1.75, t), None));
         }
         p.on(Layer::Base);
-        self.ps.draw(p, Some(Pass::Back));
-        self.hot.draw(p, Some(Pass::Back));
+        p.glowing(1.0, |p| {
+            self.ps.draw(p, Some(Pass::Back));
+            self.hot.draw(p, Some(Pass::Back));
+        });
     }
     fn draw(&mut self, p: &mut Painter, _t: f64, _o: &Opts) {
         let (c, t, seed) = (&self.c, self.t, self.seed);
         let f = (t * 30.0 + 1e-4).floor();
         let f2 = (js::i32(f) >> 1) as f64;
+        let arcs_glow = self.arcs_glow;
+        p.glowing(arcs_glow, |p| {
         // the hand
         let kh = if t < WIND { t / WIND } else { level(0.0, t) };
         if kh > 0.02 {
@@ -440,13 +445,12 @@ impl Sim for Chain {
             p.circle(HAND[0], HAND[1], r + 1.2, c[4], 1.0);
             p.circle(HAND[0], HAND[1], r, c[6], 1.0);
             p.circle(HAND[0], HAND[1], r * 0.5, WHITE, 1.0);
-            p.glow(HAND[0], HAND[1], HAND_GLOW[0], c[4], HAND_GLOW[1] * kh);
             if t > WIND * 0.5 {
                 let r2 = rng!(seed, 5, f);
                 let a = r2.range(0.0, TAU);
                 let d = r2.range(HAND_ARC[0], HAND_ARC[1]);
                 let b = zigzag(&r2, HAND[0], HAND[1], HAND[0] + js::cos(a) * d, HAND[1] + js::sin(a) * d, HAND_JAG, HAND_FORKS, 1.0, 0.0);
-                crackle(p, &b, 0.6 * kh, c, 0.3, 1.0);
+                crackle(p, &b, 0.6 * kh, c, 1.0);
             }
         }
         for (i, &[x, y]) in HOPS.iter().enumerate() {
@@ -461,7 +465,6 @@ impl Sim for Chain {
                 let tp = &b.paths[0].pts;
                 let [hx, hy] = tp[js::min(tp.len() as f64 - 1.0, (u * (tp.len() as f64 - 1.0)).floor()) as usize];
                 p.circle(hx, hy, 2.0, WHITE, 1.0);
-                p.glow(hx, hy, LEAP_GLOW[0], c[5], LEAP_GLOW[1]);
             }
             let k = level(fi, t);
             if k > 0.0 {
@@ -479,15 +482,13 @@ impl Sim for Chain {
                 let q = a / 0.09;
                 p.circle(x, y, POP_R * (1.0 - q) + 1.5, c[5], 1.0);
                 p.circle(x, y, 5.0 * (1.0 - q), WHITE, 1.0);
-                sparkle(p, x, y, js::round(POP_ARM * (1.0 - q)), c[6], c[4], 0.6);
+                sparkle(p, x, y, js::round(POP_ARM * (1.0 - q)), c[6], c[4], 0.0);
             }
             if k > 0.05 {
                 let r = (self.node + js::sin(t * 47.0 + fi) * NODE_WOBBLE) * k;
                 p.circle(x, y, r + 1.5, c[2], 1.0);
                 p.circle(x, y, r + 0.7, c[5], 1.0);
                 p.circle(x, y, r * 0.6, WHITE, 1.0);
-                p.glow(x, y, NODE_GLOWS[0][0], c[4], NODE_GLOWS[0][1] * k);
-                p.glow(x, y, NODE_GLOWS[1][0], c[6], NODE_GLOWS[1][1] * k);
                 let r2 = rng!(seed, 11, i, f);
                 let n = if t - on(fi) < 0.12 { 2 } else { 1 };
                 for _ in 0..n {
@@ -497,20 +498,22 @@ impl Sim for Chain {
                     let d1 = r2.range(NODE_D[1][0], NODE_D[1][1]);
                     let b = zigzag(&r2, x + js::cos(a0) * d0, y + js::sin(a0) * d0, x + js::cos(a1) * d1, y + js::sin(a1) * d1, NODE_JAG, 0.0, 1.0, 0.0);
                     let kk = r2.range(0.45, 0.7) * k;
-                    crackle(p, &b, kk, c, 0.25, 1.0);
+                    crackle(p, &b, kk, c, 1.0);
                 }
                 if r2.next() < 0.3 * k {
                     let gx = self.ground[i] + r2.range(-GROUND_JIT, GROUND_JIT);
                     let x0 = x + r2.range(-DROP_X, DROP_X);
                     let b = zigzag(&r2, x0, y + DROP_DY, gx, DROP_END, DROP_JAG, DROP_FORKS, 1.0, 0.0);
-                    crackle(p, &b, 0.75 * k, c, 0.35, 1.0);
-                    p.glow(gx, -1.0, DROP_GLOW, c[5], 0.5 * k);
+                    crackle(p, &b, 0.75 * k, c, 1.0);
                     p.px(gx, -1.0, WHITE);
                 }
             }
         }
-        self.ps.draw(p, Some(Pass::Front));
-        self.hot.draw(p, Some(Pass::Front));
+        });
+        p.glowing(1.0, |p| {
+            self.ps.draw(p, Some(Pass::Front));
+            self.hot.draw(p, Some(Pass::Front));
+        });
         self.lights.draw(p);
     }
 }

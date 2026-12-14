@@ -1,7 +1,7 @@
 //! The stepped leader, the stroke flicker, the cooling channel and the scorch follow Sprite Fusion's open-source
 //! lightning (https://www.spritefusion.com/pixel-art-vfx/lightning), MIT License, Copyright (c) 2026 Hugo Duprez.
-use super::lib_::{bend, crackle, crackle_margin, heat, scorch, scorch_reach, stroke, stroke_margin, trace, zigzag, zigzag_reach, Bolt, Path, StrokeOpts, SOOT, SOOT2};
-use pixelfx::core::bounds::{dust, ellipse_reach, ember, glow_reach, grit, mote, reach, smoke, spark, Fly};
+use super::lib_::{bend, crackle, heat, scorch, scorch_reach, stroke, stroke_margin, trace, zigzag, zigzag_reach, Bolt, Path, StrokeOpts, SOOT, SOOT2, CRACKLE_MARGIN};
+use pixelfx::core::bounds::{dust, ellipse_reach, ember, glow_reach, grit, halo_reach, mote, reach, smoke, spark, Fly};
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -16,18 +16,21 @@ pub static EFFECT: Effect = Effect {
         fps: 30.0,
         bg: "ground",
         // palette: VOLT, sparks: PLASMA
-        options: r##"{ "palette": ["#120a33", "#2a1b78", "#4630c0", "#5a62f0", "#58a6ff", "#9ed8ff", "#e4f6ff", "#ffffff"], "sparks": ["#ffffff", "#c8f8ff", "#7ff3ff", "#1ab8e6"], "reach": 52, "cracks": 6, "sigil": 28, "dark": 0.5, "flash": 0.42, "strike_sparks": 44, "embers": 5, "grit": 18, "dust": 8, "smoke": 4, "seed": 5 }"##,
+        options: r##"{ "palette": ["#120a33", "#2a1b78", "#4630c0", "#5a62f0", "#58a6ff", "#9ed8ff", "#e4f6ff", "#ffffff"], "sparks": ["#ffffff", "#c8f8ff", "#7ff3ff", "#1ab8e6"], "reach": 52, "cracks": 6, "sigil": 28, "dark": 0.5, "strike_sparks": 44, "embers": 5, "grit": 18, "dust": 8, "smoke": 4, "sigil_glow": 1, "bolt_glow": 1, "cracks_glow": 1, "impact_glow": 1, "seed": 5 }"##,
         controls: &[
             Control { key: "sigil", label: "Sigil size", group: "Sigil", help: "Radius of the sigil that charges on the floor.", kind: ControlKind::Num { min: 14.0, max: 50.0, step: 1.0 } },
             Control { key: "dark", label: "Scene darkening", group: "Sigil", help: "How far the scene dims just before the strike.", kind: ControlKind::Num { min: 0.0, max: 0.9, step: 0.05 } },
-            Control { key: "flash", label: "Flash glow", group: "Bolt", help: "Strength of the glow round the bolt.", kind: ControlKind::Num { min: 0.0, max: 0.9, step: 0.02 } },
+            Control::glow("sigil_glow", "Sigil"),
+            Control::glow("bolt_glow", "Bolt"),
             Control { key: "reach", label: "Crack reach", group: "Cracks", help: "How far the cracks run along the floor.", kind: ControlKind::Num { min: 20.0, max: 90.0, step: 1.0 } },
             Control { key: "cracks", label: "Crack count", group: "Cracks", help: "Cracks the strike splits in the floor.", kind: ControlKind::Count { min: 2, max: 12 } },
+            Control::glow("cracks_glow", "Cracks"),
             Control { key: "strike_sparks", label: "Sparks", group: "Impact", help: "Sparks thrown up by each stroke.", kind: ControlKind::Count { min: 0, max: 100 } },
             Control { key: "embers", label: "Embers", group: "Impact", help: "Glowing embers thrown up by each stroke.", kind: ControlKind::Count { min: 0, max: 14 } },
             Control { key: "grit", label: "Grit", group: "Impact", help: "Chips of stone thrown up by each stroke.", kind: ControlKind::Count { min: 0, max: 40 } },
             Control { key: "dust", label: "Dust", group: "Impact", help: "Dust blown out sideways by each stroke.", kind: ControlKind::Count { min: 0, max: 20 } },
             Control { key: "smoke", label: "Smoke puffs", group: "Impact", help: "Smoke rising from the scorch.", kind: ControlKind::Count { min: 0, max: 10 } },
+            Control::glow("impact_glow", "Impact"),
             Control { key: "palette", label: "Palette", group: "Colour", help: "Colours from dark to bright.", kind: ControlKind::Palette },
             Control { key: "sparks", label: "Spark colours", group: "Colour", help: "Colours of the sparks, bright to dark.", kind: ControlKind::Palette },
         ],
@@ -57,25 +60,28 @@ const S1: f64 = STROKES[0].0;
 // the dark overlay: the box it is painted over, and the ellipse in it (centre y, radius y) that darkens
 const DARK_Y: [i32; 2] = [-228, 36];
 const DARK_C: [f64; 2] = [-96.0, 132.0];
-// the sigil: rays reach this far past its ring, a glow sits on the ring; a beacon pulses at its heart
+// the sigil: rays reach this far past its ring
 const SIGIL_RAY: f64 = 5.0;
-const SIGIL_GLOW: f64 = 5.0;
-const BEACON_R: f64 = 10.0;
 // static climbing off the sigil: how far it rises (times 0.6 + charge) and strays sideways
 const STATIC_RISE: [f64; 2] = [4.0, 9.0];
 const STATIC_X: f64 = 2.5;
+// the light the charge throws on the floor has no drawn source: it stays raw
 const CHARGE_GLOW: f64 = 36.0;
+// the pixels each group can put inside one block of the halo's cells: the sigil with its static, the bolt with its
+// channel and ball, the cracks with their arcs and the scorch; a spark's line
+const SIGIL_PX: f64 = 150.0;
+const BOLT_PX: f64 = 500.0;
+const CRACKS_PX: f64 = 300.0;
+const SPARK_PX: f64 = 8.0;
 // the leader's tip crackle strays this far sideways
 const LEAD_X: f64 = 2.0;
-// cracks: a step along them, the floor they lie on (y runs 0 to CRACK_Y), their glow, the arcs that crawl on them
+// cracks: a step along them, the floor they lie on (y runs 0 to CRACK_Y), the arcs that crawl on them
 const CRACK_STEP: f64 = 1.5;
 const CRACK_Y: f64 = 5.0;
-const CRACK_GLOW: f64 = 7.0;
 const ARC_JIT: f64 = 0.6;
 const ARC_LIFT: f64 = 1.5;
 const ARC_LIFT_VAR: f64 = 2.5;
 const SCORCH_R: f64 = 12.0;
-const SCORCH_GLOW: f64 = 34.0;
 // the trunk: where it starts (x either side), how it strays and forks, how far its copies drift sideways
 const X0: [f64; 2] = [8.0, 18.0];
 const TRUNK_JAG: f64 = 0.17;
@@ -84,15 +90,11 @@ const DRIFT: [f64; 2] = [1.5, 3.0];
 // forks stay inside this box (x either side, y from .. to)
 const KEEP_X: f64 = W - 5.0;
 const KEEP_Y: [f64; 2] = [TOP + 6.0, -3.0];
-// a stroke: the ball at the floor, the sparkle's arm, the glows (y, radius, strength)
+// a stroke: the ball at the floor, the sparkle's arm, the light the first stroke throws on the sky (y, radius,
+// strength; no drawn source, so it stays raw)
 const BALL: f64 = 4.5;
 const SPARKLE: f64 = 12.0;
-const FLASH: [f64; 2] = [-16.0, 96.0];
-const CORE_GLOW: [f64; 3] = [-3.0, 22.0, 0.3];
 const HERO_GLOW: [f64; 3] = [-110.0, 170.0, 0.3];
-// the lights a stroke flares (y, radius, strength)
-const LIGHT_BIG: [f64; 3] = [-50.0, 120.0, 0.55];
-const LIGHT_SMALL: [f64; 3] = [-3.0, 24.0, 0.5];
 // what a stroke throws up, as ranges: the spread of the angle round straight up, speed, start x, start y, life
 const SPARK_SPREAD: f64 = 1.3;
 const SPARK_V: [f64; 2] = [110.0, 320.0];
@@ -134,53 +136,52 @@ const MOTE_SIZE: [f64; 2] = [0.5, 0.9];
 
 // the dark, the sigil and what climbs off it, the cracks, the strokes with their light, and what each stroke throws up
 fn extent(o: &Opts) -> Extent {
-    let (rx, run, flash) = (o.num("sigil"), o.num("reach"), o.num("flash"));
+    let (rx, run) = (o.num("sigil"), o.num("reach"));
+    let (sigil_k, bolt_k, cracks_k, impact_k) = (o.num("sigil_glow"), o.num("bolt_glow"), o.num("cracks_glow"), o.num("impact_glow"));
     let mut e = if o.num("dark") > 0.01 { Extent::new(W, -f64::from(DARK_Y[0]), W, f64::from(DARK_Y[1])) } else { Extent::ZERO };
     let ring = rx + SIGIL_RAY;
-    e = e.union(ellipse_reach(0.0, 0.0, ring, ring * SY));
-    for [x, y] in [[rx, 0.0], [-rx, 0.0], [0.0, rx * SY], [0.0, -rx * SY]] {
-        e = e.union(glow_reach(x, y, SIGIL_GLOW, 0.3));
-    }
-    e = e.union(glow_reach(0.0, -1.0, 2.0 * BEACON_R, 0.7)).union(glow_reach(0.0, -2.0, CHARGE_GLOW, 0.42));
+    let mut sigil = ellipse_reach(0.0, 0.0, ring, ring * SY).grow(1.0);
+    e = e.union(glow_reach(0.0, -2.0, CHARGE_GLOW, 0.42 * sigil_k));
     let rise = STATIC_RISE[1] * 1.6;
     let up = zigzag_reach(0.0, 0.0, -STATIC_X, -rise, 0.45, true, 0.0).union(zigzag_reach(0.0, 0.0, STATIC_X, -rise, 0.45, true, 0.0));
     for [x, y] in [[rx, rx * SY], [rx, -rx * SY], [-rx, rx * SY], [-rx, -rx * SY]] {
-        e = e.union(up.translate(x, y).grow(crackle_margin(0.3)));
+        sigil = sigil.union(up.translate(x, y).grow(CRACKLE_MARGIN));
     }
     // a crack point has run at most `reach` (the front) along its branch, a step of which is 1.5 px
     let cx = 1.0 + run;
-    e = e.union(Extent::new(cx, 0.0, cx, CRACK_Y).grow(CRACK_GLOW));
-    e = e.union(Extent::new(cx + ARC_JIT, ARC_LIFT + ARC_LIFT_VAR, cx + ARC_JIT, CRACK_Y).grow(crackle_margin(0.35)));
-    e = e.union(scorch_reach(0.0, SCORCH_R)).union(glow_reach(0.0, -2.0, SCORCH_GLOW, 0.3));
-    for l in [LIGHT_BIG, LIGHT_SMALL, CORE_GLOW, [-2.0, 4.0 + 2.0 * SPARKLE, 0.25]] {
-        e = e.union(glow_reach(0.0, l[0], l[1], l[2]));
-    }
-    e = e.union(glow_reach(0.0, FLASH[0], FLASH[1], flash)).union(reach(0.0, -1.0, BALL + 1.5));
+    let mut cracks = Extent::new(cx, 0.0, cx, CRACK_Y).grow(1.0);
+    cracks = cracks.union(Extent::new(cx + ARC_JIT, ARC_LIFT + ARC_LIFT_VAR, cx + ARC_JIT, CRACK_Y).grow(CRACKLE_MARGIN));
+    cracks = cracks.union(scorch_reach(0.0, SCORCH_R));
+    let mut bolt_src = reach(0.0, -1.0, BALL + 1.5);
+    bolt_src = bolt_src.union(reach(0.0, -2.0, SPARKLE + 1.0));
     for s in [-1.0, 1.0] {
-        e = e.union(glow_reach(s * X0[1] * 0.5, HERO_GLOW[0], HERO_GLOW[1], HERO_GLOW[2]));
+        e = e.union(glow_reach(s * X0[1] * 0.5, HERO_GLOW[0], HERO_GLOW[1], HERO_GLOW[2] * bolt_k));
     }
     // the leader's tip crackle
     let tip = [-LEAD_X, LEAD_X].iter().fold(Extent::ZERO, |m, &x| m.union(zigzag_reach(0.0, -1.0, x, MEET, 0.3, true, 0.0)));
-    e = e.union(tip.grow(crackle_margin(0.45).max(9.5)));
+    bolt_src = bolt_src.union(tip.grow(CRACKLE_MARGIN));
     // the channel strays from its chord and forks inside the box; the copies drift sideways
     let chord = |forks: bool| [-X0[1], X0[1]].iter().fold(Extent::ZERO, |m, &x| m.union(zigzag_reach(x, TOP, 0.0, -1.0, TRUNK_JAG, forks, 0.0)));
     let line = chord(false);
     let trunk = Extent::new(line.l + DRIFT[1], line.t, line.r + DRIFT[1], line.b);
     let bolt = trunk.union(chord(true).intersect(Extent::new(KEEP_X, -KEEP_Y[0], KEEP_X, KEEP_Y[1])));
-    e = e.union(bolt.grow(stroke_margin(1.5, 0.5, 1.2)));
+    bolt_src = bolt_src.union(bolt.grow(stroke_margin(1.5, 1.2)));
     // what a stroke throws up
     let up = -PI / 2.0;
     let slow = SPARK_V[0] * (0.65 + 0.35 * STROKES[2].1);
     let sparks = Fly::at(0.0, -2.0, SPARK_LIFE[1]).x(-SPARK_X, SPARK_X).polar([up - SPARK_SPREAD, up + SPARK_SPREAD], [slow, SPARK_V[1]]);
     let hot = Fly::at(0.0, -1.0, HOT_LIFE[1]).x(-HOT_X, HOT_X).polar([up - HOT_SPREAD, up + HOT_SPREAD], HOT_V);
-    e = e.union(spark(&sparks, 0.0)).union(spark(&hot, 0.0));
-    e = e.union(ember(&Fly::at(0.0, -2.0, EMBER_LIFE[1]).x(-EMBER_X, EMBER_X).speed([-EMBER_VX, EMBER_VX], [-EMBER_VY[1], -EMBER_VY[0]]), 1.0));
+    let mut impact = spark(&sparks, 0.0).union(spark(&hot, 0.0));
+    impact = impact.union(ember(&Fly::at(0.0, -2.0, EMBER_LIFE[1]).x(-EMBER_X, EMBER_X).speed([-EMBER_VX, EMBER_VX], [-EMBER_VY[1], -EMBER_VY[0]]), 1.0));
     e = e.union(grit(&Fly::at(0.0, -1.0, GRIT_LIFE[1]).x(-GRIT_X, GRIT_X).polar([up - GRIT_SPREAD, up + GRIT_SPREAD], GRIT_V), 0.0, 2.0));
     e = e.union(dust(&Fly::at(0.0, -1.0, DUST_LIFE[1]).x(-DUST_X, DUST_X).speed([-DUST_VX[1], DUST_VX[1]], [-DUST_VY[1], -DUST_VY[0]]), DUST_SIZE[1]));
     e = e.union(smoke(&Fly::at(0.0, -4.0, SMOKE_LIFE[1]).x(-SMOKE_X, SMOKE_X).speed([-SMOKE_VX, SMOKE_VX], [-SMOKE_VY[1], -SMOKE_VY[0]]), SMOKE_SIZE[1], false));
     e = e.union(smoke(&Fly::at(0.0, -2.0, LEAK_LIFE[1]).x(-LEAK_X, LEAK_X).speed([-LEAK_VX, LEAK_VX], [-LEAK_VY[1], -LEAK_VY[0]]), LEAK_SIZE[1], false));
     let shed = Fly::at(0.0, 0.0, MOTE_LIFE[1]).x(-trunk.l, trunk.r).y(-trunk.t, trunk.b).speed([-MOTE_VX, MOTE_VX], MOTE_VY);
-    e.union(mote(&shed, MOTE_SIZE[1]))
+    bolt_src = bolt_src.union(mote(&shed, MOTE_SIZE[1]));
+    let n_sparks = o.num("strike_sparks") + 12.0 + o.num("embers");
+    e = e.union(halo_reach(sigil, SIGIL_PX, sigil_k)).union(halo_reach(bolt_src, BOLT_PX, bolt_k));
+    e.union(halo_reach(cracks, CRACKS_PX, cracks_k)).union(halo_reach(impact, SPARK_PX * n_sparks, impact_k))
 }
 
 struct Branch {
@@ -259,9 +260,6 @@ fn sigil(p: &mut Painter, t: f64, c: &[u32], k: f64, near: bool, rx: f64) {
                 p.dot(x, y + 1.0, if hot { c[6] } else { c[2] }, a0);
             }
         }
-        if i % 3 == 0 {
-            p.glow(js::cos(a) * rx, js::sin(a) * rx * SY, SIGIL_GLOW, c[4], 0.3 * k * a0);
-        }
     }
     for j in 0..4 {
         let a = spin * -0.5 + (j as f64 * TAU) / 4.0 + PI / 4.0;
@@ -293,12 +291,10 @@ fn sigil(p: &mut Painter, t: f64, c: &[u32], k: f64, near: bool, rx: f64) {
         }
     }
     if near && burnt < 0.0 {
-        let pulse = 0.6 + 0.4 * js::sin(t * (10.0 + 30.0 * k));
         p.px(0.0, 0.0, if k > 0.5 { WHITE } else { c[6] });
         for [dx, dy] in [[1.0, 0.0], [-1.0, 0.0], [0.0, -1.0]] {
             p.px(dx, dy, c[5]);
         }
-        p.glow(0.0, -1.0, BEACON_R + BEACON_R * k, c[5], 0.3 + 0.4 * k * pulse);
     }
 }
 
@@ -333,7 +329,7 @@ struct Strike {
     r: Rng,
     ps: Particles,
     hot: Particles,
-    lights: Lights,
+    glow: [f64; 4],
     x0: f64,
     bolts: Vec<Bolt>,
     tree: Vec<Branch>,
@@ -344,7 +340,6 @@ struct Strike {
     reach: f64,
     rx: f64,
     dark: f64,
-    flash: f64,
     n_sparks: f64,
     n_embers: f64,
     n_grit: f64,
@@ -356,9 +351,15 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
     let c = fit(&o.ramp("palette"), 8);
     let seed = o.num("seed");
     let r = Rng::new(seed);
-    let ps = Particles::new(ParticlesOpts { rng: Some(r.clone()), ground: Some(Box::new(|_| 0.0)), sparks: Some(o.ramp("sparks")), ..Default::default() });
-    let hot = Particles::new(ParticlesOpts { rng: Some(r.clone()), ground: Some(Box::new(|_| 0.0)), ..Default::default() });
-    let lights = Lights::new();
+    let mut ps = Particles::new(ParticlesOpts { rng: Some(r.clone()), ground: Some(Box::new(|_| 0.0)), sparks: Some(o.ramp("sparks")), ..Default::default() });
+    let mut hot = Particles::new(ParticlesOpts { rng: Some(r.clone()), ground: Some(Box::new(|_| 0.0)), ..Default::default() });
+    // [sigil, bolt, cracks, impact]: the sparks and embers are the impact's, the motes the crumbling channel's
+    let glow = [o.num("sigil_glow"), o.num("bolt_glow"), o.num("cracks_glow"), o.num("impact_glow")];
+    for ps in [&mut ps, &mut hot] {
+        ps.glow[P::SPARK as usize] = glow[3];
+        ps.glow[P::EMBER as usize] = glow[3];
+        ps.glow[P::MOTE as usize] = glow[1];
+    }
     let x0 = r.range(X0[0], X0[1]) * if r.chance(0.5) { 1.0 } else { -1.0 };
     let main = keep(zigzag(&r, x0, TOP, 0.0, -1.0, TRUNK_JAG, TRUNK_FORKS, 1.0, 0.0));
     let trunk = main.paths[0].pts.clone();
@@ -382,7 +383,7 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
         r,
         ps,
         hot,
-        lights,
+        glow,
         x0,
         bolts,
         tree,
@@ -393,7 +394,6 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
         reach,
         rx: o.num("sigil"),
         dark: o.num("dark"),
-        flash: o.num("flash"),
         n_sparks: o.num("strike_sparks"),
         n_embers: o.num("embers"),
         n_grit: o.num("grit"),
@@ -442,8 +442,6 @@ impl Sim for Strike {
                 continue;
             }
             self.struck = i as i32;
-            self.lights.add(0.0, LIGHT_BIG[0], LIGHT_BIG[1], c[4], LIGHT_BIG[2] * k, 0.4);
-            self.lights.add(0.0, LIGHT_SMALL[0], LIGHT_SMALL[1], WHITE, LIGHT_SMALL[2] * k, 0.1);
             let mut j = 0.0;
             while j < js::round(n_sparks * k) {
                 let a = -PI / 2.0 + r.range(-SPARK_SPREAD, SPARK_SPREAD);
@@ -525,7 +523,6 @@ impl Sim for Strike {
         }
         self.ps.update(dt);
         self.hot.update(dt);
-        self.lights.update(dt);
     }
     fn has_draw_back(&self) -> bool {
         true
@@ -548,7 +545,8 @@ impl Sim for Strike {
                 }
             }
         }
-        sigil(p, t, c, self.charge(), false, self.rx);
+        let glow = self.glow;
+        p.glowing(glow[0], |p| sigil(p, t, c, self.charge(), false, self.rx));
         // the cracks
         if self.struck >= 0 {
             let s = self.now().unwrap();
@@ -556,6 +554,7 @@ impl Sim for Strike {
             let t0 = self.heat_at();
             let fade = 1.0 - smooth(2.3, 2.95, t);
             let elec = if s.a < 0.14 { s.k_s * (1.0 - s.a / 0.14) } else { 0.0 };
+            p.glowing(glow[2], |p| {
             for br in &self.tree {
                 for &[x, y, d] in &br.pts {
                     if d > front {
@@ -579,38 +578,35 @@ impl Sim for Strike {
                             *SOOT2
                         }
                     };
-                    p.dot(x, y + 1.0, *SOOT, fade);
+                    // the soot is dark: it throws no light
+                    p.glowing(0.0, |p| p.dot(x, y + 1.0, *SOOT, fade));
                     p.dot(x, y, col, fade);
                     if br.w >= 1.0 && d < 9.0 {
-                        p.dot(x, y + 2.0, *SOOT, fade);
-                    }
-                    let every = (js::i32(js::round(d)) & 3) == 0;
-                    if (fresh || elec > 0.3) && every {
-                        p.glow(x, y, CRACK_GLOW, c[5], 0.4);
-                    } else if tt > 0.2 && every {
-                        p.glow(x, y, 5.0, col, 0.2 * tt);
+                        p.glowing(0.0, |p| p.dot(x, y + 2.0, *SOOT, fade));
                     }
                 }
             }
             scorch(p, 0.0, 0.0, SCORCH_R, t0, fade, None);
-            if t0 > 0.0 {
-                p.glow(0.0, -2.0, SCORCH_GLOW, heat(0.55), 0.3 * t0);
-            }
+            });
         }
         p.on(Layer::Base);
-        self.ps.draw(p, Some(Pass::Back));
-        self.hot.draw(p, Some(Pass::Back));
+        p.glowing(1.0, |p| {
+            self.ps.draw(p, Some(Pass::Back));
+            self.hot.draw(p, Some(Pass::Back));
+        });
     }
     fn draw(&mut self, p: &mut Painter, _t: f64, _o: &Opts) {
         let s = self.now();
         let (c, t, seed) = (&self.c, self.t, self.seed);
         let f = (t * 30.0 + 1e-4).floor();
         let k = self.charge();
-        sigil(p, t, c, k, true, self.rx);
+        let glow = self.glow;
+        p.glowing(glow[0], |p| sigil(p, t, c, k, true, self.rx));
         // static rising off the charging sigil
         if t > 0.15 && t < S1 {
             let r = rng!(seed, 61, f);
             let mut i = 0.0;
+            p.glowing(glow[0], |p| {
             while i < js::round(1.0 + 4.0 * k) {
                 let a = r.range(0.0, TAU);
                 let x = js::cos(a) * self.rx;
@@ -618,12 +614,14 @@ impl Sim for Strike {
                 let x1 = x + r.range(-STATIC_X, STATIC_X);
                 let y1 = y - r.range(STATIC_RISE[0], STATIC_RISE[1]) * (0.6 + k);
                 let b = zigzag(&r, x, y, x1, y1, 0.45, 0.3, 1.0, 0.0);
-                crackle(p, &b, 0.45 + 0.4 * k, c, 0.3, 1.0);
+                crackle(p, &b, 0.45 + 0.4 * k, c, 1.0);
                 i += 1.0;
             }
-            p.glow(0.0, -2.0, CHARGE_GLOW, c[4], 0.12 + 0.3 * k);
+            });
+            p.glow(0.0, -2.0, CHARGE_GLOW, c[4], (0.12 + 0.3 * k) * glow[0]);
         }
         // the stepped leader feels down from above; a streamer climbs out of the sigil to meet it
+        p.glowing(glow[1], |p| {
         if (LEAD0..S1).contains(&t) {
             let u = clamp01((t - LEAD0) / (S1 - LEAD0));
             let st = js::min(STEPS, (u * STEPS).floor() + 1.0);
@@ -638,7 +636,6 @@ impl Sim for Strike {
                     if by > reach {
                         if ay <= reach && i > 0 {
                             p.px(ax, ay, WHITE);
-                            p.glow(ax, ay, 7.0, c[5], 0.5 * fresh + 0.15);
                         }
                         break;
                     }
@@ -659,9 +656,6 @@ impl Sim for Strike {
                         c[2]
                     };
                     p.line(ax, ay, bx, by, col, 1.0);
-                    if i % 4 == 0 && ay > TOP + 14.0 {
-                        p.glow(ax, ay, if young { 8.0 } else { 5.0 }, c[4], if young { 0.3 * fresh + 0.1 } else { 0.12 });
-                    }
                 }
             }
             if t > 0.62 {
@@ -670,9 +664,8 @@ impl Sim for Strike {
                 let x1 = r.range(-LEAD_X, LEAD_X);
                 let b = zigzag(&r, 0.0, -1.0, x1, -js::max(3.0, h), 0.3, 0.3, 1.0, 0.0);
                 let tip = *b.paths[0].pts.last().unwrap();
-                crackle(p, &b, 0.85, c, 0.45, 1.0);
+                crackle(p, &b, 0.85, c, 1.0);
                 p.px(tip[0], tip[1], WHITE);
-                p.glow(tip[0], tip[1], 9.0, c[5], 0.5);
             }
         }
         // the strokes, the dart that runs down the channel before each flicker, the channel cooling and crumbling
@@ -684,14 +677,6 @@ impl Sim for Strike {
             let i1 = (u * tr.len() as f64).floor();
             trace(p, tr, c[3], 1.0, 0.0, tr.len() as f64 - 1.0);
             trace(p, tr, c[6], 1.0, i1 - 18.0, i1);
-            let mut i = js::max(0.0, i1 - 18.0);
-            while i < js::min(tr.len() as f64, i1) {
-                let pt = tr[i as usize];
-                if pt[1] > TOP + 14.0 {
-                    p.glow(pt[0], pt[1], 9.0, c[4], 0.35);
-                }
-                i += 4.0;
-            }
         } else if let Some(s) = s.as_ref().filter(|s| s.k > 0.0) {
             let hero = s.i == 0 && s.a < 1.0 / 30.0;
             let core = if s.k > 0.6 {
@@ -703,18 +688,16 @@ impl Sim for Strike {
             } else {
                 0.0
             };
-            stroke(p, &self.bolts[s.i], s.k, c, if s.i == 0 { 1.5 } else { 1.2 }, &StrokeOpts { hero, core, min_y: Some(TOP + 14.0), ..StrokeOpts::default() });
+            stroke(p, &self.bolts[s.i], s.k, c, if s.i == 0 { 1.5 } else { 1.2 }, &StrokeOpts { hero, core, ..StrokeOpts::default() });
             let r = BALL * s.k;
             p.circle(0.0, -1.0, r + 1.5, c[2], 1.0);
             p.circle(0.0, -1.0, r + 0.5, c[5], 1.0);
             p.circle(0.0, -1.0, r * 0.65, WHITE, 1.0);
             if s.a < 0.07 {
-                sparkle(p, 0.0, -2.0, js::round(SPARKLE * s.k * (1.0 - s.a / 0.07)), c[6], c[4], 0.25);
+                sparkle(p, 0.0, -2.0, js::round(SPARKLE * s.k * (1.0 - s.a / 0.07)), c[6], c[4], 0.0);
             }
-            p.glow(0.0, FLASH[0], FLASH[1], c[3], self.flash * s.k);
-            p.glow(0.0, CORE_GLOW[0], CORE_GLOW[1], c[5], CORE_GLOW[2] * s.k);
             if hero {
-                p.glow(self.x0 * 0.5, HERO_GLOW[0], HERO_GLOW[1], c[3], HERO_GLOW[2]);
+                p.glow(self.x0 * 0.5, HERO_GLOW[0], HERO_GLOW[1], c[3], HERO_GLOW[2] * glow[1]);
             }
         } else if let Some(s) = &s {
             let crumble = s.i == STROKES.len() - 1;
@@ -741,14 +724,13 @@ impl Sim for Strike {
                     },
                     1.0,
                 );
-                if i % 6 == 0 && h > 0.3 && tr[i][1] > TOP + 14.0 {
-                    p.glow(tr[i][0], tr[i][1], 6.0, c[4], 0.15 * h);
-                }
             }
         }
+        });
         // arcs crawl out along the cracks as they split, and again with every flicker
         if let Some(s) = s.as_ref().filter(|s| s.a < 0.4) {
             let r = rng!(seed, 91, f);
+            p.glowing(glow[2], |p| {
             let run = if s.i == 0 { self.reach * ease::out_cubic(clamp01(s.a / 0.35)) } else { self.reach * clamp01(s.a / 0.22) };
             for br in &self.tree {
                 if br.w < 1.0 || r.next() < 0.3 {
@@ -764,12 +746,14 @@ impl Sim for Strike {
                     })
                     .collect();
                 if pts.len() > 1 {
-                    crackle(p, &Bolt { paths: vec![Path { pts, w: 1.0 }] }, 0.9 * (1.0 - s.a / 0.4) + 0.1, c, 0.35, 1.0);
+                    crackle(p, &Bolt { paths: vec![Path { pts, w: 1.0 }] }, 0.9 * (1.0 - s.a / 0.4) + 0.1, c, 1.0);
                 }
             }
+            });
         }
-        self.ps.draw(p, Some(Pass::Front));
-        self.hot.draw(p, Some(Pass::Front));
-        self.lights.draw(p);
+        p.glowing(1.0, |p| {
+            self.ps.draw(p, Some(Pass::Front));
+            self.hot.draw(p, Some(Pass::Front));
+        });
     }
 }

@@ -5,7 +5,7 @@
 
 #![allow(dead_code)]
 
-use pixelfx::core::bounds::{drift, glow_radius, times, trig_range, Fly};
+use pixelfx::core::bounds::{drift, times, trig_range, Fly};
 use pixelfx::core::js;
 use pixelfx::core::*;
 use std::cell::RefCell;
@@ -182,32 +182,28 @@ fn walk(pts: &[[f64; 2]], mut f: impl FnMut(f64, f64, usize)) {
     }
 }
 
-/// `stroke()` options: { hero, light, a, upTo, core, minY }.
+/// `stroke()` options: { hero, a, upTo, core }.
 #[derive(Clone, Copy, Debug)]
 pub struct StrokeOpts {
     pub hero: bool,
-    /// glow strength (JS `o.light ?? 0.5`)
-    pub light: f64,
     /// alpha (JS `o.a ?? 1`)
     pub a: f64,
     pub up_to: Option<f64>,
     /// radius of a thicker white core (0: none, JS falsy)
     pub core: f64,
-    pub min_y: Option<f64>,
 }
 impl Default for StrokeOpts {
     fn default() -> Self {
-        StrokeOpts { hero: false, light: 0.5, a: 1.0, up_to: None, core: 0.0, min_y: None }
+        StrokeOpts { hero: false, a: 1.0, up_to: None, core: 0.0 }
     }
 }
 
-/// A bolt at full power: a deep halo, a pale body, a white core on the trunk, light every few points.
+/// A bolt at full power: a deep halo, a pale body, a white core on the trunk. Its pixels light themselves inside a `glowing` scope.
 /// JS defaults: s 1, o {}.
 pub fn stroke(p: &mut Painter, b: &Bolt, k: f64, c: &[u32], s: f64, o: &StrokeOpts) {
     if k <= 0.02 {
         return;
     }
-    let lk = o.light;
     GRID.with_borrow_mut(|g| {
         g.reset();
         for q in &b.paths {
@@ -235,13 +231,6 @@ pub fn stroke(p: &mut Painter, b: &Bolt, k: f64, c: &[u32], s: f64, o: &StrokeOp
                     }
                 }
             });
-            let mut i = 0;
-            while i + 1 < pts.len() {
-                if o.min_y.is_none_or(|m| pts[i][1] > m) {
-                    p.glow(pts[i][0], pts[i][1], (if trunk { 14.0 } else { 7.0 }) * s, c[4], lk * k * q.w);
-                }
-                i += 3;
-            }
         }
         let a = o.a;
         g.flush(p, if o.hero { [c[3], c[6], c[7], c[7]] } else { [c[2], c[4], c[5], c[7]] }, [a, a, a, a]);
@@ -250,9 +239,9 @@ pub fn stroke(p: &mut Painter, b: &Bolt, k: f64, c: &[u32], s: f64, o: &StrokeOp
 
 const CROSS: [[f64; 2]; 4] = [[1.0, 0.0], [-1.0, 0.0], [0.0, 1.0], [0.0, -1.0]];
 
-/// A thin crackle: a 1 px core, a 2 px pale body, a dithered halo while k is high, light along it.
-/// JS defaults: glowK 0.5, a 1.
-pub fn crackle(p: &mut Painter, b: &Bolt, k: f64, c: &[u32], glow_k: f64, a: f64) {
+/// A thin crackle: a 1 px core, a 2 px pale body, a dithered halo while k is high.
+/// JS defaults: a 1.
+pub fn crackle(p: &mut Painter, b: &Bolt, k: f64, c: &[u32], a: f64) {
     if k <= 0.02 {
         return;
     }
@@ -272,11 +261,6 @@ pub fn crackle(p: &mut Painter, b: &Bolt, k: f64, c: &[u32], glow_k: f64, a: f64
                 }
                 g.mark(x, y, if thick && k > 0.3 { 4 } else { 3 });
             });
-            let mut i = 0;
-            while i + 1 < q.pts.len() {
-                p.glow(q.pts[i][0], q.pts[i][1], (if thick { 9.0 } else { 5.0 }) * (0.5 + k * 0.5), c[4], glow_k * k * q.w);
-                i += 3;
-            }
         }
         g.flush(p, [c[3], c[5], c[5], c[7]], [js::min(1.0, (k - 0.45) * 1.6) * a, a, a, a]);
     });
@@ -315,11 +299,9 @@ pub fn scorch(p: &mut Painter, cx: f64, cy: f64, rx: f64, t0: f64, fade: f64, ry
                 if t > 0.06 {
                     let c = fr[js::min(fr.len() as f64 - 1.0, ((1.0 - js::min(1.0, t)) * (fr.len() as f64 - 1.0)).floor()) as usize];
                     p.dot(x, y, c, fade);
-                    if (js::i32(x) & 3) == 0 {
-                        p.glow(x + 0.5, y, 6.0, c, 0.18 * t * fade);
-                    }
                 } else {
-                    p.dot(x, y, if d < 0.5 { *SOOT } else { *SOOT2 }, (if d < 0.95 - n * 0.3 { 1.0 } else { 1.0 - d }) * fade);
+                    // soot is dark: it throws no light
+                    p.glowing(0.0, |p| p.dot(x, y, if d < 0.5 { *SOOT } else { *SOOT2 }, (if d < 0.95 - n * 0.3 { 1.0 } else { 1.0 - d }) * fade));
                 }
             }
             x += 1.0;
@@ -392,7 +374,6 @@ pub fn spark(p: &mut Painter, x: f64, y: f64, vx: f64, vy: f64, k: f64, s: &[u32
     let len = js::min(9.0, 1.0 + sp * 0.022);
     p.line(x - ux * len, y - uy * len, x - ux * len * 0.4, y - uy * len * 0.4, if k > 0.5 { head } else { s[s.len() - 1] }, 1.0);
     p.line(x - ux * len * 0.45, y - uy * len * 0.45, x, y, head, 1.0);
-    p.glow(x, y, 3.0, head, 0.45 * k);
     p.on(was);
 }
 
@@ -532,17 +513,13 @@ pub fn bowed_reach(x0: f64, y0: f64, x1: f64, y1: f64, bow: f64, jag: f64, forks
     e
 }
 
-/// How far `stroke` (scale `s`, glow strength `light`, thicker `core` radius or 0) paints from the bolt's points.
-pub fn stroke_margin(s: f64, light: f64, core: f64) -> f64 {
-    let glow = glow_radius(14.0 * s, light);
-    (2.1 * s).max(core).max(glow) + 1.0
+/// How far `stroke` (scale `s`, thicker `core` radius or 0) paints from the bolt's points.
+pub fn stroke_margin(s: f64, core: f64) -> f64 {
+    (2.1 * s).max(core) + 1.0
 }
 
-/// How far `crackle` with glow strength `glow_k` paints from the bolt's points: the halo marks, or its glow.
-pub fn crackle_margin(glow_k: f64) -> f64 {
-    let glow = glow_radius(9.0, glow_k);
-    2.5f64.max(glow + 1.0)
-}
+/// How far `crackle` paints from the bolt's points: its halo marks.
+pub const CRACKLE_MARGIN: f64 = 2.5;
 
 /// How far `spark` (and a simulated spark) draws from its head: the line trails up to 9 behind it.
 pub const SPARK_TRAIL: f64 = 10.0;
@@ -552,10 +529,10 @@ pub fn puff_margin(size: f64) -> f64 {
     size * 1.5 * 1.05 + 0.5
 }
 
-/// The box `scorch(cx, 0, rx, ..)` paints: the ellipse (flat on the floor, `ry` at least 2.5) and its glows.
+/// The box `scorch(cx, 0, rx, ..)` paints: the ellipse (flat on the floor, `ry` at least 2.5).
 pub fn scorch_reach(cx: f64, rx: f64) -> Extent {
     let ry = js::max(2.5, rx * 0.12);
-    Extent::new(rx + 1.0 - cx, 1.0, rx + 1.0 + cx, ry + 1.0).grow(glow_radius(6.0, 0.225))
+    Extent::new(rx + 1.0 - cx, 1.0, rx + 1.0 + cx, ry + 1.0)
 }
 
 /// Where a `flight` launched anywhere in `f`'s start and speed ranges is within `f.life` seconds: free flight under
@@ -576,7 +553,7 @@ mod tests {
         let b = zigzag(&Rng::new(7.0), -30.0, -30.0, 30.0, 30.0, 6.0, 2.0, 1.0, 2.0);
         let c = [0x101010, 0x202020, 0x303030, 0x404040, 0x505050, 0x606060, 0x707070, 0xffffff];
         stroke(&mut p, &b, 1.0, &c, 1.0, &StrokeOpts::default());
-        crackle(&mut p, &b, 1.0, &c, 0.5, 1.0);
+        crackle(&mut p, &b, 1.0, &c, 1.0);
         f.color
     }
 
