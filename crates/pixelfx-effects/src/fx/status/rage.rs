@@ -2,7 +2,7 @@
 // adapted from Sprite Fusion's open-source heal and fire (https://www.spritefusion.com/pixel-art-vfx/heal),
 // MIT License, Copyright (c) 2026 Hugo Duprez.
 use super::lib_::{actor_box, bitmap, color_at, ember, ember_reach, eyes, icon, icon_reach, shape, travel, travel_span};
-use pixelfx::core::bounds::{self, ellipse_reach, glow_radius, glow_reach, rect, sweep, trig_range};
+use pixelfx::core::bounds::{self, ellipse_reach, glow_reach, halo_reach, rect, sweep, trig_range};
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -30,16 +30,22 @@ pub static EFFECT: Effect = Effect {
             "embers": 10,
             "grit": 12,
             "shimmer": 9,
+            "steam_glow": 1,
+            "stress_lines_glow": 1,
+            "floor_glow": 1,
             "seed": 6
         }"##,
         controls: &[
             Control { key: "jets_big", label: "Steam, first beat", group: "Steam", help: "Steam puffs jetting off each side of the head after the big beat.", kind: ControlKind::Count { min: 0, max: 14 } },
             Control { key: "jets_small", label: "Steam, second beat", group: "Steam", help: "Steam puffs jetting off each side of the head after the small beat.", kind: ControlKind::Count { min: 0, max: 14 } },
+            Control::glow("steam_glow", "Steam"),
             Control { key: "lines_big", label: "Stress lines, first beat", group: "Stress lines", help: "Jagged lines flashing round the head on the big beat.", kind: ControlKind::Count { min: 0, max: 14 } },
             Control { key: "lines_small", label: "Stress lines, second beat", group: "Stress lines", help: "Jagged lines flashing round the head on the small beat.", kind: ControlKind::Count { min: 0, max: 14 } },
+            Control::glow("stress_lines_glow", "Stress lines"),
             Control { key: "embers", label: "Floor embers", group: "Floor", help: "Embers spat up out of the floor cracks on each stamp.", kind: ControlKind::Count { min: 0, max: 20 } },
             Control { key: "grit", label: "Floor grit", group: "Floor", help: "Grit hopping on each stamp.", kind: ControlKind::Count { min: 0, max: 24 } },
             Control { key: "shimmer", label: "Heat shimmer", group: "Floor", help: "Streaks of dark-red heat rising round the body.", kind: ControlKind::Count { min: 0, max: 18 } },
+            Control::glow("floor_glow", "Floor"),
             Control { key: "palette", label: "Rage colours", group: "Colour", help: "Red ramp, dark to light.", kind: ControlKind::Palette },
             Control { key: "heat", label: "Heat colours", group: "Colour", help: "Cracks and ember ramp, dark to light.", kind: ControlKind::Palette },
             Control { key: "steam", label: "Steam colour", group: "Colour", help: "Colour of the steam.", kind: ControlKind::Color },
@@ -89,13 +95,16 @@ fn shaking(t: f64) -> bool {
     since(t, LUB - 0.02) < 0.13 || since(t, DUB - 0.02) < 0.09
 }
 
-// the judder moves the body this far sideways and up; the eyes' glow (radius, strength, beat swell)
+// the judder moves the body this far sideways and up
 const SHAKE: (f64, f64) = (1.0, 1.0);
-const EYE_GLOW: (f64, f64, f64) = (5.0, 0.35, 0.35);
-// the anger mark: where on the body (across as a part of its width, down), its icon, its glow (radius, strength, swell)
+// the anger mark: where on the body (across as a part of its width, down) and its icon
 const MARK_AT: (f64, f64) = (0.86, 3.0);
 const MARK_ICON: f64 = 5.0;
-const MARK_GLOW: (f64, f64, f64) = (8.0, 0.25, 0.4);
+// the emitting pixels that size the halo's reach (fitted to `check --extremes`): the eyes and the mark, a stress line, the cracks
+// with a spat ember each
+const HEAD_PX: f64 = 4.0;
+const LINE_PX: f64 = 0.8;
+const CRACK_PX: f64 = 5.5;
 // heat shimmer: life, across, start height down from the head, rise, length, the wave on each streak
 const SHIMMER_LIFE: (f64, f64) = (0.7, 1.1);
 const SHIMMER_X: f64 = 16.0;
@@ -103,16 +112,15 @@ const SHIMMER_Y: (f64, f64) = (10.0, 40.0);
 const SHIMMER_RISE: (f64, f64) = (14.0, 22.0);
 const SHIMMER_LEN: (f64, f64) = (6.0, 11.0);
 const SHIMMER_WAVE: f64 = 0.8;
-// the floor's red pool: an ellipse (radii, height)
+// the floor's red pool, a light with no pixels of its own (the floor's glow scales it): an ellipse (radii, height)
 const FLOOR: (f64, f64, f64) = (28.0, 4.5, 0.5);
 // floor cracks: start inset from the feet's left and right, steps in a crack, step length, a branch's step, how far
-// down a crack and a branch wander, the glow on each (radius, strength)
+// down a crack and a branch wander
 const CRACK_IN: (f64, f64) = (2.0, 1.0);
 const CRACK_STEPS: (f64, f64) = (5.0, 9.0);
 const CRACK_STEP: (f64, f64) = (1.2, 2.4);
 const BRANCH_STEP: (f64, f64) = (1.0, 2.0);
 const CRACK_Y: (f64, f64) = (2.5, 3.0);
-const CRACK_GLOW: (f64, f64) = (4.0, 0.25);
 // steam jets: out from the head's middle as a part of the width, down from the head, life, the angle off straight up,
 // speed, drag, rise, radius, and the power of each beat
 const JET_X: f64 = 0.36;
@@ -125,13 +133,12 @@ const JET_RISE: f64 = 8.0;
 const JET_R: (f64, f64, f64, f64) = (1.0, 3.2, 0.8, 0.4);
 const JET_POWER: [f64; 2] = [1.0, 0.75];
 // stress lines: fan angle, start radius (and how far it grows), length of each beat's, height over the feet, the
-// kink (out, in), the glow along each
+// kink (out, in)
 const LINE_ANG: f64 = 4.4;
 const LINE_R: (f64, f64) = (15.0, 6.0);
 const LINE_LEN: [f64; 2] = [7.0, 5.0];
 const LINE_Y: f64 = 12.0;
 const LINE_OFF: (f64, f64) = (1.3, -0.4);
-const LINE_GLOW: (f64, f64) = (3.0, 0.3);
 // embers: life, across, sway, launch speed, push and drag; grit: across, vx spread, vy, time
 const EMBER_LIFE: (f64, f64) = (0.5, 0.5);
 const EMBER_X: f64 = 30.0;
@@ -143,15 +150,15 @@ const GRIT_X: f64 = 18.0;
 const GRIT_VX: f64 = 90.0;
 const GRIT_VY: (f64, f64) = (40.0, 70.0);
 const GRIT_T: f64 = 0.6;
-// the red light at the beat: (height over the feet, radius, strength, swell)
+// the red light at the beat, with no pixels of its own (the stress lines' glow scales it): (height over the feet,
+// radius, strength, swell)
 const FLARE: [(f64, f64, f64, f64); 2] = [(10.0, 26.0, 0.12, 0.4), (22.0, 34.0, 0.08, 0.18)];
 
 // the juddering body with its eyes and mark, steam off the head, stress lines round it, heat shimmer, the cracks,
-// embers and grit on the floor, and the glows
+// embers and grit on the floor, and the lights
 fn extent(o: &Opts) -> Extent {
     let a = o.actor().unwrap();
-    let (x, y) = ([a.x - SHAKE.0, a.x + a.w + SHAKE.0], [a.y - SHAKE.1, a.y + a.h]);
-    let mark = icon_reach(0.0, 0.0, MARK_ICON).union(glow_reach(0.0, 0.0, MARK_GLOW.0, MARK_GLOW.1 + MARK_GLOW.2));
+    let mark = icon_reach(0.0, 0.0, MARK_ICON);
     // jets leave at an angle off straight up, run out at their speed and drag, and rise as they go
     let (cos, sin) = trig_range([-PI / 2.0 + JET_ANG.0, -PI / 2.0 + JET_ANG.0 + JET_ANG.1]);
     let life = JET_LIFE.0 + JET_LIFE.1;
@@ -159,31 +166,34 @@ fn extent(o: &Opts) -> Extent {
     let jx = a.w * JET_X + cos[1] * run;
     let jets = sweep(bounds::reach(0.0, 0.0, (JET_R.0 + JET_R.1) * (JET_R.2 + JET_R.3)), [-jx, jx], [a.y + JET_Y + sin[0] * run - JET_RISE * life, a.y + JET_Y]);
     let fan = [-PI / 2.0 - LINE_ANG / 2.0, -PI / 2.0 + LINE_ANG / 2.0];
-    let lines = bounds::ray_reach(0.0, a.y + LINE_Y, fan, LINE_R.0 + LINE_R.1 + LINE_LEN[0].max(LINE_LEN[1]), glow_radius(LINE_GLOW.0, LINE_GLOW.1).max(LINE_OFF.0));
+    let lines = bounds::ray_reach(0.0, a.y + LINE_Y, fan, LINE_R.0 + LINE_R.1 + LINE_LEN[0].max(LINE_LEN[1]), LINE_OFF.0);
     let shimmer_x = SHIMMER_X + SHIMMER_LEN.1 / 2.0;
     let wave = js::round(SHIMMER_WAVE);
     let shimmer = rect([-shimmer_x, shimmer_x], [a.y + SHIMMER_Y.0 - SHIMMER_RISE.1 * SHIMMER_LIFE.1 - wave, a.y + SHIMMER_Y.1 + wave]).grow(1.0);
     let reach = CRACK_STEPS.1 * CRACK_STEP.1 + BRANCH_STEP.1;
     let across = [a.x + CRACK_IN.0 - reach, a.x + a.w - CRACK_IN.1 + reach];
-    let cracks = rect(across, [0.0, CRACK_Y.1]).grow(1.0).union(sweep(glow_reach(0.0, 0.0, CRACK_GLOW.0, CRACK_GLOW.1), across, [0.0, CRACK_Y.0]));
+    let cracks = rect(across, [0.0, CRACK_Y.1]).grow(1.0);
     let up = travel_span([-(EMBER_V.0 + EMBER_V.1), -EMBER_V.0], EMBER_G, EMBER_DRAG, EMBER_LIFE.0 + EMBER_LIFE.1);
     let ex = EMBER_X / 2.0 + EMBER_SWAY;
-    let embers = sweep(ember_reach(0.0, 0.0, 1.0), [-ex, ex], [-1.0 + up[0], -1.0 + up[1]]);
+    let embers = sweep(ember_reach(0.0, 0.0), [-ex, ex], [-1.0 + up[0], -1.0 + up[1]]);
     let gy = travel_span([-(GRIT_VY.0 + GRIT_VY.1), -GRIT_VY.0], G, 0.0, GRIT_T);
     let gx = GRIT_X / 2.0 + GRIT_VX / 2.0 * GRIT_T;
     let grit = rect([-gx, gx], [-1.0 + gy[0], 0.0]).grow(1.0);
-    sweep(actor_box(a), [-SHAKE.0, SHAKE.0], [-SHAKE.1, 0.0])
-        .union(sweep(glow_reach(0.0, 0.0, EYE_GLOW.0, EYE_GLOW.1 + EYE_GLOW.2), x, y))
-        .union(sweep(mark, [a.x + a.w * MARK_AT.0 - SHAKE.0, a.x + a.w * MARK_AT.0 + SHAKE.0], [a.y + MARK_AT.1 - SHAKE.1, a.y + MARK_AT.1]))
+    let body = sweep(actor_box(a), [-SHAKE.0, SHAKE.0], [-SHAKE.1, 0.0]);
+    let (floor, stress) = (o.num("floor_glow"), o.num("stress_lines_glow"));
+    body.union(sweep(mark, [a.x + a.w * MARK_AT.0 - SHAKE.0, a.x + a.w * MARK_AT.0 + SHAKE.0], [a.y + MARK_AT.1 - SHAKE.1, a.y + MARK_AT.1]))
+        .union(halo_reach(body, HEAD_PX, o.num("steam_glow")))
         .union(jets)
         .union(lines)
+        .union(halo_reach(lines, LINE_PX * o.num("lines_big").max(o.num("lines_small")), stress))
         .union(shimmer)
         .union(ellipse_reach(0.0, FLOOR.2, FLOOR.0, FLOOR.1))
         .union(cracks)
         .union(embers)
+        .union(halo_reach(cracks.union(embers), CRACK_PX + o.num("embers"), floor))
         .union(grit)
-        .union(glow_reach(0.0, a.y + FLARE[0].0, FLARE[0].1, FLARE[0].2 + FLARE[0].3))
-        .union(glow_reach(0.0, a.y + FLARE[1].0, FLARE[1].1, FLARE[1].2 + FLARE[1].3))
+        .union(glow_reach(0.0, a.y + FLARE[0].0, FLARE[0].1, (FLARE[0].2 + FLARE[0].3) * stress))
+        .union(glow_reach(0.0, a.y + FLARE[1].0, FLARE[1].1, (FLARE[1].2 + FLARE[1].3) * stress))
 }
 
 /// The stand-in is hidden while the body judders: the effect draws it, shaken.
@@ -260,39 +270,39 @@ pub fn draw_back(p: &mut Painter, t: f64, o: &Opts) {
     });
     // the floor: red light pooling, cracks under the feet glowing hot on each stamp and cooling between
     p.on(Layer::Back);
+    let floor = o.num("floor_glow");
     p.shade(-30.0, -4.0, 30.0, 8.0, |x, y, out| {
         let d = js::hypot(x / FLOOR.0, (y - FLOOR.2) / FLOOR.1);
         if d < 1.0 {
             out.l = c[3];
-            out.k = (0.2 + 0.3 * b) * (1.0 - d) * (1.0 - d);
+            out.k = (0.2 + 0.3 * b) * (1.0 - d) * (1.0 - d) * floor;
         }
         0
     });
     let heat = 0.25 + 0.75 * stamp;
-    for pts in cracks(a, seed) {
-        for i in 1..pts.len() {
-            let [x0, y0] = pts[i - 1];
-            let [x1, y1] = pts[i];
-            let far = i as f64 / pts.len() as f64;
-            p.line(
-                x0,
-                y0,
-                x1,
-                y1,
-                if heat * (1.0 - far * 0.6) > 0.6 {
-                    hh[3]
-                } else if heat * (1.0 - far * 0.5) > 0.35 {
-                    hh[2]
-                } else {
-                    hh[1]
-                },
-                1.0,
-            );
-            if i % 2 != 0 {
-                p.glow(x1, y1, CRACK_GLOW.0, hh[2], CRACK_GLOW.1 * heat * (1.0 - far * 0.5));
+    p.glowing(floor, |p| {
+        for pts in cracks(a, seed) {
+            for i in 1..pts.len() {
+                let [x0, y0] = pts[i - 1];
+                let [x1, y1] = pts[i];
+                let far = i as f64 / pts.len() as f64;
+                p.line(
+                    x0,
+                    y0,
+                    x1,
+                    y1,
+                    if heat * (1.0 - far * 0.6) > 0.6 {
+                        hh[3]
+                    } else if heat * (1.0 - far * 0.5) > 0.35 {
+                        hh[2]
+                    } else {
+                        hh[1]
+                    },
+                    1.0,
+                );
             }
         }
-    }
+    });
 }
 
 pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
@@ -325,27 +335,33 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
         }
     }
     // burning eyes under angry brows
+    // (the eyes and the mark throw light, the dark brows do not)
+    let glow = o.num("steam_glow");
+    p.glowing(glow, |p| {
+        for e in eyes(a) {
+            for &[x, y] in &e.px {
+                p.px(a.x + dx + x, a.y + dy + y, if y == e.y0 { c[7] } else if y == e.y0 + 1.0 { c[6] } else { c[4] });
+            }
+        }
+    });
     for e in eyes(a) {
         let ex = a.x + dx;
         let ey = a.y + dy;
         let inner = if (e.x0 + e.x1) / 2.0 < a.w / 2.0 { 1.0 } else { -1.0 };
-        for &[x, y] in &e.px {
-            p.px(ex + x, ey + y, if y == e.y0 { c[7] } else if y == e.y0 + 1.0 { c[6] } else { c[4] });
-        }
         let xi = if inner > 0.0 { e.x1 } else { e.x0 };
         let xo = if inner > 0.0 { e.x0 } else { e.x1 };
         p.px(ex + xo - inner, ey + e.y0 - 2.0, 0xff1f1726);
         p.px(ex + xo, ey + e.y0 - 2.0, 0xff1f1726);
         p.px(ex + xi, ey + e.y0 - 1.0, 0xff1f1726);
-        p.glow(ex + (e.x0 + e.x1 + 1.0) / 2.0, ey + e.y0 + 1.0, EYE_GLOW.0, c[5], EYE_GLOW.1 + EYE_GLOW.2 * b);
     }
     // the anger mark throbbing at the temple: big on the lub, smaller on the dub
     let big = pulse(t, LUB + 0.02, 0.05) > 0.35 || pulse(t, DUB + 0.02, 0.04) > 0.6;
     let mx = a.x + a.w * MARK_AT.0 + dx;
     let my = a.y + MARK_AT.1 + dy;
-    icon(p, mx, my, MARK_ICON, bitmap(MARK[if big { 1 } else { 0 }], 1.0, false), &[c[0], c[3], c[4], c[5]], 1.0, None);
-    p.px(mx - if big { 3.0 } else { 2.0 }, my - if big { 3.0 } else { 2.0 }, c[6]);
-    p.glow(mx, my, MARK_GLOW.0, c[4], MARK_GLOW.1 + MARK_GLOW.2 * b);
+    p.glowing(glow, |p| {
+        icon(p, mx, my, MARK_ICON, bitmap(MARK[if big { 1 } else { 0 }], 1.0, false), &[c[0], c[3], c[4], c[5]], 1.0, None);
+        p.px(mx - if big { 3.0 } else { 2.0 }, my - if big { 3.0 } else { 2.0 }, c[6]);
+    });
     // steam jetting off the head in short bursts after each beat
     p.on(Layer::Front);
     for (at, n, power) in [(LUB + 0.04, o.num("jets_big") as usize, JET_POWER[0]), (DUB + 0.04, o.num("jets_small") as usize, JET_POWER[1])] {
@@ -374,42 +390,45 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
     }
     // jagged stress lines flashing out round the head on the beat
     p.on(Layer::Base);
-    for (at, n, len) in [(LUB, o.num("lines_big") as usize, LINE_LEN[0]), (DUB, o.num("lines_small") as usize, LINE_LEN[1])] {
-        let age = since(t, at);
-        if age > 0.2 {
-            continue;
-        }
-        let k = age / 0.2;
-        for i in 0..n {
-            let ang = -PI / 2.0 + ((i as f64 + 0.5) / n as f64 - 0.5) * LINE_ANG;
-            let r0 = LINE_R.0 + LINE_R.1 * k;
-            let ca = js::cos(ang);
-            let sa = js::sin(ang);
-            let cx = 0.0;
-            let cy = a.y + LINE_Y;
-            let mut pts = Vec::with_capacity(4);
-            for j in 0..=3 {
-                let r = r0 + (j as f64 / 3.0) * len;
-                let off = if j % 2 != 0 { LINE_OFF.0 } else { LINE_OFF.1 };
-                pts.push([cx + ca * r - sa * off, cy + sa * r + ca * off]);
+    p.glowing(o.num("stress_lines_glow"), |p| {
+        for (at, n, len) in [(LUB, o.num("lines_big") as usize, LINE_LEN[0]), (DUB, o.num("lines_small") as usize, LINE_LEN[1])] {
+            let age = since(t, at);
+            if age > 0.2 {
+                continue;
             }
-            let (c4, c5, c7) = (c[4], c[5], c[7]);
-            p.polyline(&pts, move |u: f64| if u > 0.66 { c7 } else if u > 0.33 { c5 } else { c4 }, 1.2 - k);
-            p.glow_line(pts[0][0], pts[0][1], pts[3][0], pts[3][1], LINE_GLOW.0, c[4], LINE_GLOW.1 * (1.0 - k));
+            let k = age / 0.2;
+            for i in 0..n {
+                let ang = -PI / 2.0 + ((i as f64 + 0.5) / n as f64 - 0.5) * LINE_ANG;
+                let r0 = LINE_R.0 + LINE_R.1 * k;
+                let ca = js::cos(ang);
+                let sa = js::sin(ang);
+                let cx = 0.0;
+                let cy = a.y + LINE_Y;
+                let mut pts = Vec::with_capacity(4);
+                for j in 0..=3 {
+                    let r = r0 + (j as f64 / 3.0) * len;
+                    let off = if j % 2 != 0 { LINE_OFF.0 } else { LINE_OFF.1 };
+                    pts.push([cx + ca * r - sa * off, cy + sa * r + ca * off]);
+                }
+                let (c4, c5, c7) = (c[4], c[5], c[7]);
+                p.polyline(&pts, move |u: f64| if u > 0.66 { c7 } else if u > 0.33 { c5 } else { c4 }, 1.2 - k);
+            }
         }
-    }
+    });
     // the stamp: embers spat up out of the cracks, grit hopping
     let st = since(t, LUB);
-    for i in 0..o.num("embers") as usize {
-        let life = EMBER_LIFE.0 + EMBER_LIFE.1 * rand!(i, 11);
-        let age = st - 0.02 * rand!(i, 12);
-        if age < 0.0 || age > life {
-            continue;
+    p.glowing(o.num("floor_glow"), |p| {
+        for i in 0..o.num("embers") as usize {
+            let life = EMBER_LIFE.0 + EMBER_LIFE.1 * rand!(i, 11);
+            let age = st - 0.02 * rand!(i, 12);
+            if age < 0.0 || age > life {
+                continue;
+            }
+            let x = (rand!(i, 13) - 0.5) * EMBER_X + js::sin(age * 9.0 + i as f64) * EMBER_SWAY * age;
+            let y = -1.0 + travel(-(EMBER_V.0 + EMBER_V.1 * rand!(i, 14)), EMBER_G, EMBER_DRAG, age);
+            ember(p, x, y, age / life, &[hh[3], hh[2], hh[1]], age + i as f64);
         }
-        let x = (rand!(i, 13) - 0.5) * EMBER_X + js::sin(age * 9.0 + i as f64) * EMBER_SWAY * age;
-        let y = -1.0 + travel(-(EMBER_V.0 + EMBER_V.1 * rand!(i, 14)), EMBER_G, EMBER_DRAG, age);
-        ember(p, x, y, age / life, &[hh[3], hh[2], hh[1]], age + i as f64, 1.0);
-    }
+    });
     for i in 0..o.num("grit") as usize {
         let vx = (rand!(i, 21) - 0.5) * GRIT_VX;
         let vy = -(GRIT_VY.0 + GRIT_VY.1 * rand!(i, 22));
@@ -422,6 +441,7 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
         p.px(x, y, if i % 3 != 0 { c[2] } else { 0xff6a5e72 });
     }
     // the beat flares red light round the head and down onto the floor
-    p.glow(0.0, a.y + FLARE[0].0, FLARE[0].1, c[4], FLARE[0].2 + FLARE[0].3 * b);
-    p.glow(0.0, a.y + FLARE[1].0, FLARE[1].1, c[3], FLARE[1].2 + FLARE[1].3 * b);
+    let stress = o.num("stress_lines_glow");
+    p.glow(0.0, a.y + FLARE[0].0, FLARE[0].1, c[4], (FLARE[0].2 + FLARE[0].3 * b) * stress);
+    p.glow(0.0, a.y + FLARE[1].0, FLARE[1].1, c[3], (FLARE[1].2 + FLARE[1].3 * b) * stress);
 }

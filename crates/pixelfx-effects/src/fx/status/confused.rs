@@ -2,7 +2,7 @@
 // adapted from Sprite Fusion's open-source heal (https://www.spritefusion.com/pixel-art-vfx/heal),
 // MIT License, Copyright (c) 2026 Hugo Duprez.
 use super::lib_::{actor_box, bitmap, eyes, icon, icon_reach, sparkle_reach};
-use pixelfx::core::bounds::{ellipse_reach, glow_reach, reach, sweep};
+use pixelfx::core::bounds::{ellipse_reach, glow_reach, halo_reach, reach, sweep};
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -25,18 +25,22 @@ pub static EFFECT: Effect = Effect {
             "turns": 1.8,
             "spins": 2,
             "size": 6.6,
-            "glow": 0.28,
+            "spiral_glow": 1,
             "glitter": 10,
+            "sparkles_glow": 1,
             "rays": 8,
+            "question_marks_glow": 1,
             "seed": 6
         }"##,
         controls: &[
             Control { key: "turns", label: "Spiral turns", group: "Spiral", help: "How many turns the spiral winds.", kind: ControlKind::Num { min: 1.0, max: 3.0, step: 0.1 } },
             Control { key: "spins", label: "Spins per loop", group: "Spiral", help: "How many times the spiral whirls round each cycle.", kind: ControlKind::Count { min: 1, max: 4 } },
             Control { key: "size", label: "Spiral size", group: "Spiral", help: "How far the spiral winds out, in pixels.", kind: ControlKind::Num { min: 4.0, max: 9.0, step: 0.2 } },
-            Control { key: "glow", label: "Spiral glow", group: "Spiral", help: "Glow behind the spiral.", kind: ControlKind::Num { min: 0.0, max: 0.6, step: 0.02 } },
+            Control::glow("spiral_glow", "Spiral"),
             Control { key: "glitter", label: "Glitter", group: "Sparkles", help: "Glitter flicking off the spiral.", kind: ControlKind::Count { min: 0, max: 20 } },
+            Control::glow("sparkles_glow", "Sparkles"),
             Control { key: "rays", label: "Pop rays", group: "Question marks", help: "Short rays as each question mark pops up.", kind: ControlKind::Count { min: 0, max: 12 } },
+            Control::glow("question_marks_glow", "Question marks"),
             Control { key: "palette", label: "Spiral colours", group: "Colour", help: "Spiral ramp, dark to light.", kind: ControlKind::Palette },
             Control { key: "marks", label: "Mark colours", group: "Colour", help: "Question mark ramp, dark to light.", kind: ControlKind::Palette },
         ],
@@ -71,58 +75,55 @@ const QS: [&[&str]; 3] = [
 // three marks round the spiral: where they sit, when they pop, how big they get
 const MARKS: [[f64; 4]; 3] = [[-12.0, -5.0, 0.0, 2.0], [12.0, -8.0, 0.8, 1.0], [1.0, -17.0, 1.6, 2.0]];
 // the spiral sits `SPIRAL_DY` over the feet's top: it starts `SPIRAL_R0` out, breathes `BREATHE`, is flattened by
-// `SPIRAL_SQUASH`, ends in a sparkle (arm, glow) and glows `SPIRAL_GLOW` wide; the glow behind the head (radius, strength)
+// `SPIRAL_SQUASH` and ends in a sparkle of this arm; the light behind the head (it has no pixels of its own, so the
+// spiral's glow scales it): radius and strength
 const SPIRAL_DY: f64 = 7.0;
 const SPIRAL_R0: f64 = 0.8;
 const BREATHE: f64 = 0.08;
 const SPIRAL_SQUASH: f64 = 0.9;
-const SPIRAL_SPARK: (f64, f64) = (2.0, 0.5);
-const SPIRAL_GLOW: f64 = 13.0;
+const SPIRAL_SPARK: f64 = 2.0;
 const BACK_GLOW: (f64, f64) = (16.0, 0.22);
-// the marks live `MARK_LIFE`, pop with an overshoot of strength `MARK_BACK`, bob, tilt and rise; icon size, glow
-// (radius, per mark size, strength); the pop's rays reach `RAY_D` (start, grow, tail) and flash (radius, strength)
+// the marks live `MARK_LIFE`, pop with an overshoot of strength `MARK_BACK`, bob, tilt and rise; icon size; the pop's rays reach
+// `RAY_D` (start, grow, tail)
 const MARK_LIFE: f64 = 1.9;
 const MARK_BACK: f64 = 3.0;
 const MARK_BOB: f64 = 1.6;
 const MARK_TILT: f64 = 0.8;
 const MARK_RISE: f64 = 2.0;
 const MARK_ICON: f64 = 7.0;
-const MARK_GLOW: (f64, f64, f64) = (10.0, 2.0, 0.28);
 const RAY_D: (f64, f64, f64) = (4.0, 7.0, 3.0);
-const POP_GLOW: (f64, f64) = (16.0, 0.45);
-// glitter flicks off the spiral: life, start distance, speed, squash, sparkle arm and glow
+// glitter flicks off the spiral: life, start distance, speed, squash, sparkle arm
 const GLITTER_LIFE: (f64, f64) = (0.35, 0.6);
 const GLITTER_D: f64 = 6.0;
 const GLITTER_V: (f64, f64) = (12.0, 22.0);
 const GLITTER_SQUASH: f64 = 0.8;
-const GLITTER_SPARK: (f64, f64) = (1.0, 0.3);
+const GLITTER_SPARK: f64 = 1.0;
+// the emitting pixels that size the halo's reach (fitted to `check --extremes`): the spiral's line, the marks (an icon each and the
+// rays of a pop) and the glitter
+const SPIRAL_PX: f64 = 10.0;
+const MARKS_PX: f64 = 15.0;
+const GLITTER_PX: f64 = 0.15;
 
-// the body (the eyes), the glow behind the head, the spiral and its glow, the marks with their rays and glow, and the
-// glitter
+// the body (the eyes), the light behind the head, the spiral, the marks with their rays, and the glitter
 fn extent(o: &Opts) -> Extent {
     let a = o.actor().unwrap();
     let cy = a.y - SPIRAL_DY;
     let r = (SPIRAL_R0 + o.num("size")) * (1.0 + BREATHE);
-    let arm = ellipse_reach(0.0, cy, r, r * SPIRAL_SQUASH).grow(1.0).plus(sparkle_reach(0.0, 0.0, SPIRAL_SPARK.0, SPIRAL_SPARK.1));
-    // a mark pops to at most `size` (its pop overshoots up to `peak`, and a mark bigger than 1.1 adds one)
-    let peak = (0..=64).map(|i| ease::out_back_s(i as f64 / 64.0, MARK_BACK)).fold(1.0, f64::max);
-    let big = MARKS.iter().map(|m| m[3]).fold(0.0, f64::max);
-    let size = js::round(big * peak + 1.0);
-    let mark = icon_reach(0.0, 0.0, MARK_ICON)
-        .union(glow_reach(0.0, 0.0, MARK_GLOW.0 + MARK_GLOW.1 * size, MARK_GLOW.2))
-        .union(reach(0.0, 0.0, RAY_D.0 + RAY_D.1 + 1.0))
-        .union(glow_reach(0.0, 0.0, POP_GLOW.0, POP_GLOW.1));
+    let arm = ellipse_reach(0.0, cy, r, r * SPIRAL_SQUASH).grow(1.0).plus(sparkle_reach(0.0, 0.0, SPIRAL_SPARK));
+    let mark = icon_reach(0.0, 0.0, MARK_ICON).union(reach(0.0, 0.0, RAY_D.0 + RAY_D.1 + 1.0));
     let (mx0, mx1) = (MARKS.iter().map(|m| m[0]).fold(f64::MAX, f64::min), MARKS.iter().map(|m| m[0]).fold(f64::MIN, f64::max));
     let (my0, my1) = (MARKS.iter().map(|m| m[1]).fold(f64::MAX, f64::min), MARKS.iter().map(|m| m[1]).fold(f64::MIN, f64::max));
     let marks = sweep(mark, [mx0 - MARK_TILT, mx1 + MARK_TILT], [a.y + my0 - MARK_BOB - MARK_RISE * MARK_LIFE, a.y + my1 + MARK_BOB]);
     let d = GLITTER_D + GLITTER_V.1 * GLITTER_LIFE.1;
-    let glitter = ellipse_reach(0.0, cy, d, d * GLITTER_SQUASH).plus(sparkle_reach(0.0, 0.0, GLITTER_SPARK.0, GLITTER_SPARK.1));
+    let glitter = ellipse_reach(0.0, cy, d, d * GLITTER_SQUASH).plus(sparkle_reach(0.0, 0.0, GLITTER_SPARK));
     actor_box(a)
-        .union(glow_reach(0.0, cy, BACK_GLOW.0, BACK_GLOW.1))
+        .union(glow_reach(0.0, cy, BACK_GLOW.0, BACK_GLOW.1 * o.num("spiral_glow")))
         .union(arm)
-        .union(glow_reach(0.0, cy, SPIRAL_GLOW, o.num("glow")))
+        .union(halo_reach(arm, SPIRAL_PX, o.num("spiral_glow")))
         .union(marks)
+        .union(halo_reach(marks, MARKS_PX, o.num("question_marks_glow")))
         .union(glitter)
+        .union(halo_reach(glitter, GLITTER_PX * o.num("glitter"), o.num("sparkles_glow")))
 }
 
 // the spiral, seen from the front: an arm winding out from its heart, spinning
@@ -149,20 +150,16 @@ fn spiral(p: &mut Painter, c: &[u32], cx: f64, cy: f64, t: f64, o: &Opts) {
         let u = i as f64 / n as f64;
         let [x0, y0] = at((i - 1) as f64 / n as f64);
         let [x1, y1] = at(u);
-        p.line(x0, y0, x1, y1, if u > 0.88 { c[5] } else if u > 0.62 { c[4] } else if u > 0.3 { c[3] } else { c[2] }, 1.0);
-        if i % 6 == 0 {
-            p.light(x1, y1, c[3], 0.4 * u);
-        }
+        p.glowing(o.num("spiral_glow"), |p| p.line(x0, y0, x1, y1, if u > 0.88 { c[5] } else if u > 0.62 { c[4] } else if u > 0.3 { c[3] } else { c[2] }, 1.0));
     }
     let [hx, hy] = at(1.0);
-    sparkle(p, hx, hy, SPIRAL_SPARK.0, c[4], c[3], SPIRAL_SPARK.1);
-    p.glow(cx, cy, SPIRAL_GLOW, c[3], o.num("glow"));
+    p.glowing(o.num("spiral_glow"), |p| sparkle(p, hx, hy, SPIRAL_SPARK, c[4], c[3], 0.0));
 }
 
 pub fn draw_back(p: &mut Painter, _t: f64, o: &Opts) {
     let c = fit(&o.ramp("palette"), 6);
     let a = o.actor().unwrap();
-    p.glow(0.0, a.y - SPIRAL_DY, BACK_GLOW.0, c[3], BACK_GLOW.1);
+    p.glow(0.0, a.y - SPIRAL_DY, BACK_GLOW.0, c[3], BACK_GLOW.1 * o.num("spiral_glow"));
 }
 
 pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
@@ -196,32 +193,34 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
         }
         let x = mx + tilt;
         let y = a.y + my + bob - age * MARK_RISE;
-        // it pops in with a burst of short rays and a flash
-        if age < 0.2 {
-            let k = age / 0.2;
-            let rays = o.num("rays") as usize;
-            for j in 0..rays {
-                let an = (j as f64 / rays as f64) * TAU + 0.2;
-                let d0 = RAY_D.0 + RAY_D.1 * k;
-                let d1 = d0 + RAY_D.2 * (1.0 - k);
-                p.line(x + js::cos(an) * d0, y + js::sin(an) * d0, x + js::cos(an) * d1, y + js::sin(an) * d1, if j % 2 != 0 { m[2] } else { m[3] }, 1.0 - k);
+        p.glowing(o.num("question_marks_glow"), |p| {
+            // it pops in with a burst of short rays
+            if age < 0.2 {
+                let k = age / 0.2;
+                let rays = o.num("rays") as usize;
+                for j in 0..rays {
+                    let an = (j as f64 / rays as f64) * TAU + 0.2;
+                    let d0 = RAY_D.0 + RAY_D.1 * k;
+                    let d1 = d0 + RAY_D.2 * (1.0 - k);
+                    p.line(x + js::cos(an) * d0, y + js::sin(an) * d0, x + js::cos(an) * d1, y + js::sin(an) * d1, if j % 2 != 0 { m[2] } else { m[3] }, 1.0 - k);
+                }
             }
-            p.glow(x, y, POP_GLOW.0, m[2], POP_GLOW.1 * (1.0 - k));
-        }
-        icon(p, x, y, MARK_ICON, bitmap(QS[js::min(2.0, size) as usize], 1.0, false), &[m[0], m[1], m[2], m[3]], 1.0, None);
-        p.glow(x, y, MARK_GLOW.0 + size * MARK_GLOW.1, m[2], MARK_GLOW.2 * (1.0 - out));
+            icon(p, x, y, MARK_ICON, bitmap(QS[js::min(2.0, size) as usize], 1.0, false), &[m[0], m[1], m[2], m[3]], 1.0, None);
+        });
     }
     // glitter flicking off the spiral
-    cycle(t, D, o.num("glitter") as usize, o.num("seed") + 2.0, |r: &Rng| r.range(GLITTER_LIFE.0, GLITTER_LIFE.1), |age, life, r, _| {
-        let th = r.range(0.0, TAU);
-        let u = age / life;
-        let d = GLITTER_D + age * r.range(GLITTER_V.0, GLITTER_V.1);
-        let x = js::cos(th) * d;
-        let y = a.y - SPIRAL_DY + js::sin(th) * d * GLITTER_SQUASH;
-        if js::sin(PI * u) > 0.6 && r.next() < 0.5 {
-            sparkle(p, x, y, GLITTER_SPARK.0, c[4], c[3], GLITTER_SPARK.1);
-        } else {
-            p.dot(x, y, if u < 0.5 { c[5] } else { c[4] }, 1.2 - u);
-        }
+    p.glowing(o.num("sparkles_glow"), |p| {
+        cycle(t, D, o.num("glitter") as usize, o.num("seed") + 2.0, |r: &Rng| r.range(GLITTER_LIFE.0, GLITTER_LIFE.1), |age, life, r, _| {
+            let th = r.range(0.0, TAU);
+            let u = age / life;
+            let d = GLITTER_D + age * r.range(GLITTER_V.0, GLITTER_V.1);
+            let x = js::cos(th) * d;
+            let y = a.y - SPIRAL_DY + js::sin(th) * d * GLITTER_SQUASH;
+            if js::sin(PI * u) > 0.6 && r.next() < 0.5 {
+                sparkle(p, x, y, GLITTER_SPARK, c[4], c[3], 0.0);
+            } else {
+                p.dot(x, y, if u < 0.5 { c[5] } else { c[4] }, 1.2 - u);
+            }
+        });
     });
 }

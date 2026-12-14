@@ -2,7 +2,7 @@
 // adapted from Sprite Fusion's open-source fire (https://www.spritefusion.com/pixel-art-vfx/fire),
 // MIT License, Copyright (c) 2026 Hugo Duprez.
 use super::lib_::{actor_box, color_at, ember, ember_reach, shape, smoke, smoke_reach, tnoise, tongue, tongue_reach, travel, travel_span, LAYERS};
-use pixelfx::core::bounds::{ellipse_reach, glow_reach, rect, sweep, times, trig_range};
+use pixelfx::core::bounds::{ellipse_reach, halo_reach, rect, sweep, times, trig_range};
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -32,6 +32,9 @@ pub static EFFECT: Effect = Effect {
             "embers": 20,
             "burst": 4,
             "scorch": 1,
+            "flames_glow": 1,
+            "sparks_glow": 1,
+            "scorch_glow": 1,
             "seed": 3
         }"##,
         controls: &[
@@ -40,10 +43,13 @@ pub static EFFECT: Effect = Effect {
             Control { key: "side", label: "Side flames", group: "Flames", help: "Tongues of flame at each side of the body.", kind: ControlKind::Count { min: 1, max: 4 } },
             Control { key: "flame_h", label: "Flame height", group: "Flames", help: "How tall the flames grow.", kind: ControlKind::Num { min: 0.5, max: 1.6, step: 0.05 } },
             Control { key: "wind", label: "Wind", group: "Flames", help: "Sideways push on flames, embers and smoke; negative blows left.", kind: ControlKind::Num { min: -30.0, max: 30.0, step: 1.0 } },
+            Control::glow("flames_glow", "Flames"),
             Control { key: "puffs", label: "Smoke puffs", group: "Smoke", help: "Thin smoke puffs drifting off the hot spots.", kind: ControlKind::Count { min: 0, max: 30 } },
             Control { key: "embers", label: "Embers", group: "Sparks", help: "Sparks streaming up and away.", kind: ControlKind::Count { min: 1, max: 40 } },
             Control { key: "burst", label: "Flare sparks", group: "Sparks", help: "Sparks thrown off every spot on each flare.", kind: ControlKind::Count { min: 0, max: 8 } },
+            Control::glow("sparks_glow", "Sparks"),
             Control { key: "scorch", label: "Scorch size", group: "Scorch", help: "Size of the scorch marks charred onto the clothes.", kind: ControlKind::Num { min: 0.0, max: 1.6, step: 0.1 } },
+            Control::glow("scorch_glow", "Scorch"),
             Control { key: "palette", label: "Fire colours", group: "Colour", help: "Flame ramp, dark to light.", kind: ControlKind::Palette },
             Control { key: "char", label: "Scorch colours", group: "Colour", help: "Charred cloth ramp, dark to light.", kind: ControlKind::Palette },
             Control { key: "smoke", label: "Smoke colour", group: "Colour", help: "Colour of the smoke.", kind: ControlKind::Color },
@@ -88,9 +94,12 @@ const TONGUE_GAP: f64 = 1.6;
 const TONGUE_SPREAD: f64 = 0.4;
 const LEAN: f64 = 0.08;
 const LEAN_WOBBLE: f64 = 0.8;
-// the glow at each spot: radius `.0 + .1 * flare`, strength `.2 + .3 * flare`, and at each scorch mark
-const SPOT_GLOW: [f64; 4] = [9.0, 6.0, 0.22, 0.35];
-const SCORCH_GLOW: (f64, f64) = (6.0, 0.3);
+// the emitting pixels that size the halo's reach (fitted to `check --extremes`): a tongue (per unit of flame height), a charred
+// patch's glowing rim, and an ember or a burst spark in flight
+const TONGUE_PX: f64 = 7.0;
+const SCORCH_PX: f64 = 16.0;
+const BURST_PX: f64 = 1.6;
+const EMBER_PX: f64 = 0.25;
 // the floor's warm flicker: an ellipse of these radii at 0.5
 const FLOOR: (f64, f64, f64) = (26.0, 4.5, 0.5);
 // smoke puffs: life, size, drift (wind times `.0`, push `.1` times wind, drag `.2`), sway, rise (speed, push, drag), lift
@@ -129,8 +138,7 @@ fn extent(o: &Opts) -> Extent {
     let lean = wind.abs() * LEAN * tall / 4.0 + LEAN_WOBBLE;
     let spread = (f.hair.max(f.shoulder).max(f.side) as f64 - 1.0) / 2.0 * TONGUE_GAP + TONGUE_SPREAD;
     let tongues = spot(tongue_reach(tall, TONGUE_W.0 + TONGUE_W.1, lean), [-spread, spread], [0.0; 2]);
-    let glow = spot(glow_reach(0.0, -2.0, SPOT_GLOW[0] + SPOT_GLOW[1], SPOT_GLOW[2] + SPOT_GLOW[3]), [0.0; 2], [0.0; 2]);
-    let scorch = sweep(glow_reach(0.0, 0.0, SCORCH_GLOW.0, SCORCH_GLOW.1), [a.x, a.x + a.w], [a.y, a.y + a.h]);
+    let tongue_px = (f.hair + f.shoulder + 2 * f.side) as f64 * TONGUE_PX * f.height;
     // smoke: it drifts with the wind and rises, from `PUFF_LIFT` above the spot
     let (px, py) = (travel_span([wind * PUFF_DRIFT.0; 2], wind * PUFF_DRIFT.1, PUFF_DRIFT.2, PUFF_LIFE.1), travel_span([PUFF_RISE.0; 2], PUFF_RISE.1, PUFF_RISE.2, PUFF_LIFE.1));
     let puffs = spot(smoke_reach(0.0, 0.0, PUFF_SIZE.1), [px[0] - PUFF_SWAY, px[1] + PUFF_SWAY], [-PUFF_LIFT - py[1], -PUFF_LIFT - py[0]]);
@@ -138,20 +146,22 @@ fn extent(o: &Opts) -> Extent {
     let ex = travel_span([wind + EMBER_VX.0, wind + EMBER_VX.1], wind * EMBER_WIND.0, EMBER_WIND.1, EMBER_LIFE.1);
     let ey = travel_span([-EMBER_VY.1, -EMBER_VY.0], EMBER_LIFT.0, EMBER_LIFT.1, EMBER_LIFE.1);
     let sway = EMBER_X0 + EMBER_SWAY * EMBER_LIFE.1;
-    let embers = spot(ember_reach(0.0, 0.0, 1.0), [ex[0] - sway, ex[1] + sway], [-2.0 + ey[0], -2.0 + ey[1]]);
+    let embers = spot(ember_reach(0.0, 0.0), [ex[0] - sway, ex[1] + sway], [-2.0 + ey[0], -2.0 + ey[1]]);
     // sparks: fanned about straight up, falling `BURST_FALL` ph^2
     let (c, s) = trig_range([-PI / 2.0 - BURST_FAN / 2.0, -PI / 2.0 + BURST_FAN / 2.0]);
     let fan = travel_span([BURST_V.0, BURST_V.0 + BURST_V.1], 0.0, BURST_DRAG, BURST_TIME);
     let (bx, by) = (times(c, fan), times(s, fan));
     let burst = spot(rect([-1.0, 1.0], [-1.0, 1.0]), [bx[0], bx[1]], [-2.0 + by[0], -2.0 + by[1] + BURST_FALL * BURST_TIME * BURST_TIME + 1.0]);
+    let sparks_px = o.num("burst") * BURST_PX + o.num("embers") * EMBER_PX;
     actor_box(a)
         .union(ellipse_reach(0.0, FLOOR.2, FLOOR.0, FLOOR.1))
         .union(tongues)
-        .union(glow)
-        .union(scorch)
+        .union(halo_reach(tongues, tongue_px, o.num("flames_glow")))
         .union(puffs)
         .union(embers)
         .union(burst)
+        .union(halo_reach(embers.union(burst), sparks_px, o.num("sparks_glow")))
+        .union(halo_reach(actor_box(a), SCORCH_PX * f.scorch, o.num("scorch_glow")))
 }
 
 const TICK: f64 = 0.6;
@@ -268,13 +278,14 @@ pub fn draw_back(p: &mut Painter, t: f64, o: &Opts) {
     let a = o.actor().unwrap();
     let fl = flare_k(t);
     let flick = 0.8 + 0.2 * tnoise(t, D, 7.5, 3.0, 0.0);
-    // warm flicker on the floor
+    // warm flicker on the floor (a light with no pixels of its own, so the flames' glow scales it)
+    let flames = o.num("flames_glow");
     let l = mix(f[3], f[4], 0.5);
     p.shade(-30.0, -3.0, 30.0, 7.0, |x, y, out| {
         let d = js::hypot(x / FLOOR.0, (y - FLOOR.2) / FLOOR.1);
         if d < 1.0 {
             out.l = l;
-            out.k = (0.16 + 0.22 * fl) * flick * (1.0 - d) * (1.0 - d);
+            out.k = (0.16 + 0.22 * fl) * flick * (1.0 - d) * (1.0 - d) * flames;
         }
         0
     });
@@ -315,57 +326,61 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
         }
     }
     // scorch marks spreading over the clothes from this tick
-    for sc in &scorch[tick as usize] {
-        let grow = clamp(ph / 0.14, 0.0, 1.0);
-        let fade = 1.0 - clamp((ph - 0.25) / 0.33, 0.0, 1.0);
-        let r = sc.r * (0.4 + 0.6 * grow);
-        if fade <= 0.0 {
-            continue;
-        }
-        for &[mx, my] in &s.body {
-            let x = a.x + mx + 0.5;
-            let y = a.y + my + 0.5;
-            let d = js::hypot(x - sc.x, (y - sc.y) * 1.2) + rand!(mx, my, 7) * 0.9;
-            if d > r {
+    // (the burning rim of a patch throws light, the char inside it does not)
+    p.glowing(o.num("scorch_glow"), |p| {
+        for sc in &scorch[tick as usize] {
+            let grow = clamp(ph / 0.14, 0.0, 1.0);
+            let fade = 1.0 - clamp((ph - 0.25) / 0.33, 0.0, 1.0);
+            let r = sc.r * (0.4 + 0.6 * grow);
+            if fade <= 0.0 {
                 continue;
             }
-            let edge = d > r - 1.0;
-            if edge {
-                p.dot(x - 0.5, y - 0.5, if rand!(mx, my, (t * 20.0).floor()) < 0.5 { f[3] } else { f[4] }, fade * 1.2);
-            } else {
-                p.dot(x - 0.5, y - 0.5, if d < r * 0.5 { ch[0] } else { ch[1] }, fade * 1.1);
+            for &[mx, my] in &s.body {
+                let x = a.x + mx + 0.5;
+                let y = a.y + my + 0.5;
+                let d = js::hypot(x - sc.x, (y - sc.y) * 1.2) + rand!(mx, my, 7) * 0.9;
+                if d > r {
+                    continue;
+                }
+                let edge = d > r - 1.0;
+                if edge {
+                    p.dot(x - 0.5, y - 0.5, if rand!(mx, my, (t * 20.0).floor()) < 0.5 { f[3] } else { f[4] }, fade * 1.2);
+                } else {
+                    p.glowing(0.0, |p| p.dot(x - 0.5, y - 0.5, if d < r * 0.5 { ch[0] } else { ch[1] }, fade * 1.1));
+                }
             }
         }
-        p.glow(sc.x, sc.y, SCORCH_GLOW.0, f[4], SCORCH_GLOW.1 * fade);
-    }
+    });
     // the hot spots: little tongues licking up, flaring on the tick
-    for sp in &list {
-        for tg in &sp.tongues {
-            let h = tg.h * (TONGUE_LICK.0 + TONGUE_LICK.1 * tnoise(t, D, 5.0, tg.n, 0.0)) * (1.0 + FLARE_GROW * fl);
-            tongue(p, sp.x + tg.dx, sp.y, h, TONGUE_W.0 + TONGUE_W.1 * fl, wind * LEAN * h / 4.0 + tnoise(t, D, 3.0, tg.n + 9.0, 0.0) * LEAN_WOBBLE, &f, t, D, tg.n, &LAYERS);
+    p.glowing(o.num("flames_glow"), |p| {
+        for sp in &list {
+            for tg in &sp.tongues {
+                let h = tg.h * (TONGUE_LICK.0 + TONGUE_LICK.1 * tnoise(t, D, 5.0, tg.n, 0.0)) * (1.0 + FLARE_GROW * fl);
+                tongue(p, sp.x + tg.dx, sp.y, h, TONGUE_W.0 + TONGUE_W.1 * fl, wind * LEAN * h / 4.0 + tnoise(t, D, 3.0, tg.n + 9.0, 0.0) * LEAN_WOBBLE, &f, t, D, tg.n, &LAYERS);
+            }
         }
-        p.glow(sp.x, sp.y - 2.0, SPOT_GLOW[0] + SPOT_GLOW[1] * fl, f[4], SPOT_GLOW[2] + SPOT_GLOW[3] * fl);
-    }
+    });
     // sparks streaming up and away
     p.on(Layer::Front);
-    cycle(t, D, o.num("embers") as usize, seed + 6.0, |r: &Rng| r.range(EMBER_LIFE.0, EMBER_LIFE.1), |age, life, r, i| {
-        let sp = &list[i % list.len()];
-        let x0 = sp.x + r.range(-EMBER_X0, EMBER_X0);
-        let x = x0 + travel(wind + r.range(EMBER_VX.0, EMBER_VX.1), wind * EMBER_WIND.0, EMBER_WIND.1, age) + js::sin(age * 9.0 + i as f64) * EMBER_SWAY * age;
-        let y = sp.y - 2.0 + travel(-r.range(EMBER_VY.0, EMBER_VY.1), EMBER_LIFT.0, EMBER_LIFT.1, age);
-        ember(p, x, y, age / life, &[f[1], f[3], f[5]], age + i as f64, 1.0);
-    });
-    // the tick throws a burst of sparks off every spot
-    if ph < BURST_TIME {
-        for (k, sp) in list.iter().enumerate() {
-            for j in 0..o.num("burst") as usize {
-                let an = -PI / 2.0 + (rand!(k, j, tick) - 0.5) * BURST_FAN;
-                let v = BURST_V.0 + BURST_V.1 * rand!(k, j, 2);
-                let x = sp.x + js::cos(an) * travel(v, 0.0, BURST_DRAG, ph);
-                let y = sp.y - 2.0 + js::sin(an) * travel(v, 0.0, BURST_DRAG, ph) + BURST_FALL * ph * ph;
-                p.px(x, y, if ph < 0.12 { f[1] } else { f[3] });
-                p.light(x, y, f[3], 0.4 * (1.0 - ph / BURST_TIME));
+    p.glowing(o.num("sparks_glow"), |p| {
+        cycle(t, D, o.num("embers") as usize, seed + 6.0, |r: &Rng| r.range(EMBER_LIFE.0, EMBER_LIFE.1), |age, life, r, i| {
+            let sp = &list[i % list.len()];
+            let x0 = sp.x + r.range(-EMBER_X0, EMBER_X0);
+            let x = x0 + travel(wind + r.range(EMBER_VX.0, EMBER_VX.1), wind * EMBER_WIND.0, EMBER_WIND.1, age) + js::sin(age * 9.0 + i as f64) * EMBER_SWAY * age;
+            let y = sp.y - 2.0 + travel(-r.range(EMBER_VY.0, EMBER_VY.1), EMBER_LIFT.0, EMBER_LIFT.1, age);
+            ember(p, x, y, age / life, &[f[1], f[3], f[5]], age + i as f64);
+        });
+        // the tick throws a burst of sparks off every spot
+        if ph < BURST_TIME {
+            for (k, sp) in list.iter().enumerate() {
+                for j in 0..o.num("burst") as usize {
+                    let an = -PI / 2.0 + (rand!(k, j, tick) - 0.5) * BURST_FAN;
+                    let v = BURST_V.0 + BURST_V.1 * rand!(k, j, 2);
+                    let x = sp.x + js::cos(an) * travel(v, 0.0, BURST_DRAG, ph);
+                    let y = sp.y - 2.0 + js::sin(an) * travel(v, 0.0, BURST_DRAG, ph) + BURST_FALL * ph * ph;
+                    p.px(x, y, if ph < 0.12 { f[1] } else { f[3] });
+                }
             }
         }
-    }
+    });
 }
