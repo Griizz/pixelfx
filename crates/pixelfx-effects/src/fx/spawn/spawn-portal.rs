@@ -2,7 +2,7 @@
 // Fusion's open-source black-hole (https://www.spritefusion.com/pixel-art-vfx/black-hole),
 // MIT License, Copyright (c) 2026 Hugo Duprez.
 use super::lib_::back_peak;
-use pixelfx::core::bounds::{bits, box_reach, dust, ellipse_reach, glow_radius, glow_reach, mote, reach, rect, smoke, spark, sweep, twinkle, Fly};
+use pixelfx::core::bounds::{bits, box_reach, dust, ellipse_reach, glow_radius, halo_reach, mote, reach, rect, smoke, spark, sweep, twinkle, Fly};
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -26,16 +26,22 @@ pub static EFFECT: Effect = Effect {
             "wisps": 5,
             "rocks": 12,
             "stars": 14,
+            "portal_glow": 1,
+            "wisps_glow": 1,
+            "sparks_glow": 1,
             "seed": 6
         }"##,
         controls: &[
             Control { key: "width", label: "Portal width", group: "Portal", help: "Half width of the rift, in pixels.", kind: ControlKind::Num { min: 12.0, max: 40.0, step: 1.0 } },
+            Control::glow("portal_glow", "Portal"),
             Control { key: "belch", label: "Belch puffs", group: "Smoke", help: "Smoke puffs of the first belch (the second adds two).", kind: ControlKind::Count { min: 0, max: 14 } },
             Control { key: "drift", label: "Rising smoke", group: "Smoke", help: "Chance per frame of a wisp of smoke while open.", kind: ControlKind::Num { min: 0.0, max: 0.6, step: 0.02 } },
             Control { key: "burst_smoke", label: "Burst smoke", group: "Smoke", help: "Big smoke puffs at the burst.", kind: ControlKind::Count { min: 0, max: 36 } },
             Control { key: "wisps", label: "Wisps", group: "Wisps", help: "Wisps spat out of the portal.", kind: ControlKind::Count { min: 0, max: 9 } },
+            Control::glow("wisps_glow", "Wisps"),
             Control { key: "burst_sparks", label: "Burst sparks", group: "Sparks", help: "Sparks thrown up at the burst.", kind: ControlKind::Count { min: 0, max: 70 } },
             Control { key: "stars", label: "Burst stars", group: "Sparks", help: "Stars flashing around the burst.", kind: ControlKind::Count { min: 0, max: 30 } },
+            Control::glow("sparks_glow", "Sparks"),
             Control { key: "rocks", label: "Rocks", group: "Debris", help: "Chunks of floor thrown up at the burst.", kind: ControlKind::Count { min: 0, max: 24 } },
             Control { key: "palette", label: "Portal colours", group: "Colour", help: "Rift and glow ramp, dark to light.", kind: ControlKind::Palette },
         ],
@@ -53,7 +59,7 @@ const POP: f64 = 2.22;
 const SY: f64 = 0.34;
 const STONE: [&str; 5] = ["#1a1424", "#2b2639", "#4a4263", "#6c6488", "#9a91b4"];
 
-// what reaches: the rift (its radius at the most), the lip, glows and rings round it, the swirls and the streaks
+// what reaches: the rift (its radius at the most), the lip, the shaft of light and rings round it, the swirls and the streaks
 // pulled in, the smoke belched and sparks thrown, the pillar of the burst with its flare, the fountain of wisps (and
 // what they shed when they end), the rocks and the pop
 const RADIUS_BACK: f64 = 2.2;
@@ -62,15 +68,16 @@ const RADIUS_SURGE: f64 = 0.1;
 const RADIUS_SWELL: f64 = 0.1;
 const RADIUS_SHUT: f64 = 1.1;
 const LIP_WOBBLE: [f64; 2] = [0.05, 0.035];
-const HOLE_GLOW: (f64, f64) = (0.45, 0.35);
+// the pixels one block of the halo's cells can hold: the rift, its lip, rings and pillar; the sparks and stars at the burst; a wisp
+const PORTAL_PX: f64 = 1500.0;
+const SPARK_PX: f64 = 8.0;
+const STAR_PX: f64 = 9.0;
+const WISP_PX: f64 = 30.0;
 const LIP_OUT: (f64, f64) = (1.2, 1.0);
-const LIP_GLOW: (f64, f64, f64, f64) = (7.0, 0.3, 0.2, 1.4);
 const RING_FLAT: f64 = 0.62;
-const SWIRL_GLOW: (f64, f64) = (3.0, 0.35);
 const SWIRL_R: f64 = 1.5;
-const GLOW: (f64, f64, f64) = (1.8, 10.0, 0.32);
 const GLOW_LINE: (f64, f64, f64, f64) = (44.0, 0.7, 6.0, 0.16);
-const SLIT: (f64, f64, f64) = (1.1, 7.0, 0.6);
+const SLIT: f64 = 1.1;
 const PULL_A: [f64; 2] = [1.03, 1.97];
 const PULL_D: [f64; 2] = [40.0, 86.0];
 const PULL_T: [f64; 2] = [0.24, 0.42];
@@ -97,7 +104,6 @@ const STREAK_D: [f64; 2] = [1.3, 2.4];
 const STREAK_Y: f64 = 3.0;
 const STREAK_VY: f64 = 2.0;
 const STREAK_REACH: f64 = 7.5;
-const LIGHTS: [(f64, f64, f64); 7] = [(-8.0, 50.0, 0.75), (-6.0, 44.0, 0.6), (-6.0, 48.0, 0.65), (-26.0, 74.0, 1.0), (-10.0, 40.0, 0.85), (-4.0, 50.0, 0.95), (-2.0, 28.0, 0.9)];
 const RINGS: [(f64, f64, f64); 4] = [(0.8, 1.9, 2.5), (1.0, 2.5, 3.5), (0.8, 1.8, 2.0), (0.0, 1.9, 2.5)];
 const OPEN_DUST_X: [f64; 2] = [0.7, 1.1];
 const OPEN_DUST_VX: [f64; 2] = [10.0, 45.0];
@@ -118,8 +124,7 @@ const WISP_END_SP: [f64; 2] = [30.0, 120.0];
 const WISP_END_KEEP: f64 = 0.2;
 const WISP_END_LIFE: f64 = 0.5;
 const WISP_END_STAR: f64 = 2.4;
-const WISP_END_LIGHT: (f64, f64) = (24.0, 0.65);
-const WISP_DRAW: (f64, f64, f64) = (2.0, 12.0, 0.5);
+const WISP_DRAW: f64 = 2.0;
 const ROCK_X: [f64; 2] = [0.75, 1.05];
 const ROCK_VX: f64 = 100.0;
 const ROCK_VY: [f64; 2] = [150.0, 280.0];
@@ -137,9 +142,8 @@ const BURST_STAR_VY: [f64; 2] = [10.0, 60.0];
 const BURST_STAR_LIFE: f64 = 1.1;
 const BURST_STAR_SIZE: f64 = 2.0;
 const PILLAR: (f64, f64, f64, f64) = (84.0, 60.0, 0.55, 12.0);
-const PILLAR_GLOW: f64 = 0.55;
 const FLARE: f64 = 36.0;
-const POP_ARM: (f64, f64, f64) = (4.0, 12.0, 0.7);
+const POP_ARM: (f64, f64) = (4.0, 12.0);
 const POP_SPARK_SP: [f64; 2] = [90.0, 270.0];
 const POP_SPARK_FLAT: f64 = 0.8;
 const POP_SPARK_LIFE: f64 = 0.6;
@@ -184,7 +188,8 @@ fn hole(p: &mut Painter, c: &[u32], void: u32, rx: f64, spin: f64, heat: f64, wi
         return;
     }
     let ry = rx * SY;
-    p.shade(-rx - 2.0, -ry - 2.0, rx + 2.0, ry + 2.0, |x, y, out| {
+    // the void is dark: it throws no light
+    p.glowing(0.0, |p| p.shade(-rx - 2.0, -ry - 2.0, rx + 2.0, ry + 2.0, |x, y, out| {
         let u = x / rx;
         let v = y / ry;
         let q = js::hypot(u, v);
@@ -202,7 +207,7 @@ fn hole(p: &mut Painter, c: &[u32], void: u32, rx: f64, spin: f64, heat: f64, wi
             void
         };
         0
-    });
+    }));
     let n = js::max(40.0, js::round(rx * 5.0));
     for i in 0..3 {
         let mut j = 0.0;
@@ -231,7 +236,6 @@ fn hole(p: &mut Painter, c: &[u32], void: u32, rx: f64, spin: f64, heat: f64, wi
             j += 1.0;
         }
     }
-    p.glow(0.0, 0.0, rx * HOLE_GLOW.0, c[3], HOLE_GLOW.1 * heat);
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -253,11 +257,8 @@ fn lip(p: &mut Painter, c: &[u32], rx: f64, spin: f64, heat: f64, near: bool) {
         let x = js::cos(th) * rx * l;
         let y = s * ry * l;
         let f = noise(th * 9.0 + spin * 3.0, 13.0);
-        p.dot(js::cos(th) * (rx * l + LIP_OUT.0), s * (ry * l + LIP_OUT.1), c[1], 1.0);
+        p.glowing(0.0, |p| p.dot(js::cos(th) * (rx * l + LIP_OUT.0), s * (ry * l + LIP_OUT.1), c[1], 1.0));
         p.dot(x, y, if near { if f > -0.3 || heat > 1.1 { WHITE } else { c[6] } } else if f > 0.2 { c[6] } else { c[5] }, 1.0);
-        if j % 6.0 == 0.0 {
-            p.glow(x, y, LIP_GLOW.0, c[5], (if near { LIP_GLOW.1 } else { LIP_GLOW.2 }) * js::min(LIP_GLOW.3, heat));
-        }
         j += 1.0;
     }
 }
@@ -318,7 +319,7 @@ struct Portal {
     ps: Particles,
     rocks: Bits,
     dusted: Vec<bool>,
-    lights: Lights,
+    glow: [f64; 3],
     swirl: Vec<Swirl>,
     wisps: Vec<Wisp>,
     rings: Vec<Ring>,
@@ -332,7 +333,15 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
     let fume = hex("#3a3046");
     let sm = [mix(c[4], fume, 0.4), mix(c[3], fume, 0.3), mix(c[5], fume, 0.55)];
     let r = Rng::new(o.num("seed"));
-    let ps = Particles::new(ParticlesOpts { rng: Some(r.clone()), ground: Some(Box::new(|_| 0.0)), sparks: Some(vec![c[7], c[6], c[5], c[3]]), ..Default::default() });
+    let glow = [o.num("portal_glow"), o.num("wisps_glow"), o.num("sparks_glow")];
+    let mut ps = Particles::new(ParticlesOpts { rng: Some(r.clone()), ground: Some(Box::new(|_| 0.0)), sparks: Some(vec![c[7], c[6], c[5], c[3]]), ..Default::default() });
+    // the pulled-in motes and streaks belong to the portal, the sparks and stars to the sparks
+    for k in [P::MOTE, P::STREAK] {
+        ps.glow[k as usize] = glow[0];
+    }
+    for k in [P::SPARK, P::STAR] {
+        ps.glow[k as usize] = glow[2];
+    }
     let rocks = Bits::new(BitsOpts { ground: Some(Box::new(|_| 0.0)) });
     Box::new(Portal {
         c,
@@ -345,7 +354,7 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
         ps,
         rocks,
         dusted: Vec::new(),
-        lights: Lights::new(),
+        glow,
         swirl: Vec::new(),
         wisps: Vec::new(),
         rings: Vec::new(),
@@ -404,26 +413,30 @@ fn extent(o: &Opts) -> Extent {
     let rm = w * back_peak(RADIUS_BACK).max(1.0 + RADIUS_WOBBLE + RADIUS_SURGE).max(1.0 + RADIUS_SWELL).max(RADIUS_SHUT);
     let lip = 1.0 + LIP_WOBBLE[0] + LIP_WOBBLE[1];
     let (lrx, lry) = (rm * lip + LIP_OUT.0, rm * SY * lip + LIP_OUT.1);
+    let (portal_k, wisps_k, sparks_k) = (o.num("portal_glow"), o.num("wisps_glow"), o.num("sparks_glow"));
     let mut e = box_reach(-rm - 2.0, -rm * SY - 2.0, rm + 2.0, rm * SY + 2.0).union(ellipse_reach(0.0, 0.0, lrx, lry));
-    let lg = glow_radius(LIP_GLOW.0, LIP_GLOW.1 * LIP_GLOW.3);
-    e = e.union(ellipse_reach(0.0, 0.0, lrx, lry).grow(lg)).union(glow_reach(0.0, 0.0, rm * HOLE_GLOW.0, HOLE_GLOW.1 * 2.0));
-    e = e.union(glow_reach(0.0, -4.0, rm * GLOW.0 + GLOW.1, GLOW.2));
-    e = e.union(sweep(reach(0.0, 0.0, glow_radius(rm * GLOW_LINE.1 + GLOW_LINE.2, GLOW_LINE.3)), [0.0; 2], [-GLOW_LINE.0, -2.0]));
-    e = e.union(sweep(reach(0.0, 0.0, glow_radius(SLIT.1, SLIT.2)), [-w * SLIT.0, w * SLIT.0], [0.0; 2]));
+    // the rift, its lip, the slit, the rings, the swirls, the streaks pulled in and the pillar light the scene
+    let mut portal = e;
+    // the shaft of light up from the rift has no source of its own
+    e = e.union(sweep(reach(0.0, 0.0, glow_radius(rm * GLOW_LINE.1 + GLOW_LINE.2, GLOW_LINE.3 * portal_k)), [0.0; 2], [-GLOW_LINE.0, -2.0]));
+    portal = portal.union(sweep(Extent::ZERO.grow(1.0), [-w * SLIT, w * SLIT], [0.0; 2]));
     for r in RINGS {
-        e = e.union(ellipse_reach(0.0, 0.0, w * r.1, w * r.1 * SY * RING_FLAT));
+        portal = portal.union(ellipse_reach(0.0, 0.0, w * r.1, w * r.1 * SY * RING_FLAT));
     }
-    e = e.union(ellipse_reach(0.0, 0.0, SWIRL_R * rm, SWIRL_R * rm * SY).grow(glow_radius(SWIRL_GLOW.0, SWIRL_GLOW.1) + 1.0));
-    for l in LIGHTS {
-        e = e.union(glow_reach(0.0, l.0, l.1, l.2));
-    }
+    portal = portal.union(ellipse_reach(0.0, 0.0, SWIRL_R * rm, SWIRL_R * rm * SY).grow(1.0));
+    e = e.union(portal);
     // streaks fall in from either side, motes from the upper half-plane (they end at the rift, so only their start
     // and the streak they trail count)
-    e = e.union(sweep(Extent::ZERO.grow(STREAK_REACH), [-w * STREAK_D[1], w * STREAK_D[1]], [-STREAK_Y - STREAK_VY, STREAK_VY]));
+    let part = sweep(Extent::ZERO.grow(STREAK_REACH), [-w * STREAK_D[1], w * STREAK_D[1]], [-STREAK_Y - STREAK_VY, STREAK_VY]);
+    portal = portal.union(part);
+    e = e.union(part);
     let (px, py) = (PULL_D[1] * PULL_SQUASH[0], PULL_D[1] * PULL_SQUASH[1]);
     let speed = 0.6 * js::hypot(px, py) / (1.0 - js::exp(-0.6 * PULL_T[0]));
     let trail = js::min(16.0, 0.5 + speed * 0.026) * PULL_SIZE[1];
-    e = e.union(rect([-px, px], [-py, 0.0]).grow(trail.max(2.5 + PULL_SIZE[1]) + 0.5));
+    let part = rect([-px, px], [-py, 0.0]).grow(trail.max(2.5 + PULL_SIZE[1]) + 0.5);
+    portal = portal.union(part);
+    e = e.union(part);
+    let mut spark_src = Extent::ZERO;
     // smoke and sparks: the belches, the burst, the drift and the idle spark
     let puff = |sp: f64, big: bool| {
         let k = if big { 0 } else { 1 };
@@ -445,26 +458,38 @@ fn extent(o: &Opts) -> Extent {
         spark(&Fly::at(0.0, -1.0, SPARK_LIFE[1]).x(-x, x).polar([-PI / 2.0 - n.1, -PI / 2.0 + n.1], [SPARK_SP[0] * n.0, SPARK_SP[1] * n.0]), 0.0)
     };
     for n in BELCH_SPARKS.into_iter().chain([IDLE_SPARK]) {
-        e = e.union(sparks(n));
+        let part = sparks(n);
+        spark_src = spark_src.union(part);
+        e = e.union(part);
     }
     if o.num("burst_sparks") > 0.0 {
-        e = e.union(sparks(BURST_SPARKS));
+        let part = sparks(BURST_SPARKS);
+        spark_src = spark_src.union(part);
+        e = e.union(part);
     }
     e = e.union(dust(&Fly::over([-w * OPEN_DUST_X[1], w * OPEN_DUST_X[1]], [-1.0; 2], [-OPEN_DUST_VX[1], OPEN_DUST_VX[1]], [-OPEN_DUST_VY[1], -OPEN_DUST_VY[0]], OPEN_DUST_LIFE), OPEN_DUST_SIZE));
     if o.num("stars") > 0.0 {
-        e = e.union(twinkle(&Fly::over([-BURST_STAR_X * w, BURST_STAR_X * w], [-BURST_STAR_Y[1], -BURST_STAR_Y[0]], [-BURST_STAR_VX, BURST_STAR_VX], [-BURST_STAR_VY[1], -BURST_STAR_VY[0]], BURST_STAR_LIFE), BURST_STAR_SIZE));
+        let part = twinkle(&Fly::over([-BURST_STAR_X * w, BURST_STAR_X * w], [-BURST_STAR_Y[1], -BURST_STAR_Y[0]], [-BURST_STAR_VX, BURST_STAR_VX], [-BURST_STAR_VY[1], -BURST_STAR_VY[0]], BURST_STAR_LIFE), BURST_STAR_SIZE);
+        spark_src = spark_src.union(part);
+        e = e.union(part);
     }
     // the pillar: its width, height and glow, the flare and the pop's glint
     let w0 = w * PILLAR.2;
-    e = e.union(box_reach(-w0 - 1.0, -PILLAR.0, w0 + 1.0, -1.0));
-    e = e.union(sweep(reach(0.0, 0.0, glow_radius(w0 + PILLAR.3, PILLAR_GLOW)), [0.0; 2], [-PILLAR.0, -1.0 - PILLAR.1]));
-    e = e.union(reach(0.0, -4.0, FLARE)).union(reach(0.0, -1.0, POP_ARM.1)).union(glow_reach(0.0, -1.0, 4.0 + 2.0 * POP_ARM.1, POP_ARM.2));
+    let part = box_reach(-w0 - 1.0, -PILLAR.0, w0 + 1.0, -1.0).union(reach(0.0, -4.0, FLARE)).union(reach(0.0, -1.0, POP_ARM.1));
+    portal = portal.union(part);
+    e = e.union(part);
     // the pop: sparks, stars, smoke and the dots along the floor
-    e = e.union(spark(&Fly::over([0.0; 2], [-1.0; 2], [-POP_SPARK_SP[1], POP_SPARK_SP[1]], [-POP_SPARK_SP[1] * POP_SPARK_FLAT, 0.0], POP_SPARK_LIFE), 0.0));
+    let part = spark(&Fly::over([0.0; 2], [-1.0; 2], [-POP_SPARK_SP[1], POP_SPARK_SP[1]], [-POP_SPARK_SP[1] * POP_SPARK_FLAT, 0.0], POP_SPARK_LIFE), 0.0);
+    spark_src = spark_src.union(part);
+    e = e.union(part);
     let sv = POP_STAR_SP[1];
-    e = e.union(twinkle(&Fly::over([0.0; 2], [-2.0; 2], [-sv, sv], [-sv * POP_STAR_FLAT - POP_STAR_LIFT, sv * POP_STAR_FLAT - POP_STAR_LIFT], POP_STAR_LIFE), POP_STAR_SIZE));
+    let part = twinkle(&Fly::over([0.0; 2], [-2.0; 2], [-sv, sv], [-sv * POP_STAR_FLAT - POP_STAR_LIFT, sv * POP_STAR_FLAT - POP_STAR_LIFT], POP_STAR_LIFE), POP_STAR_SIZE);
+    spark_src = spark_src.union(part);
+    e = e.union(part);
     e = e.union(smoke(&Fly::over([-POP_SMOKE_X, POP_SMOKE_X], [-POP_SMOKE_Y, -1.0], [-POP_SMOKE_VX, POP_SMOKE_VX], [-POP_SMOKE_VY, -10.0], POP_SMOKE_LIFE), POP_SMOKE_SIZE, false));
-    e = e.union(twinkle(&Fly::over([-w * POP_DOT_X, w * POP_DOT_X], [-POP_DOT_Y, -0.5], [-POP_DOT_VX, POP_DOT_VX], [-POP_DOT_VY, 0.0], POP_DOT_LIFE + 0.25), POP_DOT_SIZE));
+    let part = twinkle(&Fly::over([-w * POP_DOT_X, w * POP_DOT_X], [-POP_DOT_Y, -0.5], [-POP_DOT_VX, POP_DOT_VX], [-POP_DOT_VY, 0.0], POP_DOT_LIFE + 0.25), POP_DOT_SIZE);
+    spark_src = spark_src.union(part);
+    e = e.union(part);
     // the rocks the burst throws, and the dust where they land
     if o.num("rocks") > 0.0 {
         let f = Fly::over([-w * ROCK_X[1], w * ROCK_X[1]], [-1.0; 2], [-ROCK_VX, ROCK_VX], [-ROCK_VY[1], -ROCK_VY[0]], ROCK_LIFE);
@@ -479,17 +504,22 @@ fn extent(o: &Opts) -> Extent {
         let spread = (wn - 1.0) / 2.0 * WISP_STEP + WISP_JIT;
         let (cx, cy, v) = wisp_span([-PI / 2.0 - spread, -PI / 2.0 + spread], [-WISP_X, WISP_X]);
         let body = rect(cx, cy);
-        e = e.union(body.grow(glow_radius(WISP_DRAW.1, WISP_DRAW.2 + 0.2).max(WISP_DRAW.0 + 1.0) + 1.0));
-        e = e.union(sweep(glow_reach(0.0, 0.0, WISP_END_LIGHT.0, WISP_END_LIGHT.1), cx, cy));
+        let part = body.grow(WISP_DRAW + 2.0);
+        e = e.union(part).union(halo_reach(part, WISP_PX * wn, wisps_k));
         let (kx, ky) = (WISP_END_SP[1] + WISP_END_KEEP * v[0], WISP_END_SP[1] + WISP_END_KEEP * v[1]);
-        e = e.union(spark(&Fly::over(cx, cy, [-kx, kx], [-ky, ky], WISP_END_LIFE), 0.0));
-        e = e.union(twinkle(&Fly::over(cx, cy, [0.0; 2], [-6.0; 2], 0.45), WISP_END_STAR));
+        let part = spark(&Fly::over(cx, cy, [-kx, kx], [-ky, ky], WISP_END_LIFE), 0.0);
+        spark_src = spark_src.union(part);
+        e = e.union(part);
+        let part = twinkle(&Fly::over(cx, cy, [0.0; 2], [-6.0; 2], 0.45), WISP_END_STAR);
+        spark_src = spark_src.union(part);
+        e = e.union(part);
         let sm = Fly::over(cx, cy, [-v[0] * WISP_SMOKE.0, v[0] * WISP_SMOKE.0], [-v[1] * WISP_SMOKE.0 - WISP_SMOKE.1, v[1] * WISP_SMOKE.0 - WISP_SMOKE.1], 1.0);
         e = e.union(smoke(&sm, WISP_SMOKE.2, false));
         let mt = Fly::over(cx, cy, [-v[0] * WISP_MOTE.0 - WISP_MOTE.1, v[0] * WISP_MOTE.0 + WISP_MOTE.1], [-v[1] * WISP_MOTE.0 - WISP_MOTE.1, v[1] * WISP_MOTE.0 + WISP_MOTE.1], WISP_MOTE.2);
         e = e.union(mote(&mt, 0.6));
     }
-    e
+    let n_sparks = SPARK_PX * (o.num("burst_sparks") + 8.0 + 18.0) + STAR_PX * (o.num("stars") + 9.0);
+    e.union(halo_reach(portal, PORTAL_PX, portal_k)).union(halo_reach(spark_src, n_sparks, sparks_k))
 }
 
 impl Portal {
@@ -561,9 +591,6 @@ impl Portal {
                     continue;
                 }
                 p.dot(x, y - 0.5, if j != 0 { c[5] } else { s.c }, if j != 0 { 0.9 - fj * 0.3 } else { 1.0 });
-                if j == 0 {
-                    p.glow(x, y, SWIRL_GLOW.0, c[5], SWIRL_GLOW.1);
-                }
             }
         }
     }
@@ -591,8 +618,7 @@ impl Sim for Portal {
             self.add_swirl(r0);
         }
         if self.once(0, OPEN * 0.7) {
-            let (c, r) = (&self.c, &self.r);
-            self.lights.add(0.0, LIGHTS[0].0, LIGHTS[0].1, c[4], LIGHTS[0].2, 0.45);
+            let r = &self.r;
             self.rings.push(Ring { t0: t, life: 0.42, r0: rxw * RINGS[0].0, r1: rxw * RINGS[0].1, th: RINGS[0].2, hot: true });
             for _ in 0..8 {
                 self.ps.spawn(P::DUST, r.sign() * r.range(OPEN_DUST_X[0], OPEN_DUST_X[1]) * rxw, -1.0, r.sign() * r.range(OPEN_DUST_VX[0], OPEN_DUST_VX[1]), -r.range(OPEN_DUST_VY[0], OPEN_DUST_VY[1]), r.range(0.4, OPEN_DUST_LIFE), self.dust, r.range(1.5, OPEN_DUST_SIZE), 0.0, 0);
@@ -601,16 +627,12 @@ impl Sim for Portal {
         if self.once(1, BELCH[0]) {
             self.puff(self.k.belch, false, BELCH_PUFF[0]);
             self.sparks(8, BELCH_SPARKS[0].0, BELCH_SPARKS[0].1);
-            self.lights.add(0.0, LIGHTS[1].0, LIGHTS[1].1, self.c[4], LIGHTS[1].2, 0.3);
         }
         if self.once(2, BELCH[1]) {
             self.puff(self.k.belch + 2, false, BELCH_PUFF[1]);
             self.sparks(12, BELCH_SPARKS[1].0, BELCH_SPARKS[1].1);
-            self.lights.add(0.0, LIGHTS[2].0, LIGHTS[2].1, self.c[4], LIGHTS[2].2, 0.3);
         }
         if self.once(3, BURST) {
-            self.lights.add(0.0, LIGHTS[3].0, LIGHTS[3].1, self.c[4], LIGHTS[3].2, 0.75);
-            self.lights.add(0.0, LIGHTS[4].0, LIGHTS[4].1, WHITE, LIGHTS[4].2, 0.14);
             self.rings.push(Ring { t0: t, life: 0.55, r0: rxw * RINGS[1].0, r1: rxw * RINGS[1].1, th: RINGS[1].2, hot: true });
             self.rings.push(Ring { t0: t + 0.06, life: 0.45, r0: rxw * RINGS[2].0, r1: rxw * RINGS[2].1, th: RINGS[2].2, hot: false });
             self.puff(self.k.burst_smoke, true, BURST_PUFF);
@@ -656,8 +678,6 @@ impl Sim for Portal {
         }
         if self.once(4, POP) {
             let (c, r) = (&self.c, &self.r);
-            self.lights.add(0.0, LIGHTS[5].0, LIGHTS[5].1, c[4], LIGHTS[5].2, 0.5);
-            self.lights.add(0.0, LIGHTS[6].0, LIGHTS[6].1, WHITE, LIGHTS[6].2, 0.12);
             self.rings.push(Ring { t0: t, life: 0.35, r0: 2.0, r1: rxw * RINGS[3].1, th: RINGS[3].2, hot: true });
             for _ in 0..18 {
                 let a = r.range(-PI, 0.0);
@@ -705,7 +725,6 @@ impl Sim for Portal {
                     ps.spawn(P::SPARK, w.x, w.y, js::cos(a) * sp + w.vx * WISP_END_KEEP, js::sin(a) * sp + w.vy * WISP_END_KEEP, r.range(0.2, WISP_END_LIFE), WHITE, 1.0, 0.0, 0);
                 }
                 ps.spawn(P::STAR, w.x, w.y, 0.0, -6.0, 0.45, WHITE, WISP_END_STAR, 0.0, 0);
-                self.lights.add(w.x, w.y, WISP_END_LIGHT.0, c[5], WISP_END_LIGHT.1, 0.25);
                 self.wisps.remove(i);
                 continue;
             }
@@ -748,7 +767,6 @@ impl Sim for Portal {
             }
         }
         ps.update(dt);
-        self.lights.update(dt);
     }
     fn has_draw_back(&self) -> bool {
         true
@@ -759,30 +777,33 @@ impl Sim for Portal {
         let spin = spin_at(t);
         let heat = 0.85 + 0.15 * js::sin(t * 7.0) + 0.6 * js::exp(-js::pow(t - BURST, 2.0) / 0.01);
         if t < POP {
-            p.glow(0.0, -4.0, rx * GLOW.0 + GLOW.1, c[4], GLOW.2 * clamp01(rx / rxw));
-            p.glow_line(0.0, -2.0, 0.0, -GLOW_LINE.0, rx * GLOW_LINE.1 + GLOW_LINE.2, c[4], GLOW_LINE.3 * clamp01(rx / rxw));
+            // the shaft of light above the rift has no drawn source
+            p.glow_line(0.0, -2.0, 0.0, -GLOW_LINE.0, rx * GLOW_LINE.1 + GLOW_LINE.2, c[4], GLOW_LINE.3 * clamp01(rx / rxw) * self.glow[0]);
         }
-        if t < OPEN * 0.6 {
-            let k = t / (OPEN * 0.6);
-            let l = rxw * SLIT.0 * ease::out_cubic(k);
-            p.line(-l, 0.0, l, 0.0, |u: f64| if (u - 0.5).abs() < 0.3 { WHITE } else { c[6] }, 1.0);
-            p.glow_line(-l, 0.0, l, 0.0, SLIT.1, c[5], SLIT.2);
-        }
-        if t > OPEN * 0.35 && t < POP {
-            hole(p, c, self.void, rx, spin, heat + 0.4 * smooth(SHUT, POP, t), 2.3 + 2.6 * smooth(SHUT, POP - 0.05, t));
-            lip(p, c, rx, spin, heat, false);
-        }
-        for rg in &self.rings {
-            ring(p, c, rg, t, false);
-        }
-        self.draw_swirl(p, false);
-        self.ps.draw(p, Some(Pass::Back));
+        // the slit, the rift, its lip, the rings and the swirls light the scene
+        p.glowing(self.glow[0], |p| {
+            if t < OPEN * 0.6 {
+                let k = t / (OPEN * 0.6);
+                let l = rxw * SLIT * ease::out_cubic(k);
+                p.line(-l, 0.0, l, 0.0, |u: f64| if (u - 0.5).abs() < 0.3 { WHITE } else { c[6] }, 1.0);
+            }
+            if t > OPEN * 0.35 && t < POP {
+                hole(p, c, self.void, rx, spin, heat + 0.4 * smooth(SHUT, POP, t), 2.3 + 2.6 * smooth(SHUT, POP - 0.05, t));
+                lip(p, c, rx, spin, heat, false);
+            }
+            for rg in &self.rings {
+                ring(p, c, rg, t, false);
+            }
+            self.draw_swirl(p, false);
+        });
+        p.glowing(1.0, |p| self.ps.draw(p, Some(Pass::Back)));
     }
     fn draw(&mut self, p: &mut Painter, _t: f64, _o: &Opts) {
         let (t, c, rxw) = (self.t, &self.c, self.rxw);
         let rx = radius(t, rxw);
         let spin = spin_at(t);
         let heat = 0.85 + 0.15 * js::sin(t * 7.0) + 0.6 * js::exp(-js::pow(t - BURST, 2.0) / 0.01);
+        p.glowing(self.glow[0], |p| {
         if t > OPEN * 0.35 && t < POP {
             lip(p, c, rx, spin, heat, true);
         }
@@ -812,18 +833,17 @@ impl Sim for Portal {
                 };
                 0
             });
-            p.glow_line(0.0, bot, 0.0, top, w0 + PILLAR.3, c[5], PILLAR_GLOW * (1.0 - k));
             if b < 0.14 {
                 flare(p, 0.0, -4.0, FLARE * (1.0 - b / 0.14), 1.0 - b / 0.14, c);
             }
         }
         let q = t - POP;
         if q > -0.08 && q < 0.25 {
-            sparkle(p, 0.0, -1.0, js::round((if q < 0.0 { POP_ARM.0 } else { POP_ARM.1 }) * (1.0 - clamp01(q / 0.25))), WHITE, c[5], POP_ARM.2 * (1.0 - clamp01(q / 0.25)));
+            sparkle(p, 0.0, -1.0, js::round((if q < 0.0 { POP_ARM.0 } else { POP_ARM.1 }) * (1.0 - clamp01(q / 0.25))), WHITE, c[5], 0.0);
         }
+        });
         self.rocks.draw(p);
-        for w in &self.wisps {
-            let k = w.life / w.max;
+        p.glowing(self.glow[1], |p| for w in &self.wisps {
             let n = w.tr.len();
             for i in 1..n {
                 let [x0, y0] = w.tr[i - 1];
@@ -834,12 +854,10 @@ impl Sim for Portal {
                     p.line(x0 + 1.0, y0, x1 + 1.0, y1, c[5], 1.0);
                 }
             }
-            p.circle(w.x, w.y, WISP_DRAW.0, c[5], 1.0);
+            p.circle(w.x, w.y, WISP_DRAW, c[5], 1.0);
             p.circle(w.x, w.y, 1.2, c[6], 1.0);
             p.px(w.x, w.y, WHITE);
-            p.glow(w.x, w.y, WISP_DRAW.1, c[5], WISP_DRAW.2 * k + 0.2);
-        }
-        self.ps.draw(p, Some(Pass::Front));
-        self.lights.draw(p);
+        });
+        p.glowing(1.0, |p| self.ps.draw(p, Some(Pass::Front)));
     }
 }
