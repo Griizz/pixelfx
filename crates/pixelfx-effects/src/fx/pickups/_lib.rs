@@ -8,15 +8,14 @@ use pixelfx::core::js;
 use pixelfx::core::*;
 use std::collections::HashMap;
 use std::sync::LazyLock;
-use pixelfx::core::bounds::{flown, glow_radius, rect, times, trig_range};
+use pixelfx::core::bounds::{flown, rect, times, trig_range};
 
 // ---- reach: the cells the helpers below cover, relative to the point they are drawn at, for `extent`
 
-/// The cells a `glint` of arm up to `arm` and glow strength at most `k` covers round its point: the cross `arm` cells
-/// each way (the point is floored, so one more) and the glow of `3 + 2.5 arm`.
-pub fn glint_reach(arm: f64, k: f64) -> Extent {
-    let n = js::round(arm);
-    Extent::ZERO.grow(js::max(n + 1.0, glow_radius(3.0 + n * 2.5, k) + 1.0))
+/// The cells a `glint` of arm up to `arm` covers round its point: the cross `arm` cells each way (the point is
+/// floored, so one more).
+pub fn glint_reach(arm: f64) -> Extent {
+    Extent::ZERO.grow(js::round(arm) + 1.0)
 }
 
 /// The cells a `blob_shadow` of half-width up to `rx` centred anywhere in `x` (`[lo, hi]`) on row `y` covers: that row
@@ -344,9 +343,9 @@ pub fn blob_shadow(p: &mut Painter, x: f64, rx: f64, k: f64, y: f64) {
     }
 }
 
-/// `glint(p, x, y, arm, c, k = 0.4, tip = scale(c, 0.8))`: a four-point star glint with its own light.
-#[allow(clippy::too_many_arguments)]
-pub fn glint(p: &mut Painter, x: f64, y: f64, arm: f64, c: u32, k: f64, tip: u32) {
+/// `glint(p, x, y, arm, c, tip = scale(c, 0.8))`: a four-point star glint; it lights the scene through the caller's
+/// `glowing` scope.
+pub fn glint(p: &mut Painter, x: f64, y: f64, arm: f64, c: u32, tip: u32) {
     let n = js::round(arm);
     let xx = x.floor();
     let yy = y.floor();
@@ -363,11 +362,9 @@ pub fn glint(p: &mut Painter, x: f64, y: f64, arm: f64, c: u32, k: f64, tip: u32
         d += 1.0;
     }
     p.px(xx, yy, if n > 0.0 { WHITE } else { c });
-    p.glow(xx + 0.5, yy + 0.5, 3.0 + n * 2.5, c, k);
 }
 
 /// `pool(p, x, y, rx, ry, c, k)`: additive light in an ellipse, k at the center falling off to the rim.
-#[allow(clippy::too_many_arguments)]
 pub fn pool(p: &mut Painter, x: f64, y: f64, rx: f64, ry: f64, c: u32, k: f64) {
     if k <= 0.004 || rx < 1.0 {
         return;

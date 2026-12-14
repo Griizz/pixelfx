@@ -2,7 +2,7 @@
 // follow Sprite Fusion's open-source ice crystals and pickup (https://www.spritefusion.com/pixel-art-vfx/ice),
 // MIT License, Copyright (c) 2026 Hugo Duprez.
 use super::lib_::{blob_shadow, blob_shadow_reach, draw_gem, gem_reach, glint, glint_reach, pool, Gem, GemOpts, Offscreen, Plane};
-use pixelfx::core::bounds::{box_reach, glow_radius, reach, sweep, trace};
+use pixelfx::core::bounds::{box_reach, halo_reach, reach, sweep, trace};
 use pixelfx::core::js;
 use pixelfx::core::*;
 use std::sync::LazyLock;
@@ -27,17 +27,21 @@ pub static EFFECT: Effect = Effect {
             "orbit_w": 15,
             "orbit_tilt": 3.8,
             "embers": 7,
-            "glow": 0.22,
+            "shard_glow": 1,
+            "splinters_glow": 1,
+            "break_glow": 1,
             "seed": 8
         }"##,
         controls: &[
             Control { key: "hover", label: "Hover height", group: "Shard", help: "How high the shard floats, in pixels.", kind: ControlKind::Num { min: 18.0, max: 32.0, step: 1.0 } },
             Control { key: "sway", label: "Sway", group: "Shard", help: "How far the shard turns back and forth.", kind: ControlKind::Num { min: 0.0, max: 1.2, step: 0.01 } },
-            Control { key: "glow", label: "Halo", group: "Shard", help: "Strength of the ring of light round the shard.", kind: ControlKind::Num { min: 0.0, max: 0.5, step: 0.02 } },
+            Control::glow("shard_glow", "Shard"),
             Control { key: "splinters", label: "Splinters", group: "Splinters", help: "Splinters orbiting the shard.", kind: ControlKind::Count { min: 0, max: 6 } },
             Control { key: "orbit_w", label: "Orbit width", group: "Splinters", help: "How wide the splinters' ring is, in pixels.", kind: ControlKind::Num { min: 8.0, max: 24.0, step: 1.0 } },
             Control { key: "orbit_tilt", label: "Orbit tilt", group: "Splinters", help: "How steeply the splinters' ring tilts toward the viewer.", kind: ControlKind::Num { min: 1.0, max: 8.0, step: 0.1 } },
+            Control::glow("splinters_glow", "Splinters"),
             Control { key: "embers", label: "Break embers", group: "Break", help: "Embers thrown up where the pulse reaches the break.", kind: ControlKind::Count { min: 0, max: 14 } },
+            Control::glow("break_glow", "Break"),
             Control { key: "palette", label: "Amber colours", group: "Colour", help: "Amber ramp, dark to light.", kind: ControlKind::Palette },
         ],
         ..Meta::DEFAULT
@@ -50,32 +54,25 @@ pub static EFFECT: Effect = Effect {
 const HALF: f64 = 6.0;
 const TILT: f64 = 0.18;
 const LEAN: f64 = 0.2;
-// what reaches: how far the shard bobs, the halo (radius, width), the glow of its heart (radius, strength), the
-// cracks' glows (radius base and per brightness, strength per brightness, brightest), the flare at the break (its
-// place in the shard, the star's arm and strength, the glow's radius and strength), the embers (spread, sway, rise
-// base and spread, life base and spread, glow and its strength), the splinters (length base and per nearness, glow
-// radius base and per nearness, strength far and near, out of line down, rise with the orbit, glint arm and
-// strength) and the floor's shadow half-width and light pool (half-width, half-height, centre, strength)
+// what reaches: how far the shard bobs, the flare at the break (its place in the shard, the star's arm), the embers
+// (spread, sway, rise base and spread, life base and spread), the splinters (length base and per nearness, out of
+// line down, rise with the orbit, glint arm) and the floor's shadow half-width and light pool (half-width,
+// half-height, centre, strength), and the pixels one block of the halo's cells holds: the shard, the flare, a
+// splinter
+const SHARD_PX: f64 = 250.0;
+const FLARE_PX: f64 = 17.0;
+const SPLINTER_PX: f64 = 12.0;
 const BOB: f64 = 1.8;
-const RING: [f64; 2] = [7.0, 20.0];
-const HEART_GLOW: [f64; 2] = [10.0, 0.2];
-const CRACK_GLOW: [f64; 2] = [2.0, 3.0];
-const CRACK_K: f64 = 0.16;
-const CRACK_BRIGHT: f64 = 1.3;
 const FLARE_AT: [f64; 3] = [1.8, 8.4, 0.9];
-const FLARE_STAR: [f64; 2] = [3.5, 0.55];
-const FLARE_GLOW: [f64; 2] = [12.0, 0.4];
+const FLARE_STAR: f64 = 3.5;
 const EMBER_SPREAD: f64 = 4.0;
 const EMBER_SWAY: f64 = 2.0;
 const EMBER_RISE: [f64; 2] = [14.0, 14.0];
 const EMBER_LIFE: [f64; 2] = [0.6, 0.45];
-const EMBER_GLOW: [f64; 2] = [3.0, 0.35];
 const SPLINTER_LEN: [f64; 2] = [3.0, 1.6];
-const SPLINTER_GLOW: [f64; 2] = [6.0, 3.0];
-const SPLINTER_K: [f64; 2] = [0.18, 0.32];
 const SPLINTER_DROP: f64 = 1.0;
 const SPLINTER_LIFT: f64 = 1.5;
-const SPLINTER_GLINT: [f64; 2] = [2.5, 0.4];
+const SPLINTER_GLINT: f64 = 2.5;
 const SHADOW_RX: f64 = 6.0;
 const POOL: [f64; 4] = [20.0, 3.5, 0.5, 0.3];
 
@@ -140,35 +137,39 @@ fn project(pt: [f64; 3], spin: f64, cy: f64) -> [f64; 2] {
     [xr, cy - (y * js::cos(TILT) - zr * js::sin(TILT))]
 }
 
-// the shard bobs by `BOB` about `hover`; round it go its box, the cracks' glows (inside the box), the halo and the
-// glow of its heart, the flare at the break (it turns about, so the point's whole circle) and the embers rising from
-// it for their life, the splinters on their ring (their body, glow and glint), and on the floor the shadow and pool
+// the shard bobs by `BOB` about `hover`; round it go its box, the flare at the break (it turns about, so the
+// point's whole circle) and the embers rising from it for their life, the splinters on their ring (their body and
+// glint), and on the floor the shadow and pool
 fn extent(o: &Opts) -> Extent {
     let hover = o.num("hover");
-    let crack = glow_radius(CRACK_GLOW[0] + CRACK_GLOW[1] * CRACK_BRIGHT, CRACK_K * CRACK_BRIGHT) + 0.5;
-    let mut e = gem_reach(&SOLID)
-        .grow(crack)
-        .union(reach(0.0, 0.0, RING[0] + glow_radius(RING[1], o.num("glow"))))
-        .union(reach(0.0, 0.0, glow_radius(HEART_GLOW[0], HEART_GLOW[1])));
+    let ys = [-(hover + BOB), -(hover - BOB)];
+    let shard = sweep(gem_reach(&SOLID), [0.0, 0.0], ys);
     let (fx, fy) = trace(TAU, |s| project(FLARE_AT, s, 0.0));
-    let flare = sweep(glint_reach(FLARE_STAR[0], FLARE_STAR[1]).union(reach(0.0, 0.0, glow_radius(FLARE_GLOW[0], FLARE_GLOW[1]))), fx, fy);
-    e = e.union(flare);
+    let mut brk = sweep(glint_reach(FLARE_STAR), fx, fy);
+    let mut embers = 0.0;
     if o.num("embers") > 0.0 {
         let x = EMBER_SPREAD / 2.0 + EMBER_SWAY;
         let rise = (EMBER_RISE[0] + EMBER_RISE[1]) * (EMBER_LIFE[0] + EMBER_LIFE[1]);
-        let ember = reach(0.5, 0.5, glow_radius(EMBER_GLOW[0], EMBER_GLOW[1])).union(Extent::ZERO.grow(1.0));
-        e = e.union(sweep(ember, [fx[0] - x, fx[1] + x], [fy[0] - rise, fy[1]]));
+        brk = brk.union(sweep(Extent::ZERO.grow(1.0), [fx[0] - x, fx[1] + x], [fy[0] - rise, fy[1]]));
+        embers = o.num("embers") / 2.0;
     }
+    let brk = sweep(brk, [0.0, 0.0], ys);
+    let mut splinters = Extent::ZERO;
     let n = o.num("splinters");
     if n > 0.0 {
         let (rx, ry) = (o.num("orbit_w"), o.num("orbit_tilt"));
         let body = reach(0.0, 0.0, SPLINTER_LEN[0] + SPLINTER_LEN[1] + 1.5);
-        let glow = reach(0.0, 0.0, glow_radius(SPLINTER_GLOW[0] + SPLINTER_GLOW[1], SPLINTER_K[1]));
-        let star = sweep(glint_reach(SPLINTER_GLINT[0], SPLINTER_GLINT[1]), [-1.0, -1.0], [-1.0, -1.0]);
-        e = e.union(sweep(body.union(glow).union(star), [-rx, rx], [SPLINTER_DROP - ry - SPLINTER_LIFT, SPLINTER_DROP + ry + SPLINTER_LIFT]));
+        let star = sweep(glint_reach(SPLINTER_GLINT), [-1.0, -1.0], [-1.0, -1.0]);
+        splinters = sweep(sweep(body.union(star), [-rx, rx], [SPLINTER_DROP - ry - SPLINTER_LIFT, SPLINTER_DROP + ry + SPLINTER_LIFT]), [0.0, 0.0], ys);
     }
-    let e = sweep(e, [0.0, 0.0], [-(hover + BOB), -(hover - BOB)]);
-    e.union(blob_shadow_reach([0.0, 0.0], SHADOW_RX, 0.0)).union(box_reach(-POOL[0], POOL[2] - POOL[1], POOL[0], POOL[2] + POOL[1]))
+    shard
+        .union(brk)
+        .union(splinters)
+        .union(blob_shadow_reach([0.0, 0.0], SHADOW_RX, 0.0))
+        .union(box_reach(-POOL[0], POOL[2] - POOL[1], POOL[0], POOL[2] + POOL[1]))
+        .union(halo_reach(shard, SHARD_PX, o.num("shard_glow")))
+        .union(halo_reach(brk, FLARE_PX + embers, o.num("break_glow")))
+        .union(halo_reach(splinters, SPLINTER_PX * (n / 2.0).ceil(), o.num("splinters_glow")))
 }
 
 fn cracks(p: &mut Painter, l: &Offscreen, c: &[u32], spin: f64, cy: f64, ph: f64) {
@@ -190,9 +191,6 @@ fn cracks(p: &mut Painter, l: &Offscreen, c: &[u32], spin: f64, cy: f64, ph: f64
                     // light runs up the crack: brightest where the pulse is
                     let b = 0.3 + js::exp(-js::pow((((h + 9.0) / 22.0) - s0) / 0.14, 2.0));
                     p.px(x, y, if b > 0.9 { WHITE } else if b > 0.55 { c[6] } else { c[5] });
-                    if j % 4.0 == 0.0 && b > 0.5 {
-                        p.glow(x + 0.5, y + 0.5, CRACK_GLOW[0] + CRACK_GLOW[1] * b, c[5], CRACK_K * b);
-                    }
                 }
                 j += 1.0;
             }
@@ -249,11 +247,13 @@ fn splinters(p: &mut Painter, c: &[u32], ph: f64, cy: f64, back: bool, o: &Opts)
         let x = js::cos(a) * rx;
         let y = cy + SPLINTER_DROP + s * ry - js::cos(a) * SPLINTER_LIFT;
         let near = (s + 1.0) / 2.0;
-        splinter(p, c, x, y, SPLINTER_LEN[0] + SPLINTER_LEN[1] * near, a * 2.0 + fi * 1.7, back);
-        p.glow(x, y, SPLINTER_GLOW[0] + SPLINTER_GLOW[1] * near, c[5], (if back { SPLINTER_K[0] } else { SPLINTER_K[1] }) * (0.6 + 0.4 * near));
-        if !back && s > 0.92 {
-            glint(p, x - 1.0, y - 1.0, (SPLINTER_GLINT[0] * (s - 0.92)) / 0.08, WHITE, SPLINTER_GLINT[1], scale(WHITE, 0.8));
-        }
+        // a far splinter is dim, and glows less than a near one
+        p.glowing(o.num("splinters_glow") * (if back { 0.6 } else { 1.0 }) * (0.6 + 0.4 * near), |p| {
+            splinter(p, c, x, y, SPLINTER_LEN[0] + SPLINTER_LEN[1] * near, a * 2.0 + fi * 1.7, back);
+            if !back && s > 0.92 {
+                glint(p, x - 1.0, y - 1.0, (SPLINTER_GLINT * (s - 0.92)) / 0.08, WHITE, scale(WHITE, 0.8));
+            }
+        });
     }
 }
 
@@ -262,8 +262,8 @@ pub fn draw_back(p: &mut Painter, t: f64, o: &Opts) {
     let ph = t / D;
     let (y, _) = pose(ph, o);
     blob_shadow(p, 0.0, SHADOW_RX, 0.75, 0.0);
-    pool(p, 0.0, POOL[2], POOL[0], POOL[1], c[4], POOL[3]);
-    p.glow_ring(0.0, y, RING[0], RING[1], c[4], o.num("glow"));
+    // the light pool has no drawn source: the shard's glow scales it
+    pool(p, 0.0, POOL[2], POOL[0], POOL[1], c[4], POOL[3] * o.num("shard_glow"));
     splinters(p, &c, ph, y, true, o);
 }
 
@@ -274,22 +274,22 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
     let (y, spin) = pose(ph, o);
     let s0 = climb(ph);
     let mut l = Offscreen::new(32, 52);
-    draw_gem(&mut l, p, &SOLID, 0.0, y, spin, &c, &GemOpts { tilt: TILT, gain: 0.6, ..GemOpts::default() });
-    cracks(p, &l, &c, spin, y, ph);
     // lit from within, brighter while the pulse is inside it
     let inside = js::exp(-js::pow((s0 - 0.45) / 0.45, 2.0));
-    p.glow(0.0, y, HEART_GLOW[0], c[5], HEART_GLOW[1] * inside);
+    p.glowing(o.num("shard_glow") * (0.5 + 0.5 * inside), |p| {
+        draw_gem(&mut l, p, &SOLID, 0.0, y, spin, &c, &GemOpts { tilt: TILT, gain: 0.6, ..GemOpts::default() });
+        cracks(p, &l, &c, spin, y, ph);
+    });
     splinters(p, &c, ph, y, false, o);
     // when the pulse reaches the break it flares out of the sheared face and throws up embers
     let [fx, fy] = project(FLARE_AT, spin, y);
     let out = clamp01(1.0 - (s0 - 1.05).abs() / 0.18);
     if out > 0.0 {
-        glint(p, fx, fy, FLARE_STAR[0] * out, WHITE, FLARE_STAR[1] * out, scale(WHITE, 0.8));
-        p.glow(fx, fy, FLARE_GLOW[0], c[5], FLARE_GLOW[1] * out);
+        p.glowing(o.num("break_glow"), |p| glint(p, fx, fy, FLARE_STAR * out, WHITE, scale(WHITE, 0.8)));
     }
     let p2 = D / 2.0;
     let burst = ((1.05 + 0.3) / 1.7) * p2;
-    for i in 0..o.num("embers") as usize {
+    p.glowing(o.num("break_glow"), |p| for i in 0..o.num("embers") as usize {
         let fi = i as f64;
         let born = burst + rand!(i, seed, 1) * 0.12;
         let at = (((t - born) % p2) + p2) % p2;
@@ -301,6 +301,5 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
         let x = fx + (rand!(i, seed, 3) - 0.5) * EMBER_SPREAD + js::sin(at * 5.0 + fi) * EMBER_SWAY * (at / life);
         let yy = fy - at * (EMBER_RISE[0] + rand!(i, seed, 4) * EMBER_RISE[1]);
         p.px(x, yy, if k > 0.6 { WHITE } else if k > 0.3 { c[6] } else { c[5] });
-        p.glow(x + 0.5, yy + 0.5, EMBER_GLOW[0], c[5], EMBER_GLOW[1] * k);
-    }
+    });
 }
