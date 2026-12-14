@@ -1,8 +1,7 @@
 // Tongues built from nested layers, each narrower and shorter than the last, are adapted from Sprite Fusion's
 // open-source fire (https://www.spritefusion.com/pixel-art-vfx/fire), MIT License, Copyright (c) 2026 Hugo Duprez.
 // Here the layers run the other way: a pale skin outside, violet within, a black heart at the core.
-use super::lib_::lit;
-use pixelfx::core::bounds::{ellipse_reach, glow_reach, rect};
+use pixelfx::core::bounds::{ellipse_reach, glow_reach, halo_reach, rect};
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -17,13 +16,14 @@ pub static EFFECT: Effect = Effect {
         fps: 30.0,
         bg: "ground",
         // palette: VOID
-        options: r##"{ "palette": ["#06040b", "#150c26", "#2a1150", "#461a84", "#6f2cc0", "#9d5cec", "#cfa6ff", "#f6eaff"], "height": 1, "width": 1, "licks": 34, "embers": 30, "smoke": 14, "glow": 1, "seed": 12 }"##,
+        options: r##"{ "palette": ["#06040b", "#150c26", "#2a1150", "#461a84", "#6f2cc0", "#9d5cec", "#cfa6ff", "#f6eaff"], "height": 1, "width": 1, "licks": 34, "embers": 30, "smoke": 14, "flames_glow": 1, "sparks_glow": 1, "seed": 12 }"##,
         controls: &[
             Control { key: "height", label: "Flame height", group: "Flames", help: "How tall the tongues of flame burn.", kind: ControlKind::Num { min: 0.6, max: 1.4, step: 0.05 } },
             Control { key: "width", label: "Flame width", group: "Flames", help: "How wide the tongues of flame burn.", kind: ControlKind::Num { min: 0.6, max: 1.5, step: 0.05 } },
-            Control { key: "glow", label: "Glow", group: "Flames", help: "Strength of the violet light round the fire.", kind: ControlKind::Num { min: 0.0, max: 2.0, step: 0.1 } },
+            Control::glow("flames_glow", "Flames"),
             Control { key: "licks", label: "Flame licks", group: "Sparks", help: "Licks of pale flame breaking off the tips.", kind: ControlKind::Count { min: 0, max: 70 } },
             Control { key: "embers", label: "Embers", group: "Sparks", help: "Embers drifting up from the fire.", kind: ControlKind::Count { min: 0, max: 70 } },
+            Control::glow("sparks_glow", "Sparks"),
             Control { key: "smoke", label: "Smoke puffs", group: "Smoke", help: "Dark smoke climbing off the tips.", kind: ControlKind::Count { min: 0, max: 30 } },
             Control { key: "palette", label: "Palette", group: "Colour", help: "Colours from dark to bright.", kind: ControlKind::Palette },
         ],
@@ -56,20 +56,20 @@ const LICK_DRIFT: f64 = 5.0;
 const LICK_UP: (f64, f64) = (0.45, 0.85);
 const LICK_RISE: (f64, f64) = (10.0, 20.0);
 const LICK_RAD: (f64, f64) = (1.0, 2.2);
-// embers: spread, sway, where they start, how far they climb, their glow (radius, strength)
+// embers: spread, sway, where they start, how far they climb
 const EMBER_X: f64 = 12.0;
 const EMBER_SWAY: f64 = 5.0;
 const EMBER_BASE: f64 = -10.0;
 const EMBER_RISE: (f64, f64) = (40.0, 70.0);
-const EMBER_GLOW: (f64, f64) = (3.0, 0.35);
-// the bloom round the fire: (y, radius, strength), the flicker it never exceeds
-const BLOOM: [(f64, f64, f64); 2] = [(-16.0, 52.0, 0.5), (-12.0, 26.0, 0.34)];
-const FLICKER: f64 = 1.0;
+// the lit pixels that can sit within one block of the halo's cells: the tongues' skin and violet, a lick, an ember
+const TONGUE_PX: f64 = 1000.0;
+const LICK_PX: f64 = 8.0;
+const EMBER_PX: f64 = 1.0;
 
-// the floor, its glow, the tongues' grid, and what drifts off them: smoke, licks, embers, the bloom
+// the floor, its glow, the tongues' grid, and what drifts off them: smoke, licks, embers
 fn extent(o: &Opts) -> Extent {
-    let g = o.num("glow");
-    let floor = ellipse_reach(0.0, FLOOR.0, FLOOR.1, FLOOR.2).union(glow_reach(0.0, FLOOR_GLOW.0, FLOOR_GLOW.1, FLOOR_GLOW.2 * g));
+    let (fg, sg) = (o.num("flames_glow"), o.num("sparks_glow"));
+    let floor = ellipse_reach(0.0, FLOOR.0, FLOOR.1, FLOOR.2).union(glow_reach(0.0, FLOOR_GLOW.0, FLOOR_GLOW.1, FLOOR_GLOW.2 * fg));
     // the grid holds every pixel of the tongues: they are cut to it
     let grid = rect([-GX as f64, GX as f64], [-GY as f64, 0.0]);
     let smoke_x = SMOKE_X + SMOKE_SWAY;
@@ -78,11 +78,14 @@ fn extent(o: &Opts) -> Extent {
     let reach_x = TONGUES.iter().fold(0.0f64, |m, t| m.max(t[0].abs())) + LICK_X + LICK_DRIFT;
     let lick_rad = LICK_RAD.1 + 0.3 + 0.6;
     let licks = rect([-reach_x, reach_x], [-tallest * LICK_UP.1 - LICK_RISE.1, 0.0]).grow(lick_rad + 0.5);
+    // half of the licks and the embers that are up at once sit in one block
+    let lick_px = o.num("licks") * 0.2 * LICK_PX;
+    let ember_px = o.num("embers") * 0.6 * EMBER_PX;
     let ember_x = EMBER_X + EMBER_SWAY;
     let embers = rect([-ember_x, ember_x], [EMBER_BASE - EMBER_RISE.1, EMBER_BASE]);
-    let ember_glow = lit(embers, EMBER_GLOW.0, EMBER_GLOW.1);
-    let bloom = BLOOM.iter().map(|&(y, r, k)| glow_reach(0.0, y, r, k * FLICKER * g)).fold(Extent::ZERO, Extent::union);
-    floor.union(grid).union(smoke).union(licks).union(ember_glow).union(bloom)
+    let tongues = halo_reach(grid, TONGUE_PX, fg);
+    let sparks = halo_reach(licks.union(embers), (lick_px + ember_px) * 0.5, sg);
+    floor.union(grid).union(smoke).union(licks).union(tongues).union(sparks)
 }
 
 // noise that comes back to where it started each loop. JS default speed = 5.
@@ -96,7 +99,7 @@ pub fn draw_back(p: &mut Painter, t: f64, o: &Opts) {
     // the scorched floor: a dark burn, violet light pooled on it
     let (c0, c1) = (c[0], c[1]);
     p.ellipse(0.0, FLOOR.0, FLOOR.1, FLOOR.2, |d: f64, _: f64| if d < 0.6 { c0 } else { c1 }, |d: f64, _: f64| if d < 0.85 { 1.0 } else { (1.0 - d) * 6.0 });
-    p.glow(0.0, FLOOR_GLOW.0, FLOOR_GLOW.1, c[4], FLOOR_GLOW.2 * o.num("glow"));
+    p.glow(0.0, FLOOR_GLOW.0, FLOOR_GLOW.1, c[4], FLOOR_GLOW.2 * o.num("flames_glow"));
     // dark smoke climbing off the tips, a lit rim on its underside
     p.on(Layer::Front);
     cycle(t, D, o.num("smoke") as usize, s + 1.0, |r: &Rng| r.range(1.2, 1.9), |age, l, r, _| {
@@ -157,51 +160,54 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
             }
         }
     }
-    // draw it: the pale skin whitening to its tips, the black heart pure black
-    for j in 0..GY {
-        for i in 0..GX * 2 {
-            let v = grid[j as usize * gw + i as usize];
-            if v < 0 {
-                continue;
+    // draw it: the pale skin whitening to its tips, the black heart pure black and throwing no light
+    p.glowing(o.num("flames_glow"), |p| {
+        for j in 0..GY {
+            for i in 0..GX * 2 {
+                let v = grid[j as usize * gw + i as usize];
+                if v < 0 {
+                    continue;
+                }
+                let x = (i - GX) as f64;
+                let y = (j - GY) as f64;
+                let mut col = tone[v as usize];
+                let above = if j >= 1 { grid[(j - 1) as usize * gw + i as usize] } else { -1 };
+                if v == 0 && y < -24.0 && above < 0 {
+                    col = if y < -32.0 { WHITE } else { c[7] };
+                }
+                if v == 3 {
+                    p.glowing(0.0, |p| p.px(x + 0.5, y + 0.5, col));
+                } else {
+                    p.px(x + 0.5, y + 0.5, col);
+                }
             }
-            let x = (i - GX) as f64;
-            let y = (j - GY) as f64;
-            let mut col = tone[v as usize];
-            let above = if j >= 1 { grid[(j - 1) as usize * gw + i as usize] } else { -1 };
-            if v == 0 && y < -24.0 && above < 0 {
-                col = if y < -32.0 { WHITE } else { c[7] };
-            }
-            p.px(x + 0.5, y + 0.5, col);
-        }
-    }
-    // licks of pale flame breaking off the tips
-    cycle(t, D, o.num("licks") as usize, s, |r: &Rng| r.range(0.25, 0.5), |age, l, r, _| {
-        let u = age / l;
-        let k = r.int(0.0, 4.0);
-        let [dx, h0, _, _] = TONGUES[k as usize];
-        let x = dx + r.range(-LICK_X, LICK_X) + u * r.range(-LICK_DRIFT, LICK_DRIFT);
-        let y = -h0 * r.range(LICK_UP.0, LICK_UP.1) - u * r.range(LICK_RISE.0, LICK_RISE.1);
-        let rad = r.range(LICK_RAD.0, LICK_RAD.1) * (1.0 - u) + 0.3;
-        p.circle(x, y, rad + 0.6, if u < 0.5 { c[6] } else { c[4] }, 1.0);
-        if rad > 1.0 {
-            p.circle(x, y + 0.4, rad * 0.5, if u < 0.3 { c[2] } else { c[4] }, 1.0);
         }
     });
-    // embers drifting up, flickering, cooling to violet
-    cycle(t, D, o.num("embers") as usize, s + 2.0, |r: &Rng| r.range(1.0, 1.8), |age, l, r, _| {
-        let u = age / l;
-        let x = r.range(-EMBER_X, EMBER_X) + js::sin(u * 6.0 + r.range(0.0, 6.0)) * EMBER_SWAY * u;
-        let y = EMBER_BASE - u * r.range(EMBER_RISE.0, EMBER_RISE.1);
-        if u > 0.7 && js::sin(age * 40.0 + x) < 0.0 {
-            return;
-        }
-        p.px(x, y, if u < 0.3 { WHITE } else if u < 0.6 { c[7] } else { c[6] });
-        p.glow(x, y, EMBER_GLOW.0, c[6], EMBER_GLOW.1 * (1.0 - u));
+    // licks of pale flame breaking off the tips, and embers drifting up, flickering, cooling to violet
+    p.glowing(o.num("sparks_glow"), |p| {
+        cycle(t, D, o.num("licks") as usize, s, |r: &Rng| r.range(0.25, 0.5), |age, l, r, _| {
+            let u = age / l;
+            let k = r.int(0.0, 4.0);
+            let [dx, h0, _, _] = TONGUES[k as usize];
+            let x = dx + r.range(-LICK_X, LICK_X) + u * r.range(-LICK_DRIFT, LICK_DRIFT);
+            let y = -h0 * r.range(LICK_UP.0, LICK_UP.1) - u * r.range(LICK_RISE.0, LICK_RISE.1);
+            let rad = r.range(LICK_RAD.0, LICK_RAD.1) * (1.0 - u) + 0.3;
+            p.circle(x, y, rad + 0.6, if u < 0.5 { c[6] } else { c[4] }, 1.0);
+            if rad > 1.0 {
+                p.circle(x, y + 0.4, rad * 0.5, if u < 0.3 { c[2] } else { c[4] }, 1.0);
+            }
+        });
+        cycle(t, D, o.num("embers") as usize, s + 2.0, |r: &Rng| r.range(1.0, 1.8), |age, l, r, _| {
+            let u = age / l;
+            let x = r.range(-EMBER_X, EMBER_X) + js::sin(u * 6.0 + r.range(0.0, 6.0)) * EMBER_SWAY * u;
+            let y = EMBER_BASE - u * r.range(EMBER_RISE.0, EMBER_RISE.1);
+            if u > 0.7 && js::sin(age * 40.0 + x) < 0.0 {
+                return;
+            }
+            p.px(x, y, if u < 0.3 { WHITE } else if u < 0.6 { c[7] } else { c[6] });
+        });
     });
-    // light: a violet bloom round it, but none on the black heart
-    let fl = 0.85 + 0.15 * lnoise(t, 0.0, 77.0, 6.0);
-    p.glow(0.0, BLOOM[0].0, BLOOM[0].1, c[4], BLOOM[0].2 * fl * o.num("glow"));
-    p.glow(0.0, BLOOM[1].0, BLOOM[1].1, c[6], BLOOM[1].2 * fl * o.num("glow"));
+    // no light on the black heart
     for j in 0..GY {
         for i in 0..GX * 2 {
             if grid[j as usize * gw + i as usize] == 3 {

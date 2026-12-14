@@ -1,8 +1,8 @@
 // The pull that swirls motes into the core and the collapse burst are adapted from Sprite Fusion's open-source
 // black-hole (https://www.spritefusion.com/pixel-art-vfx/black-hole), the sparks, rings and smoke from his explosion,
 // MIT License, Copyright (c) 2026 Hugo Duprez.
-use super::lib_::{attract, black_star, halo, lit, puff_reach, ring_fast, ring_light, shard, unlight, PuffLight, Puffs, PuffsOpts, PK};
-use pixelfx::core::bounds::{self, glow_reach, reach, rect, Fly};
+use super::lib_::{attract, black_star, puff_reach, ring_fast, shard, unlight, PuffLight, Puffs, PuffsOpts, PK};
+use pixelfx::core::bounds::{self, halo_reach, reach, rect, Fly};
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -17,19 +17,22 @@ pub static EFFECT: Effect = Effect {
         fps: 30.0,
         bg: "ground",
         // palette: VOID
-        options: r##"{ "palette": ["#06040b", "#150c26", "#2a1150", "#461a84", "#6f2cc0", "#9d5cec", "#cfa6ff", "#f6eaff"], "size": 16, "wave": 1, "charge": 1, "shards": 34, "sparks": 84, "embers": 28, "smoke": 24, "floor_smoke": 12, "flames": 10, "pop_sparks": 26, "dust": 1, "seed": 6 }"##,
+        options: r##"{ "palette": ["#06040b", "#150c26", "#2a1150", "#461a84", "#6f2cc0", "#9d5cec", "#cfa6ff", "#f6eaff"], "size": 16, "wave": 1, "charge": 1, "shards": 34, "sparks": 84, "embers": 28, "smoke": 24, "floor_smoke": 12, "flames": 10, "pop_sparks": 26, "dust": 1, "blast_glow": 1, "debris_glow": 1, "collapse_glow": 1, "seed": 6 }"##,
         controls: &[
             Control { key: "size", label: "Sphere size", group: "Blast", help: "Radius of the black sphere.", kind: ControlKind::Num { min: 10.0, max: 22.0, step: 0.5 } },
             Control { key: "wave", label: "Shockwave reach", group: "Blast", help: "How far the shock rings race out.", kind: ControlKind::Num { min: 0.6, max: 1.1, step: 0.05 } },
             Control { key: "charge", label: "Charge motes", group: "Blast", help: "How many motes swirl into the core before the blast.", kind: ControlKind::Num { min: 0.0, max: 2.0, step: 0.1 } },
+            Control::glow("blast_glow", "Blast"),
             Control { key: "shards", label: "Shards", group: "Debris", help: "Shards of the void tumbling out and raining onto the floor.", kind: ControlKind::Count { min: 0, max: 60 } },
             Control { key: "sparks", label: "Sparks", group: "Debris", help: "Sparks thrown by the blast.", kind: ControlKind::Count { min: 0, max: 180 } },
             Control { key: "embers", label: "Embers", group: "Debris", help: "Slow embers thrown by the blast.", kind: ControlKind::Count { min: 0, max: 60 } },
             Control { key: "flames", label: "Flame puffs", group: "Debris", help: "Puffs of violet flame thrown upward.", kind: ControlKind::Count { min: 0, max: 24 } },
+            Control::glow("debris_glow", "Debris"),
             Control { key: "smoke", label: "Smoke puffs", group: "Smoke", help: "Billows of smoke thrown by the blast.", kind: ControlKind::Count { min: 0, max: 50 } },
             Control { key: "floor_smoke", label: "Floor smoke", group: "Smoke", help: "Smoke shoved out along the floor.", kind: ControlKind::Count { min: 0, max: 24 } },
             Control { key: "dust", label: "Floor dust", group: "Smoke", help: "How much dust rolls out under the shock ring.", kind: ControlKind::Num { min: 0.0, max: 2.0, step: 0.1 } },
             Control { key: "pop_sparks", label: "Collapse sparks", group: "Collapse", help: "Sparks thrown when the sphere collapses.", kind: ControlKind::Count { min: 0, max: 60 } },
+            Control::glow("collapse_glow", "Collapse"),
             Control { key: "palette", label: "Palette", group: "Colour", help: "Colours from dark to bright.", kind: ControlKind::Palette },
         ],
         ..Meta::DEFAULT
@@ -45,13 +48,10 @@ const POP: f64 = 1.84;
 // how far past the shove a puff still drifts on its own speed
 const PUSH_OWN: f64 = 25.0;
 
-// the blast: the flash lights (radius, strength), the rings' reach, the shards (speeds big and small, lift, gravity,
+// the blast: the rings' reach, the shards (speeds big and small, lift, gravity,
 // drag big and small, bounce, life, sizes big and small), sparks, embers and smoke (speed, life, ...), the floor smoke,
-// the flames, and the pop's lights, ring, sparks, embers, puffs and the shove it gives what is near
-const FLARE: [f64; 2] = [100.0, 1.25];
-const FLARE_WHITE: [f64; 2] = [86.0, 1.3];
+// the flames, and the pop's ring, sparks, embers, puffs and the shove it gives what is near
 const RING_R: [f64; 3] = [104.0, 62.0, 124.0];
-const RING_LIGHT_W: f64 = 4.0;
 const SHARD_BIG: [f64; 2] = [80.0, 170.0];
 const SHARD_SMALL: [f64; 2] = [130.0, 220.0];
 const SHARD_LIFT: [f64; 2] = [40.0, 110.0];
@@ -70,8 +70,6 @@ const SMOKE: [f64; 7] = [15.0, 70.0, 2.0, 2.8, 7.0, 12.0, 14.0];
 const FLOOR_SMOKE: [f64; 11] = [10.0, 40.0, 2.0, 5.0, 50.0, 120.0, 10.0, 1.6, 2.4, 5.0, 9.0];
 const FLAMES: [f64; 7] = [1.6, 30.0, 80.0, 0.3, 0.6, 2.0, 3.6];
 const FLAME_LIFT: f64 = 30.0;
-const POP_LIGHT_A: [f64; 2] = [56.0, 0.9];
-const POP_LIGHT_B: [f64; 2] = [120.0, 0.8];
 const POP_RING: f64 = 40.0;
 const POP_SPARK: [f64; 5] = [120.0, 250.0, 0.2, 0.6, 40.0];
 const POP_EMBER: [f64; 5] = [20.0, 90.0, 0.9, 1.6, 30.0];
@@ -80,7 +78,7 @@ const COLUMN: [f64; 10] = [6.0, -4.0, 6.0, 10.0, 20.0, 55.0, 1.3, 1.8, 7.0, 12.0
 // the pop shoves what is within PUSH[1] of the core by up to PUSH[0] px/s, and a little up
 const PUSH: [f64; 2] = [90.0, 70.0];
 // the charge: motes (start distance, tangential and inward speed), streaks, the dark wisps (distance, size, speed), the
-// collapse's streaks, the contracting ring and the core's halo and glow
+// collapse's streaks and the contracting ring
 const CHARGE_D: [f64; 2] = [36.0, 84.0];
 const CHARGE_VT: [f64; 2] = [50.0, 110.0];
 const CHARGE_VI: [f64; 2] = [10.0, 40.0];
@@ -90,14 +88,22 @@ const WISP_SIZE: [f64; 2] = [3.0, 6.0];
 const WISP_V: f64 = 40.0;
 const COLLAPSE_D: [f64; 2] = [26.0, 48.0];
 const CHARGE_RING: [f64; 2] = [3.0, 74.0];
-const CHARGE_HALO: [f64; 2] = [14.0, 30.0];
-const CHARGE_GLOW: [f64; 2] = [60.0, 30.0];
-const BACK_GLOW: f64 = 74.0;
 const FLASH: f64 = 36.0;
 const STAR_L: f64 = 60.0;
 const SPHERE_FLAME: f64 = 12.0;
-const HALO: f64 = 16.0;
-const CORONA: f64 = 54.0;
+// the lit pixels that can sit within one block of the halo's cells: the sphere's rim and flames, the flash, a shock
+// ring, the charge's ring and core, a charge mote, the star's edge; a shard, a spark, an ember and a flame puff of the
+// debris; a pop spark and ember
+const SPHERE_PX: f64 = 450.0;
+const FLASH_PX: f64 = 3500.0;
+const RING_PX: f64 = 400.0;
+const CHARGE_PX: f64 = 120.0;
+const MOTE_PX: f64 = 80.0;
+const STAR_PX: f64 = 120.0;
+const SHARD_PX: f64 = 5.0;
+const SPARK_PX: f64 = 3.0;
+const EMBER_PX: f64 = 1.0;
+const FLAME_PX: f64 = 20.0;
 // the burn: flames (speed, lift, life, size), soot (rise, life, size, sideways speed), sparks and embers (rise, life,
 // sideways speed), and the dust under the shock ring, and the wisps shards shed
 const BURN_FLAME: [f64; 8] = [10.0, 35.0, 10.0, 30.0, 0.25, 0.45, 1.2, 2.2];
@@ -129,21 +135,11 @@ fn extent(o: &Opts) -> Extent {
     let big = sphere_max(rs);
     let core = Extent::point(0.0, Y);
     let body = reach(0.0, Y, big + SPHERE_FLAME * 1.5 + 2.0 + 1.0).union(reach(0.0, Y, STAR_L + 3.0)).union(reach(0.0, Y, FLASH + 1.5));
-    let charge = reach(0.0, Y, CHARGE_RING[0] + CHARGE_RING[1] + 1.5)
-        .union(reach(0.0, Y, (1.5 + 5.0) * 1.7 + CHARGE_HALO[0] + CHARGE_HALO[1] + 1.0))
-        .union(glow_reach(0.0, Y, CHARGE_GLOW[0] + CHARGE_GLOW[1], 0.12 + 0.3))
-        .union(glow_reach(0.0, -3.0, BACK_GLOW, 0.24));
-    let lights = glow_reach(0.0, Y, FLARE[0], FLARE[1])
-        .union(glow_reach(0.0, Y, FLARE_WHITE[0], FLARE_WHITE[1]))
-        .union(glow_reach(0.0, Y, POP_LIGHT_A[0], POP_LIGHT_A[1]))
-        .union(glow_reach(0.0, Y, POP_LIGHT_B[0], POP_LIGHT_B[1]))
-        .union(glow_reach(0.0, Y, big + CORONA, 0.5))
-        .union(reach(0.0, Y, big + HALO + 1.0))
-        .union(reach(0.0, Y, 13.0));
-    let r_air = RING_R.iter().fold(0.0f64, |m, r| m.max(r * wave)).max(rs) + RING_LIGHT_W + 1.0;
+    let charge = reach(0.0, Y, CHARGE_RING[0] + CHARGE_RING[1] + 1.5).union(reach(0.0, Y, 13.0));
+    let r_air = RING_R.iter().fold(0.0f64, |m, r| m.max(r * wave)).max(rs) + 1.0;
     let rf = ((RING_R[0] * wave).powi(2) - Y * Y).max(0.0).sqrt();
     let floor = if rf > 0.0 {
-        rect([-rf - 1.0, rf + 1.0], [0.5 - rf * 0.16 - 4.0, 0.5 + rf * 0.16 + 4.0]).union(lit(rect([-rf, rf], [-2.0, -2.0]), 16.0, 0.4))
+        rect([-rf - 1.0, rf + 1.0], [0.5 - rf * 0.16 - 4.0, 0.5 + rf * 0.16 + 4.0])
     } else {
         core
     };
@@ -184,11 +180,28 @@ fn extent(o: &Opts) -> Extent {
         // under 70 - d), plus the little speed it still has
         .union(puff_reach(PK::SOOT, &Fly::over([-PUSH[1] - PUSH_OWN, PUSH[1] + PUSH_OWN], [Y - PUSH[1] - PUSH_OWN, Y + PUSH[1] + PUSH_OWN], [0.0; 2], [0.0; 2], 0.0), COLUMN[9]));
     let dust = bounds::dust(&Fly::over([-rf - 2.0, rf + 2.0], [-DUST_Y[1], -DUST_Y[0]], [-DUST_V[1], DUST_V[1]], [-DUST_VY[1], -DUST_VY[0]], DUST_LIFE[1]), DUST_SIZE[1]);
-    body.union(charge).union(lights).union(rings).union(motes).union(streaks).union(wisps).union(sparks).union(embers).union(shards).union(wisp).union(flames).union(ends).union(smoke).union(dust)
+    let (bg, dg, cg) = (o.num("blast_glow"), o.num("debris_glow"), o.num("collapse_glow"));
+    let pop_sparks = bounds::spark(&spray(0.0, [POP_SPARK[0], POP_SPARK[1]], POP_SPARK[4], POP_SPARK[3]), 0.0);
+    let pop_embers = bounds::ember(&spray(0.0, [POP_EMBER[0], POP_EMBER[1]], POP_EMBER[4] + PUSH[0] * 0.3, POP_EMBER[3]), 1.0);
+    let thrown_sparks = bounds::spark(&spray(rs * RIM_SPARK, [SPARK[0], SPARK[1]], SPARK[4], SPARK[3]), 0.0).union(bounds::spark(&spray(big, [BURN_SPARK[0], BURN_SPARK[1]], BURN_SPARK[4], BURN_SPARK[3]), 0.0));
+    let lit_by = halo_reach(reach(0.0, Y, big + SPHERE_FLAME * 1.5 + 3.0), SPHERE_PX, bg)
+        .union(halo_reach(reach(0.0, Y, FLASH + 1.5), FLASH_PX, bg))
+        .union(halo_reach(rings, RING_PX, bg))
+        .union(halo_reach(charge, CHARGE_PX, bg))
+        .union(halo_reach(motes, MOTE_PX * o.num("charge"), bg))
+        .union(halo_reach(streaks, STAR_PX, bg))
+        .union(halo_reach(flames, FLAME_PX * (o.num("flames") + 12.0), bg))
+        .union(halo_reach(shards, SHARD_PX * o.num("shards"), dg))
+        .union(halo_reach(thrown_sparks, SPARK_PX * o.num("sparks"), dg))
+        .union(halo_reach(embers, EMBER_PX * o.num("embers"), dg))
+        .union(halo_reach(pop_sparks, SPARK_PX * o.num("pop_sparks"), cg))
+        .union(halo_reach(pop_embers, EMBER_PX * 14.0, cg));
+    body.union(charge).union(rings).union(motes).union(streaks).union(wisps).union(sparks).union(embers).union(shards).union(wisp).union(flames).union(ends).union(smoke).union(dust).union(lit_by)
 }
 
 // a black sphere with a white rim and pointed tongues of violet flame
-fn sphere(p: &mut Painter, c: &[u32], r: f64, t: f64, heat: f64) {
+// `body` draws the black ball, otherwise its rim and flames, the part that throws light
+fn sphere(p: &mut Painter, c: &[u32], r: f64, t: f64, heat: f64, body: bool) {
     if r < 0.6 {
         return;
     }
@@ -201,6 +214,9 @@ fn sphere(p: &mut Painter, c: &[u32], r: f64, t: f64, heat: f64) {
             return 0;
         }
         if d < r - 0.5 {
+            if !body {
+                return 0;
+            }
             let e = r - d;
             let ang = js::atan2(dy, dx);
             if e < 1.4 && js::cos(ang - 0.8) > 0.55 {
@@ -211,10 +227,12 @@ fn sphere(p: &mut Painter, c: &[u32], r: f64, t: f64, heat: f64) {
             }
             return c[0];
         }
+        if body {
+            return 0;
+        }
         let e = d - (r - 0.5);
         if e < 1.0 {
             out.c = if js::sin(js::atan2(dy, dx) * 7.0 + t * 9.0) > -0.6 { WHITE } else { c[7] };
-            out.k = 0.4;
             return 0;
         }
         // the further out, the lower the angle it's sampled at: tongues bend upward like flame
@@ -243,9 +261,6 @@ fn sphere(p: &mut Painter, c: &[u32], r: f64, t: f64, heat: f64) {
             c[4]
         };
         out.a = if u < 0.8 { 1.0 } else { (1.0 - u) * 5.0 };
-        if u < 0.6 && ((js::i32(x.floor()) + js::i32(y.floor())) & 1) == 0 {
-            out.k = 0.25 * (1.0 - u);
-        }
         0
     });
 }
@@ -295,15 +310,6 @@ fn rim(a: f64, r: f64) -> [f64; 2] {
     [js::cos(a) * r, Y + js::sin(a) * r]
 }
 
-struct Glow {
-    x: f64,
-    y: f64,
-    r: f64,
-    c: u32,
-    k: f64,
-    life: f64,
-    max: f64,
-}
 struct Ring {
     r0: f64,
     r1: f64,
@@ -315,7 +321,7 @@ struct Ring {
 }
 
 // where the shock meets the floor: its cross-section with the floor plane, a flat ring racing out
-fn floor_ring(p: &mut Painter, c: &[u32], r: &Ring, back: bool) {
+fn floor_ring(p: &mut Painter, c: &[u32], r: &Ring, back: bool, glow: f64) {
     if r.delay > 0.0 || !r.hot || r.th < 3.0 {
         return;
     }
@@ -325,12 +331,7 @@ fn floor_ring(p: &mut Painter, c: &[u32], r: &Ring, back: bool) {
         return;
     }
     let rf = (rr * rr - Y * Y).sqrt();
-    band(p, 0.0, 0.5, rf, 0.16, js::max(1.0, 3.0 * q), js::min(1.0, q * 1.5), &[c[3], c[4], c[5], c[6]], |g| (js::sin(g) < 0.0) == back, false);
-    if !back {
-        for s in [-1.0, 1.0] {
-            p.glow(s * rf, -2.0, 16.0, c[5], 0.4 * q);
-        }
-    }
+    p.glowing(glow, |p| band(p, 0.0, 0.5, rf, 0.16, js::max(1.0, 3.0 * q), js::min(1.0, q * 1.5), &[c[3], c[4], c[5], c[6]], |g| (js::sin(g) < 0.0) == back, false));
 }
 
 struct DarkExplosion {
@@ -338,11 +339,13 @@ struct DarkExplosion {
     r: Rng,
     ps: Particles,
     embers: Particles,
+    // the collapse's sparks and embers, apart from the blast's so each throws the light of its own group
+    pop_ps: Particles,
+    pop_embers: Particles,
     puffs: Puffs,
     bits: Bits,
     // JS sets b.flat / b.wisp on the bits; kept alongside, dropped with them
     flags: Vec<(bool, bool)>,
-    lights: Vec<Glow>,
     rings: Vec<Ring>,
     t: f64,
     released: bool,
@@ -357,8 +360,9 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
     let c = fit(&o.ramp("palette"), 8);
     let r = Rng::new(o.num("seed"));
     let smoke = hex("#5d5468");
-    let ps = Particles::new(ParticlesOpts { rng: Some(r.clone()), ground: Some(Box::new(|_| 0.0)), sparks: Some(vec![WHITE, c[7], c[6], c[5]]), ..Default::default() });
-    let embers = Particles::new(ParticlesOpts { rng: Some(r.clone()), ground: Some(Box::new(|_| 0.0)), sparks: Some(vec![c[7], c[6], c[5], c[4]]), ..Default::default() });
+    let spark_sys = || Particles::new(ParticlesOpts { rng: Some(r.clone()), ground: Some(Box::new(|_| 0.0)), sparks: Some(vec![WHITE, c[7], c[6], c[5]]), ..Default::default() });
+    let ember_sys = || Particles::new(ParticlesOpts { rng: Some(r.clone()), ground: Some(Box::new(|_| 0.0)), sparks: Some(vec![c[7], c[6], c[5], c[4]]), ..Default::default() });
+    let (ps, pop_ps, embers, pop_embers) = (spark_sys(), spark_sys(), ember_sys(), ember_sys());
     let puffs = Puffs::new(PuffsOpts {
         rng: r.clone(),
         flame: vec![WHITE, c[7], c[6], c[5], c[5], c[4], c[4], c[3], c[2]],
@@ -373,10 +377,11 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
         r,
         ps,
         embers,
+        pop_ps,
+        pop_embers,
         puffs,
         bits,
         flags: Vec::new(),
-        lights: Vec::new(),
         rings: Vec::new(),
         t: 0.0,
         released: false,
@@ -389,16 +394,9 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
 }
 
 impl DarkExplosion {
-    fn light(&mut self, x: f64, y: f64, r: f64, c: u32, k: f64, life: f64) {
-        self.lights.push(Glow { x, y, r, c, k, life, max: life });
-    }
-
     fn release(&mut self, o: &Opts) {
-        let c = self.c.clone();
         let r = self.r.clone();
         let (rs, wave) = (o.num("size"), o.num("wave"));
-        self.light(0.0, Y, FLARE[0], c[4], FLARE[1], 0.85);
-        self.light(0.0, Y, FLARE_WHITE[0], mix(c[6], WHITE, 0.5), FLARE_WHITE[1], 0.22);
         self.rings.push(Ring { r0: rs, r1: RING_R[0] * wave, life: 0.46, max: 0.46, th: 3.6, hot: true, delay: 0.0 });
         self.rings.push(Ring { r0: rs * 0.8, r1: RING_R[1] * wave, life: 0.3, max: 0.3, th: 1.6, hot: true, delay: 0.02 });
         self.rings.push(Ring { r0: rs, r1: RING_R[2] * wave, life: 0.62, max: 0.62, th: 1.2, hot: false, delay: 0.07 });
@@ -476,22 +474,19 @@ impl DarkExplosion {
     }
 
     fn pop(&mut self, o: &Opts) {
-        let c = self.c.clone();
         let r = self.r.clone();
-        self.light(0.0, Y, POP_LIGHT_A[0], WHITE, POP_LIGHT_A[1], 0.18);
-        self.light(0.0, Y, POP_LIGHT_B[0], c[5], POP_LIGHT_B[1], 0.5);
         self.rings.push(Ring { r0: 2.0, r1: POP_RING, life: 0.28, max: 0.28, th: 2.0, hot: true, delay: 0.0 });
         for _ in 0..o.num("pop_sparks") as usize {
             let a = r.range(0.0, TAU);
             let sp = r.range(POP_SPARK[0], POP_SPARK[1]);
             let life = r.range(POP_SPARK[2], POP_SPARK[3]);
-            self.ps.spawn(P::SPARK, 0.0, Y, js::cos(a) * sp, js::sin(a) * sp - POP_SPARK[4], life, WHITE, 1.0, 0.0, 0);
+            self.pop_ps.spawn(P::SPARK, 0.0, Y, js::cos(a) * sp, js::sin(a) * sp - POP_SPARK[4], life, WHITE, 1.0, 0.0, 0);
         }
         for _ in 0..14 {
             let a = r.range(0.0, TAU);
             let sp = r.range(POP_EMBER[0], POP_EMBER[1]);
             let life = r.range(POP_EMBER[2], POP_EMBER[3]);
-            self.embers.spawn(P::EMBER, 0.0, Y, js::cos(a) * sp, js::sin(a) * sp - POP_EMBER[4], life, WHITE, 1.0, 0.0, 0);
+            self.pop_embers.spawn(P::EMBER, 0.0, Y, js::cos(a) * sp, js::sin(a) * sp - POP_EMBER[4], life, WHITE, 1.0, 0.0, 0);
         }
         for _ in 0..10 {
             let a = r.range(0.0, TAU);
@@ -510,7 +505,7 @@ impl DarkExplosion {
             *vx += (dx / d) * f;
             *vy += (dy / d) * f - f * 0.3;
         };
-        for q in self.embers.list.iter_mut() {
+        for q in self.embers.list.iter_mut().chain(self.pop_embers.list.iter_mut()) {
             push(q.x, q.y, &mut q.vx, &mut q.vy);
         }
         for q in self.puffs.list.iter_mut() {
@@ -655,14 +650,6 @@ impl Sim for DarkExplosion {
                 }
             }
         }
-        let mut i = self.lights.len();
-        while i > 0 {
-            i -= 1;
-            self.lights[i].life -= dt;
-            if self.lights[i].life <= 0.0 {
-                self.lights.remove(i);
-            }
-        }
         let mut i = self.rings.len();
         while i > 0 {
             i -= 1;
@@ -705,32 +692,39 @@ impl Sim for DarkExplosion {
         self.puffs.update(dt);
         self.ps.update(dt);
         self.embers.update(dt);
+        self.pop_ps.update(dt);
+        self.pop_embers.update(dt);
+        let (bg, dg, cg) = (o.num("blast_glow"), o.num("debris_glow"), o.num("collapse_glow"));
+        self.ps.glow[P::MOTE as usize] = bg;
+        self.ps.glow[P::STREAK as usize] = bg;
+        self.ps.glow[P::SPARK as usize] = dg;
+        self.embers.glow[P::EMBER as usize] = dg;
+        self.pop_ps.glow[P::SPARK as usize] = cg;
+        self.pop_embers.glow[P::EMBER as usize] = cg;
     }
 
     fn has_draw_back(&self) -> bool {
         true
     }
-    fn draw_back(&mut self, p: &mut Painter, _t: f64, _o: &Opts) {
+    fn draw_back(&mut self, p: &mut Painter, _t: f64, o: &Opts) {
         let (c, t, flick) = (&self.c, self.t, self.flick);
         let k = burning(t);
         for ring in &self.rings {
-            floor_ring(p, c, ring, true);
+            floor_ring(p, c, ring, true, o.num("blast_glow"));
         }
         p.on(Layer::Front);
         self.puffs.draw(p, PK::SOOT, Some(PuffLight { x: 0.0, y: Y, k: k * flick, reach: 84.0 }));
-        self.ps.draw(p, Some(Pass::Back));
-        if k > 0.0 {
-            p.glow(0.0, -3.0, BACK_GLOW, c[4], 0.24 * js::min(1.0, k) * flick);
-        }
+        p.glowing(1.0, |p| self.ps.draw(p, Some(Pass::Back)));
     }
 
     fn draw(&mut self, p: &mut Painter, _t: f64, o: &Opts) {
-        let (c, t, flick) = (&self.c, self.t, self.flick);
+        let (c, t) = (&self.c, self.t);
+        let (bg, dg, cg) = (o.num("blast_glow"), o.num("debris_glow"), o.num("collapse_glow"));
         let sr = sphere_r(t, o.num("size"));
         let k = burning(t);
         let l = star_l(t);
         for ring in &self.rings {
-            floor_ring(p, c, ring, false);
+            floor_ring(p, c, ring, false, bg);
         }
         // the charge: a contracting ring and a black core that beats
         let mut cr = 0.0;
@@ -739,24 +733,29 @@ impl Sim for DarkExplosion {
             let ring = CHARGE_RING[0] + CHARGE_RING[1] * (1.0 - ease::in_quad(q));
             let beat = 1.0 + 0.3 * js::exp(-js::pow(t - REL * 0.5, 2.0) / 0.0015) + 0.4 * js::exp(-js::pow(t - REL * 0.8, 2.0) / 0.0015);
             cr = core_r(t) * beat;
-            ring_fast(p, 0.0, Y, ring, 1.0, if q > 0.7 { c[6] } else { c[5] }, 0.2 + 0.7 * q);
-            if t > REL - 0.07 {
-                p.circle(0.0, Y, 1.6, WHITE, 1.0);
-            } else {
-                sphere(p, c, cr, t, 0.3 + 0.3 * q);
+            p.glowing(bg, |p| {
+                ring_fast(p, 0.0, Y, ring, 1.0, if q > 0.7 { c[6] } else { c[5] }, 0.2 + 0.7 * q);
+                if t > REL - 0.07 {
+                    p.circle(0.0, Y, 1.6, WHITE, 1.0);
+                } else {
+                    sphere(p, c, cr, t, 0.3 + 0.3 * q, false);
+                }
+            });
+            if t <= REL - 0.07 {
+                sphere(p, c, cr, t, 0.3 + 0.3 * q, true);
             }
-            halo(p, 0.0, Y, cr, cr + CHARGE_HALO[0] + CHARGE_HALO[1] * q, c[5], (0.45 + 0.7 * q) * beat);
-            p.glow(0.0, Y, CHARGE_GLOW[0] + CHARGE_GLOW[1] * q, c[4], 0.12 + 0.3 * q);
         }
         // the release: a violet-white flash with a black star cut across it
         let fu = (t - REL) / 0.12;
         if (0.0..1.0).contains(&fu) {
             let r = FLASH * (1.0 - 0.3 * fu);
-            p.circle(0.0, Y, r + 1.5, c[5], 1.2 - fu);
-            p.circle(0.0, Y, r, if fu < 0.35 { WHITE } else { c[6] }, 1.1 - fu);
-            if fu < 0.6 {
-                p.circle(0.0, Y, r * 0.62, WHITE, 1.0);
-            }
+            p.glowing(bg, |p| {
+                p.circle(0.0, Y, r + 1.5, c[5], 1.2 - fu);
+                p.circle(0.0, Y, r, if fu < 0.35 { WHITE } else { c[6] }, 1.1 - fu);
+                if fu < 0.6 {
+                    p.circle(0.0, Y, r * 0.62, WHITE, 1.0);
+                }
+            });
         }
         // the shock rings in the air
         for ring in &self.rings {
@@ -768,7 +767,7 @@ impl Sim for DarkExplosion {
             let th = js::max(1.0, ring.th * q + 0.4);
             let hot = ring.hot;
             let (c4, c5, c6) = (c[4], c[5], c[6]);
-            ring_fast(
+            p.glowing(if hot { bg } else { 0.0 }, |p| ring_fast(
                 p,
                 0.0,
                 Y,
@@ -790,39 +789,37 @@ impl Sim for DarkExplosion {
                     }
                 },
                 |_v: f64, g: f64| if Y + js::sin(g) * rr > 0.5 { 0.0 } else { js::min(1.0, q * 1.6) },
-            );
-            if hot {
-                ring_light(p, 0.0, Y, rr, 4.0, c[5], 0.4 * q, Some(&|_x: f64, y: f64| y < 0.5));
-            }
+            ));
         }
-        sphere(p, c, sr, t, if t < BURN { 1.0 } else { 1.0 + 0.5 * clamp01((t - BURN) / (POP - BURN)) });
+        let heat = if t < BURN { 1.0 } else { 1.0 + 0.5 * clamp01((t - BURN) / (POP - BURN)) };
+        p.glowing(bg, |p| sphere(p, c, sr, t, heat, false));
+        sphere(p, c, sr, t, heat, true);
         // the black star, burning at the edge where its arms leave the flash
         let star = if l > 0.0 { Some(black_star(Y, l, star_rot(t), 0.5, 0.4)) } else { None };
         if let Some(star) = &star {
             let age = t - REL;
             let fr = if age < 0.12 { 36.0 * (1.0 - 0.3 * (age / 0.12)) + 1.5 } else { 0.0 };
             let cut = js::max(fr, sr);
-            star.draw(p, c[0], if age < 0.1 { c[5] } else { c[4] }, |x, y| x * x + js::pow(y - Y, 2.0) < cut * cut);
+            star.fill(p, c[0]);
+            p.glowing(bg, |p| star.rim(p, if age < 0.1 { c[5] } else { c[4] }, |x, y| x * x + js::pow(y - Y, 2.0) < cut * cut));
         }
-        self.puffs.draw(p, PK::FLAME, None);
-        for b in &self.bits.list {
-            shard(p, b, c, 0.0, Y, js::min(1.0, k) * 0.9);
-        }
-        self.ps.draw(p, Some(Pass::Front));
-        self.embers.draw(p, Some(Pass::Front));
+        // the sphere's flames, and the ones it throws, all light as the blast
+        p.glowing(bg, |p| self.puffs.draw(p, PK::FLAME, None));
+        p.glowing(dg, |p| {
+            for b in &self.bits.list {
+                shard(p, b, c, 0.0, Y, js::min(1.0, k) * 0.9);
+            }
+        });
+        p.glowing(1.0, |p| {
+            self.ps.draw(p, Some(Pass::Front));
+            self.embers.draw(p, Some(Pass::Front));
+            self.pop_ps.draw(p, None);
+            self.pop_embers.draw(p, None);
+        });
         // the pop as it goes: a glint and a last hard light
         let pu = (t - POP) / 0.2;
         if (0.0..1.0).contains(&pu) {
-            sparkle(p, 0.0, Y, 12.0 * (1.0 - pu), c[6], c[5], 0.7 * (1.0 - pu));
-        }
-        // light: the blast's flare and the sphere's corona; then black takes its light back
-        for l in &self.lights {
-            let q = l.life / l.max;
-            p.glow(l.x, l.y, l.r * (0.55 + 0.45 * q), l.c, l.k * q * q);
-        }
-        if sr > 1.0 {
-            halo(p, 0.0, Y, sr - 0.5, sr + HALO, c[6], 0.5 * flick * js::min(1.0, k));
-            p.glow(0.0, Y, sr + CORONA, c[4], 0.5 * flick * js::min(1.0, k));
+            p.glowing(cg, |p| sparkle(p, 0.0, Y, 12.0 * (1.0 - pu), c[6], c[5], 0.0));
         }
         // black takes its light back: the sphere and the core, then the star's own cells
         let b0 = js::max(sr, cr) + 1.0;

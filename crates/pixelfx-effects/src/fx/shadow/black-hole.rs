@@ -1,7 +1,7 @@
 // The dithered tone ramp and the brighter, bluer approaching side are adapted from Sprite Fusion's open-source
 // black-hole (https://www.spritefusion.com/pixel-art-vfx/black-hole), MIT License, Copyright (c) 2026 Hugo Duprez.
-use super::lib_::{halo, lit, unlight};
-use pixelfx::core::bounds::{box_reach, glow_reach, rect, reach, sweep, trace};
+use super::lib_::unlight;
+use pixelfx::core::bounds::{box_reach, glow_reach, halo_reach, rect, reach, sweep, trace};
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -16,15 +16,16 @@ pub static EFFECT: Effect = Effect {
         fps: 30.0,
         bg: "ground",
         // palette: VOID
-        options: r##"{ "palette": ["#06040b", "#150c26", "#2a1150", "#461a84", "#6f2cc0", "#9d5cec", "#cfa6ff", "#f6eaff"], "rock": ["#120d1c", "#2e2440", "#544468", "#857399"], "tilt": -0.14, "bright": 1.3, "glow": 1, "pulse": 1, "debris": 22, "motes": 40, "pebbles": 10, "seed": 4 }"##,
+        options: r##"{ "palette": ["#06040b", "#150c26", "#2a1150", "#461a84", "#6f2cc0", "#9d5cec", "#cfa6ff", "#f6eaff"], "rock": ["#120d1c", "#2e2440", "#544468", "#857399"], "tilt": -0.14, "bright": 1.3, "disk_glow": 1, "pulse": 1, "debris": 22, "motes": 40, "pebbles": 10, "debris_glow": 1, "seed": 4 }"##,
         controls: &[
             Control { key: "tilt", label: "Disk tilt", group: "Disk", help: "How far the disk leans (negative leans it the other way).", kind: ControlKind::Num { min: -0.4, max: 0.4, step: 0.02 } },
             Control { key: "bright", label: "Disk brightness", group: "Disk", help: "How bright the banded disk burns.", kind: ControlKind::Num { min: 0.6, max: 1.8, step: 0.05 } },
-            Control { key: "glow", label: "Glow", group: "Disk", help: "Strength of the glow round the hole.", kind: ControlKind::Num { min: 0.0, max: 2.0, step: 0.1 } },
             Control { key: "pulse", label: "Gulp pulse", group: "Disk", help: "How hard the disk pulses as debris is swallowed.", kind: ControlKind::Num { min: 0.0, max: 2.0, step: 0.1 } },
+            Control::glow("disk_glow", "Disk"),
             Control { key: "debris", label: "Spiralling debris", group: "Debris", help: "Pieces of debris spiralling into the hole.", kind: ControlKind::Count { min: 0, max: 50 } },
             Control { key: "pebbles", label: "Floor pebbles", group: "Debris", help: "Pebbles torn off the floor to join the disk.", kind: ControlKind::Count { min: 0, max: 24 } },
             Control { key: "motes", label: "Streaking motes", group: "Debris", help: "Motes streaking in from all round.", kind: ControlKind::Count { min: 0, max: 90 } },
+            Control::glow("debris_glow", "Debris"),
             Control { key: "palette", label: "Palette", group: "Colour", help: "Colours from dark to bright.", kind: ControlKind::Palette },
             Control { key: "rock", label: "Rock colours", group: "Colour", help: "Colours of the debris, dark to light.", kind: ControlKind::Palette },
         ],
@@ -55,10 +56,13 @@ const BANDS: [Band; 4] = [
     Band { r0: 47.5, r1: 60.0, n: 1.0, hot: 0.42, k: 5.2 },
 ];
 const ROUT: f64 = 60.0;
-// the glows behind it: (y, radius, strength) of the floor pool, the haze and the core
+// the glow pooled on the floor: (y, radius, strength)
 const FLOOR_GLOW: (f64, f64, f64) = (-1.0, 44.0, 0.12);
-const HAZE: (f64, f64, f64) = (Y, 80.0, 0.32);
-const CORE: (f64, f64, f64) = (Y, 46.0, 0.45);
+// the lit pixels of the disk that can sit within one block of the halo's cells
+const DISK_PX: f64 = 2500.0;
+// the same for a visible mote's streak and a piece of debris (streak, trail and rock), as shares of a block's worth
+const MOTE_PX: f64 = 1.6;
+const DEBRIS_PX: f64 = 7.0;
 // the disk's shader box: half-width past the outer band, half-height
 const HOLE_W: f64 = ROUT + 2.0;
 const HOLE_H: f64 = 42.0;
@@ -74,13 +78,11 @@ const PEBBLE_DUST: (f64, f64, f64, f64) = (2.0, 8.0, 0.25, -1.5);
 const MOTE_D: (f64, f64) = (48.0, 76.0);
 const MOTE_SQUASH: (f64, f64) = (1.15, 0.75);
 const MOTE_CULL: (f64, f64, f64) = (-120.0, -3.0, 90.0);
-const MOTE_GLOW: (f64, f64) = (3.0, 0.3);
 // debris: the distance it starts from, its height above the disk's plane, a streak's length (least, and more per
-// heat), its glows (radius, strength) near the hole, along a streak and as a rock
+// heat)
 const DEBRIS_RHO: (f64, f64) = (58.0, 80.0);
 const DEBRIS_HGT: f64 = 8.0;
 const DEBRIS_LEN: (f64, f64) = (1.0, 7.0);
-const DEBRIS_GLOW: [(f64, f64); 3] = [(6.0, 0.6), (4.0, 0.4), (4.0, 0.15)];
 const BAYER_I: [f64; 16] = [0.0, 8.0, 2.0, 10.0, 12.0, 4.0, 14.0, 6.0, 3.0, 11.0, 1.0, 9.0, 15.0, 7.0, 13.0, 5.0];
 
 fn ct(tilt: f64) -> f64 {
@@ -107,13 +109,15 @@ fn disk(x: f64, z: f64, t: f64) -> Option<(f64, f64)> {
     None
 }
 
-fn hole(p: &mut Painter, c: &[u32], t: f64, pulse: f64, tilt: f64, bright: f64) {
+// the disk's lit pixels, or with `core` only the black of the hole, which throws no light
+fn hole(p: &mut Painter, c: &[u32], t: f64, pulse: f64, tilt: f64, bright: f64, core: bool) {
     let ramp = [c[1], c[2], c[3], c[4], c[5], c[6], c[7], WHITE];
     let n = ramp.len();
     let nf = n as f64;
     let ice = hex("#e4f7ff");
     let (ct, st) = (ct(tilt), st(tilt));
-    p.shade(-HOLE_W, Y - HOLE_H, HOLE_W, Y + HOLE_H, |x, y, out| {
+    let (w, h) = if core { (RS, RS) } else { (HOLE_W, HOLE_H) };
+    p.shade(-w, Y - h, w, Y + h, |x, y, _out| {
         let dx = x;
         let dy = y - Y;
         let u = dx * ct + dy * st;
@@ -136,17 +140,22 @@ fn hole(p: &mut Painter, c: &[u32], t: f64, pulse: f64, tilt: f64, bright: f64) 
             Some(s) if s.0 >= 0.06 => s,
             _ => {
                 if r < RS - 0.4 {
-                    return c[0];
+                    return if core { c[0] } else { 0 };
+                }
+                if core {
+                    return 0;
                 }
                 if r < RS + 0.7 {
                     let a = js::atan2(v, u);
                     let f = 0.5 + 0.5 * js::cos(3.0 * a + (TAU * 2.0 * t) / D) + pulse * 0.4;
-                    out.k = 0.3;
                     return if f > 0.55 { WHITE } else { c[7] };
                 }
                 return 0;
             }
         };
+        if core {
+            return 0;
+        }
         // tone: dithered between ramp steps; the side turning toward us brighter and icier
         let ii = si * bright * (1.0 + 0.55 * dop) * (1.0 + 0.25 * pulse);
         let f = clamp01(ii) * (nf - 1.0);
@@ -165,18 +174,15 @@ fn hole(p: &mut Painter, c: &[u32], t: f64, pulse: f64, tilt: f64, bright: f64) 
         if dop < -0.4 && i >= 2.0 && i < nf - 2.0 {
             col = mix(col, c[3], 0.35);
         }
-        if i >= nf - 4.0 && ((js::i32(x.floor()) + js::i32(y.floor())) & 1) == 0 {
-            out.k = 0.3 * js::min(1.0, ii - 0.35);
-        }
         col
     });
 }
 
 // the glows behind the disk, the disk's own box, and what flies round it
 fn extent(o: &Opts) -> Extent {
-    let g = o.num("glow");
-    let glows = [FLOOR_GLOW, HAZE, CORE].into_iter().map(|(y, r, k)| glow_reach(0.0, y, r, k * g)).fold(Extent::ZERO, Extent::union);
-    let disk = box_reach(-HOLE_W, Y - HOLE_H, HOLE_W, Y + HOLE_H);
+    let (dg, bg) = (o.num("disk_glow"), o.num("debris_glow"));
+    let floor = glow_reach(0.0, FLOOR_GLOW.0, FLOOR_GLOW.1, FLOOR_GLOW.2 * dg);
+    let disk = halo_reach(box_reach(-HOLE_W, Y - HOLE_H, HOLE_W, Y + HOLE_H), DISK_PX, dg);
     // pebbles: from the floor to a spot near the disk's rim, arcing over the way (the height is linear in the
     // target's, so its ends decide); their dust is a disc over the floor
     let mut y = [f64::INFINITY, f64::NEG_INFINITY];
@@ -189,23 +195,22 @@ fn extent(o: &Opts) -> Extent {
     // motes: on a squashed ring, cut to a box; the line behind a head stays in the same box
     let rim = MOTE_D.1;
     let mote = rect([-js::min(MOTE_CULL.2, rim * MOTE_SQUASH.0), js::min(MOTE_CULL.2, rim * MOTE_SQUASH.0)], [js::max(MOTE_CULL.0, Y - rim * MOTE_SQUASH.1), js::min(MOTE_CULL.1, Y + rim * MOTE_SQUASH.1)]);
-    let motes = lit(mote.grow(1.0), MOTE_GLOW.0, MOTE_GLOW.1);
+    let motes = mote.grow(1.0);
     // debris: a ring in the disk's plane, squashed to SI, tilted, with a streak behind it
     let tilt = o.num("tilt");
     let (c, s) = (ct(tilt).abs(), st(tilt).abs());
     let (a, b) = (DEBRIS_RHO.1, DEBRIS_RHO.1 * SI + DEBRIS_HGT);
     let spot = rect([-(a * c + b * s), a * c + b * s], [Y - (a * s + b * c), Y + (a * s + b * c)]);
-    let near = DEBRIS_GLOW.iter().map(|&(r, k)| lit(spot, r, k)).fold(Extent::ZERO, Extent::union);
-    let debris = spot.grow(DEBRIS_LEN.0 + DEBRIS_LEN.1 + 1.0).union(near);
-    glows.union(disk).union(pebbles).union(motes).union(debris)
+    let debris = spot.grow(DEBRIS_LEN.0 + DEBRIS_LEN.1 + 1.0);
+    // the streaks and rocks throw the light, half of what flies sitting in one block of cells
+    let flying = halo_reach(motes.union(debris), (o.num("motes") * MOTE_PX + o.num("debris") * DEBRIS_PX) * 0.5, bg);
+    floor.union(disk).union(pebbles).union(flying)
 }
 
 pub fn draw_back(p: &mut Painter, _t: f64, o: &Opts) {
     let c = fit(&o.ramp("palette"), 8);
-    let g = o.num("glow");
-    p.glow(0.0, FLOOR_GLOW.0, FLOOR_GLOW.1, c[4], FLOOR_GLOW.2 * g);
-    p.glow(0.0, HAZE.0, HAZE.1, c[4], HAZE.2 * g);
-    p.glow(0.0, CORE.0, CORE.1, mix(c[6], c[5], 0.5), CORE.2 * g);
+    // the light the disk pools on the floor has no drawn source of its own
+    p.glow(0.0, FLOOR_GLOW.0, FLOOR_GLOW.1, c[4], FLOOR_GLOW.2 * o.num("disk_glow"));
 }
 
 struct At {
@@ -236,88 +241,86 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
             p.disc(x0, PEBBLE_DUST.3, PEBBLE_DUST.0 + age * PEBBLE_DUST.1, k[2], 0.4 * (1.0 - age / PEBBLE_DUST.2));
         }
     });
-    hole(p, &c, t, pulse, tilt, o.num("bright"));
-    // motes streaking in from all round, turning with the disk as they fall
-    cycle(t, D, o.num("motes") as usize, s + 7.0, |r: &Rng| r.range(0.5, 0.9), |age, l, r, _| {
-        let a0 = r.range(0.0, TAU);
-        let d0 = r.range(MOTE_D.0, MOTE_D.1);
-        let q = js::pow(age / l, 1.6);
-        let d = RS + 2.0 + (d0 - RS - 2.0) * (1.0 - q);
-        let a = a0 + 0.9 * q;
-        let x = js::cos(a) * d * MOTE_SQUASH.0;
-        let y = Y + js::sin(a) * d * MOTE_SQUASH.1;
-        let q2 = js::pow(js::max(0.0, age - 0.09) / l, 1.6);
-        let d2 = RS + 2.0 + (d0 - RS - 2.0) * (1.0 - q2);
-        let a2 = a0 + 0.9 * q2;
-        if d < RS + 3.0 || y > MOTE_CULL.1 || y < MOTE_CULL.0 || Y + js::sin(a2) * d2 * MOTE_SQUASH.1 < MOTE_CULL.0 || x.abs() > MOTE_CULL.2 {
-            return;
-        }
-        let col = r.pick(&[WHITE, c[7], c[6], c[5]]);
-        let c4 = c[4];
-        p.line(js::cos(a2) * d2 * MOTE_SQUASH.0, Y + js::sin(a2) * d2 * MOTE_SQUASH.1, x, y, |u: f64| if u > 0.6 { col } else { c4 }, js::min(1.0, age * 6.0));
-        p.glow(x, y, MOTE_GLOW.0, col, MOTE_GLOW.1);
-    });
-    // debris spiralling in
-    cycle(t, D, o.num("debris") as usize, s, |r: &Rng| r.range(1.4, 2.4), |age, l, r, _| {
-        let ph0 = r.range(0.0, TAU);
-        let rho0 = r.range(DEBRIS_RHO.0, DEBRIS_RHO.1);
-        let hgt = r.range(-DEBRIS_HGT, DEBRIS_HGT);
-        let size = r.range(1.6, 2.8);
-        let at = |aa: f64| -> At {
-            let q = clamp01(aa / l);
-            let rho = RS + 1.0 + (rho0 - RS - 1.0) * (1.0 - js::pow(q, 1.5));
-            let ph = ph0 + 2.4 * js::pow(q, 1.6) * (1.0 + 1.5 * q);
-            let xx = js::cos(ph) * rho;
-            let z = js::sin(ph) * rho;
-            let sx = xx;
-            let sy = -z * SI + hgt * (1.0 - q);
-            At { x: sx * ct - sy * st, y: Y + sx * st + sy * ct, z, rho }
-        };
-        let a = at(age);
-        let b = at(age - 0.04);
-        let hidden = a.z > 0.0 && js::hypot(a.x, a.y - Y) < RS + 1.0;
-        if hidden {
-            return;
-        }
-        if a.rho < RS + 3.0 {
-            p.px(a.x, a.y, WHITE);
-            p.glow(a.x, a.y, DEBRIS_GLOW[0].0, c[6], DEBRIS_GLOW[0].1);
-            return;
-        }
-        let heat = 1.0 - smooth(16.0, 34.0, a.rho);
-        let len = DEBRIS_LEN.0 + heat * DEBRIS_LEN.1;
-        if heat > 0.05 {
-            let dx = a.x - b.x;
-            let dy = a.y - b.y;
-            let l = js::hypot(dx, dy);
-            let l = if l != 0.0 && !l.is_nan() { l } else { 1.0 };
-            let (c6, c4) = (c[6], c[4]);
-            p.line(a.x - (dx / l) * len, a.y - (dy / l) * len, a.x, a.y, |u: f64| if u > 0.7 { WHITE } else if u > 0.35 { c6 } else { c4 }, 1.0);
-            p.glow(a.x, a.y, DEBRIS_GLOW[1].0, c[6], DEBRIS_GLOW[1].1 * heat);
-        } else {
-            let h1 = js::hypot(a.x, a.y - Y);
-            let h1 = if h1 != 0.0 && !h1.is_nan() { h1 } else { 1.0 };
-            let lx = -a.x / h1;
-            let ly = -(a.y - Y) / h1;
-            let cc = at(age - 0.09);
-            let dd = at(age - 0.15);
-            p.px(b.x, b.y, c[3]);
-            p.dot(cc.x, cc.y, c[3], 0.7);
-            p.dot(dd.x, dd.y, c[2], 0.5);
-            let s2 = size > 2.2;
-            p.px(a.x, a.y, k[2]);
-            p.px(a.x + 1.0, a.y, k[1]);
-            p.px(a.x, a.y + 1.0, k[1]);
-            if s2 {
-                p.px(a.x + 1.0, a.y + 1.0, k[0]);
-                p.px(a.x - 1.0, a.y, k[1]);
-                p.px(a.x, a.y - 1.0, k[2]);
+    // the gulp lights the disk harder
+    p.glowing(o.num("disk_glow") * (1.0 + 0.5 * pulse), |p| hole(p, &c, t, pulse, tilt, o.num("bright"), false));
+    hole(p, &c, t, pulse, tilt, o.num("bright"), true);
+    // motes streaking in from all round, turning with the disk as they fall, and debris spiralling in: both throw light
+    p.glowing(o.num("debris_glow"), |p| {
+        cycle(t, D, o.num("motes") as usize, s + 7.0, |r: &Rng| r.range(0.5, 0.9), |age, l, r, _| {
+            let a0 = r.range(0.0, TAU);
+            let d0 = r.range(MOTE_D.0, MOTE_D.1);
+            let q = js::pow(age / l, 1.6);
+            let d = RS + 2.0 + (d0 - RS - 2.0) * (1.0 - q);
+            let a = a0 + 0.9 * q;
+            let x = js::cos(a) * d * MOTE_SQUASH.0;
+            let y = Y + js::sin(a) * d * MOTE_SQUASH.1;
+            let q2 = js::pow(js::max(0.0, age - 0.09) / l, 1.6);
+            let d2 = RS + 2.0 + (d0 - RS - 2.0) * (1.0 - q2);
+            let a2 = a0 + 0.9 * q2;
+            if d < RS + 3.0 || y > MOTE_CULL.1 || y < MOTE_CULL.0 || Y + js::sin(a2) * d2 * MOTE_SQUASH.1 < MOTE_CULL.0 || x.abs() > MOTE_CULL.2 {
+                return;
             }
-            p.px(a.x + js::round(lx * 1.4), a.y + js::round(ly * 1.4), if s2 { c[6] } else { c[5] });
-            p.glow(a.x, a.y, DEBRIS_GLOW[2].0, c[5], DEBRIS_GLOW[2].1);
-        }
+            let col = r.pick(&[WHITE, c[7], c[6], c[5]]);
+            let c4 = c[4];
+            p.line(js::cos(a2) * d2 * MOTE_SQUASH.0, Y + js::sin(a2) * d2 * MOTE_SQUASH.1, x, y, |u: f64| if u > 0.6 { col } else { c4 }, js::min(1.0, age * 6.0));
+        });
+        cycle(t, D, o.num("debris") as usize, s, |r: &Rng| r.range(1.4, 2.4), |age, l, r, _| {
+            let ph0 = r.range(0.0, TAU);
+            let rho0 = r.range(DEBRIS_RHO.0, DEBRIS_RHO.1);
+            let hgt = r.range(-DEBRIS_HGT, DEBRIS_HGT);
+            let size = r.range(1.6, 2.8);
+            let at = |aa: f64| -> At {
+                let q = clamp01(aa / l);
+                let rho = RS + 1.0 + (rho0 - RS - 1.0) * (1.0 - js::pow(q, 1.5));
+                let ph = ph0 + 2.4 * js::pow(q, 1.6) * (1.0 + 1.5 * q);
+                let xx = js::cos(ph) * rho;
+                let z = js::sin(ph) * rho;
+                let sx = xx;
+                let sy = -z * SI + hgt * (1.0 - q);
+                At { x: sx * ct - sy * st, y: Y + sx * st + sy * ct, z, rho }
+            };
+            let a = at(age);
+            let b = at(age - 0.04);
+            let hidden = a.z > 0.0 && js::hypot(a.x, a.y - Y) < RS + 1.0;
+            if hidden {
+                return;
+            }
+            if a.rho < RS + 3.0 {
+                p.px(a.x, a.y, WHITE);
+                return;
+            }
+            let heat = 1.0 - smooth(16.0, 34.0, a.rho);
+            let len = DEBRIS_LEN.0 + heat * DEBRIS_LEN.1;
+            if heat > 0.05 {
+                let dx = a.x - b.x;
+                let dy = a.y - b.y;
+                let l = js::hypot(dx, dy);
+                let l = if l != 0.0 && !l.is_nan() { l } else { 1.0 };
+                let (c6, c4) = (c[6], c[4]);
+                p.line(a.x - (dx / l) * len, a.y - (dy / l) * len, a.x, a.y, |u: f64| if u > 0.7 { WHITE } else if u > 0.35 { c6 } else { c4 }, 1.0);
+            } else {
+                let h1 = js::hypot(a.x, a.y - Y);
+                let h1 = if h1 != 0.0 && !h1.is_nan() { h1 } else { 1.0 };
+                let lx = -a.x / h1;
+                let ly = -(a.y - Y) / h1;
+                let cc = at(age - 0.09);
+                let dd = at(age - 0.15);
+                p.px(b.x, b.y, c[3]);
+                p.dot(cc.x, cc.y, c[3], 0.7);
+                p.dot(dd.x, dd.y, c[2], 0.5);
+                let s2 = size > 2.2;
+                p.px(a.x, a.y, k[2]);
+                p.px(a.x + 1.0, a.y, k[1]);
+                p.px(a.x, a.y + 1.0, k[1]);
+                if s2 {
+                    p.px(a.x + 1.0, a.y + 1.0, k[0]);
+                    p.px(a.x - 1.0, a.y, k[1]);
+                    p.px(a.x, a.y - 1.0, k[2]);
+                }
+                p.px(a.x + js::round(lx * 1.4), a.y + js::round(ly * 1.4), if s2 { c[6] } else { c[5] });
+            }
+        });
     });
-    halo(p, 0.0, Y, RS - 0.4, RS + 4.0, c[6], 0.35 + 0.3 * pulse);
     unlight(
         p,
         -RS,

@@ -1,5 +1,5 @@
-use super::lib_::{floor_pool, lit, puff_reach, ring_fast, vapour, Drops, PuffLight, Puffs, PuffsOpts, Ripple, DROP_DRAG, PK};
-use pixelfx::core::bounds::{self, box_reach, glow_reach, rect, Fly};
+use super::lib_::{floor_pool, puff_reach, ring_fast, vapour, Drops, PuffLight, Puffs, PuffsOpts, Ripple, DROP_DRAG, PK};
+use pixelfx::core::bounds::{self, box_reach, glow_reach, halo_reach, rect, Fly};
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -14,17 +14,19 @@ pub static EFFECT: Effect = Effect {
         fps: 30.0,
         bg: "ground",
         // palette: VOID
-        options: r##"{ "palette": ["#06040b", "#150c26", "#2a1150", "#461a84", "#6f2cc0", "#9d5cec", "#cfa6ff", "#f6eaff"], "pool": 42, "length": 1, "width": 1, "bend": 1, "splash": 12, "clench": 6, "mist": 1, "motes": 1, "glow": 1, "seed": 5 }"##,
+        options: r##"{ "palette": ["#06040b", "#150c26", "#2a1150", "#461a84", "#6f2cc0", "#9d5cec", "#cfa6ff", "#f6eaff"], "pool": 42, "length": 1, "width": 1, "bend": 1, "splash": 12, "clench": 6, "mist": 1, "motes": 1, "pool_glow": 1, "arms_glow": 1, "splash_glow": 1, "seed": 5 }"##,
         controls: &[
             Control { key: "pool", label: "Pool width", group: "Pool", help: "Radius of the dark pool the arms rise from.", kind: ControlKind::Num { min: 20.0, max: 70.0, step: 1.0 } },
-            Control { key: "glow", label: "Pool glow", group: "Pool", help: "Strength of the violet glow over the pool.", kind: ControlKind::Num { min: 0.0, max: 2.0, step: 0.1 } },
             Control { key: "mist", label: "Dark breath", group: "Pool", help: "How much dark mist and haze rises off the pool.", kind: ControlKind::Num { min: 0.0, max: 3.0, step: 0.1 } },
             Control { key: "motes", label: "Rising motes", group: "Pool", help: "How many bright motes rise off the pool.", kind: ControlKind::Num { min: 0.0, max: 3.0, step: 0.1 } },
+            Control::glow("pool_glow", "Pool"),
             Control { key: "length", label: "Arm length", group: "Arms", help: "How tall the arms rise.", kind: ControlKind::Num { min: 0.6, max: 1.4, step: 0.05 } },
             Control { key: "width", label: "Arm width", group: "Arms", help: "How thick the arms are.", kind: ControlKind::Num { min: 0.6, max: 1.6, step: 0.05 } },
             Control { key: "bend", label: "Elbow bend", group: "Arms", help: "How sharply the arms bend at the elbow.", kind: ControlKind::Num { min: 0.0, max: 2.0, step: 0.1 } },
+            Control::glow("arms_glow", "Arms"),
             Control { key: "splash", label: "Splash drops", group: "Splash", help: "Drops thrown up as the arms burst out.", kind: ControlKind::Count { min: 0, max: 30 } },
             Control { key: "clench", label: "Clench sparks", group: "Splash", help: "Sparks at each fist as the hands clench.", kind: ControlKind::Count { min: 0, max: 16 } },
+            Control::glow("splash_glow", "Splash"),
             Control { key: "palette", label: "Palette", group: "Colour", help: "Colours from dark to bright.", kind: ControlKind::Palette },
         ],
         ..Meta::DEFAULT
@@ -157,7 +159,8 @@ fn draw_hand(p: &mut Painter, a: &Arm, pts: &[Pt], c: &[u32], t: f64) {
     let side = a.curl;
     let cx = tip.x + dx * 2.6;
     let cy = tip.y + dy * 2.6;
-    p.shade(cx - 5.0, cy - 5.0, cx + 5.0, cy + 5.0, |x, y, _| {
+    // the palm is dark; the fingers' lit bones and claws throw the light
+    p.glowing(0.0, |p| p.shade(cx - 5.0, cy - 5.0, cx + 5.0, cy + 5.0, |x, y, _| {
         let aa = (x - cx) * dx + (y - cy) * dy;
         let b = (x - cx) * nx + (y - cy) * ny;
         let d = js::pow(aa / 3.0, 2.0) + js::pow(b / 2.7, 2.0);
@@ -172,13 +175,13 @@ fn draw_hand(p: &mut Painter, a: &Arm, pts: &[Pt], c: &[u32], t: f64) {
         } else {
             c[1]
         }
-    });
+    }));
     let bone = |p: &mut Painter, x0: f64, y0: f64, ang: f64, len: f64, last: bool| -> [f64; 2] {
         let x1 = x0 + js::cos(ang) * len;
         let y1 = y0 + js::sin(ang) * len;
         let ox = js::round(-(-js::sin(ang) * side));
         let oy = js::round(-(js::cos(ang) * side));
-        p.line(x0, y0, x1, y1, c[1], 1.0);
+        p.glowing(0.0, |p| p.line(x0, y0, x1, y1, c[1], 1.0));
         p.line(x0 + ox, y0 + oy, x1 + ox, y1 + oy, c[5], 1.0);
         if last {
             p.px(x1, y1, WHITE);
@@ -198,7 +201,6 @@ fn draw_hand(p: &mut Painter, a: &Arm, pts: &[Pt], c: &[u32], t: f64) {
     }
     let [jx, jy] = bone(p, cx - nx * side * 2.4, cy - ny * side * 2.4, th - side * (1.0 - 0.6 * g), 2.4, false);
     bone(p, jx, jy, th - side * (0.6 - 1.4 * g), 2.0, true);
-    p.glow(cx, cy, 8.0, c[5], 0.18 + 0.3 * js::max(0.0, g));
 }
 
 fn rx(tt: f64, pool: f64) -> f64 {
@@ -223,23 +225,29 @@ const RISES: (f64, f64, f64) = (0.3, 0.06, 0.03);
 const DRAGS: (f64, f64, f64) = (1.45, 0.09, 0.05);
 const ORDER_UP: [f64; 4] = [1.0, 3.0, 0.0, 2.0];
 const ORDER_DOWN: [f64; 4] = [2.0, 0.0, 3.0, 1.0];
-// the fist clenches this long after the arm comes up; its light (radius, strength), how far past the wrist the fist
-// is, the snap's ring (radius, growth), the sparks (speed, life, lift) and the puff (rise, life, size)
+// the fist clenches this long after the arm comes up; how far past the wrist the fist is, the snap's ring (radius,
+// growth), the sparks (speed, life, lift) and the puff (rise, life, size)
 const CLENCH_AT: f64 = 0.36;
-const FIST_GLOW: (f64, f64) = (22.0, 0.7);
 const FIST_OUT: f64 = 4.0;
 const SNAP_RING: (f64, f64) = (2.0, 5.0);
 const CLENCH_V: (f64, f64) = (60.0, 130.0);
 const CLENCH_LIFE: (f64, f64) = (0.12, 0.3);
 const CLENCH_LIFT: f64 = 20.0;
 const CLENCH_PUFF: (f64, f64, f64) = (-12.0, 0.6, 3.5);
-// the splash: spread, sideways speed, upward speed, the drops' gravity share, the light (height, radius, strength)
+// the splash: spread, sideways speed, upward speed, the drops' gravity share
 const SPLASH_X: f64 = 2.0;
 const SPLASH_VX: f64 = 70.0;
 const SPLASH_VY: (f64, f64) = (90.0, 220.0);
 const DROP_G: f64 = 0.8;
-const SPLASH_GLOW: (f64, f64, f64) = (7.0, 30.0, 0.55);
-// the pool's glows (y, share of the pool's radius, added radius, strength)
+// the lit pixels that can sit within one block of the halo's cells: a hand's, a splash drop's, a clench spark's, the
+// snap rings', a rising mote's
+const HAND_PX: f64 = 80.0;
+const DROP_PX: f64 = 4.0;
+const SPARK_PX: f64 = 8.0;
+const SNAP_PX: f64 = 100.0;
+const MOTE_PX: f64 = 12.0;
+// the glows the pool throws on the floor, which have no drawn source (y, share of the pool's radius, added radius,
+// strength)
 const POOL_GLOWS: [(f64, f64, f64, f64); 3] = [(-16.0, 0.0, 80.0, 0.2), (-8.0, 1.7, 12.0, 0.3), (0.0, 1.15, 0.0, 0.16)];
 // the breath off the pool: how far across it spreads (of its radius), then for the mist puffs, the motes and the
 // vapour: sideways speed, rise, life, size
@@ -262,9 +270,10 @@ const VAPOUR_SIZE: (f64, f64) = (3.0, 6.0);
 
 // an arm drawn at the corners of what its shape is drawn from, through its life: the box of its spine and hand, and the
 // boxes (x, y) of its fist at the clench
-fn arms_reach(o: &Opts) -> (Extent, [[f64; 2]; 2]) {
+fn arms_reach(o: &Opts) -> (Extent, [[f64; 2]; 2], Extent) {
     let (len_k, width_k, bend_k) = (o.num("length"), o.num("width"), o.num("bend"));
     let mut all = Extent::ZERO;
+    let mut hands = Extent::ZERO;
     let mut fist = [[f64::INFINITY, f64::NEG_INFINITY]; 2];
     for (i, &[x, y, toward]) in LAY.iter().enumerate() {
         let b = (y >= 0.0) as usize;
@@ -298,6 +307,7 @@ fn arms_reach(o: &Opts) -> (Extent, [[f64; 2]; 2]) {
                     let tip = pts[pts.len() - 1];
                     if tip.y <= y - 2.0 {
                         all = all.union(Extent::point(tip.x, tip.y).grow(HAND));
+                        hands = hands.union(Extent::point(tip.x, tip.y).grow(HAND));
                     }
                 }
                 t += 0.03;
@@ -313,23 +323,25 @@ fn arms_reach(o: &Opts) -> (Extent, [[f64; 2]; 2]) {
         }
     }
     // each arm strays from its place
-    (all.plus(rect([-STRAY, STRAY], [0.0; 2])), [[fist[0][0] - STRAY, fist[0][1] + STRAY], fist[1]])
+    (all.plus(rect([-STRAY, STRAY], [0.0; 2])), [[fist[0][0] - STRAY, fist[0][1] + STRAY], fist[1]], hands.plus(rect([-STRAY, STRAY], [0.0; 2])))
 }
 
-// the pool and its glows, the arms and their fists, the splash and what it throws, the breath rising off the pool
+// the pool and its glows, the arms and their fists, the splash and what it throws, the breath rising off the pool, and
+// the light they throw
 fn extent(o: &Opts) -> Extent {
-    let (pool, g) = (o.num("pool"), o.num("glow"));
+    let (pool, g) = (o.num("pool"), o.num("pool_glow"));
+    let (ag, sg) = (o.num("arms_glow"), o.num("splash_glow"));
     let ry = pool * 0.17 + 0.6;
     let floor = box_reach(-pool - 3.0, -ry - 2.0, pool + 3.0, ry + 2.0);
     let glows = POOL_GLOWS.iter().map(|&(y, per, base, k)| glow_reach(0.0, y, per * pool + base, k * g)).fold(Extent::ZERO, Extent::union);
-    let (arms, fist) = arms_reach(o);
+    let (arms, fist, hands) = arms_reach(o);
     let fists = rect(fist[0], fist[1]);
     let snap = fists.grow(SNAP_RING.0 + SNAP_RING.1 + 1.0);
-    let light = lit(fists, FIST_GLOW.0, FIST_GLOW.1);
     // sparks from the fist, and the dark puff it breathes
     let spark = Fly::over(fist[0], fist[1], [0.0; 2], [0.0; 2], CLENCH_LIFE.1).polar([0.0, TAU], [CLENCH_V.0, CLENCH_V.1]).push([0.0; 2], [-CLENCH_LIFT; 2]);
     let puff = Fly::over(fist[0], fist[1], [0.0; 2], [CLENCH_PUFF.0; 2], CLENCH_PUFF.1);
-    let clench = bounds::spark(&spark, 0.0).union(puff_reach(PK::SOOT, &puff, CLENCH_PUFF.2));
+    let sparks = bounds::spark(&spark, 0.0);
+    let clench = sparks.union(puff_reach(PK::SOOT, &puff, CLENCH_PUFF.2));
     // the splash: drops thrown from each arm's place, flying until they land (a fall from at most the arm's y - 1),
     // and the light over it
     let xs = [LAY.iter().map(|a| a[0]).fold(f64::INFINITY, f64::min) - STRAY - SPLASH_X, LAY.iter().map(|a| a[0]).fold(f64::NEG_INFINITY, f64::max) + STRAY + SPLASH_X];
@@ -342,26 +354,23 @@ fn extent(o: &Opts) -> Extent {
         down.max(0.0),
     )
     .grow(2.0);
-    let splash = lit(rect(xs, [-SPLASH_GLOW.0 - 2.5, -SPLASH_GLOW.0 + 2.5]), SPLASH_GLOW.1, SPLASH_GLOW.2);
     // breath off the pool: soot, motes and vapour from anywhere across the pool
     let mist = Fly::over([-MIST_X * pool, MIST_X * pool], [-MIST_Y.1, -MIST_Y.0], [-MIST_VX, MIST_VX], [-MIST_VY.1, -MIST_VY.0], MIST_LIFE.1);
     let motes = Fly::over([-MIST_X * pool, MIST_X * pool], [-MOTE_Y; 2], [-MIST_VX, MIST_VX], [-MOTE_VY.1, -MOTE_VY.0], MOTE_LIFE.1);
     let vapour_f = Fly::over([-VAPOUR_X * pool, VAPOUR_X * pool], [-VAPOUR_Y.1, -VAPOUR_Y.0], [-VAPOUR_VX, VAPOUR_VX], [-VAPOUR_VY.1, -VAPOUR_VY.0], VAPOUR_LIFE.1);
-    let breath = puff_reach(PK::SOOT, &mist, MIST_SIZE.1).union(bounds::mote(&motes, MOTE_SIZE.1)).union(vapour(&vapour_f, VAPOUR_SIZE.1, true));
-    floor.union(glows).union(arms).union(snap).union(light).union(clench).union(drops).union(splash).union(breath)
+    let breath = puff_reach(PK::SOOT, &mist, MIST_SIZE.1).union(bounds::mote(&motes, MOTE_SIZE.1)).union(vapour(&vapour_f, VAPOUR_SIZE.1, g));
+    let motes_lit = halo_reach(bounds::mote(&motes, MOTE_SIZE.1), MOTE_PX * o.num("motes"), g);
+    let lit_by = halo_reach(hands, HAND_PX, ag)
+        .union(halo_reach(sparks, SPARK_PX * o.num("clench"), sg))
+        .union(halo_reach(snap, SNAP_PX, sg))
+        .union(halo_reach(drops, DROP_PX * o.num("splash"), sg))
+        .union(motes_lit);
+    floor.union(glows).union(arms).union(snap).union(clench).union(drops).union(breath).union(lit_by)
 }
 
 struct Splat {
     x: f64,
     t0: f64,
-}
-struct Glow {
-    x: f64,
-    y: f64,
-    r: f64,
-    k: f64,
-    life: f64,
-    max: f64,
 }
 
 struct GraspingHands {
@@ -373,7 +382,6 @@ struct GraspingHands {
     drops: Drops,
     ripples: Vec<Ripple>,
     splats: Vec<Splat>,
-    lights: Vec<Glow>,
     arms: Vec<Arm>,
     t: f64,
     acc: f64,
@@ -417,7 +425,7 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
             snap: None,
         })
         .collect();
-    Box::new(GraspingHands { c, dim, r, ps, puffs, drops, ripples: Vec::new(), splats: Vec::new(), lights: Vec::new(), arms, t: 0.0, acc: 0.0 })
+    Box::new(GraspingHands { c, dim, r, ps, puffs, drops, ripples: Vec::new(), splats: Vec::new(), arms, t: 0.0, acc: 0.0 })
 }
 
 impl GraspingHands {
@@ -431,7 +439,6 @@ impl GraspingHands {
             self.drops.add(dx, y - 1.0, vx, vy, s);
         }
         self.ripples.push(Ripple { x, t0: self.t, life: 0.7, w: 1.0 });
-        self.lights.push(Glow { x, y: y - SPLASH_GLOW.0, r: SPLASH_GLOW.1, k: SPLASH_GLOW.2 * k, life: 0.25, max: 0.25 });
     }
 }
 
@@ -452,7 +459,6 @@ impl Sim for GraspingHands {
                 self.arms[i].shut = true;
                 if let Some(pts) = arm(&self.arms[i], t) {
                     let q = pts[pts.len() - 1];
-                    self.lights.push(Glow { x: q.x, y: q.y, r: FIST_GLOW.0, k: FIST_GLOW.1, life: 0.2, max: 0.2 });
                     let (sx, sy) = (q.x + js::cos(q.th) * FIST_OUT, q.y + js::sin(q.th) * FIST_OUT);
                     self.arms[i].snap = Some((sx, sy, t));
                     for _ in 0..o.num("clench") as usize {
@@ -508,14 +514,6 @@ impl Sim for GraspingHands {
         }
         self.ripples.retain(|q| !(t - q.t0 > q.life));
         self.splats.retain(|q| !(t - q.t0 > 0.6));
-        let mut i = self.lights.len();
-        while i > 0 {
-            i -= 1;
-            self.lights[i].life -= dt;
-            if self.lights[i].life <= 0.0 {
-                self.lights.remove(i);
-            }
-        }
         let (ripples, splats) = (&mut self.ripples, &mut self.splats);
         self.drops.update(dt, |x, _y, _v, _s| {
             if x.abs() < rx(t, pool) * 0.95 {
@@ -526,6 +524,10 @@ impl Sim for GraspingHands {
         });
         self.puffs.update(dt);
         self.ps.update(dt);
+        // the sparks are the splash's, the motes and the haze the pool's
+        self.ps.glow[P::SPARK as usize] = o.num("splash_glow");
+        self.ps.glow[P::MOTE as usize] = o.num("pool_glow");
+        self.ps.glow[P::VAPOUR as usize] = o.num("pool_glow");
     }
 
     fn has_draw_back(&self) -> bool {
@@ -536,7 +538,7 @@ impl Sim for GraspingHands {
         let pool = o.num("pool");
         let r = rx(t, pool);
         let k = r / pool;
-        let g = o.num("glow");
+        let g = o.num("pool_glow");
         floor_pool(p, c, r, t, &self.ripples);
         if k > 0.0 {
             let [a, b, d] = POOL_GLOWS;
@@ -546,47 +548,42 @@ impl Sim for GraspingHands {
         }
         p.on(Layer::Front);
         self.puffs.draw(p, PK::SOOT, Some(PuffLight { x: 0.0, y: 6.0, k, reach: 70.0 }));
-        self.ps.draw(p, Some(Pass::Back));
+        p.glowing(1.0, |p| self.ps.draw(p, Some(Pass::Back)));
         p.on(Layer::Back);
-        for a in &self.arms {
-            if a.back {
-                if let Some(pts) = arm(a, t) {
-                    draw_arm(p, a, &pts, &self.dim);
-                    draw_hand(p, a, &pts, &self.dim, t);
-                }
+        // the hands throw light, the arms none; one scope for all of them makes the light once
+        let arms: Vec<(&Arm, Vec<Pt>)> = self.arms.iter().filter(|a| a.back).filter_map(|a| arm(a, t).map(|pts| (a, pts))).collect();
+        p.glowing(o.num("arms_glow"), |p| {
+            for (a, pts) in &arms {
+                p.glowing(0.0, |p| draw_arm(p, a, pts, &self.dim));
+                draw_hand(p, a, pts, &self.dim, t);
             }
-        }
+        });
     }
 
-    fn draw(&mut self, p: &mut Painter, _t: f64, _o: &Opts) {
+    fn draw(&mut self, p: &mut Painter, _t: f64, o: &Opts) {
         let (c, t) = (&self.c, self.t);
-        for a in &self.arms {
-            if !a.back {
-                if let Some(pts) = arm(a, t) {
-                    draw_arm(p, a, &pts, c);
-                    draw_hand(p, a, &pts, c, t);
-                }
+        let arms: Vec<(&Arm, Vec<Pt>)> = self.arms.iter().filter(|a| !a.back).filter_map(|a| arm(a, t).map(|pts| (a, pts))).collect();
+        p.glowing(o.num("arms_glow"), |p| {
+            for (a, pts) in &arms {
+                p.glowing(0.0, |p| draw_arm(p, a, pts, c));
+                draw_hand(p, a, pts, c, t);
             }
-        }
+        });
         for a in &self.arms {
             if let Some((sx, sy, t0)) = a.snap {
                 if t - t0 < 0.22 {
                     let u = (t - t0) / 0.22;
-                    ring_fast(p, sx, sy, SNAP_RING.0 + SNAP_RING.1 * ease::out_cubic(u), 1.0, if u < 0.4 { c[6] } else if u < 0.7 { c[5] } else { c[3] }, 1.0);
+                    p.glowing(o.num("splash_glow"), |p| ring_fast(p, sx, sy, SNAP_RING.0 + SNAP_RING.1 * ease::out_cubic(u), 1.0, if u < 0.4 { c[6] } else if u < 0.7 { c[5] } else { c[3] }, 1.0));
                 }
             }
         }
-        self.drops.draw(p, c[1], c[5]);
+        p.glowing(o.num("splash_glow"), |p| self.drops.draw(p, c[1], c[5]));
         for s in &self.splats {
             let a = 1.0 - (t - s.t0) / 0.6;
             p.dot(s.x, -0.5, c[1], a * 1.5);
             p.dot(s.x + 1.0, -0.5, c[2], a);
             p.dot(s.x, -1.5, c[5], a);
         }
-        self.ps.draw(p, Some(Pass::Front));
-        for l in &self.lights {
-            let q = l.life / l.max;
-            p.glow(l.x, l.y, l.r * (0.6 + 0.4 * q), c[5], l.k * q * q);
-        }
+        p.glowing(1.0, |p| self.ps.draw(p, Some(Pass::Front)));
     }
 }
