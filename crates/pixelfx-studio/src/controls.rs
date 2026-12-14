@@ -12,6 +12,8 @@ pub enum ControlKind {
     Num { min: f64, max: f64, step: f64 },
     Count { min: u32, max: u32 },
     Flag,
+    /// A light strength, 0 to 2 in tenths; 0 is off.
+    Glow,
     Color,
     Palette,
     Choice(Vec<String>),
@@ -75,6 +77,7 @@ pub fn fit(def: &ControlDef, v: &Value) -> Option<Value> {
             Some(Value::from(knobs::quantize(x, num_decimals(step))))
         }
         (&ControlKind::Count { min, max }, Value::Number(n)) => Some(Value::from((n.as_f64()?.round().clamp(f64::from(min), f64::from(max))) as u32)),
+        (ControlKind::Glow, Value::Number(n)) => Some(Value::from(knobs::quantize((n.as_f64()?.clamp(0.0, 2.0) * 10.0).round() / 10.0, 1))),
         (ControlKind::Flag, Value::Bool(_)) => Some(v.clone()),
         (ControlKind::Color, Value::String(s)) => knobs::parse_color(s).map(|_| Value::from(s.to_ascii_lowercase())),
         (ControlKind::Palette, Value::Array(a)) if !a.is_empty() => a.iter().map(|x| x.as_str().filter(|s| knobs::parse_color(s).is_some()).map(|s| Value::from(s.to_ascii_lowercase()))).collect::<Option<Vec<_>>>().map(Value::Array),
@@ -152,6 +155,13 @@ mod tests {
         assert_eq!(fit(&odd, &json!(1.0)), Some(json!(0.9)));
         assert_eq!(fit(&def("k", "", ControlKind::Num { min: 1.0, max: 9.0, step: 2.0 }), &json!(4.2)), Some(json!(5.0)));
         assert_eq!(fit(&d, &json!("0.5")), None);
+    }
+
+    #[test]
+    fn a_glow_is_clamped_to_0_to_2_in_tenths() {
+        let d = def("g", "", ControlKind::Glow);
+        assert_eq!([fit(&d, &json!(2.5)), fit(&d, &json!(0.34)), fit(&d, &json!(-1)), fit(&d, &json!(1))], [Some(json!(2.0)), Some(json!(0.3)), Some(json!(0.0)), Some(json!(1.0))]);
+        assert_eq!(fit(&d, &json!(true)), None);
     }
 
     #[test]

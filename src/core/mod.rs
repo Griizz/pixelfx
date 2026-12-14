@@ -9,6 +9,7 @@ pub mod extent;
 pub mod color;
 pub mod font;
 pub mod fx;
+pub mod halo;
 pub mod js;
 pub mod math;
 pub mod painter;

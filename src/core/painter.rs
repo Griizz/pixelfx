@@ -314,6 +314,9 @@ pub struct Painter<'a> {
     pub pass: Pass,
     /// Raw writes outside the local box [0, w) x [0, h) (tested at the pixel's center) are dropped.
     pub clip: Option<(f64, f64)>,
+    /// The strength pixels drawn now emit light at (inside `glowing`); 0 outside.
+    pub(crate) emit: f64,
+    emit_depth: u32,
 }
 
 impl<'a> Painter<'a> {
@@ -334,6 +337,8 @@ impl<'a> Painter<'a> {
             light_k: 1.0,
             pass: Pass::Front,
             clip: None,
+            emit: 0.0,
+            emit_depth: 0,
         };
         p.reset();
         p
@@ -354,7 +359,30 @@ impl<'a> Painter<'a> {
         self.light_k = 1.0;
         self.pass = Pass::Front;
         self.clip = None;
+        self.emit = 0.0;
+        self.emit_depth = 0;
         self
+    }
+
+    /// Run `f`, then light what it drew: the pixels it painted throw light of their own colour and place (see
+    /// `halo`), at strength `k` (0 is none). Scopes nest, their strengths multiply, and the light is made when the
+    /// outermost one ends. Drawing outside a scope is unchanged.
+    pub fn glowing<R>(&mut self, k: f64, f: impl FnOnce(&mut Painter<'a>) -> R) -> R {
+        let saved = self.emit;
+        let k = k.max(0.0);
+        self.emit = if self.emit_depth == 0 { k } else { saved * k };
+        self.emit_depth += 1;
+        let r = f(self);
+        self.emit = saved;
+        self.emit_depth -= 1;
+        if self.emit_depth == 0 {
+            super::halo::shine(self);
+        }
+        r
+    }
+    /// Whether a `glowing` scope is open: what is drawn now emits light, so a raw glow beside it would double it.
+    pub fn emitting(&self) -> bool {
+        self.emit_depth > 0
     }
 
     /// Put the effect's origin at (x, y) in frame space, mirrored if flip, rotated by angle (radians).
@@ -370,7 +398,7 @@ impl<'a> Painter<'a> {
     /// dithered drawing keeps its pattern wherever the origin sits in the frame. A painter nobody placed has it at
     /// the frame's (0, 0). Each instance draws with a painter of its own, so every one dithers from its own origin.
     #[inline]
-    fn phase(&self) -> (i64, i64) {
+    pub(crate) fn phase(&self) -> (i64, i64) {
         (self.tx.floor() as i64, self.ty.floor() as i64)
     }
     /// The dither threshold of screen pixel (sx, sy), counted from the effect's origin cell.
@@ -470,7 +498,7 @@ impl<'a> Painter<'a> {
 
     /// `index`, after the clip box: where a raw write lands.
     #[inline]
-    fn write_index(&self, sx: f64, sy: f64) -> Option<(usize, i32, i32)> {
+    pub(crate) fn write_index(&self, sx: f64, sy: f64) -> Option<(usize, i32, i32)> {
         if let Some((cw, ch)) = self.clip {
             let lx = self.from_x(sx + 0.5, sy + 0.5);
             let ly = self.from_y(sx + 0.5, sy + 0.5);
@@ -493,6 +521,9 @@ impl<'a> Painter<'a> {
         if let Some((i, x, y)) = self.write_index(sx, sy) {
             self.frame.color[i] = c;
             self.frame.mark_color(x, y, x, y);
+            if self.emit > 0.0 {
+                self.frame.emit_put(i, x, y, c, self.emit);
+            }
         }
     }
     /// `add(sx, sy, c, k = 1)`: add light.
@@ -514,6 +545,9 @@ impl<'a> Painter<'a> {
         let Some((i, x, y)) = self.write_index(sx, sy) else { return };
         self.frame.color[i] = over(self.frame.color[i], c, a);
         self.frame.mark_color(x, y, x, y);
+        if self.emit > 0.0 {
+            self.frame.emit_blend(i, x, y, c, a, self.emit);
+        }
     }
     /// Translucent pixel at a local point.
     pub fn blend(&mut self, x: f64, y: f64, c: u32, a: f64) {
@@ -603,6 +637,11 @@ impl<'a> Painter<'a> {
         if !(a < 1.0) {
             buf.fill(c);
             self.frame.mark_color(r.fx0, r.y, r.fx0 + r.n as i32, r.y);
+            if self.emit > 0.0 {
+                for j in 0..=r.n {
+                    self.frame.emit_put(r.i0 + j, r.fx0 + j as i32, r.y, c, self.emit);
+                }
+            }
             return;
         }
         let (mut lo, mut hi) = (i64::MAX, i64::MIN);
@@ -616,6 +655,14 @@ impl<'a> Painter<'a> {
         }
         if lo <= hi {
             self.frame.mark_color(r.fx0 + (lo - r.x0) as i32, r.y, r.fx0 + (hi - r.x0) as i32, r.y);
+            if self.emit > 0.0 {
+                for sx in lo..=hi {
+                    if a > bayer(sx.wrapping_sub(px), r.sy.wrapping_sub(py)) {
+                        let j = (sx - r.x0) as usize;
+                        self.frame.emit_put(r.i0 + j, r.fx0 + j as i32, r.y, c, self.emit);
+                    }
+                }
+            }
         }
     }
     /// Under `axis_aligned`: for every row of the disc of radius r round local (cx, cy), the run of columns whose
@@ -667,6 +714,15 @@ impl<'a> Painter<'a> {
                 }
             }
             p.frame.mark_color(run.fx0, run.y, run.fx0 + run.n as i32, run.y);
+            if p.emit > 0.0 {
+                for j in 0..=run.n {
+                    if solid {
+                        p.frame.emit_put(run.i0 + j, run.fx0 + j as i32, run.y, c, p.emit);
+                    } else {
+                        p.frame.emit_blend(run.i0 + j, run.fx0 + j as i32, run.y, c, a, p.emit);
+                    }
+                }
+            }
         });
     }
     /// A translucent disc. c and a may be functions of (d: 0 center..1 rim, angle).
@@ -819,6 +875,9 @@ impl<'a> Painter<'a> {
             if (!(a < 1.0) || a > self.threshold(sx, sy)) && x >= 0 && y >= 0 && x < w && y < h && self.clip_ok(sx, sy) {
                 self.frame.color[(y * w + x) as usize] = c;
                 self.frame.mark_color(x as i32, y as i32, x as i32, y as i32);
+                if self.emit > 0.0 {
+                    self.frame.emit_put((y * w + x) as usize, x as i32, y as i32, c, self.emit);
+                }
             }
             if sx == ex && sy == ey {
                 break;

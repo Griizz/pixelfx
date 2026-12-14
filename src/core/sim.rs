@@ -91,6 +91,9 @@ pub struct Particles {
     pub ground: Box<dyn Fn(f64) -> f64 + Send>,
     pub sparks: Vec<u32>,
     pub haze: Option<u32>,
+    /// How strongly each kind (indexed by kind) throws light when drawn inside `Painter::glowing`, as a share of the
+    /// scope's strength: the kinds that glowed on their own are 1, the rest 0. Vapour's is its haze's.
+    pub glow: [f64; 12],
 }
 
 impl Particles {
@@ -102,6 +105,14 @@ impl Particles {
             ground: o.ground.unwrap_or_else(|| Box::new(|_| f64::INFINITY)),
             sparks: o.sparks.unwrap_or_else(|| HOT.to_vec()),
             haze: o.haze,
+            glow: {
+                let mut g = [0.0; 12];
+                for k in [P::SPARK, P::MOTE, P::STREAK, P::STAR, P::EMBER, P::FIRE, P::BRAND] {
+                    g[k as usize] = 1.0;
+                }
+                g[P::VAPOUR as usize] = if o.haze.is_some_and(|h| h != 0) { 1.0 } else { 0.0 };
+                g
+            },
         }
     }
     /// `spawn(k, x, y, vx, vy, life, col = WHITE, size = 1, delay = 0, flag = 0)`; col 0 lets FIRE and
@@ -254,9 +265,15 @@ impl Particles {
     /// Some(Front) the rest, None all. Soft kinds and sparks go on the Front layer, the rest on the caller's.
     pub fn draw(&self, p: &mut Painter, pass: Option<Pass>) {
         let was = p.layer();
+        // Inside `glowing` each kind emits at its own share of the scope's strength, and the raw glows are left out.
+        let emitting = p.emitting();
+        let base = p.emit;
         for q in &self.list {
             if q.delay > 0.0 {
                 continue;
+            }
+            if emitting {
+                p.emit = base * self.glow.get(q.k as usize).copied().unwrap_or(0.0);
             }
             if let Some(l) = pass {
                 let ql = if soft(q.k) || q.flag & PF::BACK != 0 { Pass::Back } else { Pass::Front };
@@ -279,14 +296,18 @@ impl Particles {
                     let len = js::min(9.0, 1.0 + sp * 0.022);
                     p.line(x - ux * len, y - uy * len, x - ux * len * 0.4, y - uy * len * 0.4, if k > 0.5 { head } else { s[s.len() - 1] }, 1.0);
                     p.line(x - ux * len * 0.45, y - uy * len * 0.45, x, y, head, 1.0);
-                    p.glow(x, y, 3.0, head, 0.45 * k);
+                    if !emitting {
+                        p.glow(x, y, 3.0, head, 0.45 * k);
+                    }
                 }
                 P::MOTE => {
                     let len = js::min(16.0, 0.5 + sp * 0.026) * q.size;
                     let a = if k < 0.35 { k / 0.35 } else { 1.0 };
                     p.line(x - ux * len, y - uy * len, x - ux * len * 0.35, y - uy * len * 0.35, scale(q.col, 0.55), a);
                     p.line(x - ux * len * 0.4, y - uy * len * 0.4, x, y, q.col, a);
-                    p.glow(x, y, 2.5 + q.size, q.col, 0.4 * k);
+                    if !emitting {
+                        p.glow(x, y, 2.5 + q.size, q.col, 0.4 * k);
+                    }
                 }
                 P::STREAK => {
                     let l = clamp(sp / 30.0, 1.0, 7.0);
@@ -296,7 +317,9 @@ impl Particles {
                         p.dot(x - ux * d, y - uy * d, c, if d < l * 0.5 { 1.0 } else { 1.2 - d / l });
                         d -= 0.5;
                     }
-                    p.glow(x, y, 4.0, q.col, 0.4);
+                    if !emitting {
+                        p.glow(x, y, 4.0, q.col, 0.4);
+                    }
                 }
                 P::FLAKE => {
                     let a = js::min(1.0, k * 3.0);
@@ -309,10 +332,15 @@ impl Particles {
                 }
                 P::VAPOUR => {
                     let r = q.size * (0.6 + (1.0 - k) * 0.9);
+                    // vapour's own mass never emits; its haze is a raw glow, scaled by the scope when there is one
+                    let at = p.emit;
+                    p.emit = 0.0;
                     p.disc(x, y, r, q.col, js::pow(k, 1.3) * 0.45);
+                    p.emit = at;
                     if let Some(h) = self.haze {
                         if h != 0 {
-                            p.glow(x, y, r * 1.8, h, 0.16 * k);
+                            let s = if emitting { base * self.glow[P::VAPOUR as usize] } else { 1.0 };
+                            p.glow(x, y, r * 1.8, h, 0.16 * k * s);
                         }
                     }
                 }
@@ -350,7 +378,7 @@ impl Particles {
                         if idx <= 3.0 && r > 1.8 {
                             p.circle(x - r * 0.28, y - r * 0.34, r * 0.36, f[js::max(0.0, idx - 1.0) as usize], 1.0);
                         }
-                        if idx < 6.0 {
+                        if idx < 6.0 && !emitting {
                             p.glow(x, y, r * 2.4 + 2.0, c, 0.18 * k);
                         }
                     }
@@ -359,7 +387,9 @@ impl Particles {
                     p.circle(x, y, 1.6, HOT[3], 1.0);
                     p.px(x, y, if js::sin(self.t * 40.0 + q.seed) > 0.0 { HOT[0] } else { HOT[1] });
                     p.px(x + 1.0, y, HOT[1]);
-                    p.glow(x, y, 7.0, HOT[2], 0.45);
+                    if !emitting {
+                        p.glow(x, y, 7.0, HOT[2], 0.45);
+                    }
                 }
                 P::GRIT => {
                     if k > 0.25 || k * 4.0 > 0.5 {
@@ -380,7 +410,9 @@ impl Particles {
                     if q.size > 1.5 {
                         p.px(x, y + 1.0, self.sparks[self.sparks.len() - 1]);
                     }
-                    p.glow(x, y, 3.0 + q.size, c, 0.35 * k);
+                    if !emitting {
+                        p.glow(x, y, 3.0 + q.size, c, 0.35 * k);
+                    }
                 }
                 _ => {
                     // STAR: a twinkling cross, arms set by size
@@ -389,12 +421,17 @@ impl Particles {
                         if tw * k > 0.25 {
                             p.px(x, y, if tw > 0.8 { WHITE } else { q.col });
                         }
-                        p.glow(x, y, 3.0, q.col, 0.4 * k * tw);
+                        if !emitting {
+                            p.glow(x, y, 3.0, q.col, 0.4 * k * tw);
+                        }
                         continue;
                     }
-                    sparkle(p, x, y, q.size * tw * js::min(1.0, k * 3.0), q.col, scale(q.col, 0.75), 0.5 * k * tw);
+                    sparkle(p, x, y, q.size * tw * js::min(1.0, k * 3.0), q.col, scale(q.col, 0.75), if emitting { 0.0 } else { 0.5 * k * tw });
                 }
             }
+        }
+        if emitting {
+            p.emit = base;
         }
         p.on(was);
     }
@@ -467,7 +504,9 @@ impl Blazes {
         for b in &self.list {
             let k = b.life / b.max;
             p.px(b.x, b.y, if k > 0.4 { if js::sin(b.life * 31.0 + b.x) > 0.0 { HOT[1] } else { HOT[2] } } else { HOT[3] });
-            p.glow(b.x, b.y, 6.0 + 5.0 * k * b.power, HOT[2], 0.3 * k * b.power);
+            if !p.emitting() {
+                p.glow(b.x, b.y, 6.0 + 5.0 * k * b.power, HOT[2], 0.3 * k * b.power);
+            }
         }
     }
 }
@@ -1723,5 +1762,63 @@ mod tests {
         assert_eq!(whites(-1.0), []);
         // glint 0.5: rows 20 and 21 (heights 0.54 and 0.46, within 0.05 of 0.5), left of the ridge at x = 15.5
         assert_eq!(whites(0.5), [(14, 20), (15, 20), (14, 21), (15, 21)]);
+    }
+
+    // ---- light from drawn pixels --------------------------------------------------------------------------
+
+    fn lit_count(f: &Frame) -> usize {
+        f.light.iter().filter(|&&c| c != 0).count()
+    }
+
+    #[test]
+    fn a_spark_inside_glowing_lights_from_its_pixels_alone() {
+        let draw = |ps: &Particles, k: f64| scene(|p| p.glowing(k, |p| ps.draw(p, None)));
+        let mut ps = ps_with(vec![mid(P::SPARK)]);
+        let on = draw(&ps, 1.0);
+        assert!(lit_count(&on) > 0);
+        // the raw glow is left out: no spark pixels (kind off) means no light at all, and strength 0 is the same
+        ps.glow[P::SPARK as usize] = 0.0;
+        let off = draw(&ps, 1.0);
+        assert_eq!(lit_count(&off), 0);
+        assert_eq!(off.color, draw(&ps, 0.0).color);
+        assert_eq!(on.color, scene(|p| ps_with(vec![mid(P::SPARK)]).draw(p, None)).color);
+        // outside a scope the raw glow still lights
+        assert!(lit_count(&scene(|p| ps_with(vec![mid(P::SPARK)]).draw(p, None))) > 0);
+    }
+
+    #[test]
+    fn a_kind_throws_the_share_of_the_scopes_light_its_glow_gives_it() {
+        let mut ps = ps_with(vec![mid(P::EMBER)]);
+        let light_of = |ps: &Particles| scene(|p| p.glowing(1.0, |p| ps.draw(p, None))).light.iter().map(|&c| u64::from(c & 255)).sum::<u64>();
+        let whole = light_of(&ps);
+        ps.glow[P::EMBER as usize] = 0.5;
+        let half = light_of(&ps);
+        assert!(whole > 0 && half > whole / 3 && half < whole * 2 / 3 + 8, "{half} of {whole}");
+    }
+
+    #[test]
+    fn vapour_haze_follows_the_scopes_strength_and_its_mass_throws_none() {
+        let mut ps = Particles::new(ParticlesOpts { haze: Some(hex("#ffc060")), ..Default::default() });
+        ps.list = vec![mid(P::VAPOUR)];
+        let light_with = |k: f64| scene(|p| p.glowing(k, |p| ps.draw(p, None))).light.iter().map(|&c| u64::from(c & 255)).sum::<u64>();
+        let (one, half) = (light_with(1.0), light_with(0.5));
+        assert!(one > 0 && half > 0 && half < one);
+        assert_eq!(light_with(0.0), 0);
+        // without haze the vapour's body lights nothing
+        let bare = ps_with(vec![mid(P::VAPOUR)]);
+        assert_eq!(lit_count(&scene(|p| p.glowing(1.0, |p| bare.draw(p, None)))), 0);
+    }
+
+    #[test]
+    fn blazes_drawn_inside_glowing_light_from_their_pixels() {
+        let ps = Particles::new(ParticlesOpts::default());
+        let mut blazes = Blazes::new(&ps);
+        blazes.add(16.0, 16.0, 1.0, 1.0);
+        let raw = scene(|p| blazes.draw_back(p));
+        let scoped = scene(|p| p.glowing(1.0, |p| blazes.draw_back(p)));
+        assert_eq!(raw.color, scoped.color);
+        assert!(lit_count(&raw) > 0 && lit_count(&scoped) > 0);
+        assert_ne!(raw.light, scoped.light);
+        assert_eq!(lit_count(&scene(|p| p.glowing(0.0, |p| blazes.draw_back(p)))), 0);
     }
 }

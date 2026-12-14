@@ -6,6 +6,7 @@ use super::color::{fit, hex, to_hex};
 use super::extent::Extent;
 use super::js::{self, Json};
 use super::math::{clamp01, Rect};
+use super::halo::Emit;
 use super::painter::{Layer, Pass, Painter};
 
 /// An optional hook run on each finished colour layer of a baked frame: the layer, its RGBA8 bytes, width,
@@ -36,6 +37,8 @@ pub struct Frame {
     split: Option<Split>,
     color_box: Dirty,
     light_box: Dirty,
+    /// What the pixels drawn inside `Painter::glowing` emit; allocated by the first such write.
+    pub(crate) emit: Option<Box<Emit>>,
 }
 
 /// The colour layers not being painted, indexed as `Layer::COLORS`; the slot of the one on is empty.
@@ -49,7 +52,7 @@ struct Split {
 /// The box a buffer was written in, in frame pixels, both corners inside; empty when a far corner is before its
 /// near one.
 #[derive(Clone, Copy, Debug)]
-struct Dirty {
+pub(crate) struct Dirty {
     x0: i32,
     y0: i32,
     x1: i32,
@@ -57,26 +60,26 @@ struct Dirty {
 }
 
 impl Dirty {
-    const EMPTY: Dirty = Dirty { x0: i32::MAX, y0: i32::MAX, x1: i32::MIN, y1: i32::MIN };
+    pub(crate) const EMPTY: Dirty = Dirty { x0: i32::MAX, y0: i32::MAX, x1: i32::MIN, y1: i32::MIN };
 
     #[inline]
-    fn grow(&mut self, x0: i32, y0: i32, x1: i32, y1: i32) {
+    pub(crate) fn grow(&mut self, x0: i32, y0: i32, x1: i32, y1: i32) {
         self.x0 = self.x0.min(x0);
         self.y0 = self.y0.min(y0);
         self.x1 = self.x1.max(x1);
         self.y1 = self.y1.max(y1);
     }
 
-    fn rect(self) -> Option<Rect> {
+    pub(crate) fn rect(self) -> Option<Rect> {
         (self.x0 <= self.x1 && self.y0 <= self.y1).then(|| Rect { x: self.x0, y: self.y0, w: self.x1 - self.x0 + 1, h: self.y1 - self.y0 + 1 })
     }
 
     /// Zero the box in `buf` (rows `w` wide) and forget it.
-    fn clear(&mut self, buf: &mut [u32], w: usize) {
+    pub(crate) fn clear<T: Copy + Default>(&mut self, buf: &mut [T], w: usize) {
         if let Some(r) = self.rect() {
             let (x0, x1) = (r.x as usize, (r.x + r.w) as usize);
             for y in r.y as usize..(r.y + r.h) as usize {
-                buf[y * w + x0..y * w + x1].fill(0);
+                buf[y * w + x0..y * w + x1].fill(T::default());
             }
         }
         *self = Dirty::EMPTY;
@@ -85,13 +88,13 @@ impl Dirty {
 
 /// `createFrame(w, h, ox, oy)`
 pub fn create_frame(w: usize, h: usize, ox: i32, oy: i32) -> Frame {
-    Frame { w, h, ox, oy, color: vec![0; w * h], light: vec![0; w * h], split: None, color_box: Dirty::EMPTY, light_box: Dirty::EMPTY }
+    Frame { w, h, ox, oy, color: vec![0; w * h], light: vec![0; w * h], split: None, color_box: Dirty::EMPTY, light_box: Dirty::EMPTY, emit: None }
 }
 /// A frame with a colour buffer per layer, painting Base.
 pub fn create_split_frame(w: usize, h: usize, ox: i32, oy: i32) -> Frame {
     let n = w * h;
     let split = Split { parked: [vec![0; n], Vec::new(), vec![0; n]], boxes: [Dirty::EMPTY; 3], on: 1 };
-    Frame { w, h, ox, oy, color: vec![0; n], light: vec![0; n], split: Some(split), color_box: Dirty::EMPTY, light_box: Dirty::EMPTY }
+    Frame { w, h, ox, oy, color: vec![0; n], light: vec![0; n], split: Some(split), color_box: Dirty::EMPTY, light_box: Dirty::EMPTY, emit: None }
 }
 /// `clearFrame(f)`: zeroes only the box each buffer was written in.
 pub fn clear_frame(f: &mut Frame) -> &mut Frame {
@@ -102,6 +105,9 @@ pub fn clear_frame(f: &mut Frame) -> &mut Frame {
         for (b, d) in s.parked.iter_mut().zip(&mut s.boxes) {
             d.clear(b, w);
         }
+    }
+    if let Some(e) = f.emit.as_mut() {
+        e.clear(w);
     }
     f
 }
@@ -142,6 +148,18 @@ impl Frame {
     /// `light` directly where the box isn't known. (Only those two buffers can be written from outside.)
     pub fn mark_all(&mut self) {
         self.mark(Rect { x: 0, y: 0, w: self.w as i32, h: self.h as i32 });
+    }
+    /// Record that the pixel `i` at (`x`, `y`) was just written with `c` by a scope emitting at strength `k`.
+    #[inline]
+    pub(crate) fn emit_put(&mut self, i: usize, x: i32, y: i32, c: u32, k: f64) {
+        let e = self.emit.get_or_insert_with(|| Box::new(Emit::new(self.w * self.h)));
+        e.put(i, x, y, c, k);
+    }
+    /// Record that the pixel `i` at (`x`, `y`) was just blended with `c` at `alpha` by a scope emitting at strength `k`.
+    #[inline]
+    pub(crate) fn emit_blend(&mut self, i: usize, x: i32, y: i32, c: u32, alpha: f64, k: f64) {
+        let e = self.emit.get_or_insert_with(|| Box::new(Emit::new(self.w * self.h)));
+        e.blend(i, x, y, c, alpha, k);
     }
     /// The painter wrote the colour being painted in the box (`x0`, `y0`)..=(`x1`, `y1`), already inside the frame.
     #[inline]
@@ -446,6 +464,13 @@ pub struct Control {
     pub kind: ControlKind,
 }
 
+impl Control {
+    /// The Glow control that ends a group: how much light the group's pixels throw; 0 is off.
+    pub const fn glow(key: &'static str, group: &'static str) -> Control {
+        Control { key, label: "Glow", group, help: "Light this throws; off removes it.", kind: ControlKind::Glow }
+    }
+}
+
 /// What values a control takes.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum ControlKind {
@@ -454,6 +479,8 @@ pub enum ControlKind {
     /// A whole number (a count) in `min..=max`.
     Count { min: u32, max: u32 },
     Flag,
+    /// A light strength in 0..=2 in steps of 0.1; 0 is off.
+    Glow,
     /// One `"#rrggbb"` colour.
     Color,
     /// A colour ramp, dark to bright; any of `color::pal::ALL` can replace it whole.

@@ -163,6 +163,7 @@ impl ControlInfo {
         match &def.kind {
             ControlKind::Num { min, max, step } => (c.kind, c.min, c.max, c.step) = ("number", Some(*min), Some(*max), Some(*step)),
             ControlKind::Count { min, max } => (c.kind, c.min, c.max) = ("count", Some(f64::from(*min)), Some(f64::from(*max))),
+            ControlKind::Glow => (c.kind, c.min, c.max, c.step) = ("glow", Some(0.0), Some(2.0), Some(0.1)),
             ControlKind::Flag => c.kind = "flag",
             ControlKind::Color => c.kind = "color",
             ControlKind::Palette => c.kind = "palette",

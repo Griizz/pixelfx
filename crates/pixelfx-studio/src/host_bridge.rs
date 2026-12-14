@@ -102,6 +102,7 @@ fn control_takes(d: &ControlDef) -> String {
     match &d.kind {
         ControlKind::Num { min, max, .. } => format!("a number from {min} to {max}"),
         ControlKind::Count { min, max } => format!("a whole number from {min} to {max}"),
+        ControlKind::Glow => "a number from 0 to 2; 0 is off".into(),
         ControlKind::Flag => "true or false".into(),
         ControlKind::Color => "a colour like \"#ff8800\"".into(),
         ControlKind::Palette => "an array of colours".into(),

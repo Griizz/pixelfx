@@ -341,6 +341,18 @@ impl ControlsPanel {
                 let k = key.clone();
                 self.number(&key, (Range { min: f64::from(min), max: f64::from(max), step: 1.0 }, 0), current.as_f64().unwrap_or(f64::from(min)), window, cx, move |s, v, cx| s.set_control(&k, &json!(v.round()), cx)).into_any_element()
             }
+            ControlKind::Glow => {
+                let strength = current.as_f64().unwrap_or(0.0);
+                let on_value = row.default.as_f64().filter(|d| *d > 0.0).unwrap_or(1.0);
+                let (s, k) = (studio.clone(), key.clone());
+                let switch = Switch::new(format!("control-{key}-on")).checked(strength > 0.0).on_click(move |v, _, cx: &mut App| s.update(cx, |s, cx| s.set_control(&k, &json!(if *v { on_value } else { 0.0 }), cx)));
+                let mut col = div().flex().flex_col().gap_1().child(switch);
+                if strength > 0.0 {
+                    let k = key.clone();
+                    col = col.child(self.number(&key, (Range { min: 0.1, max: 2.0, step: 0.1 }, 1), strength, window, cx, move |s, v, cx| s.set_control(&k, &json!(v), cx)));
+                }
+                col.into_any_element()
+            }
             ControlKind::Flag => {
                 let (s, k) = (studio.clone(), key.clone());
                 Switch::new(format!("control-{key}")).checked(current.as_bool().unwrap_or(false)).on_click(move |v, _, cx: &mut App| s.update(cx, |s, cx| s.set_control(&k, &json!(*v), cx))).into_any_element()
