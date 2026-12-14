@@ -2,7 +2,7 @@
 // floor ring follow Sprite Fusion's open-source holy-light (https://www.spritefusion.com/pixel-art-vfx/holy-light),
 // MIT License, Copyright (c) 2026 Hugo Duprez.
 use super::lib_::{billow, both, drops_reach, lace, puff_reach, rg, ring, ring_reach, thrown, up, Drop, Drops, Launch, Mist, Puff, RingOpts, RippleOpts, Ripples, Spray};
-use pixelfx::core::bounds::{box_reach, ellipse_reach, flake, glow_reach, rect, sweep, twinkle, Fly};
+use pixelfx::core::bounds::{box_reach, ellipse_reach, flake, glow_reach, halo_reach, reach, rect, sweep, twinkle, Fly};
 use pixelfx::core::fx::Step;
 use pixelfx::core::js;
 use pixelfx::core::*;
@@ -27,18 +27,24 @@ pub static EFFECT: Effect = Effect {
             "spray": 1,
             "steam": 1,
             "rain": 40,
+            "column_glow": 1,
+            "blast_glow": 1,
+            "steam_glow": 1,
             "seed": 4
         }"##,
-        steps: &[("width", Step::Num(0.05)), ("spray", Step::Num(0.1)), ("steam", Step::Num(0.1))],
+        steps: &[("width", Step::Num(0.05)), ("spray", Step::Num(0.1)), ("steam", Step::Num(0.1)), ("column_glow", Step::Num(0.1))],
         controls: &[
             Control { key: "height", label: "Column height", group: "Column", help: "How high the water column blasts.", kind: ControlKind::Num { min: 50.0, max: 125.0, step: 1.0 } },
             Control { key: "width", label: "Column width", group: "Column", help: "How thick the column is.", kind: ControlKind::Num { min: 0.5, max: 1.3, step: 0.05 } },
+            Control { key: "spray", label: "Spray", group: "Column", help: "How much spray and foam the column sheds while it holds.", kind: ControlKind::Num { min: 0.0, max: 2.0, step: 0.1 } },
+            Control::glow("column_glow", "Column"),
             Control { key: "blast", label: "Blast drops", group: "Blast", help: "Drops flung high when it erupts.", kind: ControlKind::Count { min: 0, max: 100 } },
             Control { key: "blast_steam", label: "Blast steam", group: "Blast", help: "Clouds of steam rolling out at the eruption.", kind: ControlKind::Count { min: 0, max: 30 } },
-            Control { key: "spray", label: "Spray", group: "Column", help: "How much spray and foam the column sheds while it holds.", kind: ControlKind::Num { min: 0.0, max: 2.0, step: 0.1 } },
+            Control::glow("blast_glow", "Blast"),
             Control { key: "steam", label: "Steam", group: "Steam", help: "How much steam pours off the head.", kind: ControlKind::Num { min: 0.0, max: 2.5, step: 0.1 } },
             Control { key: "rain", label: "Collapse rain", group: "Steam", help: "Drops that rain down when the head falls apart.", kind: ControlKind::Count { min: 0, max: 100 } },
-            Control { key: "palette", label: "Water colours", group: "Water", help: "Ramp of the water, dark to bright.", kind: ControlKind::Palette },
+            Control::glow("steam_glow", "Steam"),
+            Control { key: "palette", label: "Water colours", group: "Colour", help: "Ramp of the water, dark to bright.", kind: ControlKind::Palette },
         ],
         ..Meta::DEFAULT
     },
@@ -56,18 +62,22 @@ const SPURTS: [[f64; 2]; 6] = [[0.46, 7.0], [0.72, 12.0], [0.92, 9.0], [1.04, 15
 const DIRS5: [[f64; 2]; 5] = [[1.0, 0.0], [-1.0, 0.0], [0.7, -0.7], [-0.7, -0.7], [0.0, -1.0]];
 const DRAG: f64 = 0.35;
 
-// the column: its half-width, the rows above its top the shade covers, the lights down it (radius: base, per width;
-// strength per width) and beside it (radius, strength), and the head's light (above the top, radius, strength)
+// the column: its half-width, the rows above its top the shade covers, and the pixels it, its head and the mound can
+// put inside one block of the halo's cells
 const COLUMN_HALF: f64 = 22.0;
 const COLUMN_TOP: f64 = 2.0;
-const COLUMN_LIGHT: (f64, f64, f64) = (16.0, 8.0, 0.12);
-const SHEEN: (f64, f64) = (26.0, 0.2);
-const HEAD_LIGHT: (f64, f64, f64) = (2.0, 38.0, 0.34);
-// the lights on the vent (y, radius, strength) and the pool (y, radius, strength)
+const COLUMN_PX: f64 = 1000.0;
+const MOUND_PX: f64 = 60.0;
+// the lights with no pixels of their own, on the vent and the pool (y, radius, strength): the column's
 const BASE_LIGHT: (f64, f64, f64) = (-2.0, 46.0, 0.24);
 const POOL_LIGHT: (f64, f64, f64) = (2.0, 60.0, 0.12);
-// the blast's flashes (y, radius, strength, life), its ring's reach and the ring thrown across the ground (start, growth)
-const FLASH: [(f64, f64, f64, f64); 2] = [(-26.0, 64.0, 0.85, 0.6), (-4.0, 28.0, 0.75, 0.1)];
+// the blast's burst at the vent: the circle's (y, radius) and the ellipse's (rx, ry) and the pixels it can put inside
+// one block of the halo's cells; the pixels of a drop, and of a ring or a landing's plink
+const BURST: [f64; 4] = [-4.0, 7.0, 12.0, 2.6];
+const BURST_PX: f64 = 150.0;
+const DROP_PX: f64 = 6.0;
+const RINGS_PX: f64 = 40.0;
+// its ring's reach and the ring thrown across the ground (start, growth)
 const BLAST_RING: f64 = 40.0;
 const WAVE: [f64; 2] = [6.0, 42.0];
 // the build-up: bubbles burst on the mound within `POP_R` of the vent, `POP_Y` up the page, of size `POP_SIZE`, their
@@ -122,43 +132,42 @@ const RAIN_H: [f64; 2] = [-8.0, 4.0];
 const RAIN_V: [f64; 2] = [15.0, 80.0];
 const RAIN_VH: [f64; 2] = [-40.0, 60.0];
 const COLLAPSE_STEAM: Puff = Puff { x: [-8.0, 8.0], y: [-6.0, 6.0], vx: [-34.0, 34.0], vy: [10.0, 26.0], r1: [9.0, 13.0], life: [0.8, 1.2], a: 0.18 };
-// where a drop lands: the ring's radius (dry, in the pool) and its growth per size, the plink's light and height; and
+// where a drop lands: the ring's radius (dry, in the pool) and its growth per size, and the plink's height; and
 // the drops it splits into (speed, speed up, and the height they start at)
 const LAND_R: (f64, f64) = (1.5, 2.5);
 const LAND_S: f64 = 1.6;
 const SIZE_MAX: f64 = 3.0;
-const PLINK_LIGHT: (f64, f64) = (4.0, 0.25);
 const PLINK_H: f64 = 3.0;
 const SPLIT_V: [f64; 2] = [8.0, 28.0];
 const SPLIT_VH: [f64; 2] = [45.0, 95.0];
 const SPLIT_H: f64 = 0.5;
 
-// the pool and its lights, the column (to its full height: the head's light tops it) and its lights, the flash, the
+// the pool and its lights, the column (to its full height) and what it lights, the burst, the
 // rings, and everything thrown: drops (run through the sim, with the drops they split into and where they land),
 // mist, stars and flakes. What a setting switches off adds nothing.
 fn extent(o: &Opts) -> Extent {
-    let (hmax, wd) = (o.num("height"), o.num("width"));
+    let hmax = o.num("height");
+    let (cg, bg) = (o.num("column_glow"), o.num("blast_glow"));
     let (spray, steam) = (o.num("spray"), o.num("steam"));
     let (blast, blast_steam, rain) = (o.num("blast"), o.num("blast_steam"), o.num("rain"));
     let pool = (0..=500).map(|i| pool_r(i as f64 / 100.0)).fold(0.0, f64::max);
     let mut e = ellipse_reach(0.0, 0.0, pool, pool * SY);
     for (y, r, k) in [BASE_LIGHT, POOL_LIGHT] {
-        e = e.union(glow_reach(0.0, y, r, k));
+        e = e.union(glow_reach(0.0, y, r, k * cg));
     }
-    for (y, r, k, _) in FLASH {
-        e = e.union(glow_reach(0.0, y, r, k));
-    }
-    // the column and the lights down it and on its head
-    e = e.union(box_reach(-COLUMN_HALF, -hmax - COLUMN_TOP, COLUMN_HALF, 0.0));
-    let line = [-hmax, 0.0];
-    e = e.union(sweep(glow_reach(0.0, 0.0, COLUMN_LIGHT.0 + COLUMN_LIGHT.1 * wd, COLUMN_LIGHT.2 * wd), [0.0; 2], line));
-    e = e.union(sweep(glow_reach(0.0, 0.0, SHEEN.0, SHEEN.1 * wd), [0.0; 2], line));
-    e = e.union(sweep(glow_reach(0.0, 0.0, HEAD_LIGHT.1, HEAD_LIGHT.2), [0.0; 2], [-hmax - HEAD_LIGHT.0, -HEAD_LIGHT.0]));
+    // the burst at the vent
+    let burst = reach(0.0, BURST[0], BURST[1]).union(ellipse_reach(0.0, 0.0, BURST[2], BURST[3]));
+    e = e.union(halo_reach(burst, BURST_PX, bg));
+    // the column, with its head and the mound it grows from, and what they light
+    let column = box_reach(-COLUMN_HALF, -hmax - COLUMN_TOP, COLUMN_HALF, 0.0);
+    e = e.union(column).union(halo_reach(column, COLUMN_PX, cg));
+    e = e.union(halo_reach(ellipse_reach(0.0, -3.0, 8.0, 6.0), MOUND_PX, cg));
     // the rings: the blast's, the wave, the head's across the pool, the bubbles'
-    e = e.union(ring_reach(0.0, 0.0, BLAST_RING, SY, 0.0, 1.0));
-    e = e.union(ring_reach(0.0, 0.5, WAVE[0] + WAVE[1], SY, 0.0, 0.0));
-    e = e.union(sweep(ring_reach(0.0, 0.0, pool, SY, 0.0, 0.0), HOLD_RING_AT, [HOLD_RING_AT[0] * SY, HOLD_RING_AT[1] * SY]));
-    e = e.union(sweep(ring_reach(0.0, 0.0, POP_RING[1], SY, 0.0, 0.0), [-POP_R, POP_R], [-POP_R * SY, POP_R * SY]));
+    let mut rings = ring_reach(0.0, 0.0, BLAST_RING, SY, 0.0);
+    rings = rings.union(ring_reach(0.0, 0.5, WAVE[0] + WAVE[1], SY, 0.0));
+    rings = rings.union(sweep(ring_reach(0.0, 0.0, pool, SY, 0.0), HOLD_RING_AT, [HOLD_RING_AT[0] * SY, HOLD_RING_AT[1] * SY]));
+    rings = rings.union(sweep(ring_reach(0.0, 0.0, POP_RING[1], SY, 0.0), [-POP_R, POP_R], [-POP_R * SY, POP_R * SY]));
+    e = e.union(rings).union(halo_reach(rings, RINGS_PX, bg));
     // the bubbles' dots, `POP_SIZE.1 + POP_OUT` out from where they burst
     let out = POP_SIZE[1] + POP_OUT;
     e = e.union(rect([-POP_R - out, POP_R + out], [-POP_R * SY - POP_Y[1] - out, POP_R * SY - POP_Y[0] + out]).grow(0.5));
@@ -180,19 +189,21 @@ fn extent(o: &Opts) -> Extent {
     }
     let (mut lx, mut lz) = ([f64::MAX, f64::MIN], [f64::MAX, f64::MIN]);
     let hull = |a: [f64; 2], b: [f64; 2]| [a[0].min(b[0]), a[1].max(b[1])];
+    let drops_px = DROP_PX * (blast + rain + 30.0) / 3.0;
     for l in &launches {
         let (fly, x, z) = drops_reach(SY, G, DRAG, l);
-        e = e.union(fly);
+        e = e.union(fly).union(halo_reach(fly, drops_px, bg));
         (lx, lz) = (hull(lx, x), hull(lz, z));
     }
     // the big ones split into small ones where they land
     let split = thrown(lx, lz, [SPLIT_H; 2], SPLIT_V, SPLIT_VH, 1.0, SMALL_LIFE);
     let (fly, x, z) = drops_reach(SY, G, DRAG, &split);
-    e = e.union(fly);
+    e = e.union(fly).union(halo_reach(fly, drops_px, bg));
     (lx, lz) = (hull(lx, x), hull(lz, z));
     // and make a ring and a plink where they land
-    let land = ring_reach(0.0, 0.0, LAND_R.1 + LAND_S * SIZE_MAX, SY, 0.0, 0.0).union(glow_reach(0.0, 0.0, PLINK_LIGHT.0, PLINK_LIGHT.1)).union(rect([0.0; 2], [-PLINK_H - 1.0, 0.0]).grow(0.5));
-    e = e.union(sweep(land, lx, [lz[0] * SY, lz[1] * SY]));
+    let land = ring_reach(0.0, 0.0, LAND_R.1 + LAND_S * SIZE_MAX, SY, 0.0).union(rect([0.0; 2], [-PLINK_H - 1.0, 0.0]).grow(0.5));
+    let land = sweep(land, lx, [lz[0] * SY, lz[1] * SY]);
+    e = e.union(land).union(halo_reach(land, RINGS_PX, bg));
     // the mist
     e = e.union(puff_reach(&MOUND, MOUND.x, up(MOUND.y), MOUND.vx, up(MOUND.vy)));
     e = e.union(puff_reach(&COLLAPSE_STEAM, COLLAPSE_STEAM.x, [-hmax + COLLAPSE_STEAM.y[0], COLLAPSE_STEAM.y[1]], COLLAPSE_STEAM.vx, up(COLLAPSE_STEAM.vy)));
@@ -233,7 +244,6 @@ struct Geyser {
     s: f64,
     ps: Particles,
     mist: Mist,
-    lights: Lights,
     rings: Ripples,
     plinks: Vec<Plink>,
     pops: Vec<Pop>,
@@ -249,6 +259,9 @@ struct Geyser {
     spray: f64,
     steam: f64,
     rain: usize,
+    column_glow: f64,
+    blast_glow: f64,
+    steam_glow: f64,
 }
 
 fn pool_r(tt: f64) -> f64 {
@@ -282,7 +295,8 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
     let r = Rng::new(o.num("seed"));
     let hmax = o.num("height");
     let s = o.num("seed");
-    let ps = Particles::new(ParticlesOpts { rng: Some(r.clone()), ..Default::default() });
+    let mut ps = Particles::new(ParticlesOpts { rng: Some(r.clone()), ..Default::default() });
+    ps.glow[P::STAR as usize] = o.num("blast_glow");
     let v0 = (2.0 * G * hmax).sqrt();
     Box::new(Geyser {
         c,
@@ -291,7 +305,6 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
         s,
         ps,
         mist: Mist::new(),
-        lights: Lights::new(),
         rings: Ripples::new(SY),
         plinks: Vec::new(),
         pops: Vec::new(),
@@ -307,6 +320,9 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
         spray: o.num("spray"),
         steam: o.num("steam"),
         rain: o.num("rain") as usize,
+        column_glow: o.num("column_glow"),
+        blast_glow: o.num("blast_glow"),
+        steam_glow: o.num("steam_glow"),
     })
 }
 
@@ -331,7 +347,7 @@ impl Geyser {
         let c = &self.c;
         let tau = |h: f64| (v0 - js::max(0.0, v0 * v0 - 2.0 * G * js::min(h, hmax * 0.96)).sqrt()) / G;
         let lv = [WHITE, c[6], c[5], c[4], c[3]];
-        p.shade(-COLUMN_HALF, -hh - COLUMN_TOP, COLUMN_HALF, 0.0, |x, y, out| {
+        p.glowing(self.column_glow, |p| p.shade(-COLUMN_HALF, -hh - COLUMN_TOP, COLUMN_HALF, 0.0, |x, y, out| {
             let h = -y;
             let v = h / hh;
             let sway = noise(t * 1.6 + h * 0.025, s + 5.0) * 2.5 * v;
@@ -365,8 +381,7 @@ impl Geyser {
             }
             out.c = lv[lvl.clamp(0, 4) as usize];
             0
-        });
-        p.glow_line(0.0, 0.0, 0.0, -hh, COLUMN_LIGHT.0 + COLUMN_LIGHT.1 * thin, c[5], COLUMN_LIGHT.2 * thin);
+        }));
     }
 
     // the head: water boiling over at the top and falling back round the column in an umbrella of streaks
@@ -408,28 +423,28 @@ impl Geyser {
             }
         }
         let dim = [c[0], c[1], c[2], c[3], c[3], c[4], c[5], c[5]];
-        for i in 0..12 {
-            let fi = i as f64;
-            let a = (fi / 12.0) * TAU + t * (if i % 2 != 0 { 1.3 } else { -1.1 });
-            let z = js::sin(a);
-            if (z < 0.0) != back {
-                continue;
+        // the boiling head throws light where it is in front of the column
+        p.glowing(if back { 0.0 } else { self.column_glow }, |p| {
+            for i in 0..12 {
+                let fi = i as f64;
+                let a = (fi / 12.0) * TAU + t * (if i % 2 != 0 { 1.3 } else { -1.1 });
+                let z = js::sin(a);
+                if (z < 0.0) != back {
+                    continue;
+                }
+                let rho = (3.0 + 7.0 * rand!(i, s)) * k;
+                let x = js::cos(a) * rho * 1.25 + noise(t * 3.0 + fi, s + 8.0) * 2.5;
+                let y = -hh + z * rho * 0.45 + (rho / 10.0) * 4.0 - 4.0 * (1.0 - rho / (10.0 * k)) + noise(t * 3.0 + fi + 50.0, s + 9.0) * 2.5;
+                let r = (2.0 + 2.6 * rand!(i, s + 2.0) + 0.7 * js::sin(t * 7.0 + fi)) * k;
+                if back {
+                    billow(p, x, y, r, &dim, 1.0);
+                } else {
+                    p.circle(x + r * 0.15, y + r * 0.25, r, c[4], 1.0);
+                    p.circle(x, y, r * 0.82, if rho > 6.0 * k { c[5] } else { c[6] }, 1.0);
+                    p.circle(x - r * 0.25, y - r * 0.3, r * 0.5, WHITE, 1.0);
+                }
             }
-            let rho = (3.0 + 7.0 * rand!(i, s)) * k;
-            let x = js::cos(a) * rho * 1.25 + noise(t * 3.0 + fi, s + 8.0) * 2.5;
-            let y = -hh + z * rho * 0.45 + (rho / 10.0) * 4.0 - 4.0 * (1.0 - rho / (10.0 * k)) + noise(t * 3.0 + fi + 50.0, s + 9.0) * 2.5;
-            let r = (2.0 + 2.6 * rand!(i, s + 2.0) + 0.7 * js::sin(t * 7.0 + fi)) * k;
-            if back {
-                billow(p, x, y, r, &dim, 1.0);
-            } else {
-                p.circle(x + r * 0.15, y + r * 0.25, r, c[4], 1.0);
-                p.circle(x, y, r * 0.82, if rho > 6.0 * k { c[5] } else { c[6] }, 1.0);
-                p.circle(x - r * 0.25, y - r * 0.3, r * 0.5, WHITE, 1.0);
-            }
-        }
-        if !back {
-            p.glow(0.0, -hh - HEAD_LIGHT.0, HEAD_LIGHT.1, c[5], HEAD_LIGHT.2 * k);
-        }
+        });
     }
 }
 
@@ -486,9 +501,7 @@ impl Sim for Geyser {
             }
         }
         if once(&mut self.done_erupt, t, ERUPT) {
-            // the blast: light, a ring thrown across the ground, water flung high, steam rolling out
-            self.lights.add(0.0, FLASH[0].0, FLASH[0].1, c[5], FLASH[0].2, FLASH[0].3);
-            self.lights.add(0.0, FLASH[1].0, FLASH[1].1, WHITE, FLASH[1].2, FLASH[1].3);
+            // the blast: a ring thrown across the ground, water flung high, steam rolling out
             self.rings.add(0.0, 0.0, 6.0, BLAST_RING, 1.2, &RippleOpts { n: 2.0, gap: 3.0, k: 1.2, hot: 0.12, glint: 1.0, ..RippleOpts::DEFAULT });
             for _ in 0..self.blast {
                 let a = r.range(0.0, TAU);
@@ -654,7 +667,6 @@ impl Sim for Geyser {
         self.rings.update(dt);
         self.mist.update(dt);
         self.ps.update(dt);
-        self.lights.update(dt);
     }
 
     fn has_draw_back(&self) -> bool {
@@ -679,14 +691,16 @@ impl Sim for Geyser {
                 }
             });
         }
-        self.rings.draw(p, c, -1.0);
-        let u = (t - ERUPT) / 0.4;
-        if u > 0.0 && u < 1.0 {
-            ring(p, 0.0, 0.5, WAVE[0] + WAVE[1] * ease::out_cubic(u), SY, 1.5 * (1.0 - u), c, &RingOpts { n: 3.0, gap: 1.6 + 2.0 * u, half: -1.0, hot: u < 0.3, seed: 9.0, ..RingOpts::DEFAULT });
-        }
+        p.glowing(self.blast_glow, |p| {
+            self.rings.draw(p, c, -1.0);
+            let u = (t - ERUPT) / 0.4;
+            if u > 0.0 && u < 1.0 {
+                ring(p, 0.0, 0.5, WAVE[0] + WAVE[1] * ease::out_cubic(u), SY, 1.5 * (1.0 - u), c, &RingOpts { n: 3.0, gap: 1.6 + 2.0 * u, half: -1.0, hot: u < 0.3, seed: 9.0, ..RingOpts::DEFAULT });
+            }
+        });
         p.on(Layer::Base);
         self.foam_head(p, self.top(t), head(t), true);
-        self.drops.draw(p, c, Some(Pass::Back));
+        p.glowing(self.blast_glow, |p| self.drops.draw(p, c, Some(Pass::Back)));
     }
 
     fn draw(&mut self, p: &mut Painter, _t: f64, _o: &Opts) {
@@ -697,11 +711,14 @@ impl Sim for Geyser {
         let hk = head(t);
         let k = clamp01(t / ERUPT);
         let thin = smooth(ERUPT, ERUPT + 0.12, t) * (1.0 - 0.55 * smooth(FALL, GONE, t)) * self.wd;
-        self.rings.draw(p, c, 1.0);
-        let u = (t - ERUPT) / 0.4;
-        if u > 0.0 && u < 1.0 {
-            ring(p, 0.0, 0.5, WAVE[0] + WAVE[1] * ease::out_cubic(u), SY, 1.5 * (1.0 - u), c, &RingOpts { n: 3.0, gap: 1.6 + 2.0 * u, half: 1.0, hot: u < 0.3, seed: 9.0, ..RingOpts::DEFAULT });
-        }
+        let (cg, bg) = (self.column_glow, self.blast_glow);
+        p.glowing(bg, |p| {
+            self.rings.draw(p, c, 1.0);
+            let u = (t - ERUPT) / 0.4;
+            if u > 0.0 && u < 1.0 {
+                ring(p, 0.0, 0.5, WAVE[0] + WAVE[1] * ease::out_cubic(u), SY, 1.5 * (1.0 - u), c, &RingOpts { n: 3.0, gap: 1.6 + 2.0 * u, half: 1.0, hot: u < 0.3, seed: 9.0, ..RingOpts::DEFAULT });
+            }
+        });
         // foam rides the pool round the foot of the column
         let fk = smooth(ERUPT, ERUPT + 0.3, t) * (1.0 - smooth(GONE - 0.3, 4.4, t));
         if fk > 0.0 {
@@ -712,6 +729,7 @@ impl Sim for Geyser {
             let beat = js::pow(js::max(0.0, js::sin(t * (8.0 + 18.0 * k * k))), 3.0);
             let rd = 4.0 + 3.5 * k + 1.5 * beat;
             let hd = 1.5 + 3.0 * k + 3.0 * beat;
+            p.glowing(cg, |p| {
             p.shade(-rd - 1.0, -hd - 1.0, rd + 1.0, 0.5, |x, y, out| {
                 let dx = x / rd;
                 let dy = y / hd;
@@ -742,11 +760,12 @@ impl Sim for Geyser {
                 0
             });
             p.px(-rd * 0.35, -hd * 0.6, WHITE);
-            p.glow(0.0, -5.0, 16.0 + 16.0 * k + 8.0 * beat, c[5], 0.06 + 0.12 * k + 0.12 * beat);
+            });
         }
         // spurts while it builds and sputters as it dies: a short white jet with a bead on top
         let sp = spurt(t);
         if sp > 1.0 && hh < 1.0 {
+            p.glowing(cg, |p| {
             p.shade(-2.0, -sp - 1.0, 2.0, 0.0, |x, y, out| {
                 let q = x / (1.0 + 0.8 * (1.0 + y / sp));
                 if q.abs() > 1.0 {
@@ -763,7 +782,7 @@ impl Sim for Geyser {
             });
             p.circle(0.0, -sp, 1.3, c[6], 1.0);
             p.px(0.0, -sp - 1.0, WHITE);
-            p.glow_line(0.0, 0.0, 0.0, -sp, 8.0, c[5], 0.3);
+            });
         }
         self.column(p, hh, thin);
         // the foot: billows boil out round it
@@ -784,34 +803,33 @@ impl Sim for Geyser {
                 p.dot(q.x + dx * (q.r + POP_OUT * g), q.y + dy * (q.r + POP_OUT * g), c[6], 1.0 - g);
             }
         }
-        for q in &self.plinks {
-            let g = q.age / 0.14;
-            if g < 0.5 {
-                p.px(q.x, q.y, WHITE);
+        p.glowing(bg, |p| {
+            for q in &self.plinks {
+                let g = q.age / 0.14;
+                p.glowing(1.0 - g, |p| {
+                    if g < 0.5 {
+                        p.px(q.x, q.y, WHITE);
+                    }
+                    if q.s > 1.0 {
+                        p.line(q.x, q.y - 1.0, q.x, q.y - 1.0 - 3.0 * (1.0 - g), if g < 0.4 { WHITE } else { c[6] }, 1.0);
+                    }
+                });
             }
-            if q.s > 1.0 {
-                p.line(q.x, q.y - 1.0, q.x, q.y - 1.0 - 3.0 * (1.0 - g), if g < 0.4 { WHITE } else { c[6] }, 1.0);
+            self.drops.draw(p, c, Some(Pass::Front));
+            // the blast's first two frames: a white burst at the vent
+            let f = (t - ERUPT) / 0.07;
+            if (0.0..1.0).contains(&f) {
+                p.circle(0.0, -4.0, 7.0 * (1.0 - f * 0.4), WHITE, 1.0);
+                let c6 = c[6];
+                p.ellipse(0.0, 0.0, 12.0, 2.6, move |d: f64, _: f64| if d < 0.6 { WHITE } else { c6 }, 1.0);
             }
-            p.glow(q.x, q.y, 4.0, c[5], 0.25 * (1.0 - g));
-        }
-        self.drops.draw(p, c, Some(Pass::Front));
-        // the blast's first two frames: a white burst at the vent
-        let f = (t - ERUPT) / 0.07;
-        if (0.0..1.0).contains(&f) {
-            p.circle(0.0, -4.0, 7.0 * (1.0 - f * 0.4), WHITE, 1.0);
-            let c6 = c[6];
-            p.ellipse(0.0, 0.0, 12.0, 2.6, move |d: f64, _: f64| if d < 0.6 { WHITE } else { c6 }, 1.0);
-        }
+        });
         // spray and glints
         p.on(Layer::Front);
-        self.ps.draw(p, None);
-        self.mist.draw(p, c[5]);
-        self.lights.draw(p);
-        // light: the column and its head, the pool round its foot
-        if hh > 1.0 {
-            p.glow_line(0.0, 0.0, 0.0, -hh, SHEEN.0, c[4], SHEEN.1 * thin);
-        }
-        p.glow(0.0, BASE_LIGHT.0, BASE_LIGHT.1, c[4], BASE_LIGHT.2 * js::max(hk, 0.3 * k * (if t < ERUPT { 1.0 } else { 0.0 })));
-        p.glow(0.0, POOL_LIGHT.0, POOL_LIGHT.1, c[3], POOL_LIGHT.2 * pool_k(t));
+        p.glowing(1.0, |p| self.ps.draw(p, None));
+        self.mist.draw(p, c[5], self.steam_glow);
+        // light with no pixels of its own: the pool round the foot of the column, which the column lights
+        p.glow(0.0, BASE_LIGHT.0, BASE_LIGHT.1, c[4], BASE_LIGHT.2 * js::max(hk, 0.3 * k * (if t < ERUPT { 1.0 } else { 0.0 })) * cg);
+        p.glow(0.0, POOL_LIGHT.0, POOL_LIGHT.1, c[3], POOL_LIGHT.2 * pool_k(t) * cg);
     }
 }

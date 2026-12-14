@@ -6,7 +6,7 @@
 
 #![allow(dead_code)]
 
-use pixelfx::core::bounds::{drift, ellipse_reach, glow_radius, glow_reach, reach, sweep, Fly};
+use pixelfx::core::bounds::{drift, ellipse_reach, glow_radius, reach, sweep, Fly};
 use pixelfx::core::extent::SIM_STEP;
 use pixelfx::core::js;
 use pixelfx::core::*;
@@ -64,7 +64,7 @@ pub struct Launch {
     pub life: f64,
 }
 
-/// What `Drops` of `launch` reach: what they draw (a bead and its glow) while they fly, and where they land (the ends
+/// What `Drops` of `launch` reach: what they draw (a bead) while they fly, and where they land (the ends
 /// of `x` and of `z`). Both ends of every launch range are run through the sim at `SIM_STEP`; the path is monotone in
 /// each of them, so the ends are the extremes.
 pub fn drops_reach(sy: f64, g: f64, drag: f64, l: &Launch) -> (Extent, [f64; 2], [f64; 2]) {
@@ -106,7 +106,7 @@ pub fn drops_reach(sy: f64, g: f64, drag: f64, l: &Launch) -> (Extent, [f64; 2],
             see(d.x, d.z, d.h, d.vx, d.vz, d.vh);
         }
     }
-    let bead = bead_reach(0.0, 0.0, speed).union(glow_reach(0.0, 0.0, 2.5 + l.s, 0.1 + 0.05 * l.s));
+    let bead = bead_reach(0.0, 0.0, speed);
     (sweep(bead, [seen[0], seen[2]], [seen[1], seen[3]]), land[0], land[1])
 }
 
@@ -190,7 +190,6 @@ impl Drops {
             let x = d.x;
             let y = d.z * self.sy - d.h;
             bead(p, x, y, d.vx, d.vz * self.sy - d.vh, d.s, c, js::min(1.0, d.life / 0.2));
-            p.glow(x, y, 2.5 + d.s, c[5], 0.1 + 0.05 * d.s);
         }
     }
 }
@@ -259,9 +258,6 @@ pub fn ring(p: &mut Painter, cx: f64, cy: f64, r: f64, sy: f64, k: f64, c: &[u32
             let x = cx + js::cos(a) * ra;
             let y = cy + s * ra * sy;
             p.dot(x, y, col, 1.0);
-            if j == 0.0 {
-                p.light(x, y, c[4], 0.3 * lit);
-            }
         }
         j += 1.0;
     }
@@ -269,21 +265,14 @@ pub fn ring(p: &mut Painter, cx: f64, cy: f64, r: f64, sy: f64, k: f64, c: &[u32
         let x = cx + js::cos(2.05) * r;
         let y = cy + js::sin(2.05) * r * sy;
         p.px(x, y, WHITE);
-        p.glow(x, y, 3.0 + glint * 2.0, c[5], 0.35 * glint);
     }
 }
 
 /// How far `ring` reaches around (cx, cy) with its outer crest at up to `r`: dots on an ellipse that wanders by `wob`
-/// (noise in -1..1), a light on each, and the glint (up to `glint`) at 2.05 rad.
-pub fn ring_reach(cx: f64, cy: f64, r: f64, sy: f64, wob: f64, glint: f64) -> Extent {
+/// (noise in -1..1). The light of its dots is the caller's `halo_reach`.
+pub fn ring_reach(cx: f64, cy: f64, r: f64, sy: f64, wob: f64) -> Extent {
     let ra = r + wob.abs();
-    let mut e = ellipse_reach(cx, cy, ra, ra * sy);
-    if glint > 0.0 {
-        // the glint sits on a ray from the centre: its glow lies between those at the centre and at `r`
-        let g = glow_reach(cx, cy, 3.0 + glint * 2.0, 0.35 * glint);
-        e = e.union(g).union(glow_reach(cx + js::cos(2.05) * r, cy + js::sin(2.05) * r * sy, 3.0 + glint * 2.0, 0.35 * glint));
-    }
-    e
+    ellipse_reach(cx, cy, ra, ra * sy)
 }
 
 /// `Ripples.add` options: `{ delay = 0, k = 1, n = 2, gap = 3, hot = 0.1, glint = 0 }`.
@@ -501,8 +490,8 @@ impl Mist {
             m.y += m.vy * dt;
         }
     }
-    /// haze: a color, 0 for none.
-    pub fn draw(&self, p: &mut Painter, haze: u32) {
+    /// haze: a color, 0 for none; `k` scales its raw glow (the puffs are vapour and throw none of their own).
+    pub fn draw(&self, p: &mut Painter, haze: u32, k: f64) {
         let was = p.layer();
         p.on(Layer::Front);
         for m in &self.list {
@@ -518,7 +507,7 @@ impl Mist {
             p.disc(m.x, m.y, r, m.c, |d: f64, _: f64| a * (1.0 - d * d) * (1.0 - d * 0.5));
             p.disc(m.x - r * 0.2, m.y - r * 0.32, r * 0.55, WHITE, |d: f64, _: f64| a * 0.25 * (1.0 - d) * (1.0 - d));
             if haze != 0 {
-                p.glow(m.x, m.y, r * HAZE.0, haze, (HAZE.1 * a) / m.a * js::min(1.0, m.a * HAZE.2));
+                p.glow(m.x, m.y, r * HAZE.0, haze, (HAZE.1 * a) / m.a * js::min(1.0, m.a * HAZE.2) * k);
             }
         }
         p.on(was);

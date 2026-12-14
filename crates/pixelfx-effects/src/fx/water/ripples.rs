@@ -1,5 +1,5 @@
 use super::lib_::{ring, ring_reach, RingOpts};
-use pixelfx::core::bounds::{ellipse_reach, glow_radius, glow_reach, rect};
+use pixelfx::core::bounds::{ellipse_reach, glow_reach, halo_reach, rect};
 use pixelfx::core::fx::Step;
 use pixelfx::core::js;
 use pixelfx::core::*;
@@ -22,18 +22,20 @@ pub static EFFECT: Effect = Effect {
             "lines": 2,
             "plink": 1,
             "glints": 10,
-            "glow": 1,
+            "rings_glow": 1,
+            "drop_glow": 1,
             "seed": 2
         }"##,
-        steps: &[("plink", Step::Num(0.1)), ("glow", Step::Num(0.1))],
+        steps: &[("plink", Step::Num(0.1)), ("rings_glow", Step::Num(0.1))],
         controls: &[
             Control { key: "rings", label: "Rings per loop", group: "Rings", help: "How many drops, and so rings, fall each loop.", kind: ControlKind::Count { min: 2, max: 8 } },
             Control { key: "spread", label: "Spread", group: "Rings", help: "How far each ring travels before it fades.", kind: ControlKind::Num { min: 20.0, max: 60.0, step: 1.0 } },
             Control { key: "lines", label: "Lines per ring", group: "Rings", help: "Crest lines in each ring.", kind: ControlKind::Count { min: 1, max: 3 } },
+            Control { key: "glints", label: "Glints", group: "Rings", help: "Glints that wink on the near crests.", kind: ControlKind::Count { min: 0, max: 30 } },
+            Control::glow("rings_glow", "Rings"),
             Control { key: "plink", label: "Drop height", group: "Drop", help: "How high the bead from each plink is thrown.", kind: ControlKind::Num { min: 0.0, max: 2.0, step: 0.1 } },
-            Control { key: "glints", label: "Glints", group: "Light", help: "Glints that wink on the near crests.", kind: ControlKind::Count { min: 0, max: 30 } },
-            Control { key: "glow", label: "Glow", group: "Light", help: "Strength of the cool light on the water.", kind: ControlKind::Num { min: 0.0, max: 2.0, step: 0.1 } },
-            Control { key: "palette", label: "Water colours", group: "Light", help: "Ramp of the water, dark to bright.", kind: ControlKind::Palette },
+            Control::glow("drop_glow", "Drop"),
+            Control { key: "palette", label: "Water colours", group: "Colour", help: "Ramp of the water, dark to bright.", kind: ControlKind::Palette },
         ],
         ..Meta::DEFAULT
     },
@@ -46,6 +48,8 @@ const D: f64 = 2.0;
 const SY: f64 = 0.26;
 const LIFE: f64 = 2.0;
 const PATCH: f64 = 64.0;
+// the pixels one line of a ring can put inside one block of the halo's cells
+const RINGS_PX: f64 = 30.0;
 
 // the rings' timing and size
 #[derive(Clone, Copy)]
@@ -67,28 +71,25 @@ fn power(a: f64) -> f64 {
 }
 
 // the rings' gap (base, per age) and wander (base, per age), the first radius, the drop's rise (speed, gravity), and
-// the lights (radius, strength): the drop's flash, a glint, the cool light and the bright heart of it
+// the lights (radius, strength) the rings throw on the water: the cool light and the bright heart of it
 const GAP: [f64; 2] = [3.0, 1.4];
 const WOB: [f64; 2] = [0.4, 1.1];
 const R0: f64 = 2.0;
 const PLINK: (f64, f64) = (90.0, 700.0);
-const FLASH: (f64, f64) = (8.0, 0.5);
-const GLINT_LIGHT: (f64, f64) = (5.0, 0.4);
 const COOL: (f64, f64) = (40.0, 0.14);
 const HEART: (f64, f64) = (14.0, 0.12);
 
 // the patch of water, the outermost ring (`rmax`, its crest wandering by up to the last `WOB`, with its glint), the
-// glints that ride it, the drop's bead at the top of its throw, and the lights
+// glints that ride it, the drop's bead at the top of its throw, and what the rings and the drop's fleck light
 fn extent(o: &Opts) -> Extent {
-    let (rmax, gl) = (o.num("spread"), o.num("glow"));
+    let (rmax, rg, dg) = (o.num("spread"), o.num("rings_glow"), o.num("drop_glow"));
     let mut e = ellipse_reach(0.0, 0.0, PATCH, PATCH * SY);
-    e = e.union(ring_reach(0.0, 0.0, rmax, SY, WOB[0] + LIFE * WOB[1], 1.0));
-    if o.num("glints") > 0.0 {
-        e = e.union(ellipse_reach(0.0, 0.0, rmax, rmax * SY).grow(glow_radius(GLINT_LIGHT.0, GLINT_LIGHT.1)));
-    }
+    let rings = ring_reach(0.0, 0.0, rmax, SY, WOB[0] + LIFE * WOB[1]);
+    e = e.union(rings).union(halo_reach(rings, RINGS_PX * o.num("lines") * js::max(1.0, o.num("rings") / 4.0), rg));
     let top = PLINK.0 * PLINK.0 * o.num("plink") * o.num("plink") / (2.0 * PLINK.1);
     e = e.union(rect([-1.0, 1.0], [-top - 1.0, 1.0]).grow(0.5));
-    e.union(glow_reach(0.0, 0.0, FLASH.0, FLASH.1)).union(glow_reach(0.0, 0.0, COOL.0, COOL.1 * gl)).union(glow_reach(0.0, 0.0, HEART.0, HEART.1 * gl))
+    e = e.union(halo_reach(rect([-1.0, 1.0], [0.0, 0.0]), 3.0, dg));
+    e.union(glow_reach(0.0, 0.0, COOL.0, COOL.1 * rg)).union(glow_reach(0.0, 0.0, HEART.0, HEART.1 * rg))
 }
 
 // the rings alive at t, newest first: [age, index]
@@ -146,41 +147,44 @@ fn surface(p: &mut Painter, c: &[u32], t: f64, cf: Cfg) {
     }
 }
 
-fn rings(p: &mut Painter, c: &[u32], t: f64, half: f64, cf: Cfg) {
-    for [a, i] in alive(t, cf.every) {
-        let r = radius(a, cf.rmax);
-        let k = power(a);
-        ring(
-            p,
-            0.0,
-            0.0,
-            r,
-            SY,
-            0.85 * k,
-            c,
-            &RingOpts { n: cf.lines, gap: GAP[0] + a * GAP[1], half, hot: a < 0.14, glint: if half > 0.0 && a > 0.1 { k } else { 0.0 }, seed: i + 1.0, wob: WOB[0] + a * WOB[1] },
-        );
-    }
+fn rings(p: &mut Painter, c: &[u32], t: f64, half: f64, cf: Cfg, gl: f64) {
+    p.glowing(gl, |p| {
+        for [a, i] in alive(t, cf.every) {
+            let r = radius(a, cf.rmax);
+            let k = power(a);
+            ring(
+                p,
+                0.0,
+                0.0,
+                r,
+                SY,
+                0.85 * k,
+                c,
+                &RingOpts { n: cf.lines, gap: GAP[0] + a * GAP[1], half, hot: a < 0.14, glint: if half > 0.0 && a > 0.1 { k } else { 0.0 }, seed: i + 1.0, wob: WOB[0] + a * WOB[1] },
+            );
+        }
+    });
 }
 
 pub fn draw_back(p: &mut Painter, t: f64, o: &Opts) {
     let c = fit(&o.ramp("palette"), 8);
     surface(p, &c, t, cfg(o));
-    rings(p, &c, t, -1.0, cfg(o));
+    rings(p, &c, t, -1.0, cfg(o), o.num("rings_glow"));
 }
 
 pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
     let c = fit(&o.ramp("palette"), 8);
     let s = o.num("seed");
-    let (cf, gl) = (cfg(o), o.num("glow"));
-    rings(p, &c, t, 1.0, cf);
+    let (cf, gl, dg) = (cfg(o), o.num("rings_glow"), o.num("drop_glow"));
+    rings(p, &c, t, 1.0, cf, gl);
     // each ring starts with a drop: a white fleck, a bead thrown up and back down, a little light
     for [a, _] in alive(t, cf.every) {
         if a < 0.08 {
-            p.px(0.0, 0.0, WHITE);
-            p.px(-1.0, 0.0, c[6]);
-            p.px(1.0, 0.0, c[6]);
-            p.glow(0.0, 0.0, FLASH.0, c[5], FLASH.1 * (1.0 - a / 0.08));
+            p.glowing(dg * (1.0 - a / 0.08), |p| {
+                p.px(0.0, 0.0, WHITE);
+                p.px(-1.0, 0.0, c[6]);
+                p.px(1.0, 0.0, c[6]);
+            });
         }
         let b = a - 0.04;
         let h = PLINK.0 * o.num("plink") * b - 0.5 * PLINK.1 * b * b;
@@ -202,13 +206,14 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
         }
         let x = js::cos(ang) * rr;
         let y = js::sin(ang) * rr * SY;
-        p.px(x, y, WHITE);
-        if k > 0.5 {
-            for [dx, dy] in [[1.0, 0.0], [-1.0, 0.0], [0.0, 1.0], [0.0, -1.0]] {
-                p.px(x + dx, y + dy, c[6]);
+        p.glowing(gl * k, |p| {
+            p.px(x, y, WHITE);
+            if k > 0.5 {
+                for [dx, dy] in [[1.0, 0.0], [-1.0, 0.0], [0.0, 1.0], [0.0, -1.0]] {
+                    p.px(x + dx, y + dy, c[6]);
+                }
             }
-        }
-        p.glow(x, y, GLINT_LIGHT.0, c[5], GLINT_LIGHT.1 * k);
+        });
     });
     // a cool light on the water, brightest where the rings start
     p.glow(0.0, 0.0, COOL.0, c[4], COOL.1 * gl);

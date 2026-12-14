@@ -2,7 +2,7 @@
 // refraction fleck, 2x2 and 1 px forms when small) and the surface line are adapted from Sprite Fusion's
 // open-source bubbles (https://www.spritefusion.com/pixel-art-vfx/bubbles), MIT License, Copyright (c) 2026 Hugo Duprez.
 use super::lib_::rock;
-use pixelfx::core::bounds::{glow_reach, rect, sweep};
+use pixelfx::core::bounds::{halo_reach, reach, rect, sweep};
 use pixelfx::core::fx::Step;
 use pixelfx::core::js;
 use pixelfx::core::*;
@@ -27,18 +27,22 @@ pub static EFFECT: Effect = Effect {
             "specks": 26,
             "shafts": 1,
             "tint": 1,
+            "bubbles_glow": 1,
+            "water_glow": 1,
             "seed": 4
         }"##,
-        steps: &[("small", Step::Num(0.05)), ("size", Step::Num(0.05)), ("speed", Step::Num(0.05)), ("shafts", Step::Num(0.1)), ("tint", Step::Num(0.05))],
+        steps: &[("small", Step::Num(0.05)), ("size", Step::Num(0.05)), ("speed", Step::Num(0.05)), ("shafts", Step::Num(0.1)), ("tint", Step::Num(0.05)), ("bubbles_glow", Step::Num(0.1))],
         controls: &[
             Control { key: "bubbles", label: "Bubbles", group: "Bubbles", help: "How many bubbles stream up from the vent.", kind: ControlKind::Count { min: 4, max: 100 } },
             Control { key: "small", label: "Fine bubbles", group: "Bubbles", help: "Share of the bubbles that are tiny; the rest are bigger.", kind: ControlKind::Num { min: 0.0, max: 1.0, step: 0.05 } },
             Control { key: "size", label: "Bubble size", group: "Bubbles", help: "How big the bubbles are.", kind: ControlKind::Num { min: 0.6, max: 1.6, step: 0.05 } },
             Control { key: "speed", label: "Rise speed", group: "Bubbles", help: "How fast the bubbles rise.", kind: ControlKind::Num { min: 0.5, max: 1.6, step: 0.05 } },
+            Control::glow("bubbles_glow", "Bubbles"),
             Control { key: "specks", label: "Specks", group: "Water", help: "Specks drifting in the water.", kind: ControlKind::Count { min: 0, max: 60 } },
             Control { key: "tint", label: "Water tint", group: "Water", help: "How deep the colour of the water is.", kind: ControlKind::Num { min: 0.0, max: 1.6, step: 0.05 } },
             Control { key: "shafts", label: "Light shafts", group: "Water", help: "Strength of the shafts of light from the surface.", kind: ControlKind::Num { min: 0.0, max: 2.0, step: 0.1 } },
-            Control { key: "palette", label: "Water colours", group: "Water", help: "Ramp of the water, dark to bright.", kind: ControlKind::Palette },
+            Control::glow("water_glow", "Water"),
+            Control { key: "palette", label: "Water colours", group: "Colour", help: "Ramp of the water, dark to bright.", kind: ControlKind::Palette },
         ],
         ..Meta::DEFAULT
     },
@@ -50,25 +54,24 @@ pub static EFFECT: Effect = Effect {
 const D: f64 = 4.0;
 const TOP: f64 = -92.0;
 const HALF: f64 = 48.0;
-/// the surface's two waves (amplitudes) and its glow (radius, strength)
+/// the surface's two waves (amplitudes) and the pixels its line can put inside one block of the halo's cells
 const SURF_WAVE: [f64; 2] = [1.1, 1.3];
-const SURF_LIGHT: (f64, f64) = (7.0, 0.22);
-/// the specks: the margin of the water they keep to, their sway, the y they start from and the depth they drift over,
-/// their glow
+const SURF_PX: f64 = 160.0;
+/// the specks: the margin of the water they keep to, their sway, and the y they start from and the depth they drift
+/// over
 const SPECK_EDGE: f64 = 6.0;
 const SPECK_SWAY: f64 = 3.0;
 const SPECK_Y: [f64; 2] = [6.0, 86.0];
-const SPECK_LIGHT: (f64, f64) = (3.0, 0.25);
 /// the bubbles: radius of the fine and the bigger ones, sideways drift and wobble (base, per radius), the swell on the
-/// way up, the squash, the glow (per radius, base) and its strength (base, lit)
+/// way up, the squash, the strength of their light (base, lit) and the pixels one puts in a block of the halo's cells
 const SMALL: [f64; 2] = [0.5, 1.4];
 const BIG: [f64; 2] = [1.6, 2.6];
 const DRIFT: f64 = 4.0;
 const WOBBLE: [f64; 2] = [0.8, 1.2];
 const SWELL: f64 = 0.45;
 const SQUASH: f64 = 0.12;
-const BUB_GLOW: (f64, f64) = (2.4, 2.0);
-const BUB_K: [f64; 2] = [0.12, 0.3];
+const BUB_K: [f64; 2] = [0.5, 1.0];
+const BUB_PX: f64 = 10.0;
 /// the pop: the ring's radius past the bubble's (base, growth) and the second fleck's rise (base, per k)
 const POP_RING: [f64; 2] = [1.0, 4.0];
 const POP_FLECK: [f64; 2] = [3.0, 5.0];
@@ -84,9 +87,13 @@ fn shaft(x: f64, y: f64, ph: f64) -> f64 {
     js::max(0.0, s - 0.35) / 0.65
 }
 
-// one bubble at (x, y), radius r, squash q
+// one bubble at (x, y), radius r, squash q, which flares in a shaft of light (`lit`)
 #[allow(clippy::too_many_arguments)]
 fn bubble(p: &mut Painter, c: &[u32], x: f64, y: f64, r: f64, q: f64, lit: f64) {
+    p.glowing(BUB_K[0] + BUB_K[1] * lit, |p| bubble_px(p, c, x, y, r, q, lit));
+}
+#[allow(clippy::too_many_arguments)]
+fn bubble_px(p: &mut Painter, c: &[u32], x: f64, y: f64, r: f64, q: f64, lit: f64) {
     if r < 0.9 {
         return p.px(
             x,
@@ -107,7 +114,6 @@ fn bubble(p: &mut Painter, c: &[u32], x: f64, y: f64, r: f64, q: f64, lit: f64) 
         p.px(bx + 1.0, by, c[6]);
         p.px(bx, by + 1.0, c[5]);
         p.px(bx + 1.0, by + 1.0, c[4]);
-        p.glow(x + 0.5, y + 0.5, 3.0, c[5], 0.12 + 0.2 * lit);
         return;
     }
     let rx = r * (1.0 + q);
@@ -131,7 +137,7 @@ fn bubble(p: &mut Painter, c: &[u32], x: f64, y: f64, r: f64, q: f64, lit: f64) 
             };
             p.put(sx, sy, col, 1.0);
         } else {
-            p.blend(px, py, c[5], 0.16 + 0.2 * lit);
+            p.glowing(0.0, |p| p.blend(px, py, c[5], 0.16 + 0.2 * lit));
         }
     });
     p.px(js::round(x - rx * 0.45), js::round(y - ry * 0.45), WHITE);
@@ -141,7 +147,6 @@ fn bubble(p: &mut Painter, c: &[u32], x: f64, y: f64, r: f64, q: f64, lit: f64) 
     if r >= 2.0 {
         p.px(js::round(x + rx * 0.5), js::round(y + ry * 0.5), c[6]);
     }
-    p.glow(x, y, r * BUB_GLOW.0 + BUB_GLOW.1, c[5], BUB_K[0] + BUB_K[1] * lit);
 }
 
 // the bubbles, from the vent's three mouths
@@ -169,29 +174,26 @@ fn each(t: f64, s: f64, n: usize, size: f64, speed: f64, small: f64, mut f: impl
     });
 }
 
-// the water and the surface along it (its wave, and the glow of every fourth cell); the specks; the bubbles, rising
-// from the mouths and swelling as they go (their glow is the widest part), and where each pops (a ring of up to
-// `POP_RING` past its radius and flecks)
+// the water and the surface along it (its wave and its light); the specks; the bubbles, rising from the mouths and
+// swelling as they go, and where each pops (a ring of up to `POP_RING` past its radius and flecks), with their light
 fn extent(o: &Opts) -> Extent {
     let (size, small) = (o.num("size"), o.num("small"));
+    let (bg, wg) = (o.num("bubbles_glow"), o.num("water_glow"));
     let wave = SURF_WAVE[0] + SURF_WAVE[1];
     // the water down to the caustics' last row, and the surface's dots (a cell more under it)
     let mut e = rect([-HALF, HALF], [TOP - wave - 1.0, 1.0]);
-    for xi in (-(HALF as i32)..HALF as i32).step_by(4) {
-        let x = xi as f64 + 0.5;
-        let k = SURF_LIGHT.1 * (1.0 - smooth(HALF - 12.0, HALF, x.abs()));
-        e = e.union(sweep(glow_reach(x, 0.0, SURF_LIGHT.0, k), [0.0; 2], [TOP - wave + 1.0, TOP + wave + 1.0]));
-    }
+    e = e.union(halo_reach(rect([-HALF, HALF], [TOP - wave, TOP + wave + 1.0]).grow(0.5), SURF_PX, wg));
     if o.num("specks") > 0.0 {
         let span = HALF - SPECK_EDGE + SPECK_SWAY;
-        e = e.union(sweep(glow_reach(0.0, 0.0, SPECK_LIGHT.0, SPECK_LIGHT.1), [-span, span], [TOP + SPECK_Y[0], TOP + SPECK_Y[0] + SPECK_Y[1]]));
+        let specks = rect([-span, span], [TOP + SPECK_Y[0], TOP + SPECK_Y[0] + SPECK_Y[1]]);
+        e = e.union(specks).union(halo_reach(specks, 1.0 + 0.2 * o.num("specks"), wg));
     }
     let r0 = size * if small >= 1.0 { SMALL[1] } else { BIG[1] };
     let r = r0 * (1.0 + SWELL);
     let x = MOUTHS.iter().fold(0.0_f64, |m, v| m.max(v.abs())) + DRIFT + WOBBLE[0] + r0 * WOBBLE[1];
-    // a bubble's centre is under the surface by its radius; its glow is wider than its body
-    let glow = glow_reach(0.0, 0.0, r * BUB_GLOW.0 + BUB_GLOW.1, BUB_K[0] + BUB_K[1]);
-    e = e.union(sweep(glow, [-x, x], [TOP - wave + r, -2.0]));
+    // a bubble's centre is under the surface by its radius
+    let bubbles = sweep(reach(0.0, 0.0, r), [-x, x], [TOP - wave + r, -2.0]);
+    e = e.union(bubbles).union(halo_reach(bubbles, BUB_PX * o.num("bubbles"), bg));
     // the pop at the surface: the ring and its flecks (the dome rises 0.9 r, the second fleck POP_FLECK)
     let w = r + POP_RING[0] + POP_RING[1];
     let up = js::max(0.9 * r, POP_FLECK[0] + 0.6 * POP_FLECK[1]);
@@ -201,7 +203,8 @@ fn extent(o: &Opts) -> Extent {
 pub fn draw_back(p: &mut Painter, t: f64, o: &Opts) {
     let c = fit(&o.ramp("palette"), 8);
     let ph = t / D;
-    let (tint, shafts) = (o.num("tint"), o.num("shafts"));
+    // the shafts have no pixels of their own: they are the surface's light, so they follow its glow
+    let (tint, shafts) = (o.num("tint"), o.num("shafts") * o.num("water_glow"));
     // the water: deeper toward the floor, light falling through it in shafts
     let mut yy = TOP - 2.0;
     while yy < 0.0 {
@@ -267,9 +270,9 @@ pub fn draw_back(p: &mut Painter, t: f64, o: &Opts) {
 pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
     let c = fit(&o.ramp("palette"), 8);
     let ph = t / D;
-    let s = o.num("seed");
+    let (s, bg, wg) = (o.num("seed"), o.num("bubbles_glow"), o.num("water_glow"));
     // specks drifting in the water, flaring in the light
-    cycle(t, D, o.num("specks") as usize, s + 7.0, D, |age, _, r, _| {
+    p.glowing(1.0, |p| cycle(t, D, o.num("specks") as usize, s + 7.0, D, |age, _, r, _| {
         let x = r.range(-HALF + SPECK_EDGE, HALF - SPECK_EDGE) + js::sin((age / D) * TAU + r.range(0.0, TAU)) * SPECK_SWAY;
         let y = TOP + SPECK_Y[0] + ((r.range(0.0, SPECK_Y[1]) + age * 4.0) % SPECK_Y[1]);
         let sh = shaft(x, y, ph);
@@ -277,23 +280,22 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
         if tw < -0.3 && sh < 0.2 {
             return;
         }
-        p.px(
-            x,
-            y,
-            if sh > 0.4 {
-                WHITE
-            } else if tw > 0.6 {
-                c[5]
-            } else {
-                c[4]
-            },
-        );
-        if sh > 0.4 {
-            p.glow(x, y, SPECK_LIGHT.0, c[5], SPECK_LIGHT.1 * sh);
-        }
-    });
+        p.glowing(if sh > 0.4 { wg * sh } else { 0.0 }, |p| {
+            p.px(
+                x,
+                y,
+                if sh > 0.4 {
+                    WHITE
+                } else if tw > 0.6 {
+                    c[5]
+                } else {
+                    c[4]
+                },
+            )
+        });
+    }));
     // the bubbles; when one reaches the surface it domes up, then pops with a ring and a couple of flecks
-    each(t, s, o.num("bubbles") as usize, o.num("size"), o.num("speed"), o.num("small"), |b| {
+    p.glowing(bg, |p| each(t, s, o.num("bubbles") as usize, o.num("size"), o.num("speed"), o.num("small"), |b| {
         let sy = surface_y(b.x, ph);
         if b.y > sy + b.r {
             bubble(p, &c, b.x, b.y, b.r, b.q, shaft(b.x, b.y, ph));
@@ -322,18 +324,17 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
                 }
             }
         }
-    });
+    }));
     // the surface: a lit line with glints running along it, a darker band under it
-    for xi in -48..48 {
-        let xx = xi as f64;
-        let x = xx + 0.5;
-        let y = surface_y(x, ph);
-        let e = 1.0 - smooth(HALF - 12.0, HALF, x.abs());
-        let glint = js::sin(x * 0.37 - ph * TAU * 3.0) * js::sin(x * 0.13 + ph * TAU) > 0.55;
-        p.dot(xx, y, if glint { WHITE } else { c[5] }, e * 1.3);
-        p.dot(xx, y + 1.0, c[3], e * 1.3);
-        if (xi & 3) == 0 {
-            p.glow(x, y + 1.0, SURF_LIGHT.0, c[5], (if glint { SURF_LIGHT.1 } else { 0.1 }) * e);
+    p.glowing(wg, |p| {
+        for xi in -48..48 {
+            let xx = xi as f64;
+            let x = xx + 0.5;
+            let y = surface_y(x, ph);
+            let e = 1.0 - smooth(HALF - 12.0, HALF, x.abs());
+            let glint = js::sin(x * 0.37 - ph * TAU * 3.0) * js::sin(x * 0.13 + ph * TAU) > 0.55;
+            p.dot(xx, y, if glint { WHITE } else { c[5] }, e * 1.3);
+            p.dot(xx, y + 1.0, c[3], e * 1.3);
         }
-    }
+    });
 }
