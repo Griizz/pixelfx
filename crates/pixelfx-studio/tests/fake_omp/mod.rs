@@ -15,6 +15,8 @@
 //! * `{"op":"stderr","text":".."}`: write a line to stderr.
 //! * `{"op":"args","has":[..]}`: every string of `has` must be among the arguments the fake was started with
 //!   (a session's `--session-id`, for instance).
+//! * `{"op":"wait_file","path":".."}`: wait until that file exists (a gate the test opens), then go on; it fails
+//!   after 30 s. Lets a test decide when the fake reaches its next step.
 //! * `{"op":"eof"}`: read until stdin closes. `{"op":"sleep","ms":n}`. `{"op":"exit","code":n}`.
 //!
 //! A mismatch makes the fake exit with code 3; every test ends by checking for a clean exit.
@@ -96,6 +98,16 @@ pub fn run_fake(script: &str) -> ! {
         match step["op"].as_str().unwrap() {
             "send" => write(&with_id(&captured, step).to_string()),
             "send_raw" => write(step["line"].as_str().unwrap()),
+            "wait_file" => {
+                let path = step["path"].as_str().unwrap();
+                let end = std::time::Instant::now() + Duration::from_secs(30);
+                while !std::path::Path::new(path).exists() {
+                    if std::time::Instant::now() > end {
+                        fail(format!("the gate {path} was never opened"));
+                    }
+                    thread::sleep(Duration::from_millis(5));
+                }
+            }
             "args" => {
                 let args: Vec<String> = std::env::args().collect();
                 for want in step["has"].as_array().unwrap() {

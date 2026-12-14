@@ -432,6 +432,41 @@ fn describer_startup() -> Vec<Value> {
     ])
 }
 
+/// A gate the test opens to let a fake `omp` go on (see `wait_file`): the test, not a clock, decides what comes first.
+struct Gate(PathBuf);
+
+impl Gate {
+    fn new(name: &str) -> Gate {
+        let p = std::env::temp_dir().join(format!("pixelfx-studio-gate-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_file(&p);
+        Gate(p)
+    }
+    /// The script step that waits for the gate.
+    fn wait(&self) -> Value {
+        json!({"op":"wait_file","path":self.0.to_str().unwrap()})
+    }
+    fn open(&self) {
+        std::fs::write(&self.0, "").unwrap();
+    }
+}
+
+impl Drop for Gate {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.0);
+    }
+}
+
+/// One request of the describer, answered with `text` once `gate` is open.
+fn describer_answer_gated(gate: &Gate, text: &str) -> Vec<Value> {
+    vec![
+        read(json!({"type":"prompt"})),
+        reply("prompt", ok("prompt", json!({"agentInvoked":true}))),
+        gate.wait(),
+        send(json!({"type":"message_end","messageId":"d1","message":{"role":"assistant","content":[{"type":"text","text":text}]}})),
+        reply("prompt", json!({"type":"prompt_result","agentInvoked":true,"status":"completed","sessionSettled":true})),
+    ]
+}
+
 /// One request of the describer, answered with `text` after `delay_ms`.
 fn describer_answer(delay_ms: u64, text: &str) -> Vec<Value> {
     vec![
@@ -443,6 +478,9 @@ fn describer_answer(delay_ms: u64, text: &str) -> Vec<Value> {
     ]
 }
 
+/// How many sentences the describers have handed to their chats (whether the chat kept them or not).
+static SENTENCES: AtomicUsize = AtomicUsize::new(0);
+
 thread_local! {
     static DESCRIBERS: std::cell::RefCell<Vec<Arc<Describer>>> = const { std::cell::RefCell::new(Vec::new()) };
 }
@@ -450,13 +488,17 @@ thread_local! {
 /// A chat with a describer of its own the way `Sessions` wires one: sentences and the model go to the chat.
 fn connect_described(main: &[Value], describer: Option<Describe>) -> Chat {
     let chat = Chat::new();
+    SENTENCES.store(0, Ordering::SeqCst);
     let describer = describer.map(|d| {
         let c = chat.clone();
         let sink: pixelfx_studio::describe::Sink = Arc::new(move |m| match m {
             Described::Model(m) => c.update(|s| s.describer_model = Some(m)),
-            Described::Sentence { id, text, .. } => c.update(|s| {
-                s.describe(&id, &text);
-            }),
+            Described::Sentence { id, text, .. } => {
+                c.update(|s| {
+                    s.describe(&id, &text);
+                });
+                SENTENCES.fetch_add(1, Ordering::SeqCst);
+            }
         });
         let d = Arc::new(Describer::new(d, sink));
         DESCRIBERS.with(|v| v.borrow_mut().push(d.clone()));
@@ -480,12 +522,15 @@ fn tool_rows(chat: &Chat) -> Vec<(String, Option<String>)> {
 
 fn a_tool_row_shows_its_placeholder_then_the_sentence_in_place() {
     let main = script([standard_startup(), turn_start(json!({"message":"go"})), assistant("a1", "Let me ", "look."), tool("t1", "read", json!({"path":"a/b.rs"}), "# x"), assistant("a2", "Done", "."), turn_end("completed"), vec![eof()]]);
-    let describer = script([describer_startup(), describer_answer(500, "\"Reading the torch effect's source.\""), vec![eof()]]);
+    // the describer holds its answer until the test has looked at the row
+    let gate = Gate::new("sentence");
+    let describer = script([describer_startup(), describer_answer_gated(&gate, "\"Reading the torch effect's source.\""), vec![eof()]]);
     let chat = connect_described(&main, described_by(&describer, 5000));
     chat.send("go", None, None, None).unwrap();
     assert!(chat.wait_for(T, |s| s.items().iter().any(|i| matches!(i, Item::Tool(_)))));
     let order = ["user: go", "assistant: Let me look.", "tool read Done", "assistant: Done."];
     assert_eq!(tool_rows(&chat), [("read a/b.rs".to_string(), None)], "until the sentence comes the row shows the call");
+    gate.open();
     turn_over(&chat, 1);
     assert!(chat.wait_for(T, |s| s.undescribed_tools() == 0), "{:?}", tool_rows(&chat));
     assert_eq!(tool_rows(&chat), [("Reading the torch effect's source.".to_string(), Some("Reading the torch effect's source.".to_string()))], "quotes of the model are dropped");
@@ -496,11 +541,13 @@ fn a_tool_row_shows_its_placeholder_then_the_sentence_in_place() {
 
 fn the_intent_of_the_call_is_its_placeholder_when_it_has_one() {
     let main = script([standard_startup(), turn_start(json!({"message":"go"})), tool("t1", "read", json!({"path":"a/b.rs","i":"Reading model role settings"}), "# x"), turn_end("completed"), vec![eof()]]);
-    let describer = script([describer_startup(), describer_answer(500, "Reading the role settings."), vec![eof()]]);
+    let gate = Gate::new("intent");
+    let describer = script([describer_startup(), describer_answer_gated(&gate, "Reading the role settings."), vec![eof()]]);
     let chat = connect_described(&main, described_by(&describer, 5000));
     chat.send("go", None, None, None).unwrap();
     turn_over(&chat, 1);
     assert_eq!(tool_rows(&chat), [("Reading model role settings".to_string(), None)]);
+    gate.open();
     assert!(chat.wait_for(T, |s| s.undescribed_tools() == 0));
     assert_eq!(tool_rows(&chat)[0].0, "Reading the role settings.");
     chat.read(|s| {
@@ -553,7 +600,8 @@ fn a_sentence_that_comes_after_a_new_session_is_dropped() {
         turn_end("completed"),
         vec![eof()],
     ]);
-    let describer = script([describer_startup(), describer_answer(1000, "Reading the file."), vec![eof()]]);
+    let gate = Gate::new("late");
+    let describer = script([describer_startup(), describer_answer_gated(&gate, "Reading the file."), vec![eof()]]);
     let chat = connect_described(&main, described_by(&describer, 5000));
     chat.send("go", None, None, None).unwrap();
     turn_over(&chat, 1);
@@ -561,7 +609,13 @@ fn a_sentence_that_comes_after_a_new_session_is_dropped() {
     let epoch = chat.read(|s| s.epoch());
     chat.start_over();
     assert!(chat.wait_for(T, |s| s.epoch() > epoch && s.items().len() == 1));
-    std::thread::sleep(Duration::from_millis(2000));
+    // only now the sentence comes, and the chat has been handed it
+    gate.open();
+    let end = Instant::now() + T;
+    while SENTENCES.load(Ordering::SeqCst) == 0 {
+        assert!(Instant::now() < end, "the sentence never came");
+        std::thread::sleep(Duration::from_millis(5));
+    }
     let rows = rows(&chat);
     assert!(rows.len() == 1 && rows[0].starts_with("notice: New session"), "the late sentence made no row and no change: {rows:?}");
     close_clean(&chat);
@@ -589,10 +643,16 @@ fn calls_that_wait_together_are_described_in_one_request() {
         turn_end("completed"),
         vec![eof()],
     ]);
-    // one prompt for all three: a second request would find the fake with nothing left to read, and it would exit
-    let describer = script([describer_startup(), describer_answer(0, "1. Reading a source file.\n2. Setting puffs to 12.\n3. Looking at the frames."), vec![eof()]]);
+    // one prompt for all three: a second request would find the fake with nothing left to read, and it would exit.
+    // The describer's `omp` does not come up (its first frame) until the test has seen all three calls, so they
+    // are all waiting when the describer starts; how fast the events arrive does not matter.
+    let gate = Gate::new("batch");
+    let describer = script([vec![gate.wait()], describer_startup(), describer_answer(0, "1. Reading a source file.\n2. Setting puffs to 12.\n3. Looking at the frames."), vec![eof()]]);
     let chat = connect_described(&main, described_by(&describer, 5000));
     chat.send("go", None, None, None).unwrap();
+    // a call's request is queued before its row is shown
+    assert!(chat.wait_for(T, |s| s.items().iter().filter(|i| matches!(i, Item::Tool(_))).count() == 3), "{:?}", rows(&chat));
+    gate.open();
     turn_over(&chat, 1);
     assert!(chat.wait_for(T, |s| s.undescribed_tools() == 0), "{:?}", tool_rows(&chat));
     let sentences: Vec<String> = tool_rows(&chat).into_iter().map(|r| r.0).collect();
