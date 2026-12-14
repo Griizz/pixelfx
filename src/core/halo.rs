@@ -42,6 +42,10 @@ pub(crate) struct Emit {
     acc: Vec<[f32; 3]>,
     lit: Dirty,
     cells: Vec<Cell>,
+    /// First and last emitting column of each row of `area` (scratch).
+    spans: Vec<(i64, i64)>,
+    /// The tent weight of each column of the cell being splatted (scratch).
+    tx: Vec<f32>,
 }
 
 #[derive(Clone, Copy, Debug, Default)]
@@ -55,7 +59,7 @@ struct Cell {
 
 impl Emit {
     pub(crate) fn new(n: usize) -> Emit {
-        Emit { rgb: vec![[0.0; 3]; n], mass: vec![0.0; n], area: Dirty::EMPTY, acc: vec![[0.0; 3]; n], lit: Dirty::EMPTY, cells: Vec::new() }
+        Emit { rgb: vec![[0.0; 3]; n], mass: vec![0.0; n], area: Dirty::EMPTY, acc: vec![[0.0; 3]; n], lit: Dirty::EMPTY, cells: Vec::new(), spans: Vec::new(), tx: Vec::new() }
     }
 
     #[inline]
@@ -112,6 +116,17 @@ fn gather(p: &Painter, e: &mut Emit, area: Rect) {
     // frame pixel (x, y) is at screen (x + fox, y + foy); cell i of level s covers screen [i * s + phx, ..)
     let (ax0, ay0, ax1, ay1) = (area.x as i64, area.y as i64, (area.x + area.w - 1) as i64, (area.y + area.h - 1) as i64);
     let mut cells = std::mem::take(&mut e.cells);
+    let mut spans = std::mem::take(&mut e.spans);
+    let mut txs = std::mem::take(&mut e.tx);
+    spans.clear();
+    for y in ay0..=ay1 {
+        let row = &e.mass[(y * w + ax0) as usize..=(y * w + ax1) as usize];
+        let first = row.iter().position(|&m| m > 0.0);
+        spans.push(match first {
+            Some(f) => (ax0 + f as i64, ax0 + row.iter().rposition(|&m| m > 0.0).unwrap() as i64),
+            None => (1, 0),
+        });
+    }
     for lvl in 0..LEVELS {
         let s = 1i64 << lvl;
         let sf = s as f32;
@@ -123,9 +138,10 @@ fn gather(p: &Painter, e: &mut Emit, area: Rect) {
         cells.clear();
         cells.resize(gw * gh, Cell::default());
         for y in ay0..=ay1 {
+            let (xa, xb) = spans[(y - ay0) as usize];
             let cy = ((y + foy - phy).div_euclid(s) - cy0) as usize;
             let oy = (y + foy - phy).rem_euclid(s) as f32 + 0.5;
-            for x in ax0..=ax1 {
+            for x in xa..=xb {
                 let i = (y * w + x) as usize;
                 let m = e.mass[i];
                 if m <= 0.0 {
@@ -180,18 +196,21 @@ fn gather(p: &Painter, e: &mut Emit, area: Rect) {
                     continue;
                 }
                 e.lit.grow(x0 as i32, y0 as i32, x1 as i32, y1 as i32);
+                // the tent is positive over one run of columns: keep just that run
+                txs.clear();
+                txs.extend((x0..=x1).map(|x| 3.0 - ((x - left) as f32 + 0.5 - rx).abs() * inv));
+                let Some(lo) = txs.iter().position(|&t| t > 0.0) else { continue };
+                let hi = txs.iter().rposition(|&t| t > 0.0).unwrap();
+                txs.truncate(hi + 1);
+                txs.drain(..lo);
                 for y in y0..=y1 {
                     let ty = 3.0 - ((y - top) as f32 + 0.5 - ry).abs() * inv;
                     if ty <= 0.0 {
                         continue;
                     }
-                    for x in x0..=x1 {
-                        let tx = 3.0 - ((x - left) as f32 + 0.5 - rx).abs() * inv;
-                        if tx <= 0.0 {
-                            continue;
-                        }
+                    let base = (y * w + x0) as usize + lo;
+                    for (a, &tx) in e.acc[base..base + txs.len()].iter_mut().zip(txs.iter()) {
                         let t = tx * ty;
-                        let a = &mut e.acc[(y * w + x) as usize];
                         a[0] += wr * t;
                         a[1] += wg * t;
                         a[2] += wb * t;
@@ -201,6 +220,8 @@ fn gather(p: &Painter, e: &mut Emit, area: Rect) {
         }
     }
     e.cells = cells;
+    e.spans = spans;
+    e.tx = txs;
 }
 
 /// Add the gathered light to the frame, less what the source pixels hide, and empty `e.acc`.
