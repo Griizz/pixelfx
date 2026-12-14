@@ -1,8 +1,7 @@
 // The cracks walking out from a point and the burst into tumbling shards, glints and light are adapted from
 // Sprite Fusion's open-source ice shatter (https://www.spritefusion.com/pixel-art-vfx/ice), MIT License,
 // Copyright (c) 2026 Hugo Duprez.
-use super::lib_::glow_ring_reach;
-use pixelfx::core::bounds::{bits, dust, ellipse_reach, glow_radius, glow_reach, mote, reach, shard, spark, twinkle, Fly};
+use pixelfx::core::bounds::{bits, dust, ellipse_reach, glow_reach, halo_reach, mote, reach, shard, spark, twinkle, Fly};
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -14,13 +13,14 @@ const SHATTER: f64 = 2.42;
 // the second hand ticks, each wait longer than the last, until time stops
 const TICKS: [f64; 8] = [0.36, 0.46, 0.57, 0.7, 0.85, 1.03, 1.24, 1.49];
 
-// what reaches: the face springing open (its overshoot), the glows round it and on the floor (radius in sizes or
-// cells, strength), the rings and flares it throws, the tick lights, stars and ripples, the lights at the freeze and
-// the shatter, the motes orbiting (outside the face, tilt, flattening), and what the shatter throws: shards and
-// chunks (speed, spread, rise, flattening, life, size; gravity, drag, bounce), stars, sparks and vapour
+// what reaches: the face springing open (its overshoot), the pool of light on the floor (radius, strength), the rings
+// and flares it throws, the tick stars and ripples, the motes orbiting (outside the face, tilt, flattening), and what
+// the shatter throws: shards and chunks (speed, spread, rise, flattening, life, size; gravity, drag, bounce), stars,
+// sparks and vapour; the pixels of each light source that can sit within one block of the halo's cells: the clock's
+// rings, ticks and hands, and the shatter's flare, ring, stars and sparks
 const OVERSHOOT: f64 = 2.6;
-const FACE_GLOW: (f64, f64) = (1.9, 0.32);
-const FACE_HALO: (f64, f64) = (7.0, 0.28);
+const CLOCK_PX: f64 = 800.0;
+const SHATTER_PX: f64 = 600.0;
 const FLOOR_GLOW: (f64, f64) = (40.0, 0.25);
 const OPEN_RING: (f64, f64) = (0.4, 1.2);
 const RING_THICK: f64 = 3.0;
@@ -31,14 +31,10 @@ const RIPPLE: (f64, f64) = (3.0, 24.0);
 const ORBIT: [f64; 2] = [5.0, 14.0];
 const ORBIT_TILT: f64 = 0.5;
 const ORBIT_FLAT: f64 = 0.3;
-const MOTE_GLOW: (f64, f64) = (5.0, 0.3);
-const TICK_LIGHT: (f64, f64) = (22.0, 0.6);
 const TICK_V: f64 = 30.0;
 const TICK_JIT: f64 = 15.0;
 const TICK_LIFE: f64 = 0.4;
 const TICK_SIZE: f64 = 1.3;
-const FREEZE_LIGHT: (f64, f64) = (70.0, 0.7);
-const SHATTER_LIGHTS: [(f64, f64); 2] = [(80.0, 0.8), (100.0, 0.6)];
 const SHARD_V: [f64; 2] = [40.0, 140.0];
 const SHARD_SPREAD: f64 = 25.0;
 const SHARD_RISE: [f64; 2] = [40.0, 120.0];
@@ -65,26 +61,23 @@ const VAPOUR_LIFT: [f64; 2] = [5.0, 20.0];
 const VAPOUR_LIFE: f64 = 1.0;
 const VAPOUR_SIZE: f64 = 6.0;
 
-// the face at the top of its overshoot with its glows, the rings, flares, ripples and lights round it, the motes
-// orbiting it and everything the ticks and the shatter throw (shards and chunks fall to the floor; the rest are
-// scanned as free flyers)
+// the face at the top of its overshoot, the rings, flares and ripples round it, the motes orbiting it and everything
+// the ticks and the shatter throw (shards and chunks fall to the floor; the rest are scanned as free flyers), and the
+// pool of light on the floor, which has no source drawn there: it stays a glow, at the clock's strength
 fn extent(o: &Opts) -> Extent {
     let rc = o.num("size");
     let s = (0..=200).map(|i| ease::out_back_s(i as f64 / 200.0, OVERSHOOT)).fold(1.0, f64::max);
-    let mut e = reach(0.0, CY, rc * s + 2.0).union(glow_reach(0.0, CY, rc * FACE_GLOW.0, FACE_GLOW.1 * s)).union(glow_ring_reach(0.0, CY, rc, FACE_HALO.0, FACE_HALO.1 * s));
-    e = e.union(glow_reach(0.0, -1.0, FLOOR_GLOW.0, FLOOR_GLOW.1));
-    e = e.union(reach(0.0, CY, (rc * (OPEN_RING.0 + OPEN_RING.1)).max(OPEN_FLARE + 2.0).max(SHATTER_FLARE + 2.0).max(rc + RIPPLE.0 + RIPPLE.1).max(rc + SHATTER_RING)));
-    for (r, k) in [FREEZE_LIGHT, SHATTER_LIGHTS[0], SHATTER_LIGHTS[1]] {
-        e = e.union(glow_reach(0.0, CY, r, k));
-    }
-    e = e.union(reach(0.0, CY, rc - 4.0 + glow_radius(TICK_LIGHT.0, TICK_LIGHT.1)));
+    let mut clock = reach(0.0, CY, (rc * s + 2.0).max(rc * (OPEN_RING.0 + OPEN_RING.1)).max(OPEN_FLARE + 2.0));
+    let mut shatter = reach(0.0, CY, (SHATTER_FLARE + 2.0).max(rc + SHATTER_RING));
+    let mut e = glow_reach(0.0, -1.0, FLOOR_GLOW.0, FLOOR_GLOW.1 * o.num("clock_glow"));
+    e = e.union(reach(0.0, CY, rc + RIPPLE.0 + RIPPLE.1));
     if o.num("motes") > 0.0 {
         let r = rc + ORBIT[1];
-        e = e.union(ellipse_reach(0.0, CY, r, r * js::hypot(ORBIT_TILT, ORBIT_FLAT)).grow(glow_radius(MOTE_GLOW.0, MOTE_GLOW.1)));
+        clock = clock.union(ellipse_reach(0.0, CY, r, r * js::hypot(ORBIT_TILT, ORBIT_FLAT)).grow(1.0));
     }
     let ring = rc + 1.0;
     let v = TICK_V + TICK_JIT;
-    e = e.union(twinkle(&Fly::at(0.0, CY, TICK_LIFE).x(-ring, ring).y(-ring, ring).speed([-v, v], [-v, v]), TICK_SIZE));
+    clock = clock.union(twinkle(&Fly::at(0.0, CY, TICK_LIFE).x(-ring, ring).y(-ring, ring).speed([-v, v], [-v, v]), TICK_SIZE));
     if o.num("shards") > 0.0 {
         let (vx, up) = (SHARD_V[1] + SHARD_SPREAD, SHARD_V[1] * SHARD_FLAT);
         let f = Fly::at(0.0, CY, SHARD_LIFE).x(-rc, rc).y(-rc, rc).speed([-vx, vx], [-(up + SHARD_RISE[1]), up - SHARD_RISE[0]]);
@@ -97,17 +90,19 @@ fn extent(o: &Opts) -> Extent {
     }
     if o.num("stars") > 0.0 {
         let f = Fly::at(0.0, CY, STAR_LIFE).polar([0.0, TAU], STAR_V);
-        e = e.union(twinkle(&f, STAR_SIZE)).union(mote(&f, STAR_SIZE));
+        shatter = shatter.union(twinkle(&f, STAR_SIZE)).union(mote(&f, STAR_SIZE));
     }
     if o.num("sparks") > 0.0 {
-        e = e.union(spark(&Fly::at(0.0, CY, SPARK_LIFE).polar([0.0, TAU], SPARK_V), 0.0));
+        shatter = shatter.union(spark(&Fly::at(0.0, CY, SPARK_LIFE).polar([0.0, TAU], SPARK_V), 0.0));
     }
     if o.num("vapour") > 0.0 {
         let from = rc * VAPOUR_FROM;
         let f = Fly::at(0.0, CY, VAPOUR_LIFE).x(-from, from).y(-from, from).speed([-VAPOUR_VX[1], VAPOUR_VX[1]], [-(VAPOUR_VY[1] + VAPOUR_LIFT[1]), VAPOUR_VY[1] - VAPOUR_LIFT[0]]);
         e = e.union(dust(&f, VAPOUR_SIZE));
     }
-    e
+    e = e.union(clock).union(shatter);
+    e = e.union(halo_reach(clock, CLOCK_PX, o.num("clock_glow")));
+    e.union(halo_reach(shatter, SHATTER_PX, o.num("shatter_glow")))
 }
 
 pub static EFFECT: Effect = Effect {
@@ -121,10 +116,11 @@ pub static EFFECT: Effect = Effect {
         fps: 30.0,
         bg: "ground",
         // palette: PAL.arcane
-        options: r##"{ "palette": ["#140a26", "#2b1252", "#481c88", "#6b2cc0", "#9a48ec", "#c684ff", "#ecc8ff", "#ffffff"], "size": 26, "motes": 14, "cracks": 7, "crack_length": 16, "shards": 64, "chunks": 10, "stars": 26, "sparks": 18, "vapour": 12, "seed": 14 }"##,
+        options: r##"{ "palette": ["#140a26", "#2b1252", "#481c88", "#6b2cc0", "#9a48ec", "#c684ff", "#ecc8ff", "#ffffff"], "size": 26, "motes": 14, "clock_glow": 1, "cracks": 7, "crack_length": 16, "shards": 64, "chunks": 10, "stars": 26, "sparks": 18, "vapour": 12, "shatter_glow": 1, "seed": 14 }"##,
         controls: &[
             Control { key: "size", label: "Clock size", group: "Clock", help: "Radius of the clock face.", kind: ControlKind::Num { min: 14.0, max: 34.0, step: 1.0 } },
             Control { key: "motes", label: "Orbiting motes", group: "Clock", help: "Motes circling the clock until time stops.", kind: ControlKind::Count { min: 0, max: 30 } },
+            Control::glow("clock_glow", "Clock"),
             Control { key: "cracks", label: "Cracks", group: "Cracks", help: "Cracks that walk out across the frozen face.", kind: ControlKind::Count { min: 1, max: 12 } },
             Control { key: "crack_length", label: "Crack length", group: "Cracks", help: "How far each crack runs.", kind: ControlKind::Num { min: 8.0, max: 28.0, step: 1.0 } },
             Control { key: "shards", label: "Shards", group: "Shatter", help: "Cold grey shards the face bursts into.", kind: ControlKind::Count { min: 0, max: 120 } },
@@ -132,6 +128,7 @@ pub static EFFECT: Effect = Effect {
             Control { key: "stars", label: "Colour stars", group: "Shatter", help: "Stars and motes of colour flung back into the world.", kind: ControlKind::Count { min: 0, max: 60 } },
             Control { key: "sparks", label: "Sparks", group: "Shatter", help: "Sparks flung out at the shatter.", kind: ControlKind::Count { min: 0, max: 40 } },
             Control { key: "vapour", label: "Vapour", group: "Shatter", help: "Wisps of cold vapour that lift away.", kind: ControlKind::Count { min: 0, max: 30 } },
+            Control::glow("shatter_glow", "Shatter"),
             Control { key: "palette", label: "Palette", group: "Colour", help: "Colours from dark to bright.", kind: ControlKind::Palette },
         ],
         ..Meta::DEFAULT
@@ -182,9 +179,12 @@ struct TimeStop {
     c: Vec<u32>,
     g: Vec<u32>,
     r: Rng,
+    // the tick stars, and what the shatter flings
     ps: Particles,
+    shatter_ps: Particles,
+    // the glow of the clock and of the shatter
+    glow: [f64; 2],
     bits: Bits,
-    lights: Lights,
     motes: Vec<Mote>,
     ix: f64,
     iy: f64,
@@ -236,12 +236,20 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
             rgb(l * 0.92, l * 0.96, js::min(255.0, l * 1.06))
         })
         .collect();
-    let ps = Particles::new(ParticlesOpts {
-        rng: Some(r.clone()),
-        ground: Some(Box::new(|_| 0.0)),
-        sparks: Some(vec![WHITE, c[6], c[5], c[4]]),
-        ..Default::default()
-    });
+    let make = || {
+        Particles::new(ParticlesOpts {
+            rng: Some(r.clone()),
+            ground: Some(Box::new(|_| 0.0)),
+            sparks: Some(vec![WHITE, c[6], c[5], c[4]]),
+            ..Default::default()
+        })
+    };
+    let (mut ps, mut shatter_ps) = (make(), make());
+    let glow = [o.num("clock_glow"), o.num("shatter_glow")];
+    ps.glow[P::STAR as usize] = glow[0];
+    for k in [P::STAR, P::MOTE, P::SPARK] {
+        shatter_ps.glow[k as usize] = glow[1];
+    }
     let bits = Bits::new(BitsOpts { ground: Some(Box::new(|_| 0.0)) });
     let motes = (0..o.num("motes") as usize)
         .map(|i| {
@@ -266,8 +274,9 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
         g,
         r,
         ps,
+        shatter_ps,
+        glow,
         bits,
-        lights: Lights::new(),
         motes,
         ix,
         iy,
@@ -295,7 +304,8 @@ impl TimeStop {
         if r < 1.0 {
             return;
         }
-        p.disc(0.0, cy, r, k[1], |d: f64, _: f64| 0.3 + 0.35 * d * d);
+        // the dark glass doesn't shine
+        p.glowing(0.0, |p| p.disc(0.0, cy, r, k[1], |d: f64, _: f64| 0.3 + 0.35 * d * d));
         p.ring(0.0, cy, r + 0.5, 1.0, k[6], 1.0);
         p.ring(0.0, cy, r - 1.5, 1.0, k[4], 1.0);
         p.ring(0.0, cy, r + 2.0, 1.0, k[3], 0.6);
@@ -359,9 +369,6 @@ impl TimeStop {
                 p.dot(js::cos(b) * m.r, CY + js::cos(b) * m.r * m.tilt + js::sin(b) * m.r * ORBIT_FLAT, if k < 2 { c[5] } else { c[4] }, (if back { 0.5 } else { 0.9 }) * (1.0 - kf / 4.0));
             }
         }
-        if !back {
-            p.glow(x, y, MOTE_GLOW.0, if cold { g[6] } else { c[6] }, MOTE_GLOW.1);
-        }
     }
 }
 
@@ -376,7 +383,6 @@ impl Sim for TimeStop {
         while self.ticked < TICKS.len() && t >= TICKS[self.ticked] {
             self.ticked += 1;
             let a = hand(t + 0.1);
-            self.lights.add(js::cos(a) * (rc - 4.0), CY + js::sin(a) * (rc - 4.0), TICK_LIGHT.0, c[6], TICK_LIGHT.1, 0.12);
             for _ in 0..3 {
                 let vx = js::cos(a) * TICK_V + r.range(-TICK_JIT, TICK_JIT);
                 let vy = js::sin(a) * TICK_V + r.range(-TICK_JIT, TICK_JIT);
@@ -388,12 +394,9 @@ impl Sim for TimeStop {
         }
         if !self.frozen && t >= FREEZE {
             self.frozen = true;
-            self.lights.add(0.0, CY, FREEZE_LIGHT.0, WHITE, FREEZE_LIGHT.1, 0.2);
         }
         if !self.shattered && t >= SHATTER {
             self.shattered = true;
-            self.lights.add(0.0, CY, SHATTER_LIGHTS[0].0, WHITE, SHATTER_LIGHTS[0].1, 0.16);
-            self.lights.add(0.0, CY, SHATTER_LIGHTS[1].0, c[5], SHATTER_LIGHTS[1].1, 0.6);
             // the face bursts into shards and chunks, cold grey; colour sparks back into the world around them
             for _ in 0..shards {
                 let a = r.range(0.0, TAU);
@@ -445,13 +448,13 @@ impl Sim for TimeStop {
                 let life = r.range(0.4, STAR_LIFE);
                 let col = r.pick(&[WHITE, c[6], c[5]]);
                 let size = r.range(0.8, STAR_SIZE);
-                self.ps.spawn(if i % 2 != 0 { P::STAR } else { P::MOTE }, 0.0, CY, js::cos(a) * sp, js::sin(a) * sp, life, col, size, 0.0, 0);
+                self.shatter_ps.spawn(if i % 2 != 0 { P::STAR } else { P::MOTE }, 0.0, CY, js::cos(a) * sp, js::sin(a) * sp, life, col, size, 0.0, 0);
             }
             for _ in 0..sparks {
                 let a = r.range(0.0, TAU);
                 let sp = r.range(SPARK_V[0], SPARK_V[1]);
                 let life = r.range(0.2, SPARK_LIFE);
-                self.ps.spawn(P::SPARK, 0.0, CY, js::cos(a) * sp, js::sin(a) * sp, life, WHITE, 1.0, 0.0, 0);
+                self.shatter_ps.spawn(P::SPARK, 0.0, CY, js::cos(a) * sp, js::sin(a) * sp, life, WHITE, 1.0, 0.0, 0);
             }
             // the stopped time it held lifts away as a cold vapour
             for _ in 0..vapour {
@@ -462,12 +465,12 @@ impl Sim for TimeStop {
                 let life = r.range(0.6, VAPOUR_LIFE);
                 let col = if r.chance(0.5) { g[5] } else { c[4] };
                 let size = r.range(3.0, VAPOUR_SIZE);
-                self.ps.spawn(P::VAPOUR, js::cos(a) * d, CY + js::sin(a) * d, vx, vy, life, col, size, 0.0, 0);
+                self.shatter_ps.spawn(P::VAPOUR, js::cos(a) * d, CY + js::sin(a) * d, vx, vy, life, col, size, 0.0, 0);
             }
         }
         self.bits.update(dt);
         self.ps.update(dt);
-        self.lights.update(dt);
+        self.shatter_ps.update(dt);
     }
 
     fn has_draw_back(&self) -> bool {
@@ -479,12 +482,12 @@ impl Sim for TimeStop {
         let k = smooth(0.0, OPEN, t) * (1.0 - smooth(SHATTER, SHATTER + 0.5, t));
         let cold = t >= FREEZE;
         if k > 0.0 {
-            p.glow(0.0, -1.0, FLOOR_GLOW.0, if cold { g[5] } else { c[4] }, FLOOR_GLOW.1 * k);
+            p.glow(0.0, -1.0, FLOOR_GLOW.0, if cold { g[5] } else { c[4] }, FLOOR_GLOW.1 * k * self.glow[0]);
         }
         // the motes behind the face
         if t < SHATTER {
             for m in &self.motes {
-                self.draw_mote(p, m, true);
+                p.glowing(self.glow[0], |p| self.draw_mote(p, m, true));
             }
         }
     }
@@ -498,20 +501,20 @@ impl Sim for TimeStop {
             let white = (FREEZE..FREEZE + 0.06).contains(&t) || t >= SHATTER - 0.05;
             let whites = vec![WHITE; g.len()];
             let k: &[u32] = if white { &whites } else if cold { g } else { c };
-            self.face(p, k, s, clamp((t - CRACK) / 0.18, 0.0, 1.0));
-            p.glow(0.0, CY, rc * FACE_GLOW.0, if cold { g[5] } else { c[4] }, FACE_GLOW.1 * s);
-            p.glow_ring(0.0, CY, rc, FACE_HALO.0, if cold { g[6] } else { c[5] }, FACE_HALO.1 * s);
+            p.glowing(self.glow[0], |p| self.face(p, k, s, clamp((t - CRACK) / 0.18, 0.0, 1.0)));
             for m in &self.motes {
-                self.draw_mote(p, m, false);
+                p.glowing(self.glow[0], |p| self.draw_mote(p, m, false));
             }
         }
         // springing open: a ring thrown out and a flare
         if t < 0.35 {
             let q = t / 0.35;
-            p.ring(0.0, CY, rc * (OPEN_RING.0 + OPEN_RING.1 * ease::out_cubic(q)), js::max(1.0, RING_THICK * (1.0 - q)), if q < 0.3 { WHITE } else { c[6] }, 1.2 - q);
-            if q < 0.5 {
-                flare(p, 0.0, CY, OPEN_FLARE * (1.0 - q * 2.0) + 2.0, 1.0 - q * 2.0, c);
-            }
+            p.glowing(self.glow[0], |p| {
+                p.ring(0.0, CY, rc * (OPEN_RING.0 + OPEN_RING.1 * ease::out_cubic(q)), js::max(1.0, RING_THICK * (1.0 - q)), if q < 0.3 { WHITE } else { c[6] }, 1.2 - q);
+                if q < 0.5 {
+                    flare(p, 0.0, CY, OPEN_FLARE * (1.0 - q * 2.0) + 2.0, 1.0 - q * 2.0, c);
+                }
+            });
         }
         // a ripple of time off each tick, on the clock's own slowing time
         if t < SHATTER {
@@ -528,11 +531,13 @@ impl Sim for TimeStop {
         }
         if (SHATTER..SHATTER + 0.2).contains(&t) {
             let q = (t - SHATTER) / 0.2;
-            flare(p, 0.0, CY, SHATTER_FLARE * (1.0 - q) + 2.0, 1.0 - q, c);
-            p.ring(0.0, CY, rc + SHATTER_RING * ease::out_cubic(q), js::max(1.0, RING_THICK * (1.0 - q)), WHITE, 1.2 - q);
+            p.glowing(self.glow[1], |p| {
+                flare(p, 0.0, CY, SHATTER_FLARE * (1.0 - q) + 2.0, 1.0 - q, c);
+                p.ring(0.0, CY, rc + SHATTER_RING * ease::out_cubic(q), js::max(1.0, RING_THICK * (1.0 - q)), WHITE, 1.2 - q);
+            });
         }
         self.bits.draw(p);
-        self.ps.draw(p, None);
-        self.lights.draw(p);
+        p.glowing(1.0, |p| self.ps.draw(p, None));
+        p.glowing(1.0, |p| self.shatter_ps.draw(p, None));
     }
 }

@@ -2,7 +2,7 @@
 // rings shocking out across the floor) is adapted from Sprite Fusion's open-source holy light
 // (https://www.spritefusion.com/pixel-art-vfx/holy-light), MIT License, Copyright (c) 2026 Hugo Duprez.
 use super::lib_::{bayer, floor_ring, glyph};
-use pixelfx::core::bounds::{cell_box, drift, ellipse_reach, glow_radius, glow_reach, mote, reach, spark, twinkle, Fly, EMBER};
+use pixelfx::core::bounds::{cell_box, drift, ellipse_reach, glow_reach, halo_reach, mote, reach, spark, twinkle, Fly, EMBER};
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -22,31 +22,27 @@ const BREAK: f64 = 2.42;
 const GONE: f64 = 3.45;
 const END: f64 = 3.9;
 
-// what reaches: the runes (rise, its overshoot, the sparkle and glow on them), the column (how far it swells at the
-// flash and at its foot, the glow along it: radius per width, radius added, strength), the halos (width, growth,
-// flattening, climb), glows at the foot and high up, the thread's glows (the tip stops short of the top), the shock
-// (outer radius in rings), lights (height, radius, strength), the flash, the pens, and the floor glows; and what flies:
-// the pens' glitter, light gathering, sparks, stars, twinkles, glints, the column's stars and motes, and the break-up
+// what reaches: the runes (rise, its overshoot, the sparkle on them), the column (how far it swells at the flash and
+// at its foot), the halos (width, growth, flattening, climb), the thread (the tip stops short of the top), the shock
+// (outer radius in rings), the flash, the pens, and the floor's pools of light, which have no source drawn there; and
+// what flies: the pens' glitter, light gathering, sparks, stars, twinkles, glints, the column's stars and motes, and
+// the break-up; the pixels of each light source that can sit within one block of the halo's cells: the circle's runes
+// and pens, the column (a solid beam), the flash and the break-up
 const FLASH_LEVEL: f64 = 1.2;
 const RUNE_RISE: f64 = 3.0;
 const RUNE_OVERSHOOT: f64 = 2.4;
 const RUNE_SPARK: f64 = 4.0;
-const RUNE_GLOW: f64 = 8.0;
+const CIRCLE_PX: f64 = 300.0;
+const COLUMN_PX: f64 = 5000.0;
+const FLASH_PX: f64 = 500.0;
+const BREAKUP_PX: f64 = 100.0;
 const SURGE: f64 = 0.38;
 const FOOT: f64 = 0.5;
-const COLUMN_GLOW: (f64, f64, f64) = (2.4, 6.0, 0.3);
 const HALO: (f64, f64) = (1.4, 0.35);
 const HALO_FLAT: f64 = 0.3;
 const HALO_RISE: f64 = 120.0;
-const FOOT_GLOW: (f64, f64) = (34.0, 0.45);
-const HIGH_GLOW: (f64, f64) = (70.0, 0.25);
 const THREAD_TIP: f64 = 10.0;
-const THREAD_GLOW: [(f64, f64); 2] = [(9.0, 0.5), (24.0, 0.4)];
 const SHOCK: f64 = 2.0;
-const LIGHT_HIGH: (f64, f64, f64) = (56.0, 104.0, 0.9);
-const LIGHT_LOW: (f64, f64, f64) = (5.0, 36.0, 0.8);
-const FLASH_GLOW: (f64, f64, f64) = (26.0, 56.0, 0.5);
-const PEN_GLOW: (f64, f64) = (7.0, 0.45);
 const FLOOR: (f64, f64) = (1.3, 0.28);
 const SIDE: (f64, f64, f64) = (0.6, 0.7, 0.12);
 const GLITTER_VX: f64 = 12.0;
@@ -104,71 +100,69 @@ const PUFF_RISE: [f64; 2] = [10.0, 40.0];
 const PUFF_LIFE: f64 = 0.55;
 const PUFF_SIZE: f64 = 1.6;
 
-// the floor's rings, the runes at their highest, the column at its widest (swelled at the flash and at its foot) with
-// the glows along it, the halos, thread and glows, the shock, lights, flash, pens and floor glows; and everything
-// thrown, scanned as free flyers (the pens' glitter as embers; the light that gathers stays in the ring's box)
+// the floor's rings, the runes at their highest, the column at its widest (swelled at the flash and at its foot), the
+// halos, thread, shock, flash and pens; the pools of light on the floor, which stay glows, at the circle's strength;
+// and everything thrown, scanned as free flyers (the pens' glitter as embers; the light that gathers stays in the
+// ring's box)
 fn extent(o: &Opts) -> Extent {
     let sz = o.num("radius");
     let (w, top) = (o.num("column_width"), o.num("column_height"));
     let (ro, rn) = (R * sz, RR * sz);
+    let g = o.num("circle_glow");
     let rise = (0..=100).map(|i| RUNE_RISE * ease::out_back_s(i as f64 / 100.0, RUNE_OVERSHOOT)).fold(0.0, f64::max);
     let mut e = ellipse_reach(0.0, 0.0, ro + 1.0, ro * SY + 1.0);
-    e = e.union(ellipse_reach(0.0, 0.0, ro, ro * SY).grow(glow_radius(4.0 + 2.0 * 2.0, 0.5).max(glow_radius(PEN_GLOW.0, PEN_GLOW.1))));
-    let rune_glow = glow_radius(4.0 + 2.0 * js::round(RUNE_SPARK + 1.0), 0.5).max(glow_radius(RUNE_GLOW, 0.3 + 0.3 * FLASH_LEVEL));
-    e = e.union(ellipse_reach(0.0, -(rise + 3.5), rn, rn * SY).grow(rune_glow)).union(ellipse_reach(0.0, 0.0, rn, rn * SY).grow(6.0));
+    let mut circle = ellipse_reach(0.0, 0.0, ro, ro * SY).grow(2.0 + 2.0 * 2.0);
+    circle = circle.union(ellipse_reach(0.0, -(rise + 3.5), rn, rn * SY).grow(4.0 + 2.0 * js::round(RUNE_SPARK + 1.0)));
+    e = e.union(ellipse_reach(0.0, 0.0, rn, rn * SY).grow(6.0));
     let ww = w * (1.0 + SURGE) * (1.0 + FOOT);
-    e = e.union(cell_box(-ww * 1.3 - 1.0, -top, ww * 1.3 + 1.0, 3.0));
-    // a glow sits at a height below `top - 8 - ww * 2.4`, so the higher it is the smaller it is: the top is that of the
-    // smallest
-    let wide = glow_radius(ww * COLUMN_GLOW.0 + COLUMN_GLOW.1, COLUMN_GLOW.2) + 0.5;
-    e = e.union(Extent::new(wide, top - 8.0 + glow_radius(COLUMN_GLOW.1, COLUMN_GLOW.2) + 0.5, wide, 3.0 + wide));
+    let mut column = cell_box(-ww * 1.3 - 1.0, -top, ww * 1.3 + 1.0, 3.0);
     if o.num("halos") > 0.0 {
         let rx = w * HALO.0 * (1.0 + HALO.1);
-        e = e.union(cell_box(-rx, -3.0 - HALO_RISE - rx * HALO_FLAT, rx, -3.0 + rx * HALO_FLAT).grow(1.0));
+        column = column.union(cell_box(-rx, -3.0 - HALO_RISE - rx * HALO_FLAT, rx, -3.0 + rx * HALO_FLAT).grow(1.0));
     }
-    e = e.union(glow_reach(0.0, -4.0, FOOT_GLOW.0, FOOT_GLOW.1)).union(glow_reach(0.0, -60.0, HIGH_GLOW.0, HIGH_GLOW.1));
-    e = e.union(glow_reach(0.0, -(top - THREAD_TIP), THREAD_GLOW[0].0, THREAD_GLOW[0].1)).union(glow_reach(0.0, -6.0, THREAD_GLOW[1].0, THREAD_GLOW[1].1));
     e = e.union(ellipse_reach(0.0, 0.0, ro * SHOCK, ro * SHOCK * SY));
-    for (up, r, k) in [LIGHT_HIGH, LIGHT_LOW] {
-        e = e.union(glow_reach(0.0, -up, r, k));
-    }
-    e = e.union(reach(0.0, -8.0, o.num("flash") + 1.0)).union(glow_reach(0.0, -FLASH_GLOW.0, FLASH_GLOW.1, FLASH_GLOW.2));
-    e = e.union(glow_reach(0.0, 0.0, ro * FLOOR.0, FLOOR.1 * FLASH_LEVEL));
+    let mut flash = reach(0.0, -8.0, o.num("flash") + 1.0);
+    e = e.union(glow_reach(0.0, 0.0, ro * FLOOR.0, FLOOR.1 * FLASH_LEVEL * g));
     for s in [-1.0, 1.0] {
-        e = e.union(glow_reach(s * ro * SIDE.0, 1.0, ro * SIDE.1, SIDE.2 * FLASH_LEVEL));
+        e = e.union(glow_reach(s * ro * SIDE.0, 1.0, ro * SIDE.1, SIDE.2 * FLASH_LEVEL * g));
     }
     // pens' glitter, from the rings and the hexagram, and the light gathering along the floor
     let f = Fly::at(0.0, -1.0, GLITTER_LIFE).x(-ro, ro).y(-ro * SY, ro * SY).speed([-GLITTER_VX, GLITTER_VX], [-GLITTER_VY[1], -GLITTER_VY[0]]);
-    e = e.union(drift(&f, EMBER.ax, EMBER.ay, EMBER.drag, EMBER.drag).grow(glow_radius(4.0, 0.35) + 1.0));
-    e = e.union(ellipse_reach(0.0, -1.0, ro * GATHER[1], ro * GATHER[1] * SY).grow(8.0));
+    circle = circle.union(drift(&f, EMBER.ax, EMBER.ay, EMBER.drag, EMBER.drag).grow(5.0));
+    flash = flash.union(ellipse_reach(0.0, -1.0, ro * GATHER[1], ro * GATHER[1] * SY).grow(8.0));
     if o.num("flash_sparks") > 0.0 {
         let f = Fly::at(0.0, -1.0, FLASH_SPARK_LIFE).x(-ro * FLASH_SPARK_X, ro * FLASH_SPARK_X).speed([-FLASH_SPARK_V[1], FLASH_SPARK_V[1]], [-FLASH_SPARK_RISE[1], -FLASH_SPARK_RISE[0]]);
-        e = e.union(spark(&f, 0.0));
+        flash = flash.union(spark(&f, 0.0));
     }
     if o.num("stars") > 0.0 {
         let f = Fly::at(0.0, 0.0, STAR_LIFE).x(-ro, ro).y(-STAR_Y[1], -STAR_Y[0]).speed([-STAR_VX, STAR_VX], [-STAR_RISE[1], -STAR_RISE[0]]);
-        e = e.union(twinkle(&f, STAR_SIZE));
+        flash = flash.union(twinkle(&f, STAR_SIZE));
     }
     if o.num("twinkles") > 0.0 {
         let f = Fly::at(0.0, 0.0, TWINKLE_LIFE).x(-TWINKLE_X, TWINKLE_X).y(-TWINKLE_Y[1], -TWINKLE_Y[0]).speed([-TWINKLE_V[1], TWINKLE_V[1]], [-TWINKLE_RISE[1], -TWINKLE_RISE[0]]);
-        e = e.union(twinkle(&f, TWINKLE_SIZE));
+        flash = flash.union(twinkle(&f, TWINKLE_SIZE));
     }
     let f = Fly::at(0.0, -0.5, GLINT_LIFE).x(-ro, ro).y(-ro * SY, ro * SY).speed([0.0, 0.0], [-GLINT_RISE[1], -GLINT_RISE[0]]);
-    e = e.union(twinkle(&f, GLINT_SIZE));
+    circle = circle.union(twinkle(&f, GLINT_SIZE));
     let f = Fly::at(0.0, 0.0, COLUMN_STAR_LIFE).x(-COLUMN_STAR_X * w, COLUMN_STAR_X * w).y(-COLUMN_STAR_Y, 0.0).speed([-COLUMN_STAR_VX, COLUMN_STAR_VX], [-COLUMN_STAR_RISE[1], -COLUMN_STAR_RISE[0]]);
-    e = e.union(twinkle(&f, COLUMN_STAR_SIZE));
+    column = column.union(twinkle(&f, COLUMN_STAR_SIZE));
     let f = Fly::at(0.0, 0.0, COLUMN_MOTE_LIFE).x(-COLUMN_MOTE_X * w, COLUMN_MOTE_X * w).y(-COLUMN_MOTE_Y, 0.0).speed([0.0, 0.0], [-COLUMN_MOTE_RISE[1], -COLUMN_MOTE_RISE[0]]);
-    e = e.union(mote(&f, 0.8));
+    column = column.union(mote(&f, 0.8));
+    let mut breakup = Extent::ZERO;
     if o.num("glints") > 0.0 {
         let f = Fly::at(0.0, 0.0, BREAK_LIFE).x(-BREAK_X * w, BREAK_X * w).y(-BREAK_Y * top, -2.0).speed([-BREAK_VX, BREAK_VX], [-BREAK_RISE[1], -BREAK_RISE[0]]);
-        e = e.union(twinkle(&f, BREAK_SIZE));
+        breakup = breakup.union(twinkle(&f, BREAK_SIZE));
     }
     let f = Fly::at(0.0, 0.0, CRUMB_LIFE).x(-CRUMB_X * w, CRUMB_X * w).y(-CRUMB_Y * top, -2.0).speed([-CRUMB_VX, CRUMB_VX], [-CRUMB_RISE[1], -CRUMB_RISE[0]]);
-    e = e.union(twinkle(&f, CRUMB_SIZE));
+    breakup = breakup.union(twinkle(&f, CRUMB_SIZE));
     let f = Fly::at(0.0, 0.0, CRUMB_MOTE_LIFE).x(-CRUMB_MOTE_X * w, CRUMB_MOTE_X * w).y(-CRUMB_MOTE_Y * top, -2.0).speed([0.0, 0.0], [-CRUMB_MOTE_RISE[1], -CRUMB_MOTE_RISE[0]]);
-    e = e.union(mote(&f, 0.7));
+    breakup = breakup.union(mote(&f, 0.7));
     let f = Fly::at(0.0, -PUFF_UP, PUFF_LIFE).x(-rn - PUFF_JIT, rn + PUFF_JIT).y(-rn * SY - PUFF_JIT, rn * SY + PUFF_JIT).speed([-PUFF_VX, PUFF_VX], [-PUFF_RISE[1], -PUFF_RISE[0]]);
-    e.union(twinkle(&f, PUFF_SIZE))
+    circle = circle.union(twinkle(&f, PUFF_SIZE));
+    e = e.union(circle).union(column).union(flash).union(breakup);
+    e = e.union(halo_reach(circle, CIRCLE_PX, g)).union(halo_reach(column, COLUMN_PX, o.num("column_glow")));
+    e = e.union(halo_reach(flash, FLASH_PX, o.num("flash_glow")));
+    e.union(halo_reach(breakup, BREAKUP_PX, o.num("breakup_glow")))
 }
 
 pub static EFFECT: Effect = Effect {
@@ -182,18 +176,22 @@ pub static EFFECT: Effect = Effect {
         fps: 30.0,
         bg: "ground",
         // palette: PAL.arcane
-        options: r##"{ "palette": ["#140a26", "#2b1252", "#481c88", "#6b2cc0", "#9a48ec", "#c684ff", "#ecc8ff", "#ffffff"], "radius": 1, "runes": 8, "column_width": 11, "column_height": 192, "halos": 6, "flash": 34, "flash_sparks": 36, "stars": 26, "twinkles": 34, "glints": 46, "seed": 6 }"##,
+        options: r##"{ "palette": ["#140a26", "#2b1252", "#481c88", "#6b2cc0", "#9a48ec", "#c684ff", "#ecc8ff", "#ffffff"], "radius": 1, "runes": 8, "column_width": 11, "column_height": 192, "halos": 6, "column_glow": 1, "flash": 34, "flash_glow": 1, "breakup_glow": 1, "circle_glow": 1, "flash_sparks": 36, "stars": 26, "twinkles": 34, "glints": 46, "seed": 6 }"##,
         controls: &[
             Control { key: "radius", label: "Circle size", group: "Circle", help: "Scales the circle on the floor and everything drawn on it.", kind: ControlKind::Num { min: 0.5, max: 1.2, step: 0.05 } },
             Control { key: "runes", label: "Runes", group: "Circle", help: "Runes standing on the circle, lit one by one.", kind: ControlKind::Count { min: 3, max: 12 } },
+            Control::glow("circle_glow", "Circle"),
             Control { key: "column_width", label: "Column width", group: "Column", help: "How wide the column of light is.", kind: ControlKind::Num { min: 5.0, max: 18.0, step: 0.5 } },
             Control { key: "column_height", label: "Column height", group: "Column", help: "How high the column fires up.", kind: ControlKind::Num { min: 80.0, max: 192.0, step: 4.0 } },
             Control { key: "halos", label: "Halos", group: "Column", help: "Rings of light climbing the column.", kind: ControlKind::Count { min: 0, max: 10 } },
+            Control::glow("column_glow", "Column"),
             Control { key: "flash", label: "Flash size", group: "Flash", help: "Size of the white flash as the column fires.", kind: ControlKind::Num { min: 10.0, max: 50.0, step: 1.0 } },
             Control { key: "flash_sparks", label: "Flash sparks", group: "Flash", help: "Sparks thrown sideways at the flash.", kind: ControlKind::Count { min: 0, max: 80 } },
             Control { key: "stars", label: "Stars", group: "Flash", help: "Stars thrown up from the circle at the flash.", kind: ControlKind::Count { min: 0, max: 60 } },
             Control { key: "twinkles", label: "Twinkles", group: "Flash", help: "Twinkles flung out low across the floor.", kind: ControlKind::Count { min: 0, max: 80 } },
+            Control::glow("flash_glow", "Flash"),
             Control { key: "glints", label: "Break-up glints", group: "Break-up", help: "Glints left when the column breaks apart.", kind: ControlKind::Count { min: 0, max: 100 } },
+            Control::glow("breakup_glow", "Break-up"),
             Control { key: "palette", label: "Palette", group: "Colour", help: "Colours from dark to bright.", kind: ControlKind::Palette },
         ],
         ..Meta::DEFAULT
@@ -259,8 +257,11 @@ struct Circle {
     c: Vec<u32>,
     s: f64,
     rg: Rng,
-    ps: Particles,
-    lights: Lights,
+    // what each group throws: the circle's (pen glitter, glints, puffs), the column's (stars and motes), the flash's
+    // (gathering light, sparks, stars, twinkles) and the break-up's (glints and crumbs)
+    ps: [Particles; 4],
+    // the glow of the circle, the column, the flash and the break-up
+    glow: [f64; 4],
     col: [u32; 5],
     strands: Vec<Strand>,
     edges: Vec<Edge>,
@@ -284,11 +285,18 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
     let c = fit(&o.ramp("palette"), 8);
     let s = o.num("seed");
     let rg = Rng::new(s);
-    let ps = Particles::new(ParticlesOpts {
-        rng: Some(rg.clone()),
-        ground: Some(Box::new(|_| 0.0)),
-        sparks: Some(vec![WHITE, c[6], c[5], c[4]]),
-        ..Default::default()
+    let glow = [o.num("circle_glow"), o.num("column_glow"), o.num("flash_glow"), o.num("breakup_glow")];
+    let ps = glow.map(|g| {
+        let mut ps = Particles::new(ParticlesOpts {
+            rng: Some(rg.clone()),
+            ground: Some(Box::new(|_| 0.0)),
+            sparks: Some(vec![WHITE, c[6], c[5], c[4]]),
+            ..Default::default()
+        });
+        for k in [P::EMBER, P::STAR, P::MOTE, P::SPARK, P::STREAK] {
+            ps.glow[k as usize] = g;
+        }
+        ps
     });
     let col = [WHITE, c[6], c[5], c[4], c[3]];
     let strands = (0..9)
@@ -324,7 +332,7 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
         s,
         rg,
         ps,
-        lights: Lights::new(),
+        glow,
         col,
         strands,
         edges,
@@ -470,17 +478,21 @@ impl Circle {
             let y = y0 - 1.0 - rise + bob;
             let hot = lit < 0.07 || (t > FLASH && t < FLASH + 0.07);
             let lvl = level(t);
-            glyph(p, kf, x, y, if hot || lvl > 0.8 { WHITE } else { c[6] }, 1.0 - gone, if hot { c[6] } else { c[4] });
-            if lit < 0.1 {
-                sparkle(p, x, y - 2.0, RUNE_SPARK * (1.0 - lit / 0.1) + 1.0, c[6], c[5], 0.5);
-            }
-            p.glow(x, y - 2.0, RUNE_GLOW, c[5], (0.3 + 0.3 * lvl) * (1.0 - gone));
-            p.glow(x, y0, 6.0, c[4], 0.2 * (1.0 - gone));
+            // a rune burns brighter as the circle does
+            p.glowing(self.glow[0] * (0.5 + 0.5 * lvl) * (1.0 - gone), |p| {
+                glyph(p, kf, x, y, if hot || lvl > 0.8 { WHITE } else { c[6] }, 1.0 - gone, if hot { c[6] } else { c[4] });
+                if lit < 0.1 {
+                    sparkle(p, x, y - 2.0, RUNE_SPARK * (1.0 - lit / 0.1) + 1.0, c[6], c[5], 0.0);
+                }
+            });
         }
     }
 
     // the column of light: the thread that climbs first, then the beam that fires up, holds and breaks apart
     fn column(&self, p: &mut Painter) {
+        p.glowing(self.glow[1], |p| self.column_body(p));
+    }
+    fn column_body(&self, p: &mut Painter) {
         let (c, t) = (&self.c, self.t);
         let (w0, top0) = (self.w, self.top);
         if t < FLASH - 0.22 || t > BREAK + 0.6 {
@@ -494,8 +506,6 @@ impl Circle {
                 p.dot(0.0, y, if y > top + 6.0 { c[6] } else { WHITE }, a * (0.35 + 0.65 * (1.0 + y / top0)));
                 y -= 1.0;
             }
-            p.glow(0.0, top, THREAD_GLOW[0].0, c[6], THREAD_GLOW[0].1 * a);
-            p.glow(0.0, -6.0, THREAD_GLOW[1].0, c[5], THREAD_GLOW[1].1 * a);
             return;
         }
         let u = t - FLASH;
@@ -543,9 +553,6 @@ impl Circle {
                 }
                 x += 1.0;
             }
-            if (js::i32(h) & 7) == 0 && h < top0 - ww * COLUMN_GLOW.0 - 8.0 {
-                p.glow(0.0, y, ww * COLUMN_GLOW.0 + COLUMN_GLOW.1, c[5], COLUMN_GLOW.2 * fade);
-            }
             y -= 1.0;
         }
         // halos climbing it
@@ -565,9 +572,6 @@ impl Circle {
                 j += 1.0;
             }
         }
-        // white-hot where it meets the floor
-        p.glow(0.0, -4.0, FOOT_GLOW.0, c[6], FOOT_GLOW.1 * fade);
-        p.glow(0.0, -60.0, HIGH_GLOW.0, c[4], HIGH_GLOW.1 * fade);
     }
 
     fn shock(&self, p: &mut Painter, far: bool) {
@@ -612,7 +616,7 @@ impl Sim for Circle {
             let vx = rg.range(-GLITTER_VX, GLITTER_VX);
             let vy = rg.range(-GLITTER_VY[1], -GLITTER_VY[0]);
             let life = rg.range(0.25, GLITTER_LIFE);
-            self.ps.spawn(P::EMBER, x, y - 1.0, vx, vy, life, c[6], 1.0, 0.0, 0);
+            self.ps[0].spawn(P::EMBER, x, y - 1.0, vx, vy, life, c[6], 1.0, 0.0, 0);
         }
         // gathering: light rushes in along the floor to the heart of the circle
         if t > RUNES[1] - 0.1 && t < FLASH - 0.05 && rg.chance(0.7) {
@@ -625,19 +629,17 @@ impl Sim for Circle {
             let l = js::hypot(x, y + 2.0);
             let l = if l == 0.0 { 1.0 } else { l };
             let col = if rg.chance(0.5) { c[6] } else { c[5] };
-            self.ps.spawn(P::STREAK, x, y, (-x / l) * v, ((-2.0 - y) / l) * v, tt, col, 1.0, 0.0, 0);
+            self.ps[2].spawn(P::STREAK, x, y, (-x / l) * v, ((-2.0 - y) / l) * v, tt, col, 1.0, 0.0, 0);
         }
         if !self.flashed && t >= FLASH {
             self.flashed = true;
-            self.lights.add(0.0, -LIGHT_HIGH.0, LIGHT_HIGH.1, c[5], LIGHT_HIGH.2, 0.6);
-            self.lights.add(0.0, -LIGHT_LOW.0, LIGHT_LOW.1, WHITE, LIGHT_LOW.2, 0.14);
             for _ in 0..self.sparks {
                 let s = rg.sign();
                 let sp = rg.range(FLASH_SPARK_V[0], FLASH_SPARK_V[1]);
                 let x = s * rg.range(0.0, ro * FLASH_SPARK_X);
                 let vy = -rg.range(FLASH_SPARK_RISE[0], FLASH_SPARK_RISE[1]);
                 let life = rg.range(0.25, FLASH_SPARK_LIFE);
-                self.ps.spawn(P::SPARK, x, -1.0, s * sp, vy, life, WHITE, 1.0, 0.0, 0);
+                self.ps[2].spawn(P::SPARK, x, -1.0, s * sp, vy, life, WHITE, 1.0, 0.0, 0);
             }
             for _ in 0..self.stars {
                 let x = rg.range(-ro, ro);
@@ -647,7 +649,7 @@ impl Sim for Circle {
                 let life = rg.range(0.5, STAR_LIFE);
                 let col = rg.pick(&[WHITE, c[6], c[5]]);
                 let size = rg.range(0.8, STAR_SIZE);
-                self.ps.spawn(P::STAR, x, y, vx, vy, life, col, size, 0.0, 0);
+                self.ps[2].spawn(P::STAR, x, y, vx, vy, life, col, size, 0.0, 0);
             }
             // and a spray of twinkles flung out low across the floor
             for _ in 0..self.twinkles {
@@ -659,7 +661,7 @@ impl Sim for Circle {
                 let life = rg.range(0.4, TWINKLE_LIFE);
                 let col = rg.pick(&[WHITE, c[6], c[6], c[5]]);
                 let size = rg.range(0.7, TWINKLE_SIZE);
-                self.ps.spawn(P::STAR, x, y, vx, vy, life, col, size, 0.0, 0);
+                self.ps[2].spawn(P::STAR, x, y, vx, vy, life, col, size, 0.0, 0);
             }
         }
         // glints pop along the burning circle
@@ -670,7 +672,7 @@ impl Sim for Circle {
             let life = rg.range(0.25, GLINT_LIFE);
             let col = rg.pick(&[WHITE, c[6]]);
             let size = rg.range(0.8, GLINT_SIZE);
-            self.ps.spawn(P::STAR, js::cos(g) * r, js::sin(g) * r * SY - 0.5, 0.0, vy, life, col, size, 0.0, 0);
+            self.ps[0].spawn(P::STAR, js::cos(g) * r, js::sin(g) * r * SY - 0.5, 0.0, vy, life, col, size, 0.0, 0);
         }
         // the column throws off stars, and light streams up inside it
         if t > FLASH && t < BREAK {
@@ -682,7 +684,7 @@ impl Sim for Circle {
                 let life = rg.range(0.5, COLUMN_STAR_LIFE);
                 let col = rg.pick(&[WHITE, c[6], c[5]]);
                 let size = rg.range(0.7, COLUMN_STAR_SIZE);
-                self.ps.spawn(P::STAR, x, y, vx, vy, life, col, size, 0.0, 0);
+                self.ps[1].spawn(P::STAR, x, y, vx, vy, life, col, size, 0.0, 0);
             }
             if rg.chance(0.35) {
                 let x = rg.range(-1.0, 1.0) * w * COLUMN_MOTE_X;
@@ -690,7 +692,7 @@ impl Sim for Circle {
                 let vy = -rg.range(COLUMN_MOTE_RISE[0], COLUMN_MOTE_RISE[1]);
                 let life = rg.range(0.2, COLUMN_MOTE_LIFE);
                 let col = if rg.chance(0.5) { WHITE } else { c[6] };
-                self.ps.spawn(P::MOTE, x, y, 0.0, vy, life, col, 0.8, 0.0, 0);
+                self.ps[1].spawn(P::MOTE, x, y, 0.0, vy, life, col, 0.8, 0.0, 0);
             }
         }
         // it breaks apart into glints that twinkle as they drift up
@@ -704,7 +706,7 @@ impl Sim for Circle {
                 let life = rg.range(0.5, BREAK_LIFE);
                 let col = rg.pick(&[WHITE, WHITE, c[6], c[5]]);
                 let size = rg.range(0.6, BREAK_SIZE);
-                self.ps.spawn(P::STAR, x, y, vx, vy, life, col, size, 0.0, 0);
+                self.ps[3].spawn(P::STAR, x, y, vx, vy, life, col, size, 0.0, 0);
             }
         }
         if t > BREAK && t < BREAK + 0.4 && rg.chance(0.8) {
@@ -715,13 +717,13 @@ impl Sim for Circle {
             let life = rg.range(0.4, CRUMB_LIFE);
             let col = rg.pick(&[WHITE, c[6], c[5]]);
             let size = rg.range(0.6, CRUMB_SIZE);
-            self.ps.spawn(P::STAR, x, y, vx, vy, life, col, size, 0.0, 0);
+            self.ps[3].spawn(P::STAR, x, y, vx, vy, life, col, size, 0.0, 0);
             if rg.chance(0.4) {
                 let x = rg.range(-1.0, 1.0) * w * CRUMB_MOTE_X;
                 let y = -rg.range(2.0, top * CRUMB_MOTE_Y);
                 let vy = -rg.range(CRUMB_MOTE_RISE[0], CRUMB_MOTE_RISE[1]);
                 let life = rg.range(0.2, CRUMB_MOTE_LIFE);
-                self.ps.spawn(P::MOTE, x, y, 0.0, vy, life, c[6], 0.7, 0.0, 0);
+                self.ps[3].spawn(P::MOTE, x, y, 0.0, vy, life, c[6], 0.7, 0.0, 0);
             }
         }
         // the runes go out one by one, each in a little puff of glints
@@ -739,12 +741,13 @@ impl Sim for Circle {
                     let life = rg.range(0.3, PUFF_LIFE);
                     let col = rg.pick(&[WHITE, c[6]]);
                     let size = rg.range(0.6, PUFF_SIZE);
-                    self.ps.spawn(P::STAR, px, py, vx, vy, life, col, size, 0.0, 0);
+                    self.ps[0].spawn(P::STAR, px, py, vx, vy, life, col, size, 0.0, 0);
                 }
             }
         }
-        self.ps.update(dt);
-        self.lights.update(dt);
+        for q in self.ps.iter_mut() {
+            q.update(dt);
+        }
     }
 
     fn has_draw_back(&self) -> bool {
@@ -755,7 +758,7 @@ impl Sim for Circle {
         let ro = self.radii()[0];
         let lvl = level(t);
         if t < GONE {
-            let k = lvl * smooth(PEN[0], PEN[1] + 0.2, t);
+            let k = lvl * smooth(PEN[0], PEN[1] + 0.2, t) * self.glow[0];
             p.glow(0.0, 0.0, ro * FLOOR.0, c[4], FLOOR.1 * k);
             for s in [-1.0, 1.0] {
                 p.glow(s * ro * SIDE.0, 1.0, ro * SIDE.1, c[5], SIDE.2 * k);
@@ -767,7 +770,11 @@ impl Sim for Circle {
         p.on(Layer::Base);
         self.column(p);
         p.on(Layer::Back);
-        self.ps.draw(p, Some(Pass::Back));
+        p.glowing(1.0, |p| {
+            for q in &self.ps {
+                q.draw(p, Some(Pass::Back));
+            }
+        });
     }
 
     fn draw(&mut self, p: &mut Painter, _t: f64, _o: &Opts) {
@@ -779,10 +786,8 @@ impl Sim for Circle {
         p.on(Layer::Base);
         self.runes(p, false);
         // the pens: white points running round, writing light
-        let pen = |p: &mut Painter, x: f64, y: f64| {
-            sparkle(p, x, y, 2.0, c[6], c[5], 0.5);
-            p.glow(x, y, PEN_GLOW.0, c[6], PEN_GLOW.1);
-        };
+        let circle_g = self.glow[0];
+        let pen = |p: &mut Painter, x: f64, y: f64| p.glowing(circle_g, |p| sparkle(p, x, y, 2.0, c[6], c[5], 0.0));
         if t > PEN[0] && t < PEN[1] {
             for s in [-1.0, 1.0] {
                 let g = PI / 2.0 + s * ((t - PEN[0]) / (PEN[1] - PEN[0])) * PI;
@@ -802,10 +807,12 @@ impl Sim for Circle {
         // the flash
         if (FLASH..FLASH + 0.24).contains(&t) {
             let a = (t - FLASH) / 0.24;
-            flare(p, 0.0, -8.0, self.flash * js::pow(1.0 - a, 1.5), 1.0 - a, c);
-            p.glow(0.0, -FLASH_GLOW.0, FLASH_GLOW.1, WHITE, FLASH_GLOW.2 * (1.0 - a));
+            p.glowing(self.glow[2], |p| flare(p, 0.0, -8.0, self.flash * js::pow(1.0 - a, 1.5), 1.0 - a, c));
         }
-        self.ps.draw(p, Some(Pass::Front));
-        self.lights.draw(p);
+        p.glowing(1.0, |p| {
+            for q in &self.ps {
+                q.draw(p, Some(Pass::Front));
+            }
+        });
     }
 }

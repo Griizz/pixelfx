@@ -1,7 +1,7 @@
 // The floor glow and the specks rising off it follow Sprite Fusion's open-source mana heal
 // (https://www.spritefusion.com/pixel-art-vfx/heal), MIT License, Copyright (c) 2026 Hugo Duprez.
 use super::lib_::{floor_ring, glyph, mote};
-use pixelfx::core::bounds::{cell_box, ellipse_reach, glow_radius, glow_reach};
+use pixelfx::core::bounds::{cell_box, ellipse_reach, glow_reach, halo_reach};
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -14,46 +14,55 @@ const RC: f64 = 7.0;
 const SY: f64 = 0.3;
 const NR: usize = 12;
 // what reaches: the floor glow and the two beside it (radius and spacing in rings; strength), the column of light
-// (radius, strength, height it fades out at, step), the studs outside the ring, the glows on the runes and on the
-// chasing sparks, the motes (rise, lift off the floor, size) and the twinkles (height, nearest the middle)
+// (radius, strength, height it fades out at, step), the studs outside the ring, the runes and the chasing sparks (how
+// far a glyph and a sparkle reach), the motes (rise, lift off the floor, size) and the twinkles (height, nearest the
+// middle); the pixels of each light source that can sit within one block of the halo's cells: the runes and chasing
+// sparks, and the motes and twinkles
 const FLOOR: (f64, f64) = (1.4, 0.24);
 const SIDE: (f64, f64, f64) = (0.55, 0.7, 0.12);
 const COLUMN: (f64, f64, f64, f64) = (26.0, 0.11, 80.0, 6.0);
 const STUD: f64 = 3.5;
-const RUNE_GLOW: (f64, f64) = (10.0, 0.5);
-const CHASE_GLOW: (f64, f64) = (14.0, 0.4);
+const RUNE_REACH: f64 = 6.0;
+const CHASE_REACH: f64 = 5.0;
+const CIRCLE_PX: f64 = 150.0;
+const MOTES_PX: f64 = 40.0;
 const MOTE_RISE: [f64; 2] = [26.0, 52.0];
 const MOTE_LIFT: f64 = 2.0;
 const MOTE_SIZE: f64 = 1.1;
 const TWINKLE_H: [f64; 2] = [6.0, 34.0];
 const TWINKLE_R: f64 = 8.0;
 
-// the circle at its widest: its rings, studs and the sparks and glows round them, the runes (a glow round the band
-// and a glyph above it), the column of light and the glows on the floor; the motes rising off it and the twinkles
-// hanging over it
+// the circle at its widest: its rings, studs and the sparks round them, the runes (a glyph above the band), the column
+// of light and the glows on the floor, which have no source drawn there: they stay glows, at the circle's strength;
+// the motes rising off it and the twinkles hanging over it
 fn extent(o: &Opts) -> Extent {
     let cf = Cfg::new(o);
     let [ro, rr, ..] = cf.radii();
-    let mut e = ellipse_reach(0.0, 0.0, ro + STUD + 1.0, (ro + STUD) * SY + 1.0).union(ellipse_reach(0.0, -3.0, rr, rr * SY).grow(glow_radius(RUNE_GLOW.0, RUNE_GLOW.1)));
-    e = e.union(ellipse_reach(0.0, 0.0, ro, ro * SY).grow(glow_radius(CHASE_GLOW.0, CHASE_GLOW.1)));
-    e = e.union(glow_reach(0.0, 0.0, ro * FLOOR.0, FLOOR.1));
+    let g = o.num("circle_glow");
+    let ring = ellipse_reach(0.0, 0.0, ro + STUD + 1.0, (ro + STUD) * SY + 1.0);
+    let lit = ellipse_reach(0.0, -3.0, rr, rr * SY).grow(RUNE_REACH).union(ellipse_reach(0.0, 0.0, ro, ro * SY).grow(CHASE_REACH));
+    let mut e = ring.union(lit);
+    e = e.union(glow_reach(0.0, 0.0, ro * FLOOR.0, FLOOR.1 * g));
     for s in [-1.0, 1.0] {
-        e = e.union(glow_reach(s * ro * SIDE.0, 1.0, ro * SIDE.1, SIDE.2));
+        e = e.union(glow_reach(s * ro * SIDE.0, 1.0, ro * SIDE.1, SIDE.2 * g));
     }
     let mut h = 0.0;
     while h < cf.column {
-        e = e.union(glow_reach(0.0, -h, COLUMN.0, COLUMN.1 * (1.0 - h / COLUMN.2)));
+        e = e.union(glow_reach(0.0, -h, COLUMN.0, COLUMN.1 * (1.0 - h / COLUMN.2) * g));
         h += COLUMN.3;
     }
+    let mut motes = Extent::ZERO;
     if cf.motes > 0 {
         // a streak of at most 16 cells a size, its speed that of the sway and the rise
         let len = js::min(16.0, 0.5 + js::hypot(0.8 * ro, 46.0) * 0.026) * MOTE_SIZE;
-        e = e.union(cell_box(-ro, -ro * SY - MOTE_LIFT - MOTE_RISE[1], ro, ro * SY - MOTE_LIFT).grow(len.max(glow_radius(2.5 + MOTE_SIZE, 0.5)) + 1.0));
+        motes = cell_box(-ro, -ro * SY - MOTE_LIFT - MOTE_RISE[1], ro, ro * SY - MOTE_LIFT).grow(len + 1.0);
     }
     if cf.twinkles > 0 {
-        e = e.union(cell_box(-ro, -ro * SY - TWINKLE_H[1], ro, ro * SY - TWINKLE_H[0]).grow(glow_radius(4.0 + 2.0 * 3.0, 0.35).max(3.0)));
+        motes = motes.union(cell_box(-ro, -ro * SY - TWINKLE_H[1], ro, ro * SY - TWINKLE_H[0]).grow(6.0));
     }
-    e
+    e = e.union(motes);
+    e = e.union(halo_reach(lit, CIRCLE_PX, g));
+    e.union(halo_reach(motes, MOTES_PX, o.num("motes_glow")))
 }
 
 pub static EFFECT: Effect = Effect {
@@ -67,14 +76,16 @@ pub static EFFECT: Effect = Effect {
         fps: 30.0,
         bg: "ground",
         // palette: PAL.arcane
-        options: r##"{ "palette": ["#140a26", "#2b1252", "#481c88", "#6b2cc0", "#9a48ec", "#c684ff", "#ecc8ff", "#ffffff"], "size": 1, "turn": 1, "chase": 2, "column": 66, "motes": 76, "twinkles": 14, "seed": 8 }"##,
+        options: r##"{ "palette": ["#140a26", "#2b1252", "#481c88", "#6b2cc0", "#9a48ec", "#c684ff", "#ecc8ff", "#ffffff"], "size": 1, "turn": 1, "chase": 2, "circle_glow": 1, "column": 66, "motes": 76, "twinkles": 14, "motes_glow": 1, "seed": 8 }"##,
         controls: &[
             Control { key: "size", label: "Circle size", group: "Circle", help: "Scales the whole circle and its runes.", kind: ControlKind::Num { min: 0.5, max: 1.3, step: 0.05 } },
             Control { key: "turn", label: "Turn speed", group: "Circle", help: "Quarter turns the runes and square make each loop.", kind: ControlKind::Count { min: 0, max: 4 } },
             Control { key: "chase", label: "Chasing lights", group: "Circle", help: "Laps the two chasing sparks run round the ring each loop.", kind: ControlKind::Count { min: 0, max: 4 } },
+            Control::glow("circle_glow", "Circle"),
             Control { key: "column", label: "Light column", group: "Glow", help: "Height of the soft column of light standing over the circle.", kind: ControlKind::Num { min: 0.0, max: 100.0, step: 2.0 } },
             Control { key: "motes", label: "Rising motes", group: "Motes", help: "Motes rising off the circle.", kind: ControlKind::Count { min: 0, max: 150 } },
             Control { key: "twinkles", label: "Twinkles", group: "Motes", help: "Twinkles hanging over the circle.", kind: ControlKind::Count { min: 0, max: 40 } },
+            Control::glow("motes_glow", "Motes"),
             Control { key: "palette", label: "Palette", group: "Colour", help: "Colours from dark to bright.", kind: ControlKind::Palette },
         ],
         ..Meta::DEFAULT
@@ -91,10 +102,12 @@ struct Cfg {
     column: f64,
     motes: usize,
     twinkles: usize,
+    // the glow of the circle and of the motes
+    glow: [f64; 2],
 }
 impl Cfg {
     fn new(o: &Opts) -> Cfg {
-        Cfg { k: o.num("size"), turn: o.num("turn"), chase: o.num("chase"), column: o.num("column"), motes: o.num("motes") as usize, twinkles: o.num("twinkles") as usize }
+        Cfg { k: o.num("size"), turn: o.num("turn"), chase: o.num("chase"), column: o.num("column"), motes: o.num("motes") as usize, twinkles: o.num("twinkles") as usize, glow: [o.num("circle_glow"), o.num("motes_glow")] }
     }
     // outer ring, rune band, inner ring, centre ring
     fn radii(&self) -> [f64; 4] {
@@ -187,29 +200,30 @@ fn circle(p: &mut Painter, c: &[u32], t: f64, far: bool, cf: &Cfg) {
         let [x, y] = at(g, rr);
         let hot = lit(g, 0.2);
         let bob = js::sin(ph * TAU * 4.0 + 4.0 * g) * 0.5;
-        glyph(
-            p,
-            [0.0, 3.0, 5.0][k % 3],
-            x,
-            y - 1.0 + bob,
-            if hot {
-                WHITE
-            } else if far {
-                c[5]
-            } else {
-                c[6]
-            },
-            1.0,
-            if hot {
-                c[5]
-            } else if far {
-                c[2]
-            } else {
-                c[3]
-            },
-        );
-        p.glow(x, y - 3.0, if hot { RUNE_GLOW.0 } else { 6.0 }, c[5], if hot { RUNE_GLOW.1 } else if far { 0.12 } else { 0.22 });
-        p.glow(x, y, 5.0, c[4], 0.15);
+        // the runes the light passes light most, the far ones least
+        p.glowing(cf.glow[0] * if hot { 1.0 } else if far { 0.25 } else { 0.45 }, |p| {
+            glyph(
+                p,
+                [0.0, 3.0, 5.0][k % 3],
+                x,
+                y - 1.0 + bob,
+                if hot {
+                    WHITE
+                } else if far {
+                    c[5]
+                } else {
+                    c[6]
+                },
+                1.0,
+                if hot {
+                    c[5]
+                } else if far {
+                    c[2]
+                } else {
+                    c[3]
+                },
+            )
+        });
     }
 }
 
@@ -238,7 +252,7 @@ fn motes(p: &mut Painter, c: &[u32], t: f64, s: f64, far: bool, cf: &Cfg) {
             c[5]
         };
         let size = if big { 1.1 } else { r.range(0.55, 0.9) };
-        mote(p, x, y, -js::sin(g) * rr * 0.8, -36.0 * (1.0 - q) - 10.0, col, size, a, if big { 0.5 } else { 0.3 });
+        p.glowing(cf.glow[1] * if big { 1.0 } else { 0.6 }, |p| mote(p, x, y, -js::sin(g) * rr * 0.8, -36.0 * (1.0 - q) - 10.0, col, size, a));
     });
     cycle(t, D, cf.twinkles, s * 5.0 + 2.0, 0.45, |age, life, r, _| {
         let g = r.range(0.0, TAU);
@@ -249,7 +263,7 @@ fn motes(p: &mut Painter, c: &[u32], t: f64, s: f64, far: bool, cf: &Cfg) {
         let x = js::cos(g) * rr;
         let y = js::sin(g) * rr * SY - r.range(TWINKLE_H[0], TWINKLE_H[1]);
         let k = js::sin((age / life) * PI);
-        sparkle(p, x, y, 1.0 + 2.4 * k, c[6], c[5], 0.35 * k);
+        p.glowing(cf.glow[1], |p| sparkle(p, x, y, 1.0 + 2.4 * k, c[6], c[5], 0.0));
     });
 }
 
@@ -259,14 +273,14 @@ pub fn draw_back(p: &mut Painter, t: f64, o: &Opts) {
     let ro = cf.radii()[0];
     let pulse = 0.85 + 0.15 * js::sin((t / D) * TAU * 4.0);
     // the floor glows under the circle, and a soft light stands over it
-    p.glow(0.0, 0.0, ro * FLOOR.0, c[4], FLOOR.1 * pulse);
+    p.glow(0.0, 0.0, ro * FLOOR.0, c[4], FLOOR.1 * pulse * cf.glow[0]);
     for s in [-1.0, 1.0] {
-        p.glow(s * ro * SIDE.0, 1.0, ro * SIDE.1, c[5], SIDE.2 * pulse);
+        p.glow(s * ro * SIDE.0, 1.0, ro * SIDE.1, c[5], SIDE.2 * pulse * cf.glow[0]);
     }
     // a soft column of light standing over it, fading as it rises
     let mut h = 0.0;
     while h < cf.column {
-        p.glow(0.0, -h, COLUMN.0, c[4], COLUMN.1 * pulse * (1.0 - h / COLUMN.2));
+        p.glow(0.0, -h, COLUMN.0, c[4], COLUMN.1 * pulse * (1.0 - h / COLUMN.2) * cf.glow[0]);
         h += COLUMN.3;
     }
     circle(p, &c, t, true, &cf);
@@ -285,7 +299,6 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
     // the two sparks of light running round the ring
     for g in [chase, chase + PI] {
         let [x, y] = at(g, ro);
-        sparkle(p, x, y, 2.5 + js::sin(t * 30.0) * 0.8, c[6], c[5], 0.5);
-        p.glow(x, y, CHASE_GLOW.0, c[5], CHASE_GLOW.1);
+        p.glowing(cf.glow[0], |p| sparkle(p, x, y, 2.5 + js::sin(t * 30.0) * 0.8, c[6], c[5], 0.0));
     }
 }

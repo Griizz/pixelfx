@@ -1,25 +1,24 @@
 // The dithered light ramp and the streaked, knotted disc texture are adapted from Sprite Fusion's open-source
 // black hole (https://www.spritefusion.com/pixel-art-vfx/black-hole), MIT License, Copyright (c) 2026 Hugo Duprez.
 use super::lib_::{mote, streak, tone};
-use pixelfx::core::bounds::{cell_box, ellipse_reach, glow_radius, glow_reach};
+use pixelfx::core::bounds::{cell_box, ellipse_reach, glow_reach, halo_reach};
 use pixelfx::core::js;
 use pixelfx::core::*;
 
 const D: f64 = 2.4;
 
 // what reaches: the rim's breath, how the field widens outside the rim (per unit of radius, across and up),
-// how far out the motes and streaks start (in rims) and the motes orbit, the skaters' start, the halos and the glows
-// on the rim and spots (radius, strength; the rim's glows sit on `RIM_GLOW.2` times the rim) and on the floor (spaced
-// `FLOOR_STEP` apart), the row of light on the floor
+// how far out the motes and streaks start (in rims) and the motes orbit, the skaters' start, the pools of light on the
+// floor (spaced `FLOOR_STEP` apart), the row of light on the floor; the pixels of each light source that can sit within
+// one block of the halo's cells: the rift's rim and crests, and the motes and streaks pulled in
 const RIM_BREATH: f64 = 0.018;
 const FIELD: (f64, f64) = (21.0, 16.0);
 const INFALL_D: [f64; 2] = [1.8, 3.0];
 const STREAK_D: [f64; 2] = [2.3, 3.0];
 const ORBIT: (f64, f64) = (1.2, 0.35);
 const SKATE_X: [f64; 2] = [22.0, 50.0];
-const HALO: [(f64, f64); 2] = [(5.0, 0.17), (2.6, 0.1)];
-const RIM_GLOW: (f64, f64, f64) = (15.0, 0.15, 1.08);
-const SPOT_GLOW: (f64, f64) = (16.0, 0.42);
+const RIFT_PX: f64 = 250.0;
+const PULL_PX: f64 = 60.0;
 const FLOOR_GLOW: (f64, f64) = (16.0, 0.12);
 const FLOOR_STEP: f64 = 7.0;
 const FLOOR_HALF: f64 = 36.0;
@@ -35,16 +34,18 @@ pub static EFFECT: Effect = Effect {
         fps: 30.0,
         bg: "ground",
         // palette: PAL.arcane
-        options: r##"{ "palette": ["#140a26", "#2b1252", "#481c88", "#6b2cc0", "#9a48ec", "#c684ff", "#ecc8ff", "#ffffff"], "width": 17, "height": 29, "wobble": 0.05, "specks": 18, "orbiters": 7, "infall": 60, "streaks": 12, "skaters": 14, "seed": 4 }"##,
+        options: r##"{ "palette": ["#140a26", "#2b1252", "#481c88", "#6b2cc0", "#9a48ec", "#c684ff", "#ecc8ff", "#ffffff"], "width": 17, "height": 29, "wobble": 0.05, "specks": 18, "rift_glow": 1, "orbiters": 7, "infall": 60, "streaks": 12, "skaters": 14, "pull_glow": 1, "seed": 4 }"##,
         controls: &[
             Control { key: "width", label: "Portal width", group: "Rift", help: "Half-width of the rift.", kind: ControlKind::Num { min: 8.0, max: 32.0, step: 1.0 } },
             Control { key: "height", label: "Portal height", group: "Rift", help: "Half-height of the rift.", kind: ControlKind::Num { min: 12.0, max: 36.0, step: 1.0 } },
             Control { key: "wobble", label: "Rim wobble", group: "Rift", help: "How much the lit rim ripples.", kind: ControlKind::Num { min: 0.0, max: 0.12, step: 0.005 } },
             Control { key: "specks", label: "Deep specks", group: "Rift", help: "Specks of light swept round deep in the well.", kind: ControlKind::Count { min: 0, max: 40 } },
+            Control::glow("rift_glow", "Rift"),
             Control { key: "orbiters", label: "Orbiting motes", group: "Pull", help: "Motes riding round just outside the rim.", kind: ControlKind::Count { min: 0, max: 16 } },
             Control { key: "infall", label: "Falling motes", group: "Pull", help: "Motes pulled in from round about.", kind: ControlKind::Count { min: 0, max: 120 } },
             Control { key: "streaks", label: "Streaks", group: "Pull", help: "Streaks of light pulled into the rim.", kind: ControlKind::Count { min: 0, max: 30 } },
             Control { key: "skaters", label: "Floor grit", group: "Pull", help: "Grit and sparks skating in along the floor.", kind: ControlKind::Count { min: 0, max: 40 } },
+            Control::glow("pull_glow", "Pull"),
             Control { key: "palette", label: "Palette", group: "Colour", help: "Colours from dark to bright.", kind: ControlKind::Palette },
         ],
         ..Meta::DEFAULT
@@ -114,9 +115,25 @@ impl Setup {
 }
 
 // the rift itself: the dark well, the fibrous arms winding down into it, the lit rim
-fn rift(p: &mut Painter, s: &Setup) {
+fn rift(p: &mut Painter, s: &Setup, g: f64) {
+    let (rx, ry, cy) = (s.rx, s.ry, s.cy);
+    // light comes off the rim and the crests of the arms, not the void: two passes, the lit pixels and the rest
+    for lit in [false, true] {
+        p.glowing(if lit { g } else { 0.0 }, |p| {
+            p.shade(-rx - 4.0, cy - ry - 4.0, rx + 4.0, cy + ry + 4.0, |x, y, out| {
+                if rift_px(s, x, y, out) != lit {
+                    out.c = 0;
+                }
+                0
+            })
+        });
+    }
+}
+
+// one pixel of the rift: whether it is lit (the rim, a crest of an arm), its colour and alpha put in `out`
+fn rift_px(s: &Setup, x: f64, y: f64, out: &mut Out) -> bool {
     let (c, rx, ry, ph, cy) = (&s.c, s.rx, s.ry, s.ph, s.cy);
-    p.shade(-rx - 4.0, cy - ry - 4.0, rx + 4.0, cy + ry + 4.0, |x, y, out| {
+    {
         let u = x / rx;
         let v = (y - cy) / ry;
         let r = js::hypot(u, v);
@@ -127,7 +144,7 @@ fn rift(p: &mut Painter, s: &Setup) {
         let e = (r - r0) / g;
         let h = s.hot(th);
         if e > 2.5 {
-            return 0;
+            return false;
         }
         // outside the rim: a coloured line where it's lit, a dark one elsewhere, a faint halo past it
         if e > 1.5 {
@@ -135,16 +152,15 @@ fn rift(p: &mut Painter, s: &Setup) {
                 out.c = c[3];
                 out.a = 0.5;
             }
-            return 0;
+            return false;
         }
         if e > 0.5 {
             out.c = if h > 0.5 { c[4] } else { c[2] };
-            return 0;
+            return false;
         }
         if e > -0.5 {
             out.c = if h > 0.42 { WHITE } else { c[6] };
-            out.k = 0.25 + 0.4 * h;
-            return 0;
+            return true;
         }
         // inside, in ramp steps: depth bands, spiral arms with knots of light, the light that spills in round the rim
         let d = r / r0;
@@ -165,11 +181,8 @@ fn rift(p: &mut Painter, s: &Setup) {
         st += js::pow(0.5 + 0.5 * js::cos(3.0 * phi + 2.0 * z + 1.3), 10.0) * 1.1 * lit * sink;
         st += 2.2 * js::pow(smooth(0.8, 1.0, d), 2.0) * (0.75 + 0.45 * h);
         out.c = tone(c, st / 7.0, x, y, 0.0, 0.65);
-        if crest > 2.2 {
-            out.k = 0.12 + 0.05 * crest;
-        }
-        0
-    });
+        crest > 2.2
+    }
 }
 
 // specks of light deep in the well, swept round with the arms and sinking towards the far end
@@ -192,7 +205,7 @@ fn well(p: &mut Painter, s: &Setup) {
 }
 
 // motes riding round just outside the rim, sinking in as they go
-fn orbit(p: &mut Painter, s: &Setup) {
+fn orbit(p: &mut Painter, s: &Setup, g: f64) {
     let (c, rx, ry, ph, cy) = (&s.c, s.rx, s.ry, s.ph, s.cy);
     let n = s.orbiters;
     for i in 0..n {
@@ -203,12 +216,12 @@ fn orbit(p: &mut Painter, s: &Setup) {
         let x = js::cos(th) * rho * rx;
         let y = cy + js::sin(th) * rho * ry;
         let a = js::min(1.0, js::sin(k * PI) * 2.2);
-        mote(p, x, y, -js::sin(th) * rx * 10.0, js::cos(th) * ry * 10.0, if i % 3 != 0 { c[6] } else { WHITE }, 0.6, a, 0.3);
+        p.glowing(g, |p| mote(p, x, y, -js::sin(th) * rx * 10.0, js::cos(th) * ry * 10.0, if i % 3 != 0 { c[6] } else { WHITE }, 0.6, a));
     }
 }
 
 // motes and streaks pulled in from round about, spinning faster as they fall; inside they sink into the dark
-fn infall(p: &mut Painter, s: &Setup) {
+fn infall(p: &mut Painter, s: &Setup, g: f64) {
     let (c, ph) = (&s.c, s.ph);
     let t = ph * D;
     cycle(t, D, s.infall, s.s * 7.0 + 1.0, |g: &Rng| g.range(0.3, 0.5), |age, life, r, _| {
@@ -236,7 +249,7 @@ fn infall(p: &mut Painter, s: &Setup) {
             } else {
                 c[4]
             };
-            mote(p, x, y, vx, vy, col, if hue < 0.8 { size } else { size * 1.4 }, fade, if hue < 0.8 { 0.4 } else { 0.15 });
+            p.glowing(g, |p| mote(p, x, y, vx, vy, col, if hue < 0.8 { size } else { size * 1.4 }, fade));
         } else if rho > 0.3 {
             p.dot(x, y, if rho > 0.65 { c[6] } else { c[5] }, rho);
         }
@@ -251,21 +264,20 @@ fn infall(p: &mut Painter, s: &Setup) {
         if q < qc {
             let [x, y] = pos(q);
             let [x2, y2] = pos(q + 0.015);
-            streak(p, x, y, (x2 - x) / (0.015 * life), (y2 - y) / (0.015 * life), c[6], js::min(1.0, q * 5.0), 7.0, 0.4);
+            p.glowing(g, |p| streak(p, x, y, (x2 - x) / (0.015 * life), (y2 - y) / (0.015 * life), c[6], js::min(1.0, q * 5.0), 7.0));
         } else {
-            // it hits the rim: a pinprick of white
+            // it hits the rim: a pinprick of white, lighter as it fades
             let k = 1.0 - (q - qc) / (1.0 - qc);
             let [x, y] = pos(qc);
             if k > 0.55 {
-                p.px(x, y, WHITE);
+                p.glowing(g * k * k, |p| p.px(x, y, WHITE));
             }
-            p.glow(x, y, 7.0, c[6], 0.6 * k * k);
         }
     });
 }
 
 // grit and sparks skating in along the floor, lifting into the foot of the rift
-fn skaters(p: &mut Painter, s: &Setup) {
+fn skaters(p: &mut Painter, s: &Setup, g: f64) {
     let (c, ph, cy, ry) = (&s.c, s.ph, s.cy, s.ry);
     let t = ph * D;
     let foot = cy + ry;
@@ -280,11 +292,11 @@ fn skaters(p: &mut Painter, s: &Setup) {
         let xb = x0 * (1.0 - ease::in_cubic(js::max(0.0, q - 0.04)));
         let yb = y0 + (foot + 2.0) * smooth(0.55, 1.0, q - 0.04);
         let big = r.chance(0.3);
-        mote(p, x, y, (x - xb) * 25.0, (y - yb) * 25.0, if big { c[6] } else { c[5] }, if big { 0.9 } else { 0.6 }, js::min(1.0, q * 4.0) * (1.0 - smooth(0.85, 1.0, q)), 0.3);
+        p.glowing(g, |p| mote(p, x, y, (x - xb) * 25.0, (y - yb) * 25.0, if big { c[6] } else { c[5] }, if big { 0.9 } else { 0.6 }, js::min(1.0, q * 4.0) * (1.0 - smooth(0.85, 1.0, q))));
     });
 }
 
-fn floor(p: &mut Painter, s: &Setup) {
+fn floor(p: &mut Painter, s: &Setup, g: f64) {
     let c = &s.c;
     let pulse = 0.85 + 0.15 * js::sin(s.ph * TAU * 2.0);
     for x in -(FLOOR_HALF as i32)..=(FLOOR_HALF as i32) {
@@ -296,67 +308,54 @@ fn floor(p: &mut Painter, s: &Setup) {
             p.dot(x, 1.0, if u < 0.15 { c[5] } else { c[4] }, if u < 0.15 { 1.0 } else { 0.5 });
         }
     }
+    // the pools of light on the floor have no source drawn there: they stay glows, at the rift's strength
+    for i in -3..=3 {
+        p.glow(i as f64 * FLOOR_STEP, -1.0, FLOOR_GLOW.0, c[5], FLOOR_GLOW.1 * pulse * g);
+    }
 }
 
-// the rift's box, the halos round it, the glows on its rim (`RIM_GLOW.2` of the way out, and at the spots) and on the
-// floor and the floor's row of light; the motes orbiting, falling and streaking in (the field widens outside the rim,
+// the rift's box and the floor's row of light and pools of light under it, which have no source drawn there: they stay
+// glows, at the rift's strength; the motes orbiting, falling and streaking in (the field widens outside the rim,
 // motes trail up to 16 cells a size, streaks 7) and the grit skating in along the floor
 fn extent(o: &Opts) -> Extent {
     let (rx, ry) = (o.num("width"), o.num("height"));
     let cy = -(ry + 5.0);
     let rim = 1.0 + o.num("wobble") + RIM_BREATH;
-    let mut e = cell_box(-rx - 4.0, cy - ry - 4.0, rx + 4.0, cy + ry + 4.0);
-    for (r, k) in HALO {
-        e = e.union(glow_reach(0.0, cy, ry * r, k));
-    }
-    e = e.union(ellipse_reach(0.0, cy, rx * rim * RIM_GLOW.2, ry * rim * RIM_GLOW.2).grow(glow_radius(RIM_GLOW.0, RIM_GLOW.1)));
-    e = e.union(ellipse_reach(0.0, cy, rx * rim, ry * rim).grow(glow_radius(SPOT_GLOW.0, SPOT_GLOW.1)));
-    e = e.union(cell_box(-FLOOR_HALF, 0.0, FLOOR_HALF, 1.0));
+    let rift = cell_box(-rx - 4.0, cy - ry - 4.0, rx + 4.0, cy + ry + 4.0);
+    let mut e = rift.union(cell_box(-FLOOR_HALF, 0.0, FLOOR_HALF, 1.0));
+    let mut pull = Extent::ZERO;
     for i in [-3.0, 3.0] {
-        e = e.union(glow_reach(i * FLOOR_STEP, -1.0, FLOOR_GLOW.0, FLOOR_GLOW.1));
+        e = e.union(glow_reach(i * FLOOR_STEP, -1.0, FLOOR_GLOW.0, FLOOR_GLOW.1 * o.num("rift_glow")));
     }
     if o.num("orbiters") > 0.0 {
-        e = e.union(ellipse_reach(0.0, cy, rx * (ORBIT.0 + ORBIT.1), ry * (ORBIT.0 + ORBIT.1)).grow(8.5));
+        pull = pull.union(ellipse_reach(0.0, cy, rx * (ORBIT.0 + ORBIT.1), ry * (ORBIT.0 + ORBIT.1)).grow(8.5));
     }
     let out = INFALL_D[1].max(STREAK_D[1]) - 1.0;
     let field = ellipse_reach(0.0, cy, rx + out * FIELD.0, ry + out * FIELD.1).intersect(Extent::new(f64::MAX, f64::MAX, f64::MAX, -1.0));
     if o.num("infall") > 0.0 {
-        e = e.union(field.grow(16.0 * 2.1 + 1.0));
+        pull = pull.union(field.grow(16.0 * 2.1 + 1.0));
     }
     if o.num("streaks") > 0.0 {
-        e = e.union(field.grow(8.0));
+        pull = pull.union(field.grow(8.0));
     }
     if o.num("skaters") > 0.0 {
-        e = e.union(cell_box(-SKATE_X[1], -5.5, SKATE_X[1], -1.0).grow(5.0));
+        pull = pull.union(cell_box(-SKATE_X[1], -5.5, SKATE_X[1], -1.0).grow(5.0));
     }
-    e
+    e = e.union(pull);
+    e = e.union(halo_reach(ellipse_reach(0.0, cy, rx * rim, ry * rim), RIFT_PX, o.num("rift_glow")));
+    e.union(halo_reach(pull, PULL_PX, o.num("pull_glow")))
 }
 
 pub fn draw_back(p: &mut Painter, t: f64, o: &Opts) {
-    floor(p, &setup(t, o));
+    floor(p, &setup(t, o), o.num("rift_glow"));
 }
 
 pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
     let s = setup(t, o);
-    let (c, cy, rx, ry, ph) = (&s.c, s.cy, s.rx, s.ry, s.ph);
-    let pulse = 0.85 + 0.15 * js::sin(ph * TAU * 2.0);
-    rift(p, &s);
+    let (g, pull) = (o.num("rift_glow"), o.num("pull_glow"));
+    rift(p, &s, g);
     well(p, &s);
-    orbit(p, &s);
-    infall(p, &s);
-    skaters(p, &s);
-    // light comes off the rim, not the void
-    p.glow(0.0, cy, ry * HALO[0].0, c[4], HALO[0].1 * pulse);
-    p.glow(0.0, cy, ry * HALO[1].0, c[4], HALO[1].1 * pulse);
-    for i in 0..16 {
-        let th = (i as f64 / 16.0) * TAU;
-        let r0 = s.rim(th) * RIM_GLOW.2;
-        p.glow(js::cos(th) * r0 * rx, cy + js::sin(th) * r0 * ry, RIM_GLOW.0, c[4], RIM_GLOW.1 * pulse);
-    }
-    for th in s.spots {
-        p.glow(js::cos(th) * s.rim(th) * rx, cy + js::sin(th) * s.rim(th) * ry, SPOT_GLOW.0, c[6], SPOT_GLOW.1);
-    }
-    for i in -3..=3 {
-        p.glow(i as f64 * FLOOR_STEP, -1.0, FLOOR_GLOW.0, c[5], FLOOR_GLOW.1 * pulse);
-    }
+    orbit(p, &s, pull);
+    infall(p, &s, pull);
+    skaters(p, &s, pull);
 }
