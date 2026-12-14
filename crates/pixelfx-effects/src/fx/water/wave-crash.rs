@@ -531,7 +531,7 @@ impl WaveCrash {
             let [tx, ty, _] = lip(1.0, t, hs);
             let g = js::sin(PI * clamp01((k - 0.55) / 0.45));
             if g > 0.05 {
-                sparkle(p, tx, ty, SPARKLE.0 * g, c[6], c[5], SPARKLE.1 * g);
+                sparkle(p, tx, ty, SPARKLE.0 * g, c[6], c[5], 0.0);
             }
         });
         // light caught under the barrel

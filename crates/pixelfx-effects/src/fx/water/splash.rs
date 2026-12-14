@@ -816,7 +816,7 @@ impl Sim for Splash {
             let c6 = c[6];
             p.glowing(self.ig, |p| {
                 p.ellipse(0.0, 0.0, 10.0, 2.4, move |d: f64, _: f64| if d < 0.6 { WHITE } else { c6 }, 1.0);
-                sparkle(p, 0.0, -3.0, 5.0 * (1.0 - u / 0.07), c[6], c[5], 0.5);
+                sparkle(p, 0.0, -3.0, 5.0 * (1.0 - u / 0.07), c[6], c[5], 0.0);
             });
         }
         // the stone, falling fast with a streak of air off it
