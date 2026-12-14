@@ -1,7 +1,7 @@
 // The speed lines are adapted from Sprite Fusion's open-source dash and the ray star from his sparkle
 // (https://www.spritefusion.com/pixel-art-vfx), MIT License, Copyright (c) 2026 Hugo Duprez.
-use super::lib_::{between, lit, sparkle_reach, Span};
-use pixelfx::core::bounds::{self, rect, Fly};
+use super::lib_::{between, sparkle_reach, Span};
+use pixelfx::core::bounds::{self, halo_reach, rect, Fly};
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -22,7 +22,9 @@ pub static EFFECT: Effect = Effect {
             "reach": 66,
             "spread": 1,
             "star": 24,
-            "glow": 0.22,
+            "stab_glow": 1,
+            "tip_glow": 1,
+            "sparks_glow": 1,
             "lines": 0.5,
             "line_len": 1,
             "tip_sparks": 12,
@@ -33,13 +35,15 @@ pub static EFFECT: Effect = Effect {
         controls: &[
             Control { key: "reach", label: "Reach", group: "Stab", help: "How far out the point lands, in pixels.", kind: ControlKind::Num { min: 30.0, max: 100.0, step: 1.0 } },
             Control { key: "spread", label: "Bundle width", group: "Stab", help: "How widely the streaks fan at the hand.", kind: ControlKind::Num { min: 0.3, max: 2.0, step: 0.05 } },
-            Control { key: "glow", label: "Streak glow", group: "Stab", help: "Strength of the light along the bundle.", kind: ControlKind::Num { min: 0.0, max: 0.5, step: 0.02 } },
+            Control::glow("stab_glow", "Stab"),
             Control { key: "star", label: "Star size", group: "Tip", help: "Length of the star flaring at the tip, in pixels.", kind: ControlKind::Num { min: 10.0, max: 34.0, step: 1.0 } },
             Control { key: "twinkles", label: "Twinkles", group: "Tip", help: "Twinkles left hanging at the tip.", kind: ControlKind::Count { min: 0, max: 10 } },
+            Control::glow("tip_glow", "Tip"),
             Control { key: "lines", label: "Speed lines", group: "Speed lines", help: "How many speed lines race along (chance per frame).", kind: ControlKind::Num { min: 0.0, max: 1.0, step: 0.05 } },
             Control { key: "line_len", label: "Line length", group: "Speed lines", help: "How long the speed lines are.", kind: ControlKind::Num { min: 0.5, max: 1.6, step: 0.05 } },
             Control { key: "tip_sparks", label: "Tip sparks", group: "Sparks", help: "Sparks thrown off the tip.", kind: ControlKind::Count { min: 1, max: 24 } },
             Control { key: "flecks", label: "Flecks", group: "Sparks", help: "Flecks of light drifting round the tip.", kind: ControlKind::Count { min: 0, max: 20 } },
+            Control::glow("sparks_glow", "Sparks"),
             Control { key: "palette", label: "Stab colours", group: "Colour", help: "Ramp for the streaks and star, dark to light.", kind: ControlKind::Palette },
             Control { key: "sparks", label: "Spark colours", group: "Colour", help: "Colours of the flung sparks.", kind: ControlKind::Palette },
         ],
@@ -77,7 +81,7 @@ const HOLD: f64 = 0.06;
 const PULL: f64 = 0.2;
 
 // a long four-point star: the forward and back arms long, up and down shorter, thick at the heart
-fn long_star(p: &mut Painter, x: f64, y: f64, l: f64, k: f64, c: &[u32]) {
+fn long_star(p: &mut Painter, x: f64, y: f64, l: f64, c: &[u32]) {
     if l < 1.0 {
         return;
     }
@@ -102,8 +106,6 @@ fn long_star(p: &mut Painter, x: f64, y: f64, l: f64, k: f64, c: &[u32]) {
         }
     }
     p.px(x, y, WHITE);
-    p.glow(x, y, STAR_GLOWS[0].0 + l * STAR_GLOWS[0].1, c[4], STAR_GLOWS[0].2 * k);
-    p.glow(x, y, STAR_GLOWS[1].0 + l * STAR_GLOWS[1].1, WHITE, STAR_GLOWS[1].2 * k);
 }
 
 struct Streak {
@@ -135,9 +137,8 @@ const LINE_Y: Span = [7.0, 17.0];
 const LINE_LEN: Span = [18.0, 42.0];
 const LINE_V: Span = [200.0, 340.0];
 const LINE_LIFE: f64 = 0.24;
-// the tip's lights (radius, strength), its sparks (aim, speed, lift, life), the flecks drifting round it (aim spread,
-// speed, how far across and up, life) and the twinkles (how far across, up, life, size, rise)
-const TIP_LIGHT: [(f64, f64); 2] = [(44.0, 0.45), (14.0, 0.6)];
+// the tip's sparks (aim, speed, lift, life), the flecks drifting round it (aim spread, speed, how far across and up, life)
+// and the twinkles (how far across, up, life, size, rise)
 const SPARK_AIM: Span = [-0.55, 0.45];
 const SPARK_V: Span = [150.0, 330.0];
 const SPARK_LIFT: f64 = 30.0;
@@ -153,13 +154,17 @@ const TWINKLE_LIFE: Span = [0.2, 0.4];
 const TWINKLE_SIZE: Span = [1.0, 2.0];
 const TWINKLE_RISE: f64 = 3.0;
 // the long star at the tip peaks at this many times the `star` option (`out_back_s` at 2.4 overshoots by 1.1771, the
-// flicker by 1.12); its back and up/down arms as shares of the front arm, and its two glows (radius, per length, strength);
-// the glints at the hand (arm and strength); the pierce ring's start and drift across, and its width and height (at the
-// start, then grown)
+// flicker by 1.12); its back and up/down arms as shares of the front arm; the glint at the hand (arm); the pierce ring's
+// start and drift across, and its width and height (at the start, then grown); the emitting pixels that can sit within
+// one block of the halo's cells: the bundle's, the tip's (star and ring), a spark's line, a fleck, a twinkle
 const STAR_PEAK: f64 = 1.32;
 const STAR_ARMS: (f64, f64) = (0.7, 0.42);
-const STAR_GLOWS: [(f64, f64, f64); 2] = [(6.0, 1.3, 0.35), (3.0, 0.4, 0.3)];
-const HAND_GLINT: (f64, f64) = (6.0, 0.4);
+const HAND_GLINT: f64 = 6.0;
+const STAB_PX: f64 = 400.0;
+const TIP_PX: f64 = 200.0;
+const SPARK_PX: f64 = 10.0;
+const FLECK_PX: f64 = 3.0;
+const TWINKLE_PX: f64 = 8.0;
 const RING_AT: (f64, f64) = (4.0, 10.0);
 const RING_RX: (f64, f64) = (2.0, 7.0);
 const RING_RY: (f64, f64) = (4.0, 12.0);
@@ -169,44 +174,44 @@ fn tip(o: &Opts) -> (f64, f64) {
     (HX + o.num("reach"), HY)
 }
 
-// the bundle from the hand to the point, its glow, the speed lines beside it, the long star and ring at the tip, and
-// the sparks, flecks and twinkles thrown off it
+// the bundle from the hand to the point, the speed lines beside it, the long star and ring at the tip, the sparks,
+// flecks and twinkles thrown off it, and the light they throw
 fn extent(o: &Opts) -> Extent {
     let on = |key: &str| o.num(key) > 0.0;
     let (tx, ty) = tip(o);
     let spread = o.num("spread");
-    let mut e = sparkle_reach(HX + 2.0, HY, HAND_GLINT.0, HAND_GLINT.1);
+    let mut stab = sparkle_reach(HX + 2.0, HY, HAND_GLINT);
     let bundle = STREAK_OFF.iter().fold(0.0_f64, |m, off| m.max(off.abs())) * spread;
-    e = e.union(rect([HX + 1.0, tx], [HY - bundle, HY + bundle + 1.0]).grow(1.0));
-    e = e.union(lit(rect([HX, tx], [HY, ty]), 6.0, o.num("glow")));
+    stab = stab.union(rect([HX + 1.0, tx], [HY - bundle, HY + bundle + 1.0]).grow(1.0));
+    let mut e = Extent::ZERO;
     if on("lines") {
         let (long, far) = (LINE_LEN[1] * o.num("line_len"), LINE_V[1] * LINE_LIFE);
         e = e.union(rect([HX - long, HX + o.num("reach") * LINE_X + far], [HY - LINE_Y[1], HY + LINE_Y[1]]).grow(1.0));
     }
-    for (r, k) in TIP_LIGHT {
-        e = e.union(lit(Extent::point(tx, ty), r, k));
-    }
     let l = o.num("star") * STAR_PEAK;
-    e = e.union(Extent::point(tx, ty).plus(Extent::new(STAR_ARMS.0 * l + 1.0, STAR_ARMS.1 * l + 1.0, l + 1.0, STAR_ARMS.1 * l + 1.0)));
-    for (r, per, k) in STAR_GLOWS {
-        e = e.union(lit(Extent::point(tx, ty), r + l * per, k));
-    }
+    let mut tip = Extent::point(tx, ty).plus(Extent::new(STAR_ARMS.0 * l + 1.0, STAR_ARMS.1 * l + 1.0, l + 1.0, STAR_ARMS.1 * l + 1.0));
     let (ring_x, ring_y) = ([RING_AT.0 - RING_RX.0, RING_AT.0 + RING_AT.1 + RING_RX.0 + RING_RX.1], RING_RY.0 + RING_RY.1);
-    e = e.union(Extent::point(tx, ty).plus(rect(ring_x, [-ring_y, ring_y]).grow(1.0)));
+    tip = tip.union(Extent::point(tx, ty).plus(rect(ring_x, [-ring_y, ring_y]).grow(1.0)));
+    let (mut bits, mut px) = (Extent::ZERO, 0.0);
     if on("tip_sparks") {
-        e = e.union(super::lib_::spark_reach([tx; 2], [ty; 2], SPARK_AIM, SPARK_V, [SPARK_LIFT; 2], SPARK_LIFE[1]));
+        px += SPARK_PX * o.num("tip_sparks");
+        bits = bits.union(super::lib_::spark_reach([tx; 2], [ty; 2], SPARK_AIM, SPARK_V, [SPARK_LIFT; 2], SPARK_LIFE[1]));
     }
     if on("flecks") {
         for a in [[-FLECK_AIM, FLECK_AIM], [PI - FLECK_AIM, PI + FLECK_AIM]] {
             let f = Fly::over([tx + FLECK_X[0], tx + FLECK_X[1]], [ty + FLECK_Y[0], ty + FLECK_Y[1]], [0.0; 2], [0.0; 2], FLECK_LIFE[1]).polar(a, FLECK_V);
-            e = e.union(bounds::mote(&f, 0.6));
+            bits = bits.union(bounds::mote(&f, 0.6));
         }
+        px += FLECK_PX * o.num("flecks");
     }
     if on("twinkles") {
         let f = Fly::over([tx + TWINKLE_X[0], tx + TWINKLE_X[1]], [ty + TWINKLE_Y[0], ty + TWINKLE_Y[1]], [0.0; 2], [-TWINKLE_RISE; 2], TWINKLE_LIFE[1]);
-        e = e.union(bounds::twinkle(&f, TWINKLE_SIZE[1]));
+        tip = tip.union(bounds::twinkle(&f, TWINKLE_SIZE[1]));
     }
-    e
+    e = e.union(stab).union(halo_reach(stab, STAB_PX, o.num("stab_glow")));
+    let tg = o.num("tip_glow");
+    e = e.union(tip).union(halo_reach(tip, TIP_PX + TWINKLE_PX * o.num("twinkles"), tg));
+    e.union(bits).union(halo_reach(bits, px, o.num("sparks_glow")))
 }
 
 #[derive(Clone, Copy)]
@@ -217,14 +222,13 @@ struct Knobs {
     flecks: usize,
     stars: usize,
     star: f64,
-    glow: f64,
+    glow: [f64; 2],
 }
 
 struct Thrust {
     c: Vec<u32>,
     rg: Rng,
     ps: Particles,
-    lights: Lights,
     reach: f64,
     tx: f64,
     ty: f64,
@@ -238,7 +242,11 @@ struct Thrust {
 pub fn create(o: &Opts) -> Box<dyn Sim> {
     let c = fit(&o.ramp("palette"), 7);
     let rg = Rng::new(o.num("seed"));
-    let ps = Particles::new(ParticlesOpts { rng: Some(rg.clone()), ground: Some(Box::new(|_| 0.0)), sparks: Some(o.ramp("sparks")), ..Default::default() });
+    let mut ps = Particles::new(ParticlesOpts { rng: Some(rg.clone()), ground: Some(Box::new(|_| 0.0)), sparks: Some(o.ramp("sparks")), ..Default::default() });
+    for k in [P::SPARK, P::MOTE] {
+        ps.glow[k as usize] = o.num("sparks_glow");
+    }
+    ps.glow[P::STAR as usize] = o.num("tip_glow");
     let reach = o.num("reach");
     let (tx, ty) = tip(o);
     let spread = o.num("spread");
@@ -258,9 +266,9 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
         flecks: o.num("flecks") as usize,
         stars: o.num("twinkles") as usize,
         star: o.num("star"),
-        glow: o.num("glow"),
+        glow: [o.num("stab_glow"), o.num("tip_glow")],
     };
-    Box::new(Thrust { c, rg, ps, lights: Lights::new(), reach, tx, ty, streaks, lines: Vec::new(), t: 0.0, struck: false, k })
+    Box::new(Thrust { c, rg, ps, reach, tx, ty, streaks, lines: Vec::new(), t: 0.0, struck: false, k })
 }
 
 impl Sim for Thrust {
@@ -282,8 +290,6 @@ impl Sim for Thrust {
         }
         if !self.struck && t >= OUT {
             self.struck = true;
-            self.lights.add(tx, ty, TIP_LIGHT[0].0, c[4], TIP_LIGHT[0].1, 0.3);
-            self.lights.add(tx, ty, TIP_LIGHT[1].0, WHITE, TIP_LIGHT[1].1, 0.06);
             for _ in 0..self.k.sparks {
                 let a = between(rg, SPARK_AIM);
                 let sp = between(rg, SPARK_V);
@@ -305,13 +311,12 @@ impl Sim for Thrust {
             }
         }
         self.ps.update(dt);
-        self.lights.update(dt);
     }
     fn draw(&mut self, p: &mut Painter, _t: f64, _o: &Opts) {
         let (c, t, tx, ty) = (&self.c, self.t, self.tx, self.ty);
         // the point catches the light before it goes
         if t < 0.05 {
-            sparkle(p, HX + 2.0, HY, 5.0 * (1.0 - t / 0.05) + 1.0, c[5], c[3], HAND_GLINT.1);
+            p.glowing(self.k.glow[0], |p| sparkle(p, HX + 2.0, HY, 5.0 * (1.0 - t / 0.05) + 1.0, c[5], c[3], 0.0));
         }
         // speed lines: dotted, white at the head, dimming back along their length
         for l in &self.lines {
@@ -324,6 +329,7 @@ impl Sim for Thrust {
         }
         // the bundle: each streak shoots from the hand to the point, holds, then is drawn in to the point
         let pull = smooth(OUT + HOLD, OUT + HOLD + PULL, t);
+        p.glowing(self.k.glow[0], |p| {
         for s in &self.streaks {
             let u = clamp01((t - s.t0) / OUT);
             let head = ease::out_expo(u);
@@ -361,15 +367,14 @@ impl Sim for Thrust {
                 x += 0.5;
             }
         }
-        if t < OUT + HOLD + PULL {
-            p.glow_line(HX + (tx - HX) * pull, HY, HX + (tx - HX) * ease::out_expo(clamp01(t / OUT)), ty, 6.0, c[4], self.k.glow * (1.0 - pull));
-        }
+        });
         // the long star at the point, and a pierce ring shed from it
         let q = t - OUT;
         if (0.0..0.4).contains(&q) {
             let g = ease::out_back_s(clamp01(q / 0.04), 2.4) * (1.0 - smooth(0.08, 0.4, q)) * (1.0 + 0.12 * js::sin(q * 70.0));
-            long_star(p, tx, ty, self.k.star * g, 1.0 - q / 0.4, c);
+            p.glowing(self.k.glow[1], |p| long_star(p, tx, ty, self.k.star * g, c));
         }
+        p.glowing(self.k.glow[1], |p| {
         if (0.0..0.2).contains(&q) {
             let k = q / 0.2;
             let rx = RING_RX.0 + RING_RX.1 * ease::out_cubic(k);
@@ -380,7 +385,7 @@ impl Sim for Thrust {
                 a += 0.05;
             }
         }
-        self.ps.draw(p, None);
-        self.lights.draw(p);
+        });
+        p.glowing(1.0, |p| self.ps.draw(p, None));
     }
 }

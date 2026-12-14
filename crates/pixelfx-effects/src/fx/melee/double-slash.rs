@@ -1,7 +1,7 @@
 // The crescent, trace, glint and spark recipe is adapted from Sprite Fusion's open-source slash
 // (https://www.spritefusion.com/pixel-art-vfx/slash), MIT License, Copyright (c) 2026 Hugo Duprez.
-use super::lib_::{band, between, heading, lit, shavings, shavings_reach, slash, slash_end, slash_reach, sliver, sparkle_over, through, xs, ys, Span, Swing, Travel, OUT_BACK_PEAK, SLASH_END_IN};
-use pixelfx::core::bounds::{self, ray_reach, Fly};
+use super::lib_::{band, between, heading, shavings, shavings_reach, slash, slash_end, slash_reach, sliver, sparkle_over, through, xs, ys, Span, Swing, Travel, OUT_BACK_PEAK, SLASH_END_IN};
+use pixelfx::core::bounds::{self, halo_reach, ray_reach, Fly};
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -27,19 +27,23 @@ pub static EFFECT: Effect = Effect {
             "burst": 18,
             "stars": 5,
             "flare": 22,
-            "glow": 0.5,
+            "cuts_glow": 1,
+            "sparks_glow": 1,
+            "crossing_glow": 1,
             "seed": 6
         }"##,
         controls: &[
             Control { key: "radius", label: "Slash radius", group: "Cuts", help: "How wide the curve of each cut is, in pixels.", kind: ControlKind::Num { min: 44.0, max: 70.0, step: 1.0 } },
             Control { key: "thick", label: "Slash thickness", group: "Cuts", help: "How thick each crescent is.", kind: ControlKind::Num { min: 0.5, max: 1.4, step: 0.05 } },
             Control { key: "arc", label: "Slash length", group: "Cuts", help: "How far round each cut sweeps.", kind: ControlKind::Num { min: 0.6, max: 1.1, step: 0.05 } },
-            Control { key: "glow", label: "Edge glow", group: "Cuts", help: "Strength of the light riding each edge.", kind: ControlKind::Num { min: 0.0, max: 0.9, step: 0.02 } },
+            Control::glow("cuts_glow", "Cuts"),
             Control { key: "shavings", label: "Shavings", group: "Sparks", help: "Shavings flung off the down cut (the up cut throws two more).", kind: ControlKind::Count { min: 0, max: 20 } },
             Control { key: "cut_sparks", label: "Cut sparks", group: "Sparks", help: "Sparks off the end of the down cut.", kind: ControlKind::Count { min: 0, max: 14 } },
+            Control::glow("sparks_glow", "Sparks"),
             Control { key: "burst", label: "Crossing sparks", group: "Crossing", help: "Sparks that burst from the crossing.", kind: ControlKind::Count { min: 1, max: 36 } },
             Control { key: "stars", label: "Crossing stars", group: "Crossing", help: "Twinkles left hanging at the crossing.", kind: ControlKind::Count { min: 0, max: 10 } },
             Control { key: "flare", label: "Flare size", group: "Crossing", help: "Size of the flare at the crossing, in pixels.", kind: ControlKind::Num { min: 8.0, max: 32.0, step: 1.0 } },
+            Control::glow("crossing_glow", "Crossing"),
             Control { key: "palette", label: "Slash colours", group: "Colour", help: "Ramp for the crescents, dark to light.", kind: ControlKind::Palette },
             Control { key: "sparks", label: "Spark colours", group: "Colour", help: "Colours of the flung sparks.", kind: ControlKind::Palette },
         ],
@@ -97,17 +101,20 @@ const BURST_V: Span = [140.0, 360.0];
 const BURST_LIFE: Span = [0.14, 0.4];
 const BURST_FAN: f64 = 0.8;
 const BURST_LIFT: f64 = 40.0;
-// the stars at the crossing (how far from it across and up, life, size, delay, rise), its two lights (radius, strength),
-// the glint at each cut's end (arm, strength), the glow riding each edge, and the flare's glow (radius, strength)
+// the stars at the crossing (how far from it across and up, life, size, delay, rise), the glint at each cut's end (arm);
+// the emitting pixels that can sit within one block of the halo's cells: the cuts', the crossing's flare, a spark's
+// line, a shaving's mote, a star
 const STAR_AT: [f64; 2] = [14.0, 12.0];
 const STAR_LIFE: Span = [0.2, 0.4];
 const STAR_SIZE: Span = [1.0, 2.2];
 const STAR_DELAY: Span = [0.05, 0.2];
 const STAR_VY: f64 = 4.0;
-const CROSS_LIGHT: [(f64, f64); 2] = [(56.0, 0.45), (18.0, 0.6)];
-const GLINT: (f64, f64) = (7.0, 0.5);
-const RIDE: f64 = 40.0;
-const FLARE_GLOW: (f64, f64) = (34.0, 0.35);
+const GLINT: f64 = 7.0;
+const CUT_PX: f64 = 500.0;
+const FLARE_PX: f64 = 200.0;
+const SPARK_PX: f64 = 10.0;
+const MOTE_PX: f64 = 4.0;
+const STAR_PX: f64 = 8.0;
 // the slivers: aim off the crossing (and its spread), radius, speed, arc, and how long they fly
 const SLIVER_A: [f64; 4] = [-2.4, -1.1, 0.2, 1.6];
 const SLIVER_JIT: f64 = 0.2;
@@ -123,7 +130,7 @@ struct Knobs {
     burst: usize,
     stars: usize,
     flare: f64,
-    glow: f64,
+    glow: [f64; 2],
 }
 
 struct SliverDef {
@@ -137,7 +144,7 @@ struct DoubleSlash {
     c: Vec<u32>,
     rg: Rng,
     ps: Particles,
-    lights: Lights,
+    cross_ps: Particles,
     down: Swing,
     up: Swing,
     ends: [Travel; 2],
@@ -157,52 +164,62 @@ fn cuts(o: &Opts) -> (Swing, Swing) {
     (down, up)
 }
 
-// both cuts (white-hot when the X closes), their glints and edge light, the shavings and sparks, the crossing's flare,
-// light, burst, stars and slivers
+// both cuts (white-hot when the X closes) and their glints, the shavings and sparks, the crossing's flare, burst, stars
+// and slivers, and the light they throw
 fn extent(o: &Opts) -> Extent {
     let on = |key: &str| o.num(key) > 0.0;
     let (down, up) = cuts(o);
-    let mut e = Extent::ZERO;
+    let (mut e, mut cuts, mut bits, mut cross, mut cross_bits) = (Extent::ZERO, Extent::ZERO, Extent::ZERO, Extent::ZERO, Extent::ZERO);
+    let (mut px, mut cross_px) = (0.0, FLARE_PX);
     for s in [&down, &up] {
         let s = Swing { hot: 1.0, ..s.clone() };
-        e = e.union(slash_reach(&s));
+        cuts = cuts.union(slash_reach(&s));
         let end = Swing { r: s.r - SLASH_END_IN * s.w, ..s.clone() };
-        e = e.union(lit(band(&end, [0.0, s.span], [end.r; 2]), RIDE, o.num("glow")));
         let tip = band(&end, [s.span; 2], [end.r; 2]);
-        e = e.union(sparkle_over(tip, GLINT.0 * OUT_BACK_PEAK, GLINT.1));
+        cuts = cuts.union(sparkle_over(tip, GLINT * OUT_BACK_PEAK));
     }
     let end = Swing { r: down.r - SLASH_END_IN * down.w, ..down.clone() };
     if on("cut_sparks") {
         let at = band(&end, [down.span; 2], [end.r; 2]);
         let aim = heading(&end, [down.span; 2]);
-        e = e.union(super::lib_::spark_reach(xs(at), ys(at), [aim[0] - SPARK_AIM, aim[1] + SPARK_AIM], SPARK_V, [0.0; 2], SPARK_LIFE[1]));
+        bits = bits.union(super::lib_::spark_reach(xs(at), ys(at), [aim[0] - SPARK_AIM, aim[1] + SPARK_AIM], SPARK_V, [0.0; 2], SPARK_LIFE[1]));
+        px += SPARK_PX * o.num("cut_sparks");
     }
     if on("shavings") {
-        e = e.union(shavings_reach(&down, down.r, 0.3));
-        e = e.union(shavings_reach(&up, up.r, 0.3));
+        bits = bits.union(shavings_reach(&down, down.r, 0.3)).union(shavings_reach(&up, up.r, 0.3));
+        px += MOTE_PX * (o.num("shavings") + 2.0);
     }
-    for (r, k) in CROSS_LIGHT {
-        e = e.union(lit(Extent::point(X, Y), r, k));
-    }
-    e = e.union(lit(Extent::point(X, Y), FLARE_GLOW.0, FLARE_GLOW.1));
-    e = e.union(Extent::point(X, Y).grow(o.num("flare") + 1.0));
+    cross = cross.union(Extent::point(X, Y).grow(o.num("flare") + 1.0));
     if on("burst") {
-        e = e.union(super::lib_::spark_reach([X; 2], [Y; 2], [-PI * BURST_FAN, PI * BURST_FAN], BURST_V, [BURST_LIFT; 2], BURST_LIFE[1]));
+        cross_px += SPARK_PX * o.num("burst");
+        cross_bits = cross_bits.union(super::lib_::spark_reach([X; 2], [Y; 2], [-PI * BURST_FAN, PI * BURST_FAN], BURST_V, [BURST_LIFT; 2], BURST_LIFE[1]));
     }
     if on("stars") {
         let f = Fly::over([X - STAR_AT[0], X + STAR_AT[0]], [Y - STAR_AT[1], Y + STAR_AT[1]], [0.0; 2], [-STAR_VY; 2], STAR_LIFE[1]);
-        e = e.union(bounds::twinkle(&f, STAR_SIZE[1]));
+        cross_px += STAR_PX * o.num("stars");
+        cross_bits = cross_bits.union(bounds::twinkle(&f, STAR_SIZE[1]));
     }
     let a = [SLIVER_A[0] - SLIVER_JIT - SLIVER_ARC[1] / 2.0, SLIVER_A[3] + SLIVER_JIT + SLIVER_ARC[1] / 2.0];
     let long = SLIVER_R[1] + SLIVER_V[1] * SLIVER_FLY;
-    e = e.union(ray_reach(X, Y, a, long, 1.2));
-    e
+    cross = cross.union(ray_reach(X, Y, a, long, 1.2));
+    let (cg, sg, xg) = (o.num("cuts_glow"), o.num("sparks_glow"), o.num("crossing_glow"));
+    e = e.union(cuts).union(halo_reach(cuts, CUT_PX, cg));
+    e = e.union(bits).union(halo_reach(bits, px, sg));
+    e = e.union(cross).union(halo_reach(cross, FLARE_PX, xg));
+    e.union(cross_bits).union(halo_reach(cross_bits, cross_px, xg))
 }
 
 pub fn create(o: &Opts) -> Box<dyn Sim> {
     let c = fit(&o.ramp("palette"), 7);
     let rg = Rng::new(o.num("seed"));
-    let ps = Particles::new(ParticlesOpts { rng: Some(rg.clone()), ground: Some(Box::new(|_| 0.0)), sparks: Some(o.ramp("sparks")), ..Default::default() });
+    let system = |glow: f64| {
+        let mut ps = Particles::new(ParticlesOpts { rng: Some(rg.clone()), ground: Some(Box::new(|_| 0.0)), sparks: Some(o.ramp("sparks")), ..Default::default() });
+        for k in [P::SPARK, P::MOTE, P::STAR] {
+            ps.glow[k as usize] = glow;
+        }
+        ps
+    };
+    let (ps, cross_ps) = (system(o.num("sparks_glow")), system(o.num("crossing_glow")));
     let (mut down, mut up) = cuts(o);
     down.ramp = c.clone();
     up.ramp = c.clone();
@@ -223,9 +240,9 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
         burst: o.num("burst") as usize,
         stars: o.num("stars") as usize,
         flare: o.num("flare"),
-        glow: o.num("glow"),
+        glow: [o.num("cuts_glow"), o.num("crossing_glow")],
     };
-    Box::new(DoubleSlash { c, rg, ps, lights: Lights::new(), down, up, ends, slivers, t: 0.0, cut1: false, cut2: false, closed: false, k })
+    Box::new(DoubleSlash { c, rg, ps, cross_ps, down, up, ends, slivers, t: 0.0, cut1: false, cut2: false, closed: false, k })
 }
 
 impl Sim for DoubleSlash {
@@ -245,13 +262,11 @@ impl Sim for DoubleSlash {
         }
         if !self.closed && t >= CLOSE {
             self.closed = true;
-            self.lights.add(X, Y, CROSS_LIGHT[0].0, c[3], CROSS_LIGHT[0].1, 0.4);
-            self.lights.add(X, Y, CROSS_LIGHT[1].0, WHITE, CROSS_LIGHT[1].1, 0.08);
             for _ in 0..self.k.burst {
                 let a = rg.range(-PI, PI) * BURST_FAN;
                 let sp = between(rg, BURST_V);
                 let life = between(rg, BURST_LIFE);
-                self.ps.spawn(P::SPARK, X, Y, js::cos(a) * sp, js::sin(a) * sp - BURST_LIFT, life, WHITE, 1.0, 0.0, 0);
+                self.cross_ps.spawn(P::SPARK, X, Y, js::cos(a) * sp, js::sin(a) * sp - BURST_LIFT, life, WHITE, 1.0, 0.0, 0);
             }
             for _ in 0..self.k.stars {
                 let x = X + rg.range(-STAR_AT[0], STAR_AT[0]);
@@ -260,7 +275,7 @@ impl Sim for DoubleSlash {
                 let col = if rg.chance(0.5) { c[5] } else { WHITE };
                 let size = between(rg, STAR_SIZE);
                 let delay = between(rg, STAR_DELAY);
-                self.ps.spawn(P::STAR, x, y, 0.0, -STAR_VY, life, col, size, delay, 0);
+                self.cross_ps.spawn(P::STAR, x, y, 0.0, -STAR_VY, life, col, size, delay, 0);
             }
         }
         if !self.cut2 && t >= UP + self.up.sweep {
@@ -268,7 +283,7 @@ impl Sim for DoubleSlash {
             shavings(&mut self.ps, rg, &self.up, self.k.shavings + 2, &[c[4], c[5]], 0.3);
         }
         self.ps.update(dt);
-        self.lights.update(dt);
+        self.cross_ps.update(dt);
     }
     fn draw(&mut self, p: &mut Painter, _t: f64, _o: &Opts) {
         let t = self.t;
@@ -277,40 +292,32 @@ impl Sim for DoubleSlash {
         self.down.hot = flash;
         self.up.hot = flash;
         let (c, down, up) = (&self.c, &self.down, &self.up);
-        slash(p, down, t, 0.0);
-        slash(p, up, t, 0.0);
-        // glints at the ends of the strokes
-        for (s, e) in [(down, &self.ends[0]), (up, &self.ends[1])] {
-            let g = t - s.t0 - s.sweep * 0.6;
-            if g > 0.0 && g < 0.2 {
-                sparkle(p, e.x, e.y, GLINT.0 * ease::out_back(js::min(1.0, g / 0.05)) * (1.0 - g / 0.2), c[5], c[3], GLINT.1);
+        p.glowing(self.k.glow[0], |p| {
+            slash(p, down, t, 0.0);
+            slash(p, up, t, 0.0);
+            // glints at the ends of the strokes
+            for (s, e) in [(down, &self.ends[0]), (up, &self.ends[1])] {
+                let g = t - s.t0 - s.sweep * 0.6;
+                if g > 0.0 && g < 0.2 {
+                    sparkle(p, e.x, e.y, GLINT * ease::out_back(js::min(1.0, g / 0.05)) * (1.0 - g / 0.2), c[5], c[3], 0.0);
+                }
             }
-        }
-        // the crossing: a flare, slivers flying off it, light
+        });
+        // the crossing: a flare and slivers flying off it
         let q = t - CLOSE;
-        if (0.0..0.26).contains(&q) {
-            let k = q / 0.26;
-            flare(p, X, Y, self.k.flare * js::pow(1.0 - k, 1.4), 1.0 - k, c);
-            p.glow(X, Y, FLARE_GLOW.0, c[4], FLARE_GLOW.1 * (1.0 - k));
-        }
-        if (0.03..0.15).contains(&q) {
-            let k = (q - 0.03) / 0.12;
-            for s in &self.slivers {
-                sliver(p, X, Y, s.a, s.r + s.v * (q - 0.03), s.arc * (1.0 - 0.4 * k), if k < 0.4 { c[6] } else if k < 0.7 { c[5] } else { c[4] }, 1.0 - k);
+        p.glowing(self.k.glow[1], |p| {
+            if (0.0..0.26).contains(&q) {
+                let k = q / 0.26;
+                flare(p, X, Y, self.k.flare * js::pow(1.0 - k, 1.4), 1.0 - k, c);
             }
-        }
-        // light rides each edge as it goes
-        for s in [down, up] {
-            let u = t - s.t0;
-            if u <= 0.0 || u >= 0.25 {
-                continue;
+            if (0.03..0.15).contains(&q) {
+                let k = (q - 0.03) / 0.12;
+                for s in &self.slivers {
+                    sliver(p, X, Y, s.a, s.r + s.v * (q - 0.03), s.arc * (1.0 - 0.4 * k), if k < 0.4 { c[6] } else if k < 0.7 { c[5] } else { c[4] }, 1.0 - k);
+                }
             }
-            let mut sc = s.clone();
-            sc.span = s.span * ease::out_expo(clamp01(u / s.sweep));
-            let e = slash_end(&sc);
-            p.glow(e.x, e.y, RIDE, c[3], self.k.glow * (1.0 - u / 0.25));
-        }
-        self.ps.draw(p, None);
-        self.lights.draw(p);
+        });
+        p.glowing(1.0, |p| self.ps.draw(p, None));
+        p.glowing(1.0, |p| self.cross_ps.draw(p, None));
     }
 }

@@ -1,7 +1,7 @@
 // The crescent, trace, glint and spark recipe is adapted from Sprite Fusion's open-source slash
 // (https://www.spritefusion.com/pixel-art-vfx/slash), MIT License, Copyright (c) 2026 Hugo Duprez.
-use super::lib_::{band, between, heading, lit, shavings, shavings_reach, slash, slash_end, slash_over, slash_reach, sliver, sparkle_over, xs, ys, Span, Swing, Travel, OUT_BACK_PEAK, SLASH_END_IN};
-use pixelfx::core::bounds::{self, ray_reach, sweep, Fly};
+use super::lib_::{band, between, heading, shavings, shavings_reach, slash, slash_end, slash_over, slash_reach, sliver, sparkle_over, xs, ys, Span, Swing, Travel, OUT_BACK_PEAK, SLASH_END_IN};
+use pixelfx::core::bounds::{self, halo_reach, ray_reach, sweep, Fly};
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -28,7 +28,8 @@ pub static EFFECT: Effect = Effect {
             "big_sparks": 12,
             "big_shavings": 14,
             "stars": 5,
-            "glow": 1,
+            "quick_cuts_glow": 1,
+            "finisher_glow": 1,
             "seed": 12
         }"##,
         controls: &[
@@ -36,12 +37,13 @@ pub static EFFECT: Effect = Effect {
             Control { key: "cut_thick", label: "Quick-cut thickness", group: "Quick cuts", help: "How thick the small crescents are.", kind: ControlKind::Num { min: 0.6, max: 1.5, step: 0.05 } },
             Control { key: "cut_sparks", label: "Quick-cut sparks", group: "Quick cuts", help: "Sparks flicked off each small cut.", kind: ControlKind::Count { min: 1, max: 8 } },
             Control { key: "shavings", label: "Quick-cut shavings", group: "Quick cuts", help: "Shavings flung off each small cut.", kind: ControlKind::Count { min: 0, max: 10 } },
+            Control::glow("quick_cuts_glow", "Quick cuts"),
             Control { key: "big_r", label: "Finisher radius", group: "Finisher", help: "How wide the final cut's curve is, in pixels.", kind: ControlKind::Num { min: 20.0, max: 36.0, step: 1.0 } },
             Control { key: "big_w", label: "Finisher thickness", group: "Finisher", help: "How thick the final crescent is.", kind: ControlKind::Num { min: 6.0, max: 16.0, step: 0.5 } },
             Control { key: "big_sparks", label: "Finisher sparks", group: "Finisher", help: "Sparks bursting off the final cut.", kind: ControlKind::Count { min: 1, max: 24 } },
             Control { key: "big_shavings", label: "Finisher shavings", group: "Finisher", help: "Shavings flung off the final cut.", kind: ControlKind::Count { min: 0, max: 28 } },
             Control { key: "stars", label: "Finisher stars", group: "Finisher", help: "Twinkles left hanging where the finisher lands.", kind: ControlKind::Count { min: 0, max: 10 } },
-            Control { key: "glow", label: "Edge glow", group: "Light", help: "Strength of the light riding each cut.", kind: ControlKind::Num { min: 0.0, max: 1.8, step: 0.05 } },
+            Control::glow("finisher_glow", "Finisher"),
             Control { key: "palette", label: "Blade colours", group: "Colour", help: "Ramp for the crescents, dark to light.", kind: ControlKind::Palette },
             Control { key: "sparks", label: "Spark colours", group: "Colour", help: "Colours of the flung sparks.", kind: ControlKind::Palette },
         ],
@@ -111,15 +113,18 @@ const BIG_K: f64 = 0.24;
 const BIG_ROT: f64 = 0.12;
 const BIG_A0: f64 = 3.0;
 const BIG_SPAN: f64 = 2.85;
-// at a small cut's end and at the finisher's: the light (radius, strength), a white flash on the finisher's, the sparks'
-// aim spread and speed and life, the glint's arm and strength, the light riding the edge (radius, strength)
-const LIGHT: [(f64, f64); 2] = [(26.0, 0.4), (56.0, 0.6)];
-const FLASH: (f64, f64) = (16.0, 0.7);
+// at a small cut's end and at the finisher's: the sparks' aim spread and speed and life, the glint's arm
 const SPARK_AIM: f64 = 0.5;
 const SPARK_V: [Span; 2] = [[100.0, 220.0], [100.0, 340.0]];
 const SPARK_LIFE: [Span; 2] = [[0.1, 0.22], [0.1, 0.35]];
-const GLINT: [(f64, f64); 2] = [(4.0, 0.35), (10.0, 0.6)];
-const RIDE: [(f64, f64); 2] = [(22.0, 0.35), (40.0, 0.5)];
+const GLINT: [f64; 2] = [4.0, 10.0];
+// the emitting pixels that can sit within one block of the halo's cells: the quick cuts', the finisher's, a spark's
+// line, a shaving's mote, a star
+const QUICK_PX: f64 = 250.0;
+const BIG_PX: f64 = 500.0;
+const SPARK_PX: f64 = 10.0;
+const MOTE_PX: f64 = 4.0;
+const STAR_PX: f64 = 8.0;
 // the stars left hanging by the finisher: how far from its middle, life, size, delay
 const STAR_AT: [f64; 2] = [22.0, 14.0];
 const STAR_LIFE: Span = [0.2, 0.45];
@@ -148,14 +153,14 @@ struct Knobs {
     big_sparks: usize,
     big_shavings: usize,
     stars: usize,
-    glow: f64,
+    glow: [f64; 2],
 }
 
 struct DaggerFlurry {
     c: Vec<u32>,
     rg: Rng,
     ps: Particles,
-    lights: Lights,
+    big_ps: Particles,
     all: Vec<Swing>,
     ends: Vec<Travel>,
     done: Vec<bool>,
@@ -169,60 +174,72 @@ fn big_swing(o: &Opts) -> Swing {
 }
 
 // the six small cuts (each over every radius, flatness, start and sweep it may take), the finisher, their sparks,
-// shavings and light, the glints, the stars and the slivers
+// shavings, the glints, the stars and the slivers, and the light they throw
 fn extent(o: &Opts) -> Extent {
     let on = |key: &str| o.num(key) > 0.0;
     let (size, thick) = (o.num("cut_size"), o.num("cut_thick"));
     let (r, w) = ([CUT_R[0] * size, CUT_R[1] * size], [CUT_W[0] * thick, CUT_W[1] * thick]);
-    let mut e = Extent::ZERO;
+    let (mut e, mut quick, mut quick_bits) = (Extent::ZERO, Extent::ZERO, Extent::ZERO);
     for [x, y, rot, dir] in CUTS {
         for sy in CUT_SY {
             let a0 = if dir > 0.0 { CUT_A0[0] } else { CUT_A0[1] };
             let s = Swing { cx: x, cy: y, r: r[1], sy, rot, a0, dir, span: CUT_A0[1] - CUT_A0[0] + CUT_SPAN[1], w: w[1], ..Swing::DEFAULT };
-            e = e.union(slash_over(&s, r[0], w[0]));
+            quick = quick.union(slash_over(&s, r[0]));
             let to = [CUT_SPAN[0], s.span];
             let end = band(&s, to, [r[0] - SLASH_END_IN * w[1], r[1]]);
             let aim = heading(&s, to);
-            e = e.union(lit(band(&s, [0.0, s.span], [r[0] - SLASH_END_IN * w[1], r[1]]), RIDE[0].0, RIDE[0].1 * o.num("glow")));
-            e = e.union(sparkle_over(end, GLINT[0].0 * OUT_BACK_PEAK, GLINT[0].1));
-            e = e.union(lit(end, LIGHT[0].0, LIGHT[0].1));
+            quick = quick.union(sparkle_over(end, GLINT[0] * OUT_BACK_PEAK));
             if on("cut_sparks") {
-                e = e.union(super::lib_::spark_reach(xs(end), ys(end), [aim[0] - SPARK_AIM, aim[1] + SPARK_AIM], SPARK_V[0], [0.0; 2], SPARK_LIFE[0][1]));
+                quick_bits = quick_bits.union(super::lib_::spark_reach(xs(end), ys(end), [aim[0] - SPARK_AIM, aim[1] + SPARK_AIM], SPARK_V[0], [0.0; 2], SPARK_LIFE[0][1]));
             }
             if on("shavings") {
-                e = e.union(shavings_reach(&s, r[0], 0.3));
+                quick_bits = quick_bits.union(shavings_reach(&s, r[0], 0.3));
             }
         }
     }
+    e = e.union(quick).union(halo_reach(quick, QUICK_PX, o.num("quick_cuts_glow")));
+    let px = 3.0 * (SPARK_PX * o.num("cut_sparks") + MOTE_PX * o.num("shavings"));
+    e = e.union(quick_bits).union(halo_reach(quick_bits, px, o.num("quick_cuts_glow")));
     let big = big_swing(o);
     let (r, w) = (big.r, big.w);
-    e = e.union(slash_reach(&big));
+    let mut fin = slash_reach(&big);
+    let mut fin_bits = Extent::ZERO;
     let end = band(&big, [big.span; 2], [r - SLASH_END_IN * w; 2]);
     let aim = heading(&Swing { r: r - SLASH_END_IN * w, ..big.clone() }, [big.span; 2]);
-    e = e.union(lit(band(&big, [0.0, big.span], [r - SLASH_END_IN * w; 2]), RIDE[1].0, RIDE[1].1 * o.num("glow")));
-    e = e.union(lit(end, LIGHT[1].0, LIGHT[1].1));
-    e = e.union(lit(end, FLASH.0, FLASH.1));
-    e = e.union(sparkle_over(end, GLINT[1].0 * OUT_BACK_PEAK, GLINT[1].1));
+    fin = fin.union(sparkle_over(end, GLINT[1] * OUT_BACK_PEAK));
+    let mut px = 0.0;
     if on("big_sparks") {
-        e = e.union(super::lib_::spark_reach(xs(end), ys(end), [aim[0] - SPARK_AIM, aim[1] + SPARK_AIM], SPARK_V[1], [0.0; 2], SPARK_LIFE[1][1]));
+        px += SPARK_PX * o.num("big_sparks");
+        fin_bits = fin_bits.union(super::lib_::spark_reach(xs(end), ys(end), [aim[0] - SPARK_AIM, aim[1] + SPARK_AIM], SPARK_V[1], [0.0; 2], SPARK_LIFE[1][1]));
     }
     if on("big_shavings") {
-        e = e.union(shavings_reach(&big, r, 0.3));
+        px += MOTE_PX * o.num("big_shavings");
+        fin_bits = fin_bits.union(shavings_reach(&big, r, 0.3));
     }
     if on("stars") {
         let f = Fly::over([BIG_AT[0] - STAR_AT[0], BIG_AT[0] + STAR_AT[0]], [BIG_AT[1] - STAR_AT[1], BIG_AT[1] + STAR_AT[1]], [0.0; 2], [-STAR_VY; 2], STAR_LIFE[1]);
-        e = e.union(bounds::twinkle(&f, STAR_SIZE[1]));
+        px += STAR_PX * o.num("stars");
+        fin_bits = fin_bits.union(bounds::twinkle(&f, STAR_SIZE[1]));
     }
     let a = [SLIVER_A[0] - SLIVER_JIT + aim[0] - SLIVER_ARC[1] / 2.0, SLIVER_A[3] + SLIVER_JIT + aim[1] + SLIVER_ARC[1] / 2.0];
     let long = SLIVER_R[1] + SLIVER_V[1] * SLIVER_FLY;
-    e = e.union(sweep(ray_reach(0.0, 0.0, a, long, 1.2), xs(end), ys(end)));
-    e
+    fin = fin.union(sweep(ray_reach(0.0, 0.0, a, long, 1.2), xs(end), ys(end)));
+    let fg = o.num("finisher_glow");
+    e = e.union(fin).union(halo_reach(fin, BIG_PX, fg));
+    e.union(fin_bits).union(halo_reach(fin_bits, px, fg))
 }
 
 pub fn create(o: &Opts) -> Box<dyn Sim> {
     let c = fit(&o.ramp("palette"), 7);
     let rg = Rng::new(o.num("seed"));
-    let ps = Particles::new(ParticlesOpts { rng: Some(rg.clone()), ground: Some(Box::new(|_| 0.0)), sparks: Some(o.ramp("sparks")), ..Default::default() });
+    let system = |glow: f64| {
+        let mut ps = Particles::new(ParticlesOpts { rng: Some(rg.clone()), ground: Some(Box::new(|_| 0.0)), sparks: Some(o.ramp("sparks")), ..Default::default() });
+        for k in [P::SPARK, P::MOTE, P::STAR] {
+            ps.glow[k as usize] = glow;
+        }
+        ps
+    };
+    let (ps, big_ps) = (system(o.num("quick_cuts_glow")), system(o.num("finisher_glow")));
     let (cut_size, cut_thick) = (o.num("cut_size"), o.num("cut_thick"));
     let mut all: Vec<Swing> = CUTS
         .iter()
@@ -257,9 +274,9 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
         big_sparks: o.num("big_sparks") as usize,
         big_shavings: o.num("big_shavings") as usize,
         stars: o.num("stars") as usize,
-        glow: o.num("glow"),
+        glow: [o.num("quick_cuts_glow"), o.num("finisher_glow")],
     };
-    Box::new(DaggerFlurry { c, rg, ps, lights: Lights::new(), all, ends, done, slivers, t: 0.0, k })
+    Box::new(DaggerFlurry { c, rg, ps, big_ps, all, ends, done, slivers, t: 0.0, k })
 }
 
 impl Sim for DaggerFlurry {
@@ -275,17 +292,14 @@ impl Sim for DaggerFlurry {
             self.done[i] = true;
             let e = self.ends[i];
             let last = i == nb;
-            self.lights.add(e.x, e.y, LIGHT[last as usize].0, c[3], LIGHT[last as usize].1, if last { 0.4 } else { 0.14 });
-            if last {
-                self.lights.add(e.x, e.y, FLASH.0, WHITE, FLASH.1, 0.08);
-            }
+            let ps = if last { &mut self.big_ps } else { &mut self.ps };
             for _ in 0..(if last { k.big_sparks } else { k.cut_sparks }) {
                 let a = js::atan2(e.dy, e.dx) + rg.range(-SPARK_AIM, SPARK_AIM);
                 let sp = between(rg, SPARK_V[last as usize]);
                 let life = between(rg, SPARK_LIFE[last as usize]);
-                self.ps.spawn(P::SPARK, e.x, e.y, js::cos(a) * sp, js::sin(a) * sp, life, WHITE, 1.0, 0.0, 0);
+                ps.spawn(P::SPARK, e.x, e.y, js::cos(a) * sp, js::sin(a) * sp, life, WHITE, 1.0, 0.0, 0);
             }
-            shavings(&mut self.ps, rg, s, if last { k.big_shavings } else { k.shavings }, &[c[4], c[5]], 0.3);
+            shavings(ps, rg, s, if last { k.big_shavings } else { k.shavings }, &[c[4], c[5]], 0.3);
             if last {
                 for _ in 0..k.stars {
                     let x = s.cx + rg.range(-STAR_AT[0], STAR_AT[0]);
@@ -294,18 +308,18 @@ impl Sim for DaggerFlurry {
                     let col = if rg.chance(0.5) { c[5] } else { WHITE };
                     let size = between(rg, STAR_SIZE);
                     let delay = between(rg, STAR_DELAY);
-                    self.ps.spawn(P::STAR, x, y, 0.0, -STAR_VY, life, col, size, delay, 0);
+                    ps.spawn(P::STAR, x, y, 0.0, -STAR_VY, life, col, size, delay, 0);
                 }
             }
         }
         self.ps.update(dt);
-        self.lights.update(dt);
+        self.big_ps.update(dt);
     }
     fn draw(&mut self, p: &mut Painter, _t: f64, _o: &Opts) {
         let (c, t, k) = (&self.c, self.t, self.k);
         let nb = self.all.len() - 1;
-        for s in &self.all {
-            slash(p, s, t, 0.0);
+        for (i, s) in self.all.iter().enumerate() {
+            p.glowing(k.glow[(i == nb) as usize], |p| slash(p, s, t, 0.0));
         }
         for (i, s) in self.all.iter().enumerate() {
             let e = &self.ends[i];
@@ -313,28 +327,22 @@ impl Sim for DaggerFlurry {
             let last = i == nb;
             let life = if last { 0.24 } else { 0.12 };
             if g > 0.0 && g < life {
-                sparkle(p, e.x, e.y, GLINT[last as usize].0 * ease::out_back(js::min(1.0, g / 0.04)) * (1.0 - g / life), c[5], c[3], GLINT[last as usize].1);
-            }
-            // light rides each edge while it's moving
-            let u = t - s.t0;
-            if u > 0.0 && u < s.sweep + 0.1 {
-                let mut sc = s.clone();
-                sc.span = s.span * ease::out_expo(clamp01(u / s.sweep));
-                let h = slash_end(&sc);
-                p.glow(h.x, h.y, RIDE[last as usize].0, c[3], RIDE[last as usize].1 * k.glow * (1.0 - u / (s.sweep + 0.1)));
+                p.glowing(k.glow[last as usize], |p| sparkle(p, e.x, e.y, GLINT[last as usize] * ease::out_back(js::min(1.0, g / 0.04)) * (1.0 - g / life), c[5], c[3], 0.0));
             }
         }
         // the finisher throws slivers off its end
         let big = &self.all[nb];
         let q = t - big.t0 - big.sweep;
         if q > 0.02 && q < 0.14 {
-            let k = (q - 0.02) / 0.12;
+            let k_ = (q - 0.02) / 0.12;
             let e = &self.ends[nb];
-            for s in &self.slivers {
-                sliver(p, e.x, e.y, s.a + js::atan2(e.dy, e.dx), s.r + s.v * (q - 0.02), s.arc * (1.0 - 0.4 * k), if k < 0.4 { c[6] } else if k < 0.7 { c[5] } else { c[4] }, 1.0 - k);
-            }
+            p.glowing(k.glow[1], |p| {
+                for s in &self.slivers {
+                    sliver(p, e.x, e.y, s.a + js::atan2(e.dy, e.dx), s.r + s.v * (q - 0.02), s.arc * (1.0 - 0.4 * k_), if k_ < 0.4 { c[6] } else if k_ < 0.7 { c[5] } else { c[4] }, 1.0 - k_);
+                }
+            });
         }
-        self.ps.draw(p, None);
-        self.lights.draw(p);
+        p.glowing(1.0, |p| self.ps.draw(p, None));
+        p.glowing(1.0, |p| self.big_ps.draw(p, None));
     }
 }

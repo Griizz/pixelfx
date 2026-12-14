@@ -1,7 +1,7 @@
 // The crescent, echo, trail, glint and spark recipe is adapted from Sprite Fusion's open-source slash
 // (https://www.spritefusion.com/pixel-art-vfx/slash), MIT License, Copyright (c) 2026 Hugo Duprez.
-use super::lib_::{band, between, heading, lit, shave_fly, slash_over, sparkle_reach, xs, ys, Span, Swing, OUT_BACK_PEAK, SHAVE_LIFE, SHAVE_LIFT, SHAVE_SIZE, SHAVE_V, SLASH_END_IN, SLASH_GLOW, SLASH_THIN, SLASH_TRACE};
-use pixelfx::core::bounds::{self};
+use super::lib_::{band, between, heading, shave_fly, slash_over, sparkle_reach, xs, ys, Span, Swing, OUT_BACK_PEAK, SHAVE_LIFE, SHAVE_LIFT, SHAVE_SIZE, SHAVE_V, SLASH_END_IN, SLASH_THIN, SLASH_TRACE};
+use pixelfx::core::bounds::{self, halo_reach};
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -26,7 +26,8 @@ pub static EFFECT: Effect = Effect {
             "shavings": 16,
             "cut_sparks": 10,
             "glint": 9,
-            "glow": 0.5,
+            "crescent_glow": 1,
+            "sparks_glow": 1,
             "seed": 2
         }"##,
         controls: &[
@@ -34,10 +35,11 @@ pub static EFFECT: Effect = Effect {
             Control { key: "thick", label: "Thickness", group: "Crescent", help: "How thick the crescent is at its widest.", kind: ControlKind::Num { min: 6.0, max: 16.0, step: 0.5 } },
             Control { key: "tilt", label: "Tilt", group: "Crescent", help: "How far the cut is tipped over.", kind: ControlKind::Num { min: -0.8, max: 0.0, step: 0.02 } },
             Control { key: "squash", label: "Squash", group: "Crescent", help: "How flat the swing's circle is seen from the side.", kind: ControlKind::Num { min: 0.35, max: 0.9, step: 0.01 } },
-            Control { key: "glow", label: "Edge glow", group: "Light", help: "Strength of the light riding the head of the swing.", kind: ControlKind::Num { min: 0.0, max: 0.9, step: 0.02 } },
-            Control { key: "glint", label: "Tip glint", group: "Light", help: "Size of the star glint at the tip, in pixels.", kind: ControlKind::Num { min: 0.0, max: 14.0, step: 0.5 } },
+            Control { key: "glint", label: "Tip glint", group: "Crescent", help: "Size of the star glint at the tip, in pixels.", kind: ControlKind::Num { min: 0.0, max: 14.0, step: 0.5 } },
+            Control::glow("crescent_glow", "Crescent"),
             Control { key: "shavings", label: "Shavings", group: "Sparks", help: "Bright shavings flung off the arc.", kind: ControlKind::Count { min: 0, max: 32 } },
             Control { key: "cut_sparks", label: "Edge sparks", group: "Sparks", help: "Sparks thrown off the edge as it stops.", kind: ControlKind::Count { min: 1, max: 20 } },
+            Control::glow("sparks_glow", "Sparks"),
             Control { key: "palette", label: "Slash colours", group: "Colour", help: "Ramp for the crescent, dark to light.", kind: ControlKind::Palette },
             Control { key: "sparks", label: "Spark colours", group: "Colour", help: "Colours of the flung sparks.", kind: ControlKind::Palette },
         ],
@@ -81,13 +83,14 @@ const ECHO_R: f64 = 33.0 / 42.0;
 const ECHO_W: f64 = 4.5 / 42.0;
 const ECHO_FROM: f64 = 0.1;
 const ECHO_TO: f64 = 0.15 / 3.5;
-// the sparks thrown off the edge (aim spread, speed, life), the glint's strength, the light riding the head (how far in,
-// radius)
+// the sparks thrown off the edge (aim spread, speed, life); the emitting pixels that can sit
+// within one block of the halo's cells: the crescents' (and the glint's), a spark's line, a shaving's mote
 const SPARK_AIM: f64 = 0.5;
 const SPARK_V: Span = [150.0, 400.0];
 const SPARK_LIFE: Span = [0.12, 0.35];
-const GLINT_K: f64 = 0.6;
-const RIDE: (f64, f64) = (4.0, 40.0);
+const CRESCENT_PX: f64 = 500.0;
+const SPARK_PX: f64 = 10.0;
+const MOTE_PX: f64 = 4.0;
 #[derive(Clone)]
 struct Arc {
     cx: f64,
@@ -157,12 +160,6 @@ fn crescent(p: &mut Painter, s: &Arc, ta: f64, l: f64, w_: f64, age: f64) {
         out.a = js::min(1.0, v / 0.4);
         0
     });
-    let mut u = 0.0;
-    while u <= span {
-        let [x, y] = on_arc(s, s.r - w_ * SLASH_GLOW.3, ta + dir * u);
-        p.glow(x, y, SLASH_GLOW.0 + w_, rr[n - 3], SLASH_GLOW.1 * (1.0 - age) * (u / span));
-        u += 0.3;
-    }
 }
 
 // the main smear, and a thinner echo just inside it a beat behind
@@ -178,24 +175,28 @@ fn swing(s: &Arc) -> Swing {
     Swing { cx: s.cx, cy: s.cy, r: s.r, sy: s.sy, rot: s.rot, a0: s.a0, dir: 1.0, span: s.a1 - s.a0, w: s.w, ..Swing::DEFAULT }
 }
 
-// both smears with their glow and dotted trace, the glint, the light on the head, the sparks and the shavings
+// both smears with their dotted trace, the glint, the sparks and the shavings, and the light they throw
 fn extent(o: &Opts) -> Extent {
     let on = |key: &str| o.num(key) > 0.0;
     let (a, echo) = arcs(o);
     let (s, es) = (swing(&a), swing(&echo));
-    let mut e = slash_over(&s, s.r, s.w).union(slash_over(&es, es.r, es.w));
+    let mut body = slash_over(&s, s.r).union(slash_over(&es, es.r));
     let end = Swing { r: s.r - SLASH_END_IN * s.w, ..s.clone() };
     let tip = band(&end, [s.span; 2], [end.r; 2]);
     let aim = heading(&end, [s.span, s.span + 0.05]);
-    e = e.union(sparkle_reach(-tip.l, -tip.t, o.num("glint") * OUT_BACK_PEAK, GLINT_K));
-    e = e.union(lit(band(&s, [0.0, s.span], [s.r - RIDE.0; 2]), RIDE.1, o.num("glow")));
+    body = body.union(sparkle_reach(-tip.l, -tip.t, o.num("glint") * OUT_BACK_PEAK));
+    let mut e = body.union(halo_reach(body, CRESCENT_PX, o.num("crescent_glow")));
+    let (sg, mut bits, mut px) = (o.num("sparks_glow"), Extent::ZERO, 0.0);
     if on("cut_sparks") {
-        e = e.union(super::lib_::spark_reach(xs(tip), ys(tip), [aim[0] - SPARK_AIM, aim[1] + SPARK_AIM], SPARK_V, [0.0; 2], SPARK_LIFE[1]));
+        bits = super::lib_::spark_reach(xs(tip), ys(tip), [aim[0] - SPARK_AIM, aim[1] + SPARK_AIM], SPARK_V, [0.0; 2], SPARK_LIFE[1]);
+        px += SPARK_PX * o.num("cut_sparks");
     }
     if on("shavings") {
-        e = e.union(bounds::mote(&shave_fly(&s, s.r, 0.3), SHAVE_SIZE));
+        bits = bits.union(bounds::mote(&shave_fly(&s, s.r, 0.3), SHAVE_SIZE));
+        px += MOTE_PX * o.num("shavings");
     }
-    e
+    e = e.union(bits);
+    e.union(halo_reach(bits, px, sg))
 }
 
 fn draw_slash(p: &mut Painter, s: &Arc, t: f64) {
@@ -260,12 +261,15 @@ struct SwordSlash {
 pub fn create(o: &Opts) -> Box<dyn Sim> {
     let c = fit(&o.ramp("palette"), 7);
     let rg = Rng::new(o.num("seed"));
-    let ps = Particles::new(ParticlesOpts { rng: Some(rg.clone()), ground: Some(Box::new(|_| 0.0)), sparks: Some(o.ramp("sparks")), ..Default::default() });
+    let mut ps = Particles::new(ParticlesOpts { rng: Some(rg.clone()), ground: Some(Box::new(|_| 0.0)), sparks: Some(o.ramp("sparks")), ..Default::default() });
+    for k in [P::SPARK, P::MOTE] {
+        ps.glow[k as usize] = o.num("sparks_glow");
+    }
     let (mut a, mut e) = arcs(o);
     a.ramp = c.clone();
     e.ramp = c[0..6].to_vec();
     let tip = tip_of(&a);
-    let k = Knobs { shavings: o.num("shavings") as usize, sparks: o.num("cut_sparks") as usize, glint: o.num("glint"), glow: o.num("glow") };
+    let k = Knobs { shavings: o.num("shavings") as usize, sparks: o.num("cut_sparks") as usize, glint: o.num("glint"), glow: o.num("crescent_glow") };
     Box::new(SwordSlash { c, rg, ps, a, e, tip, t: 0.0, landed: false, k })
 }
 
@@ -299,18 +303,15 @@ impl Sim for SwordSlash {
     }
     fn draw(&mut self, p: &mut Painter, _t: f64, _o: &Opts) {
         let (c, t, a, tip) = (&self.c, self.t, &self.a, &self.tip);
-        draw_slash(p, &self.e, t);
-        draw_slash(p, a, t);
-        // the tip glints as the edge arrives
-        let g = t - a.sweep * 0.6;
-        if g > 0.0 && g < 0.22 {
-            sparkle(p, tip.x, tip.y, self.k.glint * ease::out_back(js::min(1.0, g / 0.05)) * (1.0 - g / 0.22), c[5], c[3], GLINT_K);
-        }
-        // light rides the head of the swing
-        if t < 0.3 {
-            let [x, y] = on_arc(a, a.r - RIDE.0, a.a0 + (a.a1 - a.a0) * ease::out_expo(clamp01(t / a.sweep)));
-            p.glow(x, y, RIDE.1, c[3], self.k.glow * (1.0 - t / 0.3));
-        }
-        self.ps.draw(p, None);
+        p.glowing(self.k.glow, |p| {
+            draw_slash(p, &self.e, t);
+            draw_slash(p, a, t);
+            // the tip glints as the edge arrives
+            let g = t - a.sweep * 0.6;
+            if g > 0.0 && g < 0.22 {
+                sparkle(p, tip.x, tip.y, self.k.glint * ease::out_back(js::min(1.0, g / 0.05)) * (1.0 - g / 0.22), c[5], c[3], 0.0);
+            }
+        });
+        p.glowing(1.0, |p| self.ps.draw(p, None));
     }
 }

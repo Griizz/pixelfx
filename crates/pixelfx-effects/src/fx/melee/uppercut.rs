@@ -1,7 +1,7 @@
 // The crescent recipe is adapted from Sprite Fusion's open-source slash, and the star from his impact
 // (https://www.spritefusion.com/pixel-art-vfx), MIT License, Copyright (c) 2026 Hugo Duprez.
-use super::lib_::{band, between, lit, on_swing, slash, slash_end, slash_reach, star, xs, ys, Span, Spike, Swing, SLASH_END_IN};
-use pixelfx::core::bounds::{self, rect, Fly};
+use super::lib_::{band, between, slash, slash_end, slash_reach, star, xs, ys, Span, Spike, Swing, SLASH_END_IN};
+use pixelfx::core::bounds::{self, halo_reach, rect, Fly};
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -26,7 +26,9 @@ pub static EFFECT: Effect = Effect {
             "spikes": 10,
             "bursts": 8,
             "ring": 17,
-            "glow": 0.45,
+            "crescent_glow": 1,
+            "impact_star_glow": 1,
+            "sparks_glow": 1,
             "burst_sparks": 16,
             "twinkles": 6,
             "seed": 11
@@ -34,13 +36,15 @@ pub static EFFECT: Effect = Effect {
         controls: &[
             Control { key: "radius", label: "Swing radius", group: "Crescent", help: "How wide the rising curve is, in pixels.", kind: ControlKind::Num { min: 18.0, max: 34.0, step: 1.0 } },
             Control { key: "width", label: "Crescent width", group: "Crescent", help: "How thick the crescent is.", kind: ControlKind::Num { min: 7.0, max: 18.0, step: 0.5 } },
+            Control::glow("crescent_glow", "Crescent"),
             Control { key: "star", label: "Star size", group: "Impact star", help: "How large the comic star bursts.", kind: ControlKind::Num { min: 0.6, max: 1.4, step: 0.05 } },
             Control { key: "spikes", label: "Star points", group: "Impact star", help: "Points on the impact star.", kind: ControlKind::Count { min: 4, max: 16 } },
             Control { key: "bursts", label: "Burst lines", group: "Impact star", help: "Short lines bursting round the star.", kind: ControlKind::Count { min: 0, max: 16 } },
             Control { key: "ring", label: "Ring reach", group: "Impact star", help: "How far the ring round the star spreads, in pixels.", kind: ControlKind::Num { min: 8.0, max: 28.0, step: 1.0 } },
-            Control { key: "glow", label: "Glow", group: "Light", help: "Strength of the light on the crescent and star.", kind: ControlKind::Num { min: 0.0, max: 0.9, step: 0.01 } },
+            Control::glow("impact_star_glow", "Impact star"),
             Control { key: "burst_sparks", label: "Sparks", group: "Sparks", help: "Sparks thrown up from the impact.", kind: ControlKind::Count { min: 1, max: 32 } },
             Control { key: "twinkles", label: "Twinkles", group: "Sparks", help: "Twinkles left round the star.", kind: ControlKind::Count { min: 0, max: 12 } },
+            Control::glow("sparks_glow", "Sparks"),
             Control { key: "palette", label: "Punch colours", group: "Colour", help: "Ramp for the crescent and star, dark to light.", kind: ControlKind::Palette },
             Control { key: "outline", label: "Star outline", group: "Colour", help: "Colour of the star's bold outline.", kind: ControlKind::Color },
             Control { key: "sparks", label: "Spark colours", group: "Colour", help: "Colours of the flung sparks.", kind: ControlKind::Palette },
@@ -87,7 +91,7 @@ struct Knobs {
     twinkles: usize,
     star: f64,
     ring: f64,
-    glow: f64,
+    glow: [f64; 2],
 }
 
 struct Uppercut {
@@ -95,7 +99,6 @@ struct Uppercut {
     ink: u32,
     rg: Rng,
     ps: Particles,
-    lights: Lights,
     a: Swing,
     sx: f64,
     sy: f64,
@@ -115,8 +118,12 @@ const A0: f64 = 1.08;
 const SPAN: f64 = 2.5;
 const LINES: [[f64; 4]; 3] = [[1.0, 7.0, -16.0, 18.0], [1.0, 11.0, -30.0, 12.0], [0.0, -4.0, -40.0, 10.0]];
 const LINE_RISE: f64 = 30.0;
-// the light riding the crescent (how far in, radius); where the star sits past the crescent's end
-const RIDE: (f64, f64) = (5.0, 34.0);
+// where the star sits past the crescent's end; the emitting pixels that can sit within one block of the halo's cells:
+// the crescent's, the star's, a spark's line, a twinkle
+const CRESCENT_PX: f64 = 400.0;
+const STAR_PX: f64 = 300.0;
+const SPARK_PX: f64 = 10.0;
+const TWINKLE_PX: f64 = 8.0;
 const HIT: [f64; 2] = [3.0, -5.0];
 // the dust off the floor: across, speed, rise, life, size
 const KICK_AT: f64 = 18.0;
@@ -133,16 +140,13 @@ const SPIKE_GROW: Span = [0.0, 4.0];
 const SPIKE_W: (f64, f64) = (2.2, 3.0);
 const STAR_POP: f64 = 1.2;
 const STAR_RIM: f64 = 1.12;
-const STAR_LIGHT: f64 = 30.0;
 // the burst lines: how far each turns off its place, how far out they start and how much further they fly, length
 const BURST_TURN: Span = [-0.15, 0.15];
 const BURST_AT: Span = [15.0, 18.0];
 const BURST_OUT: f64 = 10.0;
 const BURST_LEN: Span = [5.0, 9.0];
-// the ring's start radius; the lights at the hit (radius, strength); the sparks (aim spread, speed, life); the twinkles
-// (distance, life, size, speed, lift)
+// the ring's start radius; the sparks (aim spread, speed, life); the twinkles (distance, life, size, speed, lift)
 const RING_AT: f64 = 7.0;
-const HIT_LIGHT: [(f64, f64); 2] = [(56.0, 0.6), (18.0, 0.7)];
 const SPARK_AIM: f64 = 1.6;
 const SPARK_V: Span = [120.0, 320.0];
 const SPARK_LIFE: Span = [0.15, 0.45];
@@ -157,33 +161,29 @@ fn swing(o: &Opts) -> Swing {
     Swing { cx: AT[0], cy: AT[1], r: o.num("radius"), sy: 1.0, rot: 0.0, a0: A0, dir: -1.0, span: SPAN, w: o.num("width"), t0: 0.02, sweep: 0.07, hold: 0.05, trail: 0.22, ..Swing::DEFAULT }
 }
 
-// the crescent, the lines and light beside it, the star with its ring, burst lines and lights, and what flies off it
+// the crescent and the lines beside it, the star with its ring and burst lines, what flies off it, and the light they throw
 fn extent(o: &Opts) -> Extent {
     let on = |key: &str| o.num(key) > 0.0;
     let a = swing(o);
-    let mut e = slash_reach(&a);
+    let mut body = slash_reach(&a);
     for [share, off, y0, l] in LINES {
         let x = a.cx + a.r * share + off;
-        e = e.union(rect([x, x], [y0 - LINE_RISE, y0 + l]).grow(1.0));
+        body = body.union(rect([x, x], [y0 - LINE_RISE, y0 + l]).grow(1.0));
     }
-    e = e.union(lit(band(&a, [0.0, a.span], [a.r - RIDE.0; 2]), RIDE.1, o.num("glow")));
     let end = Swing { r: a.r - SLASH_END_IN * a.w, ..a.clone() };
     let top = band(&end, [a.span; 2], [end.r; 2]);
     let (hx, hy) = ([xs(top)[0] + HIT[0], xs(top)[1] + HIT[0]], [ys(top)[0] + HIT[1], ys(top)[1] + HIT[1]]);
     let hit = rect(hx, hy);
     let sc = STAR_POP * o.num("star");
     let (len, w) = (SPIKE_LEN.1 + SPIKE_GROW[1], SPIKE_W.1);
-    e = e.union(hit.grow(STAR_RIM * sc * len + w + 1.5));
-    e = e.union(lit(hit, STAR_LIGHT, o.num("glow")));
-    for (r, k) in HIT_LIGHT {
-        e = e.union(lit(hit, r, k));
-    }
-    e = e.union(hit.grow(RING_AT + o.num("ring") + 1.0));
+    let mut star = hit.grow(STAR_RIM * sc * len + w + 1.5).union(hit.grow(RING_AT + o.num("ring") + 1.0));
     if on("bursts") {
-        e = e.union(hit.grow(BURST_AT[1] + BURST_OUT + BURST_LEN[1] + 1.0));
+        star = star.union(hit.grow(BURST_AT[1] + BURST_OUT + BURST_LEN[1] + 1.0));
     }
+    let (mut bits, mut px) = (Extent::ZERO, 0.0);
     if on("burst_sparks") {
-        e = e.union(super::lib_::spark_reach(hx, hy, [-PI / 2.0 - SPARK_AIM, -PI / 2.0 + SPARK_AIM], SPARK_V, [0.0; 2], SPARK_LIFE[1]));
+        px += SPARK_PX * o.num("burst_sparks");
+        bits = bits.union(super::lib_::spark_reach(hx, hy, [-PI / 2.0 - SPARK_AIM, -PI / 2.0 + SPARK_AIM], SPARK_V, [0.0; 2], SPARK_LIFE[1]));
     }
     if on("twinkles") {
         let f = Fly::over(
@@ -193,18 +193,24 @@ fn extent(o: &Opts) -> Extent {
             [-TWINKLE_V - TWINKLE_LIFT, TWINKLE_V - TWINKLE_LIFT],
             TWINKLE_LIFE[1],
         );
-        e = e.union(bounds::twinkle(&f, TWINKLE_SIZE[1]));
+        px += TWINKLE_PX * o.num("twinkles");
+        bits = bits.union(bounds::twinkle(&f, TWINKLE_SIZE[1]));
     }
     let kick = Fly::over([KICK_AT + KICK_X[0], KICK_AT + KICK_X[1]], [-1.0, -1.0], KICK_V, [-KICK_RISE[1], -KICK_RISE[0]], KICK_LIFE[1]);
-    e = e.union(bounds::dust(&kick, KICK_SIZE[1]));
-    e
+    let mut e = bounds::dust(&kick, KICK_SIZE[1]);
+    e = e.union(body).union(halo_reach(body, CRESCENT_PX, o.num("crescent_glow")));
+    e = e.union(star).union(halo_reach(star, STAR_PX, o.num("impact_star_glow")));
+    e.union(bits).union(halo_reach(bits, px, o.num("sparks_glow")))
 }
 
 pub fn create(o: &Opts) -> Box<dyn Sim> {
     let c = fit(&o.ramp("palette"), 7);
     let ink = o.color("outline");
     let rg = Rng::new(o.num("seed"));
-    let ps = Particles::new(ParticlesOpts { rng: Some(rg.clone()), ground: Some(Box::new(|_| 0.0)), sparks: Some(o.ramp("sparks")), ..Default::default() });
+    let mut ps = Particles::new(ParticlesOpts { rng: Some(rg.clone()), ground: Some(Box::new(|_| 0.0)), sparks: Some(o.ramp("sparks")), ..Default::default() });
+    for k in [P::SPARK, P::STAR] {
+        ps.glow[k as usize] = o.num("sparks_glow");
+    }
     let a = Swing { ramp: c.clone(), ..swing(o) };
     let top = slash_end(&a);
     let (sx, sy, hit_t) = (top.x + HIT[0], top.y + HIT[1], a.t0 + a.sweep * 0.8);
@@ -224,8 +230,8 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
             Burst { a: an, r0, l }
         })
         .collect();
-    let k = Knobs { sparks: o.num("burst_sparks") as usize, twinkles: o.num("twinkles") as usize, star: o.num("star"), ring: o.num("ring"), glow: o.num("glow") };
-    Box::new(Uppercut { c, ink, rg, ps, lights: Lights::new(), a, sx, sy, hit_t, spikes, bursts, t: 0.0, hit: false, kicked: false, k })
+    let k = Knobs { sparks: o.num("burst_sparks") as usize, twinkles: o.num("twinkles") as usize, star: o.num("star"), ring: o.num("ring"), glow: [o.num("crescent_glow"), o.num("impact_star_glow")] };
+    Box::new(Uppercut { c, ink, rg, ps, a, sx, sy, hit_t, spikes, bursts, t: 0.0, hit: false, kicked: false, k })
 }
 
 impl Sim for Uppercut {
@@ -246,8 +252,6 @@ impl Sim for Uppercut {
         }
         if !self.hit && t >= self.hit_t {
             self.hit = true;
-            self.lights.add(sx, sy, HIT_LIGHT[0].0, c[4], HIT_LIGHT[0].1, 0.4);
-            self.lights.add(sx, sy, HIT_LIGHT[1].0, WHITE, HIT_LIGHT[1].1, 0.08);
             for _ in 0..self.k.sparks {
                 let a = -PI / 2.0 + rg.range(-SPARK_AIM, SPARK_AIM);
                 let sp = between(rg, SPARK_V);
@@ -265,13 +269,13 @@ impl Sim for Uppercut {
             }
         }
         self.ps.update(dt);
-        self.lights.update(dt);
     }
     fn draw(&mut self, p: &mut Painter, _t: f64, _o: &Opts) {
         let (c, t, a, sx, sy, ink) = (&self.c, self.t, &self.a, self.sx, self.sy, self.ink);
-        slash(p, a, t, 0.0);
+        p.glowing(self.k.glow[0], |p| slash(p, a, t, 0.0));
         // speed lines rising beside the crescent while it goes up
         let u = t - a.t0;
+        p.glowing(self.k.glow[0], |p| {
         if u > 0.0 && u < 0.16 {
             for [share, off, y0, l] in LINES {
                 let dx = a.cx + a.r * share + off;
@@ -284,12 +288,10 @@ impl Sim for Uppercut {
                 }
             }
         }
-        if u > 0.0 && u < a.sweep + 0.06 {
-            let [x, y] = on_swing(a, a.r - RIDE.0, a.span * ease::out_expo(clamp01(u / a.sweep)));
-            p.glow(x, y, RIDE.1, c[3], self.k.glow * (1.0 - u / (a.sweep + 0.06)));
-        }
+        });
         // the comic star: pops past full size, holds, then shrinks away turning, with burst lines round it
         let q = t - self.hit_t;
+        p.glowing(self.k.glow[1], |p| {
         if (0.0..0.36).contains(&q) {
             let pop = ease::out_back_s(clamp01(q / 0.05), 2.6);
             let out = 1.0 - smooth(0.16, 0.36, q);
@@ -297,10 +299,9 @@ impl Sim for Uppercut {
             let turn = q * 1.2;
             let sp: Vec<Spike> = self.spikes.iter().map(|s| Spike { a: s.a + turn, ..*s }).collect();
             if sc > 0.08 {
-                star(p, sx, sy, &sp, sc * STAR_RIM, 1.0, ink, ink, ink, ink);
+                p.glowing(0.0, |p| star(p, sx, sy, &sp, sc * STAR_RIM, 1.0, ink, ink, ink, ink));
                 star(p, sx, sy, &sp, sc, 1.0, if q < 0.05 { WHITE } else { c[6] }, c[4], c[3], c[2]);
             }
-            p.glow(sx, sy, STAR_LIGHT, c[4], self.k.glow * out);
         }
         if (0.02..0.24).contains(&q) {
             // a ring bursts out round the star, white to orange, breaking into dots
@@ -335,7 +336,7 @@ impl Sim for Uppercut {
                 p.line(sx + ca * r0, sy + sa * r0, sx + ca * (r0 + b.l * (1.0 - k)), sy + sa * (r0 + b.l * (1.0 - k)), if k < 0.4 { WHITE } else { c[5] }, 1.1 - k);
             }
         }
-        self.ps.draw(p, None);
-        self.lights.draw(p);
+        });
+        p.glowing(1.0, |p| self.ps.draw(p, None));
     }
 }

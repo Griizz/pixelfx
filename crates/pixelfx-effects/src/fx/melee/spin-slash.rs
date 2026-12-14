@@ -1,7 +1,7 @@
 // The crescent shading, cooling ramp, dotted trace, glint and spark recipe is adapted from Sprite Fusion's
 // open-source slash (https://www.spritefusion.com/pixel-art-vfx/slash), MIT License, Copyright (c) 2026 Hugo Duprez.
-use super::lib_::{band, between, glow_along, heading, lit, neg, on_swing, smear, sparkle_over, trace, travel, xs, ys, Span, Swing, OUT_BACK_PEAK};
-use pixelfx::core::bounds::{self, Fly};
+use super::lib_::{band, between, heading, neg, on_swing, smear, sparkle_over, trace, travel, xs, ys, Span, Swing, OUT_BACK_PEAK};
+use pixelfx::core::bounds::{self, halo_reach, Fly};
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -23,7 +23,8 @@ pub static EFFECT: Effect = Effect {
             "width": 16,
             "squash": 0.27,
             "swell": 6,
-            "glow": 1,
+            "ring_glow": 1,
+            "sparks_glow": 1,
             "shave_gap": 0.3,
             "edge_sparks": 9,
             "ring_sparks": 16,
@@ -36,12 +37,13 @@ pub static EFFECT: Effect = Effect {
             Control { key: "width", label: "Ring width", group: "Ring", help: "How thick the whirling edge is.", kind: ControlKind::Num { min: 8.0, max: 22.0, step: 0.5 } },
             Control { key: "squash", label: "Ring squash", group: "Ring", help: "How flat the ring is seen from the side.", kind: ControlKind::Num { min: 0.15, max: 0.5, step: 0.01 } },
             Control { key: "swell", label: "Ring swell", group: "Ring", help: "How far the closed ring swells outward, in pixels.", kind: ControlKind::Num { min: 0.0, max: 14.0, step: 0.5 } },
-            Control { key: "glow", label: "Glow", group: "Light", help: "How strongly light rides the edge and ring.", kind: ControlKind::Num { min: 0.0, max: 1.8, step: 0.05 } },
-            Control { key: "glint", label: "Closing glint", group: "Light", help: "Size of the star glint where the ring closes, in pixels.", kind: ControlKind::Num { min: 0.0, max: 16.0, step: 0.5 } },
+            Control { key: "glint", label: "Closing glint", group: "Ring", help: "Size of the star glint where the ring closes, in pixels.", kind: ControlKind::Num { min: 0.0, max: 16.0, step: 0.5 } },
+            Control::glow("ring_glow", "Ring"),
             Control { key: "shave_gap", label: "Shaving spacing", group: "Sparks", help: "Spacing of shavings peeled off the edge: smaller is denser.", kind: ControlKind::Num { min: 0.15, max: 1.2, step: 0.05 } },
             Control { key: "edge_sparks", label: "Edge sparks", group: "Sparks", help: "Sparks thrown off where the edge closes.", kind: ControlKind::Count { min: 1, max: 18 } },
             Control { key: "ring_sparks", label: "Ring sparks", group: "Sparks", help: "Sparks flung from all round the ring.", kind: ControlKind::Count { min: 1, max: 32 } },
             Control { key: "twinkles", label: "Twinkles", group: "Sparks", help: "Twinkles left hanging on the ring.", kind: ControlKind::Count { min: 0, max: 12 } },
+            Control::glow("sparks_glow", "Sparks"),
             Control { key: "palette", label: "Blade colours", group: "Colour", help: "Ramp for the whirl, dark to light.", kind: ControlKind::Palette },
             Control { key: "sparks", label: "Spark colours", group: "Colour", help: "Colours of the flung sparks.", kind: ControlKind::Palette },
         ],
@@ -90,17 +92,14 @@ fn passed_at(f: f64) -> f64 {
 
 const WE: f64 = 5.0;
 // the whirl: its middle, its turn, where it starts, how far its plane lifts, the echo's share of the radius and lift; the
-// light along the edge (how far in, radius, strength near and far); the ring that closes (its thickest, its light's
-// strength, how far in its trace and glow sit)
+// ring that closes (its thickest, how far in its trace sits)
 const AT: [f64; 2] = [0.0, -17.0];
 const ROT: f64 = -0.1;
 const A0: f64 = 0.5;
 const K: f64 = 0.15;
 const ECHO: (f64, f64) = (0.8, 0.1);
-const EDGE_GLOW: (f64, f64, f64, f64) = (5.0, 14.0, 0.3, 0.2);
 const RING_TH: f64 = 9.0;
-const RING_GLOW: f64 = 0.32;
-const RING_IN: (f64, f64) = (2.0, 0.5);
+const RING_IN: f64 = 0.5;
 // the shavings off the edge (speed, how much of the radial push, how much of the tangent's rise, lift, life, size)
 const SHAVE_V: Span = [40.0, 120.0];
 const SHAVE_RADIAL: f64 = 0.35;
@@ -108,7 +107,8 @@ const SHAVE_DY: f64 = 0.6;
 const SHAVE_LIFT: Span = [5.0, 30.0];
 const SHAVE_LIFE: Span = [0.22, 0.45];
 const SHAVE_SIZE: f64 = 0.55;
-// the light where it closes (down, radius, strength); the sparks off the closing edge (aim, speed, lift, life) and round the
+// the light in the middle of the ring where it closes (down, radius, strength: it has no pixels of its own, so it
+// stays a raw light, at the ring's glow); the sparks off the closing edge (aim, speed, lift, life) and round the
 // ring (speed, lift, life); the twinkles (how far in and out of the edge, rise, life, size)
 const LIGHT: (f64, f64, f64) = (4.0, 90.0, 0.4);
 const EDGE_AIM: Span = [-0.45, 0.35];
@@ -122,12 +122,14 @@ const TWINKLE_R: Span = [-1.0, 3.0];
 const TWINKLE_RISE: Span = [2.0, 8.0];
 const TWINKLE_LIFE: Span = [0.25, 0.5];
 const TWINKLE_SIZE: Span = [1.2, 2.6];
-// the glints (how far in off the edge, strength at the start with its arm, strength where it closes) and the light on the
-// head (how far in, radius and strength near and far)
+// the glints (how far in off the edge, the arm at the start); the emitting pixels that can sit within one block of the
+// halo's cells: the whirl's and ring's, a spark's line, a shaving's mote, a twinkle
 const GLINT_IN: f64 = 3.0;
-const START_GLINT: (f64, f64) = (7.0, 0.5);
-const END_GLINT_K: f64 = 0.6;
-const HEAD_GLOW: (f64, f64, f64, f64, f64) = (5.0, 38.0, 0.5, 26.0, 0.3);
+const START_GLINT: f64 = 7.0;
+const RING_PX: f64 = 600.0;
+const SPARK_PX: f64 = 10.0;
+const MOTE_PX: f64 = 4.0;
+const TWINKLE_PX: f64 = 8.0;
 
 // the spin starts front-right, goes up the right side, behind the body, down the left and back across the front, with a
 // thinner echo just inside, a beat behind
@@ -143,38 +145,38 @@ fn extent(o: &Opts) -> Extent {
     let (a, echo) = rings(o);
     let all = [0.0, TAU];
     let path = band(&a, all, [a.r; 2]);
-    let mut e = band(&a, all, [a.r - o.num("width"), a.r]).grow(0.5);
-    e = e.union(band(&echo, all, [echo.r - WE, echo.r]).grow(0.5));
-    let glow = o.num("glow");
-    e = e.union(lit(band(&a, all, [a.r - EDGE_GLOW.0; 2]), EDGE_GLOW.1, EDGE_GLOW.2 * glow));
+    let mut ring = band(&a, all, [a.r - o.num("width"), a.r]).grow(0.5);
+    ring = ring.union(band(&echo, all, [echo.r - WE, echo.r]).grow(0.5));
     let swell = o.num("swell");
-    e = e.union(band(&a, all, [a.r - RING_TH, a.r + swell]).grow(0.5));
-    e = e.union(lit(band(&a, all, [a.r - RING_IN.0, a.r + swell - RING_IN.0]), EDGE_GLOW.1, RING_GLOW * glow));
-    e = e.union(band(&a, all, [a.r - RING_IN.1; 2]).grow(1.0));
+    ring = ring.union(band(&a, all, [a.r - RING_TH, a.r + swell]).grow(0.5));
+    ring = ring.union(band(&a, all, [a.r - RING_IN; 2]).grow(1.0));
     let push = SHAVE_V[1] * (1.0 + SHAVE_RADIAL);
     let f = Fly::over(xs(path), ys(path), [-push, push], [-SHAVE_V[1] * SHAVE_DY - SHAVE_LIFT[1], SHAVE_V[1] * SHAVE_DY - SHAVE_LIFT[0]], SHAVE_LIFE[1]);
-    e = e.union(bounds::mote(&f, SHAVE_SIZE));
-    e = e.union(lit(Extent::point(AT[0], AT[1] + LIGHT.0), LIGHT.1, LIGHT.2));
+    let mut bits = bounds::mote(&f, SHAVE_SIZE);
+    let mut px = MOTE_PX * 4.0 * TAU / o.num("shave_gap");
     if on("edge_sparks") {
+        px += SPARK_PX * o.num("edge_sparks");
         let end = band(&a, [TAU; 2], [a.r; 2]);
         let aim = heading(&a, [TAU; 2]);
-        e = e.union(super::lib_::spark_reach(xs(end), ys(end), [aim[0] + EDGE_AIM[0], aim[1] + EDGE_AIM[1]], EDGE_V, EDGE_LIFT, EDGE_LIFE[1]));
+        bits = bits.union(super::lib_::spark_reach(xs(end), ys(end), [aim[0] + EDGE_AIM[0], aim[1] + EDGE_AIM[1]], EDGE_V, EDGE_LIFT, EDGE_LIFE[1]));
     }
     if on("ring_sparks") {
-        e = e.union(super::lib_::spark_reach(xs(path), ys(path), [0.0, TAU], RING_V, RING_LIFT, RING_LIFE[1]));
+        px += SPARK_PX * o.num("ring_sparks");
+        bits = bits.union(super::lib_::spark_reach(xs(path), ys(path), [0.0, TAU], RING_V, RING_LIFT, RING_LIFE[1]));
     }
     if on("twinkles") {
         let at = band(&a, all, [a.r + TWINKLE_R[0], a.r + TWINKLE_R[1]]);
         let f = Fly::over(xs(at), ys(at), [0.0; 2], neg(TWINKLE_RISE), TWINKLE_LIFE[1]);
-        e = e.union(bounds::twinkle(&f, TWINKLE_SIZE[1]));
+        px += TWINKLE_PX * o.num("twinkles");
+        bits = bits.union(bounds::twinkle(&f, TWINKLE_SIZE[1]));
     }
     let start = band(&a, [0.0; 2], [a.r - GLINT_IN; 2]);
-    e = e.union(sparkle_over(start, START_GLINT.0, START_GLINT.1));
+    ring = ring.union(sparkle_over(start, START_GLINT));
     let end = band(&a, [TAU; 2], [a.r - GLINT_IN; 2]);
-    e = e.union(sparkle_over(end, o.num("glint") * OUT_BACK_PEAK, END_GLINT_K));
-    let head = band(&a, all, [a.r - HEAD_GLOW.0; 2]);
-    e = e.union(lit(head, HEAD_GLOW.1, HEAD_GLOW.2 * glow));
-    e = e.union(lit(head, HEAD_GLOW.3, HEAD_GLOW.4 * glow));
+    ring = ring.union(sparkle_over(end, o.num("glint") * OUT_BACK_PEAK));
+    let rg = o.num("ring_glow");
+    let mut e = ring.union(halo_reach(ring, RING_PX, rg)).union(bits).union(halo_reach(bits, px, o.num("sparks_glow")));
+    e = e.union(bounds::glow_reach(AT[0], AT[1] + LIGHT.0, LIGHT.1, LIGHT.2 * rg));
     e
 }
 
@@ -207,14 +209,17 @@ struct SpinSlash {
 pub fn create(o: &Opts) -> Box<dyn Sim> {
     let c = fit(&o.ramp("palette"), 7);
     let rg = Rng::new(o.num("seed"));
-    let ps = Particles::new(ParticlesOpts { rng: Some(rg.clone()), ground: Some(Box::new(|_| 0.0)), sparks: Some(o.ramp("sparks")), ..Default::default() });
+    let mut ps = Particles::new(ParticlesOpts { rng: Some(rg.clone()), ground: Some(Box::new(|_| 0.0)), sparks: Some(o.ramp("sparks")), ..Default::default() });
+    for k in [P::SPARK, P::MOTE, P::STAR] {
+        ps.glow[k as usize] = o.num("sparks_glow");
+    }
     let (a, e) = rings(o);
     // the far half sits deeper in the ramp
     let dim = vec![c[0], c[0], c[1], c[2], c[3], c[4], c[5]];
     let k = Knobs {
         w: o.num("width"),
         swell: o.num("swell"),
-        glow: o.num("glow"),
+        glow: o.num("ring_glow"),
         gap: o.num("shave_gap"),
         edge_sparks: o.num("edge_sparks") as usize,
         ring_sparks: o.num("ring_sparks") as usize,
@@ -265,13 +270,14 @@ impl SpinSlash {
     }
 
     fn ring(&self, p: &mut Painter, half: f64) {
-        let (t, a, c, glow) = (self.t, &self.a, &self.c, self.k.glow);
+        p.glowing(self.k.glow, |p| self.ring_body(p, half));
+    }
+
+    fn ring_body(&self, p: &mut Painter, half: f64) {
+        let (t, a) = (self.t, &self.a);
         // the swept smear and its echo
         self.body(p, &self.e, WE, 0.025, half, false);
         self.body(p, a, self.k.w, 0.0, half, true);
-        if t < SW + 0.04 {
-            glow_along(p, a, a.r - EDGE_GLOW.0, 0.0, TAU * turn(t), EDGE_GLOW.1, c[3], |u: f64| (if half < 0.0 { EDGE_GLOW.3 } else { EDGE_GLOW.2 }) * glow * js::exp(-(t - passed_at(u / TAU)) / 0.08), half, 0.35);
-        }
         if t < SW {
             return;
         }
@@ -319,12 +325,11 @@ impl SpinSlash {
                 half,
                 1.0,
             );
-            glow_along(p, &s, rr - RING_IN.0, 0.0, TAU, EDGE_GLOW.1, c[4], RING_GLOW * glow * (1.0 - f) * (1.0 - f), half, 0.35);
         }
         // a dotted trace of the blade's path lingers where the ring was, fading
         let k = 1.0 - clamp01((t - SW - 0.06) / 0.4);
         if k > 0.0 {
-            trace(p, a, a.r - RING_IN.1, 0.0, TAU, ramp[4], |u: f64| clamp01(k * 1.5 - rand!((u * 30.0).floor(), 5) * 0.8) * 0.95, half, 0.6);
+            trace(p, a, a.r - RING_IN, 0.0, TAU, ramp[4], |u: f64| clamp01(k * 1.5 - rand!((u * 30.0).floor(), 5) * 0.8) * 0.95, half, 0.6);
         }
     }
 }
@@ -354,7 +359,7 @@ impl Sim for SpinSlash {
         }
         if !self.closed && t >= SW {
             self.closed = true;
-            self.lights.add(a.cx, a.cy + LIGHT.0, LIGHT.1, c[3], LIGHT.2, 0.4);
+            self.lights.add(a.cx, a.cy + LIGHT.0, LIGHT.1, c[3], LIGHT.2 * k.glow, 0.4);
             // sparks off the edge where it closes, and all round the ring along its turn
             let end = travel(a, TAU);
             for _ in 0..k.edge_sparks {
@@ -392,29 +397,24 @@ impl Sim for SpinSlash {
     }
     fn draw_back(&mut self, p: &mut Painter, _t: f64, _o: &Opts) {
         self.ring(p, -1.0);
-        self.ps.draw(p, Some(Pass::Back));
+        p.glowing(1.0, |p| self.ps.draw(p, Some(Pass::Back)));
     }
     fn draw(&mut self, p: &mut Painter, _t: f64, _o: &Opts) {
         self.ring(p, 1.0);
         let (c, t, a, k) = (&self.c, self.t, &self.a, self.k);
         // the blade catches the light as it sets off, and glints again where the ring closes
-        if t < 0.06 {
-            let [x, y] = on_swing(a, a.r - GLINT_IN, 0.0);
-            sparkle(p, x, y, START_GLINT.0 * (1.0 - t / 0.06), c[5], c[3], START_GLINT.1);
-        }
-        let g = t - SW * 0.85;
-        let tip = on_swing(a, a.r - GLINT_IN, TAU);
-        if g > 0.0 && g < 0.24 {
-            sparkle(p, tip[0], tip[1], k.glint * ease::out_back(js::min(1.0, g / 0.05)) * (1.0 - g / 0.24), c[5], c[3], END_GLINT_K);
-        }
-        // light rides the edge
-        if t < SW + 0.05 {
-            let uu = TAU * turn(t);
-            let [x, y] = on_swing(a, a.r - HEAD_GLOW.0, uu);
-            let far = js::sin(a.a0 + a.dir * uu) < 0.0;
-            p.glow(x, y, if far { HEAD_GLOW.3 } else { HEAD_GLOW.1 }, c[3], (if far { HEAD_GLOW.4 } else { HEAD_GLOW.2 }) * k.glow * (1.0 - smooth(SW - 0.04, SW + 0.05, t)));
-        }
-        self.ps.draw(p, Some(Pass::Front));
+        p.glowing(k.glow, |p| {
+            if t < 0.06 {
+                let [x, y] = on_swing(a, a.r - GLINT_IN, 0.0);
+                sparkle(p, x, y, START_GLINT * (1.0 - t / 0.06), c[5], c[3], 0.0);
+            }
+            let g = t - SW * 0.85;
+            let tip = on_swing(a, a.r - GLINT_IN, TAU);
+            if g > 0.0 && g < 0.24 {
+                sparkle(p, tip[0], tip[1], k.glint * ease::out_back(js::min(1.0, g / 0.05)) * (1.0 - g / 0.24), c[5], c[3], 0.0);
+            }
+        });
+        p.glowing(1.0, |p| self.ps.draw(p, Some(Pass::Front)));
         self.lights.draw(p);
     }
 }

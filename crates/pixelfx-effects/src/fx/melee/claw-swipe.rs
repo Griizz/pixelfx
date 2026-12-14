@@ -1,7 +1,7 @@
-// The shaded smear, its light and the dotted trace follow Sprite Fusion's open-source slash
+// The shaded smear and the dotted trace follow Sprite Fusion's open-source slash
 // (https://www.spritefusion.com/pixel-art-vfx/slash), MIT License, Copyright (c) 2026 Hugo Duprez.
-use super::lib_::{between, band, glow_along, lit, on_swing, smear, sparkle_reach, through, trace, travel, Span, Swing, Travel, OUT_BACK_PEAK};
-use pixelfx::core::bounds::{self, Fly};
+use super::lib_::{between, band, on_swing, smear, sparkle_reach, through, trace, travel, Span, Swing, Travel, OUT_BACK_PEAK};
+use pixelfx::core::bounds::{self, halo_reach, Fly};
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -26,8 +26,9 @@ pub static EFFECT: Effect = Effect {
             "flecks": 7,
             "hot_bits": 5,
             "drips": 2,
-            "glow": 0.42,
             "scar": 0.8,
+            "claws_glow": 1,
+            "sparks_glow": 1,
             "seed": 8
         }"##,
         controls: &[
@@ -35,11 +36,12 @@ pub static EFFECT: Effect = Effect {
             Control { key: "length", label: "Claw length", group: "Claws", help: "How long each mark is.", kind: ControlKind::Num { min: 0.5, max: 1.15, step: 0.05 } },
             Control { key: "width", label: "Claw width", group: "Claws", help: "How thick the first mark is, in pixels.", kind: ControlKind::Num { min: 2.5, max: 6.0, step: 0.1 } },
             Control { key: "gap", label: "Claw spacing", group: "Claws", help: "How far apart the marks are.", kind: ControlKind::Num { min: 4.0, max: 12.0, step: 0.5 } },
-            Control { key: "glow", label: "Glow", group: "Light", help: "Strength of the heat glow along each mark.", kind: ControlKind::Num { min: 0.0, max: 0.8, step: 0.02 } },
-            Control { key: "scar", label: "Scar", group: "Light", help: "How strongly the dotted scar lingers.", kind: ControlKind::Num { min: 0.0, max: 1.0, step: 0.05 } },
+            Control { key: "scar", label: "Scar", group: "Claws", help: "How strongly the dotted scar lingers.", kind: ControlKind::Num { min: 0.0, max: 1.0, step: 0.05 } },
+            Control::glow("claws_glow", "Claws"),
             Control { key: "flecks", label: "Hot flecks", group: "Sparks", help: "Hot sparks thrown on along each rake.", kind: ControlKind::Count { min: 1, max: 14 } },
             Control { key: "hot_bits", label: "Embers", group: "Sparks", help: "Embers drifting off each wound.", kind: ControlKind::Count { min: 0, max: 10 } },
             Control { key: "drips", label: "Drips", group: "Sparks", help: "Drips running off each wound.", kind: ControlKind::Count { min: 0, max: 5 } },
+            Control::glow("sparks_glow", "Sparks"),
             Control { key: "palette", label: "Claw colours", group: "Colour", help: "Ramp for the marks, dark to white-hot.", kind: ControlKind::Palette },
             Control { key: "sparks", label: "Spark colours", group: "Colour", help: "Colours of the flung sparks.", kind: ControlKind::Palette },
         ],
@@ -89,11 +91,12 @@ const CLAW_SPAN: f64 = 0.84;
 const CLAW_SHORTER: f64 = 0.05;
 const CLAW_FROM: f64 = 0.5;
 const THINNER: f64 = 0.4;
-// the glow riding a mark (radius), the tip's glint (arm, strength, how long it lasts), the light where a mark opens
-// (up, radius, strength)
-const MARK_GLOW: f64 = 11.0;
-const GLINT: (f64, f64, f64) = (5.0, 0.4, 0.16);
-const OPEN_LIGHT: (f64, f64, f64) = (-6.0, 34.0, 0.45);
+// the tip's glint (arm, how long it lasts); the emitting pixels that can sit within one block of the halo's cells: a
+// mark's, a fleck's spark line, an ember's mote
+const GLINT: (f64, f64) = (5.0, 0.16);
+const MARK_PX: f64 = 90.0;
+const SPARK_PX: f64 = 10.0;
+const MOTE_PX: f64 = 3.0;
 // the flecks thrown along the rake (aim spread, speed, life), the embers off the wound (where along it, sideways and
 // up speed, life, size) and the drips (where along it, how far in, sideways and down speed, gravity, life)
 const FLECK_AIM: f64 = 0.5;
@@ -142,27 +145,25 @@ fn marks(o: &Opts) -> Vec<Mark> {
         .collect()
 }
 
-// each mark's lens, its glow, its scar, the glint at its tip, and what it throws off
+// each mark's lens, its scar, the glint at its tip, what it throws off, and the light they throw
 fn extent(o: &Opts) -> Extent {
     let on = |key: &str| o.num(key) > 0.0;
-    let mut e = Extent::ZERO;
+    let (mut e, mut body, mut bits) = (Extent::ZERO, Extent::ZERO, Extent::ZERO);
+    let n = o.num("claws");
     for m in marks(o) {
         let (s, end) = (&m.s, &m.end);
         let span = [0.0, s.span];
-        e = e.union(band(s, span, [s.r - m.w, s.r]).grow(0.5));
+        body = body.union(band(s, span, [s.r - m.w, s.r]).grow(0.5));
         let mid = band(s, span, [s.r - m.w / 2.0; 2]);
-        e = e.union(lit(mid, MARK_GLOW, o.num("glow")));
-        e = e.union(mid.grow(1.0));
-        e = e.union(sparkle_reach(end.x, end.y, GLINT.0 * OUT_BACK_PEAK, GLINT.1));
-        e = e.union(lit(Extent::point(end.x, end.y + OPEN_LIGHT.0), OPEN_LIGHT.1, OPEN_LIGHT.2));
+        body = body.union(mid.grow(1.0)).union(sparkle_reach(end.x, end.y, GLINT.0 * OUT_BACK_PEAK));
         if on("flecks") {
             let a = js::atan2(end.dy, end.dx);
-            e = e.union(super::lib_::spark_reach([end.x; 2], [end.y; 2], [a - FLECK_AIM, a + FLECK_AIM], FLECK_V, [0.0; 2], FLECK_LIFE[1]));
+            bits = bits.union(super::lib_::spark_reach([end.x; 2], [end.y; 2], [a - FLECK_AIM, a + FLECK_AIM], FLECK_V, [0.0; 2], FLECK_LIFE[1]));
         }
         if on("hot_bits") {
             let at = band(s, [s.span * HOT_AT[0], s.span * HOT_AT[1]], [s.r; 2]);
             let f = Fly::over([-at.l, at.r], [-at.t, at.b], HOT_VX, HOT_VY, HOT_LIFE[1]);
-            e = e.union(bounds::mote(&f, HOT_SIZE));
+            bits = bits.union(bounds::mote(&f, HOT_SIZE));
         }
         if on("drips") {
             let at = band(s, [s.span * DRIP_AT[0], s.span * DRIP_AT[1]], [s.r - DRIP_IN; 2]);
@@ -170,7 +171,9 @@ fn extent(o: &Opts) -> Extent {
             e = e.union(bounds::bits(B::DRIP, &f, DRIP_G, 0.0, 0.0, 1.0, 1.5));
         }
     }
-    e
+    e = e.union(body).union(halo_reach(body, MARK_PX * n, o.num("claws_glow")));
+    let px = n * (SPARK_PX * o.num("flecks") + MOTE_PX * o.num("hot_bits"));
+    e.union(bits).union(halo_reach(bits, px, o.num("sparks_glow")))
 }
 
 struct ClawSwipe {
@@ -178,7 +181,6 @@ struct ClawSwipe {
     rg: Rng,
     ps: Particles,
     drips: Bits,
-    lights: Lights,
     marks: Vec<Mark>,
     t: f64,
     k: Knobs,
@@ -187,11 +189,14 @@ struct ClawSwipe {
 pub fn create(o: &Opts) -> Box<dyn Sim> {
     let c = fit(&o.ramp("palette"), 8);
     let rg = Rng::new(o.num("seed"));
-    let ps = Particles::new(ParticlesOpts { rng: Some(rg.clone()), ground: Some(Box::new(|_| 0.0)), sparks: Some(o.ramp("sparks")), ..Default::default() });
+    let mut ps = Particles::new(ParticlesOpts { rng: Some(rg.clone()), ground: Some(Box::new(|_| 0.0)), sparks: Some(o.ramp("sparks")), ..Default::default() });
+    for k in [P::SPARK, P::MOTE] {
+        ps.glow[k as usize] = o.num("sparks_glow");
+    }
     let drips = Bits::new(BitsOpts { ground: Some(Box::new(|_| 0.0)) });
     let marks = marks(o);
-    let k = Knobs { flecks: o.num("flecks") as usize, hot_bits: o.num("hot_bits") as usize, drips: o.num("drips") as usize, glow: o.num("glow"), scar: o.num("scar") };
-    Box::new(ClawSwipe { c, rg, ps, drips, lights: Lights::new(), marks, t: 0.0, k })
+    let k = Knobs { flecks: o.num("flecks") as usize, hot_bits: o.num("hot_bits") as usize, drips: o.num("drips") as usize, glow: o.num("claws_glow"), scar: o.num("scar") };
+    Box::new(ClawSwipe { c, rg, ps, drips, marks, t: 0.0, k })
 }
 
 impl Sim for ClawSwipe {
@@ -201,7 +206,6 @@ impl Sim for ClawSwipe {
         for m in self.marks.iter_mut() {
             if !m.open && t >= m.t0 + RAKE * 0.7 {
                 m.open = true;
-                self.lights.add(m.end.x, m.end.y + OPEN_LIGHT.0, OPEN_LIGHT.1, c[4], OPEN_LIGHT.2, 0.3);
                 // hot flecks thrown on along the rake, and drips running off the wound
                 for _ in 0..self.k.flecks {
                     let a = js::atan2(m.end.dy, m.end.dx) + rg.range(-FLECK_AIM, FLECK_AIM);
@@ -227,12 +231,12 @@ impl Sim for ClawSwipe {
         }
         self.drips.update(dt);
         self.ps.update(dt);
-        self.lights.update(dt);
     }
     fn draw(&mut self, p: &mut Painter, _t: f64, _o: &Opts) {
         let (c, t) = (&self.c, self.t);
         let n = c.len();
         let nf = n as f64;
+        p.glowing(self.k.glow, |p| {
         for m in &self.marks {
             let u = t - m.t0;
             if u < 0.0 {
@@ -266,7 +270,6 @@ impl Sim for ClawSwipe {
                     0.0,
                     2.0,
                 );
-                glow_along(p, &m.s, m.s.r - m.w / 2.0, lo, hi, MARK_GLOW, c[4], self.k.glow * heat * heat, 0.0, 0.2);
             }
             // where it has closed, a dotted red scar lingers and fades
             let k = self.k.scar * (1.0 - clamp01((u - CLOSE0 - CLOSE * 0.5) / 0.4));
@@ -276,12 +279,12 @@ impl Sim for ClawSwipe {
             }
             // the claw tip glints as it tears in
             let g = u - RAKE * 0.4;
-            if g > 0.0 && g < GLINT.2 {
-                sparkle(p, m.end.x, m.end.y, GLINT.0 * ease::out_back(js::min(1.0, g / 0.04)) * (1.0 - g / GLINT.2), c[6], c[4], GLINT.1);
+            if g > 0.0 && g < GLINT.1 {
+                sparkle(p, m.end.x, m.end.y, GLINT.0 * ease::out_back(js::min(1.0, g / 0.04)) * (1.0 - g / GLINT.1), c[6], c[4], 0.0);
             }
         }
+        });
         self.drips.draw(p);
-        self.ps.draw(p, None);
-        self.lights.draw(p);
+        p.glowing(1.0, |p| self.ps.draw(p, None));
     }
 }
