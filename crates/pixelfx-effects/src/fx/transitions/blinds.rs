@@ -12,12 +12,13 @@ pub static EFFECT: Effect = Effect {
         desc: "Slats catch the light edge-on, then tilt shut top to bottom, lit rims glinting as warm light squeezes through the closing gaps with dust in it; then they tilt open and fade.",
         tags: ["blinds", "slats", "light", "wipe"],
         duration: D,
-        options: r##"{ "color": "#0b0a10", "seed": 1, "palette": ["#1a120c", "#33241a", "#5a4030", "#8a6848", "#c09a6a", "#e8cc98", "#fff0cc", "#ffffff"], "slats": 12, "stagger": 0.038, "dust": 0.8, "shine": 1 }"##,
+        options: r##"{ "color": "#0b0a10", "seed": 1, "palette": ["#1a120c", "#33241a", "#5a4030", "#8a6848", "#c09a6a", "#e8cc98", "#fff0cc", "#ffffff"], "slats": 12, "stagger": 0.038, "slats_glow": 1, "dust": 0.8, "dust_glow": 1 }"##,
         controls: &[
             Control { key: "slats", label: "Slats", group: "Slats", help: "How many slats cover the screen.", kind: ControlKind::Count { min: 4, max: 16 } },
+            Control::glow("slats_glow", "Slats"),
             Control { key: "stagger", label: "Stagger", group: "Timing", help: "Delay between one slat starting to tilt and the next, in seconds.", kind: ControlKind::Num { min: 0.0, max: 0.04, step: 0.002 } },
-            Control { key: "dust", label: "Dust", group: "Light", help: "How often dust drifts into the light.", kind: ControlKind::Num { min: 0.0, max: 1.0, step: 0.05 } },
-            Control { key: "shine", label: "Light strength", group: "Light", help: "Strength of the light on the rims and through the gaps.", kind: ControlKind::Num { min: 0.0, max: 2.5, step: 0.1 } },
+            Control { key: "dust", label: "Dust", group: "Dust", help: "How often dust drifts into the light.", kind: ControlKind::Num { min: 0.0, max: 1.0, step: 0.05 } },
+            Control::glow("dust_glow", "Dust"),
             Control { key: "color", label: "Slat shadow", group: "Colour", help: "Colour of the dark undersides and the covered screen.", kind: ControlKind::Color },
             Control { key: "palette", label: "Light palette", group: "Colour", help: "Slat and light colours, dark to bright.", kind: ControlKind::Palette },
         ],
@@ -53,6 +54,7 @@ struct Blinds {
     step: f64,
     lt: f64,
     dust: f64,
+    dust_lt: f64,
 }
 
 pub fn create(o: &Opts) -> Box<dyn Sim> {
@@ -60,7 +62,7 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
     let ink = o.color("color");
     let r = Rng::new(o.num("seed"));
     let ps = Particles::new(ParticlesOpts { rng: Some(r.clone()), sparks: Some(vec![WHITE, c[6], c[5], c[4]]), ..Default::default() });
-    Box::new(Blinds { c, ink, r, ps, t: 0.0, end: D - 0.05, n: o.num("slats") as usize, step: o.num("stagger"), lt: o.num("shine"), dust: o.num("dust") })
+    Box::new(Blinds { c, ink, r, ps, t: 0.0, end: D - 0.05, n: o.num("slats") as usize, step: o.num("stagger"), lt: o.num("slats_glow"), dust: o.num("dust"), dust_lt: o.num("dust_glow") })
 }
 
 impl Sim for Blinds {
@@ -101,6 +103,7 @@ impl Sim for Blinds {
         }
         let open_at = |y: f64| (0.0..H).contains(&y) && open[y as usize] != 0;
         // the dust is behind the slats: it only shows (and only shines) in the gaps
+        p0.glowing(self.dust_lt, |p0| {
         for q in &self.ps.list {
             let y = q.y.floor();
             let k = q.life / q.max;
@@ -119,8 +122,8 @@ impl Sim for Blinds {
                     }
                 });
             }
-            p0.light(q.x, y, c[6], (if tw { 0.7 } else { 0.4 }) * k);
         }
+        });
         let fade = 1.0 - clamp01((t - FADE0) / (FADE1 - FADE0));
         let appear = clamp01(t / SHUT0);
         for i in 0..n {
@@ -140,14 +143,9 @@ impl Sim for Blinds {
                     continue;
                 }
                 let yy = js::round(yc - 0.5);
-                rect(p0, 0.0, yy, W, 1.0, if k > 0.66 { c[6] } else if k > 0.33 { c[4] } else { c[2] });
+                p0.glowing(lt * k, |p0| rect(p0, 0.0, yy, W, 1.0, if k > 0.66 { c[6] } else if k > 0.33 { c[4] } else { c[2] }));
                 if h >= 1.5 && yy + 1.0 < H {
                     rect(p0, 0.0, yy + 1.0, W, 1.0, if k > 0.5 { c[3] } else { c[1] });
-                }
-                let mut x = 0.0;
-                while x < W {
-                    p0.light(x, yy, c[5], 0.18 * lt * k);
-                    x += 2.0;
                 }
                 continue;
             }
@@ -189,14 +187,7 @@ impl Sim for Blinds {
                 } else {
                     ink
                 };
-                rect(p0, 0.0, y, W, 1.0, col);
-                if r == 0.0 && lit > 0.12 {
-                    let mut x = 0.0;
-                    while x < W {
-                        p0.light(x, y, c[5], 0.35 * lt * lit);
-                        x += 2.0;
-                    }
-                }
+                p0.glowing(if r == 0.0 && lit > 0.12 { lt * lit } else { 0.0 }, |p0| rect(p0, 0.0, y, W, 1.0, col));
                 y += 1.0;
             }
             // light squeezes through the gap under the slat, brighter as the gap narrows
@@ -222,7 +213,7 @@ impl Sim for Blinds {
             // a glint runs along the lit rim as the slat turns
             let u = if t < OPEN0 { clamp01((t - SHUT0 - fi * step) / TURN) } else { clamp01((t - OPEN0 - fi * OSTEP) / OTURN) };
             if lit > 0.3 && u > 0.05 && u < 0.95 {
-                clip.run(p0, |p| glint(p, W * (if t < OPEN0 { u } else { 1.0 - u }), y0, 6.0 * js::sin(PI * u), u * 3.0, c[6], c[5], 1.0));
+                clip.run(p0, |p| p.glowing(lt, |p| glint(p, W * (if t < OPEN0 { u } else { 1.0 - u }), y0, 6.0 * js::sin(PI * u), u * 3.0, c[6], c[5], 1.0)));
             }
         }
     }

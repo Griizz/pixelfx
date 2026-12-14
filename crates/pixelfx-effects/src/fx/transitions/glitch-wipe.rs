@@ -11,7 +11,7 @@ pub static EFFECT: Effect = Effect {
         tags: ["glitch", "digital", "rgb", "bands", "wipe"],
         duration: 1.8,
         // palette: PAL.cyber
-        options: r##"{ "color": "#0b0a10", "seed": 1, "palette": ["#041418", "#08303a", "#0c5260", "#108088", "#18b4b0", "#4ce8d8", "#b4fff0", "#ffffff"], "split": "#ff2d6f", "thickness": 1, "freeze": 0.22, "jerk": 0.12, "slip": 0.12, "ragged": 6, "specks": 0.55, "slivers": 4, "blocks": 0.35, "glow": 1 }"##,
+        options: r##"{ "color": "#0b0a10", "seed": 1, "palette": ["#041418", "#08303a", "#0c5260", "#108088", "#18b4b0", "#4ce8d8", "#b4fff0", "#ffffff"], "split": "#ff2d6f", "thickness": 1, "freeze": 0.22, "jerk": 0.12, "slip": 0.12, "ragged": 6, "specks": 0.55, "slivers": 4, "blocks": 0.35, "edge_glow": 1 }"##,
         controls: &[
             Control { key: "thickness", label: "Band thickness", group: "Bands", help: "Scales how thick the torn bands are.", kind: ControlKind::Num { min: 0.5, max: 2.5, step: 0.1 } },
             Control { key: "freeze", label: "Freeze chance", group: "Stutter", help: "Chance that a tick holds the last position.", kind: ControlKind::Num { min: 0.0, max: 0.6, step: 0.02 } },
@@ -21,7 +21,7 @@ pub static EFFECT: Effect = Effect {
             Control { key: "specks", label: "Specks", group: "Edge", help: "Density of the specks crackling round the edge.", kind: ControlKind::Num { min: 0.0, max: 1.0, step: 0.05 } },
             Control { key: "slivers", label: "Data slivers", group: "Edge", help: "Slivers of light spat off each edge.", kind: ControlKind::Count { min: 0, max: 10 } },
             Control { key: "blocks", label: "Broken tiles", group: "Edge", help: "Chance of a corrupted tile outline near an edge.", kind: ControlKind::Num { min: 0.0, max: 1.0, step: 0.05 } },
-            Control { key: "glow", label: "Glow strength", group: "Light", help: "Strength of the glow along the torn edges.", kind: ControlKind::Num { min: 0.0, max: 2.5, step: 0.1 } },
+            Control::glow("edge_glow", "Edge"),
             Control { key: "color", label: "Band colour", group: "Colour", help: "Colour of the torn bands.", kind: ControlKind::Color },
             Control { key: "split", label: "Ghost colour", group: "Colour", help: "Colour of the split ghost beside each edge.", kind: ControlKind::Color },
             Control { key: "palette", label: "Glitch palette", group: "Colour", help: "Cyan ghost and speck colours, dark to bright.", kind: ControlKind::Palette },
@@ -113,7 +113,7 @@ pub fn draw(p0: &mut Painter, t: f64, o: &Opts) {
     let clip = Clip::to(p0);
     let bs = bands(o.num("seed"), o.num("thickness"));
     let (freeze, jerk, slip_p, rag) = (o.num("freeze"), o.num("jerk"), o.num("slip"), o.num("ragged"));
-    let (specks, slivers, blocks, gl) = (o.num("specks"), o.num("slivers") as usize, o.num("blocks"), o.num("glow"));
+    let (specks, slivers, blocks, gl) = (o.num("specks"), o.num("slivers") as usize, o.num("blocks"), o.num("edge_glow"));
     let fr = (t / TICK).floor();
     let out = t >= OUT0;
     for b in &bs {
@@ -147,18 +147,13 @@ pub fn draw(p0: &mut Painter, t: f64, o: &Opts) {
             let e1 = if behind { ex - 1.0 } else { ex };
             let side = if behind { 1.0 } else { -1.0 };
             let sp = 2.0 + ((b.i + fr) % 3.0);
-            clip.run(p0, |p| {
+            clip.run(p0, |p| p.glowing(gl, |p| {
                 p.px(e1, y, WHITE);
                 p.px(e1 + side * sp, y, red);
                 p.px(e1 + side * (sp + 1.0), y, red);
                 p.px(e1 - side * (sp + 1.0), y, c[5]);
                 p.px(e1 - side * (sp + 2.0), y, c[4]);
-                p.light(e1, y, WHITE, 0.45 * gl);
-                p.light(e1 + side * (sp + 1.0), y, red, 0.5 * gl);
-                p.light(e1 + side * (sp + 3.0), y, red, 0.22 * gl);
-                p.light(e1 - side * (sp + 1.0), y, c[5], 0.45 * gl);
-                p.light(e1 - side * (sp + 3.0), y, c[5], 0.22 * gl);
-            });
+            }));
             y += 1.0;
         }
         if !moving {
@@ -166,9 +161,8 @@ pub fn draw(p0: &mut Painter, t: f64, o: &Opts) {
         }
         let ex = clamp(js::round(e), 0.0, W);
         let open = if (fwd > 0.0) != out { 1.0 } else { -1.0 };
-        clip.run(p0, |p| {
-            // the edge glows, and a cloud of specks crackles round it, thickest close in
-            p.glow(ex, b.y + b.h / 2.0, b.h * 0.7 + 7.0, if js::i32(b.i) & 1 != 0 { red } else { c[5] }, 0.28 * gl);
+        clip.run(p0, |p| p.glowing(gl, |p| {
+            // a cloud of specks crackles round the edge, thickest close in
             let mut s = 0.0;
             while s < b.h {
                 if rand!(fr, b.i, 100.0 + s) <= specks {
@@ -201,11 +195,6 @@ pub fn draw(p0: &mut Painter, t: f64, o: &Opts) {
                 };
                 let col = [WHITE, c[6], c[5], red][(rand!(fr, b.i, 70.0 + s) * 4.0).floor() as usize];
                 p.rect(x, y, len, 1.0, col, 1.0);
-                let mut q = 0.0;
-                while q < len {
-                    p.light(x + q, y, col, 0.35);
-                    q += 3.0;
-                }
             }
             // a corrupted block or two: the outline of a broken tile near the edge
             if b.h >= 8.0 && rand!(fr, b.i, 80) < blocks {
@@ -218,13 +207,8 @@ pub fn draw(p0: &mut Painter, t: f64, o: &Opts) {
                 p.rect(x, y + bh - 1.0, bw, 1.0, col, 1.0);
                 p.rect(x, y, 1.0, bh, col, 1.0);
                 p.rect(x + bw - 1.0, y, 1.0, bh, col, 1.0);
-                let mut q = 0.0;
-                while q < bw {
-                    p.light(x + q, y, col, 0.25);
-                    q += 2.0;
-                }
             }
-        });
+        }));
     }
     // while it's all black, the signal still spits now and then
     if t > IN1 && t < OUT0 + 0.05 {

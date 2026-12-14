@@ -13,18 +13,21 @@ pub static EFFECT: Effect = Effect {
         desc: "A dark glass pane drops over the screen and bounces; cracks race out from an impact with a flash, then it bursts into tumbling glass shards with lit edges that fall away.",
         tags: ["shatter", "glass", "break", "shards", "wipe"],
         duration: D,
-        options: r##"{ "color": "#0b0a10", "seed": 2, "palette": ["#0c1430", "#162c5c", "#1f4f94", "#2f7fcc", "#58b4ec", "#9bdcff", "#d8f4ff", "#ffffff"], "rays": 13, "coverage": 0.78, "rest": 0.3, "crack": 1, "wave": 520, "hit": 16, "burst": 46, "dust": 14, "gravity": 950, "flash": 1 }"##,
+        options: r##"{ "color": "#0b0a10", "seed": 2, "palette": ["#0c1430", "#162c5c", "#1f4f94", "#2f7fcc", "#58b4ec", "#9bdcff", "#d8f4ff", "#ffffff"], "rays": 13, "coverage": 0.78, "rest": 0.3, "crack": 1, "wave": 520, "hit": 16, "burst": 46, "dust": 14, "gravity": 950, "cracks_glow": 1, "pane_glow": 1, "burst_glow": 1, "splinters_glow": 1 }"##,
         controls: &[
             Control { key: "rays", label: "Crack rays", group: "Cracks", help: "How many cracks run out from the impact.", kind: ControlKind::Count { min: 6, max: 20 } },
             Control { key: "coverage", label: "Crack rings", group: "Cracks", help: "How many ring cracks join the rays; low gives long wedges.", kind: ControlKind::Num { min: 0.4, max: 1.2, step: 0.02 } },
             Control { key: "crack", label: "Crack speed", group: "Cracks", help: "Scales how fast the cracks race out.", kind: ControlKind::Num { min: 0.4, max: 2.5, step: 0.05 } },
+            Control::glow("cracks_glow", "Cracks"),
             Control { key: "rest", label: "Pane bounce", group: "Pane", help: "How much of its speed the pane keeps on each bounce.", kind: ControlKind::Num { min: 0.1, max: 0.6, step: 0.02 } },
+            Control::glow("pane_glow", "Pane"),
             Control { key: "wave", label: "Burst speed", group: "Burst", help: "How fast the break spreads out from the impact.", kind: ControlKind::Num { min: 200.0, max: 1200.0, step: 20.0 } },
             Control { key: "gravity", label: "Shard gravity", group: "Burst", help: "How hard the shards fall away.", kind: ControlKind::Num { min: 300.0, max: 2000.0, step: 50.0 } },
+            Control::glow("burst_glow", "Burst"),
             Control { key: "hit", label: "Impact splinters", group: "Splinters", help: "Splinters thrown back at the first blow.", kind: ControlKind::Count { min: 0, max: 50 } },
             Control { key: "burst", label: "Burst splinters", group: "Splinters", help: "Splinters thrown out when the pane bursts.", kind: ControlKind::Count { min: 0, max: 120 } },
             Control { key: "dust", label: "Glass dust", group: "Splinters", help: "Puffs of glass dust at the burst.", kind: ControlKind::Count { min: 0, max: 40 } },
-            Control { key: "flash", label: "Flash strength", group: "Splinters", help: "Strength of the flashes at the blow and the burst.", kind: ControlKind::Num { min: 0.0, max: 2.0, step: 0.1 } },
+            Control::glow("splinters_glow", "Splinters"),
             Control { key: "color", label: "Glass colour", group: "Colour", help: "Colour of the dark glass pane.", kind: ControlKind::Color },
             Control { key: "palette", label: "Ice palette", group: "Colour", help: "Edge and light colours, dark to bright.", kind: ControlKind::Palette },
         ],
@@ -257,7 +260,6 @@ struct ShatterWipe {
     bounces: Vec<Bounce>,
     ps: Particles,
     bits: Bits,
-    lights: Lights,
     t: f64,
     bounce: i32,
     struck: bool,
@@ -270,7 +272,8 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
     let ink = o.color("color");
     let r = Rng::new(o.num("seed"));
     let pat = pattern(&r, o.num("rays") as usize, o.num("coverage"), o.num("crack"), o.num("wave"));
-    let ps = Particles::new(ParticlesOpts { rng: Some(r.clone()), sparks: Some(vec![c[7], c[6], c[5], c[4]]), haze: Some(c[5]), ..Default::default() });
+    let mut ps = Particles::new(ParticlesOpts { rng: Some(r.clone()), sparks: Some(vec![c[7], c[6], c[5], c[4]]), haze: Some(c[5]), ..Default::default() });
+    ps.glow[P::STAR as usize] = o.num("splinters_glow");
     Box::new(ShatterWipe {
         c,
         ink,
@@ -279,7 +282,6 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
         bounces: bounces(o.num("rest")),
         ps,
         bits: Bits::new(BitsOpts::default()),
-        lights: Lights::new(),
         t: 0.0,
         bounce: -1,
         struck: false,
@@ -329,10 +331,10 @@ impl Spawn<'_> {
 impl Sim for ShatterWipe {
     fn update(&mut self, dt: f64, o: &Opts) {
         let (n_hit, n_burst, n_dust) = (o.num("hit") as usize, o.num("burst") as usize, o.num("dust") as usize);
-        let (grav, fk) = (o.num("gravity"), o.num("flash"));
+        let grav = o.num("gravity");
         self.t += dt;
         let t = self.t;
-        let Self { c, r, pat, bounces, ps, bits, lights, end, .. } = self;
+        let Self { c, r, pat, bounces, ps, bits, end, .. } = self;
         let sp = Spawn { c, r, t, end: *end };
         let (ix, iy) = (pat.ix, pat.iy);
         // each landing: chips spring off the bottom edge, glints, a cold flash along it
@@ -341,9 +343,6 @@ impl Sim for ShatterWipe {
             let k = bounces[self.bounce as usize].v / bounces[0].v;
             if k < 0.05 {
                 continue;
-            }
-            for i in 0..5 {
-                lights.add(W * (i as f64 + 0.5) / 5.0, H - 2.0, 70.0, c[5], 0.5 * k, 0.35);
             }
             let mut i = 0.0;
             while i < js::round(26.0 * k) {
@@ -363,8 +362,6 @@ impl Sim for ShatterWipe {
         if !self.struck && t >= CRACK {
             // the blow: a white flash at the point of impact, a puff of splinters back off the glass
             self.struck = true;
-            lights.add(ix, iy, 90.0, c[5], 0.8 * fk, 0.35);
-            lights.add(ix, iy, 34.0, WHITE, 0.9 * fk, 0.1);
             sp.splinters(bits, ix, iy, n_hit, 0.0, -1.0, PI, 60.0, 240.0);
             for _ in 0..5 {
                 let vx = r.range(-40.0, 40.0);
@@ -385,8 +382,6 @@ impl Sim for ShatterWipe {
         if !self.burst && t >= BREAK {
             // the burst: a cold flash, a spray of splinters and a breath of glass dust out of the impact
             self.burst = true;
-            lights.add(ix, iy, 170.0, c[4], 0.55 * fk, 0.5);
-            lights.add(ix, iy, 60.0, WHITE, 0.8 * fk, 0.14);
             sp.splinters(bits, ix, iy, n_burst, 0.0, -1.0, PI, 90.0, 340.0);
             for _ in 0..n_dust {
                 let a = r.range(0.0, TAU);
@@ -447,11 +442,11 @@ impl Sim for ShatterWipe {
         }
         ps.update(dt);
         bits.update(dt);
-        lights.update(dt);
     }
 
-    fn draw(&mut self, p0: &mut Painter<'_>, _t: f64, _o: &Opts) {
+    fn draw(&mut self, p0: &mut Painter<'_>, _t: f64, o: &Opts) {
         let (c, ink, t, pat) = (&self.c, self.ink, self.t, &self.pat);
+        let (cg, pg, bg, sg) = (o.num("cracks_glow"), o.num("pane_glow"), o.num("burst_glow"), o.num("splinters_glow"));
         let clip = Clip::to(p0);
         if t < BREAK {
             // the pane: dark glass, a lit bevel along its falling edge, faint reflections that fade once it settles
@@ -481,81 +476,79 @@ impl Sim for ShatterWipe {
                     } else {
                         2
                     };
-                    for (dy, col) in [(1.0, c[6 - st * 2]), (2.0, c[4 - st]), (3.0, c[(2 - st as i32).max(1) as usize])] {
-                        if r1 - dy >= 0.0 && r1 - dy < H {
-                            rect(p0, 0.0, r1 - dy, W, 1.0, col);
+                    p0.glowing(pg * shine, |p0| {
+                        for (dy, col) in [(1.0, c[6 - st * 2]), (2.0, c[4 - st]), (3.0, c[(2 - st as i32).max(1) as usize])] {
+                            if r1 - dy >= 0.0 && r1 - dy < H {
+                                rect(p0, 0.0, r1 - dy, W, 1.0, col);
+                            }
                         }
-                    }
-                    // light runs along the edge as it falls, and spills onto the picture below it
+                    });
+                    // light runs along the edge as it falls
                     let gx = W * clamp01(t / (LAND + 0.25)) * 1.2 - 20.0;
-                    let mut x = 0.0;
-                    while x < W {
-                        let k = js::max(0.0, 1.0 - (x - gx).abs() / 28.0);
-                        if k > 0.0 && r1 - 1.0 < H {
-                            p0.px(x, r1 - 1.0, if k > 0.5 { WHITE } else { c[6] });
-                            p0.light(x, r1 - 1.0, c[6], 0.5 * k);
+                    p0.glowing(pg, |p0| {
+                        let mut x = 0.0;
+                        while x < W {
+                            let k = js::max(0.0, 1.0 - (x - gx).abs() / 28.0);
+                            if k > 0.0 && r1 - 1.0 < H {
+                                p0.glowing(k, |p0| p0.px(x, r1 - 1.0, if k > 0.5 { WHITE } else { c[6] }));
+                            }
+                            x += 1.0;
                         }
-                        let mut d = 0.0;
-                        while d < 14.0 && r1 + d < H {
-                            p0.light(x, r1 + d, c[5], 0.3 * shine * js::pow(1.0 - d / 14.0, 2.0) * (0.6 + 0.8 * k));
-                            d += 1.0;
+                        if t < LAND + 0.25 && gx > 0.0 && gx < W && r1 - 1.0 < H {
+                            clip.run(p0, |p| sparkle(p, gx, r1 - 1.0, 6.0, c[6], c[4], 0.0));
                         }
-                        x += 1.0;
-                    }
-                    if t < LAND + 0.25 && gx > 0.0 && gx < W && r1 - 1.0 < H {
-                        clip.run(p0, |p| sparkle(p, gx, r1 - 1.0, 6.0, c[6], c[4], 0.5));
-                    }
+                    });
                 }
             }
             // the cracks race out from the impact: white at the tip, cooling to ice, each with its shadow
             if t >= CRACK {
-                for cr in &pat.cracks {
-                    if cr.t0 > t {
-                        break;
+                p0.glowing(cg, |p0| {
+                    for cr in &pat.cracks {
+                        if cr.t0 > t {
+                            break;
+                        }
+                        let age = t - cr.t0;
+                        if cr.x + 1.0 < W && cr.y + 1.0 < H {
+                            p0.glowing(0.0, |p0| p0.px(cr.x + 1.0, cr.y + 1.0, c[1]));
+                        }
+                        p0.glowing(if age < 0.3 { 1.0 - age / 0.3 } else { 0.0 }, |p0| p0.px(cr.x, cr.y, if age < 0.04 { WHITE } else if age < 0.18 { c[6] } else { c[5] }));
                     }
-                    let age = t - cr.t0;
-                    if cr.x + 1.0 < W && cr.y + 1.0 < H {
-                        p0.px(cr.x + 1.0, cr.y + 1.0, c[1]);
-                    }
-                    p0.px(cr.x, cr.y, if age < 0.04 { WHITE } else if age < 0.18 { c[6] } else { c[5] });
-                    if age < 0.3 {
-                        p0.light(cr.x, cr.y, c[5], 0.55 * (1.0 - age / 0.3));
-                    }
-                }
+                });
                 let u = (t - CRACK) / 0.22;
                 if u < 1.0 {
-                    clip.run(p0, |p| {
-                        flare(p, pat.ix, pat.iy, 30.0 * js::pow(1.0 - u, 1.5), 1.0 - u, c);
-                        p.glow(pat.ix, pat.iy, 50.0, WHITE, 0.7 * (1.0 - u));
-                    });
+                    clip.run(p0, |p| p.glowing(cg * (1.0 - u), |p| flare(p, pat.ix, pat.iy, 30.0 * js::pow(1.0 - u, 1.5), 1.0 - u, c)));
                 }
                 // a beat before the burst, the cracks flare white
                 let w = (t - (BREAK - 0.07)) / 0.07;
                 if w > 0.0 {
-                    for cr in &pat.cracks {
-                        p0.px(cr.x, cr.y, WHITE);
-                        p0.light(cr.x, cr.y, c[6], 0.4 * w);
-                    }
+                    p0.glowing(cg * w, |p0| {
+                        for cr in &pat.cracks {
+                            p0.px(cr.x, cr.y, WHITE);
+                        }
+                    });
                 }
             }
         } else {
             // shards still in place first (the pane breaking up outward), then the falling ones, nearest last
             let mut fall: Vec<&Cell> = pat.cells.iter().filter(|s| s.broke && !s.gone).collect();
             fall.sort_by(|a, b| (b.z - a.z).partial_cmp(&0.0).unwrap());
-            for s in &pat.cells {
-                if !s.broke {
-                    draw_shard(p0, clip, s, c, ink, true);
+            p0.glowing(bg, |p0| {
+                for s in &pat.cells {
+                    if !s.broke {
+                        draw_shard(p0, clip, s, c, ink, true);
+                    }
                 }
-            }
-            for s in fall {
-                draw_shard(p0, clip, s, c, ink, false);
-            }
+                for s in fall {
+                    draw_shard(p0, clip, s, c, ink, false);
+                }
+            });
         }
-        let (bits, ps, lights) = (&self.bits, &self.ps, &self.lights);
+        let (bits, ps) = (&self.bits, &self.ps);
         clip.run(p0, |p| {
-            bits.draw(p);
-            ps.draw(p, None);
-            lights.draw(p);
+            p.glowing(sg, |p| {
+                bits.draw(p);
+                ps.draw(p, None);
+            })
         });
     }
 }
@@ -604,7 +597,7 @@ fn draw_shard(p0: &mut Painter, clip: Clip, s: &Cell, c: &[u32], ink: u32, still
             face = c[5];
         }
     }
-    fill_convex(p0, &pts, |_, _, _| face, 1.0);
+    p0.glowing(0.0, |p0| fill_convex(p0, &pts, |_, _, _| face, 1.0));
     let n = pts.len();
     let mut a2 = 0.0;
     let mut j = n.wrapping_sub(1);
@@ -630,15 +623,14 @@ fn draw_shard(p0: &mut Painter, clip: Clip, s: &Cell, c: &[u32], ink: u32, still
             let el = mx * LX + my * LY;
             if still {
                 // a crack in the pane: lit fracture line, its shadow below
-                p.line(ax, ay, bx, by, if el > 0.0 { c[5] } else { c[4] }, 1.0);
+                p.glowing(0.0, |p| p.line(ax, ay, bx, by, if el > 0.0 { c[5] } else { c[4] }, 1.0));
                 continue;
             }
             if el > 0.2 || sliver {
-                p.line(ax - mx, ay - my, bx - mx, by - my, c[4], 1.0);
-                p.line(ax, ay, bx, by, if gl > 0.5 || sliver { WHITE } else { c[6] }, 1.0);
-                p.glow((ax + bx) / 2.0, (ay + by) / 2.0, js::min(12.0, 4.0 + l * 0.3), c[5], 0.12 + 0.3 * gl);
+                p.glowing(0.0, |p| p.line(ax - mx, ay - my, bx - mx, by - my, c[4], 1.0));
+                p.glowing(0.4 + 0.6 * gl, |p| p.line(ax, ay, bx, by, if gl > 0.5 || sliver { WHITE } else { c[6] }, 1.0));
             } else {
-                p.line(ax, ay, bx, by, if el > -0.3 { c[4] } else { c[2] }, 1.0);
+                p.glowing(0.0, |p| p.line(ax, ay, bx, by, if el > -0.3 { c[4] } else { c[2] }, 1.0));
             }
         }
     });

@@ -12,15 +12,15 @@ pub static EFFECT: Effect = Effect {
         desc: "A lit iris closes onto a warm spotlight where dust drifts, holds as its rim twinkles, snaps shut into a glint, then pops open from a flash with a white-hot rim throwing sparks.",
         tags: ["iris", "circle", "spotlight", "wipe"],
         duration: D,
-        options: r##"{ "color": "#0b0a10", "seed": 1, "palette": ["#1c140c", "#3b2a18", "#6e5233", "#a8875a", "#d9bd8a", "#f3e2bd", "#fff7e8", "#ffffff"], "focus": [160, 100], "spot": 24, "rim": 5, "depth": 16, "dust": 0.25, "twinkle": 0.3, "sparks": 40, "glow": 1 }"##,
+        options: r##"{ "color": "#0b0a10", "seed": 1, "palette": ["#1c140c", "#3b2a18", "#6e5233", "#a8875a", "#d9bd8a", "#f3e2bd", "#fff7e8", "#ffffff"], "focus": [160, 100], "spot": 24, "rim": 5, "iris_glow": 1, "dust": 0.25, "twinkle": 0.3, "sparks": 40, "sparkle_glow": 1 }"##,
         controls: &[
             Control { key: "spot", label: "Spotlight radius", group: "Iris", help: "Radius of the spotlight the iris holds on.", kind: ControlKind::Num { min: 8.0, max: 70.0, step: 1.0 } },
             Control { key: "rim", label: "Rim width", group: "Iris", help: "Width of the lit rim.", kind: ControlKind::Num { min: 2.0, max: 12.0, step: 1.0 } },
-            Control { key: "depth", label: "Inner light depth", group: "Light", help: "How far the light reaches in from the rim.", kind: ControlKind::Num { min: 0.0, max: 40.0, step: 1.0 } },
-            Control { key: "glow", label: "Glow strength", group: "Light", help: "Strength of the light on the rim and in the spotlight.", kind: ControlKind::Num { min: 0.0, max: 2.5, step: 0.1 } },
+            Control::glow("iris_glow", "Iris"),
             Control { key: "dust", label: "Dust", group: "Sparkle", help: "How often dust drifts up through the spotlight.", kind: ControlKind::Num { min: 0.0, max: 1.0, step: 0.05 } },
             Control { key: "twinkle", label: "Rim twinkles", group: "Sparkle", help: "How often the rim twinkles while it holds.", kind: ControlKind::Num { min: 0.0, max: 1.0, step: 0.05 } },
             Control { key: "sparks", label: "Pop sparks", group: "Sparkle", help: "Sparks thrown out when it pops open.", kind: ControlKind::Count { min: 1, max: 120 } },
+            Control::glow("sparkle_glow", "Sparkle"),
             Control { key: "color", label: "Cover colour", group: "Colour", help: "Colour of the dark that covers the screen.", kind: ControlKind::Color },
             Control { key: "palette", label: "Spotlight palette", group: "Colour", help: "Light and rim colours, dark to bright.", kind: ControlKind::Palette },
         ],
@@ -43,16 +43,14 @@ struct Iris {
     fy: f64,
     r0: f64,
     ps: Particles,
-    lights: Lights,
     t: f64,
-    shut: bool,
     popped: bool,
     prev_r: f64,
     end: f64,
     rs: f64,
     rw: f64,
-    glo: f64,
     gl: f64,
+    sg: f64,
     dust: f64,
     twinkle: f64,
     sparks: usize,
@@ -65,7 +63,10 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
     let focus = o.nums("focus");
     let (fx, fy) = (focus[0], focus[1]);
     let r0 = js::max_n(&[[0.0, 0.0], [W, 0.0], [0.0, H], [W, H]].map(|[x, y]| js::hypot(x - fx, y - fy))) + o.num("rim") + 2.0;
-    let ps = Particles::new(ParticlesOpts { rng: Some(r.clone()), sparks: Some(vec![WHITE, c[6], c[5], c[4]]), ..Default::default() });
+    let mut ps = Particles::new(ParticlesOpts { rng: Some(r.clone()), sparks: Some(vec![WHITE, c[6], c[5], c[4]]), ..Default::default() });
+    for k in [P::EMBER, P::STAR, P::SPARK, P::MOTE] {
+        ps.glow[k as usize] = o.num("sparkle_glow");
+    }
     Box::new(Iris {
         c,
         ink,
@@ -74,16 +75,14 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
         fy,
         r0,
         ps,
-        lights: Lights::new(),
         t: 0.0,
-        shut: false,
         popped: false,
         prev_r: r0,
         end: D - 0.05,
         rs: o.num("spot"),
         rw: o.num("rim"),
-        glo: o.num("depth"),
-        gl: o.num("glow"),
+        gl: o.num("iris_glow"),
+        sg: o.num("sparkle_glow"),
         dust: o.num("dust"),
         twinkle: o.num("twinkle"),
         sparks: o.num("sparks") as usize,
@@ -131,15 +130,9 @@ impl Sim for Iris {
             let size = rg.range(1.0, 2.4);
             self.ps.spawn(P::STAR, fx + js::cos(a) * (r + 1.0), fy + js::sin(a) * (r + 1.0), 0.0, 0.0, life, col, size, 0.0, 0);
         }
-        if !self.shut && t >= SHUT {
-            self.shut = true;
-            self.lights.add(fx, fy, 50.0, c[5], 0.7, 0.3);
-        }
         if !self.popped && t >= POP {
             // pop: a white flash, sparks thrown out of the opening
             self.popped = true;
-            self.lights.add(fx, fy, 140.0, c[5], 0.7, 0.45);
-            self.lights.add(fx, fy, 50.0, WHITE, 0.9, 0.12);
             for _ in 0..self.sparks {
                 let a = rg.range(0.0, TAU);
                 let v = rg.range(150.0, 420.0);
@@ -167,12 +160,11 @@ impl Sim for Iris {
         }
         self.prev_r = r;
         self.ps.update(dt);
-        self.lights.update(dt);
     }
 
     fn draw(&mut self, p0: &mut Painter<'_>, _t: f64, _o: &Opts) {
         let (c, ink, t, fx, fy) = (&self.c, self.ink, self.t, self.fx, self.fy);
-        let (rw0, glo, gl) = (self.rw, self.glo, self.gl);
+        let (rw0, gl, sg) = (self.rw, self.gl, self.sg);
         let clip = Clip::to(p0);
         let r = self.radius(t);
         // the rim's heat: warm while it closes, white-hot as it pops, cooling as it opens
@@ -185,25 +177,28 @@ impl Sim for Iris {
         };
         let rw = rw0 + (if t >= POP { 3.0 * hot } else { 0.0 });
         if t < OPEN + 0.05 && !((SHUT..POP).contains(&t) && r <= 0.0) {
+            p0.glowing(gl, |p0| {
             let mut y = 0.0;
             while y < H {
                 let dy = y + 0.5 - fy;
                 let xo = js::max(0.0, js::pow(r + rw, 2.0) - dy * dy).sqrt();
                 if xo <= 0.0 {
-                    rect(p0, 0.0, y, W, 1.0, ink);
+                    p0.glowing(0.0, |p0| rect(p0, 0.0, y, W, 1.0, ink));
                     y += 1.0;
                     continue;
                 }
                 let a0 = clamp((fx - xo).floor(), 0.0, W);
                 let b1 = clamp((fx + xo).ceil(), 0.0, W);
-                if a0 > 0.0 {
-                    rect(p0, 0.0, y, a0, 1.0, ink);
-                }
-                if b1 < W {
-                    rect(p0, b1, y, W - b1, 1.0, ink);
-                }
-                // the rim band and the light just inside it
-                let g = if r > glo { js::max(0.0, js::pow(r - glo, 2.0) - dy * dy).sqrt() } else { 0.0 };
+                p0.glowing(0.0, |p0| {
+                    if a0 > 0.0 {
+                        rect(p0, 0.0, y, a0, 1.0, ink);
+                    }
+                    if b1 < W {
+                        rect(p0, b1, y, W - b1, 1.0, ink);
+                    }
+                });
+                // the rim band
+                let g = if r > 0.0 { js::max(0.0, r * r - dy * dy).sqrt() } else { 0.0 };
                 let mut x = a0;
                 while x < b1 {
                     let dx = x + 0.5 - fx;
@@ -244,23 +239,19 @@ impl Sim for Iris {
                         } else {
                             c[2]
                         };
-                        p0.px(x, y, col);
-                        if q < 0.5 {
-                            p0.light(x, y, c[5], 0.45 * gl * h * (1.0 - q * 2.0));
-                        }
-                    } else if d > -glo {
-                        p0.light(x, y, c[5], (0.18 + 0.3 * hot) * gl * js::pow(1.0 + d / glo, 2.0));
+                        p0.glowing(if q < 0.5 { h * (1.0 - q * 2.0) } else { 0.0 }, |p0| p0.px(x, y, col));
                     }
                     x += 1.0;
                 }
                 y += 1.0;
             }
+            });
         } else if (SHUT..POP).contains(&t) {
             rect(p0, 0.0, 0.0, W, H, ink);
         }
-        let (ps, lights) = (&self.ps, &self.lights);
+        let ps = &self.ps;
         clip.run(p0, |p| {
-            // the spotlight's pool of light, gathering as the iris closes, hottest at its heart
+            // the spotlight's pool of light (no drawn source), gathering as the iris closes, hottest at its heart
             if r > 0.0 && r < 80.0 && t < SHUT {
                 let k = 1.0 - r / 80.0;
                 p.glow(fx, fy, r * 1.15 + 6.0, c[5], (0.18 + 0.32 * k) * gl);
@@ -272,22 +263,20 @@ impl Sim for Iris {
                 let gx = fx + js::cos(a) * (r + 1.0);
                 let gy = fy + js::sin(a) * (r + 1.0);
                 if gx > 2.0 && gy > 2.0 && gx < W - 2.0 && gy < H - 2.0 {
-                    glint(p, gx, gy, 7.0 + 3.0 * js::sin(t * 9.0), t * 3.0, c[6], c[5], 0.9);
+                    p.glowing(sg, |p| glint(p, gx, gy, 7.0 + 3.0 * js::sin(t * 9.0), t * 3.0, c[6], c[5], 0.9));
                 }
             }
             // snapping shut: the light collapses into a glint that lingers in the dark
             let s = t - SHUT;
             if s > -0.06 && s < 0.22 {
-                glint(p, fx, fy, 14.0 * (1.0 - (s + 0.01).abs() / 0.23), s * 4.0, c[6], c[5], 1.0);
+                p.glowing(sg, |p| glint(p, fx, fy, 14.0 * (1.0 - (s + 0.01).abs() / 0.23), s * 4.0, c[6], c[5], 1.0));
             }
             // popping open: a flash at the heart
             let u = t - POP;
             if (0.0..0.18).contains(&u) {
-                glint(p, fx, fy, 20.0 * (1.0 - u / 0.18), 0.4 - u * 3.0, c[6], c[5], 1.0);
-                p.glow(fx, fy, 60.0, WHITE, 0.6 * (1.0 - u / 0.18));
+                p.glowing(sg, |p| glint(p, fx, fy, 20.0 * (1.0 - u / 0.18), 0.4 - u * 3.0, c[6], c[5], 1.0));
             }
-            ps.draw(p, None);
-            lights.draw(p);
+            p.glowing(1.0, |p| ps.draw(p, None));
         });
     }
 }
