@@ -1,5 +1,5 @@
 use super::lib_::{feather_path, loose_feather, sparkle_reach, FeatherAdd, Feathers, FEATHER_AMP};
-use pixelfx::core::bounds::{flake, reach, twinkle, Fly};
+use pixelfx::core::bounds::{flake, glow_reach, halo_reach, reach, twinkle, Fly};
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -13,16 +13,18 @@ pub static EFFECT: Effect = Effect {
         loop_: false,
         fps: 30.0,
         bg: "dark",
-        options: r##"{ "palette": ["#4a4560", "#7a7494", "#aaa5c2", "#d6d3e6", "#f4f3fa", "#ffffff"], "glow": "#fff0c0", "feathers": 20, "small_feathers": 10, "down": 26, "glints": 10, "puff": 11, "throw": 1, "feather_size": 1, "sink": 1, "seed": 4 }"##,
+        options: r##"{ "palette": ["#4a4560", "#7a7494", "#aaa5c2", "#d6d3e6", "#f4f3fa", "#ffffff"], "glow": "#fff0c0", "feathers": 20, "small_feathers": 10, "down": 26, "glints": 10, "puff": 11, "throw": 1, "feather_size": 1, "sink": 1, "feathers_glow": 1, "puff_glow": 1, "seed": 4 }"##,
         controls: &[
             Control { key: "feathers", label: "Feathers", group: "Feathers", help: "Large feathers thrown out of the pop.", kind: ControlKind::Count { min: 0, max: 40 } },
             Control { key: "small_feathers", label: "Small feathers", group: "Feathers", help: "Smaller, slower feathers drifting behind.", kind: ControlKind::Count { min: 0, max: 30 } },
             Control { key: "feather_size", label: "Feather size", group: "Feathers", help: "How big the feathers are.", kind: ControlKind::Num { min: 0.5, max: 1.5, step: 0.05 } },
             Control { key: "throw", label: "Throw", group: "Feathers", help: "How hard the feathers are thrown out.", kind: ControlKind::Num { min: 0.5, max: 1.5, step: 0.05 } },
             Control { key: "sink", label: "Sink speed", group: "Feathers", help: "How fast the feathers sink as they rock.", kind: ControlKind::Num { min: 0.5, max: 1.5, step: 0.05 } },
+            Control::glow("feathers_glow", "Feathers"),
             Control { key: "down", label: "Down", group: "Puff", help: "Flakes of down drifting after the feathers.", kind: ControlKind::Count { min: 0, max: 60 } },
             Control { key: "puff", label: "Puff lobes", group: "Puff", help: "Soft lobes of the white puff.", kind: ControlKind::Count { min: 0, max: 20 } },
             Control { key: "glints", label: "Glints", group: "Puff", help: "Stars of light thrown out with the pop.", kind: ControlKind::Count { min: 0, max: 30 } },
+            Control::glow("puff_glow", "Puff"),
             Control { key: "palette", label: "Palette", group: "Colour", help: "Feather colours from dark to bright.", kind: ControlKind::Palette },
             Control { key: "glow", label: "Glow", group: "Colour", help: "Colour of the warm light of the pop.", kind: ControlKind::Color },
         ],
@@ -69,15 +71,19 @@ const GLINT_SIZE: [f64; 2] = [0.8, 2.2];
 const STAR_OFF: [f64; 2] = [2.0, 1.0];
 const STAR_LIFE: [f64; 2] = [0.2, 0.4];
 const STAR_SIZE: [f64; 2] = [1.0, 2.2];
-// the pop: a flash of `FLASH`, a ring that grows from `RING_R.0` by `RING_R.1`, a sparkle of `FLASH_ARM`, a warm
-// glow (y, radius), the lights
+// the pop: a flash of `FLASH`, a ring that grows from `RING_R.0` by `RING_R.1`, a sparkle of `FLASH_ARM`, and the warmth
+// that lingers after it (y, radius, strength), which no pixel carries; the pixels that can sit within one block of the
+// halo's cells: the feathers, the flash and ring, the sparkle, a star
 const FLASH: f64 = 9.0;
 const RING_R: [f64; 2] = [6.0, 24.0];
 const FLASH_ARM: f64 = 10.0;
-const WARM: [f64; 2] = [4.0, 46.0];
-const LIGHTS: [f64; 2] = [50.0, 20.0];
+const WARM: [f64; 3] = [4.0, 46.0, 0.28];
+const FEATHER_PX: f64 = 100.0;
+const POP_PX: f64 = 120.0;
+const ARM_PX: f64 = 20.0;
+const STAR_PX: f64 = 6.0;
 
-// the pop and its lights, the puff, the feathers (thrown, rocking and sinking, with the stars that catch the light on
+// the pop and its warmth, the puff, the feathers (thrown, rocking and sinking, with the stars that catch the light on
 // them), the down and the glints; the throw, the feather size and the sink move them
 fn extent(o: &Opts) -> Extent {
     let (throw, size, sink) = (o.num("throw"), o.num("feather_size"), o.num("sink"));
@@ -86,16 +92,19 @@ fn extent(o: &Opts) -> Extent {
     let small_v = SMALL_V[1] * throw;
     let small = Fly::at(0.0, 0.0, SMALL_LIFE[1]).speed([-small_v, small_v], [-small_v + LIFT, small_v + LIFT]);
     let (big_sink, small_sink) = ([BIG_SINK[0] * sink, BIG_SINK[1] * sink], [SMALL_SINK[0] * sink, SMALL_SINK[1] * sink]);
-    let mut e = loose_feather(&big, big_sink, BIG_AMP, BIG_LEN[1] * size).union(loose_feather(&small, small_sink, FEATHER_AMP, SMALL_LEN[1] * size));
+    let (fg, pg) = (o.num("feathers_glow"), o.num("puff_glow"));
+    let lit = |src: Extent, px: f64, k: f64| src.union(halo_reach(src, px, k));
+    let vanes = loose_feather(&big, big_sink, BIG_AMP, BIG_LEN[1] * size).union(loose_feather(&small, small_sink, FEATHER_AMP, SMALL_LEN[1] * size));
+    let mut e = lit(vanes, FEATHER_PX, fg);
     let stars = Fly::at(0.0, 0.0, STAR_LIFE[1]).x(-STAR_OFF[0], STAR_OFF[0]).y(-STAR_OFF[1], STAR_OFF[1]);
-    e = e.union(feather_path(&big, big_sink, BIG_AMP).union(feather_path(&small, small_sink, FEATHER_AMP)).plus(twinkle(&stars, STAR_SIZE[1])));
+    e = e.union(lit(feather_path(&big, big_sink, BIG_AMP).union(feather_path(&small, small_sink, FEATHER_AMP)).plus(twinkle(&stars, STAR_SIZE[1])), STAR_PX, fg));
     let down = Fly::at(0.0, 0.0, DOWN_LIFE[1]).x(-DOWN_AT, DOWN_AT).y(-DOWN_AT, DOWN_AT).speed([-DOWN_V[1], DOWN_V[1]], [-DOWN_V[1] + DOWN_LIFT, DOWN_V[1] + DOWN_LIFT]);
     let glints = Fly::at(0.0, 0.0, GLINT_LIFE[1]).speed([-GLINT_V[1], GLINT_V[1]], [-GLINT_V[1], GLINT_V[1]]);
-    e = e.union(flake(&down)).union(twinkle(&glints, GLINT_SIZE[1]));
+    e = e.union(flake(&down)).union(lit(twinkle(&glints, GLINT_SIZE[1]), STAR_PX, pg));
     let out = LOBE_D[1] * (LOBE_SPREAD[0] + LOBE_SPREAD[1]) + LOBE_R1[1] + LOBE_RIM + 0.5;
     e = e.union(Extent::new(out, out * LOBE_SY + LOBE_RISE, out, out * LOBE_SY));
-    e = e.union(reach(0.0, 0.0, FLASH)).union(reach(0.0, 0.0, RING_R[0] + RING_R[1] + 1.0)).union(sparkle_reach(0.0, 0.0, FLASH_ARM));
-    e.union(reach(0.0, WARM[0], WARM[1])).union(reach(0.0, 0.0, LIGHTS[0]))
+    e = e.union(reach(0.0, 0.0, FLASH)).union(lit(reach(0.0, 0.0, RING_R[0] + RING_R[1] + 1.0), POP_PX, pg)).union(lit(sparkle_reach(0.0, 0.0, FLASH_ARM), ARM_PX, pg));
+    e.union(glow_reach(0.0, WARM[0], WARM[1], WARM[2] * pg))
 }
 
 struct Lobe {
@@ -111,7 +120,9 @@ struct FeatherBurst {
     g: u32,
     r: Rng,
     ps: Particles,
-    lights: Lights,
+    pf: Particles,
+    fg: f64,
+    pg: f64,
     loose: Feathers,
     lobes: Vec<Lobe>,
     t: f64,
@@ -122,8 +133,15 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
     let g = o.color("glow");
     let r = Rng::new(o.num("seed"));
     let (throw, size, sink) = (o.num("throw"), o.num("feather_size"), o.num("sink"));
-    let mut ps = Particles::new(ParticlesOpts { rng: Some(r.clone()), ground: Some(Box::new(|_| f64::INFINITY)), sparks: Some(vec![WHITE, f[4], f[3], f[2]]), ..Default::default() });
-    let mut lights = Lights::new();
+    let (fg, pg) = (o.num("feathers_glow"), o.num("puff_glow"));
+    let mk = |v: f64| {
+        let mut ps = Particles::new(ParticlesOpts { rng: Some(r.clone()), ground: Some(Box::new(|_| f64::INFINITY)), sparks: Some(vec![WHITE, f[4], f[3], f[2]]), ..Default::default() });
+        ps.glow[P::STAR as usize] = v;
+        ps
+    };
+    // the glints thrown out with the pop (puff), and the stars on the feathers
+    let mut ps = mk(pg);
+    let pf = mk(fg);
     let mut loose = Feathers::new(r.clone(), 1e6);
     // the puff: soft lobes thrown out from the pop, swelling and thinning
     let n_lobes = o.num("puff") as usize;
@@ -190,9 +208,7 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
         let size = r.range(GLINT_SIZE[0], GLINT_SIZE[1]);
         ps.spawn(P::STAR, 0.0, 0.0, js::cos(a) * sp, js::sin(a) * sp, life, col, size, 0.0, 0);
     }
-    lights.add(0.0, 0.0, LIGHTS[0], g, 0.75, 0.45);
-    lights.add(0.0, 0.0, LIGHTS[1], WHITE, 0.7, 0.1);
-    Box::new(FeatherBurst { f, g, r, ps, lights, loose, lobes, t: 0.0 })
+    Box::new(FeatherBurst { f, g, r, ps, pf, fg, pg, loose, lobes, t: 0.0 })
 }
 
 impl FeatherBurst {
@@ -243,41 +259,48 @@ impl Sim for FeatherBurst {
                 let life = r.range(STAR_LIFE[0], STAR_LIFE[1]);
                 let col = if r.chance(0.5) { WHITE } else { g };
                 let size = r.range(STAR_SIZE[0], STAR_SIZE[1]);
-                self.ps.spawn(P::STAR, x, y, 0.0, 0.0, life, col, size, 0.0, 0);
+                self.pf.spawn(P::STAR, x, y, 0.0, 0.0, life, col, size, 0.0, 0);
             }
         }
         self.ps.update(dt);
+        self.pf.update(dt);
         self.loose.update(dt);
-        self.lights.update(dt);
     }
     fn has_draw_back(&self) -> bool {
         true
     }
     fn draw_back(&mut self, p: &mut Painter, _t: f64, _o: &Opts) {
         p.on(Layer::Base);
-        self.loose.draw(p, &self.f, Some(Pass::Back));
-        self.ps.draw(p, Some(Pass::Back));
+        p.glowing(self.fg, |p| self.loose.draw(p, &self.f, Some(Pass::Back)));
+        p.glowing(1.0, |p| {
+            self.ps.draw(p, Some(Pass::Back));
+            self.pf.draw(p, Some(Pass::Back));
+        });
         p.on(Layer::Front);
         self.puff(p);
     }
     fn draw(&mut self, p: &mut Painter, _t: f64, _o: &Opts) {
         let (f, g, t) = (&self.f, self.g, self.t);
         // the pop: a white flash and a ring of air
-        if t < 0.07 {
-            p.circle(0.0, 0.0, FLASH * (1.0 - t / 0.14), WHITE, 1.0);
-        }
-        if t < 0.25 {
-            let u = t / 0.25;
-            let c = |v: f64, _: f64| if v > 0.5 { WHITE } else { mix(f[4], g, 0.4) };
-            p.ring(0.0, 0.0, RING_R[0] + RING_R[1] * ease::out_cubic(u), js::max(1.0, 2.5 * (1.0 - u)), c, 1.1 - u);
-        }
-        if t < 0.2 {
-            sparkle(p, 0.0, 0.0, FLASH_ARM * (1.0 - t / 0.2), WHITE, g, 0.6);
-        }
-        // the burst's warmth lingers a moment
-        p.glow(0.0, WARM[0], WARM[1], g, 0.28 * (1.0 - smooth(0.0, 1.3, t)));
-        self.loose.draw(p, f, Some(Pass::Front));
-        self.ps.draw(p, Some(Pass::Front));
-        self.lights.draw(p);
+        p.glowing(self.pg, |p| {
+            if t < 0.07 {
+                p.circle(0.0, 0.0, FLASH * (1.0 - t / 0.14), WHITE, 1.0);
+            }
+            if t < 0.25 {
+                let u = t / 0.25;
+                let c = |v: f64, _: f64| if v > 0.5 { WHITE } else { mix(f[4], g, 0.4) };
+                p.ring(0.0, 0.0, RING_R[0] + RING_R[1] * ease::out_cubic(u), js::max(1.0, 2.5 * (1.0 - u)), c, 1.1 - u);
+            }
+            if t < 0.2 {
+                sparkle(p, 0.0, 0.0, FLASH_ARM * (1.0 - t / 0.2), WHITE, g, 0.0);
+            }
+        });
+        // the burst's warmth lingers a moment, after the flash that made it has gone
+        p.glow(0.0, WARM[0], WARM[1], g, WARM[2] * self.pg * (1.0 - smooth(0.0, 1.3, t)));
+        p.glowing(self.fg, |p| self.loose.draw(p, f, Some(Pass::Front)));
+        p.glowing(1.0, |p| {
+            self.ps.draw(p, Some(Pass::Front));
+            self.pf.draw(p, Some(Pass::Front));
+        });
     }
 }

@@ -1,5 +1,5 @@
 use super::lib_::{back_peak, oval, plus, sparkle_reach};
-use pixelfx::core::bounds::{ellipse_reach, ember, mote, reach, twinkle, Fly};
+use pixelfx::core::bounds::{ellipse_reach, ember, halo_reach, mote, reach, twinkle, Fly};
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -14,17 +14,19 @@ pub static EFFECT: Effect = Effect {
         fps: 30.0,
         bg: "ground",
         // palette: GREEN
-        options: r##"{ "palette": ["#0e2a24", "#14472f", "#1d6e3a", "#2f9a45", "#5cc654", "#a0e46c", "#dcffb4", "#ffffff"], "reach": 104, "roll": 1, "ring_width": 7, "ring_lights": 14, "floor_glow": 0.32, "plus": 26, "plus_size": 1, "rise": 1, "burst_stars": 16, "seed": 6 }"##,
+        options: r##"{ "palette": ["#0e2a24", "#14472f", "#1d6e3a", "#2f9a45", "#5cc654", "#a0e46c", "#dcffb4", "#ffffff"], "reach": 104, "roll": 1, "ring_width": 7, "ring_lights": 14, "ring_glow": 1, "plus": 26, "plus_size": 1, "rise": 1, "plus_signs_glow": 1, "burst_stars": 16, "seed_glow": 1, "seed": 6 }"##,
         controls: &[
             Control { key: "reach", label: "Ring reach", group: "Ring", help: "How far the ring rolls out.", kind: ControlKind::Num { min: 40.0, max: 120.0, step: 1.0 } },
             Control { key: "roll", label: "Roll time", group: "Ring", help: "Seconds the ring takes to roll out.", kind: ControlKind::Num { min: 0.6, max: 1.2, step: 0.05 } },
             Control { key: "ring_width", label: "Ring width", group: "Ring", help: "Thickness of the rolling ring.", kind: ControlKind::Num { min: 2.0, max: 12.0, step: 0.5 } },
             Control { key: "ring_lights", label: "Ring lights", group: "Ring", help: "Little lights riding round with the ring.", kind: ControlKind::Count { min: 0, max: 30 } },
-            Control { key: "floor_glow", label: "Floor glow", group: "Ring", help: "How brightly the floor glows where the ring has passed.", kind: ControlKind::Num { min: 0.0, max: 0.8, step: 0.02 } },
+            Control::glow("ring_glow", "Ring"),
             Control { key: "plus", label: "Plus signs", group: "Plus signs", help: "Plus signs that sprout and float up.", kind: ControlKind::Count { min: 0, max: 60 } },
             Control { key: "plus_size", label: "Plus size", group: "Plus signs", help: "How big the plus signs are.", kind: ControlKind::Num { min: 0.5, max: 1.5, step: 0.05 } },
             Control { key: "rise", label: "Rise height", group: "Plus signs", help: "How high the plus signs float.", kind: ControlKind::Num { min: 0.5, max: 1.5, step: 0.05 } },
+            Control::glow("plus_signs_glow", "Plus signs"),
             Control { key: "burst_stars", label: "Seed stars", group: "Seed", help: "Stars thrown up as the seed lets go.", kind: ControlKind::Count { min: 0, max: 40 } },
+            Control::glow("seed_glow", "Seed"),
             Control { key: "palette", label: "Palette", group: "Colour", help: "Colours from dark to bright.", kind: ControlKind::Palette },
         ],
         ..Meta::DEFAULT
@@ -35,33 +37,33 @@ pub static EFFECT: Effect = Effect {
 
 const SY: f64 = 0.2;
 const SEED: f64 = 0.3;
-// plus signs rise `RISE`, sway `SWAY`, are up to `PLUS_L` long (before the pop's overshoot and the plus size) and glow
-// `SPROUT_GLOW.0 + SPROUT_GLOW.1 l`; the ring's lights glow `RING_GLOW` at eight points and its crest blades stand
-// `CREST.0 + CREST.1` high
+// plus signs rise `RISE`, sway `SWAY`, are up to `PLUS_L` long (before the pop's overshoot and the plus size); the
+// ring's crest blades stand `CREST.0 + CREST.1` high; the light the ring's wash throws on the floor, which no pixel
+// carries; the pixels that can sit within one block of the halo's cells: the ring, the plus signs, the seed with its
+// flare and jet, a streak, a mote or a star
 const RISE: [f64; 2] = [18.0, 34.0];
 const SWAY: f64 = 1.5;
 const PLUS_L: f64 = 4.0;
 const POP_S: f64 = 2.6;
-const SPROUT_GLOW: [f64; 2] = [7.0, 2.0];
 const SPROUT_ARM: f64 = 3.0;
-const RING_GLOW: f64 = 16.0;
+const WASH: f64 = 0.32;
+const RING_PX: f64 = 300.0;
+const PLUS_PX: f64 = 40.0;
+const SEED_PX: f64 = 80.0;
+const BIT_PX: f64 = 6.0;
 const CREST: [f64; 2] = [1.0, 4.0];
 const RIDER_ARM: f64 = 3.0;
-// the seed: sparkle arm `SEED_ARM.0 + SEED_ARM.1`, glow `SEED_GLOW.0 + SEED_GLOW.1`, flare `FLARE`, at y -3; the gather
-// of streaks from `GATHER` out and `GATHER_LIFT` up; the jet rises `JET` (floor, rise, drift), glows `JET_GLOW` round
-// its line, `JET_W` wide, ends in a sparkle of `JET_ARM`
+// the seed: sparkle arm `SEED_ARM.0 + SEED_ARM.1`, flare `FLARE`, at y -3; the gather of streaks from `GATHER` out and
+// `GATHER_LIFT` up; the jet rises `JET` (floor, rise, drift), `JET_W` wide, ends in a sparkle of `JET_ARM`
 const SEED_ARM: [f64; 2] = [2.0, 4.0];
-const SEED_GLOW: [f64; 2] = [10.0, 16.0];
 const FLARE: f64 = 22.0;
 const GATHER: [f64; 2] = [24.0, 48.0];
 const GATHER_LIFT: [f64; 2] = [1.0, 8.0];
 const JET: [f64; 3] = [4.0, 46.0, 10.0];
-const JET_GLOW: f64 = 12.0;
 const JET_W: f64 = 3.4;
 const JET_ARM: [f64; 2] = [1.0, 4.0];
-// the lights (y, radius), the jet of motes (x, y, vx, vy, life, size), the stars thrown up (speed, life, size), the dew
-// where plus signs break the floor (x, vx, vy, life, size) and rising off it (vx, vy, life)
-const LIGHT: [[f64; 2]; 2] = [[-16.0, 76.0], [-6.0, 28.0]];
+// the jet of motes (x, y, vx, vy, life, size), the stars thrown up (speed, life, size), the dew where plus signs break
+// the floor (x, vx, vy, life, size) and rising off it (vx, vy, life)
 const SPURT_X: f64 = 2.0;
 const SPURT_Y: [f64; 2] = [2.0, 10.0];
 const SPURT_VX: f64 = 25.0;
@@ -80,33 +82,33 @@ const MIST_VX: f64 = 5.0;
 const MIST_VY: [f64; 2] = [10.0, 30.0];
 const MIST_LIFE: [f64; 2] = [0.5, 1.0];
 
-// the ring at its widest (its band, crest, riders and glows), the plus signs sprouting anywhere within it and the dew
-// they splash, the mist off the floor, the seed with its gather, flare and jet, the stars and the lights; the reach and
-// the ring's width, the rise and the plus size move them
+// the ring at its widest (its band, crest and riders), the plus signs sprouting anywhere within it and the dew they
+// splash, the mist off the floor, the seed with its gather, flare and jet, the stars, and what throws light of them;
+// the reach and the ring's width, the rise and the plus size move them
 fn extent(o: &Opts) -> Extent {
     let (reach_o, ring_w, rise_k, plus_size) = (o.num("reach"), o.num("ring_width"), o.num("rise"), o.num("plus_size"));
     let ring = ellipse_reach(0.0, 0.0, reach_o + ring_w, (reach_o + ring_w) * SY);
-    let glows = Extent::new(RING_GLOW + 0.5, RING_GLOW + 2.0 + 0.5, RING_GLOW + 0.5, RING_GLOW - 2.0 + 0.5);
+    let (rg, pg, sg) = (o.num("ring_glow"), o.num("plus_signs_glow"), o.num("seed_glow"));
+    let lit = |src: Extent, px: f64, k: f64| src.union(halo_reach(src, px, k));
     let crest = Extent::new(0.0, CREST[0] + CREST[1], 0.0, 0.0);
     let rim = |e: Extent, m: Extent| Extent::new(e.l + m.l, e.t + m.t, e.r + m.r, e.b + m.b);
-    let mut e = rim(ellipse_reach(0.0, 0.0, reach_o + ring_w, (reach_o + ring_w) * SY), glows.union(crest)).union(ring);
+    let mut e = lit(rim(ellipse_reach(0.0, 0.0, reach_o + ring_w, (reach_o + ring_w) * SY), crest).union(ring), RING_PX, rg);
     e = e.union(rim(ellipse_reach(0.0, 0.0, reach_o, reach_o * SY), reach(0.0, 0.0, RIDER_ARM * 2.0 + 4.0)));
     let l = js::round(PLUS_L * back_peak(POP_S) * plus_size);
-    let g = js::max(SPROUT_GLOW[0] + SPROUT_GLOW[1] * l, 4.0 + 2.0 * js::round(SPROUT_ARM)) + 0.5;
+    let g = js::max(l + 1.0, js::round(SPROUT_ARM) + 1.0) + 0.5;
     let (sx, sy) = (reach_o + SWAY + g, reach_o * SY);
-    e = e.union(Extent::new(sx, sy + 2.0 + RISE[1] * rise_k + g, sx, sy - 2.0 + g));
+    e = e.union(lit(Extent::new(sx, sy + 2.0 + RISE[1] * rise_k + g, sx, sy - 2.0 + g), PLUS_PX, pg));
     let dew = Fly::at(0.0, -1.0, DEW_LIFE[1]).x(-reach_o - DEW_X, reach_o + DEW_X).y(-reach_o * SY, reach_o * SY).speed([-DEW_VX, DEW_VX], [-DEW_VY[1], -DEW_VY[0]]);
-    e = e.union(twinkle(&dew, DEW_SIZE[1]));
+    e = e.union(lit(twinkle(&dew, DEW_SIZE[1]), BIT_PX, pg));
     let mist = Fly::at(0.0, -1.0, MIST_LIFE[1]).x(-reach_o, reach_o).y(-reach_o * SY, reach_o * SY).speed([-MIST_VX, MIST_VX], [-MIST_VY[1], -MIST_VY[0]]);
-    e = e.union(ember(&mist, 1.0));
-    e = e.union(sparkle_reach(0.0, -3.0, SEED_ARM[0] + SEED_ARM[1])).union(reach(0.0, -3.0, js::max(SEED_GLOW[0] + SEED_GLOW[1], FLARE)));
+    e = e.union(lit(ember(&mist, 1.0), BIT_PX, rg));
+    e = e.union(lit(sparkle_reach(0.0, -3.0, SEED_ARM[0] + SEED_ARM[1]).union(reach(0.0, -3.0, FLARE)), SEED_PX, sg));
     let gather = Extent::new(GATHER[1], GATHER[1] * SY + GATHER_LIFT[1], GATHER[1], GATHER[1] * SY).grow(7.5);
-    let jet = Extent::new(JET_W + JET_GLOW + 0.5, JET[0] + JET[1] + JET[2] + js::max(JET_GLOW, 4.0 + 2.0 * JET_ARM[0] + 2.0 * JET_ARM[1]) + 0.5, JET_W + JET_GLOW + 0.5, 2.0 + JET_GLOW + 0.5);
-    e = e.union(gather).union(jet);
+    let jet = Extent::new(JET_W + 0.5, JET[0] + JET[1] + JET[2] + js::max(1.0, js::round(JET_ARM[0] + JET_ARM[1])) + 1.5, JET_W + 0.5, 2.5);
+    e = e.union(lit(gather, BIT_PX, sg)).union(lit(jet, SEED_PX, sg));
     let spurt = Fly::at(0.0, 0.0, SPURT_LIFE[1]).x(-SPURT_X, SPURT_X).y(-SPURT_Y[1], -SPURT_Y[0]).speed([-SPURT_VX, SPURT_VX], [-SPURT_VY[1], -SPURT_VY[0]]);
     let stars = Fly::at(0.0, -3.0, STAR_LIFE[1]).speed([-STAR_V[1], STAR_V[1]], [-STAR_V[1], 0.0]);
-    e = e.union(mote(&spurt, SPURT_SIZE[1])).union(twinkle(&stars, STAR_SIZE[1]));
-    e.union(reach(0.0, LIGHT[0][0], LIGHT[0][1])).union(reach(0.0, LIGHT[1][0], LIGHT[1][1]))
+    e.union(lit(mote(&spurt, SPURT_SIZE[1]).union(twinkle(&stars, STAR_SIZE[1])), BIT_PX, sg))
 }
 
 struct Site {
@@ -130,14 +132,17 @@ struct HealAoe {
     reach: f64,
     r: Rng,
     ps: Particles,
-    lights: Lights,
+    pp: Particles,
+    pr: Particles,
     sites: Vec<Site>,
     riders: Vec<Rider>,
     t: f64,
     released: bool,
     roll: f64,
     ring_w: f64,
-    floor_glow: f64,
+    rg: f64,
+    pg: f64,
+    sg: f64,
     plus_size: f64,
     burst: usize,
 }
@@ -152,8 +157,18 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
     let roll = o.num("roll");
     let rise_k = o.num("rise");
     let r = Rng::new(o.num("seed"));
-    let ps = Particles::new(ParticlesOpts { rng: Some(r.clone()), ground: Some(Box::new(|_| 0.0)), sparks: Some(vec![WHITE, c[6], c[5], c[4]]), ..Default::default() });
-    let lights = Lights::new();
+    let mk = |g: &[u8], v: f64| {
+        let mut ps = Particles::new(ParticlesOpts { rng: Some(r.clone()), ground: Some(Box::new(|_| 0.0)), sparks: Some(vec![WHITE, c[6], c[5], c[4]]), ..Default::default() });
+        for &k in g {
+            ps.glow[k as usize] = v;
+        }
+        ps
+    };
+    let (rg, pg, sg) = (o.num("ring_glow"), o.num("plus_signs_glow"), o.num("seed_glow"));
+    // the seed's, the dew of the plus signs' and the ring's mist, each lit by its own glow
+    let ps = mk(&[P::STREAK, P::MOTE, P::STAR], sg);
+    let pp = mk(&[P::STAR], pg);
+    let pr = mk(&[P::EMBER], rg);
     // where plus signs sprout
     let sites = (0..o.num("plus") as usize)
         .map(|i| {
@@ -191,7 +206,7 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
             Rider { a, w: r.range(0.6, 1.1) * if i % 2 != 0 { 1.0 } else { -1.0 } }
         })
         .collect();
-    Box::new(HealAoe { c, reach, r, ps, lights, sites, riders, t: 0.0, released: false, roll, ring_w: o.num("ring_width"), floor_glow: o.num("floor_glow"), plus_size: o.num("plus_size"), burst: o.num("burst_stars") as usize })
+    Box::new(HealAoe { c, reach, r, ps, pp, pr, sites, riders, t: 0.0, released: false, roll, ring_w: o.num("ring_width"), rg, pg, sg, plus_size: o.num("plus_size"), burst: o.num("burst_stars") as usize })
 }
 
 impl HealAoe {
@@ -221,7 +236,7 @@ impl HealAoe {
                 return 0;
             }
             out.l = c[4];
-            out.k = self.floor_glow * k;
+            out.k = WASH * self.rg * k;
             0
         });
     }
@@ -270,15 +285,9 @@ impl HealAoe {
             let x = js::cos(g) * fr;
             let y = js::sin(g) * fr * SY;
             if near {
-                sparkle(p, x, y - 1.0, 2.0 + if js::sin(t * 9.0 + rd.a * 5.0) > 0.3 { 1.0 } else { 0.0 }, WHITE, c[6], 0.35 * k);
+                sparkle(p, x, y - 1.0, 2.0 + if js::sin(t * 9.0 + rd.a * 5.0) > 0.3 { 1.0 } else { 0.0 }, WHITE, c[6], 0.0);
             } else {
                 p.dot(x, y, c[6], k);
-            }
-        }
-        if !back {
-            for i in 0..8 {
-                let g = (i as f64 / 8.0) * TAU;
-                p.glow(js::cos(g) * fr, js::sin(g) * fr * SY - 2.0, RING_GLOW, c[4], 0.22 * k);
             }
         }
     }
@@ -298,7 +307,7 @@ impl HealAoe {
             let end = s.life - 0.15;
             let l = js::max(1.0, js::round(s.l * pop * self.plus_size - if back { 1.0 } else { 0.0 }));
             if a < 0.04 {
-                sparkle(p, x, y, 3.0, WHITE, c[6], 0.5);
+                sparkle(p, x, y, 3.0, WHITE, c[6], 0.0);
             } else if a < end {
                 plus(
                     p,
@@ -324,7 +333,6 @@ impl HealAoe {
                     j += 1.5;
                 }
             }
-            p.glow(x, y, SPROUT_GLOW[0] + l * SPROUT_GLOW[1], c[5], (if back { 0.2 } else { 0.34 }) * if a < end { 1.0 } else { 1.0 - (a - end) / 0.15 });
         }
     }
 }
@@ -351,8 +359,6 @@ impl Sim for HealAoe {
         }
         if !self.released && t >= SEED {
             self.released = true;
-            self.lights.add(0.0, LIGHT[0][0], LIGHT[0][1], c[5], 0.85, 0.55);
-            self.lights.add(0.0, LIGHT[1][0], LIGHT[1][1], WHITE, 0.8, 0.12);
             for _ in 0..10 {
                 let x = r.range(-SPURT_X, SPURT_X);
                 let y = -r.range(SPURT_Y[0], SPURT_Y[1]);
@@ -383,7 +389,7 @@ impl Sim for HealAoe {
                     let life = r.range(DEW_LIFE[0], DEW_LIFE[1]);
                     let col = if r.chance(0.5) { WHITE } else { c[6] };
                     let size = r.range(DEW_SIZE[0], DEW_SIZE[1]);
-                    self.ps.spawn(P::STAR, x, s.z * SY - 1.0, vx, vy, life, col, size, 0.0, if s.z < 0.0 { 4 } else { 0 });
+                    self.pp.spawn(P::STAR, x, s.z * SY - 1.0, vx, vy, life, col, size, 0.0, if s.z < 0.0 { 4 } else { 0 });
                 }
             }
         }
@@ -394,10 +400,11 @@ impl Sim for HealAoe {
             let vx = r.range(-MIST_VX, MIST_VX);
             let vy = -r.range(MIST_VY[0], MIST_VY[1]);
             let life = r.range(MIST_LIFE[0], MIST_LIFE[1]);
-            self.ps.spawn(P::EMBER, js::cos(a) * d, js::sin(a) * d * SY - 1.0, vx, vy, life, c[5], 1.0, 0.0, if js::sin(a) < 0.0 { 4 } else { 0 });
+            self.pr.spawn(P::EMBER, js::cos(a) * d, js::sin(a) * d * SY - 1.0, vx, vy, life, c[5], 1.0, 0.0, if js::sin(a) < 0.0 { 4 } else { 0 });
         }
         self.ps.update(dt);
-        self.lights.update(dt);
+        self.pp.update(dt);
+        self.pr.update(dt);
     }
     fn has_draw_back(&self) -> bool {
         true
@@ -405,21 +412,24 @@ impl Sim for HealAoe {
     fn draw_back(&mut self, p: &mut Painter, _t: f64, _o: &Opts) {
         self.wash(p);
         p.on(Layer::Back);
-        self.ring(p, true);
+        p.glowing(self.rg, |p| self.ring(p, true));
         p.on(Layer::Base);
-        self.sprouts(p, true);
-        self.ps.draw(p, Some(Pass::Back));
+        p.glowing(self.pg, |p| self.sprouts(p, true));
+        p.glowing(1.0, |p| {
+            self.ps.draw(p, Some(Pass::Back));
+            self.pp.draw(p, Some(Pass::Back));
+            self.pr.draw(p, Some(Pass::Back));
+        });
     }
     fn draw(&mut self, p: &mut Painter, _t: f64, _o: &Opts) {
-        self.ring(p, false);
+        p.glowing(self.rg, |p| self.ring(p, false));
         let (c, t) = (&self.c, self.t);
         // the seed
         if t < SEED {
             let k = t / SEED;
-            sparkle(p, 0.0, -3.0, SEED_ARM[0] + SEED_ARM[1] * k * k, WHITE, c[6], 0.3 + 0.4 * k);
-            p.glow(0.0, -3.0, SEED_GLOW[0] + SEED_GLOW[1] * k, c[4], 0.5 * k);
+            p.glowing(self.sg * (0.3 + 0.7 * k), |p| sparkle(p, 0.0, -3.0, SEED_ARM[0] + SEED_ARM[1] * k * k, WHITE, c[6], 0.0));
         } else if t < SEED + 0.2 {
-            flare(p, 0.0, -3.0, FLARE * js::pow(1.0 - (t - SEED) / 0.2, 1.5), 1.0 - (t - SEED) / 0.2, &c[3..]);
+            p.glowing(self.sg, |p| flare(p, 0.0, -3.0, FLARE * js::pow(1.0 - (t - SEED) / 0.2, 1.5), 1.0 - (t - SEED) / 0.2, &c[3..]));
         }
         // as it lets go, a jet of light leaps out of the floor
         let g = seg(t, SEED, SEED + 0.5);
@@ -428,13 +438,17 @@ impl Sim for HealAoe {
             let bot = -2.0 - 50.0 * ease::in_quad(seg(g, 0.35, 1.0));
             let w = 1.0 + 2.4 * (1.0 - g);
             if bot - top > 2.0 {
-                p.beam(0.0, bot, 0.0, top, w * 2.0, |u: f64, v: f64| if v < 0.45 { WHITE } else if u > 0.8 { c[5] } else { c[6] }, 1.0);
-                p.glow_line(0.0, bot, 0.0, top, JET_GLOW, c[5], 0.55 * (1.0 - g));
-                sparkle(p, 0.0, top, JET_ARM[1] * (1.0 - g) + JET_ARM[0], WHITE, c[6], 0.5 * (1.0 - g));
+                p.glowing(self.sg, |p| {
+                    p.beam(0.0, bot, 0.0, top, w * 2.0, |u: f64, v: f64| if v < 0.45 { WHITE } else if u > 0.8 { c[5] } else { c[6] }, 1.0);
+                    sparkle(p, 0.0, top, JET_ARM[1] * (1.0 - g) + JET_ARM[0], WHITE, c[6], 0.0);
+                });
             }
         }
-        self.sprouts(p, false);
-        self.ps.draw(p, Some(Pass::Front));
-        self.lights.draw(p);
+        p.glowing(self.pg, |p| self.sprouts(p, false));
+        p.glowing(1.0, |p| {
+            self.ps.draw(p, Some(Pass::Front));
+            self.pp.draw(p, Some(Pass::Front));
+            self.pr.draw(p, Some(Pass::Front));
+        });
     }
 }
