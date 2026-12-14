@@ -359,6 +359,6 @@ impl Sim for BlinkOut {
         if t > POP && t < POP + 0.3 {
             p.glowing(self.glow[1], |p| sparkle(p, mx, my - 1.0, 3.0, c[6], c[5], 0.0));
         }
-        p.glowing(1.0, |p| self.ps.draw(p, None));
+        self.ps.draw(p, None);
     }
 }

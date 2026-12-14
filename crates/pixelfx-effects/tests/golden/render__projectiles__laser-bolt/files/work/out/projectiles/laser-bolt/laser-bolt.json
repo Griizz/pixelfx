@@ -5,262 +5,262 @@
    "frame": {
     "x": 0,
     "y": 0,
-    "w": 115,
-    "h": 39
+    "w": 136,
+    "h": 91
    },
    "rotated": false,
    "trimmed": false,
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 115,
-    "h": 39
+    "w": 136,
+    "h": 91
    },
    "sourceSize": {
-    "w": 115,
-    "h": 39
+    "w": 136,
+    "h": 91
    },
    "duration": 33
   },
   {
    "filename": "laser-bolt 1",
    "frame": {
-    "x": 115,
+    "x": 136,
     "y": 0,
-    "w": 115,
-    "h": 39
+    "w": 136,
+    "h": 91
    },
    "rotated": false,
    "trimmed": false,
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 115,
-    "h": 39
+    "w": 136,
+    "h": 91
    },
    "sourceSize": {
-    "w": 115,
-    "h": 39
+    "w": 136,
+    "h": 91
    },
    "duration": 33
   },
   {
    "filename": "laser-bolt 2",
    "frame": {
-    "x": 230,
+    "x": 272,
     "y": 0,
-    "w": 115,
-    "h": 39
+    "w": 136,
+    "h": 91
    },
    "rotated": false,
    "trimmed": false,
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 115,
-    "h": 39
+    "w": 136,
+    "h": 91
    },
    "sourceSize": {
-    "w": 115,
-    "h": 39
+    "w": 136,
+    "h": 91
    },
    "duration": 33
   },
   {
    "filename": "laser-bolt 3",
    "frame": {
-    "x": 0,
-    "y": 39,
-    "w": 115,
-    "h": 39
+    "x": 408,
+    "y": 0,
+    "w": 136,
+    "h": 91
    },
    "rotated": false,
    "trimmed": false,
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 115,
-    "h": 39
+    "w": 136,
+    "h": 91
    },
    "sourceSize": {
-    "w": 115,
-    "h": 39
+    "w": 136,
+    "h": 91
    },
    "duration": 33
   },
   {
    "filename": "laser-bolt 4",
    "frame": {
-    "x": 115,
-    "y": 39,
-    "w": 115,
-    "h": 39
+    "x": 0,
+    "y": 91,
+    "w": 136,
+    "h": 91
    },
    "rotated": false,
    "trimmed": false,
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 115,
-    "h": 39
+    "w": 136,
+    "h": 91
    },
    "sourceSize": {
-    "w": 115,
-    "h": 39
+    "w": 136,
+    "h": 91
    },
    "duration": 33
   },
   {
    "filename": "laser-bolt 5",
    "frame": {
-    "x": 230,
-    "y": 39,
-    "w": 115,
-    "h": 39
+    "x": 136,
+    "y": 91,
+    "w": 136,
+    "h": 91
    },
    "rotated": false,
    "trimmed": false,
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 115,
-    "h": 39
+    "w": 136,
+    "h": 91
    },
    "sourceSize": {
-    "w": 115,
-    "h": 39
+    "w": 136,
+    "h": 91
    },
    "duration": 33
   },
   {
    "filename": "laser-bolt 6",
    "frame": {
-    "x": 0,
-    "y": 78,
-    "w": 115,
-    "h": 39
+    "x": 272,
+    "y": 91,
+    "w": 136,
+    "h": 91
    },
    "rotated": false,
    "trimmed": false,
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 115,
-    "h": 39
+    "w": 136,
+    "h": 91
    },
    "sourceSize": {
-    "w": 115,
-    "h": 39
+    "w": 136,
+    "h": 91
    },
    "duration": 33
   },
   {
    "filename": "laser-bolt 7",
    "frame": {
-    "x": 115,
-    "y": 78,
-    "w": 115,
-    "h": 39
+    "x": 408,
+    "y": 91,
+    "w": 136,
+    "h": 91
    },
    "rotated": false,
    "trimmed": false,
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 115,
-    "h": 39
+    "w": 136,
+    "h": 91
    },
    "sourceSize": {
-    "w": 115,
-    "h": 39
+    "w": 136,
+    "h": 91
    },
    "duration": 33
   },
   {
    "filename": "laser-bolt 8",
    "frame": {
-    "x": 230,
-    "y": 78,
-    "w": 115,
-    "h": 39
+    "x": 0,
+    "y": 182,
+    "w": 136,
+    "h": 91
    },
    "rotated": false,
    "trimmed": false,
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 115,
-    "h": 39
+    "w": 136,
+    "h": 91
    },
    "sourceSize": {
-    "w": 115,
-    "h": 39
+    "w": 136,
+    "h": 91
    },
    "duration": 33
   },
   {
    "filename": "laser-bolt 9",
    "frame": {
-    "x": 0,
-    "y": 117,
-    "w": 115,
-    "h": 39
+    "x": 136,
+    "y": 182,
+    "w": 136,
+    "h": 91
    },
    "rotated": false,
    "trimmed": false,
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 115,
-    "h": 39
+    "w": 136,
+    "h": 91
    },
    "sourceSize": {
-    "w": 115,
-    "h": 39
+    "w": 136,
+    "h": 91
    },
    "duration": 33
   },
   {
    "filename": "laser-bolt 10",
    "frame": {
-    "x": 115,
-    "y": 117,
-    "w": 115,
-    "h": 39
+    "x": 272,
+    "y": 182,
+    "w": 136,
+    "h": 91
    },
    "rotated": false,
    "trimmed": false,
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 115,
-    "h": 39
+    "w": 136,
+    "h": 91
    },
    "sourceSize": {
-    "w": 115,
-    "h": 39
+    "w": 136,
+    "h": 91
    },
    "duration": 33
   },
   {
    "filename": "laser-bolt 11",
    "frame": {
-    "x": 230,
-    "y": 117,
-    "w": 115,
-    "h": 39
+    "x": 408,
+    "y": 182,
+    "w": 136,
+    "h": 91
    },
    "rotated": false,
    "trimmed": false,
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 115,
-    "h": 39
+    "w": 136,
+    "h": 91
    },
    "sourceSize": {
-    "w": 115,
-    "h": 39
+    "w": 136,
+    "h": 91
    },
    "duration": 33
   },
@@ -268,65 +268,65 @@
    "filename": "laser-bolt 12",
    "frame": {
     "x": 0,
-    "y": 156,
-    "w": 115,
-    "h": 39
+    "y": 273,
+    "w": 136,
+    "h": 91
    },
    "rotated": false,
    "trimmed": false,
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 115,
-    "h": 39
+    "w": 136,
+    "h": 91
    },
    "sourceSize": {
-    "w": 115,
-    "h": 39
+    "w": 136,
+    "h": 91
    },
    "duration": 33
   },
   {
    "filename": "laser-bolt 13",
    "frame": {
-    "x": 115,
-    "y": 156,
-    "w": 115,
-    "h": 39
+    "x": 136,
+    "y": 273,
+    "w": 136,
+    "h": 91
    },
    "rotated": false,
    "trimmed": false,
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 115,
-    "h": 39
+    "w": 136,
+    "h": 91
    },
    "sourceSize": {
-    "w": 115,
-    "h": 39
+    "w": 136,
+    "h": 91
    },
    "duration": 33
   },
   {
    "filename": "laser-bolt 14",
    "frame": {
-    "x": 230,
-    "y": 156,
-    "w": 115,
-    "h": 39
+    "x": 272,
+    "y": 273,
+    "w": 136,
+    "h": 91
    },
    "rotated": false,
    "trimmed": false,
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 115,
-    "h": 39
+    "w": 136,
+    "h": 91
    },
    "sourceSize": {
-    "w": 115,
-    "h": 39
+    "w": 136,
+    "h": 91
    },
    "duration": 33
   }
@@ -337,8 +337,8 @@
   "image": "laser-bolt.png",
   "format": "RGBA8888",
   "size": {
-   "w": 345,
-   "h": 195
+   "w": 544,
+   "h": 364
   },
   "scale": "1",
   "frameTags": [
@@ -356,14 +356,14 @@
    "loop": true,
    "frames": 15,
    "frameSize": [
-    115,
-    39
+    136,
+    91
    ],
    "pivot": [
     98,
-    19
+    45
    ],
-   "columns": 3
+   "columns": 4
   }
  }
 }

@@ -314,6 +314,6 @@ impl Sim for Plasma {
             }
         });
         p.glowing(self.glow[1], |p| tilted(p, t, c, v, false, ring));
-        p.glowing(1.0, |p| self.ps.draw(p, None));
+        self.ps.draw(p, None);
     }
 }

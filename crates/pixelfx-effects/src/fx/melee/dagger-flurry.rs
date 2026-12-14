@@ -342,7 +342,7 @@ impl Sim for DaggerFlurry {
                 }
             });
         }
-        p.glowing(1.0, |p| self.ps.draw(p, None));
-        p.glowing(1.0, |p| self.big_ps.draw(p, None));
+        self.ps.draw(p, None);
+        self.big_ps.draw(p, None);
     }
 }

@@ -353,7 +353,7 @@ impl Sim for Cannonball {
         }
         let wr = [sm[0], mix(f[1], sm[1], 0.5), mix(f[2], sm[2], 0.45), f[3], f[4], f[6], f[7]];
         cloud(p, &list, sm, &wr, CloudOpts { dens: 1.35, max: 0.86, lit: 1.3, ..Default::default() });
-        p.glowing(1.0, |p| self.ps.draw(p, None));
+        self.ps.draw(p, None);
         // the ball: dark iron, a lit crescent, a hot glint where the flash still burns on it
         if !self.ball.out {
             let (x, y) = (self.ball.x, self.ball.y);

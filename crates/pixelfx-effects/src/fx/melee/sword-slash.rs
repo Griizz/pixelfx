@@ -312,6 +312,6 @@ impl Sim for SwordSlash {
                 sparkle(p, tip.x, tip.y, self.k.glint * ease::out_back(js::min(1.0, g / 0.05)) * (1.0 - g / 0.22), c[5], c[3], 0.0);
             }
         });
-        p.glowing(1.0, |p| self.ps.draw(p, None));
+        self.ps.draw(p, None);
     }
 }

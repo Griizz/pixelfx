@@ -332,7 +332,7 @@ impl Sim for Poof {
         if s > 0.0 {
             p.glow(0.0, -1.0, BACK_GLOW.0, self.c[4], BACK_GLOW.1 * s * self.glow[0]);
         }
-        p.glowing(1.0, |p| self.ps.draw(p, Some(Pass::Back)));
+        self.ps.draw(p, Some(Pass::Back));
     }
     fn draw(&mut self, p: &mut Painter, _t: f64, _o: &Opts) {
         let (t, c) = (self.t, &self.c);
@@ -366,6 +366,6 @@ impl Sim for Poof {
             let sa = js::sin(l.a);
             p.line(ca * tail, CY + sa * tail, ca * head, CY + sa * head, |v: f64| if v > 0.6 { WHITE } else { c[4] }, 1.0);
         });
-        p.glowing(1.0, |p| self.ps.draw(p, Some(Pass::Front)));
+        self.ps.draw(p, Some(Pass::Front));
     }
 }

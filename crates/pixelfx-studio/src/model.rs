@@ -482,7 +482,7 @@ mod tests {
     }
 
     /// Over every effect file: the meta and options parse, the options values re-scan, and the controls read are
-    /// exactly the `Control {` literals written, each over an option the file has.
+    /// exactly the `Control {` literals and `Control::glow(` calls written, each over an option the file has.
     #[test]
     fn all_244_files_parse_with_their_meta_options_and_controls() {
         let mut macro_files = 0;
@@ -498,9 +498,9 @@ mod tests {
             assert!(!o.values.is_empty());
             assert!(m.meta_field("name").is_some(), "{}", e.id);
             macro_files += usize::from(m.meta_macro);
-            let written = src.matches("Control {").count();
+            let written = src.matches("Control {").count() + src.matches("Control::glow(").count();
             assert!(!m.controls.is_empty(), "{}: no controls read", e.id);
-            assert_eq!(m.controls.len(), written, "{}: {} `Control {{` literals, {} read", e.id, written, m.controls.len());
+            assert_eq!(m.controls.len(), written, "{}: {} controls written, {} read", e.id, written, m.controls.len());
             for c in &m.controls {
                 assert!(o.values.iter().any(|v| v.path == c.key), "{}: control `{}` is not an option", e.id, c.key);
             }

@@ -830,7 +830,7 @@ impl Sim for EarthSpike {
             // the light over the cracks has no pixels of its own
             p.glow(0.0, GROUND_GLOW[0], GROUND_GLOW[1], g[2], GROUND_GLOW[2] * hk * self.glow[0]);
         }
-        p.glowing(1.0, |p| self.ps.draw(p, Some(Pass::Back)));
+        self.ps.draw(p, Some(Pass::Back));
         p.on(Layer::Base);
         for sp in &self.spikes {
             if sp.back {
@@ -894,7 +894,7 @@ impl Sim for EarthSpike {
         for (i, b) in self.bits.list.iter().enumerate() {
             draw_rock(p, b.x, b.y, b.s, b.a, &self.extra[i].0, s, js::min(1.0, b.life / 0.4), false);
         }
-        p.glowing(1.0, |p| self.ps.draw(p, Some(Pass::Front)));
+        self.ps.draw(p, Some(Pass::Front));
         // the hero frame: a flare where the tip breaks through, light running up the spike
         let m = m0;
         let e = t - m.at;

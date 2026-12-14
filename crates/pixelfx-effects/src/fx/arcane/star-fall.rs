@@ -307,8 +307,8 @@ impl Sim for StarFall {
                 }
             });
         }
-        p.glowing(1.0, |p| self.ps.draw(p, Some(Pass::Back)));
-        p.glowing(1.0, |p| self.hit_ps.draw(p, Some(Pass::Back)));
+        self.ps.draw(p, Some(Pass::Back));
+        self.hit_ps.draw(p, Some(Pass::Back));
     }
 
     fn draw(&mut self, p: &mut Painter, _t: f64, _o: &Opts) {
@@ -331,7 +331,7 @@ impl Sim for StarFall {
                 flare(p, h.x, h.y - 2.0, (if h.big { FLARE } else { 12.0 }) * js::pow(1.0 - k, 1.5) + 2.0, 1.0 - k, c);
             });
         }
-        p.glowing(1.0, |p| self.ps.draw(p, Some(Pass::Front)));
-        p.glowing(1.0, |p| self.hit_ps.draw(p, Some(Pass::Front)));
+        self.ps.draw(p, Some(Pass::Front));
+        self.hit_ps.draw(p, Some(Pass::Front));
     }
 }

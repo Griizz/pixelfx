@@ -266,7 +266,7 @@ impl Sim for StarIris {
             if (0.0..0.16).contains(&v) {
                 p.glowing(sg, |p| glint(p, fx, fy, 18.0 * (1.0 - v / 0.16), 0.3 - v * 5.0, c[6], c[5], 1.0));
             }
-            p.glowing(1.0, |p| ps.draw(p, None));
+            ps.draw(p, None);
         });
     }
 }

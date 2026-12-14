@@ -263,7 +263,7 @@ impl Sim for Soul {
         }
         self.ring(p, true);
         if t < LEAVE || t > GONE + 0.1 {
-            p.glowing(1.0, |p| self.ps.draw(p, None));
+            self.ps.draw(p, None);
             return;
         }
         let s = self.stretch();
@@ -333,6 +333,6 @@ impl Sim for Soul {
             y += 1.0;
         }
         });
-        p.glowing(1.0, |p| self.ps.draw(p, None));
+        self.ps.draw(p, None);
     }
 }

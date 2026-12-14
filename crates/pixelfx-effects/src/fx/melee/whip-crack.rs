@@ -442,6 +442,6 @@ impl Sim for WhipCrack {
             }
         }
         });
-        p.glowing(1.0, |p| self.ps.draw(p, None));
+        self.ps.draw(p, None);
     }
 }

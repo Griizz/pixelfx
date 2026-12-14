@@ -408,7 +408,7 @@ impl Sim for MuzzleShotgun {
                 }
             });
         }
-        p.glowing(1.0, |p| self.ps.draw(p, None));
+        self.ps.draw(p, None);
         // the floor in front of the muzzle has no drawn source: it stays a raw light at the flash's strength
         p.glow(FLOOR_GLOW[0], 0.0, FLOOR_GLOW[1], f[4], FLOOR_GLOW[2] * pop * self.flash_glow);
     }

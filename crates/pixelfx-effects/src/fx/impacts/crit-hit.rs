@@ -260,7 +260,7 @@ impl Sim for CritHit {
             p.glowing(self.rg * (1.0 - u), |p| broken_ring(p, x, y, r, th, &self.segs, brk, c[i], c[js::max(2.0, i as f64 - 2.0) as usize], if u < 0.6 { 1.0 } else { (1.0 - u) / 0.4 }, 1.0, 0.0));
         }
         self.bits.draw(p);
-        p.glowing(1.0, |p| self.ps.draw(p, None));
+        self.ps.draw(p, None);
         // the flare blooms as the star collapses
         let f = (t - 0.04) / 0.28;
         if f > 0.0 && f < 1.0 {

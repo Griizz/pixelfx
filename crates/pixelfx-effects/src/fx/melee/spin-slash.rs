@@ -397,7 +397,7 @@ impl Sim for SpinSlash {
     }
     fn draw_back(&mut self, p: &mut Painter, _t: f64, _o: &Opts) {
         self.ring(p, -1.0);
-        p.glowing(1.0, |p| self.ps.draw(p, Some(Pass::Back)));
+        self.ps.draw(p, Some(Pass::Back));
     }
     fn draw(&mut self, p: &mut Painter, _t: f64, _o: &Opts) {
         self.ring(p, 1.0);
@@ -414,7 +414,7 @@ impl Sim for SpinSlash {
                 sparkle(p, tip[0], tip[1], k.glint * ease::out_back(js::min(1.0, g / 0.05)) * (1.0 - g / 0.24), c[5], c[3], 0.0);
             }
         });
-        p.glowing(1.0, |p| self.ps.draw(p, Some(Pass::Front)));
+        self.ps.draw(p, Some(Pass::Front));
         self.lights.draw(p);
     }
 }

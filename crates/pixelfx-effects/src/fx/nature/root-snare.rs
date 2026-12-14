@@ -593,7 +593,7 @@ impl Sim for RootSnare {
                 }
             }
         }
-        p.glowing(1.0, |p| self.ps.draw(p, Some(Pass::Back)));
+        self.ps.draw(p, Some(Pass::Back));
     }
 
     fn draw(&mut self, p: &mut Painter, _t: f64, _o: &Opts) {
@@ -643,7 +643,7 @@ impl Sim for RootSnare {
         for ch in &self.chips {
             draw_rock(p, ch.x, ch.y, ch.s, ch.a, &ch.pts, &bark, js::min(1.0, ch.life / 0.25), false);
         }
-        p.glowing(1.0, |p| self.ps.draw(p, Some(Pass::Front)));
+        self.ps.draw(p, Some(Pass::Front));
         self.lights.draw(p);
     }
 }

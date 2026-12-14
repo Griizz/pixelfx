@@ -276,7 +276,7 @@ impl Sim for Iris {
             if (0.0..0.18).contains(&u) {
                 p.glowing(sg, |p| glint(p, fx, fy, 20.0 * (1.0 - u / 0.18), 0.4 - u * 3.0, c[6], c[5], 1.0));
             }
-            p.glowing(1.0, |p| ps.draw(p, None));
+            ps.draw(p, None);
         });
     }
 }

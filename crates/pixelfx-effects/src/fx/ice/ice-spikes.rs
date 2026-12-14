@@ -743,7 +743,7 @@ impl Sim for Spikes {
     fn draw_back(&mut self, p: &mut Painter, _t: f64, _o: &Opts) {
         p.glowing(self.glow[0], |p| self.draw_frost(p));
         p.on(Layer::Base);
-        p.glowing(1.0, |p| self.ps.draw(p, Some(Pass::Back)));
+        self.ps.draw(p, Some(Pass::Back));
     }
     fn draw(&mut self, p: &mut Painter, _t: f64, _o: &Opts) {
         let (t, c) = (self.t, &self.c);
@@ -757,7 +757,7 @@ impl Sim for Spikes {
         }
         p.glowing(self.glow[2], |p| self.panes.draw(p, c));
         self.bits.draw(p);
-        p.glowing(1.0, |p| self.ps.draw(p, Some(Pass::Front)));
+        self.ps.draw(p, Some(Pass::Front));
         self.lights.draw(p);
     }
 }

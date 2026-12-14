@@ -201,7 +201,7 @@ impl Sim for BulletImpact {
     }
     fn draw_back(&mut self, p: &mut Painter, _t: f64, _o: &Opts) {
         p.on(Layer::Base);
-        p.glowing(1.0, |p| self.ps.draw(p, Some(Pass::Back)));
+        self.ps.draw(p, Some(Pass::Back));
     }
     fn draw(&mut self, p: &mut Painter, _t: f64, _o: &Opts) {
         let (c, st, x, y, t) = (&self.c, &self.st, self.x, self.y, self.t);
@@ -253,7 +253,7 @@ impl Sim for BulletImpact {
                 }
             });
         }
-        p.glowing(1.0, |p| self.ps.draw(p, Some(Pass::Front)));
+        self.ps.draw(p, Some(Pass::Front));
         p.glowing(self.fg, |p| {
             if t < 0.03 {
                 star(p, x, y, &self.sp, STAR_BEATS[0].0, STAR_BEATS[0].1, [c[2], c[5], c[4], WHITE], 1.0, STAR_HEART);

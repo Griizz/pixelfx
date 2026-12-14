@@ -537,7 +537,7 @@ impl Sim for TimeStop {
             });
         }
         self.bits.draw(p);
-        p.glowing(1.0, |p| self.ps.draw(p, None));
-        p.glowing(1.0, |p| self.shatter_ps.draw(p, None));
+        self.ps.draw(p, None);
+        self.shatter_ps.draw(p, None);
     }
 }

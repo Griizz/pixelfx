@@ -201,7 +201,7 @@ impl Sim for Parry {
             };
             p.glowing(self.rg * (1.0 - u), |p| broken_ring(p, x, y, r, js::max(1.0, RING_TH * js::pow(1.0 - u, 1.2)), &self.segs, brk, c[i], c[js::max(2.0, i as f64 - 2.0) as usize], if u < 0.6 { 1.0 } else { (1.0 - u) / 0.4 }, 1.0, 0.0));
         }
-        p.glowing(1.0, |p| self.ps.draw(p, None));
+        self.ps.draw(p, None);
         // the edges flash where they met
         if t < 0.058 {
             p.glowing(self.cg, |p| {

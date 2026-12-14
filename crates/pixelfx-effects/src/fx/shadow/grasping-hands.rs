@@ -548,7 +548,7 @@ impl Sim for GraspingHands {
         }
         p.on(Layer::Front);
         self.puffs.draw(p, PK::SOOT, Some(PuffLight { x: 0.0, y: 6.0, k, reach: 70.0 }));
-        p.glowing(1.0, |p| self.ps.draw(p, Some(Pass::Back)));
+        self.ps.draw(p, Some(Pass::Back));
         p.on(Layer::Back);
         // the hands throw light, the arms none; one scope for all of them makes the light once
         let arms: Vec<(&Arm, Vec<Pt>)> = self.arms.iter().filter(|a| a.back).filter_map(|a| arm(a, t).map(|pts| (a, pts))).collect();
@@ -584,6 +584,6 @@ impl Sim for GraspingHands {
             p.dot(s.x + 1.0, -0.5, c[2], a);
             p.dot(s.x, -1.5, c[5], a);
         }
-        p.glowing(1.0, |p| self.ps.draw(p, Some(Pass::Front)));
+        self.ps.draw(p, Some(Pass::Front));
     }
 }

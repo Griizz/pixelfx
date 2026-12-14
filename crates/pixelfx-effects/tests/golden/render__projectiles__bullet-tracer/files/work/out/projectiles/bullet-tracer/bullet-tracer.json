@@ -5,64 +5,64 @@
    "frame": {
     "x": 0,
     "y": 0,
-    "w": 169,
-    "h": 46
+    "w": 167,
+    "h": 69
    },
    "rotated": false,
    "trimmed": false,
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 169,
-    "h": 46
+    "w": 167,
+    "h": 69
    },
    "sourceSize": {
-    "w": 169,
-    "h": 46
+    "w": 167,
+    "h": 69
    },
    "duration": 33
   },
   {
    "filename": "bullet-tracer 1",
    "frame": {
-    "x": 169,
+    "x": 167,
     "y": 0,
-    "w": 169,
-    "h": 46
+    "w": 167,
+    "h": 69
    },
    "rotated": false,
    "trimmed": false,
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 169,
-    "h": 46
+    "w": 167,
+    "h": 69
    },
    "sourceSize": {
-    "w": 169,
-    "h": 46
+    "w": 167,
+    "h": 69
    },
    "duration": 33
   },
   {
    "filename": "bullet-tracer 2",
    "frame": {
-    "x": 338,
+    "x": 334,
     "y": 0,
-    "w": 169,
-    "h": 46
+    "w": 167,
+    "h": 69
    },
    "rotated": false,
    "trimmed": false,
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 169,
-    "h": 46
+    "w": 167,
+    "h": 69
    },
    "sourceSize": {
-    "w": 169,
-    "h": 46
+    "w": 167,
+    "h": 69
    },
    "duration": 33
   },
@@ -70,65 +70,65 @@
    "filename": "bullet-tracer 3",
    "frame": {
     "x": 0,
-    "y": 46,
-    "w": 169,
-    "h": 46
+    "y": 69,
+    "w": 167,
+    "h": 69
    },
    "rotated": false,
    "trimmed": false,
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 169,
-    "h": 46
+    "w": 167,
+    "h": 69
    },
    "sourceSize": {
-    "w": 169,
-    "h": 46
+    "w": 167,
+    "h": 69
    },
    "duration": 33
   },
   {
    "filename": "bullet-tracer 4",
    "frame": {
-    "x": 169,
-    "y": 46,
-    "w": 169,
-    "h": 46
+    "x": 167,
+    "y": 69,
+    "w": 167,
+    "h": 69
    },
    "rotated": false,
    "trimmed": false,
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 169,
-    "h": 46
+    "w": 167,
+    "h": 69
    },
    "sourceSize": {
-    "w": 169,
-    "h": 46
+    "w": 167,
+    "h": 69
    },
    "duration": 33
   },
   {
    "filename": "bullet-tracer 5",
    "frame": {
-    "x": 338,
-    "y": 46,
-    "w": 169,
-    "h": 46
+    "x": 334,
+    "y": 69,
+    "w": 167,
+    "h": 69
    },
    "rotated": false,
    "trimmed": false,
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 169,
-    "h": 46
+    "w": 167,
+    "h": 69
    },
    "sourceSize": {
-    "w": 169,
-    "h": 46
+    "w": 167,
+    "h": 69
    },
    "duration": 33
   },
@@ -136,65 +136,65 @@
    "filename": "bullet-tracer 6",
    "frame": {
     "x": 0,
-    "y": 92,
-    "w": 169,
-    "h": 46
+    "y": 138,
+    "w": 167,
+    "h": 69
    },
    "rotated": false,
    "trimmed": false,
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 169,
-    "h": 46
+    "w": 167,
+    "h": 69
    },
    "sourceSize": {
-    "w": 169,
-    "h": 46
+    "w": 167,
+    "h": 69
    },
    "duration": 33
   },
   {
    "filename": "bullet-tracer 7",
    "frame": {
-    "x": 169,
-    "y": 92,
-    "w": 169,
-    "h": 46
+    "x": 167,
+    "y": 138,
+    "w": 167,
+    "h": 69
    },
    "rotated": false,
    "trimmed": false,
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 169,
-    "h": 46
+    "w": 167,
+    "h": 69
    },
    "sourceSize": {
-    "w": 169,
-    "h": 46
+    "w": 167,
+    "h": 69
    },
    "duration": 33
   },
   {
    "filename": "bullet-tracer 8",
    "frame": {
-    "x": 338,
-    "y": 92,
-    "w": 169,
-    "h": 46
+    "x": 334,
+    "y": 138,
+    "w": 167,
+    "h": 69
    },
    "rotated": false,
    "trimmed": false,
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 169,
-    "h": 46
+    "w": 167,
+    "h": 69
    },
    "sourceSize": {
-    "w": 169,
-    "h": 46
+    "w": 167,
+    "h": 69
    },
    "duration": 33
   },
@@ -202,65 +202,65 @@
    "filename": "bullet-tracer 9",
    "frame": {
     "x": 0,
-    "y": 138,
-    "w": 169,
-    "h": 46
+    "y": 207,
+    "w": 167,
+    "h": 69
    },
    "rotated": false,
    "trimmed": false,
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 169,
-    "h": 46
+    "w": 167,
+    "h": 69
    },
    "sourceSize": {
-    "w": 169,
-    "h": 46
+    "w": 167,
+    "h": 69
    },
    "duration": 33
   },
   {
    "filename": "bullet-tracer 10",
    "frame": {
-    "x": 169,
-    "y": 138,
-    "w": 169,
-    "h": 46
+    "x": 167,
+    "y": 207,
+    "w": 167,
+    "h": 69
    },
    "rotated": false,
    "trimmed": false,
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 169,
-    "h": 46
+    "w": 167,
+    "h": 69
    },
    "sourceSize": {
-    "w": 169,
-    "h": 46
+    "w": 167,
+    "h": 69
    },
    "duration": 33
   },
   {
    "filename": "bullet-tracer 11",
    "frame": {
-    "x": 338,
-    "y": 138,
-    "w": 169,
-    "h": 46
+    "x": 334,
+    "y": 207,
+    "w": 167,
+    "h": 69
    },
    "rotated": false,
    "trimmed": false,
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 169,
-    "h": 46
+    "w": 167,
+    "h": 69
    },
    "sourceSize": {
-    "w": 169,
-    "h": 46
+    "w": 167,
+    "h": 69
    },
    "duration": 33
   },
@@ -268,65 +268,65 @@
    "filename": "bullet-tracer 12",
    "frame": {
     "x": 0,
-    "y": 184,
-    "w": 169,
-    "h": 46
+    "y": 276,
+    "w": 167,
+    "h": 69
    },
    "rotated": false,
    "trimmed": false,
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 169,
-    "h": 46
+    "w": 167,
+    "h": 69
    },
    "sourceSize": {
-    "w": 169,
-    "h": 46
+    "w": 167,
+    "h": 69
    },
    "duration": 33
   },
   {
    "filename": "bullet-tracer 13",
    "frame": {
-    "x": 169,
-    "y": 184,
-    "w": 169,
-    "h": 46
+    "x": 167,
+    "y": 276,
+    "w": 167,
+    "h": 69
    },
    "rotated": false,
    "trimmed": false,
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 169,
-    "h": 46
+    "w": 167,
+    "h": 69
    },
    "sourceSize": {
-    "w": 169,
-    "h": 46
+    "w": 167,
+    "h": 69
    },
    "duration": 33
   },
   {
    "filename": "bullet-tracer 14",
    "frame": {
-    "x": 338,
-    "y": 184,
-    "w": 169,
-    "h": 46
+    "x": 334,
+    "y": 276,
+    "w": 167,
+    "h": 69
    },
    "rotated": false,
    "trimmed": false,
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 169,
-    "h": 46
+    "w": 167,
+    "h": 69
    },
    "sourceSize": {
-    "w": 169,
-    "h": 46
+    "w": 167,
+    "h": 69
    },
    "duration": 33
   },
@@ -334,65 +334,65 @@
    "filename": "bullet-tracer 15",
    "frame": {
     "x": 0,
-    "y": 230,
-    "w": 169,
-    "h": 46
+    "y": 345,
+    "w": 167,
+    "h": 69
    },
    "rotated": false,
    "trimmed": false,
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 169,
-    "h": 46
+    "w": 167,
+    "h": 69
    },
    "sourceSize": {
-    "w": 169,
-    "h": 46
+    "w": 167,
+    "h": 69
    },
    "duration": 33
   },
   {
    "filename": "bullet-tracer 16",
    "frame": {
-    "x": 169,
-    "y": 230,
-    "w": 169,
-    "h": 46
+    "x": 167,
+    "y": 345,
+    "w": 167,
+    "h": 69
    },
    "rotated": false,
    "trimmed": false,
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 169,
-    "h": 46
+    "w": 167,
+    "h": 69
    },
    "sourceSize": {
-    "w": 169,
-    "h": 46
+    "w": 167,
+    "h": 69
    },
    "duration": 33
   },
   {
    "filename": "bullet-tracer 17",
    "frame": {
-    "x": 338,
-    "y": 230,
-    "w": 169,
-    "h": 46
+    "x": 334,
+    "y": 345,
+    "w": 167,
+    "h": 69
    },
    "rotated": false,
    "trimmed": false,
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 169,
-    "h": 46
+    "w": 167,
+    "h": 69
    },
    "sourceSize": {
-    "w": 169,
-    "h": 46
+    "w": 167,
+    "h": 69
    },
    "duration": 33
   }
@@ -403,8 +403,8 @@
   "image": "bullet-tracer.png",
   "format": "RGBA8888",
   "size": {
-   "w": 507,
-   "h": 276
+   "w": 501,
+   "h": 414
   },
   "scale": "1",
   "frameTags": [
@@ -422,12 +422,12 @@
    "loop": true,
    "frames": 18,
    "frameSize": [
-    169,
-    46
+    167,
+    69
    ],
    "pivot": [
     144,
-    22
+    34
    ],
    "columns": 3
   }

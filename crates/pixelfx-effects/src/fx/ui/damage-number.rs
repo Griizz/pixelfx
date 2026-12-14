@@ -220,7 +220,7 @@ impl Sim for DamageNumber {
         if rk < 1.0 {
             p.glowing(self.hit_glow * (1.0 - rk), |p| p.ring(0.0, HIT_Y, RING[0] + RING[1] * ease::out_cubic(rk), js::max(1.0, RING[2] * (1.0 - rk)), if rk < 0.4 { WHITE } else { c[5] }, 1.2 - rk));
         }
-        p.glowing(1.0, |p| self.ps.draw(p, None));
+        self.ps.draw(p, None);
         // the number: punches out big and white, springs to size, squashes as it lands, then lifts and fades
         let out = seg(t, self.hold, DUR - 0.04);
         if out < 1.0 {

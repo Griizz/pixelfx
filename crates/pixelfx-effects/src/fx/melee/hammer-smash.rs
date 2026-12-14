@@ -557,7 +557,7 @@ impl Sim for HammerSmash {
                 p.glowing(self.k.glow[1], |p| band(p, x0, RING_CY, RING_AT + self.k.ring * ease::out_cubic(k), RING_SY, js::max(1.0, 2.0 * (1.0 - k)), 1.15 - k, &[st.body, c[3], c[5], c[7]], |g| js::sin(g) < 0.0, false));
             }
         }
-        p.glowing(1.0, |p| self.ps.draw(p, Some(Pass::Back)));
+        self.ps.draw(p, Some(Pass::Back));
     }
     fn draw(&mut self, p: &mut Painter, _t: f64, _o: &Opts) {
         let (c, t, st, x0, soot, hot) = (&self.c, self.t, &self.st, self.x, self.soot, self.hot);
@@ -669,6 +669,6 @@ impl Sim for HammerSmash {
             }
         }
         });
-        p.glowing(1.0, |p| self.ps.draw(p, Some(Pass::Front)));
+        self.ps.draw(p, Some(Pass::Front));
     }
 }

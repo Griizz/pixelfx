@@ -524,7 +524,7 @@ impl Sim for FrostNova {
         self.ring(p, true);
         self.draw_crystals(p, true);
         p.on(Layer::Base);
-        p.glowing(1.0, |p| self.ps.draw(p, Some(Pass::Back)));
+        self.ps.draw(p, Some(Pass::Back));
     }
     fn draw(&mut self, p: &mut Painter, _t: f64, _o: &Opts) {
         let t = self.t;
@@ -540,6 +540,6 @@ impl Sim for FrostNova {
             p.glowing(self.glow, |p| flare(p, 0.0, CORE_Y, FLARE * js::pow(1.0 - a, 1.5), 1.0 - a, c));
         }
         self.bits.draw(p);
-        p.glowing(1.0, |p| self.ps.draw(p, Some(Pass::Front)));
+        self.ps.draw(p, Some(Pass::Front));
     }
 }

@@ -549,7 +549,7 @@ impl Sim for Emp {
     fn draw_back(&mut self, p: &mut Painter, _t: f64, o: &Opts) {
         p.glowing(o.num("bubble_glow"), |p| self.bubble(p, false));
         p.on(Layer::Base);
-        p.glowing(1.0, |p| self.ps.draw(p, Some(Pass::Back)));
+        self.ps.draw(p, Some(Pass::Back));
     }
     fn draw(&mut self, p: &mut Painter, _t: f64, o: &Opts) {
         let (t, c) = (self.t, &self.c);
@@ -590,7 +590,7 @@ impl Sim for Emp {
                 p.rect(d.x, d.y, d.s, d.s, if d.life > 0.5 { d.c } else { c[3] }, 1.0);
             }
         });
-        p.glowing(1.0, |p| self.ps.draw(p, Some(Pass::Front)));
+        self.ps.draw(p, Some(Pass::Front));
         self.lights.draw(p);
     }
 }

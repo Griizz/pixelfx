@@ -377,7 +377,7 @@ impl Sim for ManaBurst {
                 p.ring(q.x, q.y, 2.0 + 11.0 * ease::out_cubic(k), js::max(1.0, 2.0 * (1.0 - k)), if k < 0.3 { WHITE } else { c[6] }, 1.15 - k);
             });
         }
-        p.glowing(1.0, |p| self.ps.draw(p, None));
-        p.glowing(1.0, |p| self.rune_ps.draw(p, None));
+        self.ps.draw(p, None);
+        self.rune_ps.draw(p, None);
     }
 }

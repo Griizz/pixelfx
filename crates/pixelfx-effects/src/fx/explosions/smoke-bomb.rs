@@ -506,7 +506,7 @@ impl Sim for SmokeBomb {
         true
     }
     fn draw_back(&mut self, p: &mut Painter, _t: f64, _o: &Opts) {
-        p.glowing(1.0, |p| self.ps.draw(p, Some(Pass::Back)));
+        self.ps.draw(p, Some(Pass::Back));
         p.on(Layer::Front);
         self.clouds(p, true);
     }
@@ -524,7 +524,7 @@ impl Sim for SmokeBomb {
         p.on(Layer::Front);
         self.clouds(p, false);
         p.on(Layer::Base);
-        p.glowing(1.0, |p| self.ps.draw(p, Some(Pass::Front)));
+        self.ps.draw(p, Some(Pass::Front));
         // the flash of the pop
         let u = t - POP;
         let cx = self.can.x;

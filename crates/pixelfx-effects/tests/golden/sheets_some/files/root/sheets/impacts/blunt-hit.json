@@ -5,130 +5,130 @@
    "frame": {
     "x": 0,
     "y": 0,
-    "w": 93,
-    "h": 97
+    "w": 106,
+    "h": 103
    },
    "rotated": false,
    "trimmed": false,
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 93,
-    "h": 97
+    "w": 106,
+    "h": 103
    },
    "sourceSize": {
-    "w": 93,
-    "h": 97
+    "w": 106,
+    "h": 103
    },
    "duration": 33
   },
   {
    "filename": "blunt-hit 1",
    "frame": {
-    "x": 93,
+    "x": 106,
     "y": 0,
-    "w": 93,
-    "h": 97
+    "w": 106,
+    "h": 103
    },
    "rotated": false,
    "trimmed": false,
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 93,
-    "h": 97
+    "w": 106,
+    "h": 103
    },
    "sourceSize": {
-    "w": 93,
-    "h": 97
+    "w": 106,
+    "h": 103
    },
    "duration": 33
   },
   {
    "filename": "blunt-hit 2",
    "frame": {
-    "x": 186,
+    "x": 212,
     "y": 0,
-    "w": 93,
-    "h": 97
+    "w": 106,
+    "h": 103
    },
    "rotated": false,
    "trimmed": false,
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 93,
-    "h": 97
+    "w": 106,
+    "h": 103
    },
    "sourceSize": {
-    "w": 93,
-    "h": 97
+    "w": 106,
+    "h": 103
    },
    "duration": 33
   },
   {
    "filename": "blunt-hit 3",
    "frame": {
-    "x": 279,
+    "x": 318,
     "y": 0,
-    "w": 93,
-    "h": 97
+    "w": 106,
+    "h": 103
    },
    "rotated": false,
    "trimmed": false,
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 93,
-    "h": 97
+    "w": 106,
+    "h": 103
    },
    "sourceSize": {
-    "w": 93,
-    "h": 97
+    "w": 106,
+    "h": 103
    },
    "duration": 33
   },
   {
    "filename": "blunt-hit 4",
    "frame": {
-    "x": 372,
+    "x": 424,
     "y": 0,
-    "w": 93,
-    "h": 97
+    "w": 106,
+    "h": 103
    },
    "rotated": false,
    "trimmed": false,
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 93,
-    "h": 97
+    "w": 106,
+    "h": 103
    },
    "sourceSize": {
-    "w": 93,
-    "h": 97
+    "w": 106,
+    "h": 103
    },
    "duration": 33
   },
   {
    "filename": "blunt-hit 5",
    "frame": {
-    "x": 465,
+    "x": 530,
     "y": 0,
-    "w": 93,
-    "h": 97
+    "w": 106,
+    "h": 103
    },
    "rotated": false,
    "trimmed": false,
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 93,
-    "h": 97
+    "w": 106,
+    "h": 103
    },
    "sourceSize": {
-    "w": 93,
-    "h": 97
+    "w": 106,
+    "h": 103
    },
    "duration": 33
   },
@@ -136,131 +136,131 @@
    "filename": "blunt-hit 6",
    "frame": {
     "x": 0,
-    "y": 97,
-    "w": 93,
-    "h": 97
+    "y": 103,
+    "w": 106,
+    "h": 103
    },
    "rotated": false,
    "trimmed": false,
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 93,
-    "h": 97
+    "w": 106,
+    "h": 103
    },
    "sourceSize": {
-    "w": 93,
-    "h": 97
+    "w": 106,
+    "h": 103
    },
    "duration": 33
   },
   {
    "filename": "blunt-hit 7",
    "frame": {
-    "x": 93,
-    "y": 97,
-    "w": 93,
-    "h": 97
+    "x": 106,
+    "y": 103,
+    "w": 106,
+    "h": 103
    },
    "rotated": false,
    "trimmed": false,
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 93,
-    "h": 97
+    "w": 106,
+    "h": 103
    },
    "sourceSize": {
-    "w": 93,
-    "h": 97
+    "w": 106,
+    "h": 103
    },
    "duration": 33
   },
   {
    "filename": "blunt-hit 8",
    "frame": {
-    "x": 186,
-    "y": 97,
-    "w": 93,
-    "h": 97
+    "x": 212,
+    "y": 103,
+    "w": 106,
+    "h": 103
    },
    "rotated": false,
    "trimmed": false,
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 93,
-    "h": 97
+    "w": 106,
+    "h": 103
    },
    "sourceSize": {
-    "w": 93,
-    "h": 97
+    "w": 106,
+    "h": 103
    },
    "duration": 33
   },
   {
    "filename": "blunt-hit 9",
    "frame": {
-    "x": 279,
-    "y": 97,
-    "w": 93,
-    "h": 97
+    "x": 318,
+    "y": 103,
+    "w": 106,
+    "h": 103
    },
    "rotated": false,
    "trimmed": false,
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 93,
-    "h": 97
+    "w": 106,
+    "h": 103
    },
    "sourceSize": {
-    "w": 93,
-    "h": 97
+    "w": 106,
+    "h": 103
    },
    "duration": 33
   },
   {
    "filename": "blunt-hit 10",
    "frame": {
-    "x": 372,
-    "y": 97,
-    "w": 93,
-    "h": 97
+    "x": 424,
+    "y": 103,
+    "w": 106,
+    "h": 103
    },
    "rotated": false,
    "trimmed": false,
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 93,
-    "h": 97
+    "w": 106,
+    "h": 103
    },
    "sourceSize": {
-    "w": 93,
-    "h": 97
+    "w": 106,
+    "h": 103
    },
    "duration": 33
   },
   {
    "filename": "blunt-hit 11",
    "frame": {
-    "x": 465,
-    "y": 97,
-    "w": 93,
-    "h": 97
+    "x": 530,
+    "y": 103,
+    "w": 106,
+    "h": 103
    },
    "rotated": false,
    "trimmed": false,
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 93,
-    "h": 97
+    "w": 106,
+    "h": 103
    },
    "sourceSize": {
-    "w": 93,
-    "h": 97
+    "w": 106,
+    "h": 103
    },
    "duration": 33
   },
@@ -268,131 +268,131 @@
    "filename": "blunt-hit 12",
    "frame": {
     "x": 0,
-    "y": 194,
-    "w": 93,
-    "h": 97
+    "y": 206,
+    "w": 106,
+    "h": 103
    },
    "rotated": false,
    "trimmed": false,
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 93,
-    "h": 97
+    "w": 106,
+    "h": 103
    },
    "sourceSize": {
-    "w": 93,
-    "h": 97
+    "w": 106,
+    "h": 103
    },
    "duration": 33
   },
   {
    "filename": "blunt-hit 13",
    "frame": {
-    "x": 93,
-    "y": 194,
-    "w": 93,
-    "h": 97
+    "x": 106,
+    "y": 206,
+    "w": 106,
+    "h": 103
    },
    "rotated": false,
    "trimmed": false,
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 93,
-    "h": 97
+    "w": 106,
+    "h": 103
    },
    "sourceSize": {
-    "w": 93,
-    "h": 97
+    "w": 106,
+    "h": 103
    },
    "duration": 33
   },
   {
    "filename": "blunt-hit 14",
    "frame": {
-    "x": 186,
-    "y": 194,
-    "w": 93,
-    "h": 97
+    "x": 212,
+    "y": 206,
+    "w": 106,
+    "h": 103
    },
    "rotated": false,
    "trimmed": false,
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 93,
-    "h": 97
+    "w": 106,
+    "h": 103
    },
    "sourceSize": {
-    "w": 93,
-    "h": 97
+    "w": 106,
+    "h": 103
    },
    "duration": 33
   },
   {
    "filename": "blunt-hit 15",
    "frame": {
-    "x": 279,
-    "y": 194,
-    "w": 93,
-    "h": 97
+    "x": 318,
+    "y": 206,
+    "w": 106,
+    "h": 103
    },
    "rotated": false,
    "trimmed": false,
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 93,
-    "h": 97
+    "w": 106,
+    "h": 103
    },
    "sourceSize": {
-    "w": 93,
-    "h": 97
+    "w": 106,
+    "h": 103
    },
    "duration": 33
   },
   {
    "filename": "blunt-hit 16",
    "frame": {
-    "x": 372,
-    "y": 194,
-    "w": 93,
-    "h": 97
+    "x": 424,
+    "y": 206,
+    "w": 106,
+    "h": 103
    },
    "rotated": false,
    "trimmed": false,
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 93,
-    "h": 97
+    "w": 106,
+    "h": 103
    },
    "sourceSize": {
-    "w": 93,
-    "h": 97
+    "w": 106,
+    "h": 103
    },
    "duration": 33
   },
   {
    "filename": "blunt-hit 17",
    "frame": {
-    "x": 465,
-    "y": 194,
-    "w": 93,
-    "h": 97
+    "x": 530,
+    "y": 206,
+    "w": 106,
+    "h": 103
    },
    "rotated": false,
    "trimmed": false,
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 93,
-    "h": 97
+    "w": 106,
+    "h": 103
    },
    "sourceSize": {
-    "w": 93,
-    "h": 97
+    "w": 106,
+    "h": 103
    },
    "duration": 33
   },
@@ -400,131 +400,131 @@
    "filename": "blunt-hit 18",
    "frame": {
     "x": 0,
-    "y": 291,
-    "w": 93,
-    "h": 97
+    "y": 309,
+    "w": 106,
+    "h": 103
    },
    "rotated": false,
    "trimmed": false,
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 93,
-    "h": 97
+    "w": 106,
+    "h": 103
    },
    "sourceSize": {
-    "w": 93,
-    "h": 97
+    "w": 106,
+    "h": 103
    },
    "duration": 33
   },
   {
    "filename": "blunt-hit 19",
    "frame": {
-    "x": 93,
-    "y": 291,
-    "w": 93,
-    "h": 97
+    "x": 106,
+    "y": 309,
+    "w": 106,
+    "h": 103
    },
    "rotated": false,
    "trimmed": false,
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 93,
-    "h": 97
+    "w": 106,
+    "h": 103
    },
    "sourceSize": {
-    "w": 93,
-    "h": 97
+    "w": 106,
+    "h": 103
    },
    "duration": 33
   },
   {
    "filename": "blunt-hit 20",
    "frame": {
-    "x": 186,
-    "y": 291,
-    "w": 93,
-    "h": 97
+    "x": 212,
+    "y": 309,
+    "w": 106,
+    "h": 103
    },
    "rotated": false,
    "trimmed": false,
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 93,
-    "h": 97
+    "w": 106,
+    "h": 103
    },
    "sourceSize": {
-    "w": 93,
-    "h": 97
+    "w": 106,
+    "h": 103
    },
    "duration": 33
   },
   {
    "filename": "blunt-hit 21",
    "frame": {
-    "x": 279,
-    "y": 291,
-    "w": 93,
-    "h": 97
+    "x": 318,
+    "y": 309,
+    "w": 106,
+    "h": 103
    },
    "rotated": false,
    "trimmed": false,
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 93,
-    "h": 97
+    "w": 106,
+    "h": 103
    },
    "sourceSize": {
-    "w": 93,
-    "h": 97
+    "w": 106,
+    "h": 103
    },
    "duration": 33
   },
   {
    "filename": "blunt-hit 22",
    "frame": {
-    "x": 372,
-    "y": 291,
-    "w": 93,
-    "h": 97
+    "x": 424,
+    "y": 309,
+    "w": 106,
+    "h": 103
    },
    "rotated": false,
    "trimmed": false,
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 93,
-    "h": 97
+    "w": 106,
+    "h": 103
    },
    "sourceSize": {
-    "w": 93,
-    "h": 97
+    "w": 106,
+    "h": 103
    },
    "duration": 33
   },
   {
    "filename": "blunt-hit 23",
    "frame": {
-    "x": 465,
-    "y": 291,
-    "w": 93,
-    "h": 97
+    "x": 530,
+    "y": 309,
+    "w": 106,
+    "h": 103
    },
    "rotated": false,
    "trimmed": false,
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 93,
-    "h": 97
+    "w": 106,
+    "h": 103
    },
    "sourceSize": {
-    "w": 93,
-    "h": 97
+    "w": 106,
+    "h": 103
    },
    "duration": 33
   },
@@ -532,87 +532,87 @@
    "filename": "blunt-hit 24",
    "frame": {
     "x": 0,
-    "y": 388,
-    "w": 93,
-    "h": 97
+    "y": 412,
+    "w": 106,
+    "h": 103
    },
    "rotated": false,
    "trimmed": false,
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 93,
-    "h": 97
+    "w": 106,
+    "h": 103
    },
    "sourceSize": {
-    "w": 93,
-    "h": 97
+    "w": 106,
+    "h": 103
    },
    "duration": 33
   },
   {
    "filename": "blunt-hit 25",
    "frame": {
-    "x": 93,
-    "y": 388,
-    "w": 93,
-    "h": 97
+    "x": 106,
+    "y": 412,
+    "w": 106,
+    "h": 103
    },
    "rotated": false,
    "trimmed": false,
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 93,
-    "h": 97
+    "w": 106,
+    "h": 103
    },
    "sourceSize": {
-    "w": 93,
-    "h": 97
+    "w": 106,
+    "h": 103
    },
    "duration": 33
   },
   {
    "filename": "blunt-hit 26",
    "frame": {
-    "x": 186,
-    "y": 388,
-    "w": 93,
-    "h": 97
+    "x": 212,
+    "y": 412,
+    "w": 106,
+    "h": 103
    },
    "rotated": false,
    "trimmed": false,
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 93,
-    "h": 97
+    "w": 106,
+    "h": 103
    },
    "sourceSize": {
-    "w": 93,
-    "h": 97
+    "w": 106,
+    "h": 103
    },
    "duration": 33
   },
   {
    "filename": "blunt-hit 27",
    "frame": {
-    "x": 279,
-    "y": 388,
-    "w": 93,
-    "h": 97
+    "x": 318,
+    "y": 412,
+    "w": 106,
+    "h": 103
    },
    "rotated": false,
    "trimmed": false,
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 93,
-    "h": 97
+    "w": 106,
+    "h": 103
    },
    "sourceSize": {
-    "w": 93,
-    "h": 97
+    "w": 106,
+    "h": 103
    },
    "duration": 33
   }
@@ -623,8 +623,8 @@
   "image": "blunt-hit.png",
   "format": "RGBA8888",
   "size": {
-   "w": 558,
-   "h": 485
+   "w": 636,
+   "h": 515
   },
   "scale": "1",
   "frameTags": [
@@ -642,12 +642,12 @@
    "loop": false,
    "frames": 28,
    "frameSize": [
-    93,
-    97
+    106,
+    103
    ],
    "pivot": [
-    48,
-    67
+    53,
+    72
    ],
    "columns": 6
   }

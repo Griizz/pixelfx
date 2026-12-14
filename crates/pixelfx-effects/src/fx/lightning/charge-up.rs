@@ -374,7 +374,7 @@ impl Sim for ChargeUp {
             p.glow(CX * 0.5, -3.0, BACK_GLOW, self.c[3], 0.3 * k * k * self.glow[0]);
         }
         p.on(Layer::Base);
-        p.glowing(1.0, |p| self.ps.draw(p, Some(Pass::Back)));
+        self.ps.draw(p, Some(Pass::Back));
     }
     fn draw(&mut self, p: &mut Painter, _t: f64, o: &Opts) {
         let k = self.level();
@@ -475,6 +475,6 @@ impl Sim for ChargeUp {
             }
             });
         }
-        p.glowing(1.0, |p| self.ps.draw(p, Some(Pass::Front)));
+        self.ps.draw(p, Some(Pass::Front));
     }
 }

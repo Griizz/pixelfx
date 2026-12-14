@@ -714,7 +714,7 @@ impl Sim for DarkExplosion {
         }
         p.on(Layer::Front);
         self.puffs.draw(p, PK::SOOT, Some(PuffLight { x: 0.0, y: Y, k: k * flick, reach: 84.0 }));
-        p.glowing(1.0, |p| self.ps.draw(p, Some(Pass::Back)));
+        self.ps.draw(p, Some(Pass::Back));
     }
 
     fn draw(&mut self, p: &mut Painter, _t: f64, o: &Opts) {

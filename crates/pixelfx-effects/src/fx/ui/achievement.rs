@@ -311,6 +311,6 @@ impl Sim for Achievement {
                 p.glowing(self.medal_glow * a, |p| sparkle(p, MX + x + MEDAL_SPARKLE[0], MY + MEDAL_SPARKLE[0], MEDAL_SPARKLE[1] * js::sin((gg / 0.25) * PI), g[7], g[6], 0.0));
             }
         }
-        p.glowing(1.0, |p| self.ps.draw(p, None));
+        self.ps.draw(p, None);
     }
 }

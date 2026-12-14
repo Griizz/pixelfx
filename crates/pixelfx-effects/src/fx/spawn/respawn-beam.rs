@@ -458,6 +458,6 @@ impl Sim for Beam {
                 sparkle(p, GLINT.0, self.body.y + GLINT.1, js::round(GLINT_ARM * (1.0 - fk)), WHITE, c[5], 0.0);
             });
         }
-        p.glowing(1.0, |p| self.ps.draw(p, None));
+        self.ps.draw(p, None);
     }
 }

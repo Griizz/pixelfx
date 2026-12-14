@@ -329,7 +329,7 @@ impl Sim for ComboCounter {
             let r = RING[0] + RING[1] * ease::out_cubic(rk);
             p.glowing(self.slam_glow * (1.0 - rk), |p| p.ellipse(sx, sy, r * RING[2], r * RING[3], if rk < 0.3 { WHITE } else { c[5] }, |d: f64, _: f64| if d > 1.0 - 1.5 / (r * RING[3]) { 1.25 - rk } else { 0.0 }));
         }
-        p.glowing(1.0, |p| self.ps.draw(p, None));
+        self.ps.draw(p, None);
         // the words: smeared while they fly, white on the slam, a pulse on the beat, a drained timer underneath
         let x = x_at(t, hold);
         let moving = t < HIT || t > hold + 0.06;

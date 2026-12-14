@@ -295,7 +295,7 @@ impl Sim for Pow {
             }
             x += widths[i] + scale;
         }
-        p.glowing(1.0, |p| self.ps.draw(p, None));
+        self.ps.draw(p, None);
         if t > IN && t < IN + 0.12 {
             p.glowing(self.burst_glow, |p| sparkle(p, sx + SPARKLE[0], sy + SPARKLE[1], SPARKLE[2] * (1.0 - (t - IN) / 0.12), c[6], c[5], 0.0));
         }

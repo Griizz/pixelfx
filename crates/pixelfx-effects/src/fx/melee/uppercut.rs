@@ -337,6 +337,6 @@ impl Sim for Uppercut {
             }
         }
         });
-        p.glowing(1.0, |p| self.ps.draw(p, None));
+        self.ps.draw(p, None);
     }
 }

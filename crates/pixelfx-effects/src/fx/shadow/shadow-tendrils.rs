@@ -493,7 +493,7 @@ impl Sim for ShadowTendrils {
         }
         p.on(Layer::Front);
         self.puffs.draw(p, PK::SOOT, Some(PuffLight { x: 0.0, y: 6.0, k, reach: 70.0 }));
-        p.glowing(1.0, |p| self.ps.draw(p, Some(Pass::Back)));
+        self.ps.draw(p, Some(Pass::Back));
         p.on(Layer::Back);
         p.glowing(o.num("tentacles_glow"), |p| {
             for tn in &self.tents {
@@ -527,6 +527,6 @@ impl Sim for ShadowTendrils {
             }
             p.dot(s.x, -1.5, c[5], a);
         }
-        p.glowing(1.0, |p| self.ps.draw(p, Some(Pass::Front)));
+        self.ps.draw(p, Some(Pass::Front));
     }
 }

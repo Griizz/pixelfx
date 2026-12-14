@@ -262,7 +262,7 @@ impl Sim for SpearSweep {
     }
     fn draw_back(&mut self, p: &mut Painter, _t: f64, _o: &Opts) {
         p.glowing(self.k.glow, |p| slash(p, &self.a, self.t, -1.0));
-        p.glowing(1.0, |p| self.ps.draw(p, Some(Pass::Back)));
+        self.ps.draw(p, Some(Pass::Back));
     }
     fn draw(&mut self, p: &mut Painter, _t: f64, _o: &Opts) {
         let (c, t, a, end) = (&self.c, self.t, &self.a, &self.end);
@@ -273,6 +273,6 @@ impl Sim for SpearSweep {
                 sparkle(p, end.x, end.y, self.k.glint * ease::out_back(js::min(1.0, g / 0.05)) * (1.0 - g / 0.24), c[5], c[3], 0.0);
             }
         });
-        p.glowing(1.0, |p| self.ps.draw(p, Some(Pass::Front)));
+        self.ps.draw(p, Some(Pass::Front));
     }
 }

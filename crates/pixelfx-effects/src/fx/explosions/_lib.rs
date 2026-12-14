@@ -437,7 +437,7 @@ pub fn draw_dirt(p: &mut Painter, ps: &mut Particles, pass: Pass) {
     p.on(Layer::Base);
     let all = std::mem::take(&mut ps.list);
     ps.list = all.iter().filter(|q| q.k != P::GRIT).copied().collect();
-    p.glowing(1.0, |p| ps.draw(p, Some(pass)));
+    ps.draw(p, Some(pass));
     ps.list = all;
     if pass == Pass::Back {
         p.on(was);

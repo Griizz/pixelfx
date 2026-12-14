@@ -918,7 +918,7 @@ impl Sim for ChestOpen {
             blob_shadow(p, 0.0, SHADOW_RX, 1.0 - smooth(T_POOF, T_POOF + 0.2, t), 0.0);
         }
         p.on(Layer::Base);
-        p.glowing(1.0, |p| self.ps.draw(p, Some(pixelfx::core::Pass::Back)));
+        self.ps.draw(p, Some(pixelfx::core::Pass::Back));
     }
 
     fn draw(&mut self, p: &mut Painter<'_>, _t: f64, _o: &Opts) {

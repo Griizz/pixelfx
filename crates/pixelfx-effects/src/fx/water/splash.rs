@@ -829,7 +829,7 @@ impl Sim for Splash {
         self.mist.draw(p, c[5], self.sg);
         // spray and glints
         p.on(Layer::Front);
-        p.glowing(1.0, |p| self.ps.draw(p, None));
+        self.ps.draw(p, None);
         // the disturbed water keeps a cool light on it while it settles
         if u > 0.0 {
             p.glow(0.0, SETTLE[0].0, SETTLE[0].1, c[4], SETTLE[0].2 * (1.0 - smooth(0.0, 1.6, u)) * self.rgl);

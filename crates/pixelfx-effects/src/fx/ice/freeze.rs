@@ -1112,7 +1112,7 @@ impl Sim for Freeze {
             floor_frost(p, &self.c, t, out, self.frost);
         }
         p.on(Layer::Base);
-        p.glowing(1.0, |p| self.ps.draw(p, Some(Pass::Back)));
+        self.ps.draw(p, Some(Pass::Back));
     }
     fn draw(&mut self, p: &mut Painter, _t: f64, _o: &Opts) {
         let (t, c) = (self.t, &self.c);
@@ -1136,6 +1136,6 @@ impl Sim for Freeze {
             self.panes.draw(p, c);
             self.bits.draw(p);
         });
-        p.glowing(1.0, |p| self.ps.draw(p, Some(Pass::Front)));
+        self.ps.draw(p, Some(Pass::Front));
     }
 }

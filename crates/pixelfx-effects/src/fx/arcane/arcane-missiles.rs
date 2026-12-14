@@ -534,7 +534,7 @@ impl Sim for Missiles {
         if t < 0.55 {
             p.glowing(self.glow[0], |p| sparkle(p, HX, HY, 3.0 + 2.0 * js::sin(t * 40.0), self.c[6], self.c[5], 0.0));
         }
-        p.glowing(1.0, |p| self.ps.draw(p, None));
-        p.glowing(1.0, |p| self.burst.draw(p, None));
+        self.ps.draw(p, None);
+        self.burst.draw(p, None);
     }
 }

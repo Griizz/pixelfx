@@ -826,7 +826,7 @@ impl Sim for Geyser {
         });
         // spray and glints
         p.on(Layer::Front);
-        p.glowing(1.0, |p| self.ps.draw(p, None));
+        self.ps.draw(p, None);
         self.mist.draw(p, c[5], self.steam_glow);
         // light with no pixels of its own: the pool round the foot of the column, which the column lights
         p.glow(0.0, BASE_LIGHT.0, BASE_LIGHT.1, c[4], BASE_LIGHT.2 * js::max(hk, 0.3 * k * (if t < ERUPT { 1.0 } else { 0.0 })) * cg);

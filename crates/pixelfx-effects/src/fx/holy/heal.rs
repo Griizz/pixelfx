@@ -386,7 +386,7 @@ impl Sim for Heal {
         }
         p.glowing(self.hg, |p| self.hoop(p, true));
         p.on(Layer::Base);
-        p.glowing(1.0, |p| self.ps.draw(p, Some(Pass::Back)));
+        self.ps.draw(p, Some(Pass::Back));
         p.on(Layer::Back);
         p.glowing(self.mg, |p| self.riders(p, true));
     }
@@ -432,6 +432,6 @@ impl Sim for Heal {
             p.glowing(self.hg, |p| sparkle(p, 0.0, TOPY, TOP_ARM * (1.0 - (t - LIFT1) / 0.25), WHITE, c[5], 0.0));
         }
         p.glowing(self.mg, |p| self.riders(p, false));
-        p.glowing(1.0, |p| self.ps.draw(p, Some(Pass::Front)));
+        self.ps.draw(p, Some(Pass::Front));
     }
 }

@@ -176,7 +176,7 @@ impl Sim for HitSpark {
     }
     fn draw(&mut self, p: &mut Painter, _t: f64, _o: &Opts) {
         let (c, x, y, t) = (&self.c, self.x, self.y, self.t);
-        p.glowing(1.0, |p| self.ps.draw(p, None));
+        self.ps.draw(p, None);
         p.glowing(self.fg, |p| {
             if t < 0.025 {
                 // the flash: the whole cross round the diamond

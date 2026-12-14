@@ -796,7 +796,7 @@ impl Sim for Portal {
             }
             self.draw_swirl(p, false);
         });
-        p.glowing(1.0, |p| self.ps.draw(p, Some(Pass::Back)));
+        self.ps.draw(p, Some(Pass::Back));
     }
     fn draw(&mut self, p: &mut Painter, _t: f64, _o: &Opts) {
         let (t, c, rxw) = (self.t, &self.c, self.rxw);
@@ -858,6 +858,6 @@ impl Sim for Portal {
             p.circle(w.x, w.y, 1.2, c[6], 1.0);
             p.px(w.x, w.y, WHITE);
         });
-        p.glowing(1.0, |p| self.ps.draw(p, Some(Pass::Front)));
+        self.ps.draw(p, Some(Pass::Front));
     }
 }

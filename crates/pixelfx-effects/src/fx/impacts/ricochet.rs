@@ -224,11 +224,11 @@ impl Sim for Ricochet {
             });
         }
         p.on(Layer::Base);
-        p.glowing(1.0, |p| self.ps.draw(p, Some(Pass::Back)));
+        self.ps.draw(p, Some(Pass::Back));
     }
     fn draw(&mut self, p: &mut Painter, _t: f64, _o: &Opts) {
         let (c, t, fg) = (&self.c, self.t, self.fg);
-        p.glowing(1.0, |p| self.ps.draw(p, Some(Pass::Front)));
+        self.ps.draw(p, Some(Pass::Front));
         if t < HIT {
             // incoming: the tracer races down to the floor
             let d = (HIT - t) * SPEED;

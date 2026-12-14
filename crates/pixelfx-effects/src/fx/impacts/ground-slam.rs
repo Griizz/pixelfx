@@ -540,7 +540,7 @@ impl Sim for GroundSlam {
         p.on(Layer::Back);
         self.ring(p, true);
         p.on(Layer::Base);
-        p.glowing(1.0, |p| self.ps.draw(p, Some(Pass::Back)));
+        self.ps.draw(p, Some(Pass::Back));
     }
     fn draw(&mut self, p: &mut Painter, _t: f64, _o: &Opts) {
         self.ring(p, false);
@@ -549,7 +549,7 @@ impl Sim for GroundSlam {
         for (b, e) in self.bits.list.iter().zip(self.extra.iter()) {
             rock(p, b, &e.pts, st);
         }
-        p.glowing(1.0, |p| self.ps.draw(p, Some(Pass::Front)));
+        self.ps.draw(p, Some(Pass::Front));
         p.glowing(self.shg, |p| {
             if t < 0.035 {
                 p.ellipse(0.0, 0.0, FLASH.0, FLASH.1, |d: f64, _: f64| if d > 0.8 { c[4] } else if d > 0.5 { c[6] } else { WHITE }, 1.0);

@@ -297,7 +297,7 @@ impl Sim for ShieldBlock {
                 star(p, self.hx, self.hy, &self.sp, STAR_BEATS[1].0, STAR_BEATS[1].1, [s[3], s[1], s[2], s[0]], 1.0, STAR_HEART);
             }
         });
-        p.glowing(1.0, |p| self.ps.draw(p, None));
+        self.ps.draw(p, None);
         self.lights.draw(p);
     }
 }

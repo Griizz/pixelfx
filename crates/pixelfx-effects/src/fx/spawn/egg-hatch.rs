@@ -696,7 +696,7 @@ impl Sim for Hatch {
         if gi > 0.05 {
             p.glow(0.0, -3.0, BACK_GLOW.0, g[0], BACK_GLOW.1 * js::min(BACK_GLOW_MAX, gi) * self.glow[0]);
         }
-        p.glowing(1.0, |p| self.ps.draw(p, Some(Pass::Back)));
+        self.ps.draw(p, Some(Pass::Back));
     }
     fn draw(&mut self, p: &mut Painter, _t: f64, _o: &Opts) {
         let t = self.t;
@@ -872,6 +872,6 @@ impl Sim for Hatch {
         if popped && q < 0.9 {
             p.glowing(glow[2], |p| sparkle(p, GLINT.0, -ZY + GLINT.1, js::round(GLINT.2 * (1.0 - q / 0.9)), WHITE, gg[1], 0.0));
         }
-        p.glowing(1.0, |p| self.ps.draw(p, Some(Pass::Front)));
+        self.ps.draw(p, Some(Pass::Front));
     }
 }

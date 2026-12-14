@@ -285,7 +285,7 @@ impl Sim for MuzzlePistol {
             let c = if fr == 1.0 { [WHITE, f[7], f[6], f[3]] } else { [f[7], f[6], f[4], f[2]] };
             p.glowing(self.flash_glow, |p| flash(p, 0.0, my, self.tilt, &l, &c, fr + self.seed));
         }
-        p.glowing(1.0, |p| self.ps.draw(p, None));
+        self.ps.draw(p, None);
         // the floor under the muzzle has no drawn source: it stays a raw light at the flash's strength
         p.glow(FLOOR_GLOW[0], 0.0, FLOOR_GLOW[1], f[4], FLOOR_GLOW[2] * pop * self.flash_glow);
     }

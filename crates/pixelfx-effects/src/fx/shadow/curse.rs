@@ -593,7 +593,7 @@ impl Sim for Curse {
         p.on(Layer::Front);
         self.puffs.draw(p, PK::SOOT, Some(PuffLight { x: 0.0, y: SY, k: if self.stamped && !self.broke { 0.8 } else { 0.3 }, reach: 50.0 }));
         self.dust.draw(p, PK::SOOT, None);
-        p.glowing(1.0, |p| self.ps.draw(p, Some(Pass::Back)));
+        self.ps.draw(p, Some(Pass::Back));
     }
 
     fn draw(&mut self, p: &mut Painter, _t: f64, o: &Opts) {
@@ -692,7 +692,7 @@ impl Sim for Curse {
         self.bits.draw(p);
         // the eyes' last fire throws light with the skull's
         p.glowing(o.num("skull_glow"), |p| self.puffs.draw(p, PK::FLAME, None));
-        p.glowing(1.0, |p| self.ps.draw(p, Some(Pass::Front)));
+        self.ps.draw(p, Some(Pass::Front));
         // the lights with no drawn source follow the skull's glow
         for l in &self.lights {
             let q = l.life / l.max;

@@ -787,7 +787,7 @@ impl Sim for WaveCrash {
         }
         // spray and glints
         p.on(Layer::Front);
-        p.glowing(1.0, |p| self.ps.draw(p, None));
+        self.ps.draw(p, None);
         self.mist.draw(p, c[5], self.sg);
         // the whitewater lights the water round it
         if t >= CRASH {

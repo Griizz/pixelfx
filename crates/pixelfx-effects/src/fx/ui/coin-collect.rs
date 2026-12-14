@@ -408,7 +408,7 @@ impl Sim for CoinCollect {
         if k > 0.0 && k < 1.0 {
             band(p, 0.0, 0.0, BAND[0] + BAND[1] * ease::out_cubic(k), BAND[3], js::max(1.0, BAND[2] * (1.0 - k)), 1.15 - k, c, |g| js::sin(g) < 0.0, false);
         }
-        p.glowing(1.0, |p| self.ps.draw(p, Some(Pass::Back)));
+        self.ps.draw(p, Some(Pass::Back));
     }
 
     fn draw(&mut self, p: &mut Painter, _t: f64, _o: &Opts) {
@@ -510,6 +510,6 @@ impl Sim for CoinCollect {
                 p.glowing(self.counter_glow * bump, |p| draw_word(p, &items, &WordStyle { fill: vec![c[4], c[5], c[6], c[7]], edge: Some(WHITE), under: Some(c[3]), outline: ink.outline, shadow: 0, ..WordStyle::default() }));
             }
         }
-        p.glowing(1.0, |p| self.ps.draw(p, Some(Pass::Front)));
+        self.ps.draw(p, Some(Pass::Front));
     }
 }

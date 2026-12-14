@@ -259,7 +259,7 @@ impl Sim for ZapHit {
             }
         }
         });
-        p.glowing(1.0, |p| self.ps.draw(p, Some(Pass::Back)));
+        self.ps.draw(p, Some(Pass::Back));
     }
     fn draw(&mut self, p: &mut Painter, _t: f64, o: &Opts) {
         let (c, t, seed) = (&self.c, self.t, self.seed);
@@ -346,6 +346,6 @@ impl Sim for ZapHit {
         }
         });
         p.on(Layer::Base);
-        p.glowing(1.0, |p| self.ps.draw(p, Some(Pass::Front)));
+        self.ps.draw(p, Some(Pass::Front));
     }
 }

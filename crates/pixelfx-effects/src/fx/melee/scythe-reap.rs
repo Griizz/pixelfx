@@ -375,7 +375,7 @@ impl Sim for ScytheReap {
     }
     fn draw_back(&mut self, p: &mut Painter, _t: f64, _o: &Opts) {
         p.glowing(self.k.glow, |p| self.blade(p, -1.0));
-        p.glowing(1.0, |p| self.ps.draw(p, Some(Pass::Back)));
+        self.ps.draw(p, Some(Pass::Back));
         p.glowing(self.k.tearing, |p| self.threads(p, true));
     }
     fn draw(&mut self, p: &mut Painter, _t: f64, _o: &Opts) {
@@ -393,7 +393,7 @@ impl Sim for ScytheReap {
                 sparkle(p, x, y, kn.glint * ease::out_back(js::min(1.0, g / 0.06)) * (1.0 - g / 0.3), c[6], c[5], 0.0);
             }
         });
-        p.glowing(1.0, |p| self.ps.draw(p, Some(Pass::Front)));
+        self.ps.draw(p, Some(Pass::Front));
         p.glowing(kn.tearing, |p| self.threads(p, false));
     }
 }

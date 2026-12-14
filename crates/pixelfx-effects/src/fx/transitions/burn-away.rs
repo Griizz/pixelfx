@@ -633,7 +633,7 @@ impl Sim for BurnAway {
         let (ash, ps) = (&self.ash, &self.ps);
         clip.run(p0, |p| {
             ash.draw(p, Some(Pass::Front));
-            p.glowing(1.0, |p| ps.draw(p, Some(Pass::Front)));
+            ps.draw(p, Some(Pass::Front));
         });
     }
 }

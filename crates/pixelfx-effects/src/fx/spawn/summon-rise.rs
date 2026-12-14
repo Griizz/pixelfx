@@ -820,7 +820,7 @@ impl Sim for Summon {
             lit.set(true);
             p.glowing(self.glow[1], |p| p.shade(-hw - 1.0, -1.0, hw + 1.0, 4.0, &shade));
         }
-        p.glowing(1.0, |p| self.ps.draw(p, Some(Pass::Back)));
+        self.ps.draw(p, Some(Pass::Back));
     }
     fn draw(&mut self, p: &mut Painter, _t: f64, _o: &Opts) {
         let (t, c, sh, hr) = (self.t, &self.c, &self.sh, &self.hr);
@@ -923,6 +923,6 @@ impl Sim for Summon {
             p.glow(0.0, BEAST_GLOW.0, BEAST_GLOW.1, c[4], BEAST_GLOW.2 * h * r * self.glow[0]);
         }
         self.rocks.draw(p);
-        p.glowing(1.0, |p| self.ps.draw(p, Some(Pass::Front)));
+        self.ps.draw(p, Some(Pass::Front));
     }
 }

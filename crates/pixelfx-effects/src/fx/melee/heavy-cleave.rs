@@ -589,7 +589,7 @@ impl Sim for HeavyCleave {
                 p.glowing(self.k.glow[1], |p| band(p, x0, RING_CY, RING_AT + self.k.ring * ease::out_cubic(k), RING_SY, js::max(1.0, 3.0 * (1.0 - k)), 1.15 - k, &[st.body, st.light, c[4], c[6]], |g| js::sin(g) < 0.0, false));
             }
         }
-        p.glowing(1.0, |p| self.ps.draw(p, Some(Pass::Back)));
+        self.ps.draw(p, Some(Pass::Back));
     }
     fn draw(&mut self, p: &mut Painter, _t: f64, _o: &Opts) {
         let (c, t, st, x0, glint, u1) = (&self.c, self.t, &self.st, self.x, self.glint, self.u1);
@@ -661,6 +661,6 @@ impl Sim for HeavyCleave {
         for b in &self.bits.list {
             rock(p, b, st);
         }
-        p.glowing(1.0, |p| self.ps.draw(p, Some(Pass::Front)));
+        self.ps.draw(p, Some(Pass::Front));
     }
 }

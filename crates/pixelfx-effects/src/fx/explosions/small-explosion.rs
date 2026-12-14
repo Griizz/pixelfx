@@ -496,7 +496,7 @@ impl Sim for SmallExplosion {
         let glow = self.glow;
         p.glowing(glow[0], |p| scorch(p, f, t, SCORCH * s, 1.2 + rad / 14.0, 1.0 - smooth(D - 1.2, D - 0.2, t)));
         p.on(Layer::Base);
-        p.glowing(1.0, |p| self.ps.draw(p, Some(Pass::Back)));
+        self.ps.draw(p, Some(Pass::Back));
         p.glowing(glow[2], |p| self.blazes.draw_back(p));
         p.on(Layer::Back);
         let k = t / 0.5;
@@ -513,7 +513,7 @@ impl Sim for SmallExplosion {
         for b in &self.rocks.list {
             rock(p, &b.b, st);
         }
-        p.glowing(1.0, |p| self.ps.draw(p, Some(Pass::Front)));
+        self.ps.draw(p, Some(Pass::Front));
         p.glowing(self.glow[0], |p| {
             for fl in &self.flashes {
                 let k2 = fl.life / fl.max;

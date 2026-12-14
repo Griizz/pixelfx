@@ -317,7 +317,7 @@ impl Sim for DoubleSlash {
                 }
             }
         });
-        p.glowing(1.0, |p| self.ps.draw(p, None));
-        p.glowing(1.0, |p| self.cross_ps.draw(p, None));
+        self.ps.draw(p, None);
+        self.cross_ps.draw(p, None);
     }
 }
