@@ -2,7 +2,7 @@
 // Sprite Fusion's open-source lightning impact (https://www.spritefusion.com/pixel-art-vfx/lightning),
 // MIT License, Copyright (c) 2026 Hugo Duprez.
 use super::lib_::{arc_grow, bolt_dev, stroke_arc};
-use pixelfx::core::bounds::{ellipse_reach, glow_radius, glow_reach, mote, rect, reach, smoke, spark, Fly};
+use pixelfx::core::bounds::{ellipse_reach, glow_reach, halo_reach, mote, rect, reach, smoke, spark, Fly};
 use pixelfx::core::fx::Step;
 use pixelfx::core::js;
 use pixelfx::core::*;
@@ -28,16 +28,24 @@ pub static EFFECT: Effect = Effect {
             "sparks": 60,
             "arcs": 1,
             "dead": 70,
+            "bubble_glow": 1,
+            "arcs_glow": 1,
+            "pop_glow": 1,
+            "short_out_glow": 1,
             "seed": 33
         }"##,
         steps: &[("arcs", Step::Num(0.1))],
         controls: &[
             Control { key: "radius", label: "Radius", group: "Bubble", help: "How far the bubble swells.", kind: ControlKind::Num { min: 24.0, max: 60.0, step: 1.0 } },
             Control { key: "tears", label: "Scanline tears", group: "Bubble", help: "Rows torn sideways across the bubble each frame.", kind: ControlKind::Count { min: 0, max: 8 } },
+            Control::glow("bubble_glow", "Bubble"),
             Control { key: "arcs", label: "Skin arcs", group: "Arcs", help: "How often arcs crawl over the bubble's skin.", kind: ControlKind::Num { min: 0.2, max: 3.0, step: 0.1 } },
+            Control::glow("arcs_glow", "Arcs"),
             Control { key: "bolts", label: "Discharge bolts", group: "Pop", help: "Thick arcs in the star that bursts from the pop.", kind: ControlKind::Count { min: 2, max: 14 } },
             Control { key: "sparks", label: "Pop sparks", group: "Pop", help: "Sparks thrown out by the pop.", kind: ControlKind::Count { min: 0, max: 160 } },
+            Control::glow("pop_glow", "Pop"),
             Control { key: "dead", label: "Dead pixels", group: "Short-out", help: "Pixels that fall away when the bubble shorts out.", kind: ControlKind::Count { min: 0, max: 200 } },
+            Control::glow("short_out_glow", "Short-out"),
             Control { key: "palette", label: "Colours", group: "Colour", help: "Ramp of the charge, dark to white.", kind: ControlKind::Palette },
             Control { key: "fringe", label: "Fringe colour", group: "Colour", help: "Colour of the split edge round the bubble.", kind: ControlKind::Color },
         ],
@@ -58,30 +66,22 @@ const HEART_Y: f64 = -7.0;
 const SWELL: f64 = 0.04;
 // the floor ellipse's squash, in the bubble and in the shock ring
 const FLAT: f64 = 0.16;
-// the charge: a disc that swells to 1 + CHARGE_GROW, arcs from its rim (a gap and a length out), a glow
+// the charge: a disc that swells to 1 + CHARGE_GROW, arcs from its rim (a gap and a length out)
 const CHARGE_GROW: f64 = 3.2;
 const CHARGE_GAP: f64 = 2.0;
 const CHARGE_LEN: [f64; 2] = [2.0, 6.0];
 const CHARGE_JAG: f64 = 0.4;
 const CHARGE_DEPTH: f64 = 2.0;
 const CHARGE_ARC: [f64; 2] = [0.5, 0.7];
-const CHARGE_GLOW: [f64; 2] = [8.0, 16.0];
-const CHARGE_GLOW_K: [f64; 2] = [0.4, 0.5];
 // the streaks that rush in: how far out, how flat their ring, where it is centred, how long their trail
 const STREAK_D: [f64; 2] = [16.0, 40.0];
 const STREAK_SQUASH: f64 = 0.7;
 const STREAK_Y: f64 = -5.0;
 const STREAK_TRAIL: f64 = 7.0;
-// the tears' light and the rim's lights
-const TEAR_GLOW: f64 = 4.0;
-const TEAR_K: f64 = 0.3;
-const RIM_GLOW: f64 = 8.0;
-const RIM_K: f64 = 0.12;
 // the pop: a disc (radius at the start, at the end), the shock ring (start, past the bubble, thickness), the flare
 const POP_DISC: [f64; 2] = [12.0, 3.0];
 const SHOCK: [f64; 3] = [6.0, 14.0, 3.0];
 const FLARE_ARM: f64 = 10.0;
-const FLARE_K: f64 = 0.6;
 // the discharge: bolt length (least, and what chance adds), its peak overshoot, jag, depth, weight
 const STAR_LEN: [f64; 2] = [20.0, 16.0];
 const STAR_PEAK: f64 = 1.14;
@@ -121,49 +121,74 @@ const DEAD_RISE: f64 = 20.0;
 const DEAD_LIFE: [f64; 2] = [0.4, 1.0];
 const DEAD_G: f64 = 60.0;
 const DEAD_SIZE: f64 = 2.0;
-// the lights: the pop's (y, radius, strength), the heart's, the break's (y and radius times the bubble's, strength)
-const POP_LIGHT: [f64; 3] = [-20.0, 72.0, 0.9];
-const HEART_LIGHT: [f64; 2] = [30.0, 0.9];
+// the light of the break, which has no drawn source (y and radius times the bubble's, strength)
 const BREAK_LIGHT: [f64; 3] = [0.4, 1.3, 0.8];
 
 // the charge, the pop (a disc, the ring, the flare, the bolts), the bubble and its tears, the arcs on its skin and
 // the crackle at the break (a bolt strays at most `bolt_dev` from its chord), the pop's sparks and motes, the
-// smoke, the dead pixels, the lights
+// smoke, the dead pixels, the break's light and what throws light (the charge, bubble, pop, arcs and dead pixels)
+// and where it reaches; the pixels that can sit within one block of the halo's cells: a spark's line, a mote, an
+// arc's body, the rim, the pop's disc
+const SPARK_PX: f64 = 10.0;
+const MOTE_PX: f64 = 4.0;
+const ARC_PX: f64 = 30.0;
+const RIM_PX: f64 = 400.0;
+const POP_PX: f64 = 500.0;
+const DEAD_PX: f64 = 6.0;
 fn extent(o: &Opts) -> Extent {
     let rm = o.num("radius");
+    let (bg, ag, pg, sg) = (o.num("bubble_glow"), o.num("arcs_glow"), o.num("pop_glow"), o.num("short_out_glow"));
     let rb = rm * (1.0 + SWELL);
     let bubble = rect([-rb, rb], [-rb, 0.0]);
     let charge_far = 1.0 + CHARGE_GROW + CHARGE_GAP + CHARGE_LEN[1];
     let star = (STAR_LEN[0] + STAR_LEN[1]) * STAR_PEAK;
     let rr = SHOCK[0] + rm + SHOCK[1];
-    let skin = bubble.grow(bolt_dev(SKIN_SPAN * rb, SKIN_JAG, ARC_DEPTH) + arc_grow(ARC_W, 1.0));
-    let crackle = bubble.grow(bolt_dev((1.0 - CRACKLE_IN + CRACKLE_IN * 0.5) * rb, CRACKLE_JAG, ARC_DEPTH) + arc_grow(ARC_W, 1.0));
+    let skin = bubble.grow(bolt_dev(SKIN_SPAN * rb, SKIN_JAG, ARC_DEPTH) + arc_grow(ARC_W));
+    let crackle = bubble.grow(bolt_dev((1.0 - CRACKLE_IN + CRACKLE_IN * 0.5) * rb, CRACKLE_JAG, ARC_DEPTH) + arc_grow(ARC_W));
+    let charge = Extent::point(0.0, HEART_Y).grow(charge_far + bolt_dev(CHARGE_GAP + CHARGE_LEN[1], CHARGE_JAG, CHARGE_DEPTH) + arc_grow(CHARGE_ARC[0]));
+    let streaks = rect([-STREAK_D[1], STREAK_D[1]], [STREAK_Y - STREAK_D[1] * STREAK_SQUASH, STREAK_Y]).grow(STREAK_TRAIL + 1.0);
+    let rim = rect([-rb, rb], [-rb, FLAT * rb]).grow(2.0);
+    let star_box = rect([-star, star], [HEART_Y - star, -1.0]).grow(bolt_dev(star, STAR_JAG, STAR_DEPTH) + arc_grow(STAR_W));
+    let pop_disc = reach(0.0, HEART_Y, POP_DISC[0] + POP_DISC[1]).union(reach(0.0, HEART_Y, FLARE_ARM));
+    let ring = ellipse_reach(0.0, 0.0, rr, FLAT * rr).grow(1.0);
+    let spark_pop = spark(&Fly::at(0.0, HEART_Y, SPARK_LIFE[1]).polar([-PI, 0.0], SPARK_V), 0.0);
+    let spark_skin = spark(&Fly::over([-rb, rb], [-rb, 0.0], SKIN_SPARK.0, SKIN_SPARK.1, SKIN_SPARK.2[1]), 0.0);
+    let spark_fizz = spark(&Fly::over([-3.0, 3.0], [FIZZ_Y; 2], FIZZ.0, [-FIZZ.1[1], -FIZZ.1[0]], FIZZ.2[1]), 0.0);
+    let motes = mote(&Fly::at(0.0, HEART_Y, MOTE_LIFE[1]).polar([-PI, 0.0], MOTE_V), 0.8);
     let plume = |p: &Plume, big: bool| smoke(&Fly::over([-p.x, p.x], [PLUME_Y; 2], [-p.vx, p.vx], [-p.rise[1], -p.rise[0]], p.life[1]), p.size[1], big);
     let fall = DEAD_RISE * DEAD_RISE / (2.0 * DEAD_G) + 0.5;
+    let dead = rect([-(rb + DEAD_V[1]), rb + DEAD_V[1]], [-(rb + fall), -1.0]).grow(DEAD_SIZE + 1.0);
     Extent::point(0.0, HEART_Y)
         .grow(1.0 + CHARGE_GROW + 1.0)
-        .union(Extent::point(0.0, HEART_Y).grow(charge_far + bolt_dev(CHARGE_GAP + CHARGE_LEN[1], CHARGE_JAG, CHARGE_DEPTH) + arc_grow(CHARGE_ARC[0], CHARGE_ARC[1])))
-        .union(glow_reach(0.0, HEART_Y, CHARGE_GLOW[0] + CHARGE_GLOW[1], CHARGE_GLOW_K[0] + CHARGE_GLOW_K[1]))
-        .union(rect([-STREAK_D[1], STREAK_D[1]], [STREAK_Y - STREAK_D[1] * STREAK_SQUASH, STREAK_Y]).grow(STREAK_TRAIL + 1.0))
-        .union(rect([-rb, rb], [-rb, FLAT * rb]).grow(2.0))
-        .union(bubble.grow(glow_radius(TEAR_GLOW, TEAR_K) + 1.0))
-        .union(bubble.grow(glow_radius(RIM_GLOW, RIM_K) + 0.5))
-        .union(reach(0.0, HEART_Y, POP_DISC[0] + POP_DISC[1]))
-        .union(ellipse_reach(0.0, 0.0, rr, FLAT * rr).grow(1.0))
-        .union(reach(0.0, HEART_Y, FLARE_ARM).union(glow_reach(0.0, HEART_Y, 4.0 + 2.0 * FLARE_ARM, FLARE_K)))
-        .union(rect([-star, star], [HEART_Y - star, -1.0]).grow(bolt_dev(star, STAR_JAG, STAR_DEPTH) + arc_grow(STAR_W, 1.0)))
+        .union(charge)
+        .union(halo_reach(charge, ARC_PX, bg))
+        .union(streaks)
+        .union(halo_reach(streaks, SPARK_PX, bg))
+        .union(rim)
+        .union(halo_reach(rim, RIM_PX, bg))
+        .union(pop_disc)
+        .union(halo_reach(pop_disc, POP_PX, pg))
+        .union(ring)
+        .union(halo_reach(ring, RIM_PX, pg))
+        .union(star_box)
+        .union(halo_reach(star_box, ARC_PX, pg))
         .union(skin)
+        .union(halo_reach(skin, ARC_PX, ag))
         .union(crackle)
-        .union(mote(&Fly::at(0.0, HEART_Y, MOTE_LIFE[1]).polar([-PI, 0.0], MOTE_V), 0.8))
-        .union(spark(&Fly::at(0.0, HEART_Y, SPARK_LIFE[1]).polar([-PI, 0.0], SPARK_V), 0.0))
-        .union(spark(&Fly::over([-rb, rb], [-rb, 0.0], SKIN_SPARK.0, SKIN_SPARK.1, SKIN_SPARK.2[1]), 0.0))
-        .union(spark(&Fly::over([-3.0, 3.0], [FIZZ_Y; 2], FIZZ.0, [-FIZZ.1[1], -FIZZ.1[0]], FIZZ.2[1]), 0.0))
+        .union(halo_reach(crackle, ARC_PX, ag))
+        .union(motes)
+        .union(halo_reach(motes, MOTE_PX, pg))
+        .union(spark_pop)
+        .union(halo_reach(spark_pop, SPARK_PX, pg))
+        .union(spark_skin)
+        .union(halo_reach(spark_skin, SPARK_PX, pg))
+        .union(spark_fizz)
+        .union(halo_reach(spark_fizz, SPARK_PX, pg))
         .union(plume(&POP_PLUME, false))
         .union(plume(&BREAK_PLUME, false))
-        .union(rect([-(rb + DEAD_V[1]), rb + DEAD_V[1]], [-(rb + fall), -1.0]).grow(DEAD_SIZE + 1.0))
-        .union(glow_reach(0.0, POP_LIGHT[0], POP_LIGHT[1], POP_LIGHT[2]))
-        .union(glow_reach(0.0, HEART_Y, HEART_LIGHT[0], HEART_LIGHT[1]))
-        .union(glow_reach(0.0, -rb * BREAK_LIGHT[0], rb * BREAK_LIGHT[1], BREAK_LIGHT[2]))
+        .union(dead)
+        .union(halo_reach(dead, DEAD_PX, sg))
+        .union(glow_reach(0.0, -rb * BREAK_LIGHT[0], rb * BREAK_LIGHT[1], BREAK_LIGHT[2] * sg))
 }
 
 struct Arc {
@@ -203,18 +228,24 @@ struct Emp {
     sparks: usize,
     arc_rate: f64,
     n_dead: usize,
+    short_out_glow: f64,
 }
 
 pub fn create(o: &Opts) -> Box<dyn Sim> {
     let c = fit(&o.ramp("palette"), 8);
     let r = Rng::new(o.num("seed"));
-    let ps = Particles::new(ParticlesOpts {
+    let mut ps = Particles::new(ParticlesOpts {
         rng: Some(r.clone()),
         ground: Some(Box::new(|_| 0.0)),
         sparks: Some(vec![WHITE, c[6], c[5], c[4]]),
         haze: Some(c[5]),
         ..Default::default()
     });
+    // the charge's streaks are the bubble's, the pop's sparks and motes the pop's
+    ps.glow[P::STREAK as usize] = o.num("bubble_glow");
+    for k in [P::SPARK, P::MOTE] {
+        ps.glow[k as usize] = o.num("pop_glow");
+    }
     Box::new(Emp {
         c,
         fringe: o.color("fringe"),
@@ -236,6 +267,7 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
         sparks: o.num("sparks") as usize,
         arc_rate: o.num("arcs"),
         n_dead: o.num("dead") as usize,
+        short_out_glow: o.num("short_out_glow"),
     })
 }
 
@@ -271,10 +303,9 @@ impl Emp {
             let a = rr.range(0.0, TAU);
             let l = r + CHARGE_GAP + rr.range(CHARGE_LEN[0], CHARGE_LEN[1]) * k;
             let path = bolt(&rr, js::cos(a) * r, HEART_Y + js::sin(a) * r, js::cos(a) * l, HEART_Y + js::sin(a) * l, CHARGE_JAG, CHARGE_DEPTH);
-            stroke_arc(p, &path, &[c[2], c[5], c[4]], CHARGE_ARC[1], CHARGE_ARC[0]);
+            stroke_arc(p, &path, &[c[2], c[5]], CHARGE_ARC[1], CHARGE_ARC[0]);
             i += 1.0;
         }
-        p.glow(0.0, HEART_Y, CHARGE_GLOW[0] + CHARGE_GLOW[1] * k, c[4], CHARGE_GLOW_K[0] + CHARGE_GLOW_K[1] * k * (if tick { 1.0 } else { 0.6 }));
     }
     // the bubble: thin glass, brighter toward its rim, interference lines rolling down it, tears across it
     fn bubble(&self, p: &mut Painter, near: bool) {
@@ -355,17 +386,9 @@ impl Emp {
                 }
                 x += 1.0;
             }
-            if shift != 0.0 && near {
-                p.glow_line(-r, y, r, y, TEAR_GLOW, c[5], TEAR_K);
-            }
             y += 1.0;
         }
         if near {
-            let mut a = 0.15;
-            while a < PI - 0.1 {
-                p.glow(js::cos(a) * r, -js::sin(a) * r, RIM_GLOW, c[4], RIM_K);
-                a += 0.35;
-            }
             // junk blocks flicker on inside it
             for i in 0..3 {
                 let i = i as f64;
@@ -423,8 +446,6 @@ impl Sim for Emp {
                 let col = r.pick(&[WHITE, c[6], c[5]]);
                 self.ps.spawn(P::MOTE, 0.0, HEART_Y, js::cos(a) * sp, js::sin(a) * sp, life, col, 0.8, 0.0, 0);
             }
-            self.lights.add(0.0, POP_LIGHT[0], POP_LIGHT[1], c[4], POP_LIGHT[2], 0.5);
-            self.lights.add(0.0, HEART_Y, HEART_LIGHT[0], WHITE, HEART_LIGHT[1], 0.12);
             for _ in 0..self.sparks {
                 let a = r.range(-PI, 0.0);
                 let sp = r.range(SPARK_V[0], SPARK_V[1]);
@@ -462,7 +483,8 @@ impl Sim for Emp {
             self.broke = true;
             // it shorts out: the skin bursts into dead pixels, a last crackle, the charge smokes
             let rad = self.radius();
-            self.lights.add(0.0, -rad * BREAK_LIGHT[0], rad * BREAK_LIGHT[1], c[5], BREAK_LIGHT[2], 0.3);
+            // the break's light has no drawn source: a raw glow at the short-out's strength
+            self.lights.add(0.0, -rad * BREAK_LIGHT[0], rad * BREAK_LIGHT[1], c[5], BREAK_LIGHT[2] * self.short_out_glow, 0.3);
             for _ in 0..self.n_dead {
                 let a = r.range(0.05, PI - 0.05);
                 let d = rad * r.range(DEAD_D, 1.0);
@@ -524,17 +546,20 @@ impl Sim for Emp {
     fn has_draw_back(&self) -> bool {
         true
     }
-    fn draw_back(&mut self, p: &mut Painter, _t: f64, _o: &Opts) {
-        self.bubble(p, false);
+    fn draw_back(&mut self, p: &mut Painter, _t: f64, o: &Opts) {
+        p.glowing(o.num("bubble_glow"), |p| self.bubble(p, false));
         p.on(Layer::Base);
-        self.ps.draw(p, Some(Pass::Back));
+        p.glowing(1.0, |p| self.ps.draw(p, Some(Pass::Back)));
     }
-    fn draw(&mut self, p: &mut Painter, _t: f64, _o: &Opts) {
+    fn draw(&mut self, p: &mut Painter, _t: f64, o: &Opts) {
         let (t, c) = (self.t, &self.c);
-        self.charge(p);
-        self.bubble(p, true);
-        // the pop: a white disc, a ring racing out ahead of the bubble, a flare
+        p.glowing(o.num("bubble_glow"), |p| {
+            self.charge(p);
+            self.bubble(p, true);
+        });
+        // the pop: a white disc, a ring racing out ahead of the bubble, a flare, the star of bolts
         let a = t - POP;
+        p.glowing(o.num("pop_glow"), |p| {
         if (0.0..0.06).contains(&a) {
             p.circle(0.0, HEART_Y, POP_DISC[0] * (1.0 - a / 0.06) + POP_DISC[1], c[6], 1.0);
             p.circle(0.0, HEART_Y, 9.0 * (1.0 - a / 0.06) + 1.0, WHITE, 1.0);
@@ -545,22 +570,27 @@ impl Sim for Emp {
             band(p, 0.0, 0.0, rr, FLAT, js::max(1.0, SHOCK[2] * (1.0 - k)), 1.2 - k, &[c[3], c[5], c[6], WHITE], |_| true, k < 0.3);
         }
         if (0.0..0.16).contains(&a) {
-            sparkle(p, 0.0, HEART_Y, FLARE_ARM * (1.0 - a / 0.16), c[6], c[5], FLARE_K);
+            sparkle(p, 0.0, HEART_Y, FLARE_ARM * (1.0 - a / 0.16), c[6], c[5], 0.0);
         }
         for b in &self.star {
-            stroke_arc(p, b, &[c[3], c[6], c[5]], 1.0 - (t - POP) / 0.3, STAR_W);
+            stroke_arc(p, b, &[c[3], c[6]], 1.0 - (t - POP) / 0.3, STAR_W);
         }
-        for ar in &self.arcs {
-            stroke_arc(p, &ar.pts, &[c[2], c[5], c[4]], 1.0 - (t - ar.t) / (ar.life + 0.03), ARC_W);
-        }
-        // dead pixels: drifting down, blinking, going out
-        for d in &self.dead {
-            if js::sin(t * 40.0 + d.ph) < -0.3 && d.life < 0.6 {
-                continue;
+        });
+        p.glowing(o.num("arcs_glow"), |p| {
+            for ar in &self.arcs {
+                stroke_arc(p, &ar.pts, &[c[2], c[5]], 1.0 - (t - ar.t) / (ar.life + 0.03), ARC_W);
             }
-            p.rect(d.x, d.y, d.s, d.s, if d.life > 0.5 { d.c } else { c[3] }, 1.0);
-        }
-        self.ps.draw(p, Some(Pass::Front));
+        });
+        // dead pixels: drifting down, blinking, going out
+        p.glowing(o.num("short_out_glow"), |p| {
+            for d in &self.dead {
+                if js::sin(t * 40.0 + d.ph) < -0.3 && d.life < 0.6 {
+                    continue;
+                }
+                p.rect(d.x, d.y, d.s, d.s, if d.life > 0.5 { d.c } else { c[3] }, 1.0);
+            }
+        });
+        p.glowing(1.0, |p| self.ps.draw(p, Some(Pass::Front)));
         self.lights.draw(p);
     }
 }

@@ -1,8 +1,8 @@
 // The hit recipe (a tracer from the right, a flash and a ripple over a hex shell mapped by longitude and
 // latitude, sparks glancing off) is adapted from Sprite Fusion's open-source shield
 // (https://www.spritefusion.com/pixel-art-vfx/shield), MIT License, Copyright (c) 2026 Hugo Duprez.
-use super::lib_::{flash, since, Ghosts, GhostsOpts};
-use pixelfx::core::bounds::{ellipse_reach, glow_radius, glow_reach, mote, reach, rect, smoke, spark, Fly};
+use super::lib_::{since, Ghosts, GhostsOpts};
+use pixelfx::core::bounds::{ellipse_reach, glow_reach, halo_reach, mote, reach, rect, smoke, spark, twinkle, Fly};
 use pixelfx::core::fx::Step;
 use pixelfx::core::js;
 use pixelfx::core::*;
@@ -35,6 +35,8 @@ pub static EFFECT: Effect = Effect {
             "motes": 7,
             "smoke": 3,
             "emitters": 10,
+            "dome_glow": 1,
+            "hit_glow": 1,
             "seed": 5
         }"##,
         steps: &[("plates", Step::Num(0.1)), ("glints", Step::Num(0.05))],
@@ -43,10 +45,12 @@ pub static EFFECT: Effect = Effect {
             Control { key: "plates", label: "Plate density", group: "Dome", help: "Hex plates per radian; higher gives smaller plates.", kind: ControlKind::Num { min: 3.0, max: 12.0, step: 0.1 } },
             Control { key: "glints", label: "Plate glints", group: "Dome", help: "Share of plates that glint during the quiet part of the loop.", kind: ControlKind::Num { min: 0.0, max: 0.6, step: 0.05 } },
             Control { key: "emitters", label: "Foot emitters", group: "Dome", help: "Lights chasing round the dome's foot.", kind: ControlKind::Count { min: 0, max: 24 } },
+            Control::glow("dome_glow", "Dome"),
             Control { key: "cracks", label: "Cracks", group: "Hit", help: "Fractures racing out from the heavy hit.", kind: ControlKind::Count { min: 0, max: 10 } },
             Control { key: "glance", label: "Glancing sparks", group: "Hit", help: "Sparks glancing off the shell on the heavy hit.", kind: ControlKind::Count { min: 0, max: 60 } },
             Control { key: "motes", label: "Hit motes", group: "Hit", help: "Soft motes drifting off each hit.", kind: ControlKind::Count { min: 0, max: 20 } },
             Control { key: "smoke", label: "Hit smoke", group: "Hit", help: "Puffs of smoke after each hit.", kind: ControlKind::Count { min: 0, max: 10 } },
+            Control::glow("hit_glow", "Hit"),
             Control { key: "palette", label: "Shield colours", group: "Colour", help: "Ramp of the glass and plates, dark to white.", kind: ControlKind::Palette },
             Control { key: "sparks", label: "Tracer colours", group: "Colour", help: "Ramp of the tracer and sparks.", kind: ControlKind::Palette },
         ],
@@ -116,63 +120,63 @@ const PUFF_V: [f64; 2] = [8.0, 22.0];
 const PUFF_RISE: [f64; 2] = [4.0, 14.0];
 const PUFF_LIFE: [f64; 2] = [0.9, 1.3];
 const PUFF_SIZE: [f64; 2] = [2.2, 3.4];
-// the tracer (in from `TRACER_IN` short of the right edge, `TRACER_UP` above the hit, a glow on its head), the
-// impact (a star, three lights: radius times n, strength; the third sits `WARM_DX` right of the hit), the cracks' glow
+// the tracer (in from `TRACER_IN` short of the right edge, `TRACER_UP` above the hit), the impact (a star)
 const TRACER_IN: f64 = 3.0;
 const TRACER_UP: f64 = 12.0;
-const TRACER_GLOW: [f64; 2] = [9.0, 0.55];
 const SPARKLE: [f64; 2] = [7.0, 1.0];
-const SPARKLE_K: f64 = 0.4;
-const FLASH: [f64; 2] = [56.0, 0.45];
-const PIN: [f64; 2] = [12.0, 0.5];
-const WARM: [f64; 3] = [22.0, 0.4, 3.0];
-const CRACK_GLOW: [f64; 2] = [6.0, 0.35];
-// the dome's light (centre, radius, strength at rest and when hit), the foot's lights (reach, strength) and the emitters'
+// the dome's own light, which has no drawn source (centre, radius, strength at rest and when hit)
 const DOME_LIGHT: [f64; 4] = [0.45, 1.3, 0.11, 0.1];
-const FOOT_GLOW: [f64; 2] = [22.0, 0.1];
-const EMIT_GLOW: [f64; 2] = [6.0, 4.0];
-const EMIT_K: [f64; 2] = [0.25, 0.15];
-// the star of a glint (arm, from `GLINT_SIZE + 1`) spreads light 4 + 2 arms at half strength
-const STAR_GLOW: [f64; 2] = [4.0, 2.0];
-const STAR_K: f64 = 0.5;
+// the pixels that can sit within one block of the halo's cells: the shell's lit pixels, the foot, a crack, a tracer, an
+// impact's star, a spark's line, a mote, a glint's star
+const SHELL_PX: f64 = 150.0;
+const FOOT_PX: f64 = 60.0;
+const CRACK_PX: f64 = 30.0;
+const TRACER_PX: f64 = 25.0;
+const SPARKLE_PX: f64 = 40.0;
+const SPARK_PX: f64 = 10.0;
+const MOTE_PX: f64 = 4.0;
+const STAR_PX: f64 = 8.0;
 
-// the dome (its silhouette, with what lies on it: cracks and glints' stars), its foot and the lights along it, the
-// dome's light, each shot's tracer, impact and light, and what the hits throw, which the ghost box keeps in
+// the dome (its silhouette, with what lies on it: cracks and glints' stars), its foot and the emitters along it, the
+// dome's light, each shot's tracer and impact, and what the hits throw, which the ghost box keeps in; and what throws
+// light of them
 fn extent(o: &Opts) -> Extent {
     let big_r = o.num("radius");
+    let (dg, hg) = (o.num("dome_glow"), o.num("hit_glow"));
     let flat = rect([-big_r, big_r], [-big_r, big_r * SA]);
-    let star_arm = js::round(GLINT_SIZE + 1.0);
-    let star = glow_radius(STAR_GLOW[0] + STAR_GLOW[1] * star_arm, STAR_K) + 0.5;
     let ghost = Extent::new(-GHOST_BOX[0], -GHOST_BOX[1], GHOST_BOX[2], GHOST_BOX[3]).grow(TRAIL);
-    let mut e = flat.grow(2.0 + star);
-    if o.num("cracks") > 0.0 {
-        e = e.union(flat.grow(glow_radius(CRACK_GLOW[0], CRACK_GLOW[1]) + 1.0));
-    }
-    e = e.union(ellipse_reach(0.0, 0.0, big_r + 1.0, (big_r + 1.0) * SA).grow(1.0));
+    let glint = twinkle(&Fly::over([-big_r, big_r], [-big_r, big_r * SA], [0.0; 2], [-3.0; 2], 0.4), GLINT_SIZE + 1.0).intersect(ghost);
+    let shell = ellipse_reach(0.0, 0.0, big_r + 1.0, (big_r + 1.0) * SA).grow(1.0);
+    let cracks = if o.num("cracks") > 0.0 { flat } else { Extent::ZERO };
+    let mut e = flat.union(halo_reach(cracks, CRACK_PX, hg)).union(glint).union(halo_reach(glint, STAR_PX, dg)).union(shell).union(halo_reach(shell, SHELL_PX, dg));
     if o.num("emitters") > 0.0 {
-        e = e.union(ellipse_reach(0.0, 0.0, big_r, big_r * SA).grow(glow_radius(EMIT_GLOW[0] + EMIT_GLOW[1], EMIT_K[0] * (0.4 + 1.0)) + 1.0));
+        let foot = rect([-big_r - 2.0, big_r + 2.0], [-big_r * SA - 1.0, big_r * SA + 1.0]);
+        e = e.union(halo_reach(foot, FOOT_PX, dg));
     }
-    e = e.union(rect([-big_r, big_r], [-1.0, -1.0]).grow(glow_radius(FOOT_GLOW[0], FOOT_GLOW[1]) + 0.5));
-    e = e.union(glow_reach(0.0, -big_r * DOME_LIGHT[0], big_r * DOME_LIGHT[1], DOME_LIGHT[2] + DOME_LIGHT[3]));
+    e = e.union(glow_reach(0.0, -big_r * DOME_LIGHT[0], big_r * DOME_LIGHT[1], (DOME_LIGHT[2] + DOME_LIGHT[3]) * dg));
     let (glance, motes, puffs) = (o.num("glance") > 0.0, o.num("motes") > 0.0, o.num("smoke") > 0.0);
     for (i, s) in shots().iter().enumerate() {
         let [hx, hy, _] = project(big_r, s.lon, s.lat);
         let (n, m) = (SHOT_N[if s.big { 0 } else { 1 }], FLASH_N[if s.big { 0 } else { 1 }]);
         let sx = W - TRACER_IN;
-        e = e.union(rect([hx.min(sx), hx.max(sx)], [(hy - TRACER_UP).min(hy), (hy - TRACER_UP).max(hy)]).grow(glow_radius(TRACER_GLOW[0], TRACER_GLOW[1]) + 1.0));
+        let tracer = rect([hx.min(sx), hx.max(sx)], [(hy - TRACER_UP).min(hy), (hy - TRACER_UP).max(hy)]).grow(1.0);
+        e = e.union(tracer).union(halo_reach(tracer, TRACER_PX, hg));
         let arm = (SPARKLE[0] + SPARKLE[1]) * m;
-        e = e.union(reach(hx, hy, arm)).union(glow_reach(hx, hy, STAR_GLOW[0] + STAR_GLOW[1] * js::round(arm), SPARKLE_K));
-        e = e.union(glow_reach(hx, hy, FLASH[0] * m, FLASH[1])).union(glow_reach(hx, hy, PIN[0], PIN[1] * m)).union(glow_reach(hx + WARM[2], hy, WARM[0], WARM[1] * m));
-        e = e.union(rect([hx - HIT_STAR[0], hx + HIT_STAR[0]], [hy - HIT_STAR[1] - HIT_STAR_RISE, hy + HIT_STAR[1]]).grow(star));
+        let star = reach(hx, hy, arm);
+        e = e.union(star).union(halo_reach(star, SPARKLE_PX, hg));
+        let stars = twinkle(&Fly::over([hx - HIT_STAR[0], hx + HIT_STAR[0]], [hy - HIT_STAR[1], hy + HIT_STAR[1]], [0.0; 2], [-HIT_STAR_RISE; 2], 0.5), STAR_SIZE[1]);
+        e = e.union(stars).union(halo_reach(stars, STAR_PX, hg));
         let a = SPARK_A[i];
         let v = [SPARK_V[0] * (0.7 + 0.3 * n), SPARK_V[1] * (0.7 + 0.3 * n)];
         if glance {
             let f = Fly::at(hx, hy, SPARK_LIFE[1]).polar([a + SPARK_SPREAD[0], a + SPARK_SPREAD[1]], v).push([0.0; 2], [-SPARK_KICK; 2]);
-            e = e.union(spark(&f, 0.0).intersect(ghost));
+            let sparks = spark(&f, 0.0).intersect(ghost);
+            e = e.union(sparks).union(halo_reach(sparks, SPARK_PX, hg));
         }
         if motes {
             let f = Fly::at(hx, hy, MOTE_LIFE[1]).polar([MOTE_A - MOTE_SPREAD, MOTE_A + MOTE_SPREAD], MOTE_V).push([0.0; 2], [-MOTE_KICK; 2]);
-            e = e.union(mote(&f, MOTE_SIZE).intersect(ghost));
+            let motes = mote(&f, MOTE_SIZE).intersect(ghost);
+            e = e.union(motes).union(halo_reach(motes, MOTE_PX, hg));
         }
         if puffs {
             let f = Fly::over([hx + PUFF_X[0] - PUFF_X[1], hx + PUFF_X[0] + PUFF_X[1]], [hy - 1.0; 2], PUFF_V, [-PUFF_RISE[1], -PUFF_RISE[0]], PUFF_LIFE[1]);
@@ -357,11 +361,17 @@ fn glint_at(s: f64, q: f64, r: f64) -> f64 {
 }
 
 // what the shots throw off and the glints on the plates, born once a loop (JS caches them)
-fn ghosts(o: &Opts, c: &[u32], big_r: f64) -> Ghosts {
+fn ghosts(o: &Opts, c: &[u32], big_r: f64) -> (Ghosts, Ghosts) {
     let seed = o.num("seed");
     let rn = Rng::new(seed);
     let (glance, motes, smoke, pl, rate) = (o.num("glance"), o.num("motes"), o.num("smoke"), o.num("plates"), o.num("glints"));
     let mut g = Ghosts::new(D, GhostsOpts { ground: Some(Arc::new(|_| 0.0)), sparks: Some(o.ramp("sparks")), box_: Some(GHOST_BOX), ..Default::default() });
+    // the hits' sparks, motes and stars are the hit's light, the glints' stars the dome's
+    for k in [P::SPARK, P::MOTE, P::STAR] {
+        g.ps.glow[k as usize] = o.num("hit_glow");
+    }
+    let mut gl = Ghosts::new(D, GhostsOpts { ground: Some(Arc::new(|_| 0.0)), box_: Some(GHOST_BOX), ..Default::default() });
+    gl.ps.glow[P::STAR as usize] = o.num("dome_glow");
     for s in shots() {
         let [hx, hy, _] = project(big_r, s.lon, s.lat);
         let n = if s.big { SHOT_N[0] } else { SHOT_N[1] };
@@ -420,10 +430,10 @@ fn ghosts(o: &Opts, c: &[u32], big_r: f64) -> Ghosts {
             if f < 0.25 || lat < 0.15 || lat > 1.45 || lon.abs() > 1.3 {
                 continue;
             }
-            g.add(glint_at(seed, q, r) + 0.03, P::STAR, x, y, 0.0, -3.0, 0.4, c[6], GLINT_SIZE + rand!(q, r, 9), 0);
+            gl.add(glint_at(seed, q, r) + 0.03, P::STAR, x, y, 0.0, -3.0, 0.4, c[6], GLINT_SIZE + rand!(q, r, 9), 0);
         }
     }
-    g
+    (g, gl)
 }
 
 thread_local! {
@@ -444,6 +454,7 @@ fn cached_shell(big_r: f64, g: f64) -> Arc<(Vec<ShellPx>, Vec<ShellPx>)> {
 
 fn draw_shell(p: &mut Painter, t: f64, o: &Opts, c: &[u32], near: bool) {
     let big_r = o.num("radius");
+    let dg = o.num("dome_glow");
     let s0 = o.num("seed");
     let ph = t / D;
     let shell = cached_shell(big_r, o.num("plates"));
@@ -495,13 +506,12 @@ fn draw_shell(p: &mut Painter, t: f64, o: &Opts, c: &[u32], near: bool) {
         if q.sil < 1.15 {
             // the rim: a hard bright edge, whiter where the light catches it
             let lit = -q.sx * 0.55 + q.sy * 0.85;
-            p.px(q.x, q.y, if rp > 0.4 || lit > 0.8 { WHITE } else if lit > 0.3 { c[6] } else { c[5] });
-            p.light(q.x, q.y, c[4], 0.3);
+            p.glowing(dg, |p| p.px(q.x, q.y, if rp > 0.4 || lit > 0.8 { WHITE } else if lit > 0.3 { c[6] } else { c[5] }));
             continue;
         }
         if hot >= 2.0 {
             // the hero frame: the struck plates go white
-            p.px(q.x, q.y, if q.seam { c[6] } else { WHITE });
+            p.glowing(dg, |p| p.px(q.x, q.y, if q.seam { c[6] } else { WHITE }));
             continue;
         }
         if q.seam {
@@ -515,12 +525,13 @@ fn draw_shell(p: &mut Painter, t: f64, o: &Opts, c: &[u32], near: bool) {
             } else {
                 c[4]
             };
-            if ii > 0.36 {
-                p.px(q.x, q.y, col);
-            } else {
-                p.blend(q.x + 0.5, q.y + 0.5, col, 0.3 + ii);
-            }
-            p.light(q.x, q.y, c[4], 0.04 + 0.08 * ii);
+            p.glowing(dg, |p| {
+                if ii > 0.36 {
+                    p.px(q.x, q.y, col);
+                } else {
+                    p.blend(q.x + 0.5, q.y + 0.5, col, 0.3 + ii);
+                }
+            });
         } else {
             // the glass: thin face-on, thicker toward the rim, a lit top-left edge on every plate
             let a = 0.05 + 0.34 * ff * q.rim + 0.1 * js::pow(q.e, 4.0) + (if q.bevel { 0.12 + 0.2 * ff } else { 0.0 }) + 0.35 * gl + 0.1 * sc + 0.3 * rp + 0.6 * hot;
@@ -535,18 +546,16 @@ fn draw_shell(p: &mut Painter, t: f64, o: &Opts, c: &[u32], near: bool) {
             } else {
                 c[3]
             };
-            p.blend(q.x + 0.5, q.y + 0.5, col, clamp01(a));
-            if rp > 0.1 || hot > 0.0 || gl > 0.0 {
-                p.light(q.x, q.y, c[4], 0.06 * (rp + hot + gl));
-            }
+            // only the plates a ripple, a hit or a glint is on throw light
+            p.glowing(if rp > 0.1 || hot > 0.0 || gl > 0.0 { dg } else { 0.0 }, |p| p.blend(q.x + 0.5, q.y + 0.5, col, clamp01(a)));
         }
     }
 }
 
 // the dome's foot: a ring on the floor with emitters round it, chasing
-fn draw_foot(p: &mut Painter, t: f64, c: &[u32], big_r: f64, near: bool, n: usize) {
+fn draw_foot(p: &mut Painter, t: f64, c: &[u32], big_r: f64, near: bool, n: usize, dg: f64) {
     let keep = |g: f64| (js::sin(g) >= 0.0) == near;
-    band(p, 0.0, 0.0, big_r + 1.0, SA, 2.0, 1.0, &[c[1], c[3], c[5], c[6]], keep, false);
+    p.glowing(dg, |p| band(p, 0.0, 0.0, big_r + 1.0, SA, 2.0, 1.0, &[c[1], c[3], c[5], c[6]], keep, false));
     for i in 0..n {
         let fi = i as f64;
         let g = (fi / n as f64) * TAU + 0.31;
@@ -556,22 +565,18 @@ fn draw_foot(p: &mut Painter, t: f64, c: &[u32], big_r: f64, near: bool, n: usiz
         let x = js::cos(g) * (big_r - 0.5);
         let y = js::sin(g) * big_r * SA;
         let k = 0.5 + 0.5 * js::cos(TAU * (2.0 * (t / D) - fi / 10.0));
-        p.px(x - 1.0, y, c[2]);
-        p.px(x + 1.0, y, c[2]);
-        p.px(x, y, if k > 0.6 { WHITE } else { c[5] });
-        p.glow(x, y, EMIT_GLOW[0] + EMIT_GLOW[1] * k, c[4], (if near { EMIT_K[0] } else { EMIT_K[1] }) * (0.4 + k));
+        p.glowing(dg, |p| {
+            p.px(x - 1.0, y, c[2]);
+            p.px(x + 1.0, y, c[2]);
+            p.px(x, y, if k > 0.6 { WHITE } else { c[5] });
+        });
     }
 }
 
 pub fn draw_back(p: &mut Painter, t: f64, o: &Opts) {
     let c = fit(&o.ramp("palette"), 8);
     let big_r = o.num("radius");
-    let mut x = -big_r;
-    while x <= big_r {
-        p.glow(x, -1.0, FOOT_GLOW[0], c[3], FOOT_GLOW[1]);
-        x += big_r / 3.0;
-    }
-    draw_foot(p, t, &c, big_r, false, o.num("emitters") as usize);
+    draw_foot(p, t, &c, big_r, false, o.num("emitters") as usize, o.num("dome_glow"));
     draw_shell(p, t, o, &c, false);
 }
 
@@ -581,8 +586,9 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
     let big_r = o.num("radius");
     let seed = o.num("seed");
     draw_shell(p, t, o, &c, true);
-    draw_foot(p, t, &c, big_r, true, o.num("emitters") as usize);
+    draw_foot(p, t, &c, big_r, true, o.num("emitters") as usize, o.num("dome_glow"));
     let shots = shots();
+    let hg = o.num("hit_glow");
     for s in &shots {
         let age = since(t, s.t, D);
         let [hx, hy, _] = project(big_r, s.lon, s.lat);
@@ -604,15 +610,12 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
                         if pass == 0 {
                             if age < 0.32 {
                                 for [ox, oy] in [[1.0, 0.0], [-1.0, 0.0], [0.0, 1.0], [0.0, -1.0]] {
-                                    p.line(x0 + ox, y0 + oy, x1 + ox, y1 + oy, if age < 0.12 { c[6] } else { c[5] }, k * (1.0 - age / 0.32));
+                                    p.glowing(hg, |p| p.line(x0 + ox, y0 + oy, x1 + ox, y1 + oy, if age < 0.12 { c[6] } else { c[5] }, k * (1.0 - age / 0.32)));
                                 }
                             }
                             continue;
                         }
-                        p.line(x0, y0, x1, y1, if age < 0.12 + u * 0.08 { WHITE } else if age < 0.3 + u * 0.1 { c[6] } else { c[5] }, k);
-                        if i % 3 == 0 {
-                            p.glow(x1, y1, CRACK_GLOW[0], c[4], CRACK_GLOW[1] * fade * (1.0 - u * 0.5));
-                        }
+                        p.glowing(hg, |p| p.line(x0, y0, x1, y1, if age < 0.12 + u * 0.08 { WHITE } else if age < 0.3 + u * 0.1 { c[6] } else { c[5] }, k));
                     }
                 }
             }
@@ -629,22 +632,24 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
             let [x2, y2] = at(h - 2.0);
             let [x7, y7] = at(h - 7.0);
             let [x16, y16] = at(h - 16.0);
-            p.line(x16, y16, x7, y7, sp[3], 1.0);
-            p.line(x7, y7, x2, y2, sp[1], 1.0);
-            p.line(x2, y2, x, y, sp[0], 1.0);
-            p.px(x, y, WHITE);
-            p.glow(x, y, TRACER_GLOW[0], sp[1], TRACER_GLOW[1]);
+            p.glowing(hg, |p| {
+                p.line(x16, y16, x7, y7, sp[3], 1.0);
+                p.line(x7, y7, x2, y2, sp[1], 1.0);
+                p.line(x2, y2, x, y, sp[0], 1.0);
+                p.px(x, y, WHITE);
+            });
         }
-        // the impact: a white star, light that flares and dies
+        // the impact: a white star
         if age < 0.14 {
-            sparkle(p, hx, hy, (SPARKLE[0] * (1.0 - age / 0.14) + SPARKLE[1]) * n, c[6], c[5], SPARKLE_K);
+            p.glowing(hg, |p| sparkle(p, hx, hy, (SPARKLE[0] * (1.0 - age / 0.14) + SPARKLE[1]) * n, c[6], c[5], 0.0));
         }
-        flash(p, t, s.t, hx, hy, FLASH[0] * n, c[4], FLASH[1], 0.45);
-        flash(p, t, s.t, hx, hy, PIN[0], WHITE, PIN[1] * n, 0.08);
-        flash(p, t, s.t, hx + WARM[2], hy, WARM[0], sp[1], WARM[1] * n, 0.15);
     }
-    // the dome's own light, and what glances off
+    // the dome's own light has no drawn source: it follows the dome's glow; and what glances off
     let a0 = since(t, shots[0].t, D);
-    p.glow(0.0, -big_r * DOME_LIGHT[0], big_r * DOME_LIGHT[1], c[3], DOME_LIGHT[2] + DOME_LIGHT[3] * js::max(0.0, 1.0 - a0 * 2.0));
-    ghosts(o, &c, big_r).at(t).draw(p, None);
+    p.glow(0.0, -big_r * DOME_LIGHT[0], big_r * DOME_LIGHT[1], c[3], (DOME_LIGHT[2] + DOME_LIGHT[3] * js::max(0.0, 1.0 - a0 * 2.0)) * o.num("dome_glow"));
+    let (mut hit, mut glints) = ghosts(o, &c, big_r);
+    p.glowing(1.0, |p| {
+        glints.at(t).draw(p, None);
+        hit.at(t).draw(p, None);
+    });
 }

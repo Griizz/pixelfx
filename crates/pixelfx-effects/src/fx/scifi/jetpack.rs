@@ -2,8 +2,7 @@
 // Fusion's open-source fire (https://www.spritefusion.com/pixel-art-vfx/fire), MIT License,
 // Copyright (c) 2026 Hugo Duprez.
 use super::lib_::{Ghosts, GhostsOpts, SPENT_LIFE, SPENT_LIFT, SPENT_SIZE, SPENT_SLOW};
-use pixelfx::core::bounds::{box_reach, drift, ember, glow_radius, glow_reach, rect, smoke, spark, Fly};
-use pixelfx::core::fx::Step;
+use pixelfx::core::bounds::{box_reach, drift, ember, glow_reach, halo_reach, rect, smoke, spark, Fly};
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -29,19 +28,20 @@ pub static EFFECT: Effect = Effect {
             "smoke": 10,
             "sparks": 10,
             "embers": 5,
-            "glow": 1,
+            "thrusters_glow": 1,
+            "exhaust_glow": 1,
             "seed": 30
         }"##,
-        steps: &[("glow", Step::Num(0.05))],
         controls: &[
             Control { key: "length", label: "Flame length", group: "Thrusters", help: "How far the flames reach below the nozzles.", kind: ControlKind::Num { min: 14.0, max: 40.0, step: 1.0 } },
             Control { key: "gap", label: "Thruster spacing", group: "Thrusters", help: "Distance from the middle to each nozzle.", kind: ControlKind::Num { min: 6.0, max: 14.0, step: 1.0 } },
             Control { key: "diamonds", label: "Shock diamonds", group: "Thrusters", help: "Bright knots strung down each flame's core.", kind: ControlKind::Count { min: 0, max: 5 } },
+            Control::glow("thrusters_glow", "Thrusters"),
             Control { key: "flames", label: "Flame puffs", group: "Exhaust", help: "Flame puffs shed off each flame tip.", kind: ControlKind::Count { min: 0, max: 60 } },
             Control { key: "smoke", label: "Smoke puffs", group: "Exhaust", help: "Smoke billowing below each thruster.", kind: ControlKind::Count { min: 0, max: 30 } },
             Control { key: "sparks", label: "Sparks", group: "Exhaust", help: "Sparks spat out of each exhaust.", kind: ControlKind::Count { min: 0, max: 30 } },
             Control { key: "embers", label: "Embers", group: "Exhaust", help: "Embers drifting off each exhaust.", kind: ControlKind::Count { min: 0, max: 20 } },
-            Control { key: "glow", label: "Glow", group: "Light", help: "Strength of the fire's light.", kind: ControlKind::Num { min: 0.0, max: 2.0, step: 0.05 } },
+            Control::glow("exhaust_glow", "Exhaust"),
             Control { key: "palette", label: "Fire colours", group: "Colour", help: "Ramp of the flame, dark to white-hot.", kind: ControlKind::Palette },
             Control { key: "metal", label: "Pack steel", group: "Colour", help: "Ramp of the pack's steel.", kind: ControlKind::Palette },
         ],
@@ -52,7 +52,7 @@ pub static EFFECT: Effect = Effect {
 };
 
 // the box the exhaust's particles are kept in (a spark trails `TRAIL` behind its head), a flame puff's reach (size
-// range, light radius per size and past it) and how it is shed (x spread, height as a share of the flame, vx, vy,
+// range) and how it is shed (x spread, height as a share of the flame, vx, vy,
 // life), the smoke puffs (x spread, drop past the flame, vx, vy, life, size), the sparks, the embers
 const GHOST_BOX: [f64; 4] = [-46.0, -28.0, 46.0, 84.0];
 const TRAIL: f64 = 9.5;
@@ -68,15 +68,13 @@ const FLAME: Shed = Shed { x: [-1.5, 1.5], y: [0.55, 0.85], vx: [-10.0, 10.0], v
 const PUFF: (f64, [f64; 2], f64, [f64; 2], [f64; 2], [f64; 2]) = (3.0, [2.0, 8.0], 14.0, [40.0, 80.0], [1.1, 1.6], [3.0, 5.0]);
 const SPARK: (f64, [f64; 2], [f64; 2], [f64; 2], [f64; 2]) = (1.0, [0.3, 0.7], [-40.0, 60.0], [80.0, 200.0], [0.2, 0.45]);
 const EMBER: Shed = Shed { x: [-2.0, 2.0], y: [0.6, 1.0], vx: [10.0, 40.0], vy: [20.0, 60.0], life: [0.6, 1.1], size: [0.8, 1.6] };
-// what a flame puff does (`Particles` FIRE): a rise of 95, a sway of 30, drag 5 and 3.2, a light of 2.4 size + 2
-// at 0.18
+// what a flame puff does (`Particles` FIRE): a rise of 95, a sway of 30, drag 5 and 3.2, a tongue of 1.32 size
 const FIRE_RISE: f64 = 95.0;
 const FIRE_SWAY: f64 = 30.0;
 const FIRE_DRAG: [f64; 2] = [5.0, 3.2];
-const FIRE_GLOW: [f64; 3] = [2.4, 2.0, 0.18];
 // how long a flame is (share of the length: least, sway, jitter), how the exhaust shakes, a tank, the nozzle bell
-// (mouth, per row), a diamond (radius, breath), the cone's box, what lights the plume (radius, strength) and the
-// lights below it (drop past the flame, radius, strength; share of the flame, radius, strength)
+// (mouth, per row), a diamond (radius, breath), the cone's box and the light below the plume, which has no drawn
+// source (drop past the flame, radius, strength; share of the flame, radius, strength)
 const FLAME_LEN: [f64; 3] = [0.92, 0.08, 0.06];
 const SHAKE: f64 = 0.6;
 const NUDGE: f64 = 0.5;
@@ -84,31 +82,37 @@ const TANK: [f64; 3] = [5.0, -24.0, -3.0];
 const BELL: [f64; 2] = [2.0, 0.7];
 const DIAMOND: [f64; 3] = [2.2, 0.4, 0.75];
 const PLUME_BOX: [f64; 2] = [7.0, 4.0];
-const NOZZLE_GLOW: [f64; 2] = [9.0, 0.45];
-const DIAMOND_GLOW: [f64; 2] = [6.0, 0.35];
-const MID_GLOW: [f64; 3] = [0.45, 0.8, 0.35];
+// the pixels that can sit within one block of the halo's cells: a flame's body, a diamond, a flame puff, a spark's
+// line, an ember
+const FLAME_PX: f64 = 150.0;
+const DIAMOND_PX: f64 = 30.0;
+const PUFF_PX: f64 = 30.0;
+const SPARK_PX: f64 = 10.0;
+const EMBER_PX: f64 = 4.0;
 const SMOKE_GLOW: [f64; 4] = [14.0, 34.0, 0.16, 0.0];
 const HEAT_GLOW: [f64; 3] = [0.4, 30.0, 0.18];
 
-// the flames (as long as `FLAME_LEN` lets them be, shifted by the shake), the pack, the diamonds and the lights, and the
-// exhaust the ghost box keeps in: flame puffs, which turn to smoke as they die, smoke, sparks and embers
+// the flames (as long as `FLAME_LEN` lets them be, shifted by the shake), the pack, the diamonds, the light below and
+// what throws light, and the exhaust the ghost box keeps in: flame puffs, which turn to smoke as they die, smoke,
+// sparks and embers
 fn extent(o: &Opts) -> Extent {
-    let (len, gap, gw) = (o.num("length"), o.num("gap"), o.num("glow"));
+    let (len, gap, tg, eg) = (o.num("length"), o.num("gap"), o.num("thrusters_glow"), o.num("exhaust_glow"));
     let dy = js::round(SHAKE);
     let side = gap + NUDGE;
     let lmax = len * (FLAME_LEN[0] + FLAME_LEN[1] + FLAME_LEN[2] / 2.0);
     let r = js::round(DIAMOND[0] + DIAMOND[1]);
-    let mut e = box_reach(-side - PLUME_BOX[0], -dy, side + PLUME_BOX[0], dy + lmax + PLUME_BOX[1])
+    let flames = box_reach(-side - PLUME_BOX[0], -dy, side + PLUME_BOX[0], dy + lmax + PLUME_BOX[1]);
+    let mut e = flames
+        .union(halo_reach(flames, FLAME_PX, tg))
         .union(box_reach(-gap - TANK[0], TANK[1] - dy, gap + TANK[0], TANK[2] + dy))
         .union(rect([-gap - BELL[0] - BELL[1] * 3.0 - 1.0, gap + BELL[0] + BELL[1] * 3.0 + 1.0], [-3.0 - dy, 1.0 + dy]))
         .union(rect([-1.0, 1.0], [-20.0 - dy, -6.0 + dy]).grow(1.0))
-        .union(glow_reach(0.0, len + SMOKE_GLOW[0], SMOKE_GLOW[1], SMOKE_GLOW[2] * gw))
-        .union(glow_reach(0.0, len * HEAT_GLOW[0], HEAT_GLOW[1], HEAT_GLOW[2] * gw));
+        .union(glow_reach(0.0, len + SMOKE_GLOW[0], SMOKE_GLOW[1], SMOKE_GLOW[2] * tg))
+        .union(glow_reach(0.0, len * HEAT_GLOW[0], HEAT_GLOW[1], HEAT_GLOW[2] * tg));
     if o.num("diamonds") > 0.0 {
-        e = e.union(rect([-side - r, side + r], [-dy - r, dy + DIAMOND[2] * lmax + r]).grow(1.0 + glow_radius(DIAMOND_GLOW[0], DIAMOND_GLOW[1] * gw) + 0.5));
+        let diamonds = rect([-side - r, side + r], [-dy - r, dy + DIAMOND[2] * lmax + r]).grow(1.0);
+        e = e.union(diamonds).union(halo_reach(diamonds, DIAMOND_PX, tg));
     }
-    e = e.union(rect([-side, side], [2.0 - dy, 2.0 + dy]).grow(glow_radius(NOZZLE_GLOW[0], NOZZLE_GLOW[1] * gw) + 0.5));
-    e = e.union(rect([-side, side], [-dy, dy + MID_GLOW[0] * lmax]).grow(glow_radius(MID_GLOW[1] * lmax, MID_GLOW[2] * gw) + 0.5));
     let ghost = Extent::new(-GHOST_BOX[0], -GHOST_BOX[1], GHOST_BOX[2], GHOST_BOX[3]).grow(TRAIL);
     let mut ex = Extent::ZERO;
     if o.num("flames") > 0.0 {
@@ -119,17 +123,19 @@ fn extent(o: &Opts) -> Extent {
         let slow = |v: f64, life: f64| (v + FIRE_RISE / FIRE_DRAG[1]) * js::exp(-FIRE_DRAG[1] * life) - FIRE_RISE / FIRE_DRAG[1];
         let (vx, vy) = (SPENT_SLOW * (FLAME.vx[1] + sway), [SPENT_SLOW * slow(FLAME.vy[0], FLAME.life[1]) - SPENT_LIFT, SPENT_SLOW * slow(FLAME.vy[1], FLAME.life[0]) - SPENT_LIFT]);
         let from = Fly::over([-fire.l, fire.r], [-fire.t, fire.b], [-vx, vx], vy, SPENT_LIFE[0][0] + SPENT_LIFE[0][1]);
-        let glow = FLAME.size[1] * FIRE_GLOW[0] + FIRE_GLOW[1];
-        ex = ex.union(fire.grow(glow_radius(glow, FIRE_GLOW[2]) + 0.5)).union(smoke(&from, FLAME.size[1] * SPENT_SIZE[0], true));
+        let puffs = fire.grow(1.32 * FLAME.size[1] + 0.5);
+        ex = ex.union(puffs).union(halo_reach(puffs, PUFF_PX, eg)).union(smoke(&from, FLAME.size[1] * SPENT_SIZE[0], true));
     }
     if o.num("smoke") > 0.0 {
         ex = ex.union(smoke(&Fly::over([-gap - PUFF.0, gap + PUFF.0], [len + PUFF.1[0], len + PUFF.1[1]], [-PUFF.2, PUFF.2], PUFF.3, PUFF.4[1]), PUFF.5[1], true));
     }
     if o.num("sparks") > 0.0 {
-        ex = ex.union(spark(&Fly::over([-gap - SPARK.0, gap + SPARK.0], [len * SPARK.1[0], len * SPARK.1[1]], [-SPARK.2[1], SPARK.2[1]], SPARK.3, SPARK.4[1]), 1e9));
+        let sparks = spark(&Fly::over([-gap - SPARK.0, gap + SPARK.0], [len * SPARK.1[0], len * SPARK.1[1]], [-SPARK.2[1], SPARK.2[1]], SPARK.3, SPARK.4[1]), 1e9);
+        ex = ex.union(sparks).union(halo_reach(sparks, SPARK_PX, eg));
     }
     if o.num("embers") > 0.0 {
-        ex = ex.union(ember(&Fly::over([-gap + EMBER.x[0], gap + EMBER.x[1]], [len * EMBER.y[0], len * EMBER.y[1]], [-EMBER.vx[1], EMBER.vx[1]], EMBER.vy, EMBER.life[1]), EMBER.size[1]));
+        let embers = ember(&Fly::over([-gap + EMBER.x[0], gap + EMBER.x[1]], [len * EMBER.y[0], len * EMBER.y[1]], [-EMBER.vx[1], EMBER.vx[1]], EMBER.vy, EMBER.life[1]), EMBER.size[1]);
+        ex = ex.union(embers).union(halo_reach(embers, EMBER_PX, eg));
     }
     e.union(ex.intersect(ghost))
 }
@@ -143,6 +149,9 @@ fn ghosts(o: &Opts, f: &[u32]) -> Ghosts {
     let gap = o.num("gap");
     let (flames, smoke, sparks, embers) = (o.num("flames") as usize, o.num("smoke") as usize, o.num("sparks") as usize, o.num("embers") as usize);
     let mut g = Ghosts::new(D, GhostsOpts { sparks: Some(vec![WHITE, f[6], f[5], f[4]]), box_: Some(GHOST_BOX), ..Default::default() });
+    for k in [P::FIRE, P::SPARK, P::EMBER] {
+        g.ps.glow[k as usize] = o.num("exhaust_glow");
+    }
     for s in [-1.0, 1.0] {
         // flame shed off the tip, cooling down the ramp into smoke that's driven down, slows and billows
         for _ in 0..flames {
@@ -260,17 +269,17 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
     let fr = (t * FR).floor() % js::round(D * FR);
     let s0 = o.num("seed");
     let length = o.num("length");
-    let (gap, gw) = (o.num("gap"), o.num("glow"));
+    let (gap, tg) = (o.num("gap"), o.num("thrusters_glow"));
     let dy = js::round(js::sin(TAU * 12.0 * ph) * SHAKE);
     let mut gh = ghosts(o, &f);
     let g = gh.at(t);
     // smoke and spent flame behind, then the plumes
-    g.draw(p, Some(Pass::Back));
+    p.glowing(1.0, |p| g.draw(p, Some(Pass::Back)));
     for s in [-1.0, 1.0] {
         let cx = s * gap + if rand!(s0, fr, s) < 0.15 { s * NUDGE } else { 0.0 };
         let l = length * (FLAME_LEN[0] + FLAME_LEN[1] * js::sin(TAU * 7.0 * ph + s) + FLAME_LEN[2] * (rand!(s0, fr, s, 1) - 0.5));
         // the flame: a cone of heat torn ragged by noise streaming down it, white at its heart, red at its edges
-        p.shade(cx - PLUME_BOX[0], dy, cx + PLUME_BOX[0], dy + l + PLUME_BOX[1], |x, y, out| {
+        p.glowing(tg, |p| p.shade(cx - PLUME_BOX[0], dy, cx + PLUME_BOX[0], dy + l + PLUME_BOX[1], |x, y, out| {
             let v = (y - dy) / l;
             let w = lerp(3.4, 0.6, v) + 1.4 * js::sin(v * PI) * (if v < 1.0 { 1.0 } else { 0.0 });
             let n = tile_fbm((x - cx) / 3.0 + s * 5.0, (y - dy) / 4.0 - ph * 20.0, 0.0, 10.0, s0 + if s > 0.0 { 9.0 } else { 0.0 }, 2.0);
@@ -301,7 +310,7 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
                 f[2]
             };
             0
-        });
+        }));
         // shock diamonds: bright knots strung down the core, breathing
         for i in 0..o.num("diamonds") as usize {
             let fi = i as f64;
@@ -316,21 +325,17 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
                 while xx <= r {
                     let d = xx.abs() + yy.abs();
                     if d <= r {
-                        p.px(cx + xx, y + yy, if d < r { WHITE } else if i == 0 { f[6] } else { f[5] });
+                        p.glowing(tg, |p| p.px(cx + xx, y + yy, if d < r { WHITE } else if i == 0 { f[6] } else { f[5] }));
                     }
                     xx += 1.0;
                 }
                 yy += 1.0;
             }
-            p.glow(cx, y, DIAMOND_GLOW[0], f[6], DIAMOND_GLOW[1] * gw);
         }
-        // light: hot at the nozzle, warm down the plume
-        p.glow(cx, dy + 2.0, NOZZLE_GLOW[0], WHITE, NOZZLE_GLOW[1] * gw);
-        p.glow(cx, dy + l * MID_GLOW[0], l * MID_GLOW[1], f[4], MID_GLOW[2] * gw);
     }
     pack(p, &h, &f, dy, gap);
-    g.draw(p, Some(Pass::Front));
-    // the fire lights the smoke below it, and its own surroundings
-    p.glow(0.0, length + SMOKE_GLOW[0], SMOKE_GLOW[1], f[4], SMOKE_GLOW[2] * gw);
-    p.glow(0.0, length * HEAT_GLOW[0], HEAT_GLOW[1], f[5], HEAT_GLOW[2] * gw);
+    p.glowing(1.0, |p| g.draw(p, Some(Pass::Front)));
+    // the fire lights the smoke below it and its own surroundings: no drawn source, so the thrusters' glow
+    p.glow(0.0, length + SMOKE_GLOW[0], SMOKE_GLOW[1], f[4], SMOKE_GLOW[2] * tg);
+    p.glow(0.0, length * HEAT_GLOW[0], HEAT_GLOW[1], f[5], HEAT_GLOW[2] * tg);
 }
