@@ -1,6 +1,6 @@
 # Catalog
 
-244 effects in 21 categories. Every one is a file in
+245 effects in 21 categories. Every one is a file in
 `crates/pixelfx-effects/src/fx/<category>/<name>.js`; render any of them with `node tools/render.mjs <id> --gif`.
 
 ## moves
@@ -346,6 +346,7 @@ coins, gems, chests, potions.
 
 | effect | id | | size | what it does |
 |---|---|---|---|---|
+| Alien iron ore | `pickups/alien-iron-ore` | loop 2.4s | 50×42 | A top-down lump of dark iron ore cut with branching alien veins that breathe: glow swells, holds and ebbs, a pulse runs along them, a halo swells on the ground. |
 | Chest open | `pickups/chest-open` | one-shot 4.6s | 214×155 | A banded chest rattles with gold light leaking from its seam, the lid kicks open, rays fan up, and coins and gems arc out, bounce, glint and get collected. |
 | Coin spin | `pickups/coin-spin` | loop 1.6s | 64×65 | A thick gold coin turning on its edge: an embossed star face, a reeded rim showing as it goes edge-on, a flash sweeping the face, bobbing over its shadow. |
 | Collect burst | `pickups/collect-burst` | one-shot 1.35s | 152×123 | The moment of pickup: a white flash and a cross of light, a thin ring snapping out ahead of a softer one, twinkles thrown wide on curving paths that brake, hang and wink out. |

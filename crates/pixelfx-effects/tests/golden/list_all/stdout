@@ -125,6 +125,7 @@ nature/thorns                  once 2.4s   273x127         A seam races along th
 nature/tornado                 loop 2s     188x218         A snaking funnel of spinning wind bands under a flared, churning top that flickers with lightning; leaves and debris whirl round it front and back, dust boils at its foot.
 nature/toxic-puddle            loop 4s     126x118         Black tar lit from inside by chartreuse veins and a glowing rim, an oily sheen drifting on it; glossy bubbles dome, stretch and pop, vapour curls up in fraying ribbons.
 nature/vine-whip               once 1.4s   202x126         A thorny vine bursts from the floor, rears back coiled, then lashes out right in a whip crack that sprays sap and tears off leaves, before sliding back into the ground.
+pickups/alien-iron-ore         loop 2.4s   50x42           A top-down lump of dark iron ore cut with branching alien veins that breathe: glow swells, holds and ebbs, a pulse runs along them, a halo swells on the ground.
 pickups/chest-open             once 4.6s   214x155         A banded chest rattles with gold light leaking from its seam, the lid kicks open, rays fan up, and coins and gems arc out, bounce, glint and get collected.
 pickups/coin-spin              loop 1.6s   64x65           A thick gold coin turning on its edge: an embossed star face, a reeded rim showing as it goes edge-on, a flash sweeping the face, bobbing over its shadow.
 pickups/collect-burst          once 1.35s  152x123         The moment of pickup: a white flash and a cross of light, a thin ring snapping out ahead of a softer one, twinkles thrown wide on curving paths that brake, hang and wink out.
@@ -243,4 +244,4 @@ weather/shooting-stars         loop 10s    320x180         Meteors burn across a
 weather/snow                   loop 12s    320x180         Snow at three depths in a gusty breeze: far specks, drifting flakes, big near crystals that spin and glow; they settle on a sparkling drift and melt away.
 weather/storm                  loop 10s    320x180         Driving rain at two depths under a churning cloud deck; a forked bolt strikes in a double flash that lights the sky and the rain, then sheet lightning glows in the clouds.
 
-244 effects
+245 effects
