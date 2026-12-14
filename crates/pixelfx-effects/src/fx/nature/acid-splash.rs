@@ -1,7 +1,7 @@
 // The drops that splat where they land are adapted from Sprite Fusion's open-source blood
 // (https://www.spritefusion.com/pixel-art-vfx/blood), MIT License, Copyright (c) 2026 Hugo Duprez.
 use super::lib_::{drops_reach, grid_launches, polar_launches, Drops, DROP_R};
-use pixelfx::core::bounds::{box_reach, ellipse_reach, glow_reach, spark, Fly};
+use pixelfx::core::bounds::{box_reach, ellipse_reach, halo_reach, reach, spark, Fly};
 use pixelfx::core::fx::Step;
 use pixelfx::core::js;
 use pixelfx::core::*;
@@ -27,6 +27,8 @@ pub static EFFECT: Effect = Effect {
             "pit_depth": 5,
             "sizzle": 0.3,
             "steam": 0.14,
+            "splash_glow": 1,
+            "pit_glow": 1,
             "seed": 6
         }"##,
         steps: &[("sizzle", Step::Num(0.02)), ("steam", Step::Num(0.02))],
@@ -34,9 +36,11 @@ pub static EFFECT: Effect = Effect {
             Control { key: "drops", label: "Acid drops", group: "Splash", help: "Drops of acid thrown up by the impact.", kind: ControlKind::Count { min: 0, max: 60 } },
             Control { key: "spikes", label: "Crown spikes", group: "Splash", help: "Spikes round the rim of the crown, each shedding a bead.", kind: ControlKind::Count { min: 0, max: 24 } },
             Control { key: "sparks", label: "Sparks", group: "Splash", help: "Bright sparks flung up with the burst.", kind: ControlKind::Count { min: 0, max: 30 } },
+            Control::glow("splash_glow", "Splash"),
             Control { key: "pit_width", label: "Pit width", group: "Pit", help: "How wide the acid eats into the floor.", kind: ControlKind::Num { min: 12.0, max: 44.0, step: 1.0 } },
             Control { key: "pit_depth", label: "Pit depth", group: "Pit", help: "How deep the pit is etched.", kind: ControlKind::Num { min: 2.0, max: 10.0, step: 1.0 } },
             Control { key: "sizzle", label: "Sizzle", group: "Pit", help: "How often beads spit and pop on the boiling surface.", kind: ControlKind::Num { min: 0.0, max: 0.8, step: 0.02 } },
+            Control::glow("pit_glow", "Pit"),
             Control { key: "steam", label: "Steam", group: "Steam", help: "How often curls of steam rise off the pit.", kind: ControlKind::Num { min: 0.0, max: 0.5, step: 0.02 } },
             Control { key: "palette", label: "Acid colours", group: "Colour", help: "Ramp of the acid, dark to bright.", kind: ControlKind::Palette },
         ],
@@ -53,11 +57,10 @@ const SPREAD: f64 = 0.4;
 const DRY: f64 = 0.7;
 const GONE: f64 = 2.2;
 
-// the gob, the crown, the hero flash and the lights
+// the gob, the crown and the hero flash
 const GOB_RX: f64 = 2.6;
 const GOB_RY: f64 = 2.8;
 const GOB_STRETCH: f64 = 0.0022;
-const GOB_GLOW: (f64, f64) = (10.0, 0.45);
 const CROWN_R: (f64, f64) = (4.0, 11.0);
 const CROWN_H: f64 = 5.0;
 const CROWN_RY: f64 = 0.3;
@@ -68,15 +71,12 @@ const SPIKE_R: (f64, f64) = (0.85, 1.12);
 const HERO: (f64, f64) = (6.0, 6.0);
 const HERO_RY: f64 = 2.5;
 const HERO_ARM: f64 = 8.0;
-const POP_GLOW: (f64, f64) = (4.0, 0.4);
-const FLASH: [f64; 3] = [-4.0, 28.0, 0.6];
-const BLOOM: [f64; 3] = [-10.0, 56.0, 0.5];
-// the pit: how far its width and its glows reach
+// the pixels that can sit within one block of the halo's cells: a drop's streak and head, a spark's line, the acid's skin (a few rows across the pit)
+const PIT_ROWS: f64 = 3.0;
+const DROP_PX: f64 = 5.0;
+const SPARK_PX: f64 = 8.0;
+// the pit: how far its width reaches
 const PIT_GROW: f64 = 1.02;
-const PIT_GLOW: (f64, f64, f64, f64) = (1.4, 10.0, 0.3, -6.0);
-const PIT_HEART: (f64, f64, f64) = (0.9, 0.2, 1.0);
-const PIT_RIM: (f64, f64) = (8.0, 0.45);
-const STAIN_GLOW: (f64, f64) = (5.0, 0.3);
 // what the burst throws: drops, sparks and beads off the crown, the sizzle's spit, and the steam
 const DROP_SPREAD: f64 = 1.35;
 const DROP_SPEED: (f64, f64) = (60.0, 250.0);
@@ -168,7 +168,7 @@ struct AcidSplash {
     r: Rng,
     ps: Particles,
     drops: Drops,
-    lights: Lights,
+    glow: [f64; 2],
     stains: Vec<Stain>,
     wisps: Vec<Wisp>,
     pops: Vec<Pop>,
@@ -203,7 +203,7 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
     let seed = o.num("seed");
     let rag = (0..80).map(|i| rand!(i, seed, 5) - 0.5).collect();
     let pit = Pit { w: o.num("pit_width"), depth: o.num("pit_depth") };
-    Box::new(AcidSplash { c, scorch, burnt, steam_c, r, ps, drops, lights: Lights::new(), stains: Vec::new(), wisps: Vec::new(), pops: Vec::new(), spikes, rag, pit, n_drops: o.num("drops") as usize, n_sparks: o.num("sparks") as usize, sizzle: o.num("sizzle"), steam: o.num("steam"), t: 0.0, hit: false })
+    Box::new(AcidSplash { c, scorch, burnt, steam_c, r, ps, drops, glow: [o.num("splash_glow"), o.num("pit_glow")], stains: Vec::new(), wisps: Vec::new(), pops: Vec::new(), spikes, rag, pit, n_drops: o.num("drops") as usize, n_sparks: o.num("sparks") as usize, sizzle: o.num("sizzle"), steam: o.num("steam"), t: 0.0, hit: false })
 }
 
 // the pit it etches: wider as it spreads, deeper as it eats; the acid's level sinks into it as it boils away
@@ -285,30 +285,25 @@ fn tips(t0: f64, t1: f64) -> ([f64; 4], [f64; 4]) {
     (all, tip)
 }
 
-// the gob falling in, the crown and its beads, the drops, sparks and steam, the pit and its glow, and the lights
+// the gob falling in, the crown and its beads, the drops, sparks and steam, and the pit
 fn extent(o: &Opts) -> Extent {
     let (w, depth) = (o.num("pit_width") * PIT_GROW, o.num("pit_depth"));
     let gob = |t: f64| {
         let st = 1.0 + (V0 + 950.0 * t) * GOB_STRETCH;
         let (y, ry, rx) = (gob_y(t), GOB_RY * st, GOB_RX / st.sqrt());
-        box_reach(-rx - 1.0, y - ry - 14.0, rx + 1.0, y + ry + 1.0).union(glow_reach(0.0, y, GOB_GLOW.0, GOB_GLOW.1))
+        box_reach(-rx - 1.0, y - ry - 14.0, rx + 1.0, y + ry + 1.0)
     };
     let crown = CROWN_R.0 + CROWN_R.1;
-    let mut e = gob(0.0).union(gob(HIT)).union(box_reach(-crown, -(CROWN_RY * crown + CROWN_H), crown, CROWN_RY * crown));
-    e = e.union(ellipse_reach(0.0, -2.0, HERO.0 + HERO.1, HERO_RY)).union(glow_reach(0.0, -4.0, 4.0 + HERO_ARM * 2.0, 0.6));
-    for [y, r, k] in [FLASH, BLOOM] {
-        e = e.union(glow_reach(0.0, y, r, k));
-    }
-    // the pit, its acid and its glows
-    e = e.union(box_reach(-(w + 2.0), -2.0, w + 2.0, depth + 2.5));
-    e = e.union(glow_reach(w, -1.0, PIT_RIM.0, PIT_RIM.1)).union(glow_reach(-w, -1.0, PIT_RIM.0, PIT_RIM.1));
-    e = e.union(glow_reach(0.0, PIT_GLOW.3, w * PIT_GLOW.0 + PIT_GLOW.1, PIT_GLOW.2));
-    e = e.union(glow_reach(0.0, 1.0, w * PIT_HEART.0, PIT_HEART.1));
+    let mut splash = gob(0.0).union(gob(HIT)).union(box_reach(-crown, -(CROWN_RY * crown + CROWN_H), crown, CROWN_RY * crown));
+    splash = splash.union(ellipse_reach(0.0, -2.0, HERO.0 + HERO.1, HERO_RY)).union(reach(0.0, -4.0, HERO_ARM + 1.0));
+    // the pit and its acid
+    let mut pit = box_reach(-(w + 2.0), -2.0, w + 2.0, depth + 2.5);
+    let mut e = Extent::ZERO;
     // beads spitting off the surface, and the sparks of their pops
     let pop = SIZZLE_X * w;
     let mut thrown = Extent::ZERO;
     if o.num("sizzle") > 0.0 {
-        e = e.union(box_reach(-pop, SIZZLE_Y.0, pop, depth).grow(3.5));
+        pit = pit.union(box_reach(-pop, SIZZLE_Y.0, pop, depth).grow(3.5));
         let spit = grid_launches([-SIZZLE_VX, SIZZLE_VX], [-SIZZLE_VY.1, -SIZZLE_VY.0]);
         thrown = thrown.union(drops_reach([-pop, pop], [SIZZLE_Y.0, SIZZLE_Y.1], &spit, &[1.0], 0.0));
     }
@@ -318,17 +313,20 @@ fn extent(o: &Opts) -> Extent {
     }
     if o.num("spikes") > 0.0 {
         let (all, _) = tips(HIT, HIT + 0.27);
-        e = e.union(box_reach(all[0], all[1], all[2], all[3]));
+        splash = splash.union(box_reach(all[0], all[1], all[2], all[3]));
         // a bead leaves a tip with the side it is on
         let (_, shed) = tips(HIT + CROWN_SHED, HIT + CROWN_SHED + SIM_STEP);
         let right = grid_launches([BEAD_VX.0, BEAD_VX.1], [-BEAD_VY.1, -BEAD_VY.0]);
         let b = drops_reach([0.0, shed[2]], [shed[1], shed[3]], &right, &[1.0, 2.0], 0.0);
         thrown = thrown.union(b).union(Extent::new(b.r, b.t, b.l, b.b));
     }
-    e = e.union(thrown);
-    if o.num("sparks") > 0.0 {
-        e = e.union(spark(&Fly::at(0.0, BURST_Y, SPARK_LIFE.1).polar([-PI / 2.0 - SPARK_SPREAD, -PI / 2.0 + SPARK_SPREAD], [SPARK_SPEED.0, SPARK_SPEED.1]), 0.0));
+    splash = splash.union(thrown);
+    let n_sparks = o.num("sparks");
+    if n_sparks > 0.0 {
+        splash = splash.union(spark(&Fly::at(0.0, BURST_Y, SPARK_LIFE.1).polar([-PI / 2.0 - SPARK_SPREAD, -PI / 2.0 + SPARK_SPREAD], [SPARK_SPEED.0, SPARK_SPEED.1]), 0.0));
     }
+    let n_drops = DROP_PX * (o.num("drops") + o.num("spikes")) + SPARK_PX * n_sparks;
+    e = e.union(halo_reach(splash, n_drops, o.num("splash_glow"))).union(halo_reach(pit, PIT_ROWS * 2.0 * w, o.num("pit_glow")));
     // steam curls up off the burst, the landings and the pit
     let life = STEAM_LIFE.1 * STEAM_BIG.0;
     let sx = STEAM_X.max(thrown.l.max(thrown.r) - DROP_R).max(0.9 * w) + STEAM_AMP.1 * 1.2 + STEAM_DRIFT * life;
@@ -400,13 +398,10 @@ impl Sim for AcidSplash {
         self.t += dt;
         let t = self.t;
         let pit = self.pit;
-        let c = self.c.clone();
         let r = self.r.clone();
         let f = js::min(1.0, dt * 120.0);
         if !self.hit && t >= HIT {
             self.hit = true;
-            self.lights.add(0.0, FLASH[0], FLASH[1], WHITE, FLASH[2], 0.08);
-            self.lights.add(0.0, BLOOM[0], BLOOM[1], c[5], BLOOM[2], 0.6);
             for _ in 0..self.n_drops {
                 let a = -PI / 2.0 + r.range(-DROP_SPREAD, DROP_SPREAD);
                 let sp = r.range(DROP_SPEED.0, DROP_SPEED.1);
@@ -486,7 +481,6 @@ impl Sim for AcidSplash {
         self.pops.retain(|q| !(t - q.t0 > 0.1));
         self.wisps.retain(|q| !(t - q.t0 > q.life));
         self.ps.update(dt);
-        self.lights.update(dt);
     }
 
     fn has_draw_back(&self) -> bool {
@@ -498,7 +492,8 @@ impl Sim for AcidSplash {
         let hk = heat(t);
         let w = self.pit.pw(t);
         let lv = self.pit.level(t);
-        // spatter spots etched round it
+        let glow = self.glow;
+        // spatter spots etched round it, bright while they are fresh
         for s in &self.stains {
             let age = t - s.t0;
             let k = 1.0 - smooth(1.0, 1.8, age);
@@ -511,17 +506,17 @@ impl Sim for AcidSplash {
             } else {
                 self.burnt
             };
+            let lit = if age < 0.5 { glow[0] * (1.0 - age / 0.5) } else { 0.0 };
             let mut x = (s.x - s.w).floor();
             while x <= (s.x + s.w).ceil() {
-                p.dot(x, 0.0, if (x - s.x).abs() < s.w * 0.5 { self.scorch } else { col }, k * fade);
+                let dark = (x - s.x).abs() < s.w * 0.5;
+                p.glowing(if dark { 0.0 } else { lit }, |p| p.dot(x, 0.0, if dark { self.scorch } else { col }, k * fade));
                 x += 1.0;
             }
-            if age < 0.5 {
-                p.glow(s.x, -1.0, STAIN_GLOW.0, c[5], STAIN_GLOW.1 * (1.0 - age / 0.5));
-            }
         }
-        self.crown(p, true);
+        p.glowing(glow[0], |p| self.crown(p, true));
         if t > HIT && w > 1.0 {
+            p.glowing(glow[1] * hk, |p| {
             // the pit: an etched bowl in the floor
             let mut x = (-w).floor() - 1.0;
             while x <= w.ceil() + 1.0 {
@@ -534,7 +529,8 @@ impl Sim for AcidSplash {
                 let edge = (x + 0.5).abs() / w > 0.88;
                 let mut y = 0.0;
                 while y <= bottom {
-                    p.dot(x, y, if y == bottom { if hk > 0.5 { c[6] } else if hk > 0.15 { c[4] } else { self.burnt } } else { self.scorch }, fade);
+                    // the floor's dark flesh throws no light, only the hot bottom of the bowl
+                    p.glowing(if y == bottom { 1.0 } else { 0.0 }, |p| p.dot(x, y, if y == bottom { if hk > 0.5 { c[6] } else if hk > 0.15 { c[4] } else { self.burnt } } else { self.scorch }, fade));
                     y += 1.0;
                 }
                 p.dot(x, bottom + 1.0, if hk > 0.5 { c[5] } else if hk > 0.15 { c[3] } else { self.scorch }, fade * 0.8);
@@ -542,9 +538,6 @@ impl Sim for AcidSplash {
                     p.dot(x, -1.0, if hk > 0.4 { c[7] } else if hk > 0.1 { c[5] } else { self.burnt }, fade);
                 }
                 x += 1.0;
-            }
-            for sd in [-1.0, 1.0] {
-                p.glow(sd * w, -1.0, PIT_RIM.0, c[6], PIT_RIM.1 * hk);
             }
             // the acid in it: a bright skin shimmering on top, darker as it deepens, sinking as it boils off
             if t < GONE {
@@ -588,10 +581,9 @@ impl Sim for AcidSplash {
                     x += 1.0;
                 }
             }
-            p.glow(0.0, PIT_GLOW.3, w * PIT_GLOW.0 + PIT_GLOW.1, c[4], PIT_GLOW.2 * hk * (0.85 + 0.15 * js::sin(t * 9.0)));
-            p.glow(0.0, 1.0, w * PIT_HEART.0, c[6], PIT_HEART.1 * hk);
+            });
         }
-        self.ps.draw(p, Some(Pass::Back));
+        p.glowing(glow[0], |p| self.ps.draw(p, Some(Pass::Back)));
     }
 
     fn draw(&mut self, p: &mut Painter, _t: f64, _o: &Opts) {
@@ -603,6 +595,7 @@ impl Sim for AcidSplash {
             let st = 1.0 + v * GOB_STRETCH;
             let rx = GOB_RX / st.sqrt();
             let ry = GOB_RY * st;
+            p.glowing(self.glow[0], |p| {
             p.shade(-rx - 1.0, y - ry - 4.0, rx + 1.0, y + ry + 1.0, |x, yy, out| {
                 let dx = x / rx;
                 let dy = (yy - y) / ry;
@@ -627,32 +620,36 @@ impl Sim for AcidSplash {
                 let i = i as f64;
                 p.dot(0.0, y - ry - 2.0 - i * 4.0, c[5], 1.0 - i * 0.25);
             }
-            p.glow(0.0, y, GOB_GLOW.0, c[5], GOB_GLOW.1);
+            });
         }
-        self.crown(p, false);
+        p.glowing(self.glow[0], |p| self.crown(p, false));
         // the hero frame: a white burst where it lands
         let e = t - HIT;
         if (0.0..0.07).contains(&e) {
             let k = 1.0 - e / 0.07;
-            p.ellipse(0.0, -2.0, HERO.0 + HERO.1 * (1.0 - k), HERO_RY, if k > 0.5 { WHITE } else { c[7] }, 1.0);
-            sparkle(p, 0.0, -4.0, HERO_ARM * k, c[7], c[6], 0.6);
+            p.glowing(self.glow[0], |p| {
+                p.ellipse(0.0, -2.0, HERO.0 + HERO.1 * (1.0 - k), HERO_RY, if k > 0.5 { WHITE } else { c[7] }, 1.0);
+                sparkle(p, 0.0, -4.0, HERO_ARM * k, c[7], c[6], 0.0);
+            });
         }
         // sizzle: tiny star flashes where beads spit off the surface
-        for q in &self.pops {
-            let k = (t - q.t0) / 0.1;
-            p.px(q.x, q.y, WHITE);
-            for [dx, dy] in [[1.0, 0.0], [-1.0, 0.0], [0.0, -1.0]] {
-                p.dot(q.x + dx * (1.0 + k * 2.0), q.y + dy * (1.0 + k * 2.0), c[7], 1.0 - k);
+        p.glowing(self.glow[1], |p| {
+            for q in &self.pops {
+                let k = (t - q.t0) / 0.1;
+                p.px(q.x, q.y, WHITE);
+                for [dx, dy] in [[1.0, 0.0], [-1.0, 0.0], [0.0, -1.0]] {
+                    p.dot(q.x + dx * (1.0 + k * 2.0), q.y + dy * (1.0 + k * 2.0), c[7], 1.0 - k);
+                }
             }
-            p.glow(q.x, q.y, POP_GLOW.0, c[6], POP_GLOW.1 * (1.0 - k));
-        }
+        });
         p.on(Layer::Front);
         for q in &self.wisps {
             wisp(p, q, t, self.steam_c);
         }
         p.on(Layer::Base);
-        self.drops.draw(p, c);
-        self.ps.draw(p, Some(Pass::Front));
-        self.lights.draw(p);
+        p.glowing(self.glow[0], |p| {
+            self.drops.draw(p, c);
+            self.ps.draw(p, Some(Pass::Front));
+        });
     }
 }

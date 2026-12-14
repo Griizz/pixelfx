@@ -2,7 +2,7 @@
 // along the floor and climbing, a ring on the floor, a white flash) is adapted from Sprite Fusion's open-source
 // explosion (https://www.spritefusion.com/pixel-art-vfx/explosion), MIT License, Copyright (c) 2026 Hugo Duprez.
 use super::lib_::{draw_rock, rock_r, stone_shape};
-use pixelfx::core::bounds::{bits, box_reach, dust, ellipse_reach, glow_radius, glow_reach, grit, reach, smoke, spark, sweep, trace, twinkle, Fly};
+use pixelfx::core::bounds::{bits, box_reach, dust, ellipse_reach, grit, halo_reach, reach, smoke, spark, sweep, trace, twinkle, Fly};
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -30,16 +30,20 @@ pub static EFFECT: Effect = Effect {
             "spark_count": 12,
             "dust": 14,
             "cloud": 6,
+            "boulder_glow": 1,
+            "debris_glow": 1,
             "seed": 11
         }"##,
         controls: &[
             Control { key: "size", label: "Boulder radius", group: "Boulder", help: "Radius of the boulder in pixels.", kind: ControlKind::Num { min: 6.0, max: 18.0, step: 1.0 } },
             Control { key: "throw_speed", label: "Throw speed", group: "Boulder", help: "Sideways speed; faster lands it further away.", kind: ControlKind::Num { min: 120.0, max: 300.0, step: 5.0 } },
             Control { key: "throw_lift", label: "Throw lift", group: "Boulder", help: "How steeply the boulder arcs up before it falls.", kind: ControlKind::Num { min: 100.0, max: 240.0, step: 5.0 } },
+            Control::glow("boulder_glow", "Boulder"),
             Control { key: "chunks", label: "Big chunks", group: "Debris", help: "Big chunks the boulder bursts into.", kind: ControlKind::Count { min: 0, max: 24 } },
             Control { key: "pebbles", label: "Small chunks", group: "Debris", help: "Smaller tumbling pieces.", kind: ControlKind::Count { min: 0, max: 40 } },
             Control { key: "gravel", label: "Gravel", group: "Debris", help: "Grit thrown up by the hit.", kind: ControlKind::Count { min: 0, max: 120 } },
             Control { key: "spark_count", label: "Sparks", group: "Debris", help: "Sparks struck off the stone.", kind: ControlKind::Count { min: 0, max: 30 } },
+            Control::glow("debris_glow", "Debris"),
             Control { key: "dust", label: "Floor dust", group: "Dust", help: "Puffs of dust rolling out along the floor.", kind: ControlKind::Count { min: 0, max: 30 } },
             Control { key: "cloud", label: "Dust cloud", group: "Dust", help: "Puffs of dust climbing off the hit.", kind: ControlKind::Count { min: 0, max: 16 } },
             Control { key: "palette", label: "Stone colours", group: "Colour", help: "Ramp of the stone and dust, dark to bright.", kind: ControlKind::Palette },
@@ -55,11 +59,10 @@ const X0: f64 = 6.0;
 const Y0: f64 = -26.0;
 const G: f64 = 860.0;
 
-// the boulder in flight: speed lines (length, extra length of every other one, spread across the flight) and a glow
+// the boulder in flight: speed lines (length, extra length of every other one, spread across the flight) 
 const LINE_LEN: [f64; 2] = [10.0, 6.0];
 const LINE_OFF: f64 = 0.55;
-const GLOW: [f64; 2] = [2.0, 0.12];
-// what it sheds: the dust at the throw, the dust and pebbles in flight, and the lights
+// what it sheds: the dust at the throw, the dust and pebbles in flight
 const THROW_DUST_X: [f64; 2] = [0.0, 6.0];
 const THROW_DUST_Y: [f64; 2] = [-4.0, 4.0];
 const THROW_DUST_VX: [f64; 2] = [20.0, 70.0];
@@ -77,9 +80,8 @@ const FLY_GRIT_Y: [f64; 2] = [-2.0, 4.0];
 const FLY_GRIT_VX: f64 = 0.3;
 const FLY_GRIT_VY: [f64; 2] = [-40.0, 20.0];
 const FLY_GRIT_LIFE: [f64; 2] = [0.6, 0.9];
-const LIGHT_THROW: [f64; 2] = [30.0, 0.3];
-const LIGHT_HIT: [f64; 2] = [36.0, 0.75];
-const LIGHT_GLOW: [f64; 2] = [60.0, 0.45];
+// the pixels that can sit within one block of the halo's cells: a spark's line
+const SPARK_PX: f64 = 8.0;
 // what it bursts into: chunks and pebbles (spread, speed, start, push right, life, size, gravity, drag and bounce),
 // gravel, sparks, floor dust, a cloud, stars, and the dust a piece raises where it comes to rest
 const CHUNK_A: [f64; 2] = [-1.2, 1.1];
@@ -169,7 +171,7 @@ struct Boulder {
     bits: Bits,
     // JS spreads `pts` and sets `dusted` on each bit; kept alongside, dropped with them
     extra: Vec<(Vec<[f64; 2]>, bool)>,
-    lights: Lights,
+    glow: [f64; 2],
     shape: Vec<[f64; 2]>,
     t_hit: f64,
     x_hit: f64,
@@ -195,12 +197,11 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
     let ps = Particles::new(ParticlesOpts { rng: Some(r.clone()), ground: Some(Box::new(|_| 0.0)), sparks: Some(o.ramp("sparks")), ..Default::default() });
     let mossc = [hex("#1f3a1e"), hex("#3f7a2c"), hex("#7cb83a")];
     let bits = Bits::new(BitsOpts { ground: Some(Box::new(|_| 0.0)) });
-    let lights = Lights::new();
     let shape = stone_shape(&r, Some(8.0));
     let (vx, vy) = (o.num("throw_speed"), -o.num("throw_lift"));
     let [t_hit, x_hit] = hit_at(rad, vx, vy);
     let n = |k: &str| o.num(k) as usize;
-    Box::new(Boulder { s, r, rad, dust, dust2, mossc, ps, bits, extra: Vec::new(), lights, shape, t_hit, x_hit, t: 0.0, hit: false, thrown: false, vx, vy, n_chunks: n("chunks"), n_pebbles: n("pebbles"), n_gravel: n("gravel"), n_sparks: n("spark_count"), n_dust: n("dust"), n_cloud: n("cloud") })
+    Box::new(Boulder { s, r, rad, dust, dust2, mossc, ps, bits, extra: Vec::new(), glow: [o.num("boulder_glow"), o.num("debris_glow")], shape, t_hit, x_hit, t: 0.0, hit: false, thrown: false, vx, vy, n_chunks: n("chunks"), n_pebbles: n("pebbles"), n_gravel: n("gravel"), n_sparks: n("spark_count"), n_dust: n("dust"), n_cloud: n("cloud") })
 }
 
 fn at(vx: f64, vy: f64, tt: f64) -> [f64; 2] {
@@ -221,22 +222,18 @@ fn extent(o: &Opts) -> Extent {
     let hy = -rad * 0.6;
     let has = |k: &str| o.num(k) > 0.0;
     let (fx, fy) = trace(t_hit, |t| at(vx, vy, t));
-    // about any point of the arc: the speed lines, the stone and its glow
+    // about any point of the arc: the speed lines and the stone
     let lines = js::hypot(rad + 2.0 + LINE_LEN[0] + LINE_LEN[1], LINE_OFF * 1.5 * rad) + 1.0;
-    let body = lines.max(rock_r(rad)).max(glow_radius(rad * GLOW[0], GLOW[1]) + 0.5);
-    let mut e = sweep(reach(0.0, 0.0, body), fx, fy);
+    let stone = sweep(reach(0.0, 0.0, rock_r(rad)), fx, fy);
+    let mut e = sweep(reach(0.0, 0.0, lines.max(rock_r(rad))), fx, fy);
     // what it sheds on the way
     e = e.union(dust(&Fly::over([X0 - THROW_DUST_X[1], X0 - THROW_DUST_X[0]], [Y0 + THROW_DUST_Y[0], Y0 + THROW_DUST_Y[1]], [-THROW_DUST_VX[1], -THROW_DUST_VX[0]], THROW_DUST_VY, THROW_DUST_LIFE[1]), THROW_DUST_SIZE[1]));
     e = e.union(dust(&Fly::over([fx[0] - FLY_DUST_X[1], fx[1] - FLY_DUST_X[0]], [fy[0] + FLY_DUST_Y[0], fy[1] + FLY_DUST_Y[1]], [-FLY_DUST_VX[1], -FLY_DUST_VX[0]], FLY_DUST_VY, FLY_DUST_LIFE[1]), FLY_DUST_SIZE[1]));
     e = e.union(grit(&Fly::over([fx[0] + FLY_GRIT_X[0], fx[1] + FLY_GRIT_X[1]], [fy[0] + FLY_GRIT_Y[0], fy[1] + FLY_GRIT_Y[1]], [FLY_GRIT_VX * vx; 2], FLY_GRIT_VY, FLY_GRIT_LIFE[1]), 0.0, 2.0));
-    for [r, k] in [LIGHT_THROW, LIGHT_HIT, LIGHT_GLOW] {
-        let at = if k == LIGHT_THROW[1] { [X0, Y0] } else { [x_hit, hy] };
-        e = e.union(glow_reach(at[0], at[1], r, k));
-    }
-    // the flash: the stone gone white, a sparkle and its glow, rays out of it
-    e = e.union(reach(x_hit, -rad * 0.8, rock_r(rad))).union(glow_reach(x_hit, hy, 4.0 + HERO_ARM * 2.0, 0.6));
+    // the flash: the stone gone white, a sparkle, rays out of it and the shock ring
     let rays = rad + FORCE[0] + FORCE[1];
-    e = e.union(box_reach(x_hit - rays, hy - rays, x_hit + rays, hy));
+    let flash = reach(x_hit, -rad * 0.8, rock_r(rad)).union(reach(x_hit, hy, HERO_ARM + 1.0)).union(box_reach(x_hit - rays, hy - rays, x_hit + rays, hy)).union(ellipse_reach(x_hit, 0.5, RING_R, RING_R * RING_SY));
+    e = e.union(flash);
     // the scar, its ticks and the shock ring on the floor
     let scar = SCAR_W + SCAR_GAP + SCAR_STEP * (SCAR_TICKS - 1) as f64;
     e = e.union(box_reach(x_hit - scar, 0.0, x_hit + scar, 1.0)).union(ellipse_reach(x_hit, 0.5, RING_R, RING_R * RING_SY));
@@ -264,8 +261,12 @@ fn extent(o: &Opts) -> Extent {
         e = e.union(grit(&f, 0.0, 2.0));
     }
     if has("spark_count") {
-        e = e.union(spark(&Fly::at(x_hit, hy, SPARK_LIFE[1]).polar([up - SPARK_A, up + SPARK_A], SPARK_SP).push([SPARK_PUSH; 2], [0.0; 2]), 0.0));
+        let sparks = spark(&Fly::at(x_hit, hy, SPARK_LIFE[1]).polar([up - SPARK_A, up + SPARK_A], SPARK_SP).push([SPARK_PUSH; 2], [0.0; 2]), 0.0);
+        e = e.union(sparks).union(halo_reach(sparks, SPARK_PX * o.num("spark_count"), o.num("debris_glow")));
     }
+    // the stone lights up as it flies and the flash as it breaks
+    let area = PI * rad * rad;
+    e = e.union(halo_reach(stone, area, o.num("boulder_glow"))).union(halo_reach(flash, area, o.num("boulder_glow")));
     if has("dust") {
         let f = Fly::over([x_hit - FLOOR_DUST_X[1], x_hit + FLOOR_DUST_X[1]], [-FLOOR_DUST_Y[1], -FLOOR_DUST_Y[0]], [-FLOOR_DUST_VX[1] + FLOOR_DUST_PUSH, FLOOR_DUST_VX[1] + FLOOR_DUST_PUSH], [-FLOOR_DUST_VY[1], -FLOOR_DUST_VY[0]], FLOOR_DUST_LIFE[1]);
         e = e.union(smoke(&f, FLOOR_DUST_SIZE[1], true));
@@ -305,7 +306,6 @@ impl Sim for Boulder {
                 let size = r.range(THROW_DUST_SIZE[0], THROW_DUST_SIZE[1]);
                 self.ps.spawn(P::DUST, x, y, vx, vy, life, dust, size, 0.0, 0);
             }
-            self.lights.add(X0, Y0, LIGHT_THROW[0], WHITE, LIGHT_THROW[1], 0.1);
         }
         if t < self.t_hit {
             // it sheds dust and the odd pebble as it flies
@@ -333,8 +333,6 @@ impl Sim for Boulder {
             self.hit = true;
             let x = self.x_hit;
             let y = -rad * 0.6;
-            self.lights.add(x, y, LIGHT_HIT[0], WHITE, LIGHT_HIT[1], 0.1);
-            self.lights.add(x, y, LIGHT_GLOW[0], hex("#ffb060"), LIGHT_GLOW[1], 0.5);
             // big chunks of the boulder, thrown up and on, spinning
             for _ in 0..self.n_chunks {
                 let a = -PI / 2.0 + r.range(CHUNK_A[0], CHUNK_A[1]);
@@ -444,7 +442,6 @@ impl Sim for Boulder {
             }
         }
         self.ps.update(dt);
-        self.lights.update(dt);
     }
 
     fn has_draw_back(&self) -> bool {
@@ -473,10 +470,10 @@ impl Sim for Boulder {
             }
             let k = e / 0.45;
             if k < 1.0 {
-                band(p, x_hit, 0.5, RING_R * ease::out_cubic(k), RING_SY, js::max(1.0, 3.0 * (1.0 - k)), 1.15 - k, &[s[4], s[6], hex("#ffd27a"), WHITE], |g| js::sin(g) < 0.0, false);
+                p.glowing(self.glow[0], |p| band(p, x_hit, 0.5, RING_R * ease::out_cubic(k), RING_SY, js::max(1.0, 3.0 * (1.0 - k)), 1.15 - k, &[s[4], s[6], hex("#ffd27a"), WHITE], |g| js::sin(g) < 0.0, false));
             }
         }
-        self.ps.draw(p, Some(Pass::Back));
+        p.glowing(self.glow[1], |p| self.ps.draw(p, Some(Pass::Back)));
     }
 
     fn draw(&mut self, p: &mut Painter, _t: f64, _o: &Opts) {
@@ -494,35 +491,39 @@ impl Sim for Boulder {
                 let l = LINE_LEN[0] + (i % 2) as f64 * LINE_LEN[1];
                 p.line(x - ux * (rad + 2.0) + nx, y - uy * (rad + 2.0) + ny, x - ux * (rad + 2.0 + l) + nx, y - uy * (rad + 2.0 + l) + ny, if i % 2 != 0 { s[5] } else { s[6] }, 0.8);
             }
-            draw_rock(p, x, y, rad, t * 13.0, &self.shape, s, 1.0, false);
-            surface(p, x, y, rad * 0.8, t * 13.0, s, &self.mossc);
-            p.glow(x, y, rad * GLOW[0], s[6], GLOW[1]);
+            p.glowing(self.glow[0], |p| {
+                draw_rock(p, x, y, rad, t * 13.0, &self.shape, s, 1.0, false);
+                surface(p, x, y, rad * 0.8, t * 13.0, s, &self.mossc);
+            });
         }
         let e = t - t_hit;
         if (0.0..0.07).contains(&e) {
             // the hero frame: the boulder flashes white as it breaks, lines of force burst out
-            draw_rock(p, x_hit, -rad * 0.8, rad, t_hit * 13.0, &self.shape, s, 1.0, true);
-            sparkle(p, x_hit, -rad * 0.6, HERO_ARM * (1.0 - e / 0.07), WHITE, hex("#ffd27a"), 0.6);
+            p.glowing(self.glow[0], |p| {
+                draw_rock(p, x_hit, -rad * 0.8, rad, t_hit * 13.0, &self.shape, s, 1.0, true);
+                sparkle(p, x_hit, -rad * 0.6, HERO_ARM * (1.0 - e / 0.07), WHITE, hex("#ffd27a"), 0.0);
+            });
         }
         if (0.0..0.14).contains(&e) {
             let k = e / 0.14;
-            for i in 0..9 {
-                let a = -PI + (i as f64 / 8.0) * PI;
-                let r0 = rad + FORCE[0] + FORCE[1] * k;
-                let r1 = r0 + FORCE[2] * (1.0 - k);
-                p.line(x_hit + js::cos(a) * r0, -rad * 0.6 + js::sin(a) * r0, x_hit + js::cos(a) * r1, -rad * 0.6 + js::sin(a) * r1, if k < 0.5 { WHITE } else { s[6] }, 1.0);
-            }
+            p.glowing(self.glow[0], |p| {
+                for i in 0..9 {
+                    let a = -PI + (i as f64 / 8.0) * PI;
+                    let r0 = rad + FORCE[0] + FORCE[1] * k;
+                    let r1 = r0 + FORCE[2] * (1.0 - k);
+                    p.line(x_hit + js::cos(a) * r0, -rad * 0.6 + js::sin(a) * r0, x_hit + js::cos(a) * r1, -rad * 0.6 + js::sin(a) * r1, if k < 0.5 { WHITE } else { s[6] }, 1.0);
+                }
+            });
         }
         if e > 0.0 {
             let k = e / 0.45;
             if k < 1.0 {
-                band(p, x_hit, 0.5, RING_R * ease::out_cubic(k), RING_SY, js::max(1.0, 3.0 * (1.0 - k)), 1.15 - k, &[s[4], s[6], hex("#ffd27a"), WHITE], |g| js::sin(g) >= 0.0, false);
+                p.glowing(self.glow[0], |p| band(p, x_hit, 0.5, RING_R * ease::out_cubic(k), RING_SY, js::max(1.0, 3.0 * (1.0 - k)), 1.15 - k, &[s[4], s[6], hex("#ffd27a"), WHITE], |g| js::sin(g) >= 0.0, false));
             }
         }
         for (i, b) in self.bits.list.iter().enumerate() {
             draw_rock(p, b.x, b.y, b.s, b.a, &self.extra[i].0, s, js::min(1.0, b.life / 0.4), false);
         }
-        self.ps.draw(p, Some(Pass::Front));
-        self.lights.draw(p);
+        p.glowing(self.glow[1], |p| self.ps.draw(p, Some(Pass::Front)));
     }
 }

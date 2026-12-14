@@ -2,7 +2,7 @@
 // and glints, a line running along the floor ahead of them) is adapted from Sprite Fusion's open-source ice
 // spikes (https://www.spritefusion.com/pixel-art-vfx/ice), MIT License, Copyright (c) 2026 Hugo Duprez.
 use super::lib_::{draw_leaf, draw_rock, leaf_reach, rock_r, stone_shape};
-use pixelfx::core::bounds::{box_reach, dust, glow_reach, grit, mote, rect, smoke, twinkle, Fly};
+use pixelfx::core::bounds::{box_reach, dust, grit, halo_reach, mote, rect, smoke, twinkle, Fly};
 use pixelfx::core::fx::Step;
 use pixelfx::core::js;
 use pixelfx::core::*;
@@ -31,6 +31,7 @@ pub static EFFECT: Effect = Effect {
             "debris": 1,
             "dust": 1,
             "motes": 4,
+            "thorns_glow": 1,
             "seed": 8
         }"##,
         steps: &[("height", Step::Num(0.05)), ("width", Step::Num(0.05)), ("pace", Step::Num(0.005)), ("debris", Step::Num(0.1)), ("dust", Step::Num(0.1))],
@@ -39,10 +40,11 @@ pub static EFFECT: Effect = Effect {
             Control { key: "span", label: "Length of the line", group: "Thorns", help: "How far the line of thorns runs along the floor.", kind: ControlKind::Num { min: 50.0, max: 150.0, step: 1.0 } },
             Control { key: "height", label: "Height", group: "Thorns", help: "How tall the thorns grow.", kind: ControlKind::Num { min: 0.5, max: 1.4, step: 0.05 } },
             Control { key: "width", label: "Thickness", group: "Thorns", help: "How thick the thorns are at the base.", kind: ControlKind::Num { min: 0.5, max: 1.4, step: 0.05 } },
+            Control { key: "motes", label: "Green motes", group: "Thorns", help: "Motes of green light rising from each thorn.", kind: ControlKind::Count { min: 0, max: 12 } },
+            Control::glow("thorns_glow", "Thorns"),
             Control { key: "pace", label: "Stagger", group: "Timing", help: "Seconds between one thorn and the next.", kind: ControlKind::Num { min: 0.03, max: 0.12, step: 0.005 } },
             Control { key: "debris", label: "Dirt and chips", group: "Debris", help: "How much dirt and rock each thorn throws up.", kind: ControlKind::Num { min: 0.0, max: 2.0, step: 0.1 } },
             Control { key: "dust", label: "Dust", group: "Debris", help: "How much dust each thorn raises.", kind: ControlKind::Num { min: 0.0, max: 2.0, step: 0.1 } },
-            Control { key: "motes", label: "Green motes", group: "Light", help: "Motes of green light rising from each thorn.", kind: ControlKind::Count { min: 0, max: 12 } },
             Control { key: "palette", label: "Thorn colours", group: "Colour", help: "Ramp of the thorns, dark to bright.", kind: ControlKind::Palette },
             Control { key: "glow", label: "Glow colours", group: "Colour", help: "Ramp of the green light.", kind: ControlKind::Palette },
             Control { key: "soil", label: "Soil colours", group: "Colour", help: "Ramp of the thrown-up dirt.", kind: ControlKind::Palette },
@@ -69,18 +71,18 @@ const OVERSHOOT: f64 = 2.4;
 const SINK_AT: f64 = 1.45;
 const SINK_STEP: f64 = 0.06;
 const SIZE: f64 = 48.0;
-// the seam along the floor: where it starts, how far past the last thorn it runs, its glow
+// the seam along the floor: where it starts, how far past the last thorn it runs
 const SEAM_FROM: f64 = -2.0;
 const SEAM_PAST: f64 = 8.0;
-const SEAM_GLOW: [f64; 2] = [6.0, 0.3];
-// the flash round each thorn as it rises (height share, radius per px of height, radius, strength), the lights, the collar
-const FLASH: [f64; 4] = [0.5, 0.6, 6.0, 0.35];
-const LIGHT_A: [f64; 4] = [0.5, 18.0, 18.0, 0.45];
-const LIGHT_B: [f64; 4] = [0.4, 26.0, 26.0, 0.45];
+// how long a thorn lights up as it rises, the collar of leaves round its foot
+const FLASH: f64 = 0.3;
+// the pixels that can sit within one block of the halo's cells: along the seam, the motes, a thorn's body
+const SEAM_PX: f64 = 60.0;
+const MOTE_PX: f64 = 3.0;
+const BODY_PX: f64 = 0.5;
 const COLLAR: [[f64; 3]; 3] = [[-1.0, -2.5, 1.0], [1.0, -0.55, 0.9], [-1.0, -1.9, 0.7]];
 const COLLAR_LEN: [f64; 2] = [5.0, 0.45];
 const COLLAR_WID: [f64; 2] = [1.4, 0.1];
-const COLLAR_GLOW: [f64; 3] = [-2.0, 6.0, 0.18];
 // chips: spread, speed, how far they start from the thorn, size, life; how they fall (gravity, the speed past which
 // they bounce, what they keep going up and sideways), and the speed scale when a thorn rises and when it sinks
 const CHIP_A: f64 = 1.1;
@@ -148,27 +150,26 @@ fn chip_reach(sp: f64, size: f64) -> Extent {
     both.plus(rect([-CHIP_X, CHIP_X], [0.0; 2])).grow(rock_r(size))
 }
 
-// everything one thorn does, measured from where it stands, at the worst of its jitter
-fn thorn_reach(k: f64, o: &Opts) -> Extent {
+// everything one thorn does, measured from where it stands, at the worst of its jitter, with what throws light of it
+// and how many pixels of that fit in a block of the halo's cells
+fn thorn_reach(k: f64, o: &Opts) -> (Extent, Extent, f64) {
     let (hs, ws) = (o.num("height"), o.num("width"));
     let (debris, dust_n) = (o.num("debris"), o.num("dust"));
     let h = (H[0] + H[1] * k + H_JIT) * hs;
     let w = (W[0] + W[1] * k) * ws;
     let (lean_lo, lean_hi, hook) = (LEAN[0], LEAN[1] + LEAN_K * k, h * HOOK[1]);
-    let kk = h / SIZE;
     let up = (0..=100).map(|i| ease::out_back_s(i as f64 / 100.0, OVERSHOOT)).fold(1.0, f64::max);
     // the body, its barb, its outline
     let half = w / 2.0 + 0.25;
     let mut e = rect([lean_lo - half - w * 0.45, lean_hi + hook + half], [-h * up, 0.0]).grow(1.5);
-    // the flash round it, the lights, the collar of leaves and its glow
-    e = e.union(glow_reach(0.0, -h * FLASH[0] * up, h * FLASH[1] + FLASH[2], FLASH[3]));
-    e = e.union(glow_reach(0.0, 0.0, h * FLASH[1] + FLASH[2], FLASH[3]));
-    e = e.union(glow_reach(0.0, -h * LIGHT_A[0], LIGHT_A[1] + LIGHT_A[2] * kk, LIGHT_A[3]));
-    e = e.union(glow_reach(0.0, -h * LIGHT_B[0], LIGHT_B[1] + LIGHT_B[2] * kk, LIGHT_B[3]));
+    let mut lit = e;
+    // the collar of leaves
     let len = (COLLAR_LEN[0] + w * COLLAR_LEN[1]) * COLLAR.iter().map(|c| c[2]).fold(0.0, f64::max);
     let lw = w * 0.5;
-    e = e.union(rect([-lw - len / 2.0, lw + len / 2.0], [-1.0 - len / 2.0, -1.0 + len / 2.0]).grow(leaf_reach(len)));
-    e = e.union(glow_reach(0.0, COLLAR_GLOW[0], w + COLLAR_GLOW[1], COLLAR_GLOW[2]));
+    let collar = rect([-lw - len / 2.0, lw + len / 2.0], [-1.0 - len / 2.0, -1.0 + len / 2.0]).grow(leaf_reach(len));
+    lit = lit.union(collar);
+    e = e.union(collar);
+    let kk = h / SIZE;
     // chips as it rises and as it sinks
     if debris > 0.0 {
         for sp in [CHIP_RISE[0] + CHIP_RISE[1] * kk, CHIP_SINK] {
@@ -185,14 +186,21 @@ fn thorn_reach(k: f64, o: &Opts) -> Extent {
         e = e.union(dust(&f, LAND_SIZE[1]));
     }
     let f = Fly::over([hook * STAR_HOOK - STAR_X, hook * STAR_HOOK + STAR_X], [-h * STAR_Y[1], -h * STAR_Y[0]], [-STAR_VX, STAR_VX], [-STAR_VY[1], -STAR_VY[0]], STAR_LIFE[1]);
-    e = e.union(twinkle(&f, STAR_SIZE[1]));
+    let part = twinkle(&f, STAR_SIZE[1]);
+    lit = lit.union(part);
+    e = e.union(part);
+    let mut px = BODY_PX * h * w;
     if o.num("motes") > 0.0 {
         let f = Fly::over([-MOTE_X, MOTE_X], [-h * MOTE_Y[1], -MOTE_Y[0]], [-MOTE_VX, MOTE_VX], [-MOTE_VY[1], -MOTE_VY[0]], MOTE_LIFE[1]);
-        e = e.union(mote(&f, 0.7));
+        let part = mote(&f, 0.7);
+        lit = lit.union(part);
+        e = e.union(part);
+        px += MOTE_PX * o.num("motes");
     }
     let gx = [lean_lo * GLINT_X[0] - w * GLINT_X[1].abs(), lean_hi * GLINT_X[0] + w * GLINT_X[1].abs()];
     let f = Fly::over(gx, [-h * GLINT_Y[1], -h * GLINT_Y[0]], [0.0; 2], [GLINT_VY; 2], GLINT_LIFE[1]);
-    e.union(twinkle(&f, GLINT_SIZE[1]))
+    let part = twinkle(&f, GLINT_SIZE[1]);
+    (e.union(part), lit.union(part), px)
 }
 
 // the seam along the floor and every thorn along it, the last one the biggest
@@ -200,11 +208,14 @@ fn extent(o: &Opts) -> Extent {
     let n = js::max(2.0, o.num("count"));
     let span = o.num("span");
     let last = X0 + span + X_JIT;
-    let mut e = box_reach(SEAM_FROM, -1.0, last + SEAM_PAST, 1.0);
-    e = e.union(glow_reach(SEAM_FROM, 0.0, SEAM_GLOW[0], SEAM_GLOW[1])).union(glow_reach(last + SEAM_PAST, 0.0, SEAM_GLOW[0], SEAM_GLOW[1]));
+    let seam = box_reach(SEAM_FROM, -1.0, last + SEAM_PAST, 1.0);
+    let gl = o.num("thorns_glow");
+    let mut e = seam.union(halo_reach(seam, SEAM_PX, gl));
     for i in 0..n as usize {
         let x = X0 + i as f64 * (span / (n - 1.0));
-        e = e.union(thorn_reach(i as f64 / (n - 1.0), o).plus(rect([x - X_JIT, x + X_JIT], [0.0; 2])));
+        let at = rect([x - X_JIT, x + X_JIT], [0.0; 2]);
+        let (all, lit, px) = thorn_reach(i as f64 / (n - 1.0), o);
+        e = e.union(all.plus(at)).union(halo_reach(lit.plus(at), px * n.min(4.0), gl));
     }
     e
 }
@@ -347,7 +358,7 @@ struct Thorns {
     s: Vec<u32>,
     r: Rng,
     ps: Particles,
-    lights: Lights,
+    glow: f64,
     chips: Vec<Chip>,
     list: Vec<Thorn>,
     reach: f64,
@@ -366,6 +377,7 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
     let (span, hs, ws, pace) = (o.num("span"), o.num("height"), o.num("width"), o.num("pace"));
     let pk = pace / 0.075;
     let ps = Particles::new(ParticlesOpts { rng: Some(r.clone()), ground: Some(Box::new(|_| 0.0)), sparks: Some(vec![g[3], g[2], g[1], g[0]]), ..Default::default() });
+    let glow = o.num("thorns_glow");
     let list: Vec<Thorn> = (0..n as usize)
         .map(|i| {
             let i = i as f64;
@@ -380,7 +392,7 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
         })
         .collect();
     let reach = list[list.len() - 1].x + SEAM_PAST;
-    Box::new(Thorns { c, g, s, r, ps, lights: Lights::new(), chips: Vec::new(), list, reach, t: 0.0, debris: o.num("debris"), dust: o.num("dust"), motes: o.num("motes") as usize })
+    Box::new(Thorns { c, g, s, r, ps, glow, chips: Vec::new(), list, reach, t: 0.0, debris: o.num("debris"), dust: o.num("dust"), motes: o.num("motes") as usize })
 }
 
 impl Thorns {
@@ -425,8 +437,6 @@ impl Sim for Thorns {
             let k = h / SIZE;
             if !self.list[i].up && t >= at {
                 self.list[i].up = true;
-                self.lights.add(x, -h * LIGHT_A[0], LIGHT_A[1] + LIGHT_A[2] * k, WHITE, LIGHT_A[3], 0.08);
-                self.lights.add(x, -h * LIGHT_B[0], LIGHT_B[1] + LIGHT_B[2] * k, g[2], LIGHT_B[3], 0.4);
                 self.chip(x, CHIP_RISE[0] + CHIP_RISE[1] * k, (3.0 + js::round(5.0 * k)) * self.debris);
                 let mut j = 0.0;
                 while j < (10.0 + 18.0 * k) * self.debris {
@@ -506,7 +516,6 @@ impl Sim for Thorns {
             ch.fall(dt);
         }
         self.ps.update(dt);
-        self.lights.update(dt);
     }
 
     fn has_draw_back(&self) -> bool {
@@ -518,22 +527,22 @@ impl Sim for Thorns {
         let run = ease::out_cubic(clamp01((t - 0.04) / 0.5)) * self.reach;
         let fade = 1.0 - smooth(1.9, 2.3, t);
         let mut x = -2.0;
-        while x <= run {
-            let hot = clamp01(1.0 - (run - x) / 18.0) * (1.0 - smooth(0.6, 1.2, t));
-            let h = rand!(x, 31);
-            p.dot(x, 0.0, if hot > 0.4 { g[3] } else if hot > 0.1 { g[2] } else { s[0] }, fade);
-            if h < 0.5 {
-                p.dot(x, 1.0, s[1], fade * 0.8);
+        p.glowing(self.glow, |p| {
+            while x <= run {
+                let hot = clamp01(1.0 - (run - x) / 18.0) * (1.0 - smooth(0.6, 1.2, t));
+                let h = rand!(x, 31);
+                // only the hot head of the seam throws light
+                p.glowing(if hot > 0.1 { hot } else { 0.0 }, |p| p.dot(x, 0.0, if hot > 0.4 { g[3] } else if hot > 0.1 { g[2] } else { s[0] }, fade));
+                if h < 0.5 {
+                    p.glowing(0.0, |p| p.dot(x, 1.0, s[1], fade * 0.8));
+                }
+                if h < 0.15 {
+                    p.glowing(0.0, |p| p.dot(x, -1.0, s[4], fade));
+                }
+                x += 1.0;
             }
-            if h < 0.15 {
-                p.dot(x, -1.0, s[4], fade);
-            }
-            if hot > 0.3 && (js::i32(x) & 3) == 0 {
-                p.glow(x, 0.0, 6.0, g[2], 0.3 * hot);
-            }
-            x += 1.0;
-        }
-        self.ps.draw(p, Some(Pass::Back));
+        });
+        p.glowing(self.glow, |p| self.ps.draw(p, Some(Pass::Back)));
     }
 
     fn draw(&mut self, p: &mut Painter, _t: f64, _o: &Opts) {
@@ -544,27 +553,26 @@ impl Sim for Thorns {
             if gr <= 0.0 || k >= 1.0 {
                 continue;
             }
-            thorn(p, th, th.h * gr, c, t - th.at < 0.035, k * th.h * 1.05);
-            if t - th.at < 0.3 {
-                p.glow(th.x, -th.h * FLASH[0] * gr, th.h * FLASH[1] + FLASH[2], g[2], FLASH[3] * (1.0 - (t - th.at) / 0.3));
-            }
+            // a thorn lights up as it punches through, then goes dark
+            let rising = js::max(0.0, 1.0 - (t - th.at) / FLASH);
+            p.glowing(self.glow * rising, |p| thorn(p, th, th.h * gr, c, t - th.at < 0.035, k * th.h * 1.05));
             // a collar of leaves round its foot
             let lk = clamp01((t - th.at - 0.04) / 0.18) * (1.0 - k);
             let lw = th.w * 0.5;
             if lk > 0.05 {
-                for [sd, a0, sz] in COLLAR {
-                    let la = a0 + sd * 0.25 * (1.0 - lk) + js::sin(t * 4.0 + th.x) * 0.06;
-                    let l = (COLLAR_LEN[0] + th.w * COLLAR_LEN[1]) * sz * lk;
-                    draw_leaf(p, th.x + sd * lw + js::cos(la) * l * 0.5, -1.0 + js::sin(la) * l * 0.5, l, COLLAR_WID[0] + th.w * COLLAR_WID[1] * sz, la, 0.35, &[g[0], g[1], g[2], g[3]], 1.0);
-                }
+                p.glowing(self.glow, |p| {
+                    for [sd, a0, sz] in COLLAR {
+                        let la = a0 + sd * 0.25 * (1.0 - lk) + js::sin(t * 4.0 + th.x) * 0.06;
+                        let l = (COLLAR_LEN[0] + th.w * COLLAR_LEN[1]) * sz * lk;
+                        draw_leaf(p, th.x + sd * lw + js::cos(la) * l * 0.5, -1.0 + js::sin(la) * l * 0.5, l, COLLAR_WID[0] + th.w * COLLAR_WID[1] * sz, la, 0.35, &[g[0], g[1], g[2], g[3]], 1.0);
+                    }
+                });
             }
-            p.glow(th.x, COLLAR_GLOW[0], th.w + COLLAR_GLOW[1], g[2], COLLAR_GLOW[2] * lk);
         }
         for ch in &self.chips {
             draw_rock(p, ch.x, ch.y, ch.s, ch.a, &ch.pts, s, js::min(1.0, ch.life / 0.25), false);
         }
-        self.ps.draw(p, Some(Pass::Front));
-        self.lights.draw(p);
+        p.glowing(self.glow, |p| self.ps.draw(p, Some(Pass::Front)));
     }
 }
 

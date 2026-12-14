@@ -1,4 +1,4 @@
-use pixelfx::core::bounds::{box_reach, glow_reach, rect, reach};
+use pixelfx::core::bounds::{box_reach, glow_reach, halo_reach, rect, reach};
 use pixelfx::core::fx::Step;
 use pixelfx::core::js;
 use pixelfx::core::*;
@@ -23,18 +23,20 @@ pub static EFFECT: Effect = Effect {
             "plumes": 5,
             "specks": 30,
             "pockets": 6,
-            "glow": 1,
+            "cloud_glow": 1,
+            "specks_glow": 1,
             "seed": 3
         }"##,
-        steps: &[("spread", Step::Num(0.05)), ("height", Step::Num(0.05)), ("density", Step::Num(0.05)), ("glow", Step::Num(0.1))],
+        steps: &[("spread", Step::Num(0.05)), ("height", Step::Num(0.05)), ("density", Step::Num(0.05))],
         controls: &[
             Control { key: "spread", label: "Spread", group: "Cloud", help: "How far the gas creeps out along the floor.", kind: ControlKind::Num { min: 0.4, max: 1.0, step: 0.05 } },
             Control { key: "height", label: "Cloud height", group: "Cloud", help: "How tall the sheets of gas rise.", kind: ControlKind::Num { min: 0.5, max: 1.4, step: 0.05 } },
             Control { key: "density", label: "Gas density", group: "Cloud", help: "How thick and opaque the gas is.", kind: ControlKind::Num { min: 0.4, max: 1.5, step: 0.05 } },
+            Control { key: "pockets", label: "Light pockets", group: "Cloud", help: "Pockets of light wandering inside the cloud.", kind: ControlKind::Count { min: 0, max: 12 } },
+            Control::glow("cloud_glow", "Cloud"),
             Control { key: "plumes", label: "Plumes", group: "Plumes", help: "Ribbons of gas twisting up off the cloud.", kind: ControlKind::Count { min: 0, max: 12 } },
             Control { key: "specks", label: "Specks", group: "Specks", help: "Twinkling specks drifting out through the gas.", kind: ControlKind::Count { min: 0, max: 60 } },
-            Control { key: "pockets", label: "Light pockets", group: "Light", help: "Pockets of light wandering inside the cloud.", kind: ControlKind::Count { min: 0, max: 12 } },
-            Control { key: "glow", label: "Glow", group: "Light", help: "Strength of the light inside the gas.", kind: ControlKind::Num { min: 0.0, max: 1.5, step: 0.1 } },
+            Control::glow("specks_glow", "Specks"),
             Control { key: "palette", label: "Gas colours", group: "Colour", help: "Ramp of the gas, dark to bright.", kind: ControlKind::Palette },
         ],
         ..Meta::DEFAULT
@@ -70,7 +72,8 @@ const TONGUE_H: [f64; 2] = [0.75, 0.45];
 const CURL_R: [f64; 2] = [1.8, 0.22];
 const CURL_BACK: f64 = 0.6;
 const CURL_W: f64 = 1.6;
-// the soft line of light on the floor (height, radius, strength; spacing) and the pockets of light in the gas
+// the soft line of light on the floor (height, radius, strength; spacing) and the pockets of light in the gas: light
+// with no pixels of its own, at the cloud's glow
 const FLOOR_GLOW: [f64; 3] = [-3.0, 30.0, 0.14];
 const FLOOR_STEP: f64 = 22.0;
 const POCKET_X: [f64; 2] = [0.2, 0.7];
@@ -86,20 +89,20 @@ const PLUME_AMP: [f64; 2] = [3.0, 5.0];
 const PLUME_W: [f64; 2] = [0.6, 2.2];
 const PLUME_BASE: f64 = 14.0;
 const PLUME_TAIL: f64 = 10.0;
-// the specks: where they start, how fast they drift, how high they sit, how they bob, how long they live, their glow
+// the specks: where they start, how fast they drift, how high they sit, how they bob, how long they live, how many sit in one block of the halo's cells
 const SPECK_X: [f64; 2] = [0.05, 0.7];
 const SPECK_DRIFT: [f64; 2] = [6.0, 14.0];
 const SPECK_Y: [f64; 2] = [2.0, 20.0];
 const SPECK_BOB: f64 = 2.0;
 const SPECK_LIFE: [f64; 2] = [1.5, 2.6];
-const SPECK_GLOW: [f64; 2] = [4.0, 0.3];
+const SPECK_PX: f64 = 0.4;
 // the haze over it all: height, radius as a fraction of the spread, strength
 const HAZE: [f64; 3] = [-6.0, 0.9, 0.1];
 
 // the sheets of gas and their curls, the plumes and specks above them, and the lights
 fn extent(o: &Opts) -> Extent {
     let e = SPREAD * o.num("spread");
-    let gl = o.num("glow");
+    let gl = o.num("cloud_glow");
     let hmax = sheets(o).iter().fold(0.0, |m, s| f64::max(m, s.h));
     // a curl's stroke reaches (1 - CURL_BACK) of its radius past a tongue's tip
     let curl = CURL_R[0] + CURL_R[1] * hmax * TONGUE_H[0];
@@ -119,7 +122,8 @@ fn extent(o: &Opts) -> Extent {
     }
     if o.num("specks") > 0.0 {
         let x = SPECK_X[1] * e + SPECK_DRIFT[1] * SPECK_LIFE[1];
-        g = g.union(rect([-x, x], [-SPECK_Y[1] - SPECK_BOB, SPECK_BOB - SPECK_Y[0]]).plus(glow_reach(0.0, 0.0, SPECK_GLOW[0], SPECK_GLOW[1]).union(reach(0.0, 0.0, 0.5))));
+        let seen = rect([-x, x], [-SPECK_Y[1] - SPECK_BOB, SPECK_BOB - SPECK_Y[0]]).plus(reach(0.0, 0.0, 0.5));
+        g = g.union(halo_reach(seen, SPECK_PX * o.num("specks"), o.num("specks_glow")));
     }
     g
 }
@@ -278,7 +282,6 @@ fn specks(p: &mut Painter, c: &[u32], e: f64, t: f64, seed: f64, n: usize) {
             return;
         }
         p.dot(x, y, if a > 0.7 { c[7] } else { c[6] }, a * 1.3);
-        p.glow(x, y, SPECK_GLOW[0], c[6], SPECK_GLOW[1] * a);
     });
 }
 
@@ -292,7 +295,7 @@ pub fn draw_back(p: &mut Painter, t: f64, o: &Opts) {
     let c = fit(&o.ramp("palette"), 8);
     let e = SPREAD * o.num("spread");
     let seed = o.num("seed");
-    let gl = o.num("glow");
+    let gl = o.num("cloud_glow");
     let pulse = 0.85 + 0.15 * js::sin((TAU * t * 2.0) / D);
     // lit from within, low down: a soft line of light along the floor under it all
     let mut x = -e;
@@ -328,7 +331,7 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
         }
     }
     p.on(Layer::Base);
-    specks(p, &c, e, t, seed * 11.0 + 5.0, o.num("specks") as usize);
-    p.glow(0.0, HAZE[0], e * HAZE[1], c[5], HAZE[2] * o.num("glow"));
+    p.glowing(o.num("specks_glow"), |p| specks(p, &c, e, t, seed * 11.0 + 5.0, o.num("specks") as usize));
+    p.glow(0.0, HAZE[0], e * HAZE[1], c[5], HAZE[2] * o.num("cloud_glow"));
 }
 

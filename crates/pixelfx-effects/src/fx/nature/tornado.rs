@@ -1,5 +1,5 @@
 use super::lib_::{draw_leaf, draw_rock, leaf_reach, rock_r, stone_shape};
-use pixelfx::core::bounds::{glow_reach, rect};
+use pixelfx::core::bounds::{glow_reach, halo_reach, rect};
 use pixelfx::core::fx::Step;
 use pixelfx::core::js;
 use pixelfx::core::*;
@@ -27,6 +27,7 @@ pub static EFFECT: Effect = Effect {
             "debris": 24,
             "dust_n": 40,
             "lightning": 1,
+            "funnel_glow": 1,
             "seed": 4
         }"##,
         steps: &[("width", Step::Num(0.05)), ("sway", Step::Num(0.05)), ("lightning", Step::Num(0.05))],
@@ -36,11 +37,12 @@ pub static EFFECT: Effect = Effect {
             Control { key: "sway", label: "Snaking", group: "Funnel", help: "How far the funnel snakes from side to side.", kind: ControlKind::Num { min: 0.0, max: 1.5, step: 0.05 } },
             Control { key: "bands", label: "Wind bands", group: "Funnel", help: "Streaks of wind wrapped round the funnel.", kind: ControlKind::Count { min: 10, max: 100 } },
             Control { key: "palette", label: "Wind colours", group: "Funnel", help: "Ramp of the wind, dark to bright.", kind: ControlKind::Palette },
+            Control { key: "lightning", label: "Lightning", group: "Funnel", help: "How strongly the crown flickers with lightning.", kind: ControlKind::Num { min: 0.0, max: 1.0, step: 0.05 } },
+            Control::glow("funnel_glow", "Funnel"),
             Control { key: "debris", label: "Debris", group: "Debris", help: "Leaves, twigs and pebbles whirling round it.", kind: ControlKind::Count { min: 0, max: 60 } },
             Control { key: "leaves", label: "Leaf colours", group: "Debris", help: "Autumn and green leaf ramps, four colours each.", kind: ControlKind::Palette },
             Control { key: "dust_n", label: "Dust", group: "Dust", help: "Dust boiling round the foot.", kind: ControlKind::Count { min: 0, max: 80 } },
             Control { key: "dust", label: "Dust colours", group: "Dust", help: "Ramp of the dust at the foot.", kind: ControlKind::Palette },
-            Control { key: "lightning", label: "Lightning", group: "Light", help: "How strongly the crown flickers with lightning.", kind: ControlKind::Num { min: 0.0, max: 1.0, step: 0.05 } },
         ],
         ..Meta::DEFAULT
     },
@@ -71,15 +73,18 @@ const CROWN_RR: [f64; 2] = [0.4, 1.15];
 const CROWN_TH: [f64; 2] = [3.2, 6.0];
 const CROWN_LIFT: [f64; 2] = [-4.0, 3.0];
 const CROWN_SINK: f64 = 5.0;
-// the lightning's bolt, from and to either side of the crown, how jagged and how deep; the glow round the crown
-// (height, radius, strength) and the pale column and the pool at the foot
+// the lightning's bolt, from and to either side of the crown, how jagged and how deep
 const BOLT_FROM: [f64; 2] = [-18.0, -6.0];
 const BOLT_TO: [f64; 2] = [16.0, 2.0];
 const BOLT_JAG: f64 = 0.3;
 const BOLT_DEPTH: f64 = 3.0;
-const CROWN_GLOW: [f64; 3] = [-2.0, 70.0, 0.45];
+// the pale column along the funnel (from and to, as a share of its height; radius, strength) and the pool at its foot
+// (height, radius, strength): light with no pixels of its own, at the funnel's glow
 const COLUMN: [f64; 4] = [0.1, 0.9, 26.0, 0.08];
 const POOL: [f64; 3] = [-2.0, 30.0, 0.12];
+// the pixels that can sit within one block of the halo's cells: a band's head, the lit crown and the bolt
+const HEAD_PX: f64 = 0.15;
+const CROWN_PX: f64 = 600.0;
 // the debris: where it starts and ends up the funnel, how far out it can be flung (as it spirals in, from the funnel
 // as it flares: base, fling, padding) and how far up it is flung, and the leaves, twigs and stones
 const DEB_U: [f64; 2] = [0.03, 0.98];
@@ -138,7 +143,8 @@ fn extent(o: &Opts) -> Extent {
     let r1 = radius(1.0, fat);
     let y0 = -fh + CROWN_Y;
     let mut e = rect(wide(all, r1), [-fh.ceil() + 2.0, 0.0]).grow(1.0);
-    // wind bands
+    let gl = o.num("funnel_glow");
+    // wind bands, a white head on each
     if o.num("bands") > 0.0 {
         let (mut rb, mut up, mut down) = (0.0f64, 0.0f64, 0.0f64);
         for i in 0..=100 {
@@ -148,7 +154,8 @@ fn extent(o: &Opts) -> Extent {
             up = up.min(-u * fh - r * SY);
             down = down.max(-u * fh + r * SY);
         }
-        e = e.union(rect(wide(all, rb), [up, down]).grow(1.0).plus(glow_reach(0.0, 0.0, 5.0, 0.3)));
+        let seen = rect(wide(all, rb), [up, down]).grow(1.0);
+        e = e.union(seen).union(halo_reach(seen, HEAD_PX * o.num("bands"), gl));
     }
     // the crown
     let rr = r1 * CROWN_RR[1];
@@ -190,14 +197,16 @@ fn extent(o: &Opts) -> Extent {
     e = e.union(rect(wide(foot, hop), [-GRIT_SWAY - GRIT_VY[1] * GRIT_VY[1] / (4.0 * GRIT_G), 0.0]).grow(0.5));
     e = e.union(rect(wide(foot, SCUFF_R[1]), [0.5 - SCUFF_R[1] * SCUFF_FLAT, 0.5 + SCUFF_R[1] * SCUFF_FLAT]).grow(0.5));
     // light: the pale column, the pool at its foot, the crown's lightning
-    e = e.union(rect(all, [-fh * COLUMN[1], -fh * COLUMN[0]]).plus(glow_reach(0.0, 0.0, COLUMN[2], COLUMN[3])));
-    e = e.union(rect(foot, [POOL[0]; 2]).plus(glow_reach(0.0, 0.0, POOL[1], POOL[2])));
+    e = e.union(rect(all, [-fh * COLUMN[1], -fh * COLUMN[0]]).plus(glow_reach(0.0, 0.0, COLUMN[2], COLUMN[3] * gl)));
+    e = e.union(rect(foot, [POOL[0]; 2]).plus(glow_reach(0.0, 0.0, POOL[1], POOL[2] * gl)));
     let lightning = o.num("lightning");
     if lightning > 0.0 {
         let len = js::hypot(BOLT_TO[0] - BOLT_FROM[0], BOLT_TO[1] - BOLT_FROM[1]);
         let dev = (0..BOLT_DEPTH as usize).map(|d| BOLT_JAG * len * js::pow(0.5 + BOLT_JAG, d as f64)).sum::<f64>();
-        e = e.union(rect([top[0] + BOLT_FROM[0] - dev, top[1] + BOLT_TO[0] + dev], [-fh + BOLT_FROM[1] - dev, -fh + BOLT_TO[1] + dev]).grow(1.0));
-        e = e.union(rect(top, [-fh + CROWN_GLOW[0]; 2]).plus(glow_reach(0.0, 0.0, CROWN_GLOW[1], CROWN_GLOW[2] * lightning)));
+        let bolt = rect([top[0] + BOLT_FROM[0] - dev, top[1] + BOLT_TO[0] + dev], [-fh + BOLT_FROM[1] - dev, -fh + BOLT_TO[1] + dev]).grow(1.0);
+        // the crown it lights, and the bolt
+        let lit = bolt.union(rect(wide(top, rr), [y0 + lift[0] - rr * SY - tt, y0 + lift[1] + rr * SY + tt]).grow(1.0));
+        e = e.union(bolt).union(halo_reach(lit, CROWN_PX, gl * lightning.min(1.0)));
     }
     e
 }
@@ -212,6 +221,7 @@ struct Geo {
     bits: usize,
     dust: usize,
     lightning: f64,
+    glow: f64,
 }
 impl Geo {
     fn ax(&self, u: f64) -> f64 {
@@ -231,6 +241,7 @@ fn geo(o: &Opts, t: f64) -> Geo {
         bits: o.num("debris") as usize,
         dust: o.num("dust_n") as usize,
         lightning: o.num("lightning"),
+        glow: o.num("funnel_glow"),
     }
 }
 
@@ -319,11 +330,14 @@ fn bands(p: &mut Painter, c: &[u32], g: Geo, t: f64, seed: f64, back: bool) {
                 if back {
                     i = std::cmp::max(1, i - 2);
                 }
-                if k < 0.5 {
-                    p.dot(x, y, c[i as usize], 1.0);
-                } else {
-                    p.blend(x, y, c[i as usize], 2.0 * (1.0 - k));
-                }
+                // only a band's white head throws light
+                p.glowing(0.0, |p| {
+                    if k < 0.5 {
+                        p.dot(x, y, c[i as usize], 1.0);
+                    } else {
+                        p.blend(x, y, c[i as usize], 2.0 * (1.0 - k));
+                    }
+                });
             }
             s += 0.5 / js::max(2.0, rad);
         }
@@ -331,7 +345,6 @@ fn bands(p: &mut Painter, c: &[u32], g: Geo, t: f64, seed: f64, back: bool) {
             let hx = cx + rad * js::cos(head);
             let hy = y0 + rad * SY * js::sin(head);
             p.dot(hx, hy, WHITE, 1.0);
-            p.glow(hx, hy, 5.0, c[6], 0.3);
         }
     }
 }
@@ -505,8 +518,8 @@ pub fn draw_back(p: &mut Painter, t: f64, o: &Opts) {
     let f = flash_at(t) * g.lightning;
     let seed = o.num("seed");
     skirt(p, &d, g, t, seed * 5.0 + 1.0, true);
-    crown(p, &c, g, t, seed * 7.0 + 2.0, true, f);
-    bands(p, &c, g, t, seed * 3.0 + 5.0, true);
+    p.glowing(g.glow * f.min(1.0), |p| crown(p, &c, g, t, seed * 7.0 + 2.0, true, f));
+    p.glowing(g.glow, |p| bands(p, &c, g, t, seed * 3.0 + 5.0, true));
     debris(p, &fit(&o.ramp("leaves"), 8), g, t, seed * 11.0 + 3.0, true, &c);
     p.on(Layer::Base);
     body(p, &c, &d, g, t, seed);
@@ -519,19 +532,18 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
     let f = flash_at(t) * g.lightning;
     let cx = g.ax(1.0);
     let seed = o.num("seed");
-    bands(p, &c, g, t, seed * 3.0 + 5.0, false);
-    crown(p, &c, g, t, seed * 7.0 + 2.0, false, f);
+    p.glowing(g.glow, |p| bands(p, &c, g, t, seed * 3.0 + 5.0, false));
+    p.glowing(g.glow * f.min(1.0), |p| crown(p, &c, g, t, seed * 7.0 + 2.0, false, f));
     p.on(Layer::Front);
     skirt(p, &d, g, t, seed * 5.0 + 1.0, false);
     p.on(Layer::Base);
     debris(p, &fit(&o.ramp("leaves"), 8), g, t, seed * 11.0 + 3.0, false, &c);
     // light: a soft pale column, a cold pool at its foot, the crown's lightning
-    p.glow_line(g.ax(COLUMN[0]), -g.fh * COLUMN[0], cx, -g.fh * COLUMN[1], COLUMN[2], c[5], COLUMN[3]);
-    p.glow(g.ax(0.0), POOL[0], POOL[1], d[3], POOL[2]);
+    p.glow_line(g.ax(COLUMN[0]), -g.fh * COLUMN[0], cx, -g.fh * COLUMN[1], COLUMN[2], c[5], COLUMN[3] * g.glow);
+    p.glow(g.ax(0.0), POOL[0], POOL[1], d[3], POOL[2] * g.glow);
     if f > 0.05 {
         let r = rng!(seed, 99, (t / DUR * 7.0).floor());
         let path = bolt(&r, cx + BOLT_FROM[0], -g.fh + BOLT_FROM[1], cx + BOLT_TO[0], -g.fh + BOLT_TO[1], BOLT_JAG, BOLT_DEPTH);
-        p.polyline(&path, if f > 0.6 { WHITE } else { c[7] }, js::min(1.0, f * 1.5));
-        p.glow(cx, -g.fh + CROWN_GLOW[0], CROWN_GLOW[1], c[7], CROWN_GLOW[2] * f);
+        p.glowing(g.glow, |p| p.polyline(&path, if f > 0.6 { WHITE } else { c[7] }, js::min(1.0, f * 1.5)));
     }
 }

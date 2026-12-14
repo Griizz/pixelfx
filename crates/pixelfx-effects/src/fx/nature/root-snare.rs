@@ -2,7 +2,7 @@
 // pieces, mist and light) is adapted from Sprite Fusion's open-source ice freeze (https://www.spritefusion.com/pixel-art-vfx/ice),
 // MIT License, Copyright (c) 2026 Hugo Duprez.
 use super::lib_::{draw_leaf, draw_rock, floor_crack, leaf_reach, rock_r, stone_shape, FLOOR_DEPTH, FLOOR_STEP};
-use pixelfx::core::bounds::{box_reach, dust, glow_reach, grit, mote, rect, smoke, twinkle, Fly};
+use pixelfx::core::bounds::{box_reach, dust, glow_reach, grit, halo_reach, mote, reach as around, rect, smoke, twinkle, Fly};
 use pixelfx::core::fx::Step;
 use pixelfx::core::js;
 use pixelfx::core::*;
@@ -31,6 +31,7 @@ pub static EFFECT: Effect = Effect {
             "snap_dust": 8,
             "crumble": 4,
             "mist": 10,
+            "roots_glow": 1,
             "seed": 7
         }"##,
         steps: &[("reach", Step::Num(0.05)), ("length", Step::Num(0.05)), ("turns", Step::Num(0.05))],
@@ -40,11 +41,12 @@ pub static EFFECT: Effect = Effect {
             Control { key: "length", label: "Length", group: "Roots", help: "How high the roots climb the legs.", kind: ControlKind::Num { min: 0.6, max: 1.5, step: 0.05 } },
             Control { key: "turns", label: "Spiral turns", group: "Roots", help: "How many times each root winds round the legs.", kind: ControlKind::Num { min: 0.6, max: 1.6, step: 0.05 } },
             Control { key: "palette", label: "Bark colours", group: "Roots", help: "Ramp of the bark, dark to bright.", kind: ControlKind::Palette },
+            Control { key: "glow", label: "Glow colours", group: "Roots", help: "Ramp of the mossy light seeping from the cracks.", kind: ControlKind::Palette },
+            Control::glow("roots_glow", "Roots"),
             Control { key: "chips", label: "Burst chips", group: "Debris", help: "Chips of floor thrown up as each root bursts out.", kind: ControlKind::Count { min: 0, max: 10 } },
             Control { key: "snap_dust", label: "Snap dust", group: "Debris", help: "Dust shaken out when the roots cinch tight.", kind: ControlKind::Count { min: 0, max: 20 } },
             Control { key: "crumble", label: "Crumble spacing", group: "Debris", help: "Gap between bark pieces along each root when it breaks; smaller means more pieces.", kind: ControlKind::Count { min: 2, max: 10 } },
             Control { key: "mist", label: "Mist", group: "Debris", help: "Puffs of mist as the roots crumble.", kind: ControlKind::Count { min: 0, max: 24 } },
-            Control { key: "glow", label: "Glow colours", group: "Light", help: "Ramp of the mossy light seeping from the cracks.", kind: ControlKind::Palette },
         ],
         ..Meta::DEFAULT
     },
@@ -92,19 +94,17 @@ const ROOT_W: [f64; 2] = [1.4, 3.6];
 const ROOT_EDGE: f64 = 0.35;
 const LEAF: [f64; 2] = [5.0, 1.6];
 const LEAF_AT: [f64; 2] = [2.0, -2.0];
-// the cracks in the floor (length, glow radius and strength) and the glow it holds in (height, radius, strength)
+// the cracks in the floor (length) and the light it holds in (height, radius, strength): light with no pixels of its own
 const CRACK_LEN: [f64; 2] = [18.0, 26.0];
-const CRACK_GLOW: [f64; 2] = [6.0, 0.3];
 const HOLD_A: [f64; 3] = [-12.0, 30.0, 0.3];
 const HOLD_B: [f64; 3] = [-1.0, 22.0, 0.16];
-// the glints as they cinch, and the lights when they burst, cinch and break (height, radius, strength)
+// the glints as they cinch, and the light where each root bursts (height, radius, strength; raw, at the roots' glow)
 const SNAP_SPARKS: [[f64; 2]; 3] = [[-8.0, -6.0], [8.0, -10.0], [-7.0, -15.0]];
 const SNAP_ARM: f64 = 5.0;
-const SNAP_K: f64 = 0.4;
+// the pixels that can sit within one block of the halo's cells: the lit seams along the cracks, a root's flash
+const SEAM_PX: f64 = 60.0;
+const ROOT_PX: f64 = 40.0;
 const BURST_LIGHT: [f64; 3] = [-4.0, 20.0, 0.35];
-const CINCH_LIGHT_A: [f64; 3] = [-10.0, 40.0, 0.5];
-const CINCH_LIGHT_B: [f64; 3] = [-10.0, 16.0, 0.4];
-const BREAK_LIGHT: [f64; 3] = [-10.0, 36.0, 0.4];
 // grit as the floor opens (spread, sideways speed, rise, life)
 const OPEN_GRIT: [f64; 5] = [22.0, 20.0, 30.0, 90.0, 0.9];
 const OPEN_GRIT_FROM: f64 = 4.0;
@@ -171,7 +171,7 @@ fn chip_reach(x: f64, y: [f64; 2], vx: f64, up: [f64; 2], life: f64, size: f64) 
     both.grow(rock_r(size))
 }
 
-// the roots and what clings to them, the cracks and lights, the chips and dust thrown out
+// the roots and what clings to them, the cracks and the light, the chips and dust thrown out
 fn extent(o: &Opts) -> Extent {
     let (reach, length) = (o.num("reach"), o.num("length"));
     let (r0, rad) = (R0[1] * reach, (R0[1] * reach).max(LEG[1]));
@@ -181,19 +181,26 @@ fn extent(o: &Opts) -> Extent {
     let mut e = rect([-rad, rad], [-rise, 0.0]).grow(w + 2.0);
     e = e.union(box_reach(-rad, -rise, rad, rad * SY));
     e = e.union(rect([-rad + LEAF_AT[0], rad + LEAF_AT[0]], [-rise + LEAF_AT[1], rad * SY + LEAF_AT[1]]).grow(leaf_reach(LEAF[0])));
-    // cracks, lights and glows
+    // cracks, glints and the light they cast
+    let gl = o.num("roots_glow");
     let c = CRACK_LEN[1] + FLOOR_STEP[1];
-    e = e.union(box_reach(-c, 0.0, c, FLOOR_DEPTH + 1.0));
+    let seams = box_reach(-c, 0.0, c, FLOOR_DEPTH + 1.0);
+    e = e.union(seams);
     for side in [-1.0, 1.0] {
-        e = e.union(glow_reach(side * c, FLOOR_DEPTH, CRACK_GLOW[0], CRACK_GLOW[1]));
-        e = e.union(glow_reach(side * r0, BURST_LIGHT[0], BURST_LIGHT[1], BURST_LIGHT[2]));
+        e = e.union(glow_reach(side * r0, BURST_LIGHT[0], BURST_LIGHT[1], BURST_LIGHT[2] * gl));
     }
-    for l in [CINCH_LIGHT_A, CINCH_LIGHT_B, BREAK_LIGHT, HOLD_A, HOLD_B] {
-        e = e.union(glow_reach(0.0, l[0], l[1], l[2]));
+    for l in [HOLD_A, HOLD_B] {
+        e = e.union(glow_reach(0.0, l[0], l[1], l[2] * gl));
     }
+    e = e.union(halo_reach(seams, SEAM_PX, gl));
+    let mut glints = Extent::ZERO;
     for [x, y] in SNAP_SPARKS {
-        e = e.union(glow_reach(x, y, 4.0 + 2.0 * js::round(SNAP_ARM), SNAP_K));
+        glints = glints.union(around(x, y, SNAP_ARM + 1.0));
     }
+    // the white flash along the roots as they let go
+    let flash = rect([-rad, rad], [-rise, 0.0]).plus(around(0.0, 0.0, 1.0));
+    e = e.union(halo_reach(glints.union(flash), ROOT_PX * o.num("roots"), gl));
+    e = e.union(glints);
     // grit as the floor opens, the dust at each burst, motes and stars while it holds
     let g = OPEN_GRIT;
     e = e.union(grit(&Fly::over([-g[0], g[0]], [-1.0; 2], [-g[1], g[1]], [-g[3], -g[2]], g[4]), 0.0, 1.0));
@@ -374,6 +381,7 @@ struct RootSnare {
     g: Vec<u32>,
     r: Rng,
     ps: Particles,
+    glow: f64,
     lights: Lights,
     chips: Vec<Chip>,
     roots: Vec<Root>,
@@ -391,7 +399,11 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
     let c = fit(&o.ramp("palette"), 8);
     let g = fit(&o.ramp("glow"), 4);
     let r = Rng::new(o.num("seed"));
-    let ps = Particles::new(ParticlesOpts { rng: Some(r.clone()), ground: Some(Box::new(|_| 0.0)), sparks: Some(vec![g[3], g[2], g[1], g[0]]), ..Default::default() });
+    let glow = o.num("roots_glow");
+    let mut ps = Particles::new(ParticlesOpts { rng: Some(r.clone()), ground: Some(Box::new(|_| 0.0)), sparks: Some(vec![g[3], g[2], g[1], g[0]]), ..Default::default() });
+    // the motes and stars that rise off the roots as they hold
+    ps.glow[P::MOTE as usize] = glow;
+    ps.glow[P::STAR as usize] = glow;
     let n = o.num("roots") as usize;
     let (reach, length, turns) = (o.num("reach"), o.num("length"), o.num("turns"));
     let roots = (0..n)
@@ -413,7 +425,7 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
     let c0 = floor_crack(&r, -1.0, l0);
     let l1 = r.range(CRACK_LEN[0], CRACK_LEN[1]);
     let c1 = floor_crack(&r, 1.0, l1);
-    Box::new(RootSnare { c, g, r, ps, lights: Lights::new(), chips: Vec::new(), roots, cracks: vec![c0, c1], t: 0.0, cinched: false, broken: false, chips_n: o.num("chips") as usize, snap_dust: o.num("snap_dust") as usize, crumble: o.num("crumble") as usize, mist: o.num("mist") as usize })
+    Box::new(RootSnare { c, g, r, ps, glow, lights: Lights::new(), chips: Vec::new(), roots, cracks: vec![c0, c1], t: 0.0, cinched: false, broken: false, chips_n: o.num("chips") as usize, snap_dust: o.num("snap_dust") as usize, crumble: o.num("crumble") as usize, mist: o.num("mist") as usize })
 }
 
 impl RootSnare {
@@ -462,13 +474,11 @@ impl Sim for RootSnare {
                     let size = r.range(BURST_DUST_SIZE[0], BURST_DUST_SIZE[1]);
                     self.ps.spawn(P::DUST, x, -1.0, vx, vy, life, c[5], size, 0.0, 0);
                 }
-                self.lights.add(x, BURST_LIGHT[0], BURST_LIGHT[1], g[2], BURST_LIGHT[2], 0.3);
+                self.lights.add(x, BURST_LIGHT[0], BURST_LIGHT[1], g[2], BURST_LIGHT[2] * self.glow, 0.3);
             }
         }
         if !self.cinched && t >= CINCH {
             self.cinched = true;
-            self.lights.add(0.0, CINCH_LIGHT_A[0], CINCH_LIGHT_A[1], g[3], CINCH_LIGHT_A[2], 0.3);
-            self.lights.add(0.0, CINCH_LIGHT_B[0], CINCH_LIGHT_B[1], WHITE, CINCH_LIGHT_B[2], 0.06);
             for _ in 0..self.snap_dust {
                 let x = r.range(-SNAP_DUST_X, SNAP_DUST_X);
                 let y = -r.range(0.0, SNAP_DUST_Y);
@@ -498,7 +508,6 @@ impl Sim for RootSnare {
         }
         if !self.broken && t >= BREAK {
             self.broken = true;
-            self.lights.add(0.0, BREAK_LIGHT[0], BREAK_LIGHT[1], g[2], BREAK_LIGHT[2], 0.25);
             // every root crumbles into bark chunks and splinters along its length
             for ri in 0..self.roots.len() {
                 let pts = path(&self.roots[ri], 1.0);
@@ -561,22 +570,21 @@ impl Sim for RootSnare {
         let open = ease::out_cubic(clamp01(t / 0.25));
         let hot = smooth(0.0, 0.3, t) * (1.0 - smooth(0.5, 1.4, t));
         let fade = 1.0 - smooth(DUR - 0.6, DUR - 0.15, t);
-        for cr in &self.cracks {
-            let m = js::max(2.0, (cr.len() as f64 * open).ceil()) as usize;
-            for k in 1..m {
-                let [x0, y0] = cr[k - 1];
-                let [x1, y1] = cr[k];
-                p.line(x0, y0 + 1.0, x1, y1 + 1.0, c[0], fade);
-                p.line(x0, y0, x1, y1, if hot > 0.5 { g[3] } else if hot > 0.2 { g[2] } else { c[1] }, fade);
-                if k % 2 == 0 {
-                    p.glow(x1, y1, CRACK_GLOW[0], g[2], CRACK_GLOW[1] * hot);
+        p.glowing(self.glow * hot, |p| {
+            for cr in &self.cracks {
+                let m = js::max(2.0, (cr.len() as f64 * open).ceil()) as usize;
+                for k in 1..m {
+                    let [x0, y0] = cr[k - 1];
+                    let [x1, y1] = cr[k];
+                    p.glowing(0.0, |p| p.line(x0, y0 + 1.0, x1, y1 + 1.0, c[0], fade));
+                    p.line(x0, y0, x1, y1, if hot > 0.5 { g[3] } else if hot > 0.2 { g[2] } else { c[1] }, fade);
                 }
             }
-        }
+        });
         let hold = smooth(0.3, CINCH, t) * (1.0 - smooth(BREAK, BREAK + 0.3, t)) * (0.8 + 0.2 * js::sin(t * 8.0));
         if hold > 0.0 {
-            p.glow(0.0, HOLD_A[0], HOLD_A[1], g[2], HOLD_A[2] * hold);
-            p.glow(0.0, HOLD_B[0], HOLD_B[1], g[3], HOLD_B[2] * hold);
+            p.glow(0.0, HOLD_A[0], HOLD_A[1], g[2], HOLD_A[2] * hold * self.glow);
+            p.glow(0.0, HOLD_B[0], HOLD_B[1], g[3], HOLD_B[2] * hold * self.glow);
         }
         if t < BREAK {
             for r in &self.roots {
@@ -585,7 +593,7 @@ impl Sim for RootSnare {
                 }
             }
         }
-        self.ps.draw(p, Some(Pass::Back));
+        p.glowing(1.0, |p| self.ps.draw(p, Some(Pass::Back)));
     }
 
     fn draw(&mut self, p: &mut Painter, _t: f64, _o: &Opts) {
@@ -611,27 +619,31 @@ impl Sim for RootSnare {
             // the snap as they cinch
             let e = t - CINCH;
             if e > 0.0 && e < 0.12 {
-                for [x, y] in SNAP_SPARKS {
-                    sparkle(p, x, y, SNAP_ARM * (1.0 - e / 0.12), c[7], g[3], SNAP_K);
-                }
+                p.glowing(self.glow, |p| {
+                    for [x, y] in SNAP_SPARKS {
+                        sparkle(p, x, y, SNAP_ARM * (1.0 - e / 0.12), c[7], g[3], 0.0);
+                    }
+                });
             }
             // the white flash just before they go
             let w = BREAK - t;
             if w > 0.0 && w < 0.05 {
-                for r in &self.roots {
-                    for q in path(r, 1.0) {
-                        if q.z >= 0.0 {
-                            p.px(q.x, q.y, WHITE);
+                p.glowing(self.glow, |p| {
+                    for r in &self.roots {
+                        for q in path(r, 1.0) {
+                            if q.z >= 0.0 {
+                                p.px(q.x, q.y, WHITE);
+                            }
                         }
                     }
-                }
+                });
             }
         }
         let bark = [c[0], c[1], c[2], c[2], c[3], c[4], c[5]];
         for ch in &self.chips {
             draw_rock(p, ch.x, ch.y, ch.s, ch.a, &ch.pts, &bark, js::min(1.0, ch.life / 0.25), false);
         }
-        self.ps.draw(p, Some(Pass::Front));
+        p.glowing(1.0, |p| self.ps.draw(p, Some(Pass::Front)));
         self.lights.draw(p);
     }
 }

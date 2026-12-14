@@ -2,7 +2,7 @@
 // glinting) is adapted from Sprite Fusion's open-source heal (https://www.spritefusion.com/pixel-art-vfx/heal),
 // MIT License, Copyright (c) 2026 Hugo Duprez.
 use super::lib_::{draw_leaf, leaf_reach};
-use pixelfx::core::bounds::{drift, dust, ellipse_reach, ember, glow_reach, grit, mote, reach, rect, twinkle, Fly};
+use pixelfx::core::bounds::{drift, dust, ellipse_reach, ember, glow_reach, grit, halo_reach, mote, reach, rect, twinkle, Fly};
 use pixelfx::core::fx::Step;
 use pixelfx::core::js;
 use pixelfx::core::*;
@@ -28,19 +28,21 @@ pub static EFFECT: Effect = Effect {
             "burst": 16,
             "crosses": 0.13,
             "motes": 0.35,
-            "glow": 1,
+            "plant_glow": 1,
+            "healing_light_glow": 1,
             "seed": 4
         }"##,
-        steps: &[("crosses", Step::Num(0.01)), ("motes", Step::Num(0.01)), ("glow", Step::Num(0.1))],
+        steps: &[("crosses", Step::Num(0.01)), ("motes", Step::Num(0.01))],
         controls: &[
             Control { key: "height", label: "Stem height", group: "Plant", help: "How tall the stem grows.", kind: ControlKind::Num { min: 20.0, max: 56.0, step: 1.0 } },
             Control { key: "petals", label: "Petals", group: "Plant", help: "Petals round the heart, each lifting away in turn.", kind: ControlKind::Count { min: 3, max: 12 } },
             Control { key: "petal", label: "Petal colours", group: "Plant", help: "Ramp of the petals.", kind: ControlKind::Palette },
             Control { key: "heart", label: "Heart colours", group: "Plant", help: "Ramp of the glowing golden heart.", kind: ControlKind::Palette },
+            Control::glow("plant_glow", "Plant"),
             Control { key: "burst", label: "Opening burst", group: "Healing light", help: "Motes thrown out when the bud opens.", kind: ControlKind::Count { min: 0, max: 40 } },
             Control { key: "crosses", label: "Light crosses", group: "Healing light", help: "How often crosses of light drift up.", kind: ControlKind::Num { min: 0.0, max: 0.5, step: 0.01 } },
             Control { key: "motes", label: "Drifting motes", group: "Healing light", help: "How often motes of light drift up.", kind: ControlKind::Num { min: 0.0, max: 0.8, step: 0.01 } },
-            Control { key: "glow", label: "Glow", group: "Healing light", help: "Strength of the healing glow and light column.", kind: ControlKind::Num { min: 0.0, max: 1.5, step: 0.1 } },
+            Control::glow("healing_light_glow", "Healing light"),
             Control { key: "palette", label: "Leaf colours", group: "Colour", help: "Ramp of the stem, leaves and light, dark to bright.", kind: ControlKind::Palette },
         ],
         ..Meta::DEFAULT
@@ -64,20 +66,17 @@ const STEM_LOW: f64 = 1.1;
 // the leaves on it (length, how far their centre sits off the stem, how far they overshoot)
 const LEAF: [f64; 2] = [12.0, 6.0];
 const LEAF_BACK: f64 = 1.6;
-// what hangs on the tip: the core's height above it, the bud (width, height; rise; glow), the petals, the heart
+// what hangs on the tip: the core's height above it, the bud (width, height; rise), the petals, the heart
 const CORE: f64 = 3.0;
 const BUD_W: [f64; 2] = [2.0, 2.5];
 const BUD_H: [f64; 2] = [3.5, 5.0];
 const BUD_RISE: f64 = 0.6;
-const BUD_GLOW: [f64; 3] = [8.0, 8.0, 0.25];
 const PETAL_E: [f64; 2] = [0.15, 0.2];
 const PETAL_L: [f64; 2] = [8.0, 12.0];
 const HEART_Y: f64 = 4.0;
 const HEART_R: f64 = 3.3;
-const HEART_GLOW: [f64; 2] = [16.0, 0.5];
-const HEART_HALO: [f64; 2] = [34.0, 0.2];
-const FLARE: [f64; 2] = [10.0, 0.6];
-// the column of light (glow, step, height, fade), the ring on the floor (start, growth, flatness, width), the floor line
+const FLARE: f64 = 10.0;
+// the column of light (radius and strength, step, height, fade), the ring on the floor (start, growth, flatness, width), the floor line
 const COLUMN: [f64; 2] = [22.0, 0.12];
 const COLUMN_STEP: f64 = 7.0;
 const COLUMN_TOP: f64 = 70.0;
@@ -86,11 +85,9 @@ const RING: [f64; 2] = [6.0, 30.0];
 const RING_FLAT: f64 = 0.18;
 const RING_W: f64 = 3.0;
 const FLOOR_W: [f64; 2] = [6.0, 16.0];
-const FLOOR_GLOW: [f64; 2] = [8.0, 0.2];
-const FLOOR_EVERY: f64 = 5.0;
-// the lights of the opening
-const LIGHT_A: [f64; 2] = [22.0, 0.45];
-const LIGHT_B: [f64; 2] = [70.0, 0.5];
+// the pixels that can sit within one block of the halo's cells: the bud, the crosses, motes and ring of the light
+const PLANT_PX: f64 = 120.0;
+const LIGHT_PX: f64 = 150.0;
 // the sprout's grit and dust
 const SPROUT_X: f64 = 3.0;
 const SPROUT_VX: f64 = 40.0;
@@ -113,13 +110,12 @@ const BURST_STAR_Y: f64 = 14.0;
 const BURST_STAR_LIFE: [f64; 2] = [0.3, 0.6];
 const BURST_STAR_SIZE: [f64; 2] = [1.0, 2.4];
 const BURST_STAR_VY: f64 = -6.0;
-// the crosses of light: where they start, how far they rise and wobble, their arm, their glow
+// the crosses of light: where they start, how far they rise and wobble, their arm
 const GLYPH_X: f64 = 22.0;
 const GLYPH_Y: [f64; 2] = [2.0, 36.0];
 const GLYPH_RISE: f64 = 24.0;
 const GLYPH_WOBBLE: f64 = 2.0;
 const GLYPH_L: [f64; 2] = [2.0, 3.0];
-const CROSS_GLOW: [f64; 3] = [5.0, 2.0, 0.35];
 // the drifting motes
 const MOTE_X: f64 = 20.0;
 const MOTE_Y: f64 = 8.0;
@@ -142,7 +138,7 @@ const FLY_STAR: [f64; 3] = [-8.0, 0.35, 1.8];
 // the tip of the stem, where the flower sits, and everything that is lit, thrown or lifted off it or the floor
 fn extent(o: &Opts) -> Extent {
     let h = o.num("height");
-    let (light, crosses, motes, burst) = (o.num("glow"), o.num("crosses") > 0.0, o.num("motes") > 0.0, o.num("burst") > 0.0);
+    let (light, crosses, motes, burst) = (o.num("healing_light_glow"), o.num("crosses") > 0.0, o.num("motes") > 0.0, o.num("burst") > 0.0);
     let xb = BEND + SWAY;
     // the tip when things leave it, and as the wilting stem lowers it while the heart still shows
     let tip = rect([-xb, xb], [-h, -h]);
@@ -154,15 +150,12 @@ fn extent(o: &Opts) -> Extent {
     e = e.union(stem).union(stem.plus(reach(0.0, 0.0, LEAF[1] * back + leaf_reach(LEAF[0] * back))));
     let (bud_w, bud_h) = (BUD_W[0] + BUD_W[1], BUD_H[0] + BUD_H[1]);
     e = e.union(top.plus(ellipse_reach(0.0, -BUD_RISE * bud_h, bud_w, bud_h)));
-    e = e.union(top.plus(glow_reach(0.0, -BUD_RISE * bud_h, BUD_GLOW[0] + BUD_GLOW[1], BUD_GLOW[2])));
+    let mut plant = top.plus(ellipse_reach(0.0, -BUD_RISE * bud_h, bud_w, bud_h));
     // the petals, the heart and its flare
     e = e.union(top.plus(reach(0.0, -CORE, PETAL_L[1] * 0.5 + leaf_reach(PETAL_L[1] + 1.0))));
-    e = e.union(top.plus(reach(0.0, -HEART_Y, HEART_R + 1.0)));
-    e = e.union(top.plus(glow_reach(0.0, -HEART_Y, HEART_GLOW[0], HEART_GLOW[1] * light)));
-    e = e.union(top.plus(glow_reach(0.0, -HEART_Y, HEART_HALO[0], HEART_HALO[1] * light)));
-    e = e.union(top.plus(glow_reach(0.0, -CORE, 4.0 + 2.0 * js::round(FLARE[0]), FLARE[1])));
-    e = e.union(tip.plus(glow_reach(0.0, -CORE, LIGHT_A[0], LIGHT_A[1])));
-    e = e.union(tip.plus(glow_reach(0.0, -CORE, LIGHT_B[0], LIGHT_B[1])));
+    let heart = top.plus(reach(0.0, -HEART_Y, HEART_R + 1.0));
+    plant = plant.union(heart);
+    e = e.union(heart);
     // the column of light, the ring and the line on the floor
     let mut y = 0.0;
     while y < COLUMN_TOP {
@@ -172,8 +165,9 @@ fn extent(o: &Opts) -> Extent {
     let ring = RING[0] + RING[1];
     e = e.union(ellipse_reach(0.0, 0.5, ring + RING_W, ring * RING_FLAT + RING_W));
     let fw = FLOOR_W[0] + FLOOR_W[1];
-    let gx = (fw / FLOOR_EVERY).floor() * FLOOR_EVERY;
-    e = e.union(rect([-fw, fw], [0.0, 0.0])).union(glow_reach(-gx, 0.0, FLOOR_GLOW[0], FLOOR_GLOW[1])).union(glow_reach(gx, 0.0, FLOOR_GLOW[0], FLOOR_GLOW[1]));
+    let floor = rect([-fw, fw], [0.0, 0.0]);
+    let mut lit = floor.union(ellipse_reach(0.0, 0.5, ring + RING_W, ring * RING_FLAT + RING_W)).union(tip.plus(reach(0.0, -CORE, FLARE + 1.0)));
+    e = e.union(floor);
     // the sprout's grit and dust
     let f = Fly::over([-SPROUT_X, SPROUT_X], [-1.0; 2], [-SPROUT_VX, SPROUT_VX], [-SPROUT_VY[1], -SPROUT_VY[0]], SPROUT_LIFE[1]);
     e = e.union(grit(&f, 0.0, 1.0));
@@ -189,12 +183,15 @@ fn extent(o: &Opts) -> Extent {
     e = e.union(tip.plus(twinkle(&f, BURST_STAR_SIZE[1])));
     // the crosses and motes that drift up round it
     if crosses {
-        let arm = glow_reach(0.0, 0.0, CROSS_GLOW[0] + GLYPH_L[1] * CROSS_GLOW[1], CROSS_GLOW[2]).union(reach(0.0, 0.0, GLYPH_L[1] + 1.0));
-        e = e.union(rect([-GLYPH_X - GLYPH_WOBBLE, GLYPH_X + GLYPH_WOBBLE], [-(GLYPH_Y[1] + GLYPH_RISE), -GLYPH_Y[0]]).plus(arm));
+        let seen = rect([-GLYPH_X - GLYPH_WOBBLE, GLYPH_X + GLYPH_WOBBLE], [-(GLYPH_Y[1] + GLYPH_RISE), -GLYPH_Y[0]]).plus(reach(0.0, 0.0, GLYPH_L[1] + 1.0));
+        lit = lit.union(seen);
+        e = e.union(seen);
     }
     if motes {
         let f = Fly::over([-MOTE_X, MOTE_X], [-MOTE_Y, 0.0], [-MOTE_VX, MOTE_VX], [-MOTE_VY[1], -MOTE_VY[0]], MOTE_LIFE[1]);
-        e = e.union(ember(&f, MOTE_SIZE));
+        let seen = ember(&f, MOTE_SIZE);
+        lit = lit.union(seen);
+        e = e.union(seen);
     }
     // the petals that let go, and the star each leaves
     let sin = js::sin(PI / 2.0 - FLY_E);
@@ -203,7 +200,8 @@ fn extent(o: &Opts) -> Extent {
     let path = drift(&f, [0.0; 2], [-FLY_LIFT; 2], FLY_DRAG[0], FLY_DRAG[1]).plus(Extent::new(sway, 0.0, sway, 0.0));
     let star = twinkle(&Fly::at(0.0, 0.0, FLY_STAR[1]).speed([0.0; 2], [FLY_STAR[0]; 2]), FLY_STAR[2]);
     e = e.union(tip.plus(path.plus(star.union(reach(0.0, 0.0, leaf_reach(FLY_LEAF[0]))))));
-    e
+    e = e.union(halo_reach(plant, PLANT_PX, o.num("plant_glow")));
+    e.union(halo_reach(lit, LIGHT_PX, light))
 }
 
 // a bevelled cross of light
@@ -225,7 +223,6 @@ fn cross(p: &mut Painter, x: f64, y: f64, l: f64, c: &[u32], a: f64, glint: bool
         }
         dy += 1.0;
     }
-    p.glow(x, y, CROSS_GLOW[0] + l * CROSS_GLOW[1], c[6], CROSS_GLOW[2] * a);
 }
 
 struct Petal {
@@ -259,7 +256,6 @@ struct HealingBloom {
     ht: Vec<u32>,
     r: Rng,
     ps: Particles,
-    lights: Lights,
     flying: Vec<Flying>,
     glyphs: Vec<Glyph>,
     petals: Vec<Petal>,
@@ -270,7 +266,7 @@ struct HealingBloom {
     burst: usize,
     crosses: f64,
     motes: f64,
-    light: f64,
+    glow: [f64; 2],
 }
 
 pub fn create(o: &Opts) -> Box<dyn Sim> {
@@ -286,7 +282,7 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
             Petal { az: (i / n_petals as f64) * TAU + 0.3, gone: false, at: LIFT + ((i * 0.37) % 1.0) * 0.55 }
         })
         .collect();
-    Box::new(HealingBloom { c, pt, ht, r, ps, lights: Lights::new(), flying: Vec::new(), glyphs: Vec::new(), petals, t: 0.0, popped: false, sprouted: false, h: o.num("height"), burst: o.num("burst") as usize, crosses: o.num("crosses"), motes: o.num("motes"), light: o.num("glow") })
+    Box::new(HealingBloom { c, pt, ht, r, ps, flying: Vec::new(), glyphs: Vec::new(), petals, t: 0.0, popped: false, sprouted: false, h: o.num("height"), burst: o.num("burst") as usize, crosses: o.num("crosses"), motes: o.num("motes"), glow: [o.num("plant_glow"), o.num("healing_light_glow")] })
 }
 
 impl HealingBloom {
@@ -370,8 +366,6 @@ impl Sim for HealingBloom {
         }
         if !self.popped && t >= OPEN - 0.12 {
             self.popped = true;
-            self.lights.add(top[0], top[1] - CORE, LIGHT_A[0], WHITE, LIGHT_A[1], 0.08);
-            self.lights.add(top[0], top[1] - CORE, LIGHT_B[0], ht[2], LIGHT_B[1], 0.8);
             for _ in 0..self.burst {
                 let a = r.range(0.0, TAU);
                 let sp = r.range(BURST_SP[0], BURST_SP[1]);
@@ -442,7 +436,6 @@ impl Sim for HealingBloom {
             q.fl += q.vf * dt;
         }
         self.ps.update(dt);
-        self.lights.update(dt);
     }
 
     fn has_draw_back(&self) -> bool {
@@ -455,24 +448,23 @@ impl Sim for HealingBloom {
         // a column of soft healing light, and a lit ring on the floor that blooms out as it opens
         let mut h = 0.0;
         while h < COLUMN_TOP {
-            p.glow(0.0, -h, COLUMN[0], c[5], COLUMN[1] * bloom * (1.0 - h / COLUMN_FADE) * self.light);
+            p.glow(0.0, -h, COLUMN[0], c[5], COLUMN[1] * bloom * (1.0 - h / COLUMN_FADE) * self.glow[1]);
             h += COLUMN_STEP;
         }
         let k = clamp01((t - OPEN + 0.12) / 0.6);
         if k > 0.0 && k < 1.0 {
-            band(p, 0.0, 0.5, RING[0] + RING[1] * ease::out_cubic(k), RING_FLAT, js::max(1.0, RING_W * (1.0 - k)), 1.1 - k, &[c[3], c[5], ht[2], ht[3]], |g| js::sin(g) < 0.0, false);
+            p.glowing(self.glow[1], |p| band(p, 0.0, 0.5, RING[0] + RING[1] * ease::out_cubic(k), RING_FLAT, js::max(1.0, RING_W * (1.0 - k)), 1.1 - k, &[c[3], c[5], ht[2], ht[3]], |g| js::sin(g) < 0.0, false));
         }
         let fw = FLOOR_W[0] + FLOOR_W[1] * smooth(0.0, 0.8, t);
         let mut x = (-fw).floor();
-        while x <= fw {
-            let u = x.abs() / fw;
-            let a = (1.0 - u).sqrt() * smooth(0.0, 0.4, t) * (1.0 - smooth(WILT, WILT + 0.6, t));
-            p.dot(x, 0.0, if u < 0.3 { c[6] } else if u < 0.65 { c[5] } else { c[4] }, a);
-            if x % FLOOR_EVERY == 0.0 {
-                p.glow(x, 0.0, FLOOR_GLOW[0], c[5], FLOOR_GLOW[1] * a * (1.0 - u));
+        p.glowing(self.glow[1], |p| {
+            while x <= fw {
+                let u = x.abs() / fw;
+                let a = (1.0 - u).sqrt() * smooth(0.0, 0.4, t) * (1.0 - smooth(WILT, WILT + 0.6, t));
+                p.dot(x, 0.0, if u < 0.3 { c[6] } else if u < 0.65 { c[5] } else { c[4] }, a);
+                x += 1.0;
             }
-            x += 1.0;
-        }
+        });
         // the far petals sit behind the heart
         p.on(Layer::Base);
         if t > BUD - 0.05 {
@@ -482,7 +474,7 @@ impl Sim for HealingBloom {
                 }
             }
         }
-        self.ps.draw(p, Some(Pass::Back));
+        p.glowing(self.glow[1], |p| self.ps.draw(p, Some(Pass::Back)));
     }
 
     fn draw(&mut self, p: &mut Painter, _t: f64, _o: &Opts) {
@@ -517,8 +509,7 @@ impl Sim for HealingBloom {
                 let w = BUD_W[0] + BUD_W[1] * b;
                 let h = BUD_H[0] + BUD_H[1] * b;
                 let (p0, p1, p2) = (pt[0], pt[1], pt[2]);
-                p.ellipse(top[0], top[1] - h * BUD_RISE, w, h, |d: f64, a: f64| if js::cos(a) < -0.2 { p2 } else if d > 0.7 { p0 } else { p1 }, 1.0);
-                p.glow(top[0], top[1] - h * BUD_RISE, BUD_GLOW[0] + BUD_GLOW[1] * b, ht[2], BUD_GLOW[2] * b);
+                p.glowing(self.glow[0], |p| p.ellipse(top[0], top[1] - h * BUD_RISE, w, h, |d: f64, a: f64| if js::cos(a) < -0.2 { p2 } else if d > 0.7 { p0 } else { p1 }, 1.0));
             }
         }
         for q in &self.petals {
@@ -530,24 +521,23 @@ impl Sim for HealingBloom {
             let pulse = 0.85 + 0.15 * js::sin(t * 9.0);
             let k = 1.0 - smooth(WILT - HEART_TAIL, WILT + HEART_TAIL, t);
             let cy = top[1] - HEART_Y;
-            p.circle(top[0], cy, HEART_R * k, ht[1], 1.0);
-            p.circle(top[0] - 0.5, cy - 0.5, 2.2 * k, ht[2], 1.0);
-            p.px(top[0] - 1.0, cy - 1.0, ht[3]);
-            p.glow(top[0], cy, HEART_GLOW[0] * pulse, ht[2], HEART_GLOW[1] * k * self.light);
-            p.glow(top[0], cy, HEART_HALO[0], c[5], HEART_HALO[1] * k * self.light);
+            p.glowing(self.glow[0] * k * pulse, |p| {
+                p.circle(top[0], cy, HEART_R * k, ht[1], 1.0);
+                p.circle(top[0] - 0.5, cy - 0.5, 2.2 * k, ht[2], 1.0);
+                p.px(top[0] - 1.0, cy - 1.0, ht[3]);
+            });
         }
         let e = t - OPEN + 0.12;
         if e > 0.0 && e < 0.16 {
-            sparkle(p, top[0], top[1] - CORE, FLARE[0] * (1.0 - e / 0.16), ht[3], ht[2], FLARE[1]);
+            p.glowing(self.glow[1], |p| sparkle(p, top[0], top[1] - CORE, FLARE * (1.0 - e / 0.16), ht[3], ht[2], 0.0));
         }
         for q in &self.flying {
             draw_leaf(p, q.x, q.y, FLY_LEAF[0], FLY_LEAF[1], q.a, q.fl, &[pt[0], pt[1], pt[2], pt[3]], js::min(1.0, q.life / 0.3));
         }
         for q in &self.glyphs {
             let k = (t - q.t0) / q.life;
-            cross(p, q.x + js::sin(k * 5.0 + q.seed) * GLYPH_WOBBLE, q.y - k * GLYPH_RISE, q.l, c, js::sin(PI * k), js::sin(k * 14.0 + q.seed) > 0.8);
+            p.glowing(self.glow[1], |p| cross(p, q.x + js::sin(k * 5.0 + q.seed) * GLYPH_WOBBLE, q.y - k * GLYPH_RISE, q.l, c, js::sin(PI * k), js::sin(k * 14.0 + q.seed) > 0.8));
         }
-        self.ps.draw(p, Some(Pass::Front));
-        self.lights.draw(p);
+        p.glowing(self.glow[1], |p| self.ps.draw(p, Some(Pass::Front)));
     }
 }
