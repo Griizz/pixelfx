@@ -1,5 +1,5 @@
 use super::lib_::beat;
-use pixelfx::core::bounds::{glow_reach, rect, sweep};
+use pixelfx::core::bounds::{halo_reach, reach, rect, sweep};
 use pixelfx::core::fx::Step;
 use pixelfx::core::js;
 use pixelfx::core::*;
@@ -23,6 +23,7 @@ pub static EFFECT: Effect = Effect {
             "streak_len": 1,
             "eddies": 6,
             "glint": true,
+            "head_glow": 1,
             "seed": 3
         }"##,
         steps: &[("streak_len", Step::Num(0.1))],
@@ -33,6 +34,7 @@ pub static EFFECT: Effect = Effect {
             Control { key: "wind", label: "Wind colour", group: "Wind", help: "Colour of the air streaks and eddies.", kind: ControlKind::Color },
             Control { key: "glint", label: "Blade glint", group: "Head", help: "A sparkle running down the broadhead.", kind: ControlKind::Flag },
             Control { key: "steel", label: "Head colours", group: "Head", help: "Steel ramp of the broadhead.", kind: ControlKind::Palette },
+            Control::glow("head_glow", "Head"),
             Control { key: "wood", label: "Shaft colours", group: "Shaft", help: "Wood ramp of the shaft.", kind: ControlKind::Palette },
             Control { key: "palette", label: "Fletching colours", group: "Shaft", help: "Ramp of the feathers.", kind: ControlKind::Palette },
         ],
@@ -63,7 +65,8 @@ const EDDY_R: [f64; 2] = [1.2, 1.5];
 const GLINT_RUN: [f64; 2] = [-5.0, 16.0];
 const GLINT_ARM: [f64; 2] = [1.0, 2.0];
 const GLINT_SPAN: f64 = 0.25;
-const GLINT_K: f64 = 0.25;
+// the most pixels of the glint inside one block of the halo's cells
+const GLINT_PX: f64 = 17.0;
 
 // the arrow, nose right, tip at (0, 0): fletching (three poses for the flutter), shaft, binding, broadhead
 const HEAD: &[&str] = &["..LL....", "..sLLL..", "bbsSSSSW", "..dDDD..", "..DD...."];
@@ -90,7 +93,8 @@ fn extent(o: &Opts) -> Extent {
     }
     if o.flag("glint") {
         let n = GLINT_ARM[0] + GLINT_ARM[1];
-        e = e.union(sweep(glow_reach(0.0, -1.0, 4.0 + 2.0 * n, GLINT_K), [GLINT_RUN[0], GLINT_RUN[0] + GLINT_SPAN * GLINT_RUN[1]], [0.0, 0.0]));
+        let glint = sweep(reach(0.0, -1.0, n + 1.0), [GLINT_RUN[0], GLINT_RUN[0] + GLINT_SPAN * GLINT_RUN[1]], [0.0, 0.0]);
+        e = e.union(glint).union(halo_reach(glint, GLINT_PX, o.num("head_glow")));
     }
     e
 }
@@ -152,7 +156,7 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
     // a glint runs down the blade now and then
     let g = (ph * 2.0) % 1.0;
     if g < GLINT_SPAN && o.flag("glint") {
-        sparkle(p, GLINT_RUN[0] + g * GLINT_RUN[1], -1.0, GLINT_ARM[0] + js::round(GLINT_ARM[1] * js::sin((g / GLINT_SPAN) * PI)), WHITE, st[3], GLINT_K);
+        p.glowing(o.num("head_glow"), |p| sparkle(p, GLINT_RUN[0] + g * GLINT_RUN[1], -1.0, GLINT_ARM[0] + js::round(GLINT_ARM[1] * js::sin((g / GLINT_SPAN) * PI)), WHITE, st[3], 0.0));
     }
 }
 

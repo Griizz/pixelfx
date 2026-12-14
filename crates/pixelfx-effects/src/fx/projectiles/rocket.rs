@@ -1,7 +1,7 @@
 // The spark and fire-ball recipes are adapted from Sprite Fusion's open-source explosion
 // (https://www.spritefusion.com/pixel-art-vfx/explosion), MIT License, Copyright (c) 2026 Hugo Duprez.
 use super::lib_::{beat, cloud, pixel_shape, spark, spark_r, wake, wake_reach, CloudOpts, CloudPuff, PixelShape};
-use pixelfx::core::bounds::{box_reach, glow_radius, glow_reach, rect, sweep};
+use pixelfx::core::bounds::{box_reach, glow_reach, halo_reach, rect, sweep};
 use pixelfx::core::fx::Step;
 use pixelfx::core::js;
 use pixelfx::core::*;
@@ -29,6 +29,7 @@ pub static EFFECT: Effect = Effect {
             "embers": 9,
             "tongues": 30,
             "sparks": 30,
+            "jet_glow": 1,
             "seed": 5
         }"##,
         steps: &[("smoke_density", Step::Num(0.1))],
@@ -40,6 +41,7 @@ pub static EFFECT: Effect = Effect {
             Control { key: "tongues", label: "Flame tongues", group: "Jet", help: "Tongues of flame torn off the jet's tip.", kind: ControlKind::Count { min: 0, max: 60 } },
             Control { key: "sparks", label: "Sparks", group: "Jet", help: "Sparks shed behind, streaking back and dropping.", kind: ControlKind::Count { min: 0, max: 60 } },
             Control { key: "embers", label: "Embers", group: "Jet", help: "Embers carried off in the smoke.", kind: ControlKind::Count { min: 0, max: 24 } },
+            Control::glow("jet_glow", "Jet"),
             Control { key: "smoke_puffs", label: "Smoke puffs", group: "Smoke", help: "Puffs in the billowing trail.", kind: ControlKind::Count { min: 0, max: 120 } },
             Control { key: "smoke_density", label: "Smoke density", group: "Smoke", help: "How thick and opaque the trail is.", kind: ControlKind::Num { min: 0.4, max: 2.2, step: 0.1 } },
             Control { key: "smoke", label: "Smoke colours", group: "Smoke", help: "Ramp of the smoke.", kind: ControlKind::Palette },
@@ -79,7 +81,6 @@ const EMBER_VY: [f64; 2] = [-40.0, 30.0];
 const EMBER_LIFE: [f64; 2] = [0.6, 1.1];
 const EMBER_DRAG: f64 = 2.5;
 const EMBER_FALL: f64 = -8.0;
-const EMBER_GLOW: [f64; 2] = [3.0, 0.35];
 const TONGUE_X: [f64; 2] = [0.6, 0.9];
 const TONGUE_ROW: f64 = 1.5;
 const TONGUE_V: [f64; 2] = [10.0, 50.0];
@@ -88,7 +89,6 @@ const TONGUE_LIFE: [f64; 2] = [0.08, 0.16];
 const TONGUE_DRAG: f64 = 4.0;
 const TONGUE_FALL: f64 = -30.0;
 const TONGUE_R: f64 = 2.2;
-const TONGUE_GLOW: [f64; 3] = [2.4, 2.0, 0.2];
 
 // one shedding of sparks: where they leave (from the nozzle, back to this share of `flame`), the row they leave
 // in, speed, life, drag, fall, glow
@@ -100,17 +100,21 @@ struct Shed {
     life: [f64; 2],
     drag: f64,
     fall: f64,
-    glow: f64,
 }
 const SHED: [Shed; 2] = [
-    Shed { x: [2.0, 0.7], row: 1.5, vx: [20.0, 190.0], vy: [-80.0, 50.0], life: [0.18, 0.45], drag: 2.6, fall: 160.0, glow: 0.45 },
-    Shed { x: [4.0, 0.8], row: 1.0, vx: [10.0, 80.0], vy: [-60.0, 10.0], life: [0.5, 0.8], drag: 1.8, fall: 170.0, glow: 0.5 },
+    Shed { x: [2.0, 0.7], row: 1.5, vx: [20.0, 190.0], vy: [-80.0, 50.0], life: [0.18, 0.45], drag: 2.6, fall: 160.0 },
+    Shed { x: [4.0, 0.8], row: 1.0, vx: [10.0, 80.0], vy: [-60.0, 10.0], life: [0.5, 0.8], drag: 1.8, fall: 170.0 },
 ];
 const SHED_LONG: usize = 8;
 const SPARK_LEN: f64 = 9.0;
-// the lights: (x, row, radius, strength, how much of the jet's flicker it takes); the line's end in jets
-const GLOWS: [[f64; 5]; 4] = [[-6.0, 0.0, 26.0, 0.24, 1.0], [-10.0, 0.0, 60.0, 0.28, 1.0], [-1.0, 0.5, 8.0, 0.45, 0.0], [3.0, 5.0, 12.0, 0.22, 1.0]];
-const LINE_GLOW: [f64; 3] = [11.0, 0.2, 0.9];
+// the lights with no drawn source, at the jet's strength: the smoke glowing from inside behind the flame and the warm
+// pool round the tail (x, row, radius, strength, how much of the jet's flicker it takes)
+const GLOWS: [[f64; 5]; 2] = [[-6.0, 0.0, 26.0, 0.24, 1.0], [-10.0, 0.0, 60.0, 0.28, 1.0]];
+// the most pixels that sit within one block of the halo's cells: the jet, a tongue, an ember, a spark's line
+const JET_PX: f64 = 100.0;
+const TONGUE_PX: f64 = 40.0;
+const EMBER_PX: f64 = 6.0;
+const SPARK_PX: f64 = 8.0;
 
 // y -3..3 → the body, seam and paint characters
 fn body(y: f64) -> char {
@@ -235,8 +239,9 @@ fn extent(o: &Opts) -> Extent {
     let fl = JET[0] + JET[1];
     let cull = |from: f64| Extent::new(-from, f64::INFINITY, f64::INFINITY, f64::INFINITY);
     let (w, h) = (SHIP.rows[0].len() as f64, SHIP.rows.len() as f64);
-    let mut e = rect([SHIP.x0, SHIP.x0 + w], [SHIP.y0 - BOB, SHIP.y0 + h + BOB]);
-    e = e.union(box_reach(NOZZLE - j0 * fl - 2.0, -BOB + 0.5 - 6.0, NOZZLE, BOB + 0.5 + 6.0));
+    let jg = o.num("jet_glow");
+    let jet = box_reach(NOZZLE - j0 * fl - 2.0, -BOB + 0.5 - 6.0, NOZZLE, BOB + 0.5 + 6.0);
+    let mut e = rect([SHIP.x0, SHIP.x0 + w], [SHIP.y0 - BOB, SHIP.y0 + h + BOB]).union(jet).union(halo_reach(jet, JET_PX, jg));
     if o.num("smoke_puffs") > 0.0 {
         let life = SMOKE_LIFE[1];
         let rows = [-BOB - SMOKE_ROW, BOB + SMOKE_ROW];
@@ -249,11 +254,13 @@ fn extent(o: &Opts) -> Extent {
     if o.num("embers") > 0.0 {
         let at = NOZZLE - j0 * EMBER_X;
         let embers = wake_reach([at, at], [-BOB, BOB], [-EMBER_V[1], -EMBER_V[0]], EMBER_VY, EMBER_LIFE[1], v, EMBER_DRAG, EMBER_FALL);
-        e = e.union(embers.intersect(cull(left + 2.0)).grow(glow_radius(EMBER_GLOW[0], EMBER_GLOW[1]) + 1.0));
+        let embers = embers.intersect(cull(left + 2.0)).grow(1.0);
+        e = e.union(embers).union(halo_reach(embers, EMBER_PX, jg));
     }
     if o.num("tongues") > 0.0 {
         let tongues = wake_reach([NOZZLE - j0 * TONGUE_X[1], NOZZLE - j0 * TONGUE_X[0]], [-BOB - TONGUE_ROW, BOB + TONGUE_ROW], [-TONGUE_V[1], -TONGUE_V[0]], [-TONGUE_VY, TONGUE_VY], TONGUE_LIFE[1], v, TONGUE_DRAG, TONGUE_FALL);
-        e = e.union(tongues.grow(glow_radius(TONGUE_R * TONGUE_GLOW[0] + TONGUE_GLOW[1], TONGUE_GLOW[2]) + 1.0));
+        let tongues = tongues.grow(TONGUE_R + 1.0);
+        e = e.union(tongues).union(halo_reach(tongues, TONGUE_PX, jg));
     }
     for (i, sh) in SHED.iter().enumerate() {
         if i == 0 && o.num("sparks") <= 0.0 {
@@ -261,16 +268,13 @@ fn extent(o: &Opts) -> Extent {
         }
         let row = [-BOB - sh.row, BOB + sh.row];
         let sparks = wake_reach([NOZZLE - j0 * sh.x[1], NOZZLE - sh.x[0]], row, [-sh.vx[1], -sh.vx[0]], sh.vy, sh.life[1], v, sh.drag, sh.fall);
-        e = e.union(sparks.intersect(cull(left + 10.0)).grow(spark_r(SPARK_LEN, sh.glow)));
+        let sparks = sparks.intersect(cull(left + 10.0)).grow(spark_r(SPARK_LEN));
+        e = e.union(sparks).union(halo_reach(sparks, SPARK_PX, jg));
     }
     for (i, [dx, y, r, k, flicker]) in GLOWS.into_iter().enumerate() {
         // the first light sits behind the jet's tail
         let x = NOZZLE + dx - if i == 0 { j0 } else { 0.0 };
-        e = e.union(sweep(glow_reach(x, y, r, k * if flicker > 0.0 { fl } else { 1.0 }), [0.0, 0.0], [-BOB, BOB]));
-    }
-    let k = LINE_GLOW[1];
-    for x in [NOZZLE - 3.0, NOZZLE - j0 * fl * LINE_GLOW[2]] {
-        e = e.union(sweep(glow_reach(x, 0.5, LINE_GLOW[0], k), [0.0, 0.0], [-BOB, BOB]));
+        e = e.union(sweep(glow_reach(x, y, r, k * jg * if flicker > 0.0 { fl } else { 1.0 }), [0.0, 0.0], [-BOB, BOB]));
     }
     e
 }
@@ -290,6 +294,7 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
     let fl = j / j0;
     let left = -ORIGIN_X + 2.0;
     let sp = [f[7], f[6], f[4], f[3]];
+    let jg = o.num("jet_glow");
 
     // smoke: puffs leave the tail of the flame, stream back, swell and rise, lit by the fire while young
     let mut list = Vec::new();
@@ -313,8 +318,9 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
     });
     let wr = [mix(f[0], sm[0], 0.5), mix(f[1], sm[1], 0.45), mix(f[2], sm[2], 0.35), f[3], f[4], f[6], f[7]];
     cloud(p, &list, &sm, &wr, CloudOpts { dens: o.num("smoke_density"), lit: 1.5, ..Default::default() });
-    // the smoke right behind the flame glows from inside
-    p.glow(NOZZLE - j0 - 6.0, by, GLOWS[0][2], f[4], GLOWS[0][3] * fl);
+    // the smoke right behind the flame glows from inside, and the tail sits in a warm pool: no drawn source, so raw
+    p.glow(NOZZLE - j0 - 6.0, by, GLOWS[0][2], f[4], GLOWS[0][3] * fl * jg);
+    p.glow(NOZZLE + GLOWS[1][0], by, GLOWS[1][2], f[4], GLOWS[1][3] * fl * jg);
 
     // embers carried off in the smoke, cooling and winking out
     beat(t, D, o.num("embers") as usize, s + 4.0, |r: &Rng| r.range(EMBER_LIFE[0], EMBER_LIFE[1]), |age, life, r, _| {
@@ -326,8 +332,7 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
             return;
         }
         let c = if k > 0.6 { f[6] } else if k > 0.3 { f[4] } else { f[2] };
-        p.px(x, y, c);
-        p.glow(x, y, EMBER_GLOW[0], c, EMBER_GLOW[1] * k);
+        p.glowing(jg * k, |p| p.px(x, y, c));
     });
 
     // tongues of flame torn off the tip of the jet, cooling and shrinking as they fall behind
@@ -340,9 +345,10 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
         let [x, y, _, _] = wake(x0, y0, vx, vy, age, v, TONGUE_DRAG, TONGUE_FALL);
         let idx = (7.0 - (js::pow(k, 0.7) * 4.0).floor()) as usize;
         let rad = r.range(1.2, TONGUE_R) * (1.0 - k * 0.6);
-        p.circle(x, y, rad, f[idx - 2], 1.0);
-        p.circle(x + rad * 0.25, y - rad * 0.1, rad * 0.65, f[idx], 1.0);
-        p.glow(x, y, rad * TONGUE_GLOW[0] + TONGUE_GLOW[1], f[idx], TONGUE_GLOW[2] * (1.0 - k));
+        p.glowing(jg * (1.0 - k), |p| {
+            p.circle(x, y, rad, f[idx - 2], 1.0);
+            p.circle(x + rad * 0.25, y - rad * 0.1, rad * 0.65, f[idx], 1.0);
+        });
     });
 
     // sparks shed behind, streaking back and dropping
@@ -355,7 +361,7 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
         let vy = r.range(sh.vy[0], sh.vy[1]);
         let [x, y, vx, vy] = wake(x0, y0, vx, vy, age, v, sh.drag, sh.fall);
         if x > left + 10.0 {
-            spark(p, x, y, vx, vy, 1.0 - age / life, &sp, sh.glow, 0.022, SPARK_LEN);
+            p.glowing(jg, |p| spark(p, x, y, vx, vy, 1.0 - age / life, &sp, 0.022, SPARK_LEN));
         }
     });
     beat(t, D, SHED_LONG, s + 6.0, |r: &Rng| r.range(shed(1).life[0], shed(1).life[1]), |age, life, r, _| {
@@ -366,11 +372,11 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
         let vy = r.range(sh.vy[0], sh.vy[1]);
         let [x, y, vx, vy] = wake(x0, y0, vx, vy, age, v, sh.drag, sh.fall);
         if x > left + 10.0 {
-            spark(p, x, y, vx, vy, 1.0 - age / life, &sp, sh.glow, 0.022, SPARK_LEN);
+            p.glowing(jg, |p| spark(p, x, y, vx, vy, 1.0 - age / life, &sp, 0.022, SPARK_LEN));
         }
     });
 
-    jet(p, &f, NOZZLE, by + 0.5, j, wob, fr + s * 31.0);
+    p.glowing(jg, |p| jet(p, &f, NOZZLE, by + 0.5, j, wob, fr + s * 31.0));
     let pal = [
         ('o', hex("#100d17")),
         ('1', m[1]),
@@ -389,10 +395,4 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
         ('x', f[8]),
     ];
     p.sprite(&SHIP.rows(), &pal, SHIP.x0, SHIP.y0 + by, &SpriteOpts::default());
-
-    // light: a warm pool round the tail that breathes with the jet, the flame's own glow, a white-hot nozzle
-    p.glow(NOZZLE + GLOWS[1][0], by, GLOWS[1][2], f[4], GLOWS[1][3] * fl);
-    p.glow_line(NOZZLE - 3.0, by + 0.5, NOZZLE - j * LINE_GLOW[2], by + 0.5, LINE_GLOW[0], f[4], LINE_GLOW[1]);
-    p.glow(NOZZLE + GLOWS[2][0], by + GLOWS[2][1], GLOWS[2][2], f[7], GLOWS[2][3]);
-    p.glow(NOZZLE + GLOWS[3][0], by + GLOWS[3][1], GLOWS[3][2], f[4], GLOWS[3][3] * fl); // the flame lights the tail from below
 }

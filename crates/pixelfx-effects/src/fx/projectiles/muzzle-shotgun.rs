@@ -1,7 +1,7 @@
 // The flash lobes, spark, smoke and casing recipes are adapted from Sprite Fusion's open-source
 // muzzle-flash (https://www.spritefusion.com/pixel-art-vfx/muzzle-flash), MIT License, Copyright (c) 2026 Hugo Duprez.
 use super::lib_::{casing, casing_reach, cloud, corners, fan as spray, flash, lobe_reach, puffs_reach, CloudOpts, Lobe, Puffs, Smoke, SmokeAdd};
-use pixelfx::core::bounds::{self, glow_radius, glow_reach, rect, Fly};
+use pixelfx::core::bounds::{self, glow_reach, halo_reach, rect, Fly};
 use pixelfx::core::fx::Step;
 use pixelfx::core::js;
 use pixelfx::core::*;
@@ -28,22 +28,28 @@ pub static EFFECT: Effect = Effect {
             "embers": 7,
             "smoke_puffs": 26,
             "eject": true,
-            "glow": 1,
+            "flash_glow": 1,
+            "pellets_glow": 1,
+            "sparks_glow": 1,
+            "shell_glow": 1,
             "seed": 5
         }"##,
-        steps: &[("fan", Step::Num(0.05)), ("pellet_spread", Step::Num(0.01)), ("glow", Step::Num(0.1))],
+        steps: &[("fan", Step::Num(0.05)), ("pellet_spread", Step::Num(0.01))],
         controls: &[
             Control { key: "height", label: "Muzzle height", group: "Gun", help: "How high the muzzle sits above the floor.", kind: ControlKind::Num { min: 10.0, max: 55.0, step: 1.0 } },
             Control { key: "fan", label: "Flame fan spread", group: "Flash", help: "How wide the ragged fan of flame opens.", kind: ControlKind::Num { min: 0.5, max: 1.8, step: 0.05 } },
-            Control { key: "glow", label: "Glow", group: "Flash", help: "Strength of the light the blast casts.", kind: ControlKind::Num { min: 0.0, max: 1.5, step: 0.1 } },
+            Control::glow("flash_glow", "Flash"),
             Control { key: "pellets", label: "Pellets", group: "Pellets", help: "Pellet streaks tearing away.", kind: ControlKind::Count { min: 0, max: 24 } },
             Control { key: "pellet_spread", label: "Pellet spread", group: "Pellets", help: "How widely the pellets scatter, in radians.", kind: ControlKind::Num { min: 0.02, max: 0.25, step: 0.01 } },
+            Control::glow("pellets_glow", "Pellets"),
             Control { key: "sparks", label: "Sparks", group: "Sparks", help: "Sparks and burning wad flung wide.", kind: ControlKind::Count { min: 0, max: 40 } },
             Control { key: "embers", label: "Embers", group: "Sparks", help: "Slow embers drifting off.", kind: ControlKind::Count { min: 0, max: 20 } },
+            Control::glow("sparks_glow", "Sparks"),
             Control { key: "smoke_puffs", label: "Smoke puffs", group: "Smoke", help: "Puffs in the heavy cloud rolling out.", kind: ControlKind::Count { min: 0, max: 50 } },
             Control { key: "smoke", label: "Smoke colours", group: "Smoke", help: "Ramp of the smoke.", kind: ControlKind::Palette },
             Control { key: "eject", label: "Eject shell", group: "Shell", help: "Whether the pump kicks out a spent shell.", kind: ControlKind::Flag },
             Control { key: "shell", label: "Shell colours", group: "Shell", help: "Ramp of the hull and brass head.", kind: ControlKind::Palette },
+            Control::glow("shell_glow", "Shell"),
             Control { key: "palette", label: "Fire colours", group: "Colour", help: "Ramp of the flash and sparks, dark to bright.", kind: ControlKind::Palette },
         ],
         ..Meta::DEFAULT
@@ -71,7 +77,6 @@ const PELLET_V: [f64; 2] = [900.0, 1150.0];
 const PELLET_D0: [f64; 2] = [0.0, 4.0];
 const PELLET_AT: [f64; 3] = [6.0, 4.0, 26.0];
 const PELLET_LIFE: f64 = 0.2;
-const PELLET_GLOW: [f64; 2] = [4.0, 0.5];
 const SHOT_X: f64 = 4.0;
 const SPARK_A: [f64; 2] = [-0.55, 0.55];
 const SPARK_V: [f64; 2] = [180.0, 460.0];
@@ -112,14 +117,19 @@ const SHELL_FLOOR: f64 = -1.0;
 const SHELL_BOUNCE: f64 = 0.35;
 const POP_AT: f64 = 0.008;
 const POP_TAU: f64 = 0.05;
-// (x, radius, strength): at the muzzle (twice), then the floor
-const GLOWS: [[f64; 3]; 3] = [[8.0, 46.0, 0.95], [4.0, 12.0, 0.6], [10.0, 30.0, 0.28]];
+// (x, radius, strength): the floor in front of the muzzle, lit by the flash
+const FLOOR_GLOW: [f64; 3] = [10.0, 30.0, 0.28];
+// the most pixels that sit within one block of the halo's cells: the flash, the pellets, a spark's line, the shell
+const FLASH_PX: f64 = 250.0;
+const PELLET_PX: f64 = 60.0;
+const SPARK_PX: f64 = 10.0;
+const SHELL_PX: f64 = 6.0;
 
 // the fan, the pellets (held to the old canvas's right edge), the sparks and embers, the smoke, the shell and the
 // lights (at the pop's strongest)
 fn extent(o: &Opts) -> Extent {
     let my = -o.num("height");
-    let (spread, gl) = (o.num("fan"), o.num("glow"));
+    let (spread, fg, pg, sg, hg) = (o.num("fan"), o.num("flash_glow"), o.num("pellets_glow"), o.num("sparks_glow"), o.num("shell_glow"));
     let right = SIZE_W - ORIGIN_X - 2.0;
     let (flat, s) = ([0.0; 2], 0.5 * spread.abs());
     let lobe = |off: f64, a: [f64; 2], len: f64, wid: f64| lobe_reach(0.0, my, flat, off, a, len, wid);
@@ -130,16 +140,20 @@ fn extent(o: &Opts) -> Extent {
     for a in [[SIDE[1], side], [-side, -SIDE[1]]] {
         e = e.union(lobe(SIDE[0], a, SIDE[3] + SIDE[4], SIDE[5]));
     }
+    e = e.union(halo_reach(e, FLASH_PX, fg));
     if o.num("pellets") > 0.0 {
         let spread = o.num("pellet_spread");
         let dy = right * js::sin(spread) / js::cos(spread);
-        e = e.union(rect([0.0, right], [my - dy, my + dy]).grow(glow_radius(PELLET_GLOW[0], PELLET_GLOW[1]) + 1.0));
+        let pellets = rect([0.0, right], [my - dy, my + dy]).grow(1.0);
+        e = e.union(pellets).union(halo_reach(pellets, PELLET_PX, pg));
     }
     if o.num("sparks") > 0.0 {
-        e = e.union(bounds::spark(&Fly::at(SHOT_X, my, SPARK_LIFE[1]).polar(SPARK_A, SPARK_V).push([0.0; 2], [SPARK_PUSH; 2]), 0.0));
+        let sparks = bounds::spark(&Fly::at(SHOT_X, my, SPARK_LIFE[1]).polar(SPARK_A, SPARK_V).push([0.0; 2], [SPARK_PUSH; 2]), 0.0);
+        e = e.union(sparks).union(halo_reach(sparks, SPARK_PX, sg));
     }
     if o.num("embers") > 0.0 {
-        e = e.union(bounds::ember(&Fly::at(SHOT_X, my, EMBER_LIFE[1]).polar(EMBER_A, EMBER_V), 1.0));
+        let embers = bounds::ember(&Fly::at(SHOT_X, my, EMBER_LIFE[1]).polar(EMBER_A, EMBER_V), 1.0);
+        e = e.union(embers).union(halo_reach(embers, 1.0, sg));
     }
     if o.num("smoke_puffs") > 0.0 {
         let gas = Puffs {
@@ -168,13 +182,10 @@ fn extent(o: &Opts) -> Extent {
     };
     e = e.union(puffs_reach(&wisps));
     if o.flag("eject") {
-        e = e.union(casing_reach(SHELL_AT, my, [-SHELL_VX[1], -SHELL_VX[0]], [-SHELL_VY[1], -SHELL_VY[0]], SHELL_G, SHELL_FLOOR, SHELL_BOUNCE, DURATION - 0.05 - SHELL_T0));
+        let shell = casing_reach(SHELL_AT, my, [-SHELL_VX[1], -SHELL_VX[0]], [-SHELL_VY[1], -SHELL_VY[0]], SHELL_G, SHELL_FLOOR, SHELL_BOUNCE, DURATION - 0.05 - SHELL_T0);
+        e = e.union(shell).union(halo_reach(shell, SHELL_PX, hg));
     }
-    let pop = js::exp(-POP_AT / POP_TAU);
-    for (i, [x, r, k]) in GLOWS.into_iter().enumerate() {
-        e = e.union(glow_reach(x, if i < 2 { my } else { 0.0 }, r, k * pop * gl));
-    }
-    e
+    e.union(glow_reach(FLOOR_GLOW[0], 0.0, FLOOR_GLOW[1], FLOOR_GLOW[2] * js::exp(-POP_AT / POP_TAU) * fg))
 }
 
 // the fan: a fat fireball at the muzzle and a spray of ragged tongues across the cone, each its own length
@@ -228,7 +239,9 @@ struct MuzzleShotgun {
     pellets: Vec<Pellet>,
     shell: Shell,
     eject: bool,
-    glow: f64,
+    flash_glow: f64,
+    pellets_glow: f64,
+    shell_glow: f64,
     spread: f64,
     t: f64,
 }
@@ -238,9 +251,11 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
     let sm = fit(&o.ramp("smoke"), 7);
     let sh = fit(&o.ramp("shell"), 5);
     let my = -o.num("height");
-    let (spread, eject, glow) = (o.num("fan"), o.flag("eject"), o.num("glow"));
+    let (spread, eject) = (o.num("fan"), o.flag("eject"));
     let r = Rng::new(o.num("seed"));
     let mut ps = Particles::new(ParticlesOpts { rng: Some(r.clone()), ground: Some(Box::new(|_| 0.0)), sparks: Some(vec![f[7], f[6], f[4], f[3]]), ..Default::default() });
+    ps.glow[P::SPARK as usize] = o.num("sparks_glow");
+    ps.glow[P::EMBER as usize] = o.num("sparks_glow");
     let mut smoke = Smoke::new(r.clone());
     let right = SIZE_W - ORIGIN_X - 2.0;
     let jit: Vec<f64> = (0..32).map(|_| r.next()).collect();
@@ -304,7 +319,7 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
     }
     // the pump throws the spent shell a beat later
     let shell = Shell { t0: SHELL_T0, vx: -r.range(SHELL_VX[0], SHELL_VX[1]), vy: -r.range(SHELL_VY[0], SHELL_VY[1]), va: r.sign() * r.range(16.0, 24.0), a0: r.range(0.0, 6.28) };
-    Box::new(MuzzleShotgun { f, sm, sh, my, ps, smoke, right, jit, pellets, shell, eject, glow, spread, t: 0.0 })
+    Box::new(MuzzleShotgun { f, sm, sh, my, ps, smoke, right, jit, pellets, shell, eject, flash_glow: o.num("flash_glow"), pellets_glow: o.num("pellets_glow"), shell_glow: o.num("shell_glow"), spread, t: 0.0 })
 }
 
 impl Sim for MuzzleShotgun {
@@ -330,6 +345,8 @@ impl Sim for MuzzleShotgun {
             let ca = js::cos(k.a);
             let sa = js::sin(k.a);
             let fade = clamp01((DURATION - 0.05 - t) / 0.3);
+            let glint = k.hit >= 0.0 && k.hit < 0.07;
+            p.glowing(if glint { self.shell_glow * (1.0 - k.hit / 0.07) } else { 0.0 }, |p| {
             let mut d = -1.5;
             while d <= 1.5 {
                 let col = if d > 0.8 {
@@ -351,9 +368,7 @@ impl Sim for MuzzleShotgun {
                 p.dot(k.x + ca * d - sa, k.y + sa * d + ca - 0.5, if d > 0.6 { sh[3] } else { sh[0] }, fade);
                 d += 0.5;
             }
-            if k.hit >= 0.0 && k.hit < 0.07 {
-                p.glow(k.x, k.y, 5.0, sh[4], 0.5 * (1.0 - k.hit / 0.07));
-            }
+            });
         }
 
         // the flash: a white-hot hero frame, then the fan cooling and spreading as the gas balloons
@@ -372,11 +387,11 @@ impl Sim for MuzzleShotgun {
             } else {
                 [f[5], f[4], f[3], f[1]]
             };
-            flash(p, 0.0, my, 0.0, &fan(&self.jit, fr, self.spread), &cols, fr + 9.0);
+            p.glowing(self.flash_glow, |p| flash(p, 0.0, my, 0.0, &fan(&self.jit, fr, self.spread), &cols, fr + 9.0));
         }
         // the pellets: hot heads with tails that cool to orange, clipped at the canvas edge
         if t < PELLET_LIFE {
-            for q in &self.pellets {
+            p.glowing(self.pellets_glow, |p| for q in &self.pellets {
                 let head = PELLET_AT[0] + q.d0 + q.v * t;
                 let tail = js::max(PELLET_AT[1], head - PELLET_AT[2]);
                 let ca = js::cos(q.a);
@@ -391,16 +406,10 @@ impl Sim for MuzzleShotgun {
                     p.dot(x, my + sa * d, if u > 0.85 { WHITE } else if u > 0.5 { f[6] } else { f[4] }, if u > 0.3 { 1.0 } else { u / 0.3 });
                     d += 0.5;
                 }
-                if ca * head < self.right {
-                    p.glow(ca * head, my + sa * head, PELLET_GLOW[0], f[6], PELLET_GLOW[1]);
-                }
-            }
+            });
         }
-        self.ps.draw(p, None);
-        // light: a big pop that floods the floor, a white heart
-        let gl = self.glow;
-        p.glow(GLOWS[0][0], my, GLOWS[0][1], f[4], GLOWS[0][2] * pop * gl);
-        p.glow(GLOWS[1][0], my, GLOWS[1][1], WHITE, GLOWS[1][2] * pop * gl);
-        p.glow(GLOWS[2][0], 0.0, GLOWS[2][1], f[4], GLOWS[2][2] * pop * gl);
+        p.glowing(1.0, |p| self.ps.draw(p, None));
+        // the floor in front of the muzzle has no drawn source: it stays a raw light at the flash's strength
+        p.glow(FLOOR_GLOW[0], 0.0, FLOOR_GLOW[1], f[4], FLOOR_GLOW[2] * pop * self.flash_glow);
     }
 }
