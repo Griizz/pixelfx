@@ -1,5 +1,5 @@
 use super::lib_::{draw_word, shake, shake_reach, skewed, spark_cap, spell, word_reach, Word, WordItem, WordStyle};
-use pixelfx::core::bounds::{box_reach, ember, glow_radius, glow_reach, rect, reach as disc, spark, trig_range, twinkle, Fly};
+use pixelfx::core::bounds::{box_reach, ember, halo_reach, rect, reach as disc, spark, trig_range, twinkle, Fly};
 use pixelfx::core::*;
 
 pub static EFFECT: Effect = Effect {
@@ -25,18 +25,24 @@ pub static EFFECT: Effect = Effect {
             "stars": 18,
             "rays": 18,
             "ray_len": 1,
+            "countdown_glow": 1,
+            "sparks_glow": 1,
+            "go_glow": 1,
             "seed": 5
         }"##,
         controls: &[
             Control { key: "from", label: "Count from", group: "Countdown", help: "The number the countdown starts at.", kind: ControlKind::Count { min: 1, max: 3 } },
             Control { key: "step", label: "Beat length", group: "Countdown", help: "Seconds each number stays up.", kind: ControlKind::Num { min: 0.35, max: 0.62, step: 0.01 } },
             Control { key: "shake", label: "Slam shake", group: "Countdown", help: "How hard each number shakes the ring.", kind: ControlKind::Num { min: 0.0, max: 2.0, step: 0.1 } },
+            Control::glow("countdown_glow", "Countdown"),
             Control { key: "sparks", label: "Slam sparks", group: "Sparks", help: "Sparks thrown out by each number.", kind: ControlKind::Count { min: 0, max: 30 } },
             Control { key: "fuse", label: "Fuse sparks", group: "Sparks", help: "Chance per frame of a spark off the burning head of the timer.", kind: ControlKind::Num { min: 0.0, max: 1.0, step: 0.05 } },
+            Control::glow("sparks_glow", "Sparks"),
             Control { key: "go_sparks", label: "GO sparks", group: "GO!", help: "Sparks thrown out when the ring blows.", kind: ControlKind::Count { min: 0, max: 70 } },
             Control { key: "stars", label: "GO stars", group: "GO!", help: "Stars thrown out with the GO word.", kind: ControlKind::Count { min: 0, max: 36 } },
             Control { key: "rays", label: "Rays", group: "GO!", help: "Rays shooting out around the word.", kind: ControlKind::Count { min: 0, max: 24 } },
             Control { key: "ray_len", label: "Ray length", group: "GO!", help: "How long the rays are.", kind: ControlKind::Num { min: 0.5, max: 1.5, step: 0.05 } },
+            Control::glow("go_glow", "GO!"),
             Control { key: "palette", label: "Timer colours", group: "Colour", help: "Numbers and timer ring ramp, dark to light.", kind: ControlKind::Palette },
             Control { key: "go", label: "GO colours", group: "Colour", help: "The GO word and shockwave ramp, dark to light.", kind: ControlKind::Palette },
         ],
@@ -55,18 +61,22 @@ const TOP: f64 = -PI / 2.0;
 // ellipse, push, lengths, scale, glow, lights, sparks, stars, twinkles, pop stars, pop ring, pop light)
 const TRACK: f64 = 4.0;
 const TICKS: [f64; 2] = [6.0, 8.0];
-const HEAD_GLOW: [f64; 2] = [14.0, 0.5];
 const TIMER_SPARKLE: [f64; 2] = [2.0, 1.5];
 const SLAM_SHAKE: f64 = 3.0;
 const SHOCK: [f64; 2] = [6.0, 22.0];
-const DIGIT_GLOW: [f64; 3] = [30.0, 0.22, 0.6];
-const HALO: [f64; 3] = [8.0, 0.2, 0.08];
-const SLAM_LIGHT: [f64; 2] = [54.0, 0.6];
+// how much brighter the number glows in its first frames, and the GO word when it slams and when it throbs
+const DIGIT_FLASH: f64 = 2.7;
+const GO_FLASH: [f64; 2] = [2.8, 0.6];
+// the most pixels that sit within one block of the halo's cells: the timer and number, the GO word and shockwave, a spark, a star
+const COUNTDOWN_PX: f64 = 500.0;
+const GO_PX: f64 = 600.0;
+const SPARK_PX: f64 = 8.0;
+const STAR_PX: f64 = 17.0;
 const SLAM_SPARKS: [f64; 3] = [200.0, 26.0, 0.3];
 const DIGIT: [f64; 2] = [5.0, 2.0];
 const FUSE: [f64; 7] = [150.0, 1.0, 0.28, 0.8, 20.0, 20.0, 0.8];
 const GO_SHAKE: f64 = 4.0;
-const GO_RING: [f64; 5] = [4.0, 30.0, 7.0, 8.0, 0.5];
+const GO_RING: [f64; 3] = [4.0, 30.0, 7.0];
 const GO_INNER: f64 = 22.0;
 const ELL: [f64; 2] = [40.0, 23.0];
 const RAY_PUSH: f64 = 3.0;
@@ -74,19 +84,16 @@ const RAY_LEN: [[f64; 2]; 2] = [[10.0, 16.0], [22.0, 30.0]];
 const RAY_K: f64 = 0.7;
 const GO_SIZE: [f64; 2] = [5.0, 3.5];
 const GO_POP: f64 = 0.25;
-const GO_GLOW: [f64; 4] = [46.0, 0.25, 0.15, 0.7];
-const GO_LIGHTS: [[f64; 2]; 2] = [[70.0, 0.9], [64.0, 0.7]];
 const GO_SPARKS: [f64; 4] = [300.0, 24.0, 0.36, 40.0];
 const GO_STARS: [f64; 5] = [80.0, 28.0, 1.0, 2.5, 10.0];
 const TWINKLES: [f64; 5] = [46.0, 12.0, 0.6, 1.6, 0.8];
 const POP: [f64; 7] = [130.0, 0.45, 2.0, 12.0, 8.0, 0.8, 10.0];
 const POP_RING: [f64; 2] = [8.0, 26.0];
-const POP_LIGHT: [f64; 2] = [40.0, 0.6];
 
 // the timer: a dark socket, ticks round it, and the lit arc from the burning head round to the top
 #[allow(clippy::too_many_arguments)]
 fn timer(p: &mut Painter, c: &[u32], x: f64, y: f64, f: f64, flash: bool, t: f64) -> f64 {
-    p.ring(x, y, R + TRACK, 8.0, |v: f64, _: f64| if v < 0.13 || v > 0.87 { c[0] } else { c[1] }, 1.0);
+    p.glowing(0.0, |p| p.ring(x, y, R + TRACK, 8.0, |v: f64, _: f64| if v < 0.13 || v > 0.87 { c[0] } else { c[1] }, 1.0));
     // a fine dotted dial inside the track, turning
     for j in 0..40 {
         let an = (j as f64 / 40.0) * TAU + t * 0.6;
@@ -131,17 +138,10 @@ fn timer(p: &mut Painter, c: &[u32], x: f64, y: f64, f: f64, flash: bool, t: f64
         },
         1.0,
     );
-    // light runs round the lit arc, hottest at the head
-    let mut an = head + 0.25;
-    while an < TOP + TAU {
-        p.glow(x + js::cos(an) * (R - 0.5), y + js::sin(an) * (R - 0.5), 9.0, c[4], 0.12);
-        an += 0.55;
-    }
     let hx = x + js::cos(head) * (R - 0.5);
     let hy = y + js::sin(head) * (R - 0.5);
-    p.glow(hx, hy, HEAD_GLOW[0], c[5], HEAD_GLOW[1]);
     if !flash {
-        sparkle(p, hx, hy, TIMER_SPARKLE[0] + TIMER_SPARKLE[1] * (0.5 + 0.5 * js::sin(t * 40.0)), c[6], c[5], 0.4);
+        sparkle(p, hx, hy, TIMER_SPARKLE[0] + TIMER_SPARKLE[1] * (0.5 + 0.5 * js::sin(t * 40.0)), c[6], c[5], 0.0);
     }
     head
 }
@@ -158,7 +158,8 @@ struct Countdown {
     seed: f64,
     ps: Particles,
     gs: Particles,
-    lights: Lights,
+    countdown_glow: f64,
+    go_glow: f64,
     go: f64,
     out: f64,
     digits: Vec<Word>,
@@ -219,23 +220,22 @@ fn extent(o: &Opts) -> Extent {
     let digit_w = (0..n).map(|i| spell(&js::num_to_string((i + 1) as f64), "big").w).fold(0.0, f64::max);
     let size = |base: f64, big: f64| (0..1024).map(|i| size_at(i as f64 * 0.5 / 1024.0, base, big)).fold(0.0, f64::max);
     let (ds, gs) = (size(DIGIT[0], DIGIT[1]), size(GO_SIZE[0], GO_SIZE[1]).max(GO_SIZE[0] * (1.0 + GO_POP)));
-    let head = (R - 0.5) + glow_radius(HEAD_GLOW[0], HEAD_GLOW[1]).max(4.0 + 2.0 * (TIMER_SPARKLE[0] + TIMER_SPARKLE[1]).ceil());
+    let head = (R - 0.5) + 4.0 + 2.0 * (TIMER_SPARKLE[0] + TIMER_SPARKLE[1]).ceil();
     let timer = disc(0.0, 0.0, (R + TICKS[1]).max(head)).union(box_reach(-R - TRACK, -R - TRACK, R + TRACK, R + TRACK));
     let shock = disc(0.0, 0.0, R + SHOCK[0] + SHOCK[1]);
     let digit = word_reach([-digit_w * ds / 2.0, digit_w * ds / 2.0], [-3.5 * ds, 3.5 * ds], 2.0, 0.0);
-    let glows = glow_reach(0.0, 0.0, DIGIT_GLOW[0], DIGIT_GLOW[1] + DIGIT_GLOW[2]).union(glow_reach(0.0, 0.0, R + HALO[0], HALO[1] + HALO[2]));
-    let slam = timer.union(shock).union(digit).union(glows).plus(shake_reach(SLAM_SHAKE * o.num("shake")));
-    let go = word_reach([-go_word.w * gs / 2.0, go_word.w * gs / 2.0], [-3.5 * gs, 3.5 * gs], 2.0, go_word.h)
-        .union(glow_reach(0.0, 0.0, GO_GLOW[0], GO_GLOW[1] + GO_GLOW[2] + GO_GLOW[3]))
-        .plus(shake_reach(GO_SHAKE * o.num("shake")));
-    let mut e = slam.union(go);
+    let (dg, sg, gg) = (o.num("countdown_glow"), o.num("sparks_glow"), o.num("go_glow"));
+    let slam = timer.union(shock).union(digit).plus(shake_reach(SLAM_SHAKE * o.num("shake")));
+    let go = word_reach([-go_word.w * gs / 2.0, go_word.w * gs / 2.0], [-3.5 * gs, 3.5 * gs], 2.0, go_word.h).plus(shake_reach(GO_SHAKE * o.num("shake")));
+    let mut e = slam.union(halo_reach(slam, COUNTDOWN_PX, dg));
+    let mut lit = go;
     // the shockwave: the ring and its glow ring over its growth
     let wave = (0..1024).map(|i| i as f64 / 1024.0).fold(0.0, |m: f64, bk| {
         let r = R + GO_RING[0] + GO_RING[1] * ease::out_cubic(bk);
         let w = js::max(1.0, GO_RING[2] * (1.0 - bk));
-        m.max(r).max(r - w / 2.0 + glow_radius(GO_RING[3], GO_RING[4] * (1.0 - bk)))
+        m.max(r).max(r - w / 2.0)
     });
-    e = e.union(disc(0.0, 0.0, wave)).union(disc(0.0, 0.0, R + GO_INNER));
+    lit = lit.union(disc(0.0, 0.0, wave)).union(disc(0.0, 0.0, R + GO_INNER));
     let lmax = RAY_LEN[1][1] * RAY_K * o.num("ray_len");
     if o.num("rays") > 0.0 {
         let (mut rx, mut ry) = (0.0_f64, 0.0_f64);
@@ -246,28 +246,32 @@ fn extent(o: &Opts) -> Extent {
             rx = rx.max((ca * far).abs());
             ry = ry.max((sa * far).abs());
         }
-        e = e.union(rect([-rx, rx], [-ry, ry]).grow(2.0));
+        lit = lit.union(rect([-rx, rx], [-ry, ry]).grow(2.0));
     }
-    e = e.union(disc(0.0, 0.0, POP_RING[0] + POP_RING[1]));
-    for [lr, lk] in [SLAM_LIGHT, GO_LIGHTS[0], GO_LIGHTS[1], POP_LIGHT] {
-        e = e.union(glow_reach(0.0, 0.0, lr, lk));
-    }
+    lit = lit.union(disc(0.0, 0.0, POP_RING[0] + POP_RING[1]));
+    e = e.union(lit).union(halo_reach(lit, GO_PX, gg));
     if o.num("sparks") > 0.0 {
-        e = e.union(ring_sparks(R + 2.0, SLAM_SPARKS[2], [90.0, SLAM_SPARKS[0]], 0.0, SLAM_SPARKS[1]));
+        let s = ring_sparks(R + 2.0, SLAM_SPARKS[2], [90.0, SLAM_SPARKS[0]], 0.0, SLAM_SPARKS[1]);
+        e = e.union(s).union(halo_reach(s, SPARK_PX, sg));
     }
     if o.num("fuse") > 0.0 {
-        e = e.union(ringed(R, FUSE[2], |f, _| skewed(f, [0.0, TAU], [0.0, FUSE[0] * js::hypot(FUSE[3], FUSE[1])], 1.0, 1.0, FUSE[4], |f| spark(f, f64::INFINITY))));
-        e = e.union(ringed(R, FUSE[6], |f, a| ember(&f.polar(a, [5.0, FUSE[5]]), 1.0)));
+        let s = ringed(R, FUSE[2], |f, _| skewed(f, [0.0, TAU], [0.0, FUSE[0] * js::hypot(FUSE[3], FUSE[1])], 1.0, 1.0, FUSE[4], |f| spark(f, f64::INFINITY)));
+        let m = ringed(R, FUSE[6], |f, a| ember(&f.polar(a, [5.0, FUSE[5]]), 1.0));
+        e = e.union(s).union(m).union(halo_reach(s.union(m), SPARK_PX, sg));
     }
     if o.num("go_sparks") > 0.0 {
-        e = e.union(ring_sparks(R, GO_SPARKS[2], [120.0, GO_SPARKS[0]], GO_SPARKS[3], GO_SPARKS[1]));
+        let s = ring_sparks(R, GO_SPARKS[2], [120.0, GO_SPARKS[0]], GO_SPARKS[3], GO_SPARKS[1]);
+        e = e.union(s).union(halo_reach(s, SPARK_PX, gg));
     }
     if o.num("stars") > 0.0 {
-        e = e.union(ringed(GO_STARS[1], GO_STARS[2], |f, a| twinkle(&f.polar(a, [30.0, GO_STARS[0]]).push([0.0; 2], [-GO_STARS[4]; 2]), GO_STARS[3])));
+        let s = ringed(GO_STARS[1], GO_STARS[2], |f, a| twinkle(&f.polar(a, [30.0, GO_STARS[0]]).push([0.0; 2], [-GO_STARS[4]; 2]), GO_STARS[3]));
+        e = e.union(s).union(halo_reach(s, STAR_PX, gg));
     }
-    e = e.union(twinkle(&Fly::over([-TWINKLES[0], TWINKLES[0]], [-TWINKLES[0] * TWINKLES[4], TWINKLES[0] * TWINKLES[4]], [0.0; 2], [-TWINKLES[1], -4.0], TWINKLES[2]), TWINKLES[3]));
+    let tw = twinkle(&Fly::over([-TWINKLES[0], TWINKLES[0]], [-TWINKLES[0] * TWINKLES[4], TWINKLES[0] * TWINKLES[4]], [0.0; 2], [-TWINKLES[1], -4.0], TWINKLES[2]), TWINKLES[3]);
     let pop = Fly::at(0.0, 0.0, POP[1]).x(-POP[3], POP[3]).y(-POP[4], POP[4]);
-    e.union(skewed(pop, [0.0, TAU], [60.0, POP[0]], 1.0, POP[5], POP[6], |f| twinkle(f, POP[2])))
+    let pop = skewed(pop, [0.0, TAU], [60.0, POP[0]], 1.0, POP[5], POP[6], |f| twinkle(f, POP[2]));
+    let stars = tw.union(pop);
+    e.union(stars).union(halo_reach(stars, STAR_PX, gg))
 }
 
 pub fn create(o: &Opts) -> Box<dyn Sim> {
@@ -275,8 +279,12 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
     let g = fit(&o.ramp("go"), 8);
     let rg = Rng::new(o.num("seed"));
     let n = clamp(js::round(o.num("from")), 1.0, 3.0);
-    let ps = Particles::new(ParticlesOpts { rng: Some(rg.clone()), sparks: Some(vec![c[7], c[6], c[5], c[3]]), ..Default::default() });
-    let gs = Particles::new(ParticlesOpts { rng: Some(rg.clone()), sparks: Some(vec![g[7], g[6], g[5], g[3]]), ..Default::default() });
+    let mut ps = Particles::new(ParticlesOpts { rng: Some(rg.clone()), sparks: Some(vec![c[7], c[6], c[5], c[3]]), ..Default::default() });
+    ps.glow[P::SPARK as usize] = o.num("sparks_glow");
+    ps.glow[P::EMBER as usize] = o.num("sparks_glow");
+    let mut gs = Particles::new(ParticlesOpts { rng: Some(rg.clone()), sparks: Some(vec![g[7], g[6], g[5], g[3]]), ..Default::default() });
+    gs.glow[P::SPARK as usize] = o.num("go_glow");
+    gs.glow[P::STAR as usize] = o.num("go_glow");
     let step = o.num("step");
     let go = n * step;
     let digits = (0..n as usize).map(|i| spell(&js::num_to_string(n - i as f64), "big")).collect();
@@ -296,7 +304,8 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
         seed: o.num("seed"),
         ps,
         gs,
-        lights: Lights::new(),
+        countdown_glow: o.num("countdown_glow"),
+        go_glow: o.num("go_glow"),
         go,
         out: go + 0.78,
         digits,
@@ -326,7 +335,6 @@ impl Sim for Countdown {
         // each number slams in: the ring refills white and throws a ring of sparks
         if t < go && i != self.beat {
             self.beat = i;
-            self.lights.add(0.0, 0.0, SLAM_LIGHT[0], c[5], SLAM_LIGHT[1], 0.35);
             for j in 0..self.sparks {
                 let an = (j as f64 / self.sparks as f64) * TAU + r.range(-0.1, 0.1);
                 let sp = r.range(90.0, SLAM_SPARKS[0]);
@@ -360,8 +368,6 @@ impl Sim for Countdown {
         // GO!: the ring blows out, sparks and stars everywhere
         if !self.went && t >= go {
             self.went = true;
-            self.lights.add(0.0, 0.0, GO_LIGHTS[0][0], WHITE, GO_LIGHTS[0][1], 0.18);
-            self.lights.add(0.0, 0.0, GO_LIGHTS[1][0], g[5], GO_LIGHTS[1][1], 0.8);
             for _ in 0..self.go_sparks {
                 let an = r.range(0.0, TAU);
                 let sp = r.range(120.0, GO_SPARKS[0]);
@@ -390,7 +396,6 @@ impl Sim for Countdown {
         }
         if !self.popped && t >= out + 0.05 {
             self.popped = true;
-            self.lights.add(0.0, 0.0, POP_LIGHT[0], g[6], POP_LIGHT[1], 0.25);
             for j in 0..14 {
                 let an = (j as f64 / 14.0) * TAU + r.range(-0.15, 0.15);
                 let sp = r.range(60.0, POP[0]);
@@ -402,7 +407,6 @@ impl Sim for Countdown {
         }
         self.ps.update(dt);
         self.gs.update(dt);
-        self.lights.update(dt);
     }
 
     fn draw(&mut self, p: &mut Painter, _t: f64, _o: &Opts) {
@@ -417,16 +421,18 @@ impl Sim for Countdown {
             let f = 1.0 - seg(k, 0.06, 0.97);
             let flash = u < 0.07;
             // a shock ring off each slam
+            let early = if u < 0.12 { 1.0 - u / 0.12 } else { 0.0 };
+            let ring_glow = self.countdown_glow * (1.0 + DIGIT_FLASH * early);
             let rk = u / 0.3;
             if rk < 1.0 {
-                p.ring(sx, sy, R + SHOCK[0] + SHOCK[1] * ease::out_cubic(rk), 1.5 * (1.0 - rk) + 1.0, if rk < 0.3 { WHITE } else { c[5] }, 1.3 * (1.0 - rk));
+                p.glowing(ring_glow, |p| p.ring(sx, sy, R + SHOCK[0] + SHOCK[1] * ease::out_cubic(rk), 1.5 * (1.0 - rk) + 1.0, if rk < 0.3 { WHITE } else { c[5] }, 1.3 * (1.0 - rk)));
             }
-            timer(p, c, sx, sy, f, flash, t);
+            p.glowing(ring_glow, |p| timer(p, c, sx, sy, f, flash, t));
             // the slam's white-hot frame fills the ring
             if u < 0.035 {
-                p.circle(sx, sy, R - 3.0, WHITE, 1.0);
+                p.glowing(ring_glow, |p| p.circle(sx, sy, R - 3.0, WHITE, 1.0));
             } else if u < 0.07 {
-                p.ring(sx, sy, R - 3.0, 3.0, c[6], 1.0);
+                p.glowing(ring_glow, |p| p.ring(sx, sy, R - 3.0, 3.0, c[6], 1.0));
             }
             // the number: huge and white for a frame, then a stiff spring down to size
             let s = size_at(u, DIGIT[0], DIGIT[1]);
@@ -437,13 +443,11 @@ impl Sim for Countdown {
             let y0 = sy - h / 2.0;
             let fl = if u < 0.035 { 1.0 } else if u < 0.07 { 0.4 } else { 0.0 };
             let items: Vec<WordItem> = d.letters.iter().filter_map(|l| l.g.map(|g| WordItem { g, x: x0 + l.x * s, y: y0, sx: s, sy: s, a: 1.0, flash: fl, slant: 0.0 })).collect();
-            draw_word(
+            p.glowing(ring_glow, |p| draw_word(
                 p,
                 &items,
                 &WordStyle { fill: vec![c[4], c[5], c[6], c[7]], edge: Some(WHITE), under: Some(c[3]), outline: c[0], ow: 2.0, shadow: scale(c[0], 0.5), ..WordStyle::default() },
-            );
-            p.glow(sx, sy, DIGIT_GLOW[0], c[4], DIGIT_GLOW[1] + (if u < 0.12 { DIGIT_GLOW[2] * (1.0 - u / 0.12) } else { 0.0 }));
-            p.glow(sx, sy, R + HALO[0], c[3], HALO[1] * (1.0 - k) + HALO[2]);
+            ));
         } else {
             let u = t - go;
             let [sx, sy] = shake(t, GO_SHAKE * self.shake, go, 0.3, self.seed + 9.0, 32.0);
@@ -452,12 +456,11 @@ impl Sim for Countdown {
             if bk < 1.0 {
                 let r = R + GO_RING[0] + GO_RING[1] * ease::out_cubic(bk);
                 let w = js::max(1.0, GO_RING[2] * (1.0 - bk));
-                p.ring(0.0, 0.0, r, w, |v: f64, _: f64| if bk < 0.2 || v > 0.6 { WHITE } else { g[6] }, 1.4 * (1.0 - bk));
-                p.glow_ring(0.0, 0.0, r - w / 2.0, GO_RING[3], g[5], GO_RING[4] * (1.0 - bk));
+                p.glowing(self.go_glow, |p| p.ring(0.0, 0.0, r, w, |v: f64, _: f64| if bk < 0.2 || v > 0.6 { WHITE } else { g[6] }, 1.4 * (1.0 - bk)));
             }
             let ik = (u - 0.05) / 0.3;
             if ik > 0.0 && ik < 1.0 {
-                p.ring(0.0, 0.0, R + GO_INNER * ease::out_cubic(ik), 1.0, g[5], 1.2 * (1.0 - ik));
+                p.glowing(self.go_glow, |p| p.ring(0.0, 0.0, R + GO_INNER * ease::out_cubic(ik), 1.0, g[5], 1.2 * (1.0 - ik)));
             }
             // rays: shoot out from just outside the word, turn slowly, draw back in
             let rk = ease::out_expo(clamp01(u / 0.18)) * (1.0 - ease::in_quad(seg(t, out - 0.25, out + 0.05)));
@@ -470,14 +473,14 @@ impl Sim for Countdown {
                 let sa = js::sin(an);
                 let r0 = 1.0 / (js::pow(ca / ELL[0], 2.0) + js::pow(sa / ELL[1], 2.0)).sqrt() + RAY_PUSH * rk;
                 let r1 = r0 + ry.l * RAY_K * rk * self.ray_len;
-                p.line(
+                p.glowing(self.go_glow, |p| p.line(
                     ca * r0,
                     sa * r0,
                     ca * r1,
                     sa * r1,
                     |q: f64| if q < 0.3 { WHITE } else if q < 0.65 { g[6] } else { g[5] },
                     |q: f64| if q < 0.6 { 1.3 } else { (1.3 * (1.0 - q)) / 0.4 },
-                );
+                ));
             }
             // GO!: slams in bigger than the numbers, throbs while it holds, then pops
             let pu = (t - out) / 0.06;
@@ -496,7 +499,8 @@ impl Sim for Countdown {
                 let items: Vec<WordItem> = self.word.letters.iter().filter_map(|l| l.g.map(|g| WordItem { g, x: x0 + l.x * s, y: y0, sx: s, sy: s, a: 1.0, flash, slant: 1.0 })).collect();
                 let sh = seg(u, 0.32, 0.56);
                 let shine = if sh > 0.0 && sh < 1.0 { Some(x0 - 8.0 + (w + 22.0) * ease::in_out_sine(sh)) } else { None };
-                draw_word(
+                let early = if u < 0.12 { 1.0 - u / 0.12 } else { 0.0 };
+                p.glowing(self.go_glow * (1.0 + GO_FLASH[0] * early + GO_FLASH[1] * throb), |p| draw_word(
                     p,
                     &items,
                     &WordStyle {
@@ -510,17 +514,17 @@ impl Sim for Countdown {
                         shine_y: Some(y0),
                         glint: Some(g[6]),
                     },
-                );
-                p.glow(sx, sy, GO_GLOW[0], g[5], GO_GLOW[1] + GO_GLOW[2] * throb + (if u < 0.12 { GO_GLOW[3] * (1.0 - u / 0.12) } else { 0.0 }));
+                ));
             } else {
                 let k = (t - out - 0.06) / 0.22;
                 if k > 0.0 && k < 1.0 {
-                    p.ring(0.0, 0.0, POP_RING[0] + POP_RING[1] * ease::out_cubic(k), 1.0, if k < 0.4 { WHITE } else { g[6] }, 1.3 * (1.0 - k));
+                    p.glowing(self.go_glow, |p| p.ring(0.0, 0.0, POP_RING[0] + POP_RING[1] * ease::out_cubic(k), 1.0, if k < 0.4 { WHITE } else { g[6] }, 1.3 * (1.0 - k)));
                 }
             }
         }
-        self.ps.draw(p, None);
-        self.gs.draw(p, None);
-        self.lights.draw(p);
+        p.glowing(1.0, |p| {
+            self.ps.draw(p, None);
+            self.gs.draw(p, None);
+        });
     }
 }

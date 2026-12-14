@@ -1,5 +1,5 @@
 use super::lib_::{capped_sparks, draw_word, shake, shake_reach, skewed, spark_cap, spell, word_reach, Word, WordItem, WordStyle};
-use pixelfx::core::bounds::{box_reach, ellipse_reach, ember, glow_radius, glow_reach, reach, rect, shard, twinkle, Fly};
+use pixelfx::core::bounds::{box_reach, ellipse_reach, ember, halo_reach, reach, rect, shard, twinkle, Fly};
 use pixelfx::core::*;
 
 pub static EFFECT: Effect = Effect {
@@ -25,6 +25,9 @@ pub static EFFECT: Effect = Effect {
             "crackle": 0.07,
             "embers": 0.16,
             "stars": 14,
+            "starburst_glow": 1,
+            "slam_glow": 1,
+            "pop_glow": 1,
             "seed": 3
         }"##,
         controls: &[
@@ -32,11 +35,14 @@ pub static EFFECT: Effect = Effect {
             Control { key: "burst_size", label: "Starburst size", group: "Starburst", help: "Radius of the burst in pixels.", kind: ControlKind::Num { min: 20.0, max: 36.0, step: 1.0 } },
             Control { key: "crackle", label: "Crackle", group: "Starburst", help: "Chance per frame of a spark spitting from the burst.", kind: ControlKind::Num { min: 0.0, max: 0.3, step: 0.01 } },
             Control { key: "embers", label: "Embers", group: "Starburst", help: "Chance per frame of an ember lifting off the burst.", kind: ControlKind::Num { min: 0.0, max: 0.5, step: 0.02 } },
+            Control::glow("starburst_glow", "Starburst"),
             Control { key: "shake", label: "Slam shake", group: "Slam", help: "How hard the slam shakes the number.", kind: ControlKind::Num { min: 0.0, max: 2.0, step: 0.1 } },
             Control { key: "lines", label: "Speed lines", group: "Slam", help: "Lines thrown out around the burst.", kind: ControlKind::Count { min: 0, max: 30 } },
             Control { key: "sparks", label: "Slam sparks", group: "Slam", help: "Sparks thrown out by the slam.", kind: ControlKind::Count { min: 0, max: 60 } },
             Control { key: "shards", label: "Slam shards", group: "Slam", help: "Shards flung out by the slam.", kind: ControlKind::Count { min: 0, max: 20 } },
+            Control::glow("slam_glow", "Slam"),
             Control { key: "stars", label: "Pop stars", group: "Pop", help: "Stars thrown out when the number pops.", kind: ControlKind::Count { min: 0, max: 28 } },
+            Control::glow("pop_glow", "Pop"),
             Control { key: "palette", label: "Fire colours", group: "Colour", help: "Number and burst ramp, dark to light.", kind: ControlKind::Palette },
         ],
         ..Meta::DEFAULT
@@ -56,7 +62,6 @@ const NY: f64 = 5.0;
 // lines (start radius, length, swell, tail, x/y squash, time) and the ring (radius, swell, time); the slam shake
 // (burst and number, label); the number's spring (swing, decay, rate), glyph rows, left pad, rise, pop swell and
 // outline; the label (appears, scales, pop, rows, shift, gap, lift, plate, lean, slant); the glint and the shine;
-// the lights (slam, stamp, pop, hold, flash)
 const BURST_BOX: [f64; 2] = [1.15, 2.0];
 const BURST_GROW: f64 = 1.25;
 const BREATHE: f64 = 0.04;
@@ -88,12 +93,15 @@ const LABEL_LEAN: f64 = 3.0;
 const LABEL_SLANT: f64 = 0.5;
 const LABEL_PAD: f64 = 1.0;
 const GLINT: [f64; 3] = [6.0, 2.0, 1.0];
-const SHINE: [f64; 3] = [8.0, 0.3, 0.6];
-const SLAM_LIGHTS: [[f64; 2]; 2] = [[70.0, 0.9], [60.0, 0.45]];
-const STAMP_LIGHT: [f64; 4] = [-4.0, -20.0, 30.0, 0.5];
-const POP_LIGHT: [f64; 2] = [44.0, 0.7];
-const HOLD_GLOW: [f64; 3] = [56.0, 0.14, 0.2];
-const FLASH_GLOW: [f64; 2] = [64.0, 0.8];
+const SHINE: [f64; 2] = [0.6, 2.0];
+// the burst glows 0.2 more and less as it holds; the slam flash is this many times the hold
+const HOLD_PULSE: f64 = 0.2;
+const FLASH_K: f64 = 5.7;
+// the most pixels that sit within one block of the halo's cells: the burst, the number and label, a pop's ring and stars
+const BURST_PX: f64 = 2000.0;
+const SLAM_PX: f64 = 600.0;
+const POP_PX: f64 = 60.0;
+const SPARK_PX: f64 = 8.0;
 // the slam's sparks and shards, the crackle, the embers, the pop's stars and sparks, the stamp's stars and the tag's:
 // start (box), speed, a stretch on x, the lift on y, life; `*_CAP` is the px a spark's drag may carry it
 const SPARK_STRETCH: f64 = 1.15;
@@ -274,8 +282,12 @@ struct CritNumber {
     shadow: u32,
     seed: f64,
     ps: Particles,
+    burst_ps: Particles,
+    pop_ps: Particles,
+    starburst_glow: f64,
+    slam_glow: f64,
+    pop_glow: f64,
     bits: Bits,
-    lights: Lights,
     num: Word,
     lab: Word,
     tips: Vec<Tip>,
@@ -313,18 +325,14 @@ fn extent(o: &Opts) -> Extent {
     let lab = spell(&o.text("label"), "mini");
     let slam = shake_reach(SHAKE_AMP[0] * shake_k);
     let moved = slam.plus(shake_reach(SHAKE_AMP[1] * shake_k));
-    let [hold, flare] = [HOLD_GLOW[1] * (1.0 + HOLD_GLOW[2]), FLASH_GLOW[1]];
-    let mut e = glow_reach(0.0, 0.0, HOLD_GLOW[0], hold).plus(slam).union(glow_reach(0.0, 0.0, FLASH_GLOW[0], flare));
-    for [r, k] in SLAM_LIGHTS {
-        e = e.union(glow_reach(0.0, 0.0, r, k));
-    }
-    e = e.union(glow_reach(STAMP_LIGHT[0], STAMP_LIGHT[1], STAMP_LIGHT[2], STAMP_LIGHT[3])).union(glow_reach(0.0, 0.0, POP_LIGHT[0], POP_LIGHT[1]));
+    let (bg, sg, pg) = (o.num("starburst_glow"), o.num("slam_glow"), o.num("pop_glow"));
+    let (mut e, mut burst, mut hit, mut pop) = (Extent::ZERO, Extent::ZERO, Extent::ZERO, Extent::ZERO);
     for i in 0..=SAMPLES {
         let t = DUR * i as f64 / SAMPLES as f64;
         let (r, fold) = burst_at(t, size);
         if fold > 0.02 && r >= 2.0 {
             let m = r * BURST_BOX[0] + BURST_BOX[1];
-            e = e.union(box_reach(-m * SX, -m, m * SX, m).plus(slam));
+            burst = burst.union(box_reach(-m * SX, -m, m * SX, m).plus(slam));
         }
         let k = t / LINES_DUR;
         if o.num("lines") > 0.0 && k > 0.0 && k < 1.0 {
@@ -334,7 +342,7 @@ fn extent(o: &Opts) -> Extent {
         let rk = t / RING_DUR;
         if rk > 0.0 && rk < 1.0 {
             let rr = RING[0] + RING[1] * ease::out_cubic(rk);
-            e = e.union(ellipse_reach(0.0, 0.0, rr * SX, rr));
+            hit = hit.union(ellipse_reach(0.0, 0.0, rr * SX, rr));
         }
         // the number: its width and height follow the spring, then the squash and the pop
         if (t - POP) / 0.05 >= 1.0 {
@@ -343,14 +351,14 @@ fn extent(o: &Opts) -> Extent {
         let s = if t < POP - 0.07 { size_at(t) } else { NS * (1.0 + NUM_POP) };
         let (w, h) = (num.w * s, NUM_ROWS * s);
         let (x0, y0) = (-w / 2.0 - NUM_LEFT, NY - h / 2.0 - NUM_RISE * smooth(0.15, FOLD, t));
-        e = e.union(word_reach([x0, x0 + w], [y0, y0 + h], NUM_OUTLINE, NUM_SLANT * num.h).plus(slam));
+        hit = hit.union(word_reach([x0, x0 + w], [y0, y0 + h], NUM_OUTLINE, NUM_SLANT * num.h).plus(slam));
         if seg(t, 0.36, 0.6) > 0.0 && seg(t, 0.36, 0.6) < 1.0 {
-            e = e.union(rect([x0, x0 + w + SHINE[2] * h], [y0, y0 + h]).grow(glow_radius(SHINE[0], SHINE[1]) + 0.5).plus(slam));
+            hit = hit.union(rect([x0, x0 + w + SHINE[0] * h], [y0, y0 + h]).grow(SHINE[1] + 0.5).plus(slam));
         }
         let g = (t - 0.6) / 0.24;
         if g > 0.0 && g < 1.0 {
             let (gx, gy) = (x0 + w - GLINT[1], y0 + GLINT[2]);
-            e = e.union(reach(gx, gy, GLINT[0]).union(glow_reach(gx, gy, 4.0 + 2.0 * GLINT[0], 0.6)).plus(slam));
+            hit = hit.union(reach(gx, gy, GLINT[0]).plus(slam));
         }
         // the label
         let lk = t - LABEL_AT;
@@ -360,38 +368,54 @@ fn extent(o: &Opts) -> Extent {
             let (lw, lh) = (lab.w * ls, LABEL_ROWS * ls);
             let (lxo, lyo) = (-LABEL_SHIFT - lw / 2.0, y0 - LABEL_GAP - lh - LABEL_LIFT * lo);
             let plate = box_reach(lxo - LABEL_PLATE[0], lyo - LABEL_PLATE[1], lxo - LABEL_PLATE[0] + lw + LABEL_PLATE[2] + LABEL_LEAN, lyo - LABEL_PLATE[1] + lh + LABEL_PLATE[3]);
-            e = e.union(plate.union(word_reach([lxo + LABEL_PAD, lxo + LABEL_PAD + lw], [lyo, lyo + lh], 1.0, LABEL_SLANT * lab.h)).plus(moved));
+            hit = hit.union(plate.union(word_reach([lxo + LABEL_PAD, lxo + LABEL_PAD + lw], [lyo, lyo + lh], 1.0, LABEL_SLANT * lab.h)).plus(moved));
         }
     }
     if o.num("sparks") > 0.0 {
-        e = e.union(capped(SLAM_SPARK[0], SLAM_SPARK[1], SPARK_STRETCH, SLAM_LIFT, SLAM_CAP, SLAM_SPARK[2][1]));
+        let s = capped(SLAM_SPARK[0], SLAM_SPARK[1], SPARK_STRETCH, SLAM_LIFT, SLAM_CAP, SLAM_SPARK[2][1]);
+        e = e.union(s).union(halo_reach(s, SPARK_PX, sg));
     }
     if o.num("shards") > 0.0 {
-        e = e.union(stretched(SHARD[0], SHARD[1], SPARK_STRETCH, SHARD_LIFT, SHARD[2][1], |f| shard(f, SHARD_G, SHARD_DRAG, Bit::default().bounce, SHARD[3][1])));
+        let s = stretched(SHARD[0], SHARD[1], SPARK_STRETCH, SHARD_LIFT, SHARD[2][1], |f| shard(f, SHARD_G, SHARD_DRAG, Bit::default().bounce, SHARD[3][1]));
+        e = e.union(s).union(halo_reach(s, SPARK_PX, sg));
     }
     if o.num("crackle") > 0.0 {
-        e = e.union(capped([CRACKLE[0][0] * SX, CRACKLE[0][1]], CRACKLE[1], 1.0, CRACKLE_LIFT, CRACKLE_CAP, CRACKLE_LIFE));
+        let s = capped([CRACKLE[0][0] * SX, CRACKLE[0][1]], CRACKLE[1], 1.0, CRACKLE_LIFT, CRACKLE_CAP, CRACKLE_LIFE);
+        e = e.union(s).union(halo_reach(s, SPARK_PX, bg));
     }
     if o.num("embers") > 0.0 {
         let at = Fly::over([-EMBER_AT[0][1] * SX, EMBER_AT[0][1] * SX], [-EMBER_AT[0][1], EMBER_AT[0][1]], EMBER_AT[1], [-EMBER_AT[2][1], -EMBER_AT[2][0]], EMBER_LIFE);
-        e = e.union(ember(&at, EMBER_SIZE));
+        let s = ember(&at, EMBER_SIZE);
+        e = e.union(s).union(halo_reach(s, SPARK_PX, bg));
     }
     if o.num("stars") > 0.0 {
-        e = e.union(stretched([POP_STARS[0][0] * SX, POP_STARS[0][1]], POP_STARS[1], SX, POP_STAR_LIFT, POP_STAR[0], |f| twinkle(f, POP_STAR[1])));
-        e = e.union(capped(POP_SPARK[0], POP_SPARK[1], 1.0, POP_SPARK_LIFT, POP_SPARK_CAP, POP_SPARK_LIFE));
+        pop = pop.union(stretched([POP_STARS[0][0] * SX, POP_STARS[0][1]], POP_STARS[1], SX, POP_STAR_LIFT, POP_STAR[0], |f| twinkle(f, POP_STAR[1])));
+        pop = pop.union(capped(POP_SPARK[0], POP_SPARK[1], 1.0, POP_SPARK_LIFT, POP_SPARK_CAP, POP_SPARK_LIFE));
     }
     // the stamp's stars and the tag's: from a box round (x, y), flung at `vx` and `vy`
     let dust = |s: [[f64; 2]; 4], vy: [f64; 2], life: f64, size: f64| {
         twinkle(&Fly::over([s[0][0] - s[0][1], s[0][0] + s[0][1]], [s[1][0] - s[1][1], s[1][0] + s[1][1]], s[2], vy, life), size)
     };
-    e.union(dust(STAMP_STARS, STAMP_STARS[3], STAMP_STAR[0], STAMP_STAR[1])).union(dust(TAG_STARS, [-TAG_STARS[3][1], -TAG_STARS[3][0]], TAG_STAR[0], TAG_STAR[1]))
+    let tags = dust(STAMP_STARS, STAMP_STARS[3], STAMP_STAR[0], STAMP_STAR[1]).union(dust(TAG_STARS, [-TAG_STARS[3][1], -TAG_STARS[3][0]], TAG_STAR[0], TAG_STAR[1]));
+    // the ring where the number was
+    pop = pop.union(ellipse_reach(0.0, 0.0, 28.0 * SX, 28.0));
+    hit = hit.union(tags);
+    e.union(burst).union(halo_reach(burst, BURST_PX, bg)).union(hit).union(halo_reach(hit, SLAM_PX, sg)).union(pop).union(halo_reach(pop, POP_PX, pg))
 }
 
 pub fn create(o: &Opts) -> Box<dyn Sim> {
     let c = fit(&o.ramp("palette"), 8);
     let r = Rng::new(o.num("seed"));
     let shadow = scale(c[0], 0.5);
-    let ps = Particles::new(ParticlesOpts { rng: Some(r.clone()), sparks: Some(vec![c[7], c[6], c[5], c[3]]), ..Default::default() });
+    let particles = |glow: f64| {
+        let mut ps = Particles::new(ParticlesOpts { rng: Some(r.clone()), sparks: Some(vec![c[7], c[6], c[5], c[3]]), ..Default::default() });
+        for kind in [P::SPARK, P::STAR, P::EMBER] {
+            ps.glow[kind as usize] = glow;
+        }
+        ps
+    };
+    // one set of particles for each group that throws them
+    let (ps, burst_ps, pop_ps) = (particles(o.num("slam_glow")), particles(o.num("starburst_glow")), particles(o.num("pop_glow")));
     let num = spell(&o.text("text"), "big");
     let lab = spell(&o.text("label"), "mini");
     let tips = (0..o.num("tips") as usize)
@@ -414,8 +438,12 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
         shadow,
         seed: o.num("seed"),
         ps,
+        burst_ps,
+        pop_ps,
+        starburst_glow: o.num("starburst_glow"),
+        slam_glow: o.num("slam_glow"),
+        pop_glow: o.num("pop_glow"),
         bits: Bits::new(BitsOpts::default()),
-        lights: Lights::new(),
         num,
         lab,
         tips,
@@ -444,8 +472,6 @@ impl Sim for CritNumber {
         let t = self.t;
         if !self.slammed {
             self.slammed = true;
-            self.lights.add(0.0, 0.0, SLAM_LIGHTS[0][0], WHITE, SLAM_LIGHTS[0][1], 0.16);
-            self.lights.add(0.0, 0.0, SLAM_LIGHTS[1][0], c[4], SLAM_LIGHTS[1][1], 0.5);
             for _ in 0..self.k.sparks {
                 let an = r.range(0.0, TAU);
                 let sp = r.range(SLAM_SPARK[1][0], SLAM_SPARK[1][1]);
@@ -475,7 +501,6 @@ impl Sim for CritNumber {
         // the label stamps down a beat later
         if !self.stamped && t >= 0.09 {
             self.stamped = true;
-            self.lights.add(STAMP_LIGHT[0], STAMP_LIGHT[1], STAMP_LIGHT[2], c[6], STAMP_LIGHT[3], 0.2);
             for _ in 0..6 {
                 let x = STAMP_STARS[0][0] + r.range(-STAMP_STARS[0][1], STAMP_STARS[0][1]);
                 let y = STAMP_STARS[1][0] + r.range(-STAMP_STARS[1][1], STAMP_STARS[1][1]);
@@ -505,7 +530,7 @@ impl Sim for CritNumber {
             let an = r.range(0.0, TAU);
             let sp = r.range(CRACKLE[1][0], CRACKLE[1][1]);
             let life = js::min(r.range(0.12, CRACKLE_LIFE), spark_cap(sp, CRACKLE_CAP));
-            self.ps.spawn(P::SPARK, js::cos(an) * CRACKLE[0][0] * SX, js::sin(an) * CRACKLE[0][1], js::cos(an) * sp, js::sin(an) * sp - CRACKLE_LIFT, life, WHITE, 1.0, 0.0, 0);
+            self.burst_ps.spawn(P::SPARK, js::cos(an) * CRACKLE[0][0] * SX, js::sin(an) * CRACKLE[0][1], js::cos(an) * sp, js::sin(an) * sp - CRACKLE_LIFT, life, WHITE, 1.0, 0.0, 0);
         }
         // embers lift off the burst while it holds
         if t > 0.12 && t < FOLD && r.chance(self.k.embers) {
@@ -515,29 +540,29 @@ impl Sim for CritNumber {
             let vy = -r.range(EMBER_AT[2][0], EMBER_AT[2][1]);
             let life = js::min(r.range(0.5, EMBER_LIFE), END - t);
             let size = r.range(1.0, EMBER_SIZE);
-            self.ps.spawn(P::EMBER, js::cos(an) * rr * SX, js::sin(an) * rr, vx, vy, life, c[5], size, 0.0, 0);
+            self.burst_ps.spawn(P::EMBER, js::cos(an) * rr * SX, js::sin(an) * rr, vx, vy, life, c[5], size, 0.0, 0);
         }
         if !self.popped && t >= POP + 0.05 {
             self.popped = true;
-            self.lights.add(0.0, 0.0, POP_LIGHT[0], c[6], POP_LIGHT[1], 0.25);
             for i in 0..self.k.stars {
                 let an = (i as f64 / self.k.stars as f64) * TAU + r.range(-0.15, 0.15);
                 let sp = r.range(POP_STARS[1][0], POP_STARS[1][1]);
                 let life = js::min(r.range(0.3, POP_STAR[0]), END - t);
                 let col = r.pick(&[c[7], c[6], c[5]]);
                 let size = if i % 3 != 0 { 0.6 } else { r.range(1.3, POP_STAR[1]) };
-                self.ps.spawn(P::STAR, js::cos(an) * POP_STARS[0][0] * SX, js::sin(an) * POP_STARS[0][1], js::cos(an) * sp * SX, js::sin(an) * sp - POP_STAR_LIFT, life, col, size, 0.0, 0);
+                self.pop_ps.spawn(P::STAR, js::cos(an) * POP_STARS[0][0] * SX, js::sin(an) * POP_STARS[0][1], js::cos(an) * sp * SX, js::sin(an) * sp - POP_STAR_LIFT, life, col, size, 0.0, 0);
             }
             for _ in 0..8 {
                 let an = r.range(0.0, TAU);
                 let sp = r.range(POP_SPARK[1][0], POP_SPARK[1][1]);
                 let life = js::min_n(&[r.range(0.15, POP_SPARK_LIFE), END - t, spark_cap(sp, POP_SPARK_CAP)]);
-                self.ps.spawn(P::SPARK, js::cos(an) * POP_SPARK[0][0], js::sin(an) * POP_SPARK[0][1], js::cos(an) * sp, js::sin(an) * sp - POP_SPARK_LIFT, life, WHITE, 1.0, 0.0, 0);
+                self.pop_ps.spawn(P::SPARK, js::cos(an) * POP_SPARK[0][0], js::sin(an) * POP_SPARK[0][1], js::cos(an) * sp, js::sin(an) * sp - POP_SPARK_LIFT, life, WHITE, 1.0, 0.0, 0);
             }
         }
         self.ps.update(dt);
+        self.burst_ps.update(dt);
+        self.pop_ps.update(dt);
         self.bits.update(dt);
-        self.lights.update(dt);
     }
 
     fn draw(&mut self, p: &mut Painter, _t: f64, _o: &Opts) {
@@ -549,17 +574,25 @@ impl Sim for CritNumber {
         let heat = if t < 0.035 { 1.0 } else { clamp01(1.0 - (t - 0.035) / 0.12) };
         // it boils: the spikes re-roll a little every few frames
         if fold > 0.02 {
-            starburst(p, c, sx, sy, rb, -PI / 2.0 + 0.25 * t, &self.tips, heat, if t < 0.2 { 0.0 } else { (t * 10.0).floor() }, 1.0);
+            // it glows hotter as it holds, with a pulse, and flares on the slam
+            let hold = smooth(0.0, 0.1, t) * (1.0 - smooth(FOLD - 0.1, POP + 0.1, t));
+            let flash = if t < 0.12 { 1.0 - t / 0.12 } else { 0.0 };
+            p.glowing(self.starburst_glow * (hold * (1.0 + HOLD_PULSE * js::sin(t * 16.0)) + FLASH_K * flash), |p| {
+                starburst(p, c, sx, sy, rb, -PI / 2.0 + 0.25 * t, &self.tips, heat, if t < 0.2 { 0.0 } else { (t * 10.0).floor() }, 1.0)
+            });
         }
         speed_lines(p, c, t, &self.lines);
         // the ring the slam throws out
         let rk = t / RING_DUR;
         let rr = RING[0] + RING[1] * ease::out_cubic(rk);
         if rk > 0.0 && rk < 1.0 {
-            p.ellipse(0.0, 0.0, rr * SX, rr, if rk < 0.35 { WHITE } else { c[6] }, |d: f64, _: f64| if d > 1.0 - 1.6 / rr { 1.2 - rk } else { 0.0 });
+            p.glowing(self.slam_glow * (1.0 - rk), |p| p.ellipse(0.0, 0.0, rr * SX, rr, if rk < 0.35 { WHITE } else { c[6] }, |d: f64, _: f64| if d > 1.0 - 1.6 / rr { 1.2 - rk } else { 0.0 }));
         }
-        self.bits.draw(p);
-        self.ps.draw(p, None);
+        p.glowing(self.slam_glow, |p| self.bits.draw(p));
+        p.glowing(1.0, |p| {
+            self.burst_ps.draw(p, None);
+            self.ps.draw(p, None);
+        });
         // the number: slams in huge and white, settles with a spring; a shine runs over it; it pops at the end
         let s = size_at(t);
         let (mut sx_n, mut sy_n) = (s, s);
@@ -570,7 +603,7 @@ impl Sim for CritNumber {
             let k = (t - POP - 0.05) / 0.22;
             if k > 0.0 && k < 1.0 {
                 let e = 6.0 + 22.0 * ease::out_cubic(k);
-                p.ellipse(0.0, 0.0, e * SX, e, if k < 0.4 { WHITE } else { c[6] }, |d: f64, _: f64| if d > 1.0 - 1.5 / (6.0 + 22.0 * ease::out_cubic(k)) { 1.3 - k } else { 0.0 });
+                p.glowing(self.pop_glow * (1.0 - k), |p| p.ellipse(0.0, 0.0, e * SX, e, if k < 0.4 { WHITE } else { c[6] }, |d: f64, _: f64| if d > 1.0 - 1.5 / (6.0 + 22.0 * ease::out_cubic(k)) { 1.3 - k } else { 0.0 }));
             }
         } else {
             let sq = seg(t, POP - 0.07, POP);
@@ -591,7 +624,9 @@ impl Sim for CritNumber {
                 self.num.letters.iter().filter_map(|l| l.g.map(|g| WordItem { g, x: x0 + l.x * sx_n, y: y0, sx: sx_n, sy: sy_n, a: 1.0, flash, slant: NUM_SLANT })).collect();
             let sh = seg(t, 0.36, 0.6);
             let shine = if sh > 0.0 && sh < 1.0 { Some(x0 - 10.0 + (w + 26.0) * ease::in_out_sine(sh)) } else { None };
-            draw_word(
+            // the slam flares the number's light for its first frames
+            let slam_k = self.slam_glow * (1.0 + FLASH_K * if t < 0.12 { 1.0 - t / 0.12 } else { 0.0 });
+            p.glowing(slam_k, |p| draw_word(
                 p,
                 &items,
                 &WordStyle {
@@ -605,12 +640,7 @@ impl Sim for CritNumber {
                     shine_y: Some(y0),
                     glint: Some(c[5]),
                 },
-            );
-            if let Some(shine) = shine {
-                if shine > x0 && shine < x0 + w {
-                    p.glow_line(shine, y0, shine + SHINE[2] * h, y0 + h, SHINE[0], c[6], SHINE[1]);
-                }
-            }
+            ));
             // the label stamps down on top, a size too big for a frame
             let lk = t - LABEL_AT;
             let lo = seg(t, TAGOUT - 0.05, TAGOUT);
@@ -628,20 +658,13 @@ impl Sim for CritNumber {
                 let lfl = if lk < 0.035 { 1.0 } else { 0.0 };
                 let lit: Vec<WordItem> =
                     self.lab.letters.iter().filter_map(|l| l.g.map(|g| WordItem { g, x: lxo + LABEL_PAD + l.x * ls, y: lyo, sx: ls, sy: ls, a: 1.0, flash: lfl, slant: LABEL_SLANT })).collect();
-                draw_word(p, &lit, &WordStyle { fill: vec![c[6], c[7], c[7]], edge: Some(WHITE), under: Some(c[5]), outline: 0, shadow: c[1], ..WordStyle::default() });
+                p.glowing(self.slam_glow, |p| draw_word(p, &lit, &WordStyle { fill: vec![c[6], c[7], c[7]], edge: Some(WHITE), under: Some(c[5]), outline: 0, shadow: c[1], ..WordStyle::default() }));
             }
             // a glint on the number's corner after the shine
             let g = (t - 0.6) / 0.24;
             if g > 0.0 && g < 1.0 {
-                sparkle(p, x0 + w - GLINT[1], y0 + GLINT[2], GLINT[0] * js::sin(g * PI), c[6], c[5], 0.6);
+                p.glowing(self.slam_glow, |p| sparkle(p, x0 + w - GLINT[1], y0 + GLINT[2], GLINT[0] * js::sin(g * PI), c[6], c[5], 0.0));
             }
         }
-        // light: the white flash of the slam, then a hot glow that pulses while it holds
-        let hold = smooth(0.0, 0.1, t) * (1.0 - smooth(FOLD - 0.1, POP + 0.1, t));
-        p.glow(sx, sy, HOLD_GLOW[0], c[4], HOLD_GLOW[1] * hold * (1.0 + HOLD_GLOW[2] * js::sin(t * 16.0)));
-        if t < 0.12 {
-            p.glow(0.0, 0.0, FLASH_GLOW[0], WHITE, FLASH_GLOW[1] * (1.0 - t / 0.12));
-        }
-        self.lights.draw(p);
     }
 }

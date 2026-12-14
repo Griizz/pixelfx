@@ -1,5 +1,5 @@
 use super::lib_::{heart_pal, panel, shake, shake_reach, PanelCol, PanelOpts, HEART};
-use pixelfx::core::bounds::{glow_reach, rect, shard, spark, sweep, Fly};
+use pixelfx::core::bounds::{halo_reach, reach, rect, shard, spark, Fly};
 use pixelfx::core::*;
 
 pub static EFFECT: Effect = Effect {
@@ -22,17 +22,23 @@ pub static EFFECT: Effect = Effect {
             "chips": 12,
             "sparks": 10,
             "edge": 0.5,
+            "bar_glow": 1,
+            "hit_glow": 1,
+            "drain_glow": 1,
             "seed": 3
         }"##,
         controls: &[
             Control { key: "from", label: "Health before", group: "Bar", help: "How full the bar is before the hit.", kind: ControlKind::Num { min: 0.1, max: 1.0, step: 0.01 } },
             Control { key: "to", label: "Health after", group: "Bar", help: "How full the bar is after the hit.", kind: ControlKind::Num { min: 0.0, max: 0.9, step: 0.01 } },
             Control { key: "cells", label: "Bar segments", group: "Bar", help: "Dividers across the bar.", kind: ControlKind::Count { min: 4, max: 20 } },
+            Control::glow("bar_glow", "Bar"),
             Control { key: "hold", label: "Hold time", group: "Timing", help: "Seconds the lost chunk waits before it drains.", kind: ControlKind::Num { min: 0.3, max: 0.9, step: 0.02 } },
             Control { key: "shake", label: "Hit shake", group: "Hit", help: "How hard the bar jolts.", kind: ControlKind::Num { min: 0.0, max: 6.0, step: 0.5 } },
             Control { key: "chips", label: "Chips", group: "Hit", help: "Chips breaking off the lost chunk.", kind: ControlKind::Count { min: 0, max: 30 } },
             Control { key: "sparks", label: "Hit sparks", group: "Hit", help: "Sparks thrown out by the hit.", kind: ControlKind::Count { min: 0, max: 24 } },
+            Control::glow("hit_glow", "Hit"),
             Control { key: "edge", label: "Drain sparks", group: "Drain", help: "Chance per frame of a spark off the draining edge.", kind: ControlKind::Num { min: 0.0, max: 1.0, step: 0.05 } },
+            Control::glow("drain_glow", "Drain"),
             Control { key: "palette", label: "Colours", group: "Colour", help: "Bar and glow ramp, dark to light.", kind: ControlKind::Palette },
         ],
         ..Meta::DEFAULT
@@ -56,11 +62,14 @@ const PANEL: [f64; 3] = [22.0, 26.0, 18.0];
 const DIP: f64 = 3.0;
 const HOP: f64 = 3.0;
 const HEART_AT: [f64; 2] = [-17.0, -6.0];
-const BAR_GLOW: [f64; 2] = [0.4, 0.12];
-const HEART_GLOW: [f64; 4] = [-11.0, 10.0, 0.25, 0.4];
-const DRAIN_GLOW: [f64; 2] = [10.0, 0.6];
-const SPARKLE: [f64; 4] = [-14.0, -3.0, 2.0, 0.3];
-const HIT_LIGHTS: [[f64; 2]; 2] = [[50.0, 0.7], [24.0, 0.6]];
+// the heart glows this much more just after the hit
+const HEART_FLASH: f64 = 1.6;
+const SPARKLE: [f64; 3] = [-14.0, -3.0, 2.0];
+// the most pixels that sit within one block of the halo's cells: the bar and heart, the lost chunk, the drain edge, a spark
+const BAR_PX: f64 = 400.0;
+const HIT_PX: f64 = 300.0;
+const DRAIN_PX: f64 = 30.0;
+const SPARK_PX: f64 = 8.0;
 const CHIPS: [f64; 6] = [1.2, 50.0, 130.0, 0.45, 1.2, 3.0];
 const CHIP_LIFE: f64 = 0.6;
 const SPARKS: [f64; 3] = [60.0, 160.0, 0.6];
@@ -74,8 +83,8 @@ fn open_at(t: f64) -> f64 {
     ease::out_back_s(seg(t, 0.0, 0.14), 2.0) * (1.0 - ease::in_back_s(seg(t, FOLD, FOLD + 0.18), 2.0))
 }
 
-// the frame at its most open, the bar, the heart and the glows over the jolt of the shake and the dip; the hit's
-// lights and the chips, sparks and drain sparks along the part of the bar that is lost
+// the frame at its most open, the bar and the heart over the jolt of the shake and the dip; the chips, sparks and
+// drain sparks along the part of the bar that is lost
 fn extent(o: &Opts) -> Extent {
     let from = clamp01(o.num("from"));
     let to = clamp01(js::min(o.num("to"), from));
@@ -84,27 +93,28 @@ fn extent(o: &Opts) -> Extent {
     let h = PANEL[2] * open;
     let y0 = -9.0 + (PANEL[2] - h) / 2.0;
     let hearts = rect([BX + HEART_AT[0], BX + HEART_AT[0] + 13.0], [HEART_AT[1] - HOP, HEART_AT[1] + 12.0]);
-    let glows = sweep(glow_reach(0.0, BY + 4.0, BW * BAR_GLOW[0], BAR_GLOW[1]), [BX + BW * to * 0.5, BX + BW * from * 0.5], [0.0, 0.0])
-        .union(glow_reach(BX + HEART_GLOW[0], 0.0, HEART_GLOW[1], HEART_GLOW[2] + HEART_GLOW[3]))
-        .union(glow_reach(BX + SPARKLE[0], SPARKLE[1], 4.0 + 2.0 * SPARKLE[2], SPARKLE[3]))
-        .union(sweep(glow_reach(0.0, BY + 4.0, DRAIN_GLOW[0], DRAIN_GLOW[1]), [lost0, lost1], [0.0, 0.0]));
-    let bar = rect([BX - PANEL[0], BX + BW + 4.0], [y0, y0 + h]).union(rect([BX, BX + BW], [BY, BY + BH])).union(hearts).union(glows);
-    let mut e = bar.plus(shake_reach(o.num("shake")).plus(Extent::new(0.0, DIP, 0.0, DIP)));
-    for [r, k] in HIT_LIGHTS {
-        e = e.union(glow_reach((lost0 + lost1) / 2.0, BY + 4.0, r, k));
-    }
+    let (bg, hg, dg) = (o.num("bar_glow"), o.num("hit_glow"), o.num("drain_glow"));
+    let jolt = shake_reach(o.num("shake")).plus(Extent::new(0.0, DIP, 0.0, DIP));
+    let lit_bar = rect([BX, BX + BW], [BY, BY + BH]).union(hearts).union(reach(BX + SPARKLE[0], SPARKLE[1], 4.0 + 2.0 * SPARKLE[2])).plus(jolt);
+    let chunk = rect([lost0, lost1], [BY, BY + BH]).plus(jolt);
+    let drain = rect([lost0 - 1.0, lost1 + 1.0], [BY - 1.0, BY + BH + 1.0]).plus(jolt);
+    let bar = rect([BX - PANEL[0], BX + BW + 4.0], [y0, y0 + h]).plus(jolt);
+    let mut e = bar.union(lit_bar).union(halo_reach(lit_bar, BAR_PX, bg)).union(halo_reach(chunk, HIT_PX, hg)).union(halo_reach(drain, DRAIN_PX, dg));
     let at = |y: [f64; 2], vx: [f64; 2], vy: [f64; 2], life: f64| Fly::over([lost0, lost1], y, vx, vy, life);
     if o.num("chips") > 0.0 {
         let f = Fly::over([lost0, lost1], [BY + 1.0, BY + 7.0], [0.0; 2], [0.0; 2], CHIP_LIFE).polar([-PI / 2.0 - CHIPS[0], -PI / 2.0 + CHIPS[0]], [CHIPS[1], CHIPS[2]]);
-        e = e.union(shard(&f, CHIPS[3], CHIPS[4], Bit::default().bounce, CHIPS[5]));
+        let s = shard(&f, CHIPS[3], CHIPS[4], Bit::default().bounce, CHIPS[5]);
+        e = e.union(s).union(halo_reach(s, SPARK_PX, hg));
     }
     if o.num("sparks") > 0.0 {
         let a = spark(&at([BY + 4.0; 2], [0.0; 2], [0.0; 2], SPARK_LIFE).polar([0.0, TAU], [SPARKS[0], SPARKS[1]]), f64::INFINITY);
         let b = spark(&at([BY + 4.0; 2], [0.0; 2], [0.0; 2], SPARK_LIFE).polar([0.0, TAU], [SPARKS[0] * SPARKS[2], SPARKS[1] * SPARKS[2]]).push([0.0; 2], [-SPARK_LIFT; 2]), f64::INFINITY);
-        e = e.union(Extent::new(a.l, b.t, a.r, b.b));
+        let s = Extent::new(a.l, b.t, a.r, b.b);
+        e = e.union(s).union(halo_reach(s, SPARK_PX, hg));
     }
     if o.num("edge") > 0.0 {
-        e = e.union(spark(&at([BY + 1.0, BY + 7.0], EDGE_SPARK[0], EDGE_SPARK[1], EDGE_LIFE), f64::INFINITY));
+        let s = spark(&at([BY + 1.0, BY + 7.0], EDGE_SPARK[0], EDGE_SPARK[1], EDGE_LIFE), f64::INFINITY);
+        e = e.union(s).union(halo_reach(s, SPARK_PX, dg));
     }
     e
 }
@@ -119,8 +129,11 @@ struct HealthBarHit {
     to: f64,
     seed: f64,
     ps: Particles,
+    drain_ps: Particles,
     bits: Bits,
-    lights: Lights,
+    bar_glow: f64,
+    hit_glow: f64,
+    drain_glow: f64,
     pale: u32,
     pal: Vec<(char, u32)>,
     t: f64,
@@ -138,9 +151,14 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
     let r = Rng::new(o.num("seed"));
     let from = clamp01(o.num("from"));
     let to = clamp01(js::min(o.num("to"), from));
-    let ps = Particles::new(ParticlesOpts { rng: Some(r.clone()), sparks: Some(vec![c[7], c[6], c[5], c[3]]), ..Default::default() });
+    let particles = |glow: f64| {
+        let mut ps = Particles::new(ParticlesOpts { rng: Some(r.clone()), sparks: Some(vec![c[7], c[6], c[5], c[3]]), ..Default::default() });
+        ps.glow[P::SPARK as usize] = glow;
+        ps
+    };
+    // the hit's sparks and the drain's are different groups
+    let (ps, drain_ps) = (particles(o.num("hit_glow")), particles(o.num("drain_glow")));
     let bits = Bits::new(BitsOpts::default());
-    let lights = Lights::new();
     let pale = mix(c[6], hex("#ffe9a8"), 0.5);
     let pal = heart_pal(&c);
     Box::new(HealthBarHit {
@@ -150,8 +168,11 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
         to,
         seed: o.num("seed"),
         ps,
+        drain_ps,
         bits,
-        lights,
+        bar_glow: o.num("bar_glow"),
+        hit_glow: o.num("hit_glow"),
+        drain_glow: o.num("drain_glow"),
         pale,
         pal,
         t: 0.0,
@@ -185,8 +206,6 @@ impl Sim for HealthBarHit {
         let c = &self.c;
         if !self.hit && t >= HIT {
             self.hit = true;
-            self.lights.add(BX + BW * (to + from) / 2.0, BY + 4.0, HIT_LIGHTS[0][0], c[5], HIT_LIGHTS[0][1], 0.3);
-            self.lights.add(BX + BW * (to + from) / 2.0, BY + 4.0, HIT_LIGHTS[1][0], WHITE, HIT_LIGHTS[1][1], 0.08);
             // chips break off the lost chunk
             for _ in 0..self.chips {
                 let x = BX + BW * r.range(to, from);
@@ -223,11 +242,11 @@ impl Sim for HealthBarHit {
             let vx = r.range(EDGE_SPARK[0][0], EDGE_SPARK[0][1]);
             let vy = -r.range(-EDGE_SPARK[1][1], -EDGE_SPARK[1][0]);
             let life = r.range(0.1, EDGE_LIFE);
-            self.ps.spawn(P::SPARK, x, y, vx, vy, life, WHITE, 1.0, 0.0, 0);
+            self.drain_ps.spawn(P::SPARK, x, y, vx, vy, life, WHITE, 1.0, 0.0, 0);
         }
         self.bits.update(dt);
         self.ps.update(dt);
-        self.lights.update(dt);
+        self.drain_ps.update(dt);
     }
 
     fn draw(&mut self, p: &mut Painter, _t: f64, _o: &Opts) {
@@ -251,20 +270,32 @@ impl Sim for HealthBarHit {
                 let white = (HIT..HIT + 0.07).contains(&t);
                 p.rect(BX + ox, BY + oy, BW, BH, hex("#0d0a14"), 1.0);
                 let pale = self.pale;
+                // the fill, the lost chunk and the empty track: only the fill and the chunk light
+                let fill = |v: f64| if v < 1.0 { c[6] } else if v < 2.0 { c[5] } else if v < 5.0 { c[4] } else if v < 7.0 { c[3] } else { c[2] };
+                let chunk = |v: f64| if white || v < 1.0 { WHITE } else if v < 6.0 { pale } else { c[5] };
                 p.shade(BX + ox, BY + oy, BX + BW + ox, BY + BH + oy, |x, y, _out| {
                     let u = (x - BX - ox) / BW;
                     let v = y - BY - oy;
                     if u < val {
-                        return if v < 1.0 { c[6] } else if v < 2.0 { c[5] } else if v < 5.0 { c[4] } else if v < 7.0 { c[3] } else { c[2] };
+                        return fill(v);
                     }
                     if u < ghost {
-                        return if white || v < 1.0 { WHITE } else if v < 6.0 { pale } else { c[5] };
+                        return chunk(v);
                     }
                     if v < 1.0 {
                         hex("#2a2338")
                     } else {
                         hex("#191424")
                     }
+                });
+                p.glowing(self.bar_glow, |p| {
+                    p.shade(BX + ox, BY + oy, BX + BW + ox, BY + BH + oy, |x, y, _out| if (x - BX - ox) / BW < val { fill(y - BY - oy) } else { 0 })
+                });
+                p.glowing(self.hit_glow, |p| {
+                    p.shade(BX + ox, BY + oy, BX + BW + ox, BY + BH + oy, |x, y, _out| {
+                        let u = (x - BX - ox) / BW;
+                        if u >= val && u < ghost { chunk(y - BY - oy) } else { 0 }
+                    })
                 });
                 for i in 1..self.cells {
                     p.rect(BX + ox + js::round((BW * i as f64) / self.cells as f64), BY + oy, 1.0, BH, hex("#0d0a14"), 1.0);
@@ -275,26 +306,27 @@ impl Sim for HealthBarHit {
                 }
                 if t > self.drain && t < DRAINED {
                     let gx = BX + ox + BW * ghost;
-                    p.rect(gx - 1.0, BY + oy - 1.0, 2.0, BH + 2.0, WHITE, 1.0);
-                    p.glow(gx, BY + oy + 4.0, DRAIN_GLOW[0], c[5], DRAIN_GLOW[1]);
+                    p.glowing(self.drain_glow, |p| p.rect(gx - 1.0, BY + oy - 1.0, 2.0, BH + 2.0, WHITE, 1.0));
                 }
-                p.glow(BX + ox + BW * val * 0.5, BY + oy + 4.0, BW * BAR_GLOW[0], c[3], BAR_GLOW[1]);
                 // the heart: jumps and flashes white on the hit, glints before it
                 let hk = t - HIT;
                 let hop = if hk > 0.0 { js::round(-HOP * js::exp(-hk * 12.0) * js::cos(hk * 22.0).abs()) } else { 0.0 };
-                p.sprite(HEART, &self.pal, BX + HEART_AT[0] + ox, oy + HEART_AT[1] + hop, &SpriteOpts::default());
-                if hk > 0.0 && hk < 0.07 {
-                    let wp = [('k', 0), ('w', WHITE), ('h', WHITE), ('o', WHITE), ('m', WHITE), ('d', c[6])];
-                    p.sprite(HEART, &wp, BX + HEART_AT[0] + ox, oy + HEART_AT[1] + hop, &SpriteOpts::default());
-                }
-                p.glow(BX + HEART_GLOW[0] + ox, oy, HEART_GLOW[1], c[4], HEART_GLOW[2] + (if hk > 0.0 && hk < 0.2 { HEART_GLOW[3] } else { 0.0 }));
-                if t < HIT && (t * 2.5) % 1.0 < 0.3 {
-                    sparkle(p, BX + SPARKLE[0] + ox, oy + SPARKLE[1], SPARKLE[2], c[7], c[6], SPARKLE[3]);
-                }
+                p.glowing(self.bar_glow * (1.0 + if hk > 0.0 && hk < 0.2 { HEART_FLASH } else { 0.0 }), |p| {
+                    p.sprite(HEART, &self.pal, BX + HEART_AT[0] + ox, oy + HEART_AT[1] + hop, &SpriteOpts::default());
+                    if hk > 0.0 && hk < 0.07 {
+                        let wp = [('k', 0), ('w', WHITE), ('h', WHITE), ('o', WHITE), ('m', WHITE), ('d', c[6])];
+                        p.sprite(HEART, &wp, BX + HEART_AT[0] + ox, oy + HEART_AT[1] + hop, &SpriteOpts::default());
+                    }
+                    if t < HIT && (t * 2.5) % 1.0 < 0.3 {
+                        sparkle(p, BX + SPARKLE[0] + ox, oy + SPARKLE[1], SPARKLE[2], c[7], c[6], 0.0);
+                    }
+                });
             }
         }
-        self.bits.draw(p);
-        self.ps.draw(p, None);
-        self.lights.draw(p);
+        p.glowing(self.hit_glow, |p| self.bits.draw(p));
+        p.glowing(1.0, |p| {
+            self.ps.draw(p, None);
+            self.drain_ps.draw(p, None);
+        });
     }
 }

@@ -1,5 +1,5 @@
 use super::lib_::{draw_word, shake, shake_reach, skewed, spell, word_reach, Letter, WordItem, WordStyle};
-use pixelfx::core::bounds::{ellipse_reach, glow_radius, glow_reach, rect, sweep, twinkle, Fly};
+use pixelfx::core::bounds::{ellipse_reach, halo_reach, rect, sweep, twinkle, Fly};
 use pixelfx::core::*;
 
 pub static EFFECT: Effect = Effect {
@@ -22,15 +22,21 @@ pub static EFFECT: Effect = Effect {
             "motes": 0.08,
             "sats": 7,
             "pop_stars": 8,
+            "text_glow": 1,
+            "seal_glow": 1,
+            "sparkles_glow": 1,
             "seed": 8
         }"##,
         controls: &[
             Control { key: "step", label: "Typing delay", group: "Text", help: "Seconds between letters as the words type on.", kind: ControlKind::Num { min: 0.02, max: 0.06, step: 0.002 } },
+            Control::glow("text_glow", "Text"),
             Control { key: "shake", label: "Stamp shake", group: "Seal", help: "How hard the seal's stamp shakes the banner.", kind: ControlKind::Num { min: 0.0, max: 5.0, step: 0.5 } },
             Control { key: "stamp_stars", label: "Stamp stars", group: "Seal", help: "Stars thrown out when the seal stamps.", kind: ControlKind::Count { min: 0, max: 24 } },
             Control { key: "pop_stars", label: "Exit stars", group: "Seal", help: "Stars thrown out when the seal pops away.", kind: ControlKind::Count { min: 0, max: 16 } },
+            Control::glow("seal_glow", "Seal"),
             Control { key: "motes", label: "Gold motes", group: "Sparkles", help: "Chance per frame of a mote drifting off the banner.", kind: ControlKind::Num { min: 0.0, max: 0.4, step: 0.02 } },
             Control { key: "sats", label: "Banner sparkles", group: "Sparkles", help: "Sparkles popping around the banner.", kind: ControlKind::Count { min: 2, max: 9 } },
+            Control::glow("sparkles_glow", "Sparkles"),
             Control { key: "palette", label: "Gold colours", group: "Colour", help: "Text, seal and sparkle ramp, dark to light.", kind: ControlKind::Palette },
             Control { key: "ribbon", label: "Ribbon colours", group: "Colour", help: "Banner ramp, dark to light.", kind: ControlKind::Palette },
         ],
@@ -51,20 +57,24 @@ const SY: f64 = 4.0;
 const POPSEAL: f64 = 2.0;
 const ROLL: f64 = 2.08;
 // what reaches: the tails (reach, drop, inset), the seal (radius, scallop, drop size, drop distance, squash, pop) with
-// its shadow, glow and ring, the typed letters' pop size, the sparkles, the stamp's stars (ring, top speed, slow side,
-// y squash, life, size), the motes, the exit stars and the lights
+// its shadow and ring, the typed letters' pop size, the sparkles, the stamp's stars (ring, top speed, slow side,
+// y squash, life, size), the motes and the exit stars
 const TAILS: [f64; 3] = [16.0, 6.0, 8.0];
 const SEAL: [f64; 6] = [11.0, 0.09, 0.8, 14.0, 0.2, 0.3];
 const SHADOW: [f64; 3] = [12.0, 10.0, 2.0];
-const SEAL_GLOW: [f64; 3] = [22.0, 0.3, 0.4];
+// the seal glows this much more as it stamps and pops
+const SEAL_FLASH: f64 = 1.33;
+// the most pixels that sit within one block of the halo's cells: the typed words, the seal, a sparkle, a star
+const TEXT_PX: f64 = 250.0;
+const SEAL_PX: f64 = 500.0;
+const SPARKLE_PX: f64 = 40.0;
+const STAR_PX: f64 = 17.0;
 const RING: [f64; 3] = [12.0, 13.0, 1.15];
 const TEXT_POP: f64 = 2.6;
 const SATS: [f64; 4] = [140.0, 6.0, 22.0, 6.0];
 const STAMP_STARS: [f64; 6] = [11.0, 80.0, 0.6, 0.7, 0.45, 1.8];
 const MOTES: [f64; 3] = [5.0, 20.0, 0.8];
 const POP_STARS: [f64; 4] = [6.0, 90.0, 0.4, 1.5];
-const LIGHTS: [[f64; 2]; 3] = [[40.0, 0.7], [18.0, 0.7], [30.0, 0.6]];
-const BIG_GLOW: [f64; 2] = [76.0, 0.2];
 
 // the ribbon: two notched tails behind, dark folds, then the band with a lit top, stitching and rolled ends
 fn ribbon(p: &mut Painter, rb: &[u32], g: &[u32], l: f64, tails: f64, _t: f64) {
@@ -208,7 +218,10 @@ struct QuestComplete {
     r: Rng,
     seed: f64,
     ps: Particles,
-    lights: Lights,
+    mote_ps: Particles,
+    text_glow: f64,
+    seal_glow: f64,
+    sparkles_glow: f64,
     glyphs: Vec<Letter>,
     tx: f64,
     sats: Vec<Sat>,
@@ -230,7 +243,13 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
     let g = fit(&o.ramp("palette"), 8);
     let rb = fit(&o.ramp("ribbon"), 7);
     let r = Rng::new(o.num("seed"));
-    let ps = Particles::new(ParticlesOpts { rng: Some(r.clone()), sparks: Some(vec![g[7], g[6], g[5], g[3]]), ..Default::default() });
+    let particles = |glow: f64| {
+        let mut ps = Particles::new(ParticlesOpts { rng: Some(r.clone()), sparks: Some(vec![g[7], g[6], g[5], g[3]]), ..Default::default() });
+        ps.glow[P::STAR as usize] = glow;
+        ps
+    };
+    // the seal's stars and the banner's motes are different groups
+    let (ps, mote_ps) = (particles(o.num("seal_glow")), particles(o.num("sparkles_glow")));
     let word = spell(&o.text("text"), "mini");
     let tw = word.w * TS;
     let tx = -tw / 2.0 - 4.0;
@@ -252,7 +271,10 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
         r,
         seed: o.num("seed"),
         ps,
-        lights: Lights::new(),
+        mote_ps,
+        text_glow: o.num("text_glow"),
+        seal_glow: o.num("seal_glow"),
+        sparkles_glow: o.num("sparkles_glow"),
         glyphs,
         tx,
         sats,
@@ -268,7 +290,7 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
 }
 
 // the ribbon at its longest with the tails at their overshoot; the typed words by their text; the seal at its biggest
-// on its drop, shaken, with its glow and ring; the sparkles round the banner; the stamp's and exit stars and the lights
+// on its drop, shaken, with its ring; the sparkles round the banner; the stamp's and exit stars
 fn extent(o: &Opts) -> Extent {
     let word = spell(&o.text("text"), "mini");
     let shake = shake_reach(o.num("shake"));
@@ -281,30 +303,31 @@ fn extent(o: &Opts) -> Extent {
     let tx = -word.w * TS / 2.0 - 4.0;
     let lift = (TEXT_POP - TS) * word.h / 2.0;
     let text = word_reach([(tx - m).max(-(L - 3.0) - widest - m), (tx + word.w * TS + m).min(L - 3.0 + m)], [TY - lift, TY - lift + word.h * TEXT_POP], 1.0, 0.0);
-    e = e.union(text.plus(shake));
+    let (tg, sg, pg) = (o.num("text_glow"), o.num("seal_glow"), o.num("sparkles_glow"));
+    let text = text.plus(shake);
+    e = e.union(text).union(halo_reach(text, TEXT_PX, tg));
     let smax = 1.0 + SEAL[2];
     let seal = ellipse_reach(0.0, 0.0, SEAL[0] * (1.0 + SEAL[1]) * smax, SEAL[0] * (1.0 + SEAL[1]) * smax);
-    e = e.union(sweep(seal, [SX; 2], [SY - SEAL[3], SY]).plus(shake));
+    let seal = sweep(seal, [SX; 2], [SY - SEAL[3], SY]).plus(shake).union(ellipse_reach(SX, SY, (RING[0] + RING[1]) * RING[2], RING[0] + RING[1]));
+    e = e.union(seal).union(halo_reach(seal, SEAL_PX, sg));
     e = e.union(ellipse_reach(SX, SY + SHADOW[0], SHADOW[1], SHADOW[2]));
-    e = e.union(glow_reach(SX, SY, SEAL_GLOW[0], SEAL_GLOW[1] + SEAL_GLOW[2]));
-    e = e.union(ellipse_reach(SX, SY, (RING[0] + RING[1]) * RING[2], RING[0] + RING[1]));
     let spread = SATS[0] / 2.0 + SATS[1];
-    e = e.union(rect([-spread, spread], [-SATS[2], SATS[2]]).grow(glow_radius(4.0 + 2.0 * SATS[3], 0.5)));
-    for [lr, lk] in LIGHTS {
-        e = e.union(glow_reach(SX, SY, lr, lk));
-    }
-    e = e.union(glow_reach(0.0, 0.0, BIG_GLOW[0], BIG_GLOW[1]));
+    let sats = rect([-spread, spread], [-SATS[2], SATS[2]]).grow(4.0 + 2.0 * SATS[3]);
+    e = e.union(sats).union(halo_reach(sats, SPARKLE_PX, pg));
     if o.num("stamp_stars") > 0.0 {
         let f = Fly::at(SX, SY, STAMP_STARS[4]).x(-STAMP_STARS[0], STAMP_STARS[0]).y(-STAMP_STARS[0], STAMP_STARS[0]);
         let (left, right) = (skewed(f, [PI / 2.0, 3.0 * PI / 2.0], [40.0, STAMP_STARS[1]], 1.0, STAMP_STARS[3], 0.0, |f| twinkle(f, STAMP_STARS[5])), skewed(f, [-PI / 2.0, PI / 2.0], [40.0 * STAMP_STARS[2], STAMP_STARS[1] * STAMP_STARS[2]], 1.0, STAMP_STARS[3], 0.0, |f| twinkle(f, STAMP_STARS[5])));
-        e = e.union(left.union(right));
+        let stars = left.union(right);
+        e = e.union(stars).union(halo_reach(stars, STAR_PX, sg));
     }
     if o.num("motes") > 0.0 {
-        e = e.union(twinkle(&Fly::over([-L, L], [-BH, BH], [-MOTES[0], MOTES[0]], [-MOTES[1], -8.0], MOTES[2]), 0.6));
+        let motes = twinkle(&Fly::over([-L, L], [-BH, BH], [-MOTES[0], MOTES[0]], [-MOTES[1], -8.0], MOTES[2]), 0.6);
+        e = e.union(motes).union(halo_reach(motes, STAR_PX, pg));
     }
     if o.num("pop_stars") > 0.0 {
         let f = Fly::at(SX, SY, POP_STARS[2]).x(-POP_STARS[0], POP_STARS[0]).y(-POP_STARS[0], POP_STARS[0]);
-        e = e.union(skewed(f, [0.0, TAU], [40.0, POP_STARS[1]], 1.0, 1.0, 0.0, |f| twinkle(f, POP_STARS[3])));
+        let stars = skewed(f, [0.0, TAU], [40.0, POP_STARS[1]], 1.0, 1.0, 0.0, |f| twinkle(f, POP_STARS[3]));
+        e = e.union(stars).union(halo_reach(stars, STAR_PX, sg));
     }
     e
 }
@@ -316,8 +339,6 @@ impl Sim for QuestComplete {
         let t = self.t;
         if !self.stamped && t >= STAMP {
             self.stamped = true;
-            self.lights.add(SX, SY, LIGHTS[0][0], g[5], LIGHTS[0][1], 0.35);
-            self.lights.add(SX, SY, LIGHTS[1][0], WHITE, LIGHTS[1][1], 0.1);
             for i in 0..self.stamp_stars {
                 let an = (i as f64 / self.stamp_stars as f64) * TAU + r.range(-0.2, 0.2);
                 let sp = r.range(40.0, STAMP_STARS[1]) * (if js::cos(an) > 0.0 { STAMP_STARS[2] } else { 1.0 });
@@ -335,11 +356,10 @@ impl Sim for QuestComplete {
             let vy = -r.range(8.0, MOTES[1]);
             let life = js::min(r.range(0.4, MOTES[2]), END - t);
             let col = r.pick(&[g[6], g[5]]);
-            self.ps.spawn(P::STAR, x, y, vx, vy, life, col, 0.6, 0.0, 0);
+            self.mote_ps.spawn(P::STAR, x, y, vx, vy, life, col, 0.6, 0.0, 0);
         }
         if !self.popped && t >= POPSEAL + 0.05 {
             self.popped = true;
-            self.lights.add(SX, SY, LIGHTS[2][0], g[6], LIGHTS[2][1], 0.2);
             for i in 0..self.pop_stars {
                 let an = r.range(0.0, TAU);
                 let sp = r.range(40.0, POP_STARS[1]);
@@ -349,7 +369,7 @@ impl Sim for QuestComplete {
             }
         }
         self.ps.update(dt);
-        self.lights.update(dt);
+        self.mote_ps.update(dt);
     }
 
     fn draw(&mut self, p: &mut Painter, _t: f64, _o: &Opts) {
@@ -392,7 +412,9 @@ impl Sim for QuestComplete {
                 slant: 0.0,
             });
         }
-        draw_word(p, &items, &WordStyle { fill: vec![g[4], g[5], g[6], g[7]], edge: Some(WHITE), under: Some(g[3]), outline: rb[0], shadow: rb[1], ..WordStyle::default() });
+        // the words glow once the banner is open, until it rolls up
+        let open = seg(t, 0.2, 0.5) * (1.0 - seg(t, ROLL, ROLL + 0.2));
+        p.glowing(self.text_glow * open, |p| draw_word(p, &items, &WordStyle { fill: vec![g[4], g[5], g[6], g[7]], edge: Some(WHITE), under: Some(g[3]), outline: rb[0], shadow: rb[1], ..WordStyle::default() }));
         // the seal: drops in big and faint, stamps with a squash and a flash, ticks, pops at the end
         let dk = seg(t, STAMP - 0.12, STAMP);
         let pk = t - POPSEAL;
@@ -410,23 +432,23 @@ impl Sim for QuestComplete {
             if dk < 1.0 {
                 p.ellipse(SX, SY + SHADOW[0], SHADOW[1] * (1.0 - 0.3 * fall), SHADOW[2], rb[0], 0.5 * dk);
             }
-            seal(p, g, SX + jx, SY - SEAL[3] * fall + jy, SEAL[0], sx, sy, white, seg(t, STAMP + 0.08, STAMP + 0.24));
-            p.glow(SX, SY, SEAL_GLOW[0], g[5], SEAL_GLOW[1] + (if white { SEAL_GLOW[2] } else { 0.0 }));
+            p.glowing(self.seal_glow * (1.0 + if white { SEAL_FLASH } else { 0.0 }), |p| seal(p, g, SX + jx, SY - SEAL[3] * fall + jy, SEAL[0], sx, sy, white, seg(t, STAMP + 0.08, STAMP + 0.24)));
         }
         let rk = (t - STAMP) / 0.3;
         let rr = RING[0] + RING[1] * ease::out_cubic(rk);
         if rk > 0.0 && rk < 1.0 {
-            p.ellipse(SX, SY, rr * RING[2], rr, if rk < 0.3 { WHITE } else { g[5] }, |d: f64, _: f64| if d > 1.0 - 1.4 / rr { 1.2 - rk } else { 0.0 });
+            p.glowing(self.seal_glow * (1.0 - rk), |p| p.ellipse(SX, SY, rr * RING[2], rr, if rk < 0.3 { WHITE } else { g[5] }, |d: f64, _: f64| if d > 1.0 - 1.4 / rr { 1.2 - rk } else { 0.0 }));
         }
         // stars pop round the banner one after another
         for s in &self.sats {
             let u = (t - s.t0) / s.dur;
             if u > 0.0 && u < 1.0 {
-                sparkle(p, s.x, s.y, s.l * js::pow(js::sin(u * PI), 0.7), g[6], g[5], 0.5);
+                p.glowing(self.sparkles_glow, |p| sparkle(p, s.x, s.y, s.l * js::pow(js::sin(u * PI), 0.7), g[6], g[5], 0.0));
             }
         }
-        self.ps.draw(p, None);
-        p.glow(0.0, 0.0, BIG_GLOW[0], g[4], BIG_GLOW[1] * seg(t, 0.2, 0.5) * (1.0 - seg(t, ROLL, ROLL + 0.2)));
-        self.lights.draw(p);
+        p.glowing(1.0, |p| {
+            self.ps.draw(p, None);
+            self.mote_ps.draw(p, None);
+        });
     }
 }

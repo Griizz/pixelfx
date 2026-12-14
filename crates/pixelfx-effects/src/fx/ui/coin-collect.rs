@@ -1,7 +1,7 @@
 // The coin's pop (a white disc, then a ring and stars) and the trails of flying coins adapt Sprite Fusion's
 // open-source pickup (https://www.spritefusion.com/pixel-art-vfx/pickup), MIT License, Copyright (c) 2026 Hugo Duprez.
 use super::lib_::{draw_word, panel, skewed, spell, word_reach, PanelCol, PanelOpts, WordItem, WordStyle};
-use pixelfx::core::bounds::{box_reach, dust, ellipse_reach, glow_reach, reach, rect, spark, sweep, twinkle, Fly};
+use pixelfx::core::bounds::{box_reach, dust, ellipse_reach, halo_reach, reach, rect, spark, sweep, twinkle, Fly};
 use pixelfx::core::*;
 
 pub static EFFECT: Effect = Effect {
@@ -24,17 +24,23 @@ pub static EFFECT: Effect = Effect {
             "burst": 14,
             "stars": 10,
             "shed": 0.25,
+            "coins_glow": 1,
+            "sparkles_glow": 1,
+            "counter_glow": 1,
             "seed": 4
         }"##,
         controls: &[
             Control { key: "count", label: "Coins", group: "Coins", help: "How many coins burst out and fly to the counter.", kind: ControlKind::Count { min: 1, max: 12 } },
             Control { key: "toss", label: "Toss height", group: "Coins", help: "How high the coins are thrown.", kind: ControlKind::Num { min: 0.5, max: 1.1, step: 0.05 } },
             Control { key: "fan", label: "Fan width", group: "Coins", help: "How far the coins spread sideways.", kind: ControlKind::Num { min: 0.2, max: 1.5, step: 0.05 } },
+            Control::glow("coins_glow", "Coins"),
             Control { key: "gap", label: "Flight gap", group: "Timing", help: "Seconds between one coin leaving for the counter and the next.", kind: ControlKind::Num { min: 0.03, max: 0.1, step: 0.005 } },
             Control { key: "shed", label: "Trail sparkles", group: "Sparkles", help: "Chance per frame that a flying coin sheds a sparkle.", kind: ControlKind::Num { min: 0.0, max: 0.8, step: 0.05 } },
             Control { key: "burst", label: "Burst sparks", group: "Sparkles", help: "Sparks thrown out when the big coin bursts.", kind: ControlKind::Count { min: 0, max: 30 } },
             Control { key: "stars", label: "Burst stars", group: "Sparkles", help: "Stars flung out of the burst.", kind: ControlKind::Count { min: 0, max: 24 } },
+            Control::glow("sparkles_glow", "Sparkles"),
             Control { key: "from", label: "Starting total", group: "Counter", help: "The count the HUD starts from.", kind: ControlKind::Count { min: 0, max: 99 } },
+            Control::glow("counter_glow", "Counter"),
             Control { key: "palette", label: "Gold colours", group: "Colour", help: "Coin and glow ramp, dark to light.", kind: ControlKind::Palette },
         ],
         ..Meta::DEFAULT
@@ -66,31 +72,29 @@ const PHYS: [f64; 4] = [640.0, 2.2, 7.0, 4.0];
 const BOB: f64 = 1.5;
 const FLY_ARC: f64 = 26.0;
 const COIN_R: f64 = 5.0;
-const COIN_GLOW: [f64; 2] = [10.0, 0.5];
+// the most pixels that sit within one block of the halo's cells: the coins, a spark or star, the HUD
+const COINS_PX: f64 = 300.0;
+const STAR_PX: f64 = 17.0;
+const COUNTER_PX: f64 = 250.0;
 const COIN_SPARKLE: [f64; 3] = [-1.0, -2.0, 3.0];
 const BIG_R: f64 = 7.0;
 const BIG_BOB: f64 = 1.5;
-const BIG_GLOW: [f64; 3] = [20.0, 0.45, 0.4];
 const BIG_SPARKLE: [f64; 2] = [-3.0, 3.5];
-const MOTE: [f64; 4] = [11.0, 3.0, 4.0, 0.4];
+const MOTE: [f64; 2] = [11.0, 3.0];
 const SHADOW: [f64; 2] = [6.0, 1.3];
 const PK_R: f64 = 13.0;
 const FLARE: f64 = 26.0;
 const RING: [f64; 3] = [6.0, 22.0, 2.0];
 const BAND: [f64; 4] = [4.0, 34.0, 3.0, 0.22];
-const POP_LIGHTS: [[f64; 2]; 2] = [[46.0, 0.8], [48.0, 0.6]];
 const BURST_SPARK: [f64; 4] = [3.0, 170.0, -30.0, 0.35];
 const DUST: [f64; 6] = [6.0, 40.0, 8.0, 0.5, 2.5, -1.0];
 const POP_STARS: [f64; 5] = [6.0, 130.0, 0.25, 0.6, 2.0];
 const SHED: [f64; 5] = [2.0, 8.0, 10.0, 0.4, 0.6];
-const LAND_LIGHT: [f64; 2] = [26.0, 0.6];
 const LAND_STARS: [f64; 4] = [5.0, 40.0, 0.45, 1.8];
 const HUD_COIN: [f64; 2] = [5.5, 0.3];
-const HUD_GLOW: [f64; 3] = [14.0, 0.25, 0.4];
 const HUD_RING: [f64; 2] = [7.0, 8.0];
 const HUD_WORD: [f64; 2] = [2.0, 0.22];
 const WORD_AT: f64 = 9.0;
-const WORD_GLOW: [f64; 2] = [16.0, 0.3];
 fn ink() -> PanelCol {
     PanelCol { outline: hex("#0d0a14"), rim: hex("#4a4060"), top: hex("#2a2338"), body: hex("#1e1929"), low: hex("#141019") }
 }
@@ -159,7 +163,8 @@ struct CoinCollect {
     c: Vec<u32>,
     r: Rng,
     ps: Particles,
-    lights: Lights,
+    coins_glow: f64,
+    counter_glow: f64,
     coins: Vec<Coin>,
     t: f64,
     popped: bool,
@@ -215,40 +220,44 @@ fn extent(o: &Opts) -> Extent {
         }
     }
     let (lo, hi) = ([x[0].min(IX), x[1].max(IX)], [top.min(fy0), fy1.max(IY)]);
-    let cell = box_reach(-COIN_R - 1.0, -COIN_R - 1.0, COIN_R + 1.0, COIN_R + 1.0)
-        .union(glow_reach(0.0, 0.0, COIN_GLOW[0], COIN_GLOW[1]))
-        .union(glow_reach(COIN_SPARKLE[0], COIN_SPARKLE[1], 4.0 + 2.0 * COIN_SPARKLE[2], 0.4));
-    let mut e = sweep(cell, lo, hi);
+    let (cg, sg, ng) = (o.num("coins_glow"), o.num("sparkles_glow"), o.num("counter_glow"));
+    let cell = box_reach(-COIN_R - 1.0, -COIN_R - 1.0, COIN_R + 1.0, COIN_R + 1.0).union(reach(COIN_SPARKLE[0], COIN_SPARKLE[1], COIN_SPARKLE[2] + 1.0));
+    let mut coins = sweep(cell, lo, hi);
+    let mut e = Extent::ZERO;
     if o.num("shed") > 0.0 {
-        e = e.union(twinkle(&Fly::over([lo[0] - SHED[0], lo[1] + SHED[0]], [hi[0] - SHED[0], hi[1] + SHED[0]], [-SHED[1], SHED[1]], [-4.0, SHED[2]], SHED[3]), SHED[4]));
+        let shed = twinkle(&Fly::over([lo[0] - SHED[0], lo[1] + SHED[0]], [hi[0] - SHED[0], hi[1] + SHED[0]], [-SHED[1], SHED[1]], [-4.0, SHED[2]], SHED[3]), SHED[4]);
+        e = e.union(shed).union(halo_reach(shed, STAR_PX, sg));
     }
     let r = BIG_R + 1.0;
     let big = box_reach(-r, -r, r, r)
-        .union(glow_reach(0.0, 0.0, BIG_GLOW[0], BIG_GLOW[1] + BIG_GLOW[2]))
-        .union(glow_reach(BIG_SPARKLE[0], BIG_SPARKLE[0], 4.0 + 2.0 * BIG_SPARKLE[1].ceil(), 0.4))
-        .union(sweep(glow_reach(0.0, 0.0, MOTE[2], MOTE[3]), [-MOTE[0], MOTE[0]], [-MOTE[1], MOTE[1]]));
-    e = e
+        .union(reach(BIG_SPARKLE[0], BIG_SPARKLE[0], BIG_SPARKLE[1].ceil() + 1.0))
+        .union(sweep(reach(0.0, 0.0, 1.0), [-MOTE[0], MOTE[0]], [-MOTE[1], MOTE[1]]));
+    // the big coin, its burst of white, flare and ring
+    coins = coins
         .union(sweep(big, [0.0; 2], [CY - BIG_BOB, CY + BIG_BOB]))
-        .union(ellipse_reach(0.0, 0.5, SHADOW[0] + 0.5, SHADOW[1]))
         .union(reach(0.0, CY, PK_R + 1.0))
         .union(reach(0.0, CY, FLARE))
-        .union(reach(0.0, CY, RING[0] + RING[1] + RING[2]))
-        .union(ellipse_reach(0.0, 0.0, BAND[0] + BAND[1], (BAND[0] + BAND[1]) * BAND[3]))
-        .union(glow_reach(0.0, CY, POP_LIGHTS[0][0], POP_LIGHTS[0][1]))
-        .union(glow_reach(0.0, CY, POP_LIGHTS[1][0], POP_LIGHTS[1][1]))
-        .union(glow_reach(IX, IY, LAND_LIGHT[0], LAND_LIGHT[1]));
+        .union(reach(0.0, CY, RING[0] + RING[1] + RING[2]));
+    e = e
+        .union(coins)
+        .union(halo_reach(coins, COINS_PX, cg))
+        .union(ellipse_reach(0.0, 0.5, SHADOW[0] + 0.5, SHADOW[1]))
+        .union(ellipse_reach(0.0, 0.0, BAND[0] + BAND[1], (BAND[0] + BAND[1]) * BAND[3]));
     if o.num("burst") > 0.0 {
         let f = Fly::at(0.0, CY, BURST_SPARK[3]).x(-BURST_SPARK[0], BURST_SPARK[0]).y(-BURST_SPARK[0], BURST_SPARK[0]).polar([0.0, TAU], [80.0, BURST_SPARK[1]]).push([0.0; 2], [BURST_SPARK[2]; 2]);
-        e = e.union(spark(&f, 0.0));
+        let burst = spark(&f, 0.0);
+        e = e.union(burst).union(halo_reach(burst, 8.0, sg));
     }
     e = e.union(dust(&Fly::over([-DUST[0], DUST[0]], [DUST[5]; 2], [-DUST[1], DUST[1]], [-DUST[2], -2.0], DUST[3]), DUST[4]));
     if o.num("stars") > 0.0 {
         let f = Fly::at(0.0, CY, POP_STARS[3]).x(-POP_STARS[0], POP_STARS[0]).y(-POP_STARS[0], POP_STARS[0]);
         let (up, down) = (skewed(f, [0.0, TAU], [70.0, POP_STARS[1]], 1.0, 1.0, 0.0, |f| twinkle(f, POP_STARS[4])), skewed(f, [0.0, TAU], [70.0, POP_STARS[1]], 1.0, POP_STARS[2], 0.0, |f| twinkle(f, POP_STARS[4])));
-        e = e.union(Extent::new(up.l, up.t, up.r, down.b));
+        let stars = Extent::new(up.l, up.t, up.r, down.b);
+        e = e.union(stars).union(halo_reach(stars, STAR_PX, sg));
     }
     let land = Fly::at(IX, IY, LAND_STARS[2]).x(-LAND_STARS[0], LAND_STARS[0]).y(-LAND_STARS[0], LAND_STARS[0]).polar([0.0, TAU], [18.0, LAND_STARS[1]]);
-    e = e.union(twinkle(&land, LAND_STARS[3]));
+    let land = twinkle(&land, LAND_STARS[3]);
+    e = e.union(land).union(halo_reach(land, STAR_PX, sg));
     let open = (0..=256).map(|i| ease::out_back_s(i as f64 / 256.0, 2.2)).fold(0.0, f64::max);
     let h = HH * open;
     let ic = HUD_COIN[0] * (1.0 + HUD_COIN[1]) + 1.0;
@@ -256,25 +265,24 @@ fn extent(o: &Opts) -> Extent {
     let from = js::round(o.num("from"));
     let w = (0..=n as usize).map(|k| spell(&format!("x{}", js::num_to_string(from + k as f64)), "big").w).fold(0.0, f64::max) * s;
     let x0 = IX + WORD_AT;
-    e.union(rect([HX, HX + HW], [HY + (HH - h) / 2.0, HY + (HH + h) / 2.0]))
-        .union(box_reach(IX - ic, IY - ic, IX + ic, IY + ic))
-        .union(glow_reach(IX, IY, HUD_GLOW[0], HUD_GLOW[1] + HUD_GLOW[2]))
+    let hud = box_reach(IX - ic, IY - ic, IX + ic, IY + ic)
         .union(reach(IX, IY, HUD_RING[0] + HUD_RING[1] + 1.0))
-        .union(word_reach([x0, x0 + w], [IY - 3.5 * s, IY + 3.5 * s], 1.0, 0.0))
-        .union(glow_reach(x0 + w / 2.0, IY, WORD_GLOW[0], WORD_GLOW[1]))
+        .union(word_reach([x0, x0 + w], [IY - 3.5 * s, IY + 3.5 * s], 1.0, 0.0));
+    e.union(rect([HX, HX + HW], [HY + (HH - h) / 2.0, HY + (HH + h) / 2.0])).union(hud).union(halo_reach(hud, COUNTER_PX, ng))
 }
 
 pub fn create(o: &Opts) -> Box<dyn Sim> {
     let c = fit(&o.ramp("palette"), 8);
     let r = Rng::new(o.num("seed"));
     let n = clamp(js::round(o.num("count")), 1.0, 12.0) as usize;
-    let ps = Particles::new(ParticlesOpts {
+    let mut ps = Particles::new(ParticlesOpts {
         rng: Some(r.clone()),
         ground: Some(Box::new(|_| 0.0)),
         sparks: Some(vec![c[7], c[6], c[5], c[3]]),
         ..Default::default()
     });
-    let lights = Lights::new();
+    ps.glow[P::SPARK as usize] = o.num("sparkles_glow");
+    ps.glow[P::STAR as usize] = o.num("sparkles_glow");
     let (gap, toss, fan) = (o.num("gap"), o.num("toss"), o.num("fan"));
     let coins = (0..n)
         .map(|i| {
@@ -286,7 +294,7 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
             Coin { x: 0.0, y: CY, vx, vy, ph, spin, state: 0, t0: FLY0 + i as f64 * gap, fx: 0.0, fy: 0.0, trail: Vec::new(), bob: r.range(0.0, TAU) }
         })
         .collect();
-    Box::new(CoinCollect { c, r, ps, lights, coins, t: 0.0, popped: false, count: js::round(o.num("from")), bump: 0.0, flash: 0.0, burst: o.num("burst") as usize, stars: o.num("stars") as usize, shed: o.num("shed") })
+    Box::new(CoinCollect { c, r, ps, coins_glow: o.num("coins_glow"), counter_glow: o.num("counter_glow"), coins, t: 0.0, popped: false, count: js::round(o.num("from")), bump: 0.0, flash: 0.0, burst: o.num("burst") as usize, stars: o.num("stars") as usize, shed: o.num("shed") })
 }
 
 impl Sim for CoinCollect {
@@ -296,8 +304,6 @@ impl Sim for CoinCollect {
         let t = self.t;
         if !self.popped && t >= POP {
             self.popped = true;
-            self.lights.add(0.0, CY, POP_LIGHTS[0][0], WHITE, POP_LIGHTS[0][1], 0.14);
-            self.lights.add(0.0, CY, POP_LIGHTS[1][0], c[5], POP_LIGHTS[1][1], 0.5);
             for i in 0..self.burst {
                 let an = (i as f64 / self.burst as f64) * TAU + r.range(-0.2, 0.2);
                 let sp = r.range(80.0, BURST_SPARK[1]);
@@ -375,7 +381,6 @@ impl Sim for CoinCollect {
                     self.count += 1.0;
                     self.bump = 1.0;
                     self.flash = 1.0;
-                    self.lights.add(IX, IY, LAND_LIGHT[0], c[5], LAND_LIGHT[1], 0.25);
                     for i in 0..3 {
                         let an = r.range(0.0, TAU);
                         let sp = r.range(18.0, LAND_STARS[1]);
@@ -390,7 +395,6 @@ impl Sim for CoinCollect {
         self.bump = js::max(0.0, self.bump - dt / 0.14);
         self.flash = js::max(0.0, self.flash - dt / 0.07);
         self.ps.update(dt);
-        self.lights.update(dt);
     }
 
     fn has_draw_back(&self) -> bool {
@@ -404,7 +408,7 @@ impl Sim for CoinCollect {
         if k > 0.0 && k < 1.0 {
             band(p, 0.0, 0.0, BAND[0] + BAND[1] * ease::out_cubic(k), BAND[3], js::max(1.0, BAND[2] * (1.0 - k)), 1.15 - k, c, |g| js::sin(g) < 0.0, false);
         }
-        self.ps.draw(p, Some(Pass::Back));
+        p.glowing(1.0, |p| self.ps.draw(p, Some(Pass::Back)));
     }
 
     fn draw(&mut self, p: &mut Painter, _t: f64, _o: &Opts) {
@@ -429,51 +433,54 @@ impl Sim for CoinCollect {
                     p.px(ox, y + oy, c[4]);
                 }
             }
-            coin(p, c, 0.0, y, BIG_R, js::max(0.12, w), t > POP - 0.04);
-            for i in 0..2 {
-                let an = t * 7.0 + i as f64 * PI;
-                let ox = js::cos(an) * MOTE[0];
-                let oy = js::sin(an) * MOTE[1];
-                if js::sin(an) >= 0.0 {
-                    p.px(ox, y + oy, c[7]);
-                    p.glow(ox, y + oy, MOTE[2], c[5], MOTE[3]);
+            // the glow swells as it bursts
+            p.glowing(self.coins_glow * (1.0 + 0.9 * seg(t, POP - 0.15, POP)), |p| {
+                coin(p, c, 0.0, y, BIG_R, js::max(0.12, w), t > POP - 0.04);
+                for i in 0..2 {
+                    let an = t * 7.0 + i as f64 * PI;
+                    let ox = js::cos(an) * MOTE[0];
+                    let oy = js::sin(an) * MOTE[1];
+                    if js::sin(an) >= 0.0 {
+                        p.px(ox, y + oy, c[7]);
+                    }
                 }
-            }
-            p.glow(0.0, y, BIG_GLOW[0], c[5], BIG_GLOW[1] + BIG_GLOW[2] * seg(t, POP - 0.15, POP));
-            if t > 0.06 && t < 0.2 {
-                sparkle(p, BIG_SPARKLE[0], y + BIG_SPARKLE[0], BIG_SPARKLE[1] * js::sin(((t - 0.06) / 0.14) * PI), c[7], c[6], 0.4);
-            }
+                if t > 0.06 && t < 0.2 {
+                    sparkle(p, BIG_SPARKLE[0], y + BIG_SPARKLE[0], BIG_SPARKLE[1] * js::sin(((t - 0.06) / 0.14) * PI), c[7], c[6], 0.0);
+                }
+            });
         }
         let pk = (t - POP) / 0.1;
         if pk > 0.0 && pk < 1.0 {
-            p.circle(0.0, CY, PK_R * (1.0 - pk) + 1.0, if pk < 0.5 { WHITE } else { c[6] }, 1.0);
+            p.glowing(self.coins_glow, |p| p.circle(0.0, CY, PK_R * (1.0 - pk) + 1.0, if pk < 0.5 { WHITE } else { c[6] }, 1.0));
         }
         let fk = (t - POP) / 0.2;
         if fk > 0.0 && fk < 1.0 {
-            flare(p, 0.0, CY, FLARE * js::pow(1.0 - fk, 1.5), 1.0 - fk, c);
+            p.glowing(self.coins_glow * (1.0 - fk), |p| flare(p, 0.0, CY, FLARE * js::pow(1.0 - fk, 1.5), 1.0 - fk, c));
         }
         let rk = (t - POP - 0.03) / 0.35;
         if rk > 0.0 && rk < 1.0 {
-            p.ring(0.0, CY, RING[0] + RING[1] * ease::out_cubic(rk), js::max(1.0, RING[2] * (1.0 - rk)), if rk < 0.3 { WHITE } else { c[6] }, 1.2 - rk);
+            p.glowing(self.coins_glow * (1.0 - rk), |p| p.ring(0.0, CY, RING[0] + RING[1] * ease::out_cubic(rk), js::max(1.0, RING[2] * (1.0 - rk)), if rk < 0.3 { WHITE } else { c[6] }, 1.2 - rk));
         }
         // the coins and their trails
         for cn in &self.coins {
             if !self.popped || cn.state == 3 {
                 continue;
             }
-            for i in 1..cn.trail.len() {
-                let [x, y] = cn.trail[i];
-                p.line(cn.trail[i - 1][0], cn.trail[i - 1][1], x, y, if i < 3 { c[6] } else { c[4] }, 1.2 - i as f64 / 7.0);
-            }
-            let hover = if cn.state == 1 { js::sin(t * 6.0 + cn.bob) * BOB } else { 0.0 };
-            let w = js::cos(cn.ph).abs();
-            coin(p, c, cn.x, cn.y + hover, COIN_R, js::max(0.15, w), false);
-            p.glow(cn.x, cn.y + hover, COIN_GLOW[0], c[5], if cn.state == 2 { COIN_GLOW[1] } else { 0.32 });
-            // light catches each hanging coin now and then
-            let gl = (t * 1.7 + cn.bob) % 1.0;
-            if cn.state == 1 && gl < 0.12 && w > 0.5 {
-                sparkle(p, cn.x + COIN_SPARKLE[0], cn.y + hover + COIN_SPARKLE[1], COIN_SPARKLE[2] * js::sin((gl / 0.12) * PI), c[7], c[6], 0.4);
-            }
+            // a coin in flight shines brighter than one hanging
+            p.glowing(self.coins_glow * if cn.state == 2 { 1.0 } else { 0.64 }, |p| {
+                for i in 1..cn.trail.len() {
+                    let [x, y] = cn.trail[i];
+                    p.line(cn.trail[i - 1][0], cn.trail[i - 1][1], x, y, if i < 3 { c[6] } else { c[4] }, 1.2 - i as f64 / 7.0);
+                }
+                let hover = if cn.state == 1 { js::sin(t * 6.0 + cn.bob) * BOB } else { 0.0 };
+                let w = js::cos(cn.ph).abs();
+                coin(p, c, cn.x, cn.y + hover, COIN_R, js::max(0.15, w), false);
+                // light catches each hanging coin now and then
+                let gl = (t * 1.7 + cn.bob) % 1.0;
+                if cn.state == 1 && gl < 0.12 && w > 0.5 {
+                    sparkle(p, cn.x + COIN_SPARKLE[0], cn.y + hover + COIN_SPARKLE[1], COIN_SPARKLE[2] * js::sin((gl / 0.12) * PI), c[7], c[6], 0.0);
+                }
+            });
         }
         // the HUD: unfolds, counts up with a pop on every coin, glints, folds away
         let open = ease::out_back_s(seg(t, 0.06, 0.26), 2.2) * (1.0 - ease::in_back_s(seg(t, FOLD, FOLD + 0.2), 2.0));
@@ -485,27 +492,24 @@ impl Sim for CoinCollect {
             panel(p, HX, y0, HW, h, ink, PanelOpts { r: js::min(4.0, h / 2.0), shine: if sh > 0.0 && sh < 1.0 { Some(HX - 6.0 + (HW + 16.0) * sh) } else { None }, ..PanelOpts::default() });
             if open > 0.7 {
                 let (bump, flash) = (self.bump, self.flash);
-                coin(p, c, IX, IY, HUD_COIN[0] * (1.0 + HUD_COIN[1] * bump), 1.0, flash > 0.5);
-                p.glow(IX, IY, HUD_GLOW[0], c[5], HUD_GLOW[1] + HUD_GLOW[2] * bump);
-                if bump > 0.0 {
-                    p.ring(IX, IY, HUD_RING[0] + HUD_RING[1] * (1.0 - bump), 1.0, if bump > 0.6 { WHITE } else { c[6] }, bump * 1.3);
-                }
+                // the counter's coin glows more as it bumps
+                p.glowing(self.counter_glow * (1.0 + 1.6 * bump), |p| {
+                    coin(p, c, IX, IY, HUD_COIN[0] * (1.0 + HUD_COIN[1] * bump), 1.0, flash > 0.5);
+                    if bump > 0.0 {
+                        p.ring(IX, IY, HUD_RING[0] + HUD_RING[1] * (1.0 - bump), 1.0, if bump > 0.6 { WHITE } else { c[6] }, bump * 1.3);
+                    }
+                });
                 let s = HUD_WORD[0] * (1.0 + HUD_WORD[1] * bump);
                 let word = spell(&format!("x{}", js::num_to_string(self.count)), "big");
-                let w = word.w * s;
                 let hh = 7.0 * s;
                 let x0 = IX + WORD_AT;
                 let ty = IY - hh / 2.0;
                 let fl = if flash > 0.5 { 1.0 } else { 0.0 };
                 let items: Vec<WordItem> =
                     word.letters.iter().filter_map(|l| l.g.map(|g| WordItem { g, x: x0 + l.x * s, y: ty, sx: s, sy: s, a: 1.0, flash: fl, slant: 0.0 })).collect();
-                draw_word(p, &items, &WordStyle { fill: vec![c[4], c[5], c[6], c[7]], edge: Some(WHITE), under: Some(c[3]), outline: ink.outline, shadow: 0, ..WordStyle::default() });
-                if bump > 0.0 {
-                    p.glow(x0 + w / 2.0, IY, WORD_GLOW[0], c[5], WORD_GLOW[1] * bump);
-                }
+                p.glowing(self.counter_glow * bump, |p| draw_word(p, &items, &WordStyle { fill: vec![c[4], c[5], c[6], c[7]], edge: Some(WHITE), under: Some(c[3]), outline: ink.outline, shadow: 0, ..WordStyle::default() }));
             }
         }
-        self.ps.draw(p, Some(Pass::Front));
-        self.lights.draw(p);
+        p.glowing(1.0, |p| self.ps.draw(p, Some(Pass::Front)));
     }
 }

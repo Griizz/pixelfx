@@ -1,5 +1,5 @@
 use super::lib_::{shake, shake_reach};
-use pixelfx::core::bounds::{box_reach, drift, dust, ember, glow_reach, reach, shard, spark, twinkle, Fly};
+use pixelfx::core::bounds::{box_reach, drift, dust, ember, halo_reach, reach, shard, spark, twinkle, Fly};
 use pixelfx::core::*;
 
 pub static EFFECT: Effect = Effect {
@@ -22,17 +22,23 @@ pub static EFFECT: Effect = Effect {
             "flecks": 5,
             "toss": 1,
             "gravity": 520,
+            "hit_glow": 1,
+            "break_glow": 1,
+            "halves_glow": 1,
             "seed": 5
         }"##,
         controls: &[
             Control { key: "shake", label: "Hit shake", group: "Hit", help: "How hard the heart jolts when hit.", kind: ControlKind::Num { min: 0.0, max: 6.0, step: 0.5 } },
             Control { key: "sparks", label: "Hit sparks", group: "Hit", help: "Sparks thrown out by the hit.", kind: ControlKind::Count { min: 0, max: 20 } },
+            Control::glow("hit_glow", "Hit"),
             Control { key: "shards", label: "Crack shards", group: "Break", help: "Shards thrown from the crack as it splits.", kind: ControlKind::Count { min: 0, max: 30 } },
             Control { key: "dust", label: "Red dust", group: "Break", help: "Puffs of dust from the break.", kind: ControlKind::Count { min: 0, max: 12 } },
             Control { key: "stars", label: "Break stars", group: "Break", help: "Stars thrown out by the break.", kind: ControlKind::Count { min: 0, max: 14 } },
+            Control::glow("break_glow", "Break"),
             Control { key: "toss", label: "Toss force", group: "Halves", help: "How hard the halves are thrown apart.", kind: ControlKind::Num { min: 0.5, max: 1.25, step: 0.05 } },
             Control { key: "gravity", label: "Gravity", group: "Halves", help: "How fast the halves fall.", kind: ControlKind::Num { min: 200.0, max: 900.0, step: 20.0 } },
             Control { key: "flecks", label: "Fade flecks", group: "Halves", help: "Stars shed by each half as it fades.", kind: ControlKind::Count { min: 0, max: 10 } },
+            Control::glow("halves_glow", "Halves"),
             Control { key: "palette", label: "Colours", group: "Colour", help: "Heart and spark ramp, dark to light.", kind: ControlKind::Palette },
         ],
         ..Meta::DEFAULT
@@ -68,18 +74,24 @@ const MW: f64 = 19.0;
 const MH: f64 = 16.0;
 const OX: f64 = -9.5;
 const OY: f64 = -8.0;
-// what reaches: the socket's and the part's shade boxes (half-width, half-height), the heart's glow (radius, strength,
-// extra on the hit), the sparkle (x, y, arm), the break ring (start, swell, width), the lights; the hit's sparks
+// what reaches: the socket's and the part's shade boxes (half-width, half-height), the sparkle (x, y, arm), the
+// break ring (start, swell, width); the hit's sparks
 // (start, speed, lift, life), the crack shards (spread, speed, gravity, drag, life, size), the dust (start, speed,
 // life, size), the break's stars (start, speed, life, size) and the halves' toss (speed, spin gravity drag, start x),
 // their flecks and trail embers (start, speed, life) and the pop in the beat
 const SOCKET_BOX: [f64; 2] = [12.0, 10.0];
 const PART_BOX: f64 = 13.0;
-const GLOW: [f64; 3] = [18.0, 0.3, 0.5];
+// the heart glows this much more when it flashes white
+const FLASH: f64 = 1.67;
+// the most pixels that sit within one block of the halo's cells: a heart, the halves together, the break's ring, a spark or a star
+const HEART_PX: f64 = 250.0;
+const HALVES_PX: f64 = 250.0;
+const RING_PX: f64 = 80.0;
+const SPARK_PX: f64 = 8.0;
+const STAR_PX: f64 = 17.0;
 const BEAT: f64 = 0.08;
 const SPARKLE: [f64; 3] = [-6.0, -5.0, 2.5];
 const RING: [f64; 3] = [8.0, 16.0, 2.0];
-const LIGHTS: [[f64; 2]; 3] = [[40.0, 0.6], [44.0, 0.6], [50.0, 0.5]];
 const HIT_SPARKS: [[f64; 2]; 3] = [[9.0, 7.0], [80.0, 170.0], [0.1, 0.22]];
 const HIT_LIFT: f64 = 30.0;
 const SHARDS: [f64; 6] = [1.4, 40.0, 100.0, 0.5, 1.0, 3.0];
@@ -108,45 +120,52 @@ fn half_at(tau: f64, toss: f64, gravity: f64) -> Extent {
 }
 
 // the socket, the whole heart (shaking, trembling) with its glow and sparkle, the halves over their tumble and the
-// break's ring, lights and particles
+// break's ring and particles
 fn extent(o: &Opts) -> Extent {
     let (toss, gravity) = (o.num("toss"), o.num("gravity"));
     let [x0, x1] = (1..=14).fold([f64::MAX, f64::MIN], |m, j| [m[0].min(CRACK_X[j] + OX), m[1].max(CRACK_X[j] + OX)]);
     let part = box_reach(-PART_BOX, -PART_BOX, PART_BOX, PART_BOX);
     let beat = 1.0 + BEAT;
+    let (hg, bg, vg) = (o.num("hit_glow"), o.num("break_glow"), o.num("halves_glow"));
+    let heart = part.plus(shake_reach(o.num("shake")).plus(Extent::new(1.0, 0.0, 1.0, 0.0))).union(reach(SPARKLE[0], SPARKLE[1], 4.0 + 2.0 * js::round(SPARKLE[2])));
+    let ring = reach(0.0, 0.0, RING[0] + RING[1] + RING[2]);
+    let halves = part.plus(half_at(1.0 - SPLIT, toss, gravity));
     let mut e = box_reach(-SOCKET_BOX[0], -SOCKET_BOX[1], SOCKET_BOX[0], SOCKET_BOX[1])
-        .union(part.plus(shake_reach(o.num("shake")).plus(Extent::new(1.0, 0.0, 1.0, 0.0))))
-        .union(glow_reach(0.0, 0.0, GLOW[0] * beat, GLOW[1] + GLOW[2]))
-        .union(reach(SPARKLE[0], SPARKLE[1], 4.0 + 2.0 * js::round(SPARKLE[2])))
-        .union(reach(0.0, 0.0, RING[0] + RING[1] + RING[2]))
-        .union(part.plus(half_at(1.0 - SPLIT, toss, gravity)));
-    for [r, k] in LIGHTS {
-        e = e.union(glow_reach(0.0, 0.0, r, k));
-    }
+        .union(heart)
+        .union(halo_reach(heart, HEART_PX, hg * beat))
+        .union(ring)
+        .union(halo_reach(ring, RING_PX, bg))
+        .union(halves)
+        .union(halo_reach(halves, HALVES_PX, vg));
     let at = |s: [f64; 2], v: [f64; 2], life: f64| Fly::at(0.0, 0.0, life).x(-s[0], s[0]).y(-s[1], s[1]).polar([0.0, TAU], v);
     if o.num("sparks") > 0.0 {
-        e = e.union(spark(&at(HIT_SPARKS[0], HIT_SPARKS[1], HIT_SPARKS[2][1]).push([0.0; 2], [-HIT_LIFT; 2]), f64::INFINITY));
+        let s = spark(&at(HIT_SPARKS[0], HIT_SPARKS[1], HIT_SPARKS[2][1]).push([0.0; 2], [-HIT_LIFT; 2]), f64::INFINITY);
+        e = e.union(s).union(halo_reach(s, SPARK_PX, hg));
     }
     if o.num("shards") > 0.0 {
         let f = Fly::over([x0, x1], [1.0 + OY, 14.0 + OY], [0.0; 2], [0.0; 2], SHARD_LIFE).polar([-PI / 2.0 - SHARDS[0], -PI / 2.0 + SHARDS[0]], [SHARDS[1], SHARDS[2]]);
-        e = e.union(shard(&f, SHARDS[3], SHARDS[4], Bit::default().bounce, SHARDS[5]));
+        let s = shard(&f, SHARDS[3], SHARDS[4], Bit::default().bounce, SHARDS[5]);
+        e = e.union(s).union(halo_reach(s, SPARK_PX, bg));
     }
     if o.num("dust") > 0.0 {
         e = e.union(dust(&Fly::over([-DUST[0][0], DUST[0][0]], [-DUST[0][1], DUST[0][1]], [-DUST[1][0], DUST[1][0]], [-DUST[1][1], 5.0], DUST[2][1]), DUST_SIZE));
     }
     if o.num("stars") > 0.0 {
-        e = e.union(twinkle(&at([STARS[0]; 2], [STARS[1], STARS[2]], STARS[3]), STAR_SIZE));
+        let s = twinkle(&at([STARS[0]; 2], [STARS[1], STARS[2]], STARS[3]), STAR_SIZE);
+        e = e.union(s).union(halo_reach(s, STAR_PX, bg));
     }
     if o.num("flecks") > 0.0 {
         // from where a half is when they fly, with the circle they start on
         let h = half_at(GONE - SPLIT, toss, gravity);
         let f = Fly::over([-h.l - FLECKS[0], h.r + FLECKS[0]], [-h.t - FLECKS[0], h.b + FLECKS[0]], [0.0; 2], [0.0; 2], FLECKS[3]).polar([0.0, TAU], [FLECKS[1], FLECKS[2]]).push([0.0; 2], [-FLECK_LIFT; 2]);
-        e = e.union(twinkle(&f, FLECK_SIZE));
+        let s = twinkle(&f, FLECK_SIZE);
+        e = e.union(s).union(halo_reach(s, STAR_PX, vg));
     }
     // an ember drops off each half as it tumbles
     let h = half_at(TRAIL_END - SPLIT, toss, gravity);
     let f = Fly::over([-h.l, h.r], [-h.t, h.b], TRAIL[0], TRAIL[1], TRAIL[2][1]);
-    e.union(ember(&f, 1.0))
+    let trail = ember(&f, 1.0);
+    e.union(trail).union(halo_reach(trail, SPARK_PX, vg))
 }
 
 // the crack: a zigzag from the notch to the tip, as a column per row
@@ -229,8 +248,12 @@ struct HeartLost {
     r: Rng,
     seed: f64,
     ps: Particles,
+    break_ps: Particles,
+    half_ps: Particles,
+    hit_glow: f64,
+    break_glow: f64,
+    halves_glow: f64,
     bits: Bits,
-    lights: Lights,
     socket: [u32; 3],
     halves: Vec<Half>,
     t: f64,
@@ -251,7 +274,15 @@ const END: f64 = DUR - 0.05;
 pub fn create(o: &Opts) -> Box<dyn Sim> {
     let c = fit(&o.ramp("palette"), 8);
     let r = Rng::new(o.num("seed"));
-    let ps = Particles::new(ParticlesOpts { rng: Some(r.clone()), sparks: Some(vec![c[7], c[6], c[5], c[3]]), ..Default::default() });
+    let particles = |glow: f64| {
+        let mut ps = Particles::new(ParticlesOpts { rng: Some(r.clone()), sparks: Some(vec![c[7], c[6], c[5], c[3]]), ..Default::default() });
+        for kind in [P::SPARK, P::STAR, P::EMBER] {
+            ps.glow[kind as usize] = glow;
+        }
+        ps
+    };
+    // one set of particles for each group that throws them
+    let (ps, break_ps, half_ps) = (particles(o.num("hit_glow")), particles(o.num("break_glow")), particles(o.num("halves_glow")));
     let socket = [hex("#0d0a14"), hex("#2a2338"), hex("#3c3350")];
     let toss = o.num("toss");
     let halves = [-1.0, 1.0]
@@ -267,8 +298,12 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
         r,
         seed: o.num("seed"),
         ps,
+        break_ps,
+        half_ps,
+        hit_glow: o.num("hit_glow"),
+        break_glow: o.num("break_glow"),
+        halves_glow: o.num("halves_glow"),
         bits: Bits::new(BitsOpts::default()),
-        lights: Lights::new(),
         socket,
         halves,
         t: 0.0,
@@ -292,7 +327,6 @@ impl Sim for HeartLost {
         let t = self.t;
         if !self.hit && t >= HIT {
             self.hit = true;
-            self.lights.add(0.0, 0.0, LIGHTS[0][0], c[5], LIGHTS[0][1], 0.3);
             for _ in 0..self.sparks {
                 let an = r.range(0.0, TAU);
                 let sp = r.range(HIT_SPARKS[1][0], HIT_SPARKS[1][1]);
@@ -302,8 +336,6 @@ impl Sim for HeartLost {
         }
         if !self.split && t >= SPLIT {
             self.split = true;
-            self.lights.add(0.0, 0.0, LIGHTS[1][0], WHITE, LIGHTS[1][1], 0.12);
-            self.lights.add(0.0, 0.0, LIGHTS[2][0], c[5], LIGHTS[2][1], 0.4);
             // the break throws shards from the crack and a puff of red dust
             for _ in 0..self.shards {
                 let j = r.int(1.0, 14.0);
@@ -332,14 +364,14 @@ impl Sim for HeartLost {
                 let vy = r.range(-DUST[1][1], 5.0);
                 let life = r.range(DUST[2][0], DUST[2][1]);
                 let size = r.range(2.0, DUST_SIZE);
-                self.ps.spawn(P::DUST, x, y, vx, vy, life, c[2], size, 0.0, 0);
+                self.break_ps.spawn(P::DUST, x, y, vx, vy, life, c[2], size, 0.0, 0);
             }
             for i in 0..self.stars {
                 let an = r.range(0.0, TAU);
                 let sp = r.range(STARS[1], STARS[2]);
                 let life = r.range(0.25, STARS[3]);
                 let col = r.pick(&[c[7], c[6]]);
-                self.ps.spawn(P::STAR, js::cos(an) * STARS[0], js::sin(an) * STARS[0], js::cos(an) * sp, js::sin(an) * sp, life, col, if i % 2 != 0 { 0.6 } else { STAR_SIZE }, 0.0, 0);
+                self.break_ps.spawn(P::STAR, js::cos(an) * STARS[0], js::sin(an) * STARS[0], js::cos(an) * sp, js::sin(an) * sp, life, col, if i % 2 != 0 { 0.6 } else { STAR_SIZE }, 0.0, 0);
             }
         }
         if self.split && !self.gone && t >= GONE {
@@ -350,7 +382,7 @@ impl Sim for HeartLost {
                     let sp = r.range(FLECKS[1], FLECKS[2]);
                     let life = js::min(r.range(0.2, FLECKS[3]), END - t);
                     let col = r.pick(&[c[7], c[6], c[5]]);
-                    self.ps.spawn(P::STAR, h.x + js::cos(an) * FLECKS[0], h.y + js::sin(an) * FLECKS[0], js::cos(an) * sp, js::sin(an) * sp - FLECK_LIFT, life, col, if i != 0 { 0.6 } else { FLECK_SIZE }, 0.0, 0);
+                    self.half_ps.spawn(P::STAR, h.x + js::cos(an) * FLECKS[0], h.y + js::sin(an) * FLECKS[0], js::cos(an) * sp, js::sin(an) * sp - FLECK_LIFT, life, col, if i != 0 { 0.6 } else { FLECK_SIZE }, 0.0, 0);
                 }
             }
         }
@@ -366,13 +398,14 @@ impl Sim for HeartLost {
                     let vx = r.range(TRAIL[0][0], TRAIL[0][1]);
                     let vy = r.range(TRAIL[1][0], TRAIL[1][1]);
                     let life = js::min(r.range(0.3, TRAIL[2][1]), END - t);
-                    self.ps.spawn(P::EMBER, h.x, h.y, vx, vy, life, c[4], 1.0, 0.0, 0);
+                    self.half_ps.spawn(P::EMBER, h.x, h.y, vx, vy, life, c[4], 1.0, 0.0, 0);
                 }
             }
         }
         self.bits.update(dt);
         self.ps.update(dt);
-        self.lights.update(dt);
+        self.break_ps.update(dt);
+        self.half_ps.update(dt);
     }
 
     fn draw(&mut self, p: &mut Painter, _t: f64, _o: &Opts) {
@@ -403,27 +436,33 @@ impl Sim for HeartLost {
             // whole: it beats before the hit, flashes white and jolts on it, then trembles as the crack runs down
             let beat = if t < HIT { 1.0 + BEAT * js::max(0.0, js::sin(t * 22.0)) } else { 1.0 };
             let white = (HIT..HIT + 0.07).contains(&t);
-            draw_part(p, c, 0.0, jx + tremble, jy, 0.0, white, seg(t, CRACK, SPLIT - 0.06), 1.0);
-            p.glow(0.0, 0.0, GLOW[0] * beat, c[4], GLOW[1] + (if white { GLOW[2] } else { 0.0 }));
-            if t < HIT {
-                sparkle(p, SPARKLE[0], SPARKLE[1], SPARKLE[2] * js::max(0.0, js::sin(t * 22.0)), c[7], c[6], 0.3);
-            }
+            p.glowing(self.hit_glow * beat * (1.0 + if white { FLASH } else { 0.0 }), |p| {
+                draw_part(p, c, 0.0, jx + tremble, jy, 0.0, white, seg(t, CRACK, SPLIT - 0.06), 1.0);
+                if t < HIT {
+                    sparkle(p, SPARKLE[0], SPARKLE[1], SPARKLE[2] * js::max(0.0, js::sin(t * 22.0)), c[7], c[6], 0.0);
+                }
+            });
         } else {
             // the halves tumble away, flashing white on the break, and fade
             let fade = 1.0 - seg(t, 0.9, 1.0);
             let white = t < SPLIT + 0.05;
             if fade > 0.0 {
-                for h in &self.halves {
-                    draw_part(p, c, h.s, h.x, h.y, h.a, white, 0.0, fade);
-                }
+                p.glowing(self.halves_glow * fade * (1.0 + if white { FLASH } else { 0.0 }), |p| {
+                    for h in &self.halves {
+                        draw_part(p, c, h.s, h.x, h.y, h.a, white, 0.0, fade);
+                    }
+                });
             }
             let rk = (t - SPLIT) / 0.3;
             if rk < 1.0 {
-                p.ring(0.0, 0.0, RING[0] + RING[1] * ease::out_cubic(rk), js::max(1.0, RING[2] * (1.0 - rk)), if rk < 0.3 { WHITE } else { c[5] }, 1.2 - rk);
+                p.glowing(self.break_glow * (1.0 - rk), |p| p.ring(0.0, 0.0, RING[0] + RING[1] * ease::out_cubic(rk), js::max(1.0, RING[2] * (1.0 - rk)), if rk < 0.3 { WHITE } else { c[5] }, 1.2 - rk));
             }
         }
-        self.bits.draw(p);
-        self.ps.draw(p, None);
-        self.lights.draw(p);
+        p.glowing(self.break_glow, |p| self.bits.draw(p));
+        p.glowing(1.0, |p| {
+            self.ps.draw(p, None);
+            self.break_ps.draw(p, None);
+            self.half_ps.draw(p, None);
+        });
     }
 }
