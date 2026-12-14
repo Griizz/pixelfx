@@ -1,7 +1,7 @@
 // The tongue, lick, flame-puff, smoke, ember and spark recipe is adapted from Sprite Fusion's open-source fire
 // (https://www.spritefusion.com/pixel-art-vfx/fire), MIT License, Copyright (c) 2026 Hugo Duprez.
 use super::lib_::{between, burn, burn_reach, drift, ember, floor_light, floor_light_reach, hot_first, looped, neg, spark, widen, BurnOpts, NoiseFor, Span, TongueDef, SPARK_R};
-use pixelfx::core::bounds::{self, box_reach, Fly};
+use pixelfx::core::bounds::{self, box_reach, halo_reach, Fly};
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -25,7 +25,8 @@ pub static EFFECT: Effect = Effect {
             "smoke": 14,
             "embers": 10,
             "sparks": 60,
-            "glow": 1.4,
+            "flames_glow": 1,
+            "sparks_glow": 1,
             "wind": 3,
             "seed": 8
         }"##,
@@ -34,11 +35,12 @@ pub static EFFECT: Effect = Effect {
             Control { key: "spread", label: "Flame width", group: "Flames", help: "How wide the fire spreads across the bowl.", kind: ControlKind::Num { min: 3.0, max: 12.0, step: 0.5 } },
             Control { key: "puffs", label: "Flame puffs", group: "Flames", help: "Burning puffs shed from the flame tips.", kind: ControlKind::Count { min: 0, max: 20 } },
             Control { key: "licks", label: "Flame licks", group: "Flames", help: "Little tongues torn off the tips.", kind: ControlKind::Count { min: 0, max: 12 } },
+            Control::glow("flames_glow", "Flames"),
             Control { key: "smoke", label: "Smoke density", group: "Smoke", help: "How much smoke rises off the fire.", kind: ControlKind::Count { min: 0, max: 40 } },
             Control { key: "wind", label: "Wind", group: "Smoke", help: "Sideways drift of the smoke.", kind: ControlKind::Num { min: -10.0, max: 10.0, step: 0.5 } },
             Control { key: "embers", label: "Ember density", group: "Sparks", help: "Glowing embers drifting up.", kind: ControlKind::Count { min: 0, max: 30 } },
             Control { key: "sparks", label: "Spark streams", group: "Sparks", help: "Sparks streaming up in the draught.", kind: ControlKind::Count { min: 0, max: 150 } },
-            Control { key: "glow", label: "Glow strength", group: "Light", help: "Strength of the firelight on the iron and the floor.", kind: ControlKind::Num { min: 0.0, max: 2.5, step: 0.1 } },
+            Control::glow("sparks_glow", "Sparks"),
             Control { key: "palette", label: "Fire palette", group: "Colour", help: "Fire colours, dark to bright.", kind: ControlKind::Palette },
             Control { key: "iron", label: "Iron palette", group: "Colour", help: "Colours of the bowl and tripod, dark to bright.", kind: ControlKind::Palette },
         ],
@@ -69,7 +71,7 @@ const TONGUES: [TongueDef; 11] = [
 ];
 // the tripod: its legs and feet
 const STAND: [f64; 4] = [-15.0, -17.0, 15.0, 1.0];
-// the floor light (x, y, rx, ry, strength)
+// the floor light (x, y, rx, ry, strength), the light the fire throws on the floor with no drawn source
 const FLOOR: (f64, f64, f64, f64, f64) = (0.0, 0.5, 40.0, 7.0, 0.32);
 // the sparks: where they start (x, rise above the rim), speed, life, drift (wind, rise, drag x, y), the wobble's rate and reach
 const SPARK_X: f64 = 8.0;
@@ -80,6 +82,8 @@ const SPARK_LIFE: Span = [0.7, 1.7];
 const SPARK_PULL: (f64, f64, f64) = (-22.0, 1.9, 1.9);
 const SPARK_WAVE: Span = [1.8, 3.2];
 const SPARK_WANDER: Span = [3.0, 8.0];
+// the pixels of the sparks that can sit in one block of the halo's cells: a streak's length, one for each spark alight
+const SPARK_PX: f64 = 10.0;
 
 // the tripod: two legs splayed out and one coming at us, curled feet, a ring holding them together
 fn stand(p: &mut Painter, i: &[u32], h: &[u32], fl: f64) {
@@ -153,8 +157,9 @@ fn bowl(p: &mut Painter, i: &[u32], h: &[u32], fl: f64) {
 }
 
 // coals heaped in the bowl, showing over the rim, breathing in the heat
-fn coals(p: &mut Painter, i: &[u32], h: &[u32], t: f64, s: f64) {
-    p.shade(-RX, RIM - 6.0, RX, RIM + 1.0, |x, y, out| {
+// `lit`: only the glowing lumps, which light what is round them; otherwise the whole heap
+fn coals(p: &mut Painter, i: &[u32], h: &[u32], t: f64, s: f64, lit: bool) {
+    p.shade(-RX, RIM - 6.0, RX, RIM + 1.0, |x, y, _| {
         // a mound: highest in the middle, standing proud of the rim
         let top = RIM - 1.0 - 4.0 * js::max(0.0, 1.0 - js::pow(x / (RX - 1.0), 2.0));
         if y < top || y > RIM + 0.5 || x.abs() > RX - 0.5 {
@@ -164,10 +169,9 @@ fn coals(p: &mut Painter, i: &[u32], h: &[u32], t: f64, s: f64) {
         let edge = y < top + 1.0;
         // the gaps between lumps stay dark; the lumps breathe, hottest deep in the heap
         if rand!(x.floor(), y.floor(), s + 21.0) < 0.16 || (edge && lump < 0.3) {
-            return i[0];
+            return if lit { 0 } else { i[0] };
         }
         let g = (0.5 + 0.5 * js::sin((t / D) * PI * 4.0 + lump * 40.0)) * (if edge { 0.7 } else { 1.0 });
-        out.k = 0.3 * g;
         if g > 0.72 {
             h[2]
         } else if g > 0.5 {
@@ -207,19 +211,20 @@ fn burn_opts<'a>(o: &Opts, h: &'a [u32]) -> BurnOpts<'a> {
     bo.smoke_size = 3.0;
     bo.smoke_life = [1.6, 2.4];
     bo.embers = o.num("embers");
-    bo.glow_r = 58.0;
-    bo.glow = o.num("glow");
+    bo.glow = o.num("flames_glow");
     bo.wind = o.num("wind");
     bo
 }
 
 // the tripod, the bowl with its coals, the fire, the sparks streaming off it and the light
 fn extent(o: &Opts) -> Extent {
+    let (fg, sg) = (o.num("flames_glow"), o.num("sparks_glow"));
     let mut e = [STAND, [-RX - 1.0, RIM - 1.0, RX + 1.0, RIM + 9.0], [-RX, RIM - 6.0, RX, RIM + 1.0]].into_iter().map(|r| box_reach(r[0], r[1], r[2], r[3])).fold(burn_reach(&TONGUES, &burn_opts(o, &[])), Extent::union);
-    e = e.union(floor_light_reach(FLOOR.0, FLOOR.1, FLOOR.2, FLOOR.3, FLOOR.4));
+    e = e.union(floor_light_reach(FLOOR.0, FLOOR.1, FLOOR.2, FLOOR.3, FLOOR.4 * fg));
     if o.num("sparks") > 0.0 {
         let b = bounds::drift(&Fly::over([-SPARK_X, SPARK_X], [RIM - SPARK_Y[1], RIM - SPARK_Y[0]], [-SPARK_VX[1], SPARK_VX[1]], neg(SPARK_VY), SPARK_LIFE[1]), [0.0; 2], [SPARK_PULL.0; 2], SPARK_PULL.1, SPARK_PULL.2);
-        e = e.union(widen(b, 2.0 * SPARK_WANDER[1], 0.0).grow(SPARK_R));
+        let sparks = widen(b, 2.0 * SPARK_WANDER[1], 0.0).grow(SPARK_R);
+        e = e.union(sparks).union(halo_reach(sparks, SPARK_PX * o.num("sparks") * SPARK_LIFE[1] / D, sg));
     }
     e
 }
@@ -233,7 +238,7 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
     let glow = mix(mix(h[3], h[4], 0.5), WHITE, 0.25);
     let sparks = [h[1], h[2], h[4], h[5]];
     let emb = [h[1], h[2], h[4], h[6]];
-    floor_light(p, FLOOR.0, FLOOR.1, FLOOR.2, FLOOR.3, glow, FLOOR.4 * fl);
+    floor_light(p, FLOOR.0, FLOOR.1, FLOOR.2, FLOOR.3, glow, FLOOR.4 * fl * o.num("flames_glow"));
     stand(p, &i, &h, fl);
     // the back of the rim, behind the fire
     p.ellipse(
@@ -255,14 +260,18 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
         1.0,
     );
     let mut mid = |p: &mut Painter, _fl: f64| {
-        coals(p, &i, &h, t, s);
-        bowl(p, &i, &h, fl);
+        // the bowl is dark; only the coals' lumps light what is round them
+        coals(p, &i, &h, t, s, true);
+        p.glowing(0.0, |p| {
+            coals(p, &i, &h, t, s, false);
+            bowl(p, &i, &h, fl);
+        });
     };
     let mut bo = burn_opts(o, &h);
     bo.mid = Some(&mut mid);
     burn(p, t, &TONGUES, bo);
     // sparks streaming up in the draught: fast streaks that slow, wander and cool to embers high above
-    looped(
+    p.glowing(o.num("sparks_glow"), |p| looped(
         t,
         D,
         o.num("sparks") as usize,
@@ -293,5 +302,5 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
                 ember(p, x + wob, y, k, if q.big { 2.0 } else { 1.0 }, &emb, age * 40.0 + q.a);
             }
         },
-    );
+    ));
 }

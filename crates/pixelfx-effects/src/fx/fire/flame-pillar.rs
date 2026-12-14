@@ -2,7 +2,7 @@
 // (https://www.spritefusion.com/pixel-art-vfx/explosion), and the column's levels, pulses and strands from its
 // holy light (https://www.spritefusion.com/pixel-art-vfx/holy-light), MIT License, Copyright (c) 2026 Hugo Duprez.
 use super::lib_::{between, ember_box, ember_r, fire_chain, flame_tongue, floor_light, floor_light_reach, hot_first, neg, plus, sim_draw, tongue_box, Span, LAYERS};
-use pixelfx::core::bounds::{self, ellipse_reach, glow_radius, reach, Fly};
+use pixelfx::core::bounds::{self, ellipse_reach, halo_reach, Fly};
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -21,6 +21,9 @@ pub static EFFECT: Effect = Effect {
         options: r##"{
             "palette": ["#4a1712", "#8a1f17", "#c9281f", "#f2561d", "#ff8a2a", "#ffc23d", "#ffe26b", "#fff3a6", "#ffffff"],
             "stone": "#4a3f69",
+            "pillar_glow": 1,
+            "floor_glow": 1,
+            "sparks_glow": 1,
             "height": 140,
             "width": 1,
             "cracks": 9,
@@ -35,9 +38,12 @@ pub static EFFECT: Effect = Effect {
             Control { key: "height", label: "Pillar height", group: "Pillar", help: "How high the column of fire climbs.", kind: ControlKind::Num { min: 60.0, max: 200.0, step: 5.0 } },
             Control { key: "width", label: "Pillar width", group: "Pillar", help: "How thick the column is.", kind: ControlKind::Num { min: 0.6, max: 1.5, step: 0.05 } },
             Control { key: "flames", label: "Flame density", group: "Pillar", help: "Flame shed off the sides and top.", kind: ControlKind::Num { min: 0.0, max: 2.5, step: 0.1 } },
+            Control::glow("pillar_glow", "Pillar"),
             Control { key: "cracks", label: "Floor cracks", group: "Floor", help: "Cracks racing out across the floor.", kind: ControlKind::Count { min: 3, max: 16 } },
+            Control::glow("floor_glow", "Floor"),
             Control { key: "embers", label: "Ember density", group: "Sparks", help: "Embers spewed high.", kind: ControlKind::Num { min: 0.0, max: 3.0, step: 0.1 } },
             Control { key: "sparks", label: "Spark count", group: "Sparks", help: "Sparks thrown up at the eruption.", kind: ControlKind::Count { min: 0, max: 150 } },
+            Control::glow("sparks_glow", "Sparks"),
             Control { key: "chunks", label: "Rock chunks", group: "Debris", help: "Chunks of floor thrown out.", kind: ControlKind::Count { min: 0, max: 40 } },
             Control { key: "grit", label: "Grit", group: "Debris", help: "Specks of grit thrown up.", kind: ControlKind::Count { min: 0, max: 150 } },
             Control { key: "palette", label: "Fire palette", group: "Colour", help: "Fire colours, dark to bright.", kind: ControlKind::Palette },
@@ -65,9 +71,10 @@ const FOOT: (f64, f64) = (0.7, 12.0);
 const TOP_THIN: f64 = 0.7;
 const BULGE: f64 = 0.65;
 const EDGE: f64 = 1.15;
-// glows: along the column (per width, base, strength), the wide one (rise, radius, strength)
-const COL_GLOW: (f64, f64, f64) = (2.4, 8.0, 0.28);
-const BIG_GLOW: (f64, f64, f64) = (0.45, 92.0, 0.3);
+// the pixels of the column, of the cracks and of the sparks and embers that can sit in one block of the halo's cells
+const PILLAR_PX: f64 = 1500.0;
+const CRACK_PX: f64 = 100.0;
+const SPARK_PX: f64 = 200.0;
 // the crown: tongues (count, height base and range, scale of the middle, of the outer pair, of the rest), spread over the
 // width, wander, root below the top, half-width, lean (by offset, noise)
 const CROWN_N: usize = 5;
@@ -79,7 +86,7 @@ const CROWN_ROOT: f64 = 12.0;
 const CROWN_W: f64 = 3.4;
 const CROWN_LEAN: (f64, f64) = (0.3, 3.0);
 // cracks: how far from the middle they start (across, down), length, turn per step, step (across, down), branch length and
-// where it may start (steps from the start, steps from the end); glow (base, by heat, strength); the floor light
+// where it may start (steps from the start, steps from the end); the floor light, which has no drawn source
 const CRACK_X: f64 = 1.0;
 const CRACK_Y: f64 = 0.3;
 const CRACK_LEN: Span = [20.0, 40.0];
@@ -87,7 +94,6 @@ const CRACK_TURN: f64 = 0.55;
 const CRACK_STEP: (f64, f64) = (2.0, 0.76);
 const CRACK_BRANCH: Span = [6.0, 14.0];
 const CRACK_SKIP: (f64, f64) = (3.0, 6.0);
-const CRACK_GLOW: (f64, f64, f64) = (5.0, 7.0, 0.3);
 const FLOOR: (f64, f64, f64, f64, f64) = (0.0, 0.5, 44.0, 8.0, 0.35);
 // the charge: fire off the middle (across, sideways, rise, life, size), fire and embers leaking up the cracks
 const CHARGE_X: f64 = 5.0;
@@ -102,9 +108,8 @@ const LEAK_SIZE: Span = [0.8, 1.6];
 const LEAK_EMBER_VX: Span = [-15.0, 15.0];
 const LEAK_EMBER_VY: Span = [30.0, 70.0];
 const LEAK_EMBER_LIFE: Span = [0.5, 1.0];
-// the burst: lights (height, radius, strength), sparks (aim off up, speed, across, height, life), chunks (across, speed,
+// the burst: sparks (aim off up, speed, across, height, life), chunks (across, speed,
 // life, size, physics: gravity, drag, bounce), grit (aim, speed, across, life), smoke puffs (across, height, speed, life, size)
-const BURST_LIGHTS: [(f64, f64, f64); 2] = [(-40.0, 90.0, 0.7), (-8.0, 44.0, 0.7)];
 const SPARK_AIM: f64 = 1.1;
 const SPARK_V: Span = [100.0, 260.0];
 const SPARK_X: f64 = 4.0;
@@ -167,7 +172,7 @@ const FLASH_B: (f64, f64) = (11.0, 4.0);
 // how far a rock reaches from its middle
 const ROCK_R: f64 = 4.0;
 
-// the column and what spills off it, the cracks and rock thrown out, and the light; sizes follow `height` and `width`
+// the column and what spills off it, the cracks and rock thrown out; sizes follow `height` and `width`
 fn extent(o: &Opts) -> Extent {
     let (hmax, wk) = (o.num("height"), o.num("width"));
     let on = |key: &str| o.num(key) > 0.0;
@@ -175,28 +180,26 @@ fn extent(o: &Opts) -> Extent {
     let w0 = WIDTH * wk * (1.0 + WIDTH_PEAK);
     let wide = w0 * (1.0 + FOOT.0) * (1.0 + BULGE);
     let half = SPINE + EDGE * wide + 1.0;
-    let mut e = Extent::new(half, top + 1.0, half, 1.0);
+    let column = Extent::new(half, top + 1.0, half, 1.0);
+    let mut e = column;
     // the crown of tongues
     let sc = CROWN_SCALE.0.max(CROWN_SCALE.1).max(CROWN_SCALE.2);
     let tall = (CROWN_H.0 + CROWN_H.1) * sc;
     let dx = 2.0 * w0 * CROWN_SPREAD;
     e = e.union(Extent::new(dx + CROWN_JIT, top - CROWN_ROOT, dx + CROWN_JIT, 0.0).plus(tongue_box(0.0, 0.0, tall, CROWN_W, CROWN_LEAN.0 * dx + CROWN_LEAN.1, 0.5, 1.1)));
-    // glows on the column and the wide one
-    let lit = glow_radius(w0 * COL_GLOW.0 + COL_GLOW.1, COL_GLOW.2);
-    e = e.union(Extent::new(SPINE + lit, top + lit, SPINE + lit, lit));
-    e = e.union(reach(0.0, -top * BIG_GLOW.0, glow_radius(BIG_GLOW.1, BIG_GLOW.2))).union(reach(0.0, 0.0, glow_radius(BIG_GLOW.1, BIG_GLOW.2)));
+    let (pg, fg, sg) = (o.num("pillar_glow"), o.num("floor_glow"), o.num("sparks_glow"));
     // the cracks: a main run and a branch, as far across as they can wander
     let steps = (CRACK_LEN[1] / CRACK_STEP.0).ceil();
     let (j, branch) = (CRACK_SKIP.0 + steps + 1.0 - CRACK_SKIP.1, (CRACK_BRANCH[1] / CRACK_STEP.0).ceil());
     let (cx, cy) = (CRACK_X + CRACK_STEP.0 * (j + branch), CRACK_Y + CRACK_STEP.1 * (j + branch));
-    let lit = glow_radius(CRACK_GLOW.0 + CRACK_GLOW.1, CRACK_GLOW.2) + 1.0;
-    e = e.union(Extent::new(cx + lit, cy + lit, cx + lit, cy + lit));
-    e = e.union(floor_light_reach(FLOOR.0, FLOOR.1, FLOOR.2, FLOOR.3, FLOOR.4));
+    let cracks = Extent::new(cx + 1.0, cy + 1.0, cx + 1.0, cy + 1.0);
+    e = e.union(cracks).union(halo_reach(cracks, CRACK_PX, fg));
+    e = e.union(floor_light_reach(FLOOR.0, FLOOR.1, FLOOR.2, FLOOR.3, FLOOR.4 * fg));
     e = e.union(ellipse_reach(0.0, 0.5, BAND.0 + 1.0, BAND.0 * BAND.1 + 1.0));
-    e = e.union(ellipse_reach(0.0, -2.0, FLASH_A.0, FLASH_A.1));
-    for (y, r, k) in BURST_LIGHTS {
-        e = e.union(reach(0.0, y, glow_radius(r, k)));
-    }
+    let flash = ellipse_reach(0.0, -2.0, FLASH_A.0, FLASH_A.1);
+    e = e.union(flash);
+    // what throws light with the column: its crown, the flash at its foot, the flames it sheds
+    let mut lit = column.union(flash).union(Extent::new(dx + CROWN_JIT, top - CROWN_ROOT, dx + CROWN_JIT, 0.0).plus(tongue_box(0.0, 0.0, tall, CROWN_W, CROWN_LEAN.0 * dx + CROWN_LEAN.1, 0.5, 1.1)));
     // the charge and what leaks up the cracks
     e = e.union(fire_chain([-CHARGE_X, CHARGE_X], [-1.0; 2], CHARGE_VX, neg(CHARGE_VY), CHARGE_LIFE[1], CHARGE_SIZE[1], None));
     let crack = ([-cx, cx], [-cy, cy]);
@@ -205,7 +208,8 @@ fn extent(o: &Opts) -> Extent {
     // the burst
     if on("sparks") {
         let f = Fly::at(0.0, SPARK_Y, SPARK_LIFE[1]).x(-SPARK_X, SPARK_X).polar([-PI / 2.0 - SPARK_AIM, -PI / 2.0 + SPARK_AIM], SPARK_V);
-        e = e.union(bounds::spark(&f, 0.0));
+        let sparks = bounds::spark(&f, 0.0);
+        e = e.union(sparks).union(halo_reach(sparks, SPARK_PX, sg));
     }
     if on("chunks") {
         let f = Fly::at(0.0, -2.0, CHUNK_LIFE[1]).x(-CHUNK_X, CHUNK_X).speed(CHUNK_VX, neg(CHUNK_VY));
@@ -224,14 +228,21 @@ fn extent(o: &Opts) -> Extent {
     // the roar
     let (w_max, up) = (WIDTH * wk * (1.0 + WIDTH_PEAK), [-top, 2.0]);
     if on("flames") {
-        e = e.union(fire_chain([-w_max * SHED_X[1], w_max * SHED_X[1]], [-top * SHED_UP, -SHED_Y], [-SHED_VX[1], SHED_VX[1]], neg(SHED_VY), SHED_LIFE[1], SHED_SIZE[1], Some(false)));
+        let shed = fire_chain([-w_max * SHED_X[1], w_max * SHED_X[1]], [-top * SHED_UP, -SHED_Y], [-SHED_VX[1], SHED_VX[1]], neg(SHED_VY), SHED_LIFE[1], SHED_SIZE[1], Some(false));
+        e = e.union(shed);
+        lit = lit.union(shed);
     }
-    e = e.union(fire_chain([-w_max, w_max], up, CAP_VX, neg(CAP_VY), CAP_LIFE[1], CAP_SIZE[1], Some(true)));
+    let cap = fire_chain([-w_max, w_max], up, CAP_VX, neg(CAP_VY), CAP_LIFE[1], CAP_SIZE[1], Some(true));
+    e = e.union(cap);
+    lit = lit.union(cap);
     if on("embers") {
-        e = e.union(ember_box([-w_max * EMBER_X, w_max * EMBER_X], [-top + EMBER_Y, 0.0], EMBER_VX, neg(EMBER_VY), EMBER_LIFE[1]).grow(ember_r()));
+        let embers = ember_box([-w_max * EMBER_X, w_max * EMBER_X], [-top + EMBER_Y, 0.0], EMBER_VX, neg(EMBER_VY), EMBER_LIFE[1]).grow(ember_r());
+        e = e.union(embers).union(halo_reach(embers, SPARK_PX, sg));
     }
-    e = e.union(fire_chain([-w_max - COLLAPSE_X, w_max + COLLAPSE_X], [-top - COLLAPSE_Y[1], 0.0], COLLAPSE_VX, neg(COLLAPSE_VY), COLLAPSE_LIFE[1], COLLAPSE_SIZE[1], Some(false)));
-    e
+    let collapse = fire_chain([-w_max - COLLAPSE_X, w_max + COLLAPSE_X], [-top - COLLAPSE_Y[1], 0.0], COLLAPSE_VX, neg(COLLAPSE_VY), COLLAPSE_LIFE[1], COLLAPSE_SIZE[1], Some(false));
+    e = e.union(collapse);
+    lit = lit.union(collapse);
+    e.union(halo_reach(lit, PILLAR_PX, pg))
 }
 
 struct Stone {
@@ -291,12 +302,13 @@ struct FlamePillar {
     ps: Particles,
     bits: Bits,
     dusted: Vec<bool>,
-    lights: Lights,
     glow: u32,
+    // how strongly the pillar and the floor light what is round them
+    pillar_glow: f64,
+    floor_glow: f64,
     s: f64,
     soot: u32,
     outline: u32,
-    warm: u32,
     cracks: Vec<Crack>,
     strands: Vec<Strand>,
     t: f64,
@@ -326,7 +338,11 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
     let hmax = o.num("height");
     let st = stone(o.color("stone"));
     let r = Rng::new(o.num("seed"));
-    let ps = Particles::new(ParticlesOpts { rng: Some(r.clone()), ground: Some(Box::new(|_| 0.0)), sparks: Some(vec![h[1], h[2], h[4], h[5]]), ..Default::default() });
+    let mut ps = Particles::new(ParticlesOpts { rng: Some(r.clone()), ground: Some(Box::new(|_| 0.0)), sparks: Some(vec![h[1], h[2], h[4], h[5]]), ..Default::default() });
+    let (pillar_glow, floor_glow, sparks_glow) = (o.num("pillar_glow"), o.num("floor_glow"), o.num("sparks_glow"));
+    ps.glow[P::FIRE as usize] = pillar_glow;
+    ps.glow[P::EMBER as usize] = sparks_glow;
+    ps.glow[P::SPARK as usize] = sparks_glow;
     let bits = Bits::new(BitsOpts { ground: Some(Box::new(|_| 0.0)) });
     let glow = mix(mix(h[3], h[4], 0.5), WHITE, 0.25);
     let s = o.num("seed") * 13.0;
@@ -364,12 +380,12 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
         ps,
         bits,
         dusted: Vec::new(),
-        lights: Lights::new(),
         glow,
+        pillar_glow,
+        floor_glow,
         s,
         soot: hex("#0d0a12"),
         outline: hex("#1a1422"),
-        warm: rgb(255.0, 176.0, 96.0),
         cracks,
         strands,
         t: 0.0,
@@ -404,7 +420,7 @@ impl FlamePillar {
     }
 
     fn column(&self, p: &mut Painter) {
-        let (t, hh, s, glow) = (self.t, &self.h, self.s, self.glow);
+        let (t, hh, s) = (self.t, &self.h, self.s);
         let h = self.height(t);
         let w0 = self.width(t);
         if h < 1.0 || w0 < 0.3 {
@@ -488,12 +504,8 @@ impl FlamePillar {
                 }
                 x += 1.0;
             }
-            if y % 12.0 == 0.0 {
-                p.glow(cx, y, w0 * COL_GLOW.0 + COL_GLOW.1, glow, COL_GLOW.2 * clamp01(w0 / WIDTH));
-            }
             y -= 1.0;
         }
-        p.glow(0.0, -h * BIG_GLOW.0, BIG_GLOW.1, glow, BIG_GLOW.2 * clamp01(w0 / WIDTH));
     }
 
     fn cracks_draw(&self, p: &mut Painter) {
@@ -514,7 +526,8 @@ impl FlamePillar {
                     // cooled: soot that fades away
                     let a = 1.0 + hot * 3.0;
                     if a > 0.0 {
-                        p.line(x0, y0, x1, y1, soot, a);
+                        // soot is dark: it throws no light
+                        p.glowing(0.0, |p| p.line(x0, y0, x1, y1, soot, a));
                     }
                     continue;
                 }
@@ -537,14 +550,11 @@ impl FlamePillar {
                     p.line(x0, y0 - 1.0, x1, y1 - 1.0, h[7], 1.0);
                 }
                 p.line(x0, y0, x1, y1, col, 1.0);
-                if i % 2 == 0 {
-                    p.glow(x1, y1, CRACK_GLOW.0 + CRACK_GLOW.1 * hot, glow, CRACK_GLOW.2 * hot);
-                }
             }
         }
         // the floor glows from beneath while it's hot
         if k > 0.0 {
-            floor_light(p, FLOOR.0, FLOOR.1, FLOOR.2, FLOOR.3, glow, FLOOR.4 * k);
+            floor_light(p, FLOOR.0, FLOOR.1, FLOOR.2, FLOOR.3, glow, FLOOR.4 * k * self.floor_glow);
         }
     }
 }
@@ -587,8 +597,6 @@ impl Sim for FlamePillar {
         }
         if !self.erupted && t >= ERUPT {
             self.erupted = true;
-            self.lights.add(0.0, BURST_LIGHTS[0].0, BURST_LIGHTS[0].1, self.warm, BURST_LIGHTS[0].2, 0.6);
-            self.lights.add(0.0, BURST_LIGHTS[1].0, BURST_LIGHTS[1].1, WHITE, BURST_LIGHTS[1].2, 0.1);
             for _ in 0..o.num("sparks") as i64 {
                 let a = -PI / 2.0 + r.range(-SPARK_AIM, SPARK_AIM);
                 let sp = between(r, SPARK_V);
@@ -692,13 +700,12 @@ impl Sim for FlamePillar {
             }
         }
         self.ps.update(dt);
-        self.lights.update(dt);
     }
     fn has_draw_back(&self) -> bool {
         true
     }
     fn draw_back(&mut self, p: &mut Painter, _t: f64, _o: &Opts) {
-        self.cracks_draw(p);
+        p.glowing(self.floor_glow, |p| self.cracks_draw(p));
         sim_draw(p, &mut self.ps, &self.h, Some(Pass::Back));
         let (t, h, st) = (self.t, &self.h, &self.st);
         let k = (t - ERUPT) / 0.45;
@@ -707,7 +714,7 @@ impl Sim for FlamePillar {
         }
     }
     fn draw(&mut self, p: &mut Painter, _t: f64, _o: &Opts) {
-        self.column(p);
+        p.glowing(self.pillar_glow, |p| self.column(p));
         for b in &self.bits.list {
             rock(p, b, &self.st, self.outline);
         }
@@ -720,9 +727,10 @@ impl Sim for FlamePillar {
         // the eruption's white flash at the foot
         let f = (t - ERUPT) / FLASH_LIFE;
         if f > 0.0 && f < 1.0 {
-            p.ellipse(0.0, -2.0, FLASH_A.0 * (1.0 - f * 0.3), FLASH_A.1, h[2], 1.0);
-            p.ellipse(0.0, -3.0, FLASH_B.0 * (1.0 - f * 0.3), FLASH_B.1, if f < 0.5 { WHITE } else { h[1] }, 1.0);
+            p.glowing(self.pillar_glow, |p| {
+                p.ellipse(0.0, -2.0, FLASH_A.0 * (1.0 - f * 0.3), FLASH_A.1, h[2], 1.0);
+                p.ellipse(0.0, -3.0, FLASH_B.0 * (1.0 - f * 0.3), FLASH_B.1, if f < 0.5 { WHITE } else { h[1] }, 1.0);
+            });
         }
-        self.lights.draw(p);
     }
 }

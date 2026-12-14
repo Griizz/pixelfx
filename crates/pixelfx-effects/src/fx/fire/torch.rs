@@ -26,7 +26,7 @@ pub static EFFECT: Effect = Effect {
             "smoke": 7,
             "wind": 2,
             "embers": 7,
-            "glow": 1.25,
+            "flames_glow": 1,
             "seed": 4
         }"##,
         controls: &[
@@ -37,7 +37,7 @@ pub static EFFECT: Effect = Effect {
             Control { key: "smoke", label: "Smoke density", group: "Smoke", help: "How much smoke rises off the torch.", kind: ControlKind::Count { min: 0, max: 24 } },
             Control { key: "wind", label: "Wind", group: "Smoke", help: "Sideways drift of the smoke.", kind: ControlKind::Num { min: -10.0, max: 10.0, step: 0.5 } },
             Control { key: "embers", label: "Ember density", group: "Sparks", help: "Glowing embers drifting up.", kind: ControlKind::Count { min: 0, max: 24 } },
-            Control { key: "glow", label: "Glow strength", group: "Light", help: "Strength of the firelight on the wall.", kind: ControlKind::Num { min: 0.0, max: 2.5, step: 0.05 } },
+            Control::glow("flames_glow", "Flames"),
             Control { key: "palette", label: "Fire palette", group: "Colour", help: "Fire colours, dark to bright.", kind: ControlKind::Palette },
             Control { key: "wood", label: "Wood palette", group: "Colour", help: "Colours of the handle and wrap, dark to bright.", kind: ControlKind::Palette },
             Control { key: "iron", label: "Iron palette", group: "Colour", help: "Colours of the bracket, dark to bright.", kind: ControlKind::Palette },
@@ -118,22 +118,25 @@ fn ring(p: &mut Painter, i: &[u32], h: &[u32], fl: f64) {
 }
 // the head: rags bound with cord and soaked in pitch, flaring into a cup at the top, charred where it burns
 // with embers breathing in the folds
-fn wrap(p: &mut Painter, w: &[u32], i: &[u32], h: &[u32], t: f64) {
-    p.shade(WRAP[0], WRAP[1], WRAP[2], WRAP[3], |x, y, out| {
+fn wrap(p: &mut Painter, w: &[u32], i: &[u32], h: &[u32], t: f64, lit: bool) {
+    p.shade(WRAP[0], WRAP[1], WRAP[2], WRAP[3], |x, y, _| {
         let v = (y - (BASE - 1.5)) / 7.5;
         let half = 4.6 - v * 1.9;
         if x.abs() > half + 0.5 || y < BASE - 1.5 || y > -9.5 {
             return 0;
         }
+        let cord = (y - x * 0.6 + 40.0).floor() % 3.0 == 0.0;
+        let hh = rand!(x.floor(), y.floor(), 31);
+        let ember = !(x.abs() > half - 0.5 || y > -10.5) && v < 0.45 && hh < 0.42;
+        if lit != ember {
+            return 0;
+        }
         if x.abs() > half - 0.5 || y > -10.5 {
             return w[0];
         }
-        let cord = (y - x * 0.6 + 40.0).floor() % 3.0 == 0.0;
-        let hh = rand!(x.floor(), y.floor(), 31);
         if v < 0.45 {
             if hh < 0.42 {
                 let g = 0.5 + 0.5 * js::sin((t / D) * PI * 4.0 + hh * 40.0);
-                out.k = 0.3 * g;
                 return if g > 0.66 {
                     h[2]
                 } else if g > 0.33 {
@@ -170,8 +173,7 @@ fn burn_opts<'a>(o: &Opts, h: &'a [u32]) -> BurnOpts<'a> {
     bo.smoke_size = 2.3;
     bo.smoke_life = [1.3, 2.1];
     bo.embers = o.num("embers");
-    bo.glow_r = 48.0;
-    bo.glow = o.num("glow");
+    bo.glow = o.num("flames_glow");
     bo.wind = o.num("wind");
     bo
 }
@@ -192,7 +194,11 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
     plate(p, &i, &h, fl0);
     handle(p, &w);
     ring(p, &i, &h, fl0);
-    let mut mid = |p: &mut Painter, _fl: f64| wrap(p, &w, &i, &h, t);
+    // the wrap is dark except for the embers breathing in its folds, which light what is round them
+    let mut mid = |p: &mut Painter, _fl: f64| {
+        p.glowing(0.0, |p| wrap(p, &w, &i, &h, t, false));
+        wrap(p, &w, &i, &h, t, true);
+    };
     let mut bo = burn_opts(o, &h);
     bo.mid = Some(&mut mid);
     burn(p, t, &TONGUES, bo);
