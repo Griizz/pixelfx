@@ -22,7 +22,7 @@ pub static EFFECT: Effect = Effect {
         options: r##"{
             "slash_radius": 42,
             "slash_thick": 12,
-            "slash_glow": 0.5,
+            "slash_glow": 1,
             "slash_palette": ["#212f6b", "#2c58aa", "#3a8bd8", "#62c8f4", "#b8c9e8", "#e8f1ff", "#ffffff"],
             "slash_sparks": ["#fff3a6", "#ffe26b", "#ff8a2a", "#f2561d"],
             "crit_height": 28,
@@ -32,9 +32,9 @@ pub static EFFECT: Effect = Effect {
         controls: &[
             Control { key: "slash_radius", label: "Slash radius", group: "Slash", help: "How wide the curve of the cut is, in pixels.", kind: ControlKind::Num { min: 30.0, max: 50.0, step: 1.0 } },
             Control { key: "slash_thick", label: "Slash thickness", group: "Slash", help: "How thick the crescent is at its widest.", kind: ControlKind::Num { min: 6.0, max: 16.0, step: 0.5 } },
-            Control { key: "slash_glow", label: "Slash glow", group: "Slash", help: "Strength of the light riding the swing.", kind: ControlKind::Num { min: 0.0, max: 0.9, step: 0.02 } },
             Control { key: "slash_palette", label: "Slash colours", group: "Slash", help: "Ramp for the crescent, dark to white.", kind: ControlKind::Palette },
             Control { key: "slash_sparks", label: "Slash spark colours", group: "Slash", help: "Colours of the sparks the cut throws.", kind: ControlKind::Palette },
+            Control::glow("slash_glow", "Slash"),
             Control { key: "crit_height", label: "Crit height", group: "Critical hit", help: "How high above the floor the critical hit lands, in pixels.", kind: ControlKind::Num { min: 14.0, max: 44.0, step: 1.0 } },
             Control { key: "crit_palette", label: "Crit colours", group: "Critical hit", help: "Ramp for the critical hit burst.", kind: ControlKind::Palette },
         ],
@@ -93,7 +93,7 @@ fn cues(o: &Opts) -> Vec<Cue> {
             .x(AT)
             .opt("radius", o.num("slash_radius"))
             .opt("thick", o.num("slash_thick"))
-            .opt("glow", o.num("slash_glow"))
+            .opt("crescent_glow", o.num("slash_glow"))
             .opt("palette", get("slash_palette"))
             .opt("sparks", get("slash_sparks")),
         Cue::new(&crit::EFFECT).t(HIT).x(TX - 10.0).opt("height", o.num("crit_height")).opt("palette", get("crit_palette")),
