@@ -27,6 +27,7 @@ pub static EFFECT: Effect = Effect {
             "swing": 1,
             "breeze": 1,
             "dusk": 1,
+            "leaves_glow": 1,
             "seed": 8
         }"##,
         steps: &[("size", Step::Num(0.05)), ("swing", Step::Num(0.05)), ("breeze", Step::Num(0.05)), ("dusk", Step::Num(0.05))],
@@ -34,6 +35,7 @@ pub static EFFECT: Effect = Effect {
             Control { key: "leaves", label: "Falling leaves", group: "Leaves", help: "How many leaves are in the air.", kind: ControlKind::Count { min: 0, max: 160 } },
             Control { key: "size", label: "Leaf size", group: "Leaves", help: "How big each leaf is.", kind: ControlKind::Num { min: 0.5, max: 2.0, step: 0.05 } },
             Control { key: "swing", label: "Swing", group: "Leaves", help: "How wide the leaves swing from side to side.", kind: ControlKind::Num { min: 0.0, max: 2.0, step: 0.05 } },
+            Control::glow("leaves_glow", "Leaves"),
             Control { key: "litter", label: "Leaf litter", group: "Ground", help: "Fallen leaves lying on the ground.", kind: ControlKind::Count { min: 0, max: 160 } },
             Control { key: "breeze", label: "Gust", group: "Wind", help: "How hard the gust pushes the leaves sideways.", kind: ControlKind::Num { min: 0.0, max: 2.0, step: 0.05 } },
             Control { key: "dusk", label: "Dusk haze", group: "Sky", help: "How strongly the warm dusk haze tints the sky.", kind: ControlKind::Num { min: 0.0, max: 2.0, step: 0.05 } },
@@ -162,8 +164,7 @@ fn leaves(q: &mut Clip, t: f64, s: f64, r3: &[Vec<u32>; 3], front: bool, o: &Opt
             let kk = (flip - 0.86) / 0.14;
             let hx = x - js::cos(tilt) * size * 0.3;
             let hy = y - js::sin(tilt) * size * 0.3 - 1.0;
-            q.px(hx, hy, col[5]);
-            q.glow(hx, hy, 5.0 + size * 0.5, col[4], 0.22 * kk);
+            q.glowing(o.num("leaves_glow") * kk, |q| q.px(hx, hy, col[5]));
         }
     });
 }

@@ -134,6 +134,11 @@ impl<'q, 'a> Clip<'q, 'a> {
         let sy = self.p.cell_y(x, y);
         self.add(sx, sy, c, k);
     }
+    /// Run `f` on the clipped painter with what it draws throwing light at strength `k` (see `Painter::glowing`).
+    pub fn glowing(&mut self, k: f64, f: impl FnOnce(&mut Clip<'_, 'a>)) {
+        let (b, ok) = (self.b, self.ok);
+        self.p.glowing(k, |p| f(&mut Clip { p, b, ok }));
+    }
     /// `glow(x, y, r, c, k = 0.5)`: the painter's glow, with its box cut to the canvas first, in local pixels.
     pub fn glow(&mut self, x: f64, y: f64, r: f64, c: u32, k: f64) {
         if r < 1.0 || k <= 0.004 {
@@ -618,9 +623,9 @@ pub fn tree(r: &Rng, x0: f64, y0: f64, x1: f64, y1: f64, jag: f64, forks: f64, w
 
 const CROSS: [[f64; 2]; 4] = [[1.0, 0.0], [-1.0, 0.0], [0.0, 1.0], [0.0, -1.0]];
 const DIAG: [[f64; 2]; 4] = [[1.0, 1.0], [1.0, -1.0], [-1.0, 1.0], [-1.0, -1.0]];
-/// Core `sparkle(q, x, y, arm, c, tip = c, k = 0.6)` drawn through the clipped painter (JS passes `q`).
-#[allow(clippy::too_many_arguments)]
-pub fn sparkle_q(q: &mut Clip, x: f64, y: f64, arm: f64, c: u32, tip: u32, k: f64) {
+/// Core `sparkle(q, x, y, arm, c, tip = c)` drawn through the clipped painter (JS passes `q`), without its glow:
+/// callers draw it inside the `glowing` scope of the group it belongs to.
+pub fn sparkle_q(q: &mut Clip, x: f64, y: f64, arm: f64, c: u32, tip: u32) {
     let n = js::round(arm);
     if n < 1.0 {
         return;
@@ -646,7 +651,6 @@ pub fn sparkle_q(q: &mut Clip, x: f64, y: f64, arm: f64, c: u32, tip: u32, k: f6
         }
     }
     q.px(bx, by, WHITE);
-    q.glow(x, y, 4.0 + n * 2.0, c, k);
 }
 
 /// Whole cycles per loop: a sine with c full turns in D seconds, phase ph (`wave(t, D, c, ph = 0)`).

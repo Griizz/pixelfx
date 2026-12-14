@@ -26,6 +26,7 @@ pub static EFFECT: Effect = Effect {
             "folds": 1,
             "waves": 1,
             "stars": 150,
+            "stars_glow": 1,
             "seed": 3
         }"##,
         steps: &[("brightness", Step::Num(0.05)), ("rays", Step::Num(0.05)), ("folds", Step::Num(0.05)), ("waves", Step::Num(0.05))],
@@ -36,6 +37,7 @@ pub static EFFECT: Effect = Effect {
             Control { key: "folds", label: "Folding", group: "Curtains", help: "How deeply the curtains fold back on themselves.", kind: ControlKind::Num { min: 0.0, max: 2.0, step: 0.05 } },
             Control { key: "waves", label: "Hem waves", group: "Curtains", help: "How much the hems ripple up and down.", kind: ControlKind::Num { min: 0.0, max: 2.0, step: 0.05 } },
             Control { key: "stars", label: "Stars", group: "Sky", help: "Stars in the night sky.", kind: ControlKind::Count { min: 0, max: 400 } },
+            Control::glow("stars_glow", "Sky"),
             Control { key: "palette", label: "Lower colours", group: "Colour", help: "Ramp of the green light at the hem.", kind: ControlKind::Palette },
             Control { key: "upper", label: "Upper colours", group: "Colour", help: "Ramp of the violet light up the rays.", kind: ControlKind::Palette },
         ],
@@ -156,7 +158,7 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
     let mut rays = Vec::new();
     {
         let mut q = clip(p, &EFFECT.meta);
-        stars(&mut q, t, s, &g, &u, o.num("stars") as usize);
+        stars(&mut q, t, s, &g, &u, o.num("stars") as usize, o.num("stars_glow"));
         let f = field(s * 5.0 + 1.0, 256, 128, &[8, 16, 32]);
         let breath = 0.75 + 0.25 * js::sin(cyc(t, 1.0, -1.2));
         let (kk, hh, ff, aa) = (o.num("brightness"), o.num("rays"), o.num("folds"), o.num("waves"));
@@ -311,7 +313,7 @@ fn curtain(c: &Curtain, n: f64, t: f64, f: &Field, breath: f64, rays: &mut Vec<R
 }
 
 // the starfield: dim specks, steady stars, a few bright ones that twinkle with a glint
-fn stars(q: &mut Clip, t: f64, s: f64, _g: &[u32], u: &[u32], n: usize) {
+fn stars(q: &mut Clip, t: f64, s: f64, _g: &[u32], u: &[u32], n: usize, gl: f64) {
     for i in 0..n {
         let x = -160.0 + rand!(s, i, 1) * 320.0;
         let y = -180.0 + rand!(s, i, 2) * 175.0;
@@ -322,10 +324,9 @@ fn stars(q: &mut Clip, t: f64, s: f64, _g: &[u32], u: &[u32], n: usize) {
         if r < 0.6 {
             q.dot(x, y, col, 0.35 + 0.5 * tw);
         } else if r < 0.95 {
-            q.px(x, y, col);
-            q.glow(x + 0.5, y + 0.5, 3.0, u[5], 0.25 * tw);
+            q.glowing(gl * tw, |q| q.px(x, y, col));
         } else {
-            sparkle_q(q, x, y, 1.0 + js::round(tw * 2.0), mix(u[5], WHITE, 0.6), u[4], 0.35 * tw);
+            q.glowing(gl * tw, |q| sparkle_q(q, x, y, 1.0 + js::round(tw * 2.0), mix(u[5], WHITE, 0.6), u[4]));
         }
     }
 }

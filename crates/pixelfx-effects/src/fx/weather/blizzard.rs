@@ -24,6 +24,7 @@ pub static EFFECT: Effect = Effect {
             "gusts": 1,
             "sheets": 1,
             "drift": 40,
+            "snow_glow": 1,
             "seed": 9
         }"##,
         steps: &[("streak", Step::Num(0.05)), ("gusts", Step::Num(0.05)), ("sheets", Step::Num(0.05))],
@@ -32,6 +33,7 @@ pub static EFFECT: Effect = Effect {
             Control { key: "mid", label: "Mid snow", group: "Snow", help: "Streaks of snow at middle depth.", kind: ControlKind::Count { min: 0, max: 320 } },
             Control { key: "near", label: "Near snow", group: "Snow", help: "Long bright streaks racing past close up.", kind: ControlKind::Count { min: 0, max: 100 } },
             Control { key: "streak", label: "Streak length", group: "Snow", help: "How long the wind stretches each streak.", kind: ControlKind::Num { min: 0.4, max: 2.0, step: 0.05 } },
+            Control::glow("snow_glow", "Snow"),
             Control { key: "gusts", label: "Gust strength", group: "Wind", help: "How much the wind swells and drops in gusts.", kind: ControlKind::Num { min: 0.0, max: 1.5, step: 0.05 } },
             Control { key: "sheets", label: "Snow sheets", group: "Wind", help: "How thick the translucent sheets of blown snow are.", kind: ControlKind::Num { min: 0.0, max: 2.0, step: 0.05 } },
             Control { key: "drift", label: "Spindrift", group: "Ground", help: "Grains skipping along the crest of the drift.", kind: ControlKind::Count { min: 0, max: 120 } },
@@ -99,10 +101,11 @@ struct Knobs {
     gust: f64,
     dens: f64,
     drift: usize,
+    glow: f64,
 }
 impl Knobs {
     fn new(o: &Opts) -> Knobs {
-        Knobs { n: ["far", "mid", "near"].map(|k| o.num(k) as usize), len: o.num("streak"), gust: o.num("gusts"), dens: o.num("sheets"), drift: o.num("drift") as usize }
+        Knobs { n: ["far", "mid", "near"].map(|k| o.num(k) as usize), len: o.num("streak"), gust: o.num("gusts"), dens: o.num("sheets"), drift: o.num("drift") as usize, glow: o.num("snow_glow") }
     }
 }
 
@@ -134,9 +137,10 @@ fn streaks(q: &mut Clip, t: f64, s: f64, c: &[u32], l: usize, kn: &Knobs) {
         let uy = dy / len;
         q.line(x - ux * ll, y - uy * ll, x - ux * ll * 0.45, y - uy * ll * 0.45, c0, |v: f64| 0.3 + 0.7 * v);
         q.line(x - ux * ll * 0.45, y - uy * ll * 0.45, x - ux, y - uy, c1, 1.0);
-        q.px(x, y, if g > 0.6 && ly.near { WHITE } else { c2 });
         if ly.near {
-            q.glow(x, y, 5.0, c[5], 0.12 + 0.12 * g);
+            q.glowing(kn.glow * (0.5 + 0.5 * g), |q| q.px(x, y, if g > 0.6 { WHITE } else { c2 }));
+        } else {
+            q.px(x, y, c2);
         }
     });
 }

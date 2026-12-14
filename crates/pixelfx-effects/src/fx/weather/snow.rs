@@ -26,6 +26,8 @@ pub static EFFECT: Effect = Effect {
             "sway": 1,
             "haze": 1,
             "sparkles": 18,
+            "snow_glow": 1,
+            "sparkles_glow": 1,
             "seed": 6
         }"##,
         steps: &[("wind", Step::Num(0.05)), ("gusts", Step::Num(0.05)), ("sway", Step::Num(0.05)), ("haze", Step::Num(0.05))],
@@ -33,10 +35,12 @@ pub static EFFECT: Effect = Effect {
             Control { key: "far", label: "Far specks", group: "Snow", help: "Tiny specks of snow in the distance.", kind: ControlKind::Count { min: 0, max: 600 } },
             Control { key: "mid", label: "Drifting flakes", group: "Snow", help: "Flakes drifting at middle depth.", kind: ControlKind::Count { min: 0, max: 400 } },
             Control { key: "near", label: "Near crystals", group: "Snow", help: "Big crystals that spin and glow close up.", kind: ControlKind::Count { min: 0, max: 80 } },
+            Control::glow("snow_glow", "Snow"),
             Control { key: "wind", label: "Wind", group: "Wind", help: "How steadily the wind pushes the snow sideways.", kind: ControlKind::Num { min: 0.0, max: 3.0, step: 0.05 } },
             Control { key: "gusts", label: "Gusts", group: "Wind", help: "How hard the gusts sway the whole snowfall.", kind: ControlKind::Num { min: 0.0, max: 2.5, step: 0.05 } },
             Control { key: "sway", label: "Flake sway", group: "Wind", help: "How widely each flake swings as it falls.", kind: ControlKind::Num { min: 0.0, max: 2.0, step: 0.05 } },
             Control { key: "sparkles", label: "Drift sparkles", group: "Ground", help: "Glints twinkling on the snow drift.", kind: ControlKind::Count { min: 0, max: 60 } },
+            Control::glow("sparkles_glow", "Ground"),
             Control { key: "haze", label: "Cold haze", group: "Sky", help: "How thick the cold haze hanging in the sky is.", kind: ControlKind::Num { min: 0.0, max: 2.0, step: 0.05 } },
             Control { key: "palette", label: "Colours", group: "Colour", help: "Ramp of the snow and the night, dark to white.", kind: ControlKind::Palette },
         ],
@@ -85,7 +89,7 @@ pub fn draw_back(p: &mut Painter, t: f64, o: &Opts) {
     q.p.on(Layer::Base);
     layer(&mut q, t, s, &c, 0, o);
     q.p.on(Layer::Back);
-    drift(&mut q, t, s, &c, o.num("sparkles") as usize);
+    drift(&mut q, t, s, &c, o.num("sparkles") as usize, o.num("sparkles_glow"));
     q.p.on(Layer::Base);
     layer(&mut q, t, s, &c, 1, o);
 }
@@ -100,7 +104,7 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
 fn layer(q: &mut Clip, t: f64, s: f64, c: &[u32], l: usize, o: &Opts) {
     let ly = &LAYERS[l];
     let sd = s * 13.0 + l as f64;
-    let (wd, gv, sy) = (o.num("wind"), o.num("gusts"), o.num("sway"));
+    let (wd, gv, sy, sg) = (o.num("wind"), o.num("gusts"), o.num("sway"), o.num("snow_glow"));
     trips(t, D, o.num(["far", "mid", "near"][l]) as usize, sd, ly.m[0], ly.m[1], |u, k, m, i| {
         let j = wrap(k, m);
         let dur = D / m;
@@ -147,13 +151,14 @@ fn layer(q: &mut Clip, t: f64, s: f64, c: &[u32], l: usize, o: &Opts) {
         let rr = if r(6.0) < 0.4 { 3.0 } else if r(6.0) < 0.8 { 4.0 } else { 5.0 };
         let spin = 1.5 + r(7.0) * 2.5;
         if rest > 0.0 {
-            q.dot(xl - 1.0, y1, c[6], fade);
-            q.dot(xl, y1, WHITE, fade);
-            q.dot(xl + 1.0, y1, c[6], fade);
-            q.glow(xl, y1, 5.0, c[5], 0.25 * fade);
+            q.glowing(sg, |q| {
+                q.dot(xl - 1.0, y1, c[6], fade);
+                q.dot(xl, y1, WHITE, fade);
+                q.dot(xl + 1.0, y1, c[6], fade);
+            });
             return;
         }
-        crystal(q, x, y, rr, (age * spin + r(8.0) * 2.0).floor() % 2.0 != 0.0, c);
+        q.glowing(sg, |q| crystal(q, x, y, rr, (age * spin + r(8.0) * 2.0).floor() % 2.0 != 0.0, c));
     });
 }
 
@@ -198,13 +203,10 @@ fn crystal(q: &mut Clip, x: f64, y: f64, r: f64, turn: bool, c: &[u32]) {
         }
     }
     q.px(xx, yy, WHITE);
-    // a faint halo, wide enough not to fill the gaps between the arms
-    q.glow(xx + 0.5, yy + 0.5, r * 2.5 + 5.0, c[5], 0.13);
-    q.light(xx, yy, c[6], 0.4);
 }
 
 // the drift on the floor: a lumpy bank with a white crest, blue shade below, and glints that twinkle
-fn drift(q: &mut Clip, t: f64, s: f64, c: &[u32], n: usize) {
+fn drift(q: &mut Clip, t: f64, s: f64, c: &[u32], n: usize, gl: f64) {
     pass(q.p, &EFFECT.meta, -7.0, 9.0, |x, y, out| {
         let top = bank(x);
         let d = y - top;
@@ -226,13 +228,14 @@ fn drift(q: &mut Clip, t: f64, s: f64, c: &[u32], n: usize) {
         }
         let y = bank(x).ceil() + (rand!(s, i, 84) * 3.0).floor();
         let k = (tw - 0.55) / 0.45;
-        q.px(x, y, WHITE);
-        if k > 0.5 {
-            for [dx, dy] in [[1.0, 0.0], [-1.0, 0.0], [0.0, -1.0]] {
-                q.px(x + dx, y + dy, c[6]);
+        q.glowing(gl * k, |q| {
+            q.px(x, y, WHITE);
+            if k > 0.5 {
+                for [dx, dy] in [[1.0, 0.0], [-1.0, 0.0], [0.0, -1.0]] {
+                    q.px(x + dx, y + dy, c[6]);
+                }
             }
-        }
-        q.glow(x + 0.5, y + 0.5, 6.0, c[6], 0.35 * k);
+        });
     }
 }
 

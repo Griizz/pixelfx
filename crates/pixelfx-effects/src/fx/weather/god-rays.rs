@@ -25,6 +25,7 @@ pub static EFFECT: Effect = Effect {
             "dust": 50,
             "dust_back": 110,
             "glare": 1,
+            "dust_glow": 1,
             "seed": 3
         }"##,
         steps: &[("brightness", Step::Num(0.05)), ("width", Step::Num(0.05)), ("sway", Step::Num(0.1)), ("glare", Step::Num(0.05))],
@@ -35,6 +36,7 @@ pub static EFFECT: Effect = Effect {
             Control { key: "sway", label: "Sway", group: "Beams", help: "How much the beams sway side to side.", kind: ControlKind::Num { min: 0.0, max: 3.0, step: 0.1 } },
             Control { key: "dust", label: "Foreground dust", group: "Dust", help: "Dust motes drifting in front of the beams.", kind: ControlKind::Count { min: 0, max: 50 } },
             Control { key: "dust_back", label: "Background dust", group: "Dust", help: "Dust motes drifting behind the beams.", kind: ControlKind::Count { min: 0, max: 300 } },
+            Control::glow("dust_glow", "Dust"),
             Control { key: "glare", label: "Sun glare", group: "Light", help: "Strength of the glare where the beams come in.", kind: ControlKind::Num { min: 0.0, max: 2.0, step: 0.05 } },
             Control { key: "palette", label: "Colours", group: "Colour", help: "Ramp of the light, dark to white-hot.", kind: ControlKind::Palette },
         ],
@@ -222,11 +224,12 @@ fn motes(q: &mut Clip, t: f64, s: f64, c: &[u32], sh: &[Shaft], strs: &[f32], fr
         }
         let big = front && r(9.0) < 0.5;
         let k = js::min(1.0, e);
-        q.px(x, y, if k > 0.6 { WHITE } else if k > 0.3 { c[5] } else { c[4] });
-        if big && k > 0.5 {
-            q.px(x + 1.0, y, c[4]);
-            q.px(x, y + 1.0, c[4]);
-        }
-        q.glow(x, y, if big { 6.0 } else { 4.0 }, c[4], 0.4 * k);
+        q.glowing(o.num("dust_glow") * k, |q| {
+            q.px(x, y, if k > 0.6 { WHITE } else if k > 0.3 { c[5] } else { c[4] });
+            if big && k > 0.5 {
+                q.px(x + 1.0, y, c[4]);
+                q.px(x, y + 1.0, c[4]);
+            }
+        });
     }
 }

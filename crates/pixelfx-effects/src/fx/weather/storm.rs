@@ -25,6 +25,7 @@ pub static EFFECT: Effect = Effect {
             "rolls": 1,
             "flash": 1,
             "sparks": 48,
+            "lightning_glow": 1,
             "mist": 1,
             "seed": 5
         }"##,
@@ -36,6 +37,7 @@ pub static EFFECT: Effect = Effect {
             Control { key: "rolls", label: "Cloud rolls", group: "Clouds", help: "How many billowing rolls make up the cloud deck.", kind: ControlKind::Num { min: 0.3, max: 1.6, step: 0.05 } },
             Control { key: "flash", label: "Flash strength", group: "Lightning", help: "How brightly each stroke lights the sky and rain.", kind: ControlKind::Num { min: 0.2, max: 1.5, step: 0.05 } },
             Control { key: "sparks", label: "Impact sparks", group: "Lightning", help: "Sparks thrown up where the bolt strikes.", kind: ControlKind::Count { min: 0, max: 120 } },
+            Control::glow("lightning_glow", "Lightning"),
             Control { key: "mist", label: "Ground mist", group: "Ground", help: "Low mist kicked up by the rain.", kind: ControlKind::Num { min: 0.0, max: 2.0, step: 0.05 } },
             Control { key: "palette", label: "Storm colours", group: "Colour", help: "Ramp of the clouds and rain.", kind: ControlKind::Palette },
             Control { key: "bolt", label: "Bolt colours", group: "Colour", help: "Ramp of the lightning.", kind: ControlKind::Palette },
@@ -154,14 +156,16 @@ pub fn draw_back(p: &mut Painter, t: f64, o: &Opts) {
     // far rain behind the bolt; the bolt's root disappears up into the cloud
     q.p.on(Layer::Base);
     rain(&mut q, t, s, &c, &v, f, false, o);
+    let lg = o.num("lightning_glow");
     if t > T_LEAD && t < T2 + 0.7 {
-        bolt(&mut q, t, s, &v);
+        q.glowing(lg, |q| bolt(q, t, s, &v));
     }
     deck(&mut q, b, t, s, &c, &v, &lit_at, !srcs.is_empty(), o.num("rolls"));
-    crawler(&mut q, t, s, &v);
+    q.glowing(lg, |q| crawler(q, t, s, &v));
     floor(&mut q, t, s, &c, &v, f, o.num("mist"));
     q.p.on(Layer::Base);
-    strike(&mut q, t, s, &c, &v, o);
+    q.glowing(lg, |q| strike(q, t, s, &c, &v, o));
+    strike_glow(&mut q, t, &v, lg);
 }
 
 pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
@@ -449,9 +453,6 @@ fn bolt(q: &mut Clip, t: f64, s: f64, v: &[u32]) {
                     break;
                 }
                 q.line(ax, ay, bx, by, if p.w >= 1.0 { v[2] } else { v[1] }, 1.0);
-                if i % 4 == 0 {
-                    q.glow(ax, ay, 6.0, v[3], 0.22 * p.w);
-                }
             }
         }
         return;
@@ -498,9 +499,6 @@ fn crawler(q: &mut Clip, t: f64, s: f64, v: &[u32]) {
             if p.w >= 1.0 {
                 q.dot(ax, ay + 1.0, v[2], k);
             }
-            if i % 3 == 0 {
-                q.glow(ax, ay, 10.0, v[3], 0.35 * k * p.w);
-            }
         }
     }
 }
@@ -535,9 +533,6 @@ fn stroke(q: &mut Clip, paths: &[Branch], k: f64, v: &[u32]) {
                     }
                     d += 0.5;
                 }
-                if pass == 0 && i % 3 == 0 {
-                    q.glow(ax, ay, if trunk { 18.0 } else { 8.0 }, v[3], (if trunk { 0.5 } else { 0.3 }) * k * p.w);
-                }
             }
         }
     }
@@ -562,16 +557,10 @@ fn draw_ps(q: &mut Clip, ps: &Particles) {
                 let len = js::min(9.0, 1.0 + sp * 0.022);
                 q.line(x - ux * len, y - uy * len, x - ux * len * 0.4, y - uy * len * 0.4, if k > 0.5 { head } else { ss[ss.len() - 1] }, 1.0);
                 q.line(x - ux * len * 0.45, y - uy * len * 0.45, x, y, head, 1.0);
-                q.glow(x, y, 3.0, head, 0.45 * k);
             }
             P::VAPOUR => {
                 let r = pt.size * (0.6 + (1.0 - k) * 0.9);
                 q.disc(x, y, r, pt.col, js::pow(k, 1.3) * 0.45);
-                if let Some(hz) = ps.haze {
-                    if hz != 0 {
-                        q.glow(x, y, r * 1.8, hz, 0.16 * k);
-                    }
-                }
             }
             _ => unreachable!("storm spawns only sparks and vapour"),
         }
@@ -595,15 +584,10 @@ fn strike(q: &mut Clip, t: f64, s: f64, c: &[u32], v: &[u32], o: &Opts) {
             let ey = BY1 + rc.range(-2.0, 3.0);
             for p in tree(&rc, BX1 + side, BY1 - 1.0, BX1 + side * l, ey, 0.35, 0.5, 0.6, 1.0) {
                 q.polyline(&p.pts, if k > 0.6 && p.w > 0.5 { v[4] } else { v[3] }, 1.0);
-                let mid = p.pts[p.pts.len() >> 1];
-                q.glow(mid[0], mid[1], 8.0, v[3], 0.3 * k);
             }
         }
         q.circle(BX1, BY1 - 1.0, 2.0 + 3.0 * k, v[4], 1.0);
         q.circle(BX1, BY1 - 1.0, 1.0 + 2.0 * k, WHITE, 1.0);
-        q.glow(BX1, BY1 - 12.0, 95.0, v[2], 0.55 * k);
-        q.glow(BX1, BY1 - 4.0, 40.0, v[3], 0.5 * k);
-        q.glow(BX1, BY1 - 2.0, 14.0, WHITE, 0.6 * k);
     }
     let mut ps = Particles::new(ParticlesOpts {
         rng: Some(Rng::new(s * 13.0 + 5.0)),
@@ -651,8 +635,13 @@ fn strike(q: &mut Clip, t: f64, s: f64, c: &[u32], v: &[u32], o: &Opts) {
     }
     q.p.on(Layer::Front);
     draw_ps(q, &ps);
-    if a < 1.6 {
-        q.glow(BX1, BY1, 16.0, v[2], 0.4 * js::pow(1.0 - a / 1.6, 2.0));
+}
+
+// the glow left at the strike as it cools: nothing drawn is its source, so it stays a plain light
+fn strike_glow(q: &mut Clip, t: f64, v: &[u32], gl: f64) {
+    let a = t - T1;
+    if (0.0..1.6).contains(&a) {
+        q.glow(BX1, BY1, 16.0, v[2], 0.4 * js::pow(1.0 - a / 1.6, 2.0) * gl);
     }
 }
 
