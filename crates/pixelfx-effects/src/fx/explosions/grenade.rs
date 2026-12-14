@@ -1,7 +1,7 @@
-// The blast (fire puffs that cool into smoke, sparks, grit, scorch, rings, lights) is adapted from Sprite Fusion's
+// The blast (fire puffs that cool into smoke, sparks, grit, scorch, rings) is adapted from Sprite Fusion's
 // open-source explosion (https://www.spritefusion.com/pixel-art-vfx/explosion), MIT License, Copyright (c) 2026 Hugo Duprez.
 use super::lib_::{cull, draw_ps, fade_edges, fan, fire_group, fire_ramp, heat_ramp, outline, pool, scorch, scorch_reach, slices, smoke_over, Pen, Roll, SPARK_R};
-use pixelfx::core::bounds::{self, box_reach, ellipse_reach, glow_radius, glow_reach, reach, sweep, Fly};
+use pixelfx::core::bounds::{self, box_reach, ellipse_reach, halo_reach, reach, sweep, Fly};
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -11,7 +11,7 @@ const ORIGIN: [f64; 2] = [160.0, 170.0];
 
 // what reaches, as drawn and rolled: the lob (a fixed throw, followed in `extent`), the grenade and its fuse, what
 // the fuse and the clink shed, the blast (shrapnel, sparks, fire, smoke, embers, shards, grit, dust), the flash,
-// flare, ring, band, pool and scorch, and the lights
+// flare, ring, band, pool and scorch, and the light the fire, sparks and shrapnel throw
 const LOB: Gren = Gren { x: -140.0, y: -70.0, vx: 168.0, vy: -150.0, a: 1.55, va: 9.0, rest: false, s: 0.0, ground: false, lie: 0.0, yaw: 0.0 };
 const YAW: f64 = 8.0; // rad/s of the turn that points its long axis at us
 const GRIP: f64 = 0.5; // how much of the rolling spin a bounce gives it
@@ -27,7 +27,11 @@ const LOB_MARGIN: f64 = 2.0;
 const SHADE: f64 = 13.0;
 const FUSE_R: f64 = 10.4;
 const SHAKE: f64 = 0.8;
-const TIP_GLOW: [f64; 4] = [6.0, 3.0, 0.5, 0.3];
+// the pixels that can sit within one block of the halo's cells: the fuse's tip, the blast's, a spark's line, a streak
+const TIP_PX: f64 = 2.0;
+const BLAST_PX: f64 = 1000.0;
+const SPARK_PX: f64 = 10.0;
+const STREAK_PX: f64 = 8.0;
 const FUSE_SP_VX: [f64; 2] = [-50.0, 50.0];
 const FUSE_SP_VY: [f64; 2] = [30.0, 110.0];
 const FUSE_SP_LIFE: [f64; 2] = [0.08, 0.2];
@@ -98,7 +102,6 @@ const RING_W: f64 = 2.9;
 const POOL: [f64; 2] = [70.0, 12.0];
 const BAND: [f64; 2] = [70.0, 0.16];
 const SCORCH: [f64; 2] = [22.0, 2.0];
-const LIGHTS: [[f64; 3]; 2] = [[-10.0, 70.0, 0.85], [0.0, 30.0, 0.7]];
 
 pub static EFFECT: Effect = Effect {
     meta: Meta {
@@ -121,17 +124,23 @@ pub static EFFECT: Effect = Effect {
             "shrapnel": 38,
             "shards": 12,
             "grit": 70,
+            "blast_glow": 1,
+            "sparks_glow": 1,
+            "debris_glow": 1,
             "seed": 6
         }"##,
         controls: &[
             Control { key: "fire", label: "Fire puffs", group: "Blast", help: "Puffs in the small fireball.", kind: ControlKind::Count { min: 0, max: 50 } },
+            Control::glow("blast_glow", "Blast"),
             Control { key: "sparks", label: "Spark count", group: "Sparks", help: "Sparks thrown out by the blast.", kind: ControlKind::Count { min: 0, max: 150 } },
             Control { key: "embers", label: "Ember count", group: "Sparks", help: "Glowing embers that drift away.", kind: ControlKind::Count { min: 0, max: 80 } },
+            Control::glow("sparks_glow", "Sparks"),
             Control { key: "smoke", label: "Smoke puffs", group: "Smoke", help: "Puffs of smoke rising from the blast.", kind: ControlKind::Count { min: 0, max: 30 } },
             Control { key: "dust", label: "Floor dust", group: "Smoke", help: "Dust rolling out along the floor.", kind: ControlKind::Count { min: 0, max: 30 } },
             Control { key: "shrapnel", label: "Shrapnel streaks", group: "Debris", help: "Hot streaks flying straight and far.", kind: ControlKind::Count { min: 0, max: 100 } },
             Control { key: "shards", label: "Casing shards", group: "Debris", help: "Pieces of the grenade's casing.", kind: ControlKind::Count { min: 0, max: 30 } },
             Control { key: "grit", label: "Grit", group: "Debris", help: "Specks of grit thrown up from the floor.", kind: ControlKind::Count { min: 0, max: 200 } },
+            Control::glow("debris_glow", "Debris"),
             Control { key: "palette", label: "Fire palette", group: "Colour", help: "Fire colours, dark to bright.", kind: ControlKind::Palette },
             Control { key: "body", label: "Casing palette", group: "Colour", help: "Colours of the grenade body, dark to bright.", kind: ControlKind::Palette },
         ],
@@ -170,7 +179,7 @@ struct Grenade {
     gc: Vec<u32>,
     r: Rng,
     ps: Particles,
-    lights: Lights,
+    glow: [f64; 3],
     bits: Bits,
     dust: u32,
     metal: [u32; 3],
@@ -186,7 +195,12 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
     let hr = heat_ramp(&fr);
     let gc = fit(&o.ramp("body"), 5);
     let r = Rng::new(o.num("seed"));
-    let ps = Particles::new(ParticlesOpts { rng: Some(r.clone()), ground: Some(Box::new(|_| 0.0)), sparks: Some(vec![f[6], f[5], f[3], f[2]]), ..Default::default() });
+    let mut ps = Particles::new(ParticlesOpts { rng: Some(r.clone()), ground: Some(Box::new(|_| 0.0)), sparks: Some(vec![f[6], f[5], f[3], f[2]]), ..Default::default() });
+    let glow = [o.num("blast_glow"), o.num("sparks_glow"), o.num("debris_glow")];
+    ps.glow[P::FIRE as usize] = glow[0];
+    ps.glow[P::SPARK as usize] = glow[1];
+    ps.glow[P::EMBER as usize] = glow[1];
+    ps.glow[P::MOTE as usize] = glow[2];
     let bits = Bits::new(BitsOpts { ground: Some(Box::new(|_| 0.0)) });
     // the grenade: lobbed from the left, it bounces, rolls and settles
     let g = LOB;
@@ -197,7 +211,7 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
         gc,
         r,
         ps,
-        lights: Lights::new(),
+        glow,
         bits,
         dust: hex("#7d7280"),
         metal: [hex("#3a3c46"), hex("#6a6e7c"), hex("#a8acb8")],
@@ -290,18 +304,25 @@ fn extent(o: &Opts) -> Extent {
         span(&mut bx, g.x);
     }
     let (gx, gy, bx) = ([gx[0] - LOB_MARGIN, gx[1] + LOB_MARGIN], [gy[0] - LOB_MARGIN, gy[1] + LOB_MARGIN], [bx[0] - LOB_MARGIN, bx[1] + LOB_MARGIN]);
-    // the grenade, shaking, with its fuse's glow and what it spits and what the clinks kick up
+    // the grenade, shaking, with its fuse's tip and what it spits and what the clinks kick up
     let mut e = sweep(box_reach(-SHADE - 1.0 - SHAKE, -SHADE - 1.0, SHADE + 1.0 + SHAKE, SHADE + 1.0), gx, gy);
-    e = e.union(sweep(reach(0.0, 0.0, FUSE_R + SHAKE + glow_radius(TIP_GLOW[0] + TIP_GLOW[1], TIP_GLOW[2] + TIP_GLOW[3])), gx, gy));
+    let fuse = sweep(reach(0.0, 0.0, FUSE_R + SHAKE), gx, gy);
+    e = e.union(fuse);
+    // what throws light: the fuse's tip, the blast's pixels, the sparks and embers, the streaks
+    let (mut lb, mut ls, mut ld) = (Extent::ZERO, Extent::ZERO, Extent::ZERO);
     let tip = ([gx[0] - FUSE_R - SHAKE, gx[1] + FUSE_R + SHAKE], [gy[0] - FUSE_R, gy[1] + FUSE_R]);
     let spit = Fly::over(tip.0, tip.1, FUSE_SP_VX, [-FUSE_SP_VY[1], -FUSE_SP_VY[0]], FUSE_SP_LIFE[1]);
-    e = e.union(pen.clip(bounds::spark(&spit, 0.0), SPARK_R));
+    let part = pen.clip(bounds::spark(&spit, 0.0), SPARK_R);
+    ls = ls.union(part);
+    e = e.union(part);
     let thread = Fly::over(tip.0, [tip.1[0] - 1.0, tip.1[1] - 1.0], FUSE_VAP_VX, [-FUSE_VAP_VY[1], -FUSE_VAP_VY[0]], FUSE_VAP_LIFE[1]);
     e = e.union(pen.clip_soft(bounds::dust(&thread, FUSE_VAP_SIZE[1]), FUSE_VAP_SIZE[1], 1.5 * FUSE_VAP_SIZE[1] + 0.5));
     let kick = Fly::over([gx[0] + CLINK_DUST_X[0], gx[1] + CLINK_DUST_X[1]], [-0.5; 2], [-CLINK_DUST_VX[1], CLINK_DUST_VX[1]], [-CLINK_DUST_VY[1], -CLINK_DUST_VY[0]], CLINK_DUST_LIFE[1]);
     e = e.union(pen.clip_soft(bounds::dust(&kick, CLINK_DUST_SIZE[1]), CLINK_DUST_SIZE[1], 1.5 * CLINK_DUST_SIZE[1] + 0.5));
     let clink = Fly::over(gx, [-1.0; 2], CLINK_SPARK_VX, [-CLINK_SPARK_VY[1], -CLINK_SPARK_VY[0]], CLINK_SPARK_LIFE[1]);
-    e = e.union(pen.clip(bounds::spark(&clink, 0.0), SPARK_R));
+    let part = pen.clip(bounds::spark(&clink, 0.0), SPARK_R);
+    ls = ls.union(part);
+    e = e.union(part);
     // the blast, at the rest of the lob
     let y = BLAST_Y;
     e = e.union(scorch_reach(SCORCH[0], SCORCH[1]));
@@ -310,23 +331,30 @@ fn extent(o: &Opts) -> Extent {
     e = e.union(sweep(reach(0.0, FLASH_Y, FLASH_R + 1.2), bx, [0.0; 2]));
     e = e.union(sweep(reach(0.0, FLASH_Y, FLARE_L + 1.0), bx, [0.0; 2]));
     e = e.union(sweep(reach(0.0, FLASH_Y, RING[0] + RING[1] + RING_W), bx, [0.0; 2]));
-    for [dy, r, k] in LIGHTS {
-        e = e.union(sweep(glow_reach(0.0, y + dy, r, k), bx, [0.0; 2]));
-    }
+    lb = lb.union(scorch_reach(SCORCH[0], SCORCH[1])).union(sweep(ellipse_reach(0.0, 0.5, BAND[0], BAND[0] * BAND[1]), bx, [0.0; 2]));
+    lb = lb.union(sweep(reach(0.0, FLASH_Y, FLASH_R + 1.2), bx, [0.0; 2])).union(sweep(reach(0.0, FLASH_Y, RING[0] + RING[1] + RING_W), bx, [0.0; 2]));
     if on("shrapnel") {
         let f = Fly::at(0.0, y, SHRAP_LIFE[1]).x(bx[0], bx[1]).polar(SHRAP_A, SHRAP_SP);
         let c = bounds::drift(&f, [0.0; 2], [0.0; 2], 0.6, 0.6);
-        e = e.union(pen.keep(c, bounds::mote(&f, SHRAP_SIZE[1]).l - c.l));
+        let part = pen.keep(c, bounds::mote(&f, SHRAP_SIZE[1]).l - c.l);
+        ld = ld.union(part);
+        e = e.union(part);
     }
     if on("sparks") {
         let f = fan([bx[0], y], [0.0, TAU], [0.0; 2], SPARK_SP, 1.0, SPARK_LIFT, SPARK_LIFE[1]).x(0.0, bx[1] - bx[0]);
-        e = e.union(pen.clip(bounds::spark(&f, 0.0), SPARK_R));
+        let part = pen.clip(bounds::spark(&f, 0.0), SPARK_R);
+        ls = ls.union(part);
+        e = e.union(part);
     }
     let ball = Fly::over([bx[0] + BALL_AT[0], bx[1] + BALL_AT[1]], [y + BALL_AT[0], y + BALL_AT[1]], BALL_VX, BALL_VY, BALL_LIFE[1]);
-    e = e.union(fire_group(&pen, &ball, BALL_SIZE[1], 0.0, None));
+    let part = fire_group(&pen, &ball, BALL_SIZE[1], 0.0, None);
+    lb = lb.union(part);
+    e = e.union(part);
     if on("fire") {
         let f = fan([bx[0], y], FIRE_A, FIRE_D, FIRE_SP, FIRE_FLAT, FIRE_LIFT, FIRE_LIFE[1]).x(0.0, bx[1] - bx[0]);
-        e = e.union(fire_group(&pen, &f, FIRE_SIZE[1], 0.0, Some(false)));
+        let part = fire_group(&pen, &f, FIRE_SIZE[1], 0.0, Some(false));
+        lb = lb.union(part);
+        e = e.union(part);
     }
     if on("smoke") {
         let (c, s) = bounds::trig_range(SMOKE_A);
@@ -336,7 +364,9 @@ fn extent(o: &Opts) -> Extent {
     }
     if on("embers") {
         let f = fan([bx[0], y], [0.0, TAU], [0.0; 2], EMBER_SP, 1.0, EMBER_LIFT, EMBER_LIFE[1]).x(0.0, bx[1] - bx[0]);
-        e = e.union(pen.clip(bounds::ember(&f, 1.0), 4.5));
+        let part = pen.clip(bounds::ember(&f, 1.0), 4.5);
+        ls = ls.union(part);
+        e = e.union(part);
     }
     if on("shards") {
         // the loop that drops shards by the sides and the top
@@ -355,7 +385,11 @@ fn extent(o: &Opts) -> Extent {
         let f = Fly::over([bx[0] - DUST_X[1], bx[1] + DUST_X[1]], [-DUST_Y[1], -DUST_Y[0]], [-DUST_VX[1], DUST_VX[1]], [-DUST_VY[1], -DUST_VY[0]], DUST_LIFE[1]);
         e = e.union(soft(&f, DUST_SIZE[1], true));
     }
-    e
+    e = e.union(halo_reach(lb, BLAST_PX, o.num("blast_glow")));
+    // the fuse's tip is a pixel or two, so its light reaches little
+    e = e.union(halo_reach(fuse, TIP_PX, o.num("blast_glow")));
+    e = e.union(halo_reach(ls, SPARK_PX * (o.num("sparks") + o.num("embers")), o.num("sparks_glow")));
+    e.union(halo_reach(ld, STREAK_PX * o.num("shrapnel"), o.num("debris_glow")))
 }
 
 impl Grenade {
@@ -366,8 +400,6 @@ impl Grenade {
         let (r, f, bx) = (&self.r, &self.f, self.bx);
         let ps = &mut self.ps;
         let y = BLAST_Y;
-        self.lights.add(bx, y + LIGHTS[0][0], LIGHTS[0][1], mix(f[3], f[6], 0.45), LIGHTS[0][2], 0.5);
-        self.lights.add(bx, y + LIGHTS[1][0], LIGHTS[1][1], WHITE, LIGHTS[1][2], 0.07);
         // shrapnel: hot streaks flying straight and far, sparks that fall and bounce
         for _ in 0..n("shrapnel") {
             let a = r.roll(SHRAP_A);
@@ -509,39 +541,37 @@ impl Sim for Grenade {
         self.ps.update(dt);
         cull(&mut self.ps, X0, Y0, X1, Y1);
         fade_edges(&mut self.ps, X0, X1, 24.0, Y1);
-        self.lights.update(dt);
     }
     fn has_draw_back(&self) -> bool {
         true
     }
     fn draw_back(&mut self, p: &mut Painter, _t: f64, _o: &Opts) {
-        let (f, t, bx) = (&self.f, self.t, self.bx);
+        let (f, t, bx, glow) = (&self.f, self.t, self.bx, self.glow);
         if self.blown {
             let u = t - BLOW;
-            scorch(p, &self.hr, u, SCORCH[0], 1.6, 1.0 - smooth(D - BLOW - 0.8, D - BLOW - 0.15, u), SCORCH[1]);
+            p.glowing(glow[0], |p| scorch(p, &self.hr, u, SCORCH[0], 1.6, 1.0 - smooth(D - BLOW - 0.8, D - BLOW - 0.15, u), SCORCH[1]));
             let k = u / 0.4;
             if k < 1.0 {
                 p.on(Layer::Back);
-                band(p, bx, 0.5, BAND[0] * ease::out_cubic(k), BAND[1], js::max(1.0, 3.5 * (1.0 - k)), 1.15 - k, &[hex("#4a3f69"), hex("#6e6390"), f[3], f[6]], |g2| js::sin(g2) < 0.0, false);
+                p.glowing(glow[0], |p| band(p, bx, 0.5, BAND[0] * ease::out_cubic(k), BAND[1], js::max(1.0, 3.5 * (1.0 - k)), 1.15 - k, &[hex("#4a3f69"), hex("#6e6390"), f[3], f[6]], |g2| js::sin(g2) < 0.0, false));
             }
         }
         draw_ps(p, &mut self.ps, Pass::Back, &self.fr);
     }
     fn draw(&mut self, p: &mut Painter, _t: f64, _o: &Opts) {
-        let (f, t, bx, g) = (&self.f, self.t, self.bx, self.g);
+        let (f, t, bx, g, glow) = (&self.f, self.t, self.bx, self.g, self.glow);
         if !self.blown {
             // the grenade, shuddering in its last half second, the fuse glowing
             let shake = smooth(BLOW - 0.45, BLOW, t);
             let jx = shake * js::sin(t * 90.0) * SHAKE;
             draw_grenade(p, &self.gc, g.x + jx, g.y, g.a, g.s, g.yaw);
             let tip = fuse(g.x + jx, g.y, g.a, g.yaw);
-            p.px(tip[0], tip[1], if js::sin(t * 50.0) > 0.0 { f[6] } else { f[5] });
-            p.glow(tip[0], tip[1], TIP_GLOW[0] + TIP_GLOW[1] * shake, f[4], TIP_GLOW[2] + TIP_GLOW[3] * js::sin(t * 37.0));
+            p.glowing(glow[0], |p| p.px(tip[0], tip[1], if js::sin(t * 50.0) > 0.0 { f[6] } else { f[5] }));
         } else {
             let u = t - BLOW;
             let k = u / 0.4;
             if k < 1.0 {
-                band(p, bx, 0.5, BAND[0] * ease::out_cubic(k), BAND[1], js::max(1.0, 3.5 * (1.0 - k)), 1.15 - k, &[hex("#4a3f69"), hex("#6e6390"), f[3], f[6]], |g2| js::sin(g2) >= 0.0, false);
+                p.glowing(glow[0], |p| band(p, bx, 0.5, BAND[0] * ease::out_cubic(k), BAND[1], js::max(1.0, 3.5 * (1.0 - k)), 1.15 - k, &[hex("#4a3f69"), hex("#6e6390"), f[3], f[6]], |g2| js::sin(g2) >= 0.0, false));
             }
         }
         self.bits.draw(p);
@@ -552,9 +582,11 @@ impl Sim for Grenade {
             if u < 0.07 {
                 let k2 = 1.0 - u / 0.07;
                 let r = FLASH_R * (0.8 + 0.2 * k2);
-                p.circle(bx, FLASH_Y, r + 1.2, f[2], 1.0);
-                p.circle(bx, FLASH_Y, r, if k2 > 0.45 { f[6] } else { f[5] }, 1.0);
-                p.circle(bx, FLASH_Y, r * 0.6, if k2 > 0.45 { WHITE } else { f[6] }, 1.0);
+                p.glowing(glow[0], |p| {
+                    p.circle(bx, FLASH_Y, r + 1.2, f[2], 1.0);
+                    p.circle(bx, FLASH_Y, r, if k2 > 0.45 { f[6] } else { f[5] }, 1.0);
+                    p.circle(bx, FLASH_Y, r * 0.6, if k2 > 0.45 { WHITE } else { f[6] }, 1.0);
+                });
             }
             if u < 0.2 {
                 flare(p, bx, FLASH_Y, FLARE_L * js::pow(1.0 - u / 0.2, 1.4), 1.0 - u / 0.2, f);
@@ -563,11 +595,10 @@ impl Sim for Grenade {
                 let k3 = u / 0.3;
                 let e = 1.0 - js::pow(1.0 - k3, 3.0);
                 let r = RING[0] + RING[1] * e;
-                p.ring(bx, FLASH_Y, r, js::max(1.0, 2.5 * (1.0 - k3) + 0.4), f[5], |_v: f64, an: f64| if js::sin(an) * r > 9.0 { 0.0 } else { js::min(1.0, (1.0 - k3) * 1.6) });
+                p.glowing(glow[0], |p| p.ring(bx, FLASH_Y, r, js::max(1.0, 2.5 * (1.0 - k3) + 0.4), f[5], |_v: f64, an: f64| if js::sin(an) * r > 9.0 { 0.0 } else { js::min(1.0, (1.0 - k3) * 1.6) }));
             }
-            pool(p, bx, 1.0, POOL[0], POOL[1], f[3], 0.55 * js::max(0.0, 1.0 - u / 0.6));
+            pool(p, bx, 1.0, POOL[0], POOL[1], f[3], 0.55 * js::max(0.0, 1.0 - u / 0.6) * glow[0]);
         }
-        self.lights.draw(p);
     }
 }
 

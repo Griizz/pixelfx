@@ -5,7 +5,7 @@ use super::lib_::{
     blazes, brands, column_reach, cull, dome, dome_reach, draft, draw_ps, fan, fire_group, fire_ramp, glow_dome, heat_ramp, plume_core, plume_reach, plume_top, pool, rock, rock_over, scorch, scorch_reach, slices, smoke_over, stone, trail,
     Column, ColumnOpts, DraftOpts, Pen, Plume, PlumeOpts, Rock, Rocks, Roll, Stone, TrailPt, NO_BOX, SPARK_R,
 };
-use pixelfx::core::bounds::{self, box_reach, ellipse_reach, glow_reach, reach, Fly};
+use pixelfx::core::bounds::{self, box_reach, ellipse_reach, glow_reach, halo_reach, reach, Fly};
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -23,14 +23,17 @@ pub static EFFECT: Effect = Effect {
         loop_: false,
         fps: 30.0,
         bg: "ground",
-        options: r##"{ "palette": ["#4a1712", "#c9281f", "#f2561d", "#ff8a2a", "#ffc23d", "#ffe26b", "#fff3a6", "#ffffff"], "stone": "#4a3f69", "blast": 1, "smoke": 1, "sparks": 1, "embers": 1, "rocks": 26, "brands": 14, "seed": 11 }"##,
+        options: r##"{ "palette": ["#4a1712", "#c9281f", "#f2561d", "#ff8a2a", "#ffc23d", "#ffe26b", "#fff3a6", "#ffffff"], "stone": "#4a3f69", "blast": 1, "smoke": 1, "sparks": 1, "embers": 1, "rocks": 26, "brands": 14, "blast_glow": 1, "sparks_glow": 1, "debris_glow": 1, "seed": 11 }"##,
         controls: &[
             Control { key: "blast", label: "Blast size", group: "Blast", help: "Radius and force of the main detonation.", kind: ControlKind::Num { min: 0.5, max: 1.25, step: 0.05 } },
+            Control::glow("blast_glow", "Blast"),
             Control { key: "smoke", label: "Smoke density", group: "Smoke", help: "How much smoke the mushroom cloud and column hold.", kind: ControlKind::Num { min: 0.3, max: 1.6, step: 0.1 } },
             Control { key: "sparks", label: "Spark density", group: "Sparks", help: "How many sparks each detonation throws.", kind: ControlKind::Num { min: 0.0, max: 2.0, step: 0.1 } },
             Control { key: "embers", label: "Ember density", group: "Sparks", help: "How many glowing embers drift out of the fire.", kind: ControlKind::Num { min: 0.0, max: 3.0, step: 0.1 } },
+            Control::glow("sparks_glow", "Sparks"),
             Control { key: "rocks", label: "Rock count", group: "Debris", help: "Heavy rocks thrown up by the blast.", kind: ControlKind::Count { min: 0, max: 50 } },
             Control { key: "brands", label: "Burning brands", group: "Debris", help: "Flaming scraps that land and keep burning.", kind: ControlKind::Count { min: 0, max: 30 } },
+            Control::glow("debris_glow", "Debris"),
             Control { key: "palette", label: "Fire palette", group: "Colour", help: "Fire colours, dark to bright.", kind: ControlKind::Palette },
             Control { key: "stone", label: "Rock colour", group: "Colour", help: "Colour of the rocks and dust.", kind: ControlKind::Color },
         ],
@@ -50,7 +53,7 @@ const Y1: f64 = SIZE[1] - ORIGIN[1] - 3.0;
 
 // what reaches, as drawn and rolled: per detonation the first puffs, a fan of puffs, two kinds of black smoke,
 // sparks, embers; for the main one brands, the ground's dust, earth smoke and grit, rocks; then the plume, the column,
-// what they shed, rings, flashes, lights, scorch and the floor's glow
+// what they shed, rings, flashes, the light they throw, scorch and the floor's glow
 const PUFF_AT: [f64; 2] = [-2.5, 2.5];
 const PUFF_VX: [f64; 2] = [-20.0, 20.0];
 const PUFF_VY: [f64; 2] = [-40.0, -10.0];
@@ -161,11 +164,12 @@ const TOP_K: f64 = 0.45;
 const FLASH: [f64; 3] = [1.05, 0.06, 1.2];
 const RING_A: [f64; 3] = [0.45, 2.7, 3.0];
 const RING_B: [f64; 3] = [0.3, 1.6, 1.8];
-const LIGHT: [f64; 3] = [-24.0, 72.0, 3.4];
-const LIGHT_B: [f64; 3] = [-12.0, 44.0, 1.6];
-const LIGHT_K: f64 = 0.6;
+// the pixels that can sit within one block of the halo's cells: the blast's, a spark's line, a brand's ring, a rock
+const BLAST_PX: f64 = 1000.0;
+const SPARK_PX: f64 = 10.0;
+const BRAND_PX: f64 = 12.0;
+const ROCK_PX: f64 = 20.0;
 const DOME_R: [f64; 2] = [44.0, 38.0];
-const DOME_GLOW: [f64; 3] = [-30.0, 68.0, 0.6];
 const FLARE: [f64; 2] = [-14.0, 70.0];
 const SHOCK: [f64; 3] = [34.0, 80.0, 3.0];
 const SHOCK_GLOW: f64 = 6.0;
@@ -233,15 +237,21 @@ fn extent(o: &Opts) -> Extent {
     let rocks = o.num("rocks") as i64;
     let soft = |f: &Fly, size: f64| pen.clip_soft(bounds::smoke(f, size, true), size, smoke_over(size, true));
     let mut e = Extent::ZERO;
+    // what throws light: the blast's pixels, the sparks and embers, the debris
+    let (mut lb, mut ls, mut ld) = (Extent::ZERO, Extent::ZERO, Extent::ZERO);
     for b in &BLASTS {
         let (rad, power) = blast_shape(b, kb);
         let at = [b.x, b.y];
         let puffs = Fly::over([b.x + PUFF_AT[0], b.x + PUFF_AT[1]], [b.y + PUFF_AT[0], b.y + PUFF_AT[1]], PUFF_VX, PUFF_VY, PUFF_LIFE[1]);
-        e = e.union(fire_group(&pen, &puffs, rad * PUFF_SIZE[1], 0.0, None));
+        let part = fire_group(&pen, &puffs, rad * PUFF_SIZE[1], 0.0, None);
+        lb = lb.union(part);
+        e = e.union(part);
         let a = if b.main { [-PI - FAN_DOWN, FAN_DOWN] } else { [0.0, TAU] };
         let d = [rad * FAN_D[0], rad * FAN_D[1]];
         let sp = [FAN_SP[0] * power, FAN_SP[1] * power];
-        e = e.union(fire_group(&pen, &fan(at, a, d, sp, FAN_FLAT, FAN_LIFT, FAN_LIFE[1]), rad * FAN_SIZE[1], 0.0, Some(true)));
+        let part = fire_group(&pen, &fan(at, a, d, sp, FAN_FLAT, FAN_LIFT, FAN_LIFE[1]), rad * FAN_SIZE[1], 0.0, Some(true));
+        lb = lb.union(part);
+        e = e.union(part);
         let (c, s) = bounds::trig_range([-PI, 0.0]);
         let (dx, dy) = (bounds::times(c, [rad * OIL_D[0], rad * OIL_D[1]]), bounds::times(s, [rad * OIL_D[0], rad * OIL_D[1]]));
         let vy = bounds::times(s, [OIL_V[1]; 2]);
@@ -253,28 +263,33 @@ fn extent(o: &Opts) -> Extent {
         if sparks {
             let hi = if b.main { SPARK_SP[1] } else { SPARK_SP_SMALL };
             let f = Fly::at(b.x, b.y, SPARK_LIFE[1]).polar([0.0, TAU], [SPARK_SP[0], hi]).push([0.0; 2], [SPARK_LIFT; 2]);
-            e = e.union(pen.clip(bounds::spark(&f, 0.0), SPARK_R));
+            let part = pen.clip(bounds::spark(&f, 0.0), SPARK_R);
+            ls = ls.union(part);
+            e = e.union(part);
         }
         if embers {
             let r = rad * EMBER_AT;
             let f = Fly::over([b.x - r, b.x + r], [b.y - r, b.y + r], [-EMBER_SP[1], EMBER_SP[1]], [-EMBER_SP[1] + EMBER_LIFT, EMBER_SP[1] + EMBER_LIFT], EMBER_LIFE[1]);
-            e = e.union(pen.clip(bounds::ember(&f, 1.0), 3.0 + 1.0 + 0.5));
+            let part = pen.clip(bounds::ember(&f, 1.0), 3.0 + 1.0 + 0.5);
+            ls = ls.union(part);
+            e = e.union(part);
         }
         if !b.main {
-            e = e.union(reach(b.x, b.y, rad * FLASH[0] + FLASH[2] + 0.5));
+            let mut part = reach(b.x, b.y, rad * FLASH[0] + FLASH[2] + 0.5);
             for g in [RING_A, RING_B] {
-                e = e.union(reach(b.x, b.y, rad * g[1] + 0.5 + js::max(1.0, g[2] + 0.4)));
+                part = part.union(reach(b.x, b.y, rad * g[1] + 0.5 + js::max(1.0, g[2] + 0.4)));
             }
-            e = e.union(glow_reach(b.x, b.y, rad * LIGHT[2], LIGHT_K * power)).union(glow_reach(b.x, b.y, rad * LIGHT_B[2], LIGHT_K));
-        } else {
-            e = e.union(glow_reach(b.x, b.y + LIGHT[0], LIGHT[1], LIGHT_K * power)).union(glow_reach(b.x, b.y + LIGHT_B[0], LIGHT_B[1], LIGHT_K));
+            lb = lb.union(part);
+            e = e.union(part);
         }
     }
     // the main detonation: brands that land and burn on, the ground's dust and earth, grit and heavy rocks
     let main = BLASTS[0].y;
     if brands_on {
         let f = Fly::at(BLASTS[0].x, main, BRAND_LIFE[1]).polar([-PI / 2.0 - BRAND_FAN, -PI / 2.0 + BRAND_FAN], BRAND_SP);
-        e = e.union(brands(&pen, &f, BRAND_POWER[1]));
+        let part = brands(&pen, &f, BRAND_POWER[1]);
+        ld = ld.union(part);
+        e = e.union(part);
     }
     let dust = Fly::over([-RAD * DUST_X[1], RAD * DUST_X[1]], [-DUST_Y[1], -DUST_Y[0]], [-DUST_VX[1] * RAD, DUST_VX[1] * RAD], [-DUST_VY[1], -DUST_VY[0]], DUST_LIFE[1]);
     e = e.union(soft(&dust, DUST_SIZE[1]));
@@ -292,43 +307,59 @@ fn extent(o: &Opts) -> Extent {
         }
         let (s, v) = (ROCK_S[k][1], ROCK_VY[k][1]);
         let f = Fly::at(0.0, ROCK_Y, ROCK_LIFE[1]).x(RAD * ROCK_X[0], RAD * ROCK_X[1]).speed([-ROCK_VX[k][1], ROCK_VX[k][1]], [-v, -ROCK_VY[k][0]]);
-        let over = js::max(rock_over(s, true), 3.3 * (ROCK_TRAIL[0] + ROCK_TRAIL[1] * s) + 6.0 + 1.5);
-        e = e.union(lands.clip(bounds::bits(B::CHUNK, &f, 1.0, ROCK_DRAG, ROCK_BOUNCE, s, over), over));
+        let over = js::max(rock_over(s), 3.3 * (ROCK_TRAIL[0] + ROCK_TRAIL[1] * s) + 6.0 + 1.5);
+        let part = lands.clip(bounds::bits(B::CHUNK, &f, 1.0, ROCK_DRAG, ROCK_BOUNCE, s, over), over);
+        ld = ld.union(part);
+        e = e.union(part);
         // what a rock sheds where it is: flame and smoke, the dust of a hard landing, the fire it starts
         let at = lands.keep(bounds::bits(B::CHUNK, &f, 1.0, ROCK_DRAG, ROCK_BOUNCE, s, 0.0), 0.0);
         let xs = [-at.l, at.r];
         let fire = Fly::over(xs, [-at.t, at.b], [-ROCK_FIRE_V[0] * ROCK_VX[k][1], ROCK_FIRE_V[0] * ROCK_VX[k][1]], [-ROCK_FIRE_V[0] * v + ROCK_FIRE_V[1], ROCK_FIRE_V[0] * v + ROCK_FIRE_V[1]], ROCK_FIRE_LIFE[1]);
-        e = e.union(pen.keep(super::lib_::fire(&fire, 0.0), super::lib_::fire_over(ROCK_FIRE_SIZE[1])));
+        let part = pen.keep(super::lib_::fire(&fire, 0.0), super::lib_::fire_over(ROCK_FIRE_SIZE[1]));
+        lb = lb.union(part);
+        e = e.union(part);
         let puff = Fly::over(xs, [-at.t - 1.0, at.b - 1.0], ROCK_SMOKE_VX, [-ROCK_SMOKE_VY[1], -ROCK_SMOKE_VY[0]], ROCK_SMOKE_LIFE[1]);
         e = e.union(pen.clip_soft(bounds::smoke(&puff, ROCK_SMOKE_SIZE[1], false), ROCK_SMOKE_SIZE[1], smoke_over(ROCK_SMOKE_SIZE[1], false)));
         let size = ROCK_DUST_SIZE[1] + s;
         let kick = Fly::over([xs[0] - ROCK_DUST_AT, xs[1] + ROCK_DUST_AT], [-0.5; 2], [-ROCK_DUST_VX[1], ROCK_DUST_VX[1]], [-ROCK_DUST_VY[1], -ROCK_DUST_VY[0]], ROCK_DUST_LIFE[1]);
         e = e.union(pen.clip_soft(bounds::dust(&kick, size), size, 1.5 * size + 0.5));
-        e = e.union(blazes(&pen, xs, ROCK_BLAZE));
+        let part = blazes(&pen, xs, ROCK_BLAZE);
+        ld = ld.union(part);
+        e = e.union(part);
     }
-    // the plume and the column under it: lobes, glows, what the fireball sheds
+    // the plume and the column under it: lobes, the glow in its hollow, what the fireball sheds
     let (plume, column, t_end) = (plume_opts(1.0), column_opts(1.0), D - PLUME_T0);
-    e = e.union(plume_reach(&plume, t_end)).union(column_reach(&column, plume_top(&plume, t_end, TOP_K)));
+    let part = plume_reach(&plume, t_end).union(column_reach(&column, plume_top(&plume, t_end, TOP_K)));
+    lb = lb.union(part);
+    e = e.union(part);
     let core = plume_core(&plume, t_end);
     let shed = Fly::over([-core.l, core.r], [-core.t, core.b], [-SHED_VX[1], SHED_VX[1]], [-SHED_VY[1], -SHED_VY[0]], SHED_LIFE[1]);
-    e = e.union(pen.clip(bounds::ember(&shed, 1.0), 4.5));
+    let part = pen.clip(bounds::ember(&shed, 1.0), 4.5);
+    ls = ls.union(part);
+    e = e.union(part);
     let ash = Fly::over([-core.l, core.r], [-core.t, core.b + plume.tube[1] * ASH_TUBE], ASH_VX, ASH_VY, ASH_LIFE[1]);
     e = e.union(pen.clip(bounds::flake(&ash), 7.6));
     // the column's smoke and flame and the dust drawn in along the floor
     let stem = Fly::over(STEM_X, [-STEM_Y[1], -STEM_Y[0]], STEM_VX, [-STEM_VY[1], -STEM_VY[0]], STEM_LIFE[1]);
     e = e.union(soft(&stem, STEM_SIZE[1]));
     let boil = Fly::over(BOIL_X, [-BOIL_Y[1], -BOIL_Y[0]], BOIL_VX, [-BOIL_VY[1], -BOIL_VY[0]], BOIL_LIFE[1]);
-    e = e.union(fire_group(&pen, &boil, BOIL_SIZE[1], 0.0, Some(true)));
+    let part = fire_group(&pen, &boil, BOIL_SIZE[1], 0.0, Some(true));
+    lb = lb.union(part);
+    e = e.union(part);
     let wind = Fly::over([-WIND_X[1], WIND_X[1]], [-WIND_Y[1], -WIND_Y[0]], [-WIND_VX[1], WIND_VX[1]], [-WIND_VY[1], -WIND_VY[0]], WIND_LIFE[1]);
     e = e.union(soft(&wind, WIND_SIZE[1]));
-    // the dome, its flare and glow, the shock ring and the light on the dome, the band, scorch and the floor's pool
-    e = e.union(dome_reach(DOME_R[0])).union(glow_reach(0.0, DOME_GLOW[0], DOME_GLOW[1], DOME_GLOW[2])).union(reach(0.0, FLARE[0], FLARE[1]));
+    // the dome, its flare, the shock ring and the light on it, the band, scorch and the floor's pool
+    e = e.union(dome_reach(DOME_R[0])).union(reach(0.0, FLARE[0], FLARE[1]));
     let shock = SHOCK[0] + SHOCK[1];
     e = e.union(box_reach(-shock - 1.0, -shock - 1.0, shock + 1.0, 1.0));
+    lb = lb.union(dome_reach(DOME_R[0])).union(box_reach(-shock - 1.0, -shock - 1.0, shock + 1.0, 1.0)).union(ellipse_reach(0.0, 0.5, BAND[0], BAND[0] * BAND[1])).union(scorch_reach(SCORCH[0], SCORCH[2]));
     e = e.union(glow_reach(0.0, 0.0, shock + SHOCK_GLOW, 0.35).intersect(box_reach(f64::NEG_INFINITY, -shock - SHOCK_GLOW - 1.0, f64::INFINITY, 1.0)));
     e = e.union(ellipse_reach(0.0, 0.5, BAND[0], BAND[0] * BAND[1])).union(scorch_reach(SCORCH[0], SCORCH[2]));
     e = e.union(box_reach(-FLOOR_LIGHT[0], 1.0 - FLOOR_LIGHT[1], FLOOR_LIGHT[0], 1.0 + FLOOR_LIGHT[1]));
-    e
+    let n_sparks = SPARK_N * POWER * kb * o.num("sparks") * 3.0 + EMBER_N * POWER * kb * o.num("embers");
+    e = e.union(halo_reach(lb, BLAST_PX, o.num("blast_glow")));
+    e = e.union(halo_reach(ls, SPARK_PX * n_sparks, o.num("sparks_glow")));
+    e.union(halo_reach(ld, BRAND_PX * o.num("brands") + ROCK_PX * rocks as f64, o.num("debris_glow")))
 }
 struct Flash {
     x: f64,
@@ -354,7 +385,7 @@ struct Big {
     hr: Vec<u32>,
     sm: Vec<u32>,
     st: Stone,
-    warm: u32,
+    glow: [f64; 3],
     k_blast: f64,
     k_sparks: f64,
     k_embers: f64,
@@ -364,7 +395,6 @@ struct Big {
     ps: Particles,
     blazes: Blazes,
     rocks: Rocks,
-    lights: Lights,
     flashes: Vec<Flash>,
     rings: Vec<Ring>,
     plume: Plume,
@@ -379,11 +409,15 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
     let hr = heat_ramp(&fr);
     let st = stone(o.color("stone"));
     let r = Rng::new(o.num("seed"));
-    let warm = mix(f[3], f[6], 0.45);
+    let glow = [o.num("blast_glow"), o.num("sparks_glow"), o.num("debris_glow")];
     let smoke = o.num("smoke");
     // the plume's smoke, lit on top to sooty underneath
     let sm = ramp(&["#83777f", "#6e6470", "#575060", "#3f3947", "#29242f"]);
-    let ps = Particles::new(ParticlesOpts { rng: Some(r.clone()), ground: Some(Box::new(|_| 0.0)), sparks: Some(vec![f[6], f[5], f[3], f[2]]), ..Default::default() });
+    let mut ps = Particles::new(ParticlesOpts { rng: Some(r.clone()), ground: Some(Box::new(|_| 0.0)), sparks: Some(vec![f[6], f[5], f[3], f[2]]), ..Default::default() });
+    ps.glow[P::FIRE as usize] = glow[0];
+    ps.glow[P::SPARK as usize] = glow[1];
+    ps.glow[P::EMBER as usize] = glow[1];
+    ps.glow[P::BRAND as usize] = glow[2];
     let blazes = Blazes::new(&ps);
     let plume = Plume::new(r.clone(), plume_opts(smoke));
     let column = Column::new(r.clone(), column_opts(smoke));
@@ -393,7 +427,7 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
         hr,
         sm,
         st,
-        warm,
+        glow,
         k_blast: o.num("blast"),
         k_sparks: o.num("sparks"),
         k_embers: o.num("embers"),
@@ -403,7 +437,6 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
         ps,
         blazes,
         rocks: Rocks::new(Box::new(|_| 0.0)),
-        lights: Lights::new(),
         flashes: Vec::new(),
         rings: Vec::new(),
         plume,
@@ -430,9 +463,6 @@ impl Big {
             self.rings.push(Ring { x, y, r0: rad * RING_A[0], r1: rad * RING_A[1], life: 0.36, max: 0.36, thick: RING_A[2], c: f[5] });
             self.rings.push(Ring { x, y, r0: rad * RING_B[0], r1: rad * RING_B[1], life: 0.24, max: 0.24, thick: RING_B[2], c: f[3] });
         }
-        // light: a big warm flare (raised for a ground blast, so it lights the air and the floor gets a pool)
-        self.lights.add(x, if main { y + LIGHT[0] } else { y }, if main { LIGHT[1] } else { rad * LIGHT[2] }, self.warm, LIGHT_K * power, 0.8);
-        self.lights.add(x, if main { y + LIGHT_B[0] } else { y }, if main { LIGHT_B[1] } else { rad * LIGHT_B[2] }, WHITE, LIGHT_K, 0.1);
         let down = if main { FAN_DOWN } else { PI }; // a ground blast throws nothing into the floor
         for _ in 0..5 {
             let xx = x + r.roll(PUFF_AT);
@@ -690,7 +720,6 @@ impl Sim for Big {
             blazes.add(x, y - 0.25, life, power);
         });
         cull(&mut self.ps, X0, Y0, X1, Y1);
-        self.lights.update(dt);
     }
     fn has_draw_back(&self) -> bool {
         true
@@ -698,39 +727,44 @@ impl Sim for Big {
     fn draw_back(&mut self, p: &mut Painter, _t: f64, _o: &Opts) {
         let t = self.t;
         let (f, st) = (&self.f, self.st);
-        scorch(p, &self.hr, t, SCORCH[0], SCORCH[1], 1.0 - smooth(D - 1.6, D - 0.3, t), SCORCH[2]);
+        let glow = self.glow;
+        p.glowing(glow[0], |p| scorch(p, &self.hr, t, SCORCH[0], SCORCH[1], 1.0 - smooth(D - 1.6, D - 0.3, t), SCORCH[2]));
         let k = t / BAND[3];
         if k < 1.0 {
             p.on(Layer::Back);
-            band(p, 0.0, 0.5, BAND[0] * ease::out_cubic(k), BAND[1], js::max(1.0, BAND[2] * (1.0 - k)), 1.15 - k, &[st.body, st.light, f[3], f[6]], |g| js::sin(g) < 0.0, false);
+            p.glowing(glow[0], |p| band(p, 0.0, 0.5, BAND[0] * ease::out_cubic(k), BAND[1], js::max(1.0, BAND[2] * (1.0 - k)), 1.15 - k, &[st.body, st.light, f[3], f[6]], |g| js::sin(g) < 0.0, false));
         }
         draw_ps(p, &mut self.ps, Pass::Back, &self.fr);
         p.on(Layer::Base);
         let top = self.top();
-        self.column.draw(p, top, &self.fr, &self.sm, 1.0 - t / 1.4, self.plume.hot());
-        self.plume.draw(p, &self.fr, &self.sm, None);
-        self.blazes.draw_back(p);
+        p.glowing(glow[0], |p| {
+            self.column.draw(p, top, &self.fr, &self.sm, 1.0 - t / 1.4, self.plume.hot());
+            self.plume.draw(p, &self.fr, &self.sm, glow[0], None);
+        });
+        p.glowing(glow[2], |p| self.blazes.draw_back(p));
     }
     fn draw(&mut self, p: &mut Painter, _t: f64, _o: &Opts) {
         let t = self.t;
         let (f, st) = (&self.f, self.st);
+        let glow = self.glow;
         let k = t / BAND[3];
         if k < 1.0 {
-            band(p, 0.0, 0.5, BAND[0] * ease::out_cubic(k), BAND[1], js::max(1.0, BAND[2] * (1.0 - k)), 1.15 - k, &[st.body, st.light, f[3], f[6]], |g| js::sin(g) >= 0.0, false);
+            p.glowing(glow[0], |p| band(p, 0.0, 0.5, BAND[0] * ease::out_cubic(k), BAND[1], js::max(1.0, BAND[2] * (1.0 - k)), 1.15 - k, &[st.body, st.light, f[3], f[6]], |g| js::sin(g) >= 0.0, false));
         }
         // the first beat: a white hero frame, a dome of white-hot air that cools into the fire, a flare, a shell of light
         if t < 0.04 {
-            dome(p, f, 0.0, DOME_R[0], 1.0);
-            p.glow(0.0, DOME_GLOW[0], DOME_GLOW[1], WHITE, DOME_GLOW[2]);
+            p.glowing(glow[0], |p| dome(p, f, 0.0, DOME_R[0], 1.0));
         } else if t < 0.11 {
-            dome(p, f, 0.0, DOME_R[1] - (t - 0.04) * 120.0, 1.0 - (t - 0.04) / 0.07);
+            p.glowing(glow[0], |p| dome(p, f, 0.0, DOME_R[1] - (t - 0.04) * 120.0, 1.0 - (t - 0.04) / 0.07));
         }
-        for b in &self.rocks.list {
-            if let Some(pts) = &b.pts {
-                trail(p, pts, t, &self.fr, &self.sm, 0.45, ROCK_TRAIL[0] + b.b.s * ROCK_TRAIL[1], b.heat);
+        p.glowing(glow[2], |p| {
+            for b in &self.rocks.list {
+                if let Some(pts) = &b.pts {
+                    trail(p, pts, t, &self.fr, &self.sm, 0.45, ROCK_TRAIL[0] + b.b.s * ROCK_TRAIL[1], b.heat);
+                }
+                rock(p, &b.b, b.heat, &st, &self.fr);
             }
-            rock(p, &b.b, b.heat, &st, &self.fr);
-        }
+        });
         draw_ps(p, &mut self.ps, Pass::Front, &self.fr);
         if t < 0.24 {
             flare(p, 0.0, FLARE[0], FLARE[1] * js::pow(1.0 - t / 0.24, 1.4), 1.0 - t / 0.24, f);
@@ -738,25 +772,26 @@ impl Sim for Big {
         if t < 0.5 {
             let u = t / 0.5;
             let r = SHOCK[0] + SHOCK[1] * ease::out_cubic(u);
-            p.ring(0.0, 0.0, r, js::max(1.0, SHOCK[2] * (1.0 - u) + 0.5), if u < 0.3 { f[6] } else if u < 0.6 { f[5] } else { f[3] }, |_v: f64, a: f64| if js::sin(a) > 0.0 { 0.0 } else { js::min(1.0, (1.0 - u) * 1.6) });
-            glow_dome(p, 0.0, 0.0, r, SHOCK_GLOW, f[4], 0.35 * (1.0 - u), NO_BOX);
+            p.glowing(glow[0], |p| p.ring(0.0, 0.0, r, js::max(1.0, SHOCK[2] * (1.0 - u) + 0.5), if u < 0.3 { f[6] } else if u < 0.6 { f[5] } else { f[3] }, |_v: f64, a: f64| if js::sin(a) > 0.0 { 0.0 } else { js::min(1.0, (1.0 - u) * 1.6) }));
+            glow_dome(p, 0.0, 0.0, r, SHOCK_GLOW, f[4], 0.35 * (1.0 - u) * glow[0], NO_BOX);
         }
-        for fl in &self.flashes {
-            let k2 = fl.life / fl.max;
-            let r = fl.r * (0.8 + 0.2 * k2);
-            p.circle(fl.x, fl.y, r + 1.2, f[2], 1.0);
-            p.circle(fl.x, fl.y, r, if k2 > 0.45 { f[6] } else { f[5] }, 1.0);
-            p.circle(fl.x, fl.y, r * 0.6, if k2 > 0.45 { WHITE } else { f[6] }, 1.0);
-        }
-        for rg in &self.rings {
-            let k2 = rg.life / rg.max;
-            let e = 1.0 - js::pow(k2, 3.0);
-            p.ring(rg.x, rg.y, rg.r0 + (rg.r1 - rg.r0) * e, js::max(1.0, rg.thick * k2 + 0.4), rg.c, js::min(1.0, k2 * 1.6));
-        }
+        p.glowing(glow[0], |p| {
+            for fl in &self.flashes {
+                let k2 = fl.life / fl.max;
+                let r = fl.r * (0.8 + 0.2 * k2);
+                p.circle(fl.x, fl.y, r + 1.2, f[2], 1.0);
+                p.circle(fl.x, fl.y, r, if k2 > 0.45 { f[6] } else { f[5] }, 1.0);
+                p.circle(fl.x, fl.y, r * 0.6, if k2 > 0.45 { WHITE } else { f[6] }, 1.0);
+            }
+            for rg in &self.rings {
+                let k2 = rg.life / rg.max;
+                let e = 1.0 - js::pow(k2, 3.0);
+                p.ring(rg.x, rg.y, rg.r0 + (rg.r1 - rg.r0) * e, js::max(1.0, rg.thick * k2 + 0.4), rg.c, js::min(1.0, k2 * 1.6));
+            }
+        });
         // the fireball lights the floor under it while it burns
         let hot = self.plume.hot();
         let flash = js::max(0.0, 1.0 - t / 0.9);
-        pool(p, 0.0, 1.0, FLOOR_LIGHT[0], FLOOR_LIGHT[1], f[3], 0.24 * hot + 0.5 * flash * flash);
-        self.lights.draw(p);
+        pool(p, 0.0, 1.0, FLOOR_LIGHT[0], FLOOR_LIGHT[1], f[3], (0.24 * hot + 0.5 * flash * flash) * glow[0]);
     }
 }

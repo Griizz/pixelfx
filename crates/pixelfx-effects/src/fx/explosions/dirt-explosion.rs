@@ -2,7 +2,7 @@
 // the floor) is adapted from Sprite Fusion's open-source explosion (https://www.spritefusion.com/pixel-art-vfx/explosion),
 // MIT License, Copyright (c) 2026 Hugo Duprez.
 use super::lib_::{crater, crater_reach, cull, dome, dome_reach, draw_dirt, fade_edges, pool, rock, rock_over, slices, smoke_over, Pen, Rock, Rocks, Roll, Stone, SPARK_R};
-use pixelfx::core::bounds::{self, box_reach, ellipse_reach, glow_reach, Fly};
+use pixelfx::core::bounds::{self, box_reach, ellipse_reach, halo_reach, Fly};
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -24,6 +24,7 @@ pub static EFFECT: Effect = Effect {
             "palette": ["#1c1610", "#33281c", "#4f3f2c", "#6e5a40", "#927a58", "#b89f78", "#dcc8a2"],
             "fire": ["#4a1712", "#c9281f", "#f2561d", "#ff8a2a", "#ffc23d", "#ffe26b", "#fff3a6", "#ffffff"],
             "sparks": 14,
+            "blast_glow": 1,
             "grit": 300,
             "clods": 30,
             "plume": 22,
@@ -34,6 +35,7 @@ pub static EFFECT: Effect = Effect {
         }"##,
         controls: &[
             Control { key: "sparks", label: "Charge sparks", group: "Blast", help: "Sparks out of the hole as the charge goes off.", kind: ControlKind::Count { min: 0, max: 50 } },
+            Control::glow("blast_glow", "Blast"),
             Control { key: "grit", label: "Grit", group: "Debris", help: "Specks of grit thrown in a V.", kind: ControlKind::Count { min: 0, max: 600 } },
             Control { key: "clods", label: "Dirt clods", group: "Debris", help: "Clods thrown high that bounce and break up.", kind: ControlKind::Count { min: 0, max: 60 } },
             Control { key: "plume", label: "Plume puffs", group: "Dust", help: "Dust punched straight up.", kind: ControlKind::Count { min: 0, max: 50 } },
@@ -55,7 +57,7 @@ const Y0: f64 = -ORIGIN[1] + 3.0;
 const Y1: f64 = SIZE[1] - ORIGIN[1] - 3.0;
 
 // what reaches, as drawn and rolled: the charge's sparks, the V of grit, the clods and what they kick up, the dust
-// (plume, lobes, skirt, soil), the crater, the dome, the band and the lights
+// (plume, lobes, skirt, soil), the crater, the dome, the band and the light they throw
 const SPARK_FAN: f64 = 0.7;
 const SPARK_SP: [f64; 2] = [160.0, 320.0];
 const SPARK_LIFE: [f64; 2] = [0.15, 0.35];
@@ -110,7 +112,9 @@ const CRATER_R: f64 = 28.0;
 const DOME_R: f64 = 15.0;
 const BAND: [f64; 4] = [90.0, 0.16, 3.0, 0.45];
 const FLOOR_LIGHT: [f64; 2] = [60.0, 10.0];
-const LIGHTS: [[f64; 3]; 2] = [[-10.0, 56.0, 0.7], [-4.0, 26.0, 0.6]];
+// the pixels that can sit within one block of the halo's cells: the dome, a spark's line
+const DOME_PX: f64 = 700.0;
+const SPARK_PX: f64 = 10.0;
 
 fn extent(o: &Opts) -> Extent {
     let pen = Pen::fade(X0, Y0, X1, Y1);
@@ -118,12 +122,12 @@ fn extent(o: &Opts) -> Extent {
     let soft = |f: &Fly, size: f64, big: bool| pen.clip_soft(bounds::smoke(f, size, big), size, smoke_over(size, big));
     let mut e = crater_reach(CRATER_R).union(dome_reach(DOME_R)).union(ellipse_reach(0.0, 0.5, BAND[0], BAND[0] * BAND[1]));
     e = e.union(box_reach(-FLOOR_LIGHT[0], 1.0 - FLOOR_LIGHT[1], FLOOR_LIGHT[0], 1.0 + FLOOR_LIGHT[1]));
-    for [y, r, k] in LIGHTS {
-        e = e.union(glow_reach(0.0, y, r, k));
-    }
+    let glow = o.num("blast_glow");
+    e = e.union(halo_reach(dome_reach(DOME_R), DOME_PX, glow));
     if on("sparks") {
         let f = Fly::at(0.0, -2.0, SPARK_LIFE[1]).polar([-PI / 2.0 - SPARK_FAN, -PI / 2.0 + SPARK_FAN], SPARK_SP);
-        e = e.union(pen.clip(bounds::spark(&f, 0.0), SPARK_R));
+        let lit = pen.clip(bounds::spark(&f, 0.0), SPARK_R);
+        e = e.union(halo_reach(lit, SPARK_PX * o.num("sparks"), glow));
     }
     // both sides of the V, cut by how far each slice is from the axis (it slows to the sides)
     for side in [-1.0, 1.0] {
@@ -152,7 +156,7 @@ fn extent(o: &Opts) -> Extent {
         let s = cs[1];
         let spin = [-PI / 2.0 - CLOD_FAN[1], -PI / 2.0 + CLOD_FAN[1]];
         let f = Fly::at(0.0, CLOD_Y, CLOD_LIFE[1]).x(CLOD_X[0], CLOD_X[1]).polar(spin, CLOD_SP);
-        let over = rock_over(s, false);
+        let over = rock_over(s);
         e = e.union(lands.clip(bounds::bits(B::CHUNK, &f, 1.0, CLOD_DRAG, CLOD_BOUNCE, s, over), over));
         let at = lands.keep(bounds::bits(B::CHUNK, &f, 1.0, CLOD_DRAG, CLOD_BOUNCE, s, 0.0), 0.0);
         let xs = [-at.l, at.r];
@@ -185,8 +189,8 @@ struct Dirt {
     clod: Stone,
     dust: u32,
     ps: Particles,
-    lights: Lights,
     clods: Rocks,
+    glow: f64,
     t: f64,
 }
 
@@ -199,11 +203,10 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
     let soil = mix(e[3], rgb(90.0, 80.0, 90.0), 0.2);
     let dark = mix(e[2], rgb(60.0, 52.0, 60.0), 0.3);
     let mut ps = Particles::new(ParticlesOpts { rng: Some(r.clone()), ground: Some(Box::new(|_| 0.0)), sparks: Some(vec![f[6], f[5], f[3], f[2]]), ..Default::default() });
-    let mut lights = Lights::new();
+    let glow = o.num("blast_glow");
+    ps.glow[P::SPARK as usize] = glow;
     let mut clods = Rocks::new(Box::new(|_| 0.0));
 
-    lights.add(0.0, LIGHTS[0][0], LIGHTS[0][1], f[4], LIGHTS[0][2], 0.22);
-    lights.add(0.0, LIGHTS[1][0], LIGHTS[1][1], WHITE, LIGHTS[1][2], 0.06);
     // the charge: a few sparks out of the hole
     let n = |k: &str| o.num(k) as i64;
     for _ in 0..n("sparks") {
@@ -281,7 +284,7 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
         let dl = r.range(0.0, 0.05);
         ps.spawn(P::SMOKE, x, y, vx, vy, life, dark, sz, dl, 0);
     }
-    Box::new(Dirt { e, f, r, clod, dust, ps, lights, clods, t: 0.0 })
+    Box::new(Dirt { e, f, r, clod, dust, ps, clods, glow, t: 0.0 })
 }
 
 impl Sim for Dirt {
@@ -335,7 +338,6 @@ impl Sim for Dirt {
         self.ps.update(dt);
         cull(&mut self.ps, X0, Y0, X1, Y1);
         fade_edges(&mut self.ps, X0, X1, 24.0, Y1);
-        self.lights.update(dt);
     }
     fn has_draw_back(&self) -> bool {
         true
@@ -358,13 +360,12 @@ impl Sim for Dirt {
         }
         // the flash out of the ground: a squat dome of white-hot air for a frame or two
         if t < 0.09 {
-            dome(p, f, 0.0, DOME_R * (1.0 - t * 3.0), 1.0 - t / 0.09);
+            p.glowing(self.glow, |p| dome(p, f, 0.0, DOME_R * (1.0 - t * 3.0), 1.0 - t / 0.09));
         }
         for b in &self.clods.list {
             rock(p, &b.b, b.heat, &self.clod, f);
         }
         draw_dirt(p, &mut self.ps, Pass::Front);
-        pool(p, 0.0, 1.0, FLOOR_LIGHT[0], FLOOR_LIGHT[1], f[3], 0.5 * js::max(0.0, 1.0 - t / 0.3));
-        self.lights.draw(p);
+        pool(p, 0.0, 1.0, FLOOR_LIGHT[0], FLOOR_LIGHT[1], f[3], 0.5 * js::max(0.0, 1.0 - t / 0.3) * self.glow);
     }
 }

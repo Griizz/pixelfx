@@ -4,7 +4,7 @@
 
 #![allow(dead_code)]
 
-use pixelfx::core::bounds::{self, drift, glow_radius, sweep, Fly};
+use pixelfx::core::bounds::{self, drift, sweep, Fly};
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -58,9 +58,6 @@ pub fn fire_ball(p: &mut Painter, q: &Particle, fr: &[u32]) {
     if idx <= 3.0 && r > 1.8 {
         p.circle(x - r * 0.28, y - r * 0.34, r * 0.36, fr[js::max(0.0, idx - 1.0) as usize], 1.0);
     }
-    if idx < 6.0 {
-        p.glow(x, y, r * 2.4 + 2.0, c, 0.18 * k);
-    }
 }
 
 /// A particle system's pass with its FIRE puffs in the fire ramp FR, so a palette recolors them.
@@ -69,23 +66,31 @@ pub fn draw_ps(p: &mut Painter, ps: &mut Particles, pass: Pass, fr: &[u32]) {
     p.on(Layer::Base);
     let all = std::mem::take(&mut ps.list);
     let back = pass == Pass::Back;
-    if !back {
-        for q in &all {
-            if q.k == P::FIRE && q.delay <= 0.0 && q.flag & PF::BACK == 0 {
-                fire_ball(p, q, fr);
-            }
+    let fire_k = ps.glow[P::FIRE as usize];
+    // the puffs and the particles light themselves, each kind at its `ps.glow`
+    p.glowing(1.0, |p| {
+        if !back {
+            p.glowing(fire_k, |p| {
+                for q in &all {
+                    if q.k == P::FIRE && q.delay <= 0.0 && q.flag & PF::BACK == 0 {
+                        fire_ball(p, q, fr);
+                    }
+                }
+            });
         }
-    }
-    ps.list = all.iter().filter(|q| q.k != P::FIRE).copied().collect();
-    ps.draw(p, Some(pass));
+        ps.list = all.iter().filter(|q| q.k != P::FIRE).copied().collect();
+        ps.draw(p, Some(pass));
+        if back {
+            p.glowing(fire_k, |p| {
+                for q in &all {
+                    if q.k == P::FIRE && q.delay <= 0.0 && q.flag & PF::BACK != 0 {
+                        fire_ball(p, q, fr);
+                    }
+                }
+            });
+        }
+    });
     ps.list = all;
-    if back {
-        for q in &ps.list {
-            if q.k == P::FIRE && q.delay <= 0.0 && q.flag & PF::BACK != 0 {
-                fire_ball(p, q, fr);
-            }
-        }
-    }
     p.on(was);
 }
 
@@ -249,9 +254,6 @@ pub fn scorch(p: &mut Painter, hr: &[u32], t: f64, rx0: f64, cool: f64, fade: f6
             if h > 0.06 {
                 let c = hr[js::min(n - 1.0, ((1.0 - js::min(1.0, h)) * (n - 1.0)).floor()) as usize];
                 p.dot(x, y, c, fade);
-                if (js::i32(x) & 3) == 0 || crack > tt {
-                    p.glow(x + 0.5, y, 6.0, c, 0.18 * h * fade);
-                }
             } else {
                 p.dot(x, y, if d < 0.5 { s1 } else { s2 }, (if d < 0.95 - k * 0.3 { 1.0 } else { 1.0 - d }) * fade);
             }
@@ -348,7 +350,8 @@ pub fn rock(p: &mut Painter, b: &Bit, heat: f64, st: &Stone, fr: &[u32]) {
     let lx = js::cos(b.a) * r * 0.4;
     let ly = js::sin(b.a) * r * 0.4;
     let (bx, by) = (b.x, b.y);
-    p.shade(bx - r - 1.0, by - r - 1.0, bx + r + 1.0, by + r + 1.0, |x, y, out| {
+    // a molten rock lights what is round it (a cold one throws none)
+    p.glowing(if heat > 0.05 { 1.0 } else { 0.0 }, |p| p.shade(bx - r - 1.0, by - r - 1.0, bx + r + 1.0, by + r + 1.0, |x, y, out| {
         let dx = x - bx;
         let dy = y - by;
         let d = js::hypot(dx * 1.15, dy);
@@ -376,10 +379,7 @@ pub fn rock(p: &mut Painter, b: &Bit, heat: f64, st: &Stone, fr: &[u32]) {
         } else {
             st.body
         }
-    });
-    if heat > 0.05 {
-        p.glow(bx, by, r * 2.0 + 3.0, fr[3], 0.32 * heat * fade);
-    }
+    }));
 }
 
 pub const NO_BOX: [f64; 4] = [f64::NEG_INFINITY, f64::NEG_INFINITY, f64::INFINITY, f64::INFINITY];
@@ -437,7 +437,7 @@ pub fn draw_dirt(p: &mut Painter, ps: &mut Particles, pass: Pass) {
     p.on(Layer::Base);
     let all = std::mem::take(&mut ps.list);
     ps.list = all.iter().filter(|q| q.k != P::GRIT).copied().collect();
-    ps.draw(p, Some(pass));
+    p.glowing(1.0, |p| ps.draw(p, Some(pass)));
     ps.list = all;
     if pass == Pass::Back {
         p.on(was);
@@ -636,9 +636,12 @@ pub fn lobe(p: &mut Painter, x: f64, y: f64, r: f64, fr: &[u32], sm: &[u32], fir
                 });
             }
         }
-        p.blend_px(sx, sy, c, if solid || d <= rim { a } else { a * soft });
-        if k > 0.0 {
-            p.add(sx, sy, c, k);
+        let a = if solid || d <= rim { a } else { a * soft };
+        // only the fire-lit pixels throw light, not the smoke round them
+        if p.emitting() {
+            p.glowing(if k > 0.0 { 1.0 } else { 0.0 }, |p| p.blend_px(sx, sy, c, a));
+        } else {
+            p.blend_px(sx, sy, c, a);
         }
     };
     if p.sn != 0.0 || p.cs != 1.0 {
@@ -896,7 +899,7 @@ impl Plume {
         }
     }
     /// `draw(p, FR, SM, { mid })`; mid is drawn between the far and near lobes.
-    pub fn draw(&self, p: &mut Painter, fr: &[u32], sm: &[u32], mut mid: Option<&mut dyn FnMut(&mut Painter)>) {
+    pub fn draw(&self, p: &mut Painter, fr: &[u32], sm: &[u32], glow: f64, mut mid: Option<&mut dyn FnMut(&mut Painter)>) {
         let o = &self.o;
         let t = self.t;
         if t >= o.fade[1] + 0.5 {
@@ -920,28 +923,22 @@ impl Plume {
             let h = e.heat;
             let fade = e.fade;
             let fire = clamp01((h - 0.2) / 0.75);
-            let glow = if o.inner {
+            let lit = if o.inner {
                 ee * clamp01((reach - e.d) / 0.45) * (0.45 + 0.55 * js::max(0.0, -e.up)) * e.gv * o.glow
             } else {
                 clamp01((base + 0.45) / 0.85) * o.glow * (0.4 + 0.35 * js::max(0.0, -e.up) + 0.4 * e.c) * e.gv
             };
             let dark = (if age > 0.72 { 1.0 } else { 0.0 }) + (if o.hollow && e.up < -0.35 { 1.0 } else { 0.0 });
-            lobe(p, e.x, e.y, e.r, fr, sm, fire, glow, fade * (0.82 + 0.18 * fire), e.z, dark, o.style);
-            if fire > 0.25 {
-                p.glow(e.x, e.y, e.r * PLUME_LOBE_GLOW[0] + PLUME_LOBE_GLOW[1], fr[2], PLUME_LOBE_GLOW[2] * fire);
-            }
+            lobe(p, e.x, e.y, e.r, fr, sm, fire, lit, fade * (0.82 + 0.18 * fire), e.z, dark, o.style);
         }
         if !drawn {
             if let Some(m) = mid.as_mut() {
                 m(p);
             }
         }
-        let hot = self.hot_at(t);
-        if hot > 0.0 {
-            p.glow(s.x, s.y, span * PLUME_HEAT_GLOW[0] + PLUME_HEAT_GLOW[1], fr[3], PLUME_HEAT_GLOW[2] * hot * o.glow);
-        }
+        // the light inside the hollow has no drawn source, so it stays a raw glow at the caller's strength
         if o.inner && ee > 0.05 {
-            p.glow(s.x, s.y + s.tube * PLUME_INNER_DROP, span * (PLUME_INNER_GLOW[0] + PLUME_INNER_GLOW[1] * ee) + PLUME_INNER_GLOW[2], fr[4], PLUME_INNER_GLOW[3] * ee * ee);
+            p.glow(s.x, s.y + s.tube * PLUME_INNER_DROP, span * (PLUME_INNER_GLOW[0] + PLUME_INNER_GLOW[1] * ee) + PLUME_INNER_GLOW[2], fr[4], PLUME_INNER_GLOW[3] * ee * ee * glow);
         }
     }
 }
@@ -1068,9 +1065,8 @@ pub const FIRE_SMOKE_SIZE: [f64; 2] = [0.7, 0.85];
 pub const FIRE_SMOKE_LIFE: [[f64; 2]; 2] = [[0.8, 1.4], [1.3, 2.3]];
 /// `Particles::draw` of a SPARK: a line 9 cells behind its head and a glow of 3.
 pub const SPARK_R: f64 = 9.5;
-/// A BRAND: a ring of 1.6 and a glow of 7 at 0.45; it falls at 0.8 of gravity with drag 0.9 along x.
+/// A BRAND: a ring of 1.6; it falls at 0.8 of gravity with drag 0.9 along x.
 pub const BRAND_R: f64 = 1.6;
-pub const BRAND_GLOW: [f64; 2] = [7.0, 0.45];
 pub const BRAND_FALL: f64 = 0.8;
 pub const BRAND_DRAG: f64 = 0.9;
 /// A BRAND sheds FIRE puffs (size up to 1.7 * 1.1) that leave at a tenth of its speed, rising 10 and sideways 7;
@@ -1080,20 +1076,16 @@ pub const BRAND_TRAIL_SIDE: f64 = 7.0;
 pub const BRAND_TRAIL_LIFE: f64 = 0.32;
 pub const BRAND_TRAIL_SIZE: f64 = 1.7 * 1.1;
 /// A `Blazes` fire: its puffs (size up to 2.8 of its power, 30% smoke, one in 17 an ember) rise off the floor.
-pub const BLAZE_GLOW: [f64; 3] = [6.0, 5.0, 0.3];
 pub const BLAZE_PUFF: f64 = 2.8;
 pub const BLAZE_PUFF_V: [[f64; 2]; 2] = [[-6.0, 6.0], [-30.0, -12.0]];
 pub const BLAZE_PUFF_LIFE: f64 = 0.6;
 pub const BLAZE_EMBER_V: [[f64; 2]; 2] = [[-15.0, 15.0], [-45.0, -15.0]];
 pub const BLAZE_EMBER_LIFE: f64 = 1.4;
-/// A rock (`rock`): a box of its radius `0.6 + 0.75 s` and a cell, a glow of `2r + 3` at 0.32 when molten.
+/// A rock (`rock`): a box of its radius `0.6 + 0.75 s` and a cell.
 pub const ROCK_R: [f64; 2] = [0.6, 0.75];
-pub const ROCK_GLOW: [f64; 3] = [2.0, 3.0, 0.32];
-/// How far a rock's own drawing reaches past its centre: the box of radius `r + 1` and its glow.
-pub fn rock_over(s: f64, molten: bool) -> f64 {
-    let r = ROCK_R[0] + ROCK_R[1] * s;
-    let body = r + 1.5;
-    if molten { js::max(body, glow_radius(ROCK_GLOW[0] * r + ROCK_GLOW[1], ROCK_GLOW[2]) + 0.5) } else { body }
+/// How far a rock's own drawing reaches past its centre: the box of radius `r + 1`.
+pub fn rock_over(s: f64) -> f64 {
+    ROCK_R[0] + ROCK_R[1] * s + 1.5
 }
 
 /// What `cull` (and then `fade_edges`) keeps of a particle system: the box of the cull, as an `Extent`.
@@ -1141,9 +1133,9 @@ impl Pen {
 pub fn fire(f: &Fly, lift: f64) -> Extent {
     drift(f, [-FIRE_SWAY, FIRE_SWAY], [-FIRE_RISE - lift, -FIRE_RISE], FIRE_DRAG[0], FIRE_DRAG[1])
 }
-/// How far a FIRE puff of `size` draws past its centre: its tongue (1.32 r) or its glow (`2.4 r + 2` at 0.18).
+/// How far a FIRE puff of `size` draws past its centre: its tongue (1.32 r).
 pub fn fire_over(size: f64) -> f64 {
-    js::max(1.32 * size + 0.5, glow_radius(2.4 * size + 2.0, 0.18) + 0.5)
+    1.32 * size + 0.5
 }
 /// Where the SMOKES puffs of `f` (FIRE puff centres `fire`) leave smoke, bounded by their speed, and where it goes
 /// in `life`: its centres. `lift` as for `fire`.
@@ -1187,7 +1179,7 @@ pub fn brand(f: &Fly, floor: f64) -> Extent {
 }
 /// How far a BRAND's own drawing reaches past its centre.
 pub fn brand_over() -> f64 {
-    js::max(BRAND_R + 1.5, glow_radius(BRAND_GLOW[0], BRAND_GLOW[1]) + 0.5)
+    BRAND_R + 1.5
 }
 /// The fire and smoke a BRAND sheds, as the box they stray from it, for a brand that leaves at `vx` and `vy`.
 pub fn brand_trail(vx: [f64; 2], vy: [f64; 2]) -> (Extent, Extent) {
@@ -1222,21 +1214,21 @@ pub fn brands_fan(pen: &Pen, y: f64, a: [f64; 2], sp: [f64; 2], life: f64, dt: f
         brands(pen, &Fly::at(0.0, y, js::min(life, land)).polar(a, sp), power)
     })
 }
-/// The little fires a landing starts at x in `xs` (at most `power`): their glow and the puffs, smoke and embers they feed.
+/// The little fires a landing starts at x in `xs` (at most `power`): their spark and the puffs, smoke and embers they feed.
 pub fn blazes(pen: &Pen, xs: [f64; 2], power: f64) -> Extent {
     let y = -0.25;
-    let glow = bounds::glow_reach(0.0, y, BLAZE_GLOW[0] + BLAZE_GLOW[1] * power, BLAZE_GLOW[2] * power);
+    let spark = bounds::reach(0.0, y, 0.0);
     let size = BLAZE_PUFF * power;
     let puffs = Fly::over([xs[0] - 1.5, xs[1] + 1.5], [y - 0.6 * size, y], BLAZE_PUFF_V[0], BLAZE_PUFF_V[1], BLAZE_PUFF_LIFE);
     let ember = Fly::over(xs, [y - 1.5; 2], BLAZE_EMBER_V[0], BLAZE_EMBER_V[1], BLAZE_EMBER_LIFE);
-    sweep(glow, xs, [0.0; 2])
+    sweep(spark, xs, [0.0; 2])
         .union(fire_group(pen, &puffs, size, 0.0, Some(false)))
         .union(pen.clip(bounds::ember(&ember, 1.0), 4.5))
 }
 
-/// Where the floor under a blast burns (`scorch`): rows of cells out to `rx0`, a glow of 6 at up to 0.18 * 1.25.
+/// Where the floor under a blast burns (`scorch`): rows of cells out to `rx0`.
 pub fn scorch_reach(rx0: f64, rows: f64) -> Extent {
-    sweep(bounds::glow_reach(0.0, 0.0, 6.0, 0.18 * 1.25), [-rx0 - 1.0, rx0 + 1.0], [0.0, rows - 1.0])
+    sweep(bounds::reach(0.0, 0.0, 0.5), [-rx0 - 1.0, rx0 + 1.0], [0.0, rows - 1.0])
 }
 /// A `crater` of radius `r` (rim to rim: `r`, lip and loose earth to 2.45 of it).
 pub fn crater_reach(r: f64) -> Extent {
@@ -1254,15 +1246,13 @@ pub const PLUME_J: [f64; 2] = [-0.55, 0.12];
 pub const PLUME_DX: [f64; 2] = [-1.0, 1.0];
 pub const PLUME_DY: [f64; 2] = [-1.0, 0.4];
 pub const PLUME_RAGGED: f64 = 0.35;
-/// Glows: round each lobe (`1.25 r + 2` at 0.07), over the whole (`1.8 span + 14` at 0.32) and inside (up to
-/// `1.2 span + 8` at 0.22, from 0.3 tube down).
-pub const PLUME_LOBE_GLOW: [f64; 3] = [1.25, 2.0, 0.07];
-pub const PLUME_HEAT_GLOW: [f64; 3] = [1.8, 14.0, 0.32];
+/// The glow inside the hollow of a `Plume` (up to `1.2 span + 8` at 0.22, from 0.3 tube down); its lobes light
+/// themselves.
 pub const PLUME_INNER_GLOW: [f64; 4] = [0.5, 0.7, 8.0, 0.22];
 pub const PLUME_INNER_DROP: f64 = 0.3;
 
 /// The box of a `Plume` drawn from 0 to `tmax` s: where its lobes can be at any time (they sit within the ring
-/// and the tube round the shape, loosening by `spread`), with their radius and glows, and the glows of the whole.
+/// and the tube round the shape, loosening by `spread`), with their radius, and the glow inside.
 pub fn plume_reach(o: &PlumeOpts, tmax: f64) -> Extent {
     let probe = Plume::new(Rng::new(1.0), PlumeOpts { n: 0.0, ..*o });
     let t1 = js::min(o.fade[1] + 0.5, tmax);
@@ -1271,11 +1261,10 @@ pub fn plume_reach(o: &PlumeOpts, tmax: f64) -> Extent {
         let s = probe.shape_at(t1 * i as f64 / 1024.0);
         let rho = s.ring + (1.0 + PLUME_J[1]) * s.tube;
         let r = o.size[1] * (0.5 + 0.5 * s.g) * (1.0 + o.swell) * (1.0 + PLUME_RAGGED);
-        let over = js::max(r + 0.5, glow_radius(PLUME_LOBE_GLOW[0] * r + PLUME_LOBE_GLOW[1], PLUME_LOBE_GLOW[2]) + 0.5);
+        let over = r + 0.5;
         let (dx, dy) = (rho + o.spread * PLUME_DX[1] + over, (1.0 + PLUME_J[1]) * s.tube * o.squash + rho * o.tilt.abs() + over);
         e = e.union(Extent::new(dx - s.x, dy - o.spread * PLUME_DY[0] - s.y, dx + s.x, dy + o.spread * PLUME_DY[1] + s.y));
         let span = s.ring + s.tube;
-        e = e.union(bounds::glow_reach(s.x, s.y, PLUME_HEAT_GLOW[0] * span + PLUME_HEAT_GLOW[1], PLUME_HEAT_GLOW[2] * o.glow));
         if o.inner {
             e = e.union(bounds::glow_reach(s.x, s.y + s.tube * PLUME_INNER_DROP, span * (PLUME_INNER_GLOW[0] + PLUME_INNER_GLOW[1]) + PLUME_INNER_GLOW[2], PLUME_INNER_GLOW[3]));
         }
