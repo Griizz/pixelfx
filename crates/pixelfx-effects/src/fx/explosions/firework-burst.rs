@@ -114,7 +114,7 @@ fn extent(o: &Opts) -> Extent {
     for (v, life) in stars {
         let v = v * JITTER[1];
         let path = drift(&Fly::at(0.0, 0.0, life).polar([0.0, TAU], [0.0, v]), [0.0; 2], [droop; 2], DRAG, DRAG);
-        e = e.union(path.grow(2.5)).union(halo_reach(path.grow(2.5), 12.0, js::max(bg, tg)));
+        e = e.union(path.grow(2.5)).union(halo_reach(path.grow(2.5), 12.0 * js::max(1.0, o.num("stars")), js::max(bg, tg)));
         e = e.union(path.grow(POP_AT[1] + 4.0 + 1.5));
         if o.num("glitter") > 0.0 {
             // shed along the star's flight, by what the star has reached and how fast it still goes by then
@@ -306,6 +306,7 @@ impl Sim for Burst {
         let trail = o.num("trail");
         let (c, kk, t) = (&self.c, &self.k, self.t);
         let (bg, tg) = (self.burst_glow, self.trails_glow);
+        p.glowing(1.0, |p| {
         if t < RISE {
             // the shell: a hot dot with a short tail
             let u = t / RISE;
@@ -375,6 +376,7 @@ impl Sim for Burst {
                     p.circle(0.0, 0.0, HEART_R - b * 20.0, WHITE, 1.0);
                 }
             }
+        });
         });
         self.ps.draw(p, Some(Pass::Front));
     }
