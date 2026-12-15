@@ -16,7 +16,8 @@ const PLANE_HEADER: usize = 17;
 /// A frame longer than this is a corrupt stream, not a plane (a 8192 x 8192 RGBA plane is 256 MB).
 const MAX_FRAME: usize = 1 << 29;
 
-/// What a plane holds: the composite over a backdrop, or one layer of the effect.
+/// What a plane holds: the composite over a backdrop, one layer of the effect, or how strongly a colour layer's pixels
+/// emit light (`Emit*`, grey: white is the strongest; transparent where nothing emits).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Plane {
     Composite = 0,
@@ -24,10 +25,13 @@ pub enum Plane {
     Base = 2,
     Front = 3,
     Light = 4,
+    EmitBack = 5,
+    EmitBase = 6,
+    EmitFront = 7,
 }
 
 impl Plane {
-    pub const ALL: [Plane; 5] = [Plane::Composite, Plane::Back, Plane::Base, Plane::Front, Plane::Light];
+    pub const ALL: [Plane; 8] = [Plane::Composite, Plane::Back, Plane::Base, Plane::Front, Plane::Light, Plane::EmitBack, Plane::EmitBase, Plane::EmitFront];
     pub fn name(self) -> &'static str {
         match self {
             Plane::Composite => "composite",
@@ -35,6 +39,19 @@ impl Plane {
             Plane::Base => "base",
             Plane::Front => "front",
             Plane::Light => "light",
+            Plane::EmitBack => "emit-back",
+            Plane::EmitBase => "emit-base",
+            Plane::EmitFront => "emit-front",
+        }
+    }
+    /// The layer (`back`, `base`, `front`, `light`) a plane shows something of: `None` for the composite.
+    pub fn layer_name(self) -> Option<&'static str> {
+        match self {
+            Plane::Composite => None,
+            Plane::EmitBack => Some("back"),
+            Plane::EmitBase => Some("base"),
+            Plane::EmitFront => Some("front"),
+            other => Some(other.name()),
         }
     }
     pub fn from_name(s: &str) -> Option<Plane> {

@@ -31,8 +31,13 @@ fn group(label: Option<&'static str>, cx: &App) -> gpui_kit::Div {
 fn plane_label(p: Plane) -> String {
     match p {
         Plane::Composite => "All layers".to_string(),
+        Plane::EmitBack | Plane::EmitBase | Plane::EmitFront => format!("Emission ({})", other_layer(p)),
         other => capital(other.name()),
     }
+}
+
+fn other_layer(p: Plane) -> &'static str {
+    p.layer_name().unwrap_or_default()
 }
 
 fn capital(s: &str) -> String {

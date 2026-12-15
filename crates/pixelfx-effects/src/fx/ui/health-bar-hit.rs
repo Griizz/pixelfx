@@ -1,5 +1,5 @@
 use super::lib_::{heart_pal, panel, shake, shake_reach, PanelCol, PanelOpts, HEART};
-use pixelfx::core::bounds::{reach, rect, shard, spark, Fly};
+use pixelfx::core::bounds::{flight, reach, rect, spark, Fly};
 use pixelfx::core::*;
 
 pub static EFFECT: Effect = Effect {
@@ -97,8 +97,9 @@ fn extent(o: &Opts) -> Extent {
     let at = |y: [f64; 2], vx: [f64; 2], vy: [f64; 2], life: f64| Fly::over([lost0, lost1], y, vx, vy, life);
     if o.num("chips") > 0.0 {
         let f = Fly::over([lost0, lost1], [BY + 1.0, BY + 7.0], [0.0; 2], [0.0; 2], CHIP_LIFE).polar([-PI / 2.0 - CHIPS[0], -PI / 2.0 + CHIPS[0]], [CHIPS[1], CHIPS[2]]);
-        let s = shard(&f, CHIPS[3], CHIPS[4], Bit::default().bounce, CHIPS[5]);
-        e = e.union(s);
+        // the chips fall freely: this bar's `Bits` have no floor
+        let fall = flight(&f, GRAVITY * CHIPS[3], CHIPS[4]).grow(CHIPS[5] / 2.0 + 1.0);
+        e = e.union(fall);
     }
     if o.num("sparks") > 0.0 {
         let a = spark(&at([BY + 4.0; 2], [0.0; 2], [0.0; 2], SPARK_LIFE).polar([0.0, TAU], [SPARKS[0], SPARKS[1]]), f64::INFINITY);

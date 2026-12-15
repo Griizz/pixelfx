@@ -1,6 +1,7 @@
 //! Helpers shared by the integration tests.
 #![allow(dead_code)]
 
+use pixelfx::core::emission::layer_emit;
 use pixelfx::core::fx::{composite_layers, Bg};
 use pixelfx::core::painter::Layer;
 use pixelfx::core::render::{canvas, RenderOpts};
@@ -85,6 +86,11 @@ pub fn registry(id: &str, seed: Option<f64>) -> Reference {
         for (l, px) in bake.rgba() {
             planes.insert(plane_of(l), px);
         }
+        for (plane, l) in [(Plane::EmitBack, Layer::Back), (Plane::EmitBase, Layer::Base), (Plane::EmitFront, Layer::Front)] {
+            if let Some(e) = layer_emit(bake.frame(), l) {
+                planes.insert(plane, e.iter().flat_map(|&b| [b, b, b, if b > 0 { 255 } else { 0 }]).collect());
+            }
+        }
         frames.push(planes);
     }
     Reference { frames, frame_count: bake.frames(), size: (w, h) }
@@ -128,7 +134,7 @@ pub fn compare_with_registry(id: &str, sup: &mut Supervisor, render_id: u32, see
         }
     }
     let layers: std::collections::BTreeSet<&str> =
-        want.iter().flat_map(BTreeMap::keys).filter(|p| **p != Plane::Composite).map(|p| p.name()).collect();
+        want.iter().flat_map(BTreeMap::keys).filter_map(|p| p.layer_name()).collect();
     let reported: std::collections::BTreeSet<&str> = done.layers.iter().map(String::as_str).collect();
     if layers != reported {
         return Err(format!("layers: runner {reported:?}, registry {layers:?}"));

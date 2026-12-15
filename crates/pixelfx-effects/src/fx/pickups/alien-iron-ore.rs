@@ -1,5 +1,6 @@
 use super::lib_::pool;
 use pixelfx::core::bounds::{glow_radius, rect};
+use pixelfx::core::extent::PAD;
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -62,8 +63,11 @@ fn extent(o: &Opts) -> Extent {
     let hx = RX * HI * s + HALO[0] + 2.0;
     let hy = RY * HI * s + HALO[1] + 2.0;
     let big = glow_radius(HALO_BIG[0] + RX * s, HALO[2] * g);
-    let x = js::max(hx, big);
-    let y = js::max(hy, big);
+    // the pool's light, as far as it still lights a pixel at its brightest: the canvas is a fit of the reach plus PAD,
+    // so that is what the reach must be for the canvas to hold it
+    let pool = |r: f64, lift: f64, fit: f64| (glow_radius(r, HALO[2] * 1.5 * g) + lift - PAD) / fit;
+    let x = js::max(js::max(hx, big), pool(RX * HI * s + HALO[0], 0.0, FIT[0]));
+    let y = js::max(js::max(hy, big), pool(RY * HI * s + HALO[1], 1.0, FIT[1]));
     rect([-x, x], [-y, y]).grow(SHADOW[0] + SHADOW[1])
 }
 

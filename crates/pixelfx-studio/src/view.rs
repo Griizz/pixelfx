@@ -19,9 +19,10 @@ pub fn backdrops() -> Vec<&'static str> {
     BACKDROPS.iter().copied().chain(std::iter::once("none")).collect()
 }
 
-/// The planes the view can show for an effect that drew on `layers`: the composite, then each of them in draw order.
+/// The planes the view can show for an effect that drew on `layers`: the composite, then each of them in draw order,
+/// then the emission of each colour layer among them.
 pub fn planes_for(layers: &[String]) -> Vec<Plane> {
-    std::iter::once(Plane::Composite).chain(Plane::ALL.into_iter().filter(|p| *p != Plane::Composite && layers.iter().any(|l| l == p.name()))).collect()
+    std::iter::once(Plane::Composite).chain(Plane::ALL.into_iter().filter(|p| p.layer_name().is_some_and(|n| layers.iter().any(|l| l == n)))).collect()
 }
 
 /// Device pixels per art pixel for a zoom of `zoom` at window scale `scale`: the same whole number everywhere.
@@ -253,8 +254,10 @@ mod tests {
     #[test]
     fn the_views_of_an_effect_are_the_composite_and_its_layers_in_draw_order() {
         let layers = ["light".to_string(), "base".to_string()];
-        assert_eq!(planes_for(&layers), [Plane::Composite, Plane::Base, Plane::Light]);
+        assert_eq!(planes_for(&layers), [Plane::Composite, Plane::Base, Plane::Light, Plane::EmitBase]);
         assert_eq!(planes_for(&[]), [Plane::Composite]);
+        let colours = ["front".to_string(), "back".to_string()];
+        assert_eq!(planes_for(&colours), [Plane::Composite, Plane::Back, Plane::Front, Plane::EmitBack, Plane::EmitFront]);
         assert_eq!(backdrops().last(), Some(&"none"));
         assert_eq!(backdrops().len(), BACKDROPS.len() + 1);
     }
