@@ -51,7 +51,7 @@ blasts, smoke, fireworks, mushroom clouds.
 | Big explosion | `explosions/big-explosion` | one-shot 7.2s | 508×432 | A huge ground blast in three beats: a white dome, a rolling fireball that climbs into a mushrooming smoke column, heavy rocks, and fires left burning. |
 | Cartoon POW | `explosions/cartoon-pow` | one-shot 1.05s | 246×246 | A comic-book hit: a jagged two-tone burst star slams in with a shake and boiling edges, POW! drops in letter by letter, action lines fly, then it all snaps away. |
 | Dirt explosion | `explosions/dirt-explosion` | one-shot 3.6s | 282×287 | A buried charge goes off: a flash under the floor, a V of dirt clods and grit thrown high, a brown dust plume that billows and settles, and a crater left behind. |
-| Firework burst | `explosions/firework-burst` | one-shot 3.6s | 236×260 | A shell climbs, slows and bursts into a sphere of coloured trailing stars round a gold core; they droop, crackle into white pops and fade, leaving glitter. |
+| Firework burst | `explosions/firework-burst` | one-shot 3.6s | 308×332 | A shell climbs, slows and bursts into a sphere of coloured trailing stars round a gold core; they droop, crackle into white pops and fade, leaving glitter. |
 | Firework rocket | `explosions/firework-rocket` | one-shot 3.8s | 383×380 | A rocket fizzes off the ground on a sparkling gold trail, coasts, and bursts into a palm: heavy gold fronds arc out, droop on glittering trails and crackle at the tips. |
 | Grenade | `explosions/grenade` | one-shot 4.2s | 431×332 | A grenade is lobbed in, bounces, rolls to a stop with its fuse fizzing, shudders, then blows: a white flash, shrapnel streaks, sparks, a small fireball and a scorch. |
 | Implosion | `explosions/implosion` | one-shot 1.65s | 294×294 | Everything is sucked in: streaks and grit rush inward, rings contract and a dark sphere collapses onto a crushed white point; a beat of stillness, then a sharp pop. |
@@ -130,7 +130,7 @@ holograms, shields, scanners, warps.
 | Scanner | `scifi/scanner` | loop 3.2s | 198×170 | Brackets snap onto the hero, a scan line sweeps head to toe leaving a cooling outline, and a readout counts up to OK before it all lets go. |
 | Teleporter pad | `scifi/teleporter-pad` | loop 2.4s | 178×203 | A steel pad glows on the floor, its rings rippling outward; a soft column of light rises off it and rings of light lift away, sparkles drifting up through them. |
 | Tractor beam | `scifi/tractor-beam` | loop 3s | 182×201 | A hovering pod projects a cone of light to the floor; rocks tear loose in puffs of dust and spiral up spinning into the lens while rings of light climb the beam. |
-| Warp in | `scifi/warp-in` | one-shot 3s | 250×247 | A beam slams down, rings run down it and a scanline paints the hero in from head to toe, white-hot pixels cooling to their own colors; the beam pinches shut in sparks. |
+| Warp in | `scifi/warp-in` | one-shot 3s | 298×259 | A beam slams down, rings run down it and a scanline paints the hero in from head to toe, white-hot pixels cooling to their own colors; the beam pinches shut in sparks. |
 | Warp out | `scifi/warp-out` | one-shot 2.6s | 184×253 | The hero's outline flickers on, they flash white and break into light from the head down, streaming up a beam that lifts off the floor and pinches shut. |
 
 ## melee
