@@ -318,14 +318,16 @@ fn draw_bell(p: &mut Painter, c: &[u32], gc: &[u32], b: &Bell, t: f64, gl: f64) 
     g.outline(|_: f64, _: f64, _: f64, ny: f64| if ny > 0.0 { 0 } else { c[1] }, 0.9);
     // the mass glows, brighter as it squeezes, and so do the little lamps round the margin
     g.draw_lit(p, 1.0, bx, by, gl * (0.6 + 0.4 * pulse), |tag| tag == MASS as u8);
-    for s in [-1.0, 1.0] {
-        for q in [0.14, 0.42, 0.78] {
-            let x = b.x + s * half_w(0.5, b) * q;
-            let y = b.y + 1.0;
-            let tw = 0.6 + 0.4 * js::sin((t / D) * TAU * 3.0 + q * 9.0 + s);
-            p.glowing(gl * tw, |p| p.px(x, y, if tw > 0.85 { gc[3] } else { gc[2] }));
+    p.glowing(gl, |p| {
+        for s in [-1.0, 1.0] {
+            for q in [0.14, 0.42, 0.78] {
+                let x = b.x + s * half_w(0.5, b) * q;
+                let y = b.y + 1.0;
+                let tw = 0.6 + 0.4 * js::sin((t / D) * TAU * 3.0 + q * 9.0 + s);
+                p.glowing(tw, |p| p.px(x, y, if tw > 0.85 { gc[3] } else { gc[2] }));
+            }
         }
-    }
+    });
 }
 
 // a strand hanging from the bell: each point follows where its root was a moment ago
@@ -347,7 +349,7 @@ fn strand(t: f64, dim: [f64; 2], off: impl Fn(&Bell) -> [f64; 2], len: f64, step
 }
 
 #[allow(clippy::too_many_arguments)]
-fn draw_tentacle(p: &mut Painter, c: &[u32], gc: &[u32], pts: &[[f64; 2]], back: bool, t: f64, i: usize, glow: f64) {
+fn draw_tentacle(p: &mut Painter, c: &[u32], gc: &[u32], pts: &[[f64; 2]], back: bool, t: f64, i: usize) {
     let n = pts.len();
     for k in 1..n {
         let u = k as f64 / (n - 1) as f64;
@@ -370,7 +372,7 @@ fn draw_tentacle(p: &mut Painter, c: &[u32], gc: &[u32], pts: &[[f64; 2]], back:
         } else {
             c[2]
         };
-        p.line(x0, y0, x1, y1, col, 1.0);
+        p.glowing(0.0, |p| p.line(x0, y0, x1, y1, col, 1.0));
     }
     // stinging cells glinting along it
     if back {
@@ -381,7 +383,7 @@ fn draw_tentacle(p: &mut Painter, c: &[u32], gc: &[u32], pts: &[[f64; 2]], back:
         let tw = js::sin((t / D) * TAU * 2.0 - k as f64 * 0.5 + i as f64 * 1.7);
         if tw >= 0.3 {
             let [x, y] = pts[k];
-            p.glowing(glow * tw, |p| p.px(x, y, if tw > 0.8 { gc[3] } else { gc[2] }));
+            p.glowing(tw, |p| p.px(x, y, if tw > 0.8 { gc[3] } else { gc[2] }));
         }
         k += 4;
     }
@@ -479,6 +481,7 @@ pub fn draw(p: &mut Painter, time: f64, o: &Opts) {
         arms.push(Strand { back, i, pts: strand(t, dim, |bb: &Bell| [q * bb.w * 0.5, -1.0], len, 1.0, 0.03, ARM_SWAY, ph, 0.4) });
     }
     // each squeeze shoves a ring of water out under the bell: a soft swirl of light that swells and thins
+    p.glowing(gl, |p| {
     for bi in 0..2 {
         let fb = bi as f64;
         let age = wrap(t - fb * BEAT - 0.05, D);
@@ -504,7 +507,7 @@ pub fn draw(p: &mut Painter, time: f64, o: &Opts) {
             if k < 0.15 && j % 2 != 0 {
                 continue;
             }
-            p.glowing(gl * k, |p| p.dot(x, y, if js::sin(a) > 0.0 { gc[3] } else { gc[2] }, js::min(1.0, k * 2.5)));
+            p.glowing(k, |p| p.dot(x, y, if js::sin(a) > 0.0 { gc[3] } else { gc[2] }, js::min(1.0, k * 2.5)));
         }
         // and a few bubbles squeezed out of the margin
         for i in 0..4 {
@@ -522,24 +525,29 @@ pub fn draw(p: &mut Painter, time: f64, o: &Opts) {
             if y < SQ_TOP {
                 continue;
             }
-            p.glowing(gl, |p| bubble(p, x + js::sin(ag * 5.0 + fi) * 0.8, y, rad, [gc[3], gc[3], gc[2], gc[1]], js::min_n(&[1.0, ag * 6.0, (l - ag) * 3.0, (y - SQ_TOP) / 6.0]), 0.0));
+            bubble(p, x + js::sin(ag * 5.0 + fi) * 0.8, y, rad, [gc[3], gc[3], gc[2], gc[1]], js::min_n(&[1.0, ag * 6.0, (l - ag) * 3.0, (y - SQ_TOP) / 6.0]), 0.0);
         }
     }
-    for a in &tents {
-        if a.back {
-            draw_tentacle(p, &c, &gc, &a.pts, true, t, a.i, tg);
+    });
+    p.glowing(tg, |p| {
+        for a in &tents {
+            if a.back {
+                draw_tentacle(p, &c, &gc, &a.pts, true, t, a.i);
+            }
         }
-    }
+    });
     draw_arms(p, &c, &arms, true);
     draw_bell(p, &c, &gc, &b, t, gl);
     draw_arms(p, &c, &arms, false);
-    for a in &tents {
-        if !a.back {
-            draw_tentacle(p, &c, &gc, &a.pts, false, t, a.i, tg);
+    p.glowing(tg, |p| {
+        for a in &tents {
+            if !a.back {
+                draw_tentacle(p, &c, &gc, &a.pts, false, t, a.i);
+            }
         }
-    }
+    });
     // bubbles wobbling up past it
-    cycle(t, D, o.num("bubbles") as usize, seed * 5.0 + 2.0, |r: &Rng| r.range(1.8, 3.0), |age, l, r, _| {
+    p.glowing(wg, |p| cycle(t, D, o.num("bubbles") as usize, seed * 5.0 + 2.0, |r: &Rng| r.range(1.8, 3.0), |age, l, r, _| {
         let rad = if r.chance(0.6) { r.range(0.6, 1.4) } else { r.range(1.6, BUB_RAD) };
         let x0 = r.range(-BUB_X, BUB_X);
         let y0 = r.range(BUB_Y[0], BUB_Y[1]);
@@ -551,8 +559,8 @@ pub fn draw(p: &mut Painter, time: f64, o: &Opts) {
         let ph = r.next() * TAU;
         let x = x0 + js::sin(age * (4.0 + 2.0 / rad) + ph) * (0.6 + rad * 0.8);
         let y = y0 - v * age;
-        p.glowing(wg, |p| bubble(p, x, y, rad, [gc[3], gc[3], gc[2], gc[1]], js::min_n(&[1.0, age * 3.0, (end - age) * 3.0]), 0.1 * js::sin(age * 9.0 + ph)));
-    });
+        bubble(p, x, y, rad, [gc[3], gc[3], gc[2], gc[1]], js::min_n(&[1.0, age * 3.0, (end - age) * 3.0]), 0.1 * js::sin(age * 9.0 + ph));
+    }));
     // a soft cool glow all round
     p.glow(b.x, b.y + COOL[0], COOL[1], c[3], 0.14 * gl);
 }
