@@ -154,6 +154,7 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
     let ph = t / D;
     let (lance_glow, wake_glow) = (o.num("lance_glow"), o.num("wake_glow"));
     p.on(Layer::Front);
+    p.glowing(wake_glow, |p| {
     p.each(-l - WAKE_LEN, -WAKE_H, -l + 4.0, WAKE_H, |p, x, y, sx, sy| {
         let u = (-l + 4.0 - x) / (WAKE_LEN + 4.0);
         let w = wake * js::pow(1.0 - u, 0.7) + 0.5 + 1.5 * js::sin(u * 9.0 - ph * TAU * 2.0) * u;
@@ -166,7 +167,7 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
             return;
         }
         // the denser wake lights what is round it
-        p.glowing(if a > 0.3 { wake_glow } else { 0.0 }, |p| p.blend_px(sx, sy, if v < 0.25 && u < 0.4 { c[6] } else if v < 0.6 { c[5] } else { c[4] }, a * 0.7));
+        p.glowing(if a > 0.3 { 1.0 } else { 0.0 }, |p| p.blend_px(sx, sy, if v < 0.25 && u < 0.4 { c[6] } else if v < 0.6 { c[5] } else { c[4] }, a * 0.7));
     });
     cycle(t, D, o.num("puffs") as usize, s, |g: &Rng| g.range(PUFF_LIFE[0], PUFF_LIFE[1]), |age, life, r, _| {
         let x0 = r.range(-l + PUFF_X, -8.0);
@@ -177,7 +178,7 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
         let k = age / life;
         let rad = PUFF_R.0 + PUFF_R.1 * k;
         let a = 0.5 * js::pow(1.0 - k, 1.3);
-        p.glowing(wake_glow, |p| p.disc(x, y, rad, if k < 0.3 { c[6] } else { c[5] }, |d: f64, _: f64| a * (1.0 - d * d)));
+        p.disc(x, y, rad, if k < 0.3 { c[6] } else { c[5] }, |d: f64, _: f64| a * (1.0 - d * d));
     });
     p.on(Layer::Base);
     cycle(t, D, o.num("flecks") as usize, s + 1.0, |g: &Rng| g.range(FLECK_LIFE[0], FLECK_LIFE[1]), |age, life, r, _| {
@@ -194,22 +195,21 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
         if k > 0.85 && (age * 30.0) % 2.0 < 1.0 {
             return;
         }
-        p.glowing(wake_glow, |p| {
-            p.line(x - ca * ll, y - sa * ll, x + ca * ll, y + sa * ll, c[5], 1.0);
-            p.px(x + ca * ll, y + sa * ll, WHITE);
-            if js::cos(a * 2.0) > 0.9 {
-                for [dx, dy] in [[1.0, 0.0], [-1.0, 0.0], [0.0, 1.0], [0.0, -1.0]] {
-                    p.px(x + dx, y + dy, c[6]);
-                }
+        p.line(x - ca * ll, y - sa * ll, x + ca * ll, y + sa * ll, c[5], 1.0);
+        p.px(x + ca * ll, y + sa * ll, WHITE);
+        if js::cos(a * 2.0) > 0.9 {
+            for [dx, dy] in [[1.0, 0.0], [-1.0, 0.0], [0.0, 1.0], [0.0, -1.0]] {
+                p.px(x + dx, y + dy, c[6]);
             }
-        });
+        }
     });
     cycle(t, D, o.num("streaks") as usize, s + 2.0, |g: &Rng| g.range(STREAK_LIFE[0], STREAK_LIFE[1]), |age, life, r, _| {
         let y = r.sign() * r.range(STREAK_Y[0], STREAK_Y[1]);
         let x = r.range(-STREAK_X, 0.0) - age * r.range(STREAK_V[0], STREAK_V[1]);
         let ll = r.range(STREAK_LL[0], STREAK_LL[1]);
         let k = age / life;
-        p.line(x, y, x + ll, y, |u: f64| if u > 0.7 { c[6] } else { c[4] }, |u: f64| u * (1.0 - k) * 1.4);
+        // the streaks throw no light
+        p.glowing(0.0, |p| p.line(x, y, x + ll, y, |u: f64| if u > 0.7 { c[6] } else { c[4] }, |u: f64| u * (1.0 - k) * 1.4));
     });
     let nr = o.num("rings") as usize;
     for i in 0..nr {
@@ -227,9 +227,10 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
             if py.abs() < 4.6 && px > -l - 2.0 {
                 continue;
             }
-            p.glowing(wake_glow * (1.0 - q), |p| p.px(px, py, if js::cos(an) > 0.0 { if q < 0.35 { WHITE } else { c[6] } } else if q < 0.4 { c[5] } else { c[4] }));
+            p.glowing(1.0 - q, |p| p.px(px, py, if js::cos(an) > 0.0 { if q < 0.35 { WHITE } else { c[6] } } else if q < 0.4 { c[5] } else { c[4] }));
         }
     }
+    });
     p.glowing(lance_glow, |p| {
         for [dy, ll, w] in BLADES {
             blade(p, -l + 3.0, dy * 1.5, -l + 3.0 - ll, dy * (2.0 + ll * 0.5), w, &c, &BladeOpts::default());

@@ -166,15 +166,15 @@ pub fn draw_back(p: &mut Painter, t: f64, o: &Opts) {
     p.on(Layer::Front);
     p.glowing(o.num("breath_glow"), |p| gust(p, &c, t, o));
     let puffs_glow = o.num("puffs_glow");
-    cycle(t, D, o.num("back_puffs") as usize, s, |g: &Rng| g.range(BACK_LIFE[0], BACK_LIFE[1]), |age, life, r, _| {
+    p.glowing(puffs_glow, |p| cycle(t, D, o.num("back_puffs") as usize, s, |g: &Rng| g.range(BACK_LIFE[0], BACK_LIFE[1]), |age, life, r, _| {
         let th = r.range(-sp, sp);
         let v = r.range(BACK_V[0], BACK_V[1]) * power;
         let y0 = r.range(-BACK_Y, BACK_Y);
         let [x, y] = fly(3.0, y0, v * js::cos(th), v * js::sin(th), age, SINK, BACK_DRAG);
         let k = age / life;
         let rad = BACK_R.0 + BACK_R.1 * js::pow(k, 0.75);
-        p.glowing(puffs_glow, |p| puff(p, &c, x, js::min(y, PUFF_FLOOR - rad), rad, 0.75 * js::pow(1.0 - k, 1.2) * js::min(1.0, age / 0.08), k, false));
-    });
+        puff(p, &c, x, js::min(y, PUFF_FLOOR - rad), rad, 0.75 * js::pow(1.0 - k, 1.2) * js::min(1.0, age / 0.08), k, false);
+    }));
 }
 
 pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
@@ -185,15 +185,15 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
     let ph = t / D;
     let (puffs_glow, ice_glow, wind_glow) = (o.num("puffs_glow"), o.num("ice_glow"), o.num("wind_glow"));
     p.on(Layer::Front);
-    cycle(t, D, o.num("front_puffs") as usize, s + 1.0, |g: &Rng| g.range(FRONT_LIFE[0], FRONT_LIFE[1]), |age, life, r, _| {
+    p.glowing(puffs_glow, |p| cycle(t, D, o.num("front_puffs") as usize, s + 1.0, |g: &Rng| g.range(FRONT_LIFE[0], FRONT_LIFE[1]), |age, life, r, _| {
         let th = r.range(-sp * FRONT_FAN, sp * FRONT_FAN);
         let v = r.range(FRONT_V[0], FRONT_V[1]) * power;
         let y0 = r.range(-BACK_Y, BACK_Y);
         let [x, y] = fly(3.0, y0, v * js::cos(th), v * js::sin(th), age, SINK, FRONT_DRAG);
         let k = age / life;
         let rad = FRONT_R.0 + FRONT_R.1 * js::pow(k, 0.7);
-        p.glowing(puffs_glow, |p| puff(p, &c, x, js::min(y, PUFF_FLOOR - rad), rad, 0.85 * js::pow(1.0 - k, 1.3) * js::min(1.0, age / 0.06), k, true));
-    });
+        puff(p, &c, x, js::min(y, PUFF_FLOOR - rad), rad, 0.85 * js::pow(1.0 - k, 1.3) * js::min(1.0, age / 0.06), k, true);
+    }));
     p.on(Layer::Base);
     cycle(t, D, o.num("flecks") as usize, s + 2.0, |g: &Rng| g.range(FLECK_LIFE[0], FLECK_LIFE[1]), |age, life, r, _| {
         let th = r.range(-sp * FLECK_FAN, sp * FLECK_FAN);
@@ -206,7 +206,7 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
             p.px(x, y + sw, col);
         }
     });
-    cycle(t, D, o.num("streaks") as usize, s + 3.0, |g: &Rng| g.range(STREAK_LIFE[0], STREAK_LIFE[1]), |age, life, r, _| {
+    p.glowing(wind_glow, |p| cycle(t, D, o.num("streaks") as usize, s + 3.0, |g: &Rng| g.range(STREAK_LIFE[0], STREAK_LIFE[1]), |age, life, r, _| {
         let th = r.range(-sp * STREAK_FAN, sp * STREAK_FAN);
         let v = r.range(STREAK_V[0], STREAK_V[1]);
         let y0 = r.range(-STREAK_Y, STREAK_Y);
@@ -217,18 +217,16 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
         let ux = vx / sv;
         let uy = vy / sv;
         let k = age / life;
-        p.glowing(wind_glow, |p| {
-            p.line(
-                x - ux * l,
-                y - uy * l,
-                x,
-                y,
-                |u: f64| if u > 0.8 { WHITE } else if u > 0.4 { c[6] } else { c[4] },
-                |u: f64| (if u > 0.35 { 1.0 } else { u / 0.35 }) * (if k < 0.75 { 1.0 } else { (1.0 - k) / 0.25 }),
-            );
-        });
-    });
-    cycle(t, D, o.num("crystals") as usize, s + 4.0, |g: &Rng| g.range(CRYSTAL_LIFE[0], CRYSTAL_LIFE[1]), |age, life, r, _| {
+        p.line(
+            x - ux * l,
+            y - uy * l,
+            x,
+            y,
+            |u: f64| if u > 0.8 { WHITE } else if u > 0.4 { c[6] } else { c[4] },
+            |u: f64| (if u > 0.35 { 1.0 } else { u / 0.35 }) * (if k < 0.75 { 1.0 } else { (1.0 - k) / 0.25 }),
+        );
+    }));
+    p.glowing(ice_glow, |p| cycle(t, D, o.num("crystals") as usize, s + 4.0, |g: &Rng| g.range(CRYSTAL_LIFE[0], CRYSTAL_LIFE[1]), |age, life, r, _| {
         let th = r.range(-sp, sp);
         let v = r.range(CRYSTAL_V[0], CRYSTAL_V[1]);
         let [x, y] = fly(CRYSTAL_X, 0.0, v * js::cos(th), v * js::sin(th), age, SINK, CRYSTAL_DRAG);
@@ -240,19 +238,17 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
         if k > 0.85 && (age * 30.0) % 2.0 < 1.0 {
             return;
         }
-        p.glowing(ice_glow, |p| {
-            p.line(x - ca * l, y - sa * l, x + ca * l, y + sa * l, c[5], 1.0);
-            p.px(x + ca * l, y + sa * l, WHITE);
-            // a glint lights more than a crystal turning
-            let gl = js::cos(a * 2.0);
-            if gl > 0.92 {
-                for [dx, dy] in [[1.0, 0.0], [-1.0, 0.0], [0.0, 1.0], [0.0, -1.0]] {
-                    p.px(x + dx, y + dy, c[6]);
-                }
-                p.px(x, y, WHITE);
+        p.line(x - ca * l, y - sa * l, x + ca * l, y + sa * l, c[5], 1.0);
+        p.px(x + ca * l, y + sa * l, WHITE);
+        // a glint lights more than a crystal turning
+        let gl = js::cos(a * 2.0);
+        if gl > 0.92 {
+            for [dx, dy] in [[1.0, 0.0], [-1.0, 0.0], [0.0, 1.0], [0.0, -1.0]] {
+                p.px(x + dx, y + dy, c[6]);
             }
-        });
-    });
+            p.px(x, y, WHITE);
+        }
+    }));
     // the mouth flickers
     let fl = 0.85 + 0.15 * js::sin(ph * TAU * 3.0);
     p.glowing(wind_glow * fl, |p| {
