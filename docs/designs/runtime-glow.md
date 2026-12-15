@@ -48,7 +48,7 @@ CPU preview bloom (KernelBench, `/tmp/kernel-bench/`): accumulate the emission l
 
 - `EMIT_MAX = 2.0`. Sheet byte `u8 = round(clamp(s / EMIT_MAX, 0, 1) · 255)`, so 128 ≈ 1.0. `s` = the product of nested `glowing` strengths × the effect's `light` option (`Painter::light_k`), as the halo used.
 - Core bake output: `DrawnLayer { layer, rect, rgba, emit: Option<Vec<u8>> }`. `emit` has the same rect, 1 byte per px, boost applied, and is `None` when nothing in that layer emits this frame. Never set for `Layer::Light`.
-- Previews: `composite` and `composite_layers` add the CPU bloom from the colour layers' emission (same shader formula, a blur approximating Godot levels 0–3). Sheets never contain bloom.
+- Previews: `composite` and `composite_layers` add the CPU bloom from the colour layers' emission (same shader formula, a blur approximating Godot levels 0–3). Layer sheets never contain bloom. `--flat` sheets are composites for engines without a bloom pass, so they do include it, and their canvas grows to fit it.
 - Light layer: only raw lights (`Painter::add/light/glow*`, `sim::Lights`, act after-images). `halo.rs`, `Emit`, `shine`, `halo_reach`, `HALO_MAX` are deleted.
 
 ## Gate before the rework (done)
