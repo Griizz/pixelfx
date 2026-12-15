@@ -146,14 +146,16 @@ fn spiral(p: &mut Painter, c: &[u32], cx: f64, cy: f64, t: f64, o: &Opts) {
             p.line(x0 + 0.5, y0 + 0.7, x1 + 0.5, y1 + 0.7, c[1], 1.0);
         }
     }
-    for i in 1..=n {
-        let u = i as f64 / n as f64;
-        let [x0, y0] = at((i - 1) as f64 / n as f64);
-        let [x1, y1] = at(u);
-        p.glowing(o.num("spiral_glow"), |p| p.line(x0, y0, x1, y1, if u > 0.88 { c[5] } else if u > 0.62 { c[4] } else if u > 0.3 { c[3] } else { c[2] }, 1.0));
-    }
-    let [hx, hy] = at(1.0);
-    p.glowing(o.num("spiral_glow"), |p| sparkle(p, hx, hy, SPIRAL_SPARK, c[4], c[3], 0.0));
+    p.glowing(o.num("spiral_glow"), |p| {
+        for i in 1..=n {
+            let u = i as f64 / n as f64;
+            let [x0, y0] = at((i - 1) as f64 / n as f64);
+            let [x1, y1] = at(u);
+            p.line(x0, y0, x1, y1, if u > 0.88 { c[5] } else if u > 0.62 { c[4] } else if u > 0.3 { c[3] } else { c[2] }, 1.0);
+        }
+        let [hx, hy] = at(1.0);
+        sparkle(p, hx, hy, SPIRAL_SPARK, c[4], c[3], 0.0);
+    });
 }
 
 pub fn draw_back(p: &mut Painter, _t: f64, o: &Opts) {
@@ -176,6 +178,7 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
     }
     spiral(p, &c, 0.0, a.y - SPIRAL_DY, t, o);
     // the question marks pop up, bob, and shrink away
+    p.glowing(o.num("question_marks_glow"), |p| {
     for [mx, my, t0, mbig] in MARKS {
         let age = (((t - t0) % D) + D) % D;
         let life = MARK_LIFE;
@@ -193,21 +196,20 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
         }
         let x = mx + tilt;
         let y = a.y + my + bob - age * MARK_RISE;
-        p.glowing(o.num("question_marks_glow"), |p| {
-            // it pops in with a burst of short rays
-            if age < 0.2 {
-                let k = age / 0.2;
-                let rays = o.num("rays") as usize;
-                for j in 0..rays {
-                    let an = (j as f64 / rays as f64) * TAU + 0.2;
-                    let d0 = RAY_D.0 + RAY_D.1 * k;
-                    let d1 = d0 + RAY_D.2 * (1.0 - k);
-                    p.line(x + js::cos(an) * d0, y + js::sin(an) * d0, x + js::cos(an) * d1, y + js::sin(an) * d1, if j % 2 != 0 { m[2] } else { m[3] }, 1.0 - k);
-                }
+        // it pops in with a burst of short rays
+        if age < 0.2 {
+            let k = age / 0.2;
+            let rays = o.num("rays") as usize;
+            for j in 0..rays {
+                let an = (j as f64 / rays as f64) * TAU + 0.2;
+                let d0 = RAY_D.0 + RAY_D.1 * k;
+                let d1 = d0 + RAY_D.2 * (1.0 - k);
+                p.line(x + js::cos(an) * d0, y + js::sin(an) * d0, x + js::cos(an) * d1, y + js::sin(an) * d1, if j % 2 != 0 { m[2] } else { m[3] }, 1.0 - k);
             }
-            icon(p, x, y, MARK_ICON, bitmap(QS[js::min(2.0, size) as usize], 1.0, false), &[m[0], m[1], m[2], m[3]], 1.0, None);
-        });
+        }
+        icon(p, x, y, MARK_ICON, bitmap(QS[js::min(2.0, size) as usize], 1.0, false), &[m[0], m[1], m[2], m[3]], 1.0, None);
     }
+    });
     // glitter flicking off the spiral
     p.glowing(o.num("sparkles_glow"), |p| {
         cycle(t, D, o.num("glitter") as usize, o.num("seed") + 2.0, |r: &Rng| r.range(GLITTER_LIFE.0, GLITTER_LIFE.1), |age, life, r, _| {
