@@ -322,6 +322,7 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
     p.glow(NOZZLE - j0 - 6.0, by, GLOWS[0][2], f[4], GLOWS[0][3] * fl * jg);
     p.glow(NOZZLE + GLOWS[1][0], by, GLOWS[1][2], f[4], GLOWS[1][3] * fl * jg);
 
+    p.glowing(jg, |p| {
     // embers carried off in the smoke, cooling and winking out
     beat(t, D, o.num("embers") as usize, s + 4.0, |r: &Rng| r.range(EMBER_LIFE[0], EMBER_LIFE[1]), |age, life, r, _| {
         let k = 1.0 - age / life;
@@ -332,7 +333,7 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
             return;
         }
         let c = if k > 0.6 { f[6] } else if k > 0.3 { f[4] } else { f[2] };
-        p.glowing(jg * k, |p| p.px(x, y, c));
+        p.glowing(k, |p| p.px(x, y, c));
     });
 
     // tongues of flame torn off the tip of the jet, cooling and shrinking as they fall behind
@@ -345,7 +346,7 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
         let [x, y, _, _] = wake(x0, y0, vx, vy, age, v, TONGUE_DRAG, TONGUE_FALL);
         let idx = (7.0 - (js::pow(k, 0.7) * 4.0).floor()) as usize;
         let rad = r.range(1.2, TONGUE_R) * (1.0 - k * 0.6);
-        p.glowing(jg * (1.0 - k), |p| {
+        p.glowing(1.0 - k, |p| {
             p.circle(x, y, rad, f[idx - 2], 1.0);
             p.circle(x + rad * 0.25, y - rad * 0.1, rad * 0.65, f[idx], 1.0);
         });
@@ -361,7 +362,7 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
         let vy = r.range(sh.vy[0], sh.vy[1]);
         let [x, y, vx, vy] = wake(x0, y0, vx, vy, age, v, sh.drag, sh.fall);
         if x > left + 10.0 {
-            p.glowing(jg, |p| spark(p, x, y, vx, vy, 1.0 - age / life, &sp, 0.022, SPARK_LEN));
+            spark(p, x, y, vx, vy, 1.0 - age / life, &sp, 0.022, SPARK_LEN);
         }
     });
     beat(t, D, SHED_LONG, s + 6.0, |r: &Rng| r.range(shed(1).life[0], shed(1).life[1]), |age, life, r, _| {
@@ -372,11 +373,12 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
         let vy = r.range(sh.vy[0], sh.vy[1]);
         let [x, y, vx, vy] = wake(x0, y0, vx, vy, age, v, sh.drag, sh.fall);
         if x > left + 10.0 {
-            p.glowing(jg, |p| spark(p, x, y, vx, vy, 1.0 - age / life, &sp, 0.022, SPARK_LEN));
+            spark(p, x, y, vx, vy, 1.0 - age / life, &sp, 0.022, SPARK_LEN);
         }
     });
 
-    p.glowing(jg, |p| jet(p, &f, NOZZLE, by + 0.5, j, wob, fr + s * 31.0));
+    jet(p, &f, NOZZLE, by + 0.5, j, wob, fr + s * 31.0);
+    });
     let pal = [
         ('o', hex("#100d17")),
         ('1', m[1]),
