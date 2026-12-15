@@ -1098,7 +1098,7 @@ fn paint(shared: &Shared, bake: &mut Bake, draw: impl FnOnce(&mut Bake)) -> Resu
         let layers = bake
             .drawn()
             .into_iter()
-            .filter_map(|DrawnLayer { layer, mut rect, rgba: mut px }| {
+            .filter_map(|DrawnLayer { layer, mut rect, rgba: mut px, .. }| {
                 if layer != Layer::Light
                     && let Some(post) = &shared.post_paint
                 {

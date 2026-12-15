@@ -3,10 +3,10 @@
 use super::act::Act;
 use super::actor::{stock_actor, Actor};
 use super::color::{fit, hex, to_hex};
+use super::emission::bloom;
 use super::extent::Extent;
 use super::js::{self, Json};
 use super::math::{clamp01, Rect};
-use super::halo::Emit;
 use super::painter::{Layer, Pass, Painter};
 
 /// An optional hook run on each finished colour layer of a baked frame: the layer, its RGBA8 bytes, width,
@@ -37,14 +37,16 @@ pub struct Frame {
     split: Option<Split>,
     color_box: Dirty,
     light_box: Dirty,
-    /// What the pixels drawn inside `Painter::glowing` emit; allocated by the first such write.
-    pub(crate) emit: Option<Box<Emit>>,
+    /// How strongly each pixel of `color` emits light (see `emission`): follows `color` across `on`. Allocated by the
+    /// first emitting write to the layer, and kept (cleared with the frame) once there.
+    emit: Option<Vec<f32>>,
 }
 
 /// The colour layers not being painted, indexed as `Layer::COLORS`; the slot of the one on is empty.
 #[derive(Clone, Debug)]
 struct Split {
     parked: [Vec<u32>; 3],
+    parked_emit: [Option<Vec<f32>>; 3],
     boxes: [Dirty; 3],
     on: usize,
 }
@@ -74,14 +76,19 @@ impl Dirty {
         (self.x0 <= self.x1 && self.y0 <= self.y1).then(|| Rect { x: self.x0, y: self.y0, w: self.x1 - self.x0 + 1, h: self.y1 - self.y0 + 1 })
     }
 
-    /// Zero the box in `buf` (rows `w` wide) and forget it.
-    pub(crate) fn clear<T: Copy + Default>(&mut self, buf: &mut [T], w: usize) {
+    /// Zero the box in `buf` (rows `w` wide), keeping the box.
+    pub(crate) fn zero<T: Copy + Default>(&self, buf: &mut [T], w: usize) {
         if let Some(r) = self.rect() {
             let (x0, x1) = (r.x as usize, (r.x + r.w) as usize);
             for y in r.y as usize..(r.y + r.h) as usize {
                 buf[y * w + x0..y * w + x1].fill(T::default());
             }
         }
+    }
+
+    /// Zero the box in `buf` (rows `w` wide) and forget it.
+    pub(crate) fn clear<T: Copy + Default>(&mut self, buf: &mut [T], w: usize) {
+        self.zero(buf, w);
         *self = Dirty::EMPTY;
     }
 }
@@ -93,21 +100,25 @@ pub fn create_frame(w: usize, h: usize, ox: i32, oy: i32) -> Frame {
 /// A frame with a colour buffer per layer, painting Base.
 pub fn create_split_frame(w: usize, h: usize, ox: i32, oy: i32) -> Frame {
     let n = w * h;
-    let split = Split { parked: [vec![0; n], Vec::new(), vec![0; n]], boxes: [Dirty::EMPTY; 3], on: 1 };
+    let split = Split { parked: [vec![0; n], Vec::new(), vec![0; n]], parked_emit: [None, None, None], boxes: [Dirty::EMPTY; 3], on: 1 };
     Frame { w, h, ox, oy, color: vec![0; n], light: vec![0; n], split: Some(split), color_box: Dirty::EMPTY, light_box: Dirty::EMPTY, emit: None }
 }
 /// `clearFrame(f)`: zeroes only the box each buffer was written in.
 pub fn clear_frame(f: &mut Frame) -> &mut Frame {
     let w = f.w;
+    // emission only ever sits where colour was written, so each plane clears with its colour's box
+    if let Some(e) = f.emit.as_mut() {
+        f.color_box.zero(e, w);
+    }
     f.color_box.clear(&mut f.color, w);
     f.light_box.clear(&mut f.light, w);
     if let Some(s) = f.split.as_mut() {
-        for (b, d) in s.parked.iter_mut().zip(&mut s.boxes) {
+        for ((b, d), e) in s.parked.iter_mut().zip(&mut s.boxes).zip(&mut s.parked_emit) {
+            if let Some(e) = e {
+                d.zero(e, w);
+            }
             d.clear(b, w);
         }
-    }
-    if let Some(e) = f.emit.as_mut() {
-        e.clear(w);
     }
     f
 }
@@ -149,17 +160,58 @@ impl Frame {
     pub fn mark_all(&mut self) {
         self.mark(Rect { x: 0, y: 0, w: self.w as i32, h: self.h as i32 });
     }
-    /// Record that the pixel `i` at (`x`, `y`) was just written with `c` by a scope emitting at strength `k`.
+    /// The colour pixel `i` was just written opaque at emission strength `k` (0: it does not emit). A layer without a
+    /// plane has nothing to clear, so only an emitting write makes one. For code that writes `color` directly, with
+    /// `Painter::emit_strength`.
     #[inline]
-    pub(crate) fn emit_put(&mut self, i: usize, x: i32, y: i32, c: u32, k: f64) {
-        let e = self.emit.get_or_insert_with(|| Box::new(Emit::new(self.w * self.h)));
-        e.put(i, x, y, c, k);
+    pub fn emit_put(&mut self, i: usize, k: f32) {
+        match self.emit.as_mut() {
+            Some(e) => e[i] = k,
+            None if k > 0.0 => self.plane()[i] = k,
+            None => {}
+        }
     }
-    /// Record that the pixel `i` at (`x`, `y`) was just blended with `c` at `alpha` by a scope emitting at strength `k`.
+    /// The colour pixel `i` was just blended at alpha `a` with emission strength `k`: the colour's own "over" rule. For
+    /// code that writes `color` directly, like `emit_put`.
     #[inline]
-    pub(crate) fn emit_blend(&mut self, i: usize, x: i32, y: i32, c: u32, alpha: f64, k: f64) {
-        let e = self.emit.get_or_insert_with(|| Box::new(Emit::new(self.w * self.h)));
-        e.blend(i, x, y, c, alpha, k);
+    pub fn emit_blend(&mut self, i: usize, k: f32, a: f32) {
+        match self.emit.as_mut() {
+            Some(e) => e[i] = e[i] * (1.0 - a) + k * a,
+            None if k > 0.0 => self.plane()[i] = k * a,
+            None => {}
+        }
+    }
+    /// Whether a write at emission strength `k` has to touch the plane: it emits, or the layer already has one to keep true.
+    #[inline]
+    pub(crate) fn tracks_emit(&self, k: f32) -> bool {
+        k > 0.0 || self.emit.is_some()
+    }
+    /// The colour pixels `i0..=i1` were just written opaque at emission strength `k`.
+    #[inline]
+    pub(crate) fn emit_fill(&mut self, i0: usize, i1: usize, k: f32) {
+        match self.emit.as_mut() {
+            Some(e) => e[i0..=i1].fill(k),
+            None if k > 0.0 => self.plane()[i0..=i1].fill(k),
+            None => {}
+        }
+    }
+    /// The emission strength of colour pixel `i` (0 without a plane).
+    #[inline]
+    pub(crate) fn emit_at(&self, i: usize) -> f32 {
+        self.emit.as_ref().map_or(0.0, |e| e[i])
+    }
+    fn plane(&mut self) -> &mut Vec<f32> {
+        let n = self.w * self.h;
+        self.emit.get_or_insert_with(|| vec![0.0; n])
+    }
+    /// Take the emission of `other`'s colour being painted, for a frame that starts as a copy of its colour.
+    pub(crate) fn copy_emit_from(&mut self, other: &Frame) {
+        match (&other.emit, self.emit.as_mut()) {
+            (Some(o), Some(e)) => e.copy_from_slice(o),
+            (Some(o), None) => self.emit = Some(o.clone()),
+            (None, Some(e)) => e.fill(0.0),
+            (None, None) => {}
+        }
     }
     /// The painter wrote the colour being painted in the box (`x0`, `y0`)..=(`x1`, `y1`), already inside the frame.
     #[inline]
@@ -187,8 +239,10 @@ impl Frame {
         }
         std::mem::swap(&mut self.color, &mut s.parked[s.on]);
         std::mem::swap(&mut self.color_box, &mut s.boxes[s.on]);
+        std::mem::swap(&mut self.emit, &mut s.parked_emit[s.on]);
         std::mem::swap(&mut self.color, &mut s.parked[i]);
         std::mem::swap(&mut self.color_box, &mut s.boxes[i]);
+        std::mem::swap(&mut self.emit, &mut s.parked_emit[i]);
         s.on = i;
     }
     /// A layer's pixels; empty for Back and Front when the frame isn't split.
@@ -207,6 +261,25 @@ impl Frame {
             }
             None if layer == Layer::Base => &self.color,
             None => &[],
+        }
+    }
+}
+
+impl Frame {
+    /// How strongly each pixel of a colour layer emits light, in strength units (not boosted; see `emission::layer_emit`):
+    /// `None` when nothing was drawn with emission on the layer since the frame was created.
+    pub fn emission(&self, layer: Layer) -> Option<&[f32]> {
+        match &self.split {
+            Some(s) => {
+                let i = Layer::COLORS.iter().position(|&l| l == layer)?;
+                if i == s.on {
+                    self.emit.as_deref()
+                } else {
+                    s.parked_emit[i].as_deref()
+                }
+            }
+            None if layer == Layer::Base => self.emit.as_deref(),
+            None => None,
         }
     }
 }
@@ -738,10 +811,12 @@ pub fn clamp_u8(x: f64) -> u8 {
     }
 }
 
-/// Color over a background, plus light, into RGBA bytes (w * h * 4).
+/// Color over a background, plus light, into RGBA bytes (w * h * 4). What the colour emits (`Frame::emission`) adds
+/// the bloom a game's glow would (`emission::bloom`).
 pub fn composite<'o>(f: &Frame, out: &'o mut [u8], bg: Bg, light_k: f64) -> &'o mut [u8] {
+    let bloom = bloom(f, &[f.layer()]);
     for i in 0..f.w * f.h {
-        let px = mix_px(f.color[i], f.light[i] & 0xffffff, bg_at(bg, i), light_k);
+        let px = mix_px(f.color[i], f.light[i] & 0xffffff, bloom_at(&bloom, i), bg_at(bg, i), light_k);
         out[i * 4..i * 4 + 4].copy_from_slice(&px);
     }
     out
@@ -756,9 +831,16 @@ fn bg_at(bg: Bg, i: usize) -> Option<u32> {
     }
 }
 
-/// One pixel of `composite`: color c over the background (None: transparent), plus light l (rgb only).
+/// The bloom to add at pixel `i`: none where it is too faint to change a byte.
 #[inline]
-fn mix_px(c: u32, l: u32, bg: Option<u32>, light_k: f64) -> [u8; 4] {
+fn bloom_at(bloom: &Option<Vec<[f32; 3]>>, i: usize) -> Option<[f32; 3]> {
+    bloom.as_ref().map(|b| b[i]).filter(|b| b.iter().any(|&v| v >= 0.5))
+}
+
+/// One pixel of `composite`: color c over the background (None: transparent), plus light l (rgb only) and bloom
+/// (0..=255 per channel, added like light but not scaled by `light_k`).
+#[inline]
+fn mix_px(c: u32, l: u32, bloom: Option<[f32; 3]>, bg: Option<u32>, light_k: f64) -> [u8; 4] {
     let (mut r, mut g, mut b, mut a);
     let ca = c >> 24;
     let ch = |v: u32, s: u32| ((v >> s) & 255) as f64;
@@ -779,10 +861,11 @@ fn mix_px(c: u32, l: u32, bg: Option<u32>, light_k: f64) -> [u8; 4] {
         b = ch(c, 16);
         a = ca as f64;
     }
-    if l != 0 {
-        let lr = ch(l, 0) * light_k;
-        let lg = ch(l, 8) * light_k;
-        let lb = ch(l, 16) * light_k;
+    if l != 0 || bloom.is_some() {
+        let [er, eg, eb] = bloom.map_or([0.0; 3], |b| b.map(f64::from));
+        let lr = ch(l, 0) * light_k + er;
+        let lg = ch(l, 8) * light_k + eg;
+        let lb = ch(l, 16) * light_k + eb;
         if a < 255.0 {
             // over transparency: premultiply what's there, add the light, divide by the new alpha
             let pa = a / 255.0;
@@ -824,10 +907,12 @@ fn over(d: u32, s: u32) -> u32 {
 pub fn composite_layers<'o>(f: &Frame, out: &'o mut [u8], bg: Bg, show: &[Layer]) -> &'o mut [u8] {
     let colors: Vec<&[u32]> = Layer::COLORS.iter().filter(|l| show.contains(l)).map(|&l| f.pixels(l)).filter(|b| !b.is_empty()).collect();
     let light = show.contains(&Layer::Light);
+    let shown: Vec<Layer> = Layer::COLORS.iter().copied().filter(|l| show.contains(l)).collect();
+    let bloom = bloom(f, &shown);
     for i in 0..f.w * f.h {
         let c = colors.iter().fold(0, |d, b| over(d, b[i]));
         let l = if light { f.light[i] & 0xffffff } else { 0 };
-        out[i * 4..i * 4 + 4].copy_from_slice(&mix_px(c, l, bg_at(bg, i), 1.0));
+        out[i * 4..i * 4 + 4].copy_from_slice(&mix_px(c, l, bloom_at(&bloom, i), bg_at(bg, i), 1.0));
     }
     out
 }

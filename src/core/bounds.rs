@@ -273,32 +273,6 @@ pub fn glow_reach(x: f64, y: f64, r: f64, k: f64) -> Extent {
     reach(x, y, glow_radius(r, k))
 }
 
-/// The farthest the light derived from drawn pixels (`Painter::glowing`) reaches past them: three cells of the
-/// largest level.
-pub const HALO_MAX: f64 = super::halo::REACH as f64;
-
-/// `src` grown by what the light of `px` emitting pixels at strength `k` reaches: `px` is the most pixels the source
-/// can put inside one 5 x 5 block of cells of a level (its whole pixel count when unsure). A level counts while its
-/// light, `GAIN * gate(px / MU) * k`, is over the 0.004 that lights a pixel; the highest one sets the reach.
-pub fn halo_reach(src: Extent, px: f64, k: f64) -> Extent {
-    use super::halo::{DEAD, GAIN, MU};
-    if !(k > 0.0) {
-        return src;
-    }
-    let mut out = 0.0;
-    for i in 0..MU.len() {
-        let gate = ((px / f64::from(MU[i]) - f64::from(DEAD)) / (1.0 - f64::from(DEAD))).clamp(0.0, 1.0);
-        if f64::from(GAIN[i]) * gate * k > 0.004 {
-            out = 3.0 * f64::from(1u32 << i);
-        }
-    }
-    if out == 0.0 {
-        src
-    } else {
-        src.grow(out)
-    }
-}
-
 /// The box `x` by `y` (each `[lo, hi]`, in cells from the origin), as is.
 pub fn rect(x: [f64; 2], y: [f64; 2]) -> Extent {
     Extent::new(-x[0], -y[0], x[1], y[1])
@@ -399,19 +373,6 @@ mod tests {
     fn a_glow_too_faint_to_light_a_pixel_reaches_only_its_centre() {
         assert_eq!(glow_reach(2.0, -1.0, 9.0, 0.004), Extent::point(2.0, -1.0));
         assert_eq!(glow_reach(2.0, -1.0, 9.0, 0.5), reach(2.0, -1.0, glow_radius(9.0, 0.5)));
-    }
-
-    #[test]
-    fn a_halo_reaches_three_cells_of_the_highest_level_dense_and_strong_enough_to_light() {
-        let src = Extent::ZERO;
-        // one pixel is dense enough for levels 0 and 1 (a bound: the light of level 1 is faint); a big disc's worth for the top
-        assert_eq!(halo_reach(src, 1.0, 1.0), src.grow(6.0));
-        assert_eq!(halo_reach(src, 1000.0, 1.0), src.grow(HALO_MAX));
-        // too faint to light a pixel, or off
-        assert_eq!(halo_reach(src, 1000.0, 0.0), src);
-        assert_eq!(halo_reach(src, 1.0, 0.005), src);
-        // a weaker scope drops the faint top level first
-        assert!(halo_reach(src, 1000.0, 0.015).r < HALO_MAX);
     }
 
     #[test]

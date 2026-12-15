@@ -1211,20 +1211,20 @@ mod tests {
 
     #[test]
     fn each_particle_kind_draws_on_the_layers_its_doc_says_when_the_caller_is_on_base() {
-        // soft kinds (vapour, dust, smoke) and sparks go on Front; the rest on the caller's layer; glow on Light
-        use Layer::{Base, Front, Light};
+        // soft kinds (vapour, dust, smoke) and sparks go on Front; the rest on the caller's layer
+        use Layer::{Base, Front};
         let want: [(u8, &str, Vec<Layer>); 12] = [
-            (P::SPARK, "spark", vec![Front, Light]),
-            (P::MOTE, "mote", vec![Base, Light]),
-            (P::STREAK, "streak", vec![Base, Light]),
+            (P::SPARK, "spark", vec![Front]),
+            (P::MOTE, "mote", vec![Base]),
+            (P::STREAK, "streak", vec![Base]),
             (P::FLAKE, "flake", vec![Base]),
             (P::VAPOUR, "vapour", vec![Front]),
             (P::DUST, "dust", vec![Front]),
-            (P::STAR, "star", vec![Base, Light]),
-            (P::EMBER, "ember", vec![Base, Light]),
+            (P::STAR, "star", vec![Base]),
+            (P::EMBER, "ember", vec![Base]),
             (P::SMOKE, "smoke", vec![Front]),
-            (P::FIRE, "fire", vec![Base, Light]),
-            (P::BRAND, "brand", vec![Base, Light]),
+            (P::FIRE, "fire", vec![Base]),
+            (P::BRAND, "brand", vec![Base]),
             (P::GRIT, "grit", vec![Base]),
         ];
         for (k, name, layers) in want {
@@ -1236,7 +1236,7 @@ mod tests {
 
     #[test]
     fn the_kinds_that_follow_the_caller_draw_on_whichever_layer_it_is_on() {
-        // (kind, does it glow on Light as well)
+        // (kind, does it emit light from its pixels)
         let kinds = [(P::MOTE, true), (P::STREAK, true), (P::FLAKE, false), (P::FIRE, true), (P::BRAND, true), (P::GRIT, false), (P::EMBER, true), (P::STAR, true)];
         for was in [Layer::Back, Layer::Front] {
             for (k, glows) in kinds {
@@ -1245,8 +1245,8 @@ mod tests {
                     p.on(was);
                     ps.draw(p, None);
                 });
-                let want = if glows { vec![was, Layer::Light] } else { vec![was] };
-                assert_eq!(drawn(&f), want, "kind {k} on {was:?}");
+                assert_eq!(drawn(&f), [was], "kind {k} on {was:?}");
+                assert_eq!(f.emission(was).is_some_and(|e| e.iter().any(|&s| s > 0.0)), glows, "kind {k} on {was:?}");
             }
         }
     }
@@ -1282,14 +1282,14 @@ mod tests {
         assert!(!art(&back, Layer::Front).is_empty() && art(&back, Layer::Front).contains('#'), "smoke missing from the back pass");
         assert!(at(&back, Layer::Base, 24, 24) == 0, "the flake is not a back-pass particle");
         assert!(back.pixels(Layer::Base).iter().any(|&c| c != 0), "the BACK-flagged mote is in the back pass");
-        assert!(back.pixels(Layer::Light).iter().any(|&c| c != 0));
+        assert!(emitting(&back) > 0, "the BACK-flagged mote emits");
 
         let front = scene(|p| ps.draw(p, Some(Pass::Front)));
         assert_ne!(at(&front, Layer::Base, 24, 24), 0);
         assert_eq!(drawn(&front), [Layer::Base], "only the flake belongs to the front pass");
 
         let all = scene(|p| ps.draw(p, None));
-        assert_eq!(drawn(&all), [Layer::Base, Layer::Front, Layer::Light]);
+        assert_eq!(drawn(&all), [Layer::Base, Layer::Front]);
     }
 
     #[test]
@@ -1313,7 +1313,7 @@ mod tests {
     }
 
     #[test]
-    fn blazes_draw_back_paints_a_spark_on_the_callers_layer_and_a_glow_on_light() {
+    fn blazes_draw_back_paints_a_spark_on_the_callers_layer_and_emits_from_it() {
         let ps = Particles::new(ParticlesOpts::default());
         let mut bl = Blazes::new(&ps);
         bl.add(16.0, 16.0, 1.0, 1.0);
@@ -1321,8 +1321,9 @@ mod tests {
             p.on(Layer::Back);
             p.glowing(1.0, |p| bl.draw_back(p));
         });
-        assert_eq!(drawn(&f), [Layer::Back, Layer::Light]);
+        assert_eq!(drawn(&f), [Layer::Back]);
         assert_ne!(at(&f, Layer::Back, 16, 16), 0, "the ember sits at the blaze");
+        assert!(emitting(&f) > 0);
     }
 
     #[test]
@@ -1748,31 +1749,41 @@ mod tests {
     fn lit_count(f: &Frame) -> usize {
         f.light.iter().filter(|&&c| c != 0).count()
     }
-
-    #[test]
-    fn a_spark_inside_glowing_lights_from_its_pixels_alone() {
-        let draw = |ps: &Particles, k: f64| scene(|p| p.glowing(k, |p| ps.draw(p, None)));
-        let mut ps = ps_with(vec![mid(P::SPARK)]);
-        let on = draw(&ps, 1.0);
-        assert!(lit_count(&on) > 0);
-        // the raw glow is left out: no spark pixels (kind off) means no light at all, and strength 0 is the same
-        ps.glow[P::SPARK as usize] = 0.0;
-        let off = draw(&ps, 1.0);
-        assert_eq!(lit_count(&off), 0);
-        assert_eq!(off.color, draw(&ps, 0.0).color);
-        // outside a scope it opens its own at strength 1
-        let bare = scene(|p| ps_with(vec![mid(P::SPARK)]).draw(p, None));
-        assert_eq!((bare.color, bare.light), (on.color, on.light));
+    /// How many colour pixels of the frame emit.
+    fn emitting(f: &Frame) -> usize {
+        Layer::COLORS.iter().filter_map(|&l| f.emission(l)).map(|e| e.iter().filter(|&&s| s > 0.0).count()).sum()
+    }
+    /// The emission strengths of the frame's colour layers in layer order (nothing for a layer that has none).
+    fn emissions(f: &Frame) -> Vec<f32> {
+        Layer::COLORS.iter().filter_map(|&l| f.emission(l)).flatten().copied().collect()
     }
 
     #[test]
-    fn a_kind_throws_the_share_of_the_scopes_light_its_glow_gives_it() {
+    fn a_spark_inside_glowing_emits_from_its_pixels_alone() {
+        let draw = |ps: &Particles, k: f64| scene(|p| p.glowing(k, |p| ps.draw(p, None)));
+        let mut ps = ps_with(vec![mid(P::SPARK)]);
+        let on = draw(&ps, 1.0);
+        assert!(emitting(&on) > 0);
+        assert_eq!(lit_count(&on), 0, "no raw glow beside the pixels");
+        // no spark pixels' strength (kind off) means no emission, and scope strength 0 is the same
+        ps.glow[P::SPARK as usize] = 0.0;
+        let off = draw(&ps, 1.0);
+        assert_eq!(emitting(&off), 0);
+        assert_eq!(off.color, draw(&ps, 0.0).color);
+        // outside a scope it opens its own at strength 1
+        let bare = scene(|p| ps_with(vec![mid(P::SPARK)]).draw(p, None));
+        assert_eq!((&bare.color, emissions(&bare)), (&on.color, emissions(&on)));
+    }
+
+    #[test]
+    fn a_kind_emits_the_share_of_the_scopes_strength_its_glow_gives_it() {
         let mut ps = ps_with(vec![mid(P::EMBER)]);
-        let light_of = |ps: &Particles| scene(|p| p.glowing(1.0, |p| ps.draw(p, None))).light.iter().map(|&c| u64::from(c & 255)).sum::<u64>();
-        let whole = light_of(&ps);
+        let strength_of = |ps: &Particles| emissions(&scene(|p| p.glowing(1.0, |p| ps.draw(p, None))));
+        let whole = strength_of(&ps);
         ps.glow[P::EMBER as usize] = 0.5;
-        let half = light_of(&ps);
-        assert!(whole > 0 && half > whole / 3 && half < whole * 2 / 3 + 8, "{half} of {whole}");
+        let half = strength_of(&ps);
+        assert!(whole.iter().any(|&s| s > 0.0));
+        assert_eq!(half, whole.iter().map(|s| s * 0.5).collect::<Vec<_>>());
     }
 
     #[test]
@@ -1789,12 +1800,12 @@ mod tests {
     }
 
     #[test]
-    fn blazes_drawn_inside_glowing_light_from_their_pixels() {
+    fn blazes_drawn_inside_glowing_emit_from_their_pixels() {
         let ps = Particles::new(ParticlesOpts::default());
         let mut blazes = Blazes::new(&ps);
         blazes.add(16.0, 16.0, 1.0, 1.0);
         let scoped = scene(|p| p.glowing(1.0, |p| blazes.draw_back(p)));
-        assert!(lit_count(&scoped) > 0);
-        assert_eq!(lit_count(&scene(|p| p.glowing(0.0, |p| blazes.draw_back(p)))), 0);
+        assert!(emitting(&scoped) > 0);
+        assert_eq!(emitting(&scene(|p| p.glowing(0.0, |p| blazes.draw_back(p)))), 0);
     }
 }

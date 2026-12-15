@@ -364,9 +364,10 @@ impl<'a> Painter<'a> {
         self
     }
 
-    /// Run `f`, then light what it drew: the pixels it painted throw light of their own colour and place (see
-    /// `halo`), at strength `k` (0 is none). Scopes nest, their strengths multiply, and the light is made when the
-    /// outermost one ends. Drawing outside a scope is unchanged.
+    /// Run `f`; the pixels it paints emit light at strength `k` (0 is none): each colour pixel's emission strength
+    /// (`Frame::emission`) is what `k` was when it was drawn, times the effect's `light` option. Scopes nest and their
+    /// strengths multiply. A pixel drawn outside a scope, or over one drawn inside, emits what its own drawing says: an
+    /// opaque write replaces the emission, a blend mixes it by the same alpha as the colour.
     pub fn glowing<R>(&mut self, k: f64, f: impl FnOnce(&mut Painter<'a>) -> R) -> R {
         let saved = self.emit;
         let k = k.max(0.0);
@@ -375,10 +376,13 @@ impl<'a> Painter<'a> {
         let r = f(self);
         self.emit = saved;
         self.emit_depth -= 1;
-        if self.emit_depth == 0 {
-            super::halo::shine(self);
-        }
         r
+    }
+    /// The emission strength of what is drawn now: the scopes' times the effect's light strength; 0 outside a scope.
+    /// Code that writes `Frame::color` itself passes it to `Frame::emit_put` and `emit_blend`.
+    #[inline]
+    pub fn emit_strength(&self) -> f32 {
+        (self.emit * self.light_k).max(0.0) as f32
     }
     /// Whether a `glowing` scope is open: what is drawn now emits light, so a raw glow beside it would double it.
     pub fn emitting(&self) -> bool {
@@ -521,9 +525,7 @@ impl<'a> Painter<'a> {
         if let Some((i, x, y)) = self.write_index(sx, sy) {
             self.frame.color[i] = c;
             self.frame.mark_color(x, y, x, y);
-            if self.emit > 0.0 {
-                self.frame.emit_put(i, x, y, c, self.emit);
-            }
+            self.frame.emit_put(i, self.emit_strength());
         }
     }
     /// `add(sx, sy, c, k = 1)`: add light.
@@ -545,9 +547,7 @@ impl<'a> Painter<'a> {
         let Some((i, x, y)) = self.write_index(sx, sy) else { return };
         self.frame.color[i] = over(self.frame.color[i], c, a);
         self.frame.mark_color(x, y, x, y);
-        if self.emit > 0.0 {
-            self.frame.emit_blend(i, x, y, c, a, self.emit);
-        }
+        self.frame.emit_blend(i, self.emit_strength(), a as f32);
     }
     /// Translucent pixel at a local point.
     pub fn blend(&mut self, x: f64, y: f64, c: u32, a: f64) {
@@ -637,11 +637,7 @@ impl<'a> Painter<'a> {
         if !(a < 1.0) {
             buf.fill(c);
             self.frame.mark_color(r.fx0, r.y, r.fx0 + r.n as i32, r.y);
-            if self.emit > 0.0 {
-                for j in 0..=r.n {
-                    self.frame.emit_put(r.i0 + j, r.fx0 + j as i32, r.y, c, self.emit);
-                }
-            }
+            self.frame.emit_fill(r.i0, r.i0 + r.n, self.emit_strength());
             return;
         }
         let (mut lo, mut hi) = (i64::MAX, i64::MIN);
@@ -655,11 +651,11 @@ impl<'a> Painter<'a> {
         }
         if lo <= hi {
             self.frame.mark_color(r.fx0 + (lo - r.x0) as i32, r.y, r.fx0 + (hi - r.x0) as i32, r.y);
-            if self.emit > 0.0 {
+            let k = self.emit_strength();
+            if self.frame.tracks_emit(k) {
                 for sx in lo..=hi {
                     if a > bayer(sx.wrapping_sub(px), r.sy.wrapping_sub(py)) {
-                        let j = (sx - r.x0) as usize;
-                        self.frame.emit_put(r.i0 + j, r.fx0 + j as i32, r.y, c, self.emit);
+                        self.frame.emit_put(r.i0 + (sx - r.x0) as usize, k);
                     }
                 }
             }
@@ -714,13 +710,12 @@ impl<'a> Painter<'a> {
                 }
             }
             p.frame.mark_color(run.fx0, run.y, run.fx0 + run.n as i32, run.y);
-            if p.emit > 0.0 {
-                for j in 0..=run.n {
-                    if solid {
-                        p.frame.emit_put(run.i0 + j, run.fx0 + j as i32, run.y, c, p.emit);
-                    } else {
-                        p.frame.emit_blend(run.i0 + j, run.fx0 + j as i32, run.y, c, a, p.emit);
-                    }
+            let k = p.emit_strength();
+            if solid {
+                p.frame.emit_fill(run.i0, run.i0 + run.n, k);
+            } else if p.frame.tracks_emit(k) {
+                for i in run.i0..=run.i0 + run.n {
+                    p.frame.emit_blend(i, k, a as f32);
                 }
             }
         });
@@ -875,9 +870,7 @@ impl<'a> Painter<'a> {
             if (!(a < 1.0) || a > self.threshold(sx, sy)) && x >= 0 && y >= 0 && x < w && y < h && self.clip_ok(sx, sy) {
                 self.frame.color[(y * w + x) as usize] = c;
                 self.frame.mark_color(x as i32, y as i32, x as i32, y as i32);
-                if self.emit > 0.0 {
-                    self.frame.emit_put((y * w + x) as usize, x as i32, y as i32, c, self.emit);
-                }
+                self.frame.emit_put((y * w + x) as usize, self.emit_strength());
             }
             if sx == ex && sy == ey {
                 break;
@@ -3347,5 +3340,104 @@ mod tests {
             Glow { r: rad, k, c, dist: Box::new(move |lx, ly| ((lx - x).hypot(ly - y) - big_r).abs()), draw: Box::new(move |p, k| p.glow_ring(x, y, big_r, rad, c, k)) }
         });
         assert!(lit >= 650, "only {lit} cases lit anything");
+    }
+    // ---- emission: the plane follows the colour on every write
+
+    /// The emission strength of every pixel of the colour being painted (the layer has no plane: all 0).
+    fn emission(f: &Frame) -> Vec<f32> {
+        f.emission(Layer::Base).map_or_else(|| vec![0.0; f.w * f.h], <[f32]>::to_vec)
+    }
+
+    #[test]
+    fn what_a_primitive_draws_in_a_scope_emits_and_a_plain_write_over_it_does_not() {
+        // Blends mix by alpha, so only the opaque primitives are asked for a hard 0 or 1
+        for (name, draw) in colour_prims().into_iter().filter(|(n, _)| !n.starts_with("blend")) {
+            let glowed = paint(12, 12, |p| p.glowing(1.0, draw));
+            let colour = &glowed.color;
+            assert!(colour.iter().any(|&c| c != 0), "{name} paints nothing");
+            for (i, (&c, e)) in colour.iter().zip(emission(&glowed)).enumerate() {
+                assert_eq!(e, if c != 0 { 1.0 } else { 0.0 }, "{name}, pixel {i}: glowing then nothing");
+            }
+            let over = paint(12, 12, |p| {
+                p.glowing(1.0, draw);
+                draw(p);
+            });
+            assert!(emission(&over).iter().all(|&e| e == 0.0), "{name}: a plain write over a glowing one still emits");
+            let under = paint(12, 12, |p| {
+                draw(p);
+                p.glowing(1.0, draw);
+            });
+            assert_eq!(emission(&under), emission(&glowed), "{name}: a glowing write over a plain one doesn't emit in full");
+        }
+    }
+
+    #[test]
+    fn a_plain_blend_over_a_glowing_pixel_keeps_the_share_it_does_not_cover() {
+        let blends = draws! {
+            "blend_px" => |p| p.blend_px(5.0, 5.0, WHITE, 0.5),
+            "blend" => |p| p.blend(5.0, 5.0, WHITE, 0.5),
+            "disc (translucent runs)" => |p| p.disc(5.5, 5.5, 0.6, WHITE, 0.5),
+            "disc (per pixel)" => |p| p.disc(5.5, 5.5, 0.6, |_: f64, _: f64| WHITE, |_: f64, _: f64| 0.5),
+        };
+        for (name, blend) in blends {
+            let f = paint(12, 12, |p| {
+                p.glowing(1.0, |p| p.rect(4.0, 4.0, 3.0, 3.0, RED, 1.0));
+                blend(p);
+            });
+            let e = emission(&f);
+            assert_eq!(e[5 * 12 + 5], 0.5, "{name}");
+            assert_eq!(e[4 * 12 + 4], 1.0, "{name}: what the blend leaves alone");
+        }
+    }
+
+    #[test]
+    fn a_dithered_run_emits_on_the_pixels_it_keeps_and_a_plain_one_over_it_clears_just_those() {
+        let f = paint(12, 12, |p| {
+            p.glowing(1.0, |p| p.circle(6.0, 6.0, 5.0, RED, 0.5));
+            p.circle(6.0, 6.0, 3.0, WHITE, 0.5);
+        });
+        let (mut kept, mut cleared) = (0, 0);
+        for (&c, e) in f.color.iter().zip(emission(&f)) {
+            match c {
+                RED => {
+                    assert_eq!(e, 1.0);
+                    kept += 1;
+                }
+                WHITE => {
+                    assert_eq!(e, 0.0);
+                    cleared += 1;
+                }
+                _ => assert_eq!(e, 0.0),
+            }
+        }
+        assert!(kept > 0 && cleared > 0, "{kept} kept, {cleared} cleared");
+    }
+
+    #[test]
+    fn a_glowing_blend_over_nothing_emits_its_strength_times_its_alpha() {
+        let f = paint(12, 12, |p| p.glowing(0.8, |p| p.blend_px(5.0, 5.0, WHITE, 0.5)));
+        assert!((emission(&f)[5 * 12 + 5] - 0.4).abs() < 1e-6);
+    }
+
+    #[test]
+    fn nested_scopes_and_the_light_option_multiply_into_a_pixels_strength() {
+        let f = paint(12, 12, |p| {
+            p.light_k = 0.5;
+            p.glowing(0.5, |p| p.glowing(0.5, |p| p.px(5.5, 5.5, RED)));
+        });
+        assert_eq!(emission(&f)[5 * 12 + 5], 0.125);
+    }
+
+    #[test]
+    fn a_layer_that_never_emits_gets_no_plane_and_a_plane_follows_its_layer_across_on() {
+        let mut f = create_split_frame(12, 12, 0, 0);
+        let mut p = Painter::new(&mut f);
+        p.px(1.5, 1.5, RED);
+        p.on(Layer::Front);
+        p.glowing(1.0, |p| p.px(2.5, 2.5, RED));
+        p.on(Layer::Base);
+        p.px(1.5, 1.5, WHITE);
+        assert!(f.emission(Layer::Base).is_none() && f.emission(Layer::Back).is_none());
+        assert_eq!(f.emission(Layer::Front).map(|e| e[2 * 12 + 2]), Some(1.0));
     }
 }

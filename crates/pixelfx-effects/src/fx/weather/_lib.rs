@@ -332,6 +332,7 @@ pub fn pass(p: &mut Painter, meta: &Meta, y0: f64, y1: f64, mut f: impl FnMut(f6
     }
     let (w, fade, fx, tx) = (p.w, p.fade, p.fx, p.tx);
     let lk = p.light_k * fade;
+    let es = p.emit_strength();
     let mut y = y0;
     while y <= y1 {
         let sy = (p.ty + y + 0.5).floor();
@@ -356,9 +357,11 @@ pub fn pass(p: &mut Painter, meta: &Meta, y0: f64, y1: f64, mut f: impl FnMut(f6
                     if o.b {
                         if a > 0.004 {
                             blend_buf(&mut p.frame.color, i, o.c, a);
+                            p.frame.emit_blend(i, es, a as f32);
                         }
                     } else if a >= 1.0 || a > BAYER[(by | (js::i32(sx) & 3)) as usize] {
                         p.frame.color[i] = o.c;
+                        p.frame.emit_put(i, es);
                     }
                 }
                 if o.k > 0.0 {
@@ -408,6 +411,7 @@ pub fn rows(p: &mut Painter, meta: &Meta, y0: f64, y1: f64, mut f: impl FnMut(f6
         let rot = p.sn != 0.0;
         let (pw, fade, fx) = (p.w, p.fade, p.fx);
         let lk = p.light_k * fade;
+        let es = p.emit_strength();
         let mut y = y0;
         while y <= y1 {
             r.c.fill(0);
@@ -455,9 +459,11 @@ pub fn rows(p: &mut Painter, meta: &Meta, y0: f64, y1: f64, mut f: impl FnMut(f6
                             if r.b[i] != 0 {
                                 if a > 0.004 {
                                     blend_buf(&mut p.frame.color, j, c, a);
+                                    p.frame.emit_blend(j, es, a as f32);
                                 }
                             } else if a >= 1.0 || a > BAYER[(by | (js::i32(sx) & 3)) as usize] {
                                 p.frame.color[j] = c;
+                                p.frame.emit_put(j, es);
                             }
                         }
                         if kk > 0.0 {
