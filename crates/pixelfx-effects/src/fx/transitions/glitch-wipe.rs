@@ -107,13 +107,18 @@ fn tear(b: &Band, t: f64, t0: f64, t1: f64, salt: f64, freeze: f64, jerk: f64) -
 }
 
 pub fn draw(p0: &mut Painter, t: f64, o: &Opts) {
+    // one scope for the whole pass: every light source is shined together
+    p0.glowing(o.num("edge_glow"), |p0| draw_lit(p0, t, o));
+}
+
+fn draw_lit(p0: &mut Painter, t: f64, o: &Opts) {
     let c = fit(&o.ramp("palette"), 8);
     let ink = o.color("color");
     let red = o.color("split");
     let clip = Clip::to(p0);
     let bs = bands(o.num("seed"), o.num("thickness"));
     let (freeze, jerk, slip_p, rag) = (o.num("freeze"), o.num("jerk"), o.num("slip"), o.num("ragged"));
-    let (specks, slivers, blocks, gl) = (o.num("specks"), o.num("slivers") as usize, o.num("blocks"), o.num("edge_glow"));
+    let (specks, slivers, blocks) = (o.num("specks"), o.num("slivers") as usize, o.num("blocks"));
     let fr = (t / TICK).floor();
     let out = t >= OUT0;
     for b in &bs {
@@ -132,12 +137,13 @@ pub fn draw(p0: &mut Painter, t: f64, o: &Opts) {
             let jag = if moving { js::round((rand!(fr, y, 14) - 0.5) * rag + (rand!(js::i32(fr) >> 1, b.i, 15) - 0.5) * rag) } else { 0.0 };
             let ex = clamp(js::round(e + jag), 0.0, W);
             let behind = (fwd > 0.0) != out; // is the black on the low-x side of the edge?
+            // the black cover throws no light
             if behind {
                 if ex > 0.0 {
-                    rect(p0, 0.0, y, ex, 1.0, ink);
+                    p0.glowing(0.0, |p0| rect(p0, 0.0, y, ex, 1.0, ink));
                 }
             } else if ex < W {
-                rect(p0, ex, y, W - ex, 1.0, ink);
+                p0.glowing(0.0, |p0| rect(p0, ex, y, W - ex, 1.0, ink));
             }
             if !moving {
                 y += 1.0;
@@ -147,13 +153,13 @@ pub fn draw(p0: &mut Painter, t: f64, o: &Opts) {
             let e1 = if behind { ex - 1.0 } else { ex };
             let side = if behind { 1.0 } else { -1.0 };
             let sp = 2.0 + ((b.i + fr) % 3.0);
-            clip.run(p0, |p| p.glowing(gl, |p| {
+            clip.run(p0, |p| {
                 p.px(e1, y, WHITE);
                 p.px(e1 + side * sp, y, red);
                 p.px(e1 + side * (sp + 1.0), y, red);
                 p.px(e1 - side * (sp + 1.0), y, c[5]);
                 p.px(e1 - side * (sp + 2.0), y, c[4]);
-            }));
+            });
             y += 1.0;
         }
         if !moving {
@@ -161,7 +167,7 @@ pub fn draw(p0: &mut Painter, t: f64, o: &Opts) {
         }
         let ex = clamp(js::round(e), 0.0, W);
         let open = if (fwd > 0.0) != out { 1.0 } else { -1.0 };
-        clip.run(p0, |p| p.glowing(gl, |p| {
+        clip.run(p0, |p| {
             // a cloud of specks crackles round the edge, thickest close in
             let mut s = 0.0;
             while s < b.h {
@@ -208,11 +214,11 @@ pub fn draw(p0: &mut Painter, t: f64, o: &Opts) {
                 p.rect(x, y, 1.0, bh, col, 1.0);
                 p.rect(x + bw - 1.0, y, 1.0, bh, col, 1.0);
             }
-        }));
+        });
     }
     // while it's all black, the signal still spits now and then
     if t > IN1 && t < OUT0 + 0.05 {
-        clip.run(p0, |p| {
+        clip.run(p0, |p| p.glowing(0.0, |p| {
             for s in 0..3 {
                 let sf = s as f64;
                 if rand!(fr, sf, 90) > 0.4 {
@@ -223,6 +229,6 @@ pub fn draw(p0: &mut Painter, t: f64, o: &Opts) {
                 let len = 3.0 + (js::pow(rand!(fr, sf, 93), 2.0) * 40.0).floor();
                 p.rect(x, y, len, 1.0, if s == 0 { c[4] } else if s == 1 { c[3] } else { red }, 1.0);
             }
-        });
+        }));
     }
 }

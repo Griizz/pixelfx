@@ -601,7 +601,7 @@ impl Sim for BurnAway {
             // flames stand on the white-hot line: tall and many where the char lies below it and they rise clear,
             // short and few where they'd only lick up over the char
             let (f, seed) = (&self.f, self.seed);
-            clip.run(p0, |p| {
+            clip.run(p0, |p| p.glowing(self.fg, |p| {
                 for &i in &line {
                     let x = (i % WU) as f64;
                     let yi = (i / WU) as i32;
@@ -622,10 +622,10 @@ impl Sim for BurnAway {
                         * self.fh
                         * (if dn > 0.0 { 0.65 + 0.5 * dn } else { 0.5 });
                     if h >= 1.5 {
-                        p.glowing(self.fg, |p| tongue(p, f, x + 0.5, y + 1.0, h, (1.1 + 0.7 * hvi) * (0.8 + h / 16.0), noise(t * 2.2 + nn, nn + 40.0) * 1.5, t, nn));
+                        tongue(p, f, x + 0.5, y + 1.0, h, (1.1 + 0.7 * hvi) * (0.8 + h / 16.0), noise(t * 2.2 + nn, nn + 40.0) * 1.5, t, nn);
                     }
                 }
-            });
+            }));
         }
         p0.on(Layer::Front);
         self.draw_smoke(p0, clip);
