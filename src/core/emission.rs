@@ -47,25 +47,10 @@ pub fn layer_emit(f: &Frame, layer: Layer) -> Option<Vec<u8>> {
 }
 
 /// The boosted bytes of `plane` (`w` x `h`) in `r`. The block that decides a pixel's boost reaches outside `r` into the
-/// plane, so a pixel's byte doesn't depend on the cut. The blocks' pixel counts come from running sums.
+/// plane, so a pixel's byte doesn't depend on the cut. Only emitting pixels are visited: a block is counted where it
+/// is needed, so a sparse layer costs one scan of the plane and no more.
 fn boosted(plane: &[f32], w: usize, h: usize, r: Rect) -> Option<Vec<u8>> {
     let (x0, y0, rw, rh) = (r.x as usize, r.y as usize, r.w as usize, r.h as usize);
-    let (cx0, cx1) = (x0.saturating_sub(REACH), (x0 + rw + REACH).min(w));
-    let emits = |e: f32| u8::from(encode(e) > 0);
-    // how many pixels emit in each column of the rows around the one at hand
-    let mut col = vec![0u8; cx1 - cx0];
-    let row_of = |col: &mut [u8], y: usize, add: bool| {
-        for (c, &e) in col.iter_mut().zip(&plane[y * w + cx0..y * w + cx1]) {
-            if add {
-                *c += emits(e);
-            } else {
-                *c -= emits(e);
-            }
-        }
-    };
-    for y in y0.saturating_sub(REACH)..(y0 + REACH + 1).min(h) {
-        row_of(&mut col, y, true);
-    }
     let mut boost = [0.0f32; WINDOW * WINDOW + 1];
     for (n, b) in boost.iter_mut().enumerate().skip(1) {
         *b = ((WINDOW * WINDOW) as f32 / n as f32).sqrt().min(BOOST_MAX);
@@ -74,27 +59,17 @@ fn boosted(plane: &[f32], w: usize, h: usize, r: Rect) -> Option<Vec<u8>> {
     let mut any = false;
     for (row, out) in out.chunks_exact_mut(rw).enumerate() {
         let y = y0 + row;
-        if row > 0 {
-            if y + REACH < h {
-                row_of(&mut col, y + REACH, true);
+        let line = &plane[y * w + x0..y * w + x0 + rw];
+        let (by0, by1) = (y.saturating_sub(REACH), (y + REACH + 1).min(h));
+        for (j, (&e, o)) in line.iter().zip(out.iter_mut()).enumerate() {
+            if e <= 0.0 {
+                continue;
             }
-            if y > REACH {
-                row_of(&mut col, y - REACH - 1, false);
-            }
-        }
-        let at = |x: usize| usize::from(if (cx0..cx1).contains(&x) { col[x - cx0] } else { 0 });
-        let mut n: usize = (x0.saturating_sub(REACH)..=x0 + REACH).map(at).sum();
-        for (j, o) in out.iter_mut().enumerate() {
             let x = x0 + j;
-            if j > 0 {
-                n += at(x + REACH);
-                n -= x.checked_sub(REACH + 1).map_or(0, at);
-            }
-            let e = plane[y * w + x];
-            if encode(e) > 0 {
-                *o = encode(e * boost[n]);
-                any = true;
-            }
+            let (bx0, bx1) = (x.saturating_sub(REACH), (x + REACH + 1).min(w));
+            let n: usize = (by0..by1).map(|by| plane[by * w + bx0..by * w + bx1].iter().filter(|&&e| e > 0.0).count()).sum();
+            *o = encode(e * boost[n]);
+            any |= *o > 0;
         }
     }
     any.then_some(out)
@@ -509,6 +484,17 @@ mod tests {
         // beside a few others it grows by less
         block(&mut f, 5.0, 3.0, 2, 0.25);
         assert!(byte(&f, 3, 3) < lone && byte(&f, 3, 3) > 32);
+    }
+
+    #[test]
+    fn a_faint_pixel_alone_is_boosted_into_a_byte() {
+        let mut f = create_frame(32, 32, 0, 0);
+        // 0.003 is byte 0 as drawn (0.003 / 2 * 255 = 0.38) but alone it grows to 0.009, byte 1
+        block(&mut f, 3.0, 3.0, 1, 0.003);
+        assert_eq!(byte(&f, 3, 3), 1);
+        // inside a solid area it stays below a byte
+        block(&mut f, 12.0, 12.0, 9, 0.003);
+        assert_eq!(byte(&f, 16, 16), 0);
     }
 
     #[test]
