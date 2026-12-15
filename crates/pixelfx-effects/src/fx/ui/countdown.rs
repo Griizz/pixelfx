@@ -246,7 +246,7 @@ fn extent(o: &Opts) -> Extent {
     e = e.union(lit);
     if o.num("sparks") > 0.0 {
         let s = ring_sparks(R + 2.0, SLAM_SPARKS[2], [90.0, SLAM_SPARKS[0]], 0.0, SLAM_SPARKS[1]);
-        e = e.union(s).union(s);
+        e = e.union(s);
     }
     if o.num("fuse") > 0.0 {
         let s = ringed(R, FUSE[2], |f, _| skewed(f, [0.0, TAU], [0.0, FUSE[0] * js::hypot(FUSE[3], FUSE[1])], 1.0, 1.0, FUSE[4], |f| spark(f, f64::INFINITY)));
@@ -255,11 +255,11 @@ fn extent(o: &Opts) -> Extent {
     }
     if o.num("go_sparks") > 0.0 {
         let s = ring_sparks(R, GO_SPARKS[2], [120.0, GO_SPARKS[0]], GO_SPARKS[3], GO_SPARKS[1]);
-        e = e.union(s).union(s);
+        e = e.union(s);
     }
     if o.num("stars") > 0.0 {
         let s = ringed(GO_STARS[1], GO_STARS[2], |f, a| twinkle(&f.polar(a, [30.0, GO_STARS[0]]).push([0.0; 2], [-GO_STARS[4]; 2]), GO_STARS[3]));
-        e = e.union(s).union(s);
+        e = e.union(s);
     }
     let tw = twinkle(&Fly::over([-TWINKLES[0], TWINKLES[0]], [-TWINKLES[0] * TWINKLES[4], TWINKLES[0] * TWINKLES[4]], [0.0; 2], [-TWINKLES[1], -4.0], TWINKLES[2]), TWINKLES[3]);
     let pop = Fly::at(0.0, 0.0, POP[1]).x(-POP[3], POP[3]).y(-POP[4], POP[4]);

@@ -98,17 +98,17 @@ fn extent(o: &Opts) -> Extent {
     if o.num("chips") > 0.0 {
         let f = Fly::over([lost0, lost1], [BY + 1.0, BY + 7.0], [0.0; 2], [0.0; 2], CHIP_LIFE).polar([-PI / 2.0 - CHIPS[0], -PI / 2.0 + CHIPS[0]], [CHIPS[1], CHIPS[2]]);
         let s = shard(&f, CHIPS[3], CHIPS[4], Bit::default().bounce, CHIPS[5]);
-        e = e.union(s).union(s);
+        e = e.union(s);
     }
     if o.num("sparks") > 0.0 {
         let a = spark(&at([BY + 4.0; 2], [0.0; 2], [0.0; 2], SPARK_LIFE).polar([0.0, TAU], [SPARKS[0], SPARKS[1]]), f64::INFINITY);
         let b = spark(&at([BY + 4.0; 2], [0.0; 2], [0.0; 2], SPARK_LIFE).polar([0.0, TAU], [SPARKS[0] * SPARKS[2], SPARKS[1] * SPARKS[2]]).push([0.0; 2], [-SPARK_LIFT; 2]), f64::INFINITY);
         let s = Extent::new(a.l, b.t, a.r, b.b);
-        e = e.union(s).union(s);
+        e = e.union(s);
     }
     if o.num("edge") > 0.0 {
         let s = spark(&at([BY + 1.0, BY + 7.0], EDGE_SPARK[0], EDGE_SPARK[1], EDGE_LIFE), f64::INFINITY);
-        e = e.union(s).union(s);
+        e = e.union(s);
     }
     e
 }

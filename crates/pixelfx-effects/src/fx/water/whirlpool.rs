@@ -60,7 +60,7 @@ fn extent(o: &Opts) -> Extent {
     let ry = rad * SY;
     let e = ellipse_reach(0.0, 0.0, rad, ry);
     let pit = ellipse_reach(0.0, 0.0, rad * eye, ry * eye);
-    e.union(e).union(pit).union(glow_reach(0.0, 0.0, rad * SHEEN.0, SHEEN.1 * fg))
+    e.union(pit).union(glow_reach(0.0, 0.0, rad * SHEEN.0, SHEEN.1 * fg))
 }
 
 // the whirlpool's shape: eye size (0 to 1 of the radius), arm count, winding

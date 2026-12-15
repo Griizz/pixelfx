@@ -135,7 +135,6 @@ fn extent(o: &Opts) -> Extent {
     for a in [[SIDE[1], side], [-side, -SIDE[1]]] {
         e = e.union(lobe(SIDE[0], a, SIDE[3] + SIDE[4], SIDE[5]));
     }
-    e = e.union(e);
     if o.num("pellets") > 0.0 {
         let spread = o.num("pellet_spread");
         let dy = right * js::sin(spread) / js::cos(spread);

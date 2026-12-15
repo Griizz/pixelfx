@@ -198,7 +198,7 @@ fn extent(o: &Opts) -> Extent {
         let ys = span(tearing.iter().map(|&t| crest_h(t, hs)).collect());
         let fly = Fly::over([xs[0] + TEAR_X[0], xs[1] + TEAR_X[1]], [-ys[1] - TEAR_Y[1], -ys[0] - TEAR_Y[0]], [-TEAR_VX[1], -TEAR_VX[0]], [-TEAR_VY[1], -TEAR_VY[0]], TEAR_LIFE[1]);
         let f = flake(&fly);
-        e = e.union(f).union(f);
+        e = e.union(f);
     }
     // the drops: from the lip's tip, then the burst and the spit; each lands in a ring and a plink
     let x0 = lip(1.0, CRASH - 1e-3, hs)[0];
@@ -247,7 +247,7 @@ fn extent(o: &Opts) -> Extent {
         let vx = times(cos, FINE_V).map(|v| v + FINE_PUSH);
         let fly = Fly::over([x0 + FINE_X[0], x0 + FINE_X[1]], [-FINE_Y[1], -FINE_Y[0]], vx, times(sin, FINE_V), FINE_LIFE[1]);
         let f = flake(&fly);
-        e = e.union(f).union(f);
+        e = e.union(f);
     }
     if stars > 0.0 {
         let star = twinkle(&Fly::over([x0 + STAR_X[0], x0 + STAR_X[1]], [-STAR_Y[1], -STAR_Y[0]], [0.0; 2], [STAR_VY; 2], STAR_LIFE[1]), STAR_SIZE[1]);

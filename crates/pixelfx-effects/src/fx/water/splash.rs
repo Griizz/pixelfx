@@ -227,7 +227,7 @@ fn extent(o: &Opts) -> Extent {
     if flakes > 0.0 {
         let (x, y) = ([-FLAKE_AT, FLAKE_AT], [-FLAKE_UP[1] - FLAKE_AT * SY, -FLAKE_UP[0] + FLAKE_AT * SY]);
         let f = flake(&Fly::over(x, y, both(FLAKE_VX), up(FLAKE_VY), FLAKE_LIFE[1]));
-        e = e.union(f).union(f);
+        e = e.union(f);
     }
     let star = twinkle(&Fly::over(STAR.x, up(STAR.y), STAR.vx, STAR.vy, STAR.life[1]), STAR.size[1]);
     e.union(star)

@@ -79,7 +79,6 @@ fn extent(o: &Opts) -> Extent {
         e = e.union(reach(0.0, 0.0, GRIT_D[1] + GRIT_TAIL));
     }
     e = e.union(reach(0.0, 0.0, CORE[0] + CORE[1] + CORE[2]));
-    e = e.union(e);
     // the pop: its point, the cross flare, both rings and the sparkle
     e = e.union(reach(0.0, 0.0, POP_POINT.max(POP_FLARE[0] * pop + POP_FLARE[1] + 1.0)));
     e = e.union(reach(0.0, 0.0, POP_RING[0] + POP_RING[1] * pop + POP_RING_W + 1.0));

@@ -82,7 +82,7 @@ fn extent(o: &Opts) -> Extent {
     let mut e = star;
     if o.num("sparks") > 0.0 {
         let s = spark(&Fly::at(0.0, HIT_Y, SPARK_LIFE[1]).polar([SPARK_ANGLE[0], SPARK_ANGLE[1] + SPARK_TILT], SPARK_V), f64::INFINITY);
-        e = e.union(s).union(s);
+        e = e.union(s);
     }
     let stars = twinkle(&Fly::over([-STAR_X, drift / DRAG_X + STAR_X], [LAND - 2.0, LAND + 1.0], [-STAR_V[1], STAR_V[1]], [-20.0, -5.0], STAR_LIFE), STAR_SIZE);
     e = e.union(stars);

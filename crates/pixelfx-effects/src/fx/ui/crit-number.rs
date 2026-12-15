@@ -367,20 +367,20 @@ fn extent(o: &Opts) -> Extent {
     }
     if o.num("sparks") > 0.0 {
         let s = capped(SLAM_SPARK[0], SLAM_SPARK[1], SPARK_STRETCH, SLAM_LIFT, SLAM_CAP, SLAM_SPARK[2][1]);
-        e = e.union(s).union(s);
+        e = e.union(s);
     }
     if o.num("shards") > 0.0 {
         let s = stretched(SHARD[0], SHARD[1], SPARK_STRETCH, SHARD_LIFT, SHARD[2][1], |f| shard(f, SHARD_G, SHARD_DRAG, Bit::default().bounce, SHARD[3][1]));
-        e = e.union(s).union(s);
+        e = e.union(s);
     }
     if o.num("crackle") > 0.0 {
         let s = capped([CRACKLE[0][0] * SX, CRACKLE[0][1]], CRACKLE[1], 1.0, CRACKLE_LIFT, CRACKLE_CAP, CRACKLE_LIFE);
-        e = e.union(s).union(s);
+        e = e.union(s);
     }
     if o.num("embers") > 0.0 {
         let at = Fly::over([-EMBER_AT[0][1] * SX, EMBER_AT[0][1] * SX], [-EMBER_AT[0][1], EMBER_AT[0][1]], EMBER_AT[1], [-EMBER_AT[2][1], -EMBER_AT[2][0]], EMBER_LIFE);
         let s = ember(&at, EMBER_SIZE);
-        e = e.union(s).union(s);
+        e = e.union(s);
     }
     if o.num("stars") > 0.0 {
         pop = pop.union(stretched([POP_STARS[0][0] * SX, POP_STARS[0][1]], POP_STARS[1], SX, POP_STAR_LIFT, POP_STAR[0], |f| twinkle(f, POP_STAR[1])));

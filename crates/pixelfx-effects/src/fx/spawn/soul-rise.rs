@@ -161,7 +161,7 @@ fn extent(o: &Opts) -> Extent {
         let f = Fly::over(sway, [top, low], [-MOTE_VX, MOTE_VX], [-MOTE_UP[1], -MOTE_UP[0]], MOTE_LIFE);
         let mut m = mote(&f, MOTE_SIZE).union(twinkle(&f, MOTE_SIZE));
         m.t = js::min(m.t, MOTE_CEIL + 2.5 * MOTE_LIFE * MOTE_LIFE + 7.0);
-        e = e.union(m).union(m);
+        e = e.union(m);
     }
     e
 }

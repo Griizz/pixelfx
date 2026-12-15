@@ -132,26 +132,26 @@ fn extent(o: &Opts) -> Extent {
     let at = |s: [f64; 2], v: [f64; 2], life: f64| Fly::at(0.0, 0.0, life).x(-s[0], s[0]).y(-s[1], s[1]).polar([0.0, TAU], v);
     if o.num("sparks") > 0.0 {
         let s = spark(&at(HIT_SPARKS[0], HIT_SPARKS[1], HIT_SPARKS[2][1]).push([0.0; 2], [-HIT_LIFT; 2]), f64::INFINITY);
-        e = e.union(s).union(s);
+        e = e.union(s);
     }
     if o.num("shards") > 0.0 {
         let f = Fly::over([x0, x1], [1.0 + OY, 14.0 + OY], [0.0; 2], [0.0; 2], SHARD_LIFE).polar([-PI / 2.0 - SHARDS[0], -PI / 2.0 + SHARDS[0]], [SHARDS[1], SHARDS[2]]);
         let s = shard(&f, SHARDS[3], SHARDS[4], Bit::default().bounce, SHARDS[5]);
-        e = e.union(s).union(s);
+        e = e.union(s);
     }
     if o.num("dust") > 0.0 {
         e = e.union(dust(&Fly::over([-DUST[0][0], DUST[0][0]], [-DUST[0][1], DUST[0][1]], [-DUST[1][0], DUST[1][0]], [-DUST[1][1], 5.0], DUST[2][1]), DUST_SIZE));
     }
     if o.num("stars") > 0.0 {
         let s = twinkle(&at([STARS[0]; 2], [STARS[1], STARS[2]], STARS[3]), STAR_SIZE);
-        e = e.union(s).union(s);
+        e = e.union(s);
     }
     if o.num("flecks") > 0.0 {
         // from where a half is when they fly, with the circle they start on
         let h = half_at(GONE - SPLIT, toss, gravity);
         let f = Fly::over([-h.l - FLECKS[0], h.r + FLECKS[0]], [-h.t - FLECKS[0], h.b + FLECKS[0]], [0.0; 2], [0.0; 2], FLECKS[3]).polar([0.0, TAU], [FLECKS[1], FLECKS[2]]).push([0.0; 2], [-FLECK_LIFT; 2]);
         let s = twinkle(&f, FLECK_SIZE);
-        e = e.union(s).union(s);
+        e = e.union(s);
     }
     // an ember drops off each half as it tumbles
     let h = half_at(TRAIL_END - SPLIT, toss, gravity);

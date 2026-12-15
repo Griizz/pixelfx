@@ -104,11 +104,11 @@ fn extent(o: &Opts) -> Extent {
     }
     if o.num("burst") > 0.0 {
         let s = twinkle(&Fly::at(0.0, HEAD - BURST[4], 0.4).x(-BURST[3], BURST[3]).polar([-PI / 2.0 - BURST[0], -PI / 2.0 + BURST[0]], [BURST[1], BURST[2]]), 1.3);
-        e = e.union(s).union(s);
+        e = e.union(s);
     }
     if o.num("pop") > 0.0 {
         let s = twinkle(&Fly::at(0.0, rest - MARK_MID, 0.35).x(-POP_STARS[2], POP_STARS[2]).y(-POP_STARS[3], POP_STARS[3]).polar([0.0, TAU], [POP_STARS[0], POP_STARS[1]]), 1.4);
-        e = e.union(s).union(s);
+        e = e.union(s);
     }
     e
 }

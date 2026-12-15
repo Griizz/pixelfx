@@ -216,7 +216,7 @@ fn extent(o: &Opts) -> Extent {
     let sparks = Fly::at(0.0, 0.0, SPARKS[4]).x(-SPARKS[2], SPARKS[2]).y(-SPARKS[3], SPARKS[3]);
     for a in [[-SPARKS[0], SPARKS[0]], [PI - SPARKS[0], PI + SPARKS[0]]] {
         let s = skewed(sparks, a, [120.0, SPARKS[1]], 1.0, SPARKS[5], SPARKS[6], |f| spark(f, f64::INFINITY));
-        e = e.union(s).union(s);
+        e = e.union(s);
     }
     let tw = twinkle(&Fly::over([x0, x0 + big.w * BS], [BASE - TWINKLES[0], BASE], [-TWINKLES[1], TWINKLES[1]], [-TWINKLES[2], -5.0], TWINKLES[3]), TWINKLES[4]);
     let wh = mote(&Fly::over([WHOOSH[0], WHOOSH[1]], [WHOOSH[2], WHOOSH[3]], [220.0, WHOOSH[4]], [-WHOOSH[5], WHOOSH[5]], WHOOSH[6]), 1.0);

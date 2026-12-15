@@ -99,7 +99,6 @@ fn extent(o: &Opts) -> Extent {
         let half = (THICK[0] + THICK[1] * js::pow(u, 1.1)) * th + SURGE * (1.0 - u * 0.5) + ROUGH * smooth(0.25, 1.0, u) * turb;
         e = e.union(rect([0.0, l * u], [-half + bend * u * u, half + bend * u * u]).grow(1.0));
     }
-    e = e.union(e);
     // the beads: from `BEADS_AT` of the length to `BEADS_AHEAD` past the end, at the stream's speed
     let sag = js::pow(BEADS_AHEAD / BEAD_SAG[0], 2.0) * BEAD_SAG[1];
     e = e.union(sweep(bead_reach(0.0, 0.0, js::hypot(SPEED, 40.0)), [l * BEADS_AT, l + BEADS_AHEAD], [-1.5, bend + sag + 1.5]));
