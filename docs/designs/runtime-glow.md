@@ -44,6 +44,30 @@ Fixes adopted:
 
 CPU preview bloom (KernelBench, `/tmp/kernel-bench/`): accumulate the emission light of a whole frame once, then blur it once per frame. On the 12 test effects the halo cost 16.8 ms, and this costs 11.6/13.5/16.5 ms (sum of mean ms/frame) at radius 8/24/48. Blurring once per glow scope instead costs up to 11× more on sparse, wide effects (confetti). Previews blur once per frame. The preview now follows Godot's own glow chain (see Contracts) instead of a box-blur approximation; on the 10 comparison effects it costs about 1.6× the old preview (1.6 ms against 1.0 ms mean per frame, release).
 
+## Compatibility vs Forward+ (2026-12-15)
+
+Question: earlier Compatibility captures looked more washed out than Forward+ with `hdr_2d` and glow. Ours or Godot's?
+
+Answer: the washed-out look was the capture tool (fixed); what is left is Godot's. Method: demo `--showcase` (art px 4, 1080p, headless gamescope) on both renderers for fire/torch, explosions/nuke, ui/confetti, holy/smite, plus critters/bird and weather/fog as non-glowing controls; each with glow on, glow off (environment glow disabled, `hdr_2d` on) and `hdr_2d` off. A plain GDScript ramp and emitter scene (no pixelfx) isolated the engine behaviour.
+
+- **Capture bug (ours, fixed).** The demo's `srgb8` encoded every HDR screenshot as if linear. Forward+'s HDR 2D buffer is linear (grey 0.5 is stored as 0.214), but Compatibility's is already sRGB-encoded (0.5 is stored as 0.5; `rasterizer_gles3.cpp` blits it unchanged, `post.glsl` writes sRGB), so Compatibility captures were encoded twice: mid-greys 0.5 became 0.73, an 0.3 clear colour became 149 instead of 76. After the fix, Compatibility and Forward+ with glow off differ by 0.01-0.11 grey levels on average (before: 30.5), for our effects and for the non-glowing controls, so the colour shader, the `CanvasTexture` binding and the RenderingServer texture path behave the same on GLES3. The emission read works there: halos appear only on emitters, in their hue, and grow with `emit_scale`.
+- **Glow (Godot).** Compatibility's glow has four fixed levels, screen blend clamped at 1.0, ignores `glow_levels`/`glow_strength`/`glow_blend_mode`/`glow_mix`; Forward+ has seven levels, linear light, additive. Plain emitter test, same settings: Compatibility adds 8-12× less light and a visible halo of about 20 px against more than 70 px. Added light as a share of Forward+'s at `glow_intensity` 1/2/3: ui/confetti 23%/55%/79%, fire/torch 8%/32%/50% (plain emitter: 9-12% / ~25% at 1/2, 43-56% at 4); large flames whiten with it.
+- **Dark crush (Godot).** `post.glsl`'s polynomial sRGB conversion (`tonemap_inc.glsl`) is not invertible near black, so any enabled glow darkens values below ~0.15 and clips those under ~0.05 to 0: grey 0.0625 shows 11/255 instead of 16, the 0.012/0.014/0.025 ground shows 0/0/0 instead of 3/4/6 (also with `hdr_2d` off).
+- **Translucency (Godot).** Forward+ `hdr_2d` blends in linear light, Compatibility in gamma space; weather/fog is 57 vs 34 of 255 with glow off, and equal (3 levels of difference) with `hdr_2d` off.
+
+Mean |difference| Compatibility vs Forward+ (0-255 per channel, 1280×720, one frame per effect):
+
+| effect | glow off | glow on | `hdr_2d` off |
+|---|---|---|---|
+| fire/torch | 0.11 | 5.61 | 4.29 |
+| explosions/nuke (frame 8) | 2.72 | 9.49 | 2.00 |
+| ui/confetti | 0.08 | 6.24 | 4.29 |
+| holy/smite | 0.01 | 4.81 | 4.35 |
+| critters/bird (control) | 0.02 | 4.33 | 4.32 |
+| weather/fog (control) | 8.08 | 11.28 | 3.34 |
+
+Decision: no plugin or shader change. Documented in the plugin README ("Compatibility looks different from Forward+") with the settings that reduce it. Previews (CLI, Studio, gallery) model Forward+.
+
 ## Contracts
 
 - `EMIT_MAX = 2.0`. Sheet byte `u8 = round(clamp(s / EMIT_MAX, 0, 1) · 255)`, so 128 ≈ 1.0. `s` = the product of nested `glowing` strengths × the effect's `light` option (`Painter::light_k`), as the halo used.
@@ -65,6 +89,6 @@ Continue only if cost and look are acceptable to the owner.
 ## Open questions
 
 - Preview zoom: `GLOW_ZOOM` is fixed at 4. Studio should read the game's zoom from the project's settings and apply it; the CLI and gallery stay at 4 until they have a source for it.
-- Does Compatibility (GL) support 2D HDR and glow in Godot 4.7 the same way? The gate answers it.
+- ~~Does Compatibility (GL) support 2D HDR and glow in Godot 4.7 the same way?~~ It supports them, with a weaker glow and darker darks and translucency than Forward+; see "Compatibility vs Forward+".
 - `EMIT_SCALE` default and whether games can tune it per effect (shader uniform per play via `modulate` or instance uniform).
 - Pixel-art look: bloom at screen resolution is smooth; a low-res viewport keeps it pixelated. Game's choice, documented.

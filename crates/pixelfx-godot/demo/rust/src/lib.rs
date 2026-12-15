@@ -967,20 +967,19 @@ impl Demo {
     }
 }
 
-/// A viewport image as 8-bit sRGB. HDR 2D renders into linear floating point, which a PNG of the raw values would show
-/// too dark; values above 1.0 (what the glow is made of) clip, as they do on a display.
+/// A viewport image as 8-bit sRGB, what a display shows. Forward+ renders HDR 2D into linear floating point, which a
+/// PNG of the raw values would show too dark; Compatibility keeps its HDR buffer sRGB-encoded (Godot's GLES3 glow and
+/// post pass blend and write it as sRGB, and the screen blit copies it unchanged), so encoding it again would wash
+/// every mid-tone out. Values above 1.0 (what the glow is made of) clip, as they do on a display.
 fn srgb8(mut image: Gd<Image>) -> Gd<Image> {
     if !matches!(image.get_format(), Format::RGBH | Format::RGBAH | Format::RGBF | Format::RGBAF) {
         return image;
     }
+    let method = RenderingServer::singleton().get_current_rendering_method().to_string();
+    let linear = method != "gl_compatibility";
     let (w, h) = (image.get_width(), image.get_height());
     image.convert(Format::RGBAF);
     let data = image.get_data();
-    let encode = |linear: f32| {
-        let c = linear.clamp(0.0, 1.0);
-        let s = if c <= 0.003_130_8 { c * 12.92 } else { 1.055 * c.powf(1.0 / 2.4) - 0.055 };
-        (s * 255.0).round() as u8
-    };
     let bytes: Vec<u8> = data
         .as_slice()
         .as_chunks::<4>()
@@ -989,10 +988,39 @@ fn srgb8(mut image: Gd<Image>) -> Gd<Image> {
         .enumerate()
         .map(|(i, f)| {
             let v = f32::from_le_bytes(*f);
-            if i % 4 == 3 { (v.clamp(0.0, 1.0) * 255.0).round() as u8 } else { encode(v) }
+            if i % 4 == 3 { (v.clamp(0.0, 1.0) * 255.0).round() as u8 } else { display_byte(v, linear) }
         })
         .collect();
     Image::create_from_data(w, h, false, Format::RGBA8, &PackedByteArray::from(bytes)).unwrap_or(image)
+}
+
+/// One colour channel of an HDR 2D buffer as the byte a display shows: the buffer's value is linear (`linear`,
+/// Forward+) or already sRGB-encoded (Compatibility), clipped to the displayable range.
+fn display_byte(value: f32, linear: bool) -> u8 {
+    let c = value.clamp(0.0, 1.0);
+    let s = if !linear {
+        c
+    } else if c <= 0.003_130_8 {
+        c * 12.92
+    } else {
+        1.055 * c.powf(1.0 / 2.4) - 0.055
+    };
+    (s * 255.0).round() as u8
+}
+
+#[cfg(test)]
+mod tests {
+    use super::display_byte;
+
+    /// Mid grey is 0.5 in a Compatibility buffer and 0.2142 in a Forward+ one (ramp experiment, docs/designs/runtime-glow.md):
+    /// a screenshot must show the same 128 for both.
+    #[test]
+    fn mid_grey_screenshots_alike_on_both_renderers() {
+        assert_eq!(display_byte(0.5, false), 128);
+        assert_eq!(display_byte(0.2142, true), 128);
+        assert_eq!(display_byte(7.0, false), 255);
+        assert_eq!(display_byte(7.0, true), 255);
+    }
 }
 
 // ---------------------------------------------------------------------------------------------------------------

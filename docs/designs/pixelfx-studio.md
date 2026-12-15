@@ -47,6 +47,7 @@ Agents make this worse and better. The `pixelfx` skill (`skills/pixelfx/SKILL.md
 2.  **Fast rebuild for code edits.** Saving the source, or an agent edit, rebuilds the preview in about a second on the reference machine (measured basis: 0.67 s for a 498-line effect, Decisions and measured basis).
 3.  **The file is the truth.** Every change ends as a minimal, formatting-preserving edit of the effect's `.rs` file in place. No sidecar state, no export step.
 4.  **Same pixels as the registry.** Preview frames are produced by the engine's own `Bake` and are bit-identical to the registry build at default values. This is the core test (Verification).
+    The glow in the preview models Godot's Forward+ 2D glow; Compatibility's is weaker and its darks darker (`docs/designs/runtime-glow.md`, "Compatibility vs Forward+").
 5.  **An agent in the loop.** The author chats with `omp` inside the window. The agent can see the open effect's state and frames, change options and controls, open or create effects, and edit the file with its own tools. The Studio handles no credentials.
 6.  **Failures stay contained.** An effect that panics, loops forever, overflows the stack or shows an error in the window, does not take the Studio down, and does not need a restart.
 7.  **Safe to experiment.** Each agent turn and each write-back can be reverted.

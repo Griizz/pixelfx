@@ -92,6 +92,23 @@ Pixels an effect paints inside `glowing` scopes carry an emission strength. The 
 - `rendering/viewport/hdr_2d = true`. Without it the 2D buffer is 8-bit and the boost clamps: effects look as they do with glow off, only brighter. Costs about +0.2 ms GPU at 200 plays on Forward+.
 - A `WorldEnvironment` with an `Environment` that has `background_mode = Canvas` and glow on, additive, threshold 1.0, intensity 1.0, strength 1.0, bloom 0, `glow_hdr_scale` 2.0, levels 1-4 on and 5-7 off. `demo/main.tscn` is a working one. Both Forward+ and Compatibility support 2D HDR and glow.
 
+### Compatibility looks different from Forward+
+
+The same effects, shaders and sheets give the same colour on both renderers (with glow off, Compatibility and Forward+ screenshots of eight effects differ by 0.0-0.1 grey levels on average, except translucent layers, below). What differs is Godot, not the plugin (measured with Godot 4.7.2, plain GDScript scenes without pixelfx, and the engine sources):
+
+- **Glow is a different, simpler effect.** Compatibility runs a fixed four-level dual-filter blur (levels 1-4 = ½ to 1/16 resolution) on the sRGB-encoded buffer and always blends it with *screen* (`color + glow - color * glow`), the glow clamped to 1.0 (`drivers/gles3/shaders/effects/post.glsl`, `effects/glow.cpp`). `glow_levels/*`, `glow_strength`, `glow_blend_mode`, `glow_mix` and `glow_normalized` have no effect there (`doc/classes/Environment.xml`); only `glow_intensity`, `glow_bloom`, `glow_hdr_threshold`, `glow_hdr_scale` and `glow_hdr_luminance_cap` do. Forward+ blurs in linear light with seven levels and adds. Result at the same settings: the halo is tighter (about 20 px against more than 70 px) and carries 8-12× less light (a 16×16 px emitter adds 54 against 626 on Forward+ in a summed-pixel measure), and the core whitens sooner because screen blending cannot exceed white.
+- **Shadows get darker whenever glow is on.** The post pass converts sRGB to linear and back with polynomial approximations that do not round-trip near black: a 0.0625 grey comes out as 0.045 (11 instead of 16 of 255), 0.125 as 0.117, and anything under about 0.05 as 0. A dark ground (the showcase's 0.012 / 0.014 / 0.025) goes to pure black; the whole picture, not just the effects, is affected. This happens with `hdr_2d` off too, as soon as the environment's glow is enabled.
+- **Translucent layers are darker.** With `hdr_2d` on, Forward+ renders and blends 2D in *linear* light (`Viewport.use_hdr_2d`: "2D rendering will be performed on linear values"); Compatibility keeps its buffer sRGB-encoded and blends in gamma space. A 1/16 white over mid grey is 0.55 on Forward+ and 0.53 on Compatibility; fog, smoke and soft particles over a dark ground come out about 40% darker (weather/fog: 57 against 34 of 255). With `hdr_2d` off both blend in gamma space and match.
+
+Settings that reduce it on Compatibility:
+
+- `glow_intensity` 2-3 (the only gain Compatibility honours). Added light, as a share of Forward+'s: confetti 23% at intensity 1, 55% at 2, 79% at 3; fire/torch 8%, 32%, 50%. Flames whiten (screen blending), so 2 is a good start, 3 only for small sparks and lights.
+- Raise `emit_scale` (`FxConfig::emit_scale` / `Placement::emit_scaled`) only for sparse emitters. At 6-12 the energy matches but large emitters blow out to white blobs.
+- Do not expect to match by tuning `glow_levels`, `glow_strength` or `glow_blend_mode`; they are ignored.
+- Keep scene darks above about 0.1 (sRGB) when glow is on, or accept that they crush.
+
+Screenshots of the demo (`--shot`) are converted to sRGB per renderer: Forward+'s HDR buffer is linear, Compatibility's already sRGB-encoded. A capture that encodes both the same way shows Compatibility washed out (every mid-grey 0.5 stored as 0.73); that was the tool, not the renderer.
+
 The emit scale is how hard the boost is, default 1.5:
 
 ```rust
