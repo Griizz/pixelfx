@@ -240,7 +240,7 @@ function code(fx) {
   const opts = { ...(detail.opts.palette ? { palette: "[…]" } : {}), ...(detail.flip ? { flip: true } : {}) };
   const flag = Object.keys(opts).length ? ` --opts '${JSON.stringify(opts).replace(/"\[…\]"/, "[…]")}'` : "";
   $("#d-code").textContent = [
-    `# a sprite sheet per layer, .png each + .json`,
+    `# a sprite sheet per layer, .png each, a grey .emit.png for each layer that emits light + .json`,
     `pixelfx render ${fx.id} --sheet${flag}`,
     ``,
     `# or everything in one sheet`,
@@ -274,6 +274,8 @@ function sheet() {
   const flat = detail.view === "sheet";
   const baked = flat ? sheet_frames(fx.id, opts) : layer_frames(fx.id, opts);
   const sheets = flat ? [null] : baked.layers, px = baked.take_pixels();
+  // the emission of the layers that emit light, a byte per pixel, n frames of w × h per layer
+  const emitters = flat ? [] : baked.emit_layers, emission = flat ? null : baked.take_emission();
   const [w, h, px0, py0] = [baked.w, baked.h, baked.pivot_x, baked.pivot_y];
   baked.free();
   const cols = Math.min(n, Math.max(1, Math.ceil(Math.sqrt((n * h) / w)))), rows = Math.ceil(n / cols);
@@ -288,8 +290,18 @@ function sheet() {
     const pic = el("img", { src: cv.toDataURL("image/png"), alt: `${m.name} sprite sheet${layer ? `, ${layer} layer` : ""}`, width: cols * w * k, height: rows * h * k });
     return layer ? [el("p", { textContent: `${layer}${layer === "light" ? " (draw additive)" : ""}` }), pic] : [pic];
   });
+  const greys = emitters.map((layer, j) => {
+    const cv = el("canvas", { width: cols * w, height: rows * h }), ctx = cv.getContext("2d"), img = ctx.createImageData(w, h);
+    for (let i = 0; i < n; i++) {
+      const at = (j * n + i) * w * h;
+      for (let p = 0; p < w * h; p++) img.data.set([emission[at + p], emission[at + p], emission[at + p], 255], p * 4);
+      ctx.putImageData(img, (i % cols) * w, Math.floor(i / cols) * h);
+    }
+    const pic = el("img", { src: cv.toDataURL("image/png"), alt: `${m.name} sprite sheet, ${layer} layer emission`, width: cols * w * k, height: rows * h * k });
+    return [el("p", { textContent: `${layer} emission (grey, ${layer}.emit.png: how strongly each pixel emits light, for the game's bloom)` }), pic];
+  });
   const how = flat ? `pixelfx render ${fx.id} --sheet --flat` : `pixelfx render ${fx.id} --sheet`;
-  $("#d-sheet").replaceChildren(...pics.flat(), el("p", { textContent: `${n} frames of ${w} × ${h} px, pivot ${px0}, ${py0}, ${cols} across, ${m.fps} fps, ${m.loop ? "loops" : "plays once"}. Save the images, or run: ${how}` }));
+  $("#d-sheet").replaceChildren(...pics.flat(), ...greys.flat(), el("p", { textContent: `${n} frames of ${w} × ${h} px, pivot ${px0}, ${py0}, ${cols} across, ${m.fps} fps, ${m.loop ? "loops" : "plays once"}. Save the images, or run: ${how}` }));
 }
 function wireDetail() {
   const d = $("#detail");

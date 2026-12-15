@@ -8,7 +8,8 @@
 //!   (`pixels_ptr()`, `w * h * 4` bytes), which the page copies into its ImageData. `view` shows one sheet, the
 //!   layers put together or one layer.
 //! - `sheet_frames(id, opts)`: an effect's frames on transparency as one sheet (the gallery's "one sheet" export);
-//!   `layer_frames(id, opts)` the same per layer (its default export), with the names of the layers baked.
+//!   `layer_frames(id, opts)` the same per layer (its default export), with the names of the layers baked and the
+//!   emission (R8) of those that emit light.
 //!
 //! Options cross as JSON objects (`{ x, y, flip, seed, palette, … }`) and are read like `createFx` reads them.
 
@@ -16,6 +17,7 @@ use pixelfx::core::act::{act_bounds, create_act, ActDraw, ActInstance};
 use pixelfx::core::actor::{actor_alpha_of, draw_actor, stock_actor};
 use pixelfx::core::bake::Bake;
 use pixelfx::core::color::pal;
+use pixelfx::core::emission::layer_emit;
 use pixelfx::core::fx::{clear_frame, composite, composite_layers, create_frame, create_fx, create_split_frame, painter_for, Bg, Effect, Frame, FxInstance, Opts};
 use pixelfx::core::js::{self, Json};
 use pixelfx::core::painter::{Layer, Pass};
@@ -265,10 +267,15 @@ pub fn sheet_frames(id: &str, options: &str) -> Result<SheetFrames, JsError> {
 
 /// The sheets of `layer_frames`: `layers`, their names, the cell (`w`, `h`, `pivot_x`, `pivot_y`) and the pixels
 /// (`take_pixels()`, which moves them out), for each layer in turn its `n` frames back to back as straight-alpha RGBA
-/// (light opaque where lit).
+/// (light opaque where lit). The layers that emit light in any frame are `emit_layers`, in the same order, and
+/// `take_emission()` moves out their emission: for each in turn its `n` frames back to back, a cell being `w * h`
+/// bytes (R8, the same crop as the colour cells; 255 stands for `EMIT_MAX`, see `core::emission`). Neither includes
+/// bloom: the cells of `Live` do.
 #[wasm_bindgen]
 pub struct LayerFrames {
     layers: Vec<String>,
+    emit_layers: Vec<String>,
+    emission: Vec<u8>,
     sheet: SheetFrames,
 }
 
@@ -297,21 +304,33 @@ impl LayerFrames {
     pub fn take_pixels(&mut self) -> Vec<u8> {
         self.sheet.take_pixels()
     }
+    #[wasm_bindgen(getter)]
+    pub fn emit_layers(&self) -> Vec<String> {
+        self.emit_layers.clone()
+    }
+    pub fn take_emission(&mut self) -> Vec<u8> {
+        std::mem::take(&mut self.emission)
+    }
 }
 
 /// The frames of a sprite sheet per layer, the way `pixelfx render --sheet` bakes them: the layers the effect drew
 /// on, in `Layer::ALL` order, empty layers left out. A layer first drawn at frame `i` starts with `i` empty frames.
-/// Every cell is the union of the drawn pixels of all frames and layers plus 1 px.
+/// Every cell is the union of the drawn pixels of all frames and layers plus 1 px. The emission of the layers that
+/// emit comes with them (`LayerFrames`).
 #[wasm_bindgen]
 pub fn layer_frames(id: &str, options: &str) -> Result<LayerFrames, JsError> {
     let mut bake = Bake::new(effect(id)?, &RenderOpts { options: Some(opts(options)?), ..RenderOpts::default() });
     let ((bw, bh), n, origin) = (bake.size(), bake.frames(), bake.origin());
-    let frames: Vec<_> = bake.by_ref().collect();
-    let crop = Crop::fit(bw, bh, origin, frames.iter().flatten().map(|(_, rgba)| rgba.as_slice()));
-    let sz = crop.w * crop.h * 4;
+    let mut frames = Vec::with_capacity(n);
+    while bake.step() {
+        frames.push((bake.rgba(), Layer::ALL.map(|l| layer_emit(bake.frame(), l))));
+    }
+    let crop = Crop::fit(bw, bh, origin, frames.iter().flat_map(|(f, _)| f).map(|(_, rgba)| rgba.as_slice()));
+    let (sz, ez) = (crop.w * crop.h * 4, crop.w * crop.h);
     // a layer's n frames back to back, allocated when it is first drawn on
     let mut sheets: [Vec<u8>; 4] = Default::default();
-    for (i, frame) in frames.iter().enumerate() {
+    let mut emits: [Vec<u8>; 4] = Default::default();
+    for (i, (frame, emit)) in frames.iter().enumerate() {
         for (l, rgba) in frame {
             let k = Layer::ALL.iter().position(|a| a == l).unwrap();
             if sheets[k].is_empty() {
@@ -319,7 +338,18 @@ pub fn layer_frames(id: &str, options: &str) -> Result<LayerFrames, JsError> {
             }
             sheets[k][i * sz..(i + 1) * sz].copy_from_slice(&crop.rgba(rgba, bw));
         }
+        for (k, e) in emit.iter().enumerate() {
+            let Some(e) = e else { continue };
+            if emits[k].is_empty() {
+                emits[k] = vec![0u8; n * ez];
+            }
+            let mut at = i * ez;
+            for y in crop.y..crop.y + crop.h {
+                emits[k][at..at + crop.w].copy_from_slice(&e[y * bw + crop.x..y * bw + crop.x + crop.w]);
+                at += crop.w;
+            }
+        }
     }
-    let layers = Layer::ALL.iter().zip(&sheets).filter(|(_, s)| !s.is_empty()).map(|(l, _)| l.name().into()).collect();
-    Ok(LayerFrames { layers, sheet: SheetFrames { w: crop.w, h: crop.h, pivot: crop.pivot(origin), pixels: sheets.concat() } })
+    let names = |s: &[Vec<u8>; 4]| Layer::ALL.iter().zip(s).filter(|(_, s)| !s.is_empty()).map(|(l, _)| l.name().into()).collect();
+    Ok(LayerFrames { layers: names(&sheets), emit_layers: names(&emits), emission: emits.concat(), sheet: SheetFrames { w: crop.w, h: crop.h, pivot: crop.pivot(origin), pixels: sheets.concat() } })
 }

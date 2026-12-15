@@ -72,7 +72,7 @@ A few more `Meta` fields describe the looks a game can bake. All default through
 A game can draw an effect in four layers: `Back` (marks on the ground or wall: scorch, cracks, stains, pools,
 shadows, circles on the floor, the far side of a ring round the character), `Base` (the effect itself), `Front`
 (smoke, steam, mist, dust clouds, spray, sparks) and `Light` (glow, added last). `p.on(Layer::Back)` sends what is
-painted next to that layer; glow and light go to `Light` by themselves. The back pass starts on `Back`, the front pass
+painted next to that layer; raw lights (`p.light`) go to `Light` by themselves, and glow is emission on the colour layer the glowing pixels are drawn on (`<layer>.emit.png`). The back pass starts on `Back`, the front pass
 on `Base`, and `ps.draw` puts vapour, dust, smoke and sparks on `Front`. A helper that switches restores the caller's
 layer (`let was = p.layer(); ... p.on(was);`). Outside a layered bake `p.on` does nothing, so it never changes the one
 sheet. The layers an effect draws on are its layers: a layer with no pixels in a look is not written.
