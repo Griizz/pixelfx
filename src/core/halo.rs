@@ -46,10 +46,11 @@ pub(crate) struct Emit {
     /// The cells of the level being gathered, in a grid with a 2-cell margin of empty cells all round; all empty
     /// between levels.
     cells: Vec<Cell>,
-    /// First and last emitting column of each row of `area` (scratch).
-    spans: Vec<(i64, i64)>,
-    /// First and last cell that may hold mass in each row of the grid (scratch).
-    runs: Vec<(usize, usize)>,
+    /// The emitting pixels of `area`, row by row (scratch).
+    pixels: Vec<Pixel>,
+    /// A bit per cell of the grid, a row of the grid per `ceil(gw / 64)` words: set where the cell holds mass; all
+    /// clear between levels.
+    occupied: Vec<u64>,
     /// The tent weight of each column of the cell being splatted (scratch).
     tx: Vec<f32>,
 }
@@ -61,6 +62,14 @@ struct Cell {
     /// Sum of mass times the offset of the pixel's centre from the cell's near corner.
     ox: f32,
     oy: f32,
+}
+
+/// An emitting pixel: its index in the frame buffers and its column and row.
+#[derive(Clone, Copy, Debug)]
+struct Pixel {
+    i: usize,
+    x: i64,
+    y: i64,
 }
 
 const NO_LIT: (i32, i32) = (i32::MAX, i32::MIN);
@@ -75,8 +84,8 @@ impl Emit {
             lit: Dirty::EMPTY,
             lit_x: Vec::new(),
             cells: Vec::new(),
-            spans: Vec::new(),
-            runs: Vec::new(),
+            pixels: Vec::new(),
+            occupied: Vec::new(),
             tx: Vec::new(),
         }
     }
@@ -134,18 +143,18 @@ fn gather(p: &Painter, e: &mut Emit, area: Rect) {
     let (phx, phy) = p.phase();
     // frame pixel (x, y) is at screen (x + fox, y + foy); cell i of level s covers screen [i * s + phx, ..)
     let (ax0, ay0, ax1, ay1) = (area.x as i64, area.y as i64, (area.x + area.w - 1) as i64, (area.y + area.h - 1) as i64);
-    let Emit { rgb, mass, acc: [acc_r, acc_g, acc_b], lit, lit_x, cells, spans, runs, tx: txs, .. } = e;
+    let Emit { rgb, mass, acc: [acc_r, acc_g, acc_b], lit, lit_x, cells, pixels, occupied, tx: txs, .. } = e;
     if lit_x.len() < h as usize {
         lit_x.resize(h as usize, NO_LIT);
     }
-    spans.clear();
+    pixels.clear();
     for y in ay0..=ay1 {
-        let row = &mass[(y * w + ax0) as usize..=(y * w + ax1) as usize];
-        let first = row.iter().position(|&m| m > 0.0);
-        spans.push(match first {
-            Some(f) => (ax0 + f as i64, ax0 + row.iter().rposition(|&m| m > 0.0).unwrap() as i64),
-            None => (1, 0),
-        });
+        let at = (y * w) as usize;
+        for x in ax0..=ax1 {
+            if mass[at + x as usize] > 0.0 {
+                pixels.push(Pixel { i: at + x as usize, x, y });
+            }
+        }
     }
     for lvl in 0..LEVELS {
         // cells are powers of two wide: a shift is the floor division, a mask the euclidean remainder
@@ -157,105 +166,97 @@ fn gather(p: &Painter, e: &mut Emit, area: Rect) {
         let gw = (((ax1 + fox - phx) >> lvl) - cx0 + 1) as usize;
         let gh = (((ay1 + foy - phy) >> lvl) - cy0 + 1) as usize;
         let pw = gw + 4;
+        let ow = gw.div_ceil(64);
         if cells.len() < pw * (gh + 4) {
             cells.resize(pw * (gh + 4), Cell::default());
         }
-        runs.clear();
-        runs.resize(gh, (usize::MAX, 0));
-        for y in ay0..=ay1 {
-            let (xa, xb) = spans[(y - ay0) as usize];
-            if xa > xb {
-                continue;
-            }
-            let sy = y + foy - phy;
-            let cy = ((sy >> lvl) - cy0) as usize;
-            let oy = (sy & mask) as f32 + 0.5;
-            let row = &mut cells[(cy + 2) * pw + 2..(cy + 3) * pw - 2];
-            let (ca, cb) = ((((xa + fox - phx) >> lvl) - cx0) as usize, (((xb + fox - phx) >> lvl) - cx0) as usize);
-            let run = &mut runs[cy];
-            *run = (run.0.min(ca), run.1.max(cb));
-            for x in xa..=xb {
-                let i = (y * w + x) as usize;
-                let m = mass[i];
-                if m <= 0.0 {
-                    continue;
-                }
-                let sx = x + fox - phx;
-                let c = &mut row[((sx >> lvl) - cx0) as usize];
-                let rgb = rgb[i];
-                c.m += m;
-                c.e[0] += rgb[0];
-                c.e[1] += rgb[1];
-                c.e[2] += rgb[2];
-                c.ox += m * ((sx & mask) as f32 + 0.5);
-                c.oy += m * oy;
-            }
+        if occupied.len() < ow * gh {
+            occupied.resize(ow * gh, 0);
+        }
+        for &Pixel { i, x, y } in pixels.iter() {
+            let (sx, sy) = (x + fox - phx, y + foy - phy);
+            let (cx, cy) = (((sx >> lvl) - cx0) as usize, ((sy >> lvl) - cy0) as usize);
+            occupied[cy * ow + (cx >> 6)] |= 1 << (cx & 63);
+            let c = &mut cells[(cy + 2) * pw + cx + 2];
+            let (m, rgb) = (mass[i], rgb[i]);
+            c.m += m;
+            c.e[0] += rgb[0];
+            c.e[1] += rgb[1];
+            c.e[2] += rgb[2];
+            c.ox += m * ((sx & mask) as f32 + 0.5);
+            c.oy += m * ((sy & mask) as f32 + 0.5);
         }
         let norm = 9.0 * MU[lvl];
         for gy in 0..gh {
-            let (ga, gb) = runs[gy];
-            if ga > gb {
-                continue;
-            }
-            for gx in ga..=gb {
-                let c = cells[(gy + 2) * pw + gx + 2];
-                if c.m <= 0.0 {
-                    continue;
-                }
-                // the margin cells are empty, so a block reaching past the grid adds nothing
-                let mut sum = 0.0f32;
-                for dy in 0..5usize {
-                    let ty = (3 - (dy as i64 - 2).abs()) as f32;
-                    let block = &cells[(gy + dy) * pw + gx..][..5];
-                    for (dx, n) in block.iter().enumerate() {
-                        sum += n.m * ((3 - (dx as i64 - 2).abs()) as f32 * ty);
-                    }
-                }
-                let g = gate(sum / norm);
-                if g <= 0.0 {
-                    continue;
-                }
-                let wgt = GAIN[lvl] * g / sum.max(norm);
-                // the centroid, from the cell's near corner (frame pixels): exact whatever the frame origin
-                let (rx, ry) = (c.ox / c.m, c.oy / c.m);
-                let left = (cx0 + gx as i64) * s + phx - fox;
-                let top = (cy0 + gy as i64) * s + phy - foy;
-                let (wr, wg, wb) = (wgt * c.e[0], wgt * c.e[1], wgt * c.e[2]);
-                let (x0, x1) = ((left - 3 * s).max(0), (left + 4 * s).min(w - 1));
-                let (y0, y1) = ((top - 3 * s).max(0), (top + 4 * s).min(h - 1));
-                if x0 > x1 || y0 > y1 {
-                    continue;
-                }
-                // the tent is positive over one run of columns: keep just that run
-                txs.clear();
-                txs.extend((x0..=x1).map(|x| 3.0 - ((x - left) as f32 + 0.5 - rx).abs() * inv));
-                let Some(lo) = txs.iter().position(|&t| t > 0.0) else { continue };
-                let hi = txs.iter().rposition(|&t| t > 0.0).unwrap();
-                let txs = &txs[lo..=hi];
-                let n = txs.len();
-                let (lx0, lx1) = ((x0 + lo as i64) as i32, (x0 + hi as i64) as i32);
-                for y in y0..=y1 {
-                    let ty = 3.0 - ((y - top) as f32 + 0.5 - ry).abs() * inv;
-                    if ty <= 0.0 {
+            for wi in 0..ow {
+                let mut bits = occupied[gy * ow + wi];
+                while bits != 0 {
+                    let gx = wi * 64 + bits.trailing_zeros() as usize;
+                    bits &= bits - 1;
+                    let c = cells[(gy + 2) * pw + gx + 2];
+                    if c.m <= 0.0 {
                         continue;
                     }
-                    lit.grow(lx0, y as i32, lx1, y as i32);
-                    let r = &mut lit_x[y as usize];
-                    *r = (r.0.min(lx0), r.1.max(lx1));
-                    let base = (y * w + x0) as usize + lo;
-                    let (ar, ag, ab) = (&mut acc_r[base..base + n], &mut acc_g[base..base + n], &mut acc_b[base..base + n]);
-                    for (((r, g), b), &tx) in ar.iter_mut().zip(ag.iter_mut()).zip(ab.iter_mut()).zip(txs) {
-                        let t = tx * ty;
-                        *r += wr * t;
-                        *g += wg * t;
-                        *b += wb * t;
+                    // the margin cells are empty, so a block reaching past the grid adds nothing
+                    let mut sum = 0.0f32;
+                    for dy in 0..5usize {
+                        let ty = (3 - (dy as i64 - 2).abs()) as f32;
+                        let block = &cells[(gy + dy) * pw + gx..][..5];
+                        for (dx, n) in block.iter().enumerate() {
+                            sum += n.m * ((3 - (dx as i64 - 2).abs()) as f32 * ty);
+                        }
+                    }
+                    let g = gate(sum / norm);
+                    if g <= 0.0 {
+                        continue;
+                    }
+                    let wgt = GAIN[lvl] * g / sum.max(norm);
+                    // the centroid, from the cell's near corner (frame pixels): exact whatever the frame origin
+                    let (rx, ry) = (c.ox / c.m, c.oy / c.m);
+                    let left = (cx0 + gx as i64) * s + phx - fox;
+                    let top = (cy0 + gy as i64) * s + phy - foy;
+                    let (wr, wg, wb) = (wgt * c.e[0], wgt * c.e[1], wgt * c.e[2]);
+                    let (x0, x1) = ((left - 3 * s).max(0), (left + 4 * s).min(w - 1));
+                    let (y0, y1) = ((top - 3 * s).max(0), (top + 4 * s).min(h - 1));
+                    if x0 > x1 || y0 > y1 {
+                        continue;
+                    }
+                    // the tent is positive over one run of columns: keep just that run
+                    txs.clear();
+                    txs.extend((x0..=x1).map(|x| 3.0 - ((x - left) as f32 + 0.5 - rx).abs() * inv));
+                    let Some(lo) = txs.iter().position(|&t| t > 0.0) else { continue };
+                    let hi = txs.iter().rposition(|&t| t > 0.0).unwrap();
+                    let txs = &txs[lo..=hi];
+                    let n = txs.len();
+                    let (lx0, lx1) = ((x0 + lo as i64) as i32, (x0 + hi as i64) as i32);
+                    for y in y0..=y1 {
+                        let ty = 3.0 - ((y - top) as f32 + 0.5 - ry).abs() * inv;
+                        if ty <= 0.0 {
+                            continue;
+                        }
+                        lit.grow(lx0, y as i32, lx1, y as i32);
+                        let r = &mut lit_x[y as usize];
+                        *r = (r.0.min(lx0), r.1.max(lx1));
+                        let base = (y * w + x0) as usize + lo;
+                        let (ar, ag, ab) = (&mut acc_r[base..base + n], &mut acc_g[base..base + n], &mut acc_b[base..base + n]);
+                        for (((r, g), b), &tx) in ar.iter_mut().zip(ag.iter_mut()).zip(ab.iter_mut()).zip(txs) {
+                            let t = tx * ty;
+                            *r += wr * t;
+                            *g += wg * t;
+                            *b += wb * t;
+                        }
                     }
                 }
             }
         }
-        for (gy, &(ga, gb)) in runs.iter().enumerate() {
-            if ga <= gb {
-                cells[(gy + 2) * pw + ga + 2..=(gy + 2) * pw + gb + 2].fill(Cell::default());
+        for gy in 0..gh {
+            for wi in 0..ow {
+                let mut bits = std::mem::take(&mut occupied[gy * ow + wi]);
+                while bits != 0 {
+                    let gx = wi * 64 + bits.trailing_zeros() as usize;
+                    bits &= bits - 1;
+                    cells[(gy + 2) * pw + gx + 2] = Cell::default();
+                }
             }
         }
     }
