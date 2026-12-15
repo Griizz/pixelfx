@@ -71,12 +71,43 @@ A few more `Meta` fields describe the looks a game can bake. All default through
 
 A game can draw an effect in four layers: `Back` (marks on the ground or wall: scorch, cracks, stains, pools,
 shadows, circles on the floor, the far side of a ring round the character), `Base` (the effect itself), `Front`
-(smoke, steam, mist, dust clouds, spray, sparks) and `Light` (glow, added last). `p.on(Layer::Back)` sends what is
-painted next to that layer; raw lights (`p.light`) go to `Light` by themselves, and glow is emission on the colour layer the glowing pixels are drawn on (`<layer>.emit.png`). The back pass starts on `Back`, the front pass
+(smoke, steam, mist, dust clouds, spray, sparks) and `Light` (raw additive light only, added last). `p.on(Layer::Back)` sends what is
+painted next to that layer; raw lights (`p.light`, `p.glow*`) go to `Light` by themselves. Glow (see "Glow") is not light: it is emission on the colour layer the glowing pixels are drawn on (`<layer>.emit.png`). The back pass starts on `Back`, the front pass
 on `Base`, and `ps.draw` puts vapour, dust, smoke and sparks on `Front`. A helper that switches restores the caller's
 layer (`let was = p.layer(); ... p.on(was);`). Outside a layered bake `p.on` does nothing, so it never changes the one
 sheet. The layers an effect draws on are its layers: a layer with no pixels in a look is not written.
 `pixelfx render <id>` shows the layers in `layers.png`.
+
+## Glow
+
+Glow is what the game blooms: a pixel marked as emitting is brightened in its own hue at runtime and Godot's 2D glow
+spreads it. It is not baked light. Effects do it like `fire/torch`, `explosions/small-explosion`, `holy/heal` and
+`ui/confetti`:
+
+- **Mark the emitter.** Wrap what emits in `p.glowing(k, |p| ...)`; `k` is the strength (1 is the Glow control's
+  default, 2 its top). Scopes nest and strengths multiply; `k <= 0` marks nothing. Pass a closure that draws the
+  flames, sparks, runes, not the whole frame.
+- **One control per emitting group.** Add `Control::glow("<group_slug>_glow", "<Group>")` (`ControlKind::Glow`: 0 to 2
+  in steps of 0.1, default 1 in the effect's defaults, 0 is off) to the segment that emits, read it with
+  `o.num("..._glow")` and pass it as `k`. Segments that do not emit get no glow control, and a light with no group
+  joins the effect's first group.
+- **Emission follows colour.** It is recorded per pixel on the colour layer the pixel lands on. A plain pixel drawn
+  over a glowing one clears its glow; a translucent one dims it in proportion to its alpha. Draw order therefore
+  decides what glows: paint the emitter after what covers it, or keep the cover off its layer.
+- **Smoke and other cover on its own layer.** The Godot glow pass of a layer draws above all the colour of that
+  layer, so smoke on the same layer as flames would not hide their glow. Put non-emitting cover on `Front` (or the
+  layer above the emitter) with `p.on(Layer::Front)`.
+- **Raw lights are for light with no drawn source:** a pool on the floor, a wash over the scene, light on the actor.
+  `lights.add`, `p.light` and `p.glow*` go to the `Light` layer, which stays a baked additive sheet; scale their
+  strength by the group's glow value so the control turns them off too. Anything that has pixels of its own uses
+  `glowing` instead.
+- **Check.** `pixelfx check` validates the control (`Glow` defaults outside 0 to 2 in tenths are errors) and bakes
+  each glow control at 0 and at 2 in its `--extremes` pass, so fit and layer problems at either end show up. It has
+  no glow-specific warning otherwise.
+- **See it.** Contact sheets, Studio and the gallery show the bloom preview; `--sheet` writes `<id>.<layer>.emit.png`
+  beside each emitting colour layer. The previews model Godot's glow at 4 screen pixels per art pixel (`GLOW_ZOOM`),
+  so a game showing art at another zoom gets a wider (lower zoom) or narrower (higher zoom) glow than the preview.
+  Studio will read the zoom from the project's settings; until then it is fixed at 4.
 
 ## Two kinds of effect
 
@@ -221,9 +252,9 @@ order, unknown pose fields, loop seams and hands that teleport.
 - `Particles::new(ParticlesOpts { rng: Some(r.clone()), ground: Some(Box::new(|x| floor_y)), sparks: Some(vec![head..tail colors]), haze: Some(color), ..Default::default() })`,
   `ps.spawn(kind, x, y, vx, vy, life, color, size, delay, flags)` (usually `WHITE, 1.0, 0.0, 0`), `ps.update(dt)`,
   `ps.draw(p, None)` or `Some(Pass::Back)`/`Some(Pass::Front)`. Things that land: `ps.update_with(dt, |x, y| ...)`.
-  Kinds `P::*`: `SPARK` (speed-stretched two-tone streak, gravity, bounces on the floor, glows), `MOTE` (streak
+  Kinds `P::*`: `SPARK` (speed-stretched two-tone streak, gravity, bounces on the floor; emits inside `p.glowing`), `MOTE` (streak
   with a dark tail, dithers out), `STREAK` (accelerating dotted line: gathering energy), `FLAKE` (drifting
-  speck, a cross when big), `VAPOUR` (soft translucent puff that swells and thins, optional haze glow), `DUST`
+  speck, a cross when big), `VAPOUR` (soft translucent puff that swells and thins, optional haze, raw light scaled by the group's glow value), `DUST`
   (denser puff), `SMOKE` (three soft discs, lit cap, rises and sways; color 0 uses `SMOKE_RAMP`), `FIRE`
   (a ball of flame cooling down `FIRE_RAMP` as it rises; flag `PF::SMOKES` turns it to smoke when it dies,
   `PF::BIG` for bigger slower smoke), `BRAND` (burning chunk that trails flame and lands through `update_with`), `GRIT`
@@ -257,7 +288,8 @@ unless said). Where a color or alpha may vary, pass a closure instead of a value
 | `p.arc(x, y, r, w, a0, a1, c, a)` | band of a ring, `w` may taper `\|u: f64\|` |
 | `p.shade(x0, y0, x1, y1, \|x, y, out\| ...)` | per-pixel shader: return a color, or 0 and set `out.c out.a out.l out.k`; x, y are pixel centers |
 | `p.each(x0, y0, x1, y1, \|p, lx, ly, sx, sy\| ...)` | per-pixel callback that gets the painter |
-| `p.glow(x, y, r, c, k)`, `p.glow_line`, `p.glow_ring`, `p.light(x, y, c, k)` | additive light |
+| `p.glowing(k, \|p\| ...)` | marks the pixels drawn inside as emitting at strength `k` (see "Glow") |
+| `p.glow(x, y, r, c, k)`, `p.glow_line`, `p.glow_ring`, `p.light(x, y, c, k)` | raw additive light on the `Light` layer, not emission: only for light with no drawn source (see "Glow") |
 | `p.sprite(ROWS, &[('w', WHITE), ...], x, y, &SpriteOpts { scale, a, flip, flip_y, tint, .. })` | sprite from strings |
 | `p.text(&s, x, y, c, &TextOpts { font, scale, align, outline, shadow, a, .. })`, `p.measure` | pixel text (`"mini"` 3x5, `"big"` 5x7; use `scale: 2.0` at this size) |
 | `p.mask(m, x, y, c, a)`, `p.outline(m, x, y, c, a)`, `p.get(x, y)` | silhouettes; read back a pixel |

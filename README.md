@@ -84,6 +84,9 @@ top; 0 is none). Layers that never emit have none. The sheets themselves hold no
 that is `rendering/viewport/hdr_2d` on, a `WorldEnvironment` with glow enabled, and the plugin's shader, which brightens
 each pixel in its own hue by its emission so the built-in glow blooms it. Engines without such a pass can ignore the
 emission sheets and draw the colour sheets as they are.
+The previews (CLI, Studio, gallery) model Godot's glow assuming the game shows one art pixel as 4 screen pixels
+(`GLOW_ZOOM`). A game at a lower zoom gets a wider glow in art pixels than the preview, one at a higher zoom a
+narrower one. Studio will read the zoom from the project's settings; until then it is fixed at 4.
 `layers.png` shows the layers apart, each emitting layer's emission, and everything put together (its LAYERED and
 ONE SHEET rows, like the contact sheets, include the bloom the previews add).
 

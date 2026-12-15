@@ -116,7 +116,9 @@ fn boosted(plane: &[f32], w: usize, h: usize, r: Rect) -> Option<Vec<u8>> {
 ///
 /// Godot works at screen resolution. A game shows a pixel of art as `GLOW_ZOOM` screen pixels, so level 0 has two
 /// texels per art pixel and level 3 a quarter of one; the reach of the glow *in art pixels* depends on that zoom and
-/// the previews assume this one (the owner's comparison page uses it too).
+/// the previews (CLI, Studio, gallery) assume this one (the owner's comparison page uses it too). A game that shows
+/// its art at a lower zoom gets a wider glow in art pixels than the preview, at a higher zoom a narrower one. Studio
+/// is to read the zoom from the project's settings; until then it is fixed at 4.
 const GLOW_ZOOM: i32 = 4;
 /// Texels per art pixel of each level as `num / den`: level 0 is half the screen resolution, each level half of the one
 /// before. `GLOW_ZOOM` 4: 2, 1, 1/2, 1/4.
