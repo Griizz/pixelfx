@@ -466,6 +466,7 @@ fn draw_shell(p: &mut Painter, t: f64, o: &Opts, c: &[u32], near: bool) {
     let sk = clamp01((ph - 0.72) / 0.26);
     let scan_lat = -0.2 + sk * 2.0;
     let scan_k = js::sin(PI * sk);
+    p.glowing(dg, |p| {
     for q in if near { n_list } else { f_list } {
         let ff = q.rim * q.rim;
         // the ripples: a front racing out over the sphere from each hit, the plates behind it still humming
@@ -496,22 +497,24 @@ fn draw_shell(p: &mut Painter, t: f64, o: &Opts, c: &[u32], near: bool) {
         let sc = scan_k * js::exp(-js::pow((q.lat - scan_lat) / 0.09, 2.0));
         if !near {
             // the far side, seen through the glass: dim seams, a breath of tint
-            if q.seam {
-                p.blend(q.x + 0.5, q.y + 0.5, if rp > 0.3 { c[5] } else { c[3] }, clamp01(0.18 + 0.25 * ff + 0.6 * rp + 0.3 * sc));
-            } else {
-                p.blend(q.x + 0.5, q.y + 0.5, c[2], 0.04 + 0.06 * ff + 0.15 * rp);
-            }
+            p.glowing(0.0, |p| {
+                if q.seam {
+                    p.blend(q.x + 0.5, q.y + 0.5, if rp > 0.3 { c[5] } else { c[3] }, clamp01(0.18 + 0.25 * ff + 0.6 * rp + 0.3 * sc));
+                } else {
+                    p.blend(q.x + 0.5, q.y + 0.5, c[2], 0.04 + 0.06 * ff + 0.15 * rp);
+                }
+            });
             continue;
         }
         if q.sil < 1.15 {
             // the rim: a hard bright edge, whiter where the light catches it
             let lit = -q.sx * 0.55 + q.sy * 0.85;
-            p.glowing(dg, |p| p.px(q.x, q.y, if rp > 0.4 || lit > 0.8 { WHITE } else if lit > 0.3 { c[6] } else { c[5] }));
+            p.px(q.x, q.y, if rp > 0.4 || lit > 0.8 { WHITE } else if lit > 0.3 { c[6] } else { c[5] });
             continue;
         }
         if hot >= 2.0 {
             // the hero frame: the struck plates go white
-            p.glowing(dg, |p| p.px(q.x, q.y, if q.seam { c[6] } else { WHITE }));
+            p.px(q.x, q.y, if q.seam { c[6] } else { WHITE });
             continue;
         }
         if q.seam {
@@ -525,13 +528,11 @@ fn draw_shell(p: &mut Painter, t: f64, o: &Opts, c: &[u32], near: bool) {
             } else {
                 c[4]
             };
-            p.glowing(dg, |p| {
-                if ii > 0.36 {
-                    p.px(q.x, q.y, col);
-                } else {
-                    p.blend(q.x + 0.5, q.y + 0.5, col, 0.3 + ii);
-                }
-            });
+            if ii > 0.36 {
+                p.px(q.x, q.y, col);
+            } else {
+                p.blend(q.x + 0.5, q.y + 0.5, col, 0.3 + ii);
+            }
         } else {
             // the glass: thin face-on, thicker toward the rim, a lit top-left edge on every plate
             let a = 0.05 + 0.34 * ff * q.rim + 0.1 * js::pow(q.e, 4.0) + (if q.bevel { 0.12 + 0.2 * ff } else { 0.0 }) + 0.35 * gl + 0.1 * sc + 0.3 * rp + 0.6 * hot;
@@ -547,15 +548,17 @@ fn draw_shell(p: &mut Painter, t: f64, o: &Opts, c: &[u32], near: bool) {
                 c[3]
             };
             // only the plates a ripple, a hit or a glint is on throw light
-            p.glowing(if rp > 0.1 || hot > 0.0 || gl > 0.0 { dg } else { 0.0 }, |p| p.blend(q.x + 0.5, q.y + 0.5, col, clamp01(a)));
+            p.glowing(if rp > 0.1 || hot > 0.0 || gl > 0.0 { 1.0 } else { 0.0 }, |p| p.blend(q.x + 0.5, q.y + 0.5, col, clamp01(a)));
         }
     }
+    });
 }
 
 // the dome's foot: a ring on the floor with emitters round it, chasing
 fn draw_foot(p: &mut Painter, t: f64, c: &[u32], big_r: f64, near: bool, n: usize, dg: f64) {
     let keep = |g: f64| (js::sin(g) >= 0.0) == near;
-    p.glowing(dg, |p| band(p, 0.0, 0.0, big_r + 1.0, SA, 2.0, 1.0, &[c[1], c[3], c[5], c[6]], keep, false));
+    p.glowing(dg, |p| {
+    band(p, 0.0, 0.0, big_r + 1.0, SA, 2.0, 1.0, &[c[1], c[3], c[5], c[6]], keep, false);
     for i in 0..n {
         let fi = i as f64;
         let g = (fi / n as f64) * TAU + 0.31;
@@ -565,12 +568,11 @@ fn draw_foot(p: &mut Painter, t: f64, c: &[u32], big_r: f64, near: bool, n: usiz
         let x = js::cos(g) * (big_r - 0.5);
         let y = js::sin(g) * big_r * SA;
         let k = 0.5 + 0.5 * js::cos(TAU * (2.0 * (t / D) - fi / 10.0));
-        p.glowing(dg, |p| {
-            p.px(x - 1.0, y, c[2]);
-            p.px(x + 1.0, y, c[2]);
-            p.px(x, y, if k > 0.6 { WHITE } else { c[5] });
-        });
+        p.px(x - 1.0, y, c[2]);
+        p.px(x + 1.0, y, c[2]);
+        p.px(x, y, if k > 0.6 { WHITE } else { c[5] });
     }
+    });
 }
 
 pub fn draw_back(p: &mut Painter, t: f64, o: &Opts) {
@@ -589,6 +591,7 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
     draw_foot(p, t, &c, big_r, true, o.num("emitters") as usize, o.num("dome_glow"));
     let shots = shots();
     let hg = o.num("hit_glow");
+    p.glowing(hg, |p| {
     for s in &shots {
         let age = since(t, s.t, D);
         let [hx, hy, _] = project(big_r, s.lon, s.lat);
@@ -610,12 +613,12 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
                         if pass == 0 {
                             if age < 0.32 {
                                 for [ox, oy] in [[1.0, 0.0], [-1.0, 0.0], [0.0, 1.0], [0.0, -1.0]] {
-                                    p.glowing(hg, |p| p.line(x0 + ox, y0 + oy, x1 + ox, y1 + oy, if age < 0.12 { c[6] } else { c[5] }, k * (1.0 - age / 0.32)));
+                                    p.line(x0 + ox, y0 + oy, x1 + ox, y1 + oy, if age < 0.12 { c[6] } else { c[5] }, k * (1.0 - age / 0.32));
                                 }
                             }
                             continue;
                         }
-                        p.glowing(hg, |p| p.line(x0, y0, x1, y1, if age < 0.12 + u * 0.08 { WHITE } else if age < 0.3 + u * 0.1 { c[6] } else { c[5] }, k));
+                        p.line(x0, y0, x1, y1, if age < 0.12 + u * 0.08 { WHITE } else if age < 0.3 + u * 0.1 { c[6] } else { c[5] }, k);
                     }
                 }
             }
@@ -632,18 +635,17 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
             let [x2, y2] = at(h - 2.0);
             let [x7, y7] = at(h - 7.0);
             let [x16, y16] = at(h - 16.0);
-            p.glowing(hg, |p| {
-                p.line(x16, y16, x7, y7, sp[3], 1.0);
-                p.line(x7, y7, x2, y2, sp[1], 1.0);
-                p.line(x2, y2, x, y, sp[0], 1.0);
-                p.px(x, y, WHITE);
-            });
+            p.line(x16, y16, x7, y7, sp[3], 1.0);
+            p.line(x7, y7, x2, y2, sp[1], 1.0);
+            p.line(x2, y2, x, y, sp[0], 1.0);
+            p.px(x, y, WHITE);
         }
         // the impact: a white star
         if age < 0.14 {
-            p.glowing(hg, |p| sparkle(p, hx, hy, (SPARKLE[0] * (1.0 - age / 0.14) + SPARKLE[1]) * n, c[6], c[5], 0.0));
+            sparkle(p, hx, hy, (SPARKLE[0] * (1.0 - age / 0.14) + SPARKLE[1]) * n, c[6], c[5], 0.0);
         }
     }
+    });
     // the dome's own light has no drawn source: it follows the dome's glow; and what glances off
     let a0 = since(t, shots[0].t, D);
     p.glow(0.0, -big_r * DOME_LIGHT[0], big_r * DOME_LIGHT[1], c[3], (DOME_LIGHT[2] + DOME_LIGHT[3] * js::max(0.0, 1.0 - a0 * 2.0)) * o.num("dome_glow"));

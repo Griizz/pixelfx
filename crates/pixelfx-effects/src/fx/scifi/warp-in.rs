@@ -111,7 +111,7 @@ const GUIDE_PX: f64 = 8.0;
 const SCAN_PX: f64 = 40.0;
 const BODY_PX: f64 = 120.0;
 const FLARE_PX: f64 = 40.0;
-const WAVE_PX: f64 = 30.0;
+const WAVE_PX: f64 = 60.0;
 // what is thrown up: a streak, a spark, a star, a mote
 const BIT_PX: f64 = 6.0;
 
@@ -496,7 +496,7 @@ impl WarpIn {
         for &t0 in &self.rings {
             let k = (t - t0 - 0.5) / 0.35;
             if (0.0..1.0).contains(&k) {
-                band(p, 0.0, 0.0, ww * (FLOOR_RING[0] + FLOOR_RING[1] * ease::out_cubic(k)), FLAT, 1.5, 1.0 - k, &[c[3], c[4], c[5], c[6]], keep, false);
+                p.glowing(0.0, |p| band(p, 0.0, 0.0, ww * (FLOOR_RING[0] + FLOOR_RING[1] * ease::out_cubic(k)), FLAT, 1.5, 1.0 - k, &[c[3], c[4], c[5], c[6]], keep, false));
             }
         }
         for [d, s] in [[0.0, 1.0], [0.08, 0.65]] {
@@ -523,7 +523,7 @@ impl WarpIn {
             let a = t - b.ts;
             if a < 0.0 {
                 if b.edge && rand!(b.x, b.y, blink) < 0.6 {
-                    p.dot(b.x, b.y, c[1], 0.8 * smooth(SCAN0 - 0.25, SCAN0 - 0.05, t));
+                    p.glowing(0.0, |p| p.dot(b.x, b.y, c[1], 0.8 * smooth(SCAN0 - 0.25, SCAN0 - 0.05, t)));
                 }
                 continue;
             }
@@ -748,6 +748,7 @@ impl Sim for WarpIn {
     }
     fn draw_back(&mut self, p: &mut Painter, _t: f64, _o: &Opts) {
         let (t, c) = (self.t, &self.c);
+        p.glowing(1.0, |p| {
         self.floor(p, false);
         p.glowing(self.bg, |p| self.ring(p, false));
         p.on(Layer::Base);
@@ -772,10 +773,11 @@ impl Sim for WarpIn {
                 if (i / 4) % 2 != 0 {
                     continue;
                 }
-                p.dot(js::cos(g) * rx, js::sin(g) * rx * 0.16, if i % 4 == 0 { WHITE } else { c[5] }, k);
+                p.glowing(0.0, |p| p.dot(js::cos(g) * rx, js::sin(g) * rx * 0.16, if i % 4 == 0 { WHITE } else { c[5] }, k));
             }
         }
         p.on(Layer::Base);
+        });
         p.glowing(1.0, |p| {
             self.ps.draw(p, Some(Pass::Back));
             self.pb.draw(p, Some(Pass::Back));
@@ -784,6 +786,7 @@ impl Sim for WarpIn {
     }
     fn draw(&mut self, p: &mut Painter, _t: f64, o: &Opts) {
         let (t, c) = (self.t, &self.c);
+        p.glowing(1.0, |p| {
         self.hero(p);
         p.glowing(self.bg, |p| self.scanline(p));
         p.glowing(self.bg, |p| self.ring(p, true));
@@ -791,11 +794,12 @@ impl Sim for WarpIn {
         // the set body's outline flares as it lands, then fades
         if (DONE..DONE + 0.3).contains(&t) {
             let a = o.actor().expect("warp-in needs an actor");
-            p.outline(&a.mask, a.x, a.y, c[6], 1.0 - (t - DONE) / 0.3);
+            p.glowing(0.0, |p| p.outline(&a.mask, a.x, a.y, c[6], 1.0 - (t - DONE) / 0.3));
         }
         if t > SLAM && t < SLAM + 0.16 {
             p.glowing(self.lg, |p| sparkle(p, 0.0, -2.0, SLAM_ARM * (1.0 - (t - SLAM) / 0.16), c[6], c[5], 0.0));
         }
+        });
         p.glowing(1.0, |p| {
             self.ps.draw(p, Some(Pass::Front));
             self.pb.draw(p, Some(Pass::Front));

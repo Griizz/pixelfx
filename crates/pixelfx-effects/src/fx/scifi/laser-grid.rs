@@ -201,6 +201,8 @@ fn post(p: &mut Painter, s: f64, h: &[u32], c: &[u32], t: f64, k: &K) {
     let glow = k.glow;
     let x0 = s * PX - POST_IN;
     let bs: Vec<f64> = SLIDE.iter().take(k.slides).map(|b| slide_y(t, b, k.swing)).collect();
+    // the post's metal throws no light; the lamps on it do
+    p.glowing(0.0, |p| {
     let mut y = TOP + 4.0;
     while y < 0.0 {
         let glint = js::max_n(&bs.iter().map(|&by| js::exp(-js::pow((y - by) / 2.5, 2.0))).collect::<Vec<f64>>());
@@ -249,20 +251,24 @@ fn post(p: &mut Painter, s: f64, h: &[u32], c: &[u32], t: f64, k: &K) {
         }
         y += 1.0;
     }
+    });
     p.glowing(glow, |p| {
         p.px(s * IN, TOP + 6.0, WHITE);
         p.px(s * IN, TOP + 5.0, c[5]);
         p.px(s * IN, TOP + 7.0, c[4]);
     });
+    p.glowing(0.0, |p| {
     for i in FOOT[0]..FOOT[1] {
         let fi = i as f64;
         p.px(x0 + fi, -2.0, if i == -3 || i == 10 { h[0] } else { h[4] });
         p.px(x0 + fi, -1.0, if i == -3 || i == 10 { h[0] } else { h[2] });
         p.px(x0 + fi, 0.0, h[1]);
     }
+    });
     // a carriage for each sliding beam, riding the groove
     for &by in &bs {
         let y = js::round(by);
+        p.glowing(0.0, |p| {
         for j in -2..=2 {
             for i in 0..4 {
                 let fi = i as f64;
@@ -279,6 +285,7 @@ fn post(p: &mut Painter, s: f64, h: &[u32], c: &[u32], t: f64, k: &K) {
                 );
             }
         }
+        });
         p.glowing(glow, |p| p.px(s * IN, y, WHITE));
     }
 }
@@ -368,6 +375,7 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
         y += 1.0;
     }
     p.on(Layer::Base);
+    p.glowing(1.0, |p| {
     for s in [-1.0, 1.0] {
         post(p, s, &h, &c, t, &kn);
     }
@@ -406,6 +414,7 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
             p.px(x + 1.0, 0.0, c[6]);
         });
     }
+    });
     p.on(Layer::Base);
     p.glowing(1.0, |p| ghosts(o, &c, &kn).at(t).draw(p, None));
 }

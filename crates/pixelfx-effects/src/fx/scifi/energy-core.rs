@@ -277,12 +277,14 @@ fn plinth(p: &mut Painter, c: &[u32], h: &[u32], t: f64, pulse: f64, cage: f64, 
         }
         0
     });
-    for i in 0..7 {
-        let fi = i as f64;
-        let x = -18.0 + fi * 6.0;
-        let k = 0.5 + 0.5 * js::cos(TAU * (2.0 * (t / D) - fi / 7.0));
-        p.glowing(if k > 0.6 { cage } else { 0.0 }, |p| p.px(x, -3.0, if k > 0.75 { WHITE } else if k > 0.4 { c[5] } else { c[2] }));
-    }
+    p.glowing(cage, |p| {
+        for i in 0..7 {
+            let fi = i as f64;
+            let x = -18.0 + fi * 6.0;
+            let k = 0.5 + 0.5 * js::cos(TAU * (2.0 * (t / D) - fi / 7.0));
+            p.glowing(if k > 0.6 { 1.0 } else { 0.0 }, |p| p.px(x, -3.0, if k > 0.75 { WHITE } else if k > 0.4 { c[5] } else { c[2] }));
+        }
+    });
     // the floor light of the plinth has no drawn source: the core's glow
     p.glow(0.0, PLINTH_Y, PLINTH_GLOW[0], c[4], (PLINTH_GLOW[1] + PLINTH_GLOW[2] * pulse) * core);
 }
@@ -400,7 +402,7 @@ fn core(p: &mut Painter, t: f64, c: &[u32], r: f64, pulse: f64, seed: f64) {
     p.px(-r * 0.45 + 1.0, CY - r * 0.55, c[6]);
 }
 
-fn ring(p: &mut Painter, t: f64, rg: &RingDef, c: &[u32], front: bool, pulse: f64, cage: f64) {
+fn ring(p: &mut Painter, t: f64, rg: &RingDef, c: &[u32], front: bool, pulse: f64) {
     let spin = (rg.spin)(t);
     let bead = (t / D) * TAU * 3.0;
     let n = (rg.r * 9.0).ceil();
@@ -412,7 +414,7 @@ fn ring(p: &mut Painter, t: f64, rg: &RingDef, c: &[u32], front: bool, pulse: f6
             let u = ((((a - bead) / TAU) % 1.0) + 1.0) % 1.0;
             let head = u > 0.9;
             // the bead's head throws light, the rest of the ring none
-            p.glowing(if head && front { cage } else { 0.0 }, |p| p.px(x, y, if head { WHITE } else if !front { c[3] } else if z > 0.5 * rg.r || pulse > 0.6 { c[6] } else { c[5] }));
+            p.glowing(if head && front { 1.0 } else { 0.0 }, |p| p.px(x, y, if head { WHITE } else if !front { c[3] } else if z > 0.5 * rg.r || pulse > 0.6 { c[6] } else { c[5] }));
         }
         i += 1.0;
     }
@@ -431,7 +433,7 @@ pub fn draw_back(p: &mut Painter, t: f64, o: &Opts) {
         }
     }
     for rg in RINGS.iter().take(nr) {
-        ring(p, t, rg, &c, false, pulse, 0.0);
+        ring(p, t, rg, &c, false, pulse);
     }
 }
 
@@ -444,9 +446,11 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
     let r = r0 * (1.0 + SWELL_K * o.num("swell") * pulse);
     plinth(p, &c, &h, t, pulse, kg, cg);
     p.glowing(cg, |p| core(p, t, &c, r, pulse, o.num("seed")));
-    for rg in RINGS.iter().take(nr) {
-        ring(p, t, rg, &c, true, pulse, kg);
-    }
+    p.glowing(kg, |p| {
+        for rg in RINGS.iter().take(nr) {
+            ring(p, t, rg, &c, true, pulse);
+        }
+    });
     for b in bars(nb) {
         if b.z >= 0.0 {
             bar_draw(p, &b, &c, &h, pulse, false);
@@ -476,27 +480,29 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
     // the arcs firing now
     let s = (t / SLOT).floor() % ns();
     let k = 1.0 - (t - (t / SLOT).floor() * SLOT) / SLOT;
-    for a in &arcs {
-        if a.s != s {
-            continue;
-        }
-        p.glowing(ag, |p| {
+    p.glowing(ag, |p| {
+        for a in &arcs {
+            if a.s != s {
+                continue;
+            }
             stroke_arc(p, &a.path, &[c[2], c[5]], k, ARC_W);
             for f in &a.fk {
                 stroke_arc(p, f, &[c[2], c[5]], k, FORK_W);
             }
-        });
-    }
-    // each thump: a shock ring rolls out from the core
-    for &(b, _, strong) in &BEATS {
-        let a = since(t, b, D);
-        if !strong || a > 0.45 {
-            continue;
         }
-        let q = a / 0.45;
-        let rr = r0 + SHOCK[0] * ease::out_cubic(q);
-        p.glowing(cg, |p| p.ring(0.0, CY, rr, js::max(1.0, SHOCK[1] * (1.0 - q)), if q < 0.25 { WHITE } else if q < 0.5 { c[6] } else { c[5] }, 1.1 - q));
-    }
+    });
+    // each thump: a shock ring rolls out from the core
+    p.glowing(cg, |p| {
+        for &(b, _, strong) in &BEATS {
+            let a = since(t, b, D);
+            if !strong || a > 0.45 {
+                continue;
+            }
+            let q = a / 0.45;
+            let rr = r0 + SHOCK[0] * ease::out_cubic(q);
+            p.ring(0.0, CY, rr, js::max(1.0, SHOCK[1] * (1.0 - q)), if q < 0.25 { WHITE } else if q < 0.5 { c[6] } else { c[5] }, 1.1 - q);
+        }
+    });
     p.glowing(1.0, |p| g.at(t).draw(p, None));
 }
 

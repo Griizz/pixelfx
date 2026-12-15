@@ -217,8 +217,7 @@ fn pad(p: &mut Painter, t: f64, c: &[u32], h: &[u32], kn: &K) {
             }
             out.c = well(d / IN, ph, c);
             0
-        })
-    });
+        });
     // emitters round the rim, chasing
     for i in 0..kn.emitters {
         let fi = i as f64;
@@ -226,13 +225,15 @@ fn pad(p: &mut Painter, t: f64, c: &[u32], h: &[u32], kn: &K) {
         let x = js::cos(a) * kn.rx * EMIT_AT;
         let y = PY + js::sin(a) * kn.ry * EMIT_AT;
         let k = 0.5 + 0.5 * js::cos(TAU * (2.0 * ph - fi / 10.0));
-        p.glowing(if k > 0.5 { kn.pad } else { 0.0 }, |p| p.px(x, y, if k > 0.7 { WHITE } else if k > 0.4 { c[5] } else { c[2] }));
+        p.glowing(if k > 0.5 { 1.0 } else { 0.0 }, |p| p.px(x, y, if k > 0.7 { WHITE } else if k > 0.4 { c[5] } else { c[2] }));
     }
+    });
 }
 
 // a ring of light lifting off the pad: crisp lines stepping down the ramp as it climbs, a glint running round it;
 // its far half or its near half
 fn lift(p: &mut Painter, t: f64, c: &[u32], near: bool, kn: &K) {
+    p.glowing(if near { kn.rings_glow } else { 0.0 }, |p| {
     for i in 0..kn.rings {
         let fi = i as f64;
         let k = since(t, (fi / kn.rings as f64) * D, D) / 1.25;
@@ -265,7 +266,7 @@ fn lift(p: &mut Painter, t: f64, c: &[u32], near: bool, kn: &K) {
                 let hot = (((g - glint + PI * 3.0) % TAU) - PI).abs() < 0.25;
                 if !(k > 0.85 && (js::i32(j) & 1) != 0) {
                     // only the near half throws light, fading as the ring climbs
-                    p.glowing(if near { kn.rings_glow * (1.0 - k) } else { 0.0 }, |p| {
+                    p.glowing(1.0 - k, |p| {
                         p.px(x, yy, if hot && k < 0.8 { WHITE } else if near { col } else if k < 0.4 { c[5] } else { c[3] });
                         if k < 0.3 {
                             p.px(x, yy + 1.0, if near { c[5] } else { c[3] });
@@ -276,6 +277,7 @@ fn lift(p: &mut Painter, t: f64, c: &[u32], near: bool, kn: &K) {
             j += 1.0;
         }
     }
+    });
 }
 
 pub fn draw_back(p: &mut Painter, t: f64, o: &Opts) {

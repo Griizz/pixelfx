@@ -189,6 +189,11 @@ fn ghosts(seed: f64, a: &Actor, rows: &HashMap<i64, [f64; 2]>, c: &[u32], bits: 
 }
 
 pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
+    // one scope for the whole pass: every light source is shined together
+    p.glowing(1.0, |p| draw_lit(p, t, o));
+}
+
+fn draw_lit(p: &mut Painter, t: f64, o: &Opts) {
     let c = fit(&o.ramp("palette"), 8);
     let a = o.actor().expect("scanner needs an actor");
     let Body { edge, rows } = body(a);

@@ -395,8 +395,9 @@ impl Sim for WarpOut {
         let (t, c) = (self.t, &self.c);
         let k = clamp01(t / FLASH);
         let fade = 1.0 - smooth(LIFT, LIFT + 0.6, t);
+        p.glowing(1.0, |p| {
         if fade > 0.0 {
-            band(p, 0.0, 0.0, lerp(FOOT_RING[0], FOOT_RING[1], ease::out_cubic(k)), FLAT, 1.5, (0.4 + 0.6 * k) * fade, &[c[3], c[5], c[6], WHITE], |g| js::sin(g) >= 0.0, false);
+            p.glowing(0.0, |p| band(p, 0.0, 0.0, lerp(FOOT_RING[0], FOOT_RING[1], ease::out_cubic(k)), FLAT, 1.5, (0.4 + 0.6 * k) * fade, &[c[3], c[5], c[6], WHITE], |g| js::sin(g) >= 0.0, false));
         }
         // charging: the outline flickers on round the hero, denser as it builds
         if t < FLASH {
@@ -453,6 +454,7 @@ impl Sim for WarpOut {
         if (FLASH..FLASH + 0.12).contains(&t) {
             p.glowing(self.cg, |p| sparkle(p, 0.0, -20.0, FLASH_ARM * (1.0 - (t - FLASH) / 0.12), c[6], c[5], 0.0));
         }
+        });
         p.glowing(1.0, |p| {
             self.ps.draw(p, Some(Pass::Front));
             self.pl.draw(p, Some(Pass::Front));

@@ -126,7 +126,7 @@ fn rock_at(kn: &K, r: &RockDef, age: f64) -> RockAt {
 
 // a tumbling chunk of stone: an uneven outline, lit from above by the lens, shaded underneath
 #[allow(clippy::too_many_arguments)]
-fn rock(p: &mut Painter, q: &RockAt, r: &RockDef, s: &[u32], c: &[u32], back: bool, dg: f64) {
+fn rock(p: &mut Painter, q: &RockAt, r: &RockDef, s: &[u32], c: &[u32], back: bool) {
     let n = 6.0;
     let rr = js::max(0.9, q.size);
     let ca = js::cos(q.a);
@@ -141,17 +141,15 @@ fn rock(p: &mut Painter, q: &RockAt, r: &RockDef, s: &[u32], c: &[u32], back: bo
     };
     // a faint trail of its rush up the beam
     if q.lift > 0.15 && !back {
-        p.glowing(dg, |p| {
-            p.line(q.px, q.py, q.x, q.y, |u: f64| if u > 0.6 { c[5] } else { c[3] }, |u: f64| 0.7 * u);
-            for i in 1..=3 {
-                let fi = i as f64;
-                p.disc(lerp(q.x, q.px, fi / 3.0), lerp(q.y, q.py, fi / 3.0) + 1.0, rr * (0.5 + 0.25 * fi), mix(s[3], c[5], 0.4), 0.22 * (1.0 - fi / 4.0) * q.lift);
-            }
-        });
+        p.line(q.px, q.py, q.x, q.y, |u: f64| if u > 0.6 { c[5] } else { c[3] }, |u: f64| 0.7 * u);
+        for i in 1..=3 {
+            let fi = i as f64;
+            p.disc(lerp(q.x, q.px, fi / 3.0), lerp(q.y, q.py, fi / 3.0) + 1.0, rr * (0.5 + 0.25 * fi), mix(s[3], c[5], 0.4), 0.22 * (1.0 - fi / 4.0) * q.lift);
+        }
     }
     let (qx, qy, ql) = (q.x, q.y, q.lift);
     // a stone hauled up the beam is lit by it and throws light, more as it rises
-    p.glowing(if back { 0.0 } else { dg * q.lift }, |p| p.shade(qx - rr - 2.0, qy - rr - 2.0, qx + rr + 2.0, qy + rr + 2.0, |x, y, out| {
+    p.glowing(if back { 0.0 } else { q.lift }, |p| p.shade(qx - rr - 2.0, qy - rr - 2.0, qx + rr + 2.0, qy + rr + 2.0, |x, y, out| {
         let dx = x - qx;
         let dy = y - qy;
         let u = dx * ca + dy * sa;
@@ -239,15 +237,17 @@ fn pod(p: &mut Painter, t: f64, c: &[u32], h: &[u32], y0: f64, bg: f64) {
         0
     });
     // running lights chase round the rim
-    for i in 0..6 {
-        let fi = i as f64;
-        let lx = -15.0 + fi * 6.0;
-        let k = 0.5 + 0.5 * js::cos(TAU * (4.0 * (t / D) - fi / 6.0));
-        p.glowing(if k > 0.5 { bg } else { 0.0 }, |p| p.px(lx, y + 1.0, if k > 0.7 { WHITE } else if k > 0.35 { c[5] } else { c[2] }));
-    }
-    // the lens: a white-hot eye in a ring of light
-    let fl = 0.85 + 0.15 * js::sin(TAU * 6.0 * (t / D));
-    p.glowing(bg * fl, |p| p.ellipse(0.0, y + 5.5, 7.5, 2.2, |d: f64, _: f64| if d < 0.45 { WHITE } else if d < 0.75 { c[6] } else if d < 0.9 { c[5] } else { c[3] }, 1.0));
+    p.glowing(bg, |p| {
+        for i in 0..6 {
+            let fi = i as f64;
+            let lx = -15.0 + fi * 6.0;
+            let k = 0.5 + 0.5 * js::cos(TAU * (4.0 * (t / D) - fi / 6.0));
+            p.glowing(if k > 0.5 { 1.0 } else { 0.0 }, |p| p.px(lx, y + 1.0, if k > 0.7 { WHITE } else if k > 0.35 { c[5] } else { c[2] }));
+        }
+        // the lens: a white-hot eye in a ring of light
+        let fl = 0.85 + 0.15 * js::sin(TAU * 6.0 * (t / D));
+        p.glowing(fl, |p| p.ellipse(0.0, y + 5.5, 7.5, 2.2, |d: f64, _: f64| if d < 0.45 { WHITE } else if d < 0.75 { c[6] } else if d < 0.9 { c[5] } else { c[3] }, 1.0));
+    });
 }
 
 // a ring of light round the beam at height y: a hard line in front, a fainter one for the far side
@@ -352,7 +352,7 @@ pub fn draw_back(p: &mut Painter, t: f64, o: &Opts) {
         }
         let q = rock_at(kn, r, age);
         if q.z < 0.0 && q.lift > 0.0 {
-            rock(p, &q, r, &s, &c, true, 0.0);
+            rock(p, &q, r, &s, &c, true);
         }
     }
 }
@@ -432,7 +432,7 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
     });
     p.on(Layer::Base);
     // grit and motes of light hauled up in a quick spiral, streaking as they go
-    cycle(t, D, o.num("motes") as usize, seed + 2.0, |r: &Rng| r.range(0.8, 1.3), |age, life, r, _| {
+    p.glowing(dg, |p| cycle(t, D, o.num("motes") as usize, seed + 2.0, |r: &Rng| r.range(0.8, 1.3), |age, life, r, _| {
         let k = age / life;
         let r0 = r.range(MOTE_R0[0], MOTE_R0[1]);
         let th0 = r.range(0.0, TAU);
@@ -447,37 +447,39 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
             r.pick(&[s[3], s[4], s[4]])
         };
         // the light motes throw light, the grit none
-        p.glowing(if mote { dg } else { 0.0 }, |p| {
+        p.glowing(if mote { 1.0 } else { 0.0 }, |p| {
             p.line(x1, y1, x, y, |u: f64| if u > 0.5 { if z > 0.0 { col } else { scale(col, 0.7) } } else if mote { c[4] } else { s[2] }, 1.0);
             if mote {
                 p.px(x, y, WHITE);
             }
         });
-    });
+    }));
     // twinkles caught in the light
-    cycle(t, D, 8, seed + 4.0, 0.5, |age, life, r, _| {
+    p.glowing(bg, |p| cycle(t, D, 8, seed + 4.0, 0.5, |age, life, r, _| {
         let k = age / life;
         let [x, y, _] = haul(kn, r.range(TWINKLE_R0[0], TWINKLE_R0[1]), r.range(0.0, TAU), r.sign(), 0.6, r.range(0.1, 0.7) + k * 0.15);
         let arm = js::round(TWINKLE_ARM * js::sin(PI * k));
         if arm > 0.0 {
-            p.glowing(bg, |p| sparkle(p, x, y, arm, c[6], c[5], 0.0));
+            sparkle(p, x, y, arm, c[6], c[5], 0.0);
+        }
+    }));
+    // the rocks on the near side and those still on the floor
+    p.glowing(dg, |p| {
+        for r in &rocks {
+            let age = since(t, r.born, D);
+            if age >= LIFE {
+                continue;
+            }
+            let q = rock_at(kn, r, age);
+            if q.z >= 0.0 || q.lift <= 0.0 {
+                rock(p, &q, r, &s, &c, false);
+            }
+            // swallowed: a glint at the lens
+            if age > LIFE - 0.1 {
+                sparkle(p, q.x, kn.lens + 3.0, SWALLOW, c[6], c[5], 0.0);
+            }
         }
     });
-    // the rocks on the near side and those still on the floor
-    for r in &rocks {
-        let age = since(t, r.born, D);
-        if age >= LIFE {
-            continue;
-        }
-        let q = rock_at(kn, r, age);
-        if q.z >= 0.0 || q.lift <= 0.0 {
-            rock(p, &q, r, &s, &c, false, dg);
-        }
-        // swallowed: a glint at the lens
-        if age > LIFE - 0.1 {
-            p.glowing(dg, |p| sparkle(p, q.x, kn.lens + 3.0, SWALLOW, c[6], c[5], 0.0));
-        }
-    }
     p.glowing(1.0, |p| g.at(t).draw(p, Some(Pass::Front)));
     p.glowing(bg, |p| {
         hoop(p, 0.0, kn.botw + 1.0, WHITE, false);

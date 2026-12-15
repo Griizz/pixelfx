@@ -275,11 +275,12 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
     let g = gh.at(t);
     // smoke and spent flame behind, then the plumes
     p.glowing(1.0, |p| g.draw(p, Some(Pass::Back)));
+    p.glowing(tg, |p| {
     for s in [-1.0, 1.0] {
         let cx = s * gap + if rand!(s0, fr, s) < 0.15 { s * NUDGE } else { 0.0 };
         let l = length * (FLAME_LEN[0] + FLAME_LEN[1] * js::sin(TAU * 7.0 * ph + s) + FLAME_LEN[2] * (rand!(s0, fr, s, 1) - 0.5));
         // the flame: a cone of heat torn ragged by noise streaming down it, white at its heart, red at its edges
-        p.glowing(tg, |p| p.shade(cx - PLUME_BOX[0], dy, cx + PLUME_BOX[0], dy + l + PLUME_BOX[1], |x, y, out| {
+        p.shade(cx - PLUME_BOX[0], dy, cx + PLUME_BOX[0], dy + l + PLUME_BOX[1], |x, y, out| {
             let v = (y - dy) / l;
             let w = lerp(3.4, 0.6, v) + 1.4 * js::sin(v * PI) * (if v < 1.0 { 1.0 } else { 0.0 });
             let n = tile_fbm((x - cx) / 3.0 + s * 5.0, (y - dy) / 4.0 - ph * 20.0, 0.0, 10.0, s0 + if s > 0.0 { 9.0 } else { 0.0 }, 2.0);
@@ -310,7 +311,7 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
                 f[2]
             };
             0
-        }));
+        });
         // shock diamonds: bright knots strung down the core, breathing
         for i in 0..o.num("diamonds") as usize {
             let fi = i as f64;
@@ -325,7 +326,7 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
                 while xx <= r {
                     let d = xx.abs() + yy.abs();
                     if d <= r {
-                        p.glowing(tg, |p| p.px(cx + xx, y + yy, if d < r { WHITE } else if i == 0 { f[6] } else { f[5] }));
+                        p.px(cx + xx, y + yy, if d < r { WHITE } else if i == 0 { f[6] } else { f[5] });
                     }
                     xx += 1.0;
                 }
@@ -333,6 +334,7 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
             }
         }
     }
+    });
     pack(p, &h, &f, dy, gap);
     p.glowing(1.0, |p| g.draw(p, Some(Pass::Front)));
     // the fire lights the smoke below it and its own surroundings: no drawn source, so the thrusters' glow
