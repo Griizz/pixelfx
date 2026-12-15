@@ -2,7 +2,7 @@
 // they land) follows Sprite Fusion's open-source energy orb (https://www.spritefusion.com/pixel-art-vfx/energy),
 // MIT License, Copyright (c) 2026 Hugo Duprez.
 use super::lib_::{arc_grow, bolt_dev, since, stroke_arc, Ghosts, GhostsOpts};
-use pixelfx::core::bounds::{box_reach, glow_reach, halo_reach, mote, reach, rect, spark, Fly};
+use pixelfx::core::bounds::{box_reach, glow_reach, mote, reach, rect, spark, Fly};
 use pixelfx::core::fx::Step;
 use pixelfx::core::js;
 use pixelfx::core::*;
@@ -96,20 +96,12 @@ const HOOP_DEPTH: f64 = 4.0;
 const CAP: [f64; 2] = [15.0, 7.0];
 // a thump's shock ring (reach past the core, thickness)
 const SHOCK: [f64; 2] = [34.0, 3.0];
-// the pixels that can sit within one block of the halo's cells: the core's body, the shock ring, an arc's body, a
-// spark's line, a mote, a status light, bead or emitter
-const CORE_PX: f64 = 500.0;
-const SHOCK_PX: f64 = 120.0;
-const ARC_PX: f64 = 30.0;
-const SPARK_PX: f64 = 10.0;
-const MOTE_PX: f64 = 4.0;
-const CAGE_PX: f64 = 8.0;
 
 // the plinth and its floor light, the cage (hoops, with the bars inside them), the cap, the core at its biggest beat and
 // its shock ring, the rings, the arcs (a bolt strays `bolt_dev` from its chord, a fork starts anywhere on one), the
 // sparks and motes (which the ghost box keeps in) and what throws light of them
 fn extent(o: &Opts) -> Extent {
-    let (r0, cg, kg, ag) = (o.num("core"), o.num("core_glow"), o.num("cage_glow"), o.num("arcs_glow"));
+    let (r0, cg) = (o.num("core"), o.num("core_glow"));
     let rb = r0 * (1.0 + SWELL_K * o.num("swell"));
     let ghost = Extent::new(-GHOST_BOX[0], -GHOST_BOX[1], GHOST_BOX[2], GHOST_BOX[3]).grow(TRAIL);
     let chord = js::max(0.0, js::hypot(RC, js::max((ARC_TY[0] - CY).abs(), (ARC_TY[1] - CY).abs())) - r0);
@@ -123,22 +115,22 @@ fn extent(o: &Opts) -> Extent {
         .union(glow_reach(0.0, PLINTH_Y, PLINTH_GLOW[0], (PLINTH_GLOW[1] + PLINTH_GLOW[2]) * cg))
         .union(rect([-RC, RC], [TOPY - HOOP_DEPTH - 1.0, BOTY + HOOP_DEPTH + 1.0]).grow(2.0))
         .union(cap)
-        .union(halo_reach(cap, CAGE_PX, kg))
-        .union(halo_reach(box_reach(PLINTH[0], -4.0, PLINTH[2], -2.0), CAGE_PX, kg))
+        .union(cap)
+        .union(box_reach(PLINTH[0], -4.0, PLINTH[2], -2.0))
         .union(core)
-        .union(halo_reach(core, CORE_PX, cg))
+        .union(core)
         .union(shock)
-        .union(halo_reach(shock, SHOCK_PX, cg))
+        .union(shock)
         .union(arcs)
-        .union(halo_reach(arcs, ARC_PX, ag));
+        .union(arcs);
     for rg in RINGS.iter().take(o.num("rings") as usize) {
         let ring = reach(0.0, CY, rg.r + 1.0);
-        e = e.union(ring).union(halo_reach(ring, CAGE_PX, kg));
+        e = e.union(ring);
     }
     let sparks = spark(&Fly::over([-RC, RC], ARC_TY, [0.0; 2], [0.0; 2], ARC_SPARK_LIFE[1]).polar([-PI, PI], ARC_SPARK_V).push([0.0; 2], [-ARC_SPARK_KICK; 2]), 0.0);
     let motes = mote(&Fly::over([-r0, r0], [CY - r0, CY + r0], [0.0; 2], [0.0; 2], MOTE_LIFE[1]).polar([0.0, TAU], MOTE_V), MOTE_SIZE);
     let (sparks, motes) = (sparks.intersect(ghost), motes.intersect(ghost));
-    e.union(sparks).union(halo_reach(sparks, SPARK_PX, ag)).union(motes).union(halo_reach(motes, MOTE_PX, cg))
+    e.union(sparks).union(motes)
 }
 
 fn ns() -> f64 {

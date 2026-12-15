@@ -2,7 +2,7 @@
 // and the glancing sparks are adapted from Sprite Fusion's open-source shield
 // (https://www.spritefusion.com/pixel-art-vfx/shield), MIT License, Copyright (c) 2026 Hugo Duprez.
 use super::lib_::{spike_len, spikes, star, star_r, Spike, SpikeOpts};
-use pixelfx::core::bounds::{halo_reach, reach, spark, twinkle, Fly};
+use pixelfx::core::bounds::{reach, spark, twinkle, Fly};
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -70,15 +70,11 @@ const RY: f64 = 44.0;
 const HIT_LON: f64 = 1.18;
 const HIT_LAT: f64 = 0.5;
 const GONE: f64 = 0.5;
-// the hit star's spikes, drawn in two beats of (scale, thickness); the light round the hit that outlasts the star; the
-// pixels the dome, the star and a spark can put inside one block of the halo's cells
+// the hit star's spikes, drawn in two beats of (scale, thickness); the light round the hit that outlasts the star
 const SPIKES: SpikeOpts = SpikeOpts { len: [5.0, 8.0], w: [1.4, 1.9], fwd: 1.2, back: 0.3, jag: 1.0, jit: 0.18 };
 const STAR_BEATS: [(f64, f64); 2] = [(1.0, 1.0), (1.25, 0.55)];
 const STAR_HEART: f64 = 2.0;
 const LIGHT: f64 = 40.0;
-const DOME_PX: f64 = 1200.0;
-const STAR_PX: f64 = 100.0;
-const SPARK_PX: f64 = 3.0;
 // glancing sparks leave the hit at `normal + spread`; motes lift off the dome between these longitudes and latitudes
 const SPRAY_SPREAD: [f64; 2] = [-1.2, 0.9];
 const SPRAY_V: [f64; 2] = [130.0, 300.0];
@@ -93,20 +89,19 @@ const MOTE_SIZE: [f64; 2] = [0.6, 1.4];
 
 // the dome and what leaves it: the cells of its lattice, its floor line, the star where the blow lands, the light
 // round it and the sparks and motes it throws; the glows move what they light
-fn extent(o: &Opts) -> Extent {
-    let (dg, ig) = (o.num("dome_glow"), o.num("impact_glow"));
+fn extent(_: &Opts) -> Extent {
     let [hx, hy] = on_dome(HIT_LON, HIT_LAT);
     let dome = Extent::new(-CX, RY + 1.0, CX + RX + 2.0, 1.0);
     let mut star = Extent::ZERO;
     for (sc, th) in STAR_BEATS {
         star = star.union(Extent::point(hx, hy).grow(star_r(spike_len(&SPIKES), SPIKES.w[1], sc, th, STAR_HEART)));
     }
-    let mut e = dome.union(halo_reach(dome, DOME_PX, dg)).union(star).union(halo_reach(star, STAR_PX, ig)).union(reach(hx, hy, LIGHT));
+    let mut e = dome.union(star).union(reach(hx, hy, LIGHT));
     let na = normal();
     let spray = spark(&Fly::at(hx + 1.0, hy, SPRAY_LIFE[1]).polar([na + SPRAY_SPREAD[0], na + SPRAY_SPREAD[1]], SPRAY_V).push([0.0; 2], [-SPRAY_LIFT; 2]), 0.0);
     let motes = twinkle(&Fly::at(CX, 0.0, MOTE_LIFE[1]).x(0.0, RX).y(-RY, 0.0).speed(MOTE_VX, [-MOTE_RISE[1], -MOTE_RISE[0]]), MOTE_SIZE[1]);
-    e = e.union(spray).union(halo_reach(spray, SPARK_PX, ig)).union(motes);
-    e.union(halo_reach(motes, SPARK_PX, dg))
+    e = e.union(spray).union(motes);
+    e.union(motes)
 }
 
 // the outward normal of the dome where the blow lands, roughly

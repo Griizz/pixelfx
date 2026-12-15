@@ -1,7 +1,7 @@
 // The caustic light and the bubbles are adapted from Sprite Fusion's open-source bubbles
 // (https://www.spritefusion.com/pixel-art-vfx/bubbles), MIT License, Copyright (c) 2026 Hugo Duprez.
 use super::lib_::{bubble, shift, Cells, Grid};
-use pixelfx::core::bounds::{glow_radius, halo_reach, reach, rect, sweep};
+use pixelfx::core::bounds::{glow_radius, reach, rect, sweep};
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -55,9 +55,6 @@ const SHAFT_LEAN: [f64; 2] = [-12.0, 8.0];
 const SHAFT_SWAY: f64 = 4.0;
 // the glows over the water: (x, y, radius, strength)
 const GLOWS: [[f64; 4]; 2] = [[0.0, -8.0, 74.0, 0.2], [-6.0, -18.0, 40.0, 0.1]];
-// the emitting pixels one bubble adds to a block of the halo's cells, and the share of them alive at once
-const BUBBLE_PX: f64 = 4.0;
-const BUBBLE_ALIVE: f64 = 0.45;
 // a fish bobs FISH_BOB in y; bubbles leave a mouth (1, -1) away, as big as BUBBLE_R times the fish, wobble to
 // `BUBBLE_WOBBLE.0 + r * .1`, and are gone above BUBBLE_TOP
 const FISH_BOB: f64 = 1.8;
@@ -85,7 +82,7 @@ fn extent(o: &Opts) -> Extent {
     let r = BUBBLE_R[1] * size;
     let sway = BUBBLE_WOBBLE[0] + r * BUBBLE_WOBBLE[1];
     let bubbles = rect([x[0] + 1.0 - sway, x[1] + 1.0 + sway], [BUBBLE_TOP, y[1] - 1.0]).grow(r + 1.5);
-    e = e.union(bubbles).union(halo_reach(bubbles, BUBBLE_PX * BUBBLE_ALIVE * o.num("bubbles"), o.num("water_glow")));
+    e = e.union(bubbles);
     for [x0, w, _] in SHAFTS {
         let sw = x0 + SHAFT_SWAY;
         e = e.union(rect([x0 - SHAFT_SWAY + SHAFT_LEAN[0], sw + SHAFT_LEAN[1]], [-SHAFT_Y, SHAFT_Y]).grow(w + 0.5));

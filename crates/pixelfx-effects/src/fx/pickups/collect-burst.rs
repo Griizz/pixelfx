@@ -1,7 +1,7 @@
 // The pop (a white flash, a ring snapping out, star sparks with short trails) follows Sprite Fusion's
 // open-source pickup (https://www.spritefusion.com/pixel-art-vfx/pickup), MIT License, Copyright (c) 2026 Hugo Duprez.
 use super::lib_::{glint, glint_reach};
-use pixelfx::core::bounds::{halo_reach, reach, sweep};
+use pixelfx::core::bounds::{reach, sweep};
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -47,13 +47,6 @@ pub static EFFECT: Effect = Effect {
 };
 
 const CY: f64 = -30.0;
-// what reaches: the flash's disc (radius, extra) and cross (the vertical arms' share of its size), the thin ring
-// (start radius) and the soft one (start, growth, width), the twinkles (heading spread, speed base and spread, the
-// quick ones' and the slow ones' share of it, life base and spread, drag, the push down, the floor, the quick ones'
-// size and the slow ones' range) and the motes (out, start up and down, rise, life, sway); and the pixels one block of
-// the halo's cells holds: the flash and its rings, a twinkle
-const FLASH_PX: f64 = 230.0;
-const TWINKLE_PX: f64 = 3.0;
 const FLASH_DISC: [f64; 2] = [5.5, 1.0];
 const CROSS_SHORT: f64 = 0.6;
 const RING: f64 = 3.0;
@@ -172,8 +165,8 @@ fn extent(o: &Opts) -> Extent {
     }
     flashed
         .union(twinkles)
-        .union(halo_reach(flashed, FLASH_PX, o.num("flash_glow")))
-        .union(halo_reach(twinkles, 10.0 + TWINKLE_PX * o.num("stars"), o.num("twinkles_glow")))
+        .union(flashed)
+        .union(twinkles)
 }
 
 impl Sim for CollectBurst {

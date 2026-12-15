@@ -1,5 +1,5 @@
 use super::lib_::sparkle_reach;
-use pixelfx::core::bounds::{halo_reach, ray_reach, reach};
+use pixelfx::core::bounds::{ray_reach, reach};
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -39,16 +39,12 @@ const CORE: f64 = 4.5;
 const RING: f64 = 7.5;
 const R0: f64 = 9.0;
 // the fine threads (`THREAD.0` + `THREAD.1` sin) and the long and short rays' base widths; the glint that winks at a
-// long ray's tip (`TIP_ARM.0` + `TIP_ARM.1` sin); the twinkles `TWINKLE_D` out; the pixels that can sit within one block
-// of the halo's cells: the rays, the core, a twinkle
+// long ray's tip (`TIP_ARM.0` + `TIP_ARM.1` sin); the twinkles `TWINKLE_D` out
 const THREAD: [f64; 2] = [14.0, 6.0];
 const RAY_W: [f64; 2] = [4.0, 2.6];
 const TIP_ARM: [f64; 2] = [1.0, 3.0];
 const TWINKLE_D: [f64; 2] = [16.0, 44.0];
 const TWINKLE_ARM: [f64; 2] = [1.0, 2.4];
-const RAYS_PX: f64 = 150.0;
-const CORE_PX: f64 = 180.0;
-const TWINKLE_PX: f64 = 12.0;
 
 // the rays (to the longer of the two, a glint at the long ones' tips), the threads, the core and the twinkles, all
 // round the origin, and what throws light of them; the ray lengths, width, threads and core size move them
@@ -56,13 +52,11 @@ fn extent(o: &Opts) -> Extent {
     let (long, short, wk, th, ck) = (o.num("long_len"), o.num("short_len"), o.num("ray_width"), o.num("threads"), o.num("core"));
     let tip = sparkle_reach(0.0, 0.0, TIP_ARM[0] + TIP_ARM[1]).r - 0.5;
     let twinkle = sparkle_reach(0.0, 0.0, TWINKLE_ARM[0] + TWINKLE_ARM[1]).r - 0.5;
-    let (rg, cg, sg) = (o.num("rays_glow"), o.num("core_glow"), o.num("sparkle_glow"));
-    let lit = |src: Extent, px: f64, k: f64| src.union(halo_reach(src, px, k));
     let rays = ray_reach(0.0, 0.0, [-PI, PI], R0 + js::max(long, short), js::max(RAY_W[0], RAY_W[1]) * wk / 2.0 + 0.25).union(reach(0.0, 0.0, R0 + long + tip));
-    lit(rays, RAYS_PX, rg)
+    rays
         .union(reach(0.0, 0.0, R0 + th * (THREAD[0] + THREAD[1])))
-        .union(lit(reach(0.0, 0.0, RING * ck), CORE_PX, cg))
-        .union(lit(reach(0.0, 0.0, TWINKLE_D[1] + twinkle), TWINKLE_PX, sg))
+        .union(reach(0.0, 0.0, RING * ck))
+        .union(reach(0.0, 0.0, TWINKLE_D[1] + twinkle))
 }
 fn frac(x: f64) -> f64 {
     x - x.floor()

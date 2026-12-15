@@ -1,7 +1,7 @@
 // The spark, star and light recipes are adapted from Sprite Fusion's open-source explosion and sparkle
 // (https://www.spritefusion.com/pixel-art-vfx/explosion), MIT License, Copyright (c) 2026 Hugo Duprez.
 use super::lib_::{cloud, corners, puffs_reach, CloudOpts, Puffs, Smoke, SmokeAdd};
-use pixelfx::core::bounds::{self, glow_reach, halo_reach, reach, rect, sweep, trace, Fly};
+use pixelfx::core::bounds::{self, glow_reach, reach, rect, sweep, trace, Fly};
 use pixelfx::core::fx::Step;
 use pixelfx::core::js;
 use pixelfx::core::*;
@@ -61,11 +61,6 @@ const RISE: f64 = 0.85;
 // burst (its lights, sparks, smoke), the star (its size and how much it flickers, the light round it, the flare
 // of the burst), the sparks it drips and the plume
 const HEAD_TAIL: f64 = 5.0;
-// the most pixels that sit within one block of the halo's cells: the head, the burst, the star, a spark's line
-const HEAD_PX: f64 = 8.0;
-const BURST_PX: f64 = 60.0;
-const STAR_PX: f64 = 130.0;
-const SPARK_PX: f64 = 8.0;
 const TRAIL: [f64; 3] = [0.6, 4.0, 6.0];
 const TRAIL_VY: [f64; 2] = [0.0, 8.0];
 const TRAIL_R: [f64; 3] = [1.3, 3.0, 4.8];
@@ -126,28 +121,28 @@ fn star_at(h: f64, t: f64) -> [f64; 2] {
 // sheds and lights
 fn extent(o: &Opts) -> Extent {
     let (h, burn) = (o.num("height"), o.num("burn"));
-    let (fg, bg, sg) = (o.num("flight_glow"), o.num("burst_glow"), o.num("star_glow"));
+    let fg = o.num("flight_glow");
     let (rx, ry) = trace(RISE, |t| rise_at(h, t));
     let (bx, by) = trace(SIM_STEP, |u| star_at(h, RISE + u));
     let (sx, sy) = trace(burn, |u| star_at(h, RISE + u));
     let around = |e: Extent, x: [f64; 2], y: [f64; 2]| sweep(e, x, y);
     let head = rect(rx, [ry[0] - 1.0, ry[1] + HEAD_TAIL]).grow(1.0);
-    let mut e = head.union(halo_reach(head, HEAD_PX, fg));
+    let mut e = head;
     let puffs = |e: Extent, x: [f64; 2], y: [f64; 2], p: Puffs| e.union(puffs_reach(&Puffs { x, y, ..p }));
     let trail = Puffs { x: [0.0; 2], y: [0.0; 2], launch: corners([-TRAIL[2], TRAIL[2]], TRAIL_VY), rise: [TRAIL_RISE; 2], drag: [TRAIL_DRAG; 2], curl: [0.0; 2], life: TRAIL_LIFE[1], a: TRAIL_A, r: [TRAIL_R[0], TRAIL_R[2], TRAIL_GROW] };
     e = puffs(e, [rx[0] - TRAIL[0], rx[1] + TRAIL[0]], [ry[0] + TRAIL[1], ry[1] + TRAIL[1]], trail);
     let first_y = rise_at(h, SIM_STEP)[1];
     // the first step is already off the ground
     let drop = bounds::spark(&Fly::over(rx, [ry[0] + TRAIL_SPARK[0], first_y + TRAIL_SPARK[0]], [-TRAIL_SPARK[1], TRAIL_SPARK[1]], [TRAIL_SPARK[2], TRAIL_SPARK[3]], TRAIL_SPARK_LIFE[1]), 0.0);
-    e = e.union(drop).union(halo_reach(drop, SPARK_PX, fg)).union(glow_reach(FIRST_LIGHT[0], FIRST_LIGHT[1], FIRST_LIGHT[2], FIRST_LIGHT_K * fg));
+    e = e.union(drop).union(glow_reach(FIRST_LIGHT[0], FIRST_LIGHT[1], FIRST_LIGHT[2], FIRST_LIGHT_K * fg));
     let first = Puffs { x: [-FIRST[0], FIRST[0]], y: [FIRST[1]; 2], launch: corners([-FIRST[2], FIRST[2]], [-FIRST_VY[1], -FIRST_VY[0]]), rise: [FIRST_RISE; 2], drag: [SmokeAdd::DEFAULT.drag; 2], curl: [0.0; 2], life: FIRST_LIFE[1], a: FIRST_A, r: [FIRST_R[0], FIRST_R[2], SmokeAdd::DEFAULT.grow] };
     e = e.union(puffs_reach(&first));
     let flare = around(reach(0.0, 0.0, BURST_FLARE[0] + BURST_FLARE[1]), bx, by);
-    e = e.union(halo_reach(flare, BURST_PX, bg));
+    e = e.union(flare);
     if o.num("burst_sparks") > 0.0 {
         let burst = Fly::over(bx, by, [0.0; 2], [0.0; 2], BURST_SPARK_LIFE[1]).polar([0.0, TAU], BURST_SPARK_V).push([0.0; 2], [BURST_SPARK_PUSH; 2]);
         let burst = bounds::spark(&burst, 0.0);
-        e = e.union(burst).union(halo_reach(burst, SPARK_PX, bg));
+        e = e.union(burst);
     }
     if o.num("burst_smoke") > 0.0 {
         let smoke = Puffs { x: [0.0; 2], y: [0.0; 2], launch: corners([-BURST_SMOKE[1], BURST_SMOKE[1]], BURST_SMOKE_VY), rise: [BURST_SMOKE_RISE; 2], drag: [SmokeAdd::DEFAULT.drag; 2], curl: [0.0; 2], life: BURST_SMOKE_LIFE[1], a: BURST_SMOKE_A, r: [BURST_SMOKE_R[0], BURST_SMOKE_R[2], SmokeAdd::DEFAULT.grow] };
@@ -171,11 +166,11 @@ fn extent(o: &Opts) -> Extent {
         }
     }
     let star = star.grow(0.5);
-    e = e.union(star).union(burst_at).union(halo_reach(star, STAR_PX, sg)).union(halo_reach(burst_at, BURST_PX, bg));
+    e = e.union(star).union(burst_at).union(star).union(burst_at);
     if o.num("drip") > 0.0 {
         let drip = Fly::over([sx[0] - DRIP[0], sx[1] + DRIP[0]], [sy[0] + DRIP[1], sy[1] + DRIP[1]], [-DRIP[2], DRIP[2]], DRIP_VY, DRIP_LIFE[1]);
         let drip = bounds::spark(&drip, 0.0);
-        e = e.union(drip).union(halo_reach(drip, SPARK_PX, sg));
+        e = e.union(drip);
     }
     if o.num("plume") > 0.0 {
         let plume = Puffs { x: [0.0; 2], y: [0.0; 2], launch: corners([-PLUME[2], PLUME[2]], [-PLUME_VY[1], -PLUME_VY[0]]), rise: [PLUME_RISE; 2], drag: [PLUME_DRAG; 2], curl: [0.0; 2], life: PLUME_LIFE[1], a: PLUME_A, r: [PLUME_R[0], PLUME_R[2], PLUME_GROW] };

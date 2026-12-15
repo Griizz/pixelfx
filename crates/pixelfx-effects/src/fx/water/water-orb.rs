@@ -2,7 +2,7 @@
 // on tilted orbits split behind and in front, a pulsing light) follows Sprite Fusion's open-source energy orb
 // (https://www.spritefusion.com/pixel-art-vfx/energy), MIT License, Copyright (c) 2026 Hugo Duprez.
 use super::lib_::{bead, bead_reach, ring, ring_reach, RingOpts};
-use pixelfx::core::bounds::{box_reach, halo_reach, reach, rect, sweep};
+use pixelfx::core::bounds::{box_reach, reach, rect, sweep};
 use pixelfx::core::fx::Step;
 use pixelfx::core::js;
 use pixelfx::core::*;
@@ -68,28 +68,23 @@ const CURRENT: [f64; 2] = [0.38, 0.2];
 const RING: [f64; 2] = [1.5, 18.0];
 const RING_LIFE: f64 = 0.4;
 const CAUSTIC: [f64; 2] = [9.0, 2.0];
-/// the pixels the orb (its rim, currents and shine), a mote pair and the caustic can put inside one block of the
-/// halo's cells
-const ORB_PX: f64 = 400.0;
-const MOTE_PX: f64 = 2.0;
-const CAUSTIC_PX: f64 = 50.0;
 
 // the orb at both ends of its bob: its skin at its most rippled and sagged, its light, the motes' orbits
 // (tilted by up to `TILT` per slot; the farthest is the longest), the currents, the drip's swell and its fall from
 // the belly to the floor, and the ring it makes there; and the caustic and its light on the floor
 fn extent(o: &Opts) -> Extent {
-    let (r, og, sg, wob) = (o.num("radius"), o.num("orb_glow"), o.num("spray_glow"), o.num("wobble"));
+    let (r, wob) = (o.num("radius"), o.num("wobble"));
     let (nm, nc) = (o.num("motes"), o.num("currents"));
     let bob = [CENTER[0] - CENTER[1], CENTER[0] + CENTER[1]];
     let on_orb = |e: Extent| sweep(e, [0.0; 2], bob);
     let orb = reach(0.0, 0.0, r + (RIPPLE[0] + RIPPLE[1] + SAG) * wob);
-    let mut e = on_orb(orb).union(on_orb(halo_reach(orb, ORB_PX, og)));
+    let mut e = on_orb(orb);
     if nm > 0.0 {
         let orbit = r + MOTE_ORBIT[0] + 2.0 * MOTE_ORBIT[1];
         let tilt = (nm - 1.0) / 2.0 * TILT;
         let high = orbit * js::hypot(js::sin(tilt), FLAT);
         let motes = rect([-orbit, orbit], [-high, high]);
-        e = e.union(on_orb(motes.grow(1.0))).union(on_orb(halo_reach(motes.grow(1.0), MOTE_PX * nm, sg)));
+        e = e.union(on_orb(motes.grow(1.0)));
     }
     if nc > 0.0 {
         e = e.union(on_orb(reach(0.0, 0.0, r * (CURRENT[0] + CURRENT[1] * (nc - 1.0)))));
@@ -101,7 +96,7 @@ fn extent(o: &Opts) -> Extent {
     e = e.union(ring_reach(0.0, 0.0, RING[0] + RING_LIFE * RING[1], SY, 0.0));
     let caustic = box_reach(-CAUSTIC[0], -CAUSTIC[1], CAUSTIC[0], CAUSTIC[1]);
     let ring = ring_reach(0.0, 0.0, RING[0] + RING_LIFE * RING[1], SY, 0.0);
-    e.union(caustic).union(halo_reach(caustic, CAUSTIC_PX, og)).union(halo_reach(ring, 20.0, sg))
+    e.union(caustic).union(ring)
 }
 
 fn center(ph: f64) -> [f64; 2] {

@@ -1,5 +1,5 @@
 use super::lib_::{ring_fast, unlight};
-use pixelfx::core::bounds::{box_reach, glow_reach, halo_reach, ray_reach, reach, rect};
+use pixelfx::core::bounds::{box_reach, glow_reach, ray_reach, reach, rect};
 use pixelfx::core::js;
 use pixelfx::core::*;
 use std::sync::LazyLock;
@@ -50,15 +50,6 @@ const GULPS: [f64; 2] = [0.2, 0.68];
 const BASE_GLOW: (f64, f64, f64, f64) = (-1.0, 52.0, 0.22, 0.1);
 // the gulp ring: how far past the orb it starts
 const RING: f64 = 2.0;
-// the lit pixels that can sit within one block of the halo's cells: the vortex's, the orb's rim and ring, the lensed
-// ring and images
-const VORTEX_PX: f64 = 350.0;
-const ORB_PX: f64 = 150.0;
-const LENS_PX: f64 = 150.0;
-// dust, a mote (its line), a streak (its dots) that are up at once, as pixels
-const DUST_PX: f64 = 1.0;
-const MOTE_PX: f64 = 6.0;
-const STREAK_PX: f64 = 12.0;
 // dust: how far from the middle it rises, where its path bends (a share of the start's x, a drop of 18 and up to 12 more),
 // the angle it meets the orb at (least, most), the disc it kicks up (radius, growth, age it lasts to, y)
 const DUST_X: f64 = 44.0;
@@ -76,17 +67,15 @@ const STREAK_SIN: f64 = 0.45;
 // the glow on the floor, the vortex's grid, the lensed images, the dust, motes and streaks, the gulp's ring, and the
 // light they throw
 fn extent(o: &Opts) -> Extent {
-    let (og, vg, lg, pg) = (o.num("orb_glow"), o.num("vortex_glow"), o.num("lensing_glow"), o.num("pulled_in_glow"));
+    let og = o.num("orb_glow");
     let centre = Extent::point(0.0, Y);
     let base = glow_reach(0.0, BASE_GLOW.0, BASE_GLOW.1, (BASE_GLOW.2 + BASE_GLOW.3 * GULPS.len() as f64 * o.num("pulse")) * og);
     // the vortex fills its table: cells from -VR to VR
     let vortex = rect([-VR, VR], [Y - VR, Y + VR]);
-    let vortex = vortex.union(halo_reach(vortex, VORTEX_PX, vg));
     // lensing: the ring, and each source's far image, which sits at most where the source is farthest from the orb
     let far = SOURCES.iter().take(o.num("stars") as usize).map(|s| js::hypot(s.cx.abs() + s.rho, s.cy.abs() + s.rho * s.sy)).fold(0.0, f64::max);
     let image = (far + (far * far + 4.0 * E * E).sqrt()) / 2.0;
     let lensing = centre.grow(E.max(image) + 2.0);
-    let lensing = lensing.union(halo_reach(lensing, LENS_PX, lg));
     // dust: a curve through points on the floor, over the orb's near side and up to the orb's rim
     let rim_y = [Y + R * js::cos(DUST_ENTRY.1), Y + R * js::cos(DUST_ENTRY.0)];
     let path = rect([-DUST_X, DUST_X], [(-DUST_MID.1 - DUST_MID.2).min(rim_y[0]), -1.0]);
@@ -95,14 +84,10 @@ fn extent(o: &Opts) -> Extent {
     let motes = centre.grow(MOTE_R0.1 + 1.0);
     let s = js::asin(STREAK_SIN);
     let streaks = ray_reach(0.0, Y, [-(PI + s), s], STREAK_R0.1 + STREAK_LEN.0, 1.0);
-    // half of the dust, motes and streaks that are up at once sit in one block
-    let up = |n: f64, life: f64, px: f64| n * life / D * px;
-    let pulled = (up(o.num("dust"), 2.0, DUST_PX) + up(o.num("motes"), 1.45, MOTE_PX) + up(o.num("streaks"), 0.42, STREAK_PX)) * 0.5;
-    let pulled_in = halo_reach(dust.union(motes).union(streaks), pulled, pg);
     let ring = centre.grow(R + RING + (VR - R) + 1.0);
     let orb = box_reach(-R - 1.0, Y - R - 1.0, R + 1.0, Y + R + 1.0);
-    let orb = ring.union(orb).union(halo_reach(ring, ORB_PX, og * (1.0 + 0.3 * o.num("pulse"))));
-    base.union(vortex).union(lensing).union(dust).union(motes).union(streaks).union(pulled_in).union(orb)
+    let orb = ring.union(orb);
+    base.union(vortex).union(lensing).union(dust).union(motes).union(streaks).union(orb)
 }
 fn wrap1(x: f64) -> f64 {
     x - x.floor()

@@ -1,6 +1,6 @@
 //! The re-struck filaments, the glass shell with its specular arc and the core follow Sprite Fusion's open-source
 //! energy orb (https://www.spritefusion.com/pixel-art-vfx/energy), MIT License, Copyright (c) 2026 Hugo Duprez.
-use pixelfx::core::bounds::{glow_reach, halo_reach, reach};
+use pixelfx::core::bounds::{glow_reach, reach};
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -42,10 +42,6 @@ const RG: f64 = 24.0;
 const PULSE: [f64; 2] = [0.85, 0.05];
 const FLOOR_GLOW: [f64; 3] = [-6.0, 52.0, 0.22];
 const RING_W: f64 = 5.0;
-// the pixels each group can put inside one block of the halo's cells: the tendrils; the core and the glass (half
-// lit)
-const TENDRILS_PX: f64 = 540.0;
-const CORE_PX: f64 = 250.0;
 const STAND: [f64; 2] = [18.0, 32.0];
 // a tendril's wander (smooth part, ripple, jitter) and its foot fingers' length
 const WANDER: [f64; 2] = [3.2, 1.6];
@@ -56,14 +52,14 @@ const FOOT_L: [f64; 2] = [2.5, 5.0];
 // `wobble` times the wander
 fn extent(o: &Opts) -> Extent {
     let (wob, core, depth) = (o.num("wobble"), o.num("core"), o.num("depth"));
-    let (tendrils_k, core_k) = (o.num("tendrils_glow"), o.num("core_glow"));
+    let core_k = o.num("core_glow");
     let pulse = PULSE[0] + depth + PULSE[1];
     let mut e = Extent::new(STAND[0] + 1.0, STAND[1] + 1.0, STAND[0] + 1.0, 1.0);
     e = e.union(glow_reach(0.0, FLOOR_GLOW[0], FLOOR_GLOW[1], FLOOR_GLOW[2] * pulse * core_k));
     let globe = reach(GX, GY, RG + 1.6 + 1.0).union(reach(GX, GY, RG - 1.0 + RING_W + 1.0)).union(reach(GX, GY, core + 0.5 * pulse + 1.3 + 1.0));
     let tendril = RG + (WANDER[0] + WANDER[1]) * wob + JITTER + FOOT_L[1] + 1.0;
-    e = e.union(globe).union(halo_reach(globe, CORE_PX, core_k * pulse));
-    e.union(halo_reach(reach(GX, GY, tendril), TENDRILS_PX, tendrils_k)).union(reach(GX, GY, tendril))
+    e = e.union(globe);
+    e.union(reach(GX, GY, tendril))
 }
 
 struct Tendril {

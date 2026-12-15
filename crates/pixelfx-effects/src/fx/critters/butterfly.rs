@@ -1,5 +1,5 @@
 use super::lib_::{shift, Cells, Grid};
-use pixelfx::core::bounds::{halo_reach, rect, sweep, trace};
+use pixelfx::core::bounds::{rect, sweep, trace};
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -45,9 +45,6 @@ const CELLS: Cells = Cells::new(-22.0, -20.0, 44, 40);
 // the path: a second, faster sway of PATH_SWAY, and the lift of each burst
 const PATH_SWAY: f64 = 6.0;
 const BURST_LIFT: f64 = 3.0;
-// the wings' pixels that can sit in one block of the halo's cells, and the share of the dust alive at once
-const WINGS_PX: f64 = 450.0;
-const DUST_ALIVE: f64 = 0.45;
 // the dust: x spread and sway, y spread, the fall (px/s, px/s²) over its life, the life
 const DUST_X: f64 = 9.0;
 const DUST_SWAY: f64 = 1.5;
@@ -114,7 +111,7 @@ fn extent(o: &Opts) -> Extent {
     let life = DUST_LIFE[1];
     let dust = rect([x[0] - DUST_X - DUST_SWAY, x[1] + DUST_X + DUST_SWAY], [y[0] + DUST_Y[0], y[1] + DUST_Y[1] + DUST_FALL[0] * life + DUST_FALL[1] * life * life]);
     let dust = dust.grow(0.5);
-    body.union(halo_reach(body, WINGS_PX, o.num("wings_glow"))).union(dust).union(halo_reach(dust, o.num("dust") * DUST_ALIVE, o.num("dust_glow")))
+    body.union(dust)
 }
 
 fn in_poly(pts: &[[f64; 2]], x: f64, y: f64) -> bool {

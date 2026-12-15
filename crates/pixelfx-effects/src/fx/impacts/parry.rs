@@ -1,7 +1,7 @@
 // The star's key frames and the spark spray are adapted from Sprite Fusion's open-source impact
 // (https://www.spritefusion.com/pixel-art-vfx/impact), MIT License, Copyright (c) 2026 Hugo Duprez.
 use super::lib_::{broken_ring, ring_r, star, star_r, RingSeg, Spike};
-use pixelfx::core::bounds::{halo_reach, mote, ray_reach, reach, spark, twinkle, Fly};
+use pixelfx::core::bounds::{mote, ray_reach, reach, spark, twinkle, Fly};
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -55,12 +55,8 @@ const RING_TH: f64 = 2.6;
 const EDGES: [f64; 2] = [-0.62, PI + 0.62];
 const EDGE_JIT: f64 = 0.08;
 const EDGE_L: [f64; 2] = [26.0, 32.0];
-// the light round the clash (radius) that outlasts the flash, and the pixels the star with its edges, the ring and a
-// spark can put inside one block of the halo's cells
+// the light round the clash (radius) that outlasts the flash
 const LIGHT: f64 = 60.0;
-const CLASH_PX: f64 = 250.0;
-const RING_PX: f64 = 120.0;
-const SPARK_PX: f64 = 3.0;
 // sparks fan up from `x ± SPARK_X`, motes spray all round, glints pop round the star
 const SPARK_FAN: [f64; 2] = [0.3, 1.3];
 const SPARK_V: [f64; 2] = [130.0, 290.0];
@@ -76,7 +72,6 @@ const GLINT_SIZE: [f64; 2] = [1.6, 2.6];
 // the star, ring, edges and light round the clash, and the sparks, motes and glints it throws
 fn extent(o: &Opts) -> Extent {
     let (c, sz) = (-o.num("height"), o.num("star"));
-    let (cg, rg, sg) = (o.num("clash_glow"), o.num("ring_glow"), o.num("sparks_glow"));
     let mut clash = Extent::ZERO;
     for &(sc, th, heart) in &STAR_BEATS {
         clash = clash.union(Extent::point(0.0, c).grow(star_r(0.0, 0.0, sc, th, heart)));
@@ -92,12 +87,12 @@ fn extent(o: &Opts) -> Extent {
         }
     }
     let ring = Extent::point(0.0, c).grow(ring_r(RING.0 + RING.1, ARC_DR[1], RING_TH, 1.0));
-    let e = reach(0.0, c, LIGHT).union(clash).union(halo_reach(clash, CLASH_PX, cg)).union(ring).union(halo_reach(ring, RING_PX, rg));
+    let e = reach(0.0, c, LIGHT).union(clash).union(ring);
     let fan = Fly::at(0.0, c, SPARK_LIFE[1]).x(-SPARK_X[1], SPARK_X[1]).polar([-PI / 2.0 - SPARK_FAN[1], -PI / 2.0 + SPARK_FAN[1]], SPARK_V);
     let motes = Fly::at(0.0, c, MOTE_LIFE[1]).polar([0.0, TAU], MOTE_V).push([0.0; 2], [-MOTE_LIFT; 2]);
     let glints = Fly::at(0.0, c, GLINT_LIFE[1]).x(-GLINT_D[1], GLINT_D[1]).y(-GLINT_D[1], GLINT_D[1]).speed([0.0; 2], [-3.0; 2]);
     let lit = spark(&fan, 0.0).union(mote(&motes, 0.6)).union(twinkle(&glints, GLINT_SIZE[1]));
-    e.union(lit).union(halo_reach(lit, SPARK_PX, sg))
+    e.union(lit)
 }
 
 struct Parry {

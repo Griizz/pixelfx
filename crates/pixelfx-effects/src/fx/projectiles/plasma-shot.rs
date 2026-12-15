@@ -1,7 +1,7 @@
 // The layered head, rim rays and trail light follow Sprite Fusion's open-source energy bolt and orb
 // (https://www.spritefusion.com/pixel-art-vfx/energy), MIT License, Copyright (c) 2026 Hugo Duprez.
 use super::lib_::{beat, spark, spark_r, wake, wake_reach};
-use pixelfx::core::bounds::{box_reach, halo_reach, reach, rect, times, trig_range};
+use pixelfx::core::bounds::{box_reach, reach, rect, times, trig_range};
 use pixelfx::core::js;
 use pixelfx::core::fx::Step;
 use pixelfx::core::*;
@@ -83,10 +83,6 @@ const DROP_BLOW: f64 = 16.0;
 const DROP_LIFE: [f64; 2] = [0.34, 0.5];
 const DROP_WAVE: [f64; 3] = [2.0, 30.0, 0.4];
 const DROP_R: [f64; 2] = [0.3, 0.48];
-// the most pixels that sit within one block of the halo's cells: the blob, the streak and droplets, the corona
-const BLOB_PX: f64 = 450.0;
-const TAIL_PX: f64 = 30.0;
-const CORONA_PX: f64 = 30.0;
 
 // the old canvas round a blob of this size: the tail and droplets behind it, the corona ahead and either side
 fn old_canvas(o: &Opts) -> [f64; 3] {
@@ -99,7 +95,6 @@ fn old_canvas(o: &Opts) -> [f64; 3] {
 // and the droplets (both held to the old canvas's left edge, the motes to their row), and the lights
 fn extent(o: &Opts) -> Extent {
     let (rr, v) = (o.num("size"), o.num("speed"));
-    let (bg, tg, cg) = (o.num("blob_glow"), o.num("tail_glow"), o.num("corona_glow"));
     let left = -old_canvas(o)[0] + 2.0;
     let t0 = -rr * ION_AT;
     let wave = ION_WAVE[0] + ION_WAVE[1];
@@ -107,17 +102,17 @@ fn extent(o: &Opts) -> Extent {
     let blob = box_reach(-rr * SKIN_X[0] - SKIN_X[1], -rr * SKIN_Y[0] - SKIN_Y[1], rr * SKIN_X[2], rr * SKIN_Y[0] + SKIN_Y[1]);
     let arc = rr + ARC_GAP + ARC_H[1] + ARC_JITTER + 0.4;
     let corona = reach(0.0, 0.0, arc.max(rr + RAY_GAP + RAY_LEN[1] + 0.4));
-    let mut e = streak.union(blob).union(corona).union(halo_reach(blob, BLOB_PX, bg)).union(halo_reach(corona, CORONA_PX, cg));
+    let mut e = streak.union(blob).union(corona).union(blob).union(corona);
     let (c, s) = trig_range([-MOTE_A, MOTE_A]);
     let at = rr + 1.0;
     let motes = wake_reach([at * c[0], at * c[1]], [at * s[0], at * s[1]], times(c, MOTE_V), times(s, MOTE_V), MOTE_LIFE[1], v * MOTE_FLY, MOTE_DRAG, 0.0);
     let motes = motes.intersect(Extent::new(-(left + 4.0), MOTE_ROW, f64::INFINITY, MOTE_ROW)).grow(spark_r(MOTE_LEN));
-    e = e.union(motes).union(halo_reach(motes, CORONA_PX, cg));
+    e = e.union(motes);
     let life = DROP_LIFE[1];
     let down = DROP_WAVE[0] + DROP_WAVE[1] * life * (DROP_WAVE[2] + life);
     let drops = rect([(-rr * DROP_AT - 0.5 * DROP_PULL[1] * life * life - DROP_BLOW * life).max(left + 4.0), -rr * DROP_AT], [-down, down]);
     let drops = drops.grow(1.0);
-    e.union(drops).union(halo_reach(streak.union(drops), TAIL_PX, tg))
+    e.union(drops).union(streak.union(drops))
 }
 
 #[derive(Clone, Copy)]

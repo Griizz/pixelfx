@@ -2,7 +2,7 @@
 // (https://www.spritefusion.com/pixel-art-vfx/holy-light), and the streaks rushing in its power-up
 // (https://www.spritefusion.com/pixel-art-vfx/power-up), MIT License, Copyright (c) 2026 Hugo Duprez.
 use super::lib_::{actor_box, draw_word, halo_actor, light_actor, skewed, spell, tint_actor, word_reach, WordItem, WordStyle};
-use pixelfx::core::bounds::{ellipse_reach, ember, halo_reach, mote, reach, rect, spark, twinkle, Fly};
+use pixelfx::core::bounds::{ellipse_reach, ember, mote, reach, rect, spark, twinkle, Fly};
 use pixelfx::core::font::Glyph;
 use pixelfx::core::*;
 use std::sync::LazyLock;
@@ -130,17 +130,6 @@ const FLARE: [f64; 2] = [-4.0, 28.0];
 const TITLE_FLASH: f64 = 1.36;
 const GLINT: [f64; 3] = [-2.0, 1.0, 7.0];
 const SATS: [f64; 4] = [60.0, 18.0, 14.0, 6.0];
-// the most pixels that sit within one block of the halo's cells: the pillar, a ring or the plate, the title, the
-// gathering streaks, the flare, a sparkle, and a particle of each kind
-const PILLAR_PX: f64 = 900.0;
-const RING_PX: f64 = 100.0;
-const TITLE_PX: f64 = 300.0;
-const RUSH_PX: f64 = 60.0;
-const FLARE_PX: f64 = 150.0;
-const SPARKLE_PX: f64 = 40.0;
-const SPARK_PX: f64 = 8.0;
-const STAR_PX: f64 = 17.0;
-const MOTE_PX: f64 = 3.0;
 
 // strands of light streaming up the pillar in dashes: where across it, how fast, dash period and length
 struct Strand {
@@ -361,13 +350,10 @@ fn extent(o: &Opts) -> Extent {
     let (x0, right) = (-word.w, -word.w + word.w * LET[0]);
     let wmax = w0 * (1.0 + PILLAR[0]);
     let half = wmax + PILLAR[1] + 1.0;
-    let (pg, rg, sg, tg) = (o.num("pillar_glow"), o.num("release_glow"), o.num("sparkles_glow"), o.num("title_glow"));
-    // what is lit adds the light of its `px` emitting pixels at strength `k`
-    let lit = |e: Extent, src: Extent, px: f64, k: f64| e.union(src).union(halo_reach(src, px, k));
     let mut e = Extent::ZERO;
-    e = lit(e, rect([-half, half], [-height, 0.0]).grow(1.0), PILLAR_PX, pg);
+    e = e.union(rect([-half, half], [-height, 0.0]).grow(1.0));
     let plate = PLATE[0] + PLATE[1] + 1.0;
-    e = lit(e, rect([-plate, plate], [-PLATE[2], PLATE[2]]).grow(1.0), RING_PX, pg);
+    e = e.union(rect([-plate, plate], [-PLATE[2], PLATE[2]]).grow(1.0));
     let ring = |r: f64| ellipse_reach(0.0, 0.0, r, r * RING_Y);
     let mut rings = ring(GATHER_RING[0] + GATHER_RING[1]);
     for (_, r1, _) in HALF_RINGS {
@@ -382,7 +368,7 @@ fn extent(o: &Opts) -> Extent {
         }
         h0 += o.num("ring_gap");
     }
-    e = lit(e, rings, RING_PX, pg);
+    e = e.union(rings);
     // the title: every letter at its biggest, dropped from its highest, hopped and squashed; the sparkles
     let letter = word.letters.iter().map(|l| l.w).fold(0.0, f64::max);
     let (mw, sy) = (letter * LET[4], LET[1].max(LET[0] * (1.0 + LET[3])).max(LET[0] * (1.0 + LET[4])));
@@ -391,8 +377,8 @@ fn extent(o: &Opts) -> Extent {
     let title = word_reach([x0 - mw, right + mw], [lo, BASE], 1.0, 0.0)
         .union(rect([x0, right], [BASE - LET_MID; 2]).plus(reach(0.0, 0.0, arm(6.0))))
         .union(reach(right + GLINT[0], TY + GLINT[1], arm(GLINT[2])));
-    e = lit(e, title, TITLE_PX, tg);
-    e = lit(e, rect([-SATS[0], SATS[0]], [TY + LET_MID - SATS[1], TY + LET_MID + SATS[1]]).plus(reach(0.0, 0.0, arm(SATS[3]))), SPARKLE_PX, sg);
+    e = e.union(title);
+    e = e.union(rect([-SATS[0], SATS[0]], [TY + LET_MID - SATS[1], TY + LET_MID + SATS[1]]).plus(reach(0.0, 0.0, arm(SATS[3]))));
     // the rays: twenty fixed lines at full length
     for i in 0..20 {
         let an = (i as f64 / 20.0) * TAU + 0.08;
@@ -408,30 +394,30 @@ fn extent(o: &Opts) -> Extent {
     }
     // the gathering streaks: from the floor, round the body and up the hero, a tail of up to RUSH[5] behind
     let drop = RUSH[4] + RUSH[2] * RUSH[3];
-    e = lit(e, rect([-RUSH[0], RUSH[0]], [-drop, -1.0]).grow(RUSH[5] + 1.0), RUSH_PX, rg);
+    e = e.union(rect([-RUSH[0], RUSH[0]], [-drop, -1.0]).grow(RUSH[5] + 1.0));
     let up = [-RUSH[6], -1.0];
-    e = lit(e, rect([-RUSH[7], RUSH[7]], up).grow(RUSH[5] + 1.0), RUSH_PX, rg);
-    e = lit(e, twinkle(&Fly::over([-GATHER_STARS[0], GATHER_STARS[0]], [-GATHER_STARS[1], 0.0], [0.0; 2], [-GATHER_STARS[2], -10.0], GATHER_STARS[3]), GATHER_STARS[4]), STAR_PX, rg);
-    e = lit(e, mote(&Fly::over([-(LINES[1] + LINES[7]), LINES[1] + LINES[7]], [-LINES[6], 0.0], [-LINES[0], LINES[0]], [-LINES[0], LINES[0]], 0.0), 1.0), MOTE_PX, rg);
+    e = e.union(rect([-RUSH[7], RUSH[7]], up).grow(RUSH[5] + 1.0));
+    e = e.union(twinkle(&Fly::over([-GATHER_STARS[0], GATHER_STARS[0]], [-GATHER_STARS[1], 0.0], [0.0; 2], [-GATHER_STARS[2], -10.0], GATHER_STARS[3]), GATHER_STARS[4]));
+    e = e.union(mote(&Fly::over([-(LINES[1] + LINES[7]), LINES[1] + LINES[7]], [-LINES[6], 0.0], [-LINES[0], LINES[0]], [-LINES[0], LINES[0]], 0.0), 1.0));
     let mid = -PI / 2.0;
-    e = lit(e, spark(&Fly::over([-SPARKS[2], SPARKS[2]], [SPARKS[4]; 2], [0.0; 2], [0.0; 2], SPARKS[3]).polar([mid - SPARKS[0], mid + SPARKS[0]], [120.0, SPARKS[1]]), 0.0), SPARK_PX, rg);
-    e = lit(e, twinkle(&Fly::over([-STARS[0], STARS[0]], [-STARS[1], -4.0], [-STARS[2], STARS[2]], [-STARS[3], -15.0], STARS[4]), STARS[5]), STAR_PX, rg);
+    e = e.union(spark(&Fly::over([-SPARKS[2], SPARKS[2]], [SPARKS[4]; 2], [0.0; 2], [0.0; 2], SPARKS[3]).polar([mid - SPARKS[0], mid + SPARKS[0]], [120.0, SPARKS[1]]), 0.0));
+    e = e.union(twinkle(&Fly::over([-STARS[0], STARS[0]], [-STARS[1], -4.0], [-STARS[2], STARS[2]], [-STARS[3], -15.0], STARS[4]), STARS[5]));
     let beside = wmax * STREAKS[2];
-    e = lit(e, mote(&Fly::over([-beside, beside], [-STREAKS[4], -4.0], [0.0; 2], [-STREAKS[1]; 2], 0.0), 1.0), MOTE_PX, pg);
-    e = lit(e, ember(&Fly::over([-EMBERS[0], EMBERS[0]], [-EMBERS[1], -1.0], [-EMBERS[2], EMBERS[2]], [-EMBERS[3], -20.0], EMBERS[4]), EMBERS[5]), SPARK_PX, pg);
+    e = e.union(mote(&Fly::over([-beside, beside], [-STREAKS[4], -4.0], [0.0; 2], [-STREAKS[1]; 2], 0.0), 1.0));
+    e = e.union(ember(&Fly::over([-EMBERS[0], EMBERS[0]], [-EMBERS[1], -1.0], [-EMBERS[2], EMBERS[2]], [-EMBERS[3], -20.0], EMBERS[4]), EMBERS[5]));
     if let Some(a) = o.actor() {
         e = e.union(actor_box(a));
-        e = lit(e, twinkle(&Fly::over([a.x, a.x + a.w], [a.y, a.y + a.h], [-HERO[0], HERO[0]], [-HERO[1], -14.0], HERO[2]), HERO[3]), STAR_PX, pg);
+        e = e.union(twinkle(&Fly::over([a.x, a.x + a.w], [a.y, a.y + a.h], [-HERO[0], HERO[0]], [-HERO[1], -14.0], HERO[2]), HERO[3]));
     }
-    e = lit(e, twinkle(&Fly::over([-TWINKLES[0], TWINKLES[0]], [TY + LET_MID - TWINKLES[1], TY + LET_MID + TWINKLES[1]], [-TWINKLES[5], TWINKLES[5]], [-TWINKLES[6], -4.0], TWINKLES[7]), TWINKLES[8]), STAR_PX, sg);
-    e = lit(e, twinkle(&Fly::over([-TWINKLES[2], TWINKLES[2]], [-TWINKLES[3], -TWINKLES[4]], [-TWINKLES[5], TWINKLES[5]], [-TWINKLES[6], -4.0], TWINKLES[7]), TWINKLES[8]), STAR_PX, sg);
+    e = e.union(twinkle(&Fly::over([-TWINKLES[0], TWINKLES[0]], [TY + LET_MID - TWINKLES[1], TY + LET_MID + TWINKLES[1]], [-TWINKLES[5], TWINKLES[5]], [-TWINKLES[6], -4.0], TWINKLES[7]), TWINKLES[8]));
+    e = e.union(twinkle(&Fly::over([-TWINKLES[2], TWINKLES[2]], [-TWINKLES[3], -TWINKLES[4]], [-TWINKLES[5], TWINKLES[5]], [-TWINKLES[6], -4.0], TWINKLES[7]), TWINKLES[8]));
     let pop = Fly::over([x0, right], [BASE - 3.0, BASE], [-LAND[0], LAND[0]], [-LAND[1], -5.0], LAND[2]);
-    e = lit(e, twinkle(&pop, LAND[3]), STAR_PX, tg);
+    e = e.union(twinkle(&pop, LAND[3]));
     let burst = Fly::over([x0 - LET_BURST[2], right + LET_BURST[2]], [BASE - LET_MID - LET_BURST[1]; 2], [0.0; 2], [0.0; 2], LET_BURST[3]).y(0.0, 2.0 * LET_BURST[1]);
-    e = lit(e, skewed(burst, [0.0, TAU], [20.0, LET_BURST[0]], 1.0, 1.0, LET_BURST[5], |f| twinkle(f, LET_BURST[4])), STAR_PX, tg);
+    e = e.union(skewed(burst, [0.0, TAU], [20.0, LET_BURST[0]], 1.0, 1.0, LET_BURST[5], |f| twinkle(f, LET_BURST[4])));
     let beat = 1.0 + FEET[2];
-    e = lit(e, reach(0.0, FEET[0], 4.0 + 2.0 * ((1.0 + FEET[1]) * beat).round() + 0.5), SPARKLE_PX, rg);
-    lit(e, reach(0.0, FLARE[0], FLARE[1] + 1.0), FLARE_PX, rg)
+    e = e.union(reach(0.0, FEET[0], 4.0 + 2.0 * ((1.0 + FEET[1]) * beat).round() + 0.5));
+    e.union(reach(0.0, FLARE[0], FLARE[1] + 1.0))
 }
 
 // every particle is gone by the end

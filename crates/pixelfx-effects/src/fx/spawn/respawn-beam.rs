@@ -1,7 +1,7 @@
 // The beam's slam, strands, rings and the sparks thrown along the floor are adapted from Sprite Fusion's
 // open-source holy-light (https://www.spritefusion.com/pixel-art-vfx/holy-light), MIT License, Copyright (c) 2026 Hugo Duprez.
 use super::lib_::{body_of, rim_of, Body, RimPx};
-use pixelfx::core::bounds::{box_reach, cell_box, dust, ellipse_reach, halo_reach, reach, spark, sweep, twinkle, Fly};
+use pixelfx::core::bounds::{box_reach, cell_box, dust, ellipse_reach, reach, spark, sweep, twinkle, Fly};
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -79,11 +79,6 @@ const TOPY: f64 = -136.0;
 // stars, and the stars off the rim at the finish
 const FLARE: f64 = 0.4;
 const SHIMMER: [f64; 2] = [0.92, 0.08];
-// the pixels one block of the halo's cells can hold: the beam's core, the scan line and the lines just written, a spark and a star
-const BEAM_PX: f64 = 2000.0;
-const TIMING_PX: f64 = 150.0;
-const SPARK_PX: f64 = 8.0;
-const STAR_PX: f64 = 9.0;
 const SLAM_RING: [f64; 2] = [14.0, 18.0];
 const SLAM_RING_FLAT: [f64; 2] = [3.0, 1.5];
 const BANDS: [f64; 3] = [8.0, 22.0, 34.0];
@@ -234,7 +229,6 @@ fn extent(o: &Opts) -> Extent {
     let a = o.actor().unwrap();
     let bw = o.num("width");
     let wm = bw * (1.0 + FLARE) * (SHIMMER[0] + SHIMMER[1]);
-    let (beam_k, timing_k, sparks_k) = (o.num("beam_glow"), o.num("timing_glow"), o.num("sparks_glow"));
     let mut e = cell_box(-wm - 1.0, TOPY, wm + 1.0, -1.0);
     for i in 0..=64 {
         let sk = i as f64 / 64.0;
@@ -248,9 +242,8 @@ fn extent(o: &Opts) -> Extent {
     let scan = a.h + 2.0;
     let mut timing = box_reach(-wm - 2.0, -scan, wm + 2.0, 1.0).union(cell_box(a.x - GLITCH, a.y, a.x + a.w + GLITCH, a.y + a.h).grow(1.0));
     timing = timing.union(reach(GLINT.0, a.y + GLINT.1, GLINT_ARM));
-    e = e.union(timing).union(halo_reach(beam, BEAM_PX, beam_k)).union(halo_reach(timing, TIMING_PX, timing_k));
+    e = e.union(timing).union(beam).union(timing);
     let mut sparks = sweep(Extent::ZERO.grow(STREAK_REACH + 0.5), [-STREAK_D[1], STREAK_D[1]], [-STREAK_Y, 0.0]);
-    let n_sparks = SPARK_PX * (o.num("slam_sparks") + 12.0) + STAR_PX * o.num("slam_stars");
     e = e.union(sparks);
     if o.num("slam_sparks") > 0.0 {
         let f = Fly::over([-SLAM_SPARK_X, SLAM_SPARK_X], [-1.0, -1.0], [-SLAM_SPARK_V[1], SLAM_SPARK_V[1]], [-SLAM_SPARK_UP[1], -SLAM_SPARK_UP[0]], SLAM_SPARK_LIFE[1]);
@@ -282,7 +275,7 @@ fn extent(o: &Opts) -> Extent {
     }
     let f = Fly::over([a.x - 1.0, a.x + a.w], [a.y - 1.0, a.y + a.h], [-FINISH_VX, FINISH_VX], [-FINISH_UP[1], -FINISH_UP[0]], FINISH_LIFE[1]);
     let part = twinkle(&f, FINISH_SIZE[1]);
-    e.union(part).union(halo_reach(sparks.union(part), n_sparks, sparks_k))
+    e.union(part).union(sparks.union(part))
 }
 
 impl Sim for Beam {

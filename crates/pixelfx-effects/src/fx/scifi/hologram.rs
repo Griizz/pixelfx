@@ -1,4 +1,4 @@
-use pixelfx::core::bounds::{box_reach, ellipse_reach, glow_reach, halo_reach, rect, sweep};
+use pixelfx::core::bounds::{box_reach, ellipse_reach, glow_reach, rect, sweep};
 use pixelfx::core::fx::Step;
 use pixelfx::core::js;
 use pixelfx::core::*;
@@ -72,18 +72,13 @@ const CONE_W: f64 = 4.0;
 const STAGE: [f64; 2] = [4.0, 3.0];
 const DATA_RING: [f64; 3] = [9.0, 4.0, 3.0];
 const SCAN_SPAN: f64 = 1.5;
-// the pixels that can sit within one block of the halo's cells: the crystal's edges, the data ring, the lens, the stage ring
-const MODEL_PX: f64 = 150.0;
-const RING_PX: f64 = 40.0;
-const LENS_PX: f64 = 30.0;
-const STAGE_PX: f64 = 20.0;
 const FLOOR_GLOW: [f64; 2] = [22.0, 0.2];
 
 // the projector with its lens, the cone up to the stage ring (the model bobs, so its top does), the model at the tilt
 // it is drawn at, its data ring and what throws light of them, each swept over the bob and the jolt of a glitch and
 // widened by a torn row's knock, and the floor's light
 fn extent(o: &Opts) -> Extent {
-    let (rad, mg, pg, tilt) = (o.num("size"), o.num("model_glow"), o.num("projection_glow"), o.num("tilt"));
+    let (rad, mg, tilt) = (o.num("size"), o.num("model_glow"), o.num("tilt"));
     let hard = GLITCHES.iter().fold(0.0, |m, g| js::max(m, g[2])) * o.num("glitch");
     let jolt = if hard > 0.0 { JOLT * hard } else { 0.0 };
     let tear = if hard > 0.0 && o.num("tears") > 0.0 { js::round(TEAR_W / 2.0 * hard) + 2.0 } else { 0.0 };
@@ -93,10 +88,10 @@ fn extent(o: &Opts) -> Extent {
     let ring = rect([-(rad + DATA_RING[0]) - tear, rad + DATA_RING[0] + tear], [DATA_RING[2] - DATA_RING[1], DATA_RING[2] + DATA_RING[1]]).grow(1.0);
     let wide = rad + CONE_W + 1.0 + tear;
     let stage = rect([-(rad + STAGE[0]) - tear, rad + STAGE[0] + tear], [CONE_H * rad - STAGE[1], CONE_H * rad + STAGE[1]]).grow(1.5);
-    let mut e = around(model.union(halo_reach(model, MODEL_PX, mg)).union(ring).union(halo_reach(ring, RING_PX, mg)).union(stage).union(halo_reach(stage, STAGE_PX, pg)).union(rect([-wide, wide], [CONE_H * rad, 0.0])));
+    let mut e = around(model.union(ring).union(stage).union(rect([-wide, wide], [CONE_H * rad, 0.0])));
     e = e.union(box_reach(PROJECTOR[0], PROJECTOR[1], PROJECTOR[2], PROJECTOR[3]));
     let lens = ellipse_reach(0.0, LENS + 0.5, LENS_R[0], LENS_R[1]);
-    e = e.union(lens).union(halo_reach(lens, LENS_PX, mg));
+    e = e.union(lens);
     e.union(glow_reach(0.0, -2.0, FLOOR_GLOW[0], FLOOR_GLOW[1] * mg))
 }
 

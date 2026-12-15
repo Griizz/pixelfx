@@ -2,7 +2,7 @@
 // glinting) is adapted from Sprite Fusion's open-source heal (https://www.spritefusion.com/pixel-art-vfx/heal),
 // MIT License, Copyright (c) 2026 Hugo Duprez.
 use super::lib_::{draw_leaf, leaf_reach};
-use pixelfx::core::bounds::{drift, dust, ellipse_reach, ember, glow_reach, grit, halo_reach, mote, reach, rect, twinkle, Fly};
+use pixelfx::core::bounds::{drift, dust, ellipse_reach, ember, glow_reach, grit, mote, reach, rect, twinkle, Fly};
 use pixelfx::core::fx::Step;
 use pixelfx::core::js;
 use pixelfx::core::*;
@@ -85,9 +85,6 @@ const RING: [f64; 2] = [6.0, 30.0];
 const RING_FLAT: f64 = 0.18;
 const RING_W: f64 = 3.0;
 const FLOOR_W: [f64; 2] = [6.0, 16.0];
-// the pixels that can sit within one block of the halo's cells: the bud, the crosses, motes and ring of the light
-const PLANT_PX: f64 = 120.0;
-const LIGHT_PX: f64 = 150.0;
 // the sprout's grit and dust
 const SPROUT_X: f64 = 3.0;
 const SPROUT_VX: f64 = 40.0;
@@ -200,8 +197,8 @@ fn extent(o: &Opts) -> Extent {
     let path = drift(&f, [0.0; 2], [-FLY_LIFT; 2], FLY_DRAG[0], FLY_DRAG[1]).plus(Extent::new(sway, 0.0, sway, 0.0));
     let star = twinkle(&Fly::at(0.0, 0.0, FLY_STAR[1]).speed([0.0; 2], [FLY_STAR[0]; 2]), FLY_STAR[2]);
     e = e.union(tip.plus(path.plus(star.union(reach(0.0, 0.0, leaf_reach(FLY_LEAF[0]))))));
-    e = e.union(halo_reach(plant, PLANT_PX, o.num("plant_glow")));
-    e.union(halo_reach(lit, LIGHT_PX, light))
+    e = e.union(plant);
+    e.union(lit)
 }
 
 // a bevelled cross of light

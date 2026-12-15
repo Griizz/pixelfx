@@ -2,7 +2,7 @@
 // adapted from Sprite Fusion's open-source poison (https://www.spritefusion.com/pixel-art-vfx/poison),
 // MIT License, Copyright (c) 2026 Hugo Duprez.
 use super::lib_::{actor_box, bitmap, color_at, eyes, icon, icon_reach, shape, Shape};
-use pixelfx::core::bounds::{self, glow_reach, halo_reach, rect, sweep};
+use pixelfx::core::bounds::{self, glow_reach, rect, sweep};
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -106,12 +106,6 @@ const GHOST_DX: f64 = 2.0;
 const SKULL_ICON: (f64, f64) = (7.0, 8.0);
 // the cold light round the body (no pixels of its own, so the stain's glow scales it): radius, strength, height
 const BODY_GLOW: (f64, f64, f64) = (30.0, 0.12, 0.45);
-// the emitting pixels that size the halo's reach (fitted to `check --extremes`): a smoke puff per trail puff, the stain's burning line
-// and pool, the eyes, the skull
-const SMOKE_PX: f64 = 15.0;
-const STAIN_PX: f64 = 72.0;
-const EYES_PX: f64 = 7.0;
-const SKULL_PX: f64 = 120.0;
 
 // the body (stain, eyes), the pool round the feet, the smoke trails off the arms and chest and the skull overhead
 fn extent(o: &Opts) -> Extent {
@@ -128,15 +122,15 @@ fn extent(o: &Opts) -> Extent {
     let puff = bounds::reach(0.0, 0.0, rad * TRAIL_DISC);
     let drift = TRAIL_SIDE + o.num("sway") + TRAIL_JITTER / 2.0;
     let smoke = sweep(puff, [a.x - drift, a.x + a.w + 1.0 + drift], [a.y - o.num("rise") * TRAIL_LIFE - TRAIL_LIFT, a.y + 0.5 * a.h + 1.0]);
-    e = e.union(smoke).union(halo_reach(smoke, SMOKE_PX * o.num("puffs") / 18.0, o.num("smoke_glow")));
+    e = e.union(smoke);
     let tide = [o.num("stain") - TIDE_SWAY, o.num("stain") + TIDE_SWAY];
     let line = sweep(bounds::reach(0.0, 0.0, 1.0), x, [a.y + a.h * (1.0 - tide[1]) - 1.0, a.y + a.h * (1.0 - tide[0]) + 1.0]).union(pool);
-    e = e.union(halo_reach(line, STAIN_PX, o.num("stain_glow")));
-    e = e.union(halo_reach(actor_box(a), EYES_PX, o.num("eyes_glow")));
+    e = e.union(line);
+    e = e.union(actor_box(a));
     if o.flag("skull") {
         let sy = a.y - SKULL_DY;
         let skull = sweep(icon_reach(0.0, 0.0, SKULL_ICON.1).union(icon_reach(0.0, 0.0, SKULL_ICON.0).grow(GHOST_DX)), [0.0; 2], [sy - SKULL_BOB, sy + SKULL_BOB]);
-        e = e.union(skull).union(halo_reach(skull, SKULL_PX, o.num("skull_glow")));
+        e = e.union(skull);
     }
     e.union(glow_reach(0.0, a.y + a.h * BODY_GLOW.2, BODY_GLOW.0, BODY_GLOW.1 * o.num("stain_glow")))
 }

@@ -2,7 +2,7 @@
 // the recipes in Sprite Fusion's open-source pixel art VFX (https://www.spritefusion.com/pixel-art-vfx),
 // MIT License, Copyright (c) 2026 Hugo Duprez.
 
-use pixelfx::core::bounds::{box_reach, flight, halo_reach, reach, Fly};
+use pixelfx::core::bounds::{box_reach, flight, reach, Fly};
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -55,12 +55,6 @@ const BACK_Y: f64 = 1.0;
 const BACK_DRAG: f64 = 1.4;
 const BACK_R: (f64, f64) = (2.0, 12.0);
 const PUFF_FLOOR: f64 = 40.0;
-// the pixels of each light source that can sit within one block of the halo's cells: the cone's lit pixels, the puffs,
-// a crystal's glint, the mouth and the streaks
-const BREATH_PX: f64 = 300.0;
-const PUFFS_PX: f64 = 80.0;
-const ICE_PX: f64 = 10.0;
-const WIND_PX: f64 = 120.0;
 // front puffs: the same, at `FRONT_FAN` of the spread
 const FRONT_LIFE: [f64; 2] = [0.7, 0.95];
 const FRONT_FAN: f64 = 0.8;
@@ -115,10 +109,10 @@ fn extent(o: &Opts) -> Extent {
     let crystals = flight(&crystals, SINK, CRYSTAL_DRAG).grow(CRYSTAL_L[1] + 1.0);
     let mouth = box_reach(2.0, -1.4, 2.0 + TONGUE.0 + TONGUE.1, 1.4).union(reach(2.5, 0.0, 4.6));
     e = e.union(streaks).union(crystals).union(mouth);
-    e = e.union(halo_reach(gust, BREATH_PX, o.num("breath_glow")));
-    e = e.union(halo_reach(back.union(front), PUFFS_PX, o.num("puffs_glow")));
-    e = e.union(halo_reach(crystals, ICE_PX, o.num("ice_glow")));
-    e.union(halo_reach(streaks.union(mouth), WIND_PX, o.num("wind_glow")))
+    e = e.union(gust);
+    e = e.union(back.union(front));
+    e = e.union(crystals);
+    e.union(streaks.union(mouth))
 }
 
 #[allow(clippy::too_many_arguments)]

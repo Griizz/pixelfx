@@ -2,7 +2,7 @@
 // keep burning, rocks, grit, dust, scorch) is adapted from Sprite Fusion's open-source explosion
 // (https://www.spritefusion.com/pixel-art-vfx/explosion), MIT License, Copyright (c) 2026 Hugo Duprez.
 use super::lib_::{between, blade_box, brand_box, ember_box, ember_r, fan, fire_chain, flame_blade, floor_light, floor_light_reach, hot_first, neg, plus, sim_draw, Span, LAYERS};
-use pixelfx::core::bounds::{self, ellipse_reach, halo_reach, reach, Fly};
+use pixelfx::core::bounds::{self, ellipse_reach, reach, Fly};
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -85,12 +85,6 @@ const COMET_FLOOR: (f64, f64, f64, f64) = (30.0, 40.0, 7.0, 0.5);
 const BLADES: [[f64; 3]; 4] = [[36.0, 7.0, 0.0], [26.0, 7.5, -2.5], [26.0, 7.5, 2.5], [16.0, 8.0, 0.0]];
 const BLADE_BEND: f64 = 3.0;
 const ROCK_FLY: f64 = 6.5;
-// the pixels of the meteor, of the impact, of the sparks and embers, and of the brands that can sit in one block of the
-// halo's cells
-const METEOR_PX: f64 = 500.0;
-const IMPACT_PX: f64 = 1500.0;
-const SPARK_PX: f64 = 300.0;
-const DEBRIS_PX: f64 = 200.0;
 // the impact: fire thrown up and forward (aim spread and lean, speed, across, height,
 // life, size, how much of the upward speed it keeps and how much it is lifted by)
 const FIRE_AIM: (f64, f64) = (1.3, 0.25);
@@ -179,7 +173,7 @@ fn extent(o: &Opts) -> Extent {
     let (vx, vy) = ([-FROM[0] * slow, -FROM[0] * fast], [-FROM[1] * slow, -FROM[1] * fast]);
     let (fx, fy) = ([FROM[0], 0.0], [FROM[1], 0.0]);
     let mut e = Extent::ZERO;
-    let (mg, ig, sg, dg) = (o.num("meteor_glow"), o.num("impact_glow"), o.num("sparks_glow"), o.num("debris_glow"));
+    let mg = o.num("meteor_glow");
     // what throws light: the meteor (comet and core), the impact, the sparks and embers, the brands and their fires
     let (mut meteor, mut impact, mut sparks, mut debris) = (Extent::ZERO, Extent::ZERO, Extent::ZERO, Extent::ZERO);
     // the comet
@@ -263,7 +257,7 @@ fn extent(o: &Opts) -> Extent {
     let core = CORE_R * size * 1.28 + 3.0;
     meteor = meteor.union(Extent::new(core, core, core, core));
     e = e.union(meteor).union(impact).union(sparks).union(debris);
-    e.union(halo_reach(meteor, METEOR_PX, mg)).union(halo_reach(impact, IMPACT_PX, ig)).union(halo_reach(sparks, SPARK_PX, sg)).union(halo_reach(debris, DEBRIS_PX, dg))
+    e.union(meteor).union(impact).union(sparks).union(debris)
 }
 
 struct Stone {

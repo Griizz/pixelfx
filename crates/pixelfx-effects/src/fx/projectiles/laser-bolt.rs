@@ -1,7 +1,7 @@
 // The banded body, travelling pulses and spiralling sparks follow Sprite Fusion's open-source energy beam
 // (https://www.spritefusion.com/pixel-art-vfx/energy), MIT License, Copyright (c) 2026 Hugo Duprez.
 use super::lib_::beat;
-use pixelfx::core::bounds::{box_reach, halo_reach, rect};
+use pixelfx::core::bounds::{box_reach, rect};
 use pixelfx::core::js;
 use pixelfx::core::fx::Step;
 use pixelfx::core::*;
@@ -63,9 +63,6 @@ const BODY_RIPPLE: f64 = 0.08;
 const BODY_EDGE: f64 = 1.2;
 const SPIRAL: [f64; 3] = [2.2, 0.6, 0.7];
 const GLINT_ARM: [f64; 2] = [3.0, 2.0];
-// the most pixels that sit within one block of the halo's cells: the body, a few dashes of the tail
-const BOLT_PX: f64 = 400.0;
-const TAIL_PX: f64 = 20.0;
 
 // how far the canvas reaches behind the head: the tail's dashes start at 0.8 of the length and trail on behind it
 fn origin_x(o: &Opts) -> f64 {
@@ -85,7 +82,7 @@ fn extent(o: &Opts) -> Extent {
     let spiral = SPIRAL[0] + SPIRAL[1];
     let spirals = rect([-l * SPIRAL[2], -2.0], [0.5 - spiral, 0.5 + spiral]).grow(1.0);
     bolt = bolt.union(Extent::point(1.0, 0.5).grow(GLINT_ARM[0] + GLINT_ARM[1] + 1.0));
-    tail.union(spirals).union(bolt).union(halo_reach(bolt, BOLT_PX, o.num("bolt_glow"))).union(halo_reach(tail, TAIL_PX, o.num("tail_glow")))
+    tail.union(spirals).union(bolt).union(tail)
 }
 
 pub fn draw(p: &mut Painter, t: f64, o: &Opts) {

@@ -1,5 +1,5 @@
 use super::lib_::{shadow, shift, spring, toss, Cells, Grid, Swarm};
-use pixelfx::core::bounds::{ellipse_reach, halo_reach, rect, sweep};
+use pixelfx::core::bounds::{ellipse_reach, rect, sweep};
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -59,8 +59,6 @@ const SHADE: [f64; 4] = [-15.0, -22.0, 15.0, 1.0];
 const HOME: [f64; 4] = [16.0, 6.0, -40.0, 3.0];
 const IN_FROM: [f64; 2] = [-52.0, -46.0];
 const IN_WOBBLE: f64 = 1.5;
-// the fly's pixels and wings
-const FLY_PX: f64 = 4.0;
 const TONGUE_X: f64 = 11.0;
 const TONGUE_Y: f64 = -8.0;
 // dust along the floor: it starts DUST_X0 out, spreads at a speed in DUST_V (slowing over 1/DUST_SLOW s), rises at a
@@ -91,7 +89,7 @@ fn extent(o: &Opts) -> Extent {
     let fly = rect([IN_FROM[0].min(home[0][0]), home[0][1]], [IN_FROM[1].min(home[1][0]) - IN_WOBBLE, IN_FROM[1].max(home[1][1]) + IN_WOBBLE]);
     let tongue = rect([TONGUE_X.min(home[0][0]), TONGUE_X.max(home[0][1])], [home[1][0].min(-up + TONGUE_Y), home[1][1].max(TONGUE_Y + 1.0)]);
     // a fly is a pair of pixels and wings, with the light they throw; the tongue's tip a circle of 1.4
-    let flies = fly.grow(1.5).union(halo_reach(fly.grow(1.5), FLY_PX, o.num("fly_glow"))).union(tongue.grow(2.5));
+    let flies = fly.grow(1.5).union(tongue.grow(2.5));
     let reach = DUST_X0 + DUST_V[1] / DUST_SLOW;
     let size = DUST_SIZE[1];
     // a puff of dust is a disc of up to 1.6 its size (flag BIG), the second 5% of a radius off

@@ -1,7 +1,7 @@
 // The crescent, trace, glint and spark recipe is adapted from Sprite Fusion's open-source slash
 // (https://www.spritefusion.com/pixel-art-vfx/slash), MIT License, Copyright (c) 2026 Hugo Duprez.
 use super::lib_::{band, between, heading, shavings, shavings_reach, slash, slash_end, slash_reach, sliver, sparkle_over, through, xs, ys, Span, Swing, Travel, OUT_BACK_PEAK, SLASH_END_IN};
-use pixelfx::core::bounds::{self, halo_reach, ray_reach, Fly};
+use pixelfx::core::bounds::{self, ray_reach, Fly};
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -101,20 +101,13 @@ const BURST_V: Span = [140.0, 360.0];
 const BURST_LIFE: Span = [0.14, 0.4];
 const BURST_FAN: f64 = 0.8;
 const BURST_LIFT: f64 = 40.0;
-// the stars at the crossing (how far from it across and up, life, size, delay, rise), the glint at each cut's end (arm);
-// the emitting pixels that can sit within one block of the halo's cells: the cuts', the crossing's flare, a spark's
-// line, a shaving's mote, a star
+// the stars at the crossing (how far from it across and up, life, size, delay, rise), the glint at each cut's end (arm)
 const STAR_AT: [f64; 2] = [14.0, 12.0];
 const STAR_LIFE: Span = [0.2, 0.4];
 const STAR_SIZE: Span = [1.0, 2.2];
 const STAR_DELAY: Span = [0.05, 0.2];
 const STAR_VY: f64 = 4.0;
 const GLINT: f64 = 7.0;
-const CUT_PX: f64 = 500.0;
-const FLARE_PX: f64 = 200.0;
-const SPARK_PX: f64 = 10.0;
-const MOTE_PX: f64 = 4.0;
-const STAR_PX: f64 = 8.0;
 // the slivers: aim off the crossing (and its spread), radius, speed, arc, and how long they fly
 const SLIVER_A: [f64; 4] = [-2.4, -1.1, 0.2, 1.6];
 const SLIVER_JIT: f64 = 0.2;
@@ -170,7 +163,6 @@ fn extent(o: &Opts) -> Extent {
     let on = |key: &str| o.num(key) > 0.0;
     let (down, up) = cuts(o);
     let (mut e, mut cuts, mut bits, mut cross, mut cross_bits) = (Extent::ZERO, Extent::ZERO, Extent::ZERO, Extent::ZERO, Extent::ZERO);
-    let (mut px, mut cross_px) = (0.0, FLARE_PX);
     for s in [&down, &up] {
         let s = Swing { hot: 1.0, ..s.clone() };
         cuts = cuts.union(slash_reach(&s));
@@ -183,30 +175,25 @@ fn extent(o: &Opts) -> Extent {
         let at = band(&end, [down.span; 2], [end.r; 2]);
         let aim = heading(&end, [down.span; 2]);
         bits = bits.union(super::lib_::spark_reach(xs(at), ys(at), [aim[0] - SPARK_AIM, aim[1] + SPARK_AIM], SPARK_V, [0.0; 2], SPARK_LIFE[1]));
-        px += SPARK_PX * o.num("cut_sparks");
     }
     if on("shavings") {
         bits = bits.union(shavings_reach(&down, down.r, 0.3)).union(shavings_reach(&up, up.r, 0.3));
-        px += MOTE_PX * (o.num("shavings") + 2.0);
     }
     cross = cross.union(Extent::point(X, Y).grow(o.num("flare") + 1.0));
     if on("burst") {
-        cross_px += SPARK_PX * o.num("burst");
         cross_bits = cross_bits.union(super::lib_::spark_reach([X; 2], [Y; 2], [-PI * BURST_FAN, PI * BURST_FAN], BURST_V, [BURST_LIFT; 2], BURST_LIFE[1]));
     }
     if on("stars") {
         let f = Fly::over([X - STAR_AT[0], X + STAR_AT[0]], [Y - STAR_AT[1], Y + STAR_AT[1]], [0.0; 2], [-STAR_VY; 2], STAR_LIFE[1]);
-        cross_px += STAR_PX * o.num("stars");
         cross_bits = cross_bits.union(bounds::twinkle(&f, STAR_SIZE[1]));
     }
     let a = [SLIVER_A[0] - SLIVER_JIT - SLIVER_ARC[1] / 2.0, SLIVER_A[3] + SLIVER_JIT + SLIVER_ARC[1] / 2.0];
     let long = SLIVER_R[1] + SLIVER_V[1] * SLIVER_FLY;
     cross = cross.union(ray_reach(X, Y, a, long, 1.2));
-    let (cg, sg, xg) = (o.num("cuts_glow"), o.num("sparks_glow"), o.num("crossing_glow"));
-    e = e.union(cuts).union(halo_reach(cuts, CUT_PX, cg));
-    e = e.union(bits).union(halo_reach(bits, px, sg));
-    e = e.union(cross).union(halo_reach(cross, FLARE_PX, xg));
-    e.union(cross_bits).union(halo_reach(cross_bits, cross_px, xg))
+    e = e.union(cuts);
+    e = e.union(bits);
+    e = e.union(cross);
+    e.union(cross_bits)
 }
 
 pub fn create(o: &Opts) -> Box<dyn Sim> {

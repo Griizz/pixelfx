@@ -1,7 +1,7 @@
 // The coin's pop (a white disc, then a ring and stars) and the trails of flying coins adapt Sprite Fusion's
 // open-source pickup (https://www.spritefusion.com/pixel-art-vfx/pickup), MIT License, Copyright (c) 2026 Hugo Duprez.
 use super::lib_::{draw_word, panel, skewed, spell, word_reach, PanelCol, PanelOpts, WordItem, WordStyle};
-use pixelfx::core::bounds::{box_reach, dust, ellipse_reach, halo_reach, reach, rect, spark, sweep, twinkle, Fly};
+use pixelfx::core::bounds::{box_reach, dust, ellipse_reach, reach, rect, spark, sweep, twinkle, Fly};
 use pixelfx::core::*;
 
 pub static EFFECT: Effect = Effect {
@@ -72,10 +72,6 @@ const PHYS: [f64; 4] = [640.0, 2.2, 7.0, 4.0];
 const BOB: f64 = 1.5;
 const FLY_ARC: f64 = 26.0;
 const COIN_R: f64 = 5.0;
-// the most pixels that sit within one block of the halo's cells: the coins, a spark or star, the HUD
-const COINS_PX: f64 = 300.0;
-const STAR_PX: f64 = 17.0;
-const COUNTER_PX: f64 = 250.0;
 const COIN_SPARKLE: [f64; 3] = [-1.0, -2.0, 3.0];
 const BIG_R: f64 = 7.0;
 const BIG_BOB: f64 = 1.5;
@@ -220,13 +216,12 @@ fn extent(o: &Opts) -> Extent {
         }
     }
     let (lo, hi) = ([x[0].min(IX), x[1].max(IX)], [top.min(fy0), fy1.max(IY)]);
-    let (cg, sg, ng) = (o.num("coins_glow"), o.num("sparkles_glow"), o.num("counter_glow"));
     let cell = box_reach(-COIN_R - 1.0, -COIN_R - 1.0, COIN_R + 1.0, COIN_R + 1.0).union(reach(COIN_SPARKLE[0], COIN_SPARKLE[1], COIN_SPARKLE[2] + 1.0));
     let mut coins = sweep(cell, lo, hi);
     let mut e = Extent::ZERO;
     if o.num("shed") > 0.0 {
         let shed = twinkle(&Fly::over([lo[0] - SHED[0], lo[1] + SHED[0]], [hi[0] - SHED[0], hi[1] + SHED[0]], [-SHED[1], SHED[1]], [-4.0, SHED[2]], SHED[3]), SHED[4]);
-        e = e.union(shed).union(halo_reach(shed, STAR_PX, sg));
+        e = e.union(shed);
     }
     let r = BIG_R + 1.0;
     let big = box_reach(-r, -r, r, r)
@@ -240,24 +235,24 @@ fn extent(o: &Opts) -> Extent {
         .union(reach(0.0, CY, RING[0] + RING[1] + RING[2]));
     e = e
         .union(coins)
-        .union(halo_reach(coins, COINS_PX, cg))
+        .union(coins)
         .union(ellipse_reach(0.0, 0.5, SHADOW[0] + 0.5, SHADOW[1]))
         .union(ellipse_reach(0.0, 0.0, BAND[0] + BAND[1], (BAND[0] + BAND[1]) * BAND[3]));
     if o.num("burst") > 0.0 {
         let f = Fly::at(0.0, CY, BURST_SPARK[3]).x(-BURST_SPARK[0], BURST_SPARK[0]).y(-BURST_SPARK[0], BURST_SPARK[0]).polar([0.0, TAU], [80.0, BURST_SPARK[1]]).push([0.0; 2], [BURST_SPARK[2]; 2]);
         let burst = spark(&f, 0.0);
-        e = e.union(burst).union(halo_reach(burst, 8.0, sg));
+        e = e.union(burst);
     }
     e = e.union(dust(&Fly::over([-DUST[0], DUST[0]], [DUST[5]; 2], [-DUST[1], DUST[1]], [-DUST[2], -2.0], DUST[3]), DUST[4]));
     if o.num("stars") > 0.0 {
         let f = Fly::at(0.0, CY, POP_STARS[3]).x(-POP_STARS[0], POP_STARS[0]).y(-POP_STARS[0], POP_STARS[0]);
         let (up, down) = (skewed(f, [0.0, TAU], [70.0, POP_STARS[1]], 1.0, 1.0, 0.0, |f| twinkle(f, POP_STARS[4])), skewed(f, [0.0, TAU], [70.0, POP_STARS[1]], 1.0, POP_STARS[2], 0.0, |f| twinkle(f, POP_STARS[4])));
         let stars = Extent::new(up.l, up.t, up.r, down.b);
-        e = e.union(stars).union(halo_reach(stars, STAR_PX, sg));
+        e = e.union(stars);
     }
     let land = Fly::at(IX, IY, LAND_STARS[2]).x(-LAND_STARS[0], LAND_STARS[0]).y(-LAND_STARS[0], LAND_STARS[0]).polar([0.0, TAU], [18.0, LAND_STARS[1]]);
     let land = twinkle(&land, LAND_STARS[3]);
-    e = e.union(land).union(halo_reach(land, STAR_PX, sg));
+    e = e.union(land);
     let open = (0..=256).map(|i| ease::out_back_s(i as f64 / 256.0, 2.2)).fold(0.0, f64::max);
     let h = HH * open;
     let ic = HUD_COIN[0] * (1.0 + HUD_COIN[1]) + 1.0;
@@ -268,7 +263,7 @@ fn extent(o: &Opts) -> Extent {
     let hud = box_reach(IX - ic, IY - ic, IX + ic, IY + ic)
         .union(reach(IX, IY, HUD_RING[0] + HUD_RING[1] + 1.0))
         .union(word_reach([x0, x0 + w], [IY - 3.5 * s, IY + 3.5 * s], 1.0, 0.0));
-    e.union(rect([HX, HX + HW], [HY + (HH - h) / 2.0, HY + (HH + h) / 2.0])).union(hud).union(halo_reach(hud, COUNTER_PX, ng))
+    e.union(rect([HX, HX + HW], [HY + (HH - h) / 2.0, HY + (HH + h) / 2.0])).union(hud)
 }
 
 pub fn create(o: &Opts) -> Box<dyn Sim> {

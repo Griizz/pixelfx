@@ -1,7 +1,7 @@
 // The crescent recipe is adapted from Sprite Fusion's open-source slash, and the star from his impact
 // (https://www.spritefusion.com/pixel-art-vfx), MIT License, Copyright (c) 2026 Hugo Duprez.
 use super::lib_::{band, between, slash, slash_end, slash_reach, star, xs, ys, Span, Spike, Swing, SLASH_END_IN};
-use pixelfx::core::bounds::{self, halo_reach, rect, Fly};
+use pixelfx::core::bounds::{self, rect, Fly};
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -118,12 +118,6 @@ const A0: f64 = 1.08;
 const SPAN: f64 = 2.5;
 const LINES: [[f64; 4]; 3] = [[1.0, 7.0, -16.0, 18.0], [1.0, 11.0, -30.0, 12.0], [0.0, -4.0, -40.0, 10.0]];
 const LINE_RISE: f64 = 30.0;
-// where the star sits past the crescent's end; the emitting pixels that can sit within one block of the halo's cells:
-// the crescent's, the star's, a spark's line, a twinkle
-const CRESCENT_PX: f64 = 400.0;
-const STAR_PX: f64 = 300.0;
-const SPARK_PX: f64 = 10.0;
-const TWINKLE_PX: f64 = 8.0;
 const HIT: [f64; 2] = [3.0, -5.0];
 // the dust off the floor: across, speed, rise, life, size
 const KICK_AT: f64 = 18.0;
@@ -180,9 +174,8 @@ fn extent(o: &Opts) -> Extent {
     if on("bursts") {
         star = star.union(hit.grow(BURST_AT[1] + BURST_OUT + BURST_LEN[1] + 1.0));
     }
-    let (mut bits, mut px) = (Extent::ZERO, 0.0);
+    let mut bits = Extent::ZERO;
     if on("burst_sparks") {
-        px += SPARK_PX * o.num("burst_sparks");
         bits = bits.union(super::lib_::spark_reach(hx, hy, [-PI / 2.0 - SPARK_AIM, -PI / 2.0 + SPARK_AIM], SPARK_V, [0.0; 2], SPARK_LIFE[1]));
     }
     if on("twinkles") {
@@ -193,14 +186,13 @@ fn extent(o: &Opts) -> Extent {
             [-TWINKLE_V - TWINKLE_LIFT, TWINKLE_V - TWINKLE_LIFT],
             TWINKLE_LIFE[1],
         );
-        px += TWINKLE_PX * o.num("twinkles");
         bits = bits.union(bounds::twinkle(&f, TWINKLE_SIZE[1]));
     }
     let kick = Fly::over([KICK_AT + KICK_X[0], KICK_AT + KICK_X[1]], [-1.0, -1.0], KICK_V, [-KICK_RISE[1], -KICK_RISE[0]], KICK_LIFE[1]);
     let mut e = bounds::dust(&kick, KICK_SIZE[1]);
-    e = e.union(body).union(halo_reach(body, CRESCENT_PX, o.num("crescent_glow")));
-    e = e.union(star).union(halo_reach(star, STAR_PX, o.num("impact_star_glow")));
-    e.union(bits).union(halo_reach(bits, px, o.num("sparks_glow")))
+    e = e.union(body);
+    e = e.union(star);
+    e.union(bits)
 }
 
 pub fn create(o: &Opts) -> Box<dyn Sim> {

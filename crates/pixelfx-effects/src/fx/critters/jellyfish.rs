@@ -1,7 +1,7 @@
 // The bubbles are adapted from Sprite Fusion's open-source bubbles (https://www.spritefusion.com/pixel-art-vfx/bubbles),
 // MIT License, Copyright (c) 2026 Hugo Duprez.
 use super::lib_::{bubble, shift, Cells};
-use pixelfx::core::bounds::{glow_radius, halo_reach, reach, rect, sweep};
+use pixelfx::core::bounds::{glow_radius, reach, rect, sweep};
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -79,20 +79,14 @@ const SPECK_X: f64 = 42.0;
 const SPECK_SWAY: f64 = 3.0;
 const SPECK_Y: [f64; 2] = [-34.0, 66.0];
 const SPECK_RISE: [f64; 2] = [1.0, 4.0];
-// the swirl under the bell: it sinks RING_DROP + RING_FALL, its radii are [of the bell's width, px] and [px, px]
-// as it swells, its glows [base, growth]; the pixels of the bell's light that can sit in one block of the halo's cells
-// (the mass, the lamps, the swirl's plankton and the bubbles squeezed out), a tentacle's glints, a drifting bubble's, and
-// the share of those alive at once; the bubbles squeezed out of the margin: life, radius, x [of the bell's
-// width, spread, drift a second], and the top they are culled at
+// the swirl under the bell: it sinks RING_DROP + RING_FALL, its radii are [of the bell's width, px] and [px, px] as it
+// swells, its glows [base, growth]; the bubbles squeezed out of the margin: life, radius, x [of the bell's width,
+// spread, drift a second], and the top they are culled at
 const RING_DROP: f64 = 3.0;
 const RING_FALL: f64 = 14.0;
 const RING_RX: [f64; 2] = [0.32, 9.0];
 const RING_RY: [f64; 2] = [1.5, 2.5];
 const RING_GLOW: [f64; 2] = [5.0, 3.0];
-const BELL_PX: f64 = 140.0;
-const TENT_PX: f64 = 6.0;
-const BUB_PX: f64 = 10.0;
-const BUB_ALIVE: f64 = 0.6;
 // the tag of the glowing mass in the bell
 const MASS: f64 = 3.0;
 const SQ_LIFE: [f64; 2] = [1.4, 2.2];
@@ -126,7 +120,7 @@ fn extent(o: &Opts) -> Extent {
     // a tentacle is a line with glints
     let tx = strand_x(TENT_Q + TENT_JIT, TENT_LEN[1], TENT_SWAY);
     let tents = rect([-tx, tx], [LIFT + 0.5, 0.5 + fall(TENT_LEN[1])]).grow(1.5);
-    e = e.union(tents).union(halo_reach(tents, TENT_PX * o.num("tentacles"), o.num("tentacles_glow")));
+    e = e.union(tents);
     // an arm is a ribbon of up to 3 either side with ruffles 1.2 past that
     let ax = strand_x(ARM_Q.iter().fold(0.0f64, |m, q| m.max(q.abs())), ARM_LEN[1], ARM_SWAY) + 4.5;
     e = e.union(rect([-ax, ax], [LIFT - 1.0, -1.0 + fall(ARM_LEN[1])]).grow(1.0).intersect(ARM_CELLS.extent()));
@@ -140,11 +134,11 @@ fn extent(o: &Opts) -> Extent {
     let squeezed = rect([-sq, sq], [SQ_TOP, 2.0 + 6.0]).grow(SQ_RAD[1] * 1.1 + 1.5);
     e = e.union(squeezed);
     lit = lit.union(squeezed);
-    e = e.union(halo_reach(lit, BELL_PX, gl));
+    e = e.union(lit);
     e = e.union(rect([-SPECK_X - SPECK_SWAY, SPECK_X + SPECK_SWAY], [SPECK_Y[0], SPECK_Y[1] + SPECK_RISE[1] * D]).grow(1.0));
     let bx = BUB_X + 0.6 + BUB_RAD * 0.8;
     let drift = rect([-bx, bx], [BUB_TOP, BUB_Y[1]]).grow(BUB_RAD * 1.1 + 1.5);
-    e.union(drift).union(halo_reach(drift, BUB_PX * BUB_ALIVE * o.num("bubbles"), o.num("water_glow")))
+    e.union(drift)
 }
 
 // the bell's squeeze (1 squeezed, below 0 flared out past rest) and its height through one beat

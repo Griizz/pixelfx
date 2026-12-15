@@ -1,5 +1,5 @@
 use super::lib_::{actor_box, color_at, eyes, shape, Shape};
-use pixelfx::core::bounds::{self, ellipse_reach, glow_reach, halo_reach, rect, sweep};
+use pixelfx::core::bounds::{self, ellipse_reach, glow_reach, rect, sweep};
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -91,11 +91,6 @@ const RING_TH: f64 = 2.5;
 const BLISTER_R: (f64, f64) = (1.1, 1.8);
 const BLISTER_RIM: f64 = 0.6;
 const SPRAY: (f64, f64, f64) = (0.5, 3.5, 2.0);
-// the emitting pixels that size the halo's reach (fitted to `check --extremes`): the wound, a blister, the ring, the sweat's hiss
-const WOUND_PX: f64 = 0.2;
-const BLISTER_PX: f64 = 1.5;
-const RING_PX: f64 = 25.0;
-const HISS_PX: f64 = 4.0;
 // sweat hissing on the floor: line (half-length, spread), dots (spread, spread out, height, lift, drop), vapour disc
 // (sway, height, rise, radius, swell)
 const HISS_LINE: (f64, f64) = (1.0, 2.0);
@@ -125,14 +120,14 @@ fn extent(o: &Opts) -> Extent {
     let wound = sweep(bounds::reach(0.0, 0.0, 1.0), x, y);
     sweep(actor_box(a), [-sway, sway], [0.0; 2])
         .union(wound)
-        .union(halo_reach(wound, WOUND_PX, o.num("veins_glow")))
+        .union(wound)
         .union(blisters)
-        .union(halo_reach(blisters, BLISTER_PX * o.num("blisters"), o.num("blisters_glow")))
+        .union(blisters)
         .union(hiss)
-        .union(halo_reach(hiss, HISS_PX, o.num("sickness_glow")))
+        .union(hiss)
         .union(rect([x[0] - 1.0, x[1] + 1.0], [a.y - 2.0, 0.0]).grow(1.0))
         .union(ring)
-        .union(halo_reach(ring, RING_PX, o.num("pulse_glow")))
+        .union(ring)
         .union(glow_reach(0.0, a.y + a.h * SICK_GLOW.3, SICK_GLOW.0, (SICK_GLOW.1 + SICK_GLOW.2) * o.num("sickness_glow")))
 }
 /// The effect draws the whole (sick, swaying) body, so the stand-in is hidden throughout.

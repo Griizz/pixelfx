@@ -1,7 +1,7 @@
 //! The stepped leader, the stroke flicker, the cooling channel and the scorch follow Sprite Fusion's open-source
 //! lightning (https://www.spritefusion.com/pixel-art-vfx/lightning), MIT License, Copyright (c) 2026 Hugo Duprez.
 use super::lib_::{bend, crackle, heat, scorch, scorch_reach, stroke, stroke_margin, trace, zigzag, zigzag_reach, Bolt, Path, StrokeOpts, SOOT, SOOT2, CRACKLE_MARGIN};
-use pixelfx::core::bounds::{dust, ellipse_reach, ember, glow_reach, grit, halo_reach, mote, reach, smoke, spark, Fly};
+use pixelfx::core::bounds::{dust, ellipse_reach, ember, glow_reach, grit, mote, reach, smoke, spark, Fly};
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -67,12 +67,6 @@ const STATIC_RISE: [f64; 2] = [4.0, 9.0];
 const STATIC_X: f64 = 2.5;
 // the light the charge throws on the floor has no drawn source: it stays raw
 const CHARGE_GLOW: f64 = 36.0;
-// the pixels each group can put inside one block of the halo's cells: the sigil with its static, the bolt with its
-// channel and ball, the cracks with their arcs and the scorch; a spark's line
-const SIGIL_PX: f64 = 150.0;
-const BOLT_PX: f64 = 500.0;
-const CRACKS_PX: f64 = 300.0;
-const SPARK_PX: f64 = 8.0;
 // the leader's tip crackle strays this far sideways
 const LEAD_X: f64 = 2.0;
 // cracks: a step along them, the floor they lie on (y runs 0 to CRACK_Y), the arcs that crawl on them
@@ -137,7 +131,7 @@ const MOTE_SIZE: [f64; 2] = [0.5, 0.9];
 // the dark, the sigil and what climbs off it, the cracks, the strokes with their light, and what each stroke throws up
 fn extent(o: &Opts) -> Extent {
     let (rx, run) = (o.num("sigil"), o.num("reach"));
-    let (sigil_k, bolt_k, cracks_k, impact_k) = (o.num("sigil_glow"), o.num("bolt_glow"), o.num("cracks_glow"), o.num("impact_glow"));
+    let (sigil_k, bolt_k) = (o.num("sigil_glow"), o.num("bolt_glow"));
     let mut e = if o.num("dark") > 0.01 { Extent::new(W, -f64::from(DARK_Y[0]), W, f64::from(DARK_Y[1])) } else { Extent::ZERO };
     let ring = rx + SIGIL_RAY;
     let mut sigil = ellipse_reach(0.0, 0.0, ring, ring * SY).grow(1.0);
@@ -179,9 +173,8 @@ fn extent(o: &Opts) -> Extent {
     e = e.union(smoke(&Fly::at(0.0, -2.0, LEAK_LIFE[1]).x(-LEAK_X, LEAK_X).speed([-LEAK_VX, LEAK_VX], [-LEAK_VY[1], -LEAK_VY[0]]), LEAK_SIZE[1], false));
     let shed = Fly::at(0.0, 0.0, MOTE_LIFE[1]).x(-trunk.l, trunk.r).y(-trunk.t, trunk.b).speed([-MOTE_VX, MOTE_VX], MOTE_VY);
     bolt_src = bolt_src.union(mote(&shed, MOTE_SIZE[1]));
-    let n_sparks = o.num("strike_sparks") + 12.0 + o.num("embers");
-    e = e.union(halo_reach(sigil, SIGIL_PX, sigil_k)).union(halo_reach(bolt_src, BOLT_PX, bolt_k));
-    e.union(halo_reach(cracks, CRACKS_PX, cracks_k)).union(halo_reach(impact, SPARK_PX * n_sparks, impact_k))
+    e = e.union(sigil).union(bolt_src);
+    e.union(cracks).union(impact)
 }
 
 struct Branch {

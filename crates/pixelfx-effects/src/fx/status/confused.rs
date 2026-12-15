@@ -2,7 +2,7 @@
 // adapted from Sprite Fusion's open-source heal (https://www.spritefusion.com/pixel-art-vfx/heal),
 // MIT License, Copyright (c) 2026 Hugo Duprez.
 use super::lib_::{actor_box, bitmap, eyes, icon, icon_reach, sparkle_reach};
-use pixelfx::core::bounds::{ellipse_reach, glow_reach, halo_reach, reach, sweep};
+use pixelfx::core::bounds::{ellipse_reach, glow_reach, reach, sweep};
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -98,11 +98,6 @@ const GLITTER_D: f64 = 6.0;
 const GLITTER_V: (f64, f64) = (12.0, 22.0);
 const GLITTER_SQUASH: f64 = 0.8;
 const GLITTER_SPARK: f64 = 1.0;
-// the emitting pixels that size the halo's reach (fitted to `check --extremes`): the spiral's line, the marks (an icon each and the
-// rays of a pop) and the glitter
-const SPIRAL_PX: f64 = 10.0;
-const MARKS_PX: f64 = 15.0;
-const GLITTER_PX: f64 = 0.15;
 
 // the body (the eyes), the light behind the head, the spiral, the marks with their rays, and the glitter
 fn extent(o: &Opts) -> Extent {
@@ -119,11 +114,11 @@ fn extent(o: &Opts) -> Extent {
     actor_box(a)
         .union(glow_reach(0.0, cy, BACK_GLOW.0, BACK_GLOW.1 * o.num("spiral_glow")))
         .union(arm)
-        .union(halo_reach(arm, SPIRAL_PX, o.num("spiral_glow")))
+        .union(arm)
         .union(marks)
-        .union(halo_reach(marks, MARKS_PX, o.num("question_marks_glow")))
+        .union(marks)
         .union(glitter)
-        .union(halo_reach(glitter, GLITTER_PX * o.num("glitter"), o.num("sparkles_glow")))
+        .union(glitter)
 }
 
 // the spiral, seen from the front: an arm winding out from its heart, spinning

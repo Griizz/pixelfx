@@ -2,7 +2,7 @@
 //! thrown along the floor follow Sprite Fusion's open-source lightning and explosion
 //! (https://www.spritefusion.com/pixel-art-vfx/lightning), MIT License, Copyright (c) 2026 Hugo Duprez.
 use super::lib_::{crackle, CRACKLE_MARGIN, scorch, scorch_reach, stroke, stroke_margin, zigzag, zigzag_dev, zigzag_fan, StrokeOpts};
-use pixelfx::core::bounds::{ellipse_reach, grit, halo_reach, reach, smoke, spark, Fly};
+use pixelfx::core::bounds::{ellipse_reach, grit, reach, smoke, spark, Fly};
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -79,12 +79,6 @@ const BOLT_JAG: f64 = 0.25;
 // the breath before: where streaks start, how far their trail reaches
 const STREAK_D: [f64; 2] = [16.0, 30.0];
 const STREAK_TRAIL: f64 = 7.0;
-// the pixels each group can put inside one block of the halo's cells: the flash with its flare and spray, the bolts
-// with what they throw up, the ring and the band along the floor; a spark's line
-const FLASH_PX: f64 = 700.0;
-const BOLTS_PX: f64 = 1000.0;
-const SHOCK_PX: f64 = 800.0;
-const SPARK_PX: f64 = 8.0;
 // the clap's sparks (start ring, speed, slowed downward, lift, life) and smoke (spread, rise, life, delay, size)
 const SPRAY_R: f64 = 6.0;
 const SPRAY_V: [f64; 2] = [170.0, 380.0];
@@ -131,7 +125,6 @@ fn extent(o: &Opts) -> Extent {
     let a = o.actor().unwrap();
     let (span, flash, bolt_k, dust_k, grit_k) = (o.num("reach"), o.num("flash"), o.num("bolt_reach"), o.num("dust"), o.num("grit"));
     let sky = |e: Extent, bottom: f64| e.intersect(Extent::new(1e9, 1e9, 1e9, bottom));
-    let (flash_k, bolts_k, shock_k) = (o.num("flash_glow"), o.num("bolts_glow"), o.num("shockwave_glow"));
     let mut e = Extent::new(1.0 - a.x, 1.0 - a.y, a.x + a.w + 1.0, a.y + a.h + 1.0);
     let mut flash_src = reach(0.0, CY, (STREAK_D[1] + STREAK_TRAIL + 4.0).max(flash + 1.0));
     let mut shock = reach(0.0, CY, RING_R[0] + RING_R[1] + 3.0);
@@ -174,10 +167,9 @@ fn extent(o: &Opts) -> Extent {
         let f = Fly::at(FRONT0, -1.0, GRIT_LIFE[1]).x(0.0, span - FRONT0).speed(GRIT_VX, [-GRIT_VY[1], -GRIT_VY[0]]);
         e = e.union(both(grit(&f, 0.0, 2.0)));
     }
-    let n_bolts = o.num("strike_sparks") + o.num("embers");
     e = e.union(flash_src).union(shock).union(bolts_src);
-    e = e.union(halo_reach(flash_src, FLASH_PX + SPARK_PX * o.num("spray"), flash_k)).union(halo_reach(shock, SHOCK_PX, shock_k));
-    e.union(halo_reach(bolts_src, BOLTS_PX + SPARK_PX * n_bolts, bolts_k))
+    e = e.union(flash_src).union(shock);
+    e.union(bolts_src)
 }
 
 struct BoltDef {

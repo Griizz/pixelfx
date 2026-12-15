@@ -1,4 +1,4 @@
-use pixelfx::core::bounds::{halo_reach, ray_reach, reach};
+use pixelfx::core::bounds::{ray_reach, reach};
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -55,11 +55,10 @@ enum Beat {
 }
 const BEATS: [(f64, Beat); 5] = [(0.025, Beat::White), (0.058, Beat::White2), (0.125, Beat::Red), (0.158, Beat::Rim), (0.36, Beat::Cool)];
 // the blow lands `BLOW` off the chest (x towards the `side` option); its burst (rays of `BURST` px, grown by
-// `BURST_BIG`) and the pixels it can put inside one block of the halo's cells
+// `BURST_BIG`)
 const BLOW: (f64, f64) = (12.0, -5.0);
 const BURST: [f64; 2] = [4.0, 9.0];
 const BURST_BIG: f64 = 1.3;
-const BURST_PX: f64 = 150.0;
 // hit lines at angles over `LINE_ARC` (from, span), `LINE_D` out from the chest (jabbing in by `LINE_JAB`), `LINE_LEN`
 // long, `LINE_W` wide at the fat end, drawn `LINE_SQUASH` taller
 const LINE_ARC: (f64, f64) = (-PI - 0.3, PI + 0.6);
@@ -75,11 +74,9 @@ fn extent(o: &Opts) -> Extent {
     let a = o.actor().unwrap();
     let [cx, cy] = a.chest;
     let (hx, hy) = (cx + o.num("side") * BLOW.0, cy + BLOW.1);
-    let bg = o.num("blow_glow");
     let body = Extent::new(1.0 - a.x, 1.0 - a.y, a.x + a.w + 1.0, a.y + a.h + 1.0);
-    let lit = a.pixels.as_deref().map_or(0, |px| px.iter().filter(|&&v| v != 0).count());
     let burst = reach(hx, hy, BURST[1] * BURST_BIG + 1.0);
-    let e = body.union(halo_reach(body, lit as f64, bg)).union(burst).union(halo_reach(burst, BURST_PX, bg));
+    let e = body.union(burst);
     let line = (LINE_D[1] + LINE_LEN[1]) * LINE_SQUASH;
     e.union(ray_reach(cx, cy, [LINE_ARC.0, LINE_ARC.0 + LINE_ARC.1], line, LINE_W / 2.0 * 1.5 * LINE_SQUASH + 1.0))
 }

@@ -1,5 +1,5 @@
 use super::lib_::{ring, ring_reach, RingOpts};
-use pixelfx::core::bounds::{ellipse_reach, glow_reach, halo_reach, rect};
+use pixelfx::core::bounds::{ellipse_reach, glow_reach, rect};
 use pixelfx::core::fx::Step;
 use pixelfx::core::js;
 use pixelfx::core::*;
@@ -48,8 +48,6 @@ const D: f64 = 2.0;
 const SY: f64 = 0.26;
 const LIFE: f64 = 2.0;
 const PATCH: f64 = 64.0;
-// the pixels one line of a ring can put inside one block of the halo's cells
-const RINGS_PX: f64 = 30.0;
 
 // the rings' timing and size
 #[derive(Clone, Copy)]
@@ -82,13 +80,13 @@ const HEART: (f64, f64) = (14.0, 0.12);
 // the patch of water, the outermost ring (`rmax`, its crest wandering by up to the last `WOB`, with its glint), the
 // glints that ride it, the drop's bead at the top of its throw, and what the rings and the drop's fleck light
 fn extent(o: &Opts) -> Extent {
-    let (rmax, rg, dg) = (o.num("spread"), o.num("rings_glow"), o.num("drop_glow"));
+    let (rmax, rg) = (o.num("spread"), o.num("rings_glow"));
     let mut e = ellipse_reach(0.0, 0.0, PATCH, PATCH * SY);
     let rings = ring_reach(0.0, 0.0, rmax, SY, WOB[0] + LIFE * WOB[1]);
-    e = e.union(rings).union(halo_reach(rings, RINGS_PX * o.num("lines") * js::max(1.0, o.num("rings") / 4.0), rg));
+    e = e.union(rings);
     let top = PLINK.0 * PLINK.0 * o.num("plink") * o.num("plink") / (2.0 * PLINK.1);
     e = e.union(rect([-1.0, 1.0], [-top - 1.0, 1.0]).grow(0.5));
-    e = e.union(halo_reach(rect([-1.0, 1.0], [0.0, 0.0]), 3.0, dg));
+    e = e.union(rect([-1.0, 1.0], [0.0, 0.0]));
     e.union(glow_reach(0.0, 0.0, COOL.0, COOL.1 * rg)).union(glow_reach(0.0, 0.0, HEART.0, HEART.1 * rg))
 }
 

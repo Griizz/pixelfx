@@ -269,7 +269,7 @@ pub fn ring(p: &mut Painter, cx: f64, cy: f64, r: f64, sy: f64, k: f64, c: &[u32
 }
 
 /// How far `ring` reaches around (cx, cy) with its outer crest at up to `r`: dots on an ellipse that wanders by `wob`
-/// (noise in -1..1). The light of its dots is the caller's `halo_reach`.
+/// (noise in -1..1).
 pub fn ring_reach(cx: f64, cy: f64, r: f64, sy: f64, wob: f64) -> Extent {
     let ra = r + wob.abs();
     ellipse_reach(cx, cy, ra, ra * sy)

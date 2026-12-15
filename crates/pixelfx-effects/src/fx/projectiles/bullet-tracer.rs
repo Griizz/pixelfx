@@ -1,7 +1,7 @@
 // The spark and streak recipes are adapted from Sprite Fusion's open-source impact ricochet
 // (https://www.spritefusion.com/pixel-art-vfx/impact), MIT License, Copyright (c) 2026 Hugo Duprez.
 use super::lib_::{beat, cloud, spark, spark_r, wake, wake_reach, CloudOpts, CloudPuff};
-use pixelfx::core::bounds::{box_reach, halo_reach, rect};
+use pixelfx::core::bounds::{box_reach, rect};
 use pixelfx::core::js;
 use pixelfx::core::fx::Step;
 use pixelfx::core::*;
@@ -63,9 +63,6 @@ const SMOKE_LIFT: f64 = 8.0;
 const SMOKE_R: [f64; 2] = [1.2, 4.0];
 const TRACE_WAVE: f64 = 0.8;
 const BODY_W: [f64; 2] = [0.7, 2.3];
-// the most pixels that sit within one block of the halo's cells: the trace, a spark's line
-const TRACE_PX: f64 = 100.0;
-const SPARK_PX: f64 = 8.0;
 const SPARK_X: [f64; 2] = [4.0, 0.5];
 const SPARK_Y: [f64; 2] = [-0.5, 1.0];
 const SPARK_VX: [f64; 2] = [10.0, 80.0];
@@ -91,13 +88,13 @@ fn extent(o: &Opts) -> Extent {
     let amp = TRACE_WAVE * o.num("hot_core");
     lit = lit.union(rect([-hot, 0.0], [0.5 - amp - w, 0.5 + amp + w]).grow(1.0).intersect(box_reach(-hot - 1.0, -4.0 * th.max(1.0), 1.0, 5.0 * th.max(1.0))));
     lit = lit.union(rect([-l, 0.0], [0.5 - TRACE_WAVE, 0.5 + TRACE_WAVE]).grow(1.0));
-    let mut e = lit.union(halo_reach(lit, TRACE_PX, o.num("trace_glow")));
+    let mut e = lit;
     let life = SMOKE_LIFE[1];
     let reach = rect([(-l * SMOKE_X[1] - SMOKE_BLOW * life).max(left + 6.0), -l * SMOKE_X[0]], [0.5 - SMOKE_WAVE * life - SMOKE_LIFT * life * life, 0.5 + SMOKE_WAVE * life]);
     e = e.union(reach.grow(SMOKE_R[0] + SMOKE_R[1] * life + 1.0));
     let sparks = wake_reach([-l * SPARK_X[1], -SPARK_X[0]], [0.5 + SPARK_Y[0], 0.5 + SPARK_Y[1]], [-SPARK_VX[1], -SPARK_VX[0]], SPARK_VY, SPARK_LIFE[1], v * 0.35, SPARK_DRAG, SPARK_FALL);
     let sparks = sparks.intersect(Extent::new(-(left + 8.0), f64::INFINITY, f64::INFINITY, f64::INFINITY)).grow(spark_r(SPARK_LEN));
-    e.union(sparks).union(halo_reach(sparks, SPARK_PX, o.num("sparks_glow")))
+    e.union(sparks)
 }
 
 const SLUG: &[&str] = &["..oyyp..", ".ypwwwwp", "ywwwwwww", ".ypwwwwp", "..oyyp.."];

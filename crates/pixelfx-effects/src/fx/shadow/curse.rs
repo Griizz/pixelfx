@@ -1,7 +1,7 @@
 // The tint that floods the character and the gas round it are adapted from Sprite Fusion's open-source poison
 // aura (https://www.spritefusion.com/pixel-art-vfx/poison), MIT License, Copyright (c) 2026 Hugo Duprez.
 use super::lib_::{attract, lit, puff_reach, ring_fast, unlight, vapour, PuffLight, Puffs, PuffsOpts, PK};
-use pixelfx::core::bounds::{self, box_reach, halo_reach, rect, Fly};
+use pixelfx::core::bounds::{self, box_reach, rect, Fly};
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -125,20 +125,11 @@ const BOB: f64 = 1.2;
 const EYE_BURN: f64 = 0.4;
 const SPARKLE: f64 = 14.0;
 const SHOCK: Rg = (10.0, 26.0);
-// the lit pixels that can sit within one block of the halo's cells: the skull's, a stamp spark's, an ember's, a gathered
-// mote's, the ring's and a drip's, and a pixel of the cursed body
-const SKULL_PX: f64 = 250.0;
-const SPARK_PX: f64 = 2.5;
-const EMBER_PX: f64 = 6.0;
-const GATHER_PX: f64 = 40.0;
-const RING_PX: f64 = 60.0;
-const DRIP_PX: f64 = 4.0;
-const BODY_PX: f64 = 0.5;
 
 // the skull, the gathering and the stamp's sparks and soot, what burns off it, the break's
 // chunks, grit and dust, the cursed body when there's an actor, and the light they throw
 fn extent(o: &Opts) -> Extent {
-    let (sg, gg, cg) = (o.num("skull_glow"), o.num("gathering_glow"), o.num("curse_glow"));
+    let (sg, cg) = (o.num("skull_glow"), o.num("curse_glow"));
     let (head, body) = match o.actor() {
         Some(a) => (a.y, Some((a.x, a.y, a.w, a.h))),
         None => (HEAD, None),
@@ -155,7 +146,7 @@ fn extent(o: &Opts) -> Extent {
     let ring = skull.grow(GATHER_RING.0 + GATHER_RING.1 + 1.0);
     let shock = Extent::point(0.0, SY + 2.0).grow(SHOCK.0 + SHOCK.1 + 3.0);
     let gather = rect([-GATHER_D.1, GATHER_D.1], [SY - GATHER_D.1 * GATHER_FLAT, SY + GATHER_D.1 * GATHER_FLAT]).grow(GATHER_SLACK + 4.0).union(ring);
-    let gathering = halo_reach(gather, GATHER_PX * o.num("gather") + RING_PX, gg);
+    let gathering = gather;
     let stamp = fly([-6.0, 6.0], [SY - 6.0, SY + 6.0], [0.0; 2], [0.0; 2], STAMP_SPARK.3).polar([0.0, TAU], [STAMP_SPARK.0, STAMP_SPARK.1]).push([0.0; 2], [-STAMP_SPARK.4; 2]);
     let soot = fly([-8.0, 8.0], [SY - 6.0, SY + 6.0], [-STAMP_SOOT.1, STAMP_SOOT.1], [-STAMP_SOOT.1 * 0.6 - STAMP_SOOT.6, STAMP_SOOT.1 * 0.6 - STAMP_SOOT.6], STAMP_SOOT.3);
     let puffs = puff_reach(PK::SOOT, &soot, STAMP_SOOT.5);
@@ -177,12 +168,11 @@ fn extent(o: &Opts) -> Extent {
     let flames = puff_reach(PK::FLAME, &fly([EYES[0][0], EYES[1][0]], [SY + EYES[0][1]; 2], [-FLAME_PUFF.0, FLAME_PUFF.0], [FLAME_PUFF.1; 2], FLAME_PUFF.2), FLAME_PUFF.3);
     // the cursed body: its box, outlined
     let tint = body.map_or(Extent::ZERO, |(x, y, w, h)| box_reach(x - 1.0, y - 1.0, x + w + 1.0, y + h + 1.0));
-    let tint_px = body.map_or(0.0, |(_, _, w, h)| w * h * BODY_PX) * o.num("tint").min(1.0).ceil();
     // what throws light: the skull and what it burns and throws off, what drifts off the curse and the body it floods
-    let skull_lit = halo_reach(body_skull.union(eyes.grow(2.0)).union(flames), SKULL_PX, sg)
-        .union(halo_reach(sparks, SPARK_PX * o.num("stamp_sparks"), sg))
-        .union(halo_reach(embers, EMBER_PX * o.num("embers"), sg));
-    let curse_lit = halo_reach(drip, DRIP_PX * o.num("drip"), cg).union(halo_reach(stars, 2.0, cg)).union(halo_reach(tint, tint_px, cg));
+    let skull_lit = body_skull.union(eyes.grow(2.0)).union(flames)
+        .union(sparks)
+        .union(embers);
+    let curse_lit = drip.union(stars).union(tint);
     body_skull.union(eyes.grow(2.0)).union(lights).union(shock).union(gather).union(puffs).union(sparks).union(embers).union(smoke).union(haze).union(drip).union(stars).union(chunks).union(grit).union(dust).union(landed).union(flames).union(tint).union(skull_lit).union(gathering).union(curse_lit)
 }
 

@@ -1,7 +1,7 @@
 // The rocks, grit, rolling dust and floor ring are adapted from Sprite Fusion's open-source explosion, and the
 // dome from his ice nova (https://www.spritefusion.com/pixel-art-vfx), MIT License, Copyright (c) 2026 Hugo Duprez.
 use super::lib_::{along, band as swing_band, between, cracks, on_swing, rock, smear, stone, xs, Crack, Span, Stone, Swing};
-use pixelfx::core::bounds::{self, ellipse_reach, halo_reach, ray_reach, rect, Fly};
+use pixelfx::core::bounds::{self, ellipse_reach, ray_reach, rect, Fly};
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -129,13 +129,6 @@ const RAY_LONG: Span = [0.9, 1.1];
 const SLAM_RX: (f64, f64) = (16.0, 12.0);
 const SLAM_RY: (f64, f64) = (3.0, 2.0);
 const WARM: (f64, f64, f64) = (-1.0, 16.0, 0.28);
-// the emitting pixels that can sit within one block of the halo's cells: the hammer's smear, the shockwave's (slam, ring,
-// dome, rays and motes), a spark's line, a chip, a star
-const HAMMER_PX: f64 = 250.0;
-const SHOCK_PX: f64 = 400.0;
-const SPARK_PX: f64 = 10.0;
-const CHIP_PX: f64 = 2.0;
-const STAR_PX: f64 = 8.0;
 // the rocks: start across, speed across and up, life, spin, sizes, gravity, drag and bounce
 const ROCK_X: Span = [0.0, 5.0];
 const ROCK_VX: Span = [20.0, 105.0];
@@ -235,9 +228,9 @@ fn extent(o: &Opts) -> Extent {
         shock = shock.union(ray_reach(x, -1.0, [-PI / 2.0 + d - RAY_TURN, -PI / 2.0 + d + RAY_TURN], long, 1.0));
     }
     shock = shock.union(ellipse_reach(x, 0.0, SLAM_RX.0 + 2.0, SLAM_RY.0 + 1.0).grow(1.0));
-    let (hg, sg, dg) = (o.num("hammer_glow"), o.num("shockwave_glow"), o.num("debris_glow"));
+    let sg = o.num("shockwave_glow");
     e = e.union(bounds::glow_reach(x, WARM.0, WARM.1, WARM.2 * sg));
-    let (mut bits, mut px) = (Extent::ZERO, STAR_PX * 2.0);
+    let mut bits = Extent::ZERO;
     if on("rocks") {
         let f = Fly::over(at([-ROCK_X[1], ROCK_X[1]]), [-2.0; 2], [-ROCK_VX[1], ROCK_VX[1]], [-ROCK_VY[1], -ROCK_VY[0]], ROCK_LIFE[1]);
         let big = ROCK_SIZES.iter().fold(0.0_f64, |m, s| m.max(*s));
@@ -248,7 +241,6 @@ fn extent(o: &Opts) -> Extent {
     }
     if on("chips") {
         let f = Fly::over(at(CHIP_X), [-2.0; 2], [0.0; 2], [0.0; 2], CHIP_LIFE[1]).polar([-PI / 2.0 - CHIP_AIM, -PI / 2.0 + CHIP_AIM], CHIP_V);
-        px += CHIP_PX * o.num("chips");
         bits = bits.union(bounds::bits(B::SHARD, &f, CHIP_PHYS.0, CHIP_PHYS.1, CHIP_PHYS.2, 1.0, CHIP_TRAIL * CHIP_V[1] + 1.0));
     }
     if on("grit") {
@@ -258,7 +250,6 @@ fn extent(o: &Opts) -> Extent {
     let motes = Fly::over(at([-MOTE_AT, MOTE_AT]), [-MOTE_Y[1], -MOTE_Y[0]], [-MOTE_V[1], MOTE_V[1]], [-MOTE_RISE[1], -MOTE_RISE[0]], MOTE_LIFE[1]);
     shock = shock.union(bounds::mote(&motes, MOTE_SIZE));
     if on("sparks") {
-        px += SPARK_PX * o.num("sparks");
         bits = bits.union(super::lib_::spark_reach(at([-SPARK_AT.0, SPARK_AT.0]), [-2.0 - SPARK_AT.1, -2.0 + SPARK_AT.1], [-PI / 2.0 - SPARK_AIM, -PI / 2.0 + SPARK_AIM], SPARK_V, [SPARK_LIFT; 2], SPARK_LIFE[1]));
     }
     if on("dust") {
@@ -271,9 +262,9 @@ fn extent(o: &Opts) -> Extent {
     }
     let fine = Fly::over(at(FINE_X), [-FINE_Y[1], -FINE_Y[0]], FINE_V, [-FINE_RISE[1], -FINE_RISE[0]], FINE_LIFE[1]);
     e = e.union(bounds::dust(&fine, FINE_SIZE[1]));
-    e = e.union(hammer).union(halo_reach(hammer, HAMMER_PX, hg));
-    e = e.union(shock).union(halo_reach(shock, SHOCK_PX, sg));
-    e.union(bits).union(halo_reach(bits, px, dg))
+    e = e.union(hammer);
+    e = e.union(shock);
+    e.union(bits)
 }
 
 struct Ray {

@@ -1,5 +1,5 @@
 use super::lib_::{puff_reach, ring_fast, PuffLight, Puffs, PuffsOpts, PK};
-use pixelfx::core::bounds::{self, halo_reach, reach, rect, Fly};
+use pixelfx::core::bounds::{self, reach, rect, Fly};
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -57,16 +57,6 @@ const FLARE_SPARK: (f64, Rg, Rg, f64) = (13.0, (60.0, 130.0), (0.2, 0.45), 30.0)
 const FLARE_SPARKLE: f64 = 18.0;
 const FLARE_RING: Rg = (3.0, 12.0);
 const PEN_SPARKLE: f64 = 3.0;
-// the lit pixels that can sit within one block of the halo's cells: the sigil's strokes, the pen's sparkle and a pen
-// spark's, a streak's, the glyphs, a glyph spark's, the flare's ring and a flare spark's
-const SIGIL_PX: f64 = 600.0;
-const PEN_PX: f64 = 30.0;
-const PEN_SPARK_PX: f64 = 60.0;
-const STREAK_PX: f64 = 40.0;
-const GLYPHS_PX: f64 = 160.0;
-const GLYPH_SPARK_PX: f64 = 3.0;
-const FLARE_PX: f64 = 500.0;
-const FLARE_SPARK_PX: f64 = 3.0;
 // the crumble: the shards (sideways speed, vertical speed, gravity, drag, bounce, size), the embers they drip
 // (sideways speed, rise, life), the glyphs' soot (sideways speed, rise, life, size) and the smoke (spread, sideways
 // speed, rise, life, size, delay)
@@ -95,16 +85,15 @@ fn extent(o: &Opts) -> Extent {
     let soot = puff_reach(PK::SOOT, &at(glyphs, GLYPH_SOOT.0, (-(GLYPH_SOOT.1).1, -(GLYPH_SOOT.1).0), (GLYPH_SOOT.2).1), (GLYPH_SOOT.3).1);
     let smoke = puff_reach(PK::SOOT, &Fly::over([-SMOKE.0, SMOKE.0], [CY - SMOKE.0, CY + SMOKE.0], [-SMOKE.1, SMOKE.1], [-(SMOKE.2).1, -(SMOKE.2).0], (SMOKE.3).1 + SMOKE.5), (SMOKE.4).1);
     let flare_sparks = bounds::spark(&spray, 0.0);
-    let (sg, pg, gg, fg) = (o.num("sigil_glow"), o.num("pen_glow"), o.num("glyphs_glow"), o.num("flare_glow"));
-    let lit_by = halo_reach(ring, SIGIL_PX, sg)
-        .union(halo_reach(ring.grow(PEN_SPARKLE + 1.0), PEN_PX, pg))
-        .union(halo_reach(pen, PEN_SPARK_PX * o.num("pen_sparks"), pg))
-        .union(halo_reach(streaks, STREAK_PX * o.num("streaks"), pg))
-        .union(halo_reach(glyph, GLYPHS_PX + GLYPH_SPARK_PX * o.num("glyph_sparks"), gg))
-        .union(halo_reach(glyph_sparks, GLYPH_SPARK_PX * o.num("glyph_sparks"), gg))
-        .union(halo_reach(flare, FLARE_PX, fg))
-        .union(halo_reach(flare_sparks, FLARE_SPARK_PX * o.num("flare_sparks"), fg))
-        .union(halo_reach(drips, 2.0, fg));
+    let lit_by = ring
+        .union(ring.grow(PEN_SPARKLE + 1.0))
+        .union(pen)
+        .union(streaks)
+        .union(glyph)
+        .union(glyph_sparks)
+        .union(flare)
+        .union(flare_sparks)
+        .union(drips);
     sigil.union(glyph).union(pen).union(glyph_sparks).union(streaks).union(flare).union(flare_sparks).union(shards).union(drips).union(soot).union(smoke).union(lit_by)
 }
 

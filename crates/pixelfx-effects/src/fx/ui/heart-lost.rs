@@ -1,5 +1,5 @@
 use super::lib_::{shake, shake_reach};
-use pixelfx::core::bounds::{box_reach, drift, dust, ember, halo_reach, reach, shard, spark, twinkle, Fly};
+use pixelfx::core::bounds::{box_reach, drift, dust, ember, reach, shard, spark, twinkle, Fly};
 use pixelfx::core::*;
 
 pub static EFFECT: Effect = Effect {
@@ -83,12 +83,6 @@ const SOCKET_BOX: [f64; 2] = [12.0, 10.0];
 const PART_BOX: f64 = 13.0;
 // the heart glows this much more when it flashes white
 const FLASH: f64 = 1.67;
-// the most pixels that sit within one block of the halo's cells: a heart, the halves together, the break's ring, a spark or a star
-const HEART_PX: f64 = 250.0;
-const HALVES_PX: f64 = 250.0;
-const RING_PX: f64 = 80.0;
-const SPARK_PX: f64 = 8.0;
-const STAR_PX: f64 = 17.0;
 const BEAT: f64 = 0.08;
 const SPARKLE: [f64; 3] = [-6.0, -5.0, 2.5];
 const RING: [f64; 3] = [8.0, 16.0, 2.0];
@@ -125,47 +119,45 @@ fn extent(o: &Opts) -> Extent {
     let (toss, gravity) = (o.num("toss"), o.num("gravity"));
     let [x0, x1] = (1..=14).fold([f64::MAX, f64::MIN], |m, j| [m[0].min(CRACK_X[j] + OX), m[1].max(CRACK_X[j] + OX)]);
     let part = box_reach(-PART_BOX, -PART_BOX, PART_BOX, PART_BOX);
-    let beat = 1.0 + BEAT;
-    let (hg, bg, vg) = (o.num("hit_glow"), o.num("break_glow"), o.num("halves_glow"));
     let heart = part.plus(shake_reach(o.num("shake")).plus(Extent::new(1.0, 0.0, 1.0, 0.0))).union(reach(SPARKLE[0], SPARKLE[1], 4.0 + 2.0 * js::round(SPARKLE[2])));
     let ring = reach(0.0, 0.0, RING[0] + RING[1] + RING[2]);
     let halves = part.plus(half_at(1.0 - SPLIT, toss, gravity));
     let mut e = box_reach(-SOCKET_BOX[0], -SOCKET_BOX[1], SOCKET_BOX[0], SOCKET_BOX[1])
         .union(heart)
-        .union(halo_reach(heart, HEART_PX, hg * beat))
+        .union(heart)
         .union(ring)
-        .union(halo_reach(ring, RING_PX, bg))
+        .union(ring)
         .union(halves)
-        .union(halo_reach(halves, HALVES_PX, vg));
+        .union(halves);
     let at = |s: [f64; 2], v: [f64; 2], life: f64| Fly::at(0.0, 0.0, life).x(-s[0], s[0]).y(-s[1], s[1]).polar([0.0, TAU], v);
     if o.num("sparks") > 0.0 {
         let s = spark(&at(HIT_SPARKS[0], HIT_SPARKS[1], HIT_SPARKS[2][1]).push([0.0; 2], [-HIT_LIFT; 2]), f64::INFINITY);
-        e = e.union(s).union(halo_reach(s, SPARK_PX, hg));
+        e = e.union(s).union(s);
     }
     if o.num("shards") > 0.0 {
         let f = Fly::over([x0, x1], [1.0 + OY, 14.0 + OY], [0.0; 2], [0.0; 2], SHARD_LIFE).polar([-PI / 2.0 - SHARDS[0], -PI / 2.0 + SHARDS[0]], [SHARDS[1], SHARDS[2]]);
         let s = shard(&f, SHARDS[3], SHARDS[4], Bit::default().bounce, SHARDS[5]);
-        e = e.union(s).union(halo_reach(s, SPARK_PX, bg));
+        e = e.union(s).union(s);
     }
     if o.num("dust") > 0.0 {
         e = e.union(dust(&Fly::over([-DUST[0][0], DUST[0][0]], [-DUST[0][1], DUST[0][1]], [-DUST[1][0], DUST[1][0]], [-DUST[1][1], 5.0], DUST[2][1]), DUST_SIZE));
     }
     if o.num("stars") > 0.0 {
         let s = twinkle(&at([STARS[0]; 2], [STARS[1], STARS[2]], STARS[3]), STAR_SIZE);
-        e = e.union(s).union(halo_reach(s, STAR_PX, bg));
+        e = e.union(s).union(s);
     }
     if o.num("flecks") > 0.0 {
         // from where a half is when they fly, with the circle they start on
         let h = half_at(GONE - SPLIT, toss, gravity);
         let f = Fly::over([-h.l - FLECKS[0], h.r + FLECKS[0]], [-h.t - FLECKS[0], h.b + FLECKS[0]], [0.0; 2], [0.0; 2], FLECKS[3]).polar([0.0, TAU], [FLECKS[1], FLECKS[2]]).push([0.0; 2], [-FLECK_LIFT; 2]);
         let s = twinkle(&f, FLECK_SIZE);
-        e = e.union(s).union(halo_reach(s, STAR_PX, vg));
+        e = e.union(s).union(s);
     }
     // an ember drops off each half as it tumbles
     let h = half_at(TRAIL_END - SPLIT, toss, gravity);
     let f = Fly::over([-h.l, h.r], [-h.t, h.b], TRAIL[0], TRAIL[1], TRAIL[2][1]);
     let trail = ember(&f, 1.0);
-    e.union(trail).union(halo_reach(trail, SPARK_PX, vg))
+    e.union(trail)
 }
 
 // the crack: a zigzag from the notch to the tip, as a column per row

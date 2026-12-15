@@ -1,5 +1,5 @@
 use super::lib_::{since, Ghosts, GhostsOpts};
-use pixelfx::core::bounds::{halo_reach, mote, rect, Fly};
+use pixelfx::core::bounds::{mote, rect, Fly};
 use pixelfx::core::fx::Step;
 use pixelfx::core::js;
 use pixelfx::core::*;
@@ -85,11 +85,6 @@ const SCAN_PAD: f64 = 2.0;
 const READOUT: [f64; 2] = [6.0, 2.0];
 const TEXT: [f64; 3] = [4.0, 4.0, 2.0];
 const BAR: [f64; 5] = [2.0, 3.0, 2.0, 13.0, 3.0];
-// the pixels that can sit within one block of the halo's cells: the brackets, the scan line and the outline, the readout, a bit
-const BRACKET_PX: f64 = 40.0;
-const SCAN_PX: f64 = 60.0;
-const READ_PX: f64 = 60.0;
-const BIT_PX: f64 = 4.0;
 const SPARKLE: f64 = 2.0;
 const BITS: ([f64; 2], f64, f64, f64) = ([30.0, 50.0], 10.0, 0.35, 0.6);
 const BITS_BOX: [f64; 4] = [-40.0, -58.0, 68.0, 9.0];
@@ -98,23 +93,23 @@ const BITS_BOX: [f64; 4] = [-40.0, -58.0, 68.0, 9.0];
 // and the bits flicked off the body, and what throws light of them
 fn extent(o: &Opts) -> Extent {
     let a = o.actor().expect("scanner needs an actor");
-    let (bg, sg, rg, l, snap) = (o.num("brackets_glow"), o.num("scan_line_glow"), o.num("readout_glow"), o.num("arm"), o.num("snap"));
+    let (l, snap) = (o.num("arm"), o.num("snap"));
     let (bx0, bx1, by0, by1) = (a.x - BOX[0], a.x + a.w + BOX[1], a.y - BOX[2], BOX[3]);
     let sh = snap.max(OUT);
     let brackets = rect([(bx0 - sh).min(bx1 - l), (bx1 + sh + READOUT[0]).max(bx0 + l)], [(by0 - sh).min(by1 - l), (by1 + sh).max(by0 + l)]).grow(1.0);
-    let mut e = brackets.union(halo_reach(brackets, BRACKET_PX, bg));
+    let mut e = brackets;
     e = e.union(rect([bx0, bx1], [by0, by1]).grow(FLASH[0] + FLASH[1] + 1.0));
     let outline = rect([a.x - 1.0, a.x + a.w + 1.0], [a.y - 1.0, a.y + a.h + 1.0]).grow(1.0);
     let scan = rect([bx0 - SCAN_PAD, bx1 + SCAN_PAD + 1.0], [a.y - 4.0, 2.0]).union(rect([a.x - 2.0, a.x + a.w + 2.0], [a.y - 3.0, 1.0]).grow(SPARKLE + 1.5));
-    e = e.union(outline).union(scan).union(halo_reach(outline.union(scan), SCAN_PX, sg));
+    e = e.union(outline).union(scan).union(outline.union(scan));
     let (px, py) = (bx1 + OUT + READOUT[0], by0 - OUT + READOUT[1]);
     let across = (TEXT[0] * TEXT[1] * TEXT[2]).max(BAR[0] + (o.num("cells") - 1.0) * BAR[1] + BAR[2]);
     let readout = rect([bx1, px + 2.0 + across + 1.0], [py - 1.0, py + BAR[3] + BAR[4] + 1.0]);
-    e = e.union(readout).union(halo_reach(readout, READ_PX, rg));
+    e = e.union(readout);
     if o.num("bits") > 0.0 {
         let f = Fly::over([a.x - 1.0, a.x + a.w + 1.0], [a.y, 0.0], [-(BITS.0[0] + BITS.0[1]), BITS.0[0] + BITS.0[1]], [-BITS.1, BITS.1], BITS.2);
         let bits = mote(&f, BITS.3).intersect(Extent::new(-BITS_BOX[0], -BITS_BOX[1], BITS_BOX[2], BITS_BOX[3]).grow(2.0));
-        e = e.union(bits).union(halo_reach(bits, BIT_PX, sg));
+        e = e.union(bits);
     }
     e
 }
@@ -189,7 +184,7 @@ fn ghosts(seed: f64, a: &Actor, rows: &HashMap<i64, [f64; 2]>, c: &[u32], bits: 
 }
 
 pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
-    // one scope for the whole pass: every light source is shined together
+    // one scope for the whole pass: every emitting pixel gets the scope's strength
     p.glowing(1.0, |p| draw_lit(p, t, o));
 }
 

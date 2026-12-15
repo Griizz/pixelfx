@@ -1,19 +1,15 @@
 // The slanted streaks landing with a ring and a kick of bits follow Sprite Fusion's open-source rain
 // (https://www.spritefusion.com/pixel-art-vfx/rain), MIT License, Copyright (c) 2026 Hugo Duprez.
-use pixelfx::core::bounds::{cell_box, glow_reach, halo_reach, spark, twinkle, Fly};
+use pixelfx::core::bounds::{cell_box, glow_reach, spark, twinkle, Fly};
 use pixelfx::core::js;
 use pixelfx::core::*;
 
 // what reaches: where they land in y, the head's flare and sparkle, the glitter (jitter, speed, size), the landing's
 // ring (start, growth, tilt, thickness), the mark, flare, sparks (fan, speed) and the kick of stars (spread, rise,
-// speed, size), and the pool of light on the floor (radius, strength) while they fall; the pixels of each light
-// source that can sit within one block of the halo's cells: the stars' heads, the trails and the landings
+// speed, size), and the pool of light on the floor (radius, strength) while they fall
 const LAND_Y: [f64; 2] = [-3.0, 2.0];
 const HEAD_FLARE: f64 = 8.5;
 const HEAD_SPARKLE: f64 = 4.5;
-const STARS_PX: f64 = 150.0;
-const TRAILS_PX: f64 = 200.0;
-const LANDING_PX: f64 = 300.0;
 const GLITTER_JIT: f64 = 1.5;
 const GLITTER_VX: [f64; 2] = [-12.0, 12.0];
 const GLITTER_VY: [f64; 2] = [-8.0, 4.0];
@@ -60,8 +56,8 @@ fn extent(o: &Opts) -> Extent {
     let f = Fly::at(0.0, 0.0, KICK_LIFE).x(-spread - KICK_X, spread + KICK_X).y(LAND_Y[0] - KICK_UP[1], LAND_Y[1] - KICK_UP[0]).speed([-KICK_VX, KICK_VX], [-KICK_VY[1], -KICK_VY[0]]);
     landing = landing.union(twinkle(&f, KICK_SIZE));
     e = e.union(stars).union(trails).union(landing);
-    e = e.union(halo_reach(stars, STARS_PX, o.num("stars_glow"))).union(halo_reach(trails, TRAILS_PX, o.num("trails_glow")));
-    e.union(halo_reach(landing, LANDING_PX, o.num("landing_glow")))
+    e = e.union(stars).union(trails);
+    e.union(landing)
 }
 
 pub static EFFECT: Effect = Effect {

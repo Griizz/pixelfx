@@ -2,7 +2,7 @@
 // breaking into tumbling pieces) is adapted from Sprite Fusion's open-source ice spikes, and the grit and
 // rolling dust from his explosion (https://www.spritefusion.com/pixel-art-vfx/ice), MIT License, Copyright (c) 2026 Hugo Duprez.
 use super::lib_::{draw_rock, draw_spike, floor_crack, rock_r, spike_crack, spike_look, stone_shape, SpikeLook, SpikeOpts, FLOOR_STEP};
-use pixelfx::core::bounds::{bits, box_reach, dust, glow_radius, glow_reach, grit, halo_reach, rect, reach, smoke, spark, twinkle, Fly};
+use pixelfx::core::bounds::{bits, box_reach, dust, glow_radius, glow_reach, grit, rect, reach, smoke, spark, twinkle, Fly};
 use pixelfx::core::fx::Step;
 use pixelfx::core::js;
 use pixelfx::core::*;
@@ -84,8 +84,6 @@ const LIGHT_G: [f64; 3] = [60.0, 20.0, 0.34];
 const LEAK: [f64; 2] = [20.0, 0.22];
 const HERO_ARM: f64 = 10.0;
 const HERO_LINE: [f64; 2] = [10.0, 0.3];
-// the pixels that can sit within one block of the halo's cells: a spark's line, a crack's seam
-const SPARK_PX: f64 = 8.0;
 const SEAM_PX: f64 = 120.0;
 // an eruption's chunks, grit, sparks, dust skirt, dust, mist and the main spike's stars and rubble rain
 const CHUNK_A: f64 = 1.1;
@@ -203,7 +201,7 @@ fn extent(o: &Opts) -> Extent {
     let up = -PI / 2.0;
     let ram = (0..=200).map(|i| ease::out_back_s(i as f64 / 200.0, RAM)).fold(0.0, f64::max);
     let mut e = Extent::ZERO;
-    let (gs, gd) = (o.num("spike_glow"), o.num("debris_glow"));
+    let gs = o.num("spike_glow");
     let (mut spike, mut sparks, mut lit_px) = (Extent::ZERO, Extent::ZERO, SEAM_PX);
     for (i, (x, h, w, lean)) in spikes_of(hh, girth).into_iter().enumerate() {
         let main = i == 2;
@@ -299,8 +297,8 @@ fn extent(o: &Opts) -> Extent {
     e = e.union(dust(&f, OPEN_DUST_SIZE[1]));
     let f = Fly::over([-MOUND_X[1], MOUND_X[1]], [-MOUND_Y[1], -MOUND_Y[0]], [-MOUND_VX[1], MOUND_VX[1]], [-MOUND_VY[1], -MOUND_VY[0]], MOUND_LIFE[1]);
     e = e.union(dust(&f, MOUND_SIZE[1]));
-    e = e.union(halo_reach(spike, lit_px, gs));
-    e.union(halo_reach(sparks, SPARK_PX * 16.0 * o.num("debris"), gd))
+    e = e.union(spike);
+    e.union(sparks)
 }
 
 struct Spike {

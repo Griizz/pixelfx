@@ -1,7 +1,7 @@
 // The soft, top-lit smoke puffs (a body, a denser core, a lit cap) follow Sprite Fusion's open-source explosion
 // (https://www.spritefusion.com/pixel-art-vfx/explosion), MIT License, Copyright (c) 2026 Hugo Duprez.
 use super::lib_::{back_dip, back_peak};
-use pixelfx::core::bounds::{drift, dust, glow_reach, halo_reach, ray_reach, reach, sweep, twinkle, Fly};
+use pixelfx::core::bounds::{drift, dust, glow_reach, ray_reach, reach, sweep, twinkle, Fly};
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -114,10 +114,6 @@ const DUST_V: [f64; 2] = [25.0, 70.0];
 const DUST_UP: [f64; 2] = [2.0, 10.0];
 const DUST_LIFE: [f64; 2] = [0.4, 0.7];
 const DUST_SIZE: [f64; 2] = [1.6, 3.0];
-// the pixels one block of the halo's cells can hold: the pop's flash, a speed line, a star's cross
-const POP_PX: f64 = 450.0;
-const LINE_PX: f64 = 6.0;
-const STAR_PX: f64 = 9.0;
 const BACK_GLOW: (f64, f64) = (26.0, 0.25);
 
 struct Ball {
@@ -250,7 +246,7 @@ fn extent(o: &Opts) -> Extent {
     let mut e = glow_reach(0.0, -1.0, BACK_GLOW.0, BACK_GLOW.1 * o.num("smoke_glow"));
     // the pop's flash, flare and ring light the scene
     let pop = at(FLASH[0] + FLASH[1]).union(at(FLASH_FLARE)).union(at(PULSE[0] + PULSE[1]));
-    e = e.union(halo_reach(pop, POP_PX, o.num("smoke_glow")));
+    e = e.union(pop);
     // a ball's radius: its swell, breathing and the dip before it shrinks
     let swell = back_peak(BALL_BACK);
     let dip = 1.0 - back_dip(BALL_IN);
@@ -275,7 +271,7 @@ fn extent(o: &Opts) -> Extent {
     e = e.union(ball(FAST_AT, FAST_V[1], FAST_FLAT, FAST_LIFT, FAST_LIFE[1], FAST_R[1] * size * FAST_R0, FAST_R[1] * size));
     if o.num("streaks") > 0.0 {
         let line = ray_reach(0.0, CY, [0.0, TAU], STREAK_R[1], STREAK_W).intersect(Extent::new(1e9, 1e9, 1e9, FLOOR + STREAK_W + 0.5));
-        e = e.union(halo_reach(line, LINE_PX * o.num("streaks"), o.num("streaks_glow"))).union(line);
+        e = e.union(line);
     }
     if o.num("star_count") > 0.0 {
         let f = Fly::at(0.0, CY, STAR_LIFE[1]).x(-STAR_AT, STAR_AT).y(-STAR_AT, STAR_AT).polar(STAR_A, STAR_V).push([0.0; 2], [-STAR_LIFT; 2]);
@@ -293,8 +289,7 @@ fn extent(o: &Opts) -> Extent {
         let f = Fly::over([-DUST_X[1], DUST_X[1]], [-1.0, -1.0], [-DUST_V[1], DUST_V[1]], [-DUST_UP[1], -DUST_UP[0]], DUST_LIFE[1]);
         e = e.union(dust(&f, DUST_SIZE[1]));
     }
-    let n = o.num("star_count") + o.num("sparkles");
-    e.union(halo_reach(stars, STAR_PX * n, o.num("stars_glow")))
+    e.union(stars)
 }
 
 impl Sim for Poof {

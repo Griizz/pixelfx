@@ -2,7 +2,6 @@
 // drawn front) follow the recipe in Sprite Fusion's open-source black hole
 // (https://www.spritefusion.com/pixel-art-vfx/black-hole), MIT License, Copyright (c) 2026 Hugo Duprez.
 
-use pixelfx::core::bounds::halo_reach;
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -84,11 +83,6 @@ const PUFF_RISE: f64 = 4.0;
 const PUFF_RAD: (f64, f64) = (3.0, 6.0);
 // the snow bank at the foot, `SAND_X` to each side
 const SAND_X: i32 = 30;
-// the pixels of each light source that can sit within one block of the halo's cells: the funnel's rim and swirl and
-// the bank, a few big orbiters' crosses, the puffs
-const FUNNEL_PX: f64 = 400.0;
-const WIND_PX: f64 = 25.0;
-const SNOW_PX: f64 = 60.0;
 
 fn radius(h: f64, hh: f64, wd: f64) -> f64 {
     ROOT_R + wd * js::pow(clamp01(h / hh), 1.35)
@@ -138,9 +132,9 @@ fn extent(o: &Opts) -> Extent {
     let rad = (PUFF_RAD.0 + PUFF_RAD.1) * 0.8 + 0.5;
     let puffs = Extent::new(sway + rc + rad, hh + 2.0 + PUFF_LIFE[1] * PUFF_RISE + rc * tilt + rad, sway + rc + rad, -hh - 2.0 + rc * tilt + rad);
     e = e.union(puffs);
-    e = e.union(halo_reach(funnel, FUNNEL_PX, o.num("funnel_glow")));
-    e = e.union(halo_reach(wind, WIND_PX, o.num("wind_glow")));
-    e.union(halo_reach(puffs, SNOW_PX, o.num("snow_glow")))
+    e = e.union(funnel);
+    e = e.union(wind);
+    e.union(puffs)
 }
 
 fn streaks(p: &mut Painter, c: &[u32], t: f64, o: &Opts, front: bool) {

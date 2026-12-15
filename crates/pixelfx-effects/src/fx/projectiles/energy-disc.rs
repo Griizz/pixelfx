@@ -1,7 +1,7 @@
 // The tangent spark streaks are adapted from Sprite Fusion's open-source energy and impact effects
 // (https://www.spritefusion.com/pixel-art-vfx/energy), MIT License, Copyright (c) 2026 Hugo Duprez.
 use super::lib_::{beat, spark, spark_r, wake, wake_reach};
-use pixelfx::core::bounds::{halo_reach, reach, rect};
+use pixelfx::core::bounds::{reach, rect};
 use pixelfx::core::fx::Step;
 use pixelfx::core::js;
 use pixelfx::core::*;
@@ -61,9 +61,6 @@ const LINES_LIFE: [f64; 2] = [0.12, 0.22];
 const LINES_LEN: [f64; 2] = [8.0, 16.0];
 const LINES_STRETCH: [f64; 2] = [0.5, 1.0];
 const LINES_GAP: [f64; 2] = [0.5, 3.0];
-// the most pixels that sit within one block of the halo's cells: a speed line, a spark's line
-const LINE_PX: f64 = 16.0;
-const SPARK_PX: f64 = 8.0;
 const SPARK_TIP: f64 = 3.5;
 const SPARK_V: [f64; 2] = [120.0, 230.0];
 const SPARK_LIFE: [f64; 2] = [0.12, 0.3];
@@ -81,18 +78,18 @@ fn extent(o: &Opts) -> Extent {
     let (rr, tl, v) = (o.num("size"), o.num("tooth_len"), o.num("speed"));
     let left = -ORIGIN_X + 2.0;
     let disc = reach(0.0, 0.0, (rr + tl + DISC_RIM).max(rr + 1.5));
-    let mut e = disc.union(halo_reach(disc, PI * rr * rr, o.num("disc_glow")));
+    let mut e = disc;
     if o.num("speed_lines") > 0.0 {
         let row = rr + LINES_GAP[1];
         let far = -2.0 - LINES_V[1] * LINES_LIFE[1] - LINES_LEN[1] * (LINES_STRETCH[0] + LINES_STRETCH[1]);
         let lines = rect([far.max(left), -2.0], [-row, row]).grow(1.0);
-        e = e.union(lines).union(halo_reach(lines, LINE_PX, o.num("motion_glow")));
+        e = e.union(lines);
     }
     if o.num("sparks") > 0.0 {
         let tip = rr + SPARK_TIP;
         let sparks = wake_reach([-tip, tip], [-tip, tip], [-SPARK_V[1], SPARK_V[1]], [-SPARK_V[1], SPARK_V[1]], SPARK_LIFE[1], v * SPARK_FLY, SPARK_DRAG, SPARK_FALL);
         let sparks = sparks.intersect(Extent::new(-(left + SPARK_LEFT), SPARK_ROW, f64::INFINITY, SPARK_ROW)).grow(spark_r(SPARK_LEN));
-        e = e.union(sparks).union(halo_reach(sparks, SPARK_PX, o.num("sparks_glow")));
+        e = e.union(sparks);
     }
     e
 }

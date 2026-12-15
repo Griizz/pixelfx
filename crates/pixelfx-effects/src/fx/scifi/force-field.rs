@@ -2,7 +2,7 @@
 // latitude, sparks glancing off) is adapted from Sprite Fusion's open-source shield
 // (https://www.spritefusion.com/pixel-art-vfx/shield), MIT License, Copyright (c) 2026 Hugo Duprez.
 use super::lib_::{since, Ghosts, GhostsOpts};
-use pixelfx::core::bounds::{ellipse_reach, glow_reach, halo_reach, mote, reach, rect, smoke, spark, twinkle, Fly};
+use pixelfx::core::bounds::{ellipse_reach, glow_reach, mote, reach, rect, smoke, spark, twinkle, Fly};
 use pixelfx::core::fx::Step;
 use pixelfx::core::js;
 use pixelfx::core::*;
@@ -126,32 +126,22 @@ const TRACER_UP: f64 = 12.0;
 const SPARKLE: [f64; 2] = [7.0, 1.0];
 // the dome's own light, which has no drawn source (centre, radius, strength at rest and when hit)
 const DOME_LIGHT: [f64; 4] = [0.45, 1.3, 0.11, 0.1];
-// the pixels that can sit within one block of the halo's cells: the shell's lit pixels, the foot, a crack, a tracer, an
-// impact's star, a spark's line, a mote, a glint's star
-const SHELL_PX: f64 = 150.0;
-const FOOT_PX: f64 = 60.0;
-const CRACK_PX: f64 = 30.0;
-const TRACER_PX: f64 = 25.0;
-const SPARKLE_PX: f64 = 40.0;
-const SPARK_PX: f64 = 10.0;
-const MOTE_PX: f64 = 4.0;
-const STAR_PX: f64 = 8.0;
 
 // the dome (its silhouette, with what lies on it: cracks and glints' stars), its foot and the emitters along it, the
 // dome's light, each shot's tracer and impact, and what the hits throw, which the ghost box keeps in; and what throws
 // light of them
 fn extent(o: &Opts) -> Extent {
     let big_r = o.num("radius");
-    let (dg, hg) = (o.num("dome_glow"), o.num("hit_glow"));
+    let dg = o.num("dome_glow");
     let flat = rect([-big_r, big_r], [-big_r, big_r * SA]);
     let ghost = Extent::new(-GHOST_BOX[0], -GHOST_BOX[1], GHOST_BOX[2], GHOST_BOX[3]).grow(TRAIL);
     let glint = twinkle(&Fly::over([-big_r, big_r], [-big_r, big_r * SA], [0.0; 2], [-3.0; 2], 0.4), GLINT_SIZE + 1.0).intersect(ghost);
     let shell = ellipse_reach(0.0, 0.0, big_r + 1.0, (big_r + 1.0) * SA).grow(1.0);
     let cracks = if o.num("cracks") > 0.0 { flat } else { Extent::ZERO };
-    let mut e = flat.union(halo_reach(cracks, CRACK_PX, hg)).union(glint).union(halo_reach(glint, STAR_PX, dg)).union(shell).union(halo_reach(shell, SHELL_PX, dg));
+    let mut e = flat.union(cracks).union(glint).union(shell);
     if o.num("emitters") > 0.0 {
         let foot = rect([-big_r - 2.0, big_r + 2.0], [-big_r * SA - 1.0, big_r * SA + 1.0]);
-        e = e.union(halo_reach(foot, FOOT_PX, dg));
+        e = e.union(foot);
     }
     e = e.union(glow_reach(0.0, -big_r * DOME_LIGHT[0], big_r * DOME_LIGHT[1], (DOME_LIGHT[2] + DOME_LIGHT[3]) * dg));
     let (glance, motes, puffs) = (o.num("glance") > 0.0, o.num("motes") > 0.0, o.num("smoke") > 0.0);
@@ -160,23 +150,23 @@ fn extent(o: &Opts) -> Extent {
         let (n, m) = (SHOT_N[if s.big { 0 } else { 1 }], FLASH_N[if s.big { 0 } else { 1 }]);
         let sx = W - TRACER_IN;
         let tracer = rect([hx.min(sx), hx.max(sx)], [(hy - TRACER_UP).min(hy), (hy - TRACER_UP).max(hy)]).grow(1.0);
-        e = e.union(tracer).union(halo_reach(tracer, TRACER_PX, hg));
+        e = e.union(tracer);
         let arm = (SPARKLE[0] + SPARKLE[1]) * m;
         let star = reach(hx, hy, arm);
-        e = e.union(star).union(halo_reach(star, SPARKLE_PX, hg));
+        e = e.union(star);
         let stars = twinkle(&Fly::over([hx - HIT_STAR[0], hx + HIT_STAR[0]], [hy - HIT_STAR[1], hy + HIT_STAR[1]], [0.0; 2], [-HIT_STAR_RISE; 2], 0.5), STAR_SIZE[1]);
-        e = e.union(stars).union(halo_reach(stars, STAR_PX, hg));
+        e = e.union(stars);
         let a = SPARK_A[i];
         let v = [SPARK_V[0] * (0.7 + 0.3 * n), SPARK_V[1] * (0.7 + 0.3 * n)];
         if glance {
             let f = Fly::at(hx, hy, SPARK_LIFE[1]).polar([a + SPARK_SPREAD[0], a + SPARK_SPREAD[1]], v).push([0.0; 2], [-SPARK_KICK; 2]);
             let sparks = spark(&f, 0.0).intersect(ghost);
-            e = e.union(sparks).union(halo_reach(sparks, SPARK_PX, hg));
+            e = e.union(sparks);
         }
         if motes {
             let f = Fly::at(hx, hy, MOTE_LIFE[1]).polar([MOTE_A - MOTE_SPREAD, MOTE_A + MOTE_SPREAD], MOTE_V).push([0.0; 2], [-MOTE_KICK; 2]);
             let motes = mote(&f, MOTE_SIZE).intersect(ghost);
-            e = e.union(motes).union(halo_reach(motes, MOTE_PX, hg));
+            e = e.union(motes);
         }
         if puffs {
             let f = Fly::over([hx + PUFF_X[0] - PUFF_X[1], hx + PUFF_X[0] + PUFF_X[1]], [hy - 1.0; 2], PUFF_V, [-PUFF_RISE[1], -PUFF_RISE[0]], PUFF_LIFE[1]);

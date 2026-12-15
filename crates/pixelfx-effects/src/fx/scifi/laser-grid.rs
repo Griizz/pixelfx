@@ -1,7 +1,7 @@
 // The beam's build (the ramp across it, a hot core, light along it) is adapted from Sprite Fusion's open-source
 // energy beam (https://www.spritefusion.com/pixel-art-vfx/energy), MIT License, Copyright (c) 2026 Hugo Duprez.
 use super::lib_::{Ghosts, GhostsOpts};
-use pixelfx::core::bounds::{glow_reach, halo_reach, rect, smoke, spark, Fly};
+use pixelfx::core::bounds::{glow_reach, rect, smoke, spark, Fly};
 use pixelfx::core::fx::Step;
 use pixelfx::core::js;
 use pixelfx::core::*;
@@ -67,13 +67,6 @@ const POOL: [f64; 3] = [20.0, 0.12, 40.0];
 const DUST: [f64; 3] = [4.0, 62.0, 3.0];
 const DUST_HIT: f64 = 1.6;
 const HAZE: [f64; 2] = [-60.0, 11.0];
-// the pixels that can sit within one block of the halo's cells: the beams, a carriage or a post's lens, a hot spot, a
-// spark's line, a mote of dust
-const BEAM_PX: f64 = 60.0;
-const POST_PX: f64 = 10.0;
-const HOT_PX: f64 = 8.0;
-const SPARK_PX: f64 = 10.0;
-const DUST_PX: f64 = 1.0;
 // the sparks' box (a spark trails `TRAIL` behind its head), their spread (angle off straight up, speed, life) and the
 // wisps' (vx, vy, life, size)
 const GHOST_BOX: [f64; 4] = [-62.0, -80.0, 62.0, 7.0];
@@ -95,25 +88,25 @@ fn extent(o: &Opts) -> Extent {
     let post = rect([-PX - POST_IN + FOOT[0] as f64, PX - POST_IN + FOOT[1] as f64], [TOP, 1.0]);
     let mut e = post.union(hull.grow(2.0));
     let head = rect([-IN, IN], [TOP + 6.0, TOP + 6.0]).grow(1.0);
-    e = e.union(head).union(halo_reach(head, POST_PX, k.glow));
+    e = e.union(head);
     if k.slides > 0 {
         let slides = rect([-IN, IN], [lo, hi]);
         hull = hull.union(slides);
         e = e.union(slides.grow(2.0)).union(rect([-PX - POST_IN + FOOT[0] as f64, PX - POST_IN + FOOT[1] as f64], [lo - 3.0, hi + 3.0]));
         let carriage = rect([-IN, IN], [lo - 1.0, hi + 1.0]).grow(1.0);
-        e = e.union(carriage).union(halo_reach(carriage, POST_PX, k.glow));
+        e = e.union(carriage);
     }
-    e = e.union(hull.grow(SPARKLE + 1.0)).union(halo_reach(hull, BEAM_PX, k.glow));
+    e = e.union(hull.grow(SPARKLE + 1.0)).union(hull);
     // the haze is seen only near a beam, the dust only where it is hit
     e = e.union(rect([-IN, IN], [HAZE[0], 1.0]).intersect(hull.grow(HAZE[1] + 1.0)));
     let dust = rect([-IN - DUST[0], IN + DUST[0]], [-2.0 - DUST[1] - DUST[2], -2.0 + DUST[2]]);
     let motes = dust.grow(1.0).intersect(hull.grow(DUST_HIT + 1.0));
-    e = e.union(motes).union(halo_reach(motes, DUST_PX, k.haze));
+    e = e.union(motes);
     // the scorch and its pool, the hot spots
     e = e.union(rect([-k.reach, k.reach], [0.0, 1.0]).grow(1.0));
     e = e.union(glow_reach(0.0, -2.0, POOL[0] + POOL[2], POOL[1] * k.sweepers));
     let spots = rect([-k.reach - 1.0, k.reach + 2.0], [-1.0, 1.0]);
-    e = e.union(spots).union(halo_reach(spots, HOT_PX, k.sweepers));
+    e = e.union(spots);
     // sparks fly up off the floor at the sweepers, wisps of smoke rise
     let ghost = Extent::new(-GHOST_BOX[0], -GHOST_BOX[1], GHOST_BOX[2], GHOST_BOX[3]).grow(TRAIL);
     let mut ex = Extent::ZERO;
@@ -122,7 +115,7 @@ fn extent(o: &Opts) -> Extent {
         let vy = [-js::cos(SPARK.0[0]) * SPARK.1[1], -js::cos(SPARK.0[1]) * SPARK.1[0]];
         let f = Fly::over([-k.reach, k.reach], [-1.0, -1.0], [-sx, sx], vy, SPARK.2[1]);
         let sparks = spark(&f, 0.0);
-        ex = ex.union(sparks).union(halo_reach(sparks, SPARK_PX, k.sweepers));
+        ex = ex.union(sparks);
         let f = Fly::over([-k.reach, k.reach], [-2.0, -2.0], [-WISP.0, WISP.0], [-WISP.1[1], -WISP.1[0]], WISP.2[1]);
         ex = ex.union(smoke(&f, WISP.3[1], false));
     }

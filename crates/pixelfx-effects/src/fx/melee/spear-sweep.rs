@@ -1,7 +1,7 @@
 // The crescent, trace and glint recipe is adapted from Sprite Fusion's open-source slash, and the rolling dust and
 // grit from his explosion (https://www.spritefusion.com/pixel-art-vfx), MIT License, Copyright (c) 2026 Hugo Duprez.
 use super::lib_::{band, between, heading, neg, slash, slash_end, slash_reach, sparkle_over, stone, travel, xs, ys, Span, Stone, Swing, Travel, OUT_BACK_PEAK, SLASH_END_IN};
-use pixelfx::core::bounds::{self, halo_reach, Fly};
+use pixelfx::core::bounds::{self, Fly};
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -104,15 +104,11 @@ const GLINT_DY: f64 = 40.0;
 const GLINT_LIFT: Span = [5.0, 20.0];
 const GLINT_LIFE: Span = [0.2, 0.4];
 const GLINT_SIZE: f64 = 0.6;
-// the tip's sparks (aim off the heading, speed, lift, life); the emitting pixels that can sit within one block of the
-// halo's cells: the crescent's (and the glint's), a spark's line, a glint's mote
+// the tip's sparks (aim off the heading, speed, lift, life)
 const TIP_AIM: Span = [-0.5, 0.3];
 const TIP_V: Span = [120.0, 260.0];
 const TIP_LIFT: f64 = 40.0;
 const TIP_LIFE: Span = [0.12, 0.3];
-const SWEEP_PX: f64 = 500.0;
-const SPARK_PX: f64 = 10.0;
-const MOTE_PX: f64 = 4.0;
 // the wake past the tip: across from it, height, speed, rise, life, size
 const WAKE_X: Span = [-6.0, 4.0];
 const WAKE_Y: Span = [1.0, 4.0];
@@ -136,8 +132,8 @@ fn extent(o: &Opts) -> Extent {
     let end = Swing { r: a.r - SLASH_END_IN * a.w, ..a.clone() };
     let tip = band(&end, [a.span; 2], [end.r; 2]);
     body = body.union(sparkle_over(tip, o.num("glint") * OUT_BACK_PEAK));
-    let mut e = body.union(halo_reach(body, SWEEP_PX, o.num("sweep_glow")));
-    let (sg, mut bits, mut px) = (o.num("sparks_glow"), Extent::ZERO, 0.0);
+    let mut e = body;
+    let mut bits = Extent::ZERO;
     let dust = Fly::over(xs(path), [DUST_AT[1] - DUST_UP[1], DUST_AT[0] - DUST_UP[0]], [-DUST_V[1], DUST_V[1]], neg(DUST_RISE), DUST_LIFE[1]);
     e = e.union(bounds::smoke(&dust, DUST_SIZE[1], false));
     if on("grit") {
@@ -147,19 +143,17 @@ fn extent(o: &Opts) -> Extent {
     if on("glints") {
         let f = Fly::over(xs(path), ys(path), [-GLINT_V[1], GLINT_V[1]], [-GLINT_DY - GLINT_LIFT[1], GLINT_DY - GLINT_LIFT[0]], GLINT_LIFE[1]);
         bits = bits.union(bounds::mote(&f, GLINT_SIZE));
-        px += MOTE_PX * o.num("glints") * 6.0;
     }
     if on("tip_sparks") {
         let aim = heading(&end, [a.span; 2]);
         bits = bits.union(super::lib_::spark_reach(xs(tip), ys(tip), [aim[0] + TIP_AIM[0], aim[1] + TIP_AIM[1]], TIP_V, [TIP_LIFT; 2], TIP_LIFE[1]));
-        px += SPARK_PX * o.num("tip_sparks");
     }
     if on("wake") {
         let f = Fly::over([-tip.l + WAKE_X[0], tip.r + WAKE_X[1]], neg(WAKE_Y), WAKE_V, neg(WAKE_RISE), WAKE_LIFE[1]);
         e = e.union(bounds::smoke(&f, WAKE_SIZE[1], true));
     }
     e = e.union(bits);
-    e.union(halo_reach(bits, px, sg))
+    e.union(bits)
 }
 
 #[derive(Clone, Copy)]

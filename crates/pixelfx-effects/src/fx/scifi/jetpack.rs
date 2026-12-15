@@ -2,7 +2,7 @@
 // Fusion's open-source fire (https://www.spritefusion.com/pixel-art-vfx/fire), MIT License,
 // Copyright (c) 2026 Hugo Duprez.
 use super::lib_::{Ghosts, GhostsOpts, SPENT_LIFE, SPENT_LIFT, SPENT_SIZE, SPENT_SLOW};
-use pixelfx::core::bounds::{box_reach, drift, ember, glow_reach, halo_reach, rect, smoke, spark, Fly};
+use pixelfx::core::bounds::{box_reach, drift, ember, glow_reach, rect, smoke, spark, Fly};
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -82,13 +82,6 @@ const TANK: [f64; 3] = [5.0, -24.0, -3.0];
 const BELL: [f64; 2] = [2.0, 0.7];
 const DIAMOND: [f64; 3] = [2.2, 0.4, 0.75];
 const PLUME_BOX: [f64; 2] = [7.0, 4.0];
-// the pixels that can sit within one block of the halo's cells: a flame's body, a diamond, a flame puff, a spark's
-// line, an ember
-const FLAME_PX: f64 = 150.0;
-const DIAMOND_PX: f64 = 30.0;
-const PUFF_PX: f64 = 30.0;
-const SPARK_PX: f64 = 10.0;
-const EMBER_PX: f64 = 4.0;
 const SMOKE_GLOW: [f64; 4] = [14.0, 34.0, 0.16, 0.0];
 const HEAT_GLOW: [f64; 3] = [0.4, 30.0, 0.18];
 
@@ -96,14 +89,14 @@ const HEAT_GLOW: [f64; 3] = [0.4, 30.0, 0.18];
 // what throws light, and the exhaust the ghost box keeps in: flame puffs, which turn to smoke as they die, smoke,
 // sparks and embers
 fn extent(o: &Opts) -> Extent {
-    let (len, gap, tg, eg) = (o.num("length"), o.num("gap"), o.num("thrusters_glow"), o.num("exhaust_glow"));
+    let (len, gap, tg) = (o.num("length"), o.num("gap"), o.num("thrusters_glow"));
     let dy = js::round(SHAKE);
     let side = gap + NUDGE;
     let lmax = len * (FLAME_LEN[0] + FLAME_LEN[1] + FLAME_LEN[2] / 2.0);
     let r = js::round(DIAMOND[0] + DIAMOND[1]);
     let flames = box_reach(-side - PLUME_BOX[0], -dy, side + PLUME_BOX[0], dy + lmax + PLUME_BOX[1]);
     let mut e = flames
-        .union(halo_reach(flames, FLAME_PX, tg))
+        .union(flames)
         .union(box_reach(-gap - TANK[0], TANK[1] - dy, gap + TANK[0], TANK[2] + dy))
         .union(rect([-gap - BELL[0] - BELL[1] * 3.0 - 1.0, gap + BELL[0] + BELL[1] * 3.0 + 1.0], [-3.0 - dy, 1.0 + dy]))
         .union(rect([-1.0, 1.0], [-20.0 - dy, -6.0 + dy]).grow(1.0))
@@ -111,7 +104,7 @@ fn extent(o: &Opts) -> Extent {
         .union(glow_reach(0.0, len * HEAT_GLOW[0], HEAT_GLOW[1], HEAT_GLOW[2] * tg));
     if o.num("diamonds") > 0.0 {
         let diamonds = rect([-side - r, side + r], [-dy - r, dy + DIAMOND[2] * lmax + r]).grow(1.0);
-        e = e.union(diamonds).union(halo_reach(diamonds, DIAMOND_PX, tg));
+        e = e.union(diamonds);
     }
     let ghost = Extent::new(-GHOST_BOX[0], -GHOST_BOX[1], GHOST_BOX[2], GHOST_BOX[3]).grow(TRAIL);
     let mut ex = Extent::ZERO;
@@ -124,18 +117,18 @@ fn extent(o: &Opts) -> Extent {
         let (vx, vy) = (SPENT_SLOW * (FLAME.vx[1] + sway), [SPENT_SLOW * slow(FLAME.vy[0], FLAME.life[1]) - SPENT_LIFT, SPENT_SLOW * slow(FLAME.vy[1], FLAME.life[0]) - SPENT_LIFT]);
         let from = Fly::over([-fire.l, fire.r], [-fire.t, fire.b], [-vx, vx], vy, SPENT_LIFE[0][0] + SPENT_LIFE[0][1]);
         let puffs = fire.grow(1.32 * FLAME.size[1] + 0.5);
-        ex = ex.union(puffs).union(halo_reach(puffs, PUFF_PX, eg)).union(smoke(&from, FLAME.size[1] * SPENT_SIZE[0], true));
+        ex = ex.union(puffs).union(smoke(&from, FLAME.size[1] * SPENT_SIZE[0], true));
     }
     if o.num("smoke") > 0.0 {
         ex = ex.union(smoke(&Fly::over([-gap - PUFF.0, gap + PUFF.0], [len + PUFF.1[0], len + PUFF.1[1]], [-PUFF.2, PUFF.2], PUFF.3, PUFF.4[1]), PUFF.5[1], true));
     }
     if o.num("sparks") > 0.0 {
         let sparks = spark(&Fly::over([-gap - SPARK.0, gap + SPARK.0], [len * SPARK.1[0], len * SPARK.1[1]], [-SPARK.2[1], SPARK.2[1]], SPARK.3, SPARK.4[1]), 1e9);
-        ex = ex.union(sparks).union(halo_reach(sparks, SPARK_PX, eg));
+        ex = ex.union(sparks);
     }
     if o.num("embers") > 0.0 {
         let embers = ember(&Fly::over([-gap + EMBER.x[0], gap + EMBER.x[1]], [len * EMBER.y[0], len * EMBER.y[1]], [-EMBER.vx[1], EMBER.vx[1]], EMBER.vy, EMBER.life[1]), EMBER.size[1]);
-        ex = ex.union(embers).union(halo_reach(embers, EMBER_PX, eg));
+        ex = ex.union(embers);
     }
     e.union(ex.intersect(ghost))
 }

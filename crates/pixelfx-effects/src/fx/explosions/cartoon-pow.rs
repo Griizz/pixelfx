@@ -1,5 +1,5 @@
 use super::lib_::{cull, Pen, Roll, SPARK_R};
-use pixelfx::core::bounds::{self, box_reach, halo_reach, reach, sweep, Fly};
+use pixelfx::core::bounds::{self, box_reach, reach, sweep, Fly};
 use pixelfx::core::fx::js_string;
 use pixelfx::core::js;
 use pixelfx::core::*;
@@ -85,9 +85,8 @@ fn extent(o: &Opts) -> Extent {
     let outer = STAR_R * o.num("star") * js::max(SLAM[0] + SLAM[1], 1.0 + OVERSHOOT);
     let pad = outer + STAR_PAD;
     let jolt = |e: Extent| sweep(e, [-shake, shake], [-shake, shake]);
-    let (bg, sg) = (o.num("burst_glow"), o.num("sparks_glow"));
     let star = box_reach(-pad, -pad, pad, pad);
-    let mut e = jolt(star).union(jolt(halo_reach(star, 2000.0, bg)));
+    let mut e = jolt(star);
     // action lines out of the star, flattened like it, and the ring of impact
     if o.num("lines") > 0.0 {
         let out = (LINE_AT[0] + LINE_AT[1]) * LINE_R[1] + LINE_L[1] * LINE_SHRINK + 1.0;
@@ -97,15 +96,15 @@ fn extent(o: &Opts) -> Extent {
     // sparks from the slam and the stars it snaps into
     let sparks = Fly::at(0.0, 0.0, SPARK_LIFE[1]).x(-SPARK_AT[0], SPARK_AT[0]).y(-SPARK_AT[1], SPARK_AT[1]).polar([0.0, TAU], SPARK_SP);
     let sparks = pen.clip(bounds::spark(&sparks, 0.0), SPARK_R);
-    e = e.union(sparks).union(halo_reach(sparks, 3.0, sg));
+    e = e.union(sparks);
     if o.num("stars") > 0.0 {
         let stars = Fly::at(0.0, 0.0, STAR_LIFE[1]).x(-STAR_AT[0], STAR_AT[0]).y(-STAR_AT[1], STAR_AT[1]).polar([0.0, TAU], STAR_SP);
         let over = 4.0 + 2.0 * js::round(STAR_SIZE[1]) + 0.5;
         let stars = pen.clip(bounds::twinkle(&stars, STAR_SIZE[1]), over);
-        e = e.union(stars).union(halo_reach(stars, 3.0, sg));
+        e = e.union(stars);
     }
     let sparkle = reach(SPARKLE[0], SPARKLE[1], SPARKLE[2] + 1.0);
-    e = e.union(jolt(sparkle)).union(jolt(halo_reach(sparkle, 30.0, bg)));
+    e = e.union(jolt(sparkle));
     // the word: letters dropping in (a step down each, overshooting as they land) and shaking, with an ink edge
     // 2 px to the left and an extrusion 5 px to the right and down
     let word = word(o);

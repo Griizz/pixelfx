@@ -1,7 +1,7 @@
 // The streaks falling in (a dim body, a bright head) follow Sprite Fusion's open-source rain
 // (https://www.spritefusion.com/pixel-art-vfx/rain), MIT License, Copyright (c) 2026 Hugo Duprez.
 use super::lib_::{bead, bead_reach, ring, ring_reach, RingOpts};
-use pixelfx::core::bounds::{ellipse_reach, halo_reach, rect, sweep};
+use pixelfx::core::bounds::{ellipse_reach, rect, sweep};
 use pixelfx::core::fx::Step;
 use pixelfx::core::js;
 use pixelfx::core::*;
@@ -75,12 +75,6 @@ const MAIN_WOB: f64 = 0.5;
 const DRIZZLE: [f64; 2] = [80.0, 26.0];
 const DIMPLE: [f64; 2] = [1.0, 9.0];
 const CULL_TOP: f64 = 48.0;
-/// the pixels a crown with its hit, a jet, a ring (with the dimples round it) and the lamp's reflection can put
-/// inside one block of the halo's cells
-const CROWN_PX: f64 = 300.0;
-const JET_PX: f64 = 30.0;
-const RINGS_PX: f64 = 40.0;
-const LAMP_PX: f64 = 200.0;
 
 #[derive(Clone, Copy)]
 struct Drop {
@@ -148,19 +142,18 @@ const BEADS: [f64; 2] = [0.16, 0.8];
 // it, the main rings (to the last radius `ring_r` gives), the drizzle's rings, and the lamp's reflection with its light
 fn extent(o: &Opts) -> Extent {
     let (ch, jj, rs, lamp) = (o.num("crown"), o.num("jet"), o.num("rings"), o.num("lamp"));
-    let (dg, pg, lg) = (o.num("drops_glow"), o.num("puddle_glow"), o.num("lamp_glow"));
     let (hx, hz) = (SPAN[0] / 2.0, SPAN[1] / 2.0);
     let landed = |e: Extent| sweep(e, [-hx, hx], [-hz * SY, hz * SY]);
     let mut e = ellipse_reach(0.0, 0.0, COLS, RX * SY);
     e = e.union(rect([-DRIZZLE[0], DRIZZLE[0]], [-CULL_TOP, 0.0]));
     let dimples = sweep(ring_reach(0.0, 0.0, DIMPLE[0] + 0.4 * DIMPLE[1], SY, 0.0), [-DRIZZLE[0], DRIZZLE[0]], [-DRIZZLE[1] * SY, DRIZZLE[1] * SY]);
     let main = landed(ring_reach(0.0, 0.0, ring_r(1.8, rs), SY, MAIN_WOB + 1.8));
-    e = e.union(dimples).union(main).union(halo_reach(dimples.union(main), RINGS_PX, pg));
+    e = e.union(dimples).union(main).union(dimples.union(main));
     // the crown at its tallest: fingers lean out of it (`crown_r` at its widest) and its light stands on it
     let big = (CROWN_H[0] + CROWN_H[1]) * ch;
     let wide = crown_r(0.3) + LEAN * big;
     let crown = landed(rect([-wide, wide], [-big - wide * SY - 1.0, crown_r(0.3) * SY]).grow(0.5));
-    e = e.union(crown).union(halo_reach(crown, CROWN_PX, dg));
+    e = e.union(crown);
     if o.num("fingers") > 0.0 && o.num("drops") > 0.0 {
         // beads: thrown from the tips of the crown as it stood at `BEADS.0`
         let tip = crown_h(BEADS[0], big);
@@ -179,9 +172,9 @@ fn extent(o: &Opts) -> Extent {
     let jmax = (JET_H[0] + JET_H[1]) * jj;
     let top = jmax + REBOUND[0] + REBOUND[1] * REBOUND[1] / (2.0 * G) + 2.2;
     let jet = landed(rect([-2.0, 2.0], [-top, 1.0]).grow(0.5));
-    e = e.union(jet).union(halo_reach(jet, JET_PX, dg));
+    e = e.union(jet);
     let lamp_at = rect([lamp - 14.0, lamp + 14.0], [-RX * SY, RX * SY]).grow(0.5);
-    e.union(halo_reach(lamp_at, LAMP_PX, lg))
+    e.union(lamp_at)
 }
 
 struct Live {

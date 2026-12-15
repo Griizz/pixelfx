@@ -1,5 +1,5 @@
 use super::lib_::beat;
-use pixelfx::core::bounds::{halo_reach, reach, rect, sweep};
+use pixelfx::core::bounds::{reach, rect, sweep};
 use pixelfx::core::fx::Step;
 use pixelfx::core::js;
 use pixelfx::core::*;
@@ -65,8 +65,6 @@ const EDDY_R: [f64; 2] = [1.2, 1.5];
 const GLINT_RUN: [f64; 2] = [-5.0, 16.0];
 const GLINT_ARM: [f64; 2] = [1.0, 2.0];
 const GLINT_SPAN: f64 = 0.25;
-// the most pixels of the glint inside one block of the halo's cells
-const GLINT_PX: f64 = 17.0;
 
 // the arrow, nose right, tip at (0, 0): fletching (three poses for the flutter), shaft, binding, broadhead
 const HEAD: &[&str] = &["..LL....", "..sLLL..", "bbsSSSSW", "..dDDD..", "..DD...."];
@@ -94,7 +92,7 @@ fn extent(o: &Opts) -> Extent {
     if o.flag("glint") {
         let n = GLINT_ARM[0] + GLINT_ARM[1];
         let glint = sweep(reach(0.0, -1.0, n + 1.0), [GLINT_RUN[0], GLINT_RUN[0] + GLINT_SPAN * GLINT_RUN[1]], [0.0, 0.0]);
-        e = e.union(glint).union(halo_reach(glint, GLINT_PX, o.num("head_glow")));
+        e = e.union(glint);
     }
     e
 }

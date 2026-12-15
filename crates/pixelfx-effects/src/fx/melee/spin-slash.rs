@@ -1,7 +1,7 @@
 // The crescent shading, cooling ramp, dotted trace, glint and spark recipe is adapted from Sprite Fusion's
 // open-source slash (https://www.spritefusion.com/pixel-art-vfx/slash), MIT License, Copyright (c) 2026 Hugo Duprez.
 use super::lib_::{band, between, heading, neg, on_swing, smear, sparkle_over, trace, travel, xs, ys, Span, Swing, OUT_BACK_PEAK};
-use pixelfx::core::bounds::{self, halo_reach, Fly};
+use pixelfx::core::bounds::{self, Fly};
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -122,14 +122,9 @@ const TWINKLE_R: Span = [-1.0, 3.0];
 const TWINKLE_RISE: Span = [2.0, 8.0];
 const TWINKLE_LIFE: Span = [0.25, 0.5];
 const TWINKLE_SIZE: Span = [1.2, 2.6];
-// the glints (how far in off the edge, the arm at the start); the emitting pixels that can sit within one block of the
-// halo's cells: the whirl's and ring's, a spark's line, a shaving's mote, a twinkle
+// the glints (how far in off the edge, the arm at the start)
 const GLINT_IN: f64 = 3.0;
 const START_GLINT: f64 = 7.0;
-const RING_PX: f64 = 600.0;
-const SPARK_PX: f64 = 10.0;
-const MOTE_PX: f64 = 4.0;
-const TWINKLE_PX: f64 = 8.0;
 
 // the spin starts front-right, goes up the right side, behind the body, down the left and back across the front, with a
 // thinner echo just inside, a beat behind
@@ -153,21 +148,17 @@ fn extent(o: &Opts) -> Extent {
     let push = SHAVE_V[1] * (1.0 + SHAVE_RADIAL);
     let f = Fly::over(xs(path), ys(path), [-push, push], [-SHAVE_V[1] * SHAVE_DY - SHAVE_LIFT[1], SHAVE_V[1] * SHAVE_DY - SHAVE_LIFT[0]], SHAVE_LIFE[1]);
     let mut bits = bounds::mote(&f, SHAVE_SIZE);
-    let mut px = MOTE_PX * 4.0 * TAU / o.num("shave_gap");
     if on("edge_sparks") {
-        px += SPARK_PX * o.num("edge_sparks");
         let end = band(&a, [TAU; 2], [a.r; 2]);
         let aim = heading(&a, [TAU; 2]);
         bits = bits.union(super::lib_::spark_reach(xs(end), ys(end), [aim[0] + EDGE_AIM[0], aim[1] + EDGE_AIM[1]], EDGE_V, EDGE_LIFT, EDGE_LIFE[1]));
     }
     if on("ring_sparks") {
-        px += SPARK_PX * o.num("ring_sparks");
         bits = bits.union(super::lib_::spark_reach(xs(path), ys(path), [0.0, TAU], RING_V, RING_LIFT, RING_LIFE[1]));
     }
     if on("twinkles") {
         let at = band(&a, all, [a.r + TWINKLE_R[0], a.r + TWINKLE_R[1]]);
         let f = Fly::over(xs(at), ys(at), [0.0; 2], neg(TWINKLE_RISE), TWINKLE_LIFE[1]);
-        px += TWINKLE_PX * o.num("twinkles");
         bits = bits.union(bounds::twinkle(&f, TWINKLE_SIZE[1]));
     }
     let start = band(&a, [0.0; 2], [a.r - GLINT_IN; 2]);
@@ -175,7 +166,7 @@ fn extent(o: &Opts) -> Extent {
     let end = band(&a, [TAU; 2], [a.r - GLINT_IN; 2]);
     ring = ring.union(sparkle_over(end, o.num("glint") * OUT_BACK_PEAK));
     let rg = o.num("ring_glow");
-    let mut e = ring.union(halo_reach(ring, RING_PX, rg)).union(bits).union(halo_reach(bits, px, o.num("sparks_glow")));
+    let mut e = ring.union(bits);
     e = e.union(bounds::glow_reach(AT[0], AT[1] + LIGHT.0, LIGHT.1, LIGHT.2 * rg));
     e
 }

@@ -1,5 +1,5 @@
 use super::lib_::{floor_pool, puff_reach, ring_fast, vapour, Drops, PuffLight, Puffs, PuffsOpts, Ripple, DROP_DRAG, PK};
-use pixelfx::core::bounds::{self, box_reach, glow_reach, halo_reach, rect, Fly};
+use pixelfx::core::bounds::{self, box_reach, glow_reach, rect, Fly};
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -239,13 +239,6 @@ const SPLASH_X: f64 = 2.0;
 const SPLASH_VX: f64 = 70.0;
 const SPLASH_VY: (f64, f64) = (90.0, 220.0);
 const DROP_G: f64 = 0.8;
-// the lit pixels that can sit within one block of the halo's cells: a hand's, a splash drop's, a clench spark's, the
-// snap rings', a rising mote's
-const HAND_PX: f64 = 80.0;
-const DROP_PX: f64 = 4.0;
-const SPARK_PX: f64 = 8.0;
-const SNAP_PX: f64 = 100.0;
-const MOTE_PX: f64 = 12.0;
 // the glows the pool throws on the floor, which have no drawn source (y, share of the pool's radius, added radius,
 // strength)
 const POOL_GLOWS: [(f64, f64, f64, f64); 3] = [(-16.0, 0.0, 80.0, 0.2), (-8.0, 1.7, 12.0, 0.3), (0.0, 1.15, 0.0, 0.16)];
@@ -330,7 +323,6 @@ fn arms_reach(o: &Opts) -> (Extent, [[f64; 2]; 2], Extent) {
 // the light they throw
 fn extent(o: &Opts) -> Extent {
     let (pool, g) = (o.num("pool"), o.num("pool_glow"));
-    let (ag, sg) = (o.num("arms_glow"), o.num("splash_glow"));
     let ry = pool * 0.17 + 0.6;
     let floor = box_reach(-pool - 3.0, -ry - 2.0, pool + 3.0, ry + 2.0);
     let glows = POOL_GLOWS.iter().map(|&(y, per, base, k)| glow_reach(0.0, y, per * pool + base, k * g)).fold(Extent::ZERO, Extent::union);
@@ -359,11 +351,11 @@ fn extent(o: &Opts) -> Extent {
     let motes = Fly::over([-MIST_X * pool, MIST_X * pool], [-MOTE_Y; 2], [-MIST_VX, MIST_VX], [-MOTE_VY.1, -MOTE_VY.0], MOTE_LIFE.1);
     let vapour_f = Fly::over([-VAPOUR_X * pool, VAPOUR_X * pool], [-VAPOUR_Y.1, -VAPOUR_Y.0], [-VAPOUR_VX, VAPOUR_VX], [-VAPOUR_VY.1, -VAPOUR_VY.0], VAPOUR_LIFE.1);
     let breath = puff_reach(PK::SOOT, &mist, MIST_SIZE.1).union(bounds::mote(&motes, MOTE_SIZE.1)).union(vapour(&vapour_f, VAPOUR_SIZE.1, g));
-    let motes_lit = halo_reach(bounds::mote(&motes, MOTE_SIZE.1), MOTE_PX * o.num("motes"), g);
-    let lit_by = halo_reach(hands, HAND_PX, ag)
-        .union(halo_reach(sparks, SPARK_PX * o.num("clench"), sg))
-        .union(halo_reach(snap, SNAP_PX, sg))
-        .union(halo_reach(drops, DROP_PX * o.num("splash"), sg))
+    let motes_lit = bounds::mote(&motes, MOTE_SIZE.1);
+    let lit_by = hands
+        .union(sparks)
+        .union(snap)
+        .union(drops)
         .union(motes_lit);
     floor.union(glows).union(arms).union(snap).union(clench).union(drops).union(breath).union(lit_by)
 }

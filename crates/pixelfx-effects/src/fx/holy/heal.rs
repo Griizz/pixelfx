@@ -1,5 +1,5 @@
 use super::lib_::{actor_box, back_peak, oval, recolor, shape_of, sparkle_reach};
-use pixelfx::core::bounds::{ellipse_reach, glow_reach, halo_reach, twinkle, Fly};
+use pixelfx::core::bounds::{ellipse_reach, glow_reach, twinkle, Fly};
 use pixelfx::core::js;
 use pixelfx::core::*;
 use std::collections::HashMap;
@@ -65,14 +65,9 @@ const PETAL_BLOOM: f64 = 1.2;
 const PETAL_H: [f64; 2] = [7.0, 9.0];
 const PETAL_W: [f64; 2] = [4.2, 5.2];
 const POOL: [f64; 3] = [-2.0, 30.0, 0.3];
-// the hoop ends `HOOP_R1` wide, and the flash at the top is a sparkle of `TOP_ARM`; the pixels that can sit within one
-// block of the halo's cells: a petal, the hoop, a mote with what it pops into, a star
+// the hoop ends `HOOP_R1` wide, and the flash at the top is a sparkle of `TOP_ARM`
 const HOOP_R1: f64 = 12.0;
 const TOP_ARM: f64 = 8.0;
-const PETAL_PX: f64 = 40.0;
-const HOOP_PX: f64 = 80.0;
-const MOTE_PX: f64 = 10.0;
-const STAR_PX: f64 = 6.0;
 const POP_R: f64 = 5.5;
 // the petals' motes spiral up at `RIDE_V` for `RIDE_LIFE` at `RIDE_R0` of the hoop's radius from y -1; the hearts' from
 // `HEART_R0` out and `HEART_Y` about the top, at `HEART_V` for `HEART_LIFE`; each pops into a heart or a sparkle that
@@ -99,25 +94,24 @@ const SPARK_SIZE: [f64; 2] = [0.6, 1.6];
 fn extent(o: &Opts) -> Extent {
     let a = o.actor().unwrap();
     let (pr, len, height) = (o.num("hoop"), o.num("petal_length"), o.num("petal_height"));
-    let (pg, hg, mg) = (o.num("petals_glow"), o.num("hoop_glow"), o.num("motes_glow"));
-    let lit = |src: Extent, px: f64, k: f64| src.union(halo_reach(src, px, k));
+    let pg = o.num("petals_glow");
     let mut e = actor_box(a).union(glow_reach(0.0, POOL[0], POOL[1], POOL[2] * pg));
     // `bloom` swells to `back_peak(1.8)` and shrinks to `back_peak(1.4)` (as `1 - in_back`)
     let b = back_peak(1.8) * back_peak(1.4);
     let rt = PETAL_RB + len * js::min(PETAL_BLOOM, b);
     let pad = PETAL_W[1] + 1.0 + 0.5;
-    e = e.union(lit(Extent::new(rt + pad, rt * SY + PETAL_H[1] * b * height + pad, rt + pad, rt * SY + pad), PETAL_PX, pg));
+    e = e.union(Extent::new(rt + pad, rt * SY + PETAL_H[1] * b * height + pad, rt + pad, rt * SY + pad));
     let hr = js::max(pr, HOOP_R1);
-    e = e.union(lit(ellipse_reach(0.0, 0.0, hr, hr * SY).union(ellipse_reach(0.0, TOPY, hr, hr * SY)), HOOP_PX, hg));
+    e = e.union(ellipse_reach(0.0, 0.0, hr, hr * SY).union(ellipse_reach(0.0, TOPY, hr, hr * SY)));
     let pop = POP_R;
     let ride = pr * RIDE_R0 + pop;
     let climb = RIDE_V[1] * RIDE_LIFE[1] + POP_RISE[0].max(POP_RISE[1]);
     let mut m = Extent::new(ride, -RIDE_Y0 + climb + pop, ride, RIDE_Y0 + pop);
     let top = -(TOPY + HEART_Y[0]) + HEART_V[1] * HEART_LIFE[1] + POP_RISE[0].max(POP_RISE[1]) + pop;
     m = m.union(Extent::new(HEART_R0[1] + pop, top, HEART_R0[1] + pop, TOPY + HEART_Y[1] + pop));
-    e = e.union(lit(m, MOTE_PX, mg)).union(lit(sparkle_reach(0.0, TOPY, TOP_ARM), HOOP_PX, hg));
+    e = e.union(m).union(sparkle_reach(0.0, TOPY, TOP_ARM));
     let stars = Fly::at(0.0, 0.0, SPARK_LIFE[1]).x(a.x - SPARK_X, a.x + a.w + SPARK_X).y(a.y, a.y + a.h).speed([-SPARK_VX, SPARK_VX], [-SPARK_VY[1], -SPARK_VY[0]]);
-    e.union(lit(twinkle(&stars, SPARK_SIZE[1]), STAR_PX, hg))
+    e.union(twinkle(&stars, SPARK_SIZE[1]))
 }
 
 // a tiny heart of light: cream body, a white glint, a warm rim

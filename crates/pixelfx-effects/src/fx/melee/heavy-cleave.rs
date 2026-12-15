@@ -2,7 +2,7 @@
 // (https://www.spritefusion.com/pixel-art-vfx/slash), and the impact star, dust, grit and embers from his
 // impact and explosion (https://www.spritefusion.com/pixel-art-vfx), MIT License, Copyright (c) 2026 Hugo Duprez.
 use super::lib_::{along, band as swing_band, between, cracks, cracks_reach, neg, on_swing, rock, sliver, smear, sparkle_over, star, stone, trace, Crack, Span, Spike, Stone, Swing, xs, ys};
-use pixelfx::core::bounds::{self, ellipse_reach, halo_reach, ray_reach, rect, Fly};
+use pixelfx::core::bounds::{self, ellipse_reach, ray_reach, rect, Fly};
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -142,12 +142,6 @@ const SPIKE_LEN: (f64, f64, f64) = (20.0, 15.0, 9.0);
 const SPIKE_GROW: Span = [0.0, 4.0];
 const SPIKE_W: (f64, f64) = (1.6, 0.6);
 const POP: [(f64, f64); 2] = [(1.0, 1.0), (1.25, 0.55)];
-// the emitting pixels that can sit within one block of the halo's cells: the arc's (and the gathering streaks'), the
-// slam's (floor, cracks, ring, star and shards), a spark's line, an ember
-const ARC_PX: f64 = 600.0;
-const SLAM_PX: f64 = 400.0;
-const SPARK_PX: f64 = 10.0;
-const EMBER_PX: f64 = 3.0;
 // the shards: their angles, how far each turns, radius, speed, arc, how long they fly
 const SHARD_AT: [f64; 4] = [-2.5, -1.9, -1.2, -0.6];
 const SHARD_TURN: f64 = 0.15;
@@ -234,11 +228,10 @@ fn extent(o: &Opts) -> Extent {
     let g = Extent::point(glint[0], glint[1]);
     arc = arc.union(sparkle_over(g, GLINT.0 + GLINT.1 * GLINT_PEAK));
     arc = arc.union(g.grow(GATHER_D[1] + GATHER_TAIL + 1.0));
-    let (mut bits, mut px) = (Extent::ZERO, 0.0);
+    let mut bits = Extent::ZERO;
     let shed = swing_band(&a, all, [a.r - SHED_IN[1], a.r]);
     let f = Fly::over(xs(shed), ys(shed), SHED_VX, SHED_VY, SHED_LIFE[1]);
     bits = bits.union(bounds::ember(&f, SHED_SIZE[1]));
-    px += EMBER_PX * 6.0;
     let floor = rect(at([-FLOOR_HALF as f64, FLOOR_HALF as f64]), [0.0, FLOOR_ROWS as f64]).grow(1.0);
     let mut slam = floor;
     let ring = RING_AT + o.num("ring");
@@ -260,7 +253,6 @@ fn extent(o: &Opts) -> Extent {
         slam = slam.union(ray_reach(x, -1.0, [an - turn, an + turn], reach, 1.2));
     }
     if on("sparks") {
-        px += SPARK_PX * o.num("sparks");
         bits = bits.union(super::lib_::spark_reach(at([0.0; 2]), [-1.0; 2], [-PI / 2.0 + SPARK_AIM[0], -PI / 2.0 + SPARK_AIM[1]], SPARK_V, [SPARK_LIFT; 2], SPARK_LIFE[1]));
     }
     if on("dust") {
@@ -284,13 +276,11 @@ fn extent(o: &Opts) -> Extent {
     }
     if on("embers") {
         let f = Fly::over(at(LIFT_X), [-LIFT_Y[1], -LIFT_Y[0]], LIFT_VX, neg(LIFT_VY), LIFT_LIFE[1]);
-        px += EMBER_PX * o.num("embers");
         bits = bits.union(bounds::ember(&f, LIFT_SIZE[1]));
     }
-    let (ag, sg, dg) = (o.num("arc_glow"), o.num("slam_glow"), o.num("debris_glow"));
-    e = e.union(arc).union(halo_reach(arc, ARC_PX, ag));
-    e = e.union(slam).union(halo_reach(slam, SLAM_PX, sg));
-    e.union(bits).union(halo_reach(bits, px, dg))
+    e = e.union(arc);
+    e = e.union(slam);
+    e.union(bits)
 }
 
 #[derive(Clone, Copy)]

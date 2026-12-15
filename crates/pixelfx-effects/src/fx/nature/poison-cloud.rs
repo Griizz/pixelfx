@@ -1,4 +1,4 @@
-use pixelfx::core::bounds::{box_reach, glow_reach, halo_reach, rect, reach};
+use pixelfx::core::bounds::{box_reach, glow_reach, rect, reach};
 use pixelfx::core::fx::Step;
 use pixelfx::core::js;
 use pixelfx::core::*;
@@ -89,13 +89,12 @@ const PLUME_AMP: [f64; 2] = [3.0, 5.0];
 const PLUME_W: [f64; 2] = [0.6, 2.2];
 const PLUME_BASE: f64 = 14.0;
 const PLUME_TAIL: f64 = 10.0;
-// the specks: where they start, how fast they drift, how high they sit, how they bob, how long they live, how many sit in one block of the halo's cells
+// the specks: where they start, how fast they drift, how high they sit, how they bob, how long they live
 const SPECK_X: [f64; 2] = [0.05, 0.7];
 const SPECK_DRIFT: [f64; 2] = [6.0, 14.0];
 const SPECK_Y: [f64; 2] = [2.0, 20.0];
 const SPECK_BOB: f64 = 2.0;
 const SPECK_LIFE: [f64; 2] = [1.5, 2.6];
-const SPECK_PX: f64 = 0.4;
 // the haze over it all: height, radius as a fraction of the spread, strength
 const HAZE: [f64; 3] = [-6.0, 0.9, 0.1];
 
@@ -123,7 +122,7 @@ fn extent(o: &Opts) -> Extent {
     if o.num("specks") > 0.0 {
         let x = SPECK_X[1] * e + SPECK_DRIFT[1] * SPECK_LIFE[1];
         let seen = rect([-x, x], [-SPECK_Y[1] - SPECK_BOB, SPECK_BOB - SPECK_Y[0]]).plus(reach(0.0, 0.0, 0.5));
-        g = g.union(halo_reach(seen, SPECK_PX * o.num("specks"), o.num("specks_glow")));
+        g = g.union(seen);
     }
     g
 }

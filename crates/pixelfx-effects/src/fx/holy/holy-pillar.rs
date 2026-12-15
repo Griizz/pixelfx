@@ -1,5 +1,5 @@
 use super::lib_::{back_peak, loose_feather, oval, sparkle_reach, FeatherAdd, Feathers, FEATHER_AMP};
-use pixelfx::core::bounds::{ellipse_reach, ember, halo_reach, reach, spark, twinkle, Fly};
+use pixelfx::core::bounds::{ellipse_reach, ember, reach, spark, twinkle, Fly};
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -60,14 +60,8 @@ const RAY_GAP: f64 = 2.0;
 const RAY_L: [f64; 2] = [3.0, 6.0];
 const SUN_ARM: f64 = 10.0;
 const GATHER: [f64; 2] = [22.0, 34.0];
-// the sparkles where the light lands and where the fan shuts; the pixels that can sit within one block of the halo's
-// cells: the fan, the sun, the sigil, a feather, a spark, a streak or a star
+// the sparkles where the light lands and where the fan shuts
 const MARK_ARM: [f64; 2] = [12.0, 8.0];
-const FAN_PX: f64 = 200.0;
-const SUN_PX: f64 = 200.0;
-const SIGIL_PX: f64 = 100.0;
-const FEATHER_PX: f64 = 40.0;
-const BIT_PX: f64 = 6.0;
 // only where the fan is this bright does it throw light
 const FAN_LIT: f64 = 0.4;
 // sparks thrown up (spread about straight up, speed, life, x), embers off the sigil (rings, vx, vy, life), stars
@@ -110,22 +104,20 @@ fn extent(o: &Opts) -> Extent {
     let tilt = (fan + JITTER) * back_peak(OPEN_S);
     let hw = (WIDTH0 + DMAX * SPREAD[1] * width) / 2.0 / js::cos(tilt);
     let side = js::min(FAN_HALF, js::tan(tilt) * DMAX + hw + 1.0);
-    let (ag, sg, fg) = (o.num("fan_glow"), o.num("sun_glow"), o.num("floor_glow"));
-    let lit = |src: Extent, px: f64, k: f64| src.union(halo_reach(src, px, k));
-    let mut e = lit(Extent::new(side, -TOP, side, 0.0), FAN_PX, ag);
+    let mut e = Extent::new(side, -TOP, side, 0.0);
     let r = sun * back_peak(SUN_S);
-    e = e.union(lit(reach(0.0, SUN, r + RAY_GAP + RAY_L[1]).union(sparkle_reach(0.0, SUN, SUN_ARM)), SUN_PX, sg));
-    e = e.union(lit(Extent::new(GATHER[1], -SUN + GATHER[1], GATHER[1], SUN + GATHER[1]).grow(7.5), BIT_PX, sg));
-    e = e.union(lit(ellipse_reach(0.0, 0.0, rx, rx * SY).union(sparkle_reach(0.0, PY - 2.0, MARK_ARM[0])), SIGIL_PX, fg));
+    e = e.union(reach(0.0, SUN, r + RAY_GAP + RAY_L[1]).union(sparkle_reach(0.0, SUN, SUN_ARM)));
+    e = e.union(Extent::new(GATHER[1], -SUN + GATHER[1], GATHER[1], SUN + GATHER[1]).grow(7.5));
+    e = e.union(ellipse_reach(0.0, 0.0, rx, rx * SY).union(sparkle_reach(0.0, PY - 2.0, MARK_ARM[0])));
     let sparks = Fly::at(0.0, -2.0, SPARK_LIFE[1]).x(-SPARK_X, SPARK_X).speed([-SPARK_V[1] * js::sin(SPARK_SPREAD), SPARK_V[1] * js::sin(SPARK_SPREAD)], [-SPARK_V[1], -SPARK_V[0] * js::cos(SPARK_SPREAD)]);
     let embers = Fly::at(0.0, -1.0, EMBER_LIFE[1]).x(-rx, rx).y(-rx * SY, rx * SY).speed([-EMBER_VX, EMBER_VX], [-EMBER_VY[1], -EMBER_VY[0]]);
     let drift = Fly::at(0.0, 0.0, DRIFT_LIFE[1]).x(-DRIFT_X, DRIFT_X).y(-DRIFT_Y[1], -DRIFT_Y[0]).speed([0.0, 0.0], [DRIFT_VY[0], DRIFT_VY[1]]);
     let snap = Fly::at(0.0, 0.0, SNAP_LIFE[1]).x(-SNAP_X, SNAP_X).y(-SNAP_Y[1], -SNAP_Y[0]).speed([-SNAP_VX, SNAP_VX], [-SNAP_VY, SNAP_VY]);
-    e = e.union(lit(spark(&sparks, 0.0).union(ember(&embers, 1.0)), BIT_PX, fg)).union(lit(twinkle(&drift, DRIFT_SIZE[1]).union(twinkle(&snap, SNAP_SIZE[1])), BIT_PX, ag));
-    e = e.union(lit(Extent::new(MOTE_X + MOTE_AMP[1] + 0.5, -TOP, MOTE_X + MOTE_AMP[1] + 0.5, 0.0), 12.0, ag));
+    e = e.union(spark(&sparks, 0.0).union(ember(&embers, 1.0))).union(twinkle(&drift, DRIFT_SIZE[1]).union(twinkle(&snap, SNAP_SIZE[1])));
+    e = e.union(Extent::new(MOTE_X + MOTE_AMP[1] + 0.5, -TOP, MOTE_X + MOTE_AMP[1] + 0.5, 0.0));
     let fall = Fly::at(0.0, 0.0, FEATHER_LIFE[1]).x(-FEATHER_X, FEATHER_X).y(FEATHER_Y[0], FEATHER_Y[1]).speed([-FEATHER_VX, FEATHER_VX], [FEATHER_VY[0], FEATHER_VY[1]]);
     let f = loose_feather(&fall, FEATHER_SINK, FEATHER_AMP, FEATHER_LEN[1]);
-    e.union(lit(Extent::new(f.l, f.t, f.r, js::min(f.b, FEATHER_LEN[1] / 2.0 + 1.5)), FEATHER_PX, fg))
+    e.union(Extent::new(f.l, f.t, f.r, js::min(f.b, FEATHER_LEN[1] / 2.0 + 1.5)))
 }
 fn frac(x: f64) -> f64 {
     x - x.floor()

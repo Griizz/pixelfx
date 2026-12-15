@@ -1,18 +1,12 @@
 // The hover, floor shadow and twinkle glints follow Sprite Fusion's open-source pickup and sparkle
 // (https://www.spritefusion.com/pixel-art-vfx/pickup), MIT License, Copyright (c) 2026 Hugo Duprez.
 use super::lib_::{blob_shadow, blob_shadow_reach, brilliant, draw_gem, gem_reach, glint, glint_reach, BrilliantOpts, Gem, GemOpts, Offscreen};
-use pixelfx::core::bounds::{halo_reach, sweep};
+use pixelfx::core::bounds::{sweep};
 use pixelfx::core::js;
 use pixelfx::core::*;
 use std::sync::LazyLock;
 
 const D: f64 = 2.4;
-// what reaches: the facet star's arm, the sparkles' distance from the gem (base, spread), squash, life, rise and arm,
-// the floor shadow's half-width and how the bob narrows it, the refracted lights' span, and the pixels one block of
-// the halo's cells holds: the gem, a refracted light, a sparkle
-const GEM_PX: f64 = 200.0;
-const LIGHT_PX: f64 = 4.0;
-const SPARKLE_PX: f64 = 9.0;
 const STAR_ARM: f64 = 3.4;
 const SPARKLE_D: [f64; 2] = [10.0, 7.0];
 const SPARKLE_SQUASH: f64 = 0.8;
@@ -82,9 +76,9 @@ fn extent(o: &Opts) -> Extent {
     gem.union(sparkles)
         .union(blob_shadow_reach([0.0, 0.0], rx, 0.0))
         .union(lights)
-        .union(halo_reach(gem, GEM_PX, o.num("gem_glow")))
-        .union(halo_reach(lights, LIGHT_PX * o.num("refract"), o.num("floor_lights_glow")))
-        .union(halo_reach(sparkles, SPARKLE_PX * (ns * SPARKLE_LIFE / D).ceil(), o.num("sparkles_glow")))
+        .union(gem)
+        .union(lights)
+        .union(sparkles)
 }
 
 static GEM: LazyLock<Gem> =

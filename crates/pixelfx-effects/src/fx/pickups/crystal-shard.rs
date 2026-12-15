@@ -2,7 +2,7 @@
 // follow Sprite Fusion's open-source ice crystals and pickup (https://www.spritefusion.com/pixel-art-vfx/ice),
 // MIT License, Copyright (c) 2026 Hugo Duprez.
 use super::lib_::{blob_shadow, blob_shadow_reach, draw_gem, gem_reach, glint, glint_reach, pool, Gem, GemOpts, Offscreen, Plane};
-use pixelfx::core::bounds::{box_reach, halo_reach, reach, sweep, trace};
+use pixelfx::core::bounds::{box_reach, reach, sweep, trace};
 use pixelfx::core::js;
 use pixelfx::core::*;
 use std::sync::LazyLock;
@@ -54,14 +54,6 @@ pub static EFFECT: Effect = Effect {
 const HALF: f64 = 6.0;
 const TILT: f64 = 0.18;
 const LEAN: f64 = 0.2;
-// what reaches: how far the shard bobs, the flare at the break (its place in the shard, the star's arm), the embers
-// (spread, sway, rise base and spread, life base and spread), the splinters (length base and per nearness, out of
-// line down, rise with the orbit, glint arm) and the floor's shadow half-width and light pool (half-width,
-// half-height, centre, strength), and the pixels one block of the halo's cells holds: the shard, the flare, a
-// splinter
-const SHARD_PX: f64 = 250.0;
-const FLARE_PX: f64 = 17.0;
-const SPLINTER_PX: f64 = 12.0;
 const BOB: f64 = 1.8;
 const FLARE_AT: [f64; 3] = [1.8, 8.4, 0.9];
 const FLARE_STAR: f64 = 3.5;
@@ -146,12 +138,10 @@ fn extent(o: &Opts) -> Extent {
     let shard = sweep(gem_reach(&SOLID), [0.0, 0.0], ys);
     let (fx, fy) = trace(TAU, |s| project(FLARE_AT, s, 0.0));
     let mut brk = sweep(glint_reach(FLARE_STAR), fx, fy);
-    let mut embers = 0.0;
     if o.num("embers") > 0.0 {
         let x = EMBER_SPREAD / 2.0 + EMBER_SWAY;
         let rise = (EMBER_RISE[0] + EMBER_RISE[1]) * (EMBER_LIFE[0] + EMBER_LIFE[1]);
         brk = brk.union(sweep(Extent::ZERO.grow(1.0), [fx[0] - x, fx[1] + x], [fy[0] - rise, fy[1]]));
-        embers = o.num("embers") / 2.0;
     }
     let brk = sweep(brk, [0.0, 0.0], ys);
     let mut splinters = Extent::ZERO;
@@ -167,9 +157,9 @@ fn extent(o: &Opts) -> Extent {
         .union(splinters)
         .union(blob_shadow_reach([0.0, 0.0], SHADOW_RX, 0.0))
         .union(box_reach(-POOL[0], POOL[2] - POOL[1], POOL[0], POOL[2] + POOL[1]))
-        .union(halo_reach(shard, SHARD_PX, o.num("shard_glow")))
-        .union(halo_reach(brk, FLARE_PX + embers, o.num("break_glow")))
-        .union(halo_reach(splinters, SPLINTER_PX * (n / 2.0).ceil(), o.num("splinters_glow")))
+        .union(shard)
+        .union(brk)
+        .union(splinters)
 }
 
 fn cracks(p: &mut Painter, l: &Offscreen, c: &[u32], spin: f64, cy: f64, ph: f64) {

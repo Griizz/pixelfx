@@ -1,6 +1,6 @@
 // The gathering motes, star particles and burst flare follow Sprite Fusion's open-source energy bolt
 // (https://www.spritefusion.com/pixel-art-vfx/energy), MIT License, Copyright (c) 2026 Hugo Duprez.
-use pixelfx::core::bounds::{self, halo_reach, reach, sweep, trace, Fly};
+use pixelfx::core::bounds::{self, reach, sweep, trace, Fly};
 use pixelfx::core::fx::Step;
 use pixelfx::core::js;
 use pixelfx::core::*;
@@ -72,11 +72,6 @@ const STAR_JIT: f64 = 3.0;
 const STAR_V: f64 = 10.0;
 const STAR_LIFE: [f64; 2] = [0.25, 0.5];
 const STAR_SIZE: [f64; 2] = [0.6, 1.6];
-// the most pixels that sit within one block of the halo's cells: the orb, the ribbon, a mote, the burst
-const ORB_PX: f64 = 200.0;
-const RIBBON_PX: f64 = 80.0;
-const MOTE_PX: f64 = 4.0;
-const BURST_PX: f64 = 100.0;
 const BURST_MOTE_V: [f64; 2] = [60.0, 150.0];
 const BURST_MOTE_EDGE: f64 = 0.65;
 const BURST_MOTE_LIFE: [f64; 2] = [0.25, 0.45];
@@ -123,7 +118,6 @@ fn extent(o: &Opts) -> Extent {
     // `out_back` overshoots; the orb is that big at most
     let grown = (0..=64).map(|i| ease::out_back(i as f64 / 64.0)).fold(0.0, js::max);
     let r = 1.0 + orb * grown;
-    let (og, rg, bg) = (n("orb_glow"), n("ribbon_glow"), n("burst_glow"));
     let orb = sweep(reach(0.0, 0.0, r + ORB_RING + 0.5).union(reach(0.0, 0.0, r + ORB_RIM)), px, py);
     let ribbon = sweep(reach(0.0, 0.0, ribbon + RIBBON_MIN + 0.5), px, py);
     // motes spiral in from within `GATHER` of the hand, never further from it than where they began
@@ -132,8 +126,8 @@ fn extent(o: &Opts) -> Extent {
     let stars = Fly::over([px[0] - STAR_JIT, px[1] + STAR_JIT], [py[0] - STAR_JIT, py[1] + STAR_JIT], [-STAR_V, STAR_V], [-STAR_V, STAR_V], STAR_LIFE[1]);
     let stars = bounds::twinkle(&stars, STAR_SIZE[1]);
     let mut e = orb.union(ribbon).union(gather).union(shed).union(stars);
-    e = e.union(halo_reach(orb, ORB_PX, og)).union(halo_reach(ribbon, RIBBON_PX, rg));
-    e = e.union(halo_reach(gather, MOTE_PX, og)).union(halo_reach(shed, MOTE_PX, og)).union(halo_reach(stars, MOTE_PX, og));
+    e = e.union(orb).union(ribbon);
+    e = e.union(gather).union(shed).union(stars);
     let y = -h;
     let mut burst = reach(x1, y, BURST_FLARE[0] + BURST_FLARE[1]);
     if n("burst_motes") > 0.0 {
@@ -154,7 +148,7 @@ fn extent(o: &Opts) -> Extent {
     burst = burst.union(reach(x1, y, BURST_RING[0] + BURST_RING[1] + BURST_RING[2] / 2.0 + 1.0));
     burst = burst.union(reach(x1, y, BURST_DISC + 1.0));
     burst = burst.union(reach(x1, y, SPARKLE[0] + 1.0));
-    e.union(burst).union(halo_reach(burst, BURST_PX, bg))
+    e.union(burst)
 }
 
 #[derive(Clone, Copy)]

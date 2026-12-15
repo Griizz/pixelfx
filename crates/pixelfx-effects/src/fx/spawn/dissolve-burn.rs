@@ -1,7 +1,7 @@
 // The flames that cool into smoke, the embers and the smouldering glow are adapted from Sprite Fusion's
 // open-source fire (https://www.spritefusion.com/pixel-art-vfx/fire), MIT License, Copyright (c) 2026 Hugo Duprez.
 use super::lib_::{body_of, flames, Body};
-use pixelfx::core::bounds::{cell_box, ember, flake, glow_reach, grit, halo_reach, smoke, spark, sweep, Fly};
+use pixelfx::core::bounds::{cell_box, ember, flake, glow_reach, grit, smoke, spark, sweep, Fly};
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -101,9 +101,6 @@ const TONGUE_HALF: f64 = 1.8;
 const TONGUE_WOBBLE: f64 = 0.4;
 const TONGUE_SWAY: f64 = 1.6;
 const TONGUE_GROW: [f64; 2] = [0.6, 0.6];
-// the pixels one block of the halo's cells can hold: the seam's hot front, tongues and flames; the burnt body's embers and flames
-const SEAM_PX: f64 = 220.0;
-const BURNT_PX: f64 = 40.0;
 const IGNITE_X: f64 = 8.0;
 const IGNITE_VX: f64 = 80.0;
 const IGNITE_UP: [f64; 2] = [40.0, 150.0];
@@ -145,7 +142,7 @@ fn extent(o: &Opts) -> Extent {
     let a = o.actor().unwrap();
     let (x, y, low) = ([a.x, a.x + a.w], [a.y, a.y + a.h], a.y + a.h);
     let body = cell_box(a.x, a.y, a.x + a.w, low);
-    let (seam_k, burnt_k) = (o.num("seam_glow"), o.num("burnt_pixels_glow"));
+    let seam_k = o.num("seam_glow");
     let mut e = body.union(glow_reach(0.0, -1.0, BACK_GLOW.0, BACK_GLOW.1 * seam_k));
     // what the seam lights: its hot front on the body, the tongues, the sparks and fire it throws; what the burnt body lights
     let mut seam_src = body;
@@ -202,7 +199,7 @@ fn extent(o: &Opts) -> Extent {
         seam_src = seam_src.union(part);
         e = e.union(part);
     }
-    e.union(halo_reach(seam_src, SEAM_PX, seam_k)).union(halo_reach(burnt_src, BURNT_PX, burnt_k))
+    e.union(seam_src).union(burnt_src)
 }
 
 struct Burn {

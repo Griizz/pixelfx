@@ -1,24 +1,21 @@
 // The dithered light ramp and the streaked, knotted disc texture are adapted from Sprite Fusion's open-source
 // black hole (https://www.spritefusion.com/pixel-art-vfx/black-hole), MIT License, Copyright (c) 2026 Hugo Duprez.
 use super::lib_::{mote, streak, tone};
-use pixelfx::core::bounds::{cell_box, ellipse_reach, glow_reach, halo_reach};
+use pixelfx::core::bounds::{cell_box, ellipse_reach, glow_reach};
 use pixelfx::core::js;
 use pixelfx::core::*;
 
 const D: f64 = 2.4;
 
-// what reaches: the rim's breath, how the field widens outside the rim (per unit of radius, across and up),
-// how far out the motes and streaks start (in rims) and the motes orbit, the skaters' start, the pools of light on the
-// floor (spaced `FLOOR_STEP` apart), the row of light on the floor; the pixels of each light source that can sit within
-// one block of the halo's cells: the rift's rim and crests, and the motes and streaks pulled in
+// what reaches: the rim's breath, how the field widens outside the rim (per unit of radius, across and up), how far out
+// the motes and streaks start (in rims) and the motes orbit, the skaters' start, the pools of light on the floor (spaced
+// `FLOOR_STEP` apart), the row of light on the floor
 const RIM_BREATH: f64 = 0.018;
 const FIELD: (f64, f64) = (21.0, 16.0);
 const INFALL_D: [f64; 2] = [1.8, 3.0];
 const STREAK_D: [f64; 2] = [2.3, 3.0];
 const ORBIT: (f64, f64) = (1.2, 0.35);
 const SKATE_X: [f64; 2] = [22.0, 50.0];
-const RIFT_PX: f64 = 250.0;
-const PULL_PX: f64 = 60.0;
 const FLOOR_GLOW: (f64, f64) = (16.0, 0.12);
 const FLOOR_STEP: f64 = 7.0;
 const FLOOR_HALF: f64 = 36.0;
@@ -342,8 +339,8 @@ fn extent(o: &Opts) -> Extent {
         pull = pull.union(cell_box(-SKATE_X[1], -5.5, SKATE_X[1], -1.0).grow(5.0));
     }
     e = e.union(pull);
-    e = e.union(halo_reach(ellipse_reach(0.0, cy, rx * rim, ry * rim), RIFT_PX, o.num("rift_glow")));
-    e.union(halo_reach(pull, PULL_PX, o.num("pull_glow")))
+    e = e.union(ellipse_reach(0.0, cy, rx * rim, ry * rim));
+    e.union(pull)
 }
 
 pub fn draw_back(p: &mut Painter, t: f64, o: &Opts) {

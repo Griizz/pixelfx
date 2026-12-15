@@ -1,5 +1,5 @@
 use super::lib_::{ring_fast, Drops, DROP_DRAG};
-use pixelfx::core::bounds::{self, box_reach, halo_reach, rect, Fly};
+use pixelfx::core::bounds::{self, box_reach, rect, Fly};
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -100,14 +100,6 @@ const EMBER_Y: (f64, f64) = (-6.0, 14.0);
 const EMBER_VX: f64 = 10.0;
 const EMBER_VY: (f64, f64) = (15.0, 35.0);
 const EMBER_LIFE: (f64, f64) = (0.6, 1.1);
-// the lit pixels that can sit within one block of the halo's cells: an orb's tail and head, the wound's bloom and ring, a
-// drop's, a hit spark's, an arrival's spark, the flushed body's share
-const ORB_PX: f64 = 26.0;
-const WOUND_PX: f64 = 450.0;
-const DROP_PX: f64 = 2.0;
-const HIT_SPARK_PX: f64 = 3.0;
-const ARRIVE_PX: f64 = 3.0;
-const BODY_PX: f64 = 0.5;
 
 // one step of an orb's flight: it bursts out slowing to a hover, then whips home, steering hard at the caster's heart,
 // faster and faster; true on the step it gets home
@@ -180,17 +172,16 @@ fn extent(o: &Opts) -> Extent {
     let hit_sparks = bounds::spark(&hit, 0.0);
     let arrive_sparks = bounds::spark(&arrive, 0.0);
     let ember_ext = bounds::ember(&embers, 1.0);
-    let (og, wg, cg) = (o.num("orbs_glow"), o.num("wound_glow"), o.num("caster_glow"));
     let mut e = orbs.union(wound).union(drops).union(hit_sparks).union(arrive_sparks).union(ember_ext);
     e = e
-        .union(halo_reach(orbs, ORB_PX * o.num("orbs") * (o.num("tail") / 26.0 + 0.5) * 0.7, og))
-        .union(halo_reach(wound, WOUND_PX, wg))
-        .union(halo_reach(drops, DROP_PX * o.num("drops"), wg))
-        .union(halo_reach(hit_sparks, HIT_SPARK_PX * o.num("hit_sparks"), wg))
-        .union(halo_reach(arrive_sparks.union(ember_ext), ARRIVE_PX * o.num("arrive_sparks") + 10.0, cg));
+        .union(orbs)
+        .union(wound)
+        .union(drops)
+        .union(hit_sparks)
+        .union(arrive_sparks.union(ember_ext));
     if let Some(a) = o.actor() {
         let body = box_reach(a.x, a.y, a.x + a.w, a.y + a.h).grow(1.0);
-        e = e.union(body).union(halo_reach(body, a.w * a.h * BODY_PX * js::min(1.0, o.num("flush") * 10.0), cg));
+        e = e.union(body);
     }
     e
 }

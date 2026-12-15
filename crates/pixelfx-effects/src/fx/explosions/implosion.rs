@@ -1,7 +1,7 @@
 // The gathering streaks, the pulse rings and the release (cross flare, rings, light) are adapted from Sprite Fusion's
 // open-source energy charge (https://www.spritefusion.com/pixel-art-vfx/energy), MIT License, Copyright (c) 2026 Hugo Duprez.
 use super::lib_::{cull, Pen, Roll};
-use pixelfx::core::bounds::{self, box_reach, halo_reach, reach, Fly};
+use pixelfx::core::bounds::{self, box_reach, reach, Fly};
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -70,7 +70,6 @@ fn extent(o: &Opts) -> Extent {
     let pen = Pen::cull(X0, Y0, X1, Y1);
     let on = |k: &str| o.num(k) > 0.0;
     let pop = o.num("pop");
-    let (cg, pg) = (o.num("collapse_glow"), o.num("pop_glow"));
     // the void, then the rings and the crushed core
     let mut e = reach(0.0, 0.0, o.num("void") + VOID_PAD[0] + VOID_PAD[1] + VOID_PAD[2]);
     if o.num("rings") >= 1.0 {
@@ -80,17 +79,17 @@ fn extent(o: &Opts) -> Extent {
         e = e.union(reach(0.0, 0.0, GRIT_D[1] + GRIT_TAIL));
     }
     e = e.union(reach(0.0, 0.0, CORE[0] + CORE[1] + CORE[2]));
-    e = e.union(halo_reach(e, 400.0, cg));
+    e = e.union(e);
     // the pop: its point, the cross flare, both rings and the sparkle
     e = e.union(reach(0.0, 0.0, POP_POINT.max(POP_FLARE[0] * pop + POP_FLARE[1] + 1.0)));
     e = e.union(reach(0.0, 0.0, POP_RING[0] + POP_RING[1] * pop + POP_RING_W + 1.0));
     e = e.union(reach(0.0, 0.0, POP_RING2[0] + POP_RING2[1] * pop + 1.0));
     e = e.union(reach(0.0, 0.0, POP_SPARKLE + 1.0));
-    e = e.union(halo_reach(reach(0.0, 0.0, POP_FLARE[0] * pop + POP_FLARE[1] + 1.0).union(reach(0.0, 0.0, POP_POINT)), 300.0, pg));
+    e = e.union(reach(0.0, 0.0, POP_FLARE[0] * pop + POP_FLARE[1] + 1.0).union(reach(0.0, 0.0, POP_POINT)));
     // streaks start up to `STREAK_D` out and rush in, tail behind; vapour is drawn in
     if o.num("streaks") > 0.0 {
         let streaks = pen.keep(box_reach(-STREAK_D[1], -STREAK_D[1], STREAK_D[1], STREAK_D[1]).grow(-0.5), STREAK_TAIL + 0.5);
-        e = e.union(streaks).union(halo_reach(streaks, 20.0, cg));
+        e = e.union(streaks);
     }
     e = e.union(pen.keep(box_reach(-VAP_D[1], -VAP_D[1], VAP_D[1], VAP_D[1]).grow(-0.5), 1.5 * VAP_SIZE[1] + 0.5));
     // the pop's sparks
@@ -98,7 +97,7 @@ fn extent(o: &Opts) -> Extent {
         let f = Fly::at(0.0, 0.0, POP_LIFE[1]).polar([0.0, TAU], POP_SP);
         e = e.union(pen.clip(bounds::mote(&f, POP_SIZE[1]), js::max(js::min(16.0, 0.5 + POP_SP[1] * 0.026) * POP_SIZE[1], 2.5 + POP_SIZE[1]) + 0.5));
         let twinkle = pen.clip(bounds::twinkle(&f, POP_SIZE[1]), 4.0 + 2.0 * js::round(POP_SIZE[1]) + 0.5);
-        e = e.union(twinkle).union(halo_reach(twinkle, 6.0, pg));
+        e = e.union(twinkle);
     }
     e
 }

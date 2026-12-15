@@ -2,7 +2,7 @@
 //! zaps that strike the floor in a spray of sparks follow Sprite Fusion's open-source lightning and energy orb
 //! (https://www.spritefusion.com/pixel-art-vfx/lightning), MIT License, Copyright (c) 2026 Hugo Duprez.
 use super::lib_::{crackle, CRACKLE_MARGIN, flight, flight_reach, puff, puff_margin, scorch, scorch_reach, spark, stroke, stroke_margin, zigzag, zigzag_fan, zigzag_reach, StrokeOpts, FLOOR0, SPARK_TRAIL};
-use pixelfx::core::bounds::{ellipse_reach, glow_reach, halo_reach, reach, Fly};
+use pixelfx::core::bounds::{ellipse_reach, glow_reach, reach, Fly};
 use pixelfx::core::js;
 use pixelfx::core::*;
 use std::sync::LazyLock;
@@ -72,12 +72,6 @@ const FL: [f64; 8] = [1.0, 0.7, 0.95, 0.55, 0.85, 0.45, 0.7, 0.35];
 // the floor: a pad under the coil, and the glow over it (no drawn source, so it stays raw)
 const PAD: [f64; 2] = [15.0, 1.6];
 const FLOOR_GLOW: [f64; 2] = [-10.0, 58.0];
-// the pixels each group can put inside one block of the halo's cells: the arcs; the torus with its corona and brush;
-// a strike's bolt and ball (plus a spark's line each)
-const ARCS_PX: f64 = 300.0;
-const TORUS_PX: f64 = 700.0;
-const STRIKE_PX: f64 = 300.0;
-const SPARK_PX: f64 = 8.0;
 // the arcs: length, where they leave the torus (angle off the side), the angle they start at and how far it turns,
 // how they stray and fork
 const ARC_L: [f64; 2] = [24.0, 52.0];
@@ -120,7 +114,7 @@ const BRUSH_FORKS: f64 = 0.4;
 // the floor, coil and torus, the arcs and strikes with their sparks
 fn extent(o: &Opts) -> Extent {
     let (len_k, reach_k) = (o.num("arc_len"), o.num("strike_reach"));
-    let (arcs_k, torus_k, strikes_k) = (o.num("arcs_glow"), o.num("torus_glow"), o.num("strikes_glow"));
+    let (arcs_k, strikes_k) = (o.num("arcs_glow"), o.num("strikes_glow"));
     let mut e = glow_reach(0.0, FLOOR_GLOW[0], FLOOR_GLOW[1], (0.14 + 0.25) * arcs_k).union(ellipse_reach(0.0, 0.5, PAD[0], PAD[1]));
     let mut torus = ellipse_reach(0.0, TY, RR + TR, RR * SY + TR);
     e = e.union(Extent::new(14.0, -(CTOP - 2.0), 14.0, 1.0));
@@ -177,10 +171,9 @@ fn extent(o: &Opts) -> Extent {
             sparks_src = sparks_src.union(flight_reach(&from.polar(a, TIP_V), &FLOOR0).grow(SPARK_TRAIL));
         }
     }
-    let tips_px = SPARK_PX * o.num("tip_sparks");
     e = e.union(arcs).union(torus).union(strikes).union(sparks_src);
-    e = e.union(halo_reach(arcs, ARCS_PX + tips_px, arcs_k)).union(halo_reach(torus, TORUS_PX, torus_k));
-    e.union(halo_reach(strikes, STRIKE_PX + SPARK_PX * o.num("strike_sparks"), strikes_k)).union(halo_reach(sparks_src, tips_px.max(SPARK_PX), arcs_k))
+    e = e.union(arcs).union(torus);
+    e.union(strikes).union(sparks_src)
 }
 
 struct Arc {

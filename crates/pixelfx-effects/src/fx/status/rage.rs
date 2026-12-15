@@ -2,7 +2,7 @@
 // adapted from Sprite Fusion's open-source heal and fire (https://www.spritefusion.com/pixel-art-vfx/heal),
 // MIT License, Copyright (c) 2026 Hugo Duprez.
 use super::lib_::{actor_box, bitmap, color_at, ember, ember_reach, eyes, icon, icon_reach, shape, travel, travel_span};
-use pixelfx::core::bounds::{self, ellipse_reach, glow_reach, halo_reach, rect, sweep, trig_range};
+use pixelfx::core::bounds::{self, ellipse_reach, glow_reach, rect, sweep, trig_range};
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -100,11 +100,6 @@ const SHAKE: (f64, f64) = (1.0, 1.0);
 // the anger mark: where on the body (across as a part of its width, down) and its icon
 const MARK_AT: (f64, f64) = (0.86, 3.0);
 const MARK_ICON: f64 = 5.0;
-// the emitting pixels that size the halo's reach (fitted to `check --extremes`): the eyes and the mark, a stress line, the cracks
-// with a spat ember each
-const HEAD_PX: f64 = 4.0;
-const LINE_PX: f64 = 0.8;
-const CRACK_PX: f64 = 5.5;
 // heat shimmer: life, across, start height down from the head, rise, length, the wave on each streak
 const SHIMMER_LIFE: (f64, f64) = (0.7, 1.1);
 const SHIMMER_X: f64 = 16.0;
@@ -180,17 +175,17 @@ fn extent(o: &Opts) -> Extent {
     let gx = GRIT_X / 2.0 + GRIT_VX / 2.0 * GRIT_T;
     let grit = rect([-gx, gx], [-1.0 + gy[0], 0.0]).grow(1.0);
     let body = sweep(actor_box(a), [-SHAKE.0, SHAKE.0], [-SHAKE.1, 0.0]);
-    let (floor, stress) = (o.num("floor_glow"), o.num("stress_lines_glow"));
+    let stress = o.num("stress_lines_glow");
     body.union(sweep(mark, [a.x + a.w * MARK_AT.0 - SHAKE.0, a.x + a.w * MARK_AT.0 + SHAKE.0], [a.y + MARK_AT.1 - SHAKE.1, a.y + MARK_AT.1]))
-        .union(halo_reach(body, HEAD_PX, o.num("steam_glow")))
+        .union(body)
         .union(jets)
         .union(lines)
-        .union(halo_reach(lines, LINE_PX * o.num("lines_big").max(o.num("lines_small")), stress))
+        .union(lines)
         .union(shimmer)
         .union(ellipse_reach(0.0, FLOOR.2, FLOOR.0, FLOOR.1))
         .union(cracks)
         .union(embers)
-        .union(halo_reach(cracks.union(embers), CRACK_PX + o.num("embers"), floor))
+        .union(cracks.union(embers))
         .union(grit)
         .union(glow_reach(0.0, a.y + FLARE[0].0, FLARE[0].1, (FLARE[0].2 + FLARE[0].3) * stress))
         .union(glow_reach(0.0, a.y + FLARE[1].0, FLARE[1].1, (FLARE[1].2 + FLARE[1].3) * stress))

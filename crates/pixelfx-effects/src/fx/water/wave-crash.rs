@@ -2,7 +2,7 @@
 // follows Sprite Fusion's open-source slash (https://www.spritefusion.com/pixel-art-vfx/slash),
 // MIT License, Copyright (c) 2026 Hugo Duprez.
 use super::lib_::{billow, drops_reach, mist_reach, rg, ring_reach, Drop, Drops, Launch, Mist, RippleOpts, Ripples};
-use pixelfx::core::bounds::{drift, flake, glow_reach, halo_reach, reach, rect, sweep, times, trig_range, twinkle, Fly};
+use pixelfx::core::bounds::{drift, flake, glow_reach, reach, rect, sweep, times, trig_range, twinkle, Fly};
 use pixelfx::core::fx::Step;
 use pixelfx::core::js;
 use pixelfx::core::*;
@@ -70,16 +70,6 @@ const LIP_STEPS: usize = 48;
 const SPARKLE: (f64, f64) = (6.0, 0.5);
 const BARREL: (f64, f64, f64, f64) = (3.0, 8.0, 16.0, 0.25);
 const WASH_LIGHT: (f64, f64, f64) = (-10.0, 34.0, 0.26);
-// the pixels the lip, the crest's rim, the burst's flash, the rings, a plink, a drop and the flecks and stars can put
-// inside one block of the halo's cells
-const LIP_PX: f64 = 250.0;
-const RIM_PX: f64 = 60.0;
-const FLASH_PX: f64 = 300.0;
-const RINGS_PX: f64 = 60.0;
-const PLINK_PX: f64 = 6.0;
-const DROP_PX: f64 = 20.0;
-const FLAKE_PX: f64 = 20.0;
-const STAR_PX: f64 = 8.0;
 // spray torn off the crest while it stands taller than `TEAR_MIN_H`: from the crest (across, above) and its speed
 // back and up, life
 const TEAR_MIN_H: f64 = 14.0;
@@ -169,7 +159,7 @@ const SMIST_LIFE: [f64; 2] = [0.8, 1.1];
 // stars, and the lights
 fn extent(o: &Opts) -> Extent {
     let (hs, rk) = (o.num("height"), o.num("rings"));
-    let (swg, cg, sg) = (o.num("swell_glow"), o.num("crash_glow"), o.num("spray_glow"));
+    let swg = o.num("swell_glow");
     let [drops, spit, foam, fine, mist, stars] = ["drops", "spit", "foam", "fine", "mist", "sparkles"].map(|k| o.num(k));
     let ts: Vec<f64> = (0..=STEPS).map(|i| DUR * i as f64 / STEPS as f64).chain([CRASH - 1e-3, CRASH]).collect();
     let span = |v: Vec<f64>| [v.iter().copied().fold(f64::MAX, f64::min), v.iter().copied().fold(f64::MIN, f64::max)];
@@ -189,7 +179,7 @@ fn extent(o: &Opts) -> Extent {
         let [bx, by, _] = lip(0.6, t, hs);
         e = e.union(glow_reach(bx - BARREL.0, by + BARREL.1, BARREL.2, BARREL.3 * swg));
     }
-    e = e.union(lipped).union(halo_reach(lipped, LIP_PX, swg));
+    e = e.union(lipped);
     // the crest's rim lights the swell, the whitewater's light lies on the water
     let mut rim = Extent::ZERO;
     for &t in &ts {
@@ -200,7 +190,7 @@ fn extent(o: &Opts) -> Extent {
             e = e.union(glow_reach(crest_x(t), WASH_LIGHT.0, WASH_LIGHT.1, WASH_LIGHT.2 * swg));
         }
     }
-    e = e.union(halo_reach(rim, RIM_PX, swg));
+    e = e.union(rim);
     // spray torn off the crest
     let tearing: Vec<f64> = ts.iter().copied().filter(|&t| t < CRASH && crest_h(t, hs) > TEAR_MIN_H).collect();
     if !tearing.is_empty() {
@@ -208,7 +198,7 @@ fn extent(o: &Opts) -> Extent {
         let ys = span(tearing.iter().map(|&t| crest_h(t, hs)).collect());
         let fly = Fly::over([xs[0] + TEAR_X[0], xs[1] + TEAR_X[1]], [-ys[1] - TEAR_Y[1], -ys[0] - TEAR_Y[0]], [-TEAR_VX[1], -TEAR_VX[0]], [-TEAR_VY[1], -TEAR_VY[0]], TEAR_LIFE[1]);
         let f = flake(&fly);
-        e = e.union(f).union(halo_reach(f, FLAKE_PX, sg));
+        e = e.union(f).union(f);
     }
     // the drops: from the lip's tip, then the burst and the spit; each lands in a ring and a plink
     let x0 = lip(1.0, CRASH - 1e-3, hs)[0];
@@ -228,12 +218,12 @@ fn extent(o: &Opts) -> Extent {
     let (mut lx, mut lz) = ([f64::MAX, f64::MIN], [f64::MAX, f64::MIN]);
     for l in &launches {
         let (fly, x, z) = drops_reach(SY, G, DRAG, l);
-        e = e.union(fly).union(halo_reach(fly, DROP_PX, cg));
+        e = e.union(fly);
         (lx, lz) = ([lx[0].min(x[0]), lx[1].max(x[1])], [lz[0].min(z[0]), lz[1].max(z[1])]);
     }
     let land_ring = sweep(ring_reach(0.0, 0.0, LAND_RING.1 + LAND_RING.2 * BURST_SIZE, SY, 0.0), lx, [lz[0] * SY, lz[1] * SY]);
     let plink = sweep(reach(0.0, 0.0, 1.0), lx, [lz[0] * SY, lz[1] * SY]);
-    e = e.union(land_ring).union(halo_reach(land_ring, RINGS_PX, cg)).union(plink).union(halo_reach(plink, PLINK_PX, cg));
+    e = e.union(land_ring).union(plink);
     // foam puffs: they fall and rest on the water
     let rest = |f: Fly, r1: f64| {
         let d = drift(&f, [0.0; 2], [PUFF_FALL; 2], PUFF_DRAG, PUFF_DRAG);
@@ -257,16 +247,16 @@ fn extent(o: &Opts) -> Extent {
         let vx = times(cos, FINE_V).map(|v| v + FINE_PUSH);
         let fly = Fly::over([x0 + FINE_X[0], x0 + FINE_X[1]], [-FINE_Y[1], -FINE_Y[0]], vx, times(sin, FINE_V), FINE_LIFE[1]);
         let f = flake(&fly);
-        e = e.union(f).union(halo_reach(f, FLAKE_PX, sg));
+        e = e.union(f).union(f);
     }
     if stars > 0.0 {
         let star = twinkle(&Fly::over([x0 + STAR_X[0], x0 + STAR_X[1]], [-STAR_Y[1], -STAR_Y[0]], [0.0; 2], [STAR_VY; 2], STAR_LIFE[1]), STAR_SIZE[1]);
-        e = e.union(star).union(halo_reach(star, STAR_PX, sg));
+        e = e.union(star);
     }
     // the burst's flash and rings
     let flash = rect([x0 - 14.0, x0 + 14.0], [-11.0, 3.0]);
     let burst = ring_reach(x0, 0.0, BURST_RING.1 * rk, SY, 0.0);
-    e.union(flash).union(halo_reach(flash, FLASH_PX, cg)).union(burst).union(halo_reach(burst, RINGS_PX, cg))
+    e.union(flash).union(burst)
 }
 
 // the swell: where its crest is, how tall, how steep its face, as it rolls in, crashes and runs on as whitewater

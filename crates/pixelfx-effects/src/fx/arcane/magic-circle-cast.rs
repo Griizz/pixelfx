@@ -2,7 +2,7 @@
 // rings shocking out across the floor) is adapted from Sprite Fusion's open-source holy light
 // (https://www.spritefusion.com/pixel-art-vfx/holy-light), MIT License, Copyright (c) 2026 Hugo Duprez.
 use super::lib_::{bayer, floor_ring, glyph};
-use pixelfx::core::bounds::{cell_box, drift, ellipse_reach, glow_reach, halo_reach, mote, reach, spark, twinkle, Fly, EMBER};
+use pixelfx::core::bounds::{cell_box, drift, ellipse_reach, glow_reach, mote, reach, spark, twinkle, Fly, EMBER};
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -22,20 +22,15 @@ const BREAK: f64 = 2.42;
 const GONE: f64 = 3.45;
 const END: f64 = 3.9;
 
-// what reaches: the runes (rise, its overshoot, the sparkle on them), the column (how far it swells at the flash and
-// at its foot), the halos (width, growth, flattening, climb), the thread (the tip stops short of the top), the shock
-// (outer radius in rings), the flash, the pens, and the floor's pools of light, which have no source drawn there; and
-// what flies: the pens' glitter, light gathering, sparks, stars, twinkles, glints, the column's stars and motes, and
-// the break-up; the pixels of each light source that can sit within one block of the halo's cells: the circle's runes
-// and pens, the column (a solid beam), the flash and the break-up
+// what reaches: the runes (rise, its overshoot, the sparkle on them), the column (how far it swells at the flash and at
+// its foot), the halos (width, growth, flattening, climb), the thread (the tip stops short of the top), the shock (outer
+// radius in rings), the flash, the pens, and the floor's pools of light, which have no source drawn there; and what
+// flies: the pens' glitter, light gathering, sparks, stars, twinkles, glints, the column's stars and motes, and the
+// break-up
 const FLASH_LEVEL: f64 = 1.2;
 const RUNE_RISE: f64 = 3.0;
 const RUNE_OVERSHOOT: f64 = 2.4;
 const RUNE_SPARK: f64 = 4.0;
-const CIRCLE_PX: f64 = 300.0;
-const COLUMN_PX: f64 = 5000.0;
-const FLASH_PX: f64 = 500.0;
-const BREAKUP_PX: f64 = 100.0;
 const SURGE: f64 = 0.38;
 const FOOT: f64 = 0.5;
 const HALO: (f64, f64) = (1.4, 0.35);
@@ -160,9 +155,9 @@ fn extent(o: &Opts) -> Extent {
     let f = Fly::at(0.0, -PUFF_UP, PUFF_LIFE).x(-rn - PUFF_JIT, rn + PUFF_JIT).y(-rn * SY - PUFF_JIT, rn * SY + PUFF_JIT).speed([-PUFF_VX, PUFF_VX], [-PUFF_RISE[1], -PUFF_RISE[0]]);
     circle = circle.union(twinkle(&f, PUFF_SIZE));
     e = e.union(circle).union(column).union(flash).union(breakup);
-    e = e.union(halo_reach(circle, CIRCLE_PX, g)).union(halo_reach(column, COLUMN_PX, o.num("column_glow")));
-    e = e.union(halo_reach(flash, FLASH_PX, o.num("flash_glow")));
-    e.union(halo_reach(breakup, BREAKUP_PX, o.num("breakup_glow")))
+    e = e.union(circle).union(column);
+    e = e.union(flash);
+    e.union(breakup)
 }
 
 pub static EFFECT: Effect = Effect {

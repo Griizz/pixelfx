@@ -1,5 +1,5 @@
 use super::lib_::{feather_path, loose_feather, sparkle_reach, FeatherAdd, Feathers, FEATHER_AMP};
-use pixelfx::core::bounds::{flake, glow_reach, halo_reach, reach, twinkle, Fly};
+use pixelfx::core::bounds::{flake, glow_reach, reach, twinkle, Fly};
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -72,16 +72,11 @@ const STAR_OFF: [f64; 2] = [2.0, 1.0];
 const STAR_LIFE: [f64; 2] = [0.2, 0.4];
 const STAR_SIZE: [f64; 2] = [1.0, 2.2];
 // the pop: a flash of `FLASH`, a ring that grows from `RING_R.0` by `RING_R.1`, a sparkle of `FLASH_ARM`, and the warmth
-// that lingers after it (y, radius, strength), which no pixel carries; the pixels that can sit within one block of the
-// halo's cells: the feathers, the flash and ring, the sparkle, a star
+// that lingers after it (y, radius, strength), which no pixel carries
 const FLASH: f64 = 9.0;
 const RING_R: [f64; 2] = [6.0, 24.0];
 const FLASH_ARM: f64 = 10.0;
 const WARM: [f64; 3] = [4.0, 46.0, 0.28];
-const FEATHER_PX: f64 = 100.0;
-const POP_PX: f64 = 120.0;
-const ARM_PX: f64 = 20.0;
-const STAR_PX: f64 = 6.0;
 
 // the pop and its warmth, the puff, the feathers (thrown, rocking and sinking, with the stars that catch the light on
 // them), the down and the glints; the throw, the feather size and the sink move them
@@ -92,18 +87,17 @@ fn extent(o: &Opts) -> Extent {
     let small_v = SMALL_V[1] * throw;
     let small = Fly::at(0.0, 0.0, SMALL_LIFE[1]).speed([-small_v, small_v], [-small_v + LIFT, small_v + LIFT]);
     let (big_sink, small_sink) = ([BIG_SINK[0] * sink, BIG_SINK[1] * sink], [SMALL_SINK[0] * sink, SMALL_SINK[1] * sink]);
-    let (fg, pg) = (o.num("feathers_glow"), o.num("puff_glow"));
-    let lit = |src: Extent, px: f64, k: f64| src.union(halo_reach(src, px, k));
+    let pg = o.num("puff_glow");
     let vanes = loose_feather(&big, big_sink, BIG_AMP, BIG_LEN[1] * size).union(loose_feather(&small, small_sink, FEATHER_AMP, SMALL_LEN[1] * size));
-    let mut e = lit(vanes, FEATHER_PX, fg);
+    let mut e = vanes;
     let stars = Fly::at(0.0, 0.0, STAR_LIFE[1]).x(-STAR_OFF[0], STAR_OFF[0]).y(-STAR_OFF[1], STAR_OFF[1]);
-    e = e.union(lit(feather_path(&big, big_sink, BIG_AMP).union(feather_path(&small, small_sink, FEATHER_AMP)).plus(twinkle(&stars, STAR_SIZE[1])), STAR_PX, fg));
+    e = e.union(feather_path(&big, big_sink, BIG_AMP).union(feather_path(&small, small_sink, FEATHER_AMP)).plus(twinkle(&stars, STAR_SIZE[1])));
     let down = Fly::at(0.0, 0.0, DOWN_LIFE[1]).x(-DOWN_AT, DOWN_AT).y(-DOWN_AT, DOWN_AT).speed([-DOWN_V[1], DOWN_V[1]], [-DOWN_V[1] + DOWN_LIFT, DOWN_V[1] + DOWN_LIFT]);
     let glints = Fly::at(0.0, 0.0, GLINT_LIFE[1]).speed([-GLINT_V[1], GLINT_V[1]], [-GLINT_V[1], GLINT_V[1]]);
-    e = e.union(flake(&down)).union(lit(twinkle(&glints, GLINT_SIZE[1]), STAR_PX, pg));
+    e = e.union(flake(&down)).union(twinkle(&glints, GLINT_SIZE[1]));
     let out = LOBE_D[1] * (LOBE_SPREAD[0] + LOBE_SPREAD[1]) + LOBE_R1[1] + LOBE_RIM + 0.5;
     e = e.union(Extent::new(out, out * LOBE_SY + LOBE_RISE, out, out * LOBE_SY));
-    e = e.union(reach(0.0, 0.0, FLASH)).union(lit(reach(0.0, 0.0, RING_R[0] + RING_R[1] + 1.0), POP_PX, pg)).union(lit(sparkle_reach(0.0, 0.0, FLASH_ARM), ARM_PX, pg));
+    e = e.union(reach(0.0, 0.0, FLASH)).union(reach(0.0, 0.0, RING_R[0] + RING_R[1] + 1.0)).union(sparkle_reach(0.0, 0.0, FLASH_ARM));
     e.union(glow_reach(0.0, WARM[0], WARM[1], WARM[2] * pg))
 }
 

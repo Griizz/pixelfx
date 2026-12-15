@@ -1,7 +1,7 @@
 // The tongue, lick, flame-puff, smoke, ember and spark recipe is adapted from Sprite Fusion's open-source fire
 // (https://www.spritefusion.com/pixel-art-vfx/fire), MIT License, Copyright (c) 2026 Hugo Duprez.
 use super::lib_::{between, burn, burn_reach, drift, ember, floor_light, floor_light_reach, hot_first, looped, neg, spark, widen, BurnOpts, NoiseFor, Span, TongueDef, SPARK_R};
-use pixelfx::core::bounds::{self, box_reach, halo_reach, Fly};
+use pixelfx::core::bounds::{self, box_reach, Fly};
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -82,8 +82,6 @@ const SPARK_LIFE: Span = [0.7, 1.7];
 const SPARK_PULL: (f64, f64, f64) = (-22.0, 1.9, 1.9);
 const SPARK_WAVE: Span = [1.8, 3.2];
 const SPARK_WANDER: Span = [3.0, 8.0];
-// the pixels of the sparks that can sit in one block of the halo's cells: a streak's length, one for each spark alight
-const SPARK_PX: f64 = 10.0;
 
 // the tripod: two legs splayed out and one coming at us, curled feet, a ring holding them together
 fn stand(p: &mut Painter, i: &[u32], h: &[u32], fl: f64) {
@@ -218,13 +216,13 @@ fn burn_opts<'a>(o: &Opts, h: &'a [u32]) -> BurnOpts<'a> {
 
 // the tripod, the bowl with its coals, the fire, the sparks streaming off it and the light
 fn extent(o: &Opts) -> Extent {
-    let (fg, sg) = (o.num("flames_glow"), o.num("sparks_glow"));
+    let fg = o.num("flames_glow");
     let mut e = [STAND, [-RX - 1.0, RIM - 1.0, RX + 1.0, RIM + 9.0], [-RX, RIM - 6.0, RX, RIM + 1.0]].into_iter().map(|r| box_reach(r[0], r[1], r[2], r[3])).fold(burn_reach(&TONGUES, &burn_opts(o, &[])), Extent::union);
     e = e.union(floor_light_reach(FLOOR.0, FLOOR.1, FLOOR.2, FLOOR.3, FLOOR.4 * fg));
     if o.num("sparks") > 0.0 {
         let b = bounds::drift(&Fly::over([-SPARK_X, SPARK_X], [RIM - SPARK_Y[1], RIM - SPARK_Y[0]], [-SPARK_VX[1], SPARK_VX[1]], neg(SPARK_VY), SPARK_LIFE[1]), [0.0; 2], [SPARK_PULL.0; 2], SPARK_PULL.1, SPARK_PULL.2);
         let sparks = widen(b, 2.0 * SPARK_WANDER[1], 0.0).grow(SPARK_R);
-        e = e.union(sparks).union(halo_reach(sparks, SPARK_PX * o.num("sparks") * SPARK_LIFE[1] / D, sg));
+        e = e.union(sparks);
     }
     e
 }

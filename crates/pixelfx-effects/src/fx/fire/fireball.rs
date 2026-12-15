@@ -1,7 +1,7 @@
 // The flame-puff, smoke and spark recipe is adapted from Sprite Fusion's open-source explosion
 // (https://www.spritefusion.com/pixel-art-vfx/explosion), MIT License, Copyright (c) 2026 Hugo Duprez.
 use super::lib_::{between, blade_box, drift, ember, ember_r, fire_puff, flame_blade, hot_first, looped, plus, pnoise, puff_r, smoke_puff, smoke_r, spark, times, xs, ys, NoiseFor, Span, LAYERS, SPARK_R};
-use pixelfx::core::bounds::{self, box_reach, halo_reach, reach, Fly};
+use pixelfx::core::bounds::{self, box_reach, reach, Fly};
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -165,11 +165,6 @@ const EMBER_V: Span = [0.3, 0.8];
 const EMBER_VY: f64 = 20.0;
 const EMBER_LIFE: Span = [0.25, 0.55];
 const EMBER_PULL: (f64, f64, f64) = (50.0, 3.0, 2.0);
-// the pixels of the head with its body and corona, of the tail, and of the motes and embers, that can sit in one block of
-// the halo's cells
-const HEAD_PX: f64 = 300.0;
-const TAIL_PX: f64 = 400.0;
-const SPARK_PX: f64 = 60.0;
 
 // the head, its body and corona, and the puffs and embers it leaves behind; everything trails to the left
 fn extent(o: &Opts) -> Extent {
@@ -221,7 +216,7 @@ fn extent(o: &Opts) -> Extent {
         e = e.union(embers);
         sparks = sparks.union(embers);
     }
-    e.union(halo_reach(head, HEAD_PX, o.num("head_glow"))).union(halo_reach(tail_e, TAIL_PX, o.num("tail_glow"))).union(halo_reach(sparks, SPARK_PX, o.num("sparks_glow")))
+    e.union(head).union(tail_e).union(sparks)
 }
 
 pub fn draw(p: &mut Painter, t: f64, o: &Opts) {

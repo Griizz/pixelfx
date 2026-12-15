@@ -1,5 +1,5 @@
 use super::lib_::{shadow, shift, Cells, Grid};
-use pixelfx::core::bounds::{halo_reach, rect, sweep};
+use pixelfx::core::bounds::{rect, sweep};
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -33,12 +33,8 @@ pub static EFFECT: Effect = Effect {
 const D: f64 = 2.4;
 const R: f64 = 10.5;
 const CELLS: Cells = Cells::new(-20.0, -40.0, 40, 46);
-// the tag of the dark face, which doesn't shine; the sheet's pixels and a mote's that can sit in one block of the halo's
-// cells, and the share of the motes alive at once; the glows on the floor span FLOOR_SPAN
+// the tag of the dark face, which doesn't shine; the glows on the floor span FLOOR_SPAN
 const FACE: f64 = 1.0;
-const BODY_PX: f64 = 1000.0;
-const MOTE_PX: f64 = 1.3;
-const MOTE_ALIVE: f64 = 0.6;
 const FLOOR_SPAN: f64 = 24.0;
 const FLOOR_GLOW: f64 = 16.0;
 // the motes: x spread and sway, their sink a second (a range) less a pull of MOTE_PULL a second squared, life
@@ -54,7 +50,7 @@ fn extent(o: &Opts) -> Extent {
     let (hover, drift, bob) = (o.num("hover"), o.num("drift"), o.num("bob"));
     let (px, py) = ([-drift, drift], [-hover - bob, -hover + bob]);
     let near = sweep(CELLS.extent(), [js::round(px[0]), js::round(px[1])], [js::round(py[0]), js::round(py[1])]);
-    let cold = halo_reach(near, BODY_PX, o.num("body_glow"));
+    let cold = near;
     let floor = rect([-FLOOR_SPAN - drift, FLOOR_SPAN + drift], [-1.0, -1.0]).grow(FLOOR_GLOW + 0.5);
     // how far a mote has sunk after `a` seconds, and the most it ever has over its life
     let sunk = |sink: f64, a: f64| sink * a - MOTE_PULL * a * a;
@@ -62,7 +58,7 @@ fn extent(o: &Opts) -> Extent {
     let peak = |sink: f64| sunk(sink, js::min(sink / (2.0 * MOTE_PULL), life));
     let (lo, hi) = (js::min(0.0, sunk(MOTE_SINK[0], life)), peak(MOTE_SINK[1]));
     let motes = rect([px[0] - MOTE_X - MOTE_SWAY, px[1] + MOTE_X + MOTE_SWAY], [py[0] + 1.5 + lo, py[1] + 1.5 + hi]).grow(1.5);
-    near.union(cold).union(floor).union(motes).union(halo_reach(motes, MOTE_PX * MOTE_ALIVE * o.num("motes"), o.num("motes_glow")))
+    near.union(cold).union(floor).union(motes)
 }
 
 struct At {

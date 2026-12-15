@@ -1,5 +1,5 @@
 use super::lib_::unlight;
-use pixelfx::core::bounds::{box_reach, halo_reach, reach, rect};
+use pixelfx::core::bounds::{box_reach, reach, rect};
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -42,10 +42,6 @@ const STARS: (f64, f64) = (78.0, 70.0);
 // the share a streamer swells by; where it starts off the rim
 const STREAM_SWELL: f64 = 0.18;
 const STREAM_ROOT: f64 = 4.0;
-// the lit pixels that can sit within one block of the halo's cells: the collar, a streamer's share of one, the bead
-const COLLAR_PX: f64 = 900.0;
-const STREAM_PX: f64 = 10.0;
-const BEAD_PX: f64 = 120.0;
 // how far past the moon the collar's shader box reaches
 const COLLAR_BOX: f64 = 10.0;
 // the bead's rays (long, short, the two longer ones' boost, as shares of the flare)
@@ -70,10 +66,10 @@ fn extent(o: &Opts) -> Extent {
     }
     let w = rm + COLLAR_BOX;
     let collar = box_reach(-w, -w, w, w);
-    let corona = halo_reach(collar.union(streamers), COLLAR_PX + o.num("streamers") * STREAM_PX, o.num("corona_glow"));
+    let corona = collar.union(streamers);
     let bead = Extent::point(js::cos(BEAD) * (rm + 0.4), js::sin(BEAD) * (rm + 0.4));
     let rays = bead.grow(RAYS.0 * flare + 1.0);
-    let bead = halo_reach(rays, BEAD_PX, o.num("moon_glow"));
+    let bead = rays;
     corona.union(stars).union(streamers).union(collar).union(bead).union(reach(0.0, 0.0, rm + COLLAR_BOX))
 }
 fn breathe(t: f64, k: f64, ph: f64) -> f64 {

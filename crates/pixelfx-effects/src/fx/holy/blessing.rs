@@ -1,5 +1,4 @@
 use super::lib_::{actor_box, shape_of, sparkle_reach, Shape};
-use pixelfx::core::bounds::halo_reach;
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -55,17 +54,10 @@ const T: f64 = 3.0;
 fn half_w(y: f64, w: f64) -> f64 {
     lerp(5.0, w, (y - TOP) / -TOP)
 }
-// the cone is drawn `CONE_X` to each side; the pool on the floor is `POOL_X` wide and `POOL_ROWS` + 1 deep; the
-// pixels that can sit within one block of the halo's cells: the bright cone, the pool and the head's lit row, a
-// sparkle or a mote
+// the cone is drawn `CONE_X` to each side; the pool on the floor is `POOL_X` wide and `POOL_ROWS` + 1 deep
 const CONE_X: f64 = 24.0;
 const POOL_X: f64 = 24.0;
 const POOL_ROWS: i32 = 3;
-const CONE_PX: f64 = 150.0;
-const POOL_PX: f64 = 60.0;
-const HEAD_PX: f64 = 20.0;
-const SPARKLE_PX: f64 = 12.0;
-const MOTE_PX: f64 = 3.0;
 // only where the cone is this bright does it throw light
 const CONE_LIT: f64 = 0.4;
 // sparkles fall from `FALL_TOP` below the cone's tip at `FALL_V`, swaying `FALL_SWAY`, `FALL_SIZE` big, at `FALL_Q` of
@@ -92,17 +84,15 @@ const RAYS: [[f64; 4]; 4] = [[-0.62, 0.16, 1.0, 0.3], [-0.2, 0.2, 2.0, 1.7], [0.
 // character's outline, and what throws light of them; the cone's width, the sparkle size and fall speed move them
 fn extent(o: &Opts) -> Extent {
     let (w, speed, big) = (o.num("width"), o.num("fall_speed"), o.num("sparkle_size"));
-    let (cg, sg) = (o.num("cone_glow"), o.num("sparkles_glow"));
-    let lit = |src: Extent, px: f64, k: f64| src.union(halo_reach(src, px, k));
-    let mut e = lit(Extent::new(CONE_X, -TOP, CONE_X, 1.0), CONE_PX, cg).union(lit(Extent::new(POOL_X, 0.0, POOL_X + 1.0, POOL_ROWS as f64 + 1.0), POOL_PX, cg));
+    let mut e = Extent::new(CONE_X, -TOP, CONE_X, 1.0).union(Extent::new(POOL_X, 0.0, POOL_X + 1.0, POOL_ROWS as f64 + 1.0));
     let spark = sparkle_reach(0.0, 0.0, js::max(FALL_SIZE[1] * big, LAND_ARM.0 + LAND_ARM.1)).r - 0.5;
     let y_end = LAND_Y + LAND_STEP * FALL_V[1] * speed;
     let x = FALL_Q * half_w(y_end, w) + FALL_SWAY[1] + spark + 0.5;
-    e = e.union(lit(Extent::new(x, -FALL_TOP + spark + 0.5, x, y_end + spark + 0.5), SPARKLE_PX, sg));
+    e = e.union(Extent::new(x, -FALL_TOP + spark + 0.5, x, y_end + spark + 0.5));
     let (m_end, m_x) = (MOTE_TOP + MOTE_SPAN + MOTE_DROP[1], half_w(MOTE_TOP + MOTE_SPAN + MOTE_DROP[1], w) + MOTE_SWAY + 0.5);
-    e = e.union(lit(Extent::new(m_x, -MOTE_TOP + 0.5, m_x, m_end + 0.5), MOTE_PX, sg));
+    e = e.union(Extent::new(m_x, -MOTE_TOP + 0.5, m_x, m_end + 0.5));
     if let Some(a) = o.actor() {
-        e = e.union(actor_box(a)).union(lit(actor_box(a), HEAD_PX, cg));
+        e = e.union(actor_box(a));
     }
     e
 }

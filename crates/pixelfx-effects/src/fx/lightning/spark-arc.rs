@@ -2,7 +2,7 @@
 //! Sprite Fusion's open-source lightning (https://www.spritefusion.com/pixel-art-vfx/lightning),
 //! MIT License, Copyright (c) 2026 Hugo Duprez.
 use super::lib_::{bowed, bowed_reach, crackle, flight, flight_reach, heat, puff, puff_margin, spark, stroke, stroke_margin, zigzag, zigzag_reach, StrokeOpts, CRACKLE_MARGIN, FLOOR0, SPARK_TRAIL};
-use pixelfx::core::bounds::{glow_reach, halo_reach, reach, Fly};
+use pixelfx::core::bounds::{glow_reach, reach, Fly};
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -54,10 +54,6 @@ const BOW: [f64; 4] = [1.5, 13.0, 0.8, 0.4];
 const ARC_JAG: [f64; 2] = [0.18, 0.12];
 const ARC_FORKS: [f64; 2] = [0.12, 0.25];
 const NODE_GROW: f64 = 0.6;
-// the pixels each group can put inside one block of the halo's cells: the arc with its roots, hot rods and
-// crackles; a spark's line
-const ARC_PX: f64 = 300.0;
-const SPARK_PX: f64 = 8.0;
 // the snap: how far its crackles reach off the top of a rod (across, up), how they stray and fork
 const SNAP_DX: [f64; 2] = [5.0, 9.0];
 const SNAP_DY: [f64; 2] = [2.0, 6.0];
@@ -98,7 +94,7 @@ fn height(t: f64, snap: f64) -> f64 {
 // puffs and sparks
 fn extent(o: &Opts) -> Extent {
     let (bow_k, node) = (o.num("bow"), o.num("node"));
-    let (arc_k, sparks_k) = (o.num("arc_glow"), o.num("sparks_glow"));
+    let arc_k = o.num("arc_glow");
     let [tx, ty] = rod_at(1.0, ROD_H);
     let mut arc = Extent::new(tx + 3.0, 3.0 - ty, tx + 3.0, 1.0);
     let mut e = glow_reach(0.0, FLOOR_GLOW[0], FLOOR_GLOW[1], (FLOOR_GLOW[2] + FLOOR_GLOW[3]) * arc_k);
@@ -146,8 +142,7 @@ fn extent(o: &Opts) -> Extent {
     // drips fall from anywhere on the rods
     let drip = Fly::at(-tx, ty, SP_LIFE[1]).x(0.0, 2.0 * tx).y(0.0, FOOT_Y - ty).polar([PI / 2.0 - DRIP_SPREAD, PI / 2.0 + DRIP_SPREAD], DRIP_V);
     sparks = sparks.union(flight_reach(&drip, &FLOOR0).grow(SPARK_TRAIL));
-    let n_sparks = o.num("base_sparks") + o.num("top_sparks") + 6.0;
-    e.union(arc).union(halo_reach(arc, ARC_PX, arc_k)).union(halo_reach(sparks, SPARK_PX * n_sparks, sparks_k))
+    e.union(arc).union(sparks)
 }
 
 pub fn draw(p: &mut Painter, t: f64, o: &Opts) {

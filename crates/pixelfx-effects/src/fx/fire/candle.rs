@@ -1,7 +1,7 @@
 // The layered flame tongue is adapted from Sprite Fusion's open-source fire
 // (https://www.spritefusion.com/pixel-art-vfx/fire), MIT License, Copyright (c) 2026 Hugo Duprez.
 use super::lib_::{between, drift, flame_tongue, floor_light, floor_light_reach, hot_first, looped, neg, smoke_puff, smoke_r, tongue_box, widen, Layers, NoiseFor, Span};
-use pixelfx::core::bounds::{self, box_reach, halo_reach, reach, Fly};
+use pixelfx::core::bounds::{self, box_reach, reach, Fly};
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -149,9 +149,6 @@ const FLAME_WOB: f64 = 0.6;
 const SWAY_EXTRA: f64 = 0.5;
 // the pool of light on the floor, which has no drawn source (x, y, rx, ry, strength)
 const FLOOR: (f64, f64, f64, f64, f64) = (0.0, 1.0, 26.0, 5.0, 0.3);
-// the flame's pixels that can sit in one block of the halo's cells, and a mote's
-const FLAME_PX: f64 = 40.0;
-const MOTE_PX: f64 = 4.0;
 // smoke threads: sideways and upward speed, life, size, drift (wind, rise, x drag, y drag), sway (base, per second)
 const THREAD_VX: Span = [-1.5, 1.5];
 const THREAD_VY: Span = [8.0, 12.0];
@@ -178,7 +175,7 @@ fn extent(o: &Opts) -> Extent {
     let hh = o.num("height") * (1.0 + 0.7 * o.num("stretch"));
     let mut e = box_reach(DISH[0], DISH[1], DISH[2], DISH[3]).union(box_reach(WAX[0], WAX[1], WAX[2], WAX[3]));
     let flame = tongue_box(0.0, WICK + 1.0, hh, FLAME_W, sway, FLAME_JIT, FLAME_WOB).union(box_reach(-2.0, WICK, 2.0, WICK + 2.0));
-    e = e.union(halo_reach(flame, FLAME_PX, gl));
+    e = e.union(flame);
     if o.num("smoke") > 0.0 {
         let b = bounds::drift(&Fly::over([-sway, sway], [WICK - hh, WICK], THREAD_VX, neg(THREAD_VY), THREAD_LIFE[1]), [THREAD_PULL.0; 2], [THREAD_PULL.1; 2], THREAD_PULL.2, THREAD_PULL.3);
         e = e.union(widen(b, THREAD_SWAY.0 + THREAD_SWAY.1 * THREAD_LIFE[1], 0.0).grow(smoke_r(THREAD_SIZE[1], false)));
@@ -187,7 +184,7 @@ fn extent(o: &Opts) -> Extent {
         let near = MOTE_NEAR.1 * (MOTE_NEAR.0 - MOTE_MIN) + 1.0;
         let cy = [WICK - hh * 0.4, WICK];
         let motes = reach(0.0, cy[0], near).union(reach(0.0, cy[1], near));
-        e = e.union(halo_reach(motes, MOTE_PX, o.num("motes_glow")));
+        e = e.union(motes);
     }
     e = e.union(floor_light_reach(FLOOR.0, FLOOR.1, FLOOR.2, FLOOR.3, FLOOR.4 * gl));
     e

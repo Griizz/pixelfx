@@ -1,5 +1,5 @@
 use super::lib_::{back_peak, bolt_dev, oval, sparkle_reach};
-use pixelfx::core::bounds::{bits, ellipse_reach, ember, glow_radius, grit, halo_reach, mote, reach, rect, smoke, spark, twinkle, Fly};
+use pixelfx::core::bounds::{bits, ellipse_reach, ember, glow_radius, grit, mote, reach, rect, smoke, spark, twinkle, Fly};
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -53,17 +53,6 @@ const SPEED_DX: f64 = 5.0;
 const MARK_RING: f64 = 26.0;
 const MARK_L: [f64; 4] = [3.0, 8.0, 2.0, 0.6];
 const MARK_BEAM: [f64; 2] = [5.0, 0.12];
-// the pixels that can sit within one block of the halo's cells: the hammer, the mark, the shockwave, the dome, the hero
-// frame, the sparkle, a crack, the crater, a spark or a star
-const HAMMER_PX: f64 = 300.0;
-const MARK_PX: f64 = 80.0;
-const WAVE_PX: f64 = 200.0;
-const DOME_PX: f64 = 100.0;
-const HERO_PX: f64 = 300.0;
-const FLASH_PX: f64 = 30.0;
-const CRACK_PX: f64 = 100.0;
-const CRATER_PX: f64 = 40.0;
-const BIT_PX: f64 = 6.0;
 // the shockwave's band starts `BAND.0` out, is `BAND.1` thick and `BAND.2` as flat as the floor; the dome of air grows
 // from `DOME.0` by `DOME.1`; the hero frame's circles; the sparkle's arm
 const BAND: [f64; 3] = [6.0, 5.0, 0.8];
@@ -131,16 +120,15 @@ const SPIT_STAR: [f64; 4] = [4.0, 12.0, 0.6, 1.8];
 fn extent(o: &Opts) -> Extent {
     let (hammer, wave, crack_len) = (o.num("hammer"), o.num("wave"), o.num("crack_len"));
     let head = HAMMER_HEAD * hammer / 2.0 + 1.0;
-    let (hg, wg, kg) = (o.num("hammer_glow"), o.num("shockwave_glow"), o.num("cracks_glow"));
-    let lit = |src: Extent, px: f64, k: f64| src.union(halo_reach(src, px, k));
-    let mut e = lit(Extent::new(js::max(head, SPEED_DX + 1.0), -TOP, js::max(head, SPEED_DX + 1.0), 0.0), HAMMER_PX, hg);
+    let hg = o.num("hammer_glow");
+    let mut e = Extent::new(js::max(head, SPEED_DX + 1.0), -TOP, js::max(head, SPEED_DX + 1.0), 0.0);
     e = e.union(rect([0.0, 0.0], [TOP + 6.0, -2.0]).grow(glow_radius(MARK_BEAM[0], MARK_BEAM[1] * hg) + 0.5));
     let blade = (MARK_L[0] + MARK_L[1] * back_peak(MARK_L[2])) * (1.0 + MARK_L[3]);
-    e = e.union(lit(ellipse_reach(0.0, 1.0, MARK_RING, MARK_RING * SY).union(reach(0.0, -2.0, blade)), MARK_PX, hg));
+    e = e.union(ellipse_reach(0.0, 1.0, MARK_RING, MARK_RING * SY).union(reach(0.0, -2.0, blade)));
     let band = wave + BAND[0] + BAND[1] + 1.0;
-    e = e.union(lit(ellipse_reach(0.0, 0.0, band, band * SY * BAND[2]), WAVE_PX, wg));
-    e = e.union(lit(Extent::new(DOME[0] + DOME[1] + 0.5, DOME[0] + DOME[1] + 0.5, DOME[0] + DOME[1] + 0.5, 0.5), DOME_PX, wg));
-    e = e.union(lit(reach(0.0, -6.0, HERO[1]), HERO_PX, wg)).union(lit(sparkle_reach(0.0, -8.0, FLASH_ARM), FLASH_PX, wg));
+    e = e.union(ellipse_reach(0.0, 0.0, band, band * SY * BAND[2]));
+    e = e.union(Extent::new(DOME[0] + DOME[1] + 0.5, DOME[0] + DOME[1] + 0.5, DOME[0] + DOME[1] + 0.5, 0.5));
+    e = e.union(reach(0.0, -6.0, HERO[1])).union(sparkle_reach(0.0, -8.0, FLASH_ARM));
     // a crack's chord strays by `dev` to either side, so a point of it is at most `hypot(len, dev)` out; its fork starts
     // halfway along (on the screen, so its stray is not flattened)
     let (len, fork) = (CRACK_L[1] * crack_len, FORK[0] * CRACK_L[1] * crack_len);
@@ -149,12 +137,12 @@ fn extent(o: &Opts) -> Extent {
     let span = js::hypot(len, dev);
     let (cx, up, down) = (js::max(span, 0.5 * span + fork + fork_dev), (dev + fork) * SY + fork_dev, js::max(span * SY, 0.5 * span * SY + fork * SY + fork_dev));
     let g = 1.5;
-    e = e.union(lit(Extent::new(cx + g, up + g, cx + g, down + g), CRACK_PX, kg));
-    e = e.union(lit(ellipse_reach(0.0, 0.0, CRATER[0], CRATER[1]), CRATER_PX, kg));
+    e = e.union(Extent::new(cx + g, up + g, cx + g, down + g));
+    e = e.union(ellipse_reach(0.0, 0.0, CRATER[0], CRATER[1]));
     let glint = Fly::at(0.0, 0.0, GLINT[2]).x(-GLINT[0], GLINT[0]).y(-GLINT[1], 0.0).speed([0.0, 0.0], [-12.0, -4.0]);
-    e = e.union(lit(twinkle(&glint, GLINT[3]), BIT_PX, hg));
+    e = e.union(twinkle(&glint, GLINT[3]));
     let shed = Fly::at(0.0, 0.0, SHED_LIFE).x(-SHED_X[1], SHED_X[1]).y(TOP + SHED_TIP - SHED_Y[1], -SHED_Y[0]).speed([-SHED_V[0], SHED_V[0]], [-SHED_V[2], -SHED_V[1]]);
-    e = e.union(lit(mote(&shed, SHED_SIZE), BIT_PX, hg));
+    e = e.union(mote(&shed, SHED_SIZE));
     // thrown up at a speed within a fan about the vertical: the speed and the angle go together
     let fan = |spread: f64| [-PI / 2.0 - spread, -PI / 2.0 + spread];
     let sparks = Fly::at(0.0, -2.0, SPARK_LIFE[1]).x(-SPARK_X, SPARK_X).polar(fan(SPARK_SPREAD), SPARK_V);
@@ -164,11 +152,11 @@ fn extent(o: &Opts) -> Extent {
     let dust = Fly::at(0.0, 0.0, DUST_LIFE[1] + DUST_DELAY).x(-DUST_X[1], DUST_X[1]).y(-DUST_Y[1], -DUST_Y[0]).speed([-DUST_VX[1], DUST_VX[1]], [-DUST_VY[1], -DUST_VY[0]]);
     let plume = Fly::at(0.0, 0.0, PLUME_LIFE[1] + PLUME_DELAY).x(-PLUME_X, PLUME_X).y(-PLUME_Y[1], -PLUME_Y[0]).speed([-PLUME_VX, PLUME_VX], [-PLUME_VY[1], -PLUME_VY[0]]);
     let draw_r = 0.6 + 0.7 * CHIP_SIZE[1] + 1.5;
-    e = e.union(lit(spark(&sparks, 0.0).union(twinkle(&stars, STAR_SIZE[1])), BIT_PX, wg)).union(bits(B::CHUNK, &chips, CHIP_PHYS[0], CHIP_PHYS[1], CHIP_PHYS[2], CHIP_SIZE[1], draw_r));
+    e = e.union(spark(&sparks, 0.0).union(twinkle(&stars, STAR_SIZE[1]))).union(bits(B::CHUNK, &chips, CHIP_PHYS[0], CHIP_PHYS[1], CHIP_PHYS[2], CHIP_SIZE[1], draw_r));
     e = e.union(grit(&grits, 0.0, 2.0)).union(smoke(&dust, DUST_SIZE[1], true)).union(smoke(&plume, PLUME_SIZE[1], false));
     let rim = Fly::at(0.0, 0.0, SPIT_LIFE[1]).x(-cx, cx).y(-up, down).speed([-SPIT_VX, SPIT_VX], [-SPIT_VY[1], -SPIT_VY[0]]);
     let flick = Fly::at(0.0, 0.0, SPIT_STAR[2]).x(-cx, cx).y(-up - 2.0, down - 2.0).speed([0.0, 0.0], [-SPIT_STAR[1], -SPIT_STAR[0]]);
-    e.union(lit(ember(&rim, 1.0).union(twinkle(&flick, SPIT_STAR[3])), BIT_PX, kg))
+    e.union(ember(&rim, 1.0).union(twinkle(&flick, SPIT_STAR[3])))
 }
 
 // a chip of stone: lit side, shaded side, outline

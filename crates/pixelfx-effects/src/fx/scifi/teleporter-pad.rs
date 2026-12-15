@@ -1,7 +1,7 @@
 // The rising band and the column of light it rides in follow Sprite Fusion's open-source heal
 // (https://www.spritefusion.com/pixel-art-vfx/heal), MIT License, Copyright (c) 2026 Hugo Duprez.
 use super::lib_::{since, Ghosts, GhostsOpts};
-use pixelfx::core::bounds::{box_reach, halo_reach, mote, rect, twinkle, Fly};
+use pixelfx::core::bounds::{box_reach, mote, rect, twinkle, Fly};
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -59,14 +59,6 @@ const RY: [f64; 2] = [7.0, 31.0];
 const EMIT_AT: f64 = 0.885;
 const MOTE_AT: f64 = 0.9;
 const LIFT: [f64; 3] = [12.0, 0.08, 64.0];
-// the pixels that can sit within one block of the halo's cells: the light well, a rim light, the column's light, a
-// lifting ring, a sparkle, a mote
-const WELL_PX: f64 = 300.0;
-const EMIT_PX: f64 = 6.0;
-const COLUMN_PX: f64 = 300.0;
-const RING_PX: f64 = 30.0;
-const STAR_PX: f64 = 8.0;
-const MOTE_PX: f64 = 4.0;
 const STREAK: [f64; 4] = [0.9, 10.0, 3.0, 7.0];
 // the motes' box, their drift (vx, vy, life) and sizes (mote, star)
 const GHOST_BOX: [f64; 4] = [-46.0, -90.0, 46.0, 10.0];
@@ -78,30 +70,30 @@ fn extent(o: &Opts) -> Extent {
     let k = knobs(o);
     let w = k.rx * IN;
     let pad = box_reach(-k.rx - 1.0, PY - k.ry - 1.0, k.rx + 1.0, 2.0);
-    let mut e = pad.union(halo_reach(pad, WELL_PX, k.pad));
+    let mut e = pad;
     if k.emitters > 0 {
         let emitters = rect([-k.rx * EMIT_AT, k.rx * EMIT_AT], [PY - k.ry * EMIT_AT, PY + k.ry * EMIT_AT]).grow(1.0);
-        e = e.union(emitters).union(halo_reach(emitters, EMIT_PX, k.pad));
+        e = e.union(emitters);
     }
     if k.rings > 0 {
         // a ring's width and height grow as it climbs, its light fades; the lowest and highest it gets
         let top = k.high + LIFT[0];
         let (rx1, ry1) = (w * (1.0 + LIFT[1]), w * (1.0 + LIFT[1]) * (k.ry / k.rx));
         let rings = box_reach(-rx1, top - ry1, rx1, PY + w * (k.ry / k.rx) + 1.0);
-        e = e.union(rings).union(halo_reach(rings, RING_PX, k.rings_glow));
+        e = e.union(rings);
     }
     let column = box_reach(-w - 1.0, k.high, w + 1.0, PY).union(box_reach(-STREAK[0] * w, k.high + STREAK[1], STREAK[0] * w, PY - 2.0 + STREAK[2] + STREAK[3]));
-    e = e.union(column).union(halo_reach(column, COLUMN_PX, k.column));
+    e = e.union(column);
     if o.num("motes") > 0.0 {
         let (rr, ry) = (w * MOTE_AT, w * MOTE_AT * (k.ry / k.rx));
         let f = Fly::over([-rr, rr], [PY - ry, PY + ry], [-MOTES.0, MOTES.0], [-MOTES.1[1], -MOTES.1[0]], MOTES.2);
         let ghost = Extent::new(-GHOST_BOX[0], -GHOST_BOX[1], GHOST_BOX[2], GHOST_BOX[3]);
         let star = twinkle(&f, MOTES.4);
         let stars = star.intersect(ghost.grow(4.0 + 2.0 * js::round(MOTES.4) + 0.5));
-        e = e.union(stars).union(halo_reach(stars, STAR_PX, k.rings_glow));
+        e = e.union(stars);
         let len = js::min(16.0, 0.5 + 0.026 * js::hypot(MOTES.0, MOTES.1[1])) * MOTES.3;
         let motes = mote(&f, MOTES.3).intersect(ghost.grow(len.max(2.5 + MOTES.3) + 0.5));
-        e = e.union(motes).union(halo_reach(motes, MOTE_PX, k.rings_glow));
+        e = e.union(motes);
     }
     e
 }

@@ -1,7 +1,7 @@
 // The bubbles (lit and shaded rims, a highlight, a dotted pop) follow Sprite Fusion's open-source bubbles
 // (https://www.spritefusion.com/pixel-art-vfx/bubbles), MIT License, Copyright (c) 2026 Hugo Duprez.
 use super::lib_::{blob_shadow, blob_shadow_reach, glint, glint_reach, pool, Offscreen};
-use pixelfx::core::bounds::{box_reach, halo_reach, sweep};
+use pixelfx::core::bounds::{box_reach, sweep};
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -50,12 +50,9 @@ const NECK: f64 = 2.0;
 const LIP: f64 = -12.0;
 const CORK_TOP: f64 = -16.0;
 const CORK: &[&str] = &["#2a160c", "#4e2c16", "#7a4a26", "#a8703a", "#d09a5a"];
-// what reaches: how far the flask bobs, the glint's arm, the floor's shadow half-width and light pool (half-width,
-// half-height, centre, strength), the cork's wisps: life, speed, sway (base, growth), start out, start up, and the
-// pixels one block of the halo's cells holds: the flask, a wisp
+// what reaches: how far the flask bobs, the glint's arm, the floor's shadow half-width and light pool (half-width, half-
+// height, centre, strength), the cork's wisps: life, speed, sway (base, growth), start out, start up
 const BOB: f64 = 1.4;
-const FLASK_PX: f64 = 180.0;
-const WISP_PX: f64 = 9.0;
 const GLINT_ARM: f64 = 2.6;
 const SHADOW_RX: f64 = 7.5;
 const POOL: [f64; 4] = [18.0, 3.0, 0.5, 0.3];
@@ -92,8 +89,8 @@ fn extent(o: &Opts) -> Extent {
         .union(wisps)
         .union(blob_shadow_reach([0.0, 0.0], SHADOW_RX, 0.0))
         .union(box_reach(-POOL[0], POOL[2] - POOL[1], POOL[0], POOL[2] + POOL[1]))
-        .union(halo_reach(flask, FLASK_PX, o.num("brew_glow")))
-        .union(halo_reach(wisps, WISP_PX * (o.num("wisps") * (WISP_LIFE[0] + WISP_LIFE[1]) / 2.0 / D).ceil(), o.num("wisps_glow")))
+        .union(flask)
+        .union(wisps)
 }
 
 #[allow(clippy::too_many_arguments)]

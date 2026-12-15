@@ -1,5 +1,5 @@
 use super::lib_::{shadow, shift, Cells, Grid};
-use pixelfx::core::bounds::{halo_reach, rect, sweep};
+use pixelfx::core::bounds::{rect, sweep};
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -58,11 +58,10 @@ const NERVE_LEN: f64 = 20.0;
 const NERVE_DROP: f64 = 2.0;
 const NERVE_SWAY: f64 = 2.6;
 const NERVE_R: f64 = 2.0;
-// the motes orbit up to MOTE_ORBIT across and MOTE_RISE up and down of the eye, and put up to MOTE_PX pixels each in one
-// block of the halo's cells; the glows on the floor under it span +-BACK_SPAN
+// the motes orbit up to MOTE_ORBIT across and MOTE_RISE up and down of the eye; the glows on the floor under it span
+// +-BACK_SPAN
 const MOTE_ORBIT: f64 = 25.0;
 const MOTE_RISE: f64 = 8.5;
-const MOTE_PX: f64 = 8.0;
 const BACK_GLOW: f64 = 18.0;
 const BACK_SPAN: f64 = 26.0;
 
@@ -71,11 +70,9 @@ fn extent(o: &Opts) -> Extent {
     let (hover, bob) = (o.num("hover"), o.num("bob"));
     let y = [-hover - bob, -hover + bob];
     let x = [-SWAY_X, SWAY_X];
-    let iris = o.num("irisSize");
     let eye = sweep(EYE_CELLS.extent(), x, y);
-    let eye = eye.union(halo_reach(eye, PI * iris * iris, o.num("iris_glow")));
     let motes = sweep(rect([MOTE_ORBIT, MOTE_ORBIT], [MOTE_RISE, MOTE_RISE]).grow(1.0), x, y);
-    let eye = eye.union(motes).union(halo_reach(motes, MOTE_PX * o.num("motes"), o.num("motes_glow")));
+    let eye = eye.union(motes);
     let sw = NERVE_SWAY + SWAY_X + 1.0;
     let nerve = rect([-sw, sw], [y[0] + R - NERVE_DROP, y[1] + R - NERVE_DROP + NERVE_LEN]).grow(NERVE_R + 2.0).intersect(NERVE_CELLS.extent());
     let back = rect([-BACK_SPAN - SWAY_X, BACK_SPAN + SWAY_X], [-1.0, -1.0]).grow(BACK_GLOW + 0.5);

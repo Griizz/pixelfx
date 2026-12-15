@@ -1,7 +1,7 @@
 // The open-sided star, the spark cone off the surface, the chips, dust and smoke are adapted from Sprite Fusion's
 // open-source impact (https://www.spritefusion.com/pixel-art-vfx/impact), MIT License, Copyright (c) 2026 Hugo Duprez.
 use super::lib_::{spike_len, spikes, star, star_r, stone, Spike, SpikeOpts, Stone, SOOT};
-use pixelfx::core::bounds::{dust, grit, halo_reach, reach, smoke, spark, Fly};
+use pixelfx::core::bounds::{dust, grit, reach, smoke, spark, Fly};
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -48,11 +48,8 @@ const STAR_HEART: f64 = 2.2;
 const LIGHT: (f64, f64) = (-4.0, 40.0);
 const POP_LINE: (f64, f64) = (16.0, 4.0);
 const RING: (f64, f64) = (5.0, 12.0);
-// the pock mark holds its rim and cracks (at most 2.2 + 4.5 + 1 out); the pixels the star with its ring and the pock
-// mark can put inside one block of the halo's cells
+// the pock mark holds its rim and cracks (at most 2.2 + 4.5 + 1 out)
 const POCK_R: f64 = 8.0;
-const STAR_PX: f64 = 150.0;
-const POCK_PX: f64 = 30.0;
 // sparks leave at `b ± SPARK_SPREAD`; chips at `N + CHIP_FAN` with a push up; grit puffs at `N ± GRIT_FAN`
 const SPARK_V: [f64; 2] = [170.0, 450.0];
 const SPARK_SPREAD: f64 = 0.8;
@@ -78,13 +75,12 @@ const WISP_SIZE: [f64; 2] = [1.8, 2.4];
 fn extent(o: &Opts) -> Extent {
     let c = -o.num("height");
     let b = PI - IN;
-    let (fg, sg, dg) = (o.num("flash_glow"), o.num("sparks_glow"), o.num("debris_glow"));
     let pock = reach(0.0, c, POCK_R);
     let mut flash = reach(0.0, c, RING.0 + RING.1);
     for (sc, th) in STAR_BEATS {
         flash = flash.union(Extent::point(0.0, c).grow(star_r(spike_len(&SPIKES), SPIKES.w[1], sc, th, STAR_HEART)));
     }
-    let mut e = pock.union(halo_reach(pock, POCK_PX, dg)).union(flash).union(halo_reach(flash, STAR_PX, fg));
+    let mut e = pock.union(flash);
     e = e.union(reach(LIGHT.0, c, LIGHT.1));
     e = e.union(Extent::new(POP_LINE.1 + 0.5 - 1.0, POP_LINE.0 + POP_LINE.1 + 0.5 - c, POP_LINE.1 + 0.5 + 1.0, POP_LINE.0 + POP_LINE.1 + 0.5 + c));
     let sparks = Fly::at(-1.0, c, SPARK_LIFE[1]).polar([b - SPARK_SPREAD, b + SPARK_SPREAD], SPARK_V).push([0.0; 2], [-SPARK_LIFT; 2]);
@@ -92,7 +88,7 @@ fn extent(o: &Opts) -> Extent {
     let puff = Fly::at(-2.0, c, GRIT_LIFE[1]).y(-GRIT_SPREAD, GRIT_SPREAD).polar([N - GRIT_FAN, N + GRIT_FAN], GRIT_V);
     let wisp = Fly::at(-4.0, c, WISP_LIFE[1]).speed(WISP_VX, WISP_VY);
     let sparks = spark(&sparks, 0.0);
-    e.union(sparks).union(halo_reach(sparks, 3.0, sg)).union(grit(&chips, 0.0, 2.0)).union(dust(&puff, GRIT_SIZE[1])).union(smoke(&wisp, WISP_SIZE[1], false))
+    e.union(sparks).union(grit(&chips, 0.0, 2.0)).union(dust(&puff, GRIT_SIZE[1])).union(smoke(&wisp, WISP_SIZE[1], false))
 }
 
 fn open(a: f64) -> bool {

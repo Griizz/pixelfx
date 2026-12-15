@@ -2,7 +2,7 @@
 // (https://www.spritefusion.com/pixel-art-vfx/explosion), and the column's levels, pulses and strands from its
 // holy light (https://www.spritefusion.com/pixel-art-vfx/holy-light), MIT License, Copyright (c) 2026 Hugo Duprez.
 use super::lib_::{between, ember_box, ember_r, fire_chain, flame_tongue, floor_light, floor_light_reach, hot_first, neg, plus, sim_draw, tongue_box, Span, LAYERS};
-use pixelfx::core::bounds::{self, ellipse_reach, halo_reach, Fly};
+use pixelfx::core::bounds::{self, ellipse_reach, Fly};
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -71,10 +71,6 @@ const FOOT: (f64, f64) = (0.7, 12.0);
 const TOP_THIN: f64 = 0.7;
 const BULGE: f64 = 0.65;
 const EDGE: f64 = 1.15;
-// the pixels of the column, of the cracks and of the sparks and embers that can sit in one block of the halo's cells
-const PILLAR_PX: f64 = 1500.0;
-const CRACK_PX: f64 = 100.0;
-const SPARK_PX: f64 = 200.0;
 // the crown: tongues (count, height base and range, scale of the middle, of the outer pair, of the rest), spread over the
 // width, wander, root below the top, half-width, lean (by offset, noise)
 const CROWN_N: usize = 5;
@@ -187,13 +183,13 @@ fn extent(o: &Opts) -> Extent {
     let tall = (CROWN_H.0 + CROWN_H.1) * sc;
     let dx = 2.0 * w0 * CROWN_SPREAD;
     e = e.union(Extent::new(dx + CROWN_JIT, top - CROWN_ROOT, dx + CROWN_JIT, 0.0).plus(tongue_box(0.0, 0.0, tall, CROWN_W, CROWN_LEAN.0 * dx + CROWN_LEAN.1, 0.5, 1.1)));
-    let (pg, fg, sg) = (o.num("pillar_glow"), o.num("floor_glow"), o.num("sparks_glow"));
+    let fg = o.num("floor_glow");
     // the cracks: a main run and a branch, as far across as they can wander
     let steps = (CRACK_LEN[1] / CRACK_STEP.0).ceil();
     let (j, branch) = (CRACK_SKIP.0 + steps + 1.0 - CRACK_SKIP.1, (CRACK_BRANCH[1] / CRACK_STEP.0).ceil());
     let (cx, cy) = (CRACK_X + CRACK_STEP.0 * (j + branch), CRACK_Y + CRACK_STEP.1 * (j + branch));
     let cracks = Extent::new(cx + 1.0, cy + 1.0, cx + 1.0, cy + 1.0);
-    e = e.union(cracks).union(halo_reach(cracks, CRACK_PX, fg));
+    e = e.union(cracks);
     e = e.union(floor_light_reach(FLOOR.0, FLOOR.1, FLOOR.2, FLOOR.3, FLOOR.4 * fg));
     e = e.union(ellipse_reach(0.0, 0.5, BAND.0 + 1.0, BAND.0 * BAND.1 + 1.0));
     let flash = ellipse_reach(0.0, -2.0, FLASH_A.0, FLASH_A.1);
@@ -209,7 +205,7 @@ fn extent(o: &Opts) -> Extent {
     if on("sparks") {
         let f = Fly::at(0.0, SPARK_Y, SPARK_LIFE[1]).x(-SPARK_X, SPARK_X).polar([-PI / 2.0 - SPARK_AIM, -PI / 2.0 + SPARK_AIM], SPARK_V);
         let sparks = bounds::spark(&f, 0.0);
-        e = e.union(sparks).union(halo_reach(sparks, SPARK_PX, sg));
+        e = e.union(sparks);
     }
     if on("chunks") {
         let f = Fly::at(0.0, -2.0, CHUNK_LIFE[1]).x(-CHUNK_X, CHUNK_X).speed(CHUNK_VX, neg(CHUNK_VY));
@@ -237,12 +233,12 @@ fn extent(o: &Opts) -> Extent {
     lit = lit.union(cap);
     if on("embers") {
         let embers = ember_box([-w_max * EMBER_X, w_max * EMBER_X], [-top + EMBER_Y, 0.0], EMBER_VX, neg(EMBER_VY), EMBER_LIFE[1]).grow(ember_r());
-        e = e.union(embers).union(halo_reach(embers, SPARK_PX, sg));
+        e = e.union(embers);
     }
     let collapse = fire_chain([-w_max - COLLAPSE_X, w_max + COLLAPSE_X], [-top - COLLAPSE_Y[1], 0.0], COLLAPSE_VX, neg(COLLAPSE_VY), COLLAPSE_LIFE[1], COLLAPSE_SIZE[1], Some(false));
     e = e.union(collapse);
     lit = lit.union(collapse);
-    e.union(halo_reach(lit, PILLAR_PX, pg))
+    e.union(lit)
 }
 
 struct Stone {

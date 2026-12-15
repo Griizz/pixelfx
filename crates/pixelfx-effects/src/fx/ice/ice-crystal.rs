@@ -4,7 +4,7 @@
 
 use super::lib_::sparkle_r;
 use pixelfx::core::js;
-use pixelfx::core::bounds::{glow_reach, halo_reach};
+use pixelfx::core::bounds::{glow_reach};
 use pixelfx::core::*;
 
 const D: f64 = 3.0;
@@ -51,9 +51,6 @@ const TOP_ARM: f64 = 5.0;
 const SHADOW_X: f64 = 11.0;
 const SHADOW_BOB: f64 = 12.0;
 const FLOOR_GLOW: f64 = 24.0;
-// the pixels of each light source that can sit within one block of the halo's cells: the crystal, a few motes' crosses
-const CRYSTAL_PX: f64 = 250.0;
-const MOTES_PX: f64 = 25.0;
 // motes: orbit radius, start height, rise, life, turn, how flat the orbit looks
 const MOTE_R: [f64; 2] = [14.0, 22.0];
 const MOTE_Y: [f64; 2] = [-14.0, 12.0];
@@ -78,8 +75,8 @@ fn extent(o: &Opts) -> Extent {
     let mr = MOTE_R[1] * orbit;
     let motes = Extent::new(mr, -up - MOTE_Y[0] + MOTE_RISE[1] * MOTE_LIFE[1] + MOTE_FLAT * mr, mr, down + MOTE_Y[1] + MOTE_FLAT * mr).grow(2.0);
     e = e.union(motes);
-    e = e.union(halo_reach(crystal, CRYSTAL_PX, g));
-    e.union(halo_reach(motes, MOTES_PX, o.num("motes_glow")))
+    e = e.union(crystal);
+    e.union(motes)
 }
 
 fn norm([x, y, z]: [f64; 3]) -> [f64; 3] {

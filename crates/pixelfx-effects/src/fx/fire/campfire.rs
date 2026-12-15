@@ -5,7 +5,7 @@ use super::lib_::{
     Layers, NoiseFor, Span, TongueSet, BACK_LAYERS, EMBER_BIG, EMBER_PULL, EMBER_SIZE, EMBER_SWAY, EMBER_VX, EMBER_VY, H_SWING, LAYERS, LEAP, LICK_ENV, LICK_LIFE, LICK_LIFT, LICK_SIZE, LICK_VX, LICK_VY, PLUME_PULL, SHED_ENV, SHED_FIRE, SHED_OX, SHED_OY, SHED_PULL, SHED_SIZE,
     SHED_SL, SHED_SMOKE, SHED_SMOKES, SHED_SMOKE_PULL, SHED_VX, SHED_VY, SPARK_R, SWEEP, TIP, TONGUE_JIT, WOB,
 };
-use pixelfx::core::bounds::{self, box_reach, halo_reach, Fly};
+use pixelfx::core::bounds::{self, box_reach, Fly};
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -114,9 +114,6 @@ const POP_FALL: (f64, f64) = (427.0, 2.2);
 const EMBER_X: Span = [-7.0, 7.0];
 const EMBER_Y: Span = [8.0, 18.0];
 const EMBER_LIFE: Span = [1.1, 2.5];
-// the pixels of the flames, and of the sparks and embers, that can sit in one block of the halo's cells
-const FLAME_PX: f64 = 300.0;
-const SPARK_PX: f64 = 60.0;
 // the pool of light on the floor, which has no drawn source
 const FLOOR: (f64, f64, f64, f64, f64) = (0.0, 0.5, 48.0, 8.0, 0.3);
 const COALS: [f64; 4] = [-15.0, -3.0, 15.0, 2.0];
@@ -354,7 +351,7 @@ struct Emb {
 
 // the logs, the coals, the fire and everything it sheds, and the light round it
 fn extent(o: &Opts) -> Extent {
-    let (hc, fg, sg) = (o.num("height"), o.num("flames_glow"), o.num("sparks_glow"));
+    let (hc, fg) = (o.num("height"), o.num("flames_glow"));
     let set = TongueSet { hc, base: TONGUE_BASE, dx_jit: TONGUE_DX, h_hi: TONGUE_H[1], w_hi: TONGUE_W[1], lean: LEAN };
     let on = |key: &str| o.num(key) > 0.0;
     let mut e = LOGS.iter().map(log_rect).map(|r| box_reach(r[0], r[1], r[2], r[3])).fold(box_reach(COALS[0], COALS[1], COALS[2], COALS[3]), Extent::union);
@@ -403,7 +400,7 @@ fn extent(o: &Opts) -> Extent {
         let b = bounds::drift(&Fly::over(EMBER_X, up(EMBER_Y), EMBER_VX, up(EMBER_VY), EMBER_LIFE[1]), [0.0; 2], [EMBER_PULL.0; 2], EMBER_PULL.1, EMBER_PULL.2);
         sparks = sparks.union(widen(b, 2.0 * EMBER_SWAY.0, 2.0 * EMBER_SWAY.1).grow(ember_r()));
     }
-    e = e.union(sparks).union(halo_reach(flames, FLAME_PX, fg)).union(halo_reach(sparks, SPARK_PX, sg));
+    e = e.union(sparks).union(flames).union(sparks);
     e.union(floor_light_reach(FLOOR.0, FLOOR.1, FLOOR.2, FLOOR.3, FLOOR.4 * fg))
 }
 

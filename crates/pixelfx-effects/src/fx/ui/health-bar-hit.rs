@@ -1,5 +1,5 @@
 use super::lib_::{heart_pal, panel, shake, shake_reach, PanelCol, PanelOpts, HEART};
-use pixelfx::core::bounds::{halo_reach, reach, rect, shard, spark, Fly};
+use pixelfx::core::bounds::{reach, rect, shard, spark, Fly};
 use pixelfx::core::*;
 
 pub static EFFECT: Effect = Effect {
@@ -65,11 +65,6 @@ const HEART_AT: [f64; 2] = [-17.0, -6.0];
 // the heart glows this much more just after the hit
 const HEART_FLASH: f64 = 1.6;
 const SPARKLE: [f64; 3] = [-14.0, -3.0, 2.0];
-// the most pixels that sit within one block of the halo's cells: the bar and heart, the lost chunk, the drain edge, a spark
-const BAR_PX: f64 = 400.0;
-const HIT_PX: f64 = 300.0;
-const DRAIN_PX: f64 = 30.0;
-const SPARK_PX: f64 = 8.0;
 const CHIPS: [f64; 6] = [1.2, 50.0, 130.0, 0.45, 1.2, 3.0];
 const CHIP_LIFE: f64 = 0.6;
 const SPARKS: [f64; 3] = [60.0, 160.0, 0.6];
@@ -93,28 +88,27 @@ fn extent(o: &Opts) -> Extent {
     let h = PANEL[2] * open;
     let y0 = -9.0 + (PANEL[2] - h) / 2.0;
     let hearts = rect([BX + HEART_AT[0], BX + HEART_AT[0] + 13.0], [HEART_AT[1] - HOP, HEART_AT[1] + 12.0]);
-    let (bg, hg, dg) = (o.num("bar_glow"), o.num("hit_glow"), o.num("drain_glow"));
     let jolt = shake_reach(o.num("shake")).plus(Extent::new(0.0, DIP, 0.0, DIP));
     let lit_bar = rect([BX, BX + BW], [BY, BY + BH]).union(hearts).union(reach(BX + SPARKLE[0], SPARKLE[1], 4.0 + 2.0 * SPARKLE[2])).plus(jolt);
     let chunk = rect([lost0, lost1], [BY, BY + BH]).plus(jolt);
     let drain = rect([lost0 - 1.0, lost1 + 1.0], [BY - 1.0, BY + BH + 1.0]).plus(jolt);
     let bar = rect([BX - PANEL[0], BX + BW + 4.0], [y0, y0 + h]).plus(jolt);
-    let mut e = bar.union(lit_bar).union(halo_reach(lit_bar, BAR_PX, bg)).union(halo_reach(chunk, HIT_PX, hg)).union(halo_reach(drain, DRAIN_PX, dg));
+    let mut e = bar.union(lit_bar).union(chunk).union(drain);
     let at = |y: [f64; 2], vx: [f64; 2], vy: [f64; 2], life: f64| Fly::over([lost0, lost1], y, vx, vy, life);
     if o.num("chips") > 0.0 {
         let f = Fly::over([lost0, lost1], [BY + 1.0, BY + 7.0], [0.0; 2], [0.0; 2], CHIP_LIFE).polar([-PI / 2.0 - CHIPS[0], -PI / 2.0 + CHIPS[0]], [CHIPS[1], CHIPS[2]]);
         let s = shard(&f, CHIPS[3], CHIPS[4], Bit::default().bounce, CHIPS[5]);
-        e = e.union(s).union(halo_reach(s, SPARK_PX, hg));
+        e = e.union(s).union(s);
     }
     if o.num("sparks") > 0.0 {
         let a = spark(&at([BY + 4.0; 2], [0.0; 2], [0.0; 2], SPARK_LIFE).polar([0.0, TAU], [SPARKS[0], SPARKS[1]]), f64::INFINITY);
         let b = spark(&at([BY + 4.0; 2], [0.0; 2], [0.0; 2], SPARK_LIFE).polar([0.0, TAU], [SPARKS[0] * SPARKS[2], SPARKS[1] * SPARKS[2]]).push([0.0; 2], [-SPARK_LIFT; 2]), f64::INFINITY);
         let s = Extent::new(a.l, b.t, a.r, b.b);
-        e = e.union(s).union(halo_reach(s, SPARK_PX, hg));
+        e = e.union(s).union(s);
     }
     if o.num("edge") > 0.0 {
         let s = spark(&at([BY + 1.0, BY + 7.0], EDGE_SPARK[0], EDGE_SPARK[1], EDGE_LIFE), f64::INFINITY);
-        e = e.union(s).union(halo_reach(s, SPARK_PX, dg));
+        e = e.union(s).union(s);
     }
     e
 }

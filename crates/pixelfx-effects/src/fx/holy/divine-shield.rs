@@ -1,5 +1,5 @@
 use super::lib_::{actor_box, oval, shape_of, sparkle_reach};
-use pixelfx::core::bounds::{ellipse_reach, glow_reach, halo_reach, reach};
+use pixelfx::core::bounds::{ellipse_reach, glow_reach, reach};
 use pixelfx::core::js;
 use pixelfx::core::*;
 use std::collections::HashMap;
@@ -56,13 +56,9 @@ const TILT: f64 = 0.34;
 const FLOOR_SY: f64 = 0.26;
 // the light the bubble throws round itself, its radius times `BACK_GLOW`, and on the character, `BODY_LIGHT`; the north
 // pole's sparkle (arm `POLE_ARM.0 + round(POLE_ARM.1 + POLE_ARM.2 sin)`), the skin's (`SKIN_LAT`, arm `SKIN_ARM.0 +
-// SKIN_ARM.1 k`); the pixels that can sit within one block of the halo's cells: the rim, the lattice, the seal, a sparkle or a mote
+// SKIN_ARM.1 k`)
 const BACK_GLOW: f64 = 1.1;
 const BODY_LIGHT: f64 = 0.3;
-const RIM_PX: f64 = 200.0;
-const SEAL_PX: f64 = 60.0;
-const SPARKLE_PX: f64 = 12.0;
-const MOTE_PX: f64 = 3.0;
 const POLE_ARM: [f64; 3] = [2.0, 1.5, 1.5];
 const SKIN_LAT: [f64; 2] = [-1.2, 1.3];
 const SKIN_ARM: [f64; 2] = [1.0, 2.5];
@@ -73,14 +69,13 @@ fn extent(o: &Opts) -> Extent {
     let r = o.num("radius");
     let rf = (r * r - CY * CY).sqrt();
     let skin = sparkle_reach(0.0, 0.0, SKIN_ARM[0] + SKIN_ARM[1]).r - 0.5;
-    let (bg, sg) = (o.num("bubble_glow"), o.num("sparkles_glow"));
-    let lit = |src: Extent, px: f64, k: f64| src.union(halo_reach(src, px, k));
+    let bg = o.num("bubble_glow");
     let rim = reach(0.0, CY, r + 1.0);
     // the sparkles on the skin stand out of it by their arms
-    let mut e = lit(rim, RIM_PX, bg).union(glow_reach(0.0, CY, r * BACK_GLOW, 0.14 * bg)).union(lit(reach(0.0, CY, r + skin), SPARKLE_PX, sg));
-    e = e.union(lit(sparkle_reach(0.0, CY - r * js::cos(TILT), POLE_ARM[0] + POLE_ARM[1] + POLE_ARM[1]), SPARKLE_PX, bg));
-    e = e.union(lit(ellipse_reach(0.0, 0.0, rf, rf * FLOOR_SY), SEAL_PX, bg));
-    e = e.union(lit(reach(0.0, CY, r), MOTE_PX, sg));
+    let mut e = rim.union(glow_reach(0.0, CY, r * BACK_GLOW, 0.14 * bg)).union(reach(0.0, CY, r + skin));
+    e = e.union(sparkle_reach(0.0, CY - r * js::cos(TILT), POLE_ARM[0] + POLE_ARM[1] + POLE_ARM[1]));
+    e = e.union(ellipse_reach(0.0, 0.0, rf, rf * FLOOR_SY));
+    e = e.union(reach(0.0, CY, r));
     if let Some(a) = o.actor() {
         e = e.union(actor_box(a));
     }

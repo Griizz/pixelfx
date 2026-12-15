@@ -1,5 +1,5 @@
 use super::lib_::actor_box;
-use pixelfx::core::bounds::{box_reach, halo_reach, ray_reach, reach, sweep, twinkle, Fly};
+use pixelfx::core::bounds::{box_reach, ray_reach, reach, sweep, twinkle, Fly};
 use pixelfx::core::*;
 
 pub static EFFECT: Effect = Effect {
@@ -71,9 +71,6 @@ const BANG_BOX: [f64; 4] = [16.0, 34.0, 16.0, 6.0];
 const SPRING: [f64; 3] = [900.0, 14.0, -420.0];
 // the glow of the mark is this much stronger on the pop
 const POP_GLOW: f64 = 0.86;
-// the most pixels that sit within one block of the halo's cells: the mark, a star
-const MARK_PX: f64 = 200.0;
-const STAR_PX: f64 = 17.0;
 const MARK_MID: f64 = 13.0;
 const SPARKLE: [f64; 3] = [-3.0, 22.0, 3.5];
 const TICKS: [f64; 4] = [14.0, 7.0, 0.42, 0.55];
@@ -93,9 +90,8 @@ fn extent(o: &Opts) -> Extent {
         (lo, hi) = (lo.min(y), hi.max(y));
     }
     let mark = box_reach(-BANG_BOX[0], -BANG_BOX[1], BANG_BOX[2], BANG_BOX[3]).union(reach(SPARKLE[0], -SPARKLE[1], 4.0 + 2.0 * js::round(SPARKLE[2])));
-    let (mg, sg) = (o.num("mark_glow"), o.num("sparkles_glow"));
     let mark = sweep(mark, [0.0, 0.0], [lo, hi]);
-    let mut e = mark.union(halo_reach(mark, MARK_PX, mg));
+    let mut e = mark;
     if let Some(a) = o.actor() {
         e = e.union(actor_box(a));
     }
@@ -108,11 +104,11 @@ fn extent(o: &Opts) -> Extent {
     }
     if o.num("burst") > 0.0 {
         let s = twinkle(&Fly::at(0.0, HEAD - BURST[4], 0.4).x(-BURST[3], BURST[3]).polar([-PI / 2.0 - BURST[0], -PI / 2.0 + BURST[0]], [BURST[1], BURST[2]]), 1.3);
-        e = e.union(s).union(halo_reach(s, STAR_PX, sg));
+        e = e.union(s).union(s);
     }
     if o.num("pop") > 0.0 {
         let s = twinkle(&Fly::at(0.0, rest - MARK_MID, 0.35).x(-POP_STARS[2], POP_STARS[2]).y(-POP_STARS[3], POP_STARS[3]).polar([0.0, TAU], [POP_STARS[0], POP_STARS[1]]), 1.4);
-        e = e.union(s).union(halo_reach(s, STAR_PX, sg));
+        e = e.union(s).union(s);
     }
     e
 }

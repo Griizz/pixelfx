@@ -107,7 +107,7 @@ fn tear(b: &Band, t: f64, t0: f64, t1: f64, salt: f64, freeze: f64, jerk: f64) -
 }
 
 pub fn draw(p0: &mut Painter, t: f64, o: &Opts) {
-    // one scope for the whole pass: every light source is shined together
+    // one scope for the whole pass: every emitting pixel gets the scope's strength
     p0.glowing(o.num("edge_glow"), |p0| draw_lit(p0, t, o));
 }
 

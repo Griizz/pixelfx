@@ -1,7 +1,7 @@
 // The flare, the twinkling crosses and the glitter are adapted from Sprite Fusion's open-source sparkle
 // (https://www.spritefusion.com/pixel-art-vfx/sparkle), MIT License, Copyright (c) 2026 Hugo Duprez.
 use super::lib_::{slices, Roll};
-use pixelfx::core::bounds::{self, drift, halo_reach, reach, Fly};
+use pixelfx::core::bounds::{self, drift, reach, Fly};
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -89,16 +89,15 @@ const HEART_R: f64 = 2.6;
 
 fn extent(o: &Opts) -> Extent {
     // the shell climbs to the origin from Y0 below it
-    let (bg, tg) = (o.num("burst_glow"), o.num("trails_glow"));
     let shell = reach(0.0, Y0 + SHELL_LINE[0] + SHELL_LINE[1], 1.0);
-    let mut e = shell.union(reach(0.0, 0.0, 1.0)).union(halo_reach(shell, 10.0, bg));
+    let mut e = shell.union(reach(0.0, 0.0, 1.0)).union(shell);
     let fizz = Fly::over(FIZZ_X, [FIZZ_Y, Y0 + FIZZ_Y], FIZZ_VX, FIZZ_VY, FIZZ_LIFE[1]);
     e = e.union(bounds::spark(&fizz, 1.0e6));
     let trail = Fly::over(TRAIL_X, [TRAIL_Y, Y0 + TRAIL_Y], TRAIL_VX, TRAIL_VY, TRAIL_LIFE[1]);
     e = e.union(bounds::dust(&trail, TRAIL_SIZE[1]));
     // the burst: a flare of rays and its glows, the white heart, the lights, the smoke and sparks it leaves
     let flare = reach(0.0, 0.0, FLARE_L + 1.0).union(reach(0.0, 0.0, HEART_R));
-    e = e.union(halo_reach(flare, 300.0, bg)).union(flare);
+    e = e.union(flare);
     let (c, s) = bounds::trig_range([0.0, TAU]);
     let (dx, dy) = (bounds::times(c, CHARGE_D), bounds::times(s, CHARGE_D));
     let (vx, vy) = (bounds::times(c, CHARGE_V), bounds::times(s, CHARGE_V));
@@ -114,7 +113,7 @@ fn extent(o: &Opts) -> Extent {
     for (v, life) in stars {
         let v = v * JITTER[1];
         let path = drift(&Fly::at(0.0, 0.0, life).polar([0.0, TAU], [0.0, v]), [0.0; 2], [droop; 2], DRAG, DRAG);
-        e = e.union(path.grow(2.5)).union(halo_reach(path.grow(2.5), 12.0 * js::max(1.0, o.num("stars")), js::max(bg, tg)));
+        e = e.union(path.grow(2.5));
         e = e.union(path.grow(POP_AT[1] + 4.0 + 1.5));
         if o.num("glitter") > 0.0 {
             // shed along the star's flight, by what the star has reached and how fast it still goes by then

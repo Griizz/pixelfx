@@ -1,7 +1,7 @@
 //! The lit floor line is adapted from Sprite Fusion's open-source heal (https://www.spritefusion.com/pixel-art-vfx/heal),
 //! MIT License, Copyright (c) 2026 Hugo Duprez.
 use super::lib_::{actor_box, feather, feather_path, recolor, shape_of, sparkle_reach, tone_of, FeatherAdd, Feathers, Shape, FAR, FEATHER_AMP, FEATHER_DRAG, FEATHER_SINK, NEAR};
-use pixelfx::core::bounds::{ellipse_reach, ember, glow_reach, halo_reach, mote, reach, spark, twinkle, Fly};
+use pixelfx::core::bounds::{ellipse_reach, ember, glow_reach, mote, reach, spark, twinkle, Fly};
 use pixelfx::core::js;
 use pixelfx::core::*;
 use std::collections::HashMap;
@@ -111,19 +111,8 @@ const QUILLS: [[f64; 5]; 18] = [
 const FLEX: [f64; 3] = [1.0, 0.5, 0.3];
 // the shaft's half-width (top, floor) times the option, drawn over `SHAFT_PAD` of it; the pool is `POOL_W` of it wide;
 // the ring where it lands starts `RING.0` out, grows `RING.1` and is `RING.2` as flat as the floor; the downstroke's
-// ripple starts `RIPPLE.0` out and runs `RIPPLE.1`; the pixels that can sit within one block of the halo's cells: the
-// shaft (and only where it is `SHAFT_LIT` bright), the pool and ring, the halo, the body's outline, the wings, a
-// feather, a ripple, a streak, a mote or a star
+// ripple starts `RIPPLE.0` out and runs `RIPPLE.1`
 const SHAFT_LIT: f64 = 0.5;
-const SHAFT_PX: f64 = 200.0;
-const POOL_PX: f64 = 60.0;
-const RING_PX: f64 = 100.0;
-const HALO_PX: f64 = 100.0;
-const OUTLINE_PX: f64 = 100.0;
-const WINGS_PX: f64 = 400.0;
-const FEATHER_PX: f64 = 40.0;
-const RIPPLE_PX: f64 = 20.0;
-const BIT_PX: f64 = 6.0;
 const HALF_W: [f64; 2] = [8.0, 25.0];
 const SHAFT_PAD: f64 = 1.3;
 const POOL_W: f64 = 1.25;
@@ -269,52 +258,51 @@ fn wing_box(flen: f64) -> WingBox {
 }
 
 // the character, the shaft, its pool, ring and ripple, the halo and what gathers to and melts off it, the climb and the
-// revival, the wings with the particles they throw and the feathers they lose (the floor stops those), and what throws
-// light of them; the shaft's width, the halo's width and the feathers' length move them
+// revival, the wings with the particles they throw and the feathers they lose (the floor stops those); the shaft's
+// width, the halo's width and the feathers' length move them
 fn extent(o: &Opts) -> Extent {
     let a = o.actor().unwrap();
     let (beam, hrx, flen) = (o.num("beam"), o.num("halo"), o.num("feather_size"));
     let half = HALF_W[1] * beam;
     let side = SHAFT_PAD * half + 1.5;
     let pool = POOL_W * half;
-    let (sg, rv, wg) = (o.num("shaft_glow"), o.num("revival_glow"), o.num("wings_and_halo_glow"));
-    let lit = |src: Extent, px: f64, k: f64| src.union(halo_reach(src, px, k));
-    let mut e = actor_box(a).union(lit(Extent::new(side, -TOP, side, 1.0), SHAFT_PX, sg));
-    e = e.union(lit(Extent::new(pool + 1.5, 0.5, pool + 1.5, 3.5), POOL_PX, rv));
+    let wg = o.num("wings_and_halo_glow");
+    let mut e = actor_box(a).union(Extent::new(side, -TOP, side, 1.0));
+    e = e.union(Extent::new(pool + 1.5, 0.5, pool + 1.5, 3.5));
     let ring = RING[0] + RING[1] + 3.0;
-    e = e.union(lit(ellipse_reach(0.0, 0.0, ring, ring * RING[2]), RING_PX, rv)).union(lit(Extent::new(RIPPLE[0] + RIPPLE[1] + 0.5, 0.5, RIPPLE[0] + RIPPLE[1] + 0.5, 0.5), RIPPLE_PX, wg));
+    e = e.union(ellipse_reach(0.0, 0.0, ring, ring * RING[2])).union(Extent::new(RIPPLE[0] + RIPPLE[1] + 0.5, 0.5, RIPPLE[0] + RIPPLE[1] + 0.5, 0.5));
     // the halo
-    e = e.union(lit(ellipse_reach(HX, HY + 0.5, hrx, HRY + 0.5).union(sparkle_reach(HX, HY + HRY + 0.5, HALO_FLASH)).union(sparkle_reach(HX, HY + HRY, HALO_ARM[0] + HALO_ARM[1])), HALO_PX, wg));
+    e = e.union(ellipse_reach(HX, HY + 0.5, hrx, HRY + 0.5).union(sparkle_reach(HX, HY + HRY + 0.5, HALO_FLASH)).union(sparkle_reach(HX, HY + HRY, HALO_ARM[0] + HALO_ARM[1])));
     let (gx, gy) = (js::max(HALO_GATHER[1], hrx) + 7.5, js::max(HALO_GATHER[1] * HALO_GATHER[2], HRY) + 7.5);
-    e = e.union(lit(Extent::new(gx, -HY + gy, gx, HY + gy), BIT_PX, wg));
+    e = e.union(Extent::new(gx, -HY + gy, gx, HY + gy));
     let melt = Fly::at(0.0, 0.0, HALO_MELT[4]).x(-hrx, hrx).y(HY - HRY, HY + HRY).speed([-HALO_MELT[0], HALO_MELT[0]], [-HALO_MELT[2], -HALO_MELT[1]]);
-    e = e.union(lit(ember(&melt, 1.0), BIT_PX, wg));
+    e = e.union(ember(&melt, 1.0));
     // the climb and the revival
     let (xs, ys) = ([-a.x - 1.0, a.x + a.w + 1.0], [a.y, a.y + a.h + 1.0]);
-    e = e.union(lit(actor_box(a), OUTLINE_PX, rv)).union(lit(reach(0.0, a.y - 1.0, FLARE), RING_PX, rv));
+    e = e.union(actor_box(a)).union(reach(0.0, a.y - 1.0, FLARE));
     let bits = Fly::at(0.0, 0.0, BITS_LIFE).x(xs[0] - 1.0, xs[1] + 1.0).y(ys[0], ys[1]).speed([-BITS_V[1], BITS_V[1]], [-BITS_V[3], -BITS_V[2]]);
-    e = e.union(lit(mote(&bits, BITS_SIZE).union(twinkle(&bits, BITS_SIZE)), BIT_PX, rv));
+    e = e.union(mote(&bits, BITS_SIZE).union(twinkle(&bits, BITS_SIZE)));
     let sp = REVIVE[4];
     let revive = Fly::at(0.0, REVIVE[1], REVIVE[5]).x(-REVIVE[0], REVIVE[0]).y(REVIVE[1] - REVIVE[2], REVIVE[1] + REVIVE[2]).speed([-sp, sp], [-sp * 0.7 - 20.0, sp * 0.7 - 20.0]);
-    e = e.union(lit(twinkle(&revive, REVIVE_SIZE), BIT_PX, rv));
+    e = e.union(twinkle(&revive, REVIVE_SIZE));
     let pour = Fly::at(0.0, 0.0, POUR_STARS[5]).x(-POUR_STARS[0], POUR_STARS[0]).y(-POUR_STARS[1], 0.0).speed([-POUR_STARS[2], POUR_STARS[2]], [-POUR_STARS[4], -POUR_STARS[3]]);
     let (ss, sc) = (js::sin(POUR_SPARKS[0]), js::cos(POUR_SPARKS[0]));
     let sparks = Fly::at(0.0, -1.0, POUR_SPARKS[4]).x(-POUR_SPARKS[3], POUR_SPARKS[3]).speed([-POUR_SPARKS[2] * ss, POUR_SPARKS[2] * ss], [-POUR_SPARKS[2], -POUR_SPARKS[1] * sc]);
-    e = e.union(lit(twinkle(&pour, POUR_STARS[6]).union(spark(&sparks, 0.0)), BIT_PX, rv));
+    e = e.union(twinkle(&pour, POUR_STARS[6]).union(spark(&sparks, 0.0)));
     // the wings and what they throw from their feathers, in the slice each is thrown in
     let w = wing_box(flen);
-    e = e.union(lit(w.all, WINGS_PX, wg));
+    e = e.union(w.all);
     let burst = Fly::at(0.0, 0.0, WING_BURST[2]).speed([-WING_BURST[0], WING_BURST[0]], [-WING_BURST[1], -5.0]);
     let twink = Fly::at(0.0, 0.0, WING_TWINKLE[1]).speed([0.0, 0.0], [-WING_TWINKLE[0], -2.0]);
     let lift = Fly::at(0.0, 0.0, WING_MOTE[2]).speed([-WING_MOTE[0], WING_MOTE[0]], [-WING_MOTE[1], -8.0]);
-    e = e.union(lit(w.open.plus(twinkle(&burst, WING_BURST[3])).union(w.twinkle.plus(twinkle(&twink, WING_TWINKLE[2]))).union(w.lift.plus(ember(&lift, 1.0))), BIT_PX, wg));
+    e = e.union(w.open.plus(twinkle(&burst, WING_BURST[3])).union(w.twinkle.plus(twinkle(&twink, WING_TWINKLE[2]))).union(w.lift.plus(ember(&lift, 1.0))));
     let motes = Fly::at(0.0, 0.0, DOWN_MOTES[6]).x(-DOWN_MOTES[1], DOWN_MOTES[1]).y(-DOWN_MOTES[3], -DOWN_MOTES[2]).speed([-DOWN_MOTES[4], DOWN_MOTES[4]], [-DOWN_MOTES[5], 0.0]);
-    e = e.union(lit(mote(&motes, DOWN_MOTES[7]), BIT_PX, wg));
+    e = e.union(mote(&motes, DOWN_MOTES[7]));
     // sparks off the primaries start at their tips, fall and bounce on the floor (so how far they fly sideways does not
     // depend on the height they start from)
     let fall = Fly::at(0.0, -400.0, DOWN_SPARKS[2]).speed([-DOWN_SPARKS[0], DOWN_SPARKS[0]], [60.0, DOWN_SPARKS[1]]);
     let flung = spark(&fall, 0.0);
-    e = e.union(lit(Extent::new(w.spark.l + flung.l, w.spark.t + 9.5, w.spark.r + flung.r, js::max(w.spark.b, 0.0) + 9.5), BIT_PX, wg));
+    e = e.union(Extent::new(w.spark.l + flung.l, w.spark.t + 9.5, w.spark.r + flung.r, js::max(w.spark.b, 0.0) + 9.5));
     // loose feathers start in the wings (at the downstroke, or as the wings come apart) and are stopped by the floor;
     // a shed one is thrown along the line from the body to where it starts, so that is how far it can go each way
     let floor = SHED[3] / 2.0 + 1.5;
@@ -327,14 +315,14 @@ fn extent(o: &Opts) -> Extent {
         let (vx0, vx1) = (js::min(vx[0], vx[1]) - SHED[1], js::max(vx[0], vx[1]) + SHED[1]);
         let (vy0, vy1) = (js::min(vy[0], vy[1]) - SHED[2], js::max(vy[0], vy[1]) - SHED_LIFT0);
         let l = Extent::new(rock.l - px - js::min(vx0, 0.0) * carry, rock.t - py - js::min(vy0, 0.0) * carry, px + js::max(vx1, 0.0) * carry + rock.r, py + js::max(vy1, 0.0) * carry + rock.b);
-        e = e.union(lit(Extent::new(l.l, l.t, l.r, js::min(l.b, floor)), FEATHER_PX, wg));
+        e = e.union(Extent::new(l.l, l.t, l.r, js::min(l.b, floor)));
     }
     let down = Fly::at(0.0, 0.0, DOWN_FEATHER[3]).speed([-DOWN_FEATHER[0], DOWN_FEATHER[0]], [10.0, DOWN_FEATHER[1]]);
     let l = w.down_from.plus(feather_path(&down, FEATHER_SINK, FEATHER_AMP).grow(DOWN_FEATHER[2] / 2.0 + 1.5));
-    e = e.union(lit(Extent::new(l.l, l.t, l.r, js::min(l.b, floor)), FEATHER_PX, wg));
+    e = e.union(Extent::new(l.l, l.t, l.r, js::min(l.b, floor)));
     let shed_ember = Fly::at(0.0, 0.0, SHED_EMBER[2]).speed([-SHED_EMBER[0], SHED_EMBER[0]], [-SHED_EMBER[1], -10.0]);
     let shed_star = Fly::at(0.0, 0.0, SHED_STAR[1]).speed([0.0, 0.0], [-SHED_STAR[0], -5.0]);
-    e = e.union(lit(w.shed.plus(ember(&shed_ember, 1.0).union(twinkle(&shed_star, SHED_STAR[2]))), BIT_PX, wg));
+    e = e.union(w.shed.plus(ember(&shed_ember, 1.0).union(twinkle(&shed_star, SHED_STAR[2]))));
     e.union(glow_reach(WING_LIGHT[0], WING_LIGHT[1], WING_LIGHT[2], WING_LIGHT[3] * wg))
 }
 

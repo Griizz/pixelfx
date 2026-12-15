@@ -1,7 +1,7 @@
 // The basin's caustic light (two warped sine nets, light where they cross zero) is adapted from Sprite Fusion's
 // open-source bubbles (https://www.spritefusion.com/pixel-art-vfx/bubbles), MIT License, Copyright (c) 2026 Hugo Duprez.
 use super::lib_::{bead, bead_reach, ring, ring_reach, rock, RingOpts};
-use pixelfx::core::bounds::{box_reach, glow_reach, halo_reach, reach, rect, sweep};
+use pixelfx::core::bounds::{box_reach, glow_reach, reach, rect, sweep};
 use pixelfx::core::fx::Step;
 use pixelfx::core::js;
 use pixelfx::core::*;
@@ -64,15 +64,10 @@ const LEVEL: f64 = RIM - 1.2;
 const ARC_VR: [f64; 2] = [38.0, 14.0];
 const ARC_VH: [f64; 2] = [30.0, 26.0];
 const ARC_JITTER: f64 = 0.25;
-/// where along an arc a glint sits (share of its flight), and the pixels its glints, sliding lights and landings put
-/// inside one block of the halo's cells (per arc)
+/// where along an arc a glint sits (share of its flight)
 const GLINT_AT: [f64; 2] = [0.1, 0.7];
-const ARC_PX: f64 = 12.0;
 /// where an arc comes down: the ring's radius (base, growth)
 const LANDING: [f64; 2] = [2.0, 8.0];
-/// the pixels the jet and its bloom can put inside one block of the halo's cells, and the basin's two lights, which
-/// have no pixels of their own and follow the jet's glow
-const JET_PX: f64 = 150.0;
 const BASIN_LIGHT: (f64, f64, f64) = (46.0, 0.26, 0.03);
 const BASIN_LIGHT2: (f64, f64) = (30.0, 0.12);
 /// the mist: its distance from the axis (base, per age), and its height round the bloom (base, rise per age)
@@ -115,13 +110,13 @@ fn along(q: &Arc, tau: f64) -> [f64; 3] {
 // arcs: the box the fastest and highest one flies in (it falls to the water's level, `tl` s later), its beads, glints
 // and sliding light along it, and where it lands (a ring of up to `LANDING`, a fleck and its light)
 fn extent(o: &Opts) -> Extent {
-    let (jet, gl, ag, spread, rise) = (o.num("jet"), o.num("jet_glow"), o.num("arcs_glow"), o.num("spread"), o.num("arc_height"));
+    let (jet, gl, spread, rise) = (o.num("jet"), o.num("jet_glow"), o.num("spread"), o.num("arc_height"));
     let (cy, ry) = (BY - RIM, RX * SY);
     let mut e = box_reach(-RX - 1.0, cy - ry - 1.0, RX + 1.0, 1.0);
     e = e.union(box_reach(-3.5, BY - 16.0, 3.5, BY - LEVEL + 0.5)).union(box_reach(-3.0, BY - jet - 1.0, 3.0, BY - 16.0));
     e = e.union(reach(0.0, BY - jet - 1.0, 2.4));
     let column = box_reach(-3.0, BY - jet - 1.0, 3.0, BY - 16.0).union(reach(0.0, BY - jet - 1.0, 2.4));
-    e = e.union(halo_reach(column, JET_PX, gl));
+    e = e.union(column);
     e = e.union(glow_reach(0.0, BY - LEVEL - 2.0, BASIN_LIGHT.0, (BASIN_LIGHT.1 + BASIN_LIGHT.2) * gl));
     e = e.union(glow_reach(0.0, BY - LEVEL - 20.0, BASIN_LIGHT2.0, BASIN_LIGHT2.1 * gl));
     if o.num("mist") > 0.0 {
@@ -149,7 +144,7 @@ fn extent(o: &Opts) -> Extent {
     let across = vr * tl;
     let down = [BY - LEVEL - across * SY, BY - LEVEL + across * SY];
     let landing = sweep(ring_reach(0.0, 0.0, LANDING[0] + LANDING[1], SY, 0.0).union(rect([-1.0, 1.0], [-5.0, 0.0]).grow(1.0)), [-across, across], down);
-    e = e.union(halo_reach(arcs.union(landing), ARC_PX * o.num("arcs"), ag));
+    e = e.union(arcs.union(landing));
     e.union(landing)
 }
 

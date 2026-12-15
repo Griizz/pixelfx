@@ -1,7 +1,7 @@
 // The crescent, echo, trail, glint and spark recipe is adapted from Sprite Fusion's open-source slash
 // (https://www.spritefusion.com/pixel-art-vfx/slash), MIT License, Copyright (c) 2026 Hugo Duprez.
 use super::lib_::{band, between, heading, shave_fly, slash_over, sparkle_reach, xs, ys, Span, Swing, OUT_BACK_PEAK, SHAVE_LIFE, SHAVE_LIFT, SHAVE_SIZE, SHAVE_V, SLASH_END_IN, SLASH_THIN, SLASH_TRACE};
-use pixelfx::core::bounds::{self, halo_reach};
+use pixelfx::core::bounds::{self};
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -83,14 +83,10 @@ const ECHO_R: f64 = 33.0 / 42.0;
 const ECHO_W: f64 = 4.5 / 42.0;
 const ECHO_FROM: f64 = 0.1;
 const ECHO_TO: f64 = 0.15 / 3.5;
-// the sparks thrown off the edge (aim spread, speed, life); the emitting pixels that can sit
-// within one block of the halo's cells: the crescents' (and the glint's), a spark's line, a shaving's mote
+// the sparks thrown off the edge (aim spread, speed, life)
 const SPARK_AIM: f64 = 0.5;
 const SPARK_V: Span = [150.0, 400.0];
 const SPARK_LIFE: Span = [0.12, 0.35];
-const CRESCENT_PX: f64 = 500.0;
-const SPARK_PX: f64 = 10.0;
-const MOTE_PX: f64 = 4.0;
 #[derive(Clone)]
 struct Arc {
     cx: f64,
@@ -185,18 +181,16 @@ fn extent(o: &Opts) -> Extent {
     let tip = band(&end, [s.span; 2], [end.r; 2]);
     let aim = heading(&end, [s.span, s.span + 0.05]);
     body = body.union(sparkle_reach(-tip.l, -tip.t, o.num("glint") * OUT_BACK_PEAK));
-    let mut e = body.union(halo_reach(body, CRESCENT_PX, o.num("crescent_glow")));
-    let (sg, mut bits, mut px) = (o.num("sparks_glow"), Extent::ZERO, 0.0);
+    let mut e = body;
+    let mut bits = Extent::ZERO;
     if on("cut_sparks") {
         bits = super::lib_::spark_reach(xs(tip), ys(tip), [aim[0] - SPARK_AIM, aim[1] + SPARK_AIM], SPARK_V, [0.0; 2], SPARK_LIFE[1]);
-        px += SPARK_PX * o.num("cut_sparks");
     }
     if on("shavings") {
         bits = bits.union(bounds::mote(&shave_fly(&s, s.r, 0.3), SHAVE_SIZE));
-        px += MOTE_PX * o.num("shavings");
     }
     e = e.union(bits);
-    e.union(halo_reach(bits, px, sg))
+    e.union(bits)
 }
 
 fn draw_slash(p: &mut Painter, s: &Arc, t: f64) {

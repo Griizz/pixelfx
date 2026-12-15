@@ -2,7 +2,7 @@
 // and a glint, the floor frosting behind) is adapted from Sprite Fusion's open-source ice
 // (https://www.spritefusion.com/pixel-art-vfx/ice), MIT License, Copyright (c) 2026 Hugo Duprez.
 use super::lib_::{blade, blade_reach, centroid_reach, end_by, pane_centres, sparkle_r, split_poly, BladeOpts, Pane, PaneEv, Panes};
-use pixelfx::core::bounds::{bits, dust, flake, flight, halo_reach, reach, shard, twinkle, Fly};
+use pixelfx::core::bounds::{bits, dust, flake, flight, reach, shard, twinkle, Fly};
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -68,11 +68,6 @@ const GROW_MAX: f64 = 1.16;
 // the frost: dots up to `FROST_UP` and down `FROST_DOWN` (scale; least)
 const FROST_UP: f64 = 2.6;
 const FROST_DOWN: [f64; 2] = [2.0, 4.0];
-// the pixels of each light source that can sit within one block of the halo's cells: the frost line, the blades, the
-// pieces and glints of the shatter
-const WAVE_PX: f64 = 200.0;
-const SPIKES_PX: f64 = 800.0;
-const DEBRIS_PX: f64 = 200.0;
 // the start puff, the streaks and flakes at the head, the vapour at the head: (start across, up, speed, life, size)
 type Ranges6 = ([f64; 2], [f64; 2], [f64; 2], [f64; 2], [f64; 2], [f64; 2]);
 const START_PUFF: Ranges6 = ([0.0, 6.0], [0.0, 3.0], [10.0, 60.0], [2.0, 12.0], [0.4, 0.7], [2.0, 3.2]);
@@ -293,9 +288,9 @@ fn extent(o: &Opts) -> Extent {
     let wink = Fly::at(0.0, -1.0, WINK.1[1]).speed([0.0; 2], [-WINK.0; 2]);
     let winks = debris.plus(twinkle(&wink, WINK.2[1]));
     e = e.union(winks);
-    e = e.union(halo_reach(frost.union(streaks), WAVE_PX, o.num("wave_glow")));
-    e = e.union(halo_reach(spikes, SPIKES_PX, o.num("spikes_glow")));
-    e.union(halo_reach(pieces_lit.union(winks), DEBRIS_PX, o.num("debris_glow")))
+    e = e.union(frost.union(streaks));
+    e = e.union(spikes);
+    e.union(pieces_lit.union(winks))
 }
 
 struct BladeDef {

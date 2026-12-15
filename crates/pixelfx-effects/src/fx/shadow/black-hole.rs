@@ -1,7 +1,7 @@
 // The dithered tone ramp and the brighter, bluer approaching side are adapted from Sprite Fusion's open-source
 // black-hole (https://www.spritefusion.com/pixel-art-vfx/black-hole), MIT License, Copyright (c) 2026 Hugo Duprez.
 use super::lib_::unlight;
-use pixelfx::core::bounds::{box_reach, glow_reach, halo_reach, rect, reach, sweep, trace};
+use pixelfx::core::bounds::{box_reach, glow_reach, rect, reach, sweep, trace};
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -58,11 +58,6 @@ const BANDS: [Band; 4] = [
 const ROUT: f64 = 60.0;
 // the glow pooled on the floor: (y, radius, strength)
 const FLOOR_GLOW: (f64, f64, f64) = (-1.0, 44.0, 0.12);
-// the lit pixels of the disk that can sit within one block of the halo's cells
-const DISK_PX: f64 = 2500.0;
-// the same for a visible mote's streak and a piece of debris (streak, trail and rock), as shares of a block's worth
-const MOTE_PX: f64 = 1.6;
-const DEBRIS_PX: f64 = 7.0;
 // the disk's shader box: half-width past the outer band, half-height
 const HOLE_W: f64 = ROUT + 2.0;
 const HOLE_H: f64 = 42.0;
@@ -180,9 +175,9 @@ fn hole(p: &mut Painter, c: &[u32], t: f64, pulse: f64, tilt: f64, bright: f64, 
 
 // the glows behind the disk, the disk's own box, and what flies round it
 fn extent(o: &Opts) -> Extent {
-    let (dg, bg) = (o.num("disk_glow"), o.num("debris_glow"));
+    let dg = o.num("disk_glow");
     let floor = glow_reach(0.0, FLOOR_GLOW.0, FLOOR_GLOW.1, FLOOR_GLOW.2 * dg);
-    let disk = halo_reach(box_reach(-HOLE_W, Y - HOLE_H, HOLE_W, Y + HOLE_H), DISK_PX, dg);
+    let disk = box_reach(-HOLE_W, Y - HOLE_H, HOLE_W, Y + HOLE_H);
     // pebbles: from the floor to a spot near the disk's rim, arcing over the way (the height is linear in the
     // target's, so its ends decide); their dust is a disc over the floor
     let mut y = [f64::INFINITY, f64::NEG_INFINITY];
@@ -202,8 +197,7 @@ fn extent(o: &Opts) -> Extent {
     let (a, b) = (DEBRIS_RHO.1, DEBRIS_RHO.1 * SI + DEBRIS_HGT);
     let spot = rect([-(a * c + b * s), a * c + b * s], [Y - (a * s + b * c), Y + (a * s + b * c)]);
     let debris = spot.grow(DEBRIS_LEN.0 + DEBRIS_LEN.1 + 1.0);
-    // the streaks and rocks throw the light, half of what flies sitting in one block of cells
-    let flying = halo_reach(motes.union(debris), (o.num("motes") * MOTE_PX + o.num("debris") * DEBRIS_PX) * 0.5, bg);
+    let flying = motes.union(debris);
     floor.union(disk).union(pebbles).union(flying)
 }
 

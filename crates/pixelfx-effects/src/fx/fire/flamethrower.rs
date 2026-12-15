@@ -1,7 +1,7 @@
 // The flame-puff, smoke and spark recipe is adapted from Sprite Fusion's open-source explosion
 // (https://www.spritefusion.com/pixel-art-vfx/explosion), MIT License, Copyright (c) 2026 Hugo Duprez.
 use super::lib_::{between, drift, fire_puff, flame_tongue, hot_first, looped, pnoise, puff_r, smoke_puff, smoke_r, solid, spark, tongue_box, NoiseFor, Span, LAYERS, SPARK_R};
-use pixelfx::core::bounds::{self, box_reach, halo_reach, Fly};
+use pixelfx::core::bounds::{self, box_reach, Fly};
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -107,10 +107,6 @@ const BLOB_SIZE: Span = [1.6, 2.6];
 const BLOB_PULL: (f64, f64, f64) = (200.0, 2.0, 1.0);
 // the smoke spat at the cough: how long, where, how far it drifts (across, up), size
 const SPIT: (f64, f64, f64, f64, f64) = (0.7, 8.0, 20.0, 18.0, 3.0);
-// the pixels of the jet, of the tip with its drops, and of the sparks that can sit in one block of the halo's cells
-const JET_PX: f64 = 500.0;
-const TIP_PX: f64 = 300.0;
-const SPARK_PX: f64 = 60.0;
 // the flow is at most this
 const FLOW_MAX: f64 = 1.0 + SURGE;
 
@@ -163,7 +159,7 @@ fn extent(o: &Opts) -> Extent {
     e = e.union(blob.grow(puff_r(BLOB_SIZE[1])));
     sparks = sparks.union(blob.grow(puff_r(BLOB_SIZE[1])));
     e = e.union(Extent::new(-SPIT.1, SPIT.0 * SPIT.3, SPIT.1 + SPIT.0 * SPIT.2, 0.0).grow(smoke_r(SPIT.4, false)));
-    e.union(halo_reach(jet, JET_PX, o.num("jet_glow"))).union(halo_reach(tip, TIP_PX, o.num("tip_glow"))).union(halo_reach(sparks, SPARK_PX, o.num("sparks_glow")))
+    e.union(jet).union(tip).union(sparks)
 }
 
 

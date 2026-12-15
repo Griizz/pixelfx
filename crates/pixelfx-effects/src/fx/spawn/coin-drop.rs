@@ -1,7 +1,7 @@
 // The coin's spin (squashed toward its edge), glints and burst of light, and the soft smoke of the poof, follow
 // Sprite Fusion's open-source pickup (https://www.spritefusion.com/pixel-art-vfx/pickup), MIT License,
 // Copyright (c) 2026 Hugo Duprez.
-use pixelfx::core::bounds::{drift, dust, halo_reach, reach, sweep, twinkle, Fly};
+use pixelfx::core::bounds::{drift, dust, reach, sweep, twinkle, Fly};
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -72,10 +72,6 @@ const PUFF_SWELL: [f64; 2] = [0.6, 0.6];
 const PUFF_BODY: [(f64, f64, f64); 2] = [(0.15, 0.2, 1.0), (-0.06, -0.08, 0.86)];
 const FLASH: [f64; 2] = [8.0, 2.0];
 const FLASH_FLARE: f64 = 16.0;
-// the pixels one block of the halo's cells can hold: the pop's flash and flare, a resting coin, a star's cross
-const POP_PX: f64 = 400.0;
-const COIN_PX: f64 = 15.0;
-const STAR_PX: f64 = 9.0;
 const SPARK_V: [f64; 2] = [50.0, 120.0];
 const SPARK_LIFE: [f64; 2] = [0.3, 0.6];
 const SPARK_SIZE: [f64; 2] = [0.8, 1.8];
@@ -240,7 +236,7 @@ fn coin_span(o: &Opts) -> ([f64; 2], [f64; 2]) {
 fn extent(o: &Opts) -> Extent {
     let at = |r: f64| reach(0.0, CY, r);
     let pop = at(FLASH[0] + FLASH[1]).union(at(FLASH_FLARE));
-    let mut e = pop.union(halo_reach(pop, POP_PX, o.num("coins_glow")));
+    let mut e = pop;
     let rm = PUFF_R[1] * o.num("puff_size") * (PUFF_SWELL[0] + PUFF_SWELL[1]);
     let f = Fly::at(0.0, CY, PUFF_LIFE[1]).x(-PUFF_AT, PUFF_AT).y(-PUFF_AT, PUFF_AT).speed([-PUFF_V[1], PUFF_V[1]], [-PUFF_V[1] * PUFF_FLAT - PUFF_LIFT, PUFF_V[1] * PUFF_FLAT - PUFF_LIFT]);
     let body = PUFF_BODY.iter().fold(Extent::ZERO, |e, b| e.union(reach(b.0 * rm, b.1 * rm, b.2 * rm)));
@@ -248,7 +244,7 @@ fn extent(o: &Opts) -> Extent {
     if o.num("sparks") > 0.0 {
         let f = Fly::at(0.0, CY, SPARK_LIFE[1]).polar([0.0, TAU], SPARK_V).push([0.0; 2], [-SPARK_LIFT; 2]);
         let part = twinkle(&f, SPARK_SIZE[1]);
-        e = e.union(part).union(halo_reach(part, STAR_PX * o.num("sparks"), o.num("sparks_glow")));
+        e = e.union(part);
     }
     let (x, y) = coin_span(o);
     // what a coin is, wherever it is: its sprite
@@ -261,8 +257,8 @@ fn extent(o: &Opts) -> Extent {
         .union(dust(&Fly::over([-HIT_DUST_X, HIT_DUST_X], [-0.5, -0.5], [-HIT_DUST_V[1], HIT_DUST_V[1]], [-HIT_DUST_UP[1], -HIT_DUST_UP[0]], HIT_DUST_LIFE[1]), HIT_DUST_SIZE[1]));
     // the coins, their sparkles and the stars they throw light the scene
     let coins = sweep(coin.union(sparkles), x, y);
-    e = e.union(sweep(coin, x, y)).union(sweep(rest, x, [0.0, 0.0])).union(halo_reach(coins, COIN_PX * o.num("coins"), o.num("coins_glow")));
-    e.union(halo_reach(sweep(stars, x, [0.0, 0.0]), STAR_PX * (o.num("sparks").max(6.0)), o.num("sparks_glow")))
+    e = e.union(sweep(coin, x, y)).union(sweep(rest, x, [0.0, 0.0])).union(coins);
+    e.union(sweep(stars, x, [0.0, 0.0]))
 }
 
 fn draw_coin(p: &mut Painter, cc: &[u32], pal: &[(char, u32)], x: f64, y: f64, ph: f64) {

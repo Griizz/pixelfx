@@ -2,7 +2,7 @@
 // Fusion's open-source black-hole (https://www.spritefusion.com/pixel-art-vfx/black-hole),
 // MIT License, Copyright (c) 2026 Hugo Duprez.
 use super::lib_::back_peak;
-use pixelfx::core::bounds::{bits, box_reach, dust, ellipse_reach, glow_radius, halo_reach, mote, reach, rect, smoke, spark, sweep, twinkle, Fly};
+use pixelfx::core::bounds::{bits, box_reach, dust, ellipse_reach, glow_radius, mote, reach, rect, smoke, spark, sweep, twinkle, Fly};
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -68,11 +68,6 @@ const RADIUS_SURGE: f64 = 0.1;
 const RADIUS_SWELL: f64 = 0.1;
 const RADIUS_SHUT: f64 = 1.1;
 const LIP_WOBBLE: [f64; 2] = [0.05, 0.035];
-// the pixels one block of the halo's cells can hold: the rift, its lip, rings and pillar; the sparks and stars at the burst; a wisp
-const PORTAL_PX: f64 = 1500.0;
-const SPARK_PX: f64 = 8.0;
-const STAR_PX: f64 = 9.0;
-const WISP_PX: f64 = 30.0;
 const LIP_OUT: (f64, f64) = (1.2, 1.0);
 const RING_FLAT: f64 = 0.62;
 const SWIRL_R: f64 = 1.5;
@@ -413,7 +408,7 @@ fn extent(o: &Opts) -> Extent {
     let rm = w * back_peak(RADIUS_BACK).max(1.0 + RADIUS_WOBBLE + RADIUS_SURGE).max(1.0 + RADIUS_SWELL).max(RADIUS_SHUT);
     let lip = 1.0 + LIP_WOBBLE[0] + LIP_WOBBLE[1];
     let (lrx, lry) = (rm * lip + LIP_OUT.0, rm * SY * lip + LIP_OUT.1);
-    let (portal_k, wisps_k, sparks_k) = (o.num("portal_glow"), o.num("wisps_glow"), o.num("sparks_glow"));
+    let portal_k = o.num("portal_glow");
     let mut e = box_reach(-rm - 2.0, -rm * SY - 2.0, rm + 2.0, rm * SY + 2.0).union(ellipse_reach(0.0, 0.0, lrx, lry));
     // the rift, its lip, the slit, the rings, the swirls, the streaks pulled in and the pillar light the scene
     let mut portal = e;
@@ -505,7 +500,7 @@ fn extent(o: &Opts) -> Extent {
         let (cx, cy, v) = wisp_span([-PI / 2.0 - spread, -PI / 2.0 + spread], [-WISP_X, WISP_X]);
         let body = rect(cx, cy);
         let part = body.grow(WISP_DRAW + 2.0);
-        e = e.union(part).union(halo_reach(part, WISP_PX * wn, wisps_k));
+        e = e.union(part);
         let (kx, ky) = (WISP_END_SP[1] + WISP_END_KEEP * v[0], WISP_END_SP[1] + WISP_END_KEEP * v[1]);
         let part = spark(&Fly::over(cx, cy, [-kx, kx], [-ky, ky], WISP_END_LIFE), 0.0);
         spark_src = spark_src.union(part);
@@ -518,8 +513,7 @@ fn extent(o: &Opts) -> Extent {
         let mt = Fly::over(cx, cy, [-v[0] * WISP_MOTE.0 - WISP_MOTE.1, v[0] * WISP_MOTE.0 + WISP_MOTE.1], [-v[1] * WISP_MOTE.0 - WISP_MOTE.1, v[1] * WISP_MOTE.0 + WISP_MOTE.1], WISP_MOTE.2);
         e = e.union(mote(&mt, 0.6));
     }
-    let n_sparks = SPARK_PX * (o.num("burst_sparks") + 8.0 + 18.0) + STAR_PX * (o.num("stars") + 9.0);
-    e.union(halo_reach(portal, PORTAL_PX, portal_k)).union(halo_reach(spark_src, n_sparks, sparks_k))
+    e.union(portal).union(spark_src)
 }
 
 impl Portal {

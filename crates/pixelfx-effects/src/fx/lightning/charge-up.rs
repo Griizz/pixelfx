@@ -2,7 +2,7 @@
 //! it) and the release (flash, rings, a spray of motes and stars) follow Sprite Fusion's open-source energy charge
 //! (https://www.spritefusion.com/pixel-art-vfx/energy), MIT License, Copyright (c) 2026 Hugo Duprez.
 use super::lib_::{crackle, stroke, stroke_margin, zigzag, zigzag_dev, zigzag_fan, StrokeOpts, CRACKLE_MARGIN};
-use pixelfx::core::bounds::{glow_reach, halo_reach, mote, reach, smoke, spark, twinkle, Fly};
+use pixelfx::core::bounds::{glow_reach, mote, reach, smoke, spark, twinkle, Fly};
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -88,10 +88,6 @@ const SKIN_JAG: f64 = 0.4;
 const SKIN_FORKS: f64 = 0.3;
 // the light the charge throws on the floor behind it has no drawn source: it stays a raw glow
 const BACK_GLOW: f64 = 40.0;
-// the pixels each group can put inside one block of the halo's cells: the core with its arcs and streaks; the bolts,
-// ring and sparks of the release
-const CHARGE_PX: f64 = 400.0;
-const RELEASE_PX: f64 = 1500.0;
 // the release: flare, flash disc, the sparks (speed, slowed downward, life, size), the
 // stars, the smoke (spread, rise, life, delay, size)
 const FLARE: f64 = 46.0;
@@ -129,7 +125,7 @@ fn extent(o: &Opts) -> Extent {
     let a = o.actor().unwrap();
     let (core, ring, reach_k) = (o.num("core"), o.num("ring"), o.num("bolt_reach"));
     let sky = |e: Extent, bottom: f64| e.intersect(Extent::new(1e9, 1e9, 1e9, bottom));
-    let (charge_k, release_k) = (o.num("charge_glow"), o.num("release_glow"));
+    let charge_k = o.num("charge_glow");
     let mut e = Extent::new(1.0 - a.x, 1.0 - a.y, a.x + a.w + 1.0, a.y + a.h + 1.0);
     // the core (it jitters a pixel) with its beats, skin arc and the last crackles
     let mut charge = Extent::ZERO;
@@ -162,7 +158,7 @@ fn extent(o: &Opts) -> Extent {
     if o.num("smoke") >= 1.0 {
         e = e.union(smoke(&Fly::at(CX, CY, SMOKE_LIFE[1] + SMOKE_DELAY[1]).x(-SMOKE_X, SMOKE_X).y(-SMOKE_Y, SMOKE_Y).speed([-SMOKE_VX, SMOKE_VX], [-SMOKE_VY[1], -SMOKE_VY[0]]), SMOKE_SIZE[1], false));
     }
-    e.union(halo_reach(charge, CHARGE_PX, charge_k)).union(halo_reach(rel, RELEASE_PX, release_k))
+    e.union(charge).union(rel)
 }
 
 // the silhouette's edge pixels (JS caches it per mask)

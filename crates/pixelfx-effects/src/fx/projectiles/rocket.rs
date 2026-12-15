@@ -1,7 +1,7 @@
 // The spark and fire-ball recipes are adapted from Sprite Fusion's open-source explosion
 // (https://www.spritefusion.com/pixel-art-vfx/explosion), MIT License, Copyright (c) 2026 Hugo Duprez.
 use super::lib_::{beat, cloud, pixel_shape, spark, spark_r, wake, wake_reach, CloudOpts, CloudPuff, PixelShape};
-use pixelfx::core::bounds::{box_reach, glow_reach, halo_reach, rect, sweep};
+use pixelfx::core::bounds::{box_reach, glow_reach, rect, sweep};
 use pixelfx::core::fx::Step;
 use pixelfx::core::js;
 use pixelfx::core::*;
@@ -110,11 +110,6 @@ const SPARK_LEN: f64 = 9.0;
 // the lights with no drawn source, at the jet's strength: the smoke glowing from inside behind the flame and the warm
 // pool round the tail (x, row, radius, strength, how much of the jet's flicker it takes)
 const GLOWS: [[f64; 5]; 2] = [[-6.0, 0.0, 26.0, 0.24, 1.0], [-10.0, 0.0, 60.0, 0.28, 1.0]];
-// the most pixels that sit within one block of the halo's cells: the jet, a tongue, an ember, a spark's line
-const JET_PX: f64 = 100.0;
-const TONGUE_PX: f64 = 40.0;
-const EMBER_PX: f64 = 6.0;
-const SPARK_PX: f64 = 8.0;
 
 // y -3..3 → the body, seam and paint characters
 fn body(y: f64) -> char {
@@ -241,7 +236,7 @@ fn extent(o: &Opts) -> Extent {
     let (w, h) = (SHIP.rows[0].len() as f64, SHIP.rows.len() as f64);
     let jg = o.num("jet_glow");
     let jet = box_reach(NOZZLE - j0 * fl - 2.0, -BOB + 0.5 - 6.0, NOZZLE, BOB + 0.5 + 6.0);
-    let mut e = rect([SHIP.x0, SHIP.x0 + w], [SHIP.y0 - BOB, SHIP.y0 + h + BOB]).union(jet).union(halo_reach(jet, JET_PX, jg));
+    let mut e = rect([SHIP.x0, SHIP.x0 + w], [SHIP.y0 - BOB, SHIP.y0 + h + BOB]).union(jet);
     if o.num("smoke_puffs") > 0.0 {
         let life = SMOKE_LIFE[1];
         let rows = [-BOB - SMOKE_ROW, BOB + SMOKE_ROW];
@@ -255,12 +250,12 @@ fn extent(o: &Opts) -> Extent {
         let at = NOZZLE - j0 * EMBER_X;
         let embers = wake_reach([at, at], [-BOB, BOB], [-EMBER_V[1], -EMBER_V[0]], EMBER_VY, EMBER_LIFE[1], v, EMBER_DRAG, EMBER_FALL);
         let embers = embers.intersect(cull(left + 2.0)).grow(1.0);
-        e = e.union(embers).union(halo_reach(embers, EMBER_PX, jg));
+        e = e.union(embers);
     }
     if o.num("tongues") > 0.0 {
         let tongues = wake_reach([NOZZLE - j0 * TONGUE_X[1], NOZZLE - j0 * TONGUE_X[0]], [-BOB - TONGUE_ROW, BOB + TONGUE_ROW], [-TONGUE_V[1], -TONGUE_V[0]], [-TONGUE_VY, TONGUE_VY], TONGUE_LIFE[1], v, TONGUE_DRAG, TONGUE_FALL);
         let tongues = tongues.grow(TONGUE_R + 1.0);
-        e = e.union(tongues).union(halo_reach(tongues, TONGUE_PX, jg));
+        e = e.union(tongues);
     }
     for (i, sh) in SHED.iter().enumerate() {
         if i == 0 && o.num("sparks") <= 0.0 {
@@ -269,7 +264,7 @@ fn extent(o: &Opts) -> Extent {
         let row = [-BOB - sh.row, BOB + sh.row];
         let sparks = wake_reach([NOZZLE - j0 * sh.x[1], NOZZLE - sh.x[0]], row, [-sh.vx[1], -sh.vx[0]], sh.vy, sh.life[1], v, sh.drag, sh.fall);
         let sparks = sparks.intersect(cull(left + 10.0)).grow(spark_r(SPARK_LEN));
-        e = e.union(sparks).union(halo_reach(sparks, SPARK_PX, jg));
+        e = e.union(sparks);
     }
     for (i, [dx, y, r, k, flicker]) in GLOWS.into_iter().enumerate() {
         // the first light sits behind the jet's tail

@@ -2,7 +2,7 @@
 // black-hole (https://www.spritefusion.com/pixel-art-vfx/black-hole), the sparks, rings and smoke from his explosion,
 // MIT License, Copyright (c) 2026 Hugo Duprez.
 use super::lib_::{attract, black_star, puff_reach, ring_fast, shard, unlight, PuffLight, Puffs, PuffsOpts, PK};
-use pixelfx::core::bounds::{self, halo_reach, reach, rect, Fly};
+use pixelfx::core::bounds::{self, reach, rect, Fly};
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -91,19 +91,6 @@ const CHARGE_RING: [f64; 2] = [3.0, 74.0];
 const FLASH: f64 = 36.0;
 const STAR_L: f64 = 60.0;
 const SPHERE_FLAME: f64 = 12.0;
-// the lit pixels that can sit within one block of the halo's cells: the sphere's rim and flames, the flash, a shock
-// ring, the charge's ring and core, a charge mote, the star's edge; a shard, a spark, an ember and a flame puff of the
-// debris; a pop spark and ember
-const SPHERE_PX: f64 = 450.0;
-const FLASH_PX: f64 = 3500.0;
-const RING_PX: f64 = 400.0;
-const CHARGE_PX: f64 = 120.0;
-const MOTE_PX: f64 = 80.0;
-const STAR_PX: f64 = 120.0;
-const SHARD_PX: f64 = 5.0;
-const SPARK_PX: f64 = 3.0;
-const EMBER_PX: f64 = 1.0;
-const FLAME_PX: f64 = 20.0;
 // the burn: flames (speed, lift, life, size), soot (rise, life, size, sideways speed), sparks and embers (rise, life,
 // sideways speed), and the dust under the shock ring, and the wisps shards shed
 const BURN_FLAME: [f64; 8] = [10.0, 35.0, 10.0, 30.0, 0.25, 0.45, 1.2, 2.2];
@@ -180,22 +167,21 @@ fn extent(o: &Opts) -> Extent {
         // under 70 - d), plus the little speed it still has
         .union(puff_reach(PK::SOOT, &Fly::over([-PUSH[1] - PUSH_OWN, PUSH[1] + PUSH_OWN], [Y - PUSH[1] - PUSH_OWN, Y + PUSH[1] + PUSH_OWN], [0.0; 2], [0.0; 2], 0.0), COLUMN[9]));
     let dust = bounds::dust(&Fly::over([-rf - 2.0, rf + 2.0], [-DUST_Y[1], -DUST_Y[0]], [-DUST_V[1], DUST_V[1]], [-DUST_VY[1], -DUST_VY[0]], DUST_LIFE[1]), DUST_SIZE[1]);
-    let (bg, dg, cg) = (o.num("blast_glow"), o.num("debris_glow"), o.num("collapse_glow"));
     let pop_sparks = bounds::spark(&spray(0.0, [POP_SPARK[0], POP_SPARK[1]], POP_SPARK[4], POP_SPARK[3]), 0.0);
     let pop_embers = bounds::ember(&spray(0.0, [POP_EMBER[0], POP_EMBER[1]], POP_EMBER[4] + PUSH[0] * 0.3, POP_EMBER[3]), 1.0);
     let thrown_sparks = bounds::spark(&spray(rs * RIM_SPARK, [SPARK[0], SPARK[1]], SPARK[4], SPARK[3]), 0.0).union(bounds::spark(&spray(big, [BURN_SPARK[0], BURN_SPARK[1]], BURN_SPARK[4], BURN_SPARK[3]), 0.0));
-    let lit_by = halo_reach(reach(0.0, Y, big + SPHERE_FLAME * 1.5 + 3.0), SPHERE_PX, bg)
-        .union(halo_reach(reach(0.0, Y, FLASH + 1.5), FLASH_PX, bg))
-        .union(halo_reach(rings, RING_PX, bg))
-        .union(halo_reach(charge, CHARGE_PX, bg))
-        .union(halo_reach(motes, MOTE_PX * o.num("charge"), bg))
-        .union(halo_reach(streaks, STAR_PX, bg))
-        .union(halo_reach(flames, FLAME_PX * (o.num("flames") + 12.0), bg))
-        .union(halo_reach(shards, SHARD_PX * o.num("shards"), dg))
-        .union(halo_reach(thrown_sparks, SPARK_PX * o.num("sparks"), dg))
-        .union(halo_reach(embers, EMBER_PX * o.num("embers"), dg))
-        .union(halo_reach(pop_sparks, SPARK_PX * o.num("pop_sparks"), cg))
-        .union(halo_reach(pop_embers, EMBER_PX * 14.0, cg));
+    let lit_by = reach(0.0, Y, big + SPHERE_FLAME * 1.5 + 3.0)
+        .union(reach(0.0, Y, FLASH + 1.5))
+        .union(rings)
+        .union(charge)
+        .union(motes)
+        .union(streaks)
+        .union(flames)
+        .union(shards)
+        .union(thrown_sparks)
+        .union(embers)
+        .union(pop_sparks)
+        .union(pop_embers);
     body.union(charge).union(rings).union(motes).union(streaks).union(wisps).union(sparks).union(embers).union(shards).union(wisp).union(flames).union(ends).union(smoke).union(dust).union(lit_by)
 }
 

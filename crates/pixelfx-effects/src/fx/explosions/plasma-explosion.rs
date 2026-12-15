@@ -1,7 +1,7 @@
 // The release (flash, rings, flare, light) and the arcs are adapted from Sprite Fusion's open-source energy
 // (https://www.spritefusion.com/pixel-art-vfx/energy), MIT License, Copyright (c) 2026 Hugo Duprez.
 use super::lib_::{cull, fan, Pen, Roll};
-use pixelfx::core::bounds::{self, ellipse_reach, halo_reach, reach, Fly};
+use pixelfx::core::bounds::{self, ellipse_reach, reach, Fly};
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -101,25 +101,24 @@ fn extent(o: &Opts) -> Extent {
     let pen = Pen::cull(X0, Y0, X1, Y1);
     let (ball, ring) = (o.num("ball"), o.num("ring"));
     let rs = SHELL[0] + SHELL[1] * ball;
-    let (bg, rg, ag, sg) = (o.num("plasma_ball_glow"), o.num("rings_glow"), o.num("arcs_glow"), o.num("sparks_glow"));
     let blast = reach(0.0, 0.0, js::max(rs + SHELL_PAD, FLASH_R)).union(reach(0.0, 0.0, FLARE_L + 1.0));
-    let mut e = blast.union(halo_reach(blast, 300.0, bg));
+    let mut e = blast;
     let (big, small) = (RING[0] + RING[1] * ring, RING2[0] + RING2[1] * ring);
     let band = BAND[0] + BAND[1] * ring;
     let rings = reach(0.0, 0.0, big + RING_W + 1.0).union(reach(0.0, 0.0, small + RING2_W + 1.0)).union(ellipse_reach(0.0, BAND[2], band, band * BAND[3]));
-    e = e.union(rings).union(halo_reach(rings, 400.0, rg));
+    e = e.union(rings);
     // arcs strike from the middle (and fork off), and crawl over the shell; each is a line with a glow of 5
     let main = ARC_L[1] + stray(ARC_L[1], ARC_JAG[0], ARC_JAG[1]);
     let fork = FORK[0] + stray(FORK[0], FORK[1], FORK[2]);
     let chord = 2.0 * rs * js::sin(CRAWL[0] / 2.0);
     let arcs = reach(0.0, 0.0, main + fork + 1.5).union(reach(0.0, 0.0, rs + stray(chord, CRAWL[1], CRAWL[2]) + 1.5));
-    e = e.union(arcs).union(halo_reach(arcs, 40.0, ag));
+    e = e.union(arcs);
     // the blast's motes and flakes, and the shell's sparkles
     if o.num("motes") > 0.0 {
         let f = fan([0.0, 0.0], [0.0, TAU], [MOTE_AT; 2], MOTE_SP, 1.0, 0.0, MOTE_LIFE[1]);
         let over = js::max(js::min(16.0, 0.5 + MOTE_SP[1] * 0.026) * MOTE_SIZE[1], 2.5 + MOTE_SIZE[1]) + 0.5;
         let motes = pen.clip(bounds::mote(&f, MOTE_SIZE[1]), over);
-        e = e.union(motes).union(halo_reach(motes, 3.0, sg));
+        e = e.union(motes);
     }
     if o.num("flakes") > 0.0 {
         let f = fan([0.0, 0.0], [0.0, TAU], [FLAKE_AT; 2], FLAKE_SP, 1.0, 0.0, FLAKE_LIFE[1]);
@@ -127,7 +126,7 @@ fn extent(o: &Opts) -> Extent {
     }
     let sparkle = Fly::over([-rs, rs], [-rs, rs], [-STAR_V[1], STAR_V[1]], [-STAR_V[1], STAR_V[1]], STAR_LIFE[1]);
     let sparkles = pen.clip(bounds::twinkle(&sparkle, STAR_SIZE[1]), 4.0 + 2.0 * js::round(STAR_SIZE[1]) + 0.5);
-    e = e.union(sparkles).union(halo_reach(sparkles, 3.0, bg));
+    e = e.union(sparkles);
     e
 }
 

@@ -1,7 +1,7 @@
 //! The bolt's forked shape, its halo-body-core inking and its flicker follow Sprite Fusion's open-source
 //! lightning (https://www.spritefusion.com/pixel-art-vfx/lightning), MIT License, Copyright (c) 2026 Hugo Duprez.
 use super::lib_::{crackle, flight, flight_reach, spark, stroke, stroke_margin, zigzag, zigzag_reach, StrokeOpts, CRACKLE_MARGIN, FLOOR0, SPARK_TRAIL};
-use pixelfx::core::bounds::{glow_reach, halo_reach, reach, Fly};
+use pixelfx::core::bounds::{glow_reach, reach, Fly};
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -101,11 +101,6 @@ const BOLT_X0: f64 = 4.0;
 const BOLT_X1: f64 = 24.0;
 const BOLT_JAG: f64 = 0.22;
 const BOLT_FORKS: f64 = 0.7;
-// the pixels each group can put inside one block of the halo's cells: the lit part of the cloud with its belly
-// discharge; the bolt (a spark's line each)
-const CLOUD_PX: f64 = 600.0;
-const BOLT_PX: f64 = 350.0;
-const SPARK_PX: f64 = 8.0;
 const SPARK_LIFE: [f64; 2] = [0.25, 0.6];
 const SPARK_SPREAD: f64 = 1.3;
 const SPARK_V: [f64; 2] = [60.0, 200.0];
@@ -114,7 +109,7 @@ const SPARK_V: [f64; 2] = [60.0, 200.0];
 // slant moves it sideways), the belly discharge, the bolt and the floor sparks
 fn extent(o: &Opts) -> Extent {
     let (boil, slant) = (o.num("boil"), o.num("slant").abs());
-    let (cloud_k, bolt_k) = (o.num("cloud_glow"), o.num("bolt_glow"));
+    let cloud_k = o.num("cloud_glow");
     let mut e = Extent::new(-W0, -H0, W0 + GW as f64, 0.0).union(glow_reach(0.0, SKY_GLOW[0], SKY_GLOW[1], (SKY_GLOW[2] + SKY_GLOW[3]) * cloud_k));
     let mut lit_src = Extent::ZERO;
     let mut bolt = Extent::ZERO;
@@ -163,7 +158,7 @@ fn extent(o: &Opts) -> Extent {
         let f = Fly::at(-BOLT_X1, -1.0, SPARK_LIFE[1]).x(0.0, 2.0 * BOLT_X1).polar([-PI / 2.0 - SPARK_SPREAD, -PI / 2.0 + SPARK_SPREAD], SPARK_V);
         bolt = bolt.union(flight_reach(&f, &FLOOR0).grow(SPARK_TRAIL));
     }
-    e.union(halo_reach(lit_src, CLOUD_PX, cloud_k)).union(halo_reach(bolt, BOLT_PX + SPARK_PX * o.num("floor_sparks"), bolt_k))
+    e.union(lit_src).union(bolt)
 }
 
 fn vis() -> f64 {

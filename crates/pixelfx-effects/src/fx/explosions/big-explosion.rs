@@ -5,7 +5,7 @@ use super::lib_::{
     blazes, brands, column_reach, cull, dome, dome_reach, draft, draw_ps, fan, fire_group, fire_ramp, glow_dome, heat_ramp, plume_core, plume_reach, plume_top, pool, rock, rock_over, scorch, scorch_reach, slices, smoke_over, stone, trail,
     Column, ColumnOpts, DraftOpts, Pen, Plume, PlumeOpts, Rock, Rocks, Roll, Stone, TrailPt, NO_BOX, SPARK_R,
 };
-use pixelfx::core::bounds::{self, box_reach, ellipse_reach, glow_reach, halo_reach, reach, Fly};
+use pixelfx::core::bounds::{self, box_reach, ellipse_reach, glow_reach, reach, Fly};
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -164,11 +164,6 @@ const TOP_K: f64 = 0.45;
 const FLASH: [f64; 3] = [1.05, 0.06, 1.2];
 const RING_A: [f64; 3] = [0.45, 2.7, 3.0];
 const RING_B: [f64; 3] = [0.3, 1.6, 1.8];
-// the pixels that can sit within one block of the halo's cells: the blast's, a spark's line, a brand's ring, a rock
-const BLAST_PX: f64 = 1000.0;
-const SPARK_PX: f64 = 10.0;
-const BRAND_PX: f64 = 12.0;
-const ROCK_PX: f64 = 20.0;
 const DOME_R: [f64; 2] = [44.0, 38.0];
 const FLARE: [f64; 2] = [-14.0, 70.0];
 const SHOCK: [f64; 3] = [34.0, 80.0, 3.0];
@@ -356,10 +351,9 @@ fn extent(o: &Opts) -> Extent {
     e = e.union(glow_reach(0.0, 0.0, shock + SHOCK_GLOW, 0.35).intersect(box_reach(f64::NEG_INFINITY, -shock - SHOCK_GLOW - 1.0, f64::INFINITY, 1.0)));
     e = e.union(ellipse_reach(0.0, 0.5, BAND[0], BAND[0] * BAND[1])).union(scorch_reach(SCORCH[0], SCORCH[2]));
     e = e.union(box_reach(-FLOOR_LIGHT[0], 1.0 - FLOOR_LIGHT[1], FLOOR_LIGHT[0], 1.0 + FLOOR_LIGHT[1]));
-    let n_sparks = SPARK_N * POWER * kb * o.num("sparks") * 3.0 + EMBER_N * POWER * kb * o.num("embers");
-    e = e.union(halo_reach(lb, BLAST_PX, o.num("blast_glow")));
-    e = e.union(halo_reach(ls, SPARK_PX * n_sparks, o.num("sparks_glow")));
-    e.union(halo_reach(ld, BRAND_PX * o.num("brands") + ROCK_PX * rocks as f64, o.num("debris_glow")))
+    e = e.union(lb);
+    e = e.union(ls);
+    e.union(ld)
 }
 struct Flash {
     x: f64,

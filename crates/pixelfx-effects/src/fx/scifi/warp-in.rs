@@ -1,7 +1,7 @@
 // The column (bands of the ramp across it, strands, pulses scrolling along it, a guide thread before it lands,
 // rings riding it) is adapted from Sprite Fusion's open-source holy light
 // (https://www.spritefusion.com/pixel-art-vfx/holy-light), MIT License, Copyright (c) 2026 Hugo Duprez.
-use pixelfx::core::bounds::{drift, glow_radius, halo_reach, mote, rect, spark, twinkle, Fly};
+use pixelfx::core::bounds::{drift, glow_radius, mote, rect, spark, twinkle, Fly};
 use pixelfx::core::fx::Step;
 use pixelfx::core::js;
 use pixelfx::core::*;
@@ -102,18 +102,6 @@ const SCAN_W: f64 = 1.5;
 const SCAN_ARM: f64 = 2.0;
 const TARGET: [f64; 2] = [34.0, 12.0];
 const SLAM_ARM: f64 = 12.0;
-// the pixels that can sit within one block of the halo's cells: the column, a ring, the floor pool, the guide thread,
-// the scanline, the body as it is built, the slam's flare and wave, the snap's ring
-const COL_PX: f64 = 150.0;
-const RING_PX: f64 = 40.0;
-const POOL_PX: f64 = 60.0;
-const GUIDE_PX: f64 = 8.0;
-const SCAN_PX: f64 = 40.0;
-const BODY_PX: f64 = 120.0;
-const FLARE_PX: f64 = 40.0;
-const WAVE_PX: f64 = 60.0;
-// what is thrown up: a streak, a spark, a star, a mote
-const BIT_PX: f64 = 6.0;
 
 // what is spawned: ranges of start x and y (up), vx, vy (up), life and size
 struct Burst {
@@ -167,62 +155,60 @@ fn streak(f: &Fly) -> Extent {
 fn extent(o: &Opts) -> Extent {
     let a = o.actor().expect("warp-in needs an actor");
     let ww = o.num("width");
-    let (bg, lg, cg) = (o.num("beam_glow"), o.num("landing_glow"), o.num("closing_glow"));
-    let lit = |src: Extent, px: f64, k: f64| src.union(halo_reach(src, px, k));
     let wm = ww * (1.0 + OVER[0] + OVER[1]);
     let col = rect([-wm * HALO - 1.0, wm * HALO + 1.0], [TOP - 1.0, 0.0]).grow(1.0);
-    let mut e = lit(col, COL_PX, bg);
+    let mut e = col;
     // rings riding down it, ripples on the floor, the slam's wave, the snap's ring
     let rx = wm * RING[1] + RING[2];
-    e = e.union(lit(rect([-rx, rx], [TOP + RING[0] - RING[3], -1.0 + RING[3]]).grow(1.0), RING_PX, bg));
+    e = e.union(rect([-rx, rx], [TOP + RING[0] - RING[3], -1.0 + RING[3]]).grow(1.0));
     let pool = ww * POOL[0] + POOL[1];
-    e = e.union(lit(rect([-pool - 1.0, pool + 1.0], [-(POOL_ROWS as f64) - 1.0, POOL_ROWS as f64 + 1.0]), POOL_PX, bg));
+    e = e.union(rect([-pool - 1.0, pool + 1.0], [-(POOL_ROWS as f64) - 1.0, POOL_ROWS as f64 + 1.0]));
     let ring = |r: f64| rect([-r, r], [0.5 - FLAT * r, 0.5 + FLAT * r]).grow(1.0);
-    e = e.union(ring(ww * (FLOOR_RING[0] + FLOOR_RING[1]))).union(lit(ring(SHOCK), WAVE_PX, lg)).union(lit(ring(SNAP_RING[0] + SNAP_RING[1]), WAVE_PX, cg));
+    e = e.union(ring(ww * (FLOOR_RING[0] + FLOOR_RING[1]))).union(ring(SHOCK)).union(ring(SNAP_RING[0] + SNAP_RING[1]));
     // the guide thread and its target, the scanline and the body it builds
-    e = e.union(lit(rect([0.0, 0.0], [TOP, 0.0]).grow(1.0), GUIDE_PX, bg));
+    e = e.union(rect([0.0, 0.0], [TOP, 0.0]).grow(1.0));
     e = e.union(rect([-TARGET[0], TARGET[0]], [-FLAT * TARGET[0], FLAT * TARGET[0]]).grow(1.0));
     let sw = wm * SCAN_W;
-    e = e.union(lit(rect([-sw - 1.0, sw + 1.0], [a.y - 2.0, 1.0]).grow(1.0), SCAN_PX, bg));
+    e = e.union(rect([-sw - 1.0, sw + 1.0], [a.y - 2.0, 1.0]).grow(1.0));
     let body = rect([a.x - 1.0, a.x + a.w + 1.0], [a.y - 1.0, a.y + a.h + 1.0]);
-    e = e.union(lit(body.grow(SCAN_ARM + 1.0), BODY_PX, bg)).union(lit(rect([0.0, 0.0], [-2.0, -2.0]).grow(SLAM_ARM + 1.0), FLARE_PX, lg));
+    e = e.union(body.grow(SCAN_ARM + 1.0)).union(rect([0.0, 0.0], [-2.0, -2.0]).grow(SLAM_ARM + 1.0));
     // what is thrown up, and what of it throws light: the slam's (landing), the beam's and the scanline's (beam), the snap's (closing)
     let at = |b: &Burst, x: f64| Fly::over([-x, x], [-b.y[1], -b.y[0]], b.vx, [-b.vy[1], -b.vy[0]], b.life[1]);
     let mut ex = Extent::ZERO;
     if o.num("gather") > 0.0 {
         let g = rect([-GATHER_D[1], GATHER_D[1]], [-GATHER_D[1] * GATHER_SQ + AIM, AIM]).grow(STREAK_REACH);
-        ex = ex.union(lit(g, BIT_PX, lg));
+        ex = ex.union(g);
         let m = [-FLOOR_MIST.vx[1], FLOOR_MIST.vx[1]];
         let f = Fly::over([-FLOOR_MIST.x[1], FLOOR_MIST.x[1]], [-FLOOR_MIST.y[1], 0.0], m, [-FLOOR_MIST.vy[1], 0.0], FLOOR_MIST.life[1]);
         ex = ex.union(vapour(&f, FLOOR_MIST.size[1]));
     }
     if o.num("slam_sparks") > 0.0 {
         let f = Fly::over([-ww * SLAM_SPARK.2, ww * SLAM_SPARK.2], [-1.0, -1.0], [0.0; 2], [0.0; 2], SLAM_SPARK.3[1]).polar([-PI / 2.0 - SLAM_SPARK.0[1], -PI / 2.0 + SLAM_SPARK.0[1]], SLAM_SPARK.1);
-        ex = ex.union(lit(spark(&f, 0.0), BIT_PX, lg));
+        ex = ex.union(spark(&f, 0.0));
     }
     if o.num("slam_dust") > 0.0 {
         let f = Fly::over([-SLAM_DUST.x[1], SLAM_DUST.x[1]], [-SLAM_DUST.y[1], 0.0], [-SLAM_DUST.vx[1], SLAM_DUST.vx[1]], [-SLAM_DUST.vy[1], -SLAM_DUST.vy[0]], SLAM_DUST.life[1]);
         ex = ex.union(vapour(&f, SLAM_DUST.size[1]));
     }
-    ex = ex.union(lit(twinkle(&at(&SLAM_STARS, ww * SLAM_STAR_X), SLAM_STARS.size[1]), BIT_PX, lg));
-    ex = ex.union(lit(streak(&Fly::over([-wm * BEAM_STREAK_X, wm * BEAM_STREAK_X], [TOP + BEAM_STREAK.y[0], TOP + BEAM_STREAK.y[1]], [0.0; 2], BEAM_STREAK.vy, BEAM_STREAK.life[1])), BIT_PX, bg));
-    ex = ex.union(lit(twinkle(&at(&GLINT, wm * GLINT_X[1]), GLINT.size[1]), BIT_PX, bg));
+    ex = ex.union(twinkle(&at(&SLAM_STARS, ww * SLAM_STAR_X), SLAM_STARS.size[1]));
+    ex = ex.union(streak(&Fly::over([-wm * BEAM_STREAK_X, wm * BEAM_STREAK_X], [TOP + BEAM_STREAK.y[0], TOP + BEAM_STREAK.y[1]], [0.0; 2], BEAM_STREAK.vy, BEAM_STREAK.life[1])));
+    ex = ex.union(twinkle(&at(&GLINT, wm * GLINT_X[1]), GLINT.size[1]));
     ex = ex.union(vapour(&Fly::over([-PUFF.x[1], PUFF.x[1]], [-PUFF.y[1], 0.0], [-PUFF.vx[1], PUFF.vx[1]], [-PUFF.vy[1], -PUFF.vy[0]], PUFF.life[1]), PUFF.size[1]));
     {
         // bits off the body's edges, glints on the set body
         let rows = Fly::over([a.x, a.x + a.w + 1.0], [a.y, 0.0], [-SCAN_BIT.vx[1], SCAN_BIT.vx[1]], SCAN_BIT.vy, SCAN_BIT.life[1]);
-        ex = ex.union(lit(mote(&rows, SCAN_BIT.size[0]), BIT_PX, bg));
+        ex = ex.union(mote(&rows, SCAN_BIT.size[0]));
         let set = Fly::over([a.x, a.x + a.w + 1.0], [a.y, a.y + a.h + 1.0], SET_STAR.vx, [-SET_STAR.vy[1], -SET_STAR.vy[0]], SET_STAR.life[1]);
-        ex = ex.union(lit(twinkle(&set, SET_STAR.size[1]), BIT_PX, bg));
+        ex = ex.union(twinkle(&set, SET_STAR.size[1]));
     }
     if o.num("snap_sparks") > 0.0 {
         let f = Fly::over([-SNAP_SPARK.2, SNAP_SPARK.2], [-1.0, -1.0], [0.0; 2], [0.0; 2], SNAP_SPARK.3[1]).polar([-PI / 2.0 - SNAP_SPARK.0, -PI / 2.0 + SNAP_SPARK.0], SNAP_SPARK.1);
-        ex = ex.union(lit(spark(&f, 0.0), BIT_PX, cg));
+        ex = ex.union(spark(&f, 0.0));
     }
-    ex = ex.union(lit(twinkle(&at(&SNAP_STAR, 0.0).x(SNAP_STAR.x[0], SNAP_STAR.x[1]), SNAP_STAR.size[1]), BIT_PX, cg));
+    ex = ex.union(twinkle(&at(&SNAP_STAR, 0.0).x(SNAP_STAR.x[0], SNAP_STAR.x[1]), SNAP_STAR.size[1]));
     if o.num("motes") > 0.0 {
         let f = Fly::over(SNAP_MOTE.x, [-SNAP_MOTE.y[1], -SNAP_MOTE.y[0]], SNAP_MOTE.vx, [-SNAP_MOTE.vy[1], -SNAP_MOTE.vy[0]], SNAP_MOTE.life[1]);
-        ex = ex.union(lit(twinkle(&f, SNAP_MOTE.size[1]).union(mote(&f, SNAP_MOTE.size[1])), BIT_PX, cg));
+        ex = ex.union(twinkle(&f, SNAP_MOTE.size[1]).union(mote(&f, SNAP_MOTE.size[1])));
     }
     e.union(ex)
 }

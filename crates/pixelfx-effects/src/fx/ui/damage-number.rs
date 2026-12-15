@@ -1,5 +1,5 @@
 use super::lib_::{draw_word, spell, word_reach, Word, WordItem, WordStyle};
-use pixelfx::core::bounds::{halo_reach, reach, spark, trace, twinkle, Fly};
+use pixelfx::core::bounds::{reach, spark, trace, twinkle, Fly};
 use pixelfx::core::*;
 
 pub static EFFECT: Effect = Effect {
@@ -49,11 +49,6 @@ const LAND: f64 = -8.0;
 // number's gravity, drag and spring size (rest, swing, decay, rate), its lift as it fades and the dust stars
 // (offset, life, size)
 const HIT_Y: f64 = -4.0;
-// the most pixels that sit within one block of the halo's cells: the hit star, the number, a spark, a dust star
-const HIT_PX: f64 = 100.0;
-const NUMBER_PX: f64 = 400.0;
-const SPARK_PX: f64 = 8.0;
-const STAR_PX: f64 = 17.0;
 const SPIKE_LEN: [f64; 2] = [8.0, 14.0];
 const SPIKE_BIG: f64 = 1.3;
 const RING: [f64; 3] = [3.0, 10.0, 2.0];
@@ -80,18 +75,17 @@ fn extent(o: &Opts) -> Extent {
     let (toss, drift) = (o.num("toss"), o.num("drift"));
     let word = spell(&o.text("text"), "big");
     let hit = |r: f64| reach(0.0, HIT_Y, r);
-    let (ng, hg) = (o.num("number_glow"), o.num("hit_glow"));
     let mut star = hit(SPARKLE_ARM).union(hit(RING[0] + RING[1] + RING[2]));
     if o.num("spikes") > 0.0 {
         star = star.union(hit(SPIKE_LEN[1] * SPIKE_BIG + 1.0));
     }
-    let mut e = star.union(halo_reach(star, HIT_PX, hg));
+    let mut e = star;
     if o.num("sparks") > 0.0 {
         let s = spark(&Fly::at(0.0, HIT_Y, SPARK_LIFE[1]).polar([SPARK_ANGLE[0], SPARK_ANGLE[1] + SPARK_TILT], SPARK_V), f64::INFINITY);
-        e = e.union(s).union(halo_reach(s, SPARK_PX, hg));
+        e = e.union(s).union(s);
     }
     let stars = twinkle(&Fly::over([-STAR_X, drift / DRAG_X + STAR_X], [LAND - 2.0, LAND + 1.0], [-STAR_V[1], STAR_V[1]], [-20.0, -5.0], STAR_LIFE), STAR_SIZE);
-    e = e.union(stars).union(halo_reach(stars, STAR_PX, ng));
+    e = e.union(stars);
     // the flight ends where `y` is back at `LAND`
     let land = 2.0 * toss / GRAVITY_NUM;
     let size = |t: f64| SPRING[0] + SPRING[1] * js::exp(-t * SPRING[2]) * js::cos(t * SPRING[3]);
@@ -111,7 +105,7 @@ fn extent(o: &Opts) -> Extent {
     });
     let (x, y) = ([l[0], r[1]], [t[0], b[1]]);
     let number = word_reach(x, y, 1.0, 0.0);
-    e.union(number).union(halo_reach(number, NUMBER_PX, ng))
+    e.union(number)
 }
 
 // the number is a little body: thrown up and out, it lands, hops once and settles

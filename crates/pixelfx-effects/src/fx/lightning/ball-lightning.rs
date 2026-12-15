@@ -2,7 +2,7 @@
 //! open-source energy orb and bolt (https://www.spritefusion.com/pixel-art-vfx/energy),
 //! MIT License, Copyright (c) 2026 Hugo Duprez.
 use super::lib_::{crackle, flight, flight_reach, spark, stroke, stroke_margin, zigzag, zigzag_fan, zigzag_reach, StrokeOpts, CRACKLE_MARGIN, FLOOR0, SPARK_TRAIL};
-use pixelfx::core::bounds::{glow_reach, halo_reach, reach, Fly};
+use pixelfx::core::bounds::{glow_reach, reach, Fly};
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -56,13 +56,6 @@ const WOBBLE: [f64; 2] = [0.6, 0.4];
 const RAY_L: [f64; 2] = [1.5, 4.0];
 // the light on the floor under the ball (no drawn source: it stays a raw glow)
 const FLOOR_GLOW: f64 = 30.0;
-// the pixels each group can put inside one block of the halo's cells: the ball and its rays, a skin arc (times the
-// arcs), the wake's dots (plus a mote each), the zap's bolt and landing (plus ten a floor spark)
-const BALL_PX: f64 = 160.0;
-const ARC_PX: f64 = 40.0;
-const WAKE_PX: f64 = 100.0;
-const ZAP_PX: f64 = 300.0;
-const SPARK_PX: f64 = 10.0;
 // the wake: the biggest dot
 const WAKE_R: f64 = 3.0;
 // wake motes: speed, how far they sink and their jitter
@@ -87,15 +80,15 @@ const SPARK_V: [f64; 2] = [50.0, 170.0];
 // the ball's path with everything it carries, the zap and the sparks
 fn extent(o: &Opts) -> Extent {
     let (roam, size, arc_len) = (o.num("roam"), o.num("size"), o.num("arc_len"));
-    let (ball_k, arcs_k, wake_k, zap_k) = (o.num("ball_glow"), o.num("arcs_glow"), o.num("wake_glow"), o.num("zap_glow"));
+    let ball_k = o.num("ball_glow");
     let r0 = size + WOBBLE[0] + WOBBLE[1];
     // what hangs off the ball, from its centre: the ball and its rays, and the skin arcs
     let skin = r0 + 1.0;
-    let mut b = halo_reach(reach(0.0, 0.0, skin + RAY_L[1]), BALL_PX, ball_k);
+    let mut b = reach(0.0, 0.0, skin + RAY_L[1]);
     if o.num("arcs") >= 1.0 {
         let fan = zigzag_fan([-PI, PI], ARC_L[1] * arc_len, ARC_JAG, true, 0.0).grow(CRACKLE_MARGIN);
         for [dx, dy] in [[-skin, -skin], [-skin, skin], [skin, -skin], [skin, skin]] {
-            b = b.union(halo_reach(fan.translate(dx, dy), ARC_PX * (o.num("arcs") + 1.0), arcs_k));
+            b = b.union(fan.translate(dx, dy));
         }
     }
     // the wake and the motes lie behind it on the same path
@@ -105,7 +98,7 @@ fn extent(o: &Opts) -> Extent {
         let far = MOTE_SP[1] + MOTE_JIT + 0.5;
         wake = wake.union(Extent::new(far, far, far, far + MOTE_FALL));
     }
-    b = b.union(halo_reach(wake, WAKE_PX + motes, wake_k));
+    b = b.union(wake);
     // the centre swings over this box
     let (cx, cy) = (roam + PATH_X2, [PATH_Y[0] - PATH_Y[1] - PATH_Y[2], PATH_Y[0] + PATH_Y[1] + PATH_Y[2]]);
     let mut e = Extent::ZERO;
@@ -131,7 +124,7 @@ fn extent(o: &Opts) -> Extent {
         let from = Fly::at(0.0, -1.0, SPARK_LIFE[1]).x(gx[0], gx[1]);
         zap = zap.union(flight_reach(&from.polar([-PI / 2.0 - SPARK_SPREAD, -PI / 2.0 + SPARK_SPREAD], SPARK_V), &FLOOR0).grow(SPARK_TRAIL));
     }
-    e.union(halo_reach(zap, ZAP_PX + SPARK_PX * o.num("floor_sparks"), zap_k))
+    e.union(zap)
 }
 
 pub fn draw(p: &mut Painter, t: f64, o: &Opts) {

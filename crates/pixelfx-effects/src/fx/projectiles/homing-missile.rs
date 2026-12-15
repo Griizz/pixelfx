@@ -2,7 +2,7 @@
 // from Sprite Fusion's open-source explosion (https://www.spritefusion.com/pixel-art-vfx/explosion),
 // MIT License, Copyright (c) 2026 Hugo Duprez.
 use super::lib_::{cloud, corners, puffs_reach, turn_sprite, CloudOpts, Puffs, Smoke, SmokeAdd};
-use pixelfx::core::bounds::{self, ellipse_reach, glow_reach, halo_reach, reach, rect, sweep, trace, trig_range, Fly};
+use pixelfx::core::bounds::{self, ellipse_reach, glow_reach, reach, rect, sweep, trace, trig_range, Fly};
 use pixelfx::core::fx::Step;
 use pixelfx::core::js;
 use pixelfx::core::*;
@@ -86,10 +86,6 @@ const MISSILE: &[&str] = &["ff..........", ".fhhhhhhhre.", "nmmmmmmmmrrw", ".fss
 // scorch, the shock ring and the flash. Ranges are `[lo, hi]`; `*_V` speeds, `*_LIFE` seconds.
 const MISSILE_AT: [f64; 2] = [6.0, 2.5];
 const JET: [f64; 4] = [6.5, 5.0, 3.0, 0.8];
-// the most pixels that sit within one block of the halo's cells: the motor's jet, the blast's fire
-const JET_PX: f64 = 12.0;
-const SPARK_PX: f64 = 8.0;
-const BLAST_PX: f64 = 600.0;
 const TRAIL_BACK: f64 = 7.0;
 const TRAIL_JIT: f64 = 0.6;
 const TRAIL_V: [f64; 2] = [10.0, 30.0];
@@ -196,9 +192,9 @@ fn extent(o: &Opts) -> Extent {
     let n = |k: &str| o.num(k);
     let (px, py) = trace(1.0, at);
     let sprite = js::hypot(js::max(MISSILE_AT[0], MISSILE[0].len() as f64 - MISSILE_AT[0]), js::max(MISSILE_AT[1], MISSILE.len() as f64 - MISSILE_AT[1])) + 1.0;
-    let (fg, bg) = (n("flight_glow"), n("blast_glow"));
+    let fg = n("flight_glow");
     let jet = reach(0.0, 0.0, JET[0] + JET[1] + JET[2] + JET[3] + 0.5);
-    let head = reach(0.0, 0.0, sprite).union(jet).union(halo_reach(jet, JET_PX, fg));
+    let head = reach(0.0, 0.0, sprite).union(jet);
     let mut e = sweep(head, px, py);
     let puffs = |x: [f64; 2], y: [f64; 2], launch: Vec<[f64; 2]>, rise: [f64; 2], drag: f64, life: f64, a: f64, r: [f64; 3]| {
         puffs_reach(&Puffs { x, y, launch, rise, drag: [drag; 2], curl: [0.0; 2], life, a, r })
@@ -213,7 +209,7 @@ fn extent(o: &Opts) -> Extent {
     e = e.union(puffs([sx[0] - TRAIL_JIT, sx[1] + TRAIL_JIT], [sy[0] - TRAIL_JIT, sy[1] + TRAIL_JIT], corners([-drift, drift], [-drift, drift]), [TRAIL_RISE; 2], TRAIL_DRAG, TRAIL_LIFE[1], TRAIL_A, [TRAIL_R[0], TRAIL_R[2], TRAIL_GROW]));
     let v = TRAIL_SPARK_V[1];
     let trail = bounds::spark(&Fly::over(sx, sy, [-v, v], [-v, v], TRAIL_SPARK_LIFE[1]), 0.0);
-    e = e.union(trail).union(halo_reach(trail, SPARK_PX, fg));
+    e = e.union(trail);
     e = e.union(glow_reach(PATH[0][0], PATH[0][1], LAUNCH_LIGHT[0], LAUNCH_LIGHT[1] * fg));
     let at0 = [PATH[0][0] + LAUNCH_OFF; 2];
     let at1 = [PATH[0][1] + LAUNCH_OFF; 2];
@@ -269,7 +265,7 @@ fn extent(o: &Opts) -> Extent {
     e = e.union(floor);
     e = e.union(rect([-SCORCH_RX - 1.0, SCORCH_RX + 1.0], [0.0, SCORCH_ROWS + 1.0]).grow(1.0));
     e = e.union(ellipse_reach(0.0, SHOCK_Y, SHOCK_R, SHOCK_R * SHOCK_FLAT).grow(1.0));
-    e.union(blast).union(halo_reach(blast, BLAST_PX, bg))
+    e.union(blast)
 }
 
 // the centres of FIRE puffs (`Particles::update_with`: a sway of up to 30 px/s², a rise of 95, drag 5 and 3.2) of up

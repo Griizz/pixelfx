@@ -1,7 +1,7 @@
 // The crescent, trace, glint and spark recipe is adapted from Sprite Fusion's open-source slash
 // (https://www.spritefusion.com/pixel-art-vfx/slash), MIT License, Copyright (c) 2026 Hugo Duprez.
 use super::lib_::{band, between, heading, shavings, shavings_reach, slash, slash_end, slash_over, slash_reach, sliver, sparkle_over, xs, ys, Span, Swing, Travel, OUT_BACK_PEAK, SLASH_END_IN};
-use pixelfx::core::bounds::{self, halo_reach, ray_reach, sweep, Fly};
+use pixelfx::core::bounds::{self, ray_reach, sweep, Fly};
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -118,13 +118,6 @@ const SPARK_AIM: f64 = 0.5;
 const SPARK_V: [Span; 2] = [[100.0, 220.0], [100.0, 340.0]];
 const SPARK_LIFE: [Span; 2] = [[0.1, 0.22], [0.1, 0.35]];
 const GLINT: [f64; 2] = [4.0, 10.0];
-// the emitting pixels that can sit within one block of the halo's cells: the quick cuts', the finisher's, a spark's
-// line, a shaving's mote, a star
-const QUICK_PX: f64 = 250.0;
-const BIG_PX: f64 = 500.0;
-const SPARK_PX: f64 = 10.0;
-const MOTE_PX: f64 = 4.0;
-const STAR_PX: f64 = 8.0;
 // the stars left hanging by the finisher: how far from its middle, life, size, delay
 const STAR_AT: [f64; 2] = [22.0, 14.0];
 const STAR_LIFE: Span = [0.2, 0.45];
@@ -197,9 +190,8 @@ fn extent(o: &Opts) -> Extent {
             }
         }
     }
-    e = e.union(quick).union(halo_reach(quick, QUICK_PX, o.num("quick_cuts_glow")));
-    let px = 3.0 * (SPARK_PX * o.num("cut_sparks") + MOTE_PX * o.num("shavings"));
-    e = e.union(quick_bits).union(halo_reach(quick_bits, px, o.num("quick_cuts_glow")));
+    e = e.union(quick);
+    e = e.union(quick_bits);
     let big = big_swing(o);
     let (r, w) = (big.r, big.w);
     let mut fin = slash_reach(&big);
@@ -207,26 +199,21 @@ fn extent(o: &Opts) -> Extent {
     let end = band(&big, [big.span; 2], [r - SLASH_END_IN * w; 2]);
     let aim = heading(&Swing { r: r - SLASH_END_IN * w, ..big.clone() }, [big.span; 2]);
     fin = fin.union(sparkle_over(end, GLINT[1] * OUT_BACK_PEAK));
-    let mut px = 0.0;
     if on("big_sparks") {
-        px += SPARK_PX * o.num("big_sparks");
         fin_bits = fin_bits.union(super::lib_::spark_reach(xs(end), ys(end), [aim[0] - SPARK_AIM, aim[1] + SPARK_AIM], SPARK_V[1], [0.0; 2], SPARK_LIFE[1][1]));
     }
     if on("big_shavings") {
-        px += MOTE_PX * o.num("big_shavings");
         fin_bits = fin_bits.union(shavings_reach(&big, r, 0.3));
     }
     if on("stars") {
         let f = Fly::over([BIG_AT[0] - STAR_AT[0], BIG_AT[0] + STAR_AT[0]], [BIG_AT[1] - STAR_AT[1], BIG_AT[1] + STAR_AT[1]], [0.0; 2], [-STAR_VY; 2], STAR_LIFE[1]);
-        px += STAR_PX * o.num("stars");
         fin_bits = fin_bits.union(bounds::twinkle(&f, STAR_SIZE[1]));
     }
     let a = [SLIVER_A[0] - SLIVER_JIT + aim[0] - SLIVER_ARC[1] / 2.0, SLIVER_A[3] + SLIVER_JIT + aim[1] + SLIVER_ARC[1] / 2.0];
     let long = SLIVER_R[1] + SLIVER_V[1] * SLIVER_FLY;
     fin = fin.union(sweep(ray_reach(0.0, 0.0, a, long, 1.2), xs(end), ys(end)));
-    let fg = o.num("finisher_glow");
-    e = e.union(fin).union(halo_reach(fin, BIG_PX, fg));
-    e.union(fin_bits).union(halo_reach(fin_bits, px, fg))
+    e = e.union(fin);
+    e.union(fin_bits)
 }
 
 pub fn create(o: &Opts) -> Box<dyn Sim> {

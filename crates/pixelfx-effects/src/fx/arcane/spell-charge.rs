@@ -2,7 +2,7 @@
 // crackling sparks) is adapted from Sprite Fusion's open-source energy charge
 // (https://www.spritefusion.com/pixel-art-vfx/energy), MIT License, Copyright (c) 2026 Hugo Duprez.
 use super::lib_::{arc, draw_arc, mote, streak, ArcCols, ArcOpts};
-use pixelfx::core::bounds::{cell_box, glow_reach, halo_reach, ray_reach, reach};
+use pixelfx::core::bounds::{cell_box, glow_reach, ray_reach, reach};
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -10,13 +10,6 @@ const D: f64 = 1.6;
 const HX: f64 = 15.0;
 const HY: f64 = -22.0;
 const RT: f64 = 0.5;
-// what reaches: the orb's wobble and swell (the swell peaks at 1.5), the rays' length, the streaks and motes spiralling
-// in (angles, distance, spin; the streaks' tail), the arcs (length, jag, share the swell adds), the glints (distance,
-// flattening) and the floor's pool of light (radius, strength; its peak is `PULSE.0 + PULSE.1 + PULSE.2 * 1.5`); the
-// pixels of each light source that can sit within one block of the halo's cells: the orb, the rings and the gathering
-const ORB_PX: f64 = 700.0;
-const RINGS_PX: f64 = 150.0;
-const GATHER_PX: f64 = 150.0;
 const R_WOBBLE: f64 = 0.5;
 const R_SWELL: f64 = 1.4;
 const SWELL_MAX: f64 = 1.5;
@@ -120,8 +113,8 @@ fn extent(o: &Opts) -> Extent {
         gather = gather.union(ray_reach(HX, HY, [MOTE_A[0], MOTE_A[1] + MOTE_SPIN[1]], MOTE_D[1] + r, len + 0.5));
     }
     e = e.union(rings).union(orb).union(gather);
-    e = e.union(halo_reach(orb, ORB_PX, o.num("orb_glow"))).union(halo_reach(rings, RINGS_PX, o.num("rings_glow")));
-    e.union(halo_reach(gather, GATHER_PX, o.num("gather_glow")))
+    e = e.union(orb).union(rings);
+    e.union(gather)
 }
 
 // each ring is born at k * D / n and lands RT later; the times it lands, wrapped into the loop
@@ -190,7 +183,7 @@ fn ring_at(p: &mut Painter, c: &[u32], x: f64, y: f64, rr: f64, sy: f64, rot: f6
 }
 
 pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
-    // one scope for the whole pass: every light source is shined together
+    // one scope for the whole pass: every emitting pixel gets the scope's strength
     p.glowing(1.0, |p| draw_lit(p, t, o));
 }
 

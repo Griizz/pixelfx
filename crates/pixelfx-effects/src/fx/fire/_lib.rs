@@ -5,7 +5,7 @@
 
 #![allow(dead_code)]
 
-use pixelfx::core::bounds::{self, ellipse_reach, glow_radius, halo_reach, ray_reach, Fly};
+use pixelfx::core::bounds::{self, ellipse_reach, glow_radius, ray_reach, Fly};
 use pixelfx::core::js;
 use pixelfx::core::*;
 use std::sync::LazyLock;
@@ -470,8 +470,6 @@ pub const EMBER_SIZE: Span = [1.0, 1.6];
 pub const EMBER_PULL: (f64, f64, f64) = (-30.0, 1.6, 1.6);
 /// An ember wanders sideways by up to `.0 * 2` and up and down by `.1 * 2`.
 pub const EMBER_SWAY: (f64, f64) = (7.0, 2.0);
-// the pixels of a fire that can sit in one block of the halo's cells, as a share of `height * spread`
-const BURN_PX: f64 = 1.2;
 
 /// `burn()` options. `BurnOpts::new(H, D, NL, S, height)` sets the JS defaults for everything else.
 pub struct BurnOpts<'a> {
@@ -944,7 +942,7 @@ pub fn burn_reach(tongues: &[TongueDef], o: &BurnOpts) -> Extent {
         e = e.union(at_base(widen(b, 2.0 * EMBER_SWAY.0, 2.0 * EMBER_SWAY.1).grow(ember_r())));
         lit = lit.union(at_base(widen(b, 2.0 * EMBER_SWAY.0, 2.0 * EMBER_SWAY.1).grow(ember_r())));
     }
-    e = e.union(halo_reach(lit, hc * w * BURN_PX, o.glow));
+    e = e.union(lit);
     e.union(at_base(Extent::ZERO))
 }
 /// What `floor_light` of radii `rx`, `ry` and strength at most `k` at (`x`, `y`) lights.

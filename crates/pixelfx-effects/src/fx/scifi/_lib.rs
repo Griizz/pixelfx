@@ -262,7 +262,7 @@ pub fn stroke_arc(p: &mut Painter, pts: &[[f64; 2]], c: &[u32], k: f64, w: f64) 
 /// What `stroke_arc` draws round a path: a halo of radius `ARC_HALO * w` when fresh.
 const ARC_HALO: f64 = 1.6;
 
-/// How far `stroke_arc` of weight `w` reaches past its path's points (its light, if any, is `halo_reach`'s).
+/// How far `stroke_arc` of weight `w` reaches past its path's points.
 pub fn arc_grow(w: f64) -> f64 {
     ARC_HALO * w + 0.5
 }

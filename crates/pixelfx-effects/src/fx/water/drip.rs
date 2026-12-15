@@ -1,7 +1,7 @@
 // The bead swelling at the tip and the falling drop's tail follow Sprite Fusion's open-source blood
 // (https://www.spritefusion.com/pixel-art-vfx/blood), MIT License, Copyright (c) 2026 Hugo Duprez.
 use super::lib_::{bead, bead_reach, ring, ring_reach, rock, RingOpts};
-use pixelfx::core::bounds::{box_reach, ellipse_reach, halo_reach, reach, rect, sweep};
+use pixelfx::core::bounds::{box_reach, ellipse_reach, reach, rect, sweep};
 use pixelfx::core::fx::Step;
 use pixelfx::core::js;
 use pixelfx::core::*;
@@ -75,11 +75,6 @@ const CROWN: [[f64; 2]; 3] = [[-26.0, 70.0], [24.0, 64.0], [-6.0, 90.0]];
 const CROWN_LIFE: f64 = 0.3;
 const REBOUND_V: f64 = 52.0;
 const REBOUND_R: f64 = 1.1;
-/// the pixels a bead (swelling, or falling), the puddle's far edge and a ring with the plink can put inside one block
-/// of the halo's cells
-const BEAD_PX: f64 = 40.0;
-const EDGE_PX: f64 = 70.0;
-const RINGS_PX: f64 = 30.0;
 
 // the stone the water gathers on: a lump of ceiling rock tapering to a dripstone point
 fn dripstone(p: &mut Painter, h: f64, dg: f64) {
@@ -168,14 +163,14 @@ fn land_at(h: f64) -> f64 {
 // the first), the bead at the tip through its swelling, the falling bead (its tail grows with the speed it lands at),
 // the crown's flecks, the rebound at its peak and what they light
 fn extent(o: &Opts) -> Extent {
-    let (h, prx, dg, pg) = (o.num("height"), o.num("puddle"), o.num("drop_glow"), o.num("puddle_glow"));
+    let (h, prx) = (o.num("height"), o.num("puddle"));
     let rk = prx / PRX;
     let pool = ellipse_reach(0.0, 0.0, prx, prx * SY);
     let rings = ring_reach(0.0, 0.0, (RING[0] + RING[1]) * rk, SY, RING_WOB).union(ring_reach(0.0, 0.0, (RING2[0] + RING2[1]) * rk, SY, 0.0));
-    let mut e = pool.union(rings).union(halo_reach(pool, EDGE_PX, pg)).union(halo_reach(rings, RINGS_PX, pg));
+    let mut e = pool.union(rings).union(pool).union(rings);
     if o.flag("source") {
         let stone = box_reach(STONE_X[0], -h - STONE_UP, STONE_X[1], -h + 0.5);
-        e = e.union(stone).union(halo_reach(rect([-1.0, 1.0], [-h - 7.0, -h]), 8.0, dg));
+        e = e.union(stone).union(rect([-1.0, 1.0], [-h - 7.0, -h]));
     }
     // the bead swells (its radius and neck follow k)
     for i in 0..=64 {
@@ -183,13 +178,13 @@ fn extent(o: &Opts) -> Extent {
         let r = TIP_R[0] + TIP_R[1] * ease::in_quad(k);
         let cy = -h + r + smooth(0.82, 1.0, k) * NECK;
         let bead = ellipse_reach(0.0, cy, r, r * (1.0 + TIP_WOB) + TIP_TALL * k);
-        e = e.union(bead).union(halo_reach(bead, BEAD_PX, dg));
+        e = e.union(bead);
     }
     // the fall, from the tip to the puddle, at up to the speed it lands at
     let speed = (2.0 * G * h).sqrt();
     let fall = [-h + FALL_Y0, FALL_Y0];
     let falling = sweep(bead_reach(0.0, 0.0, speed), [0.0; 2], fall);
-    e = e.union(falling).union(halo_reach(falling, BEAD_PX, dg));
+    e = e.union(falling);
     let vx = CROWN.iter().fold([0.0, 0.0], |m, v| [f64::min(m[0], v[0]), f64::max(m[1], v[0])]);
     let vh = CROWN.iter().fold([f64::MAX, 0.0], |m, v| [f64::min(m[0], v[1]), f64::max(m[1], v[1])]);
     let s = o.num("splash");

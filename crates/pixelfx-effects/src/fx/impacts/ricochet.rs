@@ -2,7 +2,7 @@
 // Sprite Fusion's open-source impact (https://www.spritefusion.com/pixel-art-vfx/impact), MIT License,
 // Copyright (c) 2026 Hugo Duprez.
 use super::lib_::{spike_len, spikes, star, star_r, stone, Spike, SpikeOpts, Stone, SOOT};
-use pixelfx::core::bounds::{dust, grit, halo_reach, ray_reach, reach, spark, Fly};
+use pixelfx::core::bounds::{dust, grit, ray_reach, reach, spark, Fly};
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -51,12 +51,10 @@ const STAR_HEART: f64 = 2.0;
 const STAR_DOWN: f64 = 0.3;
 const STAR_OFF: f64 = 0.65;
 // the half ring swells from `RING.0` by `RING.1`; the light on the floor that outlasts the star; the skid and the glow
-// along it; the pixels the tracer, star, ring and skid can put inside one block of the halo's cells, and a spark
+// along it
 const RING: (f64, f64) = (5.0, 12.0);
 const LIGHT: f64 = 44.0;
 const SKID: (f64, f64, f64) = (-3.0, 12.0, 5.0);
-const FLASH_PX: f64 = 150.0;
-const SPARK_PX: f64 = 3.0;
 // sparks: `LOW_SPARKS` skitter low, the rest spray; both leave `OUT + spread`
 const LOW_SPARKS: usize = 12;
 const LOW_SPREAD: [f64; 2] = [-0.22, 0.12];
@@ -79,8 +77,7 @@ const DUST_SIZE: [f64; 2] = [1.2, 2.0];
 
 // the tracer in and out, the star, ring, light and skid at the hit, and the sparks, grit and dust it throws; the
 // glows move what they light
-fn extent(o: &Opts) -> Extent {
-    let (fg, sg) = (o.num("flash_glow"), o.num("sparks_glow"));
+fn extent(_: &Opts) -> Extent {
     let tail_in = HIT * SPEED + IN_TAIL;
     let head_out = OUT_HEAD + OUT_SPAN * SPEED;
     let mut flash = ray_reach(0.0, 0.0, [IN + PI, IN + PI], tail_in, 1.0);
@@ -91,13 +88,13 @@ fn extent(o: &Opts) -> Extent {
         flash = flash.union(Extent::new(r, r + 1.0, r, down - 1.0));
     }
     flash = flash.union(reach(0.0, -1.0, RING.0 + RING.1)).union(Extent::new(-SKID.0, 1.0, SKID.1, 2.0));
-    let e = flash.union(halo_reach(flash, FLASH_PX, fg)).union(reach(0.0, -2.0, LIGHT));
+    let e = flash.union(reach(0.0, -2.0, LIGHT));
     let low = Fly::at(0.0, -1.0, SPARK_LIFE[1] * LOW_LIFE).x(SPARK_X[0], SPARK_X[1]).polar([OUT + LOW_SPREAD[0], OUT + LOW_SPREAD[1]], SPARK_V);
     let high = Fly::at(0.0, -1.0, SPARK_LIFE[1]).x(SPARK_X[0], SPARK_X[1]).polar([OUT + HIGH_SPREAD[0], OUT + HIGH_SPREAD[1]], [SPARK_V[0] * HIGH_V, SPARK_V[1] * HIGH_V]);
     let kick = Fly::at(0.0, -1.0, GRIT_LIFE[1]).x(GRIT_X[0], GRIT_X[1]).polar([-PI / 2.0 + GRIT_FAN[0], -PI / 2.0 + GRIT_FAN[1]], GRIT_V);
     let scuff = Fly::at(0.0, -1.0, DUST_LIFE[1]).x(DUST_X[0], DUST_X[1]).speed(DUST_VX, [-DUST_RISE[1], -DUST_RISE[0]]);
     let sparks = spark(&low, 0.0).union(spark(&high, 0.0));
-    e.union(sparks).union(halo_reach(sparks, SPARK_PX, sg)).union(grit(&kick, 0.0, 2.0)).union(dust(&scuff, DUST_SIZE[1]))
+    e.union(sparks).union(grit(&kick, 0.0, 2.0)).union(dust(&scuff, DUST_SIZE[1]))
 }
 
 // a tracer: a white head, a hot body cooling to a dim tail, from (hx, hy) back along angle a for L px

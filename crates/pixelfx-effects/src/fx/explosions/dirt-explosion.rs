@@ -2,7 +2,7 @@
 // the floor) is adapted from Sprite Fusion's open-source explosion (https://www.spritefusion.com/pixel-art-vfx/explosion),
 // MIT License, Copyright (c) 2026 Hugo Duprez.
 use super::lib_::{crater, crater_reach, cull, dome, dome_reach, draw_dirt, fade_edges, pool, rock, rock_over, slices, smoke_over, Pen, Rock, Rocks, Roll, Stone, SPARK_R};
-use pixelfx::core::bounds::{self, box_reach, ellipse_reach, halo_reach, Fly};
+use pixelfx::core::bounds::{self, box_reach, ellipse_reach, Fly};
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -112,9 +112,6 @@ const CRATER_R: f64 = 28.0;
 const DOME_R: f64 = 15.0;
 const BAND: [f64; 4] = [90.0, 0.16, 3.0, 0.45];
 const FLOOR_LIGHT: [f64; 2] = [60.0, 10.0];
-// the pixels that can sit within one block of the halo's cells: the dome, a spark's line
-const DOME_PX: f64 = 700.0;
-const SPARK_PX: f64 = 10.0;
 
 fn extent(o: &Opts) -> Extent {
     let pen = Pen::fade(X0, Y0, X1, Y1);
@@ -122,12 +119,11 @@ fn extent(o: &Opts) -> Extent {
     let soft = |f: &Fly, size: f64, big: bool| pen.clip_soft(bounds::smoke(f, size, big), size, smoke_over(size, big));
     let mut e = crater_reach(CRATER_R).union(dome_reach(DOME_R)).union(ellipse_reach(0.0, 0.5, BAND[0], BAND[0] * BAND[1]));
     e = e.union(box_reach(-FLOOR_LIGHT[0], 1.0 - FLOOR_LIGHT[1], FLOOR_LIGHT[0], 1.0 + FLOOR_LIGHT[1]));
-    let glow = o.num("blast_glow");
-    e = e.union(halo_reach(dome_reach(DOME_R), DOME_PX, glow));
+    e = e.union(dome_reach(DOME_R));
     if on("sparks") {
         let f = Fly::at(0.0, -2.0, SPARK_LIFE[1]).polar([-PI / 2.0 - SPARK_FAN, -PI / 2.0 + SPARK_FAN], SPARK_SP);
         let lit = pen.clip(bounds::spark(&f, 0.0), SPARK_R);
-        e = e.union(halo_reach(lit, SPARK_PX * o.num("sparks"), glow));
+        e = e.union(lit);
     }
     // both sides of the V, cut by how far each slice is from the axis (it slows to the sides)
     for side in [-1.0, 1.0] {

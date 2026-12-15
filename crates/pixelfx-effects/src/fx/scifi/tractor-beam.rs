@@ -2,7 +2,7 @@
 // follow Sprite Fusion's open-source black hole (https://www.spritefusion.com/pixel-art-vfx/black-hole),
 // MIT License, Copyright (c) 2026 Hugo Duprez.
 use super::lib_::{since, Ghosts, GhostsOpts};
-use pixelfx::core::bounds::{box_reach, dust, grit, halo_reach, rect, Fly};
+use pixelfx::core::bounds::{box_reach, dust, grit, rect, Fly};
 use pixelfx::core::fx::Step;
 use pixelfx::core::js;
 use pixelfx::core::*;
@@ -508,15 +508,6 @@ const TWINKLE_R0: [f64; 2] = [4.0, 24.0];
 const PUFF_R: [f64; 2] = [4.0, 1.5];
 const TWINKLE_ARM: f64 = 2.0;
 const SWALLOW: f64 = 5.0;
-// the pixels that can sit within one block of the halo's cells: the beam's body, the pod's lens and lights, the pool
-// on the floor, a mote, a twinkle, a stone, the glint of a swallowed one
-const BEAM_PX: f64 = 400.0;
-const POD_PX: f64 = 40.0;
-const POOL_PX: f64 = 150.0;
-const MOTE_PX: f64 = 4.0;
-const TWINKLE_PX: f64 = 8.0;
-const ROCK_PX: f64 = 30.0;
-const GLINT_PX: f64 = 8.0;
 
 // everything a hauled thing starting up to `r0` from the axis can reach, which closes in with the cone and as it rises
 fn hauled(kn: &K, r0: f64) -> Extent {
@@ -535,16 +526,15 @@ fn hauled(kn: &K, r0: f64) -> Extent {
 // its foot, and what throws light of them
 fn extent(o: &Opts) -> Extent {
     let kn = knobs(o);
-    let (bg, dg) = (o.num("beam_glow"), o.num("debris_glow"));
     let wmax = kn.topw.max(kn.botw);
     let sc = o.num("floor") / 32.0;
     let hoop = HOOP * (kn.botw + 1.0);
     let pod = box_reach(-POD[2], kn.lens - POD[0] - POD[1] - 0.5 - POD[3], POD[2], kn.lens - POD[0] + POD[1] + 0.5 + POD[4]);
-    let mut e = pod.union(halo_reach(pod, POD_PX, bg));
+    let mut e = pod;
     let cone = rect([-wmax - 2.0, wmax + 2.0], [kn.lens + 3.0, 0.0]).grow(1.0);
-    e = e.union(cone).union(halo_reach(cone, BEAM_PX, bg));
+    e = e.union(cone);
     let pool = rect([-kn.botw - 1.0, kn.botw + 1.0], [-6.0, 7.0]);
-    e = e.union(pool).union(halo_reach(pool, POOL_PX, bg));
+    e = e.union(pool);
     e = e.union(rect([-kn.botw - 1.0, kn.botw + 1.0], [-hoop, 1.0 + hoop]).grow(1.0));
     if o.num("rings") > 0.0 {
         let n = 64;
@@ -560,10 +550,10 @@ fn extent(o: &Opts) -> Extent {
     e = e.union(hauled(&kn, DUST_R0[1]).grow(PUFF_R[0] + 1.0));
     if o.num("motes") > 0.0 {
         let motes = hauled(&kn, MOTE_R0[1]).grow(1.0);
-        e = e.union(motes).union(halo_reach(motes, MOTE_PX, dg));
+        e = e.union(motes);
     }
     let twinkles = hauled(&kn, TWINKLE_R0[1]).grow(TWINKLE_ARM + 1.0);
-    e = e.union(twinkles).union(halo_reach(twinkles, TWINKLE_PX, bg));
+    e = e.union(twinkles);
     let ghost = Extent::new(-GHOST_BOX[0], -GHOST_BOX[1], GHOST_BOX[2], GHOST_BOX[3]);
     if o.num("rocks") > 0.0 {
         let r0 = ROCK.0[1] * sc;
@@ -572,9 +562,9 @@ fn extent(o: &Opts) -> Extent {
         let hull = rect([-r0 - 0.7, r0 + 0.7], [-2.0 - 2.0, 3.0]).union(hauled(&kn, r0));
         let lens = half(&kn, kn.lens + HAUL[1]) * ROCK.0[1] / kn.botw * (1.0 - HAUL[2]);
         let stones = hull.grow((rr + 3.0).max(1.25 * rr + 2.5));
-        e = e.union(stones).union(halo_reach(stones, ROCK_PX, dg));
+        e = e.union(stones);
         let glint = rect([-lens, lens], [kn.lens + 3.0, kn.lens + 3.0]).grow(SWALLOW + 1.0);
-        e = e.union(glint).union(halo_reach(glint, GLINT_PX, dg));
+        e = e.union(glint);
         let puffs = Fly::over([-r0 - PUFF.0, r0 + PUFF.0], [-1.0, -1.0], [-PUFF.1, PUFF.1], [-PUFF.2[1], -PUFF.2[0]], PUFF.3);
         e = e.union(dust(&puffs, PUFF.4).intersect(ghost.grow(1.5 * PUFF.4 + 0.5)));
         let bits = Fly::over([-r0 - GRIT.0, r0 + GRIT.0], [-2.0, -2.0], [-GRIT.1, GRIT.1], [-GRIT.2[1], -GRIT.2[0]], GRIT.3);

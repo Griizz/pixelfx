@@ -2,7 +2,7 @@
 // The rubble, dust, grit, embers and smoke recipe is adapted from Sprite Fusion's open-source explosion
 // (https://www.spritefusion.com/pixel-art-vfx/explosion), MIT License, Copyright (c) 2026 Hugo Duprez.
 use super::lib_::flames;
-use pixelfx::core::bounds::{bits, cell_box, dust, ellipse_reach, ember, glow_reach, halo_reach, grit, box_reach, smoke, spark, Fly};
+use pixelfx::core::bounds::{bits, cell_box, dust, ellipse_reach, ember, glow_reach, grit, box_reach, smoke, spark, Fly};
 use pixelfx::core::js;
 use pixelfx::core::*;
 use std::sync::LazyLock;
@@ -78,10 +78,6 @@ const HEAT: [f64; 4] = [0.85, 0.15, 0.5, 0.3];
 const BACK_GLOWS: [(f64, f64, f64); 3] = [(-2.0, 52.0, 0.28), (-22.0, 72.0, 0.1), (-1.0, 22.0, 0.2)];
 const RING_OUT: f64 = 2.2;
 const HOLE: f64 = 15.0;
-// the emitting pixels one block of the halo's cells can hold: the circle with its runes and flames; the hole's rim and a spark each
-const CIRCLE_PX: f64 = 250.0;
-const HOLE_PX: f64 = 60.0;
-const SPARK_PX: f64 = 8.0;
 const EYE_FLASH: f64 = 9.0;
 const BEAST_GLOW: (f64, f64, f64) = (-6.0, 30.0, 0.25);
 const IGN_SPARK: (f64, [f64; 2], f64) = (40.0, [40.0, 130.0], 0.45);
@@ -340,7 +336,7 @@ fn extent(o: &Opts) -> Extent {
     let (bw, bh) = (BEAST_W as f64, BEAST_H as f64);
     let up = |u: [f64; 2]| [-u[1], -u[0]];
     // the beast, its glints, the glows and lights
-    let (circle_k, burst_k) = (o.num("rune_circle_glow"), o.num("burst_glow"));
+    let circle_k = o.num("rune_circle_glow");
     let mut e = cell_box(-bw / 2.0 - 1.0, -bh * peak - 1.0, bw / 2.0, 0.0);
     // the fire's light on the floor and on the beast has no drawn source of its own
     for (y, r, k) in BACK_GLOWS {
@@ -428,7 +424,7 @@ fn extent(o: &Opts) -> Extent {
     e = e.union(smoke(&Fly::over(body, on, [-BURNT.0, BURNT.0], up(BURNT.1), BURNT.2), BURNT.3, false));
     let part = ember(&Fly::over(body, on, [-BURNT_EMBER.0, BURNT_EMBER.0], up(BURNT_EMBER.1), BURNT_EMBER.2), 1.0);
     circle = circle.union(part);
-    e.union(part).union(halo_reach(circle, CIRCLE_PX, circle_k)).union(halo_reach(burst, HOLE_PX + SPARK_PX * (o.num("sparks") + 10.0), burst_k))
+    e.union(part).union(circle).union(burst)
 }
 
 type Glyph = &'static [&'static [[f64; 2]]];

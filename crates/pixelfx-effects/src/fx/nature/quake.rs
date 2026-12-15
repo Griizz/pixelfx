@@ -2,7 +2,7 @@
 // dust rolling out along the floor and climbing) is adapted from Sprite Fusion's open-source explosion
 // (https://www.spritefusion.com/pixel-art-vfx/explosion), MIT License, Copyright (c) 2026 Hugo Duprez.
 use super::lib_::{draw_rock, rock_r, stone_shape};
-use pixelfx::core::bounds::{bits, box_reach, dust, ember, grit, halo_reach, rect, smoke, spark, Fly};
+use pixelfx::core::bounds::{bits, box_reach, dust, ember, grit, rect, smoke, spark, Fly};
 use pixelfx::core::fx::Step;
 use pixelfx::core::js;
 use pixelfx::core::*;
@@ -67,9 +67,6 @@ const GAP_MID: f64 = 2.6;
 const GAP_OPEN: [f64; 2] = [0.6, 0.4];
 // how far past the rift's open end things are thrown from
 const SPAN: f64 = 10.0;
-// the pixels that can sit within one block of the halo's cells: the lit seam along the rift, a spark's line
-const SEAM_PX: f64 = 100.0;
-const SPARK_PX: f64 = 8.0;
 // the slabs of floor: where they start and stop along the rift, how far they stray, their size, how fast they are
 // thrown up, gravity, how far they sit above the floor, how far they sink as the rift closes
 const SLAB_EDGE: [f64; 2] = [8.0, 6.0];
@@ -175,8 +172,8 @@ fn extent(o: &Opts) -> Extent {
     rift = rift.union(breath);
     e = e.union(breath);
     e = e.union(dust(&Fly::over([-reach, reach], [-1.0; 2], [-d[0], d[0]], [-d[2], -d[1]], d[4]), d[6]));
-    e = e.union(halo_reach(rift, SEAM_PX, o.num("rift_glow")));
-    e.union(halo_reach(sparks, SPARK_PX * o.num("sparks"), o.num("debris_glow")))
+    e = e.union(rift);
+    e.union(sparks)
 }
 
 struct Slab {

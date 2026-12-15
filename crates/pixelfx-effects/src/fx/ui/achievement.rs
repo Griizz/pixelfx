@@ -1,5 +1,5 @@
 use super::lib_::{draw_word, panel, skewed, spell, word_reach, PanelCol, PanelOpts, Word, WordItem, WordStyle};
-use pixelfx::core::bounds::{box_reach, halo_reach, reach, rect, sweep, trace, twinkle, Fly};
+use pixelfx::core::bounds::{box_reach, reach, rect, sweep, trace, twinkle, Fly};
 use pixelfx::core::*;
 
 pub static EFFECT: Effect = Effect {
@@ -59,9 +59,6 @@ const LINES: [f64; 6] = [3.0, 26.0, 2.0, 6.0, 106.0, 10.0];
 const WORD_SIZE: f64 = 2.0;
 const MEDAL_R: f64 = 10.0;
 const MEDAL_MAX: f64 = 1.5;
-// the most pixels that sit within one block of the halo's cells: the medal, a burst star
-const MEDAL_PX: f64 = 700.0;
-const STAR_PX: f64 = 17.0;
 const MEDAL_SPARKLE: [f64; 2] = [-4.0, 4.0];
 const BURST: [f64; 5] = [9.0, 40.0, 90.0, 0.6, 1.8];
 const TWINKLE: [f64; 5] = [11.0, 9.0, 10.0, 4.0, 1.4];
@@ -168,19 +165,18 @@ fn extent(o: &Opts) -> Extent {
     let r = MEDAL_R * MEDAL_MAX;
     let medal = box_reach(-r - 1.0, -r - 1.0, r + 1.0, r + 1.0).union(sweep(reach(0.0, 0.0, MEDAL_SPARKLE[1] + 1.0), [MEDAL_SPARKLE[0]; 2], [MEDAL_SPARKLE[0]; 2]));
     let plate = rect([PX, PX + PW], [PY, PY + PH]).union(word_reach([TX, TX + words * WORD_SIZE], [PY + 5.0, PY + 19.0 + rows * WORD_SIZE], 1.0, 0.0)).union(sweep(medal, [MX; 2], [MY; 2])).union(rect([MX - 9.0 * MEDAL_MAX - 1.0, MX + 9.0 * MEDAL_MAX + 1.0], [PY, MY]));
-    let mg = o.num("medal_glow");
-    let mut e = sweep(plate, x, [0.0; 2]).union(halo_reach(sweep(sweep(medal, [MX; 2], [MY; 2]), x, [0.0; 2]), MEDAL_PX, mg));
+    let mut e = sweep(plate, x, [0.0; 2]).union(sweep(sweep(medal, [MX; 2], [MY; 2]), x, [0.0; 2]));
     if o.num("lines") > 0.0 {
         e = e.union(rect([x[0] + PW / 2.0 + LINES[2], LINES[4]], [PY + LINES[0], PY + PH - LINES[0]]).grow(1.0));
     }
     if o.num("burst") > 0.0 {
         let f = Fly::at(MX, MY, 0.45).x(-BURST[0], BURST[0]).y(-BURST[0], BURST[0]);
         let stars = skewed(f, [0.0, TAU], [BURST[1], BURST[2]], 1.0, BURST[3], 0.0, |f| twinkle(f, BURST[4]));
-        e = e.union(stars).union(halo_reach(stars, STAR_PX, mg));
+        e = e.union(stars);
     }
     if o.num("twinkle") > 0.0 {
         let twinkles = twinkle(&Fly::over([MX - TWINKLE[0], MX + TWINKLE[0]], [MY - TWINKLE[0], MY + TWINKLE[1]], [0.0; 2], [-TWINKLE[2], -TWINKLE[3]], 0.5), TWINKLE[4]);
-        e = e.union(twinkles).union(halo_reach(twinkles, STAR_PX, mg));
+        e = e.union(twinkles);
     }
     e
 }

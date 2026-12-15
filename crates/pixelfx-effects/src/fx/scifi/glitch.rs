@@ -1,4 +1,4 @@
-use pixelfx::core::bounds::{glow_reach, halo_reach, rect};
+use pixelfx::core::bounds::{glow_reach, rect};
 use pixelfx::core::fx::Step;
 use pixelfx::core::js;
 use pixelfx::core::*;
@@ -117,8 +117,7 @@ fn extent(o: &Opts) -> Extent {
     let split = js::round(1.0 + o.num("split") * k);
     let dx = js::round(0.5 * o.num("shift") * k) + 1.0;
     let (cx, cy) = (a.x + a.w / 2.0, a.y + a.h / 2.0);
-    let (bg, sg, kg) = (o.num("bursts_glow"), o.num("split_glow"), o.num("signal_glow"));
-    let px = a.w * a.h * 0.6;
+    let bg = o.num("bursts_glow");
     let body = rect([a.x, a.x + a.w], [a.y, a.y + a.h]);
     let mut e = body.plus(rect([-(dx + split), dx + split], [-(ROLL[0] + ROLL[1]), 0.0]));
     if o.num("tears") > 0.0 || o.num("slips") > 0.0 {
@@ -131,7 +130,7 @@ fn extent(o: &Opts) -> Extent {
     }
     let ghosts = body.plus(rect([-(dx + split), dx + split], [-(ROLL[0] + ROLL[1]), 0.0]));
     let scan = rect([a.x, a.x + a.w], [a.y - SCAN_NEAR, a.y + a.h + SCAN_NEAR]);
-    e.union(glow_reach(cx, cy, BURST_GLOW[0], BURST_GLOW[1] * bg)).union(halo_reach(ghosts, px, sg)).union(halo_reach(scan, 2.0 * a.w, kg))
+    e.union(glow_reach(cx, cy, BURST_GLOW[0], BURST_GLOW[1] * bg)).union(ghosts).union(scan)
 }
 
 pub fn draw(p: &mut Painter, t: f64, o: &Opts) {

@@ -1,7 +1,7 @@
 // The rocks, grit, rolling floor dust and dust column are adapted from Sprite Fusion's open-source explosion
 // (https://www.spritefusion.com/pixel-art-vfx/explosion), MIT License, Copyright (c) 2026 Hugo Duprez.
 use super::lib_::{bits_update, chunk, crack_reach, draw_cracks, front_crescent, make_cracks, rock, rock_shape, star, star_r, stone, Crack, CrackOpts, RockExtra, Spike, Stone, SOOT};
-use pixelfx::core::bounds::{dust, ellipse_reach, flake, grit, halo_reach, reach, smoke, spark, Fly};
+use pixelfx::core::bounds::{dust, ellipse_reach, flake, grit, reach, smoke, spark, Fly};
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -57,11 +57,6 @@ const BURST_HEART: f64 = 2.4;
 const FLASH: (f64, f64) = (30.0, 4.5);
 const FLOOR_GLOW: (f64, f64) = (80.0, 10.0);
 const LIGHT: (f64, f64) = (-12.0, 96.0);
-// the pixels a front, the flash, the cracks (per ten) and a spark can put inside one block of the halo's cells
-const FRONT_PX: f64 = 150.0;
-const FLASH_PX: f64 = 500.0;
-const CRACK_PX: f64 = 250.0;
-const SPARK_PX: f64 = 3.0;
 // sparks: `LOW_SPARKS` skitter along the floor at `LOW_FAN` off it, the rest fly up at `-PI / 2 ± HIGH_FAN`
 const LOW_SPARKS: usize = 14;
 const LOW_FAN: [f64; 2] = [0.04, 0.6];
@@ -154,19 +149,18 @@ const FRONT_STEPS: usize = 16;
 // rocks, grit, the dust column and bank, fine dust, and what the fronts and landing rocks kick up
 fn extent(o: &Opts) -> Extent {
     let reach_o = o.num("reach");
-    let (shg, flg, spg) = (o.num("shock_glow"), o.num("floor_glow"), o.num("sparks_glow"));
     let h = CREST_H.0 + CREST_H.1;
     let mut e = Extent::new(-CRATER_X.0 as f64 + 0.5, 2.5, CRATER_X.1 as f64 + 1.5, js::round(CRATER_DEEP) + 0.5);
     let cracks = crack_reach(CRACKS.len[1], CRACKS.x0[1], CRACKS.max_y);
-    e = e.union(cracks).union(halo_reach(cracks, CRACK_PX * js::max(1.0, o.num("cracks") / 10.0), flg));
+    e = e.union(cracks);
     e = e.union(ellipse_reach(0.0, 0.5, reach_o + 1.0, (reach_o + 1.0) * BAND_SY + BAND_TH));
     let front = Extent::new(reach_o + 1.5, h + 1.0, reach_o + 1.5, 0.5);
-    e = e.union(front).union(halo_reach(front, FRONT_PX, shg));
+    e = e.union(front);
     let mut flash = ellipse_reach(0.0, 0.0, FLASH.0, FLASH.1);
     for beat in BURST_BEATS {
         flash = flash.union(Extent::point(0.0, -1.0).grow(star_r(BURST_FLAT[1], BURST_W, beat.0, beat.1, BURST_HEART)));
     }
-    e = e.union(flash).union(halo_reach(flash, FLASH_PX, shg));
+    e = e.union(flash);
     e = e.union(Extent::new(FLOOR_GLOW.0 + FLOOR_GLOW.1 + 0.5, FLOOR_GLOW.1 + 0.5, FLOOR_GLOW.0 + FLOOR_GLOW.1 + 0.5, FLOOR_GLOW.1 + 0.5)).union(reach(0.0, LIGHT.0, LIGHT.1));
     let low = |a: [f64; 2]| spark(&Fly::at(0.0, -1.0, LOW_LIFE[1]).x(-SPARK_X, SPARK_X).polar(a, LOW_V), 0.0);
     let high = Fly::at(0.0, -1.0, HIGH_LIFE[1]).x(-SPARK_X, SPARK_X).polar([-PI / 2.0 - HIGH_FAN, -PI / 2.0 + HIGH_FAN], HIGH_V);
@@ -205,7 +199,7 @@ fn extent(o: &Opts) -> Extent {
     }
     let fronts = right.union(Extent::new(right.r, right.t, right.l, right.b));
     sparks = sparks.union(spray).union(Extent::new(spray.r, spray.t, spray.l, spray.b));
-    e = e.union(halo_reach(sparks, SPARK_PX, spg));
+    e = e.union(sparks);
     e.union(rocks)
         .union(dust(&kicks, LAND_SIZE[1] * (0.7 + HEAVY_S * LAND_S)))
         .union(grit(&grits, 0.0, 2.0))

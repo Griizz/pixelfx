@@ -2,7 +2,7 @@
 // motes with light) is adapted from Sprite Fusion's open-source poison cloud (https://www.spritefusion.com/pixel-art-vfx/poison),
 // MIT License, Copyright (c) 2026 Hugo Duprez.
 use super::lib_::{gas_reach, Gas};
-use pixelfx::core::bounds::{box_reach, dust, flake, grit, halo_reach, mote, reach, rect, times, trig_range, twinkle, Fly};
+use pixelfx::core::bounds::{box_reach, dust, flake, grit, mote, reach, rect, times, trig_range, twinkle, Fly};
 use pixelfx::core::fx::Step;
 use pixelfx::core::js;
 use pixelfx::core::*;
@@ -71,10 +71,6 @@ const RING_HALF: i32 = 5;
 // the ring of light on the floor round it (half-width) and the puff's flare (height, arm)
 const FLOOR: f64 = 20.0;
 const FLARE: [f64; 2] = [-20.0, 10.0];
-// the pixels that can sit within one block of the halo's cells: the cloud's puffs, a spore or a twinkle
-const CLOUD_PX: f64 = 3000.0;
-const SPORE_PX: f64 = 2.0;
-const TWINKLE_PX: f64 = 5.0;
 // the grit and dust the stem pushes up
 const SPROUT_X: f64 = 4.0;
 const SPROUT_VX: f64 = 50.0;
@@ -239,8 +235,8 @@ fn extent(o: &Opts) -> Extent {
     }
     let f = Fly::over([-SINK_DUST_X, SINK_DUST_X], [-1.0; 2], [-SINK_DUST_VX[1], SINK_DUST_VX[1]], [-SINK_DUST_VY[1], -SINK_DUST_VY[0]], SINK_DUST_LIFE[1]);
     e = e.union(dust(&f, SINK_DUST_SIZE[1]));
-    e = e.union(halo_reach(lit, CLOUD_PX, o.num("cloud_glow")));
-    e.union(halo_reach(spores, SPORE_PX * o.num("spores") + TWINKLE_PX * o.num("twinkles") + 10.0, o.num("spores_glow")))
+    e = e.union(lit);
+    e.union(spores)
 }
 
 // the toadstool at its current squash

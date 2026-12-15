@@ -1,5 +1,5 @@
 use super::lib_::{cull, fade_edges, fan, lobe, outline, pool, slices, Pen, Roll, SPARK_R};
-use pixelfx::core::bounds::{self, box_reach, drift, glow_reach, halo_reach, reach, sweep, Fly};
+use pixelfx::core::bounds::{self, box_reach, drift, glow_reach, reach, sweep, Fly};
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -222,29 +222,29 @@ fn extent(o: &Opts) -> Extent {
     let (xs, ys, pop) = can_span();
     // the canister, its fuse and its glow, and what it spits, drops and smokes
     let can = CAN_PAD + R0 + 0.5;
-    let mut e = sweep(box_reach(-can, -can, can, can), xs, ys).union(sweep(halo_reach(reach(0.0, 0.0, R0 + CAN_PAD), 2.0, pg), xs, ys));
+    let mut e = sweep(box_reach(-can, -can, can, can), xs, ys).union(sweep(reach(0.0, 0.0, R0 + CAN_PAD), xs, ys));
     let tip = ([xs[0] - R0 - CAN_PAD, xs[1] + R0 + CAN_PAD], [ys[0] - R0 - CAN_PAD, ys[1] + R0 + CAN_PAD]);
     let spit = Fly::over(tip.0, tip.1, FUSE_SP_VX, [-FUSE_SP_VY[1], -FUSE_SP_VY[0]], FUSE_SP_LIFE[1]);
     let spit = pen.clip(bounds::spark(&spit, 0.0), SPARK_R);
-    e = e.union(spit).union(halo_reach(spit, 3.0, pg));
+    e = e.union(spit);
     let thread = Fly::over(tip.0, [tip.1[0] - 1.0, tip.1[1] - 1.0], FUSE_VAP_VX, [-FUSE_VAP_VY[1], -FUSE_VAP_VY[0]], FUSE_VAP_LIFE[1]);
     e = e.union(pen.clip_soft(bounds::dust(&thread, FUSE_VAP_SIZE[1]), FUSE_VAP_SIZE[1], 1.5 * FUSE_VAP_SIZE[1] + 0.5));
     let smoulder = Fly::over(xs, [ys[0] - 3.0, ys[1] - 3.0], SPENT_VX, [-SPENT_VY[1], -SPENT_VY[0]], SPENT_LIFE[1]);
     e = e.union(pen.clip_soft(bounds::dust(&smoulder, SPENT_SIZE[1]), SPENT_SIZE[1], 1.5 * SPENT_SIZE[1] + 0.5));
     let clink = Fly::over(xs, [-1.0; 2], CLINK_SP_VX, [-CLINK_SP_VY[1], -CLINK_SP_VY[0]], CLINK_SP_LIFE[1]);
     let clink = pen.clip(bounds::spark(&clink, 0.0), SPARK_R);
-    e = e.union(clink).union(halo_reach(clink, 3.0, pg));
+    e = e.union(clink);
     let kick = Fly::over([xs[0] - CLINK_DUST_AT, xs[1] + CLINK_DUST_AT], [-0.5; 2], [-CLINK_DUST_VX[1], CLINK_DUST_VX[1]], [-CLINK_DUST_VY[1], -CLINK_DUST_VY[0]], CLINK_DUST_LIFE[1]);
     e = e.union(pen.clip_soft(bounds::dust(&kick, CLINK_DUST_SIZE[1]), CLINK_DUST_SIZE[1], 1.5 * CLINK_DUST_SIZE[1] + 0.5));
     // the pop where the canister was
     let flash = reach(0.0, POP_Y, FLASH_R).union(reach(0.0, POP_Y, FLARE_L + 1.0));
-    e = e.union(sweep(flash, pop, [0.0; 2])).union(sweep(halo_reach(flash, 300.0, pg), pop, [0.0; 2]));
+    e = e.union(sweep(flash, pop, [0.0; 2]));
     e = e.union(sweep(glow_reach(0.0, POP_LIGHT[0], POP_LIGHT[1], POP_LIGHT[2] * pg), pop, [0.0; 2]));
     e = e.union(sweep(box_reach(-POOL[0], 1.0 - POOL[1], POOL[0], 1.0 + POOL[1]), pop, [0.0; 2]));
     if on("popSparks") {
         let f = fan([0.0, POP_Y], POP_SPARK_A, [0.0; 2], POP_SPARK_SP, 1.0, POP_SPARK_LIFT, POP_SPARK_LIFE[1]).x(pop[0], pop[1]);
         let sparks = pen.clip(bounds::spark(&f, 0.0), SPARK_R);
-        e = e.union(sparks).union(halo_reach(sparks, 3.0, pg));
+        e = e.union(sparks);
     }
     if on("grit") {
         e = e.union(slices([0.0, 1.0], 6, |u| {

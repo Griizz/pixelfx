@@ -2,7 +2,7 @@
 // rings) is adapted from Sprite Fusion's open-source explosion (https://www.spritefusion.com/pixel-art-vfx/explosion),
 // MIT License, Copyright (c) 2026 Hugo Duprez.
 use super::lib_::{brands, cull, draw_ps, fade_edges, fan, fire_group, fire_ramp, heat_ramp, outline, pool, scorch, scorch_reach, slices, smoke_over, Pen, Rock, Rocks, Roll, SPARK_R};
-use pixelfx::core::bounds::{self, box_reach, cell_box, ellipse_reach, halo_reach, reach, Fly};
+use pixelfx::core::bounds::{self, box_reach, cell_box, ellipse_reach, reach, Fly};
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -158,10 +158,6 @@ const STRAIN_SMOKE_VX: [f64; 2] = [-8.0, 8.0];
 const STRAIN_SMOKE_VY: [f64; 2] = [15.0, 35.0];
 const STRAIN_SMOKE_LIFE: [f64; 2] = [0.8, 1.3];
 const STRAIN_SMOKE_SIZE: [f64; 2] = [2.5, 4.0];
-// the pixels that can sit within one block of the halo's cells: the blast's, a spark's line, a brand's ring or a stave
-const BLAST_PX: f64 = 1000.0;
-const SPARK_PX: f64 = 10.0;
-const DEBRIS_PX: f64 = 20.0;
 const BAND: [f64; 4] = [100.0, 0.16, 4.5, 0.45];
 const FLASH: [f64; 2] = [18.0, 1.4];
 const FLARE: f64 = 54.0;
@@ -263,10 +259,9 @@ fn extent(o: &Opts) -> Extent {
     let part = scorch_reach(SCORCH_RX, SCORCH_ROWS).union(ellipse_reach(0.0, 0.5, BAND[0], BAND[0] * BAND[1])).union(reach(0.0, y, FLASH[0] + FLASH[1]));
     lb = lb.union(part);
     e = e.union(part).union(reach(0.0, y, FLARE));
-    let n_sparks = o.num("sparks") + o.num("embers");
-    e = e.union(halo_reach(lb, BLAST_PX, o.num("blast_glow")));
-    e = e.union(halo_reach(ls, SPARK_PX * n_sparks, o.num("sparks_glow")));
-    e.union(halo_reach(ld, DEBRIS_PX * (o.num("brands") + o.num("staves") + o.num("pools")), o.num("debris_glow")))
+    e = e.union(lb);
+    e = e.union(ls);
+    e.union(ld)
 }
 
 struct Lid {

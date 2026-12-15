@@ -3,7 +3,7 @@
 use super::lib_::{
     between, blade_box, drift, ember, ember_r, fire_puff, flame_blade, flame_tongue, hot_first, looped, neg, plus, puff_r, smoke_puff, smoke_r, spark, tongue_box, times, widen, xs, ys, Layers, NoiseFor, Span, BACK_LAYERS, LAYERS, SPARK_R,
 };
-use pixelfx::core::bounds::{self, halo_reach, Fly};
+use pixelfx::core::bounds::{self, Fly};
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -131,9 +131,6 @@ const EMBER_VY: Span = [20.0, 50.0];
 const EMBER_LIFE: Span = [0.8, 1.4];
 const EMBER_PULL: (f64, f64, f64) = (-30.0, 1.6, 1.6);
 const EMBER_SWAY: f64 = 5.0;
-// the pixels of the cone, and of the streaks, sparks and embers, that can sit in one block of the halo's cells
-const CONE_PX: f64 = 600.0;
-const SPARK_PX: f64 = 60.0;
 
 // the cone with everything blown out of it; it points right
 fn extent(o: &Opts) -> Extent {
@@ -216,7 +213,7 @@ fn extent(o: &Opts) -> Extent {
         let b = bounds::drift(&Fly::over(EMBER_X, EMBER_Y, EMBER_VX, neg(EMBER_VY), EMBER_LIFE[1]), [0.0; 2], [EMBER_PULL.0; 2], EMBER_PULL.1, EMBER_PULL.2);
         sparks = sparks.union(widen(b, 2.0 * EMBER_SWAY, 0.0).grow(ember_r()));
     }
-    e.union(sparks).union(halo_reach(cone, CONE_PX, o.num("cone_glow"))).union(halo_reach(sparks, SPARK_PX, o.num("sparks_glow")))
+    e.union(sparks).union(cone).union(sparks)
 }
 
 #[derive(Clone, Copy)]

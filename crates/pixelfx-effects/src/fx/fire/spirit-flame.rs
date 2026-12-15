@@ -1,7 +1,7 @@
 // The layered tongue, its noise-torn edges and the shed puffs are adapted from Sprite Fusion's open-source fire
 // (https://www.spritefusion.com/pixel-art-vfx/fire), MIT License, Copyright (c) 2026 Hugo Duprez.
 use super::lib_::{between, drift, hot_first, looped, neg, soft, Layers, NoiseFor, Span};
-use pixelfx::core::bounds::{self, halo_reach, Fly};
+use pixelfx::core::bounds::{self, Fly};
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -63,10 +63,6 @@ const WISP_Y: f64 = 4.0;
 const WISP_X: (f64, f64) = (-4.0, 4.2);
 const WISP_LEN: (f64, f64) = (0.25, 0.55);
 const WISP_LEAN: (f64, f64) = (6.0, 3.0);
-// the pixels of the flame, of the curls and of the sparks that can sit in one block of the halo's cells
-const FLAME_PX: f64 = 400.0;
-const CURL_PX: f64 = 80.0;
-const SPARK_PX: f64 = 40.0;
 // curls: across, height share, sideways speed, rise, life, size, turn rate; drift (up, drag x, drag y), swing, how fast
 // they grow
 const CURL_X: f64 = 4.0;
@@ -106,7 +102,7 @@ fn extent(o: &Opts) -> Extent {
     // the sparks
     let spark = bounds::drift(&Fly::over([-SPK_X, SPK_X], [-SPK_Y[1] - BOB, -SPK_Y[0] + BOB], [-SPK_VX, SPK_VX], neg(SPK_VY), SPK_LIFE[1]), [0.0; 2], [SPK_PULL.0; 2], SPK_PULL.1, SPK_PULL.2);
     let sparks = wide(spark, SPK_SWING + 1.0).grow(2.0);
-    flame.union(curls).union(sparks).union(halo_reach(flame, FLAME_PX, o.num("flame_glow"))).union(halo_reach(curls, CURL_PX, o.num("wisps_glow"))).union(halo_reach(sparks, SPARK_PX, o.num("sparks_glow")))
+    flame.union(curls).union(sparks).union(flame).union(curls).union(sparks)
 }
 
 // a tongue whose centre line carries a wave climbing it: drawn row by row in layers like a fire tongue.

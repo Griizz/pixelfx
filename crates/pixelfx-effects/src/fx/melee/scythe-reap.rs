@@ -1,7 +1,7 @@
 // The crescent and trace recipe is adapted from Sprite Fusion's open-source slash, and the vapour from his
 // ice and poison (https://www.spritefusion.com/pixel-art-vfx), MIT License, Copyright (c) 2026 Hugo Duprez.
 use super::lib_::{band, between, neg, on_swing, smear, sparkle_over, travel, xs, ys, Span, Swing, OUT_BACK_PEAK};
-use pixelfx::core::bounds::{self, drift, halo_reach, Fly};
+use pixelfx::core::bounds::{self, drift, Fly};
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -87,8 +87,7 @@ fn head(t: f64) -> f64 {
 }
 
 // the reap: its middle, how flat it is, how far it lifts into a cone, its turn and where it starts; the glint at the
-// blade's point (how far in, arm at the start); the emitting pixels that can sit within one block of the halo's cells:
-// the blade's, the wisps' threads and twinkles'
+// blade's point (how far in, arm at the start)
 const AT: [f64; 2] = [8.0, -33.0];
 const SY: f64 = 0.6;
 const K: f64 = 0.1;
@@ -96,8 +95,6 @@ const ROT: f64 = 0.08;
 const A0: f64 = -0.5;
 const TIP_IN: f64 = 3.0;
 const START_GLINT: f64 = 6.0;
-const BLADE_PX: f64 = 800.0;
-const TEAR_PX: f64 = 400.0;
 // the cold gathering on the blade before it moves: how far off its point, speed, life, size
 const WIND_IN: f64 = 4.0;
 const WIND_X: Span = [-14.0, 14.0];
@@ -152,7 +149,7 @@ fn extent(o: &Opts) -> Extent {
     blade = blade.union(sparkle_over(start, START_GLINT));
     let end = band(&a, [a.span; 2], [a.r - TIP_IN; 2]);
     blade = blade.union(sparkle_over(end, o.num("glint") * OUT_BACK_PEAK));
-    let mut e = blade.union(halo_reach(blade, BLADE_PX, o.num("blade_glow")));
+    let mut e = blade;
     let from = band(&a, [0.0; 2], [a.r - WIND_IN; 2]);
     let wind = Fly::over([xs(from)[0] + WIND_X[0], xs(from)[1] + WIND_X[1]], [ys(from)[0] + WIND_Y[0], ys(from)[1] + WIND_Y[1]], WIND_VX, WIND_VY, WIND_LIFE[1]);
     e = e.union(vapour(&wind, WIND_SIZE[1]));
@@ -172,7 +169,7 @@ fn extent(o: &Opts) -> Extent {
         let f = Fly::over([xs(tail)[0] + TWINKLE_AT[0], xs(tail)[1] + TWINKLE_AT[1]], [ys(tail)[0] + TWINKLE_AT[0], ys(tail)[1] + TWINKLE_AT[1]], [0.0; 2], [-TWINKLE_RISE; 2], TWINKLE_LIFE[1]);
         tearing = tearing.union(bounds::twinkle(&f, TWINKLE_SIZE[1]));
     }
-    e.union(tearing).union(halo_reach(tearing, TEAR_PX, o.num("tearing_glow")))
+    e.union(tearing)
 }
 
 #[derive(Clone, Copy)]

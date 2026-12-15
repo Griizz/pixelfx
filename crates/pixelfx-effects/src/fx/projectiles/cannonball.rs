@@ -1,7 +1,7 @@
 // The flash, spark and smoke recipes are adapted from Sprite Fusion's open-source muzzle-flash and explosion
 // (https://www.spritefusion.com/pixel-art-vfx/muzzle-flash), MIT License, Copyright (c) 2026 Hugo Duprez.
 use super::lib_::{cloud, corners, flash, lobe_reach, fan as spray, puffs_reach, CloudOpts, Lobe, Puffs, Smoke, SmokeAdd};
-use pixelfx::core::bounds::{self, glow_reach, halo_reach, reach, Fly};
+use pixelfx::core::bounds::{self, glow_reach, reach, Fly};
 use pixelfx::core::fx::Step;
 use pixelfx::core::js;
 use pixelfx::core::*;
@@ -117,11 +117,6 @@ const FLASH_BALL: [f64; 3] = [7.0, -1.0, 6.5];
 const FLASH_RING: f64 = 7.5;
 // the floor's glow (x, radius, strength), lit by the flash
 const FLOOR_GLOW: [f64; 3] = [14.0, 22.0, 0.25];
-// the most pixels that sit within one block of the halo's cells: the flash, the hot ball, a spark's line, an ember
-const FLASH_PX: f64 = 350.0;
-const BALL_PX: f64 = 1.0;
-const SPARK_PX: f64 = 10.0;
-const EMBER_PX: f64 = 4.0;
 const POP_AT: f64 = 0.008;
 const POP_TAU: f64 = 0.06;
 
@@ -130,7 +125,7 @@ const POP_TAU: f64 = 0.06;
 fn extent(o: &Opts) -> Extent {
     let (h, flash, speed) = (o.num("height"), o.num("flash_size"), o.num("ball_speed"));
     let (my, ang) = (-h, -o.num("elevation"));
-    let (fg, bg, sg) = (o.num("flash_glow"), o.num("ball_glow"), o.num("sparks_glow"));
+    let fg = o.num("flash_glow");
     let (right, top) = (SIZE_W - ORIGIN_X - 3.0, -ORIGIN_Y + 3.0);
     let ball = |x: f64, y: f64| reach(x, y, BALL_R);
     let (mut x, mut y, vx, mut vy) = (BALL_AT, my, js::cos(ang) * speed, js::sin(ang) * speed);
@@ -172,13 +167,13 @@ fn extent(o: &Opts) -> Extent {
     let shot = |at: f64, life: f64, a: [f64; 2], v: [f64; 2]| Fly::at(at, my, life).polar([ang + a[0], ang + a[1]], v);
     if o.num("sparks") > 0.0 {
         let sparks = bounds::spark(&shot(SPARK_AT, SPARK_LIFE[1], SPARK_A, SPARK_V), 0.0);
-        e = e.union(sparks).union(halo_reach(sparks, SPARK_PX, sg));
+        e = e.union(sparks);
     }
     let wad = bounds::spark(&shot(SPARK_AT, WAD_LIFE[1], WAD_A, WAD_V), 0.0);
-    e = e.union(wad).union(halo_reach(wad, SPARK_PX, sg));
+    e = e.union(wad);
     if o.num("embers") > 0.0 {
         let embers = bounds::ember(&shot(EMBER_AT, EMBER_LIFE[1], EMBER_A, EMBER_V), EMBER_SIZE);
-        e = e.union(embers).union(halo_reach(embers, EMBER_PX, sg));
+        e = e.union(embers);
     }
     if o.num("smoke_puffs") > 0.0 {
         let gas = Puffs {
@@ -202,7 +197,7 @@ fn extent(o: &Opts) -> Extent {
         flash = flash.union(lobe(SIDE[0], a, (SIDE[4] + SIDE[5]) * k, SIDE[6] * k));
     }
     flash = flash.union(reach(FLASH_BALL[0], my + FLASH_BALL[1], FLASH_BALL[2].max(FLASH_RING)));
-    e.union(flash).union(halo_reach(flash, FLASH_PX, fg)).union(halo_reach(hot, BALL_PX, bg)).union(glow_reach(FLOOR_GLOW[0], 0.0, FLOOR_GLOW[1], FLOOR_GLOW[2] * js::exp(-POP_AT / POP_TAU) * fg))
+    e.union(flash).union(hot).union(glow_reach(FLOOR_GLOW[0], 0.0, FLOOR_GLOW[1], FLOOR_GLOW[2] * js::exp(-POP_AT / POP_TAU) * fg))
 }
 
 

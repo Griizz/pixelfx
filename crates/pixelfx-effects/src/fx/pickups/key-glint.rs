@@ -1,7 +1,7 @@
 // The hover, floor shadow and star glints follow Sprite Fusion's open-source pickup and sparkle
 // (https://www.spritefusion.com/pixel-art-vfx/pickup), MIT License, Copyright (c) 2026 Hugo Duprez.
 use super::lib_::{blob_shadow, blob_shadow_reach, fan, glint, glint_reach, Offscreen};
-use pixelfx::core::bounds::{halo_reach, reach, sweep, times, trig_range};
+use pixelfx::core::bounds::{reach, sweep, times, trig_range};
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -53,14 +53,6 @@ const MID: f64 = 8.0;
 const TIP: f64 = 17.5;
 const G0: f64 = 0.18; // the glint's run, as loop phase
 const G1: f64 = 0.5;
-// what reaches: the bow's outer radius, the shadow's half-width, the idle twinkles (distance base and spread, squash,
-// life, rise, arm), the star at the tip (arm) and how long it lasts, the tip sparks (speed base and spread, spread of
-// the launch angle, lift, gravity, drag, line), and the pixels one block of the halo's cells holds: the key, a star
-// at the tip and a spark each, a twinkle
-const KEY_PX: f64 = 90.0;
-const STAR_PX: f64 = 17.0;
-const SPARK_PX: f64 = 4.0;
-const TWINKLE_PX: f64 = 9.0;
 const TILT: f64 = 0.42;
 const BOW_OUT: f64 = 4.6;
 const SHADOW_RX: f64 = 10.0;
@@ -132,9 +124,9 @@ fn extent(o: &Opts) -> Extent {
     key.union(twinkles)
         .union(sparks)
         .union(blob_shadow_reach([0.0, 0.0], SHADOW_RX, 0.0))
-        .union(halo_reach(key, KEY_PX, o.num("key_glow")))
-        .union(halo_reach(twinkles, TWINKLE_PX * (nt * TWINKLE_LIFE / D).ceil(), o.num("twinkles_glow")))
-        .union(halo_reach(sparks, STAR_PX + SPARK_PX * o.num("sparks"), o.num("sparks_glow")))
+        .union(key)
+        .union(twinkles)
+        .union(sparks)
 }
 
 fn key(p: &mut Painter, c: &[u32], cx: f64, cy: f64, a: f64, gu: f64) {

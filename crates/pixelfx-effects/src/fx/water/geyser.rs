@@ -2,7 +2,7 @@
 // floor ring follow Sprite Fusion's open-source holy-light (https://www.spritefusion.com/pixel-art-vfx/holy-light),
 // MIT License, Copyright (c) 2026 Hugo Duprez.
 use super::lib_::{billow, both, drops_reach, lace, puff_reach, rg, ring, ring_reach, thrown, up, Drop, Drops, Launch, Mist, Puff, RingOpts, RippleOpts, Ripples, Spray};
-use pixelfx::core::bounds::{box_reach, ellipse_reach, flake, glow_reach, halo_reach, reach, rect, sweep, twinkle, Fly};
+use pixelfx::core::bounds::{box_reach, ellipse_reach, flake, glow_reach, reach, rect, sweep, twinkle, Fly};
 use pixelfx::core::fx::Step;
 use pixelfx::core::js;
 use pixelfx::core::*;
@@ -62,21 +62,14 @@ const SPURTS: [[f64; 2]; 6] = [[0.46, 7.0], [0.72, 12.0], [0.92, 9.0], [1.04, 15
 const DIRS5: [[f64; 2]; 5] = [[1.0, 0.0], [-1.0, 0.0], [0.7, -0.7], [-0.7, -0.7], [0.0, -1.0]];
 const DRAG: f64 = 0.35;
 
-// the column: its half-width, the rows above its top the shade covers, and the pixels it, its head and the mound can
-// put inside one block of the halo's cells
+// the column: its half-width, the rows above its top the shade covers
 const COLUMN_HALF: f64 = 22.0;
 const COLUMN_TOP: f64 = 2.0;
-const COLUMN_PX: f64 = 1000.0;
-const MOUND_PX: f64 = 60.0;
 // the lights with no pixels of their own, on the vent and the pool (y, radius, strength): the column's
 const BASE_LIGHT: (f64, f64, f64) = (-2.0, 46.0, 0.24);
 const POOL_LIGHT: (f64, f64, f64) = (2.0, 60.0, 0.12);
-// the blast's burst at the vent: the circle's (y, radius) and the ellipse's (rx, ry) and the pixels it can put inside
-// one block of the halo's cells; the pixels of a drop, and of a ring or a landing's plink
+// the blast's burst at the vent: the circle's (y, radius) and the ellipse's (rx, ry)
 const BURST: [f64; 4] = [-4.0, 7.0, 12.0, 2.6];
-const BURST_PX: f64 = 150.0;
-const DROP_PX: f64 = 6.0;
-const RINGS_PX: f64 = 40.0;
 // its ring's reach and the ring thrown across the ground (start, growth)
 const BLAST_RING: f64 = 40.0;
 const WAVE: [f64; 2] = [6.0, 42.0];
@@ -147,7 +140,7 @@ const SPLIT_H: f64 = 0.5;
 // mist, stars and flakes. What a setting switches off adds nothing.
 fn extent(o: &Opts) -> Extent {
     let hmax = o.num("height");
-    let (cg, bg) = (o.num("column_glow"), o.num("blast_glow"));
+    let cg = o.num("column_glow");
     let (spray, steam) = (o.num("spray"), o.num("steam"));
     let (blast, blast_steam, rain) = (o.num("blast"), o.num("blast_steam"), o.num("rain"));
     let pool = (0..=500).map(|i| pool_r(i as f64 / 100.0)).fold(0.0, f64::max);
@@ -157,17 +150,17 @@ fn extent(o: &Opts) -> Extent {
     }
     // the burst at the vent
     let burst = reach(0.0, BURST[0], BURST[1]).union(ellipse_reach(0.0, 0.0, BURST[2], BURST[3]));
-    e = e.union(halo_reach(burst, BURST_PX, bg));
+    e = e.union(burst);
     // the column, with its head and the mound it grows from, and what they light
     let column = box_reach(-COLUMN_HALF, -hmax - COLUMN_TOP, COLUMN_HALF, 0.0);
-    e = e.union(column).union(halo_reach(column, COLUMN_PX, cg));
-    e = e.union(halo_reach(ellipse_reach(0.0, -3.0, 8.0, 6.0), MOUND_PX, cg));
+    e = e.union(column);
+    e = e.union(ellipse_reach(0.0, -3.0, 8.0, 6.0));
     // the rings: the blast's, the wave, the head's across the pool, the bubbles'
     let mut rings = ring_reach(0.0, 0.0, BLAST_RING, SY, 0.0);
     rings = rings.union(ring_reach(0.0, 0.5, WAVE[0] + WAVE[1], SY, 0.0));
     rings = rings.union(sweep(ring_reach(0.0, 0.0, pool, SY, 0.0), HOLD_RING_AT, [HOLD_RING_AT[0] * SY, HOLD_RING_AT[1] * SY]));
     rings = rings.union(sweep(ring_reach(0.0, 0.0, POP_RING[1], SY, 0.0), [-POP_R, POP_R], [-POP_R * SY, POP_R * SY]));
-    e = e.union(rings).union(halo_reach(rings, RINGS_PX, bg));
+    e = e.union(rings);
     // the bubbles' dots, `POP_SIZE.1 + POP_OUT` out from where they burst
     let out = POP_SIZE[1] + POP_OUT;
     e = e.union(rect([-POP_R - out, POP_R + out], [-POP_R * SY - POP_Y[1] - out, POP_R * SY - POP_Y[0] + out]).grow(0.5));
@@ -189,21 +182,20 @@ fn extent(o: &Opts) -> Extent {
     }
     let (mut lx, mut lz) = ([f64::MAX, f64::MIN], [f64::MAX, f64::MIN]);
     let hull = |a: [f64; 2], b: [f64; 2]| [a[0].min(b[0]), a[1].max(b[1])];
-    let drops_px = DROP_PX * (blast + rain + 30.0) / 3.0;
     for l in &launches {
         let (fly, x, z) = drops_reach(SY, G, DRAG, l);
-        e = e.union(fly).union(halo_reach(fly, drops_px, bg));
+        e = e.union(fly);
         (lx, lz) = (hull(lx, x), hull(lz, z));
     }
     // the big ones split into small ones where they land
     let split = thrown(lx, lz, [SPLIT_H; 2], SPLIT_V, SPLIT_VH, 1.0, SMALL_LIFE);
     let (fly, x, z) = drops_reach(SY, G, DRAG, &split);
-    e = e.union(fly).union(halo_reach(fly, drops_px, bg));
+    e = e.union(fly);
     (lx, lz) = (hull(lx, x), hull(lz, z));
     // and make a ring and a plink where they land
     let land = ring_reach(0.0, 0.0, LAND_R.1 + LAND_S * SIZE_MAX, SY, 0.0).union(rect([0.0; 2], [-PLINK_H - 1.0, 0.0]).grow(0.5));
     let land = sweep(land, lx, [lz[0] * SY, lz[1] * SY]);
-    e = e.union(land).union(halo_reach(land, RINGS_PX, bg));
+    e = e.union(land);
     // the mist
     e = e.union(puff_reach(&MOUND, MOUND.x, up(MOUND.y), MOUND.vx, up(MOUND.vy)));
     e = e.union(puff_reach(&COLLAPSE_STEAM, COLLAPSE_STEAM.x, [-hmax + COLLAPSE_STEAM.y[0], COLLAPSE_STEAM.y[1]], COLLAPSE_STEAM.vx, up(COLLAPSE_STEAM.vy)));

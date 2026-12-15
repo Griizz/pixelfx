@@ -1,5 +1,5 @@
 use super::lib_::{shift, Cells, Grid};
-use pixelfx::core::bounds::{halo_reach, rect, sweep};
+use pixelfx::core::bounds::{rect, sweep};
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -39,9 +39,6 @@ fn grid() -> Grid {
 // the eyes sit this far either side of the body; their trail is this wide
 const EYE_X: f64 = 1.5;
 const TRAIL_W: f64 = 2.6;
-// the eyes' pixels and the glint round them (the most that can sit in one block of the halo's cells); the dust spreads
-// +-DUST in x and y, sways and drifts a px/s in DUST_DRIFT over its life
-const EYES_PX: f64 = 14.0;
 const DUST: [f64; 2] = [50.0, 34.0];
 const DUST_SWAY: f64 = 3.0;
 const DUST_DRIFT: [f64; 2] = [-2.0, 3.0];
@@ -54,13 +51,13 @@ fn extent(o: &Opts) -> Extent {
     let (lo, hi) = FRAMES.iter().map(|f| f.lift).chain([echo]).fold((0.0f64, 0.0f64), |(a, b), l| (a.min(l), b.max(l)));
     let (x, y) = ([-js::round(sw), js::round(sw)], [js::round(-bob + lo), js::round(bob + hi)]);
     let mut e = sweep(CELLS.extent(), x, y);
-    e = e.union(halo_reach(sweep(rect([6.0, 5.0], [5.5, 3.5]), x, y), EYES_PX, o.num("eyes_glow")));
+    e = e.union(sweep(rect([6.0, 5.0], [5.5, 3.5]), x, y));
     if o.num("trail") >= 2.0 {
         e = e.union(rect([-sw - EYE_X, sw + EYE_X], [-bob - 0.5, bob - 0.5]).grow(TRAIL_W + 0.5));
     }
     let drift = [DUST_DRIFT[0] * D, DUST_DRIFT[1] * D];
     let dust = rect([-DUST[0] - DUST_SWAY, DUST[0] + DUST_SWAY], [-DUST[1] + drift[0], DUST[1] + drift[1]]).grow(0.5);
-    e.union(dust).union(halo_reach(dust, o.num("dust"), o.num("dust_glow")))
+    e.union(dust)
 }
 // the four wing frames for the right wing: arm angle and length, three fingers' angles and lengths, the lift
 struct Frame {

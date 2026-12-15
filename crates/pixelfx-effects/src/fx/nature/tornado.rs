@@ -1,5 +1,5 @@
 use super::lib_::{draw_leaf, draw_rock, leaf_reach, rock_r, stone_shape};
-use pixelfx::core::bounds::{glow_reach, halo_reach, rect};
+use pixelfx::core::bounds::{glow_reach, rect};
 use pixelfx::core::fx::Step;
 use pixelfx::core::js;
 use pixelfx::core::*;
@@ -82,9 +82,6 @@ const BOLT_DEPTH: f64 = 3.0;
 // (height, radius, strength): light with no pixels of its own, at the funnel's glow
 const COLUMN: [f64; 4] = [0.1, 0.9, 26.0, 0.08];
 const POOL: [f64; 3] = [-2.0, 30.0, 0.12];
-// the pixels that can sit within one block of the halo's cells: a band's head, the lit crown and the bolt
-const HEAD_PX: f64 = 0.15;
-const CROWN_PX: f64 = 600.0;
 // the debris: where it starts and ends up the funnel, how far out it can be flung (as it spirals in, from the funnel
 // as it flares: base, fling, padding) and how far up it is flung, and the leaves, twigs and stones
 const DEB_U: [f64; 2] = [0.03, 0.98];
@@ -155,7 +152,7 @@ fn extent(o: &Opts) -> Extent {
             down = down.max(-u * fh + r * SY);
         }
         let seen = rect(wide(all, rb), [up, down]).grow(1.0);
-        e = e.union(seen).union(halo_reach(seen, HEAD_PX * o.num("bands"), gl));
+        e = e.union(seen);
     }
     // the crown
     let rr = r1 * CROWN_RR[1];
@@ -206,7 +203,7 @@ fn extent(o: &Opts) -> Extent {
         let bolt = rect([top[0] + BOLT_FROM[0] - dev, top[1] + BOLT_TO[0] + dev], [-fh + BOLT_FROM[1] - dev, -fh + BOLT_TO[1] + dev]).grow(1.0);
         // the crown it lights, and the bolt
         let lit = bolt.union(rect(wide(top, rr), [y0 + lift[0] - rr * SY - tt, y0 + lift[1] + rr * SY + tt]).grow(1.0));
-        e = e.union(bolt).union(halo_reach(lit, CROWN_PX, gl * lightning.min(1.0)));
+        e = e.union(bolt).union(lit);
     }
     e
 }

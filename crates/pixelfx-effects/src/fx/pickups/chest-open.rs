@@ -1,7 +1,7 @@
 // The collection pop (white squash, a ring snapping out, star sparks) and the glints follow Sprite Fusion's
 // open-source pickup (https://www.spritefusion.com/pixel-art-vfx/pickup), MIT License, Copyright (c) 2026 Hugo Duprez.
 use super::lib_::{blob_shadow, blob_shadow_reach, coin, gemlet, glint, glint_reach, pool, Offscreen};
-use pixelfx::core::bounds::{box_reach, dust, ember, halo_reach, ray_reach, reach, spark, sweep, times, trig_range, twinkle, Fly};
+use pixelfx::core::bounds::{box_reach, dust, ember, ray_reach, reach, spark, sweep, times, trig_range, twinkle, Fly};
 use pixelfx::core::js;
 use pixelfx::core::*;
 use std::sync::LazyLock;
@@ -78,16 +78,6 @@ const HB: f64 = FH as f64 / CS;
 const LA: f64 = 6.0;
 const LB: f64 = 5.5;
 const STRAPS: [i32; 2] = [-9, 7];
-// what reaches: the loot (where it starts, launch speed, fan angle, size, how far it skids, gravity, how high it
-// lifts as it is collected, how far above it the collecting ring sits), its glint (arm), its shadow; the rings
-// (start, growth, glint arm); the rays (fan, length, narrowing, width, mouth, wobble, box padding); the sparks and
-// dust (every range they are thrown from, as pairs); the chest's scratch layer and its shake; the pool; the seam's
-// rays (base length, extra, x scale, fan); and the pixels one block of the halo's cells holds: the hoard and chest,
-// a piece of loot, the pickup rings and sparks
-const HOARD_PX: f64 = 200.0;
-const LOOT_PX: f64 = 25.0;
-const RING_PX: f64 = 30.0;
-const SPARK_PX: f64 = 5.0;
 const DURATION: f64 = 4.6;
 const CLAMP: f64 = 74.0;
 const GRAVITY: f64 = 950.0;
@@ -663,13 +653,12 @@ fn extent(o: &Opts) -> Extent {
         e = e.union(dust(&Fly::over(x, [DUST_Y; 2], BOUNCE_DUST[0], up(BOUNCE_DUST[1]), BOUNCE_DUST[2][1]), BOUNCE_DUST[3][1]));
         loot = loot.union(spark(&Fly::over(x, [DUST_Y; 2], BOUNCE_SPARK[0], up(BOUNCE_SPARK[1]), BOUNCE_SPARK[2][1]), 0.0));
     }
-    let pieces = o.num("coins") + o.num("gems");
     e.union(hoard)
         .union(loot)
         .union(timing)
-        .union(halo_reach(hoard, HOARD_PX, o.num("hoard_glow")))
-        .union(halo_reach(loot, LOOT_PX * (pieces / 3.0).ceil(), o.num("loot_glow")))
-        .union(halo_reach(timing, RING_PX + SPARK_PX * o.num("pickup_sparks"), o.num("timing_glow")))
+        .union(hoard)
+        .union(loot)
+        .union(timing)
 }
 
 impl ChestOpen {

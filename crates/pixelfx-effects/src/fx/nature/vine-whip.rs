@@ -2,7 +2,7 @@
 // crack burst at the tip, are adapted from Sprite Fusion's open-source slash (https://www.spritefusion.com/pixel-art-vfx/slash),
 // MIT License, Copyright (c) 2026 Hugo Duprez.
 use super::lib_::{draw_leaf, draw_rock, drops_reach, leaf_reach, polar_launches, rock_r, stone_shape, Drops};
-use pixelfx::core::bounds::{box_reach, dust, grit, halo_reach, reach, rect, trig_range, twinkle, Fly};
+use pixelfx::core::bounds::{box_reach, dust, grit, reach, rect, trig_range, twinkle, Fly};
 use pixelfx::core::fx::Step;
 use pixelfx::core::js;
 use pixelfx::core::*;
@@ -66,12 +66,6 @@ const THORN_LEN: [f64; 2] = [1.8, 2.4];
 const LEAVES: [usize; 3] = [7, 13, 18];
 const LEAF_AT: f64 = 4.0;
 const LEAF: [f64; 2] = [7.0, 2.2];
-// the pixels that can sit within one block of the halo's cells: the lashing vine (per px of its thickness), the crack's
-// burst, a spark, a drop of sap
-const VINE_PX: f64 = 200.0;
-const BURST_PX: f64 = 80.0;
-const SPARK_PX: f64 = 1.0;
-const SAP_PX: f64 = 3.0;
 // the crack's burst: how long it shows, the rays (inner radius, how far it grows, how long they are), the sparkle (size)
 const BURST: f64 = 0.12;
 const BURST_RAYS: [f64; 3] = [4.0, 10.0, 5.0];
@@ -212,13 +206,12 @@ fn extent(o: &Opts) -> Extent {
         ty = [ty[0].min(y), ty[1].max(y)];
         ang = [ang[0].min(a), ang[1].max(a)];
     }
-    let (vg, cg) = (o.num("vine_glow"), o.num("crack_glow"));
-    e = e.union(halo_reach(lashed, VINE_PX * th, vg)).union(halo_reach(burst, BURST_PX, cg));
+    e = e.union(lashed).union(burst);
     if o.num("sap") > 0.0 {
         let a = [ang[0] - SAP_A, ang[1] + SAP_A];
         let launches: Vec<[f64; 2]> = [0.0, SAP_LIFT].iter().flat_map(|lift| polar_launches(a, SAP_V).into_iter().map(move |[vx, vy]| [vx, vy - lift])).collect();
         let sap = drops_reach(tx, ty, &launches, &[1.0, 2.0], 0.0);
-        e = e.union(sap).union(halo_reach(sap, SAP_PX * o.num("sap"), cg));
+        e = e.union(sap);
     }
     if o.num("leaves") > 0.0 {
         let (c, _) = trig_range(ang);
@@ -227,7 +220,7 @@ fn extent(o: &Opts) -> Extent {
     if o.num("sparks") > 0.0 {
         let f = Fly::over([tx[0] - SPARK_AT, tx[1] + SPARK_AT], [ty[0] - SPARK_AT, ty[1] + SPARK_AT], [-SPARK_V, SPARK_V], [-SPARK_V, SPARK_V], SPARK_LIFE[1]);
         let sparks = twinkle(&f, SPARK_SIZE[1]);
-        e = e.union(sparks).union(halo_reach(sparks, SPARK_PX * o.num("sparks"), cg));
+        e = e.union(sparks);
     }
     // dirt where it bursts and again as it sinks, the same at the root
     if o.num("dirt") > 0.0 {

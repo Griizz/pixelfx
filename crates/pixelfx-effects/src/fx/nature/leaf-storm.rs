@@ -2,7 +2,7 @@
 // from Sprite Fusion's open-source falling leaves (https://www.spritefusion.com/pixel-art-vfx/falling-leaves),
 // MIT License, Copyright (c) 2026 Hugo Duprez.
 use super::lib_::{draw_leaf, leaf_reach};
-use pixelfx::core::bounds::{glow_reach, halo_reach, reach, rect};
+use pixelfx::core::bounds::{glow_reach, reach, rect};
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -78,9 +78,6 @@ const WIND_R: [f64; 2] = [1.0, 1.25];
 const WIND_SPAN: [f64; 2] = [1.1, 2.4];
 const WIND_RISE: f64 = 0.18;
 const WIND_TILT: f64 = 4.0;
-// the pixels that can sit within one block of the halo's cells: a leaf's glint, a band of wind
-const GLINT_PX: f64 = 3.0;
-const WIND_PX: f64 = 20.0;
 // the litter: how far out it swirls and spreads, how high it lifts, its size, its flatness; the streaks on the floor
 const LITTER_R: [f64; 2] = [10.0, 22.0];
 const LITTER_OUT: f64 = 8.0;
@@ -102,14 +99,14 @@ fn extent(o: &Opts) -> Extent {
     if st.leaves > 0 {
         let rr = ring * LEAF_R[1] + FLING;
         let seen = rect([-rr, rr], [-(top + LEAF_UP) - rr * SY, -1.0 + rr * SY]);
-        e = e.union(seen.plus(reach(0.0, 0.0, leaf_reach(LEAF_LEN[1])))).union(halo_reach(seen.plus(reach(0.0, 0.0, 1.0)), GLINT_PX, st.leaves_glow));
+        e = e.union(seen.plus(reach(0.0, 0.0, leaf_reach(LEAF_LEN[1])))).union(seen.plus(reach(0.0, 0.0, 1.0)));
     }
     if st.wind > 0 {
         let rad = ring * WIND_R[1];
         let tilt = WIND_SPAN[1] * WIND_RISE * WIND_TILT;
         e = e.union(rect([-rad, rad], [-(top - WIND_EDGE) - rad * SY - tilt, -WIND_EDGE + rad * SY + tilt]).plus(reach(0.0, 0.0, 1.0)));
         let bands = rect([-rad, rad], [-(top - WIND_EDGE) - rad * SY - tilt, -WIND_EDGE + rad * SY + tilt]).plus(reach(0.0, 0.0, 1.0));
-        e = e.union(halo_reach(bands, WIND_PX * st.wind as f64, st.wind_glow));
+        e = e.union(bands);
     }
     if st.litter > 0 {
         let rr = LITTER_R[1] + LITTER_OUT;

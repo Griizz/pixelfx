@@ -2,7 +2,7 @@
 // with ice dust and glints) is adapted from Sprite Fusion's open-source ice
 // (https://www.spritefusion.com/pixel-art-vfx/ice), MIT License, Copyright (c) 2026 Hugo Duprez.
 use super::lib_::{centroid, draw_fractures, end_by, fractures, ice_of, in_poly, pane_centres, piece_reach, sparkle_r, split_poly, Centroid, DrawFracOpts, FracOpts, Pane, PaneEv, Panes};
-use pixelfx::core::bounds::{box_reach, dust, flake, flight, halo_reach, reach, shard, twinkle, Fly};
+use pixelfx::core::bounds::{box_reach, dust, flake, flight, reach, shard, twinkle, Fly};
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -83,11 +83,6 @@ const MELT: [f64; 2] = [2.95, 3.7];
 const CORE: [f64; 2] = [0.0, -21.0];
 // the jolt of the cracking block
 const JOLT: f64 = 1.0;
-// the pixels of each light source that can sit within one block of the halo's cells: the block and the character,
-// the cracks, the pieces and glints of the burst
-const FROST_PX: f64 = 1000.0;
-const CRACK_PX: f64 = 300.0;
-const BURST_PX: f64 = 600.0;
 // the floor frost (tuft and root heights as scale, least) and the character's frost feathers (at most `FEATHER_L` long)
 const FROST_TUFT: f64 = 3.4;
 const FROST_ROOT: [f64; 2] = [2.0, 4.0];
@@ -332,9 +327,9 @@ fn extent(o: &Opts) -> Extent {
     // the light: the block, character and frost's streaks, the cracks (over the block), the burst's pieces, shards,
     // glints and flare
     let frost_src = body.union(block_box).union(streaks).union(sparkle);
-    e = e.union(halo_reach(frost_src, FROST_PX, o.num("frost_glow")));
-    e = e.union(halo_reach(block_box, CRACK_PX, o.num("cracks_glow")));
-    e.union(halo_reach(pieces.union(glints).union(flare), BURST_PX, o.num("burst_glow")))
+    e = e.union(frost_src);
+    e = e.union(block_box);
+    e.union(pieces.union(glints).union(flare))
 }
 const OUTLINE: [&str; 11] = ["l0", "l1", "l2", "p1", "n1", "p2", "n2", "p3", "r2", "r1", "r0"];
 const X0: i32 = -18;

@@ -1,7 +1,7 @@
 // The pool's caustic light (two warped sine nets, light where they cross zero) is adapted from Sprite Fusion's
 // open-source bubbles (https://www.spritefusion.com/pixel-art-vfx/bubbles), MIT License, Copyright (c) 2026 Hugo Duprez.
 use super::lib_::{bead, bead_reach, billow, rg, ring, ring_reach, rock, RingOpts};
-use pixelfx::core::bounds::{box_reach, glow_reach, halo_reach, reach, rect, sweep};
+use pixelfx::core::bounds::{box_reach, glow_reach, reach, rect, sweep};
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -80,12 +80,6 @@ const STRAND_LEN: [f64; 2] = [2.0, 6.0];
 const OUTCROP: [f64; 4] = [29.0, 21.0, 15.0, 10.0];
 const SHADOW: [f64; 3] = [26.0, 18.0, 20.0];
 const RIVER: [f64; 2] = [3.0, 6.0];
-// the light on the water round the foot (y, radius, strength), and the pixels the fall, the foam, the glints and the
-// rings can put inside one block of the halo's cells
-const FALL_PX: f64 = 4000.0;
-const FOAM_PX: f64 = 600.0;
-const GLINT_PX: f64 = 40.0;
-const RINGS_PX: f64 = 60.0;
 const FLOOR: (f64, f64, f64) = (4.0, 50.0, 0.14);
 // the foam: how far past `width` it spreads, the box it is shaded in (above, below); the churn (spread of `width`,
 // how far it rolls out and up, how high it starts, its size)
@@ -138,7 +132,7 @@ const HAZE_SWAY: f64 = 1.2;
 // strands, the thrown beads and where they land, the mist, spray and glints, and the lights
 fn extent(o: &Opts) -> Extent {
     let (h, w) = (o.num("height"), o.num("width"));
-    let (fg, fm, pg) = (o.num("fall_glow"), o.num("foam_glow"), o.num("pool_glow"));
+    let fg = o.num("fall_glow");
     let (rings, strands, beads, haze) = (o.num("rings"), o.num("strands"), o.num("beads"), o.num("haze"));
     let [rx, ry] = POOL;
     let mut e = rect([-rx, rx], [POOL_Y - ry - 1.0, POOL_Y + ry]);
@@ -146,13 +140,13 @@ fn extent(o: &Opts) -> Extent {
     let mut fall = rect([-half, half], [-h + 2.0, 0.0]).grow(1.0);
     fall = fall.union(box_reach(-w - RIVER[0], -h - RIVER[1], w + RIVER[0], -h));
     fall = fall.union(rect([-w, w], [-h - 1.0, -h + 1.0]).grow(1.0));
-    e = e.union(fall).union(halo_reach(fall, FALL_PX, fg));
+    e = e.union(fall);
     // the foam, and the churn rolling out of it
     let foam = w + FOAM_PAD;
     let roll = CHURN_SPREAD * w + CHURN_SP[1];
     let mut foamed = box_reach(-foam, -FOAM_BOX[0], foam, FOAM_BOX[1]);
     foamed = foamed.union(rect([-roll, roll], [-CHURN_Y[1] - CHURN_UP[1], -CHURN_Y[0]]).plus(reach(0.0, 0.0, CHURN_R[1])));
-    e = e.union(foamed).union(halo_reach(foamed, FOAM_PX, fm));
+    e = e.union(foamed);
     if o.flag("ledge") {
         e = e.union(rect([-w - OUTCROP[0], w + OUTCROP[1] + 1.0], [-h - OUTCROP[2], -h + OUTCROP[3] + 1.0]));
         e = e.union(box_reach(-w - SHADOW[0], -h, w + SHADOW[1], -h + SHADOW[2]));
@@ -171,11 +165,11 @@ fn extent(o: &Opts) -> Extent {
         let fast = js::hypot(BEAD_VX[1], BEAD_VY[1] + G * tl);
         e = e.union(rect([-across, across], [-apex, land]).plus(bead_reach(0.0, 0.0, fast)));
         let splash = sweep(ring_reach(0.0, 0.0, SPLASH[0] + SPLASH[1] * SPLASH_LIFE, SY, 0.0), [-across, across], [BEAD_Z[0] * SY, land]);
-        e = e.union(splash).union(halo_reach(splash, RINGS_PX, fm));
+        e = e.union(splash);
     }
     if rings > 0.0 {
         let pool = ring_reach(0.0, RING_Y, w + RING[0] + RING[1], SY, 0.0);
-        e = e.union(pool).union(halo_reach(pool, RINGS_PX, pg));
+        e = e.union(pool);
     }
     // the mist (always two puffs behind), to the size it swells to
     let drift = MIST_X[1] + MIST_DRIFT[1];
@@ -188,7 +182,7 @@ fn extent(o: &Opts) -> Extent {
     let pad = w + GLINT_PAD;
     let spread = GLINT_SPREAD * (w + SPREAD);
     let glints = rect([-pad, pad], [-GLINT_LOW[1] - GLINT_LOW_DRIFT, -GLINT_LOW[0]]).plus(reach(0.0, 0.0, 2.0)).union(rect([-spread, spread], [-h + GLINT_HIGH[0], -GLINT_HIGH[1] + GLINT_RISE]).plus(reach(0.0, 0.0, 2.0)));
-    e = e.union(glints).union(halo_reach(glints, GLINT_PX, fg));
+    e = e.union(glints);
     // the light on the water round the foot
     e.union(glow_reach(0.0, FLOOR.0, FLOOR.1, FLOOR.2 * fg))
 }

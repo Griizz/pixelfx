@@ -2,7 +2,7 @@
 // along the floor and climbing, a ring on the floor, a white flash) is adapted from Sprite Fusion's open-source
 // explosion (https://www.spritefusion.com/pixel-art-vfx/explosion), MIT License, Copyright (c) 2026 Hugo Duprez.
 use super::lib_::{draw_rock, rock_r, stone_shape};
-use pixelfx::core::bounds::{bits, box_reach, dust, ellipse_reach, grit, halo_reach, reach, smoke, spark, sweep, trace, twinkle, Fly};
+use pixelfx::core::bounds::{bits, box_reach, dust, ellipse_reach, grit, reach, smoke, spark, sweep, trace, twinkle, Fly};
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -80,8 +80,6 @@ const FLY_GRIT_Y: [f64; 2] = [-2.0, 4.0];
 const FLY_GRIT_VX: f64 = 0.3;
 const FLY_GRIT_VY: [f64; 2] = [-40.0, 20.0];
 const FLY_GRIT_LIFE: [f64; 2] = [0.6, 0.9];
-// the pixels that can sit within one block of the halo's cells: a spark's line
-const SPARK_PX: f64 = 8.0;
 // what it bursts into: chunks and pebbles (spread, speed, start, push right, life, size, gravity, drag and bounce),
 // gravel, sparks, floor dust, a cloud, stars, and the dust a piece raises where it comes to rest
 const CHUNK_A: [f64; 2] = [-1.2, 1.1];
@@ -262,11 +260,10 @@ fn extent(o: &Opts) -> Extent {
     }
     if has("spark_count") {
         let sparks = spark(&Fly::at(x_hit, hy, SPARK_LIFE[1]).polar([up - SPARK_A, up + SPARK_A], SPARK_SP).push([SPARK_PUSH; 2], [0.0; 2]), 0.0);
-        e = e.union(sparks).union(halo_reach(sparks, SPARK_PX * o.num("spark_count"), o.num("debris_glow")));
+        e = e.union(sparks);
     }
     // the stone lights up as it flies and the flash as it breaks
-    let area = PI * rad * rad;
-    e = e.union(halo_reach(stone, area, o.num("boulder_glow"))).union(halo_reach(flash, area, o.num("boulder_glow")));
+    e = e.union(stone).union(flash);
     if has("dust") {
         let f = Fly::over([x_hit - FLOOR_DUST_X[1], x_hit + FLOOR_DUST_X[1]], [-FLOOR_DUST_Y[1], -FLOOR_DUST_Y[0]], [-FLOOR_DUST_VX[1] + FLOOR_DUST_PUSH, FLOOR_DUST_VX[1] + FLOOR_DUST_PUSH], [-FLOOR_DUST_VY[1], -FLOOR_DUST_VY[0]], FLOOR_DUST_LIFE[1]);
         e = e.union(smoke(&f, FLOOR_DUST_SIZE[1], true));

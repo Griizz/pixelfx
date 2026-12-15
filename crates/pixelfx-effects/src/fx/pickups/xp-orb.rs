@@ -1,16 +1,11 @@
 // The orb's shading and its glow follow Sprite Fusion's open-source pickup orb
 // (https://www.spritefusion.com/pixel-art-vfx/pickup), MIT License, Copyright (c) 2026 Hugo Duprez.
 use super::lib_::{blob_shadow, blob_shadow_reach, glint, glint_reach, pool};
-use pixelfx::core::bounds::{box_reach, halo_reach, reach, sweep};
+use pixelfx::core::bounds::{box_reach, reach, sweep};
 use pixelfx::core::js;
 use pixelfx::core::*;
 
 const D: f64 = 1.8;
-// what reaches: the path's wobble (up and down), the orb's radius, the glint's arm, the tail's ribbon radius, the
-// flecks' life, start spread, drift sideways and down, the shadow's half-width and the light pool's (half-width,
-// half-height, centre, strength), and the pixels one block of the halo's cells holds: the orb and its glint, the tail
-const ORB_PX: f64 = 70.0;
-const TAIL_PX: f64 = 100.0;
 const WOBBLE: f64 = 1.2;
 const ORB_R: f64 = 4.4;
 const GLINT_ARM: f64 = 2.4;
@@ -72,17 +67,15 @@ fn extent(o: &Opts) -> Extent {
     let on_path = |e: Extent| sweep(e, [-w, w], [-hover - amp, -hover + amp]);
     let orb = on_path(reach(0.0, 0.0, ORB_R + 0.5).union(sweep(glint_reach(GLINT_ARM), [-2.0, -2.0], [-2.0, -2.0])));
     let mut tail = on_path(reach(0.0, 0.0, TAIL_R));
-    let mut flecks = 0.0;
     if o.num("flecks") > 0.0 {
         let x = FLECK_SPREAD + FLECK_DRIFT * FLECK_LIFE[1];
         tail = tail.union(on_path(sweep(Extent::ZERO.grow(1.0), [-x, x], [-FLECK_SPREAD, FLECK_SPREAD + FLECK_FALL[1] * FLECK_LIFE[1]])));
-        flecks = o.num("flecks") / 2.0;
     }
     orb.union(tail)
         .union(sweep(blob_shadow_reach([0.0, 0.0], SHADOW_RX, 0.0), [-w, w], [0.0, 0.0]))
         .union(sweep(box_reach(-POOL[0], POOL[2] - POOL[1], POOL[0], POOL[2] + POOL[1]), [-w, w], [0.0, 0.0]))
-        .union(halo_reach(orb, ORB_PX, o.num("orb_glow")))
-        .union(halo_reach(tail, TAIL_PX + flecks, o.num("tail_glow")))
+        .union(orb)
+        .union(tail)
 }
 
 // the figure-eight, as a function of time (one lap a loop), with a little lift and fall

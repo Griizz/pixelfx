@@ -1,7 +1,7 @@
 // The clods and the dust they kick up are adapted from Sprite Fusion's open-source explosion
 // (https://www.spritefusion.com/pixel-art-vfx/explosion), MIT License, Copyright (c) 2026 Hugo Duprez.
 use super::lib_::{bits_update, chunk, rock, rock_shape, stone, RockExtra, Stone};
-use pixelfx::core::bounds::{halo_reach, puff, reach, Fly, PUFF_SWELL};
+use pixelfx::core::bounds::{puff, reach, Fly, PUFF_SWELL};
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -34,11 +34,10 @@ pub static EFFECT: Effect = Effect {
     ..Effect::EMPTY
 };
 
-// the warm pool and the floor's light (radius) that outlast the blob, the blob (radius when it settles, and the box
-// it is shaded in as a multiple) and the pixels it can put inside one block of the halo's cells
+// the warm pool and the floor's light (radius) that outlast the blob, the blob (radius when it settles, and the box it
+// is shaded in as a multiple)
 const LIGHTS: [f64; 2] = [48.0, 36.0];
 const BLOB: (f64, f64) = (13.5, 1.4);
-const BLOB_PX: f64 = 600.0;
 // wedges start `WEDGE_R0` out (and grow `WEDGE_PUSH` more) and are `WEDGE_LEN` long and `WEDGE_W` wide
 const WEDGE_LEN: [f64; 2] = [6.0, 15.0];
 const WEDGE_W: [f64; 2] = [3.2, 5.0];
@@ -83,11 +82,10 @@ const KICK_DRAG: f64 = 4.0;
 // height of the blow moves them
 fn extent(o: &Opts) -> Extent {
     let c = -o.num("height");
-    let bg = o.num("blow_glow");
     let wedge = WEDGE_R0[1] + WEDGE_PUSH + WEDGE_LEN[1] + 1.0 + WEDGE_W[1] / 2.0 * 1.45 + 0.5;
     let mut e = Extent::point(0.0, c).grow(BLOB.0 * BLOB.1).union(Extent::point(0.0, c).grow(wedge));
     e = e.union(reach(0.0, c, LIGHTS[0])).union(reach(0.0, -2.0, LIGHTS[1]));
-    e = e.union(halo_reach(Extent::point(0.0, c).grow(BLOB.0 * 1.25), BLOB_PX, bg));
+    e = e.union(Extent::point(0.0, c).grow(BLOB.0 * 1.25));
     let side = RING_SIDE.0 + RING_SIDE.1;
     let vmax = RING_V[1] * side;
     let ring = Fly::at(0.0, c, RING_LIFE[1]).x(-RING_AT.0, RING_AT.0).y(-RING_AT.1, RING_AT.1).speed([-vmax, vmax], [-vmax * RING_VY, vmax * RING_VY]);

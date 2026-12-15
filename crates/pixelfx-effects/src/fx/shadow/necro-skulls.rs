@@ -1,4 +1,4 @@
-use pixelfx::core::bounds::{box_reach, glow_reach, halo_reach, rect};
+use pixelfx::core::bounds::{box_reach, glow_reach, rect};
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -79,9 +79,6 @@ const TAIL: (f64, f64, f64, f64) = (2.0, 3.6, 7.0, 2.0);
 const FLAME_PAD: f64 = 4.0;
 const FLAME_FOOT: f64 = 2.0;
 const BASE_GLOW: (f64, f64, f64) = (-1.0, 40.0, 0.2);
-// the lit pixels that can sit within one block of the halo's cells: a skull's, the flame's
-const SKULL_PX: f64 = 36.0;
-const FLAME_PX: f64 = 450.0;
 // the rising motes: spread, sway, where they start above the flame's foot, how far they rise
 const MOTE_X: f64 = 6.0;
 const MOTE_SWAY: f64 = 3.0;
@@ -96,11 +93,11 @@ fn extent(o: &Opts) -> Extent {
     let (hx, hy) = ((ax * js::cos(ob.tilt)).hypot(ay * js::sin(ob.tilt)), (ax * js::sin(ob.tilt)).hypot(ay * js::cos(ob.tilt)) + BOB);
     let place = rect([-hx, hx], [CY - hy, CY + hy]);
     let sprite = place.plus(rect([-SPRITE_AT.0 - 0.5, SKULL[0].len() as f64 - SPRITE_AT.0 + 0.5], [-SPRITE_AT.1 - 0.5, SKULL.len() as f64 - SPRITE_AT.1 + 0.5]));
-    let skulls = sprite.union(halo_reach(sprite, SKULL_PX * ob.n as f64, o.num("skulls_glow")));
+    let skulls = sprite;
     let smoke = place.plus(rect([0.0; 2], [-TAIL.2 + TAIL.3, TAIL.3])).grow(TAIL.0 + TAIL.1 + 0.5);
     let flame = box_reach(-w - FLAME_PAD, FB - fh - FLAME_PAD, w + FLAME_PAD, FB + FLAME_FOOT);
     let motes = rect([-MOTE_X - MOTE_SWAY, MOTE_X + MOTE_SWAY], [FB - MOTE_FROM - MOTE_RISE.1, FB - MOTE_FROM]);
-    let flame = halo_reach(flame.union(motes.grow(1.0)), FLAME_PX, o.num("flame_glow"));
+    let flame = flame.union(motes.grow(1.0));
     let floor = glow_reach(0.0, BASE_GLOW.0, BASE_GLOW.1, BASE_GLOW.2 * o.num("flame_glow"));
     skulls.union(smoke).union(flame).union(motes.grow(1.0)).union(floor)
 }

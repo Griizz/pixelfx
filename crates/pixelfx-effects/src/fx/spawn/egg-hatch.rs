@@ -1,7 +1,7 @@
 #![allow(clippy::type_complexity)]
 // The cracks that open in stages and the burst into tumbling pieces follow Sprite Fusion's open-source ice
 // shatter (https://www.spritefusion.com/pixel-art-vfx/ice), MIT License, Copyright (c) 2026 Hugo Duprez.
-use pixelfx::core::bounds::{box_reach, dust, glow_reach, halo_reach, mote, ray_reach, reach, shard, spark, sweep, twinkle, Fly};
+use pixelfx::core::bounds::{box_reach, dust, glow_reach, mote, ray_reach, reach, shard, spark, sweep, twinkle, Fly};
 use pixelfx::core::js;
 use pixelfx::core::*;
 use std::collections::{HashMap, HashSet};
@@ -71,19 +71,11 @@ const CRUMBLE: f64 = DUR - 0.55;
 // rocks), the opening at the pop, the rays (fan step, wobble) and the glint; the shell pieces (their pop and crumble
 // throws, the fall, the drag, the floor, the bounce, the least speed that bounces); the shards, stars, sparks, dust
 // and motes thrown at the pop, the rocks and the crumble
-// the pixels one block of the halo's cells can hold: the cracks, the opening, a hot piece, a ray's length, a star
-// and a spark near where they leave
 const SHADE: [f64; 3] = [12.0, 4.0, 1.0];
 const BACK_GLOW: (f64, f64) = (22.0, 0.18);
 const BACK_GLOW_MAX: f64 = 1.2;
 const INNER_POP: f64 = 1.6;
 const INNER_RISE: f64 = 0.25;
-const CRACK_PX: f64 = 40.0;
-const OPEN_PX: f64 = 60.0;
-const PIECE_PX: f64 = 30.0;
-const RAY_PX: f64 = 1.2;
-const STAR_PX: f64 = 9.0;
-const SPARK_PX: f64 = 8.0;
 const RAY_STEP: f64 = 0.24;
 const RAY_WOBBLE: f64 = 0.05;
 const GLINT: (f64, f64, f64) = (-3.0, -6.0, 4.0);
@@ -543,7 +535,7 @@ fn piece_span(x: [f64; 2], y: [f64; 2], push: [f64; 2], jit: f64, vy: [f64; 2], 
 fn extent(o: &Opts) -> Extent {
     let (launch, ray_len, rays) = (o.num("launch"), o.num("ray_len"), o.num("rays"));
     let oy = -ZY + 0.5;
-    let (egg_k, shell_k, open_k) = (o.num("egg_glow"), o.num("shell_glow"), o.num("opening_glow"));
+    let egg_k = o.num("egg_glow");
     let egg = box_reach(-SHADE[0], -EH - SHADE[1], SHADE[0], SHADE[2]);
     let mut e = egg.union(glow_reach(0.0, -3.0, BACK_GLOW.0, BACK_GLOW.1 * BACK_GLOW_MAX * egg_k));
     // the opening: its ellipse, the rays, the glint
@@ -559,7 +551,7 @@ fn extent(o: &Opts) -> Extent {
     let crumble = piece_span([-EW / 2.0, EW / 2.0], [-(ZY + 1.0), 0.0], CRUMBLE_PUSH, 0.0, [-CRUMBLE_VY[1], -CRUMBLE_VY[0]], CRUMBLE_LIFE[1]);
     e = e.union(sweep(Extent::ZERO.grow(half(EH - ZY + 1.0)), pop.0, pop.1));
     e = e.union(sweep(Extent::ZERO.grow(half(ZY + 1.0)), crumble.0, crumble.1));
-    e = e.union(halo_reach(sweep(Extent::ZERO.grow(half(EH - ZY + 1.0)), pop.0, pop.1), PIECE_PX * o.num("pieces"), shell_k));
+    e = e.union(sweep(Extent::ZERO.grow(half(EH - ZY + 1.0)), pop.0, pop.1));
     if o.num("shards") > 0.0 {
         let f = Fly::at(0.0, 0.0, SHARD_LIFE[1]).x(-SHARD_X, SHARD_X).y(-ZY - SHARD_UP, -ZY).polar([-PI / 2.0 - SHARD_A, -PI / 2.0 + SHARD_A], SHARD_V);
         e = e.union(shard(&f, SHARD_POP.0, SHARD_POP.1, SHARD_POP.2, SHARD_POP.3));
@@ -575,8 +567,7 @@ fn extent(o: &Opts) -> Extent {
         open = open.union(spark(&f, 0.0));
     }
     e = e.union(open);
-    let open_px = OPEN_PX + RAY_PX * rays * js::min(ray_len, 40.0) + STAR_PX * o.num("stars") + SPARK_PX * o.num("sparks");
-    e = e.union(halo_reach(open, open_px, open_k)).union(halo_reach(egg, CRACK_PX, egg_k));
+    e = e.union(open).union(egg);
     let f = Fly::over([-ROCK_STAR_X, ROCK_STAR_X], [-ROCK_STAR_Y[1], -ROCK_STAR_Y[0]], [-ROCK_STAR_VX, ROCK_STAR_VX], [-ROCK_STAR_VY[1], -ROCK_STAR_VY[0]], ROCK_STAR_LIFE[1]);
     e = e.union(twinkle(&f, ROCK_STAR_SIZE[1]));
     let d = POP_DUST;

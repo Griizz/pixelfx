@@ -2,7 +2,7 @@
 // head) is adapted from Sprite Fusion's open-source energy bolt (https://www.spritefusion.com/pixel-art-vfx/energy),
 // MIT License, Copyright (c) 2026 Hugo Duprez.
 use super::lib_::{blade, blade_reach, BladeOpts};
-use pixelfx::core::bounds::{box_reach, flown, halo_reach, reach};
+use pixelfx::core::bounds::{box_reach, flown, reach};
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -10,9 +10,6 @@ const D: f64 = 0.8;
 // the wake: its shade runs `WAKE_LEN + 4` behind the tail, up to `WAKE_H` off the axis
 const WAKE_LEN: f64 = 100.0;
 const WAKE_H: f64 = 12.0;
-// the pixels of each light source that can sit within one block of the halo's cells: the spear, the wake
-const LANCE_PX: f64 = 250.0;
-const WAKE_PX: f64 = 300.0;
 // the spear: half its height, its head `SPEAR_T` long
 const SPEAR_H: f64 = 3.5;
 const SPEAR_T: f64 = 16.0;
@@ -71,8 +68,8 @@ fn extent(o: &Opts) -> Extent {
         blades = blades.union(blade_reach(-l + 3.0, dy * 1.5, -l + 3.0 - ll, dy * (2.0 + ll * 0.5), w));
     }
     e = e.union(blades);
-    e = e.union(halo_reach(spear.union(blades), LANCE_PX, o.num("lance_glow")));
-    e.union(halo_reach(wake_box.union(puffs).union(flecks).union(rings), WAKE_PX, o.num("wake_glow")))
+    e = e.union(spear.union(blades));
+    e.union(wake_box.union(puffs).union(flecks).union(rings))
 }
 
 pub static EFFECT: Effect = Effect {

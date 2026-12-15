@@ -1,5 +1,5 @@
 use super::lib_::{draw_word, shake, shake_reach, skewed, spark_cap, spell, word_reach, Word, WordItem, WordStyle};
-use pixelfx::core::bounds::{box_reach, ember, halo_reach, rect, reach as disc, spark, trig_range, twinkle, Fly};
+use pixelfx::core::bounds::{box_reach, ember, rect, reach as disc, spark, trig_range, twinkle, Fly};
 use pixelfx::core::*;
 
 pub static EFFECT: Effect = Effect {
@@ -67,11 +67,6 @@ const SHOCK: [f64; 2] = [6.0, 22.0];
 // how much brighter the number glows in its first frames, and the GO word when it slams and when it throbs
 const DIGIT_FLASH: f64 = 2.7;
 const GO_FLASH: [f64; 2] = [2.8, 0.6];
-// the most pixels that sit within one block of the halo's cells: the timer and number, the GO word and shockwave, a spark, a star
-const COUNTDOWN_PX: f64 = 500.0;
-const GO_PX: f64 = 600.0;
-const SPARK_PX: f64 = 8.0;
-const STAR_PX: f64 = 17.0;
 const SLAM_SPARKS: [f64; 3] = [200.0, 26.0, 0.3];
 const DIGIT: [f64; 2] = [5.0, 2.0];
 const FUSE: [f64; 7] = [150.0, 1.0, 0.28, 0.8, 20.0, 20.0, 0.8];
@@ -224,10 +219,9 @@ fn extent(o: &Opts) -> Extent {
     let timer = disc(0.0, 0.0, (R + TICKS[1]).max(head)).union(box_reach(-R - TRACK, -R - TRACK, R + TRACK, R + TRACK));
     let shock = disc(0.0, 0.0, R + SHOCK[0] + SHOCK[1]);
     let digit = word_reach([-digit_w * ds / 2.0, digit_w * ds / 2.0], [-3.5 * ds, 3.5 * ds], 2.0, 0.0);
-    let (dg, sg, gg) = (o.num("countdown_glow"), o.num("sparks_glow"), o.num("go_glow"));
     let slam = timer.union(shock).union(digit).plus(shake_reach(SLAM_SHAKE * o.num("shake")));
     let go = word_reach([-go_word.w * gs / 2.0, go_word.w * gs / 2.0], [-3.5 * gs, 3.5 * gs], 2.0, go_word.h).plus(shake_reach(GO_SHAKE * o.num("shake")));
-    let mut e = slam.union(halo_reach(slam, COUNTDOWN_PX, dg));
+    let mut e = slam;
     let mut lit = go;
     // the shockwave: the ring and its glow ring over its growth
     let wave = (0..1024).map(|i| i as f64 / 1024.0).fold(0.0, |m: f64, bk| {
@@ -249,29 +243,29 @@ fn extent(o: &Opts) -> Extent {
         lit = lit.union(rect([-rx, rx], [-ry, ry]).grow(2.0));
     }
     lit = lit.union(disc(0.0, 0.0, POP_RING[0] + POP_RING[1]));
-    e = e.union(lit).union(halo_reach(lit, GO_PX, gg));
+    e = e.union(lit);
     if o.num("sparks") > 0.0 {
         let s = ring_sparks(R + 2.0, SLAM_SPARKS[2], [90.0, SLAM_SPARKS[0]], 0.0, SLAM_SPARKS[1]);
-        e = e.union(s).union(halo_reach(s, SPARK_PX, sg));
+        e = e.union(s).union(s);
     }
     if o.num("fuse") > 0.0 {
         let s = ringed(R, FUSE[2], |f, _| skewed(f, [0.0, TAU], [0.0, FUSE[0] * js::hypot(FUSE[3], FUSE[1])], 1.0, 1.0, FUSE[4], |f| spark(f, f64::INFINITY)));
         let m = ringed(R, FUSE[6], |f, a| ember(&f.polar(a, [5.0, FUSE[5]]), 1.0));
-        e = e.union(s).union(m).union(halo_reach(s.union(m), SPARK_PX, sg));
+        e = e.union(s).union(m).union(s.union(m));
     }
     if o.num("go_sparks") > 0.0 {
         let s = ring_sparks(R, GO_SPARKS[2], [120.0, GO_SPARKS[0]], GO_SPARKS[3], GO_SPARKS[1]);
-        e = e.union(s).union(halo_reach(s, SPARK_PX, gg));
+        e = e.union(s).union(s);
     }
     if o.num("stars") > 0.0 {
         let s = ringed(GO_STARS[1], GO_STARS[2], |f, a| twinkle(&f.polar(a, [30.0, GO_STARS[0]]).push([0.0; 2], [-GO_STARS[4]; 2]), GO_STARS[3]));
-        e = e.union(s).union(halo_reach(s, STAR_PX, gg));
+        e = e.union(s).union(s);
     }
     let tw = twinkle(&Fly::over([-TWINKLES[0], TWINKLES[0]], [-TWINKLES[0] * TWINKLES[4], TWINKLES[0] * TWINKLES[4]], [0.0; 2], [-TWINKLES[1], -4.0], TWINKLES[2]), TWINKLES[3]);
     let pop = Fly::at(0.0, 0.0, POP[1]).x(-POP[3], POP[3]).y(-POP[4], POP[4]);
     let pop = skewed(pop, [0.0, TAU], [60.0, POP[0]], 1.0, POP[5], POP[6], |f| twinkle(f, POP[2]));
     let stars = tw.union(pop);
-    e.union(stars).union(halo_reach(stars, STAR_PX, gg))
+    e.union(stars)
 }
 
 pub fn create(o: &Opts) -> Box<dyn Sim> {

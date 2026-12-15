@@ -2,24 +2,20 @@
 // Sprite Fusion's open-source energy charge (https://www.spritefusion.com/pixel-art-vfx/energy),
 // MIT License, Copyright (c) 2026 Hugo Duprez.
 use super::lib_::sigil;
-use pixelfx::core::bounds::{cell_box, drift, glow_radius, glow_reach, halo_reach, mote, reach, spark, twinkle, Fly};
+use pixelfx::core::bounds::{cell_box, drift, glow_radius, glow_reach, mote, reach, spark, twinkle, Fly};
 use pixelfx::core::js;
 use pixelfx::core::*;
 
 const CY: f64 = -28.0;
 const GATHER: f64 = 0.22;
 // what reaches: the gathering streaks (distance, flattening, tail) and the ball they gather in, the floor's pool of
-// light under the burst, the runes (speed, share thrown down and up, drag, lift, when they pop: base, per rune,
-// spread; sigil radius), what each rune sheds and pops into, and the release's spray (speed, share thrown down, life,
-// size) and sparks; the pixels of each light source that can sit within one block of the halo's cells: the gathering,
-// the blast and the runes
+// light under the burst, the runes (speed, share thrown down and up, drag, lift, when they pop: base, per rune, spread;
+// sigil radius), what each rune sheds and pops into, and the release's spray (speed, share thrown down, life, size) and
+// sparks
 const STREAK_D: [f64; 2] = [24.0, 52.0];
 const STREAK_FLAT: f64 = 0.85;
 const STREAK_TAIL: f64 = 7.0;
 const BALL_R: f64 = 24.0;
-const GATHER_PX: f64 = 150.0;
-const BLAST_PX: f64 = 700.0;
-const RUNES_PX: f64 = 150.0;
 const FLOOR_GLOW: (f64, f64) = (50.0, 0.3);
 const RUNE_V: [f64; 2] = [150.0, 210.0];
 const RUNE_DOWN: f64 = 0.42;
@@ -118,8 +114,8 @@ fn extent(o: &Opts) -> Extent {
         blast = blast.union(spark(&Fly::at(0.0, CY, SPARK_LIFE).polar([0.0, TAU], SPARK_V), 0.0));
     }
     e = e.union(gather).union(blast).union(runes_src);
-    e = e.union(halo_reach(gather, GATHER_PX, o.num("gather_glow"))).union(halo_reach(blast, BLAST_PX, o.num("blast_glow")));
-    e.union(halo_reach(runes_src, RUNES_PX, o.num("runes_glow")))
+    e = e.union(gather).union(blast);
+    e.union(runes_src)
 }
 
 struct Rune {

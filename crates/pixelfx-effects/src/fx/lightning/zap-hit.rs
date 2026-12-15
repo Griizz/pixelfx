@@ -1,7 +1,7 @@
 //! The arc's halo-body-core inking, its flicker and the burn fern follow Sprite Fusion's
 //! open-source lightning (https://www.spritefusion.com/pixel-art-vfx/lightning), MIT License, Copyright (c) 2026 Hugo Duprez.
 use super::lib_::{crackle, CRACKLE_MARGIN, stroke, stroke_margin, zigzag, zigzag_dev, zigzag_reach, Bolt, StrokeOpts};
-use pixelfx::core::bounds::{halo_reach, reach, smoke, Fly};
+use pixelfx::core::bounds::{reach, smoke, Fly};
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -43,12 +43,6 @@ const SNAP: f64 = 0.05;
 const ARC_Y: [f64; 2] = [-14.0, 6.0];
 const ARC_JAG: f64 = 0.22;
 const ARC_FORKS: f64 = 0.35;
-// the pixels each group can put inside one block of the halo's cells: the arc, the knot, the burn fern; a spark's
-// kinked line
-const ARC_PX: f64 = 150.0;
-const KNOT_PX: f64 = 250.0;
-const FERN_PX: f64 = 300.0;
-const SPARK_PX: f64 = 8.0;
 // the knot: where its crackles start and end (shares of the knot radius), how they stray
 const KNOT_IN: f64 = 0.5;
 const KNOT_OUT: f64 = 0.55;
@@ -74,7 +68,6 @@ const SMOKE_SIZE: [f64; 2] = [2.5, 3.8];
 // branch's length of the hit point), the sparks (their kinks keep their speed, drag slows them) and the smoke
 fn extent(o: &Opts) -> Extent {
     let (arc_len, knot, burn, speed) = (o.num("arc_len"), o.num("knot"), o.num("burn"), o.num("spark_speed"));
-    let (arc_k, hit_k, burn_k, sparks_k) = (o.num("arc_glow"), o.num("hit_point_glow"), o.num("burn_marks_glow"), o.num("sparks_glow"));
     let mut e = Extent::ZERO;
     let mut arc = Extent::ZERO;
     for y in ARC_Y {
@@ -83,11 +76,11 @@ fn extent(o: &Opts) -> Extent {
     let hit = reach(0.0, 0.0, knot + zigzag_dev((KNOT_IN + 1.0) * knot, KNOT_JAG) + CRACKLE_MARGIN);
     let fern = reach(0.0, 0.0, FERN_LEN[1] * burn + FERN_STEP + 1.0);
     e = e.union(arc).union(hit).union(fern);
-    e = e.union(halo_reach(arc, ARC_PX, arc_k)).union(halo_reach(hit, KNOT_PX, hit_k)).union(halo_reach(fern, FERN_PX, burn_k));
+    e = e.union(arc).union(hit).union(fern);
     if o.num("sparks") >= 1.0 {
         let v = (SPARK_V[1] * speed + SPARK_LIFT) * (1.0 - js::exp(-SPARK_DRAG * SPARK_LIFE[1])) / SPARK_DRAG * 1.1;
         let sparks = reach(0.0, 0.0, v + 0.5 * SPARK_G * SPARK_LIFE[1] * SPARK_LIFE[1] + 6.0);
-        e = e.union(sparks).union(halo_reach(sparks, SPARK_PX * o.num("sparks"), sparks_k));
+        e = e.union(sparks);
     }
     if o.num("smoke") >= 1.0 {
         let f = Fly::at(0.0, 0.0, SMOKE_LIFE[1] + SMOKE_DELAY[1]).x(SMOKE_X[0], SMOKE_X[1]).y(SMOKE_Y[0], SMOKE_Y[1]).speed(SMOKE_VX, [-SMOKE_VY[1], -SMOKE_VY[0]]);

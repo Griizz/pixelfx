@@ -589,7 +589,7 @@ pub fn advance(q: &mut SmokeAdd, dt: f64, sway: f64) {
 
 // ---- how far these helpers draw ----
 
-/// How far past its head a `spark` with streak `max` draws: the streak (its light is `halo_reach`'s).
+/// How far past its head a `spark` with streak `max` draws: the streak.
 pub fn spark_r(max: f64) -> f64 {
     max + 1.0
 }
@@ -716,7 +716,7 @@ pub fn flash_reach(x: f64, y: f64, af: [f64; 2], o: &FlashShapeOpts) -> Extent {
     e.union(Extent::point(x, y).grow(3.0))
 }
 
-/// How far a casing draws past where `casing` puts it: its cells (the glint's light is `halo_reach`'s).
+/// How far a casing draws past where `casing` puts it: its cells.
 pub fn casing_r() -> f64 {
     2.5
 }

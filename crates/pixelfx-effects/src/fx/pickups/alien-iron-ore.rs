@@ -1,5 +1,5 @@
 use super::lib_::pool;
-use pixelfx::core::bounds::{glow_radius, halo_reach, rect};
+use pixelfx::core::bounds::{glow_radius, rect};
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -50,9 +50,6 @@ const SITES: usize = 6;
 // the cell grid the rock is built on: half-width and half-height, for the biggest rock
 const GW: i32 = 28;
 const GH: i32 = 24;
-// the halo on the ground: its reach past the rock (x, y) and strength; the shadow's offset; the pixels one block of
-// the halo's cells holds of each vein
-const VEIN_PX: f64 = 25.0;
 const HALO: [f64; 3] = [12.0, 9.0, 0.2];
 const HALO_BIG: [f64; 2] = [10.0, 0.06];
 const SHADOW: [f64; 2] = [2.0, 3.0];
@@ -67,12 +64,7 @@ fn extent(o: &Opts) -> Extent {
     let big = glow_radius(HALO_BIG[0] + RX * s, HALO[2] * g);
     let x = js::max(hx, big);
     let y = js::max(hy, big);
-    // the veins light the scene from inside the rock
-    let rock = rect([-(RX * HI * s + 1.0), RX * HI * s + 1.0], [-(RY * HI * s + 1.0), RY * HI * s + 1.0]);
-    // (the fit scales the reach, so the halo's growth is divided by it to come out whole)
-    let h = halo_reach(rock, VEIN_PX * o.num("veins"), g);
-    let halo = Extent::new(rock.l + (h.l - rock.l) / FIT[0], rock.t + (h.t - rock.t) / FIT[1], rock.r + (h.r - rock.r) / FIT[0], rock.b + (h.b - rock.b) / FIT[1]);
-    rect([-x, x], [-y, y]).grow(SHADOW[0] + SHADOW[1]).union(halo)
+    rect([-x, x], [-y, y]).grow(SHADOW[0] + SHADOW[1])
 }
 
 // how far the veins have breathed in at phase ph (0..1): up slowly, a short hold, down, a rest

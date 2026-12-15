@@ -2,7 +2,7 @@
 // flare where it leaves the source) follows Sprite Fusion's open-source energy beam
 // (https://www.spritefusion.com/pixel-art-vfx/energy), MIT License, Copyright (c) 2026 Hugo Duprez.
 use super::lib_::{bead, bead_reach};
-use pixelfx::core::bounds::{halo_reach, reach, rect, sweep};
+use pixelfx::core::bounds::{reach, rect, sweep};
 use pixelfx::core::fx::Step;
 use pixelfx::core::js;
 use pixelfx::core::*;
@@ -83,15 +83,13 @@ const MIST_SPREAD: f64 = 5.0;
 const MIST_R: [f64; 2] = [3.0, 5.0];
 const MIST_GROW: [f64; 2] = [5.0, 9.0];
 const MIST_A: [f64; 2] = [0.1, 0.18];
-/// the pixels the stream and its nozzle can put inside one block of the halo's cells
-const STREAM_PX: f64 = 800.0;
 
 // the stream (its width and droop at each point along it, the surges and rough edge on top), the nozzle's flare and
 // light, the beads past the end, the spray (the old canvas cut it off past `CULL`; it is thrown up at most to its apex)
 // and the mist (while it is still faint enough to show)
 fn extent(o: &Opts) -> Extent {
     let l = o.num("length");
-    let (th, dr, turb, gl) = (o.num("thickness"), o.num("droop"), o.num("turbulence"), o.num("stream_glow"));
+    let (th, dr, turb) = (o.num("thickness"), o.num("droop"), o.num("turbulence"));
     let bend = DROOP * dr;
     let (r, w) = (NOZZLE_RING.max(NOZZLE_R), THICK[0] + THICK[1]);
     let mut e = reach(0.0, 0.0, r);
@@ -101,7 +99,7 @@ fn extent(o: &Opts) -> Extent {
         let half = (THICK[0] + THICK[1] * js::pow(u, 1.1)) * th + SURGE * (1.0 - u * 0.5) + ROUGH * smooth(0.25, 1.0, u) * turb;
         e = e.union(rect([0.0, l * u], [-half + bend * u * u, half + bend * u * u]).grow(1.0));
     }
-    e = e.union(halo_reach(e, STREAM_PX, gl));
+    e = e.union(e);
     // the beads: from `BEADS_AT` of the length to `BEADS_AHEAD` past the end, at the stream's speed
     let sag = js::pow(BEADS_AHEAD / BEAD_SAG[0], 2.0) * BEAD_SAG[1];
     e = e.union(sweep(bead_reach(0.0, 0.0, js::hypot(SPEED, 40.0)), [l * BEADS_AT, l + BEADS_AHEAD], [-1.5, bend + sag + 1.5]));

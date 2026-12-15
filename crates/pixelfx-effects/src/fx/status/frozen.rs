@@ -1,5 +1,5 @@
 use super::lib_::{actor_box, color_at, eyes, shape, sparkle_reach, travel, travel_span, v8_sort};
-use pixelfx::core::bounds::{self, glow_reach, halo_reach, rect, sweep};
+use pixelfx::core::bounds::{self, glow_reach, rect, sweep};
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -99,10 +99,6 @@ const COLD_GLOW: [f64; 4] = [30.0, 0.2, 0.12, 0.45];
 // the snow above the head and shoulders, and the shiver's sparkle arm
 const SNOW_LIFT: f64 = 2.0;
 const SHIVER_SPARK: f64 = 3.0;
-// the emitting pixels that size the halo's reach (fitted to `check --extremes`): the floor frost, the icicles, the shiver's sparkle
-const FROST_PX: f64 = 33.0;
-const ICICLE_PX: f64 = 2.5;
-const SPARK_PX: f64 = 4.0;
 // breath puffs start `BREATH_AT` into the shiver, `BREATH_STEP` apart, live `BREATH_LIFE`, drift (speed, drag), rise
 // (speed, push, drag), a puff `BREATH_STEP_Y` higher each, its radius `.0 + .1 * sqrt(age)`
 const BREATH_AT: f64 = 0.35;
@@ -149,10 +145,10 @@ fn extent(o: &Opts) -> Extent {
         .union(snow)
         .union(flakes)
         .union(spark)
-        .union(halo_reach(spark, SPARK_PX, o.num("breath_glow")))
-        .union(halo_reach(body, ICICLE_PX * o.num("icicles"), o.num("icicles_glow")))
+        .union(spark)
+        .union(body)
         .union(floor)
-        .union(halo_reach(floor, FROST_PX, o.num("frost_glow")))
+        .union(floor)
         .union(glow_reach(0.0, a.y + a.h * COLD_GLOW[3], COLD_GLOW[0], (COLD_GLOW[1] + COLD_GLOW[2]) * o.num("frost_glow")))
 }
 

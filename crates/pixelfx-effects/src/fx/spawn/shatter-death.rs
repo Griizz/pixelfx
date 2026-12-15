@@ -1,7 +1,7 @@
 // The faceted ice shell, the cracks, and the shards, mist and glints of the burst are adapted from Sprite
 // Fusion's open-source ice (https://www.spritefusion.com/pixel-art-vfx/ice), MIT License, Copyright (c) 2026 Hugo Duprez.
 use super::lib_::{back_peak, body_of};
-use pixelfx::core::bounds::{cell_box, dust, glow_reach, halo_reach, reach, rect, shard, sweep, twinkle, Fly};
+use pixelfx::core::bounds::{cell_box, dust, glow_reach, reach, rect, shard, sweep, twinkle, Fly};
 use pixelfx::core::js;
 use pixelfx::core::*;
 use std::collections::HashMap;
@@ -103,9 +103,6 @@ const PIECE_BOUNCE: f64 = 0.32;
 const PIECE_KEEP: f64 = 0.65;
 const PIECE_SLIDE_V: f64 = 12.0;
 const PIECE_SLIDE: f64 = 0.9;
-// the pixels one block of the halo's cells can hold: the freezing front, the glint band and the cracks; the burst's flash and its hot pieces
-const ICE_PX: f64 = 150.0;
-const BURST_PX: f64 = 600.0;
 const RIME_W: (f64, f64) = (2.0, 0.6);
 const SPLINTER_A: f64 = 1.45;
 const SPLINTER_V: [f64; 2] = [60.0, 180.0];
@@ -482,7 +479,7 @@ fn extent(o: &Opts) -> Extent {
     let (ix, iy) = (js::round(w * IX), js::round(h * IY));
     let chest = (x0 + ix, y0 + iy);
     // the ice, shaking a cell, and its outline a cell out
-    let (ice_k, burst_k) = (o.num("ice_glow"), o.num("burst_glow"));
+    let ice_k = o.num("ice_glow");
     let mut e = cell_box(x0 - 1.0 - 1.0, y0, x0 + w + 1.0, y0 + h - 1.0);
     let body = e;
     // the spikes: grown from the shell, and the pairs at the sides, overshooting as they rise
@@ -503,12 +500,12 @@ fn extent(o: &Opts) -> Extent {
     // what lights the scene: the ice's front, glints and cracks, and the burst's flash and pieces
     let gleam = reach(GLEAM_AT.0, y0 + GLEAM_AT.1, GLEAM_ARM);
     let flash = reach(chest.0, chest.1, FLASH.0 + FLASH.1);
-    e = e.union(gleam).union(flash).union(halo_reach(body.union(gleam), ICE_PX, ice_k));
+    e = e.union(gleam).union(flash).union(body.union(gleam));
     // the pieces: centres, and the cells of a piece's disc round them
     let rr = CELL_SPREAD * (w * h / (o.num("facets") * PI)).sqrt() + 1.0;
     let (px, py) = piece_span(o, x0, y0, w, h, ix, iy, rr);
     let disc = rr.ceil() + 1.0;
-    e = e.union(rect(px, py).grow(disc)).union(halo_reach(flash.union(rect(px, py).grow(disc)), BURST_PX, burst_k));
+    e = e.union(rect(px, py).grow(disc)).union(flash.union(rect(px, py).grow(disc)));
     e = e.union(sweep(Extent::ZERO.grow(RIME_W.0 + RIME_W.1 * rr + 1.5), px, [0.0, 1.0]));
     e = e.union(dust(&Fly::over([px[0] - LAND_DUST_X, px[1] + LAND_DUST_X], [-0.5; 2], [-LAND_DUST_VX[1], LAND_DUST_VX[1]], [-LAND_DUST_VY[1], -LAND_DUST_VY[0]], LAND_DUST_LIFE), LAND_DUST_SIZE));
     e = e.union(dust(&Fly::over(px, [py[0] - 1.0, py[1] - 1.0], [-REST_PUFF_VX, REST_PUFF_VX], [-REST_PUFF_VY[1], -REST_PUFF_VY[0]], REST_PUFF_LIFE), REST_PUFF_SIZE * HAZE));

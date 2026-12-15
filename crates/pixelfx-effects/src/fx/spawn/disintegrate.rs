@@ -2,7 +2,7 @@
 // adapted from Sprite Fusion's open-source movement (https://www.spritefusion.com/pixel-art-vfx/movement),
 // MIT License, Copyright (c) 2026 Hugo Duprez.
 use super::lib_::{body_of, rim_of, Body, RimPx};
-use pixelfx::core::bounds::{cell_box, drift, ellipse_reach, glow_reach, halo_reach, reach, times, twinkle, Fly};
+use pixelfx::core::bounds::{cell_box, drift, ellipse_reach, glow_reach, reach, times, twinkle, Fly};
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -73,16 +73,6 @@ const WHITE_T: f64 = 0.07;
 const P0: f64 = FLASH + WHITE_T;
 const CORE_Y: f64 = -20.0;
 
-// what reaches: the charge (the rim, the streaks pulled in: start distance and flattening), the flash (the white
-// body, sparkle, the ring), the peel's hot front, the pool of light on the floor; the motes (outward speed share of
-// the start x and its push, the lift, life, how the gust and the noise push, the drag, how far a trail reaches) and
-// the stars thrown at the flash and by the peel
-// the pixels one block of the halo's cells can hold: a share of the body, a share of the body for the hot front, the
-// motes near where they leave, a star's cross
-const BODY_PX: f64 = 0.6;
-const FRONT_PX: f64 = 0.06;
-const MOTE_PX: f64 = 60.0;
-const STAR_PX: f64 = 9.0;
 const STREAK_D: [f64; 2] = [22.0, 44.0];
 const STREAK_FLAT: f64 = 0.9;
 const STREAK_REACH: f64 = 7.0;
@@ -212,8 +202,7 @@ fn extent(o: &Opts) -> Extent {
     let ring = RING[0] + RING[1];
     e = e.union(ellipse_reach(0.0, 0.0, ring, ring * RING[2]));
     e = e.union(glow_reach(0.0, -1.0, POOL.0, POOL.1 * o.num("charge_glow")));
-    let px = a.w * a.h;
-    e = e.union(halo_reach(charge, BODY_PX * px, o.num("charge_glow"))).union(halo_reach(body, FRONT_PX * px, o.num("disintegration_glow")));
+    e = e.union(charge).union(body);
     // a mote leaves a body cell outwards from the middle: speed by its x, drag, and what the wind (the gust between
     // its least and greatest, fading out), the updraft and the noise push it with
     let (x, y) = ([a.x + 0.5, a.x + a.w - 0.5], [a.y + 0.5, a.y + a.h - 0.5]);
@@ -223,20 +212,20 @@ fn extent(o: &Opts) -> Extent {
     let ay = [js::min(0.0, -UP_PUSH * MOTE_LIFT[1] * rise - UP_NOISE), js::max(0.0, -UP_PUSH * MOTE_LIFT[0] * rise + UP_NOISE)];
     let f = Fly::over(x, y, [vx[0] + OUT_PUSH[0], vx[1] + OUT_PUSH[1]], MOTE_VY, MOTE_LIFE[1]);
     let motes = drift(&f, ax, ay, MOTE_DRAG, MOTE_DRAG).grow(TRAIL + 1.0);
-    e = e.union(motes).union(halo_reach(motes, MOTE_PX, o.num("motes_glow")));
+    e = e.union(motes);
     // the ash drifts along the floor
     let f = Fly::over(x, [-0.5, -0.5], [(vx[0] + OUT_PUSH[0]) * ASH_OUT, (vx[1] + OUT_PUSH[1]) * ASH_OUT], [0.0; 2], ASH_LIFE[1]);
     let ash = drift(&f, [0.0, js::max(0.0, w * ASH_PUSH * gust[1])], [0.0; 2], ASH_DRAG, ASH_DRAG).grow(1.5);
-    e = e.union(ash).union(halo_reach(ash, MOTE_PX, o.num("motes_glow")));
+    e = e.union(ash);
     if o.num("burst") > 0.0 {
         let v = BURST_V[1];
         let f = Fly::over([-BURST_AT[0], BURST_AT[0]], [CORE_Y - BURST_AT[1], CORE_Y + BURST_AT[1]], [-v, v], [-v * BURST_FLAT - BURST_LIFT, v * BURST_FLAT - BURST_LIFT], BURST_LIFE[1]);
         let part = twinkle(&f, BURST_SIZE[1]);
-        e = e.union(part).union(halo_reach(part, STAR_PX * o.num("burst"), o.num("charge_glow")));
+        e = e.union(part);
     }
     let f = Fly::over(x, y, [STAR_VX[0] * w, STAR_VX[1] * w], STAR_VY, STAR_LIFE[1]);
     let part = twinkle(&f, STAR_SIZE[1]);
-    e.union(part).union(halo_reach(part, STAR_PX, o.num("charge_glow")))
+    e.union(part)
 }
 
 impl Disintegrate {

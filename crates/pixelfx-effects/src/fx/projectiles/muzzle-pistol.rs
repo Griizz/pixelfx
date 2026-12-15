@@ -1,7 +1,7 @@
 // The flash lobes, spark, smoke and casing recipes are adapted from Sprite Fusion's open-source
 // muzzle-flash (https://www.spritefusion.com/pixel-art-vfx/muzzle-flash), MIT License, Copyright (c) 2026 Hugo Duprez.
 use super::lib_::{casing, casing_reach, cloud, corners, draw_casing, flash, flash_reach, flash_shape, puffs_reach, CloudOpts, FlashShapeOpts, Puffs, Smoke, SmokeAdd};
-use pixelfx::core::bounds::{self, glow_reach, halo_reach, Fly};
+use pixelfx::core::bounds::{self, glow_reach, Fly};
 use pixelfx::core::fx::Step;
 use pixelfx::core::js;
 use pixelfx::core::*;
@@ -109,24 +109,20 @@ const POP_AT: f64 = 0.008;
 const POP_TAU: f64 = 0.035;
 // (x, radius, strength): the floor under the muzzle, lit by the flash
 const FLOOR_GLOW: [f64; 3] = [4.0, 16.0, 0.2];
-// the most pixels that sit within one block of the halo's cells: the flash, a spark's line, a casing
-const FLASH_PX: f64 = 200.0;
-const SPARK_PX: f64 = 10.0;
-const CASING_PX: f64 = 3.0;
 
 // the flash and its sparks, the smoke, the casing and the lights (at the pop's strongest)
 fn extent(o: &Opts) -> Extent {
     let my = -o.num("height");
-    let (size, fg, sg, cg) = (o.num("flash_size"), o.num("flash_glow"), o.num("sparks_glow"), o.num("casing_glow"));
+    let (size, fg) = (o.num("flash_size"), o.num("flash_glow"));
     let flash = flash_reach(0.0, my, TILT, &FlashShapeOpts { size, spike: SPIKE, diag: DIAG, cross: CROSS, back: BACK, ..Default::default() });
-    let mut e = flash.union(halo_reach(flash, FLASH_PX, fg));
+    let mut e = flash;
     if o.num("sparks") > 0.0 {
         let sparks = bounds::spark(&Fly::at(MUZZLE_X, my, SPARK_LIFE[1]).polar(SPARK_A, SPARK_V), 0.0);
-        e = e.union(sparks).union(halo_reach(sparks, SPARK_PX, sg));
+        e = e.union(sparks);
     }
     if o.num("embers") > 0.0 {
         let embers = bounds::ember(&Fly::at(MUZZLE_X, my, EMBER_LIFE[1]).polar(EMBER_A, EMBER_V), 1.0);
-        e = e.union(embers).union(halo_reach(embers, 1.0, sg));
+        e = e.union(embers);
     }
     let gas = Puffs { x: [MUZZLE_X; 2], y: [my; 2], launch: corners(GAS_VX, GAS_VY), rise: [GAS_RISE; 2], drag: [GAS_DRAG; 2], curl: [0.0; 2], life: GAS_LIFE[1], a: GAS_A, r: [GAS_R0, GAS_R1[1], SmokeAdd::DEFAULT.grow] };
     e = e.union(puffs_reach(&gas));
@@ -151,7 +147,7 @@ fn extent(o: &Opts) -> Extent {
     e = e.union(puffs_reach(&back));
     if o.flag("casing") {
         let casing = casing_reach(SHELL_AT[0], my + SHELL_AT[1], [-SHELL_VX[1], -SHELL_VX[0]], [-SHELL_VY[1], -SHELL_VY[0]], SHELL_G, SHELL_FLOOR, SHELL_BOUNCE, DURATION);
-        e = e.union(casing).union(halo_reach(casing, CASING_PX, cg));
+        e = e.union(casing);
     }
     e.union(glow_reach(FLOOR_GLOW[0], 0.0, FLOOR_GLOW[1], FLOOR_GLOW[2] * js::exp(-POP_AT / POP_TAU) * fg))
 }

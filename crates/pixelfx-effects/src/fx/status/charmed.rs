@@ -2,7 +2,7 @@
 // adapted from Sprite Fusion's open-source heal (https://www.spritefusion.com/pixel-art-vfx/heal),
 // MIT License, Copyright (c) 2026 Hugo Duprez.
 use super::lib_::{actor_box, bitmap, eyes, heart_shape, icon, icon_reach, shaped, sparkle_reach};
-use pixelfx::core::bounds::{ellipse_reach, glow_reach, halo_reach, rect, sweep};
+use pixelfx::core::bounds::{ellipse_reach, glow_reach, rect, sweep};
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -83,10 +83,6 @@ const HEART_SWAY: f64 = 2.2;
 const HEART_Y: (f64, f64) = (8.0, 30.0);
 const HEART_RISE: (f64, f64) = (14.0, 22.0);
 const HEART_ICON: f64 = 4.0;
-// the emitting pixels that size the halo's reach (fitted to `check --extremes`): a little heart, and the big heart with its ring,
-// sparkle and twinkles
-const HEART_PX: f64 = 5.0;
-const BIG_PX: f64 = 75.0;
 // a heart pops into a twinkle of this arm
 const POP_ARM: f64 = 2.0;
 // the big heart `BIG_DY` over the feet's top: its ring grows to `RING.0 + RING.1` sizes, icon size
@@ -123,9 +119,9 @@ fn extent(o: &Opts) -> Extent {
     actor_box(a)
         .union(glow_reach(0.0, a.y - BACK_DY, BACK_GLOW[0] + BACK_GLOW[1] * THUMP_MAX, (BACK_GLOW[2] + BACK_GLOW[3] * THUMP_MAX) * back))
         .union(hearts)
-        .union(halo_reach(hearts, HEART_PX * o.num("hearts"), o.num("floating_hearts_glow")))
+        .union(hearts)
         .union(big)
-        .union(halo_reach(big, BIG_PX, back))
+        .union(big)
 }
 
 // little hearts drifting up (half of them behind the character)

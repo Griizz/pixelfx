@@ -1,7 +1,7 @@
 // The drops that splat where they land are adapted from Sprite Fusion's open-source blood
 // (https://www.spritefusion.com/pixel-art-vfx/blood), MIT License, Copyright (c) 2026 Hugo Duprez.
 use super::lib_::{drops_reach, grid_launches, polar_launches, Drops, DROP_R};
-use pixelfx::core::bounds::{box_reach, ellipse_reach, halo_reach, reach, spark, Fly};
+use pixelfx::core::bounds::{box_reach, ellipse_reach, reach, spark, Fly};
 use pixelfx::core::fx::Step;
 use pixelfx::core::js;
 use pixelfx::core::*;
@@ -71,10 +71,6 @@ const SPIKE_R: (f64, f64) = (0.85, 1.12);
 const HERO: (f64, f64) = (6.0, 6.0);
 const HERO_RY: f64 = 2.5;
 const HERO_ARM: f64 = 8.0;
-// the pixels that can sit within one block of the halo's cells: a drop's streak and head, a spark's line, the acid's skin (a few rows across the pit)
-const PIT_ROWS: f64 = 3.0;
-const DROP_PX: f64 = 5.0;
-const SPARK_PX: f64 = 8.0;
 // the pit: how far its width reaches
 const PIT_GROW: f64 = 1.02;
 // what the burst throws: drops, sparks and beads off the crown, the sizzle's spit, and the steam
@@ -325,8 +321,7 @@ fn extent(o: &Opts) -> Extent {
     if n_sparks > 0.0 {
         splash = splash.union(spark(&Fly::at(0.0, BURST_Y, SPARK_LIFE.1).polar([-PI / 2.0 - SPARK_SPREAD, -PI / 2.0 + SPARK_SPREAD], [SPARK_SPEED.0, SPARK_SPEED.1]), 0.0));
     }
-    let n_drops = DROP_PX * (o.num("drops") + o.num("spikes")) + SPARK_PX * n_sparks;
-    e = e.union(halo_reach(splash, n_drops, o.num("splash_glow"))).union(halo_reach(pit, PIT_ROWS * 2.0 * w, o.num("pit_glow")));
+    e = e.union(splash).union(pit);
     // steam curls up off the burst, the landings and the pit
     let life = STEAM_LIFE.1 * STEAM_BIG.0;
     let sx = STEAM_X.max(thrown.l.max(thrown.r) - DROP_R).max(0.9 * w) + STEAM_AMP.1 * 1.2 + STEAM_DRIFT * life;

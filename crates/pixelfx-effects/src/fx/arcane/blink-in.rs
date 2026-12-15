@@ -2,7 +2,7 @@
 // stars) is adapted from Sprite Fusion's open-source blink (https://www.spritefusion.com/pixel-art-vfx/movement),
 // MIT License, Copyright (c) 2026 Hugo Duprez.
 use super::lib_::{shades, squeezed};
-use pixelfx::core::bounds::{cell_box, ellipse_reach, glow_reach, halo_reach, mote, reach, spark, twinkle, Fly};
+use pixelfx::core::bounds::{cell_box, ellipse_reach, glow_reach, mote, reach, spark, twinkle, Fly};
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -12,16 +12,13 @@ const OPEN: f64 = 0.12;
 const ARRIVE: f64 = LINE + GROW + OPEN;
 // what reaches: where the bits start (distance, flattening and lift of the vertical), the streaks (distance and tail),
 // the point's sparkle, the floor's pool of light, the ring (start radius, tilt), and what is thrown on arrival: stars
-// (speed, flattening, lift, life, size) and floor sparks (x, vx, vy, life); the pixels of each light source that can
-// sit within one block of the halo's cells: the gathering point and streaks, and the arrival's silhouette and flash
+// (speed, flattening, lift, life, size) and floor sparks (x, vx, vy, life)
 const BIT_D: [f64; 2] = [16.0, 46.0];
 const BIT_FLAT: f64 = 0.8;
 const BIT_LIFT: f64 = 6.0;
 const STREAK_D: [f64; 2] = [22.0, 44.0];
 const STREAK_TAIL: f64 = 7.0;
 const POINT_R: f64 = 6.0;
-const GATHERING_PX: f64 = 120.0;
-const ARRIVAL_PX: f64 = 800.0;
 const FLOOR_GLOW: (f64, f64) = (26.0, 0.3);
 const RING_R0: f64 = 4.0;
 const RING_TILT: f64 = 0.2;
@@ -234,8 +231,8 @@ fn extent(o: &Opts) -> Extent {
     }
     // the floor's pool has no source drawn there: it stays a glow, at the arrival's strength
     e = e.union(glow_reach(0.0, -1.0, FLOOR_GLOW.0, FLOOR_GLOW.1 * o.num("arrival_glow")));
-    e = e.union(halo_reach(gathering, GATHERING_PX, o.num("gathering_glow")));
-    e.union(halo_reach(arrival, ARRIVAL_PX, o.num("arrival_glow")))
+    e = e.union(gathering);
+    e.union(arrival)
 }
 
 fn bit_at(b: &BitIn, tt: f64) -> [f64; 3] {

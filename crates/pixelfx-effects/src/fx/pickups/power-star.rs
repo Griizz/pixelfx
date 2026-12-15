@@ -1,7 +1,7 @@
 // The rays and the white-hearted glints follow Sprite Fusion's open-source sparkle
 // (https://www.spritefusion.com/pixel-art-vfx/sparkle), MIT License, Copyright (c) 2026 Hugo Duprez.
 use super::lib_::{blob_shadow, blob_shadow_reach, fan, glint, glint_reach, Offscreen};
-use pixelfx::core::bounds::{box_reach, halo_reach, reach, sweep};
+use pixelfx::core::bounds::{box_reach, reach, sweep};
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -58,15 +58,6 @@ pub static EFFECT: Effect = Effect {
 };
 
 const BEATS: [f64; 2] = [0.25, 0.75];
-// what reaches: the beat's peak (`swell` below), how far the star bobs, the shadow's half-width and the beat's share
-// of it, the rays (long and short length, swell with the beat), the beat sparks (speed base and spread, sideways
-// speed, gravity, drag, life, arm), the specks (distance base and spread, squash), the twinkles (the same, arm, life)
-// and the glint on the top arm (offset, rocking, arm); and the pixels one block of the halo's cells holds: the star,
-// the rays' fine lines, a beat spark, a twinkle
-const STAR_PX: f64 = 150.0;
-const RAYS_PX: f64 = 30.0;
-const SPARK_PX: f64 = 9.0;
-const TWINKLE_PX: f64 = 13.0;
 const BEAT_MAX: f64 = 1.0;
 const BOB: f64 = 1.5;
 const SHADOW_RX: [f64; 2] = [9.0, 2.0];
@@ -117,22 +108,18 @@ fn extent(o: &Opts) -> Extent {
     let rays = sweep(box_reach(-len, -len, len, len), [0.0, 0.0], ys);
     let beat = fan([0.0, 0.0], [0.0, 0.0], [0.0, TAU], [0.0, js::hypot((SPARK_SPEED[0] + SPARK_SPEED[1]) * o.num("spark_speed"), SPARK_TAN)], 0.0, SPARK_G, SPARK_DRAG, SPARK_LIFE);
     let mut sparks = sweep(beat.plus(reach(0.0, 0.0, ro * sc)).plus(glint_reach(SPARK_ARM)), [0.0, 0.0], ys);
-    let mut specks = 0.0;
-    let mut twinkles = 0.0;
     if o.num("specks") > 0.0 {
         sparks = sparks.union(sweep(Extent::ZERO.grow(1.0), [-dx, dx], [ys[0] - dx * SPECK_SQUASH, ys[1] + dx * SPECK_SQUASH]).intersect(above));
-        specks = o.num("specks") * 0.32 / 2.0;
     }
     if o.num("twinkles") > 0.0 {
         sparks = sparks.union(sweep(glint_reach(TWINKLE_ARM), [-dy, dy], [ys[0] - dy * TWINKLE_SQUASH, ys[1] + dy * TWINKLE_SQUASH]));
-        twinkles = TWINKLE_PX * (o.num("twinkles") * TWINKLE_LIFE / D).ceil();
     }
     star.union(rays)
         .union(sparks)
         .union(blob_shadow_reach([0.0, 0.0], SHADOW_RX[0] + SHADOW_RX[1] * BEAT_MAX, 0.0))
-        .union(halo_reach(star, STAR_PX, o.num("star_glow")))
-        .union(halo_reach(rays, RAYS_PX, o.num("rays_glow")))
-        .union(halo_reach(sparks, SPARK_PX * o.num("sparks") / 2.0 + twinkles + specks, o.num("sparks_glow")))
+        .union(star)
+        .union(rays)
+        .union(sparks)
 }
 
 // the star: five arms, each with a ridge down its middle, the two halves catching the light differently

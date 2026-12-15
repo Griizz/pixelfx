@@ -1,5 +1,5 @@
 use super::lib_::{shadow, shift, Cells, Grid, Swarm};
-use pixelfx::core::bounds::{flown, halo_reach, rect};
+use pixelfx::core::bounds::{flown, rect};
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -91,7 +91,7 @@ fn extent(o: &Opts) -> Extent {
     e = e.union(dust.grow(DUST_SIZE[1] * 1.6 * 1.05 + 0.5));
     // the yellow of its eye: two pixels, which bob with the head
     let eye = rect([HEAD + 2.0, HEAD + 5.0], [-HEAD_UP - BOB - 3.0, -HEAD_UP + BOB]);
-    e = e.union(halo_reach(eye, 2.0, o.num("head_glow")));
+    e = e.union(eye);
     // the shadow: an ellipse 2.2 + 0.4 r wide under each column, 5 under the head
     e.union(rect([HEAD - len - 4.0, HEAD + 7.5], [-1.4, 1.0]).grow(0.5))
 }

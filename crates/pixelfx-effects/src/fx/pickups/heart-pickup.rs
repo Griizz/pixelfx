@@ -1,17 +1,11 @@
 // The hover, floor shadow and glints follow Sprite Fusion's open-source pickup
 // (https://www.spritefusion.com/pixel-art-vfx/pickup), MIT License, Copyright (c) 2026 Hugo Duprez.
 use super::lib_::{blob_shadow, blob_shadow_reach, glint, glint_reach, heart_sdf, pillow, Offscreen, PillowOpts};
-use pixelfx::core::bounds::{box_reach, halo_reach, reach, sweep};
+use pixelfx::core::bounds::{box_reach, reach, sweep};
 use pixelfx::core::js;
 use pixelfx::core::*;
 
 const D: f64 = 1.2;
-// what reaches: the heart's box (half-width, half-height), the beat's peak, the ring's start radius, the glint's arm,
-// the shadow's half-width and the beat's share of it, and the tiny hearts: life, start (up, out base and spread),
-// rise, sway; and the pixels one block of the halo's cells holds: the heart, the ring, a tiny heart
-const HEART_PX: f64 = 300.0;
-const RING_PX: f64 = 120.0;
-const TINY_PX: f64 = 10.0;
 const BODY: [f64; 2] = [12.0, 11.0];
 const BEAT_MAX: f64 = 1.0;
 // how much of its light the heart throws at rest, the rest swelling in on a beat
@@ -103,9 +97,9 @@ fn extent(o: &Opts) -> Extent {
         .union(ring)
         .union(tiny)
         .union(blob_shadow_reach([0.0, 0.0], SHADOW_RX[0] + SHADOW_RX[1] * BEAT_MAX, 0.0))
-        .union(halo_reach(heart, HEART_PX, o.num("heart_glow")))
-        .union(halo_reach(ring, RING_PX, o.num("ring_glow")))
-        .union(halo_reach(tiny, TINY_PX * o.num("hearts"), o.num("tiny_hearts_glow")))
+        .union(heart)
+        .union(ring)
+        .union(tiny)
 }
 
 pub fn draw_back(p: &mut Painter, t: f64, o: &Opts) {

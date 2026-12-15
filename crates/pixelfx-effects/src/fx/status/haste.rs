@@ -2,7 +2,7 @@
 // adapted from Sprite Fusion's open-source movement dash (https://www.spritefusion.com/pixel-art-vfx/movement),
 // MIT License, Copyright (c) 2026 Hugo Duprez.
 use super::lib_::{actor_box, color_at, shape, travel, travel_span};
-use pixelfx::core::bounds::{self, glow_reach, halo_reach, rect, sweep};
+use pixelfx::core::bounds::{self, glow_reach, rect, sweep};
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -93,9 +93,6 @@ const LINE_FRONT: f64 = 0.7;
 const GLOW_TAIL: (f64, f64, f64) = (-6.0, 22.0, 0.16);
 const GLOW_BODY: (f64, f64, f64) = (30.0, 0.16, 0.45);
 const GLOW_NOSE: (f64, f64, f64) = (10.0, 0.12, 0.06);
-// the emitting pixels that size the halo's reach (fitted to `check --extremes`): an after-image's outline and stripes, and a speed line
-const AFTER_PX: f64 = 90.0;
-const LINE_PX: f64 = 1.8;
 
 // the body (it faces right), its after-images trailing left, the smear, dust puffs and speed lines, and the lights
 fn extent(o: &Opts) -> Extent {
@@ -114,11 +111,11 @@ fn extent(o: &Opts) -> Extent {
     let lines = rect([LINE_X.0 - reach - 1.0, LINE_X.1 + len + 1.0], [a.y + LINE_Y.0 - 1.0, a.y + a.h - LINE_Y.1 + 1.0]);
     let k = o.num("speed_lines_glow");
     body.union(after)
-        .union(halo_reach(after, AFTER_PX * o.num("after"), o.num("after_images_glow")))
+        .union(after)
         .union(smear)
         .union(puffs)
         .union(lines)
-        .union(halo_reach(lines, LINE_PX * (o.num("lines") + o.num("lines_front")), k))
+        .union(lines)
         .union(glow_reach(GLOW_TAIL.0, a.y + a.h * 0.5, GLOW_TAIL.1, GLOW_TAIL.2 * k))
         .union(glow_reach(0.0, a.y + a.h * GLOW_BODY.2, GLOW_BODY.0, GLOW_BODY.1 * k))
         .union(glow_reach(a.x + a.w, a.y + a.h * 0.5, GLOW_NOSE.0, (GLOW_NOSE.1 + GLOW_NOSE.2) * k))

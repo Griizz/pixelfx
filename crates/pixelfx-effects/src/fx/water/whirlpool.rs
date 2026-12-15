@@ -1,6 +1,6 @@
 // The swirl's texture (streaks laid along a differentially wound flow, light on the brightest pixels) is adapted
 // from Sprite Fusion's open-source black hole (https://www.spritefusion.com/pixel-art-vfx/black-hole), MIT License, Copyright (c) 2026 Hugo Duprez.
-use pixelfx::core::bounds::{ellipse_reach, glow_reach, halo_reach};
+use pixelfx::core::bounds::{ellipse_reach, glow_reach};
 use pixelfx::core::fx::Step;
 use pixelfx::core::js;
 use pixelfx::core::*;
@@ -49,21 +49,18 @@ pub static EFFECT: Effect = Effect {
 const D: f64 = 3.0;
 const SY: f64 = 0.6;
 
-/// where the glints sit (of the radius), the sheen over the swirl (radius per radius, strength) and the pixels the
-/// foam and the eye's rim can put inside one block of the halo's cells
+/// where the glints sit (of the radius), the sheen over the swirl (radius per radius, strength)
 const GLINT_RHO: [f64; 2] = [0.35, 0.8];
 const SHEEN: (f64, f64) = (0.9, 0.2);
-const FOAM_PX: f64 = 400.0;
-const EYE_PX: f64 = 120.0;
 
 // the pool (an ellipse: the flecks and the foam stay inside it), what the foam and the eye's rim light, and the sheen,
 // which goes farther down the page than the pool does
 fn extent(o: &Opts) -> Extent {
-    let (rad, eye, fg, vg) = (o.num("size"), o.num("eye"), o.num("foam_glow"), o.num("vortex_glow"));
+    let (rad, eye, fg) = (o.num("size"), o.num("eye"), o.num("foam_glow"));
     let ry = rad * SY;
     let e = ellipse_reach(0.0, 0.0, rad, ry);
     let pit = ellipse_reach(0.0, 0.0, rad * eye, ry * eye);
-    e.union(halo_reach(e, FOAM_PX, fg)).union(halo_reach(pit, EYE_PX, vg)).union(glow_reach(0.0, 0.0, rad * SHEEN.0, SHEEN.1 * fg))
+    e.union(e).union(pit).union(glow_reach(0.0, 0.0, rad * SHEEN.0, SHEEN.1 * fg))
 }
 
 // the whirlpool's shape: eye size (0 to 1 of the radius), arm count, winding

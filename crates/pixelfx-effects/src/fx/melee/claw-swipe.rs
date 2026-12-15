@@ -1,7 +1,7 @@
 // The shaded smear and the dotted trace follow Sprite Fusion's open-source slash
 // (https://www.spritefusion.com/pixel-art-vfx/slash), MIT License, Copyright (c) 2026 Hugo Duprez.
 use super::lib_::{between, band, on_swing, smear, sparkle_reach, through, trace, travel, Span, Swing, Travel, OUT_BACK_PEAK};
-use pixelfx::core::bounds::{self, halo_reach, Fly};
+use pixelfx::core::bounds::{self, Fly};
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -91,12 +91,8 @@ const CLAW_SPAN: f64 = 0.84;
 const CLAW_SHORTER: f64 = 0.05;
 const CLAW_FROM: f64 = 0.5;
 const THINNER: f64 = 0.4;
-// the tip's glint (arm, how long it lasts); the emitting pixels that can sit within one block of the halo's cells: a
-// mark's, a fleck's spark line, an ember's mote
+// the tip's glint (arm, how long it lasts)
 const GLINT: (f64, f64) = (5.0, 0.16);
-const MARK_PX: f64 = 90.0;
-const SPARK_PX: f64 = 10.0;
-const MOTE_PX: f64 = 3.0;
 // the flecks thrown along the rake (aim spread, speed, life), the embers off the wound (where along it, sideways and
 // up speed, life, size) and the drips (where along it, how far in, sideways and down speed, gravity, life)
 const FLECK_AIM: f64 = 0.5;
@@ -149,7 +145,6 @@ fn marks(o: &Opts) -> Vec<Mark> {
 fn extent(o: &Opts) -> Extent {
     let on = |key: &str| o.num(key) > 0.0;
     let (mut e, mut body, mut bits) = (Extent::ZERO, Extent::ZERO, Extent::ZERO);
-    let n = o.num("claws");
     for m in marks(o) {
         let (s, end) = (&m.s, &m.end);
         let span = [0.0, s.span];
@@ -171,9 +166,8 @@ fn extent(o: &Opts) -> Extent {
             e = e.union(bounds::bits(B::DRIP, &f, DRIP_G, 0.0, 0.0, 1.0, 1.5));
         }
     }
-    e = e.union(body).union(halo_reach(body, MARK_PX * n, o.num("claws_glow")));
-    let px = n * (SPARK_PX * o.num("flecks") + MOTE_PX * o.num("hot_bits"));
-    e.union(bits).union(halo_reach(bits, px, o.num("sparks_glow")))
+    e = e.union(body);
+    e.union(bits)
 }
 
 struct ClawSwipe {

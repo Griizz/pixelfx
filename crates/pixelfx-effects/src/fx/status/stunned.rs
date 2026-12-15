@@ -2,7 +2,7 @@
 // adapted from Sprite Fusion's open-source heal (https://www.spritefusion.com/pixel-art-vfx/heal),
 // MIT License, Copyright (c) 2026 Hugo Duprez.
 use super::lib_::{bitmap, icon, icon_reach, shaped, sparkle_reach, star_shape};
-use pixelfx::core::bounds::{self, ellipse_reach, glow_reach, halo_reach, sweep};
+use pixelfx::core::bounds::{self, ellipse_reach, glow_reach, sweep};
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -82,9 +82,6 @@ const TWINKLE_X: (f64, f64) = (0.45, 0.95);
 const TWINKLE_Y: (f64, f64, f64) = (1.0, 7.0, 9.0);
 const TWINKLE_ARM: (f64, f64) = (1.0, 2.6);
 const HEAD_GLOW: (f64, f64, f64) = (26.0, 0.13, 1.0);
-// the emitting pixels that size the halo's reach (fitted to `check --extremes`): a star with its glitter and flare, a twinkle
-const STAR_PX: f64 = 10.0;
-const TWINKLE_PX: f64 = 0.3;
 
 // the ring of stars and birds round the head with its glitter, the twinkles and the light
 fn extent(o: &Opts) -> Extent {
@@ -104,9 +101,9 @@ fn extent(o: &Opts) -> Extent {
     stars
         .union(birds)
         .union(glitter)
-        .union(halo_reach(lit, STAR_PX * (o.num("items") / 2.0).ceil(), glow))
+        .union(lit)
         .union(twinkles)
-        .union(halo_reach(twinkles, TWINKLE_PX * o.num("twinkles"), glow))
+        .union(twinkles)
         .union(glow_reach(0.0, a.y + HEAD_GLOW.2, HEAD_GLOW.0, HEAD_GLOW.1 * glow))
 }
 

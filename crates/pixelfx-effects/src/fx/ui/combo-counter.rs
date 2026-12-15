@@ -1,5 +1,5 @@
 use super::lib_::{draw_word, shake, shake_reach, skewed, spell, word_reach, Word, WordItem, WordStyle};
-use pixelfx::core::bounds::{box_reach, ellipse_reach, halo_reach, mote, reach, rect, spark, twinkle, Fly};
+use pixelfx::core::bounds::{box_reach, ellipse_reach, mote, reach, rect, spark, twinkle, Fly};
 use pixelfx::core::*;
 
 pub static EFFECT: Effect = Effect {
@@ -71,11 +71,6 @@ const SPARKS: [f64; 7] = [1.2, 300.0, 20.0, 8.0, 0.3, 0.6, 20.0];
 const TWINKLES: [f64; 5] = [30.0, 10.0, 20.0, 0.45, 1.6];
 const WHOOSH: [f64; 7] = [-50.0, 30.0, -14.0, 10.0, 320.0, 10.0, 0.14];
 const GLOW: [f64; 2] = [2.5, 1.25];
-// the most pixels that sit within one block of the halo's cells: the words, the slam, a star, a mote
-const COUNTER_PX: f64 = 600.0;
-const SLAM_PX: f64 = 150.0;
-const STAR_PX: f64 = 17.0;
-const MOTE_PX: f64 = 3.0;
 const SPARKLE: [f64; 3] = [-2.0, -14.0, 6.0];
 
 // a burst of speed lines across the frame, re-thrown every frame like a comic panel; k fades them
@@ -211,22 +206,21 @@ fn extent(o: &Opts) -> Extent {
         }
     }
     let shake = shake_reach(o.num("shake"));
-    let (cg, sg, mg, pg) = (o.num("counter_glow"), o.num("slam_glow"), o.num("motion_glow"), o.num("sparkle_glow"));
     let words = moved.plus(shake);
-    let mut e = words.union(box_reach(-LINE[1], -LINE[0] / 2.0, LINE[1], LINE[0] / 2.0)).union(halo_reach(words, COUNTER_PX, cg));
+    let mut e = words.union(box_reach(-LINE[1], -LINE[0] / 2.0, LINE[1], LINE[0] / 2.0)).union(words);
     let (cx, l) = (x0 + big.w * BS / 2.0, SPIKE[1] * SPIKE[2]);
     let slam = if o.num("rays") > 0.0 { rect([cx - l * SPIKE[3], cx + l * SPIKE[3]], [-l, l]).grow(3.0) } else { Extent::ZERO };
     let slam = slam.union(ellipse_reach(0.0, 0.0, (RING[0] + RING[1]) * RING[2], (RING[0] + RING[1]) * RING[3])).plus(shake);
-    e = e.union(slam).union(halo_reach(slam, SLAM_PX, sg));
+    e = e.union(slam);
     e = e.union(reach(x0 + w + SPARKLE[0], BASE + SPARKLE[1], SPARKLE[2] + 1.0));
     let sparks = Fly::at(0.0, 0.0, SPARKS[4]).x(-SPARKS[2], SPARKS[2]).y(-SPARKS[3], SPARKS[3]);
     for a in [[-SPARKS[0], SPARKS[0]], [PI - SPARKS[0], PI + SPARKS[0]]] {
         let s = skewed(sparks, a, [120.0, SPARKS[1]], 1.0, SPARKS[5], SPARKS[6], |f| spark(f, f64::INFINITY));
-        e = e.union(s).union(halo_reach(s, 8.0, sg));
+        e = e.union(s).union(s);
     }
     let tw = twinkle(&Fly::over([x0, x0 + big.w * BS], [BASE - TWINKLES[0], BASE], [-TWINKLES[1], TWINKLES[1]], [-TWINKLES[2], -5.0], TWINKLES[3]), TWINKLES[4]);
     let wh = mote(&Fly::over([WHOOSH[0], WHOOSH[1]], [WHOOSH[2], WHOOSH[3]], [220.0, WHOOSH[4]], [-WHOOSH[5], WHOOSH[5]], WHOOSH[6]), 1.0);
-    e.union(tw).union(halo_reach(tw.union(reach(x0 + w + SPARKLE[0], BASE + SPARKLE[1], SPARKLE[2] + 1.0)), STAR_PX, pg)).union(wh).union(halo_reach(wh, MOTE_PX, mg))
+    e.union(tw).union(tw.union(reach(x0 + w + SPARKLE[0], BASE + SPARKLE[1], SPARKLE[2] + 1.0))).union(wh)
 }
 
 impl ComboCounter {

@@ -1,5 +1,5 @@
 use super::lib_::{draw_word, shake, shake_reach, skewed, spell, word_reach, Letter, WordItem, WordStyle};
-use pixelfx::core::bounds::{ellipse_reach, halo_reach, rect, sweep, twinkle, Fly};
+use pixelfx::core::bounds::{ellipse_reach, rect, sweep, twinkle, Fly};
 use pixelfx::core::*;
 
 pub static EFFECT: Effect = Effect {
@@ -64,11 +64,6 @@ const SEAL: [f64; 6] = [11.0, 0.09, 0.8, 14.0, 0.2, 0.3];
 const SHADOW: [f64; 3] = [12.0, 10.0, 2.0];
 // the seal glows this much more as it stamps and pops
 const SEAL_FLASH: f64 = 1.33;
-// the most pixels that sit within one block of the halo's cells: the typed words, the seal, a sparkle, a star
-const TEXT_PX: f64 = 250.0;
-const SEAL_PX: f64 = 500.0;
-const SPARKLE_PX: f64 = 40.0;
-const STAR_PX: f64 = 17.0;
 const RING: [f64; 3] = [12.0, 13.0, 1.15];
 const TEXT_POP: f64 = 2.6;
 const SATS: [f64; 4] = [140.0, 6.0, 22.0, 6.0];
@@ -303,31 +298,30 @@ fn extent(o: &Opts) -> Extent {
     let tx = -word.w * TS / 2.0 - 4.0;
     let lift = (TEXT_POP - TS) * word.h / 2.0;
     let text = word_reach([(tx - m).max(-(L - 3.0) - widest - m), (tx + word.w * TS + m).min(L - 3.0 + m)], [TY - lift, TY - lift + word.h * TEXT_POP], 1.0, 0.0);
-    let (tg, sg, pg) = (o.num("text_glow"), o.num("seal_glow"), o.num("sparkles_glow"));
     let text = text.plus(shake);
-    e = e.union(text).union(halo_reach(text, TEXT_PX, tg));
+    e = e.union(text);
     let smax = 1.0 + SEAL[2];
     let seal = ellipse_reach(0.0, 0.0, SEAL[0] * (1.0 + SEAL[1]) * smax, SEAL[0] * (1.0 + SEAL[1]) * smax);
     let seal = sweep(seal, [SX; 2], [SY - SEAL[3], SY]).plus(shake).union(ellipse_reach(SX, SY, (RING[0] + RING[1]) * RING[2], RING[0] + RING[1]));
-    e = e.union(seal).union(halo_reach(seal, SEAL_PX, sg));
+    e = e.union(seal);
     e = e.union(ellipse_reach(SX, SY + SHADOW[0], SHADOW[1], SHADOW[2]));
     let spread = SATS[0] / 2.0 + SATS[1];
     let sats = rect([-spread, spread], [-SATS[2], SATS[2]]).grow(4.0 + 2.0 * SATS[3]);
-    e = e.union(sats).union(halo_reach(sats, SPARKLE_PX, pg));
+    e = e.union(sats);
     if o.num("stamp_stars") > 0.0 {
         let f = Fly::at(SX, SY, STAMP_STARS[4]).x(-STAMP_STARS[0], STAMP_STARS[0]).y(-STAMP_STARS[0], STAMP_STARS[0]);
         let (left, right) = (skewed(f, [PI / 2.0, 3.0 * PI / 2.0], [40.0, STAMP_STARS[1]], 1.0, STAMP_STARS[3], 0.0, |f| twinkle(f, STAMP_STARS[5])), skewed(f, [-PI / 2.0, PI / 2.0], [40.0 * STAMP_STARS[2], STAMP_STARS[1] * STAMP_STARS[2]], 1.0, STAMP_STARS[3], 0.0, |f| twinkle(f, STAMP_STARS[5])));
         let stars = left.union(right);
-        e = e.union(stars).union(halo_reach(stars, STAR_PX, sg));
+        e = e.union(stars);
     }
     if o.num("motes") > 0.0 {
         let motes = twinkle(&Fly::over([-L, L], [-BH, BH], [-MOTES[0], MOTES[0]], [-MOTES[1], -8.0], MOTES[2]), 0.6);
-        e = e.union(motes).union(halo_reach(motes, STAR_PX, pg));
+        e = e.union(motes);
     }
     if o.num("pop_stars") > 0.0 {
         let f = Fly::at(SX, SY, POP_STARS[2]).x(-POP_STARS[0], POP_STARS[0]).y(-POP_STARS[0], POP_STARS[0]);
         let stars = skewed(f, [0.0, TAU], [40.0, POP_STARS[1]], 1.0, 1.0, 0.0, |f| twinkle(f, POP_STARS[3]));
-        e = e.union(stars).union(halo_reach(stars, STAR_PX, sg));
+        e = e.union(stars);
     }
     e
 }

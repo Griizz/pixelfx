@@ -1,5 +1,5 @@
 use super::lib_::ring_fast;
-use pixelfx::core::bounds::{halo_reach, rect};
+use pixelfx::core::bounds::{rect};
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -50,13 +50,6 @@ const BOB: f64 = 1.5;
 const MAX_FLARE: f64 = 1.4;
 // how much more a landing's flare lights the vessel
 const FLARE_GLOW: f64 = 0.5;
-// the lit pixels that can sit within one block of the halo's cells: a soul's tail and head, the rings where souls are
-// torn loose, a haze mote, the vessel, a funnel line
-const SOUL_PX: f64 = 110.0;
-const SRC_PX: f64 = 70.0;
-const HAZE_PX: f64 = 2.0;
-const VESSEL_PX: f64 = 250.0;
-const FUNNEL_PX: f64 = 40.0;
 // a landing's ring (radius, growth); the ring where a soul is torn loose (radius, growth)
 const LAND: (f64, f64) = (6.0, 18.0);
 const SRC: (f64, f64) = (3.0, 9.0);
@@ -68,7 +61,6 @@ const HAZE: (f64, f64, f64, f64, f64, f64) = (100.0, 150.0, -80.0, -20.0, 18.0, 
 // every streamline's curve, the vessel, the souls' rings, tails and heads, the haze and the motes, and the light they throw
 fn extent(o: &Opts) -> Extent {
     let vs = o.num("vessel");
-    let (sg, fg, vg) = (o.num("souls_glow"), o.num("funnel_glow"), o.num("vessel_glow"));
     let (fl, tail) = (Flow::from(o), o.num("tail"));
     let mut curve = Extent::ZERO;
     let mut start = Extent::ZERO;
@@ -82,17 +74,16 @@ fn extent(o: &Opts) -> Extent {
     let curve = curve.grow(1.0);
     // the souls: heads, and tails wavering by up to tail * 0.16 across
     let tails = curve.plus(rect([0.0; 2], [-tail * 0.16, tail * 0.16]));
-    let souls = tails.union(halo_reach(tails, SOUL_PX * js::max(1.0, o.num("souls") * o.num("travel") * 0.6 / D), sg));
+    let souls = tails;
     let rings = start.grow(SRC.0 + SRC.1 + 1.0);
-    let sources = rings.union(halo_reach(rings, SRC_PX, sg));
+    let sources = rings;
     let y = rect([0.0; 2], [VY - BOB, VY + BOB]);
     let vessel = y.plus(rect([-VESSEL.0 * vs, VESSEL.0 * vs], [-VESSEL.1 * vs, VESSEL.2 * vs])).grow(2.0);
     let lands = y.grow(LAND.0 + LAND.1 + 1.5);
     let motes = y.plus(rect([-ORBIT.0, ORBIT.0], [-ORBIT.1 - ORBIT.2, ORBIT.1 - ORBIT.2])).grow(1.0);
-    let glows = halo_reach(vessel.union(lands).union(motes), VESSEL_PX, vg * (1.0 + FLARE_GLOW * MAX_FLARE));
-    let funnel = halo_reach(curve, FUNNEL_PX * fl.lines as f64, fg);
+    let glows = vessel.union(lands).union(motes);
+    let funnel = curve;
     let haze = rect([HAZE.0, HAZE.1], [HAZE.2 - HAZE.5 * HAZE.4, HAZE.3]).grow(1.0);
-    let haze = haze.union(halo_reach(haze, HAZE_PX, sg));
     curve.union(souls).union(sources).union(vessel).union(lands).union(motes).union(glows).union(funnel).union(haze)
 }
 

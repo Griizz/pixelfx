@@ -2,7 +2,7 @@
 // (https://www.spritefusion.com/pixel-art-vfx/explosion), and the tongue from its fire
 // (https://www.spritefusion.com/pixel-art-vfx/fire), MIT License, Copyright (c) 2026 Hugo Duprez.
 use super::lib_::{between, ember_box, ember_r, fire_chain, flame_tongue, hot_first, neg, sim_draw, tongue_box, Layers, Span, BACK_LAYERS, LAYERS};
-use pixelfx::core::bounds::{self, ellipse_reach, glow_radius, halo_reach, reach as reach_at, Fly};
+use pixelfx::core::bounds::{self, ellipse_reach, glow_radius, reach as reach_at, Fly};
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -133,10 +133,6 @@ const EMBER_VX: Span = [-15.0, 15.0];
 const EMBER_VY: Span = [30.0, 70.0];
 const EMBER_LIFE: Span = [0.6, 1.3];
 const EMBER_RISE: f64 = 0.5;
-// the pixels of the ring's band and flash, of the flames, and of the sparks, that can sit in one block of the halo's cells
-const RING_PX: f64 = 150.0;
-const FLAME_PX: f64 = 250.0;
-const SPARK_PX: f64 = 150.0;
 // the light with no drawn source: the heat building at the feet (height, radius, growth, strength), the flash's two
 // ellipses (width, height, width, height), the room light of the flash (height, radius, strength)
 const CHARGE_GLOW: (f64, f64, f64, f64) = (-3.0, 8.0, 22.0, 0.6);
@@ -179,7 +175,7 @@ fn extent(o: &Opts) -> Extent {
         let ys_ = [-rr * SY - EMBER_RISE * site_h, rr * SY];
         e = e.union(ember_box([-rr, rr], ys_, EMBER_VX, neg(EMBER_VY), EMBER_LIFE[1]).grow(ember_r()));
     }
-    e.union(halo_reach(ring, RING_PX, rg)).union(halo_reach(flames, FLAME_PX, o.num("flames_glow"))).union(halo_reach(sparks, SPARK_PX, o.num("sparks_glow")))
+    e.union(ring).union(flames).union(sparks)
 }
 
 struct Site {

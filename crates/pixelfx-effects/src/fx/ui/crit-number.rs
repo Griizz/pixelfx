@@ -1,5 +1,5 @@
 use super::lib_::{capped_sparks, draw_word, shake, shake_reach, skewed, spark_cap, spell, word_reach, Word, WordItem, WordStyle};
-use pixelfx::core::bounds::{box_reach, ellipse_reach, ember, halo_reach, reach, rect, shard, twinkle, Fly};
+use pixelfx::core::bounds::{box_reach, ellipse_reach, ember, reach, rect, shard, twinkle, Fly};
 use pixelfx::core::*;
 
 pub static EFFECT: Effect = Effect {
@@ -97,11 +97,6 @@ const SHINE: [f64; 2] = [0.6, 2.0];
 // the burst glows 0.2 more and less as it holds; the slam flash is this many times the hold
 const HOLD_PULSE: f64 = 0.2;
 const FLASH_K: f64 = 5.7;
-// the most pixels that sit within one block of the halo's cells: the burst, the number and label, a pop's ring and stars
-const BURST_PX: f64 = 2000.0;
-const SLAM_PX: f64 = 600.0;
-const POP_PX: f64 = 60.0;
-const SPARK_PX: f64 = 8.0;
 // the slam's sparks and shards, the crackle, the embers, the pop's stars and sparks, the stamp's stars and the tag's:
 // start (box), speed, a stretch on x, the lift on y, life; `*_CAP` is the px a spark's drag may carry it
 const SPARK_STRETCH: f64 = 1.15;
@@ -325,7 +320,6 @@ fn extent(o: &Opts) -> Extent {
     let lab = spell(&o.text("label"), "mini");
     let slam = shake_reach(SHAKE_AMP[0] * shake_k);
     let moved = slam.plus(shake_reach(SHAKE_AMP[1] * shake_k));
-    let (bg, sg, pg) = (o.num("starburst_glow"), o.num("slam_glow"), o.num("pop_glow"));
     let (mut e, mut burst, mut hit, mut pop) = (Extent::ZERO, Extent::ZERO, Extent::ZERO, Extent::ZERO);
     for i in 0..=SAMPLES {
         let t = DUR * i as f64 / SAMPLES as f64;
@@ -373,20 +367,20 @@ fn extent(o: &Opts) -> Extent {
     }
     if o.num("sparks") > 0.0 {
         let s = capped(SLAM_SPARK[0], SLAM_SPARK[1], SPARK_STRETCH, SLAM_LIFT, SLAM_CAP, SLAM_SPARK[2][1]);
-        e = e.union(s).union(halo_reach(s, SPARK_PX, sg));
+        e = e.union(s).union(s);
     }
     if o.num("shards") > 0.0 {
         let s = stretched(SHARD[0], SHARD[1], SPARK_STRETCH, SHARD_LIFT, SHARD[2][1], |f| shard(f, SHARD_G, SHARD_DRAG, Bit::default().bounce, SHARD[3][1]));
-        e = e.union(s).union(halo_reach(s, SPARK_PX, sg));
+        e = e.union(s).union(s);
     }
     if o.num("crackle") > 0.0 {
         let s = capped([CRACKLE[0][0] * SX, CRACKLE[0][1]], CRACKLE[1], 1.0, CRACKLE_LIFT, CRACKLE_CAP, CRACKLE_LIFE);
-        e = e.union(s).union(halo_reach(s, SPARK_PX, bg));
+        e = e.union(s).union(s);
     }
     if o.num("embers") > 0.0 {
         let at = Fly::over([-EMBER_AT[0][1] * SX, EMBER_AT[0][1] * SX], [-EMBER_AT[0][1], EMBER_AT[0][1]], EMBER_AT[1], [-EMBER_AT[2][1], -EMBER_AT[2][0]], EMBER_LIFE);
         let s = ember(&at, EMBER_SIZE);
-        e = e.union(s).union(halo_reach(s, SPARK_PX, bg));
+        e = e.union(s).union(s);
     }
     if o.num("stars") > 0.0 {
         pop = pop.union(stretched([POP_STARS[0][0] * SX, POP_STARS[0][1]], POP_STARS[1], SX, POP_STAR_LIFT, POP_STAR[0], |f| twinkle(f, POP_STAR[1])));
@@ -400,7 +394,7 @@ fn extent(o: &Opts) -> Extent {
     // the ring where the number was
     pop = pop.union(ellipse_reach(0.0, 0.0, 28.0 * SX, 28.0));
     hit = hit.union(tags);
-    e.union(burst).union(halo_reach(burst, BURST_PX, bg)).union(hit).union(halo_reach(hit, SLAM_PX, sg)).union(pop).union(halo_reach(pop, POP_PX, pg))
+    e.union(burst).union(hit).union(pop)
 }
 
 pub fn create(o: &Opts) -> Box<dyn Sim> {

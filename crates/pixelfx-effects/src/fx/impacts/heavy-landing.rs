@@ -1,7 +1,7 @@
 // The rocks, grit and dust are adapted from Sprite Fusion's open-source explosion
 // (https://www.spritefusion.com/pixel-art-vfx/explosion), MIT License, Copyright (c) 2026 Hugo Duprez.
 use super::lib_::{bits_update, chunk, crack_reach, draw_cracks, dust_ring, dust_ring_reach, make_cracks, rock, rock_shape, stone, Crack, CrackOpts, DustRingOpts, RockExtra, Stone, SOOT};
-use pixelfx::core::bounds::{dust, ellipse_reach, grit, halo_reach, Fly};
+use pixelfx::core::bounds::{dust, ellipse_reach, grit, Fly};
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -38,14 +38,13 @@ pub static EFFECT: Effect = Effect {
 
 const D: f64 = 1.6;
 // the dent, `DENT_X` cells across and `DENT_DEEP` deep; the cracks; the flash on the floor, its streak (half length in
-// cells), the light along it that outlasts it, and the pixels the flash can put inside one block of the halo's cells
+// cells), the light along it that outlasts it
 const DENT_X: (i32, i32) = (-10, 9);
 const DENT_DEEP: f64 = 1.8;
 const CRACKS: CrackOpts = CrackOpts { len: [8.0, 20.0], dive: 0.7, max_y: 12.0, forks: 0.4, x0: [2.0, 6.0] };
 const FLASH: (f64, f64) = (15.0, 2.5);
 const STREAK: i32 = 22;
 const STREAK_GLOW: (f64, f64) = (20.0, 8.0);
-const FLASH_PX: f64 = 150.0;
 // the dust rings: their radius starts at `RING_R0` and grows by `RING_REACH` (times the `reach` option), `RING_W` wide
 // and flattened to `RING_SY`
 const RING_R0: f64 = 6.0;
@@ -94,7 +93,7 @@ fn extent(o: &Opts) -> Extent {
     let reach_o = o.num("reach");
     let mut e = Extent::new(-DENT_X.0 as f64 + 0.5, DENT_DEEP + 0.5, DENT_X.1 as f64 + 0.5, js::round(DENT_DEEP) + 0.5);
     let flash = ellipse_reach(0.0, 0.0, FLASH.0, FLASH.1).union(Extent::new(STREAK as f64 + 0.5, 0.5, STREAK as f64 + 0.5, 0.5));
-    e = e.union(crack_reach(CRACKS.len[1], CRACKS.x0[1], CRACKS.max_y)).union(flash).union(halo_reach(flash, FLASH_PX, o.num("flash_glow")));
+    e = e.union(crack_reach(CRACKS.len[1], CRACKS.x0[1], CRACKS.max_y)).union(flash);
     e = e.union(Extent::new(STREAK_GLOW.0 + STREAK_GLOW.1 + 0.5, STREAK_GLOW.1 + 0.5, STREAK_GLOW.0 + STREAK_GLOW.1 + 0.5, STREAK_GLOW.1 + 0.5));
     for i in 0..2 {
         e = e.union(dust_ring_reach(0.0, 0.0, RING_R0 + RING_REACH[i] * reach_o, RING_W[i] * 2.0, RING_SY));

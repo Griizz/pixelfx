@@ -2,7 +2,7 @@
 // spinning rays, an end flare spraying rays and sparks) is adapted from Sprite Fusion's open-source energy beam
 // (https://www.spritefusion.com/pixel-art-vfx/energy), MIT License, Copyright (c) 2026 Hugo Duprez.
 use super::lib_::{bayer, mote};
-use pixelfx::core::bounds::{cell_box, glow_reach, halo_reach, ray_reach, reach, Fly};
+use pixelfx::core::bounds::{cell_box, glow_reach, ray_reach, reach, Fly};
 use pixelfx::core::extent::fly_box;
 use pixelfx::core::js;
 use pixelfx::core::*;
@@ -10,15 +10,11 @@ use pixelfx::core::*;
 const D: f64 = 1.2;
 const HX: f64 = 15.0;
 const HY: f64 = -24.0;
-// what reaches: the body's wobble and edge, the source's rays and the energy drawn in, the end's rays (spread per
-// ray, length) and rings (radius, growth), the sparks thrown off (angle, speed, lift, life, gravity, drag, tail), the
-// glints, the vapour, the motes and the floor glows; the pixels of each light source that can sit within one block of
-// the halo's cells: the body, the source and the end
+// what reaches: the body's wobble and edge, the source's rays and the energy drawn in, the end's rays (spread per ray,
+// length) and rings (radius, growth), the sparks thrown off (angle, speed, lift, life, gravity, drag, tail), the glints,
+// the vapour, the motes and the floor glows
 const WOBBLE: f64 = 0.12;
 const EDGE: f64 = 1.3;
-const BEAM_PX: f64 = 900.0;
-const SOURCE_PX: f64 = 250.0;
-const END_PX: f64 = 350.0;
 const SRC_RAY: (f64, f64) = (7.0, 3.0);
 const DRAW_IN: (f64, f64) = (16.0, 3.0);
 const END_FAN: f64 = 0.36;
@@ -140,7 +136,7 @@ fn extent(o: &Opts) -> Extent {
         beam = beam.union(motes);
     }
     // the floor pools have no source drawn there: they stay glows, at the strength of the group that lights them
-    e = e.union(halo_reach(beam, BEAM_PX, o.num("beam_glow"))).union(halo_reach(source, SOURCE_PX, o.num("source_glow"))).union(halo_reach(end, END_PX, o.num("end_glow")));
+    e = e.union(beam).union(source).union(end);
     e.union(glow_reach(ex, -1.0, FLOOR_END.0, FLOOR_END.1 * o.num("end_glow"))).union(glow_reach(HX + len / 2.0, -1.0, FLOOR_MID.0, FLOOR_MID.1 * o.num("beam_glow")))
 }
 

@@ -1,5 +1,5 @@
 use super::lib_::{floor_pool, puff_reach, vapour, Drops, PuffLight, Puffs, PuffsOpts, Ripple, DROP_DRAG, PK};
-use pixelfx::core::bounds::{self, box_reach, glow_reach, halo_reach, rect, Fly};
+use pixelfx::core::bounds::{self, box_reach, glow_reach, rect, Fly};
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -58,13 +58,6 @@ const SPLASH_X: f64 = 2.0;
 const SPLASH_VX: f64 = 70.0;
 const SPLASH_VY: (f64, f64) = (90.0, 230.0);
 const DROP_G: f64 = 0.8;
-// the lit pixels that can sit within one block of the halo's cells: the tentacles' rims and pulses, a drop's, a spark's,
-// a rising mote's
-const TENT_PX: f64 = 300.0;
-const DROP_PX: f64 = 4.0;
-const SPARK_PX: f64 = 10.0;
-const MOTE_PX: f64 = 20.0;
-const EMBER_PX: f64 = 4.0;
 const SPARK_VX: f64 = 80.0;
 const SPARK_VY: (f64, f64) = (120.0, 260.0);
 const SPARK_LIFE: (f64, f64) = (0.2, 0.45);
@@ -96,7 +89,6 @@ const VAPOUR_SIZE: (f64, f64) = (3.0, 6.0);
 // where it rises), the splash and what it throws, the breath rising off the pool, and the light they throw
 fn extent(o: &Opts) -> Extent {
     let (pool, g, len_k, width_k) = (o.num("pool"), o.num("pool_glow"), o.num("length"), o.num("width"));
-    let (tg, sg) = (o.num("tentacles_glow"), o.num("splash_glow"));
     let ry = pool * 0.17 + 0.6;
     let floor = box_reach(-pool - 3.0, -ry - 2.0, pool + 3.0, ry + 2.0);
     let glows = POOL_GLOWS.iter().map(|&(y, per, base, k)| glow_reach(0.0, y, per * pool + base, k * g)).fold(Extent::ZERO, Extent::union);
@@ -133,10 +125,10 @@ fn extent(o: &Opts) -> Extent {
     let embers = at(MIST_X, [EMBER_Y; 2], EMBER_VX, EMBER_VY, EMBER_LIFE.1);
     let haze = at(VAPOUR_X, [VAPOUR_Y.0, VAPOUR_Y.1], VAPOUR_VX, VAPOUR_VY, VAPOUR_LIFE.1);
     let breath = puff_reach(PK::SOOT, &mist, MIST_SIZE.1).union(bounds::mote(&motes, MOTE_SIZE.1)).union(bounds::ember(&embers, 1.0)).union(vapour(&haze, VAPOUR_SIZE.1, g));
-    let lit_by = halo_reach(tents.union(collars).union(glints), TENT_PX, tg)
-        .union(halo_reach(drops, DROP_PX * o.num("splash"), sg))
-        .union(halo_reach(sparks, SPARK_PX * o.num("sparks"), sg))
-        .union(halo_reach(bounds::mote(&motes, MOTE_SIZE.1).union(bounds::ember(&embers, 1.0)), MOTE_PX * o.num("motes") + EMBER_PX, g));
+    let lit_by = tents.union(collars).union(glints)
+        .union(drops)
+        .union(sparks)
+        .union(bounds::mote(&motes, MOTE_SIZE.1).union(bounds::ember(&embers, 1.0)));
     floor.union(glows).union(tents).union(collars).union(glints).union(drops).union(sparks).union(breath).union(lit_by)
 }
 

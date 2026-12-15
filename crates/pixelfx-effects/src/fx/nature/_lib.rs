@@ -599,7 +599,7 @@ pub fn grid_launches(vx: [f64; 2], vy: [f64; 2]) -> Vec<[f64; 2]> {
 
 /// Where `Drops` fly: each launch of `launches` from each corner of the start box (`x` and `y`, each `[lo, hi]`), at
 /// each of `sizes`, stepped at the sim's finest step until it lands on a floor at `floor`; the cells they cover
-/// (drawn inside `Painter::glowing` they light themselves; the caller adds the halo).
+/// (drawn inside `Painter::glowing` they light themselves).
 pub fn drops_reach(x: [f64; 2], y: [f64; 2], launches: &[[f64; 2]], sizes: &[f64], floor: f64) -> Extent {
     let mut ds = Drops::new(Some(Box::new(move |_| floor)));
     for sx in x {

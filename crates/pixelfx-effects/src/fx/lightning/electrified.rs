@@ -2,7 +2,7 @@
 //! the periodic jolt that throws sparks follow Sprite Fusion's open-source lightning crackle
 //! (https://www.spritefusion.com/pixel-art-vfx/lightning), MIT License, Copyright (c) 2026 Hugo Duprez.
 use super::lib_::{crackle, flight, flight_reach, spark, zigzag, zigzag_fan, zigzag_reach, CRACKLE_MARGIN, FLOOR0, SPARK_TRAIL};
-use pixelfx::core::bounds::{glow_reach, halo_reach, Fly};
+use pixelfx::core::bounds::{glow_reach, Fly};
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -70,10 +70,6 @@ const P: f64 = 2.0;
 const JOLTS: [[f64; 2]; 3] = [[3.0, 1.0], [22.0, 0.7], [41.0, 0.9]];
 // the glow on the floor at the feet (y, radius, strength) has no drawn source: it stays raw
 const FOOT_GLOW: [f64; 3] = [-2.0, 22.0, 0.18];
-// the pixels each group can put inside one block of the halo's cells: the body's outline, jolt silhouette and arcs;
-// a spark's line
-const ARCS_PX: f64 = 800.0;
-const SPARK_PX: f64 = 8.0;
 // arcs: how far they leap off the edge (times `reach`), how close an edge point must be to catch one, how they stray
 // and fork
 const ARC_D: [f64; 2] = [6.0, 14.0];
@@ -96,7 +92,7 @@ const IDLE_LIFT: f64 = 20.0;
 // the character with its aura, the arcs that leap off its edge, the grounding arc and the sparks it spits
 fn extent(o: &Opts) -> Extent {
     let a = o.actor().unwrap();
-    let (reach, speed, arcs_k, sparks_k) = (o.num("reach"), o.num("speed"), o.num("arcs_glow"), o.num("sparks_glow"));
+    let (reach, speed, arcs_k) = (o.num("reach"), o.num("speed"), o.num("arcs_glow"));
     let body = Extent::new(1.0 - a.x, 1.0 - a.y, a.x + a.w + 1.0, a.y + a.h + 1.0);
     let e = glow_reach(0.0, FOOT_GLOW[0], FOOT_GLOW[1], FOOT_GLOW[2] * arcs_k);
     let mut arcs = body;
@@ -120,8 +116,7 @@ fn extent(o: &Opts) -> Extent {
         let f = from(IDLE_LIFE[1]).polar([-PI, PI], [0.0, IDLE_V[1] * speed]).push([0.0; 2], [-IDLE_LIFT; 2]);
         sparks = sparks.union(flight_reach(&f, &FLOOR0).grow(SPARK_TRAIL));
     }
-    let n_sparks = o.num("jolt_sparks") + o.num("idle_sparks");
-    e.union(halo_reach(arcs, ARCS_PX, arcs_k)).union(halo_reach(sparks, SPARK_PX * n_sparks.max(1.0), sparks_k))
+    e.union(arcs).union(sparks)
 }
 
 // the silhouette's edge pixels, in local space (JS caches it per mask)

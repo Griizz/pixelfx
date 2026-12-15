@@ -1,7 +1,7 @@
 // The flare, the twinkling glitter and the crackle are adapted from Sprite Fusion's open-source sparkle
 // (https://www.spritefusion.com/pixel-art-vfx/sparkle), MIT License, Copyright (c) 2026 Hugo Duprez.
 use super::lib_::{cull, fan, slices, Pen, Roll, SPARK_R};
-use pixelfx::core::bounds::{self, box_reach, drift, glow_reach, halo_reach, reach, sweep, Fly};
+use pixelfx::core::bounds::{self, box_reach, drift, glow_reach, reach, sweep, Fly};
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -136,9 +136,9 @@ fn extent(o: &Opts) -> Extent {
         vx = [js::min(vx[0], (x - x2) / 0.02), js::max(vx[1], (x - x2) / 0.02)];
         vy = [js::min(vy[0], (y - y2) / 0.02), js::max(vy[1], (y - y2) / 0.02)];
     }
-    let (rg, pg, tg) = (o.num("rocket_glow"), o.num("palm_glow"), o.num("trails_glow"));
+    let rg = o.num("rocket_glow");
     let rocket = sweep(box_reach(BODY[0] - 0.5, CAP - 1.0, BODY[0] + BODY[2] + 0.5, STICK[1] + 0.5), px, py).union(sweep(box_reach(-1.0, -1.0, 1.0, STICK[0] + FLAME + 1.0), px, py));
-    let mut e = rocket.union(halo_reach(rocket, 50.0, rg));
+    let mut e = rocket;
     // the tail's sparks, glitter and smoke
     let a = [PI / 2.0 - TAIL_FAN, PI / 2.0 + TAIL_FAN];
     let (c, s) = bounds::trig_range(a);
@@ -146,7 +146,7 @@ fn extent(o: &Opts) -> Extent {
     if o.num("tail") > 0.0 {
         let f = Fly::over(px, [py[0] + TAIL_Y, py[1] + TAIL_Y], [tx[0] + TAIL_PUSH[0] * vx[0], tx[1] + TAIL_PUSH[0] * vx[1]], [ty[0] + TAIL_PUSH[1] * vy[0], ty[1] + TAIL_PUSH[1] * vy[1]], TAIL_LIFE[1]);
         e = e.union(pen.clip(bounds::spark(&f, 1.0e6), SPARK_R));
-        e = e.union(halo_reach(pen.clip(bounds::spark(&f, 1.0e6), SPARK_R), 10.0, rg));
+        e = e.union(pen.clip(bounds::spark(&f, 1.0e6), SPARK_R));
         let star = Fly::over([px[0] + TAIL_STAR_X[0], px[1] + TAIL_STAR_X[1]], [py[0] + TAIL_STAR_Y[0], py[1] + TAIL_STAR_Y[1]], TAIL_STAR_VX, TAIL_STAR_VY, TAIL_STAR_LIFE[1]);
         e = e.union(pen.clip(bounds::twinkle(&star, TAIL_STAR_SIZE), 4.0 + 2.0 * js::round(TAIL_STAR_SIZE) + 0.5));
         let vap = Fly::over(px, [py[0] + TAIL_VAP_Y, py[1] + TAIL_VAP_Y], TAIL_VAP_VX, TAIL_VAP_VY, TAIL_VAP_LIFE[1]);
@@ -160,7 +160,7 @@ fn extent(o: &Opts) -> Extent {
     // the burst: where the rocket ends, the flare, its smoke and its sparks, and the lights
     let [bx, by] = at(FLY);
     let flare = reach(bx, by, FLARE_L + 1.0).union(reach(bx, by, HEART_R));
-    e = e.union(flare).union(halo_reach(flare, 300.0, pg));
+    e = e.union(flare);
     let cloud = Fly::over([bx + BURST_AT[0], bx + BURST_AT[1]], [by + BURST_AT[0], by + BURST_AT[1]], BURST_VX, BURST_VY, BURST_LIFE[1]);
     e = e.union(pen.clip_soft(bounds::dust(&cloud, BURST_SIZE[1]), BURST_SIZE[1], 1.5 * BURST_SIZE[1] + 0.5));
     e = e.union(pen.clip(bounds::spark(&Fly::at(bx, by, CRACK_LIFE[1]).polar([0.0, TAU], CRACK_SP), 1.0e6), SPARK_R));
@@ -172,7 +172,7 @@ fn extent(o: &Opts) -> Extent {
         let a = [-PI / 2.0 - FROND_FAN * edge[1] - FROND_JITTER, -PI / 2.0 + FROND_FAN * edge[1] + FROND_JITTER];
         let (lo, hi) = (FROND_SP[0] * speed * (1.0 - FROND_SLOW * edge[1]), FROND_SP[1] * speed * (1.0 - FROND_SLOW * edge[0]));
         let path = drift(&Fly::at(bx, by, FROND_LIFE[1]).polar(a, [lo, hi]), [0.0; 2], [droop; 2], DRAG, DRAG);
-        let mut e = path.grow(FROND_PAD).union(halo_reach(path.grow(FROND_PAD), 100.0, js::max(pg, tg))).union(path.grow(POP_AT[1] + POP_ARM + 1.5));
+        let mut e = path.grow(FROND_PAD).union(path.grow(POP_AT[1] + POP_ARM + 1.5));
         if o.num("glitter") > 0.0 {
             let (gx, gy) = ([-path.l, path.r], [-path.t, path.b]);
             let f = Fly::over([gx[0] + GLITTER_AT[0], gx[1] + GLITTER_AT[1]], [gy[0] + GLITTER_AT[0], gy[1] + GLITTER_AT[1]], [-GLITTER_V * hi + GLITTER_VX[0], GLITTER_V * hi + GLITTER_VX[1]], GLITTER_VY, GLITTER_LIFE[1]);

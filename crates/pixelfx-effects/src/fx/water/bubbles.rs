@@ -2,7 +2,7 @@
 // refraction fleck, 2x2 and 1 px forms when small) and the surface line are adapted from Sprite Fusion's
 // open-source bubbles (https://www.spritefusion.com/pixel-art-vfx/bubbles), MIT License, Copyright (c) 2026 Hugo Duprez.
 use super::lib_::rock;
-use pixelfx::core::bounds::{halo_reach, reach, rect, sweep};
+use pixelfx::core::bounds::{reach, rect, sweep};
 use pixelfx::core::fx::Step;
 use pixelfx::core::js;
 use pixelfx::core::*;
@@ -54,16 +54,15 @@ pub static EFFECT: Effect = Effect {
 const D: f64 = 4.0;
 const TOP: f64 = -92.0;
 const HALF: f64 = 48.0;
-/// the surface's two waves (amplitudes) and the pixels its line can put inside one block of the halo's cells
+/// the surface's two waves (amplitudes)
 const SURF_WAVE: [f64; 2] = [1.1, 1.3];
-const SURF_PX: f64 = 160.0;
 /// the specks: the margin of the water they keep to, their sway, and the y they start from and the depth they drift
 /// over
 const SPECK_EDGE: f64 = 6.0;
 const SPECK_SWAY: f64 = 3.0;
 const SPECK_Y: [f64; 2] = [6.0, 86.0];
 /// the bubbles: radius of the fine and the bigger ones, sideways drift and wobble (base, per radius), the swell on the
-/// way up, the squash, the strength of their light (base, lit) and the pixels one puts in a block of the halo's cells
+/// way up, the squash, the strength of their light (base, lit)
 const SMALL: [f64; 2] = [0.5, 1.4];
 const BIG: [f64; 2] = [1.6, 2.6];
 const DRIFT: f64 = 4.0;
@@ -71,7 +70,6 @@ const WOBBLE: [f64; 2] = [0.8, 1.2];
 const SWELL: f64 = 0.45;
 const SQUASH: f64 = 0.12;
 const BUB_K: [f64; 2] = [0.5, 1.0];
-const BUB_PX: f64 = 10.0;
 /// the pop: the ring's radius past the bubble's (base, growth) and the second fleck's rise (base, per k)
 const POP_RING: [f64; 2] = [1.0, 4.0];
 const POP_FLECK: [f64; 2] = [3.0, 5.0];
@@ -178,22 +176,21 @@ fn each(t: f64, s: f64, n: usize, size: f64, speed: f64, small: f64, mut f: impl
 // swelling as they go, and where each pops (a ring of up to `POP_RING` past its radius and flecks), with their light
 fn extent(o: &Opts) -> Extent {
     let (size, small) = (o.num("size"), o.num("small"));
-    let (bg, wg) = (o.num("bubbles_glow"), o.num("water_glow"));
     let wave = SURF_WAVE[0] + SURF_WAVE[1];
     // the water down to the caustics' last row, and the surface's dots (a cell more under it)
     let mut e = rect([-HALF, HALF], [TOP - wave - 1.0, 1.0]);
-    e = e.union(halo_reach(rect([-HALF, HALF], [TOP - wave, TOP + wave + 1.0]).grow(0.5), SURF_PX, wg));
+    e = e.union(rect([-HALF, HALF], [TOP - wave, TOP + wave + 1.0]).grow(0.5));
     if o.num("specks") > 0.0 {
         let span = HALF - SPECK_EDGE + SPECK_SWAY;
         let specks = rect([-span, span], [TOP + SPECK_Y[0], TOP + SPECK_Y[0] + SPECK_Y[1]]);
-        e = e.union(specks).union(halo_reach(specks, 1.0 + 0.2 * o.num("specks"), wg));
+        e = e.union(specks);
     }
     let r0 = size * if small >= 1.0 { SMALL[1] } else { BIG[1] };
     let r = r0 * (1.0 + SWELL);
     let x = MOUTHS.iter().fold(0.0_f64, |m, v| m.max(v.abs())) + DRIFT + WOBBLE[0] + r0 * WOBBLE[1];
     // a bubble's centre is under the surface by its radius
     let bubbles = sweep(reach(0.0, 0.0, r), [-x, x], [TOP - wave + r, -2.0]);
-    e = e.union(bubbles).union(halo_reach(bubbles, BUB_PX * o.num("bubbles"), bg));
+    e = e.union(bubbles);
     // the pop at the surface: the ring and its flecks (the dome rises 0.9 r, the second fleck POP_FLECK)
     let w = r + POP_RING[0] + POP_RING[1];
     let up = js::max(0.9 * r, POP_FLECK[0] + 0.6 * POP_FLECK[1]);

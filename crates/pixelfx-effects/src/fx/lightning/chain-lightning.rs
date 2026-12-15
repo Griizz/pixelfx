@@ -2,7 +2,7 @@
 //! follow Sprite Fusion's open-source lightning (https://www.spritefusion.com/pixel-art-vfx/lightning),
 //! MIT License, Copyright (c) 2026 Hugo Duprez.
 use super::lib_::{bowed, bowed_reach, crackle, scorch, scorch_reach, stroke, stroke_margin, trace, zigzag, zigzag_dev, zigzag_fan, zigzag_reach, Bolt, StrokeOpts, CRACKLE_MARGIN};
-use pixelfx::core::bounds::{glow_reach, halo_reach, reach, smoke, spark, twinkle, Fly};
+use pixelfx::core::bounds::{glow_reach, reach, smoke, spark, twinkle, Fly};
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -107,9 +107,6 @@ const DROP_JAG: f64 = 0.3;
 const DROP_FORKS: f64 = 0.35;
 // the light of the final pop (radius, strength): the spent target has nothing drawn left to light, so it stays raw
 const LIGHT_POP: [f64; 2] = [30.0, 0.5];
-// the pixels each group can put inside one block of the halo's cells: the links, hand and targets; a spark's line
-const ARCS_PX: f64 = 350.0;
-const SPARK_PX: f64 = 8.0;
 // sparks: a hit's (speed, lift, life), hot embers, the star and the smoke at a hit, loose sparks off the chain,
 // off the floor and hot ones while it holds, the final pop's sparks and smoke
 const HIT_V: [f64; 2] = [70.0, 230.0];
@@ -163,7 +160,7 @@ fn extent(o: &Opts) -> Extent {
         }
     }
     // the arcs light themselves (links, hand, charge, targets, floor heat), the sparks too; the smoke throws none
-    let (arcs_k, sparks_k) = (o.num("arcs_glow"), o.num("sparks_glow"));
+    let sparks_k = o.num("sparks_glow");
     let mut e = Extent::ZERO;
     let mut arcs = links.grow(stroke_margin(LINK_S, 0.0));
     let mut sparks = Extent::ZERO;
@@ -209,8 +206,7 @@ fn extent(o: &Opts) -> Extent {
             sparks = sparks.union(spark(&Fly::at(x, y + HOLD_DY, HOLD_LIFE[1]).x(-HOLD_X, HOLD_X).speed([-HOLD_VX, HOLD_VX], HOLD_VY), 0.0));
         }
     }
-    let n_sparks = o.num("hit_sparks") + o.num("embers") + o.num("pop_sparks");
-    e.union(halo_reach(arcs, ARCS_PX, arcs_k)).union(halo_reach(sparks, SPARK_PX * n_sparks.max(1.0), sparks_k))
+    e.union(arcs).union(sparks)
 }
 // when link i lands on its target
 fn on(i: f64) -> f64 {

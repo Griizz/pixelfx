@@ -2,7 +2,7 @@
 // and glints, a line running along the floor ahead of them) is adapted from Sprite Fusion's open-source ice
 // spikes (https://www.spritefusion.com/pixel-art-vfx/ice), MIT License, Copyright (c) 2026 Hugo Duprez.
 use super::lib_::{draw_leaf, draw_rock, leaf_reach, rock_r, stone_shape};
-use pixelfx::core::bounds::{box_reach, dust, grit, halo_reach, mote, rect, smoke, twinkle, Fly};
+use pixelfx::core::bounds::{box_reach, dust, grit, mote, rect, smoke, twinkle, Fly};
 use pixelfx::core::fx::Step;
 use pixelfx::core::js;
 use pixelfx::core::*;
@@ -76,10 +76,6 @@ const SEAM_FROM: f64 = -2.0;
 const SEAM_PAST: f64 = 8.0;
 // how long a thorn lights up as it rises, the collar of leaves round its foot
 const FLASH: f64 = 0.3;
-// the pixels that can sit within one block of the halo's cells: along the seam, the motes, a thorn's body
-const SEAM_PX: f64 = 60.0;
-const MOTE_PX: f64 = 3.0;
-const BODY_PX: f64 = 0.5;
 const COLLAR: [[f64; 3]; 3] = [[-1.0, -2.5, 1.0], [1.0, -0.55, 0.9], [-1.0, -1.9, 0.7]];
 const COLLAR_LEN: [f64; 2] = [5.0, 0.45];
 const COLLAR_WID: [f64; 2] = [1.4, 0.1];
@@ -150,9 +146,8 @@ fn chip_reach(sp: f64, size: f64) -> Extent {
     both.plus(rect([-CHIP_X, CHIP_X], [0.0; 2])).grow(rock_r(size))
 }
 
-// everything one thorn does, measured from where it stands, at the worst of its jitter, with what throws light of it
-// and how many pixels of that fit in a block of the halo's cells
-fn thorn_reach(k: f64, o: &Opts) -> (Extent, Extent, f64) {
+// everything one thorn does, measured from where it stands, at the worst of its jitter
+fn thorn_reach(k: f64, o: &Opts) -> Extent {
     let (hs, ws) = (o.num("height"), o.num("width"));
     let (debris, dust_n) = (o.num("debris"), o.num("dust"));
     let h = (H[0] + H[1] * k + H_JIT) * hs;
@@ -162,12 +157,10 @@ fn thorn_reach(k: f64, o: &Opts) -> (Extent, Extent, f64) {
     // the body, its barb, its outline
     let half = w / 2.0 + 0.25;
     let mut e = rect([lean_lo - half - w * 0.45, lean_hi + hook + half], [-h * up, 0.0]).grow(1.5);
-    let mut lit = e;
     // the collar of leaves
     let len = (COLLAR_LEN[0] + w * COLLAR_LEN[1]) * COLLAR.iter().map(|c| c[2]).fold(0.0, f64::max);
     let lw = w * 0.5;
     let collar = rect([-lw - len / 2.0, lw + len / 2.0], [-1.0 - len / 2.0, -1.0 + len / 2.0]).grow(leaf_reach(len));
-    lit = lit.union(collar);
     e = e.union(collar);
     let kk = h / SIZE;
     // chips as it rises and as it sinks
@@ -187,20 +180,16 @@ fn thorn_reach(k: f64, o: &Opts) -> (Extent, Extent, f64) {
     }
     let f = Fly::over([hook * STAR_HOOK - STAR_X, hook * STAR_HOOK + STAR_X], [-h * STAR_Y[1], -h * STAR_Y[0]], [-STAR_VX, STAR_VX], [-STAR_VY[1], -STAR_VY[0]], STAR_LIFE[1]);
     let part = twinkle(&f, STAR_SIZE[1]);
-    lit = lit.union(part);
     e = e.union(part);
-    let mut px = BODY_PX * h * w;
     if o.num("motes") > 0.0 {
         let f = Fly::over([-MOTE_X, MOTE_X], [-h * MOTE_Y[1], -MOTE_Y[0]], [-MOTE_VX, MOTE_VX], [-MOTE_VY[1], -MOTE_VY[0]], MOTE_LIFE[1]);
         let part = mote(&f, 0.7);
-        lit = lit.union(part);
         e = e.union(part);
-        px += MOTE_PX * o.num("motes");
     }
     let gx = [lean_lo * GLINT_X[0] - w * GLINT_X[1].abs(), lean_hi * GLINT_X[0] + w * GLINT_X[1].abs()];
     let f = Fly::over(gx, [-h * GLINT_Y[1], -h * GLINT_Y[0]], [0.0; 2], [GLINT_VY; 2], GLINT_LIFE[1]);
     let part = twinkle(&f, GLINT_SIZE[1]);
-    (e.union(part), lit.union(part), px)
+    e.union(part)
 }
 
 // the seam along the floor and every thorn along it, the last one the biggest
@@ -209,13 +198,11 @@ fn extent(o: &Opts) -> Extent {
     let span = o.num("span");
     let last = X0 + span + X_JIT;
     let seam = box_reach(SEAM_FROM, -1.0, last + SEAM_PAST, 1.0);
-    let gl = o.num("thorns_glow");
-    let mut e = seam.union(halo_reach(seam, SEAM_PX, gl));
+    let mut e = seam;
     for i in 0..n as usize {
         let x = X0 + i as f64 * (span / (n - 1.0));
         let at = rect([x - X_JIT, x + X_JIT], [0.0; 2]);
-        let (all, lit, px) = thorn_reach(i as f64 / (n - 1.0), o);
-        e = e.union(all.plus(at)).union(halo_reach(lit.plus(at), px * n.min(4.0), gl));
+        e = e.union(thorn_reach(i as f64 / (n - 1.0), o).plus(at));
     }
     e
 }

@@ -2,7 +2,7 @@
 // Sprite Fusion's open-source lightning impact (https://www.spritefusion.com/pixel-art-vfx/lightning),
 // MIT License, Copyright (c) 2026 Hugo Duprez.
 use super::lib_::{arc_grow, bolt_dev, stroke_arc};
-use pixelfx::core::bounds::{ellipse_reach, glow_reach, halo_reach, mote, rect, reach, smoke, spark, Fly};
+use pixelfx::core::bounds::{ellipse_reach, glow_reach, mote, rect, reach, smoke, spark, Fly};
 use pixelfx::core::fx::Step;
 use pixelfx::core::js;
 use pixelfx::core::*;
@@ -124,20 +124,9 @@ const DEAD_SIZE: f64 = 2.0;
 // the light of the break, which has no drawn source (y and radius times the bubble's, strength)
 const BREAK_LIGHT: [f64; 3] = [0.4, 1.3, 0.8];
 
-// the charge, the pop (a disc, the ring, the flare, the bolts), the bubble and its tears, the arcs on its skin and
-// the crackle at the break (a bolt strays at most `bolt_dev` from its chord), the pop's sparks and motes, the
-// smoke, the dead pixels, the break's light and what throws light (the charge, bubble, pop, arcs and dead pixels)
-// and where it reaches; the pixels that can sit within one block of the halo's cells: a spark's line, a mote, an
-// arc's body, the rim, the pop's disc
-const SPARK_PX: f64 = 10.0;
-const MOTE_PX: f64 = 4.0;
-const ARC_PX: f64 = 30.0;
-const RIM_PX: f64 = 400.0;
-const POP_PX: f64 = 500.0;
-const DEAD_PX: f64 = 6.0;
 fn extent(o: &Opts) -> Extent {
     let rm = o.num("radius");
-    let (bg, ag, pg, sg) = (o.num("bubble_glow"), o.num("arcs_glow"), o.num("pop_glow"), o.num("short_out_glow"));
+    let sg = o.num("short_out_glow");
     let rb = rm * (1.0 + SWELL);
     let bubble = rect([-rb, rb], [-rb, 0.0]);
     let charge_far = 1.0 + CHARGE_GROW + CHARGE_GAP + CHARGE_LEN[1];
@@ -161,33 +150,33 @@ fn extent(o: &Opts) -> Extent {
     Extent::point(0.0, HEART_Y)
         .grow(1.0 + CHARGE_GROW + 1.0)
         .union(charge)
-        .union(halo_reach(charge, ARC_PX, bg))
+        .union(charge)
         .union(streaks)
-        .union(halo_reach(streaks, SPARK_PX, bg))
+        .union(streaks)
         .union(rim)
-        .union(halo_reach(rim, RIM_PX, bg))
+        .union(rim)
         .union(pop_disc)
-        .union(halo_reach(pop_disc, POP_PX, pg))
+        .union(pop_disc)
         .union(ring)
-        .union(halo_reach(ring, RIM_PX, pg))
+        .union(ring)
         .union(star_box)
-        .union(halo_reach(star_box, ARC_PX, pg))
+        .union(star_box)
         .union(skin)
-        .union(halo_reach(skin, ARC_PX, ag))
+        .union(skin)
         .union(crackle)
-        .union(halo_reach(crackle, ARC_PX, ag))
+        .union(crackle)
         .union(motes)
-        .union(halo_reach(motes, MOTE_PX, pg))
+        .union(motes)
         .union(spark_pop)
-        .union(halo_reach(spark_pop, SPARK_PX, pg))
+        .union(spark_pop)
         .union(spark_skin)
-        .union(halo_reach(spark_skin, SPARK_PX, pg))
+        .union(spark_skin)
         .union(spark_fizz)
-        .union(halo_reach(spark_fizz, SPARK_PX, pg))
+        .union(spark_fizz)
         .union(plume(&POP_PLUME, false))
         .union(plume(&BREAK_PLUME, false))
         .union(dead)
-        .union(halo_reach(dead, DEAD_PX, sg))
+        .union(dead)
         .union(glow_reach(0.0, -rb * BREAK_LIGHT[0], rb * BREAK_LIGHT[1], BREAK_LIGHT[2] * sg))
 }
 

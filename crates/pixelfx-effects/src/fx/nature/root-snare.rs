@@ -2,7 +2,7 @@
 // pieces, mist and light) is adapted from Sprite Fusion's open-source ice freeze (https://www.spritefusion.com/pixel-art-vfx/ice),
 // MIT License, Copyright (c) 2026 Hugo Duprez.
 use super::lib_::{draw_leaf, draw_rock, floor_crack, leaf_reach, rock_r, stone_shape, FLOOR_DEPTH, FLOOR_STEP};
-use pixelfx::core::bounds::{box_reach, dust, glow_reach, grit, halo_reach, mote, reach as around, rect, smoke, twinkle, Fly};
+use pixelfx::core::bounds::{box_reach, dust, glow_reach, grit, mote, reach as around, rect, smoke, twinkle, Fly};
 use pixelfx::core::fx::Step;
 use pixelfx::core::js;
 use pixelfx::core::*;
@@ -101,9 +101,6 @@ const HOLD_B: [f64; 3] = [-1.0, 22.0, 0.16];
 // the glints as they cinch, and the light where each root bursts (height, radius, strength; raw, at the roots' glow)
 const SNAP_SPARKS: [[f64; 2]; 3] = [[-8.0, -6.0], [8.0, -10.0], [-7.0, -15.0]];
 const SNAP_ARM: f64 = 5.0;
-// the pixels that can sit within one block of the halo's cells: the lit seams along the cracks, a root's flash
-const SEAM_PX: f64 = 60.0;
-const ROOT_PX: f64 = 40.0;
 const BURST_LIGHT: [f64; 3] = [-4.0, 20.0, 0.35];
 // grit as the floor opens (spread, sideways speed, rise, life)
 const OPEN_GRIT: [f64; 5] = [22.0, 20.0, 30.0, 90.0, 0.9];
@@ -192,14 +189,14 @@ fn extent(o: &Opts) -> Extent {
     for l in [HOLD_A, HOLD_B] {
         e = e.union(glow_reach(0.0, l[0], l[1], l[2] * gl));
     }
-    e = e.union(halo_reach(seams, SEAM_PX, gl));
+    e = e.union(seams);
     let mut glints = Extent::ZERO;
     for [x, y] in SNAP_SPARKS {
         glints = glints.union(around(x, y, SNAP_ARM + 1.0));
     }
     // the white flash along the roots as they let go
     let flash = rect([-rad, rad], [-rise, 0.0]).plus(around(0.0, 0.0, 1.0));
-    e = e.union(halo_reach(glints.union(flash), ROOT_PX * o.num("roots"), gl));
+    e = e.union(glints.union(flash));
     e = e.union(glints);
     // grit as the floor opens, the dust at each burst, motes and stars while it holds
     let g = OPEN_GRIT;

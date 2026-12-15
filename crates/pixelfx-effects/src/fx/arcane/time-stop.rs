@@ -1,7 +1,7 @@
 // The cracks walking out from a point and the burst into tumbling shards, glints and light are adapted from
 // Sprite Fusion's open-source ice shatter (https://www.spritefusion.com/pixel-art-vfx/ice), MIT License,
 // Copyright (c) 2026 Hugo Duprez.
-use pixelfx::core::bounds::{bits, dust, ellipse_reach, glow_reach, halo_reach, mote, reach, shard, spark, twinkle, Fly};
+use pixelfx::core::bounds::{bits, dust, ellipse_reach, glow_reach, mote, reach, shard, spark, twinkle, Fly};
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -16,11 +16,8 @@ const TICKS: [f64; 8] = [0.36, 0.46, 0.57, 0.7, 0.85, 1.03, 1.24, 1.49];
 // what reaches: the face springing open (its overshoot), the pool of light on the floor (radius, strength), the rings
 // and flares it throws, the tick stars and ripples, the motes orbiting (outside the face, tilt, flattening), and what
 // the shatter throws: shards and chunks (speed, spread, rise, flattening, life, size; gravity, drag, bounce), stars,
-// sparks and vapour; the pixels of each light source that can sit within one block of the halo's cells: the clock's
-// rings, ticks and hands, and the shatter's flare, ring, stars and sparks
+// sparks and vapour
 const OVERSHOOT: f64 = 2.6;
-const CLOCK_PX: f64 = 800.0;
-const SHATTER_PX: f64 = 600.0;
 const FLOOR_GLOW: (f64, f64) = (40.0, 0.25);
 const OPEN_RING: (f64, f64) = (0.4, 1.2);
 const RING_THICK: f64 = 3.0;
@@ -101,8 +98,8 @@ fn extent(o: &Opts) -> Extent {
         e = e.union(dust(&f, VAPOUR_SIZE));
     }
     e = e.union(clock).union(shatter);
-    e = e.union(halo_reach(clock, CLOCK_PX, o.num("clock_glow")));
-    e.union(halo_reach(shatter, SHATTER_PX, o.num("shatter_glow")))
+    e = e.union(clock);
+    e.union(shatter)
 }
 
 pub static EFFECT: Effect = Effect {

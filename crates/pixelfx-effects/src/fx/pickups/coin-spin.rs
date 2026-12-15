@@ -1,7 +1,7 @@
 // The hover, floor shadow and glints follow Sprite Fusion's open-source pickup
 // (https://www.spritefusion.com/pixel-art-vfx/pickup), MIT License, Copyright (c) 2026 Hugo Duprez.
 use super::lib_::{blob_shadow, blob_shadow_reach, coin3d, coin3d_reach, glint, glint_reach, Coin3dOpts, Offscreen};
-use pixelfx::core::bounds::{halo_reach, sweep};
+use pixelfx::core::bounds::{sweep};
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -71,7 +71,7 @@ fn extent(o: &Opts) -> Extent {
         e = e.union(twinkles);
     }
     // the coin's face, and the few twinkles alive at once, light the scene
-    e = e.union(halo_reach(coin, PI * radius * radius, o.num("coin_glow"))).union(halo_reach(twinkles, 9.0 * (nt * TWINKLE_LIFE / D).ceil(), o.num("twinkles_glow")));
+    e = e.union(coin).union(twinkles);
     let rx = SHADOW_RX[0] + (SHADOW_RX[1] * SHADOW_RX[1] + SHADOW_RX[2] * SHADOW_RX[2]).sqrt();
     sweep(e, [0.0, 0.0], [-(hover + bob), -(hover - bob)]).union(blob_shadow_reach([0.0, 0.0], rx, 0.0))
 }

@@ -2,7 +2,7 @@
 // adapted from Sprite Fusion's open-source blood (https://www.spritefusion.com/pixel-art-vfx/blood),
 // MIT License, Copyright (c) 2026 Hugo Duprez.
 use super::lib_::{actor_box, shape, travel, travel_span};
-use pixelfx::core::bounds::{halo_reach, rect};
+use pixelfx::core::bounds::{rect};
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -83,11 +83,8 @@ const SPURT_VY: (f64, f64) = (15.0, 50.0);
 const SPURT_G: f64 = G * 0.8;
 const SPURT_DRAG: (f64, f64) = (1.2, 0.6);
 const SPURT_TAIL: f64 = 0.02;
-// the pool's light swells from `POOL_K.0` to 1 with the beat; the pixels that can sit within one block of the halo's
-// cells: the pool's rows, and the wounds' gashes and runs
+// the pool's light swells from `POOL_K.0` to 1 with the beat
 const POOL_K: (f64, f64) = (0.6, 0.4);
-const POOL_PX: f64 = 4.0;
-const WOUND_PX: f64 = 3.0;
 // the arm wounds sit on these rows (parts of the body's height)
 const WOUND_ROWS: [f64; 2] = [0.57, 0.6];
 
@@ -120,8 +117,8 @@ fn extent(o: &Opts) -> Extent {
         .union(rect([wx[0] - hang, wx[1] + hang], [-1.0 - apex, 1.0]))
         .union(rect([wx[0] + sx[0] - 1.0, a.x + a.w / 2.0 + 1.0], [top + sy[0] - 1.0, 0.0]))
         .union(pool_box)
-        .union(halo_reach(pool_box, POOL_PX, o.num("pool_glow")))
-        .union(halo_reach(wounds, WOUND_PX, o.num("wounds_glow")))
+        .union(pool_box)
+        .union(wounds)
 }
 
 struct Wound {

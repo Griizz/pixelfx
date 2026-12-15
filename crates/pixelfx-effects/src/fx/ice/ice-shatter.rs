@@ -2,7 +2,7 @@
 // as shards with ice dust and glints) is adapted from Sprite Fusion's open-source ice
 // (https://www.spritefusion.com/pixel-art-vfx/ice), MIT License, Copyright (c) 2026 Hugo Duprez.
 use super::lib_::{centroid, centroid_reach, draw_fractures, end_by, fractures, in_poly, pane_centres, sparkle_r, split_poly, DrawFracOpts, FracOpts, Pane, PaneEv, Panes};
-use pixelfx::core::bounds::{bits, dust, flake, halo_reach, reach, shard, spark, twinkle, Fly};
+use pixelfx::core::bounds::{bits, dust, flake, reach, shard, spark, twinkle, Fly};
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -163,12 +163,6 @@ const HIT_SPARKLE: f64 = 9.0;
 const OVERSHOOT: f64 = 1.2;
 const HIT_FLARE: f64 = 14.0;
 const FLASH_FLARE: f64 = 26.0;
-// the pixels of each light source that can sit within one block of the halo's cells: the block and its pieces, the
-// cracks, the hit's sparkle and sparks, the glints
-const BLOCK_PX: f64 = 600.0;
-const CRACKS_PX: f64 = 150.0;
-const SPARKS_PX: f64 = 60.0;
-const DEBRIS_PX: f64 = 20.0;
 
 // the block (jolted), its floor frost and the scuffs, the hit's sparkle, flare, sparks and shards, the light they
 // throw, the second wave's shards, and what the burst throws: the pieces (centres flown by the engine; a piece reaches
@@ -228,10 +222,10 @@ fn extent(o: &Opts) -> Extent {
     let wink = Fly::at(0.0, -1.0, WINK.1[1]).speed([0.0; 2], [-WINK.0; 2]);
     let winks = debris.plus(twinkle(&wink, WINK.2[1]));
     e = e.union(winks);
-    e = e.union(halo_reach(block.union(pieces).union(flash), BLOCK_PX, o.num("block_glow")));
-    e = e.union(halo_reach(block, CRACKS_PX, o.num("cracks_glow")));
-    e = e.union(halo_reach(hit_flash.union(sparks), SPARKS_PX, o.num("sparks_glow")));
-    e.union(halo_reach(glints.union(winks), DEBRIS_PX, o.num("debris_glow")))
+    e = e.union(block.union(pieces).union(flash));
+    e = e.union(block);
+    e = e.union(hit_flash.union(sparks));
+    e.union(glints.union(winks))
 }
 /// The haze of a vapour puff reaches `1.8 r` (`Particles::draw`): `dust` of a size grown by it.
 const HAZE: f64 = 1.8;

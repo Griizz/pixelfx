@@ -1,7 +1,7 @@
 // The flash lobes, spark, smoke wisp and casing recipes are adapted from Sprite Fusion's open-source
 // muzzle-flash (https://www.spritefusion.com/pixel-art-vfx/muzzle-flash), MIT License, Copyright (c) 2026 Hugo Duprez.
 use super::lib_::{casing, casing_reach, cloud, draw_casing, flash, flash_reach, flash_shape, spark, spark_r, visible, CloudOpts, CloudPuff, FlashShapeOpts};
-use pixelfx::core::bounds::{flight, glow_reach, halo_reach, Fly};
+use pixelfx::core::bounds::{flight, glow_reach, Fly};
 use pixelfx::core::fx::Step;
 use pixelfx::core::js;
 use pixelfx::core::*;
@@ -112,10 +112,6 @@ const LIGHT_AT: f64 = 0.008;
 const LIGHT_TAU: f64 = 0.03;
 // (x, radius, strength): the floor under the muzzle, lit by every flash
 const FLOOR_GLOW: [f64; 3] = [2.0, 12.0, 0.16];
-// the most pixels that sit within one block of the halo's cells: a flash, a spark's line, a casing
-const FLASH_PX: f64 = 160.0;
-const SPARK_PX: f64 = 10.0;
-const CASING_PX: f64 = 3.0;
 
 // where a wisp is `a` seconds after it left: pushed forward by its launch, which the drag eats, pulled back by
 // `drift`, swayed by `sway` (a sine, -1 to 1) and lifted by `lift`
@@ -154,19 +150,19 @@ fn extent(o: &Opts) -> Extent {
     let mut e = Extent::new(-m[0], -m[1], m[2], m[3]).intersect(Extent::new(f64::INFINITY, -(top + 1.0 + HAZE_R0[1]), f64::INFINITY, f64::INFINITY)).grow(HAZE_R0[0] + HAZE_R[1] + 1.0);
     let size = FLASH_SIZE[1] * o.num("flash_size");
     let flash = flash_reach(0.0, my, TILT, &FlashShapeOpts { size, spike: SPIKE, diag: DIAG, cross: CROSS, back: BACK, ..Default::default() });
-    let (fg, sg, cg) = (o.num("flash_glow"), o.num("sparks_glow"), o.num("casings_glow"));
-    e = e.union(flash).union(halo_reach(flash, FLASH_PX, fg));
+    let fg = o.num("flash_glow");
+    e = e.union(flash);
     let spat = |life: f64, v: f64| Fly::at(SPARK_AT, my, life).polar(SPARK_A, [SPARK_V[0] * v, SPARK_V[1] * v]);
     if o.num("sparks") > 0.0 {
         let sparks = flight(&spat(SPARK_LIFE[1], 1.0), SPARK_G, SPARK_DRAG).grow(spark_r(SPARK_LEN));
-        e = e.union(sparks).union(halo_reach(sparks, SPARK_PX, sg));
+        e = e.union(sparks);
     }
     if o.num("grains") > 0.0 {
         e = e.union(flight(&spat(SPARK_LIFE[1] * GRAIN_LIFE, GRAIN_V), SPARK_G, SPARK_DRAG).grow(1.0));
     }
     if o.flag("casing") {
         let casing = casing_reach(SHELL_AT[0], my + SHELL_AT[1], [-SHELL_VX[1], -SHELL_VX[0]], [-SHELL_VY[1], -SHELL_VY[0]], SHELL_G, SHELL_FLOOR, SHELL_BOUNCE, D);
-        e = e.union(casing).union(halo_reach(casing, CASING_PX, cg));
+        e = e.union(casing);
     }
     e.union(glow_reach(FLOOR_GLOW[0], 0.0, FLOOR_GLOW[1], FLOOR_GLOW[2] * js::exp(-LIGHT_AT / LIGHT_TAU) * fg))
 }

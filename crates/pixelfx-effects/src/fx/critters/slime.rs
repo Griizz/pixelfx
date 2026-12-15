@@ -2,7 +2,7 @@
 // Sprite Fusion's open-source poison puddle (https://www.spritefusion.com/pixel-art-vfx/poison),
 // MIT License, Copyright (c) 2026 Hugo Duprez.
 use super::lib_::{curve, lnoise, shift, spring, toss, Cells, Grid};
-use pixelfx::core::bounds::{flown, glow_radius, halo_reach, reach, rect};
+use pixelfx::core::bounds::{flown, glow_radius, reach, rect};
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -61,10 +61,8 @@ const DROP_V: [f64; 2] = [60.0, 118.0];
 const DROP_FWD: f64 = 0.75;
 const DROP_R: [f64; 2] = [21.0, 12.5];
 const DROP_FLOOR: f64 = -1.0;
-// spores: x spread and sway, rise a second and fall (a second squared), life; puddle bubbles' largest radius; the
-// light: the pool [radius, y], the flash on the splat; the pixels that can sit in one block of the halo's cells: the body's,
-// a droplet's, a puddle bubble's, a drip's, a spore's
-// the tag of the jelly of the body, which shines (the face and outline don't)
+// spores: x spread and sway, rise a second and fall (a second squared), life; puddle bubbles' largest radius; the light:
+// the pool [radius, y], the flash on the splat
 const SPORE_X: f64 = 24.0;
 const SPORE_SWAY: f64 = 3.0;
 const SPORE_RISE: [f64; 2] = [9.0, 17.0];
@@ -73,11 +71,6 @@ const SPORE_LIFE: [f64; 2] = [1.2, 1.8];
 const PUDDLE_BUBBLE: f64 = 2.6;
 const POOL: [f64; 3] = [64.0, -14.0, 0.3];
 const JELLY: f64 = 1.0;
-const BODY_PX: f64 = 700.0;
-const DROPLET_PX: f64 = 7.0;
-const PUDDLE_BUBBLE_PX: f64 = 6.0;
-const DRIP_PX: f64 = 4.0;
-const SPORE_PX: f64 = 3.0;
 const FLASH: [f64; 2] = [40.0, 0.42];
 
 // the body in its grid, the pop on its top, the light it and what it sheds throw, the puddle and what it sheds: droplets,
@@ -92,7 +85,7 @@ fn extent(o: &Opts) -> Extent {
     // the pop sits on the body's top at rest: a ring and flecks round it
     let pop = rect([-LEAN * tall - 6.0, LEAN * tall + 6.0], [-1.0 - tall - 0.5; 2]).grow(6.5);
     let body = CELLS.extent().union(pop);
-    let mut e = body.union(halo_reach(body, BODY_PX, o.num("body_glow")));
+    let mut e = body;
     e = e.union(rect([-cx * 0.5, cx * 0.5], [POOL[1]; 2]).grow(glow_radius(POOL[0], POOL[2] * gl) + 0.5));
     // the glow over the puddle adds up to 0.12 + 0.08, with no pixels of its own
     e = e.union(reach(0.0, -2.0, glow_radius(rr * 1.3 + 6.0, 0.2 * gl))).union(reach(0.0, -3.0, glow_radius(FLASH[0], FLASH[1] * gl)));
@@ -100,14 +93,13 @@ fn extent(o: &Opts) -> Extent {
     let puddle = rect([-rr - 1.0, rr + 1.0], [-1.0 - PUDDLE_HP - 1.0, 1.0]);
     let bubbles = rect([-0.85 * rr, 0.85 * rr], [-1.0 - PUDDLE_HP - PUDDLE_BUBBLE; 2]).grow(PUDDLE_BUBBLE + 2.5);
     e = e.union(puddle).union(rect([-1.0, 1.0], [-(hop + 1.0), 1.0]).grow(1.0));
-    let (mut splat, mut splat_px) = (bubbles, PUDDLE_BUBBLE_PX * o.num("bubbles"));
+    let mut splat = bubbles;
     let life = SPORE_LIFE[1];
     let spores = rect([-SPORE_X - SPORE_SWAY, SPORE_X + SPORE_SWAY], [-2.0 - (SPORE_RISE[1] + SPORE_FALL * life) * life, -2.0]).grow(1.5);
-    e = e.union(spores).union(halo_reach(spores, SPORE_PX * o.num("spores"), o.num("spores_glow")));
+    e = e.union(spores);
     // drips fall from the underside at DRIPS x, and splash 4 either side
     let dx = DRIPS.iter().fold(0.0f64, |m, d| m.max(d[1].abs())) + 4.0;
     splat = splat.union(rect([-dx, dx], [-hop - 1.5, 0.0]).grow(1.5));
-    splat_px += DRIP_PX;
     if o.num("droplets") >= 1.0 {
         let (sn, cs) = (js::sin(DROP_SPREAD), js::cos(DROP_SPREAD));
         let (up, y0) = (DROP_V[1], -1.0 - cs * DROP_R[1]);
@@ -128,9 +120,8 @@ fn extent(o: &Opts) -> Extent {
         // landed, it creeps home to the body's edge
         let home = xr.max(dim[0] / 2.0);
         splat = splat.union(rect([-home, home], [-2.0, 1.0]).grow(1.5));
-        splat_px += DROPLET_PX * o.num("droplets");
     }
-    e.union(splat).union(halo_reach(splat, splat_px, gl))
+    e.union(splat)
 }
 struct Pose {
     s: f64,

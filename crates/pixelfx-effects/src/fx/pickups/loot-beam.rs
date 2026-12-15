@@ -2,7 +2,7 @@
 // is adapted from Sprite Fusion's open-source holy light (https://www.spritefusion.com/pixel-art-vfx/holy-light),
 // MIT License, Copyright (c) 2026 Hugo Duprez.
 use super::lib_::{blob_shadow, blob_shadow_reach, glint, glint_reach, pool, Offscreen};
-use pixelfx::core::bounds::{box_reach, ellipse_reach, halo_reach, reach, sweep};
+use pixelfx::core::bounds::{box_reach, ellipse_reach, reach, sweep};
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -53,17 +53,6 @@ pub static EFFECT: Effect = Effect {
 const STEEL: &[&str] = &["#151726", "#2c3149", "#4f5775", "#8a93b3", "#d6dcef", "#ffffff"];
 const GOLD: &[&str] = &["#3a2008", "#7a4a10", "#b8801c", "#e8b432", "#ffe27a", "#fff6cc"];
 const LEATHER: &[&str] = &["#1e0f0e", "#3e2016", "#633620"];
-// what reaches: the beat's peak, the sword's scratch layer (size, where it starts) and the glint on its blade (arm),
-// the shadow's half-width, the floor's pool (half-width, half-height, strength) and the light in front of it
-// (half-width, half-height), the dots of the floor (half-width, rows), the rings (start radius, flattening,
-// thickness), the column (narrowing with height, width at the foot and its fall-off, how far its edge goes out of
-// its width, the beat's swell; fade from), the glint racing up (arm), the flare at the foot
-// (centre, radius, swell with the beat, wobble, strength, swell) and the motes (life, reach out of the column base
-// and spread, speed, sway, rise, glint arm); and the pixels one block of the halo's cells holds: the column, the
-// rings, the motes' share
-const BEAM_PX: f64 = 500.0;
-const RINGS_PX: f64 = 100.0;
-const MOTES_PX: f64 = 0.7;
 const BEAT_MAX: f64 = 1.0;
 const SWORD_SIZE: [usize; 2] = [40, 24];
 const SWORD_AT: [f64; 2] = [-16.0, -12.0];
@@ -134,9 +123,9 @@ fn extent(o: &Opts) -> Extent {
     e = e.union(Extent::new(FLOOR_DOTS[0], 0.0, FLOOR_DOTS[0] + 1.0, FLOOR_DOTS[1] + 1.0));
     e = e.union(Extent::new(-SWORD_AT[0], -SWORD_AT[1], SWORD_AT[0] + SWORD_SIZE[0] as f64, SWORD_AT[1] + SWORD_SIZE[1] as f64));
     e.union(blob_shadow_reach([OX - 0.5, OX - 0.5], SHADOW_RX, 0.0))
-        .union(halo_reach(column.union(blade), BEAM_PX, o.num("beam_glow")))
-        .union(halo_reach(rings, RINGS_PX, o.num("rings_glow")))
-        .union(halo_reach(motes, MOTES_PX * o.num("motes"), o.num("motes_glow")))
+        .union(column.union(blade))
+        .union(rings)
+        .union(motes)
 }
 
 fn sword(p: &mut Painter, c: &[u32], ph: f64, glow: f64) {

@@ -1,6 +1,6 @@
 // The two-tone spark spray and the light pop are adapted from Sprite Fusion's open-source impact
 // (https://www.spritefusion.com/pixel-art-vfx/impact), MIT License, Copyright (c) 2026 Hugo Duprez.
-use pixelfx::core::bounds::{grit, halo_reach, ray_reach, reach, spark, Fly};
+use pixelfx::core::bounds::{grit, ray_reach, reach, spark, Fly};
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -38,11 +38,8 @@ const TILT: f64 = 0.08;
 const BEAT2: f64 = 1.2;
 const BEAT3: f64 = 1.3;
 const DIAMOND: f64 = 4.0;
-// the lights that outlast the flare: [round the hit, on the floor]; the pixels the cross can put inside one block of
-// the halo's cells, and a spark
+// the lights that outlast the flare: [round the hit, on the floor]
 const LIGHTS: [f64; 2] = [38.0, 26.0];
-const FLARE_PX: f64 = 200.0;
-const SPARK_PX: f64 = 3.0;
 // sparks and chips leave `x + 1` at an angle `aim + spread - turn`, a push up of `lift` and live `life` seconds
 const SPARK_V: [f64; 2] = [170.0, 360.0];
 const SPARK_SPREAD: [f64; 2] = [-0.6, 0.6];
@@ -58,17 +55,16 @@ const CHIP_LIFE: [f64; 2] = [0.35, 0.45];
 // the flare, the lights and what the blow throws, from the options that move them
 fn extent(o: &Opts) -> Extent {
     let (h, a, rl) = (o.num("height"), o.num("aim"), o.num("reach"));
-    let (fg, sg) = (o.num("flare_glow"), o.num("sparks_glow"));
     let c = -h;
     let mut flare = reach(0.0, c, DIAMOND + 1.0);
     for (i, &(da, l, w)) in RAYS.iter().enumerate() {
         let beat = if i == 0 { BEAT3 } else { BEAT2 };
         flare = flare.union(ray_reach(0.0, c, [a + da - TILT, a + da + TILT], l[1] * rl * beat, w));
     }
-    let mut e = flare.union(halo_reach(flare, FLARE_PX, fg)).union(reach(0.0, c, LIGHTS[0])).union(reach(0.0, -2.0, LIGHTS[1]));
+    let mut e = flare.union(reach(0.0, c, LIGHTS[0])).union(reach(0.0, -2.0, LIGHTS[1]));
     let blow = Fly::at(1.0, c, SPARK_LIFE[1]).polar([a + SPARK_SPREAD[0] - SPARK_TURN, a + SPARK_SPREAD[1] - SPARK_TURN], SPARK_V).push([0.0; 2], [-SPARK_LIFT; 2]);
     let blow = spark(&blow, 0.0);
-    e = e.union(blow).union(halo_reach(blow, SPARK_PX, sg));
+    e = e.union(blow);
     let chip = Fly::at(1.0, c, CHIP_LIFE[1]).polar([a + CHIP_SPREAD[0] - CHIP_TURN, a + CHIP_SPREAD[1] - CHIP_TURN], CHIP_V).push([0.0; 2], [-CHIP_LIFT[1], -CHIP_LIFT[0]]);
     e.union(grit(&chip, 0.0, 1.0))
 }

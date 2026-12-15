@@ -2,7 +2,7 @@
 // Sprite Fusion's open-source ice (https://www.spritefusion.com/pixel-art-vfx/ice), MIT License,
 // Copyright (c) 2026 Hugo Duprez.
 use super::lib_::{centroid, centroid_reach, end_by, pane_centres, split_poly, sparkle_r, Pane, PaneEv, Panes};
-use pixelfx::core::bounds::{bits, box_reach, dust, ellipse_reach, flake, halo_reach, mote, reach, shard, twinkle, Fly};
+use pixelfx::core::bounds::{bits, box_reach, dust, ellipse_reach, flake, mote, reach, shard, twinkle, Fly};
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -54,11 +54,6 @@ const TREMBLE_JIT: (f64, f64) = (1.4, 0.4);
 const SPEED_X: f64 = 4.0;
 const SPEED_K: f64 = 0.07;
 const SPEED_L: f64 = 30.0;
-// the pixels of each light source that can sit within one block of the halo's cells: the icicle, the ring and
-// sparkle of the impact, the pieces and glints
-const ICICLE_PX: f64 = 200.0;
-const IMPACT_PX: f64 = 120.0;
-const DEBRIS_PX: f64 = 150.0;
 // the tremble's flakes: off the root, speed, life, size
 const TREMBLE_X: f64 = 6.0;
 const TREMBLE_Y: f64 = 3.0;
@@ -214,9 +209,9 @@ fn extent(o: &Opts) -> Extent {
     let wink = Fly::at(0.0, -1.0, WINK_LIFE[1]).speed([0.0; 2], [-WINK_RISE; 2]);
     let winks = debris.plus(twinkle(&wink, WINK_SIZE[1]));
     e = e.union(winks);
-    e = e.union(halo_reach(icicle, ICICLE_PX, o.num("icicle_glow")));
-    e = e.union(halo_reach(ring_box.union(sparkle), IMPACT_PX, o.num("impact_glow")));
-    e.union(halo_reach(pieces.union(glints).union(winks), DEBRIS_PX, o.num("debris_glow")))
+    e = e.union(icicle);
+    e = e.union(ring_box.union(sparkle));
+    e.union(pieces.union(glints).union(winks))
 }
 /// The haze of a vapour puff reaches `1.8 r` (`Particles::draw`): `dust` of a size grown by it.
 const HAZE: f64 = 1.8;

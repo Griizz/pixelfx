@@ -4,7 +4,7 @@ use super::lib_::{
     column_reach, cull, draft, draw_ps, fade_edges, fan, fire_group, fire_ramp, glow_dome, haze, plume_core, plume_reach, plume_top, pool, slices, smoke_over, Column, ColumnOpts, DraftOpts, Pen, Plume, PlumeOpts, PlumeShape, Roll, PLUME_RAGGED,
     SPARK_R,
 };
-use pixelfx::core::bounds::{self, box_reach, ellipse_reach, halo_reach, reach, Fly};
+use pixelfx::core::bounds::{self, box_reach, ellipse_reach, reach, Fly};
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -62,9 +62,6 @@ const TOP_K: f64 = 0.3;
 // drawn in, the shock (a ring, a dome of light and a band on the floor), the wash and the flash, the floor's pool and
 // the light the fire and the sparks throw
 const CORE_Y: f64 = -26.0;
-// the pixels that can sit within one block of the halo's cells: the fireball's, a spark's line
-const BLAST_PX: f64 = 1000.0;
-const SPARK_PX: f64 = 10.0;
 const FIRE_A: [f64; 2] = [-PI, 0.0];
 const FIRE_D: [f64; 2] = [4.0, 22.0];
 const FIRE_SP: [f64; 2] = [40.0, 160.0];
@@ -274,8 +271,8 @@ fn extent(o: &Opts) -> Extent {
     e = e.union(box_reach(WASH_AT[0] - rx, WASH_AT[1] - up, WASH_AT[0] + rx, WASH_AT[1] + down));
     e = e.union(reach(0.0, WASH_AT[1], FLASH_R)).union(reach(0.0, CORE_Y, BALL[0] + BALL[1] + 1.5));
     lb = lb.union(reach(0.0, WASH_AT[1], FLASH_R)).union(reach(0.0, CORE_Y, BALL[0] + BALL[1] + 1.5));
-    e = e.union(halo_reach(lb, BLAST_PX, o.num("blast_glow")));
-    e.union(halo_reach(ls, SPARK_PX * o.num("sparks") + o.num("embers"), o.num("sparks_glow")))
+    e = e.union(lb);
+    e.union(ls)
 }
 
 struct Veil {

@@ -2,7 +2,7 @@
 // adapted from Sprite Fusion's open-source heal (https://www.spritefusion.com/pixel-art-vfx/heal),
 // MIT License, Copyright (c) 2026 Hugo Duprez.
 use super::lib_::{actor_box, bitmap, eyes, icon, icon_reach, sparkle_reach};
-use pixelfx::core::bounds::{self, glow_reach, halo_reach, sweep};
+use pixelfx::core::bounds::{self, glow_reach, sweep};
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -94,9 +94,6 @@ const MOTE_Y: (f64, f64) = (0.0, 10.0);
 const MOTE_V: (f64, f64) = (10.0, 18.0);
 const MOTE_LIFE: (f64, f64) = (1.2, 2.0);
 const MOTE_SPARK: f64 = 1.0;
-// the emitting pixels that size the halo's reach (fitted to `check --extremes`): a mote, a Z with its pop
-const MOTE_PX: f64 = 1.2;
-const Z_PX: f64 = 27.0;
 
 // the breathing glow, dream light and motes drifting about the head, and the Zs rising off it (with their dotted
 // trail and the motes they pop into)
@@ -114,9 +111,9 @@ fn extent(o: &Opts) -> Extent {
         .union(glow_reach(0.0, a.y + BREATH_GLOW.1, BREATH_GLOW.0, 2.0 * BREATH_GLOW.2 * glow))
         .union(dream)
         .union(motes)
-        .union(halo_reach(motes, MOTE_PX * o.num("motes"), glow))
+        .union(motes)
         .union(zs)
-        .union(halo_reach(zs, Z_PX * o.num("zs") + o.num("pop"), o.num("zs_glow")))
+        .union(zs)
 }
 
 struct Z {

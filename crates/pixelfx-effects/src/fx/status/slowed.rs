@@ -1,5 +1,5 @@
 use super::lib_::{actor_box, shape};
-use pixelfx::core::bounds::{self, halo_reach, rect, sweep};
+use pixelfx::core::bounds::{self, rect, sweep};
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -60,10 +60,6 @@ const LAG_X: f64 = 1.0;
 const DROP_X: (f64, f64) = (10.0, 17.0);
 const DROP_Y: (f64, f64) = (6.0, 22.0);
 const SPREAD: (f64, f64) = (1.0, 7.0);
-// the emitting pixels that size the halo's reach (fitted to `check --extremes`): the dial (per unit of its radius: rim, marks, hands
-// and the faint face) and a drop with its ghosts and ring
-const DIAL_PX: f64 = 7.0;
-const DROP_PX: f64 = 1.2;
 
 // the dial behind the head with its flash ring, the body's after-image, and drops sinking by the body to spread rings
 // on the floor
@@ -77,10 +73,10 @@ fn extent(o: &Opts) -> Extent {
     let drops = rect(x, [a.y + DROP_Y.0 - 1.0, 0.0]).grow(1.0).union(sweep(ring, [-DROP_X.1, DROP_X.1], [0.0; 2]));
     actor_box(a)
         .union(dial)
-        .union(halo_reach(dial, DIAL_PX * rad, o.num("clock_glow")))
+        .union(dial)
         .union(sweep(actor_box(a), [-LAG_X - js::round(o.num("drag")), -LAG_X], [0.0; 2]))
         .union(drops)
-        .union(halo_reach(drops, DROP_PX * o.num("drops"), o.num("drops_glow")))
+        .union(drops)
 }
 
 struct Hand {

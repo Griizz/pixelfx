@@ -1,7 +1,7 @@
 // The flame tail, puffs and embers are adapted from Sprite Fusion's open-source fire
 // (https://www.spritefusion.com/pixel-art-vfx/fire), MIT License, Copyright (c) 2026 Hugo Duprez.
 use super::lib_::{fire_puff, lnoise, shadow, shift, tongue, tongue_reach, Swarm};
-use pixelfx::core::bounds::{flown, halo_reach, rect, sweep};
+use pixelfx::core::bounds::{flown, rect, sweep};
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -34,17 +34,14 @@ pub static EFFECT: Effect = Effect {
 };
 
 const D: f64 = 3.2;
-// it leans up to LEAN and stretches up to STRETCH (and down to -0.3) with its flight; its tail is three tongues
-// [x, height at tail length 1, half-width, noise seed] flickering by TAIL_FLICK of their height; the head's radius;
-// the pixels of head, tail and puffs that can sit in one block of the halo's cells, and an ember's; the floor glow
-// FLOOR_GLOW [radius, reach]
+// it leans up to LEAN and stretches up to STRETCH (and down to -0.3) with its flight; its tail is three tongues [x,
+// height at tail length 1, half-width, noise seed] flickering by TAIL_FLICK of their height; the head's radius; the
+// floor glow FLOOR_GLOW [radius, reach]
 const LEAN: f64 = 0.9;
 const STRETCH: f64 = 0.4;
 const TAILS: [[f64; 4]; 3] = [[-3.5, 13.0, 2.5, 3.0], [3.5, 14.0, 2.5, 7.0], [0.0, 20.0, 3.2, 11.0]];
 const TAIL_FLICK: f64 = 0.25;
 const HEAD_R: f64 = 8.5;
-const FLAME_PX: f64 = 500.0;
-const EMBER_PX: f64 = 1.5;
 const FLOOR_GLOW: [f64; 2] = [16.0, 24.0];
 // puffs: spread, rise above the path, sideways speed, rise speed, gravity, drag, life, size; sparks the same
 const PUFF_X: f64 = 3.0;
@@ -69,7 +66,6 @@ const SPARK_SWAY: f64 = 3.0;
 fn extent(o: &Opts) -> Extent {
     let (hover, sw, bob, fk) = (o.num("hover"), o.num("sweep"), o.num("bob"), o.num("flame"));
     let (px, py) = ([-sw, sw], [-hover - bob, -hover + bob]);
-    let fg = o.num("flame_glow");
     let mut flame = sweep(rect([0.0; 2], [0.0; 2]), px, py).grow(HEAD_R);
     for [dx, h, w, _] in TAILS {
         let hh = h * fk * (1.0 + TAIL_FLICK) * (1.0 + STRETCH);
@@ -79,7 +75,7 @@ fn extent(o: &Opts) -> Extent {
     flame = flame.union(puffs.grow(PUFF_SIZE * 1.9 + 1.5));
     let sparks = flown([px[0] - SPARK_X, px[1] + SPARK_X], [py[0] - SPARK_UP[1], py[1] - SPARK_UP[0]], [-SPARK_VX, SPARK_VX], [-SPARK_VY[1], -SPARK_VY[0]], SPARK_G, SPARK_DRAG, SPARK_LIFE[1]);
     let sparks = sparks.grow(SPARK_SWAY + 2.5);
-    let e = flame.union(halo_reach(flame, FLAME_PX, fg)).union(sparks).union(halo_reach(sparks, EMBER_PX * o.num("sparks"), fg));
+    let e = flame.union(sparks);
     // the floor: its shadow and glows from 24 either side
     let fx = FLOOR_GLOW[1];
     e.union(sweep(rect([-fx, fx], [-1.0; 2]), px, [0.0; 2]).grow(FLOOR_GLOW[0] + 0.5))

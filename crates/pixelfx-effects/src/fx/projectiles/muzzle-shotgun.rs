@@ -1,7 +1,7 @@
 // The flash lobes, spark, smoke and casing recipes are adapted from Sprite Fusion's open-source
 // muzzle-flash (https://www.spritefusion.com/pixel-art-vfx/muzzle-flash), MIT License, Copyright (c) 2026 Hugo Duprez.
 use super::lib_::{casing, casing_reach, cloud, corners, fan as spray, flash, lobe_reach, puffs_reach, CloudOpts, Lobe, Puffs, Smoke, SmokeAdd};
-use pixelfx::core::bounds::{self, glow_reach, halo_reach, rect, Fly};
+use pixelfx::core::bounds::{self, glow_reach, rect, Fly};
 use pixelfx::core::fx::Step;
 use pixelfx::core::js;
 use pixelfx::core::*;
@@ -119,17 +119,12 @@ const POP_AT: f64 = 0.008;
 const POP_TAU: f64 = 0.05;
 // (x, radius, strength): the floor in front of the muzzle, lit by the flash
 const FLOOR_GLOW: [f64; 3] = [10.0, 30.0, 0.28];
-// the most pixels that sit within one block of the halo's cells: the flash, the pellets, a spark's line, the shell
-const FLASH_PX: f64 = 250.0;
-const PELLET_PX: f64 = 60.0;
-const SPARK_PX: f64 = 10.0;
-const SHELL_PX: f64 = 6.0;
 
 // the fan, the pellets (held to the old canvas's right edge), the sparks and embers, the smoke, the shell and the
 // lights (at the pop's strongest)
 fn extent(o: &Opts) -> Extent {
     let my = -o.num("height");
-    let (spread, fg, pg, sg, hg) = (o.num("fan"), o.num("flash_glow"), o.num("pellets_glow"), o.num("sparks_glow"), o.num("shell_glow"));
+    let (spread, fg) = (o.num("fan"), o.num("flash_glow"));
     let right = SIZE_W - ORIGIN_X - 2.0;
     let (flat, s) = ([0.0; 2], 0.5 * spread.abs());
     let lobe = |off: f64, a: [f64; 2], len: f64, wid: f64| lobe_reach(0.0, my, flat, off, a, len, wid);
@@ -140,20 +135,20 @@ fn extent(o: &Opts) -> Extent {
     for a in [[SIDE[1], side], [-side, -SIDE[1]]] {
         e = e.union(lobe(SIDE[0], a, SIDE[3] + SIDE[4], SIDE[5]));
     }
-    e = e.union(halo_reach(e, FLASH_PX, fg));
+    e = e.union(e);
     if o.num("pellets") > 0.0 {
         let spread = o.num("pellet_spread");
         let dy = right * js::sin(spread) / js::cos(spread);
         let pellets = rect([0.0, right], [my - dy, my + dy]).grow(1.0);
-        e = e.union(pellets).union(halo_reach(pellets, PELLET_PX, pg));
+        e = e.union(pellets);
     }
     if o.num("sparks") > 0.0 {
         let sparks = bounds::spark(&Fly::at(SHOT_X, my, SPARK_LIFE[1]).polar(SPARK_A, SPARK_V).push([0.0; 2], [SPARK_PUSH; 2]), 0.0);
-        e = e.union(sparks).union(halo_reach(sparks, SPARK_PX, sg));
+        e = e.union(sparks);
     }
     if o.num("embers") > 0.0 {
         let embers = bounds::ember(&Fly::at(SHOT_X, my, EMBER_LIFE[1]).polar(EMBER_A, EMBER_V), 1.0);
-        e = e.union(embers).union(halo_reach(embers, 1.0, sg));
+        e = e.union(embers);
     }
     if o.num("smoke_puffs") > 0.0 {
         let gas = Puffs {
@@ -183,7 +178,7 @@ fn extent(o: &Opts) -> Extent {
     e = e.union(puffs_reach(&wisps));
     if o.flag("eject") {
         let shell = casing_reach(SHELL_AT, my, [-SHELL_VX[1], -SHELL_VX[0]], [-SHELL_VY[1], -SHELL_VY[0]], SHELL_G, SHELL_FLOOR, SHELL_BOUNCE, DURATION - 0.05 - SHELL_T0);
-        e = e.union(shell).union(halo_reach(shell, SHELL_PX, hg));
+        e = e.union(shell);
     }
     e.union(glow_reach(FLOOR_GLOW[0], 0.0, FLOOR_GLOW[1], FLOOR_GLOW[2] * js::exp(-POP_AT / POP_TAU) * fg))
 }

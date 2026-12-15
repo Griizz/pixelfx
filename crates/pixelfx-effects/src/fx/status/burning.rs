@@ -2,7 +2,7 @@
 // adapted from Sprite Fusion's open-source fire (https://www.spritefusion.com/pixel-art-vfx/fire),
 // MIT License, Copyright (c) 2026 Hugo Duprez.
 use super::lib_::{actor_box, color_at, ember, ember_reach, shape, smoke, smoke_reach, tnoise, tongue, tongue_reach, travel, travel_span, LAYERS};
-use pixelfx::core::bounds::{ellipse_reach, halo_reach, rect, sweep, times, trig_range};
+use pixelfx::core::bounds::{ellipse_reach, rect, sweep, times, trig_range};
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -94,12 +94,6 @@ const TONGUE_GAP: f64 = 1.6;
 const TONGUE_SPREAD: f64 = 0.4;
 const LEAN: f64 = 0.08;
 const LEAN_WOBBLE: f64 = 0.8;
-// the emitting pixels that size the halo's reach (fitted to `check --extremes`): a tongue (per unit of flame height), a charred
-// patch's glowing rim, and an ember or a burst spark in flight
-const TONGUE_PX: f64 = 7.0;
-const SCORCH_PX: f64 = 16.0;
-const BURST_PX: f64 = 1.6;
-const EMBER_PX: f64 = 0.25;
 // the floor's warm flicker: an ellipse of these radii at 0.5
 const FLOOR: (f64, f64, f64) = (26.0, 4.5, 0.5);
 // smoke puffs: life, size, drift (wind times `.0`, push `.1` times wind, drag `.2`), sway, rise (speed, push, drag), lift
@@ -138,7 +132,6 @@ fn extent(o: &Opts) -> Extent {
     let lean = wind.abs() * LEAN * tall / 4.0 + LEAN_WOBBLE;
     let spread = (f.hair.max(f.shoulder).max(f.side) as f64 - 1.0) / 2.0 * TONGUE_GAP + TONGUE_SPREAD;
     let tongues = spot(tongue_reach(tall, TONGUE_W.0 + TONGUE_W.1, lean), [-spread, spread], [0.0; 2]);
-    let tongue_px = (f.hair + f.shoulder + 2 * f.side) as f64 * TONGUE_PX * f.height;
     // smoke: it drifts with the wind and rises, from `PUFF_LIFT` above the spot
     let (px, py) = (travel_span([wind * PUFF_DRIFT.0; 2], wind * PUFF_DRIFT.1, PUFF_DRIFT.2, PUFF_LIFE.1), travel_span([PUFF_RISE.0; 2], PUFF_RISE.1, PUFF_RISE.2, PUFF_LIFE.1));
     let puffs = spot(smoke_reach(0.0, 0.0, PUFF_SIZE.1), [px[0] - PUFF_SWAY, px[1] + PUFF_SWAY], [-PUFF_LIFT - py[1], -PUFF_LIFT - py[0]]);
@@ -152,16 +145,15 @@ fn extent(o: &Opts) -> Extent {
     let fan = travel_span([BURST_V.0, BURST_V.0 + BURST_V.1], 0.0, BURST_DRAG, BURST_TIME);
     let (bx, by) = (times(c, fan), times(s, fan));
     let burst = spot(rect([-1.0, 1.0], [-1.0, 1.0]), [bx[0], bx[1]], [-2.0 + by[0], -2.0 + by[1] + BURST_FALL * BURST_TIME * BURST_TIME + 1.0]);
-    let sparks_px = o.num("burst") * BURST_PX + o.num("embers") * EMBER_PX;
     actor_box(a)
         .union(ellipse_reach(0.0, FLOOR.2, FLOOR.0, FLOOR.1))
         .union(tongues)
-        .union(halo_reach(tongues, tongue_px, o.num("flames_glow")))
+        .union(tongues)
         .union(puffs)
         .union(embers)
         .union(burst)
-        .union(halo_reach(embers.union(burst), sparks_px, o.num("sparks_glow")))
-        .union(halo_reach(actor_box(a), SCORCH_PX * f.scorch, o.num("scorch_glow")))
+        .union(embers.union(burst))
+        .union(actor_box(a))
 }
 
 const TICK: f64 = 0.6;

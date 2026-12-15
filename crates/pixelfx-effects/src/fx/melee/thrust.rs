@@ -1,7 +1,7 @@
 // The speed lines are adapted from Sprite Fusion's open-source dash and the ray star from his sparkle
 // (https://www.spritefusion.com/pixel-art-vfx), MIT License, Copyright (c) 2026 Hugo Duprez.
 use super::lib_::{between, sparkle_reach, Span};
-use pixelfx::core::bounds::{self, halo_reach, rect, Fly};
+use pixelfx::core::bounds::{self, rect, Fly};
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -155,16 +155,10 @@ const TWINKLE_SIZE: Span = [1.0, 2.0];
 const TWINKLE_RISE: f64 = 3.0;
 // the long star at the tip peaks at this many times the `star` option (`out_back_s` at 2.4 overshoots by 1.1771, the
 // flicker by 1.12); its back and up/down arms as shares of the front arm; the glint at the hand (arm); the pierce ring's
-// start and drift across, and its width and height (at the start, then grown); the emitting pixels that can sit within
-// one block of the halo's cells: the bundle's, the tip's (star and ring), a spark's line, a fleck, a twinkle
+// start and drift across, and its width and height (at the start, then grown)
 const STAR_PEAK: f64 = 1.32;
 const STAR_ARMS: (f64, f64) = (0.7, 0.42);
 const HAND_GLINT: f64 = 6.0;
-const STAB_PX: f64 = 400.0;
-const TIP_PX: f64 = 200.0;
-const SPARK_PX: f64 = 10.0;
-const FLECK_PX: f64 = 3.0;
-const TWINKLE_PX: f64 = 8.0;
 const RING_AT: (f64, f64) = (4.0, 10.0);
 const RING_RX: (f64, f64) = (2.0, 7.0);
 const RING_RY: (f64, f64) = (4.0, 12.0);
@@ -192,9 +186,8 @@ fn extent(o: &Opts) -> Extent {
     let mut tip = Extent::point(tx, ty).plus(Extent::new(STAR_ARMS.0 * l + 1.0, STAR_ARMS.1 * l + 1.0, l + 1.0, STAR_ARMS.1 * l + 1.0));
     let (ring_x, ring_y) = ([RING_AT.0 - RING_RX.0, RING_AT.0 + RING_AT.1 + RING_RX.0 + RING_RX.1], RING_RY.0 + RING_RY.1);
     tip = tip.union(Extent::point(tx, ty).plus(rect(ring_x, [-ring_y, ring_y]).grow(1.0)));
-    let (mut bits, mut px) = (Extent::ZERO, 0.0);
+    let mut bits = Extent::ZERO;
     if on("tip_sparks") {
-        px += SPARK_PX * o.num("tip_sparks");
         bits = bits.union(super::lib_::spark_reach([tx; 2], [ty; 2], SPARK_AIM, SPARK_V, [SPARK_LIFT; 2], SPARK_LIFE[1]));
     }
     if on("flecks") {
@@ -202,16 +195,14 @@ fn extent(o: &Opts) -> Extent {
             let f = Fly::over([tx + FLECK_X[0], tx + FLECK_X[1]], [ty + FLECK_Y[0], ty + FLECK_Y[1]], [0.0; 2], [0.0; 2], FLECK_LIFE[1]).polar(a, FLECK_V);
             bits = bits.union(bounds::mote(&f, 0.6));
         }
-        px += FLECK_PX * o.num("flecks");
     }
     if on("twinkles") {
         let f = Fly::over([tx + TWINKLE_X[0], tx + TWINKLE_X[1]], [ty + TWINKLE_Y[0], ty + TWINKLE_Y[1]], [0.0; 2], [-TWINKLE_RISE; 2], TWINKLE_LIFE[1]);
         tip = tip.union(bounds::twinkle(&f, TWINKLE_SIZE[1]));
     }
-    e = e.union(stab).union(halo_reach(stab, STAB_PX, o.num("stab_glow")));
-    let tg = o.num("tip_glow");
-    e = e.union(tip).union(halo_reach(tip, TIP_PX + TWINKLE_PX * o.num("twinkles"), tg));
-    e.union(bits).union(halo_reach(bits, px, o.num("sparks_glow")))
+    e = e.union(stab);
+    e = e.union(tip);
+    e.union(bits)
 }
 
 #[derive(Clone, Copy)]

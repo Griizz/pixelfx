@@ -1,7 +1,7 @@
 // The flame-puff, smoke and ember recipe is adapted from Sprite Fusion's open-source fire
 // (https://www.spritefusion.com/pixel-art-vfx/fire), MIT License, Copyright (c) 2026 Hugo Duprez.
 use super::lib_::{between, drift, fire_puff, flame_tongue, flight, floor_light, floor_light_reach, hot_first, looped, pnoise, puff_r, smoke_puff, smoke_r, tongue_box, NoiseFor, Span, BACK_LAYERS, LAYERS};
-use pixelfx::core::bounds::{ellipse_reach, halo_reach};
+use pixelfx::core::bounds::{ellipse_reach};
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -53,14 +53,10 @@ const NL: NoiseFor = NoiseFor(D);
 // the spine snakes by up to `CX.0 + CX.2`; the radius is `RAD.0 + RAD.1 v^RAD.2` times the width option
 const CX: (f64, f64, f64) = (3.2, 4.2, 2.0);
 const RAD: (f64, f64, f64) = (3.5, 15.0, 1.35);
-// the column is drawn `EDGE` radii either side of the spine (licks reach it) and up to `TOP` of the height; the pixels
-// of the column per unit of its height and width, of the flames and of the embers that can sit in one block of the
-// halo's cells; the floor pool, which has no drawn source (x, y, rx, ry, strength)
+// the column is drawn `EDGE` radii either side of the spine (licks reach it) and up to `TOP` of the height; the floor
+// pool, which has no drawn source (x, y, rx, ry, strength)
 const EDGE: f64 = 1.35;
 const TOP: f64 = 1.2;
-const FUNNEL_PX: f64 = 16.0;
-const FLAME_PX: f64 = 120.0;
-const EMBER_PX: f64 = 40.0;
 const FLOOR: (f64, f64, f64, f64, f64) = (0.0, 0.5, 40.0, 8.0, 0.4);
 // orbiting embers: start height, rise, spin, distance out (start, growth a second), life, how flat the orbit lies;
 // the reach of an ember's streak
@@ -97,23 +93,23 @@ const FLING_PULL: (f64, f64, f64) = (-60.0, 3.0, 3.0);
 // the column and everything round it: the spine and the widest radius, in its width and height
 fn extent(o: &Opts) -> Extent {
     let (ht, w) = (o.num("height"), o.num("width"));
-    let (fg, cg, sg) = (o.num("flames_glow"), o.num("funnel_glow"), o.num("sparks_glow"));
+    let cg = o.num("funnel_glow");
     let on = |key: &str| o.num(key) > 0.0;
     let (spine, wide) = (CX.0 + CX.2, rad(1.0, w));
     let half = spine + EDGE * wide + 1.0;
     let column = Extent::new(half, ht * TOP + 1.0, half, 1.0);
-    let mut e = column.union(halo_reach(column, FUNNEL_PX * ht * w, cg));
+    let mut e = column;
     e = e.union(floor_light_reach(FLOOR.0, FLOOR.1, FLOOR.2, FLOOR.3, FLOOR.4 * cg));
     if on("ring") {
         let r = RING_R.0 + RING_R.1;
         let ring = ellipse_reach(0.0, 0.0, r, r * RING_SQ).plus(tongue_box(0.0, 0.0, RING_H.0 + RING_H.1, RING_W, RING_LEAN, 0.5, 1.1));
-        e = e.union(ring).union(halo_reach(ring, FLAME_PX, fg));
+        e = e.union(ring);
     }
     if on("embers") {
         let vmax = ORB_V0[1] + ORB_RISE[1] * ORB_LIFE[1];
         let rr = wide + ORB_OUT[1] + ORB_OUT_GROW * ORB_LIFE[1];
         let e0 = Extent::new(spine + rr, vmax * ht + rr * ORB_SQ, spine + rr, rr * ORB_SQ);
-        e = e.union(e0.grow(EMBER_TAIL)).union(halo_reach(e0.grow(EMBER_TAIL), EMBER_PX, sg));
+        e = e.union(e0.grow(EMBER_TAIL));
     }
     if on("smoke") {
         let rr = wide * (SMOKE_RR.0 + SMOKE_RR.1 * SMOKE_LIFE[1]);
@@ -123,7 +119,7 @@ fn extent(o: &Opts) -> Extent {
     if on("flames") {
         let x = spine + wide;
         let b = flight([-x, x], [-FLING_V[1] * ht, -FLING_V[0] * ht], [-FLING_SP[1], FLING_SP[1]], [-FLING_SP[1] * FLING_RISE, -FLING_SP[0] * FLING_RISE], FLING_LIFE[1], FLING_PULL);
-        e = e.union(b.grow(puff_r(FLING_SIZE[1]))).union(halo_reach(b.grow(puff_r(FLING_SIZE[1])), FLAME_PX, fg));
+        e = e.union(b.grow(puff_r(FLING_SIZE[1])));
     }
     e
 }

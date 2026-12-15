@@ -1,4 +1,4 @@
-use pixelfx::core::bounds::{box_reach, glow_reach, halo_reach, reach, rect};
+use pixelfx::core::bounds::{box_reach, glow_reach, reach, rect};
 use pixelfx::core::fx::Step;
 use pixelfx::core::js;
 use pixelfx::core::*;
@@ -56,9 +56,6 @@ const LIP: f64 = 6.0;
 // puddle's glow)
 const GLOW_LOW: [f64; 3] = [-3.0, 1.25, 0.22];
 const GLOW_HIGH: [f64; 3] = [-10.0, 1.1, 0.1];
-// the pixels that can sit within one block of the halo's cells: per px of the pool's radius (its veins and rims), a bubble's
-const POOL_PX: f64 = 3.0;
-const BUBBLE_PX: f64 = 30.0;
 // a bubble: its life, how far it lies from the middle, its radius, how much it stretches before it pops
 const BUBBLE_LIFE: [f64; 2] = [2.4, 3.2];
 const BUBBLE_SWELL: [f64; 2] = [1.0, 1.6];
@@ -88,7 +85,7 @@ fn extent(o: &Opts) -> Extent {
     let up = LENS[0] + SWELL[0] + SWELL[1] + 0.5;
     let xs = (EDGE * w + 1.5).max(w + LIP + 0.5);
     let pool = box_reach(-xs, -up, xs, 2.0);
-    let mut e = pool.union(halo_reach(pool, POOL_PX * w, gl));
+    let mut e = pool;
     e = e.union(glow_reach(0.0, GLOW_LOW[0], w * GLOW_LOW[1], GLOW_LOW[2] * gl)).union(glow_reach(0.0, GLOW_HIGH[0], w * GLOW_HIGH[1], GLOW_HIGH[2] * gl));
     // where a bubble sits on the surface
     let (sy0, sy1) = (-up + 0.5, 0.5);
@@ -99,7 +96,7 @@ fn extent(o: &Opts) -> Extent {
         e = e.union(dome);
         let lit = rect([-bx, bx], [sy0 - 0.5 * STRETCH * rmax, sy1]).plus(reach(0.0, 0.0, rmax + 1.5));
         let ring = rect([-bx, bx], [sy0, sy1]).plus(reach(0.0, 0.0, POP_R[0] + POP_R[1] + 1.0));
-        e = e.union(lit).union(ring).union(halo_reach(lit.union(ring), BUBBLE_PX * o.num("bubbles"), o.num("bubbles_glow")));
+        e = e.union(lit).union(ring).union(lit.union(ring));
         if o.num("spatter") > 0.0 {
             // a fleck is only drawn above where it left the tar: it reaches its apex, never falls past the surface
             let (v, apex) = (SPATTER_VX / 2.0 * SPATTER_LIFE, js::pow(SPATTER_VY[0] + SPATTER_VY[1], 2.0) / (2.0 * SPATTER_G));

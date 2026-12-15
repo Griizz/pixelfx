@@ -1,4 +1,4 @@
-use pixelfx::core::bounds::{box_reach, dust, ellipse_reach, flake, halo_reach, reach, shard, twinkle, Fly};
+use pixelfx::core::bounds::{box_reach, dust, ellipse_reach, flake, reach, shard, twinkle, Fly};
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -94,10 +94,6 @@ const FLARE: f64 = 36.0;
 // the frost along the floor (tuft and root heights)
 const FROST_TUFT: (f64, f64) = (1.0, 3.0);
 const FROST_ROOT: (f64, f64) = (4.0, 4.0);
-// the pixels of each light source that can sit within one block of the halo's cells: the snowflake, flare, ring and
-// frost of the nova, the glints of the crystals
-const NOVA_PX: f64 = 500.0;
-const CRYSTALS_PX: f64 = 20.0;
 // the charge: streaks fall in from `STREAK_D` away (life `STREAK_LIFE`), vapour from `PUFF_D`
 const STREAK_D: [f64; 2] = [26.0, 58.0];
 const STREAK_LIFE: [f64; 2] = [0.2, 0.3];
@@ -205,8 +201,8 @@ fn extent(o: &Opts) -> Extent {
     let melt = Fly::at(0.0, 0.0, MELT_LIFE[1]).x(-rch * MELT_X, rch * MELT_X).y(-MELT_Y, 0.0).speed([-MELT_VX, MELT_VX], [-MELT_VY[1], -MELT_VY[0]]);
     e = e.union(dust(&melt, MELT_SIZE[1] * HAZE));
     e = e.union(debris);
-    e = e.union(halo_reach(nova, NOVA_PX, o.num("nova_glow")));
-    e.union(halo_reach(glints, CRYSTALS_PX, o.num("crystals_glow")))
+    e = e.union(nova);
+    e.union(glints)
 }
 
 #[allow(clippy::too_many_arguments)]

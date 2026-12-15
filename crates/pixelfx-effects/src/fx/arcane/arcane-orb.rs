@@ -2,20 +2,16 @@
 // motes orbiting in front and behind) is adapted from Sprite Fusion's open-source energy orb
 // (https://www.spritefusion.com/pixel-art-vfx/energy), MIT License, Copyright (c) 2026 Hugo Duprez.
 use super::lib_::mote;
-use pixelfx::core::bounds::{ellipse_reach, glow_reach, halo_reach, reach};
+use pixelfx::core::bounds::{ellipse_reach, glow_reach, reach};
 use pixelfx::core::js;
 use pixelfx::core::*;
 
 const D: f64 = 2.4;
 const Y0: f64 = -52.0;
-// what reaches: the floor glow and the row of dots on it, the rings' sizes, the motes' orbits, the sparks' drift; the
-// pixels of each light source that can sit within one block of the halo's cells: the orb, the rings' beads, the motes
+// what reaches: the floor glow and the row of dots on it, the rings' sizes, the motes' orbits, the sparks' drift
 const FLOOR_GLOW: f64 = 36.0;
 const FLOOR_K: f64 = 0.26;
 const FLOOR_HALF: f64 = 20.0;
-const ORB_PX: f64 = 500.0;
-const RINGS_PX: f64 = 60.0;
-const MOTES_PX: f64 = 40.0;
 const RING_R: [f64; 2] = [31.0, 27.0];
 const MOTE_ORBIT: [f64; 2] = [5.0, 12.0];
 const SPARK_OUT: [f64; 2] = [8.0, 18.0];
@@ -252,7 +248,7 @@ fn extent(o: &Opts) -> Extent {
             motes = motes.union(reach(0.0, cy, far)).union(reach(0.0, cy - SPARK_RISE, far));
         }
         e = e.union(orb).union(ring_src).union(motes);
-        e = e.union(halo_reach(orb, ORB_PX, o.num("orb_glow"))).union(halo_reach(ring_src, RINGS_PX, o.num("rings_glow"))).union(halo_reach(motes, MOTES_PX, o.num("motes_glow")));
+        e = e.union(orb).union(ring_src).union(motes);
     }
     e
 }

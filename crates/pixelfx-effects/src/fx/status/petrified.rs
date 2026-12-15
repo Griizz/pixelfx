@@ -2,7 +2,7 @@
 // adapted from Sprite Fusion's open-source ice freeze and shatter (https://www.spritefusion.com/pixel-art-vfx/ice),
 // MIT License, Copyright (c) 2026 Hugo Duprez.
 use super::lib_::{actor_box, color_at, shape, Shape};
-use pixelfx::core::bounds::{self, glow_reach, halo_reach, sweep, Fly};
+use pixelfx::core::bounds::{self, glow_reach, sweep, Fly};
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -82,11 +82,6 @@ const OX: f64 = 0.55;
 const OY: f64 = 0.42;
 // the shudder before it breaks (px)
 const SHUDDER: f64 = 1.2;
-// the emitting pixels that size the halo's reach (fitted to `check --extremes`): the creeping edge, a crack's step (per step) and
-// a spit mote or glint
-const EDGE_PX: f64 = 6.0;
-const CRACK_PX: f64 = 0.05;
-const SPARK_PX: f64 = 0.5;
 // the creeping edge spits grit (vx, vy, life; size when big), dust (offset out, vx, vy, life, size) and motes (vx, vy, life, size)
 const SPIT_VX: (f64, f64) = (15.0, 60.0);
 const SPIT_VY: (f64, f64) = (30.0, 90.0);
@@ -195,10 +190,10 @@ fn extent(o: &Opts) -> Extent {
     let statue = sweep(actor_box(a), [-SHUDDER.ceil(), SHUDDER.ceil()], [0.0; 2]);
     let g = [o.num("creeping_stone_glow"), o.num("cracks_glow"), o.num("burst_glow")];
     statue
-        .union(halo_reach(statue, EDGE_PX, g[0]))
-        .union(halo_reach(statue, CRACK_PX * o.num("cracks") * o.num("crack_len"), g[1]))
-        .union(halo_reach(bounds::mote(&spit_mote, SPIT_MOTE_SIZE), SPARK_PX, g[0]))
-        .union(halo_reach(bounds::twinkle(&star, STAR_SIZE.1), SPARK_PX * o.num("stars"), g[2]))
+        .union(statue)
+        .union(statue)
+        .union(bounds::mote(&spit_mote, SPIT_MOTE_SIZE))
+        .union(bounds::twinkle(&star, STAR_SIZE.1))
         .union(glow_reach(0.0, a.y + a.h * 0.5, SETTLE_GLOW.0, SETTLE_GLOW.1 * g[0]))
         .union(glow_reach(0.0, a.y + a.h * BURST_AT, BURST_GLOW[0].0, BURST_GLOW[0].1 * g[2]))
         .union(glow_reach(0.0, a.y + a.h * BURST_AT, BURST_GLOW[1].0, BURST_GLOW[1].1 * g[2]))

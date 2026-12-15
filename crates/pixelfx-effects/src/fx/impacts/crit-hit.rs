@@ -1,7 +1,7 @@
 // The star, its key frames and the spark spray are adapted from Sprite Fusion's open-source impact
 // (https://www.spritefusion.com/pixel-art-vfx/impact), MIT License, Copyright (c) 2026 Hugo Duprez.
 use super::lib_::{broken_ring, ring_r, spike_len, spikes, star, star_r, RingSeg, Spike, SpikeOpts};
-use pixelfx::core::bounds::{halo_reach, mote, ray_reach, reach, shard, spark, twinkle, Fly};
+use pixelfx::core::bounds::{mote, ray_reach, reach, shard, spark, twinkle, Fly};
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -68,10 +68,6 @@ const FLARE_V: f64 = 0.45;
 const FLARE_W: f64 = 1.0;
 // the lights that outlast the star: a warm pool and the floor's (radius)
 const LIGHTS: [f64; 2] = [84.0, 44.0];
-// the pixels the star with its flare, the ring and a spark, mote or glint can put inside one block of the halo's cells
-const BURST_PX: f64 = 400.0;
-const RING_PX: f64 = 150.0;
-const SPARK_PX: f64 = 3.0;
 // sparks fan along the blow (or back, `BACK_V` as fast) at `aim ± spread`, pushed up `SPARK_LIFT`
 const SPARK_V: [f64; 2] = [170.0, 430.0];
 const SPARK_SPREAD: f64 = 0.8;
@@ -105,7 +101,6 @@ const GLINT_SIZE: [f64; 2] = [1.6, 3.0];
 // height of the blow and its angle move them
 fn extent(o: &Opts) -> Extent {
     let (c, aim) = (-o.num("height"), o.num("aim"));
-    let (bg, rg, sg) = (o.num("starburst_glow"), o.num("ring_glow"), o.num("sparks_glow"));
     let mut e = reach(0.0, c, LIGHTS[0]).union(reach(0.0, -4.0, LIGHTS[1]));
     let mut burst = Extent::ZERO;
     for k in &KEYS {
@@ -114,16 +109,16 @@ fn extent(o: &Opts) -> Extent {
     for turn in [0.0, PI] {
         burst = burst.union(ray_reach(0.0, c, [turn; 2], FLARE_L, FLARE_W)).union(ray_reach(0.0, c, [turn + PI / 2.0; 2], FLARE_L * FLARE_V, FLARE_W));
     }
-    e = e.union(burst).union(halo_reach(burst, BURST_PX, bg));
+    e = e.union(burst);
     let ring = Extent::point(0.0, c).grow(ring_r(RING.0 + RING.1, ARC_DR[1] + ARC_DR_FWD, RING_TH, ARC_W.0 + ARC_W.1));
-    e = e.union(ring).union(halo_reach(ring, RING_PX, rg));
+    e = e.union(ring);
     let fwd = Fly::at(0.0, c, SPARK_LIFE[1]).polar([aim - SPARK_SPREAD, aim + SPARK_SPREAD], SPARK_V).push([0.0; 2], [-SPARK_LIFT; 2]);
     let back = Fly::at(0.0, c, SPARK_LIFE[1]).polar([aim + PI - BACK_SPREAD, aim + PI + BACK_SPREAD], [SPARK_V[0] * BACK_V, SPARK_V[1] * BACK_V]).push([0.0; 2], [-SPARK_LIFT; 2]);
     let shards = Fly::at(0.0, c, SHARD_LIFE[1]).polar([aim - SHARD_FAN - SHARD_TURN, aim + SHARD_FAN - SHARD_TURN], SHARD_V).push([0.0; 2], [-SHARD_LIFT; 2]);
     let motes = Fly::at(0.0, c, MOTE_LIFE[1]).x(-MOTE_R, MOTE_R).y(-MOTE_R, MOTE_R).polar([aim - PI / 2.0 - MOTE_FAN, aim - PI / 2.0 + MOTE_FAN], MOTE_V).push([0.0; 2], [-MOTE_LIFT; 2]);
     let glints = Fly::at(0.0, c, GLINT_LIFE[1]).x(-GLINT_D[1], GLINT_D[1]).y(-GLINT_D[1] * GLINT_SQUASH, GLINT_D[1] * GLINT_SQUASH).speed([0.0; 2], [-GLINT_RISE; 2]);
     let lit = spark(&fwd, 0.0).union(spark(&back, 0.0)).union(mote(&motes, 0.6)).union(twinkle(&glints, GLINT_SIZE[1]));
-    e.union(lit).union(halo_reach(lit, SPARK_PX, sg)).union(shard(&shards, SHARD_G, SHARD_DRAG, SHARD_BOUNCE, SHARD_S[1]))
+    e.union(lit).union(shard(&shards, SHARD_G, SHARD_DRAG, SHARD_BOUNCE, SHARD_S[1]))
 }
 
 // a lens flare: a long level streak, thick and white at the heart, a shorter upright one, on a bed of light

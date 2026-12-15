@@ -2,7 +2,7 @@
 // layered warm light) is adapted from Sprite Fusion's open-source fire
 // (https://www.spritefusion.com/pixel-art-vfx/fire), MIT License, Copyright (c) 2026 Hugo Duprez.
 use super::lib_::{bounce, fire_puff, lnoise, shadow, shift, tongue, tongue_reach, Cells, Grid, Swarm};
-use pixelfx::core::bounds::{flown, halo_reach, rect, sweep};
+use pixelfx::core::bounds::{flown, rect, sweep};
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -64,12 +64,6 @@ const FLICK: [f64; 3] = [0.74, 0.16, 0.1];
 const LEAP: [f64; 2] = [0.55, 1.6];
 const WOBBLE: f64 = 0.25;
 const LICK: [f64; 3] = [2.0, 0.9, 2.0];
-// the emitting pixels that can sit in one block of the halo's cells: the eyes', the flames' (tongues, puffs, licks), an
-// ember's and a skipping spark's; the glows on the floor span FLOOR_SPAN, FLOOR_GLOW wide
-const EYES_PX: f64 = 12.0;
-const FIRE_PX: f64 = 350.0;
-const EMBER_PX: f64 = 1.4;
-const SPARK_PX: f64 = 9.0;
 const FLOOR_SPAN: f64 = 30.0;
 const FLOOR_GLOW: f64 = 20.0;
 // the breath: x spread, drop below the skull, speed, life, gravity, drag, size
@@ -149,15 +143,14 @@ fn extent(o: &Opts) -> Extent {
         let sx = (LICK[0] + lean * h * LICK[1] + LICK[2]) * bend;
         flames = flames.union(tongue_reach(q.x, base, h * (1.0 + stretch), q.w, sx));
     }
-    let (sg, fg, kg) = (o.num("skull_glow"), o.num("fire_glow"), o.num("sparks_glow"));
-    let mut e = sweep(skull, rx, ry).union(halo_reach(sweep(skull, rx, ry), EYES_PX, sg));
+    let mut e = sweep(skull, rx, ry);
     flames = sweep(flames, rx, ry);
     if o.flag("floor") {
         e = e.union(rect([-FLOOR_SPAN - SWAY[0], FLOOR_SPAN + SWAY[0]], [-1.0, -1.0]).grow(FLOOR_GLOW + 0.5));
         let sparks = flown([px[0] - SPARK_X, px[1] + SPARK_X], [py[0] - SPARK_UP[1], py[1] - SPARK_UP[0]], [-SPARK_VX, SPARK_VX], [-SPARK_VY[1], -SPARK_VY[0]], SPARK_G, 0.0, SPARK_LIFE[1]);
         // they stop at the floor; a spark's line trails 9 behind its head
         let skip = Extent { b: sparks.b.min(SPARK_FLOOR), ..sparks }.grow(9.5);
-        e = e.union(skip).union(halo_reach(skip, SPARK_PX * 5.0, kg));
+        e = e.union(skip);
     }
     let smoke = flown([px[0] - SMOKE_X, px[1] + SMOKE_X], [py[0] - SMOKE_UP[0] - SMOKE_UP[1], py[1] - SMOKE_UP[0]], [-SMOKE_VX, SMOKE_VX], [-SMOKE_VY[1], -SMOKE_VY[0]], SMOKE_G, SMOKE_DRAG, SMOKE_LIFE[1]);
     e = e.union(smoke.grow(SMOKE_SWAY * SMOKE_LIFE[1] + SMOKE_SIZE[1] * 1.6 * 1.05 + 0.5));
@@ -174,12 +167,12 @@ fn extent(o: &Opts) -> Extent {
     let embers = flown([px[0] - EMBER_X, px[1] + EMBER_X], [py[0] - EMBER_UP[1], py[1] - EMBER_UP[0]], [-EMBER_VX, EMBER_VX], [-EMBER_VY[1], -EMBER_VY[0]], EMBER_G, EMBER_DRAG, EMBER_LIFE[1]);
     // an ember is a pixel (or two)
     let embers = embers.grow(EMBER_SWAY + 2.5);
-    e = e.union(embers).union(halo_reach(embers, EMBER_PX * o.num("embers"), kg));
+    e = e.union(embers);
     if o.num("breath") >= 1.0 {
         let breath = flown([px[0] - BREATH_X, px[1] + BREATH_X], [py[0] + BREATH_DROP, py[1] + BREATH_DROP], [-BREATH_VX, BREATH_VX], BREATH_VY, BREATH_G, BREATH_DRAG, BREATH_LIFE[1]);
         flames = flames.union(breath.grow(BREATH_SIZE[1] * 1.9 + 1.5));
     }
-    e.union(flames).union(halo_reach(flames, FIRE_PX, fg))
+    e.union(flames)
 }
 
 struct At {

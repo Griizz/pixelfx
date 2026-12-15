@@ -1,7 +1,7 @@
 // The blast (fire puffs that cool into smoke, sparks, grit, scorch, rings) is adapted from Sprite Fusion's
 // open-source explosion (https://www.spritefusion.com/pixel-art-vfx/explosion), MIT License, Copyright (c) 2026 Hugo Duprez.
 use super::lib_::{cull, draw_ps, fade_edges, fan, fire_group, fire_ramp, heat_ramp, outline, pool, scorch, scorch_reach, slices, smoke_over, Pen, Roll, SPARK_R};
-use pixelfx::core::bounds::{self, box_reach, ellipse_reach, halo_reach, reach, sweep, Fly};
+use pixelfx::core::bounds::{self, box_reach, ellipse_reach, reach, sweep, Fly};
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -27,11 +27,6 @@ const LOB_MARGIN: f64 = 2.0;
 const SHADE: f64 = 13.0;
 const FUSE_R: f64 = 10.4;
 const SHAKE: f64 = 0.8;
-// the pixels that can sit within one block of the halo's cells: the fuse's tip, the blast's, a spark's line, a streak
-const TIP_PX: f64 = 2.0;
-const BLAST_PX: f64 = 1000.0;
-const SPARK_PX: f64 = 10.0;
-const STREAK_PX: f64 = 8.0;
 const FUSE_SP_VX: [f64; 2] = [-50.0, 50.0];
 const FUSE_SP_VY: [f64; 2] = [30.0, 110.0];
 const FUSE_SP_LIFE: [f64; 2] = [0.08, 0.2];
@@ -385,11 +380,11 @@ fn extent(o: &Opts) -> Extent {
         let f = Fly::over([bx[0] - DUST_X[1], bx[1] + DUST_X[1]], [-DUST_Y[1], -DUST_Y[0]], [-DUST_VX[1], DUST_VX[1]], [-DUST_VY[1], -DUST_VY[0]], DUST_LIFE[1]);
         e = e.union(soft(&f, DUST_SIZE[1], true));
     }
-    e = e.union(halo_reach(lb, BLAST_PX, o.num("blast_glow")));
+    e = e.union(lb);
     // the fuse's tip is a pixel or two, so its light reaches little
-    e = e.union(halo_reach(fuse, TIP_PX, o.num("blast_glow")));
-    e = e.union(halo_reach(ls, SPARK_PX * (o.num("sparks") + o.num("embers")), o.num("sparks_glow")));
-    e.union(halo_reach(ld, STREAK_PX * o.num("shrapnel"), o.num("debris_glow")))
+    e = e.union(fuse);
+    e = e.union(ls);
+    e.union(ld)
 }
 
 impl Grenade {

@@ -2,7 +2,7 @@
 // adapted from Sprite Fusion's open-source explosion (https://www.spritefusion.com/pixel-art-vfx/explosion),
 // MIT License, Copyright (c) 2026 Hugo Duprez.
 use super::lib_::{brands_fan, fan, fire_group, scorch_reach, slices, smoke_over, stone, Pen, Rock, Rocks, Roll, Stone};
-use pixelfx::core::bounds::{self, ellipse_reach, halo_reach, reach, Fly};
+use pixelfx::core::bounds::{self, ellipse_reach, reach, Fly};
 use pixelfx::core::fx::Step;
 use pixelfx::core::js;
 use pixelfx::core::*;
@@ -51,10 +51,6 @@ const BLAST_Y: f64 = -0.3;
 const FLASH: [f64; 3] = [1.05, 0.06, 1.2];
 const RING1: [f64; 4] = [0.45, 2.7, 0.34, 3.0];
 const RING2: [f64; 4] = [0.3, 1.6, 0.22, 1.8];
-// the pixels that can sit within one block of the halo's cells: the blast's, a spark's line, a brand's ring
-const BLAST_PX: f64 = 1000.0;
-const SPARK_PX: f64 = 10.0;
-const BRAND_PX: f64 = 12.0;
 const BAND: [f64; 2] = [80.0, 0.16];
 const SCORCH: f64 = 22.0;
 const ROCK_R: [f64; 2] = [0.6, 0.75];
@@ -207,10 +203,9 @@ fn extent(o: &Opts) -> Extent {
     }));
     let column = Fly::over(sc(COLUMN_X, rad), [-COLUMN_Y[1] * rad, -COLUMN_Y[0]], COLUMN_VX, [-COLUMN_VY[1] * EARTH * COLUMN_K, -COLUMN_VY[0] * EARTH * COLUMN_K], COLUMN_LIFE[1]);
     e = e.union(soft(&column, COLUMN_SIZE[1] * size.sqrt() + rad / COLUMN_DIV));
-    let n_sparks = 80.0 * power * o.num("sparks") + 40.0 * power * o.num("embers");
-    e = e.union(halo_reach(blast, BLAST_PX, o.num("blast_glow")));
-    e = e.union(halo_reach(sparks, SPARK_PX * n_sparks, o.num("sparks_glow")));
-    e.union(halo_reach(debris, BRAND_PX * 14.0 * power * o.num("brands"), o.num("debris_glow")))
+    e = e.union(blast);
+    e = e.union(sparks);
+    e.union(debris)
 }
 
 // the floor under the blast: white-hot, cooling through the fire ramp to soot

@@ -1,5 +1,5 @@
 use super::lib_::{actor_box, sparkle_reach};
-use pixelfx::core::bounds::{ellipse_reach, halo_reach};
+use pixelfx::core::bounds::{ellipse_reach};
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -50,14 +50,9 @@ pub fn act() -> Act {
 
 const D: f64 = 2.0;
 const HY: f64 = -46.0;
-// the ring bobs up `BOB` at the top of each beat; `RING_N` dots round it; the glints and stars about it; the pixels
-// that can sit within one block of the halo's cells: the ring and the hair under it, a star or a grain of dust
+// the ring bobs up `BOB` at the top of each beat; `RING_N` dots round it; the glints and stars about it
 const BOB: f64 = 1.0;
 const RING_N: f64 = 92.0;
-const RING_PX: f64 = 120.0;
-const HAIR_PX: f64 = 24.0;
-const STAR_PX: f64 = 12.0;
-const DUST_PX: f64 = 8.0;
 const GLINT_ARM: (f64, f64) = (1.5, 2.5);
 const STAR_D: [f64; 2] = [1.1, 1.5];
 const STAR_LIFT: [f64; 2] = [1.0, 4.0];
@@ -71,17 +66,15 @@ const DUST_SWAY: f64 = 1.2;
 // head it lights, and what throws light of them; the radius and tilt move them
 fn extent(o: &Opts) -> Extent {
     let (rx, ry) = (o.num("radius"), o.num("tilt"));
-    let (rg, dg) = (o.num("ring_glow"), o.num("dust_glow"));
-    let lit = |src: Extent, px: f64, k: f64| src.union(halo_reach(src, px, k));
     let ring = ellipse_reach(0.0, HY - BOB, rx, ry).union(ellipse_reach(0.0, HY + 1.0, rx, ry));
-    let mut e = lit(ring, RING_PX, rg);
-    e = e.union(lit(ellipse_reach(0.0, HY - BOB, rx, ry + 0.5).grow(sparkle_reach(0.0, 0.0, GLINT_ARM.0 + GLINT_ARM.1).r - 0.5), STAR_PX, rg));
+    let mut e = ring;
+    e = e.union(ellipse_reach(0.0, HY - BOB, rx, ry + 0.5).grow(sparkle_reach(0.0, 0.0, GLINT_ARM.0 + GLINT_ARM.1).r - 0.5));
     let star = sparkle_reach(0.0, 0.0, STAR_ARM.0 + STAR_ARM.1).r - 0.5;
-    e = e.union(lit(ellipse_reach(0.0, HY - BOB - STAR_LIFT[1], rx * STAR_D[1], ry * STAR_D[1]).grow(star), STAR_PX, dg));
-    e = e.union(lit(ellipse_reach(0.0, HY - STAR_LIFT[0], rx * STAR_D[1], ry * STAR_D[1]).grow(star), STAR_PX, dg));
-    e = e.union(lit(ellipse_reach(0.0, HY + 1.0 + DUST_FALL[1], rx * DUST_X[1] + DUST_SWAY, ry), DUST_PX, dg));
+    e = e.union(ellipse_reach(0.0, HY - BOB - STAR_LIFT[1], rx * STAR_D[1], ry * STAR_D[1]).grow(star));
+    e = e.union(ellipse_reach(0.0, HY - STAR_LIFT[0], rx * STAR_D[1], ry * STAR_D[1]).grow(star));
+    e = e.union(ellipse_reach(0.0, HY + 1.0 + DUST_FALL[1], rx * DUST_X[1] + DUST_SWAY, ry));
     if let Some(a) = o.actor() {
-        e = e.union(actor_box(a)).union(lit(actor_box(a), HAIR_PX, rg));
+        e = e.union(actor_box(a));
     }
     e
 }

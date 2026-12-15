@@ -1,7 +1,7 @@
 // The pop's star and slivers follow Sprite Fusion's open-source impact, and the sparks his slash
 // (https://www.spritefusion.com/pixel-art-vfx), MIT License, Copyright (c) 2026 Hugo Duprez.
 use super::lib_::{between, neg, sliver, star, Span, Spike};
-use pixelfx::core::bounds::{self, ellipse_reach, halo_reach, ray_reach, rect, Fly};
+use pixelfx::core::bounds::{self, ellipse_reach, ray_reach, rect, Fly};
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -184,14 +184,9 @@ const SLIVER_R: Span = [4.0, 6.0];
 const SLIVER_V: Span = [80.0, 120.0];
 const SLIVER_ARC: Span = [0.4, 0.7];
 const SLIVER_FLY: f64 = 0.12;
-// the ring of air (where it starts, how flat it is); the emitting pixels that can sit within one block of the halo's
-// cells: the running loop's, the crack's (pop, ring, slivers, streak), a spark's line, a twinkle
+// the ring of air (where it starts, how flat it is)
 const RING_AT: f64 = 4.0;
 const RING_SY: f64 = 0.8;
-const LOOP_PX: f64 = 25.0;
-const CRACK_PX: f64 = 200.0;
-const SPARK_PX: f64 = 10.0;
-const TWINKLE_PX: f64 = 8.0;
 // the sparks (aim, speed, lift, life), the smoke (across, up, speed, rise, life, size), the twinkles (across, up, rise,
 // life, size)
 const SPARK_AIM: Span = [-1.3, 1.2];
@@ -240,7 +235,7 @@ fn extent(o: &Opts) -> Extent {
     }
     let mut e = rect(x, y).grow(1.0).plus(rect([0.0; 2], [0.0, 1.0]));
     let lp = rect(gx, gy);
-    e = e.union(halo_reach(lp, LOOP_PX, o.num("whip_glow")));
+    e = e.union(lp);
     let tip = tip_at(o);
     let (px, py) = (Extent::point(tip[0], tip[1]), o.num("pop"));
     let len = SPIKE_LEN.0.max(SPIKE_LEN.1).max(SPIKE_LEN.2) + SPIKE_GROW[1];
@@ -256,10 +251,9 @@ fn extent(o: &Opts) -> Extent {
         let turn = SLIVER_TURN + SLIVER_ARC[1] / 2.0;
         crack = crack.union(ray_reach(tip[0], tip[1], [a - turn, a + turn], reach, 1.2));
     }
-    e = e.union(crack).union(halo_reach(crack, CRACK_PX, o.num("crack_glow")));
-    let (mut bits, mut spx) = (Extent::ZERO, 0.0);
+    e = e.union(crack);
+    let mut bits = Extent::ZERO;
     if on("sparks_n") {
-        spx += SPARK_PX * o.num("sparks_n");
         bits = bits.union(super::lib_::spark_reach([tip[0]; 2], [tip[1]; 2], SPARK_AIM, SPARK_V, [SPARK_LIFT; 2], SPARK_LIFE[1]));
     }
     if on("smoke") {
@@ -268,10 +262,9 @@ fn extent(o: &Opts) -> Extent {
     }
     if on("twinkles") {
         let f = Fly::over([tip[0] + TWINKLE_X[0], tip[0] + TWINKLE_X[1]], [tip[1] + TWINKLE_Y[0], tip[1] + TWINKLE_Y[1]], [0.0; 2], [-TWINKLE_RISE; 2], TWINKLE_LIFE[1]);
-        spx += TWINKLE_PX * o.num("twinkles");
         bits = bits.union(bounds::twinkle(&f, TWINKLE_SIZE[1]));
     }
-    e.union(bits).union(halo_reach(bits, spx, o.num("debris_glow")))
+    e.union(bits)
 }
 
 pub fn create(o: &Opts) -> Box<dyn Sim> {

@@ -2,7 +2,7 @@
 // adapted from Sprite Fusion's open-source sparkle (https://www.spritefusion.com/pixel-art-vfx/sparkle),
 // MIT License, Copyright (c) 2026 Hugo Duprez.
 use super::lib_::{end_by, flake_design, flake_r, snowflake, FlakeDesign, FlakeOpts};
-use pixelfx::core::bounds::{flake, flown, glow_reach, halo_reach, mote, reach, twinkle, Fly};
+use pixelfx::core::bounds::{flake, flown, glow_reach, mote, reach, twinkle, Fly};
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -65,10 +65,6 @@ const FLARE_POP: f64 = 28.0;
 const RING_R: f64 = 5.0;
 const RING_W: f64 = 2.4;
 const HAZE: f64 = 46.0;
-// the pixels of each light source that can sit within one block of the halo's cells: a big flake, the pop's flash,
-// ring and motes
-const SNOWFLAKES_PX: f64 = 150.0;
-const POP_PX: f64 = 300.0;
 // pop motes: speed, life, size; flurry: angle (from, to), speed, life, size; twinkles: ring of `TWINKLE_D` squashed
 // to `TWINKLE_SQ`, drop, life, size; a dying flake's twinkles: scatter, drift, rise, life, size
 const MOTE_V: [f64; 2] = [80.0, 150.0];
@@ -115,8 +111,8 @@ fn extent(o: &Opts) -> Extent {
         snowflakes = snowflakes.union(lit);
         e = e.union(lit).union(Extent::new(f.l + dying.l, f.t + dying.t, f.r + dying.r, f.b + dying.b));
     }
-    e = e.union(halo_reach(snowflakes, SNOWFLAKES_PX, o.num("snowflakes_glow")));
-    e.union(halo_reach(pop.union(motes).union(twinkles), POP_PX, o.num("pop_glow")))
+    e = e.union(snowflakes);
+    e.union(pop.union(motes).union(twinkles))
 }
 
 struct Flake {

@@ -1,7 +1,7 @@
 // Tongues built from nested layers, each narrower and shorter than the last, are adapted from Sprite Fusion's
 // open-source fire (https://www.spritefusion.com/pixel-art-vfx/fire), MIT License, Copyright (c) 2026 Hugo Duprez.
 // Here the layers run the other way: a pale skin outside, violet within, a black heart at the core.
-use pixelfx::core::bounds::{ellipse_reach, glow_reach, halo_reach, rect};
+use pixelfx::core::bounds::{ellipse_reach, glow_reach, rect};
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -61,14 +61,10 @@ const EMBER_X: f64 = 12.0;
 const EMBER_SWAY: f64 = 5.0;
 const EMBER_BASE: f64 = -10.0;
 const EMBER_RISE: (f64, f64) = (40.0, 70.0);
-// the lit pixels that can sit within one block of the halo's cells: the tongues' skin and violet, a lick, an ember
-const TONGUE_PX: f64 = 1000.0;
-const LICK_PX: f64 = 8.0;
-const EMBER_PX: f64 = 1.0;
 
 // the floor, its glow, the tongues' grid, and what drifts off them: smoke, licks, embers
 fn extent(o: &Opts) -> Extent {
-    let (fg, sg) = (o.num("flames_glow"), o.num("sparks_glow"));
+    let fg = o.num("flames_glow");
     let floor = ellipse_reach(0.0, FLOOR.0, FLOOR.1, FLOOR.2).union(glow_reach(0.0, FLOOR_GLOW.0, FLOOR_GLOW.1, FLOOR_GLOW.2 * fg));
     // the grid holds every pixel of the tongues: they are cut to it
     let grid = rect([-GX as f64, GX as f64], [-GY as f64, 0.0]);
@@ -79,12 +75,10 @@ fn extent(o: &Opts) -> Extent {
     let lick_rad = LICK_RAD.1 + 0.3 + 0.6;
     let licks = rect([-reach_x, reach_x], [-tallest * LICK_UP.1 - LICK_RISE.1, 0.0]).grow(lick_rad + 0.5);
     // half of the licks and the embers that are up at once sit in one block
-    let lick_px = o.num("licks") * 0.2 * LICK_PX;
-    let ember_px = o.num("embers") * 0.6 * EMBER_PX;
     let ember_x = EMBER_X + EMBER_SWAY;
     let embers = rect([-ember_x, ember_x], [EMBER_BASE - EMBER_RISE.1, EMBER_BASE]);
-    let tongues = halo_reach(grid, TONGUE_PX, fg);
-    let sparks = halo_reach(licks.union(embers), (lick_px + ember_px) * 0.5, sg);
+    let tongues = grid;
+    let sparks = licks.union(embers);
     floor.union(grid).union(smoke).union(licks).union(tongues).union(sparks)
 }
 

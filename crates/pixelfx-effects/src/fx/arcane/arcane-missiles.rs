@@ -2,7 +2,7 @@
 // are adapted from Sprite Fusion's open-source energy bolt (https://www.spritefusion.com/pixel-art-vfx/energy),
 // MIT License, Copyright (c) 2026 Hugo Duprez.
 
-use pixelfx::core::bounds::{glow_radius, halo_reach, mote, reach, spark, twinkle, Fly};
+use pixelfx::core::bounds::{glow_radius, mote, reach, spark, twinkle, Fly};
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -12,16 +12,13 @@ const TX: f64 = 152.0;
 const TY: f64 = -22.0;
 // what reaches: the heading of each bolt (fan angle, jitter, speed), its homing (launch speed, gain, steer base and
 // gain), the target's jitter, the head's rays, the motes at the hand and shed on the way (speed, share of the bolt's,
-// life), the pop's ring and the sparks and stars it throws, the lock's brackets; the floor's pool of light under a
-// pop; the pixels of each light source that can sit within one block of the halo's cells: the bolts and the impact
+// life), the pop's ring and the sparks and stars it throws, the lock's brackets; the floor's pool of light under a pop
 const FAN: [f64; 8] = [-1.05, 0.7, -0.5, 1.1, -1.4, 0.2, -0.8, 1.4];
 const AIM_JIT: f64 = 0.12;
 const LAUNCH_V: [f64; 2] = [130.0, 165.0];
 const HOME: [f64; 4] = [150.0, 560.0, 1.4, 15.0];
 const TARGET_JIT: [f64; 2] = [3.0, 6.0];
 const HEAD_REACH: f64 = 8.0;
-const BOLTS_PX: f64 = 250.0;
-const IMPACT_PX: f64 = 300.0;
 const POP_RING: f64 = 21.5;
 const POOL: (f64, f64) = (22.0, 0.25);
 const HAND_V: [f64; 2] = [60.0, 140.0];
@@ -431,8 +428,8 @@ fn extent(o: &Opts) -> Extent {
     }
     // the floor's pool under each pop has no source drawn there: it stays a glow, at the impact's strength
     e = e.union(boxed([end[0], -1.0, end[2], -1.0], glow_radius(POOL.0, POOL.1 * o.num("impact_glow"))));
-    e = e.union(halo_reach(bolts, BOLTS_PX, o.num("bolts_glow")));
-    e.union(halo_reach(impact, IMPACT_PX, o.num("impact_glow")))
+    e = e.union(bolts);
+    e.union(impact)
 }
 
 impl Sim for Missiles {

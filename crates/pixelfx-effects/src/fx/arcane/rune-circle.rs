@@ -1,7 +1,7 @@
 // The floor glow and the specks rising off it follow Sprite Fusion's open-source mana heal
 // (https://www.spritefusion.com/pixel-art-vfx/heal), MIT License, Copyright (c) 2026 Hugo Duprez.
 use super::lib_::{floor_ring, glyph, mote};
-use pixelfx::core::bounds::{cell_box, ellipse_reach, glow_reach, halo_reach};
+use pixelfx::core::bounds::{cell_box, ellipse_reach, glow_reach};
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -16,16 +16,13 @@ const NR: usize = 12;
 // what reaches: the floor glow and the two beside it (radius and spacing in rings; strength), the column of light
 // (radius, strength, height it fades out at, step), the studs outside the ring, the runes and the chasing sparks (how
 // far a glyph and a sparkle reach), the motes (rise, lift off the floor, size) and the twinkles (height, nearest the
-// middle); the pixels of each light source that can sit within one block of the halo's cells: the runes and chasing
-// sparks, and the motes and twinkles
+// middle)
 const FLOOR: (f64, f64) = (1.4, 0.24);
 const SIDE: (f64, f64, f64) = (0.55, 0.7, 0.12);
 const COLUMN: (f64, f64, f64, f64) = (26.0, 0.11, 80.0, 6.0);
 const STUD: f64 = 3.5;
 const RUNE_REACH: f64 = 6.0;
 const CHASE_REACH: f64 = 5.0;
-const CIRCLE_PX: f64 = 150.0;
-const MOTES_PX: f64 = 40.0;
 const MOTE_RISE: [f64; 2] = [26.0, 52.0];
 const MOTE_LIFT: f64 = 2.0;
 const MOTE_SIZE: f64 = 1.1;
@@ -61,8 +58,8 @@ fn extent(o: &Opts) -> Extent {
         motes = motes.union(cell_box(-ro, -ro * SY - TWINKLE_H[1], ro, ro * SY - TWINKLE_H[0]).grow(6.0));
     }
     e = e.union(motes);
-    e = e.union(halo_reach(lit, CIRCLE_PX, g));
-    e.union(halo_reach(motes, MOTES_PX, o.num("motes_glow")))
+    e = e.union(lit);
+    e.union(motes)
 }
 
 pub static EFFECT: Effect = Effect {

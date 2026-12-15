@@ -2,7 +2,7 @@
 // adapted from Sprite Fusion's open-source blood (https://www.spritefusion.com/pixel-art-vfx/blood),
 // MIT License, Copyright (c) 2026 Hugo Duprez.
 use super::lib_::{bead, both, drops_reach, lace, pebble, puff_reach, rg, ring_reach, rock, thrown, up, Drop, Drops, Launch, Mist, Puff, RippleOpts, Ripples, Spray};
-use pixelfx::core::bounds::{flake, glow_reach, halo_reach, rect, reach, sweep, twinkle, Fly};
+use pixelfx::core::bounds::{flake, glow_reach, rect, reach, sweep, twinkle, Fly};
 use pixelfx::core::fx::Step;
 use pixelfx::core::js;
 use pixelfx::core::*;
@@ -79,16 +79,6 @@ const SPIKE_L: [f64; 2] = [0.2, 0.36];
 const LEAN: f64 = 0.45;
 // the lights (y, radius, strength) on the water while it settles
 const SETTLE: [(f64, f64, f64); 2] = [(-2.0, 34.0, 0.2), (2.0, 64.0, 0.16)];
-// the pixels the crown, the jet, the hit's flash, the rings, a plink, a drop and the flecks and stars can put inside
-// one block of the halo's cells
-const CROWN_PX: f64 = 250.0;
-const JET_PX: f64 = 40.0;
-const FLASH_PX: f64 = 60.0;
-const RINGS_PX: f64 = 60.0;
-const PLINK_PX: f64 = 6.0;
-const DROP_PX: f64 = 20.0;
-const FLAKE_PX: f64 = 20.0;
-const STAR_PX: f64 = 8.0;
 // the rings: the main and the second (times `rings`), the slump's, a bubble's
 const RING_MAIN: f64 = 56.0;
 const RING_SECOND: f64 = 38.0;
@@ -161,7 +151,7 @@ fn jet_h(u: f64, k: f64) -> f64 {
 fn extent(o: &Opts) -> Extent {
     let (ch, jk, rk) = (o.num("crown"), o.num("jet"), o.num("rings"));
     let (spray, flakes, mist, fingers) = (o.num("spray"), o.num("flakes"), o.num("mist"), o.num("fingers"));
-    let (ig, cg, rgl, sg) = (o.num("impact_glow"), o.num("crown_glow"), o.num("rings_glow"), o.num("spray_glow"));
+    let rgl = o.num("rings_glow");
     let at = |lo: f64, hi: f64| (0..=200).map(move |i| lo + (hi - lo) * i as f64 / 200.0);
     let mut e = Extent::ZERO;
     let mut crown = Extent::ZERO;
@@ -179,18 +169,18 @@ fn extent(o: &Opts) -> Extent {
             crown = crown.union(rect([-rt - l * LEAN, rt + l * LEAN], [-h - l - 1.0, 0.0]).grow(3.0));
         }
     }
-    e = e.union(crown).union(halo_reach(crown, CROWN_PX, cg));
+    e = e.union(crown);
     // the jet: the mound, the shade and the bulb
     let hj = at(0.0, 0.6).map(|u| jet_h(u, jk)).fold(0.0, f64::max);
     if hj >= 0.8 {
         let jet = rect([-5.0, 5.0], [-hj - 3.0, 2.4]);
-        e = e.union(jet).union(halo_reach(jet, JET_PX, cg));
+        e = e.union(jet);
     }
     // the hit's flash on the surface, with its sparkle
-    e = e.union(halo_reach(rect([-10.0, 10.0], [-9.0, 3.0]), FLASH_PX, ig));
+    e = e.union(rect([-10.0, 10.0], [-9.0, 3.0]));
     let mut rings = ring_reach(0.0, 0.0, RING_MAIN * rk, SY, 0.0).union(ring_reach(0.0, 0.0, RING_SECOND * rk, SY, 0.0)).union(ring_reach(0.0, 0.0, SLUMP_RING, SY, 0.0));
     rings = rings.union(sweep(ring_reach(0.0, 0.0, BUBBLE_RING, SY, 0.0), BUBBLE_AT[0], [BUBBLE_AT[1][0] * SY, BUBBLE_AT[1][1] * SY]));
-    e = e.union(rings).union(halo_reach(rings, RINGS_PX, rgl));
+    e = e.union(rings);
     for (y, r, k) in SETTLE {
         e = e.union(glow_reach(0.0, y, r, k * rgl));
     }
@@ -216,17 +206,17 @@ fn extent(o: &Opts) -> Extent {
     let hull = |a: [f64; 2], b: [f64; 2]| [a[0].min(b[0]), a[1].max(b[1])];
     for l in launches.iter().skip(if spray > 0.0 { 0 } else { 1 }) {
         let (fly, x, z) = drops_reach(SY, G, DRAG, l);
-        e = e.union(fly).union(halo_reach(fly, DROP_PX, sg));
+        e = e.union(fly);
         (lx, lz) = (hull(lx, x), hull(lz, z));
     }
     // the big ones split into small ones where they land
     let (fly, x, z) = drops_reach(SY, G, DRAG, &thrown(lx, lz, [SPLIT_H; 2], SPLIT_V, SPLIT_VH, 1.0, SMALL_LIFE));
-    e = e.union(fly).union(halo_reach(fly, DROP_PX, sg));
+    e = e.union(fly);
     (lx, lz) = (hull(lx, x), hull(lz, z));
     // and make a ring and a plink where they land
     let land_ring = sweep(ring_reach(0.0, 0.0, LAND_R.0 + LAND_R.1 * SIZE_MAX, SY, 0.0), lx, [lz[0] * SY, lz[1] * SY]);
     let plink = sweep(rect([0.0; 2], [-PLINK_H - 1.0, 0.0]).grow(0.5), lx, [lz[0] * SY, lz[1] * SY]);
-    e = e.union(land_ring).union(halo_reach(land_ring, RINGS_PX, rgl)).union(plink).union(halo_reach(plink, PLINK_PX, sg));
+    e = e.union(land_ring).union(plink);
     // the mist, flecks and stars
     let hp = jet_h(PINCH, jk);
     if mist > 0.0 {
@@ -237,10 +227,10 @@ fn extent(o: &Opts) -> Extent {
     if flakes > 0.0 {
         let (x, y) = ([-FLAKE_AT, FLAKE_AT], [-FLAKE_UP[1] - FLAKE_AT * SY, -FLAKE_UP[0] + FLAKE_AT * SY]);
         let f = flake(&Fly::over(x, y, both(FLAKE_VX), up(FLAKE_VY), FLAKE_LIFE[1]));
-        e = e.union(f).union(halo_reach(f, FLAKE_PX, sg));
+        e = e.union(f).union(f);
     }
     let star = twinkle(&Fly::over(STAR.x, up(STAR.y), STAR.vx, STAR.vy, STAR.life[1]), STAR.size[1]);
-    e.union(star).union(halo_reach(star, STAR_PX, sg))
+    e.union(star)
 }
 
 struct Spike {

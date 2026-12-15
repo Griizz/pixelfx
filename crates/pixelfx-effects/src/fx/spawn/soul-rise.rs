@@ -1,7 +1,7 @@
 // The pale ghost of the body and the motes it sheds follow Sprite Fusion's open-source movement and heal
 // (https://www.spritefusion.com/pixel-art-vfx/movement), MIT License, Copyright (c) 2026 Hugo Duprez.
 use super::lib_::{body_of, rim_of, Body, RimPx};
-use pixelfx::core::bounds::{cell_box, ellipse_reach, glow_reach, halo_reach, mote, twinkle, Fly};
+use pixelfx::core::bounds::{cell_box, ellipse_reach, glow_reach, mote, twinkle, Fly};
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -79,13 +79,9 @@ const GONE: f64 = 2.55;
 
 // what reaches: the ghost (the body stretched and lifted, a tail below, swaying, its rim a cell wider), the release
 // ring, the stars off the rim, and the motes shed on the way up
-// the pixels one block of the halo's cells can hold: the ghost (a share of the body), the ring, a star's cross
 const STRETCH: f64 = 0.22;
 const RING_BASE: f64 = 6.0;
 const RING_FLAT: f64 = 0.18;
-const GHOST_PX: f64 = 0.5;
-const RING_PX: f64 = 40.0;
-const STAR_PX: f64 = 9.0;
 const BACK_GLOW: (f64, f64) = (26.0, 0.3);
 const FLARE_VX: f64 = 20.0;
 const FLARE_UP: [f64; 2] = [20.0, 60.0];
@@ -148,24 +144,24 @@ fn extent(o: &Opts) -> Extent {
         [js::min(v, up), js::max(v, up)]
     };
     let sway = [a.x - swing, a.x + a.w + swing];
-    let (soul_k, motes_k, ring_k) = (o.num("soul_glow"), o.num("motes_glow"), o.num("ring_glow"));
+    let soul_k = o.num("soul_glow");
     let ghost = cell_box(sway[0] - 2.0, rise(a.y)[0], sway[1] + 2.0, rise(a.y + a.h + tail)[1]).grow(1.0);
     let ring = RING_BASE + o.num("reach");
     let rings = ellipse_reach(0.0, 0.0, ring, ring * RING_FLAT);
     let mut e = ghost.union(rings).union(glow_reach(0.0, -1.0, BACK_GLOW.0, BACK_GLOW.1 * soul_k));
     // the ghost, the ring, the stars and the motes light the scene
-    e = e.union(halo_reach(ghost, GHOST_PX * a.w * a.h, soul_k)).union(halo_reach(rings, RING_PX, ring_k));
+    e = e.union(ghost).union(rings);
     if o.num("flare") > 0.0 {
         let f = Fly::over([a.x, a.x + a.w], [a.y, a.y + a.h], [-FLARE_VX, FLARE_VX], [-FLARE_UP[1], -FLARE_UP[0]], FLARE_LIFE);
         let part = twinkle(&f, FLARE_SIZE);
-        e = e.union(part).union(halo_reach(part, STAR_PX * o.num("flare"), motes_k));
+        e = e.union(part);
     }
     if o.num("motes") > 0.0 {
         let (top, low) = (rise(a.y)[0], rise(a.y + a.h)[1]);
         let f = Fly::over(sway, [top, low], [-MOTE_VX, MOTE_VX], [-MOTE_UP[1], -MOTE_UP[0]], MOTE_LIFE);
         let mut m = mote(&f, MOTE_SIZE).union(twinkle(&f, MOTE_SIZE));
         m.t = js::min(m.t, MOTE_CEIL + 2.5 * MOTE_LIFE * MOTE_LIFE + 7.0);
-        e = e.union(m).union(halo_reach(m, STAR_PX * 2.0, motes_k));
+        e = e.union(m).union(m);
     }
     e
 }

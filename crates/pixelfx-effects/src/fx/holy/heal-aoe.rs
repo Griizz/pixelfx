@@ -1,5 +1,5 @@
 use super::lib_::{back_peak, oval, plus, sparkle_reach};
-use pixelfx::core::bounds::{ellipse_reach, ember, halo_reach, mote, reach, twinkle, Fly};
+use pixelfx::core::bounds::{ellipse_reach, ember, mote, reach, twinkle, Fly};
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -39,18 +39,13 @@ const SY: f64 = 0.2;
 const SEED: f64 = 0.3;
 // plus signs rise `RISE`, sway `SWAY`, are up to `PLUS_L` long (before the pop's overshoot and the plus size); the
 // ring's crest blades stand `CREST.0 + CREST.1` high; the light the ring's wash throws on the floor, which no pixel
-// carries; the pixels that can sit within one block of the halo's cells: the ring, the plus signs, the seed with its
-// flare and jet, a streak, a mote or a star
+// carries
 const RISE: [f64; 2] = [18.0, 34.0];
 const SWAY: f64 = 1.5;
 const PLUS_L: f64 = 4.0;
 const POP_S: f64 = 2.6;
 const SPROUT_ARM: f64 = 3.0;
 const WASH: f64 = 0.32;
-const RING_PX: f64 = 300.0;
-const PLUS_PX: f64 = 40.0;
-const SEED_PX: f64 = 80.0;
-const BIT_PX: f64 = 6.0;
 const CREST: [f64; 2] = [1.0, 4.0];
 const RIDER_ARM: f64 = 3.0;
 // the seed: sparkle arm `SEED_ARM.0 + SEED_ARM.1`, flare `FLARE`, at y -3; the gather of streaks from `GATHER` out and
@@ -88,27 +83,25 @@ const MIST_LIFE: [f64; 2] = [0.5, 1.0];
 fn extent(o: &Opts) -> Extent {
     let (reach_o, ring_w, rise_k, plus_size) = (o.num("reach"), o.num("ring_width"), o.num("rise"), o.num("plus_size"));
     let ring = ellipse_reach(0.0, 0.0, reach_o + ring_w, (reach_o + ring_w) * SY);
-    let (rg, pg, sg) = (o.num("ring_glow"), o.num("plus_signs_glow"), o.num("seed_glow"));
-    let lit = |src: Extent, px: f64, k: f64| src.union(halo_reach(src, px, k));
     let crest = Extent::new(0.0, CREST[0] + CREST[1], 0.0, 0.0);
     let rim = |e: Extent, m: Extent| Extent::new(e.l + m.l, e.t + m.t, e.r + m.r, e.b + m.b);
-    let mut e = lit(rim(ellipse_reach(0.0, 0.0, reach_o + ring_w, (reach_o + ring_w) * SY), crest).union(ring), RING_PX, rg);
+    let mut e = rim(ellipse_reach(0.0, 0.0, reach_o + ring_w, (reach_o + ring_w) * SY), crest).union(ring);
     e = e.union(rim(ellipse_reach(0.0, 0.0, reach_o, reach_o * SY), reach(0.0, 0.0, RIDER_ARM * 2.0 + 4.0)));
     let l = js::round(PLUS_L * back_peak(POP_S) * plus_size);
     let g = js::max(l + 1.0, js::round(SPROUT_ARM) + 1.0) + 0.5;
     let (sx, sy) = (reach_o + SWAY + g, reach_o * SY);
-    e = e.union(lit(Extent::new(sx, sy + 2.0 + RISE[1] * rise_k + g, sx, sy - 2.0 + g), PLUS_PX, pg));
+    e = e.union(Extent::new(sx, sy + 2.0 + RISE[1] * rise_k + g, sx, sy - 2.0 + g));
     let dew = Fly::at(0.0, -1.0, DEW_LIFE[1]).x(-reach_o - DEW_X, reach_o + DEW_X).y(-reach_o * SY, reach_o * SY).speed([-DEW_VX, DEW_VX], [-DEW_VY[1], -DEW_VY[0]]);
-    e = e.union(lit(twinkle(&dew, DEW_SIZE[1]), BIT_PX, pg));
+    e = e.union(twinkle(&dew, DEW_SIZE[1]));
     let mist = Fly::at(0.0, -1.0, MIST_LIFE[1]).x(-reach_o, reach_o).y(-reach_o * SY, reach_o * SY).speed([-MIST_VX, MIST_VX], [-MIST_VY[1], -MIST_VY[0]]);
-    e = e.union(lit(ember(&mist, 1.0), BIT_PX, rg));
-    e = e.union(lit(sparkle_reach(0.0, -3.0, SEED_ARM[0] + SEED_ARM[1]).union(reach(0.0, -3.0, FLARE)), SEED_PX, sg));
+    e = e.union(ember(&mist, 1.0));
+    e = e.union(sparkle_reach(0.0, -3.0, SEED_ARM[0] + SEED_ARM[1]).union(reach(0.0, -3.0, FLARE)));
     let gather = Extent::new(GATHER[1], GATHER[1] * SY + GATHER_LIFT[1], GATHER[1], GATHER[1] * SY).grow(7.5);
     let jet = Extent::new(JET_W + 0.5, JET[0] + JET[1] + JET[2] + js::max(1.0, js::round(JET_ARM[0] + JET_ARM[1])) + 1.5, JET_W + 0.5, 2.5);
-    e = e.union(lit(gather, BIT_PX, sg)).union(lit(jet, SEED_PX, sg));
+    e = e.union(gather).union(jet);
     let spurt = Fly::at(0.0, 0.0, SPURT_LIFE[1]).x(-SPURT_X, SPURT_X).y(-SPURT_Y[1], -SPURT_Y[0]).speed([-SPURT_VX, SPURT_VX], [-SPURT_VY[1], -SPURT_VY[0]]);
     let stars = Fly::at(0.0, -3.0, STAR_LIFE[1]).speed([-STAR_V[1], STAR_V[1]], [-STAR_V[1], 0.0]);
-    e.union(lit(mote(&spurt, SPURT_SIZE[1]).union(twinkle(&stars, STAR_SIZE[1])), BIT_PX, sg))
+    e.union(mote(&spurt, SPURT_SIZE[1]).union(twinkle(&stars, STAR_SIZE[1])))
 }
 
 struct Site {

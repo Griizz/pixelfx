@@ -1,7 +1,7 @@
 // The flutter (a swing that slows at its ends, a tilt that follows it, a paper flip that shows the back) adapts
 // Sprite Fusion's open-source falling leaves (https://www.spritefusion.com/pixel-art-vfx/falling-leaves),
 // MIT License, Copyright (c) 2026 Hugo Duprez.
-use pixelfx::core::bounds::{box_reach, halo_reach, reach, rect, smoke, spark, Fly};
+use pixelfx::core::bounds::{box_reach, reach, rect, smoke, spark, Fly};
 use pixelfx::core::*;
 
 pub static EFFECT: Effect = Effect {
@@ -61,9 +61,6 @@ const BIT_SPEED: [f64; 2] = [200.0, 380.0];
 const BIT_AIR: [f64; 3] = [3.4, 140.0, 40.0];
 const BIT_CARD: [f64; 2] = [3.0, 4.6];
 const BIT_AMP: f64 = 12.0;
-// the most pixels that sit within one block of the halo's cells: the paper bits that face the light, a bang's sparks
-const PAPER_PX: f64 = 40.0;
-const BANG_PX: f64 = 40.0;
 const RIB_SPREAD: f64 = 0.25;
 const RIB_SPEED: [f64; 2] = [220.0, 330.0];
 const RIB_AIR: [f64; 3] = [3.0, 120.0, 35.0];
@@ -222,7 +219,6 @@ fn extent(o: &Opts) -> Extent {
     let card = reach(0.0, 0.0, js::hypot(BIT_CARD[0] / 2.0 + 0.2, BIT_CARD[1] / 2.0) + 1.0);
     // the tail trails the head along its path and hangs from it: inside the head's box, bar the curl and the 2nd line
     let tail = reach(0.0, 0.0, WOBBLE + 2.0);
-    let (pg, bg) = (o.num("paper_glow"), o.num("bang_glow"));
     let mut e = Extent::ZERO;
     for pp in &POPPERS {
         let (ca, sa) = (js::cos(pp.a), js::sin(pp.a));
@@ -238,7 +234,7 @@ fn extent(o: &Opts) -> Extent {
         }
         let (mx, my) = (pp.x + ca * CONE[0], pp.y + sa * CONE[0]);
         let flash = reach(pp.x + ca * BANG_SPARKLE[0], pp.y + sa * BANG_SPARKLE[0], BANG_SPARKLE[1] + 1.0);
-        e = e.union(flash).union(halo_reach(flash, BANG_PX, bg));
+        e = e.union(flash);
         if o.num("smoke") > 0.0 {
             let (vx, vy) = ([ca * 20.0, ca * SMOKE[0]], [sa * 20.0, sa * SMOKE[0]]);
             let f = Fly::over([mx; 2], [my; 2], [vx[0].min(vx[1]) - SMOKE[1], vx[0].max(vx[1]) + SMOKE[1]], [vy[0].min(vy[1]), vy[0].max(vy[1])], SMOKE[2]);
@@ -247,12 +243,12 @@ fn extent(o: &Opts) -> Extent {
         if o.num("sparks") > 0.0 {
             let f = Fly::at(mx, my, SPARKS[2]).polar([pp.a - SPARKS[0], pp.a + SPARKS[0]], [SPARKS[3], SPARKS[1]]);
             let sparks = spark(&f, 0.0);
-            e = e.union(sparks).union(halo_reach(sparks, BANG_PX, bg));
+            e = e.union(sparks);
         }
         let from = [mx, my];
         if o.num("paper") > 0.0 {
             let paper = thrown(from, [pp.a - spread, pp.a + spread], [BIT_SPEED[0] * force, BIT_SPEED[1] * force], BIT_AIR, BIT_AMP * flutter).plus(card);
-            e = e.union(paper).union(halo_reach(paper, PAPER_PX, pg));
+            e = e.union(paper);
         }
         if o.num("streamers") > 0.0 {
             e = e.union(thrown(from, [pp.a - RIB_SPREAD, pp.a + RIB_SPREAD], [RIB_SPEED[0] * force, RIB_SPEED[1] * force], RIB_AIR, RIB_AMP * flutter).plus(tail));
