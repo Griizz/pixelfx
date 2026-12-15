@@ -294,7 +294,8 @@ fn glow_def(c: &syn::ExprCall) -> Option<ControlDef> {
         Some(MetaValue::Str(t)) => Some(t),
         _ => None,
     };
-    Some(ControlDef { key: arg(0)?, label: "Glow".into(), group: arg(1)?, help: "How strongly this glows (bloom); off removes it.".into(), kind: ControlKind::Glow })
+    let glow = pixelfx::core::fx::Control::glow("", "");
+    Some(ControlDef { key: arg(0)?, label: glow.label.into(), group: arg(1)?, help: glow.help.into(), kind: ControlKind::Glow })
 }
 
 fn control_def(e: &Expr) -> Option<ControlDef> {
@@ -404,7 +405,8 @@ mod tests {
         .unwrap();
         let got: Vec<(&str, &str, &str, &ControlKind)> = m.controls.iter().map(|c| (c.key.as_str(), c.label.as_str(), c.group.as_str(), &c.kind)).collect();
         assert_eq!(got, [("a_glow", "Glow", "A", &ControlKind::Glow), ("plasma_ball_glow", "Glow", "Plasma ball", &ControlKind::Glow)]);
-        assert_eq!(m.controls[1].help, "How strongly this glows (bloom); off removes it.");
+        assert_eq!(m.controls[1].help, pixelfx::core::fx::Control::glow("", "").help);
+        assert!(!m.controls[1].help.is_empty());
     }
 
     #[test]

@@ -141,6 +141,9 @@ const GLOW_REACH: i32 = 40;
 const LEVEL_REACH: [i32; GLOW_LEVELS] = [LEVEL0_REACH, 8, 16, GLOW_REACH];
 /// The first level is lit only within this many art pixels of an emitting one (4 texels of its kernel at 2 per pixel).
 const LEVEL0_REACH: i32 = 2;
+/// Art pixels of canvas a flat sheet needs around the drawing for the bloom not to be cut at the edge: the reach of
+/// the coarsest glow level.
+pub const BLOOM_MARGIN: usize = GLOW_REACH as usize;
 
 /// The sRGB transfer function, 8-bit values to linear light and back, from `js::pow` so every platform has the same.
 struct Srgb {
@@ -313,7 +316,8 @@ fn blur(src: &[[f32; 3]], w: usize, h: usize) -> Vec<[f32; 3]> {
 /// What Godot's glow adds to each pixel of `f` (the colour layers `layers`), as linear light: the emitting pixels'
 /// own boost and the four glow levels around them (see `GLOW_ZOOM`). `base` is the frame as the layers and raw light
 /// make it without any of this (RGBA bytes over the background, `f.w * f.h * 4`), which the first glow level
-/// thresholds together with the boost. `None` when nothing emits.
+/// thresholds together with the boost. `layers` are in draw order: a colour layer's boost is covered by the layers
+/// after it, by their alpha. `None` when nothing emits.
 pub(crate) fn bloom(f: &Frame, layers: &[Layer], base: &[u8]) -> Option<Vec<[f32; 3]>> {
     let sources: Vec<(Layer, Rect, Vec<u8>)> = layers
         .iter()
@@ -338,13 +342,16 @@ pub(crate) fn bloom(f: &Frame, layers: &[Layer], base: &[u8]) -> Option<Vec<[f32
     let mut boost = vec![[0.0f32; 3]; ew * eh];
     for (layer, r, bytes) in &sources {
         let px = f.pixels(*layer);
+        // Godot adds a layer's glow right after its colour, so the colour layers above cover it by their alpha
+        let above: Vec<&[u32]> = layers[layers.iter().position(|l| l == layer).map_or(0, |i| i + 1)..].iter().map(|&l| f.pixels(l)).filter(|p| !p.is_empty()).collect();
         for (row, bytes) in bytes.chunks_exact(r.w as usize).enumerate() {
             let y = r.y + row as i32;
             for (j, &b) in bytes.iter().enumerate().filter(|(_, b)| **b > 0) {
                 let x = r.x + j as i32;
                 let c = px[y as usize * f.w + x as usize];
                 let lin: [f32; 3] = std::array::from_fn(|i| t.linear[((c >> (8 * i)) & 255) as usize]);
-                let k = decode(b) * EMIT_SCALE * ((c >> 24) & 255) as f32 / 255.0 / lin[0].max(lin[1]).max(lin[2]).max(HUE_FLOOR);
+                let uncovered: f32 = above.iter().map(|p| 1.0 - (p[y as usize * f.w + x as usize] >> 24) as f32 / 255.0).product();
+                let k = decode(b) * EMIT_SCALE * ((c >> 24) & 255) as f32 / 255.0 * uncovered / lin[0].max(lin[1]).max(lin[2]).max(HUE_FLOOR);
                 let d = &mut boost[(y - ey) as usize * ew + (x - ex) as usize];
                 for i in 0..3 {
                     d[i] += lin[i] * k;
@@ -624,5 +631,28 @@ mod tests {
         };
         assert!(lit(&[Layer::Front]) > 0);
         assert_eq!(lit(&[Layer::Base, Layer::Back]), 0);
+    }
+
+    /// What `bloom` adds at (8, 8) for a lone emitting pixel there on Base under a plain pixel of `cover` on Front.
+    fn boost_under(cover: Option<u32>) -> f32 {
+        let mut f = create_split_frame(16, 16, 0, 0);
+        let mut p = painter_for(&mut f);
+        p.on(Layer::Base);
+        p.glowing(1.0, |p| p.px(8.5, 8.5, BLUE));
+        if let Some(c) = cover {
+            p.on(Layer::Front);
+            p.px(8.5, 8.5, c);
+        }
+        let out = bloom(&f, &[Layer::Back, Layer::Base, Layer::Front], &vec![0; 16 * 16 * 4]).unwrap();
+        out[8 * 16 + 8].iter().sum()
+    }
+
+    #[test]
+    fn a_colour_layer_above_covers_the_boost_of_a_layer_below_by_its_alpha() {
+        let open = boost_under(None);
+        assert!(open > 0.0);
+        assert_eq!(boost_under(Some(0xff30_3030)), 0.0, "an opaque pixel hides it");
+        let half = boost_under(Some(0x8030_3030));
+        assert!((half - open * (1.0 - 128.0 / 255.0)).abs() < open * 1e-4, "half covered: {half} of {open}");
     }
 }

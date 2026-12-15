@@ -4,11 +4,11 @@
 use super::png::{encode_png, encode_png_gray};
 use pixelfx::core::act::act_timing;
 use pixelfx::core::bake::{holds, Bake};
-use pixelfx::core::emission::layer_emit;
+use pixelfx::core::emission::{layer_emit, BLOOM_MARGIN};
 use pixelfx::core::fx::{clamp_u8, composite_layers, Bg, Effect, Frame};
 use pixelfx::core::js::{self, Json};
 use pixelfx::core::painter::Layer;
-use pixelfx::core::render::{Crop, Rendered};
+use pixelfx::core::render::{render_frames, Crop, RenderOpts, Rendered};
 use std::collections::HashMap;
 use std::io::Write;
 use std::path::Path;
@@ -482,14 +482,24 @@ pub fn sheet_grid(n: usize, w: usize, h: usize) -> (usize, usize) {
 /// whole canvas.
 pub fn sprite_sheet(id: &str, fx: &Effect, r: &Rendered, name: &str, fit: bool) -> (Vec<u8>, Json) {
     let (fps, n) = (r.fps, r.frames.len());
-    let crop = if fit { Crop::fit(r.w, r.h, r.pivot, r.frames.iter().map(|f| f.clear.as_slice())) } else { Crop::whole(r.w, r.h) };
+    // `pivot` leaves the margin out; the crop and the sheet's pivot work in canvas pixels
+    let origin = [r.pivot[0] + r.margin as f64, r.pivot[1] + r.margin as f64];
+    let crop = if fit { Crop::fit(r.w, r.h, origin, r.frames.iter().map(|f| f.clear.as_slice())) } else { Crop::whole(r.w, r.h) };
     let (w, h) = (crop.w, crop.h);
     let (cols, rows) = sheet_grid(n, w, h);
     let mut img = Canvas::new(cols * w, rows * h, [0, 0, 0, 0]);
     for (i, f) in r.frames.iter().enumerate() {
         img.paste(&crop.rgba(&f.clear, r.w), w, h, ((i % cols) * w) as i64, ((i / cols) * h) as i64);
     }
-    (img.png(), sheet_json(id, fx, w, h, fps, n, name, &format!("{name}.png"), crop.pivot(r.pivot), None))
+    (img.png(), sheet_json(id, fx, w, h, fps, n, name, &format!("{name}.png"), crop.pivot(origin), None))
+}
+
+/// A flat sheet of `fx` as `opts` render it: the canvas grows by `BLOOM_MARGIN` on every side so the bloom the sheet
+/// holds isn't cut at the canvas edge, and the crop then keeps what is drawn. Also gives the frames it was cut from.
+pub fn flat_sheet(id: &str, fx: &'static Effect, opts: &RenderOpts, name: &str) -> (Rendered, Vec<u8>, Json) {
+    let r = render_frames(fx, &RenderOpts { margin: Some(BLOOM_MARGIN), ..opts.clone() });
+    let (png, json) = sprite_sheet(id, fx, &r, name, true);
+    (r, png, json)
 }
 
 /// The JSON of a sprite sheet whose image is `image`; `layers` goes in as `meta.pixelfx.layers`.
@@ -788,6 +798,30 @@ mod tests {
         let title = contact_title("fire/torch", fx, &r);
         assert!(title.starts_with("fire/torch  7x5  "), "{title}");
         assert!(title.contains("0F @12"), "{title}");
+    }
+
+    #[test]
+    fn a_flat_sheet_keeps_the_bloom_of_an_emitter_at_the_edge_of_the_canvas() {
+        use super::super::png::decode_png;
+        use pixelfx::core::fx::{CanvasSpec, Geometry, Meta, Opts};
+        use pixelfx::core::painter::Painter;
+        fn draw(p: &mut Painter<'_>, _t: f64, _o: &Opts) {
+            p.glowing(1.0, |p| {
+                for j in 0..9 {
+                    for i in 0..9 {
+                        p.px(f64::from(i) + 0.5, f64::from(j) + 0.5, 0xff00_00ff);
+                    }
+                }
+            });
+        }
+        static EDGE: Effect = Effect {
+            meta: Meta { name: "edge", duration: 0.0, canvas: CanvasSpec::Fixed(|_| Geometry { size: [9.0, 9.0], origin: [0.0, 0.0] }), ..Meta::DEFAULT },
+            draw: Some(draw),
+            ..Effect::EMPTY
+        };
+        let (_, png, _) = flat_sheet("t/edge", &EDGE, &RenderOpts { bg: Some("none".into()), ..Default::default() }, "edge");
+        let (w, h, _) = decode_png(&png).unwrap();
+        assert!(w > 9 + 8 && h > 9 + 8, "the bloom reaches past the 9 x 9 canvas, got {w}x{h}");
     }
 
     #[test]

@@ -1765,11 +1765,15 @@ mod tests {
         let on = draw(&ps, 1.0);
         assert!(emitting(&on) > 0);
         assert_eq!(lit_count(&on), 0, "no raw glow beside the pixels");
-        // no spark pixels' strength (kind off) means no emission, and scope strength 0 is the same
+        // scope strength 0 records no emission and draws the same colour
+        let zero = draw(&ps, 0.0);
+        assert_eq!(emitting(&zero), 0);
+        assert_eq!(zero.color, on.color);
+        // so does a kind with its glow off
         ps.glow[P::SPARK as usize] = 0.0;
         let off = draw(&ps, 1.0);
         assert_eq!(emitting(&off), 0);
-        assert_eq!(off.color, draw(&ps, 0.0).color);
+        assert_eq!(off.color, on.color);
         // outside a scope it opens its own at strength 1
         let bare = scene(|p| ps_with(vec![mid(P::SPARK)]).draw(p, None));
         assert_eq!((&bare.color, emissions(&bare)), (&on.color, emissions(&on)));

@@ -90,7 +90,7 @@ narrower one. Studio will read the zoom from the project's settings; until then 
 `layers.png` shows the layers apart, each emitting layer's emission, and everything put together (its LAYERED and
 ONE SHEET rows, like the contact sheets, include the bloom the previews add).
 
-For simpler games one sheet is enough: `--flat` bakes everything into `frost-nova.png` (no emission sheet; glow shows only as the color it was drawn in).
+For simpler games one sheet is enough: `--flat` bakes everything into `frost-nova.png` (no emission sheet; the preview bloom is baked in, and the canvas grows to hold it).
 `pixelfx sheets` exports the whole library to `sheets/` (`--flat` there too).
 
 Any effect takes a `palette` (a dark-to-bright ramp of hex colors), so a fire can burn blue and a heal can glow
