@@ -3,7 +3,7 @@
 use super::act::Act;
 use super::actor::{stock_actor, Actor};
 use super::color::{fit, hex, to_hex};
-use super::emission::bloom;
+use super::emission::{bloom, light_up};
 use super::extent::Extent;
 use super::js::{self, Json};
 use super::math::{clamp01, Rect};
@@ -814,10 +814,12 @@ pub fn clamp_u8(x: f64) -> u8 {
 /// Color over a background, plus light, into RGBA bytes (w * h * 4). What the colour emits (`Frame::emission`) adds
 /// the bloom a game's glow would (`emission::bloom`).
 pub fn composite<'o>(f: &Frame, out: &'o mut [u8], bg: Bg, light_k: f64) -> &'o mut [u8] {
-    let bloom = bloom(f, &[f.layer()]);
     for i in 0..f.w * f.h {
-        let px = mix_px(f.color[i], f.light[i] & 0xffffff, bloom_at(&bloom, i), bg_at(bg, i), light_k);
+        let px = mix_px(f.color[i], f.light[i] & 0xffffff, bg_at(bg, i), light_k);
         out[i * 4..i * 4 + 4].copy_from_slice(&px);
+    }
+    if let Some(add) = bloom(f, &[f.layer()], out) {
+        light_up(out, &add);
     }
     out
 }
@@ -831,16 +833,10 @@ fn bg_at(bg: Bg, i: usize) -> Option<u32> {
     }
 }
 
-/// The bloom to add at pixel `i`: none where it is too faint to change a byte.
-#[inline]
-fn bloom_at(bloom: &Option<Vec<[f32; 3]>>, i: usize) -> Option<[f32; 3]> {
-    bloom.as_ref().map(|b| b[i]).filter(|b| b.iter().any(|&v| v >= 0.5))
-}
-
 /// One pixel of `composite`: color c over the background (None: transparent), plus light l (rgb only) and bloom
 /// (0..=255 per channel, added like light but not scaled by `light_k`).
 #[inline]
-fn mix_px(c: u32, l: u32, bloom: Option<[f32; 3]>, bg: Option<u32>, light_k: f64) -> [u8; 4] {
+fn mix_px(c: u32, l: u32, bg: Option<u32>, light_k: f64) -> [u8; 4] {
     let (mut r, mut g, mut b, mut a);
     let ca = c >> 24;
     let ch = |v: u32, s: u32| ((v >> s) & 255) as f64;
@@ -861,11 +857,10 @@ fn mix_px(c: u32, l: u32, bloom: Option<[f32; 3]>, bg: Option<u32>, light_k: f64
         b = ch(c, 16);
         a = ca as f64;
     }
-    if l != 0 || bloom.is_some() {
-        let [er, eg, eb] = bloom.map_or([0.0; 3], |b| b.map(f64::from));
-        let lr = ch(l, 0) * light_k + er;
-        let lg = ch(l, 8) * light_k + eg;
-        let lb = ch(l, 16) * light_k + eb;
+    if l != 0 {
+        let lr = ch(l, 0) * light_k;
+        let lg = ch(l, 8) * light_k;
+        let lb = ch(l, 16) * light_k;
         if a < 255.0 {
             // over transparency: premultiply what's there, add the light, divide by the new alpha
             let pa = a / 255.0;
@@ -908,11 +903,13 @@ pub fn composite_layers<'o>(f: &Frame, out: &'o mut [u8], bg: Bg, show: &[Layer]
     let colors: Vec<&[u32]> = Layer::COLORS.iter().filter(|l| show.contains(l)).map(|&l| f.pixels(l)).filter(|b| !b.is_empty()).collect();
     let light = show.contains(&Layer::Light);
     let shown: Vec<Layer> = Layer::COLORS.iter().copied().filter(|l| show.contains(l)).collect();
-    let bloom = bloom(f, &shown);
     for i in 0..f.w * f.h {
         let c = colors.iter().fold(0, |d, b| over(d, b[i]));
         let l = if light { f.light[i] & 0xffffff } else { 0 };
-        out[i * 4..i * 4 + 4].copy_from_slice(&mix_px(c, l, bloom_at(&bloom, i), bg_at(bg, i), 1.0));
+        out[i * 4..i * 4 + 4].copy_from_slice(&mix_px(c, l, bg_at(bg, i), 1.0));
+    }
+    if let Some(add) = bloom(f, &shown, out) {
+        light_up(out, &add);
     }
     out
 }

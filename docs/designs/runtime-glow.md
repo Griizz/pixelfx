@@ -11,7 +11,7 @@ The library's point is many effects. The halo bakes glow into an RGBA light shee
 | Topic | Decision |
 |---|---|
 | Emission format | One **R8 emission-strength plane per colour layer** (Back, Base, Front), same rect and page layout as that layer's colour sheet. 0 = does not emit. Colour comes from the colour sheet. ¼ of an RGBA light sheet, and only where something emits. |
-| Bloom | Godot's **built-in 2D glow**: project `rendering/viewport/hdr_2d = true`, a `WorldEnvironment` with glow enabled. The layer shader writes `colour × (1 + strength · EMIT_SCALE)`; values above the glow threshold bloom. |
+| Bloom | Godot's **built-in 2D glow**: project `rendering/viewport/hdr_2d = true`, a `WorldEnvironment` with glow enabled. The layer shader adds `hue · strength · EMIT_SCALE` to the colour; values above the glow threshold bloom. |
 | Source-less lights | Kept: the **Light layer stays**, only for raw lights (`Painter::add/light/glow*`, `sim::Lights`, act after-images). Effects without them bake no light sheet. |
 | Branch | Continue on `feature/rework-glow`. The `glowing` scopes, per-group Glow controls and the port of all effects stay; only how emission becomes light changes. |
 
@@ -27,7 +27,7 @@ The library's point is many effects. The halo bakes glow into an RGBA light shee
 - **Sheets and metadata.** CLI writes `<id>.<layer>.emit.png` (grey) next to each colour layer that emits; `layers_json` gains `"emit": "<file>"` on those layers. `layers.png` gets an emission row.
 - **Baker.** `LayerPixels` carries an optional emission plane; `SheetLayout` packs it on a companion page with the colour page's layout; page bytes become `w·h·bpp`; the VRAM budget counts both.
 - **Godot plugin.** RD and RS routes create R8 companion textures. The colour-layer material samples the emission texture at the same UV and boosts `COLOR.rgb`. Docs state the project settings a game needs (`hdr_2d`, WorldEnvironment glow, threshold). Without HDR the boost clamps, and the effect looks as it does with glow off, only brighter.
-- **Previews.** CLI contact sheets, `composite`, Studio and the wasm gallery apply a CPU bloom that approximates Godot's glow (separable blur over `colour × strength`, added), so previews match the game. This is preview-only and never baked into sheets.
+- **Previews.** CLI contact sheets, `composite`, Studio and the wasm gallery apply a CPU model of Godot's 2D glow (the contract below), so previews match the game. This is preview-only and never baked into sheets.
 - **Goldens.** Light sheets disappear for effects without raw lights; emission sheets get goldens; composited images change (previews use the CPU bloom).
 
 ## Gate result (2026-12-15, accepted)
@@ -42,13 +42,13 @@ Fixes adopted:
 - **Isolated-pixel boost at bake time:** `s' = min(EMIT_MAX, s · min(BOOST_MAX, (1 / coverage)^GAMMA))`, where `coverage` is the share of emitting pixels in the 5×5 window around the pixel. Defaults: `GAMMA = 0.5`, `BOOST_MAX = 3`. Sparks bloom; solid areas don't change. Applied when a frame's emission is output, never while drawing.
 - Godot settings that looked right: WorldEnvironment glow, additive, threshold 1.0, intensity 1.0, strength 1.0, bloom 0, `hdr_scale` 2.0, levels 0–3 on, 4–6 off.
 
-CPU preview bloom (KernelBench, `/tmp/kernel-bench/`): accumulate the emission light of a whole frame once, then blur it once per frame. On the 12 test effects the halo cost 16.8 ms, and this costs 11.6/13.5/16.5 ms (sum of mean ms/frame) at radius 8/24/48. Blurring once per glow scope instead costs up to 11× more on sparse, wide effects (confetti). Previews blur once per frame.
+CPU preview bloom (KernelBench, `/tmp/kernel-bench/`): accumulate the emission light of a whole frame once, then blur it once per frame. On the 12 test effects the halo cost 16.8 ms, and this costs 11.6/13.5/16.5 ms (sum of mean ms/frame) at radius 8/24/48. Blurring once per glow scope instead costs up to 11× more on sparse, wide effects (confetti). Previews blur once per frame. The preview now follows Godot's own glow chain (see Contracts) instead of a box-blur approximation; on the 10 comparison effects it costs about 1.6× the old preview (1.6 ms against 1.0 ms mean per frame, release).
 
 ## Contracts
 
 - `EMIT_MAX = 2.0`. Sheet byte `u8 = round(clamp(s / EMIT_MAX, 0, 1) · 255)`, so 128 ≈ 1.0. `s` = the product of nested `glowing` strengths × the effect's `light` option (`Painter::light_k`), as the halo used.
 - Core bake output: `DrawnLayer { layer, rect, rgba, emit: Option<Vec<u8>> }`. `emit` has the same rect, 1 byte per px, boost applied, and is `None` when nothing in that layer emits this frame. Never set for `Layer::Light`.
-- Previews: `composite` and `composite_layers` add the CPU bloom from the colour layers' emission (same shader formula, a blur approximating Godot levels 0–3). Layer sheets never contain bloom. `--flat` sheets are composites for engines without a bloom pass, so they do include it, and their canvas grows to fit it.
+- Previews: `composite` and `composite_layers` model Godot 4.7.2's 2D glow with the demo's settings (`hdr_2d`, additive, intensity 1, strength 1, bloom 0, HDR threshold 1, scale 2, luminance cap 12, levels 0–3 at weight 1, bicubic upscale), in linear light and converted to sRGB at the end (`emission::bloom`, `lit_px`). Each emitting pixel adds `hue · s · EMIT_SCALE · alpha` to its own colour (it clips to white like the game); level 0 averages the image 2 × 2 (half the screen resolution, softens fireflies by `x / (1 + luma / 12)`), blurs it with the engine's 9-tap kernel and keeps `x · smoothstep(1, 3, max(x))` of the *blurred* result (so a lone pixel lights nothing around it); levels 1–3 average and blur the previous one; the four levels are summed with a cubic B-spline. Godot works at screen resolution, so the reach in art pixels depends on the zoom the game shows its art at: previews assume 4 screen pixels per art pixel (`GLOW_ZOOM`). Layer sheets never contain bloom. `--flat` sheets are composites for engines without a bloom pass, so they do include it, and their canvas grows to fit it. Left out: GPU float16 rounding and filtering, screen-edge clamping, and the sRGB-space alpha blend of translucent colour pixels, which Godot does in linear light.
 - Light layer: only raw lights (`Painter::add/light/glow*`, `sim::Lights`, act after-images). `halo.rs`, `Emit`, `shine`, `halo_reach`, `HALO_MAX` are deleted.
 
 ## Gate before the rework (done)

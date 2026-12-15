@@ -7,6 +7,7 @@
 //! light on screen with `bloom`; sheets never contain it.
 
 use super::fx::Frame;
+use super::js;
 use super::math::Rect;
 use super::painter::Layer;
 
@@ -99,11 +100,219 @@ fn boosted(plane: &[f32], w: usize, h: usize, r: Rect) -> Option<Vec<u8>> {
     any.then_some(out)
 }
 
-/// The light the emission of the colour layers `layers` of `f` throws around it, one RGB triple per pixel in the
-/// 0..=255 scale of the light buffer, blurred over the scales of a game's glow levels 0..=3. `None` when nothing
-/// emits. A pixel adds its hue, `rgb / max(brightest channel, HUE_FLOOR)`, times its boosted strength, `EMIT_SCALE` and
-/// its alpha (the shader's boost is premultiplied by it); the whole frame's is summed and blurred once.
-pub(crate) fn bloom(f: &Frame, layers: &[Layer]) -> Option<Vec<[f32; 3]>> {
+/// What Godot's 2D glow does with the strength sheets carry, as the demo's `WorldEnvironment` sets it up (4.7.2,
+/// Forward+, `rendering/viewport/hdr_2d`): glow on, additive, intensity 1, strength 1, bloom 0, HDR threshold 1, HDR
+/// scale 2, luminance cap 12, levels 0..=3 at weight 1 (the engine's `rendering/environment/glow/upscale_mode` is
+/// bicubic). Everything is linear light, `hdr_2d` blends and glows in linear and converts to sRGB at the very end.
+///
+/// 1. The glow pass of the layer shader adds `hue * strength * EMIT_SCALE * alpha` to the pixel (`hue` the linear
+///    colour over its brightest channel, at least `HUE_FLOOR`): bright pixels go past 1 and clip on the way out.
+/// 2. The glow takes the finished image, halves it by averaging 2 x 2 (level 0), softens bright spots against
+///    fireflies (`x / (1 + luma(x) / 12)`), blurs with a 9-tap gaussian, undoes the softening and keeps what is
+///    brighter than the threshold: `x * smoothstep(1, 3, max(x))`, at most 12 per channel. This is the only level that
+///    looks at brightness, and it looks at the *blurred* image, so a lone bright pixel does not glow.
+/// 3. Each next level averages the one before 2 x 2 and blurs it the same way. The final image adds the four levels,
+///    each sampled with a cubic B-spline.
+///
+/// Godot works at screen resolution. A game shows a pixel of art as `GLOW_ZOOM` screen pixels, so level 0 has two
+/// texels per art pixel and level 3 a quarter of one; the reach of the glow *in art pixels* depends on that zoom and
+/// the previews assume this one (the owner's comparison page uses it too).
+const GLOW_ZOOM: i32 = 4;
+/// Texels per art pixel of each level as `num / den`: level 0 is half the screen resolution, each level half of the one
+/// before. `GLOW_ZOOM` 4: 2, 1, 1/2, 1/4.
+const LEVEL_SCALE: [(i32, i32); GLOW_LEVELS] = [(2, 1), (1, 1), (1, 2), (1, 4)];
+const GLOW_LEVELS: usize = 4;
+/// A region of the frame is cut in cells of this many art pixels so every level's texels line up with them.
+const CELL: i32 = 4;
+/// Godot's glow kernel (`copy.glsl`, `MODE_GLOW`): taps at distance 0..=4 of a separable gaussian.
+const KERNEL: [f32; 5] = [0.2024, 0.1790, 0.1240, 0.0672, 0.0285];
+const LUMA: [f32; 3] = [0.299, 0.587, 0.114];
+/// `glow_hdr_luminance_cap` (the shader uses at least 6 for the firefly softening).
+const LUMINANCE_CAP: f32 = 12.0;
+/// `glow_hdr_threshold` and `glow_hdr_scale`: the first level keeps `smoothstep(threshold, threshold + scale, x)`.
+const HDR_THRESHOLD: f32 = 1.0;
+const HDR_SCALE: f32 = 2.0;
+/// How far from the emitting pixels (art pixels) the levels still have light worth a byte: the first level's tail, then
+/// the reach of the blur of each coarser one, and the cubic filter.
+const GLOW_REACH: i32 = 40;
+/// How far (art pixels) from the emitters each level has light worth keeping: its own kernel past the one before.
+const LEVEL_REACH: [i32; GLOW_LEVELS] = [LEVEL0_REACH, 8, 16, GLOW_REACH];
+/// The first level is lit only within this many art pixels of an emitting one (4 texels of its kernel at 2 per pixel).
+const LEVEL0_REACH: i32 = 2;
+
+/// The sRGB transfer function, 8-bit values to linear light and back, from `js::pow` so every platform has the same.
+struct Srgb {
+    linear: [f32; 256],
+    /// The linear value between code `k` and `k + 1`.
+    cut: [f32; 255],
+}
+
+fn srgb() -> &'static Srgb {
+    static TABLE: std::sync::OnceLock<Srgb> = std::sync::OnceLock::new();
+    TABLE.get_or_init(|| {
+        let lin = |v: f64| if v < 0.04045 { v / 12.92 } else { js::pow((v + 0.055) / 1.055, 2.4) };
+        let mut t = Srgb { linear: [0.0; 256], cut: [0.0; 255] };
+        for (k, v) in t.linear.iter_mut().enumerate() {
+            *v = lin(k as f64 / 255.0) as f32;
+        }
+        for (k, v) in t.cut.iter_mut().enumerate() {
+            *v = lin((k as f64 + 0.5) / 255.0) as f32;
+        }
+        t
+    })
+}
+
+/// The 8-bit sRGB code of linear `x`: `round(255 * encode(x))`, clipped to 0..=255.
+#[inline]
+fn encode_srgb(t: &Srgb, x: f32) -> u8 {
+    t.cut.partition_point(|&c| c <= x) as u8
+}
+
+/// A byte pixel `base` (straight alpha, sRGB) lit by linear `add` as the glow adds it to the buffer: in linear light,
+/// premultiplied, then converted back. Over transparency the result is as opaque as the light is bright.
+pub(crate) fn lit_px(base: [u8; 4], add: [f32; 3]) -> [u8; 4] {
+    let t = srgb();
+    let pa = f32::from(base[3]) / 255.0;
+    let p: [f32; 3] = std::array::from_fn(|c| t.linear[usize::from(base[c])] * pa + add[c]);
+    if base[3] == 255 {
+        return [encode_srgb(t, p[0]), encode_srgb(t, p[1]), encode_srgb(t, p[2]), 255];
+    }
+    let glow = f32::from(encode_srgb(t, add[0].max(add[1]).max(add[2]))) / 255.0;
+    let na = pa.max(glow).min(1.0);
+    if na <= 0.0 {
+        return base;
+    }
+    [encode_srgb(t, p[0] / na), encode_srgb(t, p[1] / na), encode_srgb(t, p[2] / na), (na * 255.0).round() as u8]
+}
+
+/// A plane of texels at `num / den` texels per art pixel, its first texel at (`x0`, `y0`) in that level's texel grid.
+struct Level {
+    x0: i32,
+    y0: i32,
+    w: usize,
+    h: usize,
+    data: Vec<[f32; 3]>,
+}
+
+impl Level {
+    /// The texel at (`x`, `y`) of the level's grid; nothing outside the plane.
+    fn at(&self, x: i32, y: i32) -> [f32; 3] {
+        let (x, y) = (x - self.x0, y - self.y0);
+        if x < 0 || y < 0 || x as usize >= self.w || y as usize >= self.h {
+            [0.0; 3]
+        } else {
+            self.data[y as usize * self.w + x as usize]
+        }
+    }
+
+    /// Adds this level, a cubic B-spline sampled at the centre of every art pixel of `x0..x1` x `y0..y1` (the glow's
+    /// `texture2D_bicubic`), to `out` (`stride` wide, indexed by art pixel). Does the rows first, so a sample costs
+    /// four taps twice instead of sixteen.
+    fn add_cubic(&self, scale: (i32, i32), out: &mut [[f32; 3]], stride: usize, (x0, x1): (i32, i32), (y0, y1): (i32, i32)) {
+        let reaches = |tx: i32, size: usize, origin: i32| tx + 4 > origin && tx < origin + size as i32;
+        let xs: Vec<(i32, i32, [f32; 4])> = (x0..x1).map(|x| (x, taps(x, scale))).map(|(x, (t, w))| (x, t, w)).filter(|&(_, tx, _)| reaches(tx, self.w, self.x0)).collect();
+        let ys: Vec<(i32, i32, [f32; 4])> = (y0..y1).map(|y| (y, taps(y, scale))).map(|(y, (t, w))| (y, t, w)).filter(|&(_, ty, _)| reaches(ty, self.h, self.y0)).collect();
+        if xs.is_empty() || ys.is_empty() {
+            return;
+        }
+        let (ty0, ty1) = (ys[0].1, ys[ys.len() - 1].1);
+        // the level's rows ty0..ty1 + 4, each resampled along x
+        let rows = (ty1 + 4 - ty0) as usize;
+        let mut mid = vec![[0.0f32; 3]; rows * xs.len()];
+        for (r, row) in mid.chunks_exact_mut(xs.len()).enumerate() {
+            let ty = ty0 + r as i32 - self.y0;
+            if ty < 0 || ty as usize >= self.h {
+                continue;
+            }
+            let src = &self.data[ty as usize * self.w..][..self.w];
+            for (o, &(_, tx, w)) in row.iter_mut().zip(&xs) {
+                for (k, wk) in w.iter().enumerate() {
+                    let i = tx + k as i32 - self.x0;
+                    if i >= 0 && (i as usize) < self.w {
+                        for c in 0..3 {
+                            o[c] += wk * src[i as usize][c];
+                        }
+                    }
+                }
+            }
+        }
+        for &(y, ty, w) in &ys {
+            for (j, wj) in w.iter().enumerate() {
+                let row = &mid[(ty + j as i32 - ty0) as usize * xs.len()..][..xs.len()];
+                for (&(x, _, _), m) in xs.iter().zip(row) {
+                    let o = &mut out[y as usize * stride + x as usize];
+                    for c in 0..3 {
+                        o[c] += wj * m[c];
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// Where a cubic B-spline sample of art pixel `a`'s centre falls in a level of `num / den` texels per art pixel (the
+/// glow's `texture2D_bicubic`): the first of four texels and their weights.
+fn taps(a: i32, (num, den): (i32, i32)) -> (i32, [f32; 4]) {
+    let n = (2 * a + 1) * num + den;
+    let (iuv, rem) = (n.div_euclid(2 * den), n.rem_euclid(2 * den));
+    let f = rem as f32 / (2 * den) as f32;
+    let w0 = (1.0 / 6.0) * (f * (f * (-f + 3.0) - 3.0) + 1.0);
+    let w1 = (1.0 / 6.0) * (f * f * (3.0 * f - 6.0) + 4.0);
+    let w2 = (1.0 / 6.0) * (f * (f * (-3.0 * f + 3.0) + 3.0) + 1.0);
+    let w3 = (1.0 / 6.0) * (f * f * f);
+    (iuv - 2, [w0, w1, w2, w3])
+}
+
+#[inline]
+fn dot_luma(c: [f32; 3]) -> f32 {
+    c[0] * LUMA[0] + c[1] * LUMA[1] + c[2] * LUMA[2]
+}
+
+/// `src` (`w` x `h`) blurred by the glow's separable 9-tap kernel; nothing beyond the edges.
+fn blur(src: &[[f32; 3]], w: usize, h: usize) -> Vec<[f32; 3]> {
+    const R: usize = KERNEL.len() - 1;
+    let sym = |at: &dyn Fn(isize) -> [f32; 3]| -> [f32; 3] {
+        let mut acc = at(0).map(|v| v * KERNEL[0]);
+        for (d, k) in KERNEL.iter().enumerate().skip(1) {
+            let (a, b) = (at(-(d as isize)), at(d as isize));
+            for c in 0..3 {
+                acc[c] += k * (a[c] + b[c]);
+            }
+        }
+        acc
+    };
+    let mut tmp = vec![[0.0f32; 3]; w * h];
+    for (row, out) in src.chunks_exact(w).zip(tmp.chunks_exact_mut(w)) {
+        for (x, o) in out.iter_mut().enumerate() {
+            *o = if x >= R && x + R < w {
+                sym(&|d| row[(x as isize + d) as usize])
+            } else {
+                sym(&|d| usize::try_from(x as isize + d).ok().and_then(|i| row.get(i)).copied().unwrap_or([0.0; 3]))
+            };
+        }
+    }
+    let mut out = vec![[0.0f32; 3]; w * h];
+    for (y, out) in out.chunks_exact_mut(w).enumerate() {
+        let row = |d: isize| usize::try_from(y as isize + d).ok().filter(|&r| r < h).map(|r| &tmp[r * w..][..w]);
+        for (d, &k) in KERNEL.iter().enumerate() {
+            for side in if d == 0 { [Some(0isize), None] } else { [Some(d as isize), Some(-(d as isize))] } {
+                let Some(src) = side.and_then(row) else { continue };
+                for (o, p) in out.iter_mut().zip(src) {
+                    for c in 0..3 {
+                        o[c] += k * p[c];
+                    }
+                }
+            }
+        }
+    }
+    out
+}
+
+/// What Godot's glow adds to each pixel of `f` (the colour layers `layers`), as linear light: the emitting pixels'
+/// own boost and the four glow levels around them (see `GLOW_ZOOM`). `base` is the frame as the layers and raw light
+/// make it without any of this (RGBA bytes over the background, `f.w * f.h * 4`), which the first glow level
+/// thresholds together with the boost. `None` when nothing emits.
+pub(crate) fn bloom(f: &Frame, layers: &[Layer], base: &[u8]) -> Option<Vec<[f32; 3]>> {
     let sources: Vec<(Layer, Rect, Vec<u8>)> = layers
         .iter()
         .filter_map(|&l| {
@@ -118,153 +327,117 @@ pub(crate) fn bloom(f: &Frame, layers: &[Layer]) -> Option<Vec<[f32; 3]>> {
         (area.x, area.y) = (area.x.min(r.x), area.y.min(r.y));
         (area.w, area.h) = (x1 - area.x, y1 - area.y);
     }
-    // the blurs spread a source a few radii of the largest level
-    let pad = ((3 * RADIUS) << (LEVELS - 1)) as i32 + 2;
-    let (bx0, by0) = ((area.x - pad).max(0) as usize, (area.y - pad).max(0) as usize);
-    let (bx1, by1) = (((area.x + area.w + pad) as usize).min(f.w), ((area.y + area.h + pad) as usize).min(f.h));
-    let (bw, bh) = (bx1 - bx0, by1 - by0);
-    let mut src = vec![[0.0f32; 3]; bw * bh];
+    let t = srgb();
+    let (fw, fh) = (f.w as i32, f.h as i32);
+
+    // The boost of every emitting pixel, in the box `e` around the emitters wide enough for level 0's kernel.
+    let reach = 2 * LEVEL0_REACH;
+    let (ex, ey, ew, eh) = (area.x - reach, area.y - reach, (area.w + 2 * reach) as usize, (area.h + 2 * reach) as usize);
+    let mut boost = vec![[0.0f32; 3]; ew * eh];
     for (layer, r, bytes) in &sources {
         let px = f.pixels(*layer);
         for (row, bytes) in bytes.chunks_exact(r.w as usize).enumerate() {
-            let y = r.y as usize + row;
+            let y = r.y + row as i32;
             for (j, &b) in bytes.iter().enumerate().filter(|(_, b)| **b > 0) {
-                let x = r.x as usize + j;
-                let c = px[y * f.w + x];
-                let ch = |n: u32| ((c >> n) & 255) as f32 / 255.0;
-                let (cr, cg, cb) = (ch(0), ch(8), ch(16));
-                let scale = decode(b) * EMIT_SCALE * ch(24) * 255.0 / cr.max(cg).max(cb).max(HUE_FLOOR);
-                let d = &mut src[(y - by0) * bw + x - bx0];
-                for (d, v) in d.iter_mut().zip([cr, cg, cb]) {
-                    *d += v * scale;
+                let x = r.x + j as i32;
+                let c = px[y as usize * f.w + x as usize];
+                let lin: [f32; 3] = std::array::from_fn(|i| t.linear[((c >> (8 * i)) & 255) as usize]);
+                let k = decode(b) * EMIT_SCALE * ((c >> 24) & 255) as f32 / 255.0 / lin[0].max(lin[1]).max(lin[2]).max(HUE_FLOOR);
+                let d = &mut boost[(y - ey) as usize * ew + (x - ex) as usize];
+                for i in 0..3 {
+                    d[i] += lin[i] * k;
                 }
             }
         }
     }
-    let sum = levels(src, bw, bh);
+
+    // Level 0: the image (base and boost), a texel per half screen pixel, softened, blurred and thresholded, kept
+    // only where the kernel of an emitting pixel reaches.
+    let z = GLOW_ZOOM as usize / 2;
+    let mut hdr = vec![[0.0f32; 3]; ew * z * eh * z];
+    for y in 0..eh {
+        for x in 0..ew {
+            let (gx, gy) = (ex + x as i32, ey + y as i32);
+            let mut c = boost[y * ew + x];
+            if (0..fw).contains(&gx) && (0..fh).contains(&gy) {
+                let b = &base[(gy as usize * f.w + gx as usize) * 4..][..4];
+                let pa = f32::from(b[3]) / 255.0;
+                for i in 0..3 {
+                    c[i] += t.linear[usize::from(b[i])] * pa;
+                }
+            }
+            let k = 1.0 / (1.0 + dot_luma(c) / LUMINANCE_CAP);
+            let c = c.map(|v| v * k);
+            for j in 0..z {
+                hdr[(y * z + j) * ew * z + x * z..][..z].fill(c);
+            }
+        }
+    }
+    let blurred = blur(&hdr, ew * z, eh * z);
+    drop(hdr);
+    // the part around the emitters
+    let (lw, lh) = ((area.w + 2 * LEVEL0_REACH) as usize * z, (area.h + 2 * LEVEL0_REACH) as usize * z);
+    let skip = (reach - LEVEL0_REACH) as usize * z;
+    let mut l0 = Level { x0: (area.x - LEVEL0_REACH) * z as i32, y0: (area.y - LEVEL0_REACH) * z as i32, w: lw, h: lh, data: vec![[0.0; 3]; lw * lh] };
+    for y in 0..lh {
+        for x in 0..lw {
+            let c = blurred[(y + skip) * ew * z + x + skip];
+            let c = c.map(|v| v / (1.0 - dot_luma(c) / LUMINANCE_CAP));
+            let lum = c[0].max(c[1]).max(c[2]);
+            let s = ((lum - HDR_THRESHOLD) / HDR_SCALE).clamp(0.0, 1.0);
+            let feedback = s * s * (3.0 - 2.0 * s);
+            l0.data[y * lw + x] = c.map(|v| (v * feedback).min(LUMINANCE_CAP));
+        }
+    }
+    drop(blurred);
+
+    // Levels 1..=3, each over the region its light can reach (in whole cells of `CELL` art pixels), made from the one
+    // before: averaged 2 x 2, then blurred.
+    let floor = |v: i32| v.div_euclid(CELL) * CELL;
+    let mut levels = vec![l0];
+    for (&(num, den), reach) in LEVEL_SCALE.iter().zip(LEVEL_REACH).skip(1) {
+        let (ax0, ay0) = (floor(area.x - reach), floor(area.y - reach));
+        let (aw, ah) = (floor(area.x + area.w + reach + CELL - 1) - ax0, floor(area.y + area.h + reach + CELL - 1) - ay0);
+        let (x0, y0) = (ax0 * num / den, ay0 * num / den);
+        let (w, h) = ((aw * num / den) as usize, (ah * num / den) as usize);
+        let prev = levels.last().unwrap();
+        let mut data = vec![[0.0f32; 3]; w * h];
+        for (y, row) in data.chunks_exact_mut(w).enumerate() {
+            for (x, o) in row.iter_mut().enumerate() {
+                let (px, py) = (2 * (x0 + x as i32), 2 * (y0 + y as i32));
+                let (a, b, c, d) = (prev.at(px, py), prev.at(px + 1, py), prev.at(px, py + 1), prev.at(px + 1, py + 1));
+                *o = std::array::from_fn(|i| (a[i] + b[i] + c[i] + d[i]) * 0.25);
+            }
+        }
+        let data = blur(&data, w, h);
+        levels.push(Level { x0, y0, w, h, data });
+    }
+
+    // The sum of the levels at the centre of each art pixel, plus the boost.
     let mut out = vec![[0.0f32; 3]; f.w * f.h];
-    for (row, sum) in sum.chunks_exact(bw).enumerate() {
-        out[(by0 + row) * f.w + bx0..][..bw].copy_from_slice(sum);
+    let last = &levels[GLOW_LEVELS - 1];
+    let (x0, x1) = (((last.x0 * 4).max(0)), ((last.x0 + last.w as i32) * 4).min(fw));
+    let (y0, y1) = ((last.y0 * 4).max(0), ((last.y0 + last.h as i32) * 4).min(fh));
+    for (level, &scale) in levels.iter().zip(&LEVEL_SCALE) {
+        level.add_cubic(scale, &mut out, f.w, (x0, x1), (y0, y1));
+    }
+    for (y, row) in boost.chunks_exact(ew).enumerate() {
+        for (x, b) in row.iter().enumerate().filter(|(_, b)| b.iter().any(|&v| v > 0.0)) {
+            let o = &mut out[(ey + y as i32) as usize * f.w + (ex + x as i32) as usize];
+            for c in 0..3 {
+                o[c] += b[c];
+            }
+        }
     }
     Some(out)
 }
 
-/// How many levels the blur has: levels 0..=3 of a game's glow, each half the size of the one before.
-const LEVELS: usize = 4;
-/// What each level adds: together they give an area as much light as it emits.
-const LEVEL_WEIGHT: f32 = 0.25;
-/// The radius of the three-pass box blur at every level, about a gaussian of 2.4 cells: with the halvings it spreads
-/// light over about 2.4, 4.8, 9.6 and 19 pixels.
-const RADIUS: usize = 2;
-
-/// `src` (`w` x `h`) blurred over the scales of a game's glow levels: each level is the one before halved by averaging
-/// and then blurred, and the levels are added up from the smallest, each upsampled bilinearly into the next.
-fn levels(src: Vec<[f32; 3]>, w: usize, h: usize) -> Vec<[f32; 3]> {
-    let mut sizes = vec![(w, h)];
-    let mut planes = vec![src];
-    for _ in 1..LEVELS {
-        let (pw, ph) = *sizes.last().unwrap();
-        let (nw, nh) = (pw.div_ceil(2), ph.div_ceil(2));
-        planes.push(halve(planes.last().unwrap(), pw, nw, nh));
-        sizes.push((nw, nh));
-    }
-    let mut tmp = Vec::new();
-    for (plane, &(pw, ph)) in planes.iter_mut().zip(&sizes) {
-        tmp.resize(pw * ph, [0.0; 3]);
-        for _ in 0..3 {
-            box_rows(plane, &mut tmp, pw, RADIUS);
-            box_cols(&tmp, plane, pw, ph, RADIUS);
+/// `out` (RGBA bytes of `f`) with the light of `add` (`bloom`) put on it.
+pub(crate) fn light_up(out: &mut [u8], add: &[[f32; 3]]) {
+    for (px, a) in out.as_chunks_mut::<4>().0.iter_mut().zip(add) {
+        if a.iter().any(|&v| v > 0.0) {
+            *px = lit_px(*px, *a);
         }
-        for p in plane.iter_mut() {
-            *p = p.map(|v| v * LEVEL_WEIGHT);
-        }
-    }
-    for l in (1..LEVELS).rev() {
-        let (small, big) = planes.split_at_mut(l);
-        up_add(&mut small[l - 1], sizes[l - 1], &big[0], sizes[l]);
-    }
-    planes.swap_remove(0)
-}
-
-/// `src` (`w` wide) at half the size (`nw` x `nh`) by averaging each 2 x 2 block (cells past the edge count as nothing).
-fn halve(src: &[[f32; 3]], w: usize, nw: usize, nh: usize) -> Vec<[f32; 3]> {
-    let mut out = vec![[0.0f32; 3]; nw * nh];
-    for (y, row) in src.chunks_exact(w).enumerate() {
-        for (x, p) in row.iter().enumerate() {
-            add(&mut out[(y / 2) * nw + x / 2], p, 0.25);
-        }
-    }
-    out
-}
-
-/// Add `small` (`sw` x `sh`) to `big` (`bw` x `bh`, twice as large or one cell short of it), blended bilinearly: a cell
-/// takes three parts of the small cell it lies in and one of the nearer neighbour.
-fn up_add(big: &mut [[f32; 3]], (bw, bh): (usize, usize), small: &[[f32; 3]], (sw, sh): (usize, usize)) {
-    let near = |i: usize, n: usize| if i.is_multiple_of(2) { (i / 2).saturating_sub(1) } else { (i / 2 + 1).min(n - 1) };
-    for y in 0..bh {
-        let (y0, y1) = (y / 2, near(y, sh));
-        for x in 0..bw {
-            let (x0, x1) = (x / 2, near(x, sw));
-            let d = &mut big[y * bw + x];
-            for (c, d) in d.iter_mut().enumerate() {
-                let top = small[y0 * sw + x0][c] * 0.75 + small[y0 * sw + x1][c] * 0.25;
-                let bottom = small[y1 * sw + x0][c] * 0.75 + small[y1 * sw + x1][c] * 0.25;
-                *d += top * 0.75 + bottom * 0.25;
-            }
-        }
-    }
-}
-
-/// `dst` = `src` box-blurred along rows with radius `r` (zero beyond the ends).
-fn box_rows(src: &[[f32; 3]], dst: &mut [[f32; 3]], w: usize, r: usize) {
-    let k = 1.0 / (2 * r + 1) as f32;
-    for (src, dst) in src.chunks_exact(w).zip(dst.chunks_exact_mut(w)) {
-        let mut acc = [0.0f32; 3];
-        for p in &src[..(r + 1).min(w)] {
-            add(&mut acc, p, 1.0);
-        }
-        for (x, d) in dst.iter_mut().enumerate() {
-            *d = acc.map(|a| a * k);
-            if x + r + 1 < w {
-                add(&mut acc, &src[x + r + 1], 1.0);
-            }
-            if x >= r {
-                add(&mut acc, &src[x - r], -1.0);
-            }
-        }
-    }
-}
-
-/// `dst` = `src` box-blurred along columns with radius `r` (zero beyond the ends).
-fn box_cols(src: &[[f32; 3]], dst: &mut [[f32; 3]], w: usize, h: usize, r: usize) {
-    let k = 1.0 / (2 * r + 1) as f32;
-    let mut acc = vec![[0.0f32; 3]; w];
-    for y in 0..(r + 1).min(h) {
-        for (a, p) in acc.iter_mut().zip(&src[y * w..][..w]) {
-            add(a, p, 1.0);
-        }
-    }
-    for y in 0..h {
-        for (d, a) in dst[y * w..][..w].iter_mut().zip(&acc) {
-            *d = a.map(|a| a * k);
-        }
-        if y + r + 1 < h {
-            for (a, p) in acc.iter_mut().zip(&src[(y + r + 1) * w..][..w]) {
-                add(a, p, 1.0);
-            }
-        }
-        if y >= r {
-            for (a, p) in acc.iter_mut().zip(&src[(y - r) * w..][..w]) {
-                add(a, p, -1.0);
-            }
-        }
-    }
-}
-
-#[inline]
-fn add(acc: &mut [f32; 3], p: &[f32; 3], sign: f32) {
-    for (a, p) in acc.iter_mut().zip(p) {
-        *a += sign * p;
     }
 }
 
@@ -353,45 +526,99 @@ mod tests {
         assert_eq!(layer_emit(&f, Layer::Front), None);
     }
 
-    /// Composites a lone emitting red pixel at (20, 20) of a 40 x 40 frame over black; `glow` says whether it emits.
-    fn lone_red(glow: bool) -> (Frame, Vec<u8>) {
-        let mut f = create_frame(40, 40, 0, 0);
+    /// Composites a `n` x `n` red square (`n` > 0) at (16, 16) of a 48 x 48 frame over black; `glow` says whether it emits.
+    fn red_square(glow: bool, n: u32) -> (Frame, Vec<u8>) {
+        let mut f = create_frame(48, 48, 0, 0);
         let red = rgb(255.0, 0.0, 0.0);
         let mut p = painter_for(&mut f);
+        let paint = |p: &mut crate::core::painter::Painter| {
+            for j in 0..n {
+                for i in 0..n {
+                    p.px(16.5 + f64::from(i), 16.5 + f64::from(j), red);
+                }
+            }
+        };
         if glow {
-            p.glowing(1.0, |p| p.px(20.5, 20.5, red));
+            p.glowing(1.0, paint);
         } else {
-            p.px(20.5, 20.5, red);
+            paint(&mut p);
         }
-        let mut out = vec![0; 40 * 40 * 4];
+        let mut out = vec![0; 48 * 48 * 4];
         crate::core::fx::composite(&f, &mut out, crate::core::fx::Bg::Flat(0xff00_0000), 1.0);
         (f, out)
     }
 
+    fn px(out: &[u8], x: usize, y: usize) -> [u8; 4] {
+        <[u8; 4]>::try_from(&out[(y * 48 + x) * 4..][..4]).unwrap()
+    }
+
     #[test]
-    fn composite_lights_the_neighbours_of_an_emitting_pixel_in_its_hue_and_leaves_the_sheet_alone() {
-        let (plain, flat) = lone_red(false);
-        let (glowing, bloomed) = lone_red(true);
-        let px = |out: &[u8], x: usize, y: usize| <[u8; 4]>::try_from(&out[(y * 40 + x) * 4..][..4]).unwrap();
-        assert_eq!(px(&flat, 22, 20), [0, 0, 0, 255]);
-        let near = px(&bloomed, 22, 20);
+    fn composite_lights_the_surroundings_of_an_emitting_area_in_its_hue_and_leaves_the_sheet_alone() {
+        let (plain, flat) = red_square(false, 9);
+        let (glowing, bloomed) = red_square(true, 9);
+        assert_eq!(px(&flat, 28, 20), [0, 0, 0, 255]);
+        let near = px(&bloomed, 27, 20);
         assert!(near[0] > 0 && near[1] == 0 && near[2] == 0, "{near:?} is not red light");
-        assert!(px(&bloomed, 23, 20)[0] < near[0], "the light falls off");
-        assert_eq!(px(&bloomed, 0, 0), [0, 0, 0, 255], "far from it nothing is lit");
+        assert!(px(&bloomed, 32, 20)[0] < near[0], "the light falls off");
+        assert!(px(&bloomed, 0, 0)[0] < near[0] / 8, "far from it hardly anything is lit");
         // what is baked into a sheet doesn't change
         assert_eq!(layer_rgba(&glowing, Layer::Base), layer_rgba(&plain, Layer::Base));
     }
 
     #[test]
+    fn the_glow_thresholds_the_blurred_image_so_a_lone_pixel_lights_nothing_around_it() {
+        let (_, bloomed) = red_square(true, 1);
+        for (x, y) in [(15, 16), (17, 16), (16, 18), (14, 14)] {
+            assert_eq!(px(&bloomed, x, y), [0, 0, 0, 255], "({x}, {y})");
+        }
+    }
+
+    #[test]
+    fn an_emitting_pixel_is_brighter_than_its_colour_in_the_hue_of_its_colour() {
+        let mut f = create_frame(8, 8, 0, 0);
+        let c = rgb(120.0, 60.0, 30.0);
+        painter_for(&mut f).glowing(0.25, |p| p.px(3.5, 3.5, c));
+        let mut out = vec![0; 8 * 8 * 4];
+        crate::core::fx::composite(&f, &mut out, crate::core::fx::Bg::Flat(0xff00_0000), 1.0);
+        let lit = px8(&out, 3, 3);
+        // the boost is 0.25 * 3 * 1.5 of the hue; red is the brightest channel
+        assert!(lit[0] > 200 && lit[0] > lit[1] && lit[1] > lit[2], "{lit:?}");
+        assert!(lit[1] > 60 && lit[2] > 30, "{lit:?}");
+    }
+
+    fn px8(out: &[u8], x: usize, y: usize) -> [u8; 4] {
+        <[u8; 4]>::try_from(&out[(y * 8 + x) * 4..][..4]).unwrap()
+    }
+
+    #[test]
+    fn light_is_added_in_linear_space_and_nothing_added_changes_no_byte() {
+        for k in 0..=255u8 {
+            assert_eq!(lit_px([k, k, k, 255], [0.0; 3]), [k, k, k, 255]);
+        }
+        // linear 0.2140 is sRGB code 127.5: a quarter of the light of white on black is the middle of the byte range
+        let half = lit_px([0, 0, 0, 255], [0.2140, 0.2140, 0.2140]);
+        assert!(half[0] == 127 || half[0] == 128, "{half:?}");
+        // over transparency the result is as opaque as the light is bright
+        let over_nothing = lit_px([0, 0, 0, 0], [1.0, 1.0, 1.0]);
+        assert_eq!(over_nothing, [255, 255, 255, 255]);
+    }
+
+    #[test]
     fn composite_layers_blooms_only_the_layers_it_shows() {
-        let mut f = create_split_frame(40, 40, 0, 0);
+        let mut f = create_split_frame(48, 48, 0, 0);
         let mut p = painter_for(&mut f);
         p.on(Layer::Front);
-        p.glowing(1.0, |p| p.px(20.5, 20.5, rgb(255.0, 0.0, 0.0)));
+        p.glowing(1.0, |p| {
+            for j in 0..9 {
+                for i in 0..9 {
+                    p.px(16.5 + f64::from(i), 16.5 + f64::from(j), rgb(255.0, 0.0, 0.0));
+                }
+            }
+        });
         let lit = |show: &[Layer]| {
-            let mut out = vec![0; 40 * 40 * 4];
+            let mut out = vec![0; 48 * 48 * 4];
             crate::core::fx::composite_layers(&f, &mut out, crate::core::fx::Bg::Flat(0xff00_0000), show);
-            out[(20 * 40 + 22) * 4]
+            out[(20 * 48 + 27) * 4]
         };
         assert!(lit(&[Layer::Front]) > 0);
         assert_eq!(lit(&[Layer::Base, Layer::Back]), 0);
