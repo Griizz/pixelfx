@@ -395,17 +395,23 @@ impl Batch {
 
 /// The UV decode of every child's vertex shader: a UV below 0 is a triangle array's texel UV `u` encoded as `-1 - u`
 /// (rect UVs are never negative), scaled by the texture's pixel size as Godot scales a rect's source. The fraction of
-/// `u.x` is the play's [`emit_code`], set into `scale`.
-const DECODE: &str = "\tif (UV.x < 0.0) {\n\t\tfloat u = -1.0 - UV.x;\n\t\tfloat texel = floor(u);\n\t\tfloat code = floor((u - texel) * 256.0 + 0.5);\n\t\tif (code > 0.0) {\n\t\t\tscale = (code - 1.0) * (EMIT_SCALE_MAX / 254.0);\n\t\t}\n\t\tUV = vec2(texel, -1.0 - UV.y) * TEXTURE_PIXEL_SIZE;\n\t}\n";
+/// `u.x` is the play's [`emit_code`], set into `scale` by the glow shader (`emit`); the other children ignore it.
+fn decode(emit: bool) -> String {
+    let code = if emit {
+        "\t\tfloat code = floor((u - texel) * 256.0 + 0.5);\n\t\tif (code > 0.0) {\n\t\t\tscale = (code - 1.0) * (EMIT_SCALE_MAX / 254.0);\n\t\t}\n"
+    } else {
+        ""
+    };
+    format!("\tif (UV.x < 0.0) {{\n\t\tfloat u = -1.0 - UV.x;\n\t\tfloat texel = floor(u);\n{code}\t\tUV = vec2(texel, -1.0 - UV.y) * TEXTURE_PIXEL_SIZE;\n\t}}\n")
+}
 
 /// The colour layers' canvas shader: Godot's default plus the UV decode. It is shaded, so Godot's 2D lights,
 /// `CanvasModulate` and shadows act on it as on any sprite; the emission texture bound as the specular channel of the
 /// `CanvasTexture` is not a specular map to Godot's lighting, which reads it only with a normal map (and none is bound).
 fn colour_shader() -> String {
     format!(
-        "shader_type canvas_item;\n\nuniform float emit_scale = {scale:?};\nconst float EMIT_SCALE_MAX = {max:?};\nvarying flat float scale;\n\nvoid vertex() {{\n\tscale = emit_scale;\n{DECODE}}}\n",
-        scale = pixelfx::core::emission::EMIT_SCALE,
-        max = EMIT_SCALE_MAX,
+        "shader_type canvas_item;\n\nvoid vertex() {{\n{}}}\n",
+        decode(false),
     )
 }
 
@@ -419,19 +425,20 @@ fn colour_shader() -> String {
 /// the output carries the pixel's alpha.
 fn glow_shader() -> String {
     format!(
-        "shader_type canvas_item;\nrender_mode unshaded, blend_add;\n\nuniform float emit_scale = {scale:?};\nconst float EMIT_SCALE_MAX = {max:?};\nvarying flat float scale;\n\nvoid vertex() {{\n\tscale = emit_scale;\n{DECODE}}}\n\nvoid fragment() {{\n\tvec4 sp = texture(SPECULAR_SHININESS_TEXTURE, UV);\n\tfloat s = SPECULAR_SHININESS.a < 0.5 ? sp.r * {strength:?} : 0.0;\n\tvec3 hue = COLOR.rgb / max(max(COLOR.r, max(COLOR.g, COLOR.b)), {floor:?});\n\tCOLOR = vec4(hue * s * scale, COLOR.a);\n}}\n",
+        "shader_type canvas_item;\nrender_mode unshaded, blend_add;\n\nuniform float emit_scale = {scale:?};\nconst float EMIT_SCALE_MAX = {max:?};\nvarying flat float scale;\n\nvoid vertex() {{\n\tscale = emit_scale;\n{decode}}}\n\nvoid fragment() {{\n\tvec4 sp = texture(SPECULAR_SHININESS_TEXTURE, UV);\n\tfloat s = SPECULAR_SHININESS.a < 0.5 ? sp.r * {strength:?} : 0.0;\n\tvec3 hue = COLOR.rgb / max(max(COLOR.r, max(COLOR.g, COLOR.b)), {floor:?});\n\tCOLOR = vec4(hue * s * scale, COLOR.a);\n}}\n",
         scale = pixelfx::core::emission::EMIT_SCALE,
         max = EMIT_SCALE_MAX,
         strength = EMIT_MAX,
         floor = HUE_FLOOR,
+        decode = decode(true),
     )
 }
 
-/// The Light child's: the same decode (it never gets an emit code), blending additively.
+/// The Light child's: the texel decode only, blending additively.
 fn light_shader() -> String {
     format!(
-        "shader_type canvas_item;\nrender_mode blend_add;\n\nconst float EMIT_SCALE_MAX = {max:?};\nvarying flat float scale;\n\nvoid vertex() {{\n\tscale = 0.0;\n{DECODE}}}\n",
-        max = EMIT_SCALE_MAX,
+        "shader_type canvas_item;\nrender_mode blend_add;\n\nvoid vertex() {{\n{}}}\n",
+        decode(false),
     )
 }
 
@@ -461,14 +468,40 @@ const CHILDREN: usize = 7;
 /// This tick's regions per child, with the rank of their group.
 type Pending = [Vec<(u32, Cmd)>; CHILDREN];
 
-/// Queues one region on `layer`'s colour child and, where its page has `glows` (and the play's emit scale is not 0), on
-/// the layer's glow child with the same command, whose emit code the glow shader reads.
-fn enqueue(pending: &mut Pending, layer: Layer, glows: bool, rank: u32, cmd: Cmd, scale: Option<f32>) {
+/// Queues one region on `layer`'s colour child (which has no emit code: its shader reads none) and, where its page
+/// has `glows` and the play's effective emit scale (`scale`, already resolved against the server default) is not 0, on
+/// the layer's glow child with `emit`, the play's [`emit_code`] that the glow shader reads.
+fn enqueue(pending: &mut Pending, layer: Layer, glows: bool, rank: u32, cmd: Cmd, emit: u8, scale: f32) {
     let l = layer as usize;
-    if glows && layer != Layer::Light && scale != Some(0.0) {
-        pending[4 + l].push((rank, cmd));
+    if glows && layer != Layer::Light && scale > 0.0 {
+        pending[4 + l].push((rank, Cmd { emit, ..cmd }));
     }
     pending[l].push((rank, cmd));
+}
+
+/// Builds one play's frame on `layer` into `pending`; see [`TargetSet::draw`].
+#[allow(clippy::too_many_arguments)]
+fn build(
+    pending: &mut Pending,
+    ranks: &mut HashMap<u64, u32>,
+    art_px: f32,
+    default_scale: f32,
+    layer: Layer,
+    region: Region,
+    source: Source,
+    p: &Placement,
+    group: u64,
+) {
+    let Some((t, regions)) = commands(region.rect, source, p, art_px) else { return };
+    let texture = Rid::new(region.texture.0);
+    let next = ranks.len() as u32;
+    let rank = *ranks.entry(group).or_insert(next);
+    let scale = p.emit_scale.unwrap_or(default_scale);
+    let emit = emit_code(p.emit_scale);
+    for (dst, src) in regions {
+        let cmd = Cmd { texture, t, dst, src, modulate: p.modulate, emit: 0 };
+        enqueue(pending, layer, region.emits, rank, cmd, emit, scale);
+    }
 }
 
 /// The game's four parent canvas items and the library's children under them: a colour child under each, in
@@ -489,6 +522,8 @@ pub struct TargetSet {
     ranks: HashMap<u64, u32>,
     /// Canvas units per art px.
     art_px: f32,
+    /// The server's emit scale, for plays that set none.
+    emit_scale: f32,
     /// The run `end` is gathering.
     batch: Batch,
     /// The fewest rect calls a run takes to be recorded as one triangle array: [`MIN_ARRAY`] under a separate render
@@ -520,7 +555,6 @@ impl TargetSet {
             }
         }
         let mut materials = [material(&colour_shader()), material(&light_shader()), material(&glow_shader())];
-        materials[0].set_shader_parameter("emit_scale", &emit_scale.to_variant());
         materials[2].set_shader_parameter("emit_scale", &emit_scale.to_variant());
         for (c, item) in items.iter().enumerate() {
             let m = match c {
@@ -539,6 +573,7 @@ impl TargetSet {
             pending: Default::default(),
             ranks: HashMap::new(),
             art_px,
+            emit_scale,
             batch: Batch::new(),
             min_calls: if rs.is_on_render_thread() { usize::MAX } else { MIN_ARRAY },
         }
@@ -560,16 +595,7 @@ impl TargetSet {
     /// holds emission, placed in the effect's frame by `source`. Positions round to whole art px. `group` names the sheet set it comes from (one
     /// look and variant).
     pub fn draw(&mut self, layer: Layer, region: Region, source: Source, p: &Placement, group: u64) {
-        let Some((t, regions)) = commands(region.rect, source, p, self.art_px) else { return };
-        let (texture, glows) = (Rid::new(region.texture.0), region.emits);
-        let next = self.ranks.len() as u32;
-        let rank = *self.ranks.entry(group).or_insert(next);
-        // The Light layer never emits: its shader has no emit code to decode.
-        let emit = if layer == Layer::Light { 0 } else { emit_code(p.emit_scale) };
-        for (dst, src) in regions {
-            let cmd = Cmd { texture, t, dst, src, modulate: p.modulate, emit };
-            enqueue(&mut self.pending, layer, glows, rank, cmd, p.emit_scale);
-        }
+        build(&mut self.pending, &mut self.ranks, self.art_px, self.emit_scale, layer, region, source, p, group);
     }
 
     /// Ends a tick: records each child's queued regions grouped by set, so a set's regions that share a page form one
@@ -683,36 +709,45 @@ mod tests {
         (a - b).length() < 1e-4
     }
 
-    fn cmd(emit: u8) -> Cmd {
-        let r = Rect2::from_components(0.0, 0.0, 1.0, 1.0);
-        Cmd { texture: Rid::new(7), t: Transform2D::IDENTITY, dst: r, src: r, modulate: Color::WHITE, emit }
+    fn queued(region_emits: bool, layer: Layer, scale: Option<f32>, default: f32) -> Pending {
+        let mut pending = Pending::default();
+        let region = Region { texture: pixelfx_baker::TextureRef(7), rect: Rect { x: 0, y: 0, w: 4, h: 4 }, at: [0, 0], emits: region_emits };
+        let p = Placement { emit_scale: scale, ..Placement::frame(v(0.0, 0.0)) };
+        build(&mut pending, &mut HashMap::new(), 1.0, default, layer, region, Source { frame_w: 4, offset: [0, 0], origin: [0, 0] }, &p, 1);
+        pending
     }
 
     #[test]
-    fn a_region_without_emission_queues_no_glow_command() {
-        let mut pending = Pending::default();
-        for layer in Layer::ALL {
-            enqueue(&mut pending, layer, false, 0, cmd(0), None);
+    fn an_emitting_region_gets_a_glow_command_with_its_plays_scale_after_its_colour_which_carries_none() {
+        let pending = queued(true, Layer::Base, Some(2.0), 1.5);
+        let lens = pending.iter().map(Vec::len).collect::<Vec<_>>();
+        assert_eq!(lens, [0, 1, 0, 0, 0, 1, 0]);
+        assert_eq!(pending[Layer::Base as usize][0].1.emit, 0, "the colour shader reads no emit code");
+        let glow = pending[5][0].1;
+        assert!((emit_decode(glow.emit).unwrap() - 2.0).abs() < 0.02);
+    }
+
+    #[test]
+    fn a_cell_without_emission_queues_only_its_colour_command() {
+        let pending = queued(false, Layer::Front, Some(2.0), 1.5);
+        assert_eq!(pending.iter().map(Vec::len).collect::<Vec<_>>(), [0, 0, 1, 0, 0, 0, 0]);
+    }
+
+    #[test]
+    fn a_zero_effective_scale_queues_no_glow_command_whether_set_by_the_play_or_the_server() {
+        for (scale, default) in [(Some(0.0), 1.5), (None, 0.0), (Some(-1.0), 1.5)] {
+            let pending = queued(true, Layer::Base, scale, default);
+            assert_eq!(pending.iter().map(Vec::len).collect::<Vec<_>>(), [0, 1, 0, 0, 0, 0, 0], "{scale:?} {default}");
         }
-        assert_eq!(pending.iter().map(Vec::len).collect::<Vec<_>>(), [1, 1, 1, 1, 0, 0, 0]);
+        let server = queued(true, Layer::Base, None, 1.5);
+        assert_eq!(server[5].len(), 1, "no scale of its own takes the server's");
+        assert_eq!(server[5][0].1.emit, 0, "and the glow shader's own uniform");
     }
 
     #[test]
-    fn an_emitting_region_queues_a_glow_command_with_its_plays_scale_after_its_colour() {
-        let mut pending = Pending::default();
-        let code = emit_code(Some(3.0));
-        enqueue(&mut pending, Layer::Base, true, 2, cmd(code), Some(3.0));
-        assert_eq!((pending[Layer::Base as usize].len(), pending[5].len()), (1, 1));
-        assert_eq!((pending[5][0].0, pending[5][0].1.emit), (2, code));
-        assert!(pending[4].is_empty() && pending[6].is_empty(), "Back and Front have their own");
-    }
-
-    #[test]
-    fn a_play_with_glow_off_and_the_light_layer_queue_no_glow_command() {
-        let mut pending = Pending::default();
-        enqueue(&mut pending, Layer::Front, true, 0, cmd(emit_code(Some(0.0))), Some(0.0));
-        enqueue(&mut pending, Layer::Light, true, 0, cmd(0), None);
-        assert_eq!(pending.iter().map(Vec::len).collect::<Vec<_>>(), [0, 0, 1, 1, 0, 0, 0]);
+    fn the_light_layer_never_queues_a_glow_command() {
+        let pending = queued(true, Layer::Light, Some(2.0), 1.5);
+        assert_eq!(pending.iter().map(Vec::len).collect::<Vec<_>>(), [0, 0, 0, 1, 0, 0, 0]);
     }
 
     const SRC: Rect = Rect { x: 40, y: 8, w: 16, h: 10 };

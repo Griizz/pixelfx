@@ -271,8 +271,7 @@ impl<S: Server> Uploader for RsUploader<S> {
         if let Some(sheet) = &s.sheet {
             let Some(c) = sheet.cell(index, layer) else { return (index < sheet.frames()).then_some(Region::EMPTY) };
             if let Some(texture) = Self::page_ref(s, sheet, c.page) {
-                let rect = Rect { x: c.at[0] as i32, y: c.at[1] as i32, w: c.rect.w, h: c.rect.h };
-                return Some(Region { texture, rect, at: [c.rect.x, c.rect.y], emits: sheet.emit_page(c.page).is_some() });
+                return sheet.region(index, layer, texture);
             }
         }
         let Some(b) = s.boxes.get(index)?.as_ref()?[layer as usize] else { return Some(Region::EMPTY) };

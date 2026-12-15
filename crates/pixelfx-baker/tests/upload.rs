@@ -1,6 +1,6 @@
 use pixelfx::core::Layer;
 use pixelfx::core::math::Rect;
-use pixelfx_baker::{PAGE_WIDTH, PageFormat, PageLayout, SheetLayout, UploadError, atlas_pages};
+use pixelfx_baker::{PAGE_WIDTH, PageFormat, PageLayout, SheetLayout, TextureRef, UploadError, atlas_pages};
 
 const MIB: usize = 1024 * 1024;
 
@@ -192,4 +192,15 @@ fn only_the_pages_with_an_emitting_cell_get_an_emission_page_and_it_costs_a_byte
     assert_eq!((emit.page, emit.at, emit.rect), (2, colour.at, colour.rect));
     assert_eq!(sheet.emit_cell(0, Layer::Base), None);
     assert_eq!(sheet.cells_on(2).collect::<Vec<_>>(), sheet.cells_on(1).collect::<Vec<_>>());
+}
+
+#[test]
+fn a_cell_emits_only_when_its_own_frame_does_though_it_shares_a_page_with_one_that_does() {
+    let boxes = vec![[None, Some(rect(0, 0, 8, 8)), None, None], [None, Some(rect(0, 0, 8, 8)), None, None]];
+    let sheet = SheetLayout::pack(&boxes, 4096, 8 * MIB).unwrap().with_emission(&[[false; 4], [false, true, false, false]]);
+    assert_eq!(sheet.cell(0, Layer::Base).unwrap().page, sheet.cell(1, Layer::Base).unwrap().page);
+    assert_eq!((sheet.emits(0, Layer::Base), sheet.emits(1, Layer::Base)), (false, true));
+    assert!(!sheet.region(0, Layer::Base, TextureRef(3)).unwrap().emits);
+    assert!(sheet.region(1, Layer::Base, TextureRef(3)).unwrap().emits);
+    assert_eq!(sheet.region(0, Layer::Front, TextureRef(3)), None);
 }

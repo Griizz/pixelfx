@@ -149,6 +149,8 @@ pub struct SheetLayout {
     cells: Vec<[Option<SheetCell>; 4]>,
     /// Per page: a colour page's emission page, an emission page's colour page.
     companion: Vec<Option<usize>>,
+    /// Per frame, indexed by `Layer as usize`: the frame's own emission, as `with_emission` was told.
+    emitting: Vec<[bool; 4]>,
 }
 
 impl SheetLayout {
@@ -161,7 +163,7 @@ impl SheetLayout {
     pub fn pack(boxes: &[[Option<Rect>; 4]], max_texture_size: u32, max_page_bytes: usize) -> Result<SheetLayout, UploadError> {
         let width = PAGE_WIDTH.min(max_texture_size);
         let max_h = max_texture_size.min((max_page_bytes / (width as usize * 4)).min(u32::MAX as usize) as u32);
-        let mut sheet = SheetLayout { pages: Vec::new(), cells: vec![[None; 4]; boxes.len()], companion: Vec::new() };
+        let mut sheet = SheetLayout { pages: Vec::new(), cells: vec![[None; 4]; boxes.len()], companion: Vec::new(), emitting: Vec::new() };
         for layer in Layer::ALL {
             let l = layer as usize;
             let mut items: Vec<(usize, Rect)> =
@@ -197,6 +199,7 @@ impl SheetLayout {
             }
         }
         sheet.companion = vec![None; sheet.pages.len()];
+        sheet.emitting = vec![[false; 4]; boxes.len()];
         Ok(sheet)
     }
 
@@ -204,6 +207,9 @@ impl SheetLayout {
     /// carry emission on which layer. Every colour page with a cell whose frame emits gets an `R8` companion page of
     /// its size, appended after the colour pages in their order.
     pub fn with_emission(mut self, emits: &[[bool; 4]]) -> SheetLayout {
+        for (own, e) in self.emitting.iter_mut().zip(emits) {
+            *own = *e;
+        }
         for colour in 0..self.pages.len() {
             let page = self.pages[colour];
             if page.format != PageFormat::Rgba8 || self.companion[colour].is_some() {
@@ -234,6 +240,22 @@ impl SheetLayout {
     pub fn emit_cell(&self, index: usize, layer: Layer) -> Option<SheetCell> {
         let c = self.cell(index, layer)?;
         Some(SheetCell { page: self.emit_page(c.page)?, ..c })
+    }
+
+    /// Whether frame `index` itself carries emission on `layer`, not merely sharing a page with a frame that does.
+    pub fn emits(&self, index: usize, layer: Layer) -> bool {
+        self.emitting.get(index).is_some_and(|e| e[layer as usize]) && self.emit_cell(index, layer).is_some()
+    }
+
+    /// The `Region` of frame `index` on `layer` drawn from `texture`, the texture of the cell's colour page.
+    pub fn region(&self, index: usize, layer: Layer, texture: TextureRef) -> Option<Region> {
+        let c = self.cell(index, layer)?;
+        Some(Region {
+            texture,
+            rect: Rect { x: c.at[0] as i32, y: c.at[1] as i32, w: c.rect.w, h: c.rect.h },
+            at: [c.rect.x, c.rect.y],
+            emits: self.emits(index, layer),
+        })
     }
 
     /// The cell of frame `index` on `layer`; `None` when the frame draws nothing there or is past the last frame.

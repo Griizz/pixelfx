@@ -663,8 +663,7 @@ impl<S: Server> Uploader for RdUploader<S> {
         if let Some(sheet) = &s.sheet {
             let Some(c) = sheet.cell(index, layer) else { return (index < sheet.frames()).then_some(Region::EMPTY) };
             if let Some(texture) = s.page_ref(sheet, c.page) {
-                let rect = Rect { x: c.at[0] as i32, y: c.at[1] as i32, w: c.rect.w, h: c.rect.h };
-                return Some(Region { texture, rect, at: [c.rect.x, c.rect.y], emits: sheet.emit_page(c.page).is_some() });
+                return sheet.region(index, layer, texture);
             }
         }
         let sent = s.sent.get(index)?.as_ref()?;
