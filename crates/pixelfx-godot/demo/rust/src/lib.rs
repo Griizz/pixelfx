@@ -35,7 +35,7 @@ use std::time::Instant;
 
 use godot::classes::rendering_server::{ViewportRenderInfo as Info, ViewportRenderInfoType as InfoType};
 use godot::classes::image::Format;
-use godot::classes::{ILogger, INode2D, Image, Logger, Node2D, Os, ProjectSettings, RenderingServer, ScriptBacktrace, WorldEnvironment};
+use godot::classes::{CanvasModulate, Gradient, GradientTexture2D, PointLight2D, ILogger, INode2D, Image, Logger, Node2D, Os, ProjectSettings, RenderingServer, ScriptBacktrace, WorldEnvironment};
 use godot::obj::GodotClass;
 use godot::obj::EngineEnum;
 use godot::prelude::*;
@@ -101,6 +101,8 @@ enum Mode {
     Storm(usize),
     Volley(usize),
     Placements,
+    /// `--mixed=N`: about N live plays of all four demo effects.
+    Mixed(usize),
     /// `--showcase=ID`: the effect is `Args::showcase`.
     Showcase,
 }
@@ -126,6 +128,10 @@ struct Args {
     emit_scale: Option<f32>,
     /// `--glow=off`: no HDR 2D, no glow.
     glow: bool,
+    /// `--modulate=R,G,B`: a `CanvasModulate` of that colour.
+    modulate: Option<[f32; 3]>,
+    /// `--point-light=X,Y`: a `PointLight2D` at that canvas position.
+    point_light: Option<[f32; 2]>,
 }
 
 fn parse_args(args: &[String]) -> Result<Args, String> {
@@ -143,6 +149,8 @@ fn parse_args(args: &[String]) -> Result<Args, String> {
         emit_scales: Vec::new(),
         emit_scale: None,
         glow: true,
+        modulate: None,
+        point_light: None,
     };
     fn num<T: std::str::FromStr>(key: &str, v: &str) -> Result<T, String> {
         v.parse().map_err(|_| format!("{key}: not a number: {v}"))
@@ -158,6 +166,15 @@ fn parse_args(args: &[String]) -> Result<Args, String> {
             ("--storm", Some(v)) => parsed.mode = Mode::Storm(num(key, v)?),
             ("--volley", Some(v)) => parsed.mode = Mode::Volley(num(key, v)?),
             ("--placements", None) => parsed.mode = Mode::Placements,
+            ("--mixed", Some(v)) => parsed.mode = Mode::Mixed(num(key, v)?),
+            ("--modulate", Some(v)) => {
+                let c: Vec<f32> = v.split(',').map(|s| num(key, s)).collect::<Result<_, _>>()?;
+                parsed.modulate = Some(c.try_into().map_err(|_| format!("--modulate needs R,G,B: {v}"))?);
+            }
+            ("--point-light", Some(v)) => {
+                let c: Vec<f32> = v.split(',').map(|s| num(key, s)).collect::<Result<_, _>>()?;
+                parsed.point_light = Some(c.try_into().map_err(|_| format!("--point-light needs X,Y: {v}"))?);
+            }
             ("--showcase", Some(v)) => {
                 parsed.mode = Mode::Showcase;
                 parsed.showcase = v.to_string();
@@ -500,6 +517,28 @@ impl INode2D for Demo {
             rs.canvas_item_set_parent(*parent, own);
             rs.canvas_item_set_z_index(*parent, z as i32 + 1);
         }
+        if let Some([r, g, b]) = args.modulate {
+            let mut cm = CanvasModulate::new_alloc();
+            cm.set_color(Color::from_rgb(r, g, b));
+            self.base_mut().add_child(&cm);
+        }
+        if let Some([x, y]) = args.point_light {
+            let mut gradient = Gradient::new_gd();
+            gradient.set_colors(&PackedColorArray::from(&[Color::WHITE, Color::from_rgba(1.0, 1.0, 1.0, 0.0)]));
+            let mut texture = GradientTexture2D::new_gd();
+            texture.set_gradient(&gradient);
+            texture.set_fill(godot::classes::gradient_texture_2d::Fill::RADIAL);
+            texture.set_fill_from(Vector2::new(0.5, 0.5));
+            texture.set_fill_to(Vector2::new(1.0, 0.5));
+            texture.set_width(256);
+            texture.set_height(256);
+            let mut light = PointLight2D::new_alloc();
+            light.set_texture(&texture);
+            light.set_texture_scale(3.0);
+            light.set_energy(1.6);
+            light.set_position(Vector2::new(x, y));
+            self.base_mut().add_child(&light);
+        }
         self.parents = parents.to_vec();
         self.parents.push(ground);
         let set = fx.target_set(parents);
@@ -611,6 +650,14 @@ impl Demo {
                 self.phase = "ramp";
                 for k in 0..STORM_LOOKS {
                     self.attach(EXPLOSION, k);
+                }
+            }
+            Mode::Mixed(_) => {
+                self.phase = "mixed";
+                for e in 0..EFFECTS.len() {
+                    for k in 0..VOLLEY_LOOKS {
+                        self.attach(e, k);
+                    }
                 }
             }
             Mode::Volley(_) => {
@@ -730,6 +777,10 @@ impl Demo {
                 };
                 self.keep_live(target);
                 self.phase == "volley" && self.time - self.phase_start >= 10.0
+            }
+            Mode::Mixed(n) => {
+                self.keep_live(n);
+                false
             }
             Mode::Showcase => {
                 // One play per emit scale, side by side, spawned in the first workload frame.
