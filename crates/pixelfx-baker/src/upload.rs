@@ -267,10 +267,12 @@ pub struct Region {
     pub texture: TextureRef,
     pub rect: Rect,
     pub at: [i32; 2],
+    /// Whether `texture` carries emission for this region's frame, so the game's glow pass has something to draw.
+    pub emits: bool,
 }
 
 impl Region {
-    pub const EMPTY: Region = Region { texture: TextureRef(0), rect: Rect { x: 0, y: 0, w: 0, h: 0 }, at: [0, 0] };
+    pub const EMPTY: Region = Region { texture: TextureRef(0), rect: Rect { x: 0, y: 0, w: 0, h: 0 }, at: [0, 0], emits: false };
 
     pub fn is_empty(&self) -> bool {
         self.rect.w <= 0 || self.rect.h <= 0

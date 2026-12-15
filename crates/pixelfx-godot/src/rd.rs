@@ -664,7 +664,7 @@ impl<S: Server> Uploader for RdUploader<S> {
             let Some(c) = sheet.cell(index, layer) else { return (index < sheet.frames()).then_some(Region::EMPTY) };
             if let Some(texture) = s.page_ref(sheet, c.page) {
                 let rect = Rect { x: c.at[0] as i32, y: c.at[1] as i32, w: c.rect.w, h: c.rect.h };
-                return Some(Region { texture, rect, at: [c.rect.x, c.rect.y] });
+                return Some(Region { texture, rect, at: [c.rect.x, c.rect.y], emits: sheet.emit_page(c.page).is_some() });
             }
         }
         let sent = s.sent.get(index)?.as_ref()?;
@@ -679,7 +679,7 @@ impl<S: Server> Uploader for RdUploader<S> {
             None if sent.emits[l] => return None,
             None => colour.reference(),
         };
-        Some(Region { texture, rect: cropped(cell_rect(index, canvas.grid.cols, s.size), b), at: [b.x, b.y] })
+        Some(Region { texture, rect: cropped(cell_rect(index, canvas.grid.cols, s.size), b), at: [b.x, b.y], emits: sent.emits[l] })
     }
 
     fn free(&mut self, set: SetId) {
@@ -987,18 +987,18 @@ mod tests {
         }
         assert_eq!(r.u.region(SET, 1, Layer::Back), None, "frame 1 was not sent");
         r.flush_separate();
-        let base = Region { texture: r.dev.texture(0), rect: BOX, at: [1, 1] };
+        let base = Region { texture: r.dev.texture(0), rect: BOX, at: [1, 1], emits: false };
         assert_eq!(r.u.region(SET, 0, Layer::Base), Some(base));
 
         // The first frame on a layer waits one more game frame for that layer's texture; the layers already bound do not.
         r.u.frame(SET, 1, vec![on(Layer::Base, BOX), on(Layer::Front, BOX)]);
         r.flush_separate();
         let cell = Rect { x: 9, y: 1, w: 2, h: 2 };
-        assert_eq!(r.u.region(SET, 1, Layer::Base), Some(Region { texture: r.dev.texture(0), rect: cell, at: [1, 1] }));
+        assert_eq!(r.u.region(SET, 1, Layer::Base), Some(Region { texture: r.dev.texture(0), rect: cell, at: [1, 1], emits: false }));
         assert_eq!(r.u.region(SET, 1, Layer::Front), None);
         assert_eq!(r.u.region(SET, 1, Layer::Light), Some(Region::EMPTY));
         r.flush_separate();
-        assert_eq!(r.u.region(SET, 1, Layer::Front), Some(Region { texture: r.dev.texture(1), rect: cell, at: [1, 1] }));
+        assert_eq!(r.u.region(SET, 1, Layer::Front), Some(Region { texture: r.dev.texture(1), rect: cell, at: [1, 1], emits: false }));
     }
 
     #[test]
@@ -1058,9 +1058,9 @@ mod tests {
         );
         assert_eq!(r.u.region(SET, 2, Layer::Base).map(|g| g.texture), Some(r.dev.texture(0)), "pages not bound yet");
         r.flush_separate();
-        let on_page = Region { texture: r.dev.texture(2), rect: Rect { x: 4, y: 0, w: 2, h: 2 }, at: [1, 1] };
+        let on_page = Region { texture: r.dev.texture(2), rect: Rect { x: 4, y: 0, w: 2, h: 2 }, at: [1, 1], emits: false };
         assert_eq!(r.u.region(SET, 2, Layer::Base), Some(on_page));
-        let front = Region { texture: r.dev.texture(3), rect: Rect { x: 0, y: 0, w: 3, h: 1 }, at: [0, 0] };
+        let front = Region { texture: r.dev.texture(3), rect: Rect { x: 0, y: 0, w: 3, h: 1 }, at: [0, 0], emits: false };
         assert_eq!(r.u.region(SET, 2, Layer::Front), Some(front));
         assert_eq!(r.u.region(SET, 0, Layer::Front), Some(Region::EMPTY));
 
@@ -1408,6 +1408,8 @@ mod tests {
         assert_eq!(g(1, Layer::Base), Some(ct));
         assert_eq!(g(0, Layer::Base), Some(ct), "a frame without emission on that layer shares the texture, so plays batch");
         assert_eq!(g(0, Layer::Front), Some(front), "a layer without emission is the plain colour texture");
+        let emits = |frame, layer| r.u.region(SET, frame, layer).map(|g| g.emits);
+        assert_eq!((emits(1, Layer::Base), emits(0, Layer::Base), emits(0, Layer::Front)), (Some(true), Some(false), Some(false)), "only the frame that holds emission asks for a glow pass");
     }
 
     #[test]

@@ -101,7 +101,7 @@ fx.spawn(h, Placement::frame(pos).emit_scaled(3.0))?;                           
 
 `0` turns a play's glow off; the range is 0 to 8 in steps of about 0.03 (`EMIT_SCALE_MAX`). `Placement::emit_scale` is `None` for the server's. Plays with their own scale are recorded as triangle arrays whatever the thread model (the scale rides in the vertices), and batch with other plays of their texture as usual.
 
-Effect layers are drawn `unshaded`: Godot's `Light2D`s and `CanvasModulate` do not act on them. A look without emission has no `R8` texture and costs nothing extra. The `R8` pages count in the VRAM budget.
+Effect colour is lit by Godot's 2D lighting: `Light2D`s, `LightOccluder2D` shadows and `CanvasModulate` act on it as on any sprite. The glow boost is a separate pass above each of Back, Base and Front, drawn unlit and added, so lights and `CanvasModulate` neither dim it nor read the emission texture as a specular map. A look without emission has no `R8` texture, no glow pass commands and costs nothing extra. The `R8` pages count in the VRAM budget.
 
 ## VRAM budget
 

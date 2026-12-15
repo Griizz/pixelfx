@@ -22,7 +22,7 @@ use pixelfx::core::Layer;
 use pixelfx::core::emission::{EMIT_MAX, HUE_FLOOR};
 use pixelfx::core::fx::Placements;
 use pixelfx::core::math::Rect;
-use pixelfx_baker::TextureRef;
+use pixelfx_baker::Region;
 
 /// A game's registered target set.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -398,16 +398,28 @@ impl Batch {
 /// `u.x` is the play's [`emit_code`], set into `scale`.
 const DECODE: &str = "\tif (UV.x < 0.0) {\n\t\tfloat u = -1.0 - UV.x;\n\t\tfloat texel = floor(u);\n\t\tfloat code = floor((u - texel) * 256.0 + 0.5);\n\t\tif (code > 0.0) {\n\t\t\tscale = (code - 1.0) * (EMIT_SCALE_MAX / 254.0);\n\t\t}\n\t\tUV = vec2(texel, -1.0 - UV.y) * TEXTURE_PIXEL_SIZE;\n\t}\n";
 
-/// The colour layers' canvas shader. Godot's default plus the UV decode, and the emission boost: where the colour
-/// texture has an `R8` emission texture bound as the specular channel of its `CanvasTexture`, the pixel adds its own hue
-/// times its strength and the play's emit scale, so it can pass the glow threshold of an HDR 2D viewport. Such a
-/// `CanvasTexture` has shininess 0 (`SPECULAR_SHININESS.a`); a plain texture's is Godot's default 1, so it adds
-/// nothing. (The texture's own colour cannot say: a plain texture's default specular is white, and an `R8` reads
-/// as grey on the RenderingDevice route.) The emission is read raw (`SPECULAR_SHININESS_TEXTURE`) and the shader is
-/// `unshaded`, so Godot's 2D lights never interpret the channel as a specular map.
+/// The colour layers' canvas shader: Godot's default plus the UV decode. It is shaded, so Godot's 2D lights,
+/// `CanvasModulate` and shadows act on it as on any sprite; the emission texture bound as the specular channel of the
+/// `CanvasTexture` is not a specular map to Godot's lighting, which reads it only with a normal map (and none is bound).
 fn colour_shader() -> String {
     format!(
-        "shader_type canvas_item;\nrender_mode unshaded;\n\nuniform float emit_scale = {scale:?};\nconst float EMIT_SCALE_MAX = {max:?};\nvarying flat float scale;\n\nvoid vertex() {{\n\tscale = emit_scale;\n{DECODE}}}\n\nvoid fragment() {{\n\tvec4 sp = texture(SPECULAR_SHININESS_TEXTURE, UV);\n\tfloat s = SPECULAR_SHININESS.a < 0.5 ? sp.r * {strength:?} : 0.0;\n\tvec3 hue = COLOR.rgb / max(max(COLOR.r, max(COLOR.g, COLOR.b)), {floor:?});\n\tCOLOR.rgb += hue * s * scale;\n}}\n",
+        "shader_type canvas_item;\n\nuniform float emit_scale = {scale:?};\nconst float EMIT_SCALE_MAX = {max:?};\nvarying flat float scale;\n\nvoid vertex() {{\n\tscale = emit_scale;\n{DECODE}}}\n",
+        scale = pixelfx::core::emission::EMIT_SCALE,
+        max = EMIT_SCALE_MAX,
+    )
+}
+
+/// The glow children's shader, `unshaded` and additive so lighting and `CanvasModulate` leave the boost alone (a shaded
+/// item multiplies its colour by the canvas modulate, which would dim it): where the colour texture has an `R8`
+/// emission texture bound as the specular channel of its `CanvasTexture`, a pixel adds its own hue times its strength
+/// and the play's emit scale, so it can pass the glow threshold of an HDR 2D viewport. Such a `CanvasTexture` has
+/// shininess 0 (`SPECULAR_SHININESS.a`); a plain texture's is Godot's default 1, so it adds nothing. (The texture's own
+/// colour cannot say: a plain texture's default specular is white, and an `R8` reads as grey on the RenderingDevice
+/// route.) The emission is read raw (`SPECULAR_SHININESS_TEXTURE`). `blend_add` adds the colour times its alpha, so
+/// the output carries the pixel's alpha.
+fn glow_shader() -> String {
+    format!(
+        "shader_type canvas_item;\nrender_mode unshaded, blend_add;\n\nuniform float emit_scale = {scale:?};\nconst float EMIT_SCALE_MAX = {max:?};\nvarying flat float scale;\n\nvoid vertex() {{\n\tscale = emit_scale;\n{DECODE}}}\n\nvoid fragment() {{\n\tvec4 sp = texture(SPECULAR_SHININESS_TEXTURE, UV);\n\tfloat s = SPECULAR_SHININESS.a < 0.5 ? sp.r * {strength:?} : 0.0;\n\tvec3 hue = COLOR.rgb / max(max(COLOR.r, max(COLOR.g, COLOR.b)), {floor:?});\n\tCOLOR = vec4(hue * s * scale, COLOR.a);\n}}\n",
         scale = pixelfx::core::emission::EMIT_SCALE,
         max = EMIT_SCALE_MAX,
         strength = EMIT_MAX,
@@ -432,6 +444,7 @@ fn material(code: &str) -> Gd<ShaderMaterial> {
 }
 
 /// One texture region to record: `dst` (local art px) under `t`, sampling `src` of `texture`.
+#[derive(Clone, Copy)]
 struct Cmd {
     texture: Rid,
     t: Transform2D,
@@ -441,19 +454,37 @@ struct Cmd {
     emit: u8,
 }
 
-/// The game's four parent canvas items and the library's child under each, in `Layer::ALL` order.
+/// The children of a [`TargetSet`]: the colour child of each of the four layers in `Layer::ALL` order, then the glow
+/// child of Back, Base and Front (the Light layer has none).
+const CHILDREN: usize = 7;
+
+/// This tick's regions per child, with the rank of their group.
+type Pending = [Vec<(u32, Cmd)>; CHILDREN];
+
+/// Queues one region on `layer`'s colour child and, where its page has `glows` (and the play's emit scale is not 0), on
+/// the layer's glow child with the same command, whose emit code the glow shader reads.
+fn enqueue(pending: &mut Pending, layer: Layer, glows: bool, rank: u32, cmd: Cmd, scale: Option<f32>) {
+    let l = layer as usize;
+    if glows && layer != Layer::Light && scale != Some(0.0) {
+        pending[4 + l].push((rank, cmd));
+    }
+    pending[l].push((rank, cmd));
+}
+
+/// The game's four parent canvas items and the library's children under them: a colour child under each, in
+/// `Layer::ALL` order, and a glow child after the colour child of Back, Base and Front.
 pub struct TargetSet {
     pub parents: [Rid; 4],
-    pub items: [Rid; 4],
-    /// The children's materials (Back, Base and Front share the first; Light has the additive one), alive as long as
-    /// the set.
-    materials: [Gd<ShaderMaterial>; 2],
+    pub items: [Rid; CHILDREN],
+    /// The children's materials: shaded colour (Back, Base and Front), additive Light, unshaded additive glow. Alive as
+    /// long as the set.
+    materials: [Gd<ShaderMaterial>; 3],
     /// Which children hold commands from the last tick.
-    drawn: [bool; 4],
+    drawn: [bool; CHILDREN],
     /// Each child's transform as of its last command (identity after a clear).
-    transforms: [Transform2D; 4],
-    /// This tick's regions per child, with the rank of their group, recorded at `end`.
-    pending: [Vec<(u32, Cmd)>; 4],
+    transforms: [Transform2D; CHILDREN],
+    /// Recorded at `end`.
+    pending: Pending,
     /// Each group's rank this tick: the order of its first region.
     ranks: HashMap<u64, u32>,
     /// Canvas units per art px.
@@ -467,7 +498,8 @@ pub struct TargetSet {
 
 impl TargetSet {
     /// One child canvas item under each parent; the game's parents are not modified. The children have no z of their
-    /// own and filter nearest-neighbour; the Light child blends additively.
+    /// own and filter nearest-neighbour; the Light child blends additively. Each colour child of Back, Base and Front
+    /// has a glow child created right after it, so it draws directly above it under the same parent.
     ///
     /// Under a separate render thread each RenderingServer call is copied into that thread's command queue, so a run
     /// of regions is one triangle array. When the main thread renders (Godot's `safe` model) calls run at once, and a
@@ -475,24 +507,35 @@ impl TargetSet {
     /// a transform call per region.
     pub fn new(parents: [Rid; 4], art_px: f32, emit_scale: f32) -> TargetSet {
         let mut rs = RenderingServer::singleton();
-        let items = parents.map(|parent| {
-            let item = rs.canvas_item_create();
-            rs.canvas_item_set_parent(item, parent);
-            rs.canvas_item_set_default_texture_filter(item, CanvasItemTextureFilter::NEAREST);
-            item
-        });
-        let mut materials = [material(&colour_shader()), material(&light_shader())];
+        let mut items = [Rid::Invalid; CHILDREN];
+        for item in &mut items {
+            *item = rs.canvas_item_create();
+            rs.canvas_item_set_default_texture_filter(*item, CanvasItemTextureFilter::NEAREST);
+        }
+        // A colour child is parented before the glow child over it, which is what puts the glow above it.
+        for (l, parent) in parents.into_iter().enumerate() {
+            rs.canvas_item_set_parent(items[l], parent);
+            if l < 3 {
+                rs.canvas_item_set_parent(items[4 + l], parent);
+            }
+        }
+        let mut materials = [material(&colour_shader()), material(&light_shader()), material(&glow_shader())];
         materials[0].set_shader_parameter("emit_scale", &emit_scale.to_variant());
-        for (l, item) in items.iter().enumerate() {
-            let m = &materials[usize::from(l == Layer::Light as usize)];
+        materials[2].set_shader_parameter("emit_scale", &emit_scale.to_variant());
+        for (c, item) in items.iter().enumerate() {
+            let m = match c {
+                3 => &materials[1],
+                0..=2 => &materials[0],
+                _ => &materials[2],
+            };
             rs.canvas_item_set_material(*item, m.get_rid());
         }
         TargetSet {
             parents,
             items,
             materials,
-            drawn: [false; 4],
-            transforms: [Transform2D::IDENTITY; 4],
+            drawn: [false; CHILDREN],
+            transforms: [Transform2D::IDENTITY; CHILDREN],
             pending: Default::default(),
             ranks: HashMap::new(),
             art_px,
@@ -509,22 +552,23 @@ impl TargetSet {
                 rs.canvas_item_clear(*item);
             }
         }
-        self.transforms = [Transform2D::IDENTITY; 4];
+        self.transforms = [Transform2D::IDENTITY; CHILDREN];
         self.ranks.clear();
     }
 
-    /// Queues one play's frame on `layer`: `src` is its rect inside `tex` (from the uploader's `region`), placed in
-    /// the effect's frame by `source`. Positions round to whole art px. `group` names the sheet set it comes from (one
+    /// Queues one play's frame on `layer`: `region` (from the uploader) is its rect in its texture and whether that
+    /// holds emission, placed in the effect's frame by `source`. Positions round to whole art px. `group` names the sheet set it comes from (one
     /// look and variant).
-    pub fn draw(&mut self, layer: Layer, tex: TextureRef, src: Rect, source: Source, p: &Placement, group: u64) {
-        let Some((t, regions)) = commands(src, source, p, self.art_px) else { return };
-        let texture = Rid::new(tex.0);
+    pub fn draw(&mut self, layer: Layer, region: Region, source: Source, p: &Placement, group: u64) {
+        let Some((t, regions)) = commands(region.rect, source, p, self.art_px) else { return };
+        let (texture, glows) = (Rid::new(region.texture.0), region.emits);
         let next = self.ranks.len() as u32;
         let rank = *self.ranks.entry(group).or_insert(next);
         // The Light layer never emits: its shader has no emit code to decode.
         let emit = if layer == Layer::Light { 0 } else { emit_code(p.emit_scale) };
         for (dst, src) in regions {
-            self.pending[layer as usize].push((rank, Cmd { texture, t, dst, src, modulate: p.modulate, emit }));
+            let cmd = Cmd { texture, t, dst, src, modulate: p.modulate, emit };
+            enqueue(&mut self.pending, layer, glows, rank, cmd, p.emit_scale);
         }
     }
 
@@ -532,7 +576,7 @@ impl TargetSet {
     /// run. Groups go in the order of their first region; within a group, regions keep the order they came in (spawn
     /// order). Plays of different sets are restacked, but never two plays of one set.
     pub fn end(&mut self) {
-        for l in 0..4 {
+        for l in 0..CHILDREN {
             let mut pending = std::mem::take(&mut self.pending[l]);
             pending.sort_by_key(|&(rank, _)| rank);
             for (_, c) in pending.drain(..) {
@@ -637,6 +681,38 @@ mod tests {
 
     fn close(a: Vector2, b: Vector2) -> bool {
         (a - b).length() < 1e-4
+    }
+
+    fn cmd(emit: u8) -> Cmd {
+        let r = Rect2::from_components(0.0, 0.0, 1.0, 1.0);
+        Cmd { texture: Rid::new(7), t: Transform2D::IDENTITY, dst: r, src: r, modulate: Color::WHITE, emit }
+    }
+
+    #[test]
+    fn a_region_without_emission_queues_no_glow_command() {
+        let mut pending = Pending::default();
+        for layer in Layer::ALL {
+            enqueue(&mut pending, layer, false, 0, cmd(0), None);
+        }
+        assert_eq!(pending.iter().map(Vec::len).collect::<Vec<_>>(), [1, 1, 1, 1, 0, 0, 0]);
+    }
+
+    #[test]
+    fn an_emitting_region_queues_a_glow_command_with_its_plays_scale_after_its_colour() {
+        let mut pending = Pending::default();
+        let code = emit_code(Some(3.0));
+        enqueue(&mut pending, Layer::Base, true, 2, cmd(code), Some(3.0));
+        assert_eq!((pending[Layer::Base as usize].len(), pending[5].len()), (1, 1));
+        assert_eq!((pending[5][0].0, pending[5][0].1.emit), (2, code));
+        assert!(pending[4].is_empty() && pending[6].is_empty(), "Back and Front have their own");
+    }
+
+    #[test]
+    fn a_play_with_glow_off_and_the_light_layer_queue_no_glow_command() {
+        let mut pending = Pending::default();
+        enqueue(&mut pending, Layer::Front, true, 0, cmd(emit_code(Some(0.0))), Some(0.0));
+        enqueue(&mut pending, Layer::Light, true, 0, cmd(0), None);
+        assert_eq!(pending.iter().map(Vec::len).collect::<Vec<_>>(), [0, 0, 1, 1, 0, 0, 0]);
     }
 
     const SRC: Rect = Rect { x: 40, y: 8, w: 16, h: 10 };

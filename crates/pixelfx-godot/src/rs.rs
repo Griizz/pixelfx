@@ -87,8 +87,8 @@ pub struct RsUploader<S: Server = Godot> {
 
 /// Where a frame's layer is in the texture of its drawn rect `rect` (canvas coordinates): all of it, `rect` being its
 /// offset from the canvas origin.
-fn frame_region(texture: TextureRef, rect: Rect) -> Region {
-    Region { texture, rect: Rect { x: 0, y: 0, ..rect }, at: [rect.x, rect.y] }
+fn frame_region(texture: TextureRef, rect: Rect, emits: bool) -> Region {
+    Region { texture, rect: Rect { x: 0, y: 0, ..rect }, at: [rect.x, rect.y], emits }
 }
 
 fn drawn_rids(layers: Layers) -> impl Iterator<Item = Rid> {
@@ -272,12 +272,12 @@ impl<S: Server> Uploader for RsUploader<S> {
             let Some(c) = sheet.cell(index, layer) else { return (index < sheet.frames()).then_some(Region::EMPTY) };
             if let Some(texture) = Self::page_ref(s, sheet, c.page) {
                 let rect = Rect { x: c.at[0] as i32, y: c.at[1] as i32, w: c.rect.w, h: c.rect.h };
-                return Some(Region { texture, rect, at: [c.rect.x, c.rect.y] });
+                return Some(Region { texture, rect, at: [c.rect.x, c.rect.y], emits: sheet.emit_page(c.page).is_some() });
             }
         }
         let Some(b) = s.boxes.get(index)?.as_ref()?[layer as usize] else { return Some(Region::EMPTY) };
         let drawn = s.frames[index][layer as usize]?;
-        Some(frame_region(drawn.reference(), b))
+        Some(frame_region(drawn.reference(), b, drawn.emit.is_some()))
     }
 
     fn free(&mut self, set: SetId) {
@@ -346,8 +346,8 @@ mod tests {
     #[test]
     fn a_frame_texture_holds_only_its_rect_and_the_region_puts_it_back_at_the_rects_offset() {
         let rect = Rect { x: 40, y: 25, w: 3, h: 2 };
-        let region = frame_region(TextureRef(9), rect);
-        assert_eq!(region, Region { texture: TextureRef(9), rect: Rect { x: 0, y: 0, w: 3, h: 2 }, at: [40, 25] });
+        let region = frame_region(TextureRef(9), rect, false);
+        assert_eq!(region, Region { texture: TextureRef(9), rect: Rect { x: 0, y: 0, w: 3, h: 2 }, at: [40, 25], emits: false });
         assert!(!region.is_empty());
     }
 
@@ -365,7 +365,9 @@ mod tests {
         assert_eq!(u.server.textures[&specular.to_u64()].format, PageFormat::R8, "emission is the specular channel");
         let base = u.region(SET, 0, Layer::Base).unwrap();
         assert_eq!((base.texture, base.rect, base.at), (TextureRef(ct), Rect { x: 0, y: 0, w: 2, h: 2 }, [1, 1]));
+        assert!(base.emits);
         let front = u.region(SET, 0, Layer::Front).unwrap().texture;
+        assert!(!u.region(SET, 0, Layer::Front).unwrap().emits);
         assert!(u.server.textures.contains_key(&front.0), "a layer without emission draws its plain texture");
     }
 

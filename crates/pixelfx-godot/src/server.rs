@@ -15,10 +15,9 @@ use godot::global::godot_warn;
 use pixelfx::Anchors;
 use pixelfx::core::Layer;
 use pixelfx::core::fx::{Effect, Opts};
-use pixelfx::core::math::Rect;
 use pixelfx_baker::{
     Baker, BakerConfig, CacheKey, EffectId, EffectLook, FlushReport, LayerPixels, Plan, Region, Route, SetId, Shape,
-    SheetLayout, State, Stats, TextureRef, TickReport, UploadError, Uploader, take_warnings,
+    SheetLayout, State, Stats, TickReport, UploadError, Uploader, take_warnings,
 };
 
 use crate::draw::{Placement, PlacementError, Source, TargetSet, TargetSetId, validate};
@@ -209,8 +208,8 @@ impl FxServer {
             set.begin();
         }
         let sets = &mut self.sets;
-        let report = self.core.tick(dt, |set, layer, tex, src, source, p, group| {
-            sets[set.0 as usize].draw(layer, tex, src, source, p, group.0);
+        let report = self.core.tick(dt, |set, layer, region, source, p, group| {
+            sets[set.0 as usize].draw(layer, region, source, p, group.0);
         });
         for set in &mut self.sets {
             set.end();
@@ -779,9 +778,9 @@ impl<U: Uploader> Core<U> {
     }
 
     /// Ticks the baker, switches looks, then advances every play in spawn order and calls `draw(set, layer, texture,
-    /// src, source, placement, sheet set)` for each layer of its frame that is resident and not empty; `source` places
+    /// source, placement, sheet set)` for each layer of its frame that is resident and not empty; `source` places
     /// `src` in the frame.
-    fn tick(&mut self, dt: f64, mut draw: impl FnMut(TargetSetId, Layer, TextureRef, Rect, Source, &Placement, SetId)) -> TickReport {
+    fn tick(&mut self, dt: f64, mut draw: impl FnMut(TargetSetId, Layer, Region, Source, &Placement, SetId)) -> TickReport {
         let report = self.baker.tick();
         self.switch_looks();
 
@@ -825,7 +824,7 @@ impl<U: Uploader> Core<U> {
                     for layer in Layer::ALL {
                         if let Some(r) = uploader.region(v.set, i, layer).filter(|r| !r.is_empty()) {
                             let source = Source { frame_w: rec.frame_w, offset: r.at, origin: rec.origin };
-                            draw(play.set, layer, r.texture, r.rect, source, &play.placement, v.set);
+                            draw(play.set, layer, r, source, &play.placement, v.set);
                         }
                     }
                 }
@@ -870,9 +869,10 @@ mod tests {
     use pixelfx::core::Painter;
     use pixelfx::core::fx::Meta;
     use pixelfx::core::js::json_parse;
+    use pixelfx::core::math::Rect;
     use pixelfx::core::painter::Mask;
     use pixelfx::{Actor, Placements, ShapeId};
-    use pixelfx_baker::{BakeError, Entry, PageFormat};
+    use pixelfx_baker::{BakeError, Entry, PageFormat, TextureRef};
 
     use super::*;
     use crate::draw::Rotation;
@@ -931,7 +931,7 @@ mod tests {
                 Some(c) => Rect { x: c.at[0] as i32, y: c.at[1] as i32, w: c.rect.w, h: c.rect.h },
                 None => b,
             };
-            Some(Region { texture: TextureRef(set.0), rect, at: [b.x, b.y] })
+            Some(Region { texture: TextureRef(set.0), rect, at: [b.x, b.y], emits: false })
         }
         fn free(&mut self, set: SetId) {
             self.sent.retain(|&(s, _), _| s != set);
@@ -1021,7 +1021,7 @@ mod tests {
     /// One server tick; what it drew.
     fn tick(c: &mut Core<Fake>, dt: f64) -> Vec<Drawn> {
         let mut drawn = Vec::new();
-        c.tick(dt, |set, layer, _tex, src, source, _p, _group| drawn.push((set, layer, src, source.pivot())));
+        c.tick(dt, |set, layer, region, source, _p, _group| drawn.push((set, layer, region.rect, source.pivot())));
         drawn
     }
 
@@ -1493,7 +1493,7 @@ mod tests {
         let third = c.spawn(h, at(3.0, 0.0)).unwrap();
         assert_eq!(third.index, first.index, "the third play reuses the first one's slot");
         let mut order = Vec::new();
-        c.tick(DT, |_, layer, _, _, _, p, _| {
+        c.tick(DT, |_, layer, _, _, p, _| {
             if layer == Layer::Base {
                 order.push(p.pos.x);
             }
@@ -1511,7 +1511,7 @@ mod tests {
         c.spawn(h, at(3.0, 0.0).emit_scaled(3.0)).unwrap();
         let scales = |c: &mut Core<Fake>| {
             let mut seen = Vec::new();
-            c.tick(DT, |_, layer, _, _, _, p, _| {
+            c.tick(DT, |_, layer, _, _, p, _| {
                 if layer == Layer::Base {
                     seen.push((p.pos.x, p.emit_scale));
                 }

@@ -46,7 +46,8 @@ impl Server for Godot {
         rs.canvas_texture_set_channel(ct, CanvasTextureChannel::SPECULAR, emit);
         // Shininess 0 marks the CanvasTexture as one with emission: the shader cannot tell an emission texture from
         // Godot's default white specular texture by its colour, which `texture_rd_create` swizzles an `R8` into.
-        rs.canvas_texture_set_shading_parameters(ct, Color::WHITE, 0.0);
+        // The specular colour is black so no Godot lighting path could ever read the texture as a highlight.
+        rs.canvas_texture_set_shading_parameters(ct, Color::BLACK, 0.0);
         rs.canvas_texture_set_texture_filter(ct, CanvasItemTextureFilter::NEAREST);
         ct
     }
