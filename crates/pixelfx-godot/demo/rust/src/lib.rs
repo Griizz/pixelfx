@@ -13,11 +13,15 @@
 //!   [`CHURN_STEP`] s and wrapping, so released looks age out and come back; the hold then lasts two pool cycles.
 //! - `--volley=N`: free-angle projectile plays over 6 looks (three projectile effects, two looks each), ramped up
 //!   over [`VOLLEY_RAMP`] s to about N live, then held at about N for 10 s.
+//! - `--showcase=ID`: one effect of the library (`fire/torch`, `explosions/nuke`, ...) on its default look, one play
+//!   per `--emit-scales` entry (default: one play on the server's emit scale), spawned at the end of `--hold`; for
+//!   screenshots of the glow.
 //! - `--placements`: a static grid of the demo's own probe effect (asymmetric, every frame numbered): each quarter
 //!   turn with and without mirroring, as frames and as strips in all four directions, free angles, modulated and
 //!   overlapping plays. Runs until `--frames`; for comparing the drawing path's pixels between builds.
 //!
-//! Options: `--vram-budget=MiB`, `--workers=N`, `--art-px=X`, `--out=PATH` (CSV, default `user://demo.csv`), `--frames=N` (cap),
+//! Options: `--glow=off` (HDR 2D and the WorldEnvironment's glow off, to measure what they cost), `--emit-scale=X`
+//! (`FxConfig::emit_scale`), `--vram-budget=MiB`, `--workers=N`, `--art-px=X`, `--out=PATH` (CSV, default `user://demo.csv`), `--frames=N` (cap),
 //! `--shot=FRAME:PATH` (PNG of the viewport), `--hold=N` (no workload for the first N game frames, so the looks bake
 //! before the first spawn; with Godot's `--fixed-fps` the frames after are then the same on every run).
 //! Every game frame writes one CSV row. At exit it prints `pixelfx-demo: errors=E warnings=W skipped_short=S skipped_short_total=T` and
@@ -30,7 +34,8 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Instant;
 
 use godot::classes::rendering_server::{ViewportRenderInfo as Info, ViewportRenderInfoType as InfoType};
-use godot::classes::{ILogger, INode2D, Logger, Node2D, Os, ProjectSettings, RenderingServer, ScriptBacktrace};
+use godot::classes::image::Format;
+use godot::classes::{ILogger, INode2D, Image, Logger, Node2D, Os, ProjectSettings, RenderingServer, ScriptBacktrace, WorldEnvironment};
 use godot::obj::GodotClass;
 use godot::obj::EngineEnum;
 use godot::prelude::*;
@@ -96,6 +101,8 @@ enum Mode {
     Storm(usize),
     Volley(usize),
     Placements,
+    /// `--showcase=ID`: the effect is `Args::showcase`.
+    Showcase,
 }
 
 #[derive(Debug)]
@@ -111,6 +118,14 @@ struct Args {
     churn: Option<usize>,
     /// `(frame, path)`: save the viewport as PNG at that game frame.
     shots: Vec<(u64, String)>,
+    /// `--showcase`: the effect id.
+    showcase: String,
+    /// `--emit-scales`: one showcase play per entry, with that emit scale.
+    emit_scales: Vec<f32>,
+    /// `--emit-scale`: `FxConfig::emit_scale`.
+    emit_scale: Option<f32>,
+    /// `--glow=off`: no HDR 2D, no glow.
+    glow: bool,
 }
 
 fn parse_args(args: &[String]) -> Result<Args, String> {
@@ -124,6 +139,10 @@ fn parse_args(args: &[String]) -> Result<Args, String> {
         hold: 0,
         churn: None,
         shots: Vec::new(),
+        showcase: String::new(),
+        emit_scales: Vec::new(),
+        emit_scale: None,
+        glow: true,
     };
     fn num<T: std::str::FromStr>(key: &str, v: &str) -> Result<T, String> {
         v.parse().map_err(|_| format!("{key}: not a number: {v}"))
@@ -139,6 +158,16 @@ fn parse_args(args: &[String]) -> Result<Args, String> {
             ("--storm", Some(v)) => parsed.mode = Mode::Storm(num(key, v)?),
             ("--volley", Some(v)) => parsed.mode = Mode::Volley(num(key, v)?),
             ("--placements", None) => parsed.mode = Mode::Placements,
+            ("--showcase", Some(v)) => {
+                parsed.mode = Mode::Showcase;
+                parsed.showcase = v.to_string();
+            }
+            ("--emit-scales", Some(v)) => {
+                parsed.emit_scales = v.split(',').map(|s| num(key, s)).collect::<Result<_, _>>()?;
+            }
+            ("--emit-scale", Some(v)) => parsed.emit_scale = Some(num(key, v)?),
+            ("--glow", Some("on")) => parsed.glow = true,
+            ("--glow", Some("off")) => parsed.glow = false,
             ("--art-px", Some(v)) => parsed.art_px = Some(num(key, v)?),
             ("--vram-budget", Some(v)) => parsed.vram_budget_mib = Some(num(key, v)?),
             ("--workers", Some(v)) => parsed.workers = Some(num(key, v)?),
@@ -443,7 +472,17 @@ impl INode2D for Demo {
         }
         config.baker.workers = args.workers.or(config.baker.workers);
         config.art_px = args.art_px.unwrap_or(config.art_px);
+        config.emit_scale = args.emit_scale.unwrap_or(config.emit_scale);
         let mut fx = FxServer::new(config);
+        if !args.glow {
+            // The project turns HDR 2D on and the scene's WorldEnvironment glows; `--glow=off` is the cost baseline.
+            if let Some(mut viewport) = self.base().get_viewport() {
+                viewport.set_use_hdr_2d(false);
+            }
+            if let Some(mut env) = self.base().try_get_node_as::<WorldEnvironment>("WorldEnvironment").and_then(|w| w.get_environment()) {
+                env.set_glow_enabled(false);
+            }
+        }
 
         // The game's side: a ground to draw on and the four layer parents, z-ordered Back, Base, Front, Light.
         // The ground gets an item of its own: Godot clears the node's own item whenever it redraws the node (seen once
@@ -452,7 +491,9 @@ impl INode2D for Demo {
         let mut rs = RenderingServer::singleton();
         let ground = rs.canvas_item_create();
         rs.canvas_item_set_parent(ground, own);
-        rs.canvas_item_add_rect(ground, Rect2::new(Vector2::ZERO, Vector2::new(W, H)), Color::from_rgb(0.16, 0.15, 0.13));
+        // A showcase is dark, so the bloom shows.
+        let ground_colour = if args.mode == Mode::Showcase { Color::from_rgb(0.012, 0.014, 0.025) } else { Color::from_rgb(0.16, 0.15, 0.13) };
+        rs.canvas_item_add_rect(ground, Rect2::new(Vector2::ZERO, Vector2::new(W, H)), ground_colour);
         let mut parents = [Rid::Invalid; 4];
         for (z, parent) in parents.iter_mut().enumerate() {
             *parent = rs.canvas_item_create();
@@ -580,6 +621,18 @@ impl Demo {
                     }
                 }
             }
+            Mode::Showcase => {
+                self.phase = "showcase";
+                let set = self.set.expect("target set");
+                let id = self.args.as_ref().expect("args").showcase.clone();
+                match pixelfx_effects::fx::get(&id) {
+                    Some(fx) => match self.fx().attach(fx, &Opts::new(), None, set) {
+                        Ok(handle) => self.probes.push(handle),
+                        Err(err) => godot_error!("pixelfx-demo: attach {id}: {err:?}"),
+                    },
+                    None => godot_error!("pixelfx-demo: no effect {id}"),
+                }
+            }
             Mode::Placements => {
                 self.phase = "placements";
                 let set = self.set.expect("target set");
@@ -677,6 +730,25 @@ impl Demo {
                 };
                 self.keep_live(target);
                 self.phase == "volley" && self.time - self.phase_start >= 10.0
+            }
+            Mode::Showcase => {
+                // One play per emit scale, side by side, spawned in the first workload frame.
+                if self.frame == self.args.as_ref().expect("args").hold
+                    && let Some(&handle) = self.probes.first()
+                {
+                    let scales = self.args.as_ref().expect("args").emit_scales.clone();
+                    let n = scales.len().max(1);
+                    for i in 0..n {
+                        let mut p = Placement::frame(Vector2::new(W * (i as f32 + 1.0) / (n as f32 + 1.0), H * 0.72));
+                        if let Some(&s) = scales.get(i) {
+                            p = p.emit_scaled(s);
+                        }
+                        if let Err(err) = self.fx().spawn(handle, p) {
+                            godot_error!("pixelfx-demo: spawn the showcase play: {err:?}");
+                        }
+                    }
+                }
+                false
             }
             Mode::Placements => {
                 let step = self.frame - self.args.as_ref().expect("args").hold;
@@ -783,6 +855,7 @@ impl Demo {
             godot_error!("pixelfx-demo: no viewport image at frame {frame}");
             return true;
         };
+        let image = srgb8(image);
         for path in paths {
             let err = image.save_png(&path);
             if err != godot::global::Error::OK {
@@ -841,6 +914,34 @@ impl Demo {
         let failed = errors > 0 || (two_workers && skipped_short > 0);
         self.base().get_tree().quit_ex().exit_code(i32::from(failed)).done();
     }
+}
+
+/// A viewport image as 8-bit sRGB. HDR 2D renders into linear floating point, which a PNG of the raw values would show
+/// too dark; values above 1.0 (what the glow is made of) clip, as they do on a display.
+fn srgb8(mut image: Gd<Image>) -> Gd<Image> {
+    if !matches!(image.get_format(), Format::RGBH | Format::RGBAH | Format::RGBF | Format::RGBAF) {
+        return image;
+    }
+    let (w, h) = (image.get_width(), image.get_height());
+    image.convert(Format::RGBAF);
+    let data = image.get_data();
+    let encode = |linear: f32| {
+        let c = linear.clamp(0.0, 1.0);
+        let s = if c <= 0.003_130_8 { c * 12.92 } else { 1.055 * c.powf(1.0 / 2.4) - 0.055 };
+        (s * 255.0).round() as u8
+    };
+    let bytes: Vec<u8> = data
+        .as_slice()
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .enumerate()
+        .map(|(i, f)| {
+            let v = f32::from_le_bytes(*f);
+            if i % 4 == 3 { (v.clamp(0.0, 1.0) * 255.0).round() as u8 } else { encode(v) }
+        })
+        .collect();
+    Image::create_from_data(w, h, false, Format::RGBA8, &PackedByteArray::from(bytes)).unwrap_or(image)
 }
 
 // ---------------------------------------------------------------------------------------------------------------

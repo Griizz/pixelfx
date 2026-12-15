@@ -85,9 +85,27 @@ The server keeps one variant counter per effect and rounded look, shared by ever
 
 The route is picked by renderer. `FxConfig::route = Some(Route::Rs)` forces the Compatibility route (for testing); `Some(Route::Rd)` asks for RenderingDevice and falls back with a warning when there is none.
 
+## Glow
+
+Pixels an effect paints inside `glowing` scopes carry an emission strength. The sheets keep it in an `R8` companion texture per colour layer (a byte a pixel, `EMIT_MAX` = 2.0 at 255), and the layer shader adds `hue × strength × emit scale` to the pixel's colour, where `hue` is the colour divided by its largest channel (at least 0.35). Boosted values go above 1.0; Godot's 2D glow blooms them. The library draws no glow itself, so a game needs two project settings:
+
+- `rendering/viewport/hdr_2d = true`. Without it the 2D buffer is 8-bit and the boost clamps: effects look as they do with glow off, only brighter. Costs about +0.2 ms GPU at 200 plays on Forward+.
+- A `WorldEnvironment` with an `Environment` that has `background_mode = Canvas` and glow on, additive, threshold 1.0, intensity 1.0, strength 1.0, bloom 0, `glow_hdr_scale` 2.0, levels 1-4 on and 5-7 off. `demo/main.tscn` is a working one. Both Forward+ and Compatibility support 2D HDR and glow.
+
+The emit scale is how hard the boost is, default 1.5:
+
+```rust
+let fx = FxServer::new(FxConfig { emit_scale: 1.0, ..FxConfig::default() });   // every play
+fx.spawn(h, Placement::frame(pos).emit_scaled(3.0))?;                            // this play; place() can change it
+```
+
+`0` turns a play's glow off; the range is 0 to 8 in steps of about 0.03 (`EMIT_SCALE_MAX`). `Placement::emit_scale` is `None` for the server's. Plays with their own scale are recorded as triangle arrays whatever the thread model (the scale rides in the vertices), and batch with other plays of their texture as usual.
+
+Effect layers are drawn `unshaded`: Godot's `Light2D`s and `CanvasModulate` do not act on them. A look without emission has no `R8` texture and costs nothing extra. The `R8` pages count in the VRAM budget.
+
 ## VRAM budget
 
-Finished sheets are kept under `FxConfig::vram_budget_bytes`, default 512 MiB. Released looks (no attachment shows them, no play uses them) are evicted least-recently-used first; pinned looks are never evicted, so pinned bytes alone may exceed the budget (logged, and visible in stats). Sheets still baking are outside the budget; their in-flight canvas is estimated for all four layers, since which layers a look draws on is known only from its frames (on the RenderingDevice route only the layers a frame has drawn on get a canvas texture, so real use is at most that). Change it with:
+Finished sheets (colour pages and the `R8` emission pages beside them) are kept under `FxConfig::vram_budget_bytes`, default 512 MiB. Released looks (no attachment shows them, no play uses them) are evicted least-recently-used first; pinned looks are never evicted, so pinned bytes alone may exceed the budget (logged, and visible in stats). Sheets still baking are outside the budget; their in-flight canvas is estimated for all four layers, since which layers a look draws on is known only from its frames (on the RenderingDevice route only the layers a frame has drawn on get a canvas texture, so real use is at most that). Change it with:
 
 ```rust
 let fx = FxServer::new(FxConfig { vram_budget_bytes: 512 * 1024 * 1024, ..FxConfig::default() });

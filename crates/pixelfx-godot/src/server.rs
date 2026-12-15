@@ -44,11 +44,22 @@ pub struct FxConfig {
     /// `Some(Route::Rs)` forces RenderingServer; `Some(Route::Rd)` asks for RenderingDevice and falls back to
     /// RenderingServer (with a warning) when the renderer has none.
     pub route: Option<Route>,
+    /// The light emitting pixels add to their colour (default 1.5, `pixelfx::core::emission::EMIT_SCALE`): the colour
+    /// layers' shader adds each emitting pixel's hue times its strength times this, so it passes the glow threshold of
+    /// an HDR 2D viewport and blooms. 0 draws no glow. A play overrides it with [`Placement::emit_scaled`]. Must be
+    /// finite and not negative.
+    pub emit_scale: f32,
 }
 
 impl Default for FxConfig {
     fn default() -> Self {
-        FxConfig { art_px: 1.0, vram_budget_bytes: 512 * MIB, baker: BakerConfig::default(), route: None }
+        FxConfig {
+            art_px: 1.0,
+            vram_budget_bytes: 512 * MIB,
+            baker: BakerConfig::default(),
+            route: None,
+            emit_scale: pixelfx::core::emission::EMIT_SCALE,
+        }
     }
 }
 
@@ -92,6 +103,7 @@ pub struct FxStats {
 /// Bakes pixelfx effects for a Godot game and draws them into its layer target sets. Main thread only (`!Send`).
 pub struct FxServer {
     core: Core<AnyUploader>,
+    emit_scale: f32,
     sets: Vec<TargetSet>,
     shapes: Shapes,
     last_tick_ms: f64,
@@ -103,8 +115,9 @@ pub struct FxServer {
 impl FxServer {
     /// Starts the bake workers and picks the upload route (see [`FxConfig::route`]).
     pub fn new(config: FxConfig) -> FxServer {
-        let FxConfig { art_px, vram_budget_bytes, mut baker, route } = config;
+        let FxConfig { art_px, vram_budget_bytes, mut baker, route, emit_scale } = config;
         assert!(art_px.is_finite() && art_px > 0.0, "FxConfig::art_px must be positive, got {art_px}");
+        assert!(emit_scale.is_finite() && emit_scale >= 0.0, "FxConfig::emit_scale must not be negative, got {emit_scale}");
         baker.vram_budget_bytes = vram_budget_bytes;
         let rd = if route == Some(Route::Rs) { None } else { RdUploader::new() };
         let (uploader, route) = match rd {
@@ -121,6 +134,7 @@ impl FxServer {
         };
         FxServer {
             core: Core::new(Baker::new(baker, uploader, route), art_px),
+            emit_scale,
             sets: Vec::new(),
             shapes: Shapes::default(),
             last_tick_ms: 0.0,
@@ -133,7 +147,7 @@ impl FxServer {
     /// Registers the game's four parent canvas items (Back, Base, Front, Light), already placed and z-ordered. The
     /// library adds one child under each and leaves the parents untouched.
     pub fn target_set(&mut self, parents: [Rid; 4]) -> TargetSetId {
-        self.sets.push(TargetSet::new(parents, self.core.art_px));
+        self.sets.push(TargetSet::new(parents, self.core.art_px, self.emit_scale));
         TargetSetId(self.sets.len() as u32 - 1)
     }
 
@@ -858,7 +872,7 @@ mod tests {
     use pixelfx::core::js::json_parse;
     use pixelfx::core::painter::Mask;
     use pixelfx::{Actor, Placements, ShapeId};
-    use pixelfx_baker::{BakeError, Entry};
+    use pixelfx_baker::{BakeError, Entry, PageFormat};
 
     use super::*;
     use crate::draw::Rotation;
@@ -937,6 +951,10 @@ mod tests {
         p.light(0.0, 0.0, 0xffff_ffff, 1.0);
     }
 
+    fn glows(p: &mut Painter<'_>, _t: f64, _o: &Opts) {
+        p.glowing(1.0, |p| p.px(0.0, 0.0, RED));
+    }
+
     fn breaks(_: &mut Painter<'_>, _t: f64, _o: &Opts) {
         panic!("every frame breaks");
     }
@@ -963,6 +981,7 @@ mod tests {
         draw: Some(dot),
         ..Effect::EMPTY
     };
+    static GLOWS: Effect = Effect { meta: Meta { name: "test-glows", ..DOT_META }, draw: Some(glows), ..Effect::EMPTY };
     static BREAKS: Effect = Effect { meta: Meta { name: "test-breaks", ..DOT_META }, draw: Some(breaks), ..Effect::EMPTY };
     static FRAGILE: Effect = Effect { meta: Meta { name: "test-fragile", ..DOT_META }, draw: Some(fragile), ..Effect::EMPTY };
 
@@ -1480,6 +1499,48 @@ mod tests {
             }
         });
         assert_eq!(order, [2.0, 3.0]);
+    }
+
+    #[test]
+    fn a_plays_emit_scale_reaches_the_draw_and_follows_place() {
+        let mut c = core();
+        let h = c.attach(&LOOPING, &opts("{}"), None, SET).unwrap();
+        bake_all(&mut c);
+        let plain = c.spawn(h, at(1.0, 0.0)).unwrap();
+        let dark = c.spawn(h, at(2.0, 0.0).emit_scaled(0.0)).unwrap();
+        c.spawn(h, at(3.0, 0.0).emit_scaled(3.0)).unwrap();
+        let scales = |c: &mut Core<Fake>| {
+            let mut seen = Vec::new();
+            c.tick(DT, |_, layer, _, _, _, p, _| {
+                if layer == Layer::Base {
+                    seen.push((p.pos.x, p.emit_scale));
+                }
+            });
+            seen
+        };
+        assert_eq!(scales(&mut c), [(1.0, None), (2.0, Some(0.0)), (3.0, Some(3.0))], "the server default for a play without its own");
+        c.place(dark, at(2.0, 0.0).emit_scaled(6.0)).unwrap();
+        c.place(plain, at(1.0, 0.0)).unwrap();
+        assert_eq!(scales(&mut c), [(1.0, None), (2.0, Some(6.0)), (3.0, Some(3.0))]);
+    }
+
+    #[test]
+    fn an_emitting_look_counts_its_r8_pages_as_resident_and_a_look_without_emission_has_none() {
+        let mut c = core();
+        let plain = c.attach(&DOT, &opts("{}"), None, SET).unwrap();
+        bake_all(&mut c);
+        let sheet = c.baker.sheet(&attachment(&c, plain).current.clone()).unwrap().clone();
+        assert!(sheet.pages.iter().all(|p| p.format == PageFormat::Rgba8));
+        assert_eq!(c.stats().baker.resident_bytes, sheet.bytes() as u64);
+
+        let glow = c.attach(&GLOWS, &opts("{}"), None, SET).unwrap();
+        bake_all(&mut c);
+        let sheet = c.baker.sheet(&attachment(&c, glow).current.clone()).unwrap().clone();
+        let formats: Vec<_> = sheet.pages.iter().map(|p| p.format).collect();
+        assert_eq!(formats, [PageFormat::Rgba8, PageFormat::R8]);
+        assert_eq!(sheet.pages[1].bytes() * 4, sheet.pages[0].bytes(), "a byte a pixel against four");
+        let all: usize = c.baker.sheet(&attachment(&c, plain).current.clone()).unwrap().bytes() + sheet.bytes();
+        assert_eq!(c.stats().baker.resident_bytes, all as u64, "the emission page is resident bytes");
     }
 
     #[test]
