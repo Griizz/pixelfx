@@ -205,7 +205,7 @@ fn well(p: &mut Painter, s: &Setup) {
 }
 
 // motes riding round just outside the rim, sinking in as they go
-fn orbit(p: &mut Painter, s: &Setup, g: f64) {
+fn orbit(p: &mut Painter, s: &Setup) {
     let (c, rx, ry, ph, cy) = (&s.c, s.rx, s.ry, s.ph, s.cy);
     let n = s.orbiters;
     for i in 0..n {
@@ -216,12 +216,12 @@ fn orbit(p: &mut Painter, s: &Setup, g: f64) {
         let x = js::cos(th) * rho * rx;
         let y = cy + js::sin(th) * rho * ry;
         let a = js::min(1.0, js::sin(k * PI) * 2.2);
-        p.glowing(g, |p| mote(p, x, y, -js::sin(th) * rx * 10.0, js::cos(th) * ry * 10.0, if i % 3 != 0 { c[6] } else { WHITE }, 0.6, a));
+        mote(p, x, y, -js::sin(th) * rx * 10.0, js::cos(th) * ry * 10.0, if i % 3 != 0 { c[6] } else { WHITE }, 0.6, a);
     }
 }
 
 // motes and streaks pulled in from round about, spinning faster as they fall; inside they sink into the dark
-fn infall(p: &mut Painter, s: &Setup, g: f64) {
+fn infall(p: &mut Painter, s: &Setup) {
     let (c, ph) = (&s.c, s.ph);
     let t = ph * D;
     cycle(t, D, s.infall, s.s * 7.0 + 1.0, |g: &Rng| g.range(0.3, 0.5), |age, life, r, _| {
@@ -249,9 +249,9 @@ fn infall(p: &mut Painter, s: &Setup, g: f64) {
             } else {
                 c[4]
             };
-            p.glowing(g, |p| mote(p, x, y, vx, vy, col, if hue < 0.8 { size } else { size * 1.4 }, fade));
+            mote(p, x, y, vx, vy, col, if hue < 0.8 { size } else { size * 1.4 }, fade);
         } else if rho > 0.3 {
-            p.dot(x, y, if rho > 0.65 { c[6] } else { c[5] }, rho);
+            p.glowing(0.0, |p| p.dot(x, y, if rho > 0.65 { c[6] } else { c[5] }, rho));
         }
     });
     cycle(t, D, s.streaks, s.s * 7.0 + 2.0, |g: &Rng| g.range(0.36, 0.5), |age, life, r, _| {
@@ -264,20 +264,20 @@ fn infall(p: &mut Painter, s: &Setup, g: f64) {
         if q < qc {
             let [x, y] = pos(q);
             let [x2, y2] = pos(q + 0.015);
-            p.glowing(g, |p| streak(p, x, y, (x2 - x) / (0.015 * life), (y2 - y) / (0.015 * life), c[6], js::min(1.0, q * 5.0), 7.0));
+            streak(p, x, y, (x2 - x) / (0.015 * life), (y2 - y) / (0.015 * life), c[6], js::min(1.0, q * 5.0), 7.0);
         } else {
             // it hits the rim: a pinprick of white, lighter as it fades
             let k = 1.0 - (q - qc) / (1.0 - qc);
             let [x, y] = pos(qc);
             if k > 0.55 {
-                p.glowing(g * k * k, |p| p.px(x, y, WHITE));
+                p.glowing(k * k, |p| p.px(x, y, WHITE));
             }
         }
     });
 }
 
 // grit and sparks skating in along the floor, lifting into the foot of the rift
-fn skaters(p: &mut Painter, s: &Setup, g: f64) {
+fn skaters(p: &mut Painter, s: &Setup) {
     let (c, ph, cy, ry) = (&s.c, s.ph, s.cy, s.ry);
     let t = ph * D;
     let foot = cy + ry;
@@ -292,7 +292,7 @@ fn skaters(p: &mut Painter, s: &Setup, g: f64) {
         let xb = x0 * (1.0 - ease::in_cubic(js::max(0.0, q - 0.04)));
         let yb = y0 + (foot + 2.0) * smooth(0.55, 1.0, q - 0.04);
         let big = r.chance(0.3);
-        p.glowing(g, |p| mote(p, x, y, (x - xb) * 25.0, (y - yb) * 25.0, if big { c[6] } else { c[5] }, if big { 0.9 } else { 0.6 }, js::min(1.0, q * 4.0) * (1.0 - smooth(0.85, 1.0, q))));
+        mote(p, x, y, (x - xb) * 25.0, (y - yb) * 25.0, if big { c[6] } else { c[5] }, if big { 0.9 } else { 0.6 }, js::min(1.0, q * 4.0) * (1.0 - smooth(0.85, 1.0, q)));
     });
 }
 
@@ -355,7 +355,9 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
     let (g, pull) = (o.num("rift_glow"), o.num("pull_glow"));
     rift(p, &s, g);
     well(p, &s);
-    orbit(p, &s, pull);
-    infall(p, &s, pull);
-    skaters(p, &s, pull);
+    p.glowing(pull, |p| {
+        orbit(p, &s);
+        infall(p, &s);
+        skaters(p, &s);
+    });
 }

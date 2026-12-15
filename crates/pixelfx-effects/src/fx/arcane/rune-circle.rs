@@ -196,12 +196,13 @@ fn circle(p: &mut Painter, c: &[u32], t: f64, far: bool, cf: &Cfg) {
     // the runes stand in the band, riding round; bright at the front, dim behind, flaring as the light passes
     let mut gs: Vec<(usize, f64)> = (0..NR).map(|k| (k, spin + ((k as f64 + 0.5) * TAU) / NR as f64)).filter(|&(_, g)| (js::sin(g) < 0.0) == far).collect();
     gs.sort_by(|a, b| (js::sin(a.1) - js::sin(b.1)).partial_cmp(&0.0).unwrap());
+    p.glowing(cf.glow[0], |p| {
     for (k, g) in gs {
         let [x, y] = at(g, rr);
         let hot = lit(g, 0.2);
         let bob = js::sin(ph * TAU * 4.0 + 4.0 * g) * 0.5;
         // the runes the light passes light most, the far ones least
-        p.glowing(cf.glow[0] * if hot { 1.0 } else if far { 0.25 } else { 0.45 }, |p| {
+        p.glowing(if hot { 1.0 } else if far { 0.25 } else { 0.45 }, |p| {
             glyph(
                 p,
                 [0.0, 3.0, 5.0][k % 3],
@@ -225,11 +226,13 @@ fn circle(p: &mut Painter, c: &[u32], t: f64, far: bool, cf: &Cfg) {
             )
         });
     }
+    });
 }
 
 // motes rising off the circle on a slow helix round its axis, swaying in; twinkles hanging over it
 fn motes(p: &mut Painter, c: &[u32], t: f64, s: f64, far: bool, cf: &Cfg) {
     let [ro, rm, ri, _] = cf.radii();
+    p.glowing(cf.glow[1], |p| {
     cycle(t, D, cf.motes, s * 5.0 + 1.0, |g: &Rng| g.range(1.1, 1.9), |age, life, r, _| {
         let g0 = r.range(0.0, TAU);
         let r0 = r.pick(&[ro, ro, rm, rm, ri]);
@@ -252,7 +255,7 @@ fn motes(p: &mut Painter, c: &[u32], t: f64, s: f64, far: bool, cf: &Cfg) {
             c[5]
         };
         let size = if big { 1.1 } else { r.range(0.55, 0.9) };
-        p.glowing(cf.glow[1] * if big { 1.0 } else { 0.6 }, |p| mote(p, x, y, -js::sin(g) * rr * 0.8, -36.0 * (1.0 - q) - 10.0, col, size, a));
+        p.glowing(if big { 1.0 } else { 0.6 }, |p| mote(p, x, y, -js::sin(g) * rr * 0.8, -36.0 * (1.0 - q) - 10.0, col, size, a));
     });
     cycle(t, D, cf.twinkles, s * 5.0 + 2.0, 0.45, |age, life, r, _| {
         let g = r.range(0.0, TAU);
@@ -263,7 +266,8 @@ fn motes(p: &mut Painter, c: &[u32], t: f64, s: f64, far: bool, cf: &Cfg) {
         let x = js::cos(g) * rr;
         let y = js::sin(g) * rr * SY - r.range(TWINKLE_H[0], TWINKLE_H[1]);
         let k = js::sin((age / life) * PI);
-        p.glowing(cf.glow[1], |p| sparkle(p, x, y, 1.0 + 2.4 * k, c[6], c[5], 0.0));
+        sparkle(p, x, y, 1.0 + 2.4 * k, c[6], c[5], 0.0);
+    });
     });
 }
 
@@ -297,8 +301,10 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
     p.on(Layer::Base);
     motes(p, &c, t, o.num("seed"), false, &cf);
     // the two sparks of light running round the ring
-    for g in [chase, chase + PI] {
-        let [x, y] = at(g, ro);
-        p.glowing(cf.glow[0], |p| sparkle(p, x, y, 2.5 + js::sin(t * 30.0) * 0.8, c[6], c[5], 0.0));
-    }
+    p.glowing(cf.glow[0], |p| {
+        for g in [chase, chase + PI] {
+            let [x, y] = at(g, ro);
+            sparkle(p, x, y, 2.5 + js::sin(t * 30.0) * 0.8, c[6], c[5], 0.0);
+        }
+    });
 }

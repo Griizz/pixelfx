@@ -190,6 +190,11 @@ fn ring_at(p: &mut Painter, c: &[u32], x: f64, y: f64, rr: f64, sy: f64, rot: f6
 }
 
 pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
+    // one scope for the whole pass: every light source is shined together
+    p.glowing(1.0, |p| draw_lit(p, t, o));
+}
+
+fn draw_lit(p: &mut Painter, t: f64, o: &Opts) {
     let c = fit(&o.ramp("palette"), 8);
     let ph = t / D;
     let s = o.num("seed");

@@ -112,6 +112,8 @@ fn ring(p: &mut Painter, c: &[u32], s: &Setup, rg: &Ring, near: bool) {
         let ly = js::sin(g) * rg.r * rg.sy;
         [cx + lx * cr - ly * sr, cy + lx * sr + ly * cr]
     };
+    // the ring itself throws no light; its beads do
+    p.glowing(0.0, |p| {
     let mut j = 0.0;
     while j < n {
         let g = (j / n) * TAU;
@@ -122,6 +124,7 @@ fn ring(p: &mut Painter, c: &[u32], s: &Setup, rg: &Ring, near: bool) {
         }
         j += 1.0;
     }
+    });
     for b in 0..rg.beads {
         let g = ph * TAU * rg.turn + (b as f64 * TAU) / rg.beads as f64;
         for k in 0..7 {
@@ -133,7 +136,7 @@ fn ring(p: &mut Painter, c: &[u32], s: &Setup, rg: &Ring, near: bool) {
                 continue;
             }
             let [x, y] = pos(gg);
-            p.glowing(s.glow[1], |p| p.dot(x, y, if k == 0 { WHITE } else if k < 3 { c[6] } else { c[5] }, if k < 4 { 1.0 } else { 1.0 - (kf - 3.0) / 4.0 }));
+            p.dot(x, y, if k == 0 { WHITE } else if k < 3 { c[6] } else { c[5] }, if k < 4 { 1.0 } else { 1.0 - (kf - 3.0) / 4.0 });
         }
     }
 }
@@ -189,6 +192,7 @@ fn orb(p: &mut Painter, c: &[u32], s: &Setup) {
 // motes orbiting on tilted paths, and sparks drifting off the orb
 fn motes(p: &mut Painter, c: &[u32], s: &Setup, sd: f64, near: bool) {
     let (ph, cx, cy, rad) = (s.ph, s.cx, s.cy, s.rad);
+    p.glowing(if near { s.glow[2] } else { 0.0 }, |p| {
     for i in 0..s.motes {
         let fi = i as f64;
         let a = ((fi * 2.4 + sd) % TAU) + ph * TAU * (if i % 2 != 0 { 1.0 } else { -1.0 }) * (1.0 + (i % 3) as f64);
@@ -203,27 +207,26 @@ fn motes(p: &mut Painter, c: &[u32], s: &Setup, sd: f64, near: bool) {
         let y = cy + x0 * js::sin(tilt) + z * rr * 0.28;
         let dir = if i % 2 != 0 { 1.0 } else { -1.0 };
         if near {
-            p.glowing(s.glow[2], |p| {
-                p.dot(x, y, WHITE, 1.0);
-                p.dot(x - dir, y, c[6], 1.0);
-                p.dot(x - 2.0 * dir, y, c[4], 0.6);
-            });
+            p.dot(x, y, WHITE, 1.0);
+            p.dot(x - dir, y, c[6], 1.0);
+            p.dot(x - 2.0 * dir, y, c[4], 0.6);
         } else {
             p.dot(x, y, c[5], 1.0);
             p.dot(x - dir, y, c[4], 0.6);
         }
     }
+    });
     if !near {
         return;
     }
-    cycle(ph * D, D, s.sparks, sd * 3.0 + 1.0, |g: &Rng| g.range(0.6, 1.0), |age, life, r, _| {
+    p.glowing(s.glow[2], |p| cycle(ph * D, D, s.sparks, sd * 3.0 + 1.0, |g: &Rng| g.range(0.6, 1.0), |age, life, r, _| {
         let a = r.range(0.0, TAU);
         let q = age / life;
         let d = rad + 1.0 + q * r.range(SPARK_OUT[0], SPARK_OUT[1]);
         let x = cx + js::cos(a) * d;
         let y = cy + js::sin(a) * d - q * SPARK_RISE;
-        p.glowing(s.glow[2], |p| mote(p, x, y, js::cos(a) * 25.0, js::sin(a) * 25.0 - 12.0, if r.chance(0.5) { c[6] } else { c[5] }, 0.6, 1.0 - q));
-    });
+        mote(p, x, y, js::cos(a) * 25.0, js::sin(a) * 25.0 - 12.0, if r.chance(0.5) { c[6] } else { c[5] }, 0.6, 1.0 - q);
+    }));
 }
 
 // the orb bobs between `Y0 - bob` and `Y0 + bob`; round it, at both ends, go its glow, rim and heart, the rings
@@ -265,9 +268,11 @@ pub fn draw_back(p: &mut Painter, t: f64, o: &Opts) {
         let u = (x + 0.5).abs() / FLOOR_HALF;
         p.dot(x, 0.0, if u < 0.3 { c[6] } else { c[5] }, (1.1 - u) * (0.9 - 0.15 * lift));
     }
-    for rg in &rings(o) {
-        ring(p, &c, &s, rg, false);
-    }
+    p.glowing(s.glow[1], |p| {
+        for rg in &rings(o) {
+            ring(p, &c, &s, rg, false);
+        }
+    });
     motes(p, &c, &s, o.num("seed"), false);
 }
 
@@ -275,8 +280,10 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
     let c = fit(&o.ramp("palette"), 8);
     let s = setup(t, o);
     orb(p, &c, &s);
-    for rg in &rings(o) {
-        ring(p, &c, &s, rg, true);
-    }
+    p.glowing(s.glow[1], |p| {
+        for rg in &rings(o) {
+            ring(p, &c, &s, rg, true);
+        }
+    });
     motes(p, &c, &s, o.num("seed"), true);
 }
