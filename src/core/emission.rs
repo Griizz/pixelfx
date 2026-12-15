@@ -119,7 +119,7 @@ pub(crate) fn bloom(f: &Frame, layers: &[Layer]) -> Option<Vec<[f32; 3]>> {
         (area.w, area.h) = (x1 - area.x, y1 - area.y);
     }
     // the blurs spread a source a few radii of the largest level
-    let pad = (3 * RADIUS << (LEVELS - 1)) as i32 + 2;
+    let pad = ((3 * RADIUS) << (LEVELS - 1)) as i32 + 2;
     let (bx0, by0) = ((area.x - pad).max(0) as usize, (area.y - pad).max(0) as usize);
     let (bx1, by1) = (((area.x + area.w + pad) as usize).min(f.w), ((area.y + area.h + pad) as usize).min(f.h));
     let (bw, bh) = (bx1 - bx0, by1 - by0);
@@ -200,7 +200,7 @@ fn halve(src: &[[f32; 3]], w: usize, nw: usize, nh: usize) -> Vec<[f32; 3]> {
 /// Add `small` (`sw` x `sh`) to `big` (`bw` x `bh`, twice as large or one cell short of it), blended bilinearly: a cell
 /// takes three parts of the small cell it lies in and one of the nearer neighbour.
 fn up_add(big: &mut [[f32; 3]], (bw, bh): (usize, usize), small: &[[f32; 3]], (sw, sh): (usize, usize)) {
-    let near = |i: usize, n: usize| if i % 2 == 0 { (i / 2).saturating_sub(1) } else { (i / 2 + 1).min(n - 1) };
+    let near = |i: usize, n: usize| if i.is_multiple_of(2) { (i / 2).saturating_sub(1) } else { (i / 2 + 1).min(n - 1) };
     for y in 0..bh {
         let (y0, y1) = (y / 2, near(y, sh));
         for x in 0..bw {

@@ -11,6 +11,7 @@ use super::fxlib::*;
 use pixelfx::core::act::{create_act, pose_at, ActDraw, Key};
 use pixelfx::core::actor::stock_actor;
 use pixelfx::core::bake::Bake;
+use pixelfx::core::emission::layer_emit;
 use pixelfx::core::fx::{clear_frame, create_frame, create_fx, painter_for, resolve_options, Control, ControlKind, Effect, Frame, Opts};
 use pixelfx::core::js::{self, Json};
 use pixelfx::core::painter::Layer;
@@ -502,6 +503,7 @@ fn check_paint_order(fx: &'static Effect, opts: &Opts, errs: &mut Vec<String>) {
         let mut hasher = DefaultHasher::new();
         for l in Layer::ALL {
             bake.frame().pixels(l).hash(&mut hasher);
+            layer_emit(bake.frame(), l).hash(&mut hasher);
         }
         hasher.finish()
     };
@@ -531,13 +533,14 @@ fn check_paint_order(fx: &'static Effect, opts: &Opts, errs: &mut Vec<String>) {
     }
 }
 
-/// A hash of every frame's pixels on every layer of one bake.
+/// A hash of every frame's pixels and emission on every layer of one bake.
 fn look_hash(fx: &'static Effect, opts: &Opts) -> u64 {
     let mut hasher = DefaultHasher::new();
     let mut bake = Bake::new(fx, &RenderOpts { options: Some(opts.clone()), ..Default::default() });
     while bake.step() {
         for l in Layer::ALL {
             bake.frame().pixels(l).hash(&mut hasher);
+            layer_emit(bake.frame(), l).hash(&mut hasher);
         }
     }
     hasher.finish()
