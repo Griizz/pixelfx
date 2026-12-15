@@ -179,8 +179,8 @@ pub fn draw_back(p: &mut Painter, t: f64, o: &Opts) {
     let c = fit(&o.ramp("palette"), 8);
     let r = o.num("radius");
     let rf = (r * r - CY * CY).sqrt();
-    p.glowing(0.0, |p| film(p, t, o, true));
-    p.glowing(0.0, |p| lattice(p, t, o, true));
+    film(p, t, o, true);
+    lattice(p, t, o, true);
     // where it meets the floor: the far half of a bright seal
     p.glowing(o.num("bubble_glow"), |p| oval(p, 0.0, 0.0, rf, rf * FLOOR_SY, c[5], 0.8, Some(&|g: f64| js::sin(g) < 0.0)));
     // the bubble's own light round it has no pixel of its own to come from
@@ -200,8 +200,10 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
         }
     }
     let (bg, sg) = (o.num("bubble_glow"), o.num("sparkles_glow"));
-    p.glowing(0.0, |p| film(p, t, o, false));
-    p.glowing(bg, |p| lattice(p, t, o, false));
+    film(p, t, o, false);
+    let phi = (t / D) * (PI / mer);
+    p.glowing(bg, |p| {
+    lattice(p, t, o, false);
     // the rim
     let sw = sheen(t, D);
     let n = (r * TAU * 1.4).ceil();
@@ -213,35 +215,31 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
         let q = (x - (y - CY)) / (r * 1.414);
         let lit = js::cos(g + 2.36);
         let hot = (q - sw).abs() < 0.15;
-        p.glowing(bg, |p| {
-            p.dot(x, y, if hot || lit > 0.75 { WHITE } else if lit > -0.2 { c[6] } else { c[5] }, 1.0);
-            p.dot(js::cos(g) * (r - 1.0), CY + js::sin(g) * (r - 1.0), c[4], 0.35 + 0.3 * lit);
-        });
+        p.dot(x, y, if hot || lit > 0.75 { WHITE } else if lit > -0.2 { c[6] } else { c[5] }, 1.0);
+        p.dot(js::cos(g) * (r - 1.0), CY + js::sin(g) * (r - 1.0), c[4], 0.35 + 0.3 * lit);
         j += 1.0;
     }
     // where the meridians cross the equator the lattice catches the light
-    let phi = (t / D) * (PI / mer);
     for k in 0..(2.0 * mer) as usize {
         let [x, y, z] = on_sphere(r, 0.0, phi + (k as f64 * PI) / mer);
         if z < r * 0.15 {
             continue;
         }
-        p.glowing(bg, |p| {
-            p.px(x, y, WHITE);
-            if z > r * 0.45 {
-                for [dx, dy] in [[1.0, 0.0], [-1.0, 0.0], [0.0, 1.0], [0.0, -1.0]] {
-                    p.blend(x + dx, y + dy, c[6], 0.7);
-                }
+        p.px(x, y, WHITE);
+        if z > r * 0.45 {
+            for [dx, dy] in [[1.0, 0.0], [-1.0, 0.0], [0.0, 1.0], [0.0, -1.0]] {
+                p.blend(x + dx, y + dy, c[6], 0.7);
             }
-        });
+        }
     }
     let [px0, py0, _] = on_sphere(r, PI / 2.0, 0.0);
-    p.glowing(bg, |p| sparkle(p, px0, py0, POLE_ARM[0] + js::round(POLE_ARM[1] + POLE_ARM[2] * js::sin((t / D) * TAU * 2.0)), WHITE, c[6], 0.0));
+    sparkle(p, px0, py0, POLE_ARM[0] + js::round(POLE_ARM[1] + POLE_ARM[2] * js::sin((t / D) * TAU * 2.0)), WHITE, c[6], 0.0);
     // two glints chase each other round the rim
     for off in [0.0, PI] {
         let g = (t / D) * TAU + off + 0.8;
-        p.glowing(bg, |p| sparkle(p, js::cos(g) * r, CY + js::sin(g) * r, 2.0, WHITE, c[6], 0.0));
+        sparkle(p, js::cos(g) * r, CY + js::sin(g) * r, 2.0, WHITE, c[6], 0.0);
     }
+    });
     // a bubble's shine
     let mut g = 3.55;
     while g < 4.2 {
@@ -259,7 +257,7 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
     p.glowing(bg, |p| oval(p, 0.0, 0.0, rf, rf * FLOOR_SY, |g: f64| if js::sin(g) > 0.6 { WHITE } else { c[6] }, 1.0, Some(&|g: f64| js::sin(g) >= 0.0)));
     // sparkles winking on its skin as it turns, motes rising inside
     p.on(Layer::Base);
-    cycle(t, D, o.num("sparkles") as usize, seed, |g: &Rng| g.range(0.35, 0.6), |age, life, rr, _| {
+    p.glowing(sg, |p| cycle(t, D, o.num("sparkles") as usize, seed, |g: &Rng| g.range(0.35, 0.6), |age, life, rr, _| {
         let lat = rr.range(SKIN_LAT[0], SKIN_LAT[1]);
         let lon = rr.range(0.0, TAU) + phi;
         let [x, y, z] = on_sphere(r, lat, lon);
@@ -268,9 +266,9 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
             return;
         }
         let arm = SKIN_ARM[0] + SKIN_ARM[1] * k * rr.range(0.6, 1.0);
-        p.glowing(sg * k, |p| sparkle(p, x, y, arm, WHITE, c[6], 0.0));
-    });
-    cycle(t, D, o.num("motes") as usize, seed + 1.0, |g: &Rng| g.range(1.2, 2.2), |age, life, rr, _| {
+        p.glowing(k, |p| sparkle(p, x, y, arm, WHITE, c[6], 0.0));
+    }));
+    p.glowing(sg, |p| cycle(t, D, o.num("motes") as usize, seed + 1.0, |g: &Rng| g.range(1.2, 2.2), |age, life, rr, _| {
         let x0 = rr.range(-0.7, 0.7) * r;
         let u = age / life;
         let x = x0 + js::sin(u * 6.0 + rr.range(0.0, 6.0)) * 2.0;
@@ -278,6 +276,6 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
         if js::hypot(x, y - CY) > r - 2.0 {
             return;
         }
-        p.glowing(sg, |p| p.dot(x, y, if u < 0.5 { c[6] } else { c[5] }, js::sin(u * PI)));
-    });
+        p.dot(x, y, if u < 0.5 { c[6] } else { c[5] }, js::sin(u * PI));
+    }));
 }

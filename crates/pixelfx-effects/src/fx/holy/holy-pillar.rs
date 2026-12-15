@@ -346,7 +346,7 @@ impl Pillar {
                     }
                     let x = i as f64 - 96.0;
                     // only the brighter light of the fan throws light
-                    p.glowing(if iv > FAN_LIT || core[i] != 0 { self.ag } else { 0.0 }, |p| {
+                    p.glowing(if iv > FAN_LIT || core[i] != 0 { 1.0 } else { 0.0 }, |p| {
                         p.blend(x, y, c[6], js::min(0.6, iv * 0.38));
                         if core[i] != 0 {
                             p.dot(x, y, if core[i] > 150 { WHITE } else { c[6] }, js::min(1.0, core[i] as f64 / 180.0));
@@ -508,7 +508,7 @@ impl Sim for Pillar {
     }
     fn draw_back(&mut self, p: &mut Painter, _t: f64, _o: &Opts) {
         p.on(Layer::Base);
-        self.fan(p);
+        p.glowing(self.ag, |p| self.fan(p));
         p.on(Layer::Back);
         p.glowing(self.fg, |p| self.sigil(p, true));
         p.on(Layer::Base);
@@ -525,15 +525,17 @@ impl Sim for Pillar {
         let (c, t) = (&self.c, self.t);
         // dust motes drifting down, lit only where a shaft catches them
         p.on(Layer::Front);
-        for m in &self.motes {
-            let y = TOP + ((((m.y * DMAX + t * m.v) % DMAX) + DMAX) % DMAX);
-            let x = m.x + js::sin(t * m.f + m.ph) * m.amp;
-            let i = self.light_at(x, y);
-            if i < 0.2 {
-                continue;
+        p.glowing(self.ag, |p| {
+            for m in &self.motes {
+                let y = TOP + ((((m.y * DMAX + t * m.v) % DMAX) + DMAX) % DMAX);
+                let x = m.x + js::sin(t * m.f + m.ph) * m.amp;
+                let i = self.light_at(x, y);
+                if i < 0.2 {
+                    continue;
+                }
+                p.dot(x, y, if i > 0.7 { WHITE } else { c[6] }, js::min(1.0, i * 1.3));
             }
-            p.glowing(self.ag, |p| p.dot(x, y, if i > 0.7 { WHITE } else { c[6] }, js::min(1.0, i * 1.3)));
-        }
+        });
         p.on(Layer::Base);
         self.sun(p);
         if t > HIT - 0.02 && t < HIT + 0.25 {

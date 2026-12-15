@@ -154,32 +154,34 @@ pub fn draw_back(p: &mut Painter, t: f64, o: &Opts) {
     let (w, bright, cg) = (o.num("width"), o.num("brightness"), o.num("cone_glow"));
     p.on(Layer::Base);
     // the cone: soft light with a faint gold haze in it
-    p.each(-CONE_X, TOP, CONE_X, 0.5, |p, x, y, sx, sy| {
-        let i = ray(x / half_w(y, w), t) * (0.6 + 0.4 * smooth(TOP, 0.0, y));
-        if i < 0.02 {
-            return;
-        }
-        p.glowing(if i > CONE_LIT { cg } else { 0.0 }, |p| {
-            p.blend_px(sx, sy, c[6], i * 0.13 * bright);
-            p.add(sx, sy, c[4], i * 0.22 * bright);
+    p.glowing(cg, |p| {
+        p.each(-CONE_X, TOP, CONE_X, 0.5, |p, x, y, sx, sy| {
+            let i = ray(x / half_w(y, w), t) * (0.6 + 0.4 * smooth(TOP, 0.0, y));
+            if i < 0.02 {
+                return;
+            }
+            p.glowing(if i > CONE_LIT { 1.0 } else { 0.0 }, |p| {
+                p.blend_px(sx, sy, c[6], i * 0.13 * bright);
+                p.add(sx, sy, c[4], i * 0.22 * bright);
+            });
         });
     });
     // two of the rays show as fine lines, light running slowly down them
-    for [o2, _, k, ph] in [RAYS[1], RAYS[2]] {
-        let mut y = TOP;
-        while y < -1.0 {
-            let pulse = 0.5 + 0.5 * js::sin(y * 0.11 - (t / T) * TAU * 3.0 + ph);
-            p.glowing(cg, |p| {
+    p.glowing(cg, |p| {
+        for [o2, _, k, ph] in [RAYS[1], RAYS[2]] {
+            let mut y = TOP;
+            while y < -1.0 {
+                let pulse = 0.5 + 0.5 * js::sin(y * 0.11 - (t / T) * TAU * 3.0 + ph);
                 p.dot(
                     o2 * half_w(y, w),
                     y,
                     if pulse > 0.85 { WHITE } else { c[6] },
                     (0.1 + 0.45 * pulse) * (0.5 + 0.5 * js::sin((t / T) * TAU * k + ph)) * smooth(TOP, TOP + 20.0, y),
-                )
-            });
-            y += 1.0;
+                );
+                y += 1.0;
+            }
         }
-    }
+    });
 }
 
 pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
@@ -192,19 +194,22 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
     if let Some(a) = a {
         let m = &*a.mask;
         let px = a.pixels.as_deref().unwrap_or(&[]);
-        for i in 0..m.w {
-            for j in 0..m.h {
-                let col = px[j * m.w + i];
-                if col == 0 || luma(col) < 0.15 {
-                    continue;
+        p.glowing(o.num("cone_glow"), |p| {
+            for i in 0..m.w {
+                for j in 0..m.h {
+                    let col = px[j * m.w + i];
+                    if col == 0 || luma(col) < 0.15 {
+                        continue;
+                    }
+                    p.px(a.x + i as f64, a.y + j as f64, mix(col, c[6], 0.35));
+                    break;
                 }
-                p.glowing(o.num("cone_glow"), |p| p.px(a.x + i as f64, a.y + j as f64, mix(col, c[6], 0.35)));
-                break;
             }
-        }
+        });
     }
     // the floor catches it: a lit line and a pool fading out into the stone
     p.on(Layer::Back);
+    p.glowing(o.num("cone_glow"), |p| {
     for y in 0..=POOL_ROWS {
         let y = y as f64;
         let mut x = -POOL_X;
@@ -224,17 +229,18 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
                 } else {
                     c[3]
                 };
-                p.glowing(o.num("cone_glow"), |p| p.dot(x, y, col, if y == 0.0 { (1.0 - u).sqrt() } else { (1.0 - u) * 0.7 }));
+                p.dot(x, y, col, if y == 0.0 { (1.0 - u).sqrt() } else { (1.0 - u) * 0.7 });
             }
             x += 1.0;
         }
     }
+    });
     let (seed, sg) = (o.num("seed"), o.num("sparkles_glow"));
     // sparkles drift down, twinkling, winking out where they land
     p.on(Layer::Base);
     if let Some(s) = &s {
         let l = landings(seed, s, o);
-        cycle(t, T, l.len(), seed, |_: &Rng| 3.0, |age, _life, _r, i| {
+        p.glowing(sg, |p| cycle(t, T, l.len(), seed, |_: &Rng| 3.0, |age, _life, _r, i| {
             let s = &l[i];
             let y = FALL_TOP + s.v * age;
             let x = s.q * half_w(y, cone) + js::sin(age * 2.2 + s.ph) * s.sway;
@@ -244,28 +250,28 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
                 if w < 1.0 {
                     let ly = FALL_TOP + s.v * s.land;
                     let lx = s.q * half_w(ly, cone) + js::sin(s.land * 2.2 + s.ph) * s.sway;
-                    p.glowing(sg, |p| sparkle(p, lx, ly, LAND_ARM.0 * (1.0 - w) + LAND_ARM.1, WHITE, c[6], 0.0));
+                    sparkle(p, lx, ly, LAND_ARM.0 * (1.0 - w) + LAND_ARM.1, WHITE, c[6], 0.0);
                 }
                 return;
             }
             let tw = 0.6 + 0.4 * js::sin(age * (7.0 + (i % 4) as f64) + s.ph);
             if s.size > 1.2 {
-                p.glowing(sg * fade, |p| sparkle(p, x, y, s.size * tw * fade, if tw > 0.85 { WHITE } else { c[6] }, c[5], 0.0));
+                p.glowing(fade, |p| sparkle(p, x, y, s.size * tw * fade, if tw > 0.85 { WHITE } else { c[6] }, c[5], 0.0));
             } else {
-                p.glowing(sg, |p| p.dot(x, y, if tw > 0.8 { WHITE } else { c[6] }, fade));
+                p.dot(x, y, if tw > 0.8 { WHITE } else { c[6] }, fade);
             }
-        });
+        }));
     }
     // fine motes hanging in the light
     p.on(Layer::Front);
-    cycle(t, T, o.num("motes") as usize, seed + 9.0, |g: &Rng| g.range(MOTE_LIFE[0], MOTE_LIFE[1]), |age, life, r, _| {
+    p.glowing(sg, |p| cycle(t, T, o.num("motes") as usize, seed + 9.0, |g: &Rng| g.range(MOTE_LIFE[0], MOTE_LIFE[1]), |age, life, r, _| {
         let u = age / life;
         let y = MOTE_TOP + r.range(0.0, MOTE_SPAN) + u * r.range(MOTE_DROP[0], MOTE_DROP[1]);
         let q = r.range(-1.0, 1.0);
         let x = q * half_w(y, cone) + js::sin(age * 1.7 + q * 5.0) * MOTE_SWAY;
         let k = js::sin(u * PI) * ray(q, t);
         if k > 0.12 {
-            p.glowing(sg, |p| p.dot(x, y, if k > 0.45 { WHITE } else { c[6] }, js::min(1.0, k * 2.2)));
+            p.dot(x, y, if k > 0.45 { WHITE } else { c[6] }, js::min(1.0, k * 2.2));
         }
-    });
+    }));
 }

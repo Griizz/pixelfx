@@ -701,6 +701,7 @@ impl Resurrection {
         };
         let front = lerp(TOP, 1.0, ease::in_quad(seg(t, 0.0, POUR)));
         let w0 = half_w(0.0, t, self.beam) * SHAFT_PAD;
+        p.glowing(sg, |p| {
         p.each(-w0 - 1.0, TOP, w0 + 1.0, js::min(front, 0.5), |p, x, y, sx, sy| {
             let w = half_w(y, t, self.beam);
             let q = x / w;
@@ -712,7 +713,7 @@ impl Resurrection {
                 return;
             }
             // only the bright rays throw light, as the faint body of the shaft would light everything it covers
-            p.glowing(if iv > SHAFT_LIT { sg } else { 0.0 }, |p| {
+            p.glowing(if iv > SHAFT_LIT { 1.0 } else { 0.0 }, |p| {
                 p.blend_px(sx, sy, c[6], iv * 0.24);
                 p.add(sx, sy, c[4], iv * 0.3);
             });
@@ -724,20 +725,24 @@ impl Resurrection {
             let mut y = TOP;
             while y < js::min(front, 0.0) {
                 let pulse = 0.5 + 0.5 * js::sin(y * 0.13 - t * 11.0 + r.ph);
-                p.glowing(sg, |p| p.dot(r.o * half_w(y, t, self.beam), y, if pulse > 0.8 { WHITE } else { c[6] }, k * sh * (0.15 + 0.55 * pulse) * smooth(front, front - 10.0, y)));
+                p.dot(r.o * half_w(y, t, self.beam), y, if pulse > 0.8 { WHITE } else { c[6] }, k * sh * (0.15 + 0.55 * pulse) * smooth(front, front - 10.0, y));
                 y += 1.0;
             }
         }
+        });
         // the head of the pour
         if t < POUR + 0.05 && front > TOP + 14.0 {
             let fy = js::min(front, 0.0);
-            for dy in -6..=0 {
-                let dy = dy as f64;
-                p.glowing(rv, |p| p.dot(0.0, fy + dy, if dy > -3.0 { WHITE } else { c[6] }, 1.0 + dy / 7.0));
-            }
+            p.glowing(rv, |p| {
+                for dy in -6..=0 {
+                    let dy = dy as f64;
+                    p.dot(0.0, fy + dy, if dy > -3.0 { WHITE } else { c[6] }, 1.0 + dy / 7.0);
+                }
+            });
         }
         // dust motes lit where they cross a ray
         p.on(Layer::Front);
+        p.glowing(sg, |p| {
         for m in &self.motes {
             let y = TOP + ((((m.y * -TOP + t * m.v) % -TOP) + -TOP) % -TOP);
             if y > front {
@@ -749,8 +754,9 @@ impl Resurrection {
             if iv < 0.25 {
                 continue;
             }
-            p.glowing(sg, |p| p.dot(x, y, if iv > 0.75 { WHITE } else if iv > 0.5 { c[6] } else { c[5] }, js::min(1.0, iv * 1.4)));
+            p.dot(x, y, if iv > 0.75 { WHITE } else if iv > 0.5 { c[6] } else { c[5] }, js::min(1.0, iv * 1.4));
         }
+        });
         p.on(was);
     }
 
@@ -761,6 +767,7 @@ impl Resurrection {
         if k <= 0.0 {
             return;
         }
+        p.glowing(self.rv, |p| {
         for yi in 0..=3 {
             let y = yi as f64;
             let mut x = (-w).floor();
@@ -781,11 +788,12 @@ impl Resurrection {
                     } else {
                         c[3]
                     };
-                    p.glowing(self.rv, |p| p.dot(x, y, col, a));
+                    p.dot(x, y, col, a);
                 }
                 x += 1.0;
             }
         }
+        });
     }
 
     fn halo(&self, p: &mut Painter) {
@@ -858,13 +866,15 @@ impl Resurrection {
                 1.0,
             );
             // the outline catches the light where the glow has been
-            for &[x, y] in &s.out {
-                let d = y - ly;
-                if d < -0.5 || d > 12.0 {
-                    continue;
+            p.glowing(self.rv, |p| {
+                for &[x, y] in &s.out {
+                    let d = y - ly;
+                    if d < -0.5 || d > 12.0 {
+                        continue;
+                    }
+                    p.dot(x, y, if d < 1.0 { WHITE } else if d < 5.0 { c[5] } else { c[4] }, if d < 1.0 { 1.0 } else { 1.1 - d / 12.0 });
                 }
-                p.glowing(self.rv, |p| p.dot(x, y, if d < 1.0 { WHITE } else if d < 5.0 { c[5] } else { c[4] }, if d < 1.0 { 1.0 } else { 1.1 - d / 12.0 }));
-            }
+            });
             return;
         }
         // the hero frame
@@ -884,9 +894,11 @@ impl Resurrection {
             1.0,
         );
         if u < 0.25 {
-            for &[x, y] in &s.out {
-                p.glowing(self.rv, |p| p.dot(x, y, if u < 0.08 { WHITE } else { c[5] }, 1.0 - u / 0.25));
-            }
+            p.glowing(self.rv, |p| {
+                for &[x, y] in &s.out {
+                    p.dot(x, y, if u < 0.08 { WHITE } else { c[5] }, 1.0 - u / 0.25);
+                }
+            });
         }
     }
 }
@@ -1188,12 +1200,14 @@ impl Sim for Resurrection {
         if t > B2 - 0.03 && t < B2 + 0.45 {
             let u = seg(t, B2 - 0.03, B2 + 0.45);
             let fx = RIPPLE[0] + RIPPLE[1] * ease::out_cubic(u);
-            for s in [-1.0, 1.0] {
-                for d in 0..12 {
-                    let d = d as f64;
-                    p.glowing(self.wg, |p| p.dot(s * (fx - d), 0.0, if d < 2.0 { WHITE } else if d < 5.0 { c[6] } else { c[4] }, (1.0 - u) * (1.0 - d / 12.0) * 1.3));
+            p.glowing(self.wg, |p| {
+                for s in [-1.0, 1.0] {
+                    for d in 0..12 {
+                        let d = d as f64;
+                        p.dot(s * (fx - d), 0.0, if d < 2.0 { WHITE } else if d < 5.0 { c[6] } else { c[4] }, (1.0 - u) * (1.0 - d / 12.0) * 1.3);
+                    }
                 }
-            }
+            });
         }
         p.on(Layer::Base);
         // the wings light the character from behind

@@ -100,6 +100,7 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
     let y0 = HY + if js::sin(ph) > 0.55 { -BOB } else { 0.0 };
     let gl = PI / 2.0 + ph * o.num("glint_laps");
     // the hair under it catches the light
+    p.glowing(rg, |p| {
     if let Some(a) = o.actor() {
         let m = &*a.mask;
         let px = a.pixels.as_deref().unwrap_or(&[]);
@@ -111,13 +112,11 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
                 }
                 let x = a.x + i as f64;
                 let y = a.y + j as f64;
-                p.glowing(rg, |p| {
-                    p.px(x, y, mix(col, c[6], 0.45));
-                    let c2 = px.get((j + 1) * m.w + i).copied().unwrap_or(0);
-                    if c2 != 0 && luma(c2) >= 0.15 {
-                        p.px(x, y + 1.0, mix(c2, c[5], 0.18));
-                    }
-                });
+                p.px(x, y, mix(col, c[6], 0.45));
+                let c2 = px.get((j + 1) * m.w + i).copied().unwrap_or(0);
+                if c2 != 0 && luma(c2) >= 0.15 {
+                    p.px(x, y + 1.0, mix(c2, c[5], 0.18));
+                }
                 break;
             }
         }
@@ -134,13 +133,11 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
         let hot = apart(g, gl) < 0.3;
         if near {
             p.on(Layer::Base);
-            p.glowing(rg, |p| {
-                p.px(x, y, if hot || shimmer { WHITE } else { c[6] });
-                p.px(x, y + 1.0, if hot { c[6] } else { c[4] });
-            });
+            p.px(x, y, if hot || shimmer { WHITE } else { c[6] });
+            p.px(x, y + 1.0, if hot { c[6] } else { c[4] });
         } else {
             p.on(Layer::Back);
-            p.glowing(rg, |p| p.dot(x, y, if hot { WHITE } else if shimmer { c[6] } else { c[5] }, 0.9));
+            p.dot(x, y, if hot { WHITE } else if shimmer { c[6] } else { c[5] }, 0.9);
         }
         j += 1.0;
     }
@@ -148,25 +145,26 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
     let gx = js::cos(gl) * rx;
     let gy = y0 + js::sin(gl) * ry;
     if js::sin(gl) > -0.2 {
-        p.glowing(rg, |p| sparkle(p, gx, gy + 0.5, GLINT_ARM.0 + GLINT_ARM.1 * js::max(0.0, js::sin(gl)), WHITE, c[6], 0.0));
+        sparkle(p, gx, gy + 0.5, GLINT_ARM.0 + GLINT_ARM.1 * js::max(0.0, js::sin(gl)), WHITE, c[6], 0.0);
     }
+    });
     // little stars wink on and off about the ring
-    cycle(t, D, o.num("stars") as usize, seed + 3.0, |g: &Rng| g.range(0.3, 0.5), |age, life, r, _| {
+    p.glowing(dg, |p| cycle(t, D, o.num("stars") as usize, seed + 3.0, |g: &Rng| g.range(0.3, 0.5), |age, life, r, _| {
         let g = r.range(0.0, TAU);
         let d = r.range(STAR_D[0], STAR_D[1]);
         let k = js::sin((age / life) * PI);
         let y = y0 + js::sin(g) * ry * d - r.range(STAR_LIFT[0], STAR_LIFT[1]);
-        p.glowing(dg * k, |p| sparkle(p, js::cos(g) * rx * d, y, STAR_ARM.0 + STAR_ARM.1 * k, WHITE, c[6], 0.0));
-    });
+        p.glowing(k, |p| sparkle(p, js::cos(g) * rx * d, y, STAR_ARM.0 + STAR_ARM.1 * k, WHITE, c[6], 0.0));
+    }));
     // dust sifting down off the ring
     p.on(Layer::Front);
-    cycle(t, D, o.num("dust") as usize, seed, |g: &Rng| g.range(0.8, 1.5), |age, life, r, _| {
+    p.glowing(dg, |p| cycle(t, D, o.num("dust") as usize, seed, |g: &Rng| g.range(0.8, 1.5), |age, life, r, _| {
         let g = r.range(0.0, TAU);
         let u = age / life;
         let x = js::cos(g) * rx * r.range(DUST_X[0], DUST_X[1]) + js::sin(u * 5.0 + g) * DUST_SWAY;
         let y = y0 + js::sin(g) * ry + 1.0 + u * r.range(DUST_FALL[0], DUST_FALL[1]);
         let tw = 0.6 + 0.4 * js::sin(age * 18.0 + g * 7.0);
         let k = js::sin(u * PI) * tw;
-        p.glowing(dg, |p| p.dot(x, y, if tw > 0.85 { WHITE } else { c[6] }, js::min(1.0, k * 1.5)));
-    });
+        p.dot(x, y, if tw > 0.85 { WHITE } else { c[6] }, js::min(1.0, k * 1.5));
+    }));
 }

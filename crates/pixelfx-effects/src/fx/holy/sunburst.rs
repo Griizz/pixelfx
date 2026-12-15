@@ -134,23 +134,25 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
     }
     // the rays, long and short by turns
     let mut i = 0.0;
+    p.glowing(rg, |p| {
     while i < n {
         let a = rot + (i * TAU) / n;
         let long = i % 2.0 == 0.0;
         let breathe = 0.86 + 0.14 * js::sin(a * 3.0 - (t / D) * TAU * 2.0);
         let l = (if long { long_len } else { short_len }) * breathe;
-        p.glowing(rg, |p| ray(p, &c, a, l, if long { RAY_W[0] * wk } else { RAY_W[1] * wk }, 1.0));
+        ray(p, &c, a, l, if long { RAY_W[0] * wk } else { RAY_W[1] * wk }, 1.0);
         if long {
             let g = frac((t / D) * 2.0 + (a * 3.0) / TAU);
             let r = R0 + g * l;
             if g < 0.9 {
-                p.glowing(rg * (1.0 - g), |p| p.px(js::cos(a) * r, js::sin(a) * r, WHITE));
+                p.glowing(1.0 - g, |p| p.px(js::cos(a) * r, js::sin(a) * r, WHITE));
             } else {
-                p.glowing(rg, |p| sparkle(p, js::cos(a) * (R0 + l), js::sin(a) * (R0 + l), TIP_ARM[0] + TIP_ARM[1] * js::sin(((g - 0.9) / 0.1) * PI), WHITE, c[6], 0.0));
+                sparkle(p, js::cos(a) * (R0 + l), js::sin(a) * (R0 + l), TIP_ARM[0] + TIP_ARM[1] * js::sin(((g - 0.9) / 0.1) * PI), WHITE, c[6], 0.0);
             }
         }
         i += 1.0;
     }
+    });
     // the corona and the core
     p.glowing(cg, |p| p.shade(-ring - 2.0, -ring - 2.0, ring + 2.0, ring + 2.0, |x, y, _out| {
         let d = js::hypot(x, y);
@@ -173,11 +175,11 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
         }
     }));
     // twinkles round it
-    cycle(t, D, o.num("twinkles") as usize, o.num("seed"), |g: &Rng| g.range(0.35, 0.7), |age, life, r, _| {
+    p.glowing(sg, |p| cycle(t, D, o.num("twinkles") as usize, o.num("seed"), |g: &Rng| g.range(0.35, 0.7), |age, life, r, _| {
         let a = r.range(0.0, TAU);
         let d = r.range(TWINKLE_D[0], TWINKLE_D[1]);
         let k = js::sin((age / life) * PI);
         let arm = TWINKLE_ARM[0] + TWINKLE_ARM[1] * k * r.range(0.5, 1.0);
-        p.glowing(sg * k, |p| sparkle(p, js::cos(a) * d, js::sin(a) * d, arm, WHITE, c[5], 0.0));
-    });
+        p.glowing(k, |p| sparkle(p, js::cos(a) * d, js::sin(a) * d, arm, WHITE, c[5], 0.0));
+    }));
 }
