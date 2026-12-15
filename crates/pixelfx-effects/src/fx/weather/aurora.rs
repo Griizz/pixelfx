@@ -158,7 +158,7 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
     let mut rays = Vec::new();
     {
         let mut q = clip(p, &EFFECT.meta);
-        stars(&mut q, t, s, &g, &u, o.num("stars") as usize, o.num("stars_glow"));
+        q.glowing(o.num("stars_glow"), |q| stars(q, t, s, &g, &u, o.num("stars") as usize));
         let f = field(s * 5.0 + 1.0, 256, 128, &[8, 16, 32]);
         let breath = 0.75 + 0.25 * js::sin(cyc(t, 1.0, -1.2));
         let (kk, hh, ff, aa) = (o.num("brightness"), o.num("rays"), o.num("folds"), o.num("waves"));
@@ -313,7 +313,7 @@ fn curtain(c: &Curtain, n: f64, t: f64, f: &Field, breath: f64, rays: &mut Vec<R
 }
 
 // the starfield: dim specks, steady stars, a few bright ones that twinkle with a glint
-fn stars(q: &mut Clip, t: f64, s: f64, _g: &[u32], u: &[u32], n: usize, gl: f64) {
+fn stars(q: &mut Clip, t: f64, s: f64, _g: &[u32], u: &[u32], n: usize) {
     for i in 0..n {
         let x = -160.0 + rand!(s, i, 1) * 320.0;
         let y = -180.0 + rand!(s, i, 2) * 175.0;
@@ -322,11 +322,11 @@ fn stars(q: &mut Clip, t: f64, s: f64, _g: &[u32], u: &[u32], n: usize, gl: f64)
         let tw = 0.5 + 0.5 * js::sin(cyc(t, c, rand!(s, i, 5) * TAU));
         let col = if r < 0.6 { mix(u[3], WHITE, 0.2) } else if r < 0.9 { mix(u[5], WHITE, 0.5) } else { WHITE };
         if r < 0.6 {
-            q.dot(x, y, col, 0.35 + 0.5 * tw);
+            q.glowing(0.0, |q| q.dot(x, y, col, 0.35 + 0.5 * tw));
         } else if r < 0.95 {
-            q.glowing(gl * tw, |q| q.px(x, y, col));
+            q.glowing(tw, |q| q.px(x, y, col));
         } else {
-            q.glowing(gl * tw, |q| sparkle_q(q, x, y, 1.0 + js::round(tw * 2.0), mix(u[5], WHITE, 0.6), u[4]));
+            q.glowing(tw, |q| sparkle_q(q, x, y, 1.0 + js::round(tw * 2.0), mix(u[5], WHITE, 0.6), u[4]));
         }
     }
 }

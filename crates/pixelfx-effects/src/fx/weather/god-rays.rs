@@ -212,6 +212,7 @@ fn shafts(t: f64, s: f64, o: &Opts) -> (Vec<Shaft>, Vec<f32>) {
 #[allow(clippy::too_many_arguments)]
 fn motes(q: &mut Clip, t: f64, s: f64, c: &[u32], sh: &[Shaft], strs: &[f32], front: bool, o: &Opts) {
     let (i0, i1) = if front { (0, o.num("dust") as usize) } else { (50, 50 + o.num("dust_back") as usize) };
+    q.glowing(o.num("dust_glow"), |q| {
     for i in i0..i1 {
         let r = |k: f64| rand!(s, i, k);
         let n1 = 1.0 + (r(1.0) * 2.0).floor();
@@ -224,7 +225,7 @@ fn motes(q: &mut Clip, t: f64, s: f64, c: &[u32], sh: &[Shaft], strs: &[f32], fr
         }
         let big = front && r(9.0) < 0.5;
         let k = js::min(1.0, e);
-        q.glowing(o.num("dust_glow") * k, |q| {
+        q.glowing(k, |q| {
             q.px(x, y, if k > 0.6 { WHITE } else if k > 0.3 { c[5] } else { c[4] });
             if big && k > 0.5 {
                 q.px(x + 1.0, y, c[4]);
@@ -232,4 +233,5 @@ fn motes(q: &mut Clip, t: f64, s: f64, c: &[u32], sh: &[Shaft], strs: &[f32], fr
             }
         });
     }
+    });
 }

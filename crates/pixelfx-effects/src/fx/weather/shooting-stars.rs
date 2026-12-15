@@ -80,10 +80,12 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
     sky(p, t, s, &k, o.num("stars") as usize, o.num("milky_way"), o.num("stars_glow"));
     let mut q = clip(p, &EFFECT.meta);
     let (spd, sz, tilt, train, mg) = (o.num("speed"), o.num("size"), o.num("tilt"), o.num("train"), o.num("meteors_glow"));
-    for (i, m) in METEORS.iter().enumerate().take(o.num("meteors") as usize) {
-        let m = Meteor { v: m.v * spd, s: m.s * sz, a: m.a + tilt, ..*m };
-        q.glowing(mg, |q| meteor(q, wrap(t - m.t0, D), &m, i, s, &c, train));
-    }
+    q.glowing(mg, |q| {
+        for (i, m) in METEORS.iter().enumerate().take(o.num("meteors") as usize) {
+            let m = Meteor { v: m.v * spd, s: m.s * sz, a: m.a + tilt, ..*m };
+            meteor(q, wrap(t - m.t0, D), &m, i, s, &c, train);
+        }
+    });
 }
 
 // the starfield: a faint milky band across the sky, dim specks, steady stars, a few that twinkle with a glint
@@ -105,6 +107,7 @@ fn sky(p: &mut Painter, t: f64, s: f64, k: &[u32], n: usize, mw: f64, gl: f64) {
         }
     });
     let mut q = clip(p, &EFFECT.meta);
+    q.glowing(gl, |q| {
     for i in 0..n {
         let x = -160.0 + rand!(s, i, 1) * 320.0;
         let y = -180.0 + rand!(s, i, 2) * 178.0;
@@ -112,13 +115,14 @@ fn sky(p: &mut Painter, t: f64, s: f64, k: &[u32], n: usize, mw: f64, gl: f64) {
         let c = 1.0 + (rand!(s, i, 4) * 4.0).floor();
         let tw = 0.5 + 0.5 * js::sin((TAU * c * t) / D + rand!(s, i, 5) * TAU);
         if r < 0.6 {
-            q.dot(x, y, k[3], 0.35 + 0.5 * tw);
+            q.glowing(0.0, |q| q.dot(x, y, k[3], 0.35 + 0.5 * tw));
         } else if r < 0.94 {
-            q.glowing(gl * tw, |q| q.px(x, y, if r < 0.8 { k[4] } else { WHITE }));
+            q.glowing(tw, |q| q.px(x, y, if r < 0.8 { k[4] } else { WHITE }));
         } else {
-            q.glowing(gl * tw, |q| sparkle_q(q, x, y, 1.0 + js::round(tw * 2.0), k[4], k[3]));
+            q.glowing(tw, |q| sparkle_q(q, x, y, 1.0 + js::round(tw * 2.0), k[4], k[3]));
         }
     }
+    });
 }
 
 // one meteor, age seconds after it lights: a head that brightens and burns out, a trail cooling down the ramp

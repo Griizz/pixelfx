@@ -133,11 +133,13 @@ pub fn draw_back(p: &mut Painter, t: f64, o: &Opts) {
     q.p.on(Layer::Base);
     let flies = flies(o, t);
     grass(&mut q, t, s, &g, &c, &flies, false, o.num("blades") as usize);
-    for f in &flies {
-        if f.depth < 2 {
-            firefly(&mut q, t, f, &c, gl);
+    q.glowing(gl, |q| {
+        for f in &flies {
+            if f.depth < 2 {
+                firefly(q, t, f, &c);
+            }
         }
-    }
+    });
 }
 
 pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
@@ -148,14 +150,16 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
     let gl = o.num("fireflies_glow");
     let flies = flies(o, t);
     grass(&mut q, t, s, &g, &c, &flies, true, o.num("blades_front") as usize);
-    for f in &flies {
-        if f.depth == 2 {
-            firefly(&mut q, t, f, &c, gl);
+    q.glowing(gl, |q| {
+        for f in &flies {
+            if f.depth == 2 {
+                firefly(q, t, f, &c);
+            }
         }
-    }
+    });
 }
 
-fn firefly(q: &mut Clip, t: f64, f: &Fly, c: &[u32], gl: f64) {
+fn firefly(q: &mut Clip, t: f64, f: &Fly, c: &[u32]) {
     let [x, y] = f.pos(t);
     let g = f.glow;
     let xx = js::round(x);
@@ -164,26 +168,22 @@ fn firefly(q: &mut Clip, t: f64, f: &Fly, c: &[u32], gl: f64) {
         if g < 0.08 {
             return;
         }
-        q.glowing(gl, |q| q.dot(xx, yy, if g > 0.6 { c[4] } else { c[3] }, js::min(1.0, g * 1.6)));
+        q.dot(xx, yy, if g > 0.6 { c[4] } else { c[3] }, js::min(1.0, g * 1.6));
         return;
     }
     // a short trail of light where it has just been, while it's lit
     if g > 0.3 {
-        q.glowing(gl, |q| {
-            for j in 1..=4 {
-                let jf = j as f64;
-                let [tx, ty] = f.pos(t - jf * 0.05);
-                q.dot(tx, ty, c[2], (g - 0.3) * (1.0 - jf / 5.0) * 1.3);
-            }
-        });
+        for j in 1..=4 {
+            let jf = j as f64;
+            let [tx, ty] = f.pos(t - jf * 0.05);
+            q.dot(tx, ty, c[2], (g - 0.3) * (1.0 - jf / 5.0) * 1.3);
+        }
     }
     if f.depth == 1 {
-        q.glowing(gl, |q| {
-            q.px(xx, yy, if g > 0.5 { c[5] } else if g > 0.15 { c[3] } else { c[1] });
-            if g > 0.4 {
-                q.px(xx, yy + 1.0, c[2]);
-            }
-        });
+        q.px(xx, yy, if g > 0.5 { c[5] } else if g > 0.15 { c[3] } else { c[1] });
+        if g > 0.4 {
+            q.px(xx, yy + 1.0, c[2]);
+        }
         return;
     }
     // a close one: a dark body, wings a blur above it, a lantern at its tail; a glint at the peak
@@ -191,22 +191,22 @@ fn firefly(q: &mut Clip, t: f64, f: &Fly, c: &[u32], gl: f64) {
     let dir = if nx >= x { 1.0 } else { -1.0 };
     let beat = (t * 30.0).floor() % 2.0;
     // the dark body and the wings throw no light
-    q.px(xx + dir, yy, c[0]);
-    q.px(xx + dir * 2.0, yy, c[0]);
-    q.dot(xx, yy - 1.0 - beat, mix(c[1], WHITE, 0.4), 0.7);
-    q.dot(xx + dir, yy - 1.0 - beat, mix(c[1], WHITE, 0.4), 0.7);
-    q.glowing(gl, |q| {
-        q.px(xx, yy, if g > 0.3 { c[5] } else { c[1] });
-        q.px(xx - dir, yy, if g > 0.5 { c[4] } else if g > 0.15 { c[3] } else { c[1] });
-        if g > 0.6 {
-            q.px(xx - dir, yy + 1.0, c[3]);
-        }
-        if g > 0.7 {
-            for [dx, dy] in [[0.0, -2.0], [0.0, 2.0], [-2.0, 0.0], [2.0, 0.0]] {
-                q.dot(xx - dir + dx, yy + dy, c[3], (g - 0.7) * 3.0);
-            }
-        }
+    q.glowing(0.0, |q| {
+        q.px(xx + dir, yy, c[0]);
+        q.px(xx + dir * 2.0, yy, c[0]);
+        q.dot(xx, yy - 1.0 - beat, mix(c[1], WHITE, 0.4), 0.7);
+        q.dot(xx + dir, yy - 1.0 - beat, mix(c[1], WHITE, 0.4), 0.7);
     });
+    q.px(xx, yy, if g > 0.3 { c[5] } else { c[1] });
+    q.px(xx - dir, yy, if g > 0.5 { c[4] } else if g > 0.15 { c[3] } else { c[1] });
+    if g > 0.6 {
+        q.px(xx - dir, yy + 1.0, c[3]);
+    }
+    if g > 0.7 {
+        for [dx, dy] in [[0.0, -2.0], [0.0, 2.0], [-2.0, 0.0], [2.0, 0.0]] {
+            q.dot(xx - dir + dx, yy + dy, c[3], (g - 0.7) * 3.0);
+        }
+    }
 }
 
 // the meadow: blades in two rows (the front row drawn over the low fireflies), swaying as the breeze rolls

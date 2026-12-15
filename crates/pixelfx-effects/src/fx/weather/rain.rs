@@ -144,7 +144,7 @@ fn layer(q: &mut Clip, t: f64, s: f64, c: &[u32], pp: &[Pool], l: usize, o: &Opt
     let g = field(s + 21.0, 256, 128, &[4, 8, 16]);
     let sweep = (256.0 * t) / D;
     let (ux, uy) = (ux(slant), uy(slant));
-    trips(t, D, n as usize, sd, ly.m[0], ly.m[1], |u, k, m, i| {
+    q.glowing(rg, |q| trips(t, D, n as usize, sd, ly.m[0], ly.m[1], |u, k, m, i| {
         let j = wrap(k, m);
         // gusts: sheets of heavier and lighter rain sweep across with the wind
         if l < 2 && rand!(sd, i, j, 7) > 0.35 + 1.3 * (sample(&g, (-166.0 + rand!(sd, i, j, 2) * 332.0) * 0.8 + sweep, 9.0 + l as f64 * 40.0) - 0.32) {
@@ -160,16 +160,20 @@ fn layer(q: &mut Clip, t: f64, s: f64, c: &[u32], pp: &[Pool], l: usize, o: &Opt
         // far drops thin out before they end; near ones are whole
         let a = if ly.z.is_some() { 1.0 } else { js::min(1.0, (1.0 - u) * 5.0) };
         if ly.len <= 2.0 {
-            q.dot(x, y, c2, a);
-            q.dot(x - ux, y - uy, c1, a * 0.8);
+            q.glowing(0.0, |q| {
+                q.dot(x, y, c2, a);
+                q.dot(x - ux, y - uy, c1, a * 0.8);
+            });
         } else {
-            q.line(x - ux * len, y - uy * len, x - ux * len * 0.45, y - uy * len * 0.45, c0, |v: f64| a * (0.35 + 0.65 * v));
-            q.line(x - ux * len * 0.45, y - uy * len * 0.45, x - ux, y - uy, c1, a);
+            q.glowing(0.0, |q| {
+                q.line(x - ux * len, y - uy * len, x - ux * len * 0.45, y - uy * len * 0.45, c0, |v: f64| a * (0.35 + 0.65 * v));
+                q.line(x - ux * len * 0.45, y - uy * len * 0.45, x - ux, y - uy, c1, a);
+            });
             // near drops catch the light
             if ly.near {
-                q.glowing(rg, |q| q.dot(x, y, c2, a));
-            } else {
                 q.dot(x, y, c2, a);
+            } else {
+                q.glowing(0.0, |q| q.dot(x, y, c2, a));
             }
         }
         let Some(lz) = ly.z else { return };
@@ -189,16 +193,20 @@ fn layer(q: &mut Clip, t: f64, s: f64, c: &[u32], pp: &[Pool], l: usize, o: &Opt
             let size = ly.size[0] + ((z - lz[0]) / (lz[1] - lz[0])) * (ly.size[1] - ly.size[0]);
             let pool = if ly.near { pool_at(pp, xp, z) } else { None };
             if let Some(pool) = pool {
-                rings(q, xp, pool, age, c);
+                q.glowing(0.0, |q| {
+                    rings(q, xp, pool, age, c);
+                });
             } else if ly.near && age < 0.1 {
-                q.glowing(rg * (1.0 - age / 0.1), |q| {
+                q.glowing(1.0 - age / 0.1, |q| {
                     crown(q, xp, z, age, size, SplashCol { hot: c[6], cool: c[4], white: WHITE }, rand!(sd, i, jp, 4));
                 });
             } else {
-                crown(q, xp, z, age, size, SplashCol { hot: c[6], cool: c[4], white: WHITE }, rand!(sd, i, jp, 4));
+                q.glowing(0.0, |q| {
+                    crown(q, xp, z, age, size, SplashCol { hot: c[6], cool: c[4], white: WHITE }, rand!(sd, i, jp, 4));
+                });
             }
         }
-    });
+    }));
 }
 
 // a drop in a puddle: a bright point, then rings seen edge-on, so two short dashes sliding apart, twice

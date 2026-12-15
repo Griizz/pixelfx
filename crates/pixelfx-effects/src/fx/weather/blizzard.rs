@@ -91,7 +91,7 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
     sheets(p, t, s, &c, true, &kn);
     p.on(Layer::Base);
     let mut q = clip(p, &EFFECT.meta);
-    streaks(&mut q, t, s, &c, 2, &kn);
+    q.glowing(kn.glow, |q| streaks(q, t, s, &c, 2, &kn));
 }
 
 // the control values the three passes share
@@ -135,10 +135,12 @@ fn streaks(q: &mut Clip, t: f64, s: f64, c: &[u32], l: usize, kn: &Knobs) {
         let len = js::hypot(dx, dy);
         let ux = dx / len;
         let uy = dy / len;
-        q.line(x - ux * ll, y - uy * ll, x - ux * ll * 0.45, y - uy * ll * 0.45, c0, |v: f64| 0.3 + 0.7 * v);
-        q.line(x - ux * ll * 0.45, y - uy * ll * 0.45, x - ux, y - uy, c1, 1.0);
+        q.glowing(0.0, |q| {
+            q.line(x - ux * ll, y - uy * ll, x - ux * ll * 0.45, y - uy * ll * 0.45, c0, |v: f64| 0.3 + 0.7 * v);
+            q.line(x - ux * ll * 0.45, y - uy * ll * 0.45, x - ux, y - uy, c1, 1.0);
+        });
         if ly.near {
-            q.glowing(kn.glow * (0.5 + 0.5 * g), |q| q.px(x, y, if g > 0.6 { WHITE } else { c2 }));
+            q.glowing(0.5 + 0.5 * g, |q| q.px(x, y, if g > 0.6 { WHITE } else { c2 }));
         } else {
             q.px(x, y, c2);
         }

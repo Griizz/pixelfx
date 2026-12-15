@@ -98,13 +98,13 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
     let mut q = clip(p, &EFFECT.meta);
     let s = o.num("seed");
     let c = fit(&o.ramp("palette"), 8);
-    layer(&mut q, t, s, &c, 2, o);
+    q.glowing(o.num("snow_glow"), |q| layer(q, t, s, &c, 2, o));
 }
 
 fn layer(q: &mut Clip, t: f64, s: f64, c: &[u32], l: usize, o: &Opts) {
     let ly = &LAYERS[l];
     let sd = s * 13.0 + l as f64;
-    let (wd, gv, sy, sg) = (o.num("wind"), o.num("gusts"), o.num("sway"), o.num("snow_glow"));
+    let (wd, gv, sy) = (o.num("wind"), o.num("gusts"), o.num("sway"));
     trips(t, D, o.num(["far", "mid", "near"][l]) as usize, sd, ly.m[0], ly.m[1], |u, k, m, i| {
         let j = wrap(k, m);
         let dur = D / m;
@@ -151,14 +151,12 @@ fn layer(q: &mut Clip, t: f64, s: f64, c: &[u32], l: usize, o: &Opts) {
         let rr = if r(6.0) < 0.4 { 3.0 } else if r(6.0) < 0.8 { 4.0 } else { 5.0 };
         let spin = 1.5 + r(7.0) * 2.5;
         if rest > 0.0 {
-            q.glowing(sg, |q| {
-                q.dot(xl - 1.0, y1, c[6], fade);
-                q.dot(xl, y1, WHITE, fade);
-                q.dot(xl + 1.0, y1, c[6], fade);
-            });
+            q.dot(xl - 1.0, y1, c[6], fade);
+            q.dot(xl, y1, WHITE, fade);
+            q.dot(xl + 1.0, y1, c[6], fade);
             return;
         }
-        q.glowing(sg, |q| crystal(q, x, y, rr, (age * spin + r(8.0) * 2.0).floor() % 2.0 != 0.0, c));
+        crystal(q, x, y, rr, (age * spin + r(8.0) * 2.0).floor() % 2.0 != 0.0, c);
     });
 }
 
@@ -219,6 +217,7 @@ fn drift(q: &mut Clip, t: f64, s: f64, c: &[u32], n: usize, gl: f64) {
             out.k = 0.12;
         }
     });
+    q.glowing(gl, |q| {
     for i in 0..n {
         let x = -156.0 + rand!(s, i, 81) * 312.0;
         let cc = 1.0 + (rand!(s, i, 82) * 3.0).floor();
@@ -228,7 +227,7 @@ fn drift(q: &mut Clip, t: f64, s: f64, c: &[u32], n: usize, gl: f64) {
         }
         let y = bank(x).ceil() + (rand!(s, i, 84) * 3.0).floor();
         let k = (tw - 0.55) / 0.45;
-        q.glowing(gl * k, |q| {
+        q.glowing(k, |q| {
             q.px(x, y, WHITE);
             if k > 0.5 {
                 for [dx, dy] in [[1.0, 0.0], [-1.0, 0.0], [0.0, -1.0]] {
@@ -237,5 +236,6 @@ fn drift(q: &mut Clip, t: f64, s: f64, c: &[u32], n: usize, gl: f64) {
             }
         });
     }
+    });
 }
 
