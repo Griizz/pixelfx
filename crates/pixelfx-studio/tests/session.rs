@@ -38,7 +38,7 @@ fn opening_an_effect_builds_it_and_fills_the_preview() {
     open(&session, &mut state, &fixture("fx_draw"));
     pump(&session, &mut state, |s| s.ready.is_some() && !s.is_rendering());
     assert_eq!((state.playback.frames(), state.banner.clone()), (6, None));
-    assert_eq!(state.planes(), [Plane::Composite, Plane::Base, Plane::Light]);
+    assert_eq!(state.planes(), [Plane::Composite, Plane::Base, Plane::Light, Plane::EmitBase]);
     let shown = state.shown().expect("the frame at the playhead");
     assert_eq!((shown.plane.plane, shown.plane.w, shown.plane.h, shown.previous), (Plane::Composite, 32, 24, false));
 
