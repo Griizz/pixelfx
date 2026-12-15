@@ -333,7 +333,7 @@ fn decode_png(buf: &[u8]) -> Result<(u32, u32, Vec<u8>), String> {
     if buf.len() < 8 || buf[..8] != [137, 80, 78, 71, 13, 10, 26, 10] {
         return Err("not a png".into());
     }
-    let (mut i, mut w, mut h, mut idat) = (8, 0u32, 0u32, vec![]);
+    let (mut i, mut w, mut h, mut idat, mut bpp) = (8, 0u32, 0u32, vec![], 4usize);
     while i + 8 <= buf.len() {
         let len = u32::from_be_bytes(buf[i..i + 4].try_into().unwrap()) as usize;
         let ty = &buf[i + 4..i + 8];
@@ -342,9 +342,12 @@ fn decode_png(buf: &[u8]) -> Result<(u32, u32, Vec<u8>), String> {
             b"IHDR" => {
                 w = u32::from_be_bytes(data[0..4].try_into().unwrap());
                 h = u32::from_be_bytes(data[4..8].try_into().unwrap());
-                if data[8] != 8 || data[9] != 6 || data[12] != 0 {
-                    return Err("only 8-bit RGBA, non-interlaced".into());
-                }
+                // 8-bit RGBA, or 8-bit grey (the emission sheets), non-interlaced
+                bpp = match (data[8], data[9], data[12]) {
+                    (8, 6, 0) => 4,
+                    (8, 0, 0) => 1,
+                    _ => return Err("only 8-bit RGBA or grey, non-interlaced".into()),
+                };
             }
             b"IDAT" => idat.extend_from_slice(data),
             _ => {}
@@ -352,7 +355,7 @@ fn decode_png(buf: &[u8]) -> Result<(u32, u32, Vec<u8>), String> {
         i += 12 + len;
     }
     let raw = miniz_oxide::inflate::decompress_to_vec_zlib(&idat).map_err(|e| format!("inflate: {e:?}"))?;
-    let stride = w as usize * 4;
+    let stride = w as usize * bpp;
     if raw.len() != (stride + 1) * h as usize {
         return Err("bad data length".into());
     }
@@ -361,9 +364,9 @@ fn decode_png(buf: &[u8]) -> Result<(u32, u32, Vec<u8>), String> {
         let f = raw[y * (stride + 1)];
         let line = &raw[y * (stride + 1) + 1..(y + 1) * (stride + 1)];
         for x in 0..stride {
-            let a = if x >= 4 { out[y * stride + x - 4] as i32 } else { 0 };
+            let a = if x >= bpp { out[y * stride + x - bpp] as i32 } else { 0 };
             let b = if y > 0 { out[(y - 1) * stride + x] as i32 } else { 0 };
-            let c = if x >= 4 && y > 0 { out[(y - 1) * stride + x - 4] as i32 } else { 0 };
+            let c = if x >= bpp && y > 0 { out[(y - 1) * stride + x - bpp] as i32 } else { 0 };
             let pred = match f {
                 0 => 0,
                 1 => a,
@@ -378,6 +381,10 @@ fn decode_png(buf: &[u8]) -> Result<(u32, u32, Vec<u8>), String> {
             };
             out[y * stride + x] = (line[x] as i32 + pred) as u8;
         }
+    }
+    if bpp == 1 {
+        // grey → opaque RGBA, so every comparison and hash works on RGBA
+        out = out.iter().flat_map(|&g| [g, g, g, 255]).collect();
     }
     Ok((w, h, out))
 }

@@ -5,196 +5,196 @@
    "frame": {
     "x": 0,
     "y": 0,
-    "w": 85,
-    "h": 86
+    "w": 56,
+    "h": 58
    },
    "rotated": false,
    "trimmed": false,
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 85,
-    "h": 86
+    "w": 56,
+    "h": 58
    },
    "sourceSize": {
-    "w": 85,
-    "h": 86
+    "w": 56,
+    "h": 58
    },
    "duration": 33
   },
   {
    "filename": "gem-spin 1",
    "frame": {
-    "x": 85,
+    "x": 56,
     "y": 0,
-    "w": 85,
-    "h": 86
+    "w": 56,
+    "h": 58
    },
    "rotated": false,
    "trimmed": false,
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 85,
-    "h": 86
+    "w": 56,
+    "h": 58
    },
    "sourceSize": {
-    "w": 85,
-    "h": 86
+    "w": 56,
+    "h": 58
    },
    "duration": 33
   },
   {
    "filename": "gem-spin 2",
    "frame": {
-    "x": 170,
+    "x": 112,
     "y": 0,
-    "w": 85,
-    "h": 86
+    "w": 56,
+    "h": 58
    },
    "rotated": false,
    "trimmed": false,
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 85,
-    "h": 86
+    "w": 56,
+    "h": 58
    },
    "sourceSize": {
-    "w": 85,
-    "h": 86
+    "w": 56,
+    "h": 58
    },
    "duration": 33
   },
   {
    "filename": "gem-spin 3",
    "frame": {
-    "x": 255,
+    "x": 168,
     "y": 0,
-    "w": 85,
-    "h": 86
+    "w": 56,
+    "h": 58
    },
    "rotated": false,
    "trimmed": false,
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 85,
-    "h": 86
+    "w": 56,
+    "h": 58
    },
    "sourceSize": {
-    "w": 85,
-    "h": 86
+    "w": 56,
+    "h": 58
    },
    "duration": 33
   },
   {
    "filename": "gem-spin 4",
    "frame": {
-    "x": 340,
+    "x": 224,
     "y": 0,
-    "w": 85,
-    "h": 86
+    "w": 56,
+    "h": 58
    },
    "rotated": false,
    "trimmed": false,
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 85,
-    "h": 86
+    "w": 56,
+    "h": 58
    },
    "sourceSize": {
-    "w": 85,
-    "h": 86
+    "w": 56,
+    "h": 58
    },
    "duration": 33
   },
   {
    "filename": "gem-spin 5",
    "frame": {
-    "x": 425,
+    "x": 280,
     "y": 0,
-    "w": 85,
-    "h": 86
+    "w": 56,
+    "h": 58
    },
    "rotated": false,
    "trimmed": false,
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 85,
-    "h": 86
+    "w": 56,
+    "h": 58
    },
    "sourceSize": {
-    "w": 85,
-    "h": 86
+    "w": 56,
+    "h": 58
    },
    "duration": 33
   },
   {
    "filename": "gem-spin 6",
    "frame": {
-    "x": 510,
+    "x": 336,
     "y": 0,
-    "w": 85,
-    "h": 86
+    "w": 56,
+    "h": 58
    },
    "rotated": false,
    "trimmed": false,
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 85,
-    "h": 86
+    "w": 56,
+    "h": 58
    },
    "sourceSize": {
-    "w": 85,
-    "h": 86
+    "w": 56,
+    "h": 58
    },
    "duration": 33
   },
   {
    "filename": "gem-spin 7",
    "frame": {
-    "x": 595,
+    "x": 392,
     "y": 0,
-    "w": 85,
-    "h": 86
+    "w": 56,
+    "h": 58
    },
    "rotated": false,
    "trimmed": false,
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 85,
-    "h": 86
+    "w": 56,
+    "h": 58
    },
    "sourceSize": {
-    "w": 85,
-    "h": 86
+    "w": 56,
+    "h": 58
    },
    "duration": 33
   },
   {
    "filename": "gem-spin 8",
    "frame": {
-    "x": 680,
+    "x": 448,
     "y": 0,
-    "w": 85,
-    "h": 86
+    "w": 56,
+    "h": 58
    },
    "rotated": false,
    "trimmed": false,
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 85,
-    "h": 86
+    "w": 56,
+    "h": 58
    },
    "sourceSize": {
-    "w": 85,
-    "h": 86
+    "w": 56,
+    "h": 58
    },
    "duration": 33
   },
@@ -202,197 +202,197 @@
    "filename": "gem-spin 9",
    "frame": {
     "x": 0,
-    "y": 86,
-    "w": 85,
-    "h": 86
+    "y": 58,
+    "w": 56,
+    "h": 58
    },
    "rotated": false,
    "trimmed": false,
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 85,
-    "h": 86
+    "w": 56,
+    "h": 58
    },
    "sourceSize": {
-    "w": 85,
-    "h": 86
+    "w": 56,
+    "h": 58
    },
    "duration": 33
   },
   {
    "filename": "gem-spin 10",
    "frame": {
-    "x": 85,
-    "y": 86,
-    "w": 85,
-    "h": 86
+    "x": 56,
+    "y": 58,
+    "w": 56,
+    "h": 58
    },
    "rotated": false,
    "trimmed": false,
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 85,
-    "h": 86
+    "w": 56,
+    "h": 58
    },
    "sourceSize": {
-    "w": 85,
-    "h": 86
+    "w": 56,
+    "h": 58
    },
    "duration": 33
   },
   {
    "filename": "gem-spin 11",
    "frame": {
-    "x": 170,
-    "y": 86,
-    "w": 85,
-    "h": 86
+    "x": 112,
+    "y": 58,
+    "w": 56,
+    "h": 58
    },
    "rotated": false,
    "trimmed": false,
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 85,
-    "h": 86
+    "w": 56,
+    "h": 58
    },
    "sourceSize": {
-    "w": 85,
-    "h": 86
+    "w": 56,
+    "h": 58
    },
    "duration": 33
   },
   {
    "filename": "gem-spin 12",
    "frame": {
-    "x": 255,
-    "y": 86,
-    "w": 85,
-    "h": 86
+    "x": 168,
+    "y": 58,
+    "w": 56,
+    "h": 58
    },
    "rotated": false,
    "trimmed": false,
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 85,
-    "h": 86
+    "w": 56,
+    "h": 58
    },
    "sourceSize": {
-    "w": 85,
-    "h": 86
+    "w": 56,
+    "h": 58
    },
    "duration": 33
   },
   {
    "filename": "gem-spin 13",
    "frame": {
-    "x": 340,
-    "y": 86,
-    "w": 85,
-    "h": 86
+    "x": 224,
+    "y": 58,
+    "w": 56,
+    "h": 58
    },
    "rotated": false,
    "trimmed": false,
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 85,
-    "h": 86
+    "w": 56,
+    "h": 58
    },
    "sourceSize": {
-    "w": 85,
-    "h": 86
+    "w": 56,
+    "h": 58
    },
    "duration": 33
   },
   {
    "filename": "gem-spin 14",
    "frame": {
-    "x": 425,
-    "y": 86,
-    "w": 85,
-    "h": 86
+    "x": 280,
+    "y": 58,
+    "w": 56,
+    "h": 58
    },
    "rotated": false,
    "trimmed": false,
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 85,
-    "h": 86
+    "w": 56,
+    "h": 58
    },
    "sourceSize": {
-    "w": 85,
-    "h": 86
+    "w": 56,
+    "h": 58
    },
    "duration": 33
   },
   {
    "filename": "gem-spin 15",
    "frame": {
-    "x": 510,
-    "y": 86,
-    "w": 85,
-    "h": 86
+    "x": 336,
+    "y": 58,
+    "w": 56,
+    "h": 58
    },
    "rotated": false,
    "trimmed": false,
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 85,
-    "h": 86
+    "w": 56,
+    "h": 58
    },
    "sourceSize": {
-    "w": 85,
-    "h": 86
+    "w": 56,
+    "h": 58
    },
    "duration": 33
   },
   {
    "filename": "gem-spin 16",
    "frame": {
-    "x": 595,
-    "y": 86,
-    "w": 85,
-    "h": 86
+    "x": 392,
+    "y": 58,
+    "w": 56,
+    "h": 58
    },
    "rotated": false,
    "trimmed": false,
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 85,
-    "h": 86
+    "w": 56,
+    "h": 58
    },
    "sourceSize": {
-    "w": 85,
-    "h": 86
+    "w": 56,
+    "h": 58
    },
    "duration": 33
   },
   {
    "filename": "gem-spin 17",
    "frame": {
-    "x": 680,
-    "y": 86,
-    "w": 85,
-    "h": 86
+    "x": 448,
+    "y": 58,
+    "w": 56,
+    "h": 58
    },
    "rotated": false,
    "trimmed": false,
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 85,
-    "h": 86
+    "w": 56,
+    "h": 58
    },
    "sourceSize": {
-    "w": 85,
-    "h": 86
+    "w": 56,
+    "h": 58
    },
    "duration": 33
   },
@@ -400,197 +400,197 @@
    "filename": "gem-spin 18",
    "frame": {
     "x": 0,
-    "y": 172,
-    "w": 85,
-    "h": 86
+    "y": 116,
+    "w": 56,
+    "h": 58
    },
    "rotated": false,
    "trimmed": false,
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 85,
-    "h": 86
+    "w": 56,
+    "h": 58
    },
    "sourceSize": {
-    "w": 85,
-    "h": 86
+    "w": 56,
+    "h": 58
    },
    "duration": 33
   },
   {
    "filename": "gem-spin 19",
    "frame": {
-    "x": 85,
-    "y": 172,
-    "w": 85,
-    "h": 86
+    "x": 56,
+    "y": 116,
+    "w": 56,
+    "h": 58
    },
    "rotated": false,
    "trimmed": false,
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 85,
-    "h": 86
+    "w": 56,
+    "h": 58
    },
    "sourceSize": {
-    "w": 85,
-    "h": 86
+    "w": 56,
+    "h": 58
    },
    "duration": 33
   },
   {
    "filename": "gem-spin 20",
    "frame": {
-    "x": 170,
-    "y": 172,
-    "w": 85,
-    "h": 86
+    "x": 112,
+    "y": 116,
+    "w": 56,
+    "h": 58
    },
    "rotated": false,
    "trimmed": false,
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 85,
-    "h": 86
+    "w": 56,
+    "h": 58
    },
    "sourceSize": {
-    "w": 85,
-    "h": 86
+    "w": 56,
+    "h": 58
    },
    "duration": 33
   },
   {
    "filename": "gem-spin 21",
    "frame": {
-    "x": 255,
-    "y": 172,
-    "w": 85,
-    "h": 86
+    "x": 168,
+    "y": 116,
+    "w": 56,
+    "h": 58
    },
    "rotated": false,
    "trimmed": false,
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 85,
-    "h": 86
+    "w": 56,
+    "h": 58
    },
    "sourceSize": {
-    "w": 85,
-    "h": 86
+    "w": 56,
+    "h": 58
    },
    "duration": 33
   },
   {
    "filename": "gem-spin 22",
    "frame": {
-    "x": 340,
-    "y": 172,
-    "w": 85,
-    "h": 86
+    "x": 224,
+    "y": 116,
+    "w": 56,
+    "h": 58
    },
    "rotated": false,
    "trimmed": false,
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 85,
-    "h": 86
+    "w": 56,
+    "h": 58
    },
    "sourceSize": {
-    "w": 85,
-    "h": 86
+    "w": 56,
+    "h": 58
    },
    "duration": 33
   },
   {
    "filename": "gem-spin 23",
    "frame": {
-    "x": 425,
-    "y": 172,
-    "w": 85,
-    "h": 86
+    "x": 280,
+    "y": 116,
+    "w": 56,
+    "h": 58
    },
    "rotated": false,
    "trimmed": false,
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 85,
-    "h": 86
+    "w": 56,
+    "h": 58
    },
    "sourceSize": {
-    "w": 85,
-    "h": 86
+    "w": 56,
+    "h": 58
    },
    "duration": 33
   },
   {
    "filename": "gem-spin 24",
    "frame": {
-    "x": 510,
-    "y": 172,
-    "w": 85,
-    "h": 86
+    "x": 336,
+    "y": 116,
+    "w": 56,
+    "h": 58
    },
    "rotated": false,
    "trimmed": false,
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 85,
-    "h": 86
+    "w": 56,
+    "h": 58
    },
    "sourceSize": {
-    "w": 85,
-    "h": 86
+    "w": 56,
+    "h": 58
    },
    "duration": 33
   },
   {
    "filename": "gem-spin 25",
    "frame": {
-    "x": 595,
-    "y": 172,
-    "w": 85,
-    "h": 86
+    "x": 392,
+    "y": 116,
+    "w": 56,
+    "h": 58
    },
    "rotated": false,
    "trimmed": false,
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 85,
-    "h": 86
+    "w": 56,
+    "h": 58
    },
    "sourceSize": {
-    "w": 85,
-    "h": 86
+    "w": 56,
+    "h": 58
    },
    "duration": 33
   },
   {
    "filename": "gem-spin 26",
    "frame": {
-    "x": 680,
-    "y": 172,
-    "w": 85,
-    "h": 86
+    "x": 448,
+    "y": 116,
+    "w": 56,
+    "h": 58
    },
    "rotated": false,
    "trimmed": false,
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 85,
-    "h": 86
+    "w": 56,
+    "h": 58
    },
    "sourceSize": {
-    "w": 85,
-    "h": 86
+    "w": 56,
+    "h": 58
    },
    "duration": 33
   },
@@ -598,197 +598,197 @@
    "filename": "gem-spin 27",
    "frame": {
     "x": 0,
-    "y": 258,
-    "w": 85,
-    "h": 86
+    "y": 174,
+    "w": 56,
+    "h": 58
    },
    "rotated": false,
    "trimmed": false,
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 85,
-    "h": 86
+    "w": 56,
+    "h": 58
    },
    "sourceSize": {
-    "w": 85,
-    "h": 86
+    "w": 56,
+    "h": 58
    },
    "duration": 33
   },
   {
    "filename": "gem-spin 28",
    "frame": {
-    "x": 85,
-    "y": 258,
-    "w": 85,
-    "h": 86
+    "x": 56,
+    "y": 174,
+    "w": 56,
+    "h": 58
    },
    "rotated": false,
    "trimmed": false,
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 85,
-    "h": 86
+    "w": 56,
+    "h": 58
    },
    "sourceSize": {
-    "w": 85,
-    "h": 86
+    "w": 56,
+    "h": 58
    },
    "duration": 33
   },
   {
    "filename": "gem-spin 29",
    "frame": {
-    "x": 170,
-    "y": 258,
-    "w": 85,
-    "h": 86
+    "x": 112,
+    "y": 174,
+    "w": 56,
+    "h": 58
    },
    "rotated": false,
    "trimmed": false,
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 85,
-    "h": 86
+    "w": 56,
+    "h": 58
    },
    "sourceSize": {
-    "w": 85,
-    "h": 86
+    "w": 56,
+    "h": 58
    },
    "duration": 33
   },
   {
    "filename": "gem-spin 30",
    "frame": {
-    "x": 255,
-    "y": 258,
-    "w": 85,
-    "h": 86
+    "x": 168,
+    "y": 174,
+    "w": 56,
+    "h": 58
    },
    "rotated": false,
    "trimmed": false,
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 85,
-    "h": 86
+    "w": 56,
+    "h": 58
    },
    "sourceSize": {
-    "w": 85,
-    "h": 86
+    "w": 56,
+    "h": 58
    },
    "duration": 33
   },
   {
    "filename": "gem-spin 31",
    "frame": {
-    "x": 340,
-    "y": 258,
-    "w": 85,
-    "h": 86
+    "x": 224,
+    "y": 174,
+    "w": 56,
+    "h": 58
    },
    "rotated": false,
    "trimmed": false,
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 85,
-    "h": 86
+    "w": 56,
+    "h": 58
    },
    "sourceSize": {
-    "w": 85,
-    "h": 86
+    "w": 56,
+    "h": 58
    },
    "duration": 33
   },
   {
    "filename": "gem-spin 32",
    "frame": {
-    "x": 425,
-    "y": 258,
-    "w": 85,
-    "h": 86
+    "x": 280,
+    "y": 174,
+    "w": 56,
+    "h": 58
    },
    "rotated": false,
    "trimmed": false,
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 85,
-    "h": 86
+    "w": 56,
+    "h": 58
    },
    "sourceSize": {
-    "w": 85,
-    "h": 86
+    "w": 56,
+    "h": 58
    },
    "duration": 33
   },
   {
    "filename": "gem-spin 33",
    "frame": {
-    "x": 510,
-    "y": 258,
-    "w": 85,
-    "h": 86
+    "x": 336,
+    "y": 174,
+    "w": 56,
+    "h": 58
    },
    "rotated": false,
    "trimmed": false,
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 85,
-    "h": 86
+    "w": 56,
+    "h": 58
    },
    "sourceSize": {
-    "w": 85,
-    "h": 86
+    "w": 56,
+    "h": 58
    },
    "duration": 33
   },
   {
    "filename": "gem-spin 34",
    "frame": {
-    "x": 595,
-    "y": 258,
-    "w": 85,
-    "h": 86
+    "x": 392,
+    "y": 174,
+    "w": 56,
+    "h": 58
    },
    "rotated": false,
    "trimmed": false,
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 85,
-    "h": 86
+    "w": 56,
+    "h": 58
    },
    "sourceSize": {
-    "w": 85,
-    "h": 86
+    "w": 56,
+    "h": 58
    },
    "duration": 33
   },
   {
    "filename": "gem-spin 35",
    "frame": {
-    "x": 680,
-    "y": 258,
-    "w": 85,
-    "h": 86
+    "x": 448,
+    "y": 174,
+    "w": 56,
+    "h": 58
    },
    "rotated": false,
    "trimmed": false,
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 85,
-    "h": 86
+    "w": 56,
+    "h": 58
    },
    "sourceSize": {
-    "w": 85,
-    "h": 86
+    "w": 56,
+    "h": 58
    },
    "duration": 33
   },
@@ -796,197 +796,197 @@
    "filename": "gem-spin 36",
    "frame": {
     "x": 0,
-    "y": 344,
-    "w": 85,
-    "h": 86
+    "y": 232,
+    "w": 56,
+    "h": 58
    },
    "rotated": false,
    "trimmed": false,
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 85,
-    "h": 86
+    "w": 56,
+    "h": 58
    },
    "sourceSize": {
-    "w": 85,
-    "h": 86
+    "w": 56,
+    "h": 58
    },
    "duration": 33
   },
   {
    "filename": "gem-spin 37",
    "frame": {
-    "x": 85,
-    "y": 344,
-    "w": 85,
-    "h": 86
+    "x": 56,
+    "y": 232,
+    "w": 56,
+    "h": 58
    },
    "rotated": false,
    "trimmed": false,
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 85,
-    "h": 86
+    "w": 56,
+    "h": 58
    },
    "sourceSize": {
-    "w": 85,
-    "h": 86
+    "w": 56,
+    "h": 58
    },
    "duration": 33
   },
   {
    "filename": "gem-spin 38",
    "frame": {
-    "x": 170,
-    "y": 344,
-    "w": 85,
-    "h": 86
+    "x": 112,
+    "y": 232,
+    "w": 56,
+    "h": 58
    },
    "rotated": false,
    "trimmed": false,
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 85,
-    "h": 86
+    "w": 56,
+    "h": 58
    },
    "sourceSize": {
-    "w": 85,
-    "h": 86
+    "w": 56,
+    "h": 58
    },
    "duration": 33
   },
   {
    "filename": "gem-spin 39",
    "frame": {
-    "x": 255,
-    "y": 344,
-    "w": 85,
-    "h": 86
+    "x": 168,
+    "y": 232,
+    "w": 56,
+    "h": 58
    },
    "rotated": false,
    "trimmed": false,
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 85,
-    "h": 86
+    "w": 56,
+    "h": 58
    },
    "sourceSize": {
-    "w": 85,
-    "h": 86
+    "w": 56,
+    "h": 58
    },
    "duration": 33
   },
   {
    "filename": "gem-spin 40",
    "frame": {
-    "x": 340,
-    "y": 344,
-    "w": 85,
-    "h": 86
+    "x": 224,
+    "y": 232,
+    "w": 56,
+    "h": 58
    },
    "rotated": false,
    "trimmed": false,
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 85,
-    "h": 86
+    "w": 56,
+    "h": 58
    },
    "sourceSize": {
-    "w": 85,
-    "h": 86
+    "w": 56,
+    "h": 58
    },
    "duration": 33
   },
   {
    "filename": "gem-spin 41",
    "frame": {
-    "x": 425,
-    "y": 344,
-    "w": 85,
-    "h": 86
+    "x": 280,
+    "y": 232,
+    "w": 56,
+    "h": 58
    },
    "rotated": false,
    "trimmed": false,
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 85,
-    "h": 86
+    "w": 56,
+    "h": 58
    },
    "sourceSize": {
-    "w": 85,
-    "h": 86
+    "w": 56,
+    "h": 58
    },
    "duration": 33
   },
   {
    "filename": "gem-spin 42",
    "frame": {
-    "x": 510,
-    "y": 344,
-    "w": 85,
-    "h": 86
+    "x": 336,
+    "y": 232,
+    "w": 56,
+    "h": 58
    },
    "rotated": false,
    "trimmed": false,
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 85,
-    "h": 86
+    "w": 56,
+    "h": 58
    },
    "sourceSize": {
-    "w": 85,
-    "h": 86
+    "w": 56,
+    "h": 58
    },
    "duration": 33
   },
   {
    "filename": "gem-spin 43",
    "frame": {
-    "x": 595,
-    "y": 344,
-    "w": 85,
-    "h": 86
+    "x": 392,
+    "y": 232,
+    "w": 56,
+    "h": 58
    },
    "rotated": false,
    "trimmed": false,
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 85,
-    "h": 86
+    "w": 56,
+    "h": 58
    },
    "sourceSize": {
-    "w": 85,
-    "h": 86
+    "w": 56,
+    "h": 58
    },
    "duration": 33
   },
   {
    "filename": "gem-spin 44",
    "frame": {
-    "x": 680,
-    "y": 344,
-    "w": 85,
-    "h": 86
+    "x": 448,
+    "y": 232,
+    "w": 56,
+    "h": 58
    },
    "rotated": false,
    "trimmed": false,
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 85,
-    "h": 86
+    "w": 56,
+    "h": 58
    },
    "sourceSize": {
-    "w": 85,
-    "h": 86
+    "w": 56,
+    "h": 58
    },
    "duration": 33
   },
@@ -994,197 +994,197 @@
    "filename": "gem-spin 45",
    "frame": {
     "x": 0,
-    "y": 430,
-    "w": 85,
-    "h": 86
+    "y": 290,
+    "w": 56,
+    "h": 58
    },
    "rotated": false,
    "trimmed": false,
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 85,
-    "h": 86
+    "w": 56,
+    "h": 58
    },
    "sourceSize": {
-    "w": 85,
-    "h": 86
+    "w": 56,
+    "h": 58
    },
    "duration": 33
   },
   {
    "filename": "gem-spin 46",
    "frame": {
-    "x": 85,
-    "y": 430,
-    "w": 85,
-    "h": 86
+    "x": 56,
+    "y": 290,
+    "w": 56,
+    "h": 58
    },
    "rotated": false,
    "trimmed": false,
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 85,
-    "h": 86
+    "w": 56,
+    "h": 58
    },
    "sourceSize": {
-    "w": 85,
-    "h": 86
+    "w": 56,
+    "h": 58
    },
    "duration": 33
   },
   {
    "filename": "gem-spin 47",
    "frame": {
-    "x": 170,
-    "y": 430,
-    "w": 85,
-    "h": 86
+    "x": 112,
+    "y": 290,
+    "w": 56,
+    "h": 58
    },
    "rotated": false,
    "trimmed": false,
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 85,
-    "h": 86
+    "w": 56,
+    "h": 58
    },
    "sourceSize": {
-    "w": 85,
-    "h": 86
+    "w": 56,
+    "h": 58
    },
    "duration": 33
   },
   {
    "filename": "gem-spin 48",
    "frame": {
-    "x": 255,
-    "y": 430,
-    "w": 85,
-    "h": 86
+    "x": 168,
+    "y": 290,
+    "w": 56,
+    "h": 58
    },
    "rotated": false,
    "trimmed": false,
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 85,
-    "h": 86
+    "w": 56,
+    "h": 58
    },
    "sourceSize": {
-    "w": 85,
-    "h": 86
+    "w": 56,
+    "h": 58
    },
    "duration": 33
   },
   {
    "filename": "gem-spin 49",
    "frame": {
-    "x": 340,
-    "y": 430,
-    "w": 85,
-    "h": 86
+    "x": 224,
+    "y": 290,
+    "w": 56,
+    "h": 58
    },
    "rotated": false,
    "trimmed": false,
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 85,
-    "h": 86
+    "w": 56,
+    "h": 58
    },
    "sourceSize": {
-    "w": 85,
-    "h": 86
+    "w": 56,
+    "h": 58
    },
    "duration": 33
   },
   {
    "filename": "gem-spin 50",
    "frame": {
-    "x": 425,
-    "y": 430,
-    "w": 85,
-    "h": 86
+    "x": 280,
+    "y": 290,
+    "w": 56,
+    "h": 58
    },
    "rotated": false,
    "trimmed": false,
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 85,
-    "h": 86
+    "w": 56,
+    "h": 58
    },
    "sourceSize": {
-    "w": 85,
-    "h": 86
+    "w": 56,
+    "h": 58
    },
    "duration": 33
   },
   {
    "filename": "gem-spin 51",
    "frame": {
-    "x": 510,
-    "y": 430,
-    "w": 85,
-    "h": 86
+    "x": 336,
+    "y": 290,
+    "w": 56,
+    "h": 58
    },
    "rotated": false,
    "trimmed": false,
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 85,
-    "h": 86
+    "w": 56,
+    "h": 58
    },
    "sourceSize": {
-    "w": 85,
-    "h": 86
+    "w": 56,
+    "h": 58
    },
    "duration": 33
   },
   {
    "filename": "gem-spin 52",
    "frame": {
-    "x": 595,
-    "y": 430,
-    "w": 85,
-    "h": 86
+    "x": 392,
+    "y": 290,
+    "w": 56,
+    "h": 58
    },
    "rotated": false,
    "trimmed": false,
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 85,
-    "h": 86
+    "w": 56,
+    "h": 58
    },
    "sourceSize": {
-    "w": 85,
-    "h": 86
+    "w": 56,
+    "h": 58
    },
    "duration": 33
   },
   {
    "filename": "gem-spin 53",
    "frame": {
-    "x": 680,
-    "y": 430,
-    "w": 85,
-    "h": 86
+    "x": 448,
+    "y": 290,
+    "w": 56,
+    "h": 58
    },
    "rotated": false,
    "trimmed": false,
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 85,
-    "h": 86
+    "w": 56,
+    "h": 58
    },
    "sourceSize": {
-    "w": 85,
-    "h": 86
+    "w": 56,
+    "h": 58
    },
    "duration": 33
   },
@@ -1192,197 +1192,197 @@
    "filename": "gem-spin 54",
    "frame": {
     "x": 0,
-    "y": 516,
-    "w": 85,
-    "h": 86
+    "y": 348,
+    "w": 56,
+    "h": 58
    },
    "rotated": false,
    "trimmed": false,
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 85,
-    "h": 86
+    "w": 56,
+    "h": 58
    },
    "sourceSize": {
-    "w": 85,
-    "h": 86
+    "w": 56,
+    "h": 58
    },
    "duration": 33
   },
   {
    "filename": "gem-spin 55",
    "frame": {
-    "x": 85,
-    "y": 516,
-    "w": 85,
-    "h": 86
+    "x": 56,
+    "y": 348,
+    "w": 56,
+    "h": 58
    },
    "rotated": false,
    "trimmed": false,
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 85,
-    "h": 86
+    "w": 56,
+    "h": 58
    },
    "sourceSize": {
-    "w": 85,
-    "h": 86
+    "w": 56,
+    "h": 58
    },
    "duration": 33
   },
   {
    "filename": "gem-spin 56",
    "frame": {
-    "x": 170,
-    "y": 516,
-    "w": 85,
-    "h": 86
+    "x": 112,
+    "y": 348,
+    "w": 56,
+    "h": 58
    },
    "rotated": false,
    "trimmed": false,
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 85,
-    "h": 86
+    "w": 56,
+    "h": 58
    },
    "sourceSize": {
-    "w": 85,
-    "h": 86
+    "w": 56,
+    "h": 58
    },
    "duration": 33
   },
   {
    "filename": "gem-spin 57",
    "frame": {
-    "x": 255,
-    "y": 516,
-    "w": 85,
-    "h": 86
+    "x": 168,
+    "y": 348,
+    "w": 56,
+    "h": 58
    },
    "rotated": false,
    "trimmed": false,
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 85,
-    "h": 86
+    "w": 56,
+    "h": 58
    },
    "sourceSize": {
-    "w": 85,
-    "h": 86
+    "w": 56,
+    "h": 58
    },
    "duration": 33
   },
   {
    "filename": "gem-spin 58",
    "frame": {
-    "x": 340,
-    "y": 516,
-    "w": 85,
-    "h": 86
+    "x": 224,
+    "y": 348,
+    "w": 56,
+    "h": 58
    },
    "rotated": false,
    "trimmed": false,
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 85,
-    "h": 86
+    "w": 56,
+    "h": 58
    },
    "sourceSize": {
-    "w": 85,
-    "h": 86
+    "w": 56,
+    "h": 58
    },
    "duration": 33
   },
   {
    "filename": "gem-spin 59",
    "frame": {
-    "x": 425,
-    "y": 516,
-    "w": 85,
-    "h": 86
+    "x": 280,
+    "y": 348,
+    "w": 56,
+    "h": 58
    },
    "rotated": false,
    "trimmed": false,
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 85,
-    "h": 86
+    "w": 56,
+    "h": 58
    },
    "sourceSize": {
-    "w": 85,
-    "h": 86
+    "w": 56,
+    "h": 58
    },
    "duration": 33
   },
   {
    "filename": "gem-spin 60",
    "frame": {
-    "x": 510,
-    "y": 516,
-    "w": 85,
-    "h": 86
+    "x": 336,
+    "y": 348,
+    "w": 56,
+    "h": 58
    },
    "rotated": false,
    "trimmed": false,
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 85,
-    "h": 86
+    "w": 56,
+    "h": 58
    },
    "sourceSize": {
-    "w": 85,
-    "h": 86
+    "w": 56,
+    "h": 58
    },
    "duration": 33
   },
   {
    "filename": "gem-spin 61",
    "frame": {
-    "x": 595,
-    "y": 516,
-    "w": 85,
-    "h": 86
+    "x": 392,
+    "y": 348,
+    "w": 56,
+    "h": 58
    },
    "rotated": false,
    "trimmed": false,
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 85,
-    "h": 86
+    "w": 56,
+    "h": 58
    },
    "sourceSize": {
-    "w": 85,
-    "h": 86
+    "w": 56,
+    "h": 58
    },
    "duration": 33
   },
   {
    "filename": "gem-spin 62",
    "frame": {
-    "x": 680,
-    "y": 516,
-    "w": 85,
-    "h": 86
+    "x": 448,
+    "y": 348,
+    "w": 56,
+    "h": 58
    },
    "rotated": false,
    "trimmed": false,
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 85,
-    "h": 86
+    "w": 56,
+    "h": 58
    },
    "sourceSize": {
-    "w": 85,
-    "h": 86
+    "w": 56,
+    "h": 58
    },
    "duration": 33
   },
@@ -1390,197 +1390,197 @@
    "filename": "gem-spin 63",
    "frame": {
     "x": 0,
-    "y": 602,
-    "w": 85,
-    "h": 86
+    "y": 406,
+    "w": 56,
+    "h": 58
    },
    "rotated": false,
    "trimmed": false,
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 85,
-    "h": 86
+    "w": 56,
+    "h": 58
    },
    "sourceSize": {
-    "w": 85,
-    "h": 86
+    "w": 56,
+    "h": 58
    },
    "duration": 33
   },
   {
    "filename": "gem-spin 64",
    "frame": {
-    "x": 85,
-    "y": 602,
-    "w": 85,
-    "h": 86
+    "x": 56,
+    "y": 406,
+    "w": 56,
+    "h": 58
    },
    "rotated": false,
    "trimmed": false,
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 85,
-    "h": 86
+    "w": 56,
+    "h": 58
    },
    "sourceSize": {
-    "w": 85,
-    "h": 86
+    "w": 56,
+    "h": 58
    },
    "duration": 33
   },
   {
    "filename": "gem-spin 65",
    "frame": {
-    "x": 170,
-    "y": 602,
-    "w": 85,
-    "h": 86
+    "x": 112,
+    "y": 406,
+    "w": 56,
+    "h": 58
    },
    "rotated": false,
    "trimmed": false,
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 85,
-    "h": 86
+    "w": 56,
+    "h": 58
    },
    "sourceSize": {
-    "w": 85,
-    "h": 86
+    "w": 56,
+    "h": 58
    },
    "duration": 33
   },
   {
    "filename": "gem-spin 66",
    "frame": {
-    "x": 255,
-    "y": 602,
-    "w": 85,
-    "h": 86
+    "x": 168,
+    "y": 406,
+    "w": 56,
+    "h": 58
    },
    "rotated": false,
    "trimmed": false,
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 85,
-    "h": 86
+    "w": 56,
+    "h": 58
    },
    "sourceSize": {
-    "w": 85,
-    "h": 86
+    "w": 56,
+    "h": 58
    },
    "duration": 33
   },
   {
    "filename": "gem-spin 67",
    "frame": {
-    "x": 340,
-    "y": 602,
-    "w": 85,
-    "h": 86
+    "x": 224,
+    "y": 406,
+    "w": 56,
+    "h": 58
    },
    "rotated": false,
    "trimmed": false,
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 85,
-    "h": 86
+    "w": 56,
+    "h": 58
    },
    "sourceSize": {
-    "w": 85,
-    "h": 86
+    "w": 56,
+    "h": 58
    },
    "duration": 33
   },
   {
    "filename": "gem-spin 68",
    "frame": {
-    "x": 425,
-    "y": 602,
-    "w": 85,
-    "h": 86
+    "x": 280,
+    "y": 406,
+    "w": 56,
+    "h": 58
    },
    "rotated": false,
    "trimmed": false,
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 85,
-    "h": 86
+    "w": 56,
+    "h": 58
    },
    "sourceSize": {
-    "w": 85,
-    "h": 86
+    "w": 56,
+    "h": 58
    },
    "duration": 33
   },
   {
    "filename": "gem-spin 69",
    "frame": {
-    "x": 510,
-    "y": 602,
-    "w": 85,
-    "h": 86
+    "x": 336,
+    "y": 406,
+    "w": 56,
+    "h": 58
    },
    "rotated": false,
    "trimmed": false,
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 85,
-    "h": 86
+    "w": 56,
+    "h": 58
    },
    "sourceSize": {
-    "w": 85,
-    "h": 86
+    "w": 56,
+    "h": 58
    },
    "duration": 33
   },
   {
    "filename": "gem-spin 70",
    "frame": {
-    "x": 595,
-    "y": 602,
-    "w": 85,
-    "h": 86
+    "x": 392,
+    "y": 406,
+    "w": 56,
+    "h": 58
    },
    "rotated": false,
    "trimmed": false,
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 85,
-    "h": 86
+    "w": 56,
+    "h": 58
    },
    "sourceSize": {
-    "w": 85,
-    "h": 86
+    "w": 56,
+    "h": 58
    },
    "duration": 33
   },
   {
    "filename": "gem-spin 71",
    "frame": {
-    "x": 680,
-    "y": 602,
-    "w": 85,
-    "h": 86
+    "x": 448,
+    "y": 406,
+    "w": 56,
+    "h": 58
    },
    "rotated": false,
    "trimmed": false,
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 85,
-    "h": 86
+    "w": 56,
+    "h": 58
    },
    "sourceSize": {
-    "w": 85,
-    "h": 86
+    "w": 56,
+    "h": 58
    },
    "duration": 33
   }
@@ -1591,8 +1591,8 @@
   "image": "gem-spin.png",
   "format": "RGBA8888",
   "size": {
-   "w": 765,
-   "h": 688
+   "w": 504,
+   "h": 464
   },
   "scale": "1",
   "frameTags": [
@@ -1610,12 +1610,12 @@
    "loop": true,
    "frames": 72,
    "frameSize": [
-    85,
-    86
+    56,
+    58
    ],
    "pivot": [
-    43,
-    62
+    28,
+    48
    ],
    "columns": 9
   }

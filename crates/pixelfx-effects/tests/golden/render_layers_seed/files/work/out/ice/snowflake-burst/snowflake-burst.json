@@ -5,2132 +5,2132 @@
    "frame": {
     "x": 0,
     "y": 0,
-    "w": 120,
-    "h": 118
+    "w": 91,
+    "h": 94
    },
    "rotated": false,
    "trimmed": false,
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 120,
-    "h": 118
+    "w": 91,
+    "h": 94
    },
    "sourceSize": {
-    "w": 120,
-    "h": 118
+    "w": 91,
+    "h": 94
    },
    "duration": 33
   },
   {
    "filename": "snowflake-burst 1",
    "frame": {
-    "x": 120,
+    "x": 91,
     "y": 0,
-    "w": 120,
-    "h": 118
+    "w": 91,
+    "h": 94
    },
    "rotated": false,
    "trimmed": false,
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 120,
-    "h": 118
+    "w": 91,
+    "h": 94
    },
    "sourceSize": {
-    "w": 120,
-    "h": 118
+    "w": 91,
+    "h": 94
    },
    "duration": 33
   },
   {
    "filename": "snowflake-burst 2",
    "frame": {
-    "x": 240,
+    "x": 182,
     "y": 0,
-    "w": 120,
-    "h": 118
+    "w": 91,
+    "h": 94
    },
    "rotated": false,
    "trimmed": false,
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 120,
-    "h": 118
+    "w": 91,
+    "h": 94
    },
    "sourceSize": {
-    "w": 120,
-    "h": 118
+    "w": 91,
+    "h": 94
    },
    "duration": 33
   },
   {
    "filename": "snowflake-burst 3",
    "frame": {
-    "x": 360,
+    "x": 273,
     "y": 0,
-    "w": 120,
-    "h": 118
+    "w": 91,
+    "h": 94
    },
    "rotated": false,
    "trimmed": false,
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 120,
-    "h": 118
+    "w": 91,
+    "h": 94
    },
    "sourceSize": {
-    "w": 120,
-    "h": 118
+    "w": 91,
+    "h": 94
    },
    "duration": 33
   },
   {
    "filename": "snowflake-burst 4",
    "frame": {
-    "x": 480,
+    "x": 364,
     "y": 0,
-    "w": 120,
-    "h": 118
+    "w": 91,
+    "h": 94
    },
    "rotated": false,
    "trimmed": false,
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 120,
-    "h": 118
+    "w": 91,
+    "h": 94
    },
    "sourceSize": {
-    "w": 120,
-    "h": 118
+    "w": 91,
+    "h": 94
    },
    "duration": 33
   },
   {
    "filename": "snowflake-burst 5",
    "frame": {
-    "x": 600,
+    "x": 455,
     "y": 0,
-    "w": 120,
-    "h": 118
+    "w": 91,
+    "h": 94
    },
    "rotated": false,
    "trimmed": false,
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 120,
-    "h": 118
+    "w": 91,
+    "h": 94
    },
    "sourceSize": {
-    "w": 120,
-    "h": 118
+    "w": 91,
+    "h": 94
    },
    "duration": 33
   },
   {
    "filename": "snowflake-burst 6",
    "frame": {
-    "x": 720,
+    "x": 546,
     "y": 0,
-    "w": 120,
-    "h": 118
+    "w": 91,
+    "h": 94
    },
    "rotated": false,
    "trimmed": false,
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 120,
-    "h": 118
+    "w": 91,
+    "h": 94
    },
    "sourceSize": {
-    "w": 120,
-    "h": 118
+    "w": 91,
+    "h": 94
    },
    "duration": 33
   },
   {
    "filename": "snowflake-burst 7",
    "frame": {
-    "x": 840,
+    "x": 637,
     "y": 0,
-    "w": 120,
-    "h": 118
+    "w": 91,
+    "h": 94
    },
    "rotated": false,
    "trimmed": false,
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 120,
-    "h": 118
+    "w": 91,
+    "h": 94
    },
    "sourceSize": {
-    "w": 120,
-    "h": 118
+    "w": 91,
+    "h": 94
    },
    "duration": 33
   },
   {
    "filename": "snowflake-burst 8",
    "frame": {
-    "x": 960,
+    "x": 728,
     "y": 0,
-    "w": 120,
-    "h": 118
+    "w": 91,
+    "h": 94
    },
    "rotated": false,
    "trimmed": false,
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 120,
-    "h": 118
+    "w": 91,
+    "h": 94
    },
    "sourceSize": {
-    "w": 120,
-    "h": 118
+    "w": 91,
+    "h": 94
    },
    "duration": 33
   },
   {
    "filename": "snowflake-burst 9",
    "frame": {
-    "x": 1080,
+    "x": 819,
     "y": 0,
-    "w": 120,
-    "h": 118
+    "w": 91,
+    "h": 94
    },
    "rotated": false,
    "trimmed": false,
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 120,
-    "h": 118
+    "w": 91,
+    "h": 94
    },
    "sourceSize": {
-    "w": 120,
-    "h": 118
+    "w": 91,
+    "h": 94
    },
    "duration": 33
   },
   {
    "filename": "snowflake-burst 10",
    "frame": {
-    "x": 0,
-    "y": 118,
-    "w": 120,
-    "h": 118
+    "x": 910,
+    "y": 0,
+    "w": 91,
+    "h": 94
    },
    "rotated": false,
    "trimmed": false,
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 120,
-    "h": 118
+    "w": 91,
+    "h": 94
    },
    "sourceSize": {
-    "w": 120,
-    "h": 118
+    "w": 91,
+    "h": 94
    },
    "duration": 33
   },
   {
    "filename": "snowflake-burst 11",
    "frame": {
-    "x": 120,
-    "y": 118,
-    "w": 120,
-    "h": 118
+    "x": 0,
+    "y": 94,
+    "w": 91,
+    "h": 94
    },
    "rotated": false,
    "trimmed": false,
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 120,
-    "h": 118
+    "w": 91,
+    "h": 94
    },
    "sourceSize": {
-    "w": 120,
-    "h": 118
+    "w": 91,
+    "h": 94
    },
    "duration": 33
   },
   {
    "filename": "snowflake-burst 12",
    "frame": {
-    "x": 240,
-    "y": 118,
-    "w": 120,
-    "h": 118
+    "x": 91,
+    "y": 94,
+    "w": 91,
+    "h": 94
    },
    "rotated": false,
    "trimmed": false,
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 120,
-    "h": 118
+    "w": 91,
+    "h": 94
    },
    "sourceSize": {
-    "w": 120,
-    "h": 118
+    "w": 91,
+    "h": 94
    },
    "duration": 33
   },
   {
    "filename": "snowflake-burst 13",
    "frame": {
-    "x": 360,
-    "y": 118,
-    "w": 120,
-    "h": 118
+    "x": 182,
+    "y": 94,
+    "w": 91,
+    "h": 94
    },
    "rotated": false,
    "trimmed": false,
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 120,
-    "h": 118
+    "w": 91,
+    "h": 94
    },
    "sourceSize": {
-    "w": 120,
-    "h": 118
+    "w": 91,
+    "h": 94
    },
    "duration": 33
   },
   {
    "filename": "snowflake-burst 14",
    "frame": {
-    "x": 480,
-    "y": 118,
-    "w": 120,
-    "h": 118
+    "x": 273,
+    "y": 94,
+    "w": 91,
+    "h": 94
    },
    "rotated": false,
    "trimmed": false,
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 120,
-    "h": 118
+    "w": 91,
+    "h": 94
    },
    "sourceSize": {
-    "w": 120,
-    "h": 118
+    "w": 91,
+    "h": 94
    },
    "duration": 33
   },
   {
    "filename": "snowflake-burst 15",
    "frame": {
-    "x": 600,
-    "y": 118,
-    "w": 120,
-    "h": 118
+    "x": 364,
+    "y": 94,
+    "w": 91,
+    "h": 94
    },
    "rotated": false,
    "trimmed": false,
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 120,
-    "h": 118
+    "w": 91,
+    "h": 94
    },
    "sourceSize": {
-    "w": 120,
-    "h": 118
+    "w": 91,
+    "h": 94
    },
    "duration": 33
   },
   {
    "filename": "snowflake-burst 16",
    "frame": {
-    "x": 720,
-    "y": 118,
-    "w": 120,
-    "h": 118
+    "x": 455,
+    "y": 94,
+    "w": 91,
+    "h": 94
    },
    "rotated": false,
    "trimmed": false,
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 120,
-    "h": 118
+    "w": 91,
+    "h": 94
    },
    "sourceSize": {
-    "w": 120,
-    "h": 118
+    "w": 91,
+    "h": 94
    },
    "duration": 33
   },
   {
    "filename": "snowflake-burst 17",
    "frame": {
-    "x": 840,
-    "y": 118,
-    "w": 120,
-    "h": 118
+    "x": 546,
+    "y": 94,
+    "w": 91,
+    "h": 94
    },
    "rotated": false,
    "trimmed": false,
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 120,
-    "h": 118
+    "w": 91,
+    "h": 94
    },
    "sourceSize": {
-    "w": 120,
-    "h": 118
+    "w": 91,
+    "h": 94
    },
    "duration": 33
   },
   {
    "filename": "snowflake-burst 18",
    "frame": {
-    "x": 960,
-    "y": 118,
-    "w": 120,
-    "h": 118
+    "x": 637,
+    "y": 94,
+    "w": 91,
+    "h": 94
    },
    "rotated": false,
    "trimmed": false,
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 120,
-    "h": 118
+    "w": 91,
+    "h": 94
    },
    "sourceSize": {
-    "w": 120,
-    "h": 118
+    "w": 91,
+    "h": 94
    },
    "duration": 33
   },
   {
    "filename": "snowflake-burst 19",
    "frame": {
-    "x": 1080,
-    "y": 118,
-    "w": 120,
-    "h": 118
+    "x": 728,
+    "y": 94,
+    "w": 91,
+    "h": 94
    },
    "rotated": false,
    "trimmed": false,
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 120,
-    "h": 118
+    "w": 91,
+    "h": 94
    },
    "sourceSize": {
-    "w": 120,
-    "h": 118
+    "w": 91,
+    "h": 94
    },
    "duration": 33
   },
   {
    "filename": "snowflake-burst 20",
    "frame": {
-    "x": 0,
-    "y": 236,
-    "w": 120,
-    "h": 118
+    "x": 819,
+    "y": 94,
+    "w": 91,
+    "h": 94
    },
    "rotated": false,
    "trimmed": false,
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 120,
-    "h": 118
+    "w": 91,
+    "h": 94
    },
    "sourceSize": {
-    "w": 120,
-    "h": 118
+    "w": 91,
+    "h": 94
    },
    "duration": 33
   },
   {
    "filename": "snowflake-burst 21",
    "frame": {
-    "x": 120,
-    "y": 236,
-    "w": 120,
-    "h": 118
+    "x": 910,
+    "y": 94,
+    "w": 91,
+    "h": 94
    },
    "rotated": false,
    "trimmed": false,
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 120,
-    "h": 118
+    "w": 91,
+    "h": 94
    },
    "sourceSize": {
-    "w": 120,
-    "h": 118
+    "w": 91,
+    "h": 94
    },
    "duration": 33
   },
   {
    "filename": "snowflake-burst 22",
    "frame": {
-    "x": 240,
-    "y": 236,
-    "w": 120,
-    "h": 118
+    "x": 0,
+    "y": 188,
+    "w": 91,
+    "h": 94
    },
    "rotated": false,
    "trimmed": false,
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 120,
-    "h": 118
+    "w": 91,
+    "h": 94
    },
    "sourceSize": {
-    "w": 120,
-    "h": 118
+    "w": 91,
+    "h": 94
    },
    "duration": 33
   },
   {
    "filename": "snowflake-burst 23",
    "frame": {
-    "x": 360,
-    "y": 236,
-    "w": 120,
-    "h": 118
+    "x": 91,
+    "y": 188,
+    "w": 91,
+    "h": 94
    },
    "rotated": false,
    "trimmed": false,
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 120,
-    "h": 118
+    "w": 91,
+    "h": 94
    },
    "sourceSize": {
-    "w": 120,
-    "h": 118
+    "w": 91,
+    "h": 94
    },
    "duration": 33
   },
   {
    "filename": "snowflake-burst 24",
    "frame": {
-    "x": 480,
-    "y": 236,
-    "w": 120,
-    "h": 118
+    "x": 182,
+    "y": 188,
+    "w": 91,
+    "h": 94
    },
    "rotated": false,
    "trimmed": false,
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 120,
-    "h": 118
+    "w": 91,
+    "h": 94
    },
    "sourceSize": {
-    "w": 120,
-    "h": 118
+    "w": 91,
+    "h": 94
    },
    "duration": 33
   },
   {
    "filename": "snowflake-burst 25",
    "frame": {
-    "x": 600,
-    "y": 236,
-    "w": 120,
-    "h": 118
+    "x": 273,
+    "y": 188,
+    "w": 91,
+    "h": 94
    },
    "rotated": false,
    "trimmed": false,
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 120,
-    "h": 118
+    "w": 91,
+    "h": 94
    },
    "sourceSize": {
-    "w": 120,
-    "h": 118
+    "w": 91,
+    "h": 94
    },
    "duration": 33
   },
   {
    "filename": "snowflake-burst 26",
    "frame": {
-    "x": 720,
-    "y": 236,
-    "w": 120,
-    "h": 118
+    "x": 364,
+    "y": 188,
+    "w": 91,
+    "h": 94
    },
    "rotated": false,
    "trimmed": false,
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 120,
-    "h": 118
+    "w": 91,
+    "h": 94
    },
    "sourceSize": {
-    "w": 120,
-    "h": 118
+    "w": 91,
+    "h": 94
    },
    "duration": 33
   },
   {
    "filename": "snowflake-burst 27",
    "frame": {
-    "x": 840,
-    "y": 236,
-    "w": 120,
-    "h": 118
+    "x": 455,
+    "y": 188,
+    "w": 91,
+    "h": 94
    },
    "rotated": false,
    "trimmed": false,
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 120,
-    "h": 118
+    "w": 91,
+    "h": 94
    },
    "sourceSize": {
-    "w": 120,
-    "h": 118
+    "w": 91,
+    "h": 94
    },
    "duration": 33
   },
   {
    "filename": "snowflake-burst 28",
    "frame": {
-    "x": 960,
-    "y": 236,
-    "w": 120,
-    "h": 118
+    "x": 546,
+    "y": 188,
+    "w": 91,
+    "h": 94
    },
    "rotated": false,
    "trimmed": false,
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 120,
-    "h": 118
+    "w": 91,
+    "h": 94
    },
    "sourceSize": {
-    "w": 120,
-    "h": 118
+    "w": 91,
+    "h": 94
    },
    "duration": 33
   },
   {
    "filename": "snowflake-burst 29",
    "frame": {
-    "x": 1080,
-    "y": 236,
-    "w": 120,
-    "h": 118
+    "x": 637,
+    "y": 188,
+    "w": 91,
+    "h": 94
    },
    "rotated": false,
    "trimmed": false,
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 120,
-    "h": 118
+    "w": 91,
+    "h": 94
    },
    "sourceSize": {
-    "w": 120,
-    "h": 118
+    "w": 91,
+    "h": 94
    },
    "duration": 33
   },
   {
    "filename": "snowflake-burst 30",
    "frame": {
-    "x": 0,
-    "y": 354,
-    "w": 120,
-    "h": 118
+    "x": 728,
+    "y": 188,
+    "w": 91,
+    "h": 94
    },
    "rotated": false,
    "trimmed": false,
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 120,
-    "h": 118
+    "w": 91,
+    "h": 94
    },
    "sourceSize": {
-    "w": 120,
-    "h": 118
+    "w": 91,
+    "h": 94
    },
    "duration": 33
   },
   {
    "filename": "snowflake-burst 31",
    "frame": {
-    "x": 120,
-    "y": 354,
-    "w": 120,
-    "h": 118
+    "x": 819,
+    "y": 188,
+    "w": 91,
+    "h": 94
    },
    "rotated": false,
    "trimmed": false,
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 120,
-    "h": 118
+    "w": 91,
+    "h": 94
    },
    "sourceSize": {
-    "w": 120,
-    "h": 118
+    "w": 91,
+    "h": 94
    },
    "duration": 33
   },
   {
    "filename": "snowflake-burst 32",
    "frame": {
-    "x": 240,
-    "y": 354,
-    "w": 120,
-    "h": 118
+    "x": 910,
+    "y": 188,
+    "w": 91,
+    "h": 94
    },
    "rotated": false,
    "trimmed": false,
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 120,
-    "h": 118
+    "w": 91,
+    "h": 94
    },
    "sourceSize": {
-    "w": 120,
-    "h": 118
+    "w": 91,
+    "h": 94
    },
    "duration": 33
   },
   {
    "filename": "snowflake-burst 33",
    "frame": {
-    "x": 360,
-    "y": 354,
-    "w": 120,
-    "h": 118
+    "x": 0,
+    "y": 282,
+    "w": 91,
+    "h": 94
    },
    "rotated": false,
    "trimmed": false,
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 120,
-    "h": 118
+    "w": 91,
+    "h": 94
    },
    "sourceSize": {
-    "w": 120,
-    "h": 118
+    "w": 91,
+    "h": 94
    },
    "duration": 33
   },
   {
    "filename": "snowflake-burst 34",
    "frame": {
-    "x": 480,
-    "y": 354,
-    "w": 120,
-    "h": 118
+    "x": 91,
+    "y": 282,
+    "w": 91,
+    "h": 94
    },
    "rotated": false,
    "trimmed": false,
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 120,
-    "h": 118
+    "w": 91,
+    "h": 94
    },
    "sourceSize": {
-    "w": 120,
-    "h": 118
+    "w": 91,
+    "h": 94
    },
    "duration": 33
   },
   {
    "filename": "snowflake-burst 35",
    "frame": {
-    "x": 600,
-    "y": 354,
-    "w": 120,
-    "h": 118
+    "x": 182,
+    "y": 282,
+    "w": 91,
+    "h": 94
    },
    "rotated": false,
    "trimmed": false,
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 120,
-    "h": 118
+    "w": 91,
+    "h": 94
    },
    "sourceSize": {
-    "w": 120,
-    "h": 118
+    "w": 91,
+    "h": 94
    },
    "duration": 33
   },
   {
    "filename": "snowflake-burst 36",
    "frame": {
-    "x": 720,
-    "y": 354,
-    "w": 120,
-    "h": 118
+    "x": 273,
+    "y": 282,
+    "w": 91,
+    "h": 94
    },
    "rotated": false,
    "trimmed": false,
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 120,
-    "h": 118
+    "w": 91,
+    "h": 94
    },
    "sourceSize": {
-    "w": 120,
-    "h": 118
+    "w": 91,
+    "h": 94
    },
    "duration": 33
   },
   {
    "filename": "snowflake-burst 37",
    "frame": {
-    "x": 840,
-    "y": 354,
-    "w": 120,
-    "h": 118
+    "x": 364,
+    "y": 282,
+    "w": 91,
+    "h": 94
    },
    "rotated": false,
    "trimmed": false,
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 120,
-    "h": 118
+    "w": 91,
+    "h": 94
    },
    "sourceSize": {
-    "w": 120,
-    "h": 118
+    "w": 91,
+    "h": 94
    },
    "duration": 33
   },
   {
    "filename": "snowflake-burst 38",
    "frame": {
-    "x": 960,
-    "y": 354,
-    "w": 120,
-    "h": 118
+    "x": 455,
+    "y": 282,
+    "w": 91,
+    "h": 94
    },
    "rotated": false,
    "trimmed": false,
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 120,
-    "h": 118
+    "w": 91,
+    "h": 94
    },
    "sourceSize": {
-    "w": 120,
-    "h": 118
+    "w": 91,
+    "h": 94
    },
    "duration": 33
   },
   {
    "filename": "snowflake-burst 39",
    "frame": {
-    "x": 1080,
-    "y": 354,
-    "w": 120,
-    "h": 118
+    "x": 546,
+    "y": 282,
+    "w": 91,
+    "h": 94
    },
    "rotated": false,
    "trimmed": false,
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 120,
-    "h": 118
+    "w": 91,
+    "h": 94
    },
    "sourceSize": {
-    "w": 120,
-    "h": 118
+    "w": 91,
+    "h": 94
    },
    "duration": 33
   },
   {
    "filename": "snowflake-burst 40",
    "frame": {
-    "x": 0,
-    "y": 472,
-    "w": 120,
-    "h": 118
+    "x": 637,
+    "y": 282,
+    "w": 91,
+    "h": 94
    },
    "rotated": false,
    "trimmed": false,
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 120,
-    "h": 118
+    "w": 91,
+    "h": 94
    },
    "sourceSize": {
-    "w": 120,
-    "h": 118
+    "w": 91,
+    "h": 94
    },
    "duration": 33
   },
   {
    "filename": "snowflake-burst 41",
    "frame": {
-    "x": 120,
-    "y": 472,
-    "w": 120,
-    "h": 118
+    "x": 728,
+    "y": 282,
+    "w": 91,
+    "h": 94
    },
    "rotated": false,
    "trimmed": false,
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 120,
-    "h": 118
+    "w": 91,
+    "h": 94
    },
    "sourceSize": {
-    "w": 120,
-    "h": 118
+    "w": 91,
+    "h": 94
    },
    "duration": 33
   },
   {
    "filename": "snowflake-burst 42",
    "frame": {
-    "x": 240,
-    "y": 472,
-    "w": 120,
-    "h": 118
+    "x": 819,
+    "y": 282,
+    "w": 91,
+    "h": 94
    },
    "rotated": false,
    "trimmed": false,
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 120,
-    "h": 118
+    "w": 91,
+    "h": 94
    },
    "sourceSize": {
-    "w": 120,
-    "h": 118
+    "w": 91,
+    "h": 94
    },
    "duration": 33
   },
   {
    "filename": "snowflake-burst 43",
    "frame": {
-    "x": 360,
-    "y": 472,
-    "w": 120,
-    "h": 118
+    "x": 910,
+    "y": 282,
+    "w": 91,
+    "h": 94
    },
    "rotated": false,
    "trimmed": false,
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 120,
-    "h": 118
+    "w": 91,
+    "h": 94
    },
    "sourceSize": {
-    "w": 120,
-    "h": 118
+    "w": 91,
+    "h": 94
    },
    "duration": 33
   },
   {
    "filename": "snowflake-burst 44",
    "frame": {
-    "x": 480,
-    "y": 472,
-    "w": 120,
-    "h": 118
+    "x": 0,
+    "y": 376,
+    "w": 91,
+    "h": 94
    },
    "rotated": false,
    "trimmed": false,
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 120,
-    "h": 118
+    "w": 91,
+    "h": 94
    },
    "sourceSize": {
-    "w": 120,
-    "h": 118
+    "w": 91,
+    "h": 94
    },
    "duration": 33
   },
   {
    "filename": "snowflake-burst 45",
    "frame": {
-    "x": 600,
-    "y": 472,
-    "w": 120,
-    "h": 118
+    "x": 91,
+    "y": 376,
+    "w": 91,
+    "h": 94
    },
    "rotated": false,
    "trimmed": false,
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 120,
-    "h": 118
+    "w": 91,
+    "h": 94
    },
    "sourceSize": {
-    "w": 120,
-    "h": 118
+    "w": 91,
+    "h": 94
    },
    "duration": 33
   },
   {
    "filename": "snowflake-burst 46",
    "frame": {
-    "x": 720,
-    "y": 472,
-    "w": 120,
-    "h": 118
+    "x": 182,
+    "y": 376,
+    "w": 91,
+    "h": 94
    },
    "rotated": false,
    "trimmed": false,
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 120,
-    "h": 118
+    "w": 91,
+    "h": 94
    },
    "sourceSize": {
-    "w": 120,
-    "h": 118
+    "w": 91,
+    "h": 94
    },
    "duration": 33
   },
   {
    "filename": "snowflake-burst 47",
    "frame": {
-    "x": 840,
-    "y": 472,
-    "w": 120,
-    "h": 118
+    "x": 273,
+    "y": 376,
+    "w": 91,
+    "h": 94
    },
    "rotated": false,
    "trimmed": false,
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 120,
-    "h": 118
+    "w": 91,
+    "h": 94
    },
    "sourceSize": {
-    "w": 120,
-    "h": 118
+    "w": 91,
+    "h": 94
    },
    "duration": 33
   },
   {
    "filename": "snowflake-burst 48",
    "frame": {
-    "x": 960,
-    "y": 472,
-    "w": 120,
-    "h": 118
+    "x": 364,
+    "y": 376,
+    "w": 91,
+    "h": 94
    },
    "rotated": false,
    "trimmed": false,
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 120,
-    "h": 118
+    "w": 91,
+    "h": 94
    },
    "sourceSize": {
-    "w": 120,
-    "h": 118
+    "w": 91,
+    "h": 94
    },
    "duration": 33
   },
   {
    "filename": "snowflake-burst 49",
    "frame": {
-    "x": 1080,
-    "y": 472,
-    "w": 120,
-    "h": 118
+    "x": 455,
+    "y": 376,
+    "w": 91,
+    "h": 94
    },
    "rotated": false,
    "trimmed": false,
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 120,
-    "h": 118
+    "w": 91,
+    "h": 94
    },
    "sourceSize": {
-    "w": 120,
-    "h": 118
+    "w": 91,
+    "h": 94
    },
    "duration": 33
   },
   {
    "filename": "snowflake-burst 50",
    "frame": {
-    "x": 0,
-    "y": 590,
-    "w": 120,
-    "h": 118
+    "x": 546,
+    "y": 376,
+    "w": 91,
+    "h": 94
    },
    "rotated": false,
    "trimmed": false,
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 120,
-    "h": 118
+    "w": 91,
+    "h": 94
    },
    "sourceSize": {
-    "w": 120,
-    "h": 118
+    "w": 91,
+    "h": 94
    },
    "duration": 33
   },
   {
    "filename": "snowflake-burst 51",
    "frame": {
-    "x": 120,
-    "y": 590,
-    "w": 120,
-    "h": 118
+    "x": 637,
+    "y": 376,
+    "w": 91,
+    "h": 94
    },
    "rotated": false,
    "trimmed": false,
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 120,
-    "h": 118
+    "w": 91,
+    "h": 94
    },
    "sourceSize": {
-    "w": 120,
-    "h": 118
+    "w": 91,
+    "h": 94
    },
    "duration": 33
   },
   {
    "filename": "snowflake-burst 52",
    "frame": {
-    "x": 240,
-    "y": 590,
-    "w": 120,
-    "h": 118
+    "x": 728,
+    "y": 376,
+    "w": 91,
+    "h": 94
    },
    "rotated": false,
    "trimmed": false,
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 120,
-    "h": 118
+    "w": 91,
+    "h": 94
    },
    "sourceSize": {
-    "w": 120,
-    "h": 118
+    "w": 91,
+    "h": 94
    },
    "duration": 33
   },
   {
    "filename": "snowflake-burst 53",
    "frame": {
-    "x": 360,
-    "y": 590,
-    "w": 120,
-    "h": 118
+    "x": 819,
+    "y": 376,
+    "w": 91,
+    "h": 94
    },
    "rotated": false,
    "trimmed": false,
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 120,
-    "h": 118
+    "w": 91,
+    "h": 94
    },
    "sourceSize": {
-    "w": 120,
-    "h": 118
+    "w": 91,
+    "h": 94
    },
    "duration": 33
   },
   {
    "filename": "snowflake-burst 54",
    "frame": {
-    "x": 480,
-    "y": 590,
-    "w": 120,
-    "h": 118
+    "x": 910,
+    "y": 376,
+    "w": 91,
+    "h": 94
    },
    "rotated": false,
    "trimmed": false,
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 120,
-    "h": 118
+    "w": 91,
+    "h": 94
    },
    "sourceSize": {
-    "w": 120,
-    "h": 118
+    "w": 91,
+    "h": 94
    },
    "duration": 33
   },
   {
    "filename": "snowflake-burst 55",
    "frame": {
-    "x": 600,
-    "y": 590,
-    "w": 120,
-    "h": 118
+    "x": 0,
+    "y": 470,
+    "w": 91,
+    "h": 94
    },
    "rotated": false,
    "trimmed": false,
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 120,
-    "h": 118
+    "w": 91,
+    "h": 94
    },
    "sourceSize": {
-    "w": 120,
-    "h": 118
+    "w": 91,
+    "h": 94
    },
    "duration": 33
   },
   {
    "filename": "snowflake-burst 56",
    "frame": {
-    "x": 720,
-    "y": 590,
-    "w": 120,
-    "h": 118
+    "x": 91,
+    "y": 470,
+    "w": 91,
+    "h": 94
    },
    "rotated": false,
    "trimmed": false,
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 120,
-    "h": 118
+    "w": 91,
+    "h": 94
    },
    "sourceSize": {
-    "w": 120,
-    "h": 118
+    "w": 91,
+    "h": 94
    },
    "duration": 33
   },
   {
    "filename": "snowflake-burst 57",
    "frame": {
-    "x": 840,
-    "y": 590,
-    "w": 120,
-    "h": 118
+    "x": 182,
+    "y": 470,
+    "w": 91,
+    "h": 94
    },
    "rotated": false,
    "trimmed": false,
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 120,
-    "h": 118
+    "w": 91,
+    "h": 94
    },
    "sourceSize": {
-    "w": 120,
-    "h": 118
+    "w": 91,
+    "h": 94
    },
    "duration": 33
   },
   {
    "filename": "snowflake-burst 58",
    "frame": {
-    "x": 960,
-    "y": 590,
-    "w": 120,
-    "h": 118
+    "x": 273,
+    "y": 470,
+    "w": 91,
+    "h": 94
    },
    "rotated": false,
    "trimmed": false,
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 120,
-    "h": 118
+    "w": 91,
+    "h": 94
    },
    "sourceSize": {
-    "w": 120,
-    "h": 118
+    "w": 91,
+    "h": 94
    },
    "duration": 33
   },
   {
    "filename": "snowflake-burst 59",
    "frame": {
-    "x": 1080,
-    "y": 590,
-    "w": 120,
-    "h": 118
+    "x": 364,
+    "y": 470,
+    "w": 91,
+    "h": 94
    },
    "rotated": false,
    "trimmed": false,
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 120,
-    "h": 118
+    "w": 91,
+    "h": 94
    },
    "sourceSize": {
-    "w": 120,
-    "h": 118
+    "w": 91,
+    "h": 94
    },
    "duration": 33
   },
   {
    "filename": "snowflake-burst 60",
    "frame": {
-    "x": 0,
-    "y": 708,
-    "w": 120,
-    "h": 118
+    "x": 455,
+    "y": 470,
+    "w": 91,
+    "h": 94
    },
    "rotated": false,
    "trimmed": false,
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 120,
-    "h": 118
+    "w": 91,
+    "h": 94
    },
    "sourceSize": {
-    "w": 120,
-    "h": 118
+    "w": 91,
+    "h": 94
    },
    "duration": 33
   },
   {
    "filename": "snowflake-burst 61",
    "frame": {
-    "x": 120,
-    "y": 708,
-    "w": 120,
-    "h": 118
+    "x": 546,
+    "y": 470,
+    "w": 91,
+    "h": 94
    },
    "rotated": false,
    "trimmed": false,
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 120,
-    "h": 118
+    "w": 91,
+    "h": 94
    },
    "sourceSize": {
-    "w": 120,
-    "h": 118
+    "w": 91,
+    "h": 94
    },
    "duration": 33
   },
   {
    "filename": "snowflake-burst 62",
    "frame": {
-    "x": 240,
-    "y": 708,
-    "w": 120,
-    "h": 118
+    "x": 637,
+    "y": 470,
+    "w": 91,
+    "h": 94
    },
    "rotated": false,
    "trimmed": false,
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 120,
-    "h": 118
+    "w": 91,
+    "h": 94
    },
    "sourceSize": {
-    "w": 120,
-    "h": 118
+    "w": 91,
+    "h": 94
    },
    "duration": 33
   },
   {
    "filename": "snowflake-burst 63",
    "frame": {
-    "x": 360,
-    "y": 708,
-    "w": 120,
-    "h": 118
+    "x": 728,
+    "y": 470,
+    "w": 91,
+    "h": 94
    },
    "rotated": false,
    "trimmed": false,
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 120,
-    "h": 118
+    "w": 91,
+    "h": 94
    },
    "sourceSize": {
-    "w": 120,
-    "h": 118
+    "w": 91,
+    "h": 94
    },
    "duration": 33
   },
   {
    "filename": "snowflake-burst 64",
    "frame": {
-    "x": 480,
-    "y": 708,
-    "w": 120,
-    "h": 118
+    "x": 819,
+    "y": 470,
+    "w": 91,
+    "h": 94
    },
    "rotated": false,
    "trimmed": false,
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 120,
-    "h": 118
+    "w": 91,
+    "h": 94
    },
    "sourceSize": {
-    "w": 120,
-    "h": 118
+    "w": 91,
+    "h": 94
    },
    "duration": 33
   },
   {
    "filename": "snowflake-burst 65",
    "frame": {
-    "x": 600,
-    "y": 708,
-    "w": 120,
-    "h": 118
+    "x": 910,
+    "y": 470,
+    "w": 91,
+    "h": 94
    },
    "rotated": false,
    "trimmed": false,
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 120,
-    "h": 118
+    "w": 91,
+    "h": 94
    },
    "sourceSize": {
-    "w": 120,
-    "h": 118
+    "w": 91,
+    "h": 94
    },
    "duration": 33
   },
   {
    "filename": "snowflake-burst 66",
    "frame": {
-    "x": 720,
-    "y": 708,
-    "w": 120,
-    "h": 118
+    "x": 0,
+    "y": 564,
+    "w": 91,
+    "h": 94
    },
    "rotated": false,
    "trimmed": false,
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 120,
-    "h": 118
+    "w": 91,
+    "h": 94
    },
    "sourceSize": {
-    "w": 120,
-    "h": 118
+    "w": 91,
+    "h": 94
    },
    "duration": 33
   },
   {
    "filename": "snowflake-burst 67",
    "frame": {
-    "x": 840,
-    "y": 708,
-    "w": 120,
-    "h": 118
+    "x": 91,
+    "y": 564,
+    "w": 91,
+    "h": 94
    },
    "rotated": false,
    "trimmed": false,
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 120,
-    "h": 118
+    "w": 91,
+    "h": 94
    },
    "sourceSize": {
-    "w": 120,
-    "h": 118
+    "w": 91,
+    "h": 94
    },
    "duration": 33
   },
   {
    "filename": "snowflake-burst 68",
    "frame": {
-    "x": 960,
-    "y": 708,
-    "w": 120,
-    "h": 118
+    "x": 182,
+    "y": 564,
+    "w": 91,
+    "h": 94
    },
    "rotated": false,
    "trimmed": false,
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 120,
-    "h": 118
+    "w": 91,
+    "h": 94
    },
    "sourceSize": {
-    "w": 120,
-    "h": 118
+    "w": 91,
+    "h": 94
    },
    "duration": 33
   },
   {
    "filename": "snowflake-burst 69",
    "frame": {
-    "x": 1080,
-    "y": 708,
-    "w": 120,
-    "h": 118
+    "x": 273,
+    "y": 564,
+    "w": 91,
+    "h": 94
    },
    "rotated": false,
    "trimmed": false,
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 120,
-    "h": 118
+    "w": 91,
+    "h": 94
    },
    "sourceSize": {
-    "w": 120,
-    "h": 118
+    "w": 91,
+    "h": 94
    },
    "duration": 33
   },
   {
    "filename": "snowflake-burst 70",
    "frame": {
-    "x": 0,
-    "y": 826,
-    "w": 120,
-    "h": 118
+    "x": 364,
+    "y": 564,
+    "w": 91,
+    "h": 94
    },
    "rotated": false,
    "trimmed": false,
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 120,
-    "h": 118
+    "w": 91,
+    "h": 94
    },
    "sourceSize": {
-    "w": 120,
-    "h": 118
+    "w": 91,
+    "h": 94
    },
    "duration": 33
   },
   {
    "filename": "snowflake-burst 71",
    "frame": {
-    "x": 120,
-    "y": 826,
-    "w": 120,
-    "h": 118
+    "x": 455,
+    "y": 564,
+    "w": 91,
+    "h": 94
    },
    "rotated": false,
    "trimmed": false,
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 120,
-    "h": 118
+    "w": 91,
+    "h": 94
    },
    "sourceSize": {
-    "w": 120,
-    "h": 118
+    "w": 91,
+    "h": 94
    },
    "duration": 33
   },
   {
    "filename": "snowflake-burst 72",
    "frame": {
-    "x": 240,
-    "y": 826,
-    "w": 120,
-    "h": 118
+    "x": 546,
+    "y": 564,
+    "w": 91,
+    "h": 94
    },
    "rotated": false,
    "trimmed": false,
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 120,
-    "h": 118
+    "w": 91,
+    "h": 94
    },
    "sourceSize": {
-    "w": 120,
-    "h": 118
+    "w": 91,
+    "h": 94
    },
    "duration": 33
   },
   {
    "filename": "snowflake-burst 73",
    "frame": {
-    "x": 360,
-    "y": 826,
-    "w": 120,
-    "h": 118
+    "x": 637,
+    "y": 564,
+    "w": 91,
+    "h": 94
    },
    "rotated": false,
    "trimmed": false,
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 120,
-    "h": 118
+    "w": 91,
+    "h": 94
    },
    "sourceSize": {
-    "w": 120,
-    "h": 118
+    "w": 91,
+    "h": 94
    },
    "duration": 33
   },
   {
    "filename": "snowflake-burst 74",
    "frame": {
-    "x": 480,
-    "y": 826,
-    "w": 120,
-    "h": 118
+    "x": 728,
+    "y": 564,
+    "w": 91,
+    "h": 94
    },
    "rotated": false,
    "trimmed": false,
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 120,
-    "h": 118
+    "w": 91,
+    "h": 94
    },
    "sourceSize": {
-    "w": 120,
-    "h": 118
+    "w": 91,
+    "h": 94
    },
    "duration": 33
   },
   {
    "filename": "snowflake-burst 75",
    "frame": {
-    "x": 600,
-    "y": 826,
-    "w": 120,
-    "h": 118
+    "x": 819,
+    "y": 564,
+    "w": 91,
+    "h": 94
    },
    "rotated": false,
    "trimmed": false,
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 120,
-    "h": 118
+    "w": 91,
+    "h": 94
    },
    "sourceSize": {
-    "w": 120,
-    "h": 118
+    "w": 91,
+    "h": 94
    },
    "duration": 33
   },
   {
    "filename": "snowflake-burst 76",
    "frame": {
-    "x": 720,
-    "y": 826,
-    "w": 120,
-    "h": 118
+    "x": 910,
+    "y": 564,
+    "w": 91,
+    "h": 94
    },
    "rotated": false,
    "trimmed": false,
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 120,
-    "h": 118
+    "w": 91,
+    "h": 94
    },
    "sourceSize": {
-    "w": 120,
-    "h": 118
+    "w": 91,
+    "h": 94
    },
    "duration": 33
   },
   {
    "filename": "snowflake-burst 77",
    "frame": {
-    "x": 840,
-    "y": 826,
-    "w": 120,
-    "h": 118
+    "x": 0,
+    "y": 658,
+    "w": 91,
+    "h": 94
    },
    "rotated": false,
    "trimmed": false,
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 120,
-    "h": 118
+    "w": 91,
+    "h": 94
    },
    "sourceSize": {
-    "w": 120,
-    "h": 118
+    "w": 91,
+    "h": 94
    },
    "duration": 33
   },
   {
    "filename": "snowflake-burst 78",
    "frame": {
-    "x": 960,
-    "y": 826,
-    "w": 120,
-    "h": 118
+    "x": 91,
+    "y": 658,
+    "w": 91,
+    "h": 94
    },
    "rotated": false,
    "trimmed": false,
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 120,
-    "h": 118
+    "w": 91,
+    "h": 94
    },
    "sourceSize": {
-    "w": 120,
-    "h": 118
+    "w": 91,
+    "h": 94
    },
    "duration": 33
   },
   {
    "filename": "snowflake-burst 79",
    "frame": {
-    "x": 1080,
-    "y": 826,
-    "w": 120,
-    "h": 118
+    "x": 182,
+    "y": 658,
+    "w": 91,
+    "h": 94
    },
    "rotated": false,
    "trimmed": false,
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 120,
-    "h": 118
+    "w": 91,
+    "h": 94
    },
    "sourceSize": {
-    "w": 120,
-    "h": 118
+    "w": 91,
+    "h": 94
    },
    "duration": 33
   },
   {
    "filename": "snowflake-burst 80",
    "frame": {
-    "x": 0,
-    "y": 944,
-    "w": 120,
-    "h": 118
+    "x": 273,
+    "y": 658,
+    "w": 91,
+    "h": 94
    },
    "rotated": false,
    "trimmed": false,
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 120,
-    "h": 118
+    "w": 91,
+    "h": 94
    },
    "sourceSize": {
-    "w": 120,
-    "h": 118
+    "w": 91,
+    "h": 94
    },
    "duration": 33
   },
   {
    "filename": "snowflake-burst 81",
    "frame": {
-    "x": 120,
-    "y": 944,
-    "w": 120,
-    "h": 118
+    "x": 364,
+    "y": 658,
+    "w": 91,
+    "h": 94
    },
    "rotated": false,
    "trimmed": false,
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 120,
-    "h": 118
+    "w": 91,
+    "h": 94
    },
    "sourceSize": {
-    "w": 120,
-    "h": 118
+    "w": 91,
+    "h": 94
    },
    "duration": 33
   },
   {
    "filename": "snowflake-burst 82",
    "frame": {
-    "x": 240,
-    "y": 944,
-    "w": 120,
-    "h": 118
+    "x": 455,
+    "y": 658,
+    "w": 91,
+    "h": 94
    },
    "rotated": false,
    "trimmed": false,
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 120,
-    "h": 118
+    "w": 91,
+    "h": 94
    },
    "sourceSize": {
-    "w": 120,
-    "h": 118
+    "w": 91,
+    "h": 94
    },
    "duration": 33
   },
   {
    "filename": "snowflake-burst 83",
    "frame": {
-    "x": 360,
-    "y": 944,
-    "w": 120,
-    "h": 118
+    "x": 546,
+    "y": 658,
+    "w": 91,
+    "h": 94
    },
    "rotated": false,
    "trimmed": false,
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 120,
-    "h": 118
+    "w": 91,
+    "h": 94
    },
    "sourceSize": {
-    "w": 120,
-    "h": 118
+    "w": 91,
+    "h": 94
    },
    "duration": 33
   },
   {
    "filename": "snowflake-burst 84",
    "frame": {
-    "x": 480,
-    "y": 944,
-    "w": 120,
-    "h": 118
+    "x": 637,
+    "y": 658,
+    "w": 91,
+    "h": 94
    },
    "rotated": false,
    "trimmed": false,
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 120,
-    "h": 118
+    "w": 91,
+    "h": 94
    },
    "sourceSize": {
-    "w": 120,
-    "h": 118
+    "w": 91,
+    "h": 94
    },
    "duration": 33
   },
   {
    "filename": "snowflake-burst 85",
    "frame": {
-    "x": 600,
-    "y": 944,
-    "w": 120,
-    "h": 118
+    "x": 728,
+    "y": 658,
+    "w": 91,
+    "h": 94
    },
    "rotated": false,
    "trimmed": false,
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 120,
-    "h": 118
+    "w": 91,
+    "h": 94
    },
    "sourceSize": {
-    "w": 120,
-    "h": 118
+    "w": 91,
+    "h": 94
    },
    "duration": 33
   },
   {
    "filename": "snowflake-burst 86",
    "frame": {
-    "x": 720,
-    "y": 944,
-    "w": 120,
-    "h": 118
+    "x": 819,
+    "y": 658,
+    "w": 91,
+    "h": 94
    },
    "rotated": false,
    "trimmed": false,
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 120,
-    "h": 118
+    "w": 91,
+    "h": 94
    },
    "sourceSize": {
-    "w": 120,
-    "h": 118
+    "w": 91,
+    "h": 94
    },
    "duration": 33
   },
   {
    "filename": "snowflake-burst 87",
    "frame": {
-    "x": 840,
-    "y": 944,
-    "w": 120,
-    "h": 118
+    "x": 910,
+    "y": 658,
+    "w": 91,
+    "h": 94
    },
    "rotated": false,
    "trimmed": false,
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 120,
-    "h": 118
+    "w": 91,
+    "h": 94
    },
    "sourceSize": {
-    "w": 120,
-    "h": 118
+    "w": 91,
+    "h": 94
    },
    "duration": 33
   },
   {
    "filename": "snowflake-burst 88",
    "frame": {
-    "x": 960,
-    "y": 944,
-    "w": 120,
-    "h": 118
+    "x": 0,
+    "y": 752,
+    "w": 91,
+    "h": 94
    },
    "rotated": false,
    "trimmed": false,
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 120,
-    "h": 118
+    "w": 91,
+    "h": 94
    },
    "sourceSize": {
-    "w": 120,
-    "h": 118
+    "w": 91,
+    "h": 94
    },
    "duration": 33
   },
   {
    "filename": "snowflake-burst 89",
    "frame": {
-    "x": 1080,
-    "y": 944,
-    "w": 120,
-    "h": 118
+    "x": 91,
+    "y": 752,
+    "w": 91,
+    "h": 94
    },
    "rotated": false,
    "trimmed": false,
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 120,
-    "h": 118
+    "w": 91,
+    "h": 94
    },
    "sourceSize": {
-    "w": 120,
-    "h": 118
+    "w": 91,
+    "h": 94
    },
    "duration": 33
   },
   {
    "filename": "snowflake-burst 90",
    "frame": {
-    "x": 0,
-    "y": 1062,
-    "w": 120,
-    "h": 118
+    "x": 182,
+    "y": 752,
+    "w": 91,
+    "h": 94
    },
    "rotated": false,
    "trimmed": false,
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 120,
-    "h": 118
+    "w": 91,
+    "h": 94
    },
    "sourceSize": {
-    "w": 120,
-    "h": 118
+    "w": 91,
+    "h": 94
    },
    "duration": 33
   },
   {
    "filename": "snowflake-burst 91",
    "frame": {
-    "x": 120,
-    "y": 1062,
-    "w": 120,
-    "h": 118
+    "x": 273,
+    "y": 752,
+    "w": 91,
+    "h": 94
    },
    "rotated": false,
    "trimmed": false,
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 120,
-    "h": 118
+    "w": 91,
+    "h": 94
    },
    "sourceSize": {
-    "w": 120,
-    "h": 118
+    "w": 91,
+    "h": 94
    },
    "duration": 33
   },
   {
    "filename": "snowflake-burst 92",
    "frame": {
-    "x": 240,
-    "y": 1062,
-    "w": 120,
-    "h": 118
+    "x": 364,
+    "y": 752,
+    "w": 91,
+    "h": 94
    },
    "rotated": false,
    "trimmed": false,
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 120,
-    "h": 118
+    "w": 91,
+    "h": 94
    },
    "sourceSize": {
-    "w": 120,
-    "h": 118
+    "w": 91,
+    "h": 94
    },
    "duration": 33
   },
   {
    "filename": "snowflake-burst 93",
    "frame": {
-    "x": 360,
-    "y": 1062,
-    "w": 120,
-    "h": 118
+    "x": 455,
+    "y": 752,
+    "w": 91,
+    "h": 94
    },
    "rotated": false,
    "trimmed": false,
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 120,
-    "h": 118
+    "w": 91,
+    "h": 94
    },
    "sourceSize": {
-    "w": 120,
-    "h": 118
+    "w": 91,
+    "h": 94
    },
    "duration": 33
   },
   {
    "filename": "snowflake-burst 94",
    "frame": {
-    "x": 480,
-    "y": 1062,
-    "w": 120,
-    "h": 118
+    "x": 546,
+    "y": 752,
+    "w": 91,
+    "h": 94
    },
    "rotated": false,
    "trimmed": false,
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 120,
-    "h": 118
+    "w": 91,
+    "h": 94
    },
    "sourceSize": {
-    "w": 120,
-    "h": 118
+    "w": 91,
+    "h": 94
    },
    "duration": 33
   },
   {
    "filename": "snowflake-burst 95",
    "frame": {
-    "x": 600,
-    "y": 1062,
-    "w": 120,
-    "h": 118
+    "x": 637,
+    "y": 752,
+    "w": 91,
+    "h": 94
    },
    "rotated": false,
    "trimmed": false,
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 120,
-    "h": 118
+    "w": 91,
+    "h": 94
    },
    "sourceSize": {
-    "w": 120,
-    "h": 118
+    "w": 91,
+    "h": 94
    },
    "duration": 33
   },
   {
    "filename": "snowflake-burst 96",
    "frame": {
-    "x": 720,
-    "y": 1062,
-    "w": 120,
-    "h": 118
+    "x": 728,
+    "y": 752,
+    "w": 91,
+    "h": 94
    },
    "rotated": false,
    "trimmed": false,
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 120,
-    "h": 118
+    "w": 91,
+    "h": 94
    },
    "sourceSize": {
-    "w": 120,
-    "h": 118
+    "w": 91,
+    "h": 94
    },
    "duration": 33
   }
@@ -2141,8 +2141,8 @@
   "image": "snowflake-burst.base.png",
   "format": "RGBA8888",
   "size": {
-   "w": 1200,
-   "h": 1180
+   "w": 1001,
+   "h": 846
   },
   "scale": "1",
   "frameTags": [
@@ -2160,24 +2160,26 @@
    "loop": false,
    "frames": 97,
    "frameSize": [
-    120,
-    118
+    91,
+    94
    ],
    "pivot": [
-    67,
-    101
+    43,
+    90
    ],
-   "columns": 10,
+   "columns": 11,
    "layers": [
     {
      "name": "back",
      "image": "snowflake-burst.back.png",
-     "blend": "normal"
+     "blend": "normal",
+     "emit": "snowflake-burst.back.emit.png"
     },
     {
      "name": "base",
      "image": "snowflake-burst.base.png",
-     "blend": "normal"
+     "blend": "normal",
+     "emit": "snowflake-burst.base.emit.png"
     },
     {
      "name": "light",
