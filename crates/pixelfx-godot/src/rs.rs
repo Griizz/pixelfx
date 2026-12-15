@@ -16,7 +16,7 @@ use godot::classes::{Image, RenderingServer};
 use godot::obj::Singleton;
 use pixelfx::core::Layer;
 use pixelfx::core::math::Rect;
-use pixelfx_baker::{FlushReport, LayerPixels, Plan, Region, SetId, SheetLayout, TextureRef, UploadError, Uploader, free_later};
+use pixelfx_baker::{FlushReport, LayerPixels, PageFormat, Plan, Region, SetId, SheetLayout, TextureRef, UploadError, Uploader, free_later};
 
 use crate::sheet::Retired;
 
@@ -176,8 +176,12 @@ impl Uploader for RsUploader {
     fn page(&mut self, set: SetId, index: usize) -> Result<(), UploadError> {
         let Some(s) = self.sets.get_mut(&set) else { return Ok(()) };
         let Some(sheet) = &s.sheet else { return Ok(()) };
-        let started = Instant::now();
         let page = sheet.pages[index];
+        if page.format != PageFormat::Rgba8 {
+            // emission pages are not made yet
+            return Ok(());
+        }
+        let started = Instant::now();
         let pixels = s.cpu[index].take().unwrap_or_default();
         let bytes = pixels.len();
         let made = texture(page.size[0], page.size[1], &pixels);

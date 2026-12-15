@@ -26,11 +26,42 @@ pub struct TextureRef(pub u64);
 /// One layer of one sheet frame, cut to its drawn rect: `rect` (canvas coordinates, so its `x`, `y` are the offset
 /// from the canvas origin) is the box of the pixels with alpha > 0, and `bytes` are its RGBA8 pixels, straight alpha,
 /// `rect.w * rect.h * 4` of them. A layer a frame draws nothing on has no `LayerPixels`.
+///
+/// `emit` is the layer's emission over the same `rect`: `PageFormat::R8` pixels (`rect.w * rect.h` bytes, the engine's
+/// `emission::layer_emit_in` encoding, decoded by `emission::decode`). It is `None` when nothing in the layer emits in
+/// this frame (always for the light layer); an uploader stages it like `bytes`, into R8 textures. Where a texture
+/// holds emission for some frames and `None` for others, the others read as zero (no emission).
 #[derive(Clone, Debug)]
 pub struct LayerPixels {
     pub layer: Layer,
     pub rect: Rect,
     pub bytes: Arc<[u8]>,
+    pub emit: Option<Arc<[u8]>>,
+}
+
+impl LayerPixels {
+    /// The bytes an uploader stages for this layer: the colour pixels and the emission, if any.
+    pub fn staged_bytes(&self) -> usize {
+        self.bytes.len() + self.emit.as_ref().map_or(0, |e| e.len())
+    }
+}
+
+/// The pixel format of a texture the baker lays out: what one pixel costs in memory and in the upload budget.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PageFormat {
+    /// Colour: four bytes per pixel, straight alpha.
+    Rgba8,
+    /// Emission: one byte per pixel.
+    R8,
+}
+
+impl PageFormat {
+    pub const fn bytes_per_pixel(self) -> usize {
+        match self {
+            PageFormat::Rgba8 => 4,
+            PageFormat::R8 => 1,
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -67,10 +98,10 @@ impl PageLayout {
         [self.cols * cell[0], self.rows * cell[1]]
     }
 
-    /// The page's RGBA8 size in bytes for cells of `cell`.
-    pub fn bytes(&self, cell: [u32; 2]) -> usize {
+    /// The page's size in bytes for cells of `cell` in `format`.
+    pub fn bytes(&self, cell: [u32; 2], format: PageFormat) -> usize {
         let [w, h] = self.size(cell);
-        w as usize * h as usize * 4
+        w as usize * h as usize * format.bytes_per_pixel()
     }
 }
 
@@ -78,17 +109,19 @@ impl PageLayout {
 /// and `max_texture_size` allow.
 pub const PAGE_WIDTH: u32 = 1024;
 
-/// One texture of a finished sheet: cells of one layer, packed into `size`.
+/// One texture of a finished sheet: cells of one layer, packed into `size`, in `format`: `Rgba8` for the colour
+/// pages, `R8` for the emission pages that accompany them (see `SheetLayout::emit_page`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct SheetPage {
     pub layer: Layer,
     pub size: [u32; 2],
+    pub format: PageFormat,
 }
 
 impl SheetPage {
-    /// The page's RGBA8 size in bytes.
+    /// The page's size in bytes: `size` times the format's bytes per pixel.
     pub fn bytes(&self) -> usize {
-        self.size[0] as usize * self.size[1] as usize * 4
+        self.size[0] as usize * self.size[1] as usize * self.format.bytes_per_pixel()
     }
 }
 
@@ -103,11 +136,19 @@ pub struct SheetCell {
 
 /// A finished sheet: each frame's drawn box per layer, packed into pages of one layer each. A layer a frame draws
 /// nothing on has no cell.
+///
+/// Emission: every colour (`Rgba8`) page whose cells hold emission has a companion `R8` page of the same `layer` and
+/// `size`, in which each cell sits at the same `at` as on the colour page (`emit_page` finds it, `emit_cell` gives
+/// the cell). The companion holds the frames' `LayerPixels::emit` bytes; cells of frames without emission are zero.
+/// `pages` lists the colour pages first (their indices are what `SheetCell::page` and `cell` use), then the emission
+/// pages; every entry costs `SheetPage::bytes`, so `bytes()` and the page ops count the emission too.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct SheetLayout {
     pub pages: Vec<SheetPage>,
     /// Per frame, indexed by `Layer as usize`.
     cells: Vec<[Option<SheetCell>; 4]>,
+    /// Per page: a colour page's emission page, an emission page's colour page.
+    companion: Vec<Option<usize>>,
 }
 
 impl SheetLayout {
@@ -120,7 +161,7 @@ impl SheetLayout {
     pub fn pack(boxes: &[[Option<Rect>; 4]], max_texture_size: u32, max_page_bytes: usize) -> Result<SheetLayout, UploadError> {
         let width = PAGE_WIDTH.min(max_texture_size);
         let max_h = max_texture_size.min((max_page_bytes / (width as usize * 4)).min(u32::MAX as usize) as u32);
-        let mut sheet = SheetLayout { pages: Vec::new(), cells: vec![[None; 4]; boxes.len()] };
+        let mut sheet = SheetLayout { pages: Vec::new(), cells: vec![[None; 4]; boxes.len()], companion: Vec::new() };
         for layer in Layer::ALL {
             let l = layer as usize;
             let mut items: Vec<(usize, Rect)> =
@@ -135,7 +176,7 @@ impl SheetLayout {
             for (i, r) in items {
                 let (w, h) = (r.w as u32, r.h as u32);
                 if w > width || h > max_h {
-                    sheet.pages.push(SheetPage { layer, size: [w, h] });
+                    sheet.pages.push(SheetPage { layer, size: [w, h], format: PageFormat::Rgba8 });
                     sheet.cells[i][l] = Some(SheetCell { page: sheet.pages.len() - 1, at: [0, 0], rect: r });
                     continue;
                 }
@@ -143,7 +184,7 @@ impl SheetLayout {
                     (x, y, row) = (0, y + row, 0);
                 }
                 if open.is_none() || y + h > max_h {
-                    sheet.pages.push(SheetPage { layer, size: [0, 0] });
+                    sheet.pages.push(SheetPage { layer, size: [0, 0], format: PageFormat::Rgba8 });
                     open = Some(sheet.pages.len() - 1);
                     (x, y, row) = (0, 0, 0);
                 }
@@ -155,7 +196,44 @@ impl SheetLayout {
                 *size = [size[0].max(x), size[1].max(y + row)];
             }
         }
+        sheet.companion = vec![None; sheet.pages.len()];
         Ok(sheet)
+    }
+
+    /// Adds the emission pages to a packed layout: `emits` (per frame, indexed by `Layer as usize`) says which frames
+    /// carry emission on which layer. Every colour page with a cell whose frame emits gets an `R8` companion page of
+    /// its size, appended after the colour pages in their order.
+    pub fn with_emission(mut self, emits: &[[bool; 4]]) -> SheetLayout {
+        for colour in 0..self.pages.len() {
+            let page = self.pages[colour];
+            if page.format != PageFormat::Rgba8 || self.companion[colour].is_some() {
+                continue;
+            }
+            if self.cells_on(colour).any(|(i, _)| emits.get(i).is_some_and(|e| e[page.layer as usize])) {
+                self.pages.push(SheetPage { format: PageFormat::R8, ..page });
+                self.companion[colour] = Some(self.pages.len() - 1);
+                self.companion.push(Some(colour));
+            }
+        }
+        self
+    }
+
+    /// The `R8` emission page that accompanies colour page `colour`; `None` when no cell on it holds emission.
+    pub fn emit_page(&self, colour: usize) -> Option<usize> {
+        self.companion.get(colour).copied().flatten().filter(|_| self.pages[colour].format == PageFormat::Rgba8)
+    }
+
+    /// The colour page an `R8` emission page `emit` accompanies; `None` for a colour page.
+    pub fn colour_page(&self, emit: usize) -> Option<usize> {
+        self.companion.get(emit).copied().flatten().filter(|_| self.pages[emit].format == PageFormat::R8)
+    }
+
+    /// The emission cell of frame `index` on `layer`: the colour cell with `page` set to its emission page, and the
+    /// same `at` and `rect`. `None` when the frame draws nothing there or its colour page has no emission page (a
+    /// frame without emission on a page that has one still has a cell, zeroed).
+    pub fn emit_cell(&self, index: usize, layer: Layer) -> Option<SheetCell> {
+        let c = self.cell(index, layer)?;
+        Some(SheetCell { page: self.emit_page(c.page)?, ..c })
     }
 
     /// The cell of frame `index` on `layer`; `None` when the frame draws nothing there or is past the last frame.
@@ -167,13 +245,15 @@ impl SheetLayout {
         self.cells.len()
     }
 
-    /// The frames with a cell on page `page`, with their cells.
+    /// The frames with a cell on page `page`, with their cells (colour page indices; an emission page lists the cells of
+    /// its colour page, which sit at the same places).
     pub fn cells_on(&self, page: usize) -> impl Iterator<Item = (usize, SheetCell)> + '_ {
         let layer = self.pages[page].layer;
+        let page = self.colour_page(page).unwrap_or(page);
         self.cells.iter().enumerate().filter_map(move |(i, c)| c[layer as usize].filter(|c| c.page == page).map(|c| (i, c)))
     }
 
-    /// Every page's RGBA8 bytes.
+    /// Every page's bytes, emission pages included.
     pub fn bytes(&self) -> usize {
         self.pages.iter().map(SheetPage::bytes).sum()
     }
@@ -210,14 +290,17 @@ pub trait Uploader {
     /// budget that costs nothing: textures are made by the frames that need them.
     fn create(&mut self, set: SetId, plan: &Plan) -> Result<(), UploadError>;
     /// Sheet frame `index` of `set`, one entry per layer that holds pixels in the frame (none for a blank frame), each
-    /// cut to its drawn rect. An uploader makes a layer's textures when a frame first has an entry for it.
+    /// cut to its drawn rect, with its `emit` bytes where the layer emits. An uploader makes a layer's textures when a
+    /// frame first has an entry for it, and the layer's `R8` emission textures when a frame first has `emit` for it.
     fn frame(&mut self, set: SetId, index: usize, layers: Vec<LayerPixels>);
     /// Every frame of `set` was sent; `sheet` is its packed layout, from the drawn boxes the frames carried and
-    /// `max_texture_size()`/`max_page_bytes()`. `pages` is `Some` iff `needs_cpu_atlas()`: the RGBA8 bytes of each of
-    /// `sheet.pages`, in order. Queues no GPU work: the baker admits each page through `page`.
+    /// `max_texture_size()`/`max_page_bytes()`. `pages` is `Some` iff `needs_cpu_atlas()`: the bytes of each of
+    /// `sheet.pages`, in order, `size` times `format`'s bytes per pixel (`SheetPage::bytes`): RGBA8 colour pages and the
+    /// `R8` emission pages. Queues no GPU work: the baker admits each page through `page`.
     fn complete(&mut self, set: SetId, sheet: Arc<SheetLayout>, pages: Option<Vec<Vec<u8>>>);
-    /// Creates the texture of `sheet.pages[index]`; the baker charges it the page's bytes under the byte budget. The
-    /// cells on it switch to it once it is bound.
+    /// Creates the texture of `sheet.pages[index]` (in its `format`; the baker calls it for every page, emission pages
+    /// included); the baker charges it the page's bytes under the byte budget. The cells on it switch to it once it is
+    /// bound.
     fn page(&mut self, set: SetId, index: usize) -> Result<(), UploadError>;
     /// Where frame `index` of `set` is on `layer`; `None` while not resident. The rect holds the frame's drawn box
     /// (from the frame's `drawn` before `complete`, its sheet cell after), and is empty when the frame draws nothing on

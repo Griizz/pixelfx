@@ -12,7 +12,7 @@ use pixelfx::core::render::RenderOpts;
 use pixelfx::core::{Layer, Painter};
 use pixelfx_baker::{
     BakeError, Baker, BakerConfig, BudgetConfig, CacheKey, EffectLook, FlushReport, LayerPixels, Plan, Region, Route,
-    SetId, SheetLayout, State, TextureRef, TickReport, UploadError, Uploader,
+    PageFormat, SetId, SheetLayout, State, TextureRef, TickReport, UploadError, Uploader,
 };
 
 const MIB: f64 = 1024.0 * 1024.0;
@@ -98,7 +98,7 @@ impl Uploader for Fake {
         Ok(())
     }
     fn frame(&mut self, set: SetId, index: usize, layers: Vec<LayerPixels>) {
-        self.batch += layers.iter().map(|l| l.bytes.len()).sum::<usize>();
+        self.batch += layers.iter().map(LayerPixels::staged_bytes).sum::<usize>();
         self.frames.insert((set, index), layers);
         self.ops.push(Op::Frame(set, index));
     }
@@ -149,6 +149,24 @@ const DOT_META: Meta = Meta {
     ..Meta::DEFAULT
 };
 static DOT: Effect = Effect { meta: DOT_META, draw: Some(dot), ..Effect::EMPTY };
+/// Base pixels at 0 (glowing) and 2 (not) from `n`, and the light at the pivot: a 3 x 1 Base box whose first pixel emits.
+fn glow(p: &mut Painter<'_>, _t: f64, o: &Opts) {
+    p.glowing(1.0, |p| p.px(o.num("n"), 0.0, RED));
+    p.px(o.num("n") + 2.0, 0.0, RED);
+    p.light(0.0, 0.0, 0xffff_ffff, 1.0);
+}
+
+static GLOW: Effect = Effect { meta: Meta { name: "test-glow", ..DOT_META }, draw: Some(glow), ..Effect::EMPTY };
+
+/// A 3 x 3 Base block at (4, 4) whose pixels emit at a strength of their own.
+fn tiers(p: &mut Painter<'_>, _t: f64, _o: &Opts) {
+    for i in 0..9 {
+        p.glowing(0.1 * (i + 1) as f64, |p| p.px((i % 3) as f64, (i / 3) as f64, RED));
+    }
+}
+
+static TIERS: Effect = Effect { meta: Meta { name: "test-tiers", ..DOT_META }, draw: Some(tiers), ..Effect::EMPTY };
+
 /// Fills the square of side `2 * half` round the origin on Base and lights its two opposite corners, so the rects of
 /// both layers span the whole square: a frame of `2 * half` squared pixels twice over.
 fn slab(p: &mut Painter<'_>, half: f64) {
@@ -1149,4 +1167,94 @@ fn shutdown_detaches_workers_stuck_in_a_hung_effect() {
     assert_eq!(warned.iter().filter(|w| w.contains("detached")).count(), 1, "{warned:?}");
     assert!(b.uploader().ops.contains(&Op::Free(s)));
     assert!(b.shutdown().is_empty());
+}
+
+#[test]
+fn a_base_layer_that_emits_gets_an_r8_page_of_the_colour_pages_layout() {
+    let mut b = Baker::new(config(0), Fake::rs(), Route::Rs);
+    let k = attach(&mut b, &GLOW, r#"{ "n": 0 }"#, 0);
+    run_steps(&mut b);
+    assert!(resident(&b, &k));
+    let s = set(&b, &k);
+    let sheet = &b.uploader().sheets[&s];
+    let layout = &sheet.layout;
+    let formats = layout.pages.iter().map(|p| (p.layer, p.size, p.format)).collect::<Vec<_>>();
+    assert_eq!(
+        formats,
+        [(Layer::Base, [12, 1], PageFormat::Rgba8), (Layer::Light, [4, 1], PageFormat::Rgba8), (Layer::Base, [12, 1], PageFormat::R8)],
+        "colour pages first, then the emission page of the Base page; the light has none"
+    );
+    assert_eq!((layout.emit_page(0), layout.emit_page(1), layout.emit_page(2)), (Some(2), None, None));
+    assert_eq!((layout.colour_page(2), layout.colour_page(0)), (Some(0), None));
+    let pages = sheet.pages.as_ref().unwrap();
+    assert_eq!(pages.iter().map(Vec::len).collect::<Vec<_>>(), [48, 16, 12], "an emission pixel is one byte");
+    for f in 0..4 {
+        let (colour, emit) = (layout.cell(f, Layer::Base).unwrap(), layout.emit_cell(f, Layer::Base).unwrap());
+        assert_eq!((emit.page, emit.at, emit.rect), (2, colour.at, colour.rect));
+        assert_eq!(layout.emit_cell(f, Layer::Light), None);
+        let sent = b.uploader().frames[&(s, f)].iter().find(|l| l.layer == Layer::Base).unwrap();
+        let sent_emit = sent.emit.as_ref().expect("the glowing pixel emits");
+        let x = colour.at[0] as usize;
+        assert_eq!(pages[2][x..x + 3], **sent_emit, "frame {f}: the emission bytes sit where the colour does");
+        assert!(sent_emit[0] > 0 && sent_emit[1] == 0 && sent_emit[2] == 0, "only the glowing pixel emits: {sent_emit:?}");
+        assert_eq!(pages[0][x * 4..x * 4 + 4], [255, 0, 0, 255]);
+        assert!(b.uploader().frames[&(s, f)].iter().filter(|l| l.layer == Layer::Light).all(|l| l.emit.is_none()));
+    }
+    assert_eq!(layout.cells_on(2).collect::<Vec<_>>(), layout.cells_on(0).collect::<Vec<_>>());
+}
+
+#[test]
+fn a_look_without_glow_gets_no_emission_page() {
+    let mut b = Baker::new(config(0), Fake::rs(), Route::Rs);
+    let k = attach(&mut b, &DOT, r#"{ "n": 2 }"#, 0);
+    run_steps(&mut b);
+    let layout = &b.uploader().sheets[&set(&b, &k)].layout;
+    assert!(layout.pages.iter().all(|p| p.format == PageFormat::Rgba8));
+    assert!((0..layout.pages.len()).all(|p| layout.emit_page(p).is_none()));
+    assert!(b.uploader().frames.values().flatten().all(|l| l.emit.is_none()));
+}
+
+#[test]
+fn emission_costs_a_byte_a_pixel_in_the_frames_the_pages_the_budget_and_the_resident_bytes() {
+    let mut b = Baker::new(BakerConfig { vram_budget_bytes: 0, ..config(0) }, Fake::rd(), Route::Rd);
+    let k = attach(&mut b, &GLOW, r#"{ "n": 0 }"#, 0);
+    assert!(b.step());
+    b.tick();
+    // a frame: Base 3 x 1 (12 colour + 3 emission bytes) and the light pixel (4)
+    assert_eq!(b.stats().in_flight_bytes, 12 + 3 + 4);
+    let admitted = run_steps(&mut b).iter().map(|r| r.admitted_bytes).sum::<usize>() + 19;
+    // 4 frames of 19, then the pages: Base 12 x 1 (48), its emission page (12), the light (16)
+    assert_eq!(admitted, 4 * 19 + 48 + 12 + 16);
+    let s = b.stats();
+    assert_eq!((s.resident_bytes, s.in_flight_bytes), (48 + 12 + 16, 0));
+    b.unpin(&k);
+    b.tick();
+    assert_eq!((b.stats().evictions, b.stats().resident_bytes), (1, 0), "eviction frees the emission page with the rest");
+}
+
+#[test]
+fn the_cut_after_post_paint_takes_the_emission_with_the_colour_row_by_row() {
+    let hook = Arc::new(|_l: Layer, px: &mut [u8], w: u32, h: u32| {
+        // clears the first column and the first row
+        for y in 0..h as usize {
+            for x in 0..w as usize {
+                if x == 0 || y == 0 {
+                    px[(y * w as usize + x) * 4..][..4].fill(0);
+                }
+            }
+        }
+    });
+    let frame = |config: BakerConfig| {
+        let mut b = Baker::new(config, Fake::rd(), Route::Rd);
+        let k = attach(&mut b, &TIERS, "{}", 0);
+        run_steps(&mut b);
+        b.uploader().frames[&(set(&b, &k), 0)].iter().find(|l| l.layer == Layer::Base).unwrap().clone()
+    };
+    let whole = frame(config(0));
+    let cut = frame(BakerConfig { post_paint: Some(hook), ..config(0) });
+    assert_eq!((whole.rect, cut.rect), (rect(4, 4, 3, 3), rect(5, 5, 2, 2)));
+    let all = whole.emit.expect("every pixel emits");
+    let want: Vec<u8> = [4, 5, 7, 8].iter().map(|&i| all[i]).collect();
+    assert_eq!(*cut.emit.expect("what is left still emits"), *want);
+    assert!(want.windows(2).all(|w| w[0] != w[1]), "the pixels differ, so a wrong row would show: {want:?}");
 }

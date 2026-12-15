@@ -1,6 +1,6 @@
 use pixelfx::core::Layer;
 use pixelfx::core::math::Rect;
-use pixelfx_baker::{PAGE_WIDTH, PageLayout, SheetLayout, UploadError, atlas_pages};
+use pixelfx_baker::{PAGE_WIDTH, PageFormat, PageLayout, SheetLayout, UploadError, atlas_pages};
 
 const MIB: usize = 1024 * 1024;
 
@@ -17,7 +17,7 @@ fn check(pages: &[PageLayout], frames: usize, cell: [u32; 2], max_tex: u32, max_
         assert!(p.frames <= (p.cols * p.rows) as usize);
         let [w, h] = p.size(cell);
         assert!(w <= max_tex && h <= max_tex);
-        assert!(p.frames == 1 || p.bytes(cell) <= max_bytes);
+        assert!(p.frames == 1 || p.bytes(cell, PageFormat::Rgba8) <= max_bytes);
         next += p.frames;
     }
     assert_eq!(next, frames);
@@ -172,4 +172,24 @@ fn a_box_larger_than_a_page_gets_one_sized_to_it_and_one_over_the_device_limit_i
     assert_eq!(sheet.pages.iter().map(|p| p.size).collect::<Vec<_>>(), [[1500, 20], [8, 8]]);
     let huge = vec![[None, Some(rect(0, 0, 5000, 20)), None, None]];
     assert_eq!(SheetLayout::pack(&huge, 4096, 8 * MIB), Err(UploadError::TooLarge));
+}
+
+#[test]
+fn only_the_pages_with_an_emitting_cell_get_an_emission_page_and_it_costs_a_byte_a_pixel() {
+    // two Base pages, one cell each: frame 0 (1500 x 20) does not emit, frame 1 (8 x 8) does
+    let boxes = vec![[None, Some(rect(0, 0, 1500, 20)), None, None], [None, Some(rect(0, 0, 8, 8)), None, None]];
+    let packed = SheetLayout::pack(&boxes, 4096, 8 * MIB).unwrap();
+    let colour_bytes = packed.bytes();
+    assert_eq!(colour_bytes, (1500 * 20 + 8 * 8) * 4);
+    let sheet = packed.with_emission(&[[false; 4], [false, true, false, false]]);
+    assert_eq!(sheet.pages.len(), 3);
+    assert_eq!((sheet.emit_page(0), sheet.emit_page(1)), (None, Some(2)));
+    assert_eq!(sheet.pages[2].format, PageFormat::R8);
+    assert_eq!((sheet.pages[2].layer, sheet.pages[2].size), (Layer::Base, [8, 8]));
+    assert_eq!(sheet.bytes(), colour_bytes + 8 * 8);
+    // the cell on the emission page is the colour cell, so the frame's emission goes where its colour is
+    let (colour, emit) = (sheet.cell(1, Layer::Base).unwrap(), sheet.emit_cell(1, Layer::Base).unwrap());
+    assert_eq!((emit.page, emit.at, emit.rect), (2, colour.at, colour.rect));
+    assert_eq!(sheet.emit_cell(0, Layer::Base), None);
+    assert_eq!(sheet.cells_on(2).collect::<Vec<_>>(), sheet.cells_on(1).collect::<Vec<_>>());
 }

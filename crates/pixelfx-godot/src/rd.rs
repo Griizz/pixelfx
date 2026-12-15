@@ -30,7 +30,7 @@ use godot::obj::{Gd, NewGd, Singleton};
 use pixelfx::core::Layer;
 use pixelfx::core::math::Rect;
 use pixelfx_baker::{
-    FlushReport, LayerPixels, PageLayout, Plan, Region, SetId, SheetLayout, TextureRef, UploadError, Uploader, free_later,
+    FlushReport, LayerPixels, PageFormat, PageLayout, Plan, Region, SetId, SheetLayout, TextureRef, UploadError, Uploader, free_later,
 };
 
 use crate::sheet::{Retired, canvas_grid, cell_rect, cropped};
@@ -408,7 +408,11 @@ impl RdUploader {
             // Binds every texture that is ready, not just up to the first that is not.
             waiting |= !page.bind()?;
         }
-        if set.sheet.is_some() && set.pages.iter().all(|p| p.as_ref().is_some_and(|p| p.bound)) {
+        // emission pages are not made yet: only the colour pages gate the canvas
+        let bound = |sheet: &Arc<SheetLayout>| {
+            sheet.pages.iter().zip(&set.pages).all(|(sp, p)| sp.format != PageFormat::Rgba8 || p.as_ref().is_some_and(|p| p.bound))
+        };
+        if set.sheet.as_ref().is_some_and(bound) {
             if let Some(canvas) = set.canvas.take() {
                 canvas.textures.into_iter().flatten().for_each(|t| retired.rebound(t));
             }
@@ -501,6 +505,9 @@ impl Uploader for RdUploader {
         let Some(s) = self.sets.get_mut(&set).filter(|s| !s.refused) else { return Ok(()) };
         let (Some(sheet), Some(canvas)) = (&s.sheet, &s.canvas) else { return Ok(()) };
         let page = sheet.pages[index];
+        if page.format != PageFormat::Rgba8 {
+            return Ok(());
+        }
         let Some(source) = &canvas.textures[page.layer as usize] else { return Ok(()) };
         let texture = Texture::new(&mut self.ops, page.size, Usage::Page);
         for (frame, c) in sheet.cells_on(index) {
@@ -762,7 +769,7 @@ mod tests {
 
     /// A layer drawn in `rect`: the rect's own bytes, as the baker hands them.
     fn on(layer: Layer, rect: Rect) -> LayerPixels {
-        LayerPixels { layer, rect, bytes: vec![255; rect.w as usize * rect.h as usize * 4].into() }
+        LayerPixels { layer, rect, bytes: vec![255; rect.w as usize * rect.h as usize * 4].into(), emit: None }
     }
 
     /// What one layer's `rect` of a frame whose canvas cell starts at `cell` does on the device: a stage of the rect's
