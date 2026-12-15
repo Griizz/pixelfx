@@ -38,12 +38,18 @@ pub(crate) struct Emit {
     rgb: Vec<[f32; 3]>,
     mass: Vec<f32>,
     area: Dirty,
-    /// The light being gathered, same channels.
-    acc: Vec<[f32; 3]>,
+    /// The light being gathered, a plane per channel; all zero between shines.
+    acc: [Vec<f32>; 3],
+    /// The rows `acc` was written in, and in each row the first and last such column (empty when none).
     lit: Dirty,
+    lit_x: Vec<(i32, i32)>,
+    /// The cells of the level being gathered, in a grid with a 2-cell margin of empty cells all round; all empty
+    /// between levels.
     cells: Vec<Cell>,
     /// First and last emitting column of each row of `area` (scratch).
     spans: Vec<(i64, i64)>,
+    /// First and last cell that may hold mass in each row of the grid (scratch).
+    runs: Vec<(usize, usize)>,
     /// The tent weight of each column of the cell being splatted (scratch).
     tx: Vec<f32>,
 }
@@ -57,9 +63,22 @@ struct Cell {
     oy: f32,
 }
 
+const NO_LIT: (i32, i32) = (i32::MAX, i32::MIN);
+
 impl Emit {
     pub(crate) fn new(n: usize) -> Emit {
-        Emit { rgb: vec![[0.0; 3]; n], mass: vec![0.0; n], area: Dirty::EMPTY, acc: vec![[0.0; 3]; n], lit: Dirty::EMPTY, cells: Vec::new(), spans: Vec::new(), tx: Vec::new() }
+        Emit {
+            rgb: vec![[0.0; 3]; n],
+            mass: vec![0.0; n],
+            area: Dirty::EMPTY,
+            acc: [vec![0.0; n], vec![0.0; n], vec![0.0; n]],
+            lit: Dirty::EMPTY,
+            lit_x: Vec::new(),
+            cells: Vec::new(),
+            spans: Vec::new(),
+            runs: Vec::new(),
+            tx: Vec::new(),
+        }
     }
 
     #[inline]
@@ -83,10 +102,10 @@ impl Emit {
         self.area.grow(x, y, x, y);
     }
 
-    /// Forget everything recorded (`clear_frame`).
+    /// Forget everything recorded (`clear_frame`). The light is always deposited and emptied by the `shine` that
+    /// gathered it.
     pub(crate) fn clear(&mut self, w: usize) {
         self.wipe(w);
-        self.lit.clear(&mut self.acc, w);
     }
 
     /// Zero the colour and mass over the box they were written in.
@@ -115,12 +134,13 @@ fn gather(p: &Painter, e: &mut Emit, area: Rect) {
     let (phx, phy) = p.phase();
     // frame pixel (x, y) is at screen (x + fox, y + foy); cell i of level s covers screen [i * s + phx, ..)
     let (ax0, ay0, ax1, ay1) = (area.x as i64, area.y as i64, (area.x + area.w - 1) as i64, (area.y + area.h - 1) as i64);
-    let mut cells = std::mem::take(&mut e.cells);
-    let mut spans = std::mem::take(&mut e.spans);
-    let mut txs = std::mem::take(&mut e.tx);
+    let Emit { rgb, mass, acc: [acc_r, acc_g, acc_b], lit, lit_x, cells, spans, runs, tx: txs, .. } = e;
+    if lit_x.len() < h as usize {
+        lit_x.resize(h as usize, NO_LIT);
+    }
     spans.clear();
     for y in ay0..=ay1 {
-        let row = &e.mass[(y * w + ax0) as usize..=(y * w + ax1) as usize];
+        let row = &mass[(y * w + ax0) as usize..=(y * w + ax1) as usize];
         let first = row.iter().position(|&m| m > 0.0);
         spans.push(match first {
             Some(f) => (ax0 + f as i64, ax0 + row.iter().rposition(|&m| m > 0.0).unwrap() as i64),
@@ -128,56 +148,67 @@ fn gather(p: &Painter, e: &mut Emit, area: Rect) {
         });
     }
     for lvl in 0..LEVELS {
+        // cells are powers of two wide: a shift is the floor division, a mask the euclidean remainder
         let s = 1i64 << lvl;
-        let sf = s as f32;
-        let inv = 1.0 / sf;
-        let cx0 = (ax0 + fox - phx).div_euclid(s);
-        let cy0 = (ay0 + foy - phy).div_euclid(s);
-        let gw = ((ax1 + fox - phx).div_euclid(s) - cx0 + 1) as usize;
-        let gh = ((ay1 + foy - phy).div_euclid(s) - cy0 + 1) as usize;
-        cells.clear();
-        cells.resize(gw * gh, Cell::default());
+        let mask = s - 1;
+        let inv = 1.0 / s as f32;
+        let cx0 = (ax0 + fox - phx) >> lvl;
+        let cy0 = (ay0 + foy - phy) >> lvl;
+        let gw = (((ax1 + fox - phx) >> lvl) - cx0 + 1) as usize;
+        let gh = (((ay1 + foy - phy) >> lvl) - cy0 + 1) as usize;
+        let pw = gw + 4;
+        if cells.len() < pw * (gh + 4) {
+            cells.resize(pw * (gh + 4), Cell::default());
+        }
+        runs.clear();
+        runs.resize(gh, (usize::MAX, 0));
         for y in ay0..=ay1 {
             let (xa, xb) = spans[(y - ay0) as usize];
-            let cy = ((y + foy - phy).div_euclid(s) - cy0) as usize;
-            let oy = (y + foy - phy).rem_euclid(s) as f32 + 0.5;
+            if xa > xb {
+                continue;
+            }
+            let sy = y + foy - phy;
+            let cy = ((sy >> lvl) - cy0) as usize;
+            let oy = (sy & mask) as f32 + 0.5;
+            let row = &mut cells[(cy + 2) * pw + 2..(cy + 3) * pw - 2];
+            let (ca, cb) = ((((xa + fox - phx) >> lvl) - cx0) as usize, (((xb + fox - phx) >> lvl) - cx0) as usize);
+            let run = &mut runs[cy];
+            *run = (run.0.min(ca), run.1.max(cb));
             for x in xa..=xb {
                 let i = (y * w + x) as usize;
-                let m = e.mass[i];
+                let m = mass[i];
                 if m <= 0.0 {
                     continue;
                 }
-                let cx = ((x + fox - phx).div_euclid(s) - cx0) as usize;
-                let c = &mut cells[cy * gw + cx];
-                let rgb = e.rgb[i];
+                let sx = x + fox - phx;
+                let c = &mut row[((sx >> lvl) - cx0) as usize];
+                let rgb = rgb[i];
                 c.m += m;
                 c.e[0] += rgb[0];
                 c.e[1] += rgb[1];
                 c.e[2] += rgb[2];
-                c.ox += m * ((x + fox - phx).rem_euclid(s) as f32 + 0.5);
+                c.ox += m * ((sx & mask) as f32 + 0.5);
                 c.oy += m * oy;
             }
         }
         let norm = 9.0 * MU[lvl];
         for gy in 0..gh {
-            for gx in 0..gw {
-                let c = cells[gy * gw + gx];
+            let (ga, gb) = runs[gy];
+            if ga > gb {
+                continue;
+            }
+            for gx in ga..=gb {
+                let c = cells[(gy + 2) * pw + gx + 2];
                 if c.m <= 0.0 {
                     continue;
                 }
+                // the margin cells are empty, so a block reaching past the grid adds nothing
                 let mut sum = 0.0f32;
-                for dy in -2i64..=2 {
-                    let ny = gy as i64 + dy;
-                    if ny < 0 || ny >= gh as i64 {
-                        continue;
-                    }
-                    let ty = (3 - dy.abs()) as f32;
-                    for dx in -2i64..=2 {
-                        let nx = gx as i64 + dx;
-                        if nx < 0 || nx >= gw as i64 {
-                            continue;
-                        }
-                        sum += cells[ny as usize * gw + nx as usize].m * ((3 - dx.abs()) as f32 * ty);
+                for dy in 0..5usize {
+                    let ty = (3 - (dy as i64 - 2).abs()) as f32;
+                    let block = &cells[(gy + dy) * pw + gx..][..5];
+                    for (dx, n) in block.iter().enumerate() {
+                        sum += n.m * ((3 - (dx as i64 - 2).abs()) as f32 * ty);
                     }
                 }
                 let g = gate(sum / norm);
@@ -195,33 +226,39 @@ fn gather(p: &Painter, e: &mut Emit, area: Rect) {
                 if x0 > x1 || y0 > y1 {
                     continue;
                 }
-                e.lit.grow(x0 as i32, y0 as i32, x1 as i32, y1 as i32);
                 // the tent is positive over one run of columns: keep just that run
                 txs.clear();
                 txs.extend((x0..=x1).map(|x| 3.0 - ((x - left) as f32 + 0.5 - rx).abs() * inv));
                 let Some(lo) = txs.iter().position(|&t| t > 0.0) else { continue };
                 let hi = txs.iter().rposition(|&t| t > 0.0).unwrap();
-                txs.truncate(hi + 1);
-                txs.drain(..lo);
+                let txs = &txs[lo..=hi];
+                let n = txs.len();
+                let (lx0, lx1) = ((x0 + lo as i64) as i32, (x0 + hi as i64) as i32);
                 for y in y0..=y1 {
                     let ty = 3.0 - ((y - top) as f32 + 0.5 - ry).abs() * inv;
                     if ty <= 0.0 {
                         continue;
                     }
+                    lit.grow(lx0, y as i32, lx1, y as i32);
+                    let r = &mut lit_x[y as usize];
+                    *r = (r.0.min(lx0), r.1.max(lx1));
                     let base = (y * w + x0) as usize + lo;
-                    for (a, &tx) in e.acc[base..base + txs.len()].iter_mut().zip(txs.iter()) {
+                    let (ar, ag, ab) = (&mut acc_r[base..base + n], &mut acc_g[base..base + n], &mut acc_b[base..base + n]);
+                    for (((r, g), b), &tx) in ar.iter_mut().zip(ag.iter_mut()).zip(ab.iter_mut()).zip(txs) {
                         let t = tx * ty;
-                        a[0] += wr * t;
-                        a[1] += wg * t;
-                        a[2] += wb * t;
+                        *r += wr * t;
+                        *g += wg * t;
+                        *b += wb * t;
                     }
                 }
             }
         }
+        for (gy, &(ga, gb)) in runs.iter().enumerate() {
+            if ga <= gb {
+                cells[(gy + 2) * pw + ga + 2..=(gy + 2) * pw + gb + 2].fill(Cell::default());
+            }
+        }
     }
-    e.cells = cells;
-    e.spans = spans;
-    e.tx = txs;
 }
 
 /// Add the gathered light to the frame, less what the source pixels hide, and empty `e.acc`.
@@ -230,24 +267,59 @@ fn deposit(p: &mut Painter, e: &mut Emit) {
     let w = p.frame.w;
     let fl = (p.fade * p.light_k) as f32;
     let (fox, foy) = (p.frame.ox as f64, p.frame.oy as f64);
+    // an unclipped painter over its own frame writes every pixel in the box where it stands
+    let direct = p.clip.is_none() && p.w == w as f64 && p.h == p.frame.h as f64 && p.ox == fox && p.oy == foy;
+    let [acc_r, acc_g, acc_b] = &mut e.acc;
     for y in lit.y..lit.y + lit.h {
-        for x in lit.x..lit.x + lit.w {
-            let i = y as usize * w + x as usize;
-            let a = e.acc[i];
-            let keep = (1.0 - SELF * e.mass[i].min(1.0)) * fl;
-            let v = [a[0] * keep, a[1] * keep, a[2] * keep];
-            if !(v[0].max(v[1]).max(v[2]) >= 1.0) {
-                continue;
-            }
-            let Some((j, px, py)) = p.write_index(x as f64 + fox, y as f64 + foy) else { continue };
-            let d = p.frame.light[j];
-            let ch = |s: u32, add: f32| -> u32 { (((d >> s) & 255) as f32 + add).min(255.0) as u32 };
-            p.frame.light[j] = 0xff00_0000 | (ch(16, v[2]) << 16) | (ch(8, v[1]) << 8) | ch(0, v[0]);
-            p.frame.mark_light(px, py, px, py);
+        let (x0, x1) = std::mem::replace(&mut e.lit_x[y as usize], NO_LIT);
+        if x0 > x1 {
+            continue;
         }
+        let row = y as usize * w;
+        let (i0, i1) = (row + x0 as usize, row + x1 as usize);
+        let mut drawn = NO_LIT;
+        if direct {
+            // no branches: a pixel too dim to count keeps what it had
+            let n = i1 - i0 + 1;
+            let (mass, ar, ag, ab) = (&e.mass[i0..=i1], &acc_r[i0..=i1], &acc_g[i0..=i1], &acc_b[i0..=i1]);
+            let light = &mut p.frame.light[i0..=i1];
+            let (mut first, mut last) = (i32::MAX, i32::MIN);
+            for k in 0..n {
+                let keep = (1.0 - SELF * mass[k].min(1.0)) * fl;
+                let v = [ar[k] * keep, ag[k] * keep, ab[k] * keep];
+                let counts = v[0].max(v[1]).max(v[2]) >= 1.0;
+                let d = light[k];
+                let ch = |s: u32, add: f32| -> u32 { (((d >> s) & 255) as f32 + add).min(255.0) as u32 };
+                let lit = 0xff00_0000 | (ch(16, v[2]) << 16) | (ch(8, v[1]) << 8) | ch(0, v[0]);
+                light[k] = if counts { lit } else { d };
+                first = first.min(if counts { k as i32 } else { i32::MAX });
+                last = last.max(if counts { k as i32 } else { i32::MIN });
+            }
+            if first <= last {
+                drawn = (x0 + first, x0 + last);
+            }
+        } else {
+            for (k, i) in (i0..=i1).enumerate() {
+                let keep = (1.0 - SELF * e.mass[i].min(1.0)) * fl;
+                let v = [acc_r[i] * keep, acc_g[i] * keep, acc_b[i] * keep];
+                if !(v[0].max(v[1]).max(v[2]) >= 1.0) {
+                    continue;
+                }
+                let x = x0 + k as i32;
+                let Some((j, px, py)) = p.write_index(x as f64 + fox, y as f64 + foy) else { continue };
+                let d = p.frame.light[j];
+                let ch = |s: u32, add: f32| -> u32 { (((d >> s) & 255) as f32 + add).min(255.0) as u32 };
+                p.frame.light[j] = 0xff00_0000 | (ch(16, v[2]) << 16) | (ch(8, v[1]) << 8) | ch(0, v[0]);
+                p.frame.mark_light(px, py, px, py);
+            }
+        }
+        if drawn.0 <= drawn.1 {
+            p.frame.mark_light(drawn.0, y, drawn.1, y);
+        }
+        acc_r[i0..=i1].fill(0.0);
+        acc_g[i0..=i1].fill(0.0);
+        acc_b[i0..=i1].fill(0.0);
     }
-    let mut lit_box = e.lit;
-    lit_box.clear(&mut e.acc, w);
     e.lit = Dirty::EMPTY;
 }
 
