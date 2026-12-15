@@ -460,7 +460,7 @@ impl WaveCrash {
                 if depth < 2.4 && near > 0.15 {
                     p.glowing(near * swg * js::min(1.0, a0 / 14.0), |p| p.dot(xx, yy, col, a));
                 } else {
-                    p.dot(xx, yy, col, a);
+                    p.glowing(0.0, |p| p.dot(xx, yy, col, a));
                 }
                 yy += 1.0;
             }
@@ -738,11 +738,13 @@ impl Sim for WaveCrash {
         let s = self.s;
         let c = &self.c;
         let fade = smooth(0.0, 0.25, t) * (1.0 - smooth(DUR - 0.7, DUR - 0.1, t));
+        p.glowing(1.0, |p| {
         self.body(p, fade);
         self.curl(p);
         p.glowing(cg, |p| self.rings.draw(p, c, 1.0));
         // lace left on the water behind the surge, thinning out
         if self.crashed {
+            p.glowing(0.0, |p| {
             let k = 1.0 - smooth(CRASH + 0.4, DUR - 0.15, t);
             let x0: f64 = -20.0;
             let x1 = crest_x(t) + 10.0;
@@ -758,7 +760,9 @@ impl Sim for WaveCrash {
                 }
                 xx += 1.0;
             }
+            });
         }
+        p.glowing(0.0, |p| {
         for f in &self.puffs {
             if f.delay > 0.0 {
                 continue;
@@ -769,6 +773,7 @@ impl Sim for WaveCrash {
                 billow(p, f.x, f.y, r, c, 1.0);
             }
         }
+        });
         for q in &self.plinks {
             if q.age < 0.06 {
                 p.glowing(cg * (1.0 - q.age / 0.12), |p| p.px(q.x, q.y, WHITE));
@@ -785,6 +790,7 @@ impl Sim for WaveCrash {
                 p.ellipse(x0, 0.0, 14.0, 2.6, move |d: f64, _: f64| if d < 0.6 { WHITE } else { c6 }, 1.0);
             });
         }
+        });
         // spray and glints
         p.on(Layer::Front);
         self.ps.draw(p, None);

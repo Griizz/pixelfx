@@ -221,6 +221,8 @@ pub fn draw_back(p: &mut Painter, t: f64, o: &Opts) {
         .filter(|&(_, a)| a < 1.8)
         .map(|(q, a)| Live { x: q.x, z: q.z, a, r: ring_r(a, rs), k: ring_k(a) })
         .collect();
+    // the lamp's dashes are drawn last, together, so their light is shined once
+    let mut dashes: Vec<(f64, f64, u32, f64)> = Vec::new();
     let mut yy = (-ry).floor();
     while yy < ry {
         let y = yy + 0.5;
@@ -258,23 +260,27 @@ pub fn draw_back(p: &mut Painter, t: f64, o: &Opts) {
             let lx = (x - lamp - hx * 9.0 - js::sin(y * 0.8 + ph * TAU * 2.0) * 1.4).abs();
             if lx < dash_w {
                 let k = (1.0 - lx / dash_w) * edge;
-                p.glowing(lg * k, |p| {
-                    p.px(
-                        xx,
-                        yy,
-                        if k > 0.72 {
-                            WHITE
-                        } else if k > 0.35 {
-                            c[6]
-                        } else {
-                            c[5]
-                        },
-                    )
-                });
+                dashes.push((
+                    xx,
+                    yy,
+                    if k > 0.72 {
+                        WHITE
+                    } else if k > 0.35 {
+                        c[6]
+                    } else {
+                        c[5]
+                    },
+                    k,
+                ));
             }
         }
         yy += 1.0;
     }
+    p.glowing(lg, |p| {
+        for (x, y, col, k) in dashes {
+            p.glowing(k, |p| p.px(x, y, col));
+        }
+    });
     // the far rim of the puddle catches the light
     for xi in -82..82 {
         let xx = xi as f64;
@@ -347,6 +353,7 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
     let c = fit(&o.ramp("palette"), 8);
     let (s, nf, rs) = (o.num("seed"), o.num("fingers") as usize, o.num("rings"));
     let (dg, pg) = (o.num("drops_glow"), o.num("puddle_glow"));
+    p.glowing(1.0, |p| {
     for q in drops(o) {
         let a = age_of(t, q.t0);
         let cy = q.z * SY;
@@ -354,8 +361,10 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
         let pre = D - a;
         if pre < 0.14 && cy - pre * 520.0 - 10.0 > -CULL_TOP {
             let y = cy - pre * 520.0;
-            p.line(q.x, y - 10.0, q.x, y - 4.0, c[4], 1.0);
-            p.line(q.x, y - 4.0, q.x, y, c[6], 1.0);
+            p.glowing(0.0, |p| {
+                p.line(q.x, y - 10.0, q.x, y - 4.0, c[4], 1.0);
+                p.line(q.x, y - 4.0, q.x, y, c[6], 1.0);
+            });
         }
         // the hit: a white fleck and a flash of light, then the crown
         if a < 0.05 {
@@ -377,7 +386,7 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
                 let bz = q.z + js::sin(ang) * (r0 + v * tt);
                 let by = bz * SY;
                 if hh > 0.0 {
-                    bead(p, bx, by - hh, js::cos(ang) * v, -(vh - G * tt) + js::sin(ang) * v * SY, if rand!(q.i, f, 10) < 0.4 { 2.0 } else { 1.0 }, &c, 1.0);
+                    p.glowing(0.0, |p| bead(p, bx, by - hh, js::cos(ang) * v, -(vh - G * tt) + js::sin(ang) * v * SY, if rand!(q.i, f, 10) < 0.4 { 2.0 } else { 1.0 }, &c, 1.0));
                 } else {
                     let land = (vh + (vh * vh + 2.0 * G * tip).sqrt()) / G;
                     let since = tt - land;
@@ -408,8 +417,10 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
         let ba = a - 0.41;
         let bh = q.j + REBOUND[0] + REBOUND[1] * ba - 0.5 * G * ba * ba;
         if ba > 0.0 && bh > 0.0 {
-            p.circle(q.x, cy - bh, 1.1, c[6], 1.0);
-            p.px(q.x, cy - bh - 1.0, WHITE);
+            p.glowing(0.0, |p| {
+                p.circle(q.x, cy - bh, 1.1, c[6], 1.0);
+                p.px(q.x, cy - bh - 1.0, WHITE);
+            });
         }
     }
     // the near halves of the main rings, crisp, so each splash has its own edge in the swell
@@ -441,4 +452,5 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
             ring(p, x, y, DIMPLE[0] + sa * DIMPLE[1], SY, 0.8 * (1.0 - sa / 0.4), &c, &RingOpts { n: 1.0, half: 1.0, seed: 40.0, ..RingOpts::DEFAULT });
         }
     }));
+    });
 }
