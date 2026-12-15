@@ -53,6 +53,25 @@ pub(crate) struct Emit {
     occupied: Vec<u64>,
     /// The tent weight of each column of the cell being splatted (scratch).
     tx: Vec<f32>,
+    /// The dense cells of one row of the grid, to splat together, and their tents (scratch).
+    band: Vec<Splat>,
+    tents: Vec<f32>,
+}
+
+/// A dense cell's light, waiting to be splatted.
+#[derive(Clone, Copy, Debug)]
+struct Splat {
+    /// Where its first lit column is in the frame buffers, and that column and the last.
+    at: usize,
+    lx0: i32,
+    lx1: i32,
+    /// Its tent weights, from `tents[tent]`, one per lit column.
+    tent: usize,
+    wr: f32,
+    wg: f32,
+    wb: f32,
+    /// The centroid's offset from the cell's top, in px.
+    ry: f32,
 }
 
 #[derive(Clone, Copy, Debug, Default)]
@@ -87,6 +106,8 @@ impl Emit {
             pixels: Vec::new(),
             occupied: Vec::new(),
             tx: Vec::new(),
+            band: Vec::new(),
+            tents: Vec::new(),
         }
     }
 
@@ -143,7 +164,7 @@ fn gather(p: &Painter, e: &mut Emit, area: Rect) {
     let (phx, phy) = p.phase();
     // frame pixel (x, y) is at screen (x + fox, y + foy); cell i of level s covers screen [i * s + phx, ..)
     let (ax0, ay0, ax1, ay1) = (area.x as i64, area.y as i64, (area.x + area.w - 1) as i64, (area.y + area.h - 1) as i64);
-    let Emit { rgb, mass, acc: [acc_r, acc_g, acc_b], lit, lit_x, cells, pixels, occupied, tx: txs, .. } = e;
+    let Emit { rgb, mass, acc: [acc_r, acc_g, acc_b], lit, lit_x, cells, pixels, occupied, tx: txs, band, tents, .. } = e;
     if lit_x.len() < h as usize {
         lit_x.resize(h as usize, NO_LIT);
     }
@@ -223,30 +244,53 @@ fn gather(p: &Painter, e: &mut Emit, area: Rect) {
                     }
                     // the tent is positive over one run of columns: keep just that run
                     txs.clear();
-                    txs.extend((x0..=x1).map(|x| 3.0 - ((x - left) as f32 + 0.5 - rx).abs() * inv));
+                    let from = (x0 - left) as i32;
+                    txs.extend((from..from + (x1 - x0) as i32 + 1).map(|d| 3.0 - (d as f32 + 0.5 - rx).abs() * inv));
                     let Some(lo) = txs.iter().position(|&t| t > 0.0) else { continue };
                     let hi = txs.iter().rposition(|&t| t > 0.0).unwrap();
-                    let txs = &txs[lo..=hi];
-                    let n = txs.len();
-                    let (lx0, lx1) = ((x0 + lo as i64) as i32, (x0 + hi as i64) as i32);
-                    for y in y0..=y1 {
-                        let ty = 3.0 - ((y - top) as f32 + 0.5 - ry).abs() * inv;
+                    band.push(Splat {
+                        at: (y0 * w + x0) as usize + lo,
+                        lx0: (x0 + lo as i64) as i32,
+                        lx1: (x0 + hi as i64) as i32,
+                        tent: tents.len(),
+                        wr,
+                        wg,
+                        wb,
+                        ry,
+                    });
+                    tents.extend_from_slice(&txs[lo..=hi]);
+                }
+            }
+            // every cell of the row throws over the same rows, so splat them row by row: one row of the light stays
+            // in the cache while all its cells add to it, in the order they were found
+            if !band.is_empty() {
+                let top = (cy0 + gy as i64) * s + phy - foy;
+                let (y0, y1) = ((top - 3 * s).max(0), (top + 4 * s).min(h - 1));
+                for y in y0..=y1 {
+                    let dy = (y - top) as i32 as f32 + 0.5;
+                    let ty = |ry: f32| 3.0 - (dy - ry).abs() * inv;
+                    let row = ((y - y0) * w) as usize;
+                    for c in band.iter() {
+                        let ty = ty(c.ry);
                         if ty <= 0.0 {
                             continue;
                         }
-                        lit.grow(lx0, y as i32, lx1, y as i32);
+                        lit.grow(c.lx0, y as i32, c.lx1, y as i32);
                         let r = &mut lit_x[y as usize];
-                        *r = (r.0.min(lx0), r.1.max(lx1));
-                        let base = (y * w + x0) as usize + lo;
-                        let (ar, ag, ab) = (&mut acc_r[base..base + n], &mut acc_g[base..base + n], &mut acc_b[base..base + n]);
-                        for (((r, g), b), &tx) in ar.iter_mut().zip(ag.iter_mut()).zip(ab.iter_mut()).zip(txs) {
+                        *r = (r.0.min(c.lx0), r.1.max(c.lx1));
+                        let n = (c.lx1 - c.lx0) as usize + 1;
+                        let at = c.at + row;
+                        let (ar, ag, ab) = (&mut acc_r[at..at + n], &mut acc_g[at..at + n], &mut acc_b[at..at + n]);
+                        for (((r, g), b), &tx) in ar.iter_mut().zip(ag.iter_mut()).zip(ab.iter_mut()).zip(&tents[c.tent..c.tent + n]) {
                             let t = tx * ty;
-                            *r += wr * t;
-                            *g += wg * t;
-                            *b += wb * t;
+                            *r += c.wr * t;
+                            *g += c.wg * t;
+                            *b += c.wb * t;
                         }
                     }
                 }
+                band.clear();
+                tents.clear();
             }
         }
         for gy in 0..gh {
